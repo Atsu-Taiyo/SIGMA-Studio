@@ -323,6 +323,19 @@ describe("desktop-settings", () => {
     expect(resolveAiSubagentSettings(settings)).toEqual(DEFAULT_AI_SUBAGENT_SETTINGS);
   });
 
+  it("keeps subagent limits and the read-only permission independent across settings reloads", async () => {
+    const limits = { ...DEFAULT_AI_SUBAGENT_SETTINGS, maxDepth: 3, maxConcurrent: 2 };
+    await writeDesktopSettings(dir, { aiSubagents: limits });
+    await writeDesktopSettings(dir, aiPermissionModeSettings("readOnly"));
+
+    expect(resolveAiSubagentSettings(readDesktopSettingsSync(dir))).toEqual(limits);
+    expect(readAiReadOnlyModeSync(dir)).toBe(true);
+
+    await writeDesktopSettings(dir, { aiSubagents: DEFAULT_AI_SUBAGENT_SETTINGS });
+    expect(resolveAiSubagentSettings(readDesktopSettingsSync(dir))).toEqual(DEFAULT_AI_SUBAGENT_SETTINGS);
+    expect(readAiReadOnlyModeSync(dir)).toBe(true);
+  });
+
   it("persists aiSubagents only when it differs from the defaults, clamped into range", async () => {
     await writeDesktopSettings(dir, {
       codexBin: "/usr/local/bin/codex",

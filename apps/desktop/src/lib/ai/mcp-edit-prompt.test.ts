@@ -831,6 +831,21 @@ describe("the read-only permission note", () => {
     expect(prompt.endsWith("この問題を直して")).toBe(true);
   });
 
+  it("retains both policies on the first and resumed turns for each provider", () => {
+    for (const provider of ["claude", "codex", "antigravity", "sigma"] as const) {
+      for (const isResumedTurn of [false, true]) {
+        const prompt = buildMcpEditPrompt({
+          locale: "ja", provider, isResumedTurn, instruction: "内容を確認", fileId: "file_1",
+          subagents: { enabled: true, maxDepth: 1, maxConcurrent: 3 },
+          readOnly: true,
+        });
+        expect(prompt).toContain(tJa("mcp.readOnlyMode"));
+        expect(prompt).toContain("同時に動かすサブエージェントは3つまでです。");
+        expect(prompt.endsWith("内容を確認")).toBe(true);
+      }
+    }
+  });
+
   it("is a per-turn note, not part of the standing guidance", () => {
     expect(buildMcpEditInvariantGuidance(tJa)).not.toContain(tJa("mcp.readOnlyMode"));
   });
