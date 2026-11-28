@@ -140,11 +140,12 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     await page.getByRole("menuitem", { name: "AI設定", exact: true }).click();
     const settings = page.getByRole("dialog", { name: "AI設定", exact: true });
     await settings.getByRole("button", { name: "書き方の学習", exact: true }).first().click();
-    await settings.getByLabel("優先するメモ（Markdown）").fill("# 書き方\n解答は常体で短く書く。");
+    await settings.getByLabel("優先するメモ（Markdown）", { exact: true }).fill("# 書き方\n解答は常体で短く書く。");
     await settings.getByRole("button", { name: "メモを保存", exact: true }).click();
     await expect(settings.getByRole("button", { name: "メモを保存", exact: true })).toBeDisabled();
-    await settings.getByRole("button", { name: "読み直す", exact: true }).click();
-    await expect(settings.getByLabel("優先するメモ（Markdown）")).toHaveValue("# 書き方\n解答は常体で短く書く。");
+    await settings.getByRole("button", { name: "優先するメモ（Markdown）のその他の操作", exact: true }).click();
+    await page.getByRole("menuitem", { name: "読み直す", exact: true }).click();
+    await expect(settings.getByLabel("優先するメモ（Markdown）", { exact: true })).toHaveValue("# 書き方\n解答は常体で短く書く。");
     const learning = settings.getByRole("switch", { name: "書き方を学習してAIに使う" });
     await learning.click();
     await expect(learning).not.toBeChecked();
@@ -163,15 +164,24 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     await page.screenshot({ path: testInfo.outputPath("authoring-style-settings.png") });
     // The workspace pane shows what was learned and lets the author make a line their own.
     await settings.getByRole("button", { name: "書き方の学習", exact: true }).nth(1).click();
+    // What was learned is listed by section; the memo itself is edited as Markdown.
+    await expect(settings.getByRole("listitem").filter({ hasText: "分数は\\dfracを使う。" })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("authoring-style-workspace.png") });
+    const edit = settings.getByRole("button", { name: "Markdownで編集", exact: true });
     const learned = settings.getByLabel("学んだ書き方", { exact: true });
+    await edit.click();
     await expect(learned).toHaveValue(/分数は`\\dfrac`を使う。/);
     await learned.fill((await learned.inputValue()).replace("分数は`\\dfrac`を使う。", "分数は必ず`\\dfrac`で書く。"));
     await settings.getByRole("button", { name: "学んだ書き方を保存", exact: true }).click();
-    await expect(settings.getByText("自分で書いた項目").first()).toBeAttached();
+    await expect(learned).toBeHidden();
+    await expect(settings.getByRole("listitem").filter({ hasText: "分数は必ず\\dfracで書く。" }).getByText("自分で書いた項目", { exact: true })).toBeVisible();
     await settings.getByRole("button", { name: "今すぐ見直す", exact: true }).click();
+    await expect(settings.getByRole("button", { name: "今すぐ見直す", exact: true })).toBeEnabled();
+    await expect(settings.getByRole("listitem").filter({ hasText: "分数は必ず\\dfracで書く。" })).toBeVisible();
+    await edit.click();
     await expect(learned).toHaveValue(/分数は必ず`\\dfrac`で書く。/);
     await expect(learned).not.toHaveValue(/を使う。/);
-    await page.screenshot({ path: testInfo.outputPath("authoring-style-workspace.png") });
+    await settings.getByRole("button", { name: "キャンセル", exact: true }).click();
     await settings.getByRole("button", { name: "書き方の学習", exact: true }).first().click();
     await settings.getByRole("button", { name: "学習をリセット", exact: true }).click();
     await page.getByRole("dialog", { name: "学習をリセット", exact: true }).getByRole("button", { name: "学習をリセット", exact: true }).click();
