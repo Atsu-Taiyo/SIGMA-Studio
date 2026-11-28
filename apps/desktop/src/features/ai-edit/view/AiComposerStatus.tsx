@@ -165,11 +165,9 @@ export function AiUsageButton({ provider, contextUsage, onOpenUsageSettings }: A
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => {
-          setOpen((value) => {
-            // 開くたびに、問い合わせられる AI の値を読み直す。
-            if (!value) void refreshAiUsage(provider);
-            return !value;
-          });
+          setOpen(!open);
+          // 開くたびに、問い合わせられる AI の値を読み直す。
+          if (!open) void refreshAiUsage(provider);
         }}
       >
         <svg width={18} height={18} viewBox="0 0 18 18" aria-hidden="true">
