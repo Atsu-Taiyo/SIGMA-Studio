@@ -238,6 +238,8 @@ test("the built-in AI delegates to a subagent: the child edits through the mater
     await page.waitForURL(/^(https?|file):/u, { timeout: 120_000 });
     await page.waitForFunction(() => Boolean(window.desktopAPI));
     await page.evaluate(() => {
+      localStorage.setItem("sigma-studio:usage-guide-dismissed:v1", "1");
+      localStorage.setItem("sigma-studio:github-star-dismissed:v1", "1");
       localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true, ribbonCollapsed: false }));
     });
     await page.reload();
