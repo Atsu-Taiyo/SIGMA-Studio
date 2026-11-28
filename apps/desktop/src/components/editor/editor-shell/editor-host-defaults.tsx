@@ -276,6 +276,8 @@ export function resolveSourceReferenceNavigationTarget() {
 const disabledAssistance: EditorAssistanceServices = {
   EMPTY_AI_LOCKED_TARGETS,
   AiEditPanel,
+  AiPermissionSetting: () => null,
+  AiSubagentSettings: () => null,
   AiSettingsDialog,
   AiTaskDock,
   AI_INLINE_ANCHOR_OFFSET_Y,

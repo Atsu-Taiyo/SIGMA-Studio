@@ -3,7 +3,9 @@ import { createCurrentLocaleTranslator, setAppLocale } from "@/lib/i18n";
 
 const te = createCurrentLocaleTranslator("error");
 
+import { aiPermissionModeSettings, parseAiPermissionMode, resolveAiPermissionMode } from "@/lib/ai/ai-permission-mode";
 import type { CodexAppServerClient } from "../codex-app-server-client";
+import { normalizeAiSubagentSettings, resolveAiSubagentPolicy } from "@/lib/ai/subagent-settings";
 import {
   isAiWebSearchEnabled,
   normalizeDesktopCommandShortcuts,
@@ -11,6 +13,7 @@ import {
   normalizeUiLocale,
   parseDesktopCommandSettingsPayload,
   readDesktopSettingsSync,
+  resolveAiSubagentSettings,
   transactDesktopSettings,
   writeDesktopSettings,
 } from "../desktop-settings";
@@ -32,7 +35,9 @@ export function registerSettingsIpc(deps: RegisterSettingsIpcDeps): void {
       hasCommandShortcuts: "commandShortcuts" in settings,
       hasCustomCommands: "customCommands" in settings,
       aiAutoApplyVerifiedProposals: settings.aiAutoApplyVerifiedProposals ?? false,
+      aiPermissionMode: resolveAiPermissionMode(settings),
       aiWebSearchEnabled: isAiWebSearchEnabled(settings),
+      aiSubagents: resolveAiSubagentSettings(settings),
       // 既定 (ja) はキーごと削除される保存形式なので、未設定は null で返す。
       // ここで既定値に解決してしまうと、初回起動でOSロケール検出が効かなくなる。
       uiLocale: settings.uiLocale ?? null,
@@ -80,6 +85,19 @@ export function registerSettingsIpc(deps: RegisterSettingsIpcDeps): void {
     return { ok: true };
   });
 
+  // AIの権限 (読み取りのみ / 承認を求める / 自動で適用)。2 つの設定を 1 回の書き込みでそろえる。
+  // 走っている実行には次のツール呼び出しから効く (MCPサーバーが呼び出しのたびに設定を読む)。
+  ipcMain.handle("settings:set-ai-permission-mode", async (_event, value: unknown) => {
+    const mode = parseAiPermissionMode(value);
+    if (!mode) {
+      return { ok: false, error: te("electron.settings.invalidPermissionMode") };
+    }
+    await writeDesktopSettings(dataDir, aiPermissionModeSettings(mode));
+    // 「自動で適用」にした直後、既存の検証済みpending提案がすでにあれば即座に自動承認する。
+    scheduleAutoApplyCheck();
+    return { ok: true };
+  });
+
   ipcMain.handle("settings:set-ai-web-search-enabled", async (_event, value: unknown) => {
     await writeDesktopSettings(dataDir, { aiWebSearchEnabled: value === true });
     // Codex は常駐 app-server の config.toml に web_search を焼き込むため、設定変更を
@@ -87,6 +105,19 @@ export function registerSettingsIpc(deps: RegisterSettingsIpcDeps): void {
     // ai-edit:run が設定を読み直すので、ここでの伝搬は不要。
     codexAppServerClient.setWebSearchEnabled(value === true);
     return { ok: true };
+  });
+
+  ipcMain.handle("settings:set-ai-subagents", async (_event, value: unknown) => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      return { ok: false, error: te("electron.settings.invalidAiSubagents") };
+    }
+    const aiSubagents = normalizeAiSubagentSettings(value);
+    await writeDesktopSettings(dataDir, { aiSubagents });
+    // Web検索と同じく、Codex は常駐 app-server の config.toml に [agents] を焼き込むので、
+    // クライアントへ伝えて (アイドル時は) 再起動させる。Claude/Antigravity は turn ごとに
+    // ai-edit:run が設定を読み直すので、ここでの伝搬は不要。
+    codexAppServerClient.setSubagentPolicy(resolveAiSubagentPolicy(aiSubagents, "chatgpt"));
+    return { ok: true, aiSubagents };
   });
 
   ipcMain.handle("settings:set-command-shortcuts", async (_event, value: unknown) => {

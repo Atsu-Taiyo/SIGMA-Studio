@@ -2,7 +2,7 @@
 
 import { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createRichTextEngineExtensions } from "@/components/tiptap/rich-text-engine";
 import { BoxBlockBodyExtension, BoxBlockExtension, BoxBlockTitleExtension, LayoutSectionExtension } from "@/components/tiptap/sigma-doc-container-extensions";
@@ -22,8 +22,14 @@ const editors: Editor[] = [];
 const originalLocale = getAppLocale();
 const t = createTranslator("en", "editor");
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout"] });
+});
+
 afterEach(() => {
   while (editors.length > 0) editors.pop()?.destroy();
+  vi.clearAllTimers();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   setAppLocale(originalLocale);
 });

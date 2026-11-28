@@ -5,6 +5,8 @@ import type { ComponentType } from "react";
 export interface EditorAssistanceServices {
   EMPTY_AI_LOCKED_TARGETS: typeof import("@/features/ai-edit").EMPTY_AI_LOCKED_TARGETS;
   AiEditPanel: ComponentType<Parameters<typeof import("@/components/editor/AiEditPanel").AiEditPanel>[0]>;
+  AiPermissionSetting: ComponentType;
+  AiSubagentSettings: ComponentType<{ id: string }>;
   AiSettingsDialog: ComponentType<Parameters<typeof import("@/components/editor/AiSettingsDialog").AiSettingsDialog>[0]>;
   AiTaskDock: ComponentType<Parameters<typeof import("@/components/editor/AiTaskDock").AiTaskDock>[0]>;
   AI_INLINE_ANCHOR_OFFSET_Y: number;

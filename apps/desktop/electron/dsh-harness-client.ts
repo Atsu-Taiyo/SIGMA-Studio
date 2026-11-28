@@ -15,10 +15,12 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
 
+import { chatCompletionContextUsage, sigmaUsageFromGateway, type AiAccountUsage, type AiContextUsage } from "@/lib/ai/ai-usage";
 import { getProcessPathEnv } from "./cli-child-env";
-import { startDshGatewaySession, type DshGatewayAccount } from "./dsh-gateway-session";
+import { startDshGatewaySession, type DshGatewayAccount, type DshGatewayRefusal } from "./dsh-gateway-session";
 import { spawnCliProcess, type CliChildProcess } from "./cli-spawn";
 import { buildSigmaStudioMcpEnv, SIGMA_DOC_MCP_SERVER_NAME, type SigmaStudioMcpLaunchSpec } from "./sigma-studio-mcp-launch";
+import type { AiSubagentPolicy } from "@/lib/ai/subagent-settings";
 
 /** 内蔵AIが使うモデル (OpenRouter の ID)。中継の許可リストと揃える。 */
 export const SIGMA_AI_MODEL = "deepseek/deepseek-v4.1-flash-1017";
@@ -27,6 +29,8 @@ export const SIGMA_AI_MODEL_LABEL = "DeepSeek V4.1 Flash";
 export const SIGMA_AI_DSH_PROVIDER = "sigma-gateway";
 /** 動作を確認した dsh の版。実行環境 (dsh-runtime/package.json) の固定と揃える。 */
 export const SIGMA_AI_DSH_VERSION = "0.2.1-rc.5";
+/** dsh がモデルに見せる、サブエージェントを起動するツールの名前。橋渡しもこの名前で結果を預かる。 */
+export const SIGMA_AI_SUBAGENT_TOOL_NAME = "subagent";
 
 export const SIGMA_AI_GATEWAY_URL_ENV = "SIGMA_AI_GATEWAY_URL";
 export const SIGMA_AI_GATEWAY_TOKEN_ENV = "SIGMA_AI_GATEWAY_TOKEN";
@@ -49,6 +53,9 @@ const TURN_IDLE_TIMEOUT_MS = 10 * 60_000;
 // 開始前に届いた中断を覚えておく件数の上限。
 const MAX_REMEMBERED_CANCELS = 64;
 const STDERR_TAIL_CHARS = 4_000;
+const USAGE_REQUEST_TIMEOUT_MS = 10_000;
+// 中継がこの理由で断ったら、DSH の再試行を待たずに実行を止める (待っても通らない)。
+const TERMINAL_REFUSAL_CODES = new Set(["USAGE_LIMIT_REACHED", "PRO_REQUIRED"]);
 
 /** 環境変数の写し。テストから最小の集合を渡せるよう、NODE_ENV を必須にしない形で受ける。 */
 export type DshEnvironment = Readonly<Record<string, string | undefined>>;
@@ -89,10 +96,17 @@ export interface DshRunTurnParams {
   /** 教材の MCP サーバー。null なら道具を一切持たせない (本文を返すだけの一回きりの問い合わせ)。 */
   mcp: SigmaStudioMcpLaunchSpec | null;
   systemPrompt: string;
+  /**
+   * サブエージェントの扱い。有効なときだけ、dsh のサブエージェントの部品を構成に足す
+   * (buildDshPatch)。道具を持たせない問い合わせ (mcp: null) では常に足さない。
+   */
+  subagents?: AiSubagentPolicy;
   onText: (text: string) => void;
   onReasoning: (text: string) => void;
   onToolUse: (tool: { id: string; name: string; input: unknown }) => void;
   onToolResult: (result: { toolUseId: string; isError: boolean; images: Array<{ mimeType: string; base64: string }> }) => void;
+  /** 会話のコンテキスト使用量 (モデルの応答ごと)。 */
+  onContextUsage?: (usage: AiContextUsage) => void;
 }
 
 export interface DshRunTurnResult {
@@ -103,6 +117,8 @@ export interface DshRunTurnResult {
   cancelled: boolean;
   /** 続きの会話 (resumeSessionId) を開けなかった。呼び出し側は新しい会話としてやり直す。 */
   resumeFailed?: boolean;
+  /** 中継が断った理由 (利用枠・プラン・回数制限)。失敗した turn にだけ付く。 */
+  refusal?: DshGatewayRefusal;
 }
 
 export interface DshHarnessClientOptions {
@@ -128,7 +144,10 @@ export interface DshHarnessClientOptions {
   entitlementAccount?: () => string | null;
   /** テスト用: 橋渡しから何も届かないまま待つ上限。 */
   turnIdleTimeoutMs?: number;
+  /** 利用枠を読めたときに知らせる (設定画面とチャットの表示を更新する)。 */
+  onAccountUsage?: (usage: AiAccountUsage) => void;
   /** テスト用の差し替え。 */
+  fetcher?: typeof fetch;
   spawnBridge?: (nodeBin: string, bridgePath: string, env: NodeJS.ProcessEnv, cwd: string) => CliChildProcess;
   probeNodeVersion?: (nodeBin: string) => Promise<string | null>;
   pathExists?: (target: string) => Promise<boolean>;
@@ -188,6 +207,11 @@ export function buildDshPatch(args: {
   systemPrompt: string;
   /** 公式スキル・利用者のスキルが置かれたディレクトリ (run の作業ディレクトリ配下)。 */
   skillDirs: string[];
+  /**
+   * サブエージェントの扱い。有効で、道具を持たせる実行 (mcp あり) のときだけ部品を足す。
+   * 無効・未指定なら何も足さない (sdk-minimal はサブエージェントの部品を持たないので、道具ごと無い)。
+   */
+  subagents?: AiSubagentPolicy;
 }): unknown[] {
   const disabled = (id: string, name: string) => ({ id, name, disabled: true });
   return [{
@@ -247,6 +271,20 @@ export function buildDshPatch(args: {
           config: { includeDefaultRoots: false, watch: false, customSkillDirs: args.skillDirs },
         },
         { id: "tool-skill", name: "@deepseek-ai/dsh-tool-skill" },
+      ] : []),
+      // サブエージェント: 受け付けの窓口 (同時に動かす数を強制)、同じプロセスで子を動かす実体、
+      // モデルに見せる `subagent` ツール (入れ子の深さを強制) の 3 つを足す。子は親と同じ道具
+      // (教材の MCP ツールと skill) を持ち、会話は引き継がない。dsh 0.2.1-rc.5 の実機で、
+      // 深さの超過は "subagent depth N exceeds maxDepth M"、数の超過は "subagent limit reached" の
+      // エラーとしてモデルへ返ることを確認した。
+      ...(args.mcp && args.subagents?.enabled ? [
+        { id: "subagent", name: "@deepseek-ai/dsh-subagent", config: { maxActiveSubagents: args.subagents.maxConcurrent } },
+        { id: "subagent-spawn", name: "@deepseek-ai/dsh-subagent-spawn-in-process" },
+        {
+          id: "tool-subagent",
+          name: "@deepseek-ai/dsh-tool-subagent",
+          config: { provider: "spawn", toolName: SIGMA_AI_SUBAGENT_TOOL_NAME, maxDepth: args.subagents.maxDepth },
+        },
       ] : []),
       {
         id: "system-prompt",
@@ -343,7 +381,10 @@ export class DshHarnessClient {
     if (cached && cached.account === account && now - cached.at < ENTITLEMENT_CACHE_MS) return cached.value;
     let value = false;
     try {
-      value = await check();
+      // 配布版では、中継に聞く。どのプランに利用枠があるかは中継の表が決めるので、プランが増えても
+      // アプリの側を直さずに済む。中継が答えないとき (通信不可・使用量を返さない古い中継) だけ、プラン名で確かめる。
+      const usage = this.options.packaged && this.options.gatewayAccount ? await this.getUsage() : null;
+      value = usage ? usage.state !== "notIncluded" : await check();
     } catch {
       value = false;
     }
@@ -351,6 +392,31 @@ export class DshHarnessClient {
     if ((this.options.entitlementAccount?.() ?? null) !== account) return false;
     this.entitlement = { value, at: now, account };
     return value;
+  }
+
+  /**
+   * いまの利用枠 (中継の `GET /v1/usage`)。サインインしていない・中継が答えない・
+   * 使用量を返さない中継 (開発用の代わり) なら null。
+   */
+  async getUsage(now: number = Date.now()): Promise<AiAccountUsage | null> {
+    const account = this.options.packaged ? this.options.gatewayAccount : null;
+    const development = this.options.packaged ? null : this.getGatewayConfig();
+    if (!account && !development) return null;
+    const signals = [AbortSignal.timeout(USAGE_REQUEST_TIMEOUT_MS), ...(account ? [account.accountSignal()] : [])];
+    try {
+      const authorization = account ? await account.authorization() : `Bearer ${development!.token}`;
+      const response = await (this.options.fetcher ?? fetch)(`${account ? PACKAGED_GATEWAY_URL : development!.url}/usage`, {
+        headers: { authorization },
+        redirect: "error",
+        signal: AbortSignal.any(signals),
+      });
+      if (!response.ok) return null;
+      const usage = sigmaUsageFromGateway(await response.json(), now);
+      if (usage) this.options.onAccountUsage?.(usage);
+      return usage;
+    } catch {
+      return null;
+    }
   }
 
   private async nodeCandidates(runtimeDir: string): Promise<string[]> {
@@ -498,15 +564,30 @@ export class DshHarnessClient {
       }
     }
 
-    const turnGateway = productionAccount && accountSignal
-      ? await startDshGatewaySession(PACKAGED_GATEWAY_URL, {
-        authorization: () => productionAccount.authorization(),
-        accountSignal: () => accountSignal,
-      })
-      : null;
-    if (turnGateway) cleanup.closeGateway = turnGateway.close;
-    const gateway = turnGateway ?? developmentGateway;
-    if (!gateway) return { finalText: "", sessionId: params.resumeSessionId, isError: true, errorMessage: "SIGMA AI gateway unavailable", cancelled: false };
+    // 開発時も配布版と同じローカル中継を通す。DSH へ渡すのはこの turn だけの鍵で、
+    // 中継が断った理由と使用量を main が読める。
+    const upstream = productionAccount && accountSignal
+      ? { url: PACKAGED_GATEWAY_URL, authorization: () => productionAccount.authorization(), signal: accountSignal }
+      : developmentGateway
+        ? { url: developmentGateway.url, authorization: async () => `Bearer ${developmentGateway.token}`, signal: new AbortController().signal }
+        : null;
+    if (!upstream) return { finalText: "", sessionId: params.resumeSessionId, isError: true, errorMessage: "SIGMA AI gateway unavailable", cancelled: false };
+    // 中継の応答は別の経路 (ローカルの HTTP) で届くので、入れ物に受ける。
+    const relay: { refusal: DshGatewayRefusal | null; stop: (() => void) | null } = { refusal: null, stop: null };
+    const gateway = await startDshGatewaySession(upstream.url, {
+      authorization: upstream.authorization,
+      accountSignal: () => upstream.signal,
+    }, this.options.fetcher ?? fetch, {
+      onRefusal: (refusal) => {
+        relay.refusal = refusal;
+        if (refusal.code && TERMINAL_REFUSAL_CODES.has(refusal.code)) relay.stop?.();
+      },
+      onUsage: (usage) => {
+        const contextUsage = chatCompletionContextUsage(usage, MODEL_CONTEXT_WINDOW);
+        if (contextUsage) params.onContextUsage?.(contextUsage);
+      },
+    });
+    cleanup.closeGateway = gateway.close;
 
     await fs.mkdir(this.options.patchDir, { recursive: true });
     await fs.mkdir(this.options.dshHome, { recursive: true });
@@ -517,6 +598,7 @@ export class DshHarnessClient {
       mcp: params.mcp,
       systemPrompt: params.systemPrompt,
       skillDirs: [path.join(params.cwd, ".agents", "skills")],
+      subagents: params.subagents,
     })), { encoding: "utf8", mode: 0o600 });
     cleanup.patchPath = patchPath;
     if (entry.cancelled) return cancelledResult();
@@ -531,6 +613,8 @@ export class DshHarnessClient {
       maxTokens: MODEL_MAX_OUTPUT_TOKENS,
       initializeTimeoutMs: INITIALIZE_TIMEOUT_MS,
       ...(params.resumeSessionId ? { sessionId: params.resumeSessionId } : {}),
+      // 橋渡しは、この名前のツールの結果を子が終わるまで預かる (進行表示の行を早く閉じない)。
+      ...(params.mcp && params.subagents?.enabled ? { subagentToolName: SIGMA_AI_SUBAGENT_TOOL_NAME } : {}),
       content: [
         { type: "text", text: params.instruction },
         ...params.images.map(image => ({ type: "image", data: image.base64, mimeType: image.mimeType, ...(image.name ? { name: image.name } : {}) })),
@@ -574,6 +658,17 @@ export class DshHarnessClient {
       stderrTail = (stderrTail + chunk).slice(-STDERR_TAIL_CHARS);
     });
     child.stdin.on("error", () => { /* 橋渡しが先に終わったときの EPIPE は exit 側で扱う。 */ });
+
+    // 利用枠・プランで断られたら、中断と同じ手順で DSH を畳む (結果は中断ではなく失敗として返す)。
+    let refusedTerminally = false;
+    relay.stop = () => {
+      if (refusedTerminally) return;
+      refusedTerminally = true;
+      child.stdin.end();
+      const kill = setTimeout(() => child.kill("SIGKILL"), CANCEL_KILL_GRACE_MS);
+      kill.unref?.();
+      child.once("exit", () => clearTimeout(kill));
+    };
 
     let idleTimedOut = false;
     const idleLimit = this.options.turnIdleTimeoutMs ?? TURN_IDLE_TIMEOUT_MS;
@@ -673,6 +768,10 @@ export class DshHarnessClient {
     if (entry.cancelled) {
       return { finalText: finalText || lastText, sessionId, isError: false, errorMessage: null, cancelled: true };
     }
+    const refused = relay.refusal;
+    if (refusedTerminally && refused) {
+      return { finalText: finalText || lastText, sessionId, isError: true, errorMessage: refused.code, cancelled: false, refusal: refused };
+    }
     if (idleTimedOut) {
       return { finalText: finalText || lastText, sessionId, isError: true, errorMessage: "timeout", cancelled: false };
     }
@@ -686,6 +785,8 @@ export class DshHarnessClient {
       errorMessage,
       cancelled: false,
       ...(resumeFailed ? { resumeFailed: true } : {}),
+      // 回数制限など、DSH が再試行しても通らずに失敗した turn。理由を言葉にできるように添える。
+      ...(errorMessage !== null && refused ? { refusal: refused } : {}),
     };
   }
 }

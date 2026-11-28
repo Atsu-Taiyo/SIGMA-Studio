@@ -3,13 +3,18 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { aiPermissionModeSettings } from "@/lib/ai/ai-permission-mode";
 import {
+  readAiReadOnlyModeSync,
+  isAiReadOnlyMode,
   isAiWebSearchEnabled,
   readDesktopEditorPreferences,
   readDesktopSettingsSync,
   readNewDocumentPageSetup,
+  resolveAiSubagentSettings,
   writeDesktopSettings,
 } from "./desktop-settings";
+import { DEFAULT_AI_SUBAGENT_SETTINGS } from "@/lib/ai/subagent-settings";
 import { getDefaultPageLayout } from "@/features/document";
 
 describe("desktop-settings", () => {
@@ -229,6 +234,46 @@ describe("desktop-settings", () => {
     });
   });
 
+  it("persists the read-only AI permission, omits the key when off, and leaves auto-apply as it was", async () => {
+    await writeDesktopSettings(dir, { aiAutoApplyVerifiedProposals: true });
+    expect(isAiReadOnlyMode(readDesktopSettingsSync(dir))).toBe(false);
+
+    await writeDesktopSettings(dir, { aiReadOnlyMode: true });
+    expect(readDesktopSettingsSync(dir)).toEqual({ aiReadOnlyMode: true, aiAutoApplyVerifiedProposals: true });
+    expect(isAiReadOnlyMode(readDesktopSettingsSync(dir))).toBe(true);
+    // 権限を選ぶ画面は 2 つの設定を 1 回で書く (読み取りのみ → 承認を求める)。
+    await writeDesktopSettings(dir, aiPermissionModeSettings("ask"));
+    expect(JSON.parse(await readFile(path.join(dir, "settings.json"), "utf8"))).toEqual({});
+    // 真偽値でないものは「読み取りのみ」と読まない。
+    await writeFile(path.join(dir, "settings.json"), JSON.stringify({ aiReadOnlyMode: "yes" }));
+    expect(isAiReadOnlyMode(readDesktopSettingsSync(dir))).toBe(false);
+  });
+
+  it("lets the MCP server see a permission change on its next tool call, without re-reading an unchanged file", async () => {
+    // 設定ファイルが無い端末では、読み取りのみではない。
+    expect(readAiReadOnlyModeSync(dir)).toBe(false);
+    await writeDesktopSettings(dir, { codexBin: "/usr/local/bin/codex" });
+    expect(readAiReadOnlyModeSync(dir)).toBe(false);
+
+    await writeDesktopSettings(dir, aiPermissionModeSettings("readOnly"));
+    expect(readAiReadOnlyModeSync(dir)).toBe(true);
+    expect(readAiReadOnlyModeSync(dir)).toBe(true);
+    await writeDesktopSettings(dir, aiPermissionModeSettings("auto"));
+    expect(readAiReadOnlyModeSync(dir)).toBe(false);
+    // 別の保存先 (別のプロファイル) の答えを使い回さない。
+    const other = await mkdtemp(path.join(os.tmpdir(), "sigma-desktop-settings-other-"));
+    try {
+      await writeDesktopSettings(other, aiPermissionModeSettings("readOnly"));
+      expect(readAiReadOnlyModeSync(other)).toBe(true);
+      expect(readAiReadOnlyModeSync(dir)).toBe(false);
+    } finally {
+      await rm(other, { recursive: true, force: true });
+    }
+    // 壊れた設定ファイルは、既定として読む。
+    await writeFile(path.join(dir, "settings.json"), "{ not json");
+    expect(readAiReadOnlyModeSync(dir)).toBe(false);
+  });
+
   it("defaults aiAutoApplyVerifiedProposals to absent (falsy) when never set", async () => {
     await writeDesktopSettings(dir, { codexBin: "/usr/local/bin/codex" });
 
@@ -266,6 +311,69 @@ describe("desktop-settings", () => {
     const settings = readDesktopSettingsSync(dir);
     expect(settings.aiWebSearchEnabled).toBeUndefined();
     expect(isAiWebSearchEnabled(settings)).toBe(true);
+  });
+
+  it("treats an absent aiSubagents key (including a missing settings.json) as the defaults", async () => {
+    expect(resolveAiSubagentSettings(readDesktopSettingsSync(dir))).toEqual(DEFAULT_AI_SUBAGENT_SETTINGS);
+
+    await writeDesktopSettings(dir, { codexBin: "/usr/local/bin/codex" });
+
+    const settings = readDesktopSettingsSync(dir);
+    expect(settings.aiSubagents).toBeUndefined();
+    expect(resolveAiSubagentSettings(settings)).toEqual(DEFAULT_AI_SUBAGENT_SETTINGS);
+  });
+
+  it("keeps subagent limits and the read-only permission independent across settings reloads", async () => {
+    const limits = { ...DEFAULT_AI_SUBAGENT_SETTINGS, maxDepth: 3, maxConcurrent: 2 };
+    await writeDesktopSettings(dir, { aiSubagents: limits });
+    await writeDesktopSettings(dir, aiPermissionModeSettings("readOnly"));
+
+    expect(resolveAiSubagentSettings(readDesktopSettingsSync(dir))).toEqual(limits);
+    expect(readAiReadOnlyModeSync(dir)).toBe(true);
+
+    await writeDesktopSettings(dir, { aiSubagents: DEFAULT_AI_SUBAGENT_SETTINGS });
+    expect(resolveAiSubagentSettings(readDesktopSettingsSync(dir))).toEqual(DEFAULT_AI_SUBAGENT_SETTINGS);
+    expect(readAiReadOnlyModeSync(dir)).toBe(true);
+  });
+
+  it("persists aiSubagents only when it differs from the defaults, clamped into range", async () => {
+    await writeDesktopSettings(dir, {
+      codexBin: "/usr/local/bin/codex",
+      aiSubagents: {
+        enabled: true,
+        maxDepth: 99,
+        maxConcurrent: 2,
+        providers: { claude: true, chatgpt: false, antigravity: true, sigma: true },
+      },
+    });
+
+    const expected = {
+      enabled: true,
+      maxDepth: 5,
+      maxConcurrent: 2,
+      providers: { claude: true, chatgpt: false, antigravity: true, sigma: true },
+    };
+    expect(readDesktopSettingsSync(dir)).toEqual({ codexBin: "/usr/local/bin/codex", aiSubagents: expected });
+    expect(JSON.parse(await readFile(path.join(dir, "settings.json"), "utf8")).aiSubagents).toEqual(expected);
+
+    // 既定値へ戻すとキーごと消える。ほかの設定はそのまま残る。
+    await writeDesktopSettings(dir, { aiSubagents: DEFAULT_AI_SUBAGENT_SETTINGS });
+
+    expect(readDesktopSettingsSync(dir)).toEqual({ codexBin: "/usr/local/bin/codex" });
+    expect(JSON.parse(await readFile(path.join(dir, "settings.json"), "utf8"))).not.toHaveProperty("aiSubagents");
+  });
+
+  it("repairs a hand-edited aiSubagents value instead of dropping the whole setting", async () => {
+    await writeFile(
+      path.join(dir, "settings.json"),
+      JSON.stringify({ aiSubagents: { enabled: false, maxDepth: "deep", providers: "all" } }),
+      "utf8",
+    );
+
+    expect(resolveAiSubagentSettings(readDesktopSettingsSync(dir))).toEqual({
+      ...DEFAULT_AI_SUBAGENT_SETTINGS,
+      enabled: false,
+    });
   });
 
   it("reads the legacy geminiBin setting as the Antigravity CLI path", async () => {

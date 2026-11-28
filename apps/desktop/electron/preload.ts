@@ -184,8 +184,14 @@ const desktopAPI = {
     setAiAutoApplyVerifiedProposals(value: boolean): Promise<{ ok: boolean; error?: string }> {
       return ipcRenderer.invoke("settings:set-ai-auto-apply-verified-proposals", value);
     },
+    setAiPermissionMode(value: string): Promise<{ ok: boolean; error?: string }> {
+      return ipcRenderer.invoke("settings:set-ai-permission-mode", value);
+    },
     setAiWebSearchEnabled(value: boolean): Promise<{ ok: boolean; error?: string }> {
       return ipcRenderer.invoke("settings:set-ai-web-search-enabled", value);
+    },
+    setAiSubagents(value: unknown): Promise<{ ok: boolean; error?: string; aiSubagents?: unknown }> {
+      return ipcRenderer.invoke("settings:set-ai-subagents", value);
     },
     setUiLocale(value: string): Promise<{ ok: boolean; error?: string }> {
       return ipcRenderer.invoke("settings:set-ui-locale", value);
@@ -336,6 +342,21 @@ const desktopAPI = {
     },
   },
 
+  // AIの利用枠 (AIごとの使用率とリセットの時刻)。会話のコンテキスト使用量は run のイベントで届く。
+  aiUsage: {
+    get(): Promise<unknown> {
+      return ipcRenderer.invoke("ai-usage:get");
+    },
+    refresh(provider?: string): Promise<unknown> {
+      return ipcRenderer.invoke("ai-usage:refresh", provider);
+    },
+    onChanged(handler: (snapshot: unknown) => void): () => void {
+      const listener = (_: unknown, snapshot: unknown) => handler(snapshot);
+      ipcRenderer.on("ai-usage:changed", listener);
+      return () => ipcRenderer.removeListener("ai-usage:changed", listener);
+    },
+  },
+
   aiEdit: {
     getGeneratedImage(runId: string, imageId: string): Promise<{ dataUrl: string | null }> {
       return ipcRenderer.invoke("ai-edit:generated-image", runId, imageId);
@@ -468,6 +489,13 @@ const desktopAPI = {
     },
     openImportOtherDocument(): Promise<{ filePath: string; dataBase64: string } | null> {
       return ipcRenderer.invoke("file:open-import-other-document");
+    },
+    importPdf(bytes: Uint8Array, onProgress?: (progress: { page: number; pageCount: number }) => void): Promise<unknown> {
+      const receive = (_event: unknown, progress: { page: number; pageCount: number }) => onProgress?.(progress);
+      ipcRenderer.on("file:import-pdf-progress", receive);
+      return ipcRenderer.invoke("file:import-pdf", bytes).finally(() => {
+        ipcRenderer.removeListener("file:import-pdf-progress", receive);
+      });
     },
     saveSigmaDoc(payload: { suggestedName?: string; data: string }): Promise<{ filePath: string } | null> {
       return ipcRenderer.invoke("file:save-sigma-doc", payload);
