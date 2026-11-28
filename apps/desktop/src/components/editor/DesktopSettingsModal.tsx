@@ -184,7 +184,7 @@ function DesktopSettingsBody({
   mode: "app" | "ai";
   embedded: boolean;
 }) {
-  const { resolveAiConnectionState, resolveClaudeConnectionState, resolveGeminiConnectionState } = useEditorHost().assistance;
+  const { AiPermissionSetting, AiSubagentSettings, resolveAiConnectionState, resolveClaudeConnectionState, resolveGeminiConnectionState } = useEditorHost().assistance;
   const [appInfo, setAppInfo] = useState<DesktopAppInfo | null>(null);
   const [codexStatus, setCodexStatus] = useState<DesktopCodexStatus | null>(null);
   const [claudeStatus, setClaudeStatus] = useState<DesktopClaudeStatus | null>(null);
@@ -203,8 +203,6 @@ function DesktopSettingsBody({
   const [geminiBusy, setGeminiBusy] = useState(false);
   const [activeAiProvider, setActiveAiProvider] = useState<AiSettingsProvider>("chatgpt");
   const [updateBusy, setUpdateBusy] = useState(false);
-  const [autoApplyVerified, setAutoApplyVerified] = useState(false);
-  const [autoApplyBusy, setAutoApplyBusy] = useState(false);
   // aiWebSearchEnabled は未設定 (キー欠落) が有効扱いのため、既定値は true。
   const [webSearchEnabled, setWebSearchEnabled] = useState(true);
   const [webSearchBusy, setWebSearchBusy] = useState(false);
@@ -240,7 +238,6 @@ function DesktopSettingsBody({
     });
     bridge.settings?.get().then((r) => {
       if (!cancelled) {
-        setAutoApplyVerified(r.aiAutoApplyVerifiedProposals ?? false);
         setWebSearchEnabled(r.aiWebSearchEnabled ?? true);
       }
     });
@@ -249,7 +246,6 @@ function DesktopSettingsBody({
     const unsubscribeAiSettings = bridge.settings?.onAiSettingsChanged?.(() => {
       bridge.settings?.get().then((r) => {
         if (!cancelled) {
-          setAutoApplyVerified(r.aiAutoApplyVerifiedProposals ?? false);
           setWebSearchEnabled(r.aiWebSearchEnabled ?? true);
         }
       });
@@ -807,21 +803,6 @@ function DesktopSettingsBody({
     </SettingsField>
   );
 
-  const setAutoApplyVerifiedSetting = async (next: boolean) => {
-    setAutoApplyVerified(next);
-    setAutoApplyBusy(true);
-    try {
-      const result = await bridge.settings?.setAiAutoApplyVerifiedProposals?.(next);
-      if (result && !result.ok) {
-        setAutoApplyVerified(!next);
-      }
-    } catch {
-      setAutoApplyVerified(!next);
-    } finally {
-      setAutoApplyBusy(false);
-    }
-  };
-
   const setWebSearchEnabledSetting = async (next: boolean) => {
     setWebSearchEnabled(next);
     setWebSearchBusy(true);
@@ -999,15 +980,10 @@ function DesktopSettingsBody({
           </Tabs>
           <SettingsRow
             id="desktop-settings-auto-apply"
-            label={t("provider.autoApply.label")}
-            description={t("provider.autoApply.description")}
+            label={t("provider.permission.label")}
+            description={t("provider.permission.description")}
             control={(
-              <Switch
-                label={t("provider.autoApply.label")}
-                checked={autoApplyVerified}
-                disabled={autoApplyBusy || !bridge.settings?.setAiAutoApplyVerifiedProposals}
-                onCheckedChange={(next) => void setAutoApplyVerifiedSetting(next)}
-              />
+              <AiPermissionSetting />
             )}
           />
           <SettingsRow
@@ -1023,6 +999,7 @@ function DesktopSettingsBody({
               />
             )}
           />
+          <AiSubagentSettings id="desktop-settings-subagents" />
         </SettingsSection>
         )}
 
@@ -1202,6 +1179,17 @@ function DesktopSettingsBody({
           overflow-wrap: anywhere;
           font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
           font-size: 11.5px !important; color: var(--text-muted, #8a8a8a) !important;
+        }
+        .desktop-settings-permission-option {
+          display: grid;
+          gap: 2px;
+          max-width: 300px;
+          white-space: normal;
+        }
+        .desktop-settings-permission-option small {
+          color: var(--text-muted, #8a8a8a);
+          font-size: 11px;
+          line-height: 1.4;
         }
         .desktop-settings-progress {
           overflow: hidden;

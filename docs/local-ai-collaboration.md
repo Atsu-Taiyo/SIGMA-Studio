@@ -65,6 +65,8 @@ MCPツール呼び出しの承認プロンプトはプロバイダごとに無�
 
 ユーザーが承認するまで、開いているSigmaDocの正本は更新しません。
 
+AI設定の「サブエージェントを使う」がオンのとき、Claude・Codex・Antigravity・内蔵AI (既定ではオフ) は調査や下書きを別のエージェント (サブエージェント) に分担させられます。サブエージェントも同じMCPサーバーだけを通り、作った編集は親と同じ実行の承認待ちの提案になります。入れ子の深さ・同時に動かす数・AIごとのスイッチと、AIごとに強制できる範囲は[サブエージェント](./mcp-local-app.md#サブエージェント)を参照してください。
+
 アプリ内AI編集中は、明示した本文の文字範囲・インライン数式・ブロック・overlay図形をロックし、対象外は編集できます。文字範囲を渡した場合は同じ段落の範囲外も入力・書式変更できます。開始時の本文を一時的な基準として範囲を追跡し、ProseMirrorの変更位置とSigmaDocへの確定時の内容比較の両方で保護します。基準を持たない旧形式のrunやブロック全体への依頼はブロック単位です。図形グループのメンバーやグラフの所有ラベルは、その図形と一緒に保護します。
 
 pending proposalの対象 (置換・削除・移動するブロック、更新・削除する図形) はロックしません。提案は作成時に上書きする単位の元の内容 (`mergeBasis`) を保存しており、人間が保留中の対象を直しても、承認は元の内容・今の文書・提案の三者マージで人間の編集とAIの変更の両方を残します (下の「提案の三者マージ」)。紙面のカード・サイドバー・⌘Kのパネルのプレビューも、直すたびに同じ合成の結果へ更新されます。適用・破棄までロックするのは、人間が直すと承認が競合になる合成できない対象だけです: `mergeBasis` を持たない旧レコードの対象 (置換・削除・段組み設定の更新・図形の更新/整列/削除。移動は中身を上書きしないので含めない)、`mergeBasis` に元の内容が無い対象、図形の整列・段組み設定の更新の対象 (合成後の単位に操作が素のまま当たり、人の値を上書きするため。同じ提案がその単位を合成していても)、提案が削除・更新・整列する図形が連れて行く図形 (group とそのメンバー、group のメンバー、その図形に固定された図形。削除と同じ連鎖 `collectOverlayShapeDeletionIds` で辿る)、提案が更新・整列・削除するグラフとそのグラフが持つラベル (ラベルは別の図形なので、合成するとラベルを作り直す提案で古いラベルが持ち主なしで残る)、図形の置き換え (削除と、その id を求める挿入の組) の元の図形。段組み設定の更新を含む提案は、その段組みブロック全体を適用・破棄までロックします (承認は段組み全体の内容hashを比べるため)。この判定は `collectNonMergeableTargets` の 1 か所にあり、承認も同じ対象を内容hashで比べて、人間の変更があれば競合として知らせます。これらを編集しようとすると「あなたの編集と合わせられないAI提案の確認待ち」と知らせます。本文や図形を挿入するだけの案、および移動先として参照するだけの本文はロックしません。実行中のrunが握る範囲のロック (上の段落) は変わりません。文書全体の編集停止は、承認などで文書を差し替える書き込み中だけです。人間の編集を黙って上書きせず、合成で解決できないときだけ通常の適用を止めて競合として知らせます。
@@ -130,6 +132,21 @@ AI編集で渡す選択ブロックは位置と文脈の手掛かりであり、
 編集提案には作成したプロバイダ(`claude` / `chatgpt` / `antigravity`、環境変数 `SIGMA_STUDIO_MCP_PROVIDER` から解決)が付記され、承認UIのプレビューにも表示されます。同じ会話 (roomId、無ければrunId) の複数提案は1つのプレビューへ合体し(`groupMcpProposalsForPreview`)、revisionが進んでも合体したままにします。`AiStaleProposalNotice`側に分離表示するのは、合成で解決できない競合を記録した提案、保存済みのdraftが壊れている提案、`mergeBasis` も依頼時の選択範囲も持たない旧提案でrevisionが進んだものだけです。
 
 提案には作成元の `runId` / `roomId` / `turnId` / 任意の `sessionLabel` も付記できます(すべて任意。実行コンテキストファイル `ai-run-context/<provider>[-<runId>].run-context.json` 経由でMCPサーバーへ渡り、`resolveProposalAttribution()` でproposalへ写す)。stale化した提案は、作り直させる代わりにその場で `rebaseMcpEditProposal` (IPC: `storage:rebase-mcp-edit-proposal`) を呼ぶと、現在のドキュメントへの再適用を試み、成功すれば `baseRevision`/`nextDocument` をその場で更新して(元のrevisionは `rebasedFrom` に残す)再びプレビュー対象に戻せます。`mergeBasis` を持つ提案は、保存後の自動追従・rebaseでdraftと元の内容を書き換えず、revisionだけを進めます (合成は承認のたびに今の文書へ行います)。却下は理由つきの一括版 `rejectMcpEditProposals` (IPC: `storage:reject-mcp-edit-proposals`、`{ proposalIds, reason? }`)を使うと `rejectedReason`/`rejectedAt` が記録されます(単体版 `rejectMcpEditProposal` はそのまま後方互換で残る)。
+
+### AIの権限 (読み取りのみ / 承認を求める / 自動で適用)
+
+教材の変更を AI にどこまで任せるかは、3 段階のうち 1 つで決めます (`src/lib/ai/ai-permission-mode.ts`)。チャットの入力欄で「＋」の隣にある権限のボタン (アイコン) と、AI設定の「接続・動作」の「AIの権限」が同じ値を見ます。端末ごとの設定で、アカウント間では同期しません。
+
+| 段階 | 設定 | 動き |
+|---|---|---|
+| 読み取りのみ | `aiReadOnlyMode: true` | AI は教材を読んで答えるだけ。編集案を作るツールも、教材・フォルダ・スキル・AI設定を直接書くツールも、MCPサーバーが実行せずに断ります |
+| 承認を求める (既定) | どちらも無し | 編集は承認待ちの提案になり、承認すると教材に入ります |
+| 自動で適用 | `aiAutoApplyVerifiedProposals: true` | 検証を通った提案を自動で承認します (下の段落) |
+
+- **読み取りのみの強制は MCP サーバーの 1 か所** (`mcp/sigma-doc-mcp-tool-registrar.ts` の `readOnlyMode`) です。呼び出しのたびに `settings.json` を読み、読み取りツール (`READ_ONLY_TOOL_NAMES`) 以外には `PERMISSION_DENIED` を返します。4 つの AI と、ローカルMCPへつないだ外部のクライアントのどれにも同じに効き、実行中に切り替えても次の呼び出しから変わります。
+- アプリからの実行では、毎ターンのプロンプトにも一文 (`prompt.ts` の `readOnlyMode`) を足し、AI が断られるツールを試さずに返答で答えるようにします。
+- `update_ai_settings` は `aiReadOnlyMode` を受け取りません。読み取りのみを外せるのは利用者だけです (読み取りのみの間は、このツール自体も断られます)。
+- 読み取りのみを選ぶと自動承認は切れます。戻すときは「承認を求める」か「自動で適用」を選び直します。
 
 デスクトップ設定 `aiAutoApplyVerifiedProposals` (既定false) をONにすると、MCPサーバーが `verification.validationOk === true` を報告したpending提案は、`baseRevision` が現在のファイルrevisionと一致する限り自動承認されます(承認イベントに `autoApplied: true` が付く)。人間の編集との合成が要る提案は自動承認せず、保留のまま残します。承認 (手動・自動どちらも) の際、承認直前に読み込んだドキュメントを `revertDocument` として、保存直後のrevisionを `appliedRevision` として提案レコードに保存しておきます。`revertMcpEditProposal` (IPC: `storage:revert-mcp-edit-proposal`) でその承認を取り消す際、現在のファイルrevisionが `appliedRevision` のままなら `revertDocument` をまるごと書き戻します。承認後にさらに教材が変更されていても、その提案 (および同じ1回の保存を共有した承認バッチ) が触ったブロック/overlay図形自体がその後無編集であれば、現在のドキュメントを土台にその範囲だけを選択的に戻します(`local-sigma-doc-proposal-store.ts` の `getRevertPlan`/`buildSelectiveRevertDocument`)。触った範囲へさらに人手の編集が入っている、ブロックの移動やレイアウト変更(`moveBlocks`/`wrapBlocksInColumns`/`updateLayoutSection`)を含む、削除されたブロックが本文直下ではなくネストされた位置にあった、といったケースは安全のため取り消し不可のまま残ります(取り消し後のstatusは共通して `reverted`)。この `verification.validationOk` は、全ての書き込み系MCPツールが変更後のSigmaDocを検証した結果からproposal作成時に埋めます(schemaレベルの検証のみで、page-context previewの見た目は含みません)。ツール呼び出し自体のレスポンスにも同じ検証結果とpreview PNGが `verification` フィールドとして返り、エージェントはcommitを待たずにその場で確認・自己修正できます。既存内容や承認前のproposalのブロック周辺は `render_block_context`、ページ全体と実際のページ割当は `render_page` で確認します。
 

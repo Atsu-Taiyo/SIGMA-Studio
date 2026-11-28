@@ -3,6 +3,8 @@ import type { EditorHostServices } from "./editor-host-contracts";
 import { EMPTY_AI_LOCKED_TARGETS, AiEditorHost, AI_REFERENCE_TEXT_RANGE_EVENT, aiDocumentWriteInProgressMessage, AiPageCanvasEditor, buildAppliedTurnChangesByTurnId, buildInsertedShapePreviewsByTurnId, buildRestorableProposalsByTurnId, buildSourceReferencesByTurnId, deriveAiProposalPresentation, deriveAiReferenceRequestPlan, deriveAiRunStartTransition, describeAiLockedTargets, findAiLockedTargetsTouched, groupMcpProposalsForPreview, hasAiLockedTargetsTouched, isAiLockedBlock, isAiLockedShapeSelection, useAiLockedTargets, withAiResultOnlyTargets, aiLockedTargetsForOrigin, useAiPinnedReferences, useAiPendingAttachments, useAiWorkspaceTabTitles, useAiProposalActions, useCommentAiRun } from "@/features/ai-edit";
 import { AiEditPanel } from "@/components/editor/AiEditPanel";
 import { AiTaskDock } from "@/components/editor/AiTaskDock";
+import { AiSubagentSettings } from "@/components/editor/AiSubagentSettings";
+import { AiPermissionSetting } from "@/components/editor/AiPermissionSetting";
 import { AiSettingsDialog } from "@/components/editor/AiSettingsDialog";
 import { AI_INLINE_ANCHOR_OFFSET_Y } from "@/components/editor/ai-inline-placement";
 import { closeSurface, isInlineToggleShortcut, openInline, promoteToSidebar, resolveAiSurface, toggleSurface } from "@/lib/ai/ai-surface";
@@ -18,6 +20,8 @@ export const DESKTOP_EDITOR_HOST: EditorHostServices = {
   assistance: {
     EMPTY_AI_LOCKED_TARGETS,
     AiEditPanel,
+    AiSubagentSettings,
+    AiPermissionSetting,
     AiSettingsDialog,
     AiTaskDock,
     AI_INLINE_ANCHOR_OFFSET_Y,

@@ -1,5 +1,7 @@
 /** Desktop authoring memory contract. No document or rendering core depends on it. */
 export type AuthoringStyleSection = "style" | "procedure" | "structure" | "tex" | "custom";
+/** The order the memo, and the settings pane, list the sections in. */
+export const AUTHORING_STYLE_SECTIONS: readonly AuthoringStyleSection[] = ["style", "procedure", "structure", "tex", "custom"];
 
 /** One learned habit. `user` items were written or changed by hand and are never touched automatically. */
 export interface AuthoringStyleItemView {

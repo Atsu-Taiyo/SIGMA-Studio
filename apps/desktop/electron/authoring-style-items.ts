@@ -1,4 +1,4 @@
-import type { AuthoringStyleSection } from "@/lib/ai/authoring-style";
+import { AUTHORING_STYLE_SECTIONS, type AuthoringStyleSection } from "@/lib/ai/authoring-style";
 import { createTranslator, type AppLocale } from "@/lib/i18n";
 import { BOX_CATEGORIES, BOX_STYLE_IDS, LAYOUT_KINDS, MAX_SEQUENCE_KINDS, MAX_SEQUENCE_LEAD, PROBLEM_FRAME_IDS } from "./authoring-style-layout";
 import { summaryText } from "./authoring-style-summary";
@@ -126,7 +126,7 @@ export function itemText(key: string, value: string, locale: AppLocale): string 
   }
 }
 
-export const SECTION_ORDER: readonly AuthoringStyleSection[] = ["style", "procedure", "structure", "tex", "custom"];
+export const SECTION_ORDER = AUTHORING_STYLE_SECTIONS;
 
 export function memoLabels(locale: AppLocale) {
   const t = translator(locale);

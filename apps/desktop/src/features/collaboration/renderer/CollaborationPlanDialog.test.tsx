@@ -55,6 +55,7 @@ describe("plan paywall", () => {
       "共同編集できる教材が無制限",
       "ワークスペースやフォルダごとの共有",
       "細かい役割設定",
+      "内蔵AI（SIGMA AI）を1週間ごとの利用枠つきで利用",
     ]);
     expect(button("現在のプラン").disabled).toBe(true);
     // Each plan mark is the display \sum with more particles for Pro.

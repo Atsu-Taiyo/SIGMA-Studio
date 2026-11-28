@@ -14,6 +14,8 @@ import { SIGMA_DOC_MCP_SERVER_NAME } from "./sigma-studio-mcp-launch";
 import { resolveBareBinNames, resolveCliBinForSpawn, spawnCliProcess, type CliChildProcess } from "./cli-spawn";
 
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
+import type { AiSubagentPolicy } from "@/lib/ai/subagent-settings";
+import { claudeContextUsage, type AiContextUsage } from "@/lib/ai/ai-usage";
 
 const te = createCurrentLocaleTranslator("error");
 
@@ -39,6 +41,8 @@ interface ClaudeResultEvent {
   total_cost_usd?: number;
   num_turns?: number;
   permission_denials?: unknown[];
+  /** モデルごとの集計。`contextWindow` (そのモデルのコンテキスト上限) だけを読む。 */
+  modelUsage?: unknown;
 }
 
 interface AvailabilityCache {
@@ -139,10 +143,16 @@ export interface ClaudeRunTurnParams {
   /**
    * aiWebSearchEnabled設定の現在値 (main.ts が run ごとに読み直して渡す)。true のとき
    * だけこの turn の spawn args で WebSearch / WebFetch を許可する。未指定 (undefined)
-   * は従来どおり不許可 (この turn ではWeb検索できない)。Bash / Write / Edit / Task は
-   * この設定に関係なく常に不許可。
+   * は従来どおり不許可 (この turn ではWeb検索できない)。Bash / Write / Edit は
+   * この設定に関係なく常に不許可 (Task / Agent は subagents が決める)。
    */
   webSearchEnabled?: boolean;
+  /**
+   * この turn でのサブエージェントの扱い (設定は run ごとに読み直す)。有効なときだけ
+   * Agent ツールを許可し、入れ子の深さと同時に動かす数を子プロセスの環境変数で制限する
+   * (buildClaudeSubagentEnv)。未指定は従来どおり不許可。
+   */
+  subagents?: AiSubagentPolicy;
   onDelta?: (delta: string) => void;
   /**
    * `summarized` で思考の要約を `onThinkingDelta` へ流す (`--thinking-display summarized`)。
@@ -156,6 +166,11 @@ export interface ClaudeRunTurnParams {
   /** Fired for each `tool_result` (stream-json `type:"user"` message) that carries image content blocks, e.g. an MCP tool's PNG preview. */
   onToolResult?: (result: ClaudeToolResult) => void;
   onSystemInit?: (init: { sessionId: string | null; apiKeySource: string | null }) => void;
+  /**
+   * 会話のコンテキスト使用量 (モデルの応答ごと)。上限はそのモデルの最初の `result` で分かるので、
+   * それまでは `windowTokens: null` で届く。
+   */
+  onContextUsage?: (usage: AiContextUsage) => void;
   /** This run's id; lets {@link ClaudeStreamClient.cancelRun} kill this spawned turn. */
   runId?: string;
 }
@@ -180,6 +195,11 @@ export interface ClaudeTurnResult {
 // 本体はSkillツールが読むが、supporting files(references/等)を読ませるためReadも許可する)。
 const DEFAULT_ALLOWED_TOOLS = `mcp__${SIGMA_DOC_MCP_SERVER_NAME}__* Skill Read`;
 const DEFAULT_DISALLOWED_TOOLS = ["Bash", "Write", "Edit", "WebFetch", "WebSearch", "Task"];
+// サブエージェントを起動する組み込みツール。Claude Code 2.1.63 で Task から Agent に改名され、
+// 許可・不許可のルールでは Task が別名として残っている (2.1.332 の実機で、--disallowedTools Task が
+// Agent ツールを外すこと、--allowedTools Agent で起動できることを確認)。改名前後のCLIの
+// どちらでも効くよう、許可するときも外すときも両方の名前を扱う。
+const SUBAGENT_TOOL_NAMES = ["Agent", "Task"];
 const DEFAULT_MODEL = "sonnet";
 
 const CLAUDE_AVAILABILITY_CACHE_MS = 10_000;
@@ -242,6 +262,8 @@ export class ClaudeStreamClient extends EventEmitter {
   // process without touching any other concurrent turn. Populated at the top
   // of runTurn() when the caller passes a runId, removed once the turn settles.
   private readonly cancelHandles = new Map<string, () => void>();
+  // モデル → コンテキスト上限。`result.modelUsage` で知り、次の turn の最初の応答から割合を出す。
+  private readonly contextWindows = new Map<string, number>();
   private readonly availabilityProbeTimeoutMs: number;
   private readonly turnIdleTimeoutMs: number;
   private readonly turnMaxTimeoutMs: number;
@@ -406,10 +428,11 @@ export class ClaudeStreamClient extends EventEmitter {
       params.webSearchEnabled === true,
       params.reasoningEffort,
       params.thinkingDisplay,
+      params.subagents,
     );
     const proc = spawnCliProcess(claudeBin, args, {
       cwd,
-      env: buildClaudeChildEnv(),
+      env: { ...buildClaudeChildEnv(), ...buildClaudeSubagentEnv(params.subagents) },
       stdio: "pipe",
       windowsHide: true,
     });
@@ -417,6 +440,19 @@ export class ClaudeStreamClient extends EventEmitter {
 
     let sessionId: string | null = null;
     let finalText = "";
+    // この turn で起動したサブエージェント (Agent ツールの tool_use の id)。結果が届いたら消す。
+    const subagentToolUseIds = new Set<string>();
+    let turnModel: string | null = null;
+    let lastUsage: unknown = null;
+    let reportedContextUsage: AiContextUsage | null = null;
+    // 同じ値を 2 度は知らせない (上限が分かった時点の知らせ直しだけを通す)。
+    const reportContextUsage = (usage: AiContextUsage | null) => {
+      if (!usage || (usage.usedTokens === reportedContextUsage?.usedTokens && usage.windowTokens === reportedContextUsage.windowTokens)) {
+        return;
+      }
+      reportedContextUsage = usage;
+      params.onContextUsage?.(usage);
+    };
     let stderrTail: string | null = null;
     let settled = false;
     let cancelRequested = false;
@@ -568,15 +604,32 @@ export class ClaudeStreamClient extends EventEmitter {
           }
           case "assistant": {
             const inner = getRecord(message.message);
+            // サブエージェントの応答 (parent_tool_use_id つき) は別のコンテキストなので数えない。
+            if (typeof message.parent_tool_use_id !== "string") {
+              if (typeof inner?.model === "string") {
+                turnModel = inner.model;
+              }
+              lastUsage = inner?.usage ?? lastUsage;
+              reportContextUsage(claudeContextUsage(lastUsage, this.contextWindows.get(turnModel ?? "") ?? null));
+            }
             const content = Array.isArray(inner?.content) ? inner?.content : [];
+            // サブエージェントの中のメッセージは parent_tool_use_id に起動元の tool_use の id を持つ。
+            // そのツール呼び出しは進行表示へ出すが、本文はメインの応答へ混ぜない。
+            const fromSubagent = isSubagentMessage(message);
             for (const part of content) {
               if (!isRecord(part)) {
                 continue;
               }
               if (part.type === "text" && typeof part.text === "string") {
+                if (fromSubagent) {
+                  continue;
+                }
                 finalText += part.text;
                 params.onAssistantText?.(part.text);
               } else if (part.type === "tool_use") {
+                if (typeof part.id === "string" && typeof part.name === "string" && SUBAGENT_TOOL_NAMES.includes(part.name)) {
+                  subagentToolUseIds.add(part.id);
+                }
                 params.onToolUse?.({
                   id: typeof part.id === "string" ? part.id : undefined,
                   name: typeof part.name === "string" ? part.name : undefined,
@@ -613,13 +666,18 @@ export class ClaudeStreamClient extends EventEmitter {
                 const mediaType = typeof source?.media_type === "string" ? source.media_type : "image/png";
                 images.push({ dataUrl: `data:${mediaType};base64,${data}` });
               }
-              if (images.length > 0) {
+              // 画像の無い結果は知らせないが、サブエージェントの結果だけは知らせる
+              // (進行表示で、そのサブエージェントの行を完了にするため)。
+              if (images.length > 0 || (toolUseId !== undefined && subagentToolUseIds.delete(toolUseId))) {
                 params.onToolResult?.({ toolUseId, images });
               }
             }
             return;
           }
           case "stream_event": {
+            if (isSubagentMessage(message)) {
+              return;
+            }
             const event = getRecord(message.event);
             const delta = getRecord(event?.delta);
             if (delta?.type === "text_delta" && typeof delta.text === "string") {
@@ -629,11 +687,17 @@ export class ClaudeStreamClient extends EventEmitter {
             }
             return;
           }
+          case "rate_limit_event": {
+            // 利用枠 (5 時間・1 週間の窓) の知らせ。会話ではなくアカウントのものなので、run とは別に流す。
+            this.emit("rateLimit", message.rate_limit_info);
+            return;
+          }
           case "result": {
             const result = message as unknown as ClaudeResultEvent;
             if (typeof result.session_id === "string") {
               sessionId = result.session_id;
             }
+            reportContextUsage(claudeContextUsage(lastUsage, this.rememberContextWindows(result.modelUsage, turnModel)));
             const resolvedText = typeof result.result === "string" && result.result.length > 0
               ? result.result
               : finalText;
@@ -725,6 +789,33 @@ export class ClaudeStreamClient extends EventEmitter {
    * `cancelled: true`. Returns false if no turn with this runId is running
    * (already settled, or never started with a runId).
    */
+  /**
+   * `result.modelUsage` からモデルごとのコンテキスト上限を覚え、この turn のモデルの上限を返す。
+   * 応答のモデル名と集計のキーが一致しないとき (別名で頼んだとき) は、集計が 1 件ならそれを使う。
+   */
+  private rememberContextWindows(modelUsage: unknown, turnModel: string | null): number | null {
+    if (!isRecord(modelUsage)) {
+      return this.contextWindows.get(turnModel ?? "") ?? null;
+    }
+    const windows: number[] = [];
+    for (const [model, usage] of Object.entries(modelUsage)) {
+      const window = isRecord(usage) ? usage.contextWindow : null;
+      if (typeof window === "number" && Number.isFinite(window) && window > 0) {
+        this.contextWindows.set(model, window);
+        windows.push(window);
+      }
+    }
+    const exact = this.contextWindows.get(turnModel ?? "");
+    if (exact !== undefined) {
+      return exact;
+    }
+    if (windows.length === 1 && turnModel) {
+      this.contextWindows.set(turnModel, windows[0]);
+      return windows[0];
+    }
+    return null;
+  }
+
   cancelRun(runId: string): boolean {
     const handle = this.cancelHandles.get(runId);
     if (!handle) {
@@ -753,19 +844,25 @@ export class ClaudeStreamClient extends EventEmitter {
     webSearchEnabled = false,
     reasoningEffort?: string | null,
     thinkingDisplay?: string,
+    subagents?: AiSubagentPolicy,
   ): string[] {
     // Web検索が有効な turn では WebSearch / WebFetch を許可リストへ追加し、不許可リスト
     // から取り除く。baseAllowedTools / this.disallowedTools はこのturn用に解決済みで、
     // 変異させず、per-turn の配列/文字列をここで組み立てる。--allowedTools は
     // 「Comma or space-separated list of tool names」(claude --help で確認) を1引数で
-    // 受け取れるため、空白区切りの1文字列として渡す。Bash / Write / Edit / Task は
-    // webSearchEnabled に関係なく常に不許可のまま残す (WebSearch/WebFetch だけを外す)。
-    const allowedTools = webSearchEnabled
-      ? `${baseAllowedTools} WebSearch WebFetch`
-      : baseAllowedTools;
-    const disallowedTools = webSearchEnabled
-      ? this.disallowedTools.filter((tool) => tool !== "WebSearch" && tool !== "WebFetch")
-      : this.disallowedTools;
+    // 受け取れるため、空白区切りの1文字列として渡す。Bash / Write / Edit は
+    // どの設定でも不許可のまま残す (外すのは WebSearch/WebFetch と、サブエージェントの Task だけ)。
+    // サブエージェントが有効な turn では Agent ツールを許可リストへ足し、不許可リストから外す。
+    // サブエージェントは親の許可ルールを引き継ぐので、Bash / Write / Edit はその中でも使えない。
+    const subagentsEnabled = subagents?.enabled === true;
+    const allowedTools = [
+      baseAllowedTools,
+      ...(webSearchEnabled ? ["WebSearch", "WebFetch"] : []),
+      ...(subagentsEnabled ? SUBAGENT_TOOL_NAMES : []),
+    ].join(" ");
+    const disallowedTools = this.disallowedTools.filter((tool) =>
+      !(webSearchEnabled && (tool === "WebSearch" || tool === "WebFetch"))
+      && !(subagentsEnabled && SUBAGENT_TOOL_NAMES.includes(tool)));
     const args = [
       "--print",
       "--verbose",
@@ -951,6 +1048,29 @@ async function canSpawnClaude(claudeBin: string, timeoutMs: number): Promise<boo
   });
 }
 
+/**
+ * サブエージェントが有効な turn だけ、子プロセスへ足す環境変数 (Claude Code 2.1.217 以降)。
+ *
+ * - `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`: メインの会話より下に何段まで起動できるか。
+ *   1 で入れ子なし (サブエージェントから Agent ツールが外れる。2.1.332 の実機で確認)。
+ * - `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`: 同時に動かせる数。
+ * - `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`: サブエージェントを turn の中で最後まで待たせる。
+ *   アプリは 1 turn = 1 プロセスで、result を受け取ったらプロセスを終わらせる。既定のままだと
+ *   サブエージェントが裏で動き続けるうちに result が届き、作業の途中で止めてしまう。
+ *
+ * 古いCLIは知らない変数を無視する (上限は効かないが、起動はできる)。
+ */
+export function buildClaudeSubagentEnv(subagents: AiSubagentPolicy | undefined): Record<string, string> {
+  if (!subagents?.enabled) {
+    return {};
+  }
+  return {
+    CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: String(subagents.maxDepth),
+    CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: String(subagents.maxConcurrent),
+    CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
+  };
+}
+
 export function buildClaudeChildEnv(): ClaudeChildEnv {
   const next: ClaudeChildEnv = buildCliChildEnv(CLAUDE_CHILD_ENV_KEYS, WINDOWS_CLAUDE_CHILD_ENV_KEYS, getExtraPathEntries());
 
@@ -963,6 +1083,11 @@ export function buildClaudeChildEnv(): ClaudeChildEnv {
   return next;
 }
 
+
+/** stream-json のメッセージがサブエージェントの中のものか (メインの会話では null)。 */
+function isSubagentMessage(message: Record<string, unknown>): boolean {
+  return typeof message.parent_tool_use_id === "string" && message.parent_tool_use_id.length > 0;
+}
 
 function isAuthErrorMessage(text: string): boolean {
   return /not logged in|\/login|please log ?in|unauthorized|authenticate|invalid api key|credit balance/i.test(text);
