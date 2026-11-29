@@ -46,7 +46,11 @@ Web組み込みの公開境界は、閲覧専用の`@sigma-studio/viewer`と編�
 
 正本となる意味型は`apps/desktop/src/features/document/model`に置きます。公開パッケージの構造型は`packages/viewer/src/types.ts`から配布し、型互換testでfeature modelとの一致を検査します。デスクトップの既存import pathである`apps/desktop/src/types/sigma-doc.ts`はfeature modelを再exportする移行用facadeです。runtimeの正当性は引き続き`src/lib/sigma-doc-schema.ts`で検証し、型定義だけを信頼して外部JSONを表示・編集しません。
 
-AI編集も同じく派生レイヤーとして扱います。Codex / Claude / Gemini の3プロバイダは、同一のローカルMCPサーバー経由でSigmaDocを読み書きします。書き込み系ツールは`expectedRevision`必須のrevisionゲートを持ち、既定ではpending proposalとして保存し、デスクトップ側の承認UIでユーザーが承認するまでSigmaDoc JSONは更新しません。書き込み成功時にはvalidation結果とページコンテキストのpreview PNGを含む`verification`が返り、エージェントは自分の編集結果を見て自己修正できます。proposalは発行元のAIセッション(runId/roomId)へ帰属し、revisionが進んで古くなったproposalは現在のrevisionへのrebaseを試せます。`aiAutoApplyVerifiedProposals`設定を有効にすると、検証済みかつ現行revisionのproposalは自動適用され、revisionが進む前なら元に戻せます。実行中のrunは`ai-edit:cancel`で中断できます。
+AI編集は派生レイヤーです。SIGMA AI、ChatGPT（Codex）、Claude、Antigravityは、同じローカルMCPサーバーのツールを通して教材を扱います。内蔵AIのモデルに接続する中継と、教材を読むローカルMCPの接続は別です。詳細は [内蔵AIの構成](sigma-ai.md) を参照してください。
+
+デスクトップのAI権限は「読み取りのみ」「承認を求める」（既定）「自動で適用」の3段階です。「読み取りのみ」ではMCPサーバーが書き込み系ツールの実行を拒否します。教材本文や図形を編集するツールは、`expectedRevision` を照合して承認待ちの提案を作ります。「自動で適用」では条件を満たす検証済みの提案をデスクトップ側が承認します。権限の保存と自動承認の条件は [ローカルAIとの協調](local-ai-collaboration.md) の「AIの権限」を参照してください。
+
+教材編集ツールは `verification` に検証結果と、生成できた場合は紙面のプレビューを返します。提案は発行元の実行（`runId` / `roomId`）に帰属し、古くなった提案は現在のrevisionへの再適用を試せます。実行中のrunは `ai-edit:cancel` で中断できます。
 
 AI編集toolの拡張計画は `docs/ai-edit-tool-roadmap.md` に置きます。図形挿入の強化、既存教材編集tool、設定で有効化するWeb research / shell / MCP / connector capabilityはこの計画に沿って追加します。
 
