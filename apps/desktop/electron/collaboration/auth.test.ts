@@ -27,6 +27,18 @@ it("does not persist a late Google login response after sign-out", async () => {
   expect(auth.user()).toBeNull();
   await expect(fs.access(path.join(directory, "auth.enc"))).rejects.toThrow();
 });
+it("signs out this device only, leaving the account's other devices signed in", async () => {
+  const { auth } = await fixture();
+  const request = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => Response.json({ access_token: "fixture", refresh_token: "fixture-refresh", expires_in: 3600, user: { id: "fixture-user" } }));
+  vi.stubGlobal("fetch", request);
+  await auth.signInWithGoogle();
+  request.mockClear();
+  await auth.signOut();
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls[0][0]).toBe("https://auth.example.test/auth/v1/logout?scope=local");
+  expect(request.mock.calls[0][1]).toMatchObject({ method: "POST", headers: { Authorization: "Bearer fixture" } });
+  expect(auth.user()).toBeNull();
+});
 it("aborts old account requests at sign-out and starts a fresh request lifetime", async () => {
   const { auth } = await fixture();
   const before = auth.accountSignal();
