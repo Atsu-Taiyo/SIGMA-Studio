@@ -10,10 +10,10 @@ import { applyEditorDocumentProjection } from "@/components/tiptap/document-proj
 
 import type { DocumentSession } from "@/features/document-session/contracts";
 const sessionProjectionEditors = new WeakMap<TiptapEditor, DocumentSession>();
-import { useDocumentSession, useDocumentWritable } from "./document-session-context";
+import { useDocumentSession, useDocumentWritable, useDocumentWriteReport } from "./document-session-context";
 import { SessionPresenceExtension, sessionPresenceKey } from "@/components/tiptap/session-presence";
 
-import { acknowledgeTextFlowContent, expectTextFlowContent } from "./text-flow/measurement-revision";
+import { acknowledgeTextFlowContent, expectTextFlowContent, readAcknowledgedTextFlowContent } from "./text-flow/measurement-revision";
 import { getFragmentEditSession } from "./text-flow/fragment-edit-session";
 import { selectionOutsideCollapsedBlocks } from "./text-flow/collapsed-selection";
 import { caretAddressAtBlockEdge, indexTextFlowBlocksById } from "@/features/text-editing";
@@ -50,6 +50,7 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { EditorContent, useEditor } from "@tiptap/react";
 import  {
   memo,
+  startTransition,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -330,6 +331,11 @@ const selectedTextBlockKey = new PluginKey("selectedTextBlock");
 const changeDecorationKey = new PluginKey("textFlowChangeDecoration");
 const commentDecorationKey = new PluginKey("commentDecorations");
 const columnFlowLayoutKey = new PluginKey("columnFlowLayout");
+/**
+ * Counts each time an editing surface replaced its own content with the document's because the
+ * document had not taken its write as written (MISS R3 / R26). Ordinary editing leaves it at zero.
+ */
+export const UNADOPTED_WRITE_REPLACED_COUNTER = "TextFlowEditor.unadoptedWriteReplaced";
 const spaceAfterPreviewKey = new PluginKey("spaceAfterPreview");
 const SPACE_AFTER_REFRESH_KINDS: ReadonlySet<TextFlowDecorationRefreshKind> = new Set(["spaceAfter"]);
 const DIRECT_CONTROL_SELECTOR = "input, textarea, select, button, math-field";
@@ -850,15 +856,39 @@ function TextFlowEditorImpl({
   const changeDecorationStateRef = useRef(changeDecorationState);
   const onSelectRef = useRef(onSelect);
   const fragmentSessionRef = useRef<ReturnType<typeof getFragmentEditSession> | null>(null);
+  /**
+   * この面の書き込みを、教材がそのまま採ったとは限らない (MISS R26)。
+   *
+   * 編集面は入力を先に自分の DOM へ描き、その内容を「適用済み」として計測へ知らせてから教材へ書く。
+   * 教材が書き込みを断った・共有セッションが一部を捨てた場合、教材 (= 次の描画の `blocks`) は変わらない
+   * ので、適用済みと要求が食い違ったまま誰も直さず、紙面全体の計測が止まる。書き込みの呼び出しの中で
+   * ホストの報告が進んだら、この面は教材に従う状態へ入り、次の描画で自分の DOM を教材へ合わせ直す
+   * (下の layout effect)。自分の次の入力で通常の流れへ戻る。
+   */
+  const documentWriteReport = useDocumentWriteReport();
+  const followsDocumentRef = useRef(false);
+  const followedBlocksKeyRef = useRef<string | null>(null);
+  const [documentFollowRequest, setDocumentFollowRequest] = useState(0);
   const onChange = useCallback<TextFlowEditorProps["onChange"]>((ids, nextBlocks, activeId, context) => {
-    if (boxFragmentReplicaId) {
-      // The source flow is the only writer, including commands/cut/paste that
-      // bypass onUpdate. It synchronizes its measurable DOM before saving.
-      fragmentSessionRef.current?.dispatch({ blockId: boxFragmentReplicaId, blocks: nextBlocks, activeBlockId: activeId, context });
-      return;
+    const unsettledBefore = documentWriteReport.unsettled;
+    try {
+      if (boxFragmentReplicaId) {
+        // The source flow is the only writer, including commands/cut/paste that
+        // bypass onUpdate. It synchronizes its measurable DOM before saving.
+        fragmentSessionRef.current?.dispatch({ blockId: boxFragmentReplicaId, blocks: nextBlocks, activeBlockId: activeId, context });
+        return;
+      }
+      onDocumentChange(ids, nextBlocks, activeId, context);
+    } finally {
+      if (documentWriteReport.unsettled !== unsettledBefore) {
+        followsDocumentRef.current = true;
+        // 共有セッションの教材は同じ同期バッチで描かれる。それ以外では、先に受理された入力の描画
+        // (transition) がまだ届いていないことがあるので、それより後に突き合わせる。
+        if (documentSessionRef.current) setDocumentFollowRequest((request) => request + 1);
+        else startTransition(() => setDocumentFollowRequest((request) => request + 1));
+      }
     }
-    onDocumentChange(ids, nextBlocks, activeId, context);
-  }, [boxFragmentReplicaId, onDocumentChange]);
+  }, [boxFragmentReplicaId, documentWriteReport, onDocumentChange]);
   const onChangeRef = useRef(onChange);
   const manualBreakEdgesRef = useRef<ManualBreakSurfaceEdges>({ leading: leadingManualBreak, trailing: trailingManualBreak });
   useLayoutEffect(() => {
@@ -1695,6 +1725,8 @@ function TextFlowEditorImpl({
       onFocusChange?.(false, getEditorTextBlockIds(activeEditor));
     },
     onUpdate: ({ editor: activeEditor, transaction }) => measurePerformance("TextFlowEditor.onUpdate", () => {
+      // この入力が新しい書き込みになる。前の書き込みの結果に従う状態は、ここで終わる。
+      followsDocumentRef.current = false;
       // このエディタ自身の編集が始まった時点で、未消化の跨ぎ置換マークは古い (置換がこの
       // ユニットの内容を変えなかったときだけ残る)。放置すると、この編集の blocksSyncKey
       // 変化でタイピング途中の setContent + 古い選択復元が走り、キャレットが飛ぶ。
@@ -2065,6 +2097,49 @@ function TextFlowEditorImpl({
     // `blocks` はこのレンダーが渡されたものを使い、同期対象のリビジョンを揃える。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blocksSyncKey, editor, documentSession]);
+
+  // The document did not take this surface's write as written (MISS R26): bring the view back
+  // to the document, so the measured DOM and the rendered blocks cannot stay apart. The ordinary
+  // syncs above only run when `blocks` change, and a refused write changes nothing.
+  useLayoutEffect(() => {
+    const blocksChanged = followedBlocksKeyRef.current !== blocksSyncKey;
+    followedBlocksKeyRef.current = blocksSyncKey;
+    if (!editor || editor.isDestroyed || !followsDocumentRef.current) {
+      return;
+    }
+    const root = readMountedEditorDom(editor);
+    if (!root) {
+      return;
+    }
+    // A cross-editor replacement brings its own caret; the passive sync below applies this
+    // render's blocks together with it. It only runs when the blocks changed.
+    if (crossEditorSyncRef.current && blocksChanged) {
+      return;
+    }
+    if (readAcknowledgedTextFlowContent(root) === blocksSyncKey) {
+      // A shared session renders its answer in the same batch, so a match here is final. Other
+      // hosts may still deliver an earlier accepted input; keep following until the next input.
+      if (documentSession) followsDocumentRef.current = false;
+      return;
+    }
+    if (editor.view.composing) {
+      // Replacing content would end the IME session. Compare again once it has ended.
+      const retry = () => setDocumentFollowRequest((request) => request + 1);
+      root.addEventListener("compositionend", retry, { once: true });
+      return () => root.removeEventListener("compositionend", retry);
+    }
+    if (!documentSession && editor.isFocused) {
+      // While someone types here, this surface is ahead of a render that may arrive late (the
+      // reason the ordinary sync leaves a focused surface alone). Go back to the document once
+      // the caret has left; the next input here ends following first.
+      const retry = () => startTransition(() => setDocumentFollowRequest((request) => request + 1));
+      editor.on("blur", retry);
+      return () => { editor.off("blur", retry); };
+    }
+    countPerformanceEvent(UNADOPTED_WRITE_REPLACED_COUNTER);
+    setTextFlowContentPreservingSelection(editor, blocksRef.current);
+    syncedContentKeyRef.current = blocksSyncKey;
+  }, [blocksSyncKey, documentFollowRequest, documentSession, editor]);
 
   // Manual breaks split one editing surface into two. The old surface must
   // release blocks it no longer owns before the parent measures or the next

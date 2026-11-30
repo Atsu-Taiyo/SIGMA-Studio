@@ -39,10 +39,29 @@ import {
   MAX_PRESENCE_SHAPE_IDS,
 } from "../model/presence";
 import { shareProjection } from "./projection";
+import { deletedEntityIds, reassignDeletedEntityIds } from "../model/reinserted-ids";
+import { createId } from "@/lib/id";
 import { collaborationAvatarSource } from "../model/profile-avatar";
 import { countPerformanceEvent, measurePerformance } from "@/lib/performance";
 
 const EMPTY_ROSTER: PresenceParticipant[] = [];
+
+/**
+ * What the shared document's "a deleted entity never comes back" rule did to this replica's own
+ * changes (MISS R3 / R26). Both stay at zero unless a change wrote an entity under a deleted id.
+ * `reassigned`: the change added the entity, so it was written under a fresh id instead of being
+ * dropped. `ignored`: the change edited an entity a peer had deleted, and the edit was dropped.
+ */
+export const DELETED_ENTITY_WRITE_COUNTERS = {
+  reassigned: "DocumentSession.deletedEntityIdReassigned",
+  ignored: "DocumentSession.deletedEntityWriteIgnored",
+} as const;
+
+/** An id for an entity that takes the place of one written under a deleted id. */
+function replacementEntityId(entity: ObjectValue): string {
+  const type = typeof entity.type === "string" && /^[A-Za-z][A-Za-z0-9]*$/.test(entity.type) ? entity.type : "node";
+  return createId(type === "paragraph" ? "p" : type);
+}
 
 export class RendererDocumentSession implements DocumentSession {
   readonly shared: SharedDocument;
@@ -84,6 +103,8 @@ export class RendererDocumentSession implements DocumentSession {
   private readonly assetReadyVersions = new Map<string, number>();
   private assetRevision = 0;
   private destroyed = false;
+  /** Ids this replica wrote under a deleted id, and the id each was written under instead. */
+  private readonly reassignedEntityIds = new Map<string, string>();
   status: SaveState;
   role: MemberRole;
   /** What waits on this device: unsent edits and images, and images that stop syncing (#251). */
@@ -212,6 +233,19 @@ export class RendererDocumentSession implements DocumentSession {
     };
     visit(next);
     assets.forEach((write) => this.enqueueWrite(write));
+    // The shared document drops whatever is written under a deleted id. An entity this change adds
+    // must not vanish for reusing one (a derived id, a pasted block): give it a fresh id first.
+    const deletedWrites = reassignDeletedEntityIds(before as unknown as ObjectValue, after as unknown as ObjectValue, next, {
+      isDeleted: deletedEntityIds(this.shared),
+      createId: replacementEntityId,
+      remembered: this.reassignedEntityIds,
+    });
+    deletedWrites.reassigned.forEach(() => countPerformanceEvent(DELETED_ENTITY_WRITE_COUNTERS.reassigned));
+    deletedWrites.ignored.forEach(() => countPerformanceEvent(DELETED_ENTITY_WRITE_COUNTERS.ignored));
+    if (this.selection && deletedWrites.reassigned.size > 0) {
+      // The editing surface reported its caret under the id it still holds.
+      this.selection = { anchor: this.currentTextPoint(this.selection.anchor), head: this.currentTextPoint(this.selection.head) };
+    }
     this.shared.change(JSON.parse(JSON.stringify(before)) as ObjectValue, next);
     if (addedAssetIds.length) {
       // The update listener above appends bridge.update after the durable asset
@@ -390,8 +424,15 @@ export class RendererDocumentSession implements DocumentSession {
     };
   }
   setSelection(selection: SessionSelection | null): void {
-    this.selection = selection;
+    this.selection = selection && { anchor: this.currentTextPoint(selection.anchor), head: this.currentTextPoint(selection.head) };
     this.queuePresence(selection === null);
+  }
+  /** A surface may still name a block by the deleted id it wrote; the text lives under its replacement. */
+  private currentTextPoint(point: SessionSelection["anchor"]): SessionSelection["anchor"] {
+    const replacement = this.reassignedEntityIds.get(point.blockId);
+    if (replacement === undefined) return point;
+    const isDeleted = deletedEntityIds(this.shared);
+    return isDeleted(point.blockId) && !isDeleted(replacement) ? { ...point, blockId: replacement } : point;
   }
   getSelection(): SessionSelection | null {
     return this.selection;

@@ -8,3 +8,27 @@ export const useDocumentSession = (): DocumentSession | undefined => useContext(
 /** Editing authority is separate from session presence (for example after logout). */
 export const DocumentWritableContext = createContext(true);
 export const useDocumentWritable = (): boolean => useContext(DocumentWritableContext);
+
+/**
+ * How the document host answers a write from an editing surface (MISS R26).
+ *
+ * An editing surface shows its own input before the document takes it. The host may refuse the
+ * write (read-only, an AI lock) or hand it to an authority that decides what the document becomes
+ * (a shared session, which can drop or rewrite parts of it). `unsettled` counts those answers. It
+ * is advanced synchronously, inside the surface's own `onChange` call, so the surface that wrote
+ * can tell that its view may no longer be the document and must be compared with the next render
+ * (`TextFlowEditor`). A write the host adopted exactly as written does not advance it.
+ *
+ * The default is a host that adopts every write (previews, tests, embedded editors).
+ */
+export class DocumentWriteReport {
+  private count = 0;
+  get unsettled(): number {
+    return this.count;
+  }
+  markUnsettled(): void {
+    this.count += 1;
+  }
+}
+export const DocumentWriteReportContext = createContext<DocumentWriteReport>(new DocumentWriteReport());
+export const useDocumentWriteReport = (): DocumentWriteReport => useContext(DocumentWriteReportContext);

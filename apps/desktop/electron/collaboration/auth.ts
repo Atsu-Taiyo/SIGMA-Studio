@@ -154,8 +154,9 @@ export class CollaborationAuth {
     this.tokens = undefined;
     await this.persistence.catch(() => {});
     await fs.rm(path.join(this.directory, "auth.enc"), { force: true });
+    // Without a scope the provider ends every session of the account, signing the other devices out too.
     if (authorization)
-      await fetch(`${this.config.authUrl}/auth/v1/logout`, {
+      await fetch(`${this.config.authUrl}/auth/v1/logout?scope=local`, {
         method: "POST",
         headers: {
           apikey: this.config.publicKey,

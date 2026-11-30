@@ -21,6 +21,11 @@ export function acknowledgeTextFlowContent(root: HTMLElement, key: string): void
   root.dispatchEvent(new Event(TEXT_FLOW_MEASUREMENT_READY, { bubbles: true }));
 }
 
+/** The projection last installed in this source DOM (by input or by a document sync), if any. */
+export function readAcknowledgedTextFlowContent(root: HTMLElement): string | undefined {
+  return revisions.get(root)?.applied;
+}
+
 /** No retry count can turn an old editing document into a current measurement. */
 export function isTextFlowMeasurementReady(flow: HTMLElement): boolean {
   return Array.from(flow.querySelectorAll<HTMLElement>(".ProseMirror")).every((root) => {
