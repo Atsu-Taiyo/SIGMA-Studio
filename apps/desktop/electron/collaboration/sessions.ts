@@ -8,6 +8,7 @@ import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
 import type { LocalSigmaDocStore } from "../local-sigma-doc-store";
 import { SharedDocument } from "../../src/features/collaboration/model/shared-document";
+import { repairIdsForSharing } from "../../src/features/collaboration/model/shareable-ids";
 import {
   fromBase64,
   toBase64,
@@ -536,7 +537,7 @@ export class CollaborationSessions {
         throw error;
       const shared = new SharedDocument();
       const normalized = await this.prepareInitialAssets(created.id, document);
-      shared.initialize(JSON.parse(JSON.stringify(normalized)) as ObjectValue, {
+      shared.initialize(shareableValue(normalized), {
         sharedDocumentId: created.id,
         epoch: created.epoch,
       });
@@ -715,7 +716,7 @@ export class CollaborationSessions {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       const normalized = await this.prepareInitialAssets(sharedDocumentId, document);
       const shared = new SharedDocument();
-      shared.initialize(JSON.parse(JSON.stringify(normalized)) as ObjectValue, { sharedDocumentId, epoch: 1 });
+      shared.initialize(shareableValue(normalized), { sharedDocumentId, epoch: 1 });
       journal = await SharedDocumentJournal.create(directory, { localFileId: fileId, docId: document.docId, sharedDocumentId, epoch: 1, protocol: 1 }, shared);
     }
     if (journal.binding.localFileId !== fileId || journal.binding.docId !== document.docId) throw new Error("SESSION_IDENTITY_MISMATCH");
@@ -2280,6 +2281,14 @@ export class CollaborationSessions {
   }
 }
 
+/**
+ * The first shared state of a local document. A document imported from the problem library repeats
+ * IDs, which the shared model refuses (`DUPLICATE_ID`), so those are made unique here; every later
+ * reader takes the shared projection, IDs included.
+ */
+function shareableValue(document: unknown): ObjectValue {
+  return repairIdsForSharing(JSON.parse(JSON.stringify(document)) as ObjectValue).document;
+}
 function isPresenceParticipant(value: unknown): value is PresenceParticipant {
   if (!isObject(value) || !isObject(value.profile)) return false;
   const profile = value.profile as unknown as CollaborationProfile;

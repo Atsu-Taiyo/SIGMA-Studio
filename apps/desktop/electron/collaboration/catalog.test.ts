@@ -257,6 +257,34 @@ it("routes all shared library operations through authority and renames without J
   await expect(f.local.createDocument({ workspaceId: "shared-items" })).rejects.toThrow("TARGET_UNAVAILABLE");
   expect((await f.local.getLocalLibrarySnapshot()).files).toHaveLength(1);
 });
+it("join opens the accepted item when a poll read the catalog before the grant existed", async () => {
+  const f = await fixture();
+  await f.catalog.refresh();
+  const accepted = node("document");
+  const base = f.request.getMockImplementation()!;
+  const deltaCalls = () => f.request.mock.calls.filter(([route]) => route === "/catalog/delta").length;
+  let heldDelta: Promise<void> | undefined;
+  f.request.mockImplementation(async (route: string, body?: unknown) => {
+    if (route === "/catalog/invitations/accept") {
+      // A poll asks for the catalog while the accept is in flight. Its answer predates
+      // the grant and arrives only after the accept returned.
+      let release!: () => void;
+      heldDelta = new Promise<void>(resolve => { release = resolve; });
+      const before = deltaCalls();
+      void f.catalog.refresh();
+      await vi.waitFor(() => expect(deltaCalls()).toBe(before + 1));
+      f.setNodes([accepted]);
+      setTimeout(release, 20);
+      return { catalogNodeId: accepted.id };
+    }
+    const response = await base(route, body);
+    if (route === "/catalog/delta" && heldDelta) { const held = heldDelta; heldDelta = undefined; await held; }
+    return response;
+  });
+  const joined = await f.catalog.join("a".repeat(43));
+  expect(joined.target).toMatchObject({ kind: "document", catalogNodeId: accepted.id });
+  expect(joined.fileId).toMatch(/^file_/);
+});
 it("rejects stale local selections instead of presenting them as unshared", async () => {
   const f = await fixture(); await f.catalog.refresh();
   await expect(f.catalog.details({ source: "local", local: { kind: "folder", workspaceId: "missing", folderId: "missing" } })).rejects.toThrow("TARGET_UNAVAILABLE");

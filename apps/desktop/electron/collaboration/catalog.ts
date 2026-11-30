@@ -391,6 +391,9 @@ export class DesktopSharedCatalog {
       const { catalogNodeId } = await this.sessions.request<{ catalogNodeId: CatalogNodeId }>("/catalog/invitations/accept", { token });
       this.checkAccount(cache);
       await this.refresh();
+      // A poll already in flight may have read the catalog before the grant existed;
+      // its answer says nothing about the item just joined.
+      if (!cache.data.nodes[catalogNodeId]) await this.refresh({ force: true });
       const node = cache.data.nodes[catalogNodeId];
       if (!node) throw new Error("TARGET_UNAVAILABLE");
       const location = node.kind === "workspace" ? { workspaceId: cache.navigationId(node), folderId: null } : cache.location(node);

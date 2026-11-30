@@ -2,7 +2,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ProblemLibraryDialog } from "./ProblemLibraryDialog";
+import type { ProblemImportDestination } from "./ProblemImportTargetDialog";
+import { ProblemLibraryDialog, type ProblemInsertResult } from "./ProblemLibraryDialog";
 import * as desktop from "@/lib/desktop-bridge";
 import * as library from "@/lib/problem-library";
 import { ProblemLibraryImportError, type ProblemLibrarySearchResult } from "@/lib/problem-library";
@@ -495,5 +496,150 @@ describe("progressive library search", () => {
     await act(async () => facetButton(UNIT).click()); await flush();
     expect(counts).toHaveBeenCalledTimes(calls);
     expect(document.body.textContent).toContain("通信エラー");
+  });
+});
+
+describe("adding to the open material", () => {
+  const destination: ProblemImportDestination = {
+    title: "二次関数の確認テスト",
+    rows: [
+      { id: "p1", type: "problem", title: "問題 1", excerpt: "最大値を求めよ。" },
+      { id: "p2", type: "problem", title: "問題 2", excerpt: "最小値を求めよ。" },
+    ],
+    defaultPosition: { at: "end" },
+  };
+  type Insert = NonNullable<Parameters<typeof ProblemLibraryDialog>[0]["onInsert"]>;
+  function setupInsert(result: ProblemInsertResult = "inserted", library?: ReturnType<typeof libraryBridge>, target = destination) {
+    const onClose = vi.fn();
+    const onImport = vi.fn<(file: File) => Promise<boolean>>().mockResolvedValue(true);
+    const onInsert = vi.fn<Insert>().mockResolvedValue(result);
+    const search = vi.fn<(query: unknown) => Promise<ProblemLibrarySearchResult>>().mockResolvedValue(response());
+    vi.spyOn(desktop, "getDesktopBridge").mockReturnValue({ problems: { search, getSolution: vi.fn(), ...(library ? { library } : {}) }, shell: { openExternal: vi.fn() } } as unknown as ReturnType<typeof desktop.getDesktopBridge>);
+    act(() => root.render(<ProblemLibraryDialog onImport={onImport} destination={target} onInsert={onInsert} onClose={onClose} />));
+    return { onClose, onImport, onInsert };
+  }
+  const card = (source: string) => Array.from(document.querySelectorAll("article")).find(item => item.dataset.source === source)!.querySelector<HTMLButtonElement>("button:not([role])")!;
+  const chooser = () => Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).at(-1)!;
+  const slot = (name: string) => chooser().querySelector<HTMLButtonElement>(`[role="radio"][aria-label="${name}"]`)!;
+  const confirm = () => Array.from(chooser().querySelectorAll("button")).find(item => item.textContent === "取り込む")!;
+
+  it("asks where the problem goes instead of opening a new material, starting from the suggested place", async () => {
+    const f = setupInsert(); await settle();
+    expect(button("取り込む").title).toBe("取り込み先を選んで取り込む");
+    act(() => button("取り込む").click());
+    expect(f.onImport).not.toHaveBeenCalled();
+    expect(f.onInsert).not.toHaveBeenCalled();
+    expect(chooser().textContent).toContain("取り込み先を選ぶ");
+    expect(chooser().textContent).toContain("二次関数の確認テスト");
+    // The material is drawn as its blocks with a slot in every gap.
+    expect(Array.from(chooser().querySelectorAll('[role="radiogroup"]')).map(group => group.getAttribute("aria-label"))).toEqual(["取り込み先", "追加する位置"]);
+    expect(Array.from(chooser().querySelectorAll('[aria-label="追加する位置"] [role="radio"]')).map(item => item.getAttribute("aria-label")))
+      .toEqual(["先頭に入れる", "「問題 1 最大値を求めよ。」の後に入れる", "末尾に入れる"]);
+    expect(slot("末尾に入れる").getAttribute("aria-checked")).toBe("true");
+    expect(chooser().textContent).toContain("問題 1最大値を求めよ。");
+  });
+
+  it("typesets the math of a row and keeps the row's spoken name short", async () => {
+    const long = "あ".repeat(60);
+    setupInsert("inserted", undefined, { ...destination, rows: [
+      { id: "p1", type: "problem", title: "問題 1", excerpt: "方程式 $\\alpha^{2}=1$ を解け。",
+        excerptNodes: [{ type: "text", text: "方程式 " }, { type: "mathInline", id: "t1", tex: "\\alpha^{2}=1", display: "inline" }, { type: "text", text: " を解け。" }] },
+      { id: "p2", type: "problem", title: "問題 2", excerpt: long },
+      { id: "p3", type: "problem", title: "問題 3", excerpt: "最小値を求めよ。" },
+    ] }); await settle();
+    act(() => button("取り込む").click());
+    const rows = Array.from(chooser().querySelectorAll<HTMLElement>("[data-block-type]"));
+    // The reader sees the formula, not its TeX source.
+    expect(rows[0].querySelector(".math-preview")).not.toBeNull();
+    expect(rows[0].querySelector(".math-preview")!.textContent).not.toContain("\\alpha");
+    expect(rows[0].textContent).toContain("方程式");
+    expect(rows[1].textContent).toContain(long);
+    expect(Array.from(chooser().querySelectorAll('[aria-label="追加する位置"] [role="radio"]')).map(item => item.getAttribute("aria-label"))).toEqual([
+      "先頭に入れる",
+      "「問題 1 方程式 $\\alpha^{2}=1$ を解け。」の後に入れる",
+      `「問題 2 ${"あ".repeat(47)}…」の後に入れる`,
+      "末尾に入れる",
+    ]);
+  });
+
+  it("adds the problem between the chosen problems and closes", async () => {
+    const f = setupInsert(); await settle();
+    act(() => button("取り込む").click());
+    act(() => slot("「問題 1 最大値を求めよ。」の後に入れる").click());
+    expect(slot("末尾に入れる").getAttribute("aria-checked")).toBe("false");
+    await act(async () => confirm().click());
+    expect(f.onInsert).toHaveBeenCalledOnce();
+    const [inserted, position, options] = f.onInsert.mock.calls[0];
+    expect(inserted.content[0]).toMatchObject({ type: "problem" });
+    expect(position).toEqual({ at: "after", blockId: "p1" });
+    expect(options).toEqual({ includeSolution: true });
+    expect(f.onImport).not.toHaveBeenCalled();
+    expect(f.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("moves between positions with the arrow keys and puts the problem first when asked", async () => {
+    const f = setupInsert(); await settle();
+    act(() => button("取り込む").click());
+    act(() => { slot("末尾に入れる").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+    expect(slot("先頭に入れる").getAttribute("aria-checked")).toBe("true");
+    await act(async () => confirm().click());
+    expect(f.onInsert.mock.calls[0][1]).toEqual({ at: "start" });
+  });
+
+  it("still opens a new material when that is chosen", async () => {
+    const f = setupInsert(); await settle();
+    act(() => button("取り込む").click());
+    act(() => radio("新しい教材として取り込む").click());
+    expect(chooser().querySelector('[aria-label="追加する位置"]')).toBeNull();
+    await act(async () => confirm().click());
+    expect(f.onInsert).not.toHaveBeenCalled();
+    expect((f.onImport.mock.calls[0][0] as File).name).toBe("確認用の問題.sigma");
+    expect(f.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("imports nothing when the choice is closed", async () => {
+    const f = setupInsert(); await settle();
+    act(() => button("取り込む").click());
+    act(() => chooser().querySelector<HTMLButtonElement>('button[aria-label="閉じる"]')!.click());
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    expect(f.onInsert).not.toHaveBeenCalled();
+    expect(f.onImport).not.toHaveBeenCalled();
+    expect(f.onClose).not.toHaveBeenCalled();
+  });
+
+  it("offers the only place there is in a material without content", async () => {
+    const f = setupInsert("inserted", undefined, { title: "無題の教材", rows: [], defaultPosition: { at: "end" } }); await settle();
+    act(() => button("取り込む").click());
+    expect(slot("この教材に入れる").getAttribute("aria-checked")).toBe("true");
+    await act(async () => confirm().click());
+    expect(f.onInsert.mock.calls[0][1]).toEqual({ at: "end" });
+  });
+
+  it("keeps the library open and says why when the problem could not be added", async () => {
+    const f = setupInsert("figures"); await settle();
+    act(() => button("取り込む").click());
+    await act(async () => confirm().click());
+    expect(f.onClose).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("図の位置を確定できなかった");
+    expect(button("取り込む").disabled).toBe(false);
+  });
+
+  it("hands over the whole library problem and the solution choice, so its figures can be placed before the solution is dropped", async () => {
+    const f = setupInsert("inserted", libraryBridge()); await flush();
+    act(() => document.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
+    expect(card("library").title).toBe("解答を含めずに取り込む（取り込み先を選ぶ）");
+    act(() => card("library").click());
+    await act(async () => confirm().click());
+    const [inserted, position, options] = f.onInsert.mock.calls[0];
+    expect(inserted.content[0]).toMatchObject({ type: "problem", solution: [expect.objectContaining({ type: "paragraph" })] });
+    expect(position).toEqual({ at: "end" });
+    expect(options).toEqual({ includeSolution: false });
+  });
+
+  it("provides English copy for the choice", () => {
+    const en = createTranslator("en", "editor");
+    expect(en("problemLibrary.target.title")).toBe("Choose where to import");
+    expect(en("problemLibrary.target.after", { label: "Problem 1" })).toBe("Insert after “Problem 1”");
+    expect(en("problemLibrary.chooseWithoutSolutionTitle")).toBe("Import without its solution: choose where it goes");
   });
 });

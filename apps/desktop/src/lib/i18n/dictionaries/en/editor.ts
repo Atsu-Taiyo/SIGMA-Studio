@@ -37,6 +37,26 @@ export const editor = {
     "importWithSolutionTitle": "Import as a new document, with its solution",
     "importing": "Importing…",
     "importFailed": "Import did not complete. Check the save status and try again.",
+    // When the open document can take the problem, "Import" opens a step that asks where it goes.
+    "chooseTitle": "Import: choose where it goes",
+    "chooseWithSolutionTitle": "Import with its solution: choose where it goes",
+    "chooseWithoutSolutionTitle": "Import without its solution: choose where it goes",
+    target: {
+      title: "Choose where to import",
+      destination: "Destination",
+      current: "Add to the open document",
+      newDocument: "Import as a new document",
+      position: "Position",
+      start: "Insert at the start",
+      here: "Insert here",
+      after: "Insert after “{{label}}”",
+      end: "Insert at the end",
+      // The document has no content yet, so there is only one position.
+      only: "Insert into this document",
+    },
+    "inserted": "Problem added to the document",
+    "insertFailed": "Could not add the problem to the document. Try again.",
+    "figuresFailed": "The figures could not be placed, so the problem was not added. Import it as a new document to open it in its original layout.",
     // Whether the problem has a solution. Only say "with" or "no" when it is known; otherwise say it is unchecked.
     solutionState: { available: "With solution", none: "No solution", unknown: "Solution unchecked" },
     // Used by the import code (lib/problem-library.ts). When the solution cannot be loaded or verified, the body is not imported alone.

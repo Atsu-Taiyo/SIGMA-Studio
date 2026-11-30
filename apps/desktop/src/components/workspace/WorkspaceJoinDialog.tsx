@@ -10,7 +10,27 @@ import type { SharedLink } from "@/features/collaboration/model/share-link";
 import { invitationToken, parseShareLink } from "@/features/collaboration/model/share-link";
 import styles from "@/features/collaboration/renderer/sharing.module.css";
 
-type JoinError = "failed" | "participantLimit";
+type JoinError = "failed" | "participantLimit" | "invitationRefused" | "noAccess" | "offline" | "invalidLink";
+const JOIN_ERROR_COPY = {
+  failed: "collaboration.error", participantLimit: "collaboration.joinParticipantLimit", invitationRefused: "collaboration.joinInvitationRefused",
+  noAccess: "collaboration.joinNoAccess", offline: "collaboration.joinOffline", invalidLink: "collaboration.joinInvalidLink",
+} as const satisfies Record<JoinError, string>;
+
+/**
+ * Says what the invitee can do about a failed join. The server answers every
+ * refused invitation (used by someone else, expired, revoked, share full or locked)
+ * with the same ACCESS_DENIED, so those share one message that names them all.
+ */
+function joinError(cause: unknown, invited: boolean): JoinError {
+  const message = cause instanceof Error ? cause.message : "";
+  // The owner's plan decides the seat count; the invitee cannot upgrade it away.
+  if (message.includes("PARTICIPANT_LIMIT")) return "participantLimit";
+  if (message.includes("INVALID_LINK")) return "invalidLink";
+  if (/CATALOG_OFFLINE|NETWORK_UNAVAILABLE|AUTH_PROVIDER|HTTP_5\d\d|fetch failed/.test(message)) return "offline";
+  if (invited && /ACCESS_DENIED|INVITE_UNAVAILABLE|INVITE_CONSUMED/.test(message)) return "invitationRefused";
+  if (!invited && message.includes("TARGET_UNAVAILABLE")) return "noAccess";
+  return "failed";
+}
 
 export function WorkspaceJoinDialog({ onClose, onJoined, initialValue = "" }: {
   initialValue?: string;
@@ -77,8 +97,7 @@ export function WorkspaceJoinDialog({ onClose, onJoined, initialValue = "" }: {
       }
     } catch (cause) {
       if (!alive.current || (cause instanceof Error && cause.message.includes("AUTH_CANCELLED"))) return;
-      // The owner's plan decides the seat count; the invitee cannot upgrade it away.
-      setError(cause instanceof Error && cause.message.includes("PARTICIPANT_LIMIT") ? "participantLimit" : "failed");
+      setError(joinError(cause, Boolean(invitation)));
     } finally { if (alive.current) { setBusy(false); setSigningIn(false); } }
   };
   return <ModalFrame open onDismiss={close} size="sm">
@@ -102,7 +121,7 @@ export function WorkspaceJoinDialog({ onClose, onJoined, initialValue = "" }: {
         <span className={`${styles.message} ui-shimmer-text`}>{t("collaboration.waitingForGoogle")}</span>
         <Button tone="ghost" size="sm" onClick={() => void desktop?.collaboration?.cancelSignIn()}>{t("collaboration.cancel")}</Button>
       </Inline>}
-      {error && <p role="alert" className={styles.error}>{t(error === "participantLimit" ? "collaboration.joinParticipantLimit" : "collaboration.error")}</p>}
+      {error && <p role="alert" className={styles.error}>{t(JOIN_ERROR_COPY[error])}</p>}
       <Inline justify="end" gap="sm">
         <Button data-modal-initial-focus tone="secondary" disabled={busy && !signingIn} onClick={close}>{t("collaboration.cancel")}</Button>
         <Button tone="primary" disabled={busy || !token.trim() || !reviewed || !desktop?.sharedCatalog} onClick={() => void join()}>{t(openingItem ? "collaboration.openSharedItem" : "collaboration.joinAction")}</Button>
