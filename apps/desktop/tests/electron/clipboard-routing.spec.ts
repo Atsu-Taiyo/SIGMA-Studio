@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type Locator } from "@playwright/test";
 import { createBlankDocument } from "@/lib/blank-document";
+import type { EditorClipboardPayload } from "@/lib/editor-clipboard";
 import type { ParagraphNode } from "@/features/document";
 import { grabShapeFromBody } from "../e2e/body-overlay-entry";
 import { placeClipboardCaret } from "../e2e/clipboard-caret";
@@ -106,6 +107,73 @@ test("copying inside an itembox pastes only its contents and survives undo and r
       await app.close();
       rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
+  }
+});
+
+test("a pasted problem keeps its explicit column boundaries after saving and reopening", async () => {
+  const profile = mkdtempSync(path.join(tmpdir(), "sigma-column-clipboard-"));
+  const env: Record<string, string> = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
+  env.SIGMA_STUDIO_USER_DATA_DIR = profile;
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.SIGMA_STUDIO_DEV_SERVER_URL;
+  const app = await electron.launch({ args: [APP_ROOT], cwd: APP_ROOT, env });
+  try {
+    const page = await app.firstWindow();
+    await expect(page.locator(".startup-splash")).toBeHidden();
+    const document = createBlankDocument("段組の貼り付け先");
+    document.content = [{ type: "paragraph", id: "paste_target", children: [{ type: "text", text: "貼り付け先" }] }];
+    const fileId = await page.evaluate(async document => {
+      const storage = window.desktopAPI!.storage;
+      const { file } = await storage.createFileFromDocument({ document });
+      await storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
+      return file.fileId;
+    }, document);
+    await page.reload();
+    await expect(page.locator(".startup-splash")).toBeHidden();
+    const target = page.locator('.page-flow [data-sigma-doc-id="paste_target"]').first();
+    await expect(target).toBeVisible();
+
+    const payload: EditorClipboardPayload = {
+      type: "application/sigma-studio", version: 1, kind: "documentBlocks",
+      blocks: [{
+        type: "problem", id: "copied_problem", tags: [], lead: [], hints: [], solution: [],
+        prompt: [{
+          type: "layoutSection", id: "copied_section",
+          layout: { columnCount: 2, columnStartIds: ["copied_1", "copied_4"], columnWidths: [2, 1] },
+          children: ["copied_1", "copied_2", "copied_3", "copied_4"].map((id, index) => ({
+            type: "paragraph", id, children: [{ type: "text", text: `段落 ${index + 1}` }],
+          })),
+        }],
+      }],
+    };
+    // Dispatch the same payload that the system clipboard carries, without reading or writing it.
+    await target.evaluate((element, payload) => {
+      const data = new DataTransfer();
+      data.setData("application/x-sigma-studio", JSON.stringify(payload));
+      element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, payload);
+
+    const savedSection = async () => {
+      const saved = await page.evaluate(id => window.desktopAPI!.storage.loadDocument(id), fileId);
+      const problem = saved?.content.find(block => block.type === "problem");
+      const section = problem?.prompt[0];
+      return section?.type === "layoutSection" ? section : undefined;
+    };
+    await expect.poll(async () => {
+      const section = await savedSection();
+      return section && {
+        starts: section.layout.columnStartIds?.map(id => section.children.findIndex(child => child.id === id)),
+        widths: section.layout.columnWidths,
+      };
+    }).toEqual({ starts: [0, 3], widths: [2, 1] });
+    const beforeReload = await savedSection();
+    await page.reload();
+    await expect(page.locator(".startup-splash")).toBeHidden();
+    await expect(page.getByText("段落 4", { exact: true }).first()).toBeVisible();
+    expect(await savedSection()).toEqual(beforeReload);
+  } finally {
+    await app.close();
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });
 

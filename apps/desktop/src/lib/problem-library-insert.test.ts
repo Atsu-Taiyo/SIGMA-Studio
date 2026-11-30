@@ -124,6 +124,27 @@ describe("adding a library problem to a material", () => {
     }
   });
 
+  it("keeps explicit column boundaries when adding a library problem", () => {
+    const source = doc([{
+      type: "problem", id: "library_problem", tags: [], lead: [], hints: [], solution: [],
+      prompt: [{
+        type: "layoutSection", id: "library_section",
+        layout: { columnCount: 2, columnStartIds: ["left", "right"], columnWidths: [2, 1] },
+        children: ["left", "middle", "right"].map(id => ({
+          type: "paragraph", id, children: [{ type: "text", text: id }],
+        })),
+      }],
+    }]);
+    const prepared = prepareProblemInsertion(source, { includeSolution: true });
+    const block = prepared.blocks[0];
+    if (block?.type !== "problem") throw new Error("Expected a problem");
+    const section = block.prompt[0];
+    if (section?.type !== "layoutSection") throw new Error("Expected a column section");
+    expect(section.children[2].id).not.toBe("right");
+    expect(section.layout.columnStartIds).toEqual([section.children[0].id, section.children[2].id]);
+    expect(section.layout.columnWidths).toEqual([2, 1]);
+  });
+
   it("goes next to a title, a rule or a box as well as next to a problem", () => {
     const material = doc([
       { type: "heading", id: "title", level: 1, children: [{ type: "text", text: "確認テスト" }] },

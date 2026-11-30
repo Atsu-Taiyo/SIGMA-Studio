@@ -1181,8 +1181,18 @@ function refreshPastedIds(value: unknown): unknown {
     }
   }
 
+  // A column starts at a direct child. Keep those references with their own section
+  // while the paste assigns the children fresh ids.
+  const layout = type === "layoutSection" && isRecord(value.layout) ? value.layout : undefined;
+  const columnStarts = layout?.columnStartIds;
+  const childrenByOriginalId = Array.isArray(columnStarts) && Array.isArray(value.children)
+    ? new Map(value.children.filter(isRecord).map(child => [child.id, child]))
+    : undefined;
   for (const child of Object.values(value)) {
     refreshPastedIds(child);
+  }
+  if (layout && childrenByOriginalId && Array.isArray(columnStarts)) {
+    layout.columnStartIds = columnStarts.map(id => childrenByOriginalId.get(id)?.id ?? id);
   }
   return value;
 }
