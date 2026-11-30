@@ -9,6 +9,7 @@ import type { DocumentSessionHost } from "@/features/document-session/contracts"
 import { isDocumentWritable } from "@/features/document-session/writable";
 import { DocumentSessionContext,DocumentWritableContext } from "./document-session-context";
 import { DOCUMENT_BLOCK_OPERATION_PORTS } from "./editor-shell/document-operation-ports";
+import { useProblemLibraryInsert } from "./editor-shell/use-problem-library-insert";
 import { scheduleEditorBlockFocus } from "./editor-shell/editor-focus";
 import { useEditorHost } from "./editor-shell/editor-host";
 import type { AiEditAttachment,AiEditPreviewState,AiEditReference,AiEditShapeOnlyPreview,AiProposalApplyOutcome } from "./editor-shell/editor-host-contracts";
@@ -4330,6 +4331,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // アウトラインの DocumentTitleText の memo が全部外れる。
   const documentTitle = useMemo(() => resolveDocumentTitleContent(document), [document]);
   const resolvedDocumentTitle = documentTitle.text;
+  // 問題ライブラリの問題を、いま開いている教材の選んだ位置へ入れる (新しい教材として開く経路は従来どおり)。
+  const problemLibraryInsert = useProblemLibraryInsert({
+    active: problemLibraryOpen, document, title: resolvedDocumentTitle, selectedId, writable: sessionWritable,
+    commitDocumentChange, selectedIdRef, setSelectedId, setSelectedInlineMath, setStatusMessage,
+    clock: DOCUMENT_BLOCK_OPERATION_PORTS, tRender: tE, tEditor,
+  });
   const [titleInputFocused, setTitleInputFocused] = useState(false);
   const titleInputValue = titleInputFocused ? documentTitleInputValue(document.metadata.title) : documentTitleInputValue(document.metadata.title) || resolvedDocumentTitle;
   // 数式を含むタイトルは、非フォーカス時だけリッチ表示を入力欄に重ねる。この state は JSX でしか
@@ -5568,8 +5575,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       />
 
       {problemLibraryOpen && (
-        <ProblemLibraryDialog onImport={async file => (await importDocumentFileWithResult(file)) === "imported"} onClose={() => setProblemLibraryOpen(false)} />
+        <ProblemLibraryDialog onImport={async file => (await importDocumentFileWithResult(file)) === "imported"}
+          destination={problemLibraryInsert.destination} onInsert={problemLibraryInsert.insert} onClose={() => setProblemLibraryOpen(false)} />
       )}
+      {problemLibraryInsert.probe}
       {textImportOpen && (
         <DocumentTextImportDialog
           onImport={(file) => importDocumentFile(file)}

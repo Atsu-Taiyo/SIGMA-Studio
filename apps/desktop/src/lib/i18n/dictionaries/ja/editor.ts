@@ -35,6 +35,26 @@ export const editor = {
     "importWithSolutionTitle": "解答付きで新しい教材として取り込む",
     "importing": "取り込み中…",
     "importFailed": "取り込みが完了しませんでした。保存状態を確認して、もう一度お試しください。",
+    // 開いている教材へ追加できるとき。「取り込む」は取り込み先 (教材のどこか・新しい教材) を選ぶ手順を開く。
+    "chooseTitle": "取り込み先を選んで取り込む",
+    "chooseWithSolutionTitle": "解答付きで取り込む（取り込み先を選ぶ）",
+    "chooseWithoutSolutionTitle": "解答を含めずに取り込む（取り込み先を選ぶ）",
+    target: {
+      title: "取り込み先を選ぶ",
+      destination: "取り込み先",
+      current: "開いている教材に追加",
+      newDocument: "新しい教材として取り込む",
+      position: "追加する位置",
+      start: "先頭に入れる",
+      here: "ここに入れる",
+      after: "「{{label}}」の後に入れる",
+      end: "末尾に入れる",
+      // 教材にまだ内容が無いとき。位置は 1 つしか無い。
+      only: "この教材に入れる",
+    },
+    "inserted": "問題を教材に追加しました",
+    "insertFailed": "教材に追加できませんでした。もう一度お試しください。",
+    "figuresFailed": "図の位置を確定できなかったため、教材への追加を中止しました。新しい教材として取り込むと、元の配置のまま開けます。",
     // 解答の有無。値が確認できているときだけ「付き／なし」と言い、不明は不明と書く。
     solutionState: { available: "解答付き", none: "解答なし", unknown: "解答未確認" },
     // 以下は取り込み処理 (lib/problem-library.ts) が使う。解答を取得・検証できないときは本文だけで取り込まない。
