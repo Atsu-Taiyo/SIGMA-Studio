@@ -21,7 +21,9 @@ export const EmptyTextStyle = Extension.create({
         const node = $from.parent;
         const type = next.schema.marks.styledText;
         if (!empty || !["paragraph", "heading"].includes(node.type.name) || !type) return null;
-        const explicit = transactions.some(tr => tr.storedMarksSet || tr.docChanged);
+        // Caret seeding (remembered/preferred style) is addToHistory:false and may ride along
+        // with a click's selection transaction; it must not rewrite the blank line's size.
+        const explicit = transactions.some(tr => tr.docChanged || (tr.storedMarksSet && tr.getMeta("addToHistory") !== false));
         if (node.content.size !== 0) return null;
         if (!explicit && node.attrs.emptyTextStyle && !next.storedMarks) {
           return next.tr.setStoredMarks([type.create(node.attrs.emptyTextStyle)]).setMeta("addToHistory", false);
