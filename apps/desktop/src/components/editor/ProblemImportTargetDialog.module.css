@@ -1,0 +1,160 @@
+/* 取り込み先の二択。問題ライブラリの取得元の切り替え (`.sourceSwitch`) と同じ、枠の中の薄いグレーの面で選択を示す。 */
+.kinds {
+  display: flex;
+  gap: var(--space-xs);
+  /* 2px は外枠と選択面の間の光学補正。 */
+  padding: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-round);
+}
+
+.kinds button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 var(--space-md);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.kinds button:hover {
+  color: var(--text-primary);
+}
+
+.kinds button[aria-checked="true"] {
+  background: var(--surface-muted);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.kinds button:focus-visible,
+.slot:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline-offset: 2px;
+}
+
+.material {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 教材の並び。長い教材でもダイアログの高さを超えないよう、ここだけがスクロールする。 */
+.outline {
+  max-height: min(46vh, 420px);
+  padding: var(--space-xs) var(--space-sm);
+  overflow-y: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-soft);
+}
+
+.step {
+  display: contents;
+}
+
+/* いまある内容。選べるのは間の位置だけなので、行は操作できない目印として静かに描く。 */
+.row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+  min-height: 30px;
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--background);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.rowTitle {
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.rowExcerpt {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 教材名の数式はタブの高さに合わせて小さく組まれる。ここは行の高さに余裕があり、式で問題を見分けるので、
+   周りの文字と同じ大きさで読めるようにする。 */
+.rowExcerpt :global(.document-title-rich .math-preview) {
+  font-size: 0.95em;
+}
+
+/* 差し込む位置。選ぶ前は細い点線だけ、選ぶと挿入位置の青い線になる (青は選択・フォーカス・挿入位置にだけ使う)。 */
+.slot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 100%;
+  min-height: 26px;
+  padding: 0 var(--space-xs);
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+/* 位置があること自体は点線で常に見せる。行ごとに同じ文言を並べないよう、間の位置の文言だけは指した・選んだときに出す。 */
+.slotLine {
+  flex: 1 1 0;
+  height: 0;
+  border-top: 1px dashed var(--border);
+}
+
+.slotLabel {
+  flex: 0 0 auto;
+}
+
+.slot:not([data-edge]) .slotLabel {
+  opacity: 0;
+}
+
+.slot:hover {
+  color: var(--text-secondary);
+}
+
+.slot:hover .slotLine {
+  border-top-color: var(--border-strong);
+}
+
+.slot:hover .slotLabel,
+.slot:focus-visible .slotLabel {
+  opacity: 1;
+}
+
+.slot[aria-checked="true"] {
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.slot[aria-checked="true"] .slotLine {
+  border-top: 2px solid var(--accent);
+}
+
+.slot[aria-checked="true"] .slotLabel {
+  opacity: 1;
+}
+
+.slot[aria-checked="true"]:hover {
+  color: var(--accent);
+}

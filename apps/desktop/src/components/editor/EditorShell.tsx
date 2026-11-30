@@ -9,6 +9,7 @@ import type { DocumentSessionHost } from "@/features/document-session/contracts"
 import { isDocumentWritable } from "@/features/document-session/writable";
 import { DocumentSessionContext,DocumentWritableContext } from "./document-session-context";
 import { DOCUMENT_BLOCK_OPERATION_PORTS } from "./editor-shell/document-operation-ports";
+import { useProblemLibraryInsert } from "./editor-shell/use-problem-library-insert";
 import { scheduleEditorBlockFocus } from "./editor-shell/editor-focus";
 import { useEditorHost } from "./editor-shell/editor-host";
 import type { AiEditAttachment,AiEditPreviewState,AiEditReference,AiEditShapeOnlyPreview,AiProposalApplyOutcome } from "./editor-shell/editor-host-contracts";
@@ -42,6 +43,7 @@ import { useWorkspaceInitialization } from "./editor-shell/use-workspace-initial
 import { useWorkspaceTabCoordination } from "./editor-shell/use-workspace-tab-coordination";
 
 import { registerEditorClipboardEvents } from "./editor-shell/clipboard-events";
+import { copyDocumentBlockToClipboard, insertDocumentBlocksPaste } from "./editor-shell/document-block-clipboard";
 import type { DocumentStorageChangeEvent,EmbeddedEditorHost } from "./editor-shell/document-lifecycle-types";
 import { registerDocumentStorageSynchronization } from "./editor-shell/document-storage-sync";
 import { type DocumentTabOpenOptions } from "./editor-shell/document-tab-commands";
@@ -2628,6 +2630,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     return { x: (viewport.clientWidth / 2 - pan.panX) / scale, y: (viewport.clientHeight / 2 - pan.panY) / scale };
   }, [editorStore]);
 
+  const copyDocumentBlock = useCallback((block: SigmaBlock, data?: DataTransfer) =>
+    copyDocumentBlockToClipboard(documentRef.current, block, data, documentSessionRef.current), []);
+
   useEffect(() => registerEditorClipboardEvents({
     ownsInput: ownsWorkspaceInput,
     pasteTikz: tikzEditor.pasteTikz,
@@ -2636,10 +2641,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     getSelectedBlock: () => selectedIdRef.current
       ? documentRef.current.content.find((block) => block.id === selectedIdRef.current) ?? null
       : null,
+    getDocumentId: () => documentRef.current.docId,
+    copyDocumentBlock,
     isMaterialEditing: () => materialEditingOpenRef.current,
     insertBlocks: (paste) => {
       commitDocumentChange((current) => paste.kind === "documentBlocks"
-        ? insertTopLevelDocumentBlocks(current, selectedIdRef.current, paste.blocks, DOCUMENT_BLOCK_OPERATION_PORTS)
+        ? insertDocumentBlocksPaste(current, selectedIdRef.current, paste)
         : insertTopLevelTextFlowBlocks(current, selectedIdRef.current, paste.blocks));
       const nextSelectedId = paste.blocks[paste.blocks.length - 1]?.id ?? null;
       selectedIdRef.current = nextSelectedId;
@@ -2663,7 +2670,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setCanPasteProblem,
     setStatusMessage,
     translate: tEditor,
-  }), [ownsWorkspaceInput, tikzEditor.pasteTikz, materialEditingOpenRef, commitDocumentChange, overlayEditing, selectedInlineMath, setSelectedId, setSelectedInlineMath, setStatusMessage, isWhiteboardDocument, getWhiteboardViewportCenter]);
+  }), [ownsWorkspaceInput, tikzEditor.pasteTikz, copyDocumentBlock, materialEditingOpenRef, commitDocumentChange, overlayEditing, selectedInlineMath, setSelectedId, setSelectedInlineMath, setStatusMessage, isWhiteboardDocument, getWhiteboardViewportCenter]);
 
   // 画面のアウトラインは表示言語で引く (`t` を省略すると `collectOutline` の既定 =
   // 日本語になる。既定が日本語なのは AI / MCP の呼び出しを固定するため)。
@@ -3108,7 +3115,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     selectedIdRef.current = next;
     setSelectedId(next);
   }, [setSelectedId]);
-  const { addBlock, insertProblemFromTextFlowCommand, wrapBlockInColumns, unwrapColumns, resizeLayoutColumns, updateBlock, updateBlockSpaceAfter, removeBlock, removeBlocks, moveBlocksByDragRequest, moveBlocksByStepRequest, insertBodyBlockAt, copyBlockToClipboard, pasteBlockFromClipboard } = useDocumentBodyCommands({ getDocument: getCurrentSessionDocument, selectedId, getSelectedId: getSelectedBlockId, setSelectedId: selectBodyBlock, setSelectedInlineMath, getSelectionBookmark: getBodySelectionBookmark, commitDocumentChange, setCanPasteProblem, setStatusMessage });
+  const { addBlock, insertProblemFromTextFlowCommand, wrapBlockInColumns, unwrapColumns, resizeLayoutColumns, updateBlock, updateBlockSpaceAfter, removeBlock, removeBlocks, moveBlocksByDragRequest, moveBlocksByStepRequest, insertBodyBlockAt, copyBlockToClipboard, pasteBlockFromClipboard } = useDocumentBodyCommands({ getDocument: getCurrentSessionDocument, copyDocumentBlock, selectedId, getSelectedId: getSelectedBlockId, setSelectedId: selectBodyBlock, setSelectedInlineMath, getSelectionBookmark: getBodySelectionBookmark, commitDocumentChange, setCanPasteProblem, setStatusMessage });
 
   const insertTemplate = useCallback((template: TemplateItem) => {
     insertContentAt(templateInsertContent(template), null, { x: 24, y: 24 }, tEditor("status.templateInserted"));
@@ -4330,6 +4337,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // アウトラインの DocumentTitleText の memo が全部外れる。
   const documentTitle = useMemo(() => resolveDocumentTitleContent(document), [document]);
   const resolvedDocumentTitle = documentTitle.text;
+  // 問題ライブラリの問題を、いま開いている教材の選んだ位置へ入れる (新しい教材として開く経路は従来どおり)。
+  const problemLibraryInsert = useProblemLibraryInsert({
+    active: problemLibraryOpen, document, title: resolvedDocumentTitle, selectedId, writable: sessionWritable,
+    commitDocumentChange, selectedIdRef, setSelectedId, setSelectedInlineMath, setStatusMessage,
+    clock: DOCUMENT_BLOCK_OPERATION_PORTS, tRender: tE, tEditor,
+  });
   const [titleInputFocused, setTitleInputFocused] = useState(false);
   const titleInputValue = titleInputFocused ? documentTitleInputValue(document.metadata.title) : documentTitleInputValue(document.metadata.title) || resolvedDocumentTitle;
   // 数式を含むタイトルは、非フォーカス時だけリッチ表示を入力欄に重ねる。この state は JSX でしか
@@ -5568,8 +5581,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       />
 
       {problemLibraryOpen && (
-        <ProblemLibraryDialog onImport={async file => (await importDocumentFileWithResult(file)) === "imported"} onClose={() => setProblemLibraryOpen(false)} />
+        <ProblemLibraryDialog onImport={async file => (await importDocumentFileWithResult(file)) === "imported"}
+          destination={problemLibraryInsert.destination} onInsert={problemLibraryInsert.insert} onClose={() => setProblemLibraryOpen(false)} />
       )}
+      {problemLibraryInsert.probe}
       {textImportOpen && (
         <DocumentTextImportDialog
           onImport={(file) => importDocumentFile(file)}

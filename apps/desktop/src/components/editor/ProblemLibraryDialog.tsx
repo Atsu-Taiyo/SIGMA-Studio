@@ -16,13 +16,34 @@ import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { useT } from "@/lib/i18n/react";
 import { PROBLEM_LIBRARY_CATEGORIES, ProblemLibraryImportError, prepareLibraryProblemImport, problemSourceUrl, problemToSigmaDocument, readLibraryProblems, type LibraryProblem, type ProblemLibraryQuery } from "@/lib/problem-library";
 import { withoutSolutions, type LibraryAccess, type LibraryProblemSummary, type LibrarySearchRequest } from "@/lib/problem-library-provider";
+import type { ProblemInsertPosition } from "@/lib/problem-library-insert";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { ProblemImportTargetDialog, type ProblemImportDestination, type ProblemImportTarget } from "./ProblemImportTargetDialog";
 import { FacetChips, FacetPanel, MAX_SELECTED_FACETS, useFacetTree } from "./ProblemLibraryFacets";
 import styles from "./ProblemLibraryDialog.module.css";
 
+/** Why adding to the open material stopped. `figures`: the problem's figures could not be tied to its text. */
+export type ProblemInsertResult = "inserted" | "failed" | "figures";
+
 interface Props {
+  /** Opens the problem as a new material. */
   onImport(file: File): Promise<boolean>;
+  /**
+   * The open material, when problems can be added to it. Without it (no body to add to, read-only,
+   * an older host) every import opens a new material, as before.
+   */
+  destination?: ProblemImportDestination;
+  /** Adds the problem to the open material. The document is the full problem; the solution is dropped here when not wanted. */
+  onInsert?(document: SigmaDocument, position: ProblemInsertPosition, options: { includeSolution: boolean }): Promise<ProblemInsertResult>;
   onClose(): void;
+}
+
+interface PendingImport {
+  key: string;
+  title: string;
+  includeSolution: boolean;
+  /** The problem in full, solutions included when it has them and they are wanted. */
+  prepare(): Promise<SigmaDocument>;
 }
 
 type RequestMode = "recommended" | "results";
@@ -47,7 +68,7 @@ type LibraryRequest = LibrarySearchRequest & { facets: string[]; limit: number }
 interface LibraryState { for: LibraryRequest; results: LibraryProblemSummary[]; total: number | null; facetCounts: Record<string, number> | null; hasMore: boolean; progressive: boolean; countsError: string | null; error: string | null }
 type Item = { kind: "jukenmath"; problem: LibraryProblem } | { kind: "library"; problem: LibraryProblemSummary };
 
-export function ProblemLibraryDialog({ onImport, onClose }: Props) {
+export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose }: Props) {
   const t = useT("editor");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
@@ -62,6 +83,8 @@ export function ProblemLibraryDialog({ onImport, onClose }: Props) {
   const [more, setMore] = useState<"idle" | "loading" | "failed">("idle");
   const [importError, setImportError] = useState<string | null>(null);
   const [importing, setImporting] = useState<string | null>(null);
+  const [choosing, setChoosing] = useState<PendingImport | null>(null);
+  const canInsert = destination !== undefined && onInsert !== undefined;
   const importingRef = useRef(false);
   const libraryRequestRef = useRef(libraryRequest);
   useEffect(() => { libraryRequestRef.current = libraryRequest; }, [libraryRequest]);
@@ -215,14 +238,20 @@ export function ProblemLibraryDialog({ onImport, onClose }: Props) {
   };
 
   const dismiss = () => { if (!importingRef.current) onClose(); };
-  const importDocument = async (key: string, title: string, prepare: () => Promise<SigmaDocument>) => {
+  const runImport = async ({ key, title, includeSolution: withSolution, prepare }: PendingImport, target: ProblemImportTarget) => {
     if (importingRef.current) return;
     importingRef.current = true;
     setImporting(key);
     setImportError(null);
     try {
       const document = await prepare();
-      const file = new File([JSON.stringify(document)], `${title}.sigma`, { type: "application/json" });
+      if (target.kind === "current" && onInsert) {
+        const result = await onInsert(document, target.position, { includeSolution: withSolution });
+        if (result === "inserted") onClose();
+        else setImportError(t(result === "figures" ? "problemLibrary.figuresFailed" : "problemLibrary.insertFailed"));
+        return;
+      }
+      const file = new File([JSON.stringify(withSolution ? document : withoutSolutions(document))], `${title}.sigma`, { type: "application/json" });
       if (await onImport(file)) onClose();
       else setImportError(t("problemLibrary.importFailed"));
     } catch (caught) {
@@ -231,6 +260,17 @@ export function ProblemLibraryDialog({ onImport, onClose }: Props) {
     } finally {
       importingRef.current = false;
       setImporting(null);
+    }
+  };
+  /** With a material to add to, the user first says where the problem goes; otherwise it opens as a new material. */
+  const importDocument = (key: string, title: string, prepare: () => Promise<SigmaDocument>) => {
+    if (importingRef.current) return;
+    const pending: PendingImport = { key, title, includeSolution, prepare };
+    if (canInsert) {
+      setImportError(null);
+      setChoosing(pending);
+    } else {
+      void runImport(pending, { kind: "new" });
     }
   };
   const importJuken = (problem: LibraryProblem) => importDocument(`jukenmath:${problem.id}`, problem.title,
@@ -244,8 +284,7 @@ export function ProblemLibraryDialog({ onImport, onClose }: Props) {
     catch { throw new ProblemLibraryImportError(t("problemLibrary.importFailed")); }
     // The main process words its failures for the screen and never includes response bodies.
     if (!result.ok) throw new ProblemLibraryImportError(result.error);
-    const document = parseSigmaDocument(result.document);
-    return includeSolution ? document : withoutSolutions(document);
+    return parseSigmaDocument(result.document);
   });
 
   const items = useMemo<Item[]>(() => {
@@ -280,6 +319,7 @@ export function ProblemLibraryDialog({ onImport, onClose }: Props) {
     : active === "jukenmath" && mode === "results" && jukenReady && !jukenReady.error ? jukenReady.problems.length : null;
 
   return (
+    <>
     <ModalFrame open onDismiss={dismiss} size="xl" ariaLabel={t("problemLibrary.title")}>
       <ModalHeader title={<span className={styles.title}><BookOpen size={18} aria-hidden="true" /><span>{t("problemLibrary.title")}</span></span>} onClose={dismiss} />
       <ModalBody className={styles.body} padding="none" scroll="hidden">
@@ -365,9 +405,9 @@ export function ProblemLibraryDialog({ onImport, onClose }: Props) {
                   <Grid className={styles.grid} columns={columns} gap="md" responsive={false}>
                     {items.map(item => item.kind === "jukenmath"
                       ? <ProblemCard key={`jukenmath:${item.problem.id}`} problem={item.problem} badge={libraryLabel ? sourceName("jukenmath") : undefined}
-                        includeSolution={includeSolution} busy={busy} importing={importing === `jukenmath:${item.problem.id}`} onImport={() => void importJuken(item.problem)} />
+                        includeSolution={includeSolution} choosesTarget={canInsert} busy={busy} importing={importing === `jukenmath:${item.problem.id}`} onImport={() => importJuken(item.problem)} />
                       : <LibraryProblemCard key={`library:${item.problem.id}`} problem={item.problem} badge={active === "all" ? sourceName("library") : undefined}
-                        includeSolution={includeSolution} busy={busy} importing={importing === `library:${item.problem.id}`} onImport={() => void importLibrary(item.problem)} />)}
+                        includeSolution={includeSolution} choosesTarget={canInsert} busy={busy} importing={importing === `library:${item.problem.id}`} onImport={() => importLibrary(item.problem)} />)}
                     {/* The provider still answering keeps a few placeholders at the end instead of holding back the other. */}
                     {pending && Array.from({ length: 3 }, (_, index) => <ProblemCardSkeleton key={`pending-${index}`} />)}
                   </Grid>
@@ -396,6 +436,16 @@ export function ProblemLibraryDialog({ onImport, onClose }: Props) {
         </div>
       </ModalBody>
     </ModalFrame>
+    {choosing && destination && (
+      <ProblemImportTargetDialog problemTitle={choosing.title} destination={destination}
+        onCancel={() => setChoosing(null)}
+        onConfirm={target => {
+          const pending = choosing;
+          setChoosing(null);
+          void runImport(pending, target);
+        }} />
+    )}
+    </>
   );
 }
 
@@ -429,13 +479,15 @@ function SourceBadge({ name, kind }: { name: string; kind: "jukenmath" | "librar
   return <span className={styles.sourceBadge} data-source={kind} title={name}>{name}</span>;
 }
 
-function importTitle(hasSolution: boolean | null | undefined, includeSolution: boolean) {
-  if (!includeSolution) return hasSolution === false ? "problemLibrary.importTitle" : "problemLibrary.importWithoutSolutionTitle";
-  return hasSolution === true ? "problemLibrary.importWithSolutionTitle" : "problemLibrary.importTitle";
+/** The import button's tooltip. With a material to add to, it does not promise a new one: the next step asks where. */
+function importTitle(hasSolution: boolean | null | undefined, includeSolution: boolean, choosesTarget: boolean) {
+  const base = choosesTarget ? "problemLibrary.choose" : "problemLibrary.import";
+  if (!includeSolution) return hasSolution === false ? `${base}Title` as const : `${base}WithoutSolutionTitle` as const;
+  return hasSolution === true ? `${base}WithSolutionTitle` as const : `${base}Title` as const;
 }
 
-function ProblemCard({ problem, badge, includeSolution, busy, importing, onImport }: {
-  problem: LibraryProblem; badge?: string; includeSolution: boolean; busy: boolean; importing: boolean; onImport(): void;
+function ProblemCard({ problem, badge, includeSolution, choosesTarget, busy, importing, onImport }: {
+  problem: LibraryProblem; badge?: string; includeSolution: boolean; choosesTarget: boolean; busy: boolean; importing: boolean; onImport(): void;
 }) {
   const t = useT("editor");
   const titleId = useId();
@@ -473,7 +525,7 @@ function ProblemCard({ problem, badge, includeSolution, busy, importing, onImpor
             <span>{sourceName}</span><ExternalLink size={13} aria-hidden="true" />
           </a>
           <Button size="sm" disabled={busy || !preview} onClick={onImport} aria-label={`${importLabel}：${problem.title}`}
-            title={t(importTitle(problem.has_solution, includeSolution))}>
+            title={t(importTitle(problem.has_solution, includeSolution, choosesTarget))}>
             <FilePlus size={14} aria-hidden="true" />{importLabel}
           </Button>
         </Inline>
@@ -486,8 +538,8 @@ function ProblemCard({ problem, badge, includeSolution, busy, importing, onImpor
  * A library problem, kept plain so more fit on screen: title and origin, the whole prompt in smaller
  * type, then one muted line of solution status and tags. The badge appears only among mixed sources.
  */
-function LibraryProblemCard({ problem, badge, includeSolution, busy, importing, onImport }: {
-  problem: LibraryProblemSummary; badge?: string; includeSolution: boolean; busy: boolean; importing: boolean; onImport(): void;
+function LibraryProblemCard({ problem, badge, includeSolution, choosesTarget, busy, importing, onImport }: {
+  problem: LibraryProblemSummary; badge?: string; includeSolution: boolean; choosesTarget: boolean; busy: boolean; importing: boolean; onImport(): void;
 }) {
   const t = useT("editor");
   const titleId = useId();
@@ -503,7 +555,7 @@ function LibraryProblemCard({ problem, badge, includeSolution, busy, importing, 
           {origin && <p className={styles.origin}>{origin}</p>}
         </Stack>
         <Button size="sm" tone="ghost" disabled={busy} onClick={onImport} aria-label={`${importLabel}：${problem.title}`}
-          title={t(importTitle(problem.has_solution, includeSolution))}>
+          title={t(importTitle(problem.has_solution, includeSolution, choosesTarget))}>
           <FilePlus size={14} aria-hidden="true" />{importLabel}
         </Button>
       </Inline>

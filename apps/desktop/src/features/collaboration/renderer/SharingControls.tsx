@@ -24,6 +24,7 @@ import { getDesktopBridge } from "@/lib/desktop-bridge";
 import type { EditorShellProps } from "@/components/editor/EditorShell";
 import type { CollaborationInfo, SyncDetail } from "../model/bridge";
 import type { MemberRole, SaveState } from "../model/protocol";
+import type { ObjectValue } from "../model/value";
 import type { RendererDocumentSession } from "./session";
 import styles from "./sharing.module.css";
 import { CollaborationProfileAvatar, collaborationProfileLabel } from "./CollaborationProfileAvatar";
@@ -178,7 +179,10 @@ export function SharingControls({ context, info, session, refresh }: Props) {
           if (snapshot && current !== before) {
             const { RendererDocumentSession } = await import("./session");
             const pending = new RendererDocumentSession(snapshot, bridge);
-            try { pending.change(pending.project(), current); await pending.flush(); } finally { pending.destroy(); }
+            // Sharing made repeated IDs unique. The edits typed meanwhile still carry the old ones.
+            const { repairIdsForSharing } = await import("../model/shareable-ids");
+            const edited = repairIdsForSharing(JSON.parse(JSON.stringify(current)) as ObjectValue).document as unknown as typeof current;
+            try { pending.change(pending.project(), edited); await pending.flush(); } finally { pending.destroy(); }
           }
         }} />}
       <ModalFrame open={open} onDismiss={close} size="sm">

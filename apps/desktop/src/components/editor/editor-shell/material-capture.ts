@@ -1,3 +1,4 @@
+import { getGraphOwnedLabelShapeIds } from "@/features/drawing";
 import {
   inlineNodesToPlainText,
   type OverlayAsset,
@@ -35,6 +36,9 @@ export function collectMaterialShapesForBlockIds(
 
       if (shouldInclude) {
         includedShapeIds.add(shape.id);
+        if (shape.type === "graph2dShape") {
+          for (const labelId of getGraphOwnedLabelShapeIds(shape)) includedShapeIds.add(labelId);
+        }
         changed = true;
       }
     });

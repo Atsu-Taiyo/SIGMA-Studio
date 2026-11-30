@@ -129,7 +129,7 @@ AI編集で渡す選択ブロックは位置と文脈の手掛かりであり、
 
 保存済み素材は `description`、`usage`、`visualConcepts`、`ports` を持てます。画像や添付資料に近い素材がある場合は、AIが通常の作図toolで作り直す前に `list_materials` / `get_material` で候補を確認し、`insert_material` でexact cloneとして挿入します。
 
-編集提案には作成したプロバイダ(`claude` / `chatgpt` / `antigravity`、環境変数 `SIGMA_STUDIO_MCP_PROVIDER` から解決)が付記され、承認UIのプレビューにも表示されます。同じ会話 (roomId、無ければrunId) の複数提案は1つのプレビューへ合体し(`groupMcpProposalsForPreview`)、revisionが進んでも合体したままにします。`AiStaleProposalNotice`側に分離表示するのは、合成で解決できない競合を記録した提案、保存済みのdraftが壊れている提案、`mergeBasis` も依頼時の選択範囲も持たない旧提案でrevisionが進んだものだけです。
+編集提案には作成したプロバイダ(`sigma` / `chatgpt` / `claude` / `antigravity`、環境変数 `SIGMA_STUDIO_MCP_PROVIDER` から解決)が付記され、承認UIのプレビューにも表示されます。同じ会話 (roomId、無ければrunId) の複数提案は1つのプレビューへ合体し(`groupMcpProposalsForPreview`)、revisionが進んでも合体したままにします。`AiStaleProposalNotice`側に分離表示するのは、合成で解決できない競合を記録した提案、保存済みのdraftが壊れている提案、`mergeBasis` も依頼時の選択範囲も持たない旧提案でrevisionが進んだものだけです。
 
 提案には作成元の `runId` / `roomId` / `turnId` / 任意の `sessionLabel` も付記できます(すべて任意。実行コンテキストファイル `ai-run-context/<provider>[-<runId>].run-context.json` 経由でMCPサーバーへ渡り、`resolveProposalAttribution()` でproposalへ写す)。stale化した提案は、作り直させる代わりにその場で `rebaseMcpEditProposal` (IPC: `storage:rebase-mcp-edit-proposal`) を呼ぶと、現在のドキュメントへの再適用を試み、成功すれば `baseRevision`/`nextDocument` をその場で更新して(元のrevisionは `rebasedFrom` に残す)再びプレビュー対象に戻せます。`mergeBasis` を持つ提案は、保存後の自動追従・rebaseでdraftと元の内容を書き換えず、revisionだけを進めます (合成は承認のたびに今の文書へ行います)。却下は理由つきの一括版 `rejectMcpEditProposals` (IPC: `storage:reject-mcp-edit-proposals`、`{ proposalIds, reason? }`)を使うと `rejectedReason`/`rejectedAt` が記録されます(単体版 `rejectMcpEditProposal` はそのまま後方互換で残る)。
 

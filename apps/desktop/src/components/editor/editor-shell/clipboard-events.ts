@@ -1,9 +1,7 @@
 import { createOverlayPayloadFromClipboard } from "@/components/editor/overlay-canvas/clipboard-overlay-payload";
 import type { SigmaBlock } from "@/features/document";
 import {
-  cloneDocumentBlocksForPaste,
   cloneTextFlowBlocksForPaste,
-  createDocumentBlocksClipboardPayload,
   createInlineMathClipboardPayload,
   createTextFlowClipboardPayload,
   EDITOR_CLIPBOARD_MIME,
@@ -23,9 +21,10 @@ import { viewportToCanvasAnchor } from "../page-canvas/popover-anchors";
 
 import { isMultiEditorTextRunSpan, replaceActiveTextRunSpan } from "../text-flow/text-run-span";
 import { INSERT_INLINE_MATH_EVENT } from "./constants";
+import { prepareDocumentBlocksPaste, type DocumentBlocksPaste } from "./document-block-clipboard";
 
 type BlockPaste =
-  | { kind: "documentBlocks"; blocks: SigmaBlock[] }
+  | DocumentBlocksPaste
   | { kind: "textFlowBlocks"; blocks: ClipboardTextFlowBlock[] };
 
 interface EditorClipboardPorts {
@@ -34,6 +33,8 @@ interface EditorClipboardPorts {
   pasteTikz?: (text: string) => boolean;
   selectedInlineMath: { tex: string; getCanonicalTex?: () => string } | null;
   getSelectedBlock: () => SigmaBlock | null;
+  getDocumentId: () => string;
+  copyDocumentBlock: (block: SigmaBlock, data: DataTransfer) => boolean | Promise<boolean>;
   isMaterialEditing: () => boolean;
   insertBlocks: (paste: BlockPaste) => void;
   pasteShapes: (
@@ -92,14 +93,20 @@ export function registerEditorClipboardEvents(ports: EditorClipboardPorts): () =
 
     // 問題のように本文の連なりに入らないブロックは、問題メニューと同じ payload で運ぶ。
     event.preventDefault();
-    writeEditorClipboardData(
-      event.clipboardData,
-      isTextFlowClipboardBlock(block)
-        ? createTextFlowClipboardPayload([block])
-        : createDocumentBlocksClipboardPayload([block]),
-    );
-    ports.setCanPasteProblem(block.type === "problem");
-    setStatusMessage(block.type === "problem" ? t("status.problemCopied") : t("status.bodyBlockCopied"));
+    const report = (copied: boolean) => {
+      if (ports.ownsInput && !ports.ownsInput()) return;
+      ports.setCanPasteProblem(copied && block.type === "problem");
+      setStatusMessage(!copied ? t("status.copyFailed")
+        : block.type === "problem" ? t("status.problemCopied") : t("status.bodyBlockCopied"));
+    };
+    if (isTextFlowClipboardBlock(block)) {
+      writeEditorClipboardData(event.clipboardData, createTextFlowClipboardPayload([block]));
+      report(true);
+      return;
+    }
+    const copied = ports.copyDocumentBlock(block, event.clipboardData);
+    if (typeof copied === "boolean") report(copied);
+    else void copied.then(report);
   };
 
   /**
@@ -239,12 +246,13 @@ export function registerEditorClipboardEvents(ports: EditorClipboardPorts): () =
     if (payload?.kind === "documentBlocks") {
       event.preventDefault();
       event.stopPropagation();
-      const blocks = cloneDocumentBlocksForPaste(payload.blocks);
+      const paste = prepareDocumentBlocksPaste(payload, ports.getDocumentId());
+      const { blocks } = paste;
       if (blocks.length === 0) {
         return;
       }
       const insertPastedBlocks = () => {
-        ports.insertBlocks({ kind: "documentBlocks", blocks });
+        ports.insertBlocks(paste);
         setStatusMessage(blocks.length === 1 && blocks[0]?.type === "problem"
           ? t("status.problemPasted") : t("status.blockPasted"));
       };

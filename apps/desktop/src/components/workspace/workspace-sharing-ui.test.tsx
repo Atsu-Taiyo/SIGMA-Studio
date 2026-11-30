@@ -201,6 +201,26 @@ it("a full share tells the invitee why joining failed instead of offering a plan
   expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
 });
 
+it.each([
+  ["a refused invitation", "ACCESS_DENIED", true, "この招待では参加できませんでした"],
+  ["a member link for an account without access", "TARGET_UNAVAILABLE", false, "招待リンクを送ってもらってください"],
+  ["an unreachable server", "CATALOG_OFFLINE", true, "共有サーバーと同期できませんでした"],
+  ["an unrecognized failure", "ACCOUNT_CHANGED", true, "操作を完了できませんでした"],
+])("join names what to do about %s", async (_case, code, invited, copy) => {
+  const { WorkspaceJoinDialog } = await import("./WorkspaceJoinDialog");
+  const { createShareLink } = await import("@/features/collaboration/model/share-link");
+  const f = setupCatalog();
+  vi.mocked(bridgeModule.getDesktopBridge()!.collaboration!.info).mockResolvedValue({ configured: true, user: { actorId: "guest" }, sessions: [], restrictedFileIds: [] } as never);
+  const target = { kind: "document", catalogNodeId: "12345678-1234-4234-8234-123456789012" } as CatalogSharingDetails["target"];
+  const failure = (method: string) => new Error(`Error invoking remote method 'shared-catalog:${method}': Error: ${code}`);
+  vi.mocked(f.catalog.join).mockRejectedValue(failure("join"));
+  f.catalog.openLink = vi.fn(async () => { throw failure("open-link"); });
+  act(() => root.render(<WorkspaceJoinDialog initialValue={createShareLink(target, invited ? "c".repeat(43) : undefined)} onClose={vi.fn()} onJoined={vi.fn()} />));
+  await reviewSource();
+  await click(button(invited ? "参加する" : "共有項目を開く"));
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(copy);
+});
+
 it("unconfigured desktop never starts a Google authentication attempt", async () => {
   const f = setupCatalog(); f.signedOut();
   vi.mocked(bridgeModule.getDesktopBridge()!.collaboration!.info).mockResolvedValue({ configured: false, user: null, sessions: [], restrictedFileIds: [] });

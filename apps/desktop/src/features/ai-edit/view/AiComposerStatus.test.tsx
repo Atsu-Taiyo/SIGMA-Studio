@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -131,6 +131,27 @@ describe("the usage button", () => {
     await act(async () => (popover.querySelector(".ai-chat-usage-settings-link") as HTMLButtonElement).click());
     expect(openSettings).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("refreshes once per opening under React Strict Mode", async () => {
+    const api = usage({ sigma: weekly(0.42) });
+    await act(async () => root.render(
+      <StrictMode><AiUsageButton provider="sigma" contextUsage={null} /></StrictMode>,
+    ));
+    const trigger = button(/^使用状況$/);
+    expect(api.refresh).not.toHaveBeenCalled();
+
+    await act(async () => trigger.click());
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(api.refresh.mock.calls).toEqual([["sigma"]]);
+
+    await act(async () => trigger.click());
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(api.refresh).toHaveBeenCalledTimes(1);
+
+    await act(async () => trigger.click());
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(api.refresh.mock.calls).toEqual([["sigma"], ["sigma"]]);
   });
 
   it("says so in words when the context is not known yet or the AI does not report it", async () => {

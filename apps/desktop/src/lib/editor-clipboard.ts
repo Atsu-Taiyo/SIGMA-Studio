@@ -73,6 +73,7 @@ export type EditorClipboardPayload =
       version: typeof EDITOR_CLIPBOARD_VERSION;
       kind: "documentBlocks";
       blocks: ClipboardDocumentBlock[];
+      figures?: Extract<EditorClipboardPayload, { kind: "overlayShapes" }>;
     }
   | {
       type: typeof EDITOR_CLIPBOARD_TYPE;
@@ -120,12 +121,14 @@ export function createTextFlowClipboardPayload(
 
 export function createDocumentBlocksClipboardPayload(
   blocks: ClipboardDocumentBlock[],
+  figures?: Extract<EditorClipboardPayload, { kind: "overlayShapes" }>,
 ): Extract<EditorClipboardPayload, { kind: "documentBlocks" }> {
   return {
     type: EDITOR_CLIPBOARD_TYPE,
     version: EDITOR_CLIPBOARD_VERSION,
     kind: "documentBlocks",
     blocks: structuredClone(blocks),
+    ...(figures ? { figures } : {}),
   };
 }
 
@@ -359,6 +362,33 @@ export async function writeEditorPayloadToSystemClipboard(payload: EditorClipboa
   return true;
 }
 
+/** Start the OS write during the copy gesture, even when an image must first be read from the document session. */
+export async function writeDeferredEditorPayloadToSystemClipboard(
+  prepare: () => Promise<EditorClipboardPayload>,
+  plainText: string,
+): Promise<boolean> {
+  const before = localEditorClipboardPayload;
+  try {
+    if (typeof navigator === "undefined" || !navigator.clipboard?.write || typeof ClipboardItem === "undefined") {
+      const payload = await prepare();
+      return before === localEditorClipboardPayload && await writeEditorPayloadToSystemClipboard(payload);
+    }
+    const payload = prepare();
+    const html = payload.then(value => new Blob([createEditorClipboardHtml(value)], { type: "text/html" }));
+    // ClipboardItem consumes the result of `html`. Also observe it if the OS rejects the write first.
+    void html.catch(() => {});
+    await navigator.clipboard.write([new ClipboardItem({
+      "text/html": html,
+      "text/plain": new Blob([plainText], { type: "text/plain" }),
+    })]);
+    const prepared = await payload;
+    if (before === localEditorClipboardPayload) setLocalEditorClipboardPayload(prepared);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function serializeEditorClipboardPayload(payload: EditorClipboardPayload): string {
   return JSON.stringify(payload);
 }
@@ -410,7 +440,18 @@ export function parseEditorClipboardPayload(serialized: string): EditorClipboard
 
   if (parsed.kind === "documentBlocks" && Array.isArray(parsed.blocks)) {
     const blocks = parseClipboardBlocks(parsed.blocks);
-    return blocks ? ({ ...parsed, blocks } as EditorClipboardPayload) : null;
+    if (!blocks) return null;
+    const figures = isRecord(parsed.figures) && parsed.figures.type === EDITOR_CLIPBOARD_TYPE
+      && parsed.figures.version === EDITOR_CLIPBOARD_VERSION && parsed.figures.kind === "overlayShapes"
+      ? parseOverlayShapeFields(parsed.figures)
+      : null;
+    return {
+      type: EDITOR_CLIPBOARD_TYPE,
+      version: EDITOR_CLIPBOARD_VERSION,
+      kind: "documentBlocks",
+      blocks,
+      ...(figures?.kind === "overlayShapes" ? { figures } : {}),
+    };
   }
 
   if (parsed.kind === "overlayShapes") {
