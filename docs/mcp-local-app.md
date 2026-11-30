@@ -1,6 +1,6 @@
 # ローカルアプリMCP
 
-Sigma Studio デスクトップ版のアプリ内AI (Codex / Claude / Antigravity) が、ローカル保存の教材を読み書きするための MCP サーバーです。アプリが各AIの実行に登録して起動します。アプリの外 (ターミナルの Claude Code / Codex など) から接続して使う構成は提供しません。
+Sigma Studioデスクトップ版のアプリ内AI（SIGMA AI、ChatGPT（Codex）、Claude、Antigravity）が、ローカルに保存した教材を扱うためのMCPサーバーです。アプリが各AIにサーバーを登録し、内蔵AIも端末内のstdio経由で接続します。アプリの外 (ターミナルの Claude Code / Codex など) から接続して使う構成は提供しません。
 
 ## 起動
 
