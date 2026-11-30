@@ -7,7 +7,7 @@ import { EditorInputContext } from "./editor-input-context";
 import { isTextPointerSelectionClick } from "@/components/editor/text-pointer-selection";
 import type { DocumentSessionHost } from "@/features/document-session/contracts";
 import { isDocumentWritable } from "@/features/document-session/writable";
-import { DocumentSessionContext,DocumentWritableContext } from "./document-session-context";
+import { DocumentSessionContext,DocumentWritableContext,DocumentWriteReport,DocumentWriteReportContext } from "./document-session-context";
 import { DOCUMENT_BLOCK_OPERATION_PORTS } from "./editor-shell/document-operation-ports";
 import { useProblemLibraryInsert } from "./editor-shell/use-problem-library-insert";
 import { scheduleEditorBlockFocus } from "./editor-shell/editor-focus";
@@ -2124,14 +2124,22 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     return documentSession.subscribe(apply);
   }, [documentSession]);
 
+  // 編集面が書いた内容を、教材がそのまま採ったとは限らない書き込みを数える (MISS R26)。断った書き込みと、
+  // 共有セッションへ渡した書き込み (何が教材に入るかはセッションが決める) で進める。書いた編集面は自分の
+  // `onChange` の中でこれが進んだのを見て、次の描画で自分の表示を教材と突き合わせる。
+  const [documentWriteReport] = useState(() => new DocumentWriteReport());
   const commitDocumentChange = useCallback((change: DocumentChange, options?: DocumentChangeOptions) => measurePerformance("EditorShell.commitDocumentChange", () => {
     const session = documentSessionRef.current;
-    if (!sessionWritableRef.current) return false;
+    if (!sessionWritableRef.current) {
+      documentWriteReport.markUnsettled();
+      return false;
+    }
     // AI 側の状態は ref から読む (上の `aiLockedTargetsRef` のコメント参照)。書き込み中は
     // state のミラーではなく、書き込み開始と同時に立つ `mcpPreviewBusyRef` を直接見る。
     const aiDocumentWriteInProgress = mcpPreviewBusyRef.current;
     const aiLockedTargets = aiLockedTargetsForOrigin(aiLockedTargetsRef.current, options?.origin ?? "human-edit");
     if (aiDocumentWriteInProgress) {
+      documentWriteReport.markUnsettled();
       setStatusMessage(sessionWritableRef.current ? aiDocumentWriteInProgressMessage() : t("collaboration.readOnlyDocument"));
       return false;
     }
@@ -2145,6 +2153,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     )).document;
 
     if (next === current) {
+      // The reducer took nothing from the surface (its target is gone, or nothing changed).
+      documentWriteReport.markUnsettled();
       pendingTextHistorySelectionRef.current = undefined;
       return false;
     }
@@ -2155,6 +2165,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     // alter what AI is holding, and let everything else through.
     const touchedAiTargets = findAiLockedTargetsTouched(current, next, aiLockedTargets);
     if (hasAiLockedTargetsTouched(touchedAiTargets)) {
+      documentWriteReport.markUnsettled();
       setStatusMessage(describeAiLockedTargets(aiLockedTargets, touchedAiTargets));
       return false;
     }
@@ -2162,7 +2173,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     // `coalesce` folds derived overlay geometry into the preceding user edit.
     // This keeps automatic re-anchors and text auto-size corrections in the
     // same undo step as the deletion or text edit that caused them.
-    if (session) next = session.change(current, next);
+    if (session) {
+      // The session decides what the document becomes; it may not be what the surface wrote.
+      documentWriteReport.markUnsettled();
+      next = session.change(current, next);
+    }
     if (!session && !options?.coalesce) {
       const pendingTextSelection = pendingTextHistorySelectionRef.current;
       documentHistory.record({
@@ -2203,7 +2218,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       setPendingDeletion({ revision: deletionSeqRef.current, deletedIds });
     }
     return true;
-  }), [aiDocumentWriteInProgressMessage, aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, setStatusMessage, t]);
+  }), [aiDocumentWriteInProgressMessage, aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, setStatusMessage, t]);
 
   const materialLibrary = useMaterialLibraryController({
     documentRef,
@@ -4977,6 +4992,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     <PreferredFontContext.Provider value={preferredFont}>
     <DocumentSessionContext.Provider value={documentSession}>
     <DocumentWritableContext.Provider value={sessionWritable}>
+    <DocumentWriteReportContext.Provider value={documentWriteReport}>
     <MathEnvironmentProvider
       mathFractionSizing={document.metadata.mathFractionSizing}
       preamble={document.metadata.texPreamble}
@@ -5681,6 +5697,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       )}
     </div>
     </MathEnvironmentProvider>
+    </DocumentWriteReportContext.Provider>
     </DocumentWritableContext.Provider>
     </DocumentSessionContext.Provider>
     </PreferredFontContext.Provider>

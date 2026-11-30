@@ -59,7 +59,7 @@ SigmaDoc のブロックはページ境界で分割して保存しない。ペ�
 
 `page-canvas/layout-snapshot.ts` の `PageLayoutSnapshot` が、入力の文書・用紙・ズーム・フォントの版と、ユニット/ブロックの変位、最初の断片、続きの断片、枠片、ページ数、revision を一緒に持つ。React がこの配置を反映した layout effect で、同じ snapshot をキャレットルーターと操作座標の参照先へ公開する。
 
-`text-flow/measurement-revision.ts` は、React が要求した本文の同期キーと、編集 DOM に反映済みの同期キーを別に記録する。一致しない間の計測は採用しない。行の計測キャッシュ (`flow-probe.ts`) は要素の同一性・編集面の版・寸法で無効化し、フォントの版が変われば捨てる。
+`text-flow/measurement-revision.ts` は、React が要求した本文の同期キーと、編集 DOM に反映済みの同期キーを別に記録する。一致しない間の計測は採用しない。教材が編集面の書き込みをそのまま採らなかった場合 (断った・共有セッションが一部を捨てた) は、要求が変わらないので通常の同期では一致しない。教材の入口が `DocumentWriteReport` でそれを知らせ、書いた編集面が次の描画で DOM を教材へ合わせ直す (MISS R26)。行の計測キャッシュ (`flow-probe.ts`) は要素の同一性・編集面の版・寸法で無効化し、フォントの版が変われば捨てる。
 
 PDF は引き続き同じ PageCanvas を `PagedRenderSurface` から描き、確定したページ窓を出力する。別の PDF 用分割器は設けない。
 

@@ -1,6 +1,11 @@
 import { Extension } from "@tiptap/core";
 import { isHistoryTransaction } from "@tiptap/pm/history";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+
+/** Neither the document, the selection nor the stored marks: nothing a person did to the text. */
+function isMetadataOnly(transaction: Transaction): boolean {
+  return !transaction.docChanged && !transaction.selectionSet && !transaction.storedMarksSet;
+}
 
 /** The attribute is a PM projection of an existing empty SigmaDoc text run, not a new save field. */
 export const EmptyTextStyle = Extension.create({
@@ -17,6 +22,12 @@ export const EmptyTextStyle = Extension.create({
         if (transactions.some(tr => tr.getMeta("preventUpdate") || isHistoryTransaction(tr))) return null;
         // Focus/default-font seeding only arms the caret. Persist Enter and explicit toolbar edits.
         if (transactions.every(tr => !tr.docChanged && tr.getMeta("addToHistory") === false)) return null;
+        // Seeding that arrives with a transaction that changes nothing is still only seeding. A
+        // decoration refresh carries only metadata, and the seeding it triggered used to be taken for
+        // an explicit edit: the remembered style was written into a blank line the moment its editor
+        // mounted, unfocused, so opening a document changed it (MISS R26).
+        const edits = transactions.filter(tr => !isMetadataOnly(tr));
+        if (edits.length > 0 && edits.every(tr => !tr.docChanged && tr.getMeta("addToHistory") === false)) return null;
         const { $from, empty } = next.selection;
         const node = $from.parent;
         const type = next.schema.marks.styledText;
