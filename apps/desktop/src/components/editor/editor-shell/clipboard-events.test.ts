@@ -10,13 +10,16 @@ import {
   createOverlayClipboardPayload,
   createTextAndShapesClipboardPayload,
   createTextFlowClipboardPayload,
+  parseEditorClipboardHtml,
   readEditorClipboardPayload,
   writeEditorClipboardData,
   type EditorClipboardPayload,
 } from "@/lib/editor-clipboard";
 import { createTranslator } from "@/lib/i18n";
+import { createBlankDocument } from "@/lib/blank-document";
 
 import { registerEditorClipboardEvents } from "./clipboard-events";
+import { copyDocumentBlockToClipboard } from "./document-block-clipboard";
 import { INSERT_INLINE_MATH_EVENT } from "./constants";
 
 vi.mock("@/components/editor/text-flow/text-run-span", () => ({
@@ -57,6 +60,11 @@ function install(overrides: Partial<Ports> = {}) {
     overlayEditing: false,
     selectedInlineMath: null,
     getSelectedBlock: vi.fn((): SigmaBlock | null => structuredClone(paragraph)),
+    getDocumentId: () => "test_document",
+    copyDocumentBlock: (block: SigmaBlock, data: DataTransfer) => {
+      writeEditorClipboardData(data, createDocumentBlocksClipboardPayload([block]));
+      return true;
+    },
     isMaterialEditing: vi.fn(() => false),
     insertBlocks: vi.fn<Ports["insertBlocks"]>(),
     pasteShapes: vi.fn<Ports["pasteShapes"]>(),
@@ -150,6 +158,65 @@ describe("editor copy ownership", () => {
     expect(readEditorClipboardPayload(data)).toMatchObject({ kind, blocks: [block] });
     expect(ports.setCanPasteProblem).toHaveBeenCalledWith(canPasteProblem);
     expect(ports.setStatusMessage).toHaveBeenCalledWith(t(status));
+  });
+
+  it("carries a selected problem's attached figure through the native clipboard event", () => {
+    const target = mount();
+    const source = createBlankDocument("source");
+    source.content = [problem];
+    const attached: OverlayShape = { ...shape, anchor: { type: "block", blockId: paragraph.id, dx: 11, dy: 12 } };
+    source.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [attached] } };
+    const ports = install({
+      getSelectedBlock: () => problem,
+      copyDocumentBlock: (block, data) => copyDocumentBlockToClipboard(source, block, data),
+    });
+    const data = clipboardData();
+
+    expect(dispatch(target, "copy", data).defaultPrevented).toBe(true);
+    expect(readEditorClipboardPayload(data)).toMatchObject({ kind: "documentBlocks", figures: { shapes: [attached] } });
+    expect(dispatch(target, "paste", data).defaultPrevented).toBe(true);
+    const [paste] = vi.mocked(ports.insertBlocks).mock.calls[0];
+    if (paste.kind !== "documentBlocks" || paste.blocks[0].type !== "problem") throw new Error("Expected a problem paste");
+    expect(paste.overlaySnapshot?.shapes[0]).toMatchObject({
+      anchor: { type: "block", blockId: paste.blocks[0].prompt[0].id, dx: 11, dy: 12 },
+    });
+    expect(paste.overlaySnapshot?.shapes[0].id).not.toBe(attached.id);
+  });
+
+  it("carries shared figure image bytes in the clipboard HTML", async () => {
+    const source = createBlankDocument("source");
+    const assetId = "shared_image";
+    const storageSource = `sigma-doc-storage://${assetId}`;
+    const imageSource = "data:image/png;base64,AA==";
+    const readAssetSource = vi.fn(async () => imageSource);
+    source.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {
+      [assetId]: { id: assetId, type: "image", props: {
+        w: 1, h: 1, name: "shared.png", mimeType: "image/png", isAnimated: false, fileSize: 1, src: storageSource,
+      } },
+    }, shapes: [{
+      id: "shared_shape", type: "image", x: 10, y: 20,
+      anchor: { type: "block", blockId: paragraph.id, dy: 0 }, props: { w: 1, h: 1, assetId },
+    }] } };
+    let clipboardHtml = "";
+    class DeferredClipboardItem {
+      constructor(readonly data: Record<string, Blob | Promise<Blob>>) {}
+    }
+    vi.stubGlobal("ClipboardItem", DeferredClipboardItem);
+    const write = vi.spyOn(navigator.clipboard, "write").mockImplementation(async items => {
+      const [item] = items as unknown as DeferredClipboardItem[];
+      clipboardHtml = await (await item.data["text/html"]).text();
+    });
+    try {
+      await expect(copyDocumentBlockToClipboard(source, problem, clipboardData(), { readAssetSource })).resolves.toBe(true);
+      expect(readAssetSource).toHaveBeenCalledOnce();
+      expect(readAssetSource).toHaveBeenCalledWith(storageSource);
+      expect(parseEditorClipboardHtml(clipboardHtml)).toMatchObject({
+        kind: "documentBlocks", figures: { assets: { [assetId]: { props: { src: imageSource } } } },
+      });
+    } finally {
+      write.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it.each([

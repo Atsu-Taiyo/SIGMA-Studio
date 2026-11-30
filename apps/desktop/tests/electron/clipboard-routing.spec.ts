@@ -63,6 +63,9 @@ test("copying inside an itembox pastes only its contents and survives undo and r
     await page.evaluate(() => delete window.document.body.dataset.e2eCopiedSlice);
     await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toContain("選んだ本文");
     const load = () => page.evaluate(id => window.desktopAPI!.storage.loadDocument(id), fileId);
+    // Collapse the copied range so its floating toolbar cannot cover the nearby destination.
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator(".selection-toolbar-button").first()).toBeHidden();
     await placeClipboardCaret(page, body("clipboard_outside"));
     await page.keyboard.press("ControlOrMeta+v");
     await expect(body("clipboard_outside")).toHaveText("箱外:選んだ本文");
@@ -143,14 +146,27 @@ test("native cut/paste preserves its destination, formatting, undo and saved con
       { type: "paragraph", id: "external_target", children: [] },
       { type: "paragraph", id: "literal_target", children: [] },
     ];
-    source.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [{
-      id: "cut_figure", type: "text", x: 120, y: 400, rotation: 0,
+    const svgSource = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2220%22%20height%3D%2220%22%3E%3Crect%20width%3D%2220%22%20height%3D%2220%22%2F%3E%3C%2Fsvg%3E";
+    source.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {
+      problem_image: { id: "problem_image", type: "image", props: {
+        w: 20, h: 20, name: "problem.svg", mimeType: "image/svg+xml", src: svgSource, isAnimated: false, fileSize: 100,
+      } },
+    }, shapes: [{
+      id: "cut_figure", type: "text", x: 120, y: 400, rotation: 0, anchor: { type: "page" },
       props: { w: 350, h: 65, color: "#111111", size: "m", blocks: [{
         ...row, id: "figure_row", children: [
           { type: "text", text: "図中から移動 ", fontFamily: '"Noto Serif JP", serif', marks: ["bold"] },
           { type: "mathInline", id: "figure_math", tex: "a^2+b^2", display: "inline", semanticRole: "expression", marks: ["boxed"] },
         ],
       }] },
+    }, {
+      id: "owned_figure", type: "geo", x: 420, y: 140,
+      anchor: { type: "block", blockId: "problem_prompt", dx: 340, dy: 3 },
+      props: { w: 32, h: 24, geo: "rectangle", fill: "solid", color: "black", labelColor: "black", dash: "solid", size: "m" },
+    }, {
+      id: "owned_image", type: "image", x: 464, y: 140,
+      anchor: { type: "shape", shapeId: "owned_figure", dx: 44, dy: 0 },
+      props: { w: 20, h: 20, assetId: "problem_image" },
     }] } };
     const target = createBlankDocument("貼り付け先");
     target.content = ["problem_target", "cut_target", "repeat_target", "figure_target"].map(id => ({ type: "paragraph", id, children: [] }));
@@ -214,7 +230,42 @@ test("native cut/paste preserves its destination, formatting, undo and saved con
     await body("problem_target").click();
     await page.keyboard.press("ControlOrMeta+v");
     await expect.poll(() => problems(1)).toHaveLength(1);
-    expect((await problems(1))[0].id).not.toBe("copy_problem");
+    const pastedProblem = (await problems(1))[0];
+    expect(pastedProblem.id).not.toBe("copy_problem");
+    const targetOverlay = async () => (await saved(1))?.pageLayout?.overlay?.overlaySnapshot;
+    await expect.poll(async () => (await targetOverlay())?.shapes.length ?? 0).toBe(2);
+    const [pastedFigure, pastedImage] = (await targetOverlay())!.shapes;
+    expect(pastedFigure.id).not.toBe("owned_figure");
+    expect(pastedFigure.anchor).toMatchObject({ type: "block", blockId: pastedProblem.prompt[0].id, dx: 340, dy: 3 });
+    expect(pastedImage.anchor).toMatchObject({ type: "shape", shapeId: pastedFigure.id, dx: 44, dy: 0 });
+    if (pastedImage.type !== "image") throw new Error("Expected the copied image");
+    expect(pastedImage.props.assetId).not.toBe("problem_image");
+    expect((await targetOverlay())!.assets[pastedImage.props.assetId].props.src).toBe(svgSource);
+    await expect(page.locator(`.overlay-shape[data-overlay-shape-id="${pastedFigure.id}"]`)).toBeVisible();
+    await expect(page.locator(`.overlay-shape[data-overlay-shape-id="${pastedImage.id}"] img`)).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => problems(1)).toHaveLength(0);
+    await expect.poll(async () => (await targetOverlay())?.shapes.length ?? 0).toBe(0);
+    await page.keyboard.press("ControlOrMeta+Shift+Z");
+    await expect.poll(() => problems(1)).toHaveLength(1);
+    await expect.poll(async () => (await targetOverlay())?.shapes.length ?? 0).toBe(2);
+
+    // The problem menu uses the same copy, but pastes before/after its own target.
+    await body(pastedProblem.prompt[0].id).click({ button: "right" });
+    await page.locator(".problem-context-menu").getByRole("menuitem", { name: "問題を後に貼り付け", exact: true }).click();
+    await expect.poll(() => problems(1)).toHaveLength(2);
+    await expect.poll(async () => (await targetOverlay())?.shapes.length ?? 0).toBe(4);
+    const [, secondProblem] = await problems(1);
+    const secondFigure = (await targetOverlay())!.shapes.find(shape =>
+      shape.anchor?.type === "block" && shape.anchor.blockId === secondProblem.prompt[0].id);
+    expect(secondFigure).toBeDefined();
+    expect(secondFigure!.id).not.toBe(pastedFigure.id);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => problems(1)).toHaveLength(1);
+    await expect.poll(async () => (await targetOverlay())?.shapes.length ?? 0).toBe(2);
+    await page.reload();
+    await expect(page.locator(".startup-splash")).toBeHidden();
+    await expect(page.locator(`.overlay-shape[data-overlay-shape-id="${pastedFigure.id}"]`)).toBeVisible();
 
     // Cut real body text with a boxed formula; undo/redo must not change its clipboard.
     await switchTo(0);

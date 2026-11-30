@@ -43,6 +43,7 @@ import { useWorkspaceInitialization } from "./editor-shell/use-workspace-initial
 import { useWorkspaceTabCoordination } from "./editor-shell/use-workspace-tab-coordination";
 
 import { registerEditorClipboardEvents } from "./editor-shell/clipboard-events";
+import { copyDocumentBlockToClipboard, insertDocumentBlocksPaste } from "./editor-shell/document-block-clipboard";
 import type { DocumentStorageChangeEvent,EmbeddedEditorHost } from "./editor-shell/document-lifecycle-types";
 import { registerDocumentStorageSynchronization } from "./editor-shell/document-storage-sync";
 import { type DocumentTabOpenOptions } from "./editor-shell/document-tab-commands";
@@ -2629,6 +2630,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     return { x: (viewport.clientWidth / 2 - pan.panX) / scale, y: (viewport.clientHeight / 2 - pan.panY) / scale };
   }, [editorStore]);
 
+  const copyDocumentBlock = useCallback((block: SigmaBlock, data?: DataTransfer) =>
+    copyDocumentBlockToClipboard(documentRef.current, block, data, documentSessionRef.current), []);
+
   useEffect(() => registerEditorClipboardEvents({
     ownsInput: ownsWorkspaceInput,
     pasteTikz: tikzEditor.pasteTikz,
@@ -2637,10 +2641,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     getSelectedBlock: () => selectedIdRef.current
       ? documentRef.current.content.find((block) => block.id === selectedIdRef.current) ?? null
       : null,
+    getDocumentId: () => documentRef.current.docId,
+    copyDocumentBlock,
     isMaterialEditing: () => materialEditingOpenRef.current,
     insertBlocks: (paste) => {
       commitDocumentChange((current) => paste.kind === "documentBlocks"
-        ? insertTopLevelDocumentBlocks(current, selectedIdRef.current, paste.blocks, DOCUMENT_BLOCK_OPERATION_PORTS)
+        ? insertDocumentBlocksPaste(current, selectedIdRef.current, paste)
         : insertTopLevelTextFlowBlocks(current, selectedIdRef.current, paste.blocks));
       const nextSelectedId = paste.blocks[paste.blocks.length - 1]?.id ?? null;
       selectedIdRef.current = nextSelectedId;
@@ -2664,7 +2670,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setCanPasteProblem,
     setStatusMessage,
     translate: tEditor,
-  }), [ownsWorkspaceInput, tikzEditor.pasteTikz, materialEditingOpenRef, commitDocumentChange, overlayEditing, selectedInlineMath, setSelectedId, setSelectedInlineMath, setStatusMessage, isWhiteboardDocument, getWhiteboardViewportCenter]);
+  }), [ownsWorkspaceInput, tikzEditor.pasteTikz, copyDocumentBlock, materialEditingOpenRef, commitDocumentChange, overlayEditing, selectedInlineMath, setSelectedId, setSelectedInlineMath, setStatusMessage, isWhiteboardDocument, getWhiteboardViewportCenter]);
 
   // 画面のアウトラインは表示言語で引く (`t` を省略すると `collectOutline` の既定 =
   // 日本語になる。既定が日本語なのは AI / MCP の呼び出しを固定するため)。
@@ -3109,7 +3115,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     selectedIdRef.current = next;
     setSelectedId(next);
   }, [setSelectedId]);
-  const { addBlock, insertProblemFromTextFlowCommand, wrapBlockInColumns, unwrapColumns, resizeLayoutColumns, updateBlock, updateBlockSpaceAfter, removeBlock, removeBlocks, moveBlocksByDragRequest, moveBlocksByStepRequest, insertBodyBlockAt, copyBlockToClipboard, pasteBlockFromClipboard } = useDocumentBodyCommands({ getDocument: getCurrentSessionDocument, selectedId, getSelectedId: getSelectedBlockId, setSelectedId: selectBodyBlock, setSelectedInlineMath, getSelectionBookmark: getBodySelectionBookmark, commitDocumentChange, setCanPasteProblem, setStatusMessage });
+  const { addBlock, insertProblemFromTextFlowCommand, wrapBlockInColumns, unwrapColumns, resizeLayoutColumns, updateBlock, updateBlockSpaceAfter, removeBlock, removeBlocks, moveBlocksByDragRequest, moveBlocksByStepRequest, insertBodyBlockAt, copyBlockToClipboard, pasteBlockFromClipboard } = useDocumentBodyCommands({ getDocument: getCurrentSessionDocument, copyDocumentBlock, selectedId, getSelectedId: getSelectedBlockId, setSelectedId: selectBodyBlock, setSelectedInlineMath, getSelectionBookmark: getBodySelectionBookmark, commitDocumentChange, setCanPasteProblem, setStatusMessage });
 
   const insertTemplate = useCallback((template: TemplateItem) => {
     insertContentAt(templateInsertContent(template), null, { x: 24, y: 24 }, tEditor("status.templateInserted"));

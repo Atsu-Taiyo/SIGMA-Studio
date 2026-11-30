@@ -8,19 +8,21 @@ import { insertTopLevelDocumentBlocks,insertTopLevelDocumentBlocksBefore,type Pr
 import { getLayoutSectionColumns,getLayoutSectionColumnWidths,removeLeadingEmptyPageBreaks,setBlockSpaceAfter,setLayoutSectionColumns,type TextFlowSelectionBookmark } from "@/features/text-editing";
 import { moveBlocksByDrag,moveUnitsByStep,type BlockDragMoveRequest } from "@/lib/block-drag-move";
 import { addRichBlockToProblem,createBlock,createParagraph,deleteBlocksFromDocument,ensureBodyBlockAfterProblem,ensureEditableBody,findBlock,findContainingLayoutSection,insertBlockAtSelection,isEmptyTopLevelTextFlowBlock,removeBlockFromDocument,unwrapLayoutSection,updateBlockInDocument,wrapTextFlowBlocksInLayoutSection,type EditableBlock } from "@/lib/document-tree";
-import { cloneDocumentBlocksForPaste,createDocumentBlocksClipboardPayload,getLocalEditorClipboardPayload,writeEditorPayloadToSystemClipboard } from "@/lib/editor-clipboard";
+import { getLocalEditorClipboardPayload } from "@/lib/editor-clipboard";
 import { applyRememberedBoxFrame } from "@/lib/remembered-box-style";
 import type { SetStateAction } from "react";
 import { useCallback,useEffect,useRef } from "react";
 import { scheduleEditorBlockFocus as scheduleFocus,type EditorBlockFocusOptions } from "./editor-focus";
 
 import { DOCUMENT_BLOCK_OPERATION_PORTS } from "./document-operation-ports";
+import { insertDocumentBlocksPaste, prepareDocumentBlocksPaste } from "./document-block-clipboard";
 import { tEditor } from "./editor-translations";
 
 import { useEditorOwnerLifetime } from "./use-editor-owner-lifetime";
 
 interface BodyCommandPorts {
   getDocument: () => SigmaDocument;
+  copyDocumentBlock: (block: SigmaBlock) => boolean | Promise<boolean>;
   selectedId: string | null;
   getSelectedId: () => string | null;
   setSelectedId: (value: SetStateAction<string | null>) => void;
@@ -30,7 +32,7 @@ interface BodyCommandPorts {
   setCanPasteProblem: (value: boolean) => void;
   setStatusMessage: (value: string) => void;
 }
-export function useDocumentBodyCommands({ getDocument, selectedId, getSelectedId, setSelectedId, setSelectedInlineMath, getSelectionBookmark, commitDocumentChange, setCanPasteProblem, setStatusMessage }: BodyCommandPorts) {
+export function useDocumentBodyCommands({ getDocument, copyDocumentBlock, selectedId, getSelectedId, setSelectedId, setSelectedInlineMath, getSelectionBookmark, commitDocumentChange, setCanPasteProblem, setStatusMessage }: BodyCommandPorts) {
   const captureLifetime = useEditorOwnerLifetime();
   const insertionTimersRef = useRef(new Set<number>());
   useEffect(() => {
@@ -353,7 +355,7 @@ export function useDocumentBodyCommands({ getDocument, selectedId, getSelectedId
     }
 
     const alive = captureLifetime();
-    void writeEditorPayloadToSystemClipboard(createDocumentBlocksClipboardPayload([block])).then((copied) => {
+    void Promise.resolve(copyDocumentBlock(block)).then((copied) => {
       if (!alive()) return;
       setCanPasteProblem(copied && block.type === "problem");
       setStatusMessage(copied
@@ -371,34 +373,21 @@ export function useDocumentBodyCommands({ getDocument, selectedId, getSelectedId
       return;
     }
 
-    const pastedBlocks = cloneDocumentBlocksForPaste(payload.blocks);
+    const paste = prepareDocumentBlocksPaste(payload, getDocument().docId);
+    const { blocks: pastedBlocks } = paste;
     if (pastedBlocks.length === 0) {
       setStatusMessage(tEditor("status.nothingToPaste"));
       return;
     }
 
-    commitDocumentChange((current) => (
-      position === "before"
-        ? insertTopLevelDocumentBlocksBefore(
-            current,
-            blockId,
-            pastedBlocks,
-            DOCUMENT_BLOCK_OPERATION_PORTS,
-          )
-        : insertTopLevelDocumentBlocks(
-            current,
-            blockId,
-            pastedBlocks,
-            DOCUMENT_BLOCK_OPERATION_PORTS,
-          )
-    ));
+    commitDocumentChange(current => insertDocumentBlocksPaste(current, blockId, paste, position));
     const nextSelectedId = pastedBlocks[pastedBlocks.length - 1]?.id ?? null;
     setSelectedId(nextSelectedId);
     setSelectedInlineMath(null);
     setStatusMessage(pastedBlocks.length === 1 && pastedBlocks[0]?.type === "problem"
       ? tEditor("status.problemPasted")
       : tEditor("status.blockPasted"));
-  }, [commitDocumentChange, setSelectedId, setSelectedInlineMath, setStatusMessage]);
+  }, [commitDocumentChange, getDocument, setSelectedId, setSelectedInlineMath, setStatusMessage]);
 
   return { addBlock, insertProblemFromTextFlowCommand, wrapBlockInColumns, unwrapColumns, resizeLayoutColumns, updateBlock, updateBlockSpaceAfter, removeBlock, removeBlocks, moveBlocksByDragRequest, moveBlocksByStepRequest, insertBodyBlockAt, copyBlockToClipboard, pasteBlockFromClipboard };
 }
