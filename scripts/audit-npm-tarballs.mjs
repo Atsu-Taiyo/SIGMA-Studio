@@ -1,12 +1,9 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { list } from "tar";
 
-// Reuse the tar reader already installed by the desktop packaging toolchain.
-const require = createRequire(import.meta.url);
-const tar = require("tar");
 const repository = "git+https://github.com/Atsu-Taiyo/SIGMA-Studio.git";
 const requiredFiles = ["package.json", "LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "dist/index.js", "dist/index.d.ts", "dist/styles.css"];
 const credentialPatterns = [
@@ -32,29 +29,30 @@ export async function auditNpmTarball(file, expected, environment = process.env)
   let failure;
   let totalBytes = 0;
   try {
-    await tar.t({
+    await list({
       file,
       strict: true,
-      onentry(entry) {
+      async onEntry(entry) {
+        if (failure) return;
         const name = entry.path.replace(/^package\//u, "");
         const safePath = entry.path.startsWith("package/") && !name.includes("\\") && !name.split("/").some((part) => part === ".." || part === "." || part === "");
         const allowed = requiredFiles.includes(name) || (name.startsWith("dist/") && /\.(?:js|mjs|cjs|d\.ts|css|woff2?|ttf|eot|png|jpe?g|gif|svg)$/u.test(name));
-        if (!safePath || !allowed || entry.type !== "File" || files.has(name)) failure = "Unexpected package entry.";
-        if (files.size >= 10000 || entry.size > 64 * 1024 * 1024 || totalBytes + entry.size > 256 * 1024 * 1024) failure = "Package exceeds audit limits.";
+        if (!safePath || !allowed || entry.type !== "File" || files.has(name)) {
+          failure = "Unexpected package entry.";
+          return;
+        }
+        if (files.size >= 10000 || entry.size > 64 * 1024 * 1024 || totalBytes + entry.size > 256 * 1024 * 1024) {
+          failure = "Package exceeds audit limits.";
+          return;
+        }
         totalBytes += entry.size;
-        const chunks = [];
-        files.set(name, null);
-        entry.on("data", (chunk) => { if (!failure) chunks.push(chunk); });
-        entry.on("end", () => {
-          if (failure) return;
-          const content = Buffer.concat(chunks);
-          const text = content.toString("utf8");
-          if (rules.some((rule) => rule.test(name) || rule.test(text)) || credentialPatterns.some((rule) => rule.test(text))) {
-            failure = "Package content policy failed.";
-            return;
-          }
-          files.set(name, content);
-        });
+        const content = Buffer.from(await entry.bytes());
+        const text = content.toString("utf8");
+        if (rules.some((rule) => rule.test(name) || rule.test(text)) || credentialPatterns.some((rule) => rule.test(text))) {
+          failure = "Package content policy failed.";
+          return;
+        }
+        files.set(name, content);
       },
     });
   } catch {

@@ -41,6 +41,9 @@ importers:
       js-yaml:
         specifier: 5.5.0
         version: 5.5.0
+      tar:
+        specifier: 8.1.0
+        version: 8.1.0
       typescript:
         specifier: 7.0.2
         version: 7.0.2
