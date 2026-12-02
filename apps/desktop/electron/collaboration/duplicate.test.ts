@@ -432,7 +432,7 @@ it("refuses to copy a material whose access was withdrawn since it was listed, c
 // MISS R27: a material with no place goes to my first workspace, and when I share that workspace the
 // catalog uploads it there (and adopts one made there on this PC). A local copy ("ローカルコピーを保存")
 // and a joined material's own file must stay private, so they go to a workspace I do not share.
-it("keeps a local copy and a joined material's file out of the workspace I share whole", async () => {
+it.each([true, false])("keeps local copies outside shared workspaces (existing personal workspace: %s)", async (hasPersonalWorkspace) => {
   const { directory, server } = await fixture();
   const addReceived = (name: string) => {
     const sharedDocumentId = randomUUID();
@@ -445,9 +445,12 @@ it("keeps a local copy and a joined material's file out of the workspace I share
   const setup = await launch(directory, server);
   const initial = await setup.local.withLocalLibrary(() => setup.local.getLocalLibrarySnapshot());
   const sharedWorkspaceId = initial.workspaces[0].id;
-  const second = await setup.local.createWorkspace("自分だけの教材");
-  if (second.state !== "ready") throw new Error("WORKSPACE_NOT_READY");
-  const personalId = second.overview.workspaces.find(workspace => workspace.id !== sharedWorkspaceId)!.id;
+  let existingPersonalId: string | undefined;
+  if (hasPersonalWorkspace) {
+    const second = await setup.local.createWorkspace("自分だけの教材");
+    if (second.state !== "ready") throw new Error("WORKSPACE_NOT_READY");
+    existingPersonalId = second.overview.activeWorkspaceId;
+  }
   const catalogDirectory = setup.sessions.directory;
   await setup.close();
   // Share my first workspace whole.
@@ -459,7 +462,6 @@ it("keeps a local copy and a joined material's file out of the workspace I share
   cache.data.mappings[held.id] = { nodeId: held.id, local: { kind: "document", fileId: initial.files[0].fileId }, bodyCached: true };
   await cache.save();
   const app = await launch(directory, server);
-  expect(await app.local.privateFilePlace()).toEqual({ workspaceId: personalId, folderId: null });
 
   const source = await fileOf(app.local, received.material);
   await app.local.loadDocument(source.fileId);
@@ -469,8 +471,11 @@ it("keeps a local copy and a joined material's file out of the workspace I share
   const joined = await app.sessions.join("token");
 
   const raw = await app.local.withLocalLibrary(() => app.local.getLocalLibrarySnapshot());
+  const personal = raw.workspaces.filter(workspace => workspace.id !== sharedWorkspaceId);
+  expect(personal).toHaveLength(1);
+  if (existingPersonalId) expect(personal[0].id).toBe(existingPersonalId);
   for (const fileId of [copy.fileId, joined.fileId]) {
-    expect(raw.files.find(file => file.fileId === fileId)?.workspaceId).toBe(personalId);
+    expect(raw.files.find(file => file.fileId === fileId)?.workspaceId).toBe(personal[0].id);
   }
   await app.catalog.recoverPending();
   expect(server.createRequests).toEqual([]);

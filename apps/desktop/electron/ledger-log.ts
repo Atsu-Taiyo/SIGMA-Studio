@@ -49,7 +49,6 @@ export type LedgerEvent =
   // (deferred) ものと、カタログを通らず端末だけにあったのを共有先へ上げ直した (adopted) もの。
   // MISS R3: 通常の作成ではどちらも出ない。
   | "shared-default-create-deferred"
-  | "shared-stranded-file-adopted"
   | "document-version-capture-failed"
   | "document-version-cleanup-failed"
   | "document-version-index-tail-recovered"

@@ -45,7 +45,7 @@ import {
   type LedgerSchemaFailure,
   type LedgerSchemaViolation,
 } from "@/lib/library-schema";
-import { getLocksDir, getLogsDir, logLedgerEvent, type LedgerEvent } from "./ledger-log";
+import { getLocksDir, getLogsDir, logLedgerEvent } from "./ledger-log";
 import { acquireFileLock, type FileLockHandle } from "./file-lock";
 import { LedgerSchemaError, toLedgerSchemaFailure } from "./ledger-schema-error";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
@@ -332,8 +332,6 @@ export class LocalSigmaDocStore {
   private libraryAuthority?: Partial<LibraryAuthority>;
   private readonly rawLibraryContext = new AsyncLocalStorage<boolean>();
   setLibraryAuthority(authority: Partial<LibraryAuthority>): void { this.libraryAuthority = authority; }
-  /** Library diagnostics an authority records next to the ledger's own (never throws). */
-  logLibraryEvent(event: LedgerEvent, details: Record<string, unknown>): void { logLedgerEvent(this.dataDir, event, details); }
   /** Main-only adapter projection/initialization. Never exposed through IPC. */
   withLocalLibrary<T>(run: () => Promise<T>): Promise<T> { return this.rawLibraryContext.run(true, run); }
 
@@ -991,15 +989,20 @@ export class LocalSigmaDocStore {
     });
   }
 
-  /**
-   * Where a material that must stay on this PC goes: a workspace I do not share. A new material with no
-   * place goes to the first workspace, and when that one is shared the catalog uploads it (and later adopts
-   * one that was made there locally), so a local copy, a recovered copy or a joined material's local file
-   * is made here instead, inside withLocalLibrary. Empty (the first workspace) when every workspace is shared.
-   */
+  /** A destination for copies, recovery and imports that must remain on this PC. */
   async privateFilePlace(): Promise<{ workspaceId?: string; folderId?: null }> {
     if (this.rawLibraryContext.getStore()) return {};
     return (await this.libraryAuthority?.privateFilePlace?.()) ?? {};
+  }
+
+  async personalFilePlace(sharedIds: ReadonlySet<string>): Promise<{ workspaceId: string; folderId: null }> {
+    return this.withLedger("createWorkspace", async (tx) => {
+      const personal = this.getVisibleWorkspaces(tx.library).find(workspace => !sharedIds.has(workspace.id));
+      if (personal) return { workspaceId: personal.id, folderId: null };
+      const workspace = this.mintWorkspace(tx.library, true);
+      tx.markChanged();
+      return { workspaceId: workspace.id, folderId: null };
+    });
   }
 
   async createFileFromDocument(payload: CreateFileFromDocumentPayload): Promise<LocalWorkspaceFileCreateResult> {
@@ -1014,10 +1017,12 @@ export class LocalSigmaDocStore {
         const managed = await createManaged(workspaceId ? { ...payload, workspaceId } : payload);
         if (managed !== undefined) return managed;
       } catch (error) {
-        // Offline, a default-place material stays on this PC for now; the catalog uploads it to the
-        // shared workspace when it is next reachable (adoptStrandedFiles). An explicit place still fails.
+        // Preserve an implicit import locally when its shared destination is offline.
+        // An explicit shared destination still reports the failure to the caller.
         if (!workspaceId || !(error instanceof Error && (error.message === "CATALOG_OFFLINE" || error.message === "AUTH_REQUIRED"))) throw error;
+        const place = await this.privateFilePlace();
         logLedgerEvent(this.dataDir, "shared-default-create-deferred", { workspaceId, error: error.message });
+        return this.withLocalLibrary(() => this.createFileFromDocument({ ...payload, ...place }));
       }
     }
     return this.withLedger("createFileFromDocument", async (tx) => {

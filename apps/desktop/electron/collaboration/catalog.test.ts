@@ -783,7 +783,7 @@ it("restores cached shared tabs after the last private draft was discarded", asy
 async function ledgerEvents(directory: string): Promise<string[]> {
   const log = await fs.readFile(path.join(directory, "data/logs/ledger.log"), "utf8").catch(() => "");
   return log.split("\n").filter(Boolean).map(line => (JSON.parse(line) as { event: string }).event)
-    .filter(event => event === "shared-default-create-deferred" || event === "shared-stranded-file-adopted");
+    .filter(event => event === "shared-default-create-deferred");
 }
 
 /** My first workspace, shared whole, with the material it held when sharing started. */
@@ -841,15 +841,15 @@ it("still creates a no-place material in an unshared first workspace on this PC 
   expect((await f.local.getLocalLibrarySnapshot()).files.map(file => file.fileId)).toContain(created.file.fileId);
 });
 
-it("uploads materials stranded on this PC in my shared workspace, but never re-shares a material that was shared before", async () => {
+it("keeps offline and older local materials on this PC when the catalog resumes", async () => {
   const f = await fixture();
-  const { workspaceId, root, sharedFileId, creates } = await ownedSharedDefaultWorkspace(f);
+  const { workspaceId, sharedFileId, creates } = await ownedSharedDefaultWorkspace(f);
   // Made before this fix: the default place wrote straight to this PC's library.
   const stranded = await f.local.withLocalLibrary(() => f.local.createFileFromDocument({ document: createBlankDocument("取り残された教材"), workspaceId }));
   // Made while offline: kept on this PC for now instead of failing the import.
   f.setOffline(true); await f.catalog.refresh();
   const offline = await f.local.createFileFromDocument({ document: createBlankDocument("オフラインで取り込んだ教材") });
-  expect(offline.file.workspaceId).toBe(workspaceId);
+  expect(offline.file.workspaceId).not.toBe(workspaceId);
   expect(offline.file.sharing).toBeUndefined();
   // A material that was shared once and then deleted from the server keeps its mapping and stays as it is.
   const deleted = await f.local.withLocalLibrary(() => f.local.createFileFromDocument({ document: createBlankDocument("削除済みの共有教材"), workspaceId }));
@@ -866,23 +866,22 @@ it("uploads materials stranded on this PC in my shared workspace, but never re-s
   const restarted = new DesktopSharedCatalog(f.directory, f.local, f.sessions, vi.fn());
   f.local.setLibraryAuthority(restarted.authority());
   await restarted.recoverPending();
-  expect(creates.map(item => [item.parentId, item.name])).toEqual([[root.id, "取り残された教材"], [root.id, "オフラインで取り込んだ教材"]]);
+  expect(creates).toEqual([]);
   for (const file of [stranded.file, offline.file]) {
-    expect(f.sessions.initialize).toHaveBeenCalledWith(file.fileId, expect.any(String), expect.any(String), expect.objectContaining({ docId: file.docId }));
+    expect(f.sessions.initialize).not.toHaveBeenCalledWith(file.fileId, expect.anything(), expect.anything(), expect.anything());
+    expect(await f.local.loadDocument(file.fileId)).toMatchObject({ docId: file.docId });
   }
   const persisted = await CatalogCache.open(f.directory, "participant");
-  const adopted = Object.values(persisted.data.mappings).filter(mapping => mapping.local.kind === "document" && [stranded.file.fileId, offline.file.fileId].includes(mapping.local.fileId));
-  expect(adopted).toHaveLength(2);
+  const localFiles = [stranded.file.fileId, offline.file.fileId];
+  expect(Object.values(persisted.data.mappings).some(mapping =>
+    mapping.local.kind === "document" && localFiles.includes(mapping.local.fileId))).toBe(false);
   const listed = await restarted.overview(workspaceId);
   if (listed.state !== "ready") throw new Error("OVERVIEW_NOT_READY");
-  for (const fileId of [stranded.file.fileId, offline.file.fileId, sharedFileId]) {
-    expect(listed.overview.files.find(file => file.fileId === fileId)?.sharing?.placement).toBe("owned");
-  }
+  expect(listed.overview.files.find(file => file.fileId === sharedFileId)?.sharing?.placement).toBe("owned");
   expect(listed.overview.files.some(file => file.fileId === deleted.file.fileId)).toBe(false);
   const all = await restarted.searchOverview();
   expect(all.files.find(file => file.fileId === privateFile.file.fileId)?.sharing).toBeUndefined();
-  // Already adopted: a later recovery uploads nothing again.
   await restarted.recoverPending();
-  expect(creates).toHaveLength(2);
-  expect(await ledgerEvents(f.directory)).toEqual(["shared-default-create-deferred", "shared-stranded-file-adopted", "shared-stranded-file-adopted"]);
+  expect(creates).toEqual([]);
+  expect(await ledgerEvents(f.directory)).toEqual(["shared-default-create-deferred"]);
 });
