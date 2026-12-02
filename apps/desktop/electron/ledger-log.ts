@@ -45,6 +45,11 @@ export type LedgerEvent =
   | "shared-document-sync-failed"
   // 共有教材の画像の補修 (#251。MISS R3: 通常の同期では出ない)。
   | "shared-asset-repair"
+  // 共有中のワークスペースに作成先の指定なしで作った教材 (取り込みなど)。オフラインで端末に置いた
+  // (deferred) ものと、カタログを通らず端末だけにあったのを共有先へ上げ直した (adopted) もの。
+  // MISS R3: 通常の作成ではどちらも出ない。
+  | "shared-default-create-deferred"
+  | "shared-stranded-file-adopted"
   | "document-version-capture-failed"
   | "document-version-cleanup-failed"
   | "document-version-index-tail-recovered"

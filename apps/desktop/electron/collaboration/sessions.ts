@@ -614,6 +614,8 @@ export class CollaborationSessions {
         // Stable identity makes a failed online deletion retryable after restart
         // without repeatedly creating the same local copy.
         const docId = `doc_recovered_${createHash("sha256").update(JSON.stringify([actor, item.id, snapshot.state])).digest("hex")}`;
+        // Not into a workspace I share, where the catalog would upload it again.
+        const place = await this.local.privateFilePlace();
         await this.local.withLocalLibrary(async () => {
           const candidates = (await this.local.listFiles()).filter(file => file.docId === docId);
           let verified = false;
@@ -622,7 +624,7 @@ export class CollaborationSessions {
             if (saved && areSigmaDocumentsEquivalent(saved, { ...document, docId, metadata: { ...document.metadata, title: saved.metadata.title } })) { verified = true; break; }
           }
           if (!verified) {
-            const created = await this.local.createFileFromDocument({ document: { ...document, docId } });
+            const created = await this.local.createFileFromDocument({ ...place, document: { ...document, docId } });
             const saved = await this.local.loadDocument(created.file.fileId);
             if (!saved || !areSigmaDocumentsEquivalent(saved, created.document)) throw new Error("LOCAL_RECOVERY_VERIFY_FAILED");
           }
@@ -911,7 +913,9 @@ export class CollaborationSessions {
       if (!(error && typeof error === "object" && "code" in error && error.code === "ENOENT")) throw error;
       const document = new SharedDocument(fromBase64(snapshot.state, MAX_DOCUMENT_BYTES));
       const projected = parseSigmaDocument(document.project());
-      const created = await this.local.createFileFromDocument({ document: projected });
+      // The joined material's own file stays on this PC; the shared workspace lists it through the catalog.
+      const place = await this.local.privateFilePlace();
+      const created = await this.local.withLocalLibrary(() => this.local.createFileFromDocument({ ...place, document: projected }));
       if (!created.file) throw new Error("LOCAL_SAVE_FAILED");
       journal = await SharedDocumentJournal.create(directory, {
         localFileId: created.file.fileId,
@@ -1555,7 +1559,9 @@ export class CollaborationSessions {
   ): ReturnType<LocalSigmaDocStore["createFileFromDocument"]> {
     const local = await this.exportDocument(fileId);
     local.docId = `doc_${randomUUID()}`;
-    return this.local.createFileFromDocument({ document: local });
+    // "ローカルコピーを保存" never shares the copy: not even into a workspace I share.
+    const place = await this.local.privateFilePlace();
+    return this.local.withLocalLibrary(() => this.local.createFileFromDocument({ ...place, document: local }));
   }
   /**
    * The shared document with its images inlined as data URLs (downloading the ones not cached yet).

@@ -677,6 +677,11 @@ export class DesktopSharedCatalog {
         if (!parent) { this.rejectVirtual(input.workspaceId, input.folderId); return undefined; }
         return this.mutate(async cache => this.createdFile(await this.createNode(cache, parent, "document", input.document.metadata.title, input.document)));
       },
+      privateFilePlace: async () => {
+        await this.account(); const cache = this.cache; if (!cache) return undefined;
+        const personal = this.personalWorkspaces(cache, await this.rawOverview())[0];
+        return personal ? { workspaceId: personal.id, folderId: null } : undefined;
+      },
       duplicateFile: async fileId => {
         await this.account(); const node = this.find(fileId, "document"); if (!node) return undefined;
         return this.duplicate(fileId, node);
@@ -742,8 +747,8 @@ export class DesktopSharedCatalog {
    * where a new material goes when it cannot be created next to the previous one (#211).
    */
   private privateCopyLocation(cache: CatalogCache, node: CatalogNode, raw: WorkspaceOverview): { workspaceId?: string; folderId?: string | null } {
-    const shared = new Set(Object.values(cache.data.nodes).filter(item => item.kind !== "document").map(item => cache.navigationId(item)));
-    const personal = raw.workspaces.filter(workspace => workspace.id !== SHARED_ITEMS_WORKSPACE_ID && !shared.has(workspace.id));
+    const shared = this.sharedPlaces(cache);
+    const personal = this.personalWorkspaces(cache, raw);
     const location = cache.location(node, raw);
     if (personal.some(workspace => workspace.id === location.workspaceId)) {
       const folder = location.folderId && !shared.has(location.folderId)
@@ -752,6 +757,13 @@ export class DesktopSharedCatalog {
       return { workspaceId: location.workspaceId, folderId: folder?.id ?? null };
     }
     return personal[0] ? { workspaceId: personal[0].id, folderId: null } : {};
+  }
+  private sharedPlaces(cache: CatalogCache): Set<string> {
+    return new Set(Object.values(cache.data.nodes).filter(item => item.kind !== "document").map(item => cache.navigationId(item)));
+  }
+  private personalWorkspaces(cache: CatalogCache, raw: WorkspaceOverview): WorkspaceOverview["workspaces"] {
+    const shared = this.sharedPlaces(cache);
+    return raw.workspaces.filter(workspace => workspace.id !== SHARED_ITEMS_WORKSPACE_ID && !shared.has(workspace.id));
   }
   private assertHierarchyMutable(...ids: string[]): void {
     for (const op of Object.values(this.cache?.data.operations ?? {})) {
@@ -772,7 +784,8 @@ export class DesktopSharedCatalog {
     return availableDocumentTitle(name, siblings, { workspaceId: "siblings", excludeFileId: excludeId });
   }
 
-  private async createNode(cache: CatalogCache, parent: CatalogNode, kind: "folder" | "document", name: string, document?: SigmaDocument, duplicateOf?: CatalogNodeId): Promise<PendingCatalogCreate> {
+  /** `fileId` keeps the local identity of a material already on this PC (adoptStrandedFiles); otherwise a new one is made. */
+  private async createNode(cache: CatalogCache, parent: CatalogNode, kind: "folder" | "document", name: string, document?: SigmaDocument, duplicateOf?: CatalogNodeId, fileId?: string): Promise<PendingCatalogCreate> {
     // mutate() refreshed authority after the caller captured its parent.
     const currentParent = cache.data.nodes[parent.id];
     if (!currentParent || currentParent.state !== "active") throw new Error("TARGET_UNAVAILABLE");
@@ -787,7 +800,7 @@ export class DesktopSharedCatalog {
         name = this.availableName(cache, parent.id, name);
         if (document) document = { ...document, metadata: { ...document.metadata, title: name } };
       }
-      intent = { operationId: randomUUID(), parentId: parent.id, kind, name, complete: false, ...(document ? { document: structuredClone(document), fileId: `file_${randomUUID()}` } : {}), ...(duplicateOf ? { duplicateOf } : {}) };
+      intent = { operationId: randomUUID(), parentId: parent.id, kind, name, complete: false, ...(document ? { document: structuredClone(document), fileId: fileId ?? `file_${randomUUID()}` } : {}), ...(duplicateOf ? { duplicateOf } : {}) };
       cache.data.creates[intent.operationId] = intent;
       await cache.save();
     }
@@ -823,7 +836,34 @@ export class DesktopSharedCatalog {
       for (const move of Object.values(cache.data.moves)) await this.resumeMove(cache, move);
       const overview = await this.rawOverview();
       for (const operation of Object.values(cache.data.operations)) if (!operation.complete) await this.resumeShare(cache, operation, overview);
+      await this.adoptStrandedFiles(cache, overview);
     });
+  }
+  /**
+   * A material made on this PC in a workspace or folder I share, without the catalog (an import or a
+   * new material with no place given, before createFileFromDocument resolved the default place, or one
+   * made while the catalog was offline), is listed in that shared place but was never uploaded, so the
+   * other members cannot see it. Upload it there with its local identity, as sharing the workspace does.
+   * A material that was ever shared keeps its mapping (even after deletion or revocation) and is skipped.
+   */
+  private async adoptStrandedFiles(cache: CatalogCache, overview: WorkspaceOverview): Promise<void> {
+    const claimed = new Set<string>([
+      ...Object.values(cache.data.mappings).flatMap(mapping => mapping.local.kind === "document" ? [mapping.local.fileId] : []),
+      ...Object.values(cache.data.creates).flatMap(intent => intent.fileId ? [intent.fileId] : []),
+      ...Object.values(cache.data.operations).flatMap(operation => operation.items.flatMap(item => item.local.kind === "document" ? [item.local.fileId] : [])),
+      ...this.sessions.bindings().map(binding => binding.fileId),
+    ]);
+    for (const file of overview.files) {
+      if (claimed.has(file.fileId)) continue;
+      const parent = file.folderId ? this.find(file.folderId, "folder") : this.find(file.workspaceId, "workspace");
+      if (!parent || parent.state !== "active" || parent.ownerId !== cache.data.actorId || !parent.capabilities.createChildren) continue;
+      // The same file serialization used by local saves captures the last durable edit.
+      const document = await this.local.runExclusive(file.fileId, () => this.local.loadDocument(file.fileId));
+      this.checkAccount(cache);
+      if (!document) continue;
+      const intent = await this.createNode(cache, parent, "document", file.title, document, undefined, file.fileId);
+      this.local.logLibraryEvent("shared-stranded-file-adopted", { fileId: file.fileId, nodeId: intent.nodeId, parentId: parent.id });
+    }
   }
   private rejectVirtual(...ids: (string | null | undefined)[]): void {
     if (ids.some(id => id === SHARED_ITEMS_WORKSPACE_ID || id?.startsWith("catalog_"))) throw new Error("TARGET_UNAVAILABLE");

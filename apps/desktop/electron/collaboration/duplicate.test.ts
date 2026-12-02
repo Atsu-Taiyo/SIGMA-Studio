@@ -428,3 +428,55 @@ it("refuses to copy a material whose access was withdrawn since it was listed, c
   expect((await app.local.withLocalLibrary(() => app.local.listFiles())).length).toBe(before);
   expect(server.createRequests).toEqual([]);
 });
+
+// MISS R27: a material with no place goes to my first workspace, and when I share that workspace the
+// catalog uploads it there (and adopts one made there on this PC). A local copy ("ローカルコピーを保存")
+// and a joined material's own file must stay private, so they go to a workspace I do not share.
+it("keeps a local copy and a joined material's file out of the workspace I share whole", async () => {
+  const { directory, server } = await fixture();
+  const addReceived = (name: string) => {
+    const sharedDocumentId = randomUUID();
+    const material = server.addNode({ id: randomUUID() as CatalogNodeId, kind: "document", parentId: null, ownerId: "owner", name, sharedDocumentId: sharedDocumentId as SharedDocumentId, state: "active", role: "editor", capabilities: capabilities({ createChildren: false }) });
+    server.addDocument(sharedDocumentId, imageDocument(name, "sigma-doc-storage://img_source"), { img_source: IMAGE_BYTES });
+    return { material, sharedDocumentId };
+  };
+  const received = addReceived("受け取った教材");
+  const invited = addReceived("招待された教材");
+  const setup = await launch(directory, server);
+  const initial = await setup.local.withLocalLibrary(() => setup.local.getLocalLibrarySnapshot());
+  const sharedWorkspaceId = initial.workspaces[0].id;
+  const second = await setup.local.createWorkspace("自分だけの教材");
+  if (second.state !== "ready") throw new Error("WORKSPACE_NOT_READY");
+  const personalId = second.overview.workspaces.find(workspace => workspace.id !== sharedWorkspaceId)!.id;
+  const catalogDirectory = setup.sessions.directory;
+  await setup.close();
+  // Share my first workspace whole.
+  const root = server.addNode({ id: randomUUID() as CatalogNodeId, kind: "workspace", parentId: null, ownerId: ACTOR, name: "共同のワークスペース", sharedDocumentId: null, state: "active", role: "owner", capabilities: capabilities() });
+  const cache = await CatalogCache.open(catalogDirectory, ACTOR);
+  cache.data.mappings[root.id] = { nodeId: root.id, local: { kind: "workspace", workspaceId: sharedWorkspaceId }, workspaceId: sharedWorkspaceId, bodyCached: false };
+  // The material it held was uploaded when sharing started.
+  const held = server.addNode({ id: randomUUID() as CatalogNodeId, kind: "document", parentId: root.id, ownerId: ACTOR, name: "ローカルの教材", sharedDocumentId: randomUUID() as SharedDocumentId, state: "active", role: "owner", capabilities: capabilities() });
+  cache.data.mappings[held.id] = { nodeId: held.id, local: { kind: "document", fileId: initial.files[0].fileId }, bodyCached: true };
+  await cache.save();
+  const app = await launch(directory, server);
+  expect(await app.local.privateFilePlace()).toEqual({ workspaceId: personalId, folderId: null });
+
+  const source = await fileOf(app.local, received.material);
+  await app.local.loadDocument(source.fileId);
+  const copy = await app.sessions.copy(source.fileId);
+  const request = server.request.bind(server);
+  server.request = async (route, body) => route === "/invitations/accept" ? { sharedDocumentId: invited.sharedDocumentId } : request(route, body);
+  const joined = await app.sessions.join("token");
+
+  const raw = await app.local.withLocalLibrary(() => app.local.getLocalLibrarySnapshot());
+  for (const fileId of [copy.fileId, joined.fileId]) {
+    expect(raw.files.find(file => file.fileId === fileId)?.workspaceId).toBe(personalId);
+  }
+  await app.catalog.recoverPending();
+  expect(server.createRequests).toEqual([]);
+  const listed = await app.catalog.overview(sharedWorkspaceId);
+  if (listed.state !== "ready") throw new Error("OVERVIEW_NOT_READY");
+  expect(listed.overview.files.map(file => file.fileId)).not.toContain(copy.fileId);
+  const all = await app.local.listFiles();
+  expect(all.find(file => file.fileId === copy.fileId)?.sharing).toBeUndefined();
+});
