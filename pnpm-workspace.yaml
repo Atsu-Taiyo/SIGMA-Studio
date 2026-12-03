@@ -19,6 +19,8 @@ overrides:
   http-cache-semantics: 4.3.0
   # Miniflare pins an older ws; keep its local WebSocket runtime on the fixed release.
   'miniflare>ws@8.21.0': 8.23.1
+  # PDF.js and the desktop canvas must share the same native Path2D class.
+  'pdfjs-dist>@napi-rs/canvas': 1.2.1
   # Keep the build-only tar migration scoped to its two consumers.
   'app-builder-lib@26.18.0>tar': 8.1.0
   'node-gyp@12.4.0>tar': 8.1.0
