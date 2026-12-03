@@ -1272,6 +1272,7 @@ export default function OverlayCanvasEditorClient({
     documentId,
     selectPointRequest,
     openShapeContextMenu: openRequestedShapeContextMenu,
+    capturePointer: pointerSession.capturePointer,
   });
   useOverlayGraphLabelController({
     setShapes,
