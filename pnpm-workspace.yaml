@@ -15,10 +15,10 @@ supportedArchitectures:
 overrides:
   undici@^6: ^6.29.1
   undici@^7: ^7.30.1
-  postcss: 8.5.33
+  postcss: 8.5.34
   http-cache-semantics: 4.3.0
   # Miniflare pins an older ws; keep its local WebSocket runtime on the fixed release.
-  'miniflare>ws@8.21.0': 8.23.0
+  'miniflare>ws@8.21.0': 8.23.1
   # Keep the build-only tar migration scoped to its two consumers.
   'app-builder-lib@26.18.0>tar': 8.1.0
   'node-gyp@12.4.0>tar': 8.1.0
