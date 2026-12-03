@@ -230,7 +230,8 @@ type SigmaCommentAnchor,
 type SigmaCommentThread,
 type SigmaDocument,
 type SigmaTextRangeCommentAnchor,
-type TextAlign
+type TextAlign,
+  establishedBodyFontFamily,
 } from "@/features/document";
 import type { MeasuredBlock } from "@/features/drawing";
 import { MathEnvironmentProvider } from "@/features/rendering/adapters/react";
@@ -707,7 +708,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setSaveState("warning");
     setStatusMessage(message);
   }, [setSaveState, setStatusMessage, tE]);
-  const { recentFontFamilies, textFontSize, setTextFontSize, textFontSizeMixed, setTextFontSizeMixed, fontSizeInput, setFontSizeInput, boxedTextPaddingY: reportedBoxedTextPaddingY, setBoxedTextPaddingY, boxedTextActive: reportedBoxedTextActive, boldActive: reportedBoldActive, italicActive: reportedItalicActive, underlineActive: reportedUnderlineActive, blockStyleState, documentTextFormatTarget, hasMultiEditorTextRunSpan, boxedTextVariant: reportedBoxedTextVariant, setBoxedTextVariant, boxedTextRoundness: reportedBoxedTextRoundness, setBoxedTextRoundness, textColor, setTextColor, textBackgroundColor, setTextBackgroundColor, strokeColor, setStrokeColor, fontFamily, setFontFamily, preferredFontFamily, getPreferredFontFamily, lineHeight, setLineHeight, lineHeightInput, setLineHeightInput, lineHeightInputError, setLineHeightInputError, lineHeightCustomOpen, setLineHeightCustomOpen, getLastBoxedFormat, rememberBoxedFormat, saveEditorFontFamilyPreference } = useTextFormattingState(ownsWorkspaceInput);
+  const { recentFontFamilies, textFontSize, setTextFontSize, textFontSizeMixed, setTextFontSizeMixed, fontSizeInput, setFontSizeInput, boxedTextPaddingY: reportedBoxedTextPaddingY, setBoxedTextPaddingY, boxedTextActive: reportedBoxedTextActive, boldActive: reportedBoldActive, italicActive: reportedItalicActive, underlineActive: reportedUnderlineActive, blockStyleState, documentTextFormatTarget, hasMultiEditorTextRunSpan, boxedTextVariant: reportedBoxedTextVariant, setBoxedTextVariant, boxedTextRoundness: reportedBoxedTextRoundness, setBoxedTextRoundness, textColor, setTextColor, textBackgroundColor, setTextBackgroundColor, strokeColor, setStrokeColor, fontFamily, setFontFamily, preferredFontFamily, getPreferredFontFamily, defaultFontFamily, startDocumentFont, lineHeight, setLineHeight, lineHeightInput, setLineHeightInput, lineHeightInputError, setLineHeightInputError, lineHeightCustomOpen, setLineHeightCustomOpen, getLastBoxedFormat, rememberBoxedFormat, saveEditorFontFamilyPreference } = useTextFormattingState(ownsWorkspaceInput, !isEmbedded);
   // ツールバーの入力欄へフォーカスが移っても、本文の選択を見せ続ける (`HeldBodySelectionOverlay`)。
   const chromeHeldBodyEditor = useChromeHeldBodySelection();
   const zoom = useStore(editorStore, (state) => state.zoom);
@@ -744,6 +745,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     const camera = cameraByFileIdRef.current.get(activeFileId) ?? { zoom: 100, panX: 0, panY: 0 };
     store.setWhiteboardCamera(camera.zoom, { panX: camera.panX, panY: camera.panY });
   }, [activeFileId, editorStore]);
+  // 教材を開くたびに、その教材の書体 (まだ文字が無ければ既定の書体) から書き始める。
+  useLayoutEffect(() => {
+    startDocumentFont(establishedBodyFontFamily(documentRef.current.content));
+  }, [activeFileId, document.docId, startDocumentFont]);
   const documentSession = sessionHost?.get(activeFileId);
   const documentSessionRef = useRef(documentSession);
   useLayoutEffect(() => { documentSessionRef.current = documentSession; }, [documentSession]);
@@ -2828,6 +2833,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     ...(customFontOptions.length > 0 ? [{ label: t("format.font.customGroup"), options: customFontOptions }] : []),
     ...availableFontFamilyGroups.map((group) => ({ label: t(`format.font.group.${group.id}`), options: group.options })),
   ], [availableFontFamilyGroups, customFontOptions, t]);
+  const defaultFontSetting = useMemo(
+    () => ({ fontFamily: defaultFontFamily, groups: commandFontFamilyOptions }),
+    [commandFontFamilyOptions, defaultFontFamily],
+  );
   // コマンドの説明に出る CSS の font-family を、メニューと同じ書体名で読ませる。
   const commandFontLabel = useMemo(() => {
     const labels = new Map<string, string>();
@@ -5045,6 +5054,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         }}
         requestUpdateCheck={desktopSettingsUpdateCheckRequest}
         focusEntryId={settingsFocusEntryId}
+        defaultFont={isEmbedded ? undefined : defaultFontSetting}
       />
       {!isEmbedded && (
         <ExtensionsDialog

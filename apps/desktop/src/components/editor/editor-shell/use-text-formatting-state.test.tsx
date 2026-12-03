@@ -2,7 +2,8 @@
 import { act, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_BODY_FONT_FAMILY, DEFAULT_SERIF_BODY_FONT_FAMILY } from "@/features/document";
+import { DEFAULT_BODY_FONT_FAMILY, DEFAULT_SERIF_BODY_FONT_FAMILY, TEX_BODY_FONT_FAMILY } from "@/features/document";
+import { saveDefaultFontFamily } from "@/lib/default-font-preference";
 import { TEXT_FORMAT_STATE_EVENT } from "./constants";
 import { useTextFormattingState } from "./use-text-formatting-state";
 
@@ -20,7 +21,7 @@ afterEach(() => { act(() => root.unmount()); vi.clearAllMocks(); });
 describe("preferred font state", () => {
   it("loads the last choice separately from the font reported by the current selection", async () => {
     const saveEditorPreferences = vi.fn().mockResolvedValue({ ok: true });
-    getBridge.mockReturnValue({ app: { getEditorPreferences: async () => ({ fontFamily: DEFAULT_SERIF_BODY_FONT_FAMILY }), saveEditorPreferences } });
+    getBridge.mockReturnValue({ app: { getEditorPreferences: async () => ({ fontFamily: DEFAULT_SERIF_BODY_FONT_FAMILY, defaultFontFamily: "last-chosen" }), saveEditorPreferences } });
     await act(async () => root.render(<Harness />));
     expect(state.preferredFontFamily).toBe(DEFAULT_SERIF_BODY_FONT_FAMILY);
     act(() => window.dispatchEvent(new CustomEvent(TEXT_FORMAT_STATE_EVENT, { detail: { fontFamily: "monospace" } })));
@@ -38,6 +39,37 @@ describe("preferred font state", () => {
     act(() => state.saveEditorFontFamilyPreference("monospace"));
     await act(async () => resolve({ fontFamily: DEFAULT_SERIF_BODY_FONT_FAMILY }));
     expect(state.preferredFontFamily).toBe("monospace");
+  });
+
+  it("starts from the default font, keeps a toolbar choice until another document, and falls back to the last choice without one", async () => {
+    const saveEditorPreferences = vi.fn().mockResolvedValue({ ok: true });
+    getBridge.mockReturnValue({ app: {
+      getEditorPreferences: async () => ({ fontFamily: "Menlo", defaultFontFamily: DEFAULT_SERIF_BODY_FONT_FAMILY }),
+      saveEditorPreferences,
+    } });
+    await act(async () => root.render(<Harness />));
+    expect(state.defaultFontFamily).toBe(DEFAULT_SERIF_BODY_FONT_FAMILY);
+    expect(state.preferredFontFamily).toBe(DEFAULT_SERIF_BODY_FONT_FAMILY);
+    act(() => state.saveEditorFontFamilyPreference("Osaka"));
+    expect(state.preferredFontFamily).toBe("Osaka");
+    act(() => state.startDocumentFont("Menlo"));
+    expect(state.preferredFontFamily).toBe("Menlo");
+    act(() => state.startDocumentFont(null));
+    expect(state.preferredFontFamily).toBe(DEFAULT_SERIF_BODY_FONT_FAMILY);
+    await act(() => saveDefaultFontFamily(null));
+    expect(saveEditorPreferences).toHaveBeenLastCalledWith({ defaultFontFamily: "last-chosen" });
+    expect(state.defaultFontFamily).toBeNull();
+    expect(state.preferredFontFamily).toBe("Osaka");
+    act(() => state.startDocumentFont(null));
+    expect(state.preferredFontFamily).toBe("Osaka");
+  });
+
+  it("starts new documents in the TeX font while the setting is untouched", async () => {
+    getBridge.mockReturnValue({ app: { getEditorPreferences: async () => ({ fontFamily: "Menlo", defaultFontFamily: null }) } });
+    await act(async () => root.render(<Harness />));
+    expect(state.preferredFontFamily).toBe(TEX_BODY_FONT_FAMILY);
+    act(() => state.startDocumentFont(DEFAULT_BODY_FONT_FAMILY));
+    expect(state.preferredFontFamily).toBe(DEFAULT_BODY_FONT_FAMILY);
   });
 });
 

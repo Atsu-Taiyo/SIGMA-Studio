@@ -16,6 +16,7 @@ import { SUPPORTED_LOCALES, type AppLocale } from "@/lib/i18n";
 import type { Translate } from "@/lib/i18n";
 import { setAppLocale, useAppLocale, useT } from "@/lib/i18n/react";
 
+import { DefaultFontSetting, type DefaultFontSettingModel } from "./DefaultFontSetting";
 import { useSettingsEntryFocus } from "./settings-entry-focus";
 import { useEditorHost } from "./editor-shell/editor-host";
 import type { DesktopAppInfo, DesktopClaudeStatus, DesktopCodexStatus, DesktopGeminiStatus, DesktopUpdateState } from "@/types/desktop";
@@ -28,6 +29,8 @@ interface DesktopSettingsModalProps {
   embedded?: boolean;
   /** 設定パレットから開いたときに見せたい項目 (`settings-catalog.ts` の id)。 */
   focusEntryId?: string;
+  /** 「既定のフォント」の行に出す中身。渡さなければ行を出さない。 */
+  defaultFont?: DefaultFontSettingModel;
 }
 
 type SettingsMessage = {
@@ -54,6 +57,7 @@ export function DesktopSettingsModal({
   mode = "app",
   embedded = false,
   focusEntryId,
+  defaultFont,
 }: DesktopSettingsModalProps) {
   if (!open) {
     return null;
@@ -64,6 +68,7 @@ export function DesktopSettingsModal({
         onClose={onClose}
         embedded={embedded}
         focusEntryId={focusEntryId}
+        defaultFont={defaultFont}
       />
     ) : null;
   }
@@ -74,6 +79,7 @@ export function DesktopSettingsModal({
       focusEntryId={focusEntryId}
       mode={mode}
       embedded={embedded}
+      defaultFont={defaultFont}
     />
   );
 }
@@ -82,10 +88,12 @@ function WebSettingsBody({
   onClose,
   embedded,
   focusEntryId,
+  defaultFont,
 }: {
   onClose: () => void;
   embedded: boolean;
   focusEntryId?: string;
+  defaultFont?: DefaultFontSettingModel;
 }) {
   const t = useT("settings");
   const uiLocale = useAppLocale();
@@ -129,6 +137,11 @@ function WebSettingsBody({
             )}
           />
         </SettingsSection>
+        {defaultFont && (
+          <SettingsSection id="desktop-settings-editing" title={t("defaultFont.section")}>
+            <DefaultFontSetting id="desktop-settings-default-font" model={defaultFont} />
+          </SettingsSection>
+        )}
       </ModalBody>
       <LanguageChangeDialog
         open={requestedLocale !== null}
@@ -177,7 +190,9 @@ function DesktopSettingsBody({
   focusEntryId,
   mode,
   embedded,
+  defaultFont,
 }: {
+  defaultFont?: DefaultFontSettingModel;
   focusEntryId?: string;
   onClose: () => void;
   requestUpdateCheck: number;
@@ -1019,6 +1034,12 @@ function DesktopSettingsBody({
           />
           {languageActionStatus && <SettingsStatusMessage message={languageActionStatus} />}
         </SettingsSection>
+
+        {defaultFont && (
+          <SettingsSection id="desktop-settings-editing" title={t("defaultFont.section")}>
+            <DefaultFontSetting id="desktop-settings-default-font" model={defaultFont} />
+          </SettingsSection>
+        )}
 
         <SettingsSection id="desktop-settings-app-update" title={t("app.update.section")}>
           <RequestedUpdateCheck request={requestUpdateCheck} onCheck={checkForAppUpdate} />

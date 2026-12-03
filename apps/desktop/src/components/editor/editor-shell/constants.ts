@@ -17,6 +17,7 @@ import type { CustomBlockStyleValue } from "@/lib/editor-command-shortcuts";
 import {
   DEFAULT_BODY_FONT_FAMILY,
   DEFAULT_SERIF_BODY_FONT_FAMILY,
+  TEX_BODY_FONT_FAMILY,
   formatLineHeightLabel,
   LINE_HEIGHT_PRESETS,
   type BoxedVariant,
@@ -126,6 +127,7 @@ export const FONT_FAMILY_GROUPS: FontFamilyGroup[] = [
     label: "基本",
     options: [
       { label: "M PLUS 1p", value: DEFAULT_FONT_FAMILY_VALUE },
+      { label: "TeX", value: TEX_BODY_FONT_FAMILY },
       { label: "Noto Sans JP", value: '"Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic", "Hiragino Sans", Meiryo, sans-serif' },
       { label: "Noto Serif JP", value: DEFAULT_SERIF_BODY_FONT_FAMILY },
       { label: "游ゴシック", value: '"Yu Gothic", YuGothic, "Hiragino Sans", Meiryo, sans-serif' },

@@ -3,14 +3,16 @@
 import { BASE_EDITOR_LINE_HEIGHT,BASE_EDITOR_TEXT_COLOR,DEFAULT_FONT_FAMILY_VALUE,TEXT_FORMAT_STATE_EVENT } from "@/components/editor/editor-shell/constants";
 import { EMPTY_BLOCK_STYLE_TOOLBAR_STATE,nextBlockStyleToolbarState,normalizeBoxedTextVariant,normalizeToolbarFontFamily,type BlockStyleToolbarState } from "@/components/editor/editor-shell/toolbar-formatting";
 import { isMultiEditorTextRunSpan,subscribeTextRunSpan } from "@/components/editor/text-flow/text-run-span";
+import { forgetRememberedFontFamily } from "@/components/tiptap/remembered-typing-style";
 import { isTextFormatTargetNodeType,type TextFormatStateContext } from "@/components/tiptap/text-format-controller";
 import { DEFAULT_BOXED_ROUNDNESS,normalizeBoxedRoundness,normalizeLineHeight,type BoxedVariant,type LineHeight } from "@/features/document";
+import { loadEditorFontPreferences,subscribeDefaultFontFamily } from "@/lib/default-font-preference";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { useCallback,useEffect,useRef,useState } from "react";
 
 const alwaysOwnInput = () => true;
 
-export function useTextFormattingState(ownsInput: () => boolean = alwaysOwnInput) {
+export function useTextFormattingState(ownsInput: () => boolean = alwaysOwnInput, usesDefaultFont = true) {
   /** `null` = 現在の選択の実効サイズが未取得。推測の値を表示しない。 */
   const [textFontSize, setTextFontSize] = useState<number | null>(null);
   const [textFontSizeMixed, setTextFontSizeMixed] = useState(false);
@@ -61,6 +63,26 @@ export function useTextFormattingState(ownsInput: () => boolean = alwaysOwnInput
   const getPreferredFontFamily = useCallback(() => preferredFontFamilyRef.current, []);
   const [preferredFontFamily, setPreferredFontFamily] = useState(DEFAULT_FONT_FAMILY_VALUE);
   const fontPreferenceChangedRef = useRef(false);
+  // 新しい教材の既定の書体 (null = 使わず、最後に選んだ書体を引き継ぐ)。本文がすでにある教材では
+  // その教材の書体を続ける。ツールバーで選んだ書体は、その教材を開いている間だけ続く。
+  const defaultFontFamilyRef = useRef<string | null>(null);
+  const [defaultFontFamily, setDefaultFontFamily] = useState<string | null>(null);
+  const documentFontFamilyRef = useRef<string | null>(null);
+  const lastChosenFontFamilyRef = useRef(DEFAULT_FONT_FAMILY_VALUE);
+  const followPreferredFontFamily = useCallback((nextFontFamily: string) => {
+    preferredFontFamilyRef.current = nextFontFamily;
+    setPreferredFontFamily(nextFontFamily);
+  }, []);
+  const restartFromDefaultFontFamily = useCallback(() => {
+    if (!defaultFontFamilyRef.current) return;
+    forgetRememberedFontFamily(window.document);
+    followPreferredFontFamily(documentFontFamilyRef.current ?? defaultFontFamilyRef.current);
+  }, [followPreferredFontFamily]);
+  /** 教材を開いたときに呼ぶ。`documentFontFamily` はその教材の本文の書体 (まだ文字が無ければ null)。 */
+  const startDocumentFont = useCallback((documentFontFamily: string | null) => {
+    documentFontFamilyRef.current = documentFontFamily;
+    restartFromDefaultFontFamily();
+  }, [restartFromDefaultFontFamily]);
   const [fontFamily, setFontFamily] = useState(DEFAULT_FONT_FAMILY_VALUE);
   const [lineHeight, setLineHeight] = useState<LineHeight>("1.75");
   const [lineHeightInput, setLineHeightInput] = useState("1.75");
@@ -69,8 +91,8 @@ export function useTextFormattingState(ownsInput: () => boolean = alwaysOwnInput
   const saveEditorFontFamilyPreference = useCallback((nextFontFamily: string) => {
     nextFontFamily = normalizeToolbarFontFamily(nextFontFamily || DEFAULT_FONT_FAMILY_VALUE);
     fontPreferenceChangedRef.current = true;
-    preferredFontFamilyRef.current = nextFontFamily;
-    setPreferredFontFamily(nextFontFamily);
+    lastChosenFontFamilyRef.current = nextFontFamily;
+    followPreferredFontFamily(nextFontFamily);
     setRecentFontFamilies(current => {
       const next = [nextFontFamily, ...current.filter(value => value !== nextFontFamily)].slice(0, 8);
       try { localStorage.setItem("sigma-studio:recent-fonts", JSON.stringify(next)); } catch { /* Storage can be unavailable. */ }
@@ -83,22 +105,37 @@ export function useTextFormattingState(ownsInput: () => boolean = alwaysOwnInput
     bridge.app.saveEditorPreferences({ fontFamily: nextFontFamily }).catch((error) => {
       console.warn("Failed to save editor font preference", error);
     });
-  }, []);
+  }, [followPreferredFontFamily]);
 
   useEffect(() => {
-    const bridge = getDesktopBridge();
-    if (!bridge?.app.getEditorPreferences) {
-      return;
-    }
-
     let canceled = false;
-    bridge.app.getEditorPreferences()
+    let defaultChanged = false;
+    const unsubscribe = subscribeDefaultFontFamily((nextDefault) => {
+      if (!usesDefaultFont) return;
+      defaultChanged = true;
+      defaultFontFamilyRef.current = nextDefault;
+      setDefaultFontFamily(nextDefault);
+      if (nextDefault) {
+        restartFromDefaultFontFamily();
+      } else {
+        forgetRememberedFontFamily(window.document);
+        followPreferredFontFamily(lastChosenFontFamilyRef.current);
+      }
+    });
+    loadEditorFontPreferences()
       .then((preferences) => {
-        if (!canceled && !fontPreferenceChangedRef.current && typeof preferences.fontFamily === "string") {
-          const nextFontFamily = normalizeToolbarFontFamily(preferences.fontFamily);
-          preferredFontFamilyRef.current = nextFontFamily;
-          setPreferredFontFamily(nextFontFamily);
+        if (canceled) return;
+        if (!fontPreferenceChangedRef.current) {
+          lastChosenFontFamilyRef.current = normalizeToolbarFontFamily(preferences.fontFamily);
         }
+        if (!defaultChanged) {
+          defaultFontFamilyRef.current = usesDefaultFont ? preferences.defaultFontFamily : null;
+          setDefaultFontFamily(defaultFontFamilyRef.current);
+        }
+        // 読んでいる間に書体か既定が選ばれたら、そちらが新しい。
+        if (fontPreferenceChangedRef.current || (defaultChanged && defaultFontFamilyRef.current)) return;
+        if (defaultFontFamilyRef.current) restartFromDefaultFontFamily();
+        else followPreferredFontFamily(lastChosenFontFamilyRef.current);
       })
       .catch((error) => {
         console.warn("Failed to load editor font preference", error);
@@ -106,8 +143,9 @@ export function useTextFormattingState(ownsInput: () => boolean = alwaysOwnInput
 
     return () => {
       canceled = true;
+      unsubscribe();
     };
-  }, []);
+  }, [followPreferredFontFamily, restartFromDefaultFontFamily, usesDefaultFont]);
 
   useEffect(() => {
     const handleTextFormatState = (event: Event) => {
@@ -184,5 +222,5 @@ export function useTextFormattingState(ownsInput: () => boolean = alwaysOwnInput
     return () => window.removeEventListener(TEXT_FORMAT_STATE_EVENT, handleTextFormatState);
   }, [ownsInput]);
 
-  return { recentFontFamilies, textFontSize, setTextFontSize, textFontSizeMixed, setTextFontSizeMixed, fontSizeInput, setFontSizeInput, boxedTextPaddingY, setBoxedTextPaddingY, boxedTextActive, setBoxedTextActive, boldActive, setBoldActive, italicActive, setItalicActive, underlineActive, setUnderlineActive, blockStyleState, setBlockStyleState, documentTextFormatTarget, setDocumentTextFormatTarget, hasMultiEditorTextRunSpan, setHasMultiEditorTextRunSpan, boxedTextVariant, setBoxedTextVariant, boxedTextRoundness, setBoxedTextRoundness, textColor, setTextColor, textBackgroundColor, setTextBackgroundColor, strokeColor, setStrokeColor, fontFamily, setFontFamily, preferredFontFamily, getPreferredFontFamily, lineHeight, setLineHeight, lineHeightInput, setLineHeightInput, lineHeightInputError, setLineHeightInputError, lineHeightCustomOpen, setLineHeightCustomOpen, getLastBoxedFormat, rememberBoxedFormat, saveEditorFontFamilyPreference };
+  return { recentFontFamilies, textFontSize, setTextFontSize, textFontSizeMixed, setTextFontSizeMixed, fontSizeInput, setFontSizeInput, boxedTextPaddingY, setBoxedTextPaddingY, boxedTextActive, setBoxedTextActive, boldActive, setBoldActive, italicActive, setItalicActive, underlineActive, setUnderlineActive, blockStyleState, setBlockStyleState, documentTextFormatTarget, setDocumentTextFormatTarget, hasMultiEditorTextRunSpan, setHasMultiEditorTextRunSpan, boxedTextVariant, setBoxedTextVariant, boxedTextRoundness, setBoxedTextRoundness, textColor, setTextColor, textBackgroundColor, setTextBackgroundColor, strokeColor, setStrokeColor, fontFamily, setFontFamily, preferredFontFamily, getPreferredFontFamily, defaultFontFamily, startDocumentFont, lineHeight, setLineHeight, lineHeightInput, setLineHeightInput, lineHeightInputError, setLineHeightInputError, lineHeightCustomOpen, setLineHeightCustomOpen, getLastBoxedFormat, rememberBoxedFormat, saveEditorFontFamilyPreference };
 }

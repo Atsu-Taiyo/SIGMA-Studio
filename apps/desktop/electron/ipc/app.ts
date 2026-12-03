@@ -129,11 +129,11 @@ export function registerAppIpc(deps: RegisterAppIpcDeps): void {
     return true;
   }
 
-  function getEditorFontFamilyPreferencePatch(payload: unknown): string | undefined {
-    if (typeof payload !== "object" || payload === null || !("fontFamily" in payload)) {
+  function getFontFamilyPreferencePatch(payload: unknown, key: "fontFamily" | "defaultFontFamily"): string | undefined {
+    if (typeof payload !== "object" || payload === null || !(key in payload)) {
       return undefined;
     }
-    return normalizeEditorFontFamily((payload as { fontFamily?: unknown }).fontFamily) ?? "";
+    return normalizeEditorFontFamily((payload as Record<string, unknown>)[key]) ?? "";
   }
 
   ipcMain.handle("app:get-info", () => ({
@@ -158,9 +158,13 @@ export function registerAppIpc(deps: RegisterAppIpcDeps): void {
   });
 
   ipcMain.handle("app:save-editor-preferences", async (_event, payload: unknown) => {
-    const fontFamily = getEditorFontFamilyPreferencePatch(payload);
+    const fontFamily = getFontFamilyPreferencePatch(payload, "fontFamily");
     if (fontFamily !== undefined) {
       await writeDesktopSettings(dataDir, { editorFontFamily: fontFamily });
+    }
+    const defaultFontFamily = getFontFamilyPreferencePatch(payload, "defaultFontFamily");
+    if (defaultFontFamily !== undefined) {
+      await writeDesktopSettings(dataDir, { editorDefaultFontFamily: defaultFontFamily });
     }
     // 直前に開いていた教材の用紙設定。新しい空の教材 (storage:create-document) がこれを当てる。
     // 中身は writeDesktopSettings が正規化し、ホワイトボード・壊れた値は覚えない。

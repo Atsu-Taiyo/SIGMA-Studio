@@ -55,6 +55,14 @@ export const SETTINGS_ENTRIES: readonly SettingsEntryDefinition[] = [
     keywordsKey: "catalog.keywords.language",
   },
   {
+    id: "settings.app.defaultFont",
+    surface: "desktopApp",
+    anchorId: "desktop-settings-default-font",
+    labelKey: "defaultFont.label",
+    descriptionKey: "defaultFont.description",
+    keywordsKey: "catalog.keywords.defaultFont",
+  },
+  {
     id: "settings.app.version",
     surface: "desktopApp",
     anchorId: "desktop-settings-app-version",

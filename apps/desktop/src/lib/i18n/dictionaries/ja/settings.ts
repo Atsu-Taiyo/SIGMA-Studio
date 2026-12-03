@@ -196,6 +196,13 @@ export const settings = {
     changeAction: "{{language}}へ切り替える",
     saveFailed: "表示言語をこのPCに保存できませんでした。次回起動時は元の言語で開きます。",
   },
+  defaultFont: {
+    section: "フォント",
+    label: "既定のフォント",
+    description: "新しい教材で、フォントを選ばずに入力した文字に使います。本文がある教材では、その教材のフォントを続けます。",
+    lastUsed: "最後に選んだフォント",
+    saveFailed: "既定のフォントを保存できませんでした。",
+  },
   // --- ページ設定ダイアログ (PageSettingsDialog) ---
   page: {
     title: "ページ設定",
@@ -934,6 +941,7 @@ export const settings = {
   catalog: {
     keywords: {
       language: "言語 language locale 表示言語 ロケール",
+      defaultFont: "既定のフォント デフォルト 標準 書体 default font typeface",
       fonts: "フォント font typeface 書体 追加フォント",
       update: "更新 update version バージョン アップデート",
       dataDir: "保存先 data directory folder 保存 フォルダ",
