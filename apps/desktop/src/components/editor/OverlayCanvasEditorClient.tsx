@@ -300,6 +300,8 @@ interface OverlayCanvasEditorClientProps {
   onSelectedCountChange?: (count: number) => void;
   onActiveToolChange?: (tool: OverlayTool) => void;
   onMaterialSaveRequest?: () => void;
+  /** 選択中の図形だけを PDF に書き出す。書き出せる環境でだけ渡る。 */
+  onSelectionPdfExport?: () => void;
   syncBlockAnchors?: boolean;
   onChange: (overlay: PageOverlay, options?: OverlayChangeOptions) => void;
   /** Optional feature-owned policy; absent means every unlocked shape is editable. */
@@ -353,6 +355,7 @@ export default function OverlayCanvasEditorClient({
   onSelectedCountChange,
   onActiveToolChange,
   onMaterialSaveRequest,
+  onSelectionPdfExport,
   syncBlockAnchors = true,
   onChange,
   editPolicy = EMPTY_OVERLAY_EDIT_POLICY,
@@ -2028,6 +2031,7 @@ export default function OverlayCanvasEditorClient({
             onDistribute={(axis) => runContextMenuAction(() => distributeSelectedShapes(axis))}
             onChangeShapeType={(command) => runContextMenuAction(() => changeSelectedShapeType(command))}
             onSaveAsMaterial={onMaterialSaveRequest ? () => runContextMenuAction(onMaterialSaveRequest) : undefined}
+            onExportPdf={onSelectionPdfExport ? () => runContextMenuAction(onSelectionPdfExport) : undefined}
           />
         ), document.body)}
 

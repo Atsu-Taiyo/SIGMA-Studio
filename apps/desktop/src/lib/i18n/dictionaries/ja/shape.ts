@@ -128,6 +128,7 @@ export const shape = {
     distributeHorizontal: "水平方向に分布",
     distributeVertical: "垂直方向に分布",
     saveAsMaterial: "素材に追加",
+    exportPdf: "PDFを書き出し",
     duplicate: "複製",
     delete: "削除",
   },

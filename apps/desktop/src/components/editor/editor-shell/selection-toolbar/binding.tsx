@@ -69,6 +69,8 @@ export interface SelectionToolbarShapeBinding {
   request: (request: OverlayActionRequestInput) => void;
   /** 素材として保存できる文脈のときだけ渡る。 */
   saveAsMaterial?: () => void;
+  /** 選択中の図形だけを PDF に書き出す。書き出せる環境でだけ渡る。 */
+  exportPdf?: () => void;
 }
 
 export interface SelectionToolbarBinding {

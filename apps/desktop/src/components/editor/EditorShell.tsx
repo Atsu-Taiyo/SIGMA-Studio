@@ -23,6 +23,7 @@ import { useCompactChrome } from "./editor-shell/use-compact-chrome";
 import { useDesktopUpdateController } from "./editor-shell/use-desktop-update-controller";
 import { useDocumentBodyCommands } from "./editor-shell/use-document-body-commands";
 import { useDocumentPrintController } from "./editor-shell/use-document-print-controller";
+import { useShapeSelectionPdfExport } from "./editor-shell/shape-selection-pdf-export";
 import { useDocumentRecovery } from "./editor-shell/use-document-recovery";
 import { useDocumentSearchCommands,useDocumentSearchState } from "./editor-shell/use-document-search";
 import { useProblemDisplayEditing } from "./editor-shell/use-problem-display-editing";
@@ -3071,6 +3072,14 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setStatusMessage,
   });
 
+  const { exportSelectionPdf, selectionPdfExport } = useShapeSelectionPdfExport({
+    isDesktopApp,
+    isEmbedded,
+    selection: overlaySelection,
+    getDocument: getCurrentSessionDocument,
+    onExported: setExportedPdfPath,
+  });
+
   const getActiveTextTarget = (): "document" | "overlay" | "comment" => {
     // 浮かべたコメントの入力欄は body に出るので、欄 (`.comment-thread-panel`) の外にある。
     if (typeof window !== "undefined" && window.document.activeElement?.closest(".comment-thread-panel, .comment-composer")) {
@@ -4803,6 +4812,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       fillColorPatch,
       request: requestOverlayAction,
       saveAsMaterial: () => openMaterialAddDialog(),
+      exportPdf: exportSelectionPdf,
     },
   };
 
@@ -5330,6 +5340,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             onMaterialInsert={handleCanvasMaterialInsert}
             onMaterialSaveRequest={openMaterialAddDialog}
             onSelectionMaterialSaveRequest={handleSelectionMaterialSaveRequest}
+            onSelectionPdfExport={exportSelectionPdf}
             onProblemCommand={handleCanvasProblemCommand}
             onBodyBlockCommand={handleCanvasBodyBlockCommand}
             onHeadingCommand={handleCanvasHeadingCommand}
@@ -5624,6 +5635,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
       <EditorPrintPreview previewOpen={previewOpen} document={document} renderState={printPreviewRenderState} pdfExporting={pdfExporting} isDesktopApp={isDesktopApp} isEmbedded={isEmbedded} onRenderStateChange={setPrintPreviewRenderState} onExport={() => void exportPdf()} onOpenExternal={() => void openPrintWindow()} onClose={() => setPreviewOpen(false)} tE={tE} />
 
+      {selectionPdfExport}
       {exportedPdfPath && <PdfExportSuccessDialog filePath={exportedPdfPath} onClose={() => setExportedPdfPath(null)} />}
 
       <NewMaterialCreatedDialog notice={createdMaterialNotice} onClose={() => setCreatedMaterialNotice(null)} />

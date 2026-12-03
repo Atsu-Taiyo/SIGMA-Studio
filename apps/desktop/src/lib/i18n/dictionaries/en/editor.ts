@@ -516,6 +516,7 @@ export const editor = {
     pdfExporting: "Exporting the PDF",
     pdfExportCancelled: "Canceled the PDF export",
     pdfExportFailed: "Could not export the PDF",
+    shapePdfName: "{{title}} figure",
     pdfPreviewOpened: "Opened the PDF preview in the desktop app",
     problemInserted: "Inserted a problem",
     mathAdded: "Added the math",

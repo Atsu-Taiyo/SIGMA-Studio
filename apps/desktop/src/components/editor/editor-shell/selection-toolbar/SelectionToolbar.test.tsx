@@ -87,6 +87,7 @@ function shapeBinding(shapes: OverlayShape[], patch: Partial<OverlaySelectionSum
     fillColorPatch: () => ({}),
     request: noop,
     saveAsMaterial: noop,
+    exportPdf: noop,
   };
 }
 
@@ -207,6 +208,13 @@ describe("ShapeSelectionTools", () => {
   it("offers grouping for several shapes", () => {
     const html = render(<ShapeSelectionTools shape={shapeBinding([rect, arrow])} text={text} />);
     expect(html).toContain('aria-label="グループ化"');
+  });
+
+  it("offers the PDF export for several shapes and for an image, where it is available", () => {
+    expect(render(<ShapeSelectionTools shape={shapeBinding([rect, arrow])} text={text} />)).toContain("PDFを書き出し");
+    expect(render(<ShapeSelectionTools shape={shapeBinding([image])} text={text} />)).toContain("PDFを書き出し");
+    expect(render(<ShapeSelectionTools shape={shapeBinding([rect])} text={text} />)).not.toContain("PDFを書き出し");
+    expect(render(<ShapeSelectionTools shape={{ ...shapeBinding([rect, arrow]), exportPdf: undefined }} text={text} />)).not.toContain("PDFを書き出し");
   });
 
   it("shows only the unlock button for a locked selection", () => {

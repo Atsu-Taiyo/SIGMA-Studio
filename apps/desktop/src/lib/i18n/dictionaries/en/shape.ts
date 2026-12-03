@@ -108,6 +108,7 @@ export const shape = {
     distributeHorizontal: "Distribute horizontally",
     distributeVertical: "Distribute vertically",
     saveAsMaterial: "Add to materials",
+    exportPdf: "Export PDF",
     duplicate: "Duplicate",
     delete: "Delete",
   },

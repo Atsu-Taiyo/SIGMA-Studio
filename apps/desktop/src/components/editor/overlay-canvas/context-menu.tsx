@@ -18,6 +18,7 @@ import {
   ChartColumnBig, ChevronRight, Copy,
   Crop,
   Crosshair,
+  FileDown,
   FlipHorizontal2,
   FlipVertical2,
   Group,
@@ -86,6 +87,7 @@ export function OverlayShapeContextMenu({
   onDistribute,
   onChangeShapeType,
   onSaveAsMaterial,
+  onExportPdf,
 }: {
   x: number;
   y: number;
@@ -124,6 +126,7 @@ export function OverlayShapeContextMenu({
   onDistribute: (axis: OverlayDistributeAxis) => void;
   onChangeShapeType: (command: ShapeTypeChangeCommand) => void;
   onSaveAsMaterial?: () => void;
+  onExportPdf?: () => void;
 }) {
   const tShape = useT("shape");
   // 並び替えの4語だけリボンと共有する (`chrome.shapeStyle.arrange.*` が唯一の出典)。
@@ -288,6 +291,7 @@ export function OverlayShapeContextMenu({
 
       <div className="overlay-shape-context-menu-separator" role="separator" />
       {onSaveAsMaterial && <ContextMenuButton icon={<PackagePlus size={14} />} onClick={onSaveAsMaterial}>{tShape("menu.saveAsMaterial")}</ContextMenuButton>}
+      {onExportPdf && <ContextMenuButton icon={<FileDown size={14} />} onClick={onExportPdf}>{tShape("menu.exportPdf")}</ContextMenuButton>}
       <ContextMenuButton icon={<Copy size={14} />} onClick={onDuplicate}>{tShape("menu.duplicate")}</ContextMenuButton>
       <ContextMenuButton icon={<Trash2 size={14} />} onClick={onDelete} danger>{tShape("menu.delete")}</ContextMenuButton>
     </div>
