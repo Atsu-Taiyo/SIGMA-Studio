@@ -6,7 +6,7 @@ import { useId, useMemo, useRef, useState, type ChangeEvent, type CSSProperties 
 import { Disclosure } from "@/components/ui/Disclosure";
 import { Stack } from "@/components/ui/layout";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
-import { Select, type SelectItem, type SelectOptionGroup } from "@/components/ui/Select";
+import { Select, type SelectItem } from "@/components/ui/Select";
 import { SettingsField, SettingsSection, Switch } from "@/components/ui/settings";
 import type { ProblemAreaKind, ProblemNode } from "@/features/document";
 import { isSafeCssFontFamily } from "@/features/document/css-safety";
@@ -26,6 +26,7 @@ import {
 import { customFrameImageSrc, getCustomFrameStyle } from "@/lib/custom-frame";
 import { findFrameLibraryEntry, useFrameLibrary } from "@/lib/frame-library";
 import { CustomFrameEditor } from "./CustomFrameEditor";
+import { FontFamilySelect, findFontLabel } from "./FontFamilySelect";
 import { ProblemNumberLayoutSettings, ProblemAreaLayoutSettings, ProblemBorderLayoutSettings } from "./ProblemLayoutSettings";
 import { filterFontFamilyGroups } from "./editor-shell/constants";
 import { setProblemLeadShown } from "./page-canvas/problem-area-model";
@@ -107,6 +108,7 @@ export function ProblemSettingsDialog({ problem, onChange, onClose }: ProblemSet
                     <FontFamilySelect
                       id="problem-font-family"
                       testId="problem-font-family"
+                      className={styles.select}
                       items={fontItems}
                       value={problem.fontFamily}
                       emptyLabel={t("problem.documentFont")}
@@ -117,6 +119,7 @@ export function ProblemSettingsDialog({ problem, onChange, onClose }: ProblemSet
                     <FontFamilySelect
                       id="problem-number-font-family"
                       testId="problem-number-font-family"
+                      className={styles.select}
                       items={fontItems}
                       value={problem.numbering?.fontFamily}
                       emptyLabel={t("problem.sameAsText")}
@@ -351,63 +354,6 @@ function useProblemFontItems(): SelectItem[] {
       })),
     ];
   }, [customFonts, systemFonts, tChrome]);
-}
-
-function isOptionGroup(item: SelectItem): item is SelectOptionGroup {
-  return Array.isArray((item as SelectOptionGroup).options);
-}
-
-function findFontLabel(items: readonly SelectItem[], value: string): string | undefined {
-  for (const item of items) {
-    const options = isOptionGroup(item) ? item.options : [item];
-    const match = options.find((option) => option.value === value);
-    if (match) return match.label;
-  }
-  return undefined;
-}
-
-/**
- * 書体の選択欄。先頭の「既定」(空) は書体を指定しないことを表す。一覧に無い書体 (別の端末で
- * 付けた書体など) を持っていたら、それも選べる候補として先頭に足し、黙って消さない。
- */
-function FontFamilySelect({
-  id,
-  testId,
-  items,
-  value,
-  emptyLabel,
-  onChange,
-}: {
-  id: string;
-  testId: string;
-  items: SelectItem[];
-  value: string | undefined;
-  emptyLabel: string;
-  onChange: (value: string | undefined) => void;
-}) {
-  const options = useMemo<SelectItem[]>(() => {
-    const known = value ? findFontLabel(items, value) !== undefined : true;
-    return [
-      { value: "", label: emptyLabel },
-      ...(known || !value ? [] : [{ value, label: primaryFontName(value), style: { fontFamily: value } }]),
-      ...items,
-    ];
-  }, [emptyLabel, items, value]);
-  return (
-    <Select
-      id={id}
-      data-testid={testId}
-      className={styles.select}
-      value={value ?? ""}
-      options={options}
-      menuWidth="trigger"
-      onChange={(next) => onChange(next || undefined)}
-    />
-  );
-}
-
-function primaryFontName(fontFamily: string): string {
-  return fontFamily.split(",")[0]?.trim().replace(/^["']|["']$/gu, "") || fontFamily;
 }
 
 function FrameStyleButton({

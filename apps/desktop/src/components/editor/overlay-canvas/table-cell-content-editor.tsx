@@ -12,6 +12,7 @@ import {
   InlineContent,
   OverlayTableTrendCell,
 } from "@/features/rendering/adapters/react";
+import { useDefaultFontChange, usePreferredFontSeed } from "@/components/editor/text-flow/preferred-font-context";
 import { pasteAsSingleBlockInlineContent } from "@/components/editor/text-flow/inline-block-paste";
 import { createRichTextEngineExtensions } from "@/components/tiptap/rich-text-engine";
 import { dispatchTextFormatState } from "@/components/tiptap/text-format-controller";
@@ -92,6 +93,7 @@ export function OverlayTableCellContentEditor({
   return (
     <OverlayTableParagraphEditor
       shapeId={shapeId}
+      cellHasFont={Boolean(cell?.style?.fontFamily ?? table.defaultCellStyle.fontFamily)}
       cellId={cellId}
       content={content}
       editing={editing}
@@ -133,6 +135,7 @@ function OverlayTableParagraphStaticView({
 
 function OverlayTableParagraphEditor({
   shapeId,
+  cellHasFont,
   cellId,
   content,
   editing,
@@ -144,6 +147,8 @@ function OverlayTableParagraphEditor({
   onRegisterEditor,
 }: {
   shapeId: OverlayShapeId;
+  /** セルか表が書体を決めている。その書体で書き、好みの書体で上書きしない。 */
+  cellHasFont: boolean;
   cellId: string;
   content: Extract<SigmaTableCellContent, { type: "paragraph" }>;
   editing: boolean;
@@ -156,6 +161,7 @@ function OverlayTableParagraphEditor({
 }) {
   const initialDoc = useMemo(() => inlineNodesToTiptapDoc(content.children, content.align, content.lineHeight), [content.align, content.children, content.lineHeight]);
   const contentRef = useRef(initialDoc);
+  const { preferredFont, seedPreferredFont } = usePreferredFontSeed(!cellHasFont);
   const editor = useEditor({
     extensions: createRichTextEngineExtensions({
       // Cells fall back to `OverlayTableParagraphStaticView` on blur, which paints per-segment
@@ -179,12 +185,14 @@ function OverlayTableParagraphEditor({
     },
     onFocus: ({ editor: activeEditor }) => {
       onFocus(activeEditor, shapeId, cellId);
+      seedPreferredFont(activeEditor);
       dispatchTextFormatState(activeEditor, "sigma-studio:text-format-state", "overlay", undefined, {
         state: activeEditor.state, view: activeEditor.view, documentFontFamily: DEFAULT_BODY_FONT_FAMILY,
       });
     },
     onTransaction: ({ editor: activeEditor }) => {
       if (activeEditor.isFocused) {
+        seedPreferredFont(activeEditor);
         dispatchTextFormatState(activeEditor, "sigma-studio:text-format-state", "overlay", undefined, {
           state: activeEditor.state, view: activeEditor.view, documentFontFamily: DEFAULT_BODY_FONT_FAMILY,
         });
@@ -201,6 +209,11 @@ function OverlayTableParagraphEditor({
       });
     },
   });
+
+  useEffect(() => {
+    if (editor?.isFocused) seedPreferredFont(editor);
+  }, [editor, preferredFont, seedPreferredFont]);
+  useDefaultFontChange(editor);
 
   useEffect(() => {
     editor?.setEditable(editing);

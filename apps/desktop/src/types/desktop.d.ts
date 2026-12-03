@@ -475,7 +475,10 @@ export interface DesktopAppInfo {
 }
 
 export interface DesktopEditorPreferences {
+  /** 最後に選んだ書体。 */
   fontFamily: string | null;
+  /** 設定画面で決めた既定の書体の保存値。決めていなければ null (`lib/default-font-preference.ts` が解釈する)。 */
+  defaultFontFamily?: string | null;
 }
 
 export interface DesktopEditorPreferencesSaveResult extends DesktopStorageResult {
@@ -508,6 +511,8 @@ export interface DesktopAppAPI {
    */
   saveEditorPreferences?(preferences: {
     fontFamily?: string | null;
+    /** `null` で、設定を触っていない状態に戻す。 */
+    defaultFontFamily?: string | null;
     newDocumentPageSetup?: NewDocumentPageSetup | null;
   }): Promise<DesktopEditorPreferencesSaveResult>;
   onCloseRequested?(handler: () => void): () => void;

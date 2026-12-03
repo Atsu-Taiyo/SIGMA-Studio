@@ -1,7 +1,7 @@
 import type { LocalFontFace } from "./local-font-contracts";
 
 const normalize = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[\s_-]/gu, "");
-const bundled = new Set(["mplus1p", "notoserifjp"]);
+const bundled = new Set(["mplus1p", "notoserifjp", "katexmain"]);
 interface FontOption { label: string; value: string }
 interface FontGroup { id: string; label: string; options: FontOption[] }
 

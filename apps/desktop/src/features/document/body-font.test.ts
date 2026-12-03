@@ -6,6 +6,8 @@ import  {
   DEFAULT_BODY_FONT_FAMILY,
   DEFAULT_SERIF_BODY_FONT_FAMILY,
   LEGACY_STANDARD_SERIF_FONT_FAMILY,
+  TEX_BODY_FONT_FAMILY,
+  establishedBodyFontFamily,
   resolveDocumentFontFamily,
 } from "./body-font";
 
@@ -62,6 +64,17 @@ describe("default body font", () => {
     for (const weight of [400, 500, 700]) {
       expect(layout).toContain(`@fontsource/noto-serif-jp/japanese-${weight}.css`);
     }
+  });
+
+  it("finds the font most of a document is written in, and none while it has no text", () => {
+    const text = (value: string, fontFamily?: string) => ({ type: "text", text: value, ...(fontFamily ? { fontFamily } : {}) });
+    const paragraph = (...children: unknown[]) => ({ type: "paragraph", id: "p", children });
+    expect(establishedBodyFontFamily([paragraph(), paragraph(text("", TEX_BODY_FONT_FAMILY))])).toBeNull();
+    expect(establishedBodyFontFamily([paragraph(text("題", "Menlo")), paragraph(text("本文の文字"))])).toBe(DEFAULT_BODY_FONT_FAMILY);
+    expect(establishedBodyFontFamily([
+      { type: "box", children: [paragraph(text("箱の中の本文", TEX_BODY_FONT_FAMILY))] },
+      paragraph(text("短い")),
+    ])).toBe(TEX_BODY_FONT_FAMILY);
   });
 
   it("keeps application chrome on the platform UI font while document surfaces stay fixed", () => {

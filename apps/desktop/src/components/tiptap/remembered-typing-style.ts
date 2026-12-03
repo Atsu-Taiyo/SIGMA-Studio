@@ -8,6 +8,12 @@ type TypingStyle = { fontFamily: string | null; fontSize: number | null };
 // remains authoritative for existing text; this only seeds an empty insertion point.
 const preferences = new WeakMap<Document, TypingStyle>();
 
+/** The next empty line follows the default font again instead of the last typed one; the size is kept. */
+export function forgetRememberedFontFamily(ownerDocument: Document): void {
+  const remembered = preferences.get(ownerDocument);
+  if (remembered) preferences.set(ownerDocument, { ...remembered, fontFamily: null });
+}
+
 function styleAt(state: EditorState): TypingStyle {
   const mark = (state.storedMarks ?? state.selection.$from.marks()).find(mark => mark.type.name === "styledText");
   return { fontFamily: mark?.attrs.fontFamily ?? null, fontSize: mark?.attrs.fontSize ?? null };

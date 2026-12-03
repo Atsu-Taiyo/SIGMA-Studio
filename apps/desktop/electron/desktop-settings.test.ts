@@ -46,7 +46,17 @@ describe("desktop-settings", () => {
     });
     expect(readDesktopEditorPreferences(dir)).toEqual({
       fontFamily: '"Yu Mincho", YuMincho, serif',
+      defaultFontFamily: null,
     });
+  });
+
+  it("keeps the default font apart from the last chosen font, and forgets it on an empty value", async () => {
+    await writeDesktopSettings(dir, { editorFontFamily: "Menlo", editorDefaultFontFamily: '"Yu Mincho", serif' });
+    expect(readDesktopEditorPreferences(dir)).toEqual({ fontFamily: "Menlo", defaultFontFamily: '"Yu Mincho", serif' });
+    await writeDesktopSettings(dir, { editorFontFamily: "Osaka" });
+    expect(readDesktopEditorPreferences(dir)).toEqual({ fontFamily: "Osaka", defaultFontFamily: '"Yu Mincho", serif' });
+    await writeDesktopSettings(dir, { editorDefaultFontFamily: "" });
+    expect(readDesktopEditorPreferences(dir)).toEqual({ fontFamily: "Osaka", defaultFontFamily: null });
   });
 
   it("persists command settings without dropping existing settings", async () => {
@@ -108,7 +118,7 @@ describe("desktop-settings", () => {
       headingNumbering: { enabled: true },
     });
     expect(readDesktopSettingsSync(dir).codexBin).toBe("/usr/local/bin/codex");
-    expect(readDesktopEditorPreferences(dir)).toEqual({ fontFamily: null });
+    expect(readDesktopEditorPreferences(dir)).toEqual({ fontFamily: null, defaultFontFamily: null });
 
     await writeDesktopSettings(dir, { newDocumentPageSetup: undefined });
     expect(readNewDocumentPageSetup(dir)).toBeNull();
@@ -159,7 +169,7 @@ describe("desktop-settings", () => {
       codexBin: "/usr/local/bin/codex",
       antigravityBin: "/usr/local/bin/agy",
     });
-    expect(readDesktopEditorPreferences(dir)).toEqual({ fontFamily: null });
+    expect(readDesktopEditorPreferences(dir)).toEqual({ fontFamily: null, defaultFontFamily: null });
   });
 
   it("persists custom fonts and filters invalid entries", async () => {

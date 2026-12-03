@@ -2,6 +2,8 @@ export { documentFontReferences, type DocumentFontReference } from "./font-refer
 export {
   DEFAULT_BODY_FONT_FAMILY,
   DEFAULT_SERIF_BODY_FONT_FAMILY,
+  establishedBodyFontFamily,
+  TEX_BODY_FONT_FAMILY,
   LEGACY_STANDARD_SERIF_FONT_FAMILY,
   resolveDocumentFontFamily,
 } from "./body-font";

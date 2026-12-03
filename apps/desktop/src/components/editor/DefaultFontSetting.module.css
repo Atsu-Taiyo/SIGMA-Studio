@@ -1,0 +1,21 @@
+.select {
+  width: 220px;
+  min-height: 34px;
+  padding: 0 var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--background);
+  font: inherit;
+  font-size: 13px;
+}
+
+.select:hover:not(:disabled),
+.select[aria-expanded="true"] {
+  border-color: var(--border-strong);
+}
+
+.select:focus-visible {
+  border-color: var(--border-strong);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--surface-strong);
+}

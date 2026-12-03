@@ -39,6 +39,8 @@ test("the last chosen font seeds empty body and shape text and survives an Elect
     await expect(body(page)).toBeVisible();
     await page.evaluate(async () => {
       await window.desktopAPI!.settings!.setUiLocale!("ja");
+      // 既定は新しい教材を TeX の書体で始める。ここで見るのは「最後に選んだフォント」を引き継ぐ設定。
+      await window.desktopAPI!.app.saveEditorPreferences!({ defaultFontFamily: "last-chosen" });
       localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true, ribbonCollapsed: false }));
     });
     await page.reload();

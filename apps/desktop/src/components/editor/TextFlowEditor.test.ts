@@ -122,6 +122,25 @@ describe("SigmaDoc text identity", () => {
     });
     editor.destroy();
   });
+
+  it("restoring the caret does not write the font it was only armed with into an empty line", () => {
+    const editor = new Editor({
+      extensions: createRichTextEngineExtensions(),
+      content: textFlowToTiptap([paragraph("p_empty", "")]),
+    });
+    editor.chain().setTextSelection(1).command(({ tr }) => {
+      tr.setMeta("addToHistory", false);
+      return true;
+    }).setFontFamily("Menlo").run();
+    const before = editor.getJSON();
+    const restored = applyTextFlowSelectionBookmark(editor, caretBookmark("p_empty", 0));
+    focusTextFlowSurface(editor, restored.activeMarks);
+    expect(editor.getJSON()).toEqual(before);
+    expect(editor.getAttributes("styledText").fontFamily).toBe("Menlo");
+    setTextFlowContentPreservingSelection(editor, tiptapToTextFlow(editor.getJSON() as TiptapDoc, []));
+    expect(editor.getJSON()).toEqual(before);
+    editor.destroy();
+  });
 });
 
 describe("resolveManualTextPageBreakBlocks", () => {

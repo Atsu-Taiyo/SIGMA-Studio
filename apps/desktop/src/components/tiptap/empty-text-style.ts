@@ -7,6 +7,11 @@ function isMetadataOnly(transaction: Transaction): boolean {
   return !transaction.docChanged && !transaction.selectionSet && !transaction.storedMarksSet;
 }
 
+/** Arming the caret (focus, remembered or default font), which is never an edit to the blank line. */
+function isSeeding(transaction: Transaction): boolean {
+  return !transaction.docChanged && transaction.getMeta("addToHistory") === false;
+}
+
 /** The attribute is a PM projection of an existing empty SigmaDoc text run, not a new save field. */
 export const EmptyTextStyle = Extension.create({
   name: "emptyTextStyle",
@@ -21,18 +26,19 @@ export const EmptyTextStyle = Extension.create({
       appendTransaction(transactions, previous, next) {
         if (transactions.some(tr => tr.getMeta("preventUpdate") || isHistoryTransaction(tr))) return null;
         // Focus/default-font seeding only arms the caret. Persist Enter and explicit toolbar edits.
-        if (transactions.every(tr => !tr.docChanged && tr.getMeta("addToHistory") === false)) return null;
+        if (transactions.every(isSeeding)) return null;
         // Seeding that arrives with a transaction that changes nothing is still only seeding. A
         // decoration refresh carries only metadata, and the seeding it triggered used to be taken for
         // an explicit edit: the remembered style was written into a blank line the moment its editor
         // mounted, unfocused, so opening a document changed it (MISS R26).
         const edits = transactions.filter(tr => !isMetadataOnly(tr));
-        if (edits.length > 0 && edits.every(tr => !tr.docChanged && tr.getMeta("addToHistory") === false)) return null;
+        if (edits.length > 0 && edits.every(isSeeding)) return null;
         const { $from, empty } = next.selection;
         const node = $from.parent;
         const type = next.schema.marks.styledText;
         if (!empty || !["paragraph", "heading"].includes(node.type.name) || !type) return null;
-        const explicit = transactions.some(tr => tr.storedMarksSet || tr.docChanged);
+        // Seeding also arrives together with the click that moved the caret here; it stays seeding.
+        const explicit = transactions.some(tr => !isSeeding(tr) && (tr.storedMarksSet || tr.docChanged));
         if (node.content.size !== 0) return null;
         if (!explicit && node.attrs.emptyTextStyle && !next.storedMarks) {
           return next.tr.setStoredMarks([type.create(node.attrs.emptyTextStyle)]).setMeta("addToHistory", false);

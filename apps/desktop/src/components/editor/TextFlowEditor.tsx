@@ -4,7 +4,7 @@ import { useOwnsEditorInput } from "./editor-input-context";
 import { registerTextPointerSelectionCommit } from "./text-pointer-selection";
 import { resolveTextSelectionBlockId } from "./text-flow/text-selection-block";
 import { retainedSelectionFingerprint } from "./text-flow/retained-selection-fingerprint";
-import { usePreferredFontSeed } from "./text-flow/preferred-font-context";
+import { useDefaultFontChange, usePreferredFontSeed } from "./text-flow/preferred-font-context";
 import { ListIndentSlider } from "./text-flow/ListIndentSlider";
 import { applyEditorDocumentProjection } from "@/components/tiptap/document-projection";
 
@@ -1798,6 +1798,7 @@ function TextFlowEditorImpl({
   useEffect(() => {
     if (editor?.isFocused) seedPreferredFont(editor);
   }, [editor, preferredFont, seedPreferredFont]);
+  useDefaultFontChange(editor);
 
   useLayoutEffect(() => {
     if (!editor || !documentSession) return;
@@ -4365,7 +4366,8 @@ export function applyTextFlowSelectionBookmark(
   }
   const transaction = editor.state.tr.setSelection(nextSelection);
   if (activeMarks && transaction.selection.empty) {
-    transaction.setStoredMarks(activeMarks);
+    // カーソルの書式を戻すだけで、空行の書式を選び直したことにはしない (`EmptyTextStyle` が保存しない)。
+    transaction.setStoredMarks(activeMarks).setMeta("addToHistory", false);
   }
   editor.view.dispatch(transaction);
   return { activeMarks, applied: true };
@@ -4424,7 +4426,7 @@ export function focusTextFlowSurface(
     && editor.state.selection.empty
     && editor.state.storedMarks !== activeMarks
   ) {
-    editor.view.dispatch(editor.state.tr.setStoredMarks(activeMarks));
+    editor.view.dispatch(editor.state.tr.setStoredMarks(activeMarks).setMeta("addToHistory", false));
   }
   // 配り直したキャレットは ProseMirror のスクロール追従を通らない (transaction に
   // `scrollIntoView` を立てていない)。焦点を取った面で必ず可視域へ入れる。既に見えていれば
@@ -4735,7 +4737,7 @@ export function setTextFlowContentPreservingSelection(
     }
   }
   if (activeMarks && editor.state.selection.empty) {
-    editor.view.dispatch(editor.state.tr.setStoredMarks(activeMarks));
+    editor.view.dispatch(editor.state.tr.setStoredMarks(activeMarks).setMeta("addToHistory", false));
   }
 }
 
