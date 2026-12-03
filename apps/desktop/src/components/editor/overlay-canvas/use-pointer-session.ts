@@ -20,7 +20,7 @@ export function useOverlayPointerSession({ documentId, modeRef, transitionMode, 
   const resizePaddingRef = useRef(ZERO_BOUNDS_PADDING);
   const suppressNextShapeDoubleClickRef = useRef(0);
   const dragAutoScrollerRef = useRef<DragAutoScroller | null>(null);
-  const capturePointer = useCallback((event: ReactPointerEvent<Element>) => {
+  const capturePointer = useCallback((event: Pick<ReactPointerEvent<Element>, "pointerId" | "clientX" | "clientY">) => {
     dragPointerRef.current = { pointerId: event.pointerId, startClientX: event.clientX, startClientY: event.clientY, autoScrollArmed: false };
     bleedSurfaceRef.current?.setPointerCapture(event.pointerId);
   }, [bleedSurfaceRef]);

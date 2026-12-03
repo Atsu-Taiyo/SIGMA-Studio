@@ -109,6 +109,13 @@ PagedRenderSurfaceの資産待ちは、15秒を超えても購読を続け、フ
 失敗段階を返すための上限であり、複数回の計測が必ず75秒以内に収まる保証ではない。
 定数は`lib/print-preparation.ts`で共有する。
 
+## 選択した図形だけのPDF
+
+図形の選択カードと右クリックの「PDFを書き出し」は、選択した図形だけを載せた1枚紙の文書
+(`lib/print-renderer.ts` の `getShapeSelectionDocument`) を画面外の `PagedRenderSurface` で描き、
+同じOutputSessionと保存IPCへ渡す (`editor-shell/shape-selection-pdf-export.tsx`)。図形専用の
+レンダラやSVG文字列シリアライザは使わない。教材は変更も保存もしない。
+
 ## PrintPreview の位置づけ
 
 `components/print/PrintPreview.tsx` の静的レンダラは、**PDFの経路から外れました**。残る用途は次の2つだけです (ワークスペースのカードサムネイルは、教材一覧をリスト表示だけにしたときに廃止しました)。

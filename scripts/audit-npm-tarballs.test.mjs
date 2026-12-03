@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, rm, symlink } from "node:fs/promises";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { create } from "tar";
 import { auditNpmTarball } from "./audit-npm-tarballs.mjs";
 
-const require = createRequire(import.meta.url);
-const tar = require("tar");
 const expected = { name: "@sigma-studio/editor", version: "0.469.0" };
 const environment = { RELEASE_CONTENT_RULES: JSON.stringify(["blocked-example"]) };
 
@@ -37,7 +35,7 @@ async function withPackage(overrides, check, link = false) {
       entries.push("package/dist/link.js");
     }
     const archive = path.join(root, "package.tgz");
-    await tar.c({ cwd: root, file: archive, gzip: true }, entries);
+    await create({ cwd: root, file: archive, gzip: true }, entries);
     await check(archive);
   } finally {
     await rm(root, { recursive: true, force: true });

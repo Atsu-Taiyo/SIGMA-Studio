@@ -199,6 +199,13 @@ export const settings = {
     changeAction: "Switch to {{language}}",
     saveFailed: "Could not save the display language on this computer. It will open in the previous language next time.",
   },
+  defaultFont: {
+    section: "Fonts",
+    label: "Default font",
+    description: "Used in new documents for text you type without choosing a font. Documents that already have text keep their own font.",
+    lastUsed: "Last font used",
+    saveFailed: "The default font could not be saved.",
+  },
   page: {
     title: "Page setup",
     paperSize: "Paper size",
@@ -922,6 +929,7 @@ export const settings = {
   catalog: {
     keywords: {
       language: "language locale display language 言語 ロケール",
+      defaultFont: "default font typeface standard 既定のフォント デフォルト 書体",
       fonts: "font typeface additional fonts フォント 書体",
       update: "update version release 更新 バージョン",
       dataDir: "data directory folder location 保存先 フォルダ",

@@ -589,7 +589,8 @@ function runTextFormatChain(
     chain = chain.setTextSelection(selection);
   }
   chain = apply(chain);
-  if (selection && restoreSelection) {
+  // Selecting the caret again would drop the marks the command just armed for the next input.
+  if (selection && restoreSelection && selection.from !== selection.to) {
     chain = chain.setTextSelection(selection);
   }
   chain.run();

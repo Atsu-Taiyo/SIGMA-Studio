@@ -16,11 +16,7 @@ export async function grabShapeFromBody(page: Page, target: Locator | { x: numbe
   // `page.mouse` は locator と違って actionability を待たない。起動スプラッシュが残っていると
   // 押下がそこへ吸われるので、明示的に消えるまで待つ。
   await page.locator(".startup-splash").waitFor({ state: "hidden", timeout: 15_000 }).catch(() => undefined);
-  const point = "x" in target ? target : await centerOf(target);
-
-  // locator の click と違って座標押下は遮蔽を検出しないので、自分で確かめる。浮遊パネルが
-  // 被っていると押下が黙って別の場所へ落ち、原因の分からない失敗になる。
-  await expectPointReachesPage(page, point);
+  const point = await waitForPointOnPage(page, target);
 
   // すでにオーバーレイ編集中なら透過は関係ない (`handlePagePointerDownCapture` は編集中を即 return
   // するので、Ctrl/Cmd を足しても何も起きない)。素のクリックだけで選択できる。
@@ -45,28 +41,24 @@ export async function grabShapeFromBody(page: Page, target: Locator | { x: numbe
   await page.mouse.click(point.x, point.y);
 }
 
-/** その座標を押したら本当に紙面に届くか (浮遊 UI に食われていないか)。 */
-async function expectPointReachesPage(page: Page, point: { x: number; y: number }): Promise<void> {
-  const blocker = await page.evaluate((target) => {
-    const element = window.document.elementFromPoint(target.x, target.y);
-    if (!element) {
-      return "no element at point";
-    }
-    return element.closest(".page-stack")
-      ? null
-      : `${element.tagName}.${(element.className || "").toString().split(" ")[0]}`;
-  }, point);
-
-  expect(blocker, `(${Math.round(point.x)}, ${Math.round(point.y)}) が紙面の外か遮蔽されている`).toBeNull();
-}
-
-/**
- * `page.mouse` は locator と違って自動スクロールしないので、座標を採る前に自分で view に入れる。
- * 入れずに撮った座標は viewport の外を指し、押下がまったく別の場所に落ちる。
- */
-async function centerOf(locator: Locator): Promise<{ x: number; y: number }> {
-  await locator.scrollIntoViewIfNeeded();
-  const box = await locator.boundingBox();
-  expect(box).not.toBeNull();
-  return { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
+/** タブを切り替えた直後は、図形が表示されても紙面が押下を受け取れるまでに間がある。 */
+async function waitForPointOnPage(page: Page, target: Locator | { x: number; y: number }) {
+  const locator = "x" in target ? null : target;
+  // page.mouse はクリック前のスクロールや遮蔽の確認を行わない。
+  await locator?.scrollIntoViewIfNeeded();
+  let readyPoint: { x: number; y: number } | undefined;
+  await expect.poll(async () => {
+    const box = await locator?.boundingBox();
+    const point = "x" in target ? target : box && { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    if (!point) return "図形の座標が未確定";
+    const blocker = await page.evaluate(({ x, y }) => {
+      const element = window.document.elementFromPoint(x, y);
+      if (element?.closest(".page-stack")) return null;
+      return element ? `${element.tagName}.${element.classList.item(0) ?? ""}` : "要素なし";
+    }, point);
+    if (blocker) return `(${Math.round(point.x)}, ${Math.round(point.y)}) の押下先: ${blocker}`;
+    readyPoint = point;
+    return null;
+  }, { message: "図形の位置をクリックできるまで待つ" }).toBeNull();
+  return readyPoint!;
 }

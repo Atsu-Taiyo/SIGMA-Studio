@@ -34,6 +34,15 @@ export const DEFAULT_SERIF_BODY_FONT_FAMILY =
   '"Noto Serif JP", "Noto Sans Symbols", "STIX Two Math", serif';
 
 /**
+ * The look of a TeX document: Computer Modern (bundled with KaTeX, the same face formulas use) for
+ * Latin text and numerals, and the bundled Mincho for Japanese. New documents start with it; text
+ * that names no font is still drawn with {@link DEFAULT_BODY_FONT_FAMILY}, so saved documents keep
+ * their look and pagination.
+ */
+export const TEX_BODY_FONT_FAMILY =
+  'KaTeX_Main, "Noto Serif JP", "Noto Sans Symbols", "STIX Two Math", serif';
+
+/**
  * Older SigmaDoc files stored "標準明朝" as an OS fallback stack. That meant the same run was
  * Yu Mincho on macOS and MS PMincho on Windows, so its line breaks could change before PDF export.
  * Keep accepting the persisted value, but resolve it to the bundled face at every render boundary.
@@ -81,6 +90,38 @@ export function resolveDocumentFontFamily(fontFamily: string | null | undefined)
     resolvedFontFamilies.set(value, resolved);
   }
   return resolved;
+}
+
+/**
+ * The font most of the body is written in, or `null` while the body has no text yet. Text that
+ * names no font counts as the default body font. Read when a document opens, so new lines keep the
+ * document's own font instead of mixing in the user's default.
+ */
+export function establishedBodyFontFamily(content: readonly unknown[]): string | null {
+  const lengths = new Map<string, number>();
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      value.forEach(visit);
+      return;
+    }
+    if (!value || typeof value !== "object") return;
+    const node = value as { type?: unknown; text?: unknown; fontFamily?: unknown };
+    if (node.type === "text" && typeof node.text === "string") {
+      const length = node.text.trim().length;
+      if (length === 0) return;
+      const fontFamily = resolveDocumentFontFamily(typeof node.fontFamily === "string" ? node.fontFamily : null)
+        ?? DEFAULT_BODY_FONT_FAMILY;
+      lengths.set(fontFamily, (lengths.get(fontFamily) ?? 0) + length);
+      return;
+    }
+    Object.values(value).forEach(visit);
+  };
+  visit(content);
+  let established: string | null = null;
+  for (const [fontFamily, length] of lengths) {
+    if (established === null || length > lengths.get(established)!) established = fontFamily;
+  }
+  return established;
 }
 
 function fontFamilyKey(value: string): string {

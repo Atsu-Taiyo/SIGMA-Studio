@@ -129,7 +129,6 @@ export function prepareProblemInsertion(
   sourceIds.forEach((id, index) => {
     if (clonedIds[index]) blockIdMap[id] = clonedIds[index];
   });
-  remapColumnStartIds(blocks, blockIdMap);
 
   const snapshot = normalizeOverlaySnapshot(source.pageLayout?.overlay?.overlaySnapshot);
   const carried = dropShapesOfRemovedBlocks(snapshot.shapes, droppedIds);
@@ -248,20 +247,6 @@ function shapeAssetIds(shape: OverlayShape): string[] {
   if (shape.type === "image") return [shape.props.assetId];
   if (shape.type === "graph3dShape" && shape.props.previewAssetId) return [shape.props.previewAssetId];
   return [];
-}
-
-/** 段組は段の先頭を id で持つ。振り直した id へ合わせないと段の切れ目を失う。 */
-function remapColumnStartIds(value: unknown, blockIdMap: Readonly<Record<string, string>>): void {
-  if (Array.isArray(value)) {
-    value.forEach((item) => remapColumnStartIds(item, blockIdMap));
-    return;
-  }
-  if (!value || typeof value !== "object") return;
-  const node = value as { type?: unknown; layout?: { columnStartIds?: unknown } };
-  if (node.type === "layoutSection" && Array.isArray(node.layout?.columnStartIds)) {
-    node.layout.columnStartIds = node.layout.columnStartIds.map((id) => typeof id === "string" ? blockIdMap[id] ?? id : id);
-  }
-  for (const child of Object.values(value)) remapColumnStartIds(child, blockIdMap);
 }
 
 function describeBlock(document: SigmaDocument, block: SigmaBlock, problemNumber: number | undefined, t: Translate<"editor">): ProblemInsertRow | null {

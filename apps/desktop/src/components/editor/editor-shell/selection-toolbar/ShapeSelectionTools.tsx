@@ -15,6 +15,7 @@ import {
   Crop,
   Crosshair,
   Droplets,
+  FileDown,
   FlipHorizontal2,
   FlipVertical2,
   Group,
@@ -421,6 +422,12 @@ export function ShapeSelectionTools({
         <ToolIconButton label={tShape("menu.ungroup")} disabled={!canEdit} onClick={() => run({ type: "ungroup" })}>
           <Ungroup size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
         </ToolIconButton>
+      )}
+
+      {plan.exportPdf && shape.exportPdf && (
+        <ToolLabelButton label={tShape("menu.exportPdf")} onClick={shape.exportPdf}>
+          <FileDown size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
+        </ToolLabelButton>
       )}
 
       {/* 図形まるごとの透明度。色パレットに不透明度がある図形には出さない (plan.opacity)。

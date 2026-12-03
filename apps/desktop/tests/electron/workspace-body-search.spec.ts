@@ -163,7 +163,6 @@ test("the workspace lists and searches materials without reading their bodies, a
     await page.waitForFunction(() => Boolean(window.desktopAPI?.storage));
     await expect.poll(async () => (await readdir(profile)).filter((name) => name.endsWith("workspace-previews"))).toEqual([]);
     const workspaceId = await page.evaluate(async () => {
-      await window.desktopAPI!.settings!.setUiLocale!("ja");
       const initial = await window.desktopAPI!.storage.getWorkspaceOverview();
       if (initial.state !== "ready") throw new Error("No library");
       return initial.overview.activeWorkspaceId;
@@ -195,7 +194,7 @@ test("the workspace lists and searches materials without reading their bodies, a
     await expect(page.locator(".workspace-view-toggle")).toHaveCount(0);
     await expect(page.locator(".workspace-content img")).toHaveCount(0);
 
-    const search = page.getByPlaceholder("すべてのワークスペースを検索", { exact: true });
+    const search = page.getByRole("searchbox");
     await search.fill("一覧の教材");
     await expect(page.locator(".workspace-body-search-progress")).toHaveCount(0);
     await search.press("Tab");

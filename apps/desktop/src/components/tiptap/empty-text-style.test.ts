@@ -2,6 +2,7 @@
 import { Editor } from "@tiptap/core";
 import { afterEach, expect, it } from "vitest";
 import { closeHistory } from "@tiptap/pm/history";
+import { TextSelection } from "@tiptap/pm/state";
 import { createRichTextEngineExtensions } from "./rich-text-engine";
 import { SigmaDocTextAttrs } from "./sigma-doc-text-attributes";
 import { textFlowToTiptap, tiptapToTextFlow } from "@/components/editor/text-flow/tiptap-document-adapter";
@@ -44,4 +45,21 @@ it("keeps explicit blank formatting across selection, undo/redo and reload", () 
  const saved = tiptapToTextFlow(editor.getJSON());
  editor.commands.setContent(textFlowToTiptap(saved));
  expect(tiptapToTextFlow(editor.getJSON())).toEqual(saved);
+});
+it("does not resize an unstyled blank line when a click arms the caret with the remembered size", () => {
+ const element = document.createElement("div"); document.body.append(element);
+ const editor = new Editor({ element, extensions: createRichTextEngineExtensions({ blockExtensions: [SigmaDocTextAttrs] }), content: "<p>abc</p><p></p><p>x</p>" });
+ editors.push(editor);
+ editor.commands.setTextSelection(2);
+ editor.commands.setFontSize(24);
+ editor.commands.insertContent("A");
+ const blank = () => editor.getJSON().content?.[1];
+ const before = blank();
+ // A mouse click is a plain selection transaction, not an addToHistory:false command.
+ editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 7)));
+ editor.view.dom.dispatchEvent(new FocusEvent("focus"));
+ expect(blank()).toEqual(before);
+ expect(element.querySelectorAll("p")[1].style.getPropertyValue("--sigma-doc-text-line-font-size")).toBe("");
+ editor.commands.setFontSize(10);
+ expect(blank()?.attrs?.emptyTextStyle).toEqual({ fontSize: 10 });
 });

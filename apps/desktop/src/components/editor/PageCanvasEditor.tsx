@@ -56,7 +56,8 @@ import {
   type ProblemNode,
   findPreviousProblem,
 } from "@/features/document";
-import { EmbeddedDocumentFonts, PageColumnRules } from "@/features/rendering/adapters/react";
+import { EmbeddedDocumentFonts, PageColumnRules, type ApplicationFontResolver } from "@/features/rendering/adapters/react";
+import { getDesktopBridge } from "@/lib/desktop-bridge";
 import {
   createPageArrangement,
   displayCanvasSize,
@@ -317,6 +318,12 @@ const BLOCK_HANDLE_MAX_HEIGHT_PX = 48;
 
 const EMPTY_BLOCK_SELECTION: BlockHandleSelection = { ids: [], boxes: [] };
 
+/** Only fonts this PC has get a face (desktop). Elsewhere the reference faces stay as they are. */
+const resolveApplicationFonts: ApplicationFontResolver = (resourceIds) => {
+  const resolve = getDesktopBridge()?.fonts?.resolve;
+  return resolve ? resolve(resourceIds) : Promise.reject(new Error("FONT_RESOLVER_UNAVAILABLE"));
+};
+
 function PageCanvasEditorImpl({
   document,
   selectedId,
@@ -367,6 +374,7 @@ function PageCanvasEditorImpl({
   onMaterialInsert,
   onMaterialSaveRequest,
   onSelectionMaterialSaveRequest,
+  onSelectionPdfExport,
   onProblemCommand,
   onBodyBlockCommand,
   onHeadingCommand,
@@ -1926,7 +1934,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     clientY: number,
     startCrop: boolean,
     focusTextOnMiss = true,
-    startMarquee = false,
+    marqueePointerId: number | null = null,
     dragEndScreenPoint?: ClientPoint,
     targetShapeId?: string,
     openContextMenu = false,
@@ -1963,9 +1971,28 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       return;
     }
 
+    const requestId = nextSelectPointRequestId();
+    if (marqueePointerId !== null) {
+      // 編集面が載る前に離したら、離した位置で範囲を確定する。載った後は編集面が押下を引き継ぎ、
+      // 要求は処理済みなのでここは何もしない。
+      const finish = (event: PointerEvent) => {
+        if (event.pointerId !== marqueePointerId) {
+          return;
+        }
+        window.removeEventListener("pointerup", finish, true);
+        window.removeEventListener("pointercancel", finish, true);
+        const end = event.type === "pointerup" ? toCanvasPoint(event.clientX, event.clientY) : null;
+        setSelectPointRequest((current) => (
+          current?.id === requestId ? { ...current, dragEndPoint: end ?? point } : current
+        ));
+      };
+      window.addEventListener("pointerup", finish, true);
+      window.addEventListener("pointercancel", finish, true);
+    }
+
     setOverlayEditing(true);
     setSelectPointRequest({
-      id: nextSelectPointRequestId(),
+      id: requestId,
       point,
       screenPoint: {
         x: clientX,
@@ -1974,14 +2001,15 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       dragEndPoint: dragEndPoint ?? undefined,
       startCrop,
       focusTextOnMiss,
-      startMarquee,
+      startMarquee: marqueePointerId !== null,
+      pointerId: marqueePointerId ?? undefined,
       targetShapeId,
       openContextMenu,
     });
   }, [arrangement, isWhiteboard, metrics, nextSelectPointRequestId, whiteboardPanX, whiteboardPanY, zoom]);
 
   const completeOverlayPreviewHandoff = useCallback((bounds: DOMRect, start: ClientPoint, end: ClientPoint, targetShapeId?: string) => {
-    requestOverlayPreviewSelection(bounds, start.x, start.y, false, true, false, end, targetShapeId);
+    requestOverlayPreviewSelection(bounds, start.x, start.y, false, true, null, end, targetShapeId);
   }, [requestOverlayPreviewSelection]);
   const activateBodyOverlayEditing = useCallback(() => setOverlayEditing(true), []);
   const startOverlayPreviewPointerHandoff = useOverlayPreviewHandoff(completeOverlayPreviewHandoff, activateBodyOverlayEditing);
@@ -2509,7 +2537,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       event.stopPropagation();
       setBodyContextMenu(null);
       setProblemContextMenu(null);
-      requestOverlayPreviewSelection(canvas.getBoundingClientRect(), event.clientX, event.clientY, false, false, false, undefined, svgImage.id, true);
+      requestOverlayPreviewSelection(canvas.getBoundingClientRect(), event.clientX, event.clientY, false, false, null, undefined, svgImage.id, true);
       return;
     }
     // Hit-test the empty gutter instead of putting a transparent button over full-width body text.
@@ -2829,7 +2857,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
         event.clientY,
         false,
         false,
-        hitShape === null,
+        hitShape === null ? event.pointerId : null,
         undefined,
         hitShape?.id,
       );
@@ -3045,7 +3073,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   if (isWhiteboard) {
     return (
       <section className="page-mode whiteboard-mode" style={pageStyle}>
-        <EmbeddedDocumentFonts snapshot={document.pageLayout?.overlay?.overlaySnapshot} />
+        <EmbeddedDocumentFonts snapshot={document.pageLayout?.overlay?.overlaySnapshot} resolveFonts={resolveApplicationFonts} />
         <div className="page-stack whiteboard-page-stack">
           <div
             tabIndex={0}
@@ -3111,6 +3139,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 onSelectedCountChange={handleOverlaySelectedCountChange}
                 onActiveToolChange={onOverlayActiveToolChange}
                 onMaterialSaveRequest={onMaterialSaveRequest ? () => onMaterialSaveRequest() : undefined}
+                onSelectionPdfExport={onSelectionPdfExport}
                 onChange={updateBodyOverlay}
                 editPolicy={editorExtensions?.overlayEditPolicy}
                 shapeDecorations={editorExtensions?.overlayShapeDecorations}
@@ -3190,7 +3219,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     <ProblemNumberingProvider numbers={problemNumbers}>
     <ProblemDisplayProvider display={problemDisplay}>
     <EditorExtensionProvider value={editorExtensions}>
-      <EmbeddedDocumentFonts snapshot={document.pageLayout?.overlay?.overlaySnapshot} />
+      <EmbeddedDocumentFonts snapshot={document.pageLayout?.overlay?.overlaySnapshot} resolveFonts={resolveApplicationFonts} />
       <TextRunSelectionOverlay />
       <section
         className={`page-mode${isPagedRender ? " paged-render" : ""}`}
@@ -3860,6 +3889,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   onSelectedCountChange={handleOverlaySelectedCountChange}
                   onActiveToolChange={onOverlayActiveToolChange}
                   onMaterialSaveRequest={onMaterialSaveRequest ? () => onMaterialSaveRequest() : undefined}
+                  onSelectionPdfExport={onSelectionPdfExport}
                   onChange={updateBodyOverlay}
                   editPolicy={editorExtensions?.overlayEditPolicy}
                   shapeDecorations={editorExtensions?.overlayShapeDecorations}

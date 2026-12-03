@@ -316,6 +316,9 @@ test("duplicates shared materials with their images, explains failures, and retr
     // Both shared materials are open in tabs, the one in the folder in front.
     const inFolderFile = `file_${randomUUID()}`, aloneFile = `file_${randomUUID()}`;
     const cache = await CatalogCache.open(directory, actorId);
+    // The first workspace is shared, so a private copy needs a new local destination.
+    const sharedHome = addNode({ id: randomUUID() as CatalogNodeId, kind: "workspace", parentId: null, ownerId: actorId, name: "共有中の教材", sharedDocumentId: null, state: "active", role: "owner", capabilities: capabilities() });
+    cache.data.mappings[sharedHome.id] = { nodeId: sharedHome.id, local: { kind: "workspace", workspaceId: home }, workspaceId: home, bodyCached: false };
     cache.data.mappings[inFolder.id] = { nodeId: inFolder.id, local: { kind: "document", fileId: inFolderFile }, bodyCached: false };
     cache.data.mappings[alone.id] = { nodeId: alone.id, local: { kind: "document", fileId: aloneFile }, bodyCached: false };
     cache.data.workspaceState = { openFileIds: [inFolderFile, aloneFile], activeFileId: inFolderFile };
@@ -374,7 +377,8 @@ test("duplicates shared materials with their images, explains failures, and retr
     await expect.poll(() => imageShown(page), { timeout: 30_000 }).toBe(true);
     const files = await page.evaluate(() => window.desktopAPI!.storage.listFiles());
     const privateCopy = files.find((file) => file.title === "受け取った教材 のコピー")!;
-    expect(privateCopy).toMatchObject({ workspaceId: home, folderId: null });
+    expect(privateCopy.folderId).toBeNull();
+    expect(privateCopy.workspaceId).not.toBe(home);
     expect(privateCopy.sharing).toBeUndefined();
     expect(createRequests.length).toBe(2);
 
@@ -398,6 +402,7 @@ test("duplicates shared materials with their images, explains failures, and retr
     expect(essentials(project(inFolderId))).toEqual(originals.inFolder);
     expect(essentials(project(aloneId))).toEqual(originals.alone);
     expect([...nodes.values()].filter((item) => item.kind === "document")).toHaveLength(3);
+    expect(createRequests).toHaveLength(2);
 
     // 6. The material list duplicates a shared material the same way; a deliberate second duplicate is a new copy.
     await page.keyboard.press("ControlOrMeta+P");

@@ -564,6 +564,7 @@ export const editor = {
     pdfExporting: "PDFを書き出しています",
     pdfExportCancelled: "PDF書き出しをキャンセルしました",
     pdfExportFailed: "PDFを書き出せませんでした",
+    shapePdfName: "{{title}}の図",
     pdfPreviewOpened: "デスクトップ版ではPDFプレビューを開きました",
     problemInserted: "問題文を挿入しました",
     mathAdded: "数式を追加しました",

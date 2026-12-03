@@ -54,6 +54,7 @@ import type {
   OverlayShape,
   OverlayShapeId
 } from "./types";
+import type { OverlayPointerSession } from "./use-pointer-session";
 
 interface Dependencies {
   handledActionRequestIdRef: RefObject<number | null>;
@@ -99,6 +100,7 @@ interface Dependencies {
   documentId: string | undefined;
   selectPointRequest: OverlaySelectPointRequest | null;
   openShapeContextMenu?: (point: OverlayPoint, shapeId: string) => void;
+  capturePointer: OverlayPointerSession["capturePointer"];
 }
 
 export function useOverlayExternalRequests({
@@ -143,6 +145,7 @@ export function useOverlayExternalRequests({
   documentId,
   selectPointRequest,
   openShapeContextMenu,
+  capturePointer,
 }: Dependencies) {
 
   const handleActionRequest = useCallback((request: OverlayActionRequest) => {
@@ -274,6 +277,15 @@ export function useOverlayExternalRequests({
         additive: true,
         selectOnClick: true,
       });
+      // The press landed on the page before this canvas existed. Without its capture the drag
+      // neither scrolls at the viewport edge nor ends when released outside the paper.
+      if (request.pointerId !== undefined && request.screenPoint) {
+        capturePointer({
+          pointerId: request.pointerId,
+          clientX: request.screenPoint.x,
+          clientY: request.screenPoint.y,
+        });
+      }
       onSelectPointHandled(request.id, true);
       return;
     }
@@ -344,7 +356,7 @@ export function useOverlayExternalRequests({
       transitionMode({ type: "select" });
       onSelectPointHandled(request.id, false);
     }
-  }, [handledSelectPointRequestIdRef, shapesRef, getShapeAtPoint, getOpenStrokeShapeAtPoint, getEditableTextShapeAtPoint, focusOverlayCanvas, transitionMode, onSelectPointHandled, activeTextEditorRef, selectShape, editPolicyLockedShapeIdsRef, editPolicyUnselectableShapeIdsRef, focusedGroupIdRef, refreshAnchorMeasurements, setSelectedShapeIds, setShapes, queueOverlaySave, documentId, openShapeContextMenu, selectedIdsRef]);
+  }, [handledSelectPointRequestIdRef, shapesRef, getShapeAtPoint, getOpenStrokeShapeAtPoint, getEditableTextShapeAtPoint, focusOverlayCanvas, transitionMode, onSelectPointHandled, activeTextEditorRef, selectShape, editPolicyLockedShapeIdsRef, editPolicyUnselectableShapeIdsRef, focusedGroupIdRef, refreshAnchorMeasurements, setSelectedShapeIds, setShapes, queueOverlaySave, documentId, openShapeContextMenu, selectedIdsRef, capturePointer]);
 
   useEffect(() => {
     if (selectPointRequest) {

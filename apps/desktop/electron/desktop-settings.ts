@@ -21,7 +21,10 @@ export interface DesktopSettings {
   codexBin?: string;
   claudeBin?: string;
   antigravityBin?: string;
+  // 最後に選んだ書体。
   editorFontFamily?: string;
+  // 設定画面で決めた既定の書体。キーの不在は「設定を触っていない」。値の解釈は renderer の lib/default-font-preference.ts。
+  editorDefaultFontFamily?: string;
   customFonts?: DesktopCustomFont[];
   commandShortcuts?: unknown;
   customCommands?: unknown;
@@ -65,6 +68,7 @@ export interface DesktopCommandSettingsPayload {
 
 export interface DesktopEditorPreferences {
   fontFamily: string | null;
+  defaultFontFamily: string | null;
 }
 
 export function desktopSettingsPath(dataDir: string): string {
@@ -126,6 +130,14 @@ async function writeDesktopSettingsNow(dataDir: string, settings: DesktopSetting
       next.editorFontFamily = fontFamily;
     } else {
       delete next.editorFontFamily;
+    }
+  }
+  if ("editorDefaultFontFamily" in settings) {
+    const fontFamily = normalizeEditorFontFamily(settings.editorDefaultFontFamily);
+    if (fontFamily) {
+      next.editorDefaultFontFamily = fontFamily;
+    } else {
+      delete next.editorDefaultFontFamily;
     }
   }
   if ("customFonts" in settings) {
@@ -210,8 +222,10 @@ async function writeDesktopSettingsNow(dataDir: string, settings: DesktopSetting
 }
 
 export function readDesktopEditorPreferences(dataDir: string): DesktopEditorPreferences {
+  const settings = readDesktopSettingsSync(dataDir);
   return {
-    fontFamily: readDesktopSettingsSync(dataDir).editorFontFamily ?? null,
+    fontFamily: settings.editorFontFamily ?? null,
+    defaultFontFamily: settings.editorDefaultFontFamily ?? null,
   };
 }
 
@@ -352,6 +366,7 @@ function normalizeDesktopSettings(value: unknown): DesktopSettings {
   const claudeBin = normalizeTrimmedString(parsed.claudeBin);
   const antigravityBin = normalizeTrimmedString(parsed.antigravityBin) ?? normalizeTrimmedString(parsed.geminiBin);
   const editorFontFamily = normalizeEditorFontFamily(parsed.editorFontFamily);
+  const editorDefaultFontFamily = normalizeEditorFontFamily(parsed.editorDefaultFontFamily);
   const customFonts = normalizeDesktopCustomFonts(parsed.customFonts);
   const commandShortcuts = normalizeDesktopCommandShortcuts(parsed.commandShortcuts);
   const customCommands = normalizeDesktopCustomCommands(parsed.customCommands);
@@ -373,6 +388,9 @@ function normalizeDesktopSettings(value: unknown): DesktopSettings {
   }
   if (editorFontFamily) {
     next.editorFontFamily = editorFontFamily;
+  }
+  if (editorDefaultFontFamily) {
+    next.editorDefaultFontFamily = editorDefaultFontFamily;
   }
   if (customFonts.length > 0) {
     next.customFonts = customFonts;

@@ -270,20 +270,25 @@ describe("editor clipboard", () => {
     expect(parseEditorClipboardPayload(serializeEditorClipboardPayload(payload))).toEqual(payload);
   });
 
-  it("gives a pasted column section and its children fresh ids", () => {
+  it("keeps a pasted section's unequal columns when its child ids change", () => {
     const [pasted] = cloneTextFlowBlocksForPaste([{
       type: "layoutSection",
       id: "layout_1",
-      layout: { columnCount: 2 },
-      children: [{ type: "paragraph", id: "layout_p1", children: [{ type: "text", text: "左" }] }],
+      layout: { columnCount: 2, columnStartIds: ["layout_p1", "layout_p4"], columnWidths: [2, 1] },
+      children: ["layout_p1", "layout_p2", "layout_p3", "layout_p4"].map(id => ({
+        type: "paragraph", id, children: [{ type: "text", text: id }],
+      })),
     }]);
 
-    expect(pasted?.type).toBe("layoutSection");
-    expect(pasted?.id).not.toBe("layout_1");
-    if (pasted?.type === "layoutSection") {
-      expect(pasted.children[0]?.id).not.toBe("layout_p1");
-      expect(pasted.layout).toEqual({ columnCount: 2 });
-    }
+    expect(pasted.type).toBe("layoutSection");
+    if (pasted.type !== "layoutSection") throw new Error("Expected a column section");
+    expect(pasted.id).not.toBe("layout_1");
+    expect(pasted.children[0].id).not.toBe("layout_p1");
+    expect(pasted.layout).toEqual({
+      columnCount: 2,
+      columnStartIds: [pasted.children[0].id, pasted.children[3].id],
+      columnWidths: [2, 1],
+    });
   });
 
   it("refuses a column section nested inside another column section", () => {
@@ -520,7 +525,7 @@ describe("editor clipboard", () => {
           {
             type: "layoutSection",
             id: "layout_source",
-            layout: { columnCount: 2 },
+            layout: { columnCount: 2, columnStartIds: ["col1_source", "col2_source"] },
             children: [
               { type: "paragraph", id: "col1_source", children: [{ type: "text", text: "左" }] },
               { type: "paragraph", id: "col2_source", children: [{ type: "text", text: "右" }] },
@@ -551,6 +556,7 @@ describe("editor clipboard", () => {
       if (section?.type === "layoutSection") {
         expect(section.children.map((child) => child.id)).not.toContain("col1_source");
         expect(section.children).toHaveLength(2);
+        expect(section.layout.columnStartIds).toEqual(section.children.map(child => child.id));
       }
     }
   });

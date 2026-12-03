@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { Editor as TiptapEditor } from "@tiptap/core";
 
-import { usePreferredFontSeed } from "../text-flow/preferred-font-context";
+import { useDefaultFontChange, usePreferredFontSeed } from "../text-flow/preferred-font-context";
 import { createRichTextEngineExtensions } from "@/components/tiptap/rich-text-engine";
 import { dispatchTextFormatState } from "@/components/tiptap/text-format-controller";
 import { DEFAULT_BODY_FONT_FAMILY, type OverlayTextBlock } from "@/features/document";
@@ -181,6 +181,7 @@ export function OverlayTextShapeEditor({
   useEffect(() => {
     if (editor?.isFocused) seedPreferredFont(editor);
   }, [editor, preferredFont, seedPreferredFont]);
+  useDefaultFontChange(editor);
 
   useLayoutEffect(() => {
     if (!editor) {

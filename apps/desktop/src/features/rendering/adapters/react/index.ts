@@ -1,6 +1,6 @@
 "use client";
 
-export { EmbeddedDocumentFonts } from "./EmbeddedDocumentFonts";
+export { EmbeddedDocumentFonts, type ApplicationFontResolver } from "./EmbeddedDocumentFonts";
 
 export { DocumentTitleText, type DocumentTitleTextProps } from "./DocumentTitleText";
 export { Graph2DPreview } from "./Graph2DPreview";

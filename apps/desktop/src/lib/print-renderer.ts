@@ -4,6 +4,7 @@ import {
   isWhiteboardPageLayout,
   MM_TO_PX,
   normalizeOverlaySnapshot,
+  type OverlayAsset,
   type OverlayShape,
   type BoxBlockChildBlock,
   type SigmaBlock,
@@ -70,7 +71,10 @@ export const WHITEBOARD_PRINT_PADDING_PX = 40;
  * Turns an infinite whiteboard into one custom paper sheet around its visible shapes.
  * The stored document remains a whiteboard; this custom layout exists only in the print view.
  */
-export function cropWhiteboardDocumentForPrint(document: SigmaDocument): SigmaDocument {
+export function cropWhiteboardDocumentForPrint(
+  document: SigmaDocument,
+  paddingPx = WHITEBOARD_PRINT_PADDING_PX,
+): SigmaDocument {
   const source = ensurePageLayout(document);
   const snapshot = normalizeOverlaySnapshot(source.pageLayout?.overlay?.overlaySnapshot);
   const visibleShapes = resolveShapeAnchorPositions(snapshot.shapes)
@@ -108,10 +112,10 @@ export function cropWhiteboardDocumentForPrint(document: SigmaDocument): SigmaDo
       ? Math.floor(value / WHITEBOARD_BASE_CELL_PX) * WHITEBOARD_BASE_CELL_PX
       : value
   );
-  const originX = snapOrigin(bounds.x - WHITEBOARD_PRINT_PADDING_PX);
-  const originY = snapOrigin(bounds.y - WHITEBOARD_PRINT_PADDING_PX);
-  const widthPx = Math.max(1, bounds.x + bounds.w + WHITEBOARD_PRINT_PADDING_PX - originX);
-  const heightPx = Math.max(1, bounds.y + bounds.h + WHITEBOARD_PRINT_PADDING_PX - originY);
+  const originX = snapOrigin(bounds.x - paddingPx);
+  const originY = snapOrigin(bounds.y - paddingPx);
+  const widthPx = Math.max(1, bounds.x + bounds.w + paddingPx - originX);
+  const heightPx = Math.max(1, bounds.y + bounds.h + paddingPx - originY);
   const translatedShapes = snapshot.shapes.map((shape) => ({
     ...shape,
     x: shape.x - originX,
@@ -139,6 +143,35 @@ export function cropWhiteboardDocumentForPrint(document: SigmaDocument): SigmaDo
       },
     },
   };
+}
+
+/** 図形だけのPDFの余白。AIチャットへ添付する図形の画像と同じ。 */
+export const SHAPE_SELECTION_PRINT_PADDING_PX = 10;
+
+/**
+ * 選択した図形だけを載せた、図形の大きさの 1 枚紙の文書。PDF 出力面 (`PagedRenderSurface`) へそのまま渡す。
+ *
+ * 図形は画面の位置のまま受け取る。本文や選択外の図形へのアンカーは、相手がこの文書に無いと図形ごと
+ * 出力から落ちるので、位置を確定させてから外す。
+ */
+export function getShapeSelectionDocument(
+  document: SigmaDocument,
+  shapes: readonly OverlayShape[],
+  assets: Record<string, OverlayAsset>,
+): SigmaDocument {
+  const source = ensurePageLayout(document);
+  const standaloneShapes = resolveShapeAnchorPositions([...shapes])
+    .map((shape): OverlayShape => ({ ...shape, anchor: undefined }));
+  return cropWhiteboardDocumentForPrint({
+    ...source,
+    // 解答だけを出す設定でも、図形の紙に解答の見出しを足さない。
+    outputProfiles: { ...source.outputProfiles, teacher: { ...source.outputProfiles.teacher, onlySolutions: false } },
+    pageLayout: {
+      ...source.pageLayout!,
+      background: undefined,
+      overlay: { overlaySnapshot: { version: 1, shapes: standaloneShapes, assets } },
+    },
+  }, SHAPE_SELECTION_PRINT_PADDING_PX);
 }
 
 function isShapeHiddenForPrint(shape: OverlayShape, allShapes: readonly OverlayShape[]): boolean {

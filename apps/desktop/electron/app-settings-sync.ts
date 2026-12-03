@@ -11,7 +11,7 @@ import {
  * Only what is listed here is ever sent. Left on the device on purpose:
  * the display language (each device keeps the language its user chose there; a
  * `uiLocale` that earlier versions wrote to the account is ignored and dropped),
- * paths to the AI command line tools, imported fonts and the editor font (the
+ * paths to the AI command line tools, imported fonts and the editor fonts (the
  * files are on this machine), the page setup remembered from the last document
  * (it can hold images), whether verified AI proposals are applied without asking
  * (each device's user decides that), and anything to do with signing in.
