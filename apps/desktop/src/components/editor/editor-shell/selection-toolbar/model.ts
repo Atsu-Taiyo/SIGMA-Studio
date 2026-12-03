@@ -34,6 +34,8 @@ export interface ShapeToolPlan {
   ungroup: boolean;
   align: boolean;
   distribute: boolean;
+  /** まとめて選んだ図形や画像を、それだけの PDF にできる (ほかの図形 1 つは右クリックから)。 */
+  exportPdf: boolean;
   /** 1 つだけ選んでいる。種類固有の操作 (画像・グラフなど) はこのときだけ。 */
   single: boolean;
 }
@@ -60,6 +62,7 @@ export function planShapeTools(selection: OverlaySelectionSummary): ShapeToolPla
     ungroup: shapes.some((shape) => shape.type === "group"),
     align: selection.canAlign,
     distribute: selection.canDistribute,
+    exportPdf: only === null || only.type === "image",
     single,
   };
 }

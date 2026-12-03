@@ -374,6 +374,7 @@ function PageCanvasEditorImpl({
   onMaterialInsert,
   onMaterialSaveRequest,
   onSelectionMaterialSaveRequest,
+  onSelectionPdfExport,
   onProblemCommand,
   onBodyBlockCommand,
   onHeadingCommand,
@@ -3138,6 +3139,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 onSelectedCountChange={handleOverlaySelectedCountChange}
                 onActiveToolChange={onOverlayActiveToolChange}
                 onMaterialSaveRequest={onMaterialSaveRequest ? () => onMaterialSaveRequest() : undefined}
+                onSelectionPdfExport={onSelectionPdfExport}
                 onChange={updateBodyOverlay}
                 editPolicy={editorExtensions?.overlayEditPolicy}
                 shapeDecorations={editorExtensions?.overlayShapeDecorations}
@@ -3887,6 +3889,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   onSelectedCountChange={handleOverlaySelectedCountChange}
                   onActiveToolChange={onOverlayActiveToolChange}
                   onMaterialSaveRequest={onMaterialSaveRequest ? () => onMaterialSaveRequest() : undefined}
+                  onSelectionPdfExport={onSelectionPdfExport}
                   onChange={updateBodyOverlay}
                   editPolicy={editorExtensions?.overlayEditPolicy}
                   shapeDecorations={editorExtensions?.overlayShapeDecorations}

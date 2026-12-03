@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { WHITEBOARD_BASE_CELL_PX } from "@/features/document";
 import { createTranslator } from "@/lib/i18n";
 import { ensurePageLayout, getDefaultPageLayout, MM_TO_PX } from "@/lib/page-layout";
-import { getPrintableDocument, WHITEBOARD_PRINT_PADDING_PX } from "@/lib/print-renderer";
+import { getPrintableDocument, getShapeSelectionDocument, SHAPE_SELECTION_PRINT_PADDING_PX, WHITEBOARD_PRINT_PADDING_PX } from "@/lib/print-renderer";
 import type { SigmaDocument } from "@/types/sigma-doc";
 
 const profileFilteringDocument: SigmaDocument = {
@@ -410,5 +410,25 @@ describe("whiteboard print crop", () => {
       preset: "custom",
       pageSize: { widthMm: 210, heightMm: 297 },
     });
+  });
+});
+
+describe("shape selection document", () => {
+  it("keeps only the given shapes, on a sheet of their own size, whatever they were anchored to", () => {
+    const body = { ...overlayRectangle("body"), x: 300, y: 400, anchor: { type: "block" as const, blockId: "not-on-this-sheet", dx: 0, dy: 0 } };
+    const printable = getPrintableDocument(getShapeSelectionDocument({
+      ...profileFilteringDocument,
+      outputProfiles: { ...profileFilteringDocument.outputProfiles, teacher: { onlySolutions: true } },
+    }, [body], {}), "teacher");
+    const shapes = printable.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+
+    expect(printable.content).toEqual([]);
+    expect(printable.pageLayout?.header?.enabled ?? false).toBe(false);
+    expect(printable.pageLayout?.footer?.enabled ?? false).toBe(false);
+    expect(shapes.map((shape) => shape.id)).toEqual(["body"]);
+    expect(printable.pageLayout!.pageSize.widthMm * MM_TO_PX)
+      .toBeGreaterThanOrEqual(body.props.w + SHAPE_SELECTION_PRINT_PADDING_PX * 2);
+    expect(printable.pageLayout!.pageSize.widthMm * MM_TO_PX)
+      .toBeLessThan(body.props.w + SHAPE_SELECTION_PRINT_PADDING_PX * 2 + 10);
   });
 });
