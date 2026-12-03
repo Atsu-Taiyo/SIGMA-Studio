@@ -1933,7 +1933,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     clientY: number,
     startCrop: boolean,
     focusTextOnMiss = true,
-    startMarquee = false,
+    marqueePointerId: number | null = null,
     dragEndScreenPoint?: ClientPoint,
     targetShapeId?: string,
     openContextMenu = false,
@@ -1970,9 +1970,28 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       return;
     }
 
+    const requestId = nextSelectPointRequestId();
+    if (marqueePointerId !== null) {
+      // 編集面が載る前に離したら、離した位置で範囲を確定する。載った後は編集面が押下を引き継ぎ、
+      // 要求は処理済みなのでここは何もしない。
+      const finish = (event: PointerEvent) => {
+        if (event.pointerId !== marqueePointerId) {
+          return;
+        }
+        window.removeEventListener("pointerup", finish, true);
+        window.removeEventListener("pointercancel", finish, true);
+        const end = event.type === "pointerup" ? toCanvasPoint(event.clientX, event.clientY) : null;
+        setSelectPointRequest((current) => (
+          current?.id === requestId ? { ...current, dragEndPoint: end ?? point } : current
+        ));
+      };
+      window.addEventListener("pointerup", finish, true);
+      window.addEventListener("pointercancel", finish, true);
+    }
+
     setOverlayEditing(true);
     setSelectPointRequest({
-      id: nextSelectPointRequestId(),
+      id: requestId,
       point,
       screenPoint: {
         x: clientX,
@@ -1981,14 +2000,15 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       dragEndPoint: dragEndPoint ?? undefined,
       startCrop,
       focusTextOnMiss,
-      startMarquee,
+      startMarquee: marqueePointerId !== null,
+      pointerId: marqueePointerId ?? undefined,
       targetShapeId,
       openContextMenu,
     });
   }, [arrangement, isWhiteboard, metrics, nextSelectPointRequestId, whiteboardPanX, whiteboardPanY, zoom]);
 
   const completeOverlayPreviewHandoff = useCallback((bounds: DOMRect, start: ClientPoint, end: ClientPoint, targetShapeId?: string) => {
-    requestOverlayPreviewSelection(bounds, start.x, start.y, false, true, false, end, targetShapeId);
+    requestOverlayPreviewSelection(bounds, start.x, start.y, false, true, null, end, targetShapeId);
   }, [requestOverlayPreviewSelection]);
   const activateBodyOverlayEditing = useCallback(() => setOverlayEditing(true), []);
   const startOverlayPreviewPointerHandoff = useOverlayPreviewHandoff(completeOverlayPreviewHandoff, activateBodyOverlayEditing);
@@ -2516,7 +2536,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       event.stopPropagation();
       setBodyContextMenu(null);
       setProblemContextMenu(null);
-      requestOverlayPreviewSelection(canvas.getBoundingClientRect(), event.clientX, event.clientY, false, false, false, undefined, svgImage.id, true);
+      requestOverlayPreviewSelection(canvas.getBoundingClientRect(), event.clientX, event.clientY, false, false, null, undefined, svgImage.id, true);
       return;
     }
     // Hit-test the empty gutter instead of putting a transparent button over full-width body text.
@@ -2836,7 +2856,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
         event.clientY,
         false,
         false,
-        hitShape === null,
+        hitShape === null ? event.pointerId : null,
         undefined,
         hitShape?.id,
       );

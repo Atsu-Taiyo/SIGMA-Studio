@@ -236,6 +236,8 @@ export interface OverlaySelectPointRequest {
   startCrop?: boolean;
   focusTextOnMiss?: boolean;
   startMarquee?: boolean;
+  /** The still-pressed pointer that started the marquee; the canvas takes over its capture. */
+  pointerId?: number;
   targetShapeId?: string;
   /** Open the shape menu after the read-only page hands selection to the canvas. */
   openContextMenu?: boolean;
