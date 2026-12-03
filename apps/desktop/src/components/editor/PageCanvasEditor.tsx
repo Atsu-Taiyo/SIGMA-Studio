@@ -56,7 +56,8 @@ import {
   type ProblemNode,
   findPreviousProblem,
 } from "@/features/document";
-import { EmbeddedDocumentFonts, PageColumnRules } from "@/features/rendering/adapters/react";
+import { EmbeddedDocumentFonts, PageColumnRules, type ApplicationFontResolver } from "@/features/rendering/adapters/react";
+import { getDesktopBridge } from "@/lib/desktop-bridge";
 import {
   createPageArrangement,
   displayCanvasSize,
@@ -316,6 +317,12 @@ const BLOCK_HANDLE_MIN_HEIGHT_PX = 20;
 const BLOCK_HANDLE_MAX_HEIGHT_PX = 48;
 
 const EMPTY_BLOCK_SELECTION: BlockHandleSelection = { ids: [], boxes: [] };
+
+/** Only fonts this PC has get a face (desktop). Elsewhere the reference faces stay as they are. */
+const resolveApplicationFonts: ApplicationFontResolver = (resourceIds) => {
+  const resolve = getDesktopBridge()?.fonts?.resolve;
+  return resolve ? resolve(resourceIds) : Promise.reject(new Error("FONT_RESOLVER_UNAVAILABLE"));
+};
 
 function PageCanvasEditorImpl({
   document,
@@ -3045,7 +3052,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   if (isWhiteboard) {
     return (
       <section className="page-mode whiteboard-mode" style={pageStyle}>
-        <EmbeddedDocumentFonts snapshot={document.pageLayout?.overlay?.overlaySnapshot} />
+        <EmbeddedDocumentFonts snapshot={document.pageLayout?.overlay?.overlaySnapshot} resolveFonts={resolveApplicationFonts} />
         <div className="page-stack whiteboard-page-stack">
           <div
             tabIndex={0}
@@ -3190,7 +3197,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     <ProblemNumberingProvider numbers={problemNumbers}>
     <ProblemDisplayProvider display={problemDisplay}>
     <EditorExtensionProvider value={editorExtensions}>
-      <EmbeddedDocumentFonts snapshot={document.pageLayout?.overlay?.overlaySnapshot} />
+      <EmbeddedDocumentFonts snapshot={document.pageLayout?.overlay?.overlaySnapshot} resolveFonts={resolveApplicationFonts} />
       <TextRunSelectionOverlay />
       <section
         className={`page-mode${isPagedRender ? " paged-render" : ""}`}

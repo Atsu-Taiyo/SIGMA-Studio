@@ -779,3 +779,109 @@ it("restores cached shared tabs after the last private draft was discarded", asy
   expect((await restarted.getLocalLibrarySnapshot()).files).toEqual([]);
   expect(f.request.mock.calls.some(([route]) => route.startsWith("/documents/"))).toBe(false);
 });
+
+async function ledgerEvents(directory: string): Promise<string[]> {
+  const log = await fs.readFile(path.join(directory, "data/logs/ledger.log"), "utf8").catch(() => "");
+  return log.split("\n").filter(Boolean).map(line => (JSON.parse(line) as { event: string }).event)
+    .filter(event => event === "shared-default-create-deferred");
+}
+
+/** My first workspace, shared whole, with the material it held when sharing started. */
+async function ownedSharedDefaultWorkspace(f: Awaited<ReturnType<typeof fixture>>) {
+  const raw = await f.local.getLocalLibrarySnapshot();
+  const workspaceId = raw.activeWorkspaceId;
+  const root = { ...node("workspace"), ownerId: "participant", role: "owner" as const };
+  const shared = { ...node("document", root.id), ownerId: "participant", role: "owner" as const };
+  const cache = await CatalogCache.open(f.directory, "participant");
+  cache.data.mappings[root.id] = { nodeId: root.id, local: { kind: "workspace", workspaceId }, workspaceId, bodyCached: false };
+  cache.data.mappings[shared.id] = { nodeId: shared.id, local: { kind: "document", fileId: raw.files[0].fileId }, bodyCached: true };
+  await cache.save();
+  let nodes: CatalogNode[] = [root, shared];
+  f.setNodes(nodes);
+  const creates: { parentId: string; name: string; operationId: string }[] = [];
+  const prior = f.sessions.request;
+  f.sessions.request = async (route, body) => {
+    if (route === "/catalog/nodes") {
+      const input = body as { parentId: CatalogNodeId; name: string; operationId: string };
+      creates.push(input);
+      const created = { ...node("document", input.parentId), ownerId: "participant", role: "owner" as const, name: input.name };
+      nodes = [...nodes, created]; f.setNodes(nodes);
+      return { nodeId: created.id, sharedDocumentId: created.sharedDocumentId } as never;
+    }
+    return prior(route, body);
+  };
+  await f.catalog.refresh();
+  return { workspaceId, root, sharedFileId: raw.files[0].fileId, creates };
+}
+
+it("creates a material with no place given (an import) through the catalog when my first workspace is shared", async () => {
+  const f = await fixture();
+  const { workspaceId, root, creates } = await ownedSharedDefaultWorkspace(f);
+  const before = (await f.local.getLocalLibrarySnapshot()).files.map(file => file.fileId);
+  // An imported .prt and a new material with nothing open before it both arrive without a place.
+  const created = await f.local.createFileFromDocument({ document: createBlankDocument("2学期期末S3") });
+  expect(creates).toEqual([expect.objectContaining({ parentId: root.id, name: "2学期期末S3" })]);
+  expect(created.file.workspaceId).toBe(workspaceId);
+  expect(created.file.sharing?.target.kind).toBe("document");
+  expect(f.sessions.initialize).toHaveBeenCalledWith(created.file.fileId, expect.any(String), creates[0].operationId, expect.objectContaining({ metadata: expect.objectContaining({ title: "2学期期末S3" }) }));
+  // Nothing was written to this PC's own library: it is not listed in the shared workspace as a private copy.
+  expect((await f.local.getLocalLibrarySnapshot()).files.map(file => file.fileId)).toEqual(before);
+  // The normal path uses neither fallback (MISS R3).
+  await f.catalog.recoverPending();
+  expect(creates).toHaveLength(1);
+  expect(await ledgerEvents(f.directory)).toEqual([]);
+});
+
+it("still creates a no-place material in an unshared first workspace on this PC only", async () => {
+  const f = await fixture();
+  const workspace = node("workspace"); f.setNodes([workspace]); await f.catalog.refresh();
+  const created = await f.local.createFileFromDocument({ document: createBlankDocument("private import") });
+  expect(created.file.sharing).toBeUndefined();
+  expect(f.request.mock.calls.some(([route]) => route === "/catalog/nodes")).toBe(false);
+  expect((await f.local.getLocalLibrarySnapshot()).files.map(file => file.fileId)).toContain(created.file.fileId);
+});
+
+it("keeps offline and older local materials on this PC when the catalog resumes", async () => {
+  const f = await fixture();
+  const { workspaceId, sharedFileId, creates } = await ownedSharedDefaultWorkspace(f);
+  // Made before this fix: the default place wrote straight to this PC's library.
+  const stranded = await f.local.withLocalLibrary(() => f.local.createFileFromDocument({ document: createBlankDocument("取り残された教材"), workspaceId }));
+  // Made while offline: kept on this PC for now instead of failing the import.
+  f.setOffline(true); await f.catalog.refresh();
+  const offline = await f.local.createFileFromDocument({ document: createBlankDocument("オフラインで取り込んだ教材") });
+  expect(offline.file.workspaceId).not.toBe(workspaceId);
+  expect(offline.file.sharing).toBeUndefined();
+  // A material that was shared once and then deleted from the server keeps its mapping and stays as it is.
+  const deleted = await f.local.withLocalLibrary(() => f.local.createFileFromDocument({ document: createBlankDocument("削除済みの共有教材"), workspaceId }));
+  const cache = await CatalogCache.open(f.directory, "participant");
+  const gone = randomUUID() as CatalogNodeId;
+  cache.data.mappings[gone] = { nodeId: gone, local: { kind: "document", fileId: deleted.file.fileId }, bodyCached: true };
+  await cache.save();
+  // A material in a workspace I do not share stays private.
+  const other = await f.local.createWorkspace("共有していない");
+  if (other.state !== "ready") throw new Error("WORKSPACE_NOT_READY");
+  const privateFile = await f.local.createDocument({ workspaceId: other.overview.activeWorkspaceId, title: "私だけの教材" });
+  f.setOffline(false);
+
+  const restarted = new DesktopSharedCatalog(f.directory, f.local, f.sessions, vi.fn());
+  f.local.setLibraryAuthority(restarted.authority());
+  await restarted.recoverPending();
+  expect(creates).toEqual([]);
+  for (const file of [stranded.file, offline.file]) {
+    expect(f.sessions.initialize).not.toHaveBeenCalledWith(file.fileId, expect.anything(), expect.anything(), expect.anything());
+    expect(await f.local.loadDocument(file.fileId)).toMatchObject({ docId: file.docId });
+  }
+  const persisted = await CatalogCache.open(f.directory, "participant");
+  const localFiles = [stranded.file.fileId, offline.file.fileId];
+  expect(Object.values(persisted.data.mappings).some(mapping =>
+    mapping.local.kind === "document" && localFiles.includes(mapping.local.fileId))).toBe(false);
+  const listed = await restarted.overview(workspaceId);
+  if (listed.state !== "ready") throw new Error("OVERVIEW_NOT_READY");
+  expect(listed.overview.files.find(file => file.fileId === sharedFileId)?.sharing?.placement).toBe("owned");
+  expect(listed.overview.files.some(file => file.fileId === deleted.file.fileId)).toBe(false);
+  const all = await restarted.searchOverview();
+  expect(all.files.find(file => file.fileId === privateFile.file.fileId)?.sharing).toBeUndefined();
+  await restarted.recoverPending();
+  expect(creates).toEqual([]);
+  expect(await ledgerEvents(f.directory)).toEqual(["shared-default-create-deferred"]);
+});

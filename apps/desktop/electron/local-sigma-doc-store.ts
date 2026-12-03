@@ -325,7 +325,7 @@ interface LedgerTransactionState {
 
 /** Application-owned authority runs before any local ledger lock. Undefined means local. */
 export type LibraryAuthority = {
-  [K in "initializeWorkspace" | "saveWorkspace" | "listFiles" | "getWorkspaceOverview" | "createFileFromDocument" | "duplicateFile" | "deleteFile" | "renameWorkspace" | "deleteWorkspace" | "createFolder" | "updateFolder" | "deleteFolder" | "moveFileToFolder" | "moveFileToWorkspace"]: (...args: Parameters<LocalSigmaDocStore[K]>) => Promise<Awaited<ReturnType<LocalSigmaDocStore[K]>> | undefined>;
+  [K in "initializeWorkspace" | "saveWorkspace" | "listFiles" | "getWorkspaceOverview" | "createFileFromDocument" | "privateFilePlace" | "duplicateFile" | "deleteFile" | "renameWorkspace" | "deleteWorkspace" | "createFolder" | "updateFolder" | "deleteFolder" | "moveFileToFolder" | "moveFileToWorkspace"]: (...args: Parameters<LocalSigmaDocStore[K]>) => Promise<Awaited<ReturnType<LocalSigmaDocStore[K]>> | undefined>;
 };
 
 export class LocalSigmaDocStore {
@@ -989,10 +989,41 @@ export class LocalSigmaDocStore {
     });
   }
 
+  /** A destination for copies, recovery and imports that must remain on this PC. */
+  async privateFilePlace(): Promise<{ workspaceId?: string; folderId?: null }> {
+    if (this.rawLibraryContext.getStore()) return {};
+    return (await this.libraryAuthority?.privateFilePlace?.()) ?? {};
+  }
+
+  async personalFilePlace(sharedIds: ReadonlySet<string>): Promise<{ workspaceId: string; folderId: null }> {
+    return this.withLedger("createWorkspace", async (tx) => {
+      const personal = this.getVisibleWorkspaces(tx.library).find(workspace => !sharedIds.has(workspace.id));
+      if (personal) return { workspaceId: personal.id, folderId: null };
+      const workspace = this.mintWorkspace(tx.library, true);
+      tx.markChanged();
+      return { workspaceId: workspace.id, folderId: null };
+    });
+  }
+
   async createFileFromDocument(payload: CreateFileFromDocumentPayload): Promise<LocalWorkspaceFileCreateResult> {
-    if (!this.rawLibraryContext.getStore()) {
-      const managed = await this.libraryAuthority?.createFileFromDocument?.(payload);
-      if (managed !== undefined) return managed;
+    const createManaged = this.rawLibraryContext.getStore() ? undefined : this.libraryAuthority?.createFileFromDocument;
+    if (createManaged) {
+      // With no place given (an import, a new material with nothing open before it) the material goes to
+      // the first workspace below. That workspace can be one I share: then only the catalog may create it,
+      // or it is listed in the shared workspace while it exists on this PC alone.
+      const placed = payload.workspaceId === undefined && payload.folderId == null;
+      const workspaceId = placed ? await this.withLedgerRead(async library => this.getPreferredActiveWorkspace(library)?.id) : undefined;
+      try {
+        const managed = await createManaged(workspaceId ? { ...payload, workspaceId } : payload);
+        if (managed !== undefined) return managed;
+      } catch (error) {
+        // Preserve an implicit import locally when its shared destination is offline.
+        // An explicit shared destination still reports the failure to the caller.
+        if (!workspaceId || !(error instanceof Error && (error.message === "CATALOG_OFFLINE" || error.message === "AUTH_REQUIRED"))) throw error;
+        const place = await this.privateFilePlace();
+        logLedgerEvent(this.dataDir, "shared-default-create-deferred", { workspaceId, error: error.message });
+        return this.withLocalLibrary(() => this.createFileFromDocument({ ...payload, ...place }));
+      }
     }
     return this.withLedger("createFileFromDocument", async (tx) => {
       const library = tx.library;

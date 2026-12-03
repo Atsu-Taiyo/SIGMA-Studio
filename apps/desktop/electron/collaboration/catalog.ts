@@ -677,6 +677,10 @@ export class DesktopSharedCatalog {
         if (!parent) { this.rejectVirtual(input.workspaceId, input.folderId); return undefined; }
         return this.mutate(async cache => this.createdFile(await this.createNode(cache, parent, "document", input.document.metadata.title, input.document)));
       },
+      privateFilePlace: async () => {
+        await this.account(); const cache = this.cache; if (!cache) return undefined;
+        return this.local.personalFilePlace(this.sharedPlaces(cache));
+      },
       duplicateFile: async fileId => {
         await this.account(); const node = this.find(fileId, "document"); if (!node) return undefined;
         return this.duplicate(fileId, node);
@@ -727,7 +731,7 @@ export class DesktopSharedCatalog {
     }
     const source = await this.sessions.export(fileId, sharedDocumentId);
     this.checkAccount(cache);
-    const location = this.privateCopyLocation(cache, node, await this.rawOverview());
+    const location = await this.privateCopyLocation(cache, node, await this.rawOverview());
     return this.local.withLocalLibrary(() => this.local.createFileFromDocument({
       ...location,
       document: { ...source, docId: createBlankDocument().docId, metadata: { ...source.metadata, title } },
@@ -741,17 +745,28 @@ export class DesktopSharedCatalog {
    * (a material I shared on its own). Otherwise it goes to the top of the first workspace on this PC,
    * where a new material goes when it cannot be created next to the previous one (#211).
    */
-  private privateCopyLocation(cache: CatalogCache, node: CatalogNode, raw: WorkspaceOverview): { workspaceId?: string; folderId?: string | null } {
-    const shared = new Set(Object.values(cache.data.nodes).filter(item => item.kind !== "document").map(item => cache.navigationId(item)));
-    const personal = raw.workspaces.filter(workspace => workspace.id !== SHARED_ITEMS_WORKSPACE_ID && !shared.has(workspace.id));
+  private async privateCopyLocation(cache: CatalogCache, node: CatalogNode, raw: WorkspaceOverview): Promise<{ workspaceId: string; folderId: string | null }> {
+    const shared = this.sharedPlaces(cache);
     const location = cache.location(node, raw);
-    if (personal.some(workspace => workspace.id === location.workspaceId)) {
+    if (!shared.has(location.workspaceId) && raw.workspaces.some(workspace => workspace.id === location.workspaceId)) {
       const folder = location.folderId && !shared.has(location.folderId)
         ? raw.folders.find(item => item.id === location.folderId && item.workspaceId === location.workspaceId)
         : undefined;
       return { workspaceId: location.workspaceId, folderId: folder?.id ?? null };
     }
-    return personal[0] ? { workspaceId: personal[0].id, folderId: null } : {};
+    return this.local.personalFilePlace(shared);
+  }
+  private sharedPlaces(cache: CatalogCache): Set<string> {
+    const shared = new Set([SHARED_ITEMS_WORKSPACE_ID]);
+    for (const node of Object.values(cache.data.nodes)) {
+      if (node.kind !== "document") shared.add(cache.navigationId(node));
+    }
+    for (const operation of Object.values(cache.data.operations)) {
+      if (operation.complete) continue;
+      if (operation.source.kind === "workspace") shared.add(operation.source.workspaceId);
+      if (operation.source.kind === "folder") shared.add(operation.source.folderId);
+    }
+    return shared;
   }
   private assertHierarchyMutable(...ids: string[]): void {
     for (const op of Object.values(this.cache?.data.operations ?? {})) {
@@ -823,6 +838,7 @@ export class DesktopSharedCatalog {
       for (const move of Object.values(cache.data.moves)) await this.resumeMove(cache, move);
       const overview = await this.rawOverview();
       for (const operation of Object.values(cache.data.operations)) if (!operation.complete) await this.resumeShare(cache, operation, overview);
+      // Replay recorded catalog operations. A local ledger placement alone does not authorize a transfer.
     });
   }
   private rejectVirtual(...ids: (string | null | undefined)[]): void {
