@@ -12,7 +12,7 @@ const localTarget = z.discriminatedUnion("kind", [
 ]);
 const sharedTarget = z.object({ kind: z.enum(["workspace", "folder", "document"]), catalogNodeId: z.string().uuid(), sharedDocumentId: z.string().uuid().optional() });
 const role = z.enum(["admin", "editor", "viewer"]);
-export function registerCatalogIpc(catalog: DesktopSharedCatalog, local: LocalSigmaDocStore): void {
+export function registerCatalogIpc(catalog: DesktopSharedCatalog, local: LocalSigmaDocStore, documentChanged: (fileId: string) => void): void {
   const handle = (name: string, run: (...args: unknown[]) => unknown) => ipcMain.handle(`shared-catalog:${name}`, (event, ...args: unknown[]) => {
     if (event.senderFrame !== event.sender.mainFrame) throw new Error("MAIN_FRAME_REQUIRED");
     return run(...args);
@@ -31,7 +31,12 @@ export function registerCatalogIpc(catalog: DesktopSharedCatalog, local: LocalSi
   handle("invite", (target, value) => catalog.invite(sharedTarget.parse(target) as SharedTargetRef, role.parse(value)));
   handle("change-member", (target, userId, value) => catalog.changeMember(sharedTarget.parse(target) as SharedTargetRef, z.string().uuid().parse(userId), role.nullable().parse(value)));
   handle("revoke-invitation", (target, hash) => catalog.revokeInvitation(sharedTarget.parse(target) as SharedTargetRef, z.string().regex(/^[a-f0-9]{64}$/).parse(hash)));
-  handle("end", (target, action) => catalog.end(sharedTarget.parse(target) as SharedTargetRef, z.enum(["stop", "delete", "leave"]).parse(action)));
+  handle("end", async (target, action) => {
+    const retained = await catalog.end(sharedTarget.parse(target) as SharedTargetRef, z.enum(["stop", "delete", "leave"]).parse(action));
+    // An open editor still shows the shared version (its sharing state, image references and revision):
+    // let it reread the private one. Earlier change events of this file were held back by its session.
+    if (retained) documentChanged(retained);
+  });
   handle("rename-document", async (workspaceId, fileId, name) => {
     const workspace = id.parse(workspaceId), file = id.parse(fileId), title = z.string().trim().min(1).max(240).parse(name);
     const result = await catalog.renameDocument(workspace, file, title);

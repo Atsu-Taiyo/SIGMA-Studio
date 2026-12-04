@@ -1005,7 +1005,8 @@ export class LocalSigmaDocStore {
     });
   }
 
-  async createFileFromDocument(payload: CreateFileFromDocumentPayload): Promise<LocalWorkspaceFileCreateResult> {
+  /** `identity.fileId` keeps the id of a material that so far existed only in the shared catalog. Main-only: IPC passes the payload alone. */
+  async createFileFromDocument(payload: CreateFileFromDocumentPayload, identity: { fileId?: string } = {}): Promise<LocalWorkspaceFileCreateResult> {
     const createManaged = this.rawLibraryContext.getStore() ? undefined : this.libraryAuthority?.createFileFromDocument;
     if (createManaged) {
       // With no place given (an import, a new material with nothing open before it) the material goes to
@@ -1042,7 +1043,7 @@ export class LocalSigmaDocStore {
       const title = availableDocumentTitle(requestedTitle, library.files, { workspaceId: workspace.id, folderId });
       if (title !== requestedTitle) normalized.metadata = { ...normalized.metadata, title };
       const file: LocalFileRecord = {
-        fileId: createId("file"),
+        fileId: identity.fileId ?? createId("file"),
         workspaceId: workspace.id,
         folderId,
         docId: normalized.docId,
