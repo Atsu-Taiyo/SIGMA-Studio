@@ -206,8 +206,8 @@ importers:
         specifier: ^3.10.1
         version: 3.10.2
       lucide-react:
-        specifier: ^1.82.0
-        version: 1.82.0(@types/react@19.3.0)(react@19.3.0)
+        specifier: ^1.84.0
+        version: 1.84.0(@types/react@19.3.0)(react@19.3.0)
       next:
         specifier: ^16.4.6
         version: 16.4.6(@babel/core@7.29.13)(@playwright/test@1.65.1)(@types/node@26.6.11)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -3829,8 +3829,8 @@ packages:
     resolution: {integrity: sha512-Jo6dJ04CmSjuznwJSS3pUeWmd/H0ffTlkXXgwZi+eq1UCmqQwCh+eLsYOYCwY991i2Fah4h1BEMCx4qThGbsiA==}
     engines: {node: '>=10'}
 
-  lucide-react@1.82.0:
-    resolution: {integrity: sha512-6jSApJxVZnyOGO5q7ygxiaVmzt87OtkfzpU5aD14ph32W78hBtmwEkVj2ehGyhfEynSM6TEEnFhPq24QhSOz6g==}
+  lucide-react@1.84.0:
+    resolution: {integrity: sha512-kTIK/SVxMHW/d7hpjgleufRON3s6iWOvv7w9C8AeGQDYM4tDyWp58xltDHzlh7+x2uydNevrr7FgiAv0/dynLA==}
     peerDependencies:
       '@types/react': '*'
       react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
@@ -8912,7 +8912,7 @@ snapshots:
     dependencies:
       yallist: 4.0.0
 
-  lucide-react@1.82.0(@types/react@19.3.0)(react@19.3.0):
+  lucide-react@1.84.0(@types/react@19.3.0)(react@19.3.0):
     dependencies:
       react: 19.3.0
     optionalDependencies:
