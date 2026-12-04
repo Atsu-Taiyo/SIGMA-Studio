@@ -35,7 +35,7 @@
     "@napi-rs/canvas": "^1.2.1",
     "electron-updater": "^6.8.11",
     "fast-xml-parser": "^5.12.1",
-    "fs-native-extensions": "1.5.5",
+    "fs-native-extensions": "1.6.0",
     "i18next": "^27.2.7",
     "jsdom": "^31.0.1",
     "katex": "^0.19.1",
