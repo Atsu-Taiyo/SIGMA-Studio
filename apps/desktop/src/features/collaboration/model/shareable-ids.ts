@@ -1,3 +1,4 @@
+import { followChart, separateInsertedIds } from "./inserted-ids";
 import { isObject, type ObjectValue, type Value } from "./value";
 
 export interface ShareableIdRepair {
@@ -23,8 +24,8 @@ const RICH_CONTENT_KEYS = new Set(["content", "blocks", "children", "label"]);
  *   表の中の段落や数式が別の図形と同じ番号を持つこともある。後から現れた方を、持ち主の図形の ID を頭に
  *   付けて振り直す。表の列・行は、その表のセル・罫線・連動するグラフの参照も合わせる。
  *
- * 本文のブロックと図形そのものの ID は変えない。図形の中でも、参照のたどり方が分からないもの (グラフの
- * 曲線など) は変えず、重なりが残れば共有は今までどおり始まらない。
+ * グラフの曲線や立体の部品の重なりは、共有中の挿入と同じ処理 (`separateInsertedIds`) で分ける。
+ * 本文のブロックと図形そのものの ID は変えず、重なりが残れば共有は今までどおり始まらない。
  *
  * 新しい ID は元の値だけから決まる。main が共有を始める時と、その間に画面で起きた編集を送る時とで、
  * 同じ教材から同じ結果になる。
@@ -34,7 +35,11 @@ export function repairIdsForSharing(source: ObjectValue): ShareableIdRepair {
   const document = structuredClone(source);
   const references = rekeyExtensionReferences(document);
   const renamedIds = renameIdsInsideShapes(document);
-  return { document, references, renamedIds };
+  // What is left inside figures: the curves of two graphs, the parts of two 3D figures.
+  const separated = separateInsertedIds({}, document, () => false, new Map());
+  const known = countIds(document);
+  const separatedIds = separated === document ? 0 : [...countIds(separated).keys()].filter((id) => !known.has(id)).length;
+  return { document: separated, references, renamedIds: renamedIds + separatedIds };
 }
 
 function walk(value: Value, visit: (object: ObjectValue) => void): void {
@@ -181,19 +186,4 @@ function renameIdsInsideShapes(document: ObjectValue): number {
 
 function isTableSpec(value: ObjectValue): boolean {
   return Array.isArray(value.columns) && Array.isArray(value.rows) && Array.isArray(value.cells);
-}
-
-/** A linked chart keys its series and their colours on the table's row and column IDs. */
-function followChart(chart: ObjectValue, trackIds: Map<string, string>): void {
-  if (isObject(chart.spec) && isObject(chart.spec.seriesColors)) {
-    chart.spec.seriesColors = Object.fromEntries(Object.entries(chart.spec.seriesColors).map(([key, color]) => {
-      // A pie slice is keyed `<trackId>:<label>`.
-      const separator = key.indexOf(":");
-      const prefix = separator > 0 ? trackIds.get(key.slice(0, separator)) : undefined;
-      return [trackIds.get(key) ?? (prefix ? `${prefix}${key.slice(separator)}` : key), color];
-    }));
-  }
-  for (const series of isObject(chart.dataSnapshot) ? objects(chart.dataSnapshot.series) : []) {
-    if (typeof series.id === "string") series.id = trackIds.get(series.id) ?? series.id;
-  }
 }

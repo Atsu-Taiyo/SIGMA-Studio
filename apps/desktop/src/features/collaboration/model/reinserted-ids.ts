@@ -14,8 +14,8 @@ import { isObject, type ObjectValue, type Value } from "./value";
  * document, and the editing surface stayed apart from it (MISS R26).
  *
  * A replica therefore renames, in its own change, every entity the change adds under a deleted id
- * (`reassignDeletedEntityIds`) before the change reaches the shared document. This file is the
- * replica's side only; the shared document's own rule is unchanged.
+ * (`reassignDeletedEntityIds`) before the change reaches the shared document. The shared
+ * document does the same for a writer that has not (`separateInsertedIds`), such as the server applying an AI proposal.
  */
 
 /** Whether the shared document has recorded this entity id as deleted. */
@@ -131,7 +131,7 @@ function collectEntityIds(value: Value, result = new Map<string, ObjectValue>())
 }
 
 /** What a person wrote: never an id, even when it happens to spell one. */
-const PROSE_KEYS: ReadonlySet<string> = new Set(["text", "tex"]);
+const PROSE_KEYS: ReadonlySet<string> = new Set(["text", "tex", "label", "labelTex", "name", "expr"]);
 
 /**
  * Replaces the ids wherever they appear as a whole string value or as a key: the entity's own `id`

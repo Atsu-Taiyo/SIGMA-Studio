@@ -12,6 +12,7 @@ import {
   type ObjectValue,
   type Value,
 } from "./value";
+import { separateInsertedIds } from "./inserted-ids";
 import { MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES } from "./protocol";
 import {
   recordCommentPositions,
@@ -120,14 +121,15 @@ export class SharedDocument {
   /** Compare to the caller's observed projection, so unobserved remote attributes survive. */
   change(
     before: ObjectValue,
-    after: ObjectValue,
+    written: ObjectValue,
     origin: unknown = LOCAL_ORIGIN,
   ): void {
-    assertJsonValue(after);
+    assertJsonValue(written);
+    const oldIds = collectIds(before);
+    const after = separateInsertedIds(before, written, (id) => this.deleted.get(id) === true, oldIds);
     assertUniqueIds(after);
     if (after.docId !== before.docId || after.version !== before.version)
       throw new Error("DOCUMENT_IDENTITY_CHANGED");
-    const oldIds = collectIds(before);
     const nextIds = collectIds(after);
     this.doc.transact(() => {
       for (const id of oldIds.keys())
