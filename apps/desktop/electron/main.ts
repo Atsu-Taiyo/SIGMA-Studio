@@ -1823,7 +1823,7 @@ app.whenReady().then(async () => {
   protocol.handle("sigma-doc-storage", request => collaborationSessions.assetResponse(request.url));
   protocol.handle("sigma-collaboration-profile", request => profileProtocolResponse(request.url, collaborationSessions.profiles));
   registerCollaborationIpc(collaborationSessions, sharedCatalog);
-  registerCatalogIpc(sharedCatalog, localSigmaDocStore);
+  registerCatalogIpc(sharedCatalog, localSigmaDocStore, fileId => broadcastLocalStoreChange({ type: "document", fileId, change: "changed", timestamp: Date.now() }));
   ipcMain.handle("share-link:pending", event => {
     if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error("MAIN_FRAME_REQUIRED");
     return shareLinkQueue.peek();

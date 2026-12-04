@@ -136,6 +136,8 @@ class FakeServer {
       this.creates.set(input.operationId, result);
       return result;
     }
+    const ending = /^\/catalog\/nodes\/([^/]+)\/stop$/.exec(route);
+    if (ending) { this.revision++; this.nodes.delete(ending[1]); return { ok: true }; }
     const target = this.document(route);
     const document = target && this.documents.get(target.id);
     if (!target || !document) throw new CollaborationHttpError("NOT_FOUND", 404);
@@ -484,4 +486,47 @@ it.each([true, false])("keeps local copies outside shared workspaces (existing p
   expect(listed.overview.files.map(file => file.fileId)).not.toContain(copy.fileId);
   const all = await app.local.listFiles();
   expect(all.find(file => file.fileId === copy.fileId)?.sharing).toBeUndefined();
+});
+
+/** An app whose first workspace I share whole. */
+async function launchSharingMyWorkspace() {
+  const { directory, server } = await fixture();
+  const setup = await launch(directory, server);
+  const workspaceId = (await setup.local.withLocalLibrary(() => setup.local.getLocalLibrarySnapshot())).workspaces[0].id;
+  const catalogDirectory = setup.sessions.directory;
+  await setup.close();
+  const root = server.addNode({ id: randomUUID() as CatalogNodeId, kind: "workspace", parentId: null, ownerId: ACTOR, name: "共同のワークスペース", sharedDocumentId: null, state: "active", role: "owner", capabilities: capabilities({ stopRootShare: true, deleteRootShare: true }) });
+  const cache = await CatalogCache.open(catalogDirectory, ACTOR);
+  cache.data.mappings[root.id] = { nodeId: root.id, local: { kind: "workspace", workspaceId }, workspaceId, bodyCached: false };
+  await cache.save();
+  return { directory, server, root, workspaceId, app: await launch(directory, server) };
+}
+
+// MISS R28: a material made inside a workspace I share exists only in the catalog and its session (no row
+// in this PC's library). Stopping its share removed it from my own list as well.
+it("keeps a material made in my shared workspace on this PC when I stop sharing it", async () => {
+  const { directory, server, workspaceId, app } = await launchSharingMyWorkspace();
+  const created = await app.local.createFileFromDocument({ document: imageDocument("作りかけの教材", IMAGE_SOURCE), workspaceId });
+  expect(created.file.sharing?.target.kind).toBe("document");
+  // A member's edit this PC has not received yet.
+  const remote = server.documents.get(created.file.sharing!.target.sharedDocumentId!)!.shared!;
+  const edited = JSON.parse(JSON.stringify(remote.project())) as SigmaDocument;
+  (edited.content[0] as { children: { type: string; text: string }[] }).children = [{ type: "text", text: "参加者の編集" }];
+  remote.change(JSON.parse(JSON.stringify(remote.project())) as ObjectValue, edited as unknown as ObjectValue);
+
+  await app.catalog.end(created.file.sharing!.target, "stop");
+  await app.catalog.refresh({ force: true });
+
+  const kept = (await app.local.listFiles()).filter((file) => file.title === "作りかけの教材");
+  expect(kept).toHaveLength(1);
+  expect(kept[0].sharing).toBeUndefined();
+  // Open tabs keep working: same id, now a private material outside the workspace I share.
+  expect(kept[0].fileId).toBe(created.file.fileId);
+  expect(kept[0].workspaceId).not.toBe(workspaceId);
+  const document = (await app.local.loadDocument(kept[0].fileId))!;
+  expect(paragraphText(document)).toBe("参加者の編集");
+  expect(imageSources(document)).toEqual([IMAGE_SOURCE]);
+  await app.close();
+  const restarted = await launch(directory, server);
+  expect((await restarted.local.listFiles()).filter((file) => file.title === "作りかけの教材")).toHaveLength(1);
 });

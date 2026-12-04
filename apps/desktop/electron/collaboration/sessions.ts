@@ -660,9 +660,17 @@ export class CollaborationSessions {
       return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, replace(child)]));
     };
     const document = parseSigmaDocument(replace(this.project(fileId)!));
+    const listed = await this.local.withLocalLibrary(() => this.local.listFiles());
+    // Only a material without a row needs a place (asking for one may create a personal workspace).
+    const place = listed.some(file => file.fileId === fileId) ? {} : await this.local.privateFilePlace();
     await this.local.withLocalLibrary(async () => {
       const file = (await this.local.listFiles()).find(file => file.fileId === fileId);
-      if (!file) throw new Error("LOCAL_SOURCE_MISSING");
+      if (!file) {
+        // A material made inside a shared place has no row in this PC's library. Give it one under the
+        // same id, outside the places I share, or it disappears together with its share (MISS R28).
+        await this.local.createFileFromDocument({ ...place, document }, { fileId });
+        return;
+      }
       const saved = await this.local.saveDocument(fileId, document, { expectedRevision: file.revision });
       if (!saved.ok) throw new Error(saved.error ?? "LOCAL_SAVE_FAILED");
     });
@@ -683,6 +691,8 @@ export class CollaborationSessions {
     session.stopped = true;
     session.socket?.close();
     this.sessions.delete(fileId);
+    // An open editor still holds the ended session and would stay read-only: let it drop the session.
+    this.emit({ type: "reset", fileId });
   }
   actorId(): string | null { return this.auth?.user()?.id ?? null; }
   bindings(): { fileId: string; sharedDocumentId: string; actorId: string; docId?: string }[] {
