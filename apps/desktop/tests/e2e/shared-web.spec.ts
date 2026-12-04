@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { WebSocketServer, type WebSocket } from "ws";
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
+import { DEFAULT_SERIF_BODY_FONT_FAMILY, type SigmaDocument } from "../../src/features/document";
 import { createBlankDocument } from "../../src/lib/blank-document";
 import { SharedDocument } from "../../src/features/collaboration/model/shared-document";
 import { fromBase64, toBase64 } from "../../src/features/collaboration/model/protocol";
@@ -47,7 +48,10 @@ test.beforeAll(async () => {
   site = `http://127.0.0.1:${port}`;
   document = new SharedDocument();
   const initial = createBlankDocument("共有の検証教材");
-  initial.content = [{ type: "paragraph", id: "shared_paragraph", children: [{ type: "text", text: "Original shared text" }] }];
+  initial.content = [
+    { type: "paragraph", id: "shared_paragraph", children: [{ type: "text", text: "Original shared text" }] },
+    { type: "paragraph", id: "shared_empty_font", children: [] },
+  ];
   initial.pageLayout!.overlay = { overlaySnapshot: { version: 1, shapes: [{ id: "shared-image", type: "image", x: 100, y: 100, rotation: 0, props: { assetId: "shared-asset", w: 40, h: 40 } }],
     assets: { "shared-asset": { id: "shared-asset", type: "image", props: { src: `sigma-doc-storage://${assetId}`, w: 1, h: 1, name: "fixture.png", mimeType: "image/png", isAnimated: false, fileSize: image.length } } } } };
   document.initialize(JSON.parse(JSON.stringify(initial)) as ObjectValue, { sharedDocumentId: id, epoch: 1 });
@@ -201,4 +205,23 @@ test("Web viewer permissions keep the shared document read-only", async ({ page 
     await expect(page.locator('.page-flow [data-sigma-doc-id="shared_paragraph"]').first()).toBeVisible();
     await expect(page.locator('.page-flow [contenteditable="true"]')).toHaveCount(0);
   } finally { role = "owner"; }
+});
+
+test("Web uses the last chosen font from browser storage after a reload", async ({ page }) => {
+  await page.goto(site);
+  await page.evaluate((font) => {
+    window.localStorage.setItem("sigma-studio:default-font", "last-chosen");
+    window.localStorage.setItem("sigma-studio:recent-fonts", JSON.stringify([font]));
+  }, DEFAULT_SERIF_BODY_FONT_FAMILY);
+  await page.reload();
+  await page.getByRole("button", { name: "Googleでログイン" }).click();
+  await page.getByRole("button", { name: "共有の検証教材", exact: true }).click();
+  const emptyLine = page.locator('.page-flow [data-sigma-doc-id="shared_empty_font"]').first();
+  await emptyLine.click();
+  const text = "Text in the remembered font";
+  await page.keyboard.insertText(text);
+  await expect.poll(() => (document.project() as unknown as SigmaDocument).content
+    .find((block) => block.id === "shared_empty_font")).toMatchObject({
+    children: [{ type: "text", text, fontFamily: DEFAULT_SERIF_BODY_FONT_FAMILY }],
+  });
 });
