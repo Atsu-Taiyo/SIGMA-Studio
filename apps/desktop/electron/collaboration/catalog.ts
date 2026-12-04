@@ -409,17 +409,28 @@ export class DesktopSharedCatalog {
   async revokeInvitation(target: SharedTargetRef, tokenHash: string): Promise<void> {
     await this.mutate(async cache => { this.requireTarget(target, cache); await this.sessions.request("/catalog/invitations/revoke", { tokenHash }); });
   }
-  async end(target: SharedTargetRef, action: "stop" | "delete" | "leave"): Promise<void> {
-    await this.mutate(async cache => {
+  /** Returns the material that went on as a private one on this PC, if any. */
+  async end(target: SharedTargetRef, action: "stop" | "delete" | "leave"): Promise<string | null> {
+    return this.mutate(async cache => {
       const node = this.requireTarget(target, cache);
+      const local = cache.data.mappings[node.id]?.local;
+      const retained = action === "stop" && node.ownerId === cache.data.actorId && node.sharedDocumentId && local?.kind === "document" ? local.fileId : null;
+      if (retained) {
+        // The server refuses this document once its share stops, so fetch what the copy kept on this PC
+        // needs first: the members' latest edits and the images (a missing one leaves the share as it is).
+        await this.sessions.open(retained, node.sharedDocumentId!);
+        await this.sessions.flush(retained).catch(() => {});
+        await this.sessions.export(retained, node.sharedDocumentId!);
+        this.checkAccount(cache);
+      }
       await this.sessions.request(`/catalog/nodes/${target.catalogNodeId}/${action === "leave" ? "leave" : "stop"}`, { delete: action === "delete" });
       this.checkAccount(cache);
-      const mapping = cache.data.mappings[node.id];
-      if (action === "stop" && node.ownerId === cache.data.actorId && node.kind === "document" && mapping?.local.kind === "document" && mapping.workspaceId) {
-        await this.sessions.retainLocal(mapping.local.fileId);
+      if (retained) {
+        await this.sessions.retainLocal(retained);
         delete cache.data.mappings[node.id];
         await cache.save();
       }
+      return retained;
     });
   }
   close(): void { ++this.visibilityGeneration; this.visible = false; if (this.timer) clearTimeout(this.timer); ++this.generation; }
