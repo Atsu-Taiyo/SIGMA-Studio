@@ -19,7 +19,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # An app ahead of the sharing server has its edits and AI approvals refused (MISS.md R21).
+  sharing-server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Require the sharing server to run this commit's document rules
+        run: node scripts/check-collaboration-server.mjs
+        env:
+          SIGMA_COLLABORATION_URL: ${{ secrets.SIGMA_COLLABORATION_URL }}
+
   release:
+    needs: sharing-server
     strategy:
       fail-fast: false
       matrix:
