@@ -37,6 +37,18 @@ jobs:
           console.log("All mandatory CI jobs succeeded.");
           NODE
 
+  # Announces drift early; release.yml is what stops it. Forks have no secret, so they are skipped.
+  sharing-server:
+    name: Sharing server drift (warning only)
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: node scripts/check-collaboration-server.mjs --warn
+        env:
+          SIGMA_COLLABORATION_URL: ${{ secrets.SIGMA_COLLABORATION_URL }}
+
   desktop:
     name: Desktop build and checks
     runs-on: ubuntu-latest
