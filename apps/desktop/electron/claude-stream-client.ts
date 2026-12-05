@@ -12,6 +12,7 @@ import { buildCliChildEnv, getProcessPathEnv } from "./cli-child-env";
 import { SIGMA_DOC_MCP_SERVER_NAME } from "./sigma-studio-mcp-launch";
 
 import { resolveBareBinNames, resolveCliBinForSpawn, spawnCliProcess, type CliChildProcess } from "./cli-spawn";
+import type { CliUpdateTarget } from "./cli-update";
 
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import type { AiSubagentPolicy } from "@/lib/ai/subagent-settings";
@@ -257,6 +258,8 @@ export class ClaudeStreamClient extends EventEmitter {
   // (前回 turn の sessionId) を渡し直すことで `--resume` により行う。dispose() は
   // アプリ終了時などに残っている全プロセスを止められるよう、生存中のプロセスを追跡する。
   private readonly activeProcs = new Set<CliChildProcess>();
+  // CLI を更新しているあいだは turn を起動しない (入れ替え途中の bin を起動させない)。
+  private cliUpdating = false;
   // runId -> cancel handle for the in-flight spawned turn, so ai-edit:cancel
   // (main.ts's activeAiEditRuns registry) can kill this specific turn's
   // process without touching any other concurrent turn. Populated at the top
@@ -300,6 +303,31 @@ export class ClaudeStreamClient extends EventEmitter {
     this.availableCache = null;
     this.lastError = null;
     this.dispose();
+    this.emit("statusChanged");
+  }
+
+  /** `claude update` に使う bin と環境。CLI が見つからなければ null。 */
+  async getCliUpdateTarget(): Promise<CliUpdateTarget | null> {
+    if (!(await this.isClaudeAvailable())) {
+      return null;
+    }
+    return { bin: this.getClaudeBinForSpawn(), env: buildClaudeChildEnv() };
+  }
+
+  isRunning(): boolean {
+    return this.activeProcs.size > 0;
+  }
+
+  beginCliUpdate(): void {
+    this.cliUpdating = true;
+  }
+
+  /** 更新のあとは見つけ直す (更新で bin の置き場所が変わる CLI もある)。 */
+  endCliUpdate(): void {
+    this.cliUpdating = false;
+    this.resolvedClaudeBin = null;
+    this.availableCache = null;
+    this.lastError = null;
     this.emit("statusChanged");
   }
 
@@ -411,6 +439,9 @@ export class ClaudeStreamClient extends EventEmitter {
   }
 
   async runTurn(params: ClaudeRunTurnParams): Promise<ClaudeTurnResult> {
+    if (this.cliUpdating) {
+      throw new Error(te("electron.cli.updatingCli"));
+    }
     const available = await this.isClaudeAvailable();
     if (!available) {
       throw new Error(this.lastError ?? te("electron.claudeClient.commandNotFound"));

@@ -17,6 +17,7 @@ import type { Translate } from "@/lib/i18n";
 import { setAppLocale, useAppLocale, useT } from "@/lib/i18n/react";
 
 import { DefaultFontSetting, type DefaultFontSettingModel } from "./DefaultFontSetting";
+import { ProviderCliUpdate } from "./ProviderCliUpdate";
 import { useSettingsEntryFocus } from "./settings-entry-focus";
 import { useEditorHost } from "./editor-shell/editor-host";
 import type { DesktopAppInfo, DesktopClaudeStatus, DesktopCodexStatus, DesktopGeminiStatus, DesktopUpdateState } from "@/types/desktop";
@@ -894,6 +895,14 @@ function DesktopSettingsBody({
                   </Button>
                 </Inline>
               )}
+              <ProviderCliUpdate
+                id="desktop-settings-codex-version"
+                name="Codex CLI"
+                provider="codex"
+                available={codexStatus.available}
+                binPath={codexStatus.codexBin}
+                disabled={codexBusy}
+              />
               <Disclosure label={t("provider.pathDetailsCodex")} summary={t("provider.pathSummary")} defaultOpen={codexStatus.available === false}>
                 {renderCliPathField({
                   id: "desktop-settings-codex-bin",
@@ -933,6 +942,14 @@ function DesktopSettingsBody({
               <p className="desktop-settings-help">
                 {t("provider.claudeHelp")}
               </p>
+              <ProviderCliUpdate
+                id="desktop-settings-claude-version"
+                name="Claude Code"
+                provider="claude"
+                available={claudeStatus.available}
+                binPath={claudeStatus.claudeBin}
+                disabled={claudeBusy}
+              />
               <Disclosure label={t("provider.pathDetailsClaude")} summary={t("provider.pathSummary")} defaultOpen={claudeStatus.available === false}>
                 {renderCliPathField({
                   id: "desktop-settings-claude-bin",
@@ -972,6 +989,14 @@ function DesktopSettingsBody({
               <p className="desktop-settings-help">
                 {t("provider.geminiHelpBefore")}<code>agy</code>{t("provider.geminiHelpAfter")}
               </p>
+              <ProviderCliUpdate
+                id="desktop-settings-gemini-version"
+                name="Antigravity CLI"
+                provider="gemini"
+                available={geminiStatus.available}
+                binPath={geminiStatus.geminiBin}
+                disabled={geminiBusy}
+              />
               <Disclosure label={t("provider.pathDetailsGemini")} summary={t("provider.pathSummary")} defaultOpen={geminiStatus.available === false}>
                 {renderCliPathField({
                   id: "desktop-settings-gemini-bin",

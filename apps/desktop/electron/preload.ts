@@ -245,6 +245,12 @@ const desktopAPI = {
     openInstallPage(): Promise<unknown> {
       return ipcRenderer.invoke("codex:open-install-page");
     },
+    getVersion(): Promise<unknown> {
+      return ipcRenderer.invoke("codex:get-version");
+    },
+    updateCli(): Promise<unknown> {
+      return ipcRenderer.invoke("codex:update");
+    },
     logout(): Promise<{ ok: boolean }> {
       return ipcRenderer.invoke("codex:logout");
     },
@@ -306,6 +312,12 @@ const desktopAPI = {
     openInstallPage(): Promise<unknown> {
       return ipcRenderer.invoke("claude:open-install-page");
     },
+    getVersion(): Promise<unknown> {
+      return ipcRenderer.invoke("claude:get-version");
+    },
+    updateCli(): Promise<unknown> {
+      return ipcRenderer.invoke("claude:update");
+    },
     onStatusChange(handler: () => void): () => void {
       const listener = () => handler();
       ipcRenderer.on("claude:status-changed", listener);
@@ -328,6 +340,12 @@ const desktopAPI = {
     },
     openInstallPage(): Promise<unknown> {
       return ipcRenderer.invoke("gemini:open-install-page");
+    },
+    getVersion(): Promise<unknown> {
+      return ipcRenderer.invoke("gemini:get-version");
+    },
+    updateCli(): Promise<unknown> {
+      return ipcRenderer.invoke("gemini:update");
     },
     onStatusChange(handler: () => void): () => void {
       const listener = () => handler();
