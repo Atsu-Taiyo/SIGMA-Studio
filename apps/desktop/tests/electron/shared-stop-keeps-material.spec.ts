@@ -28,17 +28,18 @@ const capabilities: SharedCapabilities = {
  * removed it from my own list too. The real main, preload, catalog, sessions and journals run against a
  * loopback sharing server: the open material stays, keeps taking edits as a private one, and survives a restart.
  */
-test("keeps an open material on this PC after its share is stopped", async ({}, testInfo) => {
+test("keeps a renamed shared material on this PC after its share is stopped", async ({}, testInfo) => {
   test.setTimeout(120_000);
   const root = path.resolve(__dirname, "../..");
   const profile = await mkdtemp(path.join(tmpdir(), "sigma-shared-stop-"));
   const directory = path.join(profile, "collaboration-v1");
   const actorId = randomUUID();
   let revision = 3;
+  let renameRequests = 0;
   const base = { ownerId: actorId, createdBy: actorId, role: "owner" as const, titleVersion: 1, revision, capabilities, state: "active" as const };
   const home: CatalogNode = { ...base, id: randomUUID() as CatalogNodeId, kind: "workspace", parentId: null, name: "共同のワークスペース", sharedDocumentId: null, isShareRoot: true };
   const sharedDocumentId = randomUUID() as SharedDocumentId;
-  const material: CatalogNode = { ...base, id: randomUUID() as CatalogNodeId, kind: "document", parentId: home.id, name: "停止する教材", sharedDocumentId, isShareRoot: false };
+  const material: CatalogNode = { ...base, id: randomUUID() as CatalogNodeId, kind: "document", parentId: home.id, name: "共有カタログの教材", sharedDocumentId, isShareRoot: false };
   const nodes = new Map<string, CatalogNode>([[home.id, home], [material.id, material]]);
   const shared = new SharedDocument();
   const pageLayout = getDefaultPageLayout();
@@ -56,6 +57,12 @@ test("keeps an open material on this PC after its share is stopped", async ({}, 
     const url = request.url ?? "";
     if (url === "/catalog/capabilities") return json({ hierarchySharingEnabled: true, canStartDocumentShare: true, documentShareSource: "entitlement", canStartHierarchyShare: true, hierarchyShareSource: "entitlement" });
     if (url === "/catalog/delta") return json({ revision, nodes: [...nodes.values()], tombstones: (body.knownIds as string[] ?? []).filter((id) => !nodes.has(id)).map((id) => ({ id, deleted: true, revision })) });
+    if (url === `/catalog/nodes/${material.id}/rename`) {
+      renameRequests++;
+      const previous = nodes.get(material.id)!;
+      nodes.set(material.id, { ...previous, name: body.name, titleVersion: previous.titleVersion + 1, revision: ++revision });
+      return json({ ok: true });
+    }
     if (url === `/catalog/nodes/${material.id}/stop`) { nodes.delete(material.id); revision++; return json({ ok: true }); }
     // A stopped document refuses everything, as the real server does.
     if (!url.startsWith(`/documents/${sharedDocumentId}/`) || !nodes.has(material.id)) return json({ error: "DOCUMENT_UNAVAILABLE" }, 403);
@@ -124,10 +131,27 @@ test("keeps an open material on this PC after its share is stopped", async ({}, 
     const body = () => page.locator('.text-flow-editor [data-sigma-doc-id="p_body"]').first();
     await expect(body()).toContainText("共有中の本文", { timeout: 60_000 });
 
+    const titleInput = page.getByRole("textbox", { name: "教材タイトル" });
+    await titleInput.focus();
+    await titleInput.blur();
+    await titleInput.fill("名前を変えた教材");
+    await titleInput.blur();
+    await expect.poll(() => nodes.get(material.id)?.name).toBe("名前を変えた教材");
+    await expect.poll(async () => (await page.evaluate(() => window.desktopAPI!.storage.listFiles()))
+      .find((file) => file.fileId === fileId)?.title).toBe("名前を変えた教材");
+    expect(renameRequests).toBe(1);
+
+    await app!.close(); app = undefined;
+    page = await launch();
+    await expect(body()).toContainText("共有中の本文", { timeout: 60_000 });
+    await expect(page.getByRole("textbox", { name: "教材タイトル" })).toHaveValue("名前を変えた教材");
+    expect((await page.evaluate(() => window.desktopAPI!.storage.listFiles()))
+      .find((file) => file.fileId === fileId)?.title).toBe("名前を変えた教材");
+
     await page.evaluate((target) => window.desktopAPI!.sharedCatalog!.end(target, "stop"), { kind: "document" as const, catalogNodeId: material.id, sharedDocumentId });
 
     const listed = (await page.evaluate(() => window.desktopAPI!.storage.listFiles())).find((file) => file.fileId === fileId);
-    expect(listed?.title).toBe("停止する教材");
+    expect(listed?.title).toBe("名前を変えた教材");
     expect(listed?.sharing).toBeUndefined();
     expect(listed?.workspaceId).not.toBe(workspaceId);
     await expect(body()).toContainText("共有中の本文");
