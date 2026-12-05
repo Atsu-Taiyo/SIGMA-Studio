@@ -3473,6 +3473,11 @@
   background: var(--text-primary);
 }
 
+/* A long reason wraps beside the icon; it must not squeeze the icon to a dot. */
+.print-status-toast > svg {
+  flex: none;
+}
+
 .print-status-toast-message {
   flex: 1 1 auto;
   min-width: 0;

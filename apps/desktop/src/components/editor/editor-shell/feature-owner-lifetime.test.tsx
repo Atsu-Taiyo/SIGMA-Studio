@@ -95,6 +95,25 @@ describe("print/export owner", () => {
     expect(f.exportPdf).not.toHaveBeenCalled();
     expect(current.exportedPdfPath).toBeNull();
     expect(current.pdfExporting).toBe(false);
+    // #549: the preview drawer covers the status badge, so the drawer is given the reason itself.
+    expect(current.pdfExportError).toBeTruthy();
+  });
+  it("gives the preview the reason an export produced no file, and clears it on the next attempt", async () => {
+    const f = fixture(async () => ({ ok: true }));
+    f.exportPdf.mockRejectedValueOnce(new Error("Error invoking remote method 'file:export-pdf': Error: PDFプレビューが更新されたため、書き出しを中止しました。もう一度お試しください。"));
+    await act(async () => current.exportPdf());
+    expect(current.pdfExportError).toBe("PDFプレビューが更新されたため、書き出しを中止しました。もう一度お試しください。");
+    expect(current.exportedPdfPath).toBeNull(); expect(current.pdfExporting).toBe(false);
+    await act(async () => current.exportPdf());
+    expect(current.pdfExportError).toBeNull(); expect(current.exportedPdfPath).toBe("/output.pdf");
+  });
+  it("gives the preview the reason when the save before the export fails", async () => {
+    const f = fixture(async () => ({ ok: false, error: "保存できませんでした" }));
+    await act(async () => current.exportPdf());
+    expect(f.exportPdf).not.toHaveBeenCalled();
+    expect(current.pdfExportError).toBe("保存できませんでした");
+    act(() => current.dismissPdfExportError());
+    expect(current.pdfExportError).toBeNull();
   });
 });
 
