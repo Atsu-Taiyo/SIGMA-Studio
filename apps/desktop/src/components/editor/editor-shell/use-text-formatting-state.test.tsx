@@ -14,6 +14,7 @@ vi.mock("@/lib/desktop-bridge", () => ({ getDesktopBridge: () => getBridge() }))
 function Harness() { const next = useTextFormattingState(); useLayoutEffect(() => { state = next; }); return null; }
 beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  window.localStorage.clear();
   root = createRoot(document.createElement("div"));
 });
 afterEach(() => { act(() => root.unmount()); vi.clearAllMocks(); });
@@ -62,6 +63,22 @@ describe("preferred font state", () => {
     expect(state.preferredFontFamily).toBe("Osaka");
     act(() => state.startDocumentFont(null));
     expect(state.preferredFontFamily).toBe("Osaka");
+  });
+
+  it("restores the latest Web toolbar choice when the last-used mode is reloaded", async () => {
+    getBridge.mockReturnValue(null);
+    await act(async () => root.render(<Harness />));
+    await act(() => saveDefaultFontFamily(null));
+    act(() => state.saveEditorFontFamilyPreference(DEFAULT_SERIF_BODY_FONT_FAMILY));
+    act(() => state.saveEditorFontFamilyPreference("monospace"));
+
+    act(() => root.unmount());
+    root = createRoot(document.createElement("div"));
+    await act(async () => root.render(<Harness />));
+
+    expect(state.defaultFontFamily).toBeNull();
+    expect(state.recentFontFamilies.slice(0, 2)).toEqual(["monospace", DEFAULT_SERIF_BODY_FONT_FAMILY]);
+    expect(state.preferredFontFamily).toBe("monospace");
   });
 
   it("starts new documents in the TeX font while the setting is untouched", async () => {
