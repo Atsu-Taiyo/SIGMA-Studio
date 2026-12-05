@@ -109,3 +109,15 @@ R29. **共有教材へ挿入するものの ID は、書き込む側が揃えて
 2026-12-04 調査 (「教材挿入しようとするとできない」): 共有の文書モデルは `id` を持つ値をすべて 1 つの実体として扱い、消した ID には二度と書かない。AI の表はどれも `ai_table_col_1` から始まり、立体のひな形は `parameter_s` を持つので、共有教材では 2 つ目の表・グラフ・立体の承認が `400 INVALID_REQUEST` (`DUPLICATE_ID`) で断られた。立体のコピー・貼り付けも同じ理由で失敗した。AI が前に消した段落・問題・図形と同じ ID を付けると、サーバーは承認に成功と答え、中身だけを黙って捨てた。画面側の付け替え (R26) はサーバーの承認を通らない。
 規則: 変更で加わる値の ID が重なるか、消した ID なら、`separateInsertedIds` が新しい ID にし、図形の中の参照も合わせる。元からある値の ID は変えない。承認の更新はサーバーが作るので、サーバーの写しを同期・配備してから効く (R21)。
 検証: `src/features/collaboration/model/inserted-ids.test.ts` (2 つ目の挿入・消してから同じものを挿入・立体の貼り付け・表から作ったグラフ・AI のグラフが 2 つある教材の共有開始)。
+
+R30. **画面を覆う面の中で始めた操作の失敗は、その面の中に理由を出す。面の下にある状態表示だけに書かない。**
+2026-12-05 #549 (Windows 11・0.546.1「PDF保存を選ぶとすぐに終了してPDFファイルができていない。メッセージは何もない」): PDFプレビューのドロワーは画面全体を覆う。PDF保存の失敗 (書き出し前の保存の失敗・プレビューの更新による中止・画像やフォントの未読込・保存先への書き込み失敗) は、理由をエディタ右上の状態表示にだけ書いていたので、ドロワーの下に隠れ、利用者には「何も起きずに終わる」としか見えなかった。理由が見えないので、報告からも原因を絞れなかった。文言も `Error invoking remote method 'file:export-pdf': Error: ENOENT…` や `PDF_IMAGE_UNAVAILABLE` のままだった。単独の印刷ページ (`app/print/page.tsx`) には失敗の通知があり、ドロワーだけに無かった。
+規則: (1) ドロワー・ダイアログの中のボタンで始めた操作は、成功だけでなく失敗もその面に出す (`use-document-print-controller.ts` の `pdfExportError` → `PdfExportErrorToast`。再試行つき)。(2) main が返す失敗は利用者が読む文にする: IPC の呼び出し名は `ipcFailureReason` で外し、errno と内部コードは main で文にする (`electron.file.pdfWriteFailed`・`electron.pdf.imageUnavailable`)。(3) 「失敗が見えるか」は、状態の文字列ではなく、その通知が自分の位置で最前面にあること (`elementFromPoint`) で確かめる。
+検証: `tests/electron/pdf-export-failure-notice.spec.ts` (書き込みを断られた保存の理由がプレビューの上に出て、再試行で保存できる)、`electron/ipc/file.test.ts` (ロックされたファイル・読めない画像の文言)、`feature-owner-lifetime.test.tsx` (保存の失敗・書き出しの失敗の理由がドロワーへ渡り、次の試行で消える)。
+原因: 失敗そのものの原因は R31。
+
+R31. **OS のダイアログを差し替えたテストは、ダイアログが閉じてウィンドウにフォーカスが戻る経路を通らない。フォーカスで読み直す一覧は、変わったときだけ画面へ反映する。**
+2026-12-06 #549 の原因 (Windows。追加フォントか、フォントを配る拡張機能が入っている PC で、PDF保存が毎回失敗): Windows の保存ダイアログは別ウィンドウなので、閉じると元のウィンドウに `focus` が届く。`useCustomFonts` は `focus` のたびに追加フォントの一覧を読み直し、**同じ一覧でも** `<style id="sigma-custom-font-faces">` の文字列を書き直していた。書き直すと `@font-face` が作り直されてフォントが読み直され、`document.fonts` の `loading` で `PagedRenderSurface` が確定済みのプレビューを「準備中」へ戻す (0.537〜)。保存ダイアログを閉じた直後にそれが起きるので、書き出しは毎回 `layoutNotReady` で止まった。その理由も、スクリプト内の同期的な throw だったので Electron の「Script failed to execute…」に置き換わっていた。macOS の保存シートはウィンドウのフォーカスを奪わない (実アプリで確認) ので、Mac では起きない。CI も手元の再現も `dialog.showSaveDialog` を差し替えていたので、`focus` は一度も届かず、Windows の CI も通っていた。
+規則: (1) フォーカス・可視化・オンライン復帰で読み直すものは、結果が前と同じなら DOM も state も触らない。`<style>` の文字列は同じ値の代入でも資源を作り直す (`applyCustomFontFaces` は文字列が変わったときだけ書く。まだ一覧を読んでいない呼び出し元は空で上書きしない)。(2) OS のダイアログを差し替えるテストは、差し替えの中で元のウィンドウへ `blur` と `focus` を送る。送らないテストは、Windows の利用者が必ず通る経路を通っていない。(3) `executeJavaScript` に渡すスクリプトは `async` にする。同期的な throw は理由が main へ届かない。
+検証: `tests/electron/pdf-export-save-dialog-focus.spec.ts` (追加フォントのある教材で、保存ダイアログからフォーカスが戻っても同じ revision のまま保存できる。開いている間にプレビューが変わったら、その理由が出て再試行で保存できる。どちらも修正前のビルドで落ちることを確認)、`use-custom-fonts.test.tsx` (同じ一覧では書き直さない・2つ目の呼び出し元が空で上書きしない・増減したら作り直す)。Windows と macOS の CI (`pdf-parity`) でも走らせる。
+残っていること: Windows の実機では確かめていない (Windows の保存ダイアログが `focus` を返すことは OS の挙動からの推定)。報告者の PC に追加フォントか拡張機能のフォントがあることも未確認。

@@ -147,8 +147,21 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
     }
     const outputFilePath = ensurePdfFilePath(result.filePath);
     const profile = new PdfExportProfile();
-    const pdf = await renderPdfOutputSession(sender, outputSession, deps.resolveSessionImage);
-    await profile.measure("file-write", () => fs.writeFile(outputFilePath, pdf));
+    // Each failure reaches the preview as the sentence the user reads (#549): an internal code or a
+    // bare errno there says nothing about what to do next.
+    const pdf = await renderPdfOutputSession(sender, outputSession, deps.resolveSessionImage).catch((error: unknown) => {
+      if (error instanceof Error && error.message.includes("PDF_IMAGE_UNAVAILABLE")) {
+        throw new Error(te("electron.pdf.imageUnavailable"));
+      }
+      throw error;
+    });
+    try {
+      await profile.measure("file-write", () => fs.writeFile(outputFilePath, pdf));
+    } catch (error) {
+      // On Windows a PDF open in a viewer is locked (EBUSY / EPERM), and a protected folder refuses the write.
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      throw new Error(te("electron.file.pdfWriteFailed", { code: typeof code === "string" && code ? code : "UNKNOWN" }));
+    }
     profile.finish(outputSession.pageCount, true);
     return { filePath: outputFilePath, pageCount: outputSession.pageCount };
   }

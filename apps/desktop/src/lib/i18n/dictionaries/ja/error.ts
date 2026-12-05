@@ -194,6 +194,7 @@ export const error = {
       pdfRevisionInvalid: "PDFプレビューのrevisionが不正です。",
       pdfPageCountInvalid: "PDFプレビューのページ数が不正です。",
       pdfPageSizeInvalid: "PDFプレビューの用紙サイズが不正です。",
+      pdfWriteFailed: "PDFを保存先に書き込めませんでした（{{code}}）。同じ名前のPDFをほかのアプリで開いている場合は閉じるか、別の名前や場所を選んで、もう一度お試しください。",
       exportPdf: "PDFを書き出し",
       openSigmaDoc: "SigmaDocファイルを開く",
       importDocument: "教材ファイルをインポート",
@@ -248,6 +249,7 @@ export const error = {
       pageCountMismatch: "PDFのページ数がプレビューと一致しません（予定 {{expected}}、実際 {{actual}}）。",
       pageSizeMismatch: "PDFの{{page}}ページ目の用紙サイズがプレビューと一致しません。",
       fontsNotReady: "フォントの読み込みが終わらないため、PDFの書き出しを中止しました。もう一度お試しください。",
+      imageUnavailable: "教材の画像を読み込めなかったため、PDFの書き出しを中止しました。画像が表示されているか確認して、もう一度お試しください。",
     },
     preview: {
       documentLoadFailed: "教材を読み込めませんでした。",

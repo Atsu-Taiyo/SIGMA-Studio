@@ -5,6 +5,7 @@ import { type PagedRenderStateSnapshot } from "@/components/print/paged-render/P
 import { type SigmaDocument } from "@/features/document";
 import { getAppRouteHref } from "@/lib/app-navigation";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
+import { ipcFailureReason } from "@/lib/ipc-failure-reason";
 import { resolveDocumentTitle } from "@/lib/document-title";
 import { useState } from "react";
 import { tEditor } from "./editor-translations";
@@ -31,6 +32,9 @@ export function useDocumentPrintController({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [pdfExporting, setPdfExporting] = useState(false);
   const [exportedPdfPath, setExportedPdfPath] = useState<string | null>(null);
+  // The reason the last export from the preview drawer produced no file. The status badge is under
+  // the drawer, so the drawer shows this itself (#549).
+  const [pdfExportError, setPdfExportError] = useState<string | null>(null);
   const [printPreviewRenderState, setPrintPreviewRenderState] = useState<PagedRenderStateSnapshot>({
     state: "pending",
     surfaceId: "",
@@ -46,9 +50,16 @@ export function useDocumentPrintController({
     return true;
   };
 
+  const failExport = (message: string) => {
+    setSaveState("error");
+    setStatusMessage(message);
+    setPdfExportError(message);
+  };
+
   const openPrintPreview = () => {
     if (reportUnavailableDocument()) return;
     flushOverlayChanges();
+    setPdfExportError(null);
     setPreviewOpen(true);
   };
 
@@ -80,7 +91,12 @@ export function useDocumentPrintController({
     const alive = captureLifetime();
     const fileId = getActiveFileId();
     const isCurrent = () => alive() && getActiveFileId() === fileId;
-    if (!isCurrent() || reportUnavailableDocument()) return;
+    if (!isCurrent()) return;
+    setPdfExportError(null);
+    if (reportUnavailableDocument()) {
+      setPdfExportError(tEditor("status.openFailedWithReason"));
+      return;
+    }
     setPdfExporting(true);
     if (isEmbedded) {
       await printEmbeddedPreview();
@@ -99,16 +115,19 @@ export function useDocumentPrintController({
     try {
       if (printPreviewRenderState.state !== "ready") {
         setStatusMessage(tEditor("status.pdfPreviewNotReady"));
+        setPdfExportError(tEditor("status.pdfPreviewNotReady"));
         return;
       }
       setSaveState("saving");
       setStatusMessage(tEditor("status.pdfExporting"));
       const saveResult = await saveCurrentDocumentRecord();
       if (!isCurrent()) return;
-      if (reportUnavailableDocument(saveResult.skippedReason)) return;
+      if (reportUnavailableDocument(saveResult.skippedReason)) {
+        setPdfExportError(tEditor("status.openFailedWithReason"));
+        return;
+      }
       if (!saveResult.ok) {
-        setSaveState("error");
-        setStatusMessage(saveResult.error ?? tEditor("status.saveFailed"));
+        failExport(saveResult.error ?? tEditor("status.saveFailed"));
         return;
       }
 
@@ -131,8 +150,7 @@ export function useDocumentPrintController({
       }
     } catch (error) {
       if (!isCurrent()) return;
-      setSaveState("error");
-      setStatusMessage(error instanceof Error ? error.message : tEditor("status.pdfExportFailed"));
+      failExport(ipcFailureReason(error) || tEditor("status.pdfExportFailed"));
     } finally {
       if (alive()) setPdfExporting(false);
     }
@@ -149,6 +167,7 @@ export function useDocumentPrintController({
     }
 
     if (isDesktopApp) {
+      setPdfExportError(null);
       setPreviewOpen(true);
       setStatusMessage(tEditor("status.pdfPreviewOpened"));
       return;
@@ -163,5 +182,5 @@ export function useDocumentPrintController({
     );
   };
 
-  return { previewOpen, setPreviewOpen, pdfExporting, exportedPdfPath, setExportedPdfPath, printPreviewRenderState, setPrintPreviewRenderState, openPrintPreview, exportPdf, openPrintWindow };
+  return { previewOpen, setPreviewOpen, pdfExporting, exportedPdfPath, setExportedPdfPath, pdfExportError, dismissPdfExportError: () => setPdfExportError(null), printPreviewRenderState, setPrintPreviewRenderState, openPrintPreview, exportPdf, openPrintWindow };
 }

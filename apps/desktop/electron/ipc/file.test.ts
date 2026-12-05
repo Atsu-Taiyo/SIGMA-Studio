@@ -231,6 +231,33 @@ describe("file:export-pdf", () => {
     expect(mocks.writeFile).not.toHaveBeenCalled();
   });
 
+  // #549: the reason reaches the preview as a sentence, not as an errno or an internal code.
+  it("says the PDF could not be written when the chosen file is locked or refused", async () => {
+    mocks.showSaveDialog.mockResolvedValue({ canceled: false, filePath: "C:\\Users\\test\\Documents\\教材.pdf" });
+    mocks.printToPDF.mockResolvedValue(await createPdf(1, B5.pageWidthMm, B5.pageHeightMm));
+    mocks.writeFile.mockRejectedValueOnce(Object.assign(new Error("EBUSY: resource busy or locked, open 'C:\\Users\\test\\Documents\\教材.pdf'"), { code: "EBUSY" }));
+    registerFileIpc({ getMainWindow: () => null });
+
+    await expect(mocks.handlers.get("file:export-pdf")!({ sender }, B5)).rejects.toThrow(
+      "PDFを保存先に書き込めませんでした（EBUSY）。同じ名前のPDFをほかのアプリで開いている場合は閉じるか、別の名前や場所を選んで、もう一度お試しください。",
+    );
+    expect(mocks.hiddenClose).toHaveBeenCalled();
+  });
+
+  it("says an image could not be loaded instead of the internal code", async () => {
+    mocks.showSaveDialog.mockResolvedValue({ canceled: false, filePath: "/Users/test/Downloads/教材.pdf" });
+    mocks.executeJavaScript.mockImplementation(async (script: string) => script.includes("pdfCaptureMode")
+      ? { ...B5, pageIndex: 0, documentHtml: '<html><body><img src="sigma-doc-storage://asset_1"></body></html>' }
+      : B5);
+    registerFileIpc({ getMainWindow: () => null, resolveSessionImage: async () => { throw new Error("PDF_IMAGE_UNAVAILABLE"); } });
+
+    await expect(mocks.handlers.get("file:export-pdf")!({ sender }, B5)).rejects.toThrow(
+      "教材の画像を読み込めなかったため、PDFの書き出しを中止しました。画像が表示されているか確認して、もう一度お試しください。",
+    );
+    expect(mocks.printToPDF).not.toHaveBeenCalled();
+    expect(mocks.writeFile).not.toHaveBeenCalled();
+  });
+
   it("fails closed when the preview revision changes during export", async () => {
     const pagePdf = await createPdf(1, B5.pageWidthMm, B5.pageHeightMm);
     mocks.showSaveDialog.mockResolvedValue({ canceled: false, filePath: "/Users/test/Downloads/教材.pdf" });

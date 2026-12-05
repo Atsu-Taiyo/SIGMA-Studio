@@ -220,8 +220,10 @@ function closeHiddenPdfWindow(window: BrowserWindow | null): void {
 function buildReadSessionScript(surfaceId: string): string {
   const sessionNotFound = te("electron.pdf.sessionNotFound");
   const layoutNotReady = te("electron.pdf.layoutNotReady");
+  // async: a synchronous throw reaches the main process as Electron's generic "Script failed to
+  // execute", so the reason below would never be the one the user reads. A rejection keeps it.
   return `
-    (() => {
+    (async () => {
       const surfaceId = ${JSON.stringify(surfaceId)};
       const surface = Array.from(document.querySelectorAll(".paged-surface"))
         .find((element) => element.getAttribute("data-paged-surface-id") === surfaceId);
@@ -252,8 +254,9 @@ function buildCapturePageScript(
   const pageStructureMismatch = te("electron.pdf.pageStructureMismatch");
   const pageCss = buildHiddenPageCss(expectation);
 
+  // async for the same reason as the session read: its throws must arrive with their message.
   return `
-    (() => {
+    (async () => {
       const pdfCaptureMode = "detached-snapshot";
       const timings = [];
       const profiling = ${process.env.SIGMA_STUDIO_PDF_PROFILE === "1"};

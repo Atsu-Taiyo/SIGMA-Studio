@@ -1,5 +1,6 @@
 "use client";
 
+import { PdfExportErrorToast } from "@/components/print/PdfExportErrorToast";
 import { PrintPreviewToolbar,resolveDrawerExportUnavailableReason,shouldOfferExternalPrintWindow } from "@/components/print/PrintPreviewToolbar";
 import { PagedRenderSurface } from "@/components/print/paged-render/PagedRenderSurface";
 import { type SigmaDocument } from "@/features/document";
@@ -12,6 +13,8 @@ interface EditorPrintPreviewProps {
   document: SigmaDocument;
   renderState: { state: ComponentProps<typeof PrintPreviewToolbar>["renderState"]; pageCount: number };
   pdfExporting: boolean;
+  exportError: string | null;
+  onDismissExportError: () => void;
   isDesktopApp: boolean;
   isEmbedded: boolean;
   onRenderStateChange: ComponentProps<typeof PagedRenderSurface>["onRenderStateChange"];
@@ -20,7 +23,7 @@ interface EditorPrintPreviewProps {
   onClose: () => void;
   tE: Translate<"editor">;
 }
-export function EditorPrintPreview({ previewOpen, document, renderState, pdfExporting, isDesktopApp, isEmbedded, onRenderStateChange, onExport, onOpenExternal, onClose, tE }: EditorPrintPreviewProps) {
+export function EditorPrintPreview({ previewOpen, document, renderState, pdfExporting, exportError, onDismissExportError, isDesktopApp, isEmbedded, onRenderStateChange, onExport, onOpenExternal, onClose, tE }: EditorPrintPreviewProps) {
   return <>
       {previewOpen && (
         <div className="preview-drawer" role="dialog" aria-modal="true" aria-label={tE("aria.pdfPreview")}>
@@ -46,6 +49,14 @@ export function EditorPrintPreview({ previewOpen, document, renderState, pdfExpo
               onRenderStateChange={onRenderStateChange}
             />
           </div>
+          {exportError && !pdfExporting && (
+            <PdfExportErrorToast
+              message={exportError}
+              retryDisabled={renderState.state !== "ready"}
+              onRetry={onExport}
+              onClose={onDismissExportError}
+            />
+          )}
         </div>
       )}
 
