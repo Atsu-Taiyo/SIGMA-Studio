@@ -3953,6 +3953,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     switchAwayFromDeletedFile,
   ]);
 
+  const titleEditRef = useRef<{ fileId: string; title: string } | null>(null);
   const updateMetadata = (metadata: SigmaDocument["metadata"]) => {
     commitDocumentChange((current) => ({
       ...current,
@@ -3961,19 +3962,40 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     }));
   };
 
+  const updateDocumentTitle = (title: string) => {
+    titleEditRef.current = { fileId: activeFileIdRef.current, title };
+    updateMetadata({ ...documentRef.current.metadata, title });
+  };
+
   const commitDocumentTitle = async () => {
     const fileId = activeFileIdRef.current;
     const current = documentRef.current;
     const file = documentMetadatas.find((item) => item.fileId === fileId);
+    const edit = titleEditRef.current;
+    titleEditRef.current = null;
+    let catalogTitle: string | undefined;
     if (file && current.metadata.title !== file.title && isDocumentTitleExplicit(current.metadata.title)) {
       const title = availableDocumentTitle(current.metadata.title, documentMetadatas, { ...file, excludeFileId: fileId });
       if (title !== current.metadata.title) updateMetadata({ ...current.metadata, title });
+      // A blur without a title edit must not copy a stale document title over a catalog rename.
+      if (file.sharing?.capabilities.rename && edit?.fileId === fileId && edit.title === current.metadata.title) {
+        catalogTitle = title;
+      }
     }
     // Renaming is a completed user action. Persist it, including any in-flight
     // autosave, before a workspace refresh can display the previous ledger title.
-    if (workspaceReady && await saveCurrentDocumentBeforeReplacement()) {
-      await refreshDocumentMetadatas();
+    if (!workspaceReady || !(await saveCurrentDocumentBeforeReplacement())) return;
+    const storage = getDesktopBridge()?.storage;
+    if (file && catalogTitle !== undefined && storage?.renameDocument) {
+      // The shared catalog owns names shown in the library and inactive tabs.
+      try {
+        const result = await storage.renameDocument(file.workspaceId, file.fileId, catalogTitle);
+        if (result.state !== "ready") throw new Error("CATALOG_RENAME_FAILED");
+      } catch {
+        if (activeFileIdRef.current === fileId) setStatusMessage(tWorkspace("error.renameMaterialFailed"));
+      }
     }
+    await refreshDocumentMetadatas();
   };
 
   const updatePageLayoutAndMetadata = (pageLayout: PageLayout, metadata: SigmaDocument["metadata"]) => {
@@ -4934,7 +4956,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       setTexCommandReferenceOpen, setTexEnvironmentSettingsOpen, setTitleInputFocused,
       settingsMenuButtonRef, showRichTitle,
       showTitleUpdateButton, titleInputValue, titleRichNodes, workspaceTabsRow,
-      titleUpdateButtonDisabled, toggleCommentsPanel, uiLayoutPreference, updateMetadata,
+      titleUpdateButtonDisabled, toggleCommentsPanel, uiLayoutPreference, updateDocumentTitle,
       updateUiLayoutPreference, versionHistoryOpen,
     },
     ribbon: {
