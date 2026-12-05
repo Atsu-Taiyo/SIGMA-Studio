@@ -2,6 +2,14 @@ import { ipcMain } from "./trusted-ipc";
 import { dialog, shell, type BrowserWindow, type OpenDialogOptions } from "electron";
 
 import { assertUsableCliBinPath } from "./cli-spawn";
+import {
+  cliUpdateFailure,
+  readCliVersion,
+  runCliUpdate,
+  type CliUpdateResult,
+  type CliUpdateTarget,
+  type CliUpdater,
+} from "./cli-update";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 
 const te = createCurrentLocaleTranslator("error");
@@ -126,4 +134,65 @@ export function registerCliBinIpc<TStatus>(options: RegisterCliBinIpcOptions<TSt
       };
     }
   });
+}
+
+export interface RegisterCliUpdateIpcOptions {
+  /** IPC channel prefix, e.g. "claude" -> "claude:update". */
+  prefix: string;
+  updater: CliUpdater;
+  /** 更新のあと、開いている画面に状態を読み直させる。 */
+  broadcastStatusChange?: () => void;
+  /** テストで差し替える。既定は実際に CLI を起動する。 */
+  readVersion?: (target: CliUpdateTarget) => Promise<string | null>;
+  runUpdate?: (target: CliUpdateTarget) => Promise<CliUpdateResult>;
+}
+
+/**
+ * `<prefix>:get-version` と `<prefix>:update`。どちらもレンダラから引数を受け取らない
+ * (渡されても読まない)。起動するのは各クライアントが見つけた bin と、`cli-update.ts` が固定した
+ * 引数だけ。
+ */
+export function registerCliUpdateIpc(options: RegisterCliUpdateIpcOptions): void {
+  const { prefix, updater } = options;
+  const readVersion = options.readVersion ?? ((target: CliUpdateTarget) => readCliVersion(target));
+  const runUpdate = options.runUpdate ?? ((target: CliUpdateTarget) => runCliUpdate(target));
+  // 二重に押されても CLI の更新は 1 本だけ走らせ、あとから来た呼び出しにも同じ結果を返す。
+  let inFlight: Promise<CliUpdateResult> | null = null;
+
+  ipcMain.handle(`${prefix}:get-version`, async () => {
+    const target = await updater.getUpdateTarget();
+    return target ? await readVersion(target) : null;
+  });
+
+  ipcMain.handle(`${prefix}:update`, () => {
+    inFlight ??= performUpdate().finally(() => {
+      inFlight = null;
+    });
+    return inFlight;
+  });
+
+  async function performUpdate(): Promise<CliUpdateResult> {
+    if (updater.isBusy()) {
+      return cliUpdateFailure(te("electron.cli.updateBusy"));
+    }
+    const target = await updater.getUpdateTarget();
+    if (!target) {
+      return cliUpdateFailure(te("electron.cli.updateNotFound"));
+    }
+    // 見つけるまでの待ちのあいだに AI が始まっていたら、入れ替えずに断る。
+    if (updater.isBusy()) {
+      return cliUpdateFailure(te("electron.cli.updateBusy"));
+    }
+    updater.beginUpdate();
+    try {
+      return await runUpdate(target);
+    } catch (error) {
+      return cliUpdateFailure(
+        te("electron.cli.updateLaunchFailed", { detail: error instanceof Error ? error.message : String(error) }),
+      );
+    } finally {
+      updater.endUpdate();
+      options.broadcastStatusChange?.();
+    }
+  }
 }

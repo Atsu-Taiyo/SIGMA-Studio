@@ -170,6 +170,12 @@ export const error = {
       claudeInstallPageFailed: "Claude Codeの導入ページを開けませんでした。",
       selectAntigravity: "Antigravity CLIを選択",
       antigravityInstallPageFailed: "Antigravity CLIの導入ページを開けませんでした。",
+      updateBusy: "AIの実行中はCLIを更新できません。実行が終わってからもう一度お試しください。",
+      updateNotFound: "CLIが見つからないため更新できません。",
+      updateLaunchFailed: "CLIの更新を開始できませんでした: {{detail}}",
+      updateTimedOut: "CLIの更新が時間内に終わりませんでした。ターミナルから更新してください。",
+      updateFailed: "CLIの更新に失敗しました（終了コード {{code}}）。",
+      updatingCli: "CLIを更新しています。更新が終わってからもう一度実行してください。",
     },
     inputSource: {
       unsupported: "このOSでは英数入力への自動切り替えに対応していません。",

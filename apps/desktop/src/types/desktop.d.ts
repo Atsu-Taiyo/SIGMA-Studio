@@ -390,7 +390,25 @@ export type DesktopCodexLoginResult =
       error: string;
     };
 
-export interface DesktopCodexAPI {
+/** アプリの中から AI の CLI を更新した結果 (`electron/cli-update.ts`)。 */
+export interface DesktopCliUpdateResult {
+  ok: boolean;
+  previousVersion: string | null;
+  currentVersion: string | null;
+  updated: boolean;
+  output: string;
+  error: string | null;
+}
+
+/** AI の CLI の版の表示と更新。どの CLI も同じ形。 */
+export interface DesktopCliUpdateAPI {
+  /** いまの版。CLI が見つからない・読めないときは null。 */
+  getVersion?(): Promise<string | null>;
+  /** CLI 自身の `update` を走らせる。AI の実行中は断る。 */
+  updateCli?(): Promise<DesktopCliUpdateResult>;
+}
+
+export interface DesktopCodexAPI extends DesktopCliUpdateAPI {
   getStatus(): Promise<DesktopCodexStatus>;
   listModels?(): Promise<DesktopAiModelCatalog>;
   setBin(path: string | null): Promise<DesktopCodexStatus>;
@@ -413,7 +431,7 @@ export interface DesktopClaudeStatus {
   error: string | null;
 }
 
-export interface DesktopClaudeAPI {
+export interface DesktopClaudeAPI extends DesktopCliUpdateAPI {
   getStatus(): Promise<DesktopClaudeStatus>;
   listModels?(): Promise<DesktopAiModelCatalog>;
   setBin(path: string | null): Promise<DesktopClaudeStatus>;
@@ -456,7 +474,7 @@ export interface DesktopSigmaAiAPI {
   getStatus(): Promise<DesktopSigmaAiStatus>;
 }
 
-export interface DesktopGeminiAPI {
+export interface DesktopGeminiAPI extends DesktopCliUpdateAPI {
   getStatus(): Promise<DesktopGeminiStatus>;
   listModels?(): Promise<DesktopAiModelCatalog>;
   setBin(path: string | null): Promise<DesktopGeminiStatus>;

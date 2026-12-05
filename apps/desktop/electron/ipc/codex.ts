@@ -4,7 +4,7 @@ import path from "node:path";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 
 import type { ClaudeStreamClient } from "../claude-stream-client";
-import { registerCliBinIpc } from "../cli-bin-ipc";
+import { registerCliBinIpc, registerCliUpdateIpc } from "../cli-bin-ipc";
 import { assertUsableCliBinPath } from "../cli-spawn";
 import type { CodexAppServerClient } from "../codex-app-server-client";
 import { writeDesktopSettings } from "../desktop-settings";
@@ -201,6 +201,38 @@ export function registerCodexIpc(deps: RegisterCodexIpcDeps): void {
     getMainWindow,
     broadcastStatusChange: broadcastGeminiStatusChange,
     mapStatus: (status) => ({ ...status, account: null }),
+  });
+
+  // CLI の版の表示と、アプリの中からの更新 (`<prefix>:get-version` / `<prefix>:update`)。
+  registerCliUpdateIpc({
+    prefix: "codex",
+    updater: {
+      getUpdateTarget: () => codexAppServerClient.getCliUpdateTarget(),
+      isBusy: () => codexAppServerClient.isRunning(),
+      beginUpdate: () => codexAppServerClient.beginCliUpdate(),
+      endUpdate: () => codexAppServerClient.endCliUpdate(),
+    },
+  });
+  registerCliUpdateIpc({
+    prefix: "claude",
+    updater: {
+      getUpdateTarget: () => claudeStreamClient.getCliUpdateTarget(),
+      isBusy: () => claudeStreamClient.isRunning(),
+      beginUpdate: () => claudeStreamClient.beginCliUpdate(),
+      endUpdate: () => claudeStreamClient.endCliUpdate(),
+    },
+  });
+  // Antigravity は編集用とスキル下書き用の 2 つのクライアントが同じ CLI を起動する。
+  const antigravityClients = [geminiHeadlessClient, deps.geminiSkillDraftClient];
+  registerCliUpdateIpc({
+    prefix: "gemini",
+    updater: {
+      getUpdateTarget: () => geminiHeadlessClient.getCliUpdateTarget(),
+      isBusy: () => antigravityClients.some((client) => client.isRunning()),
+      beginUpdate: () => antigravityClients.forEach((client) => client.beginCliUpdate()),
+      endUpdate: () => antigravityClients.forEach((client) => client.endCliUpdate()),
+    },
+    broadcastStatusChange: broadcastGeminiStatusChange,
   });
 
   // 内蔵AI (SIGMA AI)。CLI のパス設定もログインも無いので、状態を返すだけ。
