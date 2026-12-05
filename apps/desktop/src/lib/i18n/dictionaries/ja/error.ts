@@ -170,6 +170,12 @@ export const error = {
       claudeInstallPageFailed: "Claude Codeの導入ページを開けませんでした。",
       selectAntigravity: "Antigravity CLIを選択",
       antigravityInstallPageFailed: "Antigravity CLIの導入ページを開けませんでした。",
+      updateBusy: "AIの実行中はCLIを更新できません。実行が終わってからもう一度お試しください。",
+      updateNotFound: "CLIが見つからないため更新できません。",
+      updateLaunchFailed: "CLIの更新を開始できませんでした: {{detail}}",
+      updateTimedOut: "CLIの更新が時間内に終わりませんでした。ターミナルから更新してください。",
+      updateFailed: "CLIの更新に失敗しました（終了コード {{code}}）。",
+      updatingCli: "CLIを更新しています。更新が終わってからもう一度実行してください。",
     },
     inputSource: {
       unsupported: "このOSでは英数入力への自動切り替えに対応していません。",
@@ -194,6 +200,7 @@ export const error = {
       pdfRevisionInvalid: "PDFプレビューのrevisionが不正です。",
       pdfPageCountInvalid: "PDFプレビューのページ数が不正です。",
       pdfPageSizeInvalid: "PDFプレビューの用紙サイズが不正です。",
+      pdfWriteFailed: "PDFを保存先に書き込めませんでした（{{code}}）。同じ名前のPDFをほかのアプリで開いている場合は閉じるか、別の名前や場所を選んで、もう一度お試しください。",
       exportPdf: "PDFを書き出し",
       openSigmaDoc: "SigmaDocファイルを開く",
       importDocument: "教材ファイルをインポート",
@@ -248,6 +255,7 @@ export const error = {
       pageCountMismatch: "PDFのページ数がプレビューと一致しません（予定 {{expected}}、実際 {{actual}}）。",
       pageSizeMismatch: "PDFの{{page}}ページ目の用紙サイズがプレビューと一致しません。",
       fontsNotReady: "フォントの読み込みが終わらないため、PDFの書き出しを中止しました。もう一度お試しください。",
+      imageUnavailable: "教材の画像を読み込めなかったため、PDFの書き出しを中止しました。画像が表示されているか確認して、もう一度お試しください。",
     },
     preview: {
       documentLoadFailed: "教材を読み込めませんでした。",

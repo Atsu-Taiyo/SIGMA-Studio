@@ -25,7 +25,7 @@ export function useCustomFonts(): {
     const local = getLocalFontBridge();
     if (local) {
       void local.list().then(result => {
-        if (revision === loadRevision.current && result.ok) { setCustomFonts(result.fonts); setSystemFonts(result.systemFonts); }
+        if (revision === loadRevision.current && result.ok) { applyCustomFontFaces(result.fonts); setCustomFonts(result.fonts); setSystemFonts(result.systemFonts); }
       }).catch(error => console.warn("Failed to load local fonts", error));
       return;
     }
@@ -37,6 +37,7 @@ export function useCustomFonts(): {
     bridge.fonts.list()
       .then((result) => {
         if (revision === loadRevision.current && result.ok) {
+          applyCustomFontFaces(result.fonts);
           setCustomFonts(result.fonts);
         }
       })
@@ -73,23 +74,30 @@ export function useCustomFonts(): {
     };
   }, [reloadCustomFonts]);
 
-  useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
-    const styleId = "sigma-custom-font-faces";
-    let styleElement = window.document.getElementById(styleId) as HTMLStyleElement | null;
-    if (!styleElement) {
-      styleElement = window.document.createElement("style");
-      styleElement.id = styleId;
-      window.document.head.appendChild(styleElement);
-    }
-    styleElement.textContent = customFonts.map((font) => (
-      `@font-face{font-family:${font.cssFamily};src:url("${font.url}") format("${fontFormatForUrl(font.url)}");font-display:swap;}`
-    )).join("\n");
-  }, [customFonts]);
-
   return { customFonts, systemFonts, reloadCustomFonts, browserFontAccess, requestSystemFonts };
+}
+
+/**
+ * The window's one set of added-font faces, shared by every caller of the hook.
+ *
+ * Replacing the text re-creates every face, and a face then loads again. The list is re-read each
+ * time the window regains focus, which is also what closing the PDF save dialog does: an unchanged
+ * list must leave the faces alone, or that reload sends the settled preview back to "preparing"
+ * and the export that the dialog belongs to stops (#549). For the same reason a caller that has
+ * not read the list yet writes nothing: it does not know the list is empty.
+ */
+function applyCustomFontFaces(fonts: readonly DesktopCustomFont[]): void {
+  const styleId = "sigma-custom-font-faces";
+  const css = fonts.map((font) => (
+    `@font-face{font-family:${font.cssFamily};src:url("${font.url}") format("${fontFormatForUrl(font.url)}");font-display:swap;}`
+  )).join("\n");
+  let styleElement = window.document.getElementById(styleId) as HTMLStyleElement | null;
+  if (!styleElement) {
+    styleElement = window.document.createElement("style");
+    styleElement.id = styleId;
+    window.document.head.appendChild(styleElement);
+  }
+  if (styleElement.textContent !== css) styleElement.textContent = css;
 }
 
 function fontFormatForUrl(url: string): string {

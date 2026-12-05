@@ -6,6 +6,7 @@ import readline from "node:readline";
 import { buildCliChildEnv, getProcessPathEnv } from "./cli-child-env";
 
 import { resolveBareBinNames, resolveCliBinForSpawn, spawnCliProcess, type CliChildProcess } from "./cli-spawn";
+import type { CliUpdateTarget } from "./cli-update";
 
 import { SIGMA_DOC_MCP_SERVER_NAME } from "./sigma-studio-mcp-launch";
 import {
@@ -355,6 +356,8 @@ export class CodexAppServerClient extends EventEmitter {
   private readonly queuedTurnNotificationTimers = new Map<string, NodeJS.Timeout>();
   private readonly queuedServerRequests = new Map<string, JsonRpcServerRequest[]>();
   private readonly queuedServerRequestTimers = new Map<string, NodeJS.Timeout>();
+  // CLI を更新しているあいだは app-server を起動しない (入れ替え途中の bin を起動させない)。
+  private cliUpdating = false;
 
   constructor(options: CodexAppServerClientOptions) {
     super();
@@ -476,6 +479,40 @@ export class CodexAppServerClient extends EventEmitter {
       this.configRestartPending = false;
       this.dispose();
     }
+  }
+
+  /**
+   * `codex update` に使う bin と環境。CLI が見つからなければ null。
+   *
+   * 環境は turn 用と違い CODEX_HOME をアプリ専用の場所へ向けない。スタンドアロン版の Codex は
+   * CODEX_HOME の下へ入れ直すので、向けたままだとアプリの中に別の Codex を入れてしまう。
+   * ターミナルで `codex update` を打ったときと同じ場所を更新させる。
+   */
+  async getCliUpdateTarget(): Promise<CliUpdateTarget | null> {
+    if (!(await this.isCodexAvailable())) {
+      return null;
+    }
+    return { bin: this.getCodexBinForSpawn(), env: buildCodexUpdateEnv() };
+  }
+
+  isRunning(): boolean {
+    return this.activeTurns.size > 0;
+  }
+
+  /** 常駐の app-server を止める。動いている exe は (Windows では) 上書きできないため。 */
+  beginCliUpdate(): void {
+    this.cliUpdating = true;
+    this.dispose();
+    this.emit("statusChanged");
+  }
+
+  /** 次の呼び出しで新しい版の app-server を起動させる。 */
+  endCliUpdate(): void {
+    this.cliUpdating = false;
+    this.resolvedCodexBin = null;
+    this.availableCache = null;
+    this.lastError = null;
+    this.emit("statusChanged");
   }
 
   async getStatus(): Promise<CodexStatus> {
@@ -781,12 +818,19 @@ export class CodexAppServerClient extends EventEmitter {
   }
 
   private async start(): Promise<void> {
+    if (this.cliUpdating) {
+      throw new Error(te("electron.cli.updatingCli"));
+    }
     const available = await this.isCodexAvailable();
     if (!available) {
       throw new Error(this.lastError ?? te("electron.codexClient.commandNotFound"));
     }
 
     await this.prepareCodexAgentDirs();
+    // 準備を待つあいだに更新が始まっていたら起動しない。
+    if (this.cliUpdating) {
+      throw new Error(te("electron.cli.updatingCli"));
+    }
     const codexBin = this.getCodexBinForSpawn();
     const proc = spawnCliProcess(codexBin, ["app-server"], {
       cwd: this.codexWorkspace,
@@ -1615,6 +1659,11 @@ async function canSpawnCodex(codexBin: string, codexHome: string): Promise<boole
       resolve(code === 0);
     });
   });
+}
+
+/** `codex update` 用。利用者が CODEX_HOME を決めていればそれを使い、無ければ Codex の既定に任せる。 */
+export function buildCodexUpdateEnv(): CodexChildEnv {
+  return buildCliChildEnv([...CODEX_CHILD_ENV_KEYS, "CODEX_HOME"], WINDOWS_CODEX_CHILD_ENV_KEYS, getExtraPathEntries());
 }
 
 export function buildCodexChildEnv(codexHome: string): CodexChildEnv {

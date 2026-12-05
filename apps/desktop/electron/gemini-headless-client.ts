@@ -6,7 +6,8 @@ import { withAntigravitySessionSettings } from "./gemini-settings-config";
 import { buildCliChildEnv, getProcessPathEnv } from "./cli-child-env";
 
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
-import { resolveBareBinNames, resolveCliBinForSpawn, spawnCliProcess } from "./cli-spawn";
+import { resolveBareBinNames, resolveCliBinForSpawn, spawnCliProcess, type CliChildProcess } from "./cli-spawn";
+import type { CliUpdateTarget } from "./cli-update";
 
 const te = createCurrentLocaleTranslator("error");
 
@@ -186,6 +187,10 @@ export class GeminiHeadlessClient {
   // field on ClaudeStreamClient for the full rationale.
   private readonly cancelHandles = new Map<string, () => void>();
   private readonly cancelGraceMs: number;
+  // 動いている turn のプロセス。cancelHandles は runId のある turn しか持たないので、別に持つ。
+  private readonly activeProcs = new Set<CliChildProcess>();
+  // CLI を更新しているあいだは turn を起動しない (入れ替え途中の bin を起動させない)。
+  private cliUpdating = false;
 
   constructor(options: GeminiHeadlessClientOptions) {
     this.workspaceDir = options.workspaceDir;
@@ -219,6 +224,31 @@ export class GeminiHeadlessClient {
     }
     this.authError = null;
     this.configuredGeminiBin = next;
+    this.resolvedGeminiBin = null;
+    this.availableCache = null;
+    this.loginCache = null;
+    this.lastError = null;
+  }
+
+  /** `agy update` に使う bin と環境。CLI が見つからなければ null。 */
+  async getCliUpdateTarget(): Promise<CliUpdateTarget | null> {
+    if (!(await this.isGeminiAvailable())) {
+      return null;
+    }
+    return { bin: this.getGeminiBinForSpawn(), env: buildGeminiChildEnv() };
+  }
+
+  isRunning(): boolean {
+    return this.activeProcs.size > 0;
+  }
+
+  beginCliUpdate(): void {
+    this.cliUpdating = true;
+  }
+
+  /** 更新のあとは見つけ直し、ログイン状態も問い合わせ直す。 */
+  endCliUpdate(): void {
+    this.cliUpdating = false;
     this.resolvedGeminiBin = null;
     this.availableCache = null;
     this.loginCache = null;
@@ -322,6 +352,9 @@ export class GeminiHeadlessClient {
   }
 
   async runTurn(params: GeminiRunTurnParams): Promise<GeminiTurnResult> {
+    if (this.cliUpdating) {
+      throw new Error(te("electron.cli.updatingCli"));
+    }
     return withAntigravitySessionSettings(
       params.editPermissions ? this.userDataDir : null,
       (settings) => this.spawnTurn(params, settings),
@@ -362,6 +395,10 @@ export class GeminiHeadlessClient {
         stdio: "pipe",
         windowsHide: true,
       });
+      this.activeProcs.add(proc);
+      const forgetProc = () => this.activeProcs.delete(proc);
+      proc.once("exit", forgetProc);
+      proc.once("error", forgetProc);
 
       // One stdin frame and EOF run one turn, including prompts larger than the OS argv limit.
       proc.stdin.on("error", () => {});

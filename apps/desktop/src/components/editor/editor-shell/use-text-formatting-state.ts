@@ -6,7 +6,7 @@ import { isMultiEditorTextRunSpan,subscribeTextRunSpan } from "@/components/edit
 import { forgetRememberedFontFamily } from "@/components/tiptap/remembered-typing-style";
 import { isTextFormatTargetNodeType,type TextFormatStateContext } from "@/components/tiptap/text-format-controller";
 import { DEFAULT_BOXED_ROUNDNESS,normalizeBoxedRoundness,normalizeLineHeight,type BoxedVariant,type LineHeight } from "@/features/document";
-import { loadEditorFontPreferences,subscribeDefaultFontFamily } from "@/lib/default-font-preference";
+import { loadEditorFontPreferences, loadRecentFontFamilies, saveRecentFontFamilies, subscribeDefaultFontFamily } from "@/lib/default-font-preference";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { useCallback,useEffect,useRef,useState } from "react";
 
@@ -51,13 +51,7 @@ export function useTextFormattingState(ownsInput: () => boolean = alwaysOwnInput
   const [textColor, setTextColor] = useState("#111111");
   const [textBackgroundColor, setTextBackgroundColor] = useState<string | null>("#fff3c2");
   const [strokeColor, setStrokeColor] = useState<string | null>("#000000");
-  const [recentFontFamilies, setRecentFontFamilies] = useState<string[]>(() => {
-    if (typeof window === "undefined") return [];
-    try {
-      const saved: unknown = JSON.parse(localStorage.getItem("sigma-studio:recent-fonts") ?? "[]");
-      return Array.isArray(saved) ? saved.filter((item): item is string => typeof item === "string" && item.length > 0).slice(0, 8) : [];
-    } catch { return []; }
-  });
+  const [recentFontFamilies, setRecentFontFamilies] = useState(loadRecentFontFamilies);
   const preferredFontFamilyRef = useRef(DEFAULT_FONT_FAMILY_VALUE);
   // Formatting commands read this before React commits the new preference (including a reset).
   const getPreferredFontFamily = useCallback(() => preferredFontFamilyRef.current, []);
@@ -95,7 +89,7 @@ export function useTextFormattingState(ownsInput: () => boolean = alwaysOwnInput
     followPreferredFontFamily(nextFontFamily);
     setRecentFontFamilies(current => {
       const next = [nextFontFamily, ...current.filter(value => value !== nextFontFamily)].slice(0, 8);
-      try { localStorage.setItem("sigma-studio:recent-fonts", JSON.stringify(next)); } catch { /* Storage can be unavailable. */ }
+      saveRecentFontFamilies(next);
       return next;
     });
     const bridge = getDesktopBridge();
