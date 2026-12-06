@@ -561,6 +561,10 @@ export const editor = {
     printOpenFailed: "印刷画面を開けませんでした",
     pdfDesktopOnly: "PDF書き出しはデスクトップ版で利用できます",
     pdfPreviewNotReady: "PDFプレビューの準備が完了してから再試行してください",
+    texExporting: "TeXを書き出しています",
+    texExportCancelled: "TeX書き出しをキャンセルしました",
+    texExportFailed: "TeXを書き出せませんでした",
+    texExported: "TeXを書き出しました（{{path}}）",
     pdfExporting: "PDFを書き出しています",
     pdfExportCancelled: "PDF書き出しをキャンセルしました",
     pdfExportFailed: "PDFを書き出せませんでした",
@@ -691,6 +695,7 @@ export const editor = {
     closePagePreview: "ページプレビューを閉じる",
     openPagePreview: "ページプレビューを開く",
     resizeLeftSidebar: "左サイドバーの幅を変更",
+    texPreview: "TeXプレビュー",
     pdfPreview: "PDFプレビュー",
   },
   /** 教材をクリップボードのテキストとして受け渡すダイアログ。 */

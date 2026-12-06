@@ -6,6 +6,7 @@ const te = createCurrentLocaleTranslator("error");
 
 import { FREEZE_ANIMATED_IMAGES_SOURCE } from "./pdf-animated-image-freeze";
 import { SNAPSHOT_PDF_FLOW_SOURCE } from "./pdf-flow-snapshot";
+import { extractTexPageRuns, type TexPageRun } from "./tex-page-runs";
 import { PdfExportProfile } from "./pdf-export-profile";
 import {
   SETTLE_DOCUMENT_FONTS_MAX_ROUNDS,
@@ -49,6 +50,28 @@ export async function renderPdfOutputSession(
   expectation: PdfOutputSessionExpectation,
   resolveImage?: (source: string) => Promise<string>,
 ): Promise<Buffer> {
+  return renderSession(webContents, expectation, resolveImage);
+}
+
+export async function renderTexOutputSession(
+  webContents: WebContents, expectation: PdfOutputSessionExpectation, resolveImage?: (source: string) => Promise<string>,
+) {
+  const pages: TexPageRun[][] = [];
+  const artwork: Buffer[] = [];
+  const reference = await renderSession(webContents, expectation, resolveImage, async (contents, printPage) => {
+    pages.push(await contents.executeJavaScript(`(${extractTexPageRuns.toString()})()`));
+    const background = await printPage();
+    await assertPdfPages(background, expectation, 1);
+    artwork.push(background);
+  });
+  return { reference, artwork: await mergePdfPages(artwork, expectation), pages };
+}
+
+async function renderSession(
+  webContents: WebContents, expectation: PdfOutputSessionExpectation,
+  resolveImage?: (source: string) => Promise<string>,
+  captureArtwork?: (contents: WebContents, printPage: () => Promise<Buffer>) => Promise<void>,
+): Promise<Buffer> {
   const pagePdfs: Buffer[] = [];
   let hiddenWindow: BrowserWindow | null = null;
   const profile = new PdfExportProfile();
@@ -66,7 +89,7 @@ export async function renderPdfOutputSession(
       const html = await profile.measure("private-images", () => inlineSessionImages(captured.documentHtml, resolveImage), pageIndex);
       const timings = await profile.measure("prepare-ipc", () => writeHiddenPdfPage(hiddenWindow!, html), pageIndex);
       if (Array.isArray(timings)) profile.record(timings, pageIndex);
-      const pdf = await profile.measure("print-to-pdf", () => hiddenWindow!.webContents.printToPDF({
+      const printPage = () => hiddenWindow!.webContents.printToPDF({
         displayHeaderFooter: false,
         margins: { top: 0, bottom: 0, left: 0, right: 0 },
         pageSize: {
@@ -75,9 +98,11 @@ export async function renderPdfOutputSession(
         },
         preferCSSPageSize: true,
         printBackground: true,
-      }), pageIndex);
+      });
+      const pdf = await profile.measure("print-to-pdf", printPage, pageIndex);
       await profile.measure("validate-page", () => assertPdfPages(pdf, expectation, 1), pageIndex);
       pagePdfs.push(pdf);
+      if (captureArtwork) await captureArtwork(hiddenWindow.webContents, printPage);
     }
 
     // A late canvas mutation invalidates the revision. Check once more after printing
@@ -124,6 +149,7 @@ function createHiddenPdfWindow(
     width,
     height,
     useContentSize: true,
+    enableLargerThanScreen: true,
     paintWhenInitiallyHidden: true,
     backgroundColor: "#ffffff",
     webPreferences: {

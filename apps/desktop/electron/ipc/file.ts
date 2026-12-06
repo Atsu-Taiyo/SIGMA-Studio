@@ -1,3 +1,4 @@
+import { createTexProject } from "../tex-project";
 import { PdfExportProfile } from "../pdf-export-profile";
 import { normalizeNewFileName } from "@/lib/file-name";
 import { ipcMain } from "../trusted-ipc";
@@ -9,6 +10,7 @@ import type { ExternalDocumentOpenQueue } from "../external-document-open";
 
 import {
   renderPdfOutputSession,
+  renderTexOutputSession,
   type PdfOutputSessionExpectation,
 } from "../pdf-output-session";
 
@@ -16,15 +18,12 @@ const te = createCurrentLocaleTranslator("error");
 
 interface ExportPdfPayload {
   suggestedName?: unknown;
+  texPreamble?: unknown;
   surfaceId?: unknown;
   revision?: unknown;
   pageCount?: unknown;
   pageWidthMm?: unknown;
   pageHeightMm?: unknown;
-}
-
-function ensurePdfFilePath(filePath: string): string {
-  return filePath.toLowerCase().endsWith(".pdf") ? filePath : `${filePath}.pdf`;
 }
 
 function parsePdfOutputSession(payload: ExportPdfPayload): PdfOutputSessionExpectation {
@@ -124,17 +123,19 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
     deps.externalDocumentOpenQueue?.acknowledge(id);
   });
 
-  async function exportDocumentPdf(
+  async function exportDocument(
     sender: WebContents,
     payload: ExportPdfPayload,
+    format: "pdf" | "tex",
   ): Promise<{ filePath: string; pageCount: number } | null> {
     const outputSession = parsePdfOutputSession(payload);
+    const extension = format === "tex" ? "zip" : "pdf";
     const saveDialogOptions = {
-      title: te("electron.file.exportPdf"),
+      title: te(format === "tex" ? "electron.file.exportTex" : "electron.file.exportPdf"),
       defaultPath: typeof payload.suggestedName === "string" && payload.suggestedName.trim()
         ? normalizeNewFileName(payload.suggestedName)
-        : "document.pdf",
-      filters: [{ name: "PDF", extensions: ["pdf"] }],
+        : `document.${extension}`,
+      filters: [{ name: format === "tex" ? "TeX (ZIP)" : "PDF", extensions: [extension] }],
     };
     const senderWindow = BrowserWindow.fromWebContents(sender);
     const fallbackWindow = getMainWindow();
@@ -145,22 +146,26 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
     if (result.canceled || !result.filePath) {
       return null;
     }
-    const outputFilePath = ensurePdfFilePath(result.filePath);
+    const outputFilePath = result.filePath.toLowerCase().endsWith(`.${extension}`)
+      ? result.filePath : `${result.filePath}.${extension}`;
     const profile = new PdfExportProfile();
     // Each failure reaches the preview as the sentence the user reads (#549): an internal code or a
     // bare errno there says nothing about what to do next.
-    const pdf = await renderPdfOutputSession(sender, outputSession, deps.resolveSessionImage).catch((error: unknown) => {
+    const output = await (format === "tex"
+      ? renderTexOutputSession(sender, outputSession, deps.resolveSessionImage).then(pages =>
+        createTexProject(pages, outputSession, typeof payload.texPreamble === "string" ? payload.texPreamble : ""))
+      : renderPdfOutputSession(sender, outputSession, deps.resolveSessionImage)).catch((error: unknown) => {
       if (error instanceof Error && error.message.includes("PDF_IMAGE_UNAVAILABLE")) {
         throw new Error(te("electron.pdf.imageUnavailable"));
       }
       throw error;
     });
     try {
-      await profile.measure("file-write", () => fs.writeFile(outputFilePath, pdf));
+      await profile.measure("file-write", () => fs.writeFile(outputFilePath, output));
     } catch (error) {
       // On Windows a PDF open in a viewer is locked (EBUSY / EPERM), and a protected folder refuses the write.
       const code = (error as NodeJS.ErrnoException | null)?.code;
-      throw new Error(te("electron.file.pdfWriteFailed", { code: typeof code === "string" && code ? code : "UNKNOWN" }));
+      throw new Error(te(format === "tex" ? "electron.file.texWriteFailed" : "electron.file.pdfWriteFailed", { code: typeof code === "string" && code ? code : "UNKNOWN" }));
     }
     profile.finish(outputSession.pageCount, true);
     return { filePath: outputFilePath, pageCount: outputSession.pageCount };
@@ -289,6 +294,9 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
   });
 
   ipcMain.handle("file:export-pdf", async (event, payload: ExportPdfPayload) => {
-    return exportDocumentPdf(event.sender, payload);
+    return exportDocument(event.sender, payload, "pdf");
+  });
+  ipcMain.handle("file:export-tex", async (event, payload: ExportPdfPayload) => {
+    return exportDocument(event.sender, payload, "tex");
   });
 }

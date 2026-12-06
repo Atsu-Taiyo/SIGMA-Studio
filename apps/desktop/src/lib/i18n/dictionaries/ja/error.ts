@@ -201,6 +201,8 @@ export const error = {
       pdfPageCountInvalid: "PDFプレビューのページ数が不正です。",
       pdfPageSizeInvalid: "PDFプレビューの用紙サイズが不正です。",
       pdfWriteFailed: "PDFを保存先に書き込めませんでした（{{code}}）。同じ名前のPDFをほかのアプリで開いている場合は閉じるか、別の名前や場所を選んで、もう一度お試しください。",
+      texWriteFailed: "TeXのZIPファイルを保存先に書き込めませんでした（{{code}}）。ファイルを閉じるか、別の名前や場所を選んで、もう一度お試しください。",
+      exportTex: "TeXを書き出し",
       exportPdf: "PDFを書き出し",
       openSigmaDoc: "SigmaDocファイルを開く",
       importDocument: "教材ファイルをインポート",
