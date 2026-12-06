@@ -2,11 +2,33 @@ import type { print as ja } from "../ja/print";
 import type { TranslationsOf } from "../types";
 
 export const print = {
+  texProject: {
+    instructions: String.raw`SIGMA Studio editable TeX
+
+Extract the ZIP and edit pages/page-001.tex, etc. The last argument of each line is editable text or math. Document macros are in main.tex with the prefix SigmaUser.
+Run the following in the directory containing main.tex to build main.pdf.
+
+  lualatex -halt-on-error main.tex
+
+To install the packages in TeX Live, run:
+
+  tlmgr install fontspec mathtools amsfonts graphics xcolor eso-pic pdftexcmds esvect geometry
+
+The engine is LuaLaTeX and the class is article. Bundled text faces are M PLUS 1p and Noto Serif JP, with Noto Sans Symbols and STIX Two Math for fallback glyphs. Formulas use the default Computer Modern family. Custom fonts are used when installed. Font licenses are in fonts/.
+
+Each run fits its original position and width. To add lines, add SigmaPlace entries and adjust their coordinates. Artwork and rules are in artwork.pdf. Untouched pages use reference.pdf at native size. Editing a page typesets that page again. Editing main.tex typesets all pages. To always typeset every page, change \SigmaReuseLayouttrue to \SigmaReuseLayoutfalse in main.tex.
+
+If formulas/ is present, it holds expressions requiring a native replacement. The original source is in the comment. Edit the final formula to replace the original appearance.`,
+  },
   toolbar: {
     title: "PDF preview",
     pageCount: "{{count}} pages",
     stalled: "Couldn't prepare the preview",
     openExternal: "Open in a new window",
+    texTitle: "TeX preview",
+    texSaveAfterReady: "Save when the preview is ready",
+    texSave: "Save TeX (ZIP)",
+    texSaving: "Saving TeX",
     saveAfterReady: "You can save the PDF when the preview is ready",
     saving: "Saving PDF",
     save: "Save PDF",
@@ -33,6 +55,8 @@ export const print = {
     retryAfterReady: "You can try again when the preview is ready",
     retry: "Try again",
     closeError: "Dismiss error",
+    texSavedTitle: "TeX saved",
+    texSavedBody: "Extract the ZIP and edit the text and math in pages, then compile main.tex with LuaLaTeX.",
     savedTitle: "PDF saved",
     savedBody: "The PDF was saved to this computer.",
   },
