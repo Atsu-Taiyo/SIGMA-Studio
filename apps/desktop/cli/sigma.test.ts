@@ -56,6 +56,7 @@ let storedAssets: Map<string, Buffer>;
 let status: typeof auth;
 let refusedOnce: boolean;
 let loseReceipt: boolean;
+let approvalLimit: { retryAfter?: string } | undefined;
 let applySeq: number;
 let receipt: { operationId: string; update: string; seq: number } | undefined;
 let role: "editor" | "viewer";
@@ -95,6 +96,10 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   const approval = JSON.parse((await readBody(request)).toString()) as SharedApproval;
   approvals.push(approval);
   if (receipt?.operationId === approval.operationId) return json(response, receipt);
+  if (approvalLimit) {
+    if (approvalLimit.retryAfter) response.setHeader("Retry-After", approvalLimit.retryAfter);
+    return json(response, { error: "AGENT_APPROVAL_LIMIT" }, 429);
+  }
   if (refusedOnce) {
     refusedOnce = false;
     const before = document.project();
@@ -125,6 +130,7 @@ beforeEach(async () => {
   role = "editor";
   refusedOnce = false;
   loseReceipt = false;
+  approvalLimit = undefined;
   applySeq = 0;
   receipt = undefined;
   approvals = [];
@@ -220,6 +226,38 @@ it("retries an ambiguous approval with the exact same operation ID and body", as
   expect(await sigma("call", "insert_content", "--input", input)).toMatchObject({ output: { ok: true } });
   expect(applySeq).toBe(1);
   expect(approvals).toHaveLength(2);
+});
+
+it.each([
+  { retryAfter: undefined, retryAt: "2026-12-06T12:00:00.000Z" },
+  { retryAfter: "75", retryAt: "2026-12-06T12:01:05.000Z" },
+  { retryAfter: "Sun, 06 Dec 2026 12:01:30 GMT", retryAt: "2026-12-06T12:01:30.000Z" },
+])("reports $retryAt and suppresses early approval retries", async ({ retryAfter, retryAt }) => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-06T11:59:50Z"));
+  try {
+    const revisionBefore = await readRevision();
+    const input = edit(revisionBefore);
+    const call = (value: string) => sigma("call", "insert_content", "--input", value);
+    const failure = { exitCode: 1, output: { ok: false, error: {
+      code: "AGENT_APPROVAL_LIMIT", retryable: true, message: expect.stringContaining(retryAt), details: { retryAt },
+    } } };
+    approvalLimit = { retryAfter };
+    expect(await call(input)).toMatchObject(failure);
+    expect(approvals).toHaveLength(1);
+    approvalLimit = undefined;
+    expect(await call(input)).toMatchObject(failure);
+    expect(await call(edit(revisionBefore, "別の変更"))).toMatchObject(failure);
+    expect(await sigma("call", "insert_content", "--input", input, "--dry-run")).toMatchObject({ output: { ok: true } });
+    expect(await readRevision()).toBe(revisionBefore);
+    expect(approvals).toHaveLength(1);
+
+    clock.mockReturnValue(Date.parse(retryAt));
+    expect(await call(input)).toMatchObject({ output: { ok: true, data: { operationId: approvals[0].operationId } } });
+    expect(approvals).toHaveLength(2);
+    expect(approvals[1]).toEqual(approvals[0]);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 it("uploads image contents by SHA-256 and sends an asset reference in the approved draft", async () => {

@@ -19,6 +19,7 @@ export const ToolOutputEnvelopeSchema = z.object({
       "PREVIEW_UNAVAILABLE",
       "DOCUMENT_INVALID",
       "PERMISSION_DENIED",
+      "AGENT_APPROVAL_LIMIT",
       "TOOL_FAILED",
     ]),
     message: z.string(),
@@ -116,16 +117,13 @@ function classifyToolError(message: string): { code: ToolErrorCode; retryable: b
 }
 
 function errorResult(message: string, details?: unknown): CallToolResult {
-  const classification = classifyToolError(message);
+  return toolFailure({ ...classifyToolError(message), message, details });
+}
+
+export function toolFailure({ code, message, retryable, nextAction, details }: NonNullable<z.infer<typeof ToolOutputEnvelopeSchema>["error"]>): CallToolResult {
   return jsonResult({
     ok: false,
-    error: {
-      code: classification.code,
-      message,
-      retryable: classification.retryable,
-      nextAction: classification.nextAction,
-      ...(details === undefined ? {} : { details }),
-    },
+    error: { code, message, retryable, nextAction, ...(details === undefined ? {} : { details }) },
   }, [], true);
 }
 

@@ -39,6 +39,12 @@ it("rejects invalid data and prunes bodies removed from the latest remote list",
   await cache.saveList([]); expect(await cache.get(summary.id)).toBeNull();
   await fs.writeFile(cache.filename, "corrupt"); expect(await cache.list()).toBeNull();
 });
+it("keeps the server's protected-version marker in the offline list", async () => {
+  const dir = await directory();
+  const protectedVersion = { ...summary, protectedFromAgent: true } as const;
+  await new SharedVersionCache(dir, "scope").saveList([protectedVersion]);
+  expect(await new SharedVersionCache(dir, "scope").list()).toEqual([{ ...protectedVersion, offline: true }]);
+});
 it("bounds downloaded bodies and keeps the most recently downloaded twenty", async () => {
   const cache = new SharedVersionCache(await directory(), "scope");
   const summaries = Array.from({ length: 21 }, (_, index) => ({ ...summary, id: `aaaaaaaa-0000-4000-8000-${String(index).padStart(12, "0")}` }));

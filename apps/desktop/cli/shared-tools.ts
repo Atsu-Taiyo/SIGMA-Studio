@@ -3,6 +3,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { CollaborationHttpError } from "@/features/collaboration/client/transport";
 import { isObject, stableValue } from "@/features/collaboration/model/value";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { isWriteCapableMcpToolName } from "../electron/ai-edit-shared";
@@ -11,7 +12,7 @@ import { createSharedProposalApprover } from "../electron/collaboration/proposal
 import { captureSharedProposal } from "../electron/collaboration/proposal-context";
 import { acquireFileLock } from "../electron/file-lock";
 import { LocalMcpEditProposalStore } from "../electron/local-sigma-doc-proposal-store";
-import { withToolErrorHandling } from "../mcp/sigma-doc-mcp-response";
+import { toolFailure, withToolErrorHandling } from "../mcp/sigma-doc-mcp-response";
 import type { McpToolRegistrarOptions } from "../mcp/sigma-doc-mcp-tool-registrar";
 import { redactAgentSecrets, type AgentIdentity } from "./agent-client";
 import type { SharedLibrary } from "./shared-library";
@@ -33,6 +34,18 @@ const DESKTOP_EDIT_TOOLS = new Set([
 
 const IntentSchema = z.object({ proposalId: z.string().min(1), epoch: z.number().int().positive() });
 type Intent = z.infer<typeof IntentSchema>;
+const APPROVAL_LIMIT_CODE = "AGENT_APPROVAL_LIMIT";
+const UTC_MINUTE_MS = 60_000;
+const MAX_DATE_MS = 8.64e15;
+
+async function readRetryAt(file: string): Promise<number> {
+  try {
+    return Number(await readFile(file, "utf8"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return 0;
+  }
+}
 
 async function loadIntent(file: string): Promise<Intent | null> {
   try {
@@ -99,36 +112,60 @@ export function sharedTools(
     const intentsDir = path.join(library.profile, "shared-edit-intents");
     const intentFile = path.join(intentsDir, `${requestKey}.json`);
     await mkdir(intentsDir, { recursive: true, mode: 0o700 });
-    const lock = await acquireFileLock(path.join(intentsDir, `${requestKey}.lock`), { op: "shared-agent-edit" });
+    // The server budgets approvals per token and document. Use the same scope
+    // for the cooldown and for serializing writes across CLI processes.
+    const documentKey = createHash("sha256").update(fileId).digest("hex");
+    const cooldownFile = path.join(intentsDir, `retry-${documentKey}`);
+    const lock = await acquireFileLock(path.join(intentsDir, `write-${documentKey}.lock`), { op: "shared-agent-edit" });
     try {
-      let intent = await loadIntent(intentFile);
-      if (!intent) {
+      const intent = await loadIntent(intentFile);
+      let proposal = intent && await proposals.loadProposal(intent.proposalId);
+      if (intent && (intent.epoch !== base.epoch || !proposal || proposal.fileId !== fileId ||
+        (proposal.status !== "pending" && proposal.status !== "approved"))) {
+        throw new Error("共有教材の状態が変わりました。最新の状態を読み直してから編集してください。");
+      }
+      if (proposal?.status === "approved") return completed(fileId, proposal.appliedOperationId, proposal.changedIds);
+
+      const cooldownUntil = await readRetryAt(cooldownFile);
+      if (cooldownUntil > Date.now() && cooldownUntil <= MAX_DATE_MS) return approvalLimitFailure(cooldownUntil);
+
+      if (!proposal) {
         requireCurrentRevision();
         const runId = `external:${randomUUID()}`;
         const result = await execute({ ...args, runId });
         if (result.isError) return result;
-        const proposal = await proposals.findCurrentPendingProposal({ fileId, runId });
+        proposal = await proposals.findCurrentPendingProposal({ fileId, runId });
         if (!proposal) return result;
 
         await captureSharedProposal(library.profile, proposal, base.document, async () => true);
-        intent = { proposalId: proposal.proposalId, epoch: base.epoch };
-        await durableWrite(intentFile, JSON.stringify(intent));
+        await durableWrite(intentFile, JSON.stringify({ proposalId: proposal.proposalId, epoch: base.epoch } satisfies Intent));
       }
 
-      const proposal = await proposals.loadProposal(intent.proposalId);
-      if (intent.epoch !== base.epoch || !proposal || proposal.fileId !== fileId ||
-        (proposal.status !== "pending" && proposal.status !== "approved")) {
-        throw new Error("共有教材の状態が変わりました。最新の状態を読み直してから編集してください。");
-      }
-      if (proposal.status === "approved") return completed(fileId, proposal.appliedOperationId, proposal.changedIds);
-
-      const apply = createSharedProposalApprover(library.sessions(fileId, intent.epoch), proposals, {
+      let retryAt: number | undefined;
+      const sessions = library.sessions(fileId, base.epoch);
+      const apply = createSharedProposalApprover({
+        ...sessions,
+        approve: async (...params) => {
+          try {
+            return await sessions.approve(...params);
+          } catch (error) {
+            if (error instanceof CollaborationHttpError && error.status === 429 && error.message === APPROVAL_LIMIT_CODE) {
+              const now = Date.now();
+              const nextMinute = (Math.floor(now / UTC_MINUTE_MS) + 1) * UTC_MINUTE_MS;
+              retryAt = Math.min(MAX_DATE_MS, Math.max(nextMinute, now + error.retryAfterMs));
+              await durableWrite(cooldownFile, String(retryAt));
+            }
+            throw error;
+          }
+        },
+      }, proposals, {
         localSigmaDocStore: library.store,
         broadcastLocalStoreChange: () => {},
         translate,
       });
       const outcome = await apply([proposal]);
       if (!outcome?.ok) {
+        if (retryAt !== undefined) return approvalLimitFailure(retryAt);
         throw new Error(outcome?.code === "conflict"
           ? "共有教材が編集中に変わったため競合しました。最新の状態を読み直してください。"
           : `${outcome?.error ?? "共有教材に変更を反映できませんでした。"} 状態を確認するには同じ引数で再実行してください。`);
@@ -151,4 +188,15 @@ export function sharedTools(
       revision,
     }));
   }
+}
+
+function approvalLimitFailure(retryAt: number): CallToolResult {
+  const timestamp = new Date(retryAt).toISOString();
+  return toolFailure({
+    code: APPROVAL_LIMIT_CODE,
+    message: `この教材へのエージェント編集が上限に達しました。再試行できる時刻は ${timestamp} です。`,
+    retryable: true,
+    nextAction: "error.details.retryAt まで待ってから、必要な場合に同じ引数で再試行してください。",
+    details: { retryAt: timestamp },
+  });
 }
