@@ -4,7 +4,7 @@ import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import type { CollaborationSessions } from "./sessions";
 import { AVATAR_UPLOAD_TYPES, MAX_AVATAR_UPLOAD_BYTES } from "./profiles";
 import type { SharedApproval } from "../../src/features/collaboration/model/approval";
-import { isAgentTokenLabel, isAgentTokenLifetime } from "@/features/collaboration/model/agent-tokens";
+import { AGENT_TOKEN_MAX_NODES, isAgentTokenLabel, isAgentTokenLifetime } from "@/features/collaboration/model/agent-tokens";
 import { isRemoteId } from "./response-validation";
 import {
   MAX_PRESENCE_MESSAGE_BYTES,
@@ -23,7 +23,7 @@ const agentTokenId = z.string().refine(isRemoteId);
 const createAgentTokenInput = z.object({
   label: z.string().trim().refine(isAgentTokenLabel),
   access: z.enum(["read", "write"]),
-  nodeIds: z.array(agentTokenId).nullable().optional(),
+  nodeIds: z.array(agentTokenId).max(AGENT_TOKEN_MAX_NODES).nullable().optional(),
   expiresInDays: z.number().refine(isAgentTokenLifetime).optional(),
 });
 export function registerCollaborationIpc(
@@ -70,6 +70,10 @@ export function registerCollaborationIpc(
     const parsed = agentTokenId.safeParse(id);
     if (!parsed.success) throw new Error("INVALID_AGENT_TOKEN_INPUT");
     return sessions.revokeAgentToken(parsed.data);
+  });
+  handle("agent-tokens-revoke-all", actorId => {
+    checkAgentTokenAccount(actorId);
+    return sessions.revokeAllAgentTokens();
   });
   handle("agent-tokens-targets", actorId => {
     const current = checkAgentTokenAccount(actorId);

@@ -3,6 +3,7 @@ import type { SharedTargetKind } from "./catalog";
 export const AGENT_TOKEN_LABEL_MAX_LENGTH = 64;
 export const AGENT_TOKEN_DEFAULT_DAYS = 90;
 export const AGENT_TOKEN_MAX_DAYS = 365;
+export const AGENT_TOKEN_MAX_NODES = 100;
 
 export type AgentTokenAccess = "read" | "write";
 
@@ -40,6 +41,7 @@ export interface AgentTokenBridge {
   list(actorId: string): Promise<AgentToken[]>;
   create(actorId: string, input: CreateAgentToken): Promise<CreatedAgentToken>;
   revoke(actorId: string, id: string): Promise<AgentToken>;
+  revokeAll(actorId: string): Promise<AgentToken[]>;
   targets(actorId: string): Promise<AgentTokenTarget[]>;
 }
 

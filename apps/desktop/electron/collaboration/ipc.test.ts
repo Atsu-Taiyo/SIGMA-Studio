@@ -24,26 +24,33 @@ it("limits agent token requests to the current account and validates IPC inputs"
   const list = vi.fn();
   const create = vi.fn();
   const revoke = vi.fn();
+  const revokeAll = vi.fn();
   const targets = vi.fn();
   registerCollaborationIpc({
-    auth: {}, actorId, listAgentTokens: list, createAgentToken: create, revokeAgentToken: revoke,
+    auth: {}, actorId, listAgentTokens: list, createAgentToken: create, revokeAgentToken: revoke, revokeAllAgentTokens: revokeAll,
   } as unknown as CollaborationSessions, { listAgentTokenTargets: targets } as unknown as DesktopSharedCatalog);
   const input = { label: "  Claude Duet  ", access: "read", expiresInDays: 365, nodeIds: ["catalog-node"] };
   expect(() => handler("agent-tokens-list")("previous-account")).toThrow("ACCOUNT_CHANGED");
+  expect(() => handler("agent-tokens-revoke-all")("previous-account")).toThrow("ACCOUNT_CHANGED");
   expect(() => handler("agent-tokens-create")("account", { ...input, expiresInDays: 366 })).toThrow("INVALID_AGENT_TOKEN_INPUT");
   expect(() => handler("agent-tokens-create")("account", { ...input, label: " " })).toThrow("INVALID_AGENT_TOKEN_INPUT");
   expect(() => handler("agent-tokens-create")("account", { ...input, nodeIds: ["../catalog"] })).toThrow("INVALID_AGENT_TOKEN_INPUT");
+  const nodeIds = Array.from({ length: 100 }, (_, index) => `node-${index}`);
+  expect(() => handler("agent-tokens-create")("account", { ...input, nodeIds: [...nodeIds, "extra"] })).toThrow("INVALID_AGENT_TOKEN_INPUT");
   expect(() => handler("agent-tokens-revoke")("account", "../catalog")).toThrow("INVALID_AGENT_TOKEN_INPUT");
   expect(list).not.toHaveBeenCalled();
   expect(create).not.toHaveBeenCalled();
   expect(revoke).not.toHaveBeenCalled();
+  expect(revokeAll).not.toHaveBeenCalled();
   handler("agent-tokens-list")("account");
-  handler("agent-tokens-create")("account", input);
+  handler("agent-tokens-create")("account", { ...input, nodeIds });
   handler("agent-tokens-revoke")("account", "token-id");
+  handler("agent-tokens-revoke-all")("account");
   handler("agent-tokens-targets")("account");
   expect(list).toHaveBeenCalledOnce();
-  expect(create).toHaveBeenCalledExactlyOnceWith({ ...input, label: "Claude Duet" });
+  expect(create).toHaveBeenCalledExactlyOnceWith({ ...input, nodeIds, label: "Claude Duet" });
   expect(revoke).toHaveBeenCalledExactlyOnceWith("token-id");
+  expect(revokeAll).toHaveBeenCalledOnce();
   expect(targets).toHaveBeenCalledExactlyOnceWith("account");
   actorId.mockReturnValue(null);
   expect(() => handler("agent-tokens-targets")("account")).toThrow("AUTH_REQUIRED");

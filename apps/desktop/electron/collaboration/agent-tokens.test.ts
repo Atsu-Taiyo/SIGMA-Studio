@@ -79,6 +79,18 @@ it("requires revocation to return the requested token with its revocation date",
   await expect(sessions.revokeAgentToken(token.id)).rejects.toThrow("INVALID_AGENT_TOKEN_RESPONSE");
 });
 
+it("posts bulk revocation using the same authenticated transport and checks the updated list", async () => {
+  const { sessions, fetch } = fixture();
+  const revoked = { ...token, revokedAt: token.createdAt };
+  fetch.mockResolvedValueOnce(Response.json({ tokens: [{ ...revoked, secret }] }));
+  fetch.mockResolvedValueOnce(Response.json({ tokens: [token] }));
+  await expect(sessions.revokeAllAgentTokens()).resolves.toEqual([revoked]);
+  await expect(sessions.revokeAllAgentTokens()).rejects.toThrow("INVALID_AGENT_TOKEN_RESPONSE");
+  expect(fetch).toHaveBeenNthCalledWith(1, new URL("https://sync.example.test/agent-tokens/revoke-all"), expect.objectContaining({
+    method: "POST", body: "{}", headers: new Headers({ Authorization: "Bearer fixture-supabase-session", "Content-Type": "application/json" }),
+  }));
+});
+
 it("preserves the service token-limit error", async () => {
   const { sessions, fetch } = fixture();
   fetch.mockResolvedValue(Response.json({ error: "AGENT_TOKEN_LIMIT" }, { status: 409 }));

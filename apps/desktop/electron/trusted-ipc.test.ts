@@ -69,9 +69,9 @@ describe("privileged IPC sender boundary", () => {
   it("confines agent token management to the trusted main frame", () => {
     const request = vi.fn();
     registerCollaborationIpc({
-      auth: {}, actorId: () => "account", listAgentTokens: request, createAgentToken: request, revokeAgentToken: request,
+      auth: {}, actorId: () => "account", listAgentTokens: request, createAgentToken: request, revokeAgentToken: request, revokeAllAgentTokens: request,
     } as unknown as CollaborationSessions);
-    for (const action of ["list", "create", "revoke", "targets"]) {
+    for (const action of ["list", "create", "revoke", "revoke-all", "targets"]) {
       const invoke = registered.invokes.get(`collaboration:agent-tokens-${action}`)!;
       expect(() => invoke(event(contents(devOrigin)), "account")).toThrow("TRUSTED_RENDERER_REQUIRED");
       expect(() => invoke(event(main, { url: devOrigin } as WebContents["mainFrame"]), "account")).toThrow("TRUSTED_RENDERER_REQUIRED");

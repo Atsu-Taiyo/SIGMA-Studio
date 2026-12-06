@@ -4,7 +4,7 @@ import { Clock3, Loader2, Users, X } from "lucide-react";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SigmaDocument } from "@/features/document";
-import type { DocumentSessionVersionHistory } from "@/features/document-session/contracts";
+import type { DocumentSessionVersionEntry, DocumentSessionVersionHistory } from "@/features/document-session/contracts";
 import {
   groupDocumentVersionsByDate,
   type DocumentVersionOrigin,
@@ -73,20 +73,21 @@ export function VersionHistoryPanel({
     refreshRequestRef.current = requestId;
     setLoading(true);
     try {
+      const sharedRow = (version: DocumentSessionVersionEntry): VersionHistoryRow => ({
+        versionId: version.versionId,
+        capturedAt: version.capturedAt,
+        label: t(version.protectedFromAgent ? "versionHistory.protectedFromAgent" : `versionHistory.kind.${version.kind}`),
+      });
       if (shared?.listCached) {
         const cached = await shared.listCached();
         if (refreshRequestRef.current !== requestId) return;
         if (cached.length) {
-          setVersions(cached.map(version => ({ versionId: version.versionId, capturedAt: version.capturedAt, label: t(`versionHistory.kind.${version.kind}`) })));
+          setVersions(cached.map(sharedRow));
           setOffline(true);
         }
       }
       const nextVersions: VersionHistoryRow[] = shared
-        ? (await shared.list()).map((version) => ({
-          versionId: version.versionId,
-          capturedAt: version.capturedAt,
-          label: t(`versionHistory.kind.${version.kind}`),
-        }))
+        ? (await shared.list()).map(sharedRow)
         : (await listDocumentVersions(fileId)).map((version) => ({
           versionId: version.versionId,
           capturedAt: version.capturedAt,

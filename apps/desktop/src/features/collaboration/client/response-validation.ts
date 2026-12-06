@@ -2,6 +2,7 @@ import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import { fromBase64, MAX_DOCUMENT_BYTES } from "@/features/collaboration/model/protocol";
 import { isObject } from "@/features/collaboration/model/value";
 import { isAgentTokenLabel } from "@/features/collaboration/model/agent-tokens";
+import type { SharedBackup } from "@/features/collaboration/model/bridge";
 import { z } from "zod";
 
 const integer = (value: unknown, minimum = 0): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= minimum;
@@ -42,6 +43,14 @@ export function validateAcknowledgements(value: unknown, operationIds: string[])
 }
 export function validateApproval(value: unknown, operationId: string): void {
   if (!isObject(value) || typeof value.update !== "string" || value.operationId !== operationId || !integer(value.seq, 1)) throw new Error("INVALID_ACK");
+}
+export function validBackup(value: unknown): value is SharedBackup {
+  return isObject(value)
+    && typeof value.id === "string" && /^[a-f0-9-]{36}$/i.test(value.id)
+    && integer(value.epoch, 1)
+    && typeof value.created_at === "string" && Number.isFinite(Date.parse(value.created_at))
+    && (value.kind === undefined || value.kind === "auto" || value.kind === "manual" || value.kind === "restore")
+    && (value.protectedFromAgent === undefined || typeof value.protectedFromAgent === "boolean");
 }
 export function validateCatalogDelta(value: unknown): void {
   if (!isObject(value) || !integer(value.revision) || !Array.isArray(value.nodes) || !Array.isArray(value.tombstones))
@@ -104,4 +113,10 @@ export function readAgentTokenRevocation(value: unknown, id: string) {
   const { token } = parseAgentTokenResponse(agentTokenRevokeResponse, value);
   if (token.id !== id || token.revokedAt === null) throw new Error("INVALID_AGENT_TOKEN_RESPONSE");
   return token;
+}
+
+export function readAgentTokenRevocations(value: unknown) {
+  const tokens = readAgentTokenList(value);
+  if (tokens.some(token => token.revokedAt === null)) throw new Error("INVALID_AGENT_TOKEN_RESPONSE");
+  return tokens;
 }

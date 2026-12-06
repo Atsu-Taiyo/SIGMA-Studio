@@ -10,6 +10,7 @@ import { useAppLocale, useT } from "@/lib/i18n/react";
 import {
   AGENT_TOKEN_DEFAULT_DAYS,
   AGENT_TOKEN_MAX_DAYS,
+  AGENT_TOKEN_MAX_NODES,
   isAgentTokenLabel,
   isAgentTokenLifetime,
   type AgentToken,
@@ -24,6 +25,11 @@ import sharingStyles from "./sharing.module.css";
 
 type RequestState<T> = { value: T } | { error: unknown } | null;
 type OperationError = "loginRequired" | "limit" | "loadError" | "createError" | "revokeError" | "targetsError";
+
+function tokenStatus(token: AgentToken, now: number) {
+  if (token.revokedAt !== null) return "revoked";
+  return Date.parse(token.expiresAt) <= now ? "expired" : "active";
+}
 
 function errorKey(error: unknown, fallback: OperationError) {
   const message = error instanceof Error ? error.message : "";
@@ -60,7 +66,7 @@ export function AgentTokensDialog({ actorId, bridge, onClose }: {
   const [listAttempt, setListAttempt] = useState(0);
   const [targetAttempt, setTargetAttempt] = useState(0);
   const [issueOpen, setIssueOpen] = useState(false);
-  const [revoking, setRevoking] = useState<AgentToken | null>(null);
+  const [revoking, setRevoking] = useState<AgentToken | "all" | null>(null);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     let active = true;
@@ -98,6 +104,7 @@ export function AgentTokensDialog({ actorId, bridge, onClose }: {
     return target ? targetPath(target, targetMap) : t("collaboration.agentTokens.unavailableItem");
   };
   const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+  const hasActiveTokens = tokens && "value" in tokens && tokens.value.some(token => tokenStatus(token, now) === "active");
 
   return (
     <>
@@ -113,6 +120,9 @@ export function AgentTokensDialog({ actorId, bridge, onClose }: {
         />
         <ModalBody>
           <Stack gap="md">
+            {hasActiveTokens && <Inline justify="end">
+              <Button tone="danger" size="sm" onClick={() => setRevoking("all")}>{t("collaboration.agentTokens.revokeAll")}</Button>
+            </Inline>}
             {!tokens && <p role="status" className={styles.note}>{t("collaboration.agentTokens.loading")}</p>}
             {tokens && "error" in tokens && (
               <Inline gap="md" wrap>
@@ -124,7 +134,7 @@ export function AgentTokensDialog({ actorId, bridge, onClose }: {
               ? <p className={styles.note}>{t("collaboration.agentTokens.empty")}</p>
               : <Stack as="ul" gap="sm" className={styles.list}>
                   {tokens.value.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).map(token => {
-                    const status = token.revokedAt !== null ? "revoked" : Date.parse(token.expiresAt) <= now ? "expired" : "active";
+                    const status = tokenStatus(token, now);
                     return (
                       <li key={token.id}>
                         <Inset className={styles.tokenRow}>
@@ -173,9 +183,16 @@ export function AgentTokensDialog({ actorId, bridge, onClose }: {
         onClose={checkList => { setIssueOpen(false); if (checkList) reloadList(); }}
       />}
       {revoking && <RevokeAgentTokenDialog
-        token={revoking}
-        revoke={() => bridge.revoke(actorId, revoking.id)}
-        onRevoked={token => { updateToken(token); setRevoking(null); }}
+        target={revoking}
+        revoke={async () => {
+          if (revoking === "all") {
+            const value = await bridge.revokeAll(actorId);
+            setTokens({ value });
+          } else {
+            updateToken(await bridge.revoke(actorId, revoking.id));
+          }
+          setRevoking(null);
+        }}
         onClose={() => setRevoking(null)}
       />}
     </>
@@ -216,6 +233,7 @@ function IssueAgentTokenDialog({ targets, retryTargets, create, onCreated, onClo
   const close = () => { if (!busy) onClose(failure === "collaboration.agentTokens.createError"); };
   const targetMap = new Map(targets && "value" in targets ? targets.value.map(target => [target.id, target]) : []);
   const nodeIds = checked.filter(id => targetMap.has(id));
+  const atScopeLimit = nodeIds.length >= AGENT_TOKEN_MAX_NODES;
   const expiresInDays = Number(days);
   const validLabel = isAgentTokenLabel(name.trim());
   const invalidLabel = Boolean(name.trim()) && !validLabel;
@@ -303,21 +321,31 @@ function IssueAgentTokenDialog({ targets, retryTargets, create, onCreated, onClo
                             placeholder={t("collaboration.agentTokens.searchTargets")} value={search} onChange={setSearch} disabled={busy} />
                           {filtered.length ? (
                             <Stack as="ul" gap="xs" className={`${styles.list} ${styles.targets}`}>
-                              {filtered.map(target => <li key={target.id}>
-                                <label className={styles.target}>
-                                  <input type="checkbox" checked={checked.includes(target.id)} onChange={event => {
-                                    const selected = event.currentTarget.checked;
-                                    setChecked(previous => selected ? [...previous, target.id] : previous.filter(id => id !== target.id));
-                                  }} />
-                                  <Stack gap="none">
-                                    <span>{target.path}</span>
-                                    <small className={styles.note}>{t(`collaboration.targetKind.${target.kind}`)}</small>
-                                  </Stack>
-                                </label>
-                              </li>)}
+                              {filtered.map(target => {
+                                const selected = nodeIds.includes(target.id);
+                                return <li key={target.id}>
+                                  <label className={styles.target}>
+                                    <input type="checkbox" checked={selected} disabled={atScopeLimit && !selected}
+                                      onChange={event => {
+                                        const enabled = event.currentTarget.checked;
+                                        setChecked(previous => {
+                                          if (!enabled) return previous.filter(id => id !== target.id);
+                                          return previous.length < AGENT_TOKEN_MAX_NODES ? [...previous, target.id] : previous;
+                                        });
+                                      }} />
+                                    <Stack gap="none">
+                                      <span>{target.path}</span>
+                                      <small className={styles.note}>{t(`collaboration.targetKind.${target.kind}`)}</small>
+                                    </Stack>
+                                  </label>
+                                </li>;
+                              })}
                             </Stack>
                           ) : <p className={styles.note}>{t("collaboration.agentTokens.noMatch")}</p>}
                           <p className={styles.note}>{t("collaboration.agentTokens.selectedCount", { count: nodeIds.length })}</p>
+                          {atScopeLimit && <p className={styles.note} role="status">
+                            {t("collaboration.agentTokens.scopeLimit", { limit: AGENT_TOKEN_MAX_NODES })}
+                          </p>}
                         </>)}
                   </Stack>
                 )}
@@ -343,10 +371,9 @@ function IssueAgentTokenDialog({ targets, retryTargets, create, onCreated, onClo
   );
 }
 
-function RevokeAgentTokenDialog({ token, revoke, onRevoked, onClose }: {
-  token: AgentToken;
-  revoke: () => Promise<AgentToken>;
-  onRevoked: (token: AgentToken) => void;
+function RevokeAgentTokenDialog({ target, revoke, onClose }: {
+  target: AgentToken | "all";
+  revoke: () => Promise<void>;
   onClose: () => void;
 }) {
   const t = useT("chrome");
@@ -354,10 +381,13 @@ function RevokeAgentTokenDialog({ token, revoke, onRevoked, onClose }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ReturnType<typeof errorKey>>();
   const close = () => { if (!busy) onClose(); };
+  const all = target === "all";
   return (
     <ModalFrame open layer="nested" size="sm" onDismiss={close}>
-      <ModalHeader title={t("collaboration.agentTokens.revokeTitle", { name: token.label })}
-        description={t("collaboration.agentTokens.revokeDescription")} onClose={close} hideCloseButton={busy} />
+      <ModalHeader
+        title={all ? t("collaboration.agentTokens.revokeAllTitle") : t("collaboration.agentTokens.revokeTitle", { name: target.label })}
+        description={t(all ? "collaboration.agentTokens.revokeAllDescription" : "collaboration.agentTokens.revokeDescription")}
+        onClose={close} hideCloseButton={busy} />
       <ModalBody aria-busy={busy}>
         <Stack gap="md">
           {error && <p className={sharingStyles.error} role="alert">{t(error)}</p>}
@@ -366,8 +396,8 @@ function RevokeAgentTokenDialog({ token, revoke, onRevoked, onClose }: {
             <Button tone="danger" disabled={busy} onClick={() => {
               setBusy(true);
               setError(undefined);
-              void revoke().then(onRevoked, cause => setError(errorKey(cause, "revokeError"))).finally(() => setBusy(false));
-            }}>{t("collaboration.agentTokens.revoke")}</Button>
+              void revoke().catch(cause => setError(errorKey(cause, "revokeError"))).finally(() => setBusy(false));
+            }}>{t(all ? "collaboration.agentTokens.revokeAll" : "collaboration.agentTokens.revoke")}</Button>
           </Inline>
         </Stack>
       </ModalBody>

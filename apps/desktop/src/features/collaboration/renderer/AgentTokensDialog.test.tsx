@@ -33,6 +33,7 @@ function fixture() {
     list: vi.fn<AgentTokenBridge["list"]>().mockResolvedValue([]),
     create: vi.fn<AgentTokenBridge["create"]>().mockResolvedValue({ token, secret }),
     revoke: vi.fn<AgentTokenBridge["revoke"]>().mockResolvedValue({ ...token, revokedAt: token.createdAt }),
+    revokeAll: vi.fn<AgentTokenBridge["revokeAll"]>().mockResolvedValue([]),
   };
 }
 
@@ -85,6 +86,46 @@ it("issues a scoped token, shows the secret once, and updates the list after con
   expect(dialog().textContent).toContain("失効済み");
 });
 
+it("confirms before revoking all tokens and uses the server's updated list", async () => {
+  const bridge = fixture();
+  const active = [token, { ...token, id: "agent-2", label: "dots" }];
+  bridge.list.mockResolvedValue(active);
+  bridge.revokeAll.mockResolvedValue(active.map(item => ({ ...item, revokedAt: token.createdAt })));
+  await mount(bridge);
+  await click(button("すべて失効"));
+  expect(dialog().textContent).toContain("すべてのトークンを失効しますか？");
+  await click(button("キャンセル"));
+  expect(bridge.revokeAll).not.toHaveBeenCalled();
+  await click(button("すべて失効"));
+  await click(button("すべて失効"));
+  expect(bridge.revokeAll).toHaveBeenCalledExactlyOnceWith("actor");
+  expect(bridge.revoke).not.toHaveBeenCalled();
+  expect(dialog().textContent?.match(/失効済み/g)).toHaveLength(2);
+  expect(dialog().textContent).not.toContain("すべて失効");
+});
+
+it("caps a selection at 100 shared items and re-enables choices on deselection", async () => {
+  const bridge = fixture();
+  bridge.targets.mockResolvedValue(Array.from({ length: 101 }, (_, index) => ({
+    ...folder, id: `folder-${index}`, name: `Folder ${String(index).padStart(3, "0")}`, parentId: null,
+  })));
+  await mount(bridge);
+  await click(button("トークンを発行"));
+  await click(button("Grok Bot"));
+  await click(dialog().querySelectorAll<HTMLInputElement>('input[type="radio"]')[3]);
+  const choices = Array.from(dialog().querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+  await act(async () => choices.slice(0, 100).forEach(choice => choice.click()));
+  expect(choices[100].disabled).toBe(true);
+  expect(dialog().querySelector('[role="status"]')?.textContent).toContain("100件まで");
+  await click(choices[0]);
+  expect(choices[100].disabled).toBe(false);
+  await click(choices[100]);
+  await click(button("トークンを発行"));
+  expect(bridge.create).toHaveBeenCalledExactlyOnceWith("actor", {
+    label: "Grok Bot", access: "write", nodeIds: Array.from({ length: 100 }, (_, index) => `folder-${index + 1}`), expiresInDays: 90,
+  });
+});
+
 it("keeps all-item issuance available when the account has no shared items and explains the token limit", async () => {
   const bridge = fixture();
   bridge.targets.mockResolvedValue([]);
@@ -111,6 +152,7 @@ it("shows service and account states without treating an error as an empty list"
   expect(dialog().querySelector('[role="alert"]')?.textContent).toContain("Googleでログイン");
   await click(button("再試行"));
   expect(dialog().textContent).toContain("期限切れ");
+  expect(dialog().textContent).not.toContain("すべて失効");
 });
 
 it("keeps the existing sign-in entry without token management until collaboration is configured and signed in", async () => {
@@ -131,5 +173,6 @@ it("keeps the existing sign-in entry without token management until collaboratio
 it("translates the entry and one-time setup instructions in English", () => {
   const en = createTranslator("en", "chrome");
   expect(en("collaboration.agentTokens.title")).toBe("Agent tokens");
+  expect(en("collaboration.agentTokens.revokeAll")).toBe("Revoke all");
   expect(en("collaboration.agentTokens.setupHint")).toContain("SIGMA_AGENT_TOKEN");
 });
