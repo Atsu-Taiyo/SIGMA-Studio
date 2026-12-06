@@ -12,7 +12,7 @@ import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import { AiEditSessionDraftSchema, createAiEditSessionDocumentDraft } from "@/lib/ai/sigma-doc-edit-schema";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
-import { loadAgentToken, saveAgentToken } from "./agent-client";
+import { loadAgentToken, redactAgentSecrets, saveAgentToken, stringifyAgentOutput } from "./agent-client";
 import { runSigma } from "./sigma";
 import { readSkill } from "./skill";
 
@@ -57,6 +57,8 @@ let status: typeof auth;
 let refusedOnce: boolean;
 let loseReceipt: boolean;
 let approvalLimit: { retryAfter?: string } | undefined;
+let acceptedToken: string;
+let receivedAuthorizations: (string | undefined)[];
 let applySeq: number;
 let receipt: { operationId: string; update: string; seq: number } | undefined;
 let role: "editor" | "viewer";
@@ -68,7 +70,8 @@ async function readBody(request: IncomingMessage): Promise<Buffer> {
 }
 
 async function handle(request: IncomingMessage, response: ServerResponse) {
-  if (request.headers.authorization !== `Bearer ${token}`) {
+  receivedAuthorizations.push(request.headers.authorization);
+  if (request.headers.authorization !== `Bearer ${acceptedToken}`) {
     return json(response, { error: "AGENT_TOKEN_INVALID" }, 401);
   }
   if (request.url === "/agent/whoami") return json(response, status);
@@ -131,6 +134,8 @@ beforeEach(async () => {
   refusedOnce = false;
   loseReceipt = false;
   approvalLimit = undefined;
+  acceptedToken = token;
+  receivedAuthorizations = [];
   applySeq = 0;
   receipt = undefined;
   approvals = [];
@@ -283,18 +288,44 @@ it("uploads image contents by SHA-256 and sends an asset reference in the approv
 it("rejects an incompatible revision and remote 401 without exposing credentials", async () => {
   status = { ...auth, serverRevision: "different" };
   await expect(sigma("status")).rejects.toMatchObject({ code: "SERVER_REVISION_MISMATCH" });
-  vi.stubEnv("SIGMA_AGENT_TOKEN", "sga_" + "b".repeat(43));
+  vi.stubEnv("SIGMA_AGENT_TOKEN", "unknown.muse-surrogate");
   await expect(sigma("status")).rejects.toMatchObject({ status: 401, message: "AGENT_TOKEN_INVALID" });
+  expect(receivedAuthorizations.at(-1)).toBe("Bearer unknown.muse-surrogate");
 });
 
 it("preserves a saved secret's permissions and prefers SIGMA_AGENT_TOKEN", async () => {
-  const other = "sga_" + "b".repeat(43);
+  const other = "muse-surrogate/" + "a".repeat(150) + "+=";
   await saveAgentToken(other);
   const file = path.join(directory, "config", "sigma", "agent-token");
   expect((await stat(file)).mode & 0o777).toBe(0o600);
   expect(await loadAgentToken()).toBe(token);
   vi.stubEnv("SIGMA_AGENT_TOKEN", undefined);
   expect(await loadAgentToken()).toBe(other);
+  acceptedToken = other;
+  expect(await sigma("status")).toMatchObject({ output: { ok: true, tokenId: auth.tokenId } });
+  expect(receivedAuthorizations).toEqual([`Bearer ${other}`]);
+});
+
+it("passes the surrogate verbatim in the authorization header and redacts an echoed value before JSON output", async () => {
+  acceptedToken = 'muse/"surrogate\\value+=$';
+  vi.stubEnv("SIGMA_AGENT_TOKEN", acceptedToken);
+  status = { ...auth, label: `Reflected ${acceptedToken}` };
+  let redact = redactAgentSecrets;
+  const result = await runSigma(["status"], (redactor) => { redact = redactor; });
+  expect(receivedAuthorizations).toEqual([`Bearer ${acceptedToken}`]);
+  const output = stringifyAgentOutput(result?.output, redact);
+  expect(JSON.parse(output)).toMatchObject({ ok: true, tokenId: auth.tokenId, label: "Reflected [SIGMA_AGENT_TOKEN]" });
+  expect(output).not.toContain(JSON.stringify(acceptedToken).slice(1, -1));
+});
+
+it("rejects empty input and reports an unusable HTTP header without disclosing the credential", async () => {
+  vi.stubEnv("SIGMA_AGENT_TOKEN", "");
+  await expect(sigma("status")).rejects.toMatchObject({ code: "AGENT_TOKEN_REQUIRED" });
+  vi.stubEnv("SIGMA_AGENT_TOKEN", "private-fixture\ninjected-header");
+  await expect(sigma("status")).rejects.toMatchObject({
+    code: "AGENT_TOKEN_INVALID", message: "エージェント用トークンを HTTP ヘッダーとして送信できません。",
+  });
+  expect(receivedAuthorizations).toEqual([]);
 });
 
 it("keeps read-only tokens in a read-only tool catalog", async () => {

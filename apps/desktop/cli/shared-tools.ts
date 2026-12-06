@@ -14,7 +14,7 @@ import { acquireFileLock } from "../electron/file-lock";
 import { LocalMcpEditProposalStore } from "../electron/local-sigma-doc-proposal-store";
 import { toolFailure, withToolErrorHandling } from "../mcp/sigma-doc-mcp-response";
 import type { McpToolRegistrarOptions } from "../mcp/sigma-doc-mcp-tool-registrar";
-import { redactAgentSecrets, type AgentIdentity } from "./agent-client";
+import { stringifyAgentOutput, type AgentIdentity, type AgentSecretRedactor } from "./agent-client";
 import type { SharedLibrary } from "./shared-library";
 
 const READ_TOOLS = new Set([
@@ -60,6 +60,7 @@ export function sharedTools(
   library: SharedLibrary,
   identity: AgentIdentity,
   confirmDestructiveTools: () => boolean,
+  redact?: AgentSecretRedactor,
 ): Pick<McpToolRegistrarOptions, "runTool" | "isToolAvailable"> {
   const proposals = new LocalMcpEditProposalStore(library.profile);
   const translate = createCurrentLocaleTranslator("error");
@@ -68,14 +69,18 @@ export function sharedTools(
       identity.access === "write" && isWriteCapableMcpToolName(name) && !DESKTOP_EDIT_TOOLS.has(name)
     ),
     runTool: async (name, args, execute) => {
-      try {
-        const result = await library.run(async () => READ_TOOLS.has(name) ? execute() : writeTool(name, args, execute));
-        const serialized = JSON.stringify(result);
-        const redacted = redactAgentSecrets(serialized);
-        return serialized === redacted ? result : JSON.parse(redacted) as CallToolResult;
-      } catch (error) {
-        return withToolErrorHandling(async () => { throw error; });
-      }
+      const result = await library.run(async () => READ_TOOLS.has(name) ? execute() : writeTool(name, args, execute))
+        .catch((error: unknown) => withToolErrorHandling(async () => { throw error; }));
+      if (!redact) return result; // In-memory calls are redacted when the CLI prints their output.
+      const original = result.structuredContent && JSON.stringify(result.structuredContent);
+      const redacted = result.structuredContent && stringifyAgentOutput(result.structuredContent, redact);
+      return {
+        ...result,
+        ...(original !== redacted && redacted ? { structuredContent: JSON.parse(redacted) } : {}),
+        content: result.content.map((item) => item.type === "text" ? {
+          ...item, text: redacted && item.text === original ? redacted : redact(item.text),
+        } : item),
+      };
     },
   };
 

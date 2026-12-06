@@ -44,6 +44,14 @@ node sigma.cjs tools read_local_document
 - **OpenAI dots** のクラウド computer で任意の CLI を常用できるかは未確認です。クラウドの Codex タスクを使える環境では、そのタスク内で Node.js の版、成果物へのアクセス、共同編集サーバーへの HTTPS 接続を `node sigma.cjs status` で確認します。 [dot の computers](https://learn.chatgpt.com/docs/dots/computers-and-apps) ・ [Codex Cloud](https://learn.chatgpt.com/docs/cloud)
 - **Claude Duet** の VM での任意コマンド実行と HTTPS の外部接続は未確認です。VM 上でファイルを配置でき、端末を使える場合は `node --version` と `node sigma.cjs status` を順に実行します。
 
+### Meta Muse
+
+- Muse に `sigma.cjs` を配置し、書き出した `SKILL.md` をそのまま渡して「sigma CLI をカスタムコネクタとして使う」と頼みます。VM に Node.js 24 がなければ導入し、`node sigma.cjs status` で接続を確認します。 [Muse のカスタムコネクタと実行環境](https://muse.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse)
+- エージェント用トークンはチャットに貼らず、Muse の安全な入力（Secure Credentials Store）からコネクタに `SIGMA_AGENT_TOKEN` として渡します。CLI は受け取った代替の値を `Authorization: Bearer` に載せます。Muse の設計では Sentinel が許可した通信で、出口で実際の資格情報に差し替えます。 [Muse の資格情報とネットワーク通信](https://muse.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse)
+- Sentinel が `SIGMA_COLLABORATION_URL` のドメインへの通信を確認したら、同じ用途で繰り返し使う場合に「常に許可」が表示されれば選びます。CLI 実行時の通信先はそのドメインだけです。CLI や Node.js を導入する際のダウンロード先は別に許可します。 [Muse の安全性とプライバシー](https://muse.ai/security-and-privacy)
+
+Muse の実 VM での Node.js の標準搭載、カスタムコネクタへの資格情報の受け渡しと差し替え、CLI の実行、リモート MCP の利用は未確認です。
+
 ## 配布方法
 
 配布先を決めたら、成果物の HTTPS URL と SHA-256 を添えて案内します。リポジトリの `apps/desktop/cli/install-sigma.sh` は、利用者が指定したディレクトリに検証済みのファイルを配置する例です。

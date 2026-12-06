@@ -13,7 +13,7 @@ import { resolveDesktopPromptLocale } from "../electron/desktop-settings";
 import { buildSigmaStudioMcpContextEnv, SIGMA_STUDIO_EXTERNAL_AGENT_ENV } from "../electron/sigma-studio-mcp-launch";
 import { createSigmaDocMcpServer } from "../mcp/sigma-doc-mcp-server-core";
 import desktopPackage from "../package.json";
-import { AgentClient, loadAgentToken, readAgentTokenFromStdin, saveAgentToken } from "./agent-client";
+import { AgentClient, loadAgentToken, readAgentTokenFromStdin, saveAgentToken, type AgentSecretRedactor } from "./agent-client";
 import { SharedLibrary } from "./shared-library";
 import { sharedTools } from "./shared-tools";
 import { exportSkill, readSkill } from "./skill";
@@ -69,7 +69,7 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
   };
 }
 
-export async function runSigma(argv: string[]): Promise<CliResult | undefined> {
+export async function runSigma(argv: string[], setOutputRedactor?: (redact: AgentSecretRedactor) => void): Promise<CliResult | undefined> {
   const { values, positionals } = parseArgs({
     args: argv[0] === "--" ? argv.slice(1) : argv,
     allowPositionals: true,
@@ -100,20 +100,20 @@ export async function runSigma(argv: string[]): Promise<CliResult | undefined> {
     return usage("skill print | export <directory>");
   }
 
-  if (command === "login") {
-    if (positionals.length !== 1) return usage("login < token-from-stdin");
-    const token = await readAgentTokenFromStdin();
-    const agent = new AgentClient(token);
-    const identity = await agent.whoami();
+  if (!["login", "status", "list", "search", "read", "tools", "call", "mcp"].includes(command)) return usage("--help");
+  const login = command === "login";
+  if (login && positionals.length !== 1) return usage("login < token-from-stdin");
+  const token = await (login ? readAgentTokenFromStdin() : loadAgentToken());
+  const agent = new AgentClient(token);
+  setOutputRedactor?.(agent.redactSecrets);
+  const identity = await agent.whoami();
+  if (login) {
     await saveAgentToken(token);
     return ok({ label: identity.label, access: identity.access, expiresAt: identity.expiresAt });
   }
-  if (!["status", "list", "search", "read", "tools", "call", "mcp"].includes(command)) return usage("--help");
-
-  const agent = new AgentClient(await loadAgentToken());
-  const identity = await agent.whoami();
   if (command === "status" && positionals.length === 1) return ok({ version, server: agent.origin, ...identity });
   const state = values.profile ?? path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"), "sigma");
+  // The server's token ID stays stable when a credential broker changes its surrogate value.
   const namespace = createHash("sha256").update(JSON.stringify([agent.origin, identity.userId, identity.tokenId])).digest("hex");
   const userDataDir = path.resolve(state, namespace);
   await mkdir(userDataDir, { recursive: true, mode: 0o700 });
@@ -135,7 +135,7 @@ export async function runSigma(argv: string[]): Promise<CliResult | undefined> {
   const server = createSigmaDocMcpServer({
     store: library.store,
     readSvgSource: (fileId, source) => library.readSvgSource(fileId, source),
-    tools: sharedTools(library, identity, confirmDestructiveTools),
+    tools: sharedTools(library, identity, confirmDestructiveTools, command === "mcp" ? agent.redactSecrets : undefined),
     instructions: "Sigma Studio の共同編集サーバーにある共有教材を扱います。書き込みツールは変更を共同編集サーバーに反映します。",
     confirmDestructiveTools,
     warmProposalIndex: command === "mcp",

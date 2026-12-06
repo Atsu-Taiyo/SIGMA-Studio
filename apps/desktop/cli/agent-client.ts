@@ -10,7 +10,6 @@ import { durableWrite } from "../electron/collaboration/journal";
 declare const __SIGMA_CLI_COLLABORATION_URL__: string | null;
 declare const __SIGMA_CLI_SERVER_REVISION__: string | null;
 
-const AgentTokenSchema = z.string().regex(/^sga_[A-Za-z0-9_-]{43}$/u);
 const ServerRevisionSchema = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/u);
 const IdentitySchema = z.object({
   userId: z.string().min(1).max(180),
@@ -33,14 +32,23 @@ export function redactAgentSecrets(text: string): string {
   return text.replace(/sga_[A-Za-z0-9_-]{43}/gu, "[SIGMA_AGENT_TOKEN]");
 }
 
+export type AgentSecretRedactor = (text: string) => string;
+
+export function stringifyAgentOutput(value: unknown, redact: AgentSecretRedactor): string {
+  return JSON.stringify(value, (_key, item: unknown) => typeof item === "string" ? redact(item) : item);
+}
+
 function tokenFile(): string {
   return path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "sigma", "agent-token");
 }
 
-function parseToken(value: string): string {
-  const result = AgentTokenSchema.safeParse(value.trim());
-  if (!result.success) throw new AgentCliError("AGENT_TOKEN_INVALID", "エージェント用トークンの形式が不正です。");
-  return result.data;
+function requireAgentToken(value: string): string {
+  if (!value.trim()) throw new AgentCliError("AGENT_TOKEN_REQUIRED", "エージェント用トークンを指定してください。");
+  return value;
+}
+
+function tokenFromLine(value: string): string {
+  return requireAgentToken(value.replace(/\r?\n$/u, ""));
 }
 
 export async function readAgentTokenFromStdin(): Promise<string> {
@@ -48,15 +56,12 @@ export async function readAgentTokenFromStdin(): Promise<string> {
     throw new AgentCliError("TOKEN_STDIN_REQUIRED", "エージェント用トークンを標準入力へ渡してください。");
   }
   let value = "";
-  for await (const chunk of stdin) {
-    value += String(chunk);
-    if (value.length > 128) throw new AgentCliError("AGENT_TOKEN_INVALID", "エージェント用トークンの形式が不正です。");
-  }
-  return parseToken(value);
+  for await (const chunk of stdin.setEncoding("utf8")) value += chunk;
+  return tokenFromLine(value);
 }
 
 export async function loadAgentToken(): Promise<string> {
-  if (process.env.SIGMA_AGENT_TOKEN !== undefined) return parseToken(process.env.SIGMA_AGENT_TOKEN);
+  if (process.env.SIGMA_AGENT_TOKEN !== undefined) return requireAgentToken(process.env.SIGMA_AGENT_TOKEN);
   let file;
   try {
     file = await open(tokenFile(), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -66,10 +71,10 @@ export async function loadAgentToken(): Promise<string> {
   }
   try {
     const stat = await file.stat();
-    if (!stat.isFile() || stat.size > 128 || (stat.mode & 0o077) !== 0) {
+    if (!stat.isFile() || (stat.mode & 0o077) !== 0) {
       throw new AgentCliError("AGENT_TOKEN_FILE_INVALID", "保存済みトークンは所有者だけが読める通常ファイルにしてください。");
     }
-    return parseToken(await file.readFile("utf8"));
+    return tokenFromLine(await file.readFile("utf8"));
   } finally {
     await file.close();
   }
@@ -78,7 +83,7 @@ export async function loadAgentToken(): Promise<string> {
 export async function saveAgentToken(token: string): Promise<void> {
   const file = tokenFile();
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-  await durableWrite(file, parseToken(token) + "\n");
+  await durableWrite(file, requireAgentToken(token) + "\n");
 }
 
 function agentServerOrigin(): string {
@@ -110,13 +115,24 @@ function configuredServerRevision(): string {
 
 export class AgentClient {
   readonly origin = agentServerOrigin();
-  constructor(private readonly token: string) {}
+  readonly #token: string;
+
+  constructor(token: string) {
+    this.#token = token;
+  }
+
+  readonly redactSecrets: AgentSecretRedactor = (text) =>
+    redactAgentSecrets(text.replaceAll(this.#token, "[SIGMA_AGENT_TOKEN]"));
 
   async request(route: string, init: RequestInit = {}): Promise<Response> {
     const url = new URL(route, this.origin);
     if (url.origin !== this.origin) throw new AgentCliError("SERVER_URL_INVALID", "共同編集サーバーの接続先が変わりました。");
     const headers = new Headers(init.headers);
-    headers.set("Authorization", `Bearer ${this.token}`);
+    try {
+      headers.set("Authorization", `Bearer ${this.#token}`);
+    } catch {
+      throw new AgentCliError("AGENT_TOKEN_INVALID", "エージェント用トークンを HTTP ヘッダーとして送信できません。");
+    }
     const response = await fetch(url, {
       ...init,
       headers,
