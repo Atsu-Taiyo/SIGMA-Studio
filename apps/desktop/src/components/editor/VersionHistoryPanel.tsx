@@ -76,7 +76,9 @@ export function VersionHistoryPanel({
       const sharedRow = (version: DocumentSessionVersionEntry): VersionHistoryRow => ({
         versionId: version.versionId,
         capturedAt: version.capturedAt,
-        label: t(version.protectedFromAgent ? "versionHistory.protectedFromAgent" : `versionHistory.kind.${version.kind}`),
+        label: version.protectedFromAgent
+          ? t("versionHistory.protectedFromAgent")
+          : t(`versionHistory.kind.${version.kind}`),
       });
       if (shared?.listCached) {
         const cached = await shared.listCached();
