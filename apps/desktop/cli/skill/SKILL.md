@@ -5,9 +5,7 @@ description: sigma、シグマ、SIGMA Studio、教材について、Mac 上の 
 
 # SIGMA Studio の教材を扱う
 
-1. Linux VM で `node sigma.cjs status` を実行し、保存先を確認する。作業先は `SIGMA_STUDIO_USER_DATA_DIR` または `--profile <path>` で指定する。保存先が分からない場合はユーザーに確認する。
-2. `node sigma.cjs list` または `node sigma.cjs search "二次関数"` で教材を探し、`node sigma.cjs read <fileId>` で概要と revision を読む。
-3. `node sigma.cjs tools` でツールを探し、`node sigma.cjs tools read_local_document` のように指定して説明と `inputSchema` を読む。`node sigma.cjs call get_local_app_status --input '{}'` の形式で実行する。長い JSON は `--input-file` を使う。
-4. 教材の編集は VM の保存先に提案として保存される。`node sigma.cjs proposals list` で提案を確認する。利用者のアプリで承認を確認してから編集済みと報告する。ライブラリの作成・移動・削除など、ツールの説明に直接更新とある操作は実行前に依頼内容と照らし合わせる。削除ツールに `--yes` を付けるのは利用者の明示の指示がある場合だけ。
-
-`--agent "Grok Bot"` のように使っているエージェント名を渡すと、提案に記録される。アプリへ教材や提案が届いたかは、利用している同期手順に沿って確認する。
+1. Linux VM にユーザーが指定した `sigma.cjs` を配置し、Node.js 24 を使う。エージェント用トークンは VM の secret から `SIGMA_AGENT_TOKEN` に設定する。会話やコマンドの引数には書かない。`node sigma.cjs status` で権限、対象範囲、有効期限を確認する。
+2. `node sigma.cjs list` または `node sigma.cjs search "二次関数"` で共有教材を探し、`node sigma.cjs read <fileId>` で概要と最新の revision を読む。扱える教材は、ユーザーが共有しておりトークンの範囲内にあるものに限る。
+3. `node sigma.cjs tools` でツールを探し、`node sigma.cjs tools read_local_document` のように指定して説明と `inputSchema` を読む。呼び出しは `node sigma.cjs call read_local_document --input-file input.json` の形式を使う。
+4. 教材の編集は共同編集サーバーにそのまま反映され、アプリにも同期される。変更内容だけ確認したいときは `--dry-run` を付ける。反映後は教材を読み直して結果を確かめる。戻す場合はアプリの「過去の版」を使う。`--yes` が必要な削除を実行するのはユーザーが明示した場合だけ。

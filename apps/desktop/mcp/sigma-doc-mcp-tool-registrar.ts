@@ -57,6 +57,12 @@ export const READ_ONLY_MODE_REFUSAL =
 export interface McpToolRegistrarOptions {
   activityLogger: ToolActivityLogger;
   confirmDestructiveTools?: () => boolean;
+  isToolAvailable?: (name: string) => boolean;
+  runTool?: (
+    name: string,
+    args: Record<string, unknown>,
+    execute: (args?: Record<string, unknown>) => Promise<CallToolResult>,
+  ) => Promise<CallToolResult>;
   activeRunId?: () => string | undefined;
   visualSessionRunId: (sessionId: string) => string | undefined;
   /**
@@ -129,7 +135,12 @@ export function createMcpToolRegistrar(server: McpServer, options: McpToolRegist
       activityLogger({ callId, tool: name, runId, status: "started" });
       const result = await runWithMcpToolStats(name, runId, async () => {
         try {
-          const result = await withDocumentReadScope(runId, READ_ONLY_TOOL_NAMES.has(name), async () => invoke(...handlerArgs));
+          const result = await withDocumentReadScope(runId, READ_ONLY_TOOL_NAMES.has(name), async () => {
+            const execute = async (args?: Record<string, unknown>) => args
+              ? invoke(args, ...handlerArgs.slice(1))
+              : invoke(...handlerArgs);
+            return options.runTool ? options.runTool(name, toolArgs ?? {}, execute) : execute();
+          });
           activityLogger({ callId, tool: name, runId, status: "completed" });
           return result;
         } catch (error) {
@@ -141,10 +152,12 @@ export function createMcpToolRegistrar(server: McpServer, options: McpToolRegist
       return result;
     };
 
-    return server.registerTool(name, {
+    const registered = server.registerTool(name, {
       ...config,
       annotations,
     }, wrappedHandler as ToolCallback<InputSchema>);
+    if (options.isToolAvailable?.(name) === false) registered.disable();
+    return registered;
   }
 
   return { registerTool, registerBodyImplementation, bodyImplementations };

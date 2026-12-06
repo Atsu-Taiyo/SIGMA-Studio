@@ -3035,6 +3035,7 @@ async function runSessionTool(
   return jsonResultWithContent({
     ok: true,
     proposalCreated: Boolean(proposal),
+    ...(request.writeMode === "dryRun" ? { draft: draft.draft } : {}),
     ...(proposalWithdrawn ? { proposalWithdrawn: true } : {}),
     proposal: summarizeProposalForToolResult(proposal),
     file,
@@ -3258,12 +3259,18 @@ export interface CreateSigmaDocMcpServerOptions {
   renderVisualPreviewDeps?: RenderVisualPreviewDeps;
   confirmDestructiveTools?: () => boolean;
   warmProposalIndex?: boolean;
+  store?: LocalSigmaDocStore;
+  instructions?: string;
+  readSvgSource?: (fileId: string, source: string) => Promise<string | undefined>;
+  tools?: Pick<Parameters<typeof createMcpToolRegistrar>[1], "runTool" | "isToolAvailable">;
 }
 
 export function createSigmaDocMcpServer(options: CreateSigmaDocMcpServerOptions = {}): McpServer {
 registerMcpSchemaDefinitions();
 const renderVisualPreviewDeps = options.renderVisualPreviewDeps ?? createDefaultRenderVisualPreviewDeps();
-const storeContext = createStore();
+const storeContext = options.store
+  ? { store: options.store, dataDir: options.store.getDataDir(), userDataPath: path.dirname(options.store.getDataDir()) }
+  : createStore();
 if (options.warmProposalIndex !== false) {
   void createProposalStore().warmIndex().catch(() => {
     // Warmup is optional; the next proposal read retries the real index. A removed
@@ -3277,11 +3284,12 @@ const server = new McpServer(
     version: SERVER_VERSION,
   },
   {
-    instructions: SIGMA_DOC_MCP_SERVER_INSTRUCTIONS,
+    instructions: options.instructions ?? SIGMA_DOC_MCP_SERVER_INSTRUCTIONS,
   },
 );
 
 const { registerTool, registerBodyImplementation, bodyImplementations } = createMcpToolRegistrar(server, {
+  ...options.tools,
   activityLogger: createToolActivityLogger(process.env),
   activeRunId: resolveActiveRunId,
   confirmDestructiveTools: options.confirmDestructiveTools,
@@ -4691,7 +4699,14 @@ registerTool(
       resolveRuntimeToolArgs: async (document) => {
         const attempt = await convertSvgImageViaAppBridge(renderVisualPreviewDeps, document, args.shapeId);
         measured.value = { source: attempt.source, warnings: attempt.warnings };
-        return attempt.conversion ? { measuredConversion: attempt.conversion as JsonObject } : {};
+        if (attempt.conversion) return { measuredConversion: attempt.conversion as JsonObject };
+        if (!options.readSvgSource) return {};
+        const snapshot = normalizeOverlaySnapshot(document.pageLayout?.overlay?.overlaySnapshot);
+        const shape = snapshot.shapes.find((item) => item.id === args.shapeId);
+        const asset = shape?.type === "image" ? snapshot.assets[shape.props.assetId] : undefined;
+        if (asset?.props.mimeType !== "image/svg+xml") return {};
+        const svgSource = await options.readSvgSource(args.fileId, asset.props.src);
+        return svgSource ? { svgSource } : {};
       },
     }, renderVisualPreviewDeps, storeContext.store);
     return measured.value ? withSvgConversionVerification(result, measured.value) : result;

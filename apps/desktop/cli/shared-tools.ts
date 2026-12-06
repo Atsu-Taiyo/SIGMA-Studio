@@ -1,0 +1,154 @@
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+import { isObject, stableValue } from "@/features/collaboration/model/value";
+import { createCurrentLocaleTranslator } from "@/lib/i18n";
+import { isWriteCapableMcpToolName } from "../electron/ai-edit-shared";
+import { durableWrite } from "../electron/collaboration/journal";
+import { createSharedProposalApprover } from "../electron/collaboration/proposal-approval";
+import { captureSharedProposal } from "../electron/collaboration/proposal-context";
+import { acquireFileLock } from "../electron/file-lock";
+import { LocalMcpEditProposalStore } from "../electron/local-sigma-doc-proposal-store";
+import { withToolErrorHandling } from "../mcp/sigma-doc-mcp-response";
+import type { McpToolRegistrarOptions } from "../mcp/sigma-doc-mcp-tool-registrar";
+import { redactAgentSecrets, type AgentIdentity } from "./agent-client";
+import type { SharedLibrary } from "./shared-library";
+
+const READ_TOOLS = new Set([
+  "list_local_documents",
+  "read_local_document",
+  "get_edit_context",
+  "get_document_outline",
+  "get_block",
+  "get_blocks",
+  "search_document",
+  "search_library",
+  "validate_local_document",
+]);
+const DESKTOP_EDIT_TOOLS = new Set([
+  "insert_material", "insert_generated_image", "update_generated_image", "propose_visual_edit_session",
+]);
+
+const IntentSchema = z.object({ proposalId: z.string().min(1), epoch: z.number().int().positive() });
+type Intent = z.infer<typeof IntentSchema>;
+
+async function loadIntent(file: string): Promise<Intent | null> {
+  try {
+    return IntentSchema.parse(JSON.parse(await readFile(file, "utf8")));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error("共同編集の再試行記録を読み込めません。");
+    return null;
+  }
+}
+
+export function sharedTools(
+  library: SharedLibrary,
+  identity: AgentIdentity,
+  confirmDestructiveTools: () => boolean,
+): Pick<McpToolRegistrarOptions, "runTool" | "isToolAvailable"> {
+  const proposals = new LocalMcpEditProposalStore(library.profile);
+  const translate = createCurrentLocaleTranslator("error");
+  return {
+    isToolAvailable: (name) => READ_TOOLS.has(name) || (
+      identity.access === "write" && isWriteCapableMcpToolName(name) && !DESKTOP_EDIT_TOOLS.has(name)
+    ),
+    runTool: async (name, args, execute) => {
+      try {
+        const result = await library.run(async () => READ_TOOLS.has(name) ? execute() : writeTool(name, args, execute));
+        const serialized = JSON.stringify(result);
+        const redacted = redactAgentSecrets(serialized);
+        return serialized === redacted ? result : JSON.parse(redacted) as CallToolResult;
+      } catch (error) {
+        return withToolErrorHandling(async () => { throw error; });
+      }
+    },
+  };
+
+  async function writeTool(
+    name: string,
+    args: Record<string, unknown>,
+    execute: (args?: Record<string, unknown>) => Promise<CallToolResult>,
+  ): Promise<CallToolResult> {
+    const fileId = args.fileId;
+    if (typeof fileId !== "string") throw new Error("共有教材の fileId を指定してください。");
+    const catalog = await library.node(fileId);
+    const base = await library.snapshot(fileId);
+    if (identity.access !== "write" || !catalog.capabilities.editDocument || base.role === "viewer") {
+      throw new Error("この共有教材には編集する権限がありません。");
+    }
+
+    function requireCurrentRevision() {
+      if (args.expectedRevision !== base.revision) {
+        throw new Error(`revisionが一致しません。現在: ${base.revision}, expectedRevision: ${args.expectedRevision}`);
+      }
+    }
+
+    if (args.writeMode === "dryRun") {
+      requireCurrentRevision();
+      return execute({ ...args, runId: undefined });
+    }
+    if (name === "organize_blocks" && isObject(args.edit) && args.edit.action === "delete" && !confirmDestructiveTools()) {
+      throw new Error("本文の削除には利用者の許可と --yes が必要です。");
+    }
+
+    // A repeat of the same request at the same revision resumes its locally
+    // recorded approval, including after an ambiguous HTTP failure or a crash.
+    const requestKey = createHash("sha256").update(stableValue({ name, args: { ...args, runId: undefined } })).digest("hex");
+    const intentsDir = path.join(library.profile, "shared-edit-intents");
+    const intentFile = path.join(intentsDir, `${requestKey}.json`);
+    await mkdir(intentsDir, { recursive: true, mode: 0o700 });
+    const lock = await acquireFileLock(path.join(intentsDir, `${requestKey}.lock`), { op: "shared-agent-edit" });
+    try {
+      let intent = await loadIntent(intentFile);
+      if (!intent) {
+        requireCurrentRevision();
+        const runId = `external:${randomUUID()}`;
+        const result = await execute({ ...args, runId });
+        if (result.isError) return result;
+        const proposal = await proposals.findCurrentPendingProposal({ fileId, runId });
+        if (!proposal) return result;
+
+        await captureSharedProposal(library.profile, proposal, base.document, async () => true);
+        intent = { proposalId: proposal.proposalId, epoch: base.epoch };
+        await durableWrite(intentFile, JSON.stringify(intent));
+      }
+
+      const proposal = await proposals.loadProposal(intent.proposalId);
+      if (intent.epoch !== base.epoch || !proposal || proposal.fileId !== fileId ||
+        (proposal.status !== "pending" && proposal.status !== "approved")) {
+        throw new Error("共有教材の状態が変わりました。最新の状態を読み直してから編集してください。");
+      }
+      if (proposal.status === "approved") return completed(fileId, proposal.appliedOperationId, proposal.changedIds);
+
+      const apply = createSharedProposalApprover(library.sessions(fileId, intent.epoch), proposals, {
+        localSigmaDocStore: library.store,
+        broadcastLocalStoreChange: () => {},
+        translate,
+      });
+      const outcome = await apply([proposal]);
+      if (!outcome?.ok) {
+        throw new Error(outcome?.code === "conflict"
+          ? "共有教材が編集中に変わったため競合しました。最新の状態を読み直してください。"
+          : `${outcome?.error ?? "共有教材に変更を反映できませんでした。"} 状態を確認するには同じ引数で再実行してください。`);
+      }
+      return completed(fileId, outcome.proposal.appliedOperationId, outcome.proposal.changedIds);
+    } finally {
+      await lock.release();
+    }
+  }
+
+  async function completed(fileId: string, operationId: string | undefined, changedIds: string[]) {
+    const { revision, epoch } = await library.snapshot(fileId);
+    return withToolErrorHandling(async () => ({
+      ok: true,
+      message: operationId ? "共有教材に変更を反映しました。" : "共有教材に未反映の差分はありません。",
+      operationId: operationId ?? null,
+      changedIds,
+      fileId,
+      epoch,
+      revision,
+    }));
+  }
+}

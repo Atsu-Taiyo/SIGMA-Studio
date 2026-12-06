@@ -1,42 +1,51 @@
-# Sigma Studio CLI
+# 共有教材を Linux VM から操作する
 
-`sigma.cjs` は Linux VM 上の教材を既存の Sigma Studio MCP ツールで扱います。Node.js 24 と、Linux x64 または arm64 の環境で実行します。
+`sigma.cjs` は Sigma Studio で共有した教材を共同編集サーバー経由で扱います。Mac の電源が切れていても、Linux VM から読み書きできます。編集はサーバーに反映され、利用者のアプリに同期されます。変更を戻すときはアプリの「過去の版」を使います。
 
-## ビルドと実行
+## VM の準備
 
-リポジトリのルートで `pnpm run sigma:build` を実行すると、`apps/desktop/dist-cli/sigma.cjs` ができます。このファイルを VM に配置します。教材の保存先は `data` の親ディレクトリを `--profile` または `SIGMA_STUDIO_USER_DATA_DIR` で指定します。
+Linux x64 または arm64 と Node.js 24 が必要です。配布元が用意した `sigma.cjs` を VM に配置します。ソースから作る場合は、デスクトップと同じ `SIGMA_COLLABORATION_URL` と、組み合わせを検証したサーバーのデプロイ SHA を `SIGMA_COLLABORATION_REVISION` に設定して、リポジトリルートで `pnpm run sigma:build` を実行します。成果物は `apps/desktop/dist-cli/sigma.cjs` です。
+
+VM の secret に、アプリで発行したエージェント用トークンを `SIGMA_AGENT_TOKEN` として設定します。端末で設定する場合は `node sigma.cjs login` の標準入力へトークンを渡す方法もあります。接続を確認してから `$XDG_CONFIG_HOME/sigma/agent-token`（未設定なら `~/.config/sigma/agent-token`）に所有者専用の権限で保存します。環境変数がある場合は環境変数が優先されます。
 
 ```sh
-export SIGMA_STUDIO_USER_DATA_DIR="$PWD/sigma-profile"
 node sigma.cjs status
 node sigma.cjs list
 node sigma.cjs tools read_local_document
-node sigma.cjs --agent "Grok Bot" call insert_content --input-file edit.json
-node sigma.cjs proposals list
 ```
 
-リポジトリで試す場合は `pnpm run sigma -- --profile tmp/sigma-profile status` を実行できます。ソースを編集したら `pnpm run sigma:build` で更新します。
+ビルド時の接続先と revision は、同名の環境変数で上書きできます。revision を上書きする開発環境では、CLI の下書きスキーマと一致することを確認したサーバーを指定します。`status` はサーバーが返す revision と一致しないと失敗します。接続先には HTTPS のオリジンを指定します。HTTP はローカルテスト用のループバックで使えます。
 
 ## コマンド
 
 | `node sigma.cjs` に続ける引数 | 動作 |
 | --- | --- |
-| `status` | CLI の版、保存先、承認待ちの提案グループ数を返す |
-| `list [--workspace <id>]` | ワークスペース、フォルダ、教材の一覧を返す |
-| `search <query>` | 保存済みの教材を横断検索する |
-| `active` | プロファイルに記録されたアクティブな教材の `fileId` を返す |
-| `read <fileId> [--full]` | 教材の概要と revision を取得する。全文の SigmaDoc JSON は `--full` で取得する |
-| `tools [name]` | 公開ツールの一覧、または指定ツールの説明と `inputSchema` を返す |
-| `call <tool> [--input <json> \| --input-file <path>]` | 公開ツールを呼ぶ。引数の既定値は `{}` |
-| `proposals list [--file <fileId>]` | 承認待ちの提案グループと `proposalId` を返す |
-| `proposals wait <proposalId> [--timeout <seconds>]` | プロファイル上の提案の判断を待つ。既定は 300 秒 |
+| `login` | 標準入力からトークンを受け取り、接続を確認して保存する |
+| `status` | 接続先、ラベル、権限、共有範囲、期限、サーバー revision を返す |
+| `list [--workspace <id>]` | トークンの範囲にある共有教材とフォルダを一覧する |
+| `search <query>` | 共有教材の本文を横断検索する |
+| `read <fileId> [--full]` | 最新の文書 revision と教材の概要を読む。`--full` で SigmaDoc JSON を読む |
+| `tools [name]` | 利用できるツールの一覧、または指定ツールの説明と `inputSchema` を返す |
+| `call <tool> [--input <json> \| --input-file <path>] [--dry-run] [--yes]` | 公開ツールを呼ぶ。教材編集の成功時は操作 ID・変更対象・文書 revision を返す |
 | `skill print` / `skill export <directory>` | エージェント用の `SKILL.md` を表示または書き出す |
-| `mcp` | 同じツールを stdio MCP で提供する |
+| `mcp [--yes]` | 同じ共有教材ツールを stdio MCP で提供する |
 
-通常は JSON を出力し、失敗時は終了コード 1 を返します。`skill print` は Markdown、`mcp` は MCP プロトコルを出力します。ライブラリを直接削除するツールなど、破壊的操作として注釈されたツールには `--yes` が必要です。
+編集に指定する `expectedRevision` は `read` の値を使います。`list` に含まれる `revision: 0` は文書のスナップショットをまだ読んでいないことを表します。`--dry-run` は既存の編集ツールで下書きを検証し、下書きと差分を返します。削除ツールを実行する場合は、利用者の指示に基づいて `--yes` を付けます。
 
-## 提案と実行環境
+すでに送った操作の応答を受け取れなかったときは、同じ引数で再実行すると保存済みの操作を再試行します。そのための状態は `$XDG_STATE_HOME/sigma`（未設定なら `~/.local/state/sigma`）にサーバーとトークンごとに分けて保持します。`--profile <directory>` でその親ディレクトリを指定できます。通常の出力は JSON で、失敗時は終了コード 1 です。`mcp` はプロトコル、`skill print` は Markdown を出力します。
 
-教材を編集するツールは VM の `data/proposals` に承認待ちの提案を保存します。作成元は `external` で、`--agent <name>` を渡すと表示名が記録されます。デスクトップに届いた提案の反映にはアプリでの手動承認が必要です。VM とユーザーのアプリの間で教材や提案を受け渡す方式は検討中です。
+## ボットで使う
 
-教材台帳の排他にはデスクトップと同じ `fs-native-extensions` の N-API バイナリを使います。バイナリは CLI に同梱され、Node が読み込む間だけ一時ディレクトリに展開されます。`TMPDIR` は書き込みとネイティブモジュールのロードが可能な場所を指定してください。PDF 添付のレンダリングと Codex の生成画像はデスクトップのランに依存します。ページの描画やログインが必要なツールにはデスクトップのブリッジが必要です。
+- **Grok Bot** はクラウドの computer に `sigma.cjs` を配置し、`node --version` と `node sigma.cjs status` を実行します。Grok Bot のクラウド computer とコマンドラインの資格情報はアカウント内の Bot 間で共有されるため、トークンをその computer 上の Bot が利用できる前提でスコープを設定します。 [Grok Bot のクラウド computer](https://docs.grok.com/grok-bot/computer-and-apps)
+- **OpenAI dots** のクラウド computer で任意の CLI を常用できるかは未確認です。クラウドの Codex タスクを使える環境では、そのタスク内で Node.js の版、成果物へのアクセス、共同編集サーバーへの HTTPS 接続を `node sigma.cjs status` で確認します。 [dot の computers](https://learn.chatgpt.com/docs/dots/computers-and-apps) ・ [Codex Cloud](https://learn.chatgpt.com/docs/cloud)
+- **Claude Duet** の VM での任意コマンド実行と HTTPS の外部接続は未確認です。VM 上でファイルを配置でき、端末を使える場合は `node --version` と `node sigma.cjs status` を順に実行します。
+
+## 配布方法
+
+配布先を決めたら、成果物の HTTPS URL と SHA-256 を添えて案内します。リポジトリの `apps/desktop/cli/install-sigma.sh` は、利用者が指定したディレクトリに検証済みのファイルを配置する例です。
+
+```sh
+sh install-sigma.sh "$SIGMA_CLI_ASSET_URL" "$SIGMA_CLI_SHA256" ./sigma.cjs
+```
+
+単体ファイルには台帳の排他に使う `fs-native-extensions` の Linux バイナリが含まれます。実行時は `TMPDIR` 配下で一時展開するため、ネイティブモジュールをロードできる書き込み可能なディレクトリが必要です。Node.js のない VM 向けには SEA が候補です。Node 24 の SEA ではネイティブモジュールを一時ファイルに展開して読み込めます。公式文書には Linux arm64 の Docker コンテナ上で postject した ELF の制約があるため、配布する場合はアーキテクチャ別に実行まで検証します。 [Node.js 24 の SEA](https://nodejs.org/download/release/v24.22.1/docs/api/single-executable-applications.html)

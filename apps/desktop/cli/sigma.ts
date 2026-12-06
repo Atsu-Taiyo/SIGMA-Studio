@@ -1,31 +1,31 @@
-import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
-import { setTimeout } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { setAppLocale } from "@/lib/i18n";
-import { LocalAiEditRunContextStore } from "../electron/ai-edit-run-context";
+import { isWriteCapableMcpToolName } from "../electron/ai-edit-shared";
 import { resolveDesktopPromptLocale } from "../electron/desktop-settings";
-import { LocalMcpEditProposalStore } from "../electron/local-sigma-doc-proposal-store";
 import { buildSigmaStudioMcpContextEnv, SIGMA_STUDIO_EXTERNAL_AGENT_ENV } from "../electron/sigma-studio-mcp-launch";
-import { resolveSigmaStudioUserDataPath } from "../electron/sigma-studio-user-data";
 import { createSigmaDocMcpServer } from "../mcp/sigma-doc-mcp-server-core";
 import desktopPackage from "../package.json";
+import { AgentClient, loadAgentToken, readAgentTokenFromStdin, saveAgentToken } from "./agent-client";
+import { SharedLibrary } from "./shared-library";
+import { sharedTools } from "./shared-tools";
 import { exportSkill, readSkill } from "./skill";
 
 const commands = [
+  "login < token-from-stdin",
   "status",
   "list [--workspace <id>]",
   "search <query>",
-  "active",
   "read <fileId> [--full]",
   "tools [name]",
-  "call <tool> [--input <json> | --input-file <path>] [--yes]",
-  "proposals list [--file <fileId>]",
-  "proposals wait <proposalId> [--timeout <seconds>]",
+  "call <tool> [--input <json> | --input-file <path>] [--dry-run] [--yes]",
   "skill print",
   "skill export <directory>",
   "mcp [--yes]",
@@ -69,23 +69,6 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
   };
 }
 
-async function waitForProposal(store: LocalMcpEditProposalStore, proposalId: string, seconds: string | undefined) {
-  const timeout = Number(seconds ?? 300);
-  if (!Number.isSafeInteger(timeout) || timeout < 0 || timeout > 86_400) {
-    return failed("INVALID_INPUT", "--timeout は 0〜86400 秒で指定してください。");
-  }
-  const deadline = Date.now() + timeout * 1000;
-  for (;;) {
-    const proposal = await store.loadProposal(proposalId);
-    if (!proposal) return failed("NOT_FOUND", "提案が見つかりません。");
-    const state = { proposalId, fileId: proposal.fileId, status: proposal.status, appliedRevision: proposal.appliedRevision };
-    if (proposal.status !== "pending") return ok(state);
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) return failed("TIMEOUT", "提案は承認待ちです。", state);
-    await setTimeout(Math.min(remaining, 1000));
-  }
-}
-
 export async function runSigma(argv: string[]): Promise<CliResult | undefined> {
   const { values, positionals } = parseArgs({
     args: argv[0] === "--" ? argv.slice(1) : argv,
@@ -94,21 +77,19 @@ export async function runSigma(argv: string[]): Promise<CliResult | undefined> {
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
       profile: { type: "string" },
-      agent: { type: "string" },
       workspace: { type: "string" },
       full: { type: "boolean" },
       input: { type: "string" },
       "input-file": { type: "string" },
       yes: { type: "boolean" },
-      file: { type: "string" },
-      timeout: { type: "string" },
+      "dry-run": { type: "boolean" },
     },
   });
   const [command, argument, detail] = positionals;
   const version = desktopPackage.version;
   if (values.version) return ok({ version });
   if (values.help || command === "help" || !command) {
-    return ok({ version, usage: "node sigma.cjs [--profile <profileDir>] [--agent <name>] <command>", commands });
+    return ok({ version, usage: "node sigma.cjs [--profile <stateDir>] <command>", commands });
   }
   const usage = (syntax: string) => failed("INVALID_INPUT", `使い方: node sigma.cjs ${syntax}`);
   if (values.profile !== undefined && !values.profile.trim()) return failed("INVALID_INPUT", "--profile に保存先を指定してください。");
@@ -119,51 +100,44 @@ export async function runSigma(argv: string[]): Promise<CliResult | undefined> {
     return usage("skill print | export <directory>");
   }
 
-  if (!values.profile && !process.env.SIGMA_STUDIO_USER_DATA_DIR?.trim() && !process.env.SIGMA_STUDIO_DATA_DIR?.trim()) {
-    return failed("PROFILE_REQUIRED", "--profile または SIGMA_STUDIO_USER_DATA_DIR に保存先を指定してください。");
+  if (command === "login") {
+    if (positionals.length !== 1) return usage("login < token-from-stdin");
+    const token = await readAgentTokenFromStdin();
+    const agent = new AgentClient(token);
+    const identity = await agent.whoami();
+    await saveAgentToken(token);
+    return ok({ label: identity.label, access: identity.access, expiresAt: identity.expiresAt });
   }
-  const userDataDir = values.profile
-    ? path.resolve(values.profile)
-    : resolveSigmaStudioUserDataPath();
+  if (!["status", "list", "search", "read", "tools", "call", "mcp"].includes(command)) return usage("--help");
+
+  const agent = new AgentClient(await loadAgentToken());
+  const identity = await agent.whoami();
+  if (command === "status" && positionals.length === 1) return ok({ version, server: agent.origin, ...identity });
+  const state = values.profile ?? path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"), "sigma");
+  const namespace = createHash("sha256").update(JSON.stringify([agent.origin, identity.userId, identity.tokenId])).digest("hex");
+  const userDataDir = path.resolve(state, namespace);
+  await mkdir(userDataDir, { recursive: true, mode: 0o700 });
   const dataDir = path.join(userDataDir, "data");
   const locale = resolveDesktopPromptLocale(dataDir, new Intl.DateTimeFormat().resolvedOptions().locale);
   setAppLocale(locale);
-  // The VM's profile can contain a snapshot of desktop data. A bridge descriptor
-  // copied from another machine cannot be used for requests on the VM's loopback.
   delete process.env.SIGMA_STUDIO_DATA_DIR;
   Object.assign(process.env, buildSigmaStudioMcpContextEnv({
     userDataDir,
     provider: "external",
     uiLocale: locale,
     renderBridgeFile: "",
-    runContextFile: new LocalAiEditRunContextStore(userDataDir, "external").getRunContextFilePath(),
+    runContextFile: "",
   }));
-  if (values.agent?.trim()) process.env[SIGMA_STUDIO_EXTERNAL_AGENT_ENV] = values.agent.trim();
-  else delete process.env[SIGMA_STUDIO_EXTERNAL_AGENT_ENV];
+  delete process.env[SIGMA_STUDIO_EXTERNAL_AGENT_ENV];
 
-  const proposals = new LocalMcpEditProposalStore(userDataDir);
-  if (command === "status" && positionals.length === 1) {
-    return ok({ version, userDataDir, dataDir, pendingProposals: (await proposals.listProposals()).length });
-  }
-  if (command === "active" && positionals.length === 1) {
-    const raw = await readFile(path.join(dataDir, "workspace.json"), "utf8").catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return "{}";
-      throw error;
-    });
-    const workspace = JSON.parse(raw);
-    return ok({ fileId: typeof workspace?.activeFileId === "string" ? workspace.activeFileId : null });
-  }
-  if (command === "proposals") {
-    if (argument === "list" && positionals.length === 2) {
-      const pending = (await proposals.listProposals()).filter((proposal) => !values.file || proposal.fileId === values.file);
-      return ok({ proposals: pending });
-    }
-    if (argument === "wait" && detail && positionals.length === 3) return waitForProposal(proposals, detail, values.timeout);
-    return usage("proposals list [--file <fileId>] | wait <proposalId> [--timeout <seconds>]");
-  }
-
+  const library = new SharedLibrary(userDataDir, agent);
+  const confirmDestructiveTools = () => values.yes === true || (command === "call" && values["dry-run"] === true);
   const server = createSigmaDocMcpServer({
-    confirmDestructiveTools: () => values.yes === true,
+    store: library.store,
+    readSvgSource: (fileId, source) => library.readSvgSource(fileId, source),
+    tools: sharedTools(library, identity, confirmDestructiveTools),
+    instructions: "Sigma Studio の共同編集サーバーにある共有教材を扱います。書き込みツールは変更を共同編集サーバーに反映します。",
+    confirmDestructiveTools,
     warmProposalIndex: command === "mcp",
   });
   if (command === "mcp" && positionals.length === 1) {
@@ -198,7 +172,10 @@ export async function runSigma(argv: string[]): Promise<CliResult | undefined> {
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
         return failed("INVALID_INPUT", "ツールの引数は JSON オブジェクトで指定してください。");
       }
-      return await call(client, argument, parsed as Record<string, unknown>);
+      if (values["dry-run"] && !isWriteCapableMcpToolName(argument)) {
+        return failed("INVALID_INPUT", "--dry-run は教材編集ツールに指定してください。");
+      }
+      return await call(client, argument, { ...parsed, ...(values["dry-run"] ? { writeMode: "dryRun" } : {}) });
     }
     return usage("--help");
   } finally {
