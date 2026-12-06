@@ -1,6 +1,6 @@
 ---
 name: sigma
-description: sigma、シグマ、SIGMA Studio、教材について、Mac 上の SIGMA Studio の教材を探す・読む・編集案を出すよう頼まれたときに使う。
+description: sigma、シグマ、SIGMA Studio、教材について頼まれたときに使う。SIGMA Studio の共有教材を探す、読む、編集する。
 ---
 
 # SIGMA Studio の教材を扱う
