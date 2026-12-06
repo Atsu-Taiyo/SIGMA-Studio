@@ -139,6 +139,18 @@ it("keeps all-item issuance available when the account has no shared items and e
   expect(dialog().querySelector('[role="alert"]')?.textContent).toContain("20個まで");
 });
 
+it("uses the Muse suggestion as the issued token's name", async () => {
+  const bridge = fixture();
+  bridge.create.mockResolvedValue({ token: { ...token, label: "Muse", access: "write", nodeIds: null }, secret });
+  await mount(bridge);
+  await click(button("トークンを発行"));
+  await click(button("Muse"));
+  await click(button("トークンを発行"));
+  expect(bridge.create).toHaveBeenCalledExactlyOnceWith("actor", { label: "Muse", access: "write", nodeIds: null, expiresInDays: 90 });
+  await click(button("閉じる"));
+  expect(dialog().querySelector("li")?.textContent).toContain("Muse");
+});
+
 it("shows service and account states without treating an error as an empty list", async () => {
   const bridge = fixture();
   bridge.list.mockRejectedValueOnce(new Error("COLLABORATION_NOT_CONFIGURED"))

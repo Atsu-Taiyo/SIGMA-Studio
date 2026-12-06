@@ -203,7 +203,7 @@ function TokenDetail({ label, value }: { label: string; value: string }) {
   return <div><dt>{label}</dt><dd>{value}</dd></div>;
 }
 
-const BOT_NAMES = ["Grok Bot", "dots", "Claude Duet"];
+const BOT_NAMES = ["Grok Bot", "dots", "Claude Duet", "Muse"];
 
 function IssueAgentTokenDialog({ targets, retryTargets, create, onCreated, onClose }: {
   targets: RequestState<AgentTokenTarget[]>;
