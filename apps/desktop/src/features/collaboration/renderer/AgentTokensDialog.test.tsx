@@ -1,0 +1,135 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import * as bridgeModule from "@/lib/desktop-bridge";
+import { createTranslator } from "@/lib/i18n/translator";
+import type { AgentToken, AgentTokenBridge } from "../model/agent-tokens";
+import { AgentTokensDialog } from "./AgentTokensDialog";
+import { CollaborationAccountControl } from "./CollaborationAccountControl";
+
+let root: Root;
+let container: HTMLDivElement;
+const token: AgentToken = {
+  id: "agent-1", label: "Grok Bot", access: "read", nodeIds: ["folder-1"],
+  createdAt: "2026-01-01T00:00:00Z", expiresAt: "2099-01-01T00:00:00Z",
+  lastUsedAt: null, revokedAt: null,
+};
+const secret = "sga_fixture_only";
+const folder = { id: "folder-1", name: "物理", parentId: "workspace-1", kind: "folder" as const };
+const workspace = { id: "workspace-1", name: "教材集", parentId: null, kind: "workspace" as const };
+
+beforeEach(() => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+afterEach(() => { act(() => root.unmount()); container.remove(); vi.restoreAllMocks(); });
+
+function fixture() {
+  return {
+    targets: vi.fn<AgentTokenBridge["targets"]>().mockResolvedValue([workspace, folder]),
+    list: vi.fn<AgentTokenBridge["list"]>().mockResolvedValue([]),
+    create: vi.fn<AgentTokenBridge["create"]>().mockResolvedValue({ token, secret }),
+    revoke: vi.fn<AgentTokenBridge["revoke"]>().mockResolvedValue({ ...token, revokedAt: token.createdAt }),
+  };
+}
+
+function dialog() {
+  return document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')!;
+}
+function button(name: string, scope = dialog()) {
+  const found = Array.from(scope.querySelectorAll("button")).find(item => item.textContent === name || item.getAttribute("aria-label") === name);
+  expect(found).toBeTruthy();
+  return found!;
+}
+async function click(element: HTMLElement) {
+  await act(async () => element.click());
+}
+async function mount(bridge: AgentTokenBridge) {
+  await act(async () => root.render(<AgentTokensDialog actorId="actor" bridge={bridge} onClose={() => {}} />));
+}
+
+it("issues a scoped token, shows the secret once, and updates the list after confirmation", async () => {
+  const bridge = fixture();
+  const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  await mount(bridge);
+  expect(dialog().textContent).toContain("発行済みのトークンはありません。");
+  await click(button("トークンを発行"));
+  expect(dialog().querySelector<HTMLInputElement>('input[type="number"]')!.value).toBe("90");
+  const [read, write, , selected] = Array.from(dialog().querySelectorAll<HTMLInputElement>('input[type="radio"]'));
+  expect(write.checked).toBe(true);
+  await click(button("Grok Bot"));
+  await click(read);
+  await click(selected);
+  expect(button("トークンを発行").disabled).toBe(true);
+  const [, folderCheckbox] = dialog().querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+  await click(folderCheckbox);
+  await click(button("トークンを発行"));
+  expect(bridge.create).toHaveBeenCalledExactlyOnceWith("actor", { label: "Grok Bot", access: "read", nodeIds: [folder.id], expiresInDays: 90 });
+  expect(dialog().querySelector<HTMLInputElement>('[aria-label="トークン"]')?.value).toBe(secret);
+  expect(dialog().textContent).toContain("SIGMA_AGENT_TOKEN");
+  await click(button("トークンをコピー"));
+  expect(copy).toHaveBeenCalledExactlyOnceWith(secret);
+  await click(button("閉じる"));
+  expect(document.querySelector('[aria-label="トークン"]')).toBeNull();
+  expect(dialog().textContent).toContain("教材集 / 物理");
+  expect(dialog().textContent).toContain("未使用");
+  await click(button("「Grok Bot」を失効"));
+  await click(button("キャンセル"));
+  expect(bridge.revoke).not.toHaveBeenCalled();
+  await click(button("「Grok Bot」を失効"));
+  await click(button("失効"));
+  expect(bridge.revoke).toHaveBeenCalledExactlyOnceWith("actor", token.id);
+  expect(dialog().textContent).toContain("失効済み");
+});
+
+it("keeps all-item issuance available when the account has no shared items and explains the token limit", async () => {
+  const bridge = fixture();
+  bridge.targets.mockResolvedValue([]);
+  bridge.create.mockRejectedValue(new Error("AGENT_TOKEN_LIMIT"));
+  await mount(bridge);
+  expect(dialog().textContent).toContain("アクセスできる共有項目がまだありません");
+  await click(button("トークンを発行"));
+  await click(button("dots"));
+  await click(button("トークンを発行"));
+  expect(bridge.create).toHaveBeenCalledExactlyOnceWith("actor", { label: "dots", access: "write", nodeIds: null, expiresInDays: 90 });
+  expect(dialog().querySelector('[role="alert"]')?.textContent).toContain("20個まで");
+});
+
+it("shows service and account states without treating an error as an empty list", async () => {
+  const bridge = fixture();
+  bridge.list.mockRejectedValueOnce(new Error("COLLABORATION_NOT_CONFIGURED"))
+    .mockRejectedValueOnce(new Error("AUTH_REQUIRED")).mockResolvedValue([{
+      ...token, expiresAt: "2026-02-01T00:00:00Z", createdAt: "2025-01-01T00:00:00Z",
+    }]);
+  await mount(bridge);
+  expect(dialog().querySelector('[role="alert"]')?.textContent).toContain("共有が設定されていません");
+  expect(button("トークンを発行").disabled).toBe(true);
+  await click(button("再試行"));
+  expect(dialog().querySelector('[role="alert"]')?.textContent).toContain("Googleでログイン");
+  await click(button("再試行"));
+  expect(dialog().textContent).toContain("期限切れ");
+});
+
+it("keeps the existing sign-in entry without token management until collaboration is configured and signed in", async () => {
+  const bridge = fixture();
+  vi.spyOn(bridgeModule, "getDesktopBridge").mockReturnValue({
+    collaboration: { agentTokens: bridge, signInWithGoogle: vi.fn() },
+  } as unknown as ReturnType<typeof bridgeModule.getDesktopBridge>);
+  const info = { configured: false, user: null, sessions: [], restrictedFileIds: [] };
+  const render = (configured: boolean) => root.render(<CollaborationAccountControl info={{ ...info, configured }} refresh={vi.fn(async () => {})} />);
+  await act(async () => render(false));
+  expect(container.textContent).toBe("");
+  await act(async () => render(true));
+  expect(container.textContent).toBe("ログイン");
+  expect(container.textContent).not.toContain("エージェント用トークン");
+  expect(bridge.list).not.toHaveBeenCalled();
+});
+
+it("translates the entry and one-time setup instructions in English", () => {
+  const en = createTranslator("en", "chrome");
+  expect(en("collaboration.agentTokens.title")).toBe("Agent tokens");
+  expect(en("collaboration.agentTokens.setupHint")).toContain("SIGMA_AGENT_TOKEN");
+});

@@ -1,6 +1,8 @@
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import { fromBase64, MAX_DOCUMENT_BYTES } from "@/features/collaboration/model/protocol";
 import { isObject } from "@/features/collaboration/model/value";
+import { isAgentTokenLabel } from "@/features/collaboration/model/agent-tokens";
+import { z } from "zod";
 
 const integer = (value: unknown, minimum = 0): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= minimum;
 export const isRemoteId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_-]{1,180}$/.test(value) && !["__proto__", "constructor", "prototype"].includes(value);
@@ -60,4 +62,46 @@ export function validateCatalogDelta(value: unknown): void {
   }
   for (const item of value.tombstones)
     if (!isObject(item) || !isRemoteId(item.id) || item.deleted !== true || !integer(item.revision)) throw new Error("INVALID_CATALOG_RESPONSE");
+}
+
+const agentTokenId = z.string().refine(isRemoteId);
+const agentTokenTimestamp = z.iso.datetime({ offset: true });
+const agentToken = z.object({
+  id: agentTokenId,
+  label: z.string().refine(isAgentTokenLabel),
+  access: z.enum(["read", "write"]),
+  nodeIds: z.array(agentTokenId).nullable(),
+  createdAt: agentTokenTimestamp,
+  expiresAt: agentTokenTimestamp,
+  lastUsedAt: agentTokenTimestamp.nullable(),
+  revokedAt: agentTokenTimestamp.nullable(),
+});
+const agentTokenListResponse = z.object({ tokens: z.array(agentToken) });
+const agentTokenRevokeResponse = z.object({ token: agentToken });
+const agentTokenCreateResponse = agentTokenRevokeResponse.extend({
+  // A 32-byte base64url value has 43 symbols and two zero padding bits in its last symbol.
+  secret: z.string().regex(/^sga_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/),
+});
+
+function parseAgentTokenResponse<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  // Validation errors must never echo an issuance response to IPC or logs.
+  if (!parsed.success) throw new Error("INVALID_AGENT_TOKEN_RESPONSE");
+  return parsed.data;
+}
+
+export function readAgentTokenList(value: unknown) {
+  return parseAgentTokenResponse(agentTokenListResponse, value).tokens;
+}
+
+export function readAgentTokenCreation(value: unknown) {
+  const created = parseAgentTokenResponse(agentTokenCreateResponse, value);
+  if (created.token.revokedAt !== null) throw new Error("INVALID_AGENT_TOKEN_RESPONSE");
+  return created;
+}
+
+export function readAgentTokenRevocation(value: unknown, id: string) {
+  const { token } = parseAgentTokenResponse(agentTokenRevokeResponse, value);
+  if (token.id !== id || token.revokedAt === null) throw new Error("INVALID_AGENT_TOKEN_RESPONSE");
+  return token;
 }

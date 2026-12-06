@@ -118,6 +118,7 @@ export type CollaborationEvent =
       participants: PresenceParticipant[];
     };
 export interface CollaborationBridge {
+  agentTokens?: import("./agent-tokens").AgentTokenBridge;
   info(): Promise<CollaborationInfo>;
   signInWithGoogle(): Promise<void>;
   cancelSignIn(): Promise<void>;
