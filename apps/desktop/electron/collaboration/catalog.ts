@@ -8,6 +8,7 @@ import { shell } from "electron";
 import { randomUUID } from "node:crypto";
 import type { SigmaDocument } from "@/features/document";
 import type { CatalogDelta, CatalogNode, CatalogNodeId, HierarchyShareOperation, ServerCollaborationCapabilities, SharedTargetRef } from "@/features/collaboration/model/catalog";
+import type { AgentTokenTarget } from "@/features/collaboration/model/agent-tokens";
 import type { MemberRole } from "@/features/collaboration/model/protocol";
 import type { CatalogSharingDetails, LibrarySharingTarget, LocalSharingTarget, SharedCatalogStatus } from "@/lib/runtime/shared-catalog";
 import { SHARED_ITEMS_WORKSPACE_ID } from "@/lib/runtime/shared-catalog";
@@ -212,6 +213,14 @@ export class DesktopSharedCatalog {
   }
   private checkAccount(cache: CatalogCache): void {
     if (cache !== this.cache || cache.data.actorId !== this.sessions.actorId()) throw new Error("ACCOUNT_CHANGED");
+  }
+  async listAgentTokenTargets(actorId: string): Promise<AgentTokenTarget[]> {
+    const cache = await this.online();
+    this.checkAccount(cache);
+    if (cache.data.actorId !== actorId) throw new Error("ACCOUNT_CHANGED");
+    return Object.values(cache.data.nodes)
+      .filter(node => node.state === "active" && node.capabilities.read)
+      .map(({ id, name, kind, parentId }) => ({ id, name, kind, parentId }));
   }
   private async mutate<T>(run: (cache: CatalogCache) => Promise<T>): Promise<T> {
     const actor = this.sessions.actorId();

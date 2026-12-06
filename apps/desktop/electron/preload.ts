@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
+import type { CreateAgentToken } from "@/features/collaboration/model/agent-tokens";
 
 type AiEditEvent = unknown;
 
@@ -63,6 +64,13 @@ const desktopAPI = {
     },
   },
   collaboration: {
+    agentTokens: {
+      list: (actorId: string) => ipcRenderer.invoke("collaboration:agent-tokens-list", actorId),
+      create: (actorId: string, input: CreateAgentToken) => ipcRenderer.invoke("collaboration:agent-tokens-create", actorId, input),
+      revoke: (actorId: string, id: string) => ipcRenderer.invoke("collaboration:agent-tokens-revoke", actorId, id),
+      revokeAll: (actorId: string) => ipcRenderer.invoke("collaboration:agent-tokens-revoke-all", actorId),
+      targets: (actorId: string) => ipcRenderer.invoke("collaboration:agent-tokens-targets", actorId),
+    },
     info: () => ipcRenderer.invoke("collaboration:info"),
     signInWithGoogle: () => ipcRenderer.invoke("collaboration:sign-in-google"),
     cancelSignIn: () => ipcRenderer.invoke("collaboration:cancel-sign-in"),

@@ -4,6 +4,8 @@ import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import type { CollaborationSessions } from "./sessions";
 import { AVATAR_UPLOAD_TYPES, MAX_AVATAR_UPLOAD_BYTES } from "./profiles";
 import type { SharedApproval } from "../../src/features/collaboration/model/approval";
+import { AGENT_TOKEN_MAX_NODES, isAgentTokenLabel, isAgentTokenLifetime } from "@/features/collaboration/model/agent-tokens";
+import { isRemoteId } from "./response-validation";
 import {
   MAX_PRESENCE_MESSAGE_BYTES,
   MAX_PRESENCE_PREVIEW_SHAPES,
@@ -17,6 +19,13 @@ const fileId = z
   .regex(/^[A-Za-z0-9_-]+$/);
 const uuid = z.string().uuid();
 const presenceId = z.string().min(1).max(200);
+const agentTokenId = z.string().refine(isRemoteId);
+const createAgentTokenInput = z.object({
+  label: z.string().trim().refine(isAgentTokenLabel),
+  access: z.enum(["read", "write"]),
+  nodeIds: z.array(agentTokenId).max(AGENT_TOKEN_MAX_NODES).nullable().optional(),
+  expiresInDays: z.number().refine(isAgentTokenLifetime).optional(),
+});
 export function registerCollaborationIpc(
   sessions: CollaborationSessions,
   catalog?: import("./catalog").DesktopSharedCatalog,
@@ -39,6 +48,38 @@ export function registerCollaborationIpc(
     sessions.auth?.cancelSignIn();
   });
   handle("sign-out", async () => { const pending = sessions.signOut(); await catalog?.status(); await pending; });
+  const checkAgentTokenAccount = (actorId: unknown) => {
+    if (!sessions.auth) throw new Error("COLLABORATION_NOT_CONFIGURED");
+    const current = sessions.actorId();
+    if (!current) throw new Error("AUTH_REQUIRED");
+    if (current !== actorId) throw new Error("ACCOUNT_CHANGED");
+    return current;
+  };
+  handle("agent-tokens-list", actorId => {
+    checkAgentTokenAccount(actorId);
+    return sessions.listAgentTokens();
+  });
+  handle("agent-tokens-create", (actorId, input) => {
+    checkAgentTokenAccount(actorId);
+    const parsed = createAgentTokenInput.safeParse(input);
+    if (!parsed.success) throw new Error("INVALID_AGENT_TOKEN_INPUT");
+    return sessions.createAgentToken(parsed.data);
+  });
+  handle("agent-tokens-revoke", (actorId, id) => {
+    checkAgentTokenAccount(actorId);
+    const parsed = agentTokenId.safeParse(id);
+    if (!parsed.success) throw new Error("INVALID_AGENT_TOKEN_INPUT");
+    return sessions.revokeAgentToken(parsed.data);
+  });
+  handle("agent-tokens-revoke-all", actorId => {
+    checkAgentTokenAccount(actorId);
+    return sessions.revokeAllAgentTokens();
+  });
+  handle("agent-tokens-targets", actorId => {
+    const current = checkAgentTokenAccount(actorId);
+    if (!catalog) throw new Error("COLLABORATION_NOT_CONFIGURED");
+    return catalog.listAgentTokenTargets(current);
+  });
   handle("start", async (id, document) => {
     const file = fileId.parse(id);
     const result = await sessions.start(file, parseSigmaDocument(document));
