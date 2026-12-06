@@ -20,6 +20,7 @@
     "csp:smoke": "electron scripts/electron-csp-smoke.mjs out",
     "typecheck": "tsc --noEmit",
     "sigma": "node scripts/run-sigma.mjs",
+    "sigma:build": "node scripts/build-sigma-cli.mjs",
     "electron:build": "node scripts/build-electron.mjs && node ../../scripts/audit-private-conversion.mjs --build",
     "icons:generate": "node scripts/generate-app-icons.mjs",
     "electron:brand-dev": "node scripts/brand-dev-electron.mjs",

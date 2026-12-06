@@ -5,9 +5,9 @@ description: sigma、シグマ、SIGMA Studio、教材について、Mac 上の 
 
 # SIGMA Studio の教材を扱う
 
-1. ユーザーの Mac で `sigma status` を実行し、保存先とアプリの起動状況を確認する。PATH にない場合は `"/Applications/Sigma Studio.app/Contents/Resources/bin/sigma" status` を使う。
-2. 教材を特定する。開いている教材は `sigma active`、一覧は `sigma list`、本文を含む検索は `sigma search "二次関数"`。候補の `fileId` が分かったら `sigma read <fileId>` で概要と revision を確認する。
-3. `sigma tools` でツールを探し、`sigma tools read_local_document` のように指定して説明と `inputSchema` を読む。`sigma call get_local_app_status --input '{}'` の形式で実行する。長い JSON は `--input-file` を使う。図や問題の作成方針は `sigma skill official` で公式スキルを探し、該当する ID を渡して読む。
-4. 教材の編集は提案として保存される。ユーザーが SIGMA Studio の「AI提案」で承認するまで、編集済みと報告しない。`sigma proposals list` で確認できる。利用者から判断を待つよう頼まれたら `sigma proposals wait <proposalId>` を使う。ライブラリの作成・移動・削除など、ツールの説明に直接更新とある操作は実行前に依頼内容と照らし合わせる。削除ツールに `--yes` を付けるのは利用者の明示の指示がある場合だけ。
+1. Linux VM で `node sigma.cjs status` を実行し、保存先を確認する。作業先は `SIGMA_STUDIO_USER_DATA_DIR` または `--profile <path>` で指定する。保存先が分からない場合はユーザーに確認する。
+2. `node sigma.cjs list` または `node sigma.cjs search "二次関数"` で教材を探し、`node sigma.cjs read <fileId>` で概要と revision を読む。
+3. `node sigma.cjs tools` でツールを探し、`node sigma.cjs tools read_local_document` のように指定して説明と `inputSchema` を読む。`node sigma.cjs call get_local_app_status --input '{}'` の形式で実行する。長い JSON は `--input-file` を使う。
+4. 教材の編集は VM の保存先に提案として保存される。`node sigma.cjs proposals list` で提案を確認する。利用者のアプリで承認を確認してから編集済みと報告する。ライブラリの作成・移動・削除など、ツールの説明に直接更新とある操作は実行前に依頼内容と照らし合わせる。削除ツールに `--yes` を付けるのは利用者の明示の指示がある場合だけ。
 
-`--agent "Grok Bot"` のように使っているエージェント名を渡すと、アプリの提案に表示される。保存先を指定された場合は各コマンドに `--profile <path>` を付ける。描画などアプリの起動が必要な機能は、同じ保存先の SIGMA Studio を起動してから実行する。
+`--agent "Grok Bot"` のように使っているエージェント名を渡すと、提案に記録される。アプリへ教材や提案が届いたかは、利用している同期手順に沿って確認する。

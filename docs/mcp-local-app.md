@@ -1,6 +1,6 @@
 # ローカルアプリMCP
 
-Sigma Studioデスクトップ版のアプリ内AI（SIGMA AI、ChatGPT（Codex）、Claude、Antigravity）が、ローカルに保存した教材を扱うためのMCPサーバーです。アプリが各AIにサーバーを登録し、内蔵AIも端末内のstdio経由で接続します。ターミナルや外部エージェントからは、同じサーバーを使う [`sigma` CLI](sigma-cli.md) と `sigma mcp` で接続できます。
+Sigma Studioデスクトップ版のアプリ内AI（SIGMA AI、ChatGPT（Codex）、Claude、Antigravity）が、ローカルに保存した教材を扱うためのMCPサーバーです。アプリが各AIにサーバーを登録し、内蔵AIも端末内のstdio経由で接続します。Linux VM の [`sigma.cjs` CLI](sigma-cli.md) は、同じ MCP コアを VM 上のプロファイルに対して使います。
 
 ## 起動
 

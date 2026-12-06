@@ -39,8 +39,11 @@ export const SIGMA_DOC_MCP_SERVER_NAME = "sigma-studio-local";
 type SigmaStudioMcpEnvironment = Omit<SigmaStudioMcpLaunchSpec, "execPath" | "scriptPath">;
 
 export function buildSigmaStudioMcpEnv(input: SigmaStudioMcpLaunchSpec | SigmaStudioMcpEnvironment): Record<string, string> {
+  return { ELECTRON_RUN_AS_NODE: "1", ...buildSigmaStudioMcpContextEnv(input) };
+}
+
+export function buildSigmaStudioMcpContextEnv(input: SigmaStudioMcpEnvironment): Record<string, string> {
   return {
-    ELECTRON_RUN_AS_NODE: "1",
     SIGMA_STUDIO_USER_DATA_DIR: input.userDataDir,
     [SIGMA_STUDIO_RUN_CONTEXT_FILE_ENV]: input.runContextFile,
     [SIGMA_STUDIO_RENDER_BRIDGE_FILE_ENV]: input.renderBridgeFile,

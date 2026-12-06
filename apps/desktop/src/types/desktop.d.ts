@@ -299,10 +299,9 @@ export type DesktopExternalDocument = { id: number; filePath: string } & (
   | { data: string; error?: never }
   | { error: string; data?: never }
 );
-export type DesktopPendingDocumentOpen = DesktopExternalDocument | { id: number; fileId: string };
 
 export interface DesktopFileAPI {
-  getPendingOpenDocument?(): Promise<DesktopPendingDocumentOpen | null>;
+  getPendingOpenDocument?(): Promise<DesktopExternalDocument | null>;
   acknowledgeOpenDocument?(id: number): Promise<void>;
   onOpenDocumentAvailable?(handler: () => void): () => void;
   openSigmaDoc(): Promise<{ filePath: string; data: string } | null>;

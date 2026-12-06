@@ -3,12 +3,12 @@
 import { useEffect } from "react";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { useStableCallback } from "@/lib/react/use-stable-callback";
-import type { DesktopPendingDocumentOpen } from "@/types/desktop";
+import type { DesktopExternalDocument } from "@/types/desktop";
 
 /** Subscribe before draining: files can arrive before the library/editor has mounted. */
 export function useExternalDocumentOpen(
   ready: boolean,
-  openDocument: (document: DesktopPendingDocumentOpen) => Promise<boolean>,
+  openDocument: (document: DesktopExternalDocument) => Promise<boolean>,
   onError: (error: unknown) => void,
 ): void {
   const open = useStableCallback(openDocument);

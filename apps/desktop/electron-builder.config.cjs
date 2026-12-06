@@ -91,10 +91,7 @@ module.exports = {
     "!node_modules/**/*.map",
     "!node_modules/**/*.tsbuildinfo",
   ],
-  extraResources: [
-    { from: "../../THIRD_PARTY_NOTICES.md", to: "THIRD_PARTY_NOTICES.md" },
-    { from: "cli/skill", to: "skills/sigma" },
-  ],
+  extraResources: [{ from: "../../THIRD_PARTY_NOTICES.md", to: "THIRD_PARTY_NOTICES.md" }],
   extraMetadata: {
     main: "dist-electron/main.cjs",
   },
@@ -120,7 +117,6 @@ module.exports = {
     gatekeeperAssess: false,
     entitlements: "build/entitlements.mac.plist",
     entitlementsInherit: "build/entitlements.mac.plist",
-    extraResources: [{ from: "cli/bin/sigma", to: "bin/sigma" }],
     // electron-builder reads the notarization credentials and team from the environment.
     notarize: canNotarize,
   },

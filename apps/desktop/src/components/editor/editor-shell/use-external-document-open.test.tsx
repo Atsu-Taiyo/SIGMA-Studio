@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as bridge from "@/lib/desktop-bridge";
-import type { DesktopAPI, DesktopExternalDocument, DesktopPendingDocumentOpen } from "@/types/desktop";
+import type { DesktopAPI, DesktopExternalDocument } from "@/types/desktop";
 import { useExternalDocumentOpen } from "./use-external-document-open";
 
 let root: Root;
@@ -15,13 +15,13 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); vi.restoreAllMocks(); });
 
-function Probe({ ready, open }: { ready: boolean; open: (pending: DesktopPendingDocumentOpen) => Promise<boolean> }) {
+function Probe({ ready, open }: { ready: boolean; open: (pending: DesktopExternalDocument) => Promise<boolean> }) {
   useExternalDocumentOpen(ready, open, (error) => { throw error; });
   return null;
 }
 
 it("waits for workspace readiness, serializes arrivals using the latest callback, and unsubscribes", async () => {
-  const pending: DesktopPendingDocumentOpen[] = [{ id: 1, filePath: "/first.sigma", data: "first" }];
+  const pending: DesktopExternalDocument[] = [{ id: 1, filePath: "/first.sigma", data: "first" }];
   let notify = () => {};
   const unsubscribe = vi.fn();
   const getPendingOpenDocument = vi.fn(async () => pending[0] ?? null);
@@ -38,12 +38,12 @@ it("waits for workspace readiness, serializes arrivals using the latest callback
   await act(async () => root.render(<Probe ready open={firstOpen} />));
   expect(firstOpen).toHaveBeenCalledOnce();
   expect(acknowledgeOpenDocument).not.toHaveBeenCalled();
-  pending.push({ id: 2, fileId: "file_second" });
+  pending.push({ id: 2, filePath: "/second.sigma.json", data: "second" });
   await act(async () => { root.render(<Probe ready open={latestOpen} />); notify(); notify(); });
   expect(latestOpen).not.toHaveBeenCalled();
   await act(async () => finish(true));
   expect(firstOpen).toHaveBeenCalledOnce();
-  expect(latestOpen).toHaveBeenCalledWith({ id: 2, fileId: "file_second" });
+  expect(latestOpen).toHaveBeenCalledWith({ id: 2, filePath: "/second.sigma.json", data: "second" });
   expect(acknowledgeOpenDocument.mock.calls).toEqual([[1], [2]]);
   await act(async () => root.render(<Probe ready={false} open={latestOpen} />));
   expect(unsubscribe).toHaveBeenCalledOnce();

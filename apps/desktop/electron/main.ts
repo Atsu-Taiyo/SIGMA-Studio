@@ -88,7 +88,7 @@ import { printPreviewReadyScript } from "./print-preview-ready";
 import { DOCUMENT_MEASUREMENT_TIMEOUT_MS, PRINT_PREVIEW_TIMEOUT_MS } from "@/lib/print-preparation";
 import { documentMeasurementScript } from "./plugins/document-measurement";
 import { registerPluginIpc } from "./ipc/plugins";
-import { documentPathsFromArgv, ExternalDocumentOpenQueue, libraryFileIdsFromArgv } from "./external-document-open";
+import { documentPathsFromArgv, ExternalDocumentOpenQueue } from "./external-document-open";
 import { registerMaterialsIpc } from "./ipc/materials";
 import { registerStorageIpc } from "./ipc/storage";
 import { DesktopSharedCatalog } from "./collaboration/catalog";
@@ -142,16 +142,11 @@ if (DEV_SERVER_URL) {
 }
 const USER_DATA_PATH = resolveUserDataPath();
 const startupDocumentPaths = documentPathsFromArgv(process.argv, process.cwd(), Boolean(process.defaultApp));
-const startupLibraryFileIds = libraryFileIdsFromArgv(process.argv);
 const startupShareLinks = process.argv.filter(value => value.startsWith(`${SHARE_LINK_SCHEME}://`));
 // A secondary launch forwards requests without clearing AI contexts or starting stores.
-const hasSingleInstanceLock = app.requestSingleInstanceLock({
-  documentPaths: startupDocumentPaths,
-  libraryFileIds: startupLibraryFileIds,
-  shareLinks: startupShareLinks,
-});
+const hasSingleInstanceLock = app.requestSingleInstanceLock({ documentPaths: startupDocumentPaths, shareLinks: startupShareLinks });
 if (!hasSingleInstanceLock) {
-  if (DEV_SERVER_URL && startupDocumentPaths.length === 0 && startupShareLinks.length === 0 && startupLibraryFileIds.length === 0) {
+  if (DEV_SERVER_URL && startupDocumentPaths.length === 0 && startupShareLinks.length === 0) {
     console.error("[desktop] This development data directory is already open in another instance.");
     app.exit(1);
   } else app.exit(0);
@@ -175,7 +170,6 @@ const externalDocumentOpenQueue = new ExternalDocumentOpenQueue(() => {
   }
 });
 externalDocumentOpenQueue.enqueue(startupDocumentPaths);
-externalDocumentOpenQueue.enqueueLibraryFiles(startupLibraryFileIds);
 // macOS can deliver open-file before ready (including a cold Finder/Dock launch).
 app.on("open-file", (event, filePath) => {
   event.preventDefault();
@@ -189,10 +183,6 @@ app.on("second-instance", (_event, argv, workingDirectory, additionalData) => {
   externalDocumentOpenQueue.enqueue(Array.isArray(forwarded)
     ? forwarded.filter((value): value is string => typeof value === "string")
     : documentPathsFromArgv(argv, workingDirectory, Boolean(process.defaultApp)));
-  const fileIds = (additionalData as { libraryFileIds?: unknown } | undefined)?.libraryFileIds;
-  externalDocumentOpenQueue.enqueueLibraryFiles(Array.isArray(fileIds)
-    ? fileIds.filter((value): value is string => typeof value === "string")
-    : libraryFileIdsFromArgv(argv));
   focusDocumentWindow();
 });
 

@@ -1,11 +1,11 @@
-import { mkdtemp, mkdir, readFile, readlink, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LocalSigmaDocStore } from "../electron/local-sigma-doc-store";
 import { writeDesktopSettings } from "../electron/desktop-settings";
 import { runSigma } from "./sigma";
-import { skillFile } from "./skill-install";
+import { readSkill } from "./skill";
 
 let directory: string;
 let profile: string;
@@ -28,7 +28,8 @@ afterEach(async () => {
 const sigma = (...args: string[]) => runSigma(["--profile", profile, ...args]);
 
 it("uses one profile and preserves the MCP read and proposal contracts offline", async () => {
-  expect(await sigma("status")).toMatchObject({ output: { ok: true, userDataDir: profile, appRunning: false, pendingProposals: 0 } });
+  expect(await runSigma(["status"])).toMatchObject({ output: { ok: false, error: { code: "PROFILE_REQUIRED" } } });
+  expect(await sigma("status")).toMatchObject({ output: { ok: true, userDataDir: profile, pendingProposals: 0 } });
   const store = new LocalSigmaDocStore(profile);
   const workspace = await store.initializeWorkspace();
   const fileId = workspace.activeFileId;
@@ -64,19 +65,14 @@ it("uses one profile and preserves the MCP read and proposal contracts offline",
 });
 
 it("keeps the documented skill commands executable against public tool schemas", async () => {
-  const body = await readFile(skillFile(), "utf8");
-  const examples = [...body.matchAll(/`(sigma [^`]+|"\/Applications\/Sigma Studio\.app\/Contents\/Resources\/bin\/sigma" [^`]+)`/g)];
-  expect(examples.map((example) => example[1])).toContain("sigma call get_local_app_status --input '{}'");
+  const body = await readSkill();
+  const examples = [...body.matchAll(/`node sigma\.cjs ([^`]+)`/g)];
+  expect(examples.map((example) => example[1])).toContain("call get_local_app_status --input '{}'");
   const store = new LocalSigmaDocStore(profile);
   const { activeFileId } = await store.initializeWorkspace();
   for (const [, example] of examples) {
     const tokens = example.match(/"[^"]*"|'[^']*'|[^ ]+/g)!.map((token) => token.replace(/^['"]|['"]$/g, ""));
-    const args = tokens.slice(1).map((token) => token === "<fileId>" ? activeFileId : token);
-    if (args.includes("<proposalId>")) {
-      expect(await sigma("proposals", "wait", "missing", "--timeout", "0"))
-        .toMatchObject({ output: { ok: false, error: { code: "NOT_FOUND" } } });
-      continue;
-    }
+    const args = tokens.map((token) => token === "<fileId>" ? activeFileId : token);
     expect(await sigma(...args), example).toMatchObject({ output: { ok: true } });
   }
   expect(await sigma("tools", "read_local_document")).toMatchObject({
@@ -84,25 +80,12 @@ it("keeps the documented skill commands executable against public tool schemas",
   });
 });
 
-it("installs into a temporary home with a dry-run and refuses conflicting links", async () => {
-  const home = path.join(directory, "home");
-  const canonical = path.join(home, ".agents", "skills", "sigma", "SKILL.md");
-  vi.stubEnv("HOME", home);
-  vi.stubEnv("SIGMA_STUDIO_CLI_LAUNCHER", path.join(directory, "Sigma Studio.app", "Contents", "Resources", "bin", "sigma"));
-  expect(await sigma("install", "--dry-run")).toMatchObject({ output: { ok: true, dryRun: true, skill: canonical } });
-  await expect(readFile(canonical)).rejects.toMatchObject({ code: "ENOENT" });
-  expect(await sigma("install")).toMatchObject({ output: { ok: true, skill: canonical } });
-  expect(await readFile(canonical, "utf8")).toBe(await readFile(skillFile(), "utf8"));
-  expect(await readlink(path.join(home, ".claude", "skills", "sigma"))).toBe("../../.agents/skills/sigma");
-  expect(await readlink(path.join(home, ".grok", "skills", "sigma"))).toBe("../../.agents/skills/sigma");
-  expect(await sigma("install")).toMatchObject({ output: { ok: true } });
-
-  const otherHome = path.join(directory, "other");
-  vi.stubEnv("HOME", otherHome);
-  const existing = path.join(otherHome, ".local", "bin", "sigma");
-  await mkdir(path.dirname(existing), { recursive: true });
-  await writeFile(existing, "existing");
-  await expect(sigma("install")).rejects.toThrow(existing);
-  expect(await readFile(existing, "utf8")).toBe("existing");
-  await expect(readFile(path.join(otherHome, ".agents", "skills", "sigma", "SKILL.md"))).rejects.toMatchObject({ code: "ENOENT" });
+it("exports the skill without replacing an existing file", async () => {
+  const destination = path.join(directory, "sigma");
+  const file = path.join(destination, "SKILL.md");
+  const body = await readSkill();
+  expect(await runSigma(["skill", "print"])).toEqual({ output: body });
+  expect(await runSigma(["skill", "export", destination])).toMatchObject({ output: { ok: true, file } });
+  expect(await readFile(file, "utf8")).toBe(body);
+  await expect(runSigma(["skill", "export", destination])).rejects.toMatchObject({ code: "EEXIST" });
 });
