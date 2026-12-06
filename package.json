@@ -25,6 +25,7 @@
     "test:e2e": "pnpm --filter @sigma-studio/desktop run test:e2e",
     "test:e2e:electron": "pnpm --filter @sigma-studio/desktop run test:e2e:electron",
     "typecheck": "pnpm --filter @sigma-studio/desktop run typecheck",
+    "sigma": "node apps/desktop/scripts/run-sigma.mjs",
     "viewer:build": "pnpm --filter @sigma-studio/viewer run build",
     "viewer:test": "pnpm --filter @sigma-studio/viewer run test",
     "viewer:typecheck": "pnpm --filter @sigma-studio/viewer run typecheck",

@@ -15,6 +15,7 @@ import type { McpEditProposalProvider } from "./local-sigma-doc-proposal-store";
 export type SigmaStudioMcpProvider = McpEditProposalProvider;
 
 export const SIGMA_STUDIO_MCP_PROVIDER_ENV = "SIGMA_STUDIO_MCP_PROVIDER";
+export const SIGMA_STUDIO_EXTERNAL_AGENT_ENV = "SIGMA_STUDIO_EXTERNAL_AGENT";
 
 export interface SigmaStudioMcpLaunchSpec {
   /**
@@ -35,7 +36,9 @@ export interface SigmaStudioMcpLaunchSpec {
 export const ANTIGRAVITY_WORKSPACE_SERVER_NAME = "sigma-studio-workspace";
 export const SIGMA_DOC_MCP_SERVER_NAME = "sigma-studio-local";
 
-export function buildSigmaStudioMcpEnv(input: SigmaStudioMcpLaunchSpec): Record<string, string> {
+type SigmaStudioMcpEnvironment = Omit<SigmaStudioMcpLaunchSpec, "execPath" | "scriptPath">;
+
+export function buildSigmaStudioMcpEnv(input: SigmaStudioMcpLaunchSpec | SigmaStudioMcpEnvironment): Record<string, string> {
   return {
     ELECTRON_RUN_AS_NODE: "1",
     SIGMA_STUDIO_USER_DATA_DIR: input.userDataDir,

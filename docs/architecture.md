@@ -207,6 +207,7 @@ mtimeの古さだけで生存中の所有者を追い出さず、クラッシュ
 ローカルMCPでは`sigma-doc-mcp-tool-registrar.ts`が公開するtool、annotation、実行帰属、計測と、本文編集の4ツールが呼ぶ内部実装の保持を担い、
 `sigma-doc-mcp-response.ts`が応答envelopeを所有します。SDKの`server.registerTool`を実行中に上書きせず、
 coreが明示的なregistrarに既存tool定義を渡します。tool名、description、schema、公開順と実行経路はそのまま維持します。
+`apps/desktop/cli/` は同じMCPコアのクライアントです。コマンド実行はSDKのInMemoryTransportを使い、`sigma mcp` は同じサーバーをstdioで提供します。CLIに編集ツールや入力スキーマの写しは置きません。
 visual sessionのlive・terminal・書込待ち状態と描画世代の検証は`mcp/visual-edit-session-lifecycle.ts`が所有します。
 clockと状態書込先を受け取るprocess共通のinstanceを使い、tool handlerから状態遷移を呼びます。
 状態ファイルの保存は`mcp/visual-session-status-file.ts`、Electron側と共有する形式は

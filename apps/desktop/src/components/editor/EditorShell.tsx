@@ -3884,7 +3884,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   });
 
   useLayoutEffect(() => { workspaceDocumentActionsRef.current = { open: openDocumentInWorkspace, close: closeDocumentTab }; }, [closeDocumentTab, openDocumentInWorkspace]);
-  useExternalDocumentOpen(isDesktopApp && workspaceReady && paneFocused, openExternalDocument, (error) => {
+  useExternalDocumentOpen(isDesktopApp && workspaceReady && paneFocused, async (pending) => {
+    if ("filePath" in pending) return openExternalDocument(pending);
+    let opened = false;
+    await openDocumentInWorkspace(pending.fileId, { onOpened: () => { opened = true; } });
+    return opened;
+  }, (error) => {
     setStatusMessage(error instanceof Error ? error.message : tEditor("status.fileOpenFailed"));
   });
 

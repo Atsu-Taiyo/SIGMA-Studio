@@ -103,7 +103,7 @@ function classifyToolError(message: string): { code: ToolErrorCode; retryable: b
   if (message.includes("検証") || message.includes("SigmaDoc形式")) {
     return { code: "DOCUMENT_INVALID", retryable: true, nextAction: "error.detailsのvalidation issueを修正して再試行してください。" };
   }
-  if (message.includes("権限") || message.toLowerCase().includes("permission denied") || message.includes("許可されていません")) {
+  if (/^(EPERM|EACCES):/u.test(message) || message.includes("権限") || message.toLowerCase().includes("permission denied") || message.includes("許可されていません")) {
     return { code: "PERMISSION_DENIED", retryable: false, nextAction: "権限設定を確認し、必要な許可をユーザーへ依頼してください。" };
   }
   if (message.includes("入力値が不正") || message.includes("必須") || message.includes("必要です") || message.includes("指定してください")) {

@@ -210,7 +210,7 @@ export interface GroupMcpProposalsForPreviewResult {
   current: AiEditPreviewState | null;
 }
 
-const PROVIDER_LABELS: Record<McpEditProposalProvider, string> = {
+const PROVIDER_LABELS: Record<Exclude<McpEditProposalProvider, "external">, string> = {
   claude: "Claude",
   chatgpt: "ChatGPT",
   antigravity: "Antigravity",
@@ -220,7 +220,7 @@ const PROVIDER_LABELS: Record<McpEditProposalProvider, string> = {
 export function formatAiProposalProviderLabel(providers: McpEditProposalProvider[]): string {
   const unique = [...new Set(providers)];
   if (unique.length === 1) {
-    return PROVIDER_LABELS[unique[0]];
+    return unique[0] === "external" ? DEFAULT_AI_TRANSLATE("preview.externalProvider") : PROVIDER_LABELS[unique[0]];
   }
   return "AI";
 }

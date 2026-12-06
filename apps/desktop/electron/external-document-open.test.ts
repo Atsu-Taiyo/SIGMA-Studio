@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { documentPathsFromArgv, ExternalDocumentOpenQueue } from "./external-document-open";
+import { documentPathsFromArgv, ExternalDocumentOpenQueue, libraryFileIdsFromArgv } from "./external-document-open";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -29,6 +29,15 @@ describe("OS document arguments", () => {
 });
 
 describe("OS open queue", () => {
+  it("opens a library ID without resolving it as a file path", async () => {
+    const ids = libraryFileIdsFromArgv(["--sigma-open-file=file_one", "--sigma-open-file=../other.sigma"]);
+    expect(ids).toEqual(["file_one"]);
+    const queue = new ExternalDocumentOpenQueue(vi.fn());
+    queue.enqueueLibraryFiles([...ids, ...ids]);
+    expect(await queue.readNext()).toEqual({ id: 1, fileId: "file_one" });
+    queue.acknowledge(1);
+    expect(await queue.readNext()).toBeNull();
+  });
   it("buffers before readiness, reads without writing, deduplicates pending paths and retains until acknowledged", async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "sigma-open-"));
     directories.push(directory);

@@ -56,6 +56,7 @@ export const READ_ONLY_MODE_REFUSAL =
 
 export interface McpToolRegistrarOptions {
   activityLogger: ToolActivityLogger;
+  confirmDestructiveTools?: () => boolean;
   activeRunId?: () => string | undefined;
   visualSessionRunId: (sessionId: string) => string | undefined;
   /**
@@ -104,6 +105,7 @@ export function createMcpToolRegistrar(server: McpServer, options: McpToolRegist
     // The public entry retains schema-based callback inference. Only forwarding needs
     // argument erasure because the SDK callback also includes its request context.
     const invoke = handler as (...handlerArgs: unknown[]) => CallToolResult | Promise<CallToolResult>;
+    const annotations = { ...annotationsForTool(name), ...config.annotations };
 
     const wrappedHandler = async (...handlerArgs: unknown[]): Promise<CallToolResult> => {
       const callId = randomUUID();
@@ -120,6 +122,9 @@ export function createMcpToolRegistrar(server: McpServer, options: McpToolRegist
       if (!READ_ONLY_TOOL_NAMES.has(name) && options.readOnlyMode?.() === true) {
         activityLogger({ callId, tool: name, runId, status: "failed" });
         return toolErrorResult(new Error(READ_ONLY_MODE_REFUSAL));
+      }
+      if (annotations.destructiveHint && options.confirmDestructiveTools?.() === false) {
+        return toolErrorResult(new Error("削除ツールの実行には利用者の許可と --yes が必要です。"));
       }
       activityLogger({ callId, tool: name, runId, status: "started" });
       const result = await runWithMcpToolStats(name, runId, async () => {
@@ -138,10 +143,7 @@ export function createMcpToolRegistrar(server: McpServer, options: McpToolRegist
 
     return server.registerTool(name, {
       ...config,
-      annotations: {
-        ...annotationsForTool(name),
-        ...(isRecord(config.annotations) ? config.annotations : {}),
-      },
+      annotations,
     }, wrappedHandler as ToolCallback<InputSchema>);
   }
 
