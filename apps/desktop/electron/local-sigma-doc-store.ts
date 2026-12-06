@@ -338,8 +338,12 @@ export class LocalSigmaDocStore {
   private documentAuthority?: {
     read(fileId: string): Promise<SigmaDocument | undefined>;
     save(fileId: string, document: SigmaDocument): Promise<LocalStorageResult | undefined>;
+    readWithMetadata?(fileId: string): Promise<{ file: LocalDocumentMetadata; document: SigmaDocument }>;
   };
   setDocumentAuthority(authority: NonNullable<LocalSigmaDocStore["documentAuthority"]>): void { this.documentAuthority = authority; }
+  readAuthoritativeDocument(fileId: string) {
+    return this.rawLibraryContext.getStore() ? undefined : this.documentAuthority?.readWithMetadata?.(fileId);
+  }
   private readonly dataDir: string;
   private readonly documentsDir: string;
   private readonly docBlockHashesDir: string;

@@ -1,0 +1,368 @@
+import { createHash } from "node:crypto";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import type { AddressInfo } from "node:net";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { assertReadPreconditions, type SharedApproval } from "@/features/collaboration/model/approval";
+import { toBase64 } from "@/features/collaboration/model/protocol";
+import { SharedDocument } from "@/features/collaboration/model/shared-document";
+import type { ObjectValue } from "@/features/collaboration/model/value";
+import { AiEditSessionDraftSchema, createAiEditSessionDocumentDraft } from "@/lib/ai/sigma-doc-edit-schema";
+import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { loadAgentToken, redactAgentSecrets, saveAgentToken, stringifyAgentOutput } from "./agent-client";
+import { runSigma } from "./sigma";
+import { readSkill } from "./skill";
+
+const fileId = "3aa351ec-5d36-4c04-ad6c-902154b7011b";
+const token = "sga_" + "a".repeat(43);
+const revision = "test-contract-revision";
+const accessCapabilities = Object.fromEntries([
+  "read", "editDocument", "createChildren", "rename", "move", "deleteDescendants",
+  "invite", "manageEditorViewer", "appointAdmin", "stopRootShare", "deleteRootShare", "restoreDocument", "startHierarchyShare",
+].map((key) => [key, ["read", "editDocument"].includes(key)]));
+const auth = {
+  userId: "fixture-user",
+  tokenId: "fixture-token",
+  label: "Fixture bot",
+  access: "write",
+  nodeIds: ["fixture-node"],
+  expiresAt: "2027-01-01T00:00:00Z",
+  serverRevision: revision,
+};
+const catalog = {
+  revision: 1,
+  tombstones: [],
+  nodes: [{
+    id: "fixture-node", kind: "document", parentId: null, isShareRoot: true,
+    ownerId: auth.userId, createdBy: auth.userId, name: "二次関数",
+    sharedDocumentId: fileId, state: "active", role: "editor", capabilities: accessCapabilities,
+    titleVersion: 1, revision: 1,
+  }],
+};
+
+const paragraph = (id: string, text: string) => ({ id, type: "paragraph", children: [{ type: "text", text }] });
+const json = (response: ServerResponse, value: unknown, status = 200) => {
+  response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
+};
+
+let directory: string;
+let document: SharedDocument;
+let server: ReturnType<typeof createServer>;
+let approvals: SharedApproval[];
+let storedAssets: Map<string, Buffer>;
+let status: typeof auth;
+let refusedOnce: boolean;
+let loseReceipt: boolean;
+let approvalLimit: { retryAfter?: string } | undefined;
+let acceptedToken: string;
+let receivedAuthorizations: (string | undefined)[];
+let applySeq: number;
+let receipt: { operationId: string; update: string; seq: number } | undefined;
+let role: "editor" | "viewer";
+
+async function readBody(request: IncomingMessage): Promise<Buffer> {
+  const buffers = [];
+  for await (const chunk of request) buffers.push(Buffer.from(chunk));
+  return Buffer.concat(buffers);
+}
+
+async function handle(request: IncomingMessage, response: ServerResponse) {
+  receivedAuthorizations.push(request.headers.authorization);
+  if (request.headers.authorization !== `Bearer ${acceptedToken}`) {
+    return json(response, { error: "AGENT_TOKEN_INVALID" }, 401);
+  }
+  if (request.url === "/agent/whoami") return json(response, status);
+  if (request.url === "/catalog/delta") return json(response, catalog);
+  if (request.url === `/documents/${fileId}/snapshot`) {
+    return json(response, { state: toBase64(document.snapshot()), role, epoch: 1, protocol: 1 });
+  }
+  if (request.url?.startsWith(`/documents/${fileId}/assets/`)) {
+    if (request.method === "PUT") {
+      const bytes = await readBody(request);
+      const digest = createHash("sha256").update(bytes).digest("hex");
+      expect(request.url).toBe(`/documents/${fileId}/assets/${digest}`);
+      storedAssets.set(digest, bytes);
+      return json(response, { assetId: digest });
+    }
+    const bytes = storedAssets.get(request.url.split("/").at(-1) ?? "");
+    if (request.method === "GET" && bytes) {
+      return response.writeHead(200, { "Content-Type": "image/svg+xml" }).end(bytes);
+    }
+  }
+  if (request.url !== `/documents/${fileId}/approve` || request.method !== "POST") {
+    return json(response, { error: "AGENT_TOKEN_FORBIDDEN" }, 403);
+  }
+
+  const approval = JSON.parse((await readBody(request)).toString()) as SharedApproval;
+  approvals.push(approval);
+  if (receipt?.operationId === approval.operationId) return json(response, receipt);
+  if (approvalLimit) {
+    if (approvalLimit.retryAfter) response.setHeader("Retry-After", approvalLimit.retryAfter);
+    return json(response, { error: "AGENT_APPROVAL_LIMIT" }, 429);
+  }
+  if (refusedOnce) {
+    refusedOnce = false;
+    const before = document.project();
+    const read = parseSigmaDocument(before);
+    const next = { ...read, content: [paragraph("p_remote", "Concurrent human edit"), ...read.content] };
+    document.change(before, JSON.parse(JSON.stringify(next)) as ObjectValue);
+    return json(response, { error: "PROPOSAL_CONFLICT" }, 409);
+  }
+  const before = document.project();
+  await assertReadPreconditions(before, approval.preconditions);
+  let next = parseSigmaDocument(before);
+  for (const draft of approval.drafts ?? (approval.draft ? [approval.draft] : [])) {
+    next = createAiEditSessionDocumentDraft(next, null, AiEditSessionDraftSchema.parse(draft)).nextDocument;
+  }
+  document.change(before, JSON.parse(JSON.stringify(next)) as ObjectValue);
+  receipt = { operationId: approval.operationId, update: toBase64(document.snapshot()), seq: ++applySeq };
+  if (loseReceipt) {
+    loseReceipt = false;
+    response.destroy();
+    return;
+  }
+  return json(response, receipt);
+}
+
+beforeEach(async () => {
+  directory = await mkdtemp(path.join(os.tmpdir(), "sigma-shared-cli-"));
+  status = { ...auth };
+  role = "editor";
+  refusedOnce = false;
+  loseReceipt = false;
+  approvalLimit = undefined;
+  acceptedToken = token;
+  receivedAuthorizations = [];
+  applySeq = 0;
+  receipt = undefined;
+  approvals = [];
+  storedAssets = new Map();
+  document = new SharedDocument();
+  const initial = parseSigmaDocument({
+    version: "2.0", docId: "doc_fixture", metadata: { title: "二次関数" },
+    content: [paragraph("p_fixture", "二次関数のグラフ")], outputProfiles: { student: {}, teacher: {}, answerBook: {} },
+  });
+  document.initialize(JSON.parse(JSON.stringify(initial)) as ObjectValue, { sharedDocumentId: fileId, epoch: 1 });
+  server = createServer((request, response) => {
+    void handle(request, response).catch(() => json(response, { error: "TEST_FIXTURE_FAILED" }, 500));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  vi.stubEnv("SIGMA_COLLABORATION_URL", `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  vi.stubEnv("SIGMA_COLLABORATION_REVISION", revision);
+  vi.stubEnv("SIGMA_AGENT_TOKEN", token);
+  vi.stubEnv("XDG_CONFIG_HOME", path.join(directory, "config"));
+  for (const name of [
+    "SIGMA_STUDIO_USER_DATA_DIR", "SIGMA_STUDIO_DATA_DIR", "SIGMA_STUDIO_RUN_CONTEXT_FILE",
+    "SIGMA_STUDIO_RENDER_BRIDGE_FILE", "SIGMA_STUDIO_MCP_PROVIDER", "SIGMA_STUDIO_EXTERNAL_AGENT", "SIGMA_STUDIO_UI_LOCALE",
+  ]) vi.stubEnv(name, undefined);
+});
+
+afterEach(async () => {
+  document.destroy();
+  server?.close();
+  server?.closeAllConnections();
+  vi.unstubAllEnvs();
+  await rm(directory, { recursive: true, force: true });
+});
+
+const sigma = (...args: string[]) => runSigma(["--profile", directory, ...args]);
+const edit = (expectedRevision: number, markdown = "追加した段落") => JSON.stringify({
+  fileId, expectedRevision, targetId: "END_OF_DOCUMENT", content: { format: "markdown", markdown },
+});
+
+async function readRevision(): Promise<number> {
+  const result = await sigma("read", fileId, "--full");
+  return (result?.output as { data: { file: { revision: number } } }).data.file.revision;
+}
+
+it("reports the token scope, lists shared library nodes and projects snapshots through MCP", async () => {
+  const checked = await sigma("status");
+  expect(checked?.output).toMatchObject({ ok: true, label: auth.label, access: "write", nodeIds: auth.nodeIds, serverRevision: revision });
+  expect(JSON.stringify(checked)).not.toContain(token);
+  expect(await sigma("list")).toMatchObject({ output: { data: { overview: { overview: { files: [{ fileId, title: "二次関数" }] } } } } });
+  expect(await sigma("read", fileId, "--full")).toMatchObject({
+    output: { data: { document: { content: [paragraph("p_fixture", "二次関数のグラフ")] }, file: { revision: expect.any(Number) } } },
+  });
+  expect(await sigma("search", "二次関数")).toMatchObject({ output: { ok: true } });
+  expect(await sigma("read", "out-of-scope")).toMatchObject({ output: { ok: false, error: { code: "NOT_FOUND" } } });
+  expect(await sigma("tools", "read_local_document")).toMatchObject({ output: { tool: { inputSchema: { required: ["fileId"] } } } });
+  expect(await sigma("tools", "delete_local_document")).toMatchObject({ output: { ok: false, error: { code: "NOT_FOUND" } } });
+});
+
+it("previews a draft then applies it through the approval path after a competing edit", async () => {
+  const before = await readRevision();
+  const inputFile = path.join(directory, "edit.json");
+  await writeFile(inputFile, edit(before));
+  expect(await sigma("call", "insert_content", "--input-file", inputFile, "--dry-run")).toMatchObject({
+    output: { ok: true, data: { proposalCreated: false, draft: { operations: expect.any(Array) } } },
+  });
+  expect(approvals).toHaveLength(0);
+  expect(await readRevision()).toBe(before);
+  refusedOnce = true;
+  expect(await sigma("call", "insert_content", "--input-file", inputFile)).toMatchObject({
+    output: { ok: true, data: { operationId: expect.any(String), changedIds: expect.any(Array), fileId, revision: expect.any(Number) } },
+  });
+  expect(approvals).toHaveLength(2);
+  expect(applySeq).toBe(1);
+  const read = JSON.stringify(await sigma("read", fileId, "--full"));
+  expect(read).toContain("追加した段落");
+  expect(read).toContain("Concurrent human edit");
+  expect(await readRevision()).not.toBe(before);
+  expect(await sigma("call", "insert_content", "--input", edit(before, "古い revision"))).toMatchObject({
+    output: { ok: false, error: { code: "REVISION_MISMATCH" } },
+  });
+  expect(approvals).toHaveLength(2);
+});
+
+it("retries an ambiguous approval with the exact same operation ID and body", async () => {
+  const input = edit(await readRevision());
+  loseReceipt = true;
+  expect(await sigma("call", "insert_content", "--input", input)).toMatchObject({ output: { ok: false } });
+  expect(applySeq).toBe(1);
+  expect(await sigma("call", "insert_content", "--input", input)).toMatchObject({
+    output: { ok: true, data: { operationId: approvals[0].operationId } },
+  });
+  expect(approvals).toHaveLength(2);
+  expect(approvals[1]).toEqual(approvals[0]);
+  expect(await sigma("call", "insert_content", "--input", input)).toMatchObject({ output: { ok: true } });
+  expect(applySeq).toBe(1);
+  expect(approvals).toHaveLength(2);
+});
+
+it.each([
+  { retryAfter: undefined, retryAt: "2026-12-06T12:00:00.000Z" },
+  { retryAfter: "75", retryAt: "2026-12-06T12:01:05.000Z" },
+  { retryAfter: "Sun, 06 Dec 2026 12:01:30 GMT", retryAt: "2026-12-06T12:01:30.000Z" },
+])("reports $retryAt and suppresses early approval retries", async ({ retryAfter, retryAt }) => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-06T11:59:50Z"));
+  try {
+    const revisionBefore = await readRevision();
+    const input = edit(revisionBefore);
+    const call = (value: string) => sigma("call", "insert_content", "--input", value);
+    const failure = { exitCode: 1, output: { ok: false, error: {
+      code: "AGENT_APPROVAL_LIMIT", retryable: true, message: expect.stringContaining(retryAt), details: { retryAt },
+    } } };
+    approvalLimit = { retryAfter };
+    expect(await call(input)).toMatchObject(failure);
+    expect(approvals).toHaveLength(1);
+    approvalLimit = undefined;
+    expect(await call(input)).toMatchObject(failure);
+    expect(await call(edit(revisionBefore, "別の変更"))).toMatchObject(failure);
+    expect(await sigma("call", "insert_content", "--input", input, "--dry-run")).toMatchObject({ output: { ok: true } });
+    expect(await readRevision()).toBe(revisionBefore);
+    expect(approvals).toHaveLength(1);
+
+    clock.mockReturnValue(Date.parse(retryAt));
+    expect(await call(input)).toMatchObject({ output: { ok: true, data: { operationId: approvals[0].operationId } } });
+    expect(approvals).toHaveLength(2);
+    expect(approvals[1]).toEqual(approvals[0]);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it("uploads image contents by SHA-256 and sends an asset reference in the approved draft", async () => {
+  const input = JSON.stringify({
+    fileId, expectedRevision: await readRevision(), targetId: "p_fixture", x: 0, y: 0, w: 100, h: 100,
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="20"/></svg>',
+  });
+  const result = await sigma("call", "insert_svg_image", "--input", input);
+  expect(result).toMatchObject({ output: { ok: true } });
+  expect(storedAssets.size).toBe(1);
+  const [assetId] = storedAssets.keys();
+  const approvalJson = JSON.stringify(approvals[0]);
+  expect(approvalJson).toContain(`sigma-doc-storage://${assetId}`);
+  expect(approvalJson).not.toContain("data:image");
+  const file = parseSigmaDocument(document.project());
+  const shapeId = file.pageLayout?.overlay?.overlaySnapshot?.shapes.find((shape) => shape.type === "image")?.id;
+  expect(shapeId).toBeTruthy();
+  expect(await sigma("call", "convert_svg_image", "--dry-run", "--input", JSON.stringify({
+    fileId, expectedRevision: await readRevision(), shapeId,
+  }))).toMatchObject({ output: { ok: true, data: { draft: { mutationOperations: expect.any(Array) } } } });
+});
+
+it("rejects an incompatible revision and remote 401 without exposing credentials", async () => {
+  status = { ...auth, serverRevision: "different" };
+  await expect(sigma("status")).rejects.toMatchObject({ code: "SERVER_REVISION_MISMATCH" });
+  vi.stubEnv("SIGMA_AGENT_TOKEN", "unknown.muse-surrogate");
+  await expect(sigma("status")).rejects.toMatchObject({ status: 401, message: "AGENT_TOKEN_INVALID" });
+  expect(receivedAuthorizations.at(-1)).toBe("Bearer unknown.muse-surrogate");
+});
+
+it("preserves a saved secret's permissions and prefers SIGMA_AGENT_TOKEN", async () => {
+  const other = "muse-surrogate/" + "a".repeat(150) + "+=";
+  await saveAgentToken(other);
+  const file = path.join(directory, "config", "sigma", "agent-token");
+  expect((await stat(file)).mode & 0o777).toBe(0o600);
+  expect(await loadAgentToken()).toBe(token);
+  vi.stubEnv("SIGMA_AGENT_TOKEN", undefined);
+  expect(await loadAgentToken()).toBe(other);
+  acceptedToken = other;
+  expect(await sigma("status")).toMatchObject({ output: { ok: true, tokenId: auth.tokenId } });
+  expect(receivedAuthorizations).toEqual([`Bearer ${other}`]);
+});
+
+it("passes the surrogate verbatim in the authorization header and redacts an echoed value before JSON output", async () => {
+  acceptedToken = 'muse/"surrogate\\value+=$';
+  vi.stubEnv("SIGMA_AGENT_TOKEN", acceptedToken);
+  status = { ...auth, label: `Reflected ${acceptedToken}` };
+  let redact = redactAgentSecrets;
+  const result = await runSigma(["status"], (redactor) => { redact = redactor; });
+  expect(receivedAuthorizations).toEqual([`Bearer ${acceptedToken}`]);
+  const output = stringifyAgentOutput(result?.output, redact);
+  expect(JSON.parse(output)).toMatchObject({ ok: true, tokenId: auth.tokenId, label: "Reflected [SIGMA_AGENT_TOKEN]" });
+  expect(output).not.toContain(JSON.stringify(acceptedToken).slice(1, -1));
+});
+
+it("rejects empty input and reports an unusable HTTP header without disclosing the credential", async () => {
+  vi.stubEnv("SIGMA_AGENT_TOKEN", "");
+  await expect(sigma("status")).rejects.toMatchObject({ code: "AGENT_TOKEN_REQUIRED" });
+  vi.stubEnv("SIGMA_AGENT_TOKEN", "private-fixture\ninjected-header");
+  await expect(sigma("status")).rejects.toMatchObject({
+    code: "AGENT_TOKEN_INVALID", message: "エージェント用トークンを HTTP ヘッダーとして送信できません。",
+  });
+  expect(receivedAuthorizations).toEqual([]);
+});
+
+it("keeps read-only tokens in a read-only tool catalog", async () => {
+  status = { ...auth, access: "read" };
+  expect(await sigma("read", fileId)).toMatchObject({ output: { ok: true } });
+  expect(await sigma("tools", "insert_content")).toMatchObject({ output: { ok: false } });
+  expect(approvals).toHaveLength(0);
+});
+
+it("stops a write token when the shared document is only viewable", async () => {
+  role = "viewer";
+  const input = edit(await readRevision());
+  expect(await sigma("call", "insert_content", "--input", input)).toMatchObject({
+    output: { ok: false, error: { code: "PERMISSION_DENIED" } },
+  });
+  expect(approvals).toHaveLength(0);
+});
+
+it("executes each command example in the VM skill against the fake service", async () => {
+  const body = await readSkill();
+  const examples = [...body.matchAll(/`node sigma\.cjs ([^`]+)`/g)];
+  expect(examples.map((example) => example[1])).toContain("call read_local_document --input-file input.json");
+  const input = path.join(directory, "input.json");
+  await writeFile(input, JSON.stringify({ fileId }));
+  for (const [, example] of examples) {
+    const args = example.match(/"[^"]*"|[^ ]+/g)!.map((token) =>
+      token === "<fileId>" ? fileId : token === "input.json" ? input : token.replace(/^"|"$/g, ""));
+    expect(await sigma(...args), example).toMatchObject({ output: { ok: true } });
+  }
+});
+
+it("exports the VM skill without overwriting an existing skill", async () => {
+  const destination = path.join(directory, "sigma");
+  const file = path.join(destination, "SKILL.md");
+  const body = await readSkill();
+  expect(await runSigma(["skill", "print"])).toEqual({ output: body });
+  expect(await runSigma(["skill", "export", destination])).toMatchObject({ output: { ok: true, file } });
+  expect(await readFile(file, "utf8")).toBe(body);
+  await expect(runSigma(["skill", "export", destination])).rejects.toMatchObject({ code: "EEXIST" });
+});

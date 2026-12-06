@@ -61,7 +61,9 @@ export class SharedVersionCache {
   }
   async saveList(versions: SharedBackup[]): Promise<void> {
     if (versions.length > 1000 || !versions.every(validBackup)) throw new Error("INVALID_VERSION_LIST");
-    await this.update(previous => ({ checkedAt: this.now(), versions: versions.map(({ id, epoch, created_at, kind }) => ({ id, epoch, created_at, kind })),
+    await this.update(previous => ({ checkedAt: this.now(), versions: versions.map(({ id, epoch, created_at, kind, protectedFromAgent }) => ({
+      id, epoch, created_at, kind, ...(protectedFromAgent === true ? { protectedFromAgent } : {}),
+    })),
       bodies: previous?.bodies.filter(body => versions.some(v => v.id === body.id)) ?? [] }));
   }
   async saveBody(version: SharedVersion): Promise<void> {

@@ -77,6 +77,7 @@ describe("MCP error classification", () => {
     ["previewを生成できません", "PREVIEW_UNAVAILABLE", false],
     ["SigmaDoc形式が不正です", "DOCUMENT_INVALID", true],
     ["Permission denied", "PERMISSION_DENIED", false],
+    ["EPERM: operation not permitted, open '/profile/data/proposals/file.tmp'", "PERMISSION_DENIED", false],
     ["入力値が不正です", "INVALID_INPUT", true],
     ["セッションが完了していません", "INVALID_SESSION_STATE", true],
     ["unexpected failure", "TOOL_FAILED", false],

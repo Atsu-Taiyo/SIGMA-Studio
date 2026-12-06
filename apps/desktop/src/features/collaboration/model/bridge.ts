@@ -83,6 +83,7 @@ export interface SharedBackup {
   created_at: string;
   /** Absent from servers before automatic versions (#244): every entry was a manual backup. */
   kind?: "auto" | "manual" | "restore";
+  protectedFromAgent?: true;
 }
 /** One version's content, for looking at it before restoring. */
 export interface SharedVersion extends SharedBackup {

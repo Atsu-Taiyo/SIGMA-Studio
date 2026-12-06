@@ -7,8 +7,9 @@ import { validateAiSvg } from "@/lib/ai/svg-image";
 import { DraftConvertSvgImageArgsSchema, DraftInsertGeneratedImageArgsSchema, DraftUpdateGeneratedImageArgsSchema, DraftInsertSvgImageArgsSchema, DraftUpdateSvgImageArgsSchema } from "@/lib/ai/sigma-doc-agent-tools";
 import { convertSvgImageViaAppBridge, type SvgConversionSource } from "./sigma-doc-mcp-svg-conversion";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { resolveSigmaStudioUserDataPath } from "../electron/sigma-studio-user-data";
+import { SIGMA_STUDIO_EXTERNAL_AGENT_ENV, SIGMA_STUDIO_MCP_PROVIDER_ENV } from "../electron/sigma-studio-mcp-launch";
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -211,7 +212,6 @@ export function requireReadyOverview(
 }
 
 const SERVER_VERSION = "0.3.0";
-const DATA_DIR_NAME = "data";
 
 const JsonRecordSchema = z.record(z.string(), z.unknown());
 // 廃止した keepTogether / keepWithNext は検証の前に黙って落とす (古いスキルの呼び出しを拒否しない)。
@@ -1148,37 +1148,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function getDefaultUserDataCandidates(): string[] {
-  const home = os.homedir();
-  if (process.platform === "darwin") {
-    return [path.join(home, "Library", "Application Support", "Sigma Studio")];
-  }
-  if (process.platform === "win32") {
-    const appData = process.env.APPDATA ?? path.join(home, "AppData", "Roaming");
-    return [path.join(appData, "Sigma Studio")];
-  }
-  const configHome = process.env.XDG_CONFIG_HOME ?? path.join(home, ".config");
-  return [path.join(configHome, "Sigma Studio")];
-}
-
-function resolveUserDataPath(): string {
-  const directDataDir = process.env.SIGMA_STUDIO_DATA_DIR?.trim();
-  if (directDataDir) {
-    return path.dirname(path.resolve(directDataDir));
-  }
-
-  const explicit = process.env.SIGMA_STUDIO_USER_DATA_DIR?.trim();
-  if (explicit) {
-    return path.resolve(explicit);
-  }
-
-  const candidates = getDefaultUserDataCandidates();
-  const existing = candidates.find((candidate) => fs.existsSync(path.join(candidate, DATA_DIR_NAME, "library.json")));
-  return existing ?? candidates[0];
-}
-
 function createStore(): { store: LocalSigmaDocStore; userDataPath: string; dataDir: string } {
-  const userDataPath = resolveUserDataPath();
+  const userDataPath = resolveSigmaStudioUserDataPath();
   const store = new LocalSigmaDocStore(userDataPath);
   store.setLibraryAuthority(libraryBridgeAuthority(userDataPath));
   store.setDocumentAuthority({
@@ -1195,7 +1166,7 @@ function createStore(): { store: LocalSigmaDocStore; userDataPath: string; dataD
 const proposalStoreCache = new Map<string, LocalMcpEditProposalStore>();
 
 function createProposalStore(): LocalMcpEditProposalStore {
-  const userDataPath = resolveUserDataPath();
+  const userDataPath = resolveSigmaStudioUserDataPath();
   const cached = proposalStoreCache.get(userDataPath);
   if (cached) {
     return cached;
@@ -1209,7 +1180,7 @@ function createProposalStore(): LocalMcpEditProposalStore {
 // プロバイダごとに設定する。外部から直接MCPサーバーを叩くCLI等では未設定・不正値のことがあり、
 // その場合は正当に null を返す (後方互換のためのフォールバックではない)。
 function resolveMcpProvider(): McpEditProposalProvider | null {
-  return parseMcpProposalProvider(process.env.SIGMA_STUDIO_MCP_PROVIDER);
+  return parseMcpProposalProvider(process.env[SIGMA_STUDIO_MCP_PROVIDER_ENV]);
 }
 
 // 書き込み系ツールが作るpending proposalへ、それを作ったAIセッションのrunId/roomId/turnId/
@@ -1229,6 +1200,15 @@ function resolveWriteRunContext(runId?: string): {
 } {
   const trimmedRunId = runId?.trim() || undefined;
   const fallback = { attribution: trimmedRunId ? { runId: trimmedRunId } : {} };
+  if (resolveMcpProvider() === "external") {
+    const sessionLabel = process.env[SIGMA_STUDIO_EXTERNAL_AGENT_ENV]?.trim().slice(0, 80);
+    // An external caller supplies its own run IDs. Keep them out of in-app proposal groups.
+    const externalRunId = trimmedRunId && (trimmedRunId.startsWith("external:") ? trimmedRunId : `external:${trimmedRunId}`);
+    return { attribution: {
+      ...(externalRunId ? { runId: externalRunId } : {}),
+      ...(sessionLabel ? { sessionLabel } : {}),
+    } };
+  }
   try {
     const loaded = loadAiEditRunContext(process.env, {
       runId: trimmedRunId,
@@ -1691,7 +1671,7 @@ function readNonEmptyStringArray(value: unknown): string[] {
 }
 
 function createMaterialStore(): LocalMaterialStore {
-  return new LocalMaterialStore(resolveUserDataPath());
+  return new LocalMaterialStore(resolveSigmaStudioUserDataPath());
 }
 
 /** insert_material がsourceReferencesを省略したときに自動で添える参照元。素材名が引けなくても
@@ -1707,7 +1687,7 @@ async function buildMaterialSourceReference(materialId: string): Promise<AiSourc
 }
 
 function createAiResourceStore(): LocalAiResourceStore {
-  return new LocalAiResourceStore(resolveUserDataPath());
+  return new LocalAiResourceStore(resolveSigmaStudioUserDataPath());
 }
 
 function collectEstimatedBlockRects(document: SigmaDocument): JsonObject[] {
@@ -3055,6 +3035,7 @@ async function runSessionTool(
   return jsonResultWithContent({
     ok: true,
     proposalCreated: Boolean(proposal),
+    ...(request.writeMode === "dryRun" ? { draft: draft.draft } : {}),
     ...(proposalWithdrawn ? { proposalWithdrawn: true } : {}),
     proposal: summarizeProposalForToolResult(proposal),
     file,
@@ -3276,30 +3257,42 @@ export const SIGMA_DOC_MCP_SERVER_INSTRUCTIONS = "Sigma Studio のローカル�
 
 export interface CreateSigmaDocMcpServerOptions {
   renderVisualPreviewDeps?: RenderVisualPreviewDeps;
+  confirmDestructiveTools?: () => boolean;
+  warmProposalIndex?: boolean;
+  store?: LocalSigmaDocStore;
+  instructions?: string;
+  readSvgSource?: (fileId: string, source: string) => Promise<string | undefined>;
+  tools?: Pick<Parameters<typeof createMcpToolRegistrar>[1], "runTool" | "isToolAvailable">;
 }
 
 export function createSigmaDocMcpServer(options: CreateSigmaDocMcpServerOptions = {}): McpServer {
 registerMcpSchemaDefinitions();
 const renderVisualPreviewDeps = options.renderVisualPreviewDeps ?? createDefaultRenderVisualPreviewDeps();
-const storeContext = createStore();
-void createProposalStore().warmIndex().catch(() => {
-  // Warmup is optional; the next proposal read retries the real index. A removed
-  // profile or an unavailable disk must not become an unhandled rejection.
-  console.warn("[sigma:mcp] Proposal index warmup failed; the next read will retry.");
-});
+const storeContext = options.store
+  ? { store: options.store, dataDir: options.store.getDataDir(), userDataPath: path.dirname(options.store.getDataDir()) }
+  : createStore();
+if (options.warmProposalIndex !== false) {
+  void createProposalStore().warmIndex().catch(() => {
+    // Warmup is optional; the next proposal read retries the real index. A removed
+    // profile or an unavailable disk must not become an unhandled rejection.
+    console.warn("[sigma:mcp] Proposal index warmup failed; the next read will retry.");
+  });
+}
 const server = new McpServer(
   {
     name: "sigma-studio-local",
     version: SERVER_VERSION,
   },
   {
-    instructions: SIGMA_DOC_MCP_SERVER_INSTRUCTIONS,
+    instructions: options.instructions ?? SIGMA_DOC_MCP_SERVER_INSTRUCTIONS,
   },
 );
 
 const { registerTool, registerBodyImplementation, bodyImplementations } = createMcpToolRegistrar(server, {
+  ...options.tools,
   activityLogger: createToolActivityLogger(process.env),
   activeRunId: resolveActiveRunId,
+  confirmDestructiveTools: options.confirmDestructiveTools,
   visualSessionRunId: (sessionId) => visualEditSessions.peek(sessionId)?.runId ?? undefined,
   // AIの権限「読み取りのみ」。main と同じ settings.json を、呼び出しのたびに確かめる
   // (ファイルが変わっていなければ読み直さない)。
@@ -4706,7 +4699,14 @@ registerTool(
       resolveRuntimeToolArgs: async (document) => {
         const attempt = await convertSvgImageViaAppBridge(renderVisualPreviewDeps, document, args.shapeId);
         measured.value = { source: attempt.source, warnings: attempt.warnings };
-        return attempt.conversion ? { measuredConversion: attempt.conversion as JsonObject } : {};
+        if (attempt.conversion) return { measuredConversion: attempt.conversion as JsonObject };
+        if (!options.readSvgSource) return {};
+        const snapshot = normalizeOverlaySnapshot(document.pageLayout?.overlay?.overlaySnapshot);
+        const shape = snapshot.shapes.find((item) => item.id === args.shapeId);
+        const asset = shape?.type === "image" ? snapshot.assets[shape.props.assetId] : undefined;
+        if (asset?.props.mimeType !== "image/svg+xml") return {};
+        const svgSource = await options.readSvgSource(args.fileId, asset.props.src);
+        return svgSource ? { svgSource } : {};
       },
     }, renderVisualPreviewDeps, storeContext.store);
     return measured.value ? withSvgConversionVerification(result, measured.value) : result;

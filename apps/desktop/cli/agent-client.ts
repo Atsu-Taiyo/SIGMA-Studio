@@ -1,0 +1,165 @@
+import { constants } from "node:fs";
+import { mkdir, open } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { stdin } from "node:process";
+import { z } from "zod";
+import { CollaborationHttpError, readResponseJson, responseError } from "@/features/collaboration/client/transport";
+import { durableWrite } from "../electron/collaboration/journal";
+
+declare const __SIGMA_CLI_COLLABORATION_URL__: string | null;
+declare const __SIGMA_CLI_SERVER_REVISION__: string | null;
+
+const ServerRevisionSchema = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/u);
+const IdentitySchema = z.object({
+  userId: z.string().min(1).max(180),
+  tokenId: z.string().min(1).max(180),
+  label: z.string().min(1).max(64),
+  access: z.enum(["read", "write"]),
+  nodeIds: z.array(z.string().min(1).max(180)).nullable(),
+  expiresAt: z.iso.datetime({ offset: true }),
+  serverRevision: ServerRevisionSchema,
+});
+export type AgentIdentity = z.infer<typeof IdentitySchema>;
+
+export class AgentCliError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message);
+  }
+}
+
+export function redactAgentSecrets(text: string): string {
+  return text.replace(/sga_[A-Za-z0-9_-]{43}/gu, "[SIGMA_AGENT_TOKEN]");
+}
+
+export type AgentSecretRedactor = (text: string) => string;
+
+export function stringifyAgentOutput(value: unknown, redact: AgentSecretRedactor): string {
+  return JSON.stringify(value, (_key, item: unknown) => typeof item === "string" ? redact(item) : item);
+}
+
+function tokenFile(): string {
+  return path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "sigma", "agent-token");
+}
+
+function requireAgentToken(value: string): string {
+  if (!value.trim()) throw new AgentCliError("AGENT_TOKEN_REQUIRED", "エージェント用トークンを指定してください。");
+  return value;
+}
+
+function tokenFromLine(value: string): string {
+  return requireAgentToken(value.replace(/\r?\n$/u, ""));
+}
+
+export async function readAgentTokenFromStdin(): Promise<string> {
+  if (stdin.isTTY) {
+    throw new AgentCliError("TOKEN_STDIN_REQUIRED", "エージェント用トークンを標準入力へ渡してください。");
+  }
+  let value = "";
+  for await (const chunk of stdin.setEncoding("utf8")) value += chunk;
+  return tokenFromLine(value);
+}
+
+export async function loadAgentToken(): Promise<string> {
+  if (process.env.SIGMA_AGENT_TOKEN !== undefined) return requireAgentToken(process.env.SIGMA_AGENT_TOKEN);
+  let file;
+  try {
+    file = await open(tokenFile(), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    throw new AgentCliError("AGENT_TOKEN_REQUIRED", "SIGMA_AGENT_TOKEN を設定するか、sigma login でトークンを保存してください。");
+  }
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || (stat.mode & 0o077) !== 0) {
+      throw new AgentCliError("AGENT_TOKEN_FILE_INVALID", "保存済みトークンは所有者だけが読める通常ファイルにしてください。");
+    }
+    return tokenFromLine(await file.readFile("utf8"));
+  } finally {
+    await file.close();
+  }
+}
+
+export async function saveAgentToken(token: string): Promise<void> {
+  const file = tokenFile();
+  await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  await durableWrite(file, requireAgentToken(token) + "\n");
+}
+
+function agentServerOrigin(): string {
+  const source = process.env.SIGMA_COLLABORATION_URL
+    ?? (typeof __SIGMA_CLI_COLLABORATION_URL__ === "string" ? __SIGMA_CLI_COLLABORATION_URL__ : null);
+  if (!source) throw new AgentCliError("SERVER_URL_REQUIRED", "SIGMA_COLLABORATION_URL に共同編集サーバーを指定してください。");
+  try {
+    const url = new URL(source);
+    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if (url.username || url.password || url.search || url.hash || url.pathname !== "/" ||
+      (url.protocol !== "https:" && !(url.protocol === "http:" && loopback))) {
+      throw new Error();
+    }
+    return url.origin;
+  } catch {
+    throw new AgentCliError("SERVER_URL_INVALID", "共同編集サーバーは HTTPS のオリジンで指定してください。");
+  }
+}
+
+function configuredServerRevision(): string {
+  const configured = process.env.SIGMA_COLLABORATION_REVISION
+    ?? (typeof __SIGMA_CLI_SERVER_REVISION__ === "string" ? __SIGMA_CLI_SERVER_REVISION__ : null);
+  const revision = ServerRevisionSchema.safeParse(configured);
+  if (!revision.success) {
+    throw new AgentCliError("SERVER_REVISION_REQUIRED", "この CLI と互換性を確認したサーバーの revision を SIGMA_COLLABORATION_REVISION に指定してください。");
+  }
+  return revision.data;
+}
+
+export class AgentClient {
+  readonly origin = agentServerOrigin();
+  readonly #token: string;
+
+  constructor(token: string) {
+    this.#token = token;
+  }
+
+  readonly redactSecrets: AgentSecretRedactor = (text) =>
+    redactAgentSecrets(text.replaceAll(this.#token, "[SIGMA_AGENT_TOKEN]"));
+
+  async request(route: string, init: RequestInit = {}): Promise<Response> {
+    const url = new URL(route, this.origin);
+    if (url.origin !== this.origin) throw new AgentCliError("SERVER_URL_INVALID", "共同編集サーバーの接続先が変わりました。");
+    const headers = new Headers(init.headers);
+    try {
+      headers.set("Authorization", `Bearer ${this.#token}`);
+    } catch {
+      throw new AgentCliError("AGENT_TOKEN_INVALID", "エージェント用トークンを HTTP ヘッダーとして送信できません。");
+    }
+    const response = await fetch(url, {
+      ...init,
+      headers,
+      redirect: "error",
+      signal: AbortSignal.timeout(30_000),
+    }).catch(() => { throw new AgentCliError("SERVER_UNAVAILABLE", "共同編集サーバーに接続できません。"); });
+    if (!response.ok) {
+      const error = await responseError(response);
+      throw new CollaborationHttpError(error.message, error.status, error.retryAfterMs);
+    }
+    return response;
+  }
+
+  async json<T>(route: string, limit: number, body?: unknown): Promise<T> {
+    const init = body === undefined ? undefined : {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    };
+    return readResponseJson<T>(await this.request(route, init), limit);
+  }
+
+  async whoami(): Promise<AgentIdentity> {
+    const expected = configuredServerRevision();
+    const result = IdentitySchema.safeParse(await this.json<unknown>("/agent/whoami", 64 * 1024));
+    if (!result.success) throw new AgentCliError("INVALID_AGENT_RESPONSE", "共同編集サーバーの認証応答が不正です。");
+    if (result.data.serverRevision !== expected) {
+      throw new AgentCliError("SERVER_REVISION_MISMATCH", `この CLI が使うサーバー revision は ${expected} です。接続先は ${result.data.serverRevision} です。互換のある CLI を使ってください。`);
+    }
+    return result.data;
+  }
+}

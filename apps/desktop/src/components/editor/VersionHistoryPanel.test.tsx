@@ -158,6 +158,7 @@ describe("VersionHistoryPanel", () => {
       list: vi.fn().mockResolvedValue([
         { versionId: "v_restore", capturedAt: "2026-09-01T03:00:00.000Z", kind: "restore" },
         { versionId: "v_auto", capturedAt: "2026-09-01T02:00:00.000Z", kind: "auto" },
+        { versionId: "v_pre_agent", capturedAt: "2026-09-01T01:30:00.000Z", kind: "auto", protectedFromAgent: true },
         { versionId: "v_manual", capturedAt: "2026-09-01T01:00:00.000Z", kind: "manual" },
       ]),
       get: vi.fn().mockResolvedValue({ ...createBlankDocument("共有の版"), metadata: { title: "共有の版" } }),
@@ -173,6 +174,7 @@ describe("VersionHistoryPanel", () => {
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringContaining("復元する前"),
       expect.stringContaining("自動で保存"),
+      expect.stringContaining("エージェント編集前の保護版"),
       expect.stringContaining("手動で保存"),
     ]);
     expect(container.querySelector(".version-history-note")?.textContent).toContain("編集者以上");

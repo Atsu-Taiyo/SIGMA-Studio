@@ -633,6 +633,7 @@ export const chrome = {
     captureWarning: "The document was saved, but version history could not be updated. Save again to retry.",
     origin: { user: "You", ai: "AI", "restore-backup": "Restore", "tab-switch": "Tab switch", "app-close": "App close" },
     kind: { auto: "Saved automatically", manual: "Saved by hand", restore: "Before a restore" },
+    preAgent: "Protected version before agent edits",
     sharedNote: "Everyone can view these versions. Restoring one restores it for everyone.",
     sharedNoteReadOnly: "Everyone can view these versions. Only editors and above can restore one.",
     sharedEmptyBody: "While a shared document is being edited, a version is kept every 10 minutes.",
