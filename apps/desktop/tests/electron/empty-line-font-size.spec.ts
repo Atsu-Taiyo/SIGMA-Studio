@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { Editor } from "@tiptap/core";
 import type { SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 for (const fontSize of [10, 18]) {
   test(`Enter draws the empty caret line at ${fontSize}pt before typing`, async () => {
@@ -36,7 +37,7 @@ for (const fontSize of [10, 18]) {
         await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
         return created.file.fileId;
       }, source);
-      await page.reload({ waitUntil: "domcontentloaded" });
+      await openMaterial(page, fileId);
       await expect(page.locator(".startup-splash")).toBeHidden();
       const body = page.locator('.page-flow [data-sigma-doc-id="body"]').first();
       await expect(body).toBeVisible();

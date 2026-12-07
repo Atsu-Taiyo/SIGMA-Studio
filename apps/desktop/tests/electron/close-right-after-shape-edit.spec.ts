@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { ensurePageLayout, type SigmaDocument } from "@/features/document";
 import { grabShapeFromBody } from "../e2e/body-overlay-entry";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const SHAPE_ID = "shape_note";
@@ -50,7 +51,7 @@ test("quitting right after a shape edit saves the edit and closes without the sa
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
       return file.fileId;
     }, source);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden();
     const savedShape = () => page.evaluate(async ({ id, shapeId }) => {
       const document = await window.desktopAPI!.storage.loadDocument(id);

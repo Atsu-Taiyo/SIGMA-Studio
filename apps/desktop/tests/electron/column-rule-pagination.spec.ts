@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import { sampleDocument } from "@/lib/sample-document";
 import { normalizePageLayout } from "@/lib/page-layout";
+import { openMaterial } from "./open-material";
 
 for (const columns of [2, 3]) test(`${columns} local columns split separator and resize guides across pages and preserve immediate settings`, async () => {
   const root = path.resolve(__dirname, "../..");
@@ -44,8 +45,9 @@ for (const columns of [2, 3]) test(`${columns} local columns split separator and
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, source);
+    // The first pass opens the material, the second reopens it from the saved workspace.
     for (let reopen = 0; reopen < 2; reopen++) {
-      await page.reload();
+      await (reopen === 0 ? openMaterial(page, fileId) : page.reload());
       await expect(page.locator(".startup-splash")).toBeHidden();
       const grid = page.locator('.page-flow [data-layout-section-id="columns"] .layout-section-independent-columns').first();
       await expect(grid).toBeVisible();

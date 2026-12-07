@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import { getDefaultPageLayout, type SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 
@@ -19,13 +20,15 @@ test("the whiteboard drawing surface has no native focus outline, including afte
     await page.waitForFunction(() => Boolean(window.desktopAPI));
     const document: SigmaDocument = { version: "2.0", docId: "focus_outline", metadata: { title: "ホワイトボードのフォーカス" }, content: [],
       pageLayout: getDefaultPageLayout("whiteboard"), outputProfiles: { student: {}, teacher: {}, answerBook: {} } };
-    await page.evaluate(async (document) => {
+    const fileId = await page.evaluate(async (document) => {
       localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true }));
       const created = await window.desktopAPI!.storage.createFileFromDocument({ document });
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
+      return created.file.fileId;
     }, document);
+    // The first pass opens the material, the second reopens it from the saved workspace.
     for (let iteration = 0; iteration < 2; iteration += 1) {
-      await page.reload();
+      await (iteration === 0 ? openMaterial(page, fileId) : page.reload());
       const surface = page.locator(".whiteboard-canvas > .overlay-canvas-bleed-surface");
       await expect(surface).toBeVisible();
       await page.keyboard.press("Shift");

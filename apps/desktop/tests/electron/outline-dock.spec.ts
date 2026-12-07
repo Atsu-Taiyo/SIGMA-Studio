@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type Page } from "@playwright/test";
 import { createBlankDocument } from "@/lib/blank-document";
 import type { SigmaDocument } from "@/types/sigma-doc";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const devUrl = process.env.SIGMA_STUDIO_E2E_BASE_URL;
@@ -47,8 +48,8 @@ async function withMaterial(document: SigmaDocument, run: (page: Page) => Promis
       await window.desktopAPI!.settings!.setUiLocale!("ja");
       localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true, ribbonCollapsed: false }));
     });
-    await page.evaluate((next) => window.desktopAPI!.storage.createFileFromDocument({ document: next }), document);
-    await page.reload();
+    const created = await page.evaluate((next) => window.desktopAPI!.storage.createFileFromDocument({ document: next }), document);
+    await openMaterial(page, created.file.fileId);
     await expect(body).toBeVisible();
     await page.locator(".startup-splash").waitFor({ state: "hidden" }).catch(() => undefined);
     await run(page);
