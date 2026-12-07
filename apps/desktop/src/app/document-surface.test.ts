@@ -123,7 +123,6 @@ const EDITOR_CHROME_CLASSES = new Set([
   "print-page",
   "print-page-nav-stack",
   "print-page-stack",
-  "print-page-thumbnail-stack",
   "print-page-toolbar",
   "print-preview-toolbar",
   "print-preview-toolbar-actions",
