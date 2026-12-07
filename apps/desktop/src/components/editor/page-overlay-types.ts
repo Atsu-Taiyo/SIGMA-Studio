@@ -3,7 +3,7 @@ import type { Graph2DPreset, Graph3DPreset } from "@/features/document";
 import type { SharedFillState } from "./overlay-canvas/style-patch";
 import type { OverlayFlipAxis, OverlaySolidCommand } from "@/features/drawing";
 import type { ShapeTypeChangeCommand } from "./overlay-canvas/shape-type-change";
-import type { OverlayArrowhead, OverlayAsset, OverlayDash, OverlayPoint, OverlayShape, OverlayTextSize } from "./overlay-canvas/types";
+import type { OverlayArrowhead, OverlayAsset, OverlayDash, OverlayPoint, OverlayShape, OverlaySnapshot, OverlayTextSize } from "./overlay-canvas/types";
 
 export const FLUSH_OVERLAY_CHANGES_EVENT = "sigma-studio:flush-overlay-changes";
 
@@ -36,6 +36,12 @@ export interface OverlayChangeOptions {
    * (`text-flow/clipboard-history-group.ts`)。
    */
   historyGroup?: string;
+  /**
+   * The overlay the figure layer's copy was made from: what it last took in or wrote. The writer
+   * applies only what changed from it to the document's current overlay (`mergeOverlaySnapshot`), so
+   * shapes others added or moved meanwhile stay (MISS.md R33).
+   */
+  base?: OverlaySnapshot;
 }
 
 /**
