@@ -33,15 +33,16 @@ Preconditions:
 - **図形 (`shape-draw`)。** `sv click --role button --name 図形 --exact`、`sv click --role menuitem --name 四角形 --exact`。描画面が出るのを `sv wait --selector ".overlay-canvas-editor.inserting"` で待ち、`sv drag --selector ".overlay-canvas-editor.inserting" --nth 0 --from 200,300 --to 360,400`。`sv read --selector ".overlay-shape-geo"` の `count` が 1、`sv saved` の `overlayShapes` が 1。
 - **図形のコピー (`shape-copy`)。** 描いた直後は図形が選ばれている。`sv press --key ControlOrMeta+c`、`sv press --key ControlOrMeta+v`。`.overlay-shape-geo` が 2、`sv saved` の `overlayShapes` が 2。`sv screenshot --out editing/02-shapes.png`。
 - **box (`box-insert`)。** 本文をクリックしてから `sv click --role button --name その他のブロック`、`sv click --role menuitem --name "囲み枠（fancybox）"`。カーソルは box の題名欄にある。`sv type --text "題名"`、`sv press --key Enter` で本文欄へ移り、`sv type --text "箱の本文"`。`sv saved --file <fileId> --json` で `boxBlock` の `title` が「題名」、`blocks` の段落が「箱の本文」。
-- **box の中のコピー (`box-copy-inside`)。** 文字の選択はマウスで行う。`sv run` で次の操作を流す: box の本文の段落を3回クリックして選び (`locator('.page-flow [data-sigma-doc-id^="box_"] p').filter({ hasText: "箱の本文" }).click({ clickCount: 3 })`)、選択が「箱の本文」であることを `window.getSelection().toString()` で確かめ、⌘C、同じ段落をクリック、End、Enter、⌘V。保存データの box は1つのままで、`blocks` が「箱の本文」「箱の本文」の2段落になる。`sv screenshot --out editing/03-box-copy.png`。
+- **box の中のコピー (`box-copy-inside`)。** 文字の選択はマウスで行う。`sv run` で次の操作を流す: box の本文の段落を3回クリックして選び (`locator('.page-flow [data-sigma-doc-id^="box_"] p').filter({ hasText: "箱の本文" }).click({ clickCount: 3 })`)、選択が「箱の本文」であることを `window.getSelection().toString()` で確かめ、⌘C。同じ段落の行の右の余白をクリックして行末にカーソルを置き (`click({ position: { x: 幅 - 4, y: 高さ / 2 } })`)、選択が外れた (`window.getSelection().isCollapsed` が true) ことを確かめてから Enter、⌘V。保存データの box は1つのままで、`blocks` が「箱の本文」「箱の本文」の2段落になる。`sv screenshot --out editing/03-box-copy.png`。
 - **元に戻す (`undo`)。** `sv press --key ControlOrMeta+z`。直前の貼り付けが消え、`sv saved` も戻る。
 - **再起動後も残る。** `sv restart` のあと `sv saved` と画面で、数式・図形・box がそのまま。
 
 ## Gotchas
 
 - コピー&ペーストは OS の本物のクリップボードを使う。確認中は手元のクリップボードが上書きされる。
-- box の題名欄や本文の先頭で Shift+Home を押すと、文字ではなく box 全体が選ばれることがある (選択の文字列に「⋯」が入る)。#328 の確認は、マウスで本文の文字を選んで行う。
-- 2026-12-07 の観察 (未報告の候補): fancybox を入れて題名欄に「題名A」と打ち、Shift+Home → ⌘C → End → Enter → ⌘V とすると、題名も中身も空の box がもう1つ増えた。box 全体をコピーしたのなら題名も一緒に貼られるはずなので、調べる価値がある。
+- macOS の Home / End は画面を動かすだけで、カーソルは動かない。Shift+Home / Shift+End は行ではなく文書の先頭・末尾まで選ぶ (OS の標準。`/System/Library/Frameworks/AppKit.framework/Resources/StandardKeyBinding.dict`。Playwright の合成キーも同じに扱う)。box が文書の先頭近くにあると、box 全体が選ばれたように見える (選択の文字列に「⋯」が入る)。行の先頭・末尾まで選ぶのは Shift+⌘+← / Shift+⌘+→ (Windows では Shift+Home / Shift+End)。押したら `sv eval --js "window.getSelection().toString()"` で、選択が意図した文字だけかを確かめてからコピーする。
+- カーソルを行末へ動かすときは、キーではなく行の右の余白をクリックする。合成の ⌘→ は当てにならない (2026-12-07、box の題名で押すとカーソルが box の外へ出た。`tests/electron/math-shortcut-type-ahead.spec.ts` にも同じ注意がある)。
+- 「題名で Shift+Home → ⌘C → End → Enter → ⌘V とすると空の box が増える」はアプリの不具合ではない。Shift+Home が文書の先頭まで選び、End では選択が外れないまま Enter を押したので、選ばれていた題名が消えた。貼られた box は保存データ上は題名つきで正しく、空に見えたのは元の box だった。
 - 図形の描画は、ツールを選んだあとに出る `.overlay-canvas-editor.inserting` の上でドラッグする。`.page-canvas` の上では描けない。
 - 数式の入力欄は MathLive の欄で、名前は毎回変わる (`math input field: <mark …>`)。名前では指さず、開いたら `sv type` で打つ。
 - OS のメニューバーの項目は Playwright で押せない。⌘Z などのキーがメニューに奪われず本文に届くかは `tests/electron/undo-menu.spec.ts` が見ている。
