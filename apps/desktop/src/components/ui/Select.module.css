@@ -1,5 +1,6 @@
-/* 見た目の骨格だけを持つ。高さ、枠、背景、文字サイズは呼び出し側の画面CSSが
-   ネイティブの `select` へ与えていたものをそのまま引き継ぐ。 */
+/* トリガーの骨格だけを持つ。高さ、枠、背景、文字サイズは、呼び出し側の画面CSS (className や
+   `.custom-command-panel .ui-select` のような規則) が持つ。画面にCSSが無い設定フォームでは
+   `variant="field"` で `.field` の見た目を付ける。 */
 .trigger {
   display: inline-flex;
   align-items: center;
@@ -16,6 +17,37 @@
   cursor: not-allowed;
 }
 
+/* `variant="field"`: ダイアログ・設定画面の選択欄 (PageSettingsDialog の `.select` と同じ見た目)。
+   OS標準のボタンの面が出ないよう、枠・面・高さをここで決める。 */
+.field {
+  min-width: 132px;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 0 var(--space-sm) 0 var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--background);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.field:hover:not(:disabled),
+.field[data-state="open"] {
+  border-color: var(--border-strong);
+}
+
+.field:focus-visible {
+  border-color: var(--border-strong);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--surface-strong);
+}
+
+.field:disabled {
+  border-color: var(--border-subtle);
+  background: var(--surface-soft);
+}
+
 .value {
   min-width: 0;
   overflow: hidden;
@@ -23,11 +55,12 @@
   white-space: nowrap;
 }
 
-.value[data-placeholder="true"] {
+.trigger[data-placeholder] .value {
   color: var(--text-muted);
 }
 
 .chevron {
+  display: inline-flex;
   flex: 0 0 auto;
   color: var(--text-muted);
 }
@@ -36,17 +69,39 @@
   color: var(--text-disabled);
 }
 
+/* Radix が `--radix-select-*` に置くトリガー幅と使える高さで、幅と高さの上限を決める。
+   位置と衝突回避は Radix (Floating UI) が持つ。 */
 .menu {
   z-index: var(--z-modal-nested);
-  overflow-y: auto;
-  padding: var(--space-xs);
+  box-sizing: border-box;
+  min-width: var(--radix-select-trigger-width);
+  max-width: calc(100vw - 16px);
+  max-height: var(--radix-select-content-available-height);
+  overflow: hidden;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
   background: var(--background);
   box-shadow: var(--shadow-floating);
   color: var(--text-primary);
   font-size: 13px;
+}
+
+.menu[data-menu-width="trigger"] {
+  width: var(--radix-select-trigger-width);
+}
+
+.viewport {
+  padding: var(--space-xs);
   overscroll-behavior: contain;
+}
+
+.scrollButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  color: var(--text-muted);
+  cursor: default;
 }
 
 .group + .group {
@@ -69,27 +124,26 @@
   min-height: 28px;
   padding: 3px var(--space-sm) 3px 4px;
   border-radius: 7px;
+  outline: none;
   cursor: pointer;
+  user-select: none;
 }
 
 /* ポインタ位置とキーボードの現在位置を同じ見た目に寄せる。選択済みはチェックで示すので、
    面の強調は「いま狙っている項目」だけに使う。 */
-.option[data-active="true"] {
+.option[data-highlighted] {
   background: var(--surface-muted);
 }
 
-.option[data-disabled="true"] {
+.option[data-disabled] {
   color: var(--text-disabled);
   cursor: not-allowed;
 }
 
 .check {
-  flex: 0 0 auto;
-  visibility: hidden;
-}
-
-.check[data-visible="true"] {
-  visibility: visible;
+  display: inline-flex;
+  flex: 0 0 13px;
+  width: 13px;
 }
 
 .optionLabel {

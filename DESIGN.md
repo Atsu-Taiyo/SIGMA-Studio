@@ -123,6 +123,13 @@ components:
   button-danger-hover:
     backgroundColor: "{colors.danger-soft}"
     textColor: "{colors.danger}"
+  button-danger-solid:
+    backgroundColor: "{colors.danger}"
+    textColor: "{colors.background}"
+    typography: "{typography.label-md}"
+    rounded: "{rounded.control}"
+    height: 34px
+    padding: 12px
   icon-button:
     textColor: "{colors.text-secondary}"
     rounded: "{rounded.round}"
@@ -510,12 +517,13 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 | `secondary` (既定) | 白い面に `border` の枠 | 通常の操作 |
 | `ghost` | 面も枠もなく `text-secondary` の文字 | ツールバー、インスペクタ、ブロックの操作 |
 | `danger` | 通常は secondary と同じ無彩色。ホバーで `danger-soft` の面と `danger` の文字 | 削除などの破壊的な操作 |
+| `danger-solid` | はじめから `danger` の赤い面に白い文字。ホバーで面が暗くなる | 削除などの破壊的な操作を確かめるダイアログの実行ボタンだけ |
 
 - 高さは `sm` 30px・`md` 34px・`lg` 40px。文字は 12px / 650 (`lg` は 13px)、角丸は `control`
 - ホバーは `surface-muted` の面、押し込んだ状態 (`aria-pressed`) は `surface-muted` の面と `border-strong` の枠、無効は不透明度 0.45
 - フォーカスは2pxの青いアウトラインを、2px離して出す
 - アイコンだけの操作は `IconButton` を使い、`label` を必ず渡す。形は真円で、画面ごとの CSS で角丸へ戻さない
-- 削除のボタン・アイコン・メニュー項目は、ホバーしたときに赤くする。削除を確かめるダイアログの実行ボタンだけは、はじめから `danger` の赤い面にする
+- 削除のボタン・アイコン・メニュー項目は、ホバーしたときに赤くする (`danger`)。削除など取り消せない操作を確かめるダイアログの実行ボタンだけは、はじめから赤い面にする (`danger-solid`)。確かめる前の、ダイアログを開くボタンは `danger` のままにする
 - ツールバーでは文字のボタンよりアイコンのボタンを優先し、文字を添えるのはユーザーが迷いやすい主要なコマンドに限る
 
 編集画面のツールバーに並ぶツールボタンは形が違い、34px 四方に `7px` の角丸を持つ (`.icon-button` クラス)。ホバーで `border` の枠と `surface-muted` の面が出て、トグルがONのときは `primary-100` の面になる。関連するボタンは `surface` の面と `border-subtle` の枠を持つグループ (`.toolbar-group`) にまとめ、グループの間は高さ 28px の1pxの線で区切る。
@@ -561,7 +569,8 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 
 選択肢から値を選ぶUIは、すべてアプリ内のメニューで表示する。OSが描くドロップダウン、カラーパネル、日付ピッカーは、見た目も操作もプラットフォームごとに変わるので使わない。
 
-- ネイティブの `<select>` は使わず、共通の `Select` (`components/ui/Select.tsx`) を使う
+- ネイティブの `<select>` は使わず、共通の `Select` (`components/ui/Select.tsx`) を使う。中身は Radix UI の Select (shadcn/ui や Orca と同じ土台) で、キー操作・文字での移動・画面端での反転は Radix に任せ、見た目だけをトークンで付ける
+- トリガーの高さ・枠・面・文字サイズは、その画面のCSS (`className`、または `.custom-command-panel .ui-select` のような規則) が持つ。画面にCSSが無い設定フォームでは `variant="field"` を渡し、枠・面・高さ 34px の選択欄 (PageSettingsDialog の選択欄と同じ見た目) にする。どちらも無い `Select` は置かない (OS標準のボタンの面が出る)
 - `Select` は、閉じているときは現在値と `ChevronDown` だけを見せ、開くとアンカー付きのポップオーバーで選択肢を出す。選択中の項目にはチェックを付ける
 - キーボードだけで完結させる。`Enter` / `Space` / `↑` / `↓` で開き、`↑` `↓` で移動、`Home` / `End` で端へ移り、文字を打って項目へ移ることもできる。`Enter` で決定し、`Esc` で取り消して呼び出し元へ焦点を戻す
 - ダイアログの中で選択メニューが開いている間は、最初の `Esc` でメニューだけを閉じる。親のダイアログまで同時に閉じない
@@ -605,6 +614,8 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 詳細な選択肢は常時表示せず、メニュー、ポップオーバー、設定ダイアログに収める。
 
 - メニューはアプリ内のポップオーバー (`role="menu"`) で開き、`Esc` で閉じて開いた元へ焦点を戻す
+- 新しいメニューは共通の `Menu` (`components/ui/Menu.tsx`、Radix UI の DropdownMenu) で組む。矢印キー・文字での移動、サブメニュー (ホバーと `→` で開き `←` で戻る)、排他の選択 (`MenuRadioGroup`)、画面端での反転は `Menu` が持つ。既定は `modal={false}` で、外側を押すとメニューが閉じてその操作もそのまま効く。ダイアログの中で開いたメニューはそのダイアログの背面へ出し、最初の `Esc` ではメニューだけを閉じる (下にあるダイアログ・ポップオーバー・検索バーは閉じない)。メニューの中のキー操作は、選択中の図形や本文へ届かない
+- 選ぶと閉じるのが既定。AIの選択のように続けて下の項目を選ぶ項目は、`onSelect` で `preventDefault()` して開いたままにする
 - 面は `background` に `border-subtle` の枠と `--shadow-floating`。項目のホバーは `surface-muted` の面
 - 長い文字列はメニューの幅に収まるよう折り返し、項目が多いときは高さに上限を置いてメニューの中でスクロールさせる
 - 項目ごとの3点メニューのトリガーには、対象の名前を含むアクセシブルな名前を付ける (「Noto Sans JPのその他の操作」)

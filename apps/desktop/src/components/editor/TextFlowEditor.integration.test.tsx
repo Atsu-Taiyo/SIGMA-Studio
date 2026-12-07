@@ -203,6 +203,47 @@ it("keeps the live body caret at the Yjs anchor through peer edits, local typing
   } finally { session.destroy(); peer.destroy(); }
 });
 
+// The editor skips applying the very content it was created with (it is already there). That
+// shortcut must end once the content has changed: a peer edit — or a restored version — that
+// brings the text back to the opening content otherwise never reaches the screen, and the next
+// keystroke here writes the stale screen over everyone's document.
+it("shows a shared change that brings the text back to what the editor opened with", async () => {
+  const document = createBlankDocument();
+  document.content = [paragraph("p1", "abc")];
+  const peer = new SharedDocument();
+  peer.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+  const session = new RendererDocumentSession(
+    { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(peer.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
+    { update: vi.fn(async () => {}), presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+  );
+  const receivePeerEdit = async (edit: (text: ReturnType<typeof richText>) => void) => {
+    const vector = peer.vector();
+    peer.doc.transact(() => edit(richText(peer.getRichFragment("p1", "children")!)));
+    await act(async () => session.receive({ type: "update", fileId: "file", epoch: 1, update: toBase64(peer.difference(vector)), identity: { actorId: "peer", operationId: crypto.randomUUID(), kind: "manual" } }));
+  };
+  function SharedHarness() {
+    const [blocks, setBlocks] = useState(session.project().content as TextFlowBlock[]);
+    useEffect(() => session.subscribe(() => setBlocks(session.project().content as TextFlowBlock[])), []);
+    return <DocumentSessionContext.Provider value={session}><TextFlowEditor
+      blocks={blocks} selectedId={null} historyRevision={0} onSelect={() => {}} textRunGroupId="shared-return" textRunUnitId="shared-unit" textRunScopeId="document" textRunOrder={0}
+      onChange={(_ids, next) => {
+        const before = session.project();
+        setBlocks(session.change(before, { ...before, content: next }).content as TextFlowBlock[]);
+      }}
+    /></DocumentSessionContext.Provider>;
+  }
+  try {
+    await act(async () => root.render(<SharedHarness />));
+    const input = getTextRunEditors("shared-return")[0].editor;
+    await receivePeerEdit((text) => text.insert(3, "X"));
+    expect(input.state.doc.textContent).toBe("abcX");
+    await receivePeerEdit((text) => text.delete(3, 1));
+    expect(input.state.doc.textContent).toBe("abc");
+    await act(async () => { input.view.focus(); input.commands.setTextSelection(4); input.commands.insertContent("!"); });
+    expect(JSON.stringify(session.project().content)).toContain('"abc!"');
+  } finally { session.destroy(); peer.destroy(); }
+});
+
 it("restores a comment after formatted math at the canonical text offset", async () => {
   const tex = String.raw`\boldsymbol{\mathit{x}}`;
   const from = 1 + tex.length + 2;

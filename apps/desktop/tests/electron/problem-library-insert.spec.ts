@@ -58,6 +58,9 @@ test("a library problem goes into the open material at the chosen place, with it
     await handleSessionPrompts(page);
     await (await app.browserWindow(page)).evaluate(win => win.setContentSize(1400, 900));
     await page.waitForFunction(() => Boolean(window.desktopAPI?.storage && window.desktopAPI?.problems?.library));
+    // Let the app finish opening its first material before writing the open tabs, or its own save can land last.
+    await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
+    await expect(page.locator(".page-flow .ProseMirror").first()).toBeVisible({ timeout: 60_000 });
     await page.evaluate(async () => {
       localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true }));
       await window.desktopAPI!.settings!.setUiLocale!("ja");

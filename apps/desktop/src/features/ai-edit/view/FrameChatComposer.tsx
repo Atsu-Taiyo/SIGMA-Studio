@@ -1,13 +1,21 @@
 "use client";
 
-import { ArrowUp, Check, ChevronDown, Square, X } from "lucide-react";
-import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { ArrowUp, ChevronDown, Square, X } from "lucide-react";
+import { useState, type KeyboardEvent, type RefObject } from "react";
 
 import { renderModelMark, renderProviderMark } from "@/components/branding/provider-logos";
 import { AiChatTextInput } from "@/components/editor/AiChatTextInput";
 import { AiModelButtonLabel } from "@/components/editor/AiModelButtonLabel";
 import { AiModelMenuContents } from "@/components/editor/ai-model-menu-contents";
-import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
+import {
+  Menu,
+  MenuContent,
+  MenuLabel,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "@/components/ui/Menu";
 import type { AiConnectionStateKind } from "@/lib/ai/ai-connection";
 import { AI_PROVIDER_LABELS, type AiProvider } from "@/lib/ai/ai-providers";
 import { useT } from "@/lib/i18n/react";
@@ -59,8 +67,6 @@ export function FrameChatComposer({
   const t = useT("settings");
   const tAi = useT("ai");
   const [menuOpen, setMenuOpen] = useState(false);
-  const [flyout, setFlyout] = useState<"model" | "effort" | null>(null);
-  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const { provider, providerLabel, modelLabel, reasoningEffort, reasoningEffortLabel, reasoningEffortSupported } = selection;
   const effortText = reasoningEffortSupported
     ? tAi("composer.effortWithLabel", { replace: { label: reasoningEffortLabel } })
@@ -111,74 +117,56 @@ export function FrameChatComposer({
       />
       <div className={styles.toolbar}>
         <div className="ai-chat-model-wrap">
-          <button
-            ref={menuButtonRef}
-            type="button"
-            className="ai-chat-model-button"
-            data-testid="custom-frame-ai-model-button"
-            disabled={unavailable}
-            title={tAi("composer.modelButtonTitle", { replace: { provider: providerLabel, model: modelLabel, effort: effortText } })}
-            aria-label={tAi("composer.modelButtonAria", { replace: { provider: providerLabel, model: modelLabel, effort: effortText } })}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => {
-              setMenuOpen((open) => !open);
-              setFlyout(null);
-            }}
-          >
-            {renderModelMark(selection.model, provider, { size: 13 })}
-            <AiModelButtonLabel
-              provider={provider} providerLabel={providerLabel}
-              modelId={selection.model} modelLabel={modelLabel}
-              effortLabel={provider !== "sigma" && reasoningEffortSupported ? reasoningEffortLabel : null} t={tAi}
-            />
-            <ChevronDown size={12} />
-          </button>
-          {menuOpen && (
-            <ToolbarPopover
-              open
-              anchorRef={menuButtonRef}
-              onClose={() => {
-                setMenuOpen(false);
-                setFlyout(null);
-              }}
-              align="left"
-              placement="top"
-              gap={8}
-              zIndex={4900}
+          <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+            <MenuTrigger asChild disabled={unavailable}>
+              <button
+                type="button"
+                className="ai-chat-model-button"
+                data-testid="custom-frame-ai-model-button"
+                title={tAi("composer.modelButtonTitle", { replace: { provider: providerLabel, model: modelLabel, effort: effortText } })}
+                aria-label={tAi("composer.modelButtonAria", { replace: { provider: providerLabel, model: modelLabel, effort: effortText } })}
+              >
+                {renderModelMark(selection.model, provider, { size: 13 })}
+                <AiModelButtonLabel
+                  provider={provider} providerLabel={providerLabel}
+                  modelId={selection.model} modelLabel={modelLabel}
+                  effortLabel={provider !== "sigma" && reasoningEffortSupported ? reasoningEffortLabel : null} t={tAi}
+                />
+                <ChevronDown size={12} />
+              </button>
+            </MenuTrigger>
+            <MenuContent
+              side="top"
+              align="start"
+              sideOffset={8}
               className="ai-chat-model-menu"
-              role="menu"
-              ariaLabel={tAi("composer.providerAndModel")}
-              onMouseLeave={() => setFlyout(null)}
+              aria-label={tAi("composer.providerAndModel")}
             >
-              <div className="ai-chat-menu-title">{tAi("composer.provider")}</div>
-              {PROVIDERS.map((candidate) => {
-                const connected = connections[candidate] === "loggedIn";
-                return (
-                  <button
-                    key={candidate}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={provider === candidate}
-                    disabled={!connected}
-                    title={connected ? AI_PROVIDER_LABELS[candidate] : statusLabel(connections[candidate])}
-                    data-testid={`custom-frame-ai-provider-${candidate}`}
-                    className="ai-chat-model-menu-item"
-                    onClick={() => {
-                      selection.selectProvider(candidate);
-                      setFlyout(null);
-                    }}
-                  >
-                    {renderProviderMark(candidate, { size: 13 })}
-                    <span className="ai-chat-model-submenu-copy">
-                      <span>{AI_PROVIDER_LABELS[candidate]}</span>
-                      {!connected && <small>{statusLabel(connections[candidate])}</small>}
-                    </span>
-                    {provider === candidate && <Check size={13} />}
-                  </button>
-                );
-              })}
-              <div className="ai-chat-menu-divider" />
+              <MenuLabel className="ai-chat-menu-title">{tAi("composer.provider")}</MenuLabel>
+              {/* AI を変えても、続けてモデルを選べるようメニューは開いたまま。 */}
+              <MenuRadioGroup value={provider} onValueChange={(next) => selection.selectProvider(next as AiProvider)}>
+                {PROVIDERS.map((candidate) => {
+                  const connected = connections[candidate] === "loggedIn";
+                  return (
+                    <MenuRadioItem
+                      key={candidate}
+                      value={candidate}
+                      disabled={!connected}
+                      title={connected ? AI_PROVIDER_LABELS[candidate] : statusLabel(connections[candidate])}
+                      data-testid={`custom-frame-ai-provider-${candidate}`}
+                      className="ai-chat-model-menu-item"
+                      onSelect={(event) => event.preventDefault()}
+                    >
+                      {renderProviderMark(candidate, { size: 13 })}
+                      <span className="ai-chat-model-submenu-copy">
+                        <span>{AI_PROVIDER_LABELS[candidate]}</span>
+                        {!connected && <small>{statusLabel(connections[candidate])}</small>}
+                      </span>
+                    </MenuRadioItem>
+                  );
+                })}
+              </MenuRadioGroup>
+              <MenuSeparator className="ai-chat-menu-divider" />
               <AiModelMenuContents
                 t={tAi}
                 provider={provider}
@@ -192,14 +180,11 @@ export function FrameChatComposer({
                 modelOptions={selection.modelOptions}
                 modelCatalogLoading={selection.modelCatalogLoading}
                 modelCatalogError={selection.modelCatalogError}
-                modelFlyout={flyout}
-                setModelFlyout={setFlyout}
-                setModelMenuOpen={setMenuOpen}
                 onSelectEffort={selection.selectEffort}
                 onSelectModel={selection.selectModel}
               />
-            </ToolbarPopover>
-          )}
+            </MenuContent>
+          </Menu>
         </div>
         {running ? (
           <button
