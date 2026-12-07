@@ -1,14 +1,15 @@
 // デザインの決まり (DESIGN.md) の検査で、すでにある違反を記録した apps/desktop/eslint-suppressions.json を扱う。
 //
-//   node scripts/design-baseline.mjs check --base <ref>   記録が base より増えていないかを確かめ、新しく足した例外を一覧にする (CI)
+//   node scripts/design-baseline.mjs check --base <ref>   記録が base より増えていないかを確かめ、例外で新しく止めた違反を一覧にする (CI)
 //   node scripts/design-baseline.mjs inventory            画面ごとの違反の一覧を Markdown で出す
 //
 // ESLint の bulk suppressions は、記録より違反が増えたファイルだけを落とし、直して減ったのに記録が残ると落ちる。
 // ただし `eslint --suppress-all` を打てば、新しい違反も記録に足せてしまう。ここではその足し算を止める。
 // また記録は件数だけなので、古い違反を1件直して別の違反を1件足しても lint は通る。check は変えたファイルの違反を
 // 記録を当てる前の診断で1件ずつ base と比べ、足した違反と書き換えた違反も止める。
-// 例外 (`eslint-disable-next-line design-system/… -- 理由`) は、理由の文の良し悪しを機械では判定しない。check は base から足した
-// 例外をファイル・行・規則・理由の一覧にしてログとジョブのまとめ (GITHUB_STEP_SUMMARY) に出し、理由は PR のレビューで人が読む。
+// 例外 (`eslint-disable-next-line design-system/… -- 理由`) は、理由の文の良し悪しを機械では判定しない。check は、ESLint が例外で
+// 止めた違反を base と比べ、この変更で新しく止めた違反をファイル・行・規則・理由の一覧にしてログとジョブのまとめ
+// (GITHUB_STEP_SUMMARY) に出す。理由は PR のレビューで人が読む。
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -99,6 +100,43 @@ export function lineMapping(baseText, headText) {
 
 const isDesignRule = (message) => typeof message.ruleId === "string" && message.ruleId.startsWith(RULE_PREFIX);
 
+/** 変えたファイルごとの行の対応 (lineMapping) を1度だけ作る。新しいファイルはどの行も base に無い。 */
+const mappings = new WeakMap();
+function mappingOf(change) {
+  if (!mappings.has(change)) mappings.set(change, change.baseText === undefined ? () => undefined : lineMapping(change.baseText, change.headText));
+  return mappings.get(change);
+}
+
+/**
+ * head の診断のうち、base の同じ場所に同じものが無いものを返す。
+ * 範囲がすべて変えていない行にあり、base の同じ場所に同じ規則・同じ文 (と extra が返す同じ値) の診断があるものだけを、
+ * 前からあったものとみなす。範囲のどこかを足したり書き換えたりしたものは新しいものとして返す。
+ */
+function newMessages(headMessages, baseMessages, toBase, extra = () => "") {
+  const key = (message, line) =>
+    [message.ruleId, line, message.column, line + ((message.endLine ?? message.line) - message.line), message.endColumn, message.message, extra(message)].join("\u0000");
+  const remaining = new Map();
+  for (const message of baseMessages) {
+    const id = key(message, message.line);
+    remaining.set(id, (remaining.get(id) ?? 0) + 1);
+  }
+  return headMessages.filter((message) => {
+    const endLine = message.endLine ?? message.line;
+    const start = toBase(message.line);
+    let unchanged = start !== undefined;
+    for (let line = message.line + 1; unchanged && line <= endLine; line += 1) unchanged = toBase(line) === start + (line - message.line);
+    const id = unchanged ? key(message, start) : undefined;
+    if (id === undefined || (remaining.get(id) ?? 0) === 0) return true;
+    remaining.set(id, remaining.get(id) - 1);
+    return false;
+  });
+}
+
+/**
+ * @typedef {{ruleId: string | null, line: number, column: number, endLine?: number, endColumn?: number, message: string, suppressions?: Array<{kind: string, justification?: string}>}} LintMessage
+ * @typedef {(text: string, file: string) => Promise<{messages: LintMessage[], suppressedMessages: LintMessage[]}>} Lint
+ */
+
 /**
  * 変えたファイルの違反を、記録 (eslint-suppressions.json) を当てる前の診断で1件ずつ base と突き合わせ、
  * 足した違反と書き換えた違反を返す。
@@ -110,32 +148,17 @@ const isDesignRule = (message) => typeof message.ruleId === "string" && message.
  *
  * @param {object} options
  * @param {Array<{file: string, baseText?: string, headText: string}>} options.changes file は head での apps/desktop からの相対パス。新しいファイルは baseText なし
- * @param {(text: string, file: string) => Promise<Array<{ruleId: string | null, line: number, column: number, endLine?: number, endColumn?: number, message: string}>>} options.lint
+ * @param {Lint} options.lint
  * @returns {Promise<Array<{file: string, line: number, column: number, rule: string, message: string}>>}
  */
 export async function findAddedViolations({ changes, lint }) {
   const added = [];
-  for (const { file, baseText, headText } of changes) {
-    const headMessages = (await lint(headText, file)).filter(isDesignRule);
-    if (headMessages.length === 0) continue;
-    const baseMessages = baseText === undefined ? [] : (await lint(baseText, file)).filter(isDesignRule);
-    const toBase = baseText === undefined ? () => undefined : lineMapping(baseText, headText);
-    const key = (rule, line, column, endLine, endColumn, message) => [rule, line, column, endLine, endColumn, message].join("\u0000");
-    const remaining = new Map();
-    for (const message of baseMessages) {
-      const id = key(message.ruleId, message.line, message.column, message.endLine ?? message.line, message.endColumn, message.message);
-      remaining.set(id, (remaining.get(id) ?? 0) + 1);
-    }
-    for (const message of headMessages) {
-      const endLine = message.endLine ?? message.line;
-      const start = toBase(message.line);
-      let unchanged = start !== undefined;
-      for (let line = message.line + 1; unchanged && line <= endLine; line += 1) unchanged = toBase(line) === start + (line - message.line);
-      const id = unchanged ? key(message.ruleId, start, message.column, start + (endLine - message.line), message.endColumn, message.message) : undefined;
-      if (id !== undefined && (remaining.get(id) ?? 0) > 0) {
-        remaining.set(id, remaining.get(id) - 1);
-        continue;
-      }
+  for (const change of changes) {
+    const { file, baseText, headText } = change;
+    const head = (await lint(headText, file)).messages.filter(isDesignRule);
+    if (head.length === 0) continue;
+    const base = baseText === undefined ? [] : (await lint(baseText, file)).messages.filter(isDesignRule);
+    for (const message of newMessages(head, base, mappingOf(change))) {
       added.push({ file, line: message.line, column: message.column, rule: message.ruleId, message: message.message });
     }
   }
@@ -146,25 +169,37 @@ export async function findAddedViolations({ changes, lint }) {
 // Exceptions added in the change
 // ---------------------------------------------------------------------------
 
+/** 例外のコメント (eslint-disable-*) で止めた違反か。記録 (bulk suppressions) で止めたものは含めない。 */
+const isStoppedByException = (message) => isDesignRule(message) && (message.suppressions ?? []).some(({ kind }) => kind === "directive");
+/** 違反を止めた例外の理由 (`--` の後ろ)。 */
+const reasonOf = (message) =>
+  (message.suppressions ?? [])
+    .filter(({ kind }) => kind === "directive")
+    .map(({ justification }) => justification?.trim() ?? "")
+    .join(" / ");
+
 /**
- * 変えたファイルにある design-system の例外のうち、base から足したものと書き換えたものを返す。
- * 例外のコメントの行 (複数行のコメントはそのどれか) が、足した行か書き換えた行なら新しい例外とみなす。
+ * この変更で新しく例外に止められた design-system の違反を返す。
+ *
+ * コメントの文字ではなく、ESLint が実際に止めた違反 (lint の結果の suppressedMessages) を base と head で比べる。
+ * base の中身も head の設定で検査し、base で同じ場所の同じ違反が同じ理由の例外に止められていなければ、新しい例外として返す。
+ * コメントの文字が base と同じでも、ブロックコメントを外したなどで head で初めて効いた例外は一覧に出る。
+ * 理由だけを書き換えた例外も、止めた違反と理由の組が base に無いので一覧に出る。
  *
  * @param {object} options
  * @param {Array<{file: string, baseText?: string, headText: string}>} options.changes
- * @param {(text: string, file: string) => Promise<Array<{line: number, endLine: number, rules: string[], reason: string}>>} options.listExceptions
- * @returns {Promise<Array<{file: string, line: number, rules: string[], reason: string}>>}
+ * @param {Lint} options.lint
+ * @returns {Promise<Array<{file: string, line: number, column: number, rule: string, reason: string}>>} line は止めた違反の行
  */
-export async function findAddedExceptions({ changes, listExceptions }) {
+export async function findAddedExceptions({ changes, lint }) {
   const added = [];
-  for (const { file, baseText, headText } of changes) {
-    const exceptions = await listExceptions(headText, file);
-    if (exceptions.length === 0) continue;
-    const toBase = baseText === undefined ? () => undefined : lineMapping(baseText, headText);
-    for (const { line, endLine, rules, reason } of exceptions) {
-      let unchanged = true;
-      for (let current = line; unchanged && current <= endLine; current += 1) unchanged = toBase(current) !== undefined;
-      if (!unchanged) added.push({ file, line, rules, reason });
+  for (const change of changes) {
+    const { file, baseText, headText } = change;
+    const head = (await lint(headText, file)).suppressedMessages.filter(isStoppedByException);
+    if (head.length === 0) continue;
+    const base = baseText === undefined ? [] : (await lint(baseText, file)).suppressedMessages.filter(isStoppedByException);
+    for (const message of newMessages(head, base, mappingOf(change), reasonOf)) {
+      added.push({ file, line: message.line, column: message.column, rule: message.ruleId, reason: reasonOf(message) });
     }
   }
   return added;
@@ -172,7 +207,7 @@ export async function findAddedExceptions({ changes, listExceptions }) {
 
 /**
  * 新しく足した例外の一覧を Markdown にする (ジョブのまとめに出す)。
- * @param {Array<{file: string, line: number, rules: string[], reason: string}>} exceptions
+ * @param {Array<{file: string, line: number, rule: string, reason: string}>} exceptions
  * @param {string} baseRef
  */
 export function addedExceptionsMarkdown(exceptions, baseRef) {
@@ -182,18 +217,18 @@ export function addedExceptionsMarkdown(exceptions, baseRef) {
   return [
     `${heading} (${exceptions.length} 件)`,
     "",
-    "理由が例外にあたるかは PR のレビューで確かめる (DESIGN.md > Checks > 例外)。",
+    "例外のコメントで新しく止めた違反の一覧 (行は止めた違反の行)。理由が例外にあたるかは PR のレビューで確かめる (DESIGN.md > Checks > 例外)。",
     "",
     "| ファイル | 行 | 規則 | 理由 |",
     "| --- | --- | --- | --- |",
-    ...exceptions.map(({ file, line, rules, reason }) => `| ${cell(`${DESKTOP}/${file}`)} | ${line} | ${rules.map(cell).join(", ")} | ${cell(reason) || "(理由なし)"} |`),
+    ...exceptions.map(({ file, line, rule, reason }) => `| ${cell(`${DESKTOP}/${file}`)} | ${line} | ${cell(rule)} | ${cell(reason) || "(理由なし)"} |`),
     "",
   ].join("\n");
 }
 
 /**
  * 新しく足した例外の一覧を、ログとジョブのまとめ (GITHUB_STEP_SUMMARY があるとき) に出す。失敗にはしない。
- * @param {Array<{file: string, line: number, rules: string[], reason: string}>} exceptions
+ * @param {Array<{file: string, line: number, rule: string, reason: string}>} exceptions
  * @param {string} baseRef
  * @param {{log?: (line: string) => void, summaryPath?: string}} [options]
  */
@@ -202,7 +237,7 @@ export function reportAddedExceptions(exceptions, baseRef, { log = console.log, 
     log(`${baseRef} から足したデザインの例外はありません。`);
   } else {
     log(`${baseRef} から足したデザインの例外 (${exceptions.length} 件。理由は PR のレビューで確かめる):`);
-    for (const { file, line, rules, reason } of exceptions) log(`  ${DESKTOP}/${file}:${line}  ${rules.join(", ")}  -- ${reason || "(理由なし)"}`);
+    for (const { file, line, rule, reason } of exceptions) log(`  ${DESKTOP}/${file}:${line}  ${rule}  -- ${reason || "(理由なし)"}`);
   }
   if (summaryPath) appendFileSync(summaryPath, `${addedExceptionsMarkdown(exceptions, baseRef)}\n`);
 }
@@ -391,50 +426,26 @@ export async function desktopESLint() {
   return (await import(pathToFileURL(createRequire(path.join(desktop, "package.json")).resolve("eslint")).href)).ESLint;
 }
 
-/** apps/desktop の ESLint で、記録を当てずに1ファイルずつ検査する関数。file は apps/desktop からの相対パス。 */
+/**
+ * apps/desktop の ESLint で、記録を当てずに1ファイルずつ検査する関数。file は apps/desktop からの相対パス。
+ * 結果の messages は記録を当てる前の違反、suppressedMessages は例外のコメントで止めた違反。同じ中身は1度だけ検査する。
+ * 検査の対象外のファイル (eslint.config.mjs の ignores) はどちらも空。
+ * @returns {Promise<Lint>}
+ */
 export async function desktopLint() {
   const desktop = path.join(root, DESKTOP);
   const ESLint = await desktopESLint();
   const eslint = new ESLint({ cwd: desktop, warnIgnored: false });
-  return async (text, file) => (await eslint.lintText(text, { filePath: path.join(desktop, file) }))[0]?.messages ?? [];
-}
-
-/**
- * apps/desktop の ESLint で、ファイルにある design-system の例外のコメントを読む関数。file は apps/desktop からの相対パス。
- * コメントは ESLint と同じ読み方 (getDisableDirectives と規則名の parseListConfig) で探すので、lint が例外として扱うものと食い違わない。
- * 検査の対象外のファイル (eslint.config.mjs の ignores) は空を返す。
- */
-export async function desktopExceptions() {
-  const desktop = path.join(root, DESKTOP);
-  const ESLint = await desktopESLint();
-  const { directiveRuleIds } = await import(pathToFileURL(path.join(root, PLUGIN)).href);
-  let found = [];
-  const listExceptions = {
-    meta: { type: "suggestion", languages: ["js/js", "css/css"], schema: [] },
-    create(context) {
-      const { sourceCode } = context;
-      return {
-        [sourceCode.ast.type === "StyleSheet" ? "StyleSheet" : "Program"]() {
-          for (const directive of sourceCode.getDisableDirectives?.().directives ?? []) {
-            if (directive.type === "enable") continue;
-            const rules = directiveRuleIds(directive).filter((rule) => rule.startsWith(RULE_PREFIX));
-            if (rules.length === 0) continue;
-            const { start, end } = directive.node.loc;
-            found.push({ line: start.line, endLine: end.line, rules, reason: directive.justification?.trim() ?? "" });
-          }
-        },
-      };
-    },
-  };
-  const eslint = new ESLint({
-    cwd: desktop,
-    warnIgnored: false,
-    overrideConfig: [{ plugins: { "design-baseline": { rules: { "list-exceptions": listExceptions } } }, rules: { "design-baseline/list-exceptions": "warn" } }],
-  });
-  return async (text, file) => {
-    found = [];
-    await eslint.lintText(text, { filePath: path.join(desktop, file) });
-    return found;
+  const results = new Map();
+  return (text, file) => {
+    const key = `${file}\u0000${text}`;
+    if (!results.has(key)) {
+      results.set(
+        key,
+        eslint.lintText(text, { filePath: path.join(desktop, file) }).then(([result]) => ({ messages: result?.messages ?? [], suppressedMessages: result?.suppressedMessages ?? [] })),
+      );
+    }
+    return results.get(key);
   };
 }
 
@@ -459,9 +470,10 @@ async function check(baseRef) {
   const newRules = new Set([...currentRules].filter((rule) => !baseRules.has(rule)));
   const { increases, foreign } = compareBaselines({ base, head, renames: renamesSince(baseRef), newRules });
   const changes = changesSince(baseRef);
-  const added = await findAddedViolations({ changes, lint: await desktopLint() });
-  // 新しく足した例外は落とさずに一覧にする。理由が例外にあたるかは PR のレビューで人が読む。
-  reportAddedExceptions(await findAddedExceptions({ changes, listExceptions: await desktopExceptions() }), baseRef);
+  const lint = await desktopLint();
+  const added = await findAddedViolations({ changes, lint });
+  // 例外で新しく止めた違反は落とさずに一覧にする。理由が例外にあたるかは PR のレビューで人が読む。
+  reportAddedExceptions(await findAddedExceptions({ changes, lint }), baseRef);
 
   if (newRules.size > 0) console.log(`この変更で足した規則 (記録が増えてよい): ${[...newRules].join(", ")}`);
   let failed = false;

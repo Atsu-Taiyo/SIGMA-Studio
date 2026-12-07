@@ -459,7 +459,7 @@ UIの文字は小さく、12px と 11px と 13px でほとんどを占める。�
 - `box-shadow` は `none` と `--shadow-*` だけを使う (`design-system/shadow-token`)
 - カードやタイルに影や持ち上がりを付けない。カードの中にカードを入れない
 - 編集結果をその場で見せるための面 (グラフの設定パネル、色のパレット) は、背面を暗くしない
-- 重なりの順は `--z-modal` (5000)・`--z-modal-nested` (5100)・`--z-tooltip` (5200) で決め、画面ごとに `z-index` を上書きしない。部品の中で兄弟どうしの前後を決める `0`〜`10` だけは直書きでよい (`design-system/z-index-token`)
+- 重なりの順は `--z-modal` (5000)・`--z-modal-nested` (5100)・`--z-tooltip` (5200) で決め、画面ごとに `z-index` を上書きしない。部品の中で兄弟どうしの前後を決める `-1`〜`10` だけは直書きでよい (`design-system/z-index-token`)
 - 教材一覧の「新規」ボタンだけは常に小さな影を持つ。画面でいちばん大事な操作を示すための例外
 - 画面ごとに書かれた影が残っているが、新しく書くときは `--shadow-floating` を使う
 
@@ -737,12 +737,12 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 
 | 規則 | 止めるもの | 代わりに使うもの |
 | --- | --- | --- |
-| `color-token` | 16進・`rgb()`・`hsl()`・色名 (`white` など) の直書き。`var()` の代替値やカスタムプロパティの値も含む | `var(--text-primary)` などの色のトークン |
-| `spacing-token` | `margin`・`padding`・`gap` に `3px` 以上や `em` の長さを直書きすること | `var(--space-*)`、`Stack`・`Inline`・`Inset` |
-| `radius-token` | 角丸の直書き (`50%`・`999px` を含む)。トークンから求めてよいのは、入れ子の角丸を外側に合わせる `calc(var(--radius-control) - 2px)` (2px まで) と `calc(var(--radius-control) - var(--space-xs))` の形だけ | `var(--radius-*)` |
-| `font-size-scale` | 段階の外の文字の大きさ。`font` の一括指定 (`font: 15px system-ui`) の中の大きさも見る | 10・11・12・13・14px、見出しの 16・18・20・22px |
+| `color-token` | 16進・`rgb()` などの色の関数・色名 (`white` など)・システムカラー (`Canvas` など) の直書きと、色を取るプロパティで下の「許す形」に無い関数。`var()` の代替値やカスタムプロパティの値も含む | `var(--text-primary)` などの色のトークン |
+| `spacing-token` | `margin`・`padding`・`gap` で、下の「許す形」に無い値 (`3px` 以上や `em` の長さ、トークンを2倍・半分にする `calc()` など) | `var(--space-*)`、`Stack`・`Inline`・`Inset` |
+| `radius-token` | 角丸で、下の「許す形」に無い値 (`50%`・`999px`、トークンに掛けたり足したりする `calc()` など) | `var(--radius-*)` |
+| `font-size-scale` | 段階の外の文字の大きさと、`calc()`・`round()` などの関数。`font` の一括指定 (`font: 15px system-ui`) は仕様の並びで読み、大きさの位置を見る | 10・11・12・13・14px、見出しの 16・18・20・22px |
 | `shadow-token` | 影の直書き | `var(--shadow-floating)`・`var(--shadow-focus-ring)` |
-| `z-index-token` | `11` 以上の `z-index` の直書き。層のトークンから求めてよいのは、すぐ上下に置く `calc(var(--z-modal) + 1)` (0〜10 ずらす) の形だけ | `var(--z-modal)`・`var(--z-modal-nested)`・`var(--z-tooltip)` |
+| `z-index-token` | `11` 以上の `z-index` の直書きと、下の「許す形」に無い式 (`calc(9 + 9)` など) | `var(--z-modal)`・`var(--z-modal-nested)`・`var(--z-tooltip)` |
 | `no-os-picker` | `<select>`、`<input type="color">`、日付・時刻の入力 | `Select`、`ColorPalette` |
 | `use-modal-frame` | `aria-modal`・`role="alertdialog"`・`<dialog>` で自作したダイアログ | `ModalFrame` |
 | `use-menu` | `role="menu"` で自作したメニュー | `Menu` |
@@ -752,12 +752,34 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | `explained-exception` | 理由のない例外、仮の言葉 (`TODO` など) だけの理由、ファイルや範囲ごとの例外、規則名の無い `eslint-disable`、規則の設定を書き換えるコメント | 下の「例外」。理由の中身は PR のレビューで見る |
 
 - 値の規則は CSS (`src/**/*.css`) と JSX の `style={{…}}` の両方に掛かる。教材の紙面のスタイル (`document-surface.css`) と、教材を紙面に描くコード (`features/rendering/`・`components/print/paged-render/`) は教材の中身なので掛けない
-- 値は CSS の構文として読み、CSS と `style={{…}}` に同じ検査をかける。`var()` の代替値も、入れ子の代替値も同じ検査にかける (`padding: var(--space-panel, 13px)` は落ちる)。トークンが無いときに出る値も直書きの値だから
+- 値は CSS の構文として読み (css-tree の木)、CSS と `style={{…}}` に同じ検査をかける。どの値を通すかは下の「許す形」の一覧で決める
 - 名前は、ブラウザと同じくエスケープを解いてから比べる (`col\or` は `color`、`\72 ed` は `red`)。プロパティ名は `-webkit-` などの接頭辞も外す
 - 強制カラーモードの色の例外は、`@media` の条件を読み、どの場合も `forced-colors: active` を満たすときだけ。`forced-colors: none`、`not` で打ち消した条件、`or` や `,` で別の条件と並べたもの、条件の中のコメントは例外にならない
 - `style={{…}}` で見るのは、そこに直接書いた文字列と数値の値だけ (`as const` などの型の注釈は外して読む)。変数や関数で組み立てた値と、`style={styles}` のように外で作ったオブジェクトはまだ見ない ([#579](https://github.com/Atsu-Taiyo/SIGMA-Studio/issues/579))
 - トークンの値を書いてよいのは `controls.css` と `palette.css` の `:root` だけ
 - 部品の規則 (`use-*`) は、共通部品そのもの (`components/ui/`) には掛けない
+
+### 許す形
+
+値の規則は、値が次の一覧の形に丸ごと合うときだけ通す。どの形にも合わない値は違反になる。値まるごとが `inherit` などの CSS 全体のキーワードなら、どの規則も通す。
+
+| 規則 | 値の分け方 | 許す形 |
+| --- | --- | --- |
+| `spacing-token` | 成分ごと (`padding: 0 var(--space-md)` は `0` と `var(--space-md)`) | `var(--…)`、`0`、`auto`、`normal`、`-2px〜2px` (境界線と光学補正)、`%・fr・vw・vh` などレイアウトに相対的な長さ、`calc(<項> + <項> - <項> …)` |
+| `radius-token` | 成分ごと (`/` で横と縦を分けてよい) | `var(--…)`、`0`、`calc(var(--…) - Npx)` (N は 0〜2)、`calc(var(--…) - var(--…))` (どちらも入れ子の角丸を外側に合わせる形) |
+| `font-size-scale` | 値まるごと。`font` の一括指定は大きさの位置だけ | `var(--…)`、`<段階>px` (10・11・12・13・14・16・18・20・22)、`1em`・`100%` (親と同じ) |
+| `shadow-token` | カンマで区切った1つずつ | `none`、`var(--shadow-…)` |
+| `z-index-token` | 値まるごと | `auto`、`-1〜10` (部品の中の前後)、`var(--…)`、`calc(var(--…) ± n)` (層のすぐ上下。n は 0〜10) |
+| `color-token` | 値の中のどこでも | 色の位置には `var(--…)`・`transparent`・`currentColor`・`color-mix(in <色空間>, <色> <割合>, <色>)` (混ぜる色も同じ一覧で見る) だけを置く |
+
+- 余白の `calc()` の項は、`var(--…)`、`-2px〜2px`、トークンを負にする `var(--…) * -1`・`-1 * var(--…)`、木の字下げの `<深さ> * var(--…)` だけ。深さは `var(--…)` か `(var(--…) + n)` で、n と深さの代替値は 0〜10 の整数
+- 一覧に無い関数 (`calc()`・`min()`・`max()`・`clamp()`・`round()` など)、数の定数 (`pi`・`e`)、掛け算・割り算は、ひな形に書いたもの以外はすべて違反になる。トークンだけでできていても同じ (`calc(var(--space-md) * 2)`、`calc(var(--radius-control) * pi)`、`calc(9 + 9)` は落ちる)
+- `var()` の代替値は、その `var()` が置かれた位置の一覧で見る (`padding: var(--space-panel, 13px)` の `13px` は余白の一覧に無いので落ちる)。トークンが無いときに出る値も直書きの値だから
+- `font` の一括指定は、CSS Fonts 4 の並び (`[style・variant・weight・width] <size> [/ <line-height>] <family>`) どおりに読み、大きさの位置の値だけを `font-size-scale` の一覧で見る。`/` の後ろ (line-height) は文字の大きさとして見ない。`var()` はその位置の役割で見る (後ろに大きさが続けば前置き、続かなければ大きさ)。`caption` などのシステムフォントは大きさを持たない
+- 色は値の中の位置を決めずに見る。16進・色の関数 (`rgb()`・`oklch()`・`light-dark()` など)・色のキーワード (色名・システムカラー) は、どのプロパティのどこにあっても違反 (色名とシステムカラーは、色を取るプロパティとカスタムプロパティの中で見る)。強制カラーモードの `@media` の中と、`controls.css`・`palette.css` の `:root` のトークン定義だけは例外
+- 色を取るプロパティ (`color`・`background`・`border`・`box-shadow`・`filter` など) で使える関数は、`var()`・`color-mix()`・`linear-gradient()`・`radial-gradient()`・`conic-gradient()`・`repeating-linear-gradient()`・`repeating-radial-gradient()`・`repeating-conic-gradient()`・`calc()`・`min()`・`max()`・`clamp()`・`blur()`・`brightness()`・`contrast()`・`drop-shadow()`・`grayscale()`・`hue-rotate()`・`invert()`・`opacity()`・`saturate()`・`sepia()` だけ。中の色も同じ一覧で見る
+- 色のキーワードと色の関数、`font` の一括指定のキーワードは、手で並べずに css-tree の文法データ (`<named-color>`・`<system-color>`・`<deprecated-system-color>`・`<color>`・`font` の各プロパティ) から取る
+- この一覧は `apps/desktop/eslint/design-system.mjs` の `VALUE_FORMS` (色を取るプロパティの関数は `COLOR_PROPERTY_FUNCTIONS`) と同じもので、検査はそこから読む。テストが、この表に同じ形が載っていることと、形ごとの例が通ることを確かめる。形を足すときは両方を直し、レビューで足す理由を書く
 
 ### 記録済みの違反
 
@@ -792,7 +814,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 - こうしたコメントは例外を確かめる検査ごと止めてしまうので、`pnpm lint` の後半 (`apps/desktop/eslint/inline-config-guard.mjs`) が同じファイルを、コメントを読まない設定と読む設定で2回検査して突き合わせる。コメントを読まないと出る違反は、コメントを読んでも報告されるか、1行ずつ理由つきの例外1つに1件だけ止められていなければ落ちる
 - 理由には、この文書のどの例外にあたるか (色を選ぶ面、教材の中身、AIプロバイダのロゴなど)、またはなぜトークンや共通部品で表せないかを書く。直すのを先送りしたいときは、例外にせず直す
 - 機械で確かめるのは「理由が空でない」「理由が `TODO`・`FIXME`・`あとで`・`暫定` のような仮の言葉だけではない」「例外1つで違反1件」まで。仮の言葉だけかは、URL・チケット番号 (`#123`・`ABC-123`)・規則名・数字・記号を除いて見るので、`TODO (#123)` も落ちる
-- 理由の文が例外にあたるかは、機械では判定しない (言い回しを変えればいくらでも抜けるため)。CI の「Keep the recorded design violations from growing」(`pnpm design:check`) が、その PR で足した例外と理由を書き換えた例外を「ファイル・行・規則・理由」の一覧にして、ジョブのまとめとログに出す (一覧に出ても落ちない)。PR のレビューで人と Reviewer がこの一覧を読み、「後ほど対応します」のような先送りや、トークン・共通部品で表せるものは差し戻す
+- 理由の文が例外にあたるかは、機械では判定しない (言い回しを変えればいくらでも抜けるため)。CI の「Keep the recorded design violations from growing」(`pnpm design:check`) が、ESLint が例外のコメントで実際に止めた違反を base と比べ、その PR で新しく止めた違反を「ファイル・行・規則・理由」の一覧にして、ジョブのまとめとログに出す (一覧に出ても落ちない)。コメントの文字ではなく止めた違反で比べるので、足した例外・理由を書き換えた例外に加えて、ブロックコメントを外して初めて効いた例外や、前からある例外の下の行を書き換えて止めさせた別の違反も一覧に出る。PR のレビューで人と Reviewer がこの一覧を読み、「後ほど対応します」のような先送りや、トークン・共通部品で表せるものは差し戻す
 - ファイルまるごとが決まりの外にあるとき (教材の紙面のスタイルなど) は、`apps/desktop/eslint.config.mjs` の `ignores` に理由のコメントと一緒に足す
 - 同じ理由の例外が3か所を超えたら、トークンか共通部品が足りていない。止める代わりに `controls.css` / `palette.css` にトークンを、`components/ui/` に部品を足し、この文書の表を更新する
 - 使われなくなった例外は lint が見つける (使われていない `eslint-disable` は警告になり、`--max-warnings=0` で落ちる)
