@@ -267,6 +267,10 @@ describe("text-flow block synchronization", () => {
     // マウント時の内容を「まだ有効」と偽り続けないための呼び出し規約: 一度差し替えたら
     // マウントキーは null になり、同じ内容へ戻ってきた外部更新はきちんと流し込まれる。
     expect(shouldSyncExternalTextFlowContent(null, null, mounted)).toBe(true);
+    // 差し替えたあとは、呼び出し側がマウントキーを残していても見ない。マウント時と同じ内容へ
+    // 戻った変更 (共同編集者が打った字を消した・版を戻した) を取り違えず流し込む。
+    expect(shouldSyncExternalTextFlowContent(external, mounted, mounted)).toBe(true);
+    expect(shouldSyncExternalTextFlowContent(external, mounted, external)).toBe(false);
   });
 });
 
