@@ -1,9 +1,10 @@
 import css from "@eslint/css";
 import { ESLint, RuleTester } from "eslint";
 import nextTypescript from "eslint-config-next/typescript";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import designSystem from "./design-system.mjs";
+import designSystem, { COLOR_PROPERTY_FUNCTIONS, VALUE_FORMS } from "./design-system.mjs";
 import { findInlineConfigBypasses } from "./inline-config-guard.mjs";
 
 const { rules } = designSystem;
@@ -47,6 +48,11 @@ describe("design-system/color-token", () => {
       "@media screen and (forced-colors) and (min-width: 1px) { a { color: white; } }",
       "@media (forced-colors: active) and ((hover) or (not (pointer: fine))) { a { color: white; } }",
       "@media (forced-colors: active), print and (forced-colors: active) { a { color: white; } }",
+      // 色を取るプロパティで使ってよい関数 (COLOR_PROPERTY_FUNCTIONS)。中の色も同じ一覧で見る。
+      "a { filter: grayscale(1) blur(2px); }",
+      "a { border-width: max(1px, 0.5px); }",
+      "a { transition: background-color 120ms ease; }",
+      ".x { --ease: cubic-bezier(0.2, 0, 0, 1); }",
     ],
     invalid: [
       { code: "a { color: #111; }", errors: [value] },
@@ -73,6 +79,14 @@ describe("design-system/color-token", () => {
       { code: "a { color: rg\\62 (0 0 0); }", errors: [value] },
       { code: ".x { --ink: \\72 ed; }", errors: [value] },
       { code: "a { color: var(--ink, var(--ink-2, \\72 ed)); }", errors: [value] },
+      // 許す形の一覧に無い色の書き方。システムカラー・色の関数・一覧に無い関数は、強制カラーモードの外では違反。
+      { code: "a { color: CanvasText; }", errors: [value] },
+      { code: "a { background: buttonface; }", errors: [value] },
+      { code: ".x { --chip: Canvas; }", errors: [value] },
+      { code: "a { color: light-dark(var(--ink), var(--ink-dark)); }", errors: [value] },
+      { code: "a { color: device-cmyk(0 0 0 1); }", errors: [value] },
+      { code: "a { color: contrast-color(var(--surface)); }", errors: [value] },
+      { code: "a { border-color: attr(data-color); }", errors: [value] },
     ],
   });
 
@@ -124,6 +138,15 @@ describe("design-system/spacing-token", () => {
       { code: "a { gap: var(--space-a, var(--space-b, 6px)); }", errors: [value] },
       { code: "a { margin: calc(var(--space-md, 0.5em) * -1); }", errors: [value] },
       { code: "a { paddin\\g: 13px; }", errors: [value] },
+      // 許す形 (DESIGN.md > Checks) に無い関数・掛け算・割り算・数の定数は、トークンだけでできていても違反。
+      { code: "a { padding: calc(var(--space-md) * 2); }", errors: [value] },
+      { code: "a { padding: calc(var(--space-md) / 2); }", errors: [value] },
+      { code: "a { margin: calc(var(--space-md) * pi); }", errors: [value] },
+      { code: "a { gap: max(var(--space-sm), var(--space-md)); }", errors: [value] },
+      { code: "a { gap: clamp(var(--space-sm), 2vw, var(--space-lg)); }", errors: [value] },
+      { code: "a { padding-left: calc((var(--depth) + 11) * var(--space-lg)); }", errors: [value] },
+      { code: "a { padding-left: calc(var(--depth, 20) * var(--space-lg)); }", errors: [value] },
+      { code: "a { padding-top: calc(max(0px, calc(var(--offset, 0px) * 2))); }", errors: [value] },
     ],
   });
 
@@ -147,6 +170,7 @@ describe("design-system/radius-token", () => {
       "a { border-radius: calc(var(--radius-control) - 2px); }",
       "a { border-radius: calc(var(--radius-control) - var(--space-xs)); }",
       "a { border-top-left-radius: var(--radius-tool-sm); }",
+      "a { border-radius: var(--radius-panel) / var(--radius-control); }",
     ],
     invalid: [
       { code: "a { border-radius: 999px; }", errors: [value] },
@@ -161,6 +185,13 @@ describe("design-system/radius-token", () => {
       { code: "a { border-radius: max(var(--radius-control), 48px); }", errors: [value] },
       { code: "a { border-radius: calc(var(--radius-control) - 6px); }", errors: [value] },
       { code: "a { border-radius: calc(var(--radius-control) * 2); }", errors: [value] },
+      // 許すのは calc(var(--…) - Npx) (N は 0〜2) と calc(var(--…) - var(--…)) だけ。関数・数の定数・掛け算・割り算・足し算は違反。
+      { code: "a { border-radius: calc(var(--radius-control) * pi); }", errors: [value] },
+      { code: "a { border-radius: calc(var(--radius-control) / e); }", errors: [value] },
+      { code: "a { border-radius: calc(var(--radius-control) + 2px); }", errors: [value] },
+      { code: "a { border-radius: calc(var(--radius-control) - -2px); }", errors: [value] },
+      { code: "a { border-radius: round(up, var(--radius-control), 8px); }", errors: [value] },
+      { code: "a { border-radius: min(var(--radius-control), var(--radius-panel)); }", errors: [value] },
     ],
   });
 
@@ -190,6 +221,13 @@ describe("design-system/font-size-scale", () => {
       "a { font: inherit; }",
       "a { font: caption; }",
       { code: "a { font-size: 15px; }", options: [{ scale: [15] }] },
+      // font の一括指定は CSS Fonts 4 の並びで読む。/ の後ろ (line-height) は文字の大きさではなく、var() の代替値はその var() の位置の役割で見る。
+      "a { font: 13px/var(--missing-line, 1.5em) system-ui; }",
+      "a { font: 13px/1.7 var(--font-mono, monospace); }",
+      "a { font: var(--font-weight-strong) 13px system-ui; }",
+      "a { font: 600 var(--ui-font-size) var(--font-ui, system-ui); }",
+      "a { font: italic small-caps bold condensed 16px/2 cursive; }",
+      "a { font: -apple-system-body; }",
     ],
     invalid: [
       { code: "a { font-size: 11.5px; }", errors: [value] },
@@ -204,6 +242,12 @@ describe("design-system/font-size-scale", () => {
       { code: "a { font: italic bold 15px/1.4 system-ui; }", errors: [value] },
       { code: "a { font: normal 0.75em/1 sans-serif; }", errors: [value] },
       { code: "a { font: var(--font-panel, 15px system-ui); }", errors: [value] },
+      { code: "a { font: round(15px, 1px) system-ui; }", errors: [value] },
+      { code: "a { font-size: round(15px, 1px); }", errors: [value] },
+      { code: "a { font: calc(var(--font-ui) * 1.2) system-ui; }", errors: [value] },
+      { code: "a { font: var(--weight, 15px) 13px system-ui; }", errors: [value] },
+      { code: "a { font: bold var(--size, 15px)/1.2 system-ui; }", errors: [value] },
+      { code: "a { font: 13px 15px system-ui; }", errors: [value] },
     ],
   });
 
@@ -258,6 +302,13 @@ describe("design-system/z-index-token", () => {
       { code: "a { z-index: max(var(--z-local), 10000); }", errors: [value] },
       { code: "a { z-index: calc(var(--z-modal) + 100); }", errors: [value] },
       { code: "a { z-index: calc(var(--z-modal) * 2); }", errors: [value] },
+      // 許すのは calc(var(--…) ± n) (n は 0〜10) だけ。数だけの calc・項を足した calc・数の定数・ほかの関数は違反。
+      { code: "a { z-index: calc(9 + 9); }", errors: [value] },
+      { code: "a { z-index: calc(var(--z-modal) + 9 + 9); }", errors: [value] },
+      { code: "a { z-index: calc(var(--z-modal) + 2 * 5); }", errors: [value] },
+      { code: "a { z-index: calc(var(--z-modal) + e); }", errors: [value] },
+      { code: "a { z-index: min(var(--z-modal), 10); }", errors: [value] },
+      { code: "a { z-index: round(var(--z-modal), 10); }", errors: [value] },
     ],
   });
 
@@ -268,6 +319,24 @@ describe("design-system/z-index-token", () => {
       { code: "<div style={{ zIndex: 'var(--z-modal, 5000)' }} />", errors: [value] },
       { code: "<div style={{ zIndex: 'var(--z-missing, max(var(--z-local), 10000))' }} />", errors: [value] },
     ],
+  });
+});
+
+// 値の規則の許す形は、検査 (VALUE_FORMS) と DESIGN.md > Checks > 許す形 とテストで同じ一覧を使う。
+describe("allowed value forms", () => {
+  for (const [rule, forms] of Object.entries(VALUE_FORMS)) {
+    cssTester.run(`${rule} examples`, rules[rule], { valid: forms.flatMap(({ examples }) => examples.map((example) => `a { ${example}; }`)), invalid: [] });
+  }
+
+  it("lists the same forms in DESIGN.md", () => {
+    const design = readFileSync(new URL("../../../DESIGN.md", import.meta.url), "utf8");
+    const section = design.slice(design.indexOf("### 許す形"), design.indexOf("### 記録済みの違反"));
+    expect(section.length).toBeGreaterThan(0);
+    for (const [rule, forms] of Object.entries(VALUE_FORMS)) {
+      expect(section).toContain(`\`${rule}\``);
+      for (const { form } of forms) expect(section, `${rule}: ${form}`).toContain(`\`${form}\``);
+    }
+    for (const name of COLOR_PROPERTY_FUNCTIONS) expect(section, name).toContain(`\`${name}()\``);
   });
 });
 
