@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { getDefaultPageLayout, type OverlaySnapshot, type SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const SKILL = path.join(APP_ROOT, "electron", "official-skills", "sigma-svg-figure", "SKILL.md");
@@ -83,7 +84,7 @@ test("the SVG figure skill's examples convert to shapes completely and look the 
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, document);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
     const saved = async () => (await page.evaluate((id) => window.desktopAPI!.storage.loadDocument(id), fileId))!.pageLayout!.overlay!.overlaySnapshot!;
 

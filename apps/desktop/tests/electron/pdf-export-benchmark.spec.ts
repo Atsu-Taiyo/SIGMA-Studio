@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import { BENCHMARK_TIKZ, pdfBenchmarkFixture } from "./pdf-export-benchmark.fixture";
+import { openMaterial } from "./open-material";
 
 // Trace and failed locator expectations can snapshot the whole DOM during export.
 // Keep tracing off and use waitForFunction for pending UI so it cannot distort timings.
@@ -44,7 +45,7 @@ for (const count of pages) for (let run = 0; run < repeats; run++) test(`PDF ben
       await storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
       return file.fileId;
     }, doc);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator('.editor-canvas [data-sigma-doc-id="label_0"]').first()).toBeAttached({ timeout: 120_000 });
     await expect(page.locator(".startup-splash")).toBeHidden();
     const cdp = await page.context().newCDPSession(page);

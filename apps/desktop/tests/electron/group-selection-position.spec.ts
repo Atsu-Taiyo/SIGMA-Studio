@@ -6,6 +6,7 @@ import { sampleDocument } from "@/lib/sample-document";
 import type { OverlayShape } from "@/features/document";
 import { grabShapeFromBody } from "../e2e/body-overlay-entry";
 import { selectUiOption } from "../e2e/ui-select";
+import { openMaterial } from "./open-material";
 
 const root = path.resolve(__dirname, "../..");
 const ids = ["a", "b", "nearby"];
@@ -49,7 +50,7 @@ test("grouping and selecting members preserve display and saved positions near s
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, source);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden();
     await expect(shape(page, "a")).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
@@ -166,7 +167,7 @@ test("a twenty pixel drag at 800 percent commits a small model move and survives
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, source);
-    await page.reload();
+    await openMaterial(page, id);
     await selectUiOption(page.getByRole("combobox", { name: "ズーム", exact: true }).first(), "800");
     const target = shape(page, "zoom_shape");
     await expect(target).toBeVisible();

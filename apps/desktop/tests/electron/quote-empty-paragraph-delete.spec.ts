@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 test("Backspace removes the empty paragraph after a quote without extending it, including after reload", async () => {
   const root = path.resolve(__dirname, "../..");
@@ -31,7 +32,7 @@ test("Backspace removes the empty paragraph after a quote without extending it, 
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, source);
-    await page.reload({ waitUntil: "domcontentloaded" });
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden();
     const read = () => page.evaluate(id => window.desktopAPI!.storage.loadDocument(id), fileId);
     const blank = page.locator('.page-flow [data-sigma-doc-id="after"]').first();

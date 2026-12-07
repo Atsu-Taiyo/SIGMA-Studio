@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { getDefaultPageLayout, type OverlaySnapshot, type SigmaDocument, type InlineNode } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200"><g stroke="#111111" stroke-width="2" fill="none"><rect x="20" y="20" width="80" height="50" fill="#dddddd"/><polygon points="150,20 190,70 110,70" fill="#cccccc"/><line x1="20" y1="100" x2="180" y2="100" stroke-dasharray="8 6"/><line x1="20" y1="130" x2="180" y2="130" stroke-dasharray="1 6"/><path d="M30 160 C60 190 120 190 160 160"/></g><text x="200" y="40">装置図</text><text x="200" y="80"><tspan font-style="italic">V</tspan>(<tspan font-style="italic">z</tspan>)</text></svg>';
@@ -47,7 +48,7 @@ for (const format of ["inline", "base64", "percent"] as const) {
         await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
         return created.file.fileId;
       }, { ...DOCUMENT, pageLayout: getDefaultPageLayout() });
-      await page.reload();
+      await openMaterial(page, fileId);
       await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
       await expect(page.getByRole("textbox", { name: "教材タイトル" })).toHaveValue("SVG変換確認");
       const saved = () => page.evaluate(id => window.desktopAPI!.storage.loadDocument(id), fileId);
@@ -147,7 +148,7 @@ for (const reference of [false, true]) {
         await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
         return created.file.fileId;
       }, { ...doc, docId: `isolated-svg-${reference}`, metadata: { ...doc.metadata, title: "SVG変換確認" } });
-      await page.reload();
+      await openMaterial(page, fileId);
       await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
       await expect(page.getByRole("textbox", { name: "教材タイトル" })).toHaveValue("SVG変換確認");
       if (process.env.SIGMA_STUDIO_E2E_BASE_URL) expect(new URL(page.url()).origin).toBe(new URL(process.env.SIGMA_STUDIO_E2E_BASE_URL).origin);
