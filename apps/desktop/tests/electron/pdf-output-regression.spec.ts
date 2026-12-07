@@ -14,11 +14,12 @@ import {
 /**
  * Saves sample materials to PDF through the real app, as a user does, and checks the file itself:
  * page count, paper size, that every font is embedded under the name the material asked for, that
- * the text can be read back, and that each page still looks like its baseline image for this OS.
+ * the text can be read back, and that each page still looks like its baseline image.
  *
- * Baselines live next to this file (`pdf-output-regression.spec.ts-snapshots/*-darwin.png`,
- * `*-win32.png`). When a change is meant to alter how a PDF looks, take the `-actual.png` images
- * from the failed CI run's artifact, look at them, and replace the baselines with them.
+ * Baselines live next to this file (`pdf-output-regression.spec.ts-snapshots/*.png`), one per page
+ * for every OS (`snapshotPathTemplate` in playwright.electron.config.ts). When a change is meant to
+ * alter how a PDF looks, take the `-actual.png` images from the failed CI run's artifact, look at
+ * them, and replace the baselines with them.
  */
 
 const APP_ROOT = path.resolve(__dirname, "../..");
@@ -30,8 +31,8 @@ const PT_PER_MM = 72 / 25.4;
 const RENDER_SCALE = 1.5;
 /**
  * How far a page image may differ from its baseline. Pixels Playwright judges to be antialiased edges
- * never count. Repeated saves on one OS gave identical images (and this Mac matched the macOS runner
- * byte for byte), while the smallest breakage this should catch, one superscript digit changed in a
+ * never count. Repeated saves gave identical images, and this Mac, the macOS runner and the Windows
+ * runner matched byte for byte, while the smallest breakage this should catch, one superscript digit changed in a
  * formula, differs in 19 pixels. So up to 10 differing pixels pass: room for a few edge pixels after a
  * runner update, and still half the smallest breakage.
  */
@@ -253,22 +254,15 @@ async function caretAtStart(block: Locator): Promise<void> {
   });
 }
 
-/** Selects `words` inside a body block, as dragging over them would. */
-async function selectWords(block: Locator, words: string): Promise<void> {
-  await block.evaluate((element, words) => {
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-    while (walker.nextNode()) {
-      const node = walker.currentNode as Text;
-      const start = node.data.indexOf(words);
-      if (start < 0) continue;
-      (element.closest(".ProseMirror") as HTMLElement).focus();
-      getSelection()!.setBaseAndExtent(node, start, node, start + words.length);
-      document.dispatchEvent(new Event("selectionchange"));
-      return;
-    }
-    throw new Error(`"${words}" is not in the block`);
-  }, words);
-  await expect.poll(() => block.page().evaluate(() => getSelection()?.toString())).toBe(words);
+/**
+ * Selects the `words` that end `after` characters before the caret, with ← and Shift+← as a user
+ * would. Keys go through the editor itself, so its selection is the one the toolbar and copy use.
+ */
+async function selectBeforeCaret(page: Page, words: string, after: number): Promise<void> {
+  for (let step = 0; step < after; step += 1) await page.keyboard.press("ArrowLeft");
+  for (let step = 0; step < words.length; step += 1) await page.keyboard.press("Shift+ArrowLeft");
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe(words);
+  await expect(page.locator(".selection-toolbar-button").first()).toBeVisible();
 }
 
 const plain = (children: InlineNode[] = []) => children.map(child => child.type === "text" ? child.text : child.type === "mathInline" ? `$${child.tex}$` : "").join("");
@@ -290,11 +284,16 @@ test("editing: typing, bold, a formula, copy and paste, a page break and undo re
       return Object.fromEntries((document?.content ?? []).map(node => [node.id, node]));
     };
 
-    // Type, then make some of the typed words bold from the toolbar.
+    // Type, then make some of the typed words bold from the selection's toolbar.
     await placeClipboardCaret(page, block("edit_words"));
     await page.keyboard.type("太字にする言葉を含む。");
-    await selectWords(block("edit_words"), "太字にする言葉");
-    await page.locator(".editor-menubar").getByRole("button", { name: "太字", exact: true }).click();
+    await expect(block("edit_words")).toHaveText("この文は太字にする言葉を含む。");
+    await selectBeforeCaret(page, "太字にする言葉", "を含む。".length);
+    await page.getByRole("button", { name: "選択範囲を太字に", exact: true }).click();
+    await expect(block("edit_words").locator("strong, b, [style*='font-weight']").filter({ hasText: "太字にする言葉" }).first()).toBeVisible();
+    // Close the floating toolbar first: it covers the start of the next line, and a click there presses its buttons.
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator(".selection-toolbar-button").first()).toBeHidden();
 
     // A formula from the keyboard (Ctrl+M), then more text after it.
     await placeClipboardCaret(page, block("edit_formula"));
@@ -303,10 +302,12 @@ test("editing: typing, bold, a formula, copy and paste, a page break and undo re
     await page.keyboard.press("Enter");
     await expect(block("edit_formula").locator("math-field")).toHaveCount(0);
     await page.keyboard.type("である。");
+    await expect(block("edit_formula")).toContainText("である。");
 
     // Copy plain words and paste them at the end of the same line.
     await app.evaluate(({ clipboard }) => clipboard.clear());
-    await selectWords(block("edit_copy"), "コピー元");
+    await placeClipboardCaret(page, block("edit_copy"));
+    await selectBeforeCaret(page, "コピー元", "の文。".length);
     await page.keyboard.press("ControlOrMeta+c");
     await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe("コピー元");
     await page.keyboard.press("ArrowRight");
