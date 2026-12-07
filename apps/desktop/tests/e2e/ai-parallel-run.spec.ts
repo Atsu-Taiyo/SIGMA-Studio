@@ -369,7 +369,8 @@ test("model and effort choices open as runtime-backed hover submenus", async ({ 
   const menuPlacement = await menu.evaluate((element) => {
     const rect = element.getBoundingClientRect();
     return {
-      parentIsBody: element.parentElement === document.body,
+      // Radix は位置決め用の箱で包んでから body へ出す。
+      parentIsBody: element.closest("[data-radix-popper-content-wrapper]")?.parentElement === document.body,
       top: rect.top,
       right: rect.right,
       bottom: rect.bottom,
@@ -385,7 +386,7 @@ test("model and effort choices open as runtime-backed hover submenus", async ({ 
   expect(menuPlacement.bottom).toBeLessThanOrEqual(menuPlacement.viewportHeight);
   const modelTrigger = menu.locator(".ai-chat-model-submenu-trigger").filter({ hasText: "モデル" });
   await modelTrigger.hover();
-  const modelSubmenu = menu.locator('.ai-chat-model-submenu[data-kind="model"]');
+  const modelSubmenu = page.locator('.ai-chat-model-submenu[data-kind="model"]');
   await expect(modelSubmenu).toBeVisible();
   await expectPopoverInsideViewport(modelSubmenu);
   await expect(modelSubmenu).toContainText("GPT E2E Runtime");
@@ -421,7 +422,8 @@ test("the portalled model menu supports keyboard navigation and restores trigger
   await modelButton.press("Enter");
 
   const menu = page.locator(".ai-chat-model-menu");
-  const firstProvider = menu.getByRole("menuitemradio", { name: "ChatGPT", exact: true });
+  // キーボードで開くと先頭の項目に焦点が入る (WAI-ARIA のメニューの決まり)。
+  const firstProvider = menu.getByRole("menuitemradio", { name: "SIGMA AI", exact: true });
   await expect(firstProvider).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
@@ -429,14 +431,13 @@ test("the portalled model menu supports keyboard navigation and restores trigger
 
   await modelButton.press("Enter");
   await expect(firstProvider).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
+  for (let step = 0; step < 4; step += 1) await page.keyboard.press("ArrowDown");
   const modelTrigger = menu.locator(".ai-chat-model-submenu-trigger").filter({ hasText: "モデル" });
   await expect(modelTrigger).toBeFocused();
-  const modelSubmenu = menu.locator('.ai-chat-model-submenu[data-kind="model"]');
-  await expect(modelSubmenu.getByRole("menuitemradio", { name: "GPT E2E Runtime" })).toBeVisible();
+  // サブメニューは → (または Enter) で開き、その先頭へ焦点が移る。
+  const modelSubmenu = page.locator('.ai-chat-model-submenu[data-kind="model"]');
   await modelTrigger.press("ArrowRight");
+  await expect(modelSubmenu.getByRole("menuitemradio", { name: "GPT E2E Runtime" })).toBeVisible();
   await expect(modelSubmenu.getByRole("menuitemradio").first()).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
@@ -459,7 +460,7 @@ test("Windows restores provider, model, and effort immediately after reload", as
   await menu.getByRole("menuitemradio", { name: "Claude", exact: true }).click();
   const effortTrigger = menu.locator(".ai-chat-model-submenu-trigger").filter({ hasText: "エフォート" });
   await effortTrigger.hover();
-  await menu.locator('.ai-chat-model-submenu[data-kind="effort"]')
+  await page.locator('.ai-chat-model-submenu[data-kind="effort"]')
     .getByRole("menuitemradio", { name: "最大" })
     .click();
   await expect(modelButton).toHaveAttribute("aria-label", /Claude/);
@@ -495,7 +496,7 @@ test("the docked sidebar model submenu remains visible over the editor", async (
   const modelTrigger = modelMenu.locator(".ai-chat-model-submenu-trigger").filter({ hasText: "モデル" });
   await modelTrigger.hover();
 
-  const modelSubmenu = modelMenu.locator('.ai-chat-model-submenu[data-kind="model"]');
+  const modelSubmenu = page.locator('.ai-chat-model-submenu[data-kind="model"]');
   await expect(modelSubmenu).toBeVisible();
   await expect(modelSubmenu).toContainText("GPT E2E Runtime");
   const placement = await modelSubmenu.evaluate((element) => {

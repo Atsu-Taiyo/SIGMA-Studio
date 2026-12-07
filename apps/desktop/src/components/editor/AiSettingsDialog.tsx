@@ -1084,7 +1084,7 @@ function ConfirmDialog({
           <Button tone="secondary" onClick={onCancel} disabled={busy}>
             {tCommon("actions.cancel")}
           </Button>
-          <Button tone={destructive ? "danger" : "primary"} onClick={onConfirm} disabled={busy}>
+          <Button tone={destructive ? "danger-solid" : "primary"} onClick={onConfirm} disabled={busy}>
             {okLabel}
           </Button>
         </Inline>

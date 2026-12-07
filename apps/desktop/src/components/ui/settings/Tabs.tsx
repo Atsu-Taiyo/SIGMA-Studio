@@ -1,7 +1,7 @@
 "use client";
 
-import { useId, useRef } from "react";
-import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
+import { Tabs as TabsPrimitive } from "radix-ui";
+import type { CSSProperties, ReactNode } from "react";
 
 import styles from "./Settings.module.css";
 
@@ -25,6 +25,7 @@ export interface TabsProps<T extends string> {
 /**
  * Tabsの矢印/Home/End入力から次にフォーカスする有効タブを求める純粋関数。
  * フォーカス移動や選択stateの更新自体は行わない。
+ * `Tabs` 自身は Radix Tabs のキー操作を使う。これはタブ以外の役割を持つ行 (リボンなど) 用。
  */
 export function resolveTabsKeyboardIndex(
   disabledItems: readonly boolean[],
@@ -52,67 +53,34 @@ export function resolveTabsKeyboardIndex(
 }
 
 /**
- * 同じ設定領域内の相互排他的なビューをARIA Tabsパターンで切り替える。
- * 各パネルの業務状態やデータ取得は持たず、関連付けと矢印キー移動だけを担当する。
+ * 同じ設定領域内の相互排他的なビューを切り替える。ARIA Tabs の関連付け、roving tabindex、
+ * 矢印/Home/End の移動は Radix Tabs が持ち、ここは見た目と「表示中のパネルだけを描く」
+ * スロットを持つ。各パネルの業務状態やデータ取得は持たない。
  */
 export function Tabs<T extends string>({ label, items, value, onValueChange, children, className }: TabsProps<T>) {
-  const baseId = useId();
-  const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const activeIndex = Math.max(0, items.findIndex((item) => item.value === value));
-  const activeItem = items[activeIndex];
-  const panelId = `${baseId}-panel`;
-
-  const move = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const nextIndex = resolveTabsKeyboardIndex(items.map((item) => Boolean(item.disabled)), index, event.key);
-    if (nextIndex === null) {
-      return;
-    }
-    event.preventDefault();
-    onValueChange(items[nextIndex].value);
-    buttonRefs.current[nextIndex]?.focus();
-  };
-
   return (
-    <div className={[styles.tabs, className].filter(Boolean).join(" ")}>
-      <div
+    <TabsPrimitive.Root
+      className={[styles.tabs, className].filter(Boolean).join(" ")}
+      value={value}
+      onValueChange={(next) => {
+        const item = items.find((candidate) => candidate.value === next);
+        if (item && !item.disabled) onValueChange(item.value);
+      }}
+    >
+      <TabsPrimitive.List
         className={styles.tabList}
-        role="tablist"
         aria-label={label}
         style={{ "--settings-tab-count": Math.max(1, items.length) } as CSSProperties}
       >
-        {items.map((item, index) => {
-          const selected = item.value === value;
-          const tabId = `${baseId}-tab-${index}`;
-          return (
-            <button
-              key={item.value}
-              ref={(element) => { buttonRefs.current[index] = element; }}
-              id={tabId}
-              type="button"
-              role="tab"
-              className={styles.tab}
-              aria-selected={selected}
-              aria-controls={panelId}
-              tabIndex={selected ? 0 : -1}
-              disabled={item.disabled}
-              onClick={() => onValueChange(item.value)}
-              onKeyDown={(event) => move(event, index)}
-            >
-              {item.label}
-            </button>
-          );
-        })}
-      </div>
-      <div
-        id={panelId}
-        className={styles.tabPanel}
-        role="tabpanel"
-        aria-labelledby={`${baseId}-tab-${activeIndex}`}
-        tabIndex={0}
-        data-value={activeItem?.value}
-      >
+        {items.map((item) => (
+          <TabsPrimitive.Trigger key={item.value} value={item.value} disabled={item.disabled} className={styles.tab}>
+            {item.label}
+          </TabsPrimitive.Trigger>
+        ))}
+      </TabsPrimitive.List>
+      <TabsPrimitive.Content value={value} className={styles.tabPanel} data-value={value}>
         {children}
-      </div>
-    </div>
+      </TabsPrimitive.Content>
+    </TabsPrimitive.Root>
   );
 }

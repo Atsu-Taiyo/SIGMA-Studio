@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { AiProvider } from "@/lib/ai/ai-providers";
 import { AiModelButtonLabel } from "@/components/editor/AiModelButtonLabel";
 import { AiModelMenuContents } from "@/components/editor/ai-model-menu-contents";
@@ -18,7 +18,15 @@ import {
 } from "lucide-react";
 import { AntigravityMark, ClaudeMark, OpenAiMark, SigmaAiMark, renderModelMark } from "@/components/branding/provider-logos";
 import { AiChatTextInput } from "@/components/editor/AiChatTextInput";
-import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
+import {
+  Menu,
+  MenuContent,
+  MenuLabel,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "@/components/ui/Menu";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { SearchField } from "@/components/ui/SearchField";
 import { getAiEditReferenceKey, getReferenceDisplayLabel } from "@/lib/ai/ai-edit-reference";
@@ -72,7 +80,6 @@ export interface AiChatComposerProps {
 type AnnotationTarget = { kind: "attachment"; id: string } | { kind: "overlay"; referenceKey: string };
 
 export function AiChatComposer({ controller, models, pinnedReferences,onRemovePinnedReference,lockedProvider,composerVariant,inlineSessionId,onPromoteToSidebar,historyLoading,isRunning,hasTurns,onSubmit:runEdit,contextUsage=null,onOpenUsageSettings }: AiChatComposerProps) {
- const modelMenuButtonRef = useRef<HTMLButtonElement | null>(null);
  const [annotationTarget, setAnnotationTarget] = useState<AnnotationTarget | null>(null);
  const t=useT("ai");const tEditor=useT("editor");const tCommon=useT("common");
  const {provider,setProvider,model,setModel,claudeModel,setClaudeModel,geminiModel,setGeminiModel,reasoningEffort,setReasoningEffort,runtimeModelCatalogs,modelCatalogLoadingProvider,modelCatalogErrors}=models;
@@ -101,9 +108,6 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
     contextPickerActiveIndex,
     setContextPickerActiveIndex,
     modelMenuOpen,
-    setModelMenuOpen,
-    modelFlyout,
-    setModelFlyout,
     mediaInputRef,
     contextPickerRef,
     contextPickerSearchRef,
@@ -129,7 +133,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
     selectContextPickerItem,
     dismissReferenceChip,
     toggleContextMenu,
-    toggleModelMenu,
+    changeModelMenuOpen,
     mentionPopoverOpen,
     slashCandidates,
     slashPopoverOpen,
@@ -540,128 +544,96 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
           </div>
           <AiPermissionPicker />
           <div className="ai-chat-model-wrap">
-            <button
-              ref={modelMenuButtonRef}
-              type="button"
-              className="ai-chat-model-button"
-              data-built-in={builtIn ? "true" : undefined}
-              title={builtIn ? selectedProviderLabel : t("composer.modelButtonTitle", { replace: {
-                provider: selectedProviderLabel,
-                model: selectedModelLabel,
-                effort: reasoningEffortSupported
-                  ? t("composer.effortWithId", { replace: { label: selectedReasoningEffortLabel, id: reasoningEffort } })
-                  : t("composer.effortUnsupported"),
-              } })}
-              aria-label={builtIn ? selectedProviderLabel : t("composer.providerModelAria", { replace: {
-                provider: selectedProviderLabel,
-                model: selectedModelLabel,
-                effort: reasoningEffortSupported
-                  ? t("composer.effortWithLabel", { replace: { label: selectedReasoningEffortLabel } })
-                  : t("composer.effortUnsupported"),
-              } })}
-              aria-haspopup="menu"
-              aria-expanded={modelMenuOpen}
-              onClick={toggleModelMenu}
-              // 内蔵AIに決まった会話には、切り替えるものが残っていない。
-              disabled={isRunning || (builtIn && Boolean(lockedProvider))}
-            >
-              {renderModelMark(selectedProviderModel, provider, { size: 13 })}
-              <AiModelButtonLabel
-                provider={provider} providerLabel={selectedProviderLabel}
-                modelId={selectedProviderModel} modelLabel={selectedModelLabel}
-                effortLabel={!builtIn && reasoningEffortSupported ? selectedReasoningEffortLabel : null} t={t}
-              />
-              {!(builtIn && lockedProvider) && <ChevronDown size={12} />}
-            </button>
-            {modelMenuOpen && (
-              <ToolbarPopover
-                open
-                anchorRef={modelMenuButtonRef}
-                onClose={() => {
-                  setModelMenuOpen(false);
-                  setModelFlyout(null);
-                }}
-                align="right"
-                placement="top"
-                gap={8}
-                zIndex={4900}
+            <Menu open={modelMenuOpen} onOpenChange={changeModelMenuOpen}>
+              <MenuTrigger
+                asChild
+                // 内蔵AIに決まった会話には、切り替えるものが残っていない。
+                disabled={isRunning || (builtIn && Boolean(lockedProvider))}
+              >
+                <button
+                  type="button"
+                  className="ai-chat-model-button"
+                  data-built-in={builtIn ? "true" : undefined}
+                  title={builtIn ? selectedProviderLabel : t("composer.modelButtonTitle", { replace: {
+                    provider: selectedProviderLabel,
+                    model: selectedModelLabel,
+                    effort: reasoningEffortSupported
+                      ? t("composer.effortWithId", { replace: { label: selectedReasoningEffortLabel, id: reasoningEffort } })
+                      : t("composer.effortUnsupported"),
+                  } })}
+                  aria-label={builtIn ? selectedProviderLabel : t("composer.providerModelAria", { replace: {
+                    provider: selectedProviderLabel,
+                    model: selectedModelLabel,
+                    effort: reasoningEffortSupported
+                      ? t("composer.effortWithLabel", { replace: { label: selectedReasoningEffortLabel } })
+                      : t("composer.effortUnsupported"),
+                  } })}
+                >
+                  {renderModelMark(selectedProviderModel, provider, { size: 13 })}
+                  <AiModelButtonLabel
+                    provider={provider} providerLabel={selectedProviderLabel}
+                    modelId={selectedProviderModel} modelLabel={selectedModelLabel}
+                    effortLabel={!builtIn && reasoningEffortSupported ? selectedReasoningEffortLabel : null} t={t}
+                  />
+                  {!(builtIn && lockedProvider) && <ChevronDown size={12} />}
+                </button>
+              </MenuTrigger>
+              <MenuContent
+                side="top"
+                align="end"
+                sideOffset={8}
                 className="ai-chat-model-menu"
-                role="menu"
-                ariaLabel={t("composer.providerAndModel")}
-                onMouseLeave={() => setModelFlyout(null)}
+                aria-label={t("composer.providerAndModel")}
               >
                 {/* Provider stays selectable only until the room is bound to one
                     (its first run). Afterwards a conversation is locked to its
                     provider — only model/effort remain adjustable. */}
                 {!lockedProvider && (
                   <>
-                    <div className="ai-chat-menu-title">{t("composer.provider")}</div>
-                    <button
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={builtIn}
-                      aria-label={AI_PROVIDER_LABELS.sigma}
-                      title={AI_PROVIDER_LABELS.sigma}
-                      className="ai-chat-model-menu-item"
-                      onClick={() => {
-                        setProvider("sigma");
-                        setModelFlyout(null);
-                        setModelMenuOpen(false);
-                      }}
-                    >
-                      <SigmaAiMark size={13} />
-                      <span>{AI_PROVIDER_LABELS.sigma}</span>
-                      {builtIn && <Check size={13} />}
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={provider === "chatgpt"}
-                      aria-label="ChatGPT"
-                      title="ChatGPT"
-                      className="ai-chat-model-menu-item"
-                      onClick={() => {
-                        setProvider("chatgpt");
-                        setModelFlyout(null);
-                      }}
-                    >
-                      <OpenAiMark size={13} />
-                      <span>ChatGPT</span>
-                      {provider === "chatgpt" && <Check size={13} />}
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={provider === "claude"}
-                      aria-label="Claude"
-                      title="Claude"
-                      className="ai-chat-model-menu-item"
-                      onClick={() => {
-                        setProvider("claude");
-                        setModelFlyout(null);
-                      }}
-                    >
-                      <ClaudeMark size={13} />
-                      <span>Claude</span>
-                      {provider === "claude" && <Check size={13} />}
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={provider === "antigravity"}
-                      aria-label="Antigravity"
-                      title="Antigravity"
-                      className="ai-chat-model-menu-item"
-                      onClick={() => {
-                        setProvider("antigravity");
-                        setModelFlyout(null);
-                      }}
-                    >
-                      <AntigravityMark size={13} />
-                      <span>Antigravity</span>
-                      {provider === "antigravity" && <Check size={13} />}
-                    </button>
-                    {!builtIn && <div className="ai-chat-menu-divider" />}
+                    <MenuLabel className="ai-chat-menu-title">{t("composer.provider")}</MenuLabel>
+                    <MenuRadioGroup value={provider} onValueChange={(next) => setProvider(next as AiProvider)}>
+                      {/* SIGMA AI にはモデルの選択が無いので、選んだら閉じる。ほかは続けてモデルを選べるよう開いたまま。 */}
+                      <MenuRadioItem
+                        value="sigma"
+                        aria-label={AI_PROVIDER_LABELS.sigma}
+                        title={AI_PROVIDER_LABELS.sigma}
+                        className="ai-chat-model-menu-item"
+                      >
+                        <SigmaAiMark size={13} />
+                        <span>{AI_PROVIDER_LABELS.sigma}</span>
+                      </MenuRadioItem>
+                      <MenuRadioItem
+                        value="chatgpt"
+                        aria-label="ChatGPT"
+                        title="ChatGPT"
+                        className="ai-chat-model-menu-item"
+                        onSelect={(event) => event.preventDefault()}
+                      >
+                        <OpenAiMark size={13} />
+                        <span>ChatGPT</span>
+                      </MenuRadioItem>
+                      <MenuRadioItem
+                        value="claude"
+                        aria-label="Claude"
+                        title="Claude"
+                        className="ai-chat-model-menu-item"
+                        onSelect={(event) => event.preventDefault()}
+                      >
+                        <ClaudeMark size={13} />
+                        <span>Claude</span>
+                      </MenuRadioItem>
+                      <MenuRadioItem
+                        value="antigravity"
+                        aria-label="Antigravity"
+                        title="Antigravity"
+                        className="ai-chat-model-menu-item"
+                        onSelect={(event) => event.preventDefault()}
+                      >
+                        <AntigravityMark size={13} />
+                        <span>Antigravity</span>
+                      </MenuRadioItem>
+                    </MenuRadioGroup>
+                    {!builtIn && <MenuSeparator className="ai-chat-menu-divider" />}
                   </>
                 )}
                 {!builtIn && <AiModelMenuContents
@@ -670,8 +642,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
                   reasoningEffort={reasoningEffort} selectedReasoningEffortLabel={selectedReasoningEffortLabel}
                   reasoningEffortSupported={reasoningEffortSupported} reasoningEfforts={activeReasoningEfforts}
                   modelOptions={activeModelOptions} modelCatalogLoading={modelCatalogLoading && !runtimeModelCatalogs[provider]}
-                  modelCatalogError={modelCatalogError} modelFlyout={modelFlyout}
-                  setModelFlyout={setModelFlyout} setModelMenuOpen={setModelMenuOpen}
+                  modelCatalogError={modelCatalogError}
                   onSelectEffort={(item) => setReasoningEffort(item as AiEditReasoningEffort)}
                   onSelectModel={(item) => {
                             if (provider === "claude") {
@@ -691,8 +662,8 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
                             }
                             }}
                 />}
-              </ToolbarPopover>
-            )}
+              </MenuContent>
+            </Menu>
           </div>
           <AiUsageButton provider={provider} contextUsage={contextUsage} onOpenUsageSettings={onOpenUsageSettings} />
           {composerVariant === "inline" && onPromoteToSidebar && (
