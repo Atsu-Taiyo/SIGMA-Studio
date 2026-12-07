@@ -13,44 +13,9 @@
   font-weight: 700;
 }
 
-.ai-chat-room-overview {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-  padding: 0;
-  color: var(--text-secondary);
-  text-align: left;
-  cursor: pointer;
-}
-
-.ai-chat-room-overview:hover,
-.ai-chat-room-overview:focus-visible {
-  color: var(--text-primary);
-  outline: none;
-}
-
-.ai-chat-room-overview:disabled,
 .ai-chat-room-icon-button:disabled {
   color: var(--text-disabled);
   cursor: default;
-}
-
-.ai-chat-room-overview-label,
-.ai-chat-room-overview-meta {
-  color: var(--text-muted);
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.ai-chat-room-overview-title {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 750;
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .ai-chat-room-section-label {
@@ -69,7 +34,7 @@
 .ai-chat-room-section-label[data-titled="true"] {
   flex: 1 1 auto;
   color: var(--text-primary);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 650;
   line-height: 1.3;
 }
@@ -92,14 +57,14 @@
 .ai-chat-room-status-dot {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--text-disabled);
   flex: 0 0 auto;
 }
 
 .ai-chat-room-status-dot[data-running="true"] {
   background: var(--accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
+  box-shadow: var(--shadow-focus-ring);
 }
 
 .ai-chat-room-status-dot--badge {
@@ -111,7 +76,7 @@
 .ai-chat-room-loading {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   color: var(--text-muted);
   font-size: 11px;
 }
@@ -193,8 +158,8 @@
 }
 
 .ai-chat-room-dialog-item[aria-current="true"] {
-  background: var(--surface-muted);
-  box-shadow: inset 2px 0 var(--text-primary);
+  /* 左端の2pxの線は背景に重ねて描く。枠線にすると文字が2px動く。 */
+  background: linear-gradient(var(--text-primary), var(--text-primary)) left / 2px 100% no-repeat, var(--surface-muted);
   color: var(--text-primary);
 }
 
@@ -354,7 +319,7 @@
 .ai-connection-gate-card {
   display: grid;
   justify-items: center;
-  gap: 10px;
+  gap: var(--space-sm);
   width: 100%;
   min-width: 0;
   max-width: 320px;
@@ -368,12 +333,11 @@
   place-items: center;
   width: 76px;
   height: 76px;
-  margin-bottom: 4px;
+  margin-bottom: var(--space-xs);
   border: 1px solid var(--border-subtle);
-  border-radius: 22px;
-  background: linear-gradient(160deg, #ffffff, var(--surface-soft));
-  color: #0f0f0f;
-  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.12);
+  border-radius: var(--radius-dialog);
+  background: linear-gradient(160deg, var(--background), var(--surface-soft));
+  color: var(--text-primary);
 }
 
 .ai-connection-hero[data-state="checking"] {
@@ -381,7 +345,7 @@
 }
 
 .ai-connection-hero[data-state="unavailable"] {
-  color: var(--text-disabled, #b0b0b0);
+  color: var(--text-disabled);
   filter: grayscale(1);
 }
 
@@ -399,9 +363,9 @@
   width: 24px;
   height: 24px;
   border: 2px solid var(--background);
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: var(--text-muted);
-  color: #ffffff;
+  color: var(--background);
 }
 
 .ai-connection-hero-badge[data-state="loggedOut"] {
@@ -409,17 +373,17 @@
 }
 
 .ai-connection-hero-badge[data-state="loggedIn"] {
-  background: var(--success, #247a3d);
+  background: var(--success);
 }
 
 .ai-connection-hero-badge[data-state="unavailable"] {
-  background: var(--danger, #b42318);
+  background: var(--danger);
 }
 
 .ai-connection-title {
   margin: 0;
   color: var(--text-primary);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 750;
   line-height: 1.4;
 }
@@ -427,7 +391,7 @@
 .ai-connection-text {
   margin: 0;
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.65;
 }
 
@@ -435,27 +399,25 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-sm);
   width: 100%;
   min-height: 42px;
-  margin-top: 6px;
-  padding: 0 16px;
+  margin-top: var(--space-xs);
+  padding: 0 var(--space-lg);
   border: 0;
-  border-radius: 12px;
-  background: #0f0f0f;
-  color: #ffffff;
-  font-size: 13.5px;
+  border-radius: var(--radius-control);
+  background: var(--text-primary);
+  color: var(--background);
+  font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  transition: filter 0.12s ease, transform 0.12s ease, box-shadow 0.12s ease;
+  transition: filter 0.12s ease;
 }
 
 .ai-connection-login:hover:not(:disabled),
 .ai-connection-login:focus-visible:not(:disabled) {
   filter: brightness(1.08);
-  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.22);
   outline: none;
-  transform: translateY(-0.5px);
 }
 
 .ai-connection-login:disabled {
@@ -468,16 +430,16 @@
   place-items: center;
   width: 20px;
   height: 20px;
-  border-radius: 999px;
-  background: #ffffff;
-  color: #0f0f0f;
+  border-radius: var(--radius-round);
+  background: var(--background);
+  color: var(--text-primary);
 }
 
 .ai-connection-actions {
   display: grid;
-  gap: 8px;
+  gap: var(--space-sm);
   width: 100%;
-  margin-top: 6px;
+  margin-top: var(--space-xs);
 }
 
 .ai-connection-actions .ai-connection-login {
@@ -488,14 +450,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-xs);
   min-height: 36px;
-  padding: 0 14px;
+  padding: 0 var(--space-md);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background: var(--background);
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 650;
   cursor: pointer;
 }
@@ -517,22 +479,22 @@
 .ai-connection-pending {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   margin: 2px 0 0;
   color: var(--accent);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 650;
 }
 
 .ai-connection-gate-error {
   width: 100%;
   min-width: 0;
-  margin: 4px 0 0;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--danger-soft, #fff1f0);
-  color: var(--danger, #b42318);
-  font-size: 11.5px;
+  margin: var(--space-xs) 0 0;
+  padding: var(--space-sm);
+  border-radius: var(--radius-tool);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 11px;
   line-height: 1.5;
   /* 実行ファイルのパスなど、切れ目の無い長い文字列で案内の幅を押し広げない。 */
   overflow-wrap: anywhere;
@@ -541,31 +503,26 @@
 @keyframes ai-connection-hero-pulse {
   0%,
   100% {
-    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.12);
+    border-color: var(--border-subtle);
   }
 
   50% {
-    box-shadow: 0 10px 30px color-mix(in srgb, var(--accent) 30%, rgba(15, 23, 42, 0.12));
+    border-color: color-mix(in srgb, var(--accent) 48%, var(--border-subtle));
   }
 }
 
 /* --- AI connection chip in the sidebar header --- */
-.ai-chat-room-connection {
-  display: flex;
-  justify-content: flex-start;
-  min-width: 0;
-}
 
 .ai-connection-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   max-width: 100%;
   min-width: 0;
   height: 24px;
-  padding: 0 9px 0 7px;
+  padding: 0 var(--space-sm);
   border: 1px solid var(--border-subtle);
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: var(--surface-soft);
   color: var(--text-secondary);
   font-size: 11px;
@@ -588,23 +545,23 @@
 .ai-connection-chip-logo {
   display: grid;
   place-items: center;
-  color: #0f0f0f;
+  color: var(--text-primary);
 }
 
 .ai-connection-chip-dot {
   width: 6px;
   height: 6px;
   flex: 0 0 auto;
-  border-radius: 999px;
-  background: var(--text-disabled, #b0b0b0);
+  border-radius: var(--radius-round);
+  background: var(--text-disabled);
 }
 
 .ai-connection-chip[data-tone="connected"] .ai-connection-chip-dot {
-  background: var(--success, #247a3d);
+  background: var(--success);
 }
 
 .ai-connection-chip[data-tone="error"] .ai-connection-chip-dot {
-  background: var(--danger, #b42318);
+  background: var(--danger);
 }
 
 .ai-connection-chip-label {
@@ -615,17 +572,17 @@
 
 .ai-chat-turn {
   display: grid;
-  gap: 6px;
+  gap: var(--space-xs);
   min-width: 0;
 }
 
 .ai-chat-turn.user {
   justify-items: end;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 
 .ai-chat-turn.assistant {
-  gap: 8px;
+  gap: var(--space-sm);
 }
 
 .ai-chat-thread-tail-spacer {
@@ -637,12 +594,12 @@
    右下だけ角を落とした形が「送信者側」の印。色・余白は既存トークンのみ。 */
 .ai-chat-user-bubble {
   display: grid;
-  gap: 4px;
+  gap: var(--space-xs);
   max-width: 88%;
   min-width: 0;
   padding: var(--space-sm) var(--space-md);
   border: 1px solid var(--border-subtle);
-  border-radius: 14px 14px 4px 14px;
+  border-radius: var(--radius-panel) var(--radius-panel) var(--radius-inner) var(--radius-panel);
   background: var(--surface-muted);
   color: var(--text-primary);
 }
@@ -670,7 +627,7 @@
   max-width: 88%;
   padding: var(--space-sm) var(--space-md);
   border: 1px solid var(--border-subtle);
-  border-radius: 14px 14px 4px 14px;
+  border-radius: var(--radius-panel) var(--radius-panel) var(--radius-inner) var(--radius-panel);
   background: var(--surface-muted);
 }
 
@@ -683,7 +640,7 @@
 /* 実行中カードの転写は吹き出しを一回り小さくしている (8138 付近)。添付ありのときは
    装飾が .ai-chat-user-text 側へ移るので、同じ詰めをそちらにも効かせる。 */
 .ai-run-anchor-card-transcript .ai-chat-user-bubble:has(.ai-chat-user-attachments) .ai-chat-user-text {
-  padding: 7px 9px;
+  padding: var(--space-sm);
 }
 
 /* 地の色が付いたので、吹き出し内のインラインコード (グローバルの `code` は
@@ -695,13 +652,13 @@
 .ai-chat-user-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 
 .ai-chat-user-ref {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-xs);
   /* 吹き出しの surface-muted 上では text-muted が沈むので一段濃くする。 */
   color: var(--text-secondary);
   font-size: 11px;
@@ -713,7 +670,7 @@
   flex-wrap: wrap;
   /* 吹き出しと同じ送信者側 (右) に寄せて、添付と本文がひと固まりに読めるようにする。 */
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-sm);
   min-width: 0;
 }
 
@@ -723,11 +680,11 @@
 .ai-chat-queued-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   /* 吹き出しは grid なので、既定の stretch のままだと全幅の帯になる。 */
   justify-self: end;
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 2px var(--space-sm);
+  border-radius: var(--radius-round);
   /* 吹き出し (surface-muted) の上でも白地の実行中カードの上でもピルの輪郭が残るよう、
      面と枠の両方を持たせる。地色だけで区別すると吹き出し上でピルが消える。 */
   border: 1px solid var(--border-subtle);
@@ -738,9 +695,9 @@
 }
 
 .ai-chat-queued-pill--failed {
-  border-color: color-mix(in srgb, var(--danger, #e5484d) 35%, var(--border-subtle));
-  background: color-mix(in srgb, var(--danger, #e5484d) 12%, var(--background));
-  color: var(--danger, #e5484d);
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--border-subtle));
+  background: color-mix(in srgb, var(--danger) 12%, var(--background));
+  color: var(--danger);
 }
 
 .ai-chat-queued-resend {
@@ -757,7 +714,7 @@
 
 .ai-chat-user-attachment {
   display: grid;
-  gap: 4px;
+  gap: var(--space-xs);
   width: min(180px, 100%);
   margin: 0;
   min-width: 0;
@@ -773,8 +730,8 @@
   width: 100%;
   aspect-ratio: 1.18 / 1;
   border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  background: #ffffff;
+  border-radius: var(--radius-tool);
+  background: var(--background);
   background-position: center;
   background-repeat: no-repeat;
   background-size: contain;
@@ -787,7 +744,7 @@
   justify-content: flex-start;
   padding: 0;
   overflow: hidden;
-  background: #ffffff;
+  background: var(--background);
 }
 
 .ai-chat-user-attachment-image--svg svg,
@@ -802,7 +759,7 @@
 /* 場所にコメントを付けた画像は、画像の下に同じ番号のコメントを並べる。 */
 .ai-chat-user-attachment-annotated {
   display: grid;
-  gap: 6px;
+  gap: var(--space-xs);
   width: min(240px, 100%);
   min-width: 0;
 }
@@ -813,7 +770,7 @@
 
 .ai-chat-user-annotations {
   display: grid;
-  gap: 4px;
+  gap: var(--space-xs);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -822,7 +779,7 @@
 .ai-chat-user-annotations li {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: var(--space-xs);
   min-width: 0;
   color: var(--text-secondary);
   font-size: 12px;
@@ -837,9 +794,9 @@
   width: 16px;
   height: 16px;
   margin-top: 1px;
-  border-radius: 999px;
-  background: #2563eb;
-  color: #ffffff;
+  border-radius: var(--radius-round);
+  background: var(--accent);
+  color: var(--background);
   font-size: 10px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -880,9 +837,7 @@
 
 .ai-chat-user-text p,
 .ai-chat-assistant-text p,
-.ai-edit-operation-summary p,
-.ai-edit-plan-item-text p,
-.ai-edit-preview-rich-text p {
+.ai-edit-plan-item-text p {
   margin: 0;
 }
 
@@ -890,14 +845,10 @@
 .ai-chat-user-text ol,
 .ai-chat-assistant-text ul,
 .ai-chat-assistant-text ol,
-.ai-edit-operation-summary ul,
-.ai-edit-operation-summary ol,
 .ai-edit-plan-item-text ul,
-.ai-edit-plan-item-text ol,
-.ai-edit-preview-rich-text ul,
-.ai-edit-preview-rich-text ol {
-  margin: 4px 0 0;
-  padding-left: 18px;
+.ai-edit-plan-item-text ol {
+  margin: var(--space-xs) 0 0;
+  padding-left: var(--space-lg);
 }
 
 /* 返答の中の引用と区切り線。表は共通の MarkdownTable が持つ。 */
@@ -1011,8 +962,8 @@
 
 .ai-stale-proposals {
   display: grid;
-  gap: 6px;
-  margin: 0 0 8px;
+  gap: var(--space-xs);
+  margin: 0 0 var(--space-sm);
 }
 
 .ai-stale-proposal-group {
@@ -1023,7 +974,7 @@
 .ai-stale-proposal-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   min-width: 0;
   color: var(--text-muted);
 }
@@ -1086,14 +1037,14 @@
 }
 
 .ai-stale-proposal-error {
-  margin: 0 0 0 18px;
-  color: var(--danger, #b42318);
+  margin: 0 0 0 var(--space-lg);
+  color: var(--danger);
   font-size: 11px;
 }
 
 .ai-stale-proposal-group--conflict {
-  padding: 6px 8px;
-  border-radius: 8px;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-tool);
   border: 1px solid color-mix(in srgb, var(--warning) 28%, var(--border-subtle));
   background: color-mix(in srgb, var(--warning) 8%, var(--background));
 }
@@ -1115,8 +1066,8 @@
 .ai-stale-proposal-conflict-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin: 4px 0 0 18px;
+  gap: var(--space-md);
+  margin: var(--space-xs) 0 0 var(--space-lg);
 }
 
 .ai-stale-proposal-discard--primary {
@@ -1130,7 +1081,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--danger, #b42318);
+  color: var(--danger);
   font-size: 12px;
   cursor: pointer;
 }
@@ -1171,7 +1122,7 @@
 
 .ai-activity {
   display: grid;
-  gap: 4px;
+  gap: var(--space-xs);
   min-width: 0;
 }
 
@@ -1179,12 +1130,12 @@
   appearance: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   align-self: flex-start;
   max-width: 100%;
   padding: 2px 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
   background: transparent;
   color: var(--text-muted);
   font-size: 12px;
@@ -1225,15 +1176,15 @@
 .ai-activity-time {
   flex: 0 0 auto;
   color: var(--text-muted);
-  font-size: 10.5px;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
 
 .ai-activity-body {
   display: grid;
-  gap: 4px;
-  margin-left: 4px;
-  padding: 4px 0 4px 8px;
+  gap: var(--space-xs);
+  margin-left: var(--space-xs);
+  padding: var(--space-xs) 0 var(--space-xs) var(--space-sm);
   border-left: 1px solid var(--border-subtle);
 }
 
@@ -1257,7 +1208,7 @@
 .ai-activity-item {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr) auto;
-  gap: 8px;
+  gap: var(--space-sm);
   align-items: baseline;
   min-width: 0;
   color: var(--text-secondary);
@@ -1283,14 +1234,6 @@
   color: var(--warning);
 }
 
-.ai-activity-item-tool {
-  padding: 0 5px;
-  border-radius: 4px;
-  background: var(--surface-soft);
-  color: var(--text-secondary);
-  font-size: 10px;
-}
-
 .ai-activity-item-icon {
   display: inline-flex;
   align-items: center;
@@ -1305,10 +1248,10 @@
 
 .ai-activity-plan {
   display: grid;
-  gap: 4px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  background: #ffffff;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-tool-sm);
+  background: var(--background);
 }
 
 .ai-activity-plan-explanation {
@@ -1321,7 +1264,7 @@
 
 .ai-activity-plan-list {
   display: grid;
-  gap: 3px;
+  gap: var(--space-xs);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1330,7 +1273,7 @@
 .ai-activity-plan-item {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);
-  gap: 8px;
+  gap: var(--space-sm);
   align-items: baseline;
   color: var(--text-secondary);
   font-size: 11px;
@@ -1367,9 +1310,9 @@
   max-height: 240px;
   margin: 2px 0 0;
   overflow: auto;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: #ffffff;
+  padding: var(--space-sm);
+  border-radius: var(--radius-tool-sm);
+  background: var(--background);
   color: var(--text-secondary);
   font-size: 12px;
   line-height: 1.6;
@@ -1379,7 +1322,7 @@
 .ai-activity-stream p,
 .ai-activity-stream ul,
 .ai-activity-stream ol {
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-xs);
 }
 
 .ai-activity-stream p:last-child,
@@ -1391,33 +1334,33 @@
 .ai-activity-stream h3,
 .ai-activity-stream h4,
 .ai-activity-stream h5 {
-  margin: 6px 0 4px;
+  margin: var(--space-xs) 0;
   font-weight: 600;
   color: var(--text-primary);
 }
 
 .ai-activity-stream h3 { font-size: 13px; }
-.ai-activity-stream h4 { font-size: 12.5px; }
+.ai-activity-stream h4 { font-size: 12px; }
 .ai-activity-stream h5 { font-size: 12px; }
 
 .ai-activity-stream ul,
 .ai-activity-stream ol {
-  padding-left: 18px;
+  padding-left: var(--space-lg);
 }
 
 .ai-activity-stream code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
-  padding: 1px 4px;
-  border-radius: 3px;
-  background: var(--surface-muted, rgba(0, 0, 0, 0.05));
+  padding: 1px var(--space-xs);
+  border-radius: var(--radius-inner);
+  background: var(--surface-muted);
 }
 
 .ai-activity-stream .ai-stream-code {
-  margin: 4px 0 6px;
-  padding: 6px 8px;
-  background: var(--surface-muted, rgba(0, 0, 0, 0.04));
-  border-radius: 4px;
+  margin: var(--space-xs) 0;
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--surface-muted);
+  border-radius: var(--radius-inner);
   font-size: 11px;
   white-space: pre-wrap;
   overflow-x: auto;
@@ -1429,24 +1372,14 @@
 
 .ai-activity-stream .math-preview-display {
   display: block;
-  margin: 4px 0;
+  margin: var(--space-xs) 0;
   text-align: center;
-}
-
-.ai-chat-result-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.ai-chat-result-actions .button.primary {
-  flex: 1;
 }
 
 .ai-chat-result-status {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   color: var(--text-muted);
   font-size: 11px;
   font-weight: 650;
@@ -1455,7 +1388,7 @@
 .ai-chat-result-status .applied {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-xs);
   color: var(--success);
 }
 
@@ -1464,11 +1397,11 @@
 .ai-chat-result-restore {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-xs);
   margin-left: auto;
-  padding: 2px 8px;
+  padding: 2px var(--space-sm);
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: transparent;
   color: var(--text-muted);
   font: inherit;
@@ -1489,86 +1422,20 @@
 
 .ai-chat-error {
   margin: 0;
-  padding: 8px 10px;
+  padding: var(--space-sm);
   border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--border-subtle));
-  border-radius: 8px;
+  border-radius: var(--radius-tool);
   background: var(--danger-soft);
   color: var(--danger);
   font-size: 12px;
   line-height: 1.55;
 }
 
-.ai-reference-popover {
-  position: fixed;
-  z-index: 1200;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid color-mix(in srgb, var(--accent) 48%, var(--border));
-  border-radius: 7px;
-  background: #111111;
-  color: #ffffff;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.ai-reference-popover:hover,
-.ai-reference-popover:focus-visible {
-  background: #242424;
-  outline: 2px solid color-mix(in srgb, var(--accent) 48%, transparent);
-  outline-offset: 2px;
-}
-
-.ai-reference-card {
-  display: grid;
-  gap: 8px;
-  margin-top: 10px;
-  padding: 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 7px;
-  background: var(--surface-soft);
-}
-
-.ai-reference-card.empty {
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.ai-reference-card.empty p {
-  margin: 0;
-}
-
-.ai-reference-card-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 650;
-}
-
-.ai-reference-card-title strong {
-  color: var(--text-primary);
-  font-size: 12px;
-}
-
 .ai-edit-instruction {
   min-height: 126px;
-  padding: 8px;
+  padding: var(--space-sm);
   resize: vertical;
   line-height: 1.55;
-}
-
-.ai-edit-run-button {
-  width: 100%;
-  margin-top: 12px;
 }
 
 .ai-chat-composer {
@@ -1576,63 +1443,14 @@
   right: 0;
   bottom: 0;
   left: 0;
-  z-index: 12;
+  z-index: 10;
   margin: 0;
-  padding: 0 12px 12px;
+  padding: 0 var(--space-md) var(--space-md);
   border-top: 0;
   background: transparent;
   pointer-events: none;
   display: grid;
-  gap: 6px;
-}
-
-.ai-chat-proposal-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 7px 8px;
-  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border));
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--background) 94%, var(--accent));
-  box-shadow: 0 8px 20px rgb(15 23 42 / 0.1);
-  pointer-events: auto;
-}
-
-.ai-chat-proposal-actions-summary {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  color: var(--text-secondary);
-  font-size: 11px;
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ai-chat-proposal-action {
-  flex: none;
-  min-height: 27px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--background);
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.ai-chat-proposal-action.primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: #fff;
-}
-
-.ai-chat-proposal-action:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
+  gap: var(--space-xs);
 }
 
 .ai-chat-input-shell {
@@ -1643,13 +1461,13 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-dialog);
   background: var(--background);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.86), 0 12px 30px rgba(15, 23, 42, 0.14);
+  box-shadow: var(--shadow-floating);
   pointer-events: auto;
 }
 
 .ai-chat-input-shell:focus-within {
   border-color: var(--border-strong);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--border-strong) 28%, transparent);
+  box-shadow: var(--shadow-focus-ring);
 }
 
 /* ChatPromptField.tsx: メンション/添付/モデル選択なしの最小構成コンポーザー
@@ -1674,7 +1492,7 @@
   display: flex;
   align-items: flex-start;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 
 .ai-chat-context-row:has(.ai-chat-overlay-preview) {
@@ -1684,13 +1502,13 @@
 .ai-chat-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-xs);
   max-width: 100%;
   min-width: 0;
   height: 22px;
-  padding: 0 3px 0 7px;
+  padding: 0 var(--space-xs) 0 var(--space-sm);
   border: 1px solid var(--border-subtle);
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
   background: var(--surface-soft);
   color: var(--accent);
   font-size: 11px;
@@ -1710,20 +1528,9 @@
   font-weight: 650;
 }
 
-.ai-chat-chip[data-reference-kind="textSelection"] {
-  color: #0f766e;
-}
-
-.ai-chat-chip[data-reference-kind="inlineMath"] {
-  color: #8a5b00;
-}
-
+/* 参照の種類はアイコンの形で見分ける。色は青 (上の既定) にそろえ、添付だけ灰色にする。 */
 .ai-chat-chip[data-reference-kind="attachment"] {
   color: var(--text-secondary);
-}
-
-.ai-chat-chip[data-reference-kind="sigma-doc"] {
-  color: #2563eb;
 }
 
 .ai-chat-chip-remove {
@@ -1734,7 +1541,7 @@
   height: 16px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-inner);
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
@@ -1762,8 +1569,8 @@
   width: 100%;
   aspect-ratio: 1.18 / 1;
   border: 1px solid var(--border-subtle);
-  border-radius: 12px;
-  background: #ffffff;
+  border-radius: var(--radius-control);
+  background: var(--background);
   background-position: center;
   background-repeat: no-repeat;
   background-size: contain;
@@ -1792,15 +1599,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: var(--space-xs);
   min-width: 22px;
   height: 22px;
-  padding: 0 5px;
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.94);
-  color: #1f2937;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+  padding: 0 var(--space-xs);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-round);
+  background: color-mix(in srgb, var(--background) 94%, transparent);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-floating);
   font-size: 11px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -1809,7 +1616,7 @@
 }
 
 .ai-chat-attachment-annotate[data-has-annotations="true"] {
-  color: #2563eb;
+  color: var(--accent);
   transition: opacity 120ms ease;
 }
 
@@ -1821,27 +1628,28 @@
 
 .ai-chat-attachment-annotate:hover,
 .ai-chat-attachment-annotate:focus-visible {
-  background: #ffffff;
-  color: #0f172a;
+  background: var(--background);
+  color: var(--text-primary);
   outline: none;
 }
 
 .ai-chat-attachment-annotate[data-has-annotations="true"]:hover,
 .ai-chat-attachment-annotate[data-has-annotations="true"]:focus-visible {
-  color: #1d4ed8;
+  color: var(--primary-600);
 }
 
 .ai-chat-attachment-name {
   justify-self: start;
   max-width: 100%;
   min-width: 0;
-  margin-top: -10px;
-  padding: 4px 9px;
+  /* 画像の下端に名札を少し重ねる。 */
+  margin-top: calc(-1 * var(--space-sm));
+  padding: var(--space-xs) var(--space-sm);
   overflow: hidden;
   border: 1px solid var(--border-subtle);
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: var(--surface);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+  box-shadow: var(--shadow-floating);
   color: var(--text-primary);
   font-size: 11px;
   font-weight: 650;
@@ -1861,14 +1669,14 @@
   bottom: 4px;
   max-width: calc(100% - 8px);
   margin: 0;
-  padding: 1px 5px;
+  padding: 1px var(--space-xs);
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, #ffffff 94%, transparent);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  border-radius: var(--radius-round);
+  background: color-mix(in srgb, var(--background) 94%, transparent);
+  box-shadow: var(--shadow-floating);
   color: var(--text-muted);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 650;
   line-height: 1.2;
   pointer-events: none;
@@ -1886,38 +1694,38 @@
   width: 22px;
   height: 22px;
   padding: 0;
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.94);
-  color: #1f2937;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-round);
+  background: color-mix(in srgb, var(--background) 94%, transparent);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-floating);
   cursor: pointer;
 }
 
 .ai-chat-attachment-remove:hover,
 .ai-chat-attachment-remove:focus-visible {
-  background: #ffffff;
-  color: #0f172a;
+  background: var(--background);
+  color: var(--text-primary);
   outline: none;
 }
 
 .ai-chat-mention-popover {
   display: grid;
-  gap: 3px;
+  gap: var(--space-xs);
   max-height: 220px;
   overflow-y: auto;
-  padding: 7px;
+  padding: var(--space-sm);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-tool);
   background: var(--surface);
-  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+  box-shadow: var(--shadow-floating);
 }
 
 .ai-chat-mention-title {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 5px 5px;
+  gap: var(--space-xs);
+  padding: var(--space-xs);
   color: var(--text-muted);
   font-size: 11px;
   font-weight: 750;
@@ -1926,12 +1734,12 @@
 .ai-chat-mention-option {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) auto;
-  gap: 8px;
+  gap: var(--space-sm);
   align-items: center;
   min-height: 38px;
-  padding: 5px 7px;
+  padding: var(--space-xs) var(--space-sm);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
   background: transparent;
   color: var(--text-secondary);
   text-align: left;
@@ -1980,64 +1788,9 @@
 .ai-chat-mention-empty {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   min-height: 34px;
-  padding: 0 7px;
-}
-
-.ai-chat-reference-preview {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-  max-height: 96px;
-  overflow: hidden;
-  padding: 8px 9px;
-  border: 1px solid var(--border-subtle);
-  border-left: 3px solid var(--accent);
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--accent-soft) 36%, #ffffff);
-}
-
-.ai-chat-reference-preview[data-reference-kind="textSelection"] {
-  border-left-color: #0f766e;
-  background: #f2fbf7;
-}
-
-.ai-chat-reference-preview[data-reference-kind="inlineMath"] {
-  border-left-color: #b7791f;
-  background: #fffaf0;
-}
-
-.ai-chat-reference-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 750;
-}
-
-.ai-chat-reference-header code {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-muted);
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ai-chat-reference-preview p {
-  display: -webkit-box;
-  margin: 0;
-  overflow: hidden;
-  color: var(--text-primary);
-  font-size: 12px;
-  line-height: 1.45;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  white-space: pre-wrap;
+  padding: 0 var(--space-sm);
 }
 
 .ai-chat-input {
@@ -2074,7 +1827,7 @@
    入力欄の外へ押し出される。 */
 .ai-chat-toolbar {
   display: flex;
-  gap: 8px;
+  gap: var(--space-sm);
   align-items: center;
   min-width: 0;
 }
@@ -2095,6 +1848,9 @@
   min-width: 0;
 }
 
+/* 素の button の「＋」と送信。サイドチャットの入力欄は共通の IconButton を使い、ここは実行カード
+   (ai-run-card-composer)・図のチャット・スキルの下書き欄の素の button にだけ効く。共通の Button は
+   [data-tone] を持つので、状態ごとの規則は :not([data-tone]) で素の button に限る。 */
 .ai-chat-icon-button,
 .ai-chat-send-button {
   display: inline-flex;
@@ -2113,8 +1869,8 @@
 
 .ai-chat-icon-button:hover,
 .ai-chat-icon-button:focus-visible,
-.ai-chat-send-button:hover,
-.ai-chat-send-button:focus-visible {
+.ai-chat-send-button:not([data-tone]):hover,
+.ai-chat-send-button:not([data-tone]):focus-visible {
   border-color: var(--border);
   background: var(--surface-soft);
   color: var(--text-primary);
@@ -2130,19 +1886,19 @@
 .ai-chat-send-button {
   width: 34px;
   height: 34px;
-  border-color: #111111;
-  background: #111111;
-  color: #ffffff;
+  border-color: var(--text-primary);
+  background: var(--text-primary);
+  color: var(--background);
 }
 
-.ai-chat-send-button:hover,
-.ai-chat-send-button:focus-visible {
-  border-color: #000000;
-  background: #000000;
-  color: #ffffff;
+.ai-chat-send-button:not([data-tone]):hover,
+.ai-chat-send-button:not([data-tone]):focus-visible {
+  border-color: color-mix(in srgb, var(--text-primary) 88%, var(--background));
+  background: color-mix(in srgb, var(--text-primary) 88%, var(--background));
+  color: var(--background);
 }
 
-.ai-chat-send-button:disabled {
+.ai-chat-send-button:not([data-tone]):disabled {
   border-color: var(--border);
   background: var(--surface-strong);
   color: var(--text-muted);
@@ -2151,15 +1907,15 @@
 .ai-chat-model-button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   /* 名前は短い (モデルの短い名前 · 思考の深さ)。幅いっぱいに広げず、山形を名前のすぐ後ろに置く。 */
   width: fit-content;
   max-width: 100%;
   min-width: 0;
   height: 30px;
-  padding: 0 6px 0 8px;
+  padding: 0 var(--space-xs) 0 var(--space-sm);
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--radius-tool);
   background: transparent;
   color: var(--text-secondary);
   font-size: 12px;
@@ -2191,7 +1947,7 @@
 .ai-chat-model-button-label {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-xs);
   min-width: 0;
   flex: 0 1 auto;
   overflow: hidden;
@@ -2228,12 +1984,12 @@
 .ai-chat-model-menu-item {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) 18px;
-  gap: 8px;
+  gap: var(--space-sm);
   align-items: center;
   min-height: 32px;
-  padding: 0 8px;
+  padding: 0 var(--space-sm);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
   background: transparent;
   color: var(--text-secondary);
   font-size: 12px;
@@ -2289,7 +2045,7 @@
 
 .ai-chat-model-menu-note {
   min-height: 30px;
-  padding: 7px 8px;
+  padding: var(--space-sm);
   color: var(--text-muted);
   font-size: 11px;
   line-height: 1.35;
@@ -2299,17 +2055,17 @@
   position: absolute;
   left: 0;
   bottom: calc(100% + 8px);
-  z-index: 30;
+  z-index: 10;
   display: grid;
   gap: 2px;
   width: 244px;
   max-height: 340px;
   overflow-y: auto;
-  padding: 10px;
+  padding: var(--space-sm);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-tool);
   background: var(--surface);
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-floating);
 }
 
 /* 統一コンテキストピッカー: 検索欄を上部に固定し、候補一覧だけがスクロールする
@@ -2319,8 +2075,8 @@
   flex-direction: column;
   width: 280px;
   max-height: 380px;
-  gap: 6px;
-  padding: 8px;
+  gap: var(--space-xs);
+  padding: var(--space-sm);
   overflow: hidden;
 }
 
@@ -2360,27 +2116,22 @@
 }
 
 .ai-chat-menu-title {
-  padding: 5px 7px;
+  padding: var(--space-xs) var(--space-sm);
   color: var(--text-muted);
   font-size: 11px;
   font-weight: 700;
 }
 
-/* AIの権限のボタン。「＋」の隣に、枠なしのアイコンだけで置く。 */
+/* AIの権限のボタン。「＋」の隣に、枠なしのアイコンだけ (IconButton の ghost) で置く。 */
 .ai-chat-permission-wrap,
 .ai-chat-usage-wrap {
   position: relative;
 }
 
-.ai-chat-permission-button {
-  border-color: transparent;
-  background: transparent;
-  cursor: pointer;
-}
-
 /* 既定でない権限 (読み取りのみ・自動で適用) は灰色の面にする — AI の動きがふだんと変わる状態を、
-   アイコンの違いだけに頼らない。名前は title と読み上げに入っている。 */
-.ai-chat-permission-button:not([data-mode="ask"]) {
+   アイコンの違いだけに頼らない。名前は title と読み上げに入っている。
+   IconButton の ghost (属性つき) より強くするため [data-tone] を付ける。 */
+.ai-chat-permission-button[data-tone]:not([data-mode="ask"]) {
   border-color: var(--border-subtle);
   background: var(--surface-muted);
   color: var(--text-primary);
@@ -2393,17 +2144,17 @@
 .ai-chat-permission-item {
   align-items: start;
   min-height: 46px;
-  padding-top: 7px;
-  padding-bottom: 7px;
+  padding-top: var(--space-sm);
+  padding-bottom: var(--space-sm);
 }
 
 .ai-chat-permission-item > svg {
   margin-top: 1px;
 }
 
+/* 名前と説明の間は行間だけで分ける。上下の余白を sm に寄せた2pxをここで吸収し、項目の高さを変えない。 */
 .ai-chat-permission-item-copy {
   display: grid;
-  gap: 2px;
   min-width: 0;
 }
 
@@ -2415,12 +2166,9 @@
   white-space: normal;
 }
 
-/* 使用状況のボタン。輪はこの会話のコンテキスト使用率。 */
+/* 使用状況のボタン (IconButton の ghost)。輪はこの会話のコンテキスト使用率。右上に利用枠の印を重ねる。 */
 .ai-chat-usage-button {
   position: relative;
-  border-color: transparent;
-  background: transparent;
-  cursor: pointer;
 }
 
 .ai-chat-usage-ring-track,
@@ -2485,12 +2233,12 @@
 
 .ai-chat-usage-section > :not(.ai-chat-menu-title) {
   margin: 0;
-  padding: 0 7px;
+  padding: 0 var(--space-sm);
 }
 
 .ai-chat-usage-settings-link {
   border-top: 1px solid var(--border-subtle);
-  border-radius: 0 0 6px 6px;
+  border-radius: 0 0 var(--radius-tool-sm) var(--radius-tool-sm);
 }
 
 .ai-chat-usage-settings-link:hover,
@@ -2633,20 +2381,20 @@
 .ai-provider-switch-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   flex: 1 1 0;
   justify-content: center;
   min-width: 0;
   height: 30px;
   padding: 0 var(--space-sm);
-  border: 0;
-  border-radius: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-tool);
   background: transparent;
   color: var(--text-muted);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
 .ai-provider-switch-item:hover:not(:disabled):not([data-active="true"]),
@@ -2661,9 +2409,9 @@
 }
 
 .ai-provider-switch-item[data-active="true"] {
+  border-color: var(--border-subtle);
   background: var(--background);
   color: var(--text-primary);
-  box-shadow: 0 1px 2px rgb(15 23 42 / 0.12), 0 0 0 1px var(--border-subtle);
 }
 
 .ai-provider-switch-item:disabled {
@@ -2673,33 +2421,33 @@
 
 /* Claudeの初回ターミナルログイン手順 */
 .ai-connection-steps {
-  margin: 4px 0 12px;
-  padding-left: 20px;
+  margin: var(--space-xs) 0 var(--space-md);
+  padding-left: var(--space-lg);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-xs);
   color: var(--text-muted);
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.5;
   text-align: left;
 }
 
 .ai-connection-steps code {
-  padding: 1px 5px;
-  border-radius: 5px;
-  background: var(--surface-strong, rgba(127, 127, 127, 0.14));
+  padding: 1px var(--space-xs);
+  border-radius: var(--radius-inner);
+  background: var(--surface-strong);
   font-size: 12px;
 }
 
 .ai-chat-context-menu button {
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr);
-  gap: 9px;
+  gap: var(--space-sm);
   align-items: center;
   min-height: 34px;
-  padding: 0 8px;
+  padding: 0 var(--space-sm);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
   background: transparent;
   color: var(--text-secondary);
   font-size: 13px;
@@ -2720,19 +2468,8 @@
 
 .ai-chat-menu-divider {
   height: 1px;
-  margin: 5px 0;
+  margin: var(--space-xs) 0;
   background: var(--border-subtle);
-}
-
-.ai-edit-message {
-  margin: 9px 0 0;
-  color: var(--danger);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.ai-edit-message.ok {
-  color: var(--success);
 }
 
 .ai-agent-activity {
@@ -2740,296 +2477,29 @@
   top: 50px;
   z-index: 5;
   display: grid;
-  gap: 10px;
-  margin-bottom: 12px;
-  padding: 10px;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-md);
+  padding: var(--space-sm);
   border: 1px solid var(--border-subtle);
-  border-radius: 8px;
+  border-radius: var(--radius-tool);
   background: var(--surface);
-}
-
-.ai-agent-status-row,
-.ai-agent-status-title,
-.ai-agent-stream-title {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-
-.ai-agent-status-row {
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.ai-agent-status-row code {
-  flex: 0 0 auto;
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
-.ai-agent-status-title {
-  gap: 7px;
-  color: var(--text-primary);
-  font-size: 12px;
-}
-
-.ai-agent-live-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--text-disabled);
-}
-
-.ai-agent-activity[data-running="true"] .ai-agent-live-dot {
-  background: var(--accent);
-  animation: agentPulse 1.2s ease-in-out infinite;
-}
-
-.ai-agent-activity[data-phase="complete"] .ai-agent-live-dot {
-  background: var(--success);
-}
-
-.ai-agent-current {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.ai-agent-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.ai-agent-metric {
-  display: grid;
-  grid-template-columns: 14px minmax(0, 1fr);
-  gap: 1px 5px;
-  min-width: 0;
-  padding: 7px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 7px;
-  background: var(--background);
-  color: var(--text-muted);
-}
-
-.ai-agent-metric svg {
-  grid-row: 1 / span 2;
-  margin-top: 1px;
-}
-
-.ai-agent-metric span {
-  overflow: hidden;
-  font-size: 10px;
-  line-height: 1.1;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ai-agent-metric strong {
-  overflow: hidden;
-  color: var(--text-primary);
-  font-size: 11px;
-  line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ai-agent-stream-block {
-  display: grid;
-  gap: 5px;
-}
-
-.ai-agent-stream-title {
-  gap: 5px;
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.ai-agent-stream-block pre {
-  max-height: 92px;
-  margin: 0;
-  overflow: auto;
-  padding: 8px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 7px;
-  background: var(--background);
-  color: var(--text-primary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
-  line-height: 1.45;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.ai-agent-event-list {
-  display: grid;
-  max-height: 136px;
-  overflow: auto;
-  border-top: 1px solid var(--border-subtle);
-}
-
-.ai-agent-event {
-  display: grid;
-  grid-template-columns: 10px 34px 44px minmax(0, 1fr);
-  gap: 6px;
-  align-items: start;
-  min-width: 0;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--border-subtle);
-  color: var(--text-secondary);
-  font-size: 11px;
-  line-height: 1.35;
-}
-
-.ai-agent-event.empty {
-  grid-template-columns: 10px minmax(0, 1fr);
-  color: var(--text-muted);
-}
-
-.ai-agent-event-dot {
-  width: 6px;
-  height: 6px;
-  margin-top: 5px;
-  border-radius: 999px;
-  background: var(--border-strong);
-}
-
-.ai-agent-event[data-kind="stream"] .ai-agent-event-dot {
-  background: var(--accent);
-}
-
-.ai-agent-event[data-kind="tool"] .ai-agent-event-dot {
-  background: var(--warning);
-}
-
-.ai-agent-event[data-kind="validation"] .ai-agent-event-dot {
-  background: var(--success);
-}
-
-.ai-agent-event[data-kind="error"] .ai-agent-event-dot {
-  background: var(--danger);
-}
-
-.ai-agent-event-time,
-.ai-agent-event-kind {
-  overflow: hidden;
-  color: var(--text-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ai-agent-event-kind {
-  color: var(--text-secondary);
-}
-
-.ai-agent-event-message {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.ai-agent-tool-name {
-  grid-column: 4;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  width: fit-content;
-  max-width: 100%;
-  overflow: hidden;
-  padding: 2px 5px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 5px;
-  background: var(--background);
-  color: var(--text-secondary);
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .ai-edit-preview {
   display: grid;
-  gap: 10px;
-}
-
-.ai-edit-rendered-preview {
-  display: grid;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 7px;
-  background: var(--surface-soft);
-}
-
-.ai-edit-rendered-preview-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.ai-edit-rendered-preview-title {
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.ai-edit-rendered-preview-header p {
-  margin: 2px 0 0;
-  color: var(--text-secondary);
-  font-size: 11px;
-  line-height: 1.45;
-}
-
-.ai-edit-rendered-preview-viewport {
-  max-height: 430px;
-  overflow: auto;
-  border: 1px solid var(--border-subtle);
-  border-radius: 6px;
-  background: #eef1f5;
-}
-
-.ai-edit-rendered-preview-stage {
-  width: max-content;
-  padding: 10px;
-  zoom: 0.34;
-}
-
-.ai-edit-rendered-preview-stage .print-page-thumbnail-stack {
-  gap: 14px;
-}
-
-.ai-edit-rendered-preview-stage .print-a4-page {
-  border-color: #d8dde6;
-  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
-}
-
-.ai-edit-rendered-preview-error {
-  margin: 0;
-  color: var(--danger);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.ai-edit-summary {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.55;
+  gap: var(--space-sm);
 }
 
 .ai-edit-plan-list {
   display: grid;
-  gap: 5px;
+  gap: var(--space-xs);
 }
 
 .ai-edit-plan-list ol {
   display: grid;
-  gap: 5px;
+  gap: var(--space-xs);
   margin: 0;
-  padding-left: 18px;
+  padding-left: var(--space-lg);
   color: var(--text-primary);
   font-size: 12px;
   line-height: 1.5;
@@ -3040,140 +2510,10 @@
   font-size: 11px;
 }
 
-.ai-edit-operation-list {
-  display: grid;
-  gap: 10px;
-}
-
-.ai-edit-operation-overview {
-  display: grid;
-  gap: 6px;
-}
-
-.ai-edit-operation-overview ul {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.ai-edit-operation-overview li {
-  display: grid;
-  gap: 3px;
-  padding: 8px 9px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 6px;
-  background: var(--background);
-}
-
-.ai-edit-operation-overview li > span {
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.ai-edit-operation {
-  display: grid;
-  gap: 7px;
-  padding: 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 7px;
-  background: var(--surface-soft);
-}
-
-.ai-edit-operation-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.ai-edit-operation-title code {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-secondary);
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ai-edit-operation-summary {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.ai-edit-preview-block {
-  display: grid;
-  gap: 5px;
-}
-
 .ai-edit-preview-title {
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 700;
-}
-
-.ai-edit-preview-block pre {
-  max-height: 220px;
-  margin: 0;
-  overflow: auto;
-  padding: 9px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 7px;
-  background: var(--background);
-  color: var(--text-primary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-}
-
-.ai-edit-preview-rich-text {
-  max-height: 220px;
-  margin: 0;
-  overflow: auto;
-  padding: 9px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 7px;
-  background: var(--background);
-  color: var(--text-primary);
-  font-size: 12px;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-}
-
-.spin-icon {
-  animation: spin 900ms linear infinite;
-}
-
-.ai-shimmer-marker,
-.ai-shimmer-text {
-  display: inline-block;
-  background-image: linear-gradient(
-    90deg,
-    var(--text-muted) 0%,
-    var(--text-primary) 44%,
-    var(--text-muted) 88%
-  );
-  background-size: 220% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: aiTextShimmer 1400ms linear infinite;
-}
-
-.ai-shimmer-marker {
-  font-weight: 850;
-}
-
-.ai-chat-send-button .ai-shimmer-marker {
-  background-image: linear-gradient(90deg, #dbeafe 0%, #ffffff 44%, #dbeafe 88%);
 }
 
 @keyframes aiTextShimmer {

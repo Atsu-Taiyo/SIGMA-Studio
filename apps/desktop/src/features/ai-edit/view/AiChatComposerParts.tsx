@@ -42,6 +42,19 @@ export function AttachmentAnnotateButton({
     </button>
   );
 }
+/**
+ * 参照・添付のチップの中の小さな×。チップは文の1行に収まる高さなので、共通の IconButton (最小30px) ではなく
+ * チップに合わせた16pxの押し場所にする。
+ */
+export function ChipRemoveButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    // eslint-disable-next-line design-system/use-icon-button -- 文中のチップに入る16pxの×。IconButton の最小 (30px) ではチップの高さが変わる
+    <button type="button" className="ai-chat-chip-remove" title={label} aria-label={label} onClick={onClick}>
+      <X size={12} />
+    </button>
+  );
+}
+
 export function MentionedDocumentChip({
   item,
   onRemove,
@@ -54,15 +67,7 @@ export function MentionedDocumentChip({
     <span className="ai-chat-chip" data-reference-kind="sigma-doc" title={item.documentPath || item.title}>
       <FileText size={12} />
       <span className="ai-chat-chip-label">{item.title}</span>
-      <button
-        type="button"
-        className="ai-chat-chip-remove"
-        title={t("composer.removeMention")}
-        aria-label={t("composer.removeMention")}
-        onClick={onRemove}
-      >
-        <X size={12} />
-      </button>
+      <ChipRemoveButton label={t("composer.removeMention")} onClick={onRemove} />
     </span>
   );
 }
@@ -75,15 +80,7 @@ export function AiResourceChip({ item, onRemove }: { item: DesktopAiResourceMani
       <Sparkles size={12} />
       <span className="ai-chat-chip-label">{display.title}</span>
       <span className="ai-chat-chip-meta">{t("composer.skills")}</span>
-      <button
-        type="button"
-        className="ai-chat-chip-remove"
-        title={t("composer.removeResource")}
-        aria-label={t("composer.removeResource")}
-        onClick={onRemove}
-      >
-        <X size={12} />
-      </button>
+      <ChipRemoveButton label={t("composer.removeResource")} onClick={onRemove} />
     </span>
   );
 }
@@ -206,15 +203,7 @@ export function AttachmentPreview({
       <span className="ai-chat-chip ai-chat-file-chip" data-reference-kind="attachment" title={attachment.name}>
         <FileIcon size={12} />
         <span className="ai-chat-chip-label">{attachment.name}</span>
-        <button
-          type="button"
-          className="ai-chat-chip-remove"
-          title={t("attachment.remove")}
-          aria-label={t("attachment.remove")}
-          onClick={onRemove}
-        >
-          <X size={12} />
-        </button>
+        <ChipRemoveButton label={t("attachment.remove")} onClick={onRemove} />
       </span>
     );
   }
@@ -249,6 +238,7 @@ export function AttachmentPreview({
           onClick={onAnnotate}
         />
       ) : null}
+      {/* eslint-disable-next-line design-system/use-icon-button -- 画像の角に重ねる22pxの×。IconButton の最小 (30px) では小さな画像を隠す */}
       <button
         type="button"
         className="ai-chat-attachment-remove"

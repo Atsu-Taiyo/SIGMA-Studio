@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
+import { IconButton } from "@/components/ui/Button";
 import { Menu, MenuContent, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@/components/ui/Menu";
 import { AI_PERMISSION_MODES, type AiPermissionMode } from "@/lib/ai/ai-permission-mode";
 import { aiProviderLabel, type AiProvider } from "@/lib/ai/ai-providers";
@@ -51,15 +52,16 @@ export function AiPermissionPicker() {
     <div className="ai-chat-permission-wrap">
       <Menu onOpenChange={(open) => { if (open) setFailed(false); }}>
         <MenuTrigger asChild>
-          <button
-            type="button"
-            className="ai-chat-icon-button ai-chat-permission-button"
+          <IconButton
+            tone="ghost"
+            size="sm"
+            className="ai-chat-permission-button"
             data-mode={mode}
             title={failed ? t("permission.saveFailed") : `${t("permission.title")}: ${t(current.label)}`}
-            aria-label={t("permission.buttonAria", { replace: { label: t(current.label) } })}
+            label={t("permission.buttonAria", { replace: { label: t(current.label) } })}
           >
             <CurrentIcon size={16} aria-hidden="true" />
-          </button>
+          </IconButton>
         </MenuTrigger>
         <MenuContent
           side="top"
@@ -134,14 +136,14 @@ export function AiUsageButton({ provider, contextUsage, onOpenUsageSettings }: A
 
   return (
     <div className="ai-chat-usage-wrap">
-      <button
+      <IconButton
         ref={buttonRef}
-        type="button"
-        className="ai-chat-icon-button ai-chat-usage-button"
+        tone="ghost"
+        size="sm"
+        className="ai-chat-usage-button"
         data-context-level={contextLevel}
         data-limit-level={limitLevel}
-        title={title}
-        aria-label={title}
+        label={title}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => {
@@ -164,7 +166,7 @@ export function AiUsageButton({ provider, contextUsage, onOpenUsageSettings }: A
           )}
         </svg>
         {limitLevel !== "normal" && <span className="ai-chat-usage-badge" aria-hidden="true" />}
-      </button>
+      </IconButton>
       {open && (
         <ToolbarPopover
           open

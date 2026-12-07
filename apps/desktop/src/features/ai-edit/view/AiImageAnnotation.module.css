@@ -4,8 +4,9 @@
 
 .marks,
 .dialog {
+  /* eslint-disable-next-line design-system/color-token -- AIへ送る画像に描き込む印 (AI_IMAGE_ANNOTATION_COLOR) と同じ青にする */
   --ai-image-annotation-color: #2563eb;
-  --ai-image-annotation-fill: rgb(37 99 235 / 10%);
+  --ai-image-annotation-fill: color-mix(in srgb, var(--ai-image-annotation-color) 10%, transparent);
 }
 
 /* ---- 印 ---- */
@@ -20,9 +21,10 @@
   position: absolute;
   box-sizing: border-box;
   border: 2px solid var(--ai-image-annotation-color);
-  border-radius: 2px;
+  border-radius: calc(var(--radius-inner) / 2);
   background: var(--ai-image-annotation-fill);
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 90%);
+  /* eslint-disable-next-line design-system/shadow-token -- 画像の上の印の白い縁。AIへ送る画像の印と同じく、どんな地の色でも見えるようにする */
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--background) 90%, transparent);
 }
 
 .region[data-draft="true"] {
@@ -30,7 +32,7 @@
 }
 
 .region[data-active="true"] {
-  background: rgb(37 99 235 / 16%);
+  background: color-mix(in srgb, var(--ai-image-annotation-color) 16%, transparent);
 }
 
 /* 点を囲む輪。中は塗らず、指した所そのものを見えるままにする。 */
@@ -38,8 +40,9 @@
   position: absolute;
   box-sizing: border-box;
   border: 2px solid var(--ai-image-annotation-color);
-  border-radius: 999px;
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 90%), inset 0 0 0 1px rgb(255 255 255 / 90%);
+  border-radius: var(--radius-round);
+  /* eslint-disable-next-line design-system/shadow-token -- 画像の上の印の白い縁。AIへ送る画像の印と同じく、どんな地の色でも見えるようにする */
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--background) 90%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--background) 90%, transparent);
   transform: translate(-50%, -50%);
 }
 
@@ -55,11 +58,10 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
-  border: 2px solid #ffffff;
-  border-radius: 999px;
+  border: 2px solid var(--background);
+  border-radius: var(--radius-round);
   background: var(--ai-image-annotation-color);
-  box-shadow: 0 1px 3px rgb(15 23 42 / 28%);
-  color: #ffffff;
+  color: var(--background);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -148,8 +150,8 @@
   line-height: 0;
   /* 縦横比が分かれば、小さな画像も段の幅か高さの上限まで広げて、場所を選びやすくする。 */
   width: var(--ai-image-annotation-frame-width, auto);
-  box-shadow: 0 0 0 1px var(--border-subtle);
-  background: #ffffff;
+  outline: 1px solid var(--border-subtle);
+  background: var(--background);
 }
 
 .image {
@@ -208,9 +210,9 @@
   width: 20px;
   height: 20px;
   flex: 0 0 auto;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: var(--ai-image-annotation-color);
-  color: #ffffff;
+  color: var(--background);
   font-size: 11px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
