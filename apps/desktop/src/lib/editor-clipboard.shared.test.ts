@@ -6,6 +6,9 @@ import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { cloneOverlayShapesForPaste, createOverlayClipboardPayload } from "@/lib/editor-clipboard";
+import { createGraph3DSpecPreset } from "@/features/drawing";
+import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
+import { createTranslator } from "@/lib/i18n";
 
 /** Shared sessions validate every binary update before journal append and become read-only on failure. */
 describe("pasting tables into a shared document", () => {
@@ -45,5 +48,50 @@ describe("pasting tables into a shared document", () => {
         expect(parseSigmaDocument(reopened.project()).pageLayout!.overlay!.overlaySnapshot!.shapes).toEqual(snapshot.shapes);
       } finally { reopened.destroy(); }
     } finally { client.destroy(); server.destroy(); }
+  });
+});
+
+describe("pasting one copy on two devices", () => {
+  it("keeps the parts of both pasted 3D figures (MISS R32)", () => {
+    const document = ensurePageLayout(createBlankDocument("共有の立体"));
+    document.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [{
+      id: "table_on_page", type: "tableShape", x: 10, y: 10, props: createTableShapeProps("plain"),
+    }] } };
+    // Copied from another shared material, whose figure has its parts under its own id already.
+    const elsewhere = new SharedDocument();
+    elsewhere.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "elsewhere", epoch: 1 });
+    const drawn = parseSigmaDocument(elsewhere.project());
+    drawn.pageLayout!.overlay!.overlaySnapshot!.shapes.push({
+      id: "graph3d_0c4f3e1a-6b2d-4a8e-9f17-3d5c2b1a0e9f", type: "graph3dShape", x: 20, y: 120,
+      props: { w: 320, h: 220, spec: createGraph3DSpecPreset("revolution", buildGraph3DPresetNames(createTranslator("ja", "shape"))) },
+    });
+    elsewhere.change(elsewhere.project(), JSON.parse(JSON.stringify(drawn)) as ObjectValue);
+    const copied = parseSigmaDocument(elsewhere.project()).pageLayout!.overlay!.overlaySnapshot!.shapes.slice(1);
+    elsewhere.destroy();
+    expect(copied[0].type === "graph3dShape" && copied[0].props.spec.objects[0].id).toBe("graph3d_0c4f3e1a-6b2d-4a8e-9f17-3d5c2b1a0e9f_solid_revolution");
+    const payload = createOverlayClipboardPayload(copied, {});
+    const origin = new SharedDocument();
+    origin.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared-paste", epoch: 1 });
+    const vector = origin.vector();
+    const pasted = [0, 1].map(() => {
+      const device = new SharedDocument(origin.snapshot());
+      const next = parseSigmaDocument(device.project());
+      next.pageLayout!.overlay!.overlaySnapshot!.shapes.push(...cloneOverlayShapesForPaste(payload).shapes);
+      device.change(device.project(), JSON.parse(JSON.stringify(next)) as ObjectValue);
+      const shapes = parseSigmaDocument(device.project()).pageLayout!.overlay!.overlaySnapshot!.shapes.slice(1);
+      const update = device.difference(vector);
+      device.destroy();
+      return { shapes, update };
+    });
+    for (const { update } of pasted) {
+      origin.prepareUpdate(update, parseSigmaDocument).destroy();
+      origin.applyUpdate(update);
+    }
+    const merged = parseSigmaDocument(origin.project()).pageLayout!.overlay!.overlaySnapshot!.shapes;
+    for (const shape of pasted.flatMap(({ shapes }) => shapes)) {
+      expect(shape.type === "graph3dShape" && shape.props.spec.objects.length).toBeGreaterThan(0);
+      expect(merged.find(({ id }) => id === shape.id)).toEqual(shape);
+    }
+    origin.destroy();
   });
 });
