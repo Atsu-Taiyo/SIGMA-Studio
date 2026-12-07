@@ -38,6 +38,7 @@ import type {
   SyncRecoveryImage,
 } from "../../src/features/collaboration/model/bridge";
 import type { SharedApproval } from "../../src/features/collaboration/model/approval";
+import { readRefusalReason } from "../../src/features/collaboration/model/refusal-reason";
 import { CollaborationAuth, collaborationConfig } from "./auth";
 import { PersonalDataClient } from "./personal-data";
 import { CollaborationProfiles } from "./profiles";
@@ -1812,7 +1813,7 @@ export class CollaborationSessions {
       // Which request was refused and the check the server names: most refusals are INVALID_REQUEST (MISS.md R21).
       ...(error instanceof CollaborationHttpError
         ? {
-            status: error.status, ...(error.details.action ? { action: error.details.action } : {}), reason: error.details.reason ?? error.message,
+            status: error.status, ...(error.details.action ? { action: error.details.action } : {}), reason: readRefusalReason(error.details.reason) ?? error.message,
             ...(error.details.operationId ? { refusedOperationId: error.details.operationId } : {}),
           }
         : {}),

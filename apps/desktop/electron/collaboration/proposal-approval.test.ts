@@ -502,7 +502,8 @@ describe("shared proposal approval", () => {
     // The approval request itself is refused: the step says so. A code that names the check comes without a reason.
     fixture.failNextApprovalBeforeTheServer(await refusal("approve", { error: "INVALID_REQUEST", reason: "TypeError in applyDraft < replayDrafts" }));
     const refusedApproval = await fixture.approve(proposal);
-    expect(!refusedApproval.ok && refusedApproval.error).toContain("断られたのは承認の送信です。サーバーの返答: INVALID_REQUEST（TypeError in applyDraft < replayDrafts）");
+    // Function names are left out: only words this app knows are shown.
+    expect(!refusedApproval.ok && refusedApproval.error).toContain("断られたのは承認の送信です。サーバーの返答: INVALID_REQUEST（TypeError）");
     fixture.failNextApprovalBeforeTheServer(await refusal("approve", { error: "MISSING_PRECONDITION" }));
     expect(await fixture.approve(proposal)).toEqual({ ok: false, error: refusedMessage("Approval", "MISSING_PRECONDITION") });
 
@@ -518,7 +519,7 @@ describe("shared proposal approval", () => {
       .filter((entry) => entry.event === "shared-proposal-approval-failed");
     expect(failures).toEqual([
       expect.objectContaining({ fileId: fixture.fileId, proposals: 1, step: "sync", action: "updates", status: 400, code: "INVALID_REQUEST", reason: "custom@content.#.children", refusedOperationId: refusedEdit }),
-      expect.objectContaining({ step: "approve", action: "approve", status: 400, code: "INVALID_REQUEST", reason: "TypeError in applyDraft < replayDrafts" }),
+      expect.objectContaining({ step: "approve", action: "approve", status: 400, code: "INVALID_REQUEST", reason: "TypeError" }),
       expect.objectContaining({ step: "approve", action: "approve", status: 400, code: "MISSING_PRECONDITION", reason: "MISSING_PRECONDITION" }),
       expect.objectContaining({ step: "sync", action: "updates", status: 413, code: "PAYLOAD_LIMIT", reason: "PAYLOAD_LIMIT" }),
     ]);
@@ -531,6 +532,33 @@ describe("shared proposal approval", () => {
     expect(en("electron.proposal.sharedServerRejectedDuringSync", {
       reply: en("electron.proposal.serverReplyWithReason", { code: "INVALID_REQUEST", reason: "custom@content.#.children" }),
     })).toBe("Earlier edits on this device were refused by the sharing server and have not reached it, so the proposal was not approved. You can fix this in Sharing details. Your edits are saved on this device. Server reply: INVALID_REQUEST (custom@content.#.children)");
+  });
+
+  // A reason is the server's text. A server of another version, or one that misbehaves, can put anything
+  // there that fits its shape; only the codes and field names this app knows reach the card and the log.
+  it("shows and logs only the codes and field names it knows from the server's reply", async () => {
+    const proposal = await fixture.createProposal(draftOf([replace("p_1", "The dog sat.")]));
+    const PRIVATE = ["taro.tanaka@example.com", "hanakoYamada", "hanako_yamada", "TANAKA_TARO", "Tanaka"];
+    const replies: [string, string][] = [
+      // Shaped like schema issues, with names that are no field of the document.
+      ["invalid_value@content.#.hanakoYamada hanako_yamada@content in Tanaka", "INVALID_REQUEST（invalid_value@content.#.* *@content）"],
+      // Not a reason the server writes: the card shows the code only.
+      ["taro.tanaka@example.com", "INVALID_REQUEST"],
+      ["TANAKA_TARO", "INVALID_REQUEST"],
+    ];
+    for (const [reason, reply] of replies) {
+      fixture.sessions.flush.mockRejectedValueOnce(await refusal("updates", { error: "INVALID_REQUEST", reason }));
+      expect(await fixture.approve(proposal)).toEqual({ ok: false, error: refusedMessage("Sync", reply) });
+    }
+    // A refusal that did not come from a response (one kept on disk) is read the same way.
+    fixture.sessions.flush.mockRejectedValueOnce(new CollaborationHttpError("INVALID_REQUEST", 400, 0, { action: "updates", reason: "Tanaka in taro.tanaka@example.com" }));
+    expect(await fixture.approve(proposal)).toEqual({ ok: false, error: refusedMessage("Sync", "INVALID_REQUEST") });
+
+    const ledger = await fixture.readLedger();
+    const reasons = ledger.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.event === "shared-proposal-approval-failed").map((entry) => entry.reason);
+    expect(reasons).toEqual(["invalid_value@content.#.* *@content", "INVALID_REQUEST", "INVALID_REQUEST", "INVALID_REQUEST"]);
+    for (const text of PRIVATE) expect(ledger).not.toContain(text);
   });
 
   it("logs a failed approval without the error's text", async () => {

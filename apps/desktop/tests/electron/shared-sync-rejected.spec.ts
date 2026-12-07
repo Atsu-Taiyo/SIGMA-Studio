@@ -24,8 +24,11 @@ const REFUSED = "共有サーバーがこの教材の変更を受け付けなか
 // Refused in the sync before approval, the document's earlier edits are stuck: the message says where to fix them.
 const SYNC_REFUSED = "この端末の前の編集が共有サーバーに断られて届いていないため、承認できませんでした。共有の詳細から直せます。";
 // Which check refused the request, as the sync server names it in its reply (never the material).
-const SYNC_REASON = "custom@pageLayout.overlay.overlaySnapshot.shapes.#.props.size";
+const SYNC_REASON = "custom@pageLayout.overlay.overlaySnapshot.*.*.* in validateDocument < applyUpdates";
 const APPROVAL_REASON = "TypeError in applyDraft < replayApprovedDrafts";
+// What the app shows and logs of them: its own known words, without the function names.
+const SYNC_REASON_SHOWN = "custom@pageLayout.overlay.overlaySnapshot.*.*.*";
+const APPROVAL_REASON_SHOWN = "TypeError";
 
 /**
  * MISS.md R21: a sync server whose document schema is older than the app refuses the document's oldest
@@ -260,7 +263,7 @@ test("a server refusing a shared document's edits is shown as a refusal, and app
     await expect(page.getByText("対象ブロックが変更または削除されている可能性があります")).toHaveCount(0);
     // The server's reply is on the proposal's card, next to the proposal.
     const cardError = page.locator("[data-ai-proposal-bar-details] [role=alert]").first();
-    await expect(cardError).toContainText(`${SYNC_REFUSED}編集内容は端末に保存されています。サーバーの返答: INVALID_REQUEST（${SYNC_REASON}）`);
+    await expect(cardError).toContainText(`${SYNC_REFUSED}編集内容は端末に保存されています。サーバーの返答: INVALID_REQUEST（${SYNC_REASON_SHOWN}）`);
     // The reply has no spaces to wrap at; the message still wraps inside the card instead of sticking out.
     expect(await cardError.evaluate((element) => {
       const card = element.closest("[data-ai-proposal-card]")!.getBoundingClientRect();
@@ -269,7 +272,7 @@ test("a server refusing a shared document's edits is shown as a refusal, and app
     })).toBe(true);
     expect(await pending()).toHaveLength(1);
     expect(await approvalFailures()).toEqual([expect.objectContaining({
-      fileId: seeded.fileId, step: "sync", action: "updates", status: 400, code: "INVALID_REQUEST", reason: SYNC_REASON,
+      fileId: seeded.fileId, step: "sync", action: "updates", status: 400, code: "INVALID_REQUEST", reason: SYNC_REASON_SHOWN,
       refusedOperationId: expect.stringMatching(/^[0-9a-f-]{36}$/),
     })]);
     // The card leaves its busy state, so the same proposal can be approved again.
@@ -286,9 +289,9 @@ test("a server refusing a shared document's edits is shown as a refusal, and app
     // The server refuses the approval request itself: the card says the approval was refused, not the sync.
     refuseNextApproval = true;
     await apply.click();
-    await expect(cardError).toContainText(`断られたのは承認の送信です。サーバーの返答: INVALID_REQUEST（${APPROVAL_REASON}）`);
+    await expect(cardError).toContainText(`断られたのは承認の送信です。サーバーの返答: INVALID_REQUEST（${APPROVAL_REASON_SHOWN}）`);
     expect(await pending()).toHaveLength(1);
-    expect((await approvalFailures()).at(-1)).toMatchObject({ step: "approve", action: "approve", status: 400, code: "INVALID_REQUEST", reason: APPROVAL_REASON });
+    expect((await approvalFailures()).at(-1)).toMatchObject({ step: "approve", action: "approve", status: 400, code: "INVALID_REQUEST", reason: APPROVAL_REASON_SHOWN });
     expect(approvalReceipts.size).toBe(0);
     await expect(apply).toBeEnabled();
     await cardError.scrollIntoViewIfNeeded();

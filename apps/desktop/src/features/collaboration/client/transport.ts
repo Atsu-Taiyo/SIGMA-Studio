@@ -1,4 +1,5 @@
 import type { SaveState } from "../model/protocol";
+import { readRefusalReason } from "../model/refusal-reason";
 
 /** Bounded reads apply to decoded response bytes, including chunked/compressed bodies. */
 export async function readResponseBytes(response: Response, limit: number, onReadError?: (error: unknown) => never): Promise<Uint8Array> {
@@ -70,10 +71,10 @@ export interface AssetRefusalDetails {
  */
 export interface RefusalDetails extends AssetRefusalDetails {
   /**
-   * Which check refused the request, as the server words it: codes, schema paths and function names
-   * (e.g. `custom@content.#.children`), never the material. It comes with `INVALID_REQUEST`: a code that
-   * already names the check (`MISSING_PRECONDITION`) comes without one, and so does every refusal from a
-   * server that predates it.
+   * Which check refused the request (e.g. `custom@content.#.children`), rebuilt by `readRefusalReason` from
+   * the codes and field names this app knows: never the server's text as it came. It comes with
+   * `INVALID_REQUEST`: a code that already names the check (`MISSING_PRECONDITION`) comes without one, and
+   * so does every refusal from a server that predates it.
    */
   reason?: string;
   /** The document request that was refused (`updates`, `sync`, `approve`, `assets`…), as the server logs it. */
@@ -83,9 +84,6 @@ export interface RefusalDetails extends AssetRefusalDetails {
 export class CollaborationHttpError extends Error {
   constructor(message: string, readonly status: number, readonly retryAfterMs = 0, readonly details: RefusalDetails = {}) { super(message); }
 }
-
-/** Printable ASCII only: the server sends no material, and anything else is not shown or logged. */
-const REFUSAL_REASON = /^[\x20-\x7E]{1,300}$/;
 
 /** The segment the server names a document request by: `/documents/<id>/<action>/…`. */
 function documentAction(route: string | undefined): string | undefined {
@@ -106,7 +104,7 @@ export async function responseError(response: Response, route?: string): Promise
   const missingAssetIds = boundedIds(body.missingAssetIds, ASSET_ID);
   const invalidAssetReferences = boundedIds(body.invalidAssetReferences, /^[^\0]{0,200}$/);
   const operationId = typeof body.operationId === "string" && /^[0-9a-f-]{36}$/i.test(body.operationId) ? body.operationId : undefined;
-  const reason = typeof body.reason === "string" && REFUSAL_REASON.test(body.reason) ? body.reason : undefined;
+  const reason = readRefusalReason(body.reason);
   const action = documentAction(route);
   return new CollaborationHttpError(
     typeof code === "string" && /^[A-Z][A-Z0-9_]{0,99}$/.test(code) ? code : `HTTP_${response.status}`,
