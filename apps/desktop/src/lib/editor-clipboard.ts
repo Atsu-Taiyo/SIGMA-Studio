@@ -23,6 +23,7 @@ import {
   type QuoteBlockNode,
   type SigmaBlock,
   type Graph2DSpec,
+  type Graph3DSpec,
   type HeadingNode,
   type InlineNode,
   type LayoutSectionChildBlock,
@@ -759,8 +760,11 @@ function cloneOverlayShapeForPaste(
 
   if (next.type === "image") {
     next.props.assetId = assetIdMap.get(next.props.assetId) ?? next.props.assetId;
-  } else if (next.type === "graph3dShape" && next.props.previewAssetId) {
-    next.props.previewAssetId = assetIdMap.get(next.props.previewAssetId) ?? next.props.previewAssetId;
+  } else if (next.type === "graph3dShape") {
+    next.props.spec = cloneGraph3DSpecForPaste(next.props.spec);
+    if (next.props.previewAssetId) {
+      next.props.previewAssetId = assetIdMap.get(next.props.previewAssetId) ?? next.props.previewAssetId;
+    }
   } else if (next.type === "text" || next.type === "callout") {
     next.props.blocks = next.props.blocks.map(cloneOverlayTextBlockForPaste);
   } else if (next.type === "graph2dShape") {
@@ -894,6 +898,41 @@ function cloneGraphSpecForPaste(spec: Graph2DSpec): { spec: Graph2DSpec; specIdM
     },
     specIdMap,
   };
+}
+
+/**
+ * A pasted 3D figure gets parts of its own, as a pasted graph does (`cloneGraphSpecForPaste`).
+ *
+ * Its parts used to keep the ids they were copied with, often a template's (`solid_revolution`). Two
+ * devices pasting the same copy into one shared material then wrote one part twice, and one of the
+ * two figures came out empty (MISS R32). Expressions name a parameter by its `name`, never by its id,
+ * so only the id fields below point inside the figure.
+ */
+function cloneGraph3DSpecForPaste(spec: Graph3DSpec): Graph3DSpec {
+  const ids = new Map<string, string>();
+  const reissue = <T extends { id: string }>(items: T[], prefix: string): T[] => items.map((item) => {
+    const id = createId(prefix);
+    ids.set(item.id, id);
+    return { ...structuredClone(item), id };
+  });
+  const next: Graph3DSpec = {
+    ...structuredClone(spec),
+    parameters: reissue(spec.parameters, "graph3d_parameter"),
+    objects: reissue(spec.objects, "graph3d_object"),
+    cuts: reissue(spec.cuts, "graph3d_cut"),
+    regions: reissue(spec.regions, "graph3d_region"),
+    annotations: reissue(spec.annotations, "graph3d_annotation"),
+  };
+  const follow = (id: string) => ids.get(id) ?? id;
+  for (const cut of next.cuts) {
+    cut.targetObjectIds = cut.targetObjectIds.map(follow);
+    if (cut.trail) cut.trail.parameterId = follow(cut.trail.parameterId);
+  }
+  for (const region of next.regions) {
+    if (region.kind === "section") region.cutId = follow(region.cutId);
+    else if (region.kind === "objectIntersection") region.objectIds = region.objectIds.map(follow);
+  }
+  return next;
 }
 
 /**
