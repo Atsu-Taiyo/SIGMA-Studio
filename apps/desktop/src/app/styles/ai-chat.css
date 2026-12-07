@@ -2213,16 +2213,16 @@
   font-weight: 600;
 }
 
-.ai-chat-model-menu {
+/* モデル・AIの権限のメニュー。面・枠・影・位置は共通の `Menu` (components/ui/Menu) が持ち、
+   ここは幅と項目の並びだけを決める。 */
+.ai-chat-model-menu,
+.ai-chat-model-submenu {
   display: grid;
   gap: 2px;
+}
+
+.ai-chat-model-menu {
   min-width: 220px;
-  overflow: visible;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.18);
 }
 
 .ai-chat-model-menu-item {
@@ -2242,19 +2242,17 @@
   cursor: pointer;
 }
 
-.ai-chat-model-menu-item:hover,
-.ai-chat-model-menu-item:focus-visible {
-  background: var(--surface-soft);
+.ai-chat-model-menu-item[data-highlighted],
+.ai-chat-model-menu-item[data-state="open"] {
+  background: var(--surface-muted);
   color: var(--text-primary);
-  outline: none;
 }
 
 .ai-chat-model-menu-item[aria-checked="true"] {
   color: var(--text-primary);
 }
 
-.ai-chat-model-menu-item:disabled,
-.ai-chat-model-menu-item[aria-disabled="true"] {
+.ai-chat-model-menu-item[data-disabled] {
   color: var(--text-muted);
   cursor: default;
   opacity: 0.78;
@@ -2283,22 +2281,10 @@
   font-weight: 600;
 }
 
+/* サブメニューの位置 (横に出し、画面端では反対側へ) は Radix が決める。 */
 .ai-chat-model-submenu {
-  position: fixed;
-  left: var(--toolbar-popover-submenu-left, 8px);
-  right: auto;
-  bottom: var(--toolbar-popover-submenu-bottom, 8px);
-  z-index: 31;
-  display: grid;
-  gap: 2px;
-  width: var(--toolbar-popover-submenu-width, min(280px, calc(100vw - 16px)));
-  max-height: var(--toolbar-popover-submenu-max-height, min(340px, calc(100vh - 16px)));
-  overflow-y: auto;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.18);
+  width: min(280px, calc(100vw - 16px));
+  max-height: min(340px, var(--radix-dropdown-menu-content-available-height));
 }
 
 .ai-chat-model-menu-note {
@@ -2476,9 +2462,16 @@
   background: var(--danger);
 }
 
+/* 使用状況はメニューではないので ToolbarPopover のまま。面は共通の `Menu` と同じトークンで付ける。 */
 .ai-chat-usage-popover {
+  display: grid;
   gap: var(--space-sm);
   width: min(280px, calc(100vw - 16px));
+  padding: var(--space-sm);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--background);
+  box-shadow: var(--shadow-floating);
 }
 
 .ai-chat-usage-section {
@@ -2498,6 +2491,13 @@
 .ai-chat-usage-settings-link {
   border-top: 1px solid var(--border-subtle);
   border-radius: 0 0 6px 6px;
+}
+
+.ai-chat-usage-settings-link:hover,
+.ai-chat-usage-settings-link:focus-visible {
+  background: var(--surface-muted);
+  color: var(--text-primary);
+  outline: none;
 }
 
 .ai-chat-usage-notice {

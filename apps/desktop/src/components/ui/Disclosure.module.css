@@ -38,3 +38,9 @@
 .content {
   min-width: 0;
 }
+
+/* Radix は閉じている間も中身の枠を `hidden` で残す。呼び出し側の `contentClassName` が
+   `display: grid` などを持っていても、閉じた枠が行間を取らないようにする。 */
+.root > .content[hidden] {
+  display: none;
+}
