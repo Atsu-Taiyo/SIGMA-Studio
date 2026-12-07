@@ -12,6 +12,8 @@
  * `eslint-disable-next-line design-system/<rule> -- 理由` と書く (`explained-exception` が理由を求める)。
  */
 
+import { ConfigCommentParser } from "@eslint/plugin-kit";
+
 const DESIGN_DOC = "DESIGN.md";
 
 // ---------------------------------------------------------------------------
@@ -565,11 +567,32 @@ const useSearchField = componentRule({
 
 const LINE_DIRECTIVES = new Set(["disable-next-line", "disable-line"]);
 const EXPLAINED_EXCEPTION = "design-system/explained-exception";
+const commentParser = new ConfigCommentParser();
+
+/**
+ * 理由が仮の言葉 (TODO・FIXME・あとで など) と記号だけのもの。理由ではなく、直すのを先送りした印なので通さない。
+ */
+const PLACEHOLDER_REASON =
+  /^(?:todo|fixme|xxx|hack|tbd|wip|later|temp|tmp|あとで|後で|仮|とりあえず|暫定|一時的|要修正|要確認|未定|そのうち|直す|直します|修正|対応|予定|する|します|[\s\p{P}\p{S}])+$/iu;
+
+/** 無効化のコメントに並んだ規則名。ESLint と同じく `parseListConfig` で読む (引用符を外す)。 */
+export function directiveRuleIds(directive) {
+  return Object.keys(commentParser.parseListConfig(directive.value ?? ""));
+}
+
+/** 設定コメント (`/* eslint 規則: 値 *\/`) が書き換える規則名。ESLint と同じく JSON のエスケープを解いてから読む。読めなければ null。 */
+export function configCommentRuleIds(comment) {
+  const directive = commentParser.parseDirective(comment.value);
+  if (directive?.label !== "eslint") return [];
+  const parsed = commentParser.parseJSONLikeConfig(directive.value);
+  return parsed.ok ? Object.keys(parsed.config) : null;
+}
 
 /**
  * 例外の書き方を見る。ここで止めるコメントは、ふつうの lint ではそのコメント自身がこの規則の報告を消せてしまう
  * (規則名の無い eslint-disable、この規則を名指しした eslint-disable、`/* eslint 規則: off *\/`)。
- * そこで `eslint/inline-config-guard.mjs` が、コメントを読まない設定 (allowInlineConfig: false) でこの規則だけをもう一度走らせる。
+ * そこで `eslint/inline-config-guard.mjs` が、コメントを読まない設定 (allowInlineConfig: false) でこの規則をもう一度走らせ、
+ * 例外1つで止めている違反が1件だけかも数える。
  */
 const explainedException = {
   meta: {
@@ -580,6 +603,7 @@ const explainedException = {
     messages: {
       scope: "design-system の規則はファイルや範囲ごと止めない。1行ずつ eslint-disable-next-line で止める。ファイルごとの例外は eslint.config.mjs に理由と一緒に書く",
       reason: "design-system の規則を止めるときは、理由を `-- ` の後に書く (例: eslint-disable-next-line design-system/color-token -- 色相の帯は色そのものを見せる)",
+      placeholder: "例外の理由が TODO・FIXME・あとで のような仮の言葉だけになっている。なぜトークンや共通部品で表せないのかを書くか、決まりに沿って直す",
       blanket: "規則名の無い eslint-disable は使わない。design-system の規則と、例外を確かめるこの規則まで止めてしまう。止める規則の名前を書く",
       self: "design-system/explained-exception は止めない。例外を確かめる規則そのものなので、止めると理由の無い例外が通ってしまう",
       config: "design-system の規則を設定コメント (/* eslint 規則: … */) で変えない。1か所の例外は eslint-disable-next-line に理由を添えて書き、ファイルごとの例外は eslint.config.mjs に理由と一緒に書く",
@@ -592,7 +616,7 @@ const explainedException = {
         const { directives } = sourceCode.getDisableDirectives?.() ?? { directives: [] };
         for (const directive of directives) {
           if (directive.type === "enable") continue;
-          const rules = directive.value.split(",").map((rule) => rule.trim()).filter(Boolean);
+          const rules = directiveRuleIds(directive);
           const loc = directive.node.loc;
           if (rules.length === 0) {
             context.report({ loc, messageId: "blanket" });
@@ -600,14 +624,15 @@ const explainedException = {
           }
           if (rules.includes(EXPLAINED_EXCEPTION)) context.report({ loc, messageId: "self" });
           if (!rules.some((rule) => rule.startsWith("design-system/"))) continue;
+          const justification = directive.justification?.trim() ?? "";
           if (!LINE_DIRECTIVES.has(directive.type)) context.report({ loc, messageId: "scope" });
-          else if (!directive.justification?.trim()) context.report({ loc, messageId: "reason" });
+          else if (!justification) context.report({ loc, messageId: "reason" });
+          else if (PLACEHOLDER_REASON.test(justification)) context.report({ loc, messageId: "placeholder" });
         }
-        // 規則の設定を書き換えるコメント (`/* eslint design-system/color-token: off */`)。ESLint の設定コメントの見出しは `eslint` の1語だけ。
+        // 規則の設定を書き換えるコメント (`/* eslint design-system/color-token: off */`)。読めない設定コメントは ESLint 自身が落とす。
         for (const comment of sourceCode.getInlineConfigNodes?.() ?? []) {
-          if (/^\s*eslint\s/.test(comment.value) && comment.value.includes("design-system/")) {
-            context.report({ loc: comment.loc, messageId: "config" });
-          }
+          const rules = configCommentRuleIds(comment);
+          if (rules?.some((rule) => rule.startsWith("design-system/"))) context.report({ loc: comment.loc, messageId: "config" });
         }
       },
     };
