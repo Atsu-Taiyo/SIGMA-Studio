@@ -15,6 +15,7 @@ import { useEditorHost } from "./editor-shell/editor-host";
 import type { AiEditAttachment,AiEditPreviewState,AiEditReference,AiEditShapeOnlyPreview,AiProposalApplyOutcome } from "./editor-shell/editor-host-contracts";
 import { EditorPrintPreview } from "./editor-shell/editor-print-preview";
 import { tAi,tEditor,tShape,tWorkspace } from "./editor-shell/editor-translations";
+import { statusAfterTabRecord } from "./editor-shell/tab-record-status";
 import { sessionReadOnlyExtensions } from "./editor-shell/session-read-only-extensions";
 import { useAiInlineGeometry } from "./editor-shell/use-ai-inline-geometry";
 import { useAiSurfaceController } from "./editor-shell/use-ai-surface-controller";
@@ -41,6 +42,7 @@ import { useTextFormattingState } from "./editor-shell/use-text-formatting-state
 import { useWindowCloseBoundary } from "./editor-shell/use-window-close-boundary";
 import { useWorkspaceDocumentNavigation } from "./editor-shell/use-workspace-document-navigation";
 import { useWorkspaceInitialization } from "./editor-shell/use-workspace-initialization";
+import { openStartupScreen as openStartupScreenGate } from "./editor-shell/startup-screen";
 import { useWorkspaceTabCoordination } from "./editor-shell/use-workspace-tab-coordination";
 
 import { registerEditorClipboardEvents } from "./editor-shell/clipboard-events";
@@ -1813,12 +1815,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     resetEditorDocument(migrated, undefined, nextObservedRevision);
     setOpenFileIds(nextOpenFileIds);
     setActiveFileId(nextActiveFileId);
-    await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: nextActiveFileId });
+    const recorded = await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: nextActiveFileId });
     await refreshDocumentMetadatas();
     setSaveState("saved");
-    setStatusMessage(backup
+    setStatusMessage(statusAfterTabRecord(recorded, backup
       ? tEditor("status.deletedDocSetAside")
-      : tEditor("status.deletedDocSwitched"));
+      : tEditor("status.deletedDocSwitched"), tEditor));
   }, [loadWorkspaceDocument, refreshDocumentMetadatas, resetEditorDocument, saveUnsavedEditBackup, saveWorkspaceState, setSaveState, setStatusMessage]);
 
   const restoreWorkspaceTextSelection = useCallback((selection: TextFlowSelectionBookmark) => { textSelectionBookmarkRef.current = selection; }, []);
@@ -1881,10 +1883,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       );
       setOpenFileIds(nextOpenFileIds);
       setActiveFileId(fileId);
-      await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: fileId });
+      const recorded = await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: fileId });
       await refreshDocumentMetadatas();
       setSaveState("saved");
-      setStatusMessage(blockId?.trim() ? tEditor("status.openedSourceSpot") : tEditor("status.openedSourceDoc"));
+      setStatusMessage(statusAfterTabRecord(recorded, blockId?.trim() ? tEditor("status.openedSourceSpot") : tEditor("status.openedSourceDoc"), tEditor));
       revealReferencedLocation(migrated);
     } finally {
       setLoadingFileId(null);
@@ -2554,7 +2556,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setOpenFileIds(fileIds);
     setActiveFileId(fileId);
   }, [resetEditorDocument]);
-  useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, loadWorkspaceDocument, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState, activateDocument: activateWorkspaceDocument, installLayout: installWorkspaceLayout, getShownDocumentGeneration, refreshDocumentMetadatas, saveWorkspaceState, setLedgerFailure, setWorkspaceReady, setSaveState, setStatusMessage });
+  const openStartupScreen = useCallback(() => openStartupScreenGate({ activateDocument: activateWorkspaceDocument, installLayout: installWorkspaceLayout, enterDocumentOpenFailureState, saveWorkspaceState, setSaveState, setStatusMessage }, getShownDocumentGeneration), [activateWorkspaceDocument, installWorkspaceLayout, enterDocumentOpenFailureState, saveWorkspaceState, setSaveState, setStatusMessage, getShownDocumentGeneration]);
+  const recordShownWorkspace = useCallback(() => persistWorkspaceState(workspacePersistenceState(getWorkspaceLayout())), [getWorkspaceLayout]);
+  useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, loadWorkspaceDocument, showRecordedDocumentOpenFailure, openStartupScreen, recordShownWorkspace, refreshDocumentMetadatas, setLedgerFailure, setWorkspaceReady });
 
   useEffect(() => {
     if (!isDesktopApp || !workspaceReady) {

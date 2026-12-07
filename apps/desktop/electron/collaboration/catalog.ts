@@ -59,7 +59,10 @@ export class DesktopSharedCatalog {
   private refreshTail: Promise<unknown> = Promise.resolve();
   private refreshPending?: Promise<SharedCatalogStatus>;
   private operationTail: Promise<unknown> = Promise.resolve();
+  /** 「開いている教材」の記録の読み書きの待ち行列。`inRecordOrder` だけが使う。 */
   private workspaceRecordTail: Promise<unknown> = Promise.resolve();
+  /** 読み込み中のアカウントのキャッシュ。同じアカウントを並べて求めても、この 1 つを待つ。 */
+  private accountLoad?: { actor: string; generation: number; done: Promise<void> };
   private visible = false;
   private visibilityGeneration = 0;
   private timer?: ReturnType<typeof setTimeout>;
@@ -77,7 +80,13 @@ export class DesktopSharedCatalog {
   constructor(private readonly directory: string, private readonly local: LocalSigmaDocStore, private readonly sessions: CatalogSessionsPort, private readonly emit: (status: SharedCatalogStatus) => void) {}
   private async account(): Promise<void> {
     const actor = this.sessions.actorId();
-    if (actor === this.actor && (this.cache || !actor)) return;
+    if (actor === this.actor) {
+      if (this.cache || !actor) return;
+      // 同じアカウントのキャッシュを読み込んでいる最中なら、その読み込みを待つ。読み直すと先の読み込みが
+      // 捨てられ、それを待っていた側は「キャッシュなし」(サインアウト中) と取り違える。
+      const loading = this.accountLoad;
+      if (loading?.actor === actor && loading.generation === this.generation) return loading.done;
+    }
     this.actor = actor;
     this.refreshPending = undefined;
     this.capabilities = undefined;
@@ -85,13 +94,17 @@ export class DesktopSharedCatalog {
     this.pollFailures = 0;
     const generation = ++this.generation;
     this.cache = undefined;
+    this.accountLoad = undefined;
     this.current = { state: actor ? "loading" : "signed-out", actorId: actor, revision: 0 };
     this.publish();
     if (actor) {
-      const cache = await CatalogCache.open(this.directory, actor);
-      if (generation !== this.generation || actor !== this.sessions.actorId()) return;
-      this.cache = cache;
-      this.current = { ...this.current, revision: cache.data.revision };
+      const done: Promise<void> = CatalogCache.open(this.directory, actor).then(cache => {
+        if (generation !== this.generation || actor !== this.sessions.actorId()) return;
+        this.cache = cache;
+        this.current = { ...this.current, revision: cache.data.revision };
+      }).finally(() => { if (this.accountLoad?.done === done) this.accountLoad = undefined; });
+      this.accountLoad = { actor, generation, done };
+      await done;
     }
   }
   async billing(action: "checkout" | "portal"): Promise<void> {
@@ -297,11 +310,40 @@ export class DesktopSharedCatalog {
       ...(node.kind === "folder" ? { folderId: cache.navigationId(node) } : {}),
       ...(node.kind === "document" ? { fileId: cache.navigationId(node) } : {}) };
   }
+  /**
+   * 「開いている教材とタブの並び」の記録の読み書きは、すべてここを通して受け付けた順に 1 つずつ行う。
+   * 書き込みは書く前にアカウントと教材一覧を待つので、並べずに行うと後から受け付けた記録が先に書かれ、
+   * 古い記録 (起動時のものなど) が利用者の切り替えを上書きする。起動時の読み取りも、それより前に
+   * 受け付けた書き込みが終わってから読む (保存を待たずに読み込み直すと、古いタブが戻る)。
+   * 待ち行列は main プロセスにあるので、送ったあとに画面を読み込み直しても記録は書かれる。
+   */
+  private inRecordOrder<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.workspaceRecordTail.then(task);
+    this.workspaceRecordTail = result.catch(() => undefined);
+    return result;
+  }
+  /** アプリの終了前に、受け付けた記録の読み書きが終わるのを `limitMs` まで待つ。終わったら true。 */
+  async settleWorkspaceRecords(limitMs: number): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), limitMs); });
+    try {
+      // 待つあいだに受け付けた記録も待つ (待ち行列の最後が変わらなくなるまで)。
+      for (;;) {
+        const tail = this.workspaceRecordTail;
+        if (!await Promise.race([tail.then(() => true), limit])) return false;
+        if (tail === this.workspaceRecordTail) return true;
+      }
+    } finally { clearTimeout(timer); }
+  }
+  /** 記録は受け付けたときのアカウントのもの。書くまでにアカウントが変わったら書かない。 */
   private async writeWorkspaceRecord(state: Parameters<LocalSigmaDocStore["saveWorkspace"]>[0], actor: string | null): Promise<Awaited<ReturnType<LocalSigmaDocStore["saveWorkspace"]>>> {
     await this.account();
     if (this.sessions.actorId() !== actor) return { ok: false, error: "ACCOUNT_CHANGED" };
+    // 書き先は受け付けたときのアカウントで決める。サインイン中に「キャッシュなし」なら書かない
+    // (この PC の教材一覧へ書くのはサインアウト中だけ)。
+    if (!actor) return this.local.withLocalLibrary(() => this.local.saveWorkspace(state));
     const cache = this.cache;
-    if (!cache) return this.local.withLocalLibrary(() => this.local.saveWorkspace(state));
+    if (cache?.data.actorId !== actor) return { ok: false, error: "ACCOUNT_CHANGED" };
     const visible = new Set((await this.listFiles()).map(file => file.fileId));
     if (this.sessions.actorId() !== actor || this.cache !== cache) return { ok: false, error: "ACCOUNT_CHANGED" };
     if (!visible.has(state.activeFileId) || state.openFileIds.some(id => !visible.has(id))) return { ok: false, error: "TARGET_UNAVAILABLE" };
@@ -618,39 +660,34 @@ export class DesktopSharedCatalog {
     delete cache.data.moves[move.nodeId];
     await cache.save();
   }
+  private async readWorkspaceRecord(payload: Parameters<LocalSigmaDocStore["initializeWorkspace"]>[0]): Promise<Awaited<ReturnType<LocalSigmaDocStore["initializeWorkspace"]>>> {
+    await this.account();
+    // Closing the last empty private draft can leave only shared tabs. Their
+    // saved state is authoritative; a private-only bootstrap would throw before
+    // those visible shared files can be restored.
+    const raw = this.cache?.data.workspaceState
+      ?? await this.local.withLocalLibrary(() => this.local.initializeWorkspace(payload));
+    const visible = new Set((await this.listFiles()).map(file => file.fileId));
+    if (!visible.size) {
+      return this.local.withLocalLibrary(async () => {
+        const created = await this.local.createWorkspace(createCurrentLocaleTranslator("workspace")("defaultWorkspaceName"));
+        if (created.state !== "ready") throw new Error("LOCAL_LIBRARY_UNAVAILABLE");
+        const blank = await this.local.createDocument({ workspaceId: created.overview.activeWorkspaceId });
+        return { openFileIds: [blank.file.fileId], activeFileId: blank.file.fileId };
+      });
+    }
+    const saved = this.cache?.data.workspaceState ?? raw;
+    const openFileIds = saved.openFileIds.filter(id => visible.has(id));
+    const activeFileId = visible.has(saved.activeFileId) ? saved.activeFileId : openFileIds[0] ?? [...visible][0];
+    const normalizedOpenFileIds = openFileIds.length ? openFileIds : [activeFileId];
+    return { openFileIds: normalizedOpenFileIds, activeFileId, ...(saved.layout ? { layout: normalizeWorkspaceLayout(saved.layout, normalizedOpenFileIds, activeFileId, visible) } : {}) };
+  }
   authority(): Partial<LibraryAuthority> {
     return {
-      initializeWorkspace: async payload => {
-        await this.account();
-        // Closing the last empty private draft can leave only shared tabs. Their
-        // saved state is authoritative; a private-only bootstrap would throw before
-        // those visible shared files can be restored.
-        const raw = this.cache?.data.workspaceState
-          ?? await this.local.withLocalLibrary(() => this.local.initializeWorkspace(payload));
-        const visible = new Set((await this.listFiles()).map(file => file.fileId));
-        if (!visible.size) {
-          return this.local.withLocalLibrary(async () => {
-            const created = await this.local.createWorkspace(createCurrentLocaleTranslator("workspace")("defaultWorkspaceName"));
-            if (created.state !== "ready") throw new Error("LOCAL_LIBRARY_UNAVAILABLE");
-            const blank = await this.local.createDocument({ workspaceId: created.overview.activeWorkspaceId });
-            return { openFileIds: [blank.file.fileId], activeFileId: blank.file.fileId };
-          });
-        }
-        const saved = this.cache?.data.workspaceState ?? raw;
-        const openFileIds = saved.openFileIds.filter(id => visible.has(id));
-        const activeFileId = visible.has(saved.activeFileId) ? saved.activeFileId : openFileIds[0] ?? [...visible][0];
-        const normalizedOpenFileIds = openFileIds.length ? openFileIds : [activeFileId];
-        return { openFileIds: normalizedOpenFileIds, activeFileId, ...(saved.layout ? { layout: normalizeWorkspaceLayout(saved.layout, normalizedOpenFileIds, activeFileId, visible) } : {}) };
-      },
-      // 「開いている教材」の記録は、届いた順に 1 つずつ書く。書く前にアカウントと教材一覧を待つので、
-      // 続けて届いた記録を並べずに書くと後の記録が先に書かれ、古い記録 (起動時のものなど) が利用者の
-      // 切り替えを上書きする。待ち行列は main プロセスにあるので、送ったあとに画面を読み込み直しても
-      // 記録は書かれる。記録は届いたときのアカウントのもので、書くまでにアカウントが変わったら書かない。
+      initializeWorkspace: payload => this.inRecordOrder(() => this.readWorkspaceRecord(payload)),
       saveWorkspace: state => {
         const actor = this.sessions.actorId();
-        const written = this.workspaceRecordTail.then(() => this.writeWorkspaceRecord(state, actor));
-        this.workspaceRecordTail = written.catch(() => undefined);
-        return written;
+        return this.inRecordOrder(() => this.writeWorkspaceRecord(state, actor));
       },
       listFiles: () => this.listFiles(),
       getWorkspaceOverview: id => this.overview(id),

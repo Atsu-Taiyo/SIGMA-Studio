@@ -450,6 +450,75 @@ it("does not write records of open materials into the account that signed in aft
   expect((await CatalogCache.open(f.directory, "participant")).data.workspaceState).toBeUndefined();
 });
 
+it("reads the startup record only after the records accepted before it are written", async () => {
+  // Reloading while a tab switch was still being written brought the earlier tabs back.
+  const f = await fixture();
+  const first = (await f.local.listFiles())[0].fileId;
+  const second = (await f.local.createDocument({ title: "二つ目" })).file.fileId;
+  await f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: first });
+  const release = holdNextFileList(f.catalog);
+  const switched = f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: second });
+  // The switch is now waiting for the file list; the page reloads and reads the record.
+  await vi.waitFor(() => expect(f.catalog.listFiles).toHaveBeenCalled());
+  const reloaded = f.local.initializeWorkspace({ initialDocument: createBlankDocument() });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  release();
+  await expect(switched).resolves.toEqual({ ok: true });
+  expect((await reloaded).activeFileId).toBe(second);
+});
+
+it("loads an account's catalog once when it is asked for twice right after signing in", async () => {
+  // A second request used to start a second load and drop the first; the record waiting on the first then
+  // took "no catalog" for signed out and went to this computer's tabs instead of the account's.
+  const f = await fixture();
+  f.setActor(null);
+  await f.catalog.status();
+  const first = (await f.local.listFiles())[0].fileId;
+  const second = (await f.local.createDocument({ title: "二つ目" })).file.fileId;
+  const signedOut = { openFileIds: [first, second], activeFileId: first };
+  await f.local.saveWorkspace(signedOut);
+  const open = CatalogCache.open.bind(CatalogCache);
+  const loads: (() => void)[] = [];
+  const spy = vi.spyOn(CatalogCache, "open").mockImplementation(async (directory, actor) => {
+    await new Promise<void>(resolve => loads.push(resolve));
+    return open(directory, actor);
+  });
+  f.setActor("participant");
+  let loadCount = 0;
+  try {
+    const recorded = f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: second });
+    await vi.waitFor(() => expect(loads).toHaveLength(1));
+    const status = f.catalog.status();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    while (loads.length) { loads.shift()!(); await new Promise(resolve => setTimeout(resolve, 5)); }
+    await expect(recorded).resolves.toEqual({ ok: true });
+    expect((await status).state).toBe("loading");
+    loadCount = spy.mock.calls.length;
+  } finally {
+    spy.mockRestore();
+    for (const load of loads) load();
+  }
+  // The record went to the account that was signed in when it arrived, not to this computer's tabs.
+  expect((await CatalogCache.open(f.directory, "participant")).data.workspaceState).toEqual({ openFileIds: [first, second], activeFileId: second });
+  expect(loadCount).toBe(1);
+  f.setActor(null);
+  expect(await f.local.initializeWorkspace({ initialDocument: createBlankDocument() })).toEqual(expect.objectContaining(signedOut));
+});
+
+it("waits a short while at quit for the records it has accepted", async () => {
+  const f = await fixture();
+  const first = (await f.local.listFiles())[0].fileId;
+  const release = holdNextFileList(f.catalog);
+  const recorded = f.local.saveWorkspace({ openFileIds: [first], activeFileId: first });
+  try {
+    await expect(f.catalog.settleWorkspaceRecords(30)).resolves.toBe(false);
+    const settled = f.catalog.settleWorkspaceRecords(5_000);
+    release();
+    await expect(settled).resolves.toBe(true);
+  } finally { release(); }
+  await expect(recorded).resolves.toEqual({ ok: true });
+});
+
 it("writes signed-out records of open materials to this computer in the order they arrive", async () => {
   const f = await fixture();
   f.setActor(null);

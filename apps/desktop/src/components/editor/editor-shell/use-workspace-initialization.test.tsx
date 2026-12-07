@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 import type { DocumentOpenFailure } from "@/components/editor/editor-shell/document-open-failure";
+import { createNewDocument } from "@/lib/storage";
 import { sampleDocument } from "@/lib/sample-document";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
+import { openStartupScreen, type StartupScreenPorts } from "./startup-screen";
 import { useWorkspaceInitialization } from "./use-workspace-initialization";
 
 vi.mock("@/lib/storage", () => ({
@@ -19,119 +21,173 @@ beforeEach(() => {
 });
 afterEach(() => act(() => root.unmount()));
 
+type Loaded = { document: typeof sampleDocument; observedRevision: number } | null;
+
+/**
+ * Runs startup the way EditorShell wires it. Showing a material (or the open-failure screen) replaces the
+ * shown material, as `resetEditorDocument` does, and every record lands in `records`.
+ */
+function startup(load: (fileId: string) => Promise<Loaded>, failure: DocumentOpenFailure | null = null) {
+  const shown = { generation: 0, fileId: "" };
+  const records: string[] = [];
+  const show = (fileId: string) => { shown.generation += 1; shown.fileId = fileId; };
+  const screen: StartupScreenPorts = {
+    activateDocument: vi.fn((_document, fileId: string) => show(fileId)),
+    installLayout: vi.fn(),
+    enterDocumentOpenFailureState: vi.fn(async (entered: DocumentOpenFailure, openFileIds: string[]) => {
+      show(entered.fileId);
+      await screen.saveWorkspaceState({ openFileIds, activeFileId: entered.fileId });
+    }),
+    saveWorkspaceState: vi.fn(async (state: { openFileIds: string[]; activeFileId: string }) => {
+      records.push(state.activeFileId);
+      return { ok: true as const };
+    }),
+    setSaveState: vi.fn(),
+    setStatusMessage: vi.fn(),
+  };
+  const ports = {
+    loadWorkspaceDocument: vi.fn(load),
+    refreshDocumentMetadatas: vi.fn(async () => {}),
+    recordShownWorkspace: vi.fn(() => screen.saveWorkspaceState({ openFileIds: ["file_a", "file_b"], activeFileId: shown.fileId })),
+    setWorkspaceReady: vi.fn(),
+  };
+  function Probe() {
+    useWorkspaceInitialization({
+      ...ports,
+      isEmbedded: false,
+      workspaceReloadNonce: 0,
+      showRecordedDocumentOpenFailure: () => failure,
+      openStartupScreen: () => openStartupScreen(screen, () => shown.generation),
+      setLedgerFailure: vi.fn(),
+    });
+    return null;
+  }
+  act(() => root.render(<Probe />));
+  // What tab navigation does when the user opens another material: it replaces the shown material and records it.
+  const userOpens = async (fileId: string) => {
+    show(fileId);
+    await screen.saveWorkspaceState({ openFileIds: ["file_a", "file_b"], activeFileId: fileId });
+  };
+  return { screen, ports, records, shown, userOpens };
+}
+
+function held<T>() {
+  let release!: (value: T) => void;
+  const promise = new Promise<T>((resolve) => { release = resolve; });
+  return { promise, release };
+}
+
 describe("workspace startup record", () => {
   it("records the material it shows before a tab switch made while the file list is still loading", async () => {
     // The startup splash leaves after at most 3.5 s, so a slow file-list refresh leaves the tabs clickable.
-    const records: string[] = [];
-    let finishRefresh!: () => void;
-    const refreshDocumentMetadatas = vi.fn(() => new Promise<void>((resolve) => { finishRefresh = resolve; }));
-    const saveWorkspaceState = vi.fn(async (state: { openFileIds: string[]; activeFileId: string }) => {
-      records.push(state.activeFileId);
-      return { ok: true as const };
-    });
-    const setWorkspaceReady = vi.fn();
-    function Probe() {
-      useWorkspaceInitialization({
-        isEmbedded: false,
-        workspaceReloadNonce: 0,
-        loadWorkspaceDocument: async () => ({ document: structuredClone(sampleDocument), observedRevision: 1 }),
-        showRecordedDocumentOpenFailure: () => null,
-        enterDocumentOpenFailureState: async () => {},
-        activateDocument: vi.fn(),
-        installLayout: vi.fn(),
-        getShownDocumentGeneration: () => 0,
-        refreshDocumentMetadatas,
-        saveWorkspaceState,
-        setLedgerFailure: vi.fn(),
-        setWorkspaceReady,
-        setSaveState: vi.fn(),
-        setStatusMessage: vi.fn(),
-      });
-      return null;
-    }
-    act(() => root.render(<Probe />));
-    await vi.waitFor(() => expect(refreshDocumentMetadatas).toHaveBeenCalled());
+    const refresh = held<void>();
+    const { screen, ports, records, userOpens } = startup(async () => ({ document: structuredClone(sampleDocument), observedRevision: 1 }));
+    ports.refreshDocumentMetadatas.mockImplementation(() => refresh.promise);
+    await vi.waitFor(() => expect(ports.refreshDocumentMetadatas).toHaveBeenCalled());
 
-    // The user switches to the other tab; tab navigation records its own state.
-    await act(async () => { await saveWorkspaceState({ openFileIds: ["file_a", "file_b"], activeFileId: "file_b" }); });
-    await act(async () => finishRefresh());
-    await vi.waitFor(() => expect(setWorkspaceReady).toHaveBeenCalledWith(true));
+    await act(async () => { await userOpens("file_b"); });
+    await act(async () => refresh.release());
+    await vi.waitFor(() => expect(ports.setWorkspaceReady).toHaveBeenCalledWith(true));
 
     // The last record is the user's choice, not the material startup decided on before it.
-    expect(records).toEqual(["file_a", "file_b"]);
+    expect(records.slice(0, 2)).toEqual(["file_a", "file_b"]);
+    expect(records.at(-1)).toBe("file_b");
+    expect(screen.activateDocument).toHaveBeenCalledTimes(1);
   });
-
-  type Loaded = { document: typeof sampleDocument; observedRevision: number } | null;
-  function startup(load: Promise<Loaded>, failure: DocumentOpenFailure | null = null) {
-    const shown = { generation: 0 };
-    const records: string[] = [];
-    const ports = {
-      activateDocument: vi.fn(),
-      enterDocumentOpenFailureState: vi.fn(async () => {}),
-      loadWorkspaceDocument: vi.fn(() => load),
-      refreshDocumentMetadatas: vi.fn(async () => {}),
-      saveWorkspaceState: vi.fn(async (state: { openFileIds: string[]; activeFileId: string }) => {
-        records.push(state.activeFileId);
-        return { ok: true as const };
-      }),
-      setWorkspaceReady: vi.fn(),
-    };
-    function Probe() {
-      useWorkspaceInitialization({
-        ...ports,
-        isEmbedded: false,
-        workspaceReloadNonce: 0,
-        showRecordedDocumentOpenFailure: () => failure,
-        installLayout: vi.fn(),
-        getShownDocumentGeneration: () => shown.generation,
-        setLedgerFailure: vi.fn(),
-        setSaveState: vi.fn(),
-        setStatusMessage: vi.fn(),
-      });
-      return null;
-    }
-    act(() => root.render(<Probe />));
-    // What tab navigation does when the user opens another material: it replaces the shown material and records it.
-    const userOpens = async (fileId: string) => {
-      shown.generation += 1;
-      await ports.saveWorkspaceState({ openFileIds: ["file_a", "file_b"], activeFileId: fileId });
-    };
-    return { ports, records, userOpens };
-  }
 
   it("keeps the material the user opened while startup was still loading its own", async () => {
     // The tabs are shown before startup has read its material, and the splash leaves after at most 3.5 s.
-    let finishLoad!: (loaded: Loaded) => void;
-    const { ports, records, userOpens } = startup(new Promise((resolve) => { finishLoad = resolve; }));
+    const load = held<Loaded>();
+    const { screen, ports, records, userOpens } = startup(() => load.promise);
     await vi.waitFor(() => expect(ports.loadWorkspaceDocument).toHaveBeenCalledWith("file_a"));
 
     await act(async () => { await userOpens("file_b"); });
-    await act(async () => finishLoad({ document: structuredClone(sampleDocument), observedRevision: 1 }));
+    await act(async () => load.release({ document: structuredClone(sampleDocument), observedRevision: 1 }));
     await vi.waitFor(() => expect(ports.setWorkspaceReady).toHaveBeenCalledWith(true));
 
-    expect(ports.activateDocument).not.toHaveBeenCalled();
-    expect(records).toEqual(["file_b"]);
+    expect(screen.activateDocument).not.toHaveBeenCalled();
+    expect(screen.setStatusMessage).not.toHaveBeenCalled();
+    expect(records.every((fileId) => fileId === "file_b")).toBe(true);
   });
 
   it("does not bring the open-failure screen back over the material the user opened", async () => {
-    let finishLoad!: (loaded: Loaded) => void;
+    const load = held<Loaded>();
     const failure = { fileId: "file_a", title: "壊れた教材" } as DocumentOpenFailure;
-    const { ports, userOpens } = startup(new Promise((resolve) => { finishLoad = resolve; }), failure);
+    const { screen, ports, userOpens } = startup(() => load.promise, failure);
     await vi.waitFor(() => expect(ports.loadWorkspaceDocument).toHaveBeenCalledWith("file_a"));
 
     await act(async () => { await userOpens("file_b"); });
-    await act(async () => finishLoad(null));
+    await act(async () => load.release(null));
     await vi.waitFor(() => expect(ports.setWorkspaceReady).toHaveBeenCalledWith(true));
 
-    expect(ports.enterDocumentOpenFailureState).not.toHaveBeenCalled();
+    expect(screen.enterDocumentOpenFailureState).not.toHaveBeenCalled();
   });
 
   it("shows and records the open-failure screen before the file list is read again", async () => {
     // Like a material that opens, the failure screen is recorded the moment it is shown, so a tab switch
     // made while the file list is still loading comes after it.
     const failure = { fileId: "file_a", title: "壊れた教材" } as DocumentOpenFailure;
-    const { ports } = startup(Promise.resolve(null), failure);
+    const { screen, ports } = startup(async () => null, failure);
     ports.refreshDocumentMetadatas.mockImplementation(() => new Promise<void>(() => {}));
-    await vi.waitFor(() => expect(ports.enterDocumentOpenFailureState).toHaveBeenCalledWith(failure, ["file_a", "file_b"]));
+    await vi.waitFor(() => expect(screen.enterDocumentOpenFailureState).toHaveBeenCalledWith(failure, ["file_a", "file_b"]));
+  });
+
+  it("does not show the new material it made when the user opened another while it was being made", async () => {
+    // No candidate opens, so startup makes a new material. Making one also records it as the only open
+    // material, so startup records what is on screen again after it.
+    const made = held<Awaited<ReturnType<typeof createNewDocument>>>();
+    vi.mocked(createNewDocument).mockImplementationOnce(async () => {
+      const result = await made.promise;
+      await screen.saveWorkspaceState({ openFileIds: [result.fileId], activeFileId: result.fileId });
+      return result;
+    });
+    const { screen, ports, records, shown, userOpens } = startup(async () => null);
+    await vi.waitFor(() => expect(createNewDocument).toHaveBeenCalled());
+
+    await act(async () => { await userOpens("file_b"); });
+    await act(async () => made.release({ fileId: "file_new", document: structuredClone(sampleDocument), metadata: { revision: 1 } } as Awaited<ReturnType<typeof createNewDocument>>));
+    await vi.waitFor(() => expect(ports.setWorkspaceReady).toHaveBeenCalledWith(true));
+
+    expect(screen.activateDocument).not.toHaveBeenCalled();
+    expect(shown.fileId).toBe("file_b");
+    expect(records).toEqual(["file_b", "file_new", "file_b"]);
+    expect(screen.setStatusMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe("startup screen gate", () => {
+  it("is the only way startup reaches the screen", () => {
+    // Startup is handed the gate, not the parts that show things, so a new path cannot skip the gate.
+    type Ports = Parameters<typeof useWorkspaceInitialization>[0];
+    expectTypeOf<Ports>().not.toHaveProperty("activateDocument");
+    expectTypeOf<Ports>().not.toHaveProperty("installLayout");
+    expectTypeOf<Ports>().not.toHaveProperty("enterDocumentOpenFailureState");
+    expectTypeOf<Ports>().not.toHaveProperty("saveWorkspaceState");
+    expectTypeOf<Ports>().not.toHaveProperty("setSaveState");
+    expectTypeOf<Ports>().not.toHaveProperty("setStatusMessage");
+    const screen: StartupScreenPorts = {
+      activateDocument: vi.fn(), installLayout: vi.fn(), enterDocumentOpenFailureState: vi.fn(async () => {}),
+      saveWorkspaceState: vi.fn(async () => ({ ok: true })), setSaveState: vi.fn(), setStatusMessage: vi.fn(),
+    };
+    expect(Object.keys(openStartupScreen(screen, () => 0)).sort()).toEqual(["present", "userOpenedAnother"]);
+  });
+
+  it("shows nothing once the user opened another material, but does not count its own", async () => {
+    const shown = { generation: 0 };
+    const screen: StartupScreenPorts = {
+      activateDocument: vi.fn(() => { shown.generation += 1; }), installLayout: vi.fn(),
+      enterDocumentOpenFailureState: vi.fn(async () => { shown.generation += 1; }),
+      saveWorkspaceState: vi.fn(async () => ({ ok: true })), setSaveState: vi.fn(), setStatusMessage: vi.fn(),
+    };
+    const gate = openStartupScreen(screen, () => shown.generation);
+
+    await expect(gate.present((ui) => ui.activateDocument(sampleDocument, "file_a", ["file_a"], 1))).resolves.toBe(true);
+    await expect(gate.present((ui) => ui.setStatusMessage("準備完了"))).resolves.toBe(true);
+    expect(gate.userOpenedAnother()).toBe(false);
+
+    shown.generation += 1;
+    expect(gate.userOpenedAnother()).toBe(true);
+    await expect(gate.present((ui) => ui.setStatusMessage("遅れた結果"))).resolves.toBe(false);
+    expect(screen.setStatusMessage).toHaveBeenCalledExactlyOnceWith("準備完了");
   });
 });
