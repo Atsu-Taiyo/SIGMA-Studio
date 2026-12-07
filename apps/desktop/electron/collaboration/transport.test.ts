@@ -46,7 +46,7 @@ it("tells a server refusing the document's edits apart from being offline", () =
 });
 
 // The server names the check that refused a request (a code, a schema path or a function name, never the
-// material). The app keeps it with the request the refusal answered, and ignores anything else.
+// material). The app keeps what it can check, with the request the refusal answered, and ignores anything else.
 it("keeps the reason the server gives for a refusal and the request it refused", async () => {
   const route = "/documents/77777777-7777-4777-8777-777777777777/updates";
   const named = await responseError(Response.json({ error: "INVALID_REQUEST", reason: "custom@content.#.children" }, { status: 400 }), route);
@@ -56,6 +56,13 @@ it("keeps the reason the server gives for a refusal and the request it refused",
   expect((await responseError(Response.json({ error: "INVALID_REQUEST", reason: { code: "custom" } }, { status: 400 }))).details).toEqual({});
   expect((await responseError(Response.json({ error: "INVALID_REQUEST", reason: "x".repeat(301) }, { status: 400 }))).details.reason).toBeUndefined();
   expect((await responseError(Response.json({ error: "PROPOSAL_CONFLICT" }, { status: 409 }), "/documents/abc/approve")).details.action).toBe("approve");
+  // Only codes and field names this app knows are kept; function names are left out.
+  const reasonOf = async (reason: string) => (await responseError(Response.json({ error: "INVALID_REQUEST", reason }, { status: 400 }), route)).details.reason;
+  expect(await reasonOf("custom@*.#.*.*.* in validateDraft < approve")).toBe("custom@*.#.*.*.*");
+  expect(await reasonOf("invalid_value@content.#.hanakoYamada")).toBe("invalid_value@content.#.*");
+  expect(await reasonOf("taro.tanaka@example.com")).toBeUndefined();
+  expect(await reasonOf("TANAKA_TARO")).toBeUndefined();
+  expect(await reasonOf("Error in TanakaTaro")).toBe("Error");
   expect((await responseError(Response.json({ error: "INVALID_ASSET" }, { status: 400 }), "/documents/abc/assets/img_1")).details.action).toBe("assets");
   expect((await responseError(Response.json({ error: "FORBIDDEN" }, { status: 403 }), "/catalog/nodes")).details.action).toBeUndefined();
 });

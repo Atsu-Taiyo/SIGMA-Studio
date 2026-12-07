@@ -16,6 +16,7 @@ import { computeDocumentBlockHashes } from "@/lib/sigma-doc-block-hash";
 import type { CollaborationSessions } from "./sessions";
 import { readSharedProposal } from "./proposal-context";
 import { CollaborationHttpError, isServerRejection } from "./transport";
+import { readRefusalReason } from "@/features/collaboration/model/refusal-reason";
 import type { LocalMcpEditProposalStore } from "../local-sigma-doc-proposal-store";
 import type {
   ProposalApprovalPorts,
@@ -245,7 +246,8 @@ function throughServer<T>(step: ServerStep, run: () => Promise<T>): Promise<T> {
  * comes without a reason.
  */
 function serverReply(error: CollaborationHttpError, translate: ProposalApprovalPorts["translate"]): string {
-  const { reason } = error.details;
+  // Read again here: the reason can come from somewhere other than the response (a refusal kept on disk).
+  const reason = readRefusalReason(error.details.reason);
   return reason
     ? translate("electron.proposal.serverReplyWithReason", { code: error.message, reason })
     : error.message;
@@ -273,7 +275,7 @@ function logApprovalFailure(userData: string, fileId: string, proposals: number,
           status: cause.status,
           ...(cause.details.action ? { action: cause.details.action } : {}),
           // Every refusal keeps a reason: the code is the reason when the server sends none.
-          reason: cause.details.reason ?? cause.message,
+          reason: readRefusalReason(cause.details.reason) ?? cause.message,
           // The unsent edit the server refused (newer servers name it).
           ...(cause.details.operationId ? { refusedOperationId: cause.details.operationId } : {}),
         }
