@@ -26,6 +26,9 @@ import { handleSessionPrompts } from "./session-prompts";
  * (MISS.md R5)。ほかの参加者は、こちらの最後の 1 文字をまだ受け取らないうちに次の字を打つ
  * (同時に打っている)。共有の文字列は client id の小さいほうを先に並べるので、こちらが先に並ぶ
  * よう、相手の id をいちばん大きくしてある (逆の並びでは以前から混ざらなかった)。
+ *
+ * 段落をまたいで選んでいるときも同じで、選択の始まりの境目に相手の字が入ると、その字が選択の中に
+ * 入っていた。そのまま上から打つと、相手の字まで消えていた。
  */
 test("two people typing at the same spot at the same time keep their own characters together", async () => {
   test.setTimeout(240_000);
@@ -99,7 +102,10 @@ test("two people typing at the same spot at the same time keep their own charact
   try {
     const document: SigmaDocument = {
       ...createBlankDocument("共同編集の教材"),
-      content: [{ type: "paragraph", id: "p_body", children: [{ type: "text", text: "［］" }] }],
+      content: [
+        { type: "paragraph", id: "p_body", children: [{ type: "text", text: "［］" }] },
+        { type: "paragraph", id: "p_next", children: [{ type: "text", text: "次の行です" }] },
+      ],
       pageLayout: getDefaultPageLayout(),
     };
     let page: Page = await launch();
@@ -201,9 +207,40 @@ test("two people typing at the same spot at the same time keep their own charact
     await expect.poll(remoteText, { timeout: 30_000 }).toBe("［オーナ編集者］同時12");
     await expect(body).toHaveText("［オーナ編集者］同時12");
 
+    // 段落をまたぐ選択: 「同時|12」から「次の|行です」まで選んでいる間に、相手が選択の始まりに★、
+    // 終わりに☆を打つ。どちらも選択の外に出るので、上から打っても消えない。
+    await page.keyboard.press(lineEnd);
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    for (let step = 0; step < 5; step += 1) await page.keyboard.press("Shift+ArrowRight");
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString().replace(/\s+/g, "|"))).toBe("12|次の");
+    {
+      const vector = peer.vector();
+      peer.doc.transact(() => {
+        richText(peer.getRichFragment("p_body", "children")!).insert("［オーナ編集者］同時".length, "★");
+        richText(peer.getRichFragment("p_next", "children")!).insert("次の".length, "☆");
+      });
+      const update = peer.difference(vector);
+      remote.applyUpdate(update);
+      for (const client of sockets.clients) client.send(JSON.stringify({
+        type: "update", update: toBase64(update), identity: { actorId: "55555555-5555-4555-8555-555555555555", operationId: crypto.randomUUID(), kind: "manual" },
+      }));
+    }
+    await expect(body).toContainText("★", { timeout: 30_000 });
+    await expect(page.locator('.text-flow-editor [data-sigma-doc-id="p_next"]').first()).toContainText("☆", { timeout: 30_000 });
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString().replace(/\s+/g, "|"))).toBe("12|次の");
+    await page.keyboard.type("置");
+    const merged = "［オーナ編集者］同時★置☆行です";
+    await expect(body).toHaveText(merged, { timeout: 30_000 });
+    await expect(page.getByRole("status", { name: "クラウド保存済み" })).toBeVisible({ timeout: 30_000 });
+    // 段落がつながると、元の段落ごとの文字のまとまりが別々に残るので、段落の文字を全部つなげて比べる。
+    const remoteParagraphs = () => (remote.project().content as Array<{ id: string; children?: Array<{ text?: string }> }>)
+      .map((block) => `${block.id}:${(block.children ?? []).map((child) => child.text ?? "").join("")}`);
+    await expect.poll(remoteParagraphs, { timeout: 30_000 }).toEqual([`p_body:${merged}`]);
+
     await app!.close(); app = undefined;
     page = await launch();
-    await expect(page.locator('.text-flow-editor [data-sigma-doc-id="p_body"]').first()).toHaveText("［オーナ編集者］同時12", { timeout: 30_000 });
+    await expect(page.locator('.text-flow-editor [data-sigma-doc-id="p_body"]').first()).toHaveText(merged, { timeout: 30_000 });
     peer.destroy();
   } finally {
     await app?.close().catch(() => {});

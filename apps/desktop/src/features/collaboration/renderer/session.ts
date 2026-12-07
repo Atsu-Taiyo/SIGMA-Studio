@@ -39,6 +39,7 @@ import {
   MAX_PRESENCE_SHAPE_IDS,
 } from "../model/presence";
 import { shareProjection } from "./projection";
+import { textBlockComesFirst } from "./text-block-order";
 import { deletedEntityIds, reassignDeletedEntityIds } from "../model/reinserted-ids";
 import { createId } from "@/lib/id";
 import { collaborationAvatarSource } from "../model/profile-avatar";
@@ -70,15 +71,19 @@ type SelectionSide = 0 | -1;
  * A caret stays after the character before it: what was just typed here. Tied to the character after
  * it (Yjs' default), a peer typing at this very spot pushed the caret past their text, the next
  * keystroke here landed after theirs, and two people typing at one spot came out mixed ("［オ編ー集…").
- * A range keeps text inserted at either edge outside it, so its start stays with the selected text.
+ * A range keeps text inserted at either edge outside it: its start stays with the selected character
+ * after it, its end with the one before it. Across blocks, offsets cannot tell the start from the end,
+ * so `anchorComesFirst` reads the block order (null when unknown: both ends then stay as a caret does).
  */
-function selectionSides(selection: SessionSelection): { anchor: SelectionSide; head: SelectionSide } {
+function selectionSides(
+  selection: SessionSelection,
+  anchorComesFirst: () => boolean | null,
+): { anchor: SelectionSide; head: SelectionSide } {
   const { anchor, head } = selection;
-  const sameBlock = anchor.blockId === head.blockId;
-  return {
-    anchor: sameBlock && anchor.offset < head.offset ? 0 : -1,
-    head: sameBlock && head.offset < anchor.offset ? 0 : -1,
-  };
+  const forward = anchor.blockId !== head.blockId
+    ? anchorComesFirst()
+    : anchor.offset === head.offset ? null : anchor.offset < head.offset;
+  return { anchor: forward === true ? 0 : -1, head: forward === false ? 0 : -1 };
 }
 
 export class RendererDocumentSession implements DocumentSession {
@@ -460,7 +465,7 @@ export class RendererDocumentSession implements DocumentSession {
     // from the old projection have no meaning once text before them changes.
     const selection = this.selection;
     if (!selection) return () => {};
-    const sides = selectionSides(selection);
+    const sides = this.selectionSides(selection);
     const anchor = this.relativeSelectionPoint(selection.anchor, sides.anchor);
     const head = this.relativeSelectionPoint(selection.head, sides.head);
     if (!anchor || !head) return () => {};
@@ -472,6 +477,15 @@ export class RendererDocumentSession implements DocumentSession {
         head: { blockId: selection.head.blockId, offset: nextHead.index },
       } : null;
     };
+  }
+  private selectionSides(selection: SessionSelection): { anchor: SelectionSide; head: SelectionSide } {
+    return selectionSides(selection, () => {
+      try {
+        return textBlockComesFirst(this.project(), selection.anchor.blockId, selection.head.blockId);
+      } catch {
+        return null; // A document that cannot be projected must not stop a peer's update from applying.
+      }
+    });
   }
   private relativeSelectionPoint(point: SessionSelection["anchor"], side: SelectionSide): Y.RelativePosition | undefined {
     const fragment = this.shared.getRichFragment(point.blockId, "children");
@@ -508,7 +522,7 @@ export class RendererDocumentSession implements DocumentSession {
   private buildPresence(): PresenceState | null {
     const value = this.selection;
     // Others see this caret where it will stay when they type at it (`selectionSides`).
-    const sides = value && selectionSides(value);
+    const sides = value && this.selectionSides(value);
     const encode = (point: SessionSelection["anchor"], side: SelectionSide): string | undefined => {
       const relative = this.relativeSelectionPoint(point, side);
       return relative ? toBase64(Y.encodeRelativePosition(relative)) : undefined;
