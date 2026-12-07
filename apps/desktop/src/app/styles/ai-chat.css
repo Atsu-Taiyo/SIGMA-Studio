@@ -3115,10 +3115,6 @@
     padding: 12px;
   }
 
-  .document-paper {
-    padding: 28px 18px;
-  }
-
   .command-settings-dialog {
     width: calc(100vw - 16px);
     max-height: calc(100vh - 16px);

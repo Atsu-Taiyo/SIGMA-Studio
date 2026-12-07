@@ -98,7 +98,7 @@ body:has(.app-shell[data-ui-layout="word"]) .overlay-drawing-hint {
    タブ行の2段に畳む。こうすると Backstage（本文と同じ行）がタブ行の真下から
    始まり、間に空の帯が残らない。
    **--editor-chrome-height は変えない**: あれを動かすと .workspace /
-   .document-paper / .page-mode の高さ計算が全部動き、誰にも見えていない本文の
+   .page-mode の高さ計算が全部動き、誰にも見えていない本文の
    採寸をやり直させることになる。クロームの行を auto にすれば、トークンを
    据え置いたまま実寸だけが縮む（本文は覆われているので位置だけ上がる）。 */
 .app-shell[data-ui-layout="word"][data-backstage-open="true"] {

@@ -526,6 +526,7 @@
 
 .paged-render .a4-page-sheet {
   border-color: transparent;
+  outline: none;
   box-shadow: none;
 }
 

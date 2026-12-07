@@ -32,7 +32,7 @@ describe("whiteboard viewport contract", () => {
   it("leaves the paper-mode frame exactly as it was", () => {
     const paperCanvas = ruleBody("\n.editor-canvas {");
 
-    expect(paperCanvas).toContain("padding: 0 38px 36px;");
+    expect(paperCanvas).toContain("padding: 0 var(--space-2xl) var(--space-2xl);");
     expect(paperCanvas).toContain("overflow: auto;");
   });
 

@@ -23,7 +23,7 @@
       "count": 7
     },
     "design-system/spacing-token": {
-      "count": 41
+      "count": 40
     },
     "design-system/z-index-token": {
       "count": 4
@@ -111,22 +111,19 @@
   },
   "src/app/styles/page-and-selection.css": {
     "design-system/color-token": {
-      "count": 162
-    },
-    "design-system/font-size-scale": {
-      "count": 5
+      "count": 17
     },
     "design-system/radius-token": {
-      "count": 69
+      "count": 9
     },
     "design-system/shadow-token": {
-      "count": 30
+      "count": 5
     },
     "design-system/spacing-token": {
-      "count": 83
+      "count": 19
     },
     "design-system/z-index-token": {
-      "count": 19
+      "count": 15
     }
   },
   "src/app/styles/region-capture.css": {
