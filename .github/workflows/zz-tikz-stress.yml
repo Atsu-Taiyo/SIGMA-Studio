@@ -61,11 +61,11 @@ jobs:
           '
       - name: Probe the worker once
         if: matrix.mode != 'vitest'
-        run: ls -la tmp/tikz-stress && node tmp/tikz-stress/harness.cjs tmp/tikz-stress/worker.cjs probe 1
+        run: node "$PWD/tmp/tikz-stress/harness.cjs" "$PWD/tmp/tikz-stress/worker.cjs" probe 1
       - name: Stress
         run: |
           set +e
-          out=tmp/tikz-stress
+          out="$PWD/tmp/tikz-stress"
           if [ "${{ matrix.mode }}" = timeout-loaded ]; then
             for j in 1 2 3; do node -e 'for(;;){}' & done
           fi
