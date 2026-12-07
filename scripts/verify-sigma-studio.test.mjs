@@ -1,22 +1,25 @@
 // The verify-sigma-studio skill (`sigma-verify.mjs`) must delete and overwrite only what its own run made:
 // never a person's edit to a tracked file, never a profile some other run or person put there, never
 // anything outside tmp/verify/<run>. Every path that deletes or overwrites has a test here:
-//   launch / launch --fresh / stop / a launch that fails / runs / evidence outputs / dialog --save / signals.
+//   launch / launch --fresh / stop / a launch that fails / runs / evidence outputs / dialog --save / signals /
+//   own-files.mjs / a profile used again / the app's downloads / the run record's run name.
 // Each test copies the script into a throwaway Git checkout, so the real checkout is never touched.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
-  cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync,
+  cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SCRIPT = fileURLToPath(new URL("../.agents/skills/verify-sigma-studio/scripts/sigma-verify.mjs", import.meta.url));
-const OWN_FILES = path.join(path.dirname(SCRIPT), "own-files.mjs");
+const SCRIPTS = path.dirname(SCRIPT);
 const NEXT_ENV = "apps/desktop/next-env.d.ts";
 const OWNER_NOTE = ".sigma-verify-owner.json";
 // What is committed, and what `next dev` writes over it (Next 16 keeps dev output in .next/dev).
@@ -28,8 +31,7 @@ function checkout(t) {
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   const script = path.join(repo, ".agents/skills/verify-sigma-studio/scripts/sigma-verify.mjs");
   mkdirSync(path.dirname(script), { recursive: true });
-  cpSync(SCRIPT, script);
-  if (existsSync(OWN_FILES)) cpSync(OWN_FILES, path.join(path.dirname(script), "own-files.mjs"));
+  for (const name of readdirSync(SCRIPTS).filter((file) => file.endsWith(".mjs"))) cpSync(path.join(SCRIPTS, name), path.join(path.dirname(script), name));
   mkdirSync(path.join(repo, "apps/desktop"), { recursive: true });
   writeFileSync(path.join(repo, NEXT_ENV), COMMITTED);
   const git = (...args) => spawnSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.invalid", ...args], { cwd: repo, encoding: "utf8" });
@@ -41,6 +43,7 @@ function checkout(t) {
     nextEnv: () => readFileSync(path.join(repo, NEXT_ENV), "utf8"),
     setNextEnv: (text) => writeFileSync(path.join(repo, NEXT_ENV), text),
     nextEnvIsClean: () => git("diff", "--quiet", "--", NEXT_ENV).status === 0,
+    scripts: path.dirname(script),
     runRoot: (run) => path.join(repo, "tmp/verify", run),
     profile: (run) => path.join(repo, "tmp/verify", run, "profile"),
     state: (run) => JSON.parse(readFileSync(path.join(repo, "tmp/verify", run, "state.json"), "utf8")),
@@ -54,6 +57,17 @@ function checkout(t) {
       writeFileSync(path.join(profile, "data/library.json"), "{}");
       if (note) writeFileSync(path.join(profile, OWNER_NOTE), JSON.stringify(note));
       writeFileSync(path.join(repo, "tmp/verify", run, "state.json"), JSON.stringify({ run, surface: "web", profileToken: "t-own", ...state }));
+    },
+    /**
+     * A desktop build whose app never starts: Playwright here throws when asked to launch Electron, so a
+     * desktop launch runs the driver up to the app's start and then fails ("Launch failed").
+     */
+    fakeDesktopApp() {
+      for (const file of ["out/index.html", "dist-electron/main.cjs"]) dummy(path.join(repo, "apps/desktop", file));
+      const playwright = path.join(repo, "apps/desktop/node_modules/@playwright/test");
+      mkdirSync(playwright, { recursive: true });
+      writeFileSync(path.join(playwright, "package.json"), JSON.stringify({ name: "@playwright/test", main: "index.js" }));
+      writeFileSync(path.join(playwright, "index.js"), 'module.exports = { _electron: { launch: async () => { throw new Error("no app in this checkout"); } } };\n');
     },
     cli(args, env = {}) {
       const childEnv = { ...process.env, ...env };
@@ -178,7 +192,7 @@ for (const linked of ["tmp/verify", "tmp"]) {
       for (const args of [["stop", "--run", "web"], ["launch", "--fresh", "--run", "web"], ["runs"]]) {
         const { code, output } = fixture.cli(args);
         assert.notEqual(code, 0, `${args.join(" ")} should fail\n${output}`);
-        assert.match(output, /must be a folder in this checkout/, output);
+        assert.match(output, /is not a real folder of this checkout/, output);
         assert.ok(existsSync(kept), `${args.join(" ")} deleted ${kept}`);
       }
     });
@@ -499,7 +513,7 @@ test("an evidence folder that links elsewhere is refused before anything is writ
   for (const args of [["screenshot", "--out", "shot.png"], ["stop"]]) {
     const { code, output } = fixture.cli([...args, "--run", "mine"]);
     assert.notEqual(code, 0, output);
-    assert.match(output, /must be a folder in this checkout/);
+    assert.match(output, /is not a real folder of this checkout/);
   }
   assert.equal(readFileSync(kept, "utf8"), "not the run's\n");
   assert.deepEqual(readdirSync(elsewhere), ["shot.png"]);
@@ -575,23 +589,6 @@ test("dialog --save checks a plain path inside the evidence folder like an evide
   assert.equal(readFileSync(kept, "utf8"), "not the run's\n");
 });
 
-test("own-files.mjs never writes, appends or opens through a link", { skip: process.platform === "win32" }, async (t) => {
-  const { appendOwnFile, openOwnLog, writeOwnFile } = await import(pathToFileURL(OWN_FILES).href);
-  const folder = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sigma-own-files-")));
-  t.after(() => rmSync(folder, { recursive: true, force: true }));
-  const kept = dummy(path.join(folder, "kept.txt"));
-  const link = path.join(folder, "link.txt");
-  symlinkSync(kept, link);
-  assert.throws(() => writeOwnFile(link, "x"), /not a plain file/);
-  assert.throws(() => appendOwnFile(link, "x"), /not a plain file/);
-  assert.throws(() => openOwnLog(link), /not a plain file/);
-  assert.equal(readFileSync(kept, "utf8"), "not the run's\n");
-  writeOwnFile(path.join(folder, "new.txt"), "a");
-  appendOwnFile(path.join(folder, "new.txt"), "b");
-  assert.equal(readFileSync(path.join(folder, "new.txt"), "utf8"), "ab");
-  assert.throws(() => writeOwnFile(path.join(folder, "new.txt"), "c", { exclusive: true }), /EEXIST/);
-});
-
 test("dialog --save refuses an existing file outside the evidence folder", (t) => {
   // The stand-in save picker answers at once, so the app would replace the file without asking.
   const fixture = checkout(t);
@@ -603,29 +600,347 @@ test("dialog --save refuses an existing file outside the evidence folder", (t) =
   assert.equal(readFileSync(kept, "utf8"), "not the run's\n");
 });
 
-test("every file write goes through own-files.mjs, and the script imports nothing from node:fs that writes", () => {
-  // A new write, append, folder, deletion or rename anywhere else fails here; add it to own-files.mjs on purpose.
-  const WRITES = /\b(writeFile|writeFileSync|appendFile|appendFileSync|open|openSync|opendir|writeSync|write|mkdir|mkdirSync|mkdtemp|mkdtempSync|rm|rmSync|rmdir|rmdirSync|unlink|unlinkSync|rename|renameSync|copyFile|copyFileSync|cp|cpSync|symlink|symlinkSync|link|linkSync|truncate|truncateSync|ftruncateSync|chmod|chmodSync|chown|chownSync|utimes|utimesSync|createWriteStream)\b/;
-  const fsImports = (source) => [...source.matchAll(/import\s*(\{[^}]*\}|\*\s*as\s+\w+|\w+)\s*from\s*"(node:)?fs(\/promises)?"/g)]
-    .map((match) => match[1]);
-  const script = readFileSync(SCRIPT, "utf8");
-  const scriptImports = fsImports(script);
-  assert.equal(scriptImports.length, 1, "sigma-verify.mjs imports node:fs once, by name");
-  const names = scriptImports[0].replace(/[{}]/g, "").split(",").map((name) => name.trim()).filter(Boolean);
-  assert.deepEqual(names.filter((name) => WRITES.test(name)), [], "sigma-verify.mjs imports a write function from node:fs");
-  assert.doesNotMatch(script, /require\(\s*["'](node:)?fs|import\(\s*["'](node:)?fs|process\.binding/);
-  assert.match(script, /import \{ appendOwnFile, makeOwnFolder, openOwnLog, removeOwnFolder, writeOwnFile \} from "\.\/own-files\.mjs";/);
-  // The stand-in save dialog answers only with the path the command passed, and that is checked by dialogSaveTarget.
-  assert.match(script, /call\(paths, "dialog", \{\s*save: dialogSaveTarget\(paths, options\.save\),/);
-  assert.deepEqual([...script.matchAll(/filePath: ([^,}\s]+)/g)].map((match) => match[1]), ["undefined", "request.save"]);
-  // Deleting is removeOwnFolder, called only by removeProfile, which checks the ownership note first.
-  assert.deepEqual([...script.matchAll(/removeOwnFolder\(([^)]*)\)/g)].map((match) => match[1]), ["paths.profile"]);
+// ---------- Names the app writes for the stand-in save dialog's answer ----------
 
-  const ownFiles = readFileSync(OWN_FILES, "utf8");
-  assert.deepEqual([...ownFiles.matchAll(/^export function (\w+)/gm)].map((match) => match[1]).sort(),
-    ["appendOwnFile", "makeOwnFolder", "openOwnLog", "removeOwnFolder", "writeOwnFile"]);
-  assert.deepEqual(fsImports(ownFiles), ["{ closeSync, constants, lstatSync, mkdirSync, openSync, rmSync, writeSync }"]);
-  assert.match(ownFiles, /openSync\(file, flags \| NOFOLLOW, mode\)/);
+const LINKS = { skip: process.platform === "win32" };
+
+test("dialog --save refuses an answer whose PDF name (.pdf added) already exists outside the evidence folder", (t) => {
+  // Reported for #559: only the answer was checked, but a PDF export writes the answer with .pdf added.
+  const fixture = checkout(t);
+  fixture.writeRun("mine", { status: "ready" });
+  const kept = dummy(path.join(fixture.repo, "notes/report.pdf"));
+  const { code, output } = fixture.cli(["dialog", "--save", path.join(fixture.repo, "notes/report"), "--run", "mine"]);
+  assert.notEqual(code, 0, output);
+  assert.match(output, /report\.pdf already exists.*adds \.pdf/);
+  assert.equal(readFileSync(kept, "utf8"), "not the run's\n");
+});
+
+for (const [name, place] of [["a link", (kept, target) => symlinkSync(kept, target)], ["a hard link", (kept, target) => linkSync(kept, target)]]) {
+  test(`dialog --save refuses an answer in the evidence folder whose PDF name is ${name}`, LINKS, (t) => {
+    const fixture = checkout(t);
+    fixture.writeRun("mine", { status: "ready" });
+    const kept = dummy(path.join(fixture.repo, "notes/lesson.pdf"));
+    const evidence = path.join(fixture.runRoot("mine"), "evidence");
+    mkdirSync(evidence, { recursive: true });
+    place(kept, path.join(evidence, "report.pdf"));
+    for (const save of ["evidence:report", path.join(evidence, "report")]) {
+      const { code, output } = fixture.cli(["dialog", "--save", save, "--run", "mine"]);
+      assert.notEqual(code, 0, output);
+      assert.match(output, /report\.pdf (is not a plain file|has another name)/);
+    }
+    assert.equal(readFileSync(kept, "utf8"), "not the run's\n");
+  });
+}
+
+test("the stand-in save dialog checks every name the app writes for an answer (the app's own function)", async () => {
+  // The app's PDF name and the tool's list come from two files; this runs both on the same answers.
+  const { ensurePdfFilePath } = await import(pathToFileURL(path.join(REPO_ROOT, "apps/desktop/electron/pdf-file-path.ts")).href);
+  const { namesTheAppMayWrite } = await import(pathToFileURL(path.join(SCRIPTS, "app-save-names.mjs")).href);
+  for (const answer of ["/a/report", "/a/report.pdf", "/a/report.PDF", "/a/report.sigma", "/a/report.pdf.sigma", "/a/report.", "/a/.pdf"]) {
+    const names = namesTheAppMayWrite(answer);
+    assert.ok(names.includes(answer), `${answer}: a SigmaDoc save writes the answer as it is`);
+    assert.ok(names.includes(ensurePdfFilePath(answer)), `${answer}: a PDF export writes ${ensurePdfFilePath(answer)}`);
+  }
+  // The app's save dialogs, and what each writes, are the ones app-save-names.mjs knows. A new one fails here.
+  const electron = path.join(REPO_ROOT, "apps/desktop/electron");
+  const dialogs = [];
+  for (const file of readdirSync(electron, { recursive: true }).filter((name) => /\.ts$/.test(name) && !/\.test\.ts$/.test(name))) {
+    walk(parse(path.join(electron, file)), (node, source) => {
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "showSaveDialog") {
+        dialogs.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}`);
+      }
+    });
+  }
+  assert.deepEqual(dialogs.map((site) => site.replace(/:\d+$/, "")), ["ipc/file.ts", "ipc/file.ts", "ipc/file.ts"],
+    `a save dialog was added or moved (${dialogs.join(", ")}): check the name it writes, then update app-save-names.mjs and this test`);
+  const fileIpc = parse(path.join(electron, "ipc/file.ts"));
+  const imported = moduleUses(fileIpc).filter((use) => use.module === "../pdf-file-path").flatMap((use) => use.names);
+  assert.deepEqual(imported, ["ensurePdfFilePath"], "the PDF export names its file with apps/desktop/electron/pdf-file-path.ts");
+  const ownCopies = [];
+  walk(fileIpc, (node) => {
+    if ((ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) && node.name?.getText?.(fileIpc) === "ensurePdfFilePath") ownCopies.push(node);
+  });
+  assert.deepEqual(ownCopies, [], "ipc/file.ts has its own copy of ensurePdfFilePath");
+});
+
+// ---------- The run record names the run ----------
+
+for (const [name, recorded] of [["names another run", "other"], ["names no run", undefined]]) {
+  test(`stop, launch and doctor use nothing from a record that ${name}`, UNIX, async (t) => {
+    // Reported for #559: stop built the owner mark from the record's run, not from the run it was asked to
+    // stop, so a record copied from another run's folder let it signal that run's processes.
+    const fixture = checkout(t);
+    const app = await stayingProcess(t, { owner: `${recorded}:t-own` });
+    fixture.writeRun("mine", { run: recorded, status: "ready", surface: "desktop", appPid: app.pid, appStarted: started(app.pid) });
+    const record = readFileSync(path.join(fixture.runRoot("mine"), "state.json"), "utf8");
+    const results = [["stop"], FAILING_LAUNCH, [...FAILING_LAUNCH, "--fresh"], ["doctor"]].map((args) => fixture.cli([...args, "--run", "mine"]));
+    assert.equal(await app.signalled(), null, "a process recorded under another run was signalled");
+    assert.ok(existsSync(path.join(fixture.profile("mine"), "data/library.json")), "the profile was deleted");
+    assert.equal(readFileSync(path.join(fixture.runRoot("mine"), "state.json"), "utf8"), record);
+    for (const { code, output } of results) {
+      assert.notEqual(code, 0, output);
+      assert.match(output, new RegExp(`is the record of run ${recorded ? `"${recorded}"` : "null"}, not "mine"`));
+    }
+    const listed = JSON.parse(fixture.cli(["runs"]).output).find((entry) => entry.run === "mine");
+    assert.equal(listed.status, "refused");
+  });
+}
+
+// ---------- Links already there before the run ----------
+
+for (const [name, setup] of [
+  // Reported for #559: the driver wrote data/settings.json into the folder the link pointed to.
+  ["its data folder links elsewhere", (fixture, elsewhere) => {
+    rmSync(path.join(fixture.profile("mine"), "data"), { recursive: true });
+    symlinkSync(elsewhere, path.join(fixture.profile("mine"), "data"));
+  }],
+  ["a file in it has a name elsewhere (a hard link)", (fixture, elsewhere) => {
+    rmSync(path.join(fixture.profile("mine"), "data/library.json"));
+    linkSync(dummy(path.join(elsewhere, "library.json")), path.join(fixture.profile("mine"), "data/library.json"));
+  }],
+]) {
+  test(`launch refuses a profile used again when ${name}, and writes nothing there`, LINKS, (t) => {
+    const fixture = checkout(t);
+    fixture.fakeDesktopApp();
+    fixture.writeRun("mine", { status: "stopped", surface: "desktop" });
+    const elsewhere = path.join(fixture.repo, "notes/data");
+    mkdirSync(elsewhere, { recursive: true });
+    setup(fixture, elsewhere);
+    const before = tree(elsewhere);
+    const { code, output } = fixture.cli(["launch", "--run", "mine"]);
+    assert.deepEqual(tree(elsewhere), before, "the launch wrote outside the profile");
+    assert.equal(fixture.state("mine").status, "stopped");
+    assert.notEqual(code, 0, output);
+    assert.match(output, /is a link to somewhere else or shares its content with a file outside the profile/);
+  });
+}
+
+test("launch uses a profile again with Chromium's lock links and the app's own hard links in it", LINKS, (t) => {
+  const fixture = checkout(t);
+  fixture.fakeDesktopApp();
+  fixture.writeRun("mine", { status: "stopped", surface: "desktop" });
+  symlinkSync("host-1234", path.join(fixture.profile("mine"), "SingletonLock"));
+  linkSync(path.join(fixture.profile("mine"), "data/library.json"), path.join(fixture.profile("mine"), "data/library.backup.json"));
+  const { code, output } = fixture.cli(["launch", "--run", "mine"]);
+  assert.notEqual(code, 0, output);
+  assert.match(output, /Launch failed: no app in this checkout/);
+});
+
+test("launch stops before the app starts when its downloads folder holds a link", LINKS, (t) => {
+  const fixture = checkout(t);
+  fixture.fakeDesktopApp();
+  const kept = dummy(path.join(fixture.repo, "notes/figure.png"));
+  mkdirSync(path.join(fixture.runRoot("mine"), "evidence/downloads"), { recursive: true });
+  symlinkSync(kept, path.join(fixture.runRoot("mine"), "evidence/downloads/figure.png"));
+  const { code, output } = fixture.cli(["launch", "--run", "mine"]);
+  assert.notEqual(code, 0, output);
+  assert.match(output, /figure\.png is a link or shares its content with a file elsewhere/);
+  assert.equal(readFileSync(kept, "utf8"), "not the run's\n");
+});
+
+for (const log of ["commands.log", "logs/driver.log"]) {
+  test(`evidence/${log} that is a hard link to a file elsewhere is never appended to`, LINKS, (t) => {
+    // Reported for #559: O_NOFOLLOW stops a link, not a hard link, so the log was appended to the file outside.
+    const fixture = checkout(t);
+    const kept = dummy(path.join(fixture.repo, "notes/lesson.txt"));
+    mkdirSync(path.dirname(path.join(fixture.runRoot("mine"), "evidence", log)), { recursive: true });
+    linkSync(kept, path.join(fixture.runRoot("mine"), "evidence", log));
+    // stop records itself in commands.log; launch opens driver.log first.
+    const { code, output } = fixture.cli([...(log === "commands.log" ? ["stop"] : FAILING_LAUNCH), "--run", "mine"]);
+    assert.equal(readFileSync(kept, "utf8"), "not the run's\n", "the log was appended to the file outside");
+    assert.notEqual(code, 0, output);
+    assert.match(output, /has another name \(a hard link\)/);
+  });
+}
+
+test("own-files.mjs writes only inside tmp/verify, through real folders, to files with no other name", LINKS, async (t) => {
+  const fixture = checkout(t);
+  const own = await import(pathToFileURL(path.join(fixture.scripts, "own-files.mjs")).href);
+  const evidence = path.join(fixture.runRoot("mine"), "evidence");
+  mkdirSync(evidence, { recursive: true });
+  const kept = dummy(path.join(fixture.repo, "notes/lesson.txt"));
+  const elsewhere = path.join(fixture.repo, "elsewhere");
+  mkdirSync(elsewhere);
+  const writes = (file) => [
+    () => own.writeOwnFile(file, "x"), () => own.writeOwnFile(file, "x", { exclusive: true }), () => own.appendOwnFile(file, "x"),
+    () => own.openOwnLog(file), () => own.checkOwnTarget(file),
+  ];
+
+  // Outside tmp/verify.
+  for (const write of [...writes(kept), () => own.makeOwnFolder(path.join(fixture.repo, "notes/new")), () => own.removeOwnFolder(path.join(fixture.repo, "notes"))]) {
+    assert.throws(write, /is outside tmp\/verify of this checkout/);
+  }
+  // A folder on the way that links elsewhere, written to directly or below it.
+  symlinkSync(elsewhere, path.join(evidence, "pdf"));
+  for (const write of [...writes(path.join(evidence, "pdf/a.txt")), ...writes(path.join(evidence, "pdf/inner/b.txt")), () => own.makeOwnFolder(path.join(evidence, "pdf/inner"))]) {
+    assert.throws(write, /evidence\/pdf is not a real folder of this checkout/);
+  }
+  assert.throws(() => own.makeOwnFolder(path.join(evidence, "pdf")), /is not a real folder/);
+  assert.throws(() => own.removeOwnFolder(path.join(evidence, "pdf")), /is not a real folder/);
+  assert.deepEqual(readdirSync(elsewhere), []);
+  // The last name a link, or a file with another name.
+  symlinkSync(kept, path.join(evidence, "link.txt"));
+  for (const write of writes(path.join(evidence, "link.txt"))) assert.throws(write, /not a plain file|EEXIST/);
+  linkSync(kept, path.join(evidence, "hard.txt"));
+  for (const write of writes(path.join(evidence, "hard.txt"))) assert.throws(write, /has another name \(a hard link\)|EEXIST/);
+  assert.equal(readFileSync(kept, "utf8"), "not the run's\n");
+
+  // A plain file of its own is written, appended to and replaced.
+  const own1 = path.join(evidence, "notes/new.txt");
+  own.makeOwnFolder(path.dirname(own1));
+  own.writeOwnFile(own1, "abc");
+  own.appendOwnFile(own1, "d");
+  assert.equal(readFileSync(own1, "utf8"), "abcd");
+  own.writeOwnFile(own1, "e");
+  assert.equal(readFileSync(own1, "utf8"), "e");
+  assert.throws(() => own.writeOwnFile(own1, "f", { exclusive: true }), /EEXIST/);
+  assert.equal(own.checkOwnTarget(path.join(evidence, "fresh.png")), path.join(evidence, "fresh.png"));
+});
+
+// ---------- What the scripts import, read as syntax ----------
+
+const ts = createRequire(import.meta.url)("typescript-compiler-api");
+
+function parse(file, text = readFileSync(file, "utf8")) {
+  return ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, /\.ts$/.test(file) ? ts.ScriptKind.TS : ts.ScriptKind.JS);
+}
+
+function walk(source, visit) {
+  const step = (node) => { visit(node, source); ts.forEachChild(node, step); };
+  step(source);
+}
+
+/**
+ * Every module a file loads, from the syntax: imports (with the names taken), re-exports, import() and
+ * require (also through createRequire), each with its module name, or null when it is not written as a
+ * string. process.binding and process.dlopen count as loading something too.
+ */
+function moduleUses(source) {
+  const requirers = new Set(["require"]);
+  walk(source, (node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && ts.isCallExpression(node.initializer)
+      && node.initializer.expression.getText(source) === "createRequire") requirers.add(node.name.text);
+  });
+  const uses = [];
+  walk(source, (node) => {
+    if (ts.isImportDeclaration(node)) {
+      const clause = node.importClause;
+      const bindings = clause?.namedBindings;
+      uses.push({
+        kind: "import", module: node.moduleSpecifier.text,
+        whole: Boolean(clause?.name) || Boolean(bindings && ts.isNamespaceImport(bindings)),
+        names: bindings && ts.isNamedImports(bindings) ? bindings.elements.map((element) => (element.propertyName ?? element.name).text) : [],
+      });
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
+      uses.push({ kind: "re-export", module: node.moduleSpecifier.text, whole: true, names: [] });
+    } else if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      const isImport = callee.kind === ts.SyntaxKind.ImportKeyword;
+      const isRequire = (ts.isIdentifier(callee) && requirers.has(callee.text))
+        || (ts.isCallExpression(callee) && callee.expression.getText(source) === "createRequire");
+      if (isImport || isRequire) {
+        const [argument] = node.arguments;
+        uses.push({
+          kind: isImport ? "import()" : "require", whole: true, names: [],
+          module: argument && ts.isStringLiteralLike(argument) ? argument.text : null, text: argument?.getText(source) ?? "",
+        });
+      }
+    } else if (ts.isPropertyAccessExpression(node) && node.expression.getText(source) === "process"
+      && ["binding", "_linkedBinding", "dlopen"].includes(node.name.text)) {
+      uses.push({ kind: `process.${node.name.text}`, module: null, whole: true, names: [], text: node.getText(source) });
+    }
+  });
+  return uses;
+}
+
+// node:fs functions that only read; a script other than own-files.mjs takes nothing else from node:fs.
+const FS_READS = ["closeSync", "existsSync", "lstatSync", "readdirSync", "readFileSync", "realpathSync", "statSync"];
+const isFs = (module) => /^(node:)?fs(\/promises)?$/.test(module ?? "");
+
+/** What a file takes from node:fs beyond `reads`, and every load whose module is not written as a string. */
+function fsBeyond(uses, reads, loadsByExpression = []) {
+  return uses.flatMap((use) => {
+    if (use.module === null) return loadsByExpression.includes(use.text) ? [] : [`${use.kind}(${use.text})`];
+    if (!isFs(use.module)) return [];
+    if (use.whole || use.kind !== "import") return [`${use.kind} of all of ${use.module}`];
+    return use.names.filter((name) => !reads.includes(name)).map((name) => `${name} from ${use.module}`);
+  });
+}
+
+for (const [name, snippet] of [
+  // Reported for #559: the regex looked only for double quotes.
+  ["a single-quoted node:fs/promises import", "import { writeFile } from 'node:fs/promises';"],
+  ["a double-quoted fs/promises import", 'import { writeFile } from "fs/promises";'],
+  ["a renamed import", 'import { readFileSync, writeFileSync as save } from "node:fs";'],
+  ["a namespace import", 'import * as fs from "node:fs";'],
+  ["a default import", "import fs from 'fs';"],
+  ["a re-export", 'export { writeFileSync } from "node:fs";'],
+  ["require", 'const { writeFileSync } = require("fs");'],
+  ["import()", "const fs = await import('node:fs');"],
+  ["a template-literal import()", "const fs = await import(`node:fs/promises`);"],
+  ["createRequire called at once", 'import { createRequire } from "node:module"; createRequire(import.meta.url)("node:fs");'],
+  ["a require made by createRequire", "import { createRequire } from 'node:module'; const load = createRequire(import.meta.url); load('fs');"],
+  ["import() of a name not written as a string", 'const name = "fs"; await import(name);'],
+  ["process.binding", 'process.binding("fs");'],
+]) {
+  test(`the import check catches ${name}`, () => {
+    assert.notDeepEqual(fsBeyond(moduleUses(parse("snippet.mjs", snippet)), FS_READS), [], snippet);
+  });
+}
+
+test("the import check lets read-only node:fs imports through", () => {
+  assert.deepEqual(fsBeyond(moduleUses(parse("snippet.mjs", "import { readFileSync, lstatSync as look } from 'node:fs';")), FS_READS), []);
+});
+
+test("every file write goes through own-files.mjs: the skill's scripts take nothing that writes from node:fs", () => {
+  // A new write, append, folder, deletion or rename anywhere else fails here; add it to own-files.mjs on purpose.
+  const scripts = readdirSync(SCRIPTS).filter((file) => file.endsWith(".mjs")).sort();
+  assert.deepEqual(scripts, ["app-save-names.mjs", "own-files.mjs", "sigma-verify.mjs", "stub-problem-library.mjs"],
+    "a script was added: decide what it may take from node:fs, then list it here");
+  const sources = Object.fromEntries(scripts.map((file) => [file, parse(path.join(SCRIPTS, file))]));
+  const uses = Object.fromEntries(scripts.map((file) => [file, moduleUses(sources[file])]));
+
+  // sigma-verify.mjs loads three modules by expression: pdf.js and the e2e prompt handler from this checkout,
+  // and the caller's own `run` script. Anything else it loads is written as a string.
+  assert.deepEqual(fsBeyond(uses["sigma-verify.mjs"], FS_READS, [
+    'pathToFileURL(requireFromApp.resolve("pdfjs-dist/legacy/build/pdf.mjs")).href',
+    'pathToFileURL(path.join(APP, "tests/electron/session-prompts.ts")).href',
+    "`${pathToFileURL(script).href}?t=${Date.now()}`",
+  ]), []);
+  assert.deepEqual(uses["sigma-verify.mjs"].filter((use) => use.module === "./own-files.mjs").flatMap((use) => use.names).sort(),
+    ["appendOwnFile", "checkOwnPlace", "checkOwnTarget", "makeOwnFolder", "openOwnLog", "removeOwnFolder", "writeOwnFile"]);
+  assert.deepEqual(uses["app-save-names.mjs"], [], "app-save-names.mjs only computes names");
+  assert.deepEqual(fsBeyond(uses["stub-problem-library.mjs"], []), []);
+  // own-files.mjs takes exactly what it needs to write safely.
+  assert.deepEqual(uses["own-files.mjs"].filter((use) => isFs(use.module)).map((use) => [use.module, use.whole, use.names.join(",")]),
+    [["node:fs", false, "closeSync,constants,fstatSync,ftruncateSync,lstatSync,mkdirSync,openSync,realpathSync,rmSync,writeSync"]]);
+  assert.deepEqual(fsBeyond(uses["own-files.mjs"].filter((use) => !isFs(use.module)), FS_READS), []);
+
+  const exported = [];
+  const opened = [];
+  walk(sources["own-files.mjs"], (node, source) => {
+    if (ts.isExportDeclaration(node) || ts.isExportAssignment(node)) exported.push(`export ${node.getText(source)}`);
+    if ((ts.isFunctionDeclaration(node) || ts.isVariableStatement(node)) && node.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) {
+      exported.push(node.name?.text ?? node.getText(source));
+    }
+    if (ts.isCallExpression(node) && node.expression.getText(source) === "openSync") opened.push(node.arguments.map((argument) => argument.getText(source)).join(", "));
+  });
+  assert.deepEqual(exported.sort(), ["appendOwnFile", "checkOwnPlace", "checkOwnTarget", "makeOwnFolder", "openOwnLog", "removeOwnFolder", "writeOwnFile"]);
+  assert.deepEqual(opened, ["target, flags | NOFOLLOW, mode"], "own-files.mjs opens files only without following a link");
+
+  // The stand-in save dialog answers only with the path the command passed, checked by dialogSaveTarget;
+  // deleting is removeOwnFolder, called only by removeProfile after it checks the ownership note.
+  const properties = {};
+  const removed = [];
+  walk(sources["sigma-verify.mjs"], (node, source) => {
+    if (ts.isPropertyAssignment(node) && ["save", "filePath"].includes(node.name.getText(source))) {
+      (properties[node.name.getText(source)] ??= []).push(node.initializer.getText(source));
+    }
+    if (ts.isCallExpression(node) && node.expression.getText(source) === "removeOwnFolder") removed.push(node.arguments.map((argument) => argument.getText(source)).join(", "));
+  });
+  assert.deepEqual(properties.save, ["dialogSaveTarget(paths, options.save)", "dialog.showSaveDialog"]);
+  assert.deepEqual(properties.filePath, ["undefined", "request.save"]);
+  assert.deepEqual(removed, ["paths.profile"]);
 });
 
 test("runs lists only run folders", (t) => {

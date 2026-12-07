@@ -8,13 +8,14 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 // Read-only: every write, append, new folder and deletion goes through ./own-files.mjs.
-import { closeSync, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { createServer as createNetServer } from "node:net";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { appendOwnFile, makeOwnFolder, openOwnLog, removeOwnFolder, writeOwnFile } from "./own-files.mjs";
+import { namesTheAppMayWrite } from "./app-save-names.mjs";
+import { appendOwnFile, checkOwnPlace, checkOwnTarget, makeOwnFolder, openOwnLog, removeOwnFolder, writeOwnFile } from "./own-files.mjs";
 
 const SCRIPT = fileURLToPath(import.meta.url);
 const REPO = path.resolve(path.dirname(SCRIPT), "../../../..");
@@ -94,7 +95,7 @@ function runPaths(run) {
   }
   const root = path.join(RUNS, run);
   // Covers tmp, tmp/verify, the run folder, evidence and evidence/logs, where logs and evidence go.
-  assertInsideCheckout(path.relative(REPO, path.join(root, "evidence/logs")));
+  checkOwnPlace(path.join(root, "evidence/logs/driver.log"));
   return {
     root,
     state: path.join(root, "state.json"),
@@ -105,23 +106,9 @@ function runPaths(run) {
   };
 }
 
-/**
- * Everything a run reads, writes and deletes lives under tmp/verify/<run>. Each folder on the way (tmp,
- * tmp/verify, tmp/verify/<run>, and below it) that exists must be a real folder at that place in this
- * checkout, not a link to somewhere else, so no run can write or delete outside the checkout.
- */
-function assertInsideCheckout(relativeRoot) {
-  const realRepo = realpathSync(REPO);
-  const parts = relativeRoot.split(path.sep);
-  for (let depth = 1; depth <= parts.length; depth += 1) {
-    const relative = parts.slice(0, depth).join(path.sep);
-    let stats;
-    try { stats = lstatSync(path.join(REPO, relative)); } catch (error) { if (error.code === "ENOENT") return; throw error; }
-    if (!stats.isDirectory() || realpathSync(path.join(REPO, relative)) !== path.join(realRepo, relative)) {
-      throw new Error(`${relative} must be a folder in this checkout, not a link or a file; not using it for runs`);
-    }
-  }
-}
+// Everything a run reads, writes and deletes lives under tmp/verify/<run>. own-files.mjs checks, for each
+// write, that every folder on the way (tmp, tmp/verify, tmp/verify/<run>, and below it) is a real folder
+// at that place in this checkout, not a link to somewhere else.
 
 // A profile this script creates carries this note: the run it was made for and a random token that the
 // run's record keeps too. Only a profile whose note matches is ever deleted.
@@ -169,13 +156,46 @@ function createProfile(paths) {
  */
 function removeProfile(paths, token) {
   if (path.dirname(paths.profile) !== paths.root || path.dirname(paths.root) !== RUNS) throw new Error(`Refusing to delete ${paths.profile}`);
-  assertInsideCheckout(path.relative(REPO, paths.root));
+  checkOwnPlace(paths.profile);
   if (!lexists(paths.profile)) return "absent";
   if (!ownsProfile(paths, token)) {
     return "kept: not made by this run (its ownership note is missing or does not match the run's record)";
   }
   removeOwnFolder(paths.profile);
   return "removed";
+}
+
+// Chromium's lock links in a profile (the app's and the browser version's); they name a host and process,
+// not a file, and Chromium never writes through them.
+const CHROMIUM_LINKS = new Set(["SingletonLock", "SingletonSocket", "SingletonCookie", "RunningChromeVersion"]);
+
+/**
+ * A folder the app writes into again (a profile used again, the downloads folder) must hold only what the
+ * app made there, or the app would write through it: no link to somewhere else (other than `allowed`
+ * names, Chromium's lock links in a profile), and no file that also has a name outside the folder (a hard
+ * link; the app links files inside its own data, which is fine). Returns the first such entry, or null.
+ */
+function foreignLink(root, allowed = new Set()) {
+  const inside = new Map();
+  const linked = [];
+  const stack = [root];
+  while (stack.length) {
+    const folder = stack.pop();
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      const full = path.join(folder, entry.name);
+      const stats = lstatSync(full);
+      if (stats.isSymbolicLink()) {
+        if (!allowed.has(entry.name)) return full;
+      } else if (stats.isDirectory()) {
+        stack.push(full);
+      } else if (stats.nlink > 1) {
+        const key = `${stats.dev}:${stats.ino}`;
+        inside.set(key, (inside.get(key) ?? 0) + 1);
+        linked.push({ full, key, nlink: stats.nlink });
+      }
+    }
+  }
+  return linked.find(({ key, nlink }) => inside.get(key) < nlink)?.full ?? null;
 }
 
 // Every process a run starts (the driver, the app, the browser version's dev server) carries this
@@ -224,10 +244,19 @@ function nextEnvReport(state) {
   return "changed since launch and left as is (next dev rewrites it): check git diff -- apps/desktop/next-env.d.ts and put back only next dev's lines yourself";
 }
 
+/**
+ * The run's record, or null when there is none. A record naming another run (a folder copied or renamed,
+ * or an old record) is refused: its processes, port and profile are not this run's.
+ */
 function readState(paths) {
   if (!lexists(paths.state)) return null;
   if (!lstatSync(paths.state).isFile()) throw new Error(`${paths.state} is not a plain file; not using it as the run's record`);
-  return JSON.parse(readFileSync(paths.state, "utf8"));
+  const state = JSON.parse(readFileSync(paths.state, "utf8"));
+  const run = path.basename(paths.root);
+  if (state?.run !== run) {
+    throw new Error(`${paths.state} is the record of run ${JSON.stringify(state?.run ?? null)}, not "${run}", so nothing in it is used, stopped or deleted. Use another run name, or move it away yourself.`);
+  }
+  return state;
 }
 
 function writeState(paths, state) {
@@ -246,27 +275,31 @@ function evidencePath(paths, name) {
   if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
     throw new Error(`Evidence names must stay inside ${paths.evidence}: ${name}`);
   }
-  assertInsideCheckout(path.relative(REPO, path.dirname(target)));
-  if (lexists(target) && !lstatSync(target).isFile()) throw new Error(`${target} is not a plain file; not writing through it`);
+  // Nothing there yet, or a plain file with no other name: the app, Playwright or a run script may write it.
+  checkOwnTarget(target);
   makeOwnFolder(path.dirname(target));
   return target;
 }
 
 /**
- * Where the stand-in save dialog answers. A path in the evidence folder, however it is written
- * (`evidence:<name>` or a plain path), passes the same checks as any evidence output. Anywhere else, only a
- * path where nothing exists yet: the stand-in never asks before the app replaces a file.
+ * Where the stand-in save dialog answers. Each name the app may write for the answer is checked (a PDF
+ * export adds ".pdf"; see app-save-names.mjs), not only the answer. A name in the evidence folder, however
+ * it is written (`evidence:<name>` or a plain path), passes the same checks as any evidence output.
+ * Anywhere else, only a name where nothing exists yet: the stand-in never asks before the app replaces a file.
  */
 function dialogSaveTarget(paths, value) {
   if (!value) return undefined;
-  const target = value.startsWith("evidence:") ? path.resolve(paths.evidence, value.slice("evidence:".length)) : path.resolve(value);
-  const relative = path.relative(paths.evidence, target);
-  if (relative && !relative.startsWith("..") && !path.isAbsolute(relative)) return evidencePath(paths, relative);
-  if (value.startsWith("evidence:")) return evidencePath(paths, value.slice("evidence:".length));
-  if (lexists(target)) {
-    throw new Error(`${target} already exists, and the stand-in picker would replace it without asking. Pick a new path, or an evidence:<name>.`);
+  const answer = value.startsWith("evidence:") ? path.resolve(paths.evidence, value.slice("evidence:".length)) : path.resolve(value);
+  for (const name of namesTheAppMayWrite(answer)) {
+    const relative = path.relative(paths.evidence, name);
+    if (value.startsWith("evidence:") || (relative && !relative.startsWith("..") && !path.isAbsolute(relative))) {
+      evidencePath(paths, relative);
+    } else if (lexists(name)) {
+      const added = name === answer ? "" : " (a PDF export adds .pdf to the answer)";
+      throw new Error(`${name} already exists, and the app would replace it without asking${added}: the stand-in picker answers at once. Pick a new path, or an evidence:<name>.`);
+    }
   }
-  return target;
+  return answer;
 }
 
 function journal(paths, line) {
@@ -314,6 +347,11 @@ async function launch(paths, options) {
   const profileThere = lexists(paths.profile);
   if (profileThere && !ownsProfile(paths, existing?.profileToken)) {
     throw new Error(`${paths.profile} was not made by sigma-verify for run "${run}" (its ownership note is missing or does not match the run's record), so it is left alone. Use another run name, or move it away yourself.`);
+  }
+  // A profile used again (not --fresh, which deletes it without following links) must not lead outside.
+  const foreign = profileThere && !options.fresh ? foreignLink(paths.profile, CHROMIUM_LINKS) : null;
+  if (foreign) {
+    throw new Error(`${foreign} in the profile is a link to somewhere else or shares its content with a file outside the profile, so the app would write through it. Use --fresh, another run name, or move it away yourself.`);
   }
   const surface = options.surface ?? "desktop";
   if (!["desktop", "web"].includes(surface)) throw new Error("--surface must be desktop or web");
@@ -487,16 +525,21 @@ function textOf(node) {
 }
 
 function savedMaterials(paths, options) {
+  // Only this run's own profile is evidence of what this run saved.
+  if (!ownsProfile(paths, readState(paths)?.profileToken)) {
+    throw new Error(`${paths.profile} is not this run's profile (its ownership note is missing or does not match the run's record).`);
+  }
   const dataDir = path.join(paths.profile, "data");
-  const libraryFile = path.join(dataDir, "library.json");
-  if (!existsSync(libraryFile)) throw new Error(`${libraryFile} does not exist (web runs keep materials in the browser; use eval).`);
+  const libraryFile = checkOwnPlace(path.join(dataDir, "library.json"));
+  if (!lexists(libraryFile)) throw new Error(`${libraryFile} does not exist (web runs keep materials in the browser; use eval).`);
+  if (!lstatSync(libraryFile).isFile()) throw new Error(`${libraryFile} is not a plain file; not reading it`);
   const library = JSON.parse(readFileSync(libraryFile, "utf8"));
   const workspaces = new Map(library.workspaces.map((workspace) => [workspace.id, workspace.name]));
   return library.files
     .filter((file) => !file.deletedAt && (!options.file || file.fileId === options.file))
     .map((file) => {
-      const documentFile = path.join(dataDir, file.documentPath);
-      const document = existsSync(documentFile) ? JSON.parse(readFileSync(documentFile, "utf8")) : null;
+      const documentFile = checkOwnPlace(path.join(dataDir, file.documentPath));
+      const document = lexists(documentFile) && lstatSync(documentFile).isFile() ? JSON.parse(readFileSync(documentFile, "utf8")) : null;
       const blocks = document?.content ?? [];
       const types = {};
       for (const block of blocks) types[block.type] = (types[block.type] ?? 0) + 1;
@@ -729,7 +772,7 @@ async function runDriver(run, config) {
 
   async function startDesktop(open) {
     const seed = path.join(paths.profile, "data/settings.json");
-    if (!existsSync(seed)) {
+    if (!lexists(seed)) {
       // The same file the app writes on first run; it pins the UI language so names in the map match.
       makeOwnFolder(path.dirname(seed));
       writeOwnFile(seed, JSON.stringify({ uiLocale: config.locale }), { exclusive: true });
@@ -746,6 +789,12 @@ async function runDriver(run, config) {
       SIGMA_SUPABASE_ANON_KEY: process.env.SIGMA_VERIFY_SUPABASE_ANON_KEY ?? "",
     });
     if (config.devUrl) env.SIGMA_STUDIO_DEV_SERVER_URL = config.devUrl;
+    // What the app puts in Downloads (exported images and videos, the in-app browser's files) lands in the
+    // run's evidence/downloads instead of the person's Downloads folder.
+    const downloads = path.join(paths.evidence, "downloads");
+    makeOwnFolder(downloads);
+    const foreignDownload = foreignLink(downloads);
+    if (foreignDownload) throw new Error(`${foreignDownload} is a link or shares its content with a file elsewhere, and the app saves downloads next to it. Move it away yourself.`);
     app = await playwright._electron.launch({ args: [APP, ...open], cwd: APP, env });
     const child = app.process();
     const mainLog = path.join(paths.logs, "main-process.log");
@@ -756,6 +805,7 @@ async function runDriver(run, config) {
       log("the app quit by itself");
       writeState(paths, { ...stateNow(), status: "app-exited" });
     });
+    await app.evaluate(({ app: electronApp }, folder) => electronApp.setPath("downloads", folder), downloads);
     page = await app.firstWindow();
     watchPage(page);
     await (await app.browserWindow(page)).evaluate((win, size) => win.setContentSize(size.width, size.height), VIEWPORT);
