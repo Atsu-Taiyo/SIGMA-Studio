@@ -29,11 +29,13 @@ const PT_PER_MM = 72 / 25.4;
 /** Rendering scale for the page images: 1.5 = 108 dpi, where a 10pt character is about 15px tall. */
 const RENDER_SCALE = 1.5;
 /**
- * How far a page image may differ from its baseline. See the PR that added this check for the
- * measurements behind these numbers. `threshold` ignores the faint edge differences of antialiasing;
- * `maxDiffPixels` lets a few such pixels through and still catches one missing or moved character.
+ * How far a page image may differ from its baseline. Pixels Playwright judges to be antialiased edges
+ * never count. Repeated saves on one OS gave identical images (and this Mac matched the macOS runner
+ * byte for byte), while the smallest breakage this should catch, one superscript digit changed in a
+ * formula, differs in 19 pixels. So up to 10 differing pixels pass: room for a few edge pixels after a
+ * runner update, and still half the smallest breakage.
  */
-const IMAGE_TOLERANCE = { threshold: 0, maxDiffPixels: 0 };
+const IMAGE_TOLERANCE = { threshold: 0, maxDiffPixels: 10 };
 
 /** `sample` is some of the text drawn with the font, to tell which characters fell back. */
 type PdfFont = { name: string; type3: boolean; embedded: boolean; sample: string };
