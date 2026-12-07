@@ -531,6 +531,65 @@ it("writes signed-out records of open materials to this computer in the order th
   expect((await restarted.initializeWorkspace({ initialDocument: createBlankDocument() })).activeFileId).toBe(second);
 });
 
+it("does not let a material made before a tab choice replace that choice when it is written after it", async () => {
+  // Startup made a new material while signed out. The making waited for the ledger; meanwhile the user chose a
+  // tab and the page reloaded, so nothing was left to record the screen again. The making then wrote its
+  // "only the new material is open" record over the user's choice, and the next start opened only the new one.
+  const f = await fixture();
+  f.setActor(null);
+  const first = (await f.local.listFiles())[0].fileId;
+  const second = (await f.local.createDocument({ title: "二つ目" })).file.fileId;
+  await f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: first });
+  const createLocal = (f.local as unknown as { createLocalFileFromDocument: (...args: unknown[]) => Promise<unknown> }).createLocalFileFromDocument.bind(f.local);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const hold = vi.spyOn(f.local as unknown as { createLocalFileFromDocument: (...args: unknown[]) => Promise<unknown> }, "createLocalFileFromDocument")
+    .mockImplementationOnce(async (...args) => { await held; return createLocal(...args); });
+  try {
+    const making = f.local.createDocument({ title: "代わりの教材" });
+    await vi.waitFor(() => expect(hold).toHaveBeenCalled());
+    await expect(f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: second })).resolves.toEqual({ ok: true });
+    // The reload reads the choice...
+    expect((await f.local.initializeWorkspace({ initialDocument: createBlankDocument() })).activeFileId).toBe(second);
+    release();
+    const made = await making;
+    expect((await f.local.listFiles()).map(file => file.fileId)).toContain(made.file.fileId);
+  } finally { release(); hold.mockRestore(); }
+  // ...and so does the next start, after the making has been written.
+  const next = await new LocalSigmaDocStore(f.directory).initializeWorkspace({ initialDocument: createBlankDocument() });
+  expect(next).toEqual(expect.objectContaining({ openFileIds: [first, second], activeFileId: second }));
+});
+
+it("still records a material made after the last tab record as the only open one", async () => {
+  const f = await fixture();
+  f.setActor(null);
+  const first = (await f.local.listFiles())[0].fileId;
+  await f.local.saveWorkspace({ openFileIds: [first], activeFileId: first });
+  const made = await f.local.createDocument({ title: "新しい教材" });
+  expect(await f.local.initializeWorkspace({ initialDocument: createBlankDocument() }))
+    .toEqual(expect.objectContaining({ openFileIds: [made.file.fileId], activeFileId: made.file.fileId }));
+});
+
+it("reads the startup record again when the account changes while it is being read", async () => {
+  // The record read for the first account was kept while the file list loaded; when the second account had
+  // no record of its own, the first account's tabs were handed to it.
+  const f = await fixture();
+  const first = (await f.local.listFiles())[0].fileId;
+  const second = (await f.local.createDocument({ title: "二つ目" })).file.fileId;
+  f.setActor(null);
+  await f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: first });
+  f.setActor("participant");
+  await expect(f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: second })).resolves.toEqual({ ok: true });
+  const listFiles = f.catalog.listFiles.bind(f.catalog);
+  const spy = vi.spyOn(f.catalog, "listFiles").mockImplementationOnce(async () => { f.setActor("other"); return listFiles(); });
+  try {
+    const read = await f.local.initializeWorkspace({ initialDocument: createBlankDocument() });
+    // "other" has no record of its own, so it gets this computer's, not the first account's.
+    expect(read.activeFileId).toBe(first);
+  } finally { spy.mockRestore(); }
+  expect((await CatalogCache.open(f.directory, "other")).data.workspaceState).toBeUndefined();
+});
+
 it("persists signed-in split layouts and prunes revoked document tabs on restart", async () => {
   const f = await fixture(); const remote = node("document");
   f.setNodes([remote]); await f.catalog.refresh();

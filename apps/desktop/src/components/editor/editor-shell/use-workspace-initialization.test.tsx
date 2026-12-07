@@ -8,6 +8,10 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "v
 import { openStartupScreen, type StartupScreenPorts } from "./startup-screen";
 import { useWorkspaceInitialization } from "./use-workspace-initialization";
 
+// A split pane starts from its own material instead of the workspace record.
+const pane = vi.hoisted(() => ({ current: null as null | { pane: { id: string; initialFileId: string }; workspace: { layout?: undefined } } }));
+vi.mock("./persistent-workspace", () => ({ usePersistentWorkspacePane: () => pane.current }));
+
 vi.mock("@/lib/storage", () => ({
   initializeDocumentWorkspace: vi.fn(async () => ({ ok: true, state: { openFileIds: ["file_a", "file_b"], activeFileId: "file_a" } })),
   listSavedDocuments: vi.fn(async () => [{ fileId: "file_a" }, { fileId: "file_b" }]),
@@ -19,21 +23,22 @@ beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   root = createRoot(document.createElement("div"));
 });
-afterEach(() => act(() => root.unmount()));
+afterEach(() => { act(() => root.unmount()); pane.current = null; });
 
 type Loaded = { document: typeof sampleDocument; observedRevision: number } | null;
 
 /**
- * Runs startup the way EditorShell wires it. Showing a material (or the open-failure screen) replaces the
- * shown material, as `resetEditorDocument` does, and every record lands in `records`.
+ * Runs startup the way EditorShell wires it. Showing a material (or the open-failure screen) changes the
+ * screen, as `resetEditorDocument` does, and every record lands in `records`. `shown.changes` is the count of
+ * screen changes EditorShell keeps (material replaced, tabs rewritten).
  */
 function startup(load: (fileId: string) => Promise<Loaded>, failure: DocumentOpenFailure | null = null) {
-  const shown = { generation: 0, fileId: "" };
+  const shown = { changes: 0, fileId: "" };
   const records: string[] = [];
-  const show = (fileId: string) => { shown.generation += 1; shown.fileId = fileId; };
+  const show = (fileId: string) => { shown.changes += 1; shown.fileId = fileId; };
   const screen: StartupScreenPorts = {
     activateDocument: vi.fn((_document, fileId: string) => show(fileId)),
-    installLayout: vi.fn(),
+    installLayout: vi.fn(() => { shown.changes += 1; }),
     enterDocumentOpenFailureState: vi.fn(async (entered: DocumentOpenFailure, openFileIds: string[]) => {
       show(entered.fileId);
       await screen.saveWorkspaceState({ openFileIds, activeFileId: entered.fileId });
@@ -56,8 +61,8 @@ function startup(load: (fileId: string) => Promise<Loaded>, failure: DocumentOpe
       ...ports,
       isEmbedded: false,
       workspaceReloadNonce: 0,
-      showRecordedDocumentOpenFailure: () => failure,
-      openStartupScreen: () => openStartupScreen(screen, () => shown.generation),
+      takeRecordedDocumentOpenFailure: () => failure,
+      openStartupScreen: () => openStartupScreen(screen, () => shown.changes),
       setLedgerFailure: vi.fn(),
     });
     return null;
@@ -68,7 +73,12 @@ function startup(load: (fileId: string) => Promise<Loaded>, failure: DocumentOpe
     show(fileId);
     await screen.saveWorkspaceState({ openFileIds: ["file_a", "file_b"], activeFileId: fileId });
   };
-  return { screen, ports, records, shown, userOpens };
+  // What tab coordination does when the user selects an AI tab: the tabs change, the shown material does not.
+  const userSelectsAiTab = async () => {
+    shown.changes += 1;
+    await screen.saveWorkspaceState({ openFileIds: ["file_a", "file_b"], activeFileId: shown.fileId });
+  };
+  return { screen, ports, records, shown, userOpens, userSelectsAiTab };
 }
 
 function held<T>() {
@@ -132,6 +142,38 @@ describe("workspace startup record", () => {
     await vi.waitFor(() => expect(screen.enterDocumentOpenFailureState).toHaveBeenCalledWith(failure, ["file_a", "file_b"]));
   });
 
+  it("keeps the AI tab the user selected while startup was still loading its material", async () => {
+    // Selecting an AI tab leaves the shown material as it is; startup used to show its material over it.
+    const load = held<Loaded>();
+    const { screen, ports, userSelectsAiTab } = startup(() => load.promise);
+    await vi.waitFor(() => expect(ports.loadWorkspaceDocument).toHaveBeenCalledWith("file_a"));
+
+    await act(async () => { await userSelectsAiTab(); });
+    await act(async () => load.release({ document: structuredClone(sampleDocument), observedRevision: 1 }));
+    await vi.waitFor(() => expect(ports.setWorkspaceReady).toHaveBeenCalledWith(true));
+
+    expect(screen.installLayout).toHaveBeenCalledOnce();
+    expect(screen.activateDocument).not.toHaveBeenCalled();
+    expect(ports.recordShownWorkspace).toHaveBeenCalled();
+  });
+
+  it("puts a split pane's open-failure screen up only through the gate", async () => {
+    // A split pane starts from its own material. Its open failure used to be put on screen before the gate,
+    // over the material the user had opened there meanwhile.
+    pane.current = { pane: { id: "pane-1", initialFileId: "file_a" }, workspace: {} };
+    const load = held<Loaded>();
+    const failure = { fileId: "file_a", title: "壊れた教材" } as DocumentOpenFailure;
+    const { screen, ports, userOpens } = startup(() => load.promise, failure);
+    await vi.waitFor(() => expect(ports.loadWorkspaceDocument).toHaveBeenCalledWith("file_a"));
+
+    await act(async () => { await userOpens("file_b"); });
+    await act(async () => load.release(null));
+    await vi.waitFor(() => expect(ports.setWorkspaceReady).toHaveBeenCalledWith(true));
+
+    expect(screen.enterDocumentOpenFailureState).not.toHaveBeenCalled();
+    expect(screen.setStatusMessage).not.toHaveBeenCalled();
+  });
+
   it("does not show the new material it made when the user opened another while it was being made", async () => {
     // No candidate opens, so startup makes a new material. Making one also records it as the only open
     // material, so startup records what is on screen again after it.
@@ -169,24 +211,32 @@ describe("startup screen gate", () => {
       activateDocument: vi.fn(), installLayout: vi.fn(), enterDocumentOpenFailureState: vi.fn(async () => {}),
       saveWorkspaceState: vi.fn(async () => ({ ok: true })), setSaveState: vi.fn(), setStatusMessage: vi.fn(),
     };
-    expect(Object.keys(openStartupScreen(screen, () => 0)).sort()).toEqual(["present", "userOpenedAnother"]);
+    expect(Object.keys(openStartupScreen(screen, () => 0)).sort()).toEqual(["present", "userChangedScreen"]);
+    // Taking a recorded open failure does not put it on screen; that happens in the gate.
+    expectTypeOf<Ports>().not.toHaveProperty("showRecordedDocumentOpenFailure");
+    expectTypeOf<Ports>().toHaveProperty("takeRecordedDocumentOpenFailure");
   });
 
-  it("shows nothing once the user opened another material, but does not count its own", async () => {
-    const shown = { generation: 0 };
+  it("shows nothing once the user changed the screen, but does not count its own changes", async () => {
+    const shown = { changes: 0 };
     const screen: StartupScreenPorts = {
-      activateDocument: vi.fn(() => { shown.generation += 1; }), installLayout: vi.fn(),
-      enterDocumentOpenFailureState: vi.fn(async () => { shown.generation += 1; }),
-      saveWorkspaceState: vi.fn(async () => ({ ok: true })), setSaveState: vi.fn(), setStatusMessage: vi.fn(),
+      activateDocument: vi.fn(() => { shown.changes += 1; }), installLayout: vi.fn(() => { shown.changes += 1; }),
+      enterDocumentOpenFailureState: vi.fn(async () => { shown.changes += 1; }),
+      // Recording rewrites the tabs too.
+      saveWorkspaceState: vi.fn(async () => { shown.changes += 1; return { ok: true as const }; }), setSaveState: vi.fn(), setStatusMessage: vi.fn(),
     };
-    const gate = openStartupScreen(screen, () => shown.generation);
+    const gate = openStartupScreen(screen, () => shown.changes);
 
-    await expect(gate.present((ui) => ui.activateDocument(sampleDocument, "file_a", ["file_a"], 1))).resolves.toBe(true);
+    await expect(gate.present((ui) => ui.installLayout({} as never))).resolves.toBe(true);
+    await expect(gate.present(async (ui) => {
+      ui.activateDocument(sampleDocument, "file_a", ["file_a"], 1);
+      await ui.saveWorkspaceState({ openFileIds: ["file_a"], activeFileId: "file_a" });
+    })).resolves.toBe(true);
     await expect(gate.present((ui) => ui.setStatusMessage("準備完了"))).resolves.toBe(true);
-    expect(gate.userOpenedAnother()).toBe(false);
+    expect(gate.userChangedScreen()).toBe(false);
 
-    shown.generation += 1;
-    expect(gate.userOpenedAnother()).toBe(true);
+    shown.changes += 1;
+    expect(gate.userChangedScreen()).toBe(true);
     await expect(gate.present((ui) => ui.setStatusMessage("遅れた結果"))).resolves.toBe(false);
     expect(screen.setStatusMessage).toHaveBeenCalledExactlyOnceWith("準備完了");
   });

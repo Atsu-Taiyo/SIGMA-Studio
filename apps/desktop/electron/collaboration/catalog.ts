@@ -335,13 +335,16 @@ export class DesktopSharedCatalog {
       }
     } finally { clearTimeout(timer); }
   }
-  /** 記録は受け付けたときのアカウントのもの。書くまでにアカウントが変わったら書かない。 */
-  private async writeWorkspaceRecord(state: Parameters<LocalSigmaDocStore["saveWorkspace"]>[0], actor: string | null): Promise<Awaited<ReturnType<LocalSigmaDocStore["saveWorkspace"]>>> {
+  /**
+   * 記録は受け付けたときのアカウントのもの。書くまでにアカウントが変わったら書かない。`turn` は受け付けた順の
+   * 番号で、この PC の教材一覧は、より後に受け付けた記録 (教材の作成が書くものを含む) を書いていたら書かない。
+   */
+  private async writeWorkspaceRecord(state: Parameters<LocalSigmaDocStore["saveWorkspace"]>[0], actor: string | null, turn: number): Promise<Awaited<ReturnType<LocalSigmaDocStore["saveWorkspace"]>>> {
     await this.account();
     if (this.sessions.actorId() !== actor) return { ok: false, error: "ACCOUNT_CHANGED" };
     // 書き先は受け付けたときのアカウントで決める。サインイン中に「キャッシュなし」なら書かない
     // (この PC の教材一覧へ書くのはサインアウト中だけ)。
-    if (!actor) return this.local.withLocalLibrary(() => this.local.saveWorkspace(state));
+    if (!actor) return this.local.withLocalLibrary(() => this.local.saveWorkspace(state, { turn }));
     const cache = this.cache;
     if (cache?.data.actorId !== actor) return { ok: false, error: "ACCOUNT_CHANGED" };
     const visible = new Set((await this.listFiles()).map(file => file.fileId));
@@ -660,12 +663,25 @@ export class DesktopSharedCatalog {
     delete cache.data.moves[move.nodeId];
     await cache.save();
   }
+  /**
+   * 起動時の記録の読み取り。読むあいだ (教材一覧を待つあいだ) にアカウントが変わったら、前のアカウントの
+   * 記録を新しいアカウントに渡さないよう、その結果を捨てて読み直す。
+   */
   private async readWorkspaceRecord(payload: Parameters<LocalSigmaDocStore["initializeWorkspace"]>[0]): Promise<Awaited<ReturnType<LocalSigmaDocStore["initializeWorkspace"]>>> {
-    await this.account();
+    for (let attempt = 1; ; attempt += 1) {
+      await this.account();
+      const actor = this.sessions.actorId();
+      const cache = this.cache;
+      const state = await this.readWorkspaceRecordOf(cache, payload);
+      if (this.sessions.actorId() === actor && this.cache === cache) return state;
+      if (attempt >= 5) throw new Error("ACCOUNT_CHANGED");
+    }
+  }
+  private async readWorkspaceRecordOf(cache: CatalogCache | undefined, payload: Parameters<LocalSigmaDocStore["initializeWorkspace"]>[0]): Promise<Awaited<ReturnType<LocalSigmaDocStore["initializeWorkspace"]>>> {
     // Closing the last empty private draft can leave only shared tabs. Their
     // saved state is authoritative; a private-only bootstrap would throw before
     // those visible shared files can be restored.
-    const raw = this.cache?.data.workspaceState
+    const raw = cache?.data.workspaceState
       ?? await this.local.withLocalLibrary(() => this.local.initializeWorkspace(payload));
     const visible = new Set((await this.listFiles()).map(file => file.fileId));
     if (!visible.size) {
@@ -676,7 +692,7 @@ export class DesktopSharedCatalog {
         return { openFileIds: [blank.file.fileId], activeFileId: blank.file.fileId };
       });
     }
-    const saved = this.cache?.data.workspaceState ?? raw;
+    const saved = cache?.data.workspaceState ?? raw;
     const openFileIds = saved.openFileIds.filter(id => visible.has(id));
     const activeFileId = visible.has(saved.activeFileId) ? saved.activeFileId : openFileIds[0] ?? [...visible][0];
     const normalizedOpenFileIds = openFileIds.length ? openFileIds : [activeFileId];
@@ -687,7 +703,8 @@ export class DesktopSharedCatalog {
       initializeWorkspace: payload => this.inRecordOrder(() => this.readWorkspaceRecord(payload)),
       saveWorkspace: state => {
         const actor = this.sessions.actorId();
-        return this.inRecordOrder(() => this.writeWorkspaceRecord(state, actor));
+        const turn = this.local.takeTabRecordTurn();
+        return this.inRecordOrder(() => this.writeWorkspaceRecord(state, actor, turn));
       },
       listFiles: () => this.listFiles(),
       getWorkspaceOverview: id => this.overview(id),

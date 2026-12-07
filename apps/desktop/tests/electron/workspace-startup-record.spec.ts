@@ -143,3 +143,45 @@ test("a tab opened while startup is still reading its material stays open", asyn
     await close(app, profile);
   }
 });
+
+test("an AI tab selected while startup is still reading its material stays selected", async () => {
+  const { app, page, first, second, profile } = await launchWithTwoMaterials();
+  try {
+    // Save tabs that include a conversation about the first material, and check they come back.
+    await page.evaluate(async ({ first, second }) => {
+      const now = new Date().toISOString();
+      await window.desktopAPI!.aiEdit!.saveChatRoom!({ version: 1, id: "room-startup", documentIdentityKey: first, title: "起動中の会話", agentThreadId: null, createdAt: now, updatedAt: now, turns: [] });
+      const tabs = [
+        { id: `document:${first}`, kind: "document", fileId: first },
+        { id: `document:${second}`, kind: "document", fileId: second },
+        { id: "ai:room-startup", kind: "ai", roomId: "room-startup", documentFileId: first },
+      ];
+      await window.desktopAPI!.storage.saveWorkspace({
+        openFileIds: [first, second],
+        activeFileId: first,
+        layout: { version: 2, groups: [{ id: "group-1", tabs, activeTabId: `document:${first}` }], root: { kind: "group", groupId: "group-1" }, focusedGroupId: "group-1", lastDocumentFileId: first },
+      } as never);
+    }, { first, second });
+    await page.reload();
+    await expect(page.locator(`.workspace-tab.active[data-tab-id="document:${first}"]`)).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('.workspace-tab[data-tab-id="ai:room-startup"]')).toBeVisible();
+
+    // Startup shows the tabs, then reads the material it will show; that read is held.
+    await holdFirstCall(app, "storage:load-document-with-recovery", { holdAnswerOnly: false, fileId: first });
+    await page.reload();
+    await expect.poll(() => isHolding(app), { timeout: 60_000 }).toBe(true);
+
+    await page.locator('.workspace-tab[data-tab-id="ai:room-startup"] .document-tab-main').click({ timeout: 60_000 });
+    await expect(page.locator('.workspace-tab.active[data-tab-id="ai:room-startup"]')).toBeVisible();
+    expect(await isHolding(app)).toBe(true);
+
+    await app.evaluate(() => (globalThis as Held).release!());
+    await expect.poll(() => isHolding(app)).toBe(false);
+    // Give startup time to finish: it used to put the material's own tab back in front here.
+    await page.waitForTimeout(1_500);
+    await expect(page.locator('.workspace-tab.active[data-tab-id="ai:room-startup"]')).toBeVisible();
+    await expect(page.locator(`.workspace-tab.active[data-tab-id="document:${first}"]`)).toHaveCount(0);
+  } finally {
+    await close(app, profile);
+  }
+});

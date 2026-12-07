@@ -20,7 +20,8 @@ interface WorkspaceInitializationPorts {
   isEmbedded: boolean;
   workspaceReloadNonce: number;
   loadWorkspaceDocument: (fileId: string) => Promise<{ document: SigmaDocument; observedRevision: number } | null>;
-  showRecordedDocumentOpenFailure: (fileId: string) => DocumentOpenFailure | null;
+  /** 直前の読み込みで記録された失敗を受け取る。画面は変えない (案内は関門の中で出す)。 */
+  takeRecordedDocumentOpenFailure: (fileId: string) => DocumentOpenFailure | null;
   /** 画面に結果を出す関門を開く。画面に出す部品 (教材・タブ一覧・開けなかった案内・記録・状態の文) は関門からしか渡らない。 */
   openStartupScreen: OpenStartupScreen;
   /** いま画面に出ている教材とタブを記録し直す。起動の処理が利用者に譲るときに使う。 */
@@ -29,7 +30,7 @@ interface WorkspaceInitializationPorts {
   setLedgerFailure: (error: LedgerSchemaFailure | null) => void;
   setWorkspaceReady: (ready: boolean) => void;
 }
-export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, loadWorkspaceDocument, showRecordedDocumentOpenFailure, openStartupScreen, recordShownWorkspace, refreshDocumentMetadatas, setLedgerFailure, setWorkspaceReady }: WorkspaceInitializationPorts) {
+export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, loadWorkspaceDocument, takeRecordedDocumentOpenFailure, openStartupScreen, recordShownWorkspace, refreshDocumentMetadatas, setLedgerFailure, setWorkspaceReady }: WorkspaceInitializationPorts) {
   const persistent = usePersistentWorkspacePane();
   const initialPaneFileId = persistent?.pane.initialFileId;
   const persistentWorkspace = persistent?.workspace;
@@ -42,7 +43,8 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
 
     const timeoutId = window.setTimeout(() => {
       // 起動の処理の結果は、すべて関門 (`present`) を通して画面に出す。教材を読み込むあいだにスプラッシュが
-      // 消え (最大 3.5 秒)、利用者がタブから別の教材を開いていたら、結果を出さずに利用者に譲る。
+      // 消え (最大 3.5 秒)、利用者がタブを操作していたら (別の教材を開いた、AI のタブを選んだなど)、結果を
+      // 出さずに利用者に譲る。
       const gate = openStartupScreen();
       let requestedFileId: string | null = null;
       const yieldToUser = async () => {
@@ -78,7 +80,7 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
             if (!cancelled) setWorkspaceReady(true);
             return;
           }
-          const failure = showRecordedDocumentOpenFailure(initialPaneFileId);
+          const failure = takeRecordedDocumentOpenFailure(initialPaneFileId);
           if (failure) {
             if (!(await present((ui) => ui.enterDocumentOpenFailureState(failure, fileIds)))) return;
             setWorkspaceReady(true);
@@ -153,8 +155,8 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
             if (cancelled) {
               return;
             }
-            // 利用者が別の教材を開いていたら、残りの候補は読まない。
-            if (gate.userOpenedAnother()) return yieldToUser();
+            // 利用者が画面を変えていたら、残りの候補は読まない。
+            if (gate.userChangedScreen()) return yieldToUser();
             if (candidate) {
               nextActiveFileId = candidateFileId;
               activeDocument = candidate;
@@ -163,7 +165,7 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
             // 教材の中身 (壊れたJSON / スキーマ違反) が原因の失敗は読み飛ばさない。
             // 黙って別教材が開くと「Sigma Studioが開けない」ように見えるため、
             // その教材を開いたまま原因と修復プロンプトを出す。
-            openFailure = showRecordedDocumentOpenFailure(candidateFileId);
+            openFailure = takeRecordedDocumentOpenFailure(candidateFileId);
             if (openFailure) {
               break;
             }
@@ -219,7 +221,7 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
             return;
           }
 
-          // 開ける候補が無いので、新しい教材を作って出す (作るあいだに利用者が別の教材を開いたら出さない)。
+          // 開ける候補が無いので、新しい教材を作って出す (作るあいだに利用者が画面を変えたら出さない)。
           const fallback = await createNewDocument();
           const shown = await present((ui) => {
             ui.activateDocument(fallback.document, fallback.fileId, [fallback.fileId], fallback.metadata.revision);
@@ -246,6 +248,6 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
       cancelled = true;
       window.clearTimeout(timeoutId);
     };
-  }, [initialPaneFileId, persistentWorkspace, isEmbedded, loadWorkspaceDocument, refreshDocumentMetadatas, openStartupScreen, recordShownWorkspace, showRecordedDocumentOpenFailure, workspaceReloadNonce, setWorkspaceReady, setLedgerFailure]);
+  }, [initialPaneFileId, persistentWorkspace, isEmbedded, loadWorkspaceDocument, refreshDocumentMetadatas, openStartupScreen, recordShownWorkspace, takeRecordedDocumentOpenFailure, workspaceReloadNonce, setWorkspaceReady, setLedgerFailure]);
 
 }
