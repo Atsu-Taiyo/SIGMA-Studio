@@ -32,6 +32,8 @@ test("a tab switch made while the startup record is still being written stays th
     await page.waitForFunction(() => Boolean(window.desktopAPI?.storage));
     await expect(page.locator(".page-flow .ProseMirror").first()).toBeVisible({ timeout: 60_000 });
     const { first, second } = await page.evaluate(async () => {
+      // The title box is found by its Japanese name; CI machines start the app in English.
+      await window.desktopAPI!.settings!.setUiLocale!("ja");
       const api = window.desktopAPI!.storage;
       const created = [await api.createDocument({ title: "起動時の教材" }), await api.createDocument({ title: "切り替え先の教材" })];
       return { first: created[0].file.fileId, second: created[1].file.fileId };
