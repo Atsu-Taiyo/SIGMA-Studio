@@ -5,6 +5,7 @@ import { _electron as electron, expect, test, type Locator, type Page } from "@p
 import type { MathfieldElement } from "mathlive";
 import type { SigmaDocument } from "@/features/document";
 import { selectUiOptionInPage } from "../e2e/ui-select";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 
@@ -32,7 +33,7 @@ async function launch(source: SigmaDocument) {
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
       return file.fileId;
     }, source);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden();
     await page.evaluate(() => document.fonts.ready);
     return { page, fileId, close };

@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { getDefaultPageLayout, type OverlaySnapshot, type SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 // Arrows (a straight line and a quadratic curve), a rectangle that crosses the left crop edge, a circle the crop hides,
@@ -57,7 +58,7 @@ test("a cropped SVG with arrows converts to the part the canvas shows, with real
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, DOCUMENT);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
     const snapshot = async () => (await page.evaluate((id) => window.desktopAPI!.storage.loadDocument(id), fileId))!.pageLayout!.overlay!.overlaySnapshot!;
     const frame = page.locator(".overlay-shape-image").first();

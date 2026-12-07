@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from "@playwright/test";
 import type { MathfieldElement } from "mathlive";
 import type { SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 
@@ -38,7 +39,7 @@ for (const entry of ["body", "math", "placeholder"] as const) {
         await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
         return file.fileId;
       }, source);
-      await page.reload();
+      await openMaterial(page, fileId);
       await expect(page.locator(".startup-splash")).toBeHidden();
       const paragraph = page.locator('.page-flow [data-sigma-doc-id="p30"]').first();
       await expect(paragraph).toBeVisible();

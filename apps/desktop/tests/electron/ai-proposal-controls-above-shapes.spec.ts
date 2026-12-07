@@ -7,6 +7,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 
 import { ensurePageLayout, type SigmaDocument } from "@/features/document";
 import { sampleDocument } from "@/lib/sample-document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 
@@ -52,7 +53,7 @@ test("the approval bar of an AI proposal stays clickable over a shape that cover
     } as SigmaDocument;
     const created = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), source);
     const fileId = created.file.fileId;
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator('.text-flow-editor [data-sigma-doc-id="p_target"]')).toBeVisible();
     await expect(page.locator(".startup-splash")).toBeHidden();
     await page.setViewportSize({ width: 1400, height: 900 });

@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 
 import type { SigmaDocument } from "@/features/document";
+import { openMaterials } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const INTEGRAL = String.raw`\int_0^1 x\,dx`;
@@ -42,10 +43,9 @@ test("legacy math sizing is ignored in Electron editing and PDF preview, explici
       const storage = window.desktopAPI!.storage;
       const ids = [];
       for (const document of documents) ids.push((await storage.createFileFromDocument({ document })).file.fileId);
-      await storage.saveWorkspace({ openFileIds: ids, activeFileId: ids[0] });
       return ids;
     }, [fixture("texDefault"), fixture("uniform"), fixture(undefined)]);
-    await page.reload();
+    await openMaterials(page, ids);
     await expect(page.locator(".startup-splash")).toBeHidden();
     const integralMarkup: string[] = [];
     for (const id of ids) {

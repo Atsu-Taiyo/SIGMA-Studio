@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { getDefaultPageLayout, type SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 460"><defs><linearGradient id="gradient" gradientUnits="userSpaceOnUse" x2="100%"><stop offset="0" stop-color="black"/><stop offset="1" stop-color="white"/></linearGradient></defs><rect x="50%" y="75%" width="20%" height="10%" fill="url(#gradient)"/><g stroke="black" stroke-width="2" fill="none"><rect x="100" y="100" width="100" height="80"/><path d="M150 300 Q250 200 350 300"/><rect x="10" y="200" width="100" height="100"/><circle cx="480" cy="100" r="5"/></g><text x="220" y="150">装置</text></svg>';
@@ -59,7 +60,7 @@ for (const mode of ["rounded", "crop", "reference"] as const) {
         await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
         return created.file.fileId;
       }, document);
-      await page.reload();
+      await openMaterial(page, fileId);
       await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
       const saved = () => page.evaluate(id => window.desktopAPI!.storage.loadDocument(id), fileId);
       const before = (await saved())!;

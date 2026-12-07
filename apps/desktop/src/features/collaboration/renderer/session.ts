@@ -39,6 +39,7 @@ import {
   MAX_PRESENCE_SHAPE_IDS,
 } from "../model/presence";
 import { shareProjection } from "./projection";
+import { textBlockComesFirst } from "./text-block-order";
 import { deletedEntityIds, reassignDeletedEntityIds } from "../model/reinserted-ids";
 import { createId } from "@/lib/id";
 import { collaborationAvatarSource } from "../model/profile-avatar";
@@ -61,6 +62,28 @@ export const DELETED_ENTITY_WRITE_COUNTERS = {
 function replacementEntityId(entity: ObjectValue): string {
   const type = typeof entity.type === "string" && /^[A-Za-z][A-Za-z0-9]*$/.test(entity.type) ? entity.type : "node";
   return createId(type === "paragraph" ? "p" : type);
+}
+
+/** Which character a selection point stays with when someone inserts exactly there: -1 the one before, 0 the one after. */
+type SelectionSide = 0 | -1;
+
+/**
+ * A caret stays after the character before it: what was just typed here. Tied to the character after
+ * it (Yjs' default), a peer typing at this very spot pushed the caret past their text, the next
+ * keystroke here landed after theirs, and two people typing at one spot came out mixed ("［オ編ー集…").
+ * A range keeps text inserted at either edge outside it: its start stays with the selected character
+ * after it, its end with the one before it. Across blocks, offsets cannot tell the start from the end,
+ * so `anchorComesFirst` reads the block order (null when unknown: both ends then stay as a caret does).
+ */
+function selectionSides(
+  selection: SessionSelection,
+  anchorComesFirst: () => boolean | null,
+): { anchor: SelectionSide; head: SelectionSide } {
+  const { anchor, head } = selection;
+  const forward = anchor.blockId !== head.blockId
+    ? anchorComesFirst()
+    : anchor.offset === head.offset ? null : anchor.offset < head.offset;
+  return { anchor: forward === true ? 0 : -1, head: forward === false ? 0 : -1 };
 }
 
 export class RendererDocumentSession implements DocumentSession {
@@ -442,8 +465,9 @@ export class RendererDocumentSession implements DocumentSession {
     // from the old projection have no meaning once text before them changes.
     const selection = this.selection;
     if (!selection) return () => {};
-    const anchor = this.relativeSelectionPoint(selection.anchor);
-    const head = this.relativeSelectionPoint(selection.head);
+    const sides = this.selectionSides(selection);
+    const anchor = this.relativeSelectionPoint(selection.anchor, sides.anchor);
+    const head = this.relativeSelectionPoint(selection.head, sides.head);
     if (!anchor || !head) return () => {};
     return () => {
       const nextAnchor = Y.createAbsolutePositionFromRelativePosition(anchor, this.shared.doc);
@@ -454,11 +478,20 @@ export class RendererDocumentSession implements DocumentSession {
       } : null;
     };
   }
-  private relativeSelectionPoint(point: SessionSelection["anchor"]): Y.RelativePosition | undefined {
+  private selectionSides(selection: SessionSelection): { anchor: SelectionSide; head: SelectionSide } {
+    return selectionSides(selection, () => {
+      try {
+        return textBlockComesFirst(this.project(), selection.anchor.blockId, selection.head.blockId);
+      } catch {
+        return null; // A document that cannot be projected must not stop a peer's update from applying.
+      }
+    });
+  }
+  private relativeSelectionPoint(point: SessionSelection["anchor"], side: SelectionSide): Y.RelativePosition | undefined {
     const fragment = this.shared.getRichFragment(point.blockId, "children");
     if (!fragment) return;
     const text = richText(fragment);
-    return Y.createRelativePositionFromTypeIndex(text, Math.min(text.length, Math.max(0, point.offset)));
+    return Y.createRelativePositionFromTypeIndex(text, Math.min(text.length, Math.max(0, point.offset)), side);
   }
   setOverlayPresence(presence: SessionOverlayPresence | null): void {
     const normalized = presence?.selectedShapeIds.length ? structuredClone(presence) : null;
@@ -488,12 +521,14 @@ export class RendererDocumentSession implements DocumentSession {
   }
   private buildPresence(): PresenceState | null {
     const value = this.selection;
-    const encode = (point: SessionSelection["anchor"]): string | undefined => {
-      const relative = this.relativeSelectionPoint(point);
+    // Others see this caret where it will stay when they type at it (`selectionSides`).
+    const sides = value && this.selectionSides(value);
+    const encode = (point: SessionSelection["anchor"], side: SelectionSide): string | undefined => {
+      const relative = this.relativeSelectionPoint(point, side);
       return relative ? toBase64(Y.encodeRelativePosition(relative)) : undefined;
     };
-    const anchor = value && encode(value.anchor);
-    const head = value && encode(value.head);
+    const anchor = value && sides && encode(value.anchor, sides.anchor);
+    const head = value && sides && encode(value.head, sides.head);
     const textState: PresenceState | null =
       value && anchor && head
         ? {

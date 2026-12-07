@@ -14,12 +14,14 @@ describe("design system controls", () => {
       <>
         <Button tone="primary">保存</Button>
         <IconButton label="削除" tone="danger">×</IconButton>
+        <Button tone="danger-solid">削除する</Button>
         <IconButton label="元に戻す" tooltip={{ label: "直前の操作を戻す", shortcut: "⌘Z" }}>↶</IconButton>
       </>,
     );
 
     expect(html).toContain('data-tone="primary"');
     expect(html).toContain('data-tone="danger"');
+    expect(html).toContain('data-tone="danger-solid"');
     expect(html).toContain('data-icon-only="true"');
     expect(html).toContain('aria-label="削除"');
     expect(html).toContain('data-tooltip-trigger=""');

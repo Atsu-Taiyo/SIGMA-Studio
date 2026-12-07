@@ -71,6 +71,10 @@ export function GraphItemActionsMenu({
     const popover = contentRef.current?.closest<HTMLElement>("[data-toolbar-popover]");
     return anchor?.matches(":hover") === true || popover?.matches(":hover") === true;
   };
+  // 詳細面の中の選択欄 (Radix Select) は、一覧を開いている間ページ全体を pointer-events: none にする。
+  // 詳細面は :hover を失って mouseleave も起きるが、ユーザーは一覧を操作している最中なので閉じない。
+  // 一覧が閉じてから、改めて Hover で判定する。
+  const hasOpenSelect = () => contentRef.current?.querySelector('.ui-select[aria-expanded="true"]') != null;
   const scheduleClose = () => {
     cancelScheduledClose();
     closeTimerRef.current = setTimeout(() => {
@@ -78,6 +82,10 @@ export function GraphItemActionsMenu({
       // カードと portal された詳細面を1つの Hover 領域として扱う。カードを離れてから
       // 詳細面へ到達するまでの隙間でタイマーが勝っても、操作先に着いていれば閉じない。
       if (isHoverRegionActive()) return;
+      if (hasOpenSelect()) {
+        scheduleCloseRef.current();
+        return;
+      }
       setMenuState(closeGraphItemActionsMenu());
       onCloseNestedMenus();
     }, 320);

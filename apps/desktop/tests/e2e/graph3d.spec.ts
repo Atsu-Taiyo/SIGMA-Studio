@@ -275,6 +275,53 @@ test("configures plot counts and a rotation axis from two intersecting planes", 
   });
 });
 
+test("a dropdown in an object's detail card stays open, and its keys never reach the selected figure", async ({ page }) => {
+  await openEditor(page);
+  await insertGraph3D(page);
+
+  const panel = page.getByRole("dialog", { name: "3D教材の設定" });
+  const objectDetails = await openGraph3DItemDetails(page, panel, "回転体 の詳細設定");
+  await flushOverlayChanges(page);
+  await page.waitForTimeout(1500);
+  const before = await readSavedGraph3D(page);
+  expect(before).not.toBeNull();
+
+  // 一覧が開いている間はページ全体が pointer-events: none になり、詳細カードは Hover を失う。
+  // Hover で閉じるまでの時間 (320ms) より長く待っても、カードも一覧も開いたまま。
+  const trigger = objectDetails.getByLabel("回転軸");
+  const element = await trigger.elementHandle();
+  await trigger.click();
+  await expect.poll(() => element!.getAttribute("aria-controls")).toBeTruthy();
+  const listbox = page.locator(`[id="${await element!.getAttribute("aria-controls")}"]`);
+  await page.waitForTimeout(1000);
+  await expect(listbox).toBeVisible();
+
+  // 一覧の中のキーは一覧のもの。選択中の3D図形を動かしたり消したりしない。
+  for (const key of ["ArrowDown", "ArrowUp", "Delete", "Backspace"]) {
+    await page.keyboard.press(key);
+  }
+  await expect(listbox).toBeVisible();
+  await expect(page.getByTestId("overlay-graph3d")).toHaveCount(1);
+
+  // Esc は一覧だけを閉じる。詳細カードと設定パネルはそのまま。
+  await page.keyboard.press("Escape");
+  await expect(listbox).toHaveCount(0);
+  await expect(objectDetails).toBeVisible();
+  await expect(panel).toBeVisible();
+
+  // 時間をかけて選んでも、選んだ値が入る。
+  await trigger.click();
+  await page.waitForTimeout(1000);
+  await page.locator(`[id="${await element!.getAttribute("aria-controls")}"] [role="option"][data-value="planeIntersection"]`).click();
+  await expect(objectDetails).toContainText("x=y と z=0 の共通部分は、(t,t,0) と表せる直線です");
+
+  await flushOverlayChanges(page);
+  await page.waitForTimeout(1500);
+  const after = await readSavedGraph3D(page);
+  expect(after).not.toBeNull();
+  expect({ x: after!.x, y: after!.y }).toEqual({ x: before!.x, y: before!.y });
+});
+
 test("paints the part two solids share, without cutting anything away", async ({ page }) => {
   await openEditor(page);
   await insertGraph3D(page);

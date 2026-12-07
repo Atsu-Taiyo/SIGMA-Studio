@@ -24,6 +24,10 @@ process.env.SIGMA_STUDIO_LAUNCH_HIDDEN ??= "1";
 export default defineConfig({
   testDir: "./tests/electron",
   timeout: 120_000,
+  // One baseline image for every OS: saved PDFs are meant to look the same everywhere, and the
+  // images from the macOS and Windows runners were byte-identical. A difference between OSes is
+  // then a failure to look at, not a second baseline to keep.
+  snapshotPathTemplate: "{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}{ext}",
   expect: {
     timeout: 15_000,
   },

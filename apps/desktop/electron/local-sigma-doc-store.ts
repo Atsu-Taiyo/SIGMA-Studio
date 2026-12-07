@@ -614,7 +614,16 @@ export class LocalSigmaDocStore {
     }
     return this.withLedger(
       "initializeWorkspace",
-      async (tx) => this.readWorkspace(tx.library),
+      async (tx) => {
+        // 開ける教材が1つも無いまま起動することがある (最後の教材を削除した、何も書かなかった
+        // 新規教材が終了時に片付けられた)。ensureLibrary の初回教材は「一度も教材が無かった」
+        // ときだけなので、ここで空の教材を1つ作って開く。作らないと編集画面が開く教材を持てない。
+        if (this.getVisibleFiles(tx.library).length === 0) {
+          const created = await this.createLocalFileFromDocument({ document: createInitialDocument(payload.initialDocument) });
+          logLedgerEvent(this.dataDir, "startup-document-created", { fileId: created.file.fileId });
+        }
+        return this.readWorkspace(tx.library);
+      },
       { initialDocument: payload.initialDocument },
     );
   }
@@ -1026,6 +1035,10 @@ export class LocalSigmaDocStore {
         return this.withLocalLibrary(() => this.createFileFromDocument({ ...payload, ...place }));
       }
     }
+    return this.createLocalFileFromDocument(payload, identity);
+  }
+
+  private async createLocalFileFromDocument(payload: CreateFileFromDocumentPayload, identity: { fileId?: string } = {}): Promise<LocalWorkspaceFileCreateResult> {
     return this.withLedger("createFileFromDocument", async (tx) => {
       const library = tx.library;
       // workspaceId 省略時は、既存の優先ワークスペースをローカル保存先に使う。
