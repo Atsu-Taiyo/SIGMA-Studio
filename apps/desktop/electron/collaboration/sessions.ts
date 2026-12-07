@@ -38,7 +38,7 @@ import type {
   SyncRecoveryImage,
 } from "../../src/features/collaboration/model/bridge";
 import type { SharedApproval } from "../../src/features/collaboration/model/approval";
-import { readRefusalReason } from "../../src/features/collaboration/model/refusal-reason";
+import { readRefusalCode, readRefusalReason } from "../../src/features/collaboration/model/refusal-reason";
 import { CollaborationAuth, collaborationConfig } from "./auth";
 import { PersonalDataClient } from "./personal-data";
 import { CollaborationProfiles } from "./profiles";
@@ -1832,15 +1832,17 @@ export class CollaborationSessions {
     error: unknown,
     fields: Record<string, unknown> = {},
   ): void {
+    // A refusal's code only as this app knows it: the server could put any text there (MISS.md R21).
+    const refusalCode = error instanceof CollaborationHttpError ? readRefusalCode(error.message, error.status) : undefined;
     logLedgerEvent(path.join(path.dirname(this.directory), "data"), event, {
       fileId,
       ...fields,
-      error: error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500),
+      error: refusalCode ?? (error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500)),
       ...(error && typeof error === "object" && "code" in error ? { code: error.code } : {}),
       // Which request was refused and the check the server names: most refusals are INVALID_REQUEST (MISS.md R21).
       ...(error instanceof CollaborationHttpError
         ? {
-            status: error.status, ...(error.details.action ? { action: error.details.action } : {}), reason: readRefusalReason(error.details.reason) ?? error.message,
+            status: error.status, ...(error.details.action ? { action: error.details.action } : {}), reason: readRefusalReason(error.details.reason) ?? refusalCode,
             ...(error.details.operationId ? { refusedOperationId: error.details.operationId } : {}),
           }
         : {}),

@@ -36,7 +36,7 @@ export function repairIdsForSharing(source: ObjectValue): ShareableIdRepair {
   const references = rekeyExtensionReferences(document);
   const renamedIds = renameIdsInsideShapes(document);
   // What is left inside figures: the curves of two graphs, the parts of two 3D figures.
-  const separated = separateInsertedIds({}, document, () => false, new Map());
+  const separated = separateInsertedIds({}, document, () => false, new Map(), { onlyRepeated: true });
   const known = countIds(document);
   const separatedIds = separated === document ? 0 : [...countIds(separated).keys()].filter((id) => !known.has(id)).length;
   return { document: separated, references, renamedIds: renamedIds + separatedIds };

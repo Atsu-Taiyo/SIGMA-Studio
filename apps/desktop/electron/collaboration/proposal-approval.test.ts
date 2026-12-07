@@ -561,6 +561,25 @@ describe("shared proposal approval", () => {
     for (const text of PRIVATE) expect(ledger).not.toContain(text);
   });
 
+  it("shows and logs a code it does not know as the HTTP status", async () => {
+    const proposal = await fixture.createProposal(draftOf([replace("p_1", "The dog sat.")]));
+    // A code-shaped word the server should never send.
+    fixture.sessions.flush.mockRejectedValueOnce(await refusal("updates", { error: "TANAKA_TARO", reason: "custom@content" }));
+    expect(await fixture.approve(proposal)).toEqual({ ok: false, error: refusedMessage("Sync", "HTTP_400（custom@content）") });
+    fixture.failNextApprovalBeforeTheServer(await refusal("approve", { error: "HANAKO_YAMADA" }));
+    expect(await fixture.approve(proposal)).toEqual({ ok: false, error: refusedMessage("Approval", "HTTP_400") });
+    // A refusal that did not come from a response (one kept on disk) is read the same way.
+    fixture.sessions.flush.mockRejectedValueOnce(new CollaborationHttpError("TANAKA_TARO", 400, 0, { action: "updates" }));
+    expect(await fixture.approve(proposal)).toEqual({ ok: false, error: refusedMessage("Sync", "HTTP_400") });
+
+    const ledger = await fixture.readLedger();
+    const entries = ledger.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.event === "shared-proposal-approval-failed");
+    expect(entries.map((entry) => [entry.code, entry.reason])).toEqual([["HTTP_400", "custom@content"], ["HTTP_400", "HTTP_400"], ["HTTP_400", "HTTP_400"]]);
+    expect(ledger).not.toContain("TANAKA");
+    expect(ledger).not.toContain("HANAKO");
+  });
+
   it("logs a failed approval without the error's text", async () => {
     const proposal = await fixture.createProposal(draftOf([replace("p_1", "The dog sat.")]));
     fixture.failNextApprovalBeforeTheServer(new Error("The dog sat. を適用できません"));

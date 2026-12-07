@@ -1,5 +1,5 @@
 import type { SaveState } from "../model/protocol";
-import { readRefusalReason } from "../model/refusal-reason";
+import { readRefusalCode, readRefusalReason } from "../model/refusal-reason";
 
 /** Bounded reads apply to decoded response bytes, including chunked/compressed bodies. */
 export async function readResponseBytes(response: Response, limit: number, onReadError?: (error: unknown) => never): Promise<Uint8Array> {
@@ -107,7 +107,8 @@ export async function responseError(response: Response, route?: string): Promise
   const reason = readRefusalReason(body.reason);
   const action = documentAction(route);
   return new CollaborationHttpError(
-    typeof code === "string" && /^[A-Z][A-Z0-9_]{0,99}$/.test(code) ? code : `HTTP_${response.status}`,
+    // Only a code this app knows: anything else the server put there is shown and logged as `HTTP_<status>`.
+    readRefusalCode(code, response.status),
     response.status, retryAfterMilliseconds(response.headers.get("retry-after")),
     {
       ...(missingAssetIds ? { missingAssetIds } : {}), ...(invalidAssetReferences ? { invalidAssetReferences } : {}), ...(operationId ? { operationId } : {}),
