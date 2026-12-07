@@ -60,7 +60,7 @@ export interface AssetRefusalDetails {
   missingAssetIds?: string[];
   /** Ids of the objects whose `src` is no image reference of this document at all. */
   invalidAssetReferences?: string[];
-  /** The refused operation of the batch. */
+  /** The refused operation of the batch (newer servers name it for any refusal of an edit). */
   operationId?: string;
 }
 

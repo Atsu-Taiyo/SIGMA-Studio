@@ -77,7 +77,8 @@ test("a server refusing a shared document's edits is shown as a refusal, and app
       json({ update: toBase64(remote.difference(fromBase64(body.vector))), role: "editor", epoch: 1, protocol: 1 });
     } else if (request.url === `${prefix}/updates` && Array.isArray(body.operations)) {
       // What the deployed server did with shapes its older schema did not know.
-      if (refuseUpdates) { refusedRequests++; json({ error: "INVALID_REQUEST", reason: SYNC_REASON }, 400); return; }
+      // The server names the refused edit: the first of the batch, as nothing before it was applied.
+      if (refuseUpdates) { refusedRequests++; json({ error: "INVALID_REQUEST", reason: SYNC_REASON, operationId: body.operations[0].operationId }, 400); return; }
       updateAttempts.push(body);
       try {
         json({ acks: body.operations.map((operation: { operationId: string; update: string }) => {
@@ -267,6 +268,7 @@ test("a server refusing a shared document's edits is shown as a refusal, and app
     expect(await pending()).toHaveLength(1);
     expect(await approvalFailures()).toEqual([expect.objectContaining({
       fileId: seeded.fileId, step: "sync", action: "updates", status: 400, code: "INVALID_REQUEST", reason: SYNC_REASON,
+      refusedOperationId: expect.stringMatching(/^[0-9a-f-]{36}$/),
     })]);
     // The card leaves its busy state, so the same proposal can be approved again.
     await expect(apply).toBeEnabled({ timeout: 30_000 });

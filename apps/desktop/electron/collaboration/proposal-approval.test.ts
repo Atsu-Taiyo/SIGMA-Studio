@@ -492,7 +492,8 @@ describe("shared proposal approval", () => {
   // check refused it. The server names the check in its reply; the app showed and kept only its own sentence.
   it("shows and logs the server's reply to a refused approval: its code, its reason and which step it refused", async () => {
     const proposal = await fixture.createProposal(draftOf([replace("p_1", "The dog sat.")]));
-    fixture.sessions.flush.mockRejectedValueOnce(await refusal("updates", { error: "INVALID_REQUEST", reason: "custom@content.#.children" }));
+    const refusedEdit = "3f0f6c2e-8a51-4c1b-9d6e-0a7b2c4d5e6f";
+    fixture.sessions.flush.mockRejectedValueOnce(await refusal("updates", { error: "INVALID_REQUEST", reason: "custom@content.#.children", operationId: refusedEdit }));
 
     const refusedSync = await fixture.approve(proposal);
     expect(refusedSync).toEqual({ ok: false, error: refusedMessage("Sync", "INVALID_REQUEST（custom@content.#.children）") });
@@ -516,7 +517,7 @@ describe("shared proposal approval", () => {
     const failures = ledger.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>)
       .filter((entry) => entry.event === "shared-proposal-approval-failed");
     expect(failures).toEqual([
-      expect.objectContaining({ fileId: fixture.fileId, proposals: 1, step: "sync", action: "updates", status: 400, code: "INVALID_REQUEST", reason: "custom@content.#.children" }),
+      expect.objectContaining({ fileId: fixture.fileId, proposals: 1, step: "sync", action: "updates", status: 400, code: "INVALID_REQUEST", reason: "custom@content.#.children", refusedOperationId: refusedEdit }),
       expect.objectContaining({ step: "approve", action: "approve", status: 400, code: "INVALID_REQUEST", reason: "TypeError in applyDraft < replayDrafts" }),
       expect.objectContaining({ step: "approve", action: "approve", status: 400, code: "MISSING_PRECONDITION", reason: "MISSING_PRECONDITION" }),
       expect.objectContaining({ step: "sync", action: "updates", status: 413, code: "PAYLOAD_LIMIT", reason: "PAYLOAD_LIMIT" }),

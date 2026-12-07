@@ -274,6 +274,8 @@ function logApprovalFailure(userData: string, fileId: string, proposals: number,
           ...(cause.details.action ? { action: cause.details.action } : {}),
           // Every refusal keeps a reason: the code is the reason when the server sends none.
           reason: cause.details.reason ?? cause.message,
+          // The unsent edit the server refused (newer servers name it).
+          ...(cause.details.operationId ? { refusedOperationId: cause.details.operationId } : {}),
         }
       : {}),
   });
