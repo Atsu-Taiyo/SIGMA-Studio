@@ -217,7 +217,7 @@ async function check(baseRef) {
       );
     }
   }
-  if (!failed) console.log(`${SUPPRESSIONS} は ${baseRef} より増えていません。`);
+  if (!failed && increases.length === 0) console.log(`${SUPPRESSIONS} は ${baseRef} より増えていません。`);
   return failed ? 1 : 0;
 }
 
