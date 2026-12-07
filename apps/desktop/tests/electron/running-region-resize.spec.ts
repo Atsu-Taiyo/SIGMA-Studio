@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type Page } from "@playwright/test";
 import { createBlankDocument } from "@/lib/blank-document";
 import { MM_TO_PX } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const devUrl = process.env.SIGMA_STUDIO_E2E_BASE_URL;
@@ -37,7 +38,7 @@ test("header size stays where the user puts it, down to zero, and page setup app
     const blank = createBlankDocument("ヘッダーの大きさ");
     const created = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), blank);
     const fileId = created.file.fileId;
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(body(page)).toBeVisible();
     await page.locator(".startup-splash").waitFor({ state: "hidden" }).catch(() => undefined);
     const savedHeader = async () => {

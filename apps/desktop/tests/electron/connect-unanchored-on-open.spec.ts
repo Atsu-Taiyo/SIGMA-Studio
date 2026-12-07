@@ -5,6 +5,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type Page } from "@playwright/test";
 import { sampleDocument } from "@/lib/sample-document";
 import type { OverlayShape, SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const root = path.resolve(__dirname, "../..");
 const rect = (id: string, x: number, y: number, anchor?: OverlayShape["anchor"]): OverlayShape => ({
@@ -19,7 +20,7 @@ async function openDocument(page: Page, document: SigmaDocument): Promise<string
     await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
     return created.file.fileId;
   }, document);
-  await page.reload();
+  await openMaterial(page, fileId);
   await expect(page.locator(".startup-splash")).toBeHidden();
   await expect(page.locator('.page-flow [data-sigma-doc-id="p2"]').first()).toBeVisible();
   return fileId;

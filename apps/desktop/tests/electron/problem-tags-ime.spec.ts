@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type CDPSession, type Page } from "@playwright/test";
 import { ensurePageLayout } from "@/features/document";
 import type { ParagraphNode, ProblemNode, SigmaDocument } from "@/types/sigma-doc";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const PROMPT_TEXT = "方程式 x² + 2x + 1 = 0 を解きなさい。";
@@ -35,7 +36,7 @@ test("a tag typed with the IME becomes a chip without leaving the word in the fi
       (document) => window.desktopAPI!.storage.createFileFromDocument({ document }),
       createDocument(),
     );
-    await page.reload();
+    await openMaterial(page, created.file.fileId);
 
     const dialog = await openProblemSettings(page);
     const field = dialog.locator(".problem-tag-input-shell input");

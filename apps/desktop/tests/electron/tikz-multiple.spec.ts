@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 test("mixed TeX paste keeps separate figures, editable text, failed source, undo and saved reload", async ({}, testInfo) => {
   const root = path.resolve(__dirname, "../..");
@@ -31,7 +32,7 @@ test("mixed TeX paste keeps separate figures, editable text, failed source, undo
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, doc);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.getByRole("textbox", { name: "教材タイトル" })).toHaveValue("複数TikZ確認");
     const first = String.raw`\begin{tikzpicture}\draw[thick] (0,0) circle (\radius);\end{tikzpicture}`;
     const broken = String.raw`\begin{tikzpicture}\unknownSigmaCommand\end{tikzpicture}`;

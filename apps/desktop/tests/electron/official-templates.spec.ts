@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { createBlankDocument } from "@/lib/blank-document";
 import type { BoxBlockNode, ProblemNode } from "@/types/sigma-doc";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const devUrl = process.env.SIGMA_STUDIO_E2E_BASE_URL;
@@ -47,7 +48,7 @@ test("official templates create materials with their page setup, and their parts
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return { fileId: created.file.fileId };
     }, open);
-    await page.reload();
+    await openMaterial(page, fixture.fileId);
     await expect(page.getByText("前の本文").first()).toBeVisible({ timeout: 60_000 });
     const filesBefore = await listFiles(page);
 

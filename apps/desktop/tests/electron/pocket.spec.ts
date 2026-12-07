@@ -8,6 +8,7 @@ import { selectUiOption } from "../e2e/ui-select";
 import { sampleDocument } from "@/lib/sample-document";
 import { createPlainTableSpec, createTableShapeProps } from "@/components/editor/overlay-canvas/shapes/table";
 import { ensurePageLayout, type SigmaDocument } from "@/features/document";
+import { openMaterial, openMaterials } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const devUrl = process.env.SIGMA_STUDIO_E2E_BASE_URL;
@@ -104,7 +105,7 @@ test("the pocket carries text and a shape to another material in the real app, o
     let page = await prepare(app);
     const source = sourceDocument();
     const created = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), source);
-    await page.reload();
+    await openMaterial(page, created.file.fileId);
     await expect(page.locator('.text-flow-editor [data-sigma-doc-id="body_carried"]')).toBeVisible();
     const cards = () => page.locator("[data-pocket-item] button[data-kind]");
 
@@ -276,7 +277,7 @@ test("dragging a card lands it where it is dropped, on the page and on a whitebo
   try {
     const page = await prepare(app);
     const created = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), sourceDocument());
-    await page.reload();
+    await openMaterial(page, created.file.fileId);
     await expect(page.locator('.text-flow-editor [data-sigma-doc-id="body_carried"]')).toBeVisible();
     const cards = () => page.locator("[data-pocket-item] button[data-kind]");
 
@@ -368,8 +369,8 @@ test("the selected part flies into the pocket, and the closed pocket is a chip a
   const app = await electron.launch({ args: [APP_ROOT, `--user-data-dir=${userData}`], cwd: APP_ROOT, env });
   try {
     const page = await prepare(app);
-    await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), sourceDocument());
-    await page.reload();
+    const created = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), sourceDocument());
+    await openMaterial(page, created.file.fileId);
     await expect(page.locator('.text-flow-editor [data-sigma-doc-id="body_carried"]')).toBeVisible();
     const cards = () => page.locator("[data-pocket-item] button[data-kind]");
 
@@ -435,8 +436,8 @@ test("text copied across blocks pastes onto a new whiteboard as one text shape, 
   const clipboardBefore = await app.evaluate(({ clipboard }) => clipboard.readText());
   try {
     const page = await prepare(app);
-    await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), sourceDocument());
-    await page.reload();
+    const created = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), sourceDocument());
+    await openMaterial(page, created.file.fileId);
     await expect(page.locator('.text-flow-editor [data-sigma-doc-id="body_carried"]')).toBeVisible();
 
     // 2 つのブロックにまたがる範囲を選んで、ふつうにコピーする。
@@ -530,7 +531,7 @@ test("a pocket body drop containing a problem is one undo step and survives redo
       { type: "paragraph", id: "p_target", children: [{ type: "text", text: "貼り付け先です。" }] },
     ];
     const created = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), source);
-    await page.reload();
+    await openMaterial(page, created.file.fileId);
     const before = page.locator('.text-flow-editor [data-sigma-doc-id="p_before"]').first();
     await expect(before).toBeVisible();
     await before.click();
@@ -580,7 +581,7 @@ test("a pocket body drop into an empty paragraph is one undo step", async ({}, t
       { type: "paragraph", id: "p_target", children: [] },
     ];
     const created = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), source);
-    await page.reload();
+    await openMaterial(page, created.file.fileId);
     await selectUiOption(page.getByRole("combobox", { name: "ズーム", exact: true }).first(), "200");
     const before = page.locator('.text-flow-editor [data-sigma-doc-id="p_before"]').first();
     await expect(before).toBeVisible();
@@ -638,7 +639,7 @@ test("consecutive pocket body drops are separately undoable", async () => {
     source.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [] } };
     const created = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), source);
     const savedText = () => page.evaluate(async (id) => JSON.stringify((await window.desktopAPI!.storage.loadDocument(id))!.content), created.file.fileId);
-    await page.reload();
+    await openMaterial(page, created.file.fileId);
     await expect(page.locator('[data-sigma-doc-id="body_carried"]').first()).toBeVisible();
     await selectBody(page, "body_carried", 0, CARRIED_TEXT.length);
     await page.keyboard.press("ControlOrMeta+Shift+KeyC");
@@ -695,7 +696,7 @@ test("table pocket copies remain independent through editing, repeated insertion
       props: createTableShapeProps("plain"),
     }];
     const created = await page.evaluate(document => window.desktopAPI!.storage.createFileFromDocument({ document }), source);
-    await page.reload();
+    await openMaterial(page, created.file.fileId);
     await expect(page.locator('[data-sigma-doc-id="body_carried"]').first()).toBeVisible();
     await grabShapeFromBody(page, page.locator('[data-overlay-shape-id="table_source"]').first());
     await page.keyboard.press("ControlOrMeta+Shift+KeyC");
@@ -782,7 +783,7 @@ for (const [rows, columns] of [[3, 3], [12, 8]]) {
         id: "table_borders_source", type: "tableShape", x: 100, y: 320, rotation: 0, props,
       }];
       const created = await page.evaluate(document => window.desktopAPI!.storage.createFileFromDocument({ document }), source);
-      await page.reload();
+      await openMaterial(page, created.file.fileId);
       await grabShapeFromBody(page, page.locator('[data-overlay-shape-id="table_borders_source"]').first());
       await page.keyboard.press("ControlOrMeta+Shift+KeyC");
       const card = () => page.locator("[data-pocket-item] button[data-kind]").first();
@@ -886,10 +887,9 @@ test("pocket shape cards follow focus between persistent split panes and keep th
     const ids = await page.evaluate(async documents => {
       const files = [];
       for (const document of documents) files.push((await window.desktopAPI!.storage.createFileFromDocument({ document })).file.fileId);
-      await window.desktopAPI!.storage.saveWorkspace({ openFileIds: files, activeFileId: files[0] });
       return files;
     }, [source, target]);
-    await page.reload();
+    await openMaterials(page, ids);
     const shape = page.locator('[data-overlay-shape-id="shape_pocket"]').first();
     await expect(shape).toBeVisible();
     await grabShapeFromBody(page, shape);

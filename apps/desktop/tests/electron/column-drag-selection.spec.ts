@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import { sampleDocument } from "@/lib/sample-document";
 import { normalizePageLayout } from "@/lib/page-layout";
+import { openMaterial } from "./open-material";
 
 test("right-column text remains selectable when the same editor has left-column text at the same height", async () => {
   const root = path.resolve(__dirname, "../..");
@@ -33,14 +34,15 @@ test("right-column text remains selectable when the same editor has left-column 
     layout.flow = { type: "columns", columnCount: 2, columnGapMm: 8 };
     layout.overlay = undefined;
     document.pageLayout = layout;
-    await page.evaluate(async (source) => {
+    const fileId = await page.evaluate(async (source) => {
       localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true }));
       const created = await window.desktopAPI!.storage.createFileFromDocument({ document: source });
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
+      return created.file.fileId;
     }, document);
-    // Opening and reopening both use the real Electron file bridge.
+    // Opening and reopening both use the real Electron file bridge: the first pass opens the material, the second reopens it from the saved workspace.
     for (let reopen = 0; reopen < 2; reopen += 1) {
-      await page.reload();
+      await (reopen === 0 ? openMaterial(page, fileId) : page.reload());
       await expect(page.locator(".startup-splash")).toBeHidden();
       const target = page.locator('.page-flow [data-sigma-doc-id="p20"]').first();
       await expect(target).toBeVisible();

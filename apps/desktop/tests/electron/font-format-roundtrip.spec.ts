@@ -5,6 +5,7 @@ import { _electron as electron, expect, test, type Locator } from "@playwright/t
 import { createBlankDocument } from "@/lib/blank-document";
 import { DEFAULT_SERIF_BODY_FONT_FAMILY, type ParagraphNode } from "@/features/document";
 import { grabShapeFromBody } from "../e2e/body-overlay-entry";
+import { openMaterials } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 
@@ -53,10 +54,9 @@ test("bold math keeps its face and copied body/figure fonts survive paste and re
       const storage = window.desktopAPI!.storage;
       const ids = [];
       for (const document of documents) ids.push((await storage.createFileFromDocument({ document })).file.fileId);
-      await storage.saveWorkspace({ openFileIds: ids, activeFileId: ids[0] });
       return ids;
     }, [source, target]);
-    await page.reload();
+    await openMaterials(page, ids);
     await expect(page.locator(".startup-splash")).toBeHidden();
     await expect(page.locator('[data-sigma-doc-id="font_source"]').first()).toBeVisible();
     const selectContents = async (locator: Locator) => {

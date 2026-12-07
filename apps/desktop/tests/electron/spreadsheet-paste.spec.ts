@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const HTML = '<html><head><style>.xl65{font-weight:700;color:#ffffff;background-color:#245ba3;font-size:12pt}</style></head><body><table><colgroup><col width="140"><col width="100"></colgroup><tr height="32"><td colspan="2" class="xl65" style="text-align:center">売上</td></tr><tr><td>4月</td><td style="text-align:right">¥1,234</td></tr><tr><td>5月<br>見込み</td><td style="background-color:#fff2cc">25%</td></tr></table></body></html>';
 
@@ -33,7 +34,7 @@ test("native spreadsheet/chart clipboard survives undo, redo and desktop reload"
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, document);
-    await page.reload();
+    await openMaterial(page, id);
     await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
     const saved = () => page.evaluate(id => window.desktopAPI!.storage.loadDocument(id), id);
     const shapes = async () => (await saved())?.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];

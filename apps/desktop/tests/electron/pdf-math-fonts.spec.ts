@@ -4,6 +4,7 @@ import path from "node:path";
 import { createCanvas } from "@napi-rs/canvas";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const FONT_FAMILY = '"Yu Mincho", YuMincho, "Hiragino Mincho ProN", "BIZ UDPMincho", serif';
@@ -58,7 +59,7 @@ for (const fontSize of [9, 18]) for (const coldFonts of [false, true]) test(`PDF
       await storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
       return file.fileId;
     }, fixture(fontSize));
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator('.page-flow [data-id="formula"] .ML__frac-line').first()).toBeVisible();
     await page.getByRole("button", { name: "ファイル", exact: true }).click();
     await page.getByRole("menuitem", { name: "エクスポート" }).hover();

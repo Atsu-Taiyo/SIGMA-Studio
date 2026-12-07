@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { createBlankDocument } from "@/lib/blank-document";
 import { customPageSetupDocument } from "../helpers/template-fixtures";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const devUrl = process.env.SIGMA_STUDIO_E2E_BASE_URL;
@@ -58,7 +59,7 @@ test("new from template in the editor writes a new file with the template's page
       await window.desktopAPI!.templates.createTemplate({ workspaceId: created.file.workspaceId, name: "B5横プリント", document: template });
       return { fileId: created.file.fileId };
     }, { open, template });
-    await page.reload();
+    await openMaterial(page, fixture.fileId);
     await expect(page.getByText("前の本文").first()).toBeVisible({ timeout: 60_000 });
     const originalBefore = await loadDocument(page, fixture.fileId);
     expect(originalBefore?.pageLayout).toMatchObject({ preset: "A4", orientation: "portrait", header: { enabled: false } });
