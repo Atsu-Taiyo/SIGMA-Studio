@@ -1,6 +1,13 @@
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTypescript from "eslint-config-next/typescript";
 import { fixupConfigRules } from "@eslint/compat";
+import css from "@eslint/css";
+import designSystem, { componentRules, errorRules, valueRules } from "./eslint/design-system.mjs";
+
+// JS / TS だけに掛ける設定。CSS (@eslint/css) には JS のパーサーと規則を掛けない。
+const JS_FILES = ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"];
+const isGlobalIgnores = (config) => Object.keys(config).every((key) => key === "ignores" || key === "name");
+const scopeToJs = (config) => (config.files || isGlobalIgnores(config) ? config : { ...config, files: JS_FILES });
 
 // ひらがな / カタカナ / CJK 統合漢字。コード中に直書きされた日本語を拾う。
 const JAPANESE_CHARACTER = "[\\u3040-\\u309f\\u30a0-\\u30ff\\u4e00-\\u9fff]";
@@ -16,7 +23,7 @@ const noUntranslatedJapaneseLiteral = [
 
 const eslintConfig = [
   // Next's React rules still use context methods removed by ESLint 10.
-  ...fixupConfigRules([...nextVitals, ...nextTypescript]),
+  ...fixupConfigRules([...nextVitals, ...nextTypescript]).map(scopeToJs),
   {
     ignores: [
       ".next/**",
@@ -36,24 +43,13 @@ const eslintConfig = [
     // OSネイティブダイアログ禁止 (DESIGN.md > Components > Dialogs)。
     // 確認・入力・通知はアプリ内ダイアログコンポーネントで表示する。
     // OSファイルピッカー (dialog.showOpenDialog / showSaveDialog) だけが例外。
+    files: JS_FILES,
+    plugins: { "design-system": designSystem },
     rules: {
       "no-alert": "error",
-      "no-restricted-syntax": [
-        "error",
-        {
-          // OSが描くドロップダウン禁止 (DESIGN.md > Components > Selects And Pickers)。
-          selector: 'JSXOpeningElement[name.name="select"]',
-          message: "ネイティブの <select> は使わない。@/components/ui/Select へ (DESIGN.md > Selects And Pickers)",
-        },
-        {
-          selector: 'JSXOpeningElement:has(JSXAttribute[name.name="type"][value.value="color"])',
-          message: "OSのカラーパネルは使わない。ColorPalette / 色作成ダイアログへ (DESIGN.md > Selects And Pickers)",
-        },
-        {
-          selector: 'JSXOpeningElement:has(JSXAttribute[name.name="type"][value.value=/^(date|time|datetime-local|month|week)$/])',
-          message: "OSの日付ピッカーは使わない。アプリ内UIで選ばせる (DESIGN.md > Selects And Pickers)",
-        },
-      ],
+      // OSが描くドロップダウン・カラーパネル・日付ピッカー禁止 (DESIGN.md > Components > Selects And Pickers)。
+      // no-restricted-syntax は下の日本語検出が同じ規則名で上書きするので、専用の規則で止める。
+      "design-system/no-os-picker": "error",
       "no-restricted-properties": [
         "error",
         {
@@ -69,6 +65,7 @@ const eslintConfig = [
       ],
     },
   },
+  ...designSystemConfigs(),
   {
     // 未翻訳の日本語検出。編集時の即時フィードバック用に renderer / Electron の
     // ランタイム全体へ適用する。文脈を判定できる網羅的なゲートは Vitest 側。
@@ -137,3 +134,49 @@ const eslintConfig = [
 ];
 
 export default eslintConfig;
+
+/**
+ * デザインの決まり (DESIGN.md) の検査。すでにある違反は eslint-suppressions.json に記録してあり、
+ * 新しく増えた違反だけが落ちる。手順は DESIGN.md > Checks。
+ */
+function designSystemConfigs() {
+  const exception = { "design-system/explained-exception": "error" };
+  return [
+    {
+      files: ["src/**/*.css"],
+      ignores: [
+        // 教材の紙面 (印刷プレビュー・PDF・埋め込みビューア) の共有スタイル。色や文字の大きさは教材の中身で、
+        // アプリのUIの決まりを持ち込まない (DESIGN.md > Do's and Don'ts)。
+        "src/app/document-surface.css",
+      ],
+      language: "css/css",
+      plugins: { css, "design-system": designSystem },
+      rules: { ...errorRules(valueRules), ...exception },
+    },
+    {
+      // トークンを定義する場所。:root のカスタムプロパティにだけ色の値を書いてよい。
+      files: ["src/app/styles/controls.css", "src/app/palette.css"],
+      rules: { "design-system/color-token": ["error", { allowRootTokens: true }] },
+    },
+    {
+      // JSX の style={{…}} も CSS と同じ値の決まりで見る。教材を紙面に描くコードは教材の中身なので対象にしない。
+      files: ["src/**/*.tsx"],
+      ignores: ["**/*.test.tsx", "src/features/rendering/**", "src/components/print/paged-render/**"],
+      plugins: { "design-system": designSystem },
+      rules: { ...errorRules(valueRules), ...exception },
+    },
+    {
+      // 共通部品で組むUI。components/ui/ は共通部品そのものなので対象にしない。
+      files: ["src/**/*.tsx"],
+      ignores: ["**/*.test.tsx", "src/components/ui/**"],
+      plugins: { "design-system": designSystem },
+      rules: errorRules(Object.fromEntries(Object.entries(componentRules).filter(([name]) => name !== "no-os-picker"))),
+    },
+    {
+      files: ["src/**/*.ts", "electron/**/*.ts", "electron/**/*.tsx"],
+      ignores: ["**/*.test.ts", "**/*.test.tsx"],
+      plugins: { "design-system": designSystem },
+      rules: exception,
+    },
+  ];
+}

@@ -1,0 +1,930 @@
+{
+  "src/app/print/page.tsx": {
+    "design-system/use-button": {
+      "count": 1
+    }
+  },
+  "src/app/ribbon-chrome.css": {
+    "design-system/font-size-scale": {
+      "count": 2
+    },
+    "design-system/z-index-token": {
+      "count": 2
+    }
+  },
+  "src/app/styles/ai-chat.css": {
+    "design-system/color-token": {
+      "count": 98
+    },
+    "design-system/font-size-scale": {
+      "count": 13
+    },
+    "design-system/radius-token": {
+      "count": 63
+    },
+    "design-system/shadow-token": {
+      "count": 18
+    },
+    "design-system/spacing-token": {
+      "count": 196
+    },
+    "design-system/z-index-token": {
+      "count": 7
+    }
+  },
+  "src/app/styles/controls.css": {
+    "design-system/color-token": {
+      "count": 51
+    },
+    "design-system/font-size-scale": {
+      "count": 10
+    },
+    "design-system/radius-token": {
+      "count": 63
+    },
+    "design-system/shadow-token": {
+      "count": 14
+    },
+    "design-system/spacing-token": {
+      "count": 153
+    },
+    "design-system/z-index-token": {
+      "count": 7
+    }
+  },
+  "src/app/styles/graph-and-text-editing.css": {
+    "design-system/color-token": {
+      "count": 62
+    },
+    "design-system/font-size-scale": {
+      "count": 4
+    },
+    "design-system/radius-token": {
+      "count": 43
+    },
+    "design-system/shadow-token": {
+      "count": 23
+    },
+    "design-system/spacing-token": {
+      "count": 71
+    },
+    "design-system/z-index-token": {
+      "count": 11
+    }
+  },
+  "src/app/styles/materials-and-dialogs.css": {
+    "design-system/color-token": {
+      "count": 16
+    },
+    "design-system/font-size-scale": {
+      "count": 1
+    },
+    "design-system/radius-token": {
+      "count": 17
+    },
+    "design-system/shadow-token": {
+      "count": 10
+    },
+    "design-system/spacing-token": {
+      "count": 63
+    },
+    "design-system/z-index-token": {
+      "count": 6
+    }
+  },
+  "src/app/styles/math-and-comments.css": {
+    "design-system/color-token": {
+      "count": 157
+    },
+    "design-system/font-size-scale": {
+      "count": 16
+    },
+    "design-system/radius-token": {
+      "count": 46
+    },
+    "design-system/shadow-token": {
+      "count": 19
+    },
+    "design-system/spacing-token": {
+      "count": 79
+    },
+    "design-system/z-index-token": {
+      "count": 10
+    }
+  },
+  "src/app/styles/page-and-selection.css": {
+    "design-system/color-token": {
+      "count": 162
+    },
+    "design-system/font-size-scale": {
+      "count": 5
+    },
+    "design-system/radius-token": {
+      "count": 69
+    },
+    "design-system/shadow-token": {
+      "count": 30
+    },
+    "design-system/spacing-token": {
+      "count": 83
+    },
+    "design-system/z-index-token": {
+      "count": 19
+    }
+  },
+  "src/app/styles/region-capture.css": {
+    "design-system/color-token": {
+      "count": 16
+    },
+    "design-system/radius-token": {
+      "count": 4
+    },
+    "design-system/shadow-token": {
+      "count": 3
+    },
+    "design-system/spacing-token": {
+      "count": 7
+    },
+    "design-system/z-index-token": {
+      "count": 1
+    }
+  },
+  "src/app/styles/task-and-command-overlays.css": {
+    "design-system/color-token": {
+      "count": 19
+    },
+    "design-system/font-size-scale": {
+      "count": 2
+    },
+    "design-system/radius-token": {
+      "count": 11
+    },
+    "design-system/shadow-token": {
+      "count": 4
+    },
+    "design-system/spacing-token": {
+      "count": 29
+    },
+    "design-system/z-index-token": {
+      "count": 3
+    }
+  },
+  "src/app/styles/workspace.css": {
+    "design-system/color-token": {
+      "count": 33
+    },
+    "design-system/font-size-scale": {
+      "count": 4
+    },
+    "design-system/radius-token": {
+      "count": 54
+    },
+    "design-system/shadow-token": {
+      "count": 23
+    },
+    "design-system/spacing-token": {
+      "count": 146
+    },
+    "design-system/z-index-token": {
+      "count": 8
+    }
+  },
+  "src/components/branding/SigmaMark.module.css": {
+    "design-system/color-token": {
+      "count": 3
+    },
+    "design-system/radius-token": {
+      "count": 1
+    },
+    "design-system/shadow-token": {
+      "count": 1
+    }
+  },
+  "src/components/editor/AiAuthoringStylePane.module.css": {
+    "design-system/font-size-scale": {
+      "count": 3
+    },
+    "design-system/radius-token": {
+      "count": 6
+    }
+  },
+  "src/components/editor/AiTaskDock.tsx": {
+    "design-system/use-icon-button": {
+      "count": 3
+    }
+  },
+  "src/components/editor/BoxSettingsDialog.module.css": {
+    "design-system/color-token": {
+      "count": 4
+    },
+    "design-system/radius-token": {
+      "count": 6
+    },
+    "design-system/shadow-token": {
+      "count": 5
+    },
+    "design-system/spacing-token": {
+      "count": 10
+    }
+  },
+  "src/components/editor/BoxSettingsDialog.tsx": {
+    "design-system/use-icon-button": {
+      "count": 2
+    }
+  },
+  "src/components/editor/BoxSettingsPreview.module.css": {
+    "design-system/color-token": {
+      "count": 2
+    },
+    "design-system/spacing-token": {
+      "count": 1
+    }
+  },
+  "src/components/editor/ChatPromptField.tsx": {
+    "design-system/use-icon-button": {
+      "count": 2
+    }
+  },
+  "src/components/editor/ColorPalette.tsx": {
+    "design-system/use-icon-button": {
+      "count": 1
+    }
+  },
+  "src/components/editor/ColumnRuleControls.tsx": {
+    "design-system/use-button": {
+      "count": 1
+    }
+  },
+  "src/components/editor/CommentDock.tsx": {
+    "design-system/use-icon-button": {
+      "count": 1
+    }
+  },
+  "src/components/editor/CommentParticipantStack.module.css": {
+    "design-system/color-token": {
+      "count": 4
+    },
+    "design-system/radius-token": {
+      "count": 1
+    },
+    "design-system/spacing-token": {
+      "count": 1
+    }
+  },
+  "src/components/editor/CommentRail.module.css": {
+    "design-system/spacing-token": {
+      "count": 2
+    },
+    "design-system/z-index-token": {
+      "count": 1
+    }
+  },
+  "src/components/editor/CommentThreadsPanel.tsx": {
+    "design-system/use-icon-button": {
+      "count": 2
+    },
+    "design-system/use-menu": {
+      "count": 1
+    }
+  },
+  "src/components/editor/CustomFrameEditor.module.css": {
+    "design-system/color-token": {
+      "count": 4
+    },
+    "design-system/radius-token": {
+      "count": 4
+    },
+    "design-system/shadow-token": {
+      "count": 1
+    },
+    "design-system/spacing-token": {
+      "count": 2
+    }
+  },
+  "src/components/editor/DefaultFontSetting.module.css": {
+    "design-system/shadow-token": {
+      "count": 1
+    }
+  },
+  "src/components/editor/DocumentOpenFailurePanel.module.css": {
+    "design-system/font-size-scale": {
+      "count": 1
+    }
+  },
+  "src/components/editor/EditorSettings.tsx": {
+    "design-system/use-menu": {
+      "count": 1
+    }
+  },
+  "src/components/editor/EditorShell.tsx": {
+    "design-system/use-button": {
+      "count": 4
+    },
+    "design-system/use-icon-button": {
+      "count": 2
+    }
+  },
+  "src/components/editor/ExtensionImportLoading.module.css": {
+    "design-system/color-token": {
+      "count": 2
+    },
+    "design-system/radius-token": {
+      "count": 2
+    },
+    "design-system/spacing-token": {
+      "count": 5
+    }
+  },
+  "src/components/editor/FloatingCommentComposer.module.css": {
+    "design-system/color-token": {
+      "count": 3
+    },
+    "design-system/radius-token": {
+      "count": 1
+    },
+    "design-system/shadow-token": {
+      "count": 1
+    },
+    "design-system/z-index-token": {
+      "count": 1
+    }
+  },
+  "src/components/editor/GraphSettingsControls.module.css": {
+    "design-system/color-token": {
+      "count": 2
+    },
+    "design-system/radius-token": {
+      "count": 3
+    },
+    "design-system/shadow-token": {
+      "count": 2
+    },
+    "design-system/spacing-token": {
+      "count": 12
+    }
+  },
+  "src/components/editor/OutlineDock.module.css": {
+    "design-system/color-token": {
+      "count": 1
+    },
+    "design-system/radius-token": {
+      "count": 4
+    },
+    "design-system/shadow-token": {
+      "count": 1
+    },
+    "design-system/spacing-token": {
+      "count": 6
+    },
+    "design-system/z-index-token": {
+      "count": 1
+    }
+  },
+  "src/components/editor/OutlineDock.tsx": {
+    "design-system/use-icon-button": {
+      "count": 1
+    }
+  },
+  "src/components/editor/PageCanvasEditor.tsx": {
+    "design-system/use-icon-button": {
+      "count": 3
+    },
+    "design-system/use-menu": {
+      "count": 2
+    }
+  },
+  "src/components/editor/PageSettingsDialog.module.css": {
+    "design-system/color-token": {
+      "count": 2
+    },
+    "design-system/shadow-token": {
+      "count": 2
+    }
+  },
+  "src/components/editor/ProblemImportTargetDialog.module.css": {
+    "design-system/font-size-scale": {
+      "count": 1
+    }
+  },
+  "src/components/editor/ProblemLibraryFacets.tsx": {
+    "design-system/use-icon-button": {
+      "count": 1
+    }
+  },
+  "src/components/editor/ProblemSettingsDialog.module.css": {
+    "design-system/radius-token": {
+      "count": 1
+    },
+    "design-system/shadow-token": {
+      "count": 2
+    },
+    "design-system/spacing-token": {
+      "count": 1
+    }
+  },
+  "src/components/editor/ProblemSettingsDialog.tsx": {
+    "design-system/use-icon-button": {
+      "count": 1
+    }
+  },
+  "src/components/editor/ProviderCliUpdate.module.css": {
+    "design-system/font-size-scale": {
+      "count": 1
+    }
+  },
+  "src/components/editor/SettingsNumberField.module.css": {
+    "design-system/shadow-token": {
+      "count": 1
+    },
+    "design-system/spacing-token": {
+      "count": 1
+    }
+  },
+  "src/components/editor/SettingsNumberField.tsx": {
+    "design-system/use-icon-button": {
+      "count": 2
+    }
+  },
+  "src/components/editor/TableSettingsDialog.tsx": {
+    "design-system/use-button": {
+      "count": 2
+    },
+    "design-system/use-icon-button": {
+      "count": 2
+    },
+    "design-system/use-modal-frame": {
+      "count": 1
+    }
+  },
+  "src/components/editor/TexCommandReferenceDialog.module.css": {
+    "design-system/font-size-scale": {
+      "count": 1
+    }
+  },
+  "src/components/editor/VersionHistoryPanel.tsx": {
+    "design-system/use-button": {
+      "count": 1
+    },
+    "design-system/use-icon-button": {
+      "count": 1
+    }
+  },
+  "src/components/editor/WindowCloseSaveDialog.tsx": {
+    "design-system/use-button": {
+      "count": 3
+    },
+    "design-system/use-modal-frame": {
+      "count": 1
+    }
+  },
+  "src/components/editor/WorkspaceTabStrip.tsx": {
+    "design-system/use-icon-button": {
+      "count": 1
+    },
+    "design-system/use-menu": {
+      "count": 1
+    }
+  },
+  "src/components/editor/ai-run-anchor-layer.tsx": {
+    "design-system/use-icon-button": {
+      "count": 2
+    }
+  },
+  "src/components/editor/ai-run-card-composer.tsx": {
+    "design-system/use-icon-button": {
+      "count": 2
+    },
+    "design-system/use-menu": {
+      "count": 1
+    }
+  },
+  "src/components/editor/editor-shell/chrome/editor-chrome.tsx": {
+    "design-system/use-icon-button": {
+      "count": 16
+    },
+    "design-system/use-menu": {
+      "count": 16
+    }
+  },
+  "src/components/editor/editor-shell/editor-print-preview.tsx": {
+    "design-system/use-modal-frame": {
+      "count": 1
+    }
+  },
+  "src/components/editor/editor-shell/formatting-icons.tsx": {
+    "design-system/use-menu": {
+      "count": 1
+    }
+  },
+  "src/components/editor/editor-shell/material-dialogs.tsx": {
+    "design-system/use-button": {
+      "count": 1
+    },
+    "design-system/use-menu": {
+      "count": 1
+    },
+    "design-system/use-modal-frame": {
+      "count": 2
+    }
+  },
+  "src/components/editor/editor-shell/material-library-dialogs.tsx": {
+    "design-system/use-button": {
+      "count": 3
+    },
+    "design-system/use-modal-frame": {
+      "count": 2
+    }
+  },
+  "src/components/editor/editor-shell/selection-toolbar/TextSelectionTools.tsx": {
+    "design-system/use-icon-button": {
+      "count": 6
+    }
+  },
+  "src/components/editor/editor-shell/shape-type-menu.tsx": {
+    "design-system/use-menu": {
+      "count": 1
+    }
+  },
+  "src/components/editor/extensions/ExtensionItemMenu.tsx": {
+    "design-system/use-menu": {
+      "count": 1
+    }
+  },
+  "src/components/editor/extensions/ExtensionsDialog.module.css": {
+    "design-system/font-size-scale": {
+      "count": 2
+    }
+  },
+  "src/components/editor/extensions/FolderImportDialog.module.css": {
+    "design-system/color-token": {
+      "count": 4
+    },
+    "design-system/radius-token": {
+      "count": 1
+    },
+    "design-system/spacing-token": {
+      "count": 6
+    }
+  },
+  "src/components/editor/materials/MaterialEditSurface.tsx": {
+    "design-system/use-button": {
+      "count": 1
+    }
+  },
+  "src/components/editor/overlay-canvas/context-menu.tsx": {
+    "design-system/use-menu": {
+      "count": 2
+    }
+  },
+  "src/components/editor/overlay-canvas/floating-editor-toolbar.tsx": {
+    "design-system/z-index-token": {
+      "count": 1
+    }
+  },
+  "src/components/editor/overlay-canvas/table-shape-editor.tsx": {
+    "design-system/use-icon-button": {
+      "count": 3
+    },
+    "design-system/use-menu": {
+      "count": 1
+    }
+  },
+  "src/components/editor/overlay-line-style-menus.tsx": {
+    "design-system/use-menu": {
+      "count": 3
+    }
+  },
+  "src/components/editor/page-canvas/SelectionActionPopover.tsx": {
+    "design-system/use-icon-button": {
+      "count": 1
+    }
+  },
+  "src/components/editor/page-canvas/block-context-menu.tsx": {
+    "design-system/use-menu": {
+      "count": 2
+    }
+  },
+  "src/components/editor/page-canvas/problem-area-view.tsx": {
+    "design-system/use-icon-button": {
+      "count": 1
+    }
+  },
+  "src/components/editor/plugins/OrganizationMembershipBadge.module.css": {
+    "design-system/spacing-token": {
+      "count": 3
+    }
+  },
+  "src/components/editor/text-flow/command-popovers.tsx": {
+    "design-system/use-icon-button": {
+      "count": 3
+    }
+  },
+  "src/components/editor/tikz/Tikz.module.css": {
+    "design-system/color-token": {
+      "count": 2
+    }
+  },
+  "src/components/ledger/LedgerSchemaFailurePanel.module.css": {
+    "design-system/font-size-scale": {
+      "count": 1
+    }
+  },
+  "src/components/onboarding/UiLayoutOnboardingDialog.module.css": {
+    "design-system/font-size-scale": {
+      "count": 1
+    },
+    "design-system/radius-token": {
+      "count": 7
+    },
+    "design-system/shadow-token": {
+      "count": 2
+    }
+  },
+  "src/components/print/PdfExportSuccessDialog.tsx": {
+    "design-system/use-modal-frame": {
+      "count": 1
+    }
+  },
+  "src/components/templates/TemplateGallery.tsx": {
+    "design-system/use-button": {
+      "count": 1
+    },
+    "design-system/use-modal-frame": {
+      "count": 1
+    }
+  },
+  "src/components/tiptap/inline-math-tex-editor.module.css": {
+    "design-system/radius-token": {
+      "count": 1
+    }
+  },
+  "src/components/ui/Button.module.css": {
+    "design-system/color-token": {
+      "count": 2
+    }
+  },
+  "src/components/ui/Menu.module.css": {
+    "design-system/radius-token": {
+      "count": 1
+    },
+    "design-system/spacing-token": {
+      "count": 2
+    }
+  },
+  "src/components/ui/Modal.module.css": {
+    "design-system/color-token": {
+      "count": 2
+    }
+  },
+  "src/components/ui/SearchField.module.css": {
+    "design-system/color-token": {
+      "count": 2
+    },
+    "design-system/shadow-token": {
+      "count": 2
+    }
+  },
+  "src/components/ui/Select.module.css": {
+    "design-system/radius-token": {
+      "count": 1
+    },
+    "design-system/shadow-token": {
+      "count": 1
+    },
+    "design-system/spacing-token": {
+      "count": 1
+    }
+  },
+  "src/components/ui/Tooltip.module.css": {
+    "design-system/color-token": {
+      "count": 6
+    },
+    "design-system/radius-token": {
+      "count": 2
+    },
+    "design-system/shadow-token": {
+      "count": 1
+    },
+    "design-system/spacing-token": {
+      "count": 2
+    }
+  },
+  "src/components/ui/ai/AiProposalDecisionBar.module.css": {
+    "design-system/font-size-scale": {
+      "count": 1
+    }
+  },
+  "src/components/ui/settings/Settings.module.css": {
+    "design-system/color-token": {
+      "count": 1
+    },
+    "design-system/radius-token": {
+      "count": 2
+    },
+    "design-system/shadow-token": {
+      "count": 1
+    }
+  },
+  "src/components/workspace/WorkspaceConfirmDialog.tsx": {
+    "design-system/use-button": {
+      "count": 2
+    },
+    "design-system/use-modal-frame": {
+      "count": 1
+    }
+  },
+  "src/components/workspace/WorkspaceContextMenus.tsx": {
+    "design-system/use-menu": {
+      "count": 3
+    }
+  },
+  "src/components/workspace/WorkspaceCreateDialog.tsx": {
+    "design-system/use-button": {
+      "count": 3
+    },
+    "design-system/use-modal-frame": {
+      "count": 1
+    }
+  },
+  "src/components/workspace/WorkspaceDeleteDialog.tsx": {
+    "design-system/use-button": {
+      "count": 2
+    },
+    "design-system/use-modal-frame": {
+      "count": 1
+    }
+  },
+  "src/components/workspace/WorkspaceEmptyState.tsx": {
+    "design-system/use-button": {
+      "count": 1
+    }
+  },
+  "src/components/workspace/WorkspaceManager.tsx": {
+    "design-system/radius-token": {
+      "count": 2
+    },
+    "design-system/use-button": {
+      "count": 2
+    }
+  },
+  "src/components/workspace/WorkspaceMenuSurface.tsx": {
+    "design-system/use-menu": {
+      "count": 1
+    }
+  },
+  "src/components/workspace/WorkspaceSearchMore.tsx": {
+    "design-system/use-button": {
+      "count": 1
+    }
+  },
+  "src/components/workspace/WorkspaceSidebar.tsx": {
+    "design-system/use-icon-button": {
+      "count": 1
+    }
+  },
+  "src/features/ai-edit/view/AiChatComposer.tsx": {
+    "design-system/use-icon-button": {
+      "count": 5
+    },
+    "design-system/use-menu": {
+      "count": 1
+    }
+  },
+  "src/features/ai-edit/view/AiChatComposerParts.tsx": {
+    "design-system/use-icon-button": {
+      "count": 4
+    }
+  },
+  "src/features/ai-edit/view/AiChatInlineSurface.tsx": {
+    "design-system/use-button": {
+      "count": 2
+    },
+    "design-system/use-icon-button": {
+      "count": 2
+    }
+  },
+  "src/features/ai-edit/view/AiImageAnnotation.module.css": {
+    "design-system/color-token": {
+      "count": 10
+    },
+    "design-system/radius-token": {
+      "count": 4
+    },
+    "design-system/shadow-token": {
+      "count": 4
+    }
+  },
+  "src/features/ai-edit/view/AiProposalContentView.module.css": {
+    "design-system/color-token": {
+      "count": 8
+    },
+    "design-system/spacing-token": {
+      "count": 5
+    }
+  },
+  "src/features/ai-edit/view/FrameChat.module.css": {
+    "design-system/color-token": {
+      "count": 1
+    }
+  },
+  "src/features/ai-edit/view/FrameChatComposer.tsx": {
+    "design-system/use-icon-button": {
+      "count": 3
+    }
+  },
+  "src/features/collaboration/browser/SharedWebApp.module.css": {
+    "design-system/spacing-token": {
+      "count": 12
+    }
+  },
+  "src/features/collaboration/browser/SharedWebApp.tsx": {
+    "design-system/use-search-field": {
+      "count": 1
+    }
+  },
+  "src/features/collaboration/renderer/avatar-crop.module.css": {
+    "design-system/color-token": {
+      "count": 2
+    },
+    "design-system/radius-token": {
+      "count": 4
+    },
+    "design-system/shadow-token": {
+      "count": 2
+    },
+    "design-system/spacing-token": {
+      "count": 1
+    }
+  },
+  "src/features/collaboration/renderer/plan.module.css": {
+    "design-system/font-size-scale": {
+      "count": 1
+    }
+  },
+  "src/features/collaboration/renderer/sharing.module.css": {
+    "design-system/color-token": {
+      "count": 3
+    },
+    "design-system/font-size-scale": {
+      "count": 2
+    },
+    "design-system/spacing-token": {
+      "count": 9
+    }
+  },
+  "src/features/pocket/view/PocketBar.module.css": {
+    "design-system/color-token": {
+      "count": 1
+    },
+    "design-system/shadow-token": {
+      "count": 2
+    },
+    "design-system/z-index-token": {
+      "count": 3
+    }
+  },
+  "src/features/pocket/view/PocketBar.tsx": {
+    "design-system/use-icon-button": {
+      "count": 1
+    }
+  },
+  "src/features/pocket/view/PocketPreview.module.css": {
+    "design-system/font-size-scale": {
+      "count": 1
+    }
+  },
+  "src/features/right-dock/view/BrowserPanel.module.css": {
+    "design-system/font-size-scale": {
+      "count": 2
+    },
+    "design-system/radius-token": {
+      "count": 1
+    },
+    "design-system/spacing-token": {
+      "count": 2
+    }
+  },
+  "src/features/right-dock/view/FilesPanel.tsx": {
+    "design-system/use-button": {
+      "count": 1
+    }
+  },
+  "src/features/right-dock/view/RightDock.module.css": {
+    "design-system/radius-token": {
+      "count": 1
+    }
+  },
+  "src/features/right-dock/view/RightDock.tsx": {
+    "design-system/use-icon-button": {
+      "count": 1
+    }
+  },
+  "src/features/right-dock/view/RightDockPeek.module.css": {
+    "design-system/radius-token": {
+      "count": 1
+    },
+    "design-system/z-index-token": {
+      "count": 1
+    }
+  }
+}

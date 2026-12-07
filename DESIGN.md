@@ -82,6 +82,9 @@ rounded:
   panel: 16px
   dialog: 20px
   round: 999px
+  tool: 7px
+  tool-sm: 6px
+  inner: 4px
 spacing:
   none: 0px
   xs: 4px
@@ -136,7 +139,7 @@ components:
     size: 34px
   tool-button:
     textColor: "{colors.text-secondary}"
-    rounded: 7px
+    rounded: "{rounded.tool}"
     size: 34px
   tool-button-disabled:
     textColor: "{colors.text-disabled}"
@@ -179,7 +182,7 @@ components:
     backgroundColor: "{colors.tooltip-surface}"
     textColor: "{colors.background}"
     typography: "{typography.label-sm}"
-    rounded: 7px
+    rounded: "{rounded.tool}"
   new-button:
     backgroundColor: "{colors.background}"
     textColor: "{colors.text-primary}"
@@ -190,7 +193,7 @@ components:
     textColor: "{colors.text-primary}"
   skeleton:
     backgroundColor: "{colors.surface-muted}"
-    rounded: 4px
+    rounded: "{rounded.inner}"
   list-row:
     backgroundColor: "{colors.background}"
     textColor: "{colors.text-primary}"
@@ -205,6 +208,7 @@ components:
   document-tab:
     backgroundColor: "{colors.surface-muted}"
     textColor: "{colors.text-secondary}"
+    rounded: "{rounded.tool-sm}"
     height: 28px
   document-tab-active:
     backgroundColor: "{colors.background}"
@@ -244,6 +248,7 @@ components:
 - 値は CSS で定義している。色・余白・角丸・影・重なりは `apps/desktop/src/app/styles/controls.css` の `:root`、青の濃淡は `apps/desktop/src/app/palette.css` にある。冒頭のトークン名は CSS カスタムプロパティに合わせてあり、`colors.surface-muted` は `var(--surface-muted)`、`spacing.md` は `var(--space-md)`、`rounded.control` は `var(--radius-control)` を指す。CSS とこの文書が食い違ったら、CSS に合わせてこの文書を直す
 - 共通部品は `apps/desktop/src/components/ui/` にあり、部品ごとの受け持ちは同じ場所の `README.md` に書く
 - 画面ごとの配置と編集操作の決まり (編集画面、教材一覧、数式、図形、ヘッダーとフッターなど) は [docs/design-rules.md](docs/design-rules.md) に書く。この文書はどの画面にも共通する見た目と部品を扱う
+- 決まりのうち機械で確かめられるもの (色・余白・角丸・文字の大きさ・影・重なり順の直書きと、共通部品で組むべきUIの自作) は ESLint の `design-system/*` 規則で検査する。手順と例外の書き方は [Checks](#checks) に書く
 - 書式は `pnpm dlx @google/design.md lint DESIGN.md` で確かめる
 
 ## Overview
@@ -309,7 +314,7 @@ Sigma Studio は数式・図・グラフを含む理系教材を作るエディ�
 | `primary-200` | `#D2DFFF` | ONのトグルにホバーしたときの面 |
 
 - トグルのONは面の色だけで示し、アイコンと文字は青くしない。青い文字はリンクや別の状態に見える
-- 新しい濃さが要るときは、部品の CSS に `color-mix()` を直書きせず `palette.css` に段階を足す
+- 新しい濃さが要るときは、部品の CSS に `color-mix()` を直書きせず `palette.css` に段階を足す。トークンどうしを `color-mix()` で混ぜて透明度を付けるのはよいが、`black`・`#000` のような直書きの色を混ぜない
 - 本文の選択範囲は `rgb(59 130 246 / 32%)` の固定色にする。OSのハイライト色は環境ごとの差が大きいので使わない
 
 ### Semantic
@@ -324,13 +329,13 @@ Sigma Studio は数式・図・グラフを含む理系教材を作るエディ�
 
 無彩色と青から外れてよいのは次だけ。
 
-- Proプランのアカウント表示。アバターに `pro` (`#FACC15`) の単色のリングを付け、下端に `pro-soft` の面と `pro-ink` の文字のバッジを重ねる。光沢やグラデーションは付けず、黄色をほかのUIへ広げない
+- Proプランのアカウント表示。アバターに `pro` (`#FACC15`) の単色のリングを付け、下端に `pro-soft` の面と `pro-ink` の文字のバッジを重ねる (バッジの枠は `--pro-line`)。光沢やグラデーションは付けず、黄色をほかのUIへ広げない
 - 色そのものを選ぶ面 (彩度×明度の面、色相の帯、色見本)
 - AIプロバイダのロゴ、ユーザーのアイコン画像
 - 教材の中身。本文・図・枠の色はユーザーが決める
 - Tooltip (`tooltip-surface`、`#202020`) と教材一覧のトースト (`text-primary`) は、暗い面に白い文字で出す
 
-コメントまわりなどに slate 系や `#2563eb` の直値が残っているが、新しく書くときはトークンを使う。
+色はすべて `controls.css` と `palette.css` の `:root` にトークンとして置き、部品の CSS と `style={{…}}` では `var(--…)` で読む (`design-system/color-token`)。色を選ぶ面や教材の中身のように、上の例外にあたる1か所だけは、理由を添えて検査を止める ([Checks](#checks))。コメントまわりなどに slate 系や `#2563eb` の直値が残っているが、これは記録済みの違反で、触ったときにトークンへ寄せる。
 
 ## Typography
 
@@ -354,6 +359,7 @@ UIの文字は小さく、12px と 11px と 13px でほとんどを占める。�
 - ラベルは短くする。説明文を足すより、配置とアイコンで意味を伝える
 - 階層はサイズ・太さ・グレーの濃さ (`text-primary` → `text-secondary` → `text-muted`) の順に差を付けて作る
 - 16px 以上の文字はダイアログの見出し、教材一覧の「Sigma Studio」(16px)、Backstage の見出し (22px)、料金の金額のような、その面に1つの見出しに限る
+- 文字の大きさは px で、10・11・12・13・14px と見出しの 16・18・20・22px から選ぶ。11.5px のような中間の値、`em`・`rem`・`pt`、`small` などのキーワードは使わない (`design-system/font-size-scale`)。親に合わせる `1em`・`100%`・`inherit` と、教材の本文の文字サイズのような `var(--…)` はよい
 - 教材本文の文字サイズ・行の高さ・数式の扱いは [docs/design-rules.md](docs/design-rules.md) に書く
 
 ### Overflow
@@ -391,7 +397,7 @@ UIの文字は小さく、12px と 11px と 13px でほとんどを占める。�
 - 幅に応じて余白を変えるときも中間値を作らず、ブレークポイントでトークンを切り替える
 - オーバーレイの座標、図形の寸法、印刷の寸法、ユーザーが指定する値は、このスケールの対象にしない
 
-実際の CSS では、`margin`・`padding`・`gap` の宣言のうちトークンを使うものは3分の1ほどで、ツールバー・メニュー・タブのような密なクロームには `6px` と `10px` の直値が多く残っている。触った範囲からトークンへ寄せ、無関係な画面まで一括で書き換えない。トークンで表せない値を残すときは理由をコメントに書く。
+`margin`・`padding`・`gap` に `1px`・`2px`・`0` 以外の長さを直書きすると `design-system/spacing-token` が止める (`%` のようにレイアウトに相対的な単位はよい)。ツールバー・メニュー・タブのような密なクロームには `6px` と `10px` の直値が多く残っているが、これは記録済みの違反で、画面ごとに置き換える PR で減らす。無関係な画面まで一括で書き換えない。
 
 ### Layout Primitives
 
@@ -449,9 +455,11 @@ UIの文字は小さく、12px と 11px と 13px でほとんどを占める。�
 | ダイアログ | `--shadow-floating`、背面は `rgb(17 17 17 / 32%)`。入れ子のダイアログの背面は20% |
 
 - `--shadow-floating` は `0 24px 64px -32px rgb(17 17 17 / 45%), 0 4px 16px rgb(17 17 17 / 8%)`。広く柔らかく、ほとんど意識されない強さにしてある
+- 入力欄のフォーカスで枠の外に足す薄い輪は `--shadow-focus-ring` (`0 0 0 2px`、`primary` を22%に薄めた色)。影ではないが `box-shadow` で描くのでここに置く
+- `box-shadow` は `none` と `--shadow-*` だけを使う (`design-system/shadow-token`)
 - カードやタイルに影や持ち上がりを付けない。カードの中にカードを入れない
 - 編集結果をその場で見せるための面 (グラフの設定パネル、色のパレット) は、背面を暗くしない
-- 重なりの順は `--z-modal` (5000)・`--z-modal-nested` (5100)・`--z-tooltip` (5200) で決め、画面ごとに `z-index` を上書きしない
+- 重なりの順は `--z-modal` (5000)・`--z-modal-nested` (5100)・`--z-tooltip` (5200) で決め、画面ごとに `z-index` を上書きしない。部品の中で兄弟どうしの前後を決める `0`〜`10` だけは直書きでよい (`design-system/z-index-token`)
 - 教材一覧の「新規」ボタンだけは常に小さな影を持つ。画面でいちばん大事な操作を示すための例外
 - 画面ごとに書かれた影が残っているが、新しく書くときは `--shadow-floating` を使う
 
@@ -464,12 +472,15 @@ UIの文字は小さく、12px と 11px と 13px でほとんどを占める。�
 | `control` | `10px` | 文字を含むボタン、入力欄、選択カード |
 | `panel` | `16px` | カード、ポップオーバー、浮かぶパネル |
 | `dialog` | `20px` | ダイアログ |
-| `round` | `999px` | アイコンだけのボタン、検索欄、チップ、バッジ、状態の点 |
+| `round` | `999px` | アイコンだけのボタン、検索欄、チップ、バッジ、状態の点、アバター |
+| `tool` | `7px` | ツールバーに並ぶツールボタン (34px)、Tooltip、メニューの項目 |
+| `tool-sm` | `6px` | 小さいツールボタン (28px)、文書タブの上の2つの角 |
+| `inner` | `4px` | 部品の内側の小さな面 (キーの表示、コード片、読み込み中の骨組み) |
 
+- 角丸は `--radius-*` だけを使う (`design-system/radius-token`)。円にするときも `50%` ではなく `--radius-round` を使う。入れ子の面を外側に合わせる `calc(var(--radius-control) - 2px)` のような、トークンから求めた値はよい
 - アイコンだけのボタン (`IconButton`) は幅と高さを揃えた真円にする。AIチャットの送信ボタンが基準
-- ツールバーの中に並ぶツールボタンは別で、34px 四方に `7px` の角丸を使う。小さいもの (28px) は `6px`。Tooltip も `7px`
-- 文書タブは上の2つの角だけを `6px` 丸める
-- メニュー項目やコード片のような部品の内側の小さな面は `4px`〜`8px`。これはトークンになっていない
+- ツールバーの中に並ぶツールボタンは別で、34px 四方に `tool` の角丸を使う。小さいもの (28px) は `tool-sm`
+- 文書タブは上の2つの角だけを `tool-sm` で丸める
 - 完全なピル形はチップ・バッジ・検索欄・短いステータスに限る
 - 境界線は1px。選択を枠の太さで示さない (太くすると要素が動く)
 - アイコンは [Lucide](https://lucide.dev/) の線画を使い、大きさは 14〜16px を基本に、小さな箇所で 12〜13px、大きな操作で 18px にする。ラベルの左に置くときは、文字と視覚的な中心を合わせる
@@ -506,6 +517,24 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 ## Components
 
 共通部品は `apps/desktop/src/components/ui/` にある。部品を置いただけで仕上げを終わりにせず、閉じた状態のボタンや入力欄から開いたメニューまでを一体として整える。ブラウザやOSの既定の見た目は残さない。
+
+作りたいものと使う部品の対応は次のとおり。右の列の規則が、部品を使わずに組んだ箇所を止める。部品ごとの受け持ちは `components/ui/README.md` に書く。
+
+| 作りたいもの | 使う部品 | 検査 |
+| --- | --- | --- |
+| 文字のボタン | `Button` (tone: `primary`・`secondary`・`ghost`・`danger`・`danger-solid`) | `use-button` (旧来の `.button` クラス) |
+| アイコンだけのボタン | `IconButton` (`label` 必須)。ツールバーのツールボタンは `.icon-button` クラス | `use-icon-button` |
+| 背面を隔離するダイアログ | `ModalFrame`・`ModalHeader`・`ModalBody` | `use-modal-frame` (`aria-modal`・`alertdialog`・`<dialog>`) |
+| 操作や排他の選択のメニュー | `Menu` (`MenuItem`・`MenuRadioGroup`・サブメニュー) | `use-menu` (`role="menu"`) |
+| 選択肢から値を選ぶ欄 | `Select` (設定フォームでは `variant="field"`) | `no-os-picker` (`<select>`) |
+| 少数の排他の選択で、形が意味を持つもの | `ChoiceGroup` | |
+| 検索欄 | `SearchField` (`size`: `sm`・`md`・`lg`) | `use-search-field` (`<input type="search">`) |
+| 色の入力 | `ColorPalette`・色作成パネル | `no-os-picker` (`<input type="color">`) |
+| 二値の設定、設定のタブ、設定の行 | `Switch`・`Tabs`・`SettingsSection`・`SettingsRow`・`SettingsField` | |
+| 補助設定の開閉 | `Disclosure` | |
+| 結果が曖昧なアイコン操作の説明 | `Tooltip` | |
+| 待ち時間 | `Shimmer`・`.shimmer-line`・`.shimmer-block` | |
+| 縦横の配置と余白 | `Stack`・`Inline`・`Inset`・`Center`・`Grid` | `spacing-token` |
 
 ### Buttons
 
@@ -607,7 +636,7 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 - 重なりの順は `layer` と共通トークンに任せ、画面側で `z-index` を上書きしない
 - `window.alert`・`window.confirm`・`window.prompt` と、メインプロセスの `dialog.showMessageBox`・`dialog.showErrorBox` は使わない。ESLint (`no-alert`、`no-restricted-properties`) で止めている。メインプロセス起点の確認や通知は `menu:action` などでレンダラーへ転送し、アプリ内のUIで表示する
 - `data:text/html` を読み込む即席の `BrowserWindow` を、ダイアログ代わりに作らない
-- 教材一覧の作成・削除・確認のダイアログや表の設定などには、`ModalFrame` より前の独自実装 (角丸 16px、幅 420px) が残っている。触るときに `ModalFrame` へ移す
+- 教材一覧の作成・削除・確認のダイアログや表の設定などには、`ModalFrame` より前の独自実装 (角丸 16px、幅 420px) が残っている。これは `design-system/use-modal-frame` の記録済みの違反で、置き換える PR で `ModalFrame` へ移す
 
 ### Menus And Popovers
 
@@ -702,6 +731,62 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 - 見た目を変えても、入力の意味、アクセシブルな名前、キーボード操作を失わない
 - 破壊的な操作は確認するか取り消せるようにする
 
+## Checks
+
+決まりのうち機械で確かめられるものは、`pnpm lint` (ESLint) の `design-system/*` 規則が検査する。規則の中身は `apps/desktop/eslint/design-system.mjs`、どのファイルに掛けるかは `apps/desktop/eslint.config.mjs` にある。
+
+| 規則 | 止めるもの | 代わりに使うもの |
+| --- | --- | --- |
+| `color-token` | 16進・`rgb()`・`hsl()`・色名 (`white` など) の直書き。`var()` の代替値やカスタムプロパティの値も含む | `var(--text-primary)` などの色のトークン |
+| `spacing-token` | `margin`・`padding`・`gap` に `3px` 以上や `em` の長さを直書きすること | `var(--space-*)`、`Stack`・`Inline`・`Inset` |
+| `radius-token` | 角丸の直書き (`50%`・`999px` を含む) | `var(--radius-*)` |
+| `font-size-scale` | 段階の外の文字の大きさ | 10・11・12・13・14px、見出しの 16・18・20・22px |
+| `shadow-token` | 影の直書き | `var(--shadow-floating)`・`var(--shadow-focus-ring)` |
+| `z-index-token` | `11` 以上の `z-index` の直書き | `var(--z-modal)`・`var(--z-modal-nested)`・`var(--z-tooltip)` |
+| `no-os-picker` | `<select>`、`<input type="color">`、日付・時刻の入力 | `Select`、`ColorPalette` |
+| `use-modal-frame` | `aria-modal`・`role="alertdialog"`・`<dialog>` で自作したダイアログ | `ModalFrame` |
+| `use-menu` | `role="menu"` で自作したメニュー | `Menu` |
+| `use-button` | 旧来の `.button` クラスのボタン | `Button` |
+| `use-icon-button` | Lucide のアイコンだけを入れた素の `<button>` (`.icon-button` のツールボタンを除く) | `IconButton` |
+| `use-search-field` | `<input type="search">` | `SearchField` |
+| `explained-exception` | 理由のない例外と、ファイルや範囲ごとの例外 | 下の「例外」 |
+
+- 値の規則は CSS (`src/**/*.css`) と JSX の `style={{…}}` の両方に掛かる。教材の紙面のスタイル (`document-surface.css`) と、教材を紙面に描くコード (`features/rendering/`・`components/print/paged-render/`) は教材の中身なので掛けない
+- トークンの値を書いてよいのは `controls.css` と `palette.css` の `:root` だけ
+- 部品の規則 (`use-*`) は、共通部品そのもの (`components/ui/`) には掛けない
+
+### 記録済みの違反
+
+検査を入れた時点ですでにあった違反は、`apps/desktop/eslint-suppressions.json` にファイルと規則ごとの件数で記録してある (ESLint の bulk suppressions)。記録の分は落ちず、新しく増えた分だけが落ちる。
+
+- 記録のあるファイルで件数が記録より増えると、そのファイルのその規則の違反がすべて表示されて落ちる。どれが自分の足した行かは `git diff` で探す
+- 直して件数が減ったら、`pnpm design:prune` で記録を減らし、`eslint-suppressions.json` の変更も一緒にコミットする。減らし忘れると lint が「使われていない記録がある」で落ちる
+- 記録は増やさない。`eslint --suppress-all` や `--suppress-rule` で新しい違反を記録に足すと、CI の「Keep the recorded design violations from growing」が base と比べて落とす (`pnpm design:check` で手元でも確かめられる)。新しいファイルは記録なしで始める
+- 規則を足したり検査の範囲を広げたりして、記録を増やすのが正しいときは、PR に `design-baseline-increase` ラベルを付けて再実行する。その PR で新しく足した規則の記録だけは、ラベルなしで増やせる
+- 画面ごとの残りは `pnpm design:inventory` で表にする。多い画面から順に、共通部品とトークンへ置き換える
+
+### 例外
+
+決まりの外の値や自作のUIがどうしても要る1か所だけは、理由を添えて規則を止める。
+
+```css
+.hue-strip {
+  /* eslint-disable-next-line design-system/color-token -- 色相の帯は編集する色そのものを見せる (Colors > Exceptions) */
+  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+}
+```
+
+```tsx
+{/* eslint-disable-next-line design-system/use-icon-button -- 文中のチップに入る12pxの×。IconButton の最小 (30px) では行の高さが変わる */}
+<button type="button" className="chip-remove" aria-label={removeLabel}><X size={12} /></button>
+```
+
+- 止めるのは `eslint-disable-next-line` か `eslint-disable-line` で1行ずつにし、`--` の後に理由を書く (`explained-exception`)。ファイルや範囲ごとの `eslint-disable` と、規則名を書かない `eslint-disable` は使わない
+- 理由には、この文書のどの例外にあたるか (色を選ぶ面、教材の中身、AIプロバイダのロゴなど)、またはなぜトークンや共通部品で表せないかを書く
+- ファイルまるごとが決まりの外にあるとき (教材の紙面のスタイルなど) は、`apps/desktop/eslint.config.mjs` の `ignores` に理由のコメントと一緒に足す
+- 同じ理由の例外が3か所を超えたら、トークンか共通部品が足りていない。止める代わりに `controls.css` / `palette.css` にトークンを、`components/ui/` に部品を足し、この文書の表を更新する
+- 使われなくなった例外は lint が見つける (使われていない `eslint-disable` は警告になり、`--max-warnings=0` で落ちる)
+
 ## Do's and Don'ts
 
 ### Do
@@ -715,6 +800,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 - 状態が変わったら、その場所の近くで伝える
 - 部品を変えたら、通常・ホバー・フォーカス・選択・無効の状態を Electron の実画面で確かめる
 - 共通部品を足したら、公開 export の JSDoc と `components/ui/README.md` の一覧を一緒に更新する
+- 新しい画面は `pnpm lint` の `design-system/*` を通す。直した違反は `pnpm design:prune` で記録から消す
 
 ### Don't
 
@@ -730,3 +816,4 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 - 主要な操作と重要な状態を、ホバーしないと見えない場所に置かない
 - 追加した項目の一覧に、ファイル名・日付・削除ボタンを行ごとに並べない
 - 印刷とPDFの出力に、アプリのUIの見た目を持ち込まない
+- 新しい違反を `eslint-suppressions.json` に足して検査を通さない。理由のない `eslint-disable` で規則を止めない

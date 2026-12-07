@@ -28,7 +28,7 @@
 }
 
 .toggle:focus-visible {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: var(--shadow-focus-ring);
 }
 
 .toggle > svg {

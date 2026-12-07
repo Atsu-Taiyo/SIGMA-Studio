@@ -44,12 +44,8 @@
 .account {
   position: relative;
   display: inline-flex;
-  /* Pro is the one place the monochrome UI takes colour: plain yellow, on the
+  /* Pro is the one place the monochrome UI takes colour: plain yellow (--pro*), on the
      avatar ring and the badge only. Flat fills, no metallic shine. */
-  --pro-yellow: #facc15;
-  --pro-yellow-soft: #fef6c7;
-  --pro-yellow-line: rgb(161 98 7 / 0.28);
-  --pro-yellow-ink: #854d0e;
 }
 .accountControl {
   position: relative;
@@ -89,7 +85,7 @@
 .accountButtonPro {
   margin: -3px;
   padding: 3px;
-  background: var(--pro-yellow);
+  background: var(--pro);
 }
 .accountButtonPro .avatar {
   border-width: 2px;
@@ -112,15 +108,15 @@
   flex: 0 0 auto;
   align-items: center;
   border-radius: var(--radius-round);
-  background: var(--pro-yellow-soft);
-  color: var(--pro-yellow-ink);
+  background: var(--pro-soft);
+  color: var(--pro-ink);
   font-weight: 600;
   letter-spacing: 0.04em;
   white-space: nowrap;
 }
 .accountMenu .accountMenuProBadge {
   padding: 0 6px;
-  border: 1px solid var(--pro-yellow-line);
+  border: 1px solid var(--pro-line);
   font-size: 10px;
   line-height: 16px;
 }

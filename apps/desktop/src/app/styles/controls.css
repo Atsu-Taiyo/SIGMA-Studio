@@ -51,12 +51,20 @@
   --radius-panel: 16px;
   --radius-dialog: 20px;
   --radius-round: 999px;
+  /* ツールバーに並ぶツールボタン (34px 四方)、Tooltip、メニューの項目。 */
+  --radius-tool: 7px;
+  /* 小さいツールボタン (28px) と、文書タブの上の2つの角。 */
+  --radius-tool-sm: 6px;
+  /* 部品の内側の小さな面 (キーの表示、コード片、読み込み中の骨組み)。 */
+  --radius-inner: 4px;
   --content-width-sm: 480px;
   --graph-panel-width: 300px;
   --content-width-md: 640px;
   --content-width-lg: 840px;
   --content-width-xl: 1040px;
   --shadow-floating: 0 24px 64px -32px rgb(17 17 17 / 45%), 0 4px 16px rgb(17 17 17 / 8%);
+  /* 入力欄など、枠を primary にした要素へ足す薄いフォーカスの輪 (DESIGN.md > Inputs)。 */
+  --shadow-focus-ring: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
   --z-modal: 5000;
   --z-modal-nested: 5100;
   --z-tooltip: 5200;
@@ -71,6 +79,13 @@
   --danger-soft: #fff1f0;
   --success: #247a3d;
   --warning: #9a6700;
+  /* Tooltip の暗い面 (DESIGN.md > Tooltips)。 */
+  --tooltip-surface: #202020;
+  /* Proプランの表示だけに使う黄色。アバターのリングとバッジの外へ広げない (DESIGN.md > Colors > Exceptions)。 */
+  --pro: #facc15;
+  --pro-soft: #fef6c7;
+  --pro-line: rgb(161 98 7 / 28%);
+  --pro-ink: #854d0e;
   --app-ui-font-family:
     ui-sans-serif,
     system-ui,
