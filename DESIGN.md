@@ -750,7 +750,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | `use-button` | 旧来の `.button` クラスのボタン | `Button` |
 | `use-icon-button` | Lucide のアイコンだけを入れた素の `<button>` (`.icon-button` のツールボタンを除く) | `IconButton` |
 | `use-search-field` | `<input type="search">` | `SearchField` |
-| `explained-exception` | 理由のない例外と、ファイルや範囲ごとの例外 | 下の「例外」 |
+| `explained-exception` | 理由のない例外、ファイルや範囲ごとの例外、規則名の無い `eslint-disable`、規則の設定を書き換えるコメント | 下の「例外」 |
 
 - 値の規則は CSS (`src/**/*.css`) と JSX の `style={{…}}` の両方に掛かる。教材の紙面のスタイル (`document-surface.css`) と、教材を紙面に描くコード (`features/rendering/`・`components/print/paged-render/`) は教材の中身なので掛けない
 - トークンの値を書いてよいのは `controls.css` と `palette.css` の `:root` だけ
@@ -763,7 +763,8 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 - 記録のあるファイルで件数が記録より増えると、そのファイルのその規則の違反がすべて表示されて落ちる。どれが自分の足した行かは `git diff` で探す
 - 直して件数が減ったら、`pnpm design:prune` で記録を減らし、`eslint-suppressions.json` の変更も一緒にコミットする。減らし忘れると lint が「使われていない記録がある」で落ちる
 - 記録は増やさない。`eslint --suppress-all` や `--suppress-rule` で新しい違反を記録に足すと、CI の「Keep the recorded design violations from growing」が base と比べて落とす (`pnpm design:check` で手元でも確かめられる)。新しいファイルは記録なしで始める
-- 規則を足したり検査の範囲を広げたりして、記録を増やすのが正しいときは、PR に `design-baseline-increase` ラベルを付けて再実行する。その PR で新しく足した規則の記録だけは、ラベルなしで増やせる
+- 記録は件数だけなので、古い違反を1件直して別の違反を1件足すと、lint は通ってしまう。そこで同じ CI の手順は、変えたファイルの違反を記録を当てる前の診断で1件ずつ base と比べ、足した行と書き換えた行にある違反を、件数が記録の内でも落とす。違反の範囲 (CSS の宣言、JSX の開始タグ) のどこかを書き換えたら、その違反も直す
+- 規則を足したり検査の範囲を広げたりして記録を増やすのが正しいとき、違反のあるコードをそのまま別のファイルへ移すときは、PR に `design-baseline-increase` ラベルを付けて再実行する。その PR で新しく足した規則の記録だけは、ラベルなしで増やせる
 - 画面ごとの残りは `pnpm design:inventory` で表にする。多い画面から順に、共通部品とトークンへ置き換える
 
 ### 例外
@@ -783,6 +784,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 ```
 
 - 止めるのは `eslint-disable-next-line` か `eslint-disable-line` で1行ずつにし、`--` の後に理由を書く (`explained-exception`)。ファイルや範囲ごとの `eslint-disable` と、規則名を書かない `eslint-disable` は使わない
+- 規則の設定を書き換えるコメント (`/* eslint design-system/color-token: off */`) と、`explained-exception` そのものを止めるコメントも使わない。こうしたコメントは例外を確かめる検査ごと止めてしまうので、`pnpm lint` の後半 (`apps/desktop/eslint/inline-config-guard.mjs`) がコメントを読まない設定で `explained-exception` をもう一度走らせて落とす
 - 理由には、この文書のどの例外にあたるか (色を選ぶ面、教材の中身、AIプロバイダのロゴなど)、またはなぜトークンや共通部品で表せないかを書く
 - ファイルまるごとが決まりの外にあるとき (教材の紙面のスタイルなど) は、`apps/desktop/eslint.config.mjs` の `ignores` に理由のコメントと一緒に足す
 - 同じ理由の例外が3か所を超えたら、トークンか共通部品が足りていない。止める代わりに `controls.css` / `palette.css` にトークンを、`components/ui/` に部品を足し、この文書の表を更新する

@@ -1,9 +1,9 @@
 import css from "@eslint/css";
-import { RuleTester } from "eslint";
-import { globSync, readFileSync } from "node:fs";
+import { ESLint, RuleTester } from "eslint";
 import { fileURLToPath } from "node:url";
 
 import designSystem from "./design-system.mjs";
+import { findInlineConfigBypasses } from "./inline-config-guard.mjs";
 
 const { rules } = designSystem;
 
@@ -256,6 +256,7 @@ describe("design-system/explained-exception", () => {
     invalid: [
       { code: "/* eslint-disable-next-line design-system/color-token */\na { color: red; }", errors: [{ messageId: "reason" }] },
       { code: "/* eslint-disable design-system/color-token -- いろいろ */\na { color: red; }", errors: [{ messageId: "scope" }] },
+      { code: "/* eslint design-system/color-token: off */\na { color: red; }", errors: [{ messageId: "config" }] },
     ],
   });
 
@@ -263,24 +264,75 @@ describe("design-system/explained-exception", () => {
     valid: [
       "// eslint-disable-next-line design-system/use-menu -- 右クリックの位置に出す\n<div role='menu' />",
       "// eslint-disable-next-line no-console\nconsole.log(1);",
+      // 設定コメントでも design-system 以外の規則は見ない。
+      "/* eslint no-console: off */\nconsole.log(1);",
     ],
     invalid: [
       { code: "// eslint-disable-next-line design-system/use-menu\n<div role='menu' />", errors: [{ messageId: "reason" }] },
       { code: "/* eslint-disable design-system/use-menu -- まとめて */\n<div role='menu' />", errors: [{ messageId: "scope" }] },
+      { code: "// eslint-disable-next-line\n<div role='menu' />", errors: [{ messageId: "blanket" }] },
+      {
+        code: "/* eslint-disable design-system/use-menu, design-system/explained-exception */\n<div role='menu' />",
+        errors: [{ messageId: "self" }, { messageId: "scope" }],
+      },
+      {
+        code: "// eslint-disable-next-line design-system/explained-exception -- 理由\n<div role='menu' />",
+        errors: [{ messageId: "self" }],
+      },
+      { code: "/* eslint design-system/use-menu: 0 */\n<div role='menu' />", errors: [{ messageId: "config" }] },
     ],
   });
 });
 
-describe("eslint-disable without rule names", () => {
-  it("is not used anywhere the design-system rules run", () => {
-    // 規則名の無い eslint-disable は design-system の規則も explained-exception の報告も止めてしまい、
-    // ESLint の中からは見つけられない。ここでソースを直接読んで止める。
-    const root = fileURLToPath(new URL("../", import.meta.url));
-    const blanket = /eslint-disable(?:-next-line|-line)?(?=\s*(?:\*\/|--|$))/m;
-    const offenders = globSync(["src/**/*.{ts,tsx,css}", "electron/**/*.{ts,tsx}"], { cwd: root })
-      .filter((file) => !/\.test\.tsx?$/.test(file))
-      .filter((file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8").split("\n").some((line) => blanket.test(line)));
+// コメントで検査を止める書き方。ふつうの lint ではコメント自身が explained-exception の報告まで消せる
+// (bypassesPlainLint) ので、pnpm lint の後半 (inline-config-guard.mjs) がコメントを読まずに explained-exception を走らせて止める。
+describe("comments that stop the design checks", () => {
+  const cwd = fileURLToPath(new URL("../", import.meta.url));
+  const cssFile = { filePath: "src/app/styles/new-screen.css", body: ".title {\n  color: #ff0000;\n}\n" };
+  const tsxFile = {
+    filePath: "src/components/editor/NewPanel.tsx",
+    body: 'import { X } from "lucide-react";\nexport function Panel() {\n  return <button type="button" aria-label="close"><X /></button>;\n}\n',
+  };
+  const cases = [
+    { name: "a config comment that turns a rule off in CSS", file: cssFile, comment: "/* eslint design-system/color-token: off */", expected: ["設定コメント"] },
+    {
+      name: "a config comment that also turns explained-exception off in CSS",
+      file: cssFile,
+      comment: "/* eslint design-system/color-token: off, design-system/explained-exception: off */",
+      expected: ["設定コメント"],
+      bypassesPlainLint: true,
+    },
+    { name: "a config comment that turns a rule off in TSX", file: tsxFile, comment: "/* eslint design-system/use-icon-button: off */", expected: ["設定コメント"] },
+    {
+      name: "a config comment that also turns explained-exception off in TSX",
+      file: tsxFile,
+      comment: '/* eslint "design-system/use-icon-button": 0, "design-system/explained-exception": 0 */',
+      expected: ["設定コメント"],
+      bypassesPlainLint: true,
+    },
+    {
+      name: "a whole-file disable that also names explained-exception in TSX",
+      file: tsxFile,
+      comment: "/* eslint-disable design-system/use-icon-button, design-system/explained-exception */",
+      expected: ["explained-exception は止めない", "ファイルや範囲ごと止めない"],
+      bypassesPlainLint: true,
+    },
+    { name: "a disable without rule names in CSS", file: cssFile, comment: "/* eslint-disable */", expected: ["規則名の無い"], bypassesPlainLint: true },
+    { name: "a disable without rule names in TSX", file: tsxFile, comment: "/* eslint-disable */", expected: ["規則名の無い"], bypassesPlainLint: true },
+  ];
 
-    expect(offenders).toEqual([]);
+  it.each(cases)("fails on $name", async ({ file, comment, expected, bypassesPlainLint }) => {
+    const text = `${comment}\n${file.body}`;
+    if (bypassesPlainLint) {
+      const [plain] = await new ESLint({ cwd }).lintText(text, { filePath: `${cwd}${file.filePath}` });
+      expect(plain.messages.filter((message) => message.severity === 2)).toEqual([]);
+    }
+    const problems = await findInlineConfigBypasses({ cwd, sources: [{ filePath: file.filePath, text }] });
+    expect(problems.map(({ message }) => expected.find((part) => message.includes(part)))).toEqual(expected);
+  });
+
+  it("lets a one-line exception with a reason through", async () => {
+    const text = tsxFile.body.replace("  return", "  // eslint-disable-next-line design-system/use-icon-button -- 文中のチップに入る小さな×\n  return");
+    expect(await findInlineConfigBypasses({ cwd, sources: [{ filePath: tsxFile.filePath, text }] })).toEqual([]);
   });
 });

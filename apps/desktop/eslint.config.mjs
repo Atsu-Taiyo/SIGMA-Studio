@@ -50,6 +50,8 @@ const eslintConfig = [
       // OSが描くドロップダウン・カラーパネル・日付ピッカー禁止 (DESIGN.md > Components > Selects And Pickers)。
       // no-restricted-syntax は下の日本語検出が同じ規則名で上書きするので、専用の規則で止める。
       "design-system/no-os-picker": "error",
+      // design-system の規則を止めるコメントには理由を求める。design-system の規則が走るファイルにはすべて掛ける。
+      "design-system/explained-exception": "error",
       "no-restricted-properties": [
         "error",
         {
@@ -140,7 +142,6 @@ export default eslintConfig;
  * 新しく増えた違反だけが落ちる。手順は DESIGN.md > Checks。
  */
 function designSystemConfigs() {
-  const exception = { "design-system/explained-exception": "error" };
   return [
     {
       files: ["src/**/*.css"],
@@ -151,7 +152,7 @@ function designSystemConfigs() {
       ],
       language: "css/css",
       plugins: { css, "design-system": designSystem },
-      rules: { ...errorRules(valueRules), ...exception },
+      rules: { ...errorRules(valueRules), "design-system/explained-exception": "error" },
     },
     {
       // トークンを定義する場所。:root のカスタムプロパティにだけ色の値を書いてよい。
@@ -163,7 +164,7 @@ function designSystemConfigs() {
       files: ["src/**/*.tsx"],
       ignores: ["**/*.test.tsx", "src/features/rendering/**", "src/components/print/paged-render/**"],
       plugins: { "design-system": designSystem },
-      rules: { ...errorRules(valueRules), ...exception },
+      rules: errorRules(valueRules),
     },
     {
       // 共通部品で組むUI。components/ui/ は共通部品そのものなので対象にしない。
@@ -171,12 +172,6 @@ function designSystemConfigs() {
       ignores: ["**/*.test.tsx", "src/components/ui/**"],
       plugins: { "design-system": designSystem },
       rules: errorRules(Object.fromEntries(Object.entries(componentRules).filter(([name]) => name !== "no-os-picker"))),
-    },
-    {
-      files: ["src/**/*.ts", "electron/**/*.ts", "electron/**/*.tsx"],
-      ignores: ["**/*.test.ts", "**/*.test.tsx"],
-      plugins: { "design-system": designSystem },
-      rules: exception,
     },
   ];
 }
