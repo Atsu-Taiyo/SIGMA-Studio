@@ -241,13 +241,13 @@ export function inventoryMarkdown(suppressions) {
 // CLI
 // ---------------------------------------------------------------------------
 
-function git(args) {
-  return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+function git(args, cwd = root) {
+  return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
 }
 
-function readAtRef(ref, file) {
+function readAtRef(ref, file, cwd = root) {
   try {
-    return git(["show", `${ref}:${file}`]);
+    return git(["show", `${ref}:${file}`], cwd);
   } catch {
     return undefined;
   }
@@ -271,26 +271,44 @@ async function rulesAtRef(ref) {
 const SOURCE_FILE = /\.(?:css|[cm]?[jt]sx?)$/;
 
 /**
- * base から足した・変えたファイル (作業ツリーの中身と、まだ git に伝えていない新しいファイルを含む)。
- * file は head での apps/desktop からの相対パス、baseText は base での中身 (新しいファイルは無し)。
+ * base から apps/desktop の中で変わったファイル (作業ツリーの中身と、まだ git に伝えていない新しいファイルを含む)。
+ * git の一覧は -z で取る。-z が無いと、日本語などの名前は引用符とエスケープ (`"\347\224\273..."`) で返ってくる。
+ * @param {string} ref
+ * @param {{cwd?: string}} [options] リポジトリのルート
+ * @returns {Array<{status: string, basePath?: string, headPath?: string}>} パスはリポジトリのルートから
  */
-function changesSince(ref) {
-  const entries = [];
-  for (const line of git(["diff", "--name-status", "-M", ref, "--", DESKTOP]).split("\n")) {
-    const [status, from, to] = line.split("\t");
-    if (!status || status.startsWith("D")) continue;
-    const headPath = status.startsWith("R") ? to : from;
-    entries.push({ headPath, basePath: status.startsWith("A") ? undefined : from });
+export function fileChangesSince(ref, { cwd = root } = {}) {
+  const fields = git(["diff", "--name-status", "-z", "-M", ref, "--", DESKTOP], cwd).split("\0");
+  const changes = [];
+  for (let index = 0; index < fields.length; ) {
+    const status = fields[index++];
+    if (!status) continue;
+    if (status.startsWith("R") || status.startsWith("C")) {
+      changes.push({ status, basePath: fields[index++], headPath: fields[index++] });
+      continue;
+    }
+    const file = fields[index++];
+    changes.push({ status, basePath: status.startsWith("A") ? undefined : file, headPath: status.startsWith("D") ? undefined : file });
   }
-  for (const file of git(["ls-files", "--others", "--exclude-standard", "--", DESKTOP]).split("\n")) {
-    if (file) entries.push({ headPath: file, basePath: undefined });
+  for (const file of git(["ls-files", "--others", "--exclude-standard", "-z", "--", DESKTOP], cwd).split("\0")) {
+    if (file) changes.push({ status: "A", headPath: file });
   }
-  return entries
-    .filter(({ headPath }) => SOURCE_FILE.test(headPath))
+  return changes;
+}
+
+/**
+ * base から足した・変えたファイルの中身。file は head での apps/desktop からの相対パス、baseText は base での中身
+ * (新しいファイルは無し。名前を変えたファイルは元の名前の中身)。
+ * @param {string} ref
+ * @param {{cwd?: string}} [options] リポジトリのルート
+ */
+export function changesSince(ref, { cwd = root } = {}) {
+  return fileChangesSince(ref, { cwd })
+    .filter(({ headPath }) => headPath !== undefined && SOURCE_FILE.test(headPath))
     .map(({ headPath, basePath }) => ({
       file: path.posix.relative(DESKTOP, headPath),
-      baseText: basePath === undefined ? undefined : readAtRef(ref, basePath),
-      headText: readFileSync(path.join(root, headPath), "utf8"),
+      baseText: basePath === undefined ? undefined : readAtRef(ref, basePath, cwd),
+      headText: readFileSync(path.join(cwd, headPath), "utf8"),
     }));
 }
 
@@ -308,13 +326,15 @@ export async function desktopLint() {
   return async (text, file) => (await eslint.lintText(text, { filePath: path.join(desktop, file) }))[0]?.messages ?? [];
 }
 
-/** base からの名前の変更 (head のパス → base のパス)。どちらも apps/desktop からの相対パス。 */
-function renamesSince(ref) {
+/**
+ * base からの名前の変更 (head のパス → base のパス)。どちらも apps/desktop からの相対パス。
+ * @param {string} ref
+ * @param {{cwd?: string}} [options] リポジトリのルート
+ */
+export function renamesSince(ref, { cwd = root } = {}) {
   const renames = new Map();
-  for (const line of git(["diff", "--name-status", "-M", ref, "--", DESKTOP]).split("\n")) {
-    const [status, from, to] = line.split("\t");
-    if (!status?.startsWith("R")) continue;
-    renames.set(path.posix.relative(DESKTOP, to), path.posix.relative(DESKTOP, from));
+  for (const { status, basePath, headPath } of fileChangesSince(ref, { cwd })) {
+    if (status.startsWith("R")) renames.set(path.posix.relative(DESKTOP, headPath), path.posix.relative(DESKTOP, basePath));
   }
   return renames;
 }

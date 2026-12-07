@@ -1,17 +1,20 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  changesSince,
   compareBaselines,
   desktopESLint,
   desktopLint,
   findAddedViolations,
   inventoryMarkdown,
   lineMapping,
+  renamesSince,
   screenOf,
   SUPPRESSIONS,
 } from "./design-baseline.mjs";
@@ -150,4 +153,68 @@ test("replacing one raw icon button and adding another in TSX fails", async () =
   // 書き換えていない素のボタンは、そのままなら通る。
   const untouched = component([raw("X"), "      <p>本文を書き換えた</p>"].join("\n"));
   assert.deepEqual(await addedIn([{ file: TSX_FILE, baseText, headText: untouched }]), []);
+});
+
+// ---------------------------------------------------------------------------
+// Paths git would quote
+// ---------------------------------------------------------------------------
+
+/** apps/desktop を持つ一時リポジトリに files をコミットし、base のコミットを返す。 */
+function repositoryWith(files) {
+  const directory = mkdtempSync(path.join(os.tmpdir(), "sigma-design-repo-"));
+  const git = (...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", ...args], { cwd: directory, encoding: "utf8" });
+  git("init", "-q");
+  git("config", "user.name", "design-baseline-test");
+  git("config", "user.email", "design-baseline-test@example.invalid");
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
+    writeFileSync(path.join(directory, file), text);
+  }
+  git("add", "-A");
+  git("commit", "-q", "-m", "base");
+  return { directory, git, base: git("rev-parse", "HEAD").trim() };
+}
+
+const JAPANESE_CSS = "src/app/styles/画面の見本.css";
+
+// Reviewer の再現手順: 日本語の名前のファイルは、git が名前を引用・エスケープして返すので変更を見逃していた。
+test("a change to a file with a Japanese name is checked", async () => {
+  const { directory, base } = repositoryWith({ [`apps/desktop/${JAPANESE_CSS}`]: ".title {\n  color: var(--text-primary);\n}\n" });
+  try {
+    writeFileSync(path.join(directory, "apps/desktop", JAPANESE_CSS), ".title {\n  color: var(--text-primary);\n}\n.note {\n  color: #000000;\n}\n");
+    const changes = changesSince(base, { cwd: directory });
+    assert.deepEqual(changes.map(({ file }) => file), [JAPANESE_CSS]);
+    assert.deepEqual(await addedIn(changes), [{ file: JAPANESE_CSS, line: 5, rule: COLOR }]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+// Reviewer の再現手順: 日本語の名前のファイルの名前を変えると、前からある違反も新しいものとして落ちていた。
+test("renaming a file with a Japanese name keeps its recorded violations", async () => {
+  const text = ".title {\n  color: #ffffff;\n}\n";
+  const { directory, git, base } = repositoryWith({ [`apps/desktop/${JAPANESE_CSS}`]: text });
+  try {
+    const renamed = "src/app/styles/新しい画面の見本.css";
+    git("mv", `apps/desktop/${JAPANESE_CSS}`, `apps/desktop/${renamed}`);
+    const renames = renamesSince(base, { cwd: directory });
+    assert.deepEqual([...renames], [[renamed, JAPANESE_CSS]]);
+    const record = (file) => ({ [file]: { [COLOR]: { count: 1 } } });
+    assert.deepEqual(compareBaselines({ base: record(JAPANESE_CSS), head: record(renamed), renames }).increases, []);
+    const changes = changesSince(base, { cwd: directory });
+    assert.deepEqual(changes.map(({ file, baseText }) => ({ file, baseText })), [{ file: renamed, baseText: text }]);
+    assert.deepEqual(await addedIn(changes), []);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("a new file with a Japanese name that git does not track yet is checked", async () => {
+  const { directory, base } = repositoryWith({ "apps/desktop/src/app/styles/base.css": ".a {\n  color: var(--text-primary);\n}\n" });
+  try {
+    writeFileSync(path.join(directory, "apps/desktop", JAPANESE_CSS), ".title {\n  color: #ffffff;\n}\n");
+    assert.deepEqual(await addedIn(changesSince(base, { cwd: directory })), [{ file: JAPANESE_CSS, line: 2, rule: COLOR }]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
