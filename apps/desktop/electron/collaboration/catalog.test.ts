@@ -405,6 +405,63 @@ it("does not coalesce separate same-title document creates after a lost ACK", as
   expect(Object.values(persisted.data.creates).map(item => item.document?.docId)).toEqual([first.docId, second.docId]);
 });
 
+// A record of open materials waits for the account and the file list before it is written. Held here the
+// way a slow file list holds it, so a record that arrives later would be written first without the queue.
+function holdNextFileList(catalog: DesktopSharedCatalog) {
+  const listFiles = catalog.listFiles.bind(catalog);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  vi.spyOn(catalog, "listFiles").mockImplementationOnce(async () => { await held; return listFiles(); });
+  return release;
+}
+
+it("writes records of open materials in the order they arrive, though the first waits for the file list", async () => {
+  // The startup record arriving first and written last undid the user's tab switch on the next start.
+  const f = await fixture(); const remote = node("document");
+  f.setNodes([remote]); await f.catalog.refresh();
+  const files = await f.local.listFiles();
+  const localId = files.find(file => !file.sharing)!.fileId;
+  const remoteId = files.find(file => file.sharing)!.fileId;
+  const release = holdNextFileList(f.catalog);
+  const startup = f.local.saveWorkspace({ openFileIds: [localId, remoteId], activeFileId: localId });
+  const switched = f.local.saveWorkspace({ openFileIds: [localId, remoteId], activeFileId: remoteId });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  release();
+  await expect(startup).resolves.toEqual({ ok: true });
+  await expect(switched).resolves.toEqual({ ok: true });
+  expect((await CatalogCache.open(f.directory, "participant")).data.workspaceState?.activeFileId).toBe(remoteId);
+});
+
+it("does not write records of open materials into the account that signed in after they arrived", async () => {
+  const f = await fixture();
+  const first = (await f.local.listFiles())[0].fileId;
+  const second = (await f.local.createDocument({ title: "二つ目" })).file.fileId;
+  const release = holdNextFileList(f.catalog);
+  const startup = f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: first });
+  const choice = f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: second });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  f.setActor("other");
+  const next = f.local.saveWorkspace({ openFileIds: [second], activeFileId: second });
+  release();
+  await expect(startup).resolves.toEqual({ ok: false, error: "ACCOUNT_CHANGED" });
+  await expect(choice).resolves.toEqual({ ok: false, error: "ACCOUNT_CHANGED" });
+  await expect(next).resolves.toEqual({ ok: true });
+  expect((await CatalogCache.open(f.directory, "other")).data.workspaceState).toEqual({ openFileIds: [second], activeFileId: second });
+  expect((await CatalogCache.open(f.directory, "participant")).data.workspaceState).toBeUndefined();
+});
+
+it("writes signed-out records of open materials to this computer in the order they arrive", async () => {
+  const f = await fixture();
+  f.setActor(null);
+  const first = (await f.local.listFiles())[0].fileId;
+  const second = (await f.local.createDocument({ title: "二つ目" })).file.fileId;
+  const startup = f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: first });
+  const switched = f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: second });
+  await expect(Promise.all([startup, switched])).resolves.toEqual([{ ok: true }, { ok: true }]);
+  const restarted = new LocalSigmaDocStore(f.directory);
+  expect((await restarted.initializeWorkspace({ initialDocument: createBlankDocument() })).activeFileId).toBe(second);
+});
+
 it("persists signed-in split layouts and prunes revoked document tabs on restart", async () => {
   const f = await fixture(); const remote = node("document");
   f.setNodes([remote]); await f.catalog.refresh();

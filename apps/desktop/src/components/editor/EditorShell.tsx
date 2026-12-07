@@ -1325,11 +1325,16 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // The workspace's comment list links here with `?commentThreadId=` to land on one thread.
   useRequestedCommentThread({ ready: workspaceReady, activeFileId, comments: document.comments, select: selectCommentThread });
 
+  // 表示する教材を差し替えた回数。起動の処理は、教材を読み込むあいだに利用者が別の教材を開いたかを
+  // これで知り、開いていたら自分の結果を出さない。
+  const shownDocumentGenerationRef = useRef(0);
+  const getShownDocumentGeneration = useCallback(() => shownDocumentGenerationRef.current, []);
   const resetEditorDocument = useCallback((
     incomingDocument: SigmaDocument,
     nextSelectedId?: string | null,
     nextObservedRevision?: number | null,
   ) => {
+    shownDocumentGenerationRef.current += 1;
     // 本文が空の文書 (この不具合で空のまま保存されたファイル、埋め込みホストからの差し替え、
     // AI が全消しした正本) はここで直る — 開き直せば必ず入力できる状態から始まる。
     const nextDocument = ensureEditableBody(incomingDocument).document;
@@ -2549,7 +2554,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setOpenFileIds(fileIds);
     setActiveFileId(fileId);
   }, [resetEditorDocument]);
-  useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, loadWorkspaceDocument, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState, activateDocument: activateWorkspaceDocument, installLayout: installWorkspaceLayout, refreshDocumentMetadatas, saveWorkspaceState, setLedgerFailure, setWorkspaceReady, setSaveState, setStatusMessage });
+  useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, loadWorkspaceDocument, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState, activateDocument: activateWorkspaceDocument, installLayout: installWorkspaceLayout, getShownDocumentGeneration, refreshDocumentMetadatas, saveWorkspaceState, setLedgerFailure, setWorkspaceReady, setSaveState, setStatusMessage });
 
   useEffect(() => {
     if (!isDesktopApp || !workspaceReady) {

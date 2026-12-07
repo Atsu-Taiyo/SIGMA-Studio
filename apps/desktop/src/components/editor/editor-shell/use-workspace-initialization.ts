@@ -24,6 +24,8 @@ interface WorkspaceInitializationPorts {
   enterDocumentOpenFailureState: (failure: DocumentOpenFailure, fileIds: string[]) => Promise<void>;
   activateDocument: (document: SigmaDocument, fileId: string, openFileIds: string[], revision: number) => void;
   installLayout: (layout: WorkspaceLayoutV2) => void;
+  /** 表示する教材を差し替えた回数。起動の処理のあいだに増えたら、利用者が別の教材を開いた。 */
+  getShownDocumentGeneration: () => number;
   refreshDocumentMetadatas: () => Promise<void>;
   saveWorkspaceState: (state: { openFileIds: string[]; activeFileId: string }) => Promise<StorageResult>;
   setLedgerFailure: (error: LedgerSchemaFailure | null) => void;
@@ -31,7 +33,7 @@ interface WorkspaceInitializationPorts {
   setSaveState: (state: SaveState) => void;
   setStatusMessage: (message: string) => void;
 }
-export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, loadWorkspaceDocument, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState, activateDocument, installLayout, refreshDocumentMetadatas, saveWorkspaceState, setLedgerFailure, setWorkspaceReady, setSaveState, setStatusMessage }: WorkspaceInitializationPorts) {
+export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, loadWorkspaceDocument, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState, activateDocument, installLayout, getShownDocumentGeneration, refreshDocumentMetadatas, saveWorkspaceState, setLedgerFailure, setWorkspaceReady, setSaveState, setStatusMessage }: WorkspaceInitializationPorts) {
   const persistent = usePersistentWorkspacePane();
   const initialPaneFileId = persistent?.pane.initialFileId;
   const persistentWorkspace = persistent?.workspace;
@@ -43,10 +45,20 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
     let cancelled = false;
 
     const timeoutId = window.setTimeout(() => {
+      // 起動の処理が教材を読み込むあいだにスプラッシュが消え (最大 3.5 秒)、利用者がタブから別の教材を
+      // 開くことがある。そのときは利用者の選択を残し、起動の処理の結果 (選んだ教材・開けなかった案内・
+      // 新しい教材) は出さない。後から出すと、利用者の切り替えが取り消される。
+      const generation = getShownDocumentGeneration();
+      const userOpenedAnother = () => getShownDocumentGeneration() !== generation;
       if (initialPaneFileId) {
         void (async () => {
           const loaded = await loadWorkspaceDocument(initialPaneFileId);
           if (cancelled) return;
+          if (userOpenedAnother()) {
+            await refreshDocumentMetadatas();
+            if (!cancelled) setWorkspaceReady(true);
+            return;
+          }
           const fileIds = persistentWorkspace?.layout ? workspaceLayoutOpenFileIds(persistentWorkspace.layout) : [initialPaneFileId];
           if (loaded) {
             activateDocument(repairDuplicateTopLevelIds(ensurePageLayout(loaded.document), DOCUMENT_BLOCK_OPERATION_PORTS), initialPaneFileId, fileIds, loaded.observedRevision);
@@ -101,6 +113,13 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
             }
           }
           if (cancelled) return;
+          const keepUserChoice = async () => {
+            await refreshDocumentMetadatas();
+            if (cancelled) return;
+            setWorkspaceReady(true);
+            if (requestedFileId) clearRequestedFileId();
+          };
+          if (userOpenedAnother()) return keepUserChoice();
           const restoredLayout = normalizeWorkspaceLayout(
             savedState.layout,
             savedState.openFileIds,
@@ -129,6 +148,7 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
             if (cancelled) {
               return;
             }
+            if (userOpenedAnother()) return keepUserChoice();
             if (candidate) {
               nextActiveFileId = candidateFileId;
               activeDocument = candidate;
@@ -148,10 +168,10 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
               ...savedState.openFileIds.filter((fileId) => availableFileIds.has(fileId)),
               openFailure.fileId,
             ]);
-            await refreshDocumentMetadatas();
+            // 案内を出したのと同じ瞬間に記録する (この中で記録し、一覧も取り直す)。
+            await enterDocumentOpenFailureState(openFailure, nextOpenFileIds);
             if (cancelled) return;
             setWorkspaceReady(true);
-            await enterDocumentOpenFailureState(openFailure, nextOpenFileIds);
             if (requestedFileId) {
               clearRequestedFileId();
             }
@@ -216,6 +236,6 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
       cancelled = true;
       window.clearTimeout(timeoutId);
     };
-  }, [initialPaneFileId, persistentWorkspace, enterDocumentOpenFailureState, isEmbedded, loadWorkspaceDocument, refreshDocumentMetadatas, activateDocument, installLayout, saveWorkspaceState, setSaveState, setStatusMessage, showRecordedDocumentOpenFailure, workspaceReloadNonce, setWorkspaceReady, setLedgerFailure]);
+  }, [initialPaneFileId, persistentWorkspace, enterDocumentOpenFailureState, isEmbedded, loadWorkspaceDocument, refreshDocumentMetadatas, activateDocument, installLayout, getShownDocumentGeneration, saveWorkspaceState, setSaveState, setStatusMessage, showRecordedDocumentOpenFailure, workspaceReloadNonce, setWorkspaceReady, setLedgerFailure]);
 
 }

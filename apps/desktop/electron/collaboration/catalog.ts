@@ -59,6 +59,7 @@ export class DesktopSharedCatalog {
   private refreshTail: Promise<unknown> = Promise.resolve();
   private refreshPending?: Promise<SharedCatalogStatus>;
   private operationTail: Promise<unknown> = Promise.resolve();
+  private workspaceRecordTail: Promise<unknown> = Promise.resolve();
   private visible = false;
   private visibilityGeneration = 0;
   private timer?: ReturnType<typeof setTimeout>;
@@ -295,6 +296,21 @@ export class DesktopSharedCatalog {
     return { target: cache.metadata(node).target, workspaceId: location.workspaceId,
       ...(node.kind === "folder" ? { folderId: cache.navigationId(node) } : {}),
       ...(node.kind === "document" ? { fileId: cache.navigationId(node) } : {}) };
+  }
+  private async writeWorkspaceRecord(state: Parameters<LocalSigmaDocStore["saveWorkspace"]>[0], actor: string | null): Promise<Awaited<ReturnType<LocalSigmaDocStore["saveWorkspace"]>>> {
+    await this.account();
+    if (this.sessions.actorId() !== actor) return { ok: false, error: "ACCOUNT_CHANGED" };
+    const cache = this.cache;
+    if (!cache) return this.local.withLocalLibrary(() => this.local.saveWorkspace(state));
+    const visible = new Set((await this.listFiles()).map(file => file.fileId));
+    if (this.sessions.actorId() !== actor || this.cache !== cache) return { ok: false, error: "ACCOUNT_CHANGED" };
+    if (!visible.has(state.activeFileId) || state.openFileIds.some(id => !visible.has(id))) return { ok: false, error: "TARGET_UNAVAILABLE" };
+    cache.data.workspaceState = {
+      openFileIds: [...state.openFileIds], activeFileId: state.activeFileId,
+      ...(state.layout ? { layout: normalizeWorkspaceLayout(state.layout, state.openFileIds, state.activeFileId, visible) } : {}),
+    };
+    await cache.save();
+    return { ok: true };
   }
   async listFiles() {
     await this.account();
@@ -626,17 +642,15 @@ export class DesktopSharedCatalog {
         const normalizedOpenFileIds = openFileIds.length ? openFileIds : [activeFileId];
         return { openFileIds: normalizedOpenFileIds, activeFileId, ...(saved.layout ? { layout: normalizeWorkspaceLayout(saved.layout, normalizedOpenFileIds, activeFileId, visible) } : {}) };
       },
-      saveWorkspace: async state => {
-        await this.account();
-        if (!this.cache) return undefined;
-        const visible = new Set((await this.listFiles()).map(file => file.fileId));
-        if (!visible.has(state.activeFileId) || state.openFileIds.some(id => !visible.has(id))) return { ok: false, error: "TARGET_UNAVAILABLE" };
-        this.cache.data.workspaceState = {
-          openFileIds: [...state.openFileIds], activeFileId: state.activeFileId,
-          ...(state.layout ? { layout: normalizeWorkspaceLayout(state.layout, state.openFileIds, state.activeFileId, visible) } : {}),
-        };
-        await this.cache.save();
-        return { ok: true };
+      // 「開いている教材」の記録は、届いた順に 1 つずつ書く。書く前にアカウントと教材一覧を待つので、
+      // 続けて届いた記録を並べずに書くと後の記録が先に書かれ、古い記録 (起動時のものなど) が利用者の
+      // 切り替えを上書きする。待ち行列は main プロセスにあるので、送ったあとに画面を読み込み直しても
+      // 記録は書かれる。記録は届いたときのアカウントのもので、書くまでにアカウントが変わったら書かない。
+      saveWorkspace: state => {
+        const actor = this.sessions.actorId();
+        const written = this.workspaceRecordTail.then(() => this.writeWorkspaceRecord(state, actor));
+        this.workspaceRecordTail = written.catch(() => undefined);
+        return written;
       },
       listFiles: () => this.listFiles(),
       getWorkspaceOverview: id => this.overview(id),
