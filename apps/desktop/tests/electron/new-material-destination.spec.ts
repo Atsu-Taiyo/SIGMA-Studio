@@ -152,7 +152,11 @@ test("new materials follow the previous material's workspace, can be placed from
     await expect(menu).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "空の教材", exact: true })).toBeFocused();
     await expect(team).toHaveAttribute("data-default", "true");
-    for (let step = 0; step < 3; step += 1) await page.keyboard.press("ArrowDown");
+    // Count the steps from the menu itself: the creation commands above the targets grow over time.
+    const items = await menu.getByRole("menuitem").allTextContents();
+    const homeIndex = items.findIndex((text) => text.trim() === "マイ教材に作成");
+    expect(homeIndex).toBeGreaterThan(0);
+    for (let step = 0; step < homeIndex; step += 1) await page.keyboard.press("ArrowDown");
     await expect(home).toBeFocused();
     const byKeyboard = await createdBy(page, () => page.keyboard.press("Enter"));
     expect(byKeyboard).toMatchObject({ workspaceId: fixture.home, folderId: null });
