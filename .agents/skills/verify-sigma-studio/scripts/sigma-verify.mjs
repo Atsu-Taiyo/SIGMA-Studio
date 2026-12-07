@@ -194,7 +194,8 @@ function nextEnvReport(state) {
 }
 
 function readState(paths) {
-  if (!existsSync(paths.state)) return null;
+  if (!lexists(paths.state)) return null;
+  if (!lstatSync(paths.state).isFile()) throw new Error(`${paths.state} is not a plain file; not using it as the run's record`);
   return JSON.parse(readFileSync(paths.state, "utf8"));
 }
 

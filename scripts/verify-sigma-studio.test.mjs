@@ -432,6 +432,35 @@ test("an evidence folder that links elsewhere is refused before anything is writ
   assert.deepEqual(readdirSync(elsewhere), ["shot.png"]);
 });
 
+test("an output that is a link is not written through", { skip: process.platform === "win32" }, (t) => {
+  const fixture = checkout(t);
+  fixture.writeRun("mine", { status: "ready" });
+  const kept = dummy(path.join(fixture.repo, "notes/lesson.sigma"));
+  mkdirSync(path.join(fixture.runRoot("mine"), "evidence"), { recursive: true });
+  symlinkSync(kept, path.join(fixture.runRoot("mine"), "evidence/shot.png"));
+  const { code, output } = fixture.cli(["screenshot", "--out", "shot.png", "--run", "mine"]);
+  assert.notEqual(code, 0, output);
+  assert.match(output, /not a plain file/);
+  assert.equal(readFileSync(kept, "utf8"), "not the run's\n");
+});
+
+test("a run record that is a link is neither read nor written", { skip: process.platform === "win32" }, (t) => {
+  const fixture = checkout(t);
+  const elsewhere = path.join(fixture.repo, "elsewhere.json");
+  const record = JSON.stringify({ status: "failed", run: "mine", surface: "desktop", profileToken: "t-own" });
+  writeFileSync(elsewhere, record);
+  fixture.writeRun("mine", { status: "failed" });
+  rmSync(path.join(fixture.runRoot("mine"), "state.json"));
+  symlinkSync(elsewhere, path.join(fixture.runRoot("mine"), "state.json"));
+  for (const args of [["stop"], [...FAILING_LAUNCH]]) {
+    const { code, output } = fixture.cli([...args, "--run", "mine"]);
+    assert.notEqual(code, 0, output);
+    assert.match(output, /not a plain file/);
+  }
+  assert.equal(readFileSync(elsewhere, "utf8"), record);
+  assert.ok(existsSync(path.join(fixture.profile("mine"), "data/library.json")));
+});
+
 test("dialog --save refuses an existing file outside the evidence folder", (t) => {
   // The stand-in save picker answers at once, so the app would replace the file without asking.
   const fixture = checkout(t);
