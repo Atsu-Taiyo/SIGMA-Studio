@@ -54,6 +54,49 @@ it("follows local forward/reverse selections through peer edits, queued composit
     expect(session.getSelection()).toEqual({ anchor: point(3), head: point(3) });
   } finally { peer.destroy(); }
 });
+
+it("keeps what a peer types at either edge of a selection across paragraphs outside it, in both directions", () => {
+  const document = createBlankDocument();
+  document.content = [
+    { type: "paragraph", id: "p1", children: [{ type: "text", text: "abcde" }] },
+    { type: "paragraph", id: "p2", children: [{ type: "text", text: "fghij" }] },
+  ];
+  const peer = new SharedDocument();
+  peer.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+  const session = new RendererDocumentSession(
+    { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(peer.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
+    { update: vi.fn(async () => {}), presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+  );
+  sessions.push(session);
+  const first = richText(peer.getRichFragment("p1", "children")!);
+  const second = richText(peer.getRichFragment("p2", "children")!);
+  const receive = (edit: () => void) => {
+    const vector = peer.vector();
+    peer.doc.transact(edit);
+    session.receive({ type: "update", fileId: "file", epoch: 1, update: toBase64(peer.difference(vector)), identity: { actorId: "peer", operationId: "edit", kind: "manual" } });
+  };
+  const p1 = (offset: number) => ({ blockId: "p1", offset });
+  const p2 = (offset: number) => ({ blockId: "p2", offset });
+  try {
+    // "ab|cde" … "fgh|ij": the peer types X at the start and Y at the end. Neither joins the selection.
+    session.setSelection({ anchor: p1(2), head: p2(3) });
+    receive(() => { first.insert(2, "X"); second.insert(3, "Y"); });
+    expect(session.getSelection()).toEqual({ anchor: p1(3), head: p2(3) });
+    expect(first.toString()).toBe("abXcde");
+    expect(second.toString()).toBe("fghYij");
+
+    // The same selection made backwards (from the end up to the start).
+    session.setSelection({ anchor: p2(3), head: p1(3) });
+    receive(() => { first.insert(3, "X"); second.insert(3, "Y"); });
+    expect(session.getSelection()).toEqual({ anchor: p2(3), head: p1(4) });
+
+    // A selection that starts at the very end of a paragraph: text the peer adds there stays before it.
+    const end = first.length;
+    session.setSelection({ anchor: p1(end), head: p2(2) });
+    receive(() => first.insert(end, "Z"));
+    expect(session.getSelection()).toEqual({ anchor: p1(end + 1), head: p2(2) });
+  } finally { peer.destroy(); }
+});
 function addImage(document: ReturnType<typeof createBlankDocument>) {
   document.pageLayout!.overlay = {
     overlaySnapshot: {
