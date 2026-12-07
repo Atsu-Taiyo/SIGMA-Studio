@@ -52,6 +52,8 @@ export function useTextFormattingState(ownsInput: () => boolean = alwaysOwnInput
   const [textBackgroundColor, setTextBackgroundColor] = useState<string | null>("#fff3c2");
   const [strokeColor, setStrokeColor] = useState<string | null>("#000000");
   const [recentFontFamilies, setRecentFontFamilies] = useState(loadRecentFontFamilies);
+  // The font of the text position that last reported one (the toolbar shows this).
+  const [fontFamily, setFontFamily] = useState(DEFAULT_FONT_FAMILY_VALUE);
   const preferredFontFamilyRef = useRef(DEFAULT_FONT_FAMILY_VALUE);
   // Formatting commands read this before React commits the new preference (including a reset).
   const getPreferredFontFamily = useCallback(() => preferredFontFamilyRef.current, []);
@@ -63,6 +65,13 @@ export function useTextFormattingState(ownsInput: () => boolean = alwaysOwnInput
   const [defaultFontFamily, setDefaultFontFamily] = useState<string | null>(null);
   const documentFontFamilyRef = useRef<string | null>(null);
   const lastChosenFontFamilyRef = useRef(DEFAULT_FONT_FAMILY_VALUE);
+  // Until a text position in this document reports its font, the toolbar shows the font typing
+  // here starts with. Left at the bare document default (M PLUS 1p), it named a font that new text
+  // no longer uses once a default font is set (TeX unless changed), until the caret entered the body.
+  const positionReportedFontRef = useRef(false);
+  const showStartingFontFamily = useCallback(() => {
+    if (!positionReportedFontRef.current) setFontFamily(normalizeToolbarFontFamily(preferredFontFamilyRef.current));
+  }, []);
   const followPreferredFontFamily = useCallback((nextFontFamily: string) => {
     preferredFontFamilyRef.current = nextFontFamily;
     setPreferredFontFamily(nextFontFamily);
@@ -75,9 +84,10 @@ export function useTextFormattingState(ownsInput: () => boolean = alwaysOwnInput
   /** 教材を開いたときに呼ぶ。`documentFontFamily` はその教材の本文の書体 (まだ文字が無ければ null)。 */
   const startDocumentFont = useCallback((documentFontFamily: string | null) => {
     documentFontFamilyRef.current = documentFontFamily;
+    positionReportedFontRef.current = false;
     restartFromDefaultFontFamily();
-  }, [restartFromDefaultFontFamily]);
-  const [fontFamily, setFontFamily] = useState(DEFAULT_FONT_FAMILY_VALUE);
+    showStartingFontFamily();
+  }, [restartFromDefaultFontFamily, showStartingFontFamily]);
   const [lineHeight, setLineHeight] = useState<LineHeight>("1.75");
   const [lineHeightInput, setLineHeightInput] = useState("1.75");
   const [lineHeightInputError, setLineHeightInputError] = useState<string | null>(null);
@@ -115,6 +125,7 @@ export function useTextFormattingState(ownsInput: () => boolean = alwaysOwnInput
         forgetRememberedFontFamily(window.document);
         followPreferredFontFamily(lastChosenFontFamilyRef.current);
       }
+      showStartingFontFamily();
     });
     loadEditorFontPreferences()
       .then((preferences) => {
@@ -130,6 +141,7 @@ export function useTextFormattingState(ownsInput: () => boolean = alwaysOwnInput
         if (fontPreferenceChangedRef.current || (defaultChanged && defaultFontFamilyRef.current)) return;
         if (defaultFontFamilyRef.current) restartFromDefaultFontFamily();
         else followPreferredFontFamily(lastChosenFontFamilyRef.current);
+        showStartingFontFamily();
       })
       .catch((error) => {
         console.warn("Failed to load editor font preference", error);
@@ -139,7 +151,7 @@ export function useTextFormattingState(ownsInput: () => boolean = alwaysOwnInput
       canceled = true;
       unsubscribe();
     };
-  }, [followPreferredFontFamily, restartFromDefaultFontFamily, usesDefaultFont]);
+  }, [followPreferredFontFamily, restartFromDefaultFontFamily, showStartingFontFamily, usesDefaultFont]);
 
   useEffect(() => {
     const handleTextFormatState = (event: Event) => {
@@ -180,8 +192,10 @@ export function useTextFormattingState(ownsInput: () => boolean = alwaysOwnInput
       setBlockStyleState((current) => nextBlockStyleToolbarState(current, detail));
       // The toolbar reflects the actual selection; the last chosen font separately seeds empty input.
       if (detail.fontFamilyMixed === true) {
+        positionReportedFontRef.current = true;
         setFontFamily("");
       } else if (typeof detail.fontFamily === "string") {
+        positionReportedFontRef.current = true;
         setFontFamily(normalizeToolbarFontFamily(detail.fontFamily));
       }
       if ("fontSizeMixed" in detail || "fontSize" in detail || detail.enabled === false) {

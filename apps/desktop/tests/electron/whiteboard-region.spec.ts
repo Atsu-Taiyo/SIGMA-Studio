@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
@@ -11,16 +11,23 @@ const devUrl = process.env.SIGMA_STUDIO_ELECTRON_TEST_URL;
 test("empty whiteboard region comments survive real Electron storage and restart", async () => {
   test.skip(!devUrl && !existsSync(path.join(APP_ROOT, "out/index.html")), "Build static renderer or set SIGMA_STUDIO_ELECTRON_TEST_URL to this checkout's dev server");
   const profile = mkdtempSync(path.join(tmpdir(), "sigma-region-electron-"));
+  // Japanese from the first window: an English runner would otherwise save its own locale first.
+  mkdirSync(path.join(profile, "sigma/data"), { recursive: true });
+  writeFileSync(path.join(profile, "sigma/data/settings.json"), JSON.stringify({ uiLocale: "ja" }));
   let app: ElectronApplication | undefined;
   const launch = async () => electron.launch({
     args: [APP_ROOT, `--user-data-dir=${path.join(profile, "chromium")}`], cwd: APP_ROOT,
-    env: { ...process.env, SIGMA_STUDIO_USER_DATA_DIR: path.join(profile, "sigma"),
+    // No SIGMA AI connection, whatever the developer's environment has.
+    env: { ...process.env, SIGMA_STUDIO_USER_DATA_DIR: path.join(profile, "sigma"), SIGMA_AI_GATEWAY_URL: "", SIGMA_AI_GATEWAY_TOKEN: "",
       ...(devUrl ? { SIGMA_STUDIO_DEV_SERVER_URL: devUrl } : {}) } as Record<string, string>,
   });
   try {
     app = await launch();
     let page = await app.firstWindow();
     await page.waitForLoadState("domcontentloaded");
+    // Let the app finish opening its first material before writing the open tabs, or its own save can land last.
+    await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
+    await expect(page.locator(".page-flow .ProseMirror").first()).toBeVisible({ timeout: 60_000 });
     await page.evaluate(() => {
       localStorage.setItem("sigma-studio:ui-locale", "ja");
       localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true }));
@@ -140,9 +147,10 @@ test("empty whiteboard region comments survive real Electron storage and restart
     await page.mouse.up();
     await expect(page.locator('[data-retained-region="true"]')).toBeVisible();
     await page.locator('.selection-action-popover button[aria-label="AIに追加"]').click();
-    // This real profile has no provider credentials. Browser bridge tests cover authenticated sends.
+    // This real profile has no provider connection, so the default provider (SIGMA AI since 01792892) says it
+    // cannot be used. Browser bridge tests cover authenticated sends.
     await expect(page.getByText("AI編集の参照対象をセットしました", { exact: true })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "ChatGPTでログインしてAIを使う" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "SIGMA AIを利用できません" })).toBeVisible();
     await page.screenshot({ animations: "disabled", path: test.info().outputPath("electron-region-ai-login.png") });
   } finally {
     await app?.close();

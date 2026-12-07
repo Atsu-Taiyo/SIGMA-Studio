@@ -201,7 +201,7 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
       </Stack>
       <Inline gap="sm" justify="end">
         <Button disabled={busy} onClick={() => setConfirmation(null)}>{t("collaboration.cancel")}</Button>
-        <Button tone="danger" disabled={busy || !online || !confirmationAllowed} onClick={() => void run(async () => {
+        <Button tone="danger-solid" disabled={busy || !online || !confirmationAllowed} onClick={() => void run(async () => {
           if (!details) return;
           if (typeof confirmation === "string") await catalog.end(details.target, confirmation);
           else await catalog.changeMember(details.target, confirmation.userId, null);

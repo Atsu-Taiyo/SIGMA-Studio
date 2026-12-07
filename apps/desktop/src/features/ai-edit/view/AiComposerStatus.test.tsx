@@ -34,7 +34,10 @@ function installBridge(bridge: Partial<Bridge>): void {
   vi.mocked(getDesktopBridge).mockReturnValue(bridge as Bridge);
 }
 const button = (label: RegExp) => [...document.querySelectorAll("button")].find(item => label.test(item.getAttribute("aria-label") ?? "")) as HTMLButtonElement;
-const menuItems = () => [...document.querySelectorAll('[role="menuitemradio"]')] as HTMLButtonElement[];
+const menuItems = () => [...document.querySelectorAll('[role="menuitemradio"]')] as HTMLElement[];
+// メニューのボタンは Radix DropdownMenu の Trigger。ポインタは pointerdown で、キーボードは Enter で開く。
+const openMenu = (trigger: HTMLElement) =>
+  act(async () => trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
 
 describe("the permission pill", () => {
   function settings(initial: string, save: (value: string) => Promise<{ ok: boolean }>) {
@@ -56,7 +59,8 @@ describe("the permission pill", () => {
     expect(button(/^AIの権限: 承認を求める$/).textContent).toBe("");
     expect(button(/^AIの権限: 承認を求める$/).dataset.mode).toBe("ask");
 
-    await act(async () => button(/^AIの権限/).click());
+    await openMenu(button(/^AIの権限/));
+    expect(document.querySelector('[role="menu"]')?.getAttribute("aria-label")).toBe("権限");
     const items = menuItems();
     expect(items.map(item => [item.getAttribute("aria-checked"), item.textContent])).toEqual([
       ["false", "読み取りのみ教材を読んで答えるだけ。編集案は作りません"],
@@ -73,7 +77,7 @@ describe("the permission pill", () => {
   it("goes back to the saved permission when the change cannot be stored", async () => {
     settings("ask", async () => ({ ok: false }));
     await act(async () => root.render(<AiPermissionPicker />));
-    await act(async () => button(/^AIの権限/).click());
+    await openMenu(button(/^AIの権限/));
     await act(async () => menuItems()[2]!.click());
     expect(button(/^AIの権限: 承認を求める$/).title).toBe("権限を変更できませんでした。");
   });

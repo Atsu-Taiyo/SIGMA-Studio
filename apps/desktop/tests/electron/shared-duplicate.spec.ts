@@ -77,7 +77,16 @@ test("rejects malformed catalog dates before caching and recovers dates from an 
     return page;
   };
   try {
-    await launch();
+    const first = await launch();
+    // A material of this device's own, written in, so that every start opens it. Nothing opens the
+    // shared material, so a read of its body below could only come from listing it or recovering
+    // its dates. (The untouched first material is put away when the app quits, and a start with
+    // nothing else left would open the shared one.)
+    await first.evaluate(async (input) => {
+      const api = window.desktopAPI!.storage;
+      const created = await api.createFileFromDocument({ document: input });
+      await api.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
+    }, { ...createBlankDocument("この端末の教材"), content: [{ type: "paragraph", id: "p_local", children: [{ type: "text", text: "書いてある本文" }] }], pageLayout: getDefaultPageLayout() } satisfies SigmaDocument);
     const encrypted = await app!.evaluate(({ safeStorage }, tokens) => {
       if (!safeStorage.isEncryptionAvailable()) throw new Error("SECURE_STORAGE_REQUIRED");
       return safeStorage.encryptString(JSON.stringify(tokens)).toString("base64");
