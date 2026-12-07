@@ -11,7 +11,6 @@ import {
   changesSince,
   compareBaselines,
   desktopESLint,
-  desktopExceptions,
   desktopLint,
   findAddedExceptions,
   findAddedViolations,
@@ -171,10 +170,10 @@ test("replacing one raw icon button and adding another in TSX fails", async () =
 // Exceptions added in the change
 // ---------------------------------------------------------------------------
 
-const listExceptions = await desktopExceptions();
-const exceptionsIn = (changes) => findAddedExceptions({ changes, listExceptions });
+const exceptionsIn = async (changes) => (await findAddedExceptions({ changes, lint })).map(({ file, line, rule, reason }) => ({ file, line, rule, reason }));
 const cssException = (reason) => `/* eslint-disable-next-line design-system/color-token -- ${reason} */`;
 
+// 一覧の行は、例外が止めた違反の行。
 test("exceptions added or rewritten in the change are listed with file, line, rule and reason", async () => {
   const baseText = [".swatch {", `  ${cssException("見本の色そのものを見せる")}`, "  color: #ff0000;", "}", ""].join("\n");
   const headText = [
@@ -191,12 +190,12 @@ test("exceptions added or rewritten in the change are listed with file, line, ru
     "",
   ].join("\n");
   assert.deepEqual(await exceptionsIn([{ file: CSS_FILE, baseText, headText }]), [
-    { file: CSS_FILE, line: 6, rules: [COLOR], reason: "後ほど対応します (#123)" },
+    { file: CSS_FILE, line: 7, rule: COLOR, reason: "後ほど対応します (#123)" },
   ]);
   // 理由だけを書き換えた例外も、新しい例外として出す。
   const rewritten = baseText.replace("見本の色そのものを見せる", "need to fix eventually (#123)");
   assert.deepEqual(await exceptionsIn([{ file: CSS_FILE, baseText, headText: rewritten }]), [
-    { file: CSS_FILE, line: 2, rules: [COLOR], reason: "need to fix eventually (#123)" },
+    { file: CSS_FILE, line: 3, rule: COLOR, reason: "need to fix eventually (#123)" },
   ]);
   // 前からある例外は、周りの行が変わっても出さない。
   assert.deepEqual(await exceptionsIn([{ file: CSS_FILE, baseText, headText: `/* 見出し */\n${baseText}` }]), []);
@@ -214,7 +213,24 @@ test("exceptions in a new TSX file are listed", async () => {
     "",
   ].join("\n");
   assert.deepEqual(await exceptionsIn([{ file: TSX_FILE, headText }]), [
-    { file: TSX_FILE, line: 4, rules: [ICON_BUTTON], reason: "文中のチップに入る12pxの×" },
+    { file: TSX_FILE, line: 5, rule: ICON_BUTTON, reason: "文中のチップに入る12pxの×" },
+  ]);
+});
+
+// コメントの文字ではなく、ESLint が実際に止めた違反 (suppressedMessages) を base と比べる。
+test("an exception that starts to stop a violation is listed even when its comment did not change", async () => {
+  const menu = (lines) => ["export function ContextMenu() {", ...lines, '  return <div role="menu" />;', "}", ""].join("\n");
+  const comment = "  // eslint-disable-next-line design-system/use-menu -- 右クリックの位置に出す";
+  // ブロックコメントの中の eslint-disable-next-line は効かない。外すと初めて効く。
+  const baseText = menu(["  /*", comment, "  */"]);
+  const headText = menu([comment]);
+  assert.deepEqual(await exceptionsIn([{ file: TSX_FILE, baseText, headText }]), [
+    { file: TSX_FILE, line: 3, rule: "design-system/use-menu", reason: "右クリックの位置に出す" },
+  ]);
+  // 前からある例外の下の行を書き換えて、別の違反を止めさせた場合も出す。
+  const cssBase = [".swatch {", `  ${cssException("見本の色そのものを見せる")}`, "  color: #ff0000;", "}", ""].join("\n");
+  assert.deepEqual(await exceptionsIn([{ file: CSS_FILE, baseText: cssBase, headText: cssBase.replace("#ff0000", "#00ff00") }]), [
+    { file: CSS_FILE, line: 3, rule: COLOR, reason: "見本の色そのものを見せる" },
   ]);
 });
 
@@ -223,7 +239,7 @@ test("the added exceptions go to the log and the job summary without failing", (
   try {
     const summaryPath = path.join(directory, "summary.md");
     const lines = [];
-    const exceptions = [{ file: CSS_FILE, line: 6, rules: [COLOR], reason: "色相の帯 | 見本の色" }];
+    const exceptions = [{ file: CSS_FILE, line: 6, rule: COLOR, reason: "色相の帯 | 見本の色" }];
     reportAddedExceptions(exceptions, "origin/main", { log: (line) => lines.push(line), summaryPath });
     assert.match(lines.join("\n"), /apps\/desktop\/src\/app\/styles\/design-baseline-fixture\.css:6 {2}design-system\/color-token {2}-- 色相の帯 \| 見本の色/);
     const summary = readFileSync(summaryPath, "utf8");
