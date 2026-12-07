@@ -12,6 +12,7 @@
  * `eslint-disable-next-line design-system/<rule> -- 理由` と書く (`explained-exception` が理由を求める)。
  */
 
+import { ident, parse as parseCss, toPlainObject, tokenize, tokenNames } from "@eslint/css-tree";
 import { ConfigCommentParser } from "@eslint/plugin-kit";
 
 const DESIGN_DOC = "DESIGN.md";
@@ -47,7 +48,7 @@ const COLOR_FUNCTIONS = new Set(["rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lc
 const COLOR_PROPERTY = /color|background|border|outline|fill|stroke|shadow|caret|accent|column-rule|text-decoration|scrollbar|filter/;
 
 /** マスクの色は不透明度だけを表し、画面に色として出ない (Overflow Fade の `mask-image` など)。 */
-const MASK_PROPERTY = /^(-webkit-)?mask/;
+const MASK_PROPERTY = /^mask/;
 
 const SPACING_PROPERTY = /^(margin|padding)(-(top|right|bottom|left|inline|block|inline-start|inline-end|block-start|block-end))?$|^(gap|row-gap|column-gap|grid-gap|grid-row-gap|grid-column-gap)$/;
 const RADIUS_PROPERTY = /^border(-(top|bottom)-(left|right)|-(start|end)-(start|end))?-radius$/;
@@ -65,33 +66,128 @@ const DEFAULT_MAX_LOCAL_Z_INDEX = 10;
 const CSS_WIDE_KEYWORDS = new Set(["inherit", "initial", "unset", "revert", "revert-layer"]);
 
 // ---------------------------------------------------------------------------
-// CSS value helpers (csstree plain nodes from @eslint/css)
+// CSS value helpers (csstree plain nodes)
 // ---------------------------------------------------------------------------
 
-/** 値の木を前順にたどる。`url()` と文字列の中は値ではないので入らない。 */
-function walkValue(node, visit, inVar = false) {
+/** CSS のエスケープを解いた名前 (`col\or` → `color`、`\72 ed` → `red`)。ブラウザはエスケープを解いてから読む。 */
+function decodeName(name) {
+  try {
+    return ident.decode(name ?? "");
+  } catch {
+    return name ?? "";
+  }
+}
+
+/** 識別子・関数・at-rule・メディア特性の名前を、比べる形 (エスケープを解いた小文字) にする。 */
+function nameOf(node) {
+  return decodeName(node.name).toLowerCase();
+}
+
+/** プロパティ名を比べる形にする。エスケープを解いて小文字にし、ベンダー接頭辞 (`-webkit-` など) を外す。 */
+function normalizeProperty(name) {
+  const decoded = decodeName(name);
+  if (decoded.startsWith("--")) return decoded;
+  return decoded.toLowerCase().replace(/^-(?:webkit|moz|ms|o)-/, "");
+}
+
+function isVarFunction(node) {
+  return node.type === "Function" && nameOf(node) === "var";
+}
+
+/** 値の文字列を csstree の木にする。var() の代替値とカスタムプロパティの値も値として読む。読めない値は字句の並びにする。 */
+function parseValueText(text, property) {
+  try {
+    return toPlainObject(parseCss(text, { context: "value", property, parseCustomProperty: true, positions: false }));
+  } catch {
+    return tokenValue(text);
+  }
+}
+
+const NUMBER_PREFIX = /^[+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?/i;
+
+/** 木にできない値を、字句ごとの平らな並びにする。関数の中身も同じ並びに出るので、検査は厳しい側に倒れる。 */
+function tokenValue(text) {
+  const children = [];
+  tokenize(text, (type, start, end) => {
+    const token = text.slice(start, end);
+    switch (tokenNames[type]) {
+      case "hash-token":
+        children.push({ type: "Hash", value: token.slice(1) });
+        break;
+      case "function-token":
+        children.push({ type: "Function", name: token.slice(0, -1), children: [] });
+        break;
+      case "ident-token":
+        children.push({ type: "Identifier", name: token });
+        break;
+      case "dimension-token": {
+        const [amount] = NUMBER_PREFIX.exec(token);
+        children.push({ type: "Dimension", value: amount, unit: token.slice(amount.length) });
+        break;
+      }
+      case "percentage-token":
+        children.push({ type: "Percentage", value: token.slice(0, -1) });
+        break;
+      case "number-token":
+        children.push({ type: "Number", value: token });
+        break;
+      case "comma-token":
+        children.push({ type: "Operator", value: "," });
+        break;
+      default:
+        break;
+    }
+  });
+  return { type: "Value", children };
+}
+
+/**
+ * 値の木を前順にたどる。url() と文字列の中は値ではないので入らない。
+ * var() の中にも入らない。代替値は varFallbacks が別の値として取り出し、同じ検査にかける。
+ */
+function walkValue(node, visit) {
   if (!node || node.type === "Url" || node.type === "String") return;
-  const isVar = node.type === "Function" && node.name.toLowerCase() === "var";
-  if (visit(node, inVar) === false) return;
-  for (const child of node.children ?? []) walkValue(child, visit, inVar || isVar);
+  if (node.type === "Raw") {
+    walkValue(tokenValue(node.value), visit);
+    return;
+  }
+  if (visit(node) === false || isVarFunction(node)) return;
+  for (const child of node.children ?? []) walkValue(child, visit);
+}
+
+/** 値の中にある var() の代替値 (`var(--x, 13px)` の `13px`。入れ子の var() の代替値も) を、それぞれ値の木として返す。 */
+function varFallbacks(node, found = []) {
+  if (!node || node.type === "Url" || node.type === "String") return found;
+  if (node.type === "Raw") return varFallbacks(tokenValue(node.value), found);
+  if (isVarFunction(node)) {
+    const comma = node.children.findIndex((child) => child.type === "Operator" && child.value === ",");
+    const rest = comma === -1 ? [] : node.children.slice(comma + 1);
+    const fallback = rest.length === 1 && rest[0].type === "Value" ? rest[0] : { type: "Value", children: rest };
+    if (fallback.children.length > 0) found.push(fallback);
+  }
+  for (const child of node.children ?? []) varFallbacks(child, found);
+  return found;
 }
 
 function containsVar(node) {
-  let found = false;
-  walkValue(node, (child) => {
-    if (child.type === "Function" && child.name.toLowerCase() === "var") found = true;
-  });
-  return found;
+  if (!node || node.type === "Url" || node.type === "String") return false;
+  return isVarFunction(node) || (node.children ?? []).some(containsVar);
 }
 
 /** 宣言の値が `inherit` などの CSS 全体のキーワードだけか。 */
 function isWideKeyword(value) {
   const children = value?.children ?? [];
-  return children.length === 1 && children[0].type === "Identifier" && CSS_WIDE_KEYWORDS.has(children[0].name.toLowerCase());
+  return children.length === 1 && children[0].type === "Identifier" && CSS_WIDE_KEYWORDS.has(nameOf(children[0]));
 }
 
 function rawText(sourceCode, node) {
   return sourceCode.text.slice(node.loc.start.offset, node.loc.end.offset);
+}
+
+/** 宣言の値の木。@eslint/css の木は var() の代替値とカスタムプロパティの値を Raw のまま残すので、原文から読み直す。 */
+function declarationValue(sourceCode, node) {
+  if (!node.value?.loc) return node.value;
+  return parseValueText(rawText(sourceCode, node.value), node.property);
 }
 
 /** 宣言を囲む規則 (Rule) と at-rule をたどる。 */
@@ -103,60 +199,86 @@ function enclosingNodes(sourceCode, node) {
   return nodes;
 }
 
+/** 宣言が、強制カラーモードのときだけ当たる @media の中にあるか。 */
 function isInsideForcedColors(sourceCode, node) {
-  return enclosingNodes(sourceCode, node).some(
-    (parent) => parent.type === "Atrule" && parent.name === "media" && parent.prelude && /forced-colors/.test(rawText(sourceCode, parent.prelude)),
+  return enclosingNodes(sourceCode, node).some((parent) => parent.type === "Atrule" && nameOf(parent) === "media" && mediaRequiresForcedColors(parent.prelude));
+}
+
+/**
+ * @media の条件を読み、どのメディアクエリも forced-colors: active (か `(forced-colors)`) を満たすときだけ成り立つかを返す。
+ * 原文の文字では判断しない。コメントは木に残らず、`not`・`or` の外側にある条件や `forced-colors: none` は例外にしない。
+ */
+function mediaRequiresForcedColors(prelude) {
+  const list = prelude?.children?.find((child) => child.type === "MediaQueryList");
+  if (!list || list.children.length === 0) return false;
+  return list.children.every(
+    (query) => query.type === "MediaQuery" && (query.modifier ?? "").toLowerCase() !== "not" && conditionRequiresForcedColors(query.condition),
   );
 }
 
+function conditionRequiresForcedColors(condition) {
+  if (condition?.type !== "Condition") return false;
+  const keywords = condition.children.filter((child) => child.type === "Identifier").map(nameOf);
+  const terms = condition.children.filter((child) => child.type !== "Identifier");
+  if (keywords.includes("not")) return false;
+  if (keywords.includes("or")) return terms.every(termRequiresForcedColors);
+  return terms.some(termRequiresForcedColors);
+}
+
+function termRequiresForcedColors(term) {
+  if (term.type === "Condition") return conditionRequiresForcedColors(term);
+  if (term.type !== "Feature" || nameOf(term) !== "forced-colors") return false;
+  return term.value === null || (term.value.type === "Identifier" && nameOf(term.value) === "active");
+}
+
+/** 宣言が、ほかの規則の中に入っていない `:root { … }` にあるか。セレクタは木で比べる。 */
 function isRootTokenDefinition(sourceCode, node) {
-  if (!node.property.startsWith("--")) return false;
-  const rule = enclosingNodes(sourceCode, node).find((parent) => parent.type === "Rule");
-  return Boolean(rule?.prelude) && rawText(sourceCode, rule.prelude).trim() === ":root";
+  const rules = enclosingNodes(sourceCode, node).filter((parent) => parent.type === "Rule");
+  if (rules.length !== 1 || rules[0].prelude?.type !== "SelectorList") return false;
+  const selectors = rules[0].prelude.children;
+  const parts = selectors.length === 1 ? (selectors[0].children ?? []) : [];
+  return parts.length === 1 && parts[0].type === "PseudoClassSelector" && nameOf(parts[0]) === "root";
 }
 
-const HEX_IN_TEXT = /#[0-9a-f]{3,8}\b/i;
-const COLOR_FUNCTION_IN_TEXT = /\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/i;
-
-/** カスタムプロパティの値や var() の代替値 (csstree では Raw のまま) に色の直書きがあるか。 */
-function rawTextHasColor(text, allowNamed = true) {
-  const withoutNames = text.replace(/--[\w-]+/g, "");
-  if (HEX_IN_TEXT.test(withoutNames) || COLOR_FUNCTION_IN_TEXT.test(withoutNames)) return true;
-  return allowNamed && withoutNames.split(/[^a-z]+/i).some((word) => NAMED_COLORS.has(word.toLowerCase()));
-}
-
-function cssValueHasColor(property, value) {
-  const allowNamed = COLOR_PROPERTY.test(property);
+function valueHasColor(property, value) {
+  // 色名 (`white` など) は色を取るプロパティとカスタムプロパティでだけ色として扱う (アニメーション名などと取り違えない)。
+  const allowNamed = property.startsWith("--") || COLOR_PROPERTY.test(property);
   let found = false;
   walkValue(value, (node) => {
     if (found) return false;
     if (node.type === "Hash") found = true;
-    else if (node.type === "Function" && COLOR_FUNCTIONS.has(node.name.toLowerCase())) found = true;
-    else if (allowNamed && node.type === "Identifier" && NAMED_COLORS.has(node.name.toLowerCase())) found = true;
-    // var(--x, #fff) の代替値。トークンが無いときに出る色も直書きの色になる。
-    else if (node.type === "Raw" && rawTextHasColor(node.value, allowNamed)) found = true;
+    else if (node.type === "Function" && COLOR_FUNCTIONS.has(nameOf(node))) found = true;
+    else if (allowNamed && node.type === "Identifier" && NAMED_COLORS.has(nameOf(node))) found = true;
     return !found;
   });
   return found;
 }
 
-function dimensionPx(node) {
-  if (node.type !== "Dimension") return undefined;
-  return node.unit.toLowerCase() === "px" ? Math.abs(Number(node.value)) : undefined;
+function unitOf(node) {
+  return decodeName(node.unit).toLowerCase();
 }
 
 // ---------------------------------------------------------------------------
 // Inline style helpers (JSX `style={{…}}`)
 // ---------------------------------------------------------------------------
 
+/** 型の注釈 (`as const`・`satisfies`・`!`) と括弧を外した式。値はそのまま変わらない。 */
+function unwrapExpression(node) {
+  let current = node;
+  while (current && ["TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression", "TSTypeAssertion", "ParenthesizedExpression"].includes(current.type)) {
+    current = current.expression;
+  }
+  return current;
+}
+
 function* inlineStyleEntries(attribute) {
   if (attribute.name?.name !== "style") return;
-  const expression = attribute.value?.type === "JSXExpressionContainer" ? attribute.value.expression : undefined;
+  const expression = attribute.value?.type === "JSXExpressionContainer" ? unwrapExpression(attribute.value.expression) : undefined;
   if (expression?.type !== "ObjectExpression") return;
   for (const property of expression.properties) {
-    if (property.type !== "Property" || property.computed) continue;
-    const key = property.key.type === "Identifier" ? property.key.name : typeof property.key.value === "string" ? property.key.value : undefined;
-    if (!key) continue;
+    if (property.type !== "Property") continue;
+    const key = !property.computed && property.key.type === "Identifier" ? property.key.name : staticValue(property.key);
+    if (typeof key !== "string" || !key) continue;
     const literal = staticValue(property.value);
     if (literal === undefined) continue;
     yield { key, value: literal, node: property };
@@ -164,10 +286,12 @@ function* inlineStyleEntries(attribute) {
 }
 
 function staticValue(node) {
-  if (node.type === "Literal" && (typeof node.value === "string" || typeof node.value === "number")) return node.value;
-  if (node.type === "TemplateLiteral" && node.expressions.length === 0) return node.quasis[0].value.cooked;
-  if (node.type === "UnaryExpression" && node.operator === "-" && node.argument.type === "Literal" && typeof node.argument.value === "number") {
-    return -node.argument.value;
+  const value = unwrapExpression(node);
+  if (value.type === "Literal" && (typeof value.value === "string" || typeof value.value === "number")) return value.value;
+  if (value.type === "TemplateLiteral" && value.expressions.length === 0) return value.quasis[0].value.cooked;
+  if (value.type === "UnaryExpression" && value.operator === "-") {
+    const argument = unwrapExpression(value.argument);
+    if (argument.type === "Literal" && typeof argument.value === "number") return -argument.value;
   }
   return undefined;
 }
@@ -177,18 +301,25 @@ function cssPropertyName(key) {
   return key.startsWith("--") ? key : key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 }
 
-/** style の文字列値に含まれる長さを px と単位の組で返す。数値は React が px として扱う。 */
-function inlineLengths(value) {
-  if (typeof value === "number") return [{ amount: Math.abs(value), unit: "px" }];
-  const withoutVars = value.replace(/var\([^)]*\)/g, "");
-  return [...withoutVars.matchAll(/(-?\d*\.?\d+)([a-z%]*)/gi)].map((match) => ({ amount: Math.abs(Number(match[1])), unit: match[2].toLowerCase() }));
+/** 数値に単位を付けない style のプロパティ (React の unitless のうち、ここで見るもの)。 */
+const UNITLESS_INLINE_PROPERTIES = new Set(["z-index"]);
+
+/** style の値を CSS の値の文字列にする。数値には React と同じく px を付ける (0・カスタムプロパティ・単位の無いプロパティには付けない)。 */
+function inlineValueText(property, value) {
+  if (typeof value === "string") return value;
+  if (value === 0 || property.startsWith("--") || UNITLESS_INLINE_PROPERTIES.has(property)) return String(value);
+  return `${value}px`;
 }
 
 // ---------------------------------------------------------------------------
 // Rule factory for value rules shared by CSS and inline styles
 // ---------------------------------------------------------------------------
 
-function valueRule({ description, message, schema = [], defaultOptions, css, inline }) {
+/**
+ * 値の規則。CSS の宣言と JSX の `style={{…}}` を同じ木にして、同じ `check` にかける。
+ * 値そのものに加えて、var() の代替値 (入れ子も) も1つずつ `check` にかける。トークンが無いときに出る値も直書きの値だから。
+ */
+function valueRule({ description, message, schema = [], defaultOptions, appliesTo, skipDeclaration, check }) {
   return {
     meta: {
       type: "suggestion",
@@ -201,13 +332,19 @@ function valueRule({ description, message, schema = [], defaultOptions, css, inl
     create(context) {
       const options = context.options[0] ?? defaultOptions?.[0] ?? {};
       const { sourceCode } = context;
+      const fails = (property, value) => [value, ...varFallbacks(value)].some((part) => check(property, part, options));
       return {
         Declaration(node) {
-          if (css(node, { sourceCode, options })) context.report({ node, messageId: "value" });
+          const property = normalizeProperty(node.property);
+          if (!appliesTo(property) || skipDeclaration?.(node, { property, sourceCode, options })) return;
+          const value = declarationValue(sourceCode, node);
+          if (value && fails(property, value)) context.report({ node, messageId: "value" });
         },
         JSXAttribute(node) {
           for (const entry of inlineStyleEntries(node)) {
-            if (inline(cssPropertyName(entry.key), entry.value, options)) context.report({ node: entry.node, messageId: "value" });
+            const property = normalizeProperty(cssPropertyName(entry.key));
+            if (!appliesTo(property)) continue;
+            if (fails(property, parseValueText(inlineValueText(property, entry.value), property))) context.report({ node: entry.node, messageId: "value" });
           }
         },
       };
@@ -227,46 +364,30 @@ const colorToken = valueRule({
     },
   ],
   defaultOptions: [{ allowRootTokens: false }],
-  css(node, { sourceCode, options }) {
-    if (node.property.startsWith("--")) {
-      if (options.allowRootTokens && isRootTokenDefinition(sourceCode, node)) return false;
-      return node.value?.type === "Raw" && rawTextHasColor(node.value.value);
-    }
-    const property = node.property.toLowerCase();
-    if (MASK_PROPERTY.test(property) || isInsideForcedColors(sourceCode, node)) return false;
-    return cssValueHasColor(property, node.value);
+  appliesTo: (property) => !MASK_PROPERTY.test(property),
+  skipDeclaration(node, { property, sourceCode, options }) {
+    if (property.startsWith("--")) return options.allowRootTokens && isRootTokenDefinition(sourceCode, node);
+    return isInsideForcedColors(sourceCode, node);
   },
-  inline(property, value) {
-    if (typeof value !== "string" || MASK_PROPERTY.test(property)) return false;
-    if (!COLOR_PROPERTY.test(property) && !property.startsWith("--")) return false;
-    return rawTextHasColor(value);
-  },
+  check: valueHasColor,
 });
 
 const spacingToken = valueRule({
   description: "margin・padding・gap は --space-* を使う",
   message:
     "余白を直書きしない。var(--space-xs|sm|md|lg|xl|2xl…) か layout の Stack / Inline / Inset を使う。1px・2px の補正だけは直書きでよい (DESIGN.md > Layout > Spacing Scale)",
-  css(node) {
-    if (!SPACING_PROPERTY.test(node.property.toLowerCase())) return false;
+  appliesTo: (property) => SPACING_PROPERTY.test(property),
+  check(property, value) {
     let found = false;
-    walkValue(node.value, (child) => {
+    walkValue(value, (child) => {
       if (found) return false;
       if (child.type !== "Dimension") return true;
-      const unit = child.unit.toLowerCase();
+      const unit = unitOf(child);
       if (LAYOUT_RELATIVE_UNITS.has(unit)) return true;
-      const px = dimensionPx(child);
-      found = px === undefined ? Number(child.value) !== 0 : px > SPACING_HAIRLINE_PX;
+      found = unit === "px" ? Math.abs(Number(child.value)) > SPACING_HAIRLINE_PX : Number(child.value) !== 0;
       return !found;
     });
     return found;
-  },
-  inline(property, value) {
-    if (!SPACING_PROPERTY.test(property)) return false;
-    return inlineLengths(value).some(({ amount, unit }) => {
-      if (LAYOUT_RELATIVE_UNITS.has(unit)) return false;
-      return unit === "px" || unit === "" ? amount > SPACING_HAIRLINE_PX : amount !== 0;
-    });
   },
 });
 
@@ -274,10 +395,10 @@ const radiusToken = valueRule({
   description: "角丸は --radius-* を使う",
   message:
     "角丸を直書きしない。var(--radius-control|panel|dialog|round) か、ツールボタンなど小さな面の var(--radius-tool|tool-sm|inner) を使う (DESIGN.md > Shapes)",
-  css(node) {
-    if (!RADIUS_PROPERTY.test(node.property.toLowerCase())) return false;
+  appliesTo: (property) => RADIUS_PROPERTY.test(property),
+  check(property, value) {
     let found = false;
-    walkValue(node.value, (child) => {
+    walkValue(value, (child) => {
       if (found) return false;
       // calc(var(--radius-control) - 2px) のように、トークンから求めた値は許す (入れ子の角丸を外側に合わせる)。
       if (child.type === "Function" && containsVar(child)) return false;
@@ -285,11 +406,6 @@ const radiusToken = valueRule({
       return !found;
     });
     return found;
-  },
-  inline(property, value) {
-    if (!RADIUS_PROPERTY.test(property)) return false;
-    if (typeof value === "string" && value.includes("var(")) return false;
-    return inlineLengths(value).some(({ amount }) => amount !== 0);
   },
 });
 
@@ -305,25 +421,16 @@ const fontSizeScale = valueRule({
     },
   ],
   defaultOptions: [{ scale: DEFAULT_FONT_SIZE_SCALE }],
-  css(node, { options }) {
-    if (node.property.toLowerCase() !== "font-size") return false;
-    const children = node.value?.children ?? [];
-    if (children.length === 1) {
-      const [only] = children;
-      if (only.type === "Function" && only.name.toLowerCase() === "var") return false;
-      if (only.type === "Identifier" && CSS_WIDE_KEYWORDS.has(only.name.toLowerCase())) return false;
-      if (only.type === "Dimension" && only.unit.toLowerCase() === "em" && Number(only.value) === 1) return false;
-      if (only.type === "Percentage" && Number(only.value) === 100) return false;
-      if (only.type === "Dimension" && only.unit.toLowerCase() === "px") return !options.scale.includes(Number(only.value));
-    }
+  appliesTo: (property) => property === "font-size",
+  check(property, value, options) {
+    const children = value.children ?? [];
+    if (children.length !== 1) return true;
+    const [only] = children;
+    if (isVarFunction(only) || isWideKeyword(value)) return false;
+    if (only.type === "Dimension" && unitOf(only) === "em" && Number(only.value) === 1) return false;
+    if (only.type === "Percentage" && Number(only.value) === 100) return false;
+    if (only.type === "Dimension" && unitOf(only) === "px") return !options.scale.includes(Number(only.value));
     return true;
-  },
-  inline(property, value, options) {
-    if (property !== "font-size") return false;
-    if (typeof value === "number") return !options.scale.includes(value);
-    if (value.startsWith("var(") || CSS_WIDE_KEYWORDS.has(value)) return false;
-    const match = /^(\d*\.?\d+)px$/.exec(value.trim());
-    return !match || !options.scale.includes(Number(match[1]));
   },
 });
 
@@ -331,17 +438,16 @@ const shadowToken = valueRule({
   description: "影は --shadow-* を使う",
   message:
     "影を直書きしない。浮かぶ面は var(--shadow-floating)、入力欄のフォーカスの輪は var(--shadow-focus-ring) を使う。カードやタイルには影を付けない (DESIGN.md > Elevation & Depth)",
-  css(node) {
-    if (node.property.toLowerCase() !== "box-shadow") return false;
-    const children = node.value?.children ?? [];
-    if (isWideKeyword(node.value)) return false;
-    if (children.length === 1 && children[0].type === "Identifier" && children[0].name.toLowerCase() === "none") return false;
-    return !children.every((child) => child.type === "Operator" || (child.type === "Function" && child.name.toLowerCase() === "var" && /^--shadow-/.test(child.children?.[0]?.name ?? "")));
-  },
-  inline(property, value) {
-    if (property !== "box-shadow" || typeof value !== "string") return false;
-    const trimmed = value.trim();
-    return !(trimmed === "none" || CSS_WIDE_KEYWORDS.has(trimmed) || /^var\(--shadow-[\w-]+\)(\s*,\s*var\(--shadow-[\w-]+\))*$/.test(trimmed));
+  appliesTo: (property) => property === "box-shadow",
+  check(property, value) {
+    const children = value.children ?? [];
+    if (isWideKeyword(value)) return false;
+    if (children.length === 1 && children[0].type === "Identifier" && nameOf(children[0]) === "none") return false;
+    return !children.every(
+      (child) =>
+        (child.type === "Operator" && child.value === ",") ||
+        (isVarFunction(child) && child.children?.[0]?.type === "Identifier" && decodeName(child.children[0].name).startsWith("--shadow-")),
+    );
   },
 });
 
@@ -357,15 +463,17 @@ const zIndexToken = valueRule({
     },
   ],
   defaultOptions: [{ maxLocal: DEFAULT_MAX_LOCAL_Z_INDEX }],
-  css(node, { options }) {
-    if (node.property.toLowerCase() !== "z-index") return false;
-    const children = node.value?.children ?? [];
-    return children.some((child) => child.type === "Number" && (Number(child.value) > options.maxLocal || Number(child.value) < -1));
-  },
-  inline(property, value, options) {
-    if (property !== "z-index") return false;
-    const amount = typeof value === "number" ? value : Number(value);
-    return Number.isFinite(amount) && (amount > options.maxLocal || amount < -1);
+  appliesTo: (property) => property === "z-index",
+  check(property, value, options) {
+    let found = false;
+    walkValue(value, (child) => {
+      if (found) return false;
+      // calc(var(--z-modal) + 1) のように、層のトークンから求めた値は許す。
+      if (child.type === "Function" && containsVar(child)) return false;
+      if (child.type === "Number") found = Number(child.value) > options.maxLocal || Number(child.value) < -1;
+      return !found;
+    });
+    return found;
   },
 });
 
@@ -396,11 +504,24 @@ function attributeString(item) {
   return undefined;
 }
 
-/** className の式に現れる文字列片 (三項演算子や clsx の引数も含む)。 */
+/** 空白で区切った語を小文字で並べた属性の値 (`role` のように、大文字小文字を区別せず複数の語を取る属性)。 */
+function attributeTokens(item) {
+  const value = attributeString(item);
+  return typeof value === "string" ? value.trim().toLowerCase().split(/\s+/) : [];
+}
+
+/** 大文字小文字を区別しない列挙の属性 (`<input type>`) の値。 */
+function attributeKeyword(item) {
+  const value = attributeString(item);
+  return typeof value === "string" ? value.toLowerCase() : value;
+}
+
+/** className の式に現れる文字列片 (三項演算子や clsx の引数も含む)。違反を探すときに使う。 */
 function classNameFragments(item) {
   if (!item?.value) return [];
   const fragments = [];
-  const visit = (node) => {
+  const visit = (current) => {
+    const node = unwrapExpression(current);
     if (!node) return;
     switch (node.type) {
       case "Literal":
@@ -443,6 +564,34 @@ function hasClass(item, className) {
   return classNameFragments(item).some((fragment) => fragment.split(/\s+/).includes(className));
 }
 
+/**
+ * className に必ず付くクラス。条件の枝 (`a && "x"`・片方の枝だけの三項演算子) や、式と文字がつながる片は数えない。
+ * 例外 (付いていれば検査しない) の判断に使う。
+ */
+function guaranteedClasses(current) {
+  const node = unwrapExpression(current);
+  const words = (text) => new Set(text.split(/\s+/).filter((word) => word && !word.includes("\u0000")));
+  switch (node?.type) {
+    case "Literal":
+      return typeof node.value === "string" ? words(node.value) : new Set();
+    case "TemplateLiteral":
+      // 式の前後にくっついた片 (`icon-${x}`) は別のクラス名になるので、区切りの文字を挟んで語から外す。
+      return words(node.quasis.map((quasi) => quasi.value.cooked ?? "").join("\u0000"));
+    case "JSXExpressionContainer":
+      return guaranteedClasses(node.expression);
+    case "ConditionalExpression": {
+      const alternate = guaranteedClasses(node.alternate);
+      return new Set([...guaranteedClasses(node.consequent)].filter((word) => alternate.has(word)));
+    }
+    case "CallExpression":
+      return new Set(node.arguments.flatMap((argument) => [...guaranteedClasses(argument)]));
+    case "ArrayExpression":
+      return new Set(node.elements.flatMap((element) => [...guaranteedClasses(element)]));
+    default:
+      return new Set();
+  }
+}
+
 function componentRule({ description, message, create }) {
   return {
     meta: {
@@ -467,7 +616,7 @@ const noOsPicker = componentRule({
       JSXOpeningElement(node) {
         const name = jsxName(node.name);
         if (name === "select") context.report({ node, messageId: "component" });
-        if (name === "input" && OS_PICKER_INPUT_TYPES.has(attributeString(attribute(node, "type")))) {
+        if (name === "input" && OS_PICKER_INPUT_TYPES.has(attributeKeyword(attribute(node, "type")))) {
           context.report({ node, messageId: "component" });
         }
       },
@@ -484,8 +633,7 @@ const useModalFrame = componentRule({
       JSXOpeningElement(node) {
         const name = jsxName(node.name);
         const modal = attributeString(attribute(node, "aria-modal"));
-        const role = attributeString(attribute(node, "role"));
-        if (name === "dialog" || role === "alertdialog" || (attribute(node, "aria-modal") && modal !== "false" && modal !== false)) {
+        if (name === "dialog" || attributeTokens(attribute(node, "role")).includes("alertdialog") || (attribute(node, "aria-modal") && modal !== "false" && modal !== false)) {
           context.report({ node, messageId: "component" });
         }
       },
@@ -500,7 +648,7 @@ const useMenu = componentRule({
   create(context) {
     return {
       JSXOpeningElement(node) {
-        if (attributeString(attribute(node, "role")) === "menu") context.report({ node, messageId: "component" });
+        if (attributeTokens(attribute(node, "role")).includes("menu")) context.report({ node, messageId: "component" });
       },
     };
   },
@@ -535,8 +683,8 @@ const useIconButton = componentRule({
       },
       JSXElement(node) {
         if (jsxName(node.openingElement.name) !== "button") return;
-        const className = attribute(node.openingElement, "className");
-        if (TOOL_BUTTON_CLASSES.some((name) => hasClass(className, name))) return;
+        const classes = guaranteedClasses(attribute(node.openingElement, "className")?.value);
+        if (TOOL_BUTTON_CLASSES.some((name) => classes.has(name))) return;
         const children = node.children.filter((child) => !(child.type === "JSXText" && child.value.trim() === ""));
         if (children.length !== 1 || children[0].type !== "JSXElement") return;
         const name = jsxName(children[0].openingElement.name);
@@ -553,7 +701,7 @@ const useSearchField = componentRule({
   create(context) {
     return {
       JSXOpeningElement(node) {
-        if (jsxName(node.name) === "input" && attributeString(attribute(node, "type")) === "search") {
+        if (jsxName(node.name) === "input" && attributeKeyword(attribute(node, "type")) === "search") {
           context.report({ node, messageId: "component" });
         }
       },
@@ -569,11 +717,49 @@ const LINE_DIRECTIVES = new Set(["disable-next-line", "disable-line"]);
 const EXPLAINED_EXCEPTION = "design-system/explained-exception";
 const commentParser = new ConfigCommentParser();
 
+/** 理由から先に取り除く参照。URL・チケット番号・規則名は、なぜ例外なのかを説明しない。 */
+const REASON_REFERENCES = [
+  /\b[a-z][a-z0-9+.-]*:\/\/\S*/gu, // https://…
+  /\bwww\.\S*/gu,
+  /\b[\w-]+(?:\.[\w-]+)+\/\S*/gu, // github.com/… のようなスキームの無い URL
+  /\b[\w.-]+\/[\w.-]+#\d+/gu, // owner/repo#123
+  /\b[a-z][a-z0-9]*-\d+\b/gu, // ABC-123・gh-123
+  /\bdesign-system\/[\w-]+/gu, // 規則名
+];
+
+/** 仮の言葉と、それだけでは理由にならないつなぎの言葉 (英語)。語ごとに取り除く。 */
+const PLACEHOLDER_WORDS_EN = new Set(
+  (
+    "todo fixme xxx hack hacks tbd tbc wip later temp tmp temporary temporarily workaround wontfix fix fixes fixed fixing " +
+    "see issue issues ticket tickets bug bugs pr prs gh jira follow followup up pending soon next will to do the a an " +
+    "in for on at of by it this that cf ref refs exception exceptions reason none na ok okay ignore ignored skip skipped " +
+    "disable disabled lint eslint rule rules design system and or now until then need needs needed must should check revisit task tasks"
+  ).split(" "),
+);
+
+/** 仮の言葉と、それだけでは理由にならない言葉 (日本語)。長いものから文字列として取り除く (`見直す` を `直す` より先に)。 */
+const PLACEHOLDER_WORDS_JA = [
+  "あとで", "後で", "仮", "とりあえず", "暫定", "一時的", "要修正", "要確認", "要対応", "未定", "そのうち", "直します", "直す",
+  "見直します", "見直す", "修正", "対応中", "未対応", "対応", "予定", "します", "する", "です", "ます", "参照", "チケット",
+  "イシュー", "課題", "別pr", "後続", "次回", "今度", "検討中", "確認中", "後回し", "例外", "理由", "なし", "無し", "規則",
+  "無効化", "無効", "いったん", "一旦", "ひとまず", "当面", "いずれ",
+].sort((a, b) => b.length - a.length);
+
+/** 仮の言葉を取り除いた後に残っても意味を足さない、助詞などのつなぎ。 */
+const LEFTOVER_PARTICLES = /^(?:[ではがのをにへともやなてだ]|から|まで|より|ため|ので|として)+$/u;
+
 /**
- * 理由が仮の言葉 (TODO・FIXME・あとで など) と記号だけのもの。理由ではなく、直すのを先送りした印なので通さない。
+ * 例外の理由が仮の言葉 (TODO・FIXME・あとで など) だけか。URL・チケット番号・規則名・数字・記号を取り除き、
+ * 残りが仮の言葉とつなぎの言葉だけか空なら、理由ではなく直すのを先送りした印として通さない。
  */
-const PLACEHOLDER_REASON =
-  /^(?:todo|fixme|xxx|hack|tbd|wip|later|temp|tmp|あとで|後で|仮|とりあえず|暫定|一時的|要修正|要確認|未定|そのうち|直す|直します|修正|対応|予定|する|します|[\s\p{P}\p{S}])+$/iu;
+export function isPlaceholderReason(reason) {
+  let rest = reason.normalize("NFKC").toLowerCase();
+  for (const pattern of REASON_REFERENCES) rest = rest.replace(pattern, " ");
+  rest = rest.replace(/[\p{P}\p{S}\p{N}]/gu, " ");
+  for (const word of PLACEHOLDER_WORDS_JA) rest = rest.replaceAll(word, " ");
+  const runs = rest.split(/\s+/).flatMap((token) => token.match(/[a-z]+|[^a-z]+/g) ?? []);
+  return runs.every((run) => (/^[a-z]+$/.test(run) ? run.length === 1 || PLACEHOLDER_WORDS_EN.has(run) : LEFTOVER_PARTICLES.test(run)));
+}
 
 /** 無効化のコメントに並んだ規則名。ESLint と同じく `parseListConfig` で読む (引用符を外す)。 */
 export function directiveRuleIds(directive) {
@@ -627,7 +813,7 @@ const explainedException = {
           const justification = directive.justification?.trim() ?? "";
           if (!LINE_DIRECTIVES.has(directive.type)) context.report({ loc, messageId: "scope" });
           else if (!justification) context.report({ loc, messageId: "reason" });
-          else if (PLACEHOLDER_REASON.test(justification)) context.report({ loc, messageId: "placeholder" });
+          else if (isPlaceholderReason(justification)) context.report({ loc, messageId: "placeholder" });
         }
         // 規則の設定を書き換えるコメント (`/* eslint design-system/color-token: off */`)。読めない設定コメントは ESLint 自身が落とす。
         for (const comment of sourceCode.getInlineConfigNodes?.() ?? []) {
