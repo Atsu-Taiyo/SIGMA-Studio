@@ -16,7 +16,7 @@ import { computeDocumentBlockHashes } from "@/lib/sigma-doc-block-hash";
 import type { CollaborationSessions } from "./sessions";
 import { readSharedProposal } from "./proposal-context";
 import { CollaborationHttpError, isServerRejection } from "./transport";
-import { readRefusalReason } from "@/features/collaboration/model/refusal-reason";
+import { readRefusalCode, readRefusalReason } from "@/features/collaboration/model/refusal-reason";
 import type { LocalMcpEditProposalStore } from "../local-sigma-doc-proposal-store";
 import type {
   ProposalApprovalPorts,
@@ -246,15 +246,20 @@ function throughServer<T>(step: ServerStep, run: () => Promise<T>): Promise<T> {
  * comes without a reason.
  */
 function serverReply(error: CollaborationHttpError, translate: ProposalApprovalPorts["translate"]): string {
-  // Read again here: the reason can come from somewhere other than the response (a refusal kept on disk).
+  // Read again here: the refusal can come from somewhere other than the response (one kept on disk).
+  const code = readRefusalCode(error.message, error.status);
   const reason = readRefusalReason(error.details.reason);
   return reason
-    ? translate("electron.proposal.serverReplyWithReason", { code: error.message, reason })
-    : error.message;
+    ? translate("electron.proposal.serverReplyWithReason", { code, reason })
+    : code;
 }
 
-/** A code-shaped message only: an error's text can quote the material. */
+/**
+ * A refusal's code as this app knows it (else `HTTP_<status>`); another error's code-shaped message only,
+ * since an error's text can quote the material.
+ */
 const errorCode = (error: unknown): string => {
+  if (error instanceof CollaborationHttpError) return readRefusalCode(error.message, error.status);
   const message = error instanceof Error ? error.message : String(error);
   return /^[A-Z][A-Z0-9_]{0,99}$/.test(message) ? message : error instanceof Error ? error.name : typeof error;
 };
@@ -275,7 +280,7 @@ function logApprovalFailure(userData: string, fileId: string, proposals: number,
           status: cause.status,
           ...(cause.details.action ? { action: cause.details.action } : {}),
           // Every refusal keeps a reason: the code is the reason when the server sends none.
-          reason: readRefusalReason(cause.details.reason) ?? cause.message,
+          reason: readRefusalReason(cause.details.reason) ?? readRefusalCode(cause.message, cause.status),
           // The unsent edit the server refused (newer servers name it).
           ...(cause.details.operationId ? { refusedOperationId: cause.details.operationId } : {}),
         }

@@ -6,7 +6,9 @@ import { z } from "zod";
 import { SigmaDocumentSchema } from "@/lib/sigma-doc-schema";
 import { AiEditSessionDraftSchema } from "@/lib/ai/sigma-doc-edit-schema";
 import {
+  readRefusalCode,
   readRefusalReason,
+  REFUSAL_ERROR_CODES,
   REFUSAL_ERROR_NAMES,
   REFUSAL_ISSUE_CODES,
   REFUSAL_PATH_FIELDS,
@@ -19,6 +21,9 @@ const PRIVATE = [
   "0b6c1f3e-2a4d-4c8e-9f10-123456789abc", "Tanaka", "Hanako", "TanakaTaro", "hanakoYamada", "TANAKA_TARO",
 ];
 const src = fileURLToPath(new URL("../../..", import.meta.url));
+/** The app's own sources under `dir` (tests left out). */
+const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+  entry.isDirectory() ? sources(path.join(dir, entry.name)) : /\.tsx?$/.test(entry.name) && !/\.test\./.test(entry.name) ? [path.join(dir, entry.name)] : []);
 
 describe("a refusal's reason as this app shows and logs it", () => {
   it("keeps the reasons the server writes, without their function names", () => {
@@ -108,11 +113,65 @@ describe("the lists this app reads a reason with", () => {
   });
 
   it("names only error classes that exist", () => {
-    const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
-      entry.isDirectory() ? sources(path.join(dir, entry.name)) : /\.tsx?$/.test(entry.name) && !/\.test\./.test(entry.name) ? [path.join(dir, entry.name)] : []);
     const declared = new Set(sources(path.join(src, "lib")).concat(sources(path.join(src, "features/document")))
       .flatMap((file) => [...readFileSync(file, "utf8").matchAll(/class (\w+) extends \w*Error\b/g)].map((match) => match[1])));
     for (const name of REFUSAL_ERROR_NAMES)
       expect(name in globalThis || declared.has(name) || name === "ZodError", name).toBe(true);
+  });
+});
+
+describe("a refusal's code as this app shows and logs it", () => {
+  it("keeps a code this app knows and writes the HTTP status for any other", () => {
+    expect(readRefusalCode("INVALID_REQUEST", 400)).toBe("INVALID_REQUEST");
+    expect(readRefusalCode("ACCESS_DENIED", 403)).toBe("ACCESS_DENIED");
+    expect(readRefusalCode("BILLING_PROVIDER_REDIRECT", 503)).toBe("BILLING_PROVIDER_REDIRECT");
+    for (const text of PRIVATE) expect(readRefusalCode(text, 400), text).toBe("HTTP_400");
+    expect(readRefusalCode("HANAKO_YAMADA_0312", 409)).toBe("HTTP_409");
+    expect(readRefusalCode({ code: "INVALID_REQUEST" }, 400)).toBe("HTTP_400");
+    expect(readRefusalCode("TANAKA_TARO", 4000)).toBe("HTTP_ERROR");
+    expect(readRefusalCode("TANAKA_TARO", "400")).toBe("HTTP_ERROR");
+    // Read again, a code it returned stays the same.
+    for (const [code, status] of [["INVALID_REQUEST", 400], ["TANAKA_TARO", 400], ["TANAKA_TARO", 4000]] as const)
+      expect(readRefusalCode(readRefusalCode(code, status), status)).toBe(readRefusalCode(code, status));
+  });
+
+  it("knows every code this app compares a refusal with (or raises itself)", () => {
+    // Where the app reads the sync server's replies, the code-shaped words an error's message or code is
+    // compared with. A server code missing from the list would turn into HTTP_<status> and go unnoticed.
+    const readers = [
+      ...sources(path.join(src, "features/collaboration")),
+      ...sources(path.join(src, "components/workspace")),
+      ...sources(path.join(src, "../electron/collaboration")),
+    ];
+    const compared = [
+      /(?:===|!==)\s*"([^"\n]*)"/g, // message === "CODE"
+      /"([^"\n]*)"\s*(?:===|!==)/g,
+      /includes\(\s*"([^"\n]*)"\s*\)/g, // message.includes("CODE")
+      /case\s+"([^"\n]*)"/g,
+      /\[([^\]\n]*)\]\s*\.includes\(/g, // ["CODE", …].includes(message)
+      /\/((?:[^/\n\\]|\\.)+)\/[a-z]*\.test\(/g, // /CODE|OTHER/.test(message)
+    ];
+    const read = new Set<string>();
+    for (const file of readers) {
+      const text = readFileSync(file, "utf8");
+      for (const pattern of compared) for (const match of text.matchAll(pattern))
+        for (const word of match[1].matchAll(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g)) read.add(word[0]);
+    }
+    // Codes the app raises itself, anywhere.
+    const raised = new Set([...sources(src), ...sources(path.join(src, "../electron"))].flatMap((file) => [
+      ...readFileSync(file, "utf8").matchAll(/(?:Error|CollaborationHttpError)\(\s*"([A-Z][A-Z0-9_]+)"|error: "([A-Z][A-Z0-9_]+)"|const [A-Z_]+ = "([A-Z][A-Z0-9_]+)"/g),
+    ].map((match) => match[1] ?? match[2] ?? match[3])));
+    expect(read.size).toBeGreaterThan(10);
+    const unknown = [...read].filter((code) => !REFUSAL_ERROR_CODES.has(code) && !raised.has(code)
+      // A pattern's prefix (`AUTH_PROVIDER` for every provider failure) and the status a code becomes.
+      && ![...REFUSAL_ERROR_CODES].some((known) => known.startsWith(`${code}_`)) && !/^HTTP_\d*$/.test(code));
+    expect(unknown).toEqual([]);
+  });
+
+  it("knows every code the web app's own server answers with", () => {
+    const worker = readFileSync(path.join(src, "../../web/worker.mjs"), "utf8");
+    const codes = [...worker.matchAll(/error: "([A-Z][A-Z0-9_]+)"/g)].map((match) => match[1]);
+    expect(codes.length).toBeGreaterThan(3);
+    for (const code of codes) expect(REFUSAL_ERROR_CODES.has(code), code).toBe(true);
   });
 });

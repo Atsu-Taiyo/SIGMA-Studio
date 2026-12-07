@@ -36,6 +36,38 @@ export const REFUSAL_REASON_CODES: ReadonlySet<string> = new Set([
   "SHARE_LOCKED", "TITLE_UNAVAILABLE", "UNSUPPORTED_AVATAR", "UPSTREAM_REDIRECT", "VERSION_UNAVAILABLE", "VOUCHER_MISMATCH",
 ]);
 
+/**
+ * Codes a refusal may carry as its `error`: the server's `REFUSAL_CODES` above, and
+ * - the ones it builds at run time: a failed call to its auth or billing provider
+ *   (`<AUTH|BILLING>_PROVIDER_<REDIRECT|UNAVAILABLE|PAYLOAD_LIMIT|INVALID_RESPONSE>`; a refused database call is
+ *   `ACCESS_DENIED`) and its integrations' answers (Internal `auth.ts`, `juken.ts`);
+ * - the codes of the web app's own server (`apps/web/worker.mjs`), which the web viewer reads the same way;
+ * - ones this app reads that older servers sent (`PARTICIPANT_LIMIT`, the invitation codes);
+ * - the one this app raises as a refusal itself (`ASSET_RECOVERY_REQUIRED`).
+ * `refusal-reason.test.ts` checks that every code this app compares a refusal with is here or raised by the app,
+ * and that every code of `apps/web/worker.mjs` is here.
+ */
+export const REFUSAL_ERROR_CODES: ReadonlySet<string> = new Set([
+  ...REFUSAL_REASON_CODES,
+  "ACCESS_DENIED",
+  ...["AUTH_PROVIDER", "BILLING_PROVIDER"].flatMap((provider) =>
+    ["REDIRECT", "UNAVAILABLE", "PAYLOAD_LIMIT", "INVALID_RESPONSE"].map((failure) => `${provider}_${failure}`)),
+  "INTEGRATION_UNAVAILABLE", "SOLUTION_NOT_FOUND", "UPSTREAM_RATE_LIMITED", "UPSTREAM_UNAVAILABLE",
+  "ACCOUNT_CHANGED", "AUTH_CALLBACK_INVALID", "WEB_NOT_CONFIGURED",
+  "PARTICIPANT_LIMIT", "INVITE_UNAVAILABLE", "INVITE_CONSUMED",
+  "ASSET_RECOVERY_REQUIRED",
+]);
+
+/**
+ * The code a refusal is shown and logged with: the code the server sent when this app knows it, else
+ * `HTTP_<status>`. A code-shaped word is not enough: a server of another version, or one that misbehaves,
+ * could put anything there, a name included.
+ */
+export function readRefusalCode(code: unknown, status: unknown): string {
+  if (typeof code === "string" && REFUSAL_ERROR_CODES.has(code)) return code;
+  return typeof status === "number" && Number.isInteger(status) && status >= 100 && status <= 599 ? `HTTP_${status}` : "HTTP_ERROR";
+}
+
 /** zod's issue codes (v4, and the v3 names). */
 export const REFUSAL_ISSUE_CODES: ReadonlySet<string> = new Set([
   "custom", "invalid_type", "too_big", "too_small", "invalid_format", "not_multiple_of", "unrecognized_keys", "invalid_union",
