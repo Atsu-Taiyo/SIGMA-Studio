@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 /**
  * 問題のコメントの末尾 (最後が箱) の ＋ で足した段落が、保存・再読み込みの後もコメントの中に残る
@@ -41,7 +42,7 @@ test("plus at the end of a comment adds a paragraph that stays in the comment af
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, source);
-    await page.reload({ waitUntil: "domcontentloaded" });
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden();
     const read = () => page.evaluate(id => window.desktopAPI!.storage.loadDocument(id), fileId);
     const hintsOf = (document: SigmaDocument | null | undefined) => {

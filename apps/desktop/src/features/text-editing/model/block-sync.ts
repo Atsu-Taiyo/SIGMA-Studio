@@ -506,10 +506,12 @@ function getCommentAnchorSyncValue(anchor: SigmaCommentAnchor): unknown[] {
  *
  * 「もう入っていると分かっている内容」は 2 つある:
  *
- * - `restoredContentKey`: 履歴復元 (undo/redo) の layout effect が同期的に入れた内容。
+ * - `restoredContentKey`: 最後にエディタへ入れた内容 (履歴復元・共有教材の投影などが同期的に入れる)。
  * - `mountContentKey`: マウント時にエディタを作った内容。**まだ一度も差し替わっていない間だけ**
- *   有効なので、呼び出し側は差し替えを決めた時点で `null` にする。ここで打ち止めないと、
- *   マウント直後の二度打ち (ユニット数だけの無駄な `setContent`) が毎回走る。
+ *   有効。ここで打ち止めないと、マウント直後の二度打ち (ユニット数だけの無駄な `setContent`) が毎回走る。
+ *   一度でも何かを入れたら (`restoredContentKey` がある)、もう見ない。呼び出し側が `null` にし忘れても、
+ *   マウント時と同じ内容へ戻る変更 (共同編集者が打った字を消した、版を戻した) を「もう入っている」と
+ *   取り違えて画面に出さず、古い画面のまま次の入力が教材を書き戻すことはない。
  *
  * どちらとも違う内容が来たら、それは外から入った変更なのでエディタへ流し込む。
  */
@@ -518,5 +520,6 @@ export function shouldSyncExternalTextFlowContent(
   mountContentKey: string | null,
   blocksSyncKey: string,
 ): boolean {
-  return restoredContentKey !== blocksSyncKey && mountContentKey !== blocksSyncKey;
+  if (restoredContentKey !== null) return restoredContentKey !== blocksSyncKey;
+  return mountContentKey !== blocksSyncKey;
 }

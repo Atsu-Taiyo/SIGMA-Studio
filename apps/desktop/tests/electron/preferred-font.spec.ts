@@ -5,6 +5,7 @@ import { _electron as electron, expect, test, type Page } from "@playwright/test
 import { grabShapeFromBody } from "../e2e/body-overlay-entry";
 import { createBlankDocument } from "@/lib/blank-document";
 import { DEFAULT_SERIF_BODY_FONT_FAMILY } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const devUrl = process.env.SIGMA_STUDIO_E2E_BASE_URL;
@@ -28,7 +29,7 @@ test("the last chosen font seeds empty body and shape text and survives an Elect
   const createBlank = async (page: Page, title: string) => {
     const document = createBlankDocument(title);
     const result = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), document);
-    await page.reload();
+    await openMaterial(page, result.file.fileId);
     await expect(body(page)).toBeVisible();
     await body(page).click();
     return result.file.fileId;
@@ -71,7 +72,7 @@ test("the last chosen font seeds empty body and shape text and survives an Elect
       props: { w: 240, h: 40, color: "#111111", size: "m", blocks: [{ type: "paragraph", id: "shape_empty", children: [] }] },
     }] } };
     const shapeFile = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), document);
-    await page.reload();
+    await openMaterial(page, shapeFile.file.fileId);
     const shape = page.locator('.overlay-shape-text[data-overlay-shape-id="preferred_shape"]');
     await expect(shape).toBeVisible();
     await grabShapeFromBody(page, shape);

@@ -162,6 +162,7 @@ export function AiSubagentSettings({ id }: { id: string }) {
               description={t("provider.subagents.maxDepthDescription")}
               control={(
                 <Select
+                  variant="field"
                   aria-label={t("provider.subagents.maxDepthLabel")}
                   data-testid="desktop-settings-subagents-depth"
                   value={String(settings.maxDepth)}
@@ -176,6 +177,7 @@ export function AiSubagentSettings({ id }: { id: string }) {
               description={t("provider.subagents.maxConcurrentDescription")}
               control={(
                 <Select
+                  variant="field"
                   aria-label={t("provider.subagents.maxConcurrentLabel")}
                   data-testid="desktop-settings-subagents-concurrent"
                   value={String(settings.maxConcurrent)}

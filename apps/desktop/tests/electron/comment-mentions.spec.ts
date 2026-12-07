@@ -9,6 +9,7 @@ import { toBase64, fromBase64 } from "@/features/collaboration/model/protocol";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import type { SessionInfo } from "@/features/collaboration/model/bridge";
 import type { SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 
@@ -54,7 +55,7 @@ test("desktop comments select collaborators and retain recipients after shared r
       replace("update", (_fileId, update) => { state.updates.push(String(update)); });
       for (const name of ["view", "visible-files", "presence", "flush"]) replace(name, () => undefined);
     }, session);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
     await page.getByRole("button", { name: "設定", exact: true }).click();
     const showComments = page.getByRole("menuitemcheckbox", { name: "コメント表示", exact: true });

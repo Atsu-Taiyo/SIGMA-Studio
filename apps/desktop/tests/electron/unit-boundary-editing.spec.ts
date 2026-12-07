@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import type { ParagraphNode, SigmaBlock, SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 /**
  * 本文の編集単位 (チャンク・問題の区分) の境目で起きていた 2 つの不具合を実機で固定する。
@@ -39,7 +40,7 @@ async function launch(content: SigmaBlock[]): Promise<{ app: ElectronApplication
     await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
     return file.fileId;
   }, source);
-  await page.reload();
+  await openMaterial(page, fileId);
   await expect(page.locator(".startup-splash")).toBeHidden();
   await page.evaluate(() => document.fonts.ready);
   return { app, page, fileId, profile };

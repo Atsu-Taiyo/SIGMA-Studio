@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const COMMENTED_TEX = String.raw`[2468+\dots % ]_0^1` + "\n" + String.raw`]_0^1`;
 
@@ -48,7 +49,7 @@ test("commented evaluation formulas survive native save, restart, preview and PD
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
       return file.fileId;
     }, source);
-    await page.reload();
+    await openMaterial(page, fileId);
     const assertFormula = async () => {
       const math = page.locator('.page-flow [data-id="commented_evaluation"]').first();
       await expect(math.locator(".katex")).toBeVisible();

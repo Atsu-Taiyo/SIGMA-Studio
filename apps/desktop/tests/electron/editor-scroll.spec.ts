@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
+import { openMaterials } from "./open-material";
 
 for (const edge of ["right", "bottom"] as const) test(`paper panes remain scrollable after nested ${edge} splits, resize, and reload`, async () => {
   test.setTimeout(90000);
@@ -26,16 +27,15 @@ for (const edge of ["right", "bottom"] as const) test(`paper panes remain scroll
     };
     source.content.splice(3, 0, { type: "codeBlock", id: "code", language: "javascript", children: [{type: "text", text: "const answer = 42;\n".repeat(8)}] });
     source.content.splice(7, 0, { type: "quote", id: "quote", blocks: [{type: "paragraph", id: "quoted", children: [{type: "text", text: "引用本文"}]}] });
-    const { secondId, thirdId } = await page.evaluate(async document => {
+    const { firstId, secondId, thirdId } = await page.evaluate(async document => {
       localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({mode:"docs",onboardingCompleted:true}));
       const created = await window.desktopAPI!.storage.createFileFromDocument({document});
       const second = await window.desktopAPI!.storage.createFileFromDocument({document: {...document, docId: "scroll_second", metadata: {title: "スクロール確認2"}}});
       const third = await window.desktopAPI!.storage.createFileFromDocument({document: {...document, docId: "scroll_third", metadata: {title: "スクロール確認3"}}});
       await window.desktopAPI!.settings!.setUiLocale!("ja");
-      await window.desktopAPI!.storage.saveWorkspace({openFileIds:[created.file.fileId, second.file.fileId, third.file.fileId],activeFileId:created.file.fileId});
-      return {secondId: second.file.fileId, thirdId: third.file.fileId};
+      return {firstId: created.file.fileId, secondId: second.file.fileId, thirdId: third.file.fileId};
     }, source);
-    await page.reload();
+    await openMaterials(page, [firstId, secondId, thirdId]);
     await expect(page.locator(".startup-splash")).toBeHidden();
     const scroller=page.locator(".editor-canvas");
     const box=(await scroller.boundingBox())!;

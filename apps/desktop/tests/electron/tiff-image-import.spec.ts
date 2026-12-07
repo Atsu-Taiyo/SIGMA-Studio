@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { encodeImage } from "utif";
 import { createBlankDocument } from "@/lib/blank-document";
+import { openMaterial } from "./open-material";
 
 // Exercise the real decoder, canvas conversion, document normalization and disk assets.
 test("TIFF imports become PNG assets and survive an Electron restart", async ({}, testInfo) => {
@@ -32,7 +33,7 @@ test("TIFF imports become PNG assets and survive an Electron restart", async ({}
       await api.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, createBlankDocument("TIF画像の挿入確認"));
-    await page.reload();
+    await openMaterial(page, fileId);
     const rgba = new Uint8Array(160 * 100 * 4);
     for (let i = 0; i < rgba.length; i += 4) rgba.set([32, 96, 224, 255], i);
     const buffer = Buffer.from(encodeImage(rgba, 160, 100));

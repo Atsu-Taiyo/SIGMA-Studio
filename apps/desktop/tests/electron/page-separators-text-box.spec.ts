@@ -5,6 +5,7 @@ import { _electron as electron, expect, test } from "@playwright/test";
 import { normalizePageLayout } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { grabShapeFromBody } from "../e2e/body-overlay-entry";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 
@@ -34,7 +35,7 @@ test("spread separator controls and gutter menus address the right-hand pages", 
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created;
     }, source);
-    await page.reload();
+    await openMaterial(page, created.file.fileId);
     await expect(page.locator(".startup-splash")).toBeHidden();
     for (const number of [2, 4]) {
       const sheet = page.locator(".page-backdrop .a4-page-sheet").nth(number - 1);
@@ -97,7 +98,7 @@ test("page separator overrides and text-box decoration survive saving and reopen
     }] } } });
     const created = await page.evaluate(document => window.desktopAPI!.storage.createFileFromDocument({ document }), source);
     const fileId = created.file.fileId;
-    await page.reload();
+    await openMaterial(page, fileId);
     await page.setViewportSize({ width: 1500, height: 1000 });
     await expect(page.locator(".page-flow .ProseMirror").first()).toBeVisible();
     await expect(page.locator(".startup-splash")).toBeHidden();

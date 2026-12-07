@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type Page } from "@playwright/test";
 import { sampleDocument } from "@/lib/sample-document";
 import type { OverlayShape } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const root = path.resolve(__dirname, "../..");
 const rect = (id: string, x: number, y: number): OverlayShape => ({
@@ -52,7 +53,7 @@ test("missing anchors preserve positions across reading, selection, external upd
       return created.file.fileId;
     }, source);
     const load = () => page.evaluate(id => window.desktopAPI!.storage.loadDocument(id), fileId);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden();
     await expect(shape(page, "loose")).toBeVisible();
     await expect.poll(async () => (await load())!.pageLayout!.overlay!.overlaySnapshot!.shapes.find(item => item.id === "loose")!.anchor?.type).toBe("block");

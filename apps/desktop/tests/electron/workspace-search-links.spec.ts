@@ -65,15 +65,24 @@ test("search spans workspaces and shared links open the specific file or folder"
         return { target, workspaceId: data.secondId, ...(target.kind === "document" ? { fileId: data.fileId } : { folderId: data.folderId }) };
       });
     }, fixture);
+    // Since ebaf9109 a shared link opens only after the user confirms where it came from.
+    const confirmLink = async () => {
+      const confirmation = page.getByRole("dialog", { name: "共有項目を開く", exact: true });
+      await confirmation.getByRole("checkbox", { name: "共有元とリンク先を確認しました" }).check();
+      await confirmation.getByRole("button", { name: "共有項目を開く", exact: true }).click();
+    };
     await app.evaluate(({ app }) => app.emit("open-url", { preventDefault() {} }, "sigma-studio://share/folder/12345678-1234-4234-8234-123456789012"));
+    await confirmLink();
     await expect(page).toHaveURL(new RegExp(`folderId=${fixture.folderId}`));
     await expect(remoteFile).toBeVisible();
     await page.reload(); await expect(remoteFile).toBeVisible();
     expect(await page.evaluate(() => window.desktopAPI!.shareLinks!.pending())).toBeNull();
     await app.evaluate(({ app }) => app.emit("second-instance", {}, ["app", "sigma-studio://share/document/12345678-1234-4234-8234-123456789012"], process.cwd(), {}));
+    await confirmLink();
     await expect(page).toHaveURL(new RegExp(`fileId=${fixture.fileId}`));
     await expect(page.locator(".tiptap").first()).toBeVisible({ timeout: 60_000 });
     await app.evaluate(({ app }) => app.emit("open-url", { preventDefault() {} }, "sigma-studio://share/folder/00000000-0000-4000-8000-000000000000"));
+    await confirmLink();
     await expect(page.getByRole("alert")).toBeVisible();
     await page.getByRole("dialog").getByRole("button", { name: "閉じる", exact: true }).click();
     await expect(page.getByRole("dialog")).toBeHidden();

@@ -64,6 +64,9 @@ export type LedgerEvent =
   | "local-store-watch-restarted"
   | "local-store-watch-permanently-failed"
   | "orphan-documents-adopted"
+  // 起動時に開ける教材が1つも無かったので、空の教材を作って開いた (最後の教材の削除・何も書かない
+  // 新規教材の片付けのあと)。MISS R3: 教材が残っている起動では出ない。
+  | "startup-document-created"
   | "orphan-adoption-skipped"
   | "file-rehomed"
   | "file-body-missing"

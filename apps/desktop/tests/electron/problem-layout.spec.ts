@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type Page } from "@playwright/test";
 import { DEFAULT_SERIF_BODY_FONT_FAMILY, type ProblemNode, type SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const source: SigmaDocument = {
@@ -39,7 +40,7 @@ test(`number geometry and area insets are editable, saved and retained after res
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
       return file.fileId;
     }, source);
-    await page.reload();
+    await openMaterial(page, fileId);
     const area = (name: string) => page.locator(`section[data-problem-id="q"][data-problem-area="${name}"]`);
     await expect(area("prompt")).toBeVisible();
     await area("prompt").locator(".problem-action-button").dispatchEvent("click");
@@ -109,7 +110,7 @@ test(`number geometry and area insets are editable, saved and retained after res
     await checkGeometry(page);
     expect((await load())!.content[0]).toEqual(saved);
     const textWidth = await page.evaluate(() => { const c = document.createElement("canvas").getContext("2d")!; c.font = "16px monospace"; return c.measureText("MMMM").width; });
-    await page.evaluate(async ({ source, width }) => {
+    const zeroWidthFileId = await page.evaluate(async ({ source, width }) => {
       const document: SigmaDocument = { ...source, docId: "zero_width_rule", metadata: { ...source.metadata, title: "ゼロ幅の数式" }, content: [{
         type: "problem", id: "tight", tags: [], lead: [], hints: [], solution: [], numbering: { enabled: false },
         areaLayout: { lead: { hidden: true }, prompt: { widthMm: width * 25.4 / 96, paddingPx: { top: 0, right: 0, bottom: 0, left: 0 } } },
@@ -117,14 +118,15 @@ test(`number geometry and area insets are editable, saved and retained after res
       }] };
       const { file } = await window.desktopAPI!.storage.createFileFromDocument({ document });
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
+      return file.fileId;
     }, { source, width: textWidth + 2 });
-    await page.reload();
+    await openMaterial(page, zeroWidthFileId);
     const rule = page.locator('.inline-math-node[data-id="height_only"]');
     await expect(rule).toHaveAttribute("data-zero-width-math-rule", "");
     await expect(rule).toHaveCSS("margin-left", "0px");
     const wraps = await rule.evaluate(e => { const text = e.closest("p")!.querySelector('span[style*="monospace"]')!; const r = document.createRange(); r.selectNodeContents(text); return e.getBoundingClientRect().bottom > r.getBoundingClientRect().bottom + 5; });
     expect(wraps).toBe(false);
-    await page.evaluate(async source => {
+    const nestedFileId = await page.evaluate(async source => {
       const nested: ProblemNode = { type: "problem", id: "nested_q", tags: [], lead: [], hints: [], solution: [], numbering: { enabled: false },
         areaLayout: { prompt: { widthMm: 70, offsetXPx: 9, paddingPx: { top: 20, right: 12, bottom: 20, left: 12 } } },
         prompt: [{ type: "paragraph", id: "nested_line", children: [{ type: "text", text: "入れ子の寸法" }] }],
@@ -134,8 +136,9 @@ test(`number geometry and area insets are editable, saved and retained after res
       ] };
       const { file } = await window.desktopAPI!.storage.createFileFromDocument({ document });
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
+      return file.fileId;
     }, source);
-    await page.reload();
+    await openMaterial(page, nestedFileId);
     const nestedArea = page.locator(".sigma-doc-nested-problem-area").filter({ has: page.locator('[data-sigma-doc-id="nested_line"]') });
     await expect(nestedArea).toBeVisible();
     await expect(nestedArea).toHaveCSS("position", "relative");

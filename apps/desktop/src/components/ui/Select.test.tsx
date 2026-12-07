@@ -40,9 +40,15 @@ function options(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'));
 }
 
-function press(key: string) {
+function option(value: string): HTMLElement {
+  const element = document.querySelector<HTMLElement>(`[role="option"][data-value="${value}"]`);
+  if (!element) throw new Error(`選択肢 ${value} が見つかりません`);
+  return element;
+}
+
+function press(target: Element, key: string) {
   act(() => {
-    trigger().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
   });
 }
 
@@ -59,59 +65,10 @@ afterEach(() => {
 });
 
 describe("Select", () => {
-  it("keeps an overflowing menu steady when the available height is fractional", () => {
-    let resized!: ResizeObserverCallback;
-    vi.stubGlobal("ResizeObserver", class {
-      constructor(callback: ResizeObserverCallback) { resized = callback; }
-      observe() {}
-      disconnect() {}
-    });
-    vi.spyOn(window, "innerHeight", "get").mockReturnValue(900);
-    const menuHeight = () => Math.min(2800, Number.parseFloat(listbox()?.style.maxHeight ?? "2800"));
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      return this.classList.contains("ui-select")
-        ? new DOMRect(415, 285.03125, 400, 32)
-        : new DOMRect(415, 0, 400, menuHeight());
-    });
-    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => Math.round(menuHeight()));
-    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => Math.round(menuHeight()) - 2);
-    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(2800);
-    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
-    try {
-      render(<Select value="0" options={Array.from({ length: 100 }, (_, i) => ({ value: String(i), label: `Font ${i}` }))} onChange={() => {}} />);
-      act(() => trigger().click());
-      const placements: string[] = [];
-      for (let i = 0; i < 6; i++) {
-        act(() => resized([], {} as ResizeObserver));
-        placements.push(listbox()!.style.cssText);
-      }
-      expect(new Set(placements).size).toBe(1);
-      expect(Number.parseFloat(listbox()!.style.top) + menuHeight()).toBeLessThanOrEqual(892);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("closes its menu before Escape dismisses the owning modal", () => {
-    let dismissals = 0;
-    render(
-      <ModalFrame open ariaLabel="設定" onDismiss={() => { dismissals += 1; }}>
-        <Select aria-label="回転軸" value="y" options={OPTIONS} onChange={() => {}} />
-      </ModalFrame>,
-    );
-    const button = document.querySelector<HTMLButtonElement>(".ui-select")!;
-    act(() => button.click());
-    expect(listbox()).not.toBeNull();
-    act(() => button.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-    expect(listbox()).toBeNull();
-    expect(dismissals).toBe(0);
-    act(() => button.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-    expect(dismissals).toBe(1);
-  });
-
   it("keeps the option list inside the app instead of handing it to the OS", () => {
     render(<Select aria-label="回転軸" value="y" options={OPTIONS} onChange={() => {}} />);
 
+    // Radix がフォーム用に置く隠しの select は、form の外では描かれない。
     expect(container.querySelector("select")).toBeNull();
     expect(trigger().getAttribute("role")).toBe("combobox");
     expect(trigger().getAttribute("aria-haspopup")).toBe("listbox");
@@ -120,29 +77,37 @@ describe("Select", () => {
     expect(listbox()).toBeNull();
 
     act(() => trigger().click());
-    expect(listbox()).not.toBeNull();
-    expect(options().map((option) => option.textContent)).toEqual(["x軸", "y軸", "選べない軸", "z軸"]);
-    expect(options()[1].getAttribute("aria-selected")).toBe("true");
+    expect(trigger().getAttribute("aria-expanded")).toBe("true");
+    expect(trigger().getAttribute("aria-controls")).toBe(listbox()?.id);
+    expect(options().map((element) => element.textContent)).toEqual(["x軸", "y軸", "選べない軸", "z軸"]);
+    expect(option("y").dataset.state).toBe("checked");
+    expect(option("x").dataset.state).toBe("unchecked");
   });
 
-  it("moves, commits, and cancels from the keyboard without leaving the trigger", () => {
+  it("commits a clicked option by its own value and closes", () => {
     const picked: string[] = [];
     render(<Select aria-label="回転軸" value="y" options={OPTIONS} onChange={(value) => picked.push(value)} />);
 
-    press("ArrowDown");
-    expect(trigger().getAttribute("aria-expanded")).toBe("true");
-    // 開いた直後は現在値。次の ArrowDown は disabled を飛ばして z へ進む。
-    expect(trigger().getAttribute("aria-activedescendant")).toBe(options()[1].id);
-    press("ArrowDown");
-    expect(trigger().getAttribute("aria-activedescendant")).toBe(options()[3].id);
+    act(() => trigger().click());
+    act(() => option("z").click());
+    expect(picked).toEqual(["z"]);
+    expect(listbox()).toBeNull();
+    expect(trigger().getAttribute("aria-expanded")).toBe("false");
+  });
 
-    press("Enter");
+  it("opens from the keyboard, commits with Enter, and cancels with Escape", () => {
+    const picked: string[] = [];
+    render(<Select aria-label="回転軸" value="y" options={OPTIONS} onChange={(value) => picked.push(value)} />);
+
+    press(trigger(), "ArrowDown");
+    expect(trigger().getAttribute("aria-expanded")).toBe("true");
+    press(option("z"), "Enter");
     expect(picked).toEqual(["z"]);
     expect(listbox()).toBeNull();
 
-    press("ArrowUp");
-    expect(trigger().getAttribute("aria-expanded")).toBe("true");
-    press("Escape");
+    press(trigger(), "Enter");
+    expect(listbox()).not.toBeNull();
+    press(option("x"), "Escape");
     expect(listbox()).toBeNull();
     expect(picked).toEqual(["z"]);
   });
@@ -152,9 +117,34 @@ describe("Select", () => {
     render(<Select aria-label="回転軸" value="x" options={OPTIONS} onChange={(value) => picked.push(value)} />);
 
     act(() => trigger().click());
-    act(() => options()[2].click());
+    expect(option("locked").hasAttribute("data-disabled")).toBe(true);
+    act(() => option("locked").click());
     expect(picked).toEqual([]);
     expect(listbox()).not.toBeNull();
+  });
+
+  it("accepts the empty string as an ordinary option value", () => {
+    const picked: string[] = [];
+    const inheritOptions = [{ value: "", label: "既定に従う" }, { value: "serif", label: "明朝" }];
+    render(<Select aria-label="書体" value="" options={inheritOptions} onChange={(value) => picked.push(value)} />);
+
+    expect(trigger().textContent).toContain("既定に従う");
+    expect(trigger().dataset.value).toBe("");
+    act(() => trigger().click());
+    act(() => option("serif").click());
+    expect(picked).toEqual(["serif"]);
+
+    render(<Select aria-label="書体" value="serif" options={inheritOptions} onChange={(value) => picked.push(value)} />);
+    act(() => trigger().click());
+    act(() => option("").click());
+    expect(picked).toEqual(["serif", ""]);
+  });
+
+  it("shows the placeholder when the value matches no option", () => {
+    render(<Select aria-label="回転軸" value="w" placeholder="軸を選ぶ" options={OPTIONS} onChange={() => {}} />);
+
+    expect(trigger().textContent).toContain("軸を選ぶ");
+    expect(trigger().hasAttribute("data-placeholder")).toBe(true);
   });
 
   it("publishes the current value and list size on the closed trigger", () => {
@@ -164,7 +154,55 @@ describe("Select", () => {
     expect(trigger().dataset.optionCount).toBe("4");
   });
 
-  it("flattens grouped options into one keyboard sequence", () => {
+  it("leaves the trigger to its screen's CSS unless the settings field look is asked for", () => {
+    // Screens such as the custom command panel size a bare `.ui-select` themselves (`height: 32px`);
+    // a default look would add a 34px minimum that their CSS never overrides.
+    render(<Select aria-label="回転軸" value="z" options={OPTIONS} onChange={() => {}} />);
+    const plainClasses = trigger().className.split(" ");
+
+    render(<Select aria-label="回転軸" value="z" variant="field" options={OPTIONS} onChange={() => {}} />);
+    const fieldClasses = trigger().className.split(" ");
+
+    render(<Select aria-label="回転軸" value="z" variant="field" className="settings-select" options={OPTIONS} onChange={() => {}} />);
+    const bothClasses = trigger().className.split(" ");
+
+    expect(fieldClasses.filter((name) => !plainClasses.includes(name))).toHaveLength(1);
+    expect(bothClasses).toEqual([...fieldClasses, "settings-select"]);
+  });
+
+  it("wraps the shown value and every option label so long text ends in an ellipsis", () => {
+    // Radix drops `className` on Select.Value and Select.ItemText, so the truncating class has to
+    // sit on a wrapper of our own or it never reaches the DOM.
+    render(<Select aria-label="回転軸" value="z" options={OPTIONS} onChange={() => {}} />);
+    const shown = trigger().firstElementChild as HTMLElement;
+    expect(shown.className).not.toBe("");
+    expect(shown.textContent).toBe("z軸");
+
+    act(() => trigger().click());
+    const label = Array.from(option("x").children).find((child) => child.getAttribute("aria-hidden") !== "true") as HTMLElement;
+    expect(label.className).not.toBe("");
+    expect(label.textContent).toBe("x軸");
+  });
+
+  it("marks its list as a floating editor layer and keeps Escape to itself", () => {
+    // The canvas and the text-format popover listen for keys on window; the open list must not
+    // let them see its arrow keys or Escape (ToolbarPopover and the earlier Select did the same).
+    const windowKeys: string[] = [];
+    const listen = (event: KeyboardEvent) => windowKeys.push(event.key);
+    window.addEventListener("keydown", listen);
+    try {
+      render(<Select aria-label="回転軸" value="y" options={OPTIONS} onChange={() => {}} />);
+      act(() => trigger().click());
+      expect(listbox()!.closest("[data-toolbar-popover]")).not.toBeNull();
+      press(option("y"), "Escape");
+      expect(listbox()).toBeNull();
+      expect(windowKeys).not.toContain("Escape");
+    } finally {
+      window.removeEventListener("keydown", listen);
+    }
+  });
+
+  it("flattens grouped options into one sequence with group labels", () => {
     render(
       <Select
         aria-label="フォント"
@@ -178,7 +216,28 @@ describe("Select", () => {
     );
 
     act(() => trigger().click());
-    expect(options().map((option) => option.dataset.value)).toEqual(["sans", "serif", "mincho"]);
-    expect(trigger().getAttribute("aria-activedescendant")).toBe(options()[1].id);
+    expect(options().map((element) => element.dataset.value)).toEqual(["sans", "serif", "mincho"]);
+    expect(Array.from(document.querySelectorAll('[role="group"]')).map((group) => group.getAttribute("aria-labelledby"))
+      .every(Boolean)).toBe(true);
+    expect(option("serif").dataset.state).toBe("checked");
+  });
+
+  it("closes its menu before Escape dismisses the owning modal", () => {
+    let dismissals = 0;
+    render(
+      <ModalFrame open ariaLabel="設定" onDismiss={() => { dismissals += 1; }}>
+        <Select aria-label="回転軸" value="y" options={OPTIONS} onChange={() => {}} />
+      </ModalFrame>,
+    );
+    const button = document.querySelector<HTMLButtonElement>(".ui-select")!;
+    act(() => button.click());
+    expect(listbox()).not.toBeNull();
+    // モーダルの中で開いたメニューは、モーダルの背面 (フォーカスの範囲) へ出す。
+    expect(listbox()!.closest("[data-modal-backdrop]")).not.toBeNull();
+    press(option("y"), "Escape");
+    expect(listbox()).toBeNull();
+    expect(dismissals).toBe(0);
+    press(button, "Escape");
+    expect(dismissals).toBe(1);
   });
 });

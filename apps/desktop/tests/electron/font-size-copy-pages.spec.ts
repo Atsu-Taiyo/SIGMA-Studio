@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import { createBlankDocument } from "@/lib/blank-document";
 import { DEFAULT_SERIF_BODY_FONT_FAMILY, normalizePageLayout, type ParagraphNode } from "@/features/document";
+import { openMaterials } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const devUrl = process.env.SIGMA_STUDIO_E2E_BASE_URL;
@@ -57,10 +58,9 @@ test("B5 page 14 and A4 page 2 keep 11/12pt typography through native cross-file
       const storage = window.desktopAPI!.storage;
       const ids = [];
       for (const document of documents) ids.push((await storage.createFileFromDocument({ document })).file.fileId);
-      await storage.saveWorkspace({ openFileIds: ids, activeFileId: ids[0] });
       return ids;
     }, fixtures.map(({ document }) => document));
-    await page.reload();
+    await openMaterials(page, ids);
     await expect(page.locator("[data-startup-splash]")).toBeHidden();
     const measurements: unknown[] = [];
     const platformFonts: unknown[] = [];

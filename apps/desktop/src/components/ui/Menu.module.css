@@ -1,0 +1,76 @@
+/* DESIGN.md > Menus And Popovers: `background` の面に `border-subtle` の枠と `--shadow-floating`。
+   項目のホバー (とキーボードの現在位置) は `surface-muted`。高さは Radix が測った使える高さまで。
+
+   既定の見た目は `:where()` で詳細度を 0 にしてある。画面ごとの className (例: チャットの
+   `.ai-chat-model-menu-item` の3列の並び) が、CSS の読み込み順に関係なく上書きできる。 */
+:where(.content) {
+  z-index: var(--z-modal-nested);
+  box-sizing: border-box;
+  min-width: 180px;
+  max-width: calc(100vw - 16px);
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  overflow-y: auto;
+  padding: var(--space-xs);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--background);
+  box-shadow: var(--shadow-floating);
+  color: var(--text-primary);
+  font-size: 13px;
+  overscroll-behavior: contain;
+}
+
+:where(.item) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 30px;
+  padding: 4px var(--space-sm);
+  border-radius: 7px;
+  outline: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+:where(.item[data-highlighted], .item[data-state="open"]) {
+  background: var(--surface-muted);
+}
+
+:where(.item[data-disabled]) {
+  color: var(--text-disabled);
+  cursor: default;
+}
+
+:where(.indicator) {
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+:where(.subTrigger) {
+  padding-right: 4px;
+}
+
+:where(.subChevron) {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--text-muted);
+}
+
+/* 開けないサブメニュー (例: 思考の深さを選べないモデル) には「先がある」印を出さない。 */
+:where(.subTrigger[data-disabled] .subChevron) {
+  visibility: hidden;
+}
+
+:where(.label) {
+  padding: var(--space-xs) var(--space-sm) 2px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+:where(.separator) {
+  height: 1px;
+  margin: var(--space-xs) calc(var(--space-xs) * -1);
+  background: var(--border-subtle);
+}
