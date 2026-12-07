@@ -169,11 +169,6 @@ function varFallbacks(node, found = []) {
   return found;
 }
 
-function containsVar(node) {
-  if (!node || node.type === "Url" || node.type === "String") return false;
-  return isVarFunction(node) || (node.children ?? []).some(containsVar);
-}
-
 /** 宣言の値が `inherit` などの CSS 全体のキーワードだけか。 */
 function isWideKeyword(value) {
   const children = value?.children ?? [];
@@ -391,6 +386,24 @@ const spacingToken = valueRule({
   },
 });
 
+/** `calc(<var()> ± <小さなずれ>)`・`calc(<var()> ± <var()>)`・`calc(<小さなずれ> + <var()>)` の形か。トークンから求めた値の、決まった小さなずれだけを許すのに使う。 */
+function isTokenAdjustment(node, isSmall) {
+  if (node.type !== "Function" || nameOf(node) !== "calc") return false;
+  const terms = (node.children ?? []).filter((child) => child.type !== "WhiteSpace");
+  if (terms.length !== 3) return false;
+  const [left, operator, right] = terms;
+  const sign = operator.type === "Operator" ? operator.value.trim() : "";
+  if (sign !== "+" && sign !== "-") return false;
+  if (isVarFunction(left)) return isVarFunction(right) || isSmall(right);
+  return sign === "+" && isSmall(left) && isVarFunction(right);
+}
+
+/** 余白でも直書きしてよい 2px までの長さ (DESIGN.md > Layout > Spacing Scale)。 */
+function isHairlineLength(node) {
+  if (node.type === "Number") return Number(node.value) === 0;
+  return node.type === "Dimension" && unitOf(node) === "px" && Math.abs(Number(node.value)) <= SPACING_HAIRLINE_PX;
+}
+
 const radiusToken = valueRule({
   description: "角丸は --radius-* を使う",
   message:
@@ -400,14 +413,49 @@ const radiusToken = valueRule({
     let found = false;
     walkValue(value, (child) => {
       if (found) return false;
-      // calc(var(--radius-control) - 2px) のように、トークンから求めた値は許す (入れ子の角丸を外側に合わせる)。
-      if (child.type === "Function" && containsVar(child)) return false;
-      if ((child.type === "Dimension" || child.type === "Percentage") && Number(child.value) !== 0) found = true;
+      // 入れ子の角丸を外側に合わせる calc(var(--radius-control) - 2px) と calc(var(--radius-control) - var(--space-xs)) の形だけ許す。
+      if (isTokenAdjustment(child, isHairlineLength)) return false;
+      // 関数の中の数も同じように見る。0 以外の数 (calc の中の倍率) はトークンを別の大きさに変えるので止める。
+      if (["Dimension", "Percentage", "Number"].includes(child.type) && Number(child.value) !== 0) found = true;
       return !found;
     });
     return found;
   },
 });
+
+/** font の一括指定で、文字の大きさになりうるキーワードと関数。 */
+const FONT_SIZE_KEYWORDS = new Set(["xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large", "xxx-large", "smaller", "larger", "math"]);
+const MATH_FUNCTIONS = new Set(["calc", "min", "max", "clamp"]);
+const ANGLE_UNITS = new Set(["deg", "grad", "rad", "turn"]);
+
+/**
+ * font の一括指定 (`[style・weight など] <size>[/<line-height>] <family>`) から文字の大きさの部分を取り出す。
+ * `/` があればその前が大きさ (後ろは行の高さ)。無ければ最初に出る長さ・割合・大きさのキーワード・計算の関数が大きさ
+ * (`oblique 10deg` の角度は除く)。`var()` しか無いときやシステムフォントのキーワードだけのときは取り出せない。
+ */
+function fontShorthandSize(value) {
+  const children = (value.children ?? []).filter((child) => child.type !== "WhiteSpace");
+  const slash = children.findIndex((child) => child.type === "Operator" && child.value.trim() === "/");
+  if (slash > 0) return children[slash - 1];
+  return children.find(
+    (child) =>
+      (child.type === "Dimension" && !ANGLE_UNITS.has(unitOf(child))) ||
+      child.type === "Percentage" ||
+      (child.type === "Identifier" && FONT_SIZE_KEYWORDS.has(nameOf(child))) ||
+      (child.type === "Function" && MATH_FUNCTIONS.has(nameOf(child))),
+  );
+}
+
+/** 文字の大きさの値が段階の中か (トークン、CSS 全体のキーワード、親と同じ 1em・100% も可)。 */
+function isScaledFontSize(value, scale) {
+  const children = value.children ?? [];
+  if (children.length !== 1) return false;
+  const [only] = children;
+  if (isVarFunction(only) || isWideKeyword(value)) return true;
+  if (only.type === "Dimension" && unitOf(only) === "em" && Number(only.value) === 1) return true;
+  if (only.type === "Percentage" && Number(only.value) === 100) return true;
+  return only.type === "Dimension" && unitOf(only) === "px" && scale.includes(Number(only.value));
+}
 
 const fontSizeScale = valueRule({
   description: "文字の大きさは DESIGN.md の段階から選ぶ",
@@ -421,16 +469,12 @@ const fontSizeScale = valueRule({
     },
   ],
   defaultOptions: [{ scale: DEFAULT_FONT_SIZE_SCALE }],
-  appliesTo: (property) => property === "font-size",
+  // font の一括指定 (`font: 15px system-ui`) の中の文字の大きさも同じ段階で見る。
+  appliesTo: (property) => property === "font-size" || property === "font",
   check(property, value, options) {
-    const children = value.children ?? [];
-    if (children.length !== 1) return true;
-    const [only] = children;
-    if (isVarFunction(only) || isWideKeyword(value)) return false;
-    if (only.type === "Dimension" && unitOf(only) === "em" && Number(only.value) === 1) return false;
-    if (only.type === "Percentage" && Number(only.value) === 100) return false;
-    if (only.type === "Dimension" && unitOf(only) === "px") return !options.scale.includes(Number(only.value));
-    return true;
+    if (property !== "font") return !isScaledFontSize(value, options.scale);
+    const size = fontShorthandSize(value);
+    return size !== undefined && !isScaledFontSize({ type: "Value", children: [size] }, options.scale);
   },
 });
 
@@ -465,12 +509,15 @@ const zIndexToken = valueRule({
   defaultOptions: [{ maxLocal: DEFAULT_MAX_LOCAL_Z_INDEX }],
   appliesTo: (property) => property === "z-index",
   check(property, value, options) {
+    const isLocalStep = (node) => node.type === "Number" && Number.isInteger(Number(node.value)) && Math.abs(Number(node.value)) <= options.maxLocal;
     let found = false;
     walkValue(value, (child) => {
       if (found) return false;
-      // calc(var(--z-modal) + 1) のように、層のトークンから求めた値は許す。
-      if (child.type === "Function" && containsVar(child)) return false;
+      // 層のすぐ上下に置く calc(var(--z-modal) + 1) の形 (ずらすのは部品の中の前後と同じ 0〜10) だけ許す。
+      if (isTokenAdjustment(child, isLocalStep)) return false;
       if (child.type === "Number") found = Number(child.value) > options.maxLocal || Number(child.value) < -1;
+      // 層を掛けたり割ったりすると、トークンに無い層ができる。
+      if (child.type === "Operator" && ["*", "/"].includes(child.value.trim())) found = true;
       return !found;
     });
     return found;
@@ -727,38 +774,19 @@ const REASON_REFERENCES = [
   /\bdesign-system\/[\w-]+/gu, // 規則名
 ];
 
-/** 仮の言葉と、それだけでは理由にならないつなぎの言葉 (英語)。語ごとに取り除く。 */
-const PLACEHOLDER_WORDS_EN = new Set(
-  (
-    "todo fixme xxx hack hacks tbd tbc wip later temp tmp temporary temporarily workaround wontfix fix fixes fixed fixing " +
-    "see issue issues ticket tickets bug bugs pr prs gh jira follow followup up pending soon next will to do the a an " +
-    "in for on at of by it this that cf ref refs exception exceptions reason none na ok okay ignore ignored skip skipped " +
-    "disable disabled lint eslint rule rules design system and or now until then need needs needed must should check revisit task tasks"
-  ).split(" "),
-);
-
-/** 仮の言葉と、それだけでは理由にならない言葉 (日本語)。長いものから文字列として取り除く (`見直す` を `直す` より先に)。 */
-const PLACEHOLDER_WORDS_JA = [
-  "あとで", "後で", "仮", "とりあえず", "暫定", "一時的", "要修正", "要確認", "要対応", "未定", "そのうち", "直します", "直す",
-  "見直します", "見直す", "修正", "対応中", "未対応", "対応", "予定", "します", "する", "です", "ます", "参照", "チケット",
-  "イシュー", "課題", "別pr", "後続", "次回", "今度", "検討中", "確認中", "後回し", "例外", "理由", "なし", "無し", "規則",
-  "無効化", "無効", "いったん", "一旦", "ひとまず", "当面", "いずれ",
-].sort((a, b) => b.length - a.length);
-
-/** 仮の言葉を取り除いた後に残っても意味を足さない、助詞などのつなぎ。 */
-const LEFTOVER_PARTICLES = /^(?:[ではがのをにへともやなてだ]|から|まで|より|ため|ので|として)+$/u;
+/** 仮の言葉。理由が直すのを先送りした印だけになっていないかを見る。 */
+const PLACEHOLDER_WORDS =
+  /\b(?:todo|fixme|xxx|hack|tbd|wip|later|temp|tmp)\b|あとで|後で|仮|とりあえず|暫定|一時的|要修正|要確認|未定|そのうち|直します|直す|修正|対応|予定|します|する/gu;
 
 /**
- * 例外の理由が仮の言葉 (TODO・FIXME・あとで など) だけか。URL・チケット番号・規則名・数字・記号を取り除き、
- * 残りが仮の言葉とつなぎの言葉だけか空なら、理由ではなく直すのを先送りした印として通さない。
+ * 例外の理由が仮の言葉 (TODO・FIXME・あとで など) だけか。URL・チケット番号・規則名を取り除き、仮の言葉・数字・記号を除いて何も残らなければ通さない。
+ * 機械で見るのはここまでにする。理由の文の良し悪しは言い回しを変えればいくらでも抜けるので、CI が新しく足した例外を一覧にし
+ * (scripts/design-baseline.mjs)、PR のレビューで人が読む。
  */
 export function isPlaceholderReason(reason) {
   let rest = reason.normalize("NFKC").toLowerCase();
   for (const pattern of REASON_REFERENCES) rest = rest.replace(pattern, " ");
-  rest = rest.replace(/[\p{P}\p{S}\p{N}]/gu, " ");
-  for (const word of PLACEHOLDER_WORDS_JA) rest = rest.replaceAll(word, " ");
-  const runs = rest.split(/\s+/).flatMap((token) => token.match(/[a-z]+|[^a-z]+/g) ?? []);
-  return runs.every((run) => (/^[a-z]+$/.test(run) ? run.length === 1 || PLACEHOLDER_WORDS_EN.has(run) : LEFTOVER_PARTICLES.test(run)));
+  return rest.replace(PLACEHOLDER_WORDS, " ").replace(/[\s\p{P}\p{S}\p{N}]/gu, "") === "";
 }
 
 /** 無効化のコメントに並んだ規則名。ESLint と同じく `parseListConfig` で読む (引用符を外す)。 */
