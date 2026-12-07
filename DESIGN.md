@@ -750,7 +750,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | `use-button` | 旧来の `.button` クラスのボタン | `Button` |
 | `use-icon-button` | Lucide のアイコンだけを入れた素の `<button>` (`.icon-button` のツールボタンを除く) | `IconButton` |
 | `use-search-field` | `<input type="search">` | `SearchField` |
-| `explained-exception` | 理由のない例外、ファイルや範囲ごとの例外、規則名の無い `eslint-disable`、規則の設定を書き換えるコメント | 下の「例外」 |
+| `explained-exception` | 理由のない例外、仮の言葉 (`TODO` など) だけの理由、ファイルや範囲ごとの例外、規則名の無い `eslint-disable`、規則の設定を書き換えるコメント | 下の「例外」 |
 
 - 値の規則は CSS (`src/**/*.css`) と JSX の `style={{…}}` の両方に掛かる。教材の紙面のスタイル (`document-surface.css`) と、教材を紙面に描くコード (`features/rendering/`・`components/print/paged-render/`) は教材の中身なので掛けない
 - トークンの値を書いてよいのは `controls.css` と `palette.css` の `:root` だけ
@@ -784,8 +784,10 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 ```
 
 - 止めるのは `eslint-disable-next-line` か `eslint-disable-line` で1行ずつにし、`--` の後に理由を書く (`explained-exception`)。ファイルや範囲ごとの `eslint-disable` と、規則名を書かない `eslint-disable` は使わない
-- 規則の設定を書き換えるコメント (`/* eslint design-system/color-token: off */`) と、`explained-exception` そのものを止めるコメントも使わない。こうしたコメントは例外を確かめる検査ごと止めてしまうので、`pnpm lint` の後半 (`apps/desktop/eslint/inline-config-guard.mjs`) がコメントを読まない設定で `explained-exception` をもう一度走らせて落とす
-- 理由には、この文書のどの例外にあたるか (色を選ぶ面、教材の中身、AIプロバイダのロゴなど)、またはなぜトークンや共通部品で表せないかを書く
+- 例外1つで止めてよいのは違反1件だけ。1行に別々の違反が2件あるとき (1行に書いた2つのセレクタの色など) は、行を分けて1件ずつ例外にするか、決まりに沿って直す
+- 規則の設定を書き換えるコメント (`/* eslint design-system/color-token: off */`) と、`explained-exception` そのものを止めるコメントも使わない。規則名を引用符で囲んだりエスケープしたりしても同じ
+- こうしたコメントは例外を確かめる検査ごと止めてしまうので、`pnpm lint` の後半 (`apps/desktop/eslint/inline-config-guard.mjs`) が同じファイルを、コメントを読まない設定と読む設定で2回検査して突き合わせる。コメントを読まないと出る違反は、コメントを読んでも報告されるか、1行ずつ理由つきの例外1つに1件だけ止められていなければ落ちる
+- 理由には、この文書のどの例外にあたるか (色を選ぶ面、教材の中身、AIプロバイダのロゴなど)、またはなぜトークンや共通部品で表せないかを書く。`TODO`・`FIXME`・`あとで`・`暫定` のような仮の言葉だけの理由は落ちる。直すのを先送りしたいときは、例外にせず直す
 - ファイルまるごとが決まりの外にあるとき (教材の紙面のスタイルなど) は、`apps/desktop/eslint.config.mjs` の `ignores` に理由のコメントと一緒に足す
 - 同じ理由の例外が3か所を超えたら、トークンか共通部品が足りていない。止める代わりに `controls.css` / `palette.css` にトークンを、`components/ui/` に部品を足し、この文書の表を更新する
 - 使われなくなった例外は lint が見つける (使われていない `eslint-disable` は警告になり、`--max-warnings=0` で落ちる)

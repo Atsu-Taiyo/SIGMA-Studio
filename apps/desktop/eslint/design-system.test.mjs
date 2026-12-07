@@ -293,32 +293,77 @@ describe("comments that stop the design checks", () => {
     filePath: "src/components/editor/NewPanel.tsx",
     body: 'import { X } from "lucide-react";\nexport function Panel() {\n  return <button type="button" aria-label="close"><X /></button>;\n}\n',
   };
+  // 別々のセレクタにある色の違反2件が、同じ1行に並んでいる。
+  const twoOnOneLine = { filePath: "src/app/styles/new-screen.css", body: ".title { color: #ff0000; } .note { color: #000000; }\n" };
+  const oneOnOneLine = { filePath: "src/app/styles/new-screen.css", body: ".title { color: #ff0000; }\n" };
+  const config = "設定コメント (";
+  const hidden = "の違反が";
   const cases = [
-    { name: "a config comment that turns a rule off in CSS", file: cssFile, comment: "/* eslint design-system/color-token: off */", expected: ["設定コメント"] },
+    { name: "a config comment that turns a rule off in CSS", file: cssFile, comment: "/* eslint design-system/color-token: off */", expected: [config, hidden] },
     {
       name: "a config comment that also turns explained-exception off in CSS",
       file: cssFile,
       comment: "/* eslint design-system/color-token: off, design-system/explained-exception: off */",
-      expected: ["設定コメント"],
+      expected: [config, hidden],
       bypassesPlainLint: true,
     },
-    { name: "a config comment that turns a rule off in TSX", file: tsxFile, comment: "/* eslint design-system/use-icon-button: off */", expected: ["設定コメント"] },
+    {
+      name: "a config comment with escaped rule names in CSS",
+      file: cssFile,
+      comment: '/* eslint "design-system\\u002fcolor-token": "off", "design-system\\u002fexplained-exception": "off" */',
+      expected: [config, hidden],
+      bypassesPlainLint: true,
+    },
+    { name: "a config comment that turns a rule off in TSX", file: tsxFile, comment: "/* eslint design-system/use-icon-button: off */", expected: [config, hidden] },
     {
       name: "a config comment that also turns explained-exception off in TSX",
       file: tsxFile,
       comment: '/* eslint "design-system/use-icon-button": 0, "design-system/explained-exception": 0 */',
-      expected: ["設定コメント"],
+      expected: [config, hidden],
+      bypassesPlainLint: true,
+    },
+    {
+      name: "a config comment with escaped rule names in TSX",
+      file: tsxFile,
+      comment: '/* eslint "design-system\\u002Fuse-icon-button": 0, "design-system\\/explained-exception": 0 */',
+      expected: [config, hidden],
       bypassesPlainLint: true,
     },
     {
       name: "a whole-file disable that also names explained-exception in TSX",
       file: tsxFile,
       comment: "/* eslint-disable design-system/use-icon-button, design-system/explained-exception */",
-      expected: ["explained-exception は止めない", "ファイルや範囲ごと止めない"],
+      expected: ["explained-exception は止めない", "ファイルや範囲ごと止めない", hidden],
       bypassesPlainLint: true,
     },
-    { name: "a disable without rule names in CSS", file: cssFile, comment: "/* eslint-disable */", expected: ["規則名の無い"], bypassesPlainLint: true },
-    { name: "a disable without rule names in TSX", file: tsxFile, comment: "/* eslint-disable */", expected: ["規則名の無い"], bypassesPlainLint: true },
+    {
+      name: "a whole-file disable with quoted rule names in TSX",
+      file: tsxFile,
+      comment: '/* eslint-disable "design-system/use-icon-button", "design-system/explained-exception" */',
+      expected: ["explained-exception は止めない", "ファイルや範囲ごと止めない", hidden],
+      bypassesPlainLint: true,
+    },
+    { name: "a disable without rule names in CSS", file: cssFile, comment: "/* eslint-disable */", expected: ["規則名の無い", hidden], bypassesPlainLint: true },
+    { name: "a disable without rule names in TSX", file: tsxFile, comment: "/* eslint-disable */", expected: ["規則名の無い", hidden], bypassesPlainLint: true },
+    {
+      name: "one exception with a TODO reason that hides two violations",
+      file: twoOnOneLine,
+      comment: "/* eslint-disable-next-line design-system/color-token -- TODO */",
+      expected: ["仮の言葉", "1つの例外で 2 件"],
+    },
+    {
+      name: "one exception with a reason that hides two violations",
+      file: twoOnOneLine,
+      comment: "/* eslint-disable-next-line design-system/color-token -- 見本の色そのものを見せる */",
+      expected: ["1つの例外で 2 件"],
+      bypassesPlainLint: true,
+    },
+    {
+      name: "an exception whose reason is only a placeholder",
+      file: oneOnOneLine,
+      comment: "/* eslint-disable-next-line design-system/color-token -- FIXME: あとで直す */",
+      expected: ["仮の言葉"],
+    },
   ];
 
   it.each(cases)("fails on $name", async ({ file, comment, expected, bypassesPlainLint }) => {
@@ -328,11 +373,17 @@ describe("comments that stop the design checks", () => {
       expect(plain.messages.filter((message) => message.severity === 2)).toEqual([]);
     }
     const problems = await findInlineConfigBypasses({ cwd, sources: [{ filePath: file.filePath, text }] });
-    expect(problems.map(({ message }) => expected.find((part) => message.includes(part)))).toEqual(expected);
+    expect(problems.map(({ message }) => expected.find((part) => message.includes(part)) ?? message).sort()).toEqual([...expected].sort());
   });
 
-  it("lets a one-line exception with a reason through", async () => {
+  it("lets one-line exceptions with a reason through, one violation each", async () => {
     const text = tsxFile.body.replace("  return", "  // eslint-disable-next-line design-system/use-icon-button -- 文中のチップに入る小さな×\n  return");
     expect(await findInlineConfigBypasses({ cwd, sources: [{ filePath: tsxFile.filePath, text }] })).toEqual([]);
+    // 同じ行の2件は、行の上と行の中の2つの例外で1件ずつ止められる。
+    const css = "/* eslint-disable-next-line design-system/color-token -- 見本の色そのものを見せる */\n.title { color: #ff0000; } .note { color: #000000; } /* eslint-disable-line design-system/color-token -- 見本の色そのものを見せる */\n";
+    expect(await findInlineConfigBypasses({ cwd, sources: [{ filePath: cssFile.filePath, text: css }] })).toEqual([
+      expect.objectContaining({ message: expect.stringContaining("1つの例外で 2 件") }),
+      expect.objectContaining({ message: expect.stringContaining("1つの例外で 2 件") }),
+    ]);
   });
 });
