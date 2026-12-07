@@ -34,7 +34,7 @@ Instance
   launch [--surface desktop|web] [--dev-url <url>] [--open <file>]... [--locale ja|en] [--show] [--fresh]
   doctor                     read-only health check of the run
   restart [--open <file>]... quit the app the way a user does and start it again on the same profile
-  stop [--keep-profile]      quit the app, stop the driver, delete the profile; evidence stays
+  stop [--keep-profile]      quit the app, stop the driver, delete the profile this run made; evidence stays
   runs                       list runs under tmp/verify
 
 Look
@@ -60,7 +60,10 @@ Act
 Locator options (pick one): --role <role> --name <name|/regex/> | --testid <id> | --label <text>
   | --placeholder <text> | --text <text|/regex/> | --selector <playwright selector>
   modifiers: --exact --nth <i> --within <playwright selector>
-Names relative to the evidence folder: --out, --file of pdf. Evidence: tmp/verify/<run>/evidence/.`;
+Outputs (--out, --render, evidence:<name>) are names inside the evidence folder; names that leave it are refused.
+pdf --file reads a path, or a name in the evidence folder.
+A profile is used, replaced (--fresh) or deleted only when its ownership note names this run and the run's token.
+Evidence: tmp/verify/<run>/evidence/.`;
 
 // ---------- argument parsing ----------
 
@@ -91,7 +94,8 @@ function runPaths(run) {
     throw new Error(`Run id must start with a letter or digit, then letters, digits, dot, dash or underscore: ${JSON.stringify(run)}`);
   }
   const root = path.join(RUNS, run);
-  assertInsideCheckout(path.relative(REPO, root));
+  // Covers tmp, tmp/verify, the run folder, evidence and evidence/logs, where logs and evidence go.
+  assertInsideCheckout(path.relative(REPO, path.join(root, "evidence/logs")));
   return {
     root,
     state: path.join(root, "state.json"),
@@ -103,9 +107,9 @@ function runPaths(run) {
 }
 
 /**
- * Everything a run reads, writes and deletes lives under tmp/verify/<run>. Each of tmp, tmp/verify and
- * tmp/verify/<run> that exists must be a real folder at that place in this checkout, not a link to
- * somewhere else, so no run can write or delete outside the checkout.
+ * Everything a run reads, writes and deletes lives under tmp/verify/<run>. Each folder on the way (tmp,
+ * tmp/verify, tmp/verify/<run>, and below it) that exists must be a real folder at that place in this
+ * checkout, not a link to somewhere else, so no run can write or delete outside the checkout.
  */
 function assertInsideCheckout(relativeRoot) {
   const realRepo = realpathSync(REPO);
@@ -120,14 +124,58 @@ function assertInsideCheckout(relativeRoot) {
   }
 }
 
+// A profile this script creates carries this note: the run it was made for and a random token that the
+// run's record keeps too. Only a profile whose note matches is ever deleted.
+const OWNER_NOTE = ".sigma-verify-owner.json";
+
+function lexists(file) {
+  try { lstatSync(file); return true; } catch (error) { if (error.code === "ENOENT") return false; throw error; }
+}
+
+/** The ownership note of the profile, or null unless the profile is a real folder holding a readable note. */
+function profileOwner(paths) {
+  try {
+    if (!lstatSync(paths.profile).isDirectory()) return null;
+    const note = path.join(paths.profile, OWNER_NOTE);
+    if (!lstatSync(note).isFile()) return null;
+    const owner = JSON.parse(readFileSync(note, "utf8"));
+    return typeof owner?.run === "string" && typeof owner?.token === "string" ? owner : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Creates tmp/verify/<run>/profile with its ownership note. Fails if anything is already there. */
+function createProfile(paths) {
+  mkdirSync(paths.root, { recursive: true });
+  mkdirSync(paths.profile);
+  const token = randomBytes(16).toString("hex");
+  writeFileSync(path.join(paths.profile, OWNER_NOTE), JSON.stringify({ run: path.basename(paths.root), token, createdAt: new Date().toISOString() }), { flag: "wx" });
+  return token;
+}
+
 /**
- * Deletes the run's own profile, only for a run this script recorded. The path is tmp/verify/<run>/profile
- * (runPaths checked the folders above it); a link there is removed, not followed.
+ * Deletes tmp/verify/<run>/profile only when it is a real folder whose ownership note names this run and
+ * the token in the run's record. Anything else (no note, another run's note, a link) stays, and the
+ * answer says why.
  */
-function removeProfile(paths) {
+function removeProfile(paths, token) {
   if (path.dirname(paths.profile) !== paths.root || path.dirname(paths.root) !== RUNS) throw new Error(`Refusing to delete ${paths.profile}`);
   assertInsideCheckout(path.relative(REPO, paths.root));
+  if (!lexists(paths.profile)) return "absent";
+  const owner = profileOwner(paths);
+  if (!token || owner?.run !== path.basename(paths.root) || owner.token !== token) {
+    return "kept: not made by this run (its ownership note is missing or does not match the run's record)";
+  }
   rmSync(paths.profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  return "removed";
+}
+
+/** The command line of a live process, or null where it cannot be read (Windows, or the process is gone). */
+function commandLine(pid) {
+  if (process.platform === "win32") return null;
+  const result = spawnSync("ps", ["-ww", "-o", "command=", "-p", String(pid)], { encoding: "utf8" });
+  return result.status === 0 ? result.stdout.trim() : null;
 }
 
 function fileDigest(file) {
@@ -151,6 +199,7 @@ function readState(paths) {
 }
 
 function writeState(paths, state) {
+  if (lexists(paths.state) && !lstatSync(paths.state).isFile()) throw new Error(`${paths.state} is not a plain file; not writing through it`);
   writeFileSync(paths.state, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
 }
 
@@ -159,8 +208,15 @@ function isAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (error) { return error.code === "EPERM"; }
 }
 
+/** A file inside the run's evidence folder. Names that leave it are refused, so outputs never replace other files. */
 function evidencePath(paths, name) {
-  const target = path.isAbsolute(name) ? name : path.join(paths.evidence, name);
+  const target = path.resolve(paths.evidence, String(name));
+  const relative = path.relative(paths.evidence, target);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error(`Evidence names must stay inside ${paths.evidence}: ${name}`);
+  }
+  assertInsideCheckout(path.relative(REPO, path.dirname(target)));
+  if (lexists(target) && !lstatSync(target).isFile()) throw new Error(`${target} is not a plain file; not writing through it`);
   mkdirSync(path.dirname(target), { recursive: true });
   return target;
 }
@@ -200,15 +256,16 @@ async function call(paths, command, payload = {}) {
 }
 
 async function launch(paths, options) {
+  const run = path.basename(paths.root);
   const existing = readState(paths);
   if (existing && isAlive(existing.driverPid)) {
-    throw new Error(`Run "${path.basename(paths.root)}" already has a driver (pid ${existing.driverPid}). Use doctor, or stop it first.`);
+    throw new Error(`Run "${run}" already has a driver (pid ${existing.driverPid}). Use doctor, or stop it first.`);
   }
-  if (options.fresh) {
-    if (existing) removeProfile(paths);
-    else if (existsSync(paths.profile)) throw new Error(`${paths.profile} exists but this run has no record, so it was not made here. Use another run name, or remove it yourself.`);
+  // A profile already there is used (or, with --fresh, deleted) only when this script made it for this run.
+  const owner = lexists(paths.profile) ? profileOwner(paths) : null;
+  if (lexists(paths.profile) && owner?.run !== run) {
+    throw new Error(`${paths.profile} was not made by sigma-verify for run "${run}" (no matching ownership note), so it is left alone. Use another run name, or move it away yourself.`);
   }
-  mkdirSync(paths.logs, { recursive: true });
   const surface = options.surface ?? "desktop";
   if (!["desktop", "web"].includes(surface)) throw new Error("--surface must be desktop or web");
   if (surface === "desktop" && !options["dev-url"]) {
@@ -218,14 +275,22 @@ async function launch(paths, options) {
       }
     }
   }
+  let profileToken = owner?.token;
+  if (options.fresh && owner) {
+    removeProfile(paths, owner.token);
+    profileToken = undefined;
+  }
+  profileToken ??= createProfile(paths);
+  mkdirSync(paths.logs, { recursive: true });
   const config = {
     surface,
     devUrl: options["dev-url"] ?? null,
     open: (options.open ?? []).map((file) => path.resolve(file)),
     locale: options.locale ?? "ja",
     show: Boolean(options.show),
+    profileToken,
   };
-  writeState(paths, { status: "starting", run: path.basename(paths.root), surface, startedAt: new Date().toISOString() });
+  writeState(paths, { status: "starting", run, surface, profileToken, startedAt: new Date().toISOString() });
   const log = openSync(paths.driverLog, "a");
   const driver = spawn(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", SCRIPT, "__driver", path.basename(paths.root), JSON.stringify(config)], {
     cwd: REPO, detached: true, stdio: ["ignore", log, log], env: process.env,
@@ -298,24 +363,36 @@ async function stop(paths, options) {
   const state = readState(paths);
   // Without a record this script started nothing here, so there is nothing of its own to stop or delete.
   if (!state) return { stopped: false, reason: `no record of run "${path.basename(paths.root)}"; nothing was deleted` };
-  // Only processes this run recorded, and not after an earlier stop: by then the pids may be someone else's.
-  // Never kill by name: other SIGMA Studio windows belong to someone else.
+  // The driver is asked first (with the run's token) and closes what it started. Only if a recorded process
+  // is still alive is it sent SIGTERM, and only when its command line shows it is this run's: a recorded
+  // pid may belong to someone else by now. Nothing is signalled after an earlier stop. Never kill by name.
+  const leftRunning = [];
   if (state.status !== "stopped") {
     if (isAlive(state.driverPid)) {
-      try { await call(paths, "stop", {}); } catch (error) { console.error(`Driver did not stop cleanly: ${error.message}`); }
-      const deadline = Date.now() + 30_000;
+      let asked = false;
+      try { await call(paths, "stop", {}); asked = true; } catch (error) { console.error(`Driver did not stop cleanly: ${error.message}`); }
+      const deadline = Date.now() + (asked ? 30_000 : 0);
       while (isAlive(state.driverPid) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 200));
     }
-    for (const pid of [state.driverPid, state.appPid, state.webServerPid]) {
-      if (isAlive(pid)) {
-        try { process.kill(state.webServerPid === pid && process.platform !== "win32" ? -pid : pid, "SIGTERM"); } catch { /* already gone */ }
-      }
+    const port = state.baseUrl && !state.devUrl ? new URL(state.baseUrl).port : null;
+    const recorded = [
+      { pid: state.driverPid, mark: `${SCRIPT} __driver ${state.run} ` },
+      { pid: state.appPid, mark: state.surface === "desktop" ? APP : path.join(paths.profile, "browser") },
+      { pid: state.webServerPid, mark: port ? `next dev --hostname 127.0.0.1 --port ${port}` : null, group: true },
+    ];
+    for (const { pid, mark, group } of recorded) {
+      if (!isAlive(pid)) continue;
+      if (!mark || !commandLine(pid)?.includes(mark)) { leftRunning.push(pid); continue; }
+      try { process.kill(group && process.platform !== "win32" ? -pid : pid, "SIGTERM"); } catch { /* already gone */ }
     }
   }
   const nextEnv = nextEnvReport(state);
   writeState(paths, { ...state, status: "stopped", stoppedAt: state.stoppedAt ?? new Date().toISOString() });
-  if (!options["keep-profile"]) removeProfile(paths);
-  return { evidence: paths.evidence, profileRemoved: !options["keep-profile"], nextEnv };
+  const profile = options["keep-profile"] ? "kept (--keep-profile)" : removeProfile(paths, state.profileToken);
+  return {
+    evidence: paths.evidence, profileRemoved: profile === "removed", profile, nextEnv,
+    ...(leftRunning.length ? { leftRunning: `pid ${[...new Set(leftRunning)].join(", ")} not signalled: could not confirm it is this run's process` } : {}),
+  };
 }
 
 function listRuns() {
@@ -323,9 +400,13 @@ function listRuns() {
   return readdirSync(RUNS)
     .filter((run) => RUN_ID.test(run) && lstatSync(path.join(RUNS, run)).isDirectory())
     .map((run) => {
-      const paths = runPaths(run);
-      const state = readState(paths);
-      return { run, status: state?.status ?? "unknown", surface: state?.surface, driverAlive: isAlive(state?.driverPid), evidence: paths.evidence };
+      try {
+        const paths = runPaths(run);
+        const state = readState(paths);
+        return { run, status: state?.status ?? "unknown", surface: state?.surface, driverAlive: isAlive(state?.driverPid), evidence: paths.evidence };
+      } catch (error) {
+        return { run, status: "refused", reason: error.message };
+      }
     });
 }
 
@@ -421,6 +502,7 @@ async function pdfInfo(file, renderPrefix) {
         context.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvas: null, canvasContext: context, viewport }).promise;
         entry.image = `${renderPrefix}-p${number}.png`;
+        if (lexists(entry.image) && !lstatSync(entry.image).isFile()) throw new Error(`${entry.image} is not a plain file; not writing through it`);
         writeFileSync(entry.image, canvas.toBuffer("image/png"));
       }
       pages.push(entry);
@@ -476,8 +558,9 @@ async function main() {
     case "stop": result = await stop(paths, options); break;
     case "runs": result = listRuns(); break;
     case "snapshot": {
+      const out = options.out ? evidencePath(paths, options.out) : null;
       result = await call(paths, "snapshot", { within: options.within });
-      if (options.out) writeFileSync(evidencePath(paths, options.out), `${result}\n`);
+      if (out) writeFileSync(out, `${result}\n`);
       break;
     }
     case "screenshot": {
@@ -522,8 +605,13 @@ async function main() {
       break;
     }
     case "dialog": {
+      const save = options.save ? (options.save.startsWith("evidence:") ? evidencePath(paths, options.save.slice(9)) : path.resolve(options.save)) : undefined;
+      // The stand-in picker never asks before replacing a file, so it only overwrites evidence.
+      if (save && !save.startsWith(`${paths.evidence}${path.sep}`) && lexists(save)) {
+        throw new Error(`${save} already exists, and the stand-in picker would replace it without asking. Pick a new path, or an evidence:<name>.`);
+      }
       result = await call(paths, "dialog", {
-        save: options.save ? path.resolve(options.save.startsWith("evidence:") ? evidencePath(paths, options.save.slice(9)) : options.save) : undefined,
+        save,
         open: options.open?.flatMap((value) => value.split(",")).map((file) => path.resolve(file)),
         cancel: Boolean(options.cancel), reset: Boolean(options.reset), calls: Boolean(options.calls), focusReturn: Boolean(options["focus-return"]),
       });
@@ -859,7 +947,7 @@ async function runDriver(run, config) {
     const gitRev = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd: REPO, encoding: "utf8" }).stdout.trim();
     writeState(paths, {
       status: "ready", run, surface: config.surface, devUrl: config.devUrl, baseUrl, url: page.url(),
-      driverPid: process.pid, appPid, webServerPid: webServer?.pid ?? null, nextEnvBefore, port: server.address().port, token,
+      driverPid: process.pid, appPid, webServerPid: webServer?.pid ?? null, nextEnvBefore, profileToken: config.profileToken, port: server.address().port, token,
       profile: paths.profile, evidence: paths.evidence, repo: REPO, gitRev, startedAt: new Date().toISOString(),
     });
     log(`ready pid=${appPid} url=${page.url()}`);
