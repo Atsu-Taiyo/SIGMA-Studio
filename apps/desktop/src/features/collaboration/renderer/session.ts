@@ -15,6 +15,7 @@ import {
   SharedDocument,
   LOCAL_ORIGIN,
   REMOTE_ORIGIN,
+  REPAIR_ORIGIN,
 } from "../model/shared-document";
 import {
   fromBase64,
@@ -175,7 +176,8 @@ export class RendererDocumentSession implements DocumentSession {
     });
     this.shared.doc.on("update", (update: Uint8Array, origin: unknown) => {
       this.projectionVersion += 1;
-      if (origin !== LOCAL_ORIGIN && origin !== this.undo) return;
+      // A repair (MISS.md R34) is sent like this window's write; it is only kept out of undo.
+      if (origin !== LOCAL_ORIGIN && origin !== REPAIR_ORIGIN && origin !== this.undo) return;
       const operationId = crypto.randomUUID();
       const kind = this.kind;
       this.status = "local-saving";

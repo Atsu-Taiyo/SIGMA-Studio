@@ -29,6 +29,8 @@ type Stored = Value | Y.Map<Stored> | Y.Array<Stored> | Y.XmlFragment;
 export const INITIALIZE_ORIGIN = Symbol("collaboration.initialize");
 export const REMOTE_ORIGIN = Symbol("collaboration.remote");
 export const LOCAL_ORIGIN = Symbol("collaboration.local");
+/** `repairLostEntries`: sent like a local write, but not part of any undo step. */
+export const REPAIR_ORIGIN = Symbol("collaboration.repair");
 
 /** One CRDT history. JSON is only an adapter projection, never a second editable store. */
 export class SharedDocument {
@@ -40,6 +42,8 @@ export class SharedDocument {
   private readonly header: Y.Map<Value>;
   private readonly commentPositions: Y.Map<{ start: string; end: string }>;
   private projectingPlacements?: Map<string, Placement>;
+  /** Only merging others' updates can lose a list entry; check again after one arrives. */
+  private repairPending = true;
 
   constructor(state?: Uint8Array) {
     this.doc = new Y.Doc({ gc: true });
@@ -49,6 +53,9 @@ export class SharedDocument {
     this.deleted = this.doc.getMap("deleted");
     this.header = this.doc.getMap("header");
     this.commentPositions = this.doc.getMap("commentPositions");
+    this.doc.on("update", (_update: Uint8Array, origin: unknown) => {
+      if (origin !== LOCAL_ORIGIN && origin !== REPAIR_ORIGIN) this.repairPending = true;
+    });
     if (state) Y.applyUpdate(this.doc, state, INITIALIZE_ORIGIN);
   }
 
@@ -125,6 +132,10 @@ export class SharedDocument {
     origin: unknown = LOCAL_ORIGIN,
   ): void {
     assertJsonValue(written);
+    if (this.repairPending) {
+      this.repairPending = false;
+      this.repairLostEntries();
+    }
     const oldIds = collectIds(before);
     const after = separateInsertedIds(before, written, (id) => this.deleted.get(id) === true, oldIds);
     assertUniqueIds(after);
@@ -139,6 +150,64 @@ export class SharedDocument {
         this.getRichFragment(id, "children"),
       );
     }, origin);
+  }
+
+  /**
+   * Shows again the entities whose list entry was lost with its container (MISS.md R34).
+   *
+   * Two replicas that create the same missing map at once (the first shape on a blank page creates
+   * `pageLayout.overlay`) keep one of the two maps; the entries listed in the other are gone, while
+   * those entities and their placements stay. Each such entity gets a new entry at the end of the
+   * list its placement names, and its placement moves to that entry. A placement whose entry is in
+   * its list is left alone, so a loss is repaired once. Replicas that repair the same loss at once
+   * each add an entry; the placement they converge on shows exactly one of them, as for concurrent
+   * moves, so no entity is shown twice (also by a server that does not repair).
+   *
+   * Runs in its own transaction: it is sent like a local write, and undoing the write that came
+   * with it does not lose the entities again.
+   */
+  private repairLostEntries(): void {
+    const tokens = new Map<Y.Array<Stored>, Set<string>>();
+    const lost: { id: string; list: string; target: Y.Array<Stored> }[] = [];
+    for (const [id, placement] of [...this.effectivePlacements()].sort(([a], [b]) => a.localeCompare(b))) {
+      if (this.deleted.get(id) || !this.entities.has(id)) continue;
+      const target = this.listAt(placement.list);
+      if (!target) continue;
+      let listed = tokens.get(target);
+      if (!listed) {
+        listed = new Set(target.toArray().flatMap((item) => (isObject(item) && typeof item.token === "string" ? [item.token] : [])));
+        tokens.set(target, listed);
+      }
+      if (!listed.has(placement.token)) lost.push({ id, list: placement.list, target });
+    }
+    if (lost.length === 0) return;
+    this.doc.transact(() => {
+      for (const { id, list, target } of lost) {
+        const entry = { id, token: crypto.randomUUID() };
+        target.push([entry]);
+        this.placements.set(id, { ...entry, list });
+      }
+    }, REPAIR_ORIGIN);
+  }
+
+  /**
+   * The list a placement names, reached through maps only. A path through an anonymous array names
+   * an index, which later inserts can shift onto another list; such placements are not repaired.
+   */
+  private listAt(path: string): Y.Array<Stored> | undefined {
+    const [head, ...keys] = path.split("/");
+    let current: Stored | undefined;
+    if (head === "document") current = this.root;
+    else if (head.startsWith("entity:")) {
+      const id = decodeURIComponent(head.slice("entity:".length));
+      if (this.deleted.get(id)) return undefined;
+      current = this.entities.get(id);
+    }
+    for (const key of keys) {
+      if (!(current instanceof Y.Map)) return undefined;
+      current = current.get(decodeURIComponent(key));
+    }
+    return current instanceof Y.Array ? current : undefined;
   }
 
   /** Validate in isolation: a Yjs transaction cannot roll back a rejected binary update. */
