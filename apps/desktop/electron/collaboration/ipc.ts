@@ -52,13 +52,14 @@ export function registerCollaborationIpc(
     if (!result.fileId) throw new Error("TARGET_KIND_REQUIRED");
     return { fileId: result.fileId };
   });
-  handle("update", (id, update, operationId, kind, epoch) =>
+  handle("update", (id, update, operationId, kind, epoch, journal) =>
     sessions.update(
       fileId.parse(id),
       z.string().max(3_000_000).parse(update),
       uuid.parse(operationId),
       z.enum(["manual", "undo", "redo"]).parse(kind),
       z.number().int().positive().parse(epoch),
+      fileId.optional().parse(journal),
     ),
   );
   // From the renderer, an online flush is the user's retry: edits waiting for repaired images are
@@ -68,6 +69,8 @@ export function registerCollaborationIpc(
     return sessions.flush(fileId.parse(id), value, value === true);
   });
   handle("replace-missing-images", (id) => sessions.replaceMissingImages(fileId.parse(id)));
+  handle("keep-copy-follow-server", (id, title) =>
+    sessions.keepCopyAndFollowServer(fileId.parse(id), z.string().trim().min(1).max(500).parse(title)));
   handle("approve", (id, input) => {
     const value = z
       .object({
