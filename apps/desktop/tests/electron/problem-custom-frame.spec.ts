@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type Page } from "@playwright/test";
 import { ensurePageLayout } from "@/features/document";
 import type { ParagraphNode, ProblemNode, SigmaDocument } from "@/types/sigma-doc";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 
@@ -33,7 +34,7 @@ test("a hand-drawn problem frame is saved with the file and drawn again after re
       (document) => window.desktopAPI!.storage.createFileFromDocument({ document }),
       createDocument(),
     );
-    await page.reload();
+    await openMaterial(page, created.file.fileId);
     const prompt = page.locator('[data-problem-area="prompt"][data-problem-id="problem_custom_frame"]').first();
     await expect(prompt).toBeVisible();
 

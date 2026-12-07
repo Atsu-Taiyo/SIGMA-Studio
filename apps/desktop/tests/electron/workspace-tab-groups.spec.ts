@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { openMaterials } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const MAIN_ENTRY = path.join(APP_ROOT, "dist-electron/main.cjs");
@@ -45,11 +46,9 @@ test("real Electron supports persisted three-way tab groups and untouched-draft 
         api.createDocument({ title: "分割教材B" }),
         api.createDocument({ title: "分割教材C" }),
       ]);
-      const fileIds = records.map((record) => record.file.fileId);
-      await api.saveWorkspace({ openFileIds: fileIds, activeFileId: fileIds[0] });
-      return fileIds;
+      return records.map((record) => record.file.fileId);
     });
-    await page.reload();
+    await openMaterials(page, created);
     await expect(page.locator(".workspace-tab-group")).toHaveCount(1, { timeout: 60_000 });
     await expect(page.locator(".editor-menubar .workspace-tabs-row .workspace-tab")).toHaveCount(3);
     await expect(page.locator(".editor-menubar")).toHaveCount(1);
@@ -135,14 +134,14 @@ test("failed save keeps the current document and pane layout when splitting a ta
     await page.setViewportSize({ width: 1500, height: 1050 });
     await page.waitForFunction(() => Boolean(window.desktopAPI?.storage));
     await expect(page.locator("[data-startup-splash]")).toHaveCount(0);
-    await page.evaluate(async () => {
+    const fileIds = await page.evaluate(async () => {
       await window.desktopAPI!.settings!.setUiLocale!("ja");
       const api = window.desktopAPI!.storage;
       const a = await api.createDocument({ title: "保存元A" });
       const b = await api.createDocument({ title: "移動先B" });
-      await api.saveWorkspace({ openFileIds: [a.file.fileId, b.file.fileId], activeFileId: a.file.fileId });
+      return [a.file.fileId, b.file.fileId];
     });
-    await page.reload();
+    await openMaterials(page, fileIds);
     await expect(page.locator("[data-startup-splash]")).toHaveCount(0);
     await expect(page.locator(".workspace-tab-group")).toHaveCount(1);
     await app.evaluate(({ ipcMain }) => {
@@ -196,11 +195,9 @@ test("visible panes edit without reloads and retain their editor, history and sa
       });
       const a = await api.createFileFromDocument({ document: make("doc_passive_a", "左の教材", "左の先頭") } as never);
       const b = await api.createFileFromDocument({ document: make("doc_passive_b", "右の教材", "右の先頭") } as never);
-      const ids = [a.file.fileId, b.file.fileId];
-      await api.saveWorkspace({ openFileIds: ids, activeFileId: ids[0] });
-      return ids;
+      return [a.file.fileId, b.file.fileId];
     });
-    await page.reload();
+    await openMaterials(page, fileIds);
     await expect(page.locator("[data-startup-splash]")).toHaveCount(0, { timeout: 60_000 });
     const memoryBefore = await app.evaluate(({ app }) => app.getAppMetrics().filter(metric => metric.type === "Tab").map(metric => metric.memory.workingSetSize));
     await dragTabToEdge(page, "右の教材", 0, "right");

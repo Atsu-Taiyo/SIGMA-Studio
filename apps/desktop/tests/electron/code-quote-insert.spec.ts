@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 test("plus inserts a normal paragraph outside code and quote blocks and persists it", async () => {
   const root = path.resolve(__dirname, "../..");
@@ -29,7 +30,7 @@ test("plus inserts a normal paragraph outside code and quote blocks and persists
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, source);
-    await page.reload({ waitUntil: "domcontentloaded" });
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden();
     const read = () => page.evaluate(id => window.desktopAPI!.storage.loadDocument(id), fileId);
     for (const [index, id] of ["code", "quote"].entries()) {

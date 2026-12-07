@@ -5,6 +5,7 @@ import { createCanvas } from "@napi-rs/canvas";
 import { _electron as electron, expect, test } from "@playwright/test";
 import { getDefaultPageLayout, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { SHAPE_SELECTION_PRINT_PADDING_PX } from "@/lib/print-renderer";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><rect width="200" height="100" fill="#ff0000"/><circle cx="100" cy="50" r="30" fill="#0000ff"/></svg>`;
@@ -79,7 +80,7 @@ test("exports only the selected shapes as a PDF from the card and the context me
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
       return file.fileId;
     }, document);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
     const shape = (id: string) => page.locator(`.page-stack .overlay-shape[data-overlay-shape-id="${id}"]`).first();
     await expect(shape("svg")).toBeVisible();

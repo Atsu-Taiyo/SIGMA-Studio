@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 test("an Enter consumed by another handler cannot change a later split's saved line height", async () => {
   const root = path.resolve(__dirname, "../..");
@@ -32,7 +33,7 @@ test("an Enter consumed by another handler cannot change a later split's saved l
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
       return file.fileId;
     }, source);
-    await page.reload();
+    await openMaterial(page, fileId);
     const paragraph = page.locator('.page-flow [data-sigma-doc-id="math_line"]').first();
     await expect(paragraph).toBeVisible();
     await paragraph.evaluate(el => {
