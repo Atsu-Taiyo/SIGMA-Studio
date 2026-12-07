@@ -137,6 +137,10 @@ components:
     textColor: "{colors.text-secondary}"
     rounded: "{rounded.round}"
     size: 34px
+  icon-button-xs:
+    textColor: "{colors.text-secondary}"
+    rounded: "{rounded.round}"
+    size: 24px
   tool-button:
     textColor: "{colors.text-secondary}"
     rounded: "{rounded.tool}"
@@ -550,6 +554,8 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 | `danger-solid` | はじめから `danger` の赤い面に白い文字。ホバーで面が暗くなる | 削除などの破壊的な操作を確かめるダイアログの実行ボタンだけ |
 
 - 高さは `sm` 30px・`md` 34px・`lg` 40px。文字は 12px / 650 (`lg` は 13px)、角丸は `control`
+- アイコンだけのボタンには `xs` (24px) もある。カードの見出し・一覧の行・タブ・画像に重ねる操作のような密な場所で、行の高さを変えずに置くときに使う。20・26・28px のような中間の大きさは作らず、24px か 30px にそろえる。文字のボタンは `sm` 以上にする
+- 24px より小さくしてよいのは、文中のチップの × のように文字の行の高さに収める操作だけ (WCAG 2.5.8 の inline の例外)。理由を書いて検査を止める ([Checks](#checks))
 - ホバーは `surface-muted` の面、押し込んだ状態 (`aria-pressed`) は `surface-muted` の面と `border-strong` の枠、無効は不透明度 0.45
 - フォーカスは2pxの青いアウトラインを、2px離して出す
 - アイコンだけの操作は `IconButton` を使い、`label` を必ず渡す。形は真円で、画面ごとの CSS で角丸へ戻さない
@@ -779,7 +785,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 ```
 
 ```tsx
-{/* eslint-disable-next-line design-system/use-icon-button -- 文中のチップに入る12pxの×。IconButton の最小 (30px) では行の高さが変わる */}
+{/* eslint-disable-next-line design-system/use-icon-button -- 文中のチップに入る16pxの×。WCAG 2.5.8 の inline の例外で、IconButton の最小 (24px) ではチップの高さが変わる */}
 <button type="button" className="chip-remove" aria-label={removeLabel}><X size={12} /></button>
 ```
 

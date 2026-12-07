@@ -19,7 +19,8 @@ import type { ChangeEvent, ClipboardEvent, FocusEvent, KeyboardEvent } from "rea
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { renderModelMark } from "@/components/branding/provider-logos";
-import { Menu, MenuContent, MenuTrigger } from "@/components/ui/Menu";
+import { IconButton } from "@/components/ui/Button";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/Menu";
 import type { SigmaDocument } from "@/features/document";
 import { createBlockAiEditReference } from "@/lib/ai/ai-edit-reference";
 import { getAttachmentDefaultInstruction } from "@/lib/ai/ai-edit-runtime";
@@ -130,13 +131,10 @@ export function AiRunCardComposer({
   const [runtimeModelCatalog, setRuntimeModelCatalog] = useState<DesktopAiModelCatalog | null>(null);
   const [modelCatalogLoading, setModelCatalogLoading] = useState(false);
   const [modelCatalogError, setModelCatalogError] = useState<string | null>(null);
-  const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const contextMenuRef = useRef<HTMLDivElement | null>(null);
-  const contextMenuToggleRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (autoFocus) {
@@ -144,23 +142,6 @@ export function AiRunCardComposer({
       return () => window.cancelAnimationFrame(frame);
     }
   }, [autoFocus]);
-
-  useEffect(() => {
-    if (!contextMenuOpen) {
-      return;
-    }
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Node)
-        || contextMenuRef.current?.contains(target)
-        || contextMenuToggleRef.current?.contains(target)) {
-        return;
-      }
-      setContextMenuOpen(false);
-    };
-    window.document.addEventListener("pointerdown", handlePointerDown);
-    return () => window.document.removeEventListener("pointerdown", handlePointerDown);
-  }, [contextMenuOpen]);
 
   const hasDraftText = instruction.trim().length > 0;
   const modelOptions = useMemo(() => resolveAiModelOptions(provider, runtimeModelCatalog), [provider, runtimeModelCatalog]);
@@ -485,12 +466,6 @@ export function AiRunCardComposer({
         return;
       }
     }
-    if (event.key === "Escape" && contextMenuOpen) {
-      event.preventDefault();
-      setContextMenuOpen(false);
-      contextMenuToggleRef.current?.focus();
-      return;
-    }
     if (event.key === "Escape") {
       event.preventDefault();
       onRequestClose?.();
@@ -657,45 +632,19 @@ export function AiRunCardComposer({
         />
         <div className="ai-chat-toolbar">
           <div className="ai-chat-add-wrap">
-            <button
-              ref={contextMenuToggleRef}
-              type="button"
-              className="ai-chat-icon-button"
-              title={t("composer.addContext")}
-              aria-label={t("composer.addContext")}
-              aria-expanded={contextMenuOpen}
-              onClick={() => setContextMenuOpen((open) => !open)}
-            >
-              <Plus size={16} />
-            </button>
-            {contextMenuOpen && (
-              <div
-                ref={contextMenuRef}
-                className="ai-chat-context-menu"
-                role="menu"
-                aria-label={t("composer.addContext")}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setContextMenuOpen(false);
-                    contextMenuToggleRef.current?.focus();
-                  }
-                }}
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setContextMenuOpen(false);
-                    fileInputRef.current?.click();
-                  }}
-                >
-                  <Paperclip size={15} />
+            <Menu>
+              <MenuTrigger asChild>
+                <IconButton tone="secondary" size="sm" label={t("composer.addContext")}>
+                  <Plus size={16} />
+                </IconButton>
+              </MenuTrigger>
+              <MenuContent side="top" align="start" sideOffset={8} aria-label={t("composer.addContext")}>
+                <MenuItem onSelect={() => fileInputRef.current?.click()}>
+                  <Paperclip size={15} aria-hidden="true" />
                   <span>{t("composer.addFile")}</span>
-                </button>
-              </div>
-            )}
+                </MenuItem>
+              </MenuContent>
+            </Menu>
           </div>
           <div className="ai-chat-model-wrap ai-run-card-model-wrap">
             <Menu open={modelMenuOpen} onOpenChange={setModelMenuOpen}>
@@ -760,16 +709,15 @@ export function AiRunCardComposer({
               </MenuContent>
             </Menu>
           </div>
-          <button
-            type="button"
+          <IconButton
+            tone="primary"
             className="ai-chat-send-button"
             disabled={!canSend}
-            title={t("composer.send")}
-            aria-label={t("composer.send")}
+            label={t("composer.send")}
             onClick={submit}
           >
             <ArrowUp size={16} strokeWidth={2.5} aria-hidden="true" />
-          </button>
+          </IconButton>
         </div>
       </div>
       {error && <p className="ai-run-card-composer-error">{error}</p>}

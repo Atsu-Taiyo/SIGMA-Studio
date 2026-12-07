@@ -72,15 +72,14 @@ describe("design tokens", () => {
   });
 
   it("keeps icon-only buttons circular through the shared round token", () => {
+    // AIチャットの送信・「＋」も含め、アイコンだけのボタンは共通の IconButton が丸める。
     const buttonCss = readFileSync(new URL("./Button.module.css", import.meta.url), "utf8");
     const globalCss = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
 
     expect(buttonCss).toMatch(
       /\.button\[data-icon-only="true"\]\s*\{[^}]*border-radius:\s*var\(--radius-round\);/,
     );
-    expect(globalCss).toMatch(
-      /\.ai-chat-icon-button,\s*\.ai-chat-send-button\s*\{[^}]*border-radius:\s*var\(--radius-round\);/,
-    );
+    expect(globalCss).not.toMatch(/\.ai-chat-(?:icon|send)-button\s*[,{]/);
   });
 
   it("paints only the destructive confirm button red before hover", () => {

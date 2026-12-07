@@ -10,7 +10,11 @@ import type { TooltipContent } from "./Tooltip";
  * ダイアログの実行ボタンだけに使う、はじめから赤い面のボタン。
  */
 export type ButtonTone = "primary" | "secondary" | "ghost" | "danger" | "danger-solid";
-export type ButtonSize = "sm" | "md" | "lg";
+/**
+ * `xs` (24px) はアイコンだけのボタン (`IconButton`) 用。カードの見出し・一覧の行・タブのような密な場所で、
+ * 行の高さを変えずに置くときだけ使う。文字のボタンは `sm` 以上にする。
+ */
+export type ButtonSize = "xs" | "sm" | "md" | "lg";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   tone?: ButtonTone;

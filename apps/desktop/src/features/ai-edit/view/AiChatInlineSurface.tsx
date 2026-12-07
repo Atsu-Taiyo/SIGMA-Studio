@@ -1,6 +1,7 @@
 "use client";
 import { PanelRight, X } from "lucide-react";
 import { renderProviderMark } from "@/components/branding/provider-logos";
+import { Button, IconButton } from "@/components/ui/Button";
 import { type AiEditPreviewState } from "@/features/ai-edit/model/preview";
 import { AiStreamRenderer } from "@/features/ai-edit/view";
 import { type AssistantTurn } from "@/lib/ai/ai-run-controller";
@@ -97,28 +98,21 @@ export function AiChatInlineSurface({surface,conversation,proposals,composer,com
     const renderInlineResultControls = (turnId: string) => (
       <div className="ai-inline-result-actions" aria-label={t("panel.resultActionsAria")}>
         {onPromoteToSidebar && (
-          <button
-            type="button"
-            className="ai-inline-card-icon"
-            title={t("run.openInSideChat")}
-            aria-label={t("run.openInSideChat")}
-            onClick={onPromoteToSidebar}
-          >
-            <PanelRight size={15} />
-          </button>
+          <IconButton tone="secondary" size="xs" label={t("run.openInSideChat")} onClick={onPromoteToSidebar}>
+            <PanelRight size={14} />
+          </IconButton>
         )}
-        <button
-          type="button"
-          className="ai-inline-card-icon"
-          title={tCommon("actions.close")}
-          aria-label={tCommon("actions.close")}
+        <IconButton
+          tone="ghost"
+          size="xs"
+          label={tCommon("actions.close")}
           onClick={() => {
             dismissTurn(turnId);
             onCloseInline?.();
           }}
         >
-          <X size={15} />
-        </button>
+          <X size={14} />
+        </IconButton>
       </div>
     );
 
@@ -169,9 +163,9 @@ export function AiChatInlineSurface({surface,conversation,proposals,composer,com
             <div className="ai-inline-error-row">
               <span className="ai-inline-logo" aria-hidden="true">{renderProviderMark(inlineProvider, { size: 15 })}</span>
               <span className="ai-chat-error">{turn.error}</span>
-              <button type="button" className="button" onClick={() => retryTurn(turn.id)}>
+              <Button onClick={() => retryTurn(turn.id)}>
                 <span>{tCommon("actions.retry")}</span>
-              </button>
+              </Button>
             </div>
           </div>
         );
@@ -240,9 +234,9 @@ export function AiChatInlineSurface({surface,conversation,proposals,composer,com
             <div className="ai-inline-error-row">
               <span className="ai-inline-logo" aria-hidden="true">{renderProviderMark(inlineProvider, { size: 15 })}</span>
               <span className="ai-chat-error">{inlineResultTurn.error}</span>
-              <button type="button" className="button" onClick={() => retryTurn(inlineResultTurn.id)}>
+              <Button onClick={() => retryTurn(inlineResultTurn.id)}>
                 <span>{tCommon("actions.retry")}</span>
-              </button>
+              </Button>
             </div>
           ) : (
             composer

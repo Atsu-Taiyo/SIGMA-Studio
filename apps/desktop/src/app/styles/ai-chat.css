@@ -1600,12 +1600,12 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-xs);
-  min-width: 22px;
-  height: 22px;
+  min-width: 24px;
+  height: 24px;
   padding: 0 var(--space-xs);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border);
   border-radius: var(--radius-round);
-  background: color-mix(in srgb, var(--background) 94%, transparent);
+  background: var(--background);
   color: var(--text-primary);
   box-shadow: var(--shadow-floating);
   font-size: 11px;
@@ -1626,11 +1626,14 @@
   opacity: 0;
 }
 
-.ai-chat-attachment-annotate:hover,
+/* ホバーと焦点は右上の × (共通の IconButton) と同じ出し方にする。 */
+.ai-chat-attachment-annotate:hover {
+  background: var(--surface-muted);
+}
+
 .ai-chat-attachment-annotate:focus-visible {
-  background: var(--background);
-  color: var(--text-primary);
-  outline: none;
+  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline-offset: 2px;
 }
 
 .ai-chat-attachment-annotate[data-has-annotations="true"]:hover,
@@ -1684,29 +1687,12 @@
   white-space: nowrap;
 }
 
+/* 画像の右上の × (IconButton の xs)。形と色は共通の部品が持ち、ここは置き場所と浮く影だけ。 */
 .ai-chat-attachment-remove {
   position: absolute;
   top: 6px;
   right: 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-round);
-  background: color-mix(in srgb, var(--background) 94%, transparent);
-  color: var(--text-primary);
   box-shadow: var(--shadow-floating);
-  cursor: pointer;
-}
-
-.ai-chat-attachment-remove:hover,
-.ai-chat-attachment-remove:focus-visible {
-  background: var(--background);
-  color: var(--text-primary);
-  outline: none;
 }
 
 .ai-chat-mention-popover {
@@ -1846,62 +1832,6 @@
 .ai-chat-model-wrap {
   position: relative;
   min-width: 0;
-}
-
-/* 素の button の「＋」と送信。サイドチャットの入力欄は共通の IconButton を使い、ここは実行カード
-   (ai-run-card-composer)・図のチャット・スキルの下書き欄の素の button にだけ効く。共通の Button は
-   [data-tone] を持つので、状態ごとの規則は :not([data-tone]) で素の button に限る。 */
-.ai-chat-icon-button,
-.ai-chat-send-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-round);
-  background: var(--background);
-  color: var(--text-secondary);
-}
-
-.ai-chat-icon-button {
-  width: 31px;
-  height: 31px;
-}
-
-.ai-chat-icon-button:hover,
-.ai-chat-icon-button:focus-visible,
-.ai-chat-send-button:not([data-tone]):hover,
-.ai-chat-send-button:not([data-tone]):focus-visible {
-  border-color: var(--border);
-  background: var(--surface-soft);
-  color: var(--text-primary);
-  outline: none;
-}
-
-.ai-chat-icon-button:disabled {
-  border-color: var(--border-subtle);
-  background: var(--surface-soft);
-  color: var(--text-disabled);
-}
-
-.ai-chat-send-button {
-  width: 34px;
-  height: 34px;
-  border-color: var(--text-primary);
-  background: var(--text-primary);
-  color: var(--background);
-}
-
-.ai-chat-send-button:not([data-tone]):hover,
-.ai-chat-send-button:not([data-tone]):focus-visible {
-  border-color: color-mix(in srgb, var(--text-primary) 88%, var(--background));
-  background: color-mix(in srgb, var(--text-primary) 88%, var(--background));
-  color: var(--background);
-}
-
-.ai-chat-send-button:not([data-tone]):disabled {
-  border-color: var(--border);
-  background: var(--surface-strong);
-  color: var(--text-muted);
 }
 
 .ai-chat-model-button {
