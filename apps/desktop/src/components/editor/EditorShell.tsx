@@ -217,6 +217,8 @@ insertTopLevelDocumentBlocks,
 isWhiteboardPageLayout,
 MIN_PAGE_BODY_HEIGHT_MM,
 MM_TO_PX,
+mergeOverlaySnapshot,
+normalizeOverlaySnapshot,
 normalizePageLayout,
 PAGE_GAP_PX,
 repairDuplicateTopLevelIds,
@@ -3069,12 +3071,17 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     commitDocumentChange((current) => {
       const withLayout = ensurePageLayout(current);
       const layout = withLayout.pageLayout!;
+      // Only what the figure layer changed reaches the document: shapes others added or moved while
+      // it held an older copy stay (MISS.md R33).
+      const written = overlay.overlaySnapshot && options?.base
+        ? mergeOverlaySnapshot(options.base, overlay.overlaySnapshot, layout.overlay?.overlaySnapshot && normalizeOverlaySnapshot(layout.overlay.overlaySnapshot))
+        : overlay.overlaySnapshot;
 
       return {
         ...withLayout,
         pageLayout: {
           ...layout,
-          overlay,
+          overlay: written === overlay.overlaySnapshot ? overlay : { ...overlay, overlaySnapshot: written },
         },
         updatedAt: new Date().toISOString(),
       };
