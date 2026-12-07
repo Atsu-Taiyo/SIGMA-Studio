@@ -16,7 +16,7 @@ jobs:
   required-ci:
     name: Required CI
     if: ${{ always() }}
-    needs: [desktop, dependency-security, electron-smoke, electron-smoke-required, public-packages, file-lock, pdf-parity, windows-pocket-tex, sigma-ai-package]
+    needs: [desktop, dependency-security, electron-smoke, electron-smoke-required, public-packages, file-lock, pdf-parity, windows-pocket-tex, user-journeys, sigma-ai-package]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -26,7 +26,7 @@ jobs:
         run: |
           node <<'NODE'
           const results = JSON.parse(process.env.REQUIRED_CI_RESULTS ?? "{}");
-          const required = ["desktop", "dependency-security", "electron-smoke", "electron-smoke-required", "public-packages", "file-lock", "pdf-parity", "windows-pocket-tex", "sigma-ai-package"];
+          const required = ["desktop", "dependency-security", "electron-smoke", "electron-smoke-required", "public-packages", "file-lock", "pdf-parity", "windows-pocket-tex", "user-journeys", "sigma-ai-package"];
           const incomplete = required.filter((name) => results[name]?.result !== "success");
           if (incomplete.length > 0) {
             for (const name of incomplete) {
@@ -139,6 +139,56 @@ jobs:
         if: always()
         with:
           name: windows-pocket-tex
+          path: apps/desktop/test-results/
+          retention-days: 7
+
+  # The journeys a teacher takes, on the systems teachers use. macOS and Windows runners need no
+  # extra OS packages, so this job is not exposed to the slow Ubuntu downloads of #305.
+  user-journeys:
+    name: User journeys (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+          cache: pnpm
+      - run: node scripts/check-desktop-runtime-lock.mjs
+      - run: pnpm install --frozen-lockfile
+      - name: Build the actual desktop renderer, main and preload
+        run: pnpm --filter @sigma-studio/desktop run electron:prepare
+      - name: Create, save, restart, reopen and export a material; edit and paste; save PDFs; keep a shared material; add a library problem
+        run: >-
+          pnpm --filter @sigma-studio/desktop run test:e2e:electron
+          tests/electron/main-user-journey.spec.ts
+          tests/electron/new-material-destination.spec.ts
+          tests/electron/clipboard-routing.spec.ts
+          tests/electron/pdf-missing-application-font.spec.ts
+          tests/electron/pdf-export-failure-notice.spec.ts
+          tests/electron/shared-stop-keeps-material.spec.ts
+          tests/electron/problem-library-insert.spec.ts
+      - name: Specs that ran nowhere and fell behind the app (kept running here so they do not again)
+        if: ${{ !cancelled() }}
+        run: >-
+          pnpm --filter @sigma-studio/desktop run test:e2e:electron
+          tests/electron/box-design.spec.ts
+          tests/electron/tikz.spec.ts
+          tests/electron/whiteboard-region.spec.ts
+          tests/electron/workspace-search-links.spec.ts
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: user-journeys-${{ matrix.os }}
           path: apps/desktop/test-results/
           retention-days: 7
 
