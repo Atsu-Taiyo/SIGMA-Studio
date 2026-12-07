@@ -20,7 +20,6 @@ const POPOVER_FOCUSABLE_SELECTOR = [
   "textarea:not([disabled])",
   "[tabindex]:not([tabindex='-1'])",
 ].join(", ");
-const MODEL_SUBMENU_WIDTH_PX = 280;
 
 interface ToolbarPopoverProps {
   /** Whether the popover is visible. */
@@ -118,25 +117,7 @@ export function ToolbarPopover({
         const maxLeft = window.innerWidth - margin - popoverWidth;
         left = Math.max(margin, Math.min(left, Math.max(margin, maxLeft)));
       }
-      const submenuWidth = Math.max(0, Math.min(MODEL_SUBMENU_WIDTH_PX, window.innerWidth - margin * 2));
-      const submenuLeftCandidate = left - submenuWidth;
-      const submenuRightCandidate = left + popoverWidth;
-      const submenuLeft = submenuLeftCandidate >= margin
-        ? submenuLeftCandidate
-        : submenuRightCandidate + submenuWidth <= window.innerWidth - margin
-          ? submenuRightCandidate
-          : Math.max(margin, Math.min(left, window.innerWidth - margin - submenuWidth));
-      const popoverBottom = Math.min(window.innerHeight - margin, top + popoverHeight);
-      setStyle({
-        position: "fixed",
-        top,
-        left,
-        zIndex,
-        "--toolbar-popover-submenu-left": `${submenuLeft}px`,
-        "--toolbar-popover-submenu-bottom": `${Math.max(margin, window.innerHeight - popoverBottom)}px`,
-        "--toolbar-popover-submenu-width": `${submenuWidth}px`,
-        "--toolbar-popover-submenu-max-height": `${Math.max(0, Math.min(340, popoverBottom - margin))}px`,
-      } as CSSProperties);
+      setStyle({ position: "fixed", top, left, zIndex });
     };
 
     update();

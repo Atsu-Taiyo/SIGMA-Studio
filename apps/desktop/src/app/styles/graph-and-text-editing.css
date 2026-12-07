@@ -3164,14 +3164,6 @@ button.ai-source-ref-chip--document:focus-visible {
   overflow: hidden;
 }
 
-/* The docked model flyout opens toward the editor. Release both clipping
-   ancestors only while that menu is mounted so the chat thread keeps its
-   normal bounded scrolling at every other time. */
-.ai-sidebar-panel:has(.ai-edit-panel[data-variant="sidebar"] .ai-chat-model-menu),
-.ai-edit-panel[data-variant="sidebar"]:has(.ai-chat-model-menu) {
-  overflow: visible;
-}
-
 .ai-edit-scroll {
   min-height: 0;
   overflow-y: auto;

@@ -14,6 +14,7 @@ export function AiPermissionSetting() {
   const bridge = getDesktopBridge();
   return (
     <Select
+      variant="field"
       aria-label={t("provider.permission.label")}
       data-testid="desktop-settings-ai-permission"
       value={permissionMode}
