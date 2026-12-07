@@ -21,7 +21,8 @@
   position: absolute;
   box-sizing: border-box;
   border: 2px solid var(--ai-image-annotation-color);
-  border-radius: calc(var(--radius-inner) / 2);
+  /* eslint-disable-next-line design-system/radius-token -- AIへ送る画像に描く枠 (丸い継ぎ目の線で、角の丸みは2pxほど) と同じ形にする。--radius-inner (4px) では送る画像の枠より丸くなる */
+  border-radius: 2px;
   background: var(--ai-image-annotation-fill);
   /* eslint-disable-next-line design-system/shadow-token -- 画像の上の印の白い縁。AIへ送る画像の印と同じく、どんな地の色でも見えるようにする */
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--background) 90%, transparent);
