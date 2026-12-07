@@ -45,7 +45,8 @@ export function reconcileRendererSessions(
   }
   for (const snapshot of snapshots) {
     const previous = sessions.get(snapshot.binding.localFileId);
-    if (!previous || previous.info.binding.epoch !== snapshot.binding.epoch) {
+    // A new epoch (a restored backup) or a new record of the same one (following the server's version).
+    if (!previous || previous.info.binding.epoch !== snapshot.binding.epoch || previous.info.journal !== snapshot.journal) {
       previous?.destroy();
       const created = new RendererDocumentSession(snapshot, bridge, commitView);
       created.setActive(activeFileId === snapshot.binding.localFileId);

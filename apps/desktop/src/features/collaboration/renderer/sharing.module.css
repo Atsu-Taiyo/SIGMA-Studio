@@ -510,6 +510,10 @@
   line-height: 1.5;
   color: var(--text);
 }
+/* サーバーの返答 (コードとスキーマのパス) は空白なしで長いので、どこでも折り返す。 */
+.refusalReply {
+  overflow-wrap: anywhere;
+}
 .recoveryList {
   display: flex;
   flex-direction: column;

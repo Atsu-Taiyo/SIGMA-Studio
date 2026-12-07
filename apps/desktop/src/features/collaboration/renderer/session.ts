@@ -163,6 +163,7 @@ export class RendererDocumentSession implements DocumentSession {
         operationId,
         kind,
         info.binding.epoch,
+        info.journal,
       ));
     });
   }
