@@ -189,7 +189,8 @@
 .legend i {
   width: 8px;
   height: 8px;
-  border-radius: calc(var(--radius-inner) / 2);
+  /* eslint-disable-next-line design-system/radius-token -- 帯グラフの区分を表す四角い凡例。8pxの印に --radius-inner (4px) を付けると円になり、四角に見えなくなる */
+  border-radius: 2px;
 }
 
 .legend strong {

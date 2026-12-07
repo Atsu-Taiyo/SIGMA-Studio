@@ -1,5 +1,6 @@
 import css from "@eslint/css";
 import { ESLint, RuleTester } from "eslint";
+import nextTypescript from "eslint-config-next/typescript";
 import { fileURLToPath } from "node:url";
 
 import designSystem from "./design-system.mjs";
@@ -10,6 +11,11 @@ const { rules } = designSystem;
 const cssTester = new RuleTester({ plugins: { css }, language: "css/css" });
 const jsxTester = new RuleTester({
   languageOptions: { ecmaVersion: "latest", sourceType: "module", parserOptions: { ecmaFeatures: { jsx: true } } },
+});
+// TSX の書き方 (`as`・`satisfies`) を読むテスト。パーサーはアプリの lint と同じ typescript-eslint を使う。
+const tsParser = nextTypescript.find((config) => config.languageOptions?.parser).languageOptions.parser;
+const tsxTester = new RuleTester({
+  languageOptions: { parser: tsParser, ecmaVersion: "latest", sourceType: "module", parserOptions: { ecmaFeatures: { jsx: true } } },
 });
 
 // explained-exception の検査は、止める対象の規則が実在する設定で走らせる。
@@ -36,6 +42,11 @@ describe("design-system/color-token", () => {
       // 色名は色を取るプロパティでだけ色として扱う。
       "a { animation-name: tomato; }",
       { code: ":root { --surface: #fafafa; }", options: [{ allowRootTokens: true }] },
+      // 強制カラーモードの例外は @media の条件を読んで決める。大文字や入れ子の条件でも、必ず forced-colors: active なら例外。
+      "@media (FORCED-COLORS: ACTIVE) { a { color: white; } }",
+      "@media screen and (forced-colors) and (min-width: 1px) { a { color: white; } }",
+      "@media (forced-colors: active) and ((hover) or (not (pointer: fine))) { a { color: white; } }",
+      "@media (forced-colors: active), print and (forced-colors: active) { a { color: white; } }",
     ],
     invalid: [
       { code: "a { color: #111; }", errors: [value] },
@@ -48,6 +59,20 @@ describe("design-system/color-token", () => {
       // :root でもトークンの置き場所 (controls.css / palette.css) の外では止める。
       { code: ":root { --surface: #fafafa; }", errors: [value] },
       { code: ".x { --surface: #fafafa; }", options: [{ allowRootTokens: true }], errors: [value] },
+      { code: ":root { .x { --surface: #fafafa; } }", options: [{ allowRootTokens: true }], errors: [value] },
+      // 条件の原文に forced-colors という文字があるだけでは例外にしない。
+      { code: "@media (forced-colors: none) { a { color: white; } }", errors: [value] },
+      { code: "@media not all and (forced-colors: active) { a { color: white; } }", errors: [value] },
+      { code: "@media (not (forced-colors: active)) { a { color: white; } }", errors: [value] },
+      { code: "@media (min-width: 1px) /* forced-colors: active */ { a { color: white; } }", errors: [value] },
+      { code: "@media (forced-colors: active) or (hover: hover) { a { color: white; } }", errors: [value] },
+      { code: "@media (forced-colors: active), print { a { color: white; } }", errors: [value] },
+      { code: "@media (forced-colors-x: active) { a { color: white; } }", errors: [value] },
+      // ブラウザはエスケープを解いて読む (`col\or` は color、`\72 ed` は red、`rg\62 ()` は rgb())。
+      { code: "a { col\\or: \\72 ed; }", errors: [value] },
+      { code: "a { color: rg\\62 (0 0 0); }", errors: [value] },
+      { code: ".x { --ink: \\72 ed; }", errors: [value] },
+      { code: "a { color: var(--ink, var(--ink-2, \\72 ed)); }", errors: [value] },
     ],
   });
 
@@ -60,6 +85,19 @@ describe("design-system/color-token", () => {
     invalid: [
       { code: "<div style={{ color: '#2563eb' }} />", errors: [value] },
       { code: "<div style={{ backgroundColor: 'white' }} />", errors: [value] },
+      // CSS と同じく、色を取るプロパティでなくても 16進や rgb() は色として止める。
+      { code: "<div style={{ textEmphasis: 'dot #f00' }} />", errors: [value] },
+      { code: "<div style={{ ['color']: '#2563eb' }} />", errors: [value] },
+      { code: "<div style={{ color: 'var(--accent, rgb(0 0 0))' }} />", errors: [value] },
+    ],
+  });
+
+  tsxTester.run("inline style in TSX", rules["color-token"], {
+    valid: ["<div style={{ color: 'var(--text-secondary)' } as CSSProperties} />"],
+    invalid: [
+      { code: "<div style={{ color: '#2563eb' } as CSSProperties} />", errors: [value] },
+      { code: "<div style={{ '--chip-ink': '#2563eb' } satisfies CSSProperties} />", errors: [value] },
+      { code: "<div style={{ color: '#2563eb' as const }} />", errors: [value] },
     ],
   });
 });
@@ -81,6 +119,11 @@ describe("design-system/spacing-token", () => {
       { code: "a { margin-top: -6px; }", errors: [value] },
       { code: "a { padding-inline: 0.5em; }", errors: [value] },
       { code: "a { padding: calc(var(--space-md) + 4px); }", errors: [value] },
+      // var() の代替値も、トークンが無いときに出る直書きの値として同じ検査にかける。
+      { code: "a { padding: var(--space-panel, 13px); }", errors: [value] },
+      { code: "a { gap: var(--space-a, var(--space-b, 6px)); }", errors: [value] },
+      { code: "a { margin: calc(var(--space-md, 0.5em) * -1); }", errors: [value] },
+      { code: "a { paddin\\g: 13px; }", errors: [value] },
     ],
   });
 
@@ -89,6 +132,8 @@ describe("design-system/spacing-token", () => {
     invalid: [
       { code: "<div style={{ gap: 6 }} />", errors: [value] },
       { code: "<div style={{ paddingLeft: '10px' }} />", errors: [value] },
+      { code: "<div style={{ padding: 'var(--space-panel, 13px)' }} />", errors: [value] },
+      { code: "<div style={{ ['margin']: 13 }} />", errors: [value] },
     ],
   });
 });
@@ -100,6 +145,7 @@ describe("design-system/radius-token", () => {
       "a { border-radius: 0; }",
       "a { border-radius: inherit; }",
       "a { border-radius: calc(var(--radius-control) - 2px); }",
+      "a { border-radius: calc(var(--radius-control) - var(--space-xs)); }",
       "a { border-top-left-radius: var(--radius-tool-sm); }",
     ],
     invalid: [
@@ -107,12 +153,25 @@ describe("design-system/radius-token", () => {
       { code: "a { border-radius: 50%; }", errors: [value] },
       { code: "a { border-radius: 6px 6px 0 0; }", errors: [value] },
       { code: "a { border-end-end-radius: 4px; }", errors: [value] },
+      { code: "a { border-radius: var(--radius-panel, 13px); }", errors: [value] },
+      { code: "a { border-radius: calc(var(--radius-control, 13px) - 2px); }", errors: [value] },
+      { code: "a { -webkit-border-radius: 6px; }", errors: [value] },
+      // 関数にトークンが1つあっても、その先の数は同じように見る。許すのは calc でトークンを 2px までずらす形だけ。
+      { code: "a { border-radius: var(--radius-missing, max(var(--radius-control), 48px)); }", errors: [value] },
+      { code: "a { border-radius: max(var(--radius-control), 48px); }", errors: [value] },
+      { code: "a { border-radius: calc(var(--radius-control) - 6px); }", errors: [value] },
+      { code: "a { border-radius: calc(var(--radius-control) * 2); }", errors: [value] },
     ],
   });
 
   jsxTester.run("inline style", rules["radius-token"], {
     valid: ["<div style={{ borderRadius: 'var(--radius-round)' }} />", "<div style={{ borderRadius: 0 }} />"],
-    invalid: [{ code: "<div style={{ borderRadius: '14px' }} />", errors: [value] }],
+    invalid: [
+      { code: "<div style={{ borderRadius: '14px' }} />", errors: [value] },
+      { code: "<div style={{ borderRadius: 'var(--radius-panel, 13px)' }} />", errors: [value] },
+      { code: "<div style={{ borderRadius: 'var(--radius-control) 13px' }} />", errors: [value] },
+      { code: "<div style={{ borderRadius: 'var(--radius-missing, max(var(--radius-control), 48px))' }} />", errors: [value] },
+    ],
   });
 });
 
@@ -124,6 +183,12 @@ describe("design-system/font-size-scale", () => {
       "a { font-size: var(--editor-body-font-size); }",
       "a { font-size: inherit; }",
       "a { font-size: 1em; }",
+      "a { font-size: var(--font-ui, 13px); }",
+      "a { font: 500 11px/16px var(--font-ui, system-ui, sans-serif); }",
+      "a { font: 12px var(--app-ui-font-family); }",
+      "a { font: oblique 10deg 13px system-ui; }",
+      "a { font: inherit; }",
+      "a { font: caption; }",
       { code: "a { font-size: 15px; }", options: [{ scale: [15] }] },
     ],
     invalid: [
@@ -132,14 +197,23 @@ describe("design-system/font-size-scale", () => {
       { code: "a { font-size: 0.85em; }", errors: [value] },
       { code: "a { font-size: 10pt; }", errors: [value] },
       { code: "a { font-size: small; }", errors: [value] },
+      { code: "a { font-size: var(--font-panel, 15px); }", errors: [value] },
+      { code: "a { font-size: var(--font-a, var(--font-b, 0.9em)); }", errors: [value] },
+      // font の一括指定の中の大きさも同じ段階で見る。
+      { code: "a { font: 15px system-ui; }", errors: [value] },
+      { code: "a { font: italic bold 15px/1.4 system-ui; }", errors: [value] },
+      { code: "a { font: normal 0.75em/1 sans-serif; }", errors: [value] },
+      { code: "a { font: var(--font-panel, 15px system-ui); }", errors: [value] },
     ],
   });
 
   jsxTester.run("inline style", rules["font-size-scale"], {
-    valid: ["<div style={{ fontSize: 13 }} />", "<div style={{ fontSize: '11px' }} />", "<div style={{ fontSize: size }} />"],
+    valid: ["<div style={{ fontSize: 13 }} />", "<div style={{ fontSize: '11px' }} />", "<div style={{ fontSize: size }} />", "<div style={{ font: '13px/1.5 system-ui' }} />"],
     invalid: [
       { code: "<div style={{ fontSize: 15 }} />", errors: [value] },
       { code: "<div style={{ fontSize: '0.9em' }} />", errors: [value] },
+      { code: "<div style={{ fontSize: 'var(--font-panel, 15px)' }} />", errors: [value] },
+      { code: "<div style={{ font: '15px system-ui' }} />", errors: [value] },
     ],
   });
 });
@@ -151,27 +225,49 @@ describe("design-system/shadow-token", () => {
       "a { box-shadow: var(--shadow-floating); }",
       "a { box-shadow: var(--shadow-focus-ring); }",
       "a { box-shadow: var(--shadow-floating), var(--shadow-focus-ring); }",
+      "a { box-shadow: var(--shadow-floating, none); }",
     ],
     invalid: [
       { code: "a { box-shadow: 0 1px 2px rgb(17 17 17 / 6%); }", errors: [value] },
       { code: "a { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent); }", errors: [value] },
       { code: "a { box-shadow: var(--panel-shadow); }", errors: [value] },
+      { code: "a { box-shadow: var(--shadow-floating, 0 1px 2px black); }", errors: [value] },
+      { code: "a { -webkit-box-shadow: 0 1px 2px black; }", errors: [value] },
+    ],
+  });
+
+  jsxTester.run("inline style", rules["shadow-token"], {
+    valid: ["<div style={{ boxShadow: 'var(--shadow-floating)' }} />", "<div style={{ boxShadow: shadow }} />"],
+    invalid: [
+      { code: "<div style={{ boxShadow: '0 1px 2px black' }} />", errors: [value] },
+      { code: "<div style={{ boxShadow: 'var(--shadow-floating, 0 1px 2px black)' }} />", errors: [value] },
     ],
   });
 });
 
 describe("design-system/z-index-token", () => {
   cssTester.run("css", rules["z-index-token"], {
-    valid: ["a { z-index: 2; }", "a { z-index: -1; }", "a { z-index: var(--z-modal); }", "a { z-index: auto; }"],
+    valid: ["a { z-index: 2; }", "a { z-index: -1; }", "a { z-index: var(--z-modal); }", "a { z-index: auto; }", "a { z-index: calc(var(--z-modal) + 1); }", "a { z-index: calc(var(--z-modal) - 1); }"],
     invalid: [
       { code: "a { z-index: 140; }", errors: [value] },
       { code: "a { z-index: 11; }", errors: [value] },
+      { code: "a { z-index: var(--z-modal, 5000); }", errors: [value] },
+      { code: "a { z-index: calc(5000); }", errors: [value] },
+      // 関数にトークンが1つあっても、その先の数は同じように見る。許すのは calc で層を 0〜10 ずらす形だけ。
+      { code: "a { z-index: var(--z-missing, max(var(--z-local), 10000)); }", errors: [value] },
+      { code: "a { z-index: max(var(--z-local), 10000); }", errors: [value] },
+      { code: "a { z-index: calc(var(--z-modal) + 100); }", errors: [value] },
+      { code: "a { z-index: calc(var(--z-modal) * 2); }", errors: [value] },
     ],
   });
 
   jsxTester.run("inline style", rules["z-index-token"], {
     valid: ["<div style={{ zIndex: 1 }} />", "<div style={{ zIndex: layer }} />"],
-    invalid: [{ code: "<div style={{ position: 'fixed', zIndex: 190 }} />", errors: [value] }],
+    invalid: [
+      { code: "<div style={{ position: 'fixed', zIndex: 190 }} />", errors: [value] },
+      { code: "<div style={{ zIndex: 'var(--z-modal, 5000)' }} />", errors: [value] },
+      { code: "<div style={{ zIndex: 'var(--z-missing, max(var(--z-local), 10000))' }} />", errors: [value] },
+    ],
   });
 });
 
@@ -182,6 +278,8 @@ describe("design-system/no-os-picker", () => {
       { code: "<select><option /></select>", errors: [component] },
       { code: "<input type='color' />", errors: [component] },
       { code: "<input type={'date'} />", errors: [component] },
+      // type は大文字小文字を区別しない。
+      { code: "<input type='COLOR' />", errors: [component] },
     ],
   });
 });
@@ -199,6 +297,7 @@ describe("design-system/use-modal-frame", () => {
       { code: "<div aria-modal />", errors: [component] },
       { code: "<div role='alertdialog' />", errors: [component] },
       { code: "<dialog open />", errors: [component] },
+      { code: "<div role='AlertDialog' />", errors: [component] },
     ],
   });
 });
@@ -209,6 +308,9 @@ describe("design-system/use-menu", () => {
     invalid: [
       { code: "<div role='menu' />", errors: [component] },
       { code: "<ToolbarPopover role='menu' />", errors: [component] },
+      // role は空白区切りの語で、大文字小文字を区別しない。
+      { code: "<div role=' menu ' />", errors: [component] },
+      { code: "<div role='MENU' />", errors: [component] },
     ],
   });
 });
@@ -232,8 +334,14 @@ describe("design-system/use-icon-button", () => {
       "import { X } from 'lucide-react'; <button><X />{label}</button>",
       // lucide のアイコンでなければ判断しない (図形の見本など)。
       "<button><Swatch /></button>",
+      "import { Bold } from 'lucide-react'; <button className={joinClassNames('icon-button', active && 'active')}><Bold /></button>",
+      "import { Bold } from 'lucide-react'; <button className={active ? 'icon-button active' : 'icon-button'}><Bold /></button>",
     ],
     invalid: [
+      // .icon-button が条件しだいで付かない、または式とつながって別のクラス名になるなら、ツールボタンとして扱わない。
+      { code: "import { X } from 'lucide-react'; <button className={active ? 'icon-button' : 'plain'}><X /></button>", errors: [component] },
+      { code: "import { X } from 'lucide-react'; <button className={active && 'icon-button'}><X /></button>", errors: [component] },
+      { code: "import { X } from 'lucide-react'; <button className={`${prefix}icon-button`}><X /></button>", errors: [component] },
       { code: "import { X } from 'lucide-react'; <button aria-label='close'><X size={14} /></button>", errors: [component] },
       { code: "import * as Icons from 'lucide-react'; <button>\n  <Icons.Trash2 />\n</button>", errors: [component] },
     ],
@@ -243,7 +351,10 @@ describe("design-system/use-icon-button", () => {
 describe("design-system/use-search-field", () => {
   jsxTester.run("jsx", rules["use-search-field"], {
     valid: ["<SearchField value={q} />", "<input type='text' />"],
-    invalid: [{ code: "<input type='search' />", errors: [component] }],
+    invalid: [
+      { code: "<input type='search' />", errors: [component] },
+      { code: "<input type='Search' />", errors: [component] },
+    ],
   });
 });
 
@@ -252,8 +363,28 @@ describe("design-system/explained-exception", () => {
     valid: [
       "/* eslint-disable-next-line design-system/color-token -- 色相の帯は色そのものを見せる */\na { color: red; }",
       "/* eslint-disable-next-line css/no-empty-blocks */\na {}",
+      // 参照や数字があっても、理由の言葉が残れば通す。
+      "/* eslint-disable-next-line design-system/color-token -- 印刷される見出しの色 (#333) は紙面の黒に合わせる */\na { color: red; }",
+      "/* eslint-disable-next-line design-system/color-token -- see DESIGN.md > Colors > Exceptions */\na { color: red; }",
+      // 理由の文の良し悪しは機械では判定しない。先送りの言い回しは、CI が出す新しい例外の一覧を見てレビューで止める。
+      "/* eslint-disable-next-line design-system/color-token -- 後ほど対応します (#123) */\na { color: red; }",
+      "/* eslint-disable-next-line design-system/color-token -- need to fix eventually (#123) */\na { color: red; }",
     ],
     invalid: [
+      // 理由から URL・チケット番号・規則名・数字・記号を取り除いて、仮の言葉しか残らなければ落とす。
+      ...[
+        "TODO (#123)",
+        "TODO #123",
+        "FIXME: https://github.com/example/app/issues/1",
+        "あとで直す（#12）",
+        "後で修正します ABC-123",
+        "ｔｏｄｏ",
+        "todo: design-system/color-token",
+        "WIP example/app#571",
+      ].map((reason) => ({
+        code: `/* eslint-disable-next-line design-system/color-token -- ${reason} */\na { color: red; }`,
+        errors: [{ messageId: "placeholder" }],
+      })),
       { code: "/* eslint-disable-next-line design-system/color-token */\na { color: red; }", errors: [{ messageId: "reason" }] },
       { code: "/* eslint-disable design-system/color-token -- いろいろ */\na { color: red; }", errors: [{ messageId: "scope" }] },
       { code: "/* eslint design-system/color-token: off */\na { color: red; }", errors: [{ messageId: "config" }] },
@@ -276,10 +407,11 @@ describe("design-system/explained-exception", () => {
         errors: [{ messageId: "self" }, { messageId: "scope" }],
       },
       {
-        code: "// eslint-disable-next-line design-system/explained-exception -- 理由\n<div role='menu' />",
+        code: "// eslint-disable-next-line design-system/explained-exception -- 右クリックの位置に出す\n<div role='menu' />",
         errors: [{ messageId: "self" }],
       },
       { code: "/* eslint design-system/use-menu: 0 */\n<div role='menu' />", errors: [{ messageId: "config" }] },
+      { code: "// eslint-disable-next-line design-system/use-menu -- TODO (#123)\n<div role='menu' />", errors: [{ messageId: "placeholder" }] },
     ],
   });
 });
@@ -362,6 +494,12 @@ describe("comments that stop the design checks", () => {
       name: "an exception whose reason is only a placeholder",
       file: oneOnOneLine,
       comment: "/* eslint-disable-next-line design-system/color-token -- FIXME: あとで直す */",
+      expected: ["仮の言葉"],
+    },
+    {
+      name: "an exception whose placeholder reason carries a ticket number",
+      file: oneOnOneLine,
+      comment: "/* eslint-disable-next-line design-system/color-token -- TODO (#123) */",
       expected: ["仮の言葉"],
     },
   ];
