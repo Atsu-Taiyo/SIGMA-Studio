@@ -13,6 +13,14 @@ import { isObject, type ObjectValue, type Value } from "./value";
  * renamed together with the figure's own references to it. Two blocks or figures with one id are
  * left alone: nothing here knows which of them the rest of the document means.
  *
+ * Looking at this document is not enough for the parts of a figure. Another device may be adding the
+ * same template at the same time, and the two writes of `solid_revolution` meet only after both are
+ * made: the shared document keeps one of them and the other figure loses its parts (MISS R32). So a
+ * part the change adds is written under its figure's id (`<figure>_solid_revolution`) unless its id
+ * was minted on this device (`createId`'s random part) or is already under the figure's id. A figure's
+ * id is minted, so its parts are then distinct on every device without seeing the others.
+ * `onlyRepeated` keeps that for writes that start a shared document from content it already has.
+ *
  * Returns `after` itself when there is nothing to rename, which is every ordinary edit.
  */
 export function separateInsertedIds(
@@ -20,13 +28,18 @@ export function separateInsertedIds(
   after: ObjectValue,
   isDeleted: (id: string) => boolean,
   beforeIds: ReadonlyMap<string, ObjectValue>,
+  { onlyRepeated = false }: { onlyRepeated?: boolean } = {},
 ): ObjectValue {
+  /** An id another device could write too: added by this change, and neither minted nor the figure's. */
+  const isShared = (id: string, shapeId: string) =>
+    !onlyRepeated && !beforeIds.has(id) && !id.startsWith(`${shapeId}_`) && !MINTED.test(id);
   const count = new Map<string, number>();
   let needed = false;
-  walk(after, (_, id) => {
+  walk(after, (object, id) => {
     const seen = count.get(id) ?? 0;
     count.set(id, seen + 1);
     needed ||= seen > 0 || (!beforeIds.has(id) && isDeleted(id));
+    if (!needed && isObject(object.props)) walk(object.props, (_, inner) => { needed ||= isShared(inner, id); });
   });
   if (!needed) return after;
 
@@ -55,7 +68,7 @@ export function separateInsertedIds(
     walk(props, (_, id) => { if (!previousIds.get(shapeId)?.has(id)) ids.add(id); });
     const renamed = new Map<string, string>();
     for (const id of ids) {
-      if (!used.has(id) && (beforeIds.has(id) || !isDeleted(id))) {
+      if (!isShared(id, shapeId) && !used.has(id) && (beforeIds.has(id) || !isDeleted(id))) {
         used.add(id);
         continue;
       }
@@ -78,6 +91,9 @@ export function separateInsertedIds(
   reassignDeletedEntityIds(before, next, next, { isDeleted, createId: (_, id) => `${id}_${crypto.randomUUID()}` });
   return next;
 }
+
+/** The random part of `createId` and `crypto.randomUUID`: no other device makes the same one. */
+const MINTED = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 function walk(value: Value, visit: (object: ObjectValue, id: string) => void): void {
   if (Array.isArray(value)) value.forEach((child) => walk(child, visit));
