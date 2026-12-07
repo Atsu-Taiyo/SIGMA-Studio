@@ -145,6 +145,7 @@ describe("design-system/radius-token", () => {
       "a { border-radius: 0; }",
       "a { border-radius: inherit; }",
       "a { border-radius: calc(var(--radius-control) - 2px); }",
+      "a { border-radius: calc(var(--radius-control) - var(--space-xs)); }",
       "a { border-top-left-radius: var(--radius-tool-sm); }",
     ],
     invalid: [
@@ -155,6 +156,11 @@ describe("design-system/radius-token", () => {
       { code: "a { border-radius: var(--radius-panel, 13px); }", errors: [value] },
       { code: "a { border-radius: calc(var(--radius-control, 13px) - 2px); }", errors: [value] },
       { code: "a { -webkit-border-radius: 6px; }", errors: [value] },
+      // 関数にトークンが1つあっても、その先の数は同じように見る。許すのは calc でトークンを 2px までずらす形だけ。
+      { code: "a { border-radius: var(--radius-missing, max(var(--radius-control), 48px)); }", errors: [value] },
+      { code: "a { border-radius: max(var(--radius-control), 48px); }", errors: [value] },
+      { code: "a { border-radius: calc(var(--radius-control) - 6px); }", errors: [value] },
+      { code: "a { border-radius: calc(var(--radius-control) * 2); }", errors: [value] },
     ],
   });
 
@@ -164,6 +170,7 @@ describe("design-system/radius-token", () => {
       { code: "<div style={{ borderRadius: '14px' }} />", errors: [value] },
       { code: "<div style={{ borderRadius: 'var(--radius-panel, 13px)' }} />", errors: [value] },
       { code: "<div style={{ borderRadius: 'var(--radius-control) 13px' }} />", errors: [value] },
+      { code: "<div style={{ borderRadius: 'var(--radius-missing, max(var(--radius-control), 48px))' }} />", errors: [value] },
     ],
   });
 });
@@ -177,6 +184,11 @@ describe("design-system/font-size-scale", () => {
       "a { font-size: inherit; }",
       "a { font-size: 1em; }",
       "a { font-size: var(--font-ui, 13px); }",
+      "a { font: 500 11px/16px var(--font-ui, system-ui, sans-serif); }",
+      "a { font: 12px var(--app-ui-font-family); }",
+      "a { font: oblique 10deg 13px system-ui; }",
+      "a { font: inherit; }",
+      "a { font: caption; }",
       { code: "a { font-size: 15px; }", options: [{ scale: [15] }] },
     ],
     invalid: [
@@ -187,15 +199,21 @@ describe("design-system/font-size-scale", () => {
       { code: "a { font-size: small; }", errors: [value] },
       { code: "a { font-size: var(--font-panel, 15px); }", errors: [value] },
       { code: "a { font-size: var(--font-a, var(--font-b, 0.9em)); }", errors: [value] },
+      // font の一括指定の中の大きさも同じ段階で見る。
+      { code: "a { font: 15px system-ui; }", errors: [value] },
+      { code: "a { font: italic bold 15px/1.4 system-ui; }", errors: [value] },
+      { code: "a { font: normal 0.75em/1 sans-serif; }", errors: [value] },
+      { code: "a { font: var(--font-panel, 15px system-ui); }", errors: [value] },
     ],
   });
 
   jsxTester.run("inline style", rules["font-size-scale"], {
-    valid: ["<div style={{ fontSize: 13 }} />", "<div style={{ fontSize: '11px' }} />", "<div style={{ fontSize: size }} />"],
+    valid: ["<div style={{ fontSize: 13 }} />", "<div style={{ fontSize: '11px' }} />", "<div style={{ fontSize: size }} />", "<div style={{ font: '13px/1.5 system-ui' }} />"],
     invalid: [
       { code: "<div style={{ fontSize: 15 }} />", errors: [value] },
       { code: "<div style={{ fontSize: '0.9em' }} />", errors: [value] },
       { code: "<div style={{ fontSize: 'var(--font-panel, 15px)' }} />", errors: [value] },
+      { code: "<div style={{ font: '15px system-ui' }} />", errors: [value] },
     ],
   });
 });
@@ -229,12 +247,17 @@ describe("design-system/shadow-token", () => {
 
 describe("design-system/z-index-token", () => {
   cssTester.run("css", rules["z-index-token"], {
-    valid: ["a { z-index: 2; }", "a { z-index: -1; }", "a { z-index: var(--z-modal); }", "a { z-index: auto; }", "a { z-index: calc(var(--z-modal) + 1); }"],
+    valid: ["a { z-index: 2; }", "a { z-index: -1; }", "a { z-index: var(--z-modal); }", "a { z-index: auto; }", "a { z-index: calc(var(--z-modal) + 1); }", "a { z-index: calc(var(--z-modal) - 1); }"],
     invalid: [
       { code: "a { z-index: 140; }", errors: [value] },
       { code: "a { z-index: 11; }", errors: [value] },
       { code: "a { z-index: var(--z-modal, 5000); }", errors: [value] },
       { code: "a { z-index: calc(5000); }", errors: [value] },
+      // 関数にトークンが1つあっても、その先の数は同じように見る。許すのは calc で層を 0〜10 ずらす形だけ。
+      { code: "a { z-index: var(--z-missing, max(var(--z-local), 10000)); }", errors: [value] },
+      { code: "a { z-index: max(var(--z-local), 10000); }", errors: [value] },
+      { code: "a { z-index: calc(var(--z-modal) + 100); }", errors: [value] },
+      { code: "a { z-index: calc(var(--z-modal) * 2); }", errors: [value] },
     ],
   });
 
@@ -243,6 +266,7 @@ describe("design-system/z-index-token", () => {
     invalid: [
       { code: "<div style={{ position: 'fixed', zIndex: 190 }} />", errors: [value] },
       { code: "<div style={{ zIndex: 'var(--z-modal, 5000)' }} />", errors: [value] },
+      { code: "<div style={{ zIndex: 'var(--z-missing, max(var(--z-local), 10000))' }} />", errors: [value] },
     ],
   });
 });
@@ -342,6 +366,9 @@ describe("design-system/explained-exception", () => {
       // 参照や数字があっても、理由の言葉が残れば通す。
       "/* eslint-disable-next-line design-system/color-token -- 印刷される見出しの色 (#333) は紙面の黒に合わせる */\na { color: red; }",
       "/* eslint-disable-next-line design-system/color-token -- see DESIGN.md > Colors > Exceptions */\na { color: red; }",
+      // 理由の文の良し悪しは機械では判定しない。先送りの言い回しは、CI が出す新しい例外の一覧を見てレビューで止める。
+      "/* eslint-disable-next-line design-system/color-token -- 後ほど対応します (#123) */\na { color: red; }",
+      "/* eslint-disable-next-line design-system/color-token -- need to fix eventually (#123) */\na { color: red; }",
     ],
     invalid: [
       // 理由から URL・チケット番号・規則名・数字・記号を取り除いて、仮の言葉しか残らなければ落とす。
@@ -349,15 +376,9 @@ describe("design-system/explained-exception", () => {
         "TODO (#123)",
         "TODO #123",
         "FIXME: https://github.com/example/app/issues/1",
-        "see github.com/example/app/pull/3",
         "あとで直す（#12）",
         "後で修正します ABC-123",
-        "暫定対応 / see #45",
-        "一時的な対応",
-        "見直す",
         "ｔｏｄｏ",
-        "To-Do",
-        "T O D O",
         "todo: design-system/color-token",
         "WIP example/app#571",
       ].map((reason) => ({

@@ -1,14 +1,16 @@
 // デザインの決まり (DESIGN.md) の検査で、すでにある違反を記録した apps/desktop/eslint-suppressions.json を扱う。
 //
-//   node scripts/design-baseline.mjs check --base <ref>   記録が base より増えていないかを確かめる (CI)
+//   node scripts/design-baseline.mjs check --base <ref>   記録が base より増えていないかを確かめ、新しく足した例外を一覧にする (CI)
 //   node scripts/design-baseline.mjs inventory            画面ごとの違反の一覧を Markdown で出す
 //
 // ESLint の bulk suppressions は、記録より違反が増えたファイルだけを落とし、直して減ったのに記録が残ると落ちる。
 // ただし `eslint --suppress-all` を打てば、新しい違反も記録に足せてしまう。ここではその足し算を止める。
 // また記録は件数だけなので、古い違反を1件直して別の違反を1件足しても lint は通る。check は変えたファイルの違反を
 // 記録を当てる前の診断で1件ずつ base と比べ、足した違反と書き換えた違反も止める。
+// 例外 (`eslint-disable-next-line design-system/… -- 理由`) は、理由の文の良し悪しを機械では判定しない。check は base から足した
+// 例外をファイル・行・規則・理由の一覧にしてログとジョブのまとめ (GITHUB_STEP_SUMMARY) に出し、理由は PR のレビューで人が読む。
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -138,6 +140,71 @@ export async function findAddedViolations({ changes, lint }) {
     }
   }
   return added;
+}
+
+// ---------------------------------------------------------------------------
+// Exceptions added in the change
+// ---------------------------------------------------------------------------
+
+/**
+ * 変えたファイルにある design-system の例外のうち、base から足したものと書き換えたものを返す。
+ * 例外のコメントの行 (複数行のコメントはそのどれか) が、足した行か書き換えた行なら新しい例外とみなす。
+ *
+ * @param {object} options
+ * @param {Array<{file: string, baseText?: string, headText: string}>} options.changes
+ * @param {(text: string, file: string) => Promise<Array<{line: number, endLine: number, rules: string[], reason: string}>>} options.listExceptions
+ * @returns {Promise<Array<{file: string, line: number, rules: string[], reason: string}>>}
+ */
+export async function findAddedExceptions({ changes, listExceptions }) {
+  const added = [];
+  for (const { file, baseText, headText } of changes) {
+    const exceptions = await listExceptions(headText, file);
+    if (exceptions.length === 0) continue;
+    const toBase = baseText === undefined ? () => undefined : lineMapping(baseText, headText);
+    for (const { line, endLine, rules, reason } of exceptions) {
+      let unchanged = true;
+      for (let current = line; unchanged && current <= endLine; current += 1) unchanged = toBase(current) !== undefined;
+      if (!unchanged) added.push({ file, line, rules, reason });
+    }
+  }
+  return added;
+}
+
+/**
+ * 新しく足した例外の一覧を Markdown にする (ジョブのまとめに出す)。
+ * @param {Array<{file: string, line: number, rules: string[], reason: string}>} exceptions
+ * @param {string} baseRef
+ */
+export function addedExceptionsMarkdown(exceptions, baseRef) {
+  const heading = "### この変更で足したデザインの例外";
+  if (exceptions.length === 0) return `${heading}\n\n${baseRef} から足した例外はありません。\n`;
+  const cell = (value) => value.replace(/\r?\n/g, " ").replace(/\|/g, "\\|");
+  return [
+    `${heading} (${exceptions.length} 件)`,
+    "",
+    "理由が例外にあたるかは PR のレビューで確かめる (DESIGN.md > Checks > 例外)。",
+    "",
+    "| ファイル | 行 | 規則 | 理由 |",
+    "| --- | --- | --- | --- |",
+    ...exceptions.map(({ file, line, rules, reason }) => `| ${cell(`${DESKTOP}/${file}`)} | ${line} | ${rules.map(cell).join(", ")} | ${cell(reason) || "(理由なし)"} |`),
+    "",
+  ].join("\n");
+}
+
+/**
+ * 新しく足した例外の一覧を、ログとジョブのまとめ (GITHUB_STEP_SUMMARY があるとき) に出す。失敗にはしない。
+ * @param {Array<{file: string, line: number, rules: string[], reason: string}>} exceptions
+ * @param {string} baseRef
+ * @param {{log?: (line: string) => void, summaryPath?: string}} [options]
+ */
+export function reportAddedExceptions(exceptions, baseRef, { log = console.log, summaryPath = process.env.GITHUB_STEP_SUMMARY } = {}) {
+  if (exceptions.length === 0) {
+    log(`${baseRef} から足したデザインの例外はありません。`);
+  } else {
+    log(`${baseRef} から足したデザインの例外 (${exceptions.length} 件。理由は PR のレビューで確かめる):`);
+    for (const { file, line, rules, reason } of exceptions) log(`  ${DESKTOP}/${file}:${line}  ${rules.join(", ")}  -- ${reason || "(理由なし)"}`);
+  }
+  if (summaryPath) appendFileSync(summaryPath, `${addedExceptionsMarkdown(exceptions, baseRef)}\n`);
 }
 
 // ---------------------------------------------------------------------------
@@ -333,6 +400,45 @@ export async function desktopLint() {
 }
 
 /**
+ * apps/desktop の ESLint で、ファイルにある design-system の例外のコメントを読む関数。file は apps/desktop からの相対パス。
+ * コメントは ESLint と同じ読み方 (getDisableDirectives と規則名の parseListConfig) で探すので、lint が例外として扱うものと食い違わない。
+ * 検査の対象外のファイル (eslint.config.mjs の ignores) は空を返す。
+ */
+export async function desktopExceptions() {
+  const desktop = path.join(root, DESKTOP);
+  const ESLint = await desktopESLint();
+  const { directiveRuleIds } = await import(pathToFileURL(path.join(root, PLUGIN)).href);
+  let found = [];
+  const listExceptions = {
+    meta: { type: "suggestion", languages: ["js/js", "css/css"], schema: [] },
+    create(context) {
+      const { sourceCode } = context;
+      return {
+        [sourceCode.ast.type === "StyleSheet" ? "StyleSheet" : "Program"]() {
+          for (const directive of sourceCode.getDisableDirectives?.().directives ?? []) {
+            if (directive.type === "enable") continue;
+            const rules = directiveRuleIds(directive).filter((rule) => rule.startsWith(RULE_PREFIX));
+            if (rules.length === 0) continue;
+            const { start, end } = directive.node.loc;
+            found.push({ line: start.line, endLine: end.line, rules, reason: directive.justification?.trim() ?? "" });
+          }
+        },
+      };
+    },
+  };
+  const eslint = new ESLint({
+    cwd: desktop,
+    warnIgnored: false,
+    overrideConfig: [{ plugins: { "design-baseline": { rules: { "list-exceptions": listExceptions } } }, rules: { "design-baseline/list-exceptions": "warn" } }],
+  });
+  return async (text, file) => {
+    found = [];
+    await eslint.lintText(text, { filePath: path.join(desktop, file) });
+    return found;
+  };
+}
+
+/**
  * base からの名前の変更 (head のパス → base のパス)。どちらも apps/desktop からの相対パス。
  * @param {string} ref
  * @param {{cwd?: string}} [options] リポジトリのルート
@@ -352,7 +458,10 @@ async function check(baseRef) {
   const baseRules = await rulesAtRef(baseRef);
   const newRules = new Set([...currentRules].filter((rule) => !baseRules.has(rule)));
   const { increases, foreign } = compareBaselines({ base, head, renames: renamesSince(baseRef), newRules });
-  const added = await findAddedViolations({ changes: changesSince(baseRef), lint: await desktopLint() });
+  const changes = changesSince(baseRef);
+  const added = await findAddedViolations({ changes, lint: await desktopLint() });
+  // 新しく足した例外は落とさずに一覧にする。理由が例外にあたるかは PR のレビューで人が読む。
+  reportAddedExceptions(await findAddedExceptions({ changes, listExceptions: await desktopExceptions() }), baseRef);
 
   if (newRules.size > 0) console.log(`この変更で足した規則 (記録が増えてよい): ${[...newRules].join(", ")}`);
   let failed = false;
