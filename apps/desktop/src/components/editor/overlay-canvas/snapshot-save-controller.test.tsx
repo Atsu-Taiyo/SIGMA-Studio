@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { MeasuredBlock } from "./anchor";
 import { createResolvedOverlayView } from "./view-cache";
-import type { PageOverlay } from "@/features/document";
+import { mergeOverlaySnapshot, type PageOverlay } from "@/features/document";
 import type { Editor } from "@tiptap/core";
 import { act, useCallback, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -172,6 +172,22 @@ describe("overlay derived session and single save boundary", () => {
     expect(h.changed).toHaveBeenCalledOnce();
     // The writer merges against what the layer last took in, so the shape it took in is not its edit.
     expect(h.changed.mock.calls[0][1]?.base?.shapes.map(item => item.id)).toEqual(["text", "other"]);
+    await act(async () => h.root.unmount());
+  });
+  it("moves what it did not change with the document while one shape is being edited, so its next write keeps another writer's extensions (MISS.md R33)", async () => {
+    const withExtensions = (enabled: boolean): PageOverlay => ({ overlaySnapshot: { version: 1, shapes: [shape], assets: {}, extensions: { "vendor.example": { enabled } } } });
+    const h = harness(); await h.render(withExtensions(true));
+    await act(async () => h.current().transitionMode({ type: "editText", shapeId: shape.id }));
+    // Another writer changes only the extensions while this layer edits the text box.
+    const external = withExtensions(false); await h.render(external);
+    await act(async () => vi.advanceTimersByTime(500)); expect(h.changed).not.toHaveBeenCalled();
+    await act(async () => h.current().updateShape({ id: shape.id, type: "text", x: 40 }, { commit: true }));
+    expect(h.changed).toHaveBeenCalledOnce();
+    const [written, options] = h.changed.mock.calls[0];
+    // What the writer puts in the document (`EditorShell.writeOverlay`): this layer's move, the other writer's value.
+    const merged = mergeOverlaySnapshot(options!.base!, written.overlaySnapshot!, external.overlaySnapshot!);
+    expect(merged.extensions).toEqual({ "vendor.example": { enabled: false } });
+    expect(merged.shapes[0].x).toBe(40);
     await act(async () => h.root.unmount());
   });
   it("flushes a queued edit once on unmount and removes its flush event listener", async () => {

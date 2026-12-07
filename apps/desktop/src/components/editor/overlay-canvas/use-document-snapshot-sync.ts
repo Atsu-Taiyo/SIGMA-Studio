@@ -169,6 +169,10 @@ export function useDocumentSnapshotSync({
       return kept && (shape.id === editingShapeId || areStructurallyEqual(kept, shape)) ? kept : shape;
     });
     const nextAssets = areStructurallyEqual(merged.assets, assetsRef.current) ? assetsRef.current : merged.assets;
+    // The base is now the document's, so everything this layer did not change moves to the
+    // document's value with it, extensions too: a value left behind would be written next time as
+    // this layer's change, over the other writer's.
+    if (!areStructurallyEqual(merged.extensions, extensionsRef.current)) extensionsRef.current = merged.extensions;
     if (nextAssets === assetsRef.current && areStructurallyEqual(nextShapes, shapesRef.current)) {
       return;
     }
@@ -176,7 +180,6 @@ export function useDocumentSnapshotSync({
     suppressNextSaveRef.current = true;
     shapesRef.current = nextShapes;
     assetsRef.current = nextAssets;
-    extensionsRef.current = merged.extensions;
     const nextShapeIds = new Set(nextShapes.map((shape) => shape.id));
     selectedIdsRef.current = selectedIdsRef.current.filter((id) => nextShapeIds.has(id));
     setShapes(nextShapes);
@@ -221,11 +224,12 @@ export function useDocumentSnapshotSync({
     if (
       areStructurallyEqual(normalizeOverlayGroups(normalized.shapes), shapesRef.current)
       && areStructurallyEqual(normalized.assets, assetsRef.current)
+      && areStructurallyEqual(normalized.extensions, extensionsRef.current)
     ) {
       return;
     }
     applyExternalSnapshot(normalized);
-  }, [applyExternalSnapshot, assetsRef, lastEmittedSnapshotRef, modeRef, overlay.overlaySnapshot, pendingOverlayHistoryRef, reconciledDocumentSnapshotRef, saveTimeoutRef, shapesRef, takeInBesideEdit]);
+  }, [applyExternalSnapshot, assetsRef, extensionsRef, lastEmittedSnapshotRef, modeRef, overlay.overlaySnapshot, pendingOverlayHistoryRef, reconciledDocumentSnapshotRef, saveTimeoutRef, shapesRef, takeInBesideEdit]);
 
 
   useLayoutEffect(() => {
