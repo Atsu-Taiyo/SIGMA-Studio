@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
+import * as Y from "yjs";
 import { createBlankDocument } from "@/lib/blank-document";
 import { getDefaultPageLayout, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
@@ -18,8 +19,9 @@ import { handleSessionPrompts } from "./session-prompts";
  * 図形がまだ 1 つもない共有教材に、2 台が同時に最初の図形を入れると、片方の図形が画面からもサーバーの
  * 教材からも消えていた。どちらの端末も図形の入れ物 (ページの図形の層) を新しく作り、片方の入れ物だけが
  * 残るため、もう片方の入れ物に並んでいた図形が置き場所を失う (MISS.md R34)。図形の中身は教材に残って
- * いるので、次に誰かが書き込むとき、置き場所を失った図形を今の入れ物に置き直す。入れ物を作った側が
- * 自分の図形を「元に戻す」で取り消しても、置き直した相手の図形は入れ物ごと消さない。
+ * いるので、次に誰かが書き込むとき、置き場所を失った図形を今の入れ物に置き直す。どちらの端末が
+ * 自分の最初の図形を「元に戻す」「やり直す」でも、効くのはその図形だけで、相手の図形とその前の本文の
+ * 編集は残る。
  *
  * 偽サーバーは本物と同じく、受け取った更新をほかの端末の接続へ流す (R5)。「同時」は、受け取った更新を
  * ほかの端末へ流すのを止めておき、両方の書き込みがサーバーに届いてからまとめて流して作る。
@@ -44,7 +46,11 @@ interface Relay {
   accepted(actorId: string): number;
   /** Stops passing updates on to the other device, as if they were still on the way. */
   hold(): void;
-  /** Passes on everything held. */
+  /**
+   * Passes on everything held, each device's writes as one update (as after a slow link). Passed one
+   * by one, a device can react between a shape and its anchor written just after it, and write
+   * the anchor itself, which would repair the lost shape before the test does.
+   */
   release(): void;
   close(): Promise<void>;
 }
@@ -53,9 +59,13 @@ function startRelay(): Promise<Relay> {
   const remote = new SharedDocument();
   let sequence = 0;
   let holding = false;
-  const held: Array<() => void> = [];
+  const held: Array<{ sender?: string; update: string; identity: { actorId: string; operationId: string; kind: string } }> = [];
   const accepted = new Map<string, number>();
   const owners = new Map<WebSocket, string | undefined>();
+  const pass = ({ sender, update, identity }: (typeof held)[number]) => {
+    for (const [client, owner] of owners)
+      if (owner !== sender && client.readyState === WebSocket.OPEN) client.send(JSON.stringify({ type: "update", update, identity }));
+  };
   const server = createServer(async (request, response) => {
     const prefix = `/documents/${SHARED_ID}`;
     const json = (value: unknown, status = 200) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
@@ -75,16 +85,12 @@ function startRelay(): Promise<Relay> {
       json({ acks: body.operations.map((operation: { operationId: string; update: string; kind?: string }) => {
         remote.applyUpdate(fromBase64(operation.update));
         accepted.set(actorId, (accepted.get(actorId) ?? 0) + 1);
-        const pass = () => {
-          for (const [client, owner] of owners) {
-            if (owner !== request.headers.authorization && client.readyState === WebSocket.OPEN) client.send(JSON.stringify({
-              type: "update", update: operation.update,
-              identity: { actorId, operationId: operation.operationId, kind: operation.kind ?? "manual" },
-            }));
-          }
+        const write = {
+          sender: request.headers.authorization, update: operation.update,
+          identity: { actorId, operationId: operation.operationId, kind: operation.kind ?? "manual" },
         };
-        if (holding) held.push(pass);
-        else pass();
+        if (holding) held.push(write);
+        else pass(write);
         return { operationId: operation.operationId, seq: ++sequence };
       }) });
     } else if (action === "snapshot" && request.method === "GET") {
@@ -114,7 +120,14 @@ function startRelay(): Promise<Relay> {
       hold: () => { holding = true; },
       release: () => {
         holding = false;
-        for (const pass of held.splice(0)) pass();
+        const writes = held.splice(0);
+        for (const sender of new Set(writes.map((write) => write.sender))) {
+          const own = writes.filter((write) => write.sender === sender);
+          pass({
+            sender, identity: own[own.length - 1].identity,
+            update: toBase64(Y.mergeUpdates(own.map((write) => fromBase64(write.update)))),
+          });
+        }
       },
       close: async () => {
         sockets.close();
@@ -307,53 +320,96 @@ test("a shape lost when two devices drew the first shapes at once comes back wit
   });
 });
 
-test("undoing the first shape on the device whose figure layer stayed keeps the other device's shape", async () => {
-  await withTwoDevices(async (pages, relay) => {
-    // 2 台が同時に最初の四角形を描き、図形の層は片方だけが残る。
-    relay.hold();
-    let before = relay.accepted(ACTORS[0]);
-    await drawRectangle(pages[0], { x: 80, y: 720 });
-    await sent(pages[0], relay, ACTORS[0], before);
-    // 相手はまだ描いていないので、見えるのは自分の四角形だけ。後から書いた側は、書き込みのあとの
-    // 同期で相手の書き込みも受け取るので、ここで見ておく。
-    const [first] = await shownShapes(pages[0]);
-    before = relay.accepted(ACTORS[1]);
-    await drawRectangle(pages[1], { x: 360, y: 720 });
-    await sent(pages[1], relay, ACTORS[1], before);
-    relay.release();
-    await expect.poll(() => serverShapes(relay).length, { timeout: 30_000 }).toBe(1);
-    const shown = serverShapes(relay)[0].id;
-    const stayed = shown === first ? 0 : 1;
-    const [winner, loser] = [pages[stayed], pages[1 - stayed]];
+/** What each device writes in the body before its first shape. */
+const MARKS = ["甲", "乙"] as const;
 
-    // 層を失った側が本文を書き換え、自分の四角形を層が残った側の層へ戻す。
-    before = relay.accepted(ACTORS[1 - stayed]);
-    await typeInBody(loser, "を直す");
-    await sent(loser, relay, ACTORS[1 - stayed], before);
-    await expect.poll(() => serverShapes(relay).length, { timeout: 30_000 }).toBe(2);
-    const both = serverShapes(relay).map((shape) => shape.id).sort();
-    expect(both).toContain(first);
-    expect(both).toContain(shown);
-    const kept = both.find((id) => id !== shown)!;
-    for (const page of pages) await expect.poll(() => shownShapes(page), { timeout: 30_000 }).toEqual(both);
+/**
+ * Each device writes in the body, then both draw the first shape on the blank page before either
+ * sees the other's: each has its edit and then its shape in its undo history, and only one device's
+ * figure layer stays. Returns that device and its shape.
+ */
+async function editThenFirstShapes(pages: [Page, Page], relay: Relay) {
+  relay.hold();
+  for (const index of [0, 1]) {
+    const before = relay.accepted(ACTORS[index]);
+    await typeInBody(pages[index], MARKS[index]);
+    await sent(pages[index], relay, ACTORS[index], before);
+  }
+  let before = relay.accepted(ACTORS[0]);
+  await drawRectangle(pages[0], { x: 80, y: 720 });
+  await sent(pages[0], relay, ACTORS[0], before);
+  // The other device has not drawn yet, so this is the first device's own shape. (A device takes the
+  // other's writes with the sync after its own, so the later device's screen cannot tell.)
+  const [first] = await shownShapes(pages[0]);
+  before = relay.accepted(ACTORS[1]);
+  await drawRectangle(pages[1], { x: 360, y: 720 });
+  await sent(pages[1], relay, ACTORS[1], before);
+  relay.release();
+  await expect.poll(() => serverShapes(relay).length, { timeout: 30_000 }).toBe(1);
+  const kept = serverShapes(relay)[0].id;
+  for (const page of pages) await expect.poll(() => shownShapes(page), { timeout: 30_000 }).toEqual([kept]);
+  return { stayed: kept === first ? 0 : 1, kept };
+}
 
-    // 層が残った側が、自分の四角形を入れたことを取り消す。消えるのは自分の四角形だけで、相手の四角形は
-    // 両方の画面とサーバーに残る (直す前は、層ごと消えて相手の四角形も消えた)。
-    before = relay.accepted(ACTORS[stayed]);
-    await winner.locator(".editor-menubar").getByRole("button", { name: "元に戻す", exact: true }).click();
-    await sent(winner, relay, ACTORS[stayed], before);
-    await expect.poll(() => serverShapes(relay).map((shape) => shape.id), { timeout: 30_000 }).toEqual([kept]);
-    for (const page of pages) await expect.poll(() => shownShapes(page), { timeout: 30_000 }).toEqual([kept]);
+/** Presses the toolbar's undo or redo and waits until the server has it. */
+async function pressHistory(page: Page, relay: Relay, actorId: string, name: "元に戻す" | "やり直す") {
+  const before = relay.accepted(actorId);
+  await page.locator(".editor-menubar").getByRole("button", { name, exact: true }).click();
+  await sent(page, relay, actorId, before);
+}
 
-    // 次に本文を書き換えても、相手の四角形はそのまま (直す前は、置き場所ごと消えて戻らなかった)。
-    before = relay.accepted(ACTORS[stayed]);
-    await typeInBody(winner, "！");
-    await sent(winner, relay, ACTORS[stayed], before);
-    await expect.poll(() => serverBody(relay), { timeout: 30_000 }).toContain("！");
-    expect(serverShapes(relay).map((shape) => shape.id)).toEqual([kept]);
-    for (const page of pages) await expect.poll(() => shownShapes(page), { timeout: 30_000 }).toEqual([kept]);
-  });
-});
+const serverShapeIds = (relay: Relay) => serverShapes(relay).map((shape) => shape.id).sort();
+
+for (const side of ["stayed", "was not kept"] as const) {
+  for (const when of ["before", "after"] as const) {
+    test(`undo and redo on the device whose figure layer ${side}, ${when} the lost shape is put back, take back only its own shape`, async () => {
+      await withTwoDevices(async (pages, relay) => {
+        const { stayed, kept } = await editThenFirstShapes(pages, relay);
+        const self = side === "stayed" ? stayed : 1 - stayed;
+        const other = 1 - self;
+        const marks = [...MARKS] as string[];
+        if (when === "after") {
+          // The other device's edit puts the lost shape back: 2 shapes on both screens and the server.
+          const before = relay.accepted(ACTORS[other]);
+          await typeInBody(pages[other], "丙");
+          await sent(pages[other], relay, ACTORS[other], before);
+          marks.push("丙");
+          await expect.poll(() => serverShapes(relay).length, { timeout: 30_000 }).toBe(2);
+          for (const page of pages) await expect.poll(async () => (await shownShapes(page)).length, { timeout: 30_000 }).toBe(2);
+        }
+
+        // 元に戻す: only this device's shape goes. The other device's shape stays (or comes back, if it
+        // had lost its place), and so does the body edit this device made before its shape. Before the
+        // fix, the device whose layer was not kept kept its shape (or showed it) and lost its edit.
+        await pressHistory(pages[self], relay, ACTORS[self], "元に戻す");
+        await expect.poll(() => {
+          const ids = serverShapeIds(relay);
+          return ids.length === 1 && (self === stayed ? ids[0] !== kept : ids[0] === kept);
+        }, { timeout: 30_000 }).toBe(true);
+        const [remaining] = serverShapeIds(relay);
+        for (const page of pages) await expect.poll(() => shownShapes(page), { timeout: 30_000 }).toEqual([remaining]);
+        for (const mark of marks) expect(serverBody(relay)).toContain(mark);
+
+        // やり直す: the shape comes back on both screens and the server, and the body stays.
+        await pressHistory(pages[self], relay, ACTORS[self], "やり直す");
+        await expect.poll(() => serverShapeIds(relay).length, { timeout: 30_000 }).toBe(2);
+        const both = serverShapeIds(relay);
+        expect(both).toContain(remaining);
+        if (self === stayed) expect(both).toContain(kept);
+        for (const page of pages) await expect.poll(() => shownShapes(page), { timeout: 30_000 }).toEqual(both);
+        for (const mark of marks) expect(serverBody(relay)).toContain(mark);
+
+        // The other device's next edit leaves both shapes where they are.
+        const before = relay.accepted(ACTORS[other]);
+        await typeInBody(pages[other], "丁");
+        await sent(pages[other], relay, ACTORS[other], before);
+        await expect.poll(() => serverBody(relay), { timeout: 30_000 }).toContain("丁");
+        expect(serverShapeIds(relay)).toEqual(both);
+        for (const page of pages) await expect.poll(() => shownShapes(page), { timeout: 30_000 }).toEqual(both);
+      });
+    });
+  }
+}
 
 test("two devices that bring back a lost shape at the same time show it once", async () => {
   await withTwoDevices(async ([a, b], relay, devices) => {
