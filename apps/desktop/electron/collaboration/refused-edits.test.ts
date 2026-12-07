@@ -422,6 +422,52 @@ describe("unsent edits the server refuses for its own rules (MISS.md R21)", () =
       .toEqual([expect.objectContaining({ copyFileId: copy.fileId })]);
   });
 
+  it.each(["rename", "directory sync"])("reuses the saved copy after a registry %s failure", async (failure) => {
+    const server = sharedServer();
+    const edit = replica(server.remote.snapshot());
+    const app = await start(server, { pending: [edit((document) => withParagraph(document, "p_b", RULE))] });
+    await expect(app.sessions.flush("file", true)).rejects.toThrow("INVALID_REQUEST");
+    const registryPath = path.join(app.directory, "collaboration-v1", "registry.json");
+    const oldRegistry = await fs.readFile(registryPath, "utf8");
+    const oldJournal = app.internal.sessions.get("file")!.journal;
+    const rename = fs.rename.bind(fs);
+    const open = fs.open.bind(fs);
+    let registryWriteFailed = false;
+    let registryRenamed = false;
+    const writeError = () => Object.assign(new Error("registry replacement failed"), { code: "ENOSPC" });
+    vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      if (to === registryPath && failure === "rename" && !registryWriteFailed) {
+        registryWriteFailed = true;
+        throw writeError();
+      }
+      await rename(from, to);
+      if (to === registryPath) registryRenamed = true;
+    });
+    vi.spyOn(fs, "open").mockImplementation(async (file, flags, mode) => {
+      if (file === path.dirname(registryPath) && registryRenamed && failure === "directory sync" && !registryWriteFailed) {
+        registryWriteFailed = true;
+        throw writeError();
+      }
+      return open(file, flags, mode);
+    });
+    const copyTitle = "共有教材 のコピー";
+    const copies = async () => (await app.local.withLocalLibrary(() => app.local.listFiles())).filter((file) => file.title === copyTitle);
+
+    await expect(app.sessions.keepCopyAndFollowServer("file", copyTitle)).rejects.toThrow("registry replacement failed");
+    expect(registryWriteFailed).toBe(true);
+    expect(await fs.readFile(registryPath, "utf8")).toBe(oldRegistry);
+    expect(app.internal.sessions.get("file")!.journal).toBe(oldJournal);
+    expect(oldJournal.outbox()).toHaveLength(1);
+    const [savedCopy] = await copies();
+    expect(savedCopy).toBeDefined();
+
+    const recovered = await app.sessions.keepCopyAndFollowServer("file", copyTitle);
+    expect(recovered.fileId).toBe(savedCopy.fileId);
+    expect(await copies()).toHaveLength(1);
+    expect(JSON.stringify(await app.local.withLocalLibrary(() => app.local.loadDocument(recovered.fileId)))).toContain(RULE);
+    expect(app.internal.registry.retiredJournals).toContain(path.basename(oldJournal.directory));
+  });
+
   it("finishes an interrupted follow by calling again, making the copy once, or again with the edits made since", async () => {
     const server = sharedServer();
     const edit = replica(server.remote.snapshot());

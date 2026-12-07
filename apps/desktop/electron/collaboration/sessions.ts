@@ -1637,9 +1637,8 @@ export class CollaborationSessions {
       // Read once more right before the old record is retired: the copy may have been edited meanwhile.
       if (!(await holdsDevice(copyFileId))) return false;
       const pending = previous.journal.pendingCount();
-      this.registry.files[fileId] = { ...entry, journalDirectory: intent.journalDirectory, role: snapshot.role, initialized: true };
-      this.registry.retiredJournals = [...new Set([...this.registry.retiredJournals ?? [], from])];
-      await this.saveRegistry();
+      const nextEntry = { ...entry, journalDirectory: intent.journalDirectory, role: snapshot.role, initialized: true };
+      if (!(await this.persistJournalSwitch(fileId, previous, entry, nextEntry, from))) return false;
       await durableWrite(path.join(previous.journal.directory, "retired.json"), JSON.stringify({ localFileId: fileId, followedServer: intent.journalDirectory, copyFileId: intent.copyFileId }))
         .catch(() => console.error("[collaboration] the retired journal is named in the registry only"));
       logLedgerEvent(path.join(path.dirname(this.directory), "data"), "shared-document-followed-server", {
@@ -1647,6 +1646,9 @@ export class CollaborationSessions {
       });
       this.replaceSession(fileId, previous, journal, snapshot.role);
       return true;
+    }).catch((error: unknown) => {
+      if (this.sessions.get(fileId)?.journal !== journal) journal.document.destroy();
+      throw error;
     });
     if (!switched) {
       journal.document.destroy();
@@ -2489,11 +2491,43 @@ export class CollaborationSessions {
     });
   }
   private saveRegistry(): Promise<void> {
-    const data = JSON.stringify(this.registry);
-    const next = this.registryTail.then(() =>
-      durableWrite(path.join(this.directory, "registry.json"), data),
-    );
-    this.registryTail = next.catch(() => {});
+    return this.queueRegistryWrite((file) => durableWrite(file, JSON.stringify(this.registry)));
+  }
+  private persistJournalSwitch(
+    fileId: string,
+    previous: Session,
+    currentEntry: Registry["files"][string],
+    nextEntry: Registry["files"][string],
+    retired: string,
+  ): Promise<boolean> {
+    return this.queueRegistryWrite(async (file) => {
+      if (this.sessions.get(fileId) !== previous || this.registry.files[fileId] !== currentEntry) return false;
+      const retiredJournals = [...new Set([...this.registry.retiredJournals ?? [], retired])];
+      const next: Registry = { ...this.registry, files: { ...this.registry.files, [fileId]: nextEntry }, retiredJournals };
+      let renamed = false;
+      try {
+        await durableWrite(file, JSON.stringify(next), () => { renamed = true; });
+      } catch (error) {
+        // A failed directory sync can happen after the new index is visible. Restore the old binding
+        // before allowing more edits on it. If storage still fails, keep both journals and stop writes.
+        if (renamed) {
+          try {
+            await durableWrite(file, JSON.stringify(this.registry));
+          } catch {
+            previous.failed = true;
+            if (this.sessions.get(fileId) === previous) this.status(fileId, "save-error");
+          }
+        }
+        throw error;
+      }
+      this.registry.files[fileId] = nextEntry;
+      this.registry.retiredJournals = retiredJournals;
+      return true;
+    });
+  }
+  private queueRegistryWrite<T>(write: (file: string) => Promise<T>): Promise<T> {
+    const next = this.registryTail.then(() => write(path.join(this.directory, "registry.json")));
+    this.registryTail = next.then(() => undefined, () => undefined);
     return next;
   }
   private async requestRaw(
