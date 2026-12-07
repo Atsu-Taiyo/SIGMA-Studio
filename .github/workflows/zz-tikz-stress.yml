@@ -1,0 +1,72 @@
+# TEMPORARY: reproduce the tikz-renderer.test.ts worker crash on Linux. Removed before the PR is opened.
+name: TikZ worker stress (temporary)
+on:
+  push:
+    branches: [Atsu-Taiyo/user-journeys-ci]
+permissions:
+  contents: read
+jobs:
+  stress:
+    name: TikZ stress (${{ matrix.mode }})
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [timeout, ok, timeout-loaded, vitest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the harness
+        working-directory: apps/desktop
+        run: |
+          mkdir -p ../../tmp/tikz-stress
+          cat > zz-harness.ts <<'TS'
+          import { renderTikz } from "./electron/tikz-renderer";
+          import { EMPTY_TIKZ_ENVIRONMENT } from "./src/features/document/tikz";
+          const [workerPath, mode, count] = process.argv.slice(2);
+          (async () => {
+            const counts: Record<string, number> = {};
+            for (let i = 0; i < Number(count); i++) {
+              const ok = mode === "ok";
+              const source = ok ? String.raw`\begin{tikzpicture}\draw (0,0) circle (1);\end{tikzpicture}` : String.raw`\def\forever{\forever}\forever`;
+              const r = await renderTikz({ source, environment: EMPTY_TIKZ_ENVIRONMENT }, { workerPath, timeoutMs: ok ? 20_000 : 20 + Math.floor(Math.random() * 600) });
+              const key = r.ok ? "ok" : r.error;
+              counts[key] = (counts[key] ?? 0) + 1;
+            }
+            console.log(mode, JSON.stringify(counts));
+          })();
+          TS
+          node -e '
+            const { build } = require("esbuild");
+            (async () => {
+              await build({ entryPoints: ["electron/tikz-worker.ts"], outfile: "../../tmp/tikz-stress/worker.cjs", bundle: true, packages: "external", platform: "node", format: "cjs" });
+              await build({ entryPoints: ["zz-harness.ts"], outfile: "../../tmp/tikz-stress/harness.cjs", bundle: true, packages: "external", platform: "node", format: "cjs" });
+            })();
+          '
+      - name: Stress
+        run: |
+          set +e
+          out=tmp/tikz-stress
+          if [ "${{ matrix.mode }}" = timeout-loaded ]; then
+            for j in 1 2 3; do node -e 'for(;;){}' & done
+          fi
+          crashes=0; runs=0; start=$(date +%s)
+          while [ $(( $(date +%s) - start )) -lt 1200 ]; do
+            runs=$((runs+1))
+            case "${{ matrix.mode }}" in
+              ok) node $out/harness.cjs $out/worker.cjs ok 30 ;;
+              vitest) (cd apps/desktop && pnpm exec vitest run electron/tikz-renderer.test.ts --reporter=dot) ;;
+              *) node $out/harness.cjs $out/worker.cjs timeout 40 ;;
+            esac
+            code=$?
+            if [ $code -ne 0 ]; then crashes=$((crashes+1)); echo "::warning::run $runs exited with $code"; fi
+          done
+          echo "mode=${{ matrix.mode }} runs=$runs crashes=$crashes"
