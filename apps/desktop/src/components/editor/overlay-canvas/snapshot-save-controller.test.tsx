@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { MeasuredBlock } from "./anchor";
 import { createResolvedOverlayView } from "./view-cache";
-import type { PageOverlay } from "@/features/document";
+import { mergeOverlaySnapshot, type PageOverlay } from "@/features/document";
 import type { Editor } from "@tiptap/core";
 import { act, useCallback, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -39,6 +39,8 @@ function harness(preservedShapeIds?: ReadonlySet<string>, blocks: MeasuredBlock[
   }
   return { root, host, changed, current: () => api, render: async (source: PageOverlay, revision = 0, key = "mounted") => { await act(async () => root.render(<Harness key={key} source={source} revision={revision} />)); } };
 }
+/** The save options without `base` (what the layer's copy was made from; checked on its own). */
+function historyOptions(options: OverlayChangeOptions | undefined) { const rest = { ...options }; delete rest.base; return rest; }
 beforeEach(() => { vi.useFakeTimers(); (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
 afterEach(() => vi.useRealTimers());
 
@@ -132,7 +134,7 @@ describe("overlay derived session and single save boundary", () => {
       await act(async () => h.current().updateShape({ id: shape.id, type: "text", props: { blocks: [{ id: "paragraph", type: "paragraph", children: [{ type: "text", text }] }] } }, { commit: true }));
     }
     expect(h.changed).toHaveBeenCalledTimes(2);
-    expect(h.changed.mock.calls.map(call => call[1])).toEqual([{ history: "record" }, { history: "record" }]);
+    expect(h.changed.mock.calls.map(call => historyOptions(call[1]))).toEqual([{ history: "record" }, { history: "record" }]);
     await act(async () => vi.advanceTimersByTime(500)); expect(h.changed).toHaveBeenCalledTimes(2);
     const saved = JSON.parse(JSON.stringify(h.changed.mock.calls[1][0])) as PageOverlay;
     await h.render(saved, 0, "reloaded"); expect(h.current().shapes).toEqual(saved.overlaySnapshot!.shapes);
@@ -141,9 +143,9 @@ describe("overlay derived session and single save boundary", () => {
   it("closes mixed paste history at its commit and does not attach its key to the next edit", async () => {
     const h = harness(); await h.render(overlay([shape]));
     await act(async () => { h.current().queueOverlaySave({ history: "coalesce" }); h.current().pendingOverlaySaveHistoryGroupRef.current = "mixed-paste"; const next = [{ ...shape, x: 30 }]; h.current().shapesRef.current = next; h.current().setShapes(next); });
-    expect(h.changed).toHaveBeenCalledTimes(1); expect(h.changed.mock.calls[0][1]).toEqual({ history: "record", historyGroup: "mixed-paste" });
+    expect(h.changed).toHaveBeenCalledTimes(1); expect(historyOptions(h.changed.mock.calls[0][1])).toEqual({ history: "record", historyGroup: "mixed-paste" });
     await act(async () => h.current().updateShape({ id: shape.id, type: "text", x: 40 }, { commit: true }));
-    expect(h.changed.mock.calls[1][1]).toEqual({ history: "record" });
+    expect(historyOptions(h.changed.mock.calls[1][1])).toEqual({ history: "record" });
     await act(async () => h.root.unmount());
   });
   it("adopts external same-revision changes and defers them while an editing mode is active", async () => {
@@ -154,6 +156,57 @@ describe("overlay derived session and single save boundary", () => {
     await act(async () => h.current().transitionMode({ type: "select" })); expect(h.current().shapes[0].x).toBe(90);
     expect(h.changed).not.toHaveBeenCalled();
     await h.render(overlay([{ ...shape, x: 120 }]), 1); expect(h.current().shapes[0].x).toBe(120); expect(h.changed).not.toHaveBeenCalled();
+    await act(async () => h.root.unmount());
+  });
+  it("shows shapes others add while one shape is being edited, and writes only its own change after them (MISS.md R33)", async () => {
+    const other: OverlayShape = { ...shape, id: "other", x: 300 };
+    const h = harness(); await h.render(overlay([shape]));
+    await act(async () => h.current().transitionMode({ type: "editText", shapeId: shape.id }));
+    const edited = h.current().shapes[0];
+    const external = overlay([shape, other]); await h.render(external);
+    expect(h.current().shapes.map(item => item.id)).toEqual(["text", "other"]);
+    // The shape being edited keeps its object, so its editor is not reloaded.
+    expect(h.current().shapes[0]).toBe(edited);
+    await act(async () => vi.advanceTimersByTime(500)); expect(h.changed).not.toHaveBeenCalled();
+    await act(async () => h.current().updateShape({ id: shape.id, type: "text", x: 40 }, { commit: true }));
+    expect(h.changed).toHaveBeenCalledOnce();
+    // The writer merges against what the layer last took in, so the shape it took in is not its edit.
+    expect(h.changed.mock.calls[0][1]?.base?.shapes.map(item => item.id)).toEqual(["text", "other"]);
+    await act(async () => h.root.unmount());
+  });
+  it("shows shapes others add even when the document changed the shape being edited, and its next write keeps both changes to that shape (MISS.md R33)", async () => {
+    const other: OverlayShape = { ...shape, id: "other", x: 300 };
+    const h = harness(); await h.render(overlay([shape]));
+    await act(async () => h.current().transitionMode({ type: "editText", shapeId: shape.id }));
+    const edited = h.current().shapes[0];
+    // The document's copy of the edited shape differs (another device's change, or parts the shared
+    // document renamed after this layer inserted the shape), and another shape arrives with it.
+    const external = overlay([{ ...shape, props: { ...shape.props, color: "red" } } as OverlayShape, other]);
+    await h.render(external);
+    expect(h.current().shapes.map(item => item.id)).toEqual(["text", "other"]);
+    expect(h.current().shapes[0]).toBe(edited);
+    await act(async () => vi.advanceTimersByTime(500)); expect(h.changed).not.toHaveBeenCalled();
+    await act(async () => h.current().updateShape({ id: shape.id, type: "text", x: 40 }, { commit: true }));
+    const [written, options] = h.changed.mock.calls[0];
+    const merged = mergeOverlaySnapshot(options!.base!, written.overlaySnapshot!, external.overlaySnapshot!);
+    expect(merged.shapes.map(item => item.id)).toEqual(["text", "other"]);
+    expect(merged.shapes[0]).toMatchObject({ x: 40, props: { color: "red" } });
+    await act(async () => h.root.unmount());
+  });
+  it("moves what it did not change with the document while one shape is being edited, so its next write keeps another writer's extensions (MISS.md R33)", async () => {
+    const withExtensions = (enabled: boolean): PageOverlay => ({ overlaySnapshot: { version: 1, shapes: [shape], assets: {}, extensions: { "vendor.example": { enabled } } } });
+    const h = harness(); await h.render(withExtensions(true));
+    await act(async () => h.current().transitionMode({ type: "editText", shapeId: shape.id }));
+    // Another writer changes only the extensions while this layer edits the text box.
+    const external = withExtensions(false); await h.render(external);
+    await act(async () => vi.advanceTimersByTime(500)); expect(h.changed).not.toHaveBeenCalled();
+    await act(async () => h.current().updateShape({ id: shape.id, type: "text", x: 40 }, { commit: true }));
+    expect(h.changed).toHaveBeenCalledOnce();
+    const [written, options] = h.changed.mock.calls[0];
+    // What the writer puts in the document (`EditorShell.writeOverlay`): this layer's move, the other writer's value.
+    const merged = mergeOverlaySnapshot(options!.base!, written.overlaySnapshot!, external.overlaySnapshot!);
+    expect(merged.extensions).toEqual({ "vendor.example": { enabled: false } });
+    expect(merged.shapes[0].x).toBe(40);
     await act(async () => h.root.unmount());
   });
   it("flushes a queued edit once on unmount and removes its flush event listener", async () => {
