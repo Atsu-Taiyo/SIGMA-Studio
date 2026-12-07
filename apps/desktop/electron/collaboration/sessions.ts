@@ -2691,11 +2691,37 @@ export class CollaborationSessions {
     const next = this.registryTail.then(async () => {
       const draft: RegistryDraft = { ...this.registry, files: { ...this.registry.files } };
       change(draft);
-      await durableWrite(path.join(this.directory, "registry.json"), JSON.stringify(draft));
+      const file = path.join(this.directory, "registry.json");
+      let renamed = false;
+      try {
+        await durableWrite(file, JSON.stringify(draft), () => { renamed = true; });
+      } catch (error) {
+        // Writing can fail once the new registry is in place (the folder's sync after the rename). Put
+        // back the one memory holds, so the disk names the records memory does.
+        if (renamed) await durableWrite(file, JSON.stringify(this.registry)).catch(() => this.stopWritesOnUnsureRecords(draft));
+        throw error;
+      }
       this.registry = frozenRegistry(draft);
     });
     this.registryTail = next.catch(() => {});
     return next;
+  }
+  /**
+   * The disk may name `draft` while memory does not, and it could not be put back. A record that either one
+   * retires or leaves takes no more edits, so none is made only into a record the next start does not
+   * open: they wait in the window, which says the material could not be saved.
+   */
+  private stopWritesOnUnsureRecords(draft: RegistryDraft): void {
+    const retired = new Set(this.registry.retiredJournals ?? []);
+    const retiring = new Set((draft.retiredJournals ?? []).filter((journal) => !retired.has(journal)));
+    for (const [fileId, session] of this.sessions) {
+      const entry = this.registry.files[fileId];
+      const next = draft.files[fileId];
+      const kept = entry === next || (entry !== undefined && next !== undefined && sameRecord(next, entry));
+      if (kept && !retiring.has(path.basename(session.journal.directory))) continue;
+      session.failed = true;
+      this.status(fileId, "save-error");
+    }
   }
   /** Changes a file's entry while it still names the record `entry` names (otherwise there is nothing to change). */
   private changeEntry(fileId: string, entry: RegistryEntry, change: Partial<Pick<RegistryEntry, "role" | "initialized">>): Promise<void> {

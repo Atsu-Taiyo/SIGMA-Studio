@@ -484,6 +484,35 @@ function holdRegistryWrite(onReach: () => void | Promise<void> = () => {}) {
   return { reached: reachedAt, proceed };
 }
 
+type RegistryFailure = "temporary file" | "rename" | "directory sync";
+/**
+ * Makes the next writes of the registry fail at `points`, one each, as a full disk does (ENOSPC): before the
+ * new registry is in place (its temporary file, the rename), or after (the folder's sync).
+ */
+function failRegistryWrites(registry: string, points: RegistryFailure[]) {
+  const open = fs.open.bind(fs);
+  const rename = fs.rename.bind(fs);
+  const left = [...points];
+  let renamed = false;
+  const fail = (point: RegistryFailure) => {
+    if (left[0] !== point) return;
+    left.shift();
+    throw Object.assign(new Error(`ENOSPC: no space left on device (${point})`), { code: "ENOSPC" });
+  };
+  vi.spyOn(fs, "open").mockImplementation(async (...args: Parameters<typeof fs.open>) => {
+    const [file] = args;
+    if (typeof file === "string" && file.startsWith(`${registry}.`) && file.endsWith(".tmp")) fail("temporary file");
+    if (renamed && file === path.dirname(registry)) { renamed = false; fail("directory sync"); }
+    return open(...args);
+  });
+  vi.spyOn(fs, "rename").mockImplementation(async (...args: Parameters<typeof fs.rename>) => {
+    if (args[1] === registry) fail("rename");
+    await rename(...args);
+    if (args[1] === registry) renamed = true;
+  });
+  return { done: () => left.length === 0 };
+}
+
 // Review of #574: switching to the server's version raced the editor and the copy, and the registry changed
 // in memory before it was on disk. Each case below is a step of the review, as a test.
 describe("following the server's version while the material is in use (review of #574)", () => {
@@ -596,18 +625,10 @@ describe("following the server's version while the material is in use (review of
   it("leaves the record in use when the registry cannot be written, so nothing written after is lost", async () => {
     const { server, app, edit, record } = await refused();
     // The disk is full when the registry is written to switch the record.
-    let failed = false;
-    const open = fs.open.bind(fs);
-    vi.spyOn(fs, "open").mockImplementation(async (...args: Parameters<typeof fs.open>) => {
-      if (!failed && typeof args[0] === "string" && /registry\.json\.[^/]+\.tmp$/.test(args[0])) {
-        failed = true;
-        throw Object.assign(new Error("ENOSPC: no space left on device, open"), { code: "ENOSPC" });
-      }
-      return open(...args);
-    });
+    const failing = failRegistryWrites(path.join(app.directory, "collaboration-v1", "registry.json"), ["temporary file"]);
     // The user is told.
     await expect(app.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー")).rejects.toThrow("ENOSPC");
-    expect(failed).toBe(true);
+    expect(failing.done()).toBe(true);
     // Memory still names the record in use, as the disk does.
     expect(app.internal.registry.files.file.journalDirectory ?? server.sharedId).toBe(path.basename(record));
     expect(app.internal.registry.retiredJournals ?? []).not.toContain(path.basename(record));
@@ -629,6 +650,55 @@ describe("following the server's version while the material is in use (review of
     // Calling again then switches, with a copy that has it.
     const copy = await restarted.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー");
     expect(JSON.stringify(await restarted.local.withLocalLibrary(() => restarted.local.loadDocument(copy.fileId)))).toContain("失敗の後に書いた本文");
+  });
+
+  // 4, from the review comment on #574: the write can also fail at the rename, or after it (the folder's
+  // sync, with the new registry already in place). Memory and the disk both keep naming the record in use,
+  // so calling again in the same run uses the copy already made.
+  it.each<RegistryFailure>(["temporary file", "rename", "directory sync"])("keeps the record in use when the registry write fails at its %s, and calling again uses the copy made", async (point) => {
+    const { app, record, load, copies } = await refused();
+    const registry = path.join(app.directory, "collaboration-v1", "registry.json");
+    const before = JSON.parse(await fs.readFile(registry, "utf8")) as unknown;
+    const failing = failRegistryWrites(registry, [point]);
+    await expect(app.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー")).rejects.toThrow("ENOSPC");
+    expect(failing.done()).toBe(true);
+    expect(JSON.parse(await fs.readFile(registry, "utf8"))).toEqual(before);
+    expect(app.internal.registry.files.file.journalDirectory).toBeUndefined();
+    expect(app.internal.registry.retiredJournals ?? []).not.toContain(path.basename(record));
+    const session = app.internal.sessions.get("file")!;
+    expect(session.journal.directory).toBe(record);
+    expect(session.journal.outbox()).toHaveLength(2);
+    expect(session.status).not.toBe("save-error");
+    const [made] = await copies();
+
+    const copy = await app.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー");
+    expect(copy.fileId).toBe(made.fileId);
+    expect(await copies()).toHaveLength(1);
+    expect(JSON.stringify(await load(copy.fileId))).toContain("未同期の段落");
+    expect(app.internal.registry.retiredJournals).toContain(path.basename(record));
+  });
+
+  // 4, continued: when the registry cannot be put back either, the disk may name the new record. The old one
+  // then takes no more edits (and says so), so none goes only into a record the next start does not open.
+  it("stops taking edits on the record when the registry cannot be put back either", async () => {
+    const { server, app, edit, record } = await refused();
+    const registry = path.join(app.directory, "collaboration-v1", "registry.json");
+    const failing = failRegistryWrites(registry, ["directory sync", "temporary file"]);
+    await expect(app.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー")).rejects.toThrow("ENOSPC");
+    expect(failing.done()).toBe(true);
+    expect(app.internal.sessions.get("file")!.status).toBe("save-error");
+    expect(app.lastStatus()).toMatchObject({ fileId: "file", status: "save-error" });
+    await expect(app.sessions.update("file", toBase64(edit((document) => withParagraph(document, "p_after", "止めた後の入力"))), randomUUID(), "manual", 1, path.basename(record)))
+      .rejects.toThrow();
+    vi.restoreAllMocks();
+
+    // After a restart the disk decides. Every edit taken before is in the copy.
+    await app.close();
+    const restarted = await start(server, { directory: app.directory });
+    const [made] = (await restarted.local.withLocalLibrary(() => restarted.local.listFiles())).filter((file) => file.title.startsWith("共有教材 のコピー"));
+    const kept = JSON.stringify(await restarted.local.withLocalLibrary(() => restarted.local.loadDocument(made.fileId)));
+    expect(kept).toContain("未同期の段落");
+    expect(kept).toContain(RULE);
   });
 
   // 5: refused.json kept a code this app does not know and the server's revision as it came.
