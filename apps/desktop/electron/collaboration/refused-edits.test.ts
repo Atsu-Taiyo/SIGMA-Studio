@@ -39,6 +39,8 @@ class FixtureServer {
   revision: string | undefined;
   /** Answers the next snapshot request with a server error (an interrupted call). */
   failNextSnapshot = false;
+  /** The reason it gives for a refused edit. */
+  reason = REASON;
   seq = 0;
   private url?: string;
   constructor(readonly sharedId: string) {}
@@ -83,7 +85,7 @@ class FixtureServer {
               if (JSON.stringify(document).includes(RULE)) throw new Error("RULE");
             }).destroy();
           } catch {
-            return json({ error: "INVALID_REQUEST", reason: REASON, operationId: operation.operationId }, 400);
+            return json({ error: "INVALID_REQUEST", reason: this.reason, operationId: operation.operationId }, 400);
           }
           this.remote.applyUpdate(update);
           this.receipts.set(operation.operationId, { hash, seq: ++this.seq });
@@ -226,6 +228,39 @@ describe("unsent edits the server refuses for its own rules (MISS.md R21)", () =
     } });
   });
 
+  // A reason is the server's text: refused.json, the sharing details and the ledger keep only the words
+  // this app knows (`readRefusalReason`), also from a refused.json another build wrote.
+  it("keeps and logs only the words of the server's reason this app knows", async () => {
+    const PRIVATE = ["hanakoYamada", "TanakaTaro", "taro.tanaka@example.com", "Tanaka"];
+    const server = sharedServer();
+    server.reason = "invalid_value@content.#.hanakoYamada in TanakaTaro < taro.tanaka@example.com";
+    const edit = replica(server.remote.snapshot());
+    const app = await start(server, { pending: [edit((document) => withParagraph(document, "p_b", RULE))] });
+    await expect(app.sessions.flush("file", true)).rejects.toThrow("INVALID_REQUEST");
+    const file = path.join(app.internal.sessions.get("file")!.journal.directory, "refused.json");
+    const kept = JSON.parse(await fs.readFile(file, "utf8")) as Record<string, unknown>;
+    expect(kept).toMatchObject({ code: "INVALID_REQUEST", reason: "invalid_value@content.#.*" });
+    expect(app.lastStatus()).toMatchObject({ detail: { refusal: { code: "INVALID_REQUEST", reason: "invalid_value@content.#.*", position: 1 } } });
+    expect((await app.ledger()).filter((entry) => entry.event === "shared-document-edits-held")).toEqual([
+      expect.objectContaining({ code: "INVALID_REQUEST", reason: "invalid_value@content.#.*" }),
+    ]);
+    const written = `${await fs.readFile(file, "utf8")}${JSON.stringify(await app.ledger())}`;
+    for (const text of PRIVATE) expect(written).not.toContain(text);
+
+    // A refused.json written by another build, with the server's text as it came.
+    await app.close();
+    await fs.writeFile(file, JSON.stringify({ ...kept, code: "TANAKA taro", reason: "Tanaka in taro.tanaka@example.com", operationId: "TanakaTaro" }));
+    const restarted = await start(server, { directory: app.directory });
+    const held = await restarted.sessions.flush("file", true).then(() => undefined, (error: unknown) => error);
+    expect(held).toMatchObject({ message: "HTTP_400", details: { action: "updates" } });
+    expect(held).not.toHaveProperty("details.reason");
+    expect(restarted.lastStatus()).toMatchObject({ detail: { refusal: { code: "HTTP_400" } } });
+    expect(restarted.lastStatus()).not.toHaveProperty("detail.refusal.reason");
+    expect(restarted.lastStatus()).not.toHaveProperty("detail.refusal.position");
+    const later = JSON.stringify(await restarted.ledger());
+    for (const text of PRIVATE) expect(later).not.toContain(text);
+  });
+
   it("tries them once more after the app or the server is updated, or when the user retries", async () => {
     const server = sharedServer();
     server.revision = "deploy-1";
@@ -350,6 +385,41 @@ describe("unsent edits the server refuses for its own rules (MISS.md R21)", () =
     expect(JSON.stringify(restarted.sessions.project("file"))).toContain("戻した後の本文");
     expect(restarted.internal.sessions.get("file")!.journal.directory).toBe(session.journal.directory);
     await expect(fs.access(before)).resolves.toBeUndefined();
+  });
+
+  // Review of #574: an interrupted call left a copy; someone removed the unsent paragraph from it; calling
+  // again used that copy and retired the old record, so the paragraph was only in the retired journal.
+  it("does not use a copy an interrupted call left once it no longer holds the unsent edits", async () => {
+    const server = sharedServer();
+    const edit = replica(server.remote.snapshot());
+    const app = await start(server, { pending: [
+      edit((document) => withParagraph(document, "p_b", RULE)),
+      edit((document) => withParagraph(document, "p_c", "未同期の段落")),
+    ] });
+    await expect(app.sessions.flush("file", true)).rejects.toThrow("INVALID_REQUEST");
+    const copies = async () => (await app.local.withLocalLibrary(() => app.local.listFiles())).filter((file) => file.title.startsWith("共有教材 のコピー"));
+    const load = (fileId: string) => app.local.withLocalLibrary(() => app.local.loadDocument(fileId));
+
+    server.failNextSnapshot = true;
+    await expect(app.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー")).rejects.toThrow("UNAVAILABLE");
+    const [left] = await copies();
+    // The unsent paragraph is removed from the copy before calling again.
+    const document = (await load(left.fileId))!;
+    const saved = await app.local.withLocalLibrary(() => app.local.saveDocument(left.fileId, {
+      ...document, content: document.content.filter((block) => block.id !== "p_c"),
+    }, { expectedRevision: left.revision }));
+    expect(saved.ok).toBe(true);
+
+    const copy = await app.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー");
+    // A new copy holds every unsent edit; the one that was changed is left as it is.
+    expect(copy.fileId).not.toBe(left.fileId);
+    expect(await copies()).toHaveLength(2);
+    const kept = JSON.stringify(await load(copy.fileId));
+    expect(kept).toContain("未同期の段落");
+    expect(kept).toContain(RULE);
+    expect(JSON.stringify(await load(left.fileId))).not.toContain("未同期の段落");
+    expect((await app.ledger()).filter((entry) => entry.event === "shared-document-followed-server"))
+      .toEqual([expect.objectContaining({ copyFileId: copy.fileId })]);
   });
 
   it("finishes an interrupted follow by calling again, making the copy once, or again with the edits made since", async () => {

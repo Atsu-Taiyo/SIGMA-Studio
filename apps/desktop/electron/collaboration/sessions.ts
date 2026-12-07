@@ -111,6 +111,7 @@ interface EditRefusal {
   serverRevision: string | null;
   code: string;
   status: number;
+  /** As `readRefusalReason` rebuilds it: only words this app knows, never the server's text as it came. */
   reason?: string;
   /** The refused unsent edit the server named, and its place among the unsent edits (1 = the oldest). */
   operationId?: string;
@@ -118,8 +119,11 @@ interface EditRefusal {
   at: string;
 }
 const REFUSAL_FILE = "refused.json";
-const refusalCause = (error: CollaborationHttpError): Pick<EditRefusal, "code" | "status" | "reason"> =>
-  ({ code: error.message, status: error.status, ...(error.details.reason ? { reason: error.details.reason } : {}) });
+/** A refusal's code, status and reason as they are kept and logged: the reason rebuilt from known words only. */
+function refusalCause(error: CollaborationHttpError): Pick<EditRefusal, "code" | "status" | "reason"> {
+  const reason = readRefusalReason(error.details.reason);
+  return { code: error.message, status: error.status, ...(reason ? { reason } : {}) };
+}
 /** How long the server's deployment revision is taken as known before asking `/health` again. */
 const SERVER_REVISION_TTL_MS = 10 * 60_000;
 function parseRefusal(raw: string): EditRefusal | undefined {
@@ -128,7 +132,16 @@ function parseRefusal(raw: string): EditRefusal | undefined {
     || typeof value.status !== "number" || typeof value.at !== "string"
     || !(value.appVersion === null || typeof value.appVersion === "string")
     || !(value.serverRevision === null || typeof value.serverRevision === "string")) return undefined;
-  return value as unknown as EditRefusal;
+  // A file written by another build can hold a reason as the server sent it: read it like a reply.
+  const { reason: stored, operationId, position, ...rest } = value as unknown as EditRefusal;
+  const reason = readRefusalReason(stored);
+  const named = typeof operationId === "string" && /^[0-9a-f-]{36}$/i.test(operationId) && Number.isInteger(position);
+  return {
+    ...rest,
+    code: /^[A-Z][A-Z0-9_]{0,99}$/.test(rest.code) ? rest.code : `HTTP_${rest.status}`,
+    ...(reason ? { reason } : {}),
+    ...(named ? { operationId, position } : {}),
+  };
 }
 interface Registry {
   version: 1;
@@ -1565,7 +1578,9 @@ export class CollaborationSessions {
    * shared document in a new journal. The previous journal, unsent edits included, stays on disk, retired:
    * it is neither opened nor sent again. Nothing is discarded, so an interrupted call is finished by
    * calling again: `follow-server-<file>.json` names the copy before it is made, and the unsent edits it
-   * holds, so it is made once — or once more when edits were made since.
+   * holds, so it is made once — or once more when edits were made since. The switch waits for a copy that
+   * holds this device's version as it is: one changed since it was made (an unsent paragraph removed from
+   * it) is left as it is, and a new copy is made.
    */
   async keepCopyAndFollowServer(fileId: string, copyTitle?: string): Promise<{ fileId: string; title: string }> {
     const entry = this.registry.files[fileId];
@@ -1586,22 +1601,32 @@ export class CollaborationSessions {
     let intent = resumed
       ? { from, journalDirectory: recorded.journalDirectory as string, copyFileId: recorded.copyFileId as string, copied: recorded.copied }
       : { from, journalDirectory: `${entry.sharedDocumentId}-followed-${randomUUID().slice(0, 8)}`, copyFileId: createId("file"), copied: key };
+    // This device's version, every unsent edit included: what the copy must hold.
+    const device = await this.exportDocument(fileId);
+    const holdsDevice = async (copyFileId: string): Promise<boolean> => {
+      const saved = await this.local.withLocalLibrary(() => this.local.loadDocument(copyFileId)).catch(() => null);
+      return Boolean(saved && areSigmaDocumentsEquivalent(saved, { ...device, docId: saved.docId, metadata: { ...device.metadata, title: saved.metadata.title } }));
+    };
     const files = await this.local.withLocalLibrary(() => this.local.listFiles());
     let copy = intent.copied === key ? files.find((file) => file.fileId === intent.copyFileId) : undefined;
+    // A copy an interrupted call made is used only while it is still this device's version.
+    const changed = copy !== undefined && !(await holdsDevice(copy.fileId));
+    if (changed) copy = undefined;
     if (!copy) {
-      if (intent.copied !== key || !resumed) {
-        if (intent.copied !== key) intent = { ...intent, copyFileId: createId("file"), copied: key };
+      if (intent.copied !== key || changed || !resumed) {
+        if (intent.copied !== key || changed) intent = { ...intent, copyFileId: createId("file"), copied: key };
         await durableWrite(intentPath, JSON.stringify(intent));
       }
-      const document = await this.exportDocument(fileId);
+      const document = structuredClone(device);
       document.docId = `doc_${randomUUID()}`;
       if (copyTitle) document.metadata = { ...document.metadata, title: copyTitle };
       // Like "ローカルコピーを保存": never into a place I share.
       const place = await this.local.privateFilePlace();
       const created = await this.local.withLocalLibrary(() => this.local.createFileFromDocument({ ...place, document }, { fileId: intent.copyFileId }));
-      if (!created.file) throw new Error("LOCAL_SAVE_FAILED");
+      if (!created.file || !(await holdsDevice(created.file.fileId))) throw new Error("LOCAL_SAVE_FAILED");
       copy = created.file;
     }
+    const copyFileId = copy.fileId;
     const snapshot = await this.action<{ state: string; role: MemberRole; epoch: number }>(fileId, "snapshot");
     validateSnapshot(snapshot, entry.sharedDocumentId);
     const journal = await this.snapshotJournal(previous, snapshot, intent.journalDirectory);
@@ -1609,6 +1634,8 @@ export class CollaborationSessions {
     // so the switch waits for a copy that has it (the next call makes one).
     const switched = await this.serial(previous, async () => {
       if (this.sessions.get(fileId) !== previous || this.registry.files[fileId] !== entry || this.outboxKey(previous) !== key) return false;
+      // Read once more right before the old record is retired: the copy may have been edited meanwhile.
+      if (!(await holdsDevice(copyFileId))) return false;
       const pending = previous.journal.pendingCount();
       this.registry.files[fileId] = { ...entry, journalDirectory: intent.journalDirectory, role: snapshot.role, initialized: true };
       this.registry.retiredJournals = [...new Set([...this.registry.retiredJournals ?? [], from])];
@@ -2155,9 +2182,7 @@ export class CollaborationSessions {
       key: this.outboxKey(session),
       appVersion: this.appVersion,
       serverRevision: await this.serverRevision(),
-      code: error.message,
-      status: error.status,
-      ...(error.details.reason ? { reason: error.details.reason } : {}),
+      ...refusalCause(error),
       ...(operationId ? { operationId, position: ids.indexOf(operationId) + 1 } : {}),
       at: new Date().toISOString(),
     };
@@ -2195,7 +2220,7 @@ export class CollaborationSessions {
     logLedgerEvent(path.join(path.dirname(this.directory), "data"), event, {
       fileId,
       ...fields,
-      ...(cause ? { code: cause.code, status: cause.status, reason: cause.reason ?? cause.code } : {}),
+      ...(cause ? { code: cause.code, status: cause.status, reason: readRefusalReason(cause.reason) ?? cause.code } : {}),
     });
   }
   /** The unsent edits as one update, when that fits in one operation. */
