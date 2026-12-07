@@ -1,0 +1,40 @@
+# TEMPORARY: measure how the PDF page images vary on CI runners before choosing a tolerance. Removed before review.
+name: PDF regression measurement (temporary)
+on:
+  push:
+    branches: [Atsu-Taiyo/pdf-regression]
+permissions:
+  contents: read
+jobs:
+  measure:
+    name: PDF regression measurement (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+          cache: pnpm
+      - run: node scripts/check-desktop-runtime-lock.mjs
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @sigma-studio/desktop run electron:prepare
+      - name: Save the sample materials to PDF five times and compare every page strictly
+        run: pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/pdf-output-regression.spec.ts --repeat-each=5
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pdf-regression-measure-${{ matrix.os }}
+          path: |
+            apps/desktop/test-results/
+            apps/desktop/tests/electron/pdf-output-regression.spec.ts-snapshots/
+          retention-days: 7
