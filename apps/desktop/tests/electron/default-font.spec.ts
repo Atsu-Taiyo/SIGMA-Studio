@@ -5,6 +5,7 @@ import { createCanvas } from "@napi-rs/canvas";
 import { _electron as electron, expect, test, type Page } from "@playwright/test";
 import { createBlankDocument } from "@/lib/blank-document";
 import { DEFAULT_SERIF_BODY_FONT_FAMILY, TEX_BODY_FONT_FAMILY, type SigmaBlock } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const body = (page: Page) => page.locator(".page-flow .ProseMirror").first();
@@ -34,7 +35,7 @@ async function chooseToolbarFont(page: Page, name: string) {
 async function createBlank(page: Page, title: string) {
   const document = createBlankDocument(title);
   const result = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), document);
-  await page.reload();
+  await openMaterial(page, result.file.fileId);
   await expect(body(page)).toBeVisible();
   await body(page).click();
   return result.file.fileId;
@@ -114,7 +115,7 @@ test("the default font from settings is used until another font is chosen, in ev
     const open = async (title: string, content: SigmaBlock[]) => {
       const document = { ...createBlankDocument(title), content };
       const fileId = (await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), document)).file.fileId;
-      await page.reload();
+      await openMaterial(page, fileId);
       await expect(body(page)).toBeVisible();
       return fileId;
     };
@@ -168,7 +169,7 @@ test("the TeX font can be chosen for existing text and is embedded in the export
       localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true, ribbonCollapsed: false }));
       return (await window.desktopAPI!.storage.createFileFromDocument({ document: document as never })).file.fileId;
     }, document);
-    await page.reload();
+    await openMaterial(page, fileId);
     await page.locator('.page-flow .ProseMirror [data-sigma-doc-id="old"]').click();
     await expect(fontButton(page)).toHaveAttribute("aria-label", "フォント: M PLUS 1p");
     await page.keyboard.press("ControlOrMeta+a");

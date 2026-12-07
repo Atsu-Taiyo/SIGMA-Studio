@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { openMaterials } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const MAIN_ENTRY = path.join(APP_ROOT, "dist-electron/main.cjs");
@@ -196,11 +197,9 @@ test("visible panes edit without reloads and retain their editor, history and sa
       });
       const a = await api.createFileFromDocument({ document: make("doc_passive_a", "左の教材", "左の先頭") } as never);
       const b = await api.createFileFromDocument({ document: make("doc_passive_b", "右の教材", "右の先頭") } as never);
-      const ids = [a.file.fileId, b.file.fileId];
-      await api.saveWorkspace({ openFileIds: ids, activeFileId: ids[0] });
-      return ids;
+      return [a.file.fileId, b.file.fileId];
     });
-    await page.reload();
+    await openMaterials(page, fileIds);
     await expect(page.locator("[data-startup-splash]")).toHaveCount(0, { timeout: 60_000 });
     const memoryBefore = await app.evaluate(({ app }) => app.getAppMetrics().filter(metric => metric.type === "Tab").map(metric => metric.memory.workingSetSize));
     await dragTabToEdge(page, "右の教材", 0, "right");

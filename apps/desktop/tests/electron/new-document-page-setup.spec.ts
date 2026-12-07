@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type Page } from "@playwright/test";
 import { createBlankDocument } from "@/lib/blank-document";
 import type { SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const devUrl = process.env.SIGMA_STUDIO_E2E_BASE_URL;
@@ -65,7 +66,7 @@ test("a new blank material starts with the page setup of the material opened bef
       localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true, ribbonCollapsed: false }));
     });
     const previous = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), previousMaterial());
-    await page.reload();
+    await openMaterial(page, previous.file.fileId);
     await expect(page.getByText("前の教材の本文").first()).toBeVisible();
 
     // The real "新規教材" button. The previous material's paper is handed over before the file is made.
