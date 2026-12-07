@@ -75,8 +75,53 @@ jobs:
       - run: pnpm --filter @sigma-studio/desktop exec next typegen
       - run: pnpm run typecheck
       - run: pnpm run lint
+      # A test process that dies from a signal (SIGSEGV/SIGTRAP, e.g. the occasional tikz-renderer.test.ts crash)
+      # leaves a core file and, for V8 fatal errors, a Node report. The step after the tests prints where it stopped.
+      - name: Keep a record if a test process crashes
+        run: |
+          mkdir -p "$RUNNER_TEMP/test-crash"
+          echo "$RUNNER_TEMP/test-crash/core.%e.%p" | sudo tee /proc/sys/kernel/core_pattern
       # Source-graph scans and real filesystem tests exceed 5s on shared runners.
-      - run: pnpm --filter @sigma-studio/desktop run test --maxWorkers=2 --testTimeout=30000
+      - name: Unit tests
+        run: |
+          ulimit -c unlimited
+          pnpm --filter @sigma-studio/desktop run test --maxWorkers=2 --testTimeout=30000
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096 --report-on-fatalerror --report-exclude-env --report-directory=${{ runner.temp }}/test-crash
+      - name: Show where a crashed test process stopped
+        if: failure()
+        run: |
+          shopt -s nullglob
+          cd "$RUNNER_TEMP/test-crash"
+          cores=(core.*) reports=(report.*.json)
+          if [ ${#cores[@]} -eq 0 ] && [ ${#reports[@]} -eq 0 ]; then
+            echo "No test process crashed. The failure is an ordinary test failure; see the Unit tests step."
+            exit 0
+          fi
+          for report in "${reports[@]}"; do
+            echo "::group::Node report $report"
+            node -e 'const r = require(require("path").resolve(process.argv[1])); console.log(r.header.event, "/", r.header.trigger); console.log("JavaScript stack:", JSON.stringify(r.javascriptStack, null, 2)); console.log("Native stack:"); for (const f of r.nativeStack ?? []) console.log(" ", f.symbol ?? f.pc);' "$report" | tee "$report.txt"
+            echo "::endgroup::"
+          done
+          if [ ${#cores[@]} -gt 0 ]; then
+            command -v gdb >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends gdb; }
+            for core in "${cores[@]}"; do
+              echo "::group::Native stacks of every thread in $core"
+              gdb -batch -ex "info threads" -ex "thread apply all bt 40" "$(command -v node)" "$core" 2>&1 | tee "$core.backtrace.txt"
+              echo "::endgroup::"
+            done
+          fi
+          echo "::error::A test process crashed. Its stacks are in the groups above and in the desktop-test-crash artifact."
+      # Only the printed stacks are kept: a core file holds the whole process memory.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: desktop-test-crash
+          path: |
+            ${{ runner.temp }}/test-crash/*.backtrace.txt
+            ${{ runner.temp }}/test-crash/*.json.txt
+          if-no-files-found: ignore
+          retention-days: 14
       - run: pnpm run build
       - run: pnpm run electron:build
 
