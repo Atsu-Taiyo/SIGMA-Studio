@@ -25,6 +25,13 @@ const TRANSFORM_FIELDS = ["x", "y", "rotation"] as const;
 const DIMENSION_FIELDS = ["w", "h", "r", "rx", "ry"];
 type Entry = { id: string; token: string };
 type Placement = Entry & { list: string };
+type StackItem = Y.UndoManager["undoStack"][number];
+/** One undo or redo: the stack it pops from, and what its filter has worked out so far. */
+interface UndoPass {
+  steps: StackItem[];
+  others: Map<Y.AbstractType<unknown>, boolean>;
+  placed: Map<string, boolean>;
+}
 type Stored = Value | Y.Map<Stored> | Y.Array<Stored> | Y.XmlFragment;
 export const INITIALIZE_ORIGIN = Symbol("collaboration.initialize");
 export const REMOTE_ORIGIN = Symbol("collaboration.remote");
@@ -132,10 +139,7 @@ export class SharedDocument {
     origin: unknown = LOCAL_ORIGIN,
   ): void {
     assertJsonValue(written);
-    if (this.repairPending) {
-      this.repairPending = false;
-      this.repairLostEntries();
-    }
+    this.repairIfPending();
     const oldIds = collectIds(before);
     const after = separateInsertedIds(before, written, (id) => this.deleted.get(id) === true, oldIds);
     assertUniqueIds(after);
@@ -150,6 +154,13 @@ export class SharedDocument {
         this.getRichFragment(id, "children"),
       );
     }, origin);
+  }
+
+  /** Repairs lost entries once after another writer's update, the only kind that can lose them. */
+  private repairIfPending(): void {
+    if (!this.repairPending) return;
+    this.repairPending = false;
+    this.repairLostEntries();
   }
 
   /**
@@ -242,7 +253,8 @@ export class SharedDocument {
   createUndoManager(
     origins: Set<unknown> = new Set([LOCAL_ORIGIN]),
   ): Y.UndoManager {
-    return new Y.UndoManager(
+    let pass: UndoPass = { steps: [], others: new Map(), placed: new Map() };
+    const manager = new Y.UndoManager(
       [
         this.root,
         this.entities,
@@ -253,8 +265,132 @@ export class SharedDocument {
       {
         trackedOrigins: origins,
         captureTimeout: 500,
+        deleteFilter: (item) => this.undoMayDelete(item, pass),
       },
     );
+    // The filter needs the step being taken back, which `popStackItem` has already popped by then.
+    for (const direction of ["undo", "redo"] as const) {
+      const run = manager[direction].bind(manager);
+      manager[direction] = () => {
+        // Another writer's entity that lost its place is listed again first, so the step below
+        // sees it in the list it belongs to (MISS.md R34).
+        this.repairIfPending();
+        pass = { steps: [...(direction === "undo" ? manager.undoStack : manager.redoStack)], others: new Map(), placed: new Map() };
+        try {
+          return run();
+        } finally {
+          pass = { steps: [], others: new Map(), placed: new Map() };
+        }
+      };
+    }
+    return manager;
+  }
+
+  /**
+   * Undo and redo take back only their own step's content (MISS.md R34). A map or list the step
+   * created (the figure layer of a first shape) stays, with what it holds, while it lists another
+   * writer's entity: a repair may have put one there. An entity the step created stays while
+   * another write has placed it elsewhere: deleting it would leave that entry naming nothing, a
+   * document no one can open. The step's own entries, references and placements still go.
+   */
+  private undoMayDelete(item: Y.Item, pass: UndoPass): boolean {
+    let step: StackItem | undefined;
+    for (let index = pass.steps.length - 1; index >= 0 && !step; index--)
+      if (Y.isDeleted(pass.steps[index].insertions, item.id)) step = pass.steps[index];
+    if (!step) return true;
+    if (
+      item.content instanceof Y.ContentAny &&
+      item.content
+        .getContent()
+        .some(
+          (value) =>
+            isObject(value) &&
+            (typeof value.token === "string" || typeof value[REF] === "string"),
+        )
+    )
+      return true;
+    const insertions = step.insertions;
+    let type: unknown =
+      item.content instanceof Y.ContentType ? item.content.type : item.parent;
+    while (
+      type instanceof Y.AbstractType &&
+      type._item &&
+      Y.isDeleted(insertions, type._item.id)
+    ) {
+      if (this.listsOthers(type, insertions, pass)) return false;
+      const holder = type._item;
+      if (
+        holder.parent === this.entities &&
+        typeof holder.parentSub === "string" &&
+        this.placedElsewhere(holder.parentSub, insertions, pass)
+      )
+        return false;
+      type = holder.parent;
+    }
+    return true;
+  }
+
+  /** Whether `type` lists (or refers to) a shown entity at any depth through an entry this step did not add. */
+  private listsOthers(
+    type: Y.AbstractType<unknown>,
+    insertions: StackItem["insertions"],
+    pass: UndoPass,
+  ): boolean {
+    const known = pass.others.get(type);
+    if (known !== undefined) return known;
+    const items: Y.Item[] = type instanceof Y.Map ? [...type._map.values()] : [];
+    if (type instanceof Y.Array)
+      for (let item = type._start; item; item = item.right) items.push(item);
+    const result = items.some((item) => {
+      if (item.deleted) return false;
+      if (item.content instanceof Y.ContentType)
+        return this.listsOthers(item.content.type, insertions, pass);
+      if (!(item.content instanceof Y.ContentAny)) return false;
+      return item.content.getContent().some((value, offset) => {
+        if (
+          !isObject(value) ||
+          Y.isDeleted(insertions, Y.createID(item.id.client, item.id.clock + offset))
+        )
+          return false;
+        const id =
+          typeof value.token === "string" && typeof value.id === "string"
+            ? value.id
+            : typeof value[REF] === "string"
+              ? value[REF]
+              : undefined;
+        if (!id || this.deleted.get(id) || !this.entities.has(id)) return false;
+        return (
+          typeof value.token !== "string" ||
+          this.placements.get(id)?.token === value.token
+        );
+      });
+    });
+    pass.others.set(type, result);
+    return result;
+  }
+
+  /** Whether another write than this step placed the entity, in a list that shows it. */
+  private placedElsewhere(
+    id: string,
+    insertions: StackItem["insertions"],
+    pass: UndoPass,
+  ): boolean {
+    const known = pass.placed.get(id);
+    if (known !== undefined) return known;
+    const item = this.placements._map.get(id);
+    const placement = this.placements.get(id);
+    const result =
+      !!item &&
+      !item.deleted &&
+      !!placement &&
+      !this.deleted.get(id) &&
+      !Y.isDeleted(insertions, item.id) &&
+      (this.listAt(placement.list)
+        ?.toArray()
+        .some((value) => isObject(value) && value.token === placement.token) ??
+        false);
+    pass.placed.set(id, result);
+    return result;
   }
 
   getRichFragment(entityId: string, field: string): Y.XmlFragment | undefined {

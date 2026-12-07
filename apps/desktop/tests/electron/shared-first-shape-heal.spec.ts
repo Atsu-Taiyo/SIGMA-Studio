@@ -18,7 +18,8 @@ import { handleSessionPrompts } from "./session-prompts";
  * 図形がまだ 1 つもない共有教材に、2 台が同時に最初の図形を入れると、片方の図形が画面からもサーバーの
  * 教材からも消えていた。どちらの端末も図形の入れ物 (ページの図形の層) を新しく作り、片方の入れ物だけが
  * 残るため、もう片方の入れ物に並んでいた図形が置き場所を失う (MISS.md R34)。図形の中身は教材に残って
- * いるので、次に誰かが書き込むとき、置き場所を失った図形を今の入れ物に置き直す。
+ * いるので、次に誰かが書き込むとき、置き場所を失った図形を今の入れ物に置き直す。入れ物を作った側が
+ * 自分の図形を「元に戻す」で取り消しても、置き直した相手の図形は入れ物ごと消さない。
  *
  * 偽サーバーは本物と同じく、受け取った更新をほかの端末の接続へ流す (R5)。「同時」は、受け取った更新を
  * ほかの端末へ流すのを止めておき、両方の書き込みがサーバーに届いてからまとめて流して作る。
@@ -303,6 +304,54 @@ test("a shape lost when two devices drew the first shapes at once comes back wit
     await expect.poll(() => serverShapes(relay).map((shape) => shape.type), { timeout: 30_000 }).toEqual(["geo", "geo"]);
     const ids = serverShapes(relay).map((shape) => shape.id).sort();
     for (const page of [a, b]) await expect.poll(() => shownShapes(page), { timeout: 30_000 }).toEqual(ids);
+  });
+});
+
+test("undoing the first shape on the device whose figure layer stayed keeps the other device's shape", async () => {
+  await withTwoDevices(async (pages, relay) => {
+    // 2 台が同時に最初の四角形を描き、図形の層は片方だけが残る。
+    relay.hold();
+    let before = relay.accepted(ACTORS[0]);
+    await drawRectangle(pages[0], { x: 80, y: 720 });
+    await sent(pages[0], relay, ACTORS[0], before);
+    // 相手はまだ描いていないので、見えるのは自分の四角形だけ。後から書いた側は、書き込みのあとの
+    // 同期で相手の書き込みも受け取るので、ここで見ておく。
+    const [first] = await shownShapes(pages[0]);
+    before = relay.accepted(ACTORS[1]);
+    await drawRectangle(pages[1], { x: 360, y: 720 });
+    await sent(pages[1], relay, ACTORS[1], before);
+    relay.release();
+    await expect.poll(() => serverShapes(relay).length, { timeout: 30_000 }).toBe(1);
+    const shown = serverShapes(relay)[0].id;
+    const stayed = shown === first ? 0 : 1;
+    const [winner, loser] = [pages[stayed], pages[1 - stayed]];
+
+    // 層を失った側が本文を書き換え、自分の四角形を層が残った側の層へ戻す。
+    before = relay.accepted(ACTORS[1 - stayed]);
+    await typeInBody(loser, "を直す");
+    await sent(loser, relay, ACTORS[1 - stayed], before);
+    await expect.poll(() => serverShapes(relay).length, { timeout: 30_000 }).toBe(2);
+    const both = serverShapes(relay).map((shape) => shape.id).sort();
+    expect(both).toContain(first);
+    expect(both).toContain(shown);
+    const kept = both.find((id) => id !== shown)!;
+    for (const page of pages) await expect.poll(() => shownShapes(page), { timeout: 30_000 }).toEqual(both);
+
+    // 層が残った側が、自分の四角形を入れたことを取り消す。消えるのは自分の四角形だけで、相手の四角形は
+    // 両方の画面とサーバーに残る (直す前は、層ごと消えて相手の四角形も消えた)。
+    before = relay.accepted(ACTORS[stayed]);
+    await winner.locator(".editor-menubar").getByRole("button", { name: "元に戻す", exact: true }).click();
+    await sent(winner, relay, ACTORS[stayed], before);
+    await expect.poll(() => serverShapes(relay).map((shape) => shape.id), { timeout: 30_000 }).toEqual([kept]);
+    for (const page of pages) await expect.poll(() => shownShapes(page), { timeout: 30_000 }).toEqual([kept]);
+
+    // 次に本文を書き換えても、相手の四角形はそのまま (直す前は、置き場所ごと消えて戻らなかった)。
+    before = relay.accepted(ACTORS[stayed]);
+    await typeInBody(winner, "！");
+    await sent(winner, relay, ACTORS[stayed], before);
+    await expect.poll(() => serverBody(relay), { timeout: 30_000 }).toContain("！");
+    expect(serverShapes(relay).map((shape) => shape.id)).toEqual([kept]);
+    for (const page of pages) await expect.poll(() => shownShapes(page), { timeout: 30_000 }).toEqual([kept]);
   });
 });
 
