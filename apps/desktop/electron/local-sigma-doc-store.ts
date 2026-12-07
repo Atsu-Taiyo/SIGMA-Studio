@@ -2306,10 +2306,7 @@ export class LocalSigmaDocStore {
       // 受け付けた順の番号を持つ記録は、より後に受け付けた記録がもう書かれていたら書かない。番号の無い
       // 書き込み (削除・移動のあとに、いまの記録から消えた教材を外すもの、起動時の整え) は、台帳の中で
       // いまの記録を読んで作るので古くならない。
-      if (turn !== undefined) {
-        if (turn < this.latestTabRecordTurn) return;
-        this.latestTabRecordTurn = turn;
-      }
+      if (turn !== undefined && turn < this.latestTabRecordTurn) return;
       const library = tx.library;
       const visibleFileIds = new Set(this.getVisibleFiles(library).map((file) => file.fileId));
       const activeFileId = visibleFileIds.has(state.activeFileId)
@@ -2341,6 +2338,8 @@ export class LocalSigmaDocStore {
       const data = JSON.stringify(record, null, 2);
       await fs.writeFile(this.workspacePath, data, "utf8");
       this.writeIdentity.rememberSignature(this.workspacePath, data);
+      // 番号は書けたときだけ進める。書けなかった記録の番号で、それより前に受け付けた記録まで止めない。
+      if (turn !== undefined) this.latestTabRecordTurn = turn;
     });
   }
 

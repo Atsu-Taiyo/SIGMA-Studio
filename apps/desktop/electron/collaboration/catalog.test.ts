@@ -560,6 +560,43 @@ it("does not let a material made before a tab choice replace that choice when it
   expect(next).toEqual(expect.objectContaining({ openFileIds: [first, second], activeFileId: second }));
 });
 
+it("does not let a tab record that failed to be written hold back a material made before it", async () => {
+  // The making waited for the ledger while the user chose a tab, and that choice could not be written (the disk
+  // was full once). Only a record that was written may stop older ones, so the making still records the new
+  // material, as it did before records were numbered.
+  const f = await fixture();
+  f.setActor(null);
+  const first = (await f.local.listFiles())[0].fileId;
+  const second = (await f.local.createDocument({ title: "二つ目" })).file.fileId;
+  await f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: first });
+  const createLocal = (f.local as unknown as { createLocalFileFromDocument: (...args: unknown[]) => Promise<unknown> }).createLocalFileFromDocument.bind(f.local);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const hold = vi.spyOn(f.local as unknown as { createLocalFileFromDocument: (...args: unknown[]) => Promise<unknown> }, "createLocalFileFromDocument")
+    .mockImplementationOnce(async (...args) => { await held; return createLocal(...args); });
+  const workspacePath = (f.local as unknown as { workspacePath: string }).workspacePath;
+  const writeFile = fs.writeFile.bind(fs);
+  let failed = false;
+  const write = vi.spyOn(fs, "writeFile").mockImplementation(async (...args: Parameters<typeof fs.writeFile>) => {
+    if (!failed && args[0] === workspacePath) {
+      failed = true;
+      throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+    }
+    return writeFile(...args);
+  });
+  let made: Awaited<ReturnType<LocalSigmaDocStore["createDocument"]>>;
+  try {
+    const making = f.local.createDocument({ title: "代わりの教材" });
+    await vi.waitFor(() => expect(hold).toHaveBeenCalled());
+    expect(await f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: second })).toEqual(expect.objectContaining({ ok: false }));
+    expect(failed).toBe(true);
+    release();
+    made = await making;
+  } finally { release(); hold.mockRestore(); write.mockRestore(); }
+  const next = await new LocalSigmaDocStore(f.directory).initializeWorkspace({ initialDocument: createBlankDocument() });
+  expect(next).toEqual(expect.objectContaining({ openFileIds: [made.file.fileId], activeFileId: made.file.fileId }));
+});
+
 it("still records a material made after the last tab record as the only open one", async () => {
   const f = await fixture();
   f.setActor(null);
