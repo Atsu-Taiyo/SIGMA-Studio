@@ -88,6 +88,11 @@ export interface AiProposalActionsDependencies {
    */
   beginDocumentWrite(): void;
   endDocumentWrite(): void;
+  /**
+   * 共有教材のセッションが、自分の承認した変更を文書に当て終えたときに、その提案の ID で呼ぶ。変更は
+   * 承認の IPC の返答より先に届く (main は返答の前に提案の記録を書く)。共有教材でなければ undefined。
+   */
+  subscribeSessionApprovals?(listener: (proposalIds: readonly string[]) => void): (() => void) | undefined;
   flushOverlayChanges(): void;
   inFlightSavePromiseRef: RefObject<Promise<unknown> | null>;
   isCurrentDocumentDirty(): boolean;
@@ -137,6 +142,7 @@ export function useAiProposalActions({
   finishMcpPreviewBusy,
   beginDocumentWrite,
   endDocumentWrite,
+  subscribeSessionApprovals,
   flushOverlayChanges,
   inFlightSavePromiseRef,
   isCurrentDocumentDirty,
@@ -265,6 +271,12 @@ export function useAiProposalActions({
         await new Promise((resolve) => setTimeout(resolve, AI_APPLY_REMOVE_ANIMATION_MS));
       }
     }
+    // 共有教材では、サーバーが承認した変更が IPC の返答より先にセッションへ届き、画面に出る。返答 (main が
+    // 提案の記録を書き終えた後) まで握ると、図が出た後の打鍵が消えていた。変更を当て終えた時点で放す。
+    const requestedProposalIds = new Set(proposalIds);
+    const stopWatchingSessionApproval = subscribeSessionApprovals?.((approvedIds) => {
+      if (approvedIds.some((proposalId) => requestedProposalIds.has(proposalId))) endDocumentWrite();
+    });
     try {
       const serializedApply = await runSerializedMcpEditPreview({
         // overlay canvasは250ms debounceでEditorShellへ反映するため、承認直前に同期flushする。
@@ -460,6 +472,7 @@ export function useAiProposalActions({
       setAiApplyAnimation(null);
       return { ok: false, reason };
     } finally {
+      stopWatchingSessionApproval?.();
       endDocumentWrite();
       if (!options?.skipBusyGuard) {
         finishMcpPreviewBusy();

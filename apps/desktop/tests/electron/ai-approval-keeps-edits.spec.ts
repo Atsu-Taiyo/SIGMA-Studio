@@ -30,6 +30,10 @@ import { openMaterial } from "./open-material";
  *
  * A shape moved right before approving reaches the document 250 ms later. The approval committed it
  * only after taking the lock, which refused it, and the move was lost.
+ *
+ * In a shared material the server's approved change reaches the page before main answers the approval
+ * (main still records the proposals). The lock was held until that answer, so text typed with the
+ * figure already on the page was lost as well.
  */
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 120"><rect x="10" y="10" width="180" height="100" fill="none" stroke="#111111"/><text x="100" y="66" text-anchor="middle">図1</text></svg>';
@@ -88,6 +92,38 @@ async function approveAndTypeRightAway(page: Page, listing: () => Promise<Listin
   await expect(page.locator("[data-ai-proposal-card]")).toHaveCount(0, { timeout: 30_000 });
   await expect(body).toContainText(TYPED);
   await expect(page.locator("img.overlay-image-shape").first()).toBeVisible();
+}
+
+type HeldApproval = { finishedAt: number; answeredAt: number };
+
+/**
+ * Main runs the approval to the end (the server's change, the proposals' records), but its answer to the
+ * renderer waits until `release`. A shared material shows the approved change before the answer.
+ */
+async function holdApprovalAnswer(app: ElectronApplication): Promise<{ state: () => Promise<HeldApproval>; release: () => Promise<void> }> {
+  await app.evaluate(({ ipcMain }) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => Promise<unknown>> })._invokeHandlers;
+    const channel = "storage:approve-mcp-edit-proposals";
+    const original = handlers.get(channel);
+    if (!original) throw new Error(`MISSING_HANDLER ${channel}`);
+    const state: HeldApproval = { finishedAt: 0, answeredAt: 0 };
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    (globalThis as typeof globalThis & { __heldApproval?: { state: HeldApproval; release: () => void } }).__heldApproval = { state, release };
+    ipcMain.removeHandler(channel);
+    ipcMain.handle(channel, async (...args) => {
+      const result = await original(...args);
+      state.finishedAt = Date.now();
+      await released;
+      state.answeredAt = Date.now();
+      return result;
+    });
+  });
+  type Held = typeof globalThis & { __heldApproval: { state: HeldApproval; release: () => void } };
+  return {
+    state: () => app.evaluate(() => ({ ...(globalThis as Held).__heldApproval.state })),
+    release: () => app.evaluate(() => { (globalThis as Held).__heldApproval.release(); }),
+  };
 }
 
 function launchEnv(profile: string, extra: Record<string, string> = {}): Record<string, string> {
@@ -226,8 +262,16 @@ test("a shape moved right before approving an AI proposal keeps its move", async
   }
 });
 
-test("text typed right after approving an AI proposal reaches the sharing server", async ({}, testInfo) => {
-  test.setTimeout(180_000);
+type SharedMaterial = {
+  app: ElectronApplication; page: Page; body: ReturnType<Page["locator"]>; client: Client;
+  root: string; profile: string; fileId: string; remote: SharedDocument;
+};
+
+/**
+ * Opens a shared material served by a fake sharing server (in this process), with a figure proposed by the
+ * local MCP server and waiting to be approved.
+ */
+async function withSharedMaterial(name: string, run: (material: SharedMaterial) => Promise<void>): Promise<void> {
   const root = path.resolve(__dirname, "../..");
   const profile = await seedProfile();
   const sharedId = "77777777-7777-4777-8777-777777777777";
@@ -308,7 +352,7 @@ test("text typed right after approving an AI proposal reaches the sharing server
     NODE_ENV: "development", SIGMA_COLLABORATION_URL: endpoint, SIGMA_SUPABASE_URL: endpoint, SIGMA_SUPABASE_ANON_KEY: "sb_publishable_fixture",
   });
   let app: ElectronApplication | undefined;
-  const client = new Client({ name: "ai-approval-keeps-edits-shared", version: "1" });
+  const client = new Client({ name, version: "1" });
   const launch = async () => {
     const nativeKeyring = process.platform === "linux"
       ? { executablePath: createRequire(path.join(root, "package.json"))("electron") as string }
@@ -369,15 +413,7 @@ test("text typed right after approving an AI proposal reaches the sharing server
     await expect(body).toBeVisible();
     await expect(page.getByRole("status", { name: "クラウド保存済み" })).toBeVisible({ timeout: 30_000 });
     await proposeFigure(app!, page, client, root, profile, seeded.fileId);
-    const listing = await slowLibraryListingAfterApproval(app!);
-
-    await approveAndTypeRightAway(page, listing, body);
-    await expect(body).toHaveText(`共有教材の本文${TYPED}`);
-    // The sharing server has both the approved figure and the text typed after it.
-    await expect.poll(() => JSON.stringify(remote.project()), { timeout: 30_000 }).toContain(TYPED);
-    expect(hasImage(remote.project() as unknown as SigmaDocument)).toBe(true);
-    await expect(page.getByRole("status", { name: "クラウド保存済み" })).toBeVisible({ timeout: 30_000 });
-    await page.screenshot({ path: testInfo.outputPath("ai-approval-typing-shared.png") });
+    await run({ app: app!, page, body, client, root, profile, fileId: seeded.fileId, remote });
   } finally {
     await client.close().catch(() => {});
     await app?.close().catch(() => {});
@@ -387,4 +423,49 @@ test("text typed right after approving an AI proposal reaches the sharing server
     // The app's background agents can still be writing into the profile right after it closes.
     await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
   }
+}
+
+test("text typed right after approving an AI proposal reaches the sharing server", async ({}, testInfo) => {
+  test.setTimeout(180_000);
+  await withSharedMaterial("ai-approval-keeps-edits-shared", async ({ app, page, body, remote }) => {
+    const listing = await slowLibraryListingAfterApproval(app);
+    await approveAndTypeRightAway(page, listing, body);
+    await expect(body).toHaveText(`共有教材の本文${TYPED}`);
+    // The sharing server has both the approved figure and the text typed after it.
+    await expect.poll(() => JSON.stringify(remote.project()), { timeout: 30_000 }).toContain(TYPED);
+    expect(hasImage(remote.project() as unknown as SigmaDocument)).toBe(true);
+    await expect(page.getByRole("status", { name: "クラウド保存済み" })).toBeVisible({ timeout: 30_000 });
+    await page.screenshot({ path: testInfo.outputPath("ai-approval-typing-shared.png") });
+  });
+});
+
+test("text typed while a shared approval has not answered yet stays and reaches the sharing server", async ({}, testInfo) => {
+  test.setTimeout(180_000);
+  await withSharedMaterial("ai-approval-keeps-edits-held", async ({ app, page, body, remote }) => {
+    const held = await holdApprovalAnswer(app);
+    await page.getByRole("button", { name: "適用", exact: true }).first().click();
+    // The server's approved change reaches the page first. Main has finished the approval but its answer is held.
+    await expect(page.locator("img.overlay-image-shape").first()).toBeVisible({ timeout: 30_000 });
+    await expect.poll(async () => (await held.state()).finishedAt, { timeout: 30_000 }).toBeGreaterThan(0);
+
+    await body.click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText(TYPED);
+    await expect(body).toContainText(TYPED);
+    // The text is a shared edit like any other: it reaches the server while the approval still has not answered.
+    await expect.poll(() => JSON.stringify(remote.project()), { timeout: 30_000 }).toContain(TYPED);
+    expect((await held.state()).answeredAt).toBe(0);
+    await page.screenshot({ path: testInfo.outputPath("ai-approval-held-typed.png") });
+
+    // The answer comes back: adopting it and re-reading the lists keep the text.
+    await held.release();
+    await expect(page.locator("[data-ai-proposal-card]")).toHaveCount(0, { timeout: 30_000 });
+    await expect(body).toHaveText(`共有教材の本文${TYPED}`);
+    await expect(page.locator("img.overlay-image-shape").first()).toBeVisible();
+    const project = remote.project() as unknown as SigmaDocument;
+    expect(JSON.stringify(project)).toContain(TYPED);
+    expect(hasImage(project)).toBe(true);
+    await expect(page.getByRole("status", { name: "クラウド保存済み" })).toBeVisible({ timeout: 30_000 });
+    await page.screenshot({ path: testInfo.outputPath("ai-approval-held-answered.png") });
+  });
 });

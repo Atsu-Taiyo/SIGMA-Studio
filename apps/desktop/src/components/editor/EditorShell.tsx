@@ -4058,6 +4058,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     finishMcpPreviewBusy,
     beginDocumentWrite: beginAiDocumentWrite,
     endDocumentWrite: endAiDocumentWrite,
+    subscribeSessionApprovals: (listener) => documentSessionRef.current?.subscribeApprovals?.(listener),
     flushOverlayChanges,
     inFlightSavePromiseRef,
     isCurrentDocumentDirty,

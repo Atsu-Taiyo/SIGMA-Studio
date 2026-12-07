@@ -442,6 +442,49 @@ it("selectively reverts a named AI transaction while retaining newer local and p
   expect(update).toHaveBeenCalled();
   shared.destroy();
 });
+it("tells approval listeners which proposals it applied once the approved change is in the document", () => {
+  const document = createBlankDocument();
+  document.content = [{ id: "p1", type: "paragraph", children: [{ type: "text", text: "本文" }] }];
+  const shared = new SharedDocument();
+  shared.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+  const session = new RendererDocumentSession({ binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(shared.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} }, { update: vi.fn(async () => {}), presence: vi.fn(async () => {}) } as unknown as CollaborationBridge);
+  sessions.push(session);
+  const seen: string[] = [];
+  session.subscribe(() => seen.push(`document:${JSON.stringify(session.project().content[0])}`));
+  const stop = session.subscribeApprovals((proposalIds) => seen.push(`approved:${proposalIds.join(",")}:${JSON.stringify(session.project().content[0])}`));
+  const edit = (text: string) => {
+    const before = shared.project();
+    const after = structuredClone(before);
+    (after.content as ObjectValue[])[0].children = [{ type: "text", text }];
+    const vector = shared.vector();
+    shared.change(before, after);
+    return toBase64(shared.difference(vector));
+  };
+
+  // A peer's edit and an approval made in another window (no private approval ids) are not this user's approval.
+  session.receive({ type: "update", fileId: "file", epoch: 1, update: edit("相手"), identity: { actorId: "peer", operationId: "peer-edit", kind: "manual" } });
+  session.receive({ type: "update", fileId: "file", epoch: 1, update: edit("別の窓"), identity: { actorId: "self", operationId: "other-window", kind: "ai" } });
+  expect(seen.filter((entry) => entry.startsWith("approved:"))).toEqual([]);
+
+  const approval = edit("AIの編集");
+  seen.length = 0;
+  session.receive({ type: "update", fileId: "file", epoch: 1, update: approval, identity: { actorId: "self", operationId: "approval", kind: "ai" }, approvalIds: ["a", "b"] });
+  // The document listeners run first, so the editor already shows the approved change.
+  expect(seen).toHaveLength(2);
+  expect(seen[0]).toMatch(/^document:.*AIの編集/);
+  expect(seen[1]).toMatch(/^approved:a,b:.*AIの編集/);
+
+  // The echo of an approval that is already in the document still tells the listeners (the document is unchanged).
+  seen.length = 0;
+  session.receive({ type: "update", fileId: "file", epoch: 1, update: approval, identity: { actorId: "self", operationId: "approval", kind: "ai" }, approvalIds: ["a", "b"] });
+  expect(seen).toEqual([expect.stringMatching(/^approved:a,b:/)]);
+
+  stop();
+  seen.length = 0;
+  session.receive({ type: "update", fileId: "file", epoch: 1, update: edit("二回目"), identity: { actorId: "self", operationId: "approval-2", kind: "ai" }, approvalIds: ["c"] });
+  expect(seen.filter((entry) => entry.startsWith("approved:"))).toEqual([]);
+  shared.destroy();
+});
 it("keeps per-client roster identity separate from actor identity and publishes only while active", async () => {
   const document = createBlankDocument();
   const shared = new SharedDocument();

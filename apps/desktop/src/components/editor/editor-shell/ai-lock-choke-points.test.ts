@@ -146,5 +146,7 @@ describe("AI lock reads at both document choke points", () => {
     expect(shellSource).toContain("const aiDocumentWriteInProgress = aiDocumentWriteLocked || !sessionWritable;");
     expect(shellSource).toContain("beginDocumentWrite: beginAiDocumentWrite,");
     expect(shellSource).toContain("endDocumentWrite: endAiDocumentWrite,");
+    // 共有教材では、承認した変更がセッションに当たった時点で放す (承認の IPC の返答を待たない)。
+    expect(shellSource).toContain("subscribeSessionApprovals: (listener) => documentSessionRef.current?.subscribeApprovals?.(listener),");
   });
 });

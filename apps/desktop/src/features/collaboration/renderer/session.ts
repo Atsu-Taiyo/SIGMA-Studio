@@ -90,6 +90,7 @@ export class RendererDocumentSession implements DocumentSession {
   readonly shared: SharedDocument;
   private readonly undo: Y.UndoManager;
   private listeners = new Set<() => void>();
+  private approvalListeners = new Set<(proposalIds: readonly string[]) => void>();
   private pending: Promise<unknown> = Promise.resolve();
   private readonly pendingWrites: (() => Promise<unknown>)[] = [];
   private drainingWrites = false;
@@ -362,10 +363,13 @@ export class RendererDocumentSession implements DocumentSession {
     // deduplicates them; do not re-project or synchronously render that echo.
     if (version === this.projectionVersion) {
       countPerformanceEvent("DocumentSession.duplicateUpdateIgnored");
-      return;
+    } else {
+      this.notifyDocument();
+      this.presenceListeners.forEach((listener) => listener());
     }
-    this.notifyDocument();
-    this.presenceListeners.forEach((listener) => listener());
+    // The approved change is in the document (an echo was already in it): the approval no longer needs
+    // the editor held, although main is still recording the proposals before it answers.
+    if (ownApproval) this.approvalListeners.forEach((listener) => listener(event.approvalIds!));
   }
   composition(active: boolean): void {
     this.composing = active;
@@ -406,6 +410,12 @@ export class RendererDocumentSession implements DocumentSession {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  }
+  subscribeApprovals(listener: (proposalIds: readonly string[]) => void): () => void {
+    this.approvalListeners.add(listener);
+    return () => {
+      this.approvalListeners.delete(listener);
     };
   }
   subscribeStatus(listener: () => void): () => void {
@@ -704,6 +714,7 @@ export class RendererDocumentSession implements DocumentSession {
     this.undo.destroy();
     this.shared.destroy();
     this.listeners.clear();
+    this.approvalListeners.clear();
     this.statusListeners.clear();
     this.presenceListeners.clear();
     this.assetListeners.clear();

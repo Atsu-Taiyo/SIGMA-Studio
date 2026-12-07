@@ -582,6 +582,60 @@ describe("editor input lock during proposal actions", () => {
     expect(h.writeLock.current).toBe(false);
   });
 
+  it("in a shared material, lets go once the session has applied the approved change, before the approval answers", async () => {
+    // Main sends the server's approved change to the session, then records the proposals, then answers.
+    const listeners = new Set<(proposalIds: readonly string[]) => void>();
+    const applied = (proposalIds: string[]) => listeners.forEach((listener) => listener(proposalIds));
+    const h = await mount({
+      subscribeSessionApprovals: (listener) => {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+    });
+    const response = deferred(h.approvalResult);
+    h.approve.mockImplementationOnce(() => {
+      h.events.push("approve");
+      return response.promise;
+    });
+    let operation!: Promise<unknown>;
+    await act(async () => { operation = track(h.read().applyAiEditPreviewGroup(["proposal"])); });
+    expect(h.writeLock.current).toBe(true);
+    expect(listeners.size).toBe(1);
+
+    // Another approval's change (another window, or a proposal not in this request) does not count.
+    act(() => applied(["other"]));
+    expect(h.writeLock.current).toBe(true);
+    act(() => applied(["other", "proposal"]));
+    expect(h.writeLock.current).toBe(false);
+    expect(h.deps.mcpPreviewBusyRef.current).toBe(true);
+    expect(lockEvents(h.events)).toEqual(["write-lock", "approve", "write-unlock"]);
+
+    await act(async () => { response.resolve(h.approvalResult); await operation; });
+    // The answer adopts the session's current document; nothing takes the lock again.
+    expect(lockEvents(h.events)).toEqual(["write-lock", "approve", "write-unlock", "adopt", "metadata", "proposals", "finish"]);
+    expect(listeners.size).toBe(0);
+  });
+
+  it("stops listening for the session's approval when the approval fails", async () => {
+    const listeners = new Set<(proposalIds: readonly string[]) => void>();
+    const h = await mount({
+      subscribeSessionApprovals: (listener) => {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+    });
+    // Read inside the approval, checked outside it: the action catches what the approval throws.
+    let listeningDuringApproval = -1;
+    h.approve.mockImplementationOnce(async () => {
+      listeningDuringApproval = listeners.size;
+      return { ok: false, error: "承認できませんでした" };
+    });
+    await act(async () => { await h.read().applyAiEditPreviewGroup(["proposal"]); });
+    expect(listeningDuringApproval).toBe(1);
+    expect(listeners.size).toBe(0);
+    expect(h.writeLock.current).toBe(false);
+  });
+
   it("lets go when the approval fails, before the proposals are read again", async () => {
     const h = await mount();
     h.approve.mockImplementationOnce(async () => {
