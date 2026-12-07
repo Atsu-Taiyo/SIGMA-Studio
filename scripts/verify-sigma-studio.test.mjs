@@ -3,6 +3,7 @@
 // Each test copies the script into a throwaway Git checkout, so the real checkout is never touched.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
   cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync,
@@ -56,34 +57,47 @@ function dummy(file) {
   return file;
 }
 
-test("stop undoes the run's own next dev rewrite of next-env.d.ts", (t) => {
+const digest = (text) => createHash("sha256").update(text).digest("hex");
+
+test("stop never writes next-env.d.ts back; it only reports that next dev changed it", (t) => {
   const fixture = checkout(t);
   fixture.setNextEnv(DEV_WRITTEN);
-  fixture.writeRun("web", { status: "ready", nextEnv: { before: COMMITTED, written: DEV_WRITTEN } });
+  fixture.writeRun("web", { status: "ready", nextEnvBefore: digest(COMMITTED) });
   const { code, output } = fixture.cli(["stop", "--run", "web"]);
   assert.equal(code, 0, output);
-  assert.equal(fixture.nextEnv(), COMMITTED);
-  assert.ok(fixture.nextEnvIsClean(), output);
-  assert.match(output, /"nextEnv": "restored"/);
+  assert.equal(fixture.nextEnv(), DEV_WRITTEN);
+  assert.match(output, /"nextEnv": "changed since launch and left as is/);
   assert.equal(existsSync(path.join(fixture.runRoot("web"), "profile")), false);
 });
 
-test("stop keeps a person's edit to next-env.d.ts made after the web launch", (t) => {
+test("stop says next-env.d.ts is unchanged when it matches the launch", (t) => {
   const fixture = checkout(t);
-  const edited = `${DEV_WRITTEN}// edited by hand while the run was open\n`;
-  fixture.setNextEnv(edited);
-  fixture.writeRun("web", { status: "ready", nextEnv: { before: COMMITTED, written: DEV_WRITTEN } });
+  fixture.writeRun("web", { status: "ready", nextEnvBefore: digest(COMMITTED) });
   const { code, output } = fixture.cli(["stop", "--run", "web"]);
   assert.equal(code, 0, output);
+  assert.match(output, /"nextEnv": "unchanged"/);
+  assert.ok(fixture.nextEnvIsClean(), output);
+});
+
+test("an edit made while next dev was starting stays, even when it was recorded as next dev's write", (t) => {
+  // The previous version took the file at the first response as next dev's write and put the launch
+  // content back when the file still matched it, so an edit made before that response was lost.
+  const fixture = checkout(t);
+  const edited = `${DEV_WRITTEN}// edited by hand before the first response\n`;
+  fixture.setNextEnv(edited);
+  fixture.writeRun("previous", { status: "ready", nextEnv: { before: COMMITTED, written: edited } });
+  const previous = fixture.cli(["stop", "--run", "previous"]);
+  assert.equal(previous.code, 0, previous.output);
   assert.equal(fixture.nextEnv(), edited);
-  assert.match(output, /"nextEnv": "kept/);
-  // A second stop (cleanup is often repeated) must not change its mind.
-  assert.equal(fixture.cli(["stop", "--run", "web"]).code, 0);
+  assert.match(previous.output, /"nextEnv": "not checked/);
+  fixture.writeRun("current", { status: "ready", nextEnvBefore: digest(COMMITTED) });
+  const current = fixture.cli(["stop", "--run", "current"]);
+  assert.equal(current.code, 0, current.output);
   assert.equal(fixture.nextEnv(), edited);
 });
 
-test("stop keeps a person's edit to next-env.d.ts for a run recorded by the earlier version", (t) => {
-  // The earlier version recorded only `restoreNextEnv: true` and ran `git checkout --` on any change.
+test("stop keeps a person's edit to next-env.d.ts for a run recorded by the first version", (t) => {
+  // The first version recorded only `restoreNextEnv: true` and ran `git checkout --` on any change.
   const fixture = checkout(t);
   const edited = `${COMMITTED}// edited by hand while the run was open\n`;
   fixture.setNextEnv(edited);
@@ -93,13 +107,15 @@ test("stop keeps a person's edit to next-env.d.ts for a run recorded by the earl
   assert.equal(fixture.nextEnv(), edited);
 });
 
-test("stop leaves next-env.d.ts alone when the run did not change it", (t) => {
+test("stop leaves next-env.d.ts alone for a desktop run", (t) => {
   const fixture = checkout(t);
   const edited = `${COMMITTED}// edited by hand\n`;
   fixture.setNextEnv(edited);
   fixture.writeRun("desktop", { status: "ready", surface: "desktop" });
-  assert.equal(fixture.cli(["stop", "--run", "desktop"]).code, 0);
+  const { code, output } = fixture.cli(["stop", "--run", "desktop"]);
+  assert.equal(code, 0, output);
   assert.equal(fixture.nextEnv(), edited);
+  assert.match(output, /"nextEnv": "untouched"/);
 });
 
 for (const run of ["..", ".", "../verify", "a/../..", "/tmp", ".hidden", "-x", "a\\b", ""]) {
@@ -133,6 +149,45 @@ test("a run folder that links outside tmp/verify is refused", { skip: process.pl
   assert.notEqual(code, 0, output);
   assert.ok(existsSync(kept), output);
   assert.equal(JSON.parse(readFileSync(path.join(elsewhere, "state.json"), "utf8")).status, "ready");
+});
+
+for (const linked of ["tmp/verify", "tmp"]) {
+  for (const recorded of [true, false]) {
+    test(`${linked} that links outside the checkout is refused (${recorded ? "with" : "without"} a run record)`, { skip: process.platform === "win32" }, (t) => {
+      const fixture = checkout(t);
+      const elsewhere = path.join(fixture.repo, "..", `${path.basename(fixture.repo)}-elsewhere`);
+      t.after(() => rmSync(elsewhere, { recursive: true, force: true }));
+      const runFolder = path.join(elsewhere, linked === "tmp" ? "verify/web" : "web");
+      const kept = dummy(path.join(runFolder, "profile/keep.txt"));
+      if (recorded) writeFileSync(path.join(runFolder, "state.json"), JSON.stringify({ status: "ready", run: "web", surface: "desktop" }));
+      mkdirSync(path.dirname(path.join(fixture.repo, linked)), { recursive: true });
+      symlinkSync(elsewhere, path.join(fixture.repo, linked));
+      for (const args of [["stop", "--run", "web"], ["launch", "--fresh", "--run", "web"], ["runs"]]) {
+        const { code, output } = fixture.cli(args);
+        assert.notEqual(code, 0, `${args.join(" ")} should fail\n${output}`);
+        assert.match(output, /must be a folder in this checkout/, output);
+        assert.ok(existsSync(kept), `${args.join(" ")} deleted ${kept}`);
+      }
+    });
+  }
+}
+
+test("stop deletes nothing for a run it has no record of", (t) => {
+  const fixture = checkout(t);
+  const kept = dummy(path.join(fixture.runRoot("unknown"), "profile/keep.txt"));
+  const { code, output } = fixture.cli(["stop", "--run", "unknown"]);
+  assert.equal(code, 0, output);
+  assert.match(output, /nothing was deleted/);
+  assert.ok(existsSync(kept), output);
+});
+
+test("launch --fresh refuses a profile it did not make", (t) => {
+  const fixture = checkout(t);
+  const kept = dummy(path.join(fixture.runRoot("unknown"), "profile/keep.txt"));
+  const { code, output } = fixture.cli(["launch", "--fresh", "--run", "unknown"]);
+  assert.notEqual(code, 0, output);
+  assert.match(output, /has no record/);
+  assert.ok(existsSync(kept), output);
 });
 
 test("a profile that is a link is unlinked, not followed", { skip: process.platform === "win32" }, (t) => {

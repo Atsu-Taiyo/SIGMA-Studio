@@ -117,9 +117,9 @@ sv stop --run proof --keep-profile   # データを残して調べたいとき
 sv runs                      # run の一覧と状態
 ```
 
-- 止めるのは、その run の記録にあるプロセスだけ (操作役・アプリ・ブラウザ版の開発サーバー)。プロセス名で止めない。別の SIGMA Studio は利用者のもの。一度 `stop` した run では、記録の番号が別のプロセスに使い回されているかもしれないので何も止めない。消すのは `tmp/verify/<run>/profile` だけ。
+- 止めるのは、その run の記録にあるプロセスだけ (操作役・アプリ・ブラウザ版の開発サーバー)。プロセス名で止めない。別の SIGMA Studio は利用者のもの。一度 `stop` した run では、記録の番号が別のプロセスに使い回されているかもしれないので何も止めない。消すのは、記録のある run の `tmp/verify/<run>/profile` だけ。記録の無い run では何も消さない。`tmp`・`tmp/verify`・`tmp/verify/<run>` のどれかが別の場所へのリンクなら、どのコマンドも動かない。
 - 証拠フォルダは消さない。要らなくなったら `tmp/verify/<run>` ごと手で消す。
-- ブラウザ版の `next dev` は追跡対象の `apps/desktop/next-env.d.ts` を起動時に書き換える。`stop` は、中身がその run の `next dev` が書いたままのときだけ起動前の中身に戻す。run の途中で人が書き換えていたら触らず、結果の `nextEnv` に `kept` と出る。
+- ブラウザ版の `next dev` は追跡対象の `apps/desktop/next-env.d.ts` を起動時に書き換える（`./.next/types/` が `./.next/dev/types/` になる）。`stop` はこのファイルを書き戻さない。開発サーバーの書き換えと人の編集を見分けられないため。起動前と違えば、結果の `nextEnv` に `changed since launch and left as is` と出るので、`git diff -- apps/desktop/next-env.d.ts` を見て、開発サーバーの行だけなら自分で戻す。人の編集が混じっていたら触らない。
 - 途中で失敗したときも、毎回 `sv stop` を実行してから次を試す。操作役が落ちていても、記録にあるプロセスを止める。
 
 ## 気をつけること

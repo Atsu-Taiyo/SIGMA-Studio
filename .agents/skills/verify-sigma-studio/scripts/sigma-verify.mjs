@@ -6,7 +6,7 @@
 // Chromium launcher, the same one the repository's e2e specs use). Every other command talks to
 // that driver over 127.0.0.1 with a per-run token, so an agent can look, decide and act step by step.
 import { spawn, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync,
   writeFileSync,
@@ -91,10 +91,7 @@ function runPaths(run) {
     throw new Error(`Run id must start with a letter or digit, then letters, digits, dot, dash or underscore: ${JSON.stringify(run)}`);
   }
   const root = path.join(RUNS, run);
-  // Everything a run reads, writes and deletes lives under this folder, so it must really be tmp/verify/<run>.
-  if (existsSync(root) && realpathSync(root) !== path.join(realpathSync(RUNS), run)) {
-    throw new Error(`${root} leads outside ${RUNS}; not using it as a run folder`);
-  }
+  assertInsideCheckout(path.relative(REPO, root));
   return {
     root,
     state: path.join(root, "state.json"),
@@ -105,28 +102,47 @@ function runPaths(run) {
   };
 }
 
-/** Deletes the run's own profile. The path is built by runPaths, so it is tmp/verify/<run>/profile; a link there is removed, not followed. */
-function removeProfile(paths) {
-  if (path.dirname(paths.profile) !== paths.root || path.dirname(paths.root) !== RUNS) throw new Error(`Refusing to delete ${paths.profile}`);
-  rmSync(paths.profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-}
-
-function readText(file) {
-  try { return readFileSync(file, "utf8"); } catch (error) { if (error.code === "ENOENT") return null; throw error; }
+/**
+ * Everything a run reads, writes and deletes lives under tmp/verify/<run>. Each of tmp, tmp/verify and
+ * tmp/verify/<run> that exists must be a real folder at that place in this checkout, not a link to
+ * somewhere else, so no run can write or delete outside the checkout.
+ */
+function assertInsideCheckout(relativeRoot) {
+  const realRepo = realpathSync(REPO);
+  const parts = relativeRoot.split(path.sep);
+  for (let depth = 1; depth <= parts.length; depth += 1) {
+    const relative = parts.slice(0, depth).join(path.sep);
+    let stats;
+    try { stats = lstatSync(path.join(REPO, relative)); } catch (error) { if (error.code === "ENOENT") return; throw error; }
+    if (!stats.isDirectory() || realpathSync(path.join(REPO, relative)) !== path.join(realRepo, relative)) {
+      throw new Error(`${relative} must be a folder in this checkout, not a link or a file; not using it for runs`);
+    }
+  }
 }
 
 /**
- * Puts next-env.d.ts back as the run found it, but only while it still holds exactly what the run's own
- * `next dev` wrote. Any other content is someone's edit, so it stays.
+ * Deletes the run's own profile, only for a run this script recorded. The path is tmp/verify/<run>/profile
+ * (runPaths checked the folders above it); a link there is removed, not followed.
  */
-function restoreNextEnv(record) {
-  if (!record) return "untouched";
-  const now = readText(NEXT_ENV);
-  if (now === record.before) return "unchanged";
-  if (now !== record.written) return "kept: changed after the run's next dev wrote it";
-  if (record.before === null) rmSync(NEXT_ENV, { force: true });
-  else writeFileSync(NEXT_ENV, record.before);
-  return "restored";
+function removeProfile(paths) {
+  if (path.dirname(paths.profile) !== paths.root || path.dirname(paths.root) !== RUNS) throw new Error(`Refusing to delete ${paths.profile}`);
+  assertInsideCheckout(path.relative(REPO, paths.root));
+  rmSync(paths.profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+}
+
+function fileDigest(file) {
+  try { return createHash("sha256").update(readFileSync(file)).digest("hex"); } catch (error) { if (error.code === "ENOENT") return null; throw error; }
+}
+
+/**
+ * next dev rewrites the tracked next-env.d.ts at startup. Nothing here can tell its write from a person's
+ * edit, so the file is never written back: stop only says whether it differs from before the launch.
+ */
+function nextEnvReport(state) {
+  if (!state || state.surface !== "web" || state.devUrl) return "untouched";
+  if (state.nextEnvBefore === undefined) return "not checked (recorded by an earlier version); left as is";
+  if (fileDigest(NEXT_ENV) === state.nextEnvBefore) return "unchanged";
+  return "changed since launch and left as is (next dev rewrites it): check git diff -- apps/desktop/next-env.d.ts and put back only next dev's lines yourself";
 }
 
 function readState(paths) {
@@ -188,7 +204,10 @@ async function launch(paths, options) {
   if (existing && isAlive(existing.driverPid)) {
     throw new Error(`Run "${path.basename(paths.root)}" already has a driver (pid ${existing.driverPid}). Use doctor, or stop it first.`);
   }
-  if (options.fresh) removeProfile(paths);
+  if (options.fresh) {
+    if (existing) removeProfile(paths);
+    else if (existsSync(paths.profile)) throw new Error(`${paths.profile} exists but this run has no record, so it was not made here. Use another run name, or remove it yourself.`);
+  }
   mkdirSync(paths.logs, { recursive: true });
   const surface = options.surface ?? "desktop";
   if (!["desktop", "web"].includes(surface)) throw new Error("--surface must be desktop or web");
@@ -277,9 +296,11 @@ async function doctor(paths) {
 
 async function stop(paths, options) {
   const state = readState(paths);
+  // Without a record this script started nothing here, so there is nothing of its own to stop or delete.
+  if (!state) return { stopped: false, reason: `no record of run "${path.basename(paths.root)}"; nothing was deleted` };
   // Only processes this run recorded, and not after an earlier stop: by then the pids may be someone else's.
   // Never kill by name: other SIGMA Studio windows belong to someone else.
-  if (state && state.status !== "stopped") {
+  if (state.status !== "stopped") {
     if (isAlive(state.driverPid)) {
       try { await call(paths, "stop", {}); } catch (error) { console.error(`Driver did not stop cleanly: ${error.message}`); }
       const deadline = Date.now() + 30_000;
@@ -291,9 +312,8 @@ async function stop(paths, options) {
       }
     }
   }
-  // next dev rewrites this tracked file at startup. Undo only that write, once.
-  const nextEnv = restoreNextEnv(state?.nextEnv);
-  if (state) writeState(paths, { ...state, status: "stopped", nextEnv: null, stoppedAt: state.stoppedAt ?? new Date().toISOString() });
+  const nextEnv = nextEnvReport(state);
+  writeState(paths, { ...state, status: "stopped", stoppedAt: state.stoppedAt ?? new Date().toISOString() });
   if (!options["keep-profile"]) removeProfile(paths);
   return { evidence: paths.evidence, profileRemoved: !options["keep-profile"], nextEnv };
 }
@@ -537,8 +557,8 @@ async function runDriver(run, config) {
   let webServer = null;
   let baseUrl = null;
   let restarting = false;
-  // next-env.d.ts before and right after this run's next dev wrote it; stop undoes only that write.
-  let nextEnv = null;
+  // next-env.d.ts as it was before this run's next dev started, so stop can say whether it changed.
+  let nextEnvBefore;
   const log = (line) => appendFileSync(paths.driverLog, `${new Date().toISOString()} ${line}\n`);
   const consoleLog = path.join(paths.logs, "renderer-console.log");
 
@@ -602,7 +622,7 @@ async function runDriver(run, config) {
   async function startWeb() {
     if (config.devUrl) baseUrl = config.devUrl;
     else {
-      const before = readText(NEXT_ENV);
+      nextEnvBefore = fileDigest(NEXT_ENV);
       const port = await freePort();
       baseUrl = `http://127.0.0.1:${port}`;
       const serverLog = openSync(path.join(paths.logs, "web-dev-server.log"), "a");
@@ -613,14 +633,7 @@ async function runDriver(run, config) {
       const deadline = Date.now() + 180_000;
       for (;;) {
         if (webServer.exitCode !== null) throw new Error("next dev exited; see evidence/logs/web-dev-server.log (another dev server in this checkout holds .next?)");
-        try {
-          if ((await fetch(baseUrl)).ok) {
-            // next dev writes next-env.d.ts while it sets up, before it answers the first request.
-            const written = readText(NEXT_ENV);
-            if (written !== before) nextEnv = { before, written };
-            break;
-          }
-        } catch { /* not listening yet */ }
+        try { if ((await fetch(baseUrl)).ok) break; } catch { /* not listening yet */ }
         if (Date.now() > deadline) throw new Error("next dev did not answer within 180s");
         await new Promise((resolve) => setTimeout(resolve, 1000));
       }
@@ -846,13 +859,13 @@ async function runDriver(run, config) {
     const gitRev = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd: REPO, encoding: "utf8" }).stdout.trim();
     writeState(paths, {
       status: "ready", run, surface: config.surface, devUrl: config.devUrl, baseUrl, url: page.url(),
-      driverPid: process.pid, appPid, webServerPid: webServer?.pid ?? null, nextEnv, port: server.address().port, token,
+      driverPid: process.pid, appPid, webServerPid: webServer?.pid ?? null, nextEnvBefore, port: server.address().port, token,
       profile: paths.profile, evidence: paths.evidence, repo: REPO, gitRev, startedAt: new Date().toISOString(),
     });
     log(`ready pid=${appPid} url=${page.url()}`);
   } catch (error) {
     log(`launch failed: ${error.stack ?? error.message}`);
-    writeState(paths, { ...stateNow(), status: "failed", error: error.message, driverPid: process.pid, appPid: app?.process().pid ?? null, webServerPid: webServer?.pid ?? null, nextEnv });
+    writeState(paths, { ...stateNow(), status: "failed", error: error.message, driverPid: process.pid, appPid: app?.process().pid ?? null, webServerPid: webServer?.pid ?? null, nextEnvBefore });
     await shutdown(1);
   }
 }
