@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 import { ensurePageLayout } from "@/features/document";
 import type { ParagraphNode, ProblemNode, SigmaDocument } from "@/types/sigma-doc";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const FRAME_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100"><rect x="3" y="3" width="154" height="94" fill="none" stroke="#c2185b" stroke-width="4"/></svg>';
@@ -60,7 +61,7 @@ test("the AI frame chat keeps drawing after the dialog is closed, tells when it 
       (document) => window.desktopAPI!.storage.createFileFromDocument({ document }),
       createDocument(),
     );
-    await page.reload();
+    await openMaterial(page, created.file.fileId);
     const prompt = page.locator('[data-problem-area="prompt"][data-problem-id="problem_ai_frame"]').first();
     await expect(prompt).toBeVisible();
 
