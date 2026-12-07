@@ -1,16 +1,12 @@
 "use client";
 
-import { Check, ChevronDown } from "lucide-react";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { Check, ChevronDown, ChevronUp } from "lucide-react";
+import { Select as SelectPrimitive } from "radix-ui";
+import { useRef, useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
+import { POPOVER_LAYER_PROPS, stopEscapePropagation } from "./popover-layer";
 import styles from "./Select.module.css";
-
-/** Layout effects must not run during SSR; fall back to a no-op effect on the server. */
-const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
-const VIEWPORT_MARGIN_PX = 8;
-const TYPEAHEAD_RESET_MS = 700;
 
 export interface SelectOption {
   value: string;
@@ -36,7 +32,13 @@ export interface SelectProps {
   disabled?: boolean;
   /** Shown when `value` matches no option. */
   placeholder?: string;
-  /** Applied to the trigger, so screen-level CSS keeps sizing the control as it did the `select`. */
+  /**
+   * `plain` (default) leaves the trigger's height, border, surface and type to the screen's CSS
+   * (`className`, or a rule such as `.custom-command-panel .ui-select`). `field` gives it the
+   * settings-form look (border, surface, 34px height) for screens that have no CSS of their own.
+   */
+  variant?: "plain" | "field";
+  /** Applied to the trigger, on top of the variant. */
   className?: string;
   style?: CSSProperties;
   id?: string;
@@ -45,8 +47,8 @@ export interface SelectProps {
   "aria-labelledby"?: string;
   "data-testid"?: string;
   /**
-   * `auto` (default) は幅をトリガー以上・内容なりにする (ネイティブの select と同じで、
-   * 狭いツールバーのコントロールでも選択肢が省略されない)。`trigger` はトリガー幅に固定する。
+   * `auto` (default) は幅をトリガー以上・内容なりにする (狭いツールバーのコントロールでも
+   * 選択肢が省略されない)。`trigger` はトリガー幅に固定する。
    */
   menuWidth?: "trigger" | "auto";
 }
@@ -70,20 +72,21 @@ function withStartIndexes(items: SelectItem[]): Array<{ item: SelectItem; startI
   return result;
 }
 
-function findEnabledIndex(options: SelectOption[], from: number, step: number): number {
-  for (let index = from; index >= 0 && index < options.length; index += step) {
-    if (!options[index].disabled) return index;
-  }
-  return -1;
-}
+// Radix reserves the empty string for "nothing selected", while our options may use it as a
+// real value (e.g. "inherit"). Radix only ever sees these position keys; callers keep their values.
+const OPTION_KEY_PREFIX = "option-";
+const optionKey = (index: number) => `${OPTION_KEY_PREFIX}${index}`;
+const optionIndex = (key: string) => Number(key.slice(OPTION_KEY_PREFIX.length));
 
 /**
- * The app's only dropdown. A native `<select>` hands the list to the OS, which paints it in the
- * platform's own language and changes shape per platform; this keeps the list inside the product
+ * The app's only dropdown, built on Radix Select (the primitive shadcn/ui and Orca build theirs
+ * on). A native `<select>` hands the list to the OS, which paints it in the platform's own
+ * language and changes shape per platform; this keeps the list inside the product
  * (see DESIGN.md > Components > Selects And Pickers).
  *
- * Focus stays on the trigger while the menu is open and the active option is published through
- * `aria-activedescendant`, so the portalled list never has to steal focus from the caller.
+ * Radix owns the behaviour (keyboard, typeahead, focus return, collision-aware placement,
+ * dismissal); this wrapper owns the look and keeps the app's DOM signature: the closed trigger
+ * publishes `data-value` / `data-option-count`, and each option carries its real `data-value`.
  */
 export function Select({
   value,
@@ -91,6 +94,7 @@ export function Select({
   options,
   disabled = false,
   placeholder,
+  variant = "plain",
   className,
   style,
   id,
@@ -99,283 +103,106 @@ export function Select({
   ...aria
 }: SelectProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const typeaheadRef = useRef<{ query: string; timer: ReturnType<typeof setTimeout> | null }>({
-    query: "",
-    timer: null,
-  });
-  const generatedId = useId();
-  const listboxId = `${id ?? generatedId}-listbox`;
   const [open, setOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(-1);
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
-  const [menuStyle, setMenuStyle] = useState<CSSProperties | null>(null);
 
   const flatOptions = flattenOptions(options);
   const selectedIndex = flatOptions.findIndex((option) => option.value === value);
   const selected = selectedIndex >= 0 ? flatOptions[selectedIndex] : undefined;
-  const optionId = (index: number) => `${listboxId}-option-${index}`;
 
-  const closeMenu = useCallback((restoreFocus: boolean) => {
-    setOpen(false);
-    setActiveIndex(-1);
-    if (restoreFocus) triggerRef.current?.focus({ preventScroll: true });
-  }, []);
-
-  const openMenu = useCallback((initialIndex: number) => {
-    if (disabled) return;
-    setActiveIndex(initialIndex);
-    setOpen(true);
-  }, [disabled]);
-
-  const commit = useCallback((index: number) => {
-    const option = flatOptions[index];
-    if (!option || option.disabled) return;
-    if (option.value !== value) onChange(option.value);
-    closeMenu(true);
-  }, [closeMenu, flatOptions, onChange, value]);
-
-  useIsomorphicLayoutEffect(() => {
-    if (!open) {
-      setPortalHost(null);
-      setMenuStyle(null);
-      return;
+  const handleOpenChange = (next: boolean) => {
+    if (next) {
+      // Menus opened from inside a modal are portalled into that modal's backdrop so the modal's
+      // focus isolation keeps treating them as its own content.
+      setPortalHost(triggerRef.current?.closest<HTMLElement>("[data-modal-backdrop]") ?? null);
     }
-    // Menus opened from inside a modal are portalled into that modal's backdrop so the modal's
-    // focus isolation keeps treating them as its own content.
-    setPortalHost(triggerRef.current?.closest<HTMLElement>("[data-modal-backdrop]") ?? document.body);
-  }, [open]);
-
-  useIsomorphicLayoutEffect(() => {
-    if (!open || !portalHost) return;
-    const trigger = triggerRef.current;
-    if (!trigger) return;
-
-    const update = () => {
-      const rect = trigger.getBoundingClientRect();
-      const menu = menuRef.current;
-      const menuHeight = menu?.getBoundingClientRect().height ?? 0;
-      const menuWidthPx = menu?.offsetWidth ?? rect.width;
-      // Use the unclipped content to choose a side. Comparing the last constrained
-      // height with the available space creates a resize feedback loop, especially
-      // when offsetHeight rounds a fractional font-menu height up to a whole pixel.
-      const contentHeight = menu
-        ? menu.scrollHeight + menu.offsetHeight - menu.clientHeight
-        : 0;
-      const below = rect.bottom + 4;
-      const spaceBelow = Math.max(0, Math.floor(window.innerHeight - VIEWPORT_MARGIN_PX - below));
-      const spaceAbove = Math.max(0, Math.floor(rect.top - 4 - VIEWPORT_MARGIN_PX));
-      const opensBelow = contentHeight <= spaceBelow || spaceBelow >= spaceAbove;
-      const maxHeight = opensBelow ? spaceBelow : spaceAbove;
-      const top = opensBelow
-        ? below
-        : Math.max(VIEWPORT_MARGIN_PX, rect.top - 4 - Math.min(menuHeight, maxHeight));
-      const maxLeft = window.innerWidth - VIEWPORT_MARGIN_PX - menuWidthPx;
-      setMenuStyle({
-        position: "fixed",
-        top,
-        left: Math.max(VIEWPORT_MARGIN_PX, Math.min(rect.left, Math.max(VIEWPORT_MARGIN_PX, maxLeft))),
-        ...(menuWidth === "trigger" ? { width: rect.width } : { minWidth: rect.width }),
-        maxHeight,
-      });
-    };
-
-    update();
-    const resizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
-    if (menuRef.current) resizeObserver?.observe(menuRef.current);
-    window.addEventListener("scroll", update, true);
-    window.addEventListener("resize", update);
-    return () => {
-      resizeObserver?.disconnect();
-      window.removeEventListener("scroll", update, true);
-      window.removeEventListener("resize", update);
-    };
-  }, [menuWidth, open, portalHost]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (!target) return;
-      if (menuRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
-      closeMenu(false);
-    };
-    // 呼び出し元のフォーカスを奪わない画面もあるので、Escape はドキュメントでも受ける。
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      closeMenu(false);
-    };
-    document.addEventListener("pointerdown", handlePointerDown, true);
-    document.addEventListener("keydown", handleKeyDown, true);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown, true);
-      document.removeEventListener("keydown", handleKeyDown, true);
-    };
-  }, [closeMenu, open]);
-
-  useEffect(() => {
-    if (!open || activeIndex < 0) return;
-    menuRef.current
-      ?.querySelector<HTMLElement>(`[data-option-index="${activeIndex}"]`)
-      ?.scrollIntoView({ block: "nearest" });
-  }, [activeIndex, open]);
-
-  useEffect(() => () => {
-    if (typeaheadRef.current.timer !== null) clearTimeout(typeaheadRef.current.timer);
-  }, []);
-
-  const runTypeahead = (key: string) => {
-    const typeahead = typeaheadRef.current;
-    if (typeahead.timer !== null) clearTimeout(typeahead.timer);
-    typeahead.query += key.toLowerCase();
-    typeahead.timer = setTimeout(() => {
-      typeahead.query = "";
-      typeahead.timer = null;
-    }, TYPEAHEAD_RESET_MS);
-    const match = flatOptions.findIndex((option) => (
-      !option.disabled && option.label.toLowerCase().startsWith(typeahead.query)
-    ));
-    if (match < 0) return;
-    if (open) setActiveIndex(match);
-    else commit(match);
+    setOpen(next);
   };
 
-  const handleKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (disabled) return;
-    const step = (offset: number) => {
-      event.preventDefault();
-      // 閉じた状態の矢印キーは「開く」だけ。ネイティブの select と違い、開かずに値が変わることはない。
-      if (!open) {
-        openMenu(selectedIndex >= 0 ? selectedIndex : findEnabledIndex(flatOptions, 0, 1));
-        return;
-      }
-      const from = activeIndex >= 0 ? activeIndex : selectedIndex;
-      const next = findEnabledIndex(
-        flatOptions,
-        from < 0 ? (offset > 0 ? 0 : flatOptions.length - 1) : from + offset,
-        offset,
-      );
-      if (next >= 0) setActiveIndex(next);
-    };
-
-    switch (event.key) {
-      case "ArrowDown":
-        step(1);
-        return;
-      case "ArrowUp":
-        step(-1);
-        return;
-      case "Home":
-        if (!open) return;
-        event.preventDefault();
-        setActiveIndex(findEnabledIndex(flatOptions, 0, 1));
-        return;
-      case "End":
-        if (!open) return;
-        event.preventDefault();
-        setActiveIndex(findEnabledIndex(flatOptions, flatOptions.length - 1, -1));
-        return;
-      case "Enter":
-      case " ":
-        event.preventDefault();
-        if (!open) openMenu(selectedIndex >= 0 ? selectedIndex : findEnabledIndex(flatOptions, 0, 1));
-        else commit(activeIndex);
-        return;
-      case "Escape":
-        if (!open) return;
-        event.preventDefault();
-        event.stopPropagation();
-        closeMenu(true);
-        return;
-      case "Tab":
-        if (open) closeMenu(false);
-        return;
-      default:
-        if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
-          event.preventDefault();
-          runTypeahead(event.key);
-        }
-    }
-  };
-
-  const renderOption = (option: SelectOption, index: number) => {
-    const isSelected = option.value === value;
-    return (
-      <div
-        key={option.value}
-        id={optionId(index)}
-        role="option"
-        aria-selected={isSelected}
-        aria-disabled={option.disabled || undefined}
-        className={styles.option}
-        data-option-index={index}
-        data-value={option.value}
-        data-active={index === activeIndex}
-        data-disabled={option.disabled || undefined}
-        style={option.style}
-        onPointerMove={() => {
-          if (!option.disabled && index !== activeIndex) setActiveIndex(index);
-        }}
-        onClick={() => commit(index)}
-      >
-        <Check className={styles.check} size={13} aria-hidden="true" data-visible={isSelected} />
-        <span className={styles.optionLabel}>{option.content ?? option.label}</span>
-      </div>
-    );
-  };
+  const renderOption = (option: SelectOption, index: number) => (
+    <SelectPrimitive.Item
+      key={`${index}:${option.value}`}
+      value={optionKey(index)}
+      textValue={option.label}
+      disabled={option.disabled}
+      className={styles.option}
+      data-value={option.value}
+      style={option.style}
+    >
+      <span className={styles.check} aria-hidden="true">
+        <SelectPrimitive.ItemIndicator>
+          <Check size={13} />
+        </SelectPrimitive.ItemIndicator>
+      </span>
+      {/* Radix ignores `className` on ItemText (its text is also mirrored into the trigger), so the
+          ellipsis lives on a wrapper of our own. */}
+      <span className={styles.optionLabel}>
+        <SelectPrimitive.ItemText>{option.content ?? option.label}</SelectPrimitive.ItemText>
+      </span>
+    </SelectPrimitive.Item>
+  );
 
   return (
-    <>
-      <button
+    <SelectPrimitive.Root
+      open={open}
+      onOpenChange={handleOpenChange}
+      value={selectedIndex >= 0 ? optionKey(selectedIndex) : ""}
+      onValueChange={(key) => {
+        const option = flatOptions[optionIndex(key)];
+        if (option && !option.disabled && option.value !== value) onChange(option.value);
+      }}
+      disabled={disabled}
+    >
+      <SelectPrimitive.Trigger
         {...aria}
         ref={triggerRef}
-        type="button"
         id={id}
         title={title}
-        className={["ui-select", styles.trigger, className].filter(Boolean).join(" ")}
+        className={["ui-select", styles.trigger, variant === "field" && styles.field, className].filter(Boolean).join(" ")}
         style={style}
-        role="combobox"
         aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={open ? listboxId : undefined}
-        aria-activedescendant={open && activeIndex >= 0 ? optionId(activeIndex) : undefined}
-        disabled={disabled}
         data-ui-select-open={open || undefined}
         // The menu only exists while it is open, so the closed trigger is the one place the
         // current value and the size of the list can be observed (DOM signature specs read these).
         data-value={value}
         data-option-count={flatOptions.length}
-        onKeyDown={handleKeyDown}
-        onClick={() => {
-          if (open) closeMenu(false);
-          else openMenu(selectedIndex >= 0 ? selectedIndex : findEnabledIndex(flatOptions, 0, 1));
-        }}
       >
-        <span className={styles.value} data-placeholder={selected ? undefined : true}>
-          {selected?.label ?? placeholder ?? ""}
+        {/* Radix ignores `className` on Value, so the ellipsis and placeholder colour live on a wrapper. */}
+        <span className={styles.value}>
+          <SelectPrimitive.Value placeholder={placeholder}>{selected?.label}</SelectPrimitive.Value>
         </span>
-        <ChevronDown className={styles.chevron} size={13} aria-hidden="true" />
-      </button>
-      {open && portalHost ? createPortal(
-        <div
-          ref={menuRef}
-          id={listboxId}
-          role="listbox"
+        <SelectPrimitive.Icon className={styles.chevron}>
+          <ChevronDown size={13} aria-hidden="true" />
+        </SelectPrimitive.Icon>
+      </SelectPrimitive.Trigger>
+      <SelectPrimitive.Portal container={portalHost ?? undefined}>
+        <SelectPrimitive.Content
+          {...POPOVER_LAYER_PROPS}
           className={`ui-select-menu ${styles.menu}`}
-          // Measured off-screen on the first pass so it can be positioned without flashing.
-          style={menuStyle ?? { position: "fixed", top: -9999, left: -9999 }}
+          onEscapeKeyDown={stopEscapePropagation()}
+          position="popper"
+          side="bottom"
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+          data-menu-width={menuWidth}
         >
-          {withStartIndexes(options).map(({ item, startIndex }) => (isGroup(item) ? (
-            <div key={`group-${item.label}`} role="group" aria-label={item.label} className={styles.group}>
-              <div className={styles.groupLabel} aria-hidden="true">{item.label}</div>
-              {item.options.map((option, offset) => renderOption(option, startIndex + offset))}
-            </div>
-          ) : renderOption(item, startIndex)))}
-        </div>,
-        portalHost,
-      ) : null}
-    </>
+          <SelectPrimitive.ScrollUpButton className={styles.scrollButton}>
+            <ChevronUp size={13} aria-hidden="true" />
+          </SelectPrimitive.ScrollUpButton>
+          <SelectPrimitive.Viewport className={styles.viewport}>
+            {withStartIndexes(options).map(({ item, startIndex }) => (isGroup(item) ? (
+              <SelectPrimitive.Group key={`group-${item.label}`} className={styles.group}>
+                <SelectPrimitive.Label className={styles.groupLabel}>{item.label}</SelectPrimitive.Label>
+                {item.options.map((option, offset) => renderOption(option, startIndex + offset))}
+              </SelectPrimitive.Group>
+            ) : renderOption(item, startIndex)))}
+          </SelectPrimitive.Viewport>
+          <SelectPrimitive.ScrollDownButton className={styles.scrollButton}>
+            <ChevronDown size={13} aria-hidden="true" />
+          </SelectPrimitive.ScrollDownButton>
+        </SelectPrimitive.Content>
+      </SelectPrimitive.Portal>
+    </SelectPrimitive.Root>
   );
 }
