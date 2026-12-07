@@ -174,6 +174,25 @@ describe("overlay derived session and single save boundary", () => {
     expect(h.changed.mock.calls[0][1]?.base?.shapes.map(item => item.id)).toEqual(["text", "other"]);
     await act(async () => h.root.unmount());
   });
+  it("shows shapes others add even when the document changed the shape being edited, and its next write keeps both changes to that shape (MISS.md R33)", async () => {
+    const other: OverlayShape = { ...shape, id: "other", x: 300 };
+    const h = harness(); await h.render(overlay([shape]));
+    await act(async () => h.current().transitionMode({ type: "editText", shapeId: shape.id }));
+    const edited = h.current().shapes[0];
+    // The document's copy of the edited shape differs (another device's change, or parts the shared
+    // document renamed after this layer inserted the shape), and another shape arrives with it.
+    const external = overlay([{ ...shape, props: { ...shape.props, color: "red" } } as OverlayShape, other]);
+    await h.render(external);
+    expect(h.current().shapes.map(item => item.id)).toEqual(["text", "other"]);
+    expect(h.current().shapes[0]).toBe(edited);
+    await act(async () => vi.advanceTimersByTime(500)); expect(h.changed).not.toHaveBeenCalled();
+    await act(async () => h.current().updateShape({ id: shape.id, type: "text", x: 40 }, { commit: true }));
+    const [written, options] = h.changed.mock.calls[0];
+    const merged = mergeOverlaySnapshot(options!.base!, written.overlaySnapshot!, external.overlaySnapshot!);
+    expect(merged.shapes.map(item => item.id)).toEqual(["text", "other"]);
+    expect(merged.shapes[0]).toMatchObject({ x: 40, props: { color: "red" } });
+    await act(async () => h.root.unmount());
+  });
   it("moves what it did not change with the document while one shape is being edited, so its next write keeps another writer's extensions (MISS.md R33)", async () => {
     const withExtensions = (enabled: boolean): PageOverlay => ({ overlaySnapshot: { version: 1, shapes: [shape], assets: {}, extensions: { "vendor.example": { enabled } } } });
     const h = harness(); await h.render(withExtensions(true));

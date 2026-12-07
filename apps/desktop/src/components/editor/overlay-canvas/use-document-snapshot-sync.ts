@@ -140,23 +140,31 @@ export function useDocumentSnapshotSync({
    * 編集中 (`EDITING_MODE_IDS`) に届いた外の変更のうち、編集中の図形以外を画面へ取り込む
    * (共有相手が足した・動かした図形が、編集を終えるまで見えないままにならないように。MISS.md R33)。
    * 手元の写しからは `overlayBaseRef` 以降の自分の変更だけを残し、編集中の図形はそのまま触らない。
-   * 編集中の図形を外が変えていた・消していたときは何もしない (select に戻ってから丸ごと採用する)。
+   * 編集中の図形を外が変えていても (相手の編集、入れたばかりの立体の部品の ID を共有文書が付け直した
+   * もの。R32)、その図形だけは取り込まず、基準もその図形だけ前のままにする。次の書き込みで、外の変更と
+   * 自分の変更が項目ごとに合わさる。編集中の図形を外が消していたときは何もしない (select に戻ってから
+   * 丸ごと採用する)。
    */
   const takeInBesideEdit = useCallback((documentSnapshot: OverlaySnapshot, editingShapeId: string) => {
     const normalized = normalizeOverlaySnapshot(documentSnapshot);
     const base = overlayBaseRef.current;
     const editedThere = normalized.shapes.find((shape) => shape.id === editingShapeId);
-    if (!editedThere || !areStructurallyEqual(editedThere, base.shapes.find((shape) => shape.id === editingShapeId))) {
+    if (!editedThere) {
       return;
     }
-    reconciledDocumentSnapshotRef.current = documentSnapshot;
+    const editedInBase = base.shapes.find((shape) => shape.id === editingShapeId);
+    const editedChangedThere = editedInBase !== undefined && !areStructurallyEqual(editedThere, editedInBase);
+    // Only when nothing is left out: otherwise going back to select adopts the edited shape too.
+    if (!editedChangedThere) reconciledDocumentSnapshotRef.current = documentSnapshot;
     const merged = mergeOverlaySnapshot(base, {
       version: 1,
       shapes: shapesRef.current,
       assets: assetsRef.current,
       ...(extensionsRef.current ? { extensions: extensionsRef.current } : {}),
     }, normalized);
-    overlayBaseRef.current = normalized;
+    overlayBaseRef.current = editedChangedThere
+      ? { ...normalized, shapes: normalized.shapes.map((shape) => shape.id === editingShapeId ? editedInBase : shape) }
+      : normalized;
     const previous = new Map(shapesRef.current.map((shape) => [shape.id, shape]));
     const nextShapes = normalizeOverlayGroups(resolveShapesPosition(
       merged.shapes,
