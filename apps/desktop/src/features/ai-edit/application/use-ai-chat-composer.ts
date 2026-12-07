@@ -137,7 +137,6 @@ export function useAiChatComposer({document,documentIdentityKey,documentWorkspac
   const [contextPickerDocLoading, setContextPickerDocLoading] = useState(false);
   const [contextPickerActiveIndex, setContextPickerActiveIndex] = useState(0);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
-  const [modelFlyout, setModelFlyout] = useState<"model" | "effort" | null>(null);
   const [dismissedReferenceKey, setDismissedReferenceKey] = useState<string | null>(null);
   // 選択図形のプレビュー (送信時にPNG化する) に付けたコメント。参照キーごとに下書きと同じ寿命で持つ。
   const [overlayAnnotations, setOverlayAnnotations] = useState<Readonly<Record<string, OverlayPreviewAnnotations>>>(EMPTY_OVERLAY_PREVIEW_ANNOTATIONS);
@@ -165,7 +164,6 @@ export function useAiChatComposer({document,documentIdentityKey,documentWorkspac
     setContextPickerDocLoading(false);
     setContextPickerActiveIndex(0);
     setModelMenuOpen(false);
-    setModelFlyout(null);
     setDismissedReferenceKey(null);
     setOverlayAnnotations(EMPTY_OVERLAY_PREVIEW_ANNOTATIONS);
     if (mediaInputRef.current) {
@@ -720,16 +718,14 @@ export function useAiChatComposer({document,documentIdentityKey,documentWorkspac
       const next = !current;
       if (next) {
         setModelMenuOpen(false);
-        setModelFlyout(null);
       }
       return next;
     });
   };
 
-  const toggleModelMenu = () => {
-    const next = !modelMenuOpen;
+  /** モデルのメニュー (`Menu` の open) が開閉するとき。開くときは「＋」を閉じ、モデル一覧を取り直す。 */
+  const changeModelMenuOpen = (next: boolean) => {
     setModelMenuOpen(next);
-    setModelFlyout(null);
     if (next) {
       setContextMenuOpen(false);
       void refreshRuntimeModels(provider);
@@ -800,7 +796,7 @@ export function useAiChatComposer({document,documentIdentityKey,documentWorkspac
   return {
     draft: { instruction, attachments, mentionedDocuments, selectedAiResourceIds, aiResources, overlayComposerPreviews, overlayAnnotations: visibleOverlayAnnotations, activeReferenceKey, hasAttachableSelectedImages, turnReferences, aiTargetId, overlaySelectionContext },
     actions: { focus, capture, resetComposerState, clearComposerAfterSubmit, setInstruction, setComposerError, applyActionPreset },
-    view: { instruction, setInstruction, attachments, mentionedDocuments, mentionQuery, setMentionQuery, mentionCandidates, setMentionCandidates, mentionLoading, mentionActiveIndex, setMentionActiveIndex, selectedAiResourceIds, slashQuery, setSlashQuery, slashActiveIndex, setSlashActiveIndex, contextMenuOpen, setContextMenuOpen, contextPickerQuery, setContextPickerQuery, contextPickerDocLoading, contextPickerActiveIndex, setContextPickerActiveIndex, modelMenuOpen, setModelMenuOpen, modelFlyout, setModelFlyout, mediaInputRef, contextPickerRef, contextPickerSearchRef, contextPickerToggleRef, composerRef, referenceKey, showReferenceChip, activeReference, selectedOverlayImageCount, selectedOverlayNonImageShapeCount, overlayComposerPreviews, overlayAnnotations: visibleOverlayAnnotations, setAttachmentAnnotations, setOverlayPreviewAnnotations, handleAttachmentFiles, handleInstructionPaste, removeAttachment, removeMentionedDocument, removeSelectedAiResource, updateMentionQueryFromInput, handleInstructionChange, handleMentionCandidateSelect, handleAiResourceSelect, selectContextPickerItem, dismissReferenceChip, toggleContextMenu, toggleModelMenu, mentionPopoverOpen, slashCandidates, slashPopoverOpen, contextPickerDocCandidates, contextPickerSkillCandidates, contextPickerItems, selectedAiResources },
+    view: { instruction, setInstruction, attachments, mentionedDocuments, mentionQuery, setMentionQuery, mentionCandidates, setMentionCandidates, mentionLoading, mentionActiveIndex, setMentionActiveIndex, selectedAiResourceIds, slashQuery, setSlashQuery, slashActiveIndex, setSlashActiveIndex, contextMenuOpen, setContextMenuOpen, contextPickerQuery, setContextPickerQuery, contextPickerDocLoading, contextPickerActiveIndex, setContextPickerActiveIndex, modelMenuOpen, mediaInputRef, contextPickerRef, contextPickerSearchRef, contextPickerToggleRef, composerRef, referenceKey, showReferenceChip, activeReference, selectedOverlayImageCount, selectedOverlayNonImageShapeCount, overlayComposerPreviews, overlayAnnotations: visibleOverlayAnnotations, setAttachmentAnnotations, setOverlayPreviewAnnotations, handleAttachmentFiles, handleInstructionPaste, removeAttachment, removeMentionedDocument, removeSelectedAiResource, updateMentionQueryFromInput, handleInstructionChange, handleMentionCandidateSelect, handleAiResourceSelect, selectContextPickerItem, dismissReferenceChip, toggleContextMenu, changeModelMenuOpen, mentionPopoverOpen, slashCandidates, slashPopoverOpen, contextPickerDocCandidates, contextPickerSkillCandidates, contextPickerItems, selectedAiResources },
     composerRef,
     composerError,
     hasOpenMenu: Boolean(mentionQuery || slashQuery || contextMenuOpen || modelMenuOpen),

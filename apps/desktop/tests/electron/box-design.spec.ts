@@ -1,5 +1,5 @@
 import { createCanvas, loadImage } from "@napi-rs/canvas";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
@@ -15,51 +15,54 @@ test("box design catalogue in the desktop editor", async ({}, testInfo) => {
   test.skip(!existsSync(path.join(APP_ROOT, "dist-electron/main.cjs")), "Build Electron first");
   test.skip(!DEV_URL && !existsSync(path.join(APP_ROOT, "out/index.html")), "Start a dev server or build the renderer");
   const profile = mkdtempSync(path.join(tmpdir(), "sigma-box-design-"));
+  const content = BUILTIN_BOX_STYLES.flatMap((style) => ["default", "small", "round", "max"].map((variant) => {
+    const id = `${style.id}-${variant}`;
+    const box = createBoxBlock(style.id, `${style.id}｜見出し`, {
+      id, bodyId: `${id}-body`, bodyText: "本文と枠の余白・四隅・タイトルを確認します。",
+    });
+    if (variant !== "default") box.frame = {
+      ...box.frame, cornerStyle: "round", radiusPx: variant === "small" ? 4 : variant === "max" ? 32 : 24,
+      backgroundColor: "#e2e8f0", titlePosition: variant === "small" ? "c" : variant === "max" ? "r" : "l",
+      ...(variant === "max" ? { borderWidthPx: 5 } : {}),
+    };
+    return box;
+  }));
+  const nested = createBoxBlock("bandbox", "外側の帯", { id: "nested", bodyId: "unused" });
+  nested.blocks = [createBoxBlock("ovalbox", "内側の見出し", { id: "nested-oval", bodyId: "nested-body", bodyText: "内側のデザインを保つ" })];
+  const shortPadding = createBoxBlock("bandbox", "帯と上端に隙間を作らない", { id: "small-padding", bodyId: "small-padding-body", bodyText: "上余白を小さく設定" });
+  shortPadding.frame = { ...shortPadding.frame, paddingPx: { top: 4, right: 14, bottom: 12, left: 14 }, cornerStyle: "round", radiusPx: 24 };
+  const notched = createBoxBlock("cornerbox", "四隅の切り抜き", { id: "notched", bodyId: "notched-body", bodyText: "色付き背景でも角を切り抜く" });
+  notched.frame = { ...notched.frame, backgroundColor: "#e2e8f0" };
+  const roundedTitle = createBoxBlock("titlebox", "鉄則Ⅰ", { id: "titlebox-empty-round", bodyId: "titlebox-empty-body" });
+  roundedTitle.frame = { ...roundedTitle.frame, cornerStyle: "round", radiusPx: 20 };
+  content.push(nested, shortPadding, notched, roundedTitle);
+  const document: SigmaDocument = {
+    // Sizes are in pt, as in every document the app writes; without the marker they are read as legacy px.
+    version: "2.0", docId: "box-design-audit", metadata: { title: "Box デザイン確認", styleUnits: { fontSize: "pt" } }, content,
+    outputProfiles: { student: {}, teacher: {}, answerBook: {} },
+  };
+  // Open the catalogue the way a user opens a file from Finder or Explorer. Writing the open tabs through the
+  // storage API raced the app's own first save of its tabs and sometimes left "無題の教材" open instead.
+  const sourceFile = path.join(profile, "Box デザイン確認.sigma");
+  writeFileSync(sourceFile, JSON.stringify(document));
+  mkdirSync(path.join(profile, "data"), { recursive: true });
+  writeFileSync(path.join(profile, "data/settings.json"), JSON.stringify({ uiLocale: "ja" }));
   const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined));
   delete env.ELECTRON_RUN_AS_NODE;
   env.SIGMA_STUDIO_USER_DATA_DIR = profile;
-  const app = await electron.launch({ args: [APP_ROOT], cwd: APP_ROOT, env });
+  const app = await electron.launch({ args: [APP_ROOT, sourceFile], cwd: APP_ROOT, env });
   try {
     const page = await app.firstWindow();
     await page.setViewportSize({ width: 1440, height: 1100 });
     await page.waitForFunction(() => Boolean(window.desktopAPI));
     if (DEV_URL) expect(new URL(page.url()).origin).toBe(new URL(DEV_URL).origin);
-    const content = BUILTIN_BOX_STYLES.flatMap((style) => ["default", "small", "round", "max"].map((variant) => {
-      const id = `${style.id}-${variant}`;
-      const box = createBoxBlock(style.id, `${style.id}｜見出し`, {
-        id, bodyId: `${id}-body`, bodyText: "本文と枠の余白・四隅・タイトルを確認します。",
-      });
-      if (variant !== "default") box.frame = {
-        ...box.frame, cornerStyle: "round", radiusPx: variant === "small" ? 4 : variant === "max" ? 32 : 24,
-        backgroundColor: "#e2e8f0", titlePosition: variant === "small" ? "c" : variant === "max" ? "r" : "l",
-        ...(variant === "max" ? { borderWidthPx: 5 } : {}),
-      };
-      return box;
-    }));
-    const nested = createBoxBlock("bandbox", "外側の帯", { id: "nested", bodyId: "unused" });
-    nested.blocks = [createBoxBlock("ovalbox", "内側の見出し", { id: "nested-oval", bodyId: "nested-body", bodyText: "内側のデザインを保つ" })];
-    const shortPadding = createBoxBlock("bandbox", "帯と上端に隙間を作らない", { id: "small-padding", bodyId: "small-padding-body", bodyText: "上余白を小さく設定" });
-    shortPadding.frame = { ...shortPadding.frame, paddingPx: { top: 4, right: 14, bottom: 12, left: 14 }, cornerStyle: "round", radiusPx: 24 };
-    const notched = createBoxBlock("cornerbox", "四隅の切り抜き", { id: "notched", bodyId: "notched-body", bodyText: "色付き背景でも角を切り抜く" });
-    notched.frame = { ...notched.frame, backgroundColor: "#e2e8f0" };
-    const roundedTitle = createBoxBlock("titlebox", "鉄則Ⅰ", { id: "titlebox-empty-round", bodyId: "titlebox-empty-body" });
-    roundedTitle.frame = { ...roundedTitle.frame, cornerStyle: "round", radiusPx: 20 };
-    content.push(nested, shortPadding, notched, roundedTitle);
-    const document: SigmaDocument = {
-      version: "2.0", docId: "box-design-audit", metadata: { title: "Box デザイン確認" }, content,
-      outputProfiles: { student: {}, teacher: {}, answerBook: {} },
-    };
-    const fileId = await page.evaluate(async (document) => {
-      localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true }));
-      await window.desktopAPI!.settings!.setUiLocale!("ja");
-      const api = window.desktopAPI!.storage;
-      const created = await api.createFileFromDocument({ document });
-      await api.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
-      return created.file.fileId;
-    }, document);
+    await expect(page.locator('.page-flow [data-sigma-doc-id="fancybox-default"]').first()).toBeAttached({ timeout: 60_000 });
+    await page.evaluate(() => localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true })));
     await page.reload();
     await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
     await expect(page.locator('.page-flow [data-sigma-doc-id="fancybox-default"]')).toBeVisible();
+    const fileId = (await page.evaluate(() => window.desktopAPI!.storage.listFiles())).find((file) => file.title === "Box デザイン確認")?.fileId ?? "";
+    expect(fileId).not.toBe("");
     await page.evaluate(async () => {
       await window.document.fonts.ready;
       window.getSelection()?.removeAllRanges();
@@ -106,6 +109,12 @@ test("box design catalogue in the desktop editor", async ({}, testInfo) => {
     for (const style of BUILTIN_BOX_STYLES) {
       const button = page.getByTestId(`box-style-${style.id}`);
       await button.scrollIntoViewIfNeeded();
+      // A style without a title (e.g. kyotsu-choices) must show none in its preview; the rest must show it whole.
+      if (style.frame.titleVisible === false) {
+        await expect.soft(button.locator(".sigma-doc-box-title"), `${style.id}: preview shows a title`).toBeHidden();
+        await page.screenshot({ path: testInfo.outputPath(`preview-${style.id}.png`), clip: (await button.boundingBox())! });
+        continue;
+      }
       const titleFits = await button.evaluate(el => {
         const title = el.querySelector(".sigma-doc-box-title")!.getBoundingClientRect();
         const button = el.getBoundingClientRect();

@@ -19,7 +19,7 @@ import type { ChangeEvent, ClipboardEvent, FocusEvent, KeyboardEvent } from "rea
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { renderModelMark } from "@/components/branding/provider-logos";
-import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
+import { Menu, MenuContent, MenuTrigger } from "@/components/ui/Menu";
 import type { SigmaDocument } from "@/features/document";
 import { createBlockAiEditReference } from "@/lib/ai/ai-edit-reference";
 import { getAttachmentDefaultInstruction } from "@/lib/ai/ai-edit-runtime";
@@ -127,7 +127,6 @@ export function AiRunCardComposer({
   });
   const builtIn = provider === BUILT_IN_AI_PROVIDER;
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
-  const [modelFlyout, setModelFlyout] = useState<"model" | "effort" | null>(null);
   const [runtimeModelCatalog, setRuntimeModelCatalog] = useState<DesktopAiModelCatalog | null>(null);
   const [modelCatalogLoading, setModelCatalogLoading] = useState(false);
   const [modelCatalogError, setModelCatalogError] = useState<string | null>(null);
@@ -138,7 +137,6 @@ export function AiRunCardComposer({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
   const contextMenuToggleRef = useRef<HTMLButtonElement | null>(null);
-  const modelMenuButtonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (autoFocus) {
@@ -700,58 +698,46 @@ export function AiRunCardComposer({
             )}
           </div>
           <div className="ai-chat-model-wrap ai-run-card-model-wrap">
-            <button
-              ref={modelMenuButtonRef}
-              type="button"
-              className="ai-chat-model-button"
-              data-built-in={builtIn ? "true" : undefined}
-              // 内蔵AIの会話には、切り替えるモデルも思考の深さも無い。
-              disabled={builtIn}
-              title={builtIn ? selectedProviderLabel : t("composer.modelButtonTitle", { replace: {
-                provider: selectedProviderLabel,
-                model: selectedModelLabel,
-                effort: reasoningEffortSupported
-                  ? t("composer.effortWithId", { replace: { label: selectedReasoningEffortLabel, id: reasoningEffort } })
-                  : t("composer.effortUnsupported"),
-              } })}
-              aria-label={builtIn ? selectedProviderLabel : t("composer.modelButtonAria", { replace: {
-                provider: selectedProviderLabel,
-                model: selectedModelLabel,
-                effort: reasoningEffortSupported
-                  ? t("composer.effortWithLabel", { replace: { label: selectedReasoningEffortLabel } })
-                  : t("composer.effortUnsupported"),
-              } })}
-              aria-haspopup="menu"
-              aria-expanded={modelMenuOpen}
-              onClick={() => {
-                setModelMenuOpen((open) => !open);
-                setModelFlyout(null);
-              }}
-            >
-              {renderModelMark(selectedModel, provider, { size: 13 })}
-              <AiModelButtonLabel
-                provider={provider} providerLabel={selectedProviderLabel}
-                modelId={selectedModel} modelLabel={selectedModelLabel}
-                effortLabel={!builtIn && reasoningEffortSupported ? selectedReasoningEffortLabel : null} t={t}
-              />
-              {!builtIn && <ChevronDown size={12} />}
-            </button>
-            {modelMenuOpen && (
-              <ToolbarPopover
-                open
-                anchorRef={modelMenuButtonRef}
-                onClose={() => {
-                  setModelMenuOpen(false);
-                  setModelFlyout(null);
-                }}
-                align="right"
-                placement="top"
-                gap={8}
-                zIndex={4900}
+            <Menu open={modelMenuOpen} onOpenChange={setModelMenuOpen}>
+              <MenuTrigger
+                asChild
+                // 内蔵AIの会話には、切り替えるモデルも思考の深さも無い。
+                disabled={builtIn}
+              >
+                <button
+                  type="button"
+                  className="ai-chat-model-button"
+                  data-built-in={builtIn ? "true" : undefined}
+                  title={builtIn ? selectedProviderLabel : t("composer.modelButtonTitle", { replace: {
+                    provider: selectedProviderLabel,
+                    model: selectedModelLabel,
+                    effort: reasoningEffortSupported
+                      ? t("composer.effortWithId", { replace: { label: selectedReasoningEffortLabel, id: reasoningEffort } })
+                      : t("composer.effortUnsupported"),
+                  } })}
+                  aria-label={builtIn ? selectedProviderLabel : t("composer.modelButtonAria", { replace: {
+                    provider: selectedProviderLabel,
+                    model: selectedModelLabel,
+                    effort: reasoningEffortSupported
+                      ? t("composer.effortWithLabel", { replace: { label: selectedReasoningEffortLabel } })
+                      : t("composer.effortUnsupported"),
+                  } })}
+                >
+                  {renderModelMark(selectedModel, provider, { size: 13 })}
+                  <AiModelButtonLabel
+                    provider={provider} providerLabel={selectedProviderLabel}
+                    modelId={selectedModel} modelLabel={selectedModelLabel}
+                    effortLabel={!builtIn && reasoningEffortSupported ? selectedReasoningEffortLabel : null} t={t}
+                  />
+                  {!builtIn && <ChevronDown size={12} />}
+                </button>
+              </MenuTrigger>
+              <MenuContent
+                side="top"
+                align="end"
+                sideOffset={8}
                 className="ai-chat-model-menu"
-                role="menu"
-                ariaLabel={t("composer.modelAndEffort")}
-                onMouseLeave={() => setModelFlyout(null)}
+                aria-label={t("composer.modelAndEffort")}
               >
                 <AiModelMenuContents
                   t={t} provider={provider} selectedProviderLabel={selectedProviderLabel}
@@ -759,8 +745,7 @@ export function AiRunCardComposer({
                   reasoningEffort={reasoningEffort} selectedReasoningEffortLabel={selectedReasoningEffortLabel}
                   reasoningEffortSupported={reasoningEffortSupported} reasoningEfforts={reasoningEfforts}
                   modelOptions={modelOptions} modelCatalogLoading={modelCatalogLoading && !runtimeModelCatalog}
-                  modelCatalogError={modelCatalogError} modelFlyout={modelFlyout}
-                  setModelFlyout={setModelFlyout} setModelMenuOpen={setModelMenuOpen}
+                  modelCatalogError={modelCatalogError}
                   onSelectEffort={(item) => setReasoningEffort(item as AiEditReasoningEffort)}
                   onSelectModel={(item) => {
                           setSelectedModel(item.id);
@@ -772,8 +757,8 @@ export function AiRunCardComposer({
                           }
                           }}
                 />
-              </ToolbarPopover>
-            )}
+              </MenuContent>
+            </Menu>
           </div>
           <button
             type="button"

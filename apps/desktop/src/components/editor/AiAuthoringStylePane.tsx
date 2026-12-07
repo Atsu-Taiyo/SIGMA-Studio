@@ -116,7 +116,7 @@ function ConfirmModal({ open, title, message, onCancel, onConfirm }: { open: boo
           <p className={styles.confirmMessage}>{message}</p>
           <Inline as="footer" gap="sm" justify="end">
             <Button tone="secondary" onClick={onCancel}>{tCommon("actions.cancel")}</Button>
-            <Button tone="danger" onClick={onConfirm}>{title}</Button>
+            <Button tone="danger-solid" onClick={onConfirm}>{title}</Button>
           </Inline>
         </Stack>
       </ModalBody>
