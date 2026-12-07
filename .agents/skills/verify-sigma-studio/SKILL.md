@@ -17,7 +17,7 @@ description: SIGMA Studio のデスクトップ版 (Electron) とブラウザ版
   sv() { mise exec -- node .agents/skills/verify-sigma-studio/scripts/sigma-verify.mjs "$@"; }
   ```
 
-- 1回の確認を「run」と呼ぶ。`--run <名前>` (または環境変数 `SIGMA_VERIFY_RUN`) で区別し、省略すると `default`。run ごとにデータ・ポート・証拠のフォルダが分かれるので、複数の run を同時に動かせる。
+- 1回の確認を「run」と呼ぶ。`--run <名前>` (または環境変数 `SIGMA_VERIFY_RUN`) で区別し、省略すると `default`。名前は英数字で始め、英数字・`.`・`-`・`_` だけを使う (`..` やパスは受け付けない)。run ごとにデータ・ポート・証拠のフォルダが分かれるので、複数の run を同時に動かせる。
 - `sv help` で全コマンドと引数が出る。
 
 ## Launch (起動)
@@ -117,9 +117,9 @@ sv stop --run proof --keep-profile   # データを残して調べたいとき
 sv runs                      # run の一覧と状態
 ```
 
-- 止めるのは、その run の記録にあるプロセスだけ (操作役・アプリ・ブラウザ版の開発サーバー)。プロセス名で止めない。別の SIGMA Studio は利用者のもの。
+- 止めるのは、その run の記録にあるプロセスだけ (操作役・アプリ・ブラウザ版の開発サーバー)。プロセス名で止めない。別の SIGMA Studio は利用者のもの。一度 `stop` した run では、記録の番号が別のプロセスに使い回されているかもしれないので何も止めない。消すのは `tmp/verify/<run>/profile` だけ。
 - 証拠フォルダは消さない。要らなくなったら `tmp/verify/<run>` ごと手で消す。
-- ブラウザ版の `next dev` は追跡対象の `apps/desktop/next-env.d.ts` を書き換える。起動時に変更が無かった場合だけ、`stop` が元に戻す。
+- ブラウザ版の `next dev` は追跡対象の `apps/desktop/next-env.d.ts` を起動時に書き換える。`stop` は、中身がその run の `next dev` が書いたままのときだけ起動前の中身に戻す。run の途中で人が書き換えていたら触らず、結果の `nextEnv` に `kept` と出る。
 - 途中で失敗したときも、毎回 `sv stop` を実行してから次を試す。操作役が落ちていても、記録にあるプロセスを止める。
 
 ## 気をつけること
