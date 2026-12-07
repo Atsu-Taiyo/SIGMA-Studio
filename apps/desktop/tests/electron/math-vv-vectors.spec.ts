@@ -5,7 +5,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Loc
 import type { MathfieldElement } from "mathlive";
 import type { SigmaDocument } from "@/features/document";
 import { ORDERED_INLINE_MATH_TEMPLATE_GROUPS } from "@/lib/inline-math-templates";
-import { openMaterial } from "./open-material";
+import { openMaterial, openMaterials } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const ARROW = ".sigma-vv-arrow";
@@ -211,12 +211,11 @@ test("editing a built-in vector leaves another document's own vv unchanged after
     outputProfiles: { student: {}, teacher: {}, answerBook: {} },
   };
   try {
-    const customId = await page.evaluate(async ({ custom, fileId }) => {
+    const customId = await page.evaluate(async ({ custom }) => {
       const { file } = await window.desktopAPI!.storage.createFileFromDocument({ document: custom });
-      await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [fileId, file.fileId], activeFileId: fileId });
       return file.fileId;
-    }, { custom, fileId });
-    await openMaterial(page, customId);
+    }, { custom });
+    await openMaterials(page, [fileId, customId]);
     const builtIn = page.locator('.page-flow [data-id="vector_math"]').first();
     await builtIn.click();
     const builtInField = builtIn.locator("math-field");
