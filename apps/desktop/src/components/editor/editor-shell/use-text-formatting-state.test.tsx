@@ -88,6 +88,32 @@ describe("preferred font state", () => {
     act(() => state.startDocumentFont(DEFAULT_BODY_FONT_FAMILY));
     expect(state.preferredFontFamily).toBe(DEFAULT_BODY_FONT_FAMILY);
   });
+
+  it("shows the font new text starts with until a text position reports one", async () => {
+    getBridge.mockReturnValue({ app: {
+      getEditorPreferences: async () => ({ fontFamily: "Menlo", defaultFontFamily: null }),
+      saveEditorPreferences: vi.fn().mockResolvedValue({ ok: true }),
+    } });
+    const report = (detail: object) => act(() => { window.dispatchEvent(new CustomEvent(TEXT_FORMAT_STATE_EVENT, { detail })); });
+    await act(async () => root.render(<Harness />));
+    // A new material: nothing has reported a font yet, and typing starts in TeX.
+    expect(state.fontFamily).toBe(TEX_BODY_FONT_FAMILY);
+    act(() => state.startDocumentFont(null));
+    expect(state.fontFamily).toBe(TEX_BODY_FONT_FAMILY);
+    await act(() => saveDefaultFontFamily(DEFAULT_SERIF_BODY_FONT_FAMILY));
+    expect(state.fontFamily).toBe(DEFAULT_SERIF_BODY_FONT_FAMILY);
+    // Once a position reports, the toolbar shows that position's font, also after the caret leaves.
+    report({ enabled: true, fontFamily: DEFAULT_BODY_FONT_FAMILY });
+    expect(state.fontFamily).toBe(DEFAULT_BODY_FONT_FAMILY);
+    report({ enabled: false });
+    await act(() => saveDefaultFontFamily(TEX_BODY_FONT_FAMILY));
+    expect(state.fontFamily).toBe(DEFAULT_BODY_FONT_FAMILY);
+    // Another material starts over from the font its text continues in.
+    act(() => state.startDocumentFont(DEFAULT_SERIF_BODY_FONT_FAMILY));
+    expect(state.fontFamily).toBe(DEFAULT_SERIF_BODY_FONT_FAMILY);
+    act(() => state.startDocumentFont(null));
+    expect(state.fontFamily).toBe(TEX_BODY_FONT_FAMILY);
+  });
 });
 
 it("retains sizes for partial reports, but clears unavailable or disabled targets and document resets", () => {
