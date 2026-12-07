@@ -154,6 +154,14 @@ export function SharingControls({ context, info, session, refresh }: Props) {
               )}
             </span>
           );
+          // Someone else restored the material: editing stops here until it is reopened. Say so in words
+          // where the status is, and open the details that hold "復元後の教材を開く" and the local copy.
+          if (status === "epoch-error") return (
+            <button type="button" className={styles.statusAlert} onClick={() => setOpen(true)}>
+              {indicator}
+              <span aria-hidden="true">{t("collaboration.status.epoch-error")}</span>
+            </button>
+          );
           // The images that stop syncing need the user (#251): the status opens where they are named.
           return status === "needs-recovery" ? (
             <button type="button" className={styles.statusButton} onClick={() => setOpen(true)} aria-label={t("collaboration.sync.openRecovery")}>
@@ -283,6 +291,21 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                     <RefreshCw size={15} />
                   </IconButton>
                 </Inline>
+                {status === "epoch-error" && (
+                  // The way out of the stopped editor, so it comes first and is the main action here.
+                  <Stack gap="sm">
+                    <p>{t("collaboration.epochDescription")}</p>
+                    <Button
+                      tone="primary"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(() => bridge.reload(context.fileId))
+                      }
+                    >
+                      {t("collaboration.reload")}
+                    </Button>
+                  </Stack>
+                )}
                 {detail && (detail.pendingOperations > 0 || detail.pendingAssets > 0 || detail.recovery) && (
                   <SyncDetailSection
                     detail={detail}
@@ -417,19 +440,6 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                         </Inline>
                       </>
                     )}
-                  </Stack>
-                )}
-                {status === "epoch-error" && (
-                  <Stack gap="sm">
-                    <p>{t("collaboration.epochDescription")}</p>
-                    <Button
-                      disabled={busy}
-                      onClick={() =>
-                        void run(() => bridge.reload(context.fileId))
-                      }
-                    >
-                      {t("collaboration.reload")}
-                    </Button>
                   </Stack>
                 )}
                 <DetailsDisclosure collapsible={!catalog} summary={t("collaboration.details")}>
