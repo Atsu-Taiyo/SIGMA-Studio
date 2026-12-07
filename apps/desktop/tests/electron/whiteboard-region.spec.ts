@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
@@ -11,6 +11,9 @@ const devUrl = process.env.SIGMA_STUDIO_ELECTRON_TEST_URL;
 test("empty whiteboard region comments survive real Electron storage and restart", async () => {
   test.skip(!devUrl && !existsSync(path.join(APP_ROOT, "out/index.html")), "Build static renderer or set SIGMA_STUDIO_ELECTRON_TEST_URL to this checkout's dev server");
   const profile = mkdtempSync(path.join(tmpdir(), "sigma-region-electron-"));
+  // Japanese from the first window: an English runner would otherwise save its own locale first.
+  mkdirSync(path.join(profile, "sigma/data"), { recursive: true });
+  writeFileSync(path.join(profile, "sigma/data/settings.json"), JSON.stringify({ uiLocale: "ja" }));
   let app: ElectronApplication | undefined;
   const launch = async () => electron.launch({
     args: [APP_ROOT, `--user-data-dir=${path.join(profile, "chromium")}`], cwd: APP_ROOT,
