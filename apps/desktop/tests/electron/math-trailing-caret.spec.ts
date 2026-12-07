@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
 import type { ParagraphNode, SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const TEX = String.raw`I_n=\int_0^{\frac{\pi}{2}}(x\cos x)^n\,dx`;
@@ -70,7 +71,7 @@ test("styled math before paragraph and hard breaks paints a caret and preserves 
       await storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
       return file.fileId;
     }, fixture());
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden();
     await page.addStyleTag({ content: ".ProseMirror, .ProseMirror * { caret-color: red !important; caret-animation: manual; }" });
     for (const id of ROWS) {

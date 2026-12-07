@@ -7,6 +7,7 @@ import type { EditorClipboardPayload } from "@/lib/editor-clipboard";
 import type { ParagraphNode } from "@/features/document";
 import { grabShapeFromBody } from "../e2e/body-overlay-entry";
 import { placeClipboardCaret } from "../e2e/clipboard-caret";
+import { openMaterial, openMaterials } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 
@@ -40,7 +41,7 @@ test("copying inside an itembox pastes only its contents and survives undo and r
       await storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
       return file.fileId;
     }, document);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden();
     const body = (id: string) => page.locator(`.page-flow [data-sigma-doc-id="${id}"]`).first();
     await expect(body("clipboard_inside")).toBeVisible();
@@ -128,7 +129,7 @@ test("a pasted problem keeps its explicit column boundaries after saving and reo
       await storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
       return file.fileId;
     }, document);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden();
     const target = page.locator('.page-flow [data-sigma-doc-id="paste_target"]').first();
     await expect(target).toBeVisible();
@@ -245,10 +246,9 @@ test("native cut/paste preserves its destination, formatting, undo and saved con
       const storage = window.desktopAPI!.storage;
       const ids = [];
       for (const document of documents) ids.push((await storage.createFileFromDocument({ document })).file.fileId);
-      await storage.saveWorkspace({ openFileIds: ids, activeFileId: ids[0] });
       return ids;
     }, [source, target]);
-    await page.reload();
+    await openMaterials(page, ids);
     await expect(page.locator(".startup-splash")).toBeHidden();
     const saved = (index: number) => page.evaluate(id => window.desktopAPI!.storage.loadDocument(id), ids[index]);
     const problems = async (index: number) => (await saved(index))?.content.filter(block => block.type === "problem") ?? [];

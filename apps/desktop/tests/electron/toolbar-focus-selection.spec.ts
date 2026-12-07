@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from "@playwright/test";
 import type { SigmaBlock, SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 /**
  * ツールバーの文字サイズ欄にフォーカスを移したときの本文の扱い。
@@ -38,7 +39,7 @@ async function launch(content: SigmaBlock[]): Promise<{ app: ElectronApplication
     await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
     return file.fileId;
   }, source);
-  await page.reload();
+  await openMaterial(page, fileId);
   await expect(page.locator(".startup-splash")).toBeHidden();
   await page.evaluate(() => document.fonts.ready);
   return { app, page, fileId, profile };

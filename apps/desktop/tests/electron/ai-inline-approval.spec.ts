@@ -7,6 +7,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import type { AiEditRunContext } from "../../electron/ai-edit-run-context";
 import { ensurePageLayout } from "@/features/document";
 import { sampleDocument } from "@/lib/sample-document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 
@@ -58,7 +59,7 @@ test("a long floating answer keeps approval reachable after resizing and saves t
         fixture.resolveInlineApproval = resolve;
       }));
     });
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator('.text-flow-editor [data-sigma-doc-id="p_target"]')).toBeVisible();
     await page.evaluate(() => {
       const block = document.querySelector<HTMLElement>('.text-flow-editor [data-sigma-doc-id="p_target"]')!;

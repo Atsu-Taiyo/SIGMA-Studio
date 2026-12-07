@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type Locator, type Page } from "@playwright/test";
 import { sampleDocument } from "@/lib/sample-document";
 import { ensurePageLayout, type ParagraphNode, type SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const devUrl = process.env.SIGMA_STUDIO_E2E_BASE_URL;
@@ -53,7 +54,7 @@ async function openFixture(document: SigmaDocument) {
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [result.file.fileId], activeFileId: result.file.fileId });
       return result;
     }, document);
-    await page.reload();
+    await openMaterial(page, created.file.fileId);
     await expect(page.locator(".startup-splash")).toBeHidden();
     await expect(page.locator(`.page-flow [data-sigma-doc-id="${document.content[0].id}"]`).first()).toBeVisible();
     return { page, fileId: created.file.fileId, close };

@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { ensurePageLayout } from "@/features/document";
 import type { BoxBlockNode, ParagraphNode, SigmaDocument } from "@/types/sigma-doc";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const BOX_ID = "box_custom_frame";
@@ -32,7 +33,7 @@ test("a hand-drawn box frame is saved with the file, drawn again after reload, a
       (document) => window.desktopAPI!.storage.createFileFromDocument({ document }),
       createDocument(),
     );
-    await page.reload();
+    await openMaterial(page, created.file.fileId);
     const box = page.locator(`section[data-sigma-doc-type="boxBlock"][data-sigma-doc-id="${BOX_ID}"]`).first();
     await expect(box).toBeVisible();
     await expect(page.locator(".startup-splash")).toBeHidden();
@@ -123,7 +124,7 @@ test("the AI frame chat draws a box's frame, keeps going after the dialog is clo
       (document) => window.desktopAPI!.storage.createFileFromDocument({ document }),
       createDocument(),
     );
-    await page.reload();
+    await openMaterial(page, created.file.fileId);
     const box = page.locator(`section[data-sigma-doc-type="boxBlock"][data-sigma-doc-id="${BOX_ID}"]`).first();
     await expect(box).toBeVisible();
     await expect(page.locator(".startup-splash")).toBeHidden();

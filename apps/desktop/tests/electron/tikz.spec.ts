@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 test("TikZ paste, click editing, environment settings and saved reload use the real desktop bridge", async ({}, testInfo) => {
   const root = path.resolve(__dirname, "../..");
@@ -31,7 +32,7 @@ test("TikZ paste, click editing, environment settings and saved reload use the r
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, doc);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden();
     await expect(page.getByRole("textbox", { name: "教材タイトル" })).toHaveValue("TikZ確認");
 

@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import { sampleDocument } from "@/lib/sample-document";
 import type { OverlayShape } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const root = path.resolve(__dirname, "../..");
 
@@ -30,13 +31,14 @@ test("shape selection card opens next to the pointer with the more button at the
     source.metadata = { title: "図形カードの位置" };
     source.content = [{ type: "paragraph", id: "p", children: [{ type: "text", text: "大きな図形を選ぶ。" }] }];
     source.pageLayout = { ...source.pageLayout!, overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [tall] } } };
-    await page.evaluate(async document => {
+    const fileId = await page.evaluate(async document => {
       localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true }));
       localStorage.setItem("sigma-studio:github-star-dismissed:v1", "1");
       const created = await window.desktopAPI!.storage.createFileFromDocument({ document });
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
+      return created.file.fileId;
     }, source);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden();
     const shape = page.locator('.page-stack .overlay-shape[data-overlay-shape-id="tall"]');
     await expect(shape).toBeVisible();

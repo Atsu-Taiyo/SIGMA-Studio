@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const devUrl = process.env.SIGMA_STUDIO_E2E_BASE_URL;
@@ -109,7 +110,7 @@ test("new materials follow the previous material's workspace, can be placed from
       await api.saveWorkspace({ openFileIds: [previous.file.fileId], activeFileId: previous.file.fileId });
       return { home, unitId, team: team.overview.activeWorkspaceId, previous: previous.file.fileId };
     });
-    await page.reload();
+    await openMaterial(page, fixture.previous);
     await expect(page.locator(".page-flow .ProseMirror").first()).toBeVisible({ timeout: 60_000 });
     await expect(page.getByRole("tab", { name: /二次関数の演習/ })).toBeVisible();
     const newMaterial = page.getByRole("button", { name: "新規教材", exact: true });

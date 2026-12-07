@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type Page } from "@playwright/test";
 import { BUILTIN_BOX_STYLES, createBoxBlock } from "@/lib/box-blocks";
 import type { BoxBlockNode, SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const DEV_URL = process.env.SIGMA_STUDIO_DEV_SERVER_URL;
@@ -52,7 +53,7 @@ test("box settings preview shows the box as it is drawn on the page", async ({},
       await api.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, document);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
     await expect(page.locator('.page-flow [data-sigma-doc-id="fancybox"]')).toBeVisible();
     await page.evaluate(async () => { await window.document.fonts.ready; });
