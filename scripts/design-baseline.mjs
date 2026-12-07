@@ -5,8 +5,11 @@
 //
 // ESLint の bulk suppressions は、記録より違反が増えたファイルだけを落とし、直して減ったのに記録が残ると落ちる。
 // ただし `eslint --suppress-all` を打てば、新しい違反も記録に足せてしまう。ここではその足し算を止める。
-import { execFileSync } from "node:child_process";
+// また記録は件数だけなので、古い違反を1件直して別の違反を1件足しても lint は通る。check は変えたファイルの違反を
+// 記録を当てる前の診断で1件ずつ base と比べ、足した違反と書き換えた違反も止める。
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -43,6 +46,98 @@ export function compareBaselines({ base, head, renames = new Map(), newRules = n
     }
   }
   return { increases, foreign };
+}
+
+// ---------------------------------------------------------------------------
+// Violations one by one
+// ---------------------------------------------------------------------------
+
+/**
+ * head の行番号を base の行番号に引く関数を作る。足した行と書き換えた行には undefined を返す。
+ * 差分は git diff (--no-index) に取らせる。
+ * @param {string} baseText
+ * @param {string} headText
+ * @returns {(headLine: number) => number | undefined}
+ */
+export function lineMapping(baseText, headText) {
+  const directory = mkdtempSync(path.join(os.tmpdir(), "sigma-design-diff-"));
+  let diff;
+  try {
+    writeFileSync(path.join(directory, "base"), baseText);
+    writeFileSync(path.join(directory, "head"), headText);
+    const result = spawnSync(
+      "git",
+      ["diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "--diff-algorithm=histogram", "-U0", "base", "head"],
+      { cwd: directory, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    );
+    // 終了コードは、差分が無ければ 0、あれば 1。
+    if (result.status !== 0 && result.status !== 1) throw new Error(`git diff --no-index が失敗しました: ${result.stderr || result.error}`);
+    diff = result.stdout;
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+
+  // `@@ -a,b +c,d @@`。d が 0 の塊 (消しただけ) は head の c 行目の後ろに当たる。
+  const hunks = [];
+  for (const match of diff.matchAll(/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)) {
+    const removed = match[1] === undefined ? 1 : Number(match[1]);
+    const start = Number(match[2]);
+    const added = match[3] === undefined ? 1 : Number(match[3]);
+    hunks.push({ start, added, removed, end: added > 0 ? start + added - 1 : start });
+  }
+  return (headLine) => {
+    let shift = 0;
+    for (const { start, added, removed, end } of hunks) {
+      if (added > 0 && headLine >= start && headLine <= end) return undefined;
+      if (headLine > end) shift += removed - added;
+    }
+    return headLine + shift;
+  };
+}
+
+const isDesignRule = (message) => typeof message.ruleId === "string" && message.ruleId.startsWith(RULE_PREFIX);
+
+/**
+ * 変えたファイルの違反を、記録 (eslint-suppressions.json) を当てる前の診断で1件ずつ base と突き合わせ、
+ * 足した違反と書き換えた違反を返す。
+ *
+ * 記録はファイルと規則ごとの件数しか持たないので、古い違反を1件直して別の違反を1件足しても lint は通ってしまう。
+ * ここでは、違反の範囲がすべて変えていない行にあり、base の同じ場所に同じ違反があるものだけを、すでにあった違反とみなす。
+ * 範囲のどこかを足したり書き換えたりした違反は、新しい違反として返す。
+ * base の中身も head の設定で検査するので、規則の変更で増えた違反はここでは数えない (記録の件数で compareBaselines が見る)。
+ *
+ * @param {object} options
+ * @param {Array<{file: string, baseText?: string, headText: string}>} options.changes file は head での apps/desktop からの相対パス。新しいファイルは baseText なし
+ * @param {(text: string, file: string) => Promise<Array<{ruleId: string | null, line: number, column: number, endLine?: number, endColumn?: number, message: string}>>} options.lint
+ * @returns {Promise<Array<{file: string, line: number, column: number, rule: string, message: string}>>}
+ */
+export async function findAddedViolations({ changes, lint }) {
+  const added = [];
+  for (const { file, baseText, headText } of changes) {
+    const headMessages = (await lint(headText, file)).filter(isDesignRule);
+    if (headMessages.length === 0) continue;
+    const baseMessages = baseText === undefined ? [] : (await lint(baseText, file)).filter(isDesignRule);
+    const toBase = baseText === undefined ? () => undefined : lineMapping(baseText, headText);
+    const key = (rule, line, column, endLine, endColumn, message) => [rule, line, column, endLine, endColumn, message].join("\u0000");
+    const remaining = new Map();
+    for (const message of baseMessages) {
+      const id = key(message.ruleId, message.line, message.column, message.endLine ?? message.line, message.endColumn, message.message);
+      remaining.set(id, (remaining.get(id) ?? 0) + 1);
+    }
+    for (const message of headMessages) {
+      const endLine = message.endLine ?? message.line;
+      const start = toBase(message.line);
+      let unchanged = start !== undefined;
+      for (let line = message.line + 1; unchanged && line <= endLine; line += 1) unchanged = toBase(line) === start + (line - message.line);
+      const id = unchanged ? key(message.ruleId, start, message.column, start + (endLine - message.line), message.endColumn, message.message) : undefined;
+      if (id !== undefined && (remaining.get(id) ?? 0) > 0) {
+        remaining.set(id, remaining.get(id) - 1);
+        continue;
+      }
+      added.push({ file, line: message.line, column: message.column, rule: message.ruleId, message: message.message });
+    }
+  }
+  return added;
 }
 
 // ---------------------------------------------------------------------------
@@ -173,6 +268,46 @@ async function rulesAtRef(ref) {
   }
 }
 
+const SOURCE_FILE = /\.(?:css|[cm]?[jt]sx?)$/;
+
+/**
+ * base から足した・変えたファイル (作業ツリーの中身と、まだ git に伝えていない新しいファイルを含む)。
+ * file は head での apps/desktop からの相対パス、baseText は base での中身 (新しいファイルは無し)。
+ */
+function changesSince(ref) {
+  const entries = [];
+  for (const line of git(["diff", "--name-status", "-M", ref, "--", DESKTOP]).split("\n")) {
+    const [status, from, to] = line.split("\t");
+    if (!status || status.startsWith("D")) continue;
+    const headPath = status.startsWith("R") ? to : from;
+    entries.push({ headPath, basePath: status.startsWith("A") ? undefined : from });
+  }
+  for (const file of git(["ls-files", "--others", "--exclude-standard", "--", DESKTOP]).split("\n")) {
+    if (file) entries.push({ headPath: file, basePath: undefined });
+  }
+  return entries
+    .filter(({ headPath }) => SOURCE_FILE.test(headPath))
+    .map(({ headPath, basePath }) => ({
+      file: path.posix.relative(DESKTOP, headPath),
+      baseText: basePath === undefined ? undefined : readAtRef(ref, basePath),
+      headText: readFileSync(path.join(root, headPath), "utf8"),
+    }));
+}
+
+/** apps/desktop が使う ESLint の ESLint クラス。 */
+export async function desktopESLint() {
+  const desktop = path.join(root, DESKTOP);
+  return (await import(pathToFileURL(createRequire(path.join(desktop, "package.json")).resolve("eslint")).href)).ESLint;
+}
+
+/** apps/desktop の ESLint で、記録を当てずに1ファイルずつ検査する関数。file は apps/desktop からの相対パス。 */
+export async function desktopLint() {
+  const desktop = path.join(root, DESKTOP);
+  const ESLint = await desktopESLint();
+  const eslint = new ESLint({ cwd: desktop, warnIgnored: false });
+  return async (text, file) => (await eslint.lintText(text, { filePath: path.join(desktop, file) }))[0]?.messages ?? [];
+}
+
 /** base からの名前の変更 (head のパス → base のパス)。どちらも apps/desktop からの相対パス。 */
 function renamesSince(ref) {
   const renames = new Map();
@@ -191,6 +326,7 @@ async function check(baseRef) {
   const baseRules = await rulesAtRef(baseRef);
   const newRules = new Set([...currentRules].filter((rule) => !baseRules.has(rule)));
   const { increases, foreign } = compareBaselines({ base, head, renames: renamesSince(baseRef), newRules });
+  const added = await findAddedViolations({ changes: changesSince(baseRef), lint: await desktopLint() });
 
   if (newRules.size > 0) console.log(`この変更で足した規則 (記録が増えてよい): ${[...newRules].join(", ")}`);
   let failed = false;
@@ -199,10 +335,17 @@ async function check(baseRef) {
     console.error(`${SUPPRESSIONS} に design-system 以外の規則があります。bulk suppressions で記録してよいのはデザインの決まりだけです:`);
     for (const entry of foreign) console.error(`  ${entry}`);
   }
-  if (increases.length > 0) {
+  if (increases.length > 0 || added.length > 0) {
     const allowed = process.env.DESIGN_BASELINE_ALLOW_INCREASE === "true";
-    console[allowed ? "log" : "error"](`${SUPPRESSIONS} の違反の記録が ${baseRef} より増えています:`);
-    for (const { file, rule, base: before, head: after } of increases) console[allowed ? "log" : "error"](`  ${file}  ${rule}  ${before} → ${after}`);
+    const report = console[allowed ? "log" : "error"];
+    if (increases.length > 0) {
+      report(`${SUPPRESSIONS} の違反の記録が ${baseRef} より増えています:`);
+      for (const { file, rule, base: before, head: after } of increases) report(`  ${file}  ${rule}  ${before} → ${after}`);
+    }
+    if (added.length > 0) {
+      report(`${baseRef} から足した行・書き換えた行にデザインの決まりの違反があります (件数が記録の内でも落とします):`);
+      for (const { file, line, column, rule } of added) report(`  ${DESKTOP}/${file}:${line}:${column}  ${rule}`);
+    }
     if (allowed) {
       console.log(`PR に ${ALLOW_INCREASE_LABEL} ラベルが付いているので通します。`);
     } else {
@@ -217,7 +360,9 @@ async function check(baseRef) {
       );
     }
   }
-  if (!failed && increases.length === 0) console.log(`${SUPPRESSIONS} は ${baseRef} より増えていません。`);
+  if (!failed && increases.length === 0 && added.length === 0) {
+    console.log(`${SUPPRESSIONS} は ${baseRef} より増えておらず、足した行・書き換えた行に違反はありません。`);
+  }
   return failed ? 1 : 0;
 }
 
