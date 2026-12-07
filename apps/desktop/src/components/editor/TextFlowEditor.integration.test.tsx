@@ -4,6 +4,7 @@ import { act, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Editor } from "@tiptap/core";
+import * as Y from "yjs";
 import { applyEditorDocumentProjection } from "@/components/tiptap/document-projection";
 import type { TextFormatStateDetail } from "@/components/tiptap/text-format-controller";
 import { DEFAULT_FONT_FAMILY_VALUE, TEXT_FORMAT_STATE_EVENT } from "./editor-shell/constants";
@@ -36,7 +37,7 @@ import { DocumentSessionContext } from "./document-session-context";
 import { RendererDocumentSession } from "@/features/collaboration/renderer/session";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import { richText } from "@/features/collaboration/model/rich-text";
-import { toBase64 } from "@/features/collaboration/model/protocol";
+import { fromBase64, toBase64 } from "@/features/collaboration/model/protocol";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import type { CollaborationBridge } from "@/features/collaboration/model/bridge";
 import { createBlankDocument } from "@/lib/blank-document";
@@ -876,4 +877,115 @@ describe("TextFlowEditor manual page-break integration", () => {
     expect(savedBlocks.find((block) => block.id === "p_break")?.pagination?.break).not.toBe(true);
     expect(container.querySelector(".page-break-marker-remove")).toBeNull();
   });
+});
+
+// Two people typing at the same spot at the same time: each keystroke is made before the other's
+// arrives. The shared text keeps one person's run together only if each new character is written
+// right after that person's previous one. When the other's characters arrive exactly at this caret,
+// the caret has to stay after what was typed here, or the next keystroke lands after theirs and the
+// two runs come out mixed ("［オ編ー集…"). Both orders of the two writers are checked: the shared
+// text puts the lower client id first, so only one of them used to show it.
+describe.each([
+  { label: "this window writes first", ownClientId: 1, peerClientId: 2 },
+  { label: "the peer writes first", ownClientId: 2, peerClientId: 1 },
+])("typing at the same spot as a peer ($label)", ({ ownClientId, peerClientId }) => {
+  it("keeps each person's characters together", async () => {
+    const document = createBlankDocument();
+    document.content = [paragraph("p1", "［］")];
+    const peer = new SharedDocument();
+    peer.doc.clientID = peerClientId;
+    peer.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+    const outbox: string[] = [];
+    const session = new RendererDocumentSession(
+      { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(peer.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
+      { update: vi.fn(async (_fileId: string, update: string) => { outbox.push(update); }), presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+    );
+    session.shared.doc.clientID = ownClientId;
+    const peerText = () => richText(peer.getRichFragment("p1", "children")!);
+    // The peer types the way a person does: each character right after the one before it.
+    let peerCaret = Y.createRelativePositionFromTypeIndex(peerText(), 1, -1);
+    const peerTypes = async (character: string) => {
+      const vector = peer.vector();
+      const index = Y.createAbsolutePositionFromRelativePosition(peerCaret, peer.doc)!.index;
+      peer.doc.transact(() => peerText().insert(index, character));
+      peerCaret = Y.createRelativePositionFromTypeIndex(peerText(), index + character.length, -1);
+      await act(async () => session.receive({ type: "update", fileId: "file", epoch: 1, update: toBase64(peer.difference(vector)), identity: { actorId: "peer", operationId: crypto.randomUUID(), kind: "manual" } }));
+    };
+    const deliverOwnEdits = async () => {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      outbox.splice(0).forEach((update) => peer.applyUpdate(fromBase64(update)));
+    };
+    function SharedHarness() {
+      const [blocks, setBlocks] = useState(session.project().content as TextFlowBlock[]);
+      useEffect(() => session.subscribe(() => setBlocks(session.project().content as TextFlowBlock[])), []);
+      return <DocumentSessionContext.Provider value={session}><TextFlowEditor
+        blocks={blocks} selectedId={null} historyRevision={0} onSelect={() => {}} textRunGroupId="same-spot" textRunUnitId="shared-unit" textRunScopeId="document" textRunOrder={0}
+        onChange={(_ids, next) => {
+          const before = session.project();
+          setBlocks(session.change(before, { ...before, content: next }).content as TextFlowBlock[]);
+        }}
+      /></DocumentSessionContext.Provider>;
+    }
+    try {
+      await act(async () => root.render(<SharedHarness />));
+      const input = getTextRunEditors("same-spot")[0].editor;
+      await act(async () => { input.view.focus(); input.commands.setTextSelection(2); });
+      for (const [own, theirs] of [["オ", "編"], ["ー", "集"], ["ナ", "者"]]) {
+        await act(async () => { input.commands.insertContent(own); });
+        await peerTypes(theirs);
+        await deliverOwnEdits();
+      }
+      const text = (value: unknown) => JSON.stringify(value).match(/"text":"([^"]*)"/)?.[1];
+      expect(text(peer.project())).toBe(text(session.project().content));
+      expect(["［オーナ編集者］", "［編集者オーナ］"]).toContain(text(session.project().content));
+      expect(input.state.doc.textContent).toBe(text(session.project().content));
+    } finally { session.destroy(); peer.destroy(); }
+  });
+});
+
+// A selection across paragraphs used to let a peer's character typed at its start slip inside it,
+// so typing over the selection deleted that character too.
+it.each([
+  { label: "made forwards", forwards: true },
+  { label: "made backwards", forwards: false },
+])("keeps a peer's characters at the edges of a selection across paragraphs when typing over it ($label)", async ({ forwards }) => {
+  const document = createBlankDocument();
+  document.content = [paragraph("p1", "abcde"), paragraph("p2", "fghij")];
+  const peer = new SharedDocument();
+  peer.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+  const session = new RendererDocumentSession(
+    { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(peer.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
+    { update: vi.fn(async () => {}), presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+  );
+  function SharedHarness() {
+    const [blocks, setBlocks] = useState(session.project().content as TextFlowBlock[]);
+    useEffect(() => session.subscribe(() => setBlocks(session.project().content as TextFlowBlock[])), []);
+    return <DocumentSessionContext.Provider value={session}><TextFlowEditor
+      blocks={blocks} selectedId={null} historyRevision={0} onSelect={() => {}} textRunGroupId="edge-range" textRunUnitId="shared-unit" textRunScopeId="document" textRunOrder={0}
+      onChange={(_ids, next) => {
+        const before = session.project();
+        setBlocks(session.change(before, { ...before, content: next }).content as TextFlowBlock[]);
+      }}
+    /></DocumentSessionContext.Provider>;
+  }
+  try {
+    await act(async () => root.render(<SharedHarness />));
+    const input = getTextRunEditors("edge-range")[0].editor;
+    // "ab|cde" … "fgh|ij": positions 3 and 11 in the editor.
+    await act(async () => {
+      input.view.focus();
+      input.commands.setTextSelection(forwards ? { from: 3, to: 11 } : { from: 11, to: 3 });
+    });
+    expect(input.state.selection.anchor).toBe(forwards ? 3 : 11);
+    const vector = peer.vector();
+    peer.doc.transact(() => {
+      richText(peer.getRichFragment("p1", "children")!).insert(2, "X");
+      richText(peer.getRichFragment("p2", "children")!).insert(3, "Y");
+    });
+    await act(async () => session.receive({ type: "update", fileId: "file", epoch: 1, update: toBase64(peer.difference(vector)), identity: { actorId: "peer", operationId: "edges", kind: "manual" } }));
+    expect(input.state.doc.textBetween(input.state.selection.from, input.state.selection.to, "|")).toBe("cde|fgh");
+    await act(async () => { input.commands.insertContent("!"); });
+    expect(input.state.doc.textContent).toBe("abX!Yij");
+    expect(JSON.stringify(session.project().content)).toContain("abX!Yij");
+  } finally { session.destroy(); peer.destroy(); }
 });
