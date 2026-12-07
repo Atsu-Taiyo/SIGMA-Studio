@@ -1,0 +1,818 @@
+#!/usr/bin/env node
+// Launch, drive and observe SIGMA Studio the way a user does, and keep the evidence.
+// Usage and the verification rules are in ../SKILL.md. Run `sigma-verify.mjs help` for the command list.
+//
+// `launch` starts a background driver that owns one app instance (Playwright's Electron or
+// Chromium launcher, the same one the repository's e2e specs use). Every other command talks to
+// that driver over 127.0.0.1 with a per-run token, so an agent can look, decide and act step by step.
+import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import {
+  appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
+} from "node:fs";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { createServer as createNetServer } from "node:net";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const SCRIPT = fileURLToPath(import.meta.url);
+const REPO = path.resolve(path.dirname(SCRIPT), "../../../..");
+const APP = path.join(REPO, "apps/desktop");
+const RUNS = path.join(REPO, "tmp/verify");
+const requireFromApp = createRequire(path.join(APP, "package.json"));
+const VIEWPORT = { width: 1400, height: 900 };
+const READY_TIMEOUT_MS = 240_000;
+const NEXT_ENV = "apps/desktop/next-env.d.ts";
+
+const HELP = `sigma-verify <command> [--run <id>] [options]
+
+Instance
+  launch [--surface desktop|web] [--dev-url <url>] [--open <file>]... [--locale ja|en] [--show] [--fresh]
+  doctor                     read-only health check of the run
+  restart [--open <file>]... quit the app the way a user does and start it again on the same profile
+  stop [--keep-profile]      quit the app, stop the driver, delete the profile; evidence stays
+  runs                       list runs under tmp/verify
+
+Look
+  snapshot [--out <name>] [--within <selector>]     ARIA tree (roles and accessible names)
+  screenshot --out <name> [--within <selector>] [--full]
+  read <locator>             count, visibility and text of the matches
+  saved [--file <fileId>] [--json]                  materials as stored on disk (desktop)
+  pdf --file <path> [--render <name>]               pages, paper size, text and fonts of a PDF; --render writes <name>-p<N>.png
+
+Act
+  click|dblclick|rightclick|hover|focus|check <locator> [--modifiers Shift,ControlOrMeta] [--position x,y]
+  drag <locator> --from x,y --to x,y     pointer drag inside the first match (e.g. draw a shape on .page-canvas)
+  fill <locator> --value <text>
+  press --key <key> [<locator>]     e.g. Enter, ControlOrMeta+C, Shift+ArrowLeft
+  type --text <text>                real key events into the focused element
+  wait <locator> [--state visible|hidden|attached|detached] [--timeout <ms>]
+  assert <locator> [--visible|--hidden|--text <t>|--count <n>|--attr <name=value>]
+  dialog --save <path> | --open <path>[,<path>...] | --cancel | --reset | --calls  [--focus-return]
+  eval --js <expression>            renderer (read state; do not use it to perform the user's action)
+  main --js <expression>            Electron main process; receives \`electron\`
+  run <script.mjs> [--arg k=v]...   default export receives { app, page, expect, locate, evidence, log, args }
+
+Locator options (pick one): --role <role> --name <name|/regex/> | --testid <id> | --label <text>
+  | --placeholder <text> | --text <text|/regex/> | --selector <playwright selector>
+  modifiers: --exact --nth <i> --within <playwright selector>
+Names relative to the evidence folder: --out, --file of pdf. Evidence: tmp/verify/<run>/evidence/.`;
+
+// ---------- argument parsing ----------
+
+const BOOLEAN_FLAGS = new Set([
+  "show", "fresh", "exact", "full", "json", "visible", "hidden", "cancel", "reset", "calls", "focus-return", "keep-profile",
+]);
+const REPEATABLE = new Set(["open", "arg"]);
+
+function parseArgs(argv) {
+  const positional = [];
+  const options = {};
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (!token.startsWith("--")) { positional.push(token); continue; }
+    const key = token.slice(2);
+    const value = BOOLEAN_FLAGS.has(key) ? true : argv[++index];
+    if (value === undefined) throw new Error(`--${key} needs a value`);
+    if (REPEATABLE.has(key)) (options[key] ??= []).push(value);
+    else options[key] = value;
+  }
+  return { positional, options };
+}
+
+// ---------- run folders ----------
+
+function runPaths(run) {
+  if (!/^[A-Za-z0-9._-]+$/.test(run)) throw new Error(`Run id must be letters, digits, dot, dash or underscore: ${run}`);
+  const root = path.join(RUNS, run);
+  return {
+    root,
+    state: path.join(root, "state.json"),
+    profile: path.join(root, "profile"),
+    evidence: path.join(root, "evidence"),
+    logs: path.join(root, "evidence/logs"),
+    driverLog: path.join(root, "evidence/logs/driver.log"),
+  };
+}
+
+function readState(paths) {
+  if (!existsSync(paths.state)) return null;
+  return JSON.parse(readFileSync(paths.state, "utf8"));
+}
+
+function writeState(paths, state) {
+  writeFileSync(paths.state, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+}
+
+function isAlive(pid) {
+  if (!pid) return false;
+  try { process.kill(pid, 0); return true; } catch (error) { return error.code === "EPERM"; }
+}
+
+function evidencePath(paths, name) {
+  const target = path.isAbsolute(name) ? name : path.join(paths.evidence, name);
+  mkdirSync(path.dirname(target), { recursive: true });
+  return target;
+}
+
+function journal(paths, line) {
+  mkdirSync(paths.evidence, { recursive: true });
+  appendFileSync(path.join(paths.evidence, "commands.log"), `${new Date().toISOString()} ${line}\n`);
+}
+
+// ---------- CLI side ----------
+
+async function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createNetServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+async function call(paths, command, payload = {}) {
+  const state = readState(paths);
+  if (!state || state.status !== "ready") {
+    throw new Error(`Run "${path.basename(paths.root)}" is not ready (${state?.status ?? "no state"}). Run launch first, or doctor.`);
+  }
+  const response = await fetch(`http://127.0.0.1:${state.port}/${command}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${state.token}` },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(Number(payload.timeout ?? 0) + 300_000),
+  });
+  const body = await response.json();
+  if (!response.ok || body.error) throw new Error(body.error ?? `HTTP ${response.status}`);
+  return body.result;
+}
+
+async function launch(paths, options) {
+  const existing = readState(paths);
+  if (existing && isAlive(existing.driverPid)) {
+    throw new Error(`Run "${path.basename(paths.root)}" already has a driver (pid ${existing.driverPid}). Use doctor, or stop it first.`);
+  }
+  if (options.fresh) rmSync(paths.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  mkdirSync(paths.logs, { recursive: true });
+  const surface = options.surface ?? "desktop";
+  if (!["desktop", "web"].includes(surface)) throw new Error("--surface must be desktop or web");
+  if (surface === "desktop" && !options["dev-url"]) {
+    for (const file of ["out/index.html", "dist-electron/main.cjs"]) {
+      if (!existsSync(path.join(APP, file))) {
+        throw new Error(`apps/desktop/${file} is missing. Build first: pnpm --filter @sigma-studio/desktop run electron:prepare`);
+      }
+    }
+  }
+  const config = {
+    surface,
+    devUrl: options["dev-url"] ?? null,
+    open: (options.open ?? []).map((file) => path.resolve(file)),
+    locale: options.locale ?? "ja",
+    show: Boolean(options.show),
+  };
+  writeState(paths, { status: "starting", run: path.basename(paths.root), surface, startedAt: new Date().toISOString() });
+  const log = openSync(paths.driverLog, "a");
+  const driver = spawn(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", SCRIPT, "__driver", path.basename(paths.root), JSON.stringify(config)], {
+    cwd: REPO, detached: true, stdio: ["ignore", log, log], env: process.env,
+  });
+  driver.unref();
+  closeSync(log);
+  const deadline = Date.now() + READY_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const state = readState(paths);
+    if (state?.status === "ready") return state;
+    if (state?.status === "failed" || !isAlive(driver.pid)) {
+      const tail = existsSync(paths.driverLog) ? readFileSync(paths.driverLog, "utf8").split("\n").slice(-30).join("\n") : "";
+      throw new Error(`Launch failed: ${state?.error ?? "driver exited"}\n${tail}`);
+    }
+  }
+  throw new Error(`The app was not ready within ${READY_TIMEOUT_MS / 1000}s. See ${paths.driverLog}`);
+}
+
+function newestMtime(directory) {
+  let newest = 0;
+  const stack = [directory];
+  while (stack.length) {
+    const current = stack.pop();
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) stack.push(full);
+      else newest = Math.max(newest, statSync(full).mtimeMs);
+    }
+  }
+  return newest;
+}
+
+async function doctor(paths) {
+  const checks = [];
+  const check = (ok, label, detail = "") => checks.push({ ok, label, detail });
+  const state = readState(paths);
+  check(Boolean(state), "run state exists", paths.state);
+  if (!state) return checks;
+  check(state.status === "ready", "driver reports ready", state.status + (state.error ? `: ${state.error}` : ""));
+  check(isAlive(state.driverPid), "driver process is alive", `pid ${state.driverPid}`);
+  let status = null;
+  try { status = await call(paths, "status"); } catch (error) { check(false, "driver answers", error.message); }
+  if (status) {
+    check(true, "driver answers on its own port with this run's token", `127.0.0.1:${state.port}`);
+    if (state.surface === "desktop") check(status.appPid === state.appPid && isAlive(status.appPid), "app process is the one this run started", `pid ${status.appPid}`);
+    else if (state.webServerPid) check(isAlive(state.webServerPid), "web dev server this run started is alive", `pid ${state.webServerPid}`);
+    const expectedRoot = state.surface === "desktop" && !state.devUrl ? pathToFileURL(path.join(APP, "out")).href : state.baseUrl;
+    check(Boolean(status.url?.startsWith(expectedRoot)), "window shows this checkout's renderer", status.url);
+    if (state.surface === "desktop") {
+      const version = JSON.parse(readFileSync(path.join(APP, "package.json"), "utf8")).version;
+      check(status.version === version, "app version matches apps/desktop/package.json", `${status.version} / ${version}`);
+      check(path.resolve(status.userData) === path.resolve(paths.profile), "app data is this run's disposable profile", status.userData);
+      if (!state.devUrl) {
+        const built = Math.min(statSync(path.join(APP, "out/index.html")).mtimeMs, statSync(path.join(APP, "dist-electron/main.cjs")).mtimeMs);
+        const sources = Math.max(...["src", "electron", "mcp"].map((dir) => newestMtime(path.join(APP, dir))));
+        check(built >= sources, "static build is newer than every source file", built >= sources
+          ? "" : "rebuild: pnpm --filter @sigma-studio/desktop run electron:prepare, then restart");
+      }
+    }
+    check(!status.splash, "startup splash is gone");
+    check(!status.crashed, "no crash screen", status.crashed ? "data-testid=app-crash-screen is shown" : "");
+    check(status.pageErrors.length === 0, "no uncaught renderer errors since launch", status.pageErrors.slice(-3).join(" | "));
+  }
+  return checks;
+}
+
+async function stop(paths, options) {
+  const state = readState(paths);
+  if (state && isAlive(state.driverPid)) {
+    try { await call(paths, "stop", {}); } catch (error) { console.error(`Driver did not stop cleanly: ${error.message}`); }
+    const deadline = Date.now() + 30_000;
+    while (isAlive(state.driverPid) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  // Only processes this run recorded. Never kill by name: other SIGMA Studio windows belong to someone else.
+  for (const pid of [state?.driverPid, state?.appPid, state?.webServerPid]) {
+    if (isAlive(pid)) {
+      try { process.kill(state?.webServerPid === pid && process.platform !== "win32" ? -pid : pid, "SIGTERM"); } catch { /* already gone */ }
+    }
+  }
+  // next dev rewrites this tracked file; put it back when the run found it clean.
+  if (state?.restoreNextEnv && spawnSync("git", ["diff", "--quiet", "--", NEXT_ENV], { cwd: REPO }).status === 1) {
+    spawnSync("git", ["checkout", "--", NEXT_ENV], { cwd: REPO });
+  }
+  if (state) writeState(paths, { ...state, status: "stopped", stoppedAt: new Date().toISOString() });
+  if (!options["keep-profile"]) rmSync(paths.profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  return { evidence: paths.evidence, profileRemoved: !options["keep-profile"] };
+}
+
+function listRuns() {
+  if (!existsSync(RUNS)) return [];
+  return readdirSync(RUNS).map((run) => {
+    const state = readState(runPaths(run));
+    return { run, status: state?.status ?? "unknown", surface: state?.surface, driverAlive: isAlive(state?.driverPid), evidence: runPaths(run).evidence };
+  });
+}
+
+function textOf(node) {
+  if (!node || typeof node !== "object") return "";
+  if (Array.isArray(node)) return node.map(textOf).join("");
+  if (node.type === "text") return node.text ?? "";
+  if (typeof node.tex === "string") return `$${node.tex}$`;
+  const parts = [];
+  for (const key of ["title", "children", "blocks", "content", "lead", "prompt", "hints", "solution", "items", "rows", "cells"]) {
+    if (Array.isArray(node[key])) parts.push(textOf(node[key]));
+  }
+  const text = parts.join("");
+  return ["paragraph", "heading", "listItem", "codeBlock"].includes(node.type) ? `${text}\n` : text;
+}
+
+function savedMaterials(paths, options) {
+  const dataDir = path.join(paths.profile, "data");
+  const libraryFile = path.join(dataDir, "library.json");
+  if (!existsSync(libraryFile)) throw new Error(`${libraryFile} does not exist (web runs keep materials in the browser; use eval).`);
+  const library = JSON.parse(readFileSync(libraryFile, "utf8"));
+  const workspaces = new Map(library.workspaces.map((workspace) => [workspace.id, workspace.name]));
+  return library.files
+    .filter((file) => !file.deletedAt && (!options.file || file.fileId === options.file))
+    .map((file) => {
+      const documentFile = path.join(dataDir, file.documentPath);
+      const document = existsSync(documentFile) ? JSON.parse(readFileSync(documentFile, "utf8")) : null;
+      const blocks = document?.content ?? [];
+      const types = {};
+      for (const block of blocks) types[block.type] = (types[block.type] ?? 0) + 1;
+      return {
+        fileId: file.fileId,
+        title: file.title,
+        workspace: workspaces.get(file.workspaceId) ?? file.workspaceId,
+        revision: file.revision,
+        updatedAt: file.updatedAt,
+        documentFile,
+        blocks: types,
+        overlayShapes: document?.pageLayout?.overlay?.overlaySnapshot?.shapes?.length ?? 0,
+        text: textOf(blocks).trim().slice(0, options.file ? 4000 : 300),
+        ...(options.json && options.file ? { document } : {}),
+      };
+    });
+}
+
+/** Fonts as the PDF declares them. Type3 fonts carry their glyph outlines inside the PDF. */
+function pdfFonts(bytes) {
+  const { PDFDocument, PDFName, PDFDict, PDFArray } = requireFromApp("pdf-lib");
+  return PDFDocument.load(bytes, { updateMetadata: false }).then((document) => {
+    const lookup = (value) => (value ? document.context.lookup(value) : undefined);
+    const field = (dict, key) => dict?.get(PDFName.of(key));
+    const name = (value) => value?.toString().replace(/^\//, "");
+    const hasFile = (descriptor) => ["FontFile", "FontFile2", "FontFile3"].some((key) => descriptor?.has(PDFName.of(key)));
+    const fonts = new Map();
+    for (const [, object] of document.context.enumerateIndirectObjects()) {
+      if (!(object instanceof PDFDict) || name(field(object, "Type")) !== "Font") continue;
+      const subtype = name(field(object, "Subtype"));
+      if (subtype?.startsWith("CIDFontType")) continue;
+      let descriptor = lookup(field(object, "FontDescriptor"));
+      if (subtype === "Type0") {
+        const descendants = lookup(field(object, "DescendantFonts"));
+        descriptor = lookup(field(lookup(descendants instanceof PDFArray ? descendants.get(0) : undefined), "FontDescriptor"));
+      }
+      const fontName = name(field(object, "BaseFont")) ?? name(field(descriptor, "FontName")) ?? "(unnamed)";
+      const key = `${fontName}|${subtype}`;
+      const entry = fonts.get(key) ?? { name: fontName, subtype, embedded: subtype === "Type3" || hasFile(descriptor), objects: 0 };
+      entry.objects += 1;
+      fonts.set(key, entry);
+    }
+    return [...fonts.values()].sort((a, b) => a.name.localeCompare(b.name));
+  });
+}
+
+async function pdfInfo(file, renderPrefix) {
+  const bytes = readFileSync(file);
+  const { getDocument } = await import(pathToFileURL(requireFromApp.resolve("pdfjs-dist/legacy/build/pdf.mjs")).href);
+  const { createCanvas } = requireFromApp("@napi-rs/canvas");
+  const loading = getDocument({ data: new Uint8Array(bytes), verbosity: 0 });
+  try {
+    const pdf = await loading.promise;
+    const pages = [];
+    for (let number = 1; number <= pdf.numPages; number += 1) {
+      const page = await pdf.getPage(number);
+      const [x0, y0, x1, y1] = page.view;
+      const mm = (points) => Math.round(points / 72 * 25.4 * 10) / 10;
+      const text = (await page.getTextContent()).items.map((item) => item.str ?? "").join("").replace(/\s+/g, " ").trim();
+      const entry = { page: number, widthMm: mm(x1 - x0), heightMm: mm(y1 - y0), text: text.slice(0, 1000) };
+      if (renderPrefix) {
+        const viewport = page.getViewport({ scale: 2 });
+        const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+        const context = canvas.getContext("2d");
+        context.fillStyle = "#fff";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvas: null, canvasContext: context, viewport }).promise;
+        entry.image = `${renderPrefix}-p${number}.png`;
+        writeFileSync(entry.image, canvas.toBuffer("image/png"));
+      }
+      pages.push(entry);
+      page.cleanup();
+    }
+    return { file, bytes: bytes.length, pageCount: pdf.numPages, pages, fonts: await pdfFonts(bytes) };
+  } finally {
+    await loading.destroy();
+  }
+}
+
+function point(value) {
+  if (value === undefined) return undefined;
+  const [x, y] = String(value).split(",").map(Number);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`Expected x,y but got ${value}`);
+  return { x, y };
+}
+
+function locatorPayload(options) {
+  const keys = ["role", "name", "testid", "label", "placeholder", "text", "selector", "exact", "nth", "within"];
+  return Object.fromEntries(keys.filter((key) => options[key] !== undefined).map((key) => [key, options[key]]));
+}
+
+function print(value) {
+  console.log(typeof value === "string" ? value : JSON.stringify(value, null, 2));
+}
+
+async function main() {
+  const [command, ...rest] = process.argv.slice(2);
+  if (command === "__driver") return runDriver(rest[0], JSON.parse(rest[1]));
+  if (!command || command === "help" || command === "--help") { console.log(HELP); return; }
+  const { positional, options } = parseArgs(rest);
+  const paths = runPaths(options.run ?? process.env.SIGMA_VERIFY_RUN ?? "default");
+  const locator = locatorPayload(options);
+  const summary = `${command} ${rest.join(" ")}`.trim();
+  let result;
+  switch (command) {
+    case "launch": {
+      const state = await launch(paths, options);
+      result = { run: state.run, surface: state.surface, url: state.url, appPid: state.appPid, profile: paths.profile, evidence: paths.evidence };
+      break;
+    }
+    case "doctor": {
+      const checks = await doctor(paths);
+      for (const item of checks) console.log(`${item.ok ? "OK " : "NG "} ${item.label}${item.detail ? `  (${item.detail})` : ""}`);
+      const healthy = checks.every((item) => item.ok);
+      console.log(healthy ? "HEALTHY: this instance is worth driving." : "UNHEALTHY: fix the NG lines (or stop and launch again) before driving.");
+      journal(paths, `${summary} -> ${healthy ? "healthy" : "unhealthy"}`);
+      if (!healthy) process.exitCode = 1;
+      return;
+    }
+    case "restart": result = await call(paths, "restart", { open: (options.open ?? []).map((file) => path.resolve(file)) }); break;
+    case "stop": result = await stop(paths, options); break;
+    case "runs": result = listRuns(); break;
+    case "snapshot": {
+      result = await call(paths, "snapshot", { within: options.within });
+      if (options.out) writeFileSync(evidencePath(paths, options.out), `${result}\n`);
+      break;
+    }
+    case "screenshot": {
+      if (!options.out) throw new Error("screenshot needs --out <name.png>");
+      result = await call(paths, "screenshot", { out: evidencePath(paths, options.out), within: options.within, full: Boolean(options.full) });
+      break;
+    }
+    case "read": result = await call(paths, "read", { locator }); break;
+    case "saved": result = savedMaterials(paths, options); break;
+    case "pdf": {
+      if (!options.file) throw new Error("pdf needs --file <path>");
+      const file = path.isAbsolute(options.file) || existsSync(options.file) ? path.resolve(options.file) : path.join(paths.evidence, options.file);
+      result = await pdfInfo(file, options.render ? evidencePath(paths, options.render) : null);
+      break;
+    }
+    case "click": case "dblclick": case "rightclick": case "hover": case "focus": case "check":
+      result = await call(paths, "act", { action: command, locator, modifiers: options.modifiers?.split(","), position: point(options.position) });
+      break;
+    case "drag":
+      if (!options.from || !options.to) throw new Error("drag needs --from x,y and --to x,y");
+      result = await call(paths, "drag", { locator, from: point(options.from), to: point(options.to) });
+      break;
+    case "fill":
+      if (options.value === undefined) throw new Error("fill needs --value");
+      result = await call(paths, "act", { action: "fill", locator, value: options.value });
+      break;
+    case "press":
+      if (!options.key) throw new Error("press needs --key");
+      result = await call(paths, "press", { key: options.key, locator: Object.keys(locator).length ? locator : null });
+      break;
+    case "type":
+      if (options.text === undefined) throw new Error("type needs --text");
+      result = await call(paths, "type", { text: options.text });
+      break;
+    case "wait": result = await call(paths, "wait", { locator, state: options.state ?? "visible", timeout: Number(options.timeout ?? 30_000) }); break;
+    case "assert": {
+      result = await call(paths, "assert", {
+        locator,
+        visible: Boolean(options.visible), hidden: Boolean(options.hidden), text: options.text,
+        count: options.count === undefined ? undefined : Number(options.count), attr: options.attr, timeout: Number(options.timeout ?? 15_000),
+      });
+      break;
+    }
+    case "dialog": {
+      result = await call(paths, "dialog", {
+        save: options.save ? path.resolve(options.save.startsWith("evidence:") ? evidencePath(paths, options.save.slice(9)) : options.save) : undefined,
+        open: options.open?.flatMap((value) => value.split(",")).map((file) => path.resolve(file)),
+        cancel: Boolean(options.cancel), reset: Boolean(options.reset), calls: Boolean(options.calls), focusReturn: Boolean(options["focus-return"]),
+      });
+      break;
+    }
+    case "eval": result = await call(paths, "eval", { js: options.js }); break;
+    case "main": result = await call(paths, "main", { js: options.js }); break;
+    case "run": {
+      if (!positional[0]) throw new Error("run needs a script path");
+      const args = Object.fromEntries((options.arg ?? []).map((pair) => { const at = pair.indexOf("="); return [pair.slice(0, at), pair.slice(at + 1)]; }));
+      result = await call(paths, "run", { script: path.resolve(positional[0]), args });
+      break;
+    }
+    default:
+      throw new Error(`Unknown command "${command}". Run: sigma-verify.mjs help`);
+  }
+  if (!["runs"].includes(command)) journal(paths, `${summary} -> ${typeof result === "string" ? `${result.split("\n").length} lines` : JSON.stringify(result)?.slice(0, 300)}`);
+  print(result ?? "ok");
+}
+
+// ---------- driver side (one background process per run) ----------
+
+async function runDriver(run, config) {
+  const paths = runPaths(run);
+  const playwright = requireFromApp("@playwright/test");
+  const token = randomBytes(24).toString("hex");
+  const pageErrors = [];
+  let app = null;
+  let browser = null;
+  let page = null;
+  let webServer = null;
+  let baseUrl = null;
+  let restarting = false;
+  let restoreNextEnv = false;
+  const log = (line) => appendFileSync(paths.driverLog, `${new Date().toISOString()} ${line}\n`);
+  const consoleLog = path.join(paths.logs, "renderer-console.log");
+
+  async function handlePrompts(target) {
+    const { handleSessionPrompts } = await import(pathToFileURL(path.join(APP, "tests/electron/session-prompts.ts")).href);
+    await handleSessionPrompts(target);
+  }
+
+  function watchPage(target) {
+    target.on("console", (message) => appendFileSync(consoleLog, `${new Date().toISOString()} [${message.type()}] ${message.text()}\n`));
+    target.on("pageerror", (error) => {
+      pageErrors.push(error.message);
+      appendFileSync(consoleLog, `${new Date().toISOString()} [pageerror] ${error.stack ?? error.message}\n`);
+    });
+  }
+
+  async function waitForApp(target) {
+    if (config.surface === "desktop") await target.waitForFunction(() => Boolean(window.desktopAPI?.storage), null, { timeout: 120_000 });
+    await target.locator("[data-startup-splash]").first().waitFor({ state: "detached", timeout: 120_000 }).catch(() => {});
+    await target.locator(".page-flow .ProseMirror, [data-testid=document-open-failure], [data-testid=app-crash-screen], main").first()
+      .waitFor({ state: "visible", timeout: 120_000 });
+  }
+
+  async function startDesktop(open) {
+    const seed = path.join(paths.profile, "data/settings.json");
+    if (!existsSync(seed)) {
+      // The same file the app writes on first run; it pins the UI language so names in the map match.
+      mkdirSync(path.dirname(seed), { recursive: true });
+      writeFileSync(seed, JSON.stringify({ uiLocale: config.locale }));
+    }
+    const env = { ...process.env };
+    delete env.ELECTRON_RUN_AS_NODE;
+    delete env.SIGMA_STUDIO_DEV_SERVER_URL;
+    Object.assign(env, {
+      SIGMA_STUDIO_USER_DATA_DIR: paths.profile,
+      SIGMA_STUDIO_LAUNCH_HIDDEN: config.show ? "0" : "1",
+      // No sign-in or sharing server unless the run says so: a verification must not touch real shared materials.
+      SIGMA_COLLABORATION_URL: process.env.SIGMA_VERIFY_COLLABORATION_URL ?? "",
+      SIGMA_SUPABASE_URL: process.env.SIGMA_VERIFY_SUPABASE_URL ?? "",
+      SIGMA_SUPABASE_ANON_KEY: process.env.SIGMA_VERIFY_SUPABASE_ANON_KEY ?? "",
+    });
+    if (config.devUrl) env.SIGMA_STUDIO_DEV_SERVER_URL = config.devUrl;
+    app = await playwright._electron.launch({ args: [APP, ...open], cwd: APP, env });
+    const child = app.process();
+    const mainLog = path.join(paths.logs, "main-process.log");
+    child.stdout?.on("data", (chunk) => appendFileSync(mainLog, chunk));
+    child.stderr?.on("data", (chunk) => appendFileSync(mainLog, chunk));
+    app.on("close", () => {
+      if (shuttingDown || restarting) return;
+      log("the app quit by itself");
+      writeState(paths, { ...stateNow(), status: "app-exited" });
+    });
+    page = await app.firstWindow();
+    watchPage(page);
+    await (await app.browserWindow(page)).evaluate((win, size) => win.setContentSize(size.width, size.height), VIEWPORT);
+    await handlePrompts(page);
+    await waitForApp(page);
+    return child.pid;
+  }
+
+  async function startWeb() {
+    if (config.devUrl) baseUrl = config.devUrl;
+    else {
+      restoreNextEnv = spawnSync("git", ["diff", "--quiet", "--", NEXT_ENV], { cwd: REPO }).status === 0;
+      const port = await freePort();
+      baseUrl = `http://127.0.0.1:${port}`;
+      const serverLog = openSync(path.join(paths.logs, "web-dev-server.log"), "a");
+      webServer = spawn(process.platform === "win32" ? "pnpm.cmd" : "pnpm", ["exec", "next", "dev", "--hostname", "127.0.0.1", "--port", String(port)], {
+        cwd: APP, stdio: ["ignore", serverLog, serverLog], detached: process.platform !== "win32", env: { ...process.env, SIGMA_STUDIO_DEV_SESSION: "" },
+      });
+      closeSync(serverLog);
+      const deadline = Date.now() + 180_000;
+      for (;;) {
+        if (webServer.exitCode !== null) throw new Error("next dev exited; see evidence/logs/web-dev-server.log (another dev server in this checkout holds .next?)");
+        try { if ((await fetch(baseUrl)).ok) break; } catch { /* not listening yet */ }
+        if (Date.now() > deadline) throw new Error("next dev did not answer within 180s");
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    }
+    browser = await playwright.chromium.launchPersistentContext(path.join(paths.profile, "browser"), {
+      headless: !config.show, locale: config.locale === "en" ? "en-US" : "ja-JP", viewport: VIEWPORT,
+    });
+    page = browser.pages()[0] ?? await browser.newPage();
+    watchPage(page);
+    await handlePrompts(page);
+    await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
+    await waitForApp(page);
+    return browser.browser()?.process?.()?.pid ?? null;
+  }
+
+  function locate(query) {
+    const scope = query.within ? page.locator(query.within).first() : page;
+    const matcher = (value) => {
+      const regex = typeof value === "string" ? /^\/(.*)\/([a-z]*)$/s.exec(value) : null;
+      return regex ? new RegExp(regex[1], regex[2]) : value;
+    };
+    const exact = Boolean(query.exact);
+    let target;
+    if (query.role) target = scope.getByRole(query.role, query.name === undefined ? {} : { name: matcher(query.name), exact });
+    else if (query.testid) target = scope.getByTestId(query.testid);
+    else if (query.label) target = scope.getByLabel(matcher(query.label), { exact });
+    else if (query.placeholder) target = scope.getByPlaceholder(matcher(query.placeholder), { exact });
+    else if (query.text) target = scope.getByText(matcher(query.text), { exact });
+    else if (query.selector) target = scope.locator(query.selector);
+    else throw new Error("Give a locator: --role/--name, --testid, --label, --placeholder, --text or --selector");
+    return query.nth === undefined ? target : target.nth(Number(query.nth));
+  }
+
+  async function status() {
+    const result = {
+      url: page?.url() ?? null,
+      appPid: app?.process().pid ?? null,
+      splash: page ? await page.locator("[data-startup-splash]").count() > 0 : null,
+      crashed: page ? await page.getByTestId("app-crash-screen").count() > 0 : null,
+      pageErrors,
+    };
+    if (app) {
+      Object.assign(result, await app.evaluate(({ app: electronApp }) => ({ version: electronApp.getVersion(), userData: electronApp.getPath("userData") })));
+    }
+    return result;
+  }
+
+  const handlers = {
+    status,
+    async snapshot({ within }) {
+      return (within ? page.locator(within).first() : page.locator("body")).ariaSnapshot();
+    },
+    async screenshot({ out, within, full }) {
+      if (within) await page.locator(within).first().screenshot({ path: out, animations: "disabled" });
+      else await page.screenshot({ path: out, fullPage: full, animations: "disabled" });
+      return out;
+    },
+    async read({ locator }) {
+      const target = locate(locator);
+      const count = await target.count();
+      const first = count ? target.first() : null;
+      return {
+        count,
+        visible: first ? await first.isVisible() : false,
+        texts: (await target.allInnerTexts()).slice(0, 20).map((text) => text.slice(0, 500)),
+        value: first ? await first.inputValue().catch(() => undefined) : undefined,
+      };
+    },
+    async act({ action, locator, value, modifiers, position }) {
+      const target = locate(locator);
+      const options = { ...(modifiers ? { modifiers } : {}), ...(position ? { position } : {}) };
+      if (action === "click") await target.click(options);
+      else if (action === "dblclick") await target.dblclick(options);
+      else if (action === "rightclick") await target.click({ ...options, button: "right" });
+      else if (action === "hover") await target.hover(options);
+      else if (action === "focus") await target.focus();
+      else if (action === "check") await target.check();
+      else if (action === "fill") await target.fill(value);
+      return "ok";
+    },
+    async drag({ locator, from, to }) {
+      const box = await locate(locator).first().boundingBox();
+      if (!box) throw new Error("The drag target is not visible");
+      await page.mouse.move(box.x + from.x, box.y + from.y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + to.x, box.y + to.y, { steps: 12 });
+      await page.mouse.up();
+      return "ok";
+    },
+    async press({ key, locator }) {
+      if (locator) await locate(locator).press(key);
+      else await page.keyboard.press(key);
+      return "ok";
+    },
+    async type({ text }) {
+      await page.keyboard.type(text);
+      return "ok";
+    },
+    async wait({ locator, state, timeout }) {
+      await locate(locator).first().waitFor({ state, timeout });
+      return "ok";
+    },
+    async assert({ locator, visible, hidden, text, count, attr, timeout }) {
+      const { expect } = playwright;
+      const target = locate(locator);
+      if (visible) await expect(target.first()).toBeVisible({ timeout });
+      if (hidden) await expect(target.first()).toBeHidden({ timeout });
+      if (text !== undefined) await expect(target.first()).toContainText(text, { timeout });
+      if (count !== undefined) await expect(target).toHaveCount(count, { timeout });
+      if (attr) {
+        const at = attr.indexOf("=");
+        await expect(target.first()).toHaveAttribute(attr.slice(0, at), attr.slice(at + 1), { timeout });
+      }
+      return "pass";
+    },
+    async dialog({ save, open, cancel, reset, calls, focusReturn }) {
+      if (!app) throw new Error("dialog only applies to the desktop surface");
+      if (calls) return app.evaluate(() => globalThis.__sigmaVerifyDialogCalls ?? []);
+      return app.evaluate(({ dialog, BrowserWindow }, request) => {
+        const store = globalThis;
+        store.__sigmaVerifyDialogCalls ??= [];
+        store.__sigmaVerifyOriginalDialogs ??= { save: dialog.showSaveDialog, open: dialog.showOpenDialog };
+        if (request.reset) {
+          dialog.showSaveDialog = store.__sigmaVerifyOriginalDialogs.save;
+          dialog.showOpenDialog = store.__sigmaVerifyOriginalDialogs.open;
+          return "native dialogs restored";
+        }
+        // Stands in for the OS file picker only. Like a Windows picker, it can hand the focus back
+        // to the window when it closes (#549); a macOS save sheet does not.
+        const answer = (kind) => async (...args) => {
+          const owner = args[0] instanceof BrowserWindow ? args[0] : BrowserWindow.getAllWindows()[0];
+          const options = (args[0] instanceof BrowserWindow ? args[1] : args[0]) ?? {};
+          store.__sigmaVerifyDialogCalls.push({ kind, title: options.title, defaultPath: options.defaultPath, filters: options.filters, at: new Date().toISOString() });
+          if (request.focusReturn && owner) {
+            await owner.webContents.executeJavaScript('window.dispatchEvent(new Event("blur")); window.dispatchEvent(new Event("focus")); 0');
+          }
+          if (request.cancel) return kind === "save" ? { canceled: true, filePath: undefined } : { canceled: true, filePaths: [] };
+          return kind === "save" ? { canceled: false, filePath: request.save } : { canceled: false, filePaths: request.open };
+        };
+        if (request.save || request.cancel) dialog.showSaveDialog = answer("save");
+        if (request.open || request.cancel) dialog.showOpenDialog = answer("open");
+        return request.cancel ? "pickers will cancel" : `pickers answer ${request.save ?? request.open.join(", ")}`;
+      }, { save, open, cancel, reset, focusReturn });
+    },
+    async eval({ js }) {
+      return page.evaluate(`(async () => (${js}))()`);
+    },
+    async main({ js }) {
+      if (!app) throw new Error("main only applies to the desktop surface");
+      return app.evaluate((electron, source) => new Function("electron", `return (async () => (${source}))();`)(electron), js);
+    },
+    async run({ script, args }) {
+      const module = await import(`${pathToFileURL(script).href}?t=${Date.now()}`);
+      const lines = [];
+      const result = await module.default({
+        app, browser, page, expect: playwright.expect, locate, args,
+        evidence: (name) => evidencePath(paths, name),
+        log: (line) => { lines.push(String(line)); journal(paths, `  run: ${line}`); },
+      });
+      return { result: result ?? null, log: lines };
+    },
+    async restart({ open }) {
+      if (!app) throw new Error("restart only applies to the desktop surface");
+      restarting = true;
+      try {
+        await app.close();
+      } finally {
+        restarting = false;
+      }
+      const appPid = await startDesktop(open ?? []);
+      const state = { ...stateNow(), appPid, url: page.url(), restartedAt: new Date().toISOString() };
+      writeState(paths, state);
+      return { appPid, url: state.url };
+    },
+    async stop() {
+      setTimeout(() => shutdown(0), 50);
+      return "stopping";
+    },
+  };
+
+  function stateNow() {
+    return readState(paths) ?? {};
+  }
+
+  let shuttingDown = false;
+  async function shutdown(code) {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    log("shutting down");
+    try { await app?.close(); } catch (error) { log(`app close: ${error.message}`); }
+    try { await browser?.close(); } catch (error) { log(`browser close: ${error.message}`); }
+    if (webServer && webServer.exitCode === null) {
+      try { process.kill(process.platform === "win32" ? webServer.pid : -webServer.pid, "SIGTERM"); } catch { /* gone */ }
+    }
+    process.exit(code);
+  }
+  process.on("SIGTERM", () => shutdown(0));
+  process.on("SIGINT", () => shutdown(0));
+
+  const server = createServer(async (request, response) => {
+    let payload = {};
+    try {
+      if (request.headers.authorization !== `Bearer ${token}`) throw Object.assign(new Error("bad token"), { status: 403 });
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      payload = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
+      const handler = handlers[request.url.slice(1)];
+      if (!handler) throw Object.assign(new Error(`unknown command ${request.url}`), { status: 404 });
+      const result = await handler(payload);
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ result }));
+    } catch (error) {
+      log(`${request.url} failed: ${error.stack ?? error.message}`);
+      response.writeHead(error.status ?? 500, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: error.message }));
+    }
+  });
+
+  try {
+    mkdirSync(paths.logs, { recursive: true });
+    const appPid = config.surface === "desktop" ? await startDesktop(config.open) : await startWeb();
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const gitRev = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd: REPO, encoding: "utf8" }).stdout.trim();
+    writeState(paths, {
+      status: "ready", run, surface: config.surface, devUrl: config.devUrl, baseUrl, url: page.url(),
+      driverPid: process.pid, appPid, webServerPid: webServer?.pid ?? null, restoreNextEnv, port: server.address().port, token,
+      profile: paths.profile, evidence: paths.evidence, repo: REPO, gitRev, startedAt: new Date().toISOString(),
+    });
+    log(`ready pid=${appPid} url=${page.url()}`);
+  } catch (error) {
+    log(`launch failed: ${error.stack ?? error.message}`);
+    writeState(paths, { ...stateNow(), status: "failed", error: error.message, driverPid: process.pid, appPid: app?.process().pid ?? null, webServerPid: webServer?.pid ?? null, restoreNextEnv });
+    await shutdown(1);
+  }
+}
+
+main().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

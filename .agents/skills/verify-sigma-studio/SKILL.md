@@ -1,0 +1,140 @@
+---
+name: verify-sigma-studio
+description: SIGMA Studio のデスクトップ版 (Electron) とブラウザ版を、利用者と同じ操作 (クリック・入力・メニュー・保存・再起動) で動かし、保存されたファイルや書き出した PDF まで確かめて証拠を残す手順と道具。PR の変更が実際のアプリで動くことを示すとき、不具合を実アプリで再現するとき、「実際に動かして確かめて」「アプリで確認して」と言われたときに使う。単体テストや e2e spec を書くだけの作業には使わない。
+---
+
+# SIGMA Studio を利用者と同じ操作で確かめる
+
+このスキルは、手元のチェックアウトのアプリを使い捨てのデータで起動し、ボタンの名前や役割で操作し、画面・保存データ・PDF を証拠として残す。道具は `scripts/sigma-verify.mjs` の1本で、中身は既存の e2e と同じ Playwright (`@playwright/test` の Electron / Chromium 起動) を使う。新しい依存は足していない。
+
+対象の画面ごとの手順は [機能マップ](features/README.md) にある。確かめる前に、該当する機能のファイルを読む。
+
+## 前提
+
+- コマンドはリポジトリ直下で実行する。Node は `.mise.toml` の 24 系を使うので、`mise exec -- node ...` で呼ぶ。以下では次の関数を前提にする。
+
+  ```sh
+  sv() { mise exec -- node .agents/skills/verify-sigma-studio/scripts/sigma-verify.mjs "$@"; }
+  ```
+
+- 1回の確認を「run」と呼ぶ。`--run <名前>` (または環境変数 `SIGMA_VERIFY_RUN`) で区別し、省略すると `default`。run ごとにデータ・ポート・証拠のフォルダが分かれるので、複数の run を同時に動かせる。
+- `sv help` で全コマンドと引数が出る。
+
+## Launch (起動)
+
+デスクトップ版は配布版と同じ静的ビルドで確かめる (開発サーバー経由だと、起動時に渡した教材が二重に開かれて編集の検証が崩れることがある)。
+
+```sh
+pnpm --filter @sigma-studio/desktop run electron:prepare   # 初回と、ソースを変えたあと (2〜3分)
+sv launch --run proof                                       # 起動して、使える状態まで待つ (10〜20秒)
+```
+
+- 準備完了の判定: `window.desktopAPI.storage` が使え、起動スプラッシュが消え、本文エディタ・開けなかった教材の案内・クラッシュ画面のどれかが表示されたとき。空のデータから始めると「無題の教材」が1つ開いた編集画面になる。
+- データは `tmp/verify/<run>/profile` (アプリの `SIGMA_STUDIO_USER_DATA_DIR`)。初回だけ `data/settings.json` に `uiLocale` を書き、表示言語を日本語に固定する (`--locale en` で英語)。機能マップの名前は日本語表示が前提。
+- 共有サーバー・ログインの接続先は空にして起動する。実際の共有教材には触れない。共有の検証は [共有教材の編集](features/shared-editing.md) を見る。
+- macOS では隠した状態で起動する (作業中の画面の上に窓が出ない)。見ながら確かめたいときは `--show`。
+- そのほかの起動方法:
+  - `--open <file.sigma>` (複数可): Finder でファイルを開いたのと同じく、起動時に教材を渡す。
+  - `--fresh`: 同じ run 名の古いデータを消してから起動する。
+  - `--dev-url http://127.0.0.1:<port>`: 自分で起動した開発サーバーを読む (ホットリロードの確認用)。
+  - `--surface web`: ブラウザ版。このチェックアウトで `next dev` を空きポートに起動し、Chromium で開く (初回のコンパイルで30〜60秒)。教材はブラウザの保存領域に入る。同じチェックアウトで別の `next dev` が動いていると起動できない。
+
+## Doctor (動かしてよいかの点検)
+
+何かおかしいと思ったら、まずこれを実行する。読み取りだけで、何も変えない。
+
+```sh
+sv doctor --run proof
+```
+
+確かめる項目: run の記録がある / 操作役のプロセスが生きていて、この run の合言葉で応答する / アプリのプロセスがこの run で起動したもの / 画面がこのチェックアウトの `apps/desktop/out` を表示している / アプリの版が `apps/desktop/package.json` と一致 / アプリのデータがこの run の使い捨てフォルダ / 静的ビルドがどのソースより新しい / スプラッシュが消えている / クラッシュ画面が出ていない / 画面側で捕まえていないエラーが起きていない。最後の行が `HEALTHY` なら操作してよい。`UNHEALTHY` なら NG の行を直す (ビルドが古いなら `electron:prepare` してから `sv restart`、プロセスが無いなら `sv stop` してから `sv launch`)。
+
+## Drive (操作)
+
+画面の要素は、座標ではなく役割と名前で指す。まず `snapshot` で今の画面の役割と名前を見て、それを引数に使う。
+
+```sh
+sv snapshot                                         # 画面全体の ARIA ツリー
+sv snapshot --within 'role=dialog[name="PDFプレビュー"]'
+sv click --role button --name 新規教材 --exact
+sv fill --role textbox --name 教材タイトル --value "検証 二次関数の演習"
+sv click --selector ".page-flow .ProseMirror" --nth 0
+sv type --text "放物線 y=x^2 の頂点を求めよ。"      # 本物のキー入力
+sv press --key ControlOrMeta+c                      # macOS では ⌘、それ以外では Ctrl
+sv hover --role menuitem --name エクスポート
+sv drag --selector ".overlay-canvas-editor.inserting" --from 200,300 --to 360,400
+sv wait --role dialog --name PDFを保存しました --timeout 60000
+sv assert --role tab --name "検証 二次関数の演習" --visible
+sv read --selector ".page-flow .ProseMirror" --nth 0
+```
+
+- 要素の指し方 (1つ選ぶ): `--role R --name N` / `--testid T` / `--label L` / `--placeholder P` / `--text T` / `--selector <Playwright のセレクタ>`。`--name` と `--text` は `/正規表現/` も書ける。補助: `--exact` (完全一致)、`--nth i` (複数あるときの i 番目)、`--within <セレクタ>` (その中だけを探す)。
+- 同じ名前の要素が2つ以上あると、操作は止まって候補を表示する。`--nth` か `--within` で絞る。
+- `read` と `snapshot` は今の状態をすぐ読む (待たない)。「こうなったはず」の確認には、条件が満たされるまで待つ `assert` (既定 15 秒、`--timeout`) か `wait` を使う。再起動や画面の切り替えの直後に `read` すると、描画の前の状態を読むことがある。
+- クリック系: `click` `dblclick` `rightclick` `hover` `focus` `check`。`--modifiers Shift,ControlOrMeta`、要素内の位置は `--position x,y`。
+- 起動直後や操作中に出るお知らせ (GitHub の Star のお願い・使い方の案内) は、`apps/desktop/tests/electron/session-prompts.ts` と同じ規則で自動的に閉じる。
+- アプリの終了と再起動: `sv restart` は利用者が終了したのと同じ流れでアプリを閉じ、同じデータで起動し直す。保存の検証は必ずこれを通す。
+- OS のファイル選択ダイアログだけは Playwright で操作できないので差し替える。
+
+  ```sh
+  sv dialog --save evidence:pdf/export.pdf          # 次の「保存」ダイアログはこのパスを返す
+  sv dialog --open /path/a.sigma,/path/b.png        # 「開く」ダイアログはこれらを返す
+  sv dialog --cancel                                # キャンセルを返す
+  sv dialog --save evidence:pdf/export.pdf --focus-return   # 閉じたときに Windows と同じくウィンドウへフォーカスを戻す (#549)
+  sv dialog --calls                                 # アプリがダイアログに渡したタイトル・既定の名前・拡張子
+  sv dialog --reset                                 # 本物のダイアログに戻す
+  ```
+
+  差し替えは main プロセスの `dialog.showSaveDialog` / `showOpenDialog` だけで、アプリ内のダイアログは本物のまま。`restart` で元に戻るので、再起動のあとはもう一度設定する。
+- 外部サービスの代わり: 問題ライブラリはログインした共有アカウントが要るので、`sv run .agents/skills/verify-sigma-studio/scripts/stub-problem-library.mjs` で main プロセスの `problems:*` の受け口だけを差し替える ([問題ライブラリ](features/problem-library.md))。
+- まとまった手順は ESM のスクリプトにして `sv run <script.mjs> [--arg k=v]` で流せる。`export default async ({ app, browser, page, expect, locate, evidence, log, args }) => { ... }` の形で、`app` は Playwright の ElectronApplication、`page` は教材のウィンドウ、`evidence(name)` は証拠フォルダ内のパス。
+- `sv eval --js <式>` (画面側) と `sv main --js <式>` (main プロセス、`electron` を受け取る) は、状態を読むためだけに使う。利用者の操作の代わりに内部の関数を呼んで「動いた」とは言わない。
+
+## Evidence (証拠)
+
+証拠はすべて `tmp/verify/<run>/evidence/` に残り、`sv stop` のあとも消えない (`tmp/` は git の対象外)。
+
+- `commands.log`: 実行したコマンドと結果の要約が時刻つきで自動で残る。操作の順番の証拠になる。
+- `logs/`: `driver.log` (操作役)、`main-process.log` (アプリの main プロセスの標準出力)、`renderer-console.log` (画面側のコンソールと捕まえていないエラー)。ブラウザ版は `web-dev-server.log` も。
+- 自分で残すもの: `sv screenshot --out <名前>.png [--within <セレクタ>] [--full]`、`sv snapshot --out <名前>.aria.yml`。名前は証拠フォルダからの相対パス。
+- 保存の第二の見方: `sv saved` はディスク上の `profile/data/library.json` と `documents/*.sigmadoc.json` を直接読み、教材ごとの題名・ワークスペース・版・ブロックの種類と数・図形の数・本文の文字を出す。アプリを通さないので、画面の表示と独立した証拠になる。`--file <fileId> --json` で文書全体も出る。
+- PDF: `sv pdf --file <path> [--render <名前>]` はページ数・用紙の大きさ・各ページの文字・フォント (名前・種類・埋め込みの有無) を出し、`--render` で各ページを PNG にする。
+
+証拠の基準:
+
+- 利用者がたどる経路を実際に操作する。内部の関数・テスト専用の入口・保存データの直接書き換えで「できた」ことにしない。前提のデータを作るために API を使った場合は、そう書く。
+- 操作とその結果の状態の両方を残す。最後の画面だけでは足りない (`commands.log` と、操作の前後のスクリーンショットや snapshot)。
+- 見た目だけでなく副作用を確かめる: 保存は `sv saved` と `sv restart` のあとの画面、PDF は `sv pdf` とページ画像、ファイル選択は `sv dialog --calls`。
+- 差し替えてよいのは、本番でも外部と切り分けられている境目だけ (OS のファイル選択、問題ライブラリや共有サーバーとの通信)。どこを差し替えたかを報告に書く。
+- 確かめられなかったことは、試したコマンドと満たせなかった前提を書いて「未確認」と報告する。別の経路で確かめたものを、その経路で確かめたとは書かない。
+- PR に載せるときは、証拠のパスではなく、何を操作して何を見たかを文で書き、必要なスクリーンショットだけを添える。
+
+## Cleanup (後片付け)
+
+```sh
+sv stop --run proof          # アプリを利用者と同じ流れで終了し、操作役を止め、profile を消す
+sv stop --run proof --keep-profile   # データを残して調べたいとき
+sv runs                      # run の一覧と状態
+```
+
+- 止めるのは、その run の記録にあるプロセスだけ (操作役・アプリ・ブラウザ版の開発サーバー)。プロセス名で止めない。別の SIGMA Studio は利用者のもの。
+- 証拠フォルダは消さない。要らなくなったら `tmp/verify/<run>` ごと手で消す。
+- ブラウザ版の `next dev` は追跡対象の `apps/desktop/next-env.d.ts` を書き換える。起動時に変更が無かった場合だけ、`stop` が元に戻す。
+- 途中で失敗したときも、毎回 `sv stop` を実行してから次を試す。操作役が落ちていても、記録にあるプロセスを止める。
+
+## 気をつけること
+
+- コピー&ペーストは OS の本物のクリップボードを使うので、確認中に手元のクリップボードは上書きされる。
+- `sigma-verify.mjs` を書き換えたら、動いている操作役は古いままなので `sv stop` → `sv launch` で読み直す (`restart` はアプリだけを起動し直す)。
+- 保存は自動保存。状態表示が「このPCに自動保存済み」になってから `sv saved` を見る。何も書いていない新規教材は、終了時に片付けられて残らない。
+- 1つの run の操作は順番に1つずつ送る。同じ run に並行して操作を送らない。
+
+## 道具
+
+| ファイル | 役割 |
+| --- | --- |
+| `scripts/sigma-verify.mjs` | 起動・点検・操作・証拠・後片付けのすべて。`sv help` で使い方。 |
+| `scripts/stub-problem-library.mjs` | `sv run` で使う。問題ライブラリの受け口だけを、検証用の問題2件を返すものに差し替える。 |
+| `fixtures/missing-application-font.sigma` | この PC に無いアプリ内フォントを使う教材 (別の PC で作られた教材の代わり)。`sv launch --open` で渡す。 |
+
+機能マップを直したり増やしたりしたら、[features/README.md](features/README.md) の索引も更新する。マップは「このアプリで確かめるべき利用者の経路」の正本で、1つの入口だけを確かめた証明は、マップが挙げるほかの入口については何も言っていない。
