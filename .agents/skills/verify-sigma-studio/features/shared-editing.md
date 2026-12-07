@@ -34,4 +34,4 @@ Preconditions:
 - 共有の確認で本物の共有サーバーを使うと、本物のアカウントと教材に書き込む。了承なしにしない。
 - 共有教材の編集は、保存データ (`sv saved`) に加えて、この PC の記録 (`profile/collaboration-v1/`) にも入る。`sv saved` だけでは「サーバーへ送った」ことの証拠にならない。
 - Linux で共有のログイン情報を保存するには Secret Service (gnome-keyring) が要る。CI の「Electron persistence and IPC smoke」はそのために `gnome-keyring` と `dbus-run-session` を使っている。
-- このスキルに共有用の検証サーバーを足すのは、主要な利用シナリオの e2e を CI に載せる作業 (次の PR) で行う予定。
+- 手元の検証用サーバーは、上の e2e がそれぞれ中に持っている (共有の仕組みの TypeScript の型と処理を直接使う)。`sigma-verify.mjs` は素の Node で動くので、そのままでは読み込めない。このスキルで共有教材を操作できるようにするには、検証用サーバーを独立して起動できる形に切り出す必要がある (未対応)。
