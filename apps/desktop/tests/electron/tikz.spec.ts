@@ -16,7 +16,8 @@ test("TikZ paste, click editing, environment settings and saved reload use the r
     const page = await app.firstWindow();
     await (await app.browserWindow(page)).evaluate((win) => win.setContentSize(1400, 1000));
     await page.waitForFunction(() => Boolean(window.desktopAPI?.tikz));
-    await expect(page.locator(".app-shell")).toBeVisible();
+    // The split-pane frame is an app shell too (74c5491a); the editor's own shell comes first.
+    await expect(page.locator(".app-shell").first()).toBeVisible();
     await expect(page.locator(".startup-splash")).toBeHidden();
     await expect(page.locator(".workspace-tab-group")).toHaveCount(1);
     const doc: SigmaDocument = { version: "2.0", docId: "tikz-test", metadata: { title: "TikZ確認" },

@@ -14,7 +14,8 @@ test("empty whiteboard region comments survive real Electron storage and restart
   let app: ElectronApplication | undefined;
   const launch = async () => electron.launch({
     args: [APP_ROOT, `--user-data-dir=${path.join(profile, "chromium")}`], cwd: APP_ROOT,
-    env: { ...process.env, SIGMA_STUDIO_USER_DATA_DIR: path.join(profile, "sigma"),
+    // No SIGMA AI connection, whatever the developer's environment has.
+    env: { ...process.env, SIGMA_STUDIO_USER_DATA_DIR: path.join(profile, "sigma"), SIGMA_AI_GATEWAY_URL: "", SIGMA_AI_GATEWAY_TOKEN: "",
       ...(devUrl ? { SIGMA_STUDIO_DEV_SERVER_URL: devUrl } : {}) } as Record<string, string>,
   });
   try {
@@ -140,9 +141,10 @@ test("empty whiteboard region comments survive real Electron storage and restart
     await page.mouse.up();
     await expect(page.locator('[data-retained-region="true"]')).toBeVisible();
     await page.locator('.selection-action-popover button[aria-label="AIに追加"]').click();
-    // This real profile has no provider credentials. Browser bridge tests cover authenticated sends.
+    // This real profile has no provider connection, so the default provider (SIGMA AI since 01792892) says it
+    // cannot be used. Browser bridge tests cover authenticated sends.
     await expect(page.getByText("AI編集の参照対象をセットしました", { exact: true })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "ChatGPTでログインしてAIを使う" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "SIGMA AIを利用できません" })).toBeVisible();
     await page.screenshot({ animations: "disabled", path: test.info().outputPath("electron-region-ai-login.png") });
   } finally {
     await app?.close();

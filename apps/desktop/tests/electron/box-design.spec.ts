@@ -46,7 +46,8 @@ test("box design catalogue in the desktop editor", async ({}, testInfo) => {
     roundedTitle.frame = { ...roundedTitle.frame, cornerStyle: "round", radiusPx: 20 };
     content.push(nested, shortPadding, notched, roundedTitle);
     const document: SigmaDocument = {
-      version: "2.0", docId: "box-design-audit", metadata: { title: "Box デザイン確認" }, content,
+      // Sizes are in pt, as in every document the app writes; without the marker they are read as legacy px.
+      version: "2.0", docId: "box-design-audit", metadata: { title: "Box デザイン確認", styleUnits: { fontSize: "pt" } }, content,
       outputProfiles: { student: {}, teacher: {}, answerBook: {} },
     };
     const fileId = await page.evaluate(async (document) => {
@@ -106,6 +107,12 @@ test("box design catalogue in the desktop editor", async ({}, testInfo) => {
     for (const style of BUILTIN_BOX_STYLES) {
       const button = page.getByTestId(`box-style-${style.id}`);
       await button.scrollIntoViewIfNeeded();
+      // A style without a title (e.g. kyotsu-choices) must show none in its preview; the rest must show it whole.
+      if (style.frame.titleVisible === false) {
+        await expect.soft(button.locator(".sigma-doc-box-title"), `${style.id}: preview shows a title`).toBeHidden();
+        await page.screenshot({ path: testInfo.outputPath(`preview-${style.id}.png`), clip: (await button.boundingBox())! });
+        continue;
+      }
       const titleFits = await button.evaluate(el => {
         const title = el.querySelector(".sigma-doc-box-title")!.getBoundingClientRect();
         const button = el.getBoundingClientRect();
