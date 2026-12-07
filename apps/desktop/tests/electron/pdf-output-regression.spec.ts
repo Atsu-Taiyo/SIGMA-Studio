@@ -5,6 +5,7 @@ import path from "node:path";
 import { createCanvas } from "@napi-rs/canvas";
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from "@playwright/test";
 import type { InlineNode, SigmaDocument } from "@/features/document";
+import { placeClipboardCaret } from "../e2e/clipboard-caret";
 import {
   A4_TITLE, ADDED_FONT_FAMILY, ADDED_FONT_ID, B4_TITLE, EDITING_TITLE, FONT_TITLE,
   a4MixedMaterial, b4TwoColumnMaterial, editingMaterial, fontMaterial,
@@ -65,7 +66,10 @@ async function openMaterial(material: SigmaDocument, readyBlockId: string, optio
     settings.customFonts = [{ id: ADDED_FONT_ID, displayName: "Added", fileName: "added.ttf", cssFamily: ADDED_FONT_FAMILY, importedAt: new Date(0).toISOString() }];
   }
   writeFileSync(path.join(profile, "data/settings.json"), JSON.stringify(settings));
-  const app = await electron.launch({ args: [APP_ROOT, sourceFile], cwd: APP_ROOT, env: environment(profile) });
+  // Screen scale 1 everywhere: a Retina screen and a CI runner otherwise round some line positions differently.
+  const app = await electron.launch({
+    args: [APP_ROOT, sourceFile, "--force-device-scale-factor=1", "--force-color-profile=srgb"], cwd: APP_ROOT, env: environment(profile),
+  });
   const page = await app.firstWindow();
   await page.waitForFunction(() => Boolean(window.desktopAPI?.storage));
   await page.evaluate(() => {
@@ -75,6 +79,9 @@ async function openMaterial(material: SigmaDocument, readyBlockId: string, optio
   });
   const firstBlock = page.locator(`.page-flow [data-sigma-doc-id="${readyBlockId}"]`).first();
   await expect(firstBlock).toBeAttached({ timeout: 60_000 });
+  // The app keeps the file in its open queue until it has finished opening it. Reloading before that
+  // opens it a second time (as "…-2"), so wait for the queue to empty.
+  await expect.poll(() => page.evaluate(() => window.desktopAPI!.file!.getPendingOpenDocument!()), { timeout: 30_000 }).toBeNull();
   await page.reload();
   await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
   await expect(firstBlock).toBeVisible({ timeout: 60_000 });
@@ -233,17 +240,15 @@ for (const expected of MATERIALS) {
   });
 }
 
-/** Puts the caret at the start or end of a body block, the way a click followed by Home/End would. */
-async function caretIn(block: Locator, where: "start" | "end"): Promise<void> {
-  await block.click();
-  await block.evaluate((element, where) => {
+/** Puts the caret at the start of a body block: a click near its left edge, then Home. */
+async function caretAtStart(block: Locator): Promise<void> {
+  await placeClipboardCaret(block.page(), block);
+  await block.evaluate(element => {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-    const nodes: Text[] = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode as Text);
-    const node = where === "start" ? nodes[0] : nodes.at(-1)!;
-    getSelection()!.collapse(node, where === "start" ? 0 : node.data.length);
+    walker.nextNode();
+    getSelection()!.collapse(walker.currentNode, 0);
     document.dispatchEvent(new Event("selectionchange"));
-  }, where);
+  });
 }
 
 /** Selects `words` inside a body block, as dragging over them would. */
@@ -275,21 +280,22 @@ test("editing: typing, bold, a formula, copy and paste, a page break and undo re
   const { app, page } = session;
   try {
     const block = (id: string) => page.locator(`.page-flow [data-sigma-doc-id="${id}"]`).first();
-    const fileId = (await page.evaluate(() => window.desktopAPI!.storage.listFiles())).find(file => file.title === EDITING_TITLE)?.fileId ?? "";
-    expect(fileId).not.toBe("");
+    const activeTab = page.locator('.workspace-tab[data-tab-id^="document:"]').filter({ has: page.getByRole("tab", { selected: true }) });
+    await expect(activeTab.getByRole("tab")).toHaveAccessibleName(EDITING_TITLE);
+    const fileId = (await activeTab.getAttribute("data-tab-id"))!.slice("document:".length);
     const saved = async () => {
       const document = await page.evaluate(id => window.desktopAPI!.storage.loadDocument(id), fileId);
       return Object.fromEntries((document?.content ?? []).map(node => [node.id, node]));
     };
 
     // Type, then make some of the typed words bold from the toolbar.
-    await caretIn(block("edit_words"), "end");
+    await placeClipboardCaret(page, block("edit_words"));
     await page.keyboard.type("太字にする言葉を含む。");
     await selectWords(block("edit_words"), "太字にする言葉");
     await page.locator(".editor-menubar").getByRole("button", { name: "太字", exact: true }).click();
 
     // A formula from the keyboard (Ctrl+M), then more text after it.
-    await caretIn(block("edit_formula"), "end");
+    await placeClipboardCaret(page, block("edit_formula"));
     await page.keyboard.press("Control+m");
     await page.keyboard.type("x^2+1");
     await page.keyboard.press("Enter");
@@ -297,20 +303,25 @@ test("editing: typing, bold, a formula, copy and paste, a page break and undo re
     await page.keyboard.type("である。");
 
     // Copy plain words and paste them at the end of the same line.
+    await app.evaluate(({ clipboard }) => clipboard.clear());
     await selectWords(block("edit_copy"), "コピー元");
     await page.keyboard.press("ControlOrMeta+c");
     await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe("コピー元");
-    await caretIn(block("edit_copy"), "end");
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator(".selection-toolbar-button").first()).toBeHidden();
+    await placeClipboardCaret(page, block("edit_copy"));
     await page.keyboard.press("ControlOrMeta+v");
     await expect(block("edit_copy")).toHaveText("コピー元の文。コピー元");
 
     // Start the last line on a new page.
-    await caretIn(block("edit_next"), "start");
+    await caretAtStart(block("edit_next"));
     await page.keyboard.press(process.platform === "darwin" ? "Meta+Enter" : "Control+Enter");
+    await expect(page.getByText("改ページ", { exact: true }).first()).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+s");
     await expect.poll(async () => (await saved()).edit_next?.pagination?.break).toBe(true);
 
     // Type something and take it back.
-    await caretIn(page.locator('.page-flow [data-sigma-doc-id="edit_next"]').last(), "end");
+    await placeClipboardCaret(page, page.locator('.page-flow [data-sigma-doc-id="edit_next"]').last());
     await page.keyboard.type("消す言葉");
     await expect(page.locator('.page-flow [data-sigma-doc-id="edit_next"]').last()).toContainText("消す言葉");
     await page.keyboard.press("ControlOrMeta+z");
