@@ -2,7 +2,7 @@
  * Sigma Studio のデザインの決まり (リポジトリ直下の DESIGN.md) を機械的に守る ESLint ルール。
  *
  * - CSS (`@eslint/css`) と JSX の `style={{…}}` の両方で、色・余白・角丸・文字の大きさ・影・重なり順の
- *   直書きを止める。値はトークン (`var(--…)`) か、DESIGN.md の段階から選ぶ。
+ *   直書きを止める。値は許す形の一覧 (VALUE_FORMS。DESIGN.md > Checks > 許す形) に合うものだけを通す。
  * - JSX では、共通部品 (`components/ui/`) が受け持つUI (ダイアログ、メニュー、ボタン、検索欄、選択欄)
  *   を画面ごとに組み直していないかを見る。
  *
@@ -12,7 +12,7 @@
  * `eslint-disable-next-line design-system/<rule> -- 理由` と書く (`explained-exception` が理由を求める)。
  */
 
-import { ident, parse as parseCss, toPlainObject, tokenize, tokenNames } from "@eslint/css-tree";
+import { ident, lexer, parse as parseCss, toPlainObject, tokenize, tokenNames } from "@eslint/css-tree";
 import { ConfigCommentParser } from "@eslint/plugin-kit";
 
 const DESIGN_DOC = "DESIGN.md";
@@ -21,30 +21,7 @@ const DESIGN_DOC = "DESIGN.md";
 // Values
 // ---------------------------------------------------------------------------
 
-/** CSS の色名 (CSS Color Module Level 4 の named colors)。`transparent` と `currentColor` は含めない。 */
-const NAMED_COLORS = new Set(
-  (
-    "aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown " +
-    "burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan " +
-    "darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid " +
-    "darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet " +
-    "deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro " +
-    "ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki " +
-    "lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow " +
-    "lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray " +
-    "lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine " +
-    "mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise " +
-    "mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab " +
-    "orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru " +
-    "pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown " +
-    "seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan " +
-    "teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen"
-  ).split(" "),
-);
-
-const COLOR_FUNCTIONS = new Set(["rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color"]);
-
-/** 色を取るプロパティ。色名 (`white` など) はこれらの値の中でだけ色として扱う (アニメーション名などと取り違えない)。 */
+/** 色を取るプロパティ。この中では、使える関数を COLOR_PROPERTY_FUNCTIONS に限り、色のキーワード (`white` など) も色として扱う。 */
 const COLOR_PROPERTY = /color|background|border|outline|fill|stroke|shadow|caret|accent|column-rule|text-decoration|scrollbar|filter/;
 
 /** マスクの色は不透明度だけを表し、画面に色として出ない (Overflow Fade の `mask-image` など)。 */
@@ -56,7 +33,11 @@ const RADIUS_PROPERTY = /^border(-(top|bottom)-(left|right)|-(start|end)-(start|
 /** 余白で直書きしてよい長さ。1px は境界線、2px はアイコンや文字の光学補正 (DESIGN.md > Layout > Spacing Scale)。 */
 const SPACING_HAIRLINE_PX = 2;
 /** レイアウトに相対的な単位。固定の値ではないので余白のトークンの対象にしない。 */
-const LAYOUT_RELATIVE_UNITS = new Set(["%", "fr", "vw", "vh", "vmin", "vmax", "dvh", "svh", "lvh", "dvw", "svw", "lvw", "cqw", "cqh", "cqi", "cqb"]);
+const LAYOUT_RELATIVE_UNITS = new Set(["fr", "vw", "vh", "vmin", "vmax", "dvh", "svh", "lvh", "dvw", "svw", "lvw", "cqw", "cqh", "cqi", "cqb"]);
+/** 入れ子の角丸を外側に合わせるときに、トークンから引いてよい長さの上限 (px)。 */
+const RADIUS_INSET_MAX_PX = 2;
+/** 木の字下げで、深さのトークンに足してよい数と、深さの代替値の上限。 */
+const DEPTH_STEP_MAX = 10;
 
 /** DESIGN.md > Typography の段階 (UIの文字) と、その文書に名前の出てくる見出しの大きさ。 */
 const DEFAULT_FONT_SIZE_SCALE = [10, 11, 12, 13, 14, 16, 18, 20, 22];
@@ -64,6 +45,121 @@ const DEFAULT_FONT_SIZE_SCALE = [10, 11, 12, 13, 14, 16, 18, 20, 22];
 const DEFAULT_MAX_LOCAL_Z_INDEX = 10;
 
 const CSS_WIDE_KEYWORDS = new Set(["inherit", "initial", "unset", "revert", "revert-layer"]);
+const ANGLE_UNITS = new Set(["deg", "grad", "rad", "turn"]);
+
+// ---------------------------------------------------------------------------
+// Keywords and functions from the CSS grammar
+// ---------------------------------------------------------------------------
+// 色のキーワード・色の関数・font の一括指定のキーワードは、手で並べずに css-tree の文法データ (MDN の mdn/data) から取る。
+// 仕様に足されたキーワードも、css-tree を上げれば検査に入る。
+
+/** 文法の型 (`<named-color>`) かプロパティ (`font-style`) が取るキーワードを、参照する型の中までたどって集める (小文字)。 */
+function grammarKeywords(kind, name, found = new Set(), seen = new Set()) {
+  if (seen.has(`${kind}:${name}`)) return found;
+  seen.add(`${kind}:${name}`);
+  const visit = (node) => {
+    if (!node) return;
+    if (node.type === "Keyword") found.add(node.name.toLowerCase());
+    else if (node.type === "Type" && !node.name.endsWith("()")) grammarKeywords("types", node.name, found, seen);
+    else if (node.type === "Property") grammarKeywords("properties", node.name, found, seen);
+    for (const term of node.terms ?? []) visit(term);
+    visit(node.term);
+  };
+  visit(lexer[kind][name]?.syntax);
+  return found;
+}
+
+/** 文法の型が取る関数の名前を、参照する型の中までたどって集める (`<color>` → rgb・oklch・light-dark など)。 */
+function grammarFunctions(name, found = new Set(), seen = new Set()) {
+  if (seen.has(name)) return found;
+  seen.add(name);
+  const visit = (node) => {
+    if (!node) return;
+    if (node.type === "Function") found.add(node.name.toLowerCase());
+    if (node.type === "Type") {
+      if (node.name.endsWith("()")) found.add(node.name.slice(0, -2).toLowerCase());
+      grammarFunctions(node.name, found, seen);
+    }
+    for (const term of node.terms ?? []) visit(term);
+    visit(node.term);
+  };
+  visit(lexer.types[name]?.syntax);
+  return found;
+}
+
+const union = (...sets) => new Set(sets.flatMap((set) => [...set]));
+
+/** 文法データから取れなかったら (css-tree の版が変わって型の名前が変わったなど)、検査が黙って緩まないように読み込みで止める。 */
+function requireGrammar(set, sample, label) {
+  if (!set.has(sample)) throw new Error(`design-system: css-tree の文法データから ${label} を読めませんでした (${sample} がありません)`);
+  return set;
+}
+
+/** 色になるキーワード。色名、システムカラー (廃止されたものも)、ブラウザ独自の色。`transparent` と `currentColor` は含まない。 */
+const COLOR_KEYWORDS = requireGrammar(
+  union(
+    grammarKeywords("types", "named-color"),
+    grammarKeywords("types", "system-color"),
+    grammarKeywords("types", "deprecated-system-color"),
+    grammarKeywords("types", "-non-standard-color"),
+  ),
+  "canvastext",
+  "色のキーワード",
+);
+
+/** 色になる関数 (`<color>` の文法にある rgb()・hsl()・oklch()・light-dark() など)。トークンを混ぜる color-mix() は許す形として別に扱う。 */
+const COLOR_FUNCTIONS = requireGrammar(
+  new Set([...grammarFunctions("color")].filter((name) => name !== "color-mix")),
+  "oklch",
+  "色の関数",
+);
+
+/** 色を取るプロパティで使ってよい関数。これ以外の関数は、色を作れるかどうかにかかわらず違反にする (中の色も同じ検査にかける)。 */
+export const COLOR_PROPERTY_FUNCTIONS = [
+  "var",
+  "color-mix",
+  "linear-gradient",
+  "radial-gradient",
+  "conic-gradient",
+  "repeating-linear-gradient",
+  "repeating-radial-gradient",
+  "repeating-conic-gradient",
+  "calc",
+  "min",
+  "max",
+  "clamp",
+  "blur",
+  "brightness",
+  "contrast",
+  "drop-shadow",
+  "grayscale",
+  "hue-rotate",
+  "invert",
+  "opacity",
+  "saturate",
+  "sepia",
+];
+const COLOR_PROPERTY_FUNCTION_SET = new Set(COLOR_PROPERTY_FUNCTIONS);
+
+/** font の一括指定で、大きさより前に置けるキーワード (font-style・font-variant-css2・font-weight・font-width-css3)。 */
+const FONT_PREFIX_KEYWORDS = requireGrammar(
+  union(
+    grammarKeywords("properties", "font-style"),
+    grammarKeywords("types", "font-variant-css2"),
+    grammarKeywords("properties", "font-weight"),
+    grammarKeywords("types", "font-width-css3"),
+  ),
+  "small-caps",
+  "font の前置きのキーワード",
+);
+/** font の一括指定の代わりに書けるシステムフォント (`caption` など)。大きさを持たない。 */
+const FONT_SYSTEM_KEYWORDS = requireGrammar(
+  union(grammarKeywords("types", "system-family-name"), grammarKeywords("types", "-non-standard-font")),
+  "caption",
+  "システムフォント",
+);
+/** font-size のキーワード (`medium`・`larger`・`math` など)。 */
+const FONT_SIZE_KEYWORDS = requireGrammar(grammarKeywords("properties", "font-size"), "xx-small", "font-size のキーワード");
 
 // ---------------------------------------------------------------------------
 // CSS value helpers (csstree plain nodes)
@@ -91,7 +187,7 @@ function normalizeProperty(name) {
 }
 
 function isVarFunction(node) {
-  return node.type === "Function" && nameOf(node) === "var";
+  return node?.type === "Function" && nameOf(node) === "var";
 }
 
 /** 値の文字列を csstree の木にする。var() の代替値とカスタムプロパティの値も値として読む。読めない値は字句の並びにする。 */
@@ -105,7 +201,10 @@ function parseValueText(text, property) {
 
 const NUMBER_PREFIX = /^[+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?/i;
 
-/** 木にできない値を、字句ごとの平らな並びにする。関数の中身も同じ並びに出るので、検査は厳しい側に倒れる。 */
+/**
+ * 木にできない値を、字句ごとの平らな並びにする。関数は中身を持たない形になるので、許す形には合わず違反になる。
+ * 色の検査は、字句の並びの中の 16進・色の関数・色のキーワードを見る。
+ */
 function tokenValue(text) {
   const children = [];
   tokenize(text, (type, start, end) => {
@@ -134,39 +233,27 @@ function tokenValue(text) {
       case "comma-token":
         children.push({ type: "Operator", value: "," });
         break;
+      case "whitespace-token":
+      case "comment-token":
+        break;
       default:
+        // 括弧・演算子などは「読めなかった字句」として残す。許す形のどれにも合わないので、値は違反になる。
+        children.push({ type: "Unknown", value: token });
         break;
     }
   });
   return { type: "Value", children };
 }
 
-/**
- * 値の木を前順にたどる。url() と文字列の中は値ではないので入らない。
- * var() の中にも入らない。代替値は varFallbacks が別の値として取り出し、同じ検査にかける。
- */
+/** 値の木を前順にたどる (var() の代替値の中も)。url() と文字列の中は値ではないので入らない。 */
 function walkValue(node, visit) {
   if (!node || node.type === "Url" || node.type === "String") return;
   if (node.type === "Raw") {
     walkValue(tokenValue(node.value), visit);
     return;
   }
-  if (visit(node) === false || isVarFunction(node)) return;
+  if (visit(node) === false) return;
   for (const child of node.children ?? []) walkValue(child, visit);
-}
-
-/** 値の中にある var() の代替値 (`var(--x, 13px)` の `13px`。入れ子の var() の代替値も) を、それぞれ値の木として返す。 */
-function varFallbacks(node, found = []) {
-  if (!node || node.type === "Url" || node.type === "String") return found;
-  if (node.type === "Raw") return varFallbacks(tokenValue(node.value), found);
-  if (isVarFunction(node)) {
-    const comma = node.children.findIndex((child) => child.type === "Operator" && child.value === ",");
-    const rest = comma === -1 ? [] : node.children.slice(comma + 1);
-    const fallback = rest.length === 1 && rest[0].type === "Value" ? rest[0] : { type: "Value", children: rest };
-    if (fallback.children.length > 0) found.push(fallback);
-  }
-  for (const child of node.children ?? []) varFallbacks(child, found);
-  return found;
 }
 
 /** 宣言の値が `inherit` などの CSS 全体のキーワードだけか。 */
@@ -235,15 +322,20 @@ function isRootTokenDefinition(sourceCode, node) {
   return parts.length === 1 && parts[0].type === "PseudoClassSelector" && nameOf(parts[0]) === "root";
 }
 
+/**
+ * 値に色を直書きしているか。16進と色の関数 (rgb() など) はどのプロパティでも、色のキーワードは色を取るプロパティと
+ * カスタムプロパティで色として扱う (アニメーション名の `tomato` などと取り違えない)。色を取るプロパティでは、
+ * COLOR_PROPERTY_FUNCTIONS の外の関数も違反にする。var() の代替値と color-mix() で混ぜる色も同じように見る。
+ */
 function valueHasColor(property, value) {
-  // 色名 (`white` など) は色を取るプロパティとカスタムプロパティでだけ色として扱う (アニメーション名などと取り違えない)。
-  const allowNamed = property.startsWith("--") || COLOR_PROPERTY.test(property);
+  const custom = property.startsWith("--");
+  const colorProperty = !custom && COLOR_PROPERTY.test(property);
   let found = false;
   walkValue(value, (node) => {
     if (found) return false;
     if (node.type === "Hash") found = true;
-    else if (node.type === "Function" && COLOR_FUNCTIONS.has(nameOf(node))) found = true;
-    else if (allowNamed && node.type === "Identifier" && NAMED_COLORS.has(nameOf(node))) found = true;
+    else if (node.type === "Function") found = COLOR_FUNCTIONS.has(nameOf(node)) || (colorProperty && !COLOR_PROPERTY_FUNCTION_SET.has(nameOf(node)));
+    else if (node.type === "Identifier" && (custom || colorProperty)) found = COLOR_KEYWORDS.has(nameOf(node));
     return !found;
   });
   return found;
@@ -307,14 +399,285 @@ function inlineValueText(property, value) {
 }
 
 // ---------------------------------------------------------------------------
+// Allowed value forms
+// ---------------------------------------------------------------------------
+// 値の規則は「許す形の一覧に合うものだけ通す」。値を部分 (余白と角丸は成分ごと、影はカンマで区切った1つずつ、
+// ほかは値まるごと) に分け、どの部分も一覧のどれかの形に丸ごと合うときだけ通す。一覧に無い関数 (calc・min・max・
+// clamp・round など)、数の定数 (pi・e)、掛け算・割り算は、ひな形に書いたもの以外はすべて違反になる。
+// var() の代替値は、その var() が置かれた位置の一覧で見る (`padding: var(--x, 13px)` の 13px は余白の一覧で見る)。
+
+const partsOf = (node) => (node?.children ?? []).filter((child) => child.type !== "WhiteSpace");
+const operatorOf = (node) => (node?.type === "Operator" ? node.value.trim() : undefined);
+const numberOf = (node) => Number(node.value);
+const isKeyword = (node, ...names) => node?.type === "Identifier" && names.includes(nameOf(node));
+const isInteger = (node, min, max) => node?.type === "Number" && Number.isInteger(numberOf(node)) && numberOf(node) >= min && numberOf(node) <= max;
+const isPx = (node, min, max) => node?.type === "Dimension" && unitOf(node) === "px" && numberOf(node) >= min && numberOf(node) <= max;
+const isZero = (node) => ["Number", "Dimension", "Percentage"].includes(node?.type) && numberOf(node) === 0;
+
+/** `var(--名前)`、または代替値が fallback に合う `var(--名前, <代替値>)`。空の代替値 (`var(--x,)`) は値を出さないので通す。 */
+function isTokenVar(node, fallback) {
+  if (!isVarFunction(node)) return false;
+  const [name, comma, ...rest] = node.children ?? [];
+  if (name?.type !== "Identifier" || !decodeName(name.name).startsWith("--")) return false;
+  if (comma === undefined) return true;
+  if (operatorOf(comma) !== ",") return false;
+  const value = rest.length === 1 && rest[0].type === "Value" ? rest[0] : { type: "Value", children: rest };
+  return partsOf(value).length === 0 || fallback(value);
+}
+
+/** `calc(<項> ± <項> …)` を、符号と因子の並びの項に分ける。calc() でなければ undefined。 */
+function calcTerms(node) {
+  if (node?.type !== "Function" || nameOf(node) !== "calc") return undefined;
+  const terms = [{ sign: "+", factors: [] }];
+  for (const part of partsOf(node)) {
+    const operator = operatorOf(part);
+    if (operator === "+" || operator === "-") terms.push({ sign: operator, factors: [] });
+    else terms.at(-1).factors.push(part);
+  }
+  return terms;
+}
+
+/** 項が因子1つだけなら、その因子。 */
+const singleFactor = ({ factors }) => (factors.length === 1 ? factors[0] : undefined);
+
+/** 余白の calc() の項: `var(--…)`、2px までの長さ、`var(--…) * -1`・`-1 * var(--…)`、`<深さ> * var(--…)`。 */
+function isSpacingTerm({ factors }, fallback) {
+  const token = (node) => isTokenVar(node, fallback);
+  if (factors.length === 1) return token(factors[0]) || isPx(factors[0], -SPACING_HAIRLINE_PX, SPACING_HAIRLINE_PX);
+  if (factors.length !== 3 || operatorOf(factors[1]) !== "*") return false;
+  const [left, , right] = factors;
+  const scale = (node) => isInteger(node, -1, -1) || isDepth(node);
+  return (token(left) && scale(right)) || (scale(left) && token(right));
+}
+
+/** 木の深さ: `var(--…)` (代替値は 0〜10 の整数) か `(var(--…) + n)` (n は 0〜10 の整数)。 */
+function isDepth(node) {
+  const count = (value) => partsOf(value).length === 1 && isInteger(partsOf(value)[0], 0, DEPTH_STEP_MAX);
+  if (isTokenVar(node, count)) return true;
+  if (node?.type !== "Parentheses") return false;
+  const [token, plus, step, ...rest] = partsOf(node);
+  return rest.length === 0 && isTokenVar(token, count) && operatorOf(plus) === "+" && isInteger(step, 0, DEPTH_STEP_MAX);
+}
+
+/**
+ * 値の規則ごとの、許す形の一覧。DESIGN.md > Checks > 許す形 に同じ一覧を載せる。
+ * - form: DESIGN.md に載せる書き方。テストが DESIGN.md にあることを確かめる
+ * - examples: その形に合う宣言。テストがすべて通ることを確かめる
+ * - match: 値の部分1つがその形に合うか。fallback は var() の代替値をこの一覧で見る関数、options は規則の設定
+ * 色だけは値の中の位置を決めないので match を持たず、valueHasColor が同じ一覧 (と COLOR_PROPERTY_FUNCTIONS) で見る。
+ */
+export const VALUE_FORMS = {
+  "color-token": [
+    { form: "var(--…)", examples: ["color: var(--text-primary)", "color: var(--ink, var(--text-primary))"] },
+    { form: "transparent", examples: ["background: transparent"] },
+    { form: "currentColor", examples: ["border-color: currentColor"] },
+    { form: "color-mix(in <色空間>, <色> <割合>, <色>)", examples: ["background: color-mix(in srgb, var(--accent) 12%, transparent)"] },
+  ],
+  "spacing-token": [
+    { form: "var(--…)", examples: ["padding: var(--space-sm) var(--space-md)", "gap: var(--space-a, var(--space-b))"], match: (node, { fallback }) => isTokenVar(node, fallback) },
+    { form: "0", examples: ["margin: 0"], match: isZero },
+    { form: "auto", examples: ["margin: 0 auto"], match: (node) => isKeyword(node, "auto") },
+    { form: "normal", examples: ["gap: normal"], match: (node) => isKeyword(node, "normal") },
+    { form: "-2px〜2px", examples: ["gap: 1px", "margin-left: -1px", "padding: 2px var(--space-xs)"], match: (node) => isPx(node, -SPACING_HAIRLINE_PX, SPACING_HAIRLINE_PX) },
+    {
+      form: "%・fr・vw・vh",
+      examples: ["padding: 0 4%", "margin-inline: 5vw"],
+      match: (node) => node?.type === "Percentage" || (node?.type === "Dimension" && LAYOUT_RELATIVE_UNITS.has(unitOf(node))),
+    },
+    {
+      form: "calc(<項> + <項> - <項> …)",
+      examples: [
+        "padding: calc(var(--space-sm) - 1px)",
+        "margin-left: calc(var(--comment-body-indent) - var(--space-xs))",
+        "margin: var(--space-xs) calc(var(--space-xs) * -1)",
+        "margin-right: calc(-1 * var(--space-xs))",
+        "padding-left: calc(var(--workspace-tree-depth) * var(--space-lg) + var(--space-sm))",
+        "padding-left: calc((var(--workspace-tree-depth) + 1) * var(--space-lg) + var(--space-sm))",
+        "padding-left: calc(var(--space-sm) + var(--depth, 0) * var(--space-lg))",
+      ],
+      match: (node, { fallback }) => calcTerms(node)?.every((term) => isSpacingTerm(term, fallback)) ?? false,
+    },
+  ],
+  "radius-token": [
+    { form: "var(--…)", examples: ["border-radius: var(--radius-control)", "border-top-left-radius: var(--radius-tool-sm)"], match: (node, { fallback }) => isTokenVar(node, fallback) },
+    { form: "0", examples: ["border-radius: 0", "border-radius: var(--radius-panel) var(--radius-panel) 0 0"], match: isZero },
+    {
+      form: "calc(var(--…) - Npx)",
+      examples: ["border-radius: calc(var(--radius-control) - 2px)"],
+      match: (node, { fallback }) => {
+        const terms = calcTerms(node);
+        if (terms?.length !== 2 || terms[1].sign !== "-") return false;
+        return isTokenVar(singleFactor(terms[0]), fallback) && isPx(singleFactor(terms[1]), 0, RADIUS_INSET_MAX_PX);
+      },
+    },
+    {
+      form: "calc(var(--…) - var(--…))",
+      examples: ["border-radius: calc(var(--radius-control) - var(--space-xs))"],
+      match: (node, { fallback }) => {
+        const terms = calcTerms(node);
+        if (terms?.length !== 2 || terms[1].sign !== "-") return false;
+        return isTokenVar(singleFactor(terms[0]), fallback) && isTokenVar(singleFactor(terms[1]), fallback);
+      },
+    },
+  ],
+  "font-size-scale": [
+    { form: "var(--…)", examples: ["font-size: var(--editor-body-font-size)", "font-size: var(--font-ui, 13px)"], match: (node, { fallback }) => isTokenVar(node, fallback) },
+    { form: "<段階>px", examples: ["font-size: 12px", "font-size: 22px"], match: (node, { options }) => isPx(node, -Infinity, Infinity) && options.scale.includes(numberOf(node)) },
+    { form: "1em", examples: ["font-size: 1em"], match: (node) => node?.type === "Dimension" && unitOf(node) === "em" && numberOf(node) === 1 },
+    { form: "100%", examples: ["font-size: 100%"], match: (node) => node?.type === "Percentage" && numberOf(node) === 100 },
+  ],
+  "shadow-token": [
+    { form: "none", examples: ["box-shadow: none"], match: (node) => isKeyword(node, "none") },
+    {
+      form: "var(--shadow-…)",
+      examples: ["box-shadow: var(--shadow-floating)", "box-shadow: var(--shadow-floating), var(--shadow-focus-ring)", "box-shadow: var(--shadow-floating, none)"],
+      match: (node, { fallback }) => isTokenVar(node, fallback) && decodeName(node.children[0].name).startsWith("--shadow-"),
+    },
+  ],
+  "z-index-token": [
+    { form: "auto", examples: ["z-index: auto"], match: (node) => isKeyword(node, "auto") },
+    { form: "-1〜10", examples: ["z-index: 2", "z-index: -1"], match: (node, { options }) => isInteger(node, -1, options.maxLocal) },
+    { form: "var(--…)", examples: ["z-index: var(--z-modal)"], match: (node, { fallback }) => isTokenVar(node, fallback) },
+    {
+      form: "calc(var(--…) ± n)",
+      examples: ["z-index: calc(var(--z-modal-nested) + 1)", "z-index: calc(var(--z-modal) - 1)"],
+      // 層のすぐ上下に置く形。ずらすのは部品の中の前後と同じ 0〜10 (calc(var(--z-modal) - 1) の下向きも)。
+      match: (node, { fallback, options }) => {
+        const terms = calcTerms(node);
+        return terms?.length === 2 && isTokenVar(singleFactor(terms[0]), fallback) && isInteger(singleFactor(terms[1]), 0, options.maxLocal);
+      },
+    },
+  ],
+};
+
+/** 値の部分が、規則の許す形のどれかに合うか。var() の代替値は同じ規則の値まるごとの検査 (allowed) にかける。 */
+function matchesForm(rule, node, options, allowed) {
+  const context = { options, fallback: (value) => allowed(value, options) };
+  return VALUE_FORMS[rule].some(({ match }) => match(node, context));
+}
+
+/** 余白: 成分 (margin・padding は4つまで、gap は2つまで) がそれぞれ許す形に合うか。 */
+function spacingAllowed(value, options) {
+  const parts = partsOf(value);
+  return isWideKeyword(value) || (parts.length > 0 && parts.every((part) => matchesForm("spacing-token", part, options, spacingAllowed)));
+}
+
+/** 角丸: 成分ごとに見る。`/` で横と縦の半径を分けてよい。 */
+function radiusAllowed(value, options) {
+  if (isWideKeyword(value)) return true;
+  const parts = partsOf(value);
+  const slash = parts.findIndex((part) => operatorOf(part) === "/");
+  const groups = slash === -1 ? [parts] : [parts.slice(0, slash), parts.slice(slash + 1)];
+  return groups.every((group) => group.length > 0 && group.every((part) => matchesForm("radius-token", part, options, radiusAllowed)));
+}
+
+/** 値まるごとが、許す形のどれか1つか。 */
+function singleAllowed(rule) {
+  const allowed = (value, options) => {
+    const parts = partsOf(value);
+    return isWideKeyword(value) || (parts.length === 1 && matchesForm(rule, parts[0], options, allowed));
+  };
+  return allowed;
+}
+
+const fontSizeAllowed = singleAllowed("font-size-scale");
+const zIndexAllowed = singleAllowed("z-index-token");
+
+/** 影: カンマで並べた1つずつが許す形か。 */
+function shadowAllowed(value, options) {
+  if (isWideKeyword(value)) return true;
+  const parts = partsOf(value);
+  return (
+    parts.length % 2 === 1 &&
+    parts.every((part, index) => (index % 2 === 1 ? operatorOf(part) === "," : matchesForm("shadow-token", part, options, shadowAllowed)))
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The font shorthand (CSS Fonts 4)
+// ---------------------------------------------------------------------------
+// font = [ [ <'font-style'> || <font-variant-css2> || <'font-weight'> || <font-width-css3> ]? <'font-size'> [ / <'line-height'> ]? <'font-family'># ]
+//        | <system-family-name>
+// 仕様の並びどおりに読み、大きさの位置の値だけを font-size の一覧で見る。/ の後ろ (line-height) は文字の大きさではない。
+
+/** 大きさより前に置ける部分か: style・variant・weight・width のキーワード、weight の数 (1〜1000)、`oblique` の後の角度。 */
+function isFontPrefix(node, previous) {
+  if (node?.type === "Identifier") return FONT_PREFIX_KEYWORDS.has(nameOf(node));
+  if (node?.type === "Number") return numberOf(node) >= 1 && numberOf(node) <= 1000;
+  return node?.type === "Dimension" && ANGLE_UNITS.has(unitOf(node)) && isKeyword(previous, "oblique");
+}
+
+/** 大きさにしかなれない部分か: 長さ・割合・font-size のキーワード・var() 以外の関数。 */
+function isFontSizeCandidate(node) {
+  if (node?.type === "Dimension") return !ANGLE_UNITS.has(unitOf(node));
+  if (node?.type === "Identifier") return FONT_SIZE_KEYWORDS.has(nameOf(node));
+  return node?.type === "Percentage" || (node?.type === "Function" && !isVarFunction(node));
+}
+
+/**
+ * start から先に、大きさになる部分が (前置きと var() だけをはさんで) 続くか。続くなら、その前の var() は大きさより前の部分。
+ * 後ろに `/` が付いた var() は大きさの位置にある。
+ */
+function sizeFollows(parts, start) {
+  for (let index = start; index < parts.length; index += 1) {
+    const part = parts[index];
+    if (isFontSizeCandidate(part)) return true;
+    if (isVarFunction(part)) {
+      if (operatorOf(parts[index + 1]) === "/") return true;
+    } else if (!isFontPrefix(part, parts[index - 1])) {
+      return false;
+    }
+  }
+  return false;
+}
+
+function fontPrefixAllowed(value) {
+  return partsOf(value).every((part, index, parts) => isFontPrefix(part, parts[index - 1]) || isTokenVar(part, fontPrefixAllowed));
+}
+
+function fontFamilyAllowed(value) {
+  return partsOf(value).every(
+    (part) => part.type === "Identifier" || part.type === "String" || operatorOf(part) === "," || isTokenVar(part, fontFamilyAllowed),
+  );
+}
+
+/** font の一括指定が許す形か。大きさの位置だけを font-size の一覧で見て、ほかの位置は並びが仕様どおりかだけを見る。 */
+function fontShorthandAllowed(value, options) {
+  const parts = partsOf(value);
+  if (isWideKeyword(value) || (parts.length === 1 && isKeyword(parts[0], ...FONT_SYSTEM_KEYWORDS))) return true;
+  // var() 1つだけなら一括指定まるごとの代わり。代替値も一括指定として読む。
+  if (parts.length === 1 && isVarFunction(parts[0])) return isTokenVar(parts[0], (fallback) => fontShorthandAllowed(fallback, options));
+  let index = 0;
+  for (; index < parts.length; index += 1) {
+    const part = parts[index];
+    if (isFontPrefix(part, parts[index - 1])) continue;
+    // 後ろに大きさが続く var() は前置きの位置。代替値も前置きとして読む。
+    if (isVarFunction(part) && sizeFollows(parts, index + 1)) {
+      if (!isTokenVar(part, fontPrefixAllowed)) return false;
+      continue;
+    }
+    break;
+  }
+  const size = parts[index];
+  if (size === undefined || !matchesForm("font-size-scale", size, options, fontSizeAllowed)) return false;
+  index += 1;
+  if (operatorOf(parts[index]) === "/") {
+    // line-height は文字の大きさではないので見ない (var() の代替値も)。
+    if (parts[index + 1] === undefined) return false;
+    index += 2;
+  }
+  return fontFamilyAllowed({ children: parts.slice(index) });
+}
+
+// ---------------------------------------------------------------------------
 // Rule factory for value rules shared by CSS and inline styles
 // ---------------------------------------------------------------------------
 
 /**
- * 値の規則。CSS の宣言と JSX の `style={{…}}` を同じ木にして、同じ `check` にかける。
- * 値そのものに加えて、var() の代替値 (入れ子も) も1つずつ `check` にかける。トークンが無いときに出る値も直書きの値だから。
+ * 値の規則。CSS の宣言と JSX の `style={{…}}` を同じ木にして、同じ `allows` にかける。
+ * var() の代替値は allows の中で、その var() が置かれた位置の一覧にかける。トークンが無いときに出る値も直書きの値だから。
  */
-function valueRule({ description, message, schema = [], defaultOptions, appliesTo, skipDeclaration, check }) {
+function valueRule({ description, message, schema = [], defaultOptions, appliesTo, skipDeclaration, allows }) {
   return {
     meta: {
       type: "suggestion",
@@ -327,19 +690,18 @@ function valueRule({ description, message, schema = [], defaultOptions, appliesT
     create(context) {
       const options = context.options[0] ?? defaultOptions?.[0] ?? {};
       const { sourceCode } = context;
-      const fails = (property, value) => [value, ...varFallbacks(value)].some((part) => check(property, part, options));
       return {
         Declaration(node) {
           const property = normalizeProperty(node.property);
           if (!appliesTo(property) || skipDeclaration?.(node, { property, sourceCode, options })) return;
           const value = declarationValue(sourceCode, node);
-          if (value && fails(property, value)) context.report({ node, messageId: "value" });
+          if (value && !allows(property, value, options)) context.report({ node, messageId: "value" });
         },
         JSXAttribute(node) {
           for (const entry of inlineStyleEntries(node)) {
             const property = normalizeProperty(cssPropertyName(entry.key));
             if (!appliesTo(property)) continue;
-            if (fails(property, parseValueText(inlineValueText(property, entry.value), property))) context.report({ node: entry.node, messageId: "value" });
+            if (!allows(property, parseValueText(inlineValueText(property, entry.value), property), options)) context.report({ node: entry.node, messageId: "value" });
           }
         },
       };
@@ -350,7 +712,7 @@ function valueRule({ description, message, schema = [], defaultOptions, appliesT
 const colorToken = valueRule({
   description: "色はトークン (var(--…)) を使い、16進・rgb()・色名を直書きしない",
   message:
-    "色を直書きしない。controls.css / palette.css のトークン (var(--text-primary) など) を使う。合う色が無ければトークンを足す (DESIGN.md > Colors)",
+    "色を直書きしない。controls.css / palette.css のトークン (var(--text-primary) など) を使う。合う色が無ければトークンを足す (DESIGN.md > Colors、許す形は DESIGN.md > Checks)",
   schema: [
     {
       type: "object",
@@ -364,103 +726,29 @@ const colorToken = valueRule({
     if (property.startsWith("--")) return options.allowRootTokens && isRootTokenDefinition(sourceCode, node);
     return isInsideForcedColors(sourceCode, node);
   },
-  check: valueHasColor,
+  allows: (property, value) => !valueHasColor(property, value),
 });
 
 const spacingToken = valueRule({
   description: "margin・padding・gap は --space-* を使う",
   message:
-    "余白を直書きしない。var(--space-xs|sm|md|lg|xl|2xl…) か layout の Stack / Inline / Inset を使う。1px・2px の補正だけは直書きでよい (DESIGN.md > Layout > Spacing Scale)",
+    "余白を直書きしない。var(--space-xs|sm|md|lg|xl|2xl…) か layout の Stack / Inline / Inset を使う。1px・2px の補正だけは直書きでよい (DESIGN.md > Layout > Spacing Scale、許す形は DESIGN.md > Checks)",
   appliesTo: (property) => SPACING_PROPERTY.test(property),
-  check(property, value) {
-    let found = false;
-    walkValue(value, (child) => {
-      if (found) return false;
-      if (child.type !== "Dimension") return true;
-      const unit = unitOf(child);
-      if (LAYOUT_RELATIVE_UNITS.has(unit)) return true;
-      found = unit === "px" ? Math.abs(Number(child.value)) > SPACING_HAIRLINE_PX : Number(child.value) !== 0;
-      return !found;
-    });
-    return found;
-  },
+  allows: (property, value, options) => spacingAllowed(value, options),
 });
-
-/** `calc(<var()> ± <小さなずれ>)`・`calc(<var()> ± <var()>)`・`calc(<小さなずれ> + <var()>)` の形か。トークンから求めた値の、決まった小さなずれだけを許すのに使う。 */
-function isTokenAdjustment(node, isSmall) {
-  if (node.type !== "Function" || nameOf(node) !== "calc") return false;
-  const terms = (node.children ?? []).filter((child) => child.type !== "WhiteSpace");
-  if (terms.length !== 3) return false;
-  const [left, operator, right] = terms;
-  const sign = operator.type === "Operator" ? operator.value.trim() : "";
-  if (sign !== "+" && sign !== "-") return false;
-  if (isVarFunction(left)) return isVarFunction(right) || isSmall(right);
-  return sign === "+" && isSmall(left) && isVarFunction(right);
-}
-
-/** 余白でも直書きしてよい 2px までの長さ (DESIGN.md > Layout > Spacing Scale)。 */
-function isHairlineLength(node) {
-  if (node.type === "Number") return Number(node.value) === 0;
-  return node.type === "Dimension" && unitOf(node) === "px" && Math.abs(Number(node.value)) <= SPACING_HAIRLINE_PX;
-}
 
 const radiusToken = valueRule({
   description: "角丸は --radius-* を使う",
   message:
-    "角丸を直書きしない。var(--radius-control|panel|dialog|round) か、ツールボタンなど小さな面の var(--radius-tool|tool-sm|inner) を使う (DESIGN.md > Shapes)",
+    "角丸を直書きしない。var(--radius-control|panel|dialog|round) か、ツールボタンなど小さな面の var(--radius-tool|tool-sm|inner) を使う (DESIGN.md > Shapes、許す形は DESIGN.md > Checks)",
   appliesTo: (property) => RADIUS_PROPERTY.test(property),
-  check(property, value) {
-    let found = false;
-    walkValue(value, (child) => {
-      if (found) return false;
-      // 入れ子の角丸を外側に合わせる calc(var(--radius-control) - 2px) と calc(var(--radius-control) - var(--space-xs)) の形だけ許す。
-      if (isTokenAdjustment(child, isHairlineLength)) return false;
-      // 関数の中の数も同じように見る。0 以外の数 (calc の中の倍率) はトークンを別の大きさに変えるので止める。
-      if (["Dimension", "Percentage", "Number"].includes(child.type) && Number(child.value) !== 0) found = true;
-      return !found;
-    });
-    return found;
-  },
+  allows: (property, value, options) => radiusAllowed(value, options),
 });
-
-/** font の一括指定で、文字の大きさになりうるキーワードと関数。 */
-const FONT_SIZE_KEYWORDS = new Set(["xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large", "xxx-large", "smaller", "larger", "math"]);
-const MATH_FUNCTIONS = new Set(["calc", "min", "max", "clamp"]);
-const ANGLE_UNITS = new Set(["deg", "grad", "rad", "turn"]);
-
-/**
- * font の一括指定 (`[style・weight など] <size>[/<line-height>] <family>`) から文字の大きさの部分を取り出す。
- * `/` があればその前が大きさ (後ろは行の高さ)。無ければ最初に出る長さ・割合・大きさのキーワード・計算の関数が大きさ
- * (`oblique 10deg` の角度は除く)。`var()` しか無いときやシステムフォントのキーワードだけのときは取り出せない。
- */
-function fontShorthandSize(value) {
-  const children = (value.children ?? []).filter((child) => child.type !== "WhiteSpace");
-  const slash = children.findIndex((child) => child.type === "Operator" && child.value.trim() === "/");
-  if (slash > 0) return children[slash - 1];
-  return children.find(
-    (child) =>
-      (child.type === "Dimension" && !ANGLE_UNITS.has(unitOf(child))) ||
-      child.type === "Percentage" ||
-      (child.type === "Identifier" && FONT_SIZE_KEYWORDS.has(nameOf(child))) ||
-      (child.type === "Function" && MATH_FUNCTIONS.has(nameOf(child))),
-  );
-}
-
-/** 文字の大きさの値が段階の中か (トークン、CSS 全体のキーワード、親と同じ 1em・100% も可)。 */
-function isScaledFontSize(value, scale) {
-  const children = value.children ?? [];
-  if (children.length !== 1) return false;
-  const [only] = children;
-  if (isVarFunction(only) || isWideKeyword(value)) return true;
-  if (only.type === "Dimension" && unitOf(only) === "em" && Number(only.value) === 1) return true;
-  if (only.type === "Percentage" && Number(only.value) === 100) return true;
-  return only.type === "Dimension" && unitOf(only) === "px" && scale.includes(Number(only.value));
-}
 
 const fontSizeScale = valueRule({
   description: "文字の大きさは DESIGN.md の段階から選ぶ",
   message:
-    "文字の大きさは DESIGN.md > Typography の段階 (10・11・12・13・14px、見出しの 16・18・20・22px) から選ぶ。em・rem・pt や中間の値 (11.5px など) は使わない",
+    "文字の大きさは DESIGN.md > Typography の段階 (10・11・12・13・14px、見出しの 16・18・20・22px) から選ぶ。em・rem・pt や中間の値 (11.5px など)、calc() などの関数は使わない (許す形は DESIGN.md > Checks)",
   schema: [
     {
       type: "object",
@@ -469,13 +757,9 @@ const fontSizeScale = valueRule({
     },
   ],
   defaultOptions: [{ scale: DEFAULT_FONT_SIZE_SCALE }],
-  // font の一括指定 (`font: 15px system-ui`) の中の文字の大きさも同じ段階で見る。
+  // font の一括指定 (`font: 15px system-ui`) は仕様の並びで読み、大きさの位置を同じ一覧で見る。
   appliesTo: (property) => property === "font-size" || property === "font",
-  check(property, value, options) {
-    if (property !== "font") return !isScaledFontSize(value, options.scale);
-    const size = fontShorthandSize(value);
-    return size !== undefined && !isScaledFontSize({ type: "Value", children: [size] }, options.scale);
-  },
+  allows: (property, value, options) => (property === "font" ? fontShorthandAllowed(value, options) : fontSizeAllowed(value, options)),
 });
 
 const shadowToken = valueRule({
@@ -483,22 +767,13 @@ const shadowToken = valueRule({
   message:
     "影を直書きしない。浮かぶ面は var(--shadow-floating)、入力欄のフォーカスの輪は var(--shadow-focus-ring) を使う。カードやタイルには影を付けない (DESIGN.md > Elevation & Depth)",
   appliesTo: (property) => property === "box-shadow",
-  check(property, value) {
-    const children = value.children ?? [];
-    if (isWideKeyword(value)) return false;
-    if (children.length === 1 && children[0].type === "Identifier" && nameOf(children[0]) === "none") return false;
-    return !children.every(
-      (child) =>
-        (child.type === "Operator" && child.value === ",") ||
-        (isVarFunction(child) && child.children?.[0]?.type === "Identifier" && decodeName(child.children[0].name).startsWith("--shadow-")),
-    );
-  },
+  allows: (property, value, options) => shadowAllowed(value, options),
 });
 
 const zIndexToken = valueRule({
   description: "重なり順の層は --z-* を使う",
   message:
-    "大きな z-index を直書きしない。ダイアログ・入れ子のダイアログ・Tooltip の層は var(--z-modal|modal-nested|tooltip) を使う。部品の中の前後 (0〜10) だけは直書きでよい (DESIGN.md > Elevation & Depth)",
+    "大きな z-index を直書きしない。ダイアログ・入れ子のダイアログ・Tooltip の層は var(--z-modal|modal-nested|tooltip) を使う。部品の中の前後 (-1〜10) だけは直書きでよい (DESIGN.md > Elevation & Depth、許す形は DESIGN.md > Checks)",
   schema: [
     {
       type: "object",
@@ -508,20 +783,7 @@ const zIndexToken = valueRule({
   ],
   defaultOptions: [{ maxLocal: DEFAULT_MAX_LOCAL_Z_INDEX }],
   appliesTo: (property) => property === "z-index",
-  check(property, value, options) {
-    const isLocalStep = (node) => node.type === "Number" && Number.isInteger(Number(node.value)) && Math.abs(Number(node.value)) <= options.maxLocal;
-    let found = false;
-    walkValue(value, (child) => {
-      if (found) return false;
-      // 層のすぐ上下に置く calc(var(--z-modal) + 1) の形 (ずらすのは部品の中の前後と同じ 0〜10) だけ許す。
-      if (isTokenAdjustment(child, isLocalStep)) return false;
-      if (child.type === "Number") found = Number(child.value) > options.maxLocal || Number(child.value) < -1;
-      // 層を掛けたり割ったりすると、トークンに無い層ができる。
-      if (child.type === "Operator" && ["*", "/"].includes(child.value.trim())) found = true;
-      return !found;
-    });
-    return found;
-  },
+  allows: (property, value, options) => zIndexAllowed(value, options),
 });
 
 // ---------------------------------------------------------------------------
