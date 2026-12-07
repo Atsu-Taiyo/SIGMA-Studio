@@ -108,6 +108,12 @@ async function mount(overrides: Partial<AiProposalActionsDependencies> = {}) {
   vi.mocked(getDesktopBridge).mockReturnValue({ storage } as DesktopAPI);
   const lastSyncedDocumentRef = { current: originalDocument };
   const busy = { current: false };
+  // The editor-wide input lock (EditorShell's `aiDocumentWriteLockRef`). Events mark when it is taken and let go.
+  const writeLock = { current: false };
+  const endDocumentWrite = () => {
+    if (writeLock.current) events.push("write-unlock");
+    writeLock.current = false;
+  };
   const adopt = vi.fn<AiProposalActionsDependencies["applyAiApprovedDocument"]>((params) => {
     events.push("adopt");
     return decideAiApprovedDocument({ ...params, currentDocument: params.documentAtApprovalStart });
@@ -129,8 +135,11 @@ async function mount(overrides: Partial<AiProposalActionsDependencies> = {}) {
     mcpProposalCitations: [], locallyResolvedProposalIdsRef: { current: new Set() },
     mcpPreviewBusyRef: busy,
     setMcpPreviewBusy: (value) => { events.push(`busy:${value}`); },
-    finishMcpPreviewBusy: () => { busy.current = false; events.push("finish"); },
-    flushOverlayChanges: () => { events.push("flush"); },
+    finishMcpPreviewBusy: () => { busy.current = false; endDocumentWrite(); events.push("finish"); },
+    beginDocumentWrite: () => { writeLock.current = true; events.push("write-lock"); },
+    endDocumentWrite,
+    // EditorShell refuses what a flush commits while the lock is held: a shape edit flushed then is lost.
+    flushOverlayChanges: () => { events.push(writeLock.current ? "flush-locked" : "flush"); },
     inFlightSavePromiseRef: { current: null }, isCurrentDocumentDirty: () => false,
     saveCurrentDocumentRecord: save,
     setSaveState: (state) => { events.push(`save-state:${String(state)}`); },
@@ -163,7 +172,7 @@ async function mount(overrides: Partial<AiProposalActionsDependencies> = {}) {
   };
   cleanups.push(unmount);
   await rerender();
-  return { read: () => result, deps, events, approve, storage, adopt, reset, save, status, originalDocument, approvedDocument, approvalResult, rerender, unmount };
+  return { read: () => result, deps, events, approve, storage, adopt, reset, save, status, originalDocument, approvedDocument, approvalResult, rerender, unmount, writeLock };
 }
 
 describe("AI proposal action controller", () => {
@@ -178,7 +187,7 @@ describe("AI proposal action controller", () => {
     });
     let operation!: Promise<unknown>;
     await act(async () => { operation = track(h.read().applyAiEditPreviewGroup(["proposal"])); });
-    expect(h.events).toEqual(["busy:true", "flush"]);
+    expect(h.events).toEqual(["busy:true", "flush", "write-lock", "flush-locked"]);
     expect(h.deps.mcpPreviewBusyRef.current).toBe(true);
     expect(h.approve).not.toHaveBeenCalled();
     await act(async () => { inFlight.resolve(undefined); await operation; });
@@ -528,5 +537,99 @@ describe("AI proposal action controller", () => {
     expect(h.approve).toHaveBeenCalledWith(["new-proposal"], undefined);
     await act(async () => { clear("dismissed", [{ roomId: "other-room" }]); });
     expect(h.read().aiEditPreviewClearRequest).toMatchObject({ outcome: "dismissed", targets: [{ roomId: "other-room" }] });
+  });
+});
+
+// The editor refuses input while the lock is held. It covers only the replacement of the document: held
+// through the approval's re-reads of the library and the proposal list, it refused (and so lost) text typed
+// after the approved document was already on the page.
+describe("editor input lock during proposal actions", () => {
+  const lockEvents = (events: string[]) => events.filter((event) =>
+    ["write-lock", "write-unlock", "approve", "adopt", "reset", "metadata", "proposals", "finish"].includes(event) || event.startsWith("restore:"));
+
+  it("lets go once the approved document is in the editor, before the library and proposals are read again", async () => {
+    const reread = deferred<void>(undefined);
+    const h = await mount({ refreshDocumentMetadatas: async () => { h.events.push("metadata"); await reread.promise; } });
+    let operation!: Promise<unknown>;
+    await act(async () => { operation = track(h.read().applyAiEditPreviewGroup(["proposal"])); });
+    // The approval is still busy (its buttons stay disabled), but typing builds on the adopted document.
+    expect(h.deps.mcpPreviewBusyRef.current).toBe(true);
+    expect(h.writeLock.current).toBe(false);
+    expect(lockEvents(h.events)).toEqual(["write-lock", "approve", "adopt", "write-unlock", "metadata"]);
+    await act(async () => { reread.resolve(); await operation; });
+    expect(lockEvents(h.events)).toEqual(["write-lock", "approve", "adopt", "write-unlock", "metadata", "proposals", "finish"]);
+  });
+
+  it("commits a shape edit made right before approving or reverting, before taking the lock", async () => {
+    const h = await mount();
+    await act(async () => { await h.read().applyAiEditPreviewGroup(["proposal"]); });
+    expect(h.events.slice(0, 3)).toEqual(["busy:true", "flush", "write-lock"]);
+
+    const session = await mount({ mcpProposalCitations: [citation("shared", 4)], revertSessionProposals: async () => true });
+    session.storage.revertMcpEditProposal = vi.fn<NonNullable<DesktopStorageAPI["revertMcpEditProposal"]>>(async () => ({ ok: true, proposal: {} }));
+    await act(async () => { await session.read().revertAppliedProposals(["shared"]); });
+    expect(session.events.slice(0, 3)).toEqual(["busy:true", "flush", "write-lock"]);
+  });
+
+  it("holds while the approval runs", async () => {
+    const h = await mount();
+    const response = deferred(h.approvalResult);
+    h.approve.mockReturnValue(response.promise);
+    let operation!: Promise<unknown>;
+    await act(async () => { operation = track(h.read().applyAiEditPreviewGroup(["proposal"])); });
+    expect(h.writeLock.current).toBe(true);
+    await act(async () => { response.resolve(h.approvalResult); await operation; });
+    expect(h.writeLock.current).toBe(false);
+  });
+
+  it("lets go when the approval fails, before the proposals are read again", async () => {
+    const h = await mount();
+    h.approve.mockImplementationOnce(async () => {
+      h.events.push("approve");
+      return { ok: false, error: "承認できませんでした" };
+    });
+    await act(async () => { await h.read().applyAiEditPreviewGroup(["proposal"]); });
+    expect(lockEvents(h.events)).toEqual(["write-lock", "approve", "write-unlock", "proposals", "finish"]);
+  });
+
+  it("takes the lock for a restored proposal only from its approval on", async () => {
+    const h = await mount({ mcpProposalCitations: [citation("a")] });
+    h.storage.restoreMcpEditProposal = vi.fn<NonNullable<DesktopStorageAPI["restoreMcpEditProposal"]>>(async (id) => {
+      h.events.push(`restore:${id}`);
+      return { ok: true, proposal: citation(id) };
+    });
+    await act(async () => { await h.read().restoreProposalFromHistory(["a"]); });
+    expect(lockEvents(h.events)).toEqual(["restore:a", "write-lock", "approve", "adopt", "write-unlock", "metadata", "proposals", "finish"]);
+  });
+
+  it("lets go once the reverted document is in the editor, before the library and proposals are read again", async () => {
+    const h = await mount({ mcpProposalCitations: [citation("applied", 4)] });
+    h.storage.revertMcpEditProposal = vi.fn<NonNullable<DesktopStorageAPI["revertMcpEditProposal"]>>(async () => ({ ok: true, proposal: {} }));
+    h.storage.markMcpEditProposalsReverted = vi.fn<NonNullable<DesktopStorageAPI["markMcpEditProposalsReverted"]>>(async () => ({ ok: true }));
+    h.storage.loadDocumentWithRecovery = vi.fn<NonNullable<DesktopStorageAPI["loadDocumentWithRecovery"]>>(async () => ({ ok: true, document: documentWithText("取り消した本文"), revision: 5, recoveryIssues: [] }));
+    await act(async () => { await h.read().revertAppliedProposals(["applied"]); });
+    expect(lockEvents(h.events)).toEqual(["write-lock", "reset", "write-unlock", "metadata", "proposals", "finish"]);
+
+    const session = await mount({ mcpProposalCitations: [citation("shared", 4)], revertSessionProposals: async () => { session.events.push("reset"); return true; } });
+    session.storage.revertMcpEditProposal = vi.fn<NonNullable<DesktopStorageAPI["revertMcpEditProposal"]>>(async () => ({ ok: true, proposal: {} }));
+    await act(async () => { await session.read().revertAppliedProposals(["shared"]); });
+    expect(lockEvents(session.events)).toEqual(["write-lock", "reset", "write-unlock", "proposals", "finish"]);
+  });
+
+  it("does not take the lock to reject or regenerate proposals, which never write the document", async () => {
+    const h = await mount({ aiEditPreviewGroups: [preview(["a"])] });
+    h.storage.rejectMcpEditProposals = vi.fn<NonNullable<DesktopStorageAPI["rejectMcpEditProposals"]>>(async () => {
+      expect(h.writeLock.current).toBe(false);
+      return { ok: true, proposals: [{}], failed: [] };
+    });
+    h.storage.rebaseMcpEditProposal = vi.fn<NonNullable<DesktopStorageAPI["rebaseMcpEditProposal"]>>(async () => {
+      expect(h.writeLock.current).toBe(false);
+      return { ok: true, proposal: citation("a") };
+    });
+    await act(async () => { await h.read().dismissAiEditPreviewGroup(["a"]); });
+    await act(async () => { await h.read().rebaseStaleProposals(["a"]); });
+    expect(h.storage.rejectMcpEditProposals).toHaveBeenCalledTimes(1);
+    expect(h.storage.rebaseMcpEditProposal).toHaveBeenCalledTimes(1);
+    expect(h.events).not.toContain("write-lock");
   });
 });
