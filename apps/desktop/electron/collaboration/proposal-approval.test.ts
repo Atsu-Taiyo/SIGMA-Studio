@@ -498,11 +498,11 @@ describe("shared proposal approval", () => {
     expect(refusedSync).toEqual({ ok: false, error: refusedMessage("Sync", "INVALID_REQUEST（custom@content.#.children）") });
     expect(!refusedSync.ok && refusedSync.error).toContain("断られたのは承認前の同期です。サーバーの返答: INVALID_REQUEST（custom@content.#.children）");
 
-    // The approval request itself is refused: the step says so. A reason that only repeats the code adds nothing.
+    // The approval request itself is refused: the step says so. A code that names the check comes without a reason.
     fixture.failNextApprovalBeforeTheServer(await refusal("approve", { error: "INVALID_REQUEST", reason: "TypeError in applyDraft < replayDrafts" }));
     const refusedApproval = await fixture.approve(proposal);
     expect(!refusedApproval.ok && refusedApproval.error).toContain("断られたのは承認の送信です。サーバーの返答: INVALID_REQUEST（TypeError in applyDraft < replayDrafts）");
-    fixture.failNextApprovalBeforeTheServer(await refusal("approve", { error: "MISSING_PRECONDITION", reason: "MISSING_PRECONDITION" }));
+    fixture.failNextApprovalBeforeTheServer(await refusal("approve", { error: "MISSING_PRECONDITION" }));
     expect(await fixture.approve(proposal)).toEqual({ ok: false, error: refusedMessage("Approval", "MISSING_PRECONDITION") });
 
     // The approval request syncs first: a refused sync there is still the sync.
@@ -510,15 +510,16 @@ describe("shared proposal approval", () => {
     expect(await fixture.approve(proposal)).toEqual({ ok: false, error: refusedMessage("Sync", "PAYLOAD_LIMIT") });
     expect(await fixture.statusOf(proposal)).toBe("pending");
 
-    // One line per failure in data/logs/ledger.log, with codes and identifiers only.
+    // One line per failure in data/logs/ledger.log, with codes and identifiers only. Every refusal keeps a
+    // reason: the code is the reason when the server sends none.
     const ledger = await fixture.readLedger();
     const failures = ledger.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>)
       .filter((entry) => entry.event === "shared-proposal-approval-failed");
     expect(failures).toEqual([
       expect.objectContaining({ fileId: fixture.fileId, proposals: 1, step: "sync", action: "updates", status: 400, code: "INVALID_REQUEST", reason: "custom@content.#.children" }),
       expect.objectContaining({ step: "approve", action: "approve", status: 400, code: "INVALID_REQUEST", reason: "TypeError in applyDraft < replayDrafts" }),
-      expect.objectContaining({ step: "approve", action: "approve", status: 400, code: "MISSING_PRECONDITION" }),
-      expect.objectContaining({ step: "sync", action: "updates", status: 413, code: "PAYLOAD_LIMIT" }),
+      expect.objectContaining({ step: "approve", action: "approve", status: 400, code: "MISSING_PRECONDITION", reason: "MISSING_PRECONDITION" }),
+      expect.objectContaining({ step: "sync", action: "updates", status: 413, code: "PAYLOAD_LIMIT", reason: "PAYLOAD_LIMIT" }),
     ]);
     expect(failures.every((entry) => typeof entry.ts === "string")).toBe(true);
     expect(ledger).not.toContain("The dog sat");

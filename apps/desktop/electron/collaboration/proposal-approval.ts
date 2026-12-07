@@ -241,12 +241,12 @@ function throughServer<T>(step: ServerStep, run: () => Promise<T>): Promise<T> {
 /**
  * The server's own words for a refusal: its code and, from a server that sends one, which check refused
  * the request. Most refusals are `INVALID_REQUEST`, and the server keeps few of its logs, so this is what
- * the people looking into a report have.
+ * the people looking into a report have. A code that already names the check (`MISSING_PRECONDITION`)
+ * comes without a reason.
  */
 function serverReply(error: CollaborationHttpError, translate: ProposalApprovalPorts["translate"]): string {
   const { reason } = error.details;
-  // A check that refused with its own code names nothing more (`MISSING_PRECONDITION`).
-  return reason && reason !== error.message
+  return reason
     ? translate("electron.proposal.serverReplyWithReason", { code: error.message, reason })
     : error.message;
 }
@@ -272,7 +272,8 @@ function logApprovalFailure(userData: string, fileId: string, proposals: number,
       ? {
           status: cause.status,
           ...(cause.details.action ? { action: cause.details.action } : {}),
-          ...(cause.details.reason ? { reason: cause.details.reason } : {}),
+          // Every refusal keeps a reason: the code is the reason when the server sends none.
+          reason: cause.details.reason ?? cause.message,
         }
       : {}),
   });

@@ -71,7 +71,9 @@ export interface AssetRefusalDetails {
 export interface RefusalDetails extends AssetRefusalDetails {
   /**
    * Which check refused the request, as the server words it: codes, schema paths and function names
-   * (e.g. `custom@content.#.children`), never the material. A server that predates it sends none.
+   * (e.g. `custom@content.#.children`), never the material. It comes with `INVALID_REQUEST`: a code that
+   * already names the check (`MISSING_PRECONDITION`) comes without one, and so does every refusal from a
+   * server that predates it.
    */
   reason?: string;
   /** The document request that was refused (`updates`, `sync`, `approve`, `assets`…), as the server logs it. */

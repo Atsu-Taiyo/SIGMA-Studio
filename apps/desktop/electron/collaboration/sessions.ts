@@ -1684,7 +1684,7 @@ export class CollaborationSessions {
       ...(error && typeof error === "object" && "code" in error ? { code: error.code } : {}),
       // Which request was refused and the check the server names: most refusals are INVALID_REQUEST (MISS.md R21).
       ...(error instanceof CollaborationHttpError
-        ? { status: error.status, ...(error.details.action ? { action: error.details.action } : {}), ...(error.details.reason ? { reason: error.details.reason } : {}) }
+        ? { status: error.status, ...(error.details.action ? { action: error.details.action } : {}), reason: error.details.reason ?? error.message }
         : {}),
     });
   }
