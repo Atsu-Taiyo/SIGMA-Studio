@@ -69,6 +69,27 @@ function checkout(t) {
       writeFileSync(path.join(playwright, "package.json"), JSON.stringify({ name: "@playwright/test", main: "index.js" }));
       writeFileSync(path.join(playwright, "index.js"), 'module.exports = { _electron: { launch: async () => { throw new Error("no app in this checkout"); } } };\n');
     },
+    /**
+     * A desktop build whose app starts: Playwright here hands back a stand-in Electron app, so the driver gets
+     * ready and restart and dialog run as with the real app. Like the app, it writes its workspace record in its
+     * data folder when it starts (following links, as the app's writes do), and its main process has the dialog
+     * module that the stand-in pickers replace.
+     */
+    startingDesktopApp() {
+      for (const file of ["out/index.html", "dist-electron/main.cjs"]) dummy(path.join(repo, "apps/desktop", file));
+      writeFileSync(dummy(path.join(repo, "apps/desktop/tests/electron/session-prompts.ts")), "export async function handleSessionPrompts() {}\n");
+      const playwright = path.join(repo, "apps/desktop/node_modules/@playwright/test");
+      mkdirSync(playwright, { recursive: true });
+      writeFileSync(path.join(playwright, "package.json"), JSON.stringify({ name: "@playwright/test", main: "index.js" }));
+      writeFileSync(path.join(playwright, "index.js"), STARTING_APP);
+    },
+    /** A pnpm on PATH whose `exec next dev` writes what next dev writes in apps/desktop (through links), then quits. */
+    fakeNextDev() {
+      const bin = path.join(repo, "fake-bin");
+      mkdirSync(bin, { recursive: true });
+      writeFileSync(path.join(bin, "pnpm"), "#!/bin/sh\nprintf '/// written by next dev\\n' > next-env.d.ts\nmkdir -p .next && printf 'written by next dev\\n' > .next/trace\nexit 1\n", { mode: 0o755 });
+      return { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+    },
     cli(args, env = {}) {
       const childEnv = { ...process.env, ...env };
       if (!("SIGMA_VERIFY_RUN" in env)) delete childEnv.SIGMA_VERIFY_RUN;
@@ -77,6 +98,29 @@ function checkout(t) {
     },
   };
 }
+
+// The stand-in Electron app of startingDesktopApp().
+const STARTING_APP = `const fs = require("node:fs");
+const path = require("node:path");
+const dialog = { showSaveDialog: async () => ({ canceled: true }), showOpenDialog: async () => ({ canceled: true, filePaths: [] }) };
+class BrowserWindow { static getAllWindows() { return []; } }
+const located = { first: () => located, waitFor: async () => {}, count: async () => 0 };
+const page = { on() {}, waitForFunction: async () => {}, locator: () => located, getByTestId: () => located, url: () => "file:///app/out/index.html" };
+module.exports = { _electron: { launch: async ({ env }) => {
+  const data = path.join(env.SIGMA_STUDIO_USER_DATA_DIR, "data");
+  fs.mkdirSync(data, { recursive: true });
+  fs.writeFileSync(path.join(data, "workspace.json"), "written by the app\\n");
+  const closed = [];
+  return {
+    process: () => ({ pid: process.pid, stdout: null, stderr: null }),
+    on: (event, listener) => { if (event === "close") closed.push(listener); },
+    evaluate: async (run, arg) => run({ app: { setPath() {}, getVersion: () => "0.0.0", getPath: () => env.SIGMA_STUDIO_USER_DATA_DIR }, dialog, BrowserWindow }, arg),
+    firstWindow: async () => page,
+    browserWindow: async () => ({ evaluate: async () => {} }),
+    close: async () => { for (const listener of closed) listener(); },
+  };
+} } };
+`;
 
 function dummy(file) {
   mkdirSync(path.dirname(file), { recursive: true });
@@ -698,6 +742,15 @@ for (const [name, setup] of [
     rmSync(path.join(fixture.profile("mine"), "data/library.json"));
     linkSync(dummy(path.join(elsewhere, "library.json")), path.join(fixture.profile("mine"), "data/library.json"));
   }],
+  // Codex's links to itself are let through only in its own folder and under its own names.
+  ["a link named like Codex's is outside Codex's folder", (fixture, elsewhere) => {
+    symlinkSync(dummy(path.join(elsewhere, "library.json")), path.join(fixture.profile("mine"), "data/apply_patch"));
+  }],
+  ["Codex's folder holds a link with another name", (fixture, elsewhere) => {
+    const folder = path.join(fixture.profile("mine"), "data/codex-agent-home/tmp/arg0-macos/codex-arg0Ab12Cd");
+    mkdirSync(folder, { recursive: true });
+    symlinkSync(dummy(path.join(elsewhere, "library.json")), path.join(folder, "config.toml"));
+  }],
 ]) {
   test(`launch refuses a profile used again when ${name}, and writes nothing there`, LINKS, (t) => {
     const fixture = checkout(t);
@@ -715,11 +768,21 @@ for (const [name, setup] of [
   });
 }
 
-test("launch uses a profile again with Chromium's lock links and the app's own hard links in it", LINKS, (t) => {
+/** What the app leaves in a profile that it may link: Chromium's lock links and Codex's links to itself. */
+function appLinks(profile, outside) {
+  symlinkSync("host-1234", path.join(profile, "SingletonLock"));
+  const codex = dummy(path.join(outside, "codex"));
+  for (const [folder, name] of [["arg0-macos/codex-arg0Ab12Cd", "apply_patch"], ["arg0-macos/codex-arg0Ab12Cd", "applypatch"], ["arg0/codex-arg0Zz99Yy", "codex-linux-sandbox"]]) {
+    mkdirSync(path.join(profile, "data/codex-agent-home/tmp", folder), { recursive: true });
+    symlinkSync(codex, path.join(profile, "data/codex-agent-home/tmp", folder, name));
+  }
+}
+
+test("launch uses a profile again with Chromium's lock links, Codex's links to itself and the app's own hard links in it", LINKS, (t) => {
   const fixture = checkout(t);
   fixture.fakeDesktopApp();
   fixture.writeRun("mine", { status: "stopped", surface: "desktop" });
-  symlinkSync("host-1234", path.join(fixture.profile("mine"), "SingletonLock"));
+  appLinks(fixture.profile("mine"), path.join(fixture.repo, "notes"));
   linkSync(path.join(fixture.profile("mine"), "data/library.json"), path.join(fixture.profile("mine"), "data/library.backup.json"));
   const { code, output } = fixture.cli(["launch", "--run", "mine"]);
   assert.notEqual(code, 0, output);
@@ -737,6 +800,128 @@ test("launch stops before the app starts when its downloads folder holds a link"
   assert.match(output, /figure\.png is a link or shares its content with a file elsewhere/);
   assert.equal(readFileSync(kept, "utf8"), "not the run's\n");
 });
+
+// ---------- Every start checks first; the stand-in dialog checks when it answers ----------
+
+test("restart checks the profile before the app starts again, and leaves the app running when it refuses", LINKS, (t) => {
+  // Reported for #559 (6th review): restart started the app without the check launch makes, so a workspace
+  // record that had become a link in the profile was written through when the app started again.
+  const fixture = checkout(t);
+  fixture.startingDesktopApp();
+  try {
+    const launched = fixture.cli(["launch", "--run", "mine"]);
+    assert.equal(launched.code, 0, launched.output);
+    const kept = dummy(path.join(fixture.repo, "notes/workspace.json"));
+    const record = path.join(fixture.profile("mine"), "data/workspace.json");
+    rmSync(record);
+    symlinkSync(kept, record);
+    const { code, output } = fixture.cli(["restart", "--run", "mine"]);
+    assert.equal(readFileSync(kept, "utf8"), "not the run's\n", "the app wrote through the link when it started again");
+    assert.notEqual(code, 0, output);
+    assert.match(output, /in the profile is a link to somewhere else/);
+    assert.equal(fixture.state("mine").status, "ready", "a refused restart leaves the app running");
+  } finally {
+    fixture.cli(["stop", "--run", "mine"]);
+  }
+});
+
+test("restart starts the app again with what the app itself links in the profile (Chromium's locks, Codex's links)", LINKS, (t) => {
+  // The real app's Codex links itself in the profile at each start; a restart refused for that would make
+  // restart unusable after any AI use.
+  const fixture = checkout(t);
+  fixture.startingDesktopApp();
+  try {
+    assert.equal(fixture.cli(["launch", "--run", "mine"]).code, 0);
+    appLinks(fixture.profile("mine"), path.join(fixture.repo, "notes"));
+    const { code, output } = fixture.cli(["restart", "--run", "mine"]);
+    assert.equal(code, 0, output);
+    assert.ok(fixture.state("mine").restartedAt, output);
+  } finally {
+    fixture.cli(["stop", "--run", "mine"]);
+  }
+});
+
+for (const [name, where, place] of [
+  ["outside the evidence folder, a file has appeared at the PDF name", (fixture) => path.join(fixture.repo, "notes/report"), (target) => { dummy(`${target}.pdf`); }],
+  ["in the evidence folder, the PDF name has become a hard link", () => "evidence:pdf/report", (target, fixture) => {
+    linkSync(dummy(path.join(fixture.repo, "notes/report.pdf")), `${target}.pdf`);
+  }],
+]) {
+  test(`the stand-in save dialog checks the answer again when the app asks, and cancels when ${name}`, LINKS, async (t) => {
+    // Reported for #559 (6th review): the names were checked only when dialog --save was set, so a report.pdf
+    // that appeared before the app asked was replaced by the PDF export.
+    const { ensurePdfFilePath } = await import(pathToFileURL(path.join(REPO_ROOT, "apps/desktop/electron/pdf-file-path.ts")).href);
+    const fixture = checkout(t);
+    fixture.startingDesktopApp();
+    try {
+      assert.equal(fixture.cli(["launch", "--run", "mine"]).code, 0);
+      const answer = where(fixture);
+      const target = answer.startsWith("evidence:") ? path.join(fixture.runRoot("mine"), "evidence", answer.slice("evidence:".length)) : answer;
+      mkdirSync(path.dirname(target), { recursive: true });
+      const set = fixture.cli(["dialog", "--save", answer, "--run", "mine"]);
+      assert.equal(set.code, 0, set.output);
+      place(target, fixture);
+      const kept = path.join(fixture.repo, "notes/report.pdf");
+      const asked = fixture.cli(["main", "--js", "electron.dialog.showSaveDialog({ title: 'PDF' })", "--run", "mine"]);
+      assert.equal(asked.code, 0, asked.output);
+      const picked = JSON.parse(asked.output);
+      // What the PDF export does with an answer (apps/desktop/electron/ipc/file.ts).
+      if (!picked.canceled) writeFileSync(ensurePdfFilePath(picked.filePath), "written by the app\n");
+      assert.equal(readFileSync(kept, "utf8"), "not the run's\n", "the PDF export replaced a file that appeared after dialog --save");
+      assert.deepEqual(picked, { canceled: true });
+      const calls = JSON.parse(fixture.cli(["dialog", "--calls", "--run", "mine"]).output);
+      assert.match(calls.at(-1).refused, /report\.pdf (already exists|has another name)/);
+    } finally {
+      fixture.cli(["stop", "--run", "mine"]);
+    }
+  });
+}
+
+test("the stand-in save dialog answers when nothing has appeared since dialog --save", LINKS, (t) => {
+  const fixture = checkout(t);
+  fixture.startingDesktopApp();
+  try {
+    assert.equal(fixture.cli(["launch", "--run", "mine"]).code, 0);
+    const answer = path.join(fixture.repo, "notes/report");
+    mkdirSync(path.dirname(answer), { recursive: true });
+    assert.equal(fixture.cli(["dialog", "--save", answer, "--run", "mine"]).code, 0);
+    const asked = fixture.cli(["main", "--js", "electron.dialog.showSaveDialog({ title: 'PDF' })", "--run", "mine"]);
+    assert.deepEqual(JSON.parse(asked.output), { canceled: false, filePath: answer }, asked.output);
+  } finally {
+    fixture.cli(["stop", "--run", "mine"]);
+  }
+});
+
+for (const [name, setup] of [
+  ["next-env.d.ts is a link", (fixture, outside) => {
+    rmSync(path.join(fixture.repo, NEXT_ENV));
+    symlinkSync(dummy(path.join(outside, "next-env.d.ts")), path.join(fixture.repo, NEXT_ENV));
+  }],
+  ["next-env.d.ts is a hard link", (fixture, outside) => {
+    rmSync(path.join(fixture.repo, NEXT_ENV));
+    linkSync(dummy(path.join(outside, "next-env.d.ts")), path.join(fixture.repo, NEXT_ENV));
+  }],
+  [".next is a link", (fixture, outside) => {
+    dummy(path.join(outside, "build/trace"));
+    symlinkSync(path.join(outside, "build"), path.join(fixture.repo, "apps/desktop/.next"));
+  }],
+]) {
+  test(`the browser version does not start next dev when ${name}`, LINKS, (t) => {
+    // Reported for #559 (6th review): next dev writes next-env.d.ts (and .next) in the checkout at startup,
+    // and wrote through a link that was already there.
+    const fixture = checkout(t);
+    fixture.fakeDesktopApp();
+    const outside = path.join(fixture.repo, "notes");
+    mkdirSync(outside, { recursive: true });
+    setup(fixture, outside);
+    const before = tree(outside);
+    const { code, output } = fixture.cli(["launch", "--surface", "web", "--run", "mine"], fixture.fakeNextDev());
+    assert.deepEqual(tree(outside), before, "next dev wrote through it");
+    assert.notEqual(code, 0, output);
+    assert.match(output, /next dev would write through it/);
+    assert.match(fixture.cli(["stop", "--run", "mine"]).output, /"nextEnv": "untouched \(next dev did not start\)"/);
+  });
+}
 
 for (const log of ["commands.log", "logs/driver.log"]) {
   test(`evidence/${log} that is a hard link to a file elsewhere is never appended to`, LINKS, (t) => {
@@ -892,6 +1077,57 @@ test("the import check lets read-only node:fs imports through", () => {
   assert.deepEqual(fsBeyond(moduleUses(parse("snippet.mjs", "import { readFileSync, lstatSync as look } from 'node:fs';")), FS_READS), []);
 });
 
+// ---------- Every start of the app or the dev server begins with checkBeforeStart ----------
+
+/**
+ * Each place in a script that starts the app or the dev server (Electron's launch, Chromium's persistent
+ * context, a spawn that runs next), and whether the function it is in begins with checkBeforeStart(...).
+ */
+function starts(source) {
+  const found = [];
+  walk(source, (node) => {
+    if (!ts.isCallExpression(node)) return;
+    const callee = node.expression.getText(source);
+    const runsNext = node.arguments.some((arg) => ts.isArrayLiteralExpression(arg) && arg.elements.some((element) => ts.isStringLiteralLike(element) && element.text === "next"));
+    if (!/(^|\.)_electron\.launch$/.test(callee) && !/(^|\.)launchPersistentContext$/.test(callee) && !(/(^|\.)spawn(Sync)?$/.test(callee) && runsNext)) return;
+    let fn = node.parent;
+    while (fn && !ts.isFunctionLike(fn)) fn = fn.parent;
+    const first = fn?.body && ts.isBlock(fn.body) ? fn.body.statements[0] : undefined;
+    const checked = Boolean(first && ts.isExpressionStatement(first) && ts.isCallExpression(first.expression) && first.expression.expression.getText(source) === "checkBeforeStart");
+    found.push({ start: `${callee} (line ${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1})`, checked });
+  });
+  return found;
+}
+
+for (const [name, snippet] of [
+  ["a new function that launches Electron", "async function again() { app = await playwright._electron.launch({}); }"],
+  ["a start before the check", "async function startDesktop() { app = await playwright._electron.launch({}); checkBeforeStart(paths, config); }"],
+  ["a check that is not the first thing", "async function startDesktop() { const env = {}; checkBeforeStart(paths, config); app = await playwright._electron.launch({ env }); }"],
+  ["an arrow function that opens Chromium", "const open = async () => playwright.chromium.launchPersistentContext(dir, {});"],
+  ["a handler that spawns next dev", 'const handlers = { async restartWeb() { spawn("pnpm", ["exec", "next", "dev"], {}); } };'],
+  ["a check only inside a callback", 'async function startWeb() { setTimeout(() => checkBeforeStart(paths, config)); spawn("pnpm", ["exec", "next", "dev"]); }'],
+  ["a start outside any function", "await playwright._electron.launch({});"],
+]) {
+  test(`the start check catches ${name}`, () => {
+    const found = starts(parse("snippet.mjs", snippet));
+    assert.ok(found.length > 0 && found.some((item) => !item.checked), snippet);
+  });
+}
+
+test("the start check lets a start that begins with checkBeforeStart through", () => {
+  const found = starts(parse("snippet.mjs", "async function startDesktop(open) { checkBeforeStart(paths, config); app = await playwright._electron.launch({ args: open }); }"));
+  assert.deepEqual(found.map((item) => item.checked), [true]);
+});
+
+test("every start of the app or the dev server begins with checkBeforeStart (launch, restart, the browser version)", () => {
+  // Reported for #559 (6th review): restart and the browser version's next dev started without the check that
+  // launch made. A new way to start the app, or a start moved out of startDesktop/startWeb, fails here.
+  const found = starts(parse(SCRIPT));
+  assert.deepEqual(found.map((item) => item.start.replace(/ \(line \d+\)$/, "")).sort(), ["playwright._electron.launch", "playwright.chromium.launchPersistentContext", "spawn"],
+    "a start was added or removed: make it begin with checkBeforeStart, then list it here");
+  assert.deepEqual(found.filter((item) => !item.checked).map((item) => item.start), [], "these start without checkBeforeStart");
+});
+
 test("every file write goes through own-files.mjs: the skill's scripts take nothing that writes from node:fs", () => {
   // A new write, append, folder, deletion or rename anywhere else fails here; add it to own-files.mjs on purpose.
   const scripts = readdirSync(SCRIPTS).filter((file) => file.endsWith(".mjs")).sort();
@@ -928,7 +1164,8 @@ test("every file write goes through own-files.mjs: the skill's scripts take noth
   assert.deepEqual(exported.sort(), ["appendOwnFile", "checkOwnPlace", "checkOwnTarget", "makeOwnFolder", "openOwnLog", "removeOwnFolder", "writeOwnFile"]);
   assert.deepEqual(opened, ["target, flags | NOFOLLOW, mode"], "own-files.mjs opens files only without following a link");
 
-  // The stand-in save dialog answers only with the path the command passed, checked by dialogSaveTarget;
+  // The stand-in save dialog answers only with the path the command passed, checked by dialogSaveTarget when
+  // it is set and again when it answers (a refused answer cancels, with no path);
   // deleting is removeOwnFolder, called only by removeProfile after it checks the ownership note.
   const properties = {};
   const removed = [];
@@ -939,7 +1176,7 @@ test("every file write goes through own-files.mjs: the skill's scripts take noth
     if (ts.isCallExpression(node) && node.expression.getText(source) === "removeOwnFolder") removed.push(node.arguments.map((argument) => argument.getText(source)).join(", "));
   });
   assert.deepEqual(properties.save, ["dialogSaveTarget(paths, options.save)", "dialog.showSaveDialog"]);
-  assert.deepEqual(properties.filePath, ["undefined", "request.save"]);
+  assert.deepEqual(properties.filePath, ["undefined", "undefined", "request.save"]);
   assert.deepEqual(removed, ["paths.profile"]);
 });
 

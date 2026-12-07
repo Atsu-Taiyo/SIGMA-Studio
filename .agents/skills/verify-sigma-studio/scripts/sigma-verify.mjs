@@ -63,6 +63,8 @@ Locator options (pick one): --role <role> --name <name|/regex/> | --testid <id> 
 Outputs (--out, --render, evidence:<name>) are names inside the evidence folder; names that leave it are refused.
 pdf --file reads a path, or a name in the evidence folder.
 A profile is used, replaced (--fresh) or deleted only when its ownership note names this run and the run's token.
+Every start (launch, restart, the browser version's next dev) first checks the profile, the downloads folder and next dev's files.
+dialog --save checks the names the app may write when it is set and again when the picker answers; a refused answer cancels.
 Evidence: tmp/verify/<run>/evidence/.`;
 
 // ---------- argument parsing ----------
@@ -168,14 +170,26 @@ function removeProfile(paths, token) {
 // Chromium's lock links in a profile (the app's and the browser version's); they name a host and process,
 // not a file, and Chromium never writes through them.
 const CHROMIUM_LINKS = new Set(["SingletonLock", "SingletonSocket", "SingletonCookie", "RunningChromeVersion"]);
+// Codex, the app's AI agent (its CODEX_HOME is data/codex-agent-home), links its own program under these names
+// in tmp/arg0*/codex-arg0*/ at each start, to run itself as them; it runs them and writes nothing through them.
+const CODEX_ALIASES = new Set(["apply_patch", "applypatch", "codex-linux-sandbox"]);
+
+/** The links a profile may hold: Chromium's lock links, and Codex's links to itself in its own folder. */
+function profileMayLink(profile, link) {
+  const parts = path.relative(profile, link).split(path.sep);
+  if (CHROMIUM_LINKS.has(parts.at(-1))) return true;
+  return parts.length === 6 && parts[0] === "data" && parts[1] === "codex-agent-home" && parts[2] === "tmp"
+    && /^arg0(-[a-z0-9]+)?$/.test(parts[3]) && parts[4].startsWith("codex-arg0") && CODEX_ALIASES.has(parts[5]);
+}
 
 /**
  * A folder the app writes into again (a profile used again, the downloads folder) must hold only what the
- * app made there, or the app would write through it: no link to somewhere else (other than `allowed`
- * names, Chromium's lock links in a profile), and no file that also has a name outside the folder (a hard
- * link; the app links files inside its own data, which is fine). Returns the first such entry, or null.
+ * app made there, or the app would write through it: no link to somewhere else (other than those `allowed`
+ * says the app makes and never writes through; see profileMayLink), and no file that also has a name outside
+ * the folder (a hard link; the app links files inside its own data, which is fine). Returns the first such
+ * entry, or null.
  */
-function foreignLink(root, allowed = new Set()) {
+function foreignLink(root, allowed = () => false) {
   const inside = new Map();
   const linked = [];
   const stack = [root];
@@ -185,7 +199,7 @@ function foreignLink(root, allowed = new Set()) {
       const full = path.join(folder, entry.name);
       const stats = lstatSync(full);
       if (stats.isSymbolicLink()) {
-        if (!allowed.has(entry.name)) return full;
+        if (!allowed(full)) return full;
       } else if (stats.isDirectory()) {
         stack.push(full);
       } else if (stats.nlink > 1) {
@@ -196,6 +210,51 @@ function foreignLink(root, allowed = new Set()) {
     }
   }
   return linked.find(({ key, nlink }) => inside.get(key) < nlink)?.full ?? null;
+}
+
+const notOwnedProfile = (paths) => new Error(`${paths.profile} was not made by sigma-verify for run "${path.basename(paths.root)}" (its ownership note is missing or does not match the run's record), so it is left alone. Use another run name, or move it away yourself.`);
+
+/** Throws when the profile holds a link to somewhere else or a file that also has a name outside it. */
+function checkProfileContents(paths) {
+  const foreign = foreignLink(paths.profile, (link) => profileMayLink(paths.profile, link));
+  if (foreign) {
+    throw new Error(`${foreign} in the profile is a link to somewhere else or shares its content with a file outside the profile, so the app would write through it. Use --fresh, another run name, or move it away yourself.`);
+  }
+}
+
+// What next dev writes in this checkout when the browser version starts it (distDir is .next without
+// SIGMA_STUDIO_DEV_SESSION): next-env.d.ts on every start, tsconfig.json when it adds settings, and .next.
+const NEXT_DEV_FILES = [NEXT_ENV, path.join(APP, "tsconfig.json")];
+const NEXT_DEV_FOLDER = path.join(APP, ".next");
+
+/**
+ * Every start of the app or of the dev server goes through this, right before it (launch, restart, the
+ * browser version's next dev; the source check in verify-sigma-studio.test.mjs fails a start that does not).
+ * The profile must be this run's own and hold nothing that leads outside it; the downloads folder the app
+ * writes into must hold no link; the files next dev writes in this checkout must be plain files with no other
+ * name, and .next a real folder.
+ */
+function checkBeforeStart(paths, { surface, devUrl, profileToken }) {
+  if (!ownsProfile(paths, profileToken)) throw notOwnedProfile(paths);
+  checkProfileContents(paths);
+  if (surface === "desktop") {
+    const downloads = path.join(paths.evidence, "downloads");
+    makeOwnFolder(downloads);
+    const foreignDownload = foreignLink(downloads);
+    if (foreignDownload) throw new Error(`${foreignDownload} is a link or shares its content with a file elsewhere, and the app saves downloads next to it. Move it away yourself.`);
+  }
+  if (surface === "web" && !devUrl) {
+    for (const file of NEXT_DEV_FILES) {
+      if (!lexists(file)) continue;
+      const stats = lstatSync(file);
+      if (!stats.isFile() || stats.nlink !== 1) {
+        throw new Error(`${file} is ${stats.isFile() ? "a hard link (it has another name)" : "a link or not a plain file"}, and next dev would write through it. Put the plain file back yourself (git checkout -- ${path.relative(REPO, file)}), or use --dev-url.`);
+      }
+    }
+    if (lexists(NEXT_DEV_FOLDER) && !lstatSync(NEXT_DEV_FOLDER).isDirectory()) {
+      throw new Error(`${NEXT_DEV_FOLDER} is a link or not a folder, and next dev would write through it. Move it away yourself, or use --dev-url.`);
+    }
+  }
 }
 
 // Every process a run starts (the driver, the app, the browser version's dev server) carries this
@@ -239,6 +298,8 @@ function fileDigest(file) {
  */
 function nextEnvReport(state) {
   if (!state || state.surface !== "web" || state.devUrl) return "untouched";
+  // A launch that failed before next dev started (checkBeforeStart refused it, say) left the file alone.
+  if (state.status === "failed" && !state.webServerPid) return "untouched (next dev did not start)";
   if (state.nextEnvBefore === undefined) return "not checked (recorded by an earlier version); left as is";
   if (fileDigest(NEXT_ENV) === state.nextEnvBefore) return "unchanged";
   return "changed since launch and left as is (next dev rewrites it): check git diff -- apps/desktop/next-env.d.ts and put back only next dev's lines yourself";
@@ -345,14 +406,10 @@ async function launch(paths, options) {
   // A profile already there is used (or, with --fresh, deleted) only when it is this run's own: its
   // ownership note names this run and the token in the run's record. Otherwise stop before writing anything.
   const profileThere = lexists(paths.profile);
-  if (profileThere && !ownsProfile(paths, existing?.profileToken)) {
-    throw new Error(`${paths.profile} was not made by sigma-verify for run "${run}" (its ownership note is missing or does not match the run's record), so it is left alone. Use another run name, or move it away yourself.`);
-  }
-  // A profile used again (not --fresh, which deletes it without following links) must not lead outside.
-  const foreign = profileThere && !options.fresh ? foreignLink(paths.profile, CHROMIUM_LINKS) : null;
-  if (foreign) {
-    throw new Error(`${foreign} in the profile is a link to somewhere else or shares its content with a file outside the profile, so the app would write through it. Use --fresh, another run name, or move it away yourself.`);
-  }
+  if (profileThere && !ownsProfile(paths, existing?.profileToken)) throw notOwnedProfile(paths);
+  // A profile used again (not --fresh, which deletes it without following links) must not lead outside. The
+  // driver checks again right before the app starts (checkBeforeStart); this only answers before it is spawned.
+  if (profileThere && !options.fresh) checkProfileContents(paths);
   const surface = options.surface ?? "desktop";
   if (!["desktop", "web"].includes(surface)) throw new Error("--surface must be desktop or web");
   if (surface === "desktop" && !options["dev-url"]) {
@@ -771,6 +828,7 @@ async function runDriver(run, config) {
   }
 
   async function startDesktop(open) {
+    checkBeforeStart(paths, config);
     const seed = path.join(paths.profile, "data/settings.json");
     if (!lexists(seed)) {
       // The same file the app writes on first run; it pins the UI language so names in the map match.
@@ -790,11 +848,8 @@ async function runDriver(run, config) {
     });
     if (config.devUrl) env.SIGMA_STUDIO_DEV_SERVER_URL = config.devUrl;
     // What the app puts in Downloads (exported images and videos, the in-app browser's files) lands in the
-    // run's evidence/downloads instead of the person's Downloads folder.
+    // run's evidence/downloads instead of the person's Downloads folder (checkBeforeStart made and checked it).
     const downloads = path.join(paths.evidence, "downloads");
-    makeOwnFolder(downloads);
-    const foreignDownload = foreignLink(downloads);
-    if (foreignDownload) throw new Error(`${foreignDownload} is a link or shares its content with a file elsewhere, and the app saves downloads next to it. Move it away yourself.`);
     app = await playwright._electron.launch({ args: [APP, ...open], cwd: APP, env });
     const child = app.process();
     const mainLog = path.join(paths.logs, "main-process.log");
@@ -815,6 +870,7 @@ async function runDriver(run, config) {
   }
 
   async function startWeb() {
+    checkBeforeStart(paths, config);
     if (config.devUrl) baseUrl = config.devUrl;
     else {
       nextEnvBefore = fileDigest(NEXT_ENV);
@@ -944,9 +1000,15 @@ async function runDriver(run, config) {
       }
       return "pass";
     },
+    // The stand-in save dialog asks this right when it answers (not only when it is set): every name the
+    // app may write for the answer is checked again, as dialog --save did.
+    async checkSaveAnswer({ answer }) {
+      return dialogSaveTarget(paths, answer);
+    },
     async dialog({ save, open, cancel, reset, calls, focusReturn }) {
       if (!app) throw new Error("dialog only applies to the desktop surface");
       if (calls) return app.evaluate(() => globalThis.__sigmaVerifyDialogCalls ?? []);
+      const check = { url: `http://127.0.0.1:${server.address().port}/checkSaveAnswer`, token };
       return app.evaluate(({ dialog, BrowserWindow }, request) => {
         const store = globalThis;
         store.__sigmaVerifyDialogCalls ??= [];
@@ -966,12 +1028,32 @@ async function runDriver(run, config) {
             await owner.webContents.executeJavaScript('window.dispatchEvent(new Event("blur")); window.dispatchEvent(new Event("focus")); 0');
           }
           if (request.cancel) return kind === "save" ? { canceled: true, filePath: undefined } : { canceled: true, filePaths: [] };
-          return kind === "save" ? { canceled: false, filePath: request.save } : { canceled: false, filePaths: request.open };
+          if (kind === "save") {
+            // Checked again now: a file may have appeared at one of the names since dialog --save was set.
+            // A refused answer (or no answer from the driver) cancels, so the app writes nothing.
+            let refused = null;
+            try {
+              const response = await fetch(request.check.url, {
+                method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${request.check.token}` },
+                body: JSON.stringify({ answer: request.save }),
+              });
+              const body = await response.json();
+              if (!response.ok || body.error) refused = body.error ?? `HTTP ${response.status}`;
+            } catch (error) {
+              refused = `the check could not be asked: ${error.message}`;
+            }
+            if (refused) {
+              store.__sigmaVerifyDialogCalls.at(-1).refused = refused;
+              return { canceled: true, filePath: undefined };
+            }
+            return { canceled: false, filePath: request.save };
+          }
+          return { canceled: false, filePaths: request.open };
         };
         if (request.save || request.cancel) dialog.showSaveDialog = answer("save");
         if (request.open || request.cancel) dialog.showOpenDialog = answer("open");
         return request.cancel ? "pickers will cancel" : `pickers answer ${request.save ?? request.open.join(", ")}`;
-      }, { save, open, cancel, reset, focusReturn });
+      }, { save, open, cancel, reset, focusReturn, check });
     },
     async eval({ js }) {
       return page.evaluate(`(async () => (${js}))()`);
@@ -992,13 +1074,21 @@ async function runDriver(run, config) {
     },
     async restart({ open }) {
       if (!app) throw new Error("restart only applies to the desktop surface");
+      // Refused while the app still runs, so a refused restart leaves it running. startDesktop checks again.
+      checkBeforeStart(paths, config);
       restarting = true;
       try {
         await app.close();
       } finally {
         restarting = false;
       }
-      const appPid = await startDesktop(open ?? []);
+      let appPid;
+      try {
+        appPid = await startDesktop(open ?? []);
+      } catch (error) {
+        writeState(paths, { ...stateNow(), status: "failed", error: error.message });
+        throw error;
+      }
       const state = { ...stateNow(), appPid, appStarted: processStarted(appPid), url: page.url(), restartedAt: new Date().toISOString() };
       writeState(paths, state);
       return { appPid, url: state.url };
