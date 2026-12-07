@@ -27,9 +27,10 @@ if (!process.versions.electron) {
     }
     return exported;
   };
-  // A test worker has it now. Take it out of NODE_OPTIONS there, so what a test starts itself (a second
-  // app instance, a script) gets the environment it gets without the delay.
-  if (process.env.TEST_WORKER_INDEX !== undefined) {
+  // A test worker (Playwright forks it from workerProcessEntry.js) starts no more Playwright processes.
+  // Take the delay out of NODE_OPTIONS there, so what a test starts itself (a second app instance, a
+  // script) gets the environment it gets without the delay.
+  if (/[\\/]workerProcessEntry\.js$/.test(process.argv[1] ?? "")) {
     const rest = (process.env.NODE_OPTIONS ?? "").replace(/--require[= ]+\S*add-to-launch\.cjs/, "").trim();
     if (rest) process.env.NODE_OPTIONS = rest;
     else delete process.env.NODE_OPTIONS;
