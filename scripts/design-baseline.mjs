@@ -8,7 +8,7 @@
 // また記録は件数だけなので、古い違反を1件直して別の違反を1件足しても lint は通る。check は変えたファイルの違反を
 // 記録を当てる前の診断で1件ずつ base と比べ、足した違反と書き換えた違反も止める。
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -253,11 +253,17 @@ function readAtRef(ref, file, cwd = root) {
   }
 }
 
-/** base の時点で定義されていた規則の名前。プラグインが無ければ空 (この変更で検査ごと足した)。 */
-async function rulesAtRef(ref) {
+/**
+ * base の時点で定義されていた規則の名前。プラグインが無ければ空 (この変更で検査ごと足した)。
+ * base のプラグインは apps/desktop の node_modules の下に書き出して読む。プラグインが import するパッケージ
+ * (@eslint/plugin-kit など) を、apps/desktop のプラグインと同じように見つけられる場所でないと読めない。
+ */
+export async function rulesAtRef(ref) {
   const source = readAtRef(ref, PLUGIN);
   if (!source) return new Set();
-  const directory = mkdtempSync(path.join(os.tmpdir(), "sigma-design-plugin-"));
+  const cache = path.join(root, DESKTOP, "node_modules", ".cache");
+  mkdirSync(cache, { recursive: true });
+  const directory = mkdtempSync(path.join(cache, "design-baseline-plugin-"));
   try {
     const file = path.join(directory, "design-system.mjs");
     writeFileSync(file, source);

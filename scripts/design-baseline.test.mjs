@@ -15,6 +15,7 @@ import {
   inventoryMarkdown,
   lineMapping,
   renamesSince,
+  rulesAtRef,
   screenOf,
   SUPPRESSIONS,
 } from "./design-baseline.mjs";
@@ -61,6 +62,13 @@ test("only design-system rules may be bulk suppressed", () => {
     head: { "src/a.tsx": { "react-hooks/exhaustive-deps": entry(1) } },
   });
   assert.deepEqual(foreign, ["src/a.tsx: react-hooks/exhaustive-deps"]);
+});
+
+// base のプラグインが import するパッケージ (@eslint/plugin-kit) を見つけられないと、base より後の PR の CI がすべて落ちる。
+test("the rules defined at a ref are read even when the plugin imports packages", async () => {
+  const rules = await rulesAtRef("HEAD");
+  assert.ok(rules.has("design-system/explained-exception"));
+  assert.ok(rules.has("design-system/color-token"));
 });
 
 test("files group into the screens people see", () => {
