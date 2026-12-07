@@ -22,6 +22,9 @@ test("empty whiteboard region comments survive real Electron storage and restart
     app = await launch();
     let page = await app.firstWindow();
     await page.waitForLoadState("domcontentloaded");
+    // Let the app finish opening its first material before writing the open tabs, or its own save can land last.
+    await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
+    await expect(page.locator(".page-flow .ProseMirror").first()).toBeVisible({ timeout: 60_000 });
     await page.evaluate(() => {
       localStorage.setItem("sigma-studio:ui-locale", "ja");
       localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true }));
