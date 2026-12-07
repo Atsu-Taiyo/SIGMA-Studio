@@ -151,7 +151,7 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 60
     env:
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
@@ -177,6 +177,7 @@ jobs:
           tests/electron/pdf-export-failure-notice.spec.ts
           tests/electron/shared-stop-keeps-material.spec.ts
           tests/electron/problem-library-insert.spec.ts
+          --repeat-each=3
       - name: Specs that ran nowhere and fell behind the app (kept running here so they do not again)
         if: ${{ !cancelled() }}
         run: >-
@@ -185,6 +186,7 @@ jobs:
           tests/electron/tikz.spec.ts
           tests/electron/whiteboard-region.spec.ts
           tests/electron/workspace-search-links.spec.ts
+          --repeat-each=3
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
