@@ -17,7 +17,7 @@
       "count": 18
     },
     "design-system/font-size-scale": {
-      "count": 2
+      "count": 3
     },
     "design-system/radius-token": {
       "count": 7
@@ -37,10 +37,10 @@
       "count": 10
     },
     "design-system/radius-token": {
-      "count": 63
+      "count": 68
     },
     "design-system/shadow-token": {
-      "count": 14
+      "count": 15
     },
     "design-system/spacing-token": {
       "count": 153
@@ -54,16 +54,16 @@
       "count": 62
     },
     "design-system/font-size-scale": {
-      "count": 4
+      "count": 5
     },
     "design-system/radius-token": {
-      "count": 43
+      "count": 48
     },
     "design-system/shadow-token": {
       "count": 23
     },
     "design-system/spacing-token": {
-      "count": 71
+      "count": 77
     },
     "design-system/z-index-token": {
       "count": 11
@@ -97,7 +97,7 @@
       "count": 16
     },
     "design-system/radius-token": {
-      "count": 46
+      "count": 47
     },
     "design-system/shadow-token": {
       "count": 19
@@ -114,7 +114,7 @@
       "count": 162
     },
     "design-system/font-size-scale": {
-      "count": 5
+      "count": 8
     },
     "design-system/radius-token": {
       "count": 69
@@ -123,7 +123,7 @@
       "count": 30
     },
     "design-system/spacing-token": {
-      "count": 83
+      "count": 85
     },
     "design-system/z-index-token": {
       "count": 19
@@ -183,7 +183,7 @@
       "count": 143
     },
     "design-system/z-index-token": {
-      "count": 8
+      "count": 10
     }
   },
   "src/components/branding/SigmaMark.module.css": {
@@ -219,6 +219,9 @@
   "src/components/editor/BoxSettingsPreview.module.css": {
     "design-system/color-token": {
       "count": 2
+    },
+    "design-system/font-size-scale": {
+      "count": 1
     },
     "design-system/spacing-token": {
       "count": 1
@@ -391,6 +394,9 @@
     }
   },
   "src/components/editor/ProblemSettingsDialog.module.css": {
+    "design-system/font-size-scale": {
+      "count": 1
+    },
     "design-system/radius-token": {
       "count": 1
     },
@@ -745,6 +751,11 @@
   },
   "src/components/workspace/WorkspaceSidebar.tsx": {
     "design-system/use-icon-button": {
+      "count": 1
+    }
+  },
+  "src/features/ai-edit/view/AiProposalContentView.module.css": {
+    "design-system/font-size-scale": {
       "count": 1
     }
   },

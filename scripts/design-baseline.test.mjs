@@ -7,14 +7,18 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  addedExceptionsMarkdown,
   changesSince,
   compareBaselines,
   desktopESLint,
+  desktopExceptions,
   desktopLint,
+  findAddedExceptions,
   findAddedViolations,
   inventoryMarkdown,
   lineMapping,
   renamesSince,
+  reportAddedExceptions,
   rulesAtRef,
   screenOf,
   SUPPRESSIONS,
@@ -161,6 +165,74 @@ test("replacing one raw icon button and adding another in TSX fails", async () =
   // 書き換えていない素のボタンは、そのままなら通る。
   const untouched = component([raw("X"), "      <p>本文を書き換えた</p>"].join("\n"));
   assert.deepEqual(await addedIn([{ file: TSX_FILE, baseText, headText: untouched }]), []);
+});
+
+// ---------------------------------------------------------------------------
+// Exceptions added in the change
+// ---------------------------------------------------------------------------
+
+const listExceptions = await desktopExceptions();
+const exceptionsIn = (changes) => findAddedExceptions({ changes, listExceptions });
+const cssException = (reason) => `/* eslint-disable-next-line design-system/color-token -- ${reason} */`;
+
+test("exceptions added or rewritten in the change are listed with file, line, rule and reason", async () => {
+  const baseText = [".swatch {", `  ${cssException("見本の色そのものを見せる")}`, "  color: #ff0000;", "}", ""].join("\n");
+  const headText = [
+    ".swatch {",
+    `  ${cssException("見本の色そのものを見せる")}`,
+    "  color: #ff0000;",
+    "}",
+    ".hue {",
+    `  ${cssException("後ほど対応します (#123)")}`,
+    "  background: #00ff00;",
+    "  /* eslint-disable-next-line css/no-important -- design-system の規則ではない */",
+    "  color: red !important;",
+    "}",
+    "",
+  ].join("\n");
+  assert.deepEqual(await exceptionsIn([{ file: CSS_FILE, baseText, headText }]), [
+    { file: CSS_FILE, line: 6, rules: [COLOR], reason: "後ほど対応します (#123)" },
+  ]);
+  // 理由だけを書き換えた例外も、新しい例外として出す。
+  const rewritten = baseText.replace("見本の色そのものを見せる", "need to fix eventually (#123)");
+  assert.deepEqual(await exceptionsIn([{ file: CSS_FILE, baseText, headText: rewritten }]), [
+    { file: CSS_FILE, line: 2, rules: [COLOR], reason: "need to fix eventually (#123)" },
+  ]);
+  // 前からある例外は、周りの行が変わっても出さない。
+  assert.deepEqual(await exceptionsIn([{ file: CSS_FILE, baseText, headText: `/* 見出し */\n${baseText}` }]), []);
+});
+
+test("exceptions in a new TSX file are listed", async () => {
+  const headText = [
+    'import { X } from "lucide-react";',
+    "export function Chip() {",
+    "  return (",
+    "    // eslint-disable-next-line design-system/use-icon-button -- 文中のチップに入る12pxの×",
+    '    <button type="button" aria-label="remove"><X size={12} /></button>',
+    "  );",
+    "}",
+    "",
+  ].join("\n");
+  assert.deepEqual(await exceptionsIn([{ file: TSX_FILE, headText }]), [
+    { file: TSX_FILE, line: 4, rules: [ICON_BUTTON], reason: "文中のチップに入る12pxの×" },
+  ]);
+});
+
+test("the added exceptions go to the log and the job summary without failing", () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), "sigma-design-summary-"));
+  try {
+    const summaryPath = path.join(directory, "summary.md");
+    const lines = [];
+    const exceptions = [{ file: CSS_FILE, line: 6, rules: [COLOR], reason: "色相の帯 | 見本の色" }];
+    reportAddedExceptions(exceptions, "origin/main", { log: (line) => lines.push(line), summaryPath });
+    assert.match(lines.join("\n"), /apps\/desktop\/src\/app\/styles\/design-baseline-fixture\.css:6 {2}design-system\/color-token {2}-- 色相の帯 \| 見本の色/);
+    const summary = readFileSync(summaryPath, "utf8");
+    assert.match(summary, /\| ファイル \| 行 \| 規則 \| 理由 \|/);
+    assert.ok(summary.includes(`| apps/desktop/${CSS_FILE} | 6 | ${COLOR} | 色相の帯 \\| 見本の色 |`), summary);
+    assert.match(addedExceptionsMarkdown([], "origin/main"), /足した例外はありません/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 // ---------------------------------------------------------------------------

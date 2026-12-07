@@ -63,7 +63,7 @@ describe("editor clipboard", () => {
     expect(payload).toEqual(original);
   });
 
-  it("copies and remaps a derived 3D preview asset without changing its canonical spec", () => {
+  it("copies and remaps a derived 3D preview asset, and gives the figure's parts ids of their own", () => {
     const preview: OverlayAsset = {
       id: "preview_source",
       type: "image",
@@ -99,7 +99,19 @@ describe("editor clipboard", () => {
     const pastedShape = pasted.shapes[0];
     expect(pastedShape.type).toBe("graph3dShape");
     if (pastedShape.type !== "graph3dShape") return;
-    expect(pastedShape.props.spec).toEqual(spec);
+    // Everything but the ids is the copied figure: two devices pasting one copy into a shared
+    // material must not write the same part twice (MISS R32).
+    const withoutIds = (value: unknown) => JSON.parse(JSON.stringify(value, (key, child) => (/(^id|Ids?)$/.test(key) ? undefined : child)));
+    expect(withoutIds(pastedShape.props.spec)).toEqual(withoutIds(spec));
+    const sourceIds = [...spec.parameters, ...spec.objects, ...spec.cuts, ...spec.regions, ...spec.annotations].map(({ id }) => id);
+    const pastedSpec = pastedShape.props.spec;
+    const pastedIds = [...pastedSpec.parameters, ...pastedSpec.objects, ...pastedSpec.cuts, ...pastedSpec.regions, ...pastedSpec.annotations].map(({ id }) => id);
+    expect(pastedIds).toHaveLength(sourceIds.length);
+    for (const id of pastedIds) expect(sourceIds).not.toContain(id);
+    const objectIds = pastedSpec.objects.map(({ id }) => id);
+    const intersections = pastedSpec.regions.flatMap((region) => region.kind === "objectIntersection" ? [region] : []);
+    expect(intersections.length).toBeGreaterThan(0);
+    for (const region of intersections) for (const id of region.objectIds) expect(objectIds).toContain(id);
     expect(pastedShape.props.previewAssetId).not.toBe(preview.id);
     expect(pasted.assets[pastedShape.props.previewAssetId ?? ""]?.props.src).toBe(preview.props.src);
   });
