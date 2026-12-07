@@ -464,7 +464,7 @@ export function PageSettingsDialog({
               <Button tone="secondary" onClick={() => setShowWhiteboardConfirm(false)}>
                 {tCommon("actions.cancel")}
               </Button>
-              <Button tone="danger" onClick={confirmWhiteboardSwitch}>
+              <Button tone="danger-solid" onClick={confirmWhiteboardSwitch}>
                 {t("page.whiteboardConfirmAction")}
               </Button>
             </Inline>

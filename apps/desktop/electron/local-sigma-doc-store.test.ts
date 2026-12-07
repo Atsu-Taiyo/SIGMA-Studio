@@ -211,6 +211,29 @@ describe("LocalSigmaDocStore", () => {
     await expect(fs.stat(path.join(userDataDir, "data", files[0]?.documentPath ?? ""))).resolves.toBeTruthy();
   });
 
+  it("opens a new blank material at startup when every material was deleted, and only at startup", async () => {
+    const first = await store.initializeWorkspace({ initialDocument: sampleDocument });
+    const [only] = await store.listFiles();
+    expect(await store.deleteFile(first.activeFileId, { expectedRevision: only!.revision })).toMatchObject({ ok: true });
+    // The workspace screen may stay empty: reads after the delete do not bring a material back.
+    expect(await store.listFiles()).toEqual([]);
+
+    const reopened = await store.initializeWorkspace({ initialDocument: createBlankDocument() });
+    const files = await store.listFiles();
+    expect(files).toHaveLength(1);
+    expect(reopened).toMatchObject({ activeFileId: files[0]!.fileId, openFileIds: [files[0]!.fileId] });
+    expect(reopened.activeFileId).not.toBe(first.activeFileId);
+    const opened = await store.loadDocumentWithRecovery(reopened.activeFileId);
+    expect(opened).toMatchObject({ ok: true, revision: 1 });
+    expect(opened.ok && opened.document.content).toHaveLength(1);
+    const workspace = JSON.parse(await fs.readFile(path.join(userDataDir, "data", "workspace.json"), "utf8"));
+    expect(workspace).toMatchObject({ activeFileId: reopened.activeFileId, openFileIds: [reopened.activeFileId] });
+
+    // A second start with that material still there opens it instead of adding another.
+    expect((await store.initializeWorkspace({ initialDocument: createBlankDocument() })).activeFileId).toBe(reopened.activeFileId);
+    expect(await store.listFiles()).toHaveLength(1);
+  });
+
   it("returns a local-only workspace overview", async () => {
     await store.initializeWorkspace({ initialDocument: sampleDocument });
     const result = await store.getWorkspaceOverview();

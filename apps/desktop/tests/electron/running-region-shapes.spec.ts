@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type Locator, type Page } from "@playwright/test";
 import { createBlankDocument } from "@/lib/blank-document";
 import { getPageMetrics, mmToPx, type OverlayGeoShape } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const devUrl = process.env.SIGMA_STUDIO_E2E_BASE_URL;
@@ -41,7 +42,7 @@ test("running drawings overflow the band, show a live Ctrl marquee, and stay fix
     layout.marginsMm.top = layout.marginsMm.bottom = 25;
     const created = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), document);
     const fileId = created.file.fileId;
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".page-flow .ProseMirror").first()).toBeVisible();
     await page.locator(".startup-splash").waitFor({ state: "hidden" });
 

@@ -6,6 +6,7 @@ import { grabShapeFromBody } from "../e2e/body-overlay-entry";
 import { ensurePageLayout } from "@/features/document";
 import type { SigmaDocument } from "@/features/document";
 import { createBoxBlock } from "@/lib/box-blocks";
+import { openMaterial } from "./open-material";
 
 const ROOT = path.resolve(__dirname, "../..");
 let app: ElectronApplication;
@@ -47,7 +48,7 @@ test.beforeEach(async () => {
     await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
     return created.file.fileId;
   }, fixture());
-  await page.reload();
+  await openMaterial(page, fileId);
   await expect(page.locator(".startup-splash")).toBeHidden();
   await expect(page.locator('.page-flow [data-sigma-doc-id="first"]').first()).toBeVisible();
 });
@@ -287,7 +288,7 @@ test("a box keeps its declared body font and size after typing elsewhere", async
     await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
     return created.file.fileId;
   }, document);
-  await page.reload();
+  await openMaterial(page, fileId);
   const first = page.locator('.page-flow [data-sigma-doc-id="first"]').first();
   await first.click();
   await page.locator('button[aria-label^="フォント:"]').first().click();
@@ -425,7 +426,7 @@ test("undo restores visible overlay text while the editor stays focused, and per
     await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
     return created.file.fileId;
   }, source);
-  await page.reload(); await expect(page.locator(".startup-splash")).toBeHidden();
+  await openMaterial(page, fileId); await expect(page.locator(".startup-splash")).toBeHidden();
   const shape = page.locator('.overlay-shape-text[data-overlay-shape-id="undo_shape"]');
   await grabShapeFromBody(page, shape);
   await shape.dblclick();

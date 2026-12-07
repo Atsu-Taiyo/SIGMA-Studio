@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { SigmaDocument } from "@/types/sigma-doc";
 import { sampleDocument } from "@/lib/sample-document";
+import { openMaterial } from "./open-material";
 
 /** 線ツールで1本引き、選択が確定するまで待つ。 */
 async function drawLine(page: Page, index: number): Promise<string> {
@@ -55,7 +56,7 @@ test("consecutive arrow styles survive saving and restarting Electron", async ()
       await window.desktopAPI!.settings!.setUiLocale!("ja");
       return window.desktopAPI!.storage.createFileFromDocument({ document: source });
     }, { ...sampleDocument, pageLayout: { ...sampleDocument.pageLayout, overlay: { overlaySnapshot: { version: 1, shapes: [], assets: {} } } } } as SigmaDocument);
-    await page.reload();
+    await openMaterial(page, created.file.fileId);
     await expect(page.locator(".text-flow-editor").first()).toBeVisible();
     await expect(page.locator(".startup-splash")).toBeHidden();
     await page.setViewportSize({ width: 1400, height: 900 });

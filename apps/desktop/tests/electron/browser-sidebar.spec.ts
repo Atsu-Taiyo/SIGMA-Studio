@@ -5,6 +5,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
 import type { DownloadItem, WebPreferences } from "electron";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 
@@ -45,14 +46,15 @@ test("large site icons stay inside the address bar and remote pages stay isolate
       content: [{ type: "paragraph", id: "body", children: [{ type: "text", text: "サイドバー確認" }] }],
       outputProfiles: { student: {}, teacher: {}, answerBook: {} },
     };
-    await page.evaluate(async document => {
+    const fileId = await page.evaluate(async document => {
       localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true }));
       await window.desktopAPI!.settings!.setUiLocale!("ja");
       const storage = window.desktopAPI!.storage;
       const { file } = await storage.createFileFromDocument({ document });
       await storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
+      return file.fileId;
     }, document);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden();
     await page.getByRole("button", { name: "サイドバーを開く", exact: true }).click();
     const dock = page.locator("[data-right-dock]");

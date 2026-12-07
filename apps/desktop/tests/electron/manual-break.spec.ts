@@ -5,6 +5,7 @@ import { _electron as electron, expect, test, type Page } from "@playwright/test
 
 import type { SigmaDocument } from "@/features/document";
 import { normalizePageLayout } from "@/lib/page-layout";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 
@@ -70,7 +71,7 @@ test("a page break typed inside a quote is saved, survives reopening, and Backsp
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, source);
-    await page.reload({ waitUntil: "domcontentloaded" });
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden();
     await expect(page.locator('.page-flow [data-sigma-doc-id="q2"]').first()).toBeVisible();
 
@@ -126,7 +127,7 @@ async function launchWithDocument(source: SigmaDocument) {
     await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
     return created.file.fileId;
   }, source);
-  await page.reload({ waitUntil: "domcontentloaded" });
+  await openMaterial(page, fileId);
   await expect(page.locator(".startup-splash")).toBeHidden();
   const close = async () => {
     await app.close();

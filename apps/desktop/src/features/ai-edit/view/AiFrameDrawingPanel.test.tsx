@@ -286,13 +286,14 @@ describe("AiFrameDrawingPanel", () => {
     // ボタンに出すのはモデルの短い名前だけ。どの AI かはロゴと、ボタンの説明 (読み上げ) が持つ。
     expect(modelButton.getAttribute("aria-label")).toContain("Claude");
     expect(modelButton.textContent).not.toContain("Claude");
-    act(() => modelButton.click());
+    // メニューは共通の Menu (Radix DropdownMenu)。キーボードでは Enter で開く。
+    act(() => modelButton.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     const menu = document.body.querySelector('[role="menu"]')!;
-    const provider = (name: string) => menu.querySelector<HTMLButtonElement>(`[data-testid="custom-frame-ai-provider-${name}"]`)!;
+    const provider = (name: string) => menu.querySelector<HTMLElement>(`[data-testid="custom-frame-ai-provider-${name}"]`)!;
     expect(provider("claude").getAttribute("aria-checked")).toBe("true");
-    expect(provider("chatgpt").disabled).toBe(true);
+    expect(provider("chatgpt").getAttribute("aria-disabled")).toBe("true");
     expect(provider("chatgpt").textContent).toContain("利用できません");
-    expect(provider("antigravity").disabled).toBe(false);
+    expect(provider("antigravity").hasAttribute("aria-disabled")).toBe(false);
     // The model and effort rows are the chat's own.
     expect(menu.textContent).toContain("モデル");
     expect(menu.textContent).toContain("エフォート");

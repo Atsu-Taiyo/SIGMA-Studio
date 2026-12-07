@@ -6,6 +6,7 @@ import { _electron as electron, expect, test, type Locator } from "@playwright/t
 import { sampleDocument } from "@/lib/sample-document";
 import { EXAMPLE_TEX_PREAMBLE } from "@/lib/tex-environment-examples";
 import { ensurePageLayout } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const formulas = [
@@ -46,7 +47,7 @@ for (const fontSize of [12, 24]) {
         await storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
         return created.file.fileId;
       }, source);
-      await page.reload({ waitUntil: "domcontentloaded" });
+      await openMaterial(page, fileId);
       await expect(page.locator(".startup-splash")).toBeHidden();
       await expect(page.locator('[data-sigma-doc-id="p_control"]').first()).toBeVisible();
       await page.evaluate(() => document.fonts.ready);

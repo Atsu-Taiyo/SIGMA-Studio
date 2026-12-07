@@ -206,7 +206,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                     {t("collaboration.cancel")}
                   </Button>
                   <Button
-                    tone="danger"
+                    tone="danger-solid"
                     disabled={busy}
                     onClick={() =>
                       void run(async () => {
@@ -232,7 +232,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                     {t("collaboration.cancel")}
                   </Button>
                   <Button
-                    tone="danger"
+                    tone="danger-solid"
                     disabled={busy}
                     onClick={() =>
                       void run(async () => {
