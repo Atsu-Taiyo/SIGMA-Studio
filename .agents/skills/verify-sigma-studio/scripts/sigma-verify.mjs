@@ -7,15 +7,14 @@
 // that driver over 127.0.0.1 with a per-run token, so an agent can look, decide and act step by step.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import {
-  appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync,
-  writeFileSync,
-} from "node:fs";
+// Read-only: every write, append, new folder and deletion goes through ./own-files.mjs.
+import { closeSync, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { createServer as createNetServer } from "node:net";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { appendOwnFile, makeOwnFolder, openOwnLog, removeOwnFolder, writeOwnFile } from "./own-files.mjs";
 
 const SCRIPT = fileURLToPath(import.meta.url);
 const REPO = path.resolve(path.dirname(SCRIPT), "../../../..");
@@ -145,12 +144,21 @@ function profileOwner(paths) {
   }
 }
 
+/**
+ * Whether the profile is this run's own: a real folder whose ownership note names this run and the token
+ * that the run's record keeps. Both must match; a note alone (or a record alone) is not enough.
+ */
+function ownsProfile(paths, token) {
+  const owner = profileOwner(paths);
+  return Boolean(token) && owner?.run === path.basename(paths.root) && owner.token === token;
+}
+
 /** Creates tmp/verify/<run>/profile with its ownership note. Fails if anything is already there. */
 function createProfile(paths) {
-  mkdirSync(paths.root, { recursive: true });
-  mkdirSync(paths.profile);
+  makeOwnFolder(paths.root);
+  makeOwnFolder(paths.profile, { exclusive: true });
   const token = randomBytes(16).toString("hex");
-  writeFileSync(path.join(paths.profile, OWNER_NOTE), JSON.stringify({ run: path.basename(paths.root), token, createdAt: new Date().toISOString() }), { flag: "wx" });
+  writeOwnFile(path.join(paths.profile, OWNER_NOTE), JSON.stringify({ run: path.basename(paths.root), token, createdAt: new Date().toISOString() }), { exclusive: true });
   return token;
 }
 
@@ -163,19 +171,42 @@ function removeProfile(paths, token) {
   if (path.dirname(paths.profile) !== paths.root || path.dirname(paths.root) !== RUNS) throw new Error(`Refusing to delete ${paths.profile}`);
   assertInsideCheckout(path.relative(REPO, paths.root));
   if (!lexists(paths.profile)) return "absent";
-  const owner = profileOwner(paths);
-  if (!token || owner?.run !== path.basename(paths.root) || owner.token !== token) {
+  if (!ownsProfile(paths, token)) {
     return "kept: not made by this run (its ownership note is missing or does not match the run's record)";
   }
-  rmSync(paths.profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  removeOwnFolder(paths.profile);
   return "removed";
 }
 
-/** The command line of a live process, or null where it cannot be read (Windows, or the process is gone). */
-function commandLine(pid) {
-  if (process.platform === "win32") return null;
-  const result = spawnSync("ps", ["-ww", "-o", "command=", "-p", String(pid)], { encoding: "utf8" });
-  return result.status === 0 ? result.stdout.trim() : null;
+// Every process a run starts (the driver, the app, the browser version's dev server) carries this
+// variable, set to "<run>:<profile token>": it names this run's launch and no other.
+const OWNER_VARIABLE = "SIGMA_VERIFY_OWNER";
+const ownerMark = (run, token) => `${run}:${token}`;
+
+/** When a live process started, as `ps` prints it, or null where that cannot be read (Windows, gone). */
+function processStarted(pid) {
+  if (!pid || process.platform === "win32") return null;
+  const result = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+  return result.status === 0 && result.stdout.trim() ? result.stdout.trim() : null;
+}
+
+/** Whether a live process was started with OWNER_VARIABLE set to `mark`. False when that cannot be read. */
+function processHasOwner(pid, mark) {
+  const entry = `${OWNER_VARIABLE}=${mark}`;
+  if (process.platform === "linux") {
+    try { return readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes(entry); } catch { return false; }
+  }
+  if (process.platform !== "darwin") return false;
+  const result = spawnSync("ps", ["-wwE", "-o", "command=", "-p", String(pid)], { encoding: "utf8" });
+  return result.status === 0 && ` ${result.stdout.trim()} `.includes(` ${entry} `);
+}
+
+/**
+ * Whether a recorded process is still the one this run started: alive, started at the recorded time (so the
+ * number was not handed to another process), and carrying this launch's owner mark.
+ */
+function isRunProcess(pid, started, mark) {
+  return isAlive(pid) && Boolean(started) && processStarted(pid) === started && processHasOwner(pid, mark);
 }
 
 function fileDigest(file) {
@@ -200,8 +231,7 @@ function readState(paths) {
 }
 
 function writeState(paths, state) {
-  if (lexists(paths.state) && !lstatSync(paths.state).isFile()) throw new Error(`${paths.state} is not a plain file; not writing through it`);
-  writeFileSync(paths.state, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+  writeOwnFile(paths.state, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
 }
 
 function isAlive(pid) {
@@ -218,13 +248,30 @@ function evidencePath(paths, name) {
   }
   assertInsideCheckout(path.relative(REPO, path.dirname(target)));
   if (lexists(target) && !lstatSync(target).isFile()) throw new Error(`${target} is not a plain file; not writing through it`);
-  mkdirSync(path.dirname(target), { recursive: true });
+  makeOwnFolder(path.dirname(target));
+  return target;
+}
+
+/**
+ * Where the stand-in save dialog answers. A path in the evidence folder, however it is written
+ * (`evidence:<name>` or a plain path), passes the same checks as any evidence output. Anywhere else, only a
+ * path where nothing exists yet: the stand-in never asks before the app replaces a file.
+ */
+function dialogSaveTarget(paths, value) {
+  if (!value) return undefined;
+  const target = value.startsWith("evidence:") ? path.resolve(paths.evidence, value.slice("evidence:".length)) : path.resolve(value);
+  const relative = path.relative(paths.evidence, target);
+  if (relative && !relative.startsWith("..") && !path.isAbsolute(relative)) return evidencePath(paths, relative);
+  if (value.startsWith("evidence:")) return evidencePath(paths, value.slice("evidence:".length));
+  if (lexists(target)) {
+    throw new Error(`${target} already exists, and the stand-in picker would replace it without asking. Pick a new path, or an evidence:<name>.`);
+  }
   return target;
 }
 
 function journal(paths, line) {
-  mkdirSync(paths.evidence, { recursive: true });
-  appendFileSync(path.join(paths.evidence, "commands.log"), `${new Date().toISOString()} ${line}\n`);
+  makeOwnFolder(paths.evidence);
+  appendOwnFile(path.join(paths.evidence, "commands.log"), `${new Date().toISOString()} ${line}\n`);
 }
 
 // ---------- CLI side ----------
@@ -262,10 +309,11 @@ async function launch(paths, options) {
   if (existing && isAlive(existing.driverPid)) {
     throw new Error(`Run "${run}" already has a driver (pid ${existing.driverPid}). Use doctor, or stop it first.`);
   }
-  // A profile already there is used (or, with --fresh, deleted) only when this script made it for this run.
-  const owner = lexists(paths.profile) ? profileOwner(paths) : null;
-  if (lexists(paths.profile) && owner?.run !== run) {
-    throw new Error(`${paths.profile} was not made by sigma-verify for run "${run}" (no matching ownership note), so it is left alone. Use another run name, or move it away yourself.`);
+  // A profile already there is used (or, with --fresh, deleted) only when it is this run's own: its
+  // ownership note names this run and the token in the run's record. Otherwise stop before writing anything.
+  const profileThere = lexists(paths.profile);
+  if (profileThere && !ownsProfile(paths, existing?.profileToken)) {
+    throw new Error(`${paths.profile} was not made by sigma-verify for run "${run}" (its ownership note is missing or does not match the run's record), so it is left alone. Use another run name, or move it away yourself.`);
   }
   const surface = options.surface ?? "desktop";
   if (!["desktop", "web"].includes(surface)) throw new Error("--surface must be desktop or web");
@@ -276,28 +324,21 @@ async function launch(paths, options) {
       }
     }
   }
-  let profileToken = owner?.token;
-  if (options.fresh && owner) {
-    removeProfile(paths, owner.token);
-    profileToken = undefined;
+  // The driver's log is opened before anything else is made, so a log that is a link stops the launch here.
+  makeOwnFolder(paths.logs);
+  const log = openOwnLog(paths.driverLog);
+  let profileToken = profileThere ? existing.profileToken : undefined;
+  let driver;
+  try {
+    if (options.fresh && profileToken) {
+      removeProfile(paths, profileToken);
+      profileToken = undefined;
+    }
+    profileToken ??= createProfile(paths);
+    driver = startDriver(paths, options, surface, profileToken, log);
+  } finally {
+    closeSync(log);
   }
-  profileToken ??= createProfile(paths);
-  mkdirSync(paths.logs, { recursive: true });
-  const config = {
-    surface,
-    devUrl: options["dev-url"] ?? null,
-    open: (options.open ?? []).map((file) => path.resolve(file)),
-    locale: options.locale ?? "ja",
-    show: Boolean(options.show),
-    profileToken,
-  };
-  writeState(paths, { status: "starting", run, surface, profileToken, startedAt: new Date().toISOString() });
-  const log = openSync(paths.driverLog, "a");
-  const driver = spawn(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", SCRIPT, "__driver", path.basename(paths.root), JSON.stringify(config)], {
-    cwd: REPO, detached: true, stdio: ["ignore", log, log], env: process.env,
-  });
-  driver.unref();
-  closeSync(log);
   const deadline = Date.now() + READY_TIMEOUT_MS;
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -309,6 +350,25 @@ async function launch(paths, options) {
     }
   }
   throw new Error(`The app was not ready within ${READY_TIMEOUT_MS / 1000}s. See ${paths.driverLog}`);
+}
+
+function startDriver(paths, options, surface, profileToken, log) {
+  const run = path.basename(paths.root);
+  const config = {
+    surface,
+    devUrl: options["dev-url"] ?? null,
+    open: (options.open ?? []).map((file) => path.resolve(file)),
+    locale: options.locale ?? "ja",
+    show: Boolean(options.show),
+    profileToken,
+  };
+  writeState(paths, { status: "starting", run, surface, profileToken, startedAt: new Date().toISOString() });
+  // The driver, and the app and dev server it starts, inherit this launch's owner mark.
+  const driver = spawn(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", SCRIPT, "__driver", run, JSON.stringify(config)], {
+    cwd: REPO, detached: true, stdio: ["ignore", log, log], env: { ...process.env, [OWNER_VARIABLE]: ownerMark(run, profileToken) },
+  });
+  driver.unref();
+  return driver;
 }
 
 function newestMtime(directory) {
@@ -364,26 +424,28 @@ async function stop(paths, options) {
   const state = readState(paths);
   // Without a record this script started nothing here, so there is nothing of its own to stop or delete.
   if (!state) return { stopped: false, reason: `no record of run "${path.basename(paths.root)}"; nothing was deleted` };
-  // The driver is asked first (with the run's token) and closes what it started. Only if a recorded process
-  // is still alive is it sent SIGTERM, and only when its command line shows it is this run's: a recorded
-  // pid may belong to someone else by now. Nothing is signalled after an earlier stop. Never kill by name.
+  // A recorded process is this run's only while it was started at the recorded time (its number was not
+  // handed on) and carries this launch's owner mark. The driver is asked first and closes what it started;
+  // a process still alive after that gets SIGTERM, but only when both match. Nothing is signalled after an
+  // earlier stop, and nothing by name: other SIGMA Studio windows belong to someone else.
   const leftRunning = [];
   if (state.status !== "stopped") {
-    if (isAlive(state.driverPid)) {
+    const mark = ownerMark(state.run, state.profileToken);
+    const ours = (pid, started) => Boolean(state.profileToken) && isRunProcess(pid, started, mark);
+    if (ours(state.driverPid, state.driverStarted)) {
       let asked = false;
       try { await call(paths, "stop", {}); asked = true; } catch (error) { console.error(`Driver did not stop cleanly: ${error.message}`); }
       const deadline = Date.now() + (asked ? 30_000 : 0);
       while (isAlive(state.driverPid) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 200));
     }
-    const port = state.baseUrl && !state.devUrl ? new URL(state.baseUrl).port : null;
     const recorded = [
-      { pid: state.driverPid, mark: `${SCRIPT} __driver ${state.run} ` },
-      { pid: state.appPid, mark: state.surface === "desktop" ? APP : path.join(paths.profile, "browser") },
-      { pid: state.webServerPid, mark: port ? `next dev --hostname 127.0.0.1 --port ${port}` : null, group: true },
+      { pid: state.driverPid, started: state.driverStarted },
+      { pid: state.appPid, started: state.appStarted },
+      { pid: state.webServerPid, started: state.webServerStarted, group: true },
     ];
-    for (const { pid, mark, group } of recorded) {
+    for (const { pid, started, group } of recorded) {
       if (!isAlive(pid)) continue;
-      if (!mark || !commandLine(pid)?.includes(mark)) { leftRunning.push(pid); continue; }
+      if (!ours(pid, started)) { leftRunning.push(pid); continue; }
       try { process.kill(group && process.platform !== "win32" ? -pid : pid, "SIGTERM"); } catch { /* already gone */ }
     }
   }
@@ -503,8 +565,7 @@ async function pdfInfo(file, renderPrefix) {
         context.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvas: null, canvasContext: context, viewport }).promise;
         entry.image = `${renderPrefix}-p${number}.png`;
-        if (lexists(entry.image) && !lstatSync(entry.image).isFile()) throw new Error(`${entry.image} is not a plain file; not writing through it`);
-        writeFileSync(entry.image, canvas.toBuffer("image/png"));
+        writeOwnFile(entry.image, canvas.toBuffer("image/png"));
       }
       pages.push(entry);
       page.cleanup();
@@ -561,7 +622,7 @@ async function main() {
     case "snapshot": {
       const out = options.out ? evidencePath(paths, options.out) : null;
       result = await call(paths, "snapshot", { within: options.within });
-      if (out) writeFileSync(out, `${result}\n`);
+      if (out) writeOwnFile(out, `${result}\n`);
       break;
     }
     case "screenshot": {
@@ -606,13 +667,8 @@ async function main() {
       break;
     }
     case "dialog": {
-      const save = options.save ? (options.save.startsWith("evidence:") ? evidencePath(paths, options.save.slice(9)) : path.resolve(options.save)) : undefined;
-      // The stand-in picker never asks before replacing a file, so it only overwrites evidence.
-      if (save && !save.startsWith(`${paths.evidence}${path.sep}`) && lexists(save)) {
-        throw new Error(`${save} already exists, and the stand-in picker would replace it without asking. Pick a new path, or an evidence:<name>.`);
-      }
       result = await call(paths, "dialog", {
-        save,
+        save: dialogSaveTarget(paths, options.save),
         open: options.open?.flatMap((value) => value.split(",")).map((file) => path.resolve(file)),
         cancel: Boolean(options.cancel), reset: Boolean(options.reset), calls: Boolean(options.calls), focusReturn: Boolean(options["focus-return"]),
       });
@@ -648,7 +704,7 @@ async function runDriver(run, config) {
   let restarting = false;
   // next-env.d.ts as it was before this run's next dev started, so stop can say whether it changed.
   let nextEnvBefore;
-  const log = (line) => appendFileSync(paths.driverLog, `${new Date().toISOString()} ${line}\n`);
+  const log = (line) => appendOwnFile(paths.driverLog, `${new Date().toISOString()} ${line}\n`);
   const consoleLog = path.join(paths.logs, "renderer-console.log");
 
   async function handlePrompts(target) {
@@ -657,10 +713,10 @@ async function runDriver(run, config) {
   }
 
   function watchPage(target) {
-    target.on("console", (message) => appendFileSync(consoleLog, `${new Date().toISOString()} [${message.type()}] ${message.text()}\n`));
+    target.on("console", (message) => appendOwnFile(consoleLog, `${new Date().toISOString()} [${message.type()}] ${message.text()}\n`));
     target.on("pageerror", (error) => {
       pageErrors.push(error.message);
-      appendFileSync(consoleLog, `${new Date().toISOString()} [pageerror] ${error.stack ?? error.message}\n`);
+      appendOwnFile(consoleLog, `${new Date().toISOString()} [pageerror] ${error.stack ?? error.message}\n`);
     });
   }
 
@@ -675,8 +731,8 @@ async function runDriver(run, config) {
     const seed = path.join(paths.profile, "data/settings.json");
     if (!existsSync(seed)) {
       // The same file the app writes on first run; it pins the UI language so names in the map match.
-      mkdirSync(path.dirname(seed), { recursive: true });
-      writeFileSync(seed, JSON.stringify({ uiLocale: config.locale }));
+      makeOwnFolder(path.dirname(seed));
+      writeOwnFile(seed, JSON.stringify({ uiLocale: config.locale }), { exclusive: true });
     }
     const env = { ...process.env };
     delete env.ELECTRON_RUN_AS_NODE;
@@ -693,8 +749,8 @@ async function runDriver(run, config) {
     app = await playwright._electron.launch({ args: [APP, ...open], cwd: APP, env });
     const child = app.process();
     const mainLog = path.join(paths.logs, "main-process.log");
-    child.stdout?.on("data", (chunk) => appendFileSync(mainLog, chunk));
-    child.stderr?.on("data", (chunk) => appendFileSync(mainLog, chunk));
+    child.stdout?.on("data", (chunk) => appendOwnFile(mainLog, chunk));
+    child.stderr?.on("data", (chunk) => appendOwnFile(mainLog, chunk));
     app.on("close", () => {
       if (shuttingDown || restarting) return;
       log("the app quit by itself");
@@ -714,7 +770,7 @@ async function runDriver(run, config) {
       nextEnvBefore = fileDigest(NEXT_ENV);
       const port = await freePort();
       baseUrl = `http://127.0.0.1:${port}`;
-      const serverLog = openSync(path.join(paths.logs, "web-dev-server.log"), "a");
+      const serverLog = openOwnLog(path.join(paths.logs, "web-dev-server.log"));
       webServer = spawn(process.platform === "win32" ? "pnpm.cmd" : "pnpm", ["exec", "next", "dev", "--hostname", "127.0.0.1", "--port", String(port)], {
         cwd: APP, stdio: ["ignore", serverLog, serverLog], detached: process.platform !== "win32", env: { ...process.env, SIGMA_STUDIO_DEV_SESSION: "" },
       });
@@ -893,7 +949,7 @@ async function runDriver(run, config) {
         restarting = false;
       }
       const appPid = await startDesktop(open ?? []);
-      const state = { ...stateNow(), appPid, url: page.url(), restartedAt: new Date().toISOString() };
+      const state = { ...stateNow(), appPid, appStarted: processStarted(appPid), url: page.url(), restartedAt: new Date().toISOString() };
       writeState(paths, state);
       return { appPid, url: state.url };
     },
@@ -908,6 +964,11 @@ async function runDriver(run, config) {
   }
 
   let shuttingDown = false;
+  // When each process this run started began, so stop can tell it from a later process given the same number.
+  function startTimes(appPid) {
+    return { driverStarted: processStarted(process.pid), appStarted: processStarted(appPid), webServerStarted: processStarted(webServer?.pid) };
+  }
+
   async function shutdown(code) {
     if (shuttingDown) return;
     shuttingDown = true;
@@ -942,19 +1003,20 @@ async function runDriver(run, config) {
   });
 
   try {
-    mkdirSync(paths.logs, { recursive: true });
+    makeOwnFolder(paths.logs);
     const appPid = config.surface === "desktop" ? await startDesktop(config.open) : await startWeb();
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     const gitRev = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd: REPO, encoding: "utf8" }).stdout.trim();
     writeState(paths, {
       status: "ready", run, surface: config.surface, devUrl: config.devUrl, baseUrl, url: page.url(),
-      driverPid: process.pid, appPid, webServerPid: webServer?.pid ?? null, nextEnvBefore, profileToken: config.profileToken, port: server.address().port, token,
+      driverPid: process.pid, appPid, webServerPid: webServer?.pid ?? null, ...startTimes(appPid), nextEnvBefore, profileToken: config.profileToken, port: server.address().port, token,
       profile: paths.profile, evidence: paths.evidence, repo: REPO, gitRev, startedAt: new Date().toISOString(),
     });
     log(`ready pid=${appPid} url=${page.url()}`);
   } catch (error) {
     log(`launch failed: ${error.stack ?? error.message}`);
-    writeState(paths, { ...stateNow(), status: "failed", error: error.message, driverPid: process.pid, appPid: app?.process().pid ?? null, webServerPid: webServer?.pid ?? null, nextEnvBefore });
+    const appPid = app?.process().pid ?? null;
+    writeState(paths, { ...stateNow(), status: "failed", error: error.message, driverPid: process.pid, appPid, webServerPid: webServer?.pid ?? null, ...startTimes(appPid), nextEnvBefore });
     await shutdown(1);
   }
 }

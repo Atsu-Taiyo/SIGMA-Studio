@@ -5,7 +5,7 @@ description: SIGMA Studio のデスクトップ版 (Electron) とブラウザ版
 
 # SIGMA Studio を利用者と同じ操作で確かめる
 
-このスキルは、手元のチェックアウトのアプリを使い捨てのデータで起動し、ボタンの名前や役割で操作し、画面・保存データ・PDF を証拠として残す。道具は `scripts/sigma-verify.mjs` の1本で、中身は既存の e2e と同じ Playwright (`@playwright/test` の Electron / Chromium 起動) を使う。新しい依存は足していない。
+このスキルは、手元のチェックアウトのアプリを使い捨てのデータで起動し、ボタンの名前や役割で操作し、画面・保存データ・PDF を証拠として残す。道具は `scripts/sigma-verify.mjs` (ファイルへの書き込みはすべて `scripts/own-files.mjs` を通す) で、中身は既存の e2e と同じ Playwright (`@playwright/test` の Electron / Chromium 起動) を使う。新しい依存は足していない。
 
 対象の画面ごとの手順は [機能マップ](features/README.md) にある。確かめる前に、該当する機能のファイルを読む。
 
@@ -30,12 +30,12 @@ sv launch --run proof                                       # 起動して、使
 ```
 
 - 準備完了の判定: `window.desktopAPI.storage` が使え、起動スプラッシュが消え、本文エディタ・開けなかった教材の案内・クラッシュ画面のどれかが表示されたとき。空のデータから始めると「無題の教材」が1つ開いた編集画面になる。
-- データは `tmp/verify/<run>/profile` (アプリの `SIGMA_STUDIO_USER_DATA_DIR`)。`launch` は profile を作ったときに、この run が作ったという印 `profile/.sigma-verify-owner.json` (run 名と合言葉) を置き、同じ合言葉を run の記録にも書く。印の無い profile や別の run の印がある profile がすでにあれば、`launch` は (`--fresh` でも) 起動せず、何も書かない。初回だけ `data/settings.json` に `uiLocale` を書き、表示言語を日本語に固定する (`--locale en` で英語)。機能マップの名前は日本語表示が前提。
+- データは `tmp/verify/<run>/profile` (アプリの `SIGMA_STUDIO_USER_DATA_DIR`)。`launch` は profile を作ったときに、この run が作ったという印 `profile/.sigma-verify-owner.json` (run 名と合言葉) を置き、同じ合言葉を run の記録にも書く。すでに profile があるときは、印の run 名と合言葉の両方が run の記録と一致するときだけ使う。印が無い・別の run の印・合言葉が記録と違う・記録が無い、のどれでも、`launch` は (`--fresh` でも) 起動せず、何も書かない。初回だけ `data/settings.json` に `uiLocale` を書き、表示言語を日本語に固定する (`--locale en` で英語)。機能マップの名前は日本語表示が前提。
 - 共有サーバー・ログインの接続先は空にして起動する。実際の共有教材には触れない。共有の検証は [共有教材の編集](features/shared-editing.md) を見る。
 - macOS では隠した状態で起動する (作業中の画面の上に窓が出ない)。見ながら確かめたいときは `--show`。
 - そのほかの起動方法:
   - `--open <file.sigma>` (複数可): Finder でファイルを開いたのと同じく、起動時に教材を渡す。
-  - `--fresh`: この run が作った印のある古い profile を消してから起動する。印が合わなければ消さずに止まる。
+  - `--fresh`: この run が作った古い profile (印と記録が一致するもの) を消してから起動する。合わなければ消さずに止まる。
   - `--dev-url http://127.0.0.1:<port>`: 自分で起動した開発サーバーを読む (ホットリロードの確認用)。
   - `--surface web`: ブラウザ版。このチェックアウトで `next dev` を空きポートに起動し、Chromium で開く (初回のコンパイルで30〜60秒)。教材はブラウザの保存領域に入る。同じチェックアウトで別の `next dev` が動いていると起動できない。
 
@@ -96,7 +96,7 @@ sv read --selector ".page-flow .ProseMirror" --nth 0
 
 - `commands.log`: 実行したコマンドと結果の要約が時刻つきで自動で残る。操作の順番の証拠になる。
 - `logs/`: `driver.log` (操作役)、`main-process.log` (アプリの main プロセスの標準出力)、`renderer-console.log` (画面側のコンソールと捕まえていないエラー)。ブラウザ版は `web-dev-server.log` も。
-- 自分で残すもの: `sv screenshot --out <名前>.png [--within <セレクタ>] [--full]`、`sv snapshot --out <名前>.aria.yml`。名前は証拠フォルダからの相対パスで、`..` や絶対パスで外へ出る名前は断る (`pdf --render`・`dialog --save evidence:`・`run` の `evidence()` も同じ)。`sv dialog --save <パス>` で証拠フォルダの外を指すときは、まだ無いパスだけ受け付ける (差し替えたダイアログは上書きの確認をしないため)。
+- 自分で残すもの: `sv screenshot --out <名前>.png [--within <セレクタ>] [--full]`、`sv snapshot --out <名前>.aria.yml`。名前は証拠フォルダからの相対パスで、`..` や絶対パスで外へ出る名前は断る (`pdf --render`・`dialog --save evidence:`・`run` の `evidence()` も同じ)。`sv dialog --save <パス>` は、証拠フォルダの中を指すなら書き方 (`evidence:<名前>` かふつうのパス) にかかわらず同じ確認を通し、外を指すならまだ無いパスだけ受け付ける (差し替えたダイアログは上書きの確認をしないため)。ログ (`commands.log`・`logs/`) も含め、リンクを通しては書かない。
 - 保存の第二の見方: `sv saved` はディスク上の `profile/data/library.json` と `documents/*.sigmadoc.json` を直接読み、教材ごとの題名・ワークスペース・版・ブロックの種類と数・図形の数・本文の文字を出す。アプリを通さないので、画面の表示と独立した証拠になる。`--file <fileId> --json` で文書全体も出る。
 - PDF: `sv pdf --file <path> [--render <名前>]` はページ数・用紙の大きさ・各ページの文字・フォント (名前・種類・埋め込みの有無) を出し、`--render` で各ページを PNG にする。
 
@@ -117,7 +117,7 @@ sv stop --run proof --keep-profile   # データを残して調べたいとき
 sv runs                      # run の一覧と状態
 ```
 
-- `stop` はまず操作役に終了を頼み、操作役が自分で起動したものを閉じる。操作役が落ちていて、記録にあるプロセスが生きているときだけ、そのコマンドラインがこの run のもの (操作役は `sigma-verify.mjs __driver <run>`、アプリはこのチェックアウトの `apps/desktop`、開発サーバーは記録のポートの `next dev`) と確かめてから止める。確かめられないものは止めず、結果の `leftRunning` に番号を出す。プロセス名で止めない。別の SIGMA Studio は利用者のもの。一度 `stop` した run では何も止めない。
+- `launch` が起動するプロセス (操作役・アプリ・ブラウザ版の開発サーバー) は、環境変数 `SIGMA_VERIFY_OWNER=<run>:<合言葉>` を持つ。記録には番号と起動時刻を残す。`stop` はまず操作役に終了を頼み、操作役が自分で起動したものを閉じる。それでも生きているプロセスは、起動時刻が記録と同じ (番号が別のプロセスに使い回されていない) で、この起動の `SIGMA_VERIFY_OWNER` を持つときだけ止める。確かめられないもの (Windows、前の版の記録を含む) は止めず、結果の `leftRunning` に番号を出す。プロセス名で止めない。別の SIGMA Studio は利用者のもの。一度 `stop` した run では何も止めない。
 - 消すのは `tmp/verify/<run>/profile` だけで、それも本物のフォルダで、中の印の run 名がこの run、合言葉が run の記録と一致するときだけ。それ以外 (印が無い、別の run の印、合言葉が違う、前の版で作った profile、リンク) は消さず、結果の `profile` に `kept: not made by this run` と出る。前の版で作った profile は要らなければ自分で消す。記録の無い run では何も消さない。`tmp`・`tmp/verify`・`tmp/verify/<run>`・その下の `evidence` のどれかが別の場所へのリンクなら、その run のコマンドは動かない。
 - 証拠フォルダは消さない。要らなくなったら `tmp/verify/<run>` ごと手で消す。
 - ブラウザ版の `next dev` は追跡対象の `apps/desktop/next-env.d.ts` を起動時に書き換える（`./.next/types/` が `./.next/dev/types/` になる）。`stop` はこのファイルを書き戻さない。開発サーバーの書き換えと人の編集を見分けられないため。起動前と違えば、結果の `nextEnv` に `changed since launch and left as is` と出るので、`git diff -- apps/desktop/next-env.d.ts` を見て、開発サーバーの行だけなら自分で戻す。人の編集が混じっていたら触らない。
@@ -135,6 +135,7 @@ sv runs                      # run の一覧と状態
 | ファイル | 役割 |
 | --- | --- |
 | `scripts/sigma-verify.mjs` | 起動・点検・操作・証拠・後片付けのすべて。`sv help` で使い方。 |
+| `scripts/own-files.mjs` | ファイルを書く・追記する・フォルダを作る・消す処理のすべて。最後の一段がリンクなら書かない。`sigma-verify.mjs` は node:fs の書き込み系を直接使わない (検査で確かめる)。 |
 | `scripts/stub-problem-library.mjs` | `sv run` で使う。問題ライブラリの受け口だけを、検証用の問題2件を返すものに差し替える。 |
 | `fixtures/missing-application-font.sigma` | この PC に無いアプリ内フォントを使う教材 (別の PC で作られた教材の代わり)。`sv launch --open` で渡す。 |
 

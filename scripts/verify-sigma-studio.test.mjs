@@ -13,9 +13,10 @@ import {
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("../.agents/skills/verify-sigma-studio/scripts/sigma-verify.mjs", import.meta.url));
+const OWN_FILES = path.join(path.dirname(SCRIPT), "own-files.mjs");
 const NEXT_ENV = "apps/desktop/next-env.d.ts";
 const OWNER_NOTE = ".sigma-verify-owner.json";
 // What is committed, and what `next dev` writes over it (Next 16 keeps dev output in .next/dev).
@@ -28,6 +29,7 @@ function checkout(t) {
   const script = path.join(repo, ".agents/skills/verify-sigma-studio/scripts/sigma-verify.mjs");
   mkdirSync(path.dirname(script), { recursive: true });
   cpSync(SCRIPT, script);
+  if (existsSync(OWN_FILES)) cpSync(OWN_FILES, path.join(path.dirname(script), "own-files.mjs"));
   mkdirSync(path.join(repo, "apps/desktop"), { recursive: true });
   writeFileSync(path.join(repo, NEXT_ENV), COMMITTED);
   const git = (...args) => spawnSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.invalid", ...args], { cwd: repo, encoding: "utf8" });
@@ -237,6 +239,34 @@ test("launch refuses a profile left by an earlier version (no ownership note), e
   assert.ok(existsSync(path.join(fixture.profile("old"), "data/library.json")));
 });
 
+for (const fresh of [false, true]) {
+  test(`launch${fresh ? " --fresh" : ""} refuses a profile whose note names this run but whose token is not the record's`, (t) => {
+    // Reported for #559: only the note's run name was checked, so launch rewrote the record with the note's
+    // token, and --fresh deleted the profile on the note's word.
+    const fixture = checkout(t);
+    fixture.writeRun("mine", { status: "stopped", profileToken: "t-record" }, { note: { run: "mine", token: "t-note" } });
+    const { code, output } = fixture.cli([...FAILING_LAUNCH, ...(fresh ? ["--fresh"] : []), "--run", "mine"]);
+    assert.notEqual(code, 0, output);
+    assert.match(output, /was not made by sigma-verify for run "mine".*Use another run name, or move it away yourself/s);
+    assert.equal(fixture.state("mine").profileToken, "t-record");
+    assert.equal(fixture.state("mine").status, "stopped");
+    assert.ok(existsSync(path.join(fixture.profile("mine"), "data/library.json")));
+  });
+}
+
+test("launch refuses a profile with this run's note when the run has no record", (t) => {
+  const fixture = checkout(t);
+  fixture.writeRun("mine", { status: "stopped" });
+  rmSync(path.join(fixture.runRoot("mine"), "state.json"));
+  for (const args of [FAILING_LAUNCH, [...FAILING_LAUNCH, "--fresh"]]) {
+    const { code, output } = fixture.cli([...args, "--run", "mine"]);
+    assert.notEqual(code, 0, output);
+    assert.match(output, /was not made by sigma-verify for run "mine"/);
+  }
+  assert.equal(existsSync(path.join(fixture.runRoot("mine"), "state.json")), false);
+  assert.ok(existsSync(path.join(fixture.profile("mine"), "data/library.json")));
+});
+
 test("a launch that fails leaves its own marked profile, and stop removes only that", (t) => {
   const fixture = checkout(t);
   const beside = dummy(path.join(fixture.runRoot("failing"), "keep.txt"));
@@ -355,19 +385,62 @@ test("stop does not signal a live recorded pid that is not this run's process", 
   assert.equal(await Promise.race([exited, stillRunning]), false, "a process that is not the run's was signalled");
 });
 
-test("stop does signal a recorded driver that is still this run's", { skip: process.platform === "win32" }, async (t) => {
+// What sigma-verify records about a process it started: when it began, as `ps` prints it.
+function started(pid) {
+  return spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } }).stdout.trim();
+}
+
+// A stand-in for one of a run's processes. It ignores the driver's stop request, so only SIGTERM ends it.
+async function stayingProcess(t, { args = [], owner } = {}) {
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", ...args], {
+    stdio: "ignore", env: { ...process.env, ...(owner ? { SIGMA_VERIFY_OWNER: owner } : {}) },
+  });
+  t.after(() => child.kill("SIGKILL"));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const exited = once(child, "exit").then(([, signal]) => signal);
+  return { pid: child.pid, signalled: () => Promise.race([exited, new Promise((resolve) => setTimeout(() => resolve(null), 1_000))]) };
+}
+
+const UNIX = { skip: !["darwin", "linux"].includes(process.platform) };
+
+test("stop signals a recorded process that started at the recorded time with this launch's owner mark", UNIX, async (t) => {
   const fixture = checkout(t);
-  const script = path.join(fixture.repo, ".agents/skills/verify-sigma-studio/scripts/sigma-verify.mjs");
-  // Same command line as a real driver of run "stuck"; it ignores the stop request, so only SIGTERM ends it.
-  const driver = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", script, "__driver", "stuck", "{}"], { stdio: "ignore" });
-  t.after(() => driver.kill("SIGKILL"));
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  fixture.writeRun("stuck", { status: "ready", surface: "desktop", driverPid: driver.pid });
-  const exited = once(driver, "exit");
+  const driver = await stayingProcess(t, { owner: "stuck:t-own" });
+  const app = await stayingProcess(t, { owner: "stuck:t-own" });
+  fixture.writeRun("stuck", { status: "ready", surface: "desktop", driverPid: driver.pid, driverStarted: started(driver.pid), appPid: app.pid, appStarted: started(app.pid) });
   const { code, output } = fixture.cli(["stop", "--run", "stuck"]);
   assert.equal(code, 0, output);
-  const [, signal] = await exited;
-  assert.equal(signal, "SIGTERM");
+  assert.equal(await driver.signalled(), "SIGTERM");
+  assert.equal(await app.signalled(), "SIGTERM");
+});
+
+for (const [name, setup] of [
+  // Reported for #559: the driver's command line alone (`sigma-verify.mjs __driver <run>`) was taken as proof.
+  ["has the run's driver command line but not its owner mark", (fixture) => ({ args: [path.join(fixture.repo, ".agents/skills/verify-sigma-studio/scripts/sigma-verify.mjs"), "__driver", "stuck", "{}"], field: "driver" })],
+  // Reported for #559: any app of this checkout matched, so another run's app was stopped too.
+  ["is another run's app from this checkout", (fixture) => ({ args: [path.join(fixture.repo, "apps/desktop")], owner: "other:t-other", field: "app" })],
+  ["carries the mark but started at another time (its number was handed on)", () => ({ owner: "stuck:t-own", field: "app", startedAt: "Thu Jan  1 00:00:00 1970" })],
+  ["carries the mark of an earlier launch of this run", () => ({ owner: "stuck:t-earlier", field: "app" })],
+]) {
+  test(`stop does not signal a recorded process that ${name}`, UNIX, async (t) => {
+    const fixture = checkout(t);
+    const { args, owner, field, startedAt } = setup(fixture);
+    const bystander = await stayingProcess(t, { args, owner });
+    fixture.writeRun("stuck", { status: "ready", surface: "desktop", [`${field}Pid`]: bystander.pid, [`${field}Started`]: startedAt ?? started(bystander.pid) });
+    const { code, output } = fixture.cli(["stop", "--run", "stuck"]);
+    assert.equal(code, 0, output);
+    assert.match(output, new RegExp(`pid ${bystander.pid}.*not signalled`));
+    assert.equal(await bystander.signalled(), null, "a process that is not this run's was signalled");
+  });
+}
+
+test("stop does not signal a recorded process of a run recorded without start times (an earlier version)", UNIX, async (t) => {
+  const fixture = checkout(t);
+  const app = await stayingProcess(t, { owner: "stuck:t-own" });
+  fixture.writeRun("stuck", { status: "ready", surface: "desktop", appPid: app.pid });
+  const { code, output } = fixture.cli(["stop", "--run", "stuck"]);
+  assert.equal(code, 0, output);
+  assert.equal(await app.signalled(), null);
 });
 
 function tree(root) {
@@ -461,6 +534,64 @@ test("a run record that is a link is neither read nor written", { skip: process.
   assert.ok(existsSync(path.join(fixture.profile("mine"), "data/library.json")));
 });
 
+test("the command log is never appended through a link", { skip: process.platform === "win32" }, (t) => {
+  // Reported for #559: commands.log and driver.log were appended to without checking for a link.
+  const fixture = checkout(t);
+  fixture.writeRun("mine", { status: "failed" });
+  const kept = dummy(path.join(fixture.repo, "notes/lesson.txt"));
+  mkdirSync(path.join(fixture.runRoot("mine"), "evidence"), { recursive: true });
+  symlinkSync(kept, path.join(fixture.runRoot("mine"), "evidence/commands.log"));
+  const { output } = fixture.cli(["stop", "--run", "mine"]);
+  assert.match(output, /not a plain file/);
+  assert.equal(readFileSync(kept, "utf8"), "not the run's\n");
+});
+
+test("launch stops before making anything when the driver log is a link", { skip: process.platform === "win32" }, (t) => {
+  const fixture = checkout(t);
+  const kept = dummy(path.join(fixture.repo, "notes/lesson.txt"));
+  mkdirSync(path.join(fixture.runRoot("mine"), "evidence/logs"), { recursive: true });
+  symlinkSync(kept, path.join(fixture.runRoot("mine"), "evidence/logs/driver.log"));
+  const { code, output } = fixture.cli([...FAILING_LAUNCH, "--run", "mine"]);
+  assert.notEqual(code, 0, output);
+  assert.match(output, /not a plain file/);
+  assert.equal(readFileSync(kept, "utf8"), "not the run's\n");
+  assert.equal(existsSync(fixture.profile("mine")), false);
+  assert.equal(existsSync(path.join(fixture.runRoot("mine"), "state.json")), false);
+});
+
+test("dialog --save checks a plain path inside the evidence folder like an evidence: name", { skip: process.platform === "win32" }, (t) => {
+  // Reported for #559: only evidence:<name> was checked for links; the same place written as a path was not.
+  const fixture = checkout(t);
+  fixture.writeRun("mine", { status: "ready" });
+  const kept = dummy(path.join(fixture.repo, "notes/lesson.sigma"));
+  mkdirSync(path.join(fixture.runRoot("mine"), "evidence"), { recursive: true });
+  const link = path.join(fixture.runRoot("mine"), "evidence/export.pdf");
+  symlinkSync(kept, link);
+  for (const save of [link, "evidence:export.pdf"]) {
+    const { code, output } = fixture.cli(["dialog", "--save", save, "--run", "mine"]);
+    assert.notEqual(code, 0, output);
+    assert.match(output, /not a plain file/);
+  }
+  assert.equal(readFileSync(kept, "utf8"), "not the run's\n");
+});
+
+test("own-files.mjs never writes, appends or opens through a link", { skip: process.platform === "win32" }, async (t) => {
+  const { appendOwnFile, openOwnLog, writeOwnFile } = await import(pathToFileURL(OWN_FILES).href);
+  const folder = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sigma-own-files-")));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const kept = dummy(path.join(folder, "kept.txt"));
+  const link = path.join(folder, "link.txt");
+  symlinkSync(kept, link);
+  assert.throws(() => writeOwnFile(link, "x"), /not a plain file/);
+  assert.throws(() => appendOwnFile(link, "x"), /not a plain file/);
+  assert.throws(() => openOwnLog(link), /not a plain file/);
+  assert.equal(readFileSync(kept, "utf8"), "not the run's\n");
+  writeOwnFile(path.join(folder, "new.txt"), "a");
+  appendOwnFile(path.join(folder, "new.txt"), "b");
+  assert.equal(readFileSync(path.join(folder, "new.txt"), "utf8"), "ab");
+  assert.throws(() => writeOwnFile(path.join(folder, "new.txt"), "c", { exclusive: true }), /EEXIST/);
+});
+
 test("dialog --save refuses an existing file outside the evidence folder", (t) => {
   // The stand-in save picker answers at once, so the app would replace the file without asking.
   const fixture = checkout(t);
@@ -472,14 +603,29 @@ test("dialog --save refuses an existing file outside the evidence folder", (t) =
   assert.equal(readFileSync(kept, "utf8"), "not the run's\n");
 });
 
-test("the script deletes in one place, and writes only to its own files", () => {
-  // Any new delete or overwrite has to be added here on purpose, with a test above.
-  const source = readFileSync(SCRIPT, "utf8");
-  const deletes = source.match(/\b(rmSync|rm|unlinkSync|unlink|rmdirSync|rmdir|renameSync|rename|truncateSync|cpSync|copyFileSync)\(/g) ?? [];
-  assert.deepEqual(deletes, ["rmSync("]);
-  assert.match(source, /function removeProfile\(paths, token\) \{[^]*?rmSync\(paths\.profile,[^]*?\n\}/);
-  const writes = [...source.matchAll(/writeFileSync\(([^,]+),/g)].map((match) => match[1]);
-  assert.deepEqual(writes.sort(), ["entry.image", "out", "path.join(paths.profile", "paths.state", "seed"].sort());
+test("every file write goes through own-files.mjs, and the script imports nothing from node:fs that writes", () => {
+  // A new write, append, folder, deletion or rename anywhere else fails here; add it to own-files.mjs on purpose.
+  const WRITES = /\b(writeFile|writeFileSync|appendFile|appendFileSync|open|openSync|opendir|writeSync|write|mkdir|mkdirSync|mkdtemp|mkdtempSync|rm|rmSync|rmdir|rmdirSync|unlink|unlinkSync|rename|renameSync|copyFile|copyFileSync|cp|cpSync|symlink|symlinkSync|link|linkSync|truncate|truncateSync|ftruncateSync|chmod|chmodSync|chown|chownSync|utimes|utimesSync|createWriteStream)\b/;
+  const fsImports = (source) => [...source.matchAll(/import\s*(\{[^}]*\}|\*\s*as\s+\w+|\w+)\s*from\s*"(node:)?fs(\/promises)?"/g)]
+    .map((match) => match[1]);
+  const script = readFileSync(SCRIPT, "utf8");
+  const scriptImports = fsImports(script);
+  assert.equal(scriptImports.length, 1, "sigma-verify.mjs imports node:fs once, by name");
+  const names = scriptImports[0].replace(/[{}]/g, "").split(",").map((name) => name.trim()).filter(Boolean);
+  assert.deepEqual(names.filter((name) => WRITES.test(name)), [], "sigma-verify.mjs imports a write function from node:fs");
+  assert.doesNotMatch(script, /require\(\s*["'](node:)?fs|import\(\s*["'](node:)?fs|process\.binding/);
+  assert.match(script, /import \{ appendOwnFile, makeOwnFolder, openOwnLog, removeOwnFolder, writeOwnFile \} from "\.\/own-files\.mjs";/);
+  // The stand-in save dialog answers only with the path the command passed, and that is checked by dialogSaveTarget.
+  assert.match(script, /call\(paths, "dialog", \{\s*save: dialogSaveTarget\(paths, options\.save\),/);
+  assert.deepEqual([...script.matchAll(/filePath: ([^,}\s]+)/g)].map((match) => match[1]), ["undefined", "request.save"]);
+  // Deleting is removeOwnFolder, called only by removeProfile, which checks the ownership note first.
+  assert.deepEqual([...script.matchAll(/removeOwnFolder\(([^)]*)\)/g)].map((match) => match[1]), ["paths.profile"]);
+
+  const ownFiles = readFileSync(OWN_FILES, "utf8");
+  assert.deepEqual([...ownFiles.matchAll(/^export function (\w+)/gm)].map((match) => match[1]).sort(),
+    ["appendOwnFile", "makeOwnFolder", "openOwnLog", "removeOwnFolder", "writeOwnFile"]);
+  assert.deepEqual(fsImports(ownFiles), ["{ closeSync, constants, lstatSync, mkdirSync, openSync, rmSync, writeSync }"]);
+  assert.match(ownFiles, /openSync\(file, flags \| NOFOLLOW, mode\)/);
 });
 
 test("runs lists only run folders", (t) => {
