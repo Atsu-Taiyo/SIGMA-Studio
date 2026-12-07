@@ -140,8 +140,15 @@ export async function deleteDocument(fileId: string, options?: { expectedRevisio
   return getRuntimeLibrary().deleteFile(fileId, options);
 }
 
+// この画面の「開いている教材」の記録は、作った順に 1 つずつ書く。保存先は順番を守らない
+// (ログイン中の一覧はアカウントと教材一覧を待ってから書く) ので、続けて送ると後の記録が
+// 先に書かれ、古い記録 (起動時のものなど) が利用者の切り替えを上書きする。
+let workspaceSaveQueue: Promise<unknown> = Promise.resolve();
+
 export async function saveWorkspaceState(state: WorkspaceState): Promise<StorageResult> {
-  return getRuntimeLibrary().saveWorkspace(state);
+  const saved = workspaceSaveQueue.then(() => getRuntimeLibrary().saveWorkspace(state));
+  workspaceSaveQueue = saved.catch(() => undefined);
+  return saved;
 }
 
 /** 保存先は desktop / web のどちらでも 1 つに解決される (`getAppRuntime`)。 */

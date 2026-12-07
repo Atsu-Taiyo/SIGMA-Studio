@@ -168,10 +168,16 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
               nextActiveFileId,
             ]);
             activateDocument(migrated, nextActiveFileId, nextOpenFileIds, activeDocument.observedRevision);
+            // 表示したのと同じ瞬間に記録を出す。一覧の取り直しを待つあいだにスプラッシュが消え
+            // (最大 3.5 秒)、利用者がタブを切り替えることがある。その記録より後に、表示前に
+            // 決めた教材を記録すると、切り替えが取り消される。
+            const recorded = saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: nextActiveFileId });
+            // 下で待つ前に閉じられても、失敗を未処理の拒否にしない (待てば外の catch が受ける)。
+            recorded.catch(() => undefined);
             await refreshDocumentMetadatas();
             if (cancelled) return;
             setWorkspaceReady(true);
-            await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: nextActiveFileId });
+            await recorded;
             if (requestedFileId) {
               clearRequestedFileId();
             }

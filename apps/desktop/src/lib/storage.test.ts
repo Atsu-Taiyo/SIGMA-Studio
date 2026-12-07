@@ -206,6 +206,30 @@ describe("document storage runtime boundary", () => {
    * このブラウザの保存先 (IndexedDB。vitest は node なのでメモリ) へ落ちる。
    * ここが落ちるときは「リロードで教材が消える」に戻っている。
    */
+  it("writes the page's records of open materials one at a time, in the order they were made", async () => {
+    // The signed-in catalog awaits the account and the file list before it records, so two records
+    // sent together could land in reverse and a stale startup record would undo a tab switch.
+    const storage = installDesktopRuntime();
+    let finishFirst!: (result: { ok: true }) => void;
+    storage.saveWorkspace
+      .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
+      .mockRejectedValueOnce(new Error("disk unavailable"))
+      .mockResolvedValueOnce({ ok: true });
+
+    const startup = saveWorkspaceState({ openFileIds: ["file_a", "file_b"], activeFileId: "file_a" });
+    const failed = saveWorkspaceState({ openFileIds: ["file_a", "file_b"], activeFileId: "file_b" });
+    const switched = saveWorkspaceState({ openFileIds: ["file_a", "file_b"], activeFileId: "file_b" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(storage.saveWorkspace).toHaveBeenCalledTimes(1);
+
+    finishFirst({ ok: true });
+    await expect(startup).resolves.toEqual({ ok: true });
+    await expect(failed).rejects.toThrow("disk unavailable");
+    // A failed record does not hold up the ones after it.
+    await expect(switched).resolves.toEqual({ ok: true });
+    expect(storage.saveWorkspace.mock.calls.map(([state]) => state.activeFileId)).toEqual(["file_a", "file_b", "file_b"]);
+  });
+
   it("falls back to browser storage when desktopAPI is missing", async () => {
     vi.stubGlobal("window", {});
 
