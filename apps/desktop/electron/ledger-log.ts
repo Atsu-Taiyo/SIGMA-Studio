@@ -47,10 +47,12 @@ export type LedgerEvent =
   | "shared-proposal-approval-failed"
   // 画像以外の理由で断られた未同期の編集 (MISS R21)。1つにまとめて送り直して通ったもの (merged)、
   // それでも断られて送り直しを止めたもの (held)、この端末の版をコピーに残してサーバーの版に戻したもの
-  // (followed-server)。MISS R3: 通常の同期ではどれも出ない。
+  // (followed-server)、戻した後に古い記録あてに届いた編集をコピーに入れたもの (followed-edit-kept)。
+  // MISS R3: 通常の同期ではどれも出ない。
   | "shared-document-edits-merged"
   | "shared-document-edits-held"
   | "shared-document-followed-server"
+  | "shared-document-followed-edit-kept"
   // 共有教材の画像の補修 (#251。MISS R3: 通常の同期では出ない)。
   | "shared-asset-repair"
   // 共有中のワークスペースに作成先の指定なしで作った教材 (取り込みなど)。オフラインで端末に置いた

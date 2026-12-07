@@ -90,6 +90,7 @@ const desktopAPI = {
     asset: (fileId: string, assetId: string, source?: string) => ipcRenderer.invoke("collaboration:asset", fileId, assetId, source),
     replaceMissingImages: (fileId: string) => ipcRenderer.invoke("collaboration:replace-missing-images", fileId),
     keepCopyAndFollowServer: (fileId: string, copyTitle: string) => ipcRenderer.invoke("collaboration:keep-copy-follow-server", fileId, copyTitle),
+    inputPaused: (fileId: string, pauseId: string, saved: boolean) => ipcRenderer.invoke("collaboration:input-paused", fileId, pauseId, saved),
     profile: () => ipcRenderer.invoke("collaboration:profile"),
     updateProfile: (input: { displayName: string | null }) => ipcRenderer.invoke("collaboration:update-profile", input),
     setAvatar: (bytes: Uint8Array, type: string) => ipcRenderer.invoke("collaboration:set-avatar", bytes, type),

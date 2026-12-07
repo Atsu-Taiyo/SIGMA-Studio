@@ -21,6 +21,8 @@ export interface SessionInfo {
    * follows the server's version (`keepCopyAndFollowServer`): an editor of the previous one starts over.
    */
   journal?: string;
+  /** Input is stopped while the document's record is switched (the `input` event says when it comes back). */
+  inputPaused?: boolean;
 }
 /**
  * What waits on this device for a shared document (#251): edits the server has not acknowledged,
@@ -129,6 +131,11 @@ export type CollaborationEvent =
   | { type: "status"; fileId: string; status: SaveState; role: MemberRole; detail?: SyncDetail }
   | { type: "asset-ready"; fileId: string; assetId: string }
   | { type: "reset"; fileId: string }
+  /**
+   * Input stops (`paused`) while main switches the document's record, and comes back. A window answers a
+   * stop with `inputPaused` once every edit it took has reached main.
+   */
+  | { type: "input"; fileId: string; pauseId: string; paused: boolean }
   | {
       type: "roster";
       fileId: string;
@@ -148,9 +155,17 @@ export interface CollaborationBridge {
     operationId: string,
     kind: "manual" | "undo" | "redo",
     epoch: number,
-    /** `SessionInfo.journal` of the session the edit was made in: an edit of a previous record is refused. */
+    /**
+     * `SessionInfo.journal` of the session the edit was made in. An edit of a record that followed the
+     * server's version is kept in that record and in its copy, never in the new one.
+     */
     journal?: string,
   ): Promise<void>;
+  /**
+   * Answers an `input` event that stopped input: `saved` when every edit this window took for the file
+   * reached main before it stopped. The switch waits for it, and is given up when one was not saved.
+   */
+  inputPaused?(fileId: string, pauseId: string, saved: boolean): Promise<void>;
   flush(fileId: string, online?: boolean): Promise<void>;
   approve(fileId: string, approval: SharedApproval): Promise<void>;
   members(

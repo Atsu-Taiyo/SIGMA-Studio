@@ -13,7 +13,7 @@ import { SelectionLinkButton } from "./SelectionLinkButton";
 import { SharingControls } from "./SharingControls";
 import { CollaborationAccountControl } from "./CollaborationAccountControl";
 import { collaborationAvatarSource, collaborationProfileFromRecord } from "../model/profile-avatar";
-import type { CollaborationBridge, CollaborationInfo, SessionInfo } from "../model/bridge";
+import type { CollaborationBridge, CollaborationEvent, CollaborationInfo, SessionInfo } from "../model/bridge";
 
 export async function readCollaborationInfo(
   bridge: CollaborationBridge,
@@ -118,9 +118,38 @@ export function DesktopEditor() {
         });
       });
     };
+    // Main stops input while it switches a document's record, and waits for this window's answer: every
+    // edit taken before has reached main. A session opened meanwhile takes the stop from main (`inputPaused`).
+    const pauses = new Map<string, string>();
+    const input = ({ fileId, pauseId, paused }: Extract<CollaborationEvent, { type: "input" }>) => {
+      if (!paused) {
+        if (pauses.get(fileId) === pauseId) pauses.delete(fileId);
+        const resume = () => { if (!pauses.has(fileId)) sessions.current.get(fileId)?.setInputPaused(false); };
+        resume();
+        // A session being opened from an earlier read still carries the stop.
+        void refreshTail.then(resume);
+        return;
+      }
+      pauses.set(fileId, pauseId);
+      sessions.current.get(fileId)?.setInputPaused(true);
+      void (async () => {
+        // A session being opened now is in place once the read under way is applied.
+        await refreshTail;
+        if (!mounted || pauses.get(fileId) !== pauseId) return;
+        const session = sessions.current.get(fileId);
+        session?.setInputPaused(true);
+        const saved = session ? await session.writesSaved() : true;
+        if (mounted && pauses.get(fileId) === pauseId)
+          await bridge?.inputPaused?.(fileId, pauseId, saved).catch(() => {});
+      })();
+    };
     const unsubscribe = bridge?.onEvent((event) => {
       if (event.type === "reset") {
         reload();
+        return;
+      }
+      if (event.type === "input") {
+        input(event);
         return;
       }
       if (!ready) {

@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { createBlankDocument } from "@/lib/blank-document";
 import { SharedDocument } from "../../src/features/collaboration/model/shared-document";
-import { fromBase64, toBase64 } from "../../src/features/collaboration/model/protocol";
+import { fromBase64, toBase64, type MemberRole } from "../../src/features/collaboration/model/protocol";
 import type { CollaborationEvent } from "../../src/features/collaboration/model/bridge";
 import type { ObjectValue } from "../../src/features/collaboration/model/value";
 import { LocalSigmaDocStore } from "../local-sigma-doc-store";
@@ -39,8 +39,11 @@ class FixtureServer {
   revision: string | undefined;
   /** Answers the next snapshot request with a server error (an interrupted call). */
   failNextSnapshot = false;
-  /** The reason it gives for a refused edit. */
+  /** The code and reason it gives for a refused edit. */
+  code = "INVALID_REQUEST";
   reason = REASON;
+  /** The role it gives this account. */
+  role: MemberRole = "editor";
   seq = 0;
   private url?: string;
   constructor(readonly sharedId: string) {}
@@ -63,10 +66,10 @@ class FixtureServer {
       const action = request.url.slice(prefix.length + 1);
       const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown> : {};
       if (action === "sync")
-        return json({ update: toBase64(this.remote.difference(fromBase64(String(body.vector)))), role: "editor", epoch: 1, protocol: 1 });
+        return json({ update: toBase64(this.remote.difference(fromBase64(String(body.vector)))), role: this.role, epoch: 1, protocol: 1 });
       if (action === "snapshot") {
         if (this.failNextSnapshot) { this.failNextSnapshot = false; return json({ error: "UNAVAILABLE" }, 503); }
-        return json({ state: toBase64(this.remote.snapshot()), role: "editor", epoch: 1, protocol: 1 });
+        return json({ state: toBase64(this.remote.snapshot()), role: this.role, epoch: 1, protocol: 1 });
       }
       if (action === "updates") {
         const acks: { operationId: string; seq: number }[] = [];
@@ -85,7 +88,7 @@ class FixtureServer {
               if (JSON.stringify(document).includes(RULE)) throw new Error("RULE");
             }).destroy();
           } catch {
-            return json({ error: "INVALID_REQUEST", reason: this.reason, operationId: operation.operationId }, 400);
+            return json({ error: this.code, reason: this.reason, operationId: operation.operationId }, 400);
           }
           this.remote.applyUpdate(update);
           this.receipts.set(operation.operationId, { hash, seq: ++this.seq });
@@ -135,7 +138,7 @@ function sharedServer(): FixtureServer {
 }
 
 /** Starts the app on `directory`; the first start writes the journal with `pending` unsent edits. */
-async function start(server: FixtureServer, options: { pending?: Uint8Array[]; directory?: string; appVersion?: string } = {}) {
+async function start(server: FixtureServer, options: { pending?: Uint8Array[]; directory?: string; appVersion?: string; onEvent?: (event: CollaborationEvent) => void } = {}) {
   vi.stubEnv("SIGMA_COLLABORATION_URL", "");
   let directory = options.directory;
   const pendingIds: string[] = [];
@@ -160,7 +163,7 @@ async function start(server: FixtureServer, options: { pending?: Uint8Array[]; d
   const apiUrl = await server.listen();
   const events: CollaborationEvent[] = [];
   const local = new LocalSigmaDocStore(directory);
-  const sessions = new CollaborationSessions(directory, local, (event) => events.push(event), options.appVersion ?? "0.548.0");
+  const sessions = new CollaborationSessions(directory, local, (event) => { events.push(event); options.onEvent?.(event); }, options.appVersion ?? "0.548.0");
   Object.defineProperty(sessions, "auth", { value: {
     initialize: async () => {}, user: () => ({ id: actor }), cancelSignIn: () => {},
     accountSignal: () => new AbortController().signal, authorization: async () => "Bearer fixture", config: { apiUrl },
@@ -348,14 +351,17 @@ describe("unsent edits the server refuses for its own rules (MISS.md R21)", () =
     const kept = JSON.stringify(await app.local.withLocalLibrary(() => app.local.loadDocument(copy.fileId)));
     for (const text of ["共有教材の本文", "オフラインで書いた本文", RULE, "その後に書いた本文"]) expect(kept).toContain(text);
 
-    // The shared document is the server's version now, and syncs. An edit made on the previous record is
-    // not written into the new one.
+    // The shared document is the server's version now, and syncs. An edit that still names the previous
+    // record (its window had not taken the new one) is kept there and in the copy, never in the new one.
     const session = app.internal.sessions.get("file")!;
     expect(session.journal.directory).not.toBe(before);
     expect(app.sessions.describe("file").journal).toBe(path.basename(session.journal.directory));
-    await expect(app.sessions.update("file", toBase64(edit((document) => withParagraph(document, "p_x", "前の記録での編集"))), randomUUID(), "manual", 1, path.basename(before)))
-      .rejects.toThrow("EPOCH_CHANGED");
+    const late = randomUUID();
+    await app.sessions.update("file", toBase64(edit((document) => withParagraph(document, "p_x", "前の記録での編集"))), late, "manual", 1, path.basename(before));
     expect(session.journal.outbox()).toEqual([]);
+    expect(JSON.stringify(app.sessions.project("file"))).not.toContain("前の記録での編集");
+    const copied = JSON.stringify(await app.local.withLocalLibrary(() => app.local.loadDocument(copy.fileId)));
+    for (const text of ["オフラインで書いた本文", RULE, "前の記録での編集"]) expect(copied).toContain(text);
     expect(JSON.stringify(app.sessions.project("file"))).not.toContain(RULE);
     expect(JSON.stringify(app.sessions.project("file"))).toContain("オフラインで書いた本文");
     expect(app.events).toContainEqual({ type: "reset", fileId: "file" });
@@ -369,12 +375,15 @@ describe("unsent edits the server refuses for its own rules (MISS.md R21)", () =
 
     // The old record stays on disk with every unsent edit, and is never opened or sent again.
     const old = await SharedDocumentJournal.open(before);
-    expect(old.outbox().map((item) => item.identity.operationId)).toEqual(app.pendingIds);
+    expect(old.outbox().map((item) => item.identity.operationId)).toEqual([...app.pendingIds, late]);
     old.document.destroy();
     expect(app.internal.registry.retiredJournals).toContain(path.basename(before));
     expect(JSON.parse(await fs.readFile(path.join(before, "retired.json"), "utf8"))).toMatchObject({ localFileId: "file", copyFileId: copy.fileId });
     expect((await app.ledger()).filter((entry) => entry.event === "shared-document-followed-server")).toEqual([
       expect.objectContaining({ fileId: "file", copyFileId: copy.fileId, pending: 3, retiredJournal: path.basename(before) }),
+    ]);
+    expect((await app.ledger()).filter((entry) => entry.event === "shared-document-followed-edit-kept")).toEqual([
+      expect.objectContaining({ fileId: "file", copyFileId: copy.fileId, operationId: late, retiredJournal: path.basename(before) }),
     ]);
     await expect(fs.access(path.join(app.directory, "collaboration-v1", "follow-server-file.json"))).rejects.toThrow();
 
@@ -401,7 +410,7 @@ describe("unsent edits the server refuses for its own rules (MISS.md R21)", () =
     const load = (fileId: string) => app.local.withLocalLibrary(() => app.local.loadDocument(fileId));
 
     server.failNextSnapshot = true;
-    await expect(app.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー")).rejects.toThrow("UNAVAILABLE");
+    await expect(app.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー")).rejects.toThrow("HTTP_503");
     const [left] = await copies();
     // The unsent paragraph is removed from the copy before calling again.
     const document = (await load(left.fileId))!;
@@ -430,7 +439,7 @@ describe("unsent edits the server refuses for its own rules (MISS.md R21)", () =
     const copies = async () => (await app.local.withLocalLibrary(() => app.local.listFiles())).filter((file) => file.title.startsWith("共有教材 のコピー"));
 
     server.failNextSnapshot = true;
-    await expect(app.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー")).rejects.toThrow("UNAVAILABLE");
+    await expect(app.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー")).rejects.toThrow("HTTP_503");
     expect(await copies()).toHaveLength(1);
     // Nothing switched: the edits still wait, and still say why.
     expect(app.internal.sessions.get("file")!.journal.outbox()).toHaveLength(1);
@@ -438,7 +447,7 @@ describe("unsent edits the server refuses for its own rules (MISS.md R21)", () =
 
     // Again, with nothing edited since: the same copy.
     server.failNextSnapshot = true;
-    await expect(app.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー")).rejects.toThrow("UNAVAILABLE");
+    await expect(app.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー")).rejects.toThrow("HTTP_503");
     expect(await copies()).toHaveLength(1);
 
     // An edit made since is not in that copy: the next call makes one that has it.
@@ -448,5 +457,209 @@ describe("unsent edits the server refuses for its own rules (MISS.md R21)", () =
     expect(all).toHaveLength(2);
     expect(JSON.stringify(await app.local.withLocalLibrary(() => app.local.loadDocument(copy.fileId)))).toContain("中断の後に書いた本文");
     expect(JSON.stringify(app.sessions.project("file"))).not.toContain(RULE);
+  });
+});
+
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/**
+ * Holds the registry write (the moment the record is switched) until the returned `proceed`, and says when
+ * it is reached. What the test does meanwhile runs from the test, as an editor's call would, not inside the switch.
+ */
+function holdRegistryWrite(onReach: () => void | Promise<void> = () => {}) {
+  const open = fs.open.bind(fs);
+  let reached!: () => void;
+  const reachedAt = new Promise<void>((resolve) => { reached = resolve; });
+  let proceed!: () => void;
+  const proceeding = new Promise<void>((resolve) => { proceed = resolve; });
+  let held = false;
+  vi.spyOn(fs, "open").mockImplementation(async (...args: Parameters<typeof fs.open>) => {
+    if (!held && typeof args[0] === "string" && /registry\.json\.[^/]+\.tmp$/.test(args[0])) {
+      held = true;
+      reached();
+      await onReach();
+      await proceeding;
+    }
+    return open(...args);
+  });
+  return { reached: reachedAt, proceed };
+}
+
+// Review of #574: switching to the server's version raced the editor and the copy, and the registry changed
+// in memory before it was on disk. Each case below is a step of the review, as a test.
+describe("following the server's version while the material is in use (review of #574)", () => {
+  async function refused(options: Parameters<typeof start>[1] & { extra?: (document: ObjectValue) => void } = {}) {
+    const server = sharedServer();
+    const edit = replica(server.remote.snapshot());
+    const app = await start(server, { ...options, pending: [
+      edit((document) => withParagraph(document, "p_b", RULE)),
+      edit((document) => withParagraph(document, "p_c", "未同期の段落")),
+    ] });
+    await expect(app.sessions.flush("file", true)).rejects.toThrow("INVALID_REQUEST");
+    const record = app.internal.sessions.get("file")!.journal.directory;
+    const load = (fileId: string) => app.local.withLocalLibrary(() => app.local.loadDocument(fileId));
+    const copies = async () => (await app.local.withLocalLibrary(() => app.local.listFiles())).filter((file) => file.title.startsWith("共有教材 のコピー"));
+    return { server, edit, app, record, load, copies };
+  }
+
+  // 2: the last check of the copy, then (while the registry was written) a save removed the unsent paragraph
+  // from the copy, and the switch went on with that copy.
+  it("checks the copy and switches as one step: a save of the copy waits until the switch is done", async () => {
+    const { app, load, copies } = await refused();
+    const write = holdRegistryWrite();
+    const switching = app.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー");
+    await write.reached;
+    // Someone removes the unsent paragraph from the copy while the switch waits for the registry.
+    const [made] = await copies();
+    const document = (await load(made.fileId))!;
+    const saving = app.local.withLocalLibrary(() => app.local.saveDocument(made.fileId, {
+      ...document, content: document.content.filter((block) => block.id !== "p_c"),
+    }, { expectedRevision: made.revision }));
+    await Promise.race([saving, delay(200)]);
+    // When the record is switched, the copy still holds every unsent edit.
+    const atSwitch = JSON.stringify(await load(made.fileId));
+    write.proceed();
+    const copy = await switching;
+    expect(copy.fileId).toBe(made.fileId);
+    expect(atSwitch).toContain("未同期の段落");
+    expect(atSwitch).toContain(RULE);
+    // The save goes through after the switch: an edit of the copy, made after it held everything.
+    expect(await saving).toMatchObject({ ok: true });
+  });
+
+  // 3: input went on while the switch was being made; an edit queued behind it was refused (EPOCH_CHANGED)
+  // and was in none of the copy, the old record and the new shared material.
+  it("stops input in the window and saves what it took before switching: nothing typed meanwhile is lost", async () => {
+    let onEvent: (event: CollaborationEvent) => void = () => {};
+    const { app, edit, record, load } = await refused({ onEvent: (event) => onEvent(event) });
+    // The editor window: it types all along, sending each edit after the last one was saved, as the
+    // renderer does, and answers a stop once what it sent has been saved.
+    const window = 7;
+    app.sessions.addWriter(window);
+    let pause: string | undefined;
+    let stopped = false;
+    onEvent = (event) => {
+      if (event.type === "input" && event.fileId === "file") pause = event.paused ? event.pauseId : undefined;
+    };
+    const typed: string[] = [];
+    const refusedEdits: unknown[] = [];
+    let answered: string | undefined;
+    const typing = (async () => {
+      for (let n = 0; !stopped; n++) {
+        if (pause) {
+          if (answered !== pause) app.sessions.inputPaused(window, "file", answered = pause, true);
+        } else {
+          const text = `切り替え中の入力${n}`;
+          await app.sessions.update("file", toBase64(edit((document) => withParagraph(document, `p_t${n}`, text))), randomUUID(), "manual", 1, path.basename(record))
+            .then(() => { typed.push(text); }, (error: unknown) => { refusedEdits.push(error); });
+        }
+        await delay(1);
+      }
+    })();
+    while (typed.length < 3) await delay(1);
+    // The registry write takes a while, as on a slow disk.
+    const write = holdRegistryWrite(() => delay(50));
+    write.proceed();
+    const copy = await app.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー");
+    stopped = true;
+    await typing;
+    expect(refusedEdits).toEqual([]);
+    const kept = JSON.stringify(await load(copy.fileId));
+    for (const text of typed) expect(kept).toContain(text);
+    // Input stopped once, and came back after the switch.
+    expect(app.events.filter((event) => event.type === "input")).toEqual([
+      { type: "input", fileId: "file", pauseId: answered, paused: true },
+      { type: "input", fileId: "file", pauseId: answered, paused: false },
+    ]);
+  });
+
+  // 3, continued: an edit that still reaches main while the record is being switched (from a window the
+  // stop did not reach) is kept in the old record and in the copy.
+  it("keeps an edit that reaches main while the record is switched in the copy", async () => {
+    const { app, edit, record, load } = await refused();
+    const write = holdRegistryWrite();
+    const switching = app.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー");
+    await write.reached;
+    const late = randomUUID();
+    const sending = app.sessions.update("file", toBase64(edit((document) => withParagraph(document, "p_late", "切り替えの最中に届いた入力"))), late, "manual", 1, path.basename(record));
+    write.proceed();
+    const copy = await switching;
+    await expect(sending).resolves.toBeUndefined();
+    expect(JSON.stringify(await load(copy.fileId))).toContain("切り替えの最中に届いた入力");
+    expect(JSON.stringify(app.sessions.project("file"))).not.toContain("切り替えの最中に届いた入力");
+    const old = await SharedDocumentJournal.open(record);
+    expect(old.outbox().map((item) => item.identity.operationId)).toContain(late);
+    old.document.destroy();
+  });
+
+  // 4: the registry write failed (ENOSPC) after memory already named the new record; input went on in the
+  // old one, a sync wrote the registry, and after a restart the edits were only in the retired record.
+  it("leaves the record in use when the registry cannot be written, so nothing written after is lost", async () => {
+    const { server, app, edit, record } = await refused();
+    // The disk is full when the registry is written to switch the record.
+    let failed = false;
+    const open = fs.open.bind(fs);
+    vi.spyOn(fs, "open").mockImplementation(async (...args: Parameters<typeof fs.open>) => {
+      if (!failed && typeof args[0] === "string" && /registry\.json\.[^/]+\.tmp$/.test(args[0])) {
+        failed = true;
+        throw Object.assign(new Error("ENOSPC: no space left on device, open"), { code: "ENOSPC" });
+      }
+      return open(...args);
+    });
+    // The user is told.
+    await expect(app.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー")).rejects.toThrow("ENOSPC");
+    expect(failed).toBe(true);
+    // Memory still names the record in use, as the disk does.
+    expect(app.internal.registry.files.file.journalDirectory ?? server.sharedId).toBe(path.basename(record));
+    expect(app.internal.registry.retiredJournals ?? []).not.toContain(path.basename(record));
+    expect(app.internal.sessions.get("file")!.journal.directory).toBe(record);
+
+    // Typing goes on, and a sync writes the registry (the server gives another role).
+    await app.sessions.update("file", toBase64(edit((document) => withParagraph(document, "p_after", "失敗の後に書いた本文"))), randomUUID(), "manual", 1, path.basename(record));
+    server.role = "admin";
+    await expect(app.sessions.flush("file", true)).rejects.toThrow("INVALID_REQUEST");
+    const written = JSON.parse(await fs.readFile(path.join(app.directory, "collaboration-v1", "registry.json"), "utf8")) as { files: Record<string, { role: string; journalDirectory?: string }>; retiredJournals?: string[] };
+    expect(written.files.file.role).toBe("admin");
+
+    await app.close();
+    const restarted = await start(server, { directory: app.directory });
+    await restarted.sessions.read("file");
+    expect(restarted.internal.sessions.get("file")!.journal.directory).toBe(record);
+    expect(JSON.stringify(restarted.sessions.project("file"))).toContain("失敗の後に書いた本文");
+    expect(JSON.stringify(restarted.sessions.project("file"))).toContain("未同期の段落");
+    // Calling again then switches, with a copy that has it.
+    const copy = await restarted.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー");
+    expect(JSON.stringify(await restarted.local.withLocalLibrary(() => restarted.local.loadDocument(copy.fileId)))).toContain("失敗の後に書いた本文");
+  });
+
+  // 5: refused.json kept a code this app does not know and the server's revision as it came.
+  it("keeps neither a code it does not know nor the server's revision text in refused.json", async () => {
+    const PRIVATE = ["TANAKA", "taro.tanaka"];
+    const server = sharedServer();
+    server.code = "TANAKA_TARO";
+    server.revision = "deploy by taro.tanaka@example.com";
+    const edit = replica(server.remote.snapshot());
+    const app = await start(server, { pending: [edit((document) => withParagraph(document, "p_b", RULE))] });
+    await expect(app.sessions.flush("file", true)).rejects.toThrow("HTTP_400");
+    const file = path.join(app.internal.sessions.get("file")!.journal.directory, "refused.json");
+    const revisionHash = createHash("sha256").update(server.revision).digest("hex");
+    const kept = JSON.parse(await fs.readFile(file, "utf8")) as Record<string, unknown>;
+    expect(kept).toMatchObject({ code: "HTTP_400", status: 400, serverRevisionHash: revisionHash });
+    expect(kept).not.toHaveProperty("serverRevision");
+    for (const text of PRIVATE) expect(JSON.stringify(kept)).not.toContain(text);
+    const updates = server.updateCount();
+
+    // A refused.json another build wrote, with the code and the revision as the server sent them.
+    await app.close();
+    const { serverRevisionHash: _hash, ...rest } = kept;
+    void _hash;
+    await fs.writeFile(file, JSON.stringify({ ...rest, code: "TANAKA_TARO", serverRevision: server.revision }));
+    const restarted = await start(server, { directory: app.directory });
+    await expect(restarted.sessions.flush("file", true)).rejects.toThrow("HTTP_400");
+    // The same server: the edits are not sent again.
+    expect(server.updateCount()).toBe(updates);
+    expect(restarted.lastStatus()).toMatchObject({ detail: { refusal: { code: "HTTP_400" } } });
+    const rewritten = await fs.readFile(file, "utf8");
+    expect(JSON.parse(rewritten)).toMatchObject({ code: "HTTP_400", serverRevisionHash: revisionHash });
+    for (const text of PRIVATE) expect(rewritten).not.toContain(text);
   });
 });
