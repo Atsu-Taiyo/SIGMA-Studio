@@ -31,12 +31,18 @@ async function chooseToolbarFont(page: Page, name: string) {
   await page.getByRole("menu", { name: "フォント", exact: true }).getByRole("menuitemradio", { name, exact: true }).first().click();
 }
 
-async function createBlank(page: Page, title: string) {
+/**
+ * 新しい教材を開き、本文に触れる前のツールバーの書体を確かめてから本文をクリックする。
+ * 触れる前も、書き始める書体を出す (M PLUS 1p のまま残さない)。
+ */
+async function createBlank(page: Page, title: string, startingFont: string) {
   const document = createBlankDocument(title);
   const result = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), document);
   await page.reload();
   await expect(body(page)).toBeVisible();
+  await expect(fontButton(page)).toHaveAttribute("aria-label", `フォント: ${startingFont}`);
   await body(page).click();
+  await expect(fontButton(page)).toHaveAttribute("aria-label", `フォント: ${startingFont}`);
   return result.file.fileId;
 }
 
@@ -59,15 +65,14 @@ test("the default font from settings is used until another font is chosen, in ev
     });
 
     // 設定を触っていなければ TeX の書体。
-    const tex = await createBlank(page, "TeX");
-    await expect(fontButton(page)).toHaveAttribute("aria-label", "フォント: TeX");
+    const tex = await createBlank(page, "TeX", "TeX");
     await page.keyboard.insertText("次の関数 f(x) = 2x + 13 の最大値を求めよ。The quick brown fox “引用” …… 12345");
     await expect.poll(() => loadDocument(page, tex)).toMatchObject({ content: [{ children: [{ fontFamily: TEX_BODY_FONT_FAMILY }] }] });
     expect(await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('16px KaTeX_Main'); })).toBe(true);
     await page.screenshot({ path: testInfo.outputPath("default-font-tex.png") });
 
     // 空の行にカーソルがあるまま既定を2回変えても、最後に決めた書体で書き始める。
-    const first = await createBlank(page, "既定のフォント");
+    const first = await createBlank(page, "既定のフォント", "TeX");
     await chooseDefaultFont(page, "Menlo");
     await body(page).click();
     await expect(fontButton(page)).toHaveAttribute("aria-label", "フォント: Menlo");
@@ -96,6 +101,7 @@ test("the default font from settings is used until another font is chosen, in ev
     await page.keyboard.press("Escape");
     await expect(created).toBeHidden();
     await expect(body(page)).not.toContainText("既定の明朝");
+    await expect(fontButton(page)).toHaveAttribute("aria-label", "フォント: Noto Serif JP");
     await body(page).click();
     await expect(fontButton(page)).toHaveAttribute("aria-label", "フォント: Noto Serif JP");
 
@@ -103,8 +109,7 @@ test("the default font from settings is used until another font is chosen, in ev
     app = await launch();
     page = await app.firstWindow();
     await expect(body(page)).toBeVisible();
-    const restarted = await createBlank(page, "再起動後");
-    await expect(fontButton(page)).toHaveAttribute("aria-label", "フォント: Noto Serif JP");
+    const restarted = await createBlank(page, "再起動後", "Noto Serif JP");
     await page.keyboard.insertText("再起動後も明朝");
     await expect.poll(() => loadDocument(page, restarted)).toMatchObject({
       content: [{ children: [{ text: "再起動後も明朝", fontFamily: DEFAULT_SERIF_BODY_FONT_FAMILY }] }],
@@ -129,6 +134,7 @@ test("the default font from settings is used until another font is chosen, in ev
       { type: "paragraph", id: "blank", children: [] },
       { type: "paragraph", id: "next", children: [] },
     ]);
+    await expect(fontButton(page)).toHaveAttribute("aria-label", "フォント: M PLUS 1p");
     await page.locator('.page-flow .ProseMirror [data-sigma-doc-id="blank"]').click();
     await page.locator('.page-flow .ProseMirror [data-sigma-doc-id="next"]').click();
     await page.keyboard.insertText("続き");
@@ -140,8 +146,7 @@ test("the default font from settings is used until another font is chosen, in ev
 
     // 既定を外すと、最後に選んだ書体 (M PLUS 1p) の引き継ぎに戻る。
     await chooseDefaultFont(page, "最後に選んだフォント");
-    await createBlank(page, "既定なし");
-    await expect(fontButton(page)).toHaveAttribute("aria-label", "フォント: M PLUS 1p");
+    await createBlank(page, "既定なし", "M PLUS 1p");
   } finally {
     await app.close();
     rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
