@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [timeout, ok, timeout-loaded, vitest]
+        mode: [timeout, ok, timeout-loaded]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -29,10 +29,17 @@ jobs:
         run: |
           mkdir -p ../../tmp/tikz-stress
           cat > zz-harness.ts <<'TS'
+          import { Worker } from "node:worker_threads";
           import { renderTikz } from "./electron/tikz-renderer";
           import { EMPTY_TIKZ_ENVIRONMENT } from "./src/features/document/tikz";
           const [workerPath, mode, count] = process.argv.slice(2);
           (async () => {
+            if (mode === "probe") {
+              const worker = new Worker(workerPath, { workerData: { source: String.raw`\begin{tikzpicture}\draw (0,0) circle (1);\end{tikzpicture}`, environment: EMPTY_TIKZ_ENVIRONMENT } });
+              worker.on("error", (error) => { console.error("worker error:", error); process.exitCode = 2; });
+              worker.on("message", (message) => { console.log("worker message:", JSON.stringify(message).slice(0, 200)); void worker.terminate(); });
+              return;
+            }
             const counts: Record<string, number> = {};
             for (let i = 0; i < Number(count); i++) {
               const ok = mode === "ok";
@@ -42,6 +49,7 @@ jobs:
               counts[key] = (counts[key] ?? 0) + 1;
             }
             console.log(mode, JSON.stringify(counts));
+            if (!counts[mode === "ok" ? "ok" : "timeout"]) process.exitCode = 3;
           })();
           TS
           node -e '
@@ -51,6 +59,9 @@ jobs:
               await build({ entryPoints: ["zz-harness.ts"], outfile: "../../tmp/tikz-stress/harness.cjs", bundle: true, packages: "external", platform: "node", format: "cjs" });
             })();
           '
+      - name: Probe the worker once
+        if: matrix.mode != 'vitest'
+        run: ls -la tmp/tikz-stress && node tmp/tikz-stress/harness.cjs tmp/tikz-stress/worker.cjs probe 1
       - name: Stress
         run: |
           set +e
