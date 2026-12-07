@@ -1682,6 +1682,10 @@ export class CollaborationSessions {
       ...fields,
       error: error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500),
       ...(error && typeof error === "object" && "code" in error ? { code: error.code } : {}),
+      // Which request was refused and the check the server names: most refusals are INVALID_REQUEST (MISS.md R21).
+      ...(error instanceof CollaborationHttpError
+        ? { status: error.status, ...(error.details.action ? { action: error.details.action } : {}), ...(error.details.reason ? { reason: error.details.reason } : {}) }
+        : {}),
     });
   }
   private async accessAsset(
@@ -2257,7 +2261,7 @@ export class CollaborationSessions {
       await response.body?.cancel();
       throw new Error("ACCOUNT_CHANGED");
     }
-    if (!response.ok) throw await responseError(response);
+    if (!response.ok) throw await responseError(response, route);
     return response;
   }
   async request<T>(route: string, body?: unknown): Promise<T> {

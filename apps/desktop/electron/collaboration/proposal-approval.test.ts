@@ -12,7 +12,7 @@ import { isProposalMergeQuiet } from "@/lib/ai/proposal-merge-basis";
 import { createAiEditSessionDocumentDraft, type AiEditSessionDraft, type SigmaDocMutationOp } from "@/lib/ai/sigma-doc-edit-schema";
 import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
 import { deleteBlocksFromDocument, findBlock, updateBlockInDocument } from "@/lib/document-tree";
-import { createCurrentLocaleTranslator } from "@/lib/i18n";
+import { createCurrentLocaleTranslator, createTranslator } from "@/lib/i18n";
 import { computeDocumentBlockHashes } from "@/lib/sigma-doc-block-hash";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { LocalMcpEditProposalStore } from "../local-sigma-doc-proposal-store";
@@ -23,9 +23,17 @@ import { replayProposalDraft } from "../proposals/replay";
 import { createSharedProposalApprover } from "./proposal-approval";
 import { approvalFile, readSharedProposal } from "./proposal-context";
 import { observeDocumentRead, withDocumentReadScope } from "../ai-read-state";
-import { CollaborationHttpError } from "./transport";
+import { CollaborationHttpError, responseError } from "./transport";
 
 const te = createCurrentLocaleTranslator("error");
+
+/** What the sync server answers a request it refuses, as the session reads it from the HTTP response. */
+const refusal = (action: string, body: Record<string, unknown>, status = 400) =>
+  responseError(Response.json(body, { status }), `/documents/77777777-7777-4777-8777-777777777777/${action}`);
+const refusedMessage = (step: "Sync" | "Approval", reply: string) => te(`electron.proposal.sharedServerRejectedDuring${step}`, {
+  message: te("electron.proposal.sharedServerRejected"),
+  reply,
+});
 
 const paragraph = (id: string, text = `段落 ${id}`) => ({ id, type: "paragraph" as const, children: [{ type: "text" as const, text }] });
 const geo = (id: string, x: number, extra: Record<string, unknown> = {}) => ({
@@ -472,17 +480,72 @@ describe("shared proposal approval", () => {
   // before every approval failed — and was reported as "the target was changed or deleted".
   it("reports a sync the server refuses as the server refusing it, not as a conflict", async () => {
     const proposal = await fixture.createProposal(draftOf([replace("p_1", "The dog sat.")]));
-    fixture.sessions.flush.mockRejectedValueOnce(new CollaborationHttpError("INVALID_REQUEST", 400));
+    // A server that sends only the code (the deployed one before it sent its reason).
+    fixture.sessions.flush.mockRejectedValueOnce(await refusal("updates", { error: "INVALID_REQUEST" }));
 
-    await expect(fixture.approve(proposal)).resolves.toEqual({ ok: false, error: te("electron.proposal.sharedServerRejected") });
+    await expect(fixture.approve(proposal)).resolves.toEqual({ ok: false, error: refusedMessage("Sync", "INVALID_REQUEST") });
     expect(await fixture.statusOf(proposal)).toBe("pending");
     expect(fixture.requests).toEqual([]);
   });
 
+  // The owner's report: "共有サーバーが変更を受け付けなかったので承認できませんでした", with nothing on which
+  // check refused it. The server names the check in its reply; the app showed and kept only its own sentence.
+  it("shows and logs the server's reply to a refused approval: its code, its reason and which step it refused", async () => {
+    const proposal = await fixture.createProposal(draftOf([replace("p_1", "The dog sat.")]));
+    fixture.sessions.flush.mockRejectedValueOnce(await refusal("updates", { error: "INVALID_REQUEST", reason: "custom@content.#.children" }));
+
+    const refusedSync = await fixture.approve(proposal);
+    expect(refusedSync).toEqual({ ok: false, error: refusedMessage("Sync", "INVALID_REQUEST（custom@content.#.children）") });
+    expect(!refusedSync.ok && refusedSync.error).toContain("断られたのは承認前の同期です。サーバーの返答: INVALID_REQUEST（custom@content.#.children）");
+
+    // The approval request itself is refused: the step says so. A reason that only repeats the code adds nothing.
+    fixture.failNextApprovalBeforeTheServer(await refusal("approve", { error: "INVALID_REQUEST", reason: "TypeError in applyDraft < replayDrafts" }));
+    const refusedApproval = await fixture.approve(proposal);
+    expect(!refusedApproval.ok && refusedApproval.error).toContain("断られたのは承認の送信です。サーバーの返答: INVALID_REQUEST（TypeError in applyDraft < replayDrafts）");
+    fixture.failNextApprovalBeforeTheServer(await refusal("approve", { error: "MISSING_PRECONDITION", reason: "MISSING_PRECONDITION" }));
+    expect(await fixture.approve(proposal)).toEqual({ ok: false, error: refusedMessage("Approval", "MISSING_PRECONDITION") });
+
+    // The approval request syncs first: a refused sync there is still the sync.
+    fixture.failNextApprovalBeforeTheServer(await refusal("updates", { error: "PAYLOAD_LIMIT" }, 413));
+    expect(await fixture.approve(proposal)).toEqual({ ok: false, error: refusedMessage("Sync", "PAYLOAD_LIMIT") });
+    expect(await fixture.statusOf(proposal)).toBe("pending");
+
+    // One line per failure in data/logs/ledger.log, with codes and identifiers only.
+    const ledger = await fixture.readLedger();
+    const failures = ledger.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.event === "shared-proposal-approval-failed");
+    expect(failures).toEqual([
+      expect.objectContaining({ fileId: fixture.fileId, proposals: 1, step: "sync", action: "updates", status: 400, code: "INVALID_REQUEST", reason: "custom@content.#.children" }),
+      expect.objectContaining({ step: "approve", action: "approve", status: 400, code: "INVALID_REQUEST", reason: "TypeError in applyDraft < replayDrafts" }),
+      expect.objectContaining({ step: "approve", action: "approve", status: 400, code: "MISSING_PRECONDITION" }),
+      expect.objectContaining({ step: "sync", action: "updates", status: 413, code: "PAYLOAD_LIMIT" }),
+    ]);
+    expect(failures.every((entry) => typeof entry.ts === "string")).toBe(true);
+    expect(ledger).not.toContain("The dog sat");
+    expect(ledger).not.toContain("The cat sat");
+
+    // English.
+    const en = createTranslator("en", "error");
+    expect(en("electron.proposal.sharedServerRejectedDuringSync", {
+      message: en("electron.proposal.sharedServerRejected"),
+      reply: en("electron.proposal.serverReplyWithReason", { code: "INVALID_REQUEST", reason: "custom@content.#.children" }),
+    })).toBe("The sharing server did not accept changes to this material, so the proposal was not approved. The server may not support this app version's format yet. Your edits are saved on this device. It was refused during the sync before approval. Server reply: INVALID_REQUEST (custom@content.#.children)");
+  });
+
+  it("logs a failed approval without the error's text", async () => {
+    const proposal = await fixture.createProposal(draftOf([replace("p_1", "The dog sat.")]));
+    fixture.failNextApprovalBeforeTheServer(new Error("The dog sat. を適用できません"));
+    await expect(fixture.approve(proposal)).resolves.toMatchObject({ ok: false });
+    const ledger = await fixture.readLedger();
+    expect(ledger).toContain('"event":"shared-proposal-approval-failed"');
+    expect(ledger).toContain('"code":"Error"');
+    expect(ledger).not.toContain("The dog sat");
+  });
+
   it("tells a refused approval and a server-side conflict apart", async () => {
     const proposal = await fixture.createProposal(draftOf([replace("p_1", "The dog sat.")]));
-    fixture.failNextApprovalBeforeTheServer(new CollaborationHttpError("INVALID_REQUEST", 400));
-    await expect(fixture.approve(proposal)).resolves.toEqual({ ok: false, error: te("electron.proposal.sharedServerRejected") });
+    fixture.failNextApprovalBeforeTheServer(await refusal("approve", { error: "INVALID_REQUEST" }));
+    await expect(fixture.approve(proposal)).resolves.toEqual({ ok: false, error: refusedMessage("Approval", "INVALID_REQUEST") });
 
     for (let attempt = 0; attempt < 3; attempt += 1) {
       fixture.sessions.approve.mockRejectedValueOnce(new CollaborationHttpError("PROPOSAL_CONFLICT", 409));

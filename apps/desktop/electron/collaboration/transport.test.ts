@@ -44,3 +44,18 @@ it("tells a server refusing the document's edits apart from being offline", () =
   expect(syncFailureStatus(new CollaborationHttpError("RATE_LIMIT", 429))).toBe("offline");
   expect(syncFailureStatus(new TypeError("fetch failed"))).toBe("offline");
 });
+
+// The server names the check that refused a request (a code, a schema path or a function name, never the
+// material). The app keeps it with the request the refusal answered, and ignores anything else.
+it("keeps the reason the server gives for a refusal and the request it refused", async () => {
+  const route = "/documents/77777777-7777-4777-8777-777777777777/updates";
+  const named = await responseError(Response.json({ error: "INVALID_REQUEST", reason: "custom@content.#.children" }, { status: 400 }), route);
+  expect(named).toMatchObject({ message: "INVALID_REQUEST", status: 400, details: { reason: "custom@content.#.children", action: "updates" } });
+  expect((await responseError(Response.json({ error: "INVALID_REQUEST" }, { status: 400 }), route)).details).toEqual({ action: "updates" });
+  expect((await responseError(Response.json({ error: "INVALID_REQUEST", reason: "第2問の解答" }, { status: 400 }), route)).details.reason).toBeUndefined();
+  expect((await responseError(Response.json({ error: "INVALID_REQUEST", reason: { code: "custom" } }, { status: 400 }))).details).toEqual({});
+  expect((await responseError(Response.json({ error: "INVALID_REQUEST", reason: "x".repeat(301) }, { status: 400 }))).details.reason).toBeUndefined();
+  expect((await responseError(Response.json({ error: "PROPOSAL_CONFLICT" }, { status: 409 }), "/documents/abc/approve")).details.action).toBe("approve");
+  expect((await responseError(Response.json({ error: "INVALID_ASSET" }, { status: 400 }), "/documents/abc/assets/img_1")).details.action).toBe("assets");
+  expect((await responseError(Response.json({ error: "FORBIDDEN" }, { status: 403 }), "/catalog/nodes")).details.action).toBeUndefined();
+});

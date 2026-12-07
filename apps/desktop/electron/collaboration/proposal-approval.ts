@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { promises as fs } from "node:fs";
 import { durableWrite } from "./journal";
+import { logLedgerEvent } from "../ledger-log";
 import { normalizeOverlaySnapshot, type SigmaDocument } from "@/features/document";
 import { rewriteAiOverlayShapeReplacementDrafts } from "@/lib/ai/overlay-shape-replacement";
 import type { AiEditSessionDraft } from "@/lib/ai/sigma-doc-edit-schema";
@@ -14,7 +15,7 @@ import {
 import { computeDocumentBlockHashes } from "@/lib/sigma-doc-block-hash";
 import type { CollaborationSessions } from "./sessions";
 import { readSharedProposal } from "./proposal-context";
-import { isServerRejection } from "./transport";
+import { CollaborationHttpError, isServerRejection } from "./transport";
 import type { LocalMcpEditProposalStore } from "../local-sigma-doc-proposal-store";
 import type {
   ProposalApprovalPorts,
@@ -94,7 +95,7 @@ export function createSharedProposalApprover(
           for (let attempt = 1; ; attempt += 1) {
             // This window's projection only catches up with the other participants on an online
             // flush; the merge and the rebuilt preconditions must read what the server holds now.
-            await throughServer(() => sessions.flush(fileId, true));
+            await throughServer("sync", () => sessions.flush(fileId, true));
             before = sessions.project(fileId)!;
             try {
               const recordedAttempt = JSON.parse(await fs.readFile(attemptFile, "utf8")) as { before: SigmaDocument; prepared: PreparedApproval };
@@ -114,7 +115,7 @@ export function createSharedProposalApprover(
             if (!prepared.approval) break;
             const approval = prepared.approval;
             try {
-              accepted = await throughServer(async () => {
+              accepted = await throughServer("approve", async () => {
                 try {
                   return await sessions.approve(fileId, approval, records.map((proposal) => proposal.proposalId));
                 } catch (error) {
@@ -189,6 +190,7 @@ export function createSharedProposalApprover(
             mergeReport: prepared.report,
           };
         } catch (error) {
+          logApprovalFailure(path.dirname(sessions.directory), fileId, proposals.length, error);
           return sharedApprovalFailure(error, ports.translate);
         }
       },
@@ -217,16 +219,62 @@ async function readSharedProposalOrRebuild(userData: string, proposal: LocalMcpE
   }
 }
 
+/** What the approval was doing when the server answered: the sync before it, or the approval request. */
+type ServerStep = "sync" | "approve";
+
 /** A failure while this window talked to the sync server (the pre-approval sync or the approval itself). */
 class ServerStepError extends Error {
-  constructor(readonly reason: unknown) {
+  constructor(readonly reason: unknown, readonly step: ServerStep) {
     super(String(reason));
   }
 }
 
-function throughServer<T>(step: () => Promise<T>): Promise<T> {
-  return step().catch((error: unknown) => {
-    throw new ServerStepError(error);
+function throughServer<T>(step: ServerStep, run: () => Promise<T>): Promise<T> {
+  return run().catch((error: unknown) => {
+    // The approval request syncs first too (`CollaborationSessions.approve`): a refused sync there is
+    // the document's unsent edits being refused, not the approval.
+    const syncRequest = error instanceof CollaborationHttpError && ["sync", "updates"].includes(error.details.action ?? "");
+    throw new ServerStepError(error, syncRequest ? "sync" : step);
+  });
+}
+
+/**
+ * The server's own words for a refusal: its code and, from a server that sends one, which check refused
+ * the request. Most refusals are `INVALID_REQUEST`, and the server keeps few of its logs, so this is what
+ * the people looking into a report have.
+ */
+function serverReply(error: CollaborationHttpError, translate: ProposalApprovalPorts["translate"]): string {
+  const { reason } = error.details;
+  // A check that refused with its own code names nothing more (`MISSING_PRECONDITION`).
+  return reason && reason !== error.message
+    ? translate("electron.proposal.serverReplyWithReason", { code: error.message, reason })
+    : error.message;
+}
+
+/** A code-shaped message only: an error's text can quote the material. */
+const errorCode = (error: unknown): string => {
+  const message = error instanceof Error ? error.message : String(error);
+  return /^[A-Z][A-Z0-9_]{0,99}$/.test(message) ? message : error instanceof Error ? error.name : typeof error;
+};
+
+/**
+ * One line in `data/logs/ledger.log` per failed approval of a shared document: what was refused and why,
+ * as codes and identifiers only (never the material).
+ */
+function logApprovalFailure(userData: string, fileId: string, proposals: number, error: unknown): void {
+  const cause = error instanceof ServerStepError ? error.reason : error;
+  logLedgerEvent(path.join(userData, "data"), "shared-proposal-approval-failed", {
+    fileId,
+    proposals,
+    step: error instanceof ServerStepError ? error.step : "local",
+    code: errorCode(cause),
+    ...(cause instanceof CollaborationHttpError
+      ? {
+          status: cause.status,
+          ...(cause.details.action ? { action: cause.details.action } : {}),
+          ...(cause.details.reason ? { reason: cause.details.reason } : {}),
+        }
+      : {}),
   });
 }
 
@@ -246,9 +294,14 @@ function sharedApprovalFailure(
   if (error instanceof ServerStepError)
     return {
       ok: false,
-      error: translate(isServerRejection(error.reason)
-        ? "electron.proposal.sharedServerRejected"
-        : "electron.proposal.sharedSyncUnavailable"),
+      error: isServerRejection(error.reason)
+        ? translate(error.step === "sync"
+          ? "electron.proposal.sharedServerRejectedDuringSync"
+          : "electron.proposal.sharedServerRejectedDuringApproval", {
+          message: translate("electron.proposal.sharedServerRejected"),
+          reply: serverReply(error.reason, translate),
+        })
+        : translate("electron.proposal.sharedSyncUnavailable"),
     };
   return { ok: false, error: translate("electron.proposal.applyFailed") };
 }

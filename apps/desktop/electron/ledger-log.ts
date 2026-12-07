@@ -43,6 +43,8 @@ export type LedgerEvent =
   | "shared-asset-save-failed"
   | "shared-asset-repair-attempted"
   | "shared-document-sync-failed"
+  // 共有教材のAI提案の承認の失敗。断られた段階 (承認前の同期・承認の送信)、サーバーのコードと理由。
+  | "shared-proposal-approval-failed"
   // 共有教材の画像の補修 (#251。MISS R3: 通常の同期では出ない)。
   | "shared-asset-repair"
   // 共有中のワークスペースに作成先の指定なしで作った教材 (取り込みなど)。オフラインで端末に置いた

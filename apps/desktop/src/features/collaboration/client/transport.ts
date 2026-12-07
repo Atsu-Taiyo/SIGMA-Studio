@@ -64,8 +64,31 @@ export interface AssetRefusalDetails {
   operationId?: string;
 }
 
+/**
+ * What a refusal says beyond its code, for the people looking into it. The code alone (most refusals are
+ * `INVALID_REQUEST`) does not say which check failed, and the server keeps few of its own logs.
+ */
+export interface RefusalDetails extends AssetRefusalDetails {
+  /**
+   * Which check refused the request, as the server words it: codes, schema paths and function names
+   * (e.g. `custom@content.#.children`), never the material. A server that predates it sends none.
+   */
+  reason?: string;
+  /** The document request that was refused (`updates`, `sync`, `approve`, `assets`…), as the server logs it. */
+  action?: string;
+}
+
 export class CollaborationHttpError extends Error {
-  constructor(message: string, readonly status: number, readonly retryAfterMs = 0, readonly details: AssetRefusalDetails = {}) { super(message); }
+  constructor(message: string, readonly status: number, readonly retryAfterMs = 0, readonly details: RefusalDetails = {}) { super(message); }
+}
+
+/** Printable ASCII only: the server sends no material, and anything else is not shown or logged. */
+const REFUSAL_REASON = /^[\x20-\x7E]{1,300}$/;
+
+/** The segment the server names a document request by: `/documents/<id>/<action>/…`. */
+function documentAction(route: string | undefined): string | undefined {
+  const action = route && /^\/documents\/[^/?#]+\/([a-z][a-z-]{0,39})(?:[/?#]|$)/.exec(route)?.[1];
+  return action || undefined;
 }
 
 const ASSET_ID = /^[A-Za-z0-9_-]{1,180}$/;
@@ -73,17 +96,23 @@ function boundedIds(value: unknown, pattern: RegExp): string[] | undefined {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && pattern.test(item)).slice(0, 100) : undefined;
 }
 
-export async function responseError(response: Response): Promise<CollaborationHttpError> {
+/** `route`: the request's path, so the refusal says which request it answered. */
+export async function responseError(response: Response, route?: string): Promise<CollaborationHttpError> {
   const value = await readResponseJson<unknown>(response, 64 * 1024).catch(() => null);
   const body = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const code = body.error;
   const missingAssetIds = boundedIds(body.missingAssetIds, ASSET_ID);
   const invalidAssetReferences = boundedIds(body.invalidAssetReferences, /^[^\0]{0,200}$/);
   const operationId = typeof body.operationId === "string" && /^[0-9a-f-]{36}$/i.test(body.operationId) ? body.operationId : undefined;
+  const reason = typeof body.reason === "string" && REFUSAL_REASON.test(body.reason) ? body.reason : undefined;
+  const action = documentAction(route);
   return new CollaborationHttpError(
     typeof code === "string" && /^[A-Z][A-Z0-9_]{0,99}$/.test(code) ? code : `HTTP_${response.status}`,
     response.status, retryAfterMilliseconds(response.headers.get("retry-after")),
-    { ...(missingAssetIds ? { missingAssetIds } : {}), ...(invalidAssetReferences ? { invalidAssetReferences } : {}), ...(operationId ? { operationId } : {}) },
+    {
+      ...(missingAssetIds ? { missingAssetIds } : {}), ...(invalidAssetReferences ? { invalidAssetReferences } : {}), ...(operationId ? { operationId } : {}),
+      ...(reason ? { reason } : {}), ...(action ? { action } : {}),
+    },
   );
 }
 
