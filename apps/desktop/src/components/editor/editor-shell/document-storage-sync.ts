@@ -31,7 +31,10 @@ export interface DocumentStorageSynchronizationOptions {
   openFileIdsRef: RefObject<string[]>;
   workspaceReadyRef: RefObject<boolean>;
   externalChangeFileIdsRef: RefObject<Set<string>>;
-  /** 自動承認が書いた版 (提案 ID と中身の指紋)。読んだ版が自分たちの操作かは `claimOwnAutomationWrite` だけが決める。 */
+  /**
+   * 自動承認が書いた版 (提案 ID と中身の指紋)。読んだ版が自分たちの操作かは `claimOwnAutomationWrite` だけが決め、
+   * 書いた後の最初の読み込みで使い切る。
+   */
   pendingAutoAppliedWritesByFileRef: RefObject<Map<string, AutoAppliedWrite[]>>;
   inFlightSavePromiseRef: RefObject<Promise<unknown> | null>;
   successfulDocumentSavesRef: RefObject<Map<string, SuccessfulDocumentSave<SigmaDocument>>>;
@@ -130,6 +133,8 @@ export function registerDocumentStorageSynchronization({
           }
         }
 
+        // この読み込みが読める承認は、読み込みを始めるまでに届いたものだけ。使い切るのもそれだけにする。
+        const writtenBeforeRead = pendingAutoAppliedWritesByFileRef.current.get(eventFileId) ?? [];
         const loaded = await loadWorkspaceDocument(eventFileId);
         if (cancelled || revision !== reloadRevision || eventFileId !== activeFileIdRef.current) {
           return;
@@ -149,18 +154,19 @@ export function registerDocumentStorageSynchronization({
         );
 
         const isStale = () => cancelled || revision !== reloadRevision || eventFileId !== activeFileIdRef.current;
-        // 読んだ版が自分たちの AI の自動承認で書かれた版かを決め、その承認を使い切る。決めるのは
-        // `claimOwnAutomationWrite` だけで、読んだ中身の指紋が承認の書いた版の指紋と一致したときだけ自分たちの
-        // 操作になる。版と結びつけずに ID だけで決めると、入口が読み込みをやめて ID が残ったとき、後から届いた
-        // 別の書き込みまで自分たちの操作と取り違え、競合した段落を承認の側で解いて、利用者が確定した文字を退避
-        // せずに上書きした (#597 のレビュー)。読んでから分類までは await を挟まない。
+        // 読んだ版が自分たちの AI の自動承認で書かれた版かを決め、読み込みの前に届いていた承認を、一致しても
+        // しなくても使い切る。決めるのは `claimOwnAutomationWrite` だけで、決まるのは取り込みを undo の 1 手に
+        // するかと状態表示の文言だけ。退避するかは見ない (`decideExternalDocumentChange`)。読んでから分類までは
+        // await を挟まない。
         //
         // 読む**手前**の早期 return (通知が新しい実行に追い越された / タブが変わった / 入口が差し替えをやめた)
-        // では使わない —— 後続の実行が同じ承認を読む必要がある。
+        // では使わない —— 後続の読み込みが、書いた後の最初の読み込みになる。
         const claimOwnAutomation = () => {
-          const pending = pendingAutoAppliedWritesByFileRef.current.get(eventFileId)
-            ?? (event.autoAppliedWrite ? [event.autoAppliedWrite] : []);
-          const claim = claimOwnAutomationWrite(pending, () => sigmaDocumentContentFingerprint(migrated));
+          const claim = claimOwnAutomationWrite({
+            writtenBeforeRead,
+            pending: pendingAutoAppliedWritesByFileRef.current.get(eventFileId) ?? [],
+            loadedContentFingerprint: () => sigmaDocumentContentFingerprint(migrated),
+          });
           if (claim.remaining.length > 0) {
             pendingAutoAppliedWritesByFileRef.current.set(eventFileId, claim.remaining);
           } else {
@@ -193,7 +199,7 @@ export function registerDocumentStorageSynchronization({
           areEquivalent: areSigmaDocumentsEquivalent,
         });
         if (quiet) {
-          // 読んだ版が承認の書いた版なら、ここで使い切る (画面はもうその中身になっている)。
+          // 読み込みの前に届いていた承認は、ここで使い切る (読んだ版が承認の書いた版なら、画面はもうその中身になっている)。
           claimOwnAutomation();
           adoptQuietly(quiet);
           return;
@@ -223,6 +229,7 @@ export function registerDocumentStorageSynchronization({
             isDirty: isCurrentDocumentDirty(),
             // undo できるかは作者で決まる。AI 承認は自分たちの適用なので 1 手として積み、
             // 他者の書き込みは積まない (積むと ⌘Z + autosave でディスク上の変更を消す)。
+            // 退避するかは作者で変えない (下の `merge` は誰が書いても同じ)。
             //
             // 承認の書いた版の指紋で「自分たちのものか」を判定できるのは、**次の 2 つの前提が
             // 成り立っている間だけ**:
@@ -240,12 +247,8 @@ export function registerDocumentStorageSynchronization({
             // autosave が採用済み revision で書き戻して、相手の変更をディスク上から消す。
             isOwnAutomation: own.isOwnAutomation,
             areEquivalent: areSigmaDocumentsEquivalent,
-            merge: (base, mine, theirs) => mergeExternalDocumentChange(
-              base,
-              mine,
-              theirs,
-              own.isOwnAutomation ? { resolution: "prefer-theirs" } : undefined,
-            ),
+            // 誰が書いても同じマージ。未保存の入力が競合で落ちるなら失敗し、退避してから読んだ版を採る。
+            merge: (base, mine, theirs) => mergeExternalDocumentChange(base, mine, theirs),
           });
 
           if (outcome.kind === "selfWrite" || outcome.kind === "alreadyInSync") {
@@ -254,14 +257,16 @@ export function registerDocumentStorageSynchronization({
             return;
           }
 
+          // 未保存の入力が読んだ版と競合したら、誰が書いた版でも、ここで同じように退避してから採る。退避の書き込みを
+          // 待つ間の入力は入口で断る (退避にも読み直した文書にも入らず、黙って消えていた。MISS.md R36)。
+          const backup = outcome.setAsideFirst ? await setAside() : null;
+          if (outcome.setAsideFirst && isStale()) {
+            return;
+          }
+
           if (outcome.kind === "adoptAsHistoryStep") {
             // 自分たちの自動適用 (AI 承認)。ユーザーから見れば自分の操作なので、現在の文書を
-            // 1 手として積んでから採用する。**どの並びでも履歴は消さない。** マージできなければ、
-            // 未保存の編集を退避してから採用する。
-            const backup = outcome.backupFirst ? await setAside() : null;
-            if (outcome.backupFirst && isStale()) {
-              return;
-            }
+            // 1 手として積んでから採用する。**どの並びでも履歴は消さない。**
             applyAutoApprovedExternalDocument({
               nextDocument: outcome.document,
               syncedDocument: migrated,
@@ -301,14 +306,7 @@ export function registerDocumentStorageSynchronization({
             return;
           }
 
-          // ここから下だけが履歴を失う経路 (他者の書き込みが未保存の編集とマージできなかった)。未保存の編集を
-          // 退避してから読み直す。退避の書き込みを待つ間の入力は入口で断る (退避にも読み直した文書にも入らず、
-          // 黙って消えていた。MISS.md R36)。
-          const backup = await setAside();
-          if (isStale()) {
-            return;
-          }
-
+          // ここから下だけが履歴を失う経路 (他者の書き込みを丸ごと採る)。競合した未保存の編集は上で退避してある。
           const currentSelectedId = selectedIdRef.current;
           const nextSelectedId = currentSelectedId && findBlock(migrated, currentSelectedId)
             ? currentSelectedId

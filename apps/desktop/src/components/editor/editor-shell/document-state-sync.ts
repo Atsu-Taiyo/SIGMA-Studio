@@ -104,6 +104,10 @@ export function takeLatestDocumentChange<T>(
  * 8 分岐と 5 種の setState を抱えていて、そのままでは「どの入力でどこへ行くか」を
  * 誰も確かめられない。
  *
+ * **退避するかは「誰が書いたか」を見ない** (MISS.md R36)。読んだ版と未保存の入力をマージして、入力が競合で
+ * 落ちる (マージが失敗する) ときは、AI の承認でも外部の書き込みでも、未保存の入力を退避してから読んだ版を採る
+ * (`setAsideFirst`)。
+ *
  * **undo できるかは「誰が書いたか」で決まる。**
  *
  * - **自分たちの自動適用 (AI 承認)** → 履歴に 1 手として積む。ユーザーから見れば自分の
@@ -125,7 +129,7 @@ export type ExternalDocumentChangeOutcome<T> =
   /**
    * **自分たちの自動適用**。現在の文書を 1 手として積んでから採用する。
    *
-   * - `backupFirst` … 未保存の編集がマージできなかったので、採用の前に別教材へ退避する。
+   * - `setAsideFirst` … 未保存の入力が読んだ版と競合したので、採用の前に別教材へ退避する。
    * - `replacesWholeDocument` … 採用するのが文書まるごと (マージ結果ではない)。**呼び出し元が
    *   どのステータス文言を出すかだけを決める。**
    *
@@ -133,21 +137,21 @@ export type ExternalDocumentChangeOutcome<T> =
    *   **していない** —— 自分たちの適用でそこまでやるのは main 時点でも同じで、本 WI で挙動を
    *   広げないため。開いたままのパネルが AI 適用で消えたブロックを指し続ける件は follow-up。
    */
-  | { kind: "adoptAsHistoryStep"; document: T; backupFirst: boolean; replacesWholeDocument: boolean }
+  | { kind: "adoptAsHistoryStep"; document: T; setAsideFirst: boolean; replacesWholeDocument: boolean }
   /**
    * **他者の書き込み**をマージして採用する。履歴には触らない (積みも消しもしない)。
    *
-   * 打鍵中に着弾するので、選択やパネルにも触らない軽量経路。
+   * 打鍵中に着弾するので、選択やパネルにも触らない軽量経路。マージできたので退避するものは無い。
    */
-  | { kind: "adoptMergedFromForeignWrite"; merged: T }
+  | { kind: "adoptMergedFromForeignWrite"; merged: T; setAsideFirst: false }
   /**
-   * **他者の書き込み**を丸ごと採用する。未保存の編集があれば退避し、**履歴は消す**。
+   * **他者の書き込み**を丸ごと採用する。未保存の入力が競合していれば先に退避し (`setAsideFirst`)、**履歴は消す**。
    *
    * 履歴を残せない理由: undo は文書を丸ごと差し替えるので、採用前のスナップショットが
    * スタックに残っていると ⌘Z 1 回で外部の変更がメモリから消え、dirty 判定になった
    * autosave が採用済み revision (CAS 通過) で書き戻して**ディスク上の他者の変更を消す**。
    */
-  | { kind: "backupAndReload"; reason: string };
+  | { kind: "backupAndReload"; reason: string; setAsideFirst: boolean };
 
 /**
  * 「画面も履歴も動かさない」結末のあと、観測 revision に何を採るか。
@@ -230,55 +234,60 @@ export interface AutoAppliedWrite {
 
 export interface OwnAutomationClaim {
   /**
-   * 読んだ版が、自動承認の書いた版そのものか。undo の 1 手として積むか、競合を承認の側
-   * (`prefer-theirs`) で解くかは、これで決まる。
+   * 読んだ版が、自動承認の書いた版そのものか。取り込みを undo の 1 手として積むかと、状態表示の文言だけが
+   * これで決まる。**退避するかには使わない** (`decideExternalDocumentChange`)。
    */
   isOwnAutomation: boolean;
   /** 自分たちの操作なら、その版までに書いた承認の提案 ID。違えば空。 */
   proposalIds: string[];
-  /** まだ読んでいない承認。次に読む版のために残す。 */
+  /** 読み込みを始めた後に届いた承認。この読み込みでは読めていないので、次の読み込みのために残す。 */
   remaining: AutoAppliedWrite[];
 }
 
 /**
  * 読んだ版が自分たちの AI の自動承認で書かれた版かを決める。**決めるのはこの関数だけ** (MISS.md R36)。
  *
- * 読んだ中身の指紋が、溜めた承認のどれかが書いた版の指紋と一致したときだけ、自分たちの操作とする。
- * その承認と、それより前の承認 (読んだ版はそれらの上に書かれている) の提案 ID を使い切り、後の承認は残す。
- * 一致しなければ、ふつうの外部の変更として扱い、溜めた承認はそのまま残す。
+ * 承認は、書いた後に最初に取り込んだ読み込み 1 回で使い切る。読み込みを始めたときに溜まっていた承認
+ * (`writtenBeforeRead`) は、指紋が一致してもしなくても、ここで消す。読んだ中身の指紋がそのどれかの書いた版の
+ * 指紋と一致したときだけ自分たちの操作とし、その承認とそれより前の承認の提案 ID を 1 手にまとめる。
  *
- * 提案 ID を教材ごとに溜めるだけで版と結びつけないと、読み込みが取り込まれずに終わったとき (入口が変換の
- * 確定待ちをやめたとき) に ID が残り、後から届いた別の書き込みまで自分たちの操作と判定された。競合した段落は
- * 承認の側で解かれ、利用者が確定した文字は退避されずに外部の文で上書きされた (#597 のレビュー)。
+ * - 入口が読み込みをやめたとき (変換が上限を超えて続いたとき) は、ここまで来ないので使わない。やめた後の
+ *   読み直し (次の保存が revision の不一致で起こす) が、その最初の読み込みにあたり、同じ版を読めば承認の 1 手になる。
+ * - 間に別の版を取り込んだら、承認はもう使わない。残すと、後から外部が承認と同じ中身へ戻した版まで指紋が
+ *   一致して、自分たちの操作と取り違えた (#597 の 3 回目のレビュー)。
+ * - 読み込みを始めた後に届いた承認 (AI の操作中に溜めた通知) は、まだ読めていないので残す (`remaining`)。
  *
- * 一致しない承認を捨てずに残すのは、入口がやめた後の読み直し (次の保存が revision の不一致で起こす) が
- * 同じ版を読み、それは承認の 1 手として積むべきだから。残った承認は自分が書いた中身にしか一致しないので、
- * 別の版を自分たちの操作と取り違えることはない。
+ * 取り違えても、未保存の入力は消えない。退避するかは作者を見ずに決める (`decideExternalDocumentChange`)。
  *
- * `loadedContentFingerprint` は、溜めた承認があるときだけ呼ぶ (教材全体を文字列にするため)。
+ * `loadedContentFingerprint` は、読み込みの前に承認が溜まっていたときだけ呼ぶ (教材全体を文字列にするため)。
  */
-export function claimOwnAutomationWrite(
-  pending: readonly AutoAppliedWrite[],
-  loadedContentFingerprint: () => string,
-): OwnAutomationClaim {
-  if (pending.length === 0) {
-    return { isOwnAutomation: false, proposalIds: [], remaining: [] };
+export function claimOwnAutomationWrite(params: {
+  /** 読み込みを始めたときに溜まっていた承認。 */
+  writtenBeforeRead: readonly AutoAppliedWrite[];
+  /** 今溜まっている承認 (読み込みを始めた後に届いたものを含む)。 */
+  pending: readonly AutoAppliedWrite[];
+  loadedContentFingerprint: () => string;
+}): OwnAutomationClaim {
+  const { writtenBeforeRead } = params;
+  const remaining = params.pending.filter((write) => !writtenBeforeRead.includes(write));
+  if (writtenBeforeRead.length === 0) {
+    return { isOwnAutomation: false, proposalIds: [], remaining };
   }
-  const fingerprint = loadedContentFingerprint();
+  const fingerprint = params.loadedContentFingerprint();
   let matched = -1;
-  for (let index = pending.length - 1; index >= 0; index -= 1) {
-    if (pending[index].contentFingerprint === fingerprint) {
+  for (let index = writtenBeforeRead.length - 1; index >= 0; index -= 1) {
+    if (writtenBeforeRead[index].contentFingerprint === fingerprint) {
       matched = index;
       break;
     }
   }
   if (matched < 0) {
-    return { isOwnAutomation: false, proposalIds: [], remaining: [...pending] };
+    return { isOwnAutomation: false, proposalIds: [], remaining };
   }
   return {
     isOwnAutomation: true,
-    proposalIds: [...new Set(pending.slice(0, matched + 1).flatMap((write) => write.proposalIds))],
-    remaining: pending.slice(matched + 1),
+    proposalIds: [...new Set(writtenBeforeRead.slice(0, matched + 1).flatMap((write) => write.proposalIds))],
+    remaining,
   };
 }
 
@@ -291,11 +300,12 @@ export function decideExternalDocumentChange<T>(params: {
   lastSuccessfulSave: SuccessfulDocumentSave<T> | undefined;
   isDirty: boolean;
   /**
-   * この変更が自分たちの自動適用 (AI 承認) 由来か。undo できるかがこれで決まる。
+   * この変更が自分たちの自動適用 (AI 承認) 由来か。undo の 1 手として積むかだけがこれで決まる。
    * `claimOwnAutomationWrite` の答えだけを渡す。
    */
   isOwnAutomation: boolean;
   areEquivalent: (a: T, b: T) => boolean;
+  /** 書いたのがだれでも同じマージ。未保存の入力が競合で落ちるなら失敗する。 */
   merge: (base: T, mine: T, theirs: T) =>
     | { ok: true; merged: T }
     | { ok: false; reason: string };
@@ -305,43 +315,31 @@ export function decideExternalDocumentChange<T>(params: {
     return { kind: quiet };
   }
 
+  // 1. 何を採り、先に退避するか。**誰が書いたかは見ない。** 未保存の入力が無ければ読んだ版をそのまま、あれば
+  //    マージする。マージできなければ (入力が競合で落ちる・置き換わる)、未保存の入力を退避してから読んだ版を採る。
+  //    AI の承認だけ競合を承認の側 (`prefer-theirs`) で解いていた頃は、入口が変換の確定を待つ間に同じ段落へ確定
+  //    した文字が、退避されずに AI の文で置き換わった (#597 の 3 回目のレビュー)。
+  const mergeResult = params.isDirty
+    ? params.merge(params.lastSyncedDocument, params.currentDocument, params.loadedDocument)
+    : null;
+  const setAsideFirst = mergeResult?.ok === false;
+
+  // 2. 誰が書いたかで決めるのは、履歴の扱いだけ。
   if (params.isOwnAutomation) {
     // 自分たちの適用はユーザーから見れば自分の操作。**どの並びでも履歴を消さない。**
-    if (!params.isDirty) {
-      return {
-        kind: "adoptAsHistoryStep",
-        document: params.loadedDocument,
-        backupFirst: false,
-        replacesWholeDocument: true,
-      };
-    }
-    const ownMerge = params.merge(params.lastSyncedDocument, params.currentDocument, params.loadedDocument);
-    return ownMerge.ok
-      ? {
-          kind: "adoptAsHistoryStep",
-          document: ownMerge.merged,
-          backupFirst: false,
-          replacesWholeDocument: false,
-        }
-      : {
-          // マージできなくても履歴は消さない。未保存の編集を退避してから 1 手として積む。
-          kind: "adoptAsHistoryStep",
-          document: params.loadedDocument,
-          backupFirst: true,
-          replacesWholeDocument: true,
-        };
+    return mergeResult?.ok
+      ? { kind: "adoptAsHistoryStep", document: mergeResult.merged, setAsideFirst: false, replacesWholeDocument: false }
+      : { kind: "adoptAsHistoryStep", document: params.loadedDocument, setAsideFirst, replacesWholeDocument: true };
   }
-
-  if (params.isDirty) {
-    const mergeResult = params.merge(params.lastSyncedDocument, params.currentDocument, params.loadedDocument);
-    if (mergeResult.ok) {
-      // ブロック単位で安全にマージできた (同じ対象を両方が触っていない)。人間の未保存編集は
-      // マージ結果にそのまま残るので、その後の自動保存で自然に永続化される。
-      return { kind: "adoptMergedFromForeignWrite", merged: mergeResult.merged };
-    }
-    return { kind: "backupAndReload", reason: mergeResult.reason };
+  if (mergeResult?.ok) {
+    // ブロック単位で安全にマージできた (同じ対象を両方が触っていない)。人間の未保存編集は
+    // マージ結果にそのまま残るので、その後の自動保存で自然に永続化される。
+    return { kind: "adoptMergedFromForeignWrite", merged: mergeResult.merged, setAsideFirst: false };
   }
-
-  // 他者による全文置換。未保存の編集は無いので退避するものも無いが、履歴は消す (上記の理由)。
-  return { kind: "backupAndReload", reason: "foreign whole-document replacement" };
+  // 他者による全文置換。履歴は消す (上記の理由)。
+  return {
+    kind: "backupAndReload",
+    reason: mergeResult?.ok === false ? mergeResult.reason : "foreign whole-document replacement",
+    setAsideFirst,
+  };
 }
