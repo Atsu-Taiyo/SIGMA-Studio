@@ -62,6 +62,11 @@ export interface TextFlowEditGuard {
    * input vanishes without a word. For a guard that is short and may catch the writer mid-typing.
    */
   refusesInputInPlace?: boolean;
+  /**
+   * Told each time the editor refuses an edit under this guard, after it shows `blockedMessage`. A host that
+   * replaces the whole editor afterwards (its notice goes with it) uses this to say it again (MISS.md R36).
+   */
+  onRefused?: () => void;
   action?: TextFlowEditGuardAction;
 }
 

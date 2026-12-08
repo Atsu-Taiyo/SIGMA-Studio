@@ -11,8 +11,11 @@ export type LocalStoreChangeEvent =
       fileId: string;
       change: "changed" | "deleted";
       timestamp: number;
-      /** main側の検証済み自動承認がこの保存を作った場合の提案ID。 */
-      autoAppliedProposalIds?: string[];
+      /**
+       * main側の検証済み自動承認がこの保存を作った場合の提案IDと、その保存で書いた中身の指紋
+       * (`sigmaDocumentContentFingerprint`)。レンダラは読んだ版の指紋が一致したときだけ自分の操作とみなす。
+       */
+      autoAppliedWrite?: { proposalIds: string[]; contentFingerprint: string };
     }
   | {
       type: "workspace";

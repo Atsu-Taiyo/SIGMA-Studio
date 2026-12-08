@@ -2,7 +2,7 @@
 
 import { act, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { SigmaDocument } from "@/features/document";
 import * as clipboard from "@/lib/clipboard-text";
 import type { ExtensionBridge } from "@/lib/extension-contracts";
@@ -48,15 +48,35 @@ function sigma(title = "旧タイトル"): SigmaDocument {
   };
 }
 
+/** 入口の手順 (保存・開く・差し替え) を記録する。 */
+type FixtureOptions = DocumentFileCommandOptions & {
+  saveCurrentDocumentBeforeReplacement: Mock<() => Promise<boolean>>;
+  openDocumentAsTab: Mock<(record: storage.DocumentFileRecord, status: string) => Promise<void>>;
+  resetEditorDocument: Mock<(document: SigmaDocument, selectedId?: string | null, revision?: number | null) => void>;
+};
+
 function fixture() {
   const events: string[] = [];
-  const options: DocumentFileCommandOptions = {
+  const options: FixtureOptions = {
     documentRef: { current: sigma() }, embeddedHostRef: { current: undefined },
     workspaceReady: true, isDesktopApp: false,
     flushOverlayChanges: vi.fn(() => { events.push("flush"); }),
     saveCurrentDocumentBeforeReplacement: vi.fn(async () => { events.push("save"); return true; }),
     openDocumentAsTab: vi.fn(async () => { events.push("open"); }),
-    resetEditorDocument: vi.fn(), setOpenFileIds: vi.fn(), setActiveFileId: vi.fn(),
+    resetEditorDocument: vi.fn(),
+    openCreatedDocument: async ({ saveFirst, create, status }) => {
+      if (saveFirst && !(await options.saveCurrentDocumentBeforeReplacement())) return null;
+      const record = await create();
+      await options.openDocumentAsTab(record, status);
+      return record;
+    },
+    runDocumentReplacement: (_reason, work) => work({
+      save: () => options.saveCurrentDocumentBeforeReplacement(),
+      setAside: async () => null,
+      replace: (next, selectedId, revision) => options.resetEditorDocument(next, selectedId, revision),
+      landed: () => {},
+    }),
+    setOpenFileIds: vi.fn(), setActiveFileId: vi.fn(),
     setActiveMenu: vi.fn(), setSaveState: vi.fn(), setStatusMessage: vi.fn(),
     announceRecovery: vi.fn(() => { events.push("recovery"); }),
     DOCUMENT_BLOCK_OPERATION_PORTS: { now: () => "2026-09-09T00:00:00.000Z", createId: (prefix) => `${prefix}-imported` },
