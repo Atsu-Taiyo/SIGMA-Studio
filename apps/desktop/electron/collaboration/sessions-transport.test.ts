@@ -1,4 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { LocalSigmaDocStore } from "../local-sigma-doc-store";
 import { CollaborationSessions } from "./sessions";
 import { CollaborationHttpError } from "./transport";
@@ -69,4 +72,27 @@ it.each(["headers", "body"])("preserves normal shutdown cancellation while readi
   await started.promise;
   await sessions.close();
   await rejected;
+});
+
+// MISS.md R21: a refused sync is logged with the server's code and reason only as far as this app knows
+// their words; a code-shaped word it does not know is the HTTP status.
+it("logs a refused sync with only the codes and words this app knows", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "sigma-sync-failed-log-"));
+  try {
+    const sessions = new CollaborationSessions(root, {} as LocalSigmaDocStore, () => {});
+    const log = (sessions as unknown as { logSaveFailure(event: string, fileId: string, error: unknown): void }).logSaveFailure.bind(sessions);
+    log("shared-document-sync-failed", "file_1", new CollaborationHttpError("TANAKA_TARO", 400, 0, { action: "updates", reason: "custom@content.#.hanakoYamada in TanakaTaro" }));
+    log("shared-document-sync-failed", "file_1", new CollaborationHttpError("HANAKO_YAMADA", 409, 0, { action: "updates" }));
+    log("shared-document-sync-failed", "file_1", new CollaborationHttpError("INVALID_REQUEST", 400, 0, { action: "updates", reason: "custom@content" }));
+    const ledger = await fs.readFile(path.join(root, "data", "logs", "ledger.log"), "utf8");
+    const entries = ledger.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(entries.map(({ error, status, reason }) => ({ error, status, reason }))).toEqual([
+      { error: "HTTP_400", status: 400, reason: "custom@content.#.*" },
+      { error: "HTTP_409", status: 409, reason: "HTTP_409" },
+      { error: "INVALID_REQUEST", status: 400, reason: "custom@content" },
+    ]);
+    for (const text of ["TANAKA", "HANAKO", "hanako", "Tanaka"]) expect(ledger).not.toContain(text);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });
