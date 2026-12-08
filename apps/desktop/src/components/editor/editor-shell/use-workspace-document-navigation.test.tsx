@@ -3,6 +3,7 @@ import { createEmptyEditorDocument } from "@/lib/blank-document";
 import { act } from "react";
 import { createRoot,type Root } from "react-dom/client";
 import { afterEach,beforeEach,describe,expect,it,vi } from "vitest";
+import { tEditor } from "./editor-translations";
 import { useWorkspaceDocumentNavigation } from "./use-workspace-document-navigation";
 
 type Ports = Parameters<typeof useWorkspaceDocumentNavigation>[0];
@@ -33,6 +34,14 @@ describe("workspace document navigation boundary", () => {
     expect(f.order).toEqual(["save", "load", "reset"]);
     expect(f.ports.resetEditorDocument).toHaveBeenCalledWith(expect.objectContaining({ docId: "two" }), undefined, 17);
     expect(f.ports.setOpenFileIds).toHaveBeenCalledWith(["one", "two"]); expect(f.ports.setActiveFileId).toHaveBeenCalledWith("two");
+  });
+  it("does not report a plain success when the account changed before the tab record was written", async () => {
+    // The record is not written then (main answers ACCOUNT_CHANGED); the material is still shown.
+    const f = fixture({ saveWorkspaceState: vi.fn(async () => ({ ok: false, error: "ACCOUNT_CHANGED" })) });
+    await act(async () => f.open("two"));
+    expect(f.ports.resetEditorDocument).toHaveBeenCalled();
+    expect(f.ports.setStatusMessage).toHaveBeenCalledExactlyOnceWith(tEditor("status.tabsNotRecordedAccountChanged"));
+    expect(tEditor("status.tabsNotRecordedAccountChanged")).not.toBe(tEditor("status.opened"));
   });
   it("a refused save never loads or resets another document", async () => {
     const f = fixture({ saveCurrentDocumentBeforeReplacement: async () => false }); await act(async () => f.open("two"));

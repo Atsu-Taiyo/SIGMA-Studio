@@ -405,6 +405,228 @@ it("does not coalesce separate same-title document creates after a lost ACK", as
   expect(Object.values(persisted.data.creates).map(item => item.document?.docId)).toEqual([first.docId, second.docId]);
 });
 
+// A record of open materials waits for the account and the file list before it is written. Held here the
+// way a slow file list holds it, so a record that arrives later would be written first without the queue.
+function holdNextFileList(catalog: DesktopSharedCatalog) {
+  const listFiles = catalog.listFiles.bind(catalog);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  vi.spyOn(catalog, "listFiles").mockImplementationOnce(async () => { await held; return listFiles(); });
+  return release;
+}
+
+it("writes records of open materials in the order they arrive, though the first waits for the file list", async () => {
+  // The startup record arriving first and written last undid the user's tab switch on the next start.
+  const f = await fixture(); const remote = node("document");
+  f.setNodes([remote]); await f.catalog.refresh();
+  const files = await f.local.listFiles();
+  const localId = files.find(file => !file.sharing)!.fileId;
+  const remoteId = files.find(file => file.sharing)!.fileId;
+  const release = holdNextFileList(f.catalog);
+  const startup = f.local.saveWorkspace({ openFileIds: [localId, remoteId], activeFileId: localId });
+  const switched = f.local.saveWorkspace({ openFileIds: [localId, remoteId], activeFileId: remoteId });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  release();
+  await expect(startup).resolves.toEqual({ ok: true });
+  await expect(switched).resolves.toEqual({ ok: true });
+  expect((await CatalogCache.open(f.directory, "participant")).data.workspaceState?.activeFileId).toBe(remoteId);
+});
+
+it("does not write records of open materials into the account that signed in after they arrived", async () => {
+  const f = await fixture();
+  const first = (await f.local.listFiles())[0].fileId;
+  const second = (await f.local.createDocument({ title: "二つ目" })).file.fileId;
+  const release = holdNextFileList(f.catalog);
+  const startup = f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: first });
+  const choice = f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: second });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  f.setActor("other");
+  const next = f.local.saveWorkspace({ openFileIds: [second], activeFileId: second });
+  release();
+  await expect(startup).resolves.toEqual({ ok: false, error: "ACCOUNT_CHANGED" });
+  await expect(choice).resolves.toEqual({ ok: false, error: "ACCOUNT_CHANGED" });
+  await expect(next).resolves.toEqual({ ok: true });
+  expect((await CatalogCache.open(f.directory, "other")).data.workspaceState).toEqual({ openFileIds: [second], activeFileId: second });
+  expect((await CatalogCache.open(f.directory, "participant")).data.workspaceState).toBeUndefined();
+});
+
+it("reads the startup record only after the records accepted before it are written", async () => {
+  // Reloading while a tab switch was still being written brought the earlier tabs back.
+  const f = await fixture();
+  const first = (await f.local.listFiles())[0].fileId;
+  const second = (await f.local.createDocument({ title: "二つ目" })).file.fileId;
+  await f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: first });
+  const release = holdNextFileList(f.catalog);
+  const switched = f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: second });
+  // The switch is now waiting for the file list; the page reloads and reads the record.
+  await vi.waitFor(() => expect(f.catalog.listFiles).toHaveBeenCalled());
+  const reloaded = f.local.initializeWorkspace({ initialDocument: createBlankDocument() });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  release();
+  await expect(switched).resolves.toEqual({ ok: true });
+  expect((await reloaded).activeFileId).toBe(second);
+});
+
+it("loads an account's catalog once when it is asked for twice right after signing in", async () => {
+  // A second request used to start a second load and drop the first; the record waiting on the first then
+  // took "no catalog" for signed out and went to this computer's tabs instead of the account's.
+  const f = await fixture();
+  f.setActor(null);
+  await f.catalog.status();
+  const first = (await f.local.listFiles())[0].fileId;
+  const second = (await f.local.createDocument({ title: "二つ目" })).file.fileId;
+  const signedOut = { openFileIds: [first, second], activeFileId: first };
+  await f.local.saveWorkspace(signedOut);
+  const open = CatalogCache.open.bind(CatalogCache);
+  const loads: (() => void)[] = [];
+  const spy = vi.spyOn(CatalogCache, "open").mockImplementation(async (directory, actor) => {
+    await new Promise<void>(resolve => loads.push(resolve));
+    return open(directory, actor);
+  });
+  f.setActor("participant");
+  let loadCount = 0;
+  try {
+    const recorded = f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: second });
+    await vi.waitFor(() => expect(loads).toHaveLength(1));
+    const status = f.catalog.status();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    while (loads.length) { loads.shift()!(); await new Promise(resolve => setTimeout(resolve, 5)); }
+    await expect(recorded).resolves.toEqual({ ok: true });
+    expect((await status).state).toBe("loading");
+    loadCount = spy.mock.calls.length;
+  } finally {
+    spy.mockRestore();
+    for (const load of loads) load();
+  }
+  // The record went to the account that was signed in when it arrived, not to this computer's tabs.
+  expect((await CatalogCache.open(f.directory, "participant")).data.workspaceState).toEqual({ openFileIds: [first, second], activeFileId: second });
+  expect(loadCount).toBe(1);
+  f.setActor(null);
+  expect(await f.local.initializeWorkspace({ initialDocument: createBlankDocument() })).toEqual(expect.objectContaining(signedOut));
+});
+
+it("waits a short while at quit for the records it has accepted", async () => {
+  const f = await fixture();
+  const first = (await f.local.listFiles())[0].fileId;
+  const release = holdNextFileList(f.catalog);
+  const recorded = f.local.saveWorkspace({ openFileIds: [first], activeFileId: first });
+  try {
+    await expect(f.catalog.settleWorkspaceRecords(30)).resolves.toBe(false);
+    const settled = f.catalog.settleWorkspaceRecords(5_000);
+    release();
+    await expect(settled).resolves.toBe(true);
+  } finally { release(); }
+  await expect(recorded).resolves.toEqual({ ok: true });
+});
+
+it("writes signed-out records of open materials to this computer in the order they arrive", async () => {
+  const f = await fixture();
+  f.setActor(null);
+  const first = (await f.local.listFiles())[0].fileId;
+  const second = (await f.local.createDocument({ title: "二つ目" })).file.fileId;
+  const startup = f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: first });
+  const switched = f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: second });
+  await expect(Promise.all([startup, switched])).resolves.toEqual([{ ok: true }, { ok: true }]);
+  const restarted = new LocalSigmaDocStore(f.directory);
+  expect((await restarted.initializeWorkspace({ initialDocument: createBlankDocument() })).activeFileId).toBe(second);
+});
+
+it("does not let a material made before a tab choice replace that choice when it is written after it", async () => {
+  // Startup made a new material while signed out. The making waited for the ledger; meanwhile the user chose a
+  // tab and the page reloaded, so nothing was left to record the screen again. The making then wrote its
+  // "only the new material is open" record over the user's choice, and the next start opened only the new one.
+  const f = await fixture();
+  f.setActor(null);
+  const first = (await f.local.listFiles())[0].fileId;
+  const second = (await f.local.createDocument({ title: "二つ目" })).file.fileId;
+  await f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: first });
+  const createLocal = (f.local as unknown as { createLocalFileFromDocument: (...args: unknown[]) => Promise<unknown> }).createLocalFileFromDocument.bind(f.local);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const hold = vi.spyOn(f.local as unknown as { createLocalFileFromDocument: (...args: unknown[]) => Promise<unknown> }, "createLocalFileFromDocument")
+    .mockImplementationOnce(async (...args) => { await held; return createLocal(...args); });
+  try {
+    const making = f.local.createDocument({ title: "代わりの教材" });
+    await vi.waitFor(() => expect(hold).toHaveBeenCalled());
+    await expect(f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: second })).resolves.toEqual({ ok: true });
+    // The reload reads the choice...
+    expect((await f.local.initializeWorkspace({ initialDocument: createBlankDocument() })).activeFileId).toBe(second);
+    release();
+    const made = await making;
+    expect((await f.local.listFiles()).map(file => file.fileId)).toContain(made.file.fileId);
+  } finally { release(); hold.mockRestore(); }
+  // ...and so does the next start, after the making has been written.
+  const next = await new LocalSigmaDocStore(f.directory).initializeWorkspace({ initialDocument: createBlankDocument() });
+  expect(next).toEqual(expect.objectContaining({ openFileIds: [first, second], activeFileId: second }));
+});
+
+it("does not let a tab record that failed to be written hold back a material made before it", async () => {
+  // The making waited for the ledger while the user chose a tab, and that choice could not be written (the disk
+  // was full once). Only a record that was written may stop older ones, so the making still records the new
+  // material, as it did before records were numbered.
+  const f = await fixture();
+  f.setActor(null);
+  const first = (await f.local.listFiles())[0].fileId;
+  const second = (await f.local.createDocument({ title: "二つ目" })).file.fileId;
+  await f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: first });
+  const createLocal = (f.local as unknown as { createLocalFileFromDocument: (...args: unknown[]) => Promise<unknown> }).createLocalFileFromDocument.bind(f.local);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const hold = vi.spyOn(f.local as unknown as { createLocalFileFromDocument: (...args: unknown[]) => Promise<unknown> }, "createLocalFileFromDocument")
+    .mockImplementationOnce(async (...args) => { await held; return createLocal(...args); });
+  const workspacePath = (f.local as unknown as { workspacePath: string }).workspacePath;
+  const writeFile = fs.writeFile.bind(fs);
+  let failed = false;
+  const write = vi.spyOn(fs, "writeFile").mockImplementation(async (...args: Parameters<typeof fs.writeFile>) => {
+    if (!failed && args[0] === workspacePath) {
+      failed = true;
+      throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+    }
+    return writeFile(...args);
+  });
+  let made: Awaited<ReturnType<LocalSigmaDocStore["createDocument"]>>;
+  try {
+    const making = f.local.createDocument({ title: "代わりの教材" });
+    await vi.waitFor(() => expect(hold).toHaveBeenCalled());
+    expect(await f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: second })).toEqual(expect.objectContaining({ ok: false }));
+    expect(failed).toBe(true);
+    release();
+    made = await making;
+  } finally { release(); hold.mockRestore(); write.mockRestore(); }
+  const next = await new LocalSigmaDocStore(f.directory).initializeWorkspace({ initialDocument: createBlankDocument() });
+  expect(next).toEqual(expect.objectContaining({ openFileIds: [made.file.fileId], activeFileId: made.file.fileId }));
+});
+
+it("still records a material made after the last tab record as the only open one", async () => {
+  const f = await fixture();
+  f.setActor(null);
+  const first = (await f.local.listFiles())[0].fileId;
+  await f.local.saveWorkspace({ openFileIds: [first], activeFileId: first });
+  const made = await f.local.createDocument({ title: "新しい教材" });
+  expect(await f.local.initializeWorkspace({ initialDocument: createBlankDocument() }))
+    .toEqual(expect.objectContaining({ openFileIds: [made.file.fileId], activeFileId: made.file.fileId }));
+});
+
+it("reads the startup record again when the account changes while it is being read", async () => {
+  // The record read for the first account was kept while the file list loaded; when the second account had
+  // no record of its own, the first account's tabs were handed to it.
+  const f = await fixture();
+  const first = (await f.local.listFiles())[0].fileId;
+  const second = (await f.local.createDocument({ title: "二つ目" })).file.fileId;
+  f.setActor(null);
+  await f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: first });
+  f.setActor("participant");
+  await expect(f.local.saveWorkspace({ openFileIds: [first, second], activeFileId: second })).resolves.toEqual({ ok: true });
+  const listFiles = f.catalog.listFiles.bind(f.catalog);
+  const spy = vi.spyOn(f.catalog, "listFiles").mockImplementationOnce(async () => { f.setActor("other"); return listFiles(); });
+  try {
+    const read = await f.local.initializeWorkspace({ initialDocument: createBlankDocument() });
+    // "other" has no record of its own, so it gets this computer's, not the first account's.
+    expect(read.activeFileId).toBe(first);
+  } finally { spy.mockRestore(); }
+  expect((await CatalogCache.open(f.directory, "other")).data.workspaceState).toBeUndefined();
+});
+
 it("persists signed-in split layouts and prunes revoked document tabs on restart", async () => {
   const f = await fixture(); const remote = node("document");
   f.setNodes([remote]); await f.catalog.refresh();
