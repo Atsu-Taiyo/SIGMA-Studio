@@ -109,6 +109,7 @@ describe("executable math in an editable TeX project", () => {
     expect(math.formula(raw`\text{10㎝}`)).toBe(raw`\text{10cm}`);
     expect(math.formula("10㎝+3㎡+9.8㎨+5㏀+1㍉+㍻")).toBe(raw`10{\text{cm}}+3{\text{m²}}+9.8{\text{m∕s²}}+5{\text{kΩ}}+1{\text{ミリ}}+{\text{平成}}`);
     expect(math.formula(raw`\frac㎝2`)).toBe(raw`\frac{\text{cm}}2`);
+    expect(math.formula(raw`1～3+\text{1～3}`)).toBe(raw`1{\text{〜}}3+\text{1〜3}`);
     // Symbols KaTeX draws as math become their command; LuaLaTeX's math fonts drop the character itself.
     expect(math.formula("α≦β×γ≒δ")).toBe(raw`\alpha \leqq \beta \times \gamma \fallingdotseq \delta `);
     expect(math.formula("x−1∗2")).toBe(raw`x-1\ast 2`);

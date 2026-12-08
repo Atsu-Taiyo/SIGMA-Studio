@@ -111,13 +111,16 @@ const TEXT_IN_MATH = new Set(["unicodeTextInMathMode", "unknownSymbol", "symbolN
 const drawnAsText = new Map<string, boolean>();
 /** Squared and parenthesized characters (㎝, ㌔, ㈱) stand for the characters they spell. */
 const SPELLED_OUT = /^[\u3200-\u3243\u3300-\u33ff]$/u;
+// Windows (CP932) writes the wave dash of JIS X 0208 as FULLWIDTH TILDE, which the fonts lack.
+const SAME_CHARACTER: Readonly<Record<string, string>> = { "～": "〜" };
 
 /**
- * How text-mode TeX writes one character: as itself when a bundled font has it, spelled out when the
- * fonts lack only the squared form (㎝ as cm), or null when LuaLaTeX would drop it.
+ * How text-mode TeX writes one character: as itself when a bundled font has it, as the same character
+ * the fonts have (㎝ as cm, ～ as 〜), or null when LuaLaTeX would drop it.
  */
 export function typesetCharacter(char: string, characters: ReadonlySet<string>): string | null {
   if (characters.has(char)) return char;
+  if (Object.hasOwn(SAME_CHARACTER, char)) return characters.has(SAME_CHARACTER[char]) ? SAME_CHARACTER[char] : null;
   if (!SPELLED_OUT.test(char)) return null;
   // A digit after a letter is an exponent in the squared units: ㎡ is m², ㎨ is m∕s².
   const spelled = char.normalize("NFKC").replace(/(?<=\p{L})[23]/gu, digit => digit === "2" ? "²" : "³");

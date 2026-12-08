@@ -26,9 +26,9 @@ describe("formulas the TeX export writes as TeX", () => {
       const characters = await readTexCharacters(fonts);
       const math = createNativeTexMath("", characters);
       const accepted = TEX_MATH_SAMPLES.filter(sample => math.formula(sample) !== null);
-      // Every character the export may set as text, and every squared unit it spells out, outside math.
+      // Every character the export may set as text, and every one it rewrites (㎝, ～), outside math.
       const text = [...characters].filter(char => char > "\u007f");
-      for (let code = 0x3200; code <= 0x33ff; code++) {
+      for (let code = 0x80; code <= 0xffff; code++) {
         const char = String.fromCodePoint(code);
         if (!characters.has(char) && typesetCharacter(char, characters) !== null) text.push(char);
       }
