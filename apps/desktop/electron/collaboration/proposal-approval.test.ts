@@ -30,10 +30,9 @@ const te = createCurrentLocaleTranslator("error");
 /** What the sync server answers a request it refuses, as the session reads it from the HTTP response. */
 const refusal = (action: string, body: Record<string, unknown>, status = 400) =>
   responseError(Response.json(body, { status }), `/documents/77777777-7777-4777-8777-777777777777/${action}`);
-const refusedMessage = (step: "Sync" | "Approval", reply: string) => te(`electron.proposal.sharedServerRejectedDuring${step}`, {
-  message: te("electron.proposal.sharedServerRejected"),
-  reply,
-});
+const refusedMessage = (step: "Sync" | "Approval", reply: string) => step === "Sync"
+  ? te("electron.proposal.sharedServerRejectedDuringSync", { reply })
+  : te("electron.proposal.sharedServerRejectedDuringApproval", { message: te("electron.proposal.sharedServerRejected"), reply });
 
 const paragraph = (id: string, text = `段落 ${id}`) => ({ id, type: "paragraph" as const, children: [{ type: "text" as const, text }] });
 const geo = (id: string, x: number, extra: Record<string, unknown> = {}) => ({
@@ -497,7 +496,8 @@ describe("shared proposal approval", () => {
 
     const refusedSync = await fixture.approve(proposal);
     expect(refusedSync).toEqual({ ok: false, error: refusedMessage("Sync", "INVALID_REQUEST（custom@content.#.children）") });
-    expect(!refusedSync.ok && refusedSync.error).toContain("断られたのは承認前の同期です。サーバーの返答: INVALID_REQUEST（custom@content.#.children）");
+    // Refused in the sync, the earlier edits are stuck: the message says where to fix them.
+    expect(!refusedSync.ok && refusedSync.error).toBe("この端末の前の編集が共有サーバーに断られて届いていないため、承認できませんでした。共有の詳細から直せます。編集内容は端末に保存されています。サーバーの返答: INVALID_REQUEST（custom@content.#.children）");
 
     // The approval request itself is refused: the step says so. A code that names the check comes without a reason.
     fixture.failNextApprovalBeforeTheServer(await refusal("approve", { error: "INVALID_REQUEST", reason: "TypeError in applyDraft < replayDrafts" }));
@@ -530,9 +530,8 @@ describe("shared proposal approval", () => {
     // English.
     const en = createTranslator("en", "error");
     expect(en("electron.proposal.sharedServerRejectedDuringSync", {
-      message: en("electron.proposal.sharedServerRejected"),
       reply: en("electron.proposal.serverReplyWithReason", { code: "INVALID_REQUEST", reason: "custom@content.#.children" }),
-    })).toBe("The sharing server did not accept changes to this material, so the proposal was not approved. The server may not support this app version's format yet. Your edits are saved on this device. It was refused during the sync before approval. Server reply: INVALID_REQUEST (custom@content.#.children)");
+    })).toBe("Earlier edits on this device were refused by the sharing server and have not reached it, so the proposal was not approved. You can fix this in Sharing details. Your edits are saved on this device. Server reply: INVALID_REQUEST (custom@content.#.children)");
   });
 
   // A reason is the server's text. A server of another version, or one that misbehaves, can put anything

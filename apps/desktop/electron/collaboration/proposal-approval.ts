@@ -304,14 +304,16 @@ function sharedApprovalFailure(
   if (error instanceof ServerStepError)
     return {
       ok: false,
-      error: isServerRejection(error.reason)
-        ? translate(error.step === "sync"
-          ? "electron.proposal.sharedServerRejectedDuringSync"
-          : "electron.proposal.sharedServerRejectedDuringApproval", {
-          message: translate("electron.proposal.sharedServerRejected"),
-          reply: serverReply(error.reason, translate),
-        })
-        : translate("electron.proposal.sharedSyncUnavailable"),
+      // Refused in the sync, the document's earlier edits are stuck: the sharing details say why and
+      // offer the way out (keeping them as a copy), so the message points there.
+      error: !isServerRejection(error.reason)
+        ? translate("electron.proposal.sharedSyncUnavailable")
+        : error.step === "sync"
+          ? translate("electron.proposal.sharedServerRejectedDuringSync", { reply: serverReply(error.reason, translate) })
+          : translate("electron.proposal.sharedServerRejectedDuringApproval", {
+            message: translate("electron.proposal.sharedServerRejected"),
+            reply: serverReply(error.reason, translate),
+          }),
     };
   return { ok: false, error: translate("electron.proposal.applyFailed") };
 }
