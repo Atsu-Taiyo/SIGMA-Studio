@@ -519,6 +519,7 @@ describe("x/y of update_shape and insert_shape", () => {
   let fileId: string;
   let revision: number;
   let proposals: LocalMcpEditProposalStore;
+  let stored: SigmaDocument;
   let saved: Map<string, OverlayShape>;
 
   beforeAll(async () => {
@@ -554,7 +555,7 @@ describe("x/y of update_shape and insert_shape", () => {
     const result = await store.saveDocument(fileId, document, { expectedRevision: file!.revision });
     if (!result.ok) throw new Error(result.error);
     revision = result.metadata!.revision;
-    const stored = (await store.loadDocument(fileId))!;
+    stored = (await store.loadDocument(fileId))!;
     saved = new Map(normalizeOverlaySnapshot(stored.pageLayout?.overlay?.overlaySnapshot).shapes.map((shape) => [shape.id, shape]));
     proposals = new LocalMcpEditProposalStore(userDataDir);
     const server = createSigmaDocMcpServer();
@@ -628,6 +629,18 @@ describe("x/y of update_shape and insert_shape", () => {
     const restarted = shapeIn(await applied("update_shape", { shapeId: "xy_dragged_arrow", start: to }), "xy_dragged_arrow");
     expect(startOf(restarted)).toEqual(to);
     expect(arrowEnd(restarted)).toEqual(arrowEnd(saved.get("xy_dragged_arrow")!));
+  });
+
+  // 本文のブロックに固定した図形は、表示位置をアンカーの dx/dy から決める。update_shape の x/y はそこを直さないので、
+  // outline の座標が変わっても見た目は動かないことがある。説明はそのことを言う (アンカーを直したらこの検査と文を消す)。
+  it("says that x/y alone may not move a shape fixed to a body block on screen", () => {
+    const description = argumentDescription("update_shape", "x");
+    expect(description).toContain("本文のブロックに固定した図形(outlineにanchorBlockIdがあるもの)");
+    expect(description).toContain("見た目は動かないことがあります");
+    expect(argumentDescription("update_shape", "y")).toContain("本文のブロックに固定した図形の注意はxと同じ");
+    // insert_shape で段落に置いた図形は、outline に anchorBlockId が付く。
+    const outline = collectOverlayShapeOutline(stored);
+    expect(outline.find((entry) => entry.id === "xy_rect")).toMatchObject({ anchorBlockId: "p_1" });
   });
 
   it("insert_shape puts the top-left corner of a box and the start of a line or an arrow at x/y", async () => {

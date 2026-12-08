@@ -4743,8 +4743,8 @@ registerTool(
     inputSchema: {
       fileId: z.string().min(1),
       shapeId: z.string().min(1).describe("更新対象の図形ID。"),
-      x: z.number().optional().describe("図形の基準点を置き直すページ左上基準の絶対x座標です。今の位置からの移動量ではなく、図形全体が平行移動します。基準点はget_document_outlineのoverlayShapesのx/yと同じ点で、四角形などの図形・画像・text・calloutは左上(circle/arc/sectorは円全体の外接枠の左上)、線・矢印は点の位置の起点です。insert_shapeで作った線は先頭点、矢印は始点が起点ですが、SVGから変換した線や端点を手で動かした線・矢印では一致するとは限らないので、端点の位置を決めるときはpoints/start/endを渡します。"),
-      y: z.number().optional().describe("図形の基準点を置き直すページ左上基準の絶対y座標。基準点はxと同じです。"),
+      x: z.number().optional().describe("図形の基準点を置き直すページ左上基準の絶対x座標です。今の位置からの移動量ではなく、図形全体が平行移動します。ただし本文のブロックに固定した図形(outlineにanchorBlockIdがあるもの)は表示位置をブロックからの距離で決めるので、x/yだけではoutlineの座標が変わっても見た目は動かないことがあります。基準点はget_document_outlineのoverlayShapesのx/yと同じ点で、四角形などの図形・画像・text・calloutは左上(circle/arc/sectorは円全体の外接枠の左上)、線・矢印は点の位置の起点です。insert_shapeで作った線は先頭点、矢印は始点が起点ですが、SVGから変換した線や端点を手で動かした線・矢印では一致するとは限らないので、端点の位置を決めるときはpoints/start/endを渡します。"),
+      y: z.number().optional().describe("図形の基準点を置き直すページ左上基準の絶対y座標。基準点と、本文のブロックに固定した図形の注意はxと同じです。"),
       rotationDeg: z.number().optional().describe("時計回りの回転角(度)。"),
       opacity: z.number().min(0).max(1).optional(),
       stackLayer: ShapeToolInputSchema.stackLayer,
