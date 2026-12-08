@@ -1,4 +1,4 @@
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { _electron as electron, expect, test, type CDPSession, type ElectronApplication, type Page } from "@playwright/test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { rm, unlink } from "node:fs/promises";
 import path from "node:path";
@@ -116,6 +116,23 @@ async function writeFromOutside(page: Page, fileId: string, edit: Record<string,
     const result = await api.saveDocument(fileId, { ...document, content, updatedAt: new Date().toISOString() }, { expectedRevision: revision });
     if (!result.ok) throw new Error(`OUTSIDE_WRITE_FAILED ${JSON.stringify(result)}`);
   }, { fileId, edit });
+}
+
+/**
+ * Confirms the word being converted and begins the next one at once: both are sent without waiting in between,
+ * so the next conversion starts inside the moment the app gives the editor to take the confirmed word (60ms).
+ */
+async function confirmAndBeginNext(ime: CDPSession, confirmed: string, next: string): Promise<void> {
+  await ime.send("Input.imeSetComposition", { text: confirmed, selectionStart: confirmed.length, selectionEnd: confirmed.length });
+  await Promise.all([
+    ime.send("Input.insertText", { text: confirmed }),
+    ime.send("Input.imeSetComposition", { text: next, selectionStart: next.length, selectionEnd: next.length }),
+  ]);
+}
+
+async function confirm(ime: CDPSession, confirmed: string): Promise<void> {
+  await ime.send("Input.imeSetComposition", { text: confirmed, selectionStart: confirmed.length, selectionEnd: confirmed.length });
+  await ime.send("Input.insertText", { text: confirmed });
 }
 
 const libraryFileIds = async (page: Page) => (await page.evaluate(() => window.desktopAPI!.storage.listFiles())).map((file) => file.fileId);
@@ -286,6 +303,36 @@ test("path 5: text typed while a new material is being opened is kept or refused
   });
 });
 
+test("path 5: a new material is not opened while the next word, begun right after the first is confirmed, is still being converted", async ({}, testInfo) => {
+  test.setTimeout(180_000);
+  const tabs = (page: Page) => page.locator(".workspace-tab[data-tab-id^='document:']").filter({ visible: true });
+  await withLocalMaterials([material("今の教材", [["p_body", "教材の本文"]])], async ({ app, page, fileIds: [current] }) => {
+    await expect(paragraph(page, "p_body")).toBeVisible();
+    const created = await holdIpc(app, "storage:create-document");
+    const ime = await page.context().newCDPSession(page);
+    await paragraph(page, "p_body").click();
+    await page.keyboard.press("End");
+    await ime.send("Input.imeSetComposition", { text: "にほんご", selectionStart: 4, selectionEnd: 4 });
+    // ファイル > 新規教材 while the word is being converted (the menu has no keystroke that ends the conversion).
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("menu:action", "new-document"));
+    await page.waitForTimeout(1_000);
+    await confirmAndBeginNext(ime, "日本語", "きょうざい");
+    await page.waitForTimeout(1_500);
+    // Nothing is created or opened while the next word is being converted (MISS.md R36).
+    expect(await created.calls()).toBe(0);
+    await expect(tabs(page)).toHaveCount(1);
+    await page.screenshot({ path: testInfo.outputPath("new-material-next-word.png") });
+
+    await confirm(ime, "教材");
+    await expect.poll(created.calls, { timeout: 30_000 }).toBeGreaterThan(0);
+    await created.release();
+    await expect(tabs(page)).toHaveCount(2, { timeout: 30_000 });
+    // Both confirmed words were saved into the material before the new one took its place, and none was refused.
+    expect(await savedText(page, current!)).toContain("教材の本文日本語教材");
+    await expect(refusalShown(page)).toHaveCount(0);
+  });
+});
+
 test("path 6: Japanese confirmed in an IME while an outside change merges in is kept once", async ({}, testInfo) => {
   test.setTimeout(180_000);
   await withLocalMaterials([material("変換中の外部の変更", [["p_body", "教材の本文"], ["p_other", "別の段落"]])], async ({ page, fileIds: [fileId] }) => {
@@ -306,6 +353,30 @@ test("path 6: Japanese confirmed in an IME while an outside change merges in is 
     await page.screenshot({ path: testInfo.outputPath("ime-outside-change.png") });
     await expect(paragraph(page, "p_body")).toHaveText("教材の本文日本語");
     await expect.poll(() => savedText(page, fileId!), { timeout: 30_000 }).toContain("教材の本文日本語");
+    expect(await savedText(page, fileId!)).toContain("外部で書き換えた段落");
+  });
+});
+
+test("path 6: an outside change is not merged in while the next word, begun right after the first is confirmed, is still being converted", async ({}, testInfo) => {
+  test.setTimeout(180_000);
+  await withLocalMaterials([material("続けて変換する間の外部の変更", [["p_body", "教材の本文"], ["p_other", "別の段落"]])], async ({ page, fileIds: [fileId] }) => {
+    await expect(paragraph(page, "p_body")).toBeVisible();
+    const ime = await page.context().newCDPSession(page);
+    await paragraph(page, "p_body").click();
+    await page.keyboard.press("End");
+    await ime.send("Input.imeSetComposition", { text: "にほんご", selectionStart: 4, selectionEnd: 4 });
+    await writeFromOutside(page, fileId!, { p_other: "外部で書き換えた段落" });
+    await page.waitForTimeout(1_000);
+    await confirmAndBeginNext(ime, "日本語", "きょうざい");
+    await page.waitForTimeout(1_500);
+    // The outside change waits for the next word too (MISS.md R36).
+    await expect(paragraph(page, "p_other")).toHaveText("別の段落");
+    await page.screenshot({ path: testInfo.outputPath("ime-outside-change-next-word.png") });
+
+    await confirm(ime, "教材");
+    await expect(paragraph(page, "p_other")).toHaveText("外部で書き換えた段落", { timeout: 30_000 });
+    await expect(paragraph(page, "p_body")).toHaveText("教材の本文日本語教材");
+    await expect.poll(() => savedText(page, fileId!), { timeout: 30_000 }).toContain("教材の本文日本語教材");
     expect(await savedText(page, fileId!)).toContain("外部で書き換えた段落");
   });
 });

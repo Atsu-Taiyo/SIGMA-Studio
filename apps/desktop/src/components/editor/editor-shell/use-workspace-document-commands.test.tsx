@@ -11,7 +11,9 @@ import * as storage from "@/lib/storage";
 import * as workspaceRepository from "@/lib/workspace-repository";
 import type { WorkspaceOverview } from "@/lib/workspace-repository";
 import type { TemplateItem } from "@/types/template";
+import { createCompositionClock, type ScheduledComposition } from "../../../../tests/helpers/composition-clock";
 import { customPageSetupDocument } from "../../../../tests/helpers/template-fixtures";
+import { createDocumentReplacementGate } from "./document-replacement-gate";
 import { useWorkspaceDocumentCommands, type WorkspaceDocumentCommandOptions } from "./use-workspace-document-commands";
 
 let root: Root;
@@ -133,6 +135,38 @@ function fixture() {
   return { options, original, events, saveWorkspace };
 }
 
+/**
+ * 入口を本物にし、時刻を制御した時計で動かす。保存・作成・差し替えは「何を@時刻」で記録し、変換中なら
+ * 「(変換中)」が付く。入口が出す案内も記録する。
+ */
+function fixtureWithGate(compositions: readonly ScheduledComposition[]) {
+  const f = fixture();
+  const clock = createCompositionClock(compositions);
+  const gate = createDocumentReplacementGate<SigmaDocument>({
+    isComposing: clock.isComposing,
+    flushPendingEdits: () => {},
+    onLockChange: () => {},
+    announceRefusedInput: (reason) => { f.events.push(clock.stamp(`refused:${reason}`)); },
+    announceAbandoned: (reason) => { f.events.push(clock.stamp(`abandoned:${reason}`)); },
+    delay: clock.delay,
+  });
+  f.options.runDocumentReplacement = (reason, work) => gate.run(reason, {
+    save: () => f.options.saveCurrentDocumentBeforeReplacement(),
+    setAside: async () => null,
+    replace: (next, selectedId, revision) => f.options.resetEditorDocument(next, selectedId, revision),
+  }, work);
+  f.options.saveCurrentDocumentBeforeReplacement.mockImplementation(async () => { f.events.push(clock.stamp("save")); return true; });
+  f.options.resetEditorDocument.mockImplementation(() => { f.events.push(clock.stamp("reset")); });
+  const created = record("new-material");
+  mockOverview({});
+  const create = vi.spyOn(storage, "createNewDocument").mockImplementation(async () => {
+    f.events.push(clock.stamp("create"));
+    return created;
+  });
+  const steps = () => f.events.filter((event) => /^(save|create|reset|abandoned|refused)/u.test(event));
+  return { ...f, clock, create, created, steps };
+}
+
 describe("workspace document commands", () => {
   it("marks only a newly created tab and clears the notice after the animation", async () => {
     vi.useFakeTimers();
@@ -170,6 +204,27 @@ describe("workspace document commands", () => {
     expect(duplicate).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
     expect(f.options.resetEditorDocument).not.toHaveBeenCalled();
+  });
+
+  it("does not save, create or open a new material while a conversion that started during the wait for the previous one is still going (MISS.md R36)", async () => {
+    // 1 つ目の変換が 100ms で終わり、確定した文字を待つ 60ms の間 (130ms) に次の変換が始まって 400ms まで続く。
+    const f = fixtureWithGate([{ from: 0, to: 100 }, { from: 130, to: 400 }]);
+    render(f.options);
+    await act(async () => actions.createDocumentTab());
+    expect(f.steps()).toEqual(["save@470", "create@470", "reset@470"]);
+    expect(f.options.setActiveFileId).toHaveBeenCalledWith(f.created.fileId);
+  });
+
+  it("gives up a new material, and says so, when a conversion goes on past the limit", async () => {
+    const f = fixtureWithGate([{ from: 0, to: Infinity }]);
+    render(f.options);
+    await act(async () => actions.createDocumentTab());
+    expect(f.steps()).toEqual(["abandoned:open@30000(変換中)"]);
+    expect(f.create).not.toHaveBeenCalled();
+    expect(f.options.resetEditorDocument).not.toHaveBeenCalled();
+    expect(f.options.setActiveFileId).not.toHaveBeenCalled();
+    expect(f.options.showCreatedMaterialLocation).not.toHaveBeenCalled();
+    expect(f.options.setSaveState).not.toHaveBeenCalledWith("error");
   });
 
   it("keeps new material and whiteboard creation in the current parent when permission is denied", async () => {

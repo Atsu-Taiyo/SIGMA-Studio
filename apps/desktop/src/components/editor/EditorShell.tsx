@@ -347,6 +347,7 @@ deliverHistoryShortcutToFocusedSurface,
 } from "@/components/editor/editor-shell/command-shortcut-targets";
 import type { DocumentReplacementHold, DocumentReplacementReason, DocumentReplacementSteps } from "@/components/editor/editor-shell/document-replacement-gate";
 import {
+documentReplacementAbandonedText,
 documentReplacementInProgressText,
 documentReplacementInputRefusedText,
 useDocumentReplacementGate,
@@ -608,6 +609,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     AI_REFERENCE_TEXT_RANGE_EVENT,
     aiDocumentWriteInProgressMessage,
     aiDocumentWriteInputRefusedMessage,
+    aiDocumentWriteAbandonedMessage,
     AiPageCanvasEditor,
     buildAppliedTurnChangesByTurnId,
     buildInsertedShapePreviewsByTurnId,
@@ -981,10 +983,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     if (reason === "aiEdit") return aiDocumentWriteInProgressMessage();
     return documentReplacementInProgressText(reason);
   }, [aiDocumentWriteInProgressMessage]);
-  // 文書を丸ごと差し替える処理の唯一の入口と、唯一の文書全体ロック (MISS.md R35・R36)。入口は変換の確定と
-  // 図形の編集の流し込みを待ってから入力を断り、差し替えた文書が編集面に入ったら、後片付けが続いていても
-  // 受け付ける。断った入力は、終わったときに上の状態表示へもう一度出す (編集面を作り直すと、編集面の
-  // 案内は消える)。変更口 (commitDocumentChange) は state ではなく `documentReplacementGate.lockReason()` を読む。
+  // 文書を丸ごと差し替える処理の唯一の入口と、唯一の文書全体ロック (MISS.md R35・R36)。入口は図形の編集を
+  // 流し込んで入力を断り、断った直後に変換中でないと確かめる (変換中なら断るのを解いて確定を待ち、断り直す)。
+  // 差し替えた文書が編集面に入ったら、後片付けが続いていても受け付ける。断った入力と、変換が終わらずに
+  // やめた差し替えは、入口がここで上の状態表示へ出す (編集面を作り直すと、編集面の案内は消える)。
+  // 変更口 (commitDocumentChange) は state ではなく `documentReplacementGate.lockReason()` を読む。
   const { gate: documentReplacementGate, lockReason: documentReplacementLock } = useDocumentReplacementGate({
     isComposing: isImeCompositionActive,
     flushPendingEdits: flushOverlayChanges,
@@ -992,13 +995,19 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       setSaveState("warning");
       setStatusMessage(replacementInputRefusedMessage(reason));
     },
+    announceAbandoned: (reason) => {
+      setSaveState("warning");
+      setStatusMessage(reason === "aiEdit" ? aiDocumentWriteAbandonedMessage() : documentReplacementAbandonedText(reason));
+    },
   });
   // AI の承認・取り消しが入口を通った 1 回。`beginDocumentWrite` で入り、文書が編集面に入ったら
   // `endDocumentWrite` で入力を受け付け、busy を下ろすとき (`finishMcpPreviewBusy`) に後片付けを終える。
+  // 変換が終わらずに入口がやめたら false (案内は入口が出した)。
   const aiDocumentWriteHoldRef = useRef<DocumentReplacementHold | null>(null);
   const beginAiDocumentWrite = useCallback(async () => {
     aiDocumentWriteHoldRef.current?.finish();
     aiDocumentWriteHoldRef.current = await documentReplacementGate.enter("aiEdit");
+    return aiDocumentWriteHoldRef.current !== null;
   }, [documentReplacementGate]);
   const endAiDocumentWrite = useCallback(() => {
     aiDocumentWriteHoldRef.current?.landed();
@@ -1807,21 +1816,22 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   }, [createUnsavedEditBackup, isCurrentDocumentDirty]);
 
   /**
-   * 開いている教材の文書を差し替える処理は、すべてここを通る (MISS.md R36)。変換の確定と図形の編集の
-   * 流し込みを待ってから入力を断り、`work` に未保存の編集の取り込み (`save` / `setAside`) と差し替え
-   * (`replace`) を渡す。文書が入ったら入力を受け付け、断った入力があれば終わったときに知らせる。
+   * 開いている教材の文書を差し替える処理は、すべてここを通る (MISS.md R36)。入力を断って変換中でないと
+   * 確かめてから、`work` に未保存の編集の取り込み (`save` / `setAside`) と差し替え (`replace`) を渡す。文書が
+   * 入ったら入力を受け付け、断った入力があれば終わったときに知らせる。変換が終わらずにやめたら、知らせて
+   * `work` を走らせずに undefined。
    */
   const runDocumentReplacement = useCallback(<T,>(
     reason: DocumentReplacementReason,
     work: (steps: DocumentReplacementSteps<SigmaDocument>) => Promise<T>,
-  ): Promise<T> => documentReplacementGate.run(reason, {
+  ): Promise<T | undefined> => documentReplacementGate.run(reason, {
     save: saveCurrentDocumentBeforeReplacement,
     setAside: saveUnsavedEditBackup,
     replace: resetEditorDocument,
   }, work), [documentReplacementGate, resetEditorDocument, saveCurrentDocumentBeforeReplacement, saveUnsavedEditBackup]);
   // 別のペインの教材をこのペインへ出す前の保存も、入口で入力を断ってから行う。
   useLayoutEffect(() => {
-    preparePaneReplacementRef.current = () => runDocumentReplacement("open", ({ save }) => save());
+    preparePaneReplacementRef.current = async () => (await runDocumentReplacement("open", ({ save }) => save())) ?? false;
   }, [runDocumentReplacement]);
 
   const cleanupUntouchedDraftsBeforeClose = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
@@ -3966,7 +3976,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       switchAwayFromDeletedFile,
       loadWorkspaceDocument,
       isCurrentDocumentDirty,
-      settleBeforeReplacement: documentReplacementGate.settle,
       runDocumentReplacement,
       applyAutoApprovedExternalDocument,
       applyMergedExternalDocument,
@@ -3987,7 +3996,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     loadWorkspaceDocument,
     refreshDocumentMetadatas,
     refreshMcpEditProposals,
-    documentReplacementGate,
     runDocumentReplacement,
     setSaveState,
     setStatusMessage,

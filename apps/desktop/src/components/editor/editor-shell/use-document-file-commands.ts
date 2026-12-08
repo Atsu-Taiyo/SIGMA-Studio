@@ -163,11 +163,13 @@ export function useDocumentFileCommands({
     }
   };
 
-  /** 変換済みの教材を、別の教材として開く。保存の確認で止まったときは取り込まず "cancelled"。 */
+  /** 変換済みの教材を、別の教材として開く。保存の確認で止まったとき・入口が差し替えをやめたときは取り込まず "cancelled"。 */
   const completeImport = async (prepared: PreparedDocumentImport): Promise<"imported" | "cancelled"> => {
     const { document: importedDocument, recoveryIssues, successMessageKey, importIssues } = prepared;
     if (embeddedHostRef.current) {
-      await runDocumentReplacement("open", async ({ replace }) => replace(importedDocument, undefined, null));
+      // 変換が終わらずに入口がやめたら取り込まない (案内は入口が出した)。
+      const opened = await runDocumentReplacement("open", async ({ replace }) => { replace(importedDocument, undefined, null); return true; });
+      if (!opened) return "cancelled";
       setOpenFileIds([importedDocument.docId]);
       setActiveFileId(importedDocument.docId);
       setSaveState("saved");

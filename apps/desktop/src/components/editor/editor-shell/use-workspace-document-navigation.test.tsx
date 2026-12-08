@@ -25,7 +25,7 @@ function fixture({ save: saveOverride, ...overrides }: FixtureOptions = {}) {
   // The real entry: it refuses input from before the save until the loaded document is in.
   const gate = createDocumentReplacementGate<SigmaDocument>({
     isComposing: () => false, flushPendingEdits: () => {},
-    onLockChange: (reason) => { order.push(reason ? `lock:${reason}` : "unlock"); }, announceRefusedInput: () => {},
+    onLockChange: (reason) => { order.push(reason ? `lock:${reason}` : "unlock"); }, announceRefusedInput: () => {}, announceAbandoned: () => {},
   });
   const ports: Ports = {
     openFileIds: ["one"], workspaceReady: true, getActiveFileId: () => "one", setLoadingFileId: vi.fn(),

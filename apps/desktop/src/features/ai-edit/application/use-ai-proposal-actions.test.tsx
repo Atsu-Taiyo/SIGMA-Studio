@@ -22,6 +22,7 @@ import type {
 
 import type { AiEditPreviewState } from "../model/preview";
 import { AI_APPLY_ADD_FLASH_MS, AI_APPLY_REMOVE_ANIMATION_MS } from "./proposal-feedback";
+import { aiDocumentWriteAbandonedMessage } from "../adapters/tiptap/edit-lock-adapter";
 import { useAiProposalActions, type AiProposalActionsDependencies } from "./use-ai-proposal-actions";
 
 vi.mock("@/lib/desktop-bridge", () => ({ getDesktopBridge: vi.fn() }));
@@ -136,7 +137,7 @@ async function mount(overrides: Partial<AiProposalActionsDependencies> = {}) {
     mcpPreviewBusyRef: busy,
     setMcpPreviewBusy: (value) => { events.push(`busy:${value}`); },
     finishMcpPreviewBusy: () => { busy.current = false; endDocumentWrite(); events.push("finish"); },
-    beginDocumentWrite: async () => { writeLock.current = true; events.push("write-lock"); },
+    beginDocumentWrite: async () => { writeLock.current = true; events.push("write-lock"); return true; },
     endDocumentWrite,
     // EditorShell refuses what a flush commits while the lock is held: a shape edit flushed then is lost.
     flushOverlayChanges: () => { events.push(writeLock.current ? "flush-locked" : "flush"); },
@@ -592,6 +593,28 @@ describe("editor input lock during proposal actions", () => {
     session.storage.revertMcpEditProposal = vi.fn<NonNullable<DesktopStorageAPI["revertMcpEditProposal"]>>(async () => ({ ok: true, proposal: {} }));
     await act(async () => { await session.read().revertAppliedProposals(["shared"]); });
     expect(session.events.slice(0, 3)).toEqual(["busy:true", "flush", "write-lock"]);
+  });
+
+  it("neither approves nor reverts when the entry gave up waiting for a conversion, and lets the busy go (MISS.md R36)", async () => {
+    // 入口は変換が上限を超えて続くと握らずに false を返し、やめたことを自分で知らせる。
+    const gaveUp = async () => false;
+    const h = await mount({ beginDocumentWrite: gaveUp });
+    let approved: unknown;
+    await act(async () => { approved = await h.read().applyAiEditPreviewGroup(["proposal"]); });
+    expect(approved).toEqual({ ok: false, reason: aiDocumentWriteAbandonedMessage() });
+    expect(h.approve).not.toHaveBeenCalled();
+    expect(h.reset).not.toHaveBeenCalled();
+    expect(h.events.filter((event) => event.startsWith("busy:") || event === "finish")).toEqual(["busy:true", "finish"]);
+
+    const revert = await mount({ beginDocumentWrite: gaveUp, mcpProposalCitations: [citation("applied", 4)] });
+    revert.storage.revertMcpEditProposal = vi.fn<NonNullable<DesktopStorageAPI["revertMcpEditProposal"]>>(async () => ({ ok: true, proposal: {} }));
+    let reverted: unknown;
+    await act(async () => { reverted = await revert.read().revertAppliedProposals(["applied"]); });
+    expect(reverted).toEqual({ ok: false, reason: aiDocumentWriteAbandonedMessage() });
+    expect(revert.storage.revertMcpEditProposal).not.toHaveBeenCalled();
+    expect(revert.save).not.toHaveBeenCalled();
+    expect(revert.reset).not.toHaveBeenCalled();
+    expect(revert.events.at(-1)).toBe("finish");
   });
 
   it("holds while the approval runs", async () => {

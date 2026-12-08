@@ -454,6 +454,9 @@ export const editor = {
     openInProgress: "The material is opening. Try again once it's open.",
     outsideChangeInProgress: "Changes made elsewhere are loading. Try again once they're loaded.",
     deletedMaterialInProgress: "Switching away from the deleted material. Try again once it has switched.",
+    openAbandoned: "The material wasn't opened because the text being converted wasn't confirmed. Confirm it, then try again.",
+    outsideChangeAbandoned: "Changes made elsewhere haven't been loaded yet because the text being converted wasn't confirmed. They'll be loaded at the next save.",
+    deletedMaterialAbandoned: "Didn't switch away from the deleted material because the text being converted wasn't confirmed. Confirm it, then open another material.",
   },
   status: {
     ready: "Ready",

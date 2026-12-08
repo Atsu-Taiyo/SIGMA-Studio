@@ -5,12 +5,16 @@
  * どれも main の答え (保存・退避・読み込み・承認) を待ってから文書を編集面へ入れる。その待ちの間に打った
  * 文字は、差し替えた文書に上書きされて黙って消えていた。入口は次の順をそろえる。
  *
- * 1. IME の変換中なら確定を待つ (確定した文字が文書に入ってから先へ進む)。
- * 2. 遅れて文書に入る編集 (図形の 250ms) を流し込む。
- * 3. 入力を断る (`lockReason` が立つ)。断った入力は数え、編集面の案内に加えて、終わったときに上の状態
- *    表示へもう一度出す (差し替えで編集面を作り直すと、編集面の案内は消える)。
- * 4. 呼び手が未保存の編集を取り込む (`save` で今の教材へ保存するか、`setAside` で別の教材へ退避する)。
- *    断っている間は文書が変わらないので、取り込んだ後に打った文字が差し替えで消えることはない。
+ * 1. 遅れて文書に入る編集 (図形の 250ms) を流し込み、入力を断る (`lockReason` が立つ)。
+ * 2. 断った直後に、IME の変換中でないかをここで 1 回だけ確かめる。変換中なら断るのを解き、変換が終わって
+ *    確定した文字が文書に入るのを待ってから 1 に戻る。待つ間に次の変換が始まっても、ここで捕まる。断った後に
+ *    確かめるので、確かめてから断るまでの間に始まる変換は無い。待ちが上限を超えたら差し替えをやめ、そのことを
+ *    入口が知らせる (`work` は走らない。どの経路でも同じ)。
+ * 3. 呼び手が未保存の編集を取り込む (`save` で今の教材へ保存するか、`setAside` で別の教材へ退避する)。
+ *    断っている間は文書が変わらないので、取り込んだ後に打った文字が差し替えで消えることはない。断っている間に
+ *    始まった変換も、編集面が断る。
+ * 4. 断った入力は数え、編集面の案内に加えて、終わったときに上の状態表示へもう一度出す (差し替えで編集面を
+ *    作り直すと、編集面の案内は消える)。
  * 5. 新しい文書を入れたら (`replace`、または `landed`) すぐ入力を受け付ける。後片付けの間は断らない (R35)。
  */
 
@@ -28,11 +32,14 @@ export interface DocumentReplacementSteps<TDocument> {
   landed(): void;
 }
 
-/** EditorShell が呼び手に渡す入口。未保存の編集の取り込みと差し替えは `work` が受け取る手順で行う。 */
+/**
+ * EditorShell が呼び手に渡す入口。未保存の編集の取り込みと差し替えは `work` が受け取る手順で行う。変換が上限を
+ * 超えて続いて入口が差し替えをやめたら、`work` は走らずに undefined (案内は入口が出してある)。
+ */
 export type RunDocumentReplacement<TDocument> = <T>(
   reason: DocumentReplacementReason,
   work: (steps: DocumentReplacementSteps<TDocument>) => Promise<T>,
-) => Promise<T>;
+) => Promise<T | undefined>;
 
 /** 入口を通った 1 回の差し替え。`landed` で入力を受け付け、`finish` で後片付けを終える。 */
 export interface DocumentReplacementHold {
@@ -50,6 +57,8 @@ export interface DocumentReplacementGatePorts {
   onLockChange(reason: DocumentReplacementReason | null): void;
   /** 差し替えの間に入力を断った。差し替えの後も見える所に、断ったことを出す。 */
   announceRefusedInput(reason: DocumentReplacementReason): void;
+  /** 変換が上限を超えて続いたので、差し替えをやめた。呼び手は何もしないので、やめたことを出す。 */
+  announceAbandoned(reason: DocumentReplacementReason): void;
   delay?(milliseconds: number): Promise<void>;
 }
 
@@ -64,16 +73,17 @@ export interface DocumentReplacementGate<TDocument> {
   lockReason(): DocumentReplacementReason | null;
   /** 入力を断った。差し替えの途中の入口がそれぞれ数え、終わったときに知らせる。 */
   noteRefusedInput(): void;
-  /** 変換の確定と遅れた編集の流し込みを待つ。入力は断らない (差し替えるかを決める前に使う)。 */
-  settle(): Promise<void>;
-  /** 変換の確定と流し込みを待ってから、入力を断り始める。 */
-  enter(reason: DocumentReplacementReason): Promise<DocumentReplacementHold>;
-  /** `enter` してから `work` を走らせ、終わったら (失敗でも) 後片付けをする。 */
+  /**
+   * 入力を断り、変換中でないと確かめてから返す (変換中なら断るのを解いて確定を待ち、断り直す)。変換が上限を
+   * 超えて続いたら、やめたことを知らせて null。
+   */
+  enter(reason: DocumentReplacementReason): Promise<DocumentReplacementHold | null>;
+  /** `enter` してから `work` を走らせ、終わったら (失敗でも) 後片付けをする。`enter` が null なら走らせずに undefined。 */
   run<T>(
     reason: DocumentReplacementReason,
     capture: DocumentReplacementCapture<TDocument>,
     work: (steps: DocumentReplacementSteps<TDocument>) => Promise<T>,
-  ): Promise<T>;
+  ): Promise<T | undefined>;
 }
 
 /** 変換が続いているかを見る間隔。 */
@@ -84,8 +94,8 @@ export const COMPOSITION_POLL_MS = 50;
  */
 export const COMPOSITION_SETTLE_MS = 60;
 /**
- * 変換の確定を待つ上限。これを過ぎたら入力を断り始める (変換中の文字は断られ、案内が出る)。差し替えを
- * いつまでも止めないため。
+ * 変換の確定を待つ上限 (待ち直した分も足した合計)。これを過ぎても変換中なら、差し替えをやめて知らせる。変換中の
+ * まま差し替えると確定前の文字が黙って消え、いつまでも待つと差し替えが終わらないため。
  */
 export const COMPOSITION_WAIT_LIMIT_MS = 30_000;
 
@@ -111,23 +121,32 @@ export function createDocumentReplacementGate<TDocument>(ports: DocumentReplacem
     ports.onLockChange(next);
   };
 
-  const settle = async () => {
-    if (!ports.isComposing()) {
+  const enter = async (reason: DocumentReplacementReason): Promise<DocumentReplacementHold | null> => {
+    const hold = { reason, locked: false, refused: 0 };
+    const refuse = (locked: boolean) => {
+      hold.locked = locked;
+      if (locked) active.add(hold);
+      else active.delete(hold);
+      publish();
+    };
+    for (let waited = 0; ;) {
       ports.flushPendingEdits();
-      return;
+      refuse(true);
+      // 「変換中でない」を確かめるのはここだけ。断った後なので、確かめてから断るまでの間に変換は始まらない。
+      if (!ports.isComposing()) break;
+      // 断ったままでは確定した文字も断られる。断るのを解いて確定を待ち、確定した文字が文書に入ってから断り直す。
+      refuse(false);
+      while (ports.isComposing() && waited < COMPOSITION_WAIT_LIMIT_MS) {
+        await delay(COMPOSITION_POLL_MS);
+        waited += COMPOSITION_POLL_MS;
+      }
+      if (ports.isComposing()) {
+        ports.announceAbandoned(reason);
+        return null;
+      }
+      await delay(COMPOSITION_SETTLE_MS);
+      waited += COMPOSITION_SETTLE_MS;
     }
-    for (let waited = 0; ports.isComposing() && waited < COMPOSITION_WAIT_LIMIT_MS; waited += COMPOSITION_POLL_MS) {
-      await delay(COMPOSITION_POLL_MS);
-    }
-    await delay(COMPOSITION_SETTLE_MS);
-    ports.flushPendingEdits();
-  };
-
-  const enter = async (reason: DocumentReplacementReason): Promise<DocumentReplacementHold> => {
-    await settle();
-    const hold = { reason, locked: true, refused: 0 };
-    active.add(hold);
-    publish();
     const landed = () => {
       if (!hold.locked) return;
       hold.locked = false;
@@ -152,10 +171,10 @@ export function createDocumentReplacementGate<TDocument>(ports: DocumentReplacem
     noteRefusedInput: () => {
       for (const hold of active) hold.refused += 1;
     },
-    settle,
     enter,
     async run(reason, capture, work) {
       const hold = await enter(reason);
+      if (!hold) return undefined;
       try {
         return await work({
           save: capture.save,

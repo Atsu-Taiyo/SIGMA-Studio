@@ -61,14 +61,32 @@ describe("document replacement entry", () => {
     // 外部の変更・削除された教材・出典へのジャンプ・タブの差し替えは、EditorShell でも入口を通る。
     expect(shellSource).toContain('runDocumentReplacement("deletedMaterial", async ({ setAside, replace }) =>');
     expect(shellSource).toContain('runDocumentReplacement("open", async ({ save, replace }) =>');
-    expect(shellSource).toContain('preparePaneReplacementRef.current = () => runDocumentReplacement("open", ({ save }) => save());');
-    expect(shellSource).toContain("settleBeforeReplacement: documentReplacementGate.settle,");
+    expect(shellSource).toContain('preparePaneReplacementRef.current = async () => (await runDocumentReplacement("open", ({ save }) => save())) ?? false;');
+  });
+
+  it("checks for a conversion only inside the entry, and announces a replacement it gave up on from the entry, for every path", () => {
+    // 「変換中でない」を確かめるのは入口だけ。呼び手は入口の外で変換を待たない (確かめてから差し替えるまでに
+    // 次の変換が始まる隙間を作らない)。やめたときの案内も入口が出し、呼び手は出さない。
+    for (const path of [
+      "./use-workspace-document-navigation.ts",
+      "./use-workspace-document-commands.ts",
+      "./use-document-file-commands.ts",
+      "./document-storage-sync.ts",
+      "./document-tab-commands.ts",
+      "../../../features/ai-edit/application/use-ai-proposal-actions.ts",
+    ]) {
+      const code = codeOnly(read(path));
+      expect(code, path).not.toMatch(/\b(?:isComposing|isImeCompositionActive|settle)\b/u);
+      expect(code, path).not.toMatch(/\bdocumentReplacementAbandonedText\b|Abandoned"\)/u);
+    }
+    expect(shellSource).toMatch(/announceAbandoned: \(reason\) => \{\s*setSaveState\("warning"\);\s*setStatusMessage\(reason === "aiEdit" \? aiDocumentWriteAbandonedMessage\(\) : documentReplacementAbandonedText\(reason\)\);/u);
+    expect(shellSource).not.toMatch(/documentReplacementGate\.settle/u);
   });
 
   it("replaces the document for an AI revert only while the AI hold of the same entry refuses input", () => {
     const actions = read("../../../features/ai-edit/application/use-ai-proposal-actions.ts");
     const revert = actions.slice(actions.indexOf("const revertAppliedProposals = async ("));
-    const hold = revert.indexOf("await beginDocumentWrite();");
+    const hold = revert.indexOf("if (!(await beginDocumentWrite())) {");
     const saved = revert.indexOf("await runSerializedMcpEditPreview({");
     const replaced = revert.indexOf("resetEditorDocument(");
     const released = revert.indexOf("endDocumentWrite();", replaced);

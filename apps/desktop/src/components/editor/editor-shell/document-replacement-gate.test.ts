@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { backToBackCompositions, createCompositionClock, type ScheduledComposition } from "../../../../tests/helpers/composition-clock";
 import {
   COMPOSITION_POLL_MS,
   COMPOSITION_SETTLE_MS,
@@ -9,29 +10,25 @@ import {
 } from "./document-replacement-gate";
 import { documentReplacementLockExtensions } from "./use-document-replacement-gate";
 
-function harness(options: { composing?: () => boolean } = {}) {
+/** 入口を、時刻を制御した時計で動かす。記録は「何を@時刻」で、変換中なら「(変換中)」が付く。 */
+function harness(compositions: readonly ScheduledComposition[] = []) {
+  const clock = createCompositionClock(compositions);
   const events: string[] = [];
-  const delays: number[] = [];
-  let composing = options.composing ?? (() => false);
+  const record = (event: string) => { events.push(clock.stamp(event)); };
   const gate = createDocumentReplacementGate<string>({
-    isComposing: () => composing(),
-    flushPendingEdits: () => { events.push("flush"); },
-    onLockChange: (reason) => { events.push(`lock:${reason ?? "none"}`); },
-    announceRefusedInput: (reason) => { events.push(`announce:${reason}`); },
-    delay: async (milliseconds) => {
-      delays.push(milliseconds);
-      events.push(`wait:${milliseconds}`);
-    },
+    isComposing: clock.isComposing,
+    flushPendingEdits: () => record("flush"),
+    onLockChange: (reason) => record(`lock:${reason ?? "none"}`),
+    announceRefusedInput: (reason) => record(`announce:${reason}`),
+    announceAbandoned: (reason) => record(`abandoned:${reason}`),
+    delay: clock.delay,
   });
   const capture = {
-    save: vi.fn(async () => { events.push("save"); return true; }),
-    setAside: vi.fn(async () => { events.push("set-aside"); return { fileId: "backup" }; }),
-    replace: vi.fn((document: string) => { events.push(`replace:${document}`); }),
+    save: vi.fn(async () => { record("save"); return true; }),
+    setAside: vi.fn(async () => { record("set-aside"); return { fileId: "backup" }; }),
+    replace: vi.fn((document: string) => { record(`replace:${document}`); }),
   };
-  return {
-    gate, events, delays, capture,
-    setComposing: (next: () => boolean) => { composing = next; },
-  };
+  return { gate, events, capture, clock };
 }
 
 describe("document replacement gate", () => {
@@ -46,7 +43,7 @@ describe("document replacement gate", () => {
       h.events.push("cleanup");
     });
     expect(lockDuringCapture).toBe("open");
-    expect(h.events).toEqual(["flush", "lock:open", "save", "replace:次の教材", "lock:none", "cleanup"]);
+    expect(h.events).toEqual(["flush@0", "lock:open@0", "save@0", "replace:次の教材@0", "lock:none@0", "cleanup"]);
   });
 
   it("lets go when the work fails, and when it ends without replacing", async () => {
@@ -56,30 +53,67 @@ describe("document replacement gate", () => {
     expect(h.gate.lockReason()).toBeNull();
     await h.gate.run("open", h.capture, async ({ save }) => save());
     expect(h.gate.lockReason()).toBeNull();
-    expect(h.events).toEqual(["flush", "lock:outsideChange", "lock:none", "flush", "lock:open", "save", "lock:none"]);
+    expect(h.events).toEqual(["flush@0", "lock:outsideChange@0", "lock:none@0", "flush@0", "lock:open@0", "save@0", "lock:none@0"]);
   });
 
-  it("waits for the IME conversion to be confirmed, and for the editor to take the confirmed text, before refusing input", async () => {
-    let polls = 0;
-    const h = harness({ composing: () => { polls += 1; return polls < 4; } });
+  it("checks for a conversion once input is refused, and waits for it to be confirmed with input accepted, so the confirmed text is captured", async () => {
+    const h = harness([{ from: 0, to: 100 }]);
     await h.gate.run("deletedMaterial", h.capture, async ({ setAside, replace }) => {
       await setAside();
       replace("別の教材");
     });
+    // 断った直後に変換中と分かったので断るのを解き、変換が終わって確定した文字が文書に入るのを待ってから断り直す。
     expect(h.events).toEqual([
-      `wait:${COMPOSITION_POLL_MS}`, `wait:${COMPOSITION_POLL_MS}`,
-      `wait:${COMPOSITION_SETTLE_MS}`,
-      "flush", "lock:deletedMaterial", "set-aside", "replace:別の教材", "lock:none",
+      "flush@0(変換中)", "lock:deletedMaterial@0(変換中)", "lock:none@0(変換中)",
+      `flush@${100 + COMPOSITION_SETTLE_MS}`, `lock:deletedMaterial@${100 + COMPOSITION_SETTLE_MS}`,
+      `set-aside@${100 + COMPOSITION_SETTLE_MS}`, `replace:別の教材@${100 + COMPOSITION_SETTLE_MS}`, `lock:none@${100 + COMPOSITION_SETTLE_MS}`,
     ]);
   });
 
-  it("stops waiting for a conversion that never ends, so the replacement is not held forever", async () => {
-    const h = harness({ composing: () => true });
-    await h.gate.settle();
-    const polled = h.delays.filter((milliseconds) => milliseconds === COMPOSITION_POLL_MS).length;
-    expect(polled).toBe(COMPOSITION_WAIT_LIMIT_MS / COMPOSITION_POLL_MS);
-    expect(h.events.at(-1)).toBe("flush");
+  it("does not replace while a conversion that started during the wait for the previous one is still going, and waits again (MISS.md R36)", async () => {
+    // 1 つ目の変換が 100ms で終わり、確定した文字を待つ 60ms の間 (130ms) に次の変換が始まって 400ms まで続く。
+    const h = harness([{ from: 0, to: 100 }, { from: 130, to: 400 }]);
+    await h.gate.run("open", h.capture, async ({ save, replace }) => {
+      await save();
+      replace("次の教材");
+    });
+    const settledAfterSecond = Math.ceil((400 - 160) / COMPOSITION_POLL_MS) * COMPOSITION_POLL_MS + 160 + COMPOSITION_SETTLE_MS;
+    expect(h.events.filter((event) => !event.startsWith("flush"))).toEqual([
+      "lock:open@0(変換中)", "lock:none@0(変換中)",
+      "lock:open@160(変換中)", "lock:none@160(変換中)",
+      `lock:open@${settledAfterSecond}`, `save@${settledAfterSecond}`, `replace:次の教材@${settledAfterSecond}`, `lock:none@${settledAfterSecond}`,
+    ]);
+    expect(h.events.filter((event) => event.endsWith("(変換中)") && !event.startsWith("lock:") && !event.startsWith("flush"))).toEqual([]);
+  });
+
+  it("gives up without replacing, and says so, when a conversion goes on past the limit", async () => {
+    const h = harness([{ from: 0, to: Infinity }]);
+    const work = vi.fn(async () => "差し替えた");
+    await expect(h.gate.run("open", h.capture, work)).resolves.toBeUndefined();
+    expect(work).not.toHaveBeenCalled();
+    expect(h.capture.save).not.toHaveBeenCalled();
+    expect(h.capture.replace).not.toHaveBeenCalled();
     expect(h.gate.lockReason()).toBeNull();
+    expect(h.events.at(-1)).toBe(`abandoned:open@${COMPOSITION_WAIT_LIMIT_MS}(変換中)`);
+    expect(h.events.filter((event) => event.startsWith("lock:"))).toEqual(["lock:open@0(変換中)", "lock:none@0(変換中)"]);
+
+    // AI の承認・取り消しの入口も、同じようにあきらめて知らせる。
+    const ai = harness([{ from: 0, to: Infinity }]);
+    await expect(ai.gate.enter("aiEdit")).resolves.toBeNull();
+    expect(ai.gate.lockReason()).toBeNull();
+    expect(ai.events.at(-1)).toBe(`abandoned:aiEdit@${COMPOSITION_WAIT_LIMIT_MS}(変換中)`);
+  });
+
+  it("bounds the waiting again, giving up when each wait for confirmed text is caught by the next conversion", async () => {
+    const h = harness(backToBackCompositions(1_000));
+    const work = vi.fn(async () => undefined);
+    await h.gate.run("outsideChange", h.capture, work);
+    expect(work).not.toHaveBeenCalled();
+    expect(h.capture.replace).not.toHaveBeenCalled();
+    expect(h.gate.lockReason()).toBeNull();
+    expect(h.events.at(-1)).toMatch(/^abandoned:outsideChange@\d+\(変換中\)$/u);
+    expect(h.clock.now()).toBeGreaterThanOrEqual(COMPOSITION_WAIT_LIMIT_MS);
+    expect(h.clock.now()).toBeLessThan(COMPOSITION_WAIT_LIMIT_MS + COMPOSITION_POLL_MS + COMPOSITION_SETTLE_MS);
   });
 
   it("announces refused input after the replacement, once, in the words of the replacement that refused it", async () => {
@@ -90,7 +124,7 @@ describe("document replacement gate", () => {
       replace("外部で書き換えた本文");
       h.events.push("cleanup");
     });
-    expect(h.events).toEqual(["flush", "lock:outsideChange", "replace:外部で書き換えた本文", "lock:none", "cleanup", "announce:outsideChange"]);
+    expect(h.events).toEqual(["flush@0", "lock:outsideChange@0", "replace:外部で書き換えた本文@0", "lock:none@0", "cleanup", "announce:outsideChange@0"]);
 
     const quiet = harness();
     await quiet.gate.run("open", quiet.capture, async ({ replace }) => { replace("次の教材"); });
@@ -101,6 +135,7 @@ describe("document replacement gate", () => {
     const h = harness();
     const closing = await h.gate.enter("open");
     const outside = await h.gate.enter("outsideChange");
+    if (!closing || !outside) throw new Error("入口に入れませんでした");
     expect(h.gate.lockReason()).toBe("outsideChange");
     h.gate.noteRefusedInput();
     outside.landed();
@@ -111,17 +146,9 @@ describe("document replacement gate", () => {
     closing.finish();
     closing.finish();
     expect(h.events).toEqual([
-      "flush", "lock:open", "flush", "lock:outsideChange",
-      "lock:open", "announce:outsideChange", "lock:none", "announce:open",
+      "flush@0", "lock:open@0", "flush@0", "lock:outsideChange@0",
+      "lock:open@0", "announce:outsideChange@0", "lock:none@0", "announce:open@0",
     ]);
-  });
-
-  it("settles without refusing input, for decisions made before choosing to replace", async () => {
-    let polls = 0;
-    const h = harness({ composing: () => { polls += 1; return polls < 3; } });
-    await h.gate.settle();
-    expect(h.events).toEqual([`wait:${COMPOSITION_POLL_MS}`, `wait:${COMPOSITION_SETTLE_MS}`, "flush"]);
-    expect(h.gate.lockReason()).toBeNull();
   });
 });
 

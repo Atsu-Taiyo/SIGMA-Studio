@@ -127,7 +127,8 @@ export async function closeWorkspaceDocumentTab(
     const handled = fileId === activeFileIdRef.current
       ? await runDocumentReplacement("open", ({ save }) => removeIfUntouched(save))
       : await removeIfUntouched(async () => true);
-    if (handled) return;
+    // undefined は、変換が終わらずに入口が閉じるのをやめた (案内は入口が出した)。
+    if (handled !== false) return;
   }
   if (openFileIds.length <= 1) {
     setStatusMessage(tEditor("status.lastTabStays"));

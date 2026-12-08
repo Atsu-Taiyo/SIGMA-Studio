@@ -4,6 +4,7 @@ import { ensurePageLayout, type SigmaDocument } from "@/features/document";
 import type { DesktopStorageChangeEvent } from "@/types/desktop";
 
 import type { DocumentStorageChangeEvent } from "./document-lifecycle-types";
+import { createCompositionClock } from "../../../../tests/helpers/composition-clock";
 import { createDocumentReplacementGate, type DocumentReplacementReason } from "./document-replacement-gate";
 import { registerDocumentStorageSynchronization, type DocumentStorageSynchronizationOptions } from "./document-storage-sync";
 import type { DegradedWatcherScope } from "./workspace-request";
@@ -36,7 +37,8 @@ function documentWith(first = "元の段落", second = "次の段落"): SigmaDoc
   });
 }
 
-function setup({ composing = { current: false } }: { composing?: { current: boolean } } = {}) {
+/** 入口の時刻は既定では本物の setTimeout で進む。時刻を制御するときは `isComposing` と `delay` を偽の時計から渡す。 */
+function setup({ isComposing = () => false, delay }: { isComposing?: () => boolean; delay?: (milliseconds: number) => Promise<void> } = {}) {
   let listener!: (event: DesktopStorageChangeEvent) => void;
   const unsubscribe = vi.fn();
   runtime.subscribe.mockImplementation((callback) => { listener = callback; return unsubscribe; });
@@ -47,10 +49,12 @@ function setup({ composing = { current: false } }: { composing?: { current: bool
   // 差し替えの入口は本物を使い、退避と差し替えだけを記録する。入力を断っている理由も記録する。
   const locks: Array<DocumentReplacementReason | null> = [];
   const gate = createDocumentReplacementGate<SigmaDocument>({
-    isComposing: () => composing.current,
+    isComposing,
     flushPendingEdits: () => { order.push("flush"); },
     onLockChange: (reason) => { locks.push(reason); },
     announceRefusedInput: () => {},
+    announceAbandoned: (reason) => { order.push(`abandoned:${reason}`); },
+    ...(delay ? { delay } : {}),
   });
   const options: DocumentStorageSynchronizationOptions & {
     saveUnsavedEditBackup(): Promise<{ fileId: string } | null>;
@@ -68,7 +72,6 @@ function setup({ composing = { current: false } }: { composing?: { current: bool
     loadWorkspaceDocument: vi.fn(async () => { order.push("load"); return loaded; }),
     isCurrentDocumentDirty: vi.fn(() => false),
     saveUnsavedEditBackup: vi.fn(async () => { order.push("backup"); return null; }),
-    settleBeforeReplacement: () => gate.settle(),
     runDocumentReplacement: (reason, work) => gate.run(reason, {
       save: async () => true,
       setAside: () => options.saveUnsavedEditBackup(),
@@ -251,24 +254,104 @@ describe("document storage synchronization", () => {
     vi.mocked(h.options.resetEditorDocument).mockImplementation(() => { h.order.push(`reset:${h.locks.at(-1)}`); });
     h.emit();
     await h.settled();
-    // 図形の編集を流し込んでから決め、断り始めてから退避し、文書を入れたら受け付ける。
-    expect(h.order.filter((step) => step !== "metadata")).toEqual(["load", "flush", "flush", "backup:outsideChange", "reset:outsideChange"]);
+    // 図形の編集を流し込んで断り始めてから採り方を決め、退避し、文書を入れたら受け付ける。
+    expect(h.order.filter((step) => step !== "metadata")).toEqual(["load", "flush", "backup:outsideChange", "reset:outsideChange"]);
     expect(h.locks).toEqual(["outsideChange", null]);
   });
 
-  it("takes merges and its own saves back without refusing input", async () => {
+  it("merges inside the entry, accepting input as soon as the merged document is in", async () => {
     const h = setup();
     h.options.documentRef.current = documentWith("元の段落", "未保存の入力");
     vi.mocked(h.options.isCurrentDocumentDirty).mockReturnValue(true);
+    vi.mocked(h.options.applyMergedExternalDocument).mockImplementation(() => { h.order.push(`merge:${h.locks.at(-1)}`); });
     h.emit();
     await h.settled();
-    expect(h.options.applyMergedExternalDocument).toHaveBeenCalledTimes(1);
+    expect(h.order.filter((step) => step !== "metadata")).toEqual(["load", "flush", "merge:outsideChange"]);
+    expect(h.locks).toEqual(["outsideChange", null]);
+  });
+
+  it("takes its own save back without the entry, so a long conversion does not hold it or end in a notice", async () => {
+    const h = setup({ isComposing: () => true });
+    h.options.documentRef.current = documentWith("保存後の入力");
+    h.options.successfulDocumentSavesRef.current.set("file-a", { fileId: "file-a", document: h.loaded.document, revision: 6, dirtyRevision: 1 });
+    h.options.pendingAutoAppliedProposalIdsByFileRef.current.set("file-a", ["p1"]);
+    h.emit();
+    await h.settled();
+    expect(h.options.documentObservedRevisionRef.current).toBe(5);
+    expect(h.options.pendingAutoAppliedProposalIdsByFileRef.current.has("file-a")).toBe(false);
     expect(h.locks).toEqual([]);
+    expect(h.order.filter((step) => step !== "metadata")).toEqual(["load"]);
+  });
+
+  it("does not merge while a conversion that started during the wait for the previous one is still going (MISS.md R36)", async () => {
+    // 1 つ目の変換が 100ms で終わり、確定した文字を待つ 60ms の間 (130ms) に次の変換が始まって 400ms まで続く。
+    // 変換が終わるたびに、確定した文字が文書に入る。
+    const confirm = (second: string) => () => {
+      h.options.documentRef.current = documentWith("元の段落", second);
+      vi.mocked(h.options.isCurrentDocumentDirty).mockReturnValue(true);
+    };
+    const clock = createCompositionClock([
+      { from: 0, to: 100, onConfirmed: confirm("次の段落日本語") },
+      { from: 130, to: 400, onConfirmed: confirm("次の段落日本語を続けて") },
+    ]);
+    const h = setup({ isComposing: clock.isComposing, delay: clock.delay });
+    vi.mocked(h.options.applyMergedExternalDocument).mockImplementation((next) => {
+      h.order.push(clock.stamp("merge"));
+      h.options.documentRef.current = next;
+    });
+    h.emit();
+    await h.settled();
+    expect(h.order.filter((step) => step.startsWith("merge"))).toEqual(["merge@470"]);
+    expect(h.options.documentRef.current).toEqual(documentWith("外部の段落", "次の段落日本語を続けて"));
+    expect(h.options.resetEditorDocument).not.toHaveBeenCalled();
+  });
+
+  it("does not set aside and reload while a conversion that started during the wait for the previous one is still going (MISS.md R36)", async () => {
+    const confirm = (first: string) => () => {
+      h.options.documentRef.current = documentWith(first);
+      vi.mocked(h.options.isCurrentDocumentDirty).mockReturnValue(true);
+    };
+    const clock = createCompositionClock([
+      { from: 0, to: 100, onConfirmed: confirm("競合する入力") },
+      { from: 130, to: 400, onConfirmed: confirm("競合する入力を続けて") },
+    ]);
+    const h = setup({ isComposing: clock.isComposing, delay: clock.delay });
+    const backedUp: SigmaDocument[] = [];
+    vi.mocked(h.options.saveUnsavedEditBackup).mockImplementation(async () => {
+      h.order.push(clock.stamp("backup"));
+      backedUp.push(h.options.documentRef.current);
+      return { fileId: "backup-a" };
+    });
+    vi.mocked(h.options.resetEditorDocument).mockImplementation(() => { h.order.push(clock.stamp("reset")); });
+    h.emit();
+    await h.settled();
+    expect(h.order.filter((step) => step.startsWith("backup") || step.startsWith("reset"))).toEqual(["backup@470", "reset@470"]);
+    expect(backedUp).toEqual([documentWith("競合する入力を続けて")]);
+  });
+
+  it("gives up taking an outside change, and says so, when a conversion goes on past the limit", async () => {
+    const clock = createCompositionClock([{ from: 0, to: Infinity }]);
+    const h = setup({ isComposing: clock.isComposing, delay: clock.delay });
+    h.options.documentRef.current = documentWith("競合する入力");
+    vi.mocked(h.options.isCurrentDocumentDirty).mockReturnValue(true);
+    h.options.pendingAutoAppliedProposalIdsByFileRef.current.set("file-a", ["p1"]);
+    h.emit();
+    await h.settled();
+    expect(h.order.filter((step) => step !== "metadata")).toEqual(["load", "flush", "abandoned:outsideChange"]);
+    expect(h.options.applyMergedExternalDocument).not.toHaveBeenCalled();
+    expect(h.options.applyAutoApprovedExternalDocument).not.toHaveBeenCalled();
+    expect(h.options.saveUnsavedEditBackup).not.toHaveBeenCalled();
+    expect(h.options.resetEditorDocument).not.toHaveBeenCalled();
+    expect(h.options.documentRef.current).toEqual(documentWith("競合する入力"));
+    // 次の通知 (次の保存の revision 不一致から来る) が、自分たちの適用だと分かるように残す。
+    expect(h.options.pendingAutoAppliedProposalIdsByFileRef.current.get("file-a")).toEqual(["p1"]);
+    expect(h.options.setSaveState).not.toHaveBeenCalled();
+    expect(h.locks).toEqual(["outsideChange", null]);
   });
 
   it("decides how to take an outside change only after an IME conversion is confirmed (MISS.md R36)", async () => {
     const composing = { current: true };
-    const h = setup({ composing });
+    const h = setup({ isComposing: () => composing.current });
     h.emit();
     await vi.waitFor(() => expect(h.options.loadWorkspaceDocument).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 120));

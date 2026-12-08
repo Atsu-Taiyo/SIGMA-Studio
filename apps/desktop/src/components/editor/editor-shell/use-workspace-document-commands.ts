@@ -155,7 +155,7 @@ export function useWorkspaceDocumentCommands({
   /**
    * 今の教材を保存し、`create` で作った教材 (新規・テンプレート・複製・読み込み) を開く。保存から開き終わるまで
    * 入口で入力を断る。保存の後、作る間に打った文字が、開いた教材への差し替えで消えていた (MISS.md R36)。
-   * 保存できなければ何も作らずに null。
+   * 保存できなければ何も作らずに null。変換が終わらずに入口がやめたときも、何も作らずに null。
    */
   const openCreatedDocument = (
     { saveFirst, create, status }: {
@@ -168,7 +168,7 @@ export function useWorkspaceDocumentCommands({
     const record = await create();
     await showDocumentAsTab(record, status, replace);
     return record;
-  });
+  }).then((record) => record ?? null);
 
   /**
    * 新規教材・新規ホワイトボード。そのまま押したときは直前の教材と同じワークスペース (同じフォルダ) に、

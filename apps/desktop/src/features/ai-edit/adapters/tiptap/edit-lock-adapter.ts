@@ -103,6 +103,12 @@ export function aiDocumentWriteInputRefusedMessage(t: Translate<"ai"> = resolveL
   return t("lock.documentWriteInputRefused");
 }
 
+/** The write was given up before it began: text being converted was never confirmed, and writing over it would
+ * have dropped it unseen (MISS.md R36). Nothing changed, so say to try again. */
+export function aiDocumentWriteAbandonedMessage(t: Translate<"ai"> = resolveLockTranslate()): string {
+  return t("lock.documentWriteAbandoned");
+}
+
 /** Compatibility name for callers that still describe generic highlights as AI shimmer. */
 export const AI_EDIT_LOCK_MAX_ANIMATED_CHARS = EDIT_GUARD_MAX_ANIMATED_CHARS;
 export type AiEditLockCharSpan = EditGuardHighlightSpans["charSpans"][number];

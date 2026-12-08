@@ -174,23 +174,20 @@ export function nextObservedRevisionAfterQuietOutcome(params: {
   return Math.max(params.currentObservedRevision ?? params.loadedRevision, params.loadedRevision);
 }
 
-export function decideExternalDocumentChange<T>(params: {
+/**
+ * 画面も履歴も動かさない結末か (中身が今の文書と同じ / 自分の保存のエコー)。どちらも今の文書を書き換えないので、
+ * 文書の差し替えの入口を通さずに決めてよい (自動保存のたびに返ってくるエコーを、変換の確定待ちで止めない)。
+ */
+export function decideQuietExternalDocumentChange<T>(params: {
   fileId: string;
   loadedDocument: T;
   loadedRevision: number;
   currentDocument: T;
-  lastSyncedDocument: T;
   lastSuccessfulSave: SuccessfulDocumentSave<T> | undefined;
-  isDirty: boolean;
-  /** この変更が自分たちの自動適用 (AI 承認) 由来か。undo できるかがこれで決まる。 */
-  isOwnAutomation: boolean;
   areEquivalent: (a: T, b: T) => boolean;
-  merge: (base: T, mine: T, theirs: T) =>
-    | { ok: true; merged: T }
-    | { ok: false; reason: string };
-}): ExternalDocumentChangeOutcome<T> {
+}): "selfWrite" | "alreadyInSync" | null {
   if (params.areEquivalent(params.loadedDocument, params.currentDocument)) {
-    return { kind: "alreadyInSync" };
+    return "alreadyInSync";
   }
 
   // 自分の保存が返ってきただけか。**内容の等価判定では見分けられない** —— 通知を受けてから
@@ -216,7 +213,30 @@ export function decideExternalDocumentChange<T>(params: {
     && lastSave.fileId === params.fileId
     && params.loadedRevision <= lastSave.revision
   ) {
-    return { kind: "selfWrite" };
+    return "selfWrite";
+  }
+
+  return null;
+}
+
+export function decideExternalDocumentChange<T>(params: {
+  fileId: string;
+  loadedDocument: T;
+  loadedRevision: number;
+  currentDocument: T;
+  lastSyncedDocument: T;
+  lastSuccessfulSave: SuccessfulDocumentSave<T> | undefined;
+  isDirty: boolean;
+  /** この変更が自分たちの自動適用 (AI 承認) 由来か。undo できるかがこれで決まる。 */
+  isOwnAutomation: boolean;
+  areEquivalent: (a: T, b: T) => boolean;
+  merge: (base: T, mine: T, theirs: T) =>
+    | { ok: true; merged: T }
+    | { ok: false; reason: string };
+}): ExternalDocumentChangeOutcome<T> {
+  const quiet = decideQuietExternalDocumentChange(params);
+  if (quiet) {
+    return { kind: quiet };
   }
 
   if (params.isOwnAutomation) {

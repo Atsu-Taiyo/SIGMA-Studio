@@ -14,6 +14,7 @@ export interface DocumentReplacementGateHostPorts {
   isComposing(): boolean;
   flushPendingEdits(): void;
   announceRefusedInput(reason: DocumentReplacementReason): void;
+  announceAbandoned(reason: DocumentReplacementReason): void;
 }
 
 /**
@@ -36,6 +37,7 @@ export function useDocumentReplacementGate(ports: DocumentReplacementGateHostPor
     flushPendingEdits: () => portsRef.current.flushPendingEdits(),
     onLockChange: setLockReason,
     announceRefusedInput: (reason) => portsRef.current.announceRefusedInput(reason),
+    announceAbandoned: (reason) => portsRef.current.announceAbandoned(reason),
   }));
   return { gate, lockReason };
 }
@@ -46,6 +48,15 @@ export function documentReplacementInputRefusedText(reason: Exclude<DocumentRepl
     case "open": return tEditor("replacement.openInputRefused");
     case "outsideChange": return tEditor("replacement.outsideChangeInputRefused");
     case "deletedMaterial": return tEditor("replacement.deletedMaterialInputRefused");
+  }
+}
+
+/** AI 以外の差し替えを、変換が上限を超えて続いたのでやめたときの案内。 */
+export function documentReplacementAbandonedText(reason: Exclude<DocumentReplacementReason, "aiEdit">): string {
+  switch (reason) {
+    case "open": return tEditor("replacement.openAbandoned");
+    case "outsideChange": return tEditor("replacement.outsideChangeAbandoned");
+    case "deletedMaterial": return tEditor("replacement.deletedMaterialAbandoned");
   }
 }
 

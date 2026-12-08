@@ -365,10 +365,23 @@ describe("external document change wiring", () => {
     const reset = body.search(/\breplace\(/u);
     expect(backup).toBeGreaterThan(0);
     expect(reset).toBeGreaterThan(backup);
-    // 退避から読み直しまでを、入力を断る入口の中で行う。
-    const entry = body.lastIndexOf('await runDocumentReplacement("outsideChange", async ({ setAside, replace }) => {');
+    // 採り方を決めるところから読み直しまでを、入力を断る入口の中で行う。
+    const entry = body.indexOf('await runDocumentReplacement("outsideChange", async ({ setAside, replace, landed }) => {');
     expect(entry).toBeGreaterThan(0);
+    expect(entry).toBeLessThan(body.indexOf("decideExternalDocumentChange<SigmaDocument>({"));
     expect(entry).toBeLessThan(backup);
+  });
+
+  it("takes only the outcomes that leave the document as it is before the entry, through the shared quiet rule", () => {
+    // 自動保存のたびに返ってくるエコーを、変換の確定待ちで止めない。今の文書を書き換える結末は入口の中で決める。
+    const body = processDocumentChangeBody();
+    const quiet = body.indexOf("decideQuietExternalDocumentChange<SigmaDocument>({");
+    const entry = body.indexOf('await runDocumentReplacement("outsideChange"');
+    expect(quiet).toBeGreaterThan(0);
+    expect(entry).toBeGreaterThan(quiet);
+    const beforeEntry = body.slice(quiet, entry);
+    expect(beforeEntry).toContain("adoptQuietly(quiet);");
+    expect(beforeEntry).not.toMatch(/apply(?:Merged|AutoApproved)ExternalDocument\(|setAside\(|\breplace\(/u);
   });
 
   it("classifies through the shared decision instead of inlining the branches again", () => {
@@ -406,15 +419,17 @@ describe("external document change wiring", () => {
     // 自分たちの適用 → 記録経路。退避は `backupFirst`、後始末は `replacesWholeDocument`。
     const own = body.slice(ownBranch, foreignMergeBranch);
     expect(own).toContain("applyAutoApprovedExternalDocument({");
-    expect(own).toContain("if (!outcome.backupFirst) {");
-    expect(own).toContain('await runDocumentReplacement("outsideChange", async ({ setAside, landed }) => {');
+    expect(own).toContain("const backup = outcome.backupFirst ? await setAside() : null;");
+    expect(own).toContain("outcome.replacesWholeDocument");
     expect(own).not.toContain("resetEditorDocument(");
     expect(own).not.toMatch(/\breplace\(/u);
     expect(own).not.toContain("applyMergedExternalDocument(");
 
-    // 他者のマージ採用 → 軽量経路。履歴にも退避にも触らない。
+    // 他者のマージ採用 → 軽量経路。履歴にも退避にも触らない。入口の中で入れ、入れたらすぐ入力を受け付ける。
     const foreignMerge = body.slice(foreignMergeBranch, body.indexOf("// ここから下だけが履歴を失う経路", foreignMergeBranch));
     expect(foreignMerge).toContain("applyMergedExternalDocument(outcome.merged");
+    expect(foreignMerge).toContain("landed();");
+    expect(body.indexOf('await runDocumentReplacement("outsideChange"')).toBeLessThan(foreignMergeBranch);
     expect(foreignMerge).not.toContain("setAside()");
     expect(foreignMerge).not.toContain("runDocumentReplacement(");
     expect(foreignMerge).not.toContain("resetEditorDocument(");
@@ -425,12 +440,16 @@ describe("external document change wiring", () => {
     // 取り残すと、次の純粋な他者書き込みが own automation と誤判定され、1 手として
     // 積まれて ⌘Z + autosave で相手の変更をディスクから消す。
     const body = processDocumentChangeBody();
-    const read = body.indexOf("const autoAppliedProposalIds =");
+    const read = body.indexOf("const ids = pendingAutoAppliedProposalIdsByFileRef.current.get(eventFileId)");
     const consume = body.indexOf("pendingAutoAppliedProposalIdsByFileRef.current.delete(eventFileId);", read);
-    const classify = body.indexOf("decideExternalDocumentChange<SigmaDocument>({");
     expect(read).toBeGreaterThan(0);
     expect(consume).toBeGreaterThan(read);
-    expect(classify).toBeGreaterThan(consume);
+    // 入口の中では、追い越されていないと確かめてから読み、await を挟まずに分類する。
+    const take = body.indexOf("const autoAppliedProposalIds = takeAutoAppliedProposalIds();");
+    const classify = body.indexOf("decideExternalDocumentChange<SigmaDocument>({");
+    expect(take).toBeGreaterThan(body.indexOf("if (isStale()) {"));
+    expect(classify).toBeGreaterThan(take);
+    expect(body.slice(take, classify)).not.toMatch(/\bawait [A-Za-z_(]/u);
   });
 
   it("asks the shared rule how far to move the observed revision", () => {
@@ -438,12 +457,15 @@ describe("external document change wiring", () => {
     // **その場に `Math.max` を書くと `alreadyInSync` まで clamp して保存が壊れる**ので、
     // 判断は純関数に置いて振る舞いテスト側で押さえる (上の `nextObservedRevisionAfterQuietOutcome`)。
     const body = processDocumentChangeBody();
-    const selfWrite = body.indexOf('if (outcome.kind === "selfWrite"');
-    expect(selfWrite).toBeGreaterThan(0);
-    const branch = body.slice(selfWrite, body.indexOf('if (outcome.kind === "adopt") {', selfWrite));
-    expect(branch).toContain("nextObservedRevisionAfterQuietOutcome({");
-    expect(branch).toContain("outcome: outcome.kind,");
-    expect(branch).not.toContain("Math.max(");
+    const rule = body.indexOf("const adoptQuietly = (outcome: \"selfWrite\" | \"alreadyInSync\") => {");
+    expect(rule).toBeGreaterThan(0);
+    const adoptQuietly = body.slice(rule, body.indexOf("\n        };", rule));
+    expect(adoptQuietly).toContain("nextObservedRevisionAfterQuietOutcome({");
+    expect(adoptQuietly).toContain("outcome,");
+    expect(adoptQuietly).not.toContain("Math.max(");
+    // 入口の前でも中でも、画面を動かさない結末はこの 1 か所で採る。
+    const selfWrite = body.indexOf('if (outcome.kind === "selfWrite" || outcome.kind === "alreadyInSync") {');
+    expect(body.slice(selfWrite, body.indexOf("return;", selfWrite))).toContain("adoptQuietly(outcome.kind);");
   });
 });
 
