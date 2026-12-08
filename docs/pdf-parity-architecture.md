@@ -70,6 +70,10 @@ Chromiumには**複数ページの分割をさせません**。1回の`printToPD
 
 各行は元の幅に収まります。行やページを増やす編集では、配置もTeX側で調整します。TeXに直接移せない式は元の描画を保持し、`formulas/` の該当ファイルに原式をコメントとして載せます。そのファイルの数式を編集すると、該当ページに反映されます。
 
+TeXに移すのは、命令が許可リスト (`electron/tex-project-math.ts`) にあり、KaTeXが読める式だけです。`x^` や `\frac{1}` のような書きかけの式は、LuaLaTeXの実行全体を止めるため、元の描画を保持します。図形・画像・表・グラフ・立体・図の中の文字は `artwork.pdf` に残り、編集の対象になりません。
+
+`tests/electron/tex-export.spec.ts` は、書き出したZIPの中身と、`reference.pdf` が通常のPDFと同じ文字・座標であることを必須のElectronスモークで確かめます。LuaLaTeXで組む検査は、`SIGMA_STUDIO_TEST_LUALATEX` を設定したときだけ動きます。CIでは「Editable TeX compiled with LuaLaTeX」ジョブが Ubuntu の `texlive-luatex` と `texlive-latex-recommended` を入れて、この検査を実行します。この検査は、2ページの教材と、本文・数式・図・表・グラフ・立体・ヘッダー・フッター・追加フォントを含む見本の教材 (`tex-export.fixture.ts`) を使います。そのまま組んだ場合、全ページを組み直した場合、1ページを編集した場合のそれぞれでコンパイルが通るかを見ます。
+
 ## 不変条件
 
 守れなくなったらPDFがズレます。テストで固定してあります。

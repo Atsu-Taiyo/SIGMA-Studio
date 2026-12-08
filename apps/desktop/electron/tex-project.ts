@@ -91,7 +91,11 @@ function mainSource(size: Pick<PdfOutputSessionExpectation, "pageWidthMm" | "pag
 \documentclass{article}
 % Paper: ${size.pageWidthMm} mm x ${size.pageHeightMm} mm
 \usepackage[paperwidth=${paperSp(size.pageWidthMm)}sp,paperheight=${paperSp(size.pageHeightMm)}sp,margin=0pt]{geometry}
-\usepackage{fontspec,mathtools,amssymb,graphicx,xcolor,eso-pic,pdftexcmds,esvect}
+\usepackage{fontspec,mathtools,amssymb,graphicx,xcolor,eso-pic,pdftexcmds}
+% The editor draws \vv with esvect's arrow. Without esvect (Debian and Ubuntu ship it only in
+% texlive-fonts-extra), \overrightarrow keeps the project compiling.
+\IfFileExists{esvect.sty}{\usepackage{esvect}}{}
+\providecommand{\vv}[1]{\overrightarrow{#1}}
 \pagestyle{empty}
 \pdfvariable decimaldigits=5
 \directlua{luaotfload.add_fallback("sigma", {"[fonts/noto-sans-symbols-400.ttf]:mode=node", "[fonts/stix-two-math-400.ttf]:mode=node", "[fonts/noto-serif-jp-400.ttf]:mode=node"})}

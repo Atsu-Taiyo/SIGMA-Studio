@@ -1,3 +1,5 @@
+import katex from "katex";
+import { SIGMA_KATEX_MACROS, trustSigmaKatexMacro } from "@/lib/math-macros";
 import { TEX_COMMAND_REFERENCES } from "@/lib/tex-command-reference";
 import { normalizePhysicsTex } from "@/lib/physics-tex";
 import { parseTexPreamble } from "@/lib/tex-preamble";
@@ -59,9 +61,29 @@ export function createNativeTexMath(preamble: string) {
       if (nativeMath(macro.def, names, macro.args) === null) names.delete(name);
     }
   } while (previousSize !== names.size);
+  const accepted = definitions.filter(([name]) => names.has(name)).map(([name, macro]) =>
+    [name, macro.args, nativeMath(macro.def, names, macro.args)!] as const);
+  const macros = Object.fromEntries(accepted.map(([name, , def]) => [`\\SigmaUser${name}`, def]));
   return {
-    declarations: definitions.filter(([name]) => names.has(name)).map(([name, macro]) =>
-      `\\newcommand{\\SigmaUser${name}}[${macro.args}]{${nativeMath(macro.def, names, macro.args)}}`).join("\n"),
-    formula: (source: string) => nativeMath(source, names),
+    declarations: accepted.map(([name, args, def]) => `\\newcommand{\\SigmaUser${name}}[${args}]{${def}}`).join("\n"),
+    formula: (source: string) => {
+      const tex = nativeMath(source, names);
+      return tex !== null && complete(tex, macros) ? tex : null;
+    },
   };
+}
+
+/**
+ * The editor keeps unfinished input (`x^`, `\frac{1}`, a `\left(` without `\right`), but LuaLaTeX
+ * stops the whole project at it. A formula KaTeX cannot read keeps its original appearance instead.
+ */
+function complete(tex: string, macros: Record<string, string>): boolean {
+  try {
+    katex.renderToString(tex, {
+      macros: { ...SIGMA_KATEX_MACROS, ...macros }, maxExpand: 1000, strict: "ignore", throwOnError: true, trust: trustSigmaKatexMacro,
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }

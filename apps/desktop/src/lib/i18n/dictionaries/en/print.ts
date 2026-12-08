@@ -14,11 +14,13 @@ To install the packages in TeX Live, run:
 
   tlmgr install fontspec mathtools amsfonts graphics xcolor eso-pic pdftexcmds esvect geometry
 
+On Debian and Ubuntu, apt install texlive-luatex texlive-latex-recommended is enough. Without esvect, the arrow of \vv is typeset with \overrightarrow (esvect is in texlive-fonts-extra).
+
 The engine is LuaLaTeX and the class is article. Bundled text faces are M PLUS 1p and Noto Serif JP, with Noto Sans Symbols and STIX Two Math for fallback glyphs. Formulas use the default Computer Modern family. Custom fonts are used when installed. Font licenses are in fonts/.
 
 Each run fits its original position and width. To add lines, add SigmaPlace entries and adjust their coordinates. Artwork and rules are in artwork.pdf. Untouched pages use reference.pdf at native size. Editing a page typesets that page again. Editing main.tex typesets all pages. To always typeset every page, change \SigmaReuseLayouttrue to \SigmaReuseLayoutfalse in main.tex.
 
-If formulas/ is present, it holds expressions requiring a native replacement. The original source is in the comment. Edit the final formula to replace the original appearance.`,
+If formulas/ is present, it holds expressions requiring a native replacement (web-only or unfinished input). The original source is in the comment. Edit the final formula to replace the original appearance.`,
   },
   toolbar: {
     title: "PDF preview",
