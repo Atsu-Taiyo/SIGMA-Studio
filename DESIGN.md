@@ -738,7 +738,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 
 | 規則 | 止めるもの | 代わりに使うもの |
 | --- | --- | --- |
-| `color-token` | 16進・`rgb()` などの色の関数・色名 (`white` など)・システムカラー (`Canvas` など) の直書きと、色を取るプロパティで下の「許す形」に無い関数。`var()` の代替値やカスタムプロパティの値も含む | `var(--text-primary)` などの色のトークン |
+| `color-token` | 16進・`rgb()` などの色の関数・色名 (`white` など)・システムカラー (`Canvas` など) の直書きと、色が来るプロパティで css-tree の文法データに無い関数。`var()` の代替値やカスタムプロパティの値も含む | `var(--text-primary)` などの色のトークン |
 | `spacing-token` | `margin`・`padding`・`gap` で、下の「許す形」に無い値 (`3px` 以上や `em` の長さ、トークンを2倍・半分にする `calc()` など) | `var(--space-*)`、`Stack`・`Inline`・`Inset` |
 | `radius-token` | 角丸で、下の「許す形」に無い値 (`50%`・`999px`、トークンに掛けたり足したりする `calc()` など) | `var(--radius-*)` |
 | `font-size-scale` | 段階の外の文字の大きさと、`calc()`・`round()` などの関数。`font` の一括指定 (`font: 15px system-ui`) は仕様の並びで読み、大きさの位置を見る | 10・11・12・13・14px、見出しの 16・18・20・22px |
@@ -771,16 +771,18 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | `font-size-scale` | 値まるごと。`font` の一括指定は大きさの位置だけ | `var(--…)`、`<段階>px` (10・11・12・13・14・16・18・20・22)、`1em`・`100%` (親と同じ) |
 | `shadow-token` | カンマで区切った1つずつ | `none`、`var(--shadow-…)` |
 | `z-index-token` | 値まるごと | `auto`、`-1〜10` (部品の中の前後)、`var(--…)`、`calc(var(--…) ± n)` (層のすぐ上下。n は 0〜10) |
-| `color-token` | 値の中のどこでも | 色の位置には `var(--…)`・`transparent`・`currentColor`・`color-mix(in <色空間>, <色> <割合>, <色>)` (混ぜる色も同じ一覧で見る) だけを置く |
+| `color-token` | 値の中の色が来る位置ごと (css-tree の文法データで決める) | 色の位置には `var(--…)`・`transparent`・`currentColor`・`color-mix(in <色空間>, <色> <割合>, <色>)` (混ぜる色も同じ一覧で見る) だけを置く |
 
 - 余白の `calc()` の項は、`var(--…)`、`-2px〜2px`、トークンを負にする `var(--…) * -1`・`-1 * var(--…)`、木の字下げの `<深さ> * var(--…)` だけ。深さは `var(--…)` か `(var(--…) + n)` で、n と深さの代替値は 0〜10 の整数
 - 一覧に無い関数 (`calc()`・`min()`・`max()`・`clamp()`・`round()` など)、数の定数 (`pi`・`e`)、掛け算・割り算は、ひな形に書いたもの以外はすべて違反になる。トークンだけでできていても同じ (`calc(var(--space-md) * 2)`、`calc(var(--radius-control) * pi)`、`calc(9 + 9)` は落ちる)
 - `var()` の代替値は、その `var()` が置かれた位置の一覧で見る (`padding: var(--space-panel, 13px)` の `13px` は余白の一覧に無いので落ちる)。トークンが無いときに出る値も直書きの値だから
-- `font` の一括指定は、CSS Fonts 4 の並び (`[style・variant・weight・width] <size> [/ <line-height>] <family>`) どおりに読み、大きさの位置の値だけを `font-size-scale` の一覧で見る。`/` の後ろ (line-height) は文字の大きさとして見ない。`var()` はその位置の役割で見る (後ろに大きさが続けば前置き、続かなければ大きさ)。`caption` などのシステムフォントは大きさを持たない
-- 色は値の中の位置を決めずに見る。16進・色の関数 (`rgb()`・`oklch()`・`light-dark()` など)・色のキーワード (色名・システムカラー) は、どのプロパティのどこにあっても違反 (色名とシステムカラーは、色を取るプロパティとカスタムプロパティの中で見る)。強制カラーモードの `@media` の中と、`controls.css`・`palette.css` の `:root` のトークン定義だけは例外
-- 色を取るプロパティ (`color`・`background`・`border`・`box-shadow`・`filter` など) で使える関数は、`var()`・`color-mix()`・`linear-gradient()`・`radial-gradient()`・`conic-gradient()`・`repeating-linear-gradient()`・`repeating-radial-gradient()`・`repeating-conic-gradient()`・`calc()`・`min()`・`max()`・`clamp()`・`blur()`・`brightness()`・`contrast()`・`drop-shadow()`・`grayscale()`・`hue-rotate()`・`invert()`・`opacity()`・`saturate()`・`sepia()` だけ。中の色も同じ一覧で見る
-- 色のキーワードと色の関数、`font` の一括指定のキーワードは、手で並べずに css-tree の文法データ (`<named-color>`・`<system-color>`・`<deprecated-system-color>`・`<color>`・`font` の各プロパティ) から取る
-- この一覧は `apps/desktop/eslint/design-system.mjs` の `VALUE_FORMS` (色を取るプロパティの関数は `COLOR_PROPERTY_FUNCTIONS`) と同じもので、検査はそこから読む。テストが、この表に同じ形が載っていることと、形ごとの例が通ることを確かめる。形を足すときは両方を直し、レビューで足す理由を書く
+- `font` の一括指定は、CSS Fonts 4 の並び (`[style・variant・weight・width] <size> [/ <line-height>] <family>`) どおりに読み、大きさの位置の値だけを `font-size-scale` の一覧で見る。`/` の後ろ (line-height)・前置き・書体名は文字の大きさとして見ない。`caption` などのシステムフォントは大きさを持たない
+- `font` の中の `var()` は中身が分からないので、前置きと `var()` を飛ばした次の値で大きさの位置を決める。次が大きさならそれを、`/` ならその直前を見る。書体名か終わりに来たときは、`var()` が1つだけならその `var()` を大きさとして見る (代替値も一括指定として読む)。`var()` が2つ以上並んで決められないときは見ない (`font: var(--weight, 500) var(--font-ui, 13px) system-ui` は通る)。誤って落とすより、決められないものは見ない方を選ぶ
+- 色は、値の中で `<color>` が来る位置を css-tree の文法データで決めて見る。16進と色の関数 (`rgb()`・`oklch()`・`light-dark()` など) はどこにあっても違反。色のキーワード (色名・システムカラー) は、値の一番上に `<color>` が来るプロパティ (構文に `<color>` を含むもの。一括指定の `border`・`text-emphasis` なども) と、引数に `<color>` が来る関数 (グラデーション・`image()`・`drop-shadow()`・`color-mix()` など) の中と、カスタムプロパティの値で違反。強制カラーモードの `@media` の中と、`controls.css`・`palette.css` の `:root` のトークン定義だけは例外
+- 関数も文法データで分ける。引数に色が来ない関数 (`url()`・`image-set()`・`element()`・`attr()`・`calc()`・`blur()` など) は通し、その中で色が来る位置だけを見る (`image-set(linear-gradient(red, blue) 1x)` の `red` は落ちる)。`var()`・`env()`・`attr()` の代替値は、その関数が置かれた位置の値として見る。値のどこかに `<color>` が来るプロパティ (`background-image`・`list-style` なども) では、文法データに無い関数は何を返すか確かめられないので違反。接頭辞付きの関数 (`-webkit-image-set()`) は、外した名前でも探す
+- カスタムプロパティの値は何に使われるか分からないので、色名のうち色以外のキーワードやプロパティ名を兼ねる語 (`menu`・`background` など。文法データから求める) は色とみなさない
+- 色を取るプロパティ・関数の分け方・色のキーワードと色の関数・`font` の一括指定のキーワードは、手で並べずに css-tree の文法データ (`@eslint/css-tree` に入っている MDN の mdn/data) から取る。css-tree を上げれば、仕様に足されたプロパティや関数も検査に入る
+- この一覧は `apps/desktop/eslint/design-system.mjs` の `VALUE_FORMS` と同じもので、検査はそこから読む。テストが、この表に同じ形が載っていることと、形ごとの例が通ることを確かめる。形を足すときは両方を直し、レビューで足す理由を書く
 
 ### 記録済みの違反
 
