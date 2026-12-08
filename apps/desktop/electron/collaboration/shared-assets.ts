@@ -20,6 +20,17 @@ export function parseSharedImage(source: string): SharedImage {
   return { type: match[1], bytes };
 }
 
+/**
+ * A shared image as the sharing server returns it. Its type is the response's Content-Type (the one
+ * the image was uploaded with), never a guess from its bytes. The app and the CLI read shared images
+ * through this one function, so a missing or unknown type is refused the same way (`INVALID_ASSET`).
+ */
+export function sharedImageSource(contentType: string | null, bytes: Uint8Array): string {
+  const source = `data:${contentType};base64,${Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64")}`;
+  parseSharedImage(source);
+  return source;
+}
+
 /** Drafts and initial documents use the same content-addressed asset protocol. */
 export async function prepareSharedAssets<T>(
   input: T,

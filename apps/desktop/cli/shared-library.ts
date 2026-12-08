@@ -10,7 +10,7 @@ import type { MemberRole } from "@/features/collaboration/model/protocol";
 import type { SigmaDocument } from "@/features/document";
 import { SHARED_ITEMS_WORKSPACE_ID } from "@/lib/runtime/shared-catalog";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
-import { prepareSharedAssets } from "../electron/collaboration/shared-assets";
+import { prepareSharedAssets, sharedImageSource } from "../electron/collaboration/shared-assets";
 import type { SharedProposalSessions } from "../electron/collaboration/proposal-approval";
 import { LocalSigmaDocStore, type LocalDocumentMetadata, type LocalWorkspaceOverview } from "../electron/local-sigma-doc-store";
 import { AgentCliError, type AgentClient } from "./agent-client";
@@ -44,16 +44,6 @@ function workspaceOf(nodes: Map<string, CatalogNode>, node: CatalogNode): string
     node = parent;
   }
   return SHARED_ITEMS_WORKSPACE_ID;
-}
-
-/** The image types the app stores (`SUPPORTED_OVERLAY_IMAGE_MIME_TYPES`), told apart by their bytes. */
-function imageType(bytes: Uint8Array): string | undefined {
-  const head = Buffer.from(bytes.subarray(0, 4096));
-  if (head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
-  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return "image/jpeg";
-  if (head.toString("latin1", 0, 4) === "RIFF" && head.toString("latin1", 8, 12) === "WEBP") return "image/webp";
-  if (/<svg[\s>]/u.test(head.toString("utf8"))) return "image/svg+xml";
-  return undefined;
 }
 
 function fileMetadata(library: ToolLibrary, node: CatalogNode, snapshot?: SharedSnapshot): LocalDocumentMetadata {
@@ -119,18 +109,26 @@ export class SharedLibrary {
   }
 
   async readSvgSource(fileId: string, source: string): Promise<string | undefined> {
-    const bytes = await this.readAsset(fileId, source);
-    return bytes && `data:image/svg+xml;base64,${Buffer.from(bytes).toString("base64")}`;
+    const asset = await this.readAsset(fileId, source);
+    return asset && `data:image/svg+xml;base64,${Buffer.from(asset.bytes).toString("base64")}`;
   }
 
-  /** A stored image as a data URL of its own type, for drawing the material outside the app. */
+  /**
+   * A stored image as the app reads it (`sharedImageSource`): typed by the server's Content-Type. One
+   * the app would refuse (no type, or one it does not take) is left unread, so a PDF stops at it.
+   */
   async readImageSource(fileId: string, source: string): Promise<string | undefined> {
-    const bytes = await this.readAsset(fileId, source);
-    const type = bytes && imageType(bytes);
-    return type && `data:${type};base64,${Buffer.from(bytes).toString("base64")}`;
+    const asset = await this.readAsset(fileId, source);
+    if (!asset) return undefined;
+    try {
+      return sharedImageSource(asset.type, asset.bytes);
+    } catch (error) {
+      if (error instanceof Error && error.message === "INVALID_ASSET") return undefined;
+      throw error;
+    }
   }
 
-  private async readAsset(fileId: string, source: string): Promise<Uint8Array | undefined> {
+  private async readAsset(fileId: string, source: string): Promise<{ bytes: Uint8Array; type: string | null } | undefined> {
     const match = /^sigma-doc-storage:\/\/([0-9a-f]{64})$/u.exec(source);
     if (!match) return undefined;
     await this.node(fileId);
@@ -139,7 +137,7 @@ export class SharedLibrary {
     if (createHash("sha256").update(bytes).digest("hex") !== match[1]) {
       throw new AgentCliError("INVALID_ASSET_RESPONSE", "共有画像の内容が保存時のハッシュと一致しません。");
     }
-    return bytes;
+    return { bytes, type: response.headers.get("Content-Type") };
   }
 
   sessions(fileId: string, epoch: number): SharedProposalSessions {
