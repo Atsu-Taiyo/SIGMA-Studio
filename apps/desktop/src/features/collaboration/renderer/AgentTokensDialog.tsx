@@ -24,7 +24,7 @@ import styles from "./agent-tokens.module.css";
 import sharingStyles from "./sharing.module.css";
 
 type RequestState<T> = { value: T } | { error: unknown } | null;
-type OperationError = "loginRequired" | "limit" | "loadError" | "createError" | "revokeError" | "targetsError";
+type OperationError = "loginRequired" | "limit" | "unsupported" | "loadError" | "createError" | "revokeError" | "targetsError";
 
 function tokenStatus(token: AgentToken, now: number) {
   if (token.revokedAt !== null) return "revoked";
@@ -36,6 +36,8 @@ function errorKey(error: unknown, fallback: OperationError) {
   if (/\b(?:AUTH_REQUIRED|ACCOUNT_CHANGED|HTTP_401)\b/.test(message)) return "collaboration.agentTokens.loginRequired" as const;
   if (/\bAGENT_TOKEN_LIMIT\b/.test(message)) return "collaboration.agentTokens.limit" as const;
   if (/\bCOLLABORATION_NOT_CONFIGURED\b/.test(message)) return "collaboration.unconfigured" as const;
+  // A sharing server from before agent tokens has no such route and answers the list with 404.
+  if (fallback === "loadError" && /\b(?:NOT_FOUND|HTTP_404)\b/.test(message)) return "collaboration.agentTokens.unsupported" as const;
   return `collaboration.agentTokens.${fallback}` as const;
 }
 

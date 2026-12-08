@@ -167,6 +167,18 @@ it("shows service and account states without treating an error as an empty list"
   expect(dialog().textContent).not.toContain("すべて失効");
 });
 
+it("says the sharing server does not support tokens yet instead of failing to load", async () => {
+  const bridge = fixture();
+  bridge.list.mockRejectedValueOnce(new Error("Error invoking remote method 'collaboration:agent-tokens-list': Error: NOT_FOUND"))
+    .mockResolvedValue([]);
+  await mount(bridge);
+  expect(dialog().querySelector('[role="alert"]')?.textContent).toContain("まだエージェント用トークンに対応していません");
+  expect(button("トークンを発行").disabled).toBe(true);
+  await click(button("再試行"));
+  expect(dialog().textContent).toContain("発行済みのトークンはありません。");
+  expect(button("トークンを発行").disabled).toBe(false);
+});
+
 it("keeps the existing sign-in entry without token management until collaboration is configured and signed in", async () => {
   const bridge = fixture();
   vi.spyOn(bridgeModule, "getDesktopBridge").mockReturnValue({
@@ -187,4 +199,5 @@ it("translates the entry and one-time setup instructions in English", () => {
   expect(en("collaboration.agentTokens.title")).toBe("Agent tokens");
   expect(en("collaboration.agentTokens.revokeAll")).toBe("Revoke all");
   expect(en("collaboration.agentTokens.setupHint")).toContain("SIGMA_AGENT_TOKEN");
+  expect(en("collaboration.agentTokens.unsupported")).toContain("doesn’t support agent tokens yet");
 });

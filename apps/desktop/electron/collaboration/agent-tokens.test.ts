@@ -96,3 +96,10 @@ it("preserves the service token-limit error", async () => {
   fetch.mockResolvedValue(Response.json({ error: "AGENT_TOKEN_LIMIT" }, { status: 409 }));
   await expect(sessions.createAgentToken(input)).rejects.toMatchObject({ message: "AGENT_TOKEN_LIMIT", status: 409 });
 });
+
+it("reports a sharing server from before agent tokens as a missing route", async () => {
+  // The deployed server answers any route it does not know with 404 NOT_FOUND (checked against revision 2ef4a415).
+  const { sessions, fetch } = fixture();
+  fetch.mockResolvedValue(Response.json({ error: "NOT_FOUND" }, { status: 404 }));
+  await expect(sessions.listAgentTokens()).rejects.toMatchObject({ message: "NOT_FOUND", status: 404 });
+});

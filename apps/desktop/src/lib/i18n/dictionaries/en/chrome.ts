@@ -66,6 +66,7 @@ export const chrome = {
       copyFailed: "Couldn’t copy the token. Select the token and copy it manually.",
       loginRequired: "Sign in with Google and reopen this dialog.",
       loadError: "Couldn’t load tokens.",
+      unsupported: "The sharing server doesn’t support agent tokens yet. They become available once the server is updated.",
       createError: "Couldn’t confirm that the token was issued. Return to the list to check.",
       revokeError: "Couldn’t confirm revocation.",
       limit: "You can have up to 20 active tokens. Revoke a token you no longer use.",
