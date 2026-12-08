@@ -18,9 +18,10 @@ import { SIGMA_VALIDATION_CODES } from "@/features/document/validation-error";
  * shape is not kept at all, and the refusal shows only its code.
  */
 
-/** Codes the server sends as the whole reason: its `REFUSAL_CODES` (Internal #44). */
-export const REFUSAL_REASON_CODES: ReadonlySet<string> = new Set([
-  "ADMIN_REQUIRED", "ALREADY_INITIALIZED", "ASSET_TYPE", "AUTH_CONFIGURATION", "AUTH_EXPIRED", "AUTH_IDENTITY_CHANGED",
+/** Codes the server sends as the whole reason: its `REFUSAL_CODES` (Internal #44, with #40's agent token codes). */
+const REASON_CODES = [
+  "ADMIN_REQUIRED", "AGENT_APPROVAL_LIMIT", "AGENT_TOKEN_FORBIDDEN", "AGENT_TOKEN_INVALID", "AGENT_TOKEN_LIMIT",
+  "AGENT_TOKEN_UNAVAILABLE", "ALREADY_INITIALIZED", "ASSET_TYPE", "AUTH_CONFIGURATION", "AUTH_EXPIRED", "AUTH_IDENTITY_CHANGED",
   "AUTH_PROVIDER_INVALID_RESPONSE", "AUTH_REQUIRED", "BACKUP_UNAVAILABLE", "BILLING_ACCOUNT_MISMATCH", "BILLING_CONFIGURATION",
   "BILLING_PRICE_MISMATCH", "BILLING_RECONCILIATION_REQUIRED", "BILLING_UNAVAILABLE", "CATALOG_RESPONSE", "CYCLIC_DOCUMENT",
   "DOCUMENT_IDENTITY_CHANGED", "DOCUMENT_LIMIT", "DOCUMENT_UNAVAILABLE", "DUPLICATE_ID", "EDITOR_REQUIRED", "EPOCH_CHANGED",
@@ -34,15 +35,15 @@ export const REFUSAL_REASON_CODES: ReadonlySet<string> = new Set([
   "RATE_LIMIT", "READ_ONLY", "RESPONSE_LIMIT", "RETENTION_AUTHORITY_RESPONSE", "RETENTION_BATCH_LIMIT", "RETENTION_CONFIGURATION",
   "RETENTION_OBJECT_SCOPE", "RETENTION_ROOM_FAILED", "RETENTION_UNAVAILABLE", "REVISION_MISMATCH", "ROOM_LIMIT", "SCHEMA_MISMATCH",
   "SHARE_LOCKED", "TITLE_UNAVAILABLE", "UNSUPPORTED_AVATAR", "UPSTREAM_REDIRECT", "VERSION_UNAVAILABLE", "VOUCHER_MISMATCH",
-]);
+] as const;
+export type RefusalReasonCode = (typeof REASON_CODES)[number];
+export const REFUSAL_REASON_CODES: ReadonlySet<string> = new Set(REASON_CODES);
 
 /**
  * Codes a refusal may carry as its `error`: the server's `REFUSAL_CODES` above, and
  * - the ones it builds at run time: a failed call to its auth or billing provider
  *   (`<AUTH|BILLING>_PROVIDER_<REDIRECT|UNAVAILABLE|PAYLOAD_LIMIT|INVALID_RESPONSE>`; a refused database call is
  *   `ACCESS_DENIED`) and its integrations' answers (Internal `auth.ts`, `juken.ts`);
- * - the codes of its agent token management that are not refusal reasons (`AGENT_TOKEN_LIMIT`, Internal
- *   `agent-tokens.ts`);
  * - the codes of the web app's own server (`apps/web/worker.mjs`), which the web viewer reads the same way;
  * - ones this app reads that older servers sent (`PARTICIPANT_LIMIT`, the invitation codes);
  * - the one this app raises as a refusal itself (`ASSET_RECOVERY_REQUIRED`).
@@ -55,7 +56,6 @@ export const REFUSAL_ERROR_CODES: ReadonlySet<string> = new Set([
   ...["AUTH_PROVIDER", "BILLING_PROVIDER"].flatMap((provider) =>
     ["REDIRECT", "UNAVAILABLE", "PAYLOAD_LIMIT", "INVALID_RESPONSE"].map((failure) => `${provider}_${failure}`)),
   "INTEGRATION_UNAVAILABLE", "SOLUTION_NOT_FOUND", "UPSTREAM_RATE_LIMITED", "UPSTREAM_UNAVAILABLE",
-  "AGENT_TOKEN_LIMIT",
   "ACCOUNT_CHANGED", "AUTH_CALLBACK_INVALID", "WEB_NOT_CONFIGURED",
   "PARTICIPANT_LIMIT", "INVITE_UNAVAILABLE", "INVITE_CONSUMED",
   "ASSET_RECOVERY_REQUIRED",
