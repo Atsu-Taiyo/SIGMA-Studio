@@ -8,13 +8,15 @@ import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { assertReadPreconditions, type SharedApproval } from "@/features/collaboration/model/approval";
 import { toBase64 } from "@/features/collaboration/model/protocol";
-import { REFUSAL_REASON_CODES } from "@/features/collaboration/model/refusal-reason";
+import { REFUSAL_ERROR_CODES, REFUSAL_REASON_CODES } from "@/features/collaboration/model/refusal-reason";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import { AiEditSessionDraftSchema, createAiEditSessionDocumentDraft } from "@/lib/ai/sigma-doc-edit-schema";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
-import { loadAgentToken, redactAgentSecrets, saveAgentToken, stringifyAgentOutput } from "./agent-client";
-import { describeFailure } from "./server-failure";
+import {
+  loadAgentToken, redactAgentSecrets, saveAgentToken, SERVER_REQUESTS, stringifyAgentOutput, type ServerRequest,
+} from "./agent-client";
+import { describeFailure, KNOWN_REFUSALS, refusalMeaning, statusMeaning } from "./server-failure";
 import { runSigma } from "./sigma";
 import { readSkill } from "./skill";
 
@@ -59,9 +61,7 @@ let status: typeof auth;
 let refusedOnce: boolean;
 let loseReceipt: boolean;
 let approvalLimit: { retryAfter?: string } | undefined;
-/** The requests the CLI sends to the server, each of which the fixture can refuse. */
-const SERVER_REQUESTS = ["whoami", "catalog", "snapshot", "asset-get", "asset-put", "approve"] as const;
-type ServerRequest = typeof SERVER_REQUESTS[number];
+/** A refusal of one of the requests the CLI sends to the server (`SERVER_REQUESTS`). */
 let refusal: { request: ServerRequest; status: number; error: string; reason?: string } | undefined;
 let beforeAgentTokens: boolean;
 let acceptedToken: string;
@@ -388,7 +388,8 @@ async function reportedFailure(request: ServerRequest, refuse: () => void): Prom
 }
 
 // Every refusal the server names, at each request the CLI sends, with HTTP statuses in turn: the code
-// reaches the CLI's JSON whatever the status. A code added to the list is checked here as it is added.
+// reaches the CLI's JSON whatever the status, with what that code means at that request. A code added to
+// the list is checked here as it is added.
 const REFUSAL_STATUSES = [400, 401, 403, 404, 409, 413, 429, 500, 503];
 it.each(SERVER_REQUESTS.flatMap((request) => [...REFUSAL_REASON_CODES].map((error, index) => ({
   request, error, status: REFUSAL_STATUSES[index % REFUSAL_STATUSES.length],
@@ -396,10 +397,56 @@ it.each(SERVER_REQUESTS.flatMap((request) => [...REFUSAL_REASON_CODES].map((erro
   const result = await reportedFailure(request, () => { refusal = { request, status, error, reason: error }; });
   // Before agent tokens, a server had no /agent/whoami and answered every route it did not know like this.
   const code = request === "whoami" && status === 404 && error === "NOT_FOUND" ? "AGENT_TOKENS_UNSUPPORTED" : error;
+  // The approval limit keeps its own answer, with the time to retry at.
+  const meaning = code === error && !(error === "AGENT_APPROVAL_LIMIT" && ["asset-put", "approve"].includes(request))
+    ? refusalMeaning(error, request)
+    : undefined;
   expect(result).toMatchObject({ exitCode: 1, output: { ok: false, error: {
-    code, retryable: expect.any(Boolean), nextAction: expect.any(String),
-    ...(code === error ? { details: { status } } : {}),
+    code, retryable: meaning?.retryable ?? expect.any(Boolean), nextAction: meaning?.nextAction ?? expect.any(String),
+    ...(code === error ? { details: { status, request } } : {}),
   } } });
+});
+
+it("reads a material the server has no content of yet as one to wait for, not one to edit again", async () => {
+  const result = await reportedFailure("snapshot", () => {
+    refusal = { request: "snapshot", status: 409, error: "NOT_INITIALIZED" };
+  });
+  expect(result).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    code: "NOT_INITIALIZED", retryable: false,
+    message: expect.stringContaining("まだ内容がありません"),
+    nextAction: expect.stringContaining("共有したアプリ"),
+    details: { status: 409, request: "snapshot" },
+  } } });
+  expect(JSON.stringify(result)).not.toContain("編集をし直");
+});
+
+it("reads an image the server never received as a missing image, not a missing material", async () => {
+  const result = await reportedFailure("asset-get", () => {
+    refusal = { request: "asset-get", status: 404, error: "MISSING_ASSET" };
+  });
+  expect(result).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    code: "MISSING_ASSET", retryable: false,
+    message: expect.stringContaining("画像は、共同編集サーバーに保存されていません"),
+    nextAction: expect.stringContaining("画像の送信を終えて"),
+    details: { status: 404, request: "asset-get" },
+  } } });
+  expect(JSON.stringify(result)).not.toMatch(/削除されたか|共有範囲/u);
+});
+
+it("gives every reason the server names a meaning of its own at every request, not the HTTP status's", () => {
+  for (const code of REFUSAL_REASON_CODES) expect(KNOWN_REFUSALS, code).toContain(code);
+  // The other codes it means are the server's own failed database calls, which the app reads too.
+  for (const code of KNOWN_REFUSALS) expect(REFUSAL_ERROR_CODES.has(code), code).toBe(true);
+  for (const code of KNOWN_REFUSALS) {
+    for (const request of SERVER_REQUESTS) {
+      const meaning = refusalMeaning(code, request);
+      for (const status of [...REFUSAL_STATUSES, 410, 415]) {
+        expect(meaning?.nextAction, `${code} at ${request} (${status})`).not.toBe(statusMeaning(status).nextAction);
+        expect(meaning?.message, `${code} at ${request} (${status})`).not.toBe(statusMeaning(status).message);
+      }
+    }
+  }
+  expect(refusalMeaning("HTTP_409", "snapshot")).toBeUndefined();
 });
 
 it("preserves a saved secret's permissions and prefers SIGMA_AGENT_TOKEN", async () => {

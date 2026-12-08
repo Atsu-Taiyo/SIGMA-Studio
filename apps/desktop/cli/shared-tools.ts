@@ -14,7 +14,9 @@ import { acquireFileLock } from "../electron/file-lock";
 import { LocalMcpEditProposalStore } from "../electron/local-sigma-doc-proposal-store";
 import { toolFailure, withToolErrorHandling } from "../mcp/sigma-doc-mcp-response";
 import type { McpToolRegistrarOptions } from "../mcp/sigma-doc-mcp-tool-registrar";
-import { stringifyAgentOutput, trackServerFailures, type AgentIdentity, type AgentSecretRedactor } from "./agent-client";
+import {
+  failedRequest, stringifyAgentOutput, trackServerFailures, type AgentIdentity, type AgentSecretRedactor, type ServerRequest,
+} from "./agent-client";
 import { withServerFailure } from "./server-failure";
 import type { SharedLibrary } from "./shared-library";
 
@@ -149,7 +151,7 @@ export function sharedTools(
         await durableWrite(intentFile, JSON.stringify({ proposalId: proposal.proposalId, epoch: base.epoch } satisfies Intent));
       }
 
-      let limited: { retryAt: number; status: number } | undefined;
+      let limited: { retryAt: number; refused: Refused } | undefined;
       const sessions = library.sessions(fileId, base.epoch);
       const apply = createSharedProposalApprover({
         ...sessions,
@@ -160,7 +162,11 @@ export function sharedTools(
             if (error instanceof CollaborationHttpError && error.message === "AGENT_APPROVAL_LIMIT") {
               const now = Date.now();
               const nextMinute = (Math.floor(now / UTC_MINUTE_MS) + 1) * UTC_MINUTE_MS;
-              limited = { retryAt: Math.min(MAX_DATE_MS, Math.max(nextMinute, now + error.retryAfterMs)), status: error.status };
+              const request = failedRequest(error);
+              limited = {
+                retryAt: Math.min(MAX_DATE_MS, Math.max(nextMinute, now + error.retryAfterMs)),
+                refused: { status: error.status, ...(request ? { request } : {}) },
+              };
               await durableWrite(cooldownFile, String(limited.retryAt));
             }
             throw error;
@@ -173,7 +179,7 @@ export function sharedTools(
       });
       const outcome = await apply([proposal]);
       if (!outcome?.ok) {
-        if (limited) return approvalLimitFailure(limited.retryAt, limited.status);
+        if (limited) return approvalLimitFailure(limited.retryAt, limited.refused);
         throw new Error(outcome?.code === "conflict"
           ? "共有教材が編集中に変わったため競合しました。最新の状態を読み直してください。"
           : `${outcome?.error ?? "共有教材に変更を反映できませんでした。"} 状態を確認するには同じ引数で再実行してください。`);
@@ -198,14 +204,16 @@ export function sharedTools(
   }
 }
 
-/** `status`: the server's, when this call was refused (not when an earlier refusal still holds). */
-function approvalLimitFailure(retryAt: number, status?: number): CallToolResult {
+/** The server's refusal of this call (not given when an earlier refusal still holds). */
+type Refused = { status: number; request?: ServerRequest };
+
+function approvalLimitFailure(retryAt: number, refused?: Refused): CallToolResult {
   const timestamp = new Date(retryAt).toISOString();
   return toolFailure({
     code: "AGENT_APPROVAL_LIMIT",
     message: `この教材へのエージェント編集が上限に達しました。再試行できる時刻は ${timestamp} です。`,
     retryable: true,
     nextAction: "error.details.retryAt まで待ってから、必要な場合に同じ引数で再試行してください。",
-    details: { retryAt: timestamp, ...(status === undefined ? {} : { status }) },
+    details: { retryAt: timestamp, ...refused },
   });
 }

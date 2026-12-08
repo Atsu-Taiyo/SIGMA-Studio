@@ -32,6 +32,33 @@ export class AgentCliError extends Error {
 /** How a request to the sharing server failed: its refusal, or the CLI's own reason (no connection, an incompatible server). */
 export type ServerFailure = AgentCliError | CollaborationHttpError;
 
+/** The requests this CLI sends to the sharing server. What a refusal means can depend on the request it refused. */
+export const SERVER_REQUESTS = ["whoami", "catalog", "snapshot", "asset-get", "asset-put", "approve"] as const;
+export type ServerRequest = (typeof SERVER_REQUESTS)[number];
+
+function serverRequest(pathname: string, method: string): ServerRequest | undefined {
+  if (pathname === "/agent/whoami") return "whoami";
+  if (pathname === "/catalog/delta") return "catalog";
+  const action = /^\/documents\/[^/]+\/(snapshot|approve|assets\/[^/]+)$/u.exec(pathname)?.[1];
+  if (action === "snapshot" || action === "approve") return action;
+  if (action) return method === "PUT" ? "asset-put" : "asset-get";
+  return undefined;
+}
+
+const failedRequests = new WeakMap<ServerFailure, ServerRequest>();
+
+/** The request a failure answered, when it came from one this CLI sent. */
+export function failedRequest(failure: unknown): ServerRequest | undefined {
+  return failure instanceof AgentCliError || failure instanceof CollaborationHttpError ? failedRequests.get(failure) : undefined;
+}
+
+function noteRequest(error: unknown, request: ServerRequest | undefined): never {
+  if (request && (error instanceof AgentCliError || error instanceof CollaborationHttpError) && !failedRequests.has(error)) {
+    failedRequests.set(error, request);
+  }
+  throw error;
+}
+
 const lastServerFailure = new AsyncLocalStorage<{ failure?: ServerFailure }>();
 
 /**
@@ -152,7 +179,8 @@ export class AgentClient {
     redactAgentSecrets(text.replaceAll(this.#token, "[SIGMA_AGENT_TOKEN]"));
 
   request(route: string, init: RequestInit = {}): Promise<Response> {
-    return tracked(() => this.#request(route, init));
+    const request = serverRequest(new URL(route, this.origin).pathname, init.method ?? "GET");
+    return tracked(() => this.#request(route, init).catch((error: unknown) => noteRequest(error, request)));
   }
 
   async #request(route: string, init: RequestInit): Promise<Response> {
@@ -191,7 +219,7 @@ export class AgentClient {
     const response = await this.json<unknown>("/agent/whoami", 64 * 1024).catch((error: unknown) => {
       // A server deployed before agent tokens (Internal #40) has no such route and answers 404.
       if (error instanceof CollaborationHttpError && error.status === 404 && ["NOT_FOUND", "HTTP_404"].includes(error.message)) {
-        throw new AgentCliError("AGENT_TOKENS_UNSUPPORTED", "接続先の共同編集サーバーはエージェント用トークンにまだ対応していません。サーバーが更新されるまで、この CLI は使えません。");
+        noteRequest(new AgentCliError("AGENT_TOKENS_UNSUPPORTED", "接続先の共同編集サーバーはエージェント用トークンにまだ対応していません。サーバーが更新されるまで、この CLI は使えません。"), "whoami");
       }
       throw error;
     });
