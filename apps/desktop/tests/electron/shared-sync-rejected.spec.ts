@@ -21,13 +21,22 @@ type FigureDraft = {
   mutationOperations?: unknown[];
 };
 const REFUSED = "共有サーバーがこの教材の変更を受け付けなかったため、承認できませんでした。";
+// Refused in the sync before approval, the document's earlier edits are stuck: the message says where to fix them.
+const SYNC_REFUSED = "この端末の前の編集が共有サーバーに断られて届いていないため、承認できませんでした。共有の詳細から直せます。";
+// Which check refused the request, as the sync server names it in its reply (never the material).
+const SYNC_REASON = "custom@pageLayout.overlay.overlaySnapshot.*.*.* in validateDocument < applyUpdates";
+const APPROVAL_REASON = "TypeError in applyDraft < replayApprovedDrafts";
+// What the app shows and logs of them: its own known words, without the function names.
+const SYNC_REASON_SHOWN = "custom@pageLayout.overlay.overlaySnapshot.*.*.*";
+const APPROVAL_REASON_SHOWN = "TypeError";
 
 /**
  * MISS.md R21: a sync server whose document schema is older than the app refuses the document's oldest
  * unsent edit (400 INVALID_REQUEST), and every later edit waits behind it. The app used to show this as
  * "Offline" and every AI approval as a conflict ("the target was changed or deleted"). Here the app
  * shows the refusal as it is, keeps the edits on the device, and once the server accepts them again the
- * edits sync and the same proposal is approved.
+ * edits sync and the same proposal is approved. The refusal shows the server's reply (its code and the
+ * check it names) and which step it refused, and each failed approval leaves one line in ledger.log.
  */
 test("a server refusing a shared document's edits is shown as a refusal, and approving works once it accepts them", async ({}, testInfo) => {
   test.setTimeout(240_000);
@@ -36,8 +45,10 @@ test("a server refusing a shared document's edits is shown as a refusal, and app
   const sharedId = "77777777-7777-4777-8777-777777777777";
   const actorId = "55555555-5555-4555-8555-555555555555";
   const directory = path.join(profile, "collaboration-v1");
-  const repairCount = async () => (await readFile(path.join(profile, "data", "logs", "ledger.log"), "utf8"))
-    .trim().split("\n").filter(line => JSON.parse(line).event === "shared-asset-repair").length;
+  const ledgerEvents = async () => (await readFile(path.join(profile, "data", "logs", "ledger.log"), "utf8"))
+    .trim().split("\n").map(line => JSON.parse(line) as Record<string, unknown>);
+  const repairCount = async () => (await ledgerEvents()).filter(entry => entry.event === "shared-asset-repair").length;
+  const approvalFailures = async () => (await ledgerEvents()).filter(entry => entry.event === "shared-proposal-approval-failed");
   const remote = new SharedDocument();
   const uploaded = new Map<string, { type: string; bytes: Buffer }>();
   let assetUploads = 0;
@@ -48,6 +59,7 @@ test("a server refusing a shared document's edits is shown as a refusal, and app
   let refusedRequests = 0;
   let sequence = 0;
   let dropNextApprovalResponse = false;
+  let refuseNextApproval = false;
   const approvalReceipts = new Map<string, { body: string; result: { update: string; operationId: string; seq: number } }>();
   const server = createServer(async (request, response) => {
     const prefix = `/documents/${sharedId}`;
@@ -70,7 +82,8 @@ test("a server refusing a shared document's edits is shown as a refusal, and app
       json({ update: toBase64(remote.difference(fromBase64(body.vector))), role: "editor", epoch: 1, protocol: 1 });
     } else if (request.url === `${prefix}/updates` && Array.isArray(body.operations)) {
       // What the deployed server did with shapes its older schema did not know.
-      if (refuseUpdates) { refusedRequests++; json({ error: "INVALID_REQUEST" }, 400); return; }
+      // The server names the refused edit: the first of the batch, as nothing before it was applied.
+      if (refuseUpdates) { refusedRequests++; json({ error: "INVALID_REQUEST", reason: SYNC_REASON, operationId: body.operations[0].operationId }, 400); return; }
       updateAttempts.push(body);
       try {
         json({ acks: body.operations.map((operation: { operationId: string; update: string }) => {
@@ -101,6 +114,7 @@ test("a server refusing a shared document's edits is shown as a refusal, and app
         json({ error: "MISSING_ASSET" }, 400);
       }
     } else if (request.url === `${prefix}/approve` && Array.isArray(body.drafts ?? (body.draft ? [body.draft] : null))) {
+      if (refuseNextApproval) { refuseNextApproval = false; json({ error: "INVALID_REQUEST", reason: APPROVAL_REASON }, 400); return; }
       const receipt = approvalReceipts.get(body.operationId);
       if (receipt) {
         if (receipt.body !== JSON.stringify(body)) { json({ error: "OPERATION_REUSED" }, 409); return; }
@@ -245,11 +259,25 @@ test("a server refusing a shared document's edits is shown as a refusal, and app
     const apply = page.getByRole("button", { name: "適用", exact: true }).first();
     await expect(apply).toBeVisible({ timeout: 30_000 });
     await apply.click();
-    await expect(page.getByText(REFUSED).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SYNC_REFUSED).first()).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText("対象ブロックが変更または削除されている可能性があります")).toHaveCount(0);
+    // The server's reply is on the proposal's card, next to the proposal.
+    const cardError = page.locator("[data-ai-proposal-bar-details] [role=alert]").first();
+    await expect(cardError).toContainText(`${SYNC_REFUSED}編集内容は端末に保存されています。サーバーの返答: INVALID_REQUEST（${SYNC_REASON_SHOWN}）`);
+    // The reply has no spaces to wrap at; the message still wraps inside the card instead of sticking out.
+    expect(await cardError.evaluate((element) => {
+      const card = element.closest("[data-ai-proposal-card]")!.getBoundingClientRect();
+      const box = element.getBoundingClientRect();
+      return box.left >= card.left - 0.5 && box.right <= card.right + 0.5;
+    })).toBe(true);
     expect(await pending()).toHaveLength(1);
+    expect(await approvalFailures()).toEqual([expect.objectContaining({
+      fileId: seeded.fileId, step: "sync", action: "updates", status: 400, code: "INVALID_REQUEST", reason: SYNC_REASON_SHOWN,
+      refusedOperationId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    })]);
     // The card leaves its busy state, so the same proposal can be approved again.
     await expect(apply).toBeEnabled({ timeout: 30_000 });
+    await cardError.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath("shared-sync-rejected-approval.png") });
 
     // 3. The server is updated and accepts the edits: the waiting edit reaches it, and the same
@@ -258,6 +286,16 @@ test("a server refusing a shared document's edits is shown as a refusal, and app
     await page.evaluate((id) => window.desktopAPI!.collaboration!.flush(id, true), seeded.fileId);
     await expect(page.getByRole("status", { name: "クラウド保存済み" })).toBeVisible({ timeout: 30_000 });
     expect(JSON.stringify(remote.project())).toContain("人の追記");
+    // The server refuses the approval request itself: the card says the approval was refused, not the sync.
+    refuseNextApproval = true;
+    await apply.click();
+    await expect(cardError).toContainText(`断られたのは承認の送信です。サーバーの返答: INVALID_REQUEST（${APPROVAL_REASON_SHOWN}）`);
+    expect(await pending()).toHaveLength(1);
+    expect((await approvalFailures()).at(-1)).toMatchObject({ step: "approve", action: "approve", status: 400, code: "INVALID_REQUEST", reason: APPROVAL_REASON_SHOWN });
+    expect(approvalReceipts.size).toBe(0);
+    await expect(apply).toBeEnabled();
+    await cardError.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("shared-approval-refused.png") });
     dropNextApprovalResponse = true;
     await apply.click();
     await expect(page.getByText("共有教材をクラウドと同期できなかったため、承認できませんでした。接続を確認してから、もう一度承認してください。").first()).toBeVisible();
@@ -269,6 +307,7 @@ test("a server refusing a shared document's edits is shown as a refusal, and app
     await expect.poll(async () => (await pending()).length, { timeout: 30_000 }).toBe(0);
     await expect(page.locator("[data-ai-proposal-card]")).toHaveCount(0, { timeout: 30_000 });
     await expect(page.getByText(REFUSED)).toHaveCount(0);
+    await expect(page.getByText(SYNC_REFUSED)).toHaveCount(0);
     const remoteShapes = () => ((remote.project() as unknown as SigmaDocument).pageLayout?.overlay?.overlaySnapshot?.shapes ?? []);
     await expect.poll(() => remoteShapes().filter((shape) => shape.type === "image").length).toBe(1);
     expect(approvalReceipts.size).toBe(1);
