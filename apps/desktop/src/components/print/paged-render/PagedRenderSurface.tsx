@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 
 import { EMPTY_OVERLAY_SELECTION, BASE_EDITOR_FONT_SIZE } from "@/components/editor/editor-shell/constants";
 import { PageCanvasEditor } from "@/components/editor/PageCanvasEditor";
+import { OverlayReferenceScopeContext } from "@/components/editor/page-canvas/overlay-reference-scope-context";
 import { PrintPaperShimmer } from "@/components/print/PrintPaperShimmer";
 import { useT } from "@/lib/i18n/react";
 import { Button } from "@/components/ui/Button";
@@ -15,6 +16,7 @@ import {
 } from "@/components/print/paged-render/page-windows";
 import {
   ensurePageLayout,
+  getDocumentOverlayReferenceScope,
   getPageMetrics,
   type SigmaDocument,
   type OutputProfileName,
@@ -76,6 +78,8 @@ export function PagedRenderSurface({
     () => getPrintableDocument(sourceDocument, profile, t),
     [sourceDocument, profile, t],
   );
+  // 図形の参照 (グラフの参照元の表) は、出力の設定で絞る前の文書から引く。生徒用で隠す解答の表も参照できる。
+  const referenceScope = useMemo(() => getDocumentOverlayReferenceScope(sourceDocument), [sourceDocument]);
   // The paper size the PDF is cut to comes from the document, never from a default.
   const paper = useMemo(() => {
     const metrics = getPageMetrics(ensurePageLayout(printable).pageLayout!);
@@ -331,6 +335,7 @@ export function PagedRenderSurface({
       {/* Rendered last so that clones resolve their own `url(#…)` references
         * before the staged copy's identical definitions. */}
       <div className="paged-surface-stage" ref={stageRef} aria-hidden="true">
+        <OverlayReferenceScopeContext.Provider value={referenceScope}>
         <PageCanvasEditor
           presentation="paged"
           document={printable}
@@ -363,6 +368,7 @@ export function PagedRenderSurface({
           onOverlayImageHandled={noop}
           onOverlayActionHandled={noop}
         />
+        </OverlayReferenceScopeContext.Provider>
       </div>
     </div>
   );

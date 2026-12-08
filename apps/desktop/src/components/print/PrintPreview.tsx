@@ -21,6 +21,7 @@ import {
 import { getSafeProblemAreaMinHeightPx, resolveFlowFragmentStep } from "@/features/rendering/core";
 import {
   blockSpaceAfterPx,
+  getDocumentOverlayReferenceScope,
   normalizeOverlaySnapshot,
   estimateBlockHeightPx,
   getPageMetrics,
@@ -134,6 +135,11 @@ interface PrintPreviewSurfaceProps extends PrintPreviewProps {
 
 export interface SigmaDocPrintSurfaceProps {
   document: SigmaDocument;
+  /**
+   * 参照を引くためだけに読む、射影する前の文書 (出力の設定や `visibleParts` で絞る前)。グラフの参照元の表は、
+   * 見せない部分にあってもここから引く。ここから描くものは無い。
+   */
+  referenceDocument: SigmaDocument;
   displayMode?: PrintPreviewDisplayMode;
   includePrintPageStyle?: boolean;
   maxPages?: number;
@@ -226,6 +232,7 @@ function PrintPreviewSurface({
   return (
     <SigmaDocPrintSurface
       document={printable}
+      referenceDocument={document}
       displayMode={displayMode}
       maxPages={maxPages}
       stackClassName={stackClassName}
@@ -241,6 +248,7 @@ function PrintPreviewSurface({
  */
 export function SigmaDocPrintSurface({
   document: printable,
+  referenceDocument,
   displayMode = "vertical",
   includePrintPageStyle = true,
   maxPages,
@@ -296,6 +304,7 @@ export function SigmaDocPrintSurface({
     () => resolvePrintOverlay(layout.overlay, measuredBlockRects),
     [layout.overlay, measuredBlockRects],
   );
+  const referenceScope = useMemo(() => getDocumentOverlayReferenceScope(referenceDocument), [referenceDocument]);
   const pages = useMemo(
     () => extendPagesForOverlay(
       contentPages,
@@ -461,14 +470,14 @@ export function SigmaDocPrintSurface({
               width: metrics.page.widthPx,
               height: metrics.page.heightPx,
               offsetY: (page.number - 1) * pageStride,
-            }, { mathEnvironment, stackLayer: "background", viewportPaddingPx: 0 })
+            }, { mathEnvironment, stackLayer: "background", viewportPaddingPx: 0, referenceScope })
           : undefined;
         const foregroundSvg = resolvedOverlay?.overlaySnapshot
           ? exportOverlaySvg(resolvedOverlay.overlaySnapshot.shapes, resolvedOverlay.overlaySnapshot.assets, {
               width: metrics.page.widthPx,
               height: metrics.page.heightPx,
               offsetY: (page.number - 1) * pageStride,
-            }, { mathEnvironment, stackLayer: "foreground", viewportPaddingPx: 0 })
+            }, { mathEnvironment, stackLayer: "foreground", viewportPaddingPx: 0, referenceScope })
           : undefined;
 
         const pageNode = (
