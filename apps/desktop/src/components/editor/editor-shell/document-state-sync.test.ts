@@ -331,7 +331,8 @@ describe("decideExternalDocumentChange", () => {
  * `resetEditorDocument` は `documentHistory.clear()` + オーバーレイ再マウントで、
  * **一度呼ばれたらそれ以前の人手編集は二度と戻せない**。分岐が増えたときに 2 つ目の
  * 呼び出しが紛れ込んでも、ふるまいのテストからは「たまたまその経路を踏まなかった」と
- * 区別がつかないので、構造で固定する。
+ * 区別がつかないので、構造で固定する。ここでは文書の差し替えの入口 (MISS.md R36) が渡す
+ * `replace` がそれにあたり、退避は同じ入口の `setAside` で行う。
  */
 const shellSource = readFileSync(
   fileURLToPath(new URL("../EditorShell.tsx", import.meta.url)),
@@ -353,16 +354,21 @@ function processDocumentChangeBody(): string {
 describe("external document change wiring", () => {
   it("keeps exactly one history-clearing entry point", () => {
     const body = processDocumentChangeBody();
-    expect(body.match(/resetEditorDocument\(/gu)?.length ?? 0).toBe(1);
+    expect(body).not.toContain("resetEditorDocument");
+    expect(body.match(/\breplace\(/gu)?.length ?? 0).toBe(1);
   });
 
   it("reaches that entry point only after a backup was attempted", () => {
     // 退避せずに履歴を消すと、未保存の編集が黙って消える。
     const body = processDocumentChangeBody();
-    const backup = body.lastIndexOf("await saveUnsavedEditBackup()");
-    const reset = body.indexOf("resetEditorDocument(");
+    const backup = body.lastIndexOf("const backup = await setAside();");
+    const reset = body.search(/\breplace\(/u);
     expect(backup).toBeGreaterThan(0);
     expect(reset).toBeGreaterThan(backup);
+    // 退避から読み直しまでを、入力を断る入口の中で行う。
+    const entry = body.lastIndexOf('await runDocumentReplacement("outsideChange", async ({ setAside, replace }) => {');
+    expect(entry).toBeGreaterThan(0);
+    expect(entry).toBeLessThan(backup);
   });
 
   it("classifies through the shared decision instead of inlining the branches again", () => {
@@ -400,14 +406,17 @@ describe("external document change wiring", () => {
     // 自分たちの適用 → 記録経路。退避は `backupFirst`、後始末は `replacesWholeDocument`。
     const own = body.slice(ownBranch, foreignMergeBranch);
     expect(own).toContain("applyAutoApprovedExternalDocument({");
-    expect(own).toContain("outcome.backupFirst ? await saveUnsavedEditBackup() : null");
+    expect(own).toContain("if (!outcome.backupFirst) {");
+    expect(own).toContain('await runDocumentReplacement("outsideChange", async ({ setAside, landed }) => {');
     expect(own).not.toContain("resetEditorDocument(");
+    expect(own).not.toMatch(/\breplace\(/u);
     expect(own).not.toContain("applyMergedExternalDocument(");
 
     // 他者のマージ採用 → 軽量経路。履歴にも退避にも触らない。
     const foreignMerge = body.slice(foreignMergeBranch, body.indexOf("// ここから下だけが履歴を失う経路", foreignMergeBranch));
     expect(foreignMerge).toContain("applyMergedExternalDocument(outcome.merged");
-    expect(foreignMerge).not.toContain("saveUnsavedEditBackup()");
+    expect(foreignMerge).not.toContain("setAside()");
+    expect(foreignMerge).not.toContain("runDocumentReplacement(");
     expect(foreignMerge).not.toContain("resetEditorDocument(");
     expect(foreignMerge).not.toContain("applyAutoApprovedExternalDocument(");
   });

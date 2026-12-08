@@ -4,6 +4,7 @@ import { ensurePageLayout, type SigmaDocument } from "@/features/document";
 import type { DesktopStorageChangeEvent } from "@/types/desktop";
 
 import type { DocumentStorageChangeEvent } from "./document-lifecycle-types";
+import { createDocumentReplacementGate, type DocumentReplacementReason } from "./document-replacement-gate";
 import { registerDocumentStorageSynchronization, type DocumentStorageSynchronizationOptions } from "./document-storage-sync";
 import type { DegradedWatcherScope } from "./workspace-request";
 
@@ -35,7 +36,7 @@ function documentWith(first = "元の段落", second = "次の段落"): SigmaDoc
   });
 }
 
-function setup() {
+function setup({ composing = { current: false } }: { composing?: { current: boolean } } = {}) {
   let listener!: (event: DesktopStorageChangeEvent) => void;
   const unsubscribe = vi.fn();
   runtime.subscribe.mockImplementation((callback) => { listener = callback; return unsubscribe; });
@@ -43,7 +44,18 @@ function setup() {
   let scopes: DegradedWatcherScope[] = [];
   const base = documentWith();
   const loaded = { document: documentWith("外部の段落"), observedRevision: 5 };
-  const options: DocumentStorageSynchronizationOptions = {
+  // 差し替えの入口は本物を使い、退避と差し替えだけを記録する。入力を断っている理由も記録する。
+  const locks: Array<DocumentReplacementReason | null> = [];
+  const gate = createDocumentReplacementGate<SigmaDocument>({
+    isComposing: () => composing.current,
+    flushPendingEdits: () => { order.push("flush"); },
+    onLockChange: (reason) => { locks.push(reason); },
+    announceRefusedInput: () => {},
+  });
+  const options: DocumentStorageSynchronizationOptions & {
+    saveUnsavedEditBackup(): Promise<{ fileId: string } | null>;
+    resetEditorDocument(document: SigmaDocument, selectedId?: string | null, revision?: number | null): void;
+  } = {
     activeFileIdRef: { current: "file-a" }, documentRef: { current: base }, lastSyncedDocumentRef: { current: base },
     documentObservedRevisionRef: { current: 4 }, selectedIdRef: { current: "second" }, openFileIdsRef: { current: ["file-a"] },
     workspaceReadyRef: { current: true }, externalChangeFileIdsRef: { current: new Set() },
@@ -56,6 +68,12 @@ function setup() {
     loadWorkspaceDocument: vi.fn(async () => { order.push("load"); return loaded; }),
     isCurrentDocumentDirty: vi.fn(() => false),
     saveUnsavedEditBackup: vi.fn(async () => { order.push("backup"); return null; }),
+    settleBeforeReplacement: () => gate.settle(),
+    runDocumentReplacement: (reason, work) => gate.run(reason, {
+      save: async () => true,
+      setAside: () => options.saveUnsavedEditBackup(),
+      replace: (next, selection, revision) => options.resetEditorDocument(next, selection, revision),
+    }, work),
     applyAutoApprovedExternalDocument: vi.fn((next) => {
       order.push("history"); options.documentRef.current = next.nextDocument;
       options.documentObservedRevisionRef.current = next.syncedRevision;
@@ -82,7 +100,7 @@ function setup() {
   });
   const emit = (event = change()) => listener(event);
   const settled = async () => vi.waitFor(() => expect(options.externalChangeFileIdsRef.current.size).toBe(0));
-  return { options, base, loaded, emit, change, settled, dispose, unsubscribe, order, scopes: () => scopes, listener: () => listener };
+  return { options, base, loaded, emit, change, settled, dispose, unsubscribe, order, locks, scopes: () => scopes, listener: () => listener };
 }
 
 beforeEach(() => {
@@ -223,6 +241,46 @@ describe("document storage synchronization", () => {
     expect(runtime.saveWorkspace).toHaveBeenCalledWith({ openFileIds: ["file-a", "backup-a"], activeFileId: "file-a" });
     expect(h.options.setStatusMessage).toHaveBeenLastCalledWith("status.externalLoadedSetAside");
     expect(h.options.applyAutoApprovedExternalDocument).not.toHaveBeenCalled();
+  });
+
+  it("refuses input from before the set-aside until the reloaded document is in (MISS.md R36)", async () => {
+    const h = setup();
+    h.options.documentRef.current = documentWith("競合する入力");
+    vi.mocked(h.options.isCurrentDocumentDirty).mockReturnValue(true);
+    vi.mocked(h.options.saveUnsavedEditBackup).mockImplementation(async () => { h.order.push(`backup:${h.locks.at(-1)}`); return { fileId: "backup-a" }; });
+    vi.mocked(h.options.resetEditorDocument).mockImplementation(() => { h.order.push(`reset:${h.locks.at(-1)}`); });
+    h.emit();
+    await h.settled();
+    // 図形の編集を流し込んでから決め、断り始めてから退避し、文書を入れたら受け付ける。
+    expect(h.order.filter((step) => step !== "metadata")).toEqual(["load", "flush", "flush", "backup:outsideChange", "reset:outsideChange"]);
+    expect(h.locks).toEqual(["outsideChange", null]);
+  });
+
+  it("takes merges and its own saves back without refusing input", async () => {
+    const h = setup();
+    h.options.documentRef.current = documentWith("元の段落", "未保存の入力");
+    vi.mocked(h.options.isCurrentDocumentDirty).mockReturnValue(true);
+    h.emit();
+    await h.settled();
+    expect(h.options.applyMergedExternalDocument).toHaveBeenCalledTimes(1);
+    expect(h.locks).toEqual([]);
+  });
+
+  it("decides how to take an outside change only after an IME conversion is confirmed (MISS.md R36)", async () => {
+    const composing = { current: true };
+    const h = setup({ composing });
+    h.emit();
+    await vi.waitFor(() => expect(h.options.loadWorkspaceDocument).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(h.options.applyMergedExternalDocument).not.toHaveBeenCalled();
+    expect(h.options.resetEditorDocument).not.toHaveBeenCalled();
+    // 変換が確定し、確定した文字が文書に入る。
+    h.options.documentRef.current = documentWith("元の段落", "次の段落日本語");
+    vi.mocked(h.options.isCurrentDocumentDirty).mockReturnValue(true);
+    composing.current = false;
+    await h.settled();
+    expect(h.options.documentRef.current).toEqual(documentWith("外部の段落", "次の段落日本語"));
+    expect(h.options.resetEditorDocument).not.toHaveBeenCalled();
   });
 
   it("clears pending identities on deletion and delegates switching away", async () => {

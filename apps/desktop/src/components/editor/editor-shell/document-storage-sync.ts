@@ -10,6 +10,7 @@ import { getAppRuntime } from "@/lib/runtime/app-runtime";
 import { saveWorkspaceState } from "@/lib/storage";
 
 import { getDefaultDocumentSelectionId } from "./document-helpers";
+import type { RunDocumentReplacement } from "./document-replacement-gate";
 import type { DocumentStorageChangeEvent } from "./document-lifecycle-types";
 import { decideExternalDocumentChange, nextObservedRevisionAfterQuietOutcome, type SuccessfulDocumentSave } from "./document-state-sync";
 import { isDesktopStorageChangeEvent, uniqueStringIds, updateDegradedWatcherScopes, type DegradedWatcherScope } from "./workspace-request";
@@ -33,7 +34,10 @@ export interface DocumentStorageSynchronizationOptions {
   switchAwayFromDeletedFile(fileId: string): Promise<void>;
   loadWorkspaceDocument(fileId: string): Promise<{ document: SigmaDocument; observedRevision: number } | null>;
   isCurrentDocumentDirty(): boolean;
-  saveUnsavedEditBackup(): Promise<{ fileId: string } | null>;
+  /** 変換中なら確定を待ち、遅れて文書に入る編集を流し込む。入力は断らない (採り方を決める前に呼ぶ)。 */
+  settleBeforeReplacement(): Promise<void>;
+  /** 文書の差し替えの入口 (MISS.md R36)。未保存の編集の退避から文書が入るまで、入力を断る。 */
+  runDocumentReplacement: RunDocumentReplacement<SigmaDocument>;
   applyAutoApprovedExternalDocument(params: {
     nextDocument: SigmaDocument;
     syncedDocument: SigmaDocument;
@@ -41,7 +45,6 @@ export interface DocumentStorageSynchronizationOptions {
     proposalIds: string[];
   }): void;
   applyMergedExternalDocument(document: SigmaDocument, syncedDocument: SigmaDocument, syncedRevision: number): void;
-  resetEditorDocument(document: SigmaDocument, selectedId?: string | null, revision?: number | null): void;
   setOpenFileIds(fileIds: string[]): void;
   setActiveFileId(fileId: string): void;
   setSaveState(update: EditorStateUpdate<EditorSaveState>): void;
@@ -71,10 +74,10 @@ export function registerDocumentStorageSynchronization({
   switchAwayFromDeletedFile,
   loadWorkspaceDocument,
   isCurrentDocumentDirty,
-  saveUnsavedEditBackup,
+  settleBeforeReplacement,
+  runDocumentReplacement,
   applyAutoApprovedExternalDocument,
   applyMergedExternalDocument,
-  resetEditorDocument,
   setOpenFileIds,
   setActiveFileId,
   setSaveState,
@@ -136,6 +139,13 @@ export function registerDocumentStorageSynchronization({
           ensurePageLayout(loaded.document),
           DOCUMENT_BLOCK_OPERATION_PORTS,
         );
+
+        // 今の文書を読んで採り方を決める前に、変換中の文字の確定を待ち、遅れた図形の編集を流し込む。変換中に
+        // 決めると、確定した文字は採り方にも退避にも入らず、読み直した段落の途中に挿し込まれていた (MISS.md R36)。
+        await settleBeforeReplacement();
+        if (cancelled || revision !== reloadRevision || eventFileId !== activeFileIdRef.current) {
+          return;
+        }
 
         // **読んだら消す。** 取り残すと、次の純粋な他者書き込みが own automation と誤判定され、
         // 1 手として積まれて ⌘Z + autosave で相手の変更をディスクから消す。
@@ -204,34 +214,46 @@ export function registerDocumentStorageSynchronization({
         if (outcome.kind === "adoptAsHistoryStep") {
           // 自分たちの自動適用 (AI 承認)。ユーザーから見れば自分の操作なので、現在の文書を
           // 1 手として積んでから採用する。**どの並びでも履歴は消さない。**
-          const backup = outcome.backupFirst ? await saveUnsavedEditBackup() : null;
-          if (cancelled || revision !== reloadRevision || eventFileId !== activeFileIdRef.current) {
+          const adopt = async (backup: { fileId: string } | null, landed: () => void) => {
+            applyAutoApprovedExternalDocument({
+              nextDocument: outcome.document,
+              syncedDocument: migrated,
+              syncedRevision: loaded.observedRevision,
+              proposalIds: autoAppliedProposalIds,
+            });
+            landed();
+            if (backup) {
+              // 退避先を開いておかないと、逃がした未保存の編集にユーザーが辿り着けない。
+              const nextOpenFileIds = uniqueStringIds([
+                ...openFileIdsRef.current,
+                backup.fileId,
+                eventFileId,
+              ]);
+              setOpenFileIds(nextOpenFileIds);
+              setActiveFileId(eventFileId);
+              await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: eventFileId });
+            }
+            await refreshDocumentMetadatas();
+            setSaveState("saved");
+            setStatusMessage(backup
+              ? tEditor("status.externalLoadedSetAside")
+              : outcome.replacesWholeDocument
+                ? tEditor("status.externalLoaded")
+                : tEditor("status.aiMerged"));
+          };
+          if (!outcome.backupFirst) {
+            // 待たずにその場で積むので、間に打たれる文字は無い。
+            await adopt(null, () => {});
             return;
           }
-          applyAutoApprovedExternalDocument({
-            nextDocument: outcome.document,
-            syncedDocument: migrated,
-            syncedRevision: loaded.observedRevision,
-            proposalIds: autoAppliedProposalIds,
+          // 未保存の編集を退避してから採用する。退避の間の入力は入口で断る (退避にも採用にも入らなかった)。
+          await runDocumentReplacement("outsideChange", async ({ setAside, landed }) => {
+            const backup = await setAside();
+            if (cancelled || revision !== reloadRevision || eventFileId !== activeFileIdRef.current) {
+              return;
+            }
+            await adopt(backup, landed);
           });
-          if (backup) {
-            // 退避先を開いておかないと、逃がした未保存の編集にユーザーが辿り着けない。
-            const nextOpenFileIds = uniqueStringIds([
-              ...openFileIdsRef.current,
-              backup.fileId,
-              eventFileId,
-            ]);
-            setOpenFileIds(nextOpenFileIds);
-            setActiveFileId(eventFileId);
-            await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: eventFileId });
-          }
-          await refreshDocumentMetadatas();
-          setSaveState("saved");
-          setStatusMessage(backup
-            ? tEditor("status.externalLoadedSetAside")
-            : outcome.replacesWholeDocument
-              ? tEditor("status.externalLoaded")
-              : tEditor("status.aiMerged"));
           return;
         }
 
@@ -245,31 +267,35 @@ export function registerDocumentStorageSynchronization({
           return;
         }
 
-        // ここから下だけが履歴を失う経路 (他者の書き込みが未保存の編集とマージできなかった)。
-        const backup = await saveUnsavedEditBackup();
-        if (cancelled || revision !== reloadRevision || eventFileId !== activeFileIdRef.current) {
-          return;
-        }
+        // ここから下だけが履歴を失う経路 (他者の書き込みが未保存の編集とマージできなかった)。未保存の編集を
+        // 退避してから読み直す。退避の書き込みを待つ間の入力は入口で断る (退避にも読み直した文書にも入らず、
+        // 黙って消えていた。MISS.md R36)。
+        await runDocumentReplacement("outsideChange", async ({ setAside, replace }) => {
+          const backup = await setAside();
+          if (cancelled || revision !== reloadRevision || eventFileId !== activeFileIdRef.current) {
+            return;
+          }
 
-        const currentSelectedId = selectedIdRef.current;
-        const nextSelectedId = currentSelectedId && findBlock(migrated, currentSelectedId)
-          ? currentSelectedId
-          : getDefaultDocumentSelectionId(migrated);
-        const nextOpenFileIds = uniqueStringIds([
-          ...openFileIdsRef.current,
-          ...(backup ? [backup.fileId] : []),
-          eventFileId,
-        ]);
+          const currentSelectedId = selectedIdRef.current;
+          const nextSelectedId = currentSelectedId && findBlock(migrated, currentSelectedId)
+            ? currentSelectedId
+            : getDefaultDocumentSelectionId(migrated);
+          const nextOpenFileIds = uniqueStringIds([
+            ...openFileIdsRef.current,
+            ...(backup ? [backup.fileId] : []),
+            eventFileId,
+          ]);
 
-        resetEditorDocument(migrated, nextSelectedId, loaded.observedRevision);
-        setOpenFileIds(nextOpenFileIds);
-        setActiveFileId(eventFileId);
-        await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: eventFileId });
-        await refreshDocumentMetadatas();
-        setSaveState("saved");
-        setStatusMessage(backup
-          ? tEditor("status.externalLoadedSetAside")
-          : tEditor("status.externalLoaded"));
+          replace(migrated, nextSelectedId, loaded.observedRevision);
+          setOpenFileIds(nextOpenFileIds);
+          setActiveFileId(eventFileId);
+          await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: eventFileId });
+          await refreshDocumentMetadatas();
+          setSaveState("saved");
+          setStatusMessage(backup
+            ? tEditor("status.externalLoadedSetAside")
+            : tEditor("status.externalLoaded"));
+        });
       } finally {
         externalChangeFileIdsRef.current.delete(eventFileId);
       }

@@ -2193,7 +2193,9 @@ button.ai-source-ref-chip--document:focus-visible {
    which an approval is replacing the document. Shimmer would be wrong here --
    nothing is being generated -- but the block must still not look ordinary, or
    the refusal reads as the editor being broken. */
-.text-flow-editor .ai-edit-readonly-block {
+/* 文書を差し替える間 (教材を開く・読み直す・AI の編集を反映する) は入力を断る (document-replacement-gate.ts)。 */
+.text-flow-editor .ai-edit-readonly-block,
+.text-flow-editor .document-replacement-locked-block {
   cursor: not-allowed;
   background: color-mix(in srgb, var(--text-primary, #111111) 4%, transparent);
   border-radius: 3px;

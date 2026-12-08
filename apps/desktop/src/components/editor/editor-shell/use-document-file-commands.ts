@@ -16,6 +16,7 @@ import type { SigmaDocumentRecoveryIssue } from "@/lib/sigma-doc-schema";
 import { createDocumentFromSigmaDocument, type DocumentFileRecord } from "@/lib/storage";
 import { fileFromDesktopImport, planDocumentFileImport, prepareDocumentFileImport, prepareExtensionDocumentImport, type PreparedDocumentImport } from "./document-file-import";
 import type { EmbeddedEditorHost } from "./document-lifecycle-types";
+import type { RunDocumentReplacement } from "./document-replacement-gate";
 import type { DesktopExternalDocument } from "@/types/desktop";
 import { getExtensionBridge, type ExtensionImportIssue, type FolderImportProgress, type FolderImportResult } from "@/lib/extension-contracts";
 
@@ -26,9 +27,14 @@ export interface DocumentFileCommandOptions {
   workspaceReady: boolean;
   isDesktopApp: boolean;
   flushOverlayChanges(): void;
-  saveCurrentDocumentBeforeReplacement(): Promise<boolean>;
-  openDocumentAsTab(record: DocumentFileRecord, status: string): Promise<void>;
-  resetEditorDocument(document: SigmaDocument, selectedId?: string | null, observedRevision?: number | null): void;
+  /** 今の教材を保存し、作った教材を開く。保存から開き終わるまで入力を断る (MISS.md R36)。保存できなければ null。 */
+  openCreatedDocument(params: {
+    saveFirst: boolean;
+    create: () => Promise<DocumentFileRecord>;
+    status: string;
+  }): Promise<DocumentFileRecord | null>;
+  /** 文書の差し替えの入口。埋め込みのときは取り込んだ文書をそのまま入れる。 */
+  runDocumentReplacement: RunDocumentReplacement<SigmaDocument>;
   setOpenFileIds(fileIds: string[]): void;
   setActiveFileId(fileId: string): void;
   setActiveMenu(menu: null): void;
@@ -42,7 +48,7 @@ export interface DocumentFileCommandOptions {
 /** ファイル選択と取り込み用 UI 状態を持ち、SigmaDoc の保存・切替は既存境界へ渡す。 */
 export function useDocumentFileCommands({
   documentRef, exportDocument, embeddedHostRef, workspaceReady, isDesktopApp, flushOverlayChanges,
-  saveCurrentDocumentBeforeReplacement, openDocumentAsTab, resetEditorDocument,
+  openCreatedDocument, runDocumentReplacement,
   setOpenFileIds, setActiveFileId, setActiveMenu, setSaveState, setStatusMessage,
   announceRecovery, DOCUMENT_BLOCK_OPERATION_PORTS, tEditor,
 }: DocumentFileCommandOptions) {
@@ -161,7 +167,7 @@ export function useDocumentFileCommands({
   const completeImport = async (prepared: PreparedDocumentImport): Promise<"imported" | "cancelled"> => {
     const { document: importedDocument, recoveryIssues, successMessageKey, importIssues } = prepared;
     if (embeddedHostRef.current) {
-      resetEditorDocument(importedDocument, undefined, null);
+      await runDocumentReplacement("open", async ({ replace }) => replace(importedDocument, undefined, null));
       setOpenFileIds([importedDocument.docId]);
       setActiveFileId(importedDocument.docId);
       setSaveState("saved");
@@ -170,11 +176,14 @@ export function useDocumentFileCommands({
       if (importIssues) setImportNotice(importIssues);
       return "imported";
     }
-    if (workspaceReady && !(await saveCurrentDocumentBeforeReplacement())) {
+    const importedRecord = await openCreatedDocument({
+      saveFirst: workspaceReady,
+      create: () => createDocumentFromSigmaDocument(importedDocument),
+      status: tEditor(successMessageKey),
+    });
+    if (!importedRecord) {
       return "cancelled";
     }
-    const importedRecord = await createDocumentFromSigmaDocument(importedDocument);
-    await openDocumentAsTab(importedRecord, tEditor(successMessageKey));
     announceRecovery(recoveryIssues);
     if (importIssues) setImportNotice(importIssues);
     return "imported";

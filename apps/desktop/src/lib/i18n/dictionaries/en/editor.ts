@@ -447,6 +447,14 @@ export const editor = {
       revisionUnknown: "The document cannot be saved because its save state could not be confirmed.",
     },
   },
+  replacement: {
+    openInputRefused: "Your input wasn't kept while the material was opening. Enter it again once it's open.",
+    outsideChangeInputRefused: "Your input wasn't kept while changes made elsewhere were loading. Enter it again once they're loaded.",
+    deletedMaterialInputRefused: "Your input wasn't kept while switching away from the deleted material. Enter it again once it has switched.",
+    openInProgress: "The material is opening. Try again once it's open.",
+    outsideChangeInProgress: "Changes made elsewhere are loading. Try again once they're loaded.",
+    deletedMaterialInProgress: "Switching away from the deleted material. Try again once it has switched.",
+  },
   status: {
     ready: "Ready",
     commentReady: "You can write a comment now",
@@ -598,6 +606,8 @@ export const editor = {
     applyFailed: "Could not apply the edit",
     saveInFlight: "The saved content is being updated. Wait a moment, then try Apply again.",
     preApprovalSaveFailed: "Saving before approval failed",
+    preRevertSaveFailed: "Saving before reverting failed, so nothing was reverted",
+    revertSaveInFlight: "The saved content is being updated. Wait a moment, then try Revert again.",
     aiOverwriteFailed: "Overwriting with the AI proposal failed. Check the edit and try again.",
     regenerateUnsupported: "Regenerating is not supported here",
     otherOperationRunning: "Another operation is running",

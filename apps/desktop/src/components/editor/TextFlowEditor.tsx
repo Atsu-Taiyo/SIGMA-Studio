@@ -939,6 +939,7 @@ function TextFlowEditorImpl({
       return;
     }
     setEditGuardNotice(guard.blockedMessage);
+    guard.onRefused?.();
     if (editGuardNoticeTimeoutRef.current) {
       clearTimeout(editGuardNoticeTimeoutRef.current);
     }

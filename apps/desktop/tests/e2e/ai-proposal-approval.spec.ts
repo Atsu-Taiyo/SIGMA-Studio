@@ -329,7 +329,7 @@ test("Issue 3: Ctrl+Z undoes an applied proposal in one step (body restored + st
   const proposalId = Object.keys(statuses)[0];
 
   // 本文と提案statusは承認の後処理より先に反映される。処理中のUndoを止める既存ガードの解除を待つ。
-  await expect(page.locator('[data-edit-guard-id="ai-document-write-in-progress"]')).toHaveCount(0);
+  await expect(page.locator('[data-edit-guard-id="document-replacement-in-progress"]')).toHaveCount(0);
 
   // Ctrl+Z 1手: 本文が適用前に戻り、提案ストアも reverted になる。
   await page.locator(".editor-canvas").click({ position: { x: 8, y: 400 } });

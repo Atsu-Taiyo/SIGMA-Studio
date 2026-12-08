@@ -136,7 +136,7 @@ async function mount(overrides: Partial<AiProposalActionsDependencies> = {}) {
     mcpPreviewBusyRef: busy,
     setMcpPreviewBusy: (value) => { events.push(`busy:${value}`); },
     finishMcpPreviewBusy: () => { busy.current = false; endDocumentWrite(); events.push("finish"); },
-    beginDocumentWrite: () => { writeLock.current = true; events.push("write-lock"); },
+    beginDocumentWrite: async () => { writeLock.current = true; events.push("write-lock"); },
     endDocumentWrite,
     // EditorShell refuses what a flush commits while the lock is held: a shape edit flushed then is lost.
     flushOverlayChanges: () => { events.push(writeLock.current ? "flush-locked" : "flush"); },
@@ -487,6 +487,29 @@ describe("AI proposal action controller", () => {
     expect(h.reset).toHaveBeenCalledWith(expect.objectContaining({ content: recovered.content }), "paragraph", 9);
     expect(h.events.indexOf("reset")).toBeLessThan(h.events.indexOf("proposals"));
     expect(h.events.at(-1)).toBe("finish");
+  });
+
+  it("saves an unsaved local edit before main reverts the saved material, so the reverted document keeps it", async () => {
+    const h = await mount({ mcpProposalCitations: [citation("applied", 4)], isCurrentDocumentDirty: () => true });
+    h.storage.revertMcpEditProposal = vi.fn<NonNullable<DesktopStorageAPI["revertMcpEditProposal"]>>(async () => { h.events.push("revert"); return { ok: true, proposal: {} }; });
+    h.storage.markMcpEditProposalsReverted = vi.fn<NonNullable<DesktopStorageAPI["markMcpEditProposalsReverted"]>>(async () => ({ ok: true }));
+    h.storage.loadDocumentWithRecovery = vi.fn<NonNullable<DesktopStorageAPI["loadDocumentWithRecovery"]>>(async () => ({ ok: true, document: documentWithText("取り消した本文"), revision: 6, recoveryIssues: [] }));
+    await act(async () => { await h.read().revertAppliedProposals(["applied"]); });
+    expect(h.events.filter((event) => ["write-lock", "flush-locked", "save", "revert", "reset", "write-unlock"].includes(event)))
+      .toEqual(["write-lock", "flush-locked", "save", "revert", "reset", "write-unlock"]);
+  });
+
+  it("does not revert a local material whose unsaved edit could not be saved first", async () => {
+    const h = await mount({ mcpProposalCitations: [citation("applied", 4)], isCurrentDocumentDirty: () => true });
+    h.save.mockImplementation(async () => { h.events.push("save"); return { ok: false, error: "書き込めません" }; });
+    h.storage.revertMcpEditProposal = vi.fn<NonNullable<DesktopStorageAPI["revertMcpEditProposal"]>>(async () => ({ ok: true, proposal: {} }));
+    let outcome: unknown;
+    await act(async () => { outcome = await h.read().revertAppliedProposals(["applied"]); });
+    expect(outcome).toEqual({ ok: false, reason: "書き込めません" });
+    expect(h.storage.revertMcpEditProposal).not.toHaveBeenCalled();
+    expect(h.reset).not.toHaveBeenCalled();
+    expect(h.events).toContain("write-unlock");
+    expect(h.events).toContain("save-state:error");
   });
 
   it("reloads a partially reverted document without marking the remaining proposals resolved, and announces recovery last", async () => {
