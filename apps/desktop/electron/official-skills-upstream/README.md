@@ -15,9 +15,11 @@
 
 - frontmatter の `name` と `description`（`official-skill-definitions.ts` の定義と同じ文）
 - 検査のスクリプト（`hs_check.py`）と `references/` を読む指示を外し、その代わりに「書いた後の点検」の表を置く
-- 「出力形式」を「SIGMA Studio で書く」に置き換える: `edit_problem` の `solution` へ入れる、`$…$` だけが数式になり Markdown は効かない、別行の式・式番号・太字の「答」の書き方、SIGMA で描けない命令、作風・既存の教材の書き方を優先する
+- 「出力形式」を「SIGMA Studio で書く」に置き換える: `edit_problem` の `solution`（問題の外の本文は `insert_content` の `blocks`）へ同じ配列で入れる、`$…$` だけが数式になり Markdown は効かない、別行の式・式番号・ドル記号・太字の「答」の書き方、SIGMA で描けない命令、作風・既存の教材の書き方を優先する
 - 図は svg-figures の代わりに `sigma-svg-figure`（`insert_svg_image`）と `sigma-graph-editing`（`insert_graph`）
 - 証明の型（帰納法・背理法）は `references/answer-style.md` を読めないので、型を1項目で本文に書く
+
+「SIGMA Studio で書く」の例とコードは、`apps/desktop/mcp/sigma-doc-mcp-official-skill-examples.test.ts` が実際の `edit_problem` / `insert_content` に通して、できる教材を確かめる。節にコードを足したら、そのテストの `HS_WRITING_GUIDE` に確かめ方を足す（足さないとテストが落ちる）。
 
 ## 公開版を更新したとき
 
@@ -44,3 +46,5 @@ node scripts/sync-upstream-skills.mjs update --from ~/path/to/clone  # 手元の
 
 - 写しの各ファイルの blob id が `upstream.json` と一致する（写しを手で直していない）。手元で公開版と突き合わせるなら `git -C <clone> ls-tree <commit> <path>` の id と比べる
 - 差分が写しにそのまま当たり、結果が同梱の SKILL.md と一致する
+
+改行は、読むときにすべて LF にそろえ、書き出しも LF にする。`core.autocrlf=true` のチェックアウト（CRLF）でも、check・write-patch・update は LF のときと同じ結果になる。

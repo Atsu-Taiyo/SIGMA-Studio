@@ -242,14 +242,11 @@ describe("sigma-hs-math-answers", () => {
 
   it("recommends only TeX that SIGMA draws", async () => {
     const raw = await readSkill("sigma-hs-math-answers/SKILL.md");
-    const [example] = fencedBlocks(raw, "json");
-    const exampleTex = JSON.stringify(JSON.parse(example!)).match(/"tex":"((?:[^"\\]|\\.)*)"/g)!
-      .map((match) => JSON.parse(match.slice(6)) as string);
-    const exampleInline = [...example!.matchAll(/\$([^$]+)\$/g)].map((match) => JSON.parse(`"${match[1]}"`) as string);
-    // 点検の表の「書く」の列。
+    // 点検の表の「書く」の列。例と「SIGMA Studio で書く」のコードの数式は、
+    // mcp/sigma-doc-mcp-official-skill-examples.test.ts が実際のツールに通してから検証する。
     const written = raw.split("\n").filter((line) => line.startsWith("| `") || line.startsWith("| $"))
       .flatMap((line) => [...(line.split("|")[2] ?? "").matchAll(/`([^`]+)`/g)].map((match) => match[1]!));
-    const recommended = [...proseMath(raw), ...exampleTex, ...exampleInline, ...written];
+    const recommended = [...proseMath(raw), ...written];
 
     expect(recommended.length).toBeGreaterThan(30);
     expect(written).toEqual(expect.arrayContaining(["\\leqq", "{}_{n}\\mathrm{C}_{r}", "\\vec{a}", "\\fallingdotseq", "{V'}^{2}"]));

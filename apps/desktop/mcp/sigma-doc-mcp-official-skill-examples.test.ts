@@ -5,6 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeOverlaySnapshot } from "@/features/document";
+import { validateMathTex } from "@/lib/math-tex";
 import { sampleDocument } from "@/lib/sample-document";
 import { convertSvgImageToSigma } from "@/lib/svg-to-sigma";
 import { LocalAiEditRunContextStore } from "../electron/ai-edit-run-context";
@@ -21,6 +22,70 @@ const SKILLS_ROOT = path.join(__dirname, "..", "electron", "official-skills");
 async function fences(skill: string, language: string): Promise<string[]> {
   const raw = await fs.readFile(path.join(SKILLS_ROOT, skill, "SKILL.md"), "utf8");
   return [...raw.matchAll(new RegExp("```" + language + "\\n([\\s\\S]*?)```", "g"))].map((match) => match[1]!.trim());
+}
+
+/**
+ * sigma-hs-math-answers の「SIGMA Studio で書く」の節にあるコード（例の囲みの外）と、それを確かめる方法。
+ * 書き方を案内するコードは、どれも下のテストが実際のツールに通す。案内を足すとこの一覧と合わなくなって落ちるので、
+ * 確かめ方を決めてここに足す。描けない命令の行は official-skills.test.ts が確かめる。
+ */
+type WritingGuideCheck =
+  | { kind: "tool" } // 公開されているツール名
+  | { kind: "path" } // 例をこの渡し方で実際のツールに通す (EXAMPLE_PATHS)
+  | { kind: "shown"; in: string } // 例が示している書き方。例の囲みにこの文字列がある
+  | { kind: "literal"; input: string } // 配列の文字列に書くと、書いたまま文字で残る
+  | { kind: "markdown" } // Markdown の限界 (別行の式が中央にならない、行頭の全角空白が消える)
+  | { kind: "tex"; sample: string }; // 勧める・挙げる TeX。使い方の例を検証する
+const HS_WRITING_GUIDE: Record<string, WritingGuideCheck> = {
+  "edit_problem": { kind: "tool" },
+  "insert_content": { kind: "tool" },
+  "insert_table": { kind: "tool" },
+  "insert_svg_image": { kind: "tool" },
+  "insert_graph": { kind: "tool" },
+  "solution": { kind: "path" },
+  '{"format": "blocks", "blocks": [...]}': { kind: "path" },
+  '"format": "markdown"': { kind: "markdown" },
+  "$…$": { kind: "shown", in: "$x=a$" },
+  '"align": "center"': { kind: "shown", in: '"align": "center"' },
+  "marks": { kind: "shown", in: '"marks": ["bold"]' },
+  "$\\$5$": { kind: "shown", in: "$\\\\$5$" },
+  '"$\\\\$5$"': { kind: "shown", in: "$\\\\$5$" },
+  "**": { kind: "literal", input: "**答**" },
+  "- ": { kind: "literal", input: "- 項目" },
+  "\\$": { kind: "literal", input: "\\$5" },
+  "\\": { kind: "literal", input: "\\$5" },
+  "\\begin{aligned}…\\end{aligned}": { kind: "tex", sample: "\\begin{aligned}a&=b\\\\&=c\\end{aligned}" },
+  "\\begin{cases}…\\end{cases}": { kind: "tex", sample: "\\begin{cases}x=1\\\\y=2\\end{cases}" },
+  "\\text{}": { kind: "tex", sample: "x>0\\text{ かつ }y>0" },
+  "\\displaystyle": { kind: "tex", sample: "\\displaystyle\\sum_{k=1}^{n}k" },
+  "\\dfrac": { kind: "tex", sample: "\\dfrac{1}{2}" },
+};
+
+/** 例の各要素がなる段落 (上から文中の式・別行の式・式番号・ドル記号・答)。要素を足したらここにも足す。 */
+const HS_EXAMPLE_PARAGRAPHS = [
+  { runs: ["math:f(x)=(x-a)^{2}-a^{2}+3", "text: であるから，軸は直線 ", "math:x=a", "text: である。"] },
+  { align: "center", runs: ["math:\\begin{aligned}f(0)&=3\\\\f(2)&=7-4a\\end{aligned}"] },
+  { runs: ["text:　", "math:x+y=3", "text:　……①"] },
+  { runs: ["text:1個 ", "math:\\$5", "text: の品物を ", "math:x", "text: 個買う。"] },
+  { runs: ["bold:答", "text:　", "math:a<0", "text: のとき最小値 ", "math:3"] },
+];
+
+type ParagraphSummary = { align?: string; runs: string[] };
+
+/** 段落を、揃えと「種類:中身」の並びにする。数式は SIGMA の検証に通す。 */
+function summarizeParagraphs(blocks: readonly unknown[]): ParagraphSummary[] {
+  return blocks.map((block) => {
+    const paragraph = block as { type: string; align?: string; children?: Array<{ type: string; text?: string; tex?: string; marks?: string[] }> };
+    expect(paragraph.type).toBe("paragraph");
+    const runs = (paragraph.children ?? []).map((child) => {
+      if (child.type === "mathInline") {
+        expect(validateMathTex(child.tex!), child.tex).toEqual([]);
+        return `math:${child.tex}`;
+      }
+      return `${child.marks?.includes("bold") ? "bold" : "text"}:${child.text}`;
+    });
+    return { ...(paragraph.align ? { align: paragraph.align } : {}), runs };
+  });
 }
 
 describe("official skill examples against the app-profile MCP tools", () => {
@@ -135,32 +200,76 @@ describe("official skill examples against the app-profile MCP tools", () => {
     expect(problem.verification).toMatchObject({ validation: { ok: true } });
   });
 
-  it("writes the sigma-hs-math-answers solution example into a problem as the skill describes", async () => {
-    const [solution] = await fences("sigma-hs-math-answers", "json");
-    const result = await client.callTool({
-      name: "edit_problem",
-      arguments: { fileId, expectedRevision: 1, runId: "skill_run", edit: {
-        action: "create", targetId: "p_skill", prompt: ["次の問いに答えよ。"],
-        solution: [...JSON.parse(solution!), "**答**　$x=2$"],
-      } },
-    });
-    expect(result.structuredContent, JSON.stringify(result)).toMatchObject({ ok: true });
+  async function pendingDocument() {
     const [record] = await proposals.listProposals({ status: "pending" });
-    const proposal = (await proposals.loadProposal(record!.proposalId))!;
-    const problem = proposal.nextDocument.content.find((block) => block.type === "problem")!;
-    if (problem.type !== "problem") throw new Error("no problem");
-    const [prose, display, numbered, answer, markdown] = problem.solution.map((block) => block.type === "paragraph" ? block : null);
-    // `$…$` は数式になり、`$` は本文に残らない。
-    expect(prose!.children.filter((child) => child.type === "mathInline").map((child) => child.type === "mathInline" && child.tex))
-      .toEqual(["f(x)=(x-a)^{2}-a^{2}+3", "x=a"]);
-    expect(JSON.stringify(prose!.children.filter((child) => child.type === "text"))).not.toContain("$");
-    // 別行の式は中央揃えの段落にした数式1つ。
-    expect(display).toMatchObject({ align: "center", children: [{ type: "mathInline", tex: expect.stringMatching(/^\\begin\{aligned\}/) }] });
-    // 式番号は数式の外の全角空白と「……①」。
-    expect(numbered!.children).toMatchObject([{ type: "text", text: "　" }, { type: "mathInline", tex: "x+y=3" }, { type: "text", text: "　……①" }]);
-    // 「答」の太字は run の marks。文字列の `**` は Markdown にならず、そのまま残る。
-    expect(answer!.children[0]).toMatchObject({ type: "text", text: "答", marks: ["bold"] });
-    expect(markdown!.children[0]).toMatchObject({ type: "text", text: "**答**　" });
+    return (await proposals.loadProposal(record!.proposalId))!.nextDocument;
+  }
+
+  async function write(name: string, args: Record<string, unknown>) {
+    const result = await client.callTool({ name, arguments: { fileId, expectedRevision: 1, runId: "skill_run", ...args } });
+    expect(result.structuredContent, JSON.stringify(result)).toMatchObject({ ok: true });
+  }
+
+  /** 問題の solution に渡して、できた段落を返す。 */
+  async function asSolution(items: unknown[]) {
+    await write("edit_problem", { edit: { action: "create", targetId: "p_skill", prompt: ["次の問いに答えよ。"], solution: items } });
+    const problem = (await pendingDocument()).content.find((block) => block.type === "problem");
+    if (problem?.type !== "problem") throw new Error("no problem");
+    return problem.solution;
+  }
+
+  /** insert_content に渡して、挿入された段落を返す。 */
+  async function asBodyContent(content: Record<string, unknown>, count: number) {
+    await write("insert_content", { targetId: "p_skill", content });
+    const blocks = (await pendingDocument()).content;
+    const start = blocks.findIndex((block) => block.id === "p_skill") + 1;
+    return blocks.slice(start, start + count);
+  }
+
+  /** sigma-hs-math-answers の例を、スキルが案内する渡し方で実際のツールに通す。 */
+  const EXAMPLE_PATHS: Record<string, (example: unknown[]) => Promise<unknown[]>> = {
+    "solution": (example) => asSolution(example),
+    '{"format": "blocks", "blocks": [...]}': (example) => asBodyContent({ format: "blocks", blocks: example }, example.length),
+  };
+
+  it.each(Object.keys(HS_WRITING_GUIDE).filter((code) => HS_WRITING_GUIDE[code]!.kind === "path"))(
+    "writes every form in the sigma-hs-math-answers example as the skill describes, passed as %s",
+    async (path) => {
+      const [fence] = await fences("sigma-hs-math-answers", "json");
+      const example = JSON.parse(fence!) as unknown[];
+      expect(example).toHaveLength(HS_EXAMPLE_PARAGRAPHS.length);
+      expect(summarizeParagraphs(await EXAMPLE_PATHS[path]!(example))).toEqual(HS_EXAMPLE_PARAGRAPHS);
+    },
+  );
+
+  it("keeps as written what sigma-hs-math-answers says an array string keeps", async () => {
+    const inputs = [...new Set(Object.values(HS_WRITING_GUIDE).flatMap((check) => check.kind === "literal" ? [check.input] : []))];
+    // `**` は太字にならず、`- ` は箇条書きにならず、`\$` は `\` ごと残る。
+    expect(summarizeParagraphs(await asSolution(inputs))).toEqual(inputs.map((input) => ({ runs: [`text:${input}`] })));
+  });
+
+  it("shows the Markdown limits sigma-hs-math-answers gives as the reason to pass arrays", async () => {
+    const [display, numbered] = summarizeParagraphs(await asBodyContent({ format: "markdown", markdown: "$$x=a$$\n\n　$x+y=3$　……①" }, 2));
+    expect(display, "別行の式が中央にならない").toEqual({ runs: ["math:x=a"] });
+    expect(numbered, "行頭の全角空白が消える").toEqual({ runs: ["math:x+y=3", "text:　……①"] });
+  });
+
+  it("checks every piece of code in the sigma-hs-math-answers writing guide", async () => {
+    const raw = await fs.readFile(path.join(SKILLS_ROOT, "sigma-hs-math-answers", "SKILL.md"), "utf8");
+    const section = raw.slice(raw.indexOf("## SIGMA Studio で書く"), raw.indexOf("## 書いた後の点検"));
+    const outsideExample = section.replace(/```[\s\S]*?```/g, "").split("\n")
+      .filter((line) => !line.includes("**SIGMA で描けない命令**")).join("\n");
+    const code = [...new Set([...outsideExample.matchAll(/`([^`\n]+)`/g)].map((match) => match[1]!))];
+    expect(code.sort(), "案内にコードを足したら HS_WRITING_GUIDE に確かめ方を足す").toEqual(Object.keys(HS_WRITING_GUIDE).sort());
+
+    const [example] = await fences("sigma-hs-math-answers", "json");
+    const tools = new Set((await client.listTools()).tools.map((tool) => tool.name));
+    for (const [text, check] of Object.entries(HS_WRITING_GUIDE)) {
+      if (check.kind === "tool") expect(tools.has(text), text).toBe(true);
+      if (check.kind === "path") expect(Object.keys(EXAMPLE_PATHS), text).toContain(text);
+      if (check.kind === "shown") expect(example, text).toContain(check.in);
+      if (check.kind === "tex") expect(validateMathTex(check.sample), text).toEqual([]);
+    }
   });
 
   it("keeps the placement facts sigma-svg-figure relies on", async () => {
