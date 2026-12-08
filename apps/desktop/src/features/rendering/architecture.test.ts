@@ -1033,6 +1033,7 @@ describe("rendering feature dependency boundary", () => {
         "components/editor/EditorSettings.tsx",
         "components/editor/MaterialPreview.tsx",
         "components/print/PrintPreview.tsx",
+        "components/print/SigmaDocFlowSurface.tsx",
         "features/ai-edit/view/AiChatPreviewImages.tsx",
         "features/ai-edit/view/AiProposalContentView.tsx",
         "features/rendering/adapters/inline-math-dom.ts",

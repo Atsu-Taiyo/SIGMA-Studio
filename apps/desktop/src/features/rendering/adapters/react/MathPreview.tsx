@@ -11,7 +11,7 @@ import {
   inlineMathNodeDataAttributes,
 } from "../inline-math-frame";
 import { renderMathHtml } from "../math-html";
-import { useMathRenderEnvironment } from "./MathEnvironment";
+import { useMathRenderEnvironment, useMathSourceText } from "./MathEnvironment";
 
 export { renderMathHtml } from "../math-html";
 
@@ -40,14 +40,27 @@ export const MathPreview = memo(function MathPreview({ tex, displayMode = false,
     : html;
   // クラスの組み立ては共通出典から (編集面の NodeView・静的レンダラと同じ文字列にする)。
   const classes = inlineMathBodyClassName(displayMode, className);
+  // 流す形の HTML 書き出しだけが立てる (`MathSourceTextProvider`)。既定では何も足さない。
+  const withSourceText = useMathSourceText() && tex.length > 0;
 
-  return (
+  const body = (
     <span
       className={classes}
       style={compactSelfContained ? { lineHeight: 0 } : undefined}
       dangerouslySetInnerHTML={{ __html: compactHtml }}
       data-empty={!tex ? "true" : "false"}
+      aria-hidden={withSourceText ? "true" : undefined}
     />
+  );
+  if (!withSourceText) {
+    return body;
+  }
+  // TeX は React が文字としてエスケープする。markup ではないので無害化の経路は増えない。
+  return (
+    <>
+      {body}
+      <span data-sigma-math-source="">{displayMode ? `\\[${tex}\\]` : `\\(${tex}\\)`}</span>
+    </>
   );
 });
 
