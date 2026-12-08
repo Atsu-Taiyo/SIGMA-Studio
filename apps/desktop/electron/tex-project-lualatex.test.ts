@@ -27,11 +27,6 @@ describe("formulas the TeX export writes as TeX", () => {
       // The samples' document macros, which the project declares as the export does for a material.
       const math = createNativeTexMath(TEX_MATH_PREAMBLE, characters);
       const accepted = TEX_MATH_SAMPLES.filter(sample => math.formula(sample) !== null);
-      // Both forms reach LuaLaTeX: macro calls, and the expansion where a call would typeset differently.
-      const wrapped = accepted.filter(sample => sample.startsWith("\\wrap"));
-      const calls = wrapped.filter(sample => math.formula(sample)!.startsWith("\\SigmaUserwrap"));
-      expect(calls.length).toBeGreaterThan(0);
-      expect(calls.length).toBeLessThan(wrapped.length);
       // Every character outside ASCII a family may contain, and every one the export rewrites for it (㎝, ～).
       const typeset = (table: ReadonlySet<string>) => {
         const chars = [...table].filter(char => char > "\u007f");
@@ -96,6 +91,11 @@ describe("formulas the TeX export writes as TeX", () => {
       const output = await PDFDocument.load(await readFile(path.join(project, "main.pdf")));
       expect(output.getPageCount()).toBe(pages.length);
       expect(accepted.length).toBeGreaterThan(TEX_MATH_SAMPLES.length * 0.9);
+      // Both forms reached LuaLaTeX: macro calls, and the expansion where a call would typeset differently.
+      const wrapped = accepted.filter(sample => sample.startsWith("\\wrap"));
+      const calls = wrapped.filter(sample => math.formula(sample)!.startsWith("\\SigmaUserwrap"));
+      expect(calls.length).toBeGreaterThan(0);
+      expect(calls.length).toBeLessThan(wrapped.length);
       expect(body.length * CHARACTERS_PER_RUN).toBeGreaterThan(10_000);
       expect(switched.length * CHARACTERS_PER_RUN).toBeGreaterThan(3 * 10_000);
     } finally {
