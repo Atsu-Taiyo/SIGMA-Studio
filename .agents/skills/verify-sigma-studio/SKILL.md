@@ -97,7 +97,7 @@ sv read --selector ".page-flow .ProseMirror" --nth 0
 
 - `commands.log`: 実行したコマンドと結果の要約が時刻つきで自動で残る。操作の順番の証拠になる。
 - `logs/`: `driver.log` (操作役)、`main-process.log` (アプリの main プロセスの標準出力)、`renderer-console.log` (画面側のコンソールと捕まえていないエラー)。ブラウザ版は `web-dev-server.log` も。
-- 自分で残すもの: `sv screenshot --out <名前>.png [--within <セレクタ>] [--full]`、`sv snapshot --out <名前>.aria.yml`。名前は証拠フォルダからの相対パスで、`..` や絶対パスで外へ出る名前は断る (`pdf --render`・`dialog --save evidence:`・`run` の `evidence()` も同じ)。`sv dialog --save <パス>` は、答えるパスそのものではなく、アプリが実際に書く名前をすべて確かめる (PDF の書き出しは末尾が `.pdf` でなければ `.pdf` を付けて書くので、`report` と答えると `report` と `report.pdf` の両方。`scripts/app-save-names.mjs`)。証拠フォルダの中を指すなら書き方 (`evidence:<名前>` かふつうのパス) にかかわらず同じ確認を通し、外を指すならまだ無い名前だけ受け付ける (差し替えたダイアログは上書きの確認をしないため)。設定したときだけでなく、アプリがダイアログを開いて答える時点でも同じ確認をやり直す。そのあいだに外の名前にファイルができていたら、答えずにキャンセルを返す (アプリは何も書かない)。理由は `sv dialog --calls` の `refused` に出る。ログ (`commands.log`・`logs/`) も含め、リンクを通しては書かず、外にも名前があるファイル (ハードリンク) にも書かない。
+- 自分で残すもの: `sv screenshot --out <名前>.png [--within <セレクタ>] [--full]`、`sv snapshot --out <名前>.aria.yml`。名前は証拠フォルダからの相対パスで、`..` や絶対パスで外へ出る名前は断る (`pdf --render`・`dialog --save evidence:`・`run` の `evidence()` も同じ)。`sv dialog --save <パス>` は、答えるパスそのものではなく、アプリが実際に書く名前をすべて確かめる (PDF の書き出しは末尾が `.pdf` でなければ `.pdf` を、TeX の書き出しは `.zip` でなければ `.zip` を付けて書くので、`report` と答えると `report`・`report.pdf`・`report.zip` のすべて。`scripts/app-save-names.mjs`)。証拠フォルダの中を指すなら書き方 (`evidence:<名前>` かふつうのパス) にかかわらず同じ確認を通し、外を指すならまだ無い名前だけ受け付ける (差し替えたダイアログは上書きの確認をしないため)。設定したときだけでなく、アプリがダイアログを開いて答える時点でも同じ確認をやり直す。そのあいだに外の名前にファイルができていたら、答えずにキャンセルを返す (アプリは何も書かない)。理由は `sv dialog --calls` の `refused` に出る。ログ (`commands.log`・`logs/`) も含め、リンクを通しては書かず、外にも名前があるファイル (ハードリンク) にも書かない。
 - 保存の第二の見方: `sv saved` はディスク上の `profile/data/library.json` と `documents/*.sigmadoc.json` を直接読み (この run の印がある profile だけ)、教材ごとの題名・ワークスペース・版・ブロックの種類と数・図形の数・本文の文字を出す。アプリを通さないので、画面の表示と独立した証拠になる。`--file <fileId> --json` で文書全体も出る。
 - PDF: `sv pdf --file <path> [--render <名前>]` はページ数・用紙の大きさ・各ページの文字・フォント (名前・種類・埋め込みの有無) を出し、`--render` で各ページを PNG にする。
 
@@ -138,7 +138,7 @@ sv runs                      # run の一覧と状態
 | --- | --- |
 | `scripts/sigma-verify.mjs` | 起動・点検・操作・証拠・後片付けのすべて。`sv help` で使い方。 |
 | `scripts/own-files.mjs` | ファイルを書く・追記する・フォルダを作る・消す処理のすべて。書く先が `tmp/verify` の中で、途中のフォルダがどれも本物のフォルダ (リンクでない) であることを確かめ、リンクを通さずに開き、開いたあとで外にも名前があるファイル (ハードリンク) なら書かずに閉じる。ほかのスクリプトは node:fs の書き込み系を使わない (検査が import と require を構文として読んで確かめる)。 |
-| `scripts/app-save-names.mjs` | 保存ダイアログの答えに対して、アプリが実際に書くファイル名の一覧 (PDF は `.pdf` を付ける)。検査がアプリ側の `apps/desktop/electron/pdf-file-path.ts` と同じ答えで突き合わせる。 |
+| `scripts/app-save-names.mjs` | 保存ダイアログの答えに対して、アプリが実際に書くファイル名の一覧 (PDF は `.pdf`、TeX は `.zip` を付ける)。検査がアプリ側の `apps/desktop/electron/pdf-file-path.ts`・`tex-file-path.ts` と同じ答えで突き合わせる。 |
 | `scripts/stub-problem-library.mjs` | `sv run` で使う。問題ライブラリの受け口だけを、検証用の問題2件を返すものに差し替える。 |
 | `fixtures/missing-application-font.sigma` | この PC に無いアプリ内フォントを使う教材 (別の PC で作られた教材の代わり)。`sv launch --open` で渡す。 |
 

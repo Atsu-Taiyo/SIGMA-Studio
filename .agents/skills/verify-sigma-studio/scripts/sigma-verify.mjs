@@ -369,7 +369,7 @@ function evidencePath(paths, name) {
 
 /**
  * Where the stand-in save dialog answers. Each name the app may write for the answer is checked (a PDF
- * export adds ".pdf"; see app-save-names.mjs), not only the answer. A name in the evidence folder, however
+ * export adds ".pdf" and a TeX export ".zip"; see app-save-names.mjs), not only the answer. A name in the evidence folder, however
  * it is written (`evidence:<name>` or a plain path), passes the same checks as any evidence output.
  * Anywhere else, only a name where nothing exists yet: the stand-in never asks before the app replaces a file.
  */
@@ -381,7 +381,7 @@ function dialogSaveTarget(paths, value) {
     if (value.startsWith("evidence:") || (relative && !relative.startsWith("..") && !path.isAbsolute(relative))) {
       evidencePath(paths, relative);
     } else if (lexists(name)) {
-      const added = name === answer ? "" : " (a PDF export adds .pdf to the answer)";
+      const added = name === answer ? "" : ` (a ${name.endsWith(".zip") ? "TeX export adds .zip" : "PDF export adds .pdf"} to the answer)`;
       throw new Error(`${name} already exists, and the app would replace it without asking${added}: the stand-in picker answers at once. Pick a new path, or an evidence:<name>.`);
     }
   }
