@@ -1,13 +1,17 @@
+import { ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { PassThrough } from "node:stream";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SigmaDocument } from "@/features/document";
-import { CHROMIUM_INSTALL_COMMAND, findChromium } from "./chromium";
+import { CHROMIUM_INSTALL_COMMAND, Chromium, findChromium } from "./chromium";
 import { inlineStoredImages } from "./pdf-export";
 import { readEmbeddedArchive, unpackPrintAssets } from "./print-assets";
+
+vi.mock("node:child_process", { spy: true });
 
 type PackedFile = { path: string; bytes: Buffer };
 const printAssetScripts = () => import(pathToFileURL(path.resolve(__dirname, "../scripts/sigma-print-assets.mjs")).href) as Promise<{
@@ -24,7 +28,35 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.mocked(spawn).mockClear();
   rmSync(directory, { recursive: true, force: true });
+});
+
+it("launches Chromium with font and locale settings but without CLI or provider credentials", async () => {
+  vi.stubEnv("SIGMA_AGENT_TOKEN", "agent-token-fixture");
+  vi.stubEnv("OPENAI_API_KEY", "provider-token-fixture");
+  vi.stubEnv("UNRELATED_SECRET", "unrelated-secret-fixture");
+  vi.stubEnv("FONTCONFIG_PATH", directory);
+  vi.stubEnv("LC_ALL", "ja_JP.UTF-8");
+  const child = Object.assign(new ChildProcess(), {
+    exitCode: 1,
+    stdio: [null, null, null, new PassThrough(), new PassThrough()],
+  });
+  const spawnBrowser = vi.mocked(spawn).mockImplementationOnce(() => {
+    queueMicrotask(() => child.emit("exit", 1, null));
+    return child;
+  });
+
+  await expect(Chromium.launch(path.join(directory, "chromium"), directory)).rejects.toMatchObject({
+    code: "CHROMIUM_LAUNCH_FAILED",
+  });
+  const options = spawnBrowser.mock.calls.at(-1)?.[2];
+  const environment = options && "env" in options ? options.env : undefined;
+  expect(environment).toMatchObject({ FONTCONFIG_PATH: directory, LC_ALL: "ja_JP.UTF-8" });
+  expect(environment).not.toHaveProperty("SIGMA_AGENT_TOKEN");
+  expect(environment).not.toHaveProperty("OPENAI_API_KEY");
+  expect(environment).not.toHaveProperty("UNRELATED_SECRET");
 });
 
 function fakeExecutable(...parts: string[]): string {

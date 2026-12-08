@@ -3,6 +3,7 @@ import { accessSync, constants, readdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
+import { buildCliChildEnv } from "../electron/cli-child-env";
 import { AgentCliError } from "./agent-client";
 
 declare const __SIGMA_CLI_PLAYWRIGHT_VERSION__: string | undefined;
@@ -31,6 +32,13 @@ const MAC_APPLICATIONS = [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
 ];
+// PDF rendering needs the host's font and locale settings. Authentication stays in the CLI process.
+const CHROMIUM_ENV_KEYS = [
+  "PATH", "Path", "HOME", "USER", "LOGNAME", "TMPDIR", "TMP", "TEMP", "LANG", "LANGUAGE",
+  "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_RUNTIME_DIR",
+  "FONTCONFIG_FILE", "FONTCONFIG_PATH", "FONTCONFIG_SYSROOT",
+] as const;
+const WINDOWS_CHROMIUM_ENV_KEYS = ["APPDATA", "LOCALAPPDATA", "SystemRoot", "USERPROFILE", "WINDIR"] as const;
 
 function executable(file: string): boolean {
   try {
@@ -179,6 +187,7 @@ export class Chromium {
     const child = spawn(file, chromiumArguments(userDataDir), {
       stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
       detached: false,
+      env: buildCliChildEnv(CHROMIUM_ENV_KEYS, WINDOWS_CHROMIUM_ENV_KEYS, []),
     });
     const browser = new Chromium(child, child.stdio[3] as Writable, child.stdio[4] as Readable);
     try {
