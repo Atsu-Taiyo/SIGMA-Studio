@@ -243,5 +243,5 @@ it("translates the entry and one-time setup instructions in English", () => {
   expect(en("collaboration.agentTokens.setupHint")).toContain("SIGMA_AGENT_TOKEN");
   expect(en("collaboration.agentTokens.unsupported")).toContain("doesn’t support agent tokens yet");
   expect(en("collaboration.agentTokens.unnamed")).toBe("Unnamed");
-  expect(en("collaboration.agentTokens.unreadable", { count: 2 })).toContain("2 tokens");
+  expect(en("collaboration.agentTokens.unreadable", { count: 2 })).toContain("couldn’t be read (2)");
 });
