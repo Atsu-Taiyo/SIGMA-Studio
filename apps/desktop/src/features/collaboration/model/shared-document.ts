@@ -241,26 +241,29 @@ export class SharedDocument {
   offerRepair(): Uint8Array | undefined {
     const client = String(this.doc.clientID);
     const records = this.recordPending && !this.repairingClients.has(client);
+    const tried = this.repairPending;
     this.recordPending = false;
-    const lost = this.repairPending ? this.lostEntries() : [];
     this.repairPending = false;
-    if (!records && !lost.length) return undefined;
-    const replica = new SharedDocument(this.snapshot());
+    // Nothing here may throw into the write before it: the repair is only an extra.
+    let replica: SharedDocument | undefined;
     try {
+      const lost = tried ? this.lostEntries() : [];
+      if (!records && !lost.length) return undefined;
+      const copy = (replica = new SharedDocument(this.snapshot()));
       // A client id no writer of this document has used: Yjs takes each writer's items in clock order.
-      while (replica.doc.clientID === this.doc.clientID || this.doc.store.clients.has(replica.doc.clientID))
-        replica.doc.clientID = crypto.getRandomValues(new Uint32Array(1))[0];
-      replica.doc.transact(() => {
-        if (records) replica.repairingClients.set(client, 1);
-        replica.listAgain(lost.map(({ id, list }) => ({ id, token: crypto.randomUUID(), list })));
+      while (copy.doc.clientID === this.doc.clientID || this.doc.store.clients.has(copy.doc.clientID))
+        copy.doc.clientID = crypto.getRandomValues(new Uint32Array(1))[0];
+      copy.doc.transact(() => {
+        if (records) copy.repairingClients.set(client, 1);
+        copy.listAgain(lost.map(({ id, list }) => ({ id, token: crypto.randomUUID(), list })));
       });
-      const update = replica.difference(this.vector());
+      const update = copy.difference(this.vector());
       this.prepareUpdate(update, () => {}).destroy();
       return update;
     } catch {
       return undefined;
     } finally {
-      replica.destroy();
+      replica?.destroy();
     }
   }
 
