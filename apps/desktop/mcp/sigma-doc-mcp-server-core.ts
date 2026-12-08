@@ -349,8 +349,8 @@ const ShapeToolInputSchema = {
   area: ProblemAreaInputSchema.optional(),
   id: z.string().min(1).optional().describe("新規図形の一意ID。省略時はツールが生成します。後で置き換える部品は明示すると安定します。"),
   kind: OverlayShapeKindInputSchema.describe("形状の意味に合う標準kindを選びます。円はcircle、三角形はtriangle、線分はline、矢印はarrow。polylineは折れ曲がった線分列と、標準kindにない多角形(closed:true)だけに使います。"),
-  x: z.number().optional().describe("ページ左上基準の図形左上の絶対x座標。get_insertion_candidates の rect(推定値) や get_document_outline の blockRects / overlayShapes の x を基準に決めます。circle/arc/sectorではx/yはその円全体のバウンディングボックス左上で、中心は(x+r, y+r)です。ellipseの中心は(x+rx, y+ry)です。省略時はアンカーブロック直下24pxに配置します。位置を意味で指定できるなら placement を優先してください。"),
-  y: z.number().optional().describe("ページ左上基準の図形左上の絶対y座標。基準の取り方・円の扱い・省略時の位置はxと同じです。"),
+  x: z.number().optional().describe("ページ左上基準の絶対x座標。四角形などの図形・text・calloutは左上、線・矢印は始点の位置で、points/start/endを渡したときはそちらが位置を決めます。get_insertion_candidates の rect(推定値) や get_document_outline の blockRects / overlayShapes の x を基準に決めます。circle/arc/sectorではx/yはその円全体のバウンディングボックス左上で、中心は(x+r, y+r)です。ellipseの中心は(x+rx, y+ry)です。省略時はアンカーブロック直下24pxに配置します。位置を意味で指定できるなら placement を優先してください。"),
+  y: z.number().optional().describe("ページ左上基準の絶対y座標。何の位置か・基準の取り方・円の扱い・省略時の位置はxと同じです。"),
   placement: z.object({
     anchorBlockId: z.string().min(1).describe("位置の基準となるブロックID。このブロック周辺に図形を配置します。get_document_outlineでブロックIDを確認してください。"),
     position: z.enum(["below", "above", "rightOf", "leftOf"]).describe("相対位置。below=ブロック直下、above=ブロック上、rightOf=ブロック右側、leftOf=ブロック左側。"),
@@ -4743,8 +4743,8 @@ registerTool(
     inputSchema: {
       fileId: z.string().min(1),
       shapeId: z.string().min(1).describe("更新対象の図形ID。"),
-      x: z.number().optional().describe("ページ左上基準の図形左上の絶対x座標(insert_shapeと同じ)。今の位置からの移動量ではありません。circle/arc/sectorではその円全体のバウンディングボックス左上です。"),
-      y: z.number().optional().describe("ページ左上基準の図形左上の絶対y座標。基準はxと同じです。"),
+      x: z.number().optional().describe("図形の基準点を置き直すページ左上基準の絶対x座標です。今の位置からの移動量ではなく、図形全体が平行移動します。基準点はget_document_outlineのoverlayShapesのx/yと同じ点で、四角形などの図形・画像・text・calloutは左上(circle/arc/sectorは円全体の外接枠の左上)、線・矢印は点の位置の起点です。insert_shapeで作った線は先頭点、矢印は始点が起点ですが、SVGから変換した線や端点を手で動かした線・矢印では一致するとは限らないので、端点の位置を決めるときはpoints/start/endを渡します。"),
+      y: z.number().optional().describe("図形の基準点を置き直すページ左上基準の絶対y座標。基準点はxと同じです。"),
       rotationDeg: z.number().optional().describe("時計回りの回転角(度)。"),
       opacity: z.number().min(0).max(1).optional(),
       stackLayer: ShapeToolInputSchema.stackLayer,

@@ -7,9 +7,16 @@ import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { buildMcpEditPrompt } from "@/lib/ai/mcp-edit-prompt";
-import type { SigmaDocument } from "@/features/document";
+import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool } from "@/lib/ai/sigma-doc-agent-tools";
+import { normalizeOverlaySnapshot, type OverlayPoint, type OverlayShape, type SigmaDocument } from "@/features/document";
+import { getCalloutGeometry } from "@/features/drawing/callout-geometry";
+import { updateShapePoint } from "@/features/drawing/point-edit";
+import { getShapeBounds } from "@/features/drawing/shape-bounds";
+import { SVG_IDENTITY, svgPrimitiveToShapes } from "@/features/drawing/svg-to-shapes";
+import { collectOverlayShapeOutline } from "@/lib/document-tree";
 import { sampleDocument } from "@/lib/sample-document";
 import { LocalAiEditRunContextStore } from "../electron/ai-edit-run-context";
+import { LocalMcpEditProposalStore } from "../electron/local-sigma-doc-proposal-store";
 import { LocalSigmaDocStore } from "../electron/local-sigma-doc-store";
 import { createSigmaDocMcpServer, SIGMA_DOC_MCP_SERVER_INSTRUCTIONS } from "./sigma-doc-mcp-server-core";
 
@@ -168,6 +175,54 @@ function hasShorthandOutsideContext(value: Literal, context: Record<string, unkn
 }
 
 /**
+ * ツール説明の例が指す教材。例の "..." はモデルが直前の読み取りから補う教材ID・ワークスペースIDで、
+ * ほかのID (p_1・problem_1・s1〜s3) と expectedRevision:3 は例のまま通るよう、その対象を持ち revision 3 まで
+ * 保存した文書にする。
+ */
+async function seedDescriptionExamples(userDataDir: string): Promise<Record<string, string>> {
+  const store = new LocalSigmaDocStore(userDataDir);
+  await store.initializeWorkspace({ initialDocument: {
+    ...structuredClone(sampleDocument),
+    content: [
+      { id: "p_1", type: "paragraph", children: [{ type: "text", text: "方程式 " }, { type: "mathInline", id: "p_1_math", display: "inline", tex: "x^2-4=0" }] },
+      {
+        id: "problem_1", type: "problem", tags: [], lead: [], solution: [], hints: [],
+        prompt: [{ id: "problem_1_prompt", type: "paragraph", children: [{ type: "text", text: "増減を調べよ。" }] }],
+      },
+    ],
+  } as SigmaDocument });
+  const [file] = await store.listFiles();
+  let revision = file!.revision;
+  for (const ids of [["s1", "s2"], ["s3"]]) {
+    const session = createSigmaDocAgentSession({ document: (await store.loadDocument(file!.fileId))!, selectedId: "p_1" });
+    for (const id of ids) {
+      const inserted = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+        targetId: "p_1", id, kind: "rectangle", start: { x: Number(id.slice(1)) * 100, y: 200 }, end: { x: Number(id.slice(1)) * 100 + 60, y: 240 },
+      });
+      if (!inserted.ok) throw new Error(inserted.message);
+    }
+    const saved = await store.saveDocument(file!.fileId, session.draftDocument, { expectedRevision: revision });
+    if (!saved.ok) throw new Error(saved.error);
+    revision = saved.metadata!.revision;
+  }
+  if (revision !== 3) throw new Error(`examples document is at revision ${revision}`);
+  return { fileId: file!.fileId, workspaceId: file!.workspaceId };
+}
+
+/** 例の "..." を、キーの名前に合う値で埋める。 */
+function fillPlaceholders(value: unknown, ids: Record<string, string>, key = ""): unknown {
+  if (value === "...") {
+    if (!(key in ids)) throw new Error(`no value for the placeholder ${key}`);
+    return ids[key];
+  }
+  if (Array.isArray(value)) return value.map((item) => fillPlaceholders(item, ids));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, fillPlaceholders(item, ids, name)]));
+  }
+  return value;
+}
+
+/**
  * AIへの指示の置き場所 (docs/mcp-local-app.md「AIへの指示の置き場所」)。
  * server instructions は素性だけ、ツール固有の使い方はそのツールの説明、
  * ツールをまたぐ方針はアプリのプロンプトに1回だけ置く。
@@ -177,10 +232,12 @@ describe("MCP guidance placement", () => {
   let client: Client;
   let tools: Tool[];
   let instructions: string;
+  let exampleIds: Record<string, string>;
 
   beforeAll(async () => {
     userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), "sigma-mcp-guidance-"));
     vi.stubEnv("SIGMA_STUDIO_USER_DATA_DIR", userDataDir);
+    exampleIds = await seedDescriptionExamples(userDataDir);
     const server = createSigmaDocMcpServer();
     const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
     await server.connect(serverTransport);
@@ -302,20 +359,22 @@ describe("MCP guidance placement", () => {
     }
   });
 
-  it("writes examples in tool descriptions that the tool's input schema accepts", async () => {
+  it("writes examples in tool descriptions that the tools run", async () => {
     const checked: string[] = [];
     for (const tool of tools) {
       const description = tool.description ?? "";
       for (const match of description.matchAll(/(?:例: |または )(?=\{)/gu)) {
         const { value } = parseLiteral(description, match.index! + match[0].length);
-        const args = value as Record<string, unknown>;
         const properties = schemaOf(tool).properties ?? {};
         const result = await client.callTool({
           name: tool.name,
-          arguments: { ...args, ...("writeMode" in properties ? { writeMode: "dryRun" } : {}) },
+          arguments: {
+            ...(fillPlaceholders(value, exampleIds) as Record<string, unknown>),
+            ...("writeMode" in properties ? { writeMode: "dryRun" } : {}),
+          },
         });
-        const text = (result.content as Array<{ text?: string }>)[0]?.text ?? "";
-        expect(text, `${tool.name}: ${JSON.stringify(args)}`).not.toContain("Input validation error");
+        expect(result.structuredContent, `${tool.name}: ${JSON.stringify(value)}\n${JSON.stringify(result.content).slice(0, 400)}`)
+          .toMatchObject({ ok: true });
         checked.push(tool.name);
       }
     }
@@ -405,6 +464,186 @@ describe.each([
         arguments: { ...(fillShorthand(example.args, context) as Record<string, unknown>), writeMode: "dryRun" },
       });
       expect(result.structuredContent, `${example.source}\n${JSON.stringify(result.content)}`).toMatchObject({ ok: true });
+    }
+  });
+});
+
+type Point = { x: number; y: number };
+const pointOf = (shape: OverlayShape, local: OverlayPoint): Point => ({ x: shape.x + local.x, y: shape.y + local.y });
+const boundsTopLeft = (shape: OverlayShape): Point => {
+  const { x, y } = getShapeBounds(shape);
+  return { x, y };
+};
+const calloutBodyTopLeft = (shape: OverlayShape): Point => {
+  if (shape.type !== "callout") throw new Error(`${shape.id} is not a callout`);
+  const { body } = getCalloutGeometry(shape);
+  return pointOf(shape, { x: body.left, y: body.top });
+};
+/** 線の先頭点、矢印の始点 (ページ座標)。 */
+const startOf = (shape: OverlayShape): Point => {
+  if (shape.type === "line") return pointOf(shape, shape.props.points[0]!);
+  if (shape.type === "arrow") return pointOf(shape, shape.props.start);
+  throw new Error(`${shape.id} is not a line or an arrow`);
+};
+const arrowEnd = (shape: OverlayShape): Point => {
+  if (shape.type !== "arrow") throw new Error(`${shape.id} is not an arrow`);
+  return pointOf(shape, shape.props.end);
+};
+const linePoints = (shape: OverlayShape): Point[] => {
+  if (shape.type !== "line") throw new Error(`${shape.id} is not a line`);
+  return shape.props.points.map((point) => pointOf(shape, point));
+};
+
+/**
+ * update_shape の x の説明が、図形の種類ごとに「x/y はどの点か」と言っていること。
+ * 測り方を並べ、実際に update_shape を適用した教材でその点が x/y に来るかを確かめる。
+ */
+const UPDATE_SHAPE_XY_POINTS: Array<{ says: string; shapeIds: string[]; point: (shape: OverlayShape) => Point }> = [
+  { says: "四角形などの図形・画像・text・calloutは左上", shapeIds: ["xy_rect", "xy_text"], point: boundsTopLeft },
+  // 吹き出しの外接枠はしっぽを含むので、本文の枠の左上を測る。
+  { says: "四角形などの図形・画像・text・calloutは左上", shapeIds: ["xy_callout"], point: calloutBodyTopLeft },
+  { says: "circle/arc/sectorは円全体の外接枠の左上", shapeIds: ["xy_arc"], point: boundsTopLeft },
+  { says: "insert_shapeで作った線は先頭点", shapeIds: ["xy_line"], point: startOf },
+  { says: "矢印は始点", shapeIds: ["xy_arrow"], point: startOf },
+];
+
+/**
+ * x/y が何の位置かは図形の種類で違う。線と矢印は外接枠の左上ではなく、点の位置の起点が x/y に来る。
+ * 説明の言う点を、実際に update_shape・insert_shape を適用した教材で測る。
+ */
+describe("x/y of update_shape and insert_shape", () => {
+  const to = { x: 200, y: 300 };
+  let userDataDir: string;
+  let client: Client;
+  let tools: Tool[];
+  let fileId: string;
+  let revision: number;
+  let proposals: LocalMcpEditProposalStore;
+  let saved: Map<string, OverlayShape>;
+
+  beforeAll(async () => {
+    userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), "sigma-mcp-shape-xy-"));
+    vi.stubEnv("SIGMA_STUDIO_USER_DATA_DIR", userDataDir);
+    const store = new LocalSigmaDocStore(userDataDir);
+    await store.initializeWorkspace({ initialDocument: {
+      ...structuredClone(sampleDocument),
+      content: [{ id: "p_1", type: "paragraph", children: [{ type: "text", text: "図の説明" }] }],
+    } as SigmaDocument });
+    const [file] = await store.listFiles();
+    fileId = file!.fileId;
+    const session = createSigmaDocAgentSession({ document: (await store.loadDocument(fileId))!, selectedId: "p_1" });
+    for (const args of [
+      { id: "xy_rect", kind: "rectangle", start: { x: 40, y: 60 }, end: { x: 120, y: 110 } },
+      { id: "xy_text", kind: "text", x: 40, y: 140, text: "注記" },
+      { id: "xy_callout", kind: "callout", x: 160, y: 60, text: "ここ" },
+      { id: "xy_arc", kind: "arc", x: 300, y: 60, r: 30, startAngle: 0, endAngle: 1.5 },
+      // 先頭点から左上へ向かう折れ線と、左上へ向かう矢印。
+      { id: "xy_line", kind: "polyline", points: [{ x: 150, y: 400 }, { x: 100, y: 370 }, { x: 190, y: 340 }] },
+      { id: "xy_arrow", kind: "arrow", start: { x: 320, y: 420 }, end: { x: 200, y: 380 } },
+    ]) {
+      const inserted = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", { targetId: "p_1", ...args });
+      if (!inserted.ok) throw new Error(inserted.message);
+    }
+    const document = structuredClone(session.draftDocument);
+    const snapshot = normalizeOverlaySnapshot(document.pageLayout?.overlay?.overlaySnapshot);
+    // SVGから変換した線 (起点は点の外接枠の左上) と、始点を手で動かした矢印 (起点は元の始点のまま)。
+    const svgLine = svgPrimitiveToShapes("polyline", { points: "240,460 150,400 190,410", fill: "none", stroke: "black" }, SVG_IDENTITY, () => "xy_svg_line")![0]!;
+    const arrow = snapshot.shapes.find((shape) => shape.id === "xy_arrow")!;
+    const dragged = { ...updateShapePoint(arrow, { type: "arrow", endpoint: "start" }, { x: 330, y: 440 }), id: "xy_dragged_arrow" };
+    document.pageLayout!.overlay!.overlaySnapshot = { ...snapshot, shapes: [...snapshot.shapes, svgLine, dragged] };
+    const result = await store.saveDocument(fileId, document, { expectedRevision: file!.revision });
+    if (!result.ok) throw new Error(result.error);
+    revision = result.metadata!.revision;
+    const stored = (await store.loadDocument(fileId))!;
+    saved = new Map(normalizeOverlaySnapshot(stored.pageLayout?.overlay?.overlaySnapshot).shapes.map((shape) => [shape.id, shape]));
+    proposals = new LocalMcpEditProposalStore(userDataDir);
+    const server = createSigmaDocMcpServer();
+    const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    client = new Client({ name: "shape-xy", version: "0" });
+    await client.connect(clientTransport);
+    tools = (await client.listTools()).tools;
+  });
+
+  afterAll(async () => {
+    await client.close();
+    vi.unstubAllEnvs();
+    await fs.rm(userDataDir, { recursive: true, force: true });
+  });
+
+  const argumentDescription = (tool: string, name: string) =>
+    schemaOf(tools.find((item) => item.name === tool)!).properties?.[name]?.description ?? "";
+
+  /** ツールを承認待ちの提案として適用し、承認したときの教材を返す。 */
+  async function applied(name: string, args: Record<string, unknown>): Promise<SigmaDocument> {
+    const before = new Set((await proposals.listProposals({ status: "pending" })).map((item) => item.proposalId));
+    const result = await client.callTool({ name, arguments: { fileId, expectedRevision: revision, ...args } });
+    expect(result.structuredContent, JSON.stringify(result.content).slice(0, 400)).toMatchObject({ ok: true });
+    const created = (await proposals.listProposals({ status: "pending" })).filter((item) => !before.has(item.proposalId));
+    expect(created).toHaveLength(1);
+    return (await proposals.loadProposal(created[0]!.proposalId))!.nextDocument;
+  }
+  const shapeIn = (document: SigmaDocument, id: string) =>
+    normalizeOverlaySnapshot(document.pageLayout?.overlay?.overlaySnapshot).shapes.find((shape) => shape.id === id)!;
+
+  it("update_shape puts the point its description names at x/y, and moves the whole shape with it", async () => {
+    const description = argumentDescription("update_shape", "x");
+    for (const { says, shapeIds, point } of UPDATE_SHAPE_XY_POINTS) {
+      expect(description).toContain(says);
+      for (const id of shapeIds) {
+        const next = await applied("update_shape", { shapeId: id, ...to });
+        const before = saved.get(id)!;
+        const after = shapeIn(next, id);
+        expect(point(after), `${id}: ${says}`).toEqual(to);
+        // get_document_outline の overlayShapes が返す x/y と同じ点。
+        expect(collectOverlayShapeOutline(next).find((entry) => entry.id === id), id).toMatchObject(to);
+        // 形は変えずに平行移動する。
+        const moved = { x: to.x - point(before).x, y: to.y - point(before).y };
+        const [from, onto] = [getShapeBounds(before), getShapeBounds(after)];
+        expect(onto.x - from.x, id).toBeCloseTo(moved.x);
+        expect(onto.y - from.y, id).toBeCloseTo(moved.y);
+        expect([onto.w, onto.h], id).toEqual([from.w, from.h]);
+      }
+    }
+    // 左上へ向かう矢印では、外接枠の左上は x/y に来ない。始点が (200,300)、終点が (80,260) になる。
+    const arrow = shapeIn(await applied("update_shape", { shapeId: "xy_arrow", ...to }), "xy_arrow");
+    expect(arrowEnd(arrow)).toEqual({ x: 80, y: 260 });
+    expect(boundsTopLeft(arrow)).not.toEqual(to);
+  });
+
+  it("says that other lines and arrows need points/start/end to put their ends at a position", async () => {
+    const description = argumentDescription("update_shape", "x");
+    expect(description).toContain("SVGから変換した線や端点を手で動かした線・矢印では一致するとは限らない");
+    expect(description).toContain("端点の位置を決めるときはpoints/start/endを渡します");
+    // x/y は起点を動かすだけなので、先頭点・始点は x/y に来ない。
+    for (const id of ["xy_svg_line", "xy_dragged_arrow"]) {
+      const next = await applied("update_shape", { shapeId: id, ...to });
+      expect(collectOverlayShapeOutline(next).find((entry) => entry.id === id), id).toMatchObject(to);
+      expect(startOf(shapeIn(next, id)), id).not.toEqual(to);
+    }
+    // points/start/end は端点そのもののページ座標。
+    const points = [to, { x: 260, y: 340 }, { x: 220, y: 360 }];
+    const redrawn = shapeIn(await applied("update_shape", { shapeId: "xy_svg_line", points }), "xy_svg_line");
+    expect(linePoints(redrawn)).toEqual(points);
+    const restarted = shapeIn(await applied("update_shape", { shapeId: "xy_dragged_arrow", start: to }), "xy_dragged_arrow");
+    expect(startOf(restarted)).toEqual(to);
+    expect(arrowEnd(restarted)).toEqual(arrowEnd(saved.get("xy_dragged_arrow")!));
+  });
+
+  it("insert_shape puts the top-left corner of a box and the start of a line or an arrow at x/y", async () => {
+    expect(argumentDescription("insert_shape", "x")).toContain("四角形などの図形・text・calloutは左上、線・矢印は始点の位置");
+    for (const [kind, point] of [
+      ["rectangle", boundsTopLeft],
+      ["text", boundsTopLeft],
+      ["callout", calloutBodyTopLeft],
+      ["line", startOf],
+      ["arrow", startOf],
+    ] as const) {
+      const id = `xy_new_${kind}`;
+      const next = await applied("insert_shape", {
+        targetId: "p_1", id, kind, ...to, ...(kind === "text" || kind === "callout" ? { text: "注記" } : {}),
+      });
+      expect(point(shapeIn(next, id)), kind).toEqual(to);
     }
   });
 });
