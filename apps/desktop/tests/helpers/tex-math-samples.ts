@@ -1,8 +1,14 @@
 import { namedColors } from "@csstools/color-helpers";
 import { TEX_COMMAND_REFERENCES } from "@/lib/tex-command-reference";
-import { MATH_CHARACTERS } from "../../electron/tex-project-math";
+import { FONT_SWITCHES, MATH_CHARACTERS } from "../../electron/tex-project-math";
 
 const raw = String.raw;
+
+/** Kinds of characters in materials. Every font switch the export accepts is sampled with each. */
+export const CHARACTER_KINDS: Readonly<Record<string, string>> = {
+  capitals: "ABXZ", ascii: "ab19+x", greek: "ΓΔΩ", japanese: "合計を入力", units: "10㎝3㎡", symbols: "≦×α→°",
+  circled: "①⑳", fullwidth: "０９ＡＺ（）～",
+};
 
 /**
  * Formulas that use every entry of TEX_MATH_COMMANDS and MATH_CHARACTERS, every color name KaTeX draws,
@@ -63,6 +69,10 @@ export const TEX_MATH_SAMPLES: readonly string[] = [
   "△ABC∽△DEF,\\ x≒y,\\ ∠A=30°,\\ a·b,\\ f′(x),\\ A⊄B,\\ ☆,\\ ◎,\\ □",
   raw`\triangle ABC\backsim\triangle DEF,\ x\fallingdotseq y,\ a\cdotp b,\ \varpi`,
   ...chunks(Object.keys(MATH_CHARACTERS), 24).map(chunk => chunk.join(" ")),
+  // Reviewer findings: KaTeX draws both. LuaLaTeX's default sans and mono fonts had no Japanese.
+  raw`\textsf{合計}=10`,
+  raw`\text{値を \texttt{入力} する}`,
+  ...Object.keys(FONT_SWITCHES).flatMap(name => Object.values(CHARACTER_KINDS).map(chars => `\\${name}{${chars}}`)),
 ];
 
 function chunks<T>(values: readonly T[], size: number): T[][] {

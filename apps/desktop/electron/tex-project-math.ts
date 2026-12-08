@@ -47,8 +47,39 @@ export const TEX_MATH_COMMANDS: ReadonlySet<string> = new Set(`
   text textbf textit textrm textsf texttt textnormal
 `.trim().split(/\s+/));
 
-/** Arguments typeset in text mode: TeX math syntax there stops LuaLaTeX. */
-const TEXT_COMMANDS = new Set(["text", "textbf", "textit", "textrm", "textsf", "texttt", "textnormal", "kyoutsuuchoice"]);
+/** The text families main.tex sets up, each with its own bundled fallback fonts and so its own characters. */
+export type TexFontFamily = "text" | "sans" | "mono";
+/** Characters each family can typeset, from the cmaps of the fonts main.tex gives it. */
+export type TexCharacters = Readonly<Record<TexFontFamily, ReadonlySet<string>>>;
+// Text commands typeset their argument in text mode, where TeX math syntax stops LuaLaTeX. null keeps
+// the family around it.
+const TEXT_SWITCHES: Readonly<Record<string, TexFontFamily | null>> = {
+  text: null, textbf: null, textit: null, kyoutsuuchoice: null, textrm: "text", textnormal: "text",
+  textsf: "sans", texttt: "mono",
+};
+const TEXT_COMMANDS = new Set(Object.keys(TEXT_SWITCHES));
+/** Uppercase Greek, which LaTeX sets in the current math alphabet as it does letters and digits. */
+const UPPERCASE_GREEK = new Set(["Gamma", "Delta", "Theta", "Lambda", "Xi", "Pi", "Sigma", "Upsilon", "Phi", "Psi", "Omega"]);
+type MathAlphabet = { letters: RegExp; greek: boolean };
+/**
+ * The letters, digits and uppercase Greek each math alphabet's font draws. \mathcal and \mathbb have
+ * capitals only (LuaLaTeX drops or replaces the rest), and the text fonts fontspec gives \mathrm and
+ * the others have nothing where LaTeX puts uppercase Greek.
+ */
+const MATH_ALPHABETS: Readonly<Record<string, MathAlphabet>> = {
+  ...Object.fromEntries(["mathrm", "mathsf", "mathtt", "mathbf", "mathit", "mathfrak", "operatorname"]
+    .map(name => [name, { letters: /^[A-Za-z0-9]$/, greek: false }])),
+  mathnormal: { letters: /^[A-Za-z0-9]$/, greek: true }, boldsymbol: { letters: /^[A-Za-z0-9]$/, greek: true },
+  mathcal: { letters: /^[A-Z]$/, greek: false }, mathbb: { letters: /^[A-Z]$/, greek: false },
+};
+/**
+ * Every font switch the export accepts, with the family whose characters it may contain. Math alphabets
+ * set characters outside ASCII with `\text`, so in the run's text family.
+ * `tests/helpers/tex-math-samples.ts` typesets every switch with every kind of character.
+ */
+export const FONT_SWITCHES: Readonly<Record<string, TexFontFamily | null>> = {
+  ...TEXT_SWITCHES, ...Object.fromEntries(Object.keys(MATH_ALPHABETS).map(name => [name, "text"])),
+};
 const TEXT_SPACES = new Set(["quad", "qquad"]);
 // Columns per row LuaLaTeX allows: amsmath's matrices stop at MaxMatrixCols (10).
 const ENVIRONMENTS: Record<string, { columns: number; rules: boolean }> = {
@@ -150,7 +181,8 @@ function mathCharacter(char: string, characters: ReadonlySet<string>): string | 
 }
 
 type Token = { raw: string; begin?: string; end?: string; word?: string; symbol?: string; parameter?: string; space?: string };
-type Frame = { kind: "group" | "left" } | { kind: "rows"; env: string; columns: number; cells: number; rules: boolean; rowStart: boolean };
+type Frame = { kind: "group"; alphabet?: MathAlphabet } | { kind: "left" }
+  | { kind: "rows"; env: string; columns: number; cells: number; rules: boolean; rowStart: boolean };
 
 /** KaTeX's color syntax, as xcolor's HTML model. Alpha and names CSS does not know have no xcolor form. */
 export function texColor(spec: string): string | null {
@@ -165,7 +197,7 @@ export function texColor(spec: string): string | null {
  * Only shapes LuaLaTeX is known to typeset become runnable TeX; anything else returns null and keeps
  * the original appearance. The editor can display imported, unfinished, or web-only expressions.
  */
-function nativeMath(source: string, custom: ReadonlySet<string>, characters: ReadonlySet<string>, args = 0): string | null {
+function nativeMath(source: string, custom: ReadonlySet<string>, characters: TexCharacters, args = 0): string | null {
   const value = normalizePhysicsTex(source, custom);
   if (/\^\^|[\u0000-\u0008\u000b-\u001f\u007f]/u.test(value)) return null;
   const tokens: Token[] = Array.from(value.matchAll(TOKEN), ([raw, begin, end, word, symbol, parameter, space]) =>
@@ -196,7 +228,8 @@ function nativeMath(source: string, custom: ReadonlySet<string>, characters: Rea
     }
     return null;
   };
-  const textGroup = (): boolean => {
+  /** A text argument in `family`: TeX math syntax and characters that family lacks keep the original appearance. */
+  const textGroup = (family: TexFontFamily): boolean => {
     skipSpaces();
     if (tokens[index]?.raw !== "{") return false;
     let depth = 0;
@@ -208,7 +241,7 @@ function nativeMath(source: string, custom: ReadonlySet<string>, characters: Rea
         continue;
       }
       if (token.raw > "\u007f") {
-        const typeset = typesetCharacter(token.raw, characters);
+        const typeset = typesetCharacter(token.raw, characters[family]);
         if (typeset === null) return false;
         result += typeset;
         continue;
@@ -223,7 +256,7 @@ function nativeMath(source: string, custom: ReadonlySet<string>, characters: Rea
       } else if (token.word) {
         if (TEXT_COMMANDS.has(token.word) && token.word !== "kyoutsuuchoice") {
           index++;
-          if (!textGroup()) return false;
+          if (!textGroup(TEXT_SWITCHES[token.word] ?? family)) return false;
           index--;
         } else if (!TEXT_SPACES.has(token.word)) return false;
       } else if (token.symbol !== undefined) {
@@ -231,6 +264,12 @@ function nativeMath(source: string, custom: ReadonlySet<string>, characters: Rea
       } else if (token.begin || token.end || token.parameter || /^[\\$&#^_%]$/.test(token.raw)) return false;
     }
     return false;
+  };
+  /** Whether the innermost math alphabet's font draws a letter, digit or uppercase Greek letter. */
+  const drawn = (letter: string, alphabet = frames.findLast(frame => frame.kind === "group" && frame.alphabet)) => {
+    const font = alphabet?.kind === "group" ? alphabet.alphabet : undefined;
+    if (!font) return true;
+    return UPPERCASE_GREEK.has(letter) ? font.greek : !/^[A-Za-z0-9]$/.test(letter) || font.letters.test(letter);
   };
   const rowStart = (value: boolean) => {
     const frame = frames.at(-1);
@@ -273,10 +312,12 @@ function nativeMath(source: string, custom: ReadonlySet<string>, characters: Rea
     rowStart(false);
     if (token.word) {
       if (custom.has(token.word)) {
+        // What a document macro expands to cannot be checked against a math alphabet's font.
+        if (frames.some(frame => frame.kind === "group" && frame.alphabet)) return null;
         result += "\\SigmaUser" + token.word;
         continue;
       }
-      if (!TEX_MATH_COMMANDS.has(token.word)) return null;
+      if (!TEX_MATH_COMMANDS.has(token.word) || !drawn(token.word)) return null;
       if (token.word === "color" || token.word === "textcolor") {
         const color = literal();
         const hex = color === null ? null : texColor(color);
@@ -286,12 +327,25 @@ function nativeMath(source: string, custom: ReadonlySet<string>, characters: Rea
       }
       result += token.raw;
       if (TEXT_COMMANDS.has(token.word)) {
-        if (!textGroup()) return null;
+        if (!textGroup(TEXT_SWITCHES[token.word] ?? "text")) return null;
       } else if (token.word === "left") {
         frames.push({ kind: "left" });
       } else if (token.word === "right") {
         if (frame?.kind !== "left") return null;
         frames.pop();
+      } else if (Object.hasOwn(MATH_ALPHABETS, token.word)) {
+        if (token.word === "operatorname" && tokens[index]?.raw === "*") result += tokens[index++].raw;
+        skipSpaces();
+        const alphabet = { kind: "group" as const, alphabet: MATH_ALPHABETS[token.word] };
+        const next = tokens[index++];
+        if (next?.raw === "{") {
+          frames.push(alphabet);
+        } else if (!next || !(/^[A-Za-z0-9]$/.test(next.raw) || UPPERCASE_GREEK.has(next.word ?? "")) ||
+          !drawn(next.word ?? next.raw, alphabet)) {
+          // A single letter as the argument (\mathbb R) is checked here; anything else keeps the original.
+          return null;
+        }
+        result += next.raw;
       } else if (token.word === "substack") {
         skipSpaces();
         if (tokens[index]?.raw !== "{") return null;
@@ -339,18 +393,19 @@ function nativeMath(source: string, custom: ReadonlySet<string>, characters: Rea
     } else if ("%$#\\".includes(token.raw)) {
       return null;
     } else if (token.raw > "\u007f") {
-      const tex = mathCharacter(token.raw, characters);
-      if (tex === null) return null;
+      const tex = mathCharacter(token.raw, characters.text);
+      if (tex === null || !drawn(/^\\([a-zA-Z]+) $/.exec(tex)?.[1] ?? "")) return null;
       result += tex;
       continue;
     }
+    if (!drawn(token.raw)) return null;
     result += token.raw;
   }
   return frames.length ? null : result;
 }
 
-/** `characters` are the ones the bundled fonts have (`characters.json` next to them). */
-export function createNativeTexMath(preamble: string, characters: ReadonlySet<string>) {
+/** `characters` are the ones each family's fonts have (see `readTexCharacters`). */
+export function createNativeTexMath(preamble: string, characters: TexCharacters) {
   const definitions = Object.entries(parseTexPreamble(preamble).macros);
   const names = new Set(definitions.map(([name]) => name));
   // A definition that refers to a rejected definition must use the visual fallback as well.

@@ -7,7 +7,7 @@ import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import type { TexPageRun } from "./tex-page-runs";
 import { createTexProject, readTexCharacters } from "./tex-project";
-import { createNativeTexMath, typesetCharacter } from "./tex-project-math";
+import { createNativeTexMath, FONT_SWITCHES, type TexFontFamily, typesetCharacter } from "./tex-project-math";
 import { TEX_MATH_SAMPLES } from "../tests/helpers/tex-math-samples";
 import { prepareTexProjectFonts } from "../tests/helpers/tex-project-fonts";
 
@@ -15,8 +15,8 @@ import { prepareTexProjectFonts } from "../tests/helpers/tex-project-fonts";
 const compiler = process.env.SIGMA_STUDIO_TEST_LUALATEX;
 const RUNS_PER_PAGE = 24;
 const CHARACTERS_PER_RUN = 40;
-/** The bundled Gothic and Mincho faces, which carry the same fallback fonts. */
-const FAMILIES = ["M PLUS 1p", "Noto Serif JP"];
+/** The bundled Gothic and Mincho faces of a run, which carry the body text's fallback fonts. */
+const FACES = ["M PLUS 1p", "Noto Serif JP"];
 
 describe("formulas the TeX export writes as TeX", () => {
   it.skipIf(!compiler)("LuaLaTeX typesets every accepted sample and every listed character, without an error or a dropped character", async () => {
@@ -26,18 +26,36 @@ describe("formulas the TeX export writes as TeX", () => {
       const characters = await readTexCharacters(fonts);
       const math = createNativeTexMath("", characters);
       const accepted = TEX_MATH_SAMPLES.filter(sample => math.formula(sample) !== null);
-      // Every character the export may set as text, and every one it rewrites (㎝, ～), outside math.
-      const text = [...characters].filter(char => char > "\u007f");
-      for (let code = 0x80; code <= 0xffff; code++) {
-        const char = String.fromCodePoint(code);
-        if (!characters.has(char) && typesetCharacter(char, characters) !== null) text.push(char);
+      // Every character outside ASCII a family may contain, and every one the export rewrites for it (㎝, ～).
+      const typeset = (table: ReadonlySet<string>) => {
+        const chars = [...table].filter(char => char > "\u007f");
+        for (let code = 0x80; code <= 0xffff; code++) {
+          const char = String.fromCodePoint(code);
+          if (!table.has(char) && typesetCharacter(char, table) !== null) chars.push(char);
+        }
+        return chars;
+      };
+      const lines = (chars: string[]) => Array.from({ length: Math.ceil(chars.length / CHARACTERS_PER_RUN) }, (_, index) =>
+        chars.slice(index * CHARACTERS_PER_RUN, (index + 1) * CHARACTERS_PER_RUN).join(""));
+      const body = lines(typeset(characters.text));
+      // Each family's characters inside the first text switch that selects it (\textrm, \textsf, \texttt).
+      // Its font is the same in either face. KaTeX draws a few characters only in math (≠); the export
+      // keeps those out of text arguments.
+      const switches = new Map<TexFontFamily, string>();
+      for (const [name, family] of Object.entries(FONT_SWITCHES)) {
+        if (family && name.startsWith("text") && !switches.has(family)) switches.set(family, name);
       }
-      const lines = Array.from({ length: Math.ceil(text.length / CHARACTERS_PER_RUN) }, (_, index) =>
-        text.slice(index * CHARACTERS_PER_RUN, (index + 1) * CHARACTERS_PER_RUN).join(""));
-      const runs = FAMILIES.flatMap(family => [
-        ...accepted.map(source => ({ kind: "math" as const, source, family })),
-        ...lines.map(source => ({ kind: "text" as const, source, family })),
-      ]);
+      expect([...switches.keys()].sort()).toEqual(Object.keys(characters).sort());
+      const switched = [...switches].flatMap(([family, name]) =>
+        lines(typeset(characters[family]).filter(char => math.formula(`\\${name}{${char}}`) !== null)).map(chunk => `\\${name}{${chunk}}`));
+      for (const source of switched) expect(math.formula(source), source).not.toBeNull();
+      const runs = [
+        ...FACES.flatMap(family => [
+          ...accepted.map(source => ({ kind: "math" as const, source, family })),
+          ...body.map(source => ({ kind: "text" as const, source, family })),
+        ]),
+        ...switched.map(source => ({ kind: "math" as const, source, family: FACES[0] })),
+      ];
       const pages: TexPageRun[][] = [];
       for (let start = 0; start < runs.length; start += RUNS_PER_PAGE) {
         pages.push(runs.slice(start, start + RUNS_PER_PAGE).map((run, row) => ({
@@ -72,7 +90,8 @@ describe("formulas the TeX export writes as TeX", () => {
       const output = await PDFDocument.load(await readFile(path.join(project, "main.pdf")));
       expect(output.getPageCount()).toBe(pages.length);
       expect(accepted.length).toBeGreaterThan(TEX_MATH_SAMPLES.length * 0.9);
-      expect(text.length).toBeGreaterThan(10_000);
+      expect(body.length * CHARACTERS_PER_RUN).toBeGreaterThan(10_000);
+      expect(switched.length * CHARACTERS_PER_RUN).toBeGreaterThan(3 * 10_000);
     } finally {
       await rm(directory, { recursive: true, force: true });
       await rm(fonts, { recursive: true, force: true });

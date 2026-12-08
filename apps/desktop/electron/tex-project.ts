@@ -4,7 +4,7 @@ import path from "node:path";
 import JSZip from "jszip";
 import { applyMathTypesetStyle, resolveMathTypesetStyle } from "@/features/rendering/core/math-typeset-style";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
-import { createNativeTexMath, typesetCharacter } from "./tex-project-math";
+import { createNativeTexMath, type TexCharacters, type TexFontFamily, typesetCharacter } from "./tex-project-math";
 import type { PdfOutputSessionExpectation, renderTexOutputSession } from "./pdf-output-session";
 import type { TexPageRun } from "./tex-page-runs";
 
@@ -20,16 +20,38 @@ const weights = [{ weight: 400, name: "Regular" }, { weight: 500, name: "Medium"
 const special: Record<string, string> = { "\\": tex`\textbackslash{}`, "^": tex`\textasciicircum{}`,
   "~": tex`\textasciitilde{}`, " ": tex`\ ` };
 
+/**
+ * Bundled fonts LuaLaTeX tries, in order, for a character a family's own font lacks. The body text
+ * (the bundled faces and added fonts) takes symbols first, since its own font is Japanese. Latin Modern
+ * Sans and Mono, which `\textsf` and `\texttt` keep for Latin letters as KaTeX does, take the Gothic first.
+ */
+const fallbackFonts: Record<TexFontFamily, readonly string[]> = {
+  text: ["noto-sans-symbols-400.ttf", "stix-two-math-400.ttf", "noto-serif-jp-400.ttf"],
+  sans: ["m-plus-1p-400.ttf", "noto-sans-symbols-400.ttf", "stix-two-math-400.ttf", "noto-serif-jp-400.ttf"],
+  mono: ["m-plus-1p-400.ttf", "noto-sans-symbols-400.ttf", "stix-two-math-400.ttf", "noto-serif-jp-400.ttf"],
+};
+const fallbackLists = (Object.keys(fallbackFonts) as TexFontFamily[]).map(family =>
+  tex`\directlua{luaotfload.add_fallback("sigma${family}", {${fallbackFonts[family].map(file => `"[fonts/${file}]:mode=node"`).join(", ")}})}`);
+// Declared before \defaultfontfeatures, which gives every later font the body text's fallback.
+const latinModern = [
+  ["setsansfont", "sans", "lmsans10-regular", "lmsans10-bold", "lmsans10-oblique", "lmsans10-boldoblique"],
+  ["setmonofont", "mono", "lmmono10-regular", "lmmonolt10-bold", "lmmono10-italic", "lmmonolt10-boldoblique"],
+].map(([command, family, regular, bold, italic, boldItalic]) => tex`\IfFontExistsTF{${regular}.otf}{${"\\" + command}{${regular}.otf}[BoldFont=${bold}.otf,ItalicFont=${italic}.otf,BoldItalicFont=${boldItalic}.otf,RawFeature={fallback=sigma${family}}]}{}`);
+
 function textLiteral(value: string, characters: ReadonlySet<string>): string {
   return value.replace(/[^\u0000-\u007f]/gu, char => typesetCharacter(char, characters) ?? char)
     .replace(/[\r\n\t]/g, " ").replace(/[\\{}$&#_%^~ ]/g, char => special[char] ?? "\\" + char);
 }
 
-/** The characters the bundled fonts have, which the font build lists as code point ranges. */
-export async function readTexCharacters(fontDirectory: string): Promise<Set<string>> {
-  const ranges = JSON.parse(await readFile(path.join(fontDirectory, "characters.json"), "utf8")) as [number, number][];
-  return new Set(ranges.flatMap(([first, last]) =>
-    Array.from({ length: last - first + 1 }, (_, offset) => String.fromCodePoint(first + offset))));
+/**
+ * The characters each family can typeset: those of its fallback fonts, which LuaLaTeX uses whatever the
+ * family's own font is (an added font, or Latin Modern). The font build lists each font's code point ranges.
+ */
+export async function readTexCharacters(fontDirectory: string): Promise<TexCharacters> {
+  const fonts = JSON.parse(await readFile(path.join(fontDirectory, "characters.json"), "utf8")) as Record<string, [number, number][]>;
+  const family = (files: readonly string[]) => new Set(files.flatMap(file => fonts[file].flatMap(([first, last]) =>
+    Array.from({ length: last - first + 1 }, (_, offset) => String.fromCodePoint(first + offset)))));
+  return { text: family(fallbackFonts.text), sans: family(fallbackFonts.sans), mono: family(fallbackFonts.mono) };
 }
 
 function fontCommand(run: TexPageRun): string {
@@ -106,8 +128,10 @@ function mainSource(size: Pick<PdfOutputSessionExpectation, "pageWidthMm" | "pag
 \providecommand{\vv}[1]{\overrightarrow{#1}}
 \pagestyle{empty}
 \pdfvariable decimaldigits=5
-\directlua{luaotfload.add_fallback("sigma", {"[fonts/noto-sans-symbols-400.ttf]:mode=node", "[fonts/stix-two-math-400.ttf]:mode=node", "[fonts/noto-serif-jp-400.ttf]:mode=node"})}
-\defaultfontfeatures{RawFeature={fallback=sigma}}
+${fallbackLists.join("\n")}
+% \textsf and \texttt keep Latin Modern for Latin letters, as KaTeX does.
+${latinModern.join("\n")}
+\defaultfontfeatures{RawFeature={fallback=sigmatext}}
 \setmainfont{m-plus-1p-400.ttf}[Path=fonts/,BoldFont=m-plus-1p-700.ttf]
 ${fontDeclarations.join("\n")}
 \providecommand{\kyoutsuuchoice}[1]{\text{\textcircled{\scriptsize #1}}}
@@ -141,7 +165,7 @@ export async function createTexProject(
     const pageFile = `pages/page-${String(index + 1).padStart(3, "0")}.tex`;
     list.push("\\begingroup");
     const lines = runs.map((run, runIndex) => {
-      if (run.kind === "text") return renderRun(run, textLiteral(run.source, characters));
+      if (run.kind === "text") return renderRun(run, textLiteral(run.source, characters.text));
       const native = math.formula(run.source);
       if (native !== null) {
         return renderRun(run, tex`\(${applyMathTypesetStyle(native, resolveMathTypesetStyle())}\)`);

@@ -3,13 +3,14 @@ import { namedColors } from "@csstools/color-helpers";
 import katex from "katex";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readTexCharacters } from "./tex-project";
-import { MATH_CHARACTERS, createNativeTexMath as createMath, TEX_MATH_COMMANDS, texColor } from "./tex-project-math";
-import { TEX_MATH_SAMPLES } from "../tests/helpers/tex-math-samples";
+import { FONT_SWITCHES, MATH_CHARACTERS, createNativeTexMath as createMath, TEX_MATH_COMMANDS, texColor,
+  type TexCharacters } from "./tex-project-math";
+import { CHARACTER_KINDS, TEX_MATH_SAMPLES } from "../tests/helpers/tex-math-samples";
 import { prepareTexProjectFonts } from "../tests/helpers/tex-project-fonts";
 
 const raw = String.raw;
 let fonts: string;
-let characters: ReadonlySet<string>;
+let characters: TexCharacters;
 const createNativeTexMath = (preamble: string) => createMath(preamble, characters);
 
 beforeAll(async () => {
@@ -103,8 +104,8 @@ describe("executable math in an editable TeX project", () => {
 
   it("writes only characters the bundled fonts have, and spells out squared units they lack", () => {
     const math = createNativeTexMath("");
-    expect(characters.has("面") && characters.has("①") && characters.has("≦") && characters.has("\u3000")).toBe(true);
-    expect(characters.has("㎝") || characters.has("\u00a0") || characters.has("\u0301")).toBe(false);
+    expect(characters.text.has("面") && characters.text.has("①") && characters.text.has("≦") && characters.text.has("\u3000")).toBe(true);
+    expect(characters.text.has("㎝") || characters.text.has("\u00a0") || characters.text.has("\u0301")).toBe(false);
     // The reviewer's finding: LuaLaTeX dropped ㎝ from the text font and printed "10".
     expect(math.formula(raw`\text{10㎝}`)).toBe(raw`\text{10cm}`);
     expect(math.formula("10㎝+3㎡+9.8㎨+5㏀+1㍉+㍻")).toBe(raw`10{\text{cm}}+3{\text{m²}}+9.8{\text{m∕s²}}+5{\text{kΩ}}+1{\text{ミリ}}+{\text{平成}}`);
@@ -120,6 +121,56 @@ describe("executable math in an editable TeX project", () => {
     for (const value of ["\u00a0x", "가", raw`\text{가}`, raw`\text{\u00a0}`, "e\u0301", "\u{1F600}", raw`\text{\u{1F600}}`, "ℝ"]) {
       expect(math.formula(value), value).toBeNull();
     }
+  });
+
+  it("checks the characters of a text argument against the family its font switch selects", () => {
+    // The reviewer's finding: LuaLaTeX's default sans and mono fonts dropped 合計 and 入力.
+    // main.tex now gives Latin Modern Sans and Mono the bundled Gothic as their fallback.
+    const math = createNativeTexMath("");
+    expect(math.formula(raw`\textsf{合計}=10`)).toBe(raw`\textsf{合計}=10`);
+    expect(math.formula(raw`\text{値を \texttt{入力} する}`)).toBe(raw`\text{値を \texttt{入力} する}`);
+    // A family without a character keeps the original appearance, wherever the switch sits.
+    const ascii = new Set(Array.from({ length: 95 }, (_, offset) => String.fromCharCode(32 + offset)));
+    const latin = createMath("", { ...characters, sans: ascii, mono: ascii });
+    for (const value of [raw`\textsf{合計}=10`, raw`\text{値を \texttt{入力} する}`, raw`\textsf{\text{合}}`, raw`\textsf{\textbf{合}}`,
+      raw`\texttt{\textit{㎝}}`]) {
+      expect(latin.formula(value), value).toBeNull();
+    }
+    // \textrm and \textnormal return to the body text; math alphabets set Japanese with \text in the run's font.
+    for (const value of [raw`\textsf{Ab \textrm{合}}`, raw`\texttt{x\textnormal{計}}`, raw`\mathsf{合}`, raw`\mathtt{入力}`, raw`\textsf{Ab1+}`]) {
+      expect(latin.formula(value), value).not.toBeNull();
+    }
+  });
+
+  it("samples every font switch with every kind of character", () => {
+    const math = createNativeTexMath("");
+    // Commands that select a font, so a new one without an entry in FONT_SWITCHES fails here.
+    const notFonts = ["textcolor", "textstyle", "mathop", "mathrel", "mathord", "mathbin", "mathpunct", "mathinner", "mathopen", "mathclose", "mathring"];
+    const fonts = [...TEX_MATH_COMMANDS].filter(name =>
+      /^(?:text|math)|^(?:boldsymbol|operatorname|kyoutsuuchoice)$/.test(name) && !notFonts.includes(name));
+    expect(fonts.filter(name => !Object.hasOwn(FONT_SWITCHES, name))).toEqual([]);
+    expect(Object.keys(FONT_SWITCHES).filter(name => !TEX_MATH_COMMANDS.has(name))).toEqual([]);
+    // Math alphabets whose LaTeX font lacks letters KaTeX draws: \mathcal and \mathbb have capitals only,
+    // and the text fonts fontspec gives \mathrm and the others have no uppercase Greek where LaTeX looks.
+    const lacking: Record<string, string[]> = {
+      mathcal: ["ascii", "greek", "units"], mathbb: ["ascii", "greek", "units"],
+      ...Object.fromEntries(["mathrm", "mathsf", "mathtt", "mathbf", "mathit", "mathfrak", "operatorname"].map(name => [name, ["greek"]])),
+    };
+    for (const name of Object.keys(FONT_SWITCHES)) {
+      for (const [kind, chars] of Object.entries(CHARACTER_KINDS)) {
+        const sample = `\\${name}{${chars}}`;
+        expect(TEX_MATH_SAMPLES, sample).toContain(sample);
+        expect(math.formula(sample) === null, sample).toBe(lacking[name]?.includes(kind) ?? false);
+      }
+    }
+    for (const value of [raw`\mathbb R`, raw`\mathbb{R}^2`, raw`\mathcal{F}(x)`, raw`\boldsymbol{\Gamma}`, raw`\operatorname*{arg\,max}`]) {
+      expect(math.formula(value), value).not.toBeNull();
+    }
+    for (const value of [raw`\mathbb k`, raw`\mathbb{R_n}`, raw`\mathcal{\frac{a}{2}}`, raw`\mathrm Γ`, raw`\mathbf{\Gamma}`, raw`\mathbb{\pair{A}{B}}`]) {
+      expect(createNativeTexMath(raw`\newcommand{\pair}[2]{#1#2}`).formula(value), value).toBeNull();
+    }
+    expect(TEX_MATH_SAMPLES).toContain(raw`\textsf{合計}=10`);
+    expect(TEX_MATH_SAMPLES).toContain(raw`\text{値を \texttt{入力} する}`);
   });
 
   it("maps each symbol to a listed command KaTeX draws identically", () => {
