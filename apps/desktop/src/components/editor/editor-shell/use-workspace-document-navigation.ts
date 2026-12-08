@@ -11,6 +11,7 @@ import { useCallback } from "react";
 import { DOCUMENT_BLOCK_OPERATION_PORTS } from "./document-operation-ports";
 import { type DocumentTabOpenOptions } from "./document-tab-commands";
 import { tEditor } from "./editor-translations";
+import { statusAfterTabRecord } from "./tab-record-status";
 import type { SaveState } from "./types";
 
 import { usePersistentWorkspacePane } from "./persistent-workspace";
@@ -103,11 +104,11 @@ export function useWorkspaceDocumentNavigation({ openFileIds, workspaceReady, ge
       setOpenFileIds(nextOpenFileIds);
       setActiveFileId(fileId);
       options?.onOpened?.();
-      await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: fileId });
+      const recorded = await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: fileId });
       await refreshDocumentMetadatas();
       if (!isCurrent()) return;
       setSaveState("saved");
-      setStatusMessage(options?.status ?? tEditor("status.opened"));
+      setStatusMessage(statusAfterTabRecord(recorded, options?.status ?? tEditor("status.opened"), tEditor));
     } finally {
       if (isCurrent()) setLoadingFileId(null);
     }
