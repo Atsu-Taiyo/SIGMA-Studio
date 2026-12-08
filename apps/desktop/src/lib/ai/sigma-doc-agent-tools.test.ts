@@ -4582,7 +4582,8 @@ describe("ids of what the AI writes", () => {
       const pairCases = Object.keys(pairs).flatMap((kind) => (
         (["first", "second"] as const).flatMap((keep) => (["new", "first", "second"] as const).map((name) => ({ kind, keep, name })))
       ));
-      it.each(pairCases)("$kind: two with the same content, the write keeps the $keep, written with the id of $name — that one keeps its ids and comment", ({ kind, keep, name }) => {
+      // An id the AI wrote, on one item only, is trusted first (round 5); with none, the place decides.
+      it.each(pairCases)("$kind: two with the same content, the write keeps the $keep, written with the id of $name — the one it names, else the $keep, keeps its ids and comment", ({ kind, keep, name }) => {
         const pair = pairs[kind]!;
         const [lead, mid, tail] = pair.neighbours;
         const first = pair.named("first");
@@ -4601,8 +4602,8 @@ describe("ids of what the AI writes", () => {
         });
 
         expect(result.ok, result.message).toBe(true);
-        const kept = keep === "first" ? first : second;
-        const dropped = keep === "first" ? second : first;
+        const kept = (name === "new" ? keep : name) === "first" ? first : second;
+        const dropped = kept === first ? second : first;
         const items = pair.itemsOf(session.draftDocument);
         expect(items.map(idsIn)).toEqual([idsIn(kept)]);
         const ids = new Set(idsIn(session.draftDocument));
@@ -4694,6 +4695,132 @@ describe("ids of what the AI writes", () => {
           expect(idsBefore.has(id), id).toBe(false);
           expect(references).not.toContain(id);
         }
+        expect(session.draftDocument.comments).toEqual(document.comments);
+        expect(repeatedIds(session.draftDocument)).toEqual([]);
+      });
+
+      // Round 5 of the review: matching stays inside one area or container, an id the AI wrote on one
+      // item only decides, and what the written value points at follows what was written under that id.
+      type Lines = (readonly [id: string, text: string])[];
+      const paragraphsOf = (lines: Lines) => lines.map(([id, value]) => paragraphOf(id, [text(value)]));
+      const argsOf = (lines: Lines, change?: number, rename?: (index: number) => string) =>
+        lines.map(([id, value], index) => ({ type: "paragraph", id: rename?.(index) ?? id, text: index === change ? `${value}そして直した。` : value }));
+      const sameStartAreas: Record<"prompt" | "solution" | "hints", Lines> = {
+        prompt: [["q_same_p", "同じ文で始まる。"], ["q_same_px", "問い"]],
+        solution: [["q_same_s", "同じ文で始まる。"], ["q_same_sx", "答え"]],
+        hints: [["q_same_h", "同じ文で始まる。"]],
+      };
+      const onBlock = (id: string) => thread(`on_${id}`, { type: "block", blockId: id });
+
+      it.each([
+        { shape: "one paragraph each", rest: false, edited: 0 },
+        { shape: "a paragraph after it", rest: true, edited: 0 },
+        { shape: "a paragraph after it", rest: true, edited: 1 },
+      ])("reviewer: the prompt and the solution start with the same sentence ($shape), only the prompt's paragraph $edited changes — each area keeps its ids and comments", ({ rest, edited }) => {
+        const prompt = sameStartAreas.prompt.slice(0, rest ? 2 : 1);
+        const solution = sameStartAreas.solution.slice(0, rest ? 2 : 1);
+        const document = documentOf(
+          [{ type: "problem", id: "q_same", tags: [], lead: [], prompt: paragraphsOf(prompt), solution: paragraphsOf(solution), hints: [] }],
+          [onBlock("q_same_p"), onBlock("q_same_s")],
+        );
+        const session = createSigmaDocAgentSession({ document, selectedId: "q_same_p" });
+
+        const result = executeSigmaDocAgentDraftTool(session, "draft_update_problem_content", {
+          targetId: "q_same", prompt: argsOf(prompt, edited), solution: argsOf(solution),
+        });
+
+        expect(result.ok, result.message).toBe(true);
+        const problem = findBlock(session.draftDocument, "q_same") as ProblemNode;
+        expect(problem.prompt.map(({ id }) => id)).toEqual(prompt.map(([id]) => id));
+        expect(problem.solution.map(({ id }) => id)).toEqual(solution.map(([id]) => id));
+        expect(textOf(session.draftDocument, prompt[edited]![0])).toBe(`${prompt[edited]![1]}そして直した。`);
+        expect(session.draftDocument.comments).toEqual(document.comments);
+        expect(repeatedIds(session.draftDocument)).toEqual([]);
+      });
+
+      it.each((["prompt", "solution", "hints"] as const).flatMap((edited) => [true, false].map((named) => ({ edited, named }))))(
+        "areas: the same text in the prompt, the solution and a hint, the $edited changed, ids written: $named — no area takes another's id",
+        ({ edited, named }) => {
+          const original = sameStartAreas;
+          const document = documentOf(
+            [{ type: "problem", id: "q_same", tags: [], lead: [], prompt: paragraphsOf(original.prompt), solution: paragraphsOf(original.solution), hints: paragraphsOf(original.hints) }],
+            [onBlock("q_same_p"), onBlock("q_same_s"), onBlock("q_same_h")],
+          );
+          const session = createSigmaDocAgentSession({ document, selectedId: "q_same" });
+          const idsBefore = new Set(idsIn(document));
+          const areaArgs = (area: "prompt" | "solution" | "hints") =>
+            argsOf(original[area], area === edited ? 0 : undefined, named ? undefined : (index) => `new_${area}_${index}`);
+
+          const result = executeSigmaDocAgentDraftTool(session, "draft_update_problem_content", {
+            targetId: "q_same", prompt: areaArgs("prompt"), solution: areaArgs("solution"), hints: areaArgs("hints"),
+          });
+
+          expect(result.ok, result.message).toBe(true);
+          const problem = findBlock(session.draftDocument, "q_same") as ProblemNode;
+          for (const area of ["prompt", "solution", "hints"] as const) {
+            original[area].forEach(([originalId], index) => {
+              const id = problem[area][index]!.id;
+              if (area === edited && index === 0 && !named) expect(idsBefore.has(id), `${area}[${index}] ${id}`).toBe(false);
+              else expect(id, `${area}[${index}]`).toBe(originalId);
+            });
+          }
+          expect(session.draftDocument.comments).toEqual(document.comments);
+          expect(repeatedIds(session.draftDocument)).toEqual([]);
+        },
+      );
+
+      it("reviewer: the paragraph that starts the right column turned into a heading starts it still, under its new id", () => {
+        const left = paragraphOf("cols_left", [text("左の文")]);
+        const tail = paragraphOf("cols_tail", [text("右の続き")]);
+        const document = documentOf(
+          [columns("cols", [left, paragraphOf("cols_right", [text("右の文")]), tail], ["cols_left", "cols_right"])],
+          [onBlock("cols_right")],
+        );
+        const session = createSigmaDocAgentSession({ document, selectedId: "cols" });
+
+        const result = executeSigmaDocAgentDraftTool(session, "draft_replace_block", {
+          targetId: "cols",
+          block: columns("cols", [left, headingOf("cols_right", "右の文"), tail], ["cols_left", "cols_right"]),
+        });
+
+        expect(result.ok, result.message).toBe(true);
+        const section = findBlock(session.draftDocument, "cols") as LayoutSectionNode;
+        const heading = section.children[1]!;
+        expect(heading).toMatchObject({ type: "heading", id: expect.stringMatching(/^ai_heading_/) });
+        expect(section.layout.columnStartIds).toEqual(["cols_left", heading.id]);
+        expect(getLayoutSectionColumns(section).map((column) => column.map(({ id }) => id))).toEqual([["cols_left"], [heading.id, "cols_tail"]]);
+        // A comment points at the paragraph, which is gone; it does not move to the heading.
+        expect(session.draftDocument.comments).toEqual(document.comments);
+        expect(idsIn(session.draftDocument)).not.toContain("cols_right");
+      });
+
+      const startCases = (["kept", "edited", "turned into a heading"] as const).flatMap((change) => [true, false].map((named) => ({ change, named })));
+      it.each(startCases)("a reference in the same write: the column start $change, written with its own id: $named — the start follows what was written", ({ change, named }) => {
+        const left = paragraphOf("cols_left", [text("左の文")]);
+        const tail = paragraphOf("cols_tail", [text("右の続き")]);
+        const document = documentOf(
+          [columns("cols", [left, paragraphOf("cols_right", [text("右の文")]), tail], ["cols_left", "cols_right"])],
+          [onBlock("cols_right")],
+        );
+        const session = createSigmaDocAgentSession({ document, selectedId: "cols" });
+        const id = named ? "cols_right" : "cols_new_start";
+        const start = change === "turned into a heading"
+          ? headingOf(id, "右の文")
+          : paragraphOf(id, [text(change === "edited" ? "右の文を直した" : "右の文")]);
+
+        const result = executeSigmaDocAgentDraftTool(session, "draft_replace_block", {
+          targetId: "cols",
+          block: columns("cols", [left, start, tail], ["cols_left", id]),
+        });
+
+        expect(result.ok, result.message).toBe(true);
+        const section = findBlock(session.draftDocument, "cols") as LayoutSectionNode;
+        const written = section.children[1]!;
+        // It keeps the paragraph's id when it is that paragraph: named, or the same text without a name.
+        const keeps = change !== "turned into a heading" && (named || change === "kept");
+        expect(written.id === "cols_right", written.id).toBe(keeps);
+        expect(section.layout.columnStartIds).toEqual(["cols_left", written.id]);
+        expect(getLayoutSectionColumns(section).map((column) => column.map(({ id: childId }) => childId))).toEqual([["cols_left"], [written.id, "cols_tail"]]);
         expect(session.draftDocument.comments).toEqual(document.comments);
         expect(repeatedIds(session.draftDocument)).toEqual([]);
       });

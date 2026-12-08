@@ -3584,27 +3584,33 @@ function assertNewBlockIds(session: SigmaDocAgentSession, ids: string[], targetI
  *    is named. That includes what the call leaves as it was in the block it changes: the text around
  *    a replaced range and the problem areas the call does not name.
  * 2. In a rewrite, the ids of `replaced` (only what the write takes out) go back to items of the
- *    written value in one matching, one item for one id. Every pair of an original and a written item
- *    of the same type is a candidate when the written item names the original's id or holds the same
- *    content (a formula's TeX, the text a block holds), so a formula given as text, which has no id,
- *    is one too. Pairs are scored, and the best pair left is decided first:
- *    a. same content before changed content;
- *    b. then the one standing at the original's place: the most of the text that stood just before
- *       and just after the original still next to it (formulas read as `$TeX$`). The other items that
- *       could take the same id are left out of the written text, and the other originals the item
- *       could be are left out of the old one, so a copy right next to the original is not credited
- *       with the original's neighbours, and two identical items side by side tie. Offsets are not
- *       used, since a copy written ahead of the original moves it and can take its old offset;
- *    c. then the first in reading order.
+ *    written value, one item for one id, within one scope at a time: the items directly in one area
+ *    (a problem's prompt, solution, …) or one container (a box's blocks, a paragraph's children, …).
+ *    A written item's container is the one that kept the original container's id, so containers are
+ *    decided before what they hold, and nothing takes an id across areas or containers. In a scope:
+ *    a. Only an item of the original's type is a candidate.
+ *    b. An item that is the only one there to name the original's id keeps it: an id the AI wrote is
+ *       trusted first.
+ *    c. An id two or more items name, and the items that name no id there, are matched by score among
+ *       the pairs where the item names the id or holds the same content (a formula's TeX, the text a
+ *       block holds), so a formula given as text, which has no id, can take one back. Same content
+ *       first; then the one standing at the original's place: the most of the text that stood just
+ *       before and just after the original still next to it (formulas read as `$TeX$`), leaving out of
+ *       the written text the other items that could take the same id, and out of the old one the other
+ *       originals the item could be, so a copy right next to the original is not credited with the
+ *       original's neighbours and two identical items side by side tie (offsets are not used, since a
+ *       copy written ahead of the original moves it); then the first in reading order. The best pair
+ *       left is decided first.
  * 3. Everything else gets a new id. An id the AI wrote for it is never used, so a copy, or an item
  *    of another type, never takes the id of what it copied, and an item the write keeps never loses
  *    its own (step 1). No write is refused for the ids it names.
  *
- * What points at an id (`ID_REFERENCE_FIELDS`) follows the same matching. An original's id stays with
- * the item that kept it, under the same id, so comments and figures that point at it need no change;
- * an original nobody kept leaves them pointing at nothing, never at a copy. Inside the written value
- * (a layout section's `columnStartIds`), an original's id is left as it is, and any other id the AI
- * wrote follows the first item written with it to that item's new id (`followIdReferences`).
+ * What points at an id (`ID_REFERENCE_FIELDS`) is read two ways. In the rest of the document (comments,
+ * figures' anchors) it points at an original: the item that kept the id carries the same id, so it
+ * needs no change, and an original nobody kept leaves it pointing at nothing, never at a copy. In the
+ * written value itself (a layout section's `columnStartIds`) it points at what the AI wrote under that
+ * id: the id itself when an item kept it, otherwise the new id of the first item written with it, such
+ * as a paragraph the write turned into a heading (`followIdReferences`).
  *
  * Callers pass only the parts a write changes; the parts it keeps never pass through here.
  */
@@ -3686,37 +3692,46 @@ const NEW_ID_PREFIXES: Record<string, string> = {
   section: "ai_section",
 };
 
-/** An item with an id in a value read as text (formulas as `$TeX$`): where it sits and the text it holds. */
+/**
+ * An item with an id in a value read as text (formulas as `$TeX$`): where it sits, the text it holds,
+ * and the scope it is in: the nearest item with an id around it (`parent`) and the keys from there
+ * (`area`), so a problem's prompt and solution, or a box's title and blocks, are apart.
+ */
 interface PlacedItem {
   item: IdentifiedValue;
   start: number;
   end: number;
   content: string;
+  parent: PlacedItem | undefined;
+  area: string;
 }
 
-/** Every item with an id in `value`, in reading order, and the text `value` holds. */
+/** Every item with an id in `value`, in reading order (containers before what they hold), and its text. */
 function placeIdentifiedItems(value: unknown): { items: PlacedItem[]; text: string } {
   const items: PlacedItem[] = [];
   let length = 0;
-  const read = (node: unknown): string => {
-    if (Array.isArray(node)) return node.map(read).join("");
+  const read = (node: unknown, parent: PlacedItem | undefined, area: string): string => {
+    // A list's position is not part of the area; a list of lists (such as rows) is.
+    if (Array.isArray(node)) return node.map((child, index) => read(child, parent, Array.isArray(child) ? `${area}/${index}` : area)).join("");
     if (!isRecord(node)) return "";
     const placed = typeof node.id === "string"
-      ? { item: node as IdentifiedValue, start: length, end: length, content: "" }
+      ? { item: node as IdentifiedValue, start: length, end: length, content: "", parent, area }
       : undefined;
     if (placed) items.push(placed);
     let text = node.type === "text" && typeof node.text === "string"
       ? node.text
       : node.type === "mathInline" && typeof node.tex === "string" ? `$${node.tex}$` : "";
     length += text.length;
-    for (const child of Object.values(node)) text += read(child);
+    for (const [key, child] of Object.entries(node)) {
+      text += placed ? read(child, placed, key) : read(child, parent, `${area}/${key}`);
+    }
     if (placed) {
       placed.end = length;
       placed.content = text;
     }
     return text;
   };
-  return { items, text: read(value) };
+  return { items, text: read(value, undefined, "") };
 }
 
 /** How many characters `a` and `b` share at their start, or at their end with `fromEnd`. */
@@ -3748,46 +3763,77 @@ function nameWrittenItems<T>(written: T, replaced: unknown, mint: (prefix: strin
     if (!originals.has(placed.item.id)) originals.set(placed.item.id, placed);
   }
 
-  // Step 2: every candidate pair, scored, then decided best first.
-  const candidates = new Map<PlacedItem, PlacedItem[]>();
-  const couldBe = new Map<PlacedItem, PlacedItem[]>();
-  for (const original of originals.values()) {
-    for (const placed of after.items) {
-      if (placed.item.type !== original.item.type) continue;
-      if (placed.content !== original.content && placed.item.id !== original.item.id) continue;
-      candidates.set(original, [...(candidates.get(original) ?? []), placed]);
-      couldBe.set(placed, [...(couldBe.get(placed) ?? []), original]);
-    }
-  }
-  const order = new Map(after.items.map((placed, index) => [placed, index]));
-  const pairs: { original: PlacedItem; placed: PlacedItem; sameContent: boolean; surroundings: number }[] = [];
-  for (const [original, written] of candidates) {
-    for (const placed of written) {
-      const copies = written.filter((other) => other !== placed);
-      const others = couldBe.get(placed)!.filter((other) => other !== original);
-      const surroundings = sharedRunLength(textBeside(after.text, placed.start, copies, false), textBeside(before.text, original.start, others, false), true)
-        + sharedRunLength(textBeside(after.text, placed.end, copies, true), textBeside(before.text, original.end, others, true), false);
-      pairs.push({ original, placed, sameContent: placed.content === original.content, surroundings });
-    }
-  }
-  pairs.sort((a, b) => (
-    Number(b.sameContent) - Number(a.sameContent)
-    || b.surroundings - a.surroundings
-    || order.get(a.placed)! - order.get(b.placed)!
-    || a.original.start - b.original.start
-  ));
+  // Step 2, one scope at a time. A written item's scope is known once its container is named.
   const names = new Map<IdentifiedValue, string>();
   const kept = new Set<string>();
-  for (const { original, placed } of pairs) {
-    if (kept.has(original.item.id) || names.has(placed.item)) continue;
+  const keep = (original: PlacedItem, placed: PlacedItem) => {
     kept.add(original.item.id);
     names.set(placed.item, original.item.id);
+  };
+  const order = new Map(after.items.map((placed, index) => [placed, index]));
+  const scopeOf = (placed: PlacedItem, parentId: string | undefined) => `${parentId ?? ""}\u0000${placed.area}`;
+  const originalsIn = new Map<string, PlacedItem[]>();
+  for (const original of originals.values()) {
+    const scope = scopeOf(original, original.parent?.item.id);
+    originalsIn.set(scope, [...(originalsIn.get(scope) ?? []), original]);
   }
-  // Step 3.
-  const newIds = new Map<string, string>();
+  const decided = new Set<PlacedItem>();
+  for (const first of after.items) {
+    if (decided.has(first)) continue;
+    const scopeOfWritten = (placed: PlacedItem) => scopeOf(placed, placed.parent && names.get(placed.parent.item));
+    const scope = scopeOfWritten(first);
+    const written = after.items.filter((placed) => (
+      !decided.has(placed) && (!placed.parent || names.has(placed.parent.item)) && scopeOfWritten(placed) === scope
+    ));
+    written.forEach((placed) => decided.add(placed));
+    const there = originalsIn.get(scope) ?? [];
+    const sameType = (original: PlacedItem, placed: PlacedItem) => placed.item.type === original.item.type;
+    // b. The only item of the type to name an id keeps it.
+    const open: PlacedItem[] = [];
+    for (const original of there) {
+      const naming = written.filter((placed) => sameType(original, placed) && placed.item.id === original.item.id);
+      if (naming.length === 1) keep(original, naming[0]!);
+      else open.push(original);
+    }
+    // c. The rest by score.
+    const candidates = new Map<PlacedItem, PlacedItem[]>();
+    const couldBe = new Map<PlacedItem, PlacedItem[]>();
+    for (const original of open) {
+      for (const placed of written) {
+        if (names.has(placed.item) || !sameType(original, placed)) continue;
+        if (placed.content !== original.content && placed.item.id !== original.item.id) continue;
+        candidates.set(original, [...(candidates.get(original) ?? []), placed]);
+        couldBe.set(placed, [...(couldBe.get(placed) ?? []), original]);
+      }
+    }
+    const pairs: { original: PlacedItem; placed: PlacedItem; sameContent: boolean; surroundings: number }[] = [];
+    for (const [original, choices] of candidates) {
+      for (const placed of choices) {
+        const copies = choices.filter((other) => other !== placed);
+        const others = couldBe.get(placed)!.filter((other) => other !== original);
+        const surroundings = sharedRunLength(textBeside(after.text, placed.start, copies, false), textBeside(before.text, original.start, others, false), true)
+          + sharedRunLength(textBeside(after.text, placed.end, copies, true), textBeside(before.text, original.end, others, true), false);
+        pairs.push({ original, placed, sameContent: placed.content === original.content, surroundings });
+      }
+    }
+    pairs.sort((a, b) => (
+      Number(b.sameContent) - Number(a.sameContent)
+      || b.surroundings - a.surroundings
+      || order.get(a.placed)! - order.get(b.placed)!
+      || a.original.start - b.original.start
+    ));
+    for (const { original, placed } of pairs) {
+      if (!kept.has(original.item.id) && !names.has(placed.item)) keep(original, placed);
+    }
+    // Step 3 for this scope, so what these items hold finds its scope.
+    for (const { item } of written) {
+      if (!names.has(item)) names.set(item, mint(NEW_ID_PREFIXES[String(item.type)] ?? "ai_node"));
+    }
+  }
+  // What the written value points at: what was written under that id, under its final id.
+  const writtenAs = new Map<string, string>();
   for (const { item } of after.items) {
-    if (!names.has(item)) names.set(item, mint(NEW_ID_PREFIXES[String(item.type)] ?? "ai_node"));
-    if (!originals.has(item.id) && !newIds.has(item.id)) newIds.set(item.id, names.get(item)!);
+    if (!writtenAs.has(item.id)) writtenAs.set(item.id, names.get(item)!);
   }
 
   const rename = (node: unknown): unknown => {
@@ -3798,7 +3844,7 @@ function nameWrittenItems<T>(written: T, replaced: unknown, mint: (prefix: strin
     if (id !== undefined) next.id = id;
     return next;
   };
-  return followIdReferences(rename(written), (id) => (originals.has(id) ? id : newIds.get(id) ?? id)) as T;
+  return followIdReferences(rename(written), (id) => (kept.has(id) ? id : writtenAs.get(id) ?? id)) as T;
 }
 
 /**
@@ -3826,7 +3872,7 @@ function rewriteProblemAreas(
 ): ProblemNode {
   const named = PROBLEM_AREA_ORDER.filter((area) => areas[area] !== undefined);
   const written = Object.fromEntries(named.map((area) => [area, areas[area]]));
-  return { ...problem, ...ids.rewrite(written, named.map((area) => problem[area])) };
+  return { ...problem, ...ids.rewrite(written, Object.fromEntries(named.map((area) => [area, problem[area]]))) };
 }
 
 function createTableSpecFromToolArgs(args: z.infer<typeof DraftInsertTableArgsSchema>, baseTable?: SigmaTableSpec): SigmaTableSpec {
