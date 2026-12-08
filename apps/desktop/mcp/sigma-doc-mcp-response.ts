@@ -63,7 +63,8 @@ export function jsonResultWithContent(payload: JsonObject, extraContent: CallToo
   return { payload, extraContent };
 }
 
-type ToolErrorCode = NonNullable<z.infer<typeof ToolOutputEnvelopeSchema>["error"]>["code"];
+type ToolError = NonNullable<z.infer<typeof ToolOutputEnvelopeSchema>["error"]>;
+type ToolErrorCode = ToolError["code"];
 
 function classifyToolError(message: string): { code: ToolErrorCode; retryable: boolean; nextAction: string } {
   if (message.includes("revisionが一致しません") || message.includes("対象教材のrevisionが変わって")) {
@@ -103,7 +104,7 @@ function classifyToolError(message: string): { code: ToolErrorCode; retryable: b
   if (message.includes("検証") || message.includes("SigmaDoc形式")) {
     return { code: "DOCUMENT_INVALID", retryable: true, nextAction: "error.detailsのvalidation issueを修正して再試行してください。" };
   }
-  if (message.includes("権限") || message.toLowerCase().includes("permission denied") || message.includes("許可されていません")) {
+  if (/^(EPERM|EACCES):/u.test(message) || message.includes("権限") || message.toLowerCase().includes("permission denied") || message.includes("許可されていません")) {
     return { code: "PERMISSION_DENIED", retryable: false, nextAction: "権限設定を確認し、必要な許可をユーザーへ依頼してください。" };
   }
   if (message.includes("入力値が不正") || message.includes("必須") || message.includes("必要です") || message.includes("指定してください")) {
@@ -116,16 +117,17 @@ function classifyToolError(message: string): { code: ToolErrorCode; retryable: b
 }
 
 function errorResult(message: string, details?: unknown): CallToolResult {
-  const classification = classifyToolError(message);
+  return toolFailure({ ...classifyToolError(message), message, details });
+}
+
+/**
+ * `code`: a tool's own classification, or, from the Sigma CLI, the code the sharing server refused a
+ * request with (`cli/server-failure.ts`), which an agent acts on as it is.
+ */
+export function toolFailure({ code, message, retryable, nextAction, details }: Omit<ToolError, "code"> & { code: string }): CallToolResult {
   return jsonResult({
     ok: false,
-    error: {
-      code: classification.code,
-      message,
-      retryable: classification.retryable,
-      nextAction: classification.nextAction,
-      ...(details === undefined ? {} : { details }),
-    },
+    error: { code, message, retryable, nextAction, ...(details === undefined ? {} : { details }) },
   }, [], true);
 }
 

@@ -1,5 +1,6 @@
 import { useId } from "react";
 import type { CSSProperties, ReactElement } from "react";
+import { Terminal } from "lucide-react";
 
 import { SIGMA_MARK_PATH } from "./SigmaMark";
 
@@ -105,8 +106,7 @@ export function GeminiMark({ size = 16, className }: ProviderMarkProps) {
   );
 }
 
-// claude/chatgpt/antigravity のいずれかを識別する AI プロバイダ (McpEditProposalProvider /
-// AiProvider いずれの union とも値集合が一致する) からロゴ要素を描く共通ヘルパー。
+// AIプロバイダからロゴ要素を描く共通ヘルパー。外部AIの提案にはターミナルの印を使う。
 // chatgpt はロゴ上 OpenAI 扱い。コンポーネント参照ではなく要素を直接返す
 // (レンダー中にコンポーネントを都度生成すると react-hooks/static-components に抵触するため)。
 /** 内蔵AI (SIGMA AI) の印。アプリアイコンと同じ Σ を、タイル無しの単色で描く。 */
@@ -119,10 +119,12 @@ export function SigmaAiMark({ size = 16, className }: ProviderMarkProps): ReactE
 }
 
 export function renderProviderMark(
-  provider: "claude" | "chatgpt" | "antigravity" | "sigma",
+  provider: "claude" | "chatgpt" | "antigravity" | "sigma" | "external",
   props?: ProviderMarkProps,
 ): ReactElement {
   switch (provider) {
+    case "external":
+      return <Terminal {...props} aria-hidden="true" />;
     case "sigma":
       return <SigmaAiMark {...props} />;
     case "claude":
