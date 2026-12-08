@@ -217,6 +217,7 @@ export const ai = {
     pendingProposal: "This spot is waiting on an AI proposal that can’t be combined with your edits. Apply or discard it to edit.",
     resultOnly: "The hidden original can’t be edited while only the result is shown. Switch to Show changes to edit it.",
     documentWrite: "Applying the AI's edit.",
+    documentWriteInputRefused: "The AI's edit is being applied, so your input wasn't kept. Enter it again once it's done.",
     shape: "This shape is locked for an AI edit. Stop the AI while it runs, or apply or discard the proposal once it arrives.",
     editing: "An AI edit is in progress.",
     stopAndEdit: "Stop the AI and edit",

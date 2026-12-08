@@ -54,6 +54,49 @@ it("follows local forward/reverse selections through peer edits, queued composit
     expect(session.getSelection()).toEqual({ anchor: point(3), head: point(3) });
   } finally { peer.destroy(); }
 });
+
+it("keeps what a peer types at either edge of a selection across paragraphs outside it, in both directions", () => {
+  const document = createBlankDocument();
+  document.content = [
+    { type: "paragraph", id: "p1", children: [{ type: "text", text: "abcde" }] },
+    { type: "paragraph", id: "p2", children: [{ type: "text", text: "fghij" }] },
+  ];
+  const peer = new SharedDocument();
+  peer.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+  const session = new RendererDocumentSession(
+    { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(peer.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
+    { update: vi.fn(async () => {}), presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+  );
+  sessions.push(session);
+  const first = richText(peer.getRichFragment("p1", "children")!);
+  const second = richText(peer.getRichFragment("p2", "children")!);
+  const receive = (edit: () => void) => {
+    const vector = peer.vector();
+    peer.doc.transact(edit);
+    session.receive({ type: "update", fileId: "file", epoch: 1, update: toBase64(peer.difference(vector)), identity: { actorId: "peer", operationId: "edit", kind: "manual" } });
+  };
+  const p1 = (offset: number) => ({ blockId: "p1", offset });
+  const p2 = (offset: number) => ({ blockId: "p2", offset });
+  try {
+    // "ab|cde" … "fgh|ij": the peer types X at the start and Y at the end. Neither joins the selection.
+    session.setSelection({ anchor: p1(2), head: p2(3) });
+    receive(() => { first.insert(2, "X"); second.insert(3, "Y"); });
+    expect(session.getSelection()).toEqual({ anchor: p1(3), head: p2(3) });
+    expect(first.toString()).toBe("abXcde");
+    expect(second.toString()).toBe("fghYij");
+
+    // The same selection made backwards (from the end up to the start).
+    session.setSelection({ anchor: p2(3), head: p1(3) });
+    receive(() => { first.insert(3, "X"); second.insert(3, "Y"); });
+    expect(session.getSelection()).toEqual({ anchor: p2(3), head: p1(4) });
+
+    // A selection that starts at the very end of a paragraph: text the peer adds there stays before it.
+    const end = first.length;
+    session.setSelection({ anchor: p1(end), head: p2(2) });
+    receive(() => first.insert(end, "Z"));
+    expect(session.getSelection()).toEqual({ anchor: p1(end + 1), head: p2(2) });
+  } finally { peer.destroy(); }
+});
 function addImage(document: ReturnType<typeof createBlankDocument>) {
   document.pageLayout!.overlay = {
     overlaySnapshot: {
@@ -399,6 +442,49 @@ it("selectively reverts a named AI transaction while retaining newer local and p
   expect(update).toHaveBeenCalled();
   shared.destroy();
 });
+it("tells approval listeners which proposals it applied once the approved change is in the document", () => {
+  const document = createBlankDocument();
+  document.content = [{ id: "p1", type: "paragraph", children: [{ type: "text", text: "本文" }] }];
+  const shared = new SharedDocument();
+  shared.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+  const session = new RendererDocumentSession({ binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(shared.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} }, { update: vi.fn(async () => {}), presence: vi.fn(async () => {}) } as unknown as CollaborationBridge);
+  sessions.push(session);
+  const seen: string[] = [];
+  session.subscribe(() => seen.push(`document:${JSON.stringify(session.project().content[0])}`));
+  const stop = session.subscribeApprovals((proposalIds) => seen.push(`approved:${proposalIds.join(",")}:${JSON.stringify(session.project().content[0])}`));
+  const edit = (text: string) => {
+    const before = shared.project();
+    const after = structuredClone(before);
+    (after.content as ObjectValue[])[0].children = [{ type: "text", text }];
+    const vector = shared.vector();
+    shared.change(before, after);
+    return toBase64(shared.difference(vector));
+  };
+
+  // A peer's edit and an approval made in another window (no private approval ids) are not this user's approval.
+  session.receive({ type: "update", fileId: "file", epoch: 1, update: edit("相手"), identity: { actorId: "peer", operationId: "peer-edit", kind: "manual" } });
+  session.receive({ type: "update", fileId: "file", epoch: 1, update: edit("別の窓"), identity: { actorId: "self", operationId: "other-window", kind: "ai" } });
+  expect(seen.filter((entry) => entry.startsWith("approved:"))).toEqual([]);
+
+  const approval = edit("AIの編集");
+  seen.length = 0;
+  session.receive({ type: "update", fileId: "file", epoch: 1, update: approval, identity: { actorId: "self", operationId: "approval", kind: "ai" }, approvalIds: ["a", "b"] });
+  // The document listeners run first, so the editor already shows the approved change.
+  expect(seen).toHaveLength(2);
+  expect(seen[0]).toMatch(/^document:.*AIの編集/);
+  expect(seen[1]).toMatch(/^approved:a,b:.*AIの編集/);
+
+  // The echo of an approval that is already in the document still tells the listeners (the document is unchanged).
+  seen.length = 0;
+  session.receive({ type: "update", fileId: "file", epoch: 1, update: approval, identity: { actorId: "self", operationId: "approval", kind: "ai" }, approvalIds: ["a", "b"] });
+  expect(seen).toEqual([expect.stringMatching(/^approved:a,b:/)]);
+
+  stop();
+  seen.length = 0;
+  session.receive({ type: "update", fileId: "file", epoch: 1, update: edit("二回目"), identity: { actorId: "self", operationId: "approval-2", kind: "ai" }, approvalIds: ["c"] });
+  expect(seen.filter((entry) => entry.startsWith("approved:"))).toEqual([]);
+  shared.destroy();
+});
 it("keeps per-client roster identity separate from actor identity and publishes only while active", async () => {
   const document = createBlankDocument();
   const shared = new SharedDocument();
@@ -534,4 +620,48 @@ it("keeps the sync detail main sends with each status, and editing continues whi
   expect(session.writable).toBe(true);
   session.receive({ type: "status", fileId: "file", status: "saved", role: "editor", detail: { pendingOperations: 0, pendingAssets: 0 } });
   expect(session.syncDetail).toEqual({ pendingOperations: 0, pendingAssets: 0 });
+});
+
+it("sends the repair of a shape lost with its container, and undo keeps it (MISS.md R34)", async () => {
+  const document = createBlankDocument();
+  document.content = [{ type: "paragraph", id: "p1", children: [{ type: "text", text: "本文" }] }];
+  const origin = new SharedDocument();
+  origin.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+  // Two devices add the first shape of the blank page at once; one shape is no longer shown.
+  const devices = [new SharedDocument(origin.snapshot()), new SharedDocument(origin.snapshot())];
+  devices.forEach((device, index) => {
+    const before = device.project();
+    const after = structuredClone(before) as ObjectValue & { pageLayout: ObjectValue };
+    after.pageLayout.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [{
+      id: `shape_${index}`, type: "geo", x: 10 + index * 200, y: 20, rotation: 0,
+      props: { w: 100, h: 60, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" },
+    }] } };
+    device.change(before, after);
+  });
+  devices.forEach((device) => origin.applyUpdate(device.snapshot()));
+  const server = new SharedDocument(origin.snapshot());
+  const shapeIds = (value: { pageLayout?: { overlay?: { overlaySnapshot?: { shapes: { id: string }[] } } } }) =>
+    (value.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).map((shape) => shape.id).sort();
+  const update = vi.fn(async (_fileId: string, payload: string) => { void payload; });
+  const session = new RendererDocumentSession(
+    { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(origin.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
+    { update, presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+  );
+  sessions.push(session);
+  try {
+    expect(shapeIds(session.project())).toHaveLength(1);
+    const before = session.project();
+    const edited = session.change(before, { ...before, content: [{ type: "paragraph", id: "p1", children: [{ type: "text", text: "本文を直す" }] }] });
+    expect(shapeIds(edited)).toEqual(["shape_0", "shape_1"]);
+    await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    for (const [, payload] of update.mock.calls) server.applyUpdate(Uint8Array.from(Buffer.from(payload, "base64")));
+    expect(shapeIds(server.project() as never)).toEqual(["shape_0", "shape_1"]);
+    const undone = session.restore("undo")!;
+    expect(JSON.stringify(undone.content)).toContain("本文\"");
+    expect(shapeIds(undone)).toEqual(["shape_0", "shape_1"]);
+  } finally {
+    origin.destroy();
+    server.destroy();
+    devices.forEach((device) => device.destroy());
+  }
 });

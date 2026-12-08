@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { ProblemNode, SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const root = path.resolve(__dirname, "../..");
 const seed: ProblemNode = {
@@ -45,7 +46,7 @@ for (const mode of ["menu", "slash", "nested-slash", "first-in-box"] as const) {
         await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
         return file.fileId;
       }, source);
-      await page.reload();
+      await openMaterial(page, fileId);
       const load = () => page.evaluate(id => window.desktopAPI!.storage.loadDocument(id), fileId);
       const problems = (document: SigmaDocument): ProblemNode[] => document.content.flatMap(b => b.type === "boxBlock" ? b.blocks.filter(b => b.type === "problem") : b.type === "problem" ? [b] : []);
       const before = problems((await load())!);

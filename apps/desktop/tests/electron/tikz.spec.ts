@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 test("TikZ paste, click editing, environment settings and saved reload use the real desktop bridge", async ({}, testInfo) => {
   const root = path.resolve(__dirname, "../..");
@@ -16,7 +17,8 @@ test("TikZ paste, click editing, environment settings and saved reload use the r
     const page = await app.firstWindow();
     await (await app.browserWindow(page)).evaluate((win) => win.setContentSize(1400, 1000));
     await page.waitForFunction(() => Boolean(window.desktopAPI?.tikz));
-    await expect(page.locator(".app-shell")).toBeVisible();
+    // The split-pane frame is an app shell too (74c5491a); the editor's own shell comes first.
+    await expect(page.locator(".app-shell").first()).toBeVisible();
     await expect(page.locator(".startup-splash")).toBeHidden();
     await expect(page.locator(".workspace-tab-group")).toHaveCount(1);
     const doc: SigmaDocument = { version: "2.0", docId: "tikz-test", metadata: { title: "TikZ確認" },
@@ -30,7 +32,7 @@ test("TikZ paste, click editing, environment settings and saved reload use the r
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, doc);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden();
     await expect(page.getByRole("textbox", { name: "教材タイトル" })).toHaveValue("TikZ確認");
 

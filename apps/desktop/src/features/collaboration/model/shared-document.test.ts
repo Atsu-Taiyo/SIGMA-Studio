@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { SharedDocument } from "./shared-document";
+import { REPAIR_ORIGIN, SharedDocument } from "./shared-document";
 import {
   decodeSyncMessage,
   syncStepOne,
@@ -450,5 +450,247 @@ describe("shared document CRDT", () => {
     expect(decodeSyncMessage(syncUpdate(response.bytes)).bytes).toEqual(
       response.bytes,
     );
+  });
+});
+
+/**
+ * A page with no shapes has no `pageLayout.overlay` yet. Two replicas that add the first shape at
+ * once each create it; one map is kept, and the shapes listed in the other were no longer shown,
+ * although their content and placement stayed in the document (MISS.md R34).
+ */
+describe("lists whose container two replicas created at once", () => {
+  function blankPage(): ObjectValue {
+    return { ...initial(), pageLayout: {} };
+  }
+  function addShape(doc: SharedDocument, id: string, x: number) {
+    edit(doc, (value) => {
+      const layout = value.pageLayout as ObjectValue;
+      layout.overlay ??= { overlaySnapshot: { shapes: [], assets: {} } };
+      shapes(value).push({ id, type: "geo", x, y: 0, rotation: 0, props: { color: "black", w: 50, h: 50 } });
+    });
+  }
+  const shapeIds = (doc: SharedDocument) => shapes(doc.project()).map((shape) => shape.id).sort();
+  /** Both replicas add a shape to the blank page before seeing the other's. */
+  function lostShape() {
+    const a = new SharedDocument();
+    a.initialize(blankPage(), { sharedDocumentId: "shared-1", epoch: 1 });
+    const b = new SharedDocument(a.snapshot());
+    addShape(a, "from_a", 10);
+    addShape(b, "from_b", 200);
+    merge(a, b);
+    // The loss this repairs: one replica's shape is not shown.
+    expect(shapeIds(a)).toHaveLength(1);
+    return [a, b] as const;
+  }
+
+  it("shows the lost shape again from the next write, on both replicas", () => {
+    const [a, b] = lostShape();
+    edit(a, (value) => setText(value, "次の編集"));
+    expect(shapeIds(a)).toEqual(["from_a", "from_b"]);
+    expect(shapes(a.project()).find((shape) => shape.id === "from_b")).toMatchObject({ x: 200 });
+    merge(a, b);
+    expect(shapeIds(b)).toEqual(["from_a", "from_b"]);
+  });
+
+  it("shows each shape once when both replicas repair at the same time, and the server takes both", () => {
+    const [a, b] = lostShape();
+    const server = new SharedDocument(a.snapshot());
+    const vector = server.vector();
+    edit(a, (value) => setText(value, "Aの編集"));
+    edit(b, (value) => setText(value, "Bの編集", 1));
+    for (const update of [a.difference(vector), b.difference(vector)]) {
+      server.prepareUpdate(update, () => {}).destroy();
+      server.applyUpdate(update);
+    }
+    expect(shapeIds(server)).toEqual(["from_a", "from_b"]);
+    merge(a, b);
+    expect(shapeIds(a)).toEqual(["from_a", "from_b"]);
+    expect(a.project()).toEqual(server.project());
+  });
+
+  it("repairs once: later writes and repeated merges change nothing more", () => {
+    const [a, b] = lostShape();
+    let repairs = 0;
+    a.doc.on("update", (_update: Uint8Array, origin: unknown) => { if (origin === REPAIR_ORIGIN) repairs += 1; });
+    edit(a, (value) => setText(value, "1回目"));
+    edit(a, (value) => setText(value, "2回目"));
+    merge(a, b);
+    edit(a, (value) => setText(value, "3回目"));
+    expect(repairs).toBe(1);
+    expect(shapeIds(a)).toEqual(["from_a", "from_b"]);
+  });
+
+  it("keeps the repair when the write that made it is undone", () => {
+    const [a] = lostShape();
+    const history = a.createUndoManager();
+    edit(a, (value) => setText(value, "戻す編集"));
+    history.undo();
+    expect(paragraph(a.project()).children).toEqual([{ type: "text", text: "日本語の問題" }]);
+    expect(shapeIds(a)).toEqual(["from_a", "from_b"]);
+  });
+
+  it("brings back shapes a saved material already lost, on its next edit after opening", () => {
+    const [a] = lostShape();
+    const reopened = new SharedDocument(a.snapshot());
+    expect(shapeIds(reopened)).toHaveLength(1);
+    edit(reopened, (value) => setText(value, "開いて編集"));
+    expect(shapeIds(reopened)).toEqual(["from_a", "from_b"]);
+  });
+
+  /**
+   * As `lostShape`, with each replica's undo history: an edit of its own paragraph, then its first
+   * shape, each a step of its own.
+   */
+  function lostShapeWithHistory() {
+    const a = new SharedDocument();
+    a.initialize(blankPage(), { sharedDocumentId: "shared-1", epoch: 1 });
+    const b = new SharedDocument(a.snapshot());
+    const history = new Map([a, b].map((doc) => [doc, doc.createUndoManager()] as const));
+    edit(a, (value) => setText(value, "Aの本文", 0));
+    edit(b, (value) => setText(value, "Bの本文", 1));
+    history.forEach((manager) => manager.stopCapturing());
+    addShape(a, "from_a", 10);
+    addShape(b, "from_b", 200);
+    history.forEach((manager) => manager.stopCapturing());
+    merge(a, b);
+    const [shown] = shapeIds(a);
+    // `winner` made the figure layer that was kept; `loser`'s shape lost its place.
+    const [winner, loser] = shown === "from_a" ? [a, b] : [b, a];
+    return {
+      winner, loser, kept: shown, lost: shown === "from_a" ? "from_b" : "from_a",
+      /** The shape this replica inserted, and its own paragraph with the edit before it. */
+      own: (doc: SharedDocument) => (doc === a ? "from_a" : "from_b"),
+      body: (doc: SharedDocument) => (doc === a ? { index: 0, text: "Aの本文" } : { index: 1, text: "Bの本文" }),
+      undo: (doc: SharedDocument) => history.get(doc)!.undo(),
+      redo: (doc: SharedDocument) => history.get(doc)!.redo(),
+    };
+  }
+  /** Sends what `from` has that `to` lacks through the server's check, as the server would. */
+  function send(from: SharedDocument, to: SharedDocument) {
+    const update = from.difference(to.vector());
+    to.prepareUpdate(update, () => {}).destroy();
+    to.applyUpdate(update);
+  }
+
+  it("keeps the other's shape when the replica whose figure layer was kept undoes its own first shape", () => {
+    const { winner, loser, kept, lost, undo } = lostShapeWithHistory();
+    edit(loser, (value) => setText(value, "置き直す編集"));
+    merge(winner, loser);
+    expect(shapeIds(winner)).toEqual(["from_a", "from_b"]);
+    undo(winner);
+    expect(shapeIds(winner)).toEqual([lost]);
+    send(winner, loser);
+    expect(shapeIds(loser)).toEqual([lost]);
+    // The next edit leaves it where it is.
+    edit(loser, (value) => setText(value, "次の編集"));
+    merge(winner, loser);
+    expect(shapeIds(winner)).toEqual([lost]);
+    expect(shapeIds(winner)).not.toContain(kept);
+  });
+
+  it("puts the other's shape back before undoing, when nothing has repaired it yet", () => {
+    const { winner, loser, lost, undo } = lostShapeWithHistory();
+    undo(winner);
+    expect(shapeIds(winner)).toEqual([lost]);
+    send(winner, loser);
+    expect(shapeIds(loser)).toEqual([lost]);
+  });
+
+  it("redoes the undone shape into the same figure layer", () => {
+    const { winner, loser, undo, redo } = lostShapeWithHistory();
+    edit(loser, (value) => setText(value, "置き直す編集"));
+    merge(winner, loser);
+    undo(winner);
+    redo(winner);
+    expect(shapeIds(winner)).toEqual(["from_a", "from_b"]);
+    send(winner, loser);
+    expect(shapeIds(loser)).toEqual(["from_a", "from_b"]);
+  });
+
+  it("still removes the figure layer an undone first shape made when nothing else is in it", () => {
+    const doc = new SharedDocument();
+    doc.initialize(blankPage(), { sharedDocumentId: "shared-1", epoch: 1 });
+    const before = doc.project();
+    const history = doc.createUndoManager();
+    addShape(doc, "only", 10);
+    history.undo();
+    expect(doc.project()).toEqual(before);
+    // An ordinary undo marks nothing deleted: the same shape can come back as it was. The record
+    // that this client repairs (MISS.md R34) is not part of the undone step.
+    expect(doc.doc.getMap("deleted").toJSON()).toEqual({});
+    expect(doc.doc.getMap("repairingClients").toJSON()).toEqual({ [String(doc.doc.clientID)]: 1 });
+    history.redo();
+    expect(shapeIds(doc)).toEqual(["only"]);
+  });
+
+  const UNDO_CASES = (["winner", "loser"] as const).flatMap((side) =>
+    (["before any repair", "after the other replica's edit repaired", "after its own edit repaired"] as const)
+      .map((when) => [side, when] as const));
+
+  it.each(UNDO_CASES)("undo and redo on the %s's side, %s, take back only its first shape and keep its edit before it", (side, when) => {
+    const setup = lostShapeWithHistory();
+    const self = side === "winner" ? setup.winner : setup.loser;
+    const other = self === setup.winner ? setup.loser : setup.winner;
+    const both = ["from_a", "from_b"];
+    const ownBody = () => paragraph(self.project(), setup.body(self).index).children;
+    const editBefore = [{ type: "text", text: setup.body(self).text }];
+    if (when === "after the other replica's edit repaired") {
+      edit(other, (value) => setText(value, "相手の次の編集", setup.body(other).index));
+      send(other, self);
+      expect(shapeIds(self)).toEqual(both);
+    } else if (when === "after its own edit repaired") {
+      edit(self, (value) => setText(value, "自分の次の編集", setup.body(self).index));
+      send(self, other);
+      expect(shapeIds(self)).toEqual(both);
+      // The first undo takes back that edit, not the repair that came with it.
+      setup.undo(self);
+      expect(ownBody()).toEqual(editBefore);
+      expect(shapeIds(self)).toEqual(both);
+      send(self, other);
+    }
+    for (let round = 0; round < 2; round++) {
+      setup.undo(self);
+      expect(shapeIds(self)).toEqual([setup.own(other)]);
+      expect(ownBody()).toEqual(editBefore);
+      send(self, other);
+      expect(other.project()).toEqual(self.project());
+      setup.redo(self);
+      expect(shapeIds(self)).toEqual(both);
+      expect(ownBody()).toEqual(editBefore);
+      send(self, other);
+      expect(other.project()).toEqual(self.project());
+    }
+    // The other replica's next edit leaves both shapes as they are.
+    edit(other, (value) => setText(value, "その後の編集", setup.body(other).index));
+    send(other, self);
+    expect(shapeIds(self)).toEqual(both);
+    expect(self.project()).toEqual(other.project());
+  });
+
+  it.each(["undo first", "repair first"])("shows nothing missing when the other replica lists a shape again while its maker undoes it (server takes the %s)", (order) => {
+    const { winner, loser, kept, body, undo } = lostShapeWithHistory();
+    const server = new SharedDocument(winner.snapshot());
+    const vector = server.vector();
+    undo(loser);
+    edit(winner, (value) => setText(value, "同時の編集", body(winner).index));
+    const updates = [loser.difference(vector), winner.difference(vector)];
+    if (order === "repair first") updates.reverse();
+    for (const update of updates) {
+      server.prepareUpdate(update, () => {}).destroy();
+      server.applyUpdate(update);
+    }
+    expect(shapeIds(server)).toEqual([kept]);
+    merge(winner, loser);
+    expect(winner.project()).toEqual(server.project());
+    expect(paragraph(winner.project(), body(loser).index).children).toEqual([{ type: "text", text: body(loser).text }]);
+  });
+
+  it("does not bring back a shape that was deleted", () => {
+    const [a] = lostShape();
+    const [shown] = shapeIds(a);
+    edit(a, (value) => { shapes(value).splice(0, 1); });
+    edit(a, (value) => setText(value, "消した後の編集"));
+    expect(shapeIds(a)).not.toContain(shown);
+    expect(shapeIds(a)).toHaveLength(1);
   });
 });

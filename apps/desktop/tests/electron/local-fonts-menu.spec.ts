@@ -106,7 +106,12 @@ test("font command choices settle after font loading and preserve the saved comm
       });
       await page.screenshot({ path: testInfo.outputPath(`font-command-${height}.png`) });
       expect(new Set(samples.map(sample => JSON.stringify(sample))).size, JSON.stringify(samples.slice(0, 12))).toBe(1);
-      await trigger.press("Escape");
+      // While the list is open, focus lives in it and Radix hides the trigger and its dialog from
+      // the accessibility tree, so the role-based trigger cannot receive the key (see e2e/ui-select.ts).
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+      await expect(dialog).toBeVisible();
     }
     await trigger.click();
     const picked = page.getByRole("listbox").getByRole("option", { name: "M PLUS 1p", exact: true }).first();

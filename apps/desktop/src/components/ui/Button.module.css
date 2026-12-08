@@ -69,6 +69,17 @@
   color: var(--danger);
 }
 
+.button[data-tone="danger-solid"] {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--background);
+}
+
+.button[data-tone="danger-solid"]:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--danger) 82%, black);
+  background: color-mix(in srgb, var(--danger) 82%, black);
+}
+
 .button[data-size="sm"] {
   min-height: 30px;
   padding: var(--space-xs) var(--space-sm);

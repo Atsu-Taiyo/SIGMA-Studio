@@ -59,8 +59,8 @@ it("does not return previews after permission failure or an account switch", asy
 
 it("keeps offline local previews and unuploaded local images without bypassing access denial", async () => {
   const f = await fixture();
-  const internal = f.sessions as unknown as { registry: { files: Record<string, unknown> }; sessions: Map<string, unknown> };
-  internal.registry.files.file = { actorId: "actor", sharedDocumentId: "shared" };
+  const internal = f.sessions as unknown as { registry: unknown; sessions: Map<string, unknown> };
+  internal.registry = { version: 1, files: { file: { actorId: "actor", sharedDocumentId: "shared" } } };
   internal.sessions.set("file", { status: "saved", journal: { binding: { epoch: 1 }, outbox: () => [] } });
   vi.spyOn(f.sessions, "project").mockReturnValue(f.document);
   const asset = vi.spyOn(f.sessions, "asset").mockResolvedValue("data:image/png;base64,iVBORw0KGgo=");
@@ -86,8 +86,8 @@ it("combines fresh remote content with pending local edits instead of returning 
     (remoteAfter.metadata as ObjectValue).title = "new remote title";
     remote.change(remoteBefore, remoteAfter);
     f.request.mockResolvedValue({ state: toBase64(remote.snapshot()), epoch: 1 });
-    const internal = f.sessions as unknown as { registry: { files: Record<string, unknown> }; sessions: Map<string, unknown> };
-    internal.registry.files.file = { actorId: "actor", sharedDocumentId: "shared" };
+    const internal = f.sessions as unknown as { registry: unknown; sessions: Map<string, unknown> };
+    internal.registry = { version: 1, files: { file: { actorId: "actor", sharedDocumentId: "shared" } } };
     internal.sessions.set("file", { status: "saved", journal: { binding: { epoch: 1 }, outbox: () => [{ update: toBase64(local.difference(vector)) }] } });
     vi.spyOn(f.sessions, "asset").mockResolvedValue("data:image/png;base64,iVBORw0KGgo=");
     const preview = await f.sessions.previewCatalogDocument("file", "shared");

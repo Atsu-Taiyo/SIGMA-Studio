@@ -1,7 +1,8 @@
 "use client";
 
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { useId, useState } from "react";
+import { Collapsible } from "radix-ui";
+import { useState } from "react";
 import type { HTMLAttributes, ReactNode } from "react";
 
 import { useT } from "@/lib/i18n/react";
@@ -17,7 +18,7 @@ export interface DisclosureProps extends Omit<HTMLAttributes<HTMLDivElement>, "c
 }
 
 /**
- * 補助設定を必要な時だけ開示する共通コントロール。
+ * 補助設定を必要な時だけ開示する共通コントロール (Radix Collapsible)。
  * 主要操作は隠さず、詳細値だけをレイアウトシフトの小さい領域へ収める。
  */
 export function Disclosure({
@@ -33,26 +34,22 @@ export function Disclosure({
   const [open, setOpen] = useState(defaultOpen);
   // 既定値を引数のデフォルトに書けないのは、hook を呼べる場所がここしか無いため。
   const resolvedSummary = summary ?? t("actions.details");
-  const contentId = useId();
 
   return (
-    <div {...props} className={[styles.root, className].filter(Boolean).join(" ")} data-open={open}>
-      <button
-        type="button"
-        className={styles.toggle}
-        aria-expanded={open}
-        aria-controls={contentId}
-        aria-label={label}
-        onClick={() => setOpen((current) => !current)}
-      >
+    <Collapsible.Root
+      {...props}
+      open={open}
+      onOpenChange={setOpen}
+      className={[styles.root, className].filter(Boolean).join(" ")}
+      data-open={open}
+    >
+      <Collapsible.Trigger type="button" className={styles.toggle} aria-label={label}>
         {open ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
         <span>{resolvedSummary}</span>
-      </button>
-      {open ? (
-        <div className={[styles.content, contentClassName].filter(Boolean).join(" ")} id={contentId}>
-          {children}
-        </div>
-      ) : null}
-    </div>
+      </Collapsible.Trigger>
+      <Collapsible.Content className={[styles.content, contentClassName].filter(Boolean).join(" ")}>
+        {children}
+      </Collapsible.Content>
+    </Collapsible.Root>
   );
 }

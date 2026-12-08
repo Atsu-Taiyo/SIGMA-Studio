@@ -7,6 +7,7 @@ import { grabShapeFromBody } from "../e2e/body-overlay-entry";
 import { sampleDocument } from "@/lib/sample-document";
 import { createGraph2DSpecPreset } from "@/lib/graph2d";
 import type { OverlayShape, OverlayTextShape, SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 // Generated content only: never put the user's imported教材 or embedded fonts in this fixture.
 function largeOverlayDocument(): SigmaDocument {
@@ -84,7 +85,7 @@ test("large overlay text input preserves graphs, per-letter undo and saved/reloa
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, largeOverlayDocument());
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden();
     let editor = await editText(page, "text_0");
     const initial = await editor.innerText();

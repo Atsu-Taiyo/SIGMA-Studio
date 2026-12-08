@@ -25,10 +25,18 @@ const TRANSFORM_FIELDS = ["x", "y", "rotation"] as const;
 const DIMENSION_FIELDS = ["w", "h", "r", "rx", "ry"];
 type Entry = { id: string; token: string };
 type Placement = Entry & { list: string };
+type StackItem = Y.UndoManager["undoStack"][number];
+/** One undo or redo: the stack it pops from, and what its filter has worked out so far. */
+interface UndoPass {
+  steps: StackItem[];
+  others: Map<Y.AbstractType<unknown>, boolean>;
+}
 type Stored = Value | Y.Map<Stored> | Y.Array<Stored> | Y.XmlFragment;
 export const INITIALIZE_ORIGIN = Symbol("collaboration.initialize");
 export const REMOTE_ORIGIN = Symbol("collaboration.remote");
 export const LOCAL_ORIGIN = Symbol("collaboration.local");
+/** `repairLostEntries`: sent like a local write, but not part of any undo step. */
+export const REPAIR_ORIGIN = Symbol("collaboration.repair");
 
 /** One CRDT history. JSON is only an adapter projection, never a second editable store. */
 export class SharedDocument {
@@ -39,7 +47,20 @@ export class SharedDocument {
   private readonly deleted: Y.Map<boolean>;
   private readonly header: Y.Map<Value>;
   private readonly commentPositions: Y.Map<{ start: string; end: string }>;
+  /**
+   * The Yjs clients of versions that repair lost entries, whose undo also takes out a repaired
+   * entry (MISS.md R34). Only an entity whose item one of them wrote is listed again: an older
+   * version's undo deletes an entity it inserted wherever it is listed, and a repaired entry would
+   * be left naming nothing, a document neither device nor the server can read. A client is
+   * recorded only when it lists an entity in a container it made where another writer may make one
+   * at once (the only way to lose entries; `listsInOwnContainerSince`), so the record grows with such
+   * containers, not with each opening of the document (a client id lasts one opening). Outside the
+   * undo scope; older versions do not read it.
+   */
+  private readonly repairingClients: Y.Map<number>;
   private projectingPlacements?: Map<string, Placement>;
+  /** Only merging others' updates can lose a list entry; check again after one arrives. */
+  private repairPending = true;
 
   constructor(state?: Uint8Array) {
     this.doc = new Y.Doc({ gc: true });
@@ -49,6 +70,10 @@ export class SharedDocument {
     this.deleted = this.doc.getMap("deleted");
     this.header = this.doc.getMap("header");
     this.commentPositions = this.doc.getMap("commentPositions");
+    this.repairingClients = this.doc.getMap("repairingClients");
+    this.doc.on("update", (_update: Uint8Array, origin: unknown) => {
+      if (origin !== LOCAL_ORIGIN && origin !== REPAIR_ORIGIN) this.repairPending = true;
+    });
     if (state) Y.applyUpdate(this.doc, state, INITIALIZE_ORIGIN);
   }
 
@@ -125,12 +150,14 @@ export class SharedDocument {
     origin: unknown = LOCAL_ORIGIN,
   ): void {
     assertJsonValue(written);
+    this.repairIfPending();
     const oldIds = collectIds(before);
     const after = separateInsertedIds(before, written, (id) => this.deleted.get(id) === true, oldIds);
     assertUniqueIds(after);
     if (after.docId !== before.docId || after.version !== before.version)
       throw new Error("DOCUMENT_IDENTITY_CHANGED");
     const nextIds = collectIds(after);
+    const clock = Y.getState(this.doc.store, this.doc.clientID);
     this.doc.transact(() => {
       for (const id of oldIds.keys())
         if (!nextIds.has(id)) this.deleted.set(id, true);
@@ -138,7 +165,123 @@ export class SharedDocument {
       recordCommentPositions(this.commentPositions, before, after, (id) =>
         this.getRichFragment(id, "children"),
       );
+      if (this.listsInOwnContainerSince(clock)) this.registerRepairing();
     }, origin);
+  }
+
+  /** Records this client in `repairingClients`, once per client id. */
+  private registerRepairing(): void {
+    const key = String(this.doc.clientID);
+    if (!this.repairingClients.has(key)) this.repairingClients.set(key, 1);
+  }
+
+  /**
+   * Whether this client's items from `clock` on list an entity in a container this client made under
+   * a key of a map it did not make (the figure layer of a first shape). Another writer may make its
+   * own under the same key at once, and only one of the two stays: the entries in the other lose
+   * their place (MISS.md R34). A container made inside a new entity cannot be taken that way, and
+   * one that lists no entity (a shape's anchor) loses nothing that can be put back.
+   */
+  private listsInOwnContainerSince(clock: number): boolean {
+    const client = this.doc.clientID;
+    if (this.repairingClients.has(String(client))) return false;
+    const structs = this.doc.store.clients.get(client) ?? [];
+    let low = 0;
+    let high = structs.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (structs[middle].id.clock + structs[middle].length <= clock) low = middle + 1;
+      else high = middle;
+    }
+    const checked = new Set<object>();
+    for (const struct of structs.slice(low)) {
+      if (
+        !(struct instanceof Y.Item) || struct.deleted || !(struct.parent instanceof Y.Array) ||
+        checked.has(struct.parent) || !(struct.content instanceof Y.ContentAny) ||
+        !struct.content.getContent().some((value) => isObject(value) && typeof value.id === "string" && typeof value.token === "string")
+      )
+        continue;
+      checked.add(struct.parent);
+      for (let type = struct.parent as Y.AbstractType<unknown>; type._item && type._item.parent !== this.entities; ) {
+        const item: Y.Item = type._item;
+        const parent = item.parent as Y.AbstractType<unknown>;
+        if (item.parentSub !== null && item.id.client === client && parent._item?.id.client !== client) return true;
+        type = parent;
+      }
+    }
+    return false;
+  }
+
+  /** Repairs lost entries once after another writer's update, the only kind that can lose them. */
+  private repairIfPending(skip?: ReadonlySet<string>): void {
+    if (!this.repairPending) return;
+    this.repairPending = false;
+    this.repairLostEntries(skip);
+  }
+
+  /**
+   * Shows again the entities whose list entry was lost with its container (MISS.md R34).
+   *
+   * Two replicas that create the same missing map at once (the first shape on a blank page creates
+   * `pageLayout.overlay`) keep one of the two maps; the entries listed in the other are gone, while
+   * those entities and their placements stay. Each such entity gets a new entry at the end of the
+   * list its placement names, and its placement moves to that entry. A placement whose entry is in
+   * its list is left alone, so a loss is repaired once. Replicas that repair the same loss at once
+   * each add an entry; the placement they converge on shows exactly one of them, as for concurrent
+   * moves, so no entity is shown twice (also by a server that does not repair). Only entities a
+   * repairing client wrote are listed again (`repairingClients`); an older version's stay lost, as
+   * they did before.
+   *
+   * Runs in its own transaction: it is sent like a local write, and undoing the write that came
+   * with it does not lose the entities again.
+   */
+  private repairLostEntries(skip?: ReadonlySet<string>): void {
+    const tokens = new Map<Y.Array<Stored>, Set<string>>();
+    const lost: { id: string; list: string; target: Y.Array<Stored> }[] = [];
+    for (const [id, placement] of [...this.effectivePlacements()].sort(([a], [b]) => a.localeCompare(b))) {
+      const entity = this.entities._map.get(id);
+      if (
+        this.deleted.get(id) || !entity || entity.deleted || skip?.has(id) ||
+        !this.repairingClients.has(String(entity.id.client))
+      )
+        continue;
+      const target = this.listAt(placement.list);
+      if (!target) continue;
+      let listed = tokens.get(target);
+      if (!listed) {
+        listed = new Set(target.toArray().flatMap((item) => (isObject(item) && typeof item.token === "string" ? [item.token] : [])));
+        tokens.set(target, listed);
+      }
+      if (!listed.has(placement.token)) lost.push({ id, list: placement.list, target });
+    }
+    if (lost.length === 0) return;
+    this.doc.transact(() => {
+      for (const { id, list, target } of lost) {
+        const entry = { id, token: crypto.randomUUID() };
+        target.push([entry]);
+        this.placements.set(id, { ...entry, list });
+      }
+    }, REPAIR_ORIGIN);
+  }
+
+  /**
+   * The list a placement names, reached through maps only. A path through an anonymous array names
+   * an index, which later inserts can shift onto another list; such placements are not repaired.
+   */
+  private listAt(path: string): Y.Array<Stored> | undefined {
+    const [head, ...keys] = path.split("/");
+    let current: Stored | undefined;
+    if (head === "document") current = this.root;
+    else if (head.startsWith("entity:")) {
+      const id = decodeURIComponent(head.slice("entity:".length));
+      if (this.deleted.get(id)) return undefined;
+      current = this.entities.get(id);
+    }
+    for (const key of keys) {
+      if (!(current instanceof Y.Map)) return undefined;
+      current = current.get(decodeURIComponent(key));
+    }
+    return current instanceof Y.Array ? current : undefined;
   }
 
   /** Validate in isolation: a Yjs transaction cannot roll back a rejected binary update. */
@@ -173,7 +316,8 @@ export class SharedDocument {
   createUndoManager(
     origins: Set<unknown> = new Set([LOCAL_ORIGIN]),
   ): Y.UndoManager {
-    return new Y.UndoManager(
+    let pass: UndoPass = { steps: [], others: new Map() };
+    const manager = new Y.UndoManager(
       [
         this.root,
         this.entities,
@@ -184,8 +328,169 @@ export class SharedDocument {
       {
         trackedOrigins: origins,
         captureTimeout: 500,
+        deleteFilter: (item) => this.undoMayDelete(item, pass),
       },
     );
+    // The filter needs the step being taken back, which `popStackItem` has already popped by then.
+    for (const direction of ["undo", "redo"] as const) {
+      const run = manager[direction].bind(manager);
+      manager[direction] = () => {
+        const stack = direction === "undo" ? manager.undoStack : manager.redoStack;
+        // Another writer's entity that lost its place is listed again first, so a list this step
+        // created is seen holding it. The step's own entities are left out: it takes them away
+        // (MISS.md R34).
+        this.repairIfPending(this.insertedBy(stack[stack.length - 1]));
+        pass = { steps: [...stack], others: new Map() };
+        const clock = Y.getState(this.doc.store, this.doc.clientID);
+        let result: ReturnType<typeof run>;
+        try {
+          result = run();
+        } finally {
+          pass = { steps: [], others: new Map() };
+        }
+        // A step taken back can list an entity again in a container it puts back (a first shape's
+        // figure layer), now under this client's id.
+        if (this.listsInOwnContainerSince(clock))
+          this.doc.transact(() => this.registerRepairing(), REPAIR_ORIGIN);
+        // What the step brought back may have lost its list in the meantime (a first shape whose
+        // figure layer did not stay): it is shown again now, not at the next write.
+        this.repairIfPending();
+        return result;
+      };
+    }
+    return manager;
+  }
+
+  /** The entities `step` inserted that are still there: taking the step back takes them away. */
+  private insertedBy(step: StackItem | undefined): Set<string> {
+    const ids = new Set<string>();
+    if (step)
+      for (const [id, item] of this.entities._map)
+        if (!item.deleted && Y.isDeleted(step.insertions, item.id)) ids.add(id);
+    return ids;
+  }
+
+  /**
+   * Undo and redo take back only their own step's content (MISS.md R34). A map or list the step
+   * created (the figure layer of a first shape) stays, with what it holds, while it lists another
+   * writer's entity: a repair may have put one there. The step's own entries, references,
+   * placements and entities go; an entity also leaves the list that shows it now (`unplace`).
+   */
+  private undoMayDelete(item: Y.Item, pass: UndoPass): boolean {
+    let step: StackItem | undefined;
+    for (let index = pass.steps.length - 1; index >= 0 && !step; index--)
+      if (Y.isDeleted(pass.steps[index].insertions, item.id)) step = pass.steps[index];
+    if (!step) return true;
+    if (
+      item.content instanceof Y.ContentAny &&
+      item.content
+        .getContent()
+        .some(
+          (value) =>
+            isObject(value) &&
+            (typeof value.token === "string" || typeof value[REF] === "string"),
+        )
+    )
+      return true;
+    const insertions = step.insertions;
+    let type: unknown =
+      item.content instanceof Y.ContentType ? item.content.type : item.parent;
+    while (
+      type instanceof Y.AbstractType &&
+      type._item &&
+      Y.isDeleted(insertions, type._item.id)
+    ) {
+      if (this.listsOthers(type, insertions, pass)) return false;
+      type = type._item.parent;
+    }
+    if (item.parent === this.entities && typeof item.parentSub === "string")
+      this.unplace(item.parentSub, insertions);
+    return true;
+  }
+
+  /**
+   * Takes an entity whose inserting step is taken back out of the list that shows it now. The step's
+   * own entry and placement go with the step, but the entry may have been lost with its container
+   * since, or a repair may have listed the entity again elsewhere (by this replica or another one),
+   * so the step alone would leave it shown, or an entry naming nothing. That entry and placement go
+   * too, and the entity is marked deleted: another replica that lists it again at the same time
+   * (repairing the same loss) shows nothing either. Redo takes the mark back with the step.
+   */
+  private unplace(id: string, insertions: StackItem["insertions"]): void {
+    if (this.deleted.get(id)) return;
+    // The step's own placement may already be gone: the step's items go newest first.
+    const item = this.placements._map.get(id);
+    const placement = item?.content.getContent()[0] as Placement | undefined;
+    if (!item || !isObject(placement) || typeof placement.token !== "string" || typeof placement.list !== "string") return;
+    const list = this.listAt(placement.list);
+    if (Y.isDeleted(insertions, item.id)) {
+      // Listed by the step's own entry (deleted with it, perhaps already): nothing else to take out.
+      if (!list || this.holdsToken(list, placement.token, insertions)) return;
+    } else {
+      if (item.deleted) return;
+      const index = list
+        ? list.toArray().findIndex((value) => isObject(value) && value.token === placement.token)
+        : -1;
+      if (list && index >= 0) list.delete(index, 1);
+      this.placements.delete(id);
+    }
+    this.deleted.set(id, true);
+  }
+
+  /** Whether `list` has an entry with `token`, counting the step's own entries already taken out. */
+  private holdsToken(
+    list: Y.Array<Stored>,
+    token: string,
+    insertions: StackItem["insertions"],
+  ): boolean {
+    for (let entry = list._start; entry; entry = entry.right) {
+      if (entry.deleted && !Y.isDeleted(insertions, entry.id)) continue;
+      if (
+        entry.content instanceof Y.ContentAny &&
+        entry.content.getContent().some((value) => isObject(value) && value.token === token)
+      )
+        return true;
+    }
+    return false;
+  }
+
+  /** Whether `type` lists (or refers to) a shown entity at any depth through an entry this step did not add. */
+  private listsOthers(
+    type: Y.AbstractType<unknown>,
+    insertions: StackItem["insertions"],
+    pass: UndoPass,
+  ): boolean {
+    const known = pass.others.get(type);
+    if (known !== undefined) return known;
+    const items: Y.Item[] = type instanceof Y.Map ? [...type._map.values()] : [];
+    if (type instanceof Y.Array)
+      for (let item = type._start; item; item = item.right) items.push(item);
+    const result = items.some((item) => {
+      if (item.deleted) return false;
+      if (item.content instanceof Y.ContentType)
+        return this.listsOthers(item.content.type, insertions, pass);
+      if (!(item.content instanceof Y.ContentAny)) return false;
+      return item.content.getContent().some((value, offset) => {
+        if (
+          !isObject(value) ||
+          Y.isDeleted(insertions, Y.createID(item.id.client, item.id.clock + offset))
+        )
+          return false;
+        const id =
+          typeof value.token === "string" && typeof value.id === "string"
+            ? value.id
+            : typeof value[REF] === "string"
+              ? value[REF]
+              : undefined;
+        if (!id || this.deleted.get(id) || !this.entities.has(id)) return false;
+        return (
+          typeof value.token !== "string" ||
+          this.placements.get(id)?.token === value.token
+        );
+      });
+    });
+    pass.others.set(type, result);
+    return result;
   }
 
   getRichFragment(entityId: string, field: string): Y.XmlFragment | undefined {

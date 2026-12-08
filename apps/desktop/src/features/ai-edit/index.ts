@@ -3,6 +3,7 @@ export * from "./view";
 export { useAiEditorExtensions, type AiEditorExtensionOptions, type AiEditorExtensions } from "./editor-extensions";
 export {
   aiDocumentWriteInProgressMessage,
+  aiDocumentWriteInputRefusedMessage,
   AI_EDIT_LOCK_MAX_ANIMATED_CHARS,
   buildAiTextFlowEditPolicy,
   collectAiEditLockSpans,

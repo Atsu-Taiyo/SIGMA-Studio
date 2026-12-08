@@ -7,6 +7,7 @@ import { toBase64 } from "@/features/collaboration/model/protocol";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import type { SessionInfo } from "@/features/collaboration/model/bridge";
 import type { SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const ME = "11111111-1111-4111-8111-111111111111";
@@ -72,7 +73,7 @@ test("the picture crop picks the part of tall and wide photos, cancels cleanly a
     shared.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared-avatar-crop", epoch: 1 });
     const session: SessionInfo = { binding: { localFileId: fileId, docId: document.docId, sharedDocumentId: "shared-avatar-crop", epoch: 1, protocol: 1 }, state: toBase64(shared.snapshot()), actorId: ME, role: "owner", status: "saved", assets: {} };
     await installFakeServer(app, session, server);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
     const readServer = () => app.evaluate(() => (globalThis as unknown as { fakeProfileServer: FakeProfileServer }).fakeProfileServer);
     const account = page.getByRole("button", { name: "Atsushi Kim のアカウント" });

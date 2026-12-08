@@ -7,6 +7,7 @@ import { fromBase64, toBase64 } from "@/features/collaboration/model/protocol";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import type { SessionInfo } from "@/features/collaboration/model/bridge";
 import type { SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const ME = "11111111-1111-4111-8111-111111111111";
@@ -121,7 +122,7 @@ test("profile name and picture changes reach the header, comment authors and men
         return new Response(png(color), { headers: { "Content-Type": "image/png" } });
       });
     }, { session, pictures, ME, HANAKO });
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
     const state = () => app.evaluate(() => (globalThis as unknown as { profileTest: ProfileTest }).profileTest);
     const rail = page.locator("[data-comment-rail]");
