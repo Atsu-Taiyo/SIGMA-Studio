@@ -47,7 +47,7 @@ export const TEX_MATH_SAMPLES: readonly string[] = [
   // Line breaks, blank lines, tabs and ideographic spaces in math and in text.
   "a +\nb\t= c\n \n+ d\t\t\n\n\n",
   "\\begin{aligned}a&=1\\\\\n\nb&\n=2\\end{aligned}+\\frac{1\n\n}{\n2}",
-  "\\text{a\nb\tc　d \n e}+x　y+\\textbf{\n太\t字\n}",
+  "\\text{a\nb\tc\u3000d \n e}+x\u3000y+\\textbf{\n太\t字\n}",
   "\\text{a\n\nb}",
   "\\text{a\n \t\nb}",
   // Characters of real materials: units, circled numbers, full-width forms, Greek, arrows, symbols.

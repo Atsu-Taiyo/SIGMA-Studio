@@ -98,12 +98,12 @@ describe("executable math in an editable TeX project", () => {
       expect(math.formula(value), value).toBeNull();
     }
     // An ideographic space is a character KaTeX draws with the text font.
-    expect(math.formula("x　y+\\text{a　b}")).toBe(raw`x{\text{　}}y+\text{a　b}`);
+    expect(math.formula("x\u3000y+\\text{a\u3000b}")).toBe("x{\\text{\u3000}}y+\\text{a\u3000b}");
   });
 
   it("writes only characters the bundled fonts have, and spells out squared units they lack", () => {
     const math = createNativeTexMath("");
-    expect(characters.has("面") && characters.has("①") && characters.has("≦") && characters.has("　")).toBe(true);
+    expect(characters.has("面") && characters.has("①") && characters.has("≦") && characters.has("\u3000")).toBe(true);
     expect(characters.has("㎝") || characters.has("\u00a0") || characters.has("\u0301")).toBe(false);
     // The reviewer's finding: LuaLaTeX dropped ㎝ from the text font and printed "10".
     expect(math.formula(raw`\text{10㎝}`)).toBe(raw`\text{10cm}`);

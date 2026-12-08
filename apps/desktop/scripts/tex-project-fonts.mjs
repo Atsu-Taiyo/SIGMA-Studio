@@ -7,11 +7,11 @@ import wawoff2 from 'wawoff2';
 const require = createRequire(import.meta.url);
 
 /** main.tex adds these to every text font, so any character one of them has never drops. */
-export const TEX_FALLBACK_FONTS = ['noto-sans-symbols-400.ttf', 'stix-two-math-400.ttf', 'noto-serif-jp-400.ttf'];
+const TEX_FALLBACK_FONTS = ['noto-sans-symbols-400.ttf', 'stix-two-math-400.ttf', 'noto-serif-jp-400.ttf'];
 /** Written next to the fonts: the export sets only these characters as text, and CI typesets every one. */
-export const TEX_CHARACTERS_FILE = 'characters.json';
+const TEX_CHARACTERS_FILE = 'characters.json';
 // Visible characters and the two spaces a run keeps. Marks, controls and other spaces stay in the reference.
-const TYPESET = /^[\p{L}\p{N}\p{P}\p{S} 　]$/u;
+const TYPESET = /^[\p{L}\p{N}\p{P}\p{S} \u3000]$/u;
 
 /** Unpack the editor's existing web fonts to OpenType files readable by LuaLaTeX. */
 export async function prepareTexProjectFonts(directory) {
