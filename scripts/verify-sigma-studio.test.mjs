@@ -22,9 +22,9 @@ const SCRIPT = fileURLToPath(new URL("../.agents/skills/verify-sigma-studio/scri
 const SCRIPTS = path.dirname(SCRIPT);
 const NEXT_ENV = "apps/desktop/next-env.d.ts";
 const OWNER_NOTE = ".sigma-verify-owner.json";
-// What is committed, and what `next dev` writes over it (Next 16 keeps dev output in .next/dev).
-const COMMITTED = '/// <reference types="next" />\nimport "./.next/types/routes.d.ts";\n';
-const DEV_WRITTEN = '/// <reference types="next" />\nimport "./.next/dev/types/routes.d.ts";\n';
+// What is committed (as Next.js writes it), and what `next dev` writes over it (Next 16 keeps dev output in .next/dev).
+const COMMITTED = spawnSync("git", ["show", `HEAD:${NEXT_ENV}`], { cwd: REPO_ROOT, encoding: "utf8" }).stdout;
+const DEV_WRITTEN = COMMITTED.replaceAll("./.next/types/", "./.next/dev/types/");
 
 function checkout(t) {
   const repo = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sigma-verify-cleanup-")));
@@ -935,6 +935,37 @@ for (const [name, setup] of [
 }
 
 const nextDevFolder = (fixture, run) => path.join(fixture.profile(run), "next-dev");
+
+test("the browser version does not start next dev when next-env.d.ts holds lines someone added", LINKS, (t) => {
+  // Reported for #559 (8th review): next dev writes the whole file again, so a line added by hand was lost.
+  const fixture = checkout(t);
+  fixture.fakeDesktopApp();
+  const edited = `${COMMITTED}import "./src/types/extra.d.ts";\n`;
+  fixture.setNextEnv(edited);
+  const { code, output } = fixture.cli(["launch", "--surface", "web", "--run", "mine"], fixture.fakeNextDev());
+  assert.notEqual(code, 0, output);
+  assert.match(output, /holds lines Next\.js does not write/);
+  assert.ok(readFileSync(path.join(fixture.repo, NEXT_ENV)).equals(Buffer.from(edited)), "next-env.d.ts changed");
+  assert.match(fixture.cli(["stop", "--run", "mine"]).output, /"nextEnv": "untouched \(next dev did not start\)"/);
+});
+
+for (const [name, text] of [
+  ["next dev wrote it", DEV_WRITTEN],
+  ["electron:dev wrote it", COMMITTED.replaceAll("./.next/types/", "./.next-electron/dev/types/")],
+  ["an earlier run of this tool left it", COMMITTED.replaceAll("./.next/types/", "./../../tmp/verify/old-run/profile/next-dev/dist/dev/types/")],
+  ["it has Windows line endings", COMMITTED.replaceAll("\n", "\r\n")],
+]) {
+  test(`the browser version starts next dev when ${name}`, LINKS, (t) => {
+    const fixture = checkout(t);
+    fixture.fakeDesktopApp();
+    fixture.setNextEnv(text);
+    const { output } = fixture.cli(["launch", "--surface", "web", "--run", "mine"], fixture.fakeNextDev());
+    // The stand-in next dev quits once it has written, so the launch fails after it started.
+    assert.match(output, /next dev exited/);
+    fixture.cli(["stop", "--run", "mine"]);
+  });
+}
+
 
 for (const [name, setup] of [
   [".next is a link", (fixture, outside) => {

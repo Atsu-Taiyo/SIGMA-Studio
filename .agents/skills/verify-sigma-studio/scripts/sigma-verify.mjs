@@ -251,7 +251,35 @@ function checkBeforeStart(paths, { surface, devUrl, profileToken }) {
     if (!stats.isFile() || stats.nlink !== 1) {
       throw new Error(`${NEXT_ENV} is ${stats.isFile() ? "a hard link (it has another name)" : "a link or not a plain file"}, and next dev would write through it. Put the plain file back yourself (git checkout -- ${path.relative(REPO, NEXT_ENV)}), or use --dev-url.`);
     }
+    if (!writtenByNext(readFileSync(NEXT_ENV, "utf8"))) {
+      throw new Error(`${NEXT_ENV} holds lines Next.js does not write, and next dev would write the whole file again and drop them. Move the types you added to a .d.ts file of your own, or use --dev-url.`);
+    }
   }
+}
+
+// The output folders whose types next-env.d.ts imports when Next.js writes it here: next build (.next),
+// next dev (.next/dev), electron:dev (.next-electron/dev), and this tool's browser version (a run's
+// profile/next-dev/dist/dev, which stays in the file until it is put back by hand).
+const NEXT_TYPE_FOLDERS = /^(\.next|\.next\/dev|\.next-electron\/dev|\.\.\/\.\.\/tmp\/verify\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\/profile\/next-dev\/dist\/dev)$/;
+
+/**
+ * Whether `text` is next-env.d.ts as Next.js 16 writes it for this app (writeAppTypeDeclarations: image
+ * imports on, an app folder and no pages folder) with one of NEXT_TYPE_FOLDERS, in either line ending.
+ * Next writes the whole file again whenever it differs, so anything else holds someone's lines.
+ */
+function writtenByNext(text) {
+  const folder = /^import "\.\/(.+)\/types\/routes\.d\.ts";\r?$/m.exec(text)?.[1];
+  if (!folder || !NEXT_TYPE_FOLDERS.test(folder)) return false;
+  const lines = [
+    '/// <reference types="next" />',
+    '/// <reference types="next/image-types/global" />',
+    `import "./${folder}/types/routes.d.ts";`,
+    `import "./${folder}/types/root-params.d.ts";`,
+    "",
+    "// NOTE: This file should not be edited",
+    "// see https://nextjs.org/docs/app/api-reference/config/typescript for more information.",
+  ];
+  return ["\n", "\r\n"].some((eol) => text === lines.join(eol) + eol);
 }
 
 // Every process a run starts (the driver, the app, the browser version's dev server) carries this
