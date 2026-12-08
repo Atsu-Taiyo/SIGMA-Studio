@@ -1,6 +1,7 @@
 import { createTexProject } from "../tex-project";
 import { PdfExportProfile } from "../pdf-export-profile";
 import { ensurePdfFilePath } from "../pdf-file-path";
+import { ensureTexZipFilePath } from "../tex-file-path";
 import { normalizeNewFileName } from "@/lib/file-name";
 import { ipcMain } from "../trusted-ipc";
 import { app, dialog, BrowserWindow, shell, type WebContents } from "electron";
@@ -147,8 +148,7 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
     if (result.canceled || !result.filePath) {
       return null;
     }
-    const outputFilePath = result.filePath.toLowerCase().endsWith(`.${extension}`)
-      ? result.filePath : `${result.filePath}.${extension}`;
+    const outputFilePath = format === "tex" ? ensureTexZipFilePath(result.filePath) : ensurePdfFilePath(result.filePath);
     const profile = new PdfExportProfile();
     // Each failure reaches the preview as the sentence the user reads (#549): an internal code or a
     // bare errno there says nothing about what to do next.
