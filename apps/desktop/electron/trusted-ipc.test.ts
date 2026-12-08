@@ -10,6 +10,8 @@ vi.mock("electron", () => ({ ipcMain: {
   on: (channel: string, handler: (...args: unknown[]) => unknown) => registered.sends.set(channel, handler),
 } }));
 import { authorizePreviewSender, configureTrustedIpc, holdTrustedIpcUntil, ipcMain, isTrustedRendererUrl, registerPreviewDocumentIpc } from "./trusted-ipc";
+import { registerCollaborationIpc } from "./collaboration/ipc";
+import type { CollaborationSessions } from "./collaboration/sessions";
 
 const directory = path.resolve("/sigma/out");
 const devOrigin = "http://127.0.0.1:3100/";
@@ -62,6 +64,21 @@ describe("privileged IPC sender boundary", () => {
     expect(effect).not.toHaveBeenCalled();
     send(event(main), "value");
     expect(effect).toHaveBeenCalledWith(event(main), "value");
+  });
+
+  it("confines agent token management to the trusted main frame", () => {
+    const request = vi.fn();
+    registerCollaborationIpc({
+      auth: {}, actorId: () => "account", listAgentTokens: request, createAgentToken: request, revokeAgentToken: request, revokeAllAgentTokens: request,
+    } as unknown as CollaborationSessions);
+    for (const action of ["list", "create", "revoke", "revoke-all", "targets"]) {
+      const invoke = registered.invokes.get(`collaboration:agent-tokens-${action}`)!;
+      expect(() => invoke(event(contents(devOrigin)), "account")).toThrow("TRUSTED_RENDERER_REQUIRED");
+      expect(() => invoke(event(main, { url: devOrigin } as WebContents["mainFrame"]), "account")).toThrow("TRUSTED_RENDERER_REQUIRED");
+    }
+    expect(request).not.toHaveBeenCalled();
+    registered.invokes.get("collaboration:agent-tokens-list")!(event(main), "account");
+    expect(request).toHaveBeenCalledOnce();
   });
 
   it("limits each preview to its assigned document and revokes access at cleanup", () => {
