@@ -831,7 +831,6 @@ export class LocalMcpEditProposalStore {
   }
 
   async loadProposal(proposalId: string): Promise<LocalMcpEditProposal | null> {
-    await this.ensureBaseDirs();
     return this.readProposalFile(this.getProposalPath(proposalId));
   }
 
@@ -1689,14 +1688,15 @@ export class LocalMcpEditProposalStore {
     }
 
     const build = (async () => {
-      await this.ensureBaseDirs();
       this.indexStats.sweeps += 1;
       const mutationGenerationAtStart = this.indexMutationGeneration;
-      const names = (await fs.readdir(this.proposalsDir))
-        .filter((name) => name.endsWith(PROPOSAL_FILE_SUFFIX));
+      const names = await fs.readdir(this.proposalsDir).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return [];
+        throw error;
+      });
 
       const statEntries = await mapWithConcurrency(
-        names,
+        names.filter((name) => name.endsWith(PROPOSAL_FILE_SUFFIX)),
         INDEX_STAT_CONCURRENCY,
         async (name): Promise<{
           proposalId: string;

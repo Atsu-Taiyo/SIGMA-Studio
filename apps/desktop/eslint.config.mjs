@@ -25,6 +25,7 @@ const eslintConfig = [
       "coverage/**",
       "dist/**",
       "dist-electron/**",
+      "dist-cli/**",
       "release/**",
       "build/**",
       // 計測用ビルドの退避先とレポート出力先 (どちらもビルド成果物 / 生成物)。

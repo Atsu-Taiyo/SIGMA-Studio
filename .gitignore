@@ -4,6 +4,7 @@ node_modules/
 out/
 dist/
 dist-electron/
+dist-cli/
 release/
 build/
 !apps/desktop/build/
