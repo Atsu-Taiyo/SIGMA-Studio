@@ -68,6 +68,12 @@ export interface DocumentSession {
   change(before: SigmaDocument, after: SigmaDocument): SigmaDocument;
   restore(direction: "undo" | "redo"): SigmaDocument | null;
   restoreOperations?(operationIds: string[]): Promise<boolean>;
+  /**
+   * Calls the listener with the proposal ids of this user's approval as soon as the session has applied
+   * the approved change (after `subscribe` listeners). The host's answer to the approval request can come
+   * later: it still records the proposals.
+   */
+  subscribeApprovals?(listener: (proposalIds: readonly string[]) => void): () => void;
   subscribe(listener: () => void): () => void;
   flush(): Promise<void>;
   exportDocument?(): Promise<SigmaDocument>;

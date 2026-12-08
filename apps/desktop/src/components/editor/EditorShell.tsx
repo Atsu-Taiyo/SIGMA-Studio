@@ -601,6 +601,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     AiEditorHost,
     AI_REFERENCE_TEXT_RANGE_EVENT,
     aiDocumentWriteInProgressMessage,
+    aiDocumentWriteInputRefusedMessage,
     AiPageCanvasEditor,
     buildAppliedTurnChangesByTurnId,
     buildInsertedShapePreviewsByTurnId,
@@ -956,11 +957,24 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     });
   }, []);
   // MCP プレビューの apply/dismiss の二重実行を防ぐ (承認済み提案への再実行で error 表示に
-  // なるのを回避)。承認は文書を丸ごと差し替えるので、この窓だけは唯一の文書全体ロックも兼ねる
-  // (途中の打鍵が黙って失われるため)。commitDocumentChange から参照するのでここで宣言する。
+  // なるのを回避)。
   const mcpPreviewBusyRef = useRef(false);
   const [mcpPreviewBusy, setMcpPreviewBusy] = useState(false);
-  const aiDocumentWriteInProgress = mcpPreviewBusy || !sessionWritable;
+  // 唯一の文書全体ロック。承認・取り消しが文書を丸ごと差し替える間だけ立つ (途中の打鍵が差し替えで
+  // 黙って失われるため)。差し替えた文書が編集面に入ったら、busy が続いていても (提案一覧の読み直し
+  // などの後片付け) 下ろす。busy の間ずっと立てていたときは、承認の結果が画面に出た後の打鍵まで
+  // 断って消していた。commitDocumentChange から参照するのでここで宣言する。
+  const aiDocumentWriteLockRef = useRef(false);
+  const [aiDocumentWriteLocked, setAiDocumentWriteLocked] = useState(false);
+  const beginAiDocumentWrite = useCallback(() => {
+    aiDocumentWriteLockRef.current = true;
+    setAiDocumentWriteLocked(true);
+  }, []);
+  const endAiDocumentWrite = useCallback(() => {
+    aiDocumentWriteLockRef.current = false;
+    setAiDocumentWriteLocked(false);
+  }, []);
+  const aiDocumentWriteInProgress = aiDocumentWriteLocked || !sessionWritable;
   const sessionEditExtensions = useMemo(() => sessionWritable ? undefined
     : sessionReadOnlyExtensions(t(awaitingSharedSession ? "collaboration.sessionOpening" : "collaboration.readOnlyDocument")), [awaitingSharedSession, sessionWritable, t]);
   // 絞り込みで隠した領域に錨を下ろした図形は、見せず・触らせず・書き換えさせない (`useProblemDisplayEditing`)。
@@ -972,7 +986,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // AI ロック集合の最新値。`commitDocumentChange` の deps に入れると、保存のたびに動く
   // 提案プレビュー由来でその識別子が変わり、ぶら下がる全コールバック → memo 済み本文ユニット
   // 全部が描き直される。**イベント処理から呼ばれる前提**の choke point なので ref で足りる
-  // (書き込み中フラグは同期更新の `mcpPreviewBusyRef` をそのまま読む)。
+  // (書き込み中フラグは同期更新の `aiDocumentWriteLockRef` をそのまま読む)。
   const aiLockedTargetsRef = useRef(aiLockedTargets);
   useLayoutEffect(() => {
     aiLockedTargetsRef.current = aiLockedTargets;
@@ -1150,11 +1164,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const finishMcpPreviewBusy = useCallback(() => {
     mcpPreviewBusyRef.current = false;
     setMcpPreviewBusy(false);
+    // 操作が書き込みロックを放さずに終わっても、編集面を閉ざしたままにしない。
+    endAiDocumentWrite();
     const pending = takeLatestDocumentChange(pendingActiveDocumentChangeRef);
     if (pending) {
       documentStorageChangeProcessorRef.current?.(pending);
     }
-  }, []);
+  }, [endAiDocumentWrite]);
 
   const dispatchDocumentStorageChange = useCallback((event: DocumentStorageChangeEvent) => {
     if (event.fileId === activeFileIdRef.current && event.autoAppliedProposalIds?.length) {
@@ -2152,12 +2168,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       return false;
     }
     // AI 側の状態は ref から読む (上の `aiLockedTargetsRef` のコメント参照)。書き込み中は
-    // state のミラーではなく、書き込み開始と同時に立つ `mcpPreviewBusyRef` を直接見る。
-    const aiDocumentWriteInProgress = mcpPreviewBusyRef.current;
+    // state のミラーではなく、書き込み開始と同時に立つ `aiDocumentWriteLockRef` を直接見る。
+    const aiDocumentWriteInProgress = aiDocumentWriteLockRef.current;
     const aiLockedTargets = aiLockedTargetsForOrigin(aiLockedTargetsRef.current, options?.origin ?? "human-edit");
     if (aiDocumentWriteInProgress) {
       documentWriteReport.markUnsettled();
-      setStatusMessage(sessionWritableRef.current ? aiDocumentWriteInProgressMessage() : t("collaboration.readOnlyDocument"));
+      // The refused input is not kept anywhere: say so, so it can be entered again (MISS.md R35).
+      setStatusMessage(sessionWritableRef.current ? aiDocumentWriteInputRefusedMessage() : t("collaboration.readOnlyDocument"));
       return false;
     }
     const current = documentRef.current;
@@ -2235,7 +2252,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       setPendingDeletion({ revision: deletionSeqRef.current, deletedIds });
     }
     return true;
-  }), [aiDocumentWriteInProgressMessage, aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, setStatusMessage, t]);
+  }), [aiDocumentWriteInputRefusedMessage, aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, setStatusMessage, t]);
 
   const materialLibrary = useMaterialLibraryController({
     documentRef,
@@ -2426,13 +2443,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       return;
     }
     // AI 側の状態は ref から読む (`aiLockedTargetsRef` の宣言のコメント参照)。書き込み中は
-    // state のミラーではなく、書き込み開始と同時に立つ `mcpPreviewBusyRef` を直接見る。
+    // state のミラーではなく、書き込み開始と同時に立つ `aiDocumentWriteLockRef` を直接見る。
     //
     // **`commitDocumentChange` と対称にしておく。** 文書を書き換える choke point は 2 つ
     // (通常の編集と履歴の巻き戻し) で、AI が握っている対象を守る条件は同じでなければならない。
     // 片方だけ state のミラーを読むと、書き込みが始まった直後の 1 手 —— つまり**いちばん
     // 危ない瞬間の ⌘Z** —— だけがすり抜ける。state はレンダー 1 回ぶん遅れて届く。
-    const aiDocumentWriteInProgress = mcpPreviewBusyRef.current;
+    const aiDocumentWriteInProgress = aiDocumentWriteLockRef.current;
     const aiLockedTargets = aiLockedTargetsForOrigin(aiLockedTargetsRef.current, "human-edit");
     if (aiDocumentWriteInProgress) {
       setStatusMessage(sessionWritableRef.current ? aiDocumentWriteInProgressMessage() : t("collaboration.readOnlyDocument"));
@@ -2799,10 +2816,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const aiLockedBodySelection = isAiLockedBlock(aiLockedTargets, selectedId);
   const aiLockedOverlaySelection = isAiLockedShapeSelection(aiLockedTargets, overlaySelection.selectedShapeIds);
   const bodyTextToolbarLockReason = resolveTextToolbarLockReason({
-    writable: sessionWritable, awaitingSession: awaitingSharedSession, previewBusy: mcpPreviewBusy, aiLocked: aiLockedBodySelection,
+    writable: sessionWritable, awaitingSession: awaitingSharedSession, previewBusy: aiDocumentWriteLocked, aiLocked: aiLockedBodySelection,
   });
   const overlayTextToolbarLockReason = resolveTextToolbarLockReason({
-    writable: sessionWritable, awaitingSession: awaitingSharedSession, previewBusy: mcpPreviewBusy, aiLocked: aiLockedOverlaySelection,
+    writable: sessionWritable, awaitingSession: awaitingSharedSession, previewBusy: aiDocumentWriteLocked, aiLocked: aiLockedOverlaySelection,
   });
   const bodyToolbarLockedByAi = bodyTextToolbarLockReason !== null;
   const overlayToolbarLockedByAi = overlayTextToolbarLockReason !== null;
@@ -4064,6 +4081,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     mcpPreviewBusyRef,
     setMcpPreviewBusy,
     finishMcpPreviewBusy,
+    beginDocumentWrite: beginAiDocumentWrite,
+    endDocumentWrite: endAiDocumentWrite,
+    subscribeSessionApprovals: (listener) => documentSessionRef.current?.subscribeApprovals?.(listener),
     flushOverlayChanges,
     inFlightSavePromiseRef,
     isCurrentDocumentDirty,
@@ -5330,7 +5350,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             commentPanel={isWhiteboardDocument || commentsInRail ? undefined : commentPanelProps}
             overlaySelection={overlaySelection}
             overlayCommentAnchor={currentOverlayCommentAnchor}
-            aiDocumentWriteInProgress={mcpPreviewBusy}
+            aiDocumentWriteInProgress={aiDocumentWriteLocked}
             onAiResultOnlyTargetsChange={setAiResultOnlyTargets}
             aiPanelDecisionProposalIds={aiPanelDecisionProposalIds}
             editorExtensions={pageEditorExtensions}
