@@ -179,7 +179,9 @@ describe("viewer stylesheet size", () => {
   // リストの (a)/(i) 番号の @counter-style 4つと字下げの既定 (印刷・viewer も同じ番号と字下げを描く) で
   // 約 1.9KB 増えたので 94KiB へ上げた。dist の 128 KiB は維持する。
   // 参考書型のタイトルと問題番号の配置は出力でも共有する。配布CSSの上限は128 KiB。
-  const MAX_AUTHORED_CSS_BYTES = 96 * 1024;
+  // 流す形 (`@sigma-studio/viewer/server` の `.sigma-doc-flow`: 区切りの見出し・図の幅・数式の元の
+  // TeX を隠す規則・狭い幅で段組を縦に積む規則) で約 2.3KB 増えたので 98KiB へ上げた。dist の 128 KiB は維持する。
+  const MAX_AUTHORED_CSS_BYTES = 98 * 1024;
   const MAX_DIST_CSS_BYTES = 128 * 1024;
 
   it("keeps the authored CSS (viewer + shared document surface) small", () => {
