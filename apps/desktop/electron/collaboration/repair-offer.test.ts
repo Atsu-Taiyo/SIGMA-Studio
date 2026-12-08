@@ -4,10 +4,11 @@ import { promises as fs } from "node:fs";
 import { createServer, type Server } from "node:http";
 import os from "node:os";
 import path from "node:path";
+import * as Y from "yjs";
 import { createBlankDocument } from "@/lib/blank-document";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import type { SigmaDocument } from "@/features/document";
-import { SharedDocument } from "../../src/features/collaboration/model/shared-document";
+import { REPAIR_RESERVE_BYTES, SharedDocument } from "../../src/features/collaboration/model/shared-document";
 import { MAX_DOCUMENT_BYTES, fromBase64, toBase64 } from "../../src/features/collaboration/model/protocol";
 import type { CollaborationBridge, CollaborationEvent } from "../../src/features/collaboration/model/bridge";
 import type { ObjectValue } from "../../src/features/collaboration/model/value";
@@ -24,7 +25,8 @@ vi.mock("electron", () => ({ safeStorage: {} }));
  * edits, but its edits never build on it. Before, the window wrote it into its document and sent it
  * after the edit; when the server refused it (another device's edit the device had not received left
  * the server alone near the size limit), the device's next edits built on it and could not be sent,
- * alone or with it: they stayed in the journal (review of cf26625b).
+ * alone or with it: they stayed in the journal (review of cf26625b). Then, sent alone, it was taken
+ * while the user typed, and took the room of what they typed meanwhile (review of 7ea60cf3).
  */
 const actor = "66666666-6666-4666-8666-666666666666";
 const sharedId = "77777777-7777-4777-8777-777777777777";
@@ -43,6 +45,12 @@ afterEach(async () => {
 class Server0547 {
   readonly receipts = new Map<string, { hash: string; seq: number }>();
   seq = 0;
+  /** The repairs sent here (updates in which the window wrote nothing), and the first one's arrival. */
+  repairs = 0;
+  private arrived = () => {};
+  readonly repairArrived = new Promise<void>((resolve) => { this.arrived = resolve; });
+  /** Runs before the server reads each repair: another device's write, or a wait. */
+  beforeRepair?: () => void | Promise<void>;
   constructor(readonly remote: SharedDocument0547) {}
   async listen(): Promise<string> {
     const server: Server = createServer(async (request, response) => {
@@ -59,6 +67,11 @@ class Server0547 {
       const acks: { operationId: string; seq: number }[] = [];
       for (const operation of body.operations as { operationId: string; update: string }[]) {
         const update = fromBase64(operation.update);
+        if (!Y.parseUpdateMeta(update).from.has(DEVICE)) {
+          this.repairs++;
+          this.arrived();
+          await this.beforeRepair?.();
+        }
         const hash = createHash("sha256").update(update).digest("hex");
         const receipt = this.receipts.get(operation.operationId);
         if (receipt) {
@@ -128,7 +141,7 @@ function material(filler: number): Uint8Array {
   origin.destroy();
   return state;
 }
-/** The other device writes a long line in its paragraph: on the server only, until this device syncs. */
+/** The other device writes a line in its paragraph: on the server only, until this device syncs. */
 function otherWrites(server: SharedDocument0547, text: string) {
   const other = new SharedDocument0547(server.snapshot());
   other.doc.clientID = OTHER;
@@ -137,30 +150,35 @@ function otherWrites(server: SharedDocument0547, text: string) {
   server.applyUpdate(other.difference(server.vector()));
   other.destroy();
 }
-const LONG_LINE = "相手の段落".concat("。".repeat(300));
+/** A line longer than `REPAIR_RESERVE_BYTES`: a device that has not received it has room for its repair. */
+const LONG_LINE = "相手の段落".concat("。".repeat(22_500));
 const appended = (count: number) => `本文${"。".repeat(count)}`;
-/** The server's room after the first append. */
-const ROOM = 40;
 
 /**
- * The material's size after the other device's line and this device's `appends` appends, written by
- * 0.547.0's code (no repair): what the server holds then.
+ * What the server holds after `write` on the material made `filler` characters larger, written by
+ * 0.547.0's code (no repair). `append` is this device's edit of its paragraph.
  */
-function serverBytesAfter(filler: number, appends: number): number {
+function serverBytes(filler: number, write: (server: SharedDocument0547, append: (text: string) => void) => void): number {
   const state = material(filler);
   const server = new SharedDocument0547(state);
-  otherWrites(server, LONG_LINE);
   const device = new SharedDocument0547(state);
   device.doc.clientID = DEVICE;
-  for (let count = 1; count <= appends; count++) {
+  write(server, (text) => {
     const before = device.project();
-    device.change(before, withText(before, "p_mine", appended(count)));
+    device.change(before, withText(before, "p_mine", text));
     server.applyUpdate(device.difference(server.vector()));
-  }
+  });
   const bytes = server.snapshot().byteLength;
   server.destroy();
   device.destroy();
   return bytes;
+}
+/** The material made larger so that the server holds `room` bytes under the limit after `write`. */
+function fillerFor(room: number, write: Parameters<typeof serverBytes>[1]): number {
+  const measured = 3_000_000;
+  const filler = measured + MAX_DOCUMENT_BYTES - room - serverBytes(measured, write);
+  expect(serverBytes(filler, write)).toBe(MAX_DOCUMENT_BYTES - room);
+  return filler;
 }
 
 /** Main's sessions on a journal of `state`, with the window's renderer session wired to them as in the app. */
@@ -203,69 +221,162 @@ async function start(state: Uint8Array, server: Server0547) {
   const internal = sessions as unknown as { sessions: Map<string, { journal: SharedDocumentJournal; status: string; refusal?: unknown }> };
   const ledger = async () => (await fs.readFile(path.join(directory, "data", "logs", "ledger.log"), "utf8").catch(() => ""))
     .split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
-  /** The user types in the window; main saves and syncs it (a refusal shows in the state, as in the app). */
-  const type = async (text: string) => {
+  const events = async (event: string) => (await ledger()).filter((entry) => entry.event === event);
+  /** The user types in the window, which hands the edit (and any repair after it) to main. */
+  const write = async (text: string) => {
     const before = window.project();
     window.change(before, withText(before as unknown as ObjectValue, "p_mine", text) as unknown as SigmaDocument);
     expect(await window.writesSaved()).toBe(true);
+  };
+  /** The same, then main saves and syncs it (a refusal shows in the state, as in the app). */
+  const type = async (text: string) => {
+    await write(text);
     // The first call may join a sync already running when the window's writes arrived.
     for (let round = 0; round < 2; round++) await sessions.flush("file", true).catch(() => {});
   };
-  return { sessions, window, internal, ledger, type, directory };
+  /** Nothing waits on this device: no unsent edit, no held refusal, the state is saved. */
+  const settled = async () => {
+    const session = internal.sessions.get("file")!;
+    expect(session.journal.outbox()).toEqual([]);
+    expect(session.journal.pendingCount()).toBe(0);
+    expect(session.refusal).toBeUndefined();
+    expect(session.status).toBe("saved");
+    await expect(fs.access(path.join(session.journal.directory, "refused.json"))).rejects.toThrow();
+    expect(await events("shared-document-edits-held")).toEqual([]);
+  };
+  /** The window, main and the server read the same material, with these shapes. */
+  const same = (shapes: string[]) => {
+    expect(window.project()).toEqual(parseSigmaDocument(server.remote.project()));
+    expect(sessions.project("file")).toEqual(parseSigmaDocument(server.remote.project()));
+    expect(shapeIds(server.remote.project())).toEqual(shapes);
+  };
+  return { sessions, window, write, type, settled, same, events };
 }
 
-it("syncs every later edit when the server refuses the repair it sent after an edit, and leaves nothing waiting (MISS.md R34)", async () => {
-  // After the other device's line and the first append here, the server is 40 bytes under the limit:
-  // room for a few more characters, not for the repair (about 70 bytes; the review's material had 72).
-  const measured = 3_000_000;
-  const filler = measured + MAX_DOCUMENT_BYTES - ROOM - serverBytesAfter(measured, 1);
-  expect(serverBytesAfter(filler, 1)).toBe(MAX_DOCUMENT_BYTES - ROOM);
+it("does not send the repair while the material would keep too little room after it, so what the user types meanwhile syncs (MISS.md R34)", async () => {
+  // The review of 7ea60cf3: after the first append the server has 96 bytes of room. The repair (about 73
+  // bytes) fits, and was sent alone; what the user typed while it was on its way reached the server after
+  // it, and 20 characters (60 bytes, which leave 36 without the repair) were refused for the room it took.
+  const filler = fillerFor(96, (_server, append) => append(appended(1)));
+  const state = material(filler);
+  const server = new Server0547(new SharedDocument0547(state));
+  cleanups.push(() => server.remote.destroy());
+  // A repair sent waits at the server until the user has typed.
+  let release = () => {};
+  const typed = new Promise<void>((resolve) => { release = resolve; });
+  server.beforeRepair = () => typed;
+  const app = await start(state, server);
+
+  await app.write(appended(1));
+  const first = app.sessions.flush("file", true).catch(() => {});
+  await Promise.race([server.repairArrived, first]);
+  let text = appended(1);
+  for (let count = 0; count < 20; count++) {
+    text += "追";
+    await app.write(text);
+  }
+  release();
+  await first;
+  for (let round = 0; round < 2; round++) await app.sessions.flush("file", true).catch(() => {});
+
+  // Every character reached the server, as with 0.547.0's code.
+  expect(textOf(server.remote.project(), "p_mine")).toBe(text);
+  expect(server.remote.snapshot().byteLength).toBe(serverBytes(filler, (_server, append) => {
+    let written = appended(1);
+    append(written);
+    for (let count = 0; count < 20; count++) append(written += "追");
+  }));
+  await app.settled();
+  // No repair was sent: the shape waits until the material has room to spare.
+  expect(server.repairs).toBe(0);
+  expect(await app.events("shared-document-repair-dropped")).toEqual([]);
+  app.same(["shape_3"]);
+}, 180_000);
+
+it("puts off a repair main finds no room for once it has the server's latest update, and syncs every later edit (MISS.md R34)", async () => {
+  // After the other device's line and the first append here, the server is 40 bytes under the limit. This
+  // device has not received the line: its window has room to spare for the repair, and offers it.
+  expect(new TextEncoder().encode(LONG_LINE).byteLength).toBeGreaterThan(REPAIR_RESERVE_BYTES + 1000);
+  const filler = fillerFor(40, (server, append) => {
+    otherWrites(server, LONG_LINE);
+    append(appended(1));
+  });
   const state = material(filler);
   const server = new Server0547(new SharedDocument0547(state));
   cleanups.push(() => server.remote.destroy());
   const app = await start(state, server);
-  // The other device's line reaches the server; this device has not received it yet.
   otherWrites(server.remote, LONG_LINE);
 
-  // The first append is taken. The repair after it fits this device's copy, not the server's.
+  // Main reads the line with the sync that sends the append, and keeps the repair back.
   await app.type(appended(1));
-  expect(textOf(server.remote.project(), "p_mine")).toBe(appended(1));
-  expect(server.remote.snapshot().byteLength).toBe(MAX_DOCUMENT_BYTES - ROOM);
+  expect(server.remote.snapshot().byteLength).toBe(MAX_DOCUMENT_BYTES - 40);
+  expect(server.repairs).toBe(0);
+  expect(await app.events("shared-document-repair-deferred")).toEqual([
+    expect.objectContaining({ fileId: "file", cause: "DOCUMENT_LIMIT" }),
+  ]);
   // The next append and the one after it are taken too, as by 0.547.0's code.
   await app.type(appended(2));
-  expect(textOf(server.remote.project(), "p_mine")).toBe(appended(2));
   await app.type(appended(3));
   expect(textOf(server.remote.project(), "p_mine")).toBe(appended(3));
-  expect(server.remote.snapshot().byteLength).toBe(serverBytesAfter(filler, 3));
-
-  // Nothing waits on this device: no unsent edit, no held refusal, the state is saved.
-  const session = app.internal.sessions.get("file")!;
-  expect(session.journal.outbox()).toEqual([]);
-  expect(session.journal.pendingCount()).toBe(0);
-  expect(session.refusal).toBeUndefined();
-  expect(session.status).toBe("saved");
-  await expect(fs.access(path.join(session.journal.directory, "refused.json"))).rejects.toThrow();
-  const ledger = await app.ledger();
-  expect(ledger.map((entry) => entry.event)).not.toContain("shared-document-edits-held");
-  // The server refused the repair once, and it was dropped.
-  expect(ledger.filter((entry) => entry.event === "shared-document-repair-dropped")).toEqual([
-    expect.objectContaining({ fileId: "file", code: "DOCUMENT_LIMIT", status: 400 }),
-  ]);
-  // The window, main and the server read the same material; the shape waits for room.
-  expect(app.window.project()).toEqual(parseSigmaDocument(server.remote.project()));
-  expect(app.sessions.project("file")).toEqual(parseSigmaDocument(server.remote.project()));
-  expect(shapeIds(app.window.project())).toEqual(["shape_3"]);
+  expect(server.remote.snapshot().byteLength).toBe(serverBytes(filler, (server, append) => {
+    otherWrites(server, LONG_LINE);
+    for (let count = 1; count <= 3; count++) append(appended(count));
+  }));
+  await app.settled();
+  app.same(["shape_3"]);
 
   // The other device shortens its line. Once this device has it, its next edit puts the shape back.
   otherWrites(server.remote, "相手の段落");
   await app.type(appended(4));
   await app.type(appended(5));
-  for (const document of [app.window.project(), server.remote.project()]) {
-    expect(shapeIds(document)).toEqual(["shape_2", "shape_3"]);
-    expect(textOf(document, "p_mine")).toBe(appended(5));
-  }
-  expect(app.sessions.project("file")).toEqual(parseSigmaDocument(server.remote.project()));
-  expect(session.journal.outbox()).toEqual([]);
+  expect(server.repairs).toBe(1);
+  expect(textOf(server.remote.project(), "p_mine")).toBe(appended(5));
+  await app.settled();
+  app.same(["shape_2", "shape_3"]);
+  expect(await app.events("shared-document-repair-dropped")).toEqual([]);
+}, 180_000);
+
+it("syncs every later edit when the server refuses the repair main sent, and leaves nothing waiting (MISS.md R34)", async () => {
+  // Main finds room to spare for the repair. The other device's line reaches the server just before it,
+  // and leaves 40 bytes: room for a few more characters, not for the repair (the review of cf26625b).
+  const filler = fillerFor(40, (server, append) => {
+    append(appended(1));
+    otherWrites(server, LONG_LINE);
+  });
+  const state = material(filler);
+  const server = new Server0547(new SharedDocument0547(state));
+  cleanups.push(() => server.remote.destroy());
+  server.beforeRepair = () => {
+    if (server.repairs === 1) otherWrites(server.remote, LONG_LINE);
+  };
+  const app = await start(state, server);
+
+  await app.type(appended(1));
+  expect(server.repairs).toBe(1);
+  expect(server.remote.snapshot().byteLength).toBe(MAX_DOCUMENT_BYTES - 40);
+  expect(await app.events("shared-document-repair-dropped")).toEqual([
+    expect.objectContaining({ fileId: "file", code: "DOCUMENT_LIMIT", status: 400 }),
+  ]);
+  // The edits never built on it: the next append and the one after it are taken, as by 0.547.0's code.
+  await app.type(appended(2));
+  await app.type(appended(3));
+  expect(textOf(server.remote.project(), "p_mine")).toBe(appended(3));
+  expect(server.remote.snapshot().byteLength).toBe(serverBytes(filler, (server, append) => {
+    append(appended(1));
+    otherWrites(server, LONG_LINE);
+    for (let count = 2; count <= 3; count++) append(appended(count));
+  }));
+  await app.settled();
+  app.same(["shape_3"]);
+
+  // The other device shortens its line. Once this device has it, its next edit puts the shape back.
+  otherWrites(server.remote, "相手の段落");
+  await app.type(appended(4));
+  await app.type(appended(5));
+  expect(server.repairs).toBe(2);
+  await app.settled();
+  app.same(["shape_2", "shape_3"]);
   // Taken, the repair is kept like the server's update; only the refused one was dropped.
-  expect((await app.ledger()).filter((entry) => entry.event === "shared-document-repair-dropped")).toHaveLength(1);
+  expect(await app.events("shared-document-repair-dropped")).toHaveLength(1);
+  expect(await app.events("shared-document-repair-deferred")).toEqual([]);
 }, 180_000);

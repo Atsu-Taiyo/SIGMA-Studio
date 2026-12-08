@@ -8,7 +8,7 @@ import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { createId } from "@/lib/id";
 import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
 import type { LocalSigmaDocStore } from "../local-sigma-doc-store";
-import { SharedDocument } from "../../src/features/collaboration/model/shared-document";
+import { REPAIR_RESERVE_BYTES, SharedDocument } from "../../src/features/collaboration/model/shared-document";
 import { repairIdsForSharing } from "../../src/features/collaboration/model/shareable-ids";
 import {
   fromBase64,
@@ -1320,7 +1320,8 @@ export class CollaborationSessions {
   /**
    * Sends the window's repair (`Session.repair`) alone. Once the server takes it, it is kept and given
    * to the windows like the server's update (`receive`). Refused, it is dropped: the edits never built
-   * on it, and the entities stay lost until a window tries again. Unsent for any other reason, it is
+   * on it, and the entities stay lost until a window tries again. Put off the same way when the material
+   * would keep less than `REPAIR_RESERVE_BYTES` of room after it. Unsent for any other reason, it is
    * kept for the next sync, unless a newer one came meanwhile.
    */
   private async sendRepair(fileId: string, prefix: string): Promise<void> {
@@ -1328,6 +1329,15 @@ export class CollaborationSessions {
     const repair = session.repair;
     if (!repair) return;
     session.repair = undefined;
+    // Sent only while the material keeps room to spare after it, as the server measures it: the edits typed
+    // while it is on its way reach the server after it, and must not be refused for the room it took. This
+    // copy has the server's latest update (`synchronize` read it) and every edit of this device.
+    try {
+      session.journal.document.prepareUpdate(fromBase64(repair.update, MAX_UPDATE_BYTES), (document) => { parseSigmaDocument(document); }, REPAIR_RESERVE_BYTES).destroy();
+    } catch (error) {
+      logLedgerEvent(path.join(path.dirname(this.directory), "data"), "shared-document-repair-deferred", { fileId, cause: error instanceof Error ? error.message : "UNKNOWN" });
+      return;
+    }
     const identity: OperationIdentity = { operationId: repair.operationId, actorId: this.registry.files[fileId].actorId, kind: "manual" };
     try {
       const result = await this.request<{ acks: { operationId: string; seq: number }[] }>(`${prefix}/updates`, {

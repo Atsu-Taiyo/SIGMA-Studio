@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type * as Y from "yjs";
 import { SharedDocument as SharedDocument0547 } from "../../../../tests/fixtures/collaboration-v0.547.0/shared-document";
 import { MAX_DOCUMENT_BYTES } from "./protocol";
-import { SharedDocument } from "./shared-document";
+import { REPAIR_RESERVE_BYTES, SharedDocument } from "./shared-document";
 import type { ObjectValue } from "./value";
 
 /**
@@ -410,10 +410,43 @@ describe("putting back a lost shape near the size limit (MISS.md R34)", () => {
     for (const server of servers) expect(shapeIds(server)).toEqual(["kept", "lost"]);
   });
 
+  it("offers the repair only while the material keeps REPAIR_RESERVE_BYTES of room after it", () => {
+    /** The device's edit, on the material made `filler` characters larger, and the repair it offers then. */
+    const offered = (filler: number) => {
+      const device = lostShapeMaterial(filler);
+      device.doc.clientID = 10;
+      edit(device, (value) => setText(value, "p_new", "新しい版の段落。"));
+      return { device, repair: device.offerRepair() };
+    };
+    /** The material's room after `repair`, in the measure the server's check is nearer to. */
+    const roomAfter = (device: SharedDocument, repair: Uint8Array) => {
+      const candidate = device.prepareUpdate(repair, () => {});
+      const room = MAX_DOCUMENT_BYTES - Math.max(candidate.snapshot().byteLength, jsonBytes(candidate));
+      candidate.destroy();
+      return room;
+    };
+    const measured = 3_000_000;
+    const probe = offered(measured);
+    const filler = measured + roomAfter(probe.device, probe.repair!) - REPAIR_RESERVE_BYTES;
+    probe.device.destroy();
+    // The repair's client id is drawn at random, so its size varies by a few bytes: 16 either side.
+    const spare = offered(filler - 16);
+    expect(spare.repair).toBeDefined();
+    expect(roomAfter(spare.device, spare.repair!)).toBeGreaterThanOrEqual(REPAIR_RESERVE_BYTES);
+    const short = offered(filler + 16);
+    expect(short.repair).toBeUndefined();
+    // Not sent, it is tried again with the next writer's update, as when it does not fit at all.
+    expect(shapeIds(short.device)).toEqual(["kept"]);
+    for (const { device } of [spare, short]) device.destroy();
+  }, 120_000);
+
+  /** More than `REPAIR_RESERVE_BYTES`: with it missing, a device's copy has room for its repair. */
+  const BEYOND_RESERVE = "。".repeat(23_000);
+
   it("takes a device's next edits after the server refuses its repair, which they do not build on", () => {
     /**
-     * Another device's edit, which this device has not received, leaves the server alone near the
-     * limit; then this device appends to its paragraph three times, offering its repair after each.
+     * Another device's long edit, which this device has not received, leaves the server alone near
+     * the limit; then this device appends to its paragraph three times, offering its repair after each.
      */
     const appends = (filler: number, writer: Writer) => {
       const servers = serversOf(lostShapeMaterial(filler));
@@ -421,7 +454,7 @@ describe("putting back a lost shape near the size limit (MISS.md R34)", () => {
       device.doc.clientID = 10;
       const other = new SharedDocument0547(servers[0].snapshot());
       other.doc.clientID = 30;
-      accept(servers, sent(other, () => edit(other, (value) => setText(value, "p_old", `古い版の段落${"。".repeat(200)}`))));
+      accept(servers, sent(other, () => edit(other, (value) => setText(value, "p_old", `古い版の段落${BEYOND_RESERVE}`))));
       const repairs = [1, 2, 3].map((count) => {
         accept(servers, sent(device, () => edit(device, (value) => setText(value, "p_new", `新しい版の段落${"。".repeat(count)}`))));
         return device.offerRepair?.();
@@ -434,7 +467,7 @@ describe("putting back a lost shape near the size limit (MISS.md R34)", () => {
     const reference = appends(filler, SharedDocument0547).servers[0];
     expect(reference.snapshot().byteLength).toBe(MAX_DOCUMENT_BYTES - 8);
     const { servers, device, repairs } = appends(filler, SharedDocument);
-    // The repair after the first append fits the device's copy, but not the server's.
+    // The repair after the first append fits the device's copy with room to spare, but not the server's.
     const [repair, ...later] = repairs;
     expect(repair).toBeDefined();
     for (const server of servers) expect(() => server.prepareUpdate(repair!, () => {})).toThrow("DOCUMENT_LIMIT");

@@ -38,6 +38,16 @@ type Stored = Value | Y.Map<Stored> | Y.Array<Stored> | Y.XmlFragment;
 export const INITIALIZE_ORIGIN = Symbol("collaboration.initialize");
 export const REMOTE_ORIGIN = Symbol("collaboration.remote");
 export const LOCAL_ORIGIN = Symbol("collaboration.local");
+/**
+ * The room a repair of lost entities (`offerRepair`, MISS.md R34) leaves under the server's document
+ * limit, measured as the server measures it (`prepareUpdate`: the stored state and the JSON). Edits
+ * typed while the repair is on its way reach the server after it, so they must still fit once it is
+ * taken. One wait is at most the 20 s request timeout; 200 characters typed in separate writes add
+ * about 600 bytes to the stored state and to the JSON (1,200 to the JSON when each character is
+ * escaped), so 64 KiB is many times what a user types in one wait, and holds a paste of about 21,000
+ * characters too. A repair that would leave less is not sent, and is tried again later.
+ */
+export const REPAIR_RESERVE_BYTES = 64 * 1024;
 
 /** One CRDT history. JSON is only an adapter projection, never a second editable store. */
 export class SharedDocument {
@@ -126,7 +136,8 @@ export class SharedDocument {
     this.doc.destroy();
   }
 
-  project(): ObjectValue {
+  /** `limit`: the JSON's largest size, the server's document limit unless a room is kept under it. */
+  project(limit = MAX_DOCUMENT_BYTES): ObjectValue {
     this.identity();
     this.projectingPlacements = this.effectivePlacements();
     let value: ObjectValue;
@@ -140,7 +151,7 @@ export class SharedDocument {
     assertUniqueIds(value);
     if (
       new TextEncoder().encode(JSON.stringify(value)).byteLength >
-      MAX_DOCUMENT_BYTES
+      limit
     )
       throw new Error("DOCUMENT_LIMIT");
     return value;
@@ -234,9 +245,10 @@ export class SharedDocument {
    * replica's writes never build on it, so they go through whether or not the server takes it. A
    * device sends it alone after its writes, and applies it only once the server has taken it (it
    * comes back as the server's update). Made only when it passes, here, the check the server makes
-   * of an update (`prepareUpdate`). The server may still refuse it (it may hold another writer's
-   * update this replica has not received): it is then dropped, and the entities stay lost until the
-   * next try.
+   * of an update (`prepareUpdate`) and still leaves `REPAIR_RESERVE_BYTES` of room: the writes made
+   * while it is on its way reach the server after it, and must not be refused for the room it took.
+   * The server may still refuse it (it may hold another writer's update this replica has not
+   * received): it is then dropped, and the entities stay lost until the next try.
    */
   offerRepair(): Uint8Array | undefined {
     const client = String(this.doc.clientID);
@@ -258,7 +270,7 @@ export class SharedDocument {
         copy.listAgain(lost.map(({ id, list }) => ({ id, token: crypto.randomUUID(), list })));
       });
       const update = copy.difference(this.vector());
-      this.prepareUpdate(update, () => {}).destroy();
+      this.prepareUpdate(update, () => {}, REPAIR_RESERVE_BYTES).destroy();
       return update;
     } catch {
       return undefined;
@@ -320,10 +332,14 @@ export class SharedDocument {
     return current instanceof Y.Array ? current : undefined;
   }
 
-  /** Validate in isolation: a Yjs transaction cannot roll back a rejected binary update. */
+  /**
+   * Validate in isolation: a Yjs transaction cannot roll back a rejected binary update. `reserve`:
+   * the room the document must still have under its limit after the update, in both measures.
+   */
   prepareUpdate(
     update: Uint8Array,
     validate: (document: ObjectValue) => void,
+    reserve = 0,
   ): SharedDocument {
     if (update.byteLength > MAX_UPDATE_BYTES) throw new Error("PAYLOAD_LIMIT");
     const candidate = new SharedDocument(this.snapshot());
@@ -331,9 +347,9 @@ export class SharedDocument {
       Y.applyUpdate(candidate.doc, update, REMOTE_ORIGIN);
       if (!sameValue(this.identity(), candidate.identity()))
         throw new Error("DOCUMENT_IDENTITY_CHANGED");
-      if (candidate.snapshot().byteLength > MAX_DOCUMENT_BYTES)
+      if (candidate.snapshot().byteLength > MAX_DOCUMENT_BYTES - reserve)
         throw new Error("DOCUMENT_LIMIT");
-      const next = candidate.project();
+      const next = candidate.project(MAX_DOCUMENT_BYTES - reserve);
       const current = this.project();
       if (next.docId !== current.docId || next.version !== current.version)
         throw new Error("DOCUMENT_IDENTITY_CHANGED");
