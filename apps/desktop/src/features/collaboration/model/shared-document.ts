@@ -31,20 +31,14 @@ type LostEntry = { id: string; list: string; target: Y.Array<Stored> };
 interface UndoPass {
   steps: StackItem[];
   others: Map<Y.AbstractType<unknown>, boolean>;
+  /** The lists that entities lost with their container go back to (`lostEntries`). */
+  lostLists: ReadonlySet<object>;
 }
 type Stored = Value | Y.Map<Stored> | Y.Array<Stored> | Y.XmlFragment;
 export const INITIALIZE_ORIGIN = Symbol("collaboration.initialize");
 export const REMOTE_ORIGIN = Symbol("collaboration.remote");
 export const LOCAL_ORIGIN = Symbol("collaboration.local");
-/**
- * Room a repair leaves under the size limits (MISS.md R34): one whole update, the largest a server
- * takes, so the write a repair comes with (an edit, an undo, an approved proposal, the catalog's
- * title) never fails the size check for the repair's sake. It also covers edits the server has and
- * this replica has not received yet, up to that size.
- */
-const REPAIR_ROOM_BYTES = MAX_UPDATE_BYTES;
-
-/** `repairLostEntries`: sent like a local write, but not part of any undo step. */
+/** `writeExtra`: sent like a local write, but not part of any undo step. */
 export const REPAIR_ORIGIN = Symbol("collaboration.repair");
 
 /** One CRDT history. JSON is only an adapter projection, never a second editable store. */
@@ -159,13 +153,13 @@ export class SharedDocument {
     origin: unknown = LOCAL_ORIGIN,
   ): void {
     assertJsonValue(written);
-    this.repairIfPending();
     const oldIds = collectIds(before);
     const after = separateInsertedIds(before, written, (id) => this.deleted.get(id) === true, oldIds);
     assertUniqueIds(after);
     if (after.docId !== before.docId || after.version !== before.version)
       throw new Error("DOCUMENT_IDENTITY_CHANGED");
     const nextIds = collectIds(after);
+    const start = this.vector();
     const clock = Y.getState(this.doc.store, this.doc.clientID);
     this.doc.transact(() => {
       for (const id of oldIds.keys())
@@ -176,6 +170,7 @@ export class SharedDocument {
       );
       if (this.listsInOwnContainerSince(clock)) this.registerRepairing();
     }, origin);
+    this.writeExtra(start);
   }
 
   /** Records this client in `repairingClients`, once per client id. */
@@ -221,13 +216,6 @@ export class SharedDocument {
     return false;
   }
 
-  /** Repairs lost entries once after another writer's update, the only kind that can lose them. */
-  private repairIfPending(skip?: ReadonlySet<string>): void {
-    if (!this.repairPending) return;
-    this.repairPending = false;
-    this.repairLostEntries(skip);
-  }
-
   /**
    * Shows again the entities whose list entry was lost with its container (MISS.md R34).
    *
@@ -239,24 +227,54 @@ export class SharedDocument {
    * each add an entry; the placement they converge on shows exactly one of them, as for concurrent
    * moves, so no entity is shown twice (also by a server that does not repair). Only entities a
    * repairing client wrote are listed again (`repairingClients`); an older version's stay lost, as
-   * they did before.
+   * they did before. Tried after another writer's update, the only kind that can lose an entry (and
+   * after opening, an undo or a redo); with this client's record (`registerRepairing`) when an undo
+   * or redo lists an entity in a container it puts back (`records`).
    *
-   * Runs in its own transaction: it is sent like a local write, and undoing the write that came
-   * with it does not lose the entities again.
-   *
-   * The repair is extra to the write it comes with, and is left out when the document with it would
-   * not keep `REPAIR_ROOM_BYTES` under the size limits: a write that fits without it must not be
-   * refused for it (the server writes an approved proposal and the catalog's title through `change`,
-   * and the title is written again before each request). Nothing is written then, and the entities
-   * stay lost until a later try finds room: the next write after another writer's update, an undo or
-   * redo, or the next opening of the document.
+   * Written after the write, in a transaction of its own: it is sent like a local write, after the
+   * write, and undoing the write does not lose the entities again. It is extra to the write, and is
+   * written only when it passes the server's check after the write (`extraFits`). Otherwise nothing
+   * is written; the entities stay lost until the next try, and the record is left out. A write that
+   * the server takes alone is never refused for it: a device sends the write first, and the server
+   * commits the write and this as one update only after the same check. This replica's next writes
+   * build on what it wrote, so it is decided before writing, not dropped after a refusal.
    */
-  private repairLostEntries(skip?: ReadonlySet<string>): void {
-    const lost = this.lostEntries(skip);
-    if (lost.length > 0 && this.repairFits(lost)) this.writeRepair(lost);
+  private writeExtra(start: Uint8Array, records = false): void {
+    const lost = this.repairPending ? this.lostEntries() : [];
+    this.repairPending = false;
+    if (!records && !lost.length) return;
+    const entries: Placement[] = lost.map(({ id, list }) => ({ id, token: crypto.randomUUID(), list }));
+    const write = (replica: SharedDocument) =>
+      replica.doc.transact(() => {
+        if (records) replica.registerRepairing();
+        replica.listAgain(entries);
+      }, REPAIR_ORIGIN);
+    if (this.extraFits(start, write)) write(this);
   }
 
-  /** The entities `repairLostEntries` would list again, with the list each goes to. */
+  /**
+   * Whether what follows this replica's write since `start` passes the check the server makes of an
+   * update (`prepareUpdate`: its size, and the stored state's and the projected document's), and
+   * the write with it still fits one update: the server commits an approved proposal or the
+   * catalog's title it writes through `change` with what follows it, as one update. Tried on a copy
+   * under this client's id, so it costs as many bytes as here.
+   */
+  private extraFits(start: Uint8Array, write: (replica: SharedDocument) => void): boolean {
+    const trial = new SharedDocument(this.snapshot());
+    try {
+      trial.doc.clientID = this.doc.clientID;
+      write(trial);
+      if (trial.difference(start).byteLength > MAX_UPDATE_BYTES) return false;
+      this.prepareUpdate(trial.difference(this.vector()), () => {}).destroy();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      trial.destroy();
+    }
+  }
+
+  /** The entities lost with their container that are listed again, with the list each goes to. */
   private lostEntries(skip?: ReadonlySet<string>): LostEntry[] {
     const tokens = new Map<Y.Array<Stored>, Set<string>>();
     const lost: LostEntry[] = [];
@@ -279,41 +297,13 @@ export class SharedDocument {
     return lost;
   }
 
-  private writeRepair(lost: readonly LostEntry[]): void {
-    this.doc.transact(() => {
-      for (const { id, list, target } of lost) {
-        const entry = { id, token: crypto.randomUUID() };
-        target.push([entry]);
-        this.placements.set(id, { ...entry, list });
-      }
-    }, REPAIR_ORIGIN);
-  }
-
-  /**
-   * Whether the document with this repair keeps `REPAIR_ROOM_BYTES` under both size limits the
-   * server checks (`prepareUpdate`: the stored state and the projected document). Tried on a copy
-   * under this client's id, so it costs as many bytes as here; only when something is lost. A
-   * document without the room before the repair skips the copy.
-   */
-  private repairFits(lost: readonly LostEntry[]): boolean {
-    const limit = MAX_DOCUMENT_BYTES - REPAIR_ROOM_BYTES;
-    const state = this.snapshot();
-    if (state.byteLength > limit) return false;
-    const trial = new SharedDocument(state);
-    try {
-      trial.doc.clientID = this.doc.clientID;
-      trial.writeRepair(lost.flatMap(({ id, list }) => {
-        const target = trial.listAt(list);
-        return target ? [{ id, list, target }] : [];
-      }));
-      return (
-        trial.snapshot().byteLength <= limit &&
-        new TextEncoder().encode(JSON.stringify(trial.project())).byteLength <= limit
-      );
-    } catch {
-      return false;
-    } finally {
-      trial.destroy();
+  /** Lists each entity again at the end of the list its placement names, under the placement's token. */
+  private listAgain(entries: readonly Placement[]): void {
+    for (const { id, token, list } of entries) {
+      const target = this.listAt(list);
+      if (!target) continue;
+      target.push([{ id, token }]);
+      this.placements.set(id, { id, token, list });
     }
   }
 
@@ -369,7 +359,8 @@ export class SharedDocument {
   createUndoManager(
     origins: Set<unknown> = new Set([LOCAL_ORIGIN]),
   ): Y.UndoManager {
-    let pass: UndoPass = { steps: [], others: new Map() };
+    const idle = (): UndoPass => ({ steps: [], others: new Map(), lostLists: new Set() });
+    let pass = idle();
     const manager = new Y.UndoManager(
       [
         this.root,
@@ -389,25 +380,23 @@ export class SharedDocument {
       const run = manager[direction].bind(manager);
       manager[direction] = () => {
         const stack = direction === "undo" ? manager.undoStack : manager.redoStack;
-        // Another writer's entity that lost its place is listed again first, so a list this step
-        // created is seen holding it. The step's own entities are left out: it takes them away
-        // (MISS.md R34).
-        this.repairIfPending(this.insertedBy(stack[stack.length - 1]));
-        pass = { steps: [...stack], others: new Map() };
+        // A list this step created stays while another writer's entity that lost its place goes back
+        // to it. The step's own entities are left out: it takes them away (MISS.md R34).
+        const lost = this.lostEntries(this.insertedBy(stack[stack.length - 1]));
+        pass = { steps: [...stack], others: new Map(), lostLists: new Set(lost.map(({ target }) => target)) };
+        const start = this.vector();
         const clock = Y.getState(this.doc.store, this.doc.clientID);
         let result: ReturnType<typeof run>;
         try {
           result = run();
         } finally {
-          pass = { steps: [], others: new Map() };
+          pass = idle();
         }
-        // A step taken back can list an entity again in a container it puts back (a first shape's
-        // figure layer), now under this client's id.
-        if (this.listsInOwnContainerSince(clock))
-          this.doc.transact(() => this.registerRepairing(), REPAIR_ORIGIN);
-        // What the step brought back may have lost its list in the meantime (a first shape whose
-        // figure layer did not stay): it is shown again now, not at the next write.
-        this.repairIfPending();
+        // After the step, as after any write: those entities, and what the step brought back if it
+        // lost its list in the meantime (a first shape whose figure layer did not stay), are shown
+        // again now, and a step that lists an entity in a container it puts back (a first shape's
+        // figure layer) records this client.
+        this.writeExtra(start, this.listsInOwnContainerSince(clock));
         return result;
       };
     }
@@ -426,8 +415,9 @@ export class SharedDocument {
   /**
    * Undo and redo take back only their own step's content (MISS.md R34). A map or list the step
    * created (the figure layer of a first shape) stays, with what it holds, while it lists another
-   * writer's entity: a repair may have put one there. The step's own entries, references,
-   * placements and entities go; an entity also leaves the list that shows it now (`unplace`).
+   * writer's entity (a repair may have put one there) or holds the list such an entity that lost
+   * its place goes back to. The step's own entries, references, placements and entities go; an
+   * entity also leaves the list that shows it now (`unplace`).
    */
   private undoMayDelete(item: Y.Item, pass: UndoPass): boolean {
     let step: StackItem | undefined;
@@ -507,12 +497,16 @@ export class SharedDocument {
     return false;
   }
 
-  /** Whether `type` lists (or refers to) a shown entity at any depth through an entry this step did not add. */
+  /**
+   * Whether `type` lists (or refers to) a shown entity at any depth through an entry this step did
+   * not add, or is the list an entity that lost its place goes back to (`UndoPass.lostLists`).
+   */
   private listsOthers(
     type: Y.AbstractType<unknown>,
     insertions: StackItem["insertions"],
     pass: UndoPass,
   ): boolean {
+    if (pass.lostLists.has(type)) return true;
     const known = pass.others.get(type);
     if (known !== undefined) return known;
     const items: Y.Item[] = type instanceof Y.Map ? [...type._map.values()] : [];

@@ -667,7 +667,16 @@ it("sends the repair of a shape lost with its container, and undo keeps it (MISS
   }
 });
 
-it("sends an edit on a material near the size limit, leaving the repair of a lost shape for later (MISS.md R34)", async () => {
+/** About 1 MiB of quotes, twice that in JSON (Internal #46's review wrote 1,049,298 bytes of them). */
+const QUOTES = '"'.repeat(1_050_000);
+const NEAR_LIMIT_EDITS = [
+  // Internal #46's first review: the stored material 64 bytes under the size limit.
+  { name: "a short edit on a material 64 bytes under the limit", text: "本文を直す", size: "state" },
+  // Its second review: an edit the server takes alone, after which the material's JSON is 61 bytes under the limit.
+  { name: "an edit with quotes that leaves the JSON 61 bytes under the limit", text: QUOTES, size: "json" },
+] as const;
+
+it.each(NEAR_LIMIT_EDITS)("sends $name before the repair of a lost shape, and leaves the repair out (MISS.md R34)", async ({ text, size }) => {
   const shapeIds = (value: { pageLayout?: { overlay?: { overlaySnapshot?: { shapes: { id: string }[] } } } }) =>
     (value.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).map((shape) => shape.id).sort();
   /** Two devices added the first shape at once on a material with a long paragraph; one shape is no longer shown. */
@@ -698,14 +707,28 @@ it("sends an edit on a material near the size limit, leaving the repair of a los
     origin.destroy();
     return state;
   };
-  // 64 bytes under the size limit, as in Internal #46's review.
+  const edit = (value: ObjectValue) => ({
+    ...value,
+    content: [{ type: "paragraph", id: "p1", children: [{ type: "text", text }] }, ...(value.content as ObjectValue[]).slice(1)],
+  });
+  /** The stored size, or the JSON's after the edit by 0.547.0's code, which does not repair. */
+  const measure = (state: Uint8Array) => {
+    if (size === "state") return state.byteLength;
+    const replica = new SharedDocument0547(state);
+    const before = replica.project();
+    replica.change(before, edit(before));
+    const bytes = new TextEncoder().encode(JSON.stringify(replica.project())).byteLength;
+    replica.destroy();
+    return bytes;
+  };
+  const target = MAX_DOCUMENT_BYTES - (size === "state" ? 64 : 61);
   let filler = 3_000_000;
   let state = material(filler);
-  for (let round = 0; round < 3 && state.byteLength !== MAX_DOCUMENT_BYTES - 64; round++) {
-    filler += MAX_DOCUMENT_BYTES - 64 - state.byteLength;
+  for (let round = 0; round < 3 && measure(state) !== target; round++) {
+    filler += target - measure(state);
     state = material(filler);
   }
-  expect(state.byteLength).toBe(MAX_DOCUMENT_BYTES - 64);
+  expect(measure(state)).toBe(target);
   // The server in use has 0.547.0's copy, which has no repair (MISS.md R34).
   const server = new SharedDocument0547(state);
   expect(shapeIds(server.project() as never)).toEqual(["shape_3"]);
@@ -717,10 +740,7 @@ it("sends an edit on a material near the size limit, leaving the repair of a los
   sessions.push(session);
   try {
     const before = session.project();
-    const edited = session.change(before, {
-      ...before,
-      content: [{ type: "paragraph", id: "p1", children: [{ type: "text", text: "本文を直す" }] }, ...before.content.slice(1)],
-    });
+    const edited = session.change(before, edit(before as unknown as ObjectValue) as unknown as typeof before);
     await session.flush();
     // Every operation the app sends, in order, passes the server's check: nothing waits behind a refused repair.
     for (const [, payload] of update.mock.calls) {
@@ -728,11 +748,11 @@ it("sends an edit on a material near the size limit, leaving the repair of a los
       server.prepareUpdate(bytes, () => {}).destroy();
       server.applyUpdate(bytes);
     }
-    expect(JSON.stringify((server.project() as ObjectValue).content)).toContain("本文を直す");
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(((server.project().content as ObjectValue[])[0].children as ObjectValue[])[0].text).toBe(text);
     // The shape waits for room, on this window too.
     expect(shapeIds(edited)).toEqual(["shape_3"]);
-    expect(server.snapshot().byteLength).toBeLessThanOrEqual(MAX_DOCUMENT_BYTES);
   } finally {
     server.destroy();
   }
-}, 120_000);
+}, 180_000);
