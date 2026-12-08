@@ -60,6 +60,9 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@csstools/color-helpers':
+        specifier: ^5.1.0
+        version: 5.1.0
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(zod@4.6.7)

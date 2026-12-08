@@ -121,6 +121,7 @@ export async function createTexProject(
   output: Awaited<ReturnType<typeof renderTexOutputSession>>,
   size: Pick<PdfOutputSessionExpectation, "pageWidthMm" | "pageHeightMm">,
   preamble: string,
+  fontDirectory = path.join(__dirname, "tex-fonts"),
 ): Promise<Buffer> {
   const zip = new JSZip();
   const math = createNativeTexMath(preamble);
@@ -153,14 +154,13 @@ export async function createTexProject(
   zip.file("page-list.tex", list.join("\n") + "\n");
   zip.file("reference.pdf", output.reference);
   zip.file("artwork.pdf", output.artwork);
-  const directory = path.join(__dirname, "tex-fonts");
   const fontFiles = [
     ...textFaces.flatMap(({ family }) => weights.map(({ weight }) => `${family}-${weight}.ttf`)),
     "noto-sans-symbols-400.ttf", "stix-two-math-400.ttf",
     ...[...textFaces.map(face => face.family), "noto-sans-symbols", "stix-two-math"].map(family => family + "-LICENSE.txt"),
   ];
   for (const name of fontFiles) {
-    zip.file("fonts/" + name, await readFile(path.join(directory, name)));
+    zip.file("fonts/" + name, await readFile(path.join(fontDirectory, name)));
   }
   zip.file("README.txt", t("texProject.instructions") + "\n");
   return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE", compressionOptions: { level: 3 } });

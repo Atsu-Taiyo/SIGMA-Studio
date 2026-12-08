@@ -17,7 +17,7 @@ Debian・Ubuntu では apt install texlive-luatex texlive-latex-recommended で�
 
 各行・式は元の開始位置と幅に収めます。行を増やす場合は SigmaPlace を追加し、座標を調整してください。図・罫線は artwork.pdf にあります。未編集ページは reference.pdf の紙面を等倍で使用し、ページの TeX を編集するとそのページを組み直します。main.tex を編集すると全ページを組み直します。常に再組版するには main.tex の \SigmaReuseLayouttrue を \SigmaReuseLayoutfalse に変更します。
 
-formulas/ がある場合は、標準の組版に移せなかった式 (Web専用の書き方や書きかけの式) を収録しています。ファイル先頭のコメントが原式です。末尾の数式を書き換えると、元の描画を新しい式で置き換えられます。`,
+formulas/ がある場合は、標準の組版に移せなかった式 (Web専用の書き方、書きかけの式、LuaLaTeXにない色や表の形など) を収録しています。ファイル先頭のコメントが原式です。末尾の数式を書き換えると、元の描画を新しい式で置き換えられます。`,
   },
   toolbar: {
     title: "PDFプレビュー",

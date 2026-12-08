@@ -70,9 +70,9 @@ Chromiumには**複数ページの分割をさせません**。1回の`printToPD
 
 各行は元の幅に収まります。行やページを増やす編集では、配置もTeX側で調整します。TeXに直接移せない式は元の描画を保持し、`formulas/` の該当ファイルに原式をコメントとして載せます。そのファイルの数式を編集すると、該当ページに反映されます。
 
-TeXに移すのは、命令が許可リスト (`electron/tex-project-math.ts`) にあり、KaTeXが読める式だけです。`x^` や `\frac{1}` のような書きかけの式は、LuaLaTeXの実行全体を止めるため、元の描画を保持します。図形・画像・表・グラフ・立体・図の中の文字は `artwork.pdf` に残り、編集の対象になりません。
+TeXに移すのは、LuaLaTeXで組めると確かめた形だけでできた式です (`electron/tex-project-math.ts`)。KaTeXはLuaLaTeXより多くを受け付けるため、判定は許可リストで行い、知らない命令・色・環境は元の描画と差し替え用ファイルに回します。命令は `TEX_MATH_COMMANDS` にあるものだけです。色はKaTeXと同じ読み方 (CSSの色名・`#rgb`・`#rrggbb`) で xcolor の `[HTML]` に書き換え、書き換えられない色 (透明度つき、CSSにない名前) は回します。環境は `aligned`・`gathered`・`cases`・行列・`smallmatrix`・`array` だけで、列の数 (行列は amsmath の上限10列、`array` は `l`・`c`・`r`・`|` だけの列指定) を超えるセル、行の先頭以外の `\hline`、両方が読めない `\\[...]` の幅は回します。`\text` などの引数はテキストとして調べ、`_`・`^` などの数式の記号があれば回します。数式の中の日本語は `\text` で組み、それ以外のASCII外の文字は (LuaLaTeXの数式フォントにないと黙って消えるため) 回します。最後にKaTeXで読めるかを確かめ、`x^` や `\frac{1}` のような書きかけの式も、LuaLaTeXの実行全体を止めるため回します。図形・画像・表・グラフ・立体・図の中の文字は `artwork.pdf` に残り、編集の対象になりません。
 
-`tests/electron/tex-export.spec.ts` は、書き出したZIPの中身と、`reference.pdf` が通常のPDFと同じ文字・座標であることを必須のElectronスモークで確かめます。LuaLaTeXで組む検査は、`SIGMA_STUDIO_TEST_LUALATEX` を設定したときだけ動きます。CIでは「Editable TeX compiled with LuaLaTeX」ジョブが Ubuntu の `texlive-luatex` と `texlive-latex-recommended` を入れて、この検査を実行します。この検査は、2ページの教材と、本文・数式・図・表・グラフ・立体・ヘッダー・フッター・追加フォントを含む見本の教材 (`tex-export.fixture.ts`) を使います。そのまま組んだ場合、全ページを組み直した場合、1ページを編集した場合のそれぞれでコンパイルが通るかを見ます。
+`tests/electron/tex-export.spec.ts` は、書き出したZIPの中身と、`reference.pdf` が通常のPDFと同じ文字・座標であることを必須のElectronスモークで確かめます。LuaLaTeXで組む検査は、`SIGMA_STUDIO_TEST_LUALATEX` を設定したときだけ動きます。CIでは「Editable TeX compiled with LuaLaTeX」ジョブが Ubuntu の `texlive-luatex` と `texlive-latex-recommended` を入れて、この検査を実行します。この検査は、2ページの教材と、本文・数式・図・表・グラフ・立体・ヘッダー・フッター・追加フォントを含む見本の教材 (`tex-export.fixture.ts`) を使います。そのまま組んだ場合、全ページを組み直した場合、1ページを編集した場合のそれぞれでコンパイルが通るかを見ます。同じジョブは、許可リストの命令・KaTeXの色名148個・環境の形をひととおり使う見本集 (`tests/helpers/tex-math-samples.ts`) のうち書き出しがTeXにする式を、書き出しと同じ `main.tex` で1回にまとめて組み (`electron/tex-project-lualatex.test.ts`)、エラーか、消えた文字が1つでもあれば失敗します。許可リストに命令を足すときは、見本集にその命令を使う式も足します (`electron/tex-project-math.test.ts` が、見本で使われていない命令を失敗にします)。
 
 ## 不変条件
 

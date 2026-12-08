@@ -452,6 +452,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends texlive-luatex texlive-latex-recommended gnome-keyring
           lualatex --version
+      - name: Compile every formula sample the export writes as TeX in one LuaLaTeX run
+        env:
+          SIGMA_STUDIO_TEST_LUALATEX: lualatex
+        run: pnpm --filter @sigma-studio/desktop exec vitest run electron/tex-project-lualatex.test.ts
       - name: Build the static desktop renderer and actual main/preload
         run: pnpm --filter @sigma-studio/desktop run electron:prepare
       - name: Allow the installed Electron binary to create its Linux sandbox
