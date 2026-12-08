@@ -35,7 +35,7 @@ export function electronPdfOutputTarget(webContents: WebContents): PdfOutputTarg
       try {
         await window.loadURL(url);
       } catch (error) {
-        if (!page.isClosed()) page.close();
+        if (!page.isClosed()) window.close();
         throw error;
       }
       return page;
