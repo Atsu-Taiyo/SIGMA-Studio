@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  claimOwnAutomationWrite,
   decideExternalDocumentChange,
   nextObservedRevisionAfterQuietOutcome,
   queueLatestDocumentChange,
@@ -200,6 +201,32 @@ describe("document replacement save gate", () => {
  * (積むと ⌘Z + autosave で外部の書き手の変更をディスク上から消してしまう)。
  * どの入力でどこへ行くかを表で固定する。
  */
+describe("claimOwnAutomationWrite", () => {
+  const write = (proposalIds: string[], contentFingerprint: string) => ({ proposalIds, contentFingerprint });
+
+  it("does not look at the read version when no AI write is pending", () => {
+    const fingerprint = vi.fn(() => "read");
+    expect(claimOwnAutomationWrite([], fingerprint)).toEqual({ isOwnAutomation: false, proposalIds: [], remaining: [] });
+    expect(fingerprint).not.toHaveBeenCalled();
+  });
+
+  it("is the app's own write only when the read version is the one an approval wrote", () => {
+    const pending = [write(["p1"], "ai")];
+    expect(claimOwnAutomationWrite(pending, () => "ai")).toEqual({ isOwnAutomation: true, proposalIds: ["p1"], remaining: [] });
+    // 後から届いた別の版。承認の ID が残っていても、自分たちの操作にしない (#597 のレビュー)。
+    expect(claimOwnAutomationWrite(pending, () => "outside")).toEqual({ isOwnAutomation: false, proposalIds: [], remaining: pending });
+  });
+
+  it("uses up the matched approval and the ones before it, and keeps the ones written later", () => {
+    const pending = [write(["p1"], "first"), write(["p2", "p1"], "second"), write(["p3"], "third")];
+    expect(claimOwnAutomationWrite(pending, () => "second")).toEqual({
+      isOwnAutomation: true,
+      proposalIds: ["p1", "p2"],
+      remaining: [write(["p3"], "third")],
+    });
+  });
+});
+
 describe("decideExternalDocumentChange", () => {
   const base = { id: "base" };
   const mine = { id: "mine" };
@@ -392,7 +419,19 @@ describe("external document change wiring", () => {
     expect(body).toContain("lastSuccessfulSave: successfulDocumentSavesRef.current.get(eventFileId)");
     // 作者で分ける。ここを固定値にすると、他者の書き込みが 1 手として積まれて
     // ⌘Z + autosave でディスク上から消える (あるいは AI 適用が戻せなくなる)。
-    expect(body).toContain("isOwnAutomation: autoAppliedProposalIds.length > 0");
+    expect(body).toContain("isOwnAutomation: own.isOwnAutomation,");
+  });
+
+  it("decides whether a read is the app's own AI write in one function, for both the undo step and the merge side", () => {
+    // 自分たちの操作かを決めるのは `claimOwnAutomationWrite` だけ。分類 (1 手として積むか) も、競合を承認の側
+    // (prefer-theirs) で解くかも、その答えを使う。提案 ID の有無だけで決めると、入口がやめて残った ID で、
+    // 後から届いた別の書き込みまで自分たちの操作と取り違えた (#597 のレビュー)。
+    const body = processDocumentChangeBody();
+    expect(body.match(/claimOwnAutomationWrite\(/gu)).toHaveLength(1);
+    expect(body).toContain("claimOwnAutomationWrite(pending, () => sigmaDocumentContentFingerprint(migrated))");
+    expect(body).toContain('own.isOwnAutomation ? { resolution: "prefer-theirs" } : undefined');
+    expect(body).toContain("proposalIds: own.proposalIds,");
+    expect(body).not.toMatch(/proposalIds\.length > 0|autoAppliedProposalIds/u);
   });
 
   it("waits for an in-flight save before classifying", () => {
@@ -436,16 +475,16 @@ describe("external document change wiring", () => {
     expect(foreignMerge).not.toContain("applyAutoApprovedExternalDocument(");
   });
 
-  it("consumes the pending proposal ids as soon as it reads them", () => {
-    // 取り残すと、次の純粋な他者書き込みが own automation と誤判定され、1 手として
-    // 積まれて ⌘Z + autosave で相手の変更をディスクから消す。
+  it("claims the pending AI writes against the version it read, and keeps only the ones not yet read", () => {
     const body = processDocumentChangeBody();
-    const read = body.indexOf("const ids = pendingAutoAppliedProposalIdsByFileRef.current.get(eventFileId)");
-    const consume = body.indexOf("pendingAutoAppliedProposalIdsByFileRef.current.delete(eventFileId);", read);
+    const read = body.indexOf("const pending = pendingAutoAppliedWritesByFileRef.current.get(eventFileId)");
+    const keep = body.indexOf("pendingAutoAppliedWritesByFileRef.current.set(eventFileId, claim.remaining);", read);
+    const consume = body.indexOf("pendingAutoAppliedWritesByFileRef.current.delete(eventFileId);", read);
     expect(read).toBeGreaterThan(0);
-    expect(consume).toBeGreaterThan(read);
+    expect(keep).toBeGreaterThan(read);
+    expect(consume).toBeGreaterThan(keep);
     // 入口の中では、追い越されていないと確かめてから読み、await を挟まずに分類する。
-    const take = body.indexOf("const autoAppliedProposalIds = takeAutoAppliedProposalIds();");
+    const take = body.indexOf("const own = claimOwnAutomation();");
     const classify = body.indexOf("decideExternalDocumentChange<SigmaDocument>({");
     expect(take).toBeGreaterThan(body.indexOf("if (isStale()) {"));
     expect(classify).toBeGreaterThan(take);

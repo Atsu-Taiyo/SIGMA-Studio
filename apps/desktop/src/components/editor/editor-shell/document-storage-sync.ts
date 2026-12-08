@@ -3,7 +3,7 @@ import type { RefObject } from "react";
 import { ensurePageLayout, repairDuplicateTopLevelIds, type DocumentBlockClock, type DocumentBlockIdFactory, type SigmaDocument } from "@/features/document";
 import type { EditorSaveState, EditorStateUpdate } from "@/features/editor-state/types";
 import { mergeExternalDocumentChange } from "@/lib/document-block-merge";
-import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
+import { areSigmaDocumentsEquivalent, sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
 import { findBlock } from "@/lib/document-tree";
 import type { Translate } from "@/lib/i18n";
 import { getAppRuntime } from "@/lib/runtime/app-runtime";
@@ -13,9 +13,11 @@ import { getDefaultDocumentSelectionId } from "./document-helpers";
 import type { RunDocumentReplacement } from "./document-replacement-gate";
 import type { DocumentStorageChangeEvent } from "./document-lifecycle-types";
 import {
+  claimOwnAutomationWrite,
   decideExternalDocumentChange,
   decideQuietExternalDocumentChange,
   nextObservedRevisionAfterQuietOutcome,
+  type AutoAppliedWrite,
   type SuccessfulDocumentSave,
 } from "./document-state-sync";
 import { isDesktopStorageChangeEvent, uniqueStringIds, updateDegradedWatcherScopes, type DegradedWatcherScope } from "./workspace-request";
@@ -29,7 +31,8 @@ export interface DocumentStorageSynchronizationOptions {
   openFileIdsRef: RefObject<string[]>;
   workspaceReadyRef: RefObject<boolean>;
   externalChangeFileIdsRef: RefObject<Set<string>>;
-  pendingAutoAppliedProposalIdsByFileRef: RefObject<Map<string, string[]>>;
+  /** 自動承認が書いた版 (提案 ID と中身の指紋)。読んだ版が自分たちの操作かは `claimOwnAutomationWrite` だけが決める。 */
+  pendingAutoAppliedWritesByFileRef: RefObject<Map<string, AutoAppliedWrite[]>>;
   inFlightSavePromiseRef: RefObject<Promise<unknown> | null>;
   successfulDocumentSavesRef: RefObject<Map<string, SuccessfulDocumentSave<SigmaDocument>>>;
   documentStorageChangeProcessorRef: RefObject<((event: DocumentStorageChangeEvent) => void) | null>;
@@ -70,7 +73,7 @@ export function registerDocumentStorageSynchronization({
   openFileIdsRef,
   workspaceReadyRef,
   externalChangeFileIdsRef,
-  pendingAutoAppliedProposalIdsByFileRef,
+  pendingAutoAppliedWritesByFileRef,
   inFlightSavePromiseRef,
   successfulDocumentSavesRef,
   documentStorageChangeProcessorRef,
@@ -109,8 +112,8 @@ export function registerDocumentStorageSynchronization({
         }
 
         if (event.change === "deleted") {
-          // 教材ごと消えたので、溜めた提案 id を持ち越す先が無い。
-          pendingAutoAppliedProposalIdsByFileRef.current.delete(eventFileId);
+          // 教材ごと消えたので、溜めた承認を持ち越す先が無い。
+          pendingAutoAppliedWritesByFileRef.current.delete(eventFileId);
           await switchAwayFromDeletedFile(eventFileId);
           return;
         }
@@ -133,8 +136,8 @@ export function registerDocumentStorageSynchronization({
         }
 
         if (!loaded) {
-          // 読めなかった以上この通知で採用は起きない。id を残すと次の書き込みへ持ち越す。
-          pendingAutoAppliedProposalIdsByFileRef.current.delete(eventFileId);
+          // 読めなかった以上この通知で採用は起きない。溜めた承認は捨てる。
+          pendingAutoAppliedWritesByFileRef.current.delete(eventFileId);
           setSaveState("error");
           setStatusMessage(tEditor("status.externalLoadFailed"));
           return;
@@ -146,18 +149,24 @@ export function registerDocumentStorageSynchronization({
         );
 
         const isStale = () => cancelled || revision !== reloadRevision || eventFileId !== activeFileIdRef.current;
-        // **読んだら消す。** 取り残すと、次の純粋な他者書き込みが own automation と誤判定され、
-        // 1 手として積まれて ⌘Z + autosave で相手の変更をディスクから消す。読んでから分類までは await を
-        // 挟まないので、読み切ってしまってよい。
+        // 読んだ版が自分たちの AI の自動承認で書かれた版かを決め、その承認を使い切る。決めるのは
+        // `claimOwnAutomationWrite` だけで、読んだ中身の指紋が承認の書いた版の指紋と一致したときだけ自分たちの
+        // 操作になる。版と結びつけずに ID だけで決めると、入口が読み込みをやめて ID が残ったとき、後から届いた
+        // 別の書き込みまで自分たちの操作と取り違え、競合した段落を承認の側で解いて、利用者が確定した文字を退避
+        // せずに上書きした (#597 のレビュー)。読んでから分類までは await を挟まない。
         //
-        // 逆に、読む**手前**の早期 return (通知が新しい実行に追い越された / タブが変わった / 入口が差し替えを
-        // やめた) では消さない —— 後続の実行が同じ蓄積を読む必要がある。
-        const takeAutoAppliedProposalIds = () => {
-          const ids = pendingAutoAppliedProposalIdsByFileRef.current.get(eventFileId)
-            ?? event.autoAppliedProposalIds
-            ?? [];
-          pendingAutoAppliedProposalIdsByFileRef.current.delete(eventFileId);
-          return ids;
+        // 読む**手前**の早期 return (通知が新しい実行に追い越された / タブが変わった / 入口が差し替えをやめた)
+        // では使わない —— 後続の実行が同じ承認を読む必要がある。
+        const claimOwnAutomation = () => {
+          const pending = pendingAutoAppliedWritesByFileRef.current.get(eventFileId)
+            ?? (event.autoAppliedWrite ? [event.autoAppliedWrite] : []);
+          const claim = claimOwnAutomationWrite(pending, () => sigmaDocumentContentFingerprint(migrated));
+          if (claim.remaining.length > 0) {
+            pendingAutoAppliedWritesByFileRef.current.set(eventFileId, claim.remaining);
+          } else {
+            pendingAutoAppliedWritesByFileRef.current.delete(eventFileId);
+          }
+          return claim;
         };
         // 自分の保存が返ってきただけ / Payloadが正本と構造的に同一。どちらも新しい
         // revisionを採用するだけで、画面も履歴も動かさない。
@@ -184,7 +193,8 @@ export function registerDocumentStorageSynchronization({
           areEquivalent: areSigmaDocumentsEquivalent,
         });
         if (quiet) {
-          takeAutoAppliedProposalIds();
+          // 読んだ版が承認の書いた版なら、ここで使い切る (画面はもうその中身になっている)。
+          claimOwnAutomation();
           adoptQuietly(quiet);
           return;
         }
@@ -198,7 +208,7 @@ export function registerDocumentStorageSynchronization({
           if (isStale()) {
             return;
           }
-          const autoAppliedProposalIds = takeAutoAppliedProposalIds();
+          const own = claimOwnAutomation();
 
           // 分類だけは純関数へ出してある (`decideExternalDocumentChange`)。この関数は 2 つの
           // await と 5 種の setState を抱えていて、そのままでは「どの入力でどこへ行くか」を
@@ -214,11 +224,11 @@ export function registerDocumentStorageSynchronization({
             // undo できるかは作者で決まる。AI 承認は自分たちの適用なので 1 手として積み、
             // 他者の書き込みは積まない (積むと ⌘Z + autosave でディスク上の変更を消す)。
             //
-            // 提案 id の有無で「自分たちのものか」を判定できるのは、**次の 2 つの前提が
+            // 承認の書いた版の指紋で「自分たちのものか」を判定できるのは、**次の 2 つの前提が
             // 成り立っている間だけ**:
             //
-            // 1. `autoAppliedProposalIds` を付ける箇所が `electron/main.ts` の
-            //    `...(options.autoApplied ? { autoAppliedProposalIds: [proposalId] } : {})`
+            // 1. `autoAppliedWrite` を付ける箇所が `electron/proposal-approval.ts` の
+            //    `...(options.autoApplied ? { autoAppliedWrite: { proposalIds, contentFingerprint } } : {})`
             //    ただ 1 つで、発行元はこのアプリ自身の自動承認経路だけ。MCP 由来の書き込みも
             //    「アプリ自身の自動化が提案を適用した」ものなので own で正しい。
             // 2. `app.requestSingleInstanceLock()` と単一の `mainWindow` により、**エディタの
@@ -228,13 +238,13 @@ export function registerDocumentStorageSynchronization({
             // **マルチウィンドウを入れるならここを見直すこと。** 他ウィンドウの自動適用が own と
             // 誤判定されると、その変更が 1 手として積まれ、⌘Z でメモリから消えたあと dirty 判定の
             // autosave が採用済み revision で書き戻して、相手の変更をディスク上から消す。
-            isOwnAutomation: autoAppliedProposalIds.length > 0,
+            isOwnAutomation: own.isOwnAutomation,
             areEquivalent: areSigmaDocumentsEquivalent,
             merge: (base, mine, theirs) => mergeExternalDocumentChange(
               base,
               mine,
               theirs,
-              autoAppliedProposalIds.length > 0 ? { resolution: "prefer-theirs" } : undefined,
+              own.isOwnAutomation ? { resolution: "prefer-theirs" } : undefined,
             ),
           });
 
@@ -256,7 +266,7 @@ export function registerDocumentStorageSynchronization({
               nextDocument: outcome.document,
               syncedDocument: migrated,
               syncedRevision: loaded.observedRevision,
-              proposalIds: autoAppliedProposalIds,
+              proposalIds: own.proposalIds,
             });
             landed();
             if (backup) {

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { exposeAutoAppliedContentFingerprint, installDesktopRuntimeMock } from "./desktop-runtime-mock";
 import type { ParagraphNode, SigmaBlock, SigmaDocument } from "@/types/sigma-doc";
 import { pageProposalControls } from "./ai-proposal-controls";
 
@@ -345,6 +345,7 @@ test("Issue 3: Ctrl+Z undoes an applied proposal in one step (body restored + st
 });
 
 test("auto-applied proposal is one undo step and preserves earlier document history", async ({ page }) => {
+  await exposeAutoAppliedContentFingerprint(page);
   await setup(page);
 
   const paragraphA = page.locator('.text-flow-editor [data-sigma-doc-id="para_a"]').first();
@@ -362,7 +363,7 @@ test("auto-applied proposal is one undo step and preserves earlier document hist
   await expect(page.locator(PAGE_PROPOSAL_CARD)).toBeVisible({ timeout: 20_000 });
 
   const proposalId = await page.evaluate(() => (
-    window as unknown as { __autoApplyFirstPendingProposal: () => string | null }
+    window as unknown as { __autoApplyFirstPendingProposal: () => Promise<string | null> }
   ).__autoApplyFirstPendingProposal());
   expect(proposalId).toBeTruthy();
   await expect(page.locator(PAGE_PROPOSAL_CARD)).toBeHidden();

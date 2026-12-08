@@ -364,6 +364,7 @@ import {
 queueLatestDocumentChange,
 syncDocumentRefWhenStateIsCurrent,
 takeLatestDocumentChange,
+type AutoAppliedWrite,
 type SuccessfulDocumentSave
 } from "@/components/editor/editor-shell/document-state-sync";
 import {
@@ -1197,7 +1198,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const pendingActiveDocumentChangeRef = useRef<DocumentStorageChangeEvent | null>(null);
   // mainの自動承認通知の直後には、同じ保存を見たfs watcherの一般通知も届く。後者が先の
   // 非同期loadを追い越してもAI適用の履歴情報を失わないよう、active file分だけ別に保持する。
-  const pendingAutoAppliedProposalIdsByFileRef = useRef(new Map<string, string[]>());
+  // 提案IDは、その承認が書いた版の指紋と組で持つ (読んだ版が違えば自分の操作にしない。MISS.md R36)。
+  const pendingAutoAppliedWritesByFileRef = useRef(new Map<string, AutoAppliedWrite[]>());
   const documentStorageChangeProcessorRef = useRef<((event: DocumentStorageChangeEvent) => void) | null>(null);
   const saveWorkspaceState = useCallback(async (state: { openFileIds: string[]; activeFileId: string }) => {
     if (persistent?.workspace.layout && !persistent.workspace.isFocused(persistent.pane.id)) {
@@ -1224,12 +1226,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   }, [finishAiDocumentWrite]);
 
   const dispatchDocumentStorageChange = useCallback((event: DocumentStorageChangeEvent) => {
-    if (event.fileId === activeFileIdRef.current && event.autoAppliedProposalIds?.length) {
-      const existing = pendingAutoAppliedProposalIdsByFileRef.current.get(event.fileId) ?? [];
-      pendingAutoAppliedProposalIdsByFileRef.current.set(
-        event.fileId,
-        uniqueStringIds([...existing, ...event.autoAppliedProposalIds]),
-      );
+    if (event.fileId === activeFileIdRef.current && event.autoAppliedWrite?.proposalIds.length) {
+      const existing = pendingAutoAppliedWritesByFileRef.current.get(event.fileId) ?? [];
+      pendingAutoAppliedWritesByFileRef.current.set(event.fileId, [...existing, event.autoAppliedWrite]);
     }
     if (
       event.fileId === activeFileIdRef.current
@@ -3966,7 +3965,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       openFileIdsRef,
       workspaceReadyRef,
       externalChangeFileIdsRef,
-      pendingAutoAppliedProposalIdsByFileRef,
+      pendingAutoAppliedWritesByFileRef,
       inFlightSavePromiseRef,
       successfulDocumentSavesRef,
       documentStorageChangeProcessorRef,

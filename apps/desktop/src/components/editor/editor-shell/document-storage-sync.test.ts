@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ensurePageLayout, type SigmaDocument } from "@/features/document";
+import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
 import type { DesktopStorageChangeEvent } from "@/types/desktop";
 
 import type { DocumentStorageChangeEvent } from "./document-lifecycle-types";
 import { createCompositionClock } from "../../../../tests/helpers/composition-clock";
 import { createDocumentReplacementGate, type DocumentReplacementReason } from "./document-replacement-gate";
+import type { AutoAppliedWrite } from "./document-state-sync";
 import { registerDocumentStorageSynchronization, type DocumentStorageSynchronizationOptions } from "./document-storage-sync";
 import type { DegradedWatcherScope } from "./workspace-request";
 
@@ -37,6 +39,11 @@ function documentWith(first = "元の段落", second = "次の段落"): SigmaDoc
   });
 }
 
+/** AI の自動承認が `document` を書いたときに main が通知へ載せるもの (提案 ID と、書いた版の指紋)。 */
+function autoAppliedWrite(proposalIds: string[], document: SigmaDocument): AutoAppliedWrite {
+  return { proposalIds, contentFingerprint: sigmaDocumentContentFingerprint(document) };
+}
+
 /** 入口の時刻は既定では本物の setTimeout で進む。時刻を制御するときは `isComposing` と `delay` を偽の時計から渡す。 */
 function setup({ isComposing = () => false, delay }: { isComposing?: () => boolean; delay?: (milliseconds: number) => Promise<void> } = {}) {
   let listener!: (event: DesktopStorageChangeEvent) => void;
@@ -63,7 +70,7 @@ function setup({ isComposing = () => false, delay }: { isComposing?: () => boole
     activeFileIdRef: { current: "file-a" }, documentRef: { current: base }, lastSyncedDocumentRef: { current: base },
     documentObservedRevisionRef: { current: 4 }, selectedIdRef: { current: "second" }, openFileIdsRef: { current: ["file-a"] },
     workspaceReadyRef: { current: true }, externalChangeFileIdsRef: { current: new Set() },
-    pendingAutoAppliedProposalIdsByFileRef: { current: new Map() }, inFlightSavePromiseRef: { current: null },
+    pendingAutoAppliedWritesByFileRef: { current: new Map() }, inFlightSavePromiseRef: { current: null },
     successfulDocumentSavesRef: { current: new Map() }, documentStorageChangeProcessorRef: { current: null },
     blockOperationPorts: { now: () => "2026-09-09T00:00:00.000Z", createId: (prefix) => `${prefix}-normalized` },
     refreshDocumentMetadatas: vi.fn(async () => { order.push("metadata"); }),
@@ -93,7 +100,14 @@ function setup({ isComposing = () => false, delay }: { isComposing?: () => boole
     setActiveFileId: vi.fn((id) => { options.activeFileIdRef.current = id; }),
     setSaveState: vi.fn(), setStatusMessage: vi.fn(),
     setDegradedWatcherScopes: vi.fn((update) => { scopes = typeof update === "function" ? update(scopes) : update; }),
-    dispatchDocumentStorageChange: vi.fn((event) => options.documentStorageChangeProcessorRef.current?.(event)),
+    // EditorShell の dispatch と同じく、開いている教材への自動承認の通知は、書いた版と組で溜めてから流す。
+    dispatchDocumentStorageChange: vi.fn((event) => {
+      if (event.fileId === options.activeFileIdRef.current && event.autoAppliedWrite?.proposalIds.length) {
+        const pending = options.pendingAutoAppliedWritesByFileRef.current;
+        pending.set(event.fileId, [...(pending.get(event.fileId) ?? []), event.autoAppliedWrite]);
+      }
+      options.documentStorageChangeProcessorRef.current?.(event);
+    }),
     tEditor: ((key: string) => key) as DocumentStorageSynchronizationOptions["tEditor"],
   };
   const dispose = registerDocumentStorageSynchronization(options);
@@ -176,20 +190,21 @@ describe("document storage synchronization", () => {
   it("ignores an older notification without consuming the newer automation identities", async () => {
     const h = setup(), oldLoad = deferred(h.loaded), newLoad = deferred(h.loaded);
     vi.mocked(h.options.loadWorkspaceDocument).mockReturnValueOnce(oldLoad.promise).mockReturnValueOnce(newLoad.promise);
-    h.options.pendingAutoAppliedProposalIdsByFileRef.current.set("file-a", ["p1"]);
-    h.emit(h.change({ autoAppliedProposalIds: ["p1"] }));
+    const first = autoAppliedWrite(["p1"], documentWith("最初の承認"));
+    const second = autoAppliedWrite(["p2"], h.loaded.document);
+    h.emit(h.change({ autoAppliedWrite: first }));
     await vi.waitFor(() => expect(h.options.loadWorkspaceDocument).toHaveBeenCalledTimes(1));
-    h.options.pendingAutoAppliedProposalIdsByFileRef.current.set("file-a", ["p1", "p2"]);
-    h.emit(h.change({ timestamp: 2, autoAppliedProposalIds: ["p2"] }));
+    h.emit(h.change({ timestamp: 2, autoAppliedWrite: second }));
     await vi.waitFor(() => expect(h.options.loadWorkspaceDocument).toHaveBeenCalledTimes(2));
     oldLoad.resolve(h.loaded);
     await Promise.resolve();
-    expect(h.options.pendingAutoAppliedProposalIdsByFileRef.current.get("file-a")).toEqual(["p1", "p2"]);
+    expect(h.options.pendingAutoAppliedWritesByFileRef.current.get("file-a")).toEqual([first, second]);
     newLoad.resolve(h.loaded);
+    // 読んだ版は 2 つ目の承認が書いた版。その前の承認も、この版の下に入っているので 1 手にまとめる。
     await vi.waitFor(() => expect(h.options.applyAutoApprovedExternalDocument).toHaveBeenCalledWith({
       nextDocument: h.loaded.document, syncedDocument: h.loaded.document, syncedRevision: 5, proposalIds: ["p1", "p2"],
     }));
-    expect(h.options.pendingAutoAppliedProposalIdsByFileRef.current.has("file-a")).toBe(false);
+    expect(h.options.pendingAutoAppliedWritesByFileRef.current.has("file-a")).toBe(false);
     expect(h.options.saveUnsavedEditBackup).not.toHaveBeenCalled();
     expect(h.options.resetEditorDocument).not.toHaveBeenCalled();
   });
@@ -274,11 +289,11 @@ describe("document storage synchronization", () => {
     const h = setup({ isComposing: () => true });
     h.options.documentRef.current = documentWith("保存後の入力");
     h.options.successfulDocumentSavesRef.current.set("file-a", { fileId: "file-a", document: h.loaded.document, revision: 6, dirtyRevision: 1 });
-    h.options.pendingAutoAppliedProposalIdsByFileRef.current.set("file-a", ["p1"]);
+    h.options.pendingAutoAppliedWritesByFileRef.current.set("file-a", [autoAppliedWrite(["p1"], h.loaded.document)]);
     h.emit();
     await h.settled();
     expect(h.options.documentObservedRevisionRef.current).toBe(5);
-    expect(h.options.pendingAutoAppliedProposalIdsByFileRef.current.has("file-a")).toBe(false);
+    expect(h.options.pendingAutoAppliedWritesByFileRef.current.has("file-a")).toBe(false);
     expect(h.locks).toEqual([]);
     expect(h.order.filter((step) => step !== "metadata")).toEqual(["load"]);
   });
@@ -334,7 +349,8 @@ describe("document storage synchronization", () => {
     const h = setup({ isComposing: clock.isComposing, delay: clock.delay });
     h.options.documentRef.current = documentWith("競合する入力");
     vi.mocked(h.options.isCurrentDocumentDirty).mockReturnValue(true);
-    h.options.pendingAutoAppliedProposalIdsByFileRef.current.set("file-a", ["p1"]);
+    const write = autoAppliedWrite(["p1"], h.loaded.document);
+    h.options.pendingAutoAppliedWritesByFileRef.current.set("file-a", [write]);
     h.emit();
     await h.settled();
     expect(h.order.filter((step) => step !== "metadata")).toEqual(["load", "flush", "abandoned:outsideChange"]);
@@ -343,10 +359,99 @@ describe("document storage synchronization", () => {
     expect(h.options.saveUnsavedEditBackup).not.toHaveBeenCalled();
     expect(h.options.resetEditorDocument).not.toHaveBeenCalled();
     expect(h.options.documentRef.current).toEqual(documentWith("競合する入力"));
-    // 次の通知 (次の保存の revision 不一致から来る) が、自分たちの適用だと分かるように残す。
-    expect(h.options.pendingAutoAppliedProposalIdsByFileRef.current.get("file-a")).toEqual(["p1"]);
+    // 次の通知 (次の保存の revision 不一致から来る) が同じ版を読んだとき、自分たちの適用だと分かるように残す。
+    // 承認が書いた版の指紋と組なので、別の版を読んだときには使われない (下の検査)。
+    expect(h.options.pendingAutoAppliedWritesByFileRef.current.get("file-a")).toEqual([write]);
     expect(h.options.setSaveState).not.toHaveBeenCalled();
     expect(h.locks).toEqual(["outsideChange", null]);
+  });
+
+  it("sets aside input confirmed after a given-up AI notification when a different version arrives, instead of resolving it for the AI (#597 review)", async () => {
+    // AI の自動承認が第 2 段落を書き換えた。その通知は、変換が 30 秒を超えて続いたので取り込まずにやめる。
+    // 変換が終わって第 1 段落の日本語が確定し、保存の前に、外部から同じ第 1 段落を変えた新しい版が届く。
+    const aiVersion = documentWith("元の段落", "AIが書き換えた段落");
+    const outsideVersion = documentWith("外部で変えた段落", "AIが書き換えた段落");
+    const typed = documentWith("元の段落に確定した日本語");
+    const clock = createCompositionClock([{
+      from: 0,
+      to: 30_010,
+      onConfirmed: () => {
+        h.options.documentRef.current = typed;
+        vi.mocked(h.options.isCurrentDocumentDirty).mockReturnValue(true);
+      },
+    }]);
+    const h = setup({ isComposing: clock.isComposing, delay: clock.delay });
+    vi.mocked(h.options.loadWorkspaceDocument)
+      .mockResolvedValueOnce({ document: aiVersion, observedRevision: 5 })
+      .mockResolvedValueOnce({ document: outsideVersion, observedRevision: 6 });
+    const backedUp: SigmaDocument[] = [];
+    vi.mocked(h.options.saveUnsavedEditBackup).mockImplementation(async () => {
+      backedUp.push(h.options.documentRef.current);
+      return { fileId: "backup-a" };
+    });
+    const write = autoAppliedWrite(["p1"], aiVersion);
+    h.emit(h.change({ autoAppliedWrite: write }));
+    await h.settled();
+    expect(h.order).toContain("abandoned:outsideChange");
+    h.emit(h.change({ timestamp: 2 }));
+    await h.settled();
+    // 読んだ版は承認が書いた版ではないので、ふつうの外部の変更。競合した第 1 段落は、確定した文字ごと退避してから
+    // 読み直す。承認の側 (prefer-theirs) で解くと、確定した文字が退避されずに外部の文で上書きされていた。
+    expect(backedUp).toEqual([typed]);
+    expect(h.options.resetEditorDocument).toHaveBeenCalledWith(outsideVersion, "second", 6);
+    expect(h.options.applyAutoApprovedExternalDocument).not.toHaveBeenCalled();
+    expect(h.options.applyMergedExternalDocument).not.toHaveBeenCalled();
+    // 承認は自分が書いた版にしか一致しないので、残っていても別の版を取り違えない。
+    expect(h.options.pendingAutoAppliedWritesByFileRef.current.get("file-a")).toEqual([write]);
+  });
+
+  it("still takes a normal AI auto-approval as one undo step, merged with the input beside it", async () => {
+    const h = setup();
+    const aiVersion = documentWith("元の段落", "AIが書き換えた段落");
+    h.options.documentRef.current = documentWith("利用者の入力");
+    vi.mocked(h.options.isCurrentDocumentDirty).mockReturnValue(true);
+    vi.mocked(h.options.loadWorkspaceDocument).mockResolvedValue({ document: aiVersion, observedRevision: 5 });
+    h.emit(h.change({ autoAppliedWrite: autoAppliedWrite(["p1"], aiVersion) }));
+    await h.settled();
+    expect(h.options.applyAutoApprovedExternalDocument).toHaveBeenCalledWith({
+      nextDocument: documentWith("利用者の入力", "AIが書き換えた段落"),
+      syncedDocument: aiVersion,
+      syncedRevision: 5,
+      proposalIds: ["p1"],
+    });
+    expect(h.options.setStatusMessage).toHaveBeenLastCalledWith("status.aiMerged");
+    expect(h.options.saveUnsavedEditBackup).not.toHaveBeenCalled();
+    expect(h.options.resetEditorDocument).not.toHaveBeenCalled();
+    expect(h.options.applyMergedExternalDocument).not.toHaveBeenCalled();
+    expect(h.options.pendingAutoAppliedWritesByFileRef.current.has("file-a")).toBe(false);
+  });
+
+  it("after giving up, still takes the AI's version as its own step when the next read finds that same version", async () => {
+    const aiVersion = documentWith("元の段落", "AIが書き換えた段落");
+    const clock = createCompositionClock([{
+      from: 0,
+      to: 30_010,
+      onConfirmed: () => {
+        h.options.documentRef.current = documentWith("確定した入力");
+        vi.mocked(h.options.isCurrentDocumentDirty).mockReturnValue(true);
+      },
+    }]);
+    const h = setup({ isComposing: clock.isComposing, delay: clock.delay });
+    vi.mocked(h.options.loadWorkspaceDocument).mockResolvedValue({ document: aiVersion, observedRevision: 5 });
+    h.emit(h.change({ autoAppliedWrite: autoAppliedWrite(["p1"], aiVersion) }));
+    await h.settled();
+    expect(h.order).toContain("abandoned:outsideChange");
+    // 次の保存の revision 不一致から来る読み直し。通知に提案 ID は載っていない。
+    h.emit(h.change({ timestamp: 2 }));
+    await h.settled();
+    expect(h.options.applyAutoApprovedExternalDocument).toHaveBeenCalledWith({
+      nextDocument: documentWith("確定した入力", "AIが書き換えた段落"),
+      syncedDocument: aiVersion,
+      syncedRevision: 5,
+      proposalIds: ["p1"],
+    });
+    expect(h.options.saveUnsavedEditBackup).not.toHaveBeenCalled();
+    expect(h.options.pendingAutoAppliedWritesByFileRef.current.has("file-a")).toBe(false);
   });
 
   it("decides how to take an outside change only after an IME conversion is confirmed (MISS.md R36)", async () => {
@@ -368,21 +473,21 @@ describe("document storage synchronization", () => {
 
   it("clears pending identities on deletion and delegates switching away", async () => {
     const h = setup();
-    h.options.pendingAutoAppliedProposalIdsByFileRef.current.set("file-a", ["p1"]);
+    h.options.pendingAutoAppliedWritesByFileRef.current.set("file-a", [autoAppliedWrite(["p1"], h.loaded.document)]);
     h.emit(h.change({ change: "deleted" }));
     await h.settled();
-    expect(h.options.pendingAutoAppliedProposalIdsByFileRef.current.size).toBe(0);
+    expect(h.options.pendingAutoAppliedWritesByFileRef.current.size).toBe(0);
     expect(h.options.switchAwayFromDeletedFile).toHaveBeenCalledWith("file-a");
     expect(h.options.loadWorkspaceDocument).not.toHaveBeenCalled();
   });
 
   it("reports failed reads and releases the in-flight marker without adopting a document", async () => {
     const h = setup();
-    h.options.pendingAutoAppliedProposalIdsByFileRef.current.set("file-a", ["p1"]);
+    h.options.pendingAutoAppliedWritesByFileRef.current.set("file-a", [autoAppliedWrite(["p1"], h.loaded.document)]);
     vi.mocked(h.options.loadWorkspaceDocument).mockResolvedValue(null);
     h.emit();
     await h.settled();
-    expect(h.options.pendingAutoAppliedProposalIdsByFileRef.current.size).toBe(0);
+    expect(h.options.pendingAutoAppliedWritesByFileRef.current.size).toBe(0);
     expect(h.options.setSaveState).toHaveBeenLastCalledWith("error");
     expect(h.options.setStatusMessage).toHaveBeenLastCalledWith("status.externalLoadFailed");
     expect(h.options.documentRef.current).toBe(h.base);

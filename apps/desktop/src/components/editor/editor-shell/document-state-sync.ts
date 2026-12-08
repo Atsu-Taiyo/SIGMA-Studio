@@ -219,6 +219,69 @@ export function decideQuietExternalDocumentChange<T>(params: {
   return null;
 }
 
+/**
+ * このアプリの AI の自動承認が書いた版。提案 ID を、その承認が書いた教材の中身の指紋
+ * (`sigmaDocumentContentFingerprint`) と組で持つ。main が書いた直後に通知へ載せる。
+ */
+export interface AutoAppliedWrite {
+  proposalIds: string[];
+  contentFingerprint: string;
+}
+
+export interface OwnAutomationClaim {
+  /**
+   * 読んだ版が、自動承認の書いた版そのものか。undo の 1 手として積むか、競合を承認の側
+   * (`prefer-theirs`) で解くかは、これで決まる。
+   */
+  isOwnAutomation: boolean;
+  /** 自分たちの操作なら、その版までに書いた承認の提案 ID。違えば空。 */
+  proposalIds: string[];
+  /** まだ読んでいない承認。次に読む版のために残す。 */
+  remaining: AutoAppliedWrite[];
+}
+
+/**
+ * 読んだ版が自分たちの AI の自動承認で書かれた版かを決める。**決めるのはこの関数だけ** (MISS.md R36)。
+ *
+ * 読んだ中身の指紋が、溜めた承認のどれかが書いた版の指紋と一致したときだけ、自分たちの操作とする。
+ * その承認と、それより前の承認 (読んだ版はそれらの上に書かれている) の提案 ID を使い切り、後の承認は残す。
+ * 一致しなければ、ふつうの外部の変更として扱い、溜めた承認はそのまま残す。
+ *
+ * 提案 ID を教材ごとに溜めるだけで版と結びつけないと、読み込みが取り込まれずに終わったとき (入口が変換の
+ * 確定待ちをやめたとき) に ID が残り、後から届いた別の書き込みまで自分たちの操作と判定された。競合した段落は
+ * 承認の側で解かれ、利用者が確定した文字は退避されずに外部の文で上書きされた (#597 のレビュー)。
+ *
+ * 一致しない承認を捨てずに残すのは、入口がやめた後の読み直し (次の保存が revision の不一致で起こす) が
+ * 同じ版を読み、それは承認の 1 手として積むべきだから。残った承認は自分が書いた中身にしか一致しないので、
+ * 別の版を自分たちの操作と取り違えることはない。
+ *
+ * `loadedContentFingerprint` は、溜めた承認があるときだけ呼ぶ (教材全体を文字列にするため)。
+ */
+export function claimOwnAutomationWrite(
+  pending: readonly AutoAppliedWrite[],
+  loadedContentFingerprint: () => string,
+): OwnAutomationClaim {
+  if (pending.length === 0) {
+    return { isOwnAutomation: false, proposalIds: [], remaining: [] };
+  }
+  const fingerprint = loadedContentFingerprint();
+  let matched = -1;
+  for (let index = pending.length - 1; index >= 0; index -= 1) {
+    if (pending[index].contentFingerprint === fingerprint) {
+      matched = index;
+      break;
+    }
+  }
+  if (matched < 0) {
+    return { isOwnAutomation: false, proposalIds: [], remaining: [...pending] };
+  }
+  return {
+    isOwnAutomation: true,
+    proposalIds: [...new Set(pending.slice(0, matched + 1).flatMap((write) => write.proposalIds))],
+    remaining: pending.slice(matched + 1),
+  };
+}
+
 export function decideExternalDocumentChange<T>(params: {
   fileId: string;
   loadedDocument: T;
@@ -227,7 +290,10 @@ export function decideExternalDocumentChange<T>(params: {
   lastSyncedDocument: T;
   lastSuccessfulSave: SuccessfulDocumentSave<T> | undefined;
   isDirty: boolean;
-  /** この変更が自分たちの自動適用 (AI 承認) 由来か。undo できるかがこれで決まる。 */
+  /**
+   * この変更が自分たちの自動適用 (AI 承認) 由来か。undo できるかがこれで決まる。
+   * `claimOwnAutomationWrite` の答えだけを渡す。
+   */
   isOwnAutomation: boolean;
   areEquivalent: (a: T, b: T) => boolean;
   merge: (base: T, mine: T, theirs: T) =>
