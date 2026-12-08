@@ -11,7 +11,7 @@ import {
   StaticBlockDecorationProvider,
   type StaticBlockDecoration,
 } from "@/components/print/static-block-decoration";
-import type { ProblemAreaKind, SigmaDocument } from "@/features/document";
+import type { OverlayShape, ProblemAreaKind, SigmaDocument } from "@/features/document";
 import {
   MathEnvironmentValueProvider,
   MathSourceTextProvider,
@@ -76,10 +76,20 @@ export function SigmaDocFlowSurface({ document, areaLabels, className }: SigmaDo
       const after = figures.filter((figure) => figure.placement !== "before");
       decorations.set(hostBlockId, {
         before: before.length > 0 ? before.map((figure) => (
-          <FlowFigureView key={figure.id} figure={figure} mathEnvironment={mathEnvironment} />
+          <FlowFigureView
+            key={figure.id}
+            figure={figure}
+            referenceShapes={figurePlan.referenceShapes}
+            mathEnvironment={mathEnvironment}
+          />
         )) : undefined,
         after: after.length > 0 ? after.map((figure) => (
-          <FlowFigureView key={figure.id} figure={figure} mathEnvironment={mathEnvironment} />
+          <FlowFigureView
+            key={figure.id}
+            figure={figure}
+            referenceShapes={figurePlan.referenceShapes}
+            mathEnvironment={mathEnvironment}
+          />
         )) : undefined,
         replace: figures.some((figure) => figure.placement === "replace"),
       });
@@ -121,16 +131,25 @@ export function SigmaDocFlowSurface({ document, areaLabels, className }: SigmaDo
 
 /**
  * 切り出した図 1 枚。紙面と同じ `exportOverlaySvg` が描く SVG を本文の流れに置く。
+ * 描くのはこの図の図形だけだが、参照 (グラフの参照元の表) は本文の図形すべてから引く。
  * 幅は紙面での大きさ (CSS px) を上限に、画面が狭ければ縦横比を保って縮む。
  */
-function FlowFigureView({ figure, mathEnvironment }: { figure: FlowFigure; mathEnvironment: MathRenderEnvironment }) {
+function FlowFigureView({
+  figure,
+  referenceShapes,
+  mathEnvironment,
+}: {
+  figure: FlowFigure;
+  referenceShapes: readonly OverlayShape[];
+  mathEnvironment: MathRenderEnvironment;
+}) {
   const { bounds } = figure;
   const svg = exportOverlaySvg(figure.shapes, figure.assets, {
     width: bounds.w,
     height: bounds.h,
     offsetX: bounds.x,
     offsetY: bounds.y,
-  }, { mathEnvironment, viewportPaddingPx: 0 });
+  }, { mathEnvironment, viewportPaddingPx: 0, referenceShapes });
   if (!svg) {
     return null;
   }

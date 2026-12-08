@@ -59,6 +59,13 @@ export interface FlowFigurePlan {
   figures: readonly FlowFigure[];
   /** 流す形に置けなかった本文の図形 (ページに固定・固定先が無い)。 */
   omittedShapeIds: readonly string[];
+  /**
+   * 参照を引く範囲 = 本文の図形すべて (正規化済み、紙面と同じ座標のまま)。図は段落ごとに分けて
+   * 描くが、グラフの参照元の表は別の段落やページ固定にあっても引けるよう、書き出しにこれを渡す
+   * (`exportOverlaySvg` の `referenceShapes`)。位置の参照 (グループの親、図形への固定) は
+   * 根の図形ごとに同じ図へまとめるので、図の中で解ける。
+   */
+  referenceShapes: readonly OverlayShape[];
 }
 
 /** foreignObject の文字のはみ出しと線幅のぶん。切り出しの外へ描かれても見えるように CSS でも逃がす。 */
@@ -74,7 +81,7 @@ interface HostEntry {
 export function planFlowFigures(document: SigmaDocument): FlowFigurePlan {
   const snapshot = document.pageLayout?.overlay?.overlaySnapshot;
   if (!snapshot || snapshot.shapes.length === 0) {
-    return { byHostBlockId: new Map(), figures: [], omittedShapeIds: [] };
+    return { byHostBlockId: new Map(), figures: [], omittedShapeIds: [], referenceShapes: [] };
   }
 
   const normalized = normalizeOverlaySnapshot(snapshot);
@@ -116,7 +123,7 @@ export function planFlowFigures(document: SigmaDocument): FlowFigurePlan {
     byHostBlockId.set(figure.hostBlockId, list);
   }
 
-  return { byHostBlockId, figures, omittedShapeIds };
+  return { byHostBlockId, figures, omittedShapeIds, referenceShapes: shapes };
 }
 
 function buildFlowFigure(

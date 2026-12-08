@@ -99,6 +99,36 @@ describe("renderSigmaDocHtml (Node, no DOM)", () => {
     expect(classed.html).toMatch(/^<section class="sigma-viewer sigma-viewer--flow site-material"/);
   });
 
+  it("draws a chart from its source table even when the table is fixed to another paragraph", () => {
+    // 表を更新したあとの教材。グラフの dataSnapshot は更新前の集計のまま残っている。
+    const document = createFlowDocument();
+    const snapshot = document.pageLayout!.overlay!.overlaySnapshot!;
+    const table = snapshot.shapes.find((shape) => shape.id === "shape_table");
+    if (table?.type !== "tableShape") throw new Error("fixture table is missing");
+    table.props.table.cells[0]!.content = [{ type: "paragraph", id: "cell_0_0_p", children: [{ type: "text", text: "FLOW_TABLE_UPDATED" }] }];
+    snapshot.shapes.push({
+      id: "shape_chart",
+      type: "chartShape",
+      x: 0,
+      y: 0,
+      rotation: 0,
+      anchor: { type: "block", blockId: "p_intro", dx: 20, dy: 24 },
+      props: {
+        w: 320,
+        h: 200,
+        spec: { version: 1, kind: "bar", orientation: "columns", headerRow: false, labelColumn: true, legend: false, seriesColors: {} },
+        sourceTableShapeId: "shape_table",
+        dataSnapshot: { labels: ["FLOW_CHART_STALE"], series: [{ id: "column_1", name: "", values: [7] }] },
+      },
+    } as OverlayShape);
+
+    const { html } = renderSigmaDocHtml(document);
+    const chartFigure = html.match(/<figure\b[^>]*data-sigma-doc-flow-figure="p_intro"[^>]*>[\s\S]*?<\/figure>/)?.[0] ?? "";
+    expect(chartFigure).toContain("chart-shape-svg");
+    expect(chartFigure).toContain("FLOW_TABLE_UPDATED");
+    expect(html).not.toContain("FLOW_CHART_STALE");
+  });
+
   it("does not change the input document", () => {
     const document = createFlowDocument();
     const before = structuredClone(document);
