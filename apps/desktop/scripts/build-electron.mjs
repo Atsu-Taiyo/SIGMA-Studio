@@ -34,10 +34,10 @@ const common = {
   sourcemap: emitSourceMaps,
   external,
   logLevel: "info",
+  // `mathlive` は import から束ねると、package.json の exports の `node` 条件で DOM を使わない SSR 版
+  // (mathlive-ssr.min.mjs) に解決される。main と MCP サーバーの TeX 検査は、これで画面と同じ MathLive を使う。
   alias: {
     "@": path.join(root, "src"),
-    "mathlive/ssr": path.join(root, "electron/mathlive-main-stub.ts"),
-    "mathlive": path.join(root, "electron/mathlive-main-stub.ts"),
   },
 };
 
@@ -73,8 +73,12 @@ function assertPackagedExternals(metafile) {
   ].join("\n"));
 }
 
-export async function buildElectron({ watch = false, onBuilt } = {}) {
-  const options = {
+/**
+ * 配布版の main・preload・MCP サーバーなどを束ねる esbuild の設定。テスト
+ * (`mcp/sigma-doc-mcp-bundle.test.ts`) も同じ設定で MCP サーバーを束ね、vitest の外で動く検査を確かめる。
+ */
+export function electronBuildOptions() {
+  return {
     ...common,
     define: {
       __SIGMA_COLLABORATION_DEFAULTS__: JSON.stringify(releaseCollaborationDefaults()),
@@ -90,6 +94,12 @@ export async function buildElectron({ watch = false, onBuilt } = {}) {
     },
     outdir: path.join(root, "dist-electron"),
     outExtension: { ".js": ".cjs" },
+  };
+}
+
+export async function buildElectron({ watch = false, onBuilt } = {}) {
+  const options = {
+    ...electronBuildOptions(),
     plugins: watch ? [{
       name: "desktop-restart",
       setup(builder) {

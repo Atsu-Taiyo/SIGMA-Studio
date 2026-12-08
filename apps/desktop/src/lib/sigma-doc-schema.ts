@@ -43,6 +43,7 @@ import {
   MAX_CUSTOM_FRAME_SVG_LENGTH,
 } from "@/features/document/custom-frame";
 import { validateMathTex } from "@/lib/math-tex";
+import { createMathMacroSet, type MathMacroSet } from "@/lib/math-macros";
 import { isSafeCssFontFamily } from "@/features/document/css-safety";
 
 const te = createCurrentLocaleTranslator("error");
@@ -1368,8 +1369,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** 文書の問題をすべて挙げる。保存済みの教材の検査 (validate_local_document) に使う。 */
 export function getDocumentIssues(document: SigmaDocument): string[] {
+  return collectDocumentIssues(document, createTexCheck(document, [])).issues;
+}
+
+export interface WriteIssueReport {
+  /** 書き込みを止める問題。数式は、この書き込みで増えた式と中身が変わった式だけを含む。 */
+  issues: string[];
+  /** 書き込み前からあった描けない式。書き込みは止めず、検査結果に載せて知らせる。 */
+  existingTexIssues: string[];
+}
+
+/** 書き込み後の文書の検査。`check` は書き込み前の文書から作る (`createTexCheck`)。 */
+export function getWriteIssues(document: SigmaDocument, check: TexCheck): WriteIssueReport {
+  return collectDocumentIssues(document, check);
+}
+
+function collectDocumentIssues(document: SigmaDocument, check: TexCheck): WriteIssueReport {
   const issues: string[] = [];
+  const existingTexIssues: string[] = [];
   if (isWhiteboardPageLayout(document.pageLayout) && document.content.length > 0) {
     issues.push(te("schemaRecovery.whiteboardContent"));
   }
@@ -1512,7 +1531,7 @@ export function getDocumentIssues(document: SigmaDocument): string[] {
           idsForBlock.add(child.id);
           inlineMathIdsByBlockId.set(blockId, idsForBlock);
         }
-        issues.push(...getTexIssues(child.tex, child.id));
+        (check.existingTex.has(child.tex) ? existingTexIssues : issues).push(...getTexIssues(child.tex, child.id, check.macroSet));
       }
     }
   };
@@ -1583,7 +1602,7 @@ export function getDocumentIssues(document: SigmaDocument): string[] {
     }
   }
 
-  return issues;
+  return { issues, existingTexIssues };
 }
 
 function getCommentAnchorIssues(
@@ -1644,8 +1663,54 @@ function getCommentAnchorIssues(
     : [te("schemaRecovery.validation.missingOverlayShape", { threadId })];
 }
 
-export function getTexIssues(tex: string, nodeId: string): string[] {
-  return validateMathTex(tex).map((issue) => {
+/**
+ * 文書の数式を画面と同じマクロで検査するためのマクロ集合。画面は既定のマクロに文書の前文
+ * (`metadata.texPreamble`) を重ねて描くので、検査も前文を含めないと、画面で描ける独自コマンドを拒否する。
+ */
+export function getDocumentMathMacroSet(document: Pick<SigmaDocument, "metadata">): MathMacroSet {
+  return createMathMacroSet(document.metadata.texPreamble);
+}
+
+/**
+ * 数式の検査の条件。画面と同じマクロで検査し、書き込み前の文書に同じ中身の式があれば「前からある式」として
+ * 書き込みを止めない (ID が変わっただけの式も同じ)。止めるのは、その書き込みで増えた式と中身が変わった式だけ。
+ * 前からある式を直す書き込みは、直した後の式が描ければ通る。
+ */
+export interface TexCheck {
+  macroSet: MathMacroSet;
+  /** 書き込み前の文書にある数式の TeX。 */
+  existingTex: ReadonlySet<string>;
+}
+
+/**
+ * `document` (検査する文書。前文マクロを読む) と、書き込み前の文書 `baseDocuments` から検査の条件を作る。
+ * 本文の一部を書き換えるときは、書き換える前の文書がそのまま両方を兼ねる。
+ */
+export function createTexCheck(document: Pick<SigmaDocument, "metadata">, baseDocuments: readonly unknown[] = [document]): TexCheck {
+  const existingTex = new Set<string>();
+  for (const base of baseDocuments) collectMathTex(base, existingTex);
+  return { macroSet: getDocumentMathMacroSet(document), existingTex };
+}
+
+/** 本文・問題・表・図形・コメントのどこにある数式でも、その TeX を集める。 */
+function collectMathTex(value: unknown, found: Set<string>): void {
+  if (Array.isArray(value)) {
+    for (const item of value) collectMathTex(item, found);
+    return;
+  }
+  if (!isRecord(value)) return;
+  if (value.type === "mathInline" && typeof value.tex === "string") found.add(value.tex);
+  for (const child of Object.values(value)) collectMathTex(child, found);
+}
+
+/** 書き込んだ式の検査。書き込み前の文書に同じ中身の式があれば、描けなくても止めない。 */
+export function getWrittenTexIssues(tex: string, nodeId: string, check: TexCheck): string[] {
+  return check.existingTex.has(tex) ? [] : getTexIssues(tex, nodeId, check.macroSet);
+}
+
+/** `macroSet` は省略させない。省略できると、前文マクロを使う式を検査だけが拒否する取りこぼしが入り込む。 */
+export function getTexIssues(tex: string, nodeId: string, macroSet: MathMacroSet): string[] {
+  return validateMathTex(tex, macroSet).map((issue) => {
     if (issue.code === "unknown-command" && issue.arg) {
       return te("schemaRecovery.validation.unknownTexCommand", { nodeId, command: issue.arg });
     }

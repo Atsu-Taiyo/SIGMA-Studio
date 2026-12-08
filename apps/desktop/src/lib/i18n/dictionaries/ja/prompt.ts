@@ -120,7 +120,7 @@ export const prompt = {
           binom: "組合せは \\binom{n}{r} の形で書く。",
         },
         equationNumber: {
-          tag: "式番号は \\tag で付ける。",
+          tag: "式番号は「　$式$　……①」の形（行頭と「……①」の前は全角空白）で、式の右に付ける。",
           circled: "式番号は式の右に ……① のように丸数字で付ける。",
           parenthesized: "式番号は式の右に ……(1) のように括弧つきの数字で付ける。",
         },

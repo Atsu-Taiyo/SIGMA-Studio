@@ -48,7 +48,7 @@ import {
   type SigmaDocument,
 } from "@/features/document";
 import { collectOutline } from "@/lib/document-tree";
-import { SigmaDocumentSchema } from "@/lib/sigma-doc-schema";
+import { SigmaDocumentSchema, createTexCheck } from "@/lib/sigma-doc-schema";
 import { areStructurallyEqual } from "@/lib/structural-equality";
 import { inlineNodesToOverlayTextBlocks } from "@/lib/tiptap-adapter";
 import {
@@ -1804,9 +1804,9 @@ export function createSigmaWebMcpTools(
         if (h !== undefined) throw new Error("Text-shape h follows the content and cannot be set. Use w for the wrapping width.");
         const contentChanged = markdown !== undefined || text !== undefined || tex !== undefined || label !== undefined;
         const nextBlocks = typeof markdown === "string"
-          ? createShapeToolMarkdownBlocks(markdown)
+          ? createShapeToolMarkdownBlocks(markdown, createTexCheck(activeDocument()))
           : contentChanged
-            ? inlineNodesToOverlayTextBlocks(createShapeToolInlineContent({ text: text as string | undefined, tex: tex as string | undefined, label: label as string | undefined }))
+            ? inlineNodesToOverlayTextBlocks(createShapeToolInlineContent({ text: text as string | undefined, tex: tex as string | undefined, label: label as string | undefined }, createTexCheck(activeDocument())))
             : current.props.blocks;
         const nextSize = size === "xs" || size === "s" || size === "m" || size === "l" || size === "xl" ? size : current.props.size;
         const nextFontSize = typeof fontSize === "number" ? fontSize : current.props.fontSize;
@@ -1825,7 +1825,7 @@ export function createSigmaWebMcpTools(
       } else if (current.type === "callout") {
         const { text, tex, label, w, h, fontSize, size, ...otherProps } = rawProps;
         const contentChanged = text !== undefined || tex !== undefined || label !== undefined;
-        const children = contentChanged ? createShapeToolInlineContent({ text: text as string | undefined, tex: tex as string | undefined, label: label as string | undefined }) : null;
+        const children = contentChanged ? createShapeToolInlineContent({ text: text as string | undefined, tex: tex as string | undefined, label: label as string | undefined }, createTexCheck(activeDocument())) : null;
         props = {
           ...otherProps,
           ...(children ? { blocks: inlineNodesToOverlayTextBlocks(children) } : {}),

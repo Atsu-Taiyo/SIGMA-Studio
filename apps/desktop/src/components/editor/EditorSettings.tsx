@@ -277,7 +277,7 @@ export function InlineMathDetails({
         </div>
       ) : null}
 
-      {selectedInlineMath ? getTexIssues(selectedInlineMath.tex, selectedInlineMath.id).map((issue, index) => (
+      {selectedInlineMath ? getTexIssues(selectedInlineMath.tex, selectedInlineMath.id, mathEnvironment.macroSet).map((issue, index) => (
         <p className="inline-error" key={`${issue}-${index}`}>
           {formatTexIssueForClient(issue, tShape)}
         </p>

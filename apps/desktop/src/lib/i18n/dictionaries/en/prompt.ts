@@ -106,7 +106,7 @@ export const prompt = {
           binom: "Write combinations as \\binom{n}{r}.",
         },
         equationNumber: {
-          tag: "Number equations with \\tag.",
+          tag: "Number equations to the right of the formula, as \"$formula$\" followed by \"......\" and a circled number.",
           circled: "Number equations with a circled number to the right of the formula.",
           parenthesized: "Number equations with a number in parentheses to the right of the formula.",
         },

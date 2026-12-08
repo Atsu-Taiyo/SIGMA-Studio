@@ -140,7 +140,7 @@ import { searchSigmaDocLibrary } from "@/lib/ai/sigma-doc-library-search";
 import { createId } from "@/lib/id";
 import { getGraphPlotBox } from "@/lib/graph2d";
 import { computeDocumentBlockHashes } from "@/lib/sigma-doc-block-hash";
-import { getDocumentIssues, parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { createTexCheck, getDocumentIssues, getWriteIssues, parseSigmaDocument, type TexCheck } from "@/lib/sigma-doc-schema";
 import { inlineNodesToOverlayTextBlocks } from "@/lib/tiptap-adapter";
 import { createMaterialCatalogEntry, materialMatchesConcepts, materialMatchesQuery } from "@/lib/materials";
 
@@ -1857,6 +1857,7 @@ function degreesToRadians(degrees: number): number {
 function createTextShapeUpdateProps(
   shape: Extract<OverlayShape, { type: "text" }>,
   changes: Record<string, unknown>,
+  texCheck: TexCheck,
 ): JsonObject {
   const {
     text,
@@ -1901,10 +1902,10 @@ function createTextShapeUpdateProps(
       ...(typeof text === "string" ? { text } : {}),
       ...(typeof tex === "string" ? { tex } : {}),
       ...(typeof label === "string" ? { label } : {}),
-    })
+    }, texCheck)
     : null;
   const contentBlocks = typeof markdown === "string"
-    ? createShapeToolMarkdownBlocks(markdown)
+    ? createShapeToolMarkdownBlocks(markdown, texCheck)
     : inlineContent
       ? inlineNodesToOverlayTextBlocks(inlineContent)
       : shape.props.blocks;
@@ -1942,6 +1943,7 @@ function createTextShapeUpdateProps(
 function createCalloutShapeUpdateProps(
   shape: Extract<OverlayShape, { type: "callout" }>,
   changes: Record<string, unknown>,
+  texCheck: TexCheck,
 ): JsonObject {
   const {
     text,
@@ -1965,7 +1967,7 @@ function createCalloutShapeUpdateProps(
         ...(typeof text === "string" ? { text } : {}),
         ...(typeof tex === "string" ? { tex } : {}),
         ...(typeof label === "string" ? { label } : {}),
-      })
+      }, texCheck)
     : null;
 
   const contentBlocks = inlineContent ? inlineNodesToOverlayTextBlocks(inlineContent) : shape.props.blocks;
@@ -2259,11 +2261,19 @@ interface WriteValidationSummary {
   ok: boolean;
   issues: string[];
   issueCount: number;
+  /** 書き込み前からあった描けない式。書き込みは止めないが、AI が利用者に伝えられるよう載せる。 */
+  existingTexIssues?: string[];
 }
 
-function buildValidationSummary(document: SigmaDocument): WriteValidationSummary {
-  const issues = getDocumentIssues(document);
-  return { ok: issues.length === 0, issues: issues.slice(0, 10), issueCount: issues.length };
+/** 書き込みを止めるのは、この書き込みで増えた式・変わった式の問題だけ (`getWriteIssues`)。 */
+function buildValidationSummary(document: SigmaDocument, check: TexCheck): WriteValidationSummary {
+  const { issues, existingTexIssues } = getWriteIssues(document, check);
+  return {
+    ok: issues.length === 0,
+    issues: issues.slice(0, 10),
+    issueCount: issues.length,
+    ...(existingTexIssues.length > 0 ? { existingTexIssues: existingTexIssues.slice(0, 10) } : {}),
+  };
 }
 
 /**
@@ -2913,7 +2923,8 @@ async function runSessionTool(
     ...(readMerge.kind === "merged" ? [readMerge.report] : []),
   ];
 
-  const validation = buildValidationSummary(draft.nextDocument);
+  // 保存済みの文書と、同じ room の作業案を載せた文書のどちらかにある式は「前からある式」。
+  const validation = buildValidationSummary(draft.nextDocument, createTexCheck(draft.nextDocument, [document, workingDocument]));
   if (!validation.ok) {
     return {
       ok: false,
@@ -4822,9 +4833,9 @@ registerTool(
           Object.entries(props).filter(([, value]) => value !== undefined),
         );
         if (shape.type === "text") {
-          definedProps = createTextShapeUpdateProps(shape, props);
+          definedProps = createTextShapeUpdateProps(shape, props, createTexCheck(document));
         } else if (shape.type === "callout") {
-          definedProps = createCalloutShapeUpdateProps(shape, props);
+          definedProps = createCalloutShapeUpdateProps(shape, props, createTexCheck(document));
           if (cornerRadius !== undefined) {
             const width = typeof props.w === "number" ? props.w : shape.props.w;
             const height = typeof props.h === "number" ? props.h : shape.props.h;
@@ -5868,7 +5879,7 @@ registerTool(
       revisionNote = reconciliation.note;
     }
 
-    const issues = getDocumentIssues(draft.nextDocument);
+    const { issues } = getWriteIssues(draft.nextDocument, createTexCheck(draft.nextDocument, [session.agentSession.baseDocument, currentDocument]));
     if (issues.length > 0) {
       return {
         ok: false,

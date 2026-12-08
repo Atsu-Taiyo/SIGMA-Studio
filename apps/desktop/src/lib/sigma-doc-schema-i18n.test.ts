@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { setAppLocale } from "@/lib/i18n";
 import { ensurePageLayout } from "@/lib/page-layout";
 import { sampleDocument } from "@/lib/sample-document";
+import { DEFAULT_MATH_MACRO_SET } from "@/lib/math-macros";
 import { getDocumentIssues, getTexIssues, parseSigmaDocument, recoverSigmaDocument } from "@/lib/sigma-doc-schema";
 
 describe("SigmaDoc schema and recovery i18n", () => {
@@ -28,11 +29,11 @@ describe("SigmaDoc schema and recovery i18n", () => {
       expect(recovered.issues[0]?.message).toBe("Dropped the comment list because its format is invalid.");
     }
 
-    expect(getTexIssues(String.raw`\unknown`, "math_1"))
+    expect(getTexIssues(String.raw`\unknown`, "math_1", DEFAULT_MATH_MACRO_SET))
       .toContain("Formula math_1 contains the disallowed TeX command \\unknown.");
 
     setAppLocale("ja");
-    expect(getTexIssues(String.raw`\unknown`, "math_1"))
+    expect(getTexIssues(String.raw`\unknown`, "math_1", DEFAULT_MATH_MACRO_SET))
       .toContain("数式 math_1 に未許可のTeXコマンド \\unknown があります。");
     const recoveredInJapanese = recoverSigmaDocument({
       ...ensurePageLayout(sampleDocument),

@@ -1,4 +1,4 @@
-import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { createTexCheck, parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { isOverlayShape, overlayTextBlocksToInlineNodes } from "@/features/document";
 import { createGraph3DSpecPreset, DEFAULT_TEXT_SHAPE_WIDTH, getGraph3DPreviewSourceHash } from "@/features/drawing";
 import { describe, expect, it } from "vitest";
@@ -1401,7 +1401,7 @@ describe("SigmaDoc draft mutation tools", () => {
   });
 
   it("converts text-shape Markdown into heading, paragraph math, and list blocks", () => {
-    const blocks = createShapeToolMarkdownBlocks("## 見出し\n\n式 $x^2$ を考える。\n\n- 一つ\n- 二つ");
+    const blocks = createShapeToolMarkdownBlocks("## 見出し\n\n式 $x^2$ を考える。\n\n- 一つ\n- 二つ", createTexCheck(createDocument()));
 
     expect(blocks.map((block) => block.type)).toEqual(["heading", "paragraph", "list"]);
     expect(blocks[0]).toMatchObject({ type: "heading", level: 2 });
@@ -1413,7 +1413,7 @@ describe("SigmaDoc draft mutation tools", () => {
       type: "list",
       items: [{ children: [{ type: "text", text: "一つ" }] }, { children: [{ type: "text", text: "二つ" }] }],
     });
-    expect(() => createShapeToolMarkdownBlocks("")).toThrow();
+    expect(() => createShapeToolMarkdownBlocks("", createTexCheck(createDocument()))).toThrow();
   });
 
   it("builds text and callout shapes the overlay validator accepts", () => {
@@ -3075,7 +3075,7 @@ describe("normalizeAiShapeGeometryPatch: absolute→local-origin normalization +
     expect(session.draftDocument.content[3]).not.toHaveProperty("markerStyle");
   });
 
-  it("rejects invalid TeX in every rich child type of a top-level boxBlock", () => {
+  it("rejects invalid TeX a draft adds in every rich child type of a top-level boxBlock", () => {
     const invalidMath = (id: string) => ({
       type: "mathInline" as const,
       id,
@@ -3114,19 +3114,22 @@ describe("normalizeAiShapeGeometryPatch: absolute→local-origin normalization +
         blocks: [{ type: "paragraph", id: "nested_box_paragraph", children: [invalidMath("bad_nested_box")] }],
       },
     ];
-    const session = createSigmaDocAgentSession({
-      document: createDocument([{
-        type: "boxBlock",
-        id: "box",
-        styleId: "itembox",
-        title: [invalidMath("bad_title")],
-        blocks,
-      }]),
-      selectedId: "box",
-    });
+    const withBox = createDocument([{
+      type: "boxBlock",
+      id: "box",
+      styleId: "itembox",
+      title: [invalidMath("bad_title")],
+      blocks,
+    }]);
+    // 検査で断るのは下書きで増えた式だけなので、枠ごと下書きに加える。
+    const session = createSigmaDocAgentSession({ document: createDocument([paragraph("p1", "本文")]), selectedId: "p1" });
+    session.draftDocument = withBox;
 
     const result = executeSigmaDocAgentDraftTool(session, "draft_validate", {});
 
+    // 同じ式が元の教材にすでにあれば、書き込みは止めない。
+    const existing = createSigmaDocAgentSession({ document: withBox, selectedId: "box" });
+    expect(executeSigmaDocAgentDraftTool(existing, "draft_validate", {}).ok).toBe(true);
     expect(result.ok).toBe(false);
     for (const id of [
       "bad_title",
