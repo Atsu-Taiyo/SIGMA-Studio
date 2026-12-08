@@ -7,6 +7,8 @@ import {
 } from "@/components/editor/text-flow/TextFlowStaticBlock";
 import type { MathFractionSizing } from "@/features/document";
 
+import { DecoratedStaticBlock } from "@/components/print/static-block-decoration";
+
 type TextResolver = (text: string) => string;
 
 interface PrintableRichBlockProps {
@@ -34,11 +36,13 @@ const PRINT_CLASS_NAMES: TextFlowStaticBlockClassNames = {
 
 export function PrintableRichBlock({ block, mathFractionSizing, resolveText }: PrintableRichBlockProps) {
   return (
-    <TextFlowStaticBlock
-      block={block}
-      classNames={PRINT_CLASS_NAMES}
-      mathFractionSizing={mathFractionSizing}
-      resolveText={resolveText}
-    />
+    <DecoratedStaticBlock blockId={block.id}>
+      <TextFlowStaticBlock
+        block={block}
+        classNames={PRINT_CLASS_NAMES}
+        mathFractionSizing={mathFractionSizing}
+        resolveText={resolveText}
+      />
+    </DecoratedStaticBlock>
   );
 }

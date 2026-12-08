@@ -35,6 +35,35 @@ describe("viewer package boundary", () => {
     expect(bundledJavaScript).not.toMatch(/apps\/desktop|desktopAPI|contenteditable=["']?true|@tiptap|prosemirror|electron|modelcontextprotocol|process\.env/u);
   });
 
+  it("ships the browser viewer and the DOM-free HTML renderer as two entries over one shared chunk", async () => {
+    const result = await build({
+      ...createBuildOptions(),
+      logLevel: "silent",
+      metafile: true,
+      write: false,
+    });
+    const outputs = Object.entries(result.metafile.outputs).map(([file, output]) => ({
+      file: file.replace(/\\/g, "/"),
+      output,
+    }));
+    const entry = (name: string) => outputs.find(({ file }) => file === `dist/${name}.js` || file.endsWith(`/dist/${name}.js`));
+    const index = entry("index");
+    const server = entry("server");
+    expect(index?.output.entryPoint).toMatch(/src\/index\.ts$/u);
+    expect(server?.output.entryPoint).toMatch(/src\/server\.ts$/u);
+
+    const chunks = outputs.filter(({ file }) => /(?:^|\/)dist\/chunks\/[^/]+\.js$/u.test(file));
+    expect(chunks.length).toBeGreaterThan(0);
+    // 描画の本体は共有の chunk に 1 回だけ入り、入口は薄い。
+    const largestChunkBytes = Math.max(...chunks.map(({ output }) => output.bytes));
+    expect(index!.output.bytes).toBeLessThan(largestChunkBytes / 10);
+    expect(server!.output.bytes).toBeLessThan(largestChunkBytes / 10);
+
+    // HTML にする入口は react-dom/server を bundle せず、利用者の React から読む。
+    const serverImports = server!.output.imports.map(({ path: imported }) => imported);
+    expect(serverImports).toContain("react-dom/server");
+  });
+
   it("generates public declarations without desktop source paths", () => {
     const packageRoot = path.resolve(import.meta.dirname, "..");
     const configPath = path.join(packageRoot, "tsconfig.build.json");

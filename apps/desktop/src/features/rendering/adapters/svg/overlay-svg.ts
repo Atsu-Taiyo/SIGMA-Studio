@@ -52,6 +52,7 @@ import {
   trimPolylinePoints,
 } from "@/features/drawing";
 import {
+  createOverlayReferenceScope,
   getGraph3DAxisColors,
   normalizeOverlaySnapshot,
   resolveChartData,
@@ -59,6 +60,7 @@ import {
   type OverlayAsset,
   type OverlayDash,
   type OverlayPoint,
+  type OverlayReferenceScope,
   type OverlayRegularPolygonSides,
   type OverlayShape,
   type OverlayShapeId,
@@ -142,6 +144,13 @@ export interface OverlaySvgRenderers {
 export interface OverlaySvgExportOptions {
   stackLayer?: OverlayStackLayer;
   viewportPaddingPx?: number;
+  /**
+   * 参照を引く範囲 (`getDocumentOverlayReferenceScope` で、絞る前の文書から作る)。既定は描く図形から作る。
+   *
+   * 描く図形を教材の一部に絞って渡す呼び出し (流す形の段落ごとの図、出力の設定や `visibleParts` で絞った
+   * 文書) は必ず渡す。渡さないと、範囲の外の表を参照するグラフが作ったときの控えに戻って古い集計を描く。
+   */
+  referenceScope?: OverlayReferenceScope;
 }
 
 export function serializeOverlaySvg(
@@ -175,13 +184,9 @@ export function serializeOverlaySvg(
   // Built from `normalizedShapes` — before the stack-layer, visibility and viewport narrowing
   // below — because a chart must resolve its table wherever that table happens to be: on another
   // page, behind the body layer, or hidden. Building it from `exportShapes` would silently fall the
-  // chart back to its snapshot whenever the two were separated.
-  const tablesById = new Map<string, SigmaTableSpec>();
-  for (const shape of normalizedShapes) {
-    if (shape.type === "tableShape") {
-      tablesById.set(shape.id, shape.props.table);
-    }
-  }
+  // chart back to its snapshot whenever the two were separated. A caller that draws only part of the
+  // document passes the scope of the whole of it, so the table may sit outside `shapes` too.
+  const { tablesById } = options.referenceScope ?? createOverlayReferenceScope(normalizedShapes);
 
   const body = exportShapes
     .map((shape) => shapeToSvg(
