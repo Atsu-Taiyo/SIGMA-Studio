@@ -3,9 +3,11 @@
  *
  * The PDF is a clone of the editor canvas (docs/pdf-parity-architecture.md), so
  * nothing here may re-measure or re-position content. Each window clips one page
- * band out of the settled canvas clone. Off-page absolute overlay shape subtrees
- * can be omitted without changing layout. In-flow text keeps every frozen box;
- * only ink outside the paper band is omitted from those boxes.
+ * band out of the settled canvas clone. Off-page absolute overlay shapes, off-page
+ * backdrop sheets, and completely off-page flow units are omitted (with contiguous
+ * preceding off-page flow units replaced by a measured flow-root spacer that
+ * preserves exact vertical origin and collapsed margins). Remaining in-flow text
+ * keeps every frozen box; only ink outside the paper band is omitted from those boxes.
  */
 
 import { stripWrappingMarkdownCodeFence } from "@/features/rendering/core";
@@ -131,22 +133,49 @@ export function measurePageOwnership(canvas: HTMLElement, metrics: PagedCanvasMe
  * count, even though the paper window clips all but its visible pages. Clone
  * the settled DOM, omitting only shape subtrees that cannot intersect this page.
  */
+interface FlowUnitPruneInfo {
+  templateElement: Element;
+  eligible: boolean;
+  firstPage: number;
+  lastPage: number;
+  naturalTop: number;
+  naturalBottom: number;
+  marginTop: number;
+  marginBottom: number;
+  textRunGroup: string | null;
+}
+
+interface FlowPrunePlan {
+  templateFlow: Element;
+  flowContentTop: number;
+  canCollapseSpacers: boolean;
+  units: FlowUnitPruneInfo[];
+}
+
 function cloneVisiblePage(
   source: HTMLElement,
   pageIndex: number,
   visibleShapePages: ReadonlyMap<Element, readonly [number, number]>,
+  visibleSheetPages: ReadonlyMap<Element, readonly [number, number]>,
   ownership: ReadonlyMap<Element, number>,
   textPages: ReadonlyMap<Element, readonly [number, number]>,
+  flowPrune: FlowPrunePlan | null,
 ): { clone: HTMLElement; ownedElements: Map<Element, number> } {
   const ownedElements = new Map<Element, number>();
   const cloneNode = (node: Node): Node | null => {
     if (node instanceof Element) {
       const visiblePages = visibleShapePages.get(node);
       if (visiblePages && (pageIndex < visiblePages[0] || pageIndex > visiblePages[1])) return null;
+      const sheetPages = visibleSheetPages.get(node);
+      if (sheetPages && (pageIndex < sheetPages[0] || pageIndex > sheetPages[1])) return null;
     }
     const clone = node.cloneNode(false);
     if (node instanceof Element && clone instanceof Element && ownership.has(node)) {
       ownedElements.set(clone, ownership.get(node)!);
+    }
+    if (flowPrune && node === flowPrune.templateFlow) {
+      appendPrunedFlowChildren(clone as HTMLElement, pageIndex, flowPrune, cloneNode);
+      return clone;
     }
     const textRange = node instanceof Element ? textPages.get(node) : undefined;
     if (textRange && (pageIndex < textRange[0] || pageIndex > textRange[1])) {
@@ -162,6 +191,246 @@ function cloneVisiblePage(
     return clone;
   };
   return { clone: cloneNode(source) as HTMLElement, ownedElements };
+}
+
+/**
+ * Keeps only flow units that can intersect `pageIndex` (plus unprunable units),
+ * collapsing contiguous preceding off-page runs into a single flow-root spacer of
+ * identical measured span and omitting trailing off-page units completely.
+ * This keeps per-page DOM O(page content) instead of O(document length).
+ */
+function appendPrunedFlowChildren(
+  clonedFlow: HTMLElement,
+  pageIndex: number,
+  plan: FlowPrunePlan,
+  cloneNode: (node: Node) => Node | null,
+): void {
+  const { units, flowContentTop, canCollapseSpacers } = plan;
+  const isVisible = (u: FlowUnitPruneInfo): boolean =>
+    !u.eligible || (pageIndex >= u.firstPage && pageIndex <= u.lastPage);
+
+  let lastVisible = -1;
+  for (let i = units.length - 1; i >= 0; i -= 1) {
+    if (isVisible(units[i])) {
+      lastVisible = i;
+      break;
+    }
+  }
+  if (lastVisible < 0) return;
+
+  const ownerDoc = clonedFlow.ownerDocument;
+  let i = 0;
+  while (i <= lastVisible) {
+    if (isVisible(units[i])) {
+      const copied = cloneNode(units[i].templateElement);
+      if (copied) clonedFlow.appendChild(copied);
+      i += 1;
+      continue;
+    }
+    const runStart = i;
+    while (i <= lastVisible && !isVisible(units[i])) i += 1;
+    const nextIdx = i; // guaranteed <= lastVisible and visible
+    let collapsed = false;
+    if (canCollapseSpacers) {
+      const topBound = runStart === 0
+        ? flowContentTop
+        : units[runStart - 1].naturalBottom + units[runStart - 1].marginBottom;
+      const span = units[nextIdx].naturalTop - topBound - units[nextIdx].marginTop;
+      if (Number.isFinite(span) && span >= -0.01) {
+        const spacer = ownerDoc.createElement("div");
+        spacer.setAttribute("aria-hidden", "true");
+        spacer.setAttribute("data-paged-flow-spacer", "true");
+        // Preserve adjacent `[data-text-run-group] + [data-text-run-group]` CSS rules
+        // when the pruned unit immediately before `nextIdx` belonged to a text-run group.
+        const precedingGroup = units[nextIdx - 1]?.textRunGroup;
+        const followingGroup = runStart > 0 ? units[runStart]?.textRunGroup : null;
+        if (precedingGroup && units[nextIdx].textRunGroup) {
+          spacer.setAttribute("data-text-run-group", precedingGroup);
+        } else if (followingGroup && runStart > 0 && units[runStart - 1].textRunGroup) {
+          spacer.setAttribute("data-text-run-group", followingGroup);
+        }
+        spacer.style.cssText = "display:flow-root;box-sizing:border-box;margin:0;padding:0;border:0";
+        spacer.style.setProperty("--paged-flow-spacer-height", `${Math.max(0, span)}px`);
+        spacer.style.height = "var(--paged-flow-spacer-height)";
+        clonedFlow.appendChild(spacer);
+        collapsed = true;
+      }
+    }
+    if (!collapsed) {
+      for (let j = runStart; j < nextIdx; j += 1) {
+        const copied = cloneNode(units[j].templateElement);
+        if (copied) clonedFlow.appendChild(copied);
+      }
+    }
+  }
+  // Preserve `[data-text-run-group]:has(+ [data-text-run-group])` when trailing run units are omitted.
+  const trailingGroup = units[lastVisible + 1]?.textRunGroup;
+  if (trailingGroup && units[lastVisible].textRunGroup) {
+    const sentinel = ownerDoc.createElement("div");
+    sentinel.setAttribute("aria-hidden", "true");
+    sentinel.setAttribute("data-paged-flow-spacer", "true");
+    sentinel.setAttribute("data-text-run-group", trailingGroup);
+    sentinel.style.cssText = "display:flow-root;height:0;margin:0;padding:0;border:0";
+    clonedFlow.appendChild(sentinel);
+  }
+}
+
+function measureVisibleSheetPages(
+  canvas: HTMLElement,
+  clonedCanvas: Element,
+  metrics: PagedCanvasMetrics,
+): ReadonlyMap<Element, readonly [number, number]> {
+  const sourceSheets = canvas.querySelectorAll<HTMLElement>(".page-backdrop > .a4-page-sheet");
+  const clonedSheets = clonedCanvas.querySelectorAll(".page-backdrop > .a4-page-sheet");
+  const ranges = new Map<Element, readonly [number, number]>();
+  if (sourceSheets.length !== clonedSheets.length) return ranges;
+  const canvasTop = canvas.getBoundingClientRect().top;
+  const lastPage = Math.max(0, metrics.pageCount - 1);
+  sourceSheets.forEach((sheet, index) => {
+    const rect = sheet.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const inkBleedPx = 16;
+    const top = rect.top - canvasTop - inkBleedPx;
+    const bottom = rect.bottom - canvasTop + inkBleedPx;
+    const first = Math.max(0, Math.min(lastPage, Math.floor((top - metrics.pageHeightPx) / metrics.pageStridePx) + 1));
+    const last = Math.max(0, Math.min(lastPage, Math.floor(bottom / metrics.pageStridePx)));
+    ranges.set(clonedSheets[index], [first, last]);
+  });
+  return ranges;
+}
+
+function firstInFlowChild(parent: HTMLElement, edge: "top" | "bottom", view: Window): HTMLElement | null {
+  let child = (edge === "top" ? parent.firstElementChild : parent.lastElementChild) as HTMLElement | null;
+  while (child) {
+    const s = view.getComputedStyle(child);
+    if (s.display !== "none" && s.position !== "absolute" && s.position !== "fixed" && (!s.float || s.float === "none")) {
+      return child;
+    }
+    child = (edge === "top" ? child.nextElementSibling : child.previousElementSibling) as HTMLElement | null;
+  }
+  return null;
+}
+
+function effectiveCollapsedEdgeMargin(
+  element: HTMLElement,
+  edge: "top" | "bottom",
+  view: Window,
+): number {
+  const marginProp = edge === "top" ? "marginTop" : "marginBottom";
+  const borderProp = edge === "top" ? "borderTopWidth" : "borderBottomWidth";
+  const paddingProp = edge === "top" ? "paddingTop" : "paddingBottom";
+  // CSS 2.1 §8.3.1 margin collapsing: max(positive margins) + min(negative margins).
+  let maxPositive = 0;
+  let minNegative = 0;
+  const includeMargin = (raw: string) => {
+    const value = parseFloat(raw) || 0;
+    if (value > maxPositive) maxPositive = value;
+    else if (value < minNegative) minNegative = value;
+  };
+  includeMargin(view.getComputedStyle(element)[marginProp]);
+  let current: HTMLElement | null = element;
+  while (current) {
+    const style = view.getComputedStyle(current);
+    if (style.display !== "block" && style.display !== "list-item" && style.display !== "contents") break;
+    if (style.display !== "contents") {
+      if ((parseFloat(style[borderProp]) || 0) > 0 || (parseFloat(style[paddingProp]) || 0) > 0) break;
+      if ((style.overflowY && style.overflowY !== "visible") || style.position === "absolute" || style.position === "fixed") break;
+    }
+    const child = firstInFlowChild(current, edge, view);
+    if (!child) break;
+    const childStyle = view.getComputedStyle(child);
+    // Any in-flow block-level child (including grid/flex/flow-root/table) collapses its
+    // OWN outer edge margin with its display:block parent; only stop descending INTO it
+    // when the child itself establishes a new formatting context.
+    const isBlockLevel = childStyle.display === "block"
+      || childStyle.display === "list-item"
+      || childStyle.display === "contents"
+      || childStyle.display === "grid"
+      || childStyle.display === "flex"
+      || childStyle.display === "flow-root"
+      || childStyle.display === "table";
+    if (!isBlockLevel) break;
+    includeMargin(childStyle[marginProp]);
+    if (childStyle.display !== "block" && childStyle.display !== "list-item" && childStyle.display !== "contents") break;
+    current = child;
+  }
+  return maxPositive + minNegative;
+}
+
+function measureFlowPrunePlan(
+  canvas: HTMLElement,
+  clonedCanvas: Element,
+  metrics: PagedCanvasMetrics,
+): FlowPrunePlan | null {
+  const sourceFlow = canvas.querySelector<HTMLElement>(".page-flow");
+  const templateFlow = clonedCanvas.querySelector(".page-flow");
+  if (!sourceFlow || !templateFlow) return null;
+  const sourceUnits = Array.from(sourceFlow.children) as HTMLElement[];
+  const templateUnits = Array.from(templateFlow.children);
+  if (sourceUnits.length === 0 || sourceUnits.length !== templateUnits.length) return null;
+
+  const view = sourceFlow.ownerDocument.defaultView;
+  if (!view) return null;
+  const flowStyle = view.getComputedStyle(sourceFlow);
+  const canCollapseSpacers = (flowStyle.display === "block" || flowStyle.display === "flow-root")
+    && (!flowStyle.columnCount || flowStyle.columnCount === "auto" || flowStyle.columnCount === "1");
+  if (!canCollapseSpacers) return null;
+  const flowRect = sourceFlow.getBoundingClientRect();
+  const canvasTop = canvas.getBoundingClientRect().top;
+  const flowContentTop = flowRect.top + (parseFloat(flowStyle.borderTopWidth) || 0) + (parseFloat(flowStyle.paddingTop) || 0);
+  const lastPage = Math.max(0, metrics.pageCount - 1);
+  const inkBleedPx = 64;
+
+  const units: FlowUnitPruneInfo[] = sourceUnits.map((unit, index) => {
+    const style = view.getComputedStyle(unit);
+    const rect = unit.getBoundingClientRect();
+    const dy = style.position === "relative" ? (parseFloat(style.top) || 0) : 0;
+    const marginTop = effectiveCollapsedEdgeMargin(unit, "top", view);
+    const marginBottom = effectiveCollapsedEdgeMargin(unit, "bottom", view);
+    const naturalTop = rect.top - dy;
+    const naturalBottom = rect.bottom - dy;
+    const inNormalFlow = style.position !== "absolute" && style.position !== "fixed" && (!style.float || style.float === "none");
+    // Retain units carrying shared SVG definitions (<defs>/<symbol>/gradients/clips/masks/filters),
+    // code continuations, or embedded media; ordinary local inline math <svg> (e.g. \sqrt bars)
+    // has no shared definitions and can be safely pruned when completely off-page.
+    const hasProtectedContent = Boolean(
+      unit.querySelector(
+        "svg defs, svg symbol, svg linearGradient, svg radialGradient, svg pattern, svg clipPath, svg mask, svg filter, canvas, video, style, math-field, .print-code, [data-paged-code-fragment]",
+      ),
+    );
+    const eligible = inNormalFlow && !hasProtectedContent && rect.width > 0 && rect.height > 0;
+    let firstPage = 0;
+    let lastVisiblePage = lastPage;
+    if (eligible) {
+      let top = rect.top;
+      let bottom = rect.bottom;
+      for (const desc of unit.querySelectorAll("*")) {
+        const b = desc.getBoundingClientRect();
+        if (b.width <= 0 || b.height <= 0) continue;
+        if (b.top < top) top = b.top;
+        if (b.bottom > bottom) bottom = b.bottom;
+      }
+      firstPage = Math.floor((top - canvasTop - inkBleedPx - metrics.pageHeightPx) / metrics.pageStridePx) + 1;
+      lastVisiblePage = Math.floor((bottom - canvasTop + inkBleedPx) / metrics.pageStridePx);
+    }
+    return {
+      templateElement: templateUnits[index],
+      eligible,
+      firstPage,
+      lastPage: lastVisiblePage,
+      naturalTop,
+      naturalBottom,
+      marginTop,
+      marginBottom,
+      textRunGroup: unit.getAttribute("data-text-run-group"),
+    };
+  });
+
+  const firstFlowOrigin = units.length > 0 && units[0].eligible
+    ? units[0].naturalTop - units[0].marginTop
+    : flowContentTop;
+
+  return { templateFlow, flowContentTop: firstFlowOrigin, canCollapseSpacers, units };
 }
 
 /** Keep in-flow boxes, but do not multiply off-page formula glyph trees by page count. */
@@ -372,6 +641,8 @@ export function buildPageWindows({
   sanitizePagedClone(cloneTemplate);
   const templateCanvas = cloneTemplate.querySelector(".page-canvas");
   const visibleShapePages = templateCanvas ? measureVisibleShapePages(canvas, templateCanvas, metrics) : new Map();
+  const visibleSheetPages = templateCanvas ? measureVisibleSheetPages(canvas, templateCanvas, metrics) : new Map();
+  const flowPrunePlan = templateCanvas ? measureFlowPrunePlan(canvas, templateCanvas, metrics) : null;
   const ownershipByElement = new Map<Element, number>();
   templateCanvas?.querySelectorAll(OWNED_SELECTOR).forEach((element, index) => {
     ownershipByElement.set(element, ownership[index] ?? -1);
@@ -402,7 +673,15 @@ export function buildPageWindows({
     inner.style.setProperty("--paged-page-offset", `${index * metrics.pageStridePx + canvasOffsetTop}px`);
     inner.style.setProperty("--paged-page-inset", `${canvasOffsetLeft}px`);
 
-    const { clone, ownedElements } = cloneVisiblePage(cloneTemplate, index, visibleShapePages, ownershipByElement, textPages);
+    const { clone, ownedElements } = cloneVisiblePage(
+      cloneTemplate,
+      index,
+      visibleShapePages,
+      visibleSheetPages,
+      ownershipByElement,
+      textPages,
+      flowPrunePlan,
+    );
     const clonedCanvas = clone.querySelector(".page-canvas");
     if (clonedCanvas) {
       hydratePagedCodeFragment(clonedCanvas, index);
