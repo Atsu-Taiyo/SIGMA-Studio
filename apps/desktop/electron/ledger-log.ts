@@ -53,6 +53,12 @@ export type LedgerEvent =
   | "shared-document-edits-held"
   | "shared-document-followed-server"
   | "shared-document-followed-edit-kept"
+  // 図形の置き場が同時に作られて見えなくなった図形を戻す分 (MISS R34) を、サーバーが断ったので捨てたもの。
+  // 利用者の編集はこれに依存しないので、そのまま同期する。MISS R3: 通常の同期では出ない。
+  | "shared-document-repair-dropped"
+  // 戻す分を当てた後に決めた余裕 (64 KiB) が残らないので、送らずに見送ったもの。図形は次の機会まで戻らない。
+  // 利用者の編集は先に送り、戻す分が容量を使ったせいで断られないようにする。MISS R3: 通常の同期では出ない。
+  | "shared-document-repair-deferred"
   // 共有教材の画像の補修 (#251。MISS R3: 通常の同期では出ない)。
   | "shared-asset-repair"
   // 共有中のワークスペースに作成先の指定なしで作った教材 (取り込みなど)。オフラインで端末に置いた
