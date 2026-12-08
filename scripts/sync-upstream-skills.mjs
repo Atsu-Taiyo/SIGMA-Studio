@@ -17,8 +17,8 @@
 //
 // The check needs only Node. update and write-patch also need git (git diff --no-index, git merge-file, git cat-file).
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { closeSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -31,6 +31,7 @@ export const NOTICES_FILE = path.join(ROOT, "THIRD_PARTY_NOTICES.md");
 /**
  * Every text this script reads or writes goes through toLF: a checkout may have CRLF (core.autocrlf=true),
  * while hashes, patches and merges compare LF text, and every file the script writes is LF.
+ * The working tree is written only by commitFiles; writeScratch is for files in a temporary directory.
  */
 function toLF(text) {
   return text.replace(/\r\n/g, "\n");
@@ -40,8 +41,76 @@ export function readText(file) {
   return toLF(readFileSync(file, "utf8"));
 }
 
-function writeText(file, text) {
+function writeScratch(file, text) {
   writeFileSync(file, toLF(text));
+}
+
+/** The file operations commitFiles uses, on one object so a test can make one of them fail. */
+export const io = { openSync, writeFileSync, fsyncSync, closeSync, renameSync, rmSync };
+
+/**
+ * Writes `content` to a new temporary file next to `file`, flushes it and returns its path. The path is added to `temps`
+ * before the file is created, so a write that fails part way still leaves it on the list to remove.
+ */
+function stageNextTo(file, content, mode, temps) {
+  const temp = path.join(path.dirname(file), `.${path.basename(file)}.${randomUUID()}.tmp`);
+  temps.push(temp);
+  const fd = io.openSync(temp, "wx", mode);
+  try {
+    io.writeFileSync(fd, content);
+    io.fsyncSync(fd);
+  } finally {
+    io.closeSync(fd);
+  }
+  return temp;
+}
+
+/**
+ * The only way this script changes the working tree: all of `writes` ([{ file, text }], written as LF) or none of them.
+ * Each new text goes to a temporary file in its target's folder and is flushed; only when every one is written are they
+ * renamed over their targets. If anything fails, the temporary files are removed and the files already replaced get
+ * their original bytes back, so the same command can be run again once the cause is fixed.
+ */
+function commitFiles(writes) {
+  const temps = [];
+  const createdDirs = [];
+  const replaced = [];
+  let failing;
+  try {
+    const staged = writes.map(({ file, text }) => {
+      failing = file;
+      const original = existsSync(file) ? { bytes: readFileSync(file), mode: statSync(file).mode & 0o7777 } : undefined;
+      const createdDir = mkdirSync(path.dirname(file), { recursive: true });
+      if (createdDir) createdDirs.push(createdDir);
+      return { file, original, temp: stageNextTo(file, toLF(text), original?.mode ?? 0o666, temps) };
+    });
+    for (const entry of staged) {
+      failing = entry.file;
+      io.renameSync(entry.temp, entry.file);
+      replaced.push(entry);
+    }
+  } catch (error) {
+    const notUndone = [];
+    const undo = (target, action) => {
+      try {
+        action();
+      } catch {
+        notUndone.push(path.relative(ROOT, target));
+      }
+    };
+    for (const { file, original } of replaced.reverse()) {
+      undo(file, () => {
+        if (original === undefined) io.rmSync(file, { force: true });
+        else io.renameSync(stageNextTo(file, original.bytes, original.mode, temps), file);
+      });
+    }
+    for (const temp of temps) undo(temp, () => io.rmSync(temp, { force: true }));
+    for (const directory of createdDirs.reverse()) undo(directory, () => io.rmSync(directory, { recursive: true, force: true }));
+    const reason = `Could not write ${path.relative(ROOT, failing)}: ${error.message}`;
+    throw new Error(notUndone.length === 0
+      ? `${reason}; nothing was changed. Fix the cause and run the same command again.`
+      : `${reason}; could not put back ${notUndone.join(", ")}. Restore them with git checkout, then run the command again.`, { cause: error });
+  }
 }
 
 /** Patches and comparisons treat a missing final newline as present, so diffs never carry "No newline" markers. */
@@ -179,7 +248,7 @@ function patchProblems({ manifest, copy, patches, bundled }, skip = new Set()) {
   return problems;
 }
 
-/** Writes the files of `next` whose text differs from `current`, as LF. Returns the paths written. */
+/** Writes the files of `next` whose text differs from `current`, all or none (commitFiles). Returns the paths written. */
 function writeState(next, current, { upstreamDir, bundledDir }) {
   const copyDir = path.join(upstreamDir, next.manifest.copy);
   const manifestText = (manifest) => `${JSON.stringify(manifest, null, 2)}\n`;
@@ -189,14 +258,9 @@ function writeState(next, current, { upstreamDir, bundledDir }) {
     ...[...next.bundled].map(([file, text]) => [path.join(bundledDir, file), text, current.bundled.get(file)]),
     [path.join(upstreamDir, "upstream.json"), manifestText(next.manifest), manifestText(current.manifest)],
   ];
-  const written = [];
-  for (const [file, text, previous] of writes) {
-    if (text === undefined || text === previous) continue;
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeText(file, text);
-    written.push(file);
-  }
-  return written;
+  const changed = writes.filter(([, text, previous]) => text !== undefined && text !== previous).map(([file, text]) => ({ file, text }));
+  commitFiles(changed);
+  return changed.map(({ file }) => file);
 }
 
 /** Problems with the copy and the patches; empty when everything agrees. Offline. */
@@ -229,8 +293,8 @@ function diffSkill(upstreamText, bundledText) {
   try {
     mkdirSync(path.join(work, "a"));
     mkdirSync(path.join(work, "b"));
-    writeText(path.join(work, "a/SKILL.md"), withFinalNewline(upstreamText));
-    writeText(path.join(work, "b/SKILL.md"), withFinalNewline(bundledText));
+    writeScratch(path.join(work, "a/SKILL.md"), withFinalNewline(upstreamText));
+    writeScratch(path.join(work, "b/SKILL.md"), withFinalNewline(bundledText));
     const result = spawnSync("git", ["diff", "--no-index", "--no-color", "--no-ext-diff", "--diff-algorithm=histogram", "-U3", "a/SKILL.md", "b/SKILL.md"], { cwd: work, encoding: "utf8" });
     if (result.status !== 0 && result.status !== 1) throw new Error(result.stderr);
     const body = result.stdout.split("\n");
@@ -261,7 +325,7 @@ export function writePatches({ upstreamDir = UPSTREAM_DIR, bundledDir = BUNDLED_
 
 /** A three-way merge of LF texts in `scratch`: ours = bundled skill, base = the old copy, theirs = the new upstream. */
 function mergeSkill(scratch, inputs) {
-  for (const [name, text] of Object.entries(inputs)) writeText(path.join(scratch, `${name}.md`), text);
+  for (const [name, text] of Object.entries(inputs)) writeScratch(path.join(scratch, `${name}.md`), text);
   const merged = spawnSync("git", ["merge-file", "-p", "-L", "SIGMA", "-L", "previous upstream", "-L", "new upstream", "ours.md", "base.md", "theirs.md"], { cwd: scratch, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (merged.status < 0 || merged.status === null || merged.status > 127) throw new Error(merged.stderr);
   return { text: toLF(merged.stdout), conflicted: merged.status > 0 };
@@ -330,27 +394,33 @@ export function updateUpstreamSkills({ ref, from, upstreamDir = UPSTREAM_DIR, bu
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const [command = "check", ...rest] = process.argv.slice(2);
-  if (command === "check") {
-    const problems = [...checkUpstreamSkills(), ...checkLicenseNotices()];
-    if (problems.length > 0) {
-      console.error(problems.join("\n"));
-      process.exit(1);
+  try {
+    if (command === "check") {
+      const problems = [...checkUpstreamSkills(), ...checkLicenseNotices()];
+      if (problems.length > 0) {
+        console.error(problems.join("\n"));
+        process.exit(1);
+      }
+      const manifest = readManifest();
+      console.log(`Official skills match ${manifest.repository} at ${manifest.commit.slice(0, 7)} with their SIGMA patches, and ${path.basename(NOTICES_FILE)} carries its license.`);
+    } else if (command === "write-patch") {
+      writePatches();
+    } else if (command === "update") {
+      const { conflicts } = updateUpstreamSkills(parseArgs(rest));
+      // The upstream LICENSE may have changed with the commit; THIRD_PARTY_NOTICES.md is not written here.
+      for (const problem of checkLicenseNotices()) console.error(problem);
+      if (conflicts.length > 0) {
+        console.error(`Conflicts in ${conflicts.map((file) => `official-skills/${file}`).join(", ")}. Resolve the markers, then run: node scripts/sync-upstream-skills.mjs write-patch`);
+        process.exit(1);
+      }
+      console.log("Done. Run the official skill tests: pnpm --filter @sigma-studio/desktop exec vitest run electron/official-skills.test.ts");
+    } else {
+      console.error("Usage: node scripts/sync-upstream-skills.mjs [check | update [--ref <ref>] [--from <clone>] | write-patch]");
+      process.exit(2);
     }
-    const manifest = readManifest();
-    console.log(`Official skills match ${manifest.repository} at ${manifest.commit.slice(0, 7)} with their SIGMA patches, and ${path.basename(NOTICES_FILE)} carries its license.`);
-  } else if (command === "write-patch") {
-    writePatches();
-  } else if (command === "update") {
-    const { conflicts } = updateUpstreamSkills(parseArgs(rest));
-    // The upstream LICENSE may have changed with the commit; THIRD_PARTY_NOTICES.md is not written here.
-    for (const problem of checkLicenseNotices()) console.error(problem);
-    if (conflicts.length > 0) {
-      console.error(`Conflicts in ${conflicts.map((file) => `official-skills/${file}`).join(", ")}. Resolve the markers, then run: node scripts/sync-upstream-skills.mjs write-patch`);
-      process.exit(1);
-    }
-    console.log("Done. Run the official skill tests: pnpm --filter @sigma-studio/desktop exec vitest run electron/official-skills.test.ts");
-  } else {
-    console.error("Usage: node scripts/sync-upstream-skills.mjs [check | update [--ref <ref>] [--from <clone>] | write-patch]");
-    process.exit(2);
+  } catch (error) {
+    // A refusal or a failed write: the reason, which says whether anything was changed, without a stack trace.
+    console.error(error.message);
+    process.exit(1);
   }
 }

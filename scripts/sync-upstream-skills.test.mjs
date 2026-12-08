@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -12,6 +12,7 @@ import {
   checkLicenseNotices,
   checkUpstreamSkills,
   gitBlobId,
+  io,
   readManifest,
   readText,
   updateUpstreamSkills,
@@ -238,4 +239,96 @@ test("an update from an upstream commit with a CRLF file writes nothing and can 
   assert.deepEqual(updateUpstreamSkills({ from: remote, upstreamDir, bundledDir }), { commit: fixed, conflicts: [] });
   assert.ok(readText(path.join(bundledDir, skill.bundled)).includes(NEW_RULE));
   assert.deepEqual(repositoryProblems({ upstreamDir, bundledDir, noticesFile }), []);
+});
+
+/** The four files a conflict-free update rewrites: the copied SKILL.md, the patch, the bundled skill and upstream.json. */
+function updatedFiles({ upstreamDir, bundledDir }) {
+  return {
+    copy: path.join(upstreamDir, manifest.copy, skill.upstream),
+    patch: path.join(upstreamDir, skill.patch),
+    bundled: path.join(bundledDir, skill.bundled),
+    manifest: path.join(upstreamDir, "upstream.json"),
+  };
+}
+
+/** The files added, removed or changed between two snapshots, relative to `directory`. */
+function changedFiles(directory, before, after) {
+  const files = new Set([...before.keys(), ...after.keys()]);
+  return [...files].filter((file) => !(before.has(file) && after.has(file) && before.get(file).equals(after.get(file)))).map((file) => path.relative(directory, file)).sort();
+}
+
+/** Runs an update that should fail, and what it left: whether it said so, what it changed, and what check now says. */
+function failedUpdate(dirs, run, message) {
+  const before = snapshot(dirs.upstreamDir, dirs.bundledDir);
+  let error;
+  try {
+    run();
+  } catch (caught) {
+    error = caught;
+  }
+  return {
+    changed: changedFiles(dirs.directory, before, snapshot(dirs.upstreamDir, dirs.bundledDir)),
+    problems: repositoryProblems(dirs),
+    refused: message.test(error?.message ?? ""),
+  };
+}
+
+const unchanged = { changed: [], problems: [], refused: true };
+
+test("an update that cannot write one of its files changes nothing, and the same update goes through once it can", { skip: process.platform === "win32" || process.getuid?.() === 0 }, (t) => {
+  const dirs = sandbox(t);
+  const { directory, upstreamDir, bundledDir } = dirs;
+  const remote = standInUpstream(directory, upstreamDir);
+  const newer = addUpstreamRule(remote);
+  const outcomes = {};
+  for (const [name, file] of Object.entries(updatedFiles(dirs))) {
+    // The file and its folder are read-only, so neither writing the file nor replacing it can succeed.
+    chmodSync(file, 0o444);
+    chmodSync(path.dirname(file), 0o555);
+    try {
+      outcomes[name] = failedUpdate(dirs, () => updateUpstreamSkills({ from: remote, upstreamDir, bundledDir }), /nothing was changed/);
+    } finally {
+      chmodSync(path.dirname(file), 0o755);
+      chmodSync(file, 0o644);
+    }
+  }
+  // Not a byte of the working tree changes, so the next update is not refused at the door.
+  assert.deepEqual(outcomes, { copy: unchanged, patch: unchanged, bundled: unchanged, manifest: unchanged });
+  assert.deepEqual(updateUpstreamSkills({ from: remote, upstreamDir, bundledDir }), { commit: newer, conflicts: [] });
+  assert.ok(readText(path.join(bundledDir, skill.bundled)).includes(NEW_RULE));
+  assert.deepEqual(repositoryProblems(dirs), []);
+});
+
+test("an update that fails while writing or replacing any one file puts every file back, and the same update goes through after", (t) => {
+  const dirs = sandbox(t);
+  const { directory, upstreamDir, bundledDir } = dirs;
+  const remote = standInUpstream(directory, upstreamDir);
+  const newer = addUpstreamRule(remote);
+  const failure = (operation) => Object.assign(new Error(`injected ${operation} failure`), { code: "EIO" });
+  const { openSync, renameSync } = io;
+  const outcomes = {};
+  for (const [name, file] of Object.entries(updatedFiles(dirs))) {
+    for (const operation of ["create", "replace"]) {
+      const mocked = operation === "create"
+        // Writing the new text fails: nothing has replaced its target yet.
+        ? t.mock.method(io, "openSync", (target, ...rest) => {
+          if (path.dirname(target) === path.dirname(file)) throw failure(operation);
+          return openSync(target, ...rest);
+        })
+        // Replacing this file fails after the files before it were replaced: those are put back.
+        : t.mock.method(io, "renameSync", (from, to) => {
+          if (to === file) throw failure(operation);
+          return renameSync(from, to);
+        });
+      try {
+        outcomes[`${name} ${operation}`] = failedUpdate(dirs, () => updateUpstreamSkills({ from: remote, upstreamDir, bundledDir }), /injected .* failure.*nothing was changed/s);
+      } finally {
+        mocked.mock.restore();
+      }
+    }
+  }
+  assert.deepEqual(outcomes, Object.fromEntries(Object.keys(updatedFiles(dirs)).flatMap((name) => [[`${name} create`, unchanged], [`${name} replace`, unchanged]])));
+  assert.deepEqual(updateUpstreamSkills({ from: remote, upstreamDir, bundledDir }), { commit: newer, conflicts: [] });
+  assert.ok(readText(path.join(bundledDir, skill.bundled)).includes(NEW_RULE));
+  assert.deepEqual(repositoryProblems(dirs), []);
 });

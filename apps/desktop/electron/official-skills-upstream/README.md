@@ -29,7 +29,7 @@ node scripts/sync-upstream-skills.mjs update --ref <commit>        # コミッ�
 node scripts/sync-upstream-skills.mjs update --from ~/path/to/clone  # 手元の clone を使う（fetch しない）
 ```
 
-`update` は、前の写し・新しい公開版・今の SIGMA 版で三方向マージし、写し・`upstream.json`・同梱の SKILL.md・差分を書き直す。新しい中身はまずメモリと一時フォルダで作り、`check` と同じ検査（blob id の一致を含む）を通ってから、変わったファイルだけを書く。検査に落ちたら何も書かないので、そのまま再試行できる。公開版のファイルが CRLF で保存されていると、写し（LF）の blob id が公開版と合わなくなるため、理由を出して断る。公開版の `references/` や `scripts/` の変更も一覧に出すので、「書いた後の点検」の表を直す必要がないか見る。
+`update` は、前の写し・新しい公開版・今の SIGMA 版で三方向マージし、写し・`upstream.json`・同梱の SKILL.md・差分を書き直す。新しい中身はまずメモリと一時フォルダで作り、`check` と同じ検査（blob id の一致を含む）を通ってから、変わったファイルだけを書く。検査に落ちたら何も書かないので、そのまま再試行できる。書き込みは「全部か、何も変えないか」で、作業ツリーを書くのは `commitFiles` だけ。新しい中身をそれぞれ同じフォルダの一時ファイルに書いて fsync し、全部書けてから rename で入れ替える。途中で1つでも失敗したら（読み取り専用・ディスクの空き不足など）、一時ファイルを消し、入れ替えた分は元の中身に戻して、理由つきで終了コード1になる。原因を直せば同じ `update` をやり直せる。公開版のファイルが CRLF で保存されていると、写し（LF）の blob id が公開版と合わなくなるため、理由を出して断る。公開版の `references/` や `scripts/` の変更も一覧に出すので、「書いた後の点検」の表を直す必要がないか見る。
 
 - 競合したら、`official-skills/sigma-hs-math-answers/SKILL.md` に `<<<<<<< SIGMA` の印が残る。直してから `node scripts/sync-upstream-skills.mjs write-patch` で差分を書き直す。
 - `description` を変えたら、`official-skill-definitions.ts` の定義と表示用の辞書（`desktop.resource.officialSkills.hsMathAnswers`）もそろえる。
