@@ -1,48 +1,102 @@
+import type { OverlayAnchor } from "../overlay-model";
+import type { SigmaCommentAnchor } from "./comments";
+import type { SigmaDocument } from "./document";
+
 /**
- * Every field of a SigmaDoc that holds the `id` of another value in the document, by its name. A
- * string, a list of strings, or a record whose values are ids (its keys are not followed: they are
- * names such as an axis or a graph's point).
+ * What points at the `id` of another value in a SigmaDoc (MISS R29), kind by kind. Every field that
+ * holds such an id is in one of the three tables below, under what it names:
  *
- * - In the body: `columnStartIds` (the children that start the columns of a layout section).
- * - In a comment's anchor: `blockId`, `mathInlineId`, `mathInlineIds`, `shapeId`, `shapeIds`. A figure's
- *   anchor uses `blockId` and `shapeId` too.
- * - Inside figures: grouping (`parentId`, `groupId`), images (`assetId`, `previewAssetId`), a chart's
- *   table (`sourceTableShapeId`), a graph's label shapes, a table's rows and columns, and the
- *   parameters, objects and cuts of a 3D figure.
+ * - `at`: a whole value by its id: a block, a figure, an asset. The id stays with its value, so an
+ *   edit that keeps the value needs nothing, and one that does not leaves the reference pointing at
+ *   nothing.
+ * - `inside`: an item inside a block or a figure (a formula), and the field that names what holds it.
+ *   The item is what the reference points at. Where it sits is read from the document every time an AI
+ *   edit is applied (`settleAnchorHolders`) and never carried over: a formula that keeps its id while
+ *   its paragraph becomes a heading, or that moves to another box, takes its comment along.
+ * - `covers`: ids kept only as a record of what an anchor covered, like its quote (a text range points
+ *   at offsets in its blocks; the formulas in it are not where it is).
+ * - `own` (outside anchors): an item of the very value that holds the reference: the children that
+ *   start a layout section's columns, a table's rows and columns, the parts of a 3D figure. No field
+ *   names a holder, so there is none to settle.
+ *
+ * `id-references.test.ts` reads the model's type files and fails when a kind of anchor, a field of one
+ * named like an id, or any other field named like an id (`…Id`, `…Ids`, `…IdsBy…`) is in no table (and
+ * not in its own list of fields that hold something else: a user, a style), so none can be missed.
+ */
+export interface AnchorFields {
+  readonly at: readonly string[];
+  readonly inside: Readonly<Record<string, AnchorHolderField>>;
+  readonly covers: readonly string[];
+}
+
+/** The field that names what holds an item: a block of the body, or a figure. */
+export type AnchorHolderField = "blockId" | "shapeId";
+
+/** A comment's anchor (`SigmaCommentAnchor`). */
+export const COMMENT_ANCHOR_FIELDS: { readonly [Kind in SigmaCommentAnchor["type"]]: AnchorFields } = {
+  textRange: { at: ["start.blockId", "end.blockId"], inside: {}, covers: ["mathInlineIds"] },
+  inlineMath: { at: [], inside: { mathInlineId: "blockId" }, covers: [] },
+  block: { at: ["blockId"], inside: {}, covers: [] },
+  overlayShape: { at: ["shapeIds"], inside: {}, covers: [] },
+  overlayMath: { at: [], inside: { mathInlineId: "shapeId" }, covers: [] },
+  canvasRegion: { at: [], inside: {}, covers: [] },
+  document: { at: [], inside: {}, covers: [] },
+};
+
+/** A figure's anchor (`OverlayAnchor`). */
+export const FIGURE_ANCHOR_FIELDS: { readonly [Kind in OverlayAnchor["type"]]: AnchorFields } = {
+  block: { at: ["blockId"], inside: {}, covers: [] },
+  shape: { at: ["shapeId"], inside: {}, covers: [] },
+  page: { at: [], inside: {}, covers: [] },
+};
+
+/**
+ * The fields outside anchors: in the body (`columnStartIds`) and inside figures (grouping, images, a
+ * chart's table, a graph's label shapes, a table's rows and columns, the parts of a 3D figure).
  *
  * Not named like an id, and so not here: a chart's series (`id`, and the keys of `seriesColors`) repeat
  * its table's column or row ids. They stay inside the chart and follow its table (`followChart`).
+ */
+export const VALUE_REFERENCE_FIELDS: { readonly at: readonly string[]; readonly own: readonly string[] } = {
+  at: [
+    "parentId",
+    "groupId",
+    "assetId",
+    "previewAssetId",
+    "sourceTableShapeId",
+    "axisLabelTextShapeIds",
+    "labelTextShapeIds",
+    "labelTextShapeIdsByCurveId",
+    "pointLabelTextShapeIdsByPointId",
+    "annotationTextShapeIdsByAnnotationId",
+  ],
+  own: [
+    "columnStartIds",
+    "rowId",
+    "columnId",
+    "beforeRowId",
+    "beforeColumnId",
+    "parameterId",
+    "targetObjectIds",
+    "objectIds",
+    "cutId",
+  ],
+};
+
+/**
+ * Every field of a SigmaDoc that holds the `id` of another value in the document, by its name: the
+ * fields of the tables above. A string, a list of strings, or a record whose values are ids (its keys
+ * are not followed: they are names such as an axis or a graph's point).
  *
  * Code that gives a value a new id passes what it writes through `followIdReferences` so that nothing
- * keeps pointing at the old one (MISS R29). `id-references.test.ts` reads the model's type files and
- * fails when a field named like an id (`…Id`, `…Ids`, `…IdsBy…`) is neither here nor in its list of
- * fields that hold something else (a user, a style), so a new field cannot be missed.
+ * in it keeps pointing at the old one.
  */
 export const ID_REFERENCE_FIELDS: ReadonlySet<string> = new Set([
-  "columnStartIds",
-  "blockId",
-  "mathInlineId",
-  "mathInlineIds",
-  "shapeId",
-  "shapeIds",
-  "parentId",
-  "groupId",
-  "assetId",
-  "previewAssetId",
-  "sourceTableShapeId",
-  "axisLabelTextShapeIds",
-  "labelTextShapeIds",
-  "labelTextShapeIdsByCurveId",
-  "pointLabelTextShapeIdsByPointId",
-  "annotationTextShapeIdsByAnnotationId",
-  "rowId",
-  "columnId",
-  "beforeRowId",
-  "beforeColumnId",
-  "parameterId",
-  "targetObjectIds",
-  "objectIds",
-  "cutId",
+  ...[...Object.values(COMMENT_ANCHOR_FIELDS), ...Object.values(FIGURE_ANCHOR_FIELDS)]
+    .flatMap(({ at, inside, covers }) => [...at, ...Object.keys(inside), ...Object.values(inside), ...covers])
+    .map((path) => path.slice(path.lastIndexOf(".") + 1)),
+  ...VALUE_REFERENCE_FIELDS.at,
+  ...VALUE_REFERENCE_FIELDS.own,
 ]);
 
 /**
@@ -69,4 +123,80 @@ export function followIdReferences<T>(value: T, follow: (id: string, holder: obj
     ]));
   };
   return visit(value, undefined) as T;
+}
+
+/**
+ * What holds each item with an id in `value`, by the item's id: `holder` when given (a figure, at
+ * whatever depth the item sits in it), else the nearest value with an id around the item (a formula's
+ * paragraph or list item, or the box whose title it is in).
+ */
+function itemHolders(value: unknown, holder?: string): Map<string, string> {
+  const holders = new Map<string, string>();
+  const visit = (node: unknown, around: string | undefined): void => {
+    if (Array.isArray(node)) {
+      for (const child of node) visit(child, around);
+      return;
+    }
+    if (node === null || typeof node !== "object") return;
+    const id = (node as { id?: unknown }).id;
+    if (typeof id === "string" && around !== undefined && !holders.has(id)) holders.set(id, holder ?? around);
+    for (const child of Object.values(node)) visit(child, typeof id === "string" ? id : around);
+  };
+  visit(value, holder);
+  return holders;
+}
+
+/**
+ * `document` with the holder field of every anchor (`AnchorFields.inside`) naming what holds the
+ * anchor's item in `document` itself: always read from the document, whatever the anchor named before.
+ * An item no longer in the document leaves its anchor as it was (it points at nothing). Returns
+ * `document` itself when nothing changes.
+ *
+ * The one place where references follow an applied AI edit (MISS R29): the ids of the edit are decided
+ * by then, and every draft is applied through `createAiEditSessionDocumentDraft`, which ends here.
+ */
+export function settleAnchorHolders<T extends SigmaDocument>(document: T): T {
+  let holders: Record<AnchorHolderField, Map<string, string>> | undefined;
+  const holderOf = (field: AnchorHolderField, item: string): string | undefined => {
+    holders ??= {
+      // The body only: a comment on a formula of the body names a block of the body.
+      blockId: itemHolders(document.content),
+      shapeId: new Map((document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).flatMap((shape) => [...itemHolders(shape.props, shape.id)])),
+    };
+    return holders[field].get(item);
+  };
+  const settle = <Anchor extends { type: string }>(anchor: Anchor, fields: AnchorFields): Anchor => {
+    let next = anchor;
+    for (const [itemField, holderField] of Object.entries(fields.inside)) {
+      const item = (anchor as Record<string, unknown>)[itemField];
+      const holder = typeof item === "string" ? holderOf(holderField, item) : undefined;
+      if (holder !== undefined && (next as Record<string, unknown>)[holderField] !== holder) next = { ...next, [holderField]: holder };
+    }
+    return next;
+  };
+
+  let changed = false;
+  const comments = document.comments?.map((thread) => {
+    const anchor = settle(thread.anchor, COMMENT_ANCHOR_FIELDS[thread.anchor.type]);
+    if (anchor === thread.anchor) return thread;
+    changed = true;
+    return { ...thread, anchor };
+  });
+  const overlay = document.pageLayout?.overlay;
+  const snapshot = overlay?.overlaySnapshot;
+  const shapes = snapshot?.shapes.map((shape) => {
+    if (!shape.anchor) return shape;
+    const anchor = settle(shape.anchor, FIGURE_ANCHOR_FIELDS[shape.anchor.type]);
+    if (anchor === shape.anchor) return shape;
+    changed = true;
+    return { ...shape, anchor };
+  });
+  if (!changed) return document;
+  return {
+    ...document,
+    ...(comments ? { comments } : {}),
+    ...(document.pageLayout && overlay && snapshot && shapes
+      ? { pageLayout: { ...document.pageLayout, overlay: { ...overlay, overlaySnapshot: { ...snapshot, shapes } } } }
+      : {}),
+  };
 }

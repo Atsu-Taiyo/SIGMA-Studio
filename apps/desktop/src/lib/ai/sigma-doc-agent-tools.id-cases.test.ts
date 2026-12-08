@@ -6,7 +6,7 @@ import type { ObjectValue } from "@/features/collaboration/model/value";
 import { blockToReferenceText } from "@/lib/ai/ai-edit-reference";
 import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool, type SigmaDocAgentDraftToolName } from "@/lib/ai/sigma-doc-agent-tools";
 import { findBlock } from "@/lib/document-tree";
-import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { getDocumentIssues, parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import type { SigmaCommentAnchor, SigmaDocument } from "@/types/sigma-doc";
 
 /**
@@ -24,7 +24,7 @@ const NEW = "(new)";
 const GONE = "(gone)";
 
 interface IdCase {
-  /** `R1`–`R7`: the review of #591 that found it; `T52`, `T20`, `T24`, `T14`: the table it came from. */
+  /** `R1`–`R8`: the review of #591 that found it; `T52`, `T20`, `T24`, `T14`: the table it came from. */
   key: string;
   name: string;
   document: SigmaDocument;
@@ -37,10 +37,14 @@ interface IdCase {
   ids: [place: string, id: string][];
   /** The ids that must leave the document. Every other id it held must stay. */
   gone?: string[];
+  /** Ids the row says nothing about: whether they stay is another row's subject, named in `why`. */
+  either?: string[];
   /** A reference in the result, and the place whose id it must name. */
   refs?: [reference: string, place: string][];
-  /** Where what a comment or a figure points at lands, or `GONE`. Anchors themselves never change. */
+  /** Where what a comment or a figure points at lands, or `GONE`. What an anchor points at never changes. */
   anchors?: [owner: string, place: string][];
+  /** The place of the block that a comment on a formula must name as what holds the formula. */
+  holders?: [owner: string, place: string][];
   /** A figure the call inserts holds ids every AI figure starts alike; the shared document separates them. */
   figures?: boolean;
   /** Why the expectation is what it is, when a review changed it. */
@@ -148,6 +152,27 @@ function anchorsOf(document: SigmaDocument): Map<string, unknown> {
   return anchors;
 }
 
+/**
+ * The anchors on an item inside a block or a figure (a formula): the field that names the item, and the
+ * field that names what holds it. Only the second follows an edit; the item is what the anchor points at.
+ */
+const HELD_ITEMS: Record<string, [item: string, holder: "blockId" | "shapeId"]> = {
+  inlineMath: ["mathInlineId", "blockId"],
+  overlayMath: ["mathInlineId", "shapeId"],
+};
+/** An anchor without the field that names what holds its item. */
+const withoutHolder = (anchor: unknown): unknown => {
+  const holder = isRecord(anchor) ? HELD_ITEMS[String(anchor.type)]?.[1] : undefined;
+  return holder ? Object.fromEntries(Object.entries(anchor as Record<string, unknown>).filter(([field]) => field !== holder)) : anchor;
+};
+/** The ids of the items directly in `value`: not inside another value with an id in it. */
+const idsDirectlyIn = (value: unknown): string[] => {
+  const idsOf = (child: unknown): string[] => (
+    Array.isArray(child) ? child.flatMap(idsOf) : isRecord(child) ? (typeof child.id === "string" ? [child.id] : idsDirectlyIn(child)) : []
+  );
+  return isRecord(value) ? Object.entries(value).flatMap(([key, child]) => (key === "id" ? [] : idsOf(child))) : [];
+};
+
 /** The id an anchor points at. */
 function anchorTarget(anchor: unknown): string | undefined {
   if (!isRecord(anchor)) return undefined;
@@ -184,13 +209,31 @@ function expectCase(row: IdCase) {
     }
   }
   const gone = new Set(row.gone ?? []);
-  for (const id of idsBefore) expect(idsAfter.has(id), gone.has(id) ? `${id} leaves` : `${id} stays`).toBe(!gone.has(id));
+  for (const id of idsBefore) {
+    if (!row.either?.includes(id)) expect(idsAfter.has(id), gone.has(id) ? `${id} leaves` : `${id} stays`).toBe(!gone.has(id));
+  }
   for (const [reference, place] of row.refs ?? []) {
     expect(valueAt(after, reference, created), reference).toBe(idOf(valueAt(after, place, created)));
   }
-  // Anchors never change: an id stays with its item, so what points at it needs nothing.
+  // What an anchor points at never changes: an id stays with its item, so what points at it needs
+  // nothing. Only the field that names what holds a formula follows where the formula sits now.
   const anchorsAfter = anchorsOf(after);
-  for (const [owner, anchor] of anchorsBefore) expect(anchorsAfter.get(owner), `${owner}'s anchor`).toEqual(anchor);
+  for (const [owner, anchor] of anchorsBefore) expect(withoutHolder(anchorsAfter.get(owner)), `${owner}'s anchor`).toEqual(withoutHolder(anchor));
+  for (const [owner, anchor] of anchorsAfter) {
+    const [itemField, holderField] = (isRecord(anchor) ? HELD_ITEMS[String(anchor.type)] : undefined) ?? [];
+    const item = isRecord(anchor) && itemField ? anchor[itemField] : undefined;
+    if (!isRecord(anchor) || !holderField || typeof item !== "string" || !idsAfter.has(item)) continue;
+    const held = holderField === "shapeId"
+      ? idsIn(shapesOf(after).find((shape) => shape.id === anchor.shapeId))
+      : idsDirectlyIn(findBlock(after, String(anchor.blockId)));
+    expect(held, `${owner} names ${String(anchor[holderField])} as what holds ${item}`).toContain(item);
+  }
+  for (const [owner, place] of row.holders ?? []) {
+    expect((anchorsAfter.get(owner) as { blockId?: string } | undefined)?.blockId, `${owner}'s block`).toBe(idOf(valueAt(after, place, created)));
+  }
+  // The app makes no proposal of a document its own check finds fault with. A comment the row leaves
+  // pointing at nothing is such a fault, so the check is for the rows that leave none.
+  if (!(row.anchors ?? []).some(([, place]) => place === GONE)) expect(getDocumentIssues(after), "the document's own check").toEqual([]);
   for (const [owner, place] of row.anchors ?? []) {
     const target = anchorTarget(anchorsBefore.get(owner));
     expect(target, `${owner} points at something`).toBeDefined();
@@ -577,6 +620,123 @@ const reviewSevenRows: IdCase[] = [
   },
 ];
 
+// The review of head 65846a6d: a commented formula that keeps its id while what holds it changes. The
+// comment names the formula and the block that holds it, and the block is read from the result.
+
+const reviewFormula = () => math("m_review", "x^2");
+const formulaLine = (id: string) => paragraph(id, [text("公式 "), reviewFormula()]);
+const formulaHeading = (id: string) => ({ type: "heading", id, level: 3, children: [text("公式 "), reviewFormula()] });
+const onReviewFormula = (blockId: string) => onFormula(blockId, "m_review", "x^2");
+const RETYPED = "The block written with the id under another type takes a new id here and keeps the id on main: R4-4 says which. This row is about the comment on the formula it holds.";
+/** A problem whose solution holds the review box, another box and a closing paragraph. */
+const reviewProblem = (review: unknown[], other: unknown[], rest: unknown[]) => problem("q_review", {
+  prompt: [line("q_review_p", "次を復習せよ。")],
+  solution: [box("box_review", "復習", review), box("box_other", "別の囲み", other), ...rest],
+});
+const reviewProblemDocument = () => documentOf(
+  [reviewProblem([formulaLine("p_formula"), line("p_rest", "残りの文")], [line("p_other", "別の文")], [line("s_tail", "解答の続き")])],
+  [onReviewFormula("p_formula")],
+);
+const titled = (title: unknown[], blocks: unknown[]) => ({ type: "boxBlock", id: "box_title", styleId: "fancybox", title, blocks });
+
+const reviewEightRows: IdCase[] = [
+  ...[
+    { key: "R8-1", from: "paragraph", to: "heading", original: formulaLine("p_formula"), written: formulaHeading("p_formula") },
+    { key: "R8-2", from: "heading", to: "paragraph", original: formulaHeading("p_formula"), written: formulaLine("p_formula") },
+  ].map(({ key, from, to, original, written }): IdCase => ({
+    key,
+    name: `replace_block: a box's ${from} turned into a ${to}, its commented formula written as it was — the formula keeps its id, and the comment names the ${to} as what holds it`,
+    document: documentOf([box("box_review", "復習", [original])], [onReviewFormula("p_formula")]),
+    selectedId: "box_review",
+    calls: [replaceBlock(box("box_review", "復習", [written]))],
+    ids: [["box_review/blocks/0/$0", "m_review"]],
+    either: ["p_formula"],
+    anchors: [["on_m_review", "box_review/blocks/0/$0"]],
+    holders: [["on_m_review", "box_review/blocks/0"]],
+    why: RETYPED,
+  })),
+  ...[
+    { key: "R8-3", where: "out of the box", as: "as it is", review: [line("p_rest", "残りの文")], other: [line("p_other", "別の文")], rest: [formulaLine("p_formula"), line("s_tail", "解答の続き")], place: "q_review/solution/2" },
+    { key: "R8-4", where: "out of the box", as: "as a heading", review: [line("p_rest", "残りの文")], other: [line("p_other", "別の文")], rest: [formulaHeading("p_formula"), line("s_tail", "解答の続き")], place: "q_review/solution/2" },
+    { key: "R8-5", where: "to another box", as: "as it is", review: [line("p_rest", "残りの文")], other: [line("p_other", "別の文"), formulaLine("p_formula")], rest: [line("s_tail", "解答の続き")], place: "q_review/solution/1/blocks/1" },
+    { key: "R8-6", where: "to another box", as: "as a heading", review: [line("p_rest", "残りの文")], other: [line("p_other", "別の文"), formulaHeading("p_formula")], rest: [line("s_tail", "解答の続き")], place: "q_review/solution/1/blocks/1" },
+  ].map(({ key, where, as, review, other, rest, place }): IdCase => {
+    const retyped = as === "as a heading";
+    return {
+      key,
+      name: `replace_block: the paragraph that holds a commented formula moved ${where}, ${as} — the formula keeps its id, and the comment names ${retyped ? "the heading" : "the paragraph, which keeps its id,"} as what holds it`,
+      document: reviewProblemDocument(),
+      selectedId: "q_review",
+      calls: [replaceBlock(reviewProblem(review, other, rest))],
+      ids: [...(retyped ? [] : [[place, "p_formula"] as [string, string]]), [`${place}/$0`, "m_review"], ["q_review/solution/0", "box_review"], ["q_review/solution/1", "box_other"]],
+      either: retyped ? ["p_formula"] : undefined,
+      anchors: [["on_m_review", `${place}/$0`]],
+      holders: [["on_m_review", place]],
+      why: retyped ? RETYPED : undefined,
+    };
+  }),
+  {
+    key: "R8-7",
+    name: "replace_block: a commented formula written into the paragraph after the box, its own paragraph left with the text alone — the formula keeps its id, and the comment names the paragraph after the box",
+    document: reviewProblemDocument(),
+    selectedId: "q_review",
+    calls: [replaceBlock(reviewProblem(
+      [line("p_formula", "公式 "), line("p_rest", "残りの文")],
+      [line("p_other", "別の文")],
+      [paragraph("s_tail", [text("解答の続き "), reviewFormula()])],
+    ))],
+    ids: [["q_review/solution/0/blocks/0", "p_formula"], ["q_review/solution/2", "s_tail"], ["q_review/solution/2/$0", "m_review"]],
+    anchors: [["on_m_review", "q_review/solution/2/$0"]],
+    holders: [["on_m_review", "q_review/solution/2"]],
+  },
+  {
+    key: "R8-8",
+    name: "replace_block: a commented formula written into a paragraph of another box, its own paragraph removed — the formula keeps its id, and the comment names the other box's paragraph",
+    document: reviewProblemDocument(),
+    selectedId: "q_review",
+    calls: [replaceBlock(reviewProblem(
+      [line("p_rest", "残りの文")],
+      [paragraph("p_other", [text("別の文 "), reviewFormula()])],
+      [line("s_tail", "解答の続き")],
+    ))],
+    ids: [["q_review/solution/1/blocks/0", "p_other"], ["q_review/solution/1/blocks/0/$0", "m_review"]],
+    gone: ["p_formula"],
+    anchors: [["on_m_review", "q_review/solution/1/blocks/0/$0"]],
+    holders: [["on_m_review", "q_review/solution/1/blocks/0"]],
+  },
+  {
+    key: "R8-9",
+    name: "replace_block: a commented formula moved from a box's title into its paragraph — the formula keeps its id, and the comment names the paragraph, no longer the box",
+    document: documentOf([titled([text("復習 "), reviewFormula()], [line("p_body", "本文")])], [onReviewFormula("box_title")]),
+    selectedId: "box_title",
+    calls: [replaceBlock(titled([text("復習")], [paragraph("p_body", [text("本文 "), reviewFormula()])]))],
+    ids: [["box_title", "box_title"], ["box_title/blocks/0", "p_body"], ["box_title/blocks/0/$0", "m_review"]],
+    anchors: [["on_m_review", "box_title/blocks/0/$0"]],
+    holders: [["on_m_review", "box_title/blocks/0"]],
+  },
+  {
+    key: "R8-10",
+    name: "update_problem_content: the solution's paragraph turned into a heading, its commented formula written as it was — the formula keeps its id, and the comment names the heading as what holds it",
+    document: documentOf([problem("q_note", { solution: [formulaLine("p_formula"), line("s_tail", "解答の続き")] })], [onReviewFormula("p_formula")]),
+    selectedId: "q_note",
+    calls: [{
+      tool: "draft_update_problem_content",
+      args: {
+        targetId: "q_note",
+        solution: [
+          { type: "heading", id: "p_formula", level: 3, runs: ["公式 ", { type: "math", id: "m_review", tex: "x^2" }] },
+          { type: "paragraph", id: "s_tail", text: "解答の続き" },
+        ],
+      },
+    }],
+    ids: [["q_note/solution/0/$0", "m_review"], ["q_note/solution/1", "s_tail"]],
+    either: ["p_formula"],
+    anchors: [["on_m_review", "q_note/solution/0/$0"]],
+    holders: [["on_m_review", "q_note/solution/0"]],
+    why: RETYPED,
+  },
+];
+
 // The table of review 2 (52 cases, two of which are R2 above): each kind of item between two neighbours
 // in a container, with a comment on it, copied, kept alone, or written over by another type.
 
@@ -858,7 +1018,7 @@ const table14Rows: IdCase[] = [
   })),
 ];
 
-const ID_CASES: IdCase[] = [...reviewRows, ...lastReviewRows, ...reviewSixRows, ...reviewSevenRows, ...table52Rows, ...table20Rows, ...table24Rows, ...table14Rows];
+const ID_CASES: IdCase[] = [...reviewRows, ...lastReviewRows, ...reviewSixRows, ...reviewSevenRows, ...reviewEightRows, ...table52Rows, ...table20Rows, ...table24Rows, ...table14Rows];
 
 describe("where the ids of what the AI writes go", () => {
   it("lists each row once", () => {

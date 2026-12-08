@@ -128,7 +128,6 @@ import {
   SvgConversionError,
 } from "@/lib/svg-to-sigma";
 import {
-  applySigmaDocMutationOp,
   EditableBlockSchema,
   isAllowedAiOverlayAssetSource,
   MAX_AI_OVERLAY_ASSETS_PER_OPERATION,
@@ -2950,7 +2949,12 @@ export function commitSigmaDocMutation(
   extraData?: Record<string, unknown>,
 ): SigmaDocAgentToolResult {
   try {
-    const { op, nextDocument } = applySigmaDocMutationOp(session.draftDocument, input);
+    // Applied as every other write is, so what points at an id settles the same way (MISS R29).
+    const applied = createAiEditSessionDocumentDraft(session.draftDocument, null, {
+      summary: "", plan: [], operations: [], warnings: [], mutationOperations: [input as SigmaDocMutationOp],
+    });
+    const op = applied.draft.mutationOperations![0]!;
+    const nextDocument = applied.nextDocument;
     validateDocumentMath(nextDocument);
     const changedIds = collectSigmaDocMutationChangedIds(op);
     session.draftDocument = nextDocument;
@@ -3608,14 +3612,21 @@ function assertNewBlockIds(session: SigmaDocAgentSession, ids: string[], targetI
  *    of another type, never takes the id of what it copied, and an item the write keeps never loses
  *    its own (step 1). No write is refused for the ids it names.
  *
- * What points at an id (`ID_REFERENCE_FIELDS`) is read two ways. In the rest of the document (comments,
- * figures' anchors) it points at an original: the item that kept the id carries the same id, so it
- * needs no change, and an original nobody kept leaves it pointing at nothing, never at a copy. In the
- * written value itself (a layout section's `columnStartIds`) it points at what the AI wrote under that
- * id, first among the items directly in the value that holds the reference: that item's final id, the
- * id itself when it kept it, or a new one when it took one (a paragraph the write turned into a
- * heading, the children of a copied section). Only when none of them was written with the id does it
- * follow the whole value: the id itself when an item kept it, else the first item written with it.
+ * What points at an id (the tables of `id-references.ts`) is read two ways. In the written value itself
+ * (a layout section's `columnStartIds`) it points at what the AI wrote under that id, first among the
+ * items directly in the value that holds the reference: that item's final id, the id itself when it
+ * kept it, or a new one when it took one (a paragraph the write turned into a heading, the children of
+ * a copied section). Only when none of them was written with the id does it follow the whole value: the
+ * id itself when an item kept it, else the first item written with it.
+ *
+ * In the rest of the document (comments, figures' anchors) it points at an original: the item that
+ * kept the id carries the same id, so the id needs no change, and an original nobody kept leaves it
+ * pointing at nothing, never at a copy. Where the item sits is not carried over. An anchor on an item
+ * inside a block (a comment on a formula) also names the block that holds it, and that name is read
+ * from the resulting document each time a draft is applied (`settleAnchorHolders`, the last step of
+ * `createAiEditSessionDocumentDraft`, which the session, a preview and an approval all go through): a
+ * formula that keeps its id while its paragraph becomes a heading, or that moves to another box, takes
+ * its comment along.
  *
  * Callers pass only the parts a write changes; the parts it keeps never pass through here.
  */
