@@ -209,6 +209,83 @@ describe("buildPageWindows", () => {
     expect(continuation?.style.clipPath).toBe("");
     expect(continuation?.hasAttribute("data-sigma-doc-id")).toBe(false);
   });
+
+  it("prunes off-page backdrop sheets and collapses off-page flow units with exact collapsed-margin spacers", () => {
+    const stageRoot = document.createElement("div");
+    stageRoot.className = "page-mode";
+    stageRoot.innerHTML = `<div class="page-canvas">
+      <div class="page-backdrop">
+        <div class="a4-page-sheet" data-sheet="0"></div>
+        <div class="a4-page-sheet" data-sheet="1"></div>
+        <div class="a4-page-sheet" data-sheet="2"></div>
+      </div>
+      <div class="page-flow" style="display: block">
+        <div data-unit="u0" data-text-run-group="g1" style="display: block; margin-top: -6px"><svg><path d="M0 0 L10 10" /></svg></div>
+        <div data-unit="u1" data-text-run-group="g1" style="display: block; margin-top: 10px">page 2 lead</div>
+        <div data-unit="u2" style="display: block"><div style="display: grid; margin-top: 8px">page 3 grid child</div></div>
+        <div data-unit="u3" style="display: block"><svg><defs><linearGradient id="shared-grad"></linearGradient></defs></svg></div>
+      </div>
+    </div>`;
+    const canvas = stageRoot.querySelector<HTMLElement>(".page-canvas")!;
+    const flow = stageRoot.querySelector<HTMLElement>(".page-flow")!;
+    const sheets = Array.from(stageRoot.querySelectorAll<HTMLElement>(".a4-page-sheet"));
+    const units = Array.from(flow.children) as HTMLElement[];
+
+    stageRoot.getBoundingClientRect = () => domRect(0, 0, 200, 960);
+    canvas.getBoundingClientRect = () => domRect(0, 0, 200, 960);
+    flow.getBoundingClientRect = () => domRect(0, 0, 200, 960);
+    sheets.forEach((s, i) => { s.getBoundingClientRect = () => domRect(0, i * 320, 200, 300); });
+    // u0 on p0 (top=20, h=40, marginTop=-6 => origin 26)
+    // u1 on p1 (top=400, h=40, marginTop=10; well past p0+64px bleed)
+    // u2 on p2 (top=720, h=40, inner grid marginTop=8; well past p1+64px bleed)
+    // u3 on p2 (top=780, h=40, protected <svg><defs>)
+    const unitRects = [
+      domRect(0, 20, 180, 40),
+      domRect(0, 400, 180, 40),
+      domRect(0, 720, 180, 40),
+      domRect(0, 780, 180, 40),
+    ];
+    units.forEach((u, i) => { u.getBoundingClientRect = () => unitRects[i]; });
+
+    const container = document.createElement("div");
+    document.body.append(stageRoot);
+    try {
+      buildPageWindows({
+        stageRoot,
+        canvas,
+        container,
+        metrics: { pageCount: 3, pageHeightPx: 300, pageStridePx: 320, pageWidthPx: 200 },
+      });
+    } finally {
+      stageRoot.remove();
+    }
+
+    const pages = Array.from(container.querySelectorAll(".paged-surface-page"));
+    // Each page retains only its own backdrop sheet.
+    expect(pages.map((p) => Array.from(p.querySelectorAll(".a4-page-sheet"), (el) => el.getAttribute("data-sheet"))))
+      .toEqual([["0"], ["1"], ["2"]]);
+
+    // Page 0: u0 (local inline svg, no defs) + spacer + protected u3 (<svg><defs>), omitting u1 & u2.
+    expect(Array.from(pages[0].querySelectorAll("[data-unit]"), (el) => el.getAttribute("data-unit")))
+      .toEqual(["u0", "u3"]);
+
+    // Page 1: preceding u0 collapsed into a spacer preserving data-text-run-group, then u1, then spacer + protected u3.
+    expect(Array.from(pages[1].querySelectorAll("[data-unit]"), (el) => el.getAttribute("data-unit")))
+      .toEqual(["u1", "u3"]);
+    const p1Spacer = pages[1].querySelector<HTMLElement>('.page-flow > [data-paged-flow-spacer="true"]');
+    expect(p1Spacer).not.toBeNull();
+    expect(p1Spacer!.getAttribute("data-text-run-group")).toBe("g1");
+    // firstFlowOrigin = 20 - (-6) = 26; u1.naturalTop(400) - 26 - u1.marginTop(10) = 364px
+    expect(p1Spacer!.style.getPropertyValue("--paged-flow-spacer-height")).toBe("364px");
+
+    // Page 2: preceding u0+u1 collapsed into a single spacer accounting for u2's inner grid marginTop(8).
+    expect(Array.from(pages[2].querySelectorAll("[data-unit]"), (el) => el.getAttribute("data-unit")))
+      .toEqual(["u2", "u3"]);
+    const p2Spacer = pages[2].querySelector<HTMLElement>('.page-flow > [data-paged-flow-spacer="true"]');
+    expect(p2Spacer).not.toBeNull();
+    // u2.naturalTop(720) - firstFlowOrigin(26) - u2.marginTop(8) = 686px
+    expect(p2Spacer!.style.getPropertyValue("--paged-flow-spacer-height")).toBe("686px");
+  });
 });
 
 describe("compactPagedCodeBlocks", () => {
