@@ -37,14 +37,16 @@ import { openMaterial } from "./open-material";
  *
  * In a shared material the server's approved change reaches the page before main answers the approval
  * (main still records the proposals). The lock was held until that answer, so text typed with the
- * figure already on the page was lost as well. The lock was then let go when the app's own approval
- * update arrived, but a connection lost while the server's answer is on its way brings the figure by
- * the reconnect's ordinary sync instead: nothing let go of the lock until the answer, and text typed
- * meanwhile was lost again. Main now marks whichever update puts the approval's result in the document.
+ * figure already on the page was lost as well. The lock is let go when the app's own approval update
+ * arrives. A connection lost while the server's answer is on its way brings the figure by the
+ * reconnect's ordinary sync instead, which does not say it is the approval: the lock stays until the
+ * answer, and the editor says that the input it refuses meanwhile was not kept.
  */
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 120"><rect x="10" y="10" width="180" height="100" fill="none" stroke="#111111"/><text x="100" y="66" text-anchor="middle">図1</text></svg>';
 const TYPED = "（承認の直後の追記）";
+/** What the editor says when it refuses input while an approval holds it. */
+const INPUT_REFUSED = "AIの編集を反映中のため、入力は取り込まれませんでした。終わってからもう一度入力してください。";
 /** The figure placed in the document, not the proposal's preview of it. */
 const PLACED_FIGURE = ".overlay-shape-image:not(.ai-diff-ghost-shape) img.overlay-image-shape";
 /** How late the library listing answers once an approval has returned. */
@@ -490,7 +492,7 @@ test("text typed while a shared approval has not answered yet stays and reaches 
   });
 });
 
-test("text typed after a reconnect's sync brought the approved figure, before the approval answered, reaches the sharing server", async ({}, testInfo) => {
+test("input refused after a reconnect's sync brought the approved figure, before the approval answered, is announced and can be typed again", async ({}, testInfo) => {
   test.setTimeout(180_000);
   await withSharedMaterial("ai-approval-keeps-edits-reconnect", async ({ page, body, remote, server }) => {
     const hold = server.holdApprovalAnswers();
@@ -504,22 +506,26 @@ test("text typed after a reconnect's sync brought the approved figure, before th
     server.dropConnections();
     await expect(placed.first()).toBeVisible({ timeout: 30_000 });
 
+    // Nothing in that change says it is the approval, so the editor stays held until the answer (MISS.md
+    // R34): the keystrokes are refused, and the editor says they were not kept.
     await body.click();
     await page.keyboard.press("End");
     await page.keyboard.insertText(TYPED);
-    await expect(body).toContainText(TYPED);
-    // The text reaches the server while the approval still has not answered.
-    await expect.poll(() => JSON.stringify(remote.project()), { timeout: 30_000 }).toContain(TYPED);
-    await page.screenshot({ path: testInfo.outputPath("ai-approval-reconnect-typed.png") });
+    await expect(page.locator(".text-flow-edit-guard-notice")).toHaveText(INPUT_REFUSED);
+    await expect(body).toHaveText("共有教材の本文");
+    await page.screenshot({ path: testInfo.outputPath("ai-approval-reconnect-refused.png") });
 
     hold.release();
     await expect(page.locator("[data-ai-proposal-card]")).toHaveCount(0, { timeout: 30_000 });
+    // Typed again once the approval has answered, the text stays and reaches the server.
+    await body.click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText(TYPED);
     await expect(body).toHaveText(`共有教材の本文${TYPED}`);
     await expect(placed.first()).toBeVisible();
-    const project = remote.project() as unknown as SigmaDocument;
-    expect(JSON.stringify(project)).toContain(TYPED);
-    expect(hasImage(project)).toBe(true);
+    await expect.poll(() => JSON.stringify(remote.project()), { timeout: 30_000 }).toContain(TYPED);
+    expect(hasImage(remote.project() as unknown as SigmaDocument)).toBe(true);
     await expect(page.getByRole("status", { name: "クラウド保存済み" })).toBeVisible({ timeout: 30_000 });
-    await page.screenshot({ path: testInfo.outputPath("ai-approval-reconnect-answered.png") });
+    await page.screenshot({ path: testInfo.outputPath("ai-approval-reconnect-retyped.png") });
   });
 });

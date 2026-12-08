@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import { createTranslator } from "@/lib/i18n/translator";
 
 import {
   aiActiveRunBlockedMessage,
-  aiDocumentWriteInProgressMessage,
+  aiDocumentWriteInputRefusedMessage,
   aiPendingProposalBlockedMessage,
   buildAiTextFlowEditPolicy,
   type AiEditLockInfo,
@@ -111,9 +112,19 @@ describe("buildAiTextFlowEditPolicy", () => {
 
     expect(policy.lockAll).toMatchObject({
       guardId: "ai-document-write-in-progress",
-      blockedMessage: aiDocumentWriteInProgressMessage(),
+      blockedMessage: aiDocumentWriteInputRefusedMessage(),
       highlight: false,
+      refusesInputInPlace: true,
     });
+  });
+
+  it("tells the writer, in both languages, that input refused during that write was not kept and can be entered again", () => {
+    expect(aiDocumentWriteInputRefusedMessage(createTranslator("ja", "ai"))).toBe(
+      "AIの編集を反映中のため、入力は取り込まれませんでした。終わってからもう一度入力してください。",
+    );
+    expect(aiDocumentWriteInputRefusedMessage(createTranslator("en", "ai"))).toBe(
+      "The AI's edit is being applied, so your input wasn't kept. Enter it again once it's done.",
+    );
   });
 
   it("reserves only the pending proposal's blocks the merge cannot follow while awaiting a decision", () => {

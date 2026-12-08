@@ -59,6 +59,9 @@ const DISABLED_PROPOSAL_ACTIONS = {
 export function aiDocumentWriteInProgressMessage(): string {
   return "";
 }
+export function aiDocumentWriteInputRefusedMessage(): string {
+  return "";
+}
 export const AI_REFERENCE_TEXT_RANGE_EVENT = "sigma-editor:disabled-reference";
 export const AI_INLINE_ANCHOR_OFFSET_Y = 0;
 export const DEFAULT_CLAUDE_AI_EDIT_MODEL = "";
@@ -284,6 +287,7 @@ const disabledAssistance: EditorAssistanceServices = {
   AiEditorHost,
   AI_REFERENCE_TEXT_RANGE_EVENT,
   aiDocumentWriteInProgressMessage,
+  aiDocumentWriteInputRefusedMessage,
   AiPageCanvasEditor,
   buildAppliedTurnChangesByTurnId,
   buildInsertedShapePreviewsByTurnId,

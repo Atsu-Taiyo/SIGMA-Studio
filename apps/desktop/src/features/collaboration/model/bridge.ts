@@ -107,11 +107,6 @@ export type CollaborationEvent =
       update: string;
       identity: OperationIdentity;
       approvalIds?: string[];
-      /**
-       * The proposals of this window's approvals whose result the document holds once this update is
-       * applied, however the update came (the approval's own answer, the socket, a sync after reconnecting).
-       */
-      settledApprovalIds?: string[];
     }
   | { type: "status"; fileId: string; status: SaveState; role: MemberRole; detail?: SyncDetail }
   | { type: "asset-ready"; fileId: string; assetId: string }

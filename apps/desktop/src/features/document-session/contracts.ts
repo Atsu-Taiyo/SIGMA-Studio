@@ -69,9 +69,9 @@ export interface DocumentSession {
   restore(direction: "undo" | "redo"): SigmaDocument | null;
   restoreOperations?(operationIds: string[]): Promise<boolean>;
   /**
-   * Calls the listener with the proposal ids of this user's approval as soon as the document holds the
-   * approval's result (after `subscribe` listeners), however it arrived: the approval's own change or an
-   * ordinary sync that brought it first. The host's answer to the approval request can come later.
+   * Calls the listener with the proposal ids of this user's approval as soon as the session has applied
+   * the approved change (after `subscribe` listeners). The host's answer to the approval request can come
+   * later: it still records the proposals.
    */
   subscribeApprovals?(listener: (proposalIds: readonly string[]) => void): () => void;
   subscribe(listener: () => void): () => void;

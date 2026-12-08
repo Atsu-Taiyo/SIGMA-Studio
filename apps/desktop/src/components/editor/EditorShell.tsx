@@ -601,6 +601,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     AiEditorHost,
     AI_REFERENCE_TEXT_RANGE_EVENT,
     aiDocumentWriteInProgressMessage,
+    aiDocumentWriteInputRefusedMessage,
     AiPageCanvasEditor,
     buildAppliedTurnChangesByTurnId,
     buildInsertedShapePreviewsByTurnId,
@@ -2172,7 +2173,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     const aiLockedTargets = aiLockedTargetsForOrigin(aiLockedTargetsRef.current, options?.origin ?? "human-edit");
     if (aiDocumentWriteInProgress) {
       documentWriteReport.markUnsettled();
-      setStatusMessage(sessionWritableRef.current ? aiDocumentWriteInProgressMessage() : t("collaboration.readOnlyDocument"));
+      // The refused input is not kept anywhere: say so, so it can be entered again (MISS.md R34).
+      setStatusMessage(sessionWritableRef.current ? aiDocumentWriteInputRefusedMessage() : t("collaboration.readOnlyDocument"));
       return false;
     }
     const current = documentRef.current;
@@ -2250,7 +2252,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       setPendingDeletion({ revision: deletionSeqRef.current, deletedIds });
     }
     return true;
-  }), [aiDocumentWriteInProgressMessage, aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, setStatusMessage, t]);
+  }), [aiDocumentWriteInputRefusedMessage, aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, setStatusMessage, t]);
 
   const materialLibrary = useMaterialLibraryController({
     documentRef,
