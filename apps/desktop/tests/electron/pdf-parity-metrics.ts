@@ -88,12 +88,19 @@ export interface TextMatchSample {
   dyPx: number;
 }
 
+export interface CharCountMismatch {
+  char: string;
+  editorCount: number;
+  pdfCount: number;
+}
+
 export interface TextDiffMetrics {
   pageIndex: number;
   editorRunCount: number;
   matchedCount: number;
   unmatchedCount: number;
   unmatchedSamples: string[];
+  charCountMismatches: CharCountMismatch[];
   maxDxPx: number;
   p95DxPx: number;
   meanDxPx: number;
@@ -368,14 +375,16 @@ export async function captureEditorPages(
 
       const isHidden = (el: Element): boolean => {
         if (el.closest("[aria-hidden='true']")) {
-          // MathLive/KaTeX render visual text inside aria-hidden="true" spans while keeping
-          // screen-reader MathML in .katex-mathml / .ML__sr-only!
-          if (!el.closest(".katex-html, .ML__base, .ML__mathlive")) return true;
+          // MathLive/KaTeX, running headers/footers/page numbers (.page-running-region inside
+          // .page-backdrop), and printed overlay shapes (tables, graphs, diagrams) render visual
+          // text inside aria-hidden containers while keeping screen-reader text in .sr-only / .katex-mathml.
+          if (!el.closest(".katex-html, .ML__base, .ML__mathlive, .page-running-region, .overlay-shape")) return true;
         }
         if (el.closest([
           ".katex-mathml",
           ".ML__sr-only",
           ".sr-only",
+          "button",
           ".text-formatting-mark",
           ".page-running-options",
           ".page-running-edge",
@@ -431,7 +440,14 @@ export async function captureEditorPages(
 
         range.setStart(node, startOffset);
         range.setEnd(node, endOffset);
-        const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0.2 && r.height > 0.2);
+        const isCombiningOnly = /^\p{M}+$/u.test(trimmed);
+        let rects = Array.from(range.getClientRects()).filter((r) =>
+          isCombiningOnly ? r.height > 0.2 : (r.width > 0.2 && r.height > 0.2),
+        );
+        if (rects.length === 0 && isCombiningOnly) {
+          const pRect = parent.getBoundingClientRect();
+          if (pRect.height > 0.2) rects = [pRect];
+        }
         if (rects.length === 0) continue;
 
         const style = getComputedStyle(parent);
@@ -536,6 +552,40 @@ export async function captureEditorPages(
           });
         }
       }
+
+      // Include CSS ::marker numerals for ordered lists (<ol> > li) because Chromium emits them
+      // as text in the PDF even though ::marker is not a DOM text node.
+      for (const ol of Array.from(canvas.querySelectorAll<HTMLOListElement>("ol"))) {
+        if (isHidden(ol)) continue;
+        const startNum = Number.isFinite(ol.start) && ol.start > 0 ? ol.start : 1;
+        const items = Array.from(ol.children).filter((child): child is HTMLLIElement => child.tagName === "LI");
+        items.forEach((li, liIdx) => {
+          if (isHidden(li)) return;
+          const liStyle = getComputedStyle(li);
+          if (liStyle.listStyleType !== "decimal") return;
+          const liRect = li.getBoundingClientRect();
+          if (liRect.width <= 0 || liRect.height <= 0) return;
+          const firstChildRect = li.firstElementChild?.getBoundingClientRect() ?? liRect;
+          const midY = (firstChildRect.top + firstChildRect.bottom) / 2;
+          if (midY < pageTop - 1 || midY > pageBottom + 1) return;
+          const fontSize = parseFloat(liStyle.fontSize) || 16;
+          const markerWidth = fontSize * 1.15;
+          const top = firstChildRect.top - pageTop;
+          const height = firstChildRect.height;
+          collected.push({
+            pageIndex: index,
+            str: `${startNum + liIdx}.`,
+            x: firstChildRect.left - pageLeft - markerWidth,
+            top,
+            bottom: firstChildRect.bottom - pageTop,
+            width: markerWidth,
+            height,
+            baselineY: top + height * getAscentRatio(liStyle),
+            source: "body",
+          });
+        });
+      }
+
       return collected;
     }, pageIndex);
 
@@ -839,6 +889,15 @@ export function evaluatePageParity(
       `page ${textDiff.pageIndex + 1} missing/unmatched editor text (${textDiff.unmatchedCount} > ${maxUnmatched}): ${textDiff.unmatchedSamples.join(", ")}`,
     );
   }
+  if (textDiff.charCountMismatches.length > 0) {
+    const sample = textDiff.charCountMismatches
+      .slice(0, 10)
+      .map((m) => `'${m.char}'(editor=${m.editorCount},pdf=${m.pdfCount})`)
+      .join(", ");
+    failures.push(
+      `page ${textDiff.pageIndex + 1} character count mismatch (${textDiff.charCountMismatches.length} distinct chars): ${sample}`,
+    );
+  }
   if (textDiff.p95DxPx > thresholds.maxP95TextDxPx) {
     failures.push(
       `page ${textDiff.pageIndex + 1} p95 text dx ${textDiff.p95DxPx}px > ${thresholds.maxP95TextDxPx}px`,
@@ -862,86 +921,150 @@ export function comparePageTextPositions(
 
   // Normalize whitespace and minus sign variants without dropping any visible characters.
   const norm = (s: string) => s.replace(/[\s\u200b\u3000]+/g, "").replace(/\u2212/g, "-");
-  const itemsInReadingOrder = [...pdfItems].sort(
+
+  // 1. Page-level character multiset comparison (independent of PDF.js item coalescing/splitting).
+  const editorCharCounts = new Map<string, number>();
+  for (const run of editorRuns) {
+    for (const ch of Array.from(norm(run.str))) {
+      editorCharCounts.set(ch, (editorCharCounts.get(ch) ?? 0) + 1);
+    }
+  }
+  const pdfCharCounts = new Map<string, number>();
+  const pdfItemChars = pdfItems.map((item) => Array.from(norm(item.str)));
+  for (const chars of pdfItemChars) {
+    for (const ch of chars) {
+      pdfCharCounts.set(ch, (pdfCharCounts.get(ch) ?? 0) + 1);
+    }
+  }
+  const allChars = new Set([...editorCharCounts.keys(), ...pdfCharCounts.keys()]);
+  const charCountMismatches: CharCountMismatch[] = [];
+  for (const ch of allChars) {
+    const editorCount = editorCharCounts.get(ch) ?? 0;
+    const pdfCount = pdfCharCounts.get(ch) ?? 0;
+    if (editorCount !== pdfCount) {
+      charCountMismatches.push({ char: ch, editorCount, pdfCount });
+    }
+  }
+  charCountMismatches.sort(
+    (a, b) => Math.abs(b.editorCount - b.pdfCount) - Math.abs(a.editorCount - a.pdfCount) || a.char.localeCompare(b.char),
+  );
+
+  // 2. 1-to-1 character-slot positional matching: each PDF character occurrence can be consumed
+  // at most once so missing repeated glyphs (e.g. "x+x" -> "x+" or "ああ" -> "あ") cannot reuse
+  // an already-matched occurrence.
+  const usedSlots: boolean[][] = pdfItemChars.map((chars) => new Array<boolean>(chars.length).fill(false));
+  const pdfIndicesInReadingOrder = pdfItems
+    .map((_, idx) => idx)
+    .sort((a, b) => Math.round(pdfItems[a].baselineY / 4) - Math.round(pdfItems[b].baselineY / 4) || pdfItems[a].x - pdfItems[b].x);
+  const runsInReadingOrder = [...editorRuns].sort(
     (a, b) => Math.round(a.baselineY / 4) - Math.round(b.baselineY / 4) || a.x - b.x,
   );
 
-  for (const run of editorRuns) {
-    const target = norm(run.str);
-    if (!target) continue;
-    const firstChar = target[0];
-    if (!firstChar) continue;
+  interface CharSlot {
+    itemIndex: number;
+    charOffset: number;
+    ch: string;
+    item: PdfTextItem;
+  }
 
-    const sameLineItems = pdfItems
-      .filter((item) => Math.abs(item.baselineY - run.baselineY) <= 10)
-      .sort((a, b) => a.x - b.x);
-
-    // 1. Find the local positional anchor on the same baseline band.
-    let best: { item: PdfTextItem; dx: number; dy: number; dist: number } | null = null;
-    const prefix2 = target.slice(0, Math.min(2, target.length));
-    for (const item of sameLineItems) {
-      const candidate = norm(item.str);
-      if (!candidate) continue;
-      const dy = item.baselineY - run.baselineY;
-      const dx = item.x - run.x;
-
-      if (
-        Math.abs(dx) <= 14
-        && (candidate.startsWith(prefix2) || target.startsWith(candidate) || candidate[0] === firstChar)
-      ) {
-        const dist = Math.hypot(dx, dy);
-        if (!best || dist < best.dist) {
-          best = { item, dx, dy, dist };
-        }
-        continue;
-      }
-
-      // PDF.js may coalesce adjacent same-font tokens (e.g. "x dx", "+ 1)", "= ∣ ∣∣ ∣ cos").
-      if (
-        candidate.includes(target)
-        && run.x >= item.x - 6
-        && run.x <= item.x + Math.max(item.width, 4) + 8
-      ) {
-        const dist = Math.abs(dy) + 0.01;
-        if (!best || dist < best.dist) {
-          best = { item, dx: 0, dy, dist };
+  const collectUnusedSlots = (itemIndices: number[]): CharSlot[] => {
+    const slots: CharSlot[] = [];
+    for (const itemIndex of itemIndices) {
+      const chars = pdfItemChars[itemIndex];
+      const used = usedSlots[itemIndex];
+      const item = pdfItems[itemIndex];
+      for (let charOffset = 0; charOffset < chars.length; charOffset += 1) {
+        if (!used[charOffset]) {
+          slots.push({ itemIndex, charOffset, ch: chars[charOffset], item });
         }
       }
     }
+    return slots;
+  };
 
-    // 2. Verify full normalized text completeness (prevents partial truncation like "2 / 2" -> "2").
-    let textPresent = false;
-    if (best) {
-      const localLineText = sameLineItems
-        .filter((item) => item.x + Math.max(item.width, 2) >= run.x - 14 && item.x <= run.x + Math.max(run.width, 8) + 24)
-        .map((item) => norm(item.str))
-        .join("");
-      if (localLineText.includes(target)) {
-        textPresent = true;
-      } else if (run.source === "body" || run.source === "overlay") {
-        // Multi-line wrapped paragraphs/labels span multiple lines below run.baselineY within their column/block.
-        const minX = run.containerLeft !== undefined ? run.containerLeft - 10 : -Infinity;
-        const maxX = run.containerRight !== undefined ? run.containerRight + 10 : Infinity;
-        const blockFromLine = itemsInReadingOrder
-          .filter((item) => item.baselineY >= run.baselineY - 12 && item.x >= minX && item.x <= maxX)
-          .map((item) => norm(item.str))
-          .join("");
-        if (blockFromLine.includes(target)) {
-          textPresent = true;
+  const findBestContiguousMatch = (
+    slots: CharSlot[],
+    targetChars: string[],
+    run: EditorTextRun,
+  ): { startIdx: number; firstItem: PdfTextItem; dx: number; dy: number; dist: number } | null => {
+    const len = targetChars.length;
+    if (len === 0 || slots.length < len) return null;
+    let best: { startIdx: number; firstItem: PdfTextItem; dx: number; dy: number; dist: number } | null = null;
+    for (let s = 0; s <= slots.length - len; s += 1) {
+      let ok = true;
+      for (let k = 0; k < len; k += 1) {
+        if (slots[s + k].ch !== targetChars[k]) {
+          ok = false;
+          break;
         }
       }
+      if (!ok) continue;
+      const first = slots[s];
+      const dy = first.item.baselineY - run.baselineY;
+      if (Math.abs(dy) > 10) continue;
+
+      let dx: number;
+      let dist: number;
+      if (first.charOffset === 0) {
+        dx = first.item.x - run.x;
+        if (Math.abs(dx) > 14) continue;
+        dist = Math.hypot(dx, dy);
+      } else {
+        // Interior substring inside a coalesced PDF.js item (e.g. "x dx", "+ 1)").
+        if (run.x < first.item.x - 6 || run.x > first.item.x + Math.max(first.item.width, 4) + 8) continue;
+        dx = 0;
+        dist = Math.abs(dy) + 0.01;
+      }
+      if (!best || dist < best.dist) {
+        best = { startIdx: s, firstItem: first.item, dx, dy, dist };
+      }
+    }
+    return best;
+  };
+
+  for (const run of runsInReadingOrder) {
+    const targetChars = Array.from(norm(run.str));
+    if (targetChars.length === 0) continue;
+
+    const sameLineIndices = pdfItems
+      .map((_, idx) => idx)
+      .filter((idx) => {
+        const item = pdfItems[idx];
+        return Math.abs(item.baselineY - run.baselineY) <= 10
+          && item.x + Math.max(item.width, 2) >= run.x - 14
+          && item.x <= run.x + Math.max(run.width, 8) + 24;
+      })
+      .sort((a, b) => pdfItems[a].x - pdfItems[b].x);
+
+    let matchedSlots = collectUnusedSlots(sameLineIndices);
+    let found = findBestContiguousMatch(matchedSlots, targetChars, run);
+
+    if (!found && (run.source === "body" || run.source === "overlay")) {
+      // Multi-line wrapped paragraphs/labels span multiple lines below run.baselineY within their column/block.
+      const minX = run.containerLeft !== undefined ? run.containerLeft - 10 : -Infinity;
+      const maxX = run.containerRight !== undefined ? run.containerRight + 10 : Infinity;
+      const blockIndices = pdfIndicesInReadingOrder.filter((idx) => {
+        const item = pdfItems[idx];
+        return item.baselineY >= run.baselineY - 12 && item.x >= minX && item.x <= maxX;
+      });
+      matchedSlots = collectUnusedSlots(blockIndices);
+      found = findBestContiguousMatch(matchedSlots, targetChars, run);
     }
 
-    if (best && textPresent) {
+    if (found) {
+      for (let k = 0; k < targetChars.length; k += 1) {
+        const slot = matchedSlots[found.startIdx + k];
+        usedSlots[slot.itemIndex][slot.charOffset] = true;
+      }
       matches.push({
         str: run.str.slice(0, 24),
         source: run.source,
         editorX: Number(run.x.toFixed(2)),
         editorBaselineY: Number(run.baselineY.toFixed(2)),
-        pdfX: Number(best.item.x.toFixed(2)),
-        pdfBaselineY: Number(best.item.baselineY.toFixed(2)),
-        dxPx: Number(Math.abs(best.dx).toFixed(2)),
-        dyPx: Number(Math.abs(best.dy).toFixed(2)),
+        pdfX: Number(found.firstItem.x.toFixed(2)),
+        pdfBaselineY: Number(found.firstItem.baselineY.toFixed(2)),
+        dxPx: Number(Math.abs(found.dx).toFixed(2)),
+        dyPx: Number(Math.abs(found.dy).toFixed(2)),
       });
     } else {
       unmatched.push(`${run.source}:${run.str.slice(0, 20)}`);
@@ -961,6 +1084,7 @@ export function comparePageTextPositions(
     matchedCount: matches.length,
     unmatchedCount: unmatched.length,
     unmatchedSamples: unmatched.slice(0, 10),
+    charCountMismatches,
     maxDxPx: Number((dxs[dxs.length - 1] ?? 0).toFixed(2)),
     p95DxPx: Number(percentile(dxs, 0.95).toFixed(2)),
     meanDxPx: Number(mean(dxs).toFixed(2)),

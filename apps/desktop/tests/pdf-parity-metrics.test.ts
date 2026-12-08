@@ -213,6 +213,19 @@ describe("pdf-parity-metrics", () => {
         containerLeft: 62,
         containerRight: 376,
       },
+      {
+        pageIndex: 0,
+        str: "右段の別問題",
+        x: 420,
+        top: 288,
+        bottom: 304,
+        width: 90,
+        height: 16,
+        baselineY: 300,
+        source: "body",
+        containerLeft: 410,
+        containerRight: 730,
+      },
     ];
     const pdfItems: PdfTextItem[] = [
       { pageIndex: 0, str: "を計", x: 340, baselineY: 300, width: 28, height: 16, fontName: "MPLUS1p-Regular" },
@@ -228,5 +241,68 @@ describe("pdf-parity-metrics", () => {
       maxP95TextDxPx: 1.5,
       maxP95TextDyPx: 1.5,
     }).ok).toBe(true);
+  });
+
+  it("fails parity when trailing 'x' in 'x+x' is missing from PDF (1-to-1 matching and char multiset)", () => {
+    const editorImage = renderMockPage({ includeFooterPageNumber: true });
+    // Editor has "x", "+", "x" close together (second "x" is within 14px of first "x").
+    const editorRuns: EditorTextRun[] = [
+      { pageIndex: 0, str: "x", x: 100, top: 100, bottom: 114, width: 7, height: 14, baselineY: 111, source: "math" },
+      { pageIndex: 0, str: "+", x: 108, top: 100, bottom: 114, width: 8, height: 14, baselineY: 111, source: "math" },
+      { pageIndex: 0, str: "x", x: 113, top: 100, bottom: 114, width: 7, height: 14, baselineY: 111, source: "math" },
+    ];
+    // PDF dropped the trailing "x" — only the first "x" and "+" remain.
+    const pdfItemsMissingTrailingX: PdfTextItem[] = [
+      { pageIndex: 0, str: "x", x: 100, baselineY: 111, width: 7, height: 14, fontName: "KaTeX_Math-Italic" },
+      { pageIndex: 0, str: "+", x: 108, baselineY: 111, width: 8, height: 14, fontName: "KaTeX_Main-Regular" },
+    ];
+    const imageDiff = comparePageImages(editorImage, editorImage);
+    const textDiff = comparePageTextPositions(0, editorRuns, pdfItemsMissingTrailingX);
+
+    expect(textDiff.unmatchedCount).toBe(1);
+    expect(textDiff.unmatchedSamples).toContain("math:x");
+    expect(textDiff.charCountMismatches.length).toBeGreaterThan(0);
+    const verdict = evaluatePageParity(imageDiff, textDiff, {
+      maxNonAaDiffRatio: 0.005,
+      maxP95TextDxPx: 1.5,
+      maxP95TextDyPx: 1.5,
+    });
+    expect(verdict.ok).toBe(false);
+    expect(verdict.failures.join("\n")).toContain("x");
+  });
+
+  it("fails parity when one character of a repeated body run ('ああ' -> 'あ') is missing from PDF", () => {
+    const editorImage = renderMockPage({ includeFooterPageNumber: true });
+    // Case A: single editor run "ああ", PDF has only "あ"
+    const singleRunEditor: EditorTextRun[] = [
+      { pageIndex: 0, str: "ああ", x: 62, top: 100, bottom: 116, width: 24, height: 16, baselineY: 112, source: "body" },
+    ];
+    // Case B: two adjacent editor runs "あ", "あ" within 14px, PDF has only one "あ"
+    const splitRunEditor: EditorTextRun[] = [
+      { pageIndex: 0, str: "あ", x: 62, top: 100, bottom: 116, width: 12, height: 16, baselineY: 112, source: "body" },
+      { pageIndex: 0, str: "あ", x: 74, top: 100, bottom: 116, width: 12, height: 16, baselineY: 112, source: "body" },
+    ];
+    const pdfOnlyOneA: PdfTextItem[] = [
+      { pageIndex: 0, str: "あ", x: 62, baselineY: 112, width: 12, height: 16, fontName: "MPLUS1p-Regular" },
+    ];
+    const imageDiff = comparePageImages(editorImage, editorImage);
+
+    const diffSingle = comparePageTextPositions(0, singleRunEditor, pdfOnlyOneA);
+    expect(diffSingle.unmatchedCount).toBe(1);
+    expect(diffSingle.charCountMismatches.length).toBeGreaterThan(0);
+    expect(evaluatePageParity(imageDiff, diffSingle, {
+      maxNonAaDiffRatio: 0.005,
+      maxP95TextDxPx: 1.5,
+      maxP95TextDyPx: 1.5,
+    }).ok).toBe(false);
+
+    const diffSplit = comparePageTextPositions(0, splitRunEditor, pdfOnlyOneA);
+    expect(diffSplit.unmatchedCount).toBe(1);
+    expect(diffSplit.charCountMismatches.length).toBeGreaterThan(0);
+    expect(evaluatePageParity(imageDiff, diffSplit, {
+      maxNonAaDiffRatio: 0.005,
+      maxP95TextDxPx: 1.5,
+      maxP95TextDyPx: 1.5,
+    }).ok).toBe(false);
   });
 });

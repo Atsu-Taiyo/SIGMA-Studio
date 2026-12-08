@@ -91,6 +91,7 @@ describe("file:export-pdf", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.printToPDF.mockReset();
+    mocks.hiddenExecuteJavaScript.mockReset();
     mocks.hiddenLoadURL.mockReset();
     mocks.hiddenClose.mockReset();
     mocks.handlers.clear();
@@ -361,6 +362,32 @@ describe("file:export-pdf", () => {
       pageCount: 2,
     });
     expect(mocks.printToPDF).toHaveBeenCalledTimes(3);
+    expect(mocks.writeFile).toHaveBeenCalledTimes(1);
+    const parsed = await PDFDocument.load(mocks.writeFile.mock.calls[0][1]);
+    expect(parsed.getPageCount()).toBe(2);
+    expect(mocks.hiddenClose).toHaveBeenCalled();
+  });
+
+  it("falls back to single-page printing when batched chunk preparation fails (e.g. font settle error) and saves the PDF", async () => {
+    const singlePagePdf = await createPdf(1, B5.pageWidthMm, B5.pageHeightMm);
+    mocks.showSaveDialog.mockResolvedValue({ canceled: false, filePath: "/Users/test/Downloads/教材.pdf" });
+    mocks.hiddenExecuteJavaScript
+      .mockResolvedValueOnce(true) // batched initWorkerShell
+      .mockRejectedValueOnce(new Error("fonts not ready in batched chunk")) // batched swapWorkerContent
+      .mockResolvedValueOnce(true) // single-page initWorkerShell
+      .mockResolvedValueOnce([]) // single-page swapWorkerContent (page 1)
+      .mockResolvedValueOnce([]); // single-page swapWorkerContent (page 2)
+    mocks.printToPDF
+      .mockResolvedValueOnce(singlePagePdf)
+      .mockResolvedValueOnce(singlePagePdf);
+
+    registerFileIpc({ getMainWindow: () => null });
+
+    await expect(mocks.handlers.get("file:export-pdf")!({ sender }, B5)).resolves.toEqual({
+      filePath: "/Users/test/Downloads/教材.pdf",
+      pageCount: 2,
+    });
+    expect(mocks.printToPDF).toHaveBeenCalledTimes(2);
     expect(mocks.writeFile).toHaveBeenCalledTimes(1);
     const parsed = await PDFDocument.load(mocks.writeFile.mock.calls[0][1]);
     expect(parsed.getPageCount()).toBe(2);

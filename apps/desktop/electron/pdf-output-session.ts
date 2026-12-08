@@ -144,14 +144,14 @@ export async function renderPdfOutputSession(
       chunks.map(async (chunk, workerIndex) => {
         const worker = readyWorkers[workerIndex];
         const combinedHtml = chunk.bodies.join("");
-        const timings = await profile.measure(
-          "prepare-ipc",
-          () => swapWorkerContent(worker, combinedHtml),
-          chunk.startIndex,
-        );
-        if (Array.isArray(timings)) profile.record(timings, chunk.startIndex);
 
         if (!useBatchedChunks) {
+          const timings = await profile.measure(
+            "prepare-ipc",
+            () => swapWorkerContent(worker, combinedHtml),
+            chunk.startIndex,
+          );
+          if (Array.isArray(timings)) profile.record(timings, chunk.startIndex);
           const pdf = await profile.measure(
             "print-to-pdf",
             () => printWindowToPdf(worker, expectation),
@@ -165,10 +165,12 @@ export async function renderPdfOutputSession(
           return [{ doc: singleDoc, expectedPages: 1 }];
         }
 
-        // Unified batched-chunk check: printToPDF exception, page-count mismatch, or MediaBox
-        // mismatch all funnel into the same fail-closed single-page fallback below.
+        // Unified batched-chunk check: chunk preparation (font/image settle), printToPDF
+        // exception, page-count mismatch, or MediaBox mismatch all funnel into the same
+        // fail-closed single-page fallback below.
         const validatedDoc = await tryPrintValidatedBatchedChunk(
           worker,
+          combinedHtml,
           expectation,
           chunk.bodies.length,
           chunk.startIndex,
@@ -220,12 +222,19 @@ function isWorkerUsable(window: BrowserWindow): boolean {
 
 async function tryPrintValidatedBatchedChunk(
   worker: BrowserWindow,
+  combinedHtml: string,
   expectation: PdfOutputSessionExpectation,
   expectedPageCount: number,
   startIndex: number,
   profile: PdfExportProfile,
 ): Promise<PDFDocument | null> {
   try {
+    const timings = await profile.measure(
+      "prepare-ipc",
+      () => swapWorkerContent(worker, combinedHtml),
+      startIndex,
+    );
+    if (Array.isArray(timings)) profile.record(timings, startIndex);
     const pdf = await profile.measure(
       "print-to-pdf",
       () => printWindowToPdf(worker, expectation),
