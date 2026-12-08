@@ -5,33 +5,32 @@ import { clearRequestedFileId,getRequestedFileId,uniqueStringIds } from "@/compo
 import { ensurePageLayout,repairDuplicateTopLevelIds,type SigmaDocument } from "@/features/document";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { createNewDocument,initializeDocumentWorkspace,listSavedDocuments } from "@/lib/storage";
-import { workspaceLayoutOpenFileIds,normalizeWorkspaceLayout,type WorkspaceLayoutV2 } from "@/lib/workspace-tab-groups";
+import { workspaceLayoutOpenFileIds,normalizeWorkspaceLayout } from "@/lib/workspace-tab-groups";
 import { readEditorOpenFileIds } from "@/lib/workspace-return-location";
 import { usePersistentWorkspacePane } from "./persistent-workspace";
 import { useEffect } from "react";
 import { DOCUMENT_BLOCK_OPERATION_PORTS } from "./document-operation-ports";
 import { storageWarningOrStatus,tEditor } from "./editor-translations";
+import { statusAfterTabRecord } from "./tab-record-status";
 
 import type { LedgerSchemaFailure } from "@/lib/library-schema";
-import type { StorageResult } from "@/lib/storage";
-import type { SaveState } from "./types";
+import type { OpenStartupScreen, StartupShow } from "./startup-screen";
 
 interface WorkspaceInitializationPorts {
   isEmbedded: boolean;
   workspaceReloadNonce: number;
   loadWorkspaceDocument: (fileId: string) => Promise<{ document: SigmaDocument; observedRevision: number } | null>;
-  showRecordedDocumentOpenFailure: (fileId: string) => DocumentOpenFailure | null;
-  enterDocumentOpenFailureState: (failure: DocumentOpenFailure, fileIds: string[]) => Promise<void>;
-  activateDocument: (document: SigmaDocument, fileId: string, openFileIds: string[], revision: number) => void;
-  installLayout: (layout: WorkspaceLayoutV2) => void;
+  /** 直前の読み込みで記録された失敗を受け取る。画面は変えない (案内は関門の中で出す)。 */
+  takeRecordedDocumentOpenFailure: (fileId: string) => DocumentOpenFailure | null;
+  /** 画面に結果を出す関門を開く。画面に出す部品 (教材・タブ一覧・開けなかった案内・記録・状態の文) は関門からしか渡らない。 */
+  openStartupScreen: OpenStartupScreen;
+  /** いま画面に出ている教材とタブを記録し直す。起動の処理が利用者に譲るときに使う。 */
+  recordShownWorkspace: () => Promise<unknown>;
   refreshDocumentMetadatas: () => Promise<void>;
-  saveWorkspaceState: (state: { openFileIds: string[]; activeFileId: string }) => Promise<StorageResult>;
   setLedgerFailure: (error: LedgerSchemaFailure | null) => void;
   setWorkspaceReady: (ready: boolean) => void;
-  setSaveState: (state: SaveState) => void;
-  setStatusMessage: (message: string) => void;
 }
-export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, loadWorkspaceDocument, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState, activateDocument, installLayout, refreshDocumentMetadatas, saveWorkspaceState, setLedgerFailure, setWorkspaceReady, setSaveState, setStatusMessage }: WorkspaceInitializationPorts) {
+export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, loadWorkspaceDocument, takeRecordedDocumentOpenFailure, openStartupScreen, recordShownWorkspace, refreshDocumentMetadatas, setLedgerFailure, setWorkspaceReady }: WorkspaceInitializationPorts) {
   const persistent = usePersistentWorkspacePane();
   const initialPaneFileId = persistent?.pane.initialFileId;
   const persistentWorkspace = persistent?.workspace;
@@ -43,24 +42,51 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
     let cancelled = false;
 
     const timeoutId = window.setTimeout(() => {
+      // 起動の処理の結果は、すべて関門 (`present`) を通して画面に出す。教材を読み込むあいだにスプラッシュが
+      // 消え (最大 3.5 秒)、利用者がタブを操作していたら (別の教材を開いた、AI のタブを選んだなど)、結果を
+      // 出さずに利用者に譲る。
+      const gate = openStartupScreen();
+      let requestedFileId: string | null = null;
+      const yieldToUser = async () => {
+        // 起動の処理が途中で書いた記録 (新しい教材を作ると、その教材だけを開いた記録が書かれる) より後に、
+        // 画面に出ている教材を記録し直す。
+        await recordShownWorkspace().catch(() => undefined);
+        await refreshDocumentMetadatas();
+        if (cancelled) return;
+        setWorkspaceReady(true);
+        if (requestedFileId) clearRequestedFileId();
+      };
+      const present = async (show: StartupShow): Promise<boolean> => {
+        if (cancelled) return false;
+        if (await gate.present(show)) return !cancelled;
+        if (!cancelled) await yieldToUser();
+        return false;
+      };
+      const showError = (message: string) => present((ui) => {
+        ui.setSaveState("error");
+        ui.setStatusMessage(message);
+      });
+
       if (initialPaneFileId) {
         void (async () => {
           const loaded = await loadWorkspaceDocument(initialPaneFileId);
-          if (cancelled) return;
           const fileIds = persistentWorkspace?.layout ? workspaceLayoutOpenFileIds(persistentWorkspace.layout) : [initialPaneFileId];
           if (loaded) {
-            activateDocument(repairDuplicateTopLevelIds(ensurePageLayout(loaded.document), DOCUMENT_BLOCK_OPERATION_PORTS), initialPaneFileId, fileIds, loaded.observedRevision);
+            const shown = await present((ui) => {
+              ui.activateDocument(repairDuplicateTopLevelIds(ensurePageLayout(loaded.document), DOCUMENT_BLOCK_OPERATION_PORTS), initialPaneFileId, fileIds, loaded.observedRevision);
+            });
+            if (!shown) return;
             await refreshDocumentMetadatas();
             if (!cancelled) setWorkspaceReady(true);
-          } else {
-            const failure = showRecordedDocumentOpenFailure(initialPaneFileId);
-            if (failure) {
-              await enterDocumentOpenFailureState(failure, fileIds);
-              if (!cancelled) setWorkspaceReady(true);
-            }
-            if (!cancelled) { setSaveState("error"); setStatusMessage(tEditor("status.loadFailed")); }
+            return;
           }
-        })().catch(error => { if (!cancelled) { setSaveState("error"); setStatusMessage(String(error)); } });
+          const failure = takeRecordedDocumentOpenFailure(initialPaneFileId);
+          if (failure) {
+            if (!(await present((ui) => ui.enterDocumentOpenFailureState(failure, fileIds)))) return;
+            setWorkspaceReady(true);
+          }
+          await showError(tEditor("status.loadFailed"));
+        })().catch(error => { void showError(String(error)); });
         return;
       }
       initializeDocumentWorkspace()
@@ -69,6 +95,7 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
             return;
           }
           if (!workspace.ok) {
+            // 台帳そのものを読めない。ほかの教材も開けないので、関門を通さずに案内を出す。
             setLedgerFailure(workspace.ledgerError);
             setWorkspaceReady(true);
             return;
@@ -76,7 +103,7 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
 
           const metadata = await listSavedDocuments();
           if (cancelled) return;
-          const requestedFileId = getRequestedFileId();
+          requestedFileId = getRequestedFileId();
           // This window closed every editor tab (deleted its last open material).
           // Storage still names a fallback tab; start from the requested material only.
           const savedState = readEditorOpenFileIds()?.length === 0
@@ -100,7 +127,6 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
               availableRoomIds = undefined;
             }
           }
-          if (cancelled) return;
           const restoredLayout = normalizeWorkspaceLayout(
             savedState.layout,
             savedState.openFileIds,
@@ -108,7 +134,7 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
             availableFileIds,
             availableRoomIds,
           );
-          installLayout(restoredLayout);
+          if (!(await present((ui) => ui.installLayout(restoredLayout)))) return;
           const firstLocalFileId = metadata[0]?.fileId;
           const candidateFileIds = uniqueStringIds([
             ...(requestedFileId ? [requestedFileId] : []),
@@ -129,6 +155,8 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
             if (cancelled) {
               return;
             }
+            // 利用者が画面を変えていたら、残りの候補は読まない。
+            if (gate.userChangedScreen()) return yieldToUser();
             if (candidate) {
               nextActiveFileId = candidateFileId;
               activeDocument = candidate;
@@ -137,21 +165,21 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
             // 教材の中身 (壊れたJSON / スキーマ違反) が原因の失敗は読み飛ばさない。
             // 黙って別教材が開くと「Sigma Studioが開けない」ように見えるため、
             // その教材を開いたまま原因と修復プロンプトを出す。
-            openFailure = showRecordedDocumentOpenFailure(candidateFileId);
+            openFailure = takeRecordedDocumentOpenFailure(candidateFileId);
             if (openFailure) {
               break;
             }
           }
 
           if (openFailure) {
+            const failure = openFailure;
             const nextOpenFileIds = uniqueStringIds([
               ...savedState.openFileIds.filter((fileId) => availableFileIds.has(fileId)),
-              openFailure.fileId,
+              failure.fileId,
             ]);
-            await refreshDocumentMetadatas();
-            if (cancelled) return;
+            // 案内を出したのと同じ瞬間に記録する (この中で記録し、一覧も取り直す)。
+            if (!(await present((ui) => ui.enterDocumentOpenFailureState(failure, nextOpenFileIds)))) return;
             setWorkspaceReady(true);
-            await enterDocumentOpenFailureState(openFailure, nextOpenFileIds);
             if (requestedFileId) {
               clearRequestedFileId();
             }
@@ -159,50 +187,60 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
           }
 
           if (activeDocument && nextActiveFileId) {
+            const shownFileId = nextActiveFileId;
             const migrated = repairDuplicateTopLevelIds(
               ensurePageLayout(activeDocument.document),
               DOCUMENT_BLOCK_OPERATION_PORTS,
             );
             const nextOpenFileIds = uniqueStringIds([
               ...savedState.openFileIds.filter((fileId) => availableFileIds.has(fileId)),
-              nextActiveFileId,
+              shownFileId,
             ]);
-            activateDocument(migrated, nextActiveFileId, nextOpenFileIds, activeDocument.observedRevision);
+            const revision = activeDocument.observedRevision;
+            let recorded: Promise<unknown> = Promise.resolve(undefined);
+            const shown = await present((ui) => {
+              ui.activateDocument(migrated, shownFileId, nextOpenFileIds, revision);
+              // 表示したのと同じ瞬間に記録を出す。一覧の取り直しを待つあいだにスプラッシュが消え
+              // (最大 3.5 秒)、利用者がタブを切り替えることがある。その記録より後に、表示前に
+              // 決めた教材を記録すると、切り替えが取り消される。
+              recorded = ui.saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: shownFileId });
+              // 下で待つ前に閉じられても、失敗を未処理の拒否にしない (待てば外の catch が受ける)。
+              recorded.catch(() => undefined);
+            });
+            if (!shown) return;
             await refreshDocumentMetadatas();
             if (cancelled) return;
             setWorkspaceReady(true);
-            await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: nextActiveFileId });
+            const result = await recorded;
             if (requestedFileId) {
               clearRequestedFileId();
             }
-            if (cancelled) return;
-            setStatusMessage(storageWarningOrStatus(requestedFileId && nextActiveFileId !== requestedFileId
+            await present((ui) => ui.setStatusMessage(statusAfterTabRecord(result, storageWarningOrStatus(requestedFileId && shownFileId !== requestedFileId
               ? tEditor("status.fallbackDocument")
-              : tEditor("status.ready")));
+              : tEditor("status.ready")), tEditor)));
             return;
           }
 
+          // 開ける候補が無いので、新しい教材を作って出す (作るあいだに利用者が画面を変えたら出さない)。
           const fallback = await createNewDocument();
-          if (cancelled) {
-            return;
-          }
-
-          activateDocument(fallback.document, fallback.fileId, [fallback.fileId], fallback.metadata.revision);
+          const shown = await present((ui) => {
+            ui.activateDocument(fallback.document, fallback.fileId, [fallback.fileId], fallback.metadata.revision);
+          });
+          if (!shown) return;
           await refreshDocumentMetadatas();
           if (cancelled) return;
           setWorkspaceReady(true);
           if (requestedFileId) {
             clearRequestedFileId();
           }
-          setStatusMessage(storageWarningOrStatus(tEditor("status.documentCreated")));
+          await present((ui) => ui.setStatusMessage(storageWarningOrStatus(tEditor("status.documentCreated"))));
         })
-        .catch((error) => {
+        .catch(async (error) => {
           if (cancelled) {
             return;
           }
-          setSaveState("error");
-          setStatusMessage(error instanceof Error ? error.message : tEditor("status.restoreFailed"));
-          setWorkspaceReady(true);
+          await showError(error instanceof Error ? error.message : tEditor("status.restoreFailed"));
+          if (!cancelled) setWorkspaceReady(true);
         });
     }, 0);
 
@@ -210,6 +248,6 @@ export function useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, l
       cancelled = true;
       window.clearTimeout(timeoutId);
     };
-  }, [initialPaneFileId, persistentWorkspace, enterDocumentOpenFailureState, isEmbedded, loadWorkspaceDocument, refreshDocumentMetadatas, activateDocument, installLayout, saveWorkspaceState, setSaveState, setStatusMessage, showRecordedDocumentOpenFailure, workspaceReloadNonce, setWorkspaceReady, setLedgerFailure]);
+  }, [initialPaneFileId, persistentWorkspace, isEmbedded, loadWorkspaceDocument, refreshDocumentMetadatas, openStartupScreen, recordShownWorkspace, takeRecordedDocumentOpenFailure, workspaceReloadNonce, setWorkspaceReady, setLedgerFailure]);
 
 }

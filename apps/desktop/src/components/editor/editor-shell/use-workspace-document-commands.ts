@@ -26,6 +26,7 @@ import type { EditorTabViewState, ResolvedEditorTabViewState } from "./editor-ta
 import { uniqueStringIds } from "./workspace-request";
 import { duplicateNoticeOrigin, loadCreatedMaterialNotice, resolveNewMaterialDestination, type CreatedMaterialNotice } from "./new-material-destination";
 import { duplicateFailureMessage } from "./duplicate-failure-message";
+import { statusAfterTabRecord } from "./tab-record-status";
 import { flushNewDocumentPageSetup } from "./new-document-page-setup-memory";
 import { createMaterialFromTemplate } from "./create-material-from-template";
 import type { TemplateItem } from "@/types/template";
@@ -138,10 +139,10 @@ export function useWorkspaceDocumentCommands({
     }
     setOpenFileIds(nextOpenFileIds);
     setActiveFileId(record.fileId);
-    await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: record.fileId });
+    const recorded = await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: record.fileId });
     await refreshDocumentMetadatas();
     setSaveState("saved");
-    setStatusMessage(status);
+    setStatusMessage(statusAfterTabRecord(recorded, status, tEditor));
   };
 
   /**

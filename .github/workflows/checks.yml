@@ -399,7 +399,7 @@ jobs:
               tests/electron/empty-line-font-size.spec.ts \
               tests/electron/math-line-height-split.spec.ts \
               tests/electron/evaluation-brackets.spec.ts \
-              tests/electron/workspace-return-location.spec.ts \
+              tests/electron/workspace-return-location.spec.ts tests/electron/workspace-startup-record.spec.ts \
               tests/electron/whiteboard-image-save.spec.ts \
               tests/electron/small-shape-handles.spec.ts \
               tests/electron/ai-chat-merge-recovery.spec.ts tests/electron/shared-ai-read-merge.spec.ts \

@@ -4,7 +4,7 @@ import nextTypescript from "eslint-config-next/typescript";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import designSystem, { COLOR_PROPERTY_FUNCTIONS, VALUE_FORMS } from "./design-system.mjs";
+import designSystem, { VALUE_FORMS } from "./design-system.mjs";
 import { findInlineConfigBypasses } from "./inline-config-guard.mjs";
 
 const { rules } = designSystem;
@@ -48,9 +48,21 @@ describe("design-system/color-token", () => {
       "@media screen and (forced-colors) and (min-width: 1px) { a { color: white; } }",
       "@media (forced-colors: active) and ((hover) or (not (pointer: fine))) { a { color: white; } }",
       "@media (forced-colors: active), print and (forced-colors: active) { a { color: white; } }",
-      // 色を取るプロパティで使ってよい関数 (COLOR_PROPERTY_FUNCTIONS)。中の色も同じ一覧で見る。
+      // 文法データにあって引数に色が来ない関数 (画像・置き換えの関数など) は通す。色が来る位置だけを見る。
       "a { filter: grayscale(1) blur(2px); }",
       "a { border-width: max(1px, 0.5px); }",
+      "a { background-image: image-set(url(/a.png) 1x, url(/a2.png) 2x); }",
+      "a { background-image: -webkit-image-set(url(/a.png) 1x, url(/a2.png) 2x); }",
+      "a { background-image: image-set('/a.avif' type('image/avif'), url(/a.png) type('image/png')); }",
+      "a { border-image: url(/frame.png) 30 round; }",
+      "a { border-color: attr(data-color); }",
+      // element() の # は要素の id で、色ではない。
+      "a { background-image: element(#figure); }",
+      // 色のキーワードは <color> が来る位置でだけ色として扱う (list-style の red は番号の付け方の名前)。
+      "a { list-style: square inside red; }",
+      // 色名と色以外のキーワード・プロパティ名を兼ねる語は、カスタムプロパティの値では色とみなさない。
+      ".x { --transition: background 120ms ease; }",
+      ".x { --ui-font: menu; }",
       "a { transition: background-color 120ms ease; }",
       ".x { --ease: cubic-bezier(0.2, 0, 0, 1); }",
     ],
@@ -86,7 +98,23 @@ describe("design-system/color-token", () => {
       { code: "a { color: light-dark(var(--ink), var(--ink-dark)); }", errors: [value] },
       { code: "a { color: device-cmyk(0 0 0 1); }", errors: [value] },
       { code: "a { color: contrast-color(var(--surface)); }", errors: [value] },
-      { code: "a { border-color: attr(data-color); }", errors: [value] },
+      // 色を取るプロパティは css-tree の文法データ (構文に <color> を含むもの、一括指定も) から作る。
+      { code: "a { text-emphasis: filled red; }", errors: [value] },
+      { code: "a { -webkit-text-stroke: 1px white; }", errors: [value] },
+      { code: "a { list-style-image: linear-gradient(red, blue); }", errors: [value] },
+      { code: "a { content: linear-gradient(white, black); }", errors: [value] },
+      { code: "a { shape-outside: linear-gradient(45deg, white 50%, transparent 50%); }", errors: [value] },
+      { code: "a { -webkit-box-reflect: below 0 linear-gradient(transparent, white); }", errors: [value] },
+      // 色が来ない関数の中でも、色が来る位置 (グラデーション・image()・drop-shadow() の引数) は見る。
+      { code: "a { background-image: image-set(linear-gradient(red, blue) 1x); }", errors: [value] },
+      { code: "a { background-image: image(red); }", errors: [value] },
+      { code: "a { filter: drop-shadow(0 0 2px black); }", errors: [value] },
+      // attr()・env() の代替値は、関数が置かれた位置の値として見る。
+      { code: "a { border-color: attr(data-color, red); }", errors: [value] },
+      { code: "a { color: env(--ink, white); }", errors: [value] },
+      // 文法データに無い関数は、色が来るプロパティでは何を返すか確かめられないので違反。
+      { code: "a { color: ink(1); }", errors: [value] },
+      { code: "a { background-image: -webkit-canvas(figure); }", errors: [value] },
     ],
   });
 
@@ -95,9 +123,11 @@ describe("design-system/color-token", () => {
       "<div style={{ color: 'var(--text-secondary)' }} />",
       "<div style={{ color: shape.color }} />",
       "<div style={{ background: 'transparent' }} />",
+      "<div style={{ backgroundImage: 'image-set(url(/a.png) 1x, url(/a2.png) 2x)' }} />",
     ],
     invalid: [
       { code: "<div style={{ color: '#2563eb' }} />", errors: [value] },
+      { code: "<div style={{ textEmphasis: 'filled red' }} />", errors: [value] },
       { code: "<div style={{ backgroundColor: 'white' }} />", errors: [value] },
       // CSS と同じく、色を取るプロパティでなくても 16進や rgb() は色として止める。
       { code: "<div style={{ textEmphasis: 'dot #f00' }} />", errors: [value] },
@@ -228,6 +258,11 @@ describe("design-system/font-size-scale", () => {
       "a { font: 600 var(--ui-font-size) var(--font-ui, system-ui); }",
       "a { font: italic small-caps bold condensed 16px/2 cursive; }",
       "a { font: -apple-system-body; }",
+      // 大きさの位置が決まるとき、前置きの位置の var() の代替値は大きさではない。
+      "a { font: var(--weight-medium, 500) var(--font-ui, 13px) system-ui; }",
+      "a { font: var(--weight, 15px) 13px system-ui; }",
+      // var() が2つ以上並んで大きさの位置を決められないときは見ない。
+      "a { font: var(--a, 15px) var(--b, 15px) system-ui; }",
     ],
     invalid: [
       { code: "a { font-size: 11.5px; }", errors: [value] },
@@ -245,9 +280,10 @@ describe("design-system/font-size-scale", () => {
       { code: "a { font: round(15px, 1px) system-ui; }", errors: [value] },
       { code: "a { font-size: round(15px, 1px); }", errors: [value] },
       { code: "a { font: calc(var(--font-ui) * 1.2) system-ui; }", errors: [value] },
-      { code: "a { font: var(--weight, 15px) 13px system-ui; }", errors: [value] },
+      // var() の並びでも、大きさの位置が1つに決まれば、その var() の代替値を大きさとして見る。
       { code: "a { font: bold var(--size, 15px)/1.2 system-ui; }", errors: [value] },
-      { code: "a { font: 13px 15px system-ui; }", errors: [value] },
+      { code: "a { font: var(--size, 15px) system-ui; }", errors: [value] },
+      { code: "a { font: var(--weight-medium, 500) var(--font-ui, 15px) / 1.2 system-ui; }", errors: [value] },
     ],
   });
 
@@ -336,7 +372,6 @@ describe("allowed value forms", () => {
       expect(section).toContain(`\`${rule}\``);
       for (const { form } of forms) expect(section, `${rule}: ${form}`).toContain(`\`${form}\``);
     }
-    for (const name of COLOR_PROPERTY_FUNCTIONS) expect(section, name).toContain(`\`${name}()\``);
   });
 });
 
