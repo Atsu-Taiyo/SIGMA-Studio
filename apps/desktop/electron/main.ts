@@ -1436,7 +1436,8 @@ async function runAutoApplyCheck(): Promise<void> {
   }
 
   const pending = await localMcpProposalStore.listProposals({ status: "pending" });
-  const eligible = pending.filter((proposal) => !collaborationSessions.has(proposal.fileId) && !autoApplyInFlight.has(proposal.proposalId));
+  const eligible = pending.filter((proposal) =>
+    proposal.provider !== "external" && !collaborationSessions.has(proposal.fileId) && !autoApplyInFlight.has(proposal.proposalId));
   if (eligible.length === 0) {
     return;
   }
