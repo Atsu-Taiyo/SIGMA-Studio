@@ -343,14 +343,14 @@ const OverlayPointInputSchema = z.object({
 const OVERLAY_ABSOLUTE_X_DESCRIPTION =
   "ページ左上基準の左上絶対x座標。get_insertion_candidates の rect(推定値) や get_document_outline の blockRects / overlayShapes の x を基準に決めます。省略時はアンカーブロック直下24pxに配置します。";
 const OVERLAY_ABSOLUTE_Y_DESCRIPTION =
-  "ページ左上基準の左上絶対y座標。get_insertion_candidates の rect(推定値) や get_document_outline の blockRects / overlayShapes の y を基準に決めます。省略時はアンカーブロック直下24pxに配置します。";
+  "ページ左上基準の左上絶対y座標。基準の取り方と省略時の位置はxと同じです。";
 
 const ShapeToolInputSchema = {
   area: ProblemAreaInputSchema.optional(),
   id: z.string().min(1).optional().describe("新規図形の一意ID。省略時はツールが生成します。後で置き換える部品は明示すると安定します。"),
-  kind: OverlayShapeKindInputSchema.describe("形状の意味に合う標準kindを選びます。円はcircle、三角形はtriangle、線分はline、矢印はarrow。polylineは折れ曲がった線分列だけに使います。"),
+  kind: OverlayShapeKindInputSchema.describe("形状の意味に合う標準kindを選びます。円はcircle、三角形はtriangle、線分はline、矢印はarrow。polylineは折れ曲がった線分列と、標準kindにない多角形(closed:true)だけに使います。"),
   x: z.number().optional().describe("ページ左上基準の図形左上の絶対x座標。get_insertion_candidates の rect(推定値) や get_document_outline の blockRects / overlayShapes の x を基準に決めます。circle/arc/sectorではx/yはその円全体のバウンディングボックス左上で、中心は(x+r, y+r)です。ellipseの中心は(x+rx, y+ry)です。省略時はアンカーブロック直下24pxに配置します。位置を意味で指定できるなら placement を優先してください。"),
-  y: z.number().optional().describe("ページ左上基準の図形左上の絶対y座標。get_insertion_candidates の rect(推定値) や get_document_outline の blockRects / overlayShapes の y を基準に決めます。circle/arc/sectorではx/yはその円全体のバウンディングボックス左上で、中心は(x+r, y+r)です。ellipseの中心は(x+rx, y+ry)です。省略時はアンカーブロック直下24pxに配置します。位置を意味で指定できるなら placement を優先してください。"),
+  y: z.number().optional().describe("ページ左上基準の図形左上の絶対y座標。基準の取り方・円の扱い・省略時の位置はxと同じです。"),
   placement: z.object({
     anchorBlockId: z.string().min(1).describe("位置の基準となるブロックID。このブロック周辺に図形を配置します。get_document_outlineでブロックIDを確認してください。"),
     position: z.enum(["below", "above", "rightOf", "leftOf"]).describe("相対位置。below=ブロック直下、above=ブロック上、rightOf=ブロック右側、leftOf=ブロック左側。"),
@@ -363,7 +363,7 @@ const ShapeToolInputSchema = {
   label: z.string().optional().describe("図形内または図形に付属する短いラベル。独立注記は kind:text の text/tex を使います。"),
   text: z.string().optional().describe("kind:text/calloutの通常文。数式だけの注記はtexを使います。"),
   tex: z.string().optional().describe('kind:text/calloutのMathLive TeX。例: "\\\\angle ABC=60^\\\\circ"。$...$区切りは入れません。'),
-  markdown: z.string().optional().describe('kind:textの複数段落リッチテキスト。insert_body_contentと同じMarkdown規則(見出し・リスト・$...$数式)。text/tex/labelとは併用不可。'),
+  markdown: z.string().optional().describe('kind:textの複数段落リッチテキスト。insert_contentのmarkdownと同じ規則(見出し・リスト・$...$数式)。text/tex/labelとは併用不可。'),
   points: z.array(OverlayPointInputSchema).min(2).max(24).optional().describe("line/arrow/polyline/curve/freehandの点列。折れ線は経路の順に指定します。円や楕円の近似には使いません。"),
   start: OverlayPointInputSchema.optional().describe("line/arrowの開始点。pointsの代わりにendと対で指定できます。"),
   end: OverlayPointInputSchema.optional().describe("line/arrowの終点。pointsの代わりにstartと対で指定できます。"),
@@ -384,8 +384,8 @@ const ShapeToolInputSchema = {
   tailTip: OverlayPointInputSchema.optional().describe("kind:calloutの口の頂点。吹き出し本文の左上を原点とする自由座標です。"),
   cornerRadius: z.number().nonnegative().optional().describe("kind:calloutの本文矩形の角丸半径(px)。"),
   startAngleDeg: z.number().optional().describe("arc/sectorの開始角(度)。0°=右(x正方向)、90°=下(ページ座標はy軸下向き)で、弧はstartAngleDegからendAngleDegへ画面上の時計回りに描画されます。数学の慣習(y軸上向き・反時計回り)とは上下が逆です。例: 下半円(下に膨らむ)はstartAngleDeg:0, endAngleDeg:180、上半円(上に膨らむ)はstartAngleDeg:180, endAngleDeg:360、右上4分の1円弧は270→360です。"),
-  endAngleDeg: z.number().optional().describe("arc/sectorの終了角(度)。0°=右(x正方向)、90°=下(ページ座標はy軸下向き)で、弧はstartAngleDegからendAngleDegへ画面上の時計回りに描画されます。数学の慣習(y軸上向き・反時計回り)とは上下が逆です。例: 下半円(下に膨らむ)はstartAngleDeg:0, endAngleDeg:180、上半円(上に膨らむ)はstartAngleDeg:180, endAngleDeg:360、右上4分の1円弧は270→360です。"),
-  r: z.number().positive().optional().describe("circle/arc/sectorの半径。x/yはその円全体のバウンディングボックス左上で、中心は(x+r, y+r)です。ellipseの中心は(x+rx, y+ry)です。"),
+  endAngleDeg: z.number().optional().describe("arc/sectorの終了角(度)。startAngleDegから画面上の時計回りに描きます。角度の向きと例はstartAngleDegのとおりです。"),
+  r: z.number().positive().optional().describe("circle/arc/sectorの半径。"),
   rx: z.number().positive().optional().describe("ellipseのx方向半径。"),
   ry: z.number().positive().optional().describe("ellipseのy方向半径。"),
   stackLayer: z.enum(["foreground", "background"]).optional().describe("本文や他図形との重なり順。背景の強調だけbackground、通常はforeground。"),
@@ -701,8 +701,7 @@ const Graph3DObjectInputSchema = z.discriminatedUnion("kind", [
 const Graph3DObjectListInputSchema = z.array(Graph3DObjectInputSchema).max(64).describe(
   "立体・曲面・曲線などの並び。kindは implicitSurface(陰関数曲面) / parametricCurve / parametricSurface /"
   + " primitive(球・円柱・円錐・直方体) / solidOfRevolution(回転体) / polyhedron(多面体) /"
-  + " boundedSolid(不等式で囲まれた立体) / point / segment / plane の10種。数学座標はz軸上向き(zUp)の右手系で、"
-  + "式はTeXではなく評価用の式です。指定すると既存のobjectsは丸ごと置き換わります(追加ではありません)。",
+  + " boundedSolid(不等式で囲まれた立体) / point / segment / plane の10種。",
 ).meta({ id: "Graph3DObjectList" });
 const Graph3DParameterInputSchema = z.object({
   id: z.string().min(1),
@@ -753,7 +752,7 @@ const Graph3DAnnotationInputSchema = z.discriminatedUnion("kind", [
   }).strict(),
 ]);
 const Graph3DAnnotationListInputSchema = z.array(Graph3DAnnotationInputSchema).max(64).describe(
-  "labelTexはTeXです。ラベルは派生PNGへ焼かず、印刷・PDFでもベクタのラベル層として重ねられます。",
+  "labelTexはTeXです。",
 ).meta({ id: "Graph3DAnnotationList" });
 const Graph3DCameraOptionalInputFields = {
   fov: z.number().gt(0).lt(180).optional().describe("透視投影の垂直画角(度)。ここだけは度です。"),
@@ -3332,7 +3331,7 @@ registerTool(
   "get_local_app_status",
   {
     title: "ローカルアプリ保存先を確認",
-    description: "Sigma Studio デスクトップ版のローカル保存ディレクトリを返します。環境変数 SIGMA_STUDIO_USER_DATA_DIR で上書きできます。",
+    description: "Sigma Studio デスクトップ版のローカル保存ディレクトリを返します。",
   },
   async () => withToolErrorHandling(async () => {
     const { userDataPath, dataDir } = storeContext;
@@ -3350,7 +3349,7 @@ registerTool(
   "save_ai_resource",
   {
     title: "AIリソースを保存",
-    description: "Studio管理下のAIリソース(skill/instruction)を新規作成または更新します。skillは常にアプリ全体スコープ(全ワークスペースで使用)・全プロバイダ(Codex/Claude/Antigravity)向けに保存されます。ユーザーがAIの挙動・スキルの追加や変更を依頼した場合に使い、変更内容は必ず最終回答で報告してください。kind:\"instruction\" はnameに既存の \"global-instructions\" のみ指定できます(新規作成は不可。ワークスペース専用の指示はこのツールでは操作できません)。",
+    description: "Studio管理下のAIリソース(skill/instruction)を新規作成または更新します。skillは常にアプリ全体スコープ(全ワークスペースで使用)・全プロバイダ向けに保存されます。ユーザーがAIの挙動・スキルの追加や変更を依頼した場合に使い、変更内容は必ず最終回答で報告してください。kind:\"instruction\" はnameに既存の \"global-instructions\" のみ指定できます(新規作成は不可。ワークスペース専用の指示はこのツールでは操作できません)。",
     inputSchema: {
       kind: z.enum(["skill", "instruction"]),
       name: z.string().min(1).describe("小文字英数字とハイフンで指定するリソース名(instructionの場合は既存id)。"),
@@ -4102,7 +4101,7 @@ registerTool(
       y: z.number().optional().describe(OVERLAY_ABSOLUTE_Y_DESCRIPTION),
       scaleX: z.number().positive().optional(),
       scaleY: z.number().positive().optional(),
-      rotationDeg: z.number().optional().describe("時計回りの追加回転角(度)。overlay内部ではラジアンへ変換します。"),
+      rotationDeg: z.number().optional().describe("時計回りの追加回転角(度)。"),
       reason: z.string().optional(),
       sourceReferences: SourceReferencesInputSchema.optional(),
     },
@@ -4514,7 +4513,7 @@ registerTool(
   "insert_table",
   {
     title: "表を挿入",
-    description: '通常表または増減表をoverlayに挿入します。通常表はkind:"plain"+cellsを使います。ホワイトボードではtargetId:"CANVAS"を使い、x/y省略時は見つけやすい既定位置へ本文・ページanchorなしで配置します。増減表はkind:"variation"+左から順のcriticalPoints/intervalSigns/trends/criticalValuesを使い、LaTeX arrayや線分の組合せで作りません。臨界点n個ならintervalSigns/trendsはn+1個。例: {fileId:"...",targetId:"problem_1",area:"solution",kind:"variation",leftEndpoint:"-\\\\infty",rightEndpoint:"\\\\infty",criticalPoints:["0"],intervalSigns:["-","+"],trends:["down","up"],criticalValues:["-1"],expectedRevision:3}。既存表の一部だけを直す場合はこのツールで作り直さず update_table(cellPatchesで1セルだけ、またはcells等の部分再構成)を使ってください。作り直すと列幅・行高さ・スタイルが失われます。',
+    description: '通常表または増減表をoverlayに挿入します。通常表はkind:"plain"+cellsを使います。ホワイトボードではtargetId:"CANVAS"を使い、x/y省略時は見つけやすい既定位置へ本文・ページanchorなしで配置します。増減表はkind:"variation"+左から順のcriticalPoints/intervalSigns/trends/criticalValuesを使い、LaTeX arrayや線分の組合せで作りません。臨界点n個ならintervalSigns/trendsはn+1個。例: {fileId:"...",targetId:"problem_1",area:"solution",kind:"variation",leftEndpoint:"-\\\\infty",rightEndpoint:"\\\\infty",criticalPoints:["0"],intervalSigns:["-","+"],trends:["down","up"],criticalValues:["-1"],expectedRevision:3}。既存表の修正はupdate_tableを使います(cellPatchesで1セルだけ直せます)。',
     inputSchema: {
       ...DocumentTargetSchema,
       ...TableToolInputSchema,
@@ -4601,7 +4600,7 @@ if (resolveMcpProvider() === "chatgpt") {
 
   registerTool("insert_generated_image", {
     title: "生成画像を挿入",
-    description: "list_generated_imagesで確認した画像を教材へ挿入する承認待ち提案を作ります。画像本体はSigmaDocへ保持します。targetIdまたはselectedIdが必須。ホワイトボードはtargetId:CANVAS。w/h省略時は縦横比を保持します。同じimageIdの再挿入は重複しません。verification.previewを確認してください。",
+    description: "list_generated_imagesで確認した画像を教材へ挿入する承認待ち提案を作ります。targetIdまたはselectedIdが必須。ホワイトボードはtargetId:CANVAS。w/h省略時は縦横比を保持します。同じimageIdの再挿入は重複しません。verification.previewを確認してください。",
     inputSchema: { ...DocumentTargetSchema, ...DraftInsertGeneratedImageArgsSchema.shape, runId: z.string().min(1) },
   }, async (args) => withToolErrorHandling(async () => runDraftTool({
     ...args, toolName: "draft_insert_generated_image", toolArgs: DraftInsertGeneratedImageArgsSchema.parse(args),
@@ -4663,7 +4662,7 @@ registerTool(
   "insert_svg_image",
   {
     title: "SVG画像を挿入",
-    description: "図・図解・模式図・イラスト・挿絵・フローチャート・幾何の作図など、教材に入れる絵の既定の入口です(迷ったらSVG)。AIが記述した自己完結SVGを1枚の画像として提案挿入します。関数グラフはinsert_graph、立体はinsert_graph3d、表はinsert_table、図や本文に重ねる注記・強調だけinsert_shapeを使います。部品ごとに編集したい図もこのツールで描き、previewで確かめてからconvert_svg_imageで線・図形・文字・数式に分解します(画面の「図形に変換」と同じ変換で見た目は保たれる。insert_shapeで部品を作り直さない)。分解されるように、線だけの要素はfill=\"none\"、曲線はM…Q…を1本ずつ(3次ベジェ・円弧Aは分解されないので円弧はQで近似)、矢印は線のstrokeと同じ色の標準marker(三角・V字・丸)、文字は1行ずつ<text>(stroke付きのgに入れない、dominant-baselineは使わない)、stroke-widthは0.75/1.25/2/3/5から選び、viewBoxの幅を表示幅に合わせます。詳細は公式スキルsigma-svg-figure。svgにはxmlnsと正のviewBoxが必須。TeXは解釈されないので図中の記号はUnicodeで書き、凝った式は図の上にinsert_shape(kind:text,tex)で重ねます。path/text/図形/defs/gradient/clipPath/mask/markerと表示属性(fill/stroke等)を使用でき、style・class・script・外部参照・use・foreignObject・pattern・filter・アニメーション・XML宣言は使えません。最大256 KiB。白黒基調・透明背景は新規作図と手書きの清書での既定です。先に主要な点の座標を決め、参照図の扱いと詳しい作図手順はsigma-svg-figureに従います。w:hの比はviewBoxに合わせます。SVGは本文と独立した画像レイヤーで、本文は回り込みません。SVG原文はasset.props.srcにbase64で保持します。verification.previewのPNGを必ず実見して内容・文字・本文との重なりを確かめ、修正にはupdate_svg_image、位置・大きさの変更にはupdate_shapeのx/y/w/hを使ってください。「図形に変換」した後の部品はupdate_svg_imageでは直せないのでupdate_shapeを使います。previewが取得できなければrender_block_contextまたはrender_pageで確認し、未確認のまま視覚確認済みと報告しないでください。",
+    description: "図・図解・模式図・イラスト・挿絵・フローチャート・幾何の作図など、教材に入れる絵の既定の入口です(迷ったらSVG)。AIが記述した自己完結SVGを1枚の画像として提案挿入します。関数グラフはinsert_graph、立体はinsert_graph3d、表はinsert_table、図や本文に重ねる注記・強調だけinsert_shapeを使います。部品ごとに編集したい図もこのツールで描き、previewで確かめてからconvert_svg_imageで線・図形・文字・数式に分解します(画面の「図形に変換」と同じ変換で見た目は保たれる。insert_shapeで部品を作り直さない)。分解されるように、線だけの要素はfill=\"none\"、曲線はM…Q…を1本ずつ(3次ベジェ・円弧Aは分解されないので円弧はQで近似)、矢印は線のstrokeと同じ色の標準marker(三角・V字・丸)、文字は1行ずつ<text>(stroke付きのgに入れない、dominant-baselineは使わない)、stroke-widthは0.75/1.25/2/3/5から選び、viewBoxの幅を表示幅に合わせます。詳細は公式スキルsigma-svg-figure。svgにはxmlnsと正のviewBoxが必須。TeXは解釈されないので図中の記号はUnicodeで書き、凝った式は図の上にinsert_shape(kind:text,tex)で重ねます。path/text/図形/defs/gradient/clipPath/mask/markerと表示属性(fill/stroke等)を使用でき、style・class・script・外部参照・use・foreignObject・pattern・filter・アニメーション・XML宣言は使えません。最大256 KiB。白黒基調・透明背景は新規作図と手書きの清書での既定です。先に主要な点の座標を決め、参照図の扱いと詳しい作図手順はsigma-svg-figureに従います。w:hの比はviewBoxに合わせます。SVGは本文と独立した画像レイヤーで、本文は回り込みません。verification.previewのPNGを必ず実見して内容・文字・本文との重なりを確かめ、修正にはupdate_svg_image、位置・大きさの変更にはupdate_shapeのx/y/w/hを使ってください。「図形に変換」した後の部品はupdate_svg_imageでは直せないのでupdate_shapeを使います。previewが取得できなければrender_block_contextまたはrender_pageで確認し、未確認のまま視覚確認済みと報告しないでください。",
     inputSchema: { ...DocumentTargetSchema, ...DraftInsertSvgImageArgsSchema.shape },
   },
   async (args) => withToolErrorHandling(async () => runDraftTool({
@@ -4717,7 +4716,7 @@ registerTool(
   "insert_shape",
   {
     title: "図形を挿入",
-    description: "図や本文に重ねる補助線・矢印・折れ線・曲線・ハイライト・テキスト注記・吹き出しなど、個別に動かす図形をoverlayへ挿入します。図・図解・模式図・イラストは、部品ごとに編集したい場合もinsert_svg_image(SVG1枚)で描いてください(convert_svg_imageで図形・文字に分解できるので、このツールで部品を作り直さない)。kind:calloutはtext/texを内部に持つ単一オブジェクトで、tailBaseStart/tailBaseEnd/tailTipにより口の3点、cornerRadiusにより本文矩形の角丸を指定できます。kind:textはmarkdownで複数段落・見出し・リスト・数式を保持でき、wがテキストの折り返し幅で、省略すると既定幅になります。高さは内容から導出されるのでhは指定できません。円・楕円・矩形・三角形など標準kindで表せる図形はそのkindを使い、polylineで近似しないでください。関数グラフや座標平面は insert_graph を使います。既存図形の一部はupdate_shapeで更新してください。",
+    description: "図や本文に重ねる補助線・矢印・折れ線・曲線・ハイライト・テキスト注記・吹き出しなど、個別に動かす図形をoverlayへ挿入します。図・図解・模式図・イラストは、部品ごとに編集したい場合もinsert_svg_image(SVG1枚)で描いてください(convert_svg_imageで図形・文字に分解できるので、このツールで部品を作り直さない)。kind:calloutはtext/texを内部に持つ単一オブジェクトで、別のtext shapeを重ねたりグループ化したりしません。kind:textはmarkdownで複数段落・見出し・リスト・数式を保持でき、wがテキストの折り返し幅で、省略すると既定幅になります。高さは内容から導出されるのでhは指定できません。円・楕円・矩形・三角形など標準kindで表せる図形はそのkindを使い、polylineで近似しないでください。関数グラフや座標平面は insert_graph を使います。既存図形の一部はupdate_shapeで更新してください。",
     inputSchema: {
       ...DocumentTargetSchema,
       ...ShapeToolInputSchema,
@@ -4740,13 +4739,13 @@ registerTool(
   "update_shape",
   {
     title: "図形を更新",
-    description: "通常のoverlay図形を型付き引数で部分更新します。吹き出しはw/h/text/tex/fontSize、cornerRadius、tailBaseStart/tailBaseEnd/tailTipを単一shapeへ更新できます。text図形のtext/tex/markdownまたはfontSizeを更新すると、本文変換と高さの導出を同じ操作で行います。text図形の幅はw、高さは内容から導出されるので指定できません。points/closedはline、start/endはarrowの頂点・端点更新に使います。表はupdate_table、グラフはupdate_graphを使います。",
+    description: "通常のoverlay図形を型付き引数で部分更新します。指定したfieldだけを変え、text図形のtext/tex/markdownまたはfontSizeを更新すると高さも同じ操作で導出し直します。表はupdate_table、グラフはupdate_graphを使います。",
     inputSchema: {
       fileId: z.string().min(1),
       shapeId: z.string().min(1).describe("更新対象の図形ID。"),
       x: z.number().optional(),
       y: z.number().optional(),
-      rotationDeg: z.number().optional().describe("時計回りの回転角(度)。overlay内部ではラジアンへ変換します。"),
+      rotationDeg: z.number().optional().describe("時計回りの回転角(度)。"),
       opacity: z.number().min(0).max(1).optional(),
       stackLayer: z.enum(["foreground", "background"]).optional(),
       locked: z.boolean().optional(),
@@ -4767,11 +4766,11 @@ registerTool(
       label: z.string().optional(),
       text: z.string().optional(),
       tex: z.string().optional(),
-      markdown: z.string().optional().describe('kind:textの複数段落リッチテキスト。insert_body_contentと同じMarkdown規則(見出し・リスト・$...$数式)。text/tex/labelとは併用不可。'),
+      markdown: z.string().optional().describe('kind:textの複数段落リッチテキスト。insert_contentのmarkdownと同じ規則(見出し・リスト・$...$数式)。text/tex/labelとは併用不可。'),
       size: z.enum(["xs", "s", "m", "l", "xl"]).optional(),
       fontSize: z.number().positive().optional().describe("text/callout全体の文字サイズ(pt)。既存の個別文字サイズも更新します。textの高さはこれに合わせて導出し直します。"),
       arrowheadStart: z.enum(OVERLAY_ARROWHEADS).optional().describe("線分の始端マーカーだけを部分更新します(insert_shapeと同じ値域)。位置・長さ・色・反対側の端点は保持されます。line(線)・arrow(矢印)・arc(弧)にのみ指定できます。"),
-      arrowheadEnd: z.enum(OVERLAY_ARROWHEADS).optional().describe("線分の終端マーカーだけを部分更新します(insert_shapeと同じ値域)。例: 既存の直線の右端だけ矢印にする場合は arrowheadEnd:\"arrow\" のみを指定します(delete_shapes+insert_shapeで作り直さないでください)。"),
+      arrowheadEnd: z.enum(OVERLAY_ARROWHEADS).optional().describe("線分の終端マーカーだけを部分更新します(insert_shapeと同じ値域)。例: 既存の直線の右端だけ矢印にする場合は arrowheadEnd:\"arrow\" のみを指定します。"),
       points: z.array(OverlayPointInputSchema).min(2).max(256).optional().describe("line(線・折れ線・曲線・フリーハンド)の点列を丸ごと置き換えます。insert_shapeと同じ絶対座標(ページ左上基準)で、図形の現在位置からの相対ではありません。1頂点だけ動かす場合も全点を渡してください。先頭点が図形の新しい位置になります。多点のフリーハンドを編集できるよう上限は256点です。line以外の図形に指定するとエラーになります。"),
       start: OverlayPointInputSchema.optional().describe("arrow(矢印)の始点。insert_shapeと同じ絶対座標(ページ左上基準)です。startだけ/endだけの指定も可能で、省略した側は現在値を維持します。arrow以外の図形に指定するとエラーになります。"),
       end: OverlayPointInputSchema.optional().describe("arrow(矢印)の終点。insert_shapeと同じ絶対座標(ページ左上基準)です。"),
@@ -4919,7 +4918,7 @@ registerTool(
   "update_table",
   {
     title: "既存表を更新",
-    description: "既存tableShapeを部分更新します。1セルだけの書き換えはcellPatchesを使ってください(他のセル・列幅・行高さ・grid・defaultCellStyleを完全に保ったまま対象セルのcontentだけを差し替えます)。cells/rows/columns等で内容を再構成する場合も、列幅(width)・行高さ(height)・grid・defaultCellStyleのうち明示しなかったものは既存表の値を引き継ぎ、既定値へリセットしません。位置・anchor・shapeIdは常に保持します。w/hだけを指定した場合は表内容を保持してサイズだけを変更します。作り直す場合(delete_shapes+insert_table)は列幅・行高さ・スタイルが失われるため使わないでください。",
+    description: "既存tableShapeを部分更新します。1セルだけの書き換えはcellPatchesを使ってください。cells/rows/columns等で内容を再構成する場合も、列幅(width)・行高さ(height)・grid・defaultCellStyleのうち明示しなかったものは既存表の値を引き継ぎます。位置・anchor・shapeIdは常に保持します。w/hだけを指定した場合はサイズだけを変更します。",
     inputSchema: {
       fileId: z.string().min(1),
       shapeId: z.string().min(1),
@@ -5005,7 +5004,7 @@ registerTool(
   "update_graph",
   {
     title: "既存グラフを更新",
-    description: "既存graph2dShapeのviewBox、軸、曲線、点、注釈、塗り領域を型付き入力から部分更新します。未指定fieldと位置・anchor・shapeIdは保持し、旧graph-owned labelを削除して更新後specへ同期します。parametric曲線はexprとyExprの両方が必要です。",
+    description: "既存graph2dShapeのviewBox、軸、曲線、点、注釈、塗り領域を型付き入力から部分更新します。未指定fieldと位置・anchor・shapeIdは保持します。parametric曲線はexprとyExprの両方が必要です。",
     inputSchema: {
       fileId: z.string().min(1),
       shapeId: z.string().min(1),
@@ -5207,7 +5206,7 @@ registerTool(
   "update_graph3d",
   {
     title: "既存3Dグラフを更新",
-    description: "既存graph3dShapeのobjects/regions/annotations/parameters/camera/viewとw/hを型付き入力から部分更新します。shapeId・位置・anchor・未指定fieldは常に保持します。指定した配列は丸ごと置き換わり(追加ではありません)、camera/viewは既存値へ浅くマージされます。単位と式の規約はinsert_graph3dと同じで、objectsのrotationはラジアンの式(90度はpi/2)、camera.fovだけが度、w/hはpx、式はTeXではなく評価用の式です。delete_shapes + insert_graph3dで作り直すと位置・サイズ・カメラが失われるため、更新は必ずこのツールで行ってください。specを変えた場合は静止画も同じ操作で作り直します。",
+    description: "既存graph3dShapeのobjects/regions/annotations/parameters/camera/viewとw/hを型付き入力から部分更新します。shapeId・位置・anchor・未指定fieldは常に保持します。指定した配列は丸ごと置き換わり(追加ではありません)、camera/viewは既存値へ浅くマージされます。角度はラジアンの式(90度はpi/2)、camera.fovだけが度、w/hはpx、式はTeXではなく評価用の式です。作り直さずこのツールで更新すると位置・サイズ・カメラが保たれます。",
     inputSchema: {
       fileId: z.string().min(1),
       shapeId: z.string().min(1),
@@ -5274,7 +5273,7 @@ registerTool(
   {
     title: "図形を削除",
     description:
-      "overlay図形をIDで指定して削除します。表(tableShape)・グラフ(graph2dShape)・通常の図形はすべてoverlay図形なので削除はここを使います(本文ブロックの削除には使えません。それは organize_blocks (edit.action:\"delete\"))。IDは get_document_outline の overlayShapes または search_document で確認してください。既存図形/表/グラフの一部だけを直すために delete_shapes してから insert_shape/insert_table/insert_graph で作り直すのは避けてください(位置・サイズ・スタイルがリセットされます)。部分更新は update_shape/update_table/update_graphを使います。",
+      "overlay図形をIDで指定して削除します。表(tableShape)・グラフ(graph2dShape)・通常の図形はすべてoverlay図形なので削除はここを使います(本文ブロックの削除には使えません。それは organize_blocks (edit.action:\"delete\"))。IDは get_document_outline の overlayShapes または search_document で確認してください。一部だけ直すなら削除せず update_shape/update_table/update_graph を使います。",
     inputSchema: {
       fileId: z.string().min(1),
       shapeIds: z.array(z.string().min(1)).min(1).describe("削除対象の図形ID一覧。get_document_outline の overlayShapes で確認してください。"),
@@ -5320,7 +5319,7 @@ registerTool(
           "Brief description of what this shape component represents in the figure.",
         ),
       })).min(1).max(100).describe(
-        "Planned shape decomposition for the figure. Each entry describes a component shape with its standard kind (circle, arc, sector, triangle, etc.) and purpose.",
+        "Planned shape decomposition for the figure, one entry per component shape.",
       ).optional(),
     },
   },
@@ -5565,7 +5564,7 @@ registerTool(
   "render_visual_edit_session",
   {
     title: "図形編集セッションをページコンテキストPNG化",
-    description: "scratch visual edit sessionの図形を、アンカーブロック周辺のページコンテキストと一緒にPNG previewとして返します。絶対previewFileを返し、画像右上にreview用の5文字コードを描画します。ChatGPTではinline image contentを既定で省略するためpreviewFileをview_imageで開いてください。最後の変更後に必ず実行してください。",
+    description: "scratch visual edit sessionの図形を、アンカーブロック周辺のページコンテキストと一緒にPNG previewとして返します。絶対previewFileを返し、画像右上にreview用の5文字コードを描画します。最後の変更後に必ず実行してください。",
     inputSchema: {
       sessionId: VisualSessionIdSchema,
       runId: WriteRunIdSchema,
@@ -5785,7 +5784,7 @@ registerTool(
       sessionId: VisualSessionIdSchema,
       runId: WriteRunIdSchema,
       verdict: z.enum(["pass", "needs_revision"]),
-      score: z.number().min(0).max(100).describe("再現精度の自己評価スコア。記録はされますが、合否判定には使用しません(合否はverdict/issues/inspection/renderの機械的な条件で決まります)。"),
+      score: z.number().min(0).max(100).describe("再現精度の自己評価スコア。記録されますが合否には使いません。"),
       previewCode: z.string()
         .length(VISUAL_PREVIEW_CODE_LENGTH)
         .regex(/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{5}$/)
@@ -5821,7 +5820,7 @@ registerTool(
   "propose_visual_edit_session",
   {
     title: "図形編集セッションを提案化",
-    description: "previewと品質検査に通過したscratch visual edit sessionをpending proposalとして保存します。最後の変更後にrenderとinspectを実行していない場合は拒否します。",
+    description: "previewと品質検査・視覚レビューに合格したscratch visual edit sessionをpending proposalとして保存します。最後の変更後のrender・inspect・reviewに合格していなければ拒否します。",
     inputSchema: {
       sessionId: VisualSessionIdSchema,
       runId: WriteRunIdSchema,
@@ -5993,7 +5992,7 @@ registerTool(
   "insert_graph",
   {
     title: "グラフを挿入",
-    description: "Graph2DSpecまたは曲線・点・注釈からgraph2dShapeをoverlayへ挿入します。式はTeXではなく評価用の式です。axes.xLabel/yLabel/originLabel、points[].label、annotations[].text、曲線式ラベルは移動可能なgraph-owned text shapeとして作成されます。問題内の特定エリアへ置く場合は area を指定します。グラフは白黒基調が既定です。curves[]/points[]/fills[]で色を指定しなかった要素は黒・グレー階調になり、複数曲線は色ではなく線種(dash)で区別されます。色はユーザーが明示的に求めた場合だけ指定してください。points[].labelPlacement (\"n\"/\"ne\"/\"e\"/\"se\"/\"s\"/\"sw\"/\"w\"/\"nw\" の8方位) で点ラベルの向きを指定できます。省略時は曲線・軸・他の点やラベルと重ならない向きを自動選択しますが、意図した向きがある場合は明示してください。",
+    description: "曲線・点・注釈・塗り領域からgraph2dShapeをoverlayへ挿入します。式はTeXではなく評価用の式です。axes.xLabel/yLabel/originLabel、points[].label、annotations[].text、曲線式ラベルは移動可能なgraph-owned text shapeとして作成されます。問題内の特定エリアへ置く場合は area を指定します。グラフは白黒基調が既定です。curves[]/points[]/fills[]で色を指定しなかった要素は黒・グレー階調になり、複数曲線は色ではなく線種(dash)で区別されます。色はユーザーが明示的に求めた場合だけ指定してください。points[].labelPlacement (\"n\"/\"ne\"/\"e\"/\"se\"/\"s\"/\"sw\"/\"w\"/\"nw\" の8方位) で点ラベルの向きを指定できます。省略時は曲線・軸・他の点やラベルと重ならない向きを自動選択します。明示するときも曲線が通る側や軸に重なる向きは避けてください。",
     inputSchema: {
       ...DocumentTargetSchema,
       ...GraphToolInputSchema,
@@ -6037,7 +6036,7 @@ registerTool(
   "insert_graph3d",
   {
     title: "3Dグラフを挿入",
-    description: "Graph3DSpecまたはpreset起点の指定からgraph3dShapeをoverlayへ挿入します。数学座標はz軸が上向き(zUp)の右手系です。presetを出発点に、指定した配列(objects/regions/annotations/parameters)だけが丸ごと置き換わり(追加ではありません)、camera/viewは既存値へ浅くマージされます。式はTeXではなく評価用の式で、implicitSurfaceのexpressionは\"x^2+y^2+z^2=1\"のように=を含めても、ゼロ等位面\"x^2+y^2+z^2-1\"でもかまいません。objectsのrotation/translation/scaleはラジアンの式文字列で90度はpi/2です(overlay図形のrotationDeg(度)とは別系統)。camera.fovだけが度、w/hはpxです。関数グラフ・座標平面・数直線・領域図は2Dのinsert_graphを使い、立体・回転体・断面・共通部分だけをinsert_graph3dで作ります。annotations[].labelTexはTeXで、ラベルは派生PNGへ焼かず印刷・PDFでもベクタのラベル層として重ねられます。問題内へ置く場合はareaを指定し、ホワイトボードではtargetId:\"CANVAS\"と絶対座標x/yを指定します。作り直しは禁止で、更新は必ずupdate_graph3dを使ってください(delete_shapes + insert_graph3dは位置・サイズ・カメラを失います)。挿入時にサーバー側で静止画も作るため、アプリを開かなくても印刷・PDF・ビューアに図が出ます。",
+    description: "Graph3DSpecまたはpreset起点の指定からgraph3dShapeをoverlayへ挿入します。数学座標はz軸が上向き(zUp)の右手系です。presetを出発点に、指定した配列(objects/regions/annotations/parameters)だけが丸ごと置き換わり(追加ではありません)、camera/viewは既存値へ浅くマージされます。式はTeXではなく評価用の式です。角度はラジアンの式(90度はpi/2)で、camera.fovだけが度、w/hはpxです。関数グラフ・座標平面・数直線・領域図は2Dのinsert_graphを使い、立体・回転体・断面・共通部分だけをinsert_graph3dで作ります。問題内へ置く場合はareaを指定し、ホワイトボードではtargetId:\"CANVAS\"と絶対座標x/yを指定します。既存の図の変更はupdate_graph3dで行います。",
     inputSchema: {
       ...DocumentTargetSchema,
       ...Graph3DToolInputSchema,
@@ -6078,7 +6077,7 @@ registerTool(
   "render_block_context",
   {
     title: "教材/提案をページコンテキストPNG化",
-    description: "教材の現在の保存内容、または現在のチャットの作業案を再適用した結果を、blockId(省略時は作業案の変更ブロック)周辺のページコンテキストPNGとして返します。絶対previewFileを返し、ChatGPTではinline image contentを省略します。",
+    description: "教材の現在の保存内容、または現在のチャットの作業案を再適用した結果を、blockId(省略時は作業案の変更ブロック)周辺のページコンテキストPNGとして返します。絶対previewFileも返します。",
     inputSchema: {
       fileId: z.string().min(1),
       blockId: z.string().min(1).optional().describe("確認したいブロックID。省略時は現在の作業案のchangedIdsの先頭を使います。"),
@@ -6189,7 +6188,7 @@ registerTool(
   "render_page",
   {
     title: "教材/提案の1ページをPNG化",
-    description: "pageNumberまたはblockIdで対象ページを選び、ページ全体のPNGとtotalPages/blockIds/splitBlockIdsを返します。blockIdを指定した場合は実測された配置ページを自動で選びます。currentProposal:trueで現在のrun/チャットの未承認案を再適用して確認できます。ChatGPTではpreviewFileをview_imageで開いてください。",
+    description: "pageNumberまたはblockIdで対象ページを選び、ページ全体のPNGとtotalPages/blockIds/splitBlockIdsを返します。blockIdを指定した場合は実測された配置ページを自動で選びます。currentProposal:trueで現在のrun/チャットの未承認案を再適用して確認できます。",
     inputSchema: {
       fileId: z.string().min(1),
       pageNumber: z.number().int().positive().optional().describe("表示する1始まりのページ番号。blockIdとは同時に指定できません。"),

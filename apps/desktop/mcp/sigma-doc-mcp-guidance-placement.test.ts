@@ -71,6 +71,23 @@ describe("MCP guidance placement", () => {
     expect(shape).toContain("高さは内容から導出されるのでhは指定できません");
     expect(descriptionOf("update_page_layout")).toContain("用紙方向・本文領域・余白");
     expect(descriptionOf("update_table")).toContain("cellPatches");
+    // 吹き出しを1つのオブジェクトとして扱う規則と、点ラベルの向きの注意はツールの説明が持つ。
+    expect(shape).toContain("別のtext shapeを重ねたりグループ化したりしません");
+    expect(descriptionOf("insert_graph")).toContain("曲線が通る側や軸に重なる向きは避けて");
+    // visual edit session の手順と合格条件は各ツールの説明が持つ (プロンプトは使う場面と順番だけ)。
+    expect(descriptionOf("begin_visual_edit_session")).toContain("修正するたびにrender/inspect/reviewをやり直し");
+    expect(descriptionOf("render_visual_edit_session")).toContain("ページコンテキスト");
+    expect(descriptionOf("review_visual_edit_session")).toContain("再度render/inspect/reviewしてください");
+    expect(descriptionOf("propose_visual_edit_session")).toContain("render・inspect・reviewに合格していなければ拒否");
+  });
+
+  it("does not show ChatGPT-only notes or unpublished tool names in tool metadata", () => {
+    // ChatGPTでpreviewFileをview_imageで開く案内は、Codexの毎ターンのプロンプト (chatgptVisualPreview) と
+    // get_attached_media の結果のmessageが持つ。内部実装の名前はツールとして公開されない。
+    const metadata = JSON.stringify(tools);
+    for (const phrase of ["ChatGPTでは", "insert_body_content", "hasAppContext:false", "Graph2DSpec"]) {
+      expect(metadata).not.toContain(phrase);
+    }
   });
 
   it("does not repeat tool-specific usage in the first-turn app prompt", () => {
@@ -80,6 +97,9 @@ describe("MCP guidance placement", () => {
     for (const phrase of [
       "w:hの比はviewBox", "本文は回り込", "xmlnsと正のviewBox", "hは指定できません", "ページ設定ツール方針", "cellPatches",
       "Sigma Studio のローカル教材を読み書きするMCPサーバー",
+      // insert_shape の引数、insert_table・insert_graph・insert_content・visual edit session の説明が持つもの。
+      "画面上の時計回り", "polylineで近似するとinspectionで不合格", "一般形", "labelPlacement",
+      "見て直すループ", "Markdownは段落・見出し", "spec.kind",
     ]) {
       expect(prompt).not.toContain(phrase);
     }

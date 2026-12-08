@@ -211,6 +211,8 @@ server instructions の届き方は、2026-10-13 に固有の合言葉を入れ�
 
 このため、3つのホストに確実に届くのはアプリのプロンプトだけです。ツールをまたぐ方針はプロンプトに、ツール固有の使い方はツールの説明に置き、server instructions は最小限にします。Codex のプロンプトには SigmaDoc の文脈節 (`buildSigmaDocContextPrompt`) が入らないので、正本の一文だけは server instructions に残しています。`src/lib/ai/mcp-edit-prompt.test.ts` は各規則が初回のプロンプトに1回だけ出ることを、`mcp/sigma-doc-mcp-guidance-placement.test.ts` は server instructions の短さとツール説明への移動を確かめます。
 
+内蔵AI (SIGMA AI) は事情が違い、dsh がすべてのツールの定義を毎ステップ送ります ([sigma-ai.md](sigma-ai.md) の「応答の速さ」)。プロンプトとツールの説明に同じ規則を書くと、内蔵AIは毎ステップ両方を読むので、規則は上の置き場所の1か所だけに書きます。ChatGPT だけに要る案内 (previewFile を view_image で開くなど) はツールの説明に書かず、Codex の毎ターンのプロンプト (`chatgptVisualPreview`) か、ツール結果の message に置きます。`mcp/sigma-doc-mcp-guidance-placement.test.ts` がこれを確かめます。
+
 SVGは、AIが教材へ入れられる絵の既定の形式です。部品ごとに編集したい図もSVGで描き、`convert_svg_image` (画面の「図形に変換」と同じ変換器) で分解します (AIが `insert_shape` で部品を作り直さない)。既定 (迷ったらSVG、部品ごとの編集もSVG→`convert_svg_image`) は毎ターンの厳守事項、`insert_graph` / `insert_graph3d` / `insert_table` / `insert_shape` との使い分けは `svgImageGuidance`、SVGの書き方・分解されやすい書き方の要点・確認は `insert_svg_image` の説明、作り方と変換しやすい書き方の詳細 (円弧はQ曲線で近似する等) は `official-svg-figure` が持ちます。変換器 (`apps/desktop/src/lib/svg-to-sigma.ts`・`features/drawing/svg-to-shapes.ts`・`svg-markers.ts`・`svg-path.ts`) の対応範囲を変えたら、スキルの書き方もそろえます (`electron/official-skills.test.ts` が、スキルの例が残らず分解されることと、スキルが「分解されない」と書く形が実際に残ることを確かめます)。
 
 ## AI向けの選択・入力例
