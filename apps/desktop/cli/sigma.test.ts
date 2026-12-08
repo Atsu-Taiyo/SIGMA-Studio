@@ -21,6 +21,7 @@ import type { SigmaDocument } from "@/types/sigma-doc";
 import {
   loadAgentToken, redactAgentSecrets, saveAgentToken, SERVER_REQUESTS, stringifyAgentOutput, type ServerRequest,
 } from "./agent-client";
+import { CHROMIUM_INSTALL_COMMAND } from "./chromium";
 import { describeFailure, KNOWN_REFUSALS, refusalMeaning, statusMeaning } from "./server-failure";
 import { runSigma } from "./sigma";
 import { readSkill } from "./skill";
@@ -455,6 +456,29 @@ it("gives every reason the server names a meaning of its own at every request, n
   expect(refusalMeaning("HTTP_409", "snapshot")).toBeUndefined();
 });
 
+it("checks the PDF output path, the material and Chromium before printing, with each failure's reason", async () => {
+  const output = path.join(directory, "out.pdf");
+  expect(await sigma("tools", "export_pdf")).toMatchObject({ output: { tool: { inputSchema: { required: ["fileId", "outputPath"] } } } });
+  expect(await sigma("pdf", fileId)).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "INVALID_INPUT" } } });
+  expect(await sigma("pdf", fileId, path.join(directory, "out.png"))).toMatchObject({
+    exitCode: 1, output: { ok: false, error: { code: "INVALID_OUTPUT", retryable: false } },
+  });
+  expect(await sigma("pdf", fileId, path.join(directory, "missing", "out.pdf"))).toMatchObject({
+    exitCode: 1, output: { ok: false, error: { code: "INVALID_OUTPUT" } },
+  });
+  expect(await sigma("pdf", "out-of-scope", output)).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "NOT_FOUND" } } });
+  refusal = { request: "snapshot", status: 403, error: "AGENT_TOKEN_FORBIDDEN" };
+  expect(await sigma("pdf", fileId, output)).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    code: "AGENT_TOKEN_FORBIDDEN", retryable: false, details: { status: 403, request: "snapshot" },
+  } } });
+  refusal = undefined;
+  vi.stubEnv("SIGMA_CHROMIUM", path.join(directory, "no-chromium"));
+  expect(await sigma("pdf", fileId, output)).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    code: "CHROMIUM_NOT_FOUND", retryable: false, nextAction: expect.stringContaining(CHROMIUM_INSTALL_COMMAND),
+  } } });
+  await expect(stat(output)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
 it("preserves a saved secret's permissions and prefers SIGMA_AGENT_TOKEN", async () => {
   const other = "muse-surrogate/" + "a".repeat(150) + "+=";
   await saveAgentToken(other);
@@ -508,7 +532,10 @@ it("stops a write token when the shared document is only viewable", async () => 
 
 it("executes each command example in the VM skill against the fake service", async () => {
   const body = await readSkill();
-  const examples = [...body.matchAll(/`node sigma\.cjs ([^`]+)`/g)];
+  // `pdf` needs a Chromium and the renderer's build; tests/cli/sigma-pdf.spec.ts runs it with both.
+  const all = [...body.matchAll(/`node sigma\.cjs ([^`]+)`/g)];
+  expect(all.map((example) => example[1])).toContain("pdf <fileId> 教材.pdf");
+  const examples = all.filter((example) => !example[1].startsWith("pdf "));
   expect(examples.map((example) => example[1])).toContain("call read_local_document --input-file input.json");
   const input = path.join(directory, "input.json");
   await writeFile(input, JSON.stringify({ fileId }));

@@ -3271,6 +3271,11 @@ export interface CreateSigmaDocMcpServerOptions {
   instructions?: string;
   readSvgSource?: (fileId: string, source: string) => Promise<string | undefined>;
   tools?: Pick<Parameters<typeof createMcpToolRegistrar>[1], "runTool" | "isToolAvailable">;
+  /**
+   * Prints a material to a PDF file the way the app's「PDFを書き出し」does. Only the Sigma CLI has
+   * a browser to print with; the app's own export stays in its PDF preview.
+   */
+  exportPdf?: (request: { fileId: string; outputPath: string }) => Promise<CallToolResult>;
 }
 
 export function createSigmaDocMcpServer(options: CreateSigmaDocMcpServerOptions = {}): McpServer {
@@ -3759,6 +3764,23 @@ registerTool(
     };
   }),
 );
+
+if (options.exportPdf) {
+  const exportPdf = options.exportPdf;
+  registerTool(
+    "export_pdf",
+    {
+      title: "教材をPDFに書き出す",
+      description: "fileIdの教材を、アプリの「PDFを書き出し」と同じ紙面(教師用、解答を含む)でPDFにし、outputPathに保存します。outputPathは.pdfで終わる、書き込めるフォルダ内のパスです。同じ名前のファイルがあれば置き換えます。教材は変更しません。成功時はfile・pageCount・用紙寸法(mm)・bytesを返します。",
+      inputSchema: {
+        fileId: z.string().min(1),
+        outputPath: z.string().min(1).describe("保存先の.pdfファイル。相対パスはサーバーを起動したディレクトリから解決します。"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ fileId, outputPath }) => exportPdf({ fileId, outputPath }),
+  );
+}
 
 registerTool(
   "get_edit_context",

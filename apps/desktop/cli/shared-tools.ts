@@ -5,7 +5,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { CollaborationHttpError } from "@/features/collaboration/client/transport";
 import { isObject, stableValue } from "@/features/collaboration/model/value";
-import { createCurrentLocaleTranslator } from "@/lib/i18n";
+import { createCurrentLocaleTranslator, type AppLocale } from "@/lib/i18n";
 import { isWriteCapableMcpToolName } from "../electron/ai-edit-shared";
 import { durableWrite } from "../electron/collaboration/journal";
 import { createSharedProposalApprover } from "../electron/collaboration/proposal-approval";
@@ -15,9 +15,10 @@ import { LocalMcpEditProposalStore } from "../electron/local-sigma-doc-proposal-
 import { toolFailure, withToolErrorHandling } from "../mcp/sigma-doc-mcp-response";
 import type { McpToolRegistrarOptions } from "../mcp/sigma-doc-mcp-tool-registrar";
 import {
-  failedRequest, stringifyAgentOutput, trackServerFailures, type AgentIdentity, type AgentSecretRedactor, type ServerRequest,
+  AgentCliError, failedRequest, stringifyAgentOutput, trackServerFailures, type AgentIdentity, type AgentSecretRedactor, type ServerRequest,
 } from "./agent-client";
-import { withServerFailure } from "./server-failure";
+import { exportPdf } from "./pdf-export";
+import { describeFailure, withServerFailure } from "./server-failure";
 import type { SharedLibrary } from "./shared-library";
 
 const READ_TOOLS = new Set([
@@ -31,6 +32,8 @@ const READ_TOOLS = new Set([
   "search_library",
   "validate_local_document",
 ]);
+/** Tools that write a file on this machine and never change the shared material. */
+const LOCAL_OUTPUT_TOOLS = new Set(["export_pdf"]);
 const DESKTOP_EDIT_TOOLS = new Set([
   "insert_material", "insert_generated_image", "update_generated_image", "propose_visual_edit_session",
 ]);
@@ -67,12 +70,12 @@ export function sharedTools(
   const proposals = new LocalMcpEditProposalStore(library.profile);
   const translate = createCurrentLocaleTranslator("error");
   return {
-    isToolAvailable: (name) => READ_TOOLS.has(name) || (
+    isToolAvailable: (name) => READ_TOOLS.has(name) || LOCAL_OUTPUT_TOOLS.has(name) || (
       identity.access === "write" && isWriteCapableMcpToolName(name) && !DESKTOP_EDIT_TOOLS.has(name)
     ),
     runTool: async (name, args, execute) => {
       const result = await trackServerFailures(async (lastFailure) => withServerFailure(
-        await library.run(async () => READ_TOOLS.has(name) ? execute() : writeTool(name, args, execute))
+        await library.run(async () => READ_TOOLS.has(name) || LOCAL_OUTPUT_TOOLS.has(name) ? execute() : writeTool(name, args, execute))
           .catch((error: unknown) => withToolErrorHandling(async () => { throw error; })),
         lastFailure(),
       ));
@@ -202,6 +205,36 @@ export function sharedTools(
       revision,
     }));
   }
+}
+
+/**
+ * `export_pdf` for shared materials: the latest snapshot, its images from the sharing server, and
+ * the app's own print route in this machine's Chromium (`pdf-export.ts`).
+ */
+export function sharedPdfExport(library: SharedLibrary, locale: AppLocale) {
+  return async ({ fileId, outputPath }: { fileId: string; outputPath: string }): Promise<CallToolResult> => {
+    try {
+      let revision = 0;
+      const result = await exportPdf({
+        output: outputPath,
+        locale,
+        load: async () => {
+          const snapshot = await library.snapshot(fileId);
+          revision = snapshot.revision;
+          return { document: snapshot.document, readImage: (source) => library.readImageSource(fileId, source) };
+        },
+      });
+      return withToolErrorHandling(async () => ({
+        ok: true,
+        message: `PDF を書き出しました（${result.pageCount}ページ）。`,
+        fileId, revision, ...result,
+      }));
+    } catch (error) {
+      // The sharing server's refusals keep their own code (`withServerFailure` in runTool).
+      if (error instanceof AgentCliError) return toolFailure(describeFailure(error));
+      throw error;
+    }
+  };
 }
 
 /** The server's refusal of this call (not given when an earlier refusal still holds). */

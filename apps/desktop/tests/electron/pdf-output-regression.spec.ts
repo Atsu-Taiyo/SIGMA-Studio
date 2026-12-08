@@ -2,10 +2,10 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createCanvas } from "@napi-rs/canvas";
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from "@playwright/test";
 import type { InlineNode, SigmaDocument } from "@/features/document";
 import { placeClipboardCaret } from "../e2e/clipboard-caret";
+import { BUNDLED_FONT, PT_PER_MM, readPdf } from "../helpers/pdf-file";
 import {
   A4_TITLE, ADDED_FONT_FAMILY, ADDED_FONT_ID, B4_TITLE, EDITING_TITLE, FONT_TITLE,
   a4MixedMaterial, b4TwoColumnMaterial, editingMaterial, fontMaterial,
@@ -26,9 +26,6 @@ const APP_ROOT = path.resolve(__dirname, "../..");
 const KATEX_FONTS = path.join(path.dirname(createRequire(path.join(APP_ROOT, "package.json")).resolve("katex/package.json")), "dist/fonts");
 /** The added font: a face nothing else in the app draws with, so finding it in the PDF proves it was used. */
 const ADDED_FONT_FILE = path.join(KATEX_FONTS, "KaTeX_Typewriter-Regular.ttf");
-const PT_PER_MM = 72 / 25.4;
-/** Rendering scale for the page images: 1.5 = 108 dpi, where a 10pt character is about 15px tall. */
-const RENDER_SCALE = 1.5;
 /**
  * How far a page image may differ from its baseline. Pixels Playwright judges to be antialiased edges
  * never count. Repeated saves gave identical images, and this Mac, the macOS runner and the Windows
@@ -37,12 +34,6 @@ const RENDER_SCALE = 1.5;
  * runner update, and still half the smallest breakage.
  */
 const IMAGE_TOLERANCE = { threshold: 0, maxDiffPixels: 10 };
-
-/** `sample` is some of the text drawn with the font, to tell which characters fell back. */
-type PdfFont = { name: string; type3: boolean; embedded: boolean; sample: string };
-type PdfPage = { widthPt: number; heightPt: number; text: string; fonts: PdfFont[] };
-/** Faces the app bundles. Anything else on a compared page means text fell back to a font of this OS. */
-const BUNDLED_FONT = /^(MPLUS1p-|NotoSerifJP|NotoSansSymbols|STIXTwoMath|KaTeX_)/;
 
 function environment(profile: string): Record<string, string> {
   const env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
@@ -122,43 +113,6 @@ async function savePdf(app: ElectronApplication, page: Page, output: string): Pr
   expect(await stopped.allTextContents(), "the export stopped").toEqual([]);
   await expect(saved).toBeVisible();
   return previewPages;
-}
-
-/** Page sizes, text, fonts and rendered images, read the way a PDF viewer reads the file. */
-async function readPdf(bytes: Uint8Array): Promise<{ pages: PdfPage[]; images: Buffer[] }> {
-  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const loading = getDocument({ data: Uint8Array.from(bytes), verbosity: 0, fontExtraProperties: true });
-  try {
-    const pdf = await loading.promise;
-    const pages: PdfPage[] = [];
-    const images: Buffer[] = [];
-    for (let number = 1; number <= pdf.numPages; number += 1) {
-      const pdfPage = await pdf.getPage(number);
-      const [left, bottom, right, top] = pdfPage.view;
-      const content = await pdfPage.getTextContent();
-      const items = content.items.filter(item => "str" in item);
-      const viewport = pdfPage.getViewport({ scale: RENDER_SCALE });
-      const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
-      const context = canvas.getContext("2d");
-      context.fillStyle = "#ffffff";
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      await pdfPage.render({ canvas: null, canvasContext: context as unknown as CanvasRenderingContext2D, viewport }).promise;
-      images.push(canvas.toBuffer("image/png"));
-      // Rendering has loaded every font the text uses; read their names and whether the file carries them.
-      const fonts = new Map<string, PdfFont>();
-      for (const item of items) {
-        const font = pdfPage.commonObjs.get(item.fontName) as { name?: string; isType3Font?: boolean; missingFile?: boolean };
-        const name = (font.name ?? "(unnamed)").replace(/^[A-Z]{6}\+/, "");
-        const entry = fonts.get(name) ?? { name, type3: Boolean(font.isType3Font), embedded: !font.missingFile, sample: "" };
-        if (entry.sample.length < 24 && item.str.trim()) entry.sample += item.str.trim();
-        fonts.set(name, entry);
-      }
-      pages.push({ widthPt: right - left, heightPt: top - bottom, text: items.map(item => item.str).join(""), fonts: [...fonts.values()] });
-    }
-    return { pages, images };
-  } finally {
-    await loading.destroy();
-  }
 }
 
 type Expectation = {
