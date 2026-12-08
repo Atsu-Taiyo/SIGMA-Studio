@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -192,6 +192,9 @@ test("the design rules reach every JS and TS file under src the same way", async
     const rules = await enabled(probe);
     assert.ok([...values, ...components].every((id) => rules.has(id)), probe);
   }
+  // 共有の文書面の CSS (印刷・PDF・ビューア・編集画面) は検査する。外すのは値の定義のファイルだけ。
+  const surface = await enabled("src/app/document-surface.css");
+  assert.ok(values.every((id) => surface.has(id)), "src/app/document-surface.css");
   // 外すのは、教材の中身だけを描くと確かめて一覧に書いたファイルの値の規則だけ。部品の規則はそのまま掛かる。
   for (const { file } of await documentContentFiles()) {
     const rules = await enabled(file);
@@ -208,6 +211,7 @@ test("the design rules reach every JS and TS file under src the same way", async
 // ---------------------------------------------------------------------------
 
 const SPACING = "design-system/spacing-token";
+const FONT_SIZE = "design-system/font-size-scale";
 const documentContentFiles = async () => (await import(pathToFileURL(path.join(DESKTOP, "eslint.config.mjs")).href)).DOCUMENT_CONTENT_FILES;
 
 // 操作の要素と操作の役割。外したファイルにこれがあれば、アプリの操作のUIが混ざっている。
@@ -258,13 +262,51 @@ async function operationsIn(file, text) {
   return result.messages.map(({ line, message }) => `${line}: ${message}`);
 }
 
+/**
+ * 値の定義のファイル (CSS) で、`:root` に `--doc-*`・`--shadow-doc-*` を定義する以外に書いてあるもの
+ * (セレクタの付いたルール、at-rule、カスタムプロパティ以外の宣言)。読み方は実際の設定の CSS のパーサーに任せる。
+ */
+async function nonDefinitionsIn(text) {
+  const definitions = {
+    meta: { type: "problem", schema: [] },
+    create(context) {
+      const at = (node, what) => context.report({ node, message: what });
+      return {
+        Atrule(node) {
+          at(node, `@${node.name}`);
+        },
+        Rule(node) {
+          const selector = context.sourceCode.getText(node.prelude).trim();
+          if (selector !== ":root") at(node, `${selector} {…}`);
+        },
+        Declaration(node) {
+          if (!/^--(?:shadow-)?doc-/.test(node.property)) at(node, node.property);
+        },
+      };
+    },
+  };
+  const ESLint = await desktopESLint();
+  const eslint = new ESLint({
+    cwd: DESKTOP,
+    overrideConfig: [{ files: ["**/*.css"], plugins: { probe: { rules: { definitions } } }, rules: { "probe/definitions": "error" } }],
+    ruleFilter: ({ ruleId }) => ruleId === "probe/definitions",
+  });
+  // 一覧のファイルには CSS の設定が当たらないので、同じ中身を検査されるパスで読む。
+  const [result] = await eslint.lintText(text, { filePath: path.join(DESKTOP, "src/app/document-values-probe.css") });
+  assert.equal(result.messages.filter(({ fatal }) => fatal).length, 0, "CSS を読めない");
+  return result.messages.map(({ line, message }) => `${line}: ${message}`);
+}
+
 test("files left out of the value rules only draw document content", async () => {
   const files = await documentContentFiles();
   assert.ok(files.length > 0);
   for (const { file, reason } of files) {
     assert.ok(typeof reason === "string" && reason.trim().length > 0, `${file}: 理由を1行書く`);
     const text = readFileSync(path.join(DESKTOP, file), "utf8");
-    if (file.endsWith(".css")) continue;
+    if (file.endsWith(".css")) {
+      assert.deepEqual(await nonDefinitionsIn(text), [], `${file} は :root に --doc-* を定義するだけにする。ルールは検査される CSS に書く`);
+      continue;
+    }
     assert.deepEqual(await operationsIn(file, text), [], `${file} に操作のUIかアプリの文言がある。別のコンポーネントのファイルに分ける`);
   }
   // 見つけ方そのものの確かめ: 操作のUIが混ざったファイルは、この一覧に入れられない。
@@ -274,6 +316,45 @@ test("files left out of the value rules only draw document content", async () =>
   const surface = await found("src/components/print/paged-render/PagedRenderSurface.tsx");
   for (const expected of ["onClick", "useT()", "import @/components/ui/Button"]) assert.ok(surface.includes(expected), expected);
   assert.deepEqual(await found("src/lib/operations-probe.tsx", 'export const A = () => <div role="button" tabIndex={0}><input /><span role="img" /></div>;'), ["role=button", "tabIndex", "<input>"]);
+  // 値の定義のファイルに規則を書くと落ちる (Reviewer の再現の、編集用の注意書きの規則を足す)。
+  const definitionsFile = "src/app/document-surface-values.css";
+  const definitionsText = readFileSync(path.join(DESKTOP, definitionsFile), "utf8");
+  const unwanted = async (text) => (await nonDefinitionsIn(text)).map((entry) => entry.replace(/^\d+: /, ""));
+  assert.deepEqual(await unwanted(`${definitionsText}\n.graph2d-visibility-warning { fill: #b91c1c; font-size: 17px; }\n`), [".graph2d-visibility-warning {…}", "fill", "font-size"]);
+  assert.deepEqual(await unwanted(":root { --doc-ink: #111; color: red; --gap: 13px; }\n@media print { :root { --doc-ink: #000; } }\n"), ["color", "--gap", "@media"]);
+});
+
+/** `src` 以下の JS・TS・CSS (テストを除く) のうち、`var(--doc-*)` で紙面の値を読むもの。 */
+function documentValueReaders() {
+  const source = path.join(DESKTOP, "src");
+  return readdirSync(source, { recursive: true })
+    .map((entry) => `src/${entry.split(path.sep).join("/")}`)
+    .filter((file) => /\.(?:css|[cm]?[jt]sx?)$/.test(file) && !/\.(?:test|spec)\./.test(file))
+    .filter((file) => /var\(\s*--(?:shadow-)?doc-/.test(readFileSync(path.join(DESKTOP, file), "utf8")))
+    .sort();
+}
+
+// 値の定義のファイルは検査されないので、そこへ置いた値をアプリの画面の CSS や style から読むと、検査を通らずに直書きの値を使える。
+// 紙面の値を読むのは共有の文書面の CSS だけにする。アプリの画面はトークンを使い、紙面の規則は document-surface.css に置く。
+test("only the shared document surface reads the document values (--doc-*)", () => {
+  assert.deepEqual(documentValueReaders(), ["src/app/document-surface.css"]);
+});
+
+// Reviewer の再現手順: 教材の紙面の CSS (document-surface.css) に、編集用の注意書きの直書きの色と文字の大きさを足す。
+// ファイルごと値の規則から外していたときは ESLint も design:check も通っていた。
+test("an editing warning style added to the shared document surface CSS fails through the real config and design:check", async () => {
+  const ESLint = await desktopESLint();
+  const eslint = new ESLint({ cwd: DESKTOP });
+  const file = "src/app/document-surface.css";
+  const baseText = readFileSync(path.join(DESKTOP, file), "utf8");
+  const headText = `${baseText}\n.graph2d-visibility-warning { fill: #b91c1c; font-size: 17px; }\n`;
+  const line = headText.split("\n").length - 1;
+  const byPlace = (a, b) => a.line - b.line || a.rule.localeCompare(b.rule);
+  const expected = [COLOR, FONT_SIZE].map((rule) => ({ file, line, rule })).sort(byPlace);
+  const [result] = await eslint.lintText(headText, { filePath: path.join(DESKTOP, file) });
+  const design = result.messages.filter(({ ruleId }) => ruleId?.startsWith("design-system/")).map(({ ruleId, line }) => ({ file, line, rule: ruleId }));
+  assert.deepEqual(design.sort(byPlace), expected);
+  assert.deepEqual((await addedIn([{ file, baseText, headText }])).sort(byPlace), expected);
 });
 
 // Reviewer の再現手順: 教材を描くフォルダにある操作のUI (グラフの切り取りの案内、印刷プレビューの失敗の案内) に、

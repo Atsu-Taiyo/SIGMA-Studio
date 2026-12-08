@@ -1,6 +1,9 @@
 /* Primary の明度段階は palette.css に集約している。SDK (packages/sdk/src/styles.css)
    は globals.css だけを @import するので、パレットもここから読み込む。 */
 @import "./palette.css";
+/* 文書面の値 (--doc-*) の定義。下の document-surface.css が var() で読むので先に読む。
+   packages/viewer/src/styles.css も同じ順で @import する。 */
+@import "./document-surface-values.css";
 /* 文書面 (印刷プレビュー / PDF / 埋め込みビューア) の共有スタイル。
    packages/viewer/src/styles.css も同じファイルを @import する。 */
 @import "./document-surface.css";

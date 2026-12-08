@@ -7,6 +7,7 @@ import { graphParameterAnimationOverridesAt, graphVideoAnimationParameters, grap
 import { resolveGraph2DParameters } from "@/features/rendering/core";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import type { MathRenderEnvironment } from "@/lib/math-environment";
+import { rootCustomPropertyDeclarations } from "@/lib/svg-embedded-styles";
 import { canvasVideoPixelSize, recordCanvasVideo } from "../canvas-video";
 import { Graph2DPreview } from "./Graph2DPreview";
 import { MathEnvironmentValueProvider } from "./MathEnvironment";
@@ -126,7 +127,7 @@ function whileActive<T>(operation: Promise<T>, signal?: AbortSignal): Promise<T>
 }
 
 /** SVG images cannot load stylesheet/font URLs. Embed the graph and KaTeX styles once per run. */
-async function graphVideoCss(signal?: AbortSignal): Promise<string> {
+export async function graphVideoCss(signal?: AbortSignal): Promise<string> {
   const rules: CSSRule[] = [];
   const collect = (list: CSSRuleList) => {
     for (const rule of list) {
@@ -156,5 +157,13 @@ async function graphVideoCss(signal?: AbortSignal): Promise<string> {
       return `@font-face{font-family:${rule.style.getPropertyValue("font-family")};font-style:${rule.style.getPropertyValue("font-style")};font-weight:${rule.style.getPropertyValue("font-weight")};src:url("${dataUrl}") format("woff2");}`;
     }
     return rule instanceof CSSStyleRule && /\.katex|\.graph2d-/u.test(rule.selectorText) ? rule.cssText : "";
-  }))).join("\n");
+  }))).concat(documentValuesCss()).join("\n");
+}
+
+/**
+ * グラフの線や文字の色は、紙面の値 (`document-surface-values.css` が `:root` に置く `--doc-*`) を var() で読む。
+ * 画像の SVG にはその `:root` の規則が写らないので、今の値を SVG の `:root` に書く。
+ */
+function documentValuesCss(): string {
+  return `:root{${rootCustomPropertyDeclarations((name) => /^--(?:shadow-)?doc-/u.test(name))}}`;
 }
