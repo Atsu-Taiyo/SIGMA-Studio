@@ -42,7 +42,7 @@ export interface AppBodyToolDefinition {
 }
 
 const COMMON_FIELDS = new Set(["fileId", "expectedRevision", "runId", "writeMode", "sourceReferences"]);
-const PROPOSAL_GUIDANCE = "First call get_edit_context with fileId/runId and read the current target. Pass expectedRevision and your runId. This creates or updates your pending proposal; it does not apply it. Check data.verification and data.proposal before reporting completion.";
+const PROPOSAL_GUIDANCE = "First call get_edit_context with fileId/runId and read the current target. Pass expectedRevision and your runId.";
 
 /**
  * Public body-tool adapter, inspired by WebMCP's public/implementation split.

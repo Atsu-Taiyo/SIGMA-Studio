@@ -540,9 +540,13 @@ describe("sigma-doc-mcp-server integration", () => {
     expect(propertiesOf("insert_shape").startAngleDeg?.description).toContain("度");
     expect(propertiesOf("insert_shape").startAngleDeg?.description).toContain("90°=下");
     expect(propertiesOf("insert_shape").endAngleDeg?.description).toContain("時計回り");
+    expect(propertiesOf("insert_shape").startAngleDeg?.description).toContain("上半円(上に膨らむ)はstartAngleDeg:180, endAngleDeg:360");
+    expect(propertiesOf("insert_shape").kind?.description).toContain("標準kindにない多角形(closed:true)");
+    // 円・楕円の中心の規則はxに1回だけ書き、y・rはxを指す。
     expect(propertiesOf("insert_shape").x?.description).toContain("(x+r, y+r)");
-    expect(propertiesOf("insert_shape").y?.description).toContain("(x+rx, y+ry)");
-    expect(propertiesOf("insert_shape").r?.description).toContain("バウンディングボックス左上");
+    expect(propertiesOf("insert_shape").x?.description).toContain("(x+rx, y+ry)");
+    expect(propertiesOf("insert_shape").x?.description).toContain("バウンディングボックス左上");
+    expect(propertiesOf("insert_shape").y?.description).toContain("xと同じ");
     expect(propertiesOf("insert_shape").w?.description).toContain("折り返し幅");
     expect(propertiesOf("insert_shape").h?.description).toContain("kind:textの高さは内容から導出されるので指定できません");
     // The removed props are gone from the surface entirely: an agent that never sees them cannot
