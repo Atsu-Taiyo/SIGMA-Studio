@@ -6,6 +6,7 @@ const te = createCurrentLocaleTranslator("error");
 
 import { FREEZE_ANIMATED_IMAGES_SOURCE } from "./pdf-animated-image-freeze";
 import { SNAPSHOT_PDF_FLOW_SOURCE } from "./pdf-flow-snapshot";
+import { extractTexPageRuns, type TexPageRun } from "./tex-page-runs";
 import { PdfExportProfile } from "./pdf-export-profile";
 import {
   SETTLE_DOCUMENT_FONTS_MAX_ROUNDS,
@@ -104,6 +105,35 @@ export async function renderPdfOutputSession(
   expectation: PdfOutputSessionExpectation,
   resolveImage?: (source: string) => Promise<string>,
 ): Promise<Buffer> {
+  return renderSession(target, expectation, resolveImage);
+}
+
+/**
+ * The same session for the editable TeX export: the PDF (reference.pdf), and for each page the runs of
+ * text and math with their positions and the page printed again without them (artwork.pdf).
+ */
+export async function renderTexOutputSession(
+  target: PdfOutputTarget, expectation: PdfOutputSessionExpectation, resolveImage?: (source: string) => Promise<string>,
+) {
+  const pages: TexPageRun[][] = [];
+  const artwork: PDFDocument[] = [];
+  const reference = await renderSession(target, expectation, resolveImage, async (worker, pageIndex) => {
+    pages[pageIndex] = await worker.evaluate<TexPageRun[]>(`(${extractTexPageRuns.toString()})()`);
+    artwork[pageIndex] = await loadValidatedChunkOrThrow(await printWindowToPdf(worker, expectation), expectation, 1, pageIndex);
+  });
+  return { reference, artwork: await mergeValidatedPdfChunks(artwork.map(doc => ({ doc, expectedPages: 1 })), expectation), pages };
+}
+
+/**
+ * `capturePage` runs after each page is printed, with that page alone in the worker's viewport, so a
+ * session with it prints every page on its own instead of in batched chunks.
+ */
+async function renderSession(
+  target: PdfOutputTarget,
+  expectation: PdfOutputSessionExpectation,
+  resolveImage?: (source: string) => Promise<string>,
+  capturePage?: (worker: PdfPrintPage, pageIndex: number) => Promise<void>,
+): Promise<Buffer> {
   const profile = new PdfExportProfile();
   let success = false;
   const workers: PdfPrintPage[] = [];
@@ -111,7 +141,7 @@ export async function renderPdfOutputSession(
   let finished = false;
 
   try {
-    const useBatchedChunks = expectation.pageCount > 1;
+    const useBatchedChunks = expectation.pageCount > 1 && !capturePage;
     const workerCount = getPdfWorkerCount(expectation.pageCount);
     const printDocumentUrl = resolveHiddenPdfDocumentUrl(target.url());
     const spawnAndLoadWorker = async (): Promise<PdfPrintPage> => {
@@ -189,56 +219,46 @@ export async function renderPdfOutputSession(
 
     const renderedChunks = await Promise.all(
       chunks.map(async (chunk, workerIndex) => {
-        const worker = readyWorkers[workerIndex];
-        const combinedHtml = chunk.bodies.join("");
+        let worker = readyWorkers[workerIndex];
 
-        if (!useBatchedChunks) {
-          const timings = await profile.measure(
-            "prepare-ipc",
-            () => swapWorkerContent(worker, combinedHtml),
+        if (useBatchedChunks) {
+          // Unified batched-chunk check: chunk preparation (font/image settle), printToPDF
+          // exception, page-count mismatch, or MediaBox mismatch all funnel into the same
+          // fail-closed single-page fallback below.
+          const validatedDoc = await tryPrintValidatedBatchedChunk(
+            worker,
+            chunk.bodies.join(""),
+            expectation,
+            chunk.bodies.length,
             chunk.startIndex,
+            profile,
           );
-          if (Array.isArray(timings)) profile.record(timings, chunk.startIndex);
-          const pdf = await profile.measure(
-            "print-to-pdf",
-            () => printWindowToPdf(worker, expectation),
-            chunk.startIndex,
-          );
+          if (validatedDoc) {
+            return [{ doc: validatedDoc, expectedPages: chunk.bodies.length }];
+          }
+
+          // Fail-closed fallback: print each page of this chunk individually in a usable window.
+          if (!isWorkerUsable(worker)) worker = await spawnAndLoadWorker();
+          const singleCss = `${captured.cssText}\n${buildHiddenPageCss(expectation, false)}`;
+          await initWorkerShell(worker, buildShellHtml(captured, singleCss));
+        }
+
+        // One page at a time: a one-page document, a TeX export, or the fallback above.
+        const singlePages: Array<{ doc: PDFDocument; expectedPages: number }> = [];
+        for (const [offset, body] of chunk.bodies.entries()) {
+          const pageIndex = chunk.startIndex + offset;
+          const timings = await profile.measure("prepare-ipc", () => swapWorkerContent(worker, body), pageIndex);
+          if (Array.isArray(timings)) profile.record(timings, pageIndex);
+          const pdf = await profile.measure("print-to-pdf", () => printWindowToPdf(worker, expectation), pageIndex);
           const singleDoc = await profile.measure(
             "validate-page",
-            () => loadValidatedChunkOrThrow(pdf, expectation, 1, chunk.startIndex),
-            chunk.startIndex,
+            () => loadValidatedChunkOrThrow(pdf, expectation, 1, pageIndex),
+            pageIndex,
           );
-          return [{ doc: singleDoc, expectedPages: 1 }];
+          singlePages.push({ doc: singleDoc, expectedPages: 1 });
+          if (capturePage) await capturePage(worker, pageIndex);
         }
-
-        // Unified batched-chunk check: chunk preparation (font/image settle), printToPDF
-        // exception, page-count mismatch, or MediaBox mismatch all funnel into the same
-        // fail-closed single-page fallback below.
-        const validatedDoc = await tryPrintValidatedBatchedChunk(
-          worker,
-          combinedHtml,
-          expectation,
-          chunk.bodies.length,
-          chunk.startIndex,
-          profile,
-        );
-        if (validatedDoc) {
-          return [{ doc: validatedDoc, expectedPages: chunk.bodies.length }];
-        }
-
-        // Fail-closed fallback: print each page of this chunk individually in a usable window.
-        const fallbackWorker = isWorkerUsable(worker) ? worker : await spawnAndLoadWorker();
-        const singleCss = `${captured.cssText}\n${buildHiddenPageCss(expectation, false)}`;
-        await initWorkerShell(fallbackWorker, buildShellHtml(captured, singleCss));
-        const fallbackPages: Array<{ doc: PDFDocument; expectedPages: number }> = [];
-        for (let offset = 0; offset < chunk.bodies.length; offset += 1) {
-          await swapWorkerContent(fallbackWorker, chunk.bodies[offset]);
-          const singlePdf = await printWindowToPdf(fallbackWorker, expectation);
-          const singleDoc = await loadValidatedChunkOrThrow(singlePdf, expectation, 1, chunk.startIndex + offset);
-          fallbackPages.push({ doc: singleDoc, expectedPages: 1 });
-        }
-        return fallbackPages;
+        return singlePages;
       }),
     );
 

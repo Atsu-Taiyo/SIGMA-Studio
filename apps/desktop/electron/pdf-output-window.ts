@@ -17,6 +17,8 @@ export function electronPdfOutputTarget(webContents: WebContents): PdfOutputTarg
         width,
         height,
         useContentSize: true,
+        // A TeX export hit-tests the whole page inside the viewport, even where the page is larger than the screen.
+        enableLargerThanScreen: true,
         paintWhenInitiallyHidden: true,
         backgroundColor: "#ffffff",
         webPreferences: {

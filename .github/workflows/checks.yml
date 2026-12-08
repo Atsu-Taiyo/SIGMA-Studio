@@ -16,7 +16,7 @@ jobs:
   required-ci:
     name: Required CI
     if: ${{ always() }}
-    needs: [desktop, dependency-security, electron-smoke, electron-smoke-required, public-packages, file-lock, pdf-parity, cli-pdf, windows-pocket-tex, user-journeys, sigma-ai-package]
+    needs: [desktop, dependency-security, electron-smoke, electron-smoke-required, public-packages, file-lock, pdf-parity, cli-pdf, windows-pocket-tex, user-journeys, sigma-ai-package, tex-export-lualatex]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -26,7 +26,7 @@ jobs:
         run: |
           node <<'NODE'
           const results = JSON.parse(process.env.REQUIRED_CI_RESULTS ?? "{}");
-          const required = ["desktop", "dependency-security", "electron-smoke", "electron-smoke-required", "public-packages", "file-lock", "pdf-parity", "cli-pdf", "windows-pocket-tex", "user-journeys", "sigma-ai-package"];
+          const required = ["desktop", "dependency-security", "electron-smoke", "electron-smoke-required", "public-packages", "file-lock", "pdf-parity", "cli-pdf", "windows-pocket-tex", "user-journeys", "sigma-ai-package", "tex-export-lualatex"];
           const incomplete = required.filter((name) => results[name]?.result !== "success");
           if (incomplete.length > 0) {
             for (const name of incomplete) {
@@ -158,7 +158,7 @@ jobs:
           retention-days: 7
 
   # A bot's Linux VM has the CLI and a headless Chromium, no Mac and no desktop app. The CLI prints with
-  # the app's own renderer, so its pages are compared with the app's baseline pages.
+  # the app's own renderer, so its pages are held to the app's editor screen with #594's comparison.
   cli-pdf:
     name: Sigma CLI PDF (${{ matrix.os }})
     strategy:
@@ -483,12 +483,76 @@ jobs:
               tests/electron/running-region-resize.spec.ts tests/electron/new-document-page-setup.spec.ts \
               tests/electron/running-region-insertion-layout.spec.ts \
               tests/electron/usage-guide.spec.ts tests/electron/tiff-image-import.spec.ts \
-              tests/electron/ui-locale-restart.spec.ts
+              tests/electron/ui-locale-restart.spec.ts \
+              tests/electron/tex-export.spec.ts
           '
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: electron-smoke-failure-${{ matrix.shard }}
+          path: apps/desktop/test-results/
+          retention-days: 7
+
+  # The TeX export's own checks run in the smoke above; the ones that compile the exported project
+  # are skipped there (no TeX). This job installs LuaLaTeX and sets the compiler, so a missing or
+  # failing compiler fails here instead of being skipped.
+  tex-export-lualatex:
+    name: Editable TeX compiled with LuaLaTeX
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+          cache: pnpm
+      - run: node scripts/check-desktop-runtime-lock.mjs
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @sigma-studio/desktop exec playwright install --with-deps chromium
+      - name: Install LuaLaTeX with the packages the exported README names for Debian and Ubuntu
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends texlive-luatex texlive-latex-recommended gnome-keyring
+          lualatex --version
+      - name: Compile every formula sample the export writes as TeX in one LuaLaTeX run
+        env:
+          SIGMA_STUDIO_TEST_LUALATEX: lualatex
+        run: pnpm --filter @sigma-studio/desktop exec vitest run electron/tex-project-lualatex.test.ts
+      - name: Build the static desktop renderer and actual main/preload
+        run: pnpm --filter @sigma-studio/desktop run electron:prepare
+      - name: Allow the installed Electron binary to create its Linux sandbox
+        run: |
+          electron_path_file="$RUNNER_TEMP/sigma-electron-path"
+          node -e 'require("node:fs").writeFileSync(process.argv[1], require("electron"))' "$electron_path_file"
+          electron_binary="$(cat "$electron_path_file")"
+          test -x "$electron_binary"
+          profile="$RUNNER_TEMP/sigma-electron.apparmor"
+          cat > "$profile" <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile sigma-electron-ci "$electron_binary" flags=(unconfined) {
+            userns,
+          }
+          EOF
+          sudo apparmor_parser --replace "$profile"
+      - name: Export materials as TeX, compile them with LuaLaTeX as exported, re-typeset and edited
+        env:
+          SIGMA_STUDIO_TEST_LUALATEX: lualatex
+        run: |
+          xvfb-run --auto-servernum dbus-run-session -- bash -euo pipefail -c '
+            printf "%s" "sigma-ci-fixture" | gnome-keyring-daemon --daemonize --components=secrets --unlock >/dev/null
+            export XDG_CURRENT_DESKTOP=GNOME
+            pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/tex-export.spec.ts --grep LuaLaTeX
+          '
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: tex-export-lualatex
           path: apps/desktop/test-results/
           retention-days: 7
 

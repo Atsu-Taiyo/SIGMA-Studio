@@ -34,6 +34,7 @@
     "electron:dist:store": "node scripts/validate-windows-store-env.mjs && pnpm run electron:prepare && cross-env SIGMA_STUDIO_WINDOWS_STORE=true electron-builder --config electron-builder.config.cjs --win appx --x64 --publish never"
   },
   "dependencies": {
+    "@csstools/color-helpers": "^5.1.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@napi-rs/canvas": "^1.2.1",
     "electron-updater": "^6.8.11",
@@ -41,6 +42,7 @@
     "fs-native-extensions": "1.6.0",
     "i18next": "^27.2.10",
     "jsdom": "^31.0.1",
+    "jszip": "^3.10.1",
     "katex": "^0.19.1",
     "lib0": "0.2.120",
     "lowlight": "^3.3.0",
@@ -83,9 +85,9 @@
     "eslint": "^10.16.0",
     "eslint-config-next": "^16.4.6",
     "happy-dom": "^21.0.4",
-    "jszip": "^3.10.1",
     "lucide-react": "^1.85.0",
     "next": "^16.4.6",
+    "opentype.js": "^2.0.0",
     "pptx-svg": "^0.6.10",
     "pptx-viewer-core": "^5.0.1",
     "qrcode": "^1.5.4",
@@ -95,6 +97,7 @@
     "typescript": "^7.0.2",
     "utif": "^3.1.0",
     "vitest": "^5.1.2",
+    "wawoff2": "2.0.1",
     "zustand": "^5.1.0"
   }
 }

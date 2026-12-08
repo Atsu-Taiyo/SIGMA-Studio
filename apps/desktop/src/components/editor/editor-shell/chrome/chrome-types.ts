@@ -340,7 +340,7 @@ export interface EditorChromeAppMenu {
   /** 拡張機能の項目を実行する (ファイル選択から取り込みまで)。 */
   runExtensionItem?: (extensionId: string, itemId: string) => void;
   extensionsMenuButtonRef: RefObject<HTMLButtonElement | null>;
-  openPrintPreview: () => void;
+  openPrintPreview: (format?: "pdf" | "tex") => void;
   /** 貼り付けたテキストから教材を取り込む面を開く。 */
   openTextImportDialog: () => void;
   otherImportInputRef: RefObject<HTMLInputElement | null>;
