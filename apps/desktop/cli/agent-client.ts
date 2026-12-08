@@ -139,10 +139,8 @@ export class AgentClient {
       redirect: "error",
       signal: AbortSignal.timeout(30_000),
     }).catch(() => { throw new AgentCliError("SERVER_UNAVAILABLE", "共同編集サーバーに接続できません。"); });
-    if (!response.ok) {
-      const error = await responseError(response);
-      throw new CollaborationHttpError(error.message, error.status, error.retryAfterMs);
-    }
+    // The route lets a refusal of the approval be told apart from one of an earlier sync.
+    if (!response.ok) throw await responseError(response, url.pathname);
     return response;
   }
 
@@ -155,7 +153,14 @@ export class AgentClient {
 
   async whoami(): Promise<AgentIdentity> {
     const expected = configuredServerRevision();
-    const result = IdentitySchema.safeParse(await this.json<unknown>("/agent/whoami", 64 * 1024));
+    const response = await this.json<unknown>("/agent/whoami", 64 * 1024).catch((error: unknown) => {
+      // A server deployed before agent tokens (Internal #40) has no such route and answers 404.
+      if (error instanceof CollaborationHttpError && error.status === 404) {
+        throw new AgentCliError("AGENT_TOKENS_UNSUPPORTED", "接続先の共同編集サーバーはエージェント用トークンにまだ対応していません。サーバーが更新されるまで、この CLI は使えません。");
+      }
+      throw error;
+    });
+    const result = IdentitySchema.safeParse(response);
     if (!result.success) throw new AgentCliError("INVALID_AGENT_RESPONSE", "共同編集サーバーの認証応答が不正です。");
     if (result.data.serverRevision !== expected) {
       throw new AgentCliError("SERVER_REVISION_MISMATCH", `この CLI が使うサーバー revision は ${expected} です。接続先は ${result.data.serverRevision} です。互換のある CLI を使ってください。`);

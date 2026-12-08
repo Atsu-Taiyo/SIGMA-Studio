@@ -42,6 +42,7 @@ export const REFUSAL_REASON_CODES: ReadonlySet<string> = new Set([
  *   (`<AUTH|BILLING>_PROVIDER_<REDIRECT|UNAVAILABLE|PAYLOAD_LIMIT|INVALID_RESPONSE>`; a refused database call is
  *   `ACCESS_DENIED`) and its integrations' answers (Internal `auth.ts`, `juken.ts`);
  * - the codes of the web app's own server (`apps/web/worker.mjs`), which the web viewer reads the same way;
+ * - the agent token codes (Internal #40), which the Sigma CLI reads (`AGENT_APPROVAL_LIMIT` times its retries);
  * - ones this app reads that older servers sent (`PARTICIPANT_LIMIT`, the invitation codes);
  * - the one this app raises as a refusal itself (`ASSET_RECOVERY_REQUIRED`).
  * `refusal-reason.test.ts` checks that every code this app compares a refusal with is here or raised by the app,
@@ -54,6 +55,7 @@ export const REFUSAL_ERROR_CODES: ReadonlySet<string> = new Set([
     ["REDIRECT", "UNAVAILABLE", "PAYLOAD_LIMIT", "INVALID_RESPONSE"].map((failure) => `${provider}_${failure}`)),
   "INTEGRATION_UNAVAILABLE", "SOLUTION_NOT_FOUND", "UPSTREAM_RATE_LIMITED", "UPSTREAM_UNAVAILABLE",
   "ACCOUNT_CHANGED", "AUTH_CALLBACK_INVALID", "WEB_NOT_CONFIGURED",
+  "AGENT_APPROVAL_LIMIT", "AGENT_TOKEN_FORBIDDEN", "AGENT_TOKEN_INVALID", "AGENT_TOKEN_LIMIT", "AGENT_TOKEN_UNAVAILABLE",
   "PARTICIPANT_LIMIT", "INVITE_UNAVAILABLE", "INVITE_CONSUMED",
   "ASSET_RECOVERY_REQUIRED",
 ]);

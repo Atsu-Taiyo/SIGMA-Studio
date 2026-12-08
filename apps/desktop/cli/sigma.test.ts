@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
@@ -57,6 +57,8 @@ let status: typeof auth;
 let refusedOnce: boolean;
 let loseReceipt: boolean;
 let approvalLimit: { retryAfter?: string } | undefined;
+let approvalRefusal: { error: string; reason?: string } | undefined;
+let beforeAgentTokens: boolean;
 let acceptedToken: string;
 let receivedAuthorizations: (string | undefined)[];
 let applySeq: number;
@@ -71,6 +73,8 @@ async function readBody(request: IncomingMessage): Promise<Buffer> {
 
 async function handle(request: IncomingMessage, response: ServerResponse) {
   receivedAuthorizations.push(request.headers.authorization);
+  // A server deployed before agent tokens (Internal #40) routes /agent/whoami nowhere.
+  if (beforeAgentTokens && request.url === "/agent/whoami") return json(response, { error: "NOT_FOUND" }, 404);
   if (request.headers.authorization !== `Bearer ${acceptedToken}`) {
     return json(response, { error: "AGENT_TOKEN_INVALID" }, 401);
   }
@@ -103,6 +107,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     if (approvalLimit.retryAfter) response.setHeader("Retry-After", approvalLimit.retryAfter);
     return json(response, { error: "AGENT_APPROVAL_LIMIT" }, 429);
   }
+  if (approvalRefusal) return json(response, approvalRefusal, 400);
   if (refusedOnce) {
     refusedOnce = false;
     const before = document.project();
@@ -134,6 +139,8 @@ beforeEach(async () => {
   refusedOnce = false;
   loseReceipt = false;
   approvalLimit = undefined;
+  approvalRefusal = undefined;
+  beforeAgentTokens = false;
   acceptedToken = token;
   receivedAuthorizations = [];
   applySeq = 0;
@@ -291,6 +298,21 @@ it("rejects an incompatible revision and remote 401 without exposing credentials
   vi.stubEnv("SIGMA_AGENT_TOKEN", "unknown.muse-surrogate");
   await expect(sigma("status")).rejects.toMatchObject({ status: 401, message: "AGENT_TOKEN_INVALID" });
   expect(receivedAuthorizations.at(-1)).toBe("Bearer unknown.muse-surrogate");
+});
+
+it("says when the server does not support agent tokens yet, before saving anything", async () => {
+  beforeAgentTokens = true;
+  await expect(sigma("status")).rejects.toMatchObject({ code: "AGENT_TOKENS_UNSUPPORTED" });
+  await expect(sigma("list")).rejects.toMatchObject({ code: "AGENT_TOKENS_UNSUPPORTED" });
+  expect(await readdir(directory)).toEqual([]);
+});
+
+it("reports the server's refusal of an approval with its reason", async () => {
+  approvalRefusal = { error: "INVALID_REQUEST", reason: "DUPLICATE_ID" };
+  const result = await sigma("call", "insert_content", "--input", edit(await readRevision()));
+  expect(result).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    message: expect.stringMatching(/INVALID_REQUEST.*DUPLICATE_ID/u),
+  } } });
 });
 
 it("preserves a saved secret's permissions and prefers SIGMA_AGENT_TOKEN", async () => {

@@ -34,7 +34,6 @@ const DESKTOP_EDIT_TOOLS = new Set([
 
 const IntentSchema = z.object({ proposalId: z.string().min(1), epoch: z.number().int().positive() });
 type Intent = z.infer<typeof IntentSchema>;
-const APPROVAL_LIMIT_CODE = "AGENT_APPROVAL_LIMIT";
 const UTC_MINUTE_MS = 60_000;
 const MAX_DATE_MS = 8.64e15;
 
@@ -154,7 +153,7 @@ export function sharedTools(
           try {
             return await sessions.approve(...params);
           } catch (error) {
-            if (error instanceof CollaborationHttpError && error.status === 429 && error.message === APPROVAL_LIMIT_CODE) {
+            if (error instanceof CollaborationHttpError && error.status === 429 && error.message === "AGENT_APPROVAL_LIMIT") {
               const now = Date.now();
               const nextMinute = (Math.floor(now / UTC_MINUTE_MS) + 1) * UTC_MINUTE_MS;
               retryAt = Math.min(MAX_DATE_MS, Math.max(nextMinute, now + error.retryAfterMs));
@@ -198,7 +197,7 @@ export function sharedTools(
 function approvalLimitFailure(retryAt: number): CallToolResult {
   const timestamp = new Date(retryAt).toISOString();
   return toolFailure({
-    code: APPROVAL_LIMIT_CODE,
+    code: "AGENT_APPROVAL_LIMIT",
     message: `この教材へのエージェント編集が上限に達しました。再試行できる時刻は ${timestamp} です。`,
     retryable: true,
     nextAction: "error.details.retryAt まで待ってから、必要な場合に同じ引数で再試行してください。",
