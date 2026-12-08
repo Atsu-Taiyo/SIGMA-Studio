@@ -142,6 +142,7 @@ describe("a refusal's code as this app shows and logs it", () => {
       ...sources(path.join(src, "features/collaboration")),
       ...sources(path.join(src, "components/workspace")),
       ...sources(path.join(src, "../electron/collaboration")),
+      ...sources(path.join(src, "../cli")),
     ];
     const compared = [
       /(?:===|!==)\s*"([^"\n]*)"/g, // message === "CODE"

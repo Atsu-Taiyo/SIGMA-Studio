@@ -34,10 +34,11 @@ export async function captureSharedProposal(
   userData: string,
   proposal: LocalMcpEditProposal,
   baseDocument?: SigmaDocument,
+  isShared = hasSharedBinding,
 ): Promise<void> {
   if (
     proposal.status !== "pending" ||
-    !(await hasSharedBinding(userData, proposal.fileId))
+    !(await isShared(userData, proposal.fileId))
   )
     return;
   const file = approvalFile(userData, proposal.proposalId);
