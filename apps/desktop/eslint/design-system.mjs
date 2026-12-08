@@ -256,12 +256,6 @@ const FONT_PREFIX_KEYWORDS = requireGrammar(
   "small-caps",
   "font の前置きのキーワード",
 );
-/** font の一括指定の代わりに書けるシステムフォント (`caption` など)。大きさを持たない。 */
-const FONT_SYSTEM_KEYWORDS = requireGrammar(
-  union(grammarKeywords("types", "system-family-name"), grammarKeywords("types", "-non-standard-font")),
-  "caption",
-  "システムフォント",
-);
 /** font-size のキーワード (`medium`・`larger`・`math` など)。 */
 const FONT_SIZE_KEYWORDS = requireGrammar(grammarKeywords("properties", "font-size"), "xx-small", "font-size のキーワード");
 
