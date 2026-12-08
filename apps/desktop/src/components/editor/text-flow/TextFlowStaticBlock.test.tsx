@@ -1,3 +1,4 @@
+import { resolveDocumentSurfaceValues } from "../../../../tests/helpers/document-surface-values";
 import { readStylesheet as readFileSync } from "../../../../tests/helpers/read-stylesheet";
 
 import { renderToStaticMarkup } from "react-dom/server";
@@ -22,7 +23,7 @@ function orderedList(markerStyle?: ListNode["markerStyle"]): ListNode {
   };
 }
 function documentSurfaceCss(): string {
-  return readFileSync(new URL("../../../app/document-surface.css", import.meta.url), "utf8");
+  return resolveDocumentSurfaceValues(readFileSync(new URL("../../../app/document-surface.css", import.meta.url), "utf8"));
 }
 
 /** 編集面だけのスタイル (ビューアや印刷が読まない側)。 */

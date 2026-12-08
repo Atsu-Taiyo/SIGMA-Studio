@@ -1,0 +1,147 @@
+/* 教材の紙面の値 (色・余白・角丸・文字の大きさ・影) の定義。document-surface.css が var() で読む。
+   globals.css と packages/viewer/src/styles.css が、document-surface.css より先に @import する。
+   デザインの検査 (値の規則) から外すのはこのファイルだけで、:root にカスタムプロパティを書くことしかしない。
+   セレクタの付いたルールや、カスタムプロパティ以外の宣言を書くと scripts/design-baseline.test.mjs が落ちる。
+   アプリの画面 (エディタの操作・注意書き・ダイアログなど) の値はここに置かず、controls.css / palette.css のトークンを使う。
+   埋め込みビューアでは :root が .sigma-viewer に置き換わる (packages/viewer/scripts/build.mjs)。
+   ここの値は、要素ごとの値を読まない固定の値だけにする (:root で var() を解くので、要素ごとに変わる変数は読めない)。 */
+
+:root {
+  /* 紙面の地と文字 */
+  --doc-paper: #ffffff;
+  --doc-ink: #111111;
+  --doc-font-size: 12pt;
+  --shadow-doc-page-edge: inset 0 0 0 1px var(--border);
+  --doc-running-region-gap: 8px;
+  --doc-reference: #2563eb;
+
+  /* 見出し */
+  --doc-section-margin: 18px 0 14px;
+  --doc-heading-1-margin: 18px 0 14px;
+  --doc-heading-2-margin: 16px 0 8px;
+  --doc-heading-margin: 12px 0 6px;
+  --doc-heading-number-gap: 0.5em;
+
+  /* 共通テストの選択肢の丸囲み */
+  --shadow-doc-kyoutsuu-choice-ring: inset 0 0 0 0.105em currentColor;
+  --doc-kyoutsuu-choice-radius: 50%;
+  --doc-kyoutsuu-choice-text-size: calc(1.067em - 1.5pt);
+
+  /* 囲み文字の色 */
+  --doc-boxed-tone-gray-fill: #f3f4f6;
+  --doc-boxed-tone-gray-border: #9ca3af;
+  --doc-boxed-tone-blue-fill: #eff6ff;
+  --doc-boxed-tone-blue-border: #93c5fd;
+  --doc-boxed-tone-green-fill: #ecfdf5;
+  --doc-boxed-tone-green-border: #6ee7b7;
+  --doc-boxed-tone-red-fill: #fef2f2;
+  --doc-boxed-tone-red-border: #fca5a5;
+  --doc-boxed-tone-yellow-fill: #fffbeb;
+  --doc-boxed-tone-yellow-border: #fcd34d;
+
+  /* 囲み枠 (要素ごとの --sigma-doc-box-* が無いときの既定) */
+  --doc-box-margin: 10px 0;
+  --doc-box-padding-y: 12px;
+  --doc-box-padding-x: 14px;
+  --doc-box-notebook-binding: #b9b3a1;
+  --doc-box-notebook-frame-border: rgb(156 163 175 / 0.85);
+  --doc-box-title-margin: 0 0 6px;
+  --doc-box-title-ends-gap: 0.5em;
+  --doc-box-title-band-background: #e2e8f0;
+  --doc-box-title-tab-padding-top: 14px;
+  --doc-box-title-tab-inset: 16px;
+  --doc-box-title-tab-padding-x: 12px;
+  --doc-box-title-tab-radius: 4px;
+  --doc-box-title-tab-background: #1f3864;
+  --doc-box-title-tab-text: #ffffff;
+  --doc-box-title-plate-padding-top: 16px;
+  --doc-box-title-plate-lift: 0.7em;
+  --doc-box-title-plate-gap: 8px;
+  --doc-box-title-plate-padding-x: 10px;
+  --doc-box-corner: #000000;
+  --doc-box-corner-guide: #b8b8b8;
+  --doc-box-corner-title-gap: 12px;
+
+  /* 問題と問題番号 */
+  --doc-problem-area-gap: 14px;
+  --doc-problem-frame-padding: 2.5mm 3mm;
+  --doc-problem-frame-radius: 0.6mm;
+  --doc-problem-frame-double-padding: 3mm 3.4mm;
+  --doc-problem-frame-bracket-padding: 3.2mm 4.2mm;
+  --doc-problem-frame-bracket-guide: #b4b8bf;
+  --doc-problem-number-gap: 8px;
+  --doc-problem-number-width: 1.9em;
+  --doc-problem-number-radius: 2px;
+
+  /* 図・画像・グラフ */
+  --doc-figure-margin: 12px auto;
+  --doc-figure-caption-gap: 5px;
+  --doc-figure-caption: #555555;
+  --doc-image-missing-border: #bbbbbb;
+  --doc-image-missing-text: #777777;
+  --doc-graph-grid: #e9edf3;
+  --doc-graph-axis: #30343b;
+  --doc-graph-tick: #50555f;
+  --doc-graph-label: #4b5563;
+  --doc-graph-label-size: 9pt;
+  --doc-graph-error-fill: #fff7f7;
+  --doc-graph-error-stroke: #f0c4c4;
+  --doc-graph-shape-radius: 4px;
+
+  /* 数式・下線 */
+  --doc-inline-math-radius: 5px;
+  --doc-display-math-margin: 6px 0;
+  --doc-underline-math-padding-bottom: 0.1em;
+  --doc-underline-wavy-padding-bottom: 4px;
+
+  /* 本文の流れ・入りきらない段落 */
+  --doc-text-flow-shell-margin: -6px -10px 4px;
+  --doc-text-flow-shell-padding: 6px 12px;
+  --doc-capped-padding: 8px 10px;
+  --doc-capped-border: #d0d0d0;
+  --doc-capped-background: #f5f5f5;
+  --doc-capped-text: #555555;
+  --doc-capped-font-size: 0.92em;
+
+  /* 引用・区切り線・リスト */
+  --doc-quote-margin: 6px 0;
+  --doc-quote-padding: 2px 0 2px 14px;
+  --doc-quote-rule: rgba(17, 17, 17, 0.28);
+  --doc-quote-text: rgba(17, 17, 17, 0.78);
+  --doc-overlay-quote-padding: 0 0 0 0.6em;
+  --doc-overlay-list-indent: 1.6em;
+  --doc-divider: rgba(17, 17, 17, 0.24);
+  --doc-divider-margin: 10px 0;
+
+  /* コード (明るい地) */
+  --doc-code-margin: 10px 0;
+  --doc-code-padding: 12px 14px;
+  --doc-overlay-code-padding: 0.3em 0.5em;
+  --doc-code-border: rgba(17, 17, 17, 0.09);
+  --doc-code-radius: 6px;
+  --doc-code-background: #f7f8fa;
+  --doc-code-text: #24292f;
+  --doc-code-font-size: 0.92em;
+  --doc-code-language: rgba(17, 17, 17, 0.34);
+  --doc-code-language-size: 9.5px;
+  --doc-code-comment: #6a737d;
+  --doc-code-keyword: #b31d28;
+  --doc-code-string: #0a7c42;
+  --doc-code-number: #005cc5;
+  --doc-code-title: #6f42c1;
+  --doc-code-variable: #24292f;
+  --doc-code-built-in: #8a4b00;
+
+  /* コード (暗い地) */
+  --doc-code-dark-border: rgba(255, 255, 255, 0.16);
+  --doc-code-dark-background: #171717;
+  --doc-code-dark-text: #f5f5f5;
+  --doc-code-dark-language: rgba(255, 255, 255, 0.58);
+  --doc-code-dark-comment: #a3a3a3;
+  --doc-code-dark-keyword: #ff7b72;
+  --doc-code-dark-string: #7ee787;
+  --doc-code-dark-number: #79c0ff;
+  --doc-code-dark-title: #d2a8ff;
+  --doc-code-dark-variable: #f5f5f5;
+  --doc-code-dark-built-in: #ffa657;
+}
