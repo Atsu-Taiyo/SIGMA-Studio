@@ -142,6 +142,11 @@ export default eslintConfig;
  * 新しく増えた違反だけが落ちる。手順は DESIGN.md > Checks。
  */
 function designSystemConfigs() {
+  // UI のコードが置かれうる src 以下の JS・TS。値の規則も部品の規則も、拡張子によらずそろえて掛ける
+  // (.ts・.js の CSS.registerProperty も、.jsx の style={{…}} も同じ決まりで見る)。
+  const uiSourceFiles = ["src/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"];
+  // テストは、期待値や入力として直書きの値や素の要素を書く (色の変換の期待値、素のボタンを描いて確かめるなど) ので掛けない。
+  const testFiles = ["**/*.test.*", "**/*.spec.*"];
   return [
     {
       files: ["src/**/*.css"],
@@ -160,16 +165,17 @@ function designSystemConfigs() {
       rules: { "design-system/color-token": ["error", { allowRootTokens: true }] },
     },
     {
-      // JSX の style={{…}} も CSS と同じ値の決まりで見る。教材を紙面に描くコードは教材の中身なので対象にしない。
-      files: ["src/**/*.tsx"],
-      ignores: ["**/*.test.tsx", "src/features/rendering/**", "src/components/print/paged-render/**"],
+      // JSX の style={{…}} と CSS.registerProperty の初期値も、CSS と同じ値の決まりで見る。
+      // 教材を紙面に描くコードは教材の中身なので対象にしない。
+      files: uiSourceFiles,
+      ignores: [...testFiles, "src/features/rendering/**", "src/components/print/paged-render/**"],
       plugins: { "design-system": designSystem },
       rules: errorRules(valueRules),
     },
     {
       // 共通部品で組むUI。components/ui/ は共通部品そのものなので対象にしない。
-      files: ["src/**/*.tsx"],
-      ignores: ["**/*.test.tsx", "src/components/ui/**"],
+      files: uiSourceFiles,
+      ignores: [...testFiles, "src/components/ui/**"],
       plugins: { "design-system": designSystem },
       rules: errorRules(Object.fromEntries(Object.entries(componentRules).filter(([name]) => name !== "no-os-picker"))),
     },
