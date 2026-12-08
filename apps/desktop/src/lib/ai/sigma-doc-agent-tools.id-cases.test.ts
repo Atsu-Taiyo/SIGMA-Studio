@@ -1,0 +1,714 @@
+import { describe, expect, it } from "vitest";
+
+import { separateInsertedIds } from "@/features/collaboration/model/inserted-ids";
+import { collectIds } from "@/features/collaboration/model/shared-document";
+import type { ObjectValue } from "@/features/collaboration/model/value";
+import { blockToReferenceText } from "@/lib/ai/ai-edit-reference";
+import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool, type SigmaDocAgentDraftToolName } from "@/lib/ai/sigma-doc-agent-tools";
+import { findBlock } from "@/lib/document-tree";
+import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import type { SigmaCommentAnchor, SigmaDocument } from "@/types/sigma-doc";
+
+/**
+ * Where the ids of what the AI writes go (MISS R29), as one table: every repro of the reviews of #591
+ * and every case of the tables before it, each with its input, the id each place must hold, and where
+ * what comments and figures point at lands. The table grows with each review; a row whose expectation
+ * a review changed says why (`why`).
+ *
+ * The file uses only the tools' entry points, so the same rows run against an earlier implementation.
+ */
+
+/** An id the document did not hold before the call. */
+const NEW = "(new)";
+/** What an anchor points at is no longer in the document: the comment or figure points at nothing. */
+const GONE = "(gone)";
+
+interface IdCase {
+  /** `R1`–`R5`: the review of #591 that found it; `T52`, `T20`, `T24`, `T14`: the table it came from. */
+  key: string;
+  name: string;
+  document: SigmaDocument;
+  selectedId: string;
+  calls: { tool: SigmaDocAgentDraftToolName; args: Record<string, unknown> }[];
+  /**
+   * The id each place must hold, or `NEW`. A place is a path from a block's id (`box/blocks/1`), with
+   * `$n` for a block's n-th formula, `@shape/<id>` for a shape and `@created/<n>` for the shape call n made.
+   */
+  ids: [place: string, id: string][];
+  /** The ids that must leave the document. Every other id it held must stay. */
+  gone?: string[];
+  /** A reference in the result, and the place whose id it must name. */
+  refs?: [reference: string, place: string][];
+  /** Where what a comment or a figure points at lands, or `GONE`. Anchors themselves never change. */
+  anchors?: [owner: string, place: string][];
+  /** A figure the call inserts holds ids every AI figure starts alike; the shared document separates them. */
+  figures?: boolean;
+  /** Why the expectation is what it is, when a review changed it. */
+  why?: string;
+}
+
+const at = "2026-12-01T00:00:00.000Z";
+const text = (value: string) => ({ type: "text" as const, text: value });
+const math = (id: string, tex: string) => ({ type: "mathInline" as const, id, tex, display: "inline" as const });
+const paragraph = (id: string, children: unknown[]) => ({ type: "paragraph", id, children });
+const line = (id: string, value: string) => paragraph(id, [text(value)]);
+const heading = (id: string, value: string) => ({ type: "heading", id, level: 3, children: [text(value)] });
+const listItem = (id: string, value: string) => ({ type: "listItem", id, children: [text(value)] });
+const list = (id: string, items: unknown[]) => ({ type: "list", id, listType: "bullet", items });
+const box = (id: string, title: string, blocks: unknown[]) => ({ type: "boxBlock", id, styleId: "fancybox", title: [text(title)], blocks });
+const columns = (id: string, children: unknown[], columnStartIds: string[]) => ({ type: "layoutSection", id, layout: { columnCount: 2, columnStartIds }, children });
+const problem = (id: string, areas: Partial<Record<"lead" | "prompt" | "hints" | "solution", unknown[]>>) => ({
+  type: "problem", id, tags: [], lead: [], prompt: [], hints: [], solution: [], ...areas,
+});
+const thread = (id: string, anchor: SigmaCommentAnchor) => ({ id, anchor, createdAt: at, messages: [{ id: `${id}_message`, body: [text("確認")], createdAt: at }] });
+const onBlock = (blockId: string) => thread(`on_${blockId}`, { type: "block", blockId });
+const onFormula = (blockId: string, mathInlineId: string, tex: string) => thread(`on_${mathInlineId}`, { type: "inlineMath", blockId, mathInlineId, tex });
+const figureOn = (id: string, blockId: string) => ({
+  id, type: "text", x: 0, y: 0, rotation: 0, anchor: { type: "block", blockId, dy: 0 },
+  props: { w: 80, h: 20, color: "#111111", size: "m", blocks: [line(`${id}_p`, "注")] },
+});
+const clone = <T>(value: T): T => structuredClone(value);
+
+/** Every row's ground: a formula in the body, in the header, in a later page's footer and in a text shape. */
+const documentOf = (content: unknown[] = [], comments: unknown[] = [], shapes: unknown[] = []): SigmaDocument => parseSigmaDocument({
+  version: "2.0",
+  docId: "doc_id_cases",
+  metadata: { title: "ID cases" },
+  content: [
+    paragraph("p_source", [text("元の式 "), math("m_body", "a^2")]),
+    paragraph("p_target", [text("前の文 "), math("m_own", "b"), text(" 後の文")]),
+    ...content,
+  ],
+  outputProfiles: {
+    student: { showSolutions: false, showHints: false },
+    teacher: { showSolutions: true, showHints: true },
+    answerBook: { onlySolutions: true, includeAnswers: true },
+  },
+  comments,
+  pageLayout: {
+    header: { enabled: true, blocks: [paragraph("header_p", [math("m_header", "h")])] },
+    footer: { enabled: true, pageContents: [{ page: 2, blocks: [paragraph("footer_p", [math("m_footer", "f")])] }] },
+    overlay: {
+      overlaySnapshot: {
+        version: 1,
+        assets: {},
+        shapes: [
+          {
+            id: "text_shape", type: "text", x: 0, y: 0, rotation: 0,
+            props: { w: 80, h: 20, color: "#111111", size: "m", blocks: [paragraph("shape_p", [math("m_shape", "s")])] },
+          },
+          ...shapes,
+        ],
+      },
+    },
+  },
+});
+
+const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
+const idOf = (value: unknown) => (isRecord(value) && typeof value.id === "string" ? value.id : undefined);
+const idsIn = (value: unknown): string[] => {
+  if (Array.isArray(value)) return value.flatMap(idsIn);
+  if (!isRecord(value)) return [];
+  return [...(typeof value.id === "string" ? [value.id] : []), ...Object.values(value).flatMap(idsIn)];
+};
+/** What the shared document refuses (`DUPLICATE_ID`): an id held by two values anywhere in the document. */
+const repeatedIds = (value: unknown) => idsIn(value).filter((id, index, ids) => ids.indexOf(id) !== index);
+/** The id of each item in `value` and its descendants, by place under `path`. */
+const placesIn = (value: unknown, path: string): [string, string][] => {
+  if (Array.isArray(value)) return value.flatMap((child, index) => placesIn(child, `${path}/${index}`));
+  if (!isRecord(value)) return [];
+  return [
+    ...(typeof value.id === "string" ? [[path, value.id] as [string, string]] : []),
+    ...Object.entries(value).flatMap(([key, child]) => placesIn(child, `${path}/${key}`)),
+  ];
+};
+const fresh = (places: [string, string][]): [string, string][] => places.map(([place]) => [place, NEW]);
+const shapesOf = (document: SigmaDocument) => (document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []) as unknown as Record<string, unknown>[];
+
+function valueAt(document: SigmaDocument, place: string, created: string[]): unknown {
+  const [root, ...keys] = place.split("/");
+  const shapeId = root === "@shape" ? keys.shift() : root === "@created" ? created[Number(keys.shift())] : undefined;
+  let node: unknown = shapeId !== undefined ? shapesOf(document).find((shape) => shape.id === shapeId) : findBlock(document, root!);
+  for (const key of keys) {
+    if (key.startsWith("$")) {
+      const children = isRecord(node) && Array.isArray(node.children) ? node.children : [];
+      node = children.filter((child) => isRecord(child) && child.type === "mathInline")[Number(key.slice(1))];
+    } else {
+      node = isRecord(node) || Array.isArray(node) ? (node as Record<string, unknown>)[key] : undefined;
+    }
+  }
+  return node;
+}
+
+/** Every comment's and figure's anchor, by the comment's or the shape's id. */
+function anchorsOf(document: SigmaDocument): Map<string, unknown> {
+  const anchors = new Map<string, unknown>();
+  for (const comment of document.comments ?? []) anchors.set(comment.id, comment.anchor);
+  for (const shape of shapesOf(document)) if (shape.anchor) anchors.set(String(shape.id), shape.anchor);
+  return anchors;
+}
+
+/** The id an anchor points at. */
+function anchorTarget(anchor: unknown): string | undefined {
+  if (!isRecord(anchor)) return undefined;
+  const start = isRecord(anchor.start) ? anchor.start : {};
+  const shapeIds = Array.isArray(anchor.shapeIds) ? anchor.shapeIds : [];
+  return [anchor.mathInlineId, anchor.blockId, start.blockId, shapeIds[0], anchor.shapeId].find((id): id is string => typeof id === "string");
+}
+
+function layoutSectionsIn(value: unknown): { id: string; layout: { columnStartIds: string[] }; children: { id: string }[] }[] {
+  if (Array.isArray(value)) return value.flatMap(layoutSectionsIn);
+  if (!isRecord(value)) return [];
+  const own = value.type === "layoutSection" ? [value as never] : [];
+  return [...own, ...Object.values(value).flatMap(layoutSectionsIn)];
+}
+
+function expectCase(row: IdCase) {
+  const session = createSigmaDocAgentSession({ document: clone(row.document), selectedId: row.selectedId });
+  const idsBefore = new Set(idsIn(row.document));
+  const anchorsBefore = anchorsOf(row.document);
+
+  const results = row.calls.map(({ tool, args }) => executeSigmaDocAgentDraftTool(session, tool, clone(args)));
+
+  results.forEach((result, index) => expect(result.ok, `call ${index}: ${result.message}`).toBe(true));
+  const after = session.draftDocument;
+  const created = results.map((result) => result.changedIds.find((id) => shapesOf(after).some((shape) => shape.id === id)) ?? "");
+  const idsAfter = new Set(idsIn(after));
+  for (const [place, id] of row.ids) {
+    const found = idOf(valueAt(after, place, created));
+    if (id === NEW) {
+      expect(found, `${place} holds an item`).toBeDefined();
+      expect(idsBefore.has(found!), `${place} holds ${found}, an id the document held`).toBe(false);
+    } else {
+      expect(found, place).toBe(id);
+    }
+  }
+  const gone = new Set(row.gone ?? []);
+  for (const id of idsBefore) expect(idsAfter.has(id), gone.has(id) ? `${id} leaves` : `${id} stays`).toBe(!gone.has(id));
+  for (const [reference, place] of row.refs ?? []) {
+    expect(valueAt(after, reference, created), reference).toBe(idOf(valueAt(after, place, created)));
+  }
+  // Anchors never change: an id stays with its item, so what points at it needs nothing.
+  const anchorsAfter = anchorsOf(after);
+  for (const [owner, anchor] of anchorsBefore) expect(anchorsAfter.get(owner), `${owner}'s anchor`).toEqual(anchor);
+  for (const [owner, place] of row.anchors ?? []) {
+    const target = anchorTarget(anchorsBefore.get(owner));
+    expect(target, `${owner} points at something`).toBeDefined();
+    if (place === GONE) expect(idsAfter.has(target!), `${owner} → ${target} is gone`).toBe(false);
+    else expect(idOf(valueAt(after, place, created)), `${owner} → ${place}`).toBe(target);
+  }
+  // A layout section starts its columns at children of its own.
+  for (const section of layoutSectionsIn(after.content)) {
+    for (const id of section.layout.columnStartIds) expect(section.children.map((child) => child.id), `${section.id} starts a column at ${id}`).toContain(id);
+  }
+  if (row.figures) {
+    const before = row.document as unknown as ObjectValue;
+    expect(repeatedIds(separateInsertedIds(before, after as unknown as ObjectValue, () => false, collectIds(before)))).toEqual([]);
+  } else {
+    expect(repeatedIds(after)).toEqual([]);
+  }
+}
+
+const replaceBlock = (block: Record<string, unknown>): IdCase["calls"][number] => ({ tool: "draft_replace_block", args: { targetId: String(block.id), block } });
+
+// The reviews of #591, in order.
+
+const reviewRows: IdCase[] = [
+  {
+    key: "R1-1",
+    name: "replace_text: a formula copied with its id ahead of the commented original — the original keeps the id and the comment, the copy takes a new one",
+    document: documentOf([], [onFormula("p_target", "m_own", "b")]),
+    selectedId: "p_target",
+    calls: [{ tool: "draft_replace_inline_text", args: { targetId: "p_target", from: 0, to: 2, quote: "前の", replacement: [{ type: "math", id: "m_own", tex: "b" }] } }],
+    ids: [["p_target/$0", NEW], ["p_target/$1", "m_own"]],
+    anchors: [["on_m_own", "p_target/$1"]],
+  },
+  {
+    key: "R1-2",
+    name: "update_problem_content: only the lead and the hints, written with the prompt's and the solution's ids — the areas left as they were keep theirs",
+    document: documentOf(
+      [problem("q", { prompt: [paragraph("q_prompt", [text("問題文 "), math("q_prompt_m", "x")])], solution: [paragraph("q_solution", [text("解答 "), math("q_solution_m", "y")])] })],
+      [onBlock("q_prompt")],
+    ),
+    selectedId: "q_prompt",
+    calls: [{
+      tool: "draft_update_problem_content",
+      args: { targetId: "q", lead: [{ type: "paragraph", id: "q_prompt", runs: ["導入 ", { type: "math", id: "q_prompt_m", tex: "x" }] }], hints: [{ type: "paragraph", id: "q_solution", text: "ヒント" }] },
+    }],
+    ids: [["q/prompt/0", "q_prompt"], ["q/prompt/0/$0", "q_prompt_m"], ["q/solution/0", "q_solution"], ["q/lead/0", NEW], ["q/lead/0/$0", NEW], ["q/hints/0", NEW]],
+    anchors: [["on_q_prompt", "q/prompt/0"]],
+  },
+  ...[
+    { key: "R2-1", children: [text("前の文 "), math("m_own", "b"), text(" と "), math("m_own", "c"), text(" 後の文")], b: 0, c: 1 },
+    { key: "R2-2", children: [math("m_own", "c"), text(" と、前の文 "), math("m_own", "b"), text(" 後の文")], b: 1, c: 0 },
+  ].map(({ key, children, b, c }): IdCase => ({
+    key,
+    name: `replace_block: formulas b and c both written with b's id (${b < c ? "b first" : "c first"}) — b keeps the id and the comment, c takes a new one`,
+    document: documentOf([], [onFormula("p_target", "m_own", "b")]),
+    selectedId: "p_target",
+    calls: [replaceBlock(paragraph("p_target", children))],
+    ids: [[`p_target/$${b}`, "m_own"], [`p_target/$${c}`, NEW]],
+    anchors: [["on_m_own", `p_target/$${b}`]],
+  })),
+  ...[
+    { key: "R2-3", paragraphId: "box_p_rewritten" },
+    { key: "R2-4", paragraphId: "box_p" },
+  ].map(({ key, paragraphId }): IdCase => ({
+    key,
+    name: `replace_block: a new formula written with the paragraph's id box_p, the paragraph written as ${paragraphId} — the formula never takes box_p`,
+    document: documentOf([box("box", "枠", [paragraph("box_p", [text("枠の文 "), math("box_m", "u")])])], [onBlock("box_p")]),
+    selectedId: "box",
+    calls: [replaceBlock(box("box", "枠", [paragraph(paragraphId, [text("書き直した枠の文 "), math("box_p", "c")])]))],
+    ids: [["box/blocks/0", paragraphId === "box_p" ? "box_p" : NEW], ["box/blocks/0/$0", NEW]],
+    gone: paragraphId === "box_p" ? ["box_m"] : ["box_p", "box_m"],
+    anchors: [["on_box_p", paragraphId === "box_p" ? "box/blocks/0" : GONE]],
+  })),
+  ...[
+    { key: "R3-1", replacement: "残す式 $x$ は正です。", keeps: "m_keep", drops: "m_delete" },
+    { key: "R3-2", replacement: "削除する式 $x$。", keeps: "m_delete", drops: "m_keep" },
+  ].map(({ key, replacement, keeps, drops }): IdCase => {
+    const document = documentOf(
+      [paragraph("p_two", [text("前置き。削除する式 "), math("m_delete", "x"), text("。残す式 "), math("m_keep", "x"), text(" は正です。")])],
+      [onFormula("p_two", "m_delete", "x"), onFormula("p_two", "m_keep", "x")],
+    );
+    const quote = "削除する式 $x$。残す式 $x$ は正です。";
+    const from = blockToReferenceText(findBlock(document, "p_two") as Parameters<typeof blockToReferenceText>[0]).indexOf(quote);
+    return {
+      key,
+      name: `replace_text: of two formulas with the same TeX, the replacement keeps the ${keeps === "m_keep" ? "later" : "earlier"} — it keeps its id and comment`,
+      document,
+      selectedId: "p_two",
+      calls: [{ tool: "draft_replace_inline_text", args: { targetId: "p_two", from, to: from + quote.length, quote, replacement } }],
+      ids: [["p_two/$0", keeps]],
+      gone: [drops],
+      anchors: [[`on_${keeps}`, "p_two/$0"], [`on_${drops}`, GONE]],
+    };
+  }),
+  {
+    key: "R3-3",
+    name: "replace_block: a copy written with its id right after the paragraph that starts the right column — the start and the column stay with the original",
+    document: documentOf([columns("cols", [line("cols_left", "左の文"), line("cols_right", "右の文"), line("cols_tail", "右の続き")], ["cols_left", "cols_right"])]),
+    selectedId: "cols",
+    calls: [replaceBlock(columns("cols", [line("cols_left", "左の文"), line("cols_right", "右の文"), line("cols_right", "右の文"), line("cols_tail", "右の続き")], ["cols_left", "cols_right"]))],
+    ids: [["cols/children/1", "cols_right"], ["cols/children/2", NEW]],
+    refs: [["cols/layout/columnStartIds/1", "cols/children/1"]],
+  },
+  ...[
+    { key: "R4-1", rest: false, edited: 0 },
+    { key: "R4-2", rest: true, edited: 0 },
+    { key: "R4-3", rest: true, edited: 1 },
+  ].map(({ key, rest, edited }): IdCase => {
+    const prompt: [string, string][] = [["q_same_p", "同じ文で始まる。"], ...(rest ? [["q_same_px", "問い"] as [string, string]] : [])];
+    const solution: [string, string][] = [["q_same_s", "同じ文で始まる。"], ...(rest ? [["q_same_sx", "答え"] as [string, string]] : [])];
+    const args = (lines: [string, string][], change?: number) => lines.map(([id, value], index) => ({ type: "paragraph", id, text: index === change ? `${value}そして直した。` : value }));
+    return {
+      key,
+      name: `update_problem_content: the prompt and the solution start with the same sentence (${rest ? "a paragraph after it" : "one paragraph each"}), only the prompt's paragraph ${edited} changes — each area keeps its ids and comment`,
+      document: documentOf(
+        [problem("q_same", { prompt: prompt.map(([id, value]) => line(id, value)), solution: solution.map(([id, value]) => line(id, value)) })],
+        [onBlock("q_same_p"), onBlock("q_same_s")],
+      ),
+      selectedId: "q_same_p",
+      calls: [{ tool: "draft_update_problem_content", args: { targetId: "q_same", prompt: args(prompt, edited), solution: args(solution) } }],
+      ids: [...prompt.map(([id], index): [string, string] => [`q_same/prompt/${index}`, id]), ...solution.map(([id], index): [string, string] => [`q_same/solution/${index}`, id])],
+      anchors: [["on_q_same_p", "q_same/prompt/0"], ["on_q_same_s", "q_same/solution/0"]],
+    };
+  }),
+  {
+    key: "R4-4",
+    name: "replace_block: the paragraph that starts the right column turned into a heading — the heading starts the column under a new id, the comment is left pointing at nothing",
+    document: documentOf([columns("cols", [line("cols_left", "左の文"), line("cols_right", "右の文"), line("cols_tail", "右の続き")], ["cols_left", "cols_right"])], [onBlock("cols_right")]),
+    selectedId: "cols",
+    calls: [replaceBlock(columns("cols", [line("cols_left", "左の文"), heading("cols_right", "右の文"), line("cols_tail", "右の続き")], ["cols_left", "cols_right"]))],
+    ids: [["cols/children/0", "cols_left"], ["cols/children/1", NEW], ["cols/children/2", "cols_tail"]],
+    gone: ["cols_right"],
+    refs: [["cols/layout/columnStartIds/1", "cols/children/1"]],
+    anchors: [["on_cols_right", GONE]],
+  },
+];
+
+// The review of head afbcd137: a paragraph moved across areas, an id copied away from what stays, and a
+// copied section's column starts.
+
+const moveDocument = () => documentOf(
+  [problem("q_move", { prompt: [line("q_move_p", "問いの文")], hints: [line("q_move_h", "ヒントの文")], solution: [line("q_move_s", "答えの文")] })],
+  [onBlock("q_move_h")],
+  [figureOn("fig_h", "q_move_h")],
+);
+const radiusDocument = () => documentOf(
+  [box("ex", "例", [line("ex_intro", "次の例を見よ。"), line("ex_r3", "半径3の円の面積は9πである。"), line("ex_outro", "以上が例である。")])],
+  [onBlock("ex_r3")],
+  [figureOn("fig_r3", "ex_r3")],
+);
+const radius3 = (id: string) => line(id, "半径3の円の面積は9πである。");
+const radius4 = line("ex_r3", "半径4の円の面積は16πである。");
+const wrappedColumns = (id: string, start: unknown) => columns(id, [line("wl", "左の文"), start, line("wt", "右の続き")], ["wl", "wr"]);
+const wrapDocument = () => documentOf([box("wrap", "囲み", [wrappedColumns("wcols", line("wr", "右の文"))])], [onBlock("wr")]);
+const wrappedOriginal: [string, string][] = [["wrap/blocks/0", "wcols"], ["wrap/blocks/0/children/0", "wl"], ["wrap/blocks/0/children/1", "wr"], ["wrap/blocks/0/children/2", "wt"]];
+const wrappedCopy: [string, string][] = fresh([["wrap/blocks/1", ""], ["wrap/blocks/1/children/0", ""], ["wrap/blocks/1/children/1", ""], ["wrap/blocks/1/children/2", ""]]);
+const wrappedStarts: [string, string][] = [
+  ["wrap/blocks/0/layout/columnStartIds/0", "wrap/blocks/0/children/0"],
+  ["wrap/blocks/0/layout/columnStartIds/1", "wrap/blocks/0/children/1"],
+  ["wrap/blocks/1/layout/columnStartIds/0", "wrap/blocks/1/children/0"],
+  ["wrap/blocks/1/layout/columnStartIds/1", "wrap/blocks/1/children/1"],
+];
+
+const lastReviewRows: IdCase[] = [
+  {
+    key: "R5-1",
+    name: "replace_block: the problem rewritten with the hint's paragraph moved to the solution — it keeps its id, and the comment and figure follow it",
+    document: moveDocument(),
+    selectedId: "q_move",
+    calls: [replaceBlock(problem("q_move", { prompt: [line("q_move_p", "問いの文")], solution: [line("q_move_s", "答えの文"), line("q_move_h", "ヒントの文")] }))],
+    ids: [["q_move/prompt/0", "q_move_p"], ["q_move/solution/0", "q_move_s"], ["q_move/solution/1", "q_move_h"]],
+    anchors: [["on_q_move_h", "q_move/solution/1"], ["fig_h", "q_move/solution/1"]],
+  },
+  {
+    key: "R5-2",
+    name: "update_problem_content: the hints emptied and the hint's paragraph written into the solution — it keeps its id, and the comment and figure follow it",
+    document: moveDocument(),
+    selectedId: "q_move",
+    calls: [{
+      tool: "draft_update_problem_content",
+      args: { targetId: "q_move", hints: [], solution: [{ type: "paragraph", id: "q_move_s", text: "答えの文" }, { type: "paragraph", id: "q_move_h", text: "ヒントの文" }] },
+    }],
+    ids: [["q_move/solution/0", "q_move_s"], ["q_move/solution/1", "q_move_h"]],
+    anchors: [["on_q_move_h", "q_move/solution/1"], ["fig_h", "q_move/solution/1"]],
+  },
+  {
+    key: "R5-3",
+    name: "replace_block: the hint's paragraph moved to the solution and rewritten there — it keeps its id, and the comment and figure follow it",
+    document: moveDocument(),
+    selectedId: "q_move",
+    calls: [replaceBlock(problem("q_move", { prompt: [line("q_move_p", "問いの文")], solution: [line("q_move_s", "答えの文"), line("q_move_h", "解答に移して直したヒントの文")] }))],
+    ids: [["q_move/solution/1", "q_move_h"]],
+    anchors: [["on_q_move_h", "q_move/solution/1"], ["fig_h", "q_move/solution/1"]],
+  },
+  {
+    key: "R5-4",
+    name: "replace_block: the hint left where it was under another id, and a copy written with its id in the solution — the hint keeps its id, comment and figure, the copy takes a new one",
+    document: moveDocument(),
+    selectedId: "q_move",
+    calls: [replaceBlock(problem("q_move", {
+      prompt: [line("q_move_p", "問いの文")],
+      hints: [line("q_move_h_left", "ヒントの文")],
+      solution: [line("q_move_s", "答えの文"), line("q_move_h", "ヒントの文")],
+    }))],
+    ids: [["q_move/hints/0", "q_move_h"], ["q_move/solution/1", NEW]],
+    anchors: [["on_q_move_h", "q_move/hints/0"], ["fig_h", "q_move/hints/0"]],
+  },
+  ...[
+    { key: "R5-5", where: "at the end of the box", blocks: [line("ex_intro", "次の例を見よ。"), radius3("ex_r3_left"), line("ex_outro", "以上が例である。"), radius4], r3: 1, r4: 3 },
+    { key: "R5-6", where: "right after it", blocks: [line("ex_intro", "次の例を見よ。"), radius3("ex_r3_left"), radius4, line("ex_outro", "以上が例である。")], r3: 1, r4: 2 },
+    { key: "R5-7", where: "at the start of the box", blocks: [radius4, line("ex_intro", "次の例を見よ。"), radius3("ex_r3_left"), line("ex_outro", "以上が例である。")], r3: 2, r4: 0 },
+    { key: "R5-8", where: "at the end, the example written with its own id too", blocks: [line("ex_intro", "次の例を見よ。"), radius3("ex_r3"), line("ex_outro", "以上が例である。"), radius4], r3: 1, r4: 3 },
+  ].map(({ key, where, blocks, r3, r4 }): IdCase => ({
+    key,
+    name: `replace_block: the radius-3 example left where it was, a radius-4 example written with its id ${where} — the radius-3 example keeps its id, comment and figure`,
+    document: radiusDocument(),
+    selectedId: "ex",
+    calls: [replaceBlock(box("ex", "例", blocks))],
+    ids: [[`ex/blocks/${r3}`, "ex_r3"], [`ex/blocks/${r4}`, NEW]],
+    anchors: [["on_ex_r3", `ex/blocks/${r3}`], ["fig_r3", `ex/blocks/${r3}`]],
+  })),
+  ...[
+    { key: "R5-9", what: "copied with the section's id, its right start rewritten", copy: wrappedColumns("wcols", line("wr", "右の文を直した")) },
+    { key: "R5-10", what: "copied under a new id, its right start rewritten", copy: wrappedColumns("wcols_copy", line("wr", "右の文を直した")) },
+    { key: "R5-11", what: "copied with the section's id, its right start turned into a heading", copy: wrappedColumns("wcols", heading("wr", "右の文")) },
+    { key: "R5-12", what: "copied as it is", copy: wrappedColumns("wcols", line("wr", "右の文")) },
+  ].map(({ key, what, copy }): IdCase => ({
+    key,
+    name: `replace_block: a two-column section in a box ${what} — the copy's column starts name the copy's own children`,
+    document: wrapDocument(),
+    selectedId: "wrap",
+    calls: [replaceBlock(box("wrap", "囲み", [wrappedColumns("wcols", line("wr", "右の文")), copy]))],
+    ids: [...wrappedOriginal, ...wrappedCopy],
+    refs: wrappedStarts,
+    anchors: [["on_wr", "wrap/blocks/0/children/1"]],
+  })),
+];
+
+// The table of review 2 (52 cases, two of which are R2 above): each kind of item between two neighbours
+// in a container, with a comment on it, copied, kept alone, or written over by another type.
+
+const tableDocument = (extraComments: unknown[] = []) => documentOf(
+  [
+    box("box", "枠", [heading("box_before", "前の見出し"), paragraph("box_p", [text("枠の文 "), math("box_m", "u")]), heading("box_after", "後の見出し")]),
+    box("outer", "外", [line("outer_before", "前の段落"), box("inner", "内", [line("inner_p", "内の文")]), line("outer_after", "後の段落")]),
+    list("list", [listItem("li_before", "前の項目"), listItem("li", "項目"), listItem("li_after", "後の項目")]),
+  ],
+  [onFormula("p_target", "m_own", "b"), onBlock("box_p"), onBlock("inner"), onBlock("li"), ...extraComments],
+);
+interface Kind {
+  /** The container's id and the key that holds the items. */
+  root: string;
+  area: string;
+  original: Record<string, unknown>;
+  changed: Record<string, unknown>;
+  neighbours: [unknown, unknown];
+  write: (items: unknown[]) => Record<string, unknown>;
+  comment: string;
+}
+const kinds: Record<string, Kind> = {
+  formula: {
+    root: "p_target", area: "children", original: math("m_own", "b"), changed: math("m_own", "c"),
+    neighbours: [text("前の文 "), text(" 後の文")], write: (children) => paragraph("p_target", children), comment: "on_m_own",
+  },
+  paragraph: {
+    root: "box", area: "blocks", original: paragraph("box_p", [text("枠の文 "), math("box_m", "u")]), changed: line("box_p", "別の文"),
+    neighbours: [heading("box_before", "前の見出し"), heading("box_after", "後の見出し")], write: (blocks) => box("box", "枠", blocks), comment: "on_box_p",
+  },
+  box: {
+    root: "outer", area: "blocks", original: box("inner", "内", [line("inner_p", "内の文")]), changed: box("inner", "内", [line("inner_p", "別の文")]),
+    neighbours: [line("outer_before", "前の段落"), line("outer_after", "後の段落")], write: (blocks) => box("outer", "外", blocks), comment: "on_inner",
+  },
+  listItem: {
+    root: "list", area: "items", original: listItem("li", "項目"), changed: listItem("li", "別の項目"),
+    neighbours: [listItem("li_before", "前の項目"), listItem("li_after", "後の項目")], write: (items) => list("list", items), comment: "on_li",
+  },
+};
+/** `kind`'s container written as `before`, the neighbours around `item`, then `after`. */
+const tableRow = (key: string, name: string, kind: Kind, parts: { before: unknown[]; item: Record<string, unknown>; after: unknown[] }, gone?: string[]): IdCase => {
+  const [lead, tail] = kind.neighbours;
+  const placeOf = (index: number) => `${kind.root}/${kind.area}/${index}`;
+  const itemAt = parts.before.length + 1;
+  return {
+    key,
+    name,
+    document: tableDocument(),
+    selectedId: kind.root,
+    calls: [replaceBlock(kind.write([...parts.before, lead, parts.item, tail, ...parts.after]))],
+    ids: [
+      ...placesIn(parts.item, placeOf(itemAt)),
+      ...placesIn(lead, placeOf(itemAt - 1)),
+      ...placesIn(tail, placeOf(itemAt + 1)),
+      ...parts.before.flatMap((copy, index) => fresh(placesIn(copy, placeOf(index)))),
+      ...parts.after.flatMap((copy, index) => fresh(placesIn(copy, placeOf(itemAt + 2 + index)))),
+    ],
+    gone,
+    anchors: [[kind.comment, placeOf(itemAt)]],
+  };
+};
+let tableIndex = 0;
+const tableKey = () => `T52-${String((tableIndex += 1)).padStart(2, "0")}`;
+const table52Rows: IdCase[] = [
+  ...Object.entries(kinds).flatMap(([kindName, kind]) => (["before", "after"] as const).flatMap((position) => (["same", "changed"] as const).flatMap((content) => [1, 2].map((copies) => {
+    const written = Array.from({ length: copies }, () => clone(content === "same" ? kind.original : kind.changed));
+    return tableRow(
+      tableKey(),
+      `${kindName}: ${copies} copy/copies ${position} the original, content ${content} — the original keeps its ids and comment, the copies take new ones`,
+      kind,
+      { before: position === "before" ? written : [], item: clone(kind.original), after: position === "after" ? written : [] },
+    );
+  })))),
+  ...Object.entries(kinds).flatMap(([kindName, kind]) => (["same", "changed"] as const).map((content) => {
+    const item = clone(content === "same" ? kind.original : kind.changed);
+    const left = idsIn(kind.original).filter((id) => !idsIn(item).includes(id));
+    return tableRow(tableKey(), `${kindName}: the only item that names the id, content ${content} — it keeps the id`, kind, { before: [], item, after: [] }, left);
+  })),
+  ...[
+    { name: "a formula naming a paragraph's id", kind: kinds.paragraph!, extra: paragraph("p_new", [text("新しい文 "), math("box_p", "c")]) },
+    { name: "a paragraph naming a formula's id", kind: kinds.paragraph!, extra: line("box_m", "新しい文") },
+    { name: "a box naming a paragraph's id", kind: kinds.paragraph!, extra: box("box_p", "新しい枠", [line("p_new", "新しい文")]) },
+    { name: "a formula naming a list item's id", kind: kinds.listItem!, extra: { type: "listItem", id: "li_new", children: [math("li", "c")] } },
+  ].map(({ name, kind, extra }) => tableRow(tableKey(), `type: ${name} takes a new id, and the original keeps its own`, kind, { before: [], item: clone(kind.original), after: [extra] })),
+  ...(["arrow", "table", "graph"] as const).flatMap((figure) => [1, 2].map((count): IdCase => {
+    const args = figure === "arrow"
+      ? { targetId: "p_target", id: "text_shape", kind: "arrow", start: { x: 30, y: 140 }, end: { x: 180, y: 140 } }
+      : figure === "table" ? { targetId: "p_target", id: "text_shape", cells: [["1"]] } : { targetId: "p_target", id: "text_shape", curves: [{ expr: "x" }] };
+    const tool = figure === "arrow" ? "draft_insert_shape" : figure === "table" ? "draft_insert_table" : "draft_insert_graph";
+    return {
+      key: tableKey(),
+      name: `figures: ${count} ${figure}(s) written with an existing shape's id take new ids, and the shape keeps its id and comment`,
+      document: tableDocument([thread("on_shape", { type: "overlayShape", shapeIds: ["text_shape"] })]),
+      selectedId: "p_target",
+      calls: Array.from({ length: count }, () => ({ tool, args })),
+      ids: [["@shape/text_shape", "text_shape"], ...Array.from({ length: count }, (_, index): [string, string] => [`@created/${index}`, NEW])],
+      anchors: [["on_shape", "@shape/text_shape"]],
+      figures: true,
+    };
+  })),
+];
+
+// The table of review 3 (20 cases): copies of an item something points at, before or after it.
+
+interface Pointed {
+  root: string;
+  area: string;
+  container: (items: unknown[]) => Record<string, unknown>;
+  neighbours: [unknown, unknown];
+  original: Record<string, unknown>;
+  comments: unknown[];
+  shapes?: unknown[];
+  owner?: string;
+  starts?: boolean;
+}
+const pointed: Record<string, Pointed> = {
+  "a column start": {
+    root: "ref_cols", area: "children", container: (children) => columns("ref_cols", children, ["ref_cols_left", "ref_cols_right"]),
+    neighbours: [line("ref_cols_left", "左の文"), line("ref_cols_tail", "右の続き")], original: line("ref_cols_right", "右の文"), comments: [], starts: true,
+  },
+  "a comment on a block": {
+    root: "ref_box", area: "blocks", container: (blocks) => box("ref_box", "枠", blocks),
+    neighbours: [heading("ref_box_lead", "前の見出し"), heading("ref_box_tail", "後の見出し")], original: line("ref_box_p", "指す文"),
+    comments: [onBlock("ref_box_p")], owner: "on_ref_box_p",
+  },
+  "a comment on a formula": {
+    root: "ref_math", area: "children", container: (children) => paragraph("ref_math", children),
+    neighbours: [text("前の文 "), text(" 後の文")], original: math("ref_math_m", "q"),
+    comments: [onFormula("ref_math", "ref_math_m", "q")], owner: "on_ref_math_m",
+  },
+  "a comment on a text range": {
+    root: "ref_range", area: "blocks", container: (blocks) => box("ref_range", "枠", blocks),
+    neighbours: [heading("ref_range_lead", "前の見出し"), heading("ref_range_tail", "後の見出し")], original: paragraph("ref_range_p", [text("範囲の文 "), math("ref_range_m", "r")]),
+    comments: [thread("on_ref_range", { type: "textRange", start: { blockId: "ref_range_p", offset: 0 }, end: { blockId: "ref_range_p", offset: 4 }, quote: "範囲の文", mathInlineIds: ["ref_range_m"] })],
+    owner: "on_ref_range",
+  },
+  "a figure anchored to a block": {
+    root: "ref_anchor", area: "blocks", container: (blocks) => box("ref_anchor", "枠", blocks),
+    neighbours: [heading("ref_anchor_lead", "前の見出し"), heading("ref_anchor_tail", "後の見出し")], original: line("ref_anchor_p", "図の付く文"),
+    comments: [], shapes: [figureOn("ref_anchor_shape", "ref_anchor_p")], owner: "ref_anchor_shape",
+  },
+};
+let pointedIndex = 0;
+const table20Rows: IdCase[] = Object.entries(pointed).flatMap(([kindName, kind]) => (["before", "after"] as const).flatMap((position) => [1, 2].map((copies): IdCase => {
+  const [lead, tail] = kind.neighbours;
+  const written = Array.from({ length: copies }, () => clone(kind.original));
+  const before = position === "before" ? written : [];
+  const placeOf = (index: number) => `${kind.root}/${kind.area}/${index}`;
+  const itemAt = before.length + 1;
+  return {
+    key: `T20-${String((pointedIndex += 1)).padStart(2, "0")}`,
+    name: `${kindName}: ${copies} copy/copies ${position} the item it points at — it still points at the original, never at a copy`,
+    document: documentOf([kind.container([lead, kind.original, tail])], kind.comments, kind.shapes),
+    selectedId: kind.root,
+    calls: [replaceBlock(kind.container([...before, lead, clone(kind.original), tail, ...(position === "after" ? written : [])]))],
+    ids: [
+      ...placesIn(kind.original, placeOf(itemAt)),
+      ...placesIn(lead, placeOf(itemAt - 1)),
+      ...placesIn(tail, placeOf(itemAt + 1)),
+      ...written.flatMap((copy, index) => fresh(placesIn(copy, placeOf(position === "before" ? index : itemAt + 2 + index)))),
+    ],
+    refs: kind.starts ? [[`${kind.root}/layout/columnStartIds/0`, placeOf(itemAt - 1)], [`${kind.root}/layout/columnStartIds/1`, placeOf(itemAt)]] : undefined,
+    anchors: kind.owner ? [[kind.owner, placeOf(itemAt)]] : undefined,
+  };
+})));
+
+// The table of review 3 (24 cases): two items with the same content, of which the write keeps one.
+
+interface Pair {
+  root: string;
+  area: string;
+  container: (items: unknown[]) => Record<string, unknown>;
+  neighbours: [unknown, unknown, unknown];
+  named: (name: "first" | "second" | "new") => Record<string, unknown>;
+  anchor: (id: string) => SigmaCommentAnchor;
+}
+const pairs: Record<string, Pair> = {
+  formula: {
+    root: "pair_p", area: "children", container: (children) => paragraph("pair_p", children),
+    neighbours: [text("前の文 "), text(" 間の文 "), text(" 後の文")], named: (name) => math(`pair_m_${name}`, "x"),
+    anchor: (id) => ({ type: "inlineMath", blockId: "pair_p", mathInlineId: id, tex: "x" }),
+  },
+  paragraph: {
+    root: "pair_box", area: "blocks", container: (blocks) => box("pair_box", "枠", blocks),
+    neighbours: [heading("pair_lead", "前の見出し"), heading("pair_mid", "間の見出し"), heading("pair_tail", "後の見出し")],
+    named: (name) => paragraph(`pair_p_${name}`, [text("同じ文 "), math(`pair_p_${name}_m`, "y")]), anchor: (id) => ({ type: "block", blockId: id }),
+  },
+  listItem: {
+    root: "pair_list", area: "items", container: (items) => list("pair_list", items),
+    neighbours: [listItem("pair_li_lead", "前の項目"), listItem("pair_li_mid", "間の項目"), listItem("pair_li_tail", "後の項目")],
+    named: (name) => listItem(`pair_li_${name}`, "同じ項目"), anchor: (id) => ({ type: "block", blockId: id }),
+  },
+  box: {
+    root: "pair_outer", area: "blocks", container: (blocks) => box("pair_outer", "外", blocks),
+    neighbours: [line("pair_outer_lead", "前の段落"), line("pair_outer_mid", "間の段落"), line("pair_outer_tail", "後の段落")],
+    named: (name) => box(`pair_inner_${name}`, "内", [line(`pair_inner_${name}_p`, "内の文")]), anchor: (id) => ({ type: "block", blockId: id }),
+  },
+};
+let pairIndex = 0;
+const table24Rows: IdCase[] = Object.entries(pairs).flatMap(([kindName, pair]) => (["first", "second"] as const).flatMap((keep) => (["new", "first", "second"] as const).map((name): IdCase => {
+  const [lead, mid, tail] = pair.neighbours;
+  const first = pair.named("first");
+  const second = pair.named("second");
+  const kept = keep === "first" ? first : second;
+  const dropped = keep === "first" ? second : first;
+  const writtenAt = keep === "first" ? 1 : 2;
+  const placeOf = (index: number) => `${pair.root}/${pair.area}/${index}`;
+  const other = name !== "new" && name !== keep;
+  return {
+    key: `T24-${String((pairIndex += 1)).padStart(2, "0")}`,
+    name: `${kindName}: two with the same content, the write keeps the ${keep}, written with the id of ${name} — the ${keep} keeps its ids and comment`,
+    document: documentOf([pair.container([lead, first, mid, second, tail])], [thread("on_first", pair.anchor(String(first.id))), thread("on_second", pair.anchor(String(second.id)))]),
+    selectedId: pair.root,
+    calls: [replaceBlock(pair.container(keep === "first" ? [lead, pair.named(name), mid, tail] : [lead, mid, pair.named(name), tail]))],
+    ids: placesIn(kept, placeOf(writtenAt)),
+    gone: idsIn(dropped),
+    anchors: [[keep === "first" ? "on_first" : "on_second", placeOf(writtenAt)], [keep === "first" ? "on_second" : "on_first", GONE]],
+    why: other
+      ? "The item at the kept place is the one kept; the id of the one the write removed, written on it, does not carry that one's comment over (round 5 had made the written id win; round 6 puts the place first again)."
+      : undefined,
+  };
+})));
+
+// The table of review 4 (14 cases, four of which are R4 above): the same text in several areas of a
+// problem, and the column start in the same write.
+
+const sameStartAreas: Record<"prompt" | "solution" | "hints", [string, string][]> = {
+  prompt: [["q_same_p", "同じ文で始まる。"], ["q_same_px", "問い"]],
+  solution: [["q_same_s", "同じ文で始まる。"], ["q_same_sx", "答え"]],
+  hints: [["q_same_h", "同じ文で始まる。"]],
+};
+let areaIndex = 0;
+const table14Rows: IdCase[] = [
+  ...(["prompt", "solution", "hints"] as const).flatMap((edited) => [true, false].map((named): IdCase => {
+    const areas = ["prompt", "solution", "hints"] as const;
+    const args = (area: (typeof areas)[number]) => sameStartAreas[area].map(([id, value], index) => ({
+      type: "paragraph",
+      id: named ? id : `new_${area}_${index}`,
+      text: area === edited && index === 0 ? `${value}そして直した。` : value,
+    }));
+    const lost = !named ? sameStartAreas[edited][0]![0] : undefined;
+    return {
+      key: `T14-${String((areaIndex += 1)).padStart(2, "0")}`,
+      name: `update_problem_content: the same text in the prompt, the solution and a hint, the ${edited} changed, ids written: ${named} — no area takes another's id`,
+      document: documentOf(
+        [problem("q_same", Object.fromEntries(areas.map((area) => [area, sameStartAreas[area].map(([id, value]) => line(id, value))])))],
+        [onBlock("q_same_p"), onBlock("q_same_s"), onBlock("q_same_h")],
+      ),
+      selectedId: "q_same",
+      calls: [{ tool: "draft_update_problem_content", args: { targetId: "q_same", prompt: args("prompt"), solution: args("solution"), hints: args("hints") } }],
+      ids: areas.flatMap((area) => sameStartAreas[area].map(([id], index): [string, string] => [`q_same/${area}/${index}`, id === lost ? NEW : id])),
+      gone: lost ? [lost] : undefined,
+      anchors: areas.map((area): [string, string] => [`on_${sameStartAreas[area][0]![0]}`, sameStartAreas[area][0]![0] === lost ? GONE : `q_same/${area}/0`]),
+    };
+  })),
+  ...(["kept", "edited", "turned into a heading"] as const).flatMap((change) => [true, false].map((named): IdCase => {
+    const id = named ? "cols_right" : "cols_new_start";
+    const start = change === "turned into a heading" ? heading(id, "右の文") : line(id, change === "edited" ? "右の文を直した" : "右の文");
+    const keeps = change !== "turned into a heading" && (named || change === "kept");
+    return {
+      key: `T14-${String((areaIndex += 1)).padStart(2, "0")}`,
+      name: `replace_block: the column start ${change}, written with ${named ? "its own id" : "a new id"} and named so in the column starts — the start follows what was written`,
+      document: documentOf([columns("cols", [line("cols_left", "左の文"), line("cols_right", "右の文"), line("cols_tail", "右の続き")], ["cols_left", "cols_right"])], [onBlock("cols_right")]),
+      selectedId: "cols",
+      calls: [replaceBlock(columns("cols", [line("cols_left", "左の文"), start, line("cols_tail", "右の続き")], ["cols_left", id]))],
+      ids: [["cols/children/0", "cols_left"], ["cols/children/1", keeps ? "cols_right" : NEW], ["cols/children/2", "cols_tail"]],
+      gone: keeps ? undefined : ["cols_right"],
+      refs: [["cols/layout/columnStartIds/0", "cols/children/0"], ["cols/layout/columnStartIds/1", "cols/children/1"]],
+      anchors: [["on_cols_right", keeps ? "cols/children/1" : GONE]],
+    };
+  })),
+];
+
+const ID_CASES: IdCase[] = [...reviewRows, ...lastReviewRows, ...table52Rows, ...table20Rows, ...table24Rows, ...table14Rows];
+
+describe("where the ids of what the AI writes go", () => {
+  it("lists each row once", () => {
+    expect(new Set(ID_CASES.map(({ key }) => key)).size).toBe(ID_CASES.length);
+  });
+
+  it.each(ID_CASES.map((row) => [`${row.key}: ${row.name}`, row] as const))("%s", (_, row) => {
+    expectCase(row);
+  });
+});

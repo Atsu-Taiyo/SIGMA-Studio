@@ -45,23 +45,28 @@ export const ID_REFERENCE_FIELDS: ReadonlySet<string> = new Set([
   "cutId",
 ]);
 
-/** `value` with every id in an `ID_REFERENCE_FIELDS` field replaced by `follow(id)`; `id` fields stay. */
-export function followIdReferences<T>(value: T, follow: (id: string) => string): T {
-  const followed = (reference: unknown): unknown => {
-    if (typeof reference === "string") return follow(reference);
-    if (Array.isArray(reference)) return reference.map(followed);
+/**
+ * `value` with every id in an `ID_REFERENCE_FIELDS` field replaced by `follow(id, holder)`; `id` fields
+ * stay. `holder` is the nearest value with an `id` around the field (the field's own value when it has
+ * one), such as the layout section whose `layout.columnStartIds` names its children.
+ */
+export function followIdReferences<T>(value: T, follow: (id: string, holder: object | undefined) => string): T {
+  const followed = (reference: unknown, holder: object | undefined): unknown => {
+    if (typeof reference === "string") return follow(reference, holder);
+    if (Array.isArray(reference)) return reference.map((child) => followed(child, holder));
     if (reference !== null && typeof reference === "object") {
-      return Object.fromEntries(Object.entries(reference).map(([key, child]) => [key, followed(child)]));
+      return Object.fromEntries(Object.entries(reference).map(([key, child]) => [key, followed(child, holder)]));
     }
     return reference;
   };
-  const visit = (node: unknown): unknown => {
-    if (Array.isArray(node)) return node.map(visit);
+  const visit = (node: unknown, holder: object | undefined): unknown => {
+    if (Array.isArray(node)) return node.map((child) => visit(child, holder));
     if (node === null || typeof node !== "object") return node;
+    const within = typeof (node as { id?: unknown }).id === "string" ? node : holder;
     return Object.fromEntries(Object.entries(node).map(([key, child]) => [
       key,
-      ID_REFERENCE_FIELDS.has(key) ? followed(child) : visit(child),
+      ID_REFERENCE_FIELDS.has(key) ? followed(child, within) : visit(child, within),
     ]));
   };
-  return visit(value) as T;
+  return visit(value, undefined) as T;
 }
