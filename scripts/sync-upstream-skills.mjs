@@ -26,6 +26,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 export const UPSTREAM_DIR = path.join(ROOT, "apps/desktop/electron/official-skills-upstream");
 export const BUNDLED_DIR = path.join(ROOT, "apps/desktop/electron/official-skills");
+export const NOTICES_FILE = path.join(ROOT, "THIRD_PARTY_NOTICES.md");
 
 /**
  * Every text this script reads or writes goes through toLF: a checkout may have CRLF (core.autocrlf=true),
@@ -35,7 +36,7 @@ function toLF(text) {
   return text.replace(/\r\n/g, "\n");
 }
 
-function readText(file) {
+export function readText(file) {
   return toLF(readFileSync(file, "utf8"));
 }
 
@@ -109,45 +110,112 @@ export function applyUnifiedPatch(text, patch) {
   return output.join("\n");
 }
 
-/** Problems with the copy and the patches; empty when everything agrees. Offline. */
-export function checkUpstreamSkills({ upstreamDir = UPSTREAM_DIR, bundledDir = BUNDLED_DIR } = {}) {
+/**
+ * Everything check looks at, as LF text: the manifest, every file in the copy, and each skill's patch and bundled skill.
+ * check reads it from disk; update builds the next one in memory and writes it only when it checks.
+ */
+function readState({ upstreamDir, bundledDir }) {
   const manifest = readManifest(upstreamDir);
   const copyDir = path.join(upstreamDir, manifest.copy);
+  const readIfPresent = (file) => (existsSync(file) ? readText(file) : undefined);
+  return {
+    manifest,
+    copy: new Map((existsSync(copyDir) ? listFiles(copyDir) : []).map((file) => [file, readText(path.join(copyDir, file))])),
+    patches: new Map((manifest.skills ?? []).map((skill) => [skill.patch, readIfPresent(path.join(upstreamDir, skill.patch))])),
+    bundled: new Map((manifest.skills ?? []).map((skill) => [skill.bundled, readIfPresent(path.join(bundledDir, skill.bundled))])),
+  };
+}
+
+/** The copy holds exactly the recorded files, each with its recorded blob id. */
+function copyProblems({ manifest, copy }) {
   const problems = [];
   if (!/^[0-9a-f]{40}$/.test(manifest.commit ?? "")) problems.push(`upstream.json: commit must be a full 40-character id, got ${JSON.stringify(manifest.commit)}`);
   const recorded = Object.keys(manifest.files ?? {}).sort();
-  const present = existsSync(copyDir) ? listFiles(copyDir).sort() : [];
-  for (const file of present.filter((name) => !recorded.includes(name))) {
+  for (const file of [...copy.keys()].sort().filter((name) => !recorded.includes(name))) {
     problems.push(`${manifest.copy}/${file}: not recorded in upstream.json (copy only files listed there)`);
   }
   for (const file of recorded) {
-    const copied = path.join(copyDir, file);
-    if (!existsSync(copied)) {
+    const text = copy.get(file);
+    if (text === undefined) {
       problems.push(`${manifest.copy}/${file}: missing`);
       continue;
     }
-    const actual = gitBlobId(readText(copied));
+    const actual = gitBlobId(text);
     if (actual !== manifest.files[file]) {
       problems.push(`${manifest.copy}/${file}: differs from ${manifest.repository} at ${manifest.commit} (blob ${actual}, recorded ${manifest.files[file]}). Do not edit the copy; change the patch instead.`);
     }
   }
+  return problems;
+}
+
+/** Each patch applies to its copied file and gives the bundled skill. Skills in `skip` (left in conflict) are not checked. */
+function patchProblems({ manifest, copy, patches, bundled }, skip = new Set()) {
+  const problems = [];
   for (const skill of manifest.skills ?? []) {
-    if (!recorded.includes(skill.upstream)) {
+    if (skip.has(skill.bundled)) continue;
+    if (!Object.hasOwn(manifest.files ?? {}, skill.upstream)) {
       problems.push(`${skill.patch}: its upstream file ${skill.upstream} is not in files`);
       continue;
     }
-    const bundledFile = path.join(bundledDir, skill.bundled);
+    const upstreamText = copy.get(skill.upstream);
+    if (upstreamText === undefined) continue; // reported by copyProblems
+    const patch = patches.get(skill.patch);
+    if (patch === undefined) {
+      problems.push(`${skill.patch}: missing. Run: node scripts/sync-upstream-skills.mjs write-patch`);
+      continue;
+    }
     let expected;
     try {
-      expected = applyUnifiedPatch(readText(path.join(copyDir, skill.upstream)), readText(path.join(upstreamDir, skill.patch)));
+      expected = applyUnifiedPatch(upstreamText, patch);
     } catch (error) {
       problems.push(`${skill.patch}: does not apply to ${manifest.copy}/${skill.upstream}: ${error.message}`);
       continue;
     }
-    if (!existsSync(bundledFile) || withFinalNewline(readText(bundledFile)) !== expected) {
+    const text = bundled.get(skill.bundled);
+    if (text === undefined || withFinalNewline(text) !== expected) {
       problems.push(`official-skills/${skill.bundled}: differs from ${skill.upstream} with ${skill.patch} applied. After editing the bundled skill, run: node scripts/sync-upstream-skills.mjs write-patch`);
     }
   }
+  return problems;
+}
+
+/** Writes the files of `next` whose text differs from `current`, as LF. Returns the paths written. */
+function writeState(next, current, { upstreamDir, bundledDir }) {
+  const copyDir = path.join(upstreamDir, next.manifest.copy);
+  const manifestText = (manifest) => `${JSON.stringify(manifest, null, 2)}\n`;
+  const writes = [
+    ...[...next.copy].map(([file, text]) => [path.join(copyDir, file), text, current.copy.get(file)]),
+    ...[...next.patches].map(([file, text]) => [path.join(upstreamDir, file), text, current.patches.get(file)]),
+    ...[...next.bundled].map(([file, text]) => [path.join(bundledDir, file), text, current.bundled.get(file)]),
+    [path.join(upstreamDir, "upstream.json"), manifestText(next.manifest), manifestText(current.manifest)],
+  ];
+  const written = [];
+  for (const [file, text, previous] of writes) {
+    if (text === undefined || text === previous) continue;
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeText(file, text);
+    written.push(file);
+  }
+  return written;
+}
+
+/** Problems with the copy and the patches; empty when everything agrees. Offline. */
+export function checkUpstreamSkills({ upstreamDir = UPSTREAM_DIR, bundledDir = BUNDLED_DIR } = {}) {
+  const state = readState({ upstreamDir, bundledDir });
+  return [...copyProblems(state), ...patchProblems(state)];
+}
+
+/** THIRD_PARTY_NOTICES.md carries the copied LICENSE as it is now, compared as LF text like everything else. */
+export function checkLicenseNotices({ upstreamDir = UPSTREAM_DIR, noticesFile = NOTICES_FILE } = {}) {
+  const manifest = readManifest(upstreamDir);
+  const licenseFile = path.join(upstreamDir, manifest.copy, "LICENSE");
+  const notices = path.basename(noticesFile);
+  if (!Object.hasOwn(manifest.files ?? {}, "LICENSE") || !existsSync(licenseFile)) return [`upstream.json: the upstream LICENSE must travel with the copy (files.LICENSE)`];
+  if (!existsSync(noticesFile)) return [`${notices}: missing`];
+  const text = readText(noticesFile);
+  const problems = [];
+  if (!text.includes(`## ${manifest.copy}`)) problems.push(`${notices}: has no "## ${manifest.copy}" section`);
+  if (!text.includes(readText(licenseFile))) problems.push(`${notices}: does not carry ${manifest.copy}/LICENSE as it is now. Copy the license text into its section.`);
   return problems;
 }
 
@@ -173,23 +241,30 @@ function diffSkill(upstreamText, bundledText) {
   }
 }
 
-export function writePatches({ upstreamDir = UPSTREAM_DIR, bundledDir = BUNDLED_DIR } = {}) {
-  const manifest = readManifest(upstreamDir);
-  for (const skill of manifest.skills) {
-    const bundled = readText(path.join(bundledDir, skill.bundled));
-    if (/^(<{7}|={7}|>{7})( |$)/m.test(bundled)) throw new Error(`official-skills/${skill.bundled} still has conflict markers`);
-    const patch = diffSkill(readText(path.join(upstreamDir, manifest.copy, skill.upstream)), bundled);
-    writeText(path.join(upstreamDir, skill.patch), patch);
-    // The patch is written by git; confirm it reproduces the bundled skill with the applier the check uses.
-    const replayed = applyUnifiedPatch(readText(path.join(upstreamDir, manifest.copy, skill.upstream)), patch);
-    if (replayed !== withFinalNewline(bundled)) throw new Error(`${skill.patch} does not reproduce official-skills/${skill.bundled}`);
-    console.log(`wrote ${path.relative(ROOT, path.join(upstreamDir, skill.patch))}`);
-  }
+/** The patch from an upstream SKILL.md to its bundled skill, confirmed with the applier check uses. */
+function makePatch(upstreamText, bundledText, skill) {
+  if (/^(<{7}|={7}|>{7})( |$)/m.test(bundledText)) throw new Error(`official-skills/${skill.bundled} still has conflict markers`);
+  const patch = diffSkill(upstreamText, bundledText);
+  if (applyUnifiedPatch(upstreamText, patch) !== withFinalNewline(bundledText)) throw new Error(`${skill.patch} would not reproduce official-skills/${skill.bundled}`);
+  return patch;
 }
 
-/** A file as it is at an upstream commit, read with the same line endings as every other input. */
-function readUpstream(source, commit, file) {
-  return toLF(git(["-C", source, "cat-file", "blob", `${commit}:${file}`]));
+export function writePatches({ upstreamDir = UPSTREAM_DIR, bundledDir = BUNDLED_DIR } = {}) {
+  const current = readState({ upstreamDir, bundledDir });
+  const next = { ...current, patches: new Map(current.patches) };
+  for (const skill of current.manifest.skills) {
+    next.patches.set(skill.patch, makePatch(current.copy.get(skill.upstream), current.bundled.get(skill.bundled), skill));
+  }
+  const written = writeState(next, current, { upstreamDir, bundledDir });
+  console.log(written.length > 0 ? written.map((file) => `wrote ${path.relative(ROOT, file)}`).join("\n") : "The patches already match the bundled skills.");
+}
+
+/** A three-way merge of LF texts in `scratch`: ours = bundled skill, base = the old copy, theirs = the new upstream. */
+function mergeSkill(scratch, inputs) {
+  for (const [name, text] of Object.entries(inputs)) writeText(path.join(scratch, `${name}.md`), text);
+  const merged = spawnSync("git", ["merge-file", "-p", "-L", "SIGMA", "-L", "previous upstream", "-L", "new upstream", "ours.md", "base.md", "theirs.md"], { cwd: scratch, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (merged.status < 0 || merged.status === null || merged.status > 127) throw new Error(merged.stderr);
+  return { text: toLF(merged.stdout), conflicted: merged.status > 0 };
 }
 
 function parseArgs(argv) {
@@ -202,9 +277,16 @@ function parseArgs(argv) {
   return options;
 }
 
+/**
+ * Copies a newer upstream commit and carries the SIGMA changes over. The new copy, manifest, bundled skills and patches
+ * are built in memory and checked as check would; only then are they written. A refusal writes nothing, so it can be retried.
+ * A skill left in conflict is written with markers and keeps its old patch until write-patch.
+ */
 export function updateUpstreamSkills({ ref, from, upstreamDir = UPSTREAM_DIR, bundledDir = BUNDLED_DIR } = {}) {
-  const manifest = readManifest(upstreamDir);
-  const problems = checkUpstreamSkills({ upstreamDir, bundledDir });
+  const dirs = { upstreamDir, bundledDir };
+  const current = readState(dirs);
+  const { manifest } = current;
+  const problems = [...copyProblems(current), ...patchProblems(current)];
   if (problems.length > 0) throw new Error(`Fix these before updating:\n${problems.join("\n")}`);
   const scratch = mkdtempSync(path.join(os.tmpdir(), "sigma-skill-upstream-"));
   try {
@@ -220,37 +302,26 @@ export function updateUpstreamSkills({ ref, from, upstreamDir = UPSTREAM_DIR, bu
     const changed = git(["-C", source, "diff", "--stat", manifest.commit, commit, "--", ...new Set(manifest.skills.map((skill) => path.posix.dirname(skill.upstream)))]);
     if (changed.trim()) console.log(`Upstream changes in the adapted skills (review references/ and scripts/ too; only SKILL.md is carried over):\n${changed}`);
 
+    const next = { manifest: { ...manifest, commit, files: {} }, copy: new Map(), patches: new Map(current.patches), bundled: new Map(current.bundled) };
+    for (const file of Object.keys(manifest.files)) {
+      // The copy is LF and its blob id is the upstream one, so an upstream file stored with CRLF cannot be copied.
+      const text = git(["-C", source, "cat-file", "blob", `${commit}:${file}`]);
+      if (text.includes("\r")) {
+        throw new Error(`${file} at ${commit.slice(0, 7)} has CRLF line endings. The copy is kept as LF and must match the upstream blob id, so this commit cannot be copied; nothing was written. Ask upstream to store the file with LF.`);
+      }
+      next.copy.set(file, text);
+      next.manifest.files[file] = git(["-C", source, "rev-parse", `${commit}:${file}`]).trim();
+    }
     const conflicts = [];
-    const nextFiles = {};
-    for (const file of Object.keys(manifest.files)) {
-      nextFiles[file] = git(["-C", source, "rev-parse", `${commit}:${file}`]).trim();
-    }
     for (const skill of manifest.skills) {
-      // ours = bundled skill (upstream + SIGMA changes), base = the old copy, theirs = the new upstream.
-      // All three are merged as LF copies, never the checkout's files as they are.
-      const inputs = {
-        ours: readText(path.join(bundledDir, skill.bundled)),
-        base: readText(path.join(upstreamDir, manifest.copy, skill.upstream)),
-        theirs: readUpstream(source, commit, skill.upstream),
-      };
-      for (const [name, text] of Object.entries(inputs)) writeText(path.join(scratch, `${name}.md`), text);
-      const merged = spawnSync("git", ["merge-file", "-p", "-L", "SIGMA", "-L", "previous upstream", "-L", "new upstream", "ours.md", "base.md", "theirs.md"], { cwd: scratch, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-      if (merged.status < 0 || merged.status === null || merged.status > 127) throw new Error(merged.stderr);
-      writeText(path.join(bundledDir, skill.bundled), merged.stdout);
-      if (merged.status > 0) conflicts.push(skill.bundled);
+      const merged = mergeSkill(scratch, { ours: current.bundled.get(skill.bundled), base: current.copy.get(skill.upstream), theirs: next.copy.get(skill.upstream) });
+      next.bundled.set(skill.bundled, merged.text);
+      if (merged.conflicted) conflicts.push(skill.bundled);
+      else next.patches.set(skill.patch, makePatch(next.copy.get(skill.upstream), merged.text, skill));
     }
-    for (const file of Object.keys(manifest.files)) {
-      const target = path.join(upstreamDir, manifest.copy, file);
-      mkdirSync(path.dirname(target), { recursive: true });
-      writeText(target, readUpstream(source, commit, file));
-    }
-    writeText(path.join(upstreamDir, "upstream.json"), `${JSON.stringify({ ...manifest, commit, files: nextFiles }, null, 2)}\n`);
-    if (conflicts.length === 0) {
-      writePatches({ upstreamDir, bundledDir });
-      // An upstream file stored with CRLF would no longer match its blob id once written as LF.
-      const after = checkUpstreamSkills({ upstreamDir, bundledDir });
-      if (after.length > 0) throw new Error(`The update does not check:\n${after.join("\n")}`);
-    }
+    const nextProblems = [...copyProblems(next), ...patchProblems(next, new Set(conflicts))];
+    if (nextProblems.length > 0) throw new Error(`The update to ${commit.slice(0, 7)} does not check, so nothing was written:\n${nextProblems.join("\n")}`);
+    writeState(next, current, dirs);
     return { commit, conflicts };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
@@ -260,17 +331,19 @@ export function updateUpstreamSkills({ ref, from, upstreamDir = UPSTREAM_DIR, bu
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const [command = "check", ...rest] = process.argv.slice(2);
   if (command === "check") {
-    const problems = checkUpstreamSkills();
+    const problems = [...checkUpstreamSkills(), ...checkLicenseNotices()];
     if (problems.length > 0) {
       console.error(problems.join("\n"));
       process.exit(1);
     }
     const manifest = readManifest();
-    console.log(`Official skills match ${manifest.repository} at ${manifest.commit.slice(0, 7)} with their SIGMA patches.`);
+    console.log(`Official skills match ${manifest.repository} at ${manifest.commit.slice(0, 7)} with their SIGMA patches, and ${path.basename(NOTICES_FILE)} carries its license.`);
   } else if (command === "write-patch") {
     writePatches();
   } else if (command === "update") {
     const { conflicts } = updateUpstreamSkills(parseArgs(rest));
+    // The upstream LICENSE may have changed with the commit; THIRD_PARTY_NOTICES.md is not written here.
+    for (const problem of checkLicenseNotices()) console.error(problem);
     if (conflicts.length > 0) {
       console.error(`Conflicts in ${conflicts.map((file) => `official-skills/${file}`).join(", ")}. Resolve the markers, then run: node scripts/sync-upstream-skills.mjs write-patch`);
       process.exit(1);

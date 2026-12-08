@@ -29,7 +29,7 @@ node scripts/sync-upstream-skills.mjs update --ref <commit>        # コミッ�
 node scripts/sync-upstream-skills.mjs update --from ~/path/to/clone  # 手元の clone を使う（fetch しない）
 ```
 
-`update` は、前の写し・新しい公開版・今の SIGMA 版で三方向マージし、写し・`upstream.json`・差分を書き直す。公開版の `references/` や `scripts/` の変更も一覧に出すので、「書いた後の点検」の表を直す必要がないか見る。
+`update` は、前の写し・新しい公開版・今の SIGMA 版で三方向マージし、写し・`upstream.json`・同梱の SKILL.md・差分を書き直す。新しい中身はまずメモリと一時フォルダで作り、`check` と同じ検査（blob id の一致を含む）を通ってから、変わったファイルだけを書く。検査に落ちたら何も書かないので、そのまま再試行できる。公開版のファイルが CRLF で保存されていると、写し（LF）の blob id が公開版と合わなくなるため、理由を出して断る。公開版の `references/` や `scripts/` の変更も一覧に出すので、「書いた後の点検」の表を直す必要がないか見る。
 
 - 競合したら、`official-skills/sigma-hs-math-answers/SKILL.md` に `<<<<<<< SIGMA` の印が残る。直してから `node scripts/sync-upstream-skills.mjs write-patch` で差分を書き直す。
 - `description` を変えたら、`official-skill-definitions.ts` の定義と表示用の辞書（`desktop.resource.officialSkills.hsMathAnswers`）もそろえる。
@@ -46,5 +46,6 @@ node scripts/sync-upstream-skills.mjs update --from ~/path/to/clone  # 手元の
 
 - 写しの各ファイルの blob id が `upstream.json` と一致する（写しを手で直していない）。手元で公開版と突き合わせるなら `git -C <clone> ls-tree <commit> <path>` の id と比べる
 - 差分が写しにそのまま当たり、結果が同梱の SKILL.md と一致する
+- リポジトリの `THIRD_PARTY_NOTICES.md` が、写しの `LICENSE` を今のまま載せている（公開版の `LICENSE` が変わったら、`update` が知らせる）
 
-改行は、読むときにすべて LF にそろえ、書き出しも LF にする。`core.autocrlf=true` のチェックアウト（CRLF）でも、check・write-patch・update は LF のときと同じ結果になる。
+改行は、読むときにすべて LF にそろえ（`readText`。ライセンスの照合とテストの比較も同じ関数を通す）、書き出しも LF にする。`core.autocrlf=true` のチェックアウト（CRLF）でも、check・write-patch・update とテストは LF のときと同じ結果になる。
