@@ -79,6 +79,7 @@ const desktopAPI = {
     start: (fileId: string, document: unknown) => ipcRenderer.invoke("collaboration:start", fileId, document),
     join: (token: string) => ipcRenderer.invoke("collaboration:join", token),
     update: (fileId: string, update: string, operationId: string, kind: string, epoch: number, journal?: string) => ipcRenderer.invoke("collaboration:update", fileId, update, operationId, kind, epoch, journal),
+    repair: (fileId: string, update: string, operationId: string, epoch: number, journal?: string) => ipcRenderer.invoke("collaboration:repair", fileId, update, operationId, epoch, journal),
     flush: (fileId: string, online?: boolean) => ipcRenderer.invoke("collaboration:flush", fileId, online),
     approve: (fileId: string, approval: unknown) => ipcRenderer.invoke("collaboration:approve", fileId, approval),
     members: (fileId: string) => ipcRenderer.invoke("collaboration:members", fileId),
