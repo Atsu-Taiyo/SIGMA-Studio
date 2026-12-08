@@ -239,7 +239,8 @@ export class SharedDocument {
    * next try.
    */
   offerRepair(): Uint8Array | undefined {
-    const records = this.recordPending;
+    const client = String(this.doc.clientID);
+    const records = this.recordPending && !this.repairingClients.has(client);
     this.recordPending = false;
     const lost = this.repairPending ? this.lostEntries() : [];
     this.repairPending = false;
@@ -249,9 +250,8 @@ export class SharedDocument {
       // A client id no writer of this document has used: Yjs takes each writer's items in clock order.
       while (replica.doc.clientID === this.doc.clientID || this.doc.store.clients.has(replica.doc.clientID))
         replica.doc.clientID = crypto.getRandomValues(new Uint32Array(1))[0];
-      const client = String(this.doc.clientID);
       replica.doc.transact(() => {
-        if (records && !replica.repairingClients.has(client)) replica.repairingClients.set(client, 1);
+        if (records) replica.repairingClients.set(client, 1);
         replica.listAgain(lost.map(({ id, list }) => ({ id, token: crypto.randomUUID(), list })));
       });
       const update = replica.difference(this.vector());
