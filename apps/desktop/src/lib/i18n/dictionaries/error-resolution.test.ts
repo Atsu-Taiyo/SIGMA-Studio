@@ -62,6 +62,8 @@ describe("error namespace resolution", () => {
           message: "message",
           value: "value",
           version: 1,
+          reply: "INVALID_REQUEST",
+          reason: "custom@content.#.children",
         } as never) as unknown as string;
         return !value || value === key || value.includes("{{");
       });

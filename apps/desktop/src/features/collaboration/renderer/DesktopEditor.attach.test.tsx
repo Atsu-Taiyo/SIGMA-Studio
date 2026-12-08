@@ -9,6 +9,7 @@ import { toBase64 } from "../model/protocol";
 import type { ObjectValue } from "../model/value";
 import type { CollaborationBridge, SessionInfo } from "../model/bridge";
 import { DesktopEditor } from "./DesktopEditor";
+import { FLUSH_OVERLAY_CHANGES_EVENT } from "@/components/editor/page-overlay-types";
 
 let host: DocumentSessionHost;
 let bridge: CollaborationBridge;
@@ -56,6 +57,102 @@ it("attaches B after reset while viewing A still waits for the network", async (
     expect(host.get("file-b")).toBeDefined();
   } finally {
     await act(async () => { finishView(); });
+    await act(async () => root.unmount());
+  }
+});
+
+// Review of #574, again: a shape moved just before the switch waits 250ms before the figure layer writes it.
+// The window answered once the session's own writes were saved, so the copy was made without the move, and
+// the switch replaced the document the move waited in. The layer now writes it before input stops.
+it("writes what a figure layer still holds before it stops input, and answers once that is saved", async () => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const a = snapshot("file-a");
+  let receive!: Parameters<CollaborationBridge["onEvent"]>[0];
+  const writes: { resolve: () => void }[] = [];
+  bridge = {
+    info: vi.fn(async () => ({ configured: true, user: null, sessions: [a], restrictedFileIds: ["file-a"] })),
+    view: vi.fn(async () => {}), presence: vi.fn(async () => {}), visibleFiles: vi.fn(async () => {}),
+    update: vi.fn(() => new Promise<void>((resolve) => { writes.push({ resolve }); })),
+    flush: vi.fn(async () => {}),
+    inputPaused: vi.fn(async () => {}),
+    onEvent: vi.fn((listener) => { receive = listener; return () => {}; }),
+  } as unknown as CollaborationBridge;
+  const root = createRoot(document.createElement("div"));
+  // A figure layer with a moved shape waiting for its save, as `useOverlaySaveEffects` listens.
+  let held = true;
+  const layer = () => {
+    if (!held) return;
+    held = false;
+    const session = host.get("file-a")!;
+    const before = session.project();
+    session.change(before, { ...before, content: [...before.content, { type: "paragraph", id: "p_moved", children: [{ type: "text", text: "図形を動かした" }] }] } as typeof before);
+  };
+  window.addEventListener(FLUSH_OVERLAY_CHANGES_EVENT, layer);
+  try {
+    await act(async () => root.render(<DesktopEditor />));
+    await host.attachSession!("file-a", true);
+    const session = host.get("file-a")!;
+
+    await act(async () => receive({ type: "input", fileId: "file-a", pauseId: "pause-1", paused: true }));
+    // The layer wrote while the session still took edits, and input then stopped.
+    expect(held).toBe(false);
+    expect(writes).toHaveLength(1);
+    expect(JSON.stringify(session.project())).toContain("図形を動かした");
+    expect(session.writable).toBe(false);
+    expect(bridge.inputPaused).not.toHaveBeenCalled();
+    await act(async () => { writes[0]!.resolve(); });
+    expect(bridge.inputPaused).toHaveBeenCalledWith("file-a", "pause-1", true);
+  } finally {
+    window.removeEventListener(FLUSH_OVERLAY_CHANGES_EVENT, layer);
+    await act(async () => root.unmount());
+  }
+});
+
+// Review of #574: main switches a document's record only after the window stopped input and every edit it
+// took reached main. The window answers the stop once its queued edits were saved, and says when one was not.
+it("stops input while main switches the record, and answers once the edits it took are saved", async () => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const a = snapshot("file-a");
+  let receive!: Parameters<CollaborationBridge["onEvent"]>[0];
+  const writes: { resolve: () => void; reject: (error: Error) => void }[] = [];
+  bridge = {
+    info: vi.fn(async () => ({ configured: true, user: null, sessions: [a], restrictedFileIds: ["file-a"] })),
+    view: vi.fn(async () => {}), presence: vi.fn(async () => {}), visibleFiles: vi.fn(async () => {}),
+    update: vi.fn(() => new Promise<void>((resolve, reject) => { writes.push({ resolve, reject }); })),
+    flush: vi.fn(async () => {}),
+    inputPaused: vi.fn(async () => {}),
+    onEvent: vi.fn((listener) => { receive = listener; return () => {}; }),
+  } as unknown as CollaborationBridge;
+  const root = createRoot(document.createElement("div"));
+  const typed = (session: NonNullable<ReturnType<DocumentSessionHost["get"]>>, text: string) => {
+    const before = session.project();
+    session.change(before, { ...before, content: [...before.content, { type: "paragraph", id: `p_${text.length}_${writes.length}`, children: [{ type: "text", text }] }] } as typeof before);
+  };
+  try {
+    await act(async () => root.render(<DesktopEditor />));
+    await host.attachSession!("file-a", true);
+    const session = host.get("file-a")!;
+    typed(session, "停止の直前の入力");
+    expect(writes).toHaveLength(1);
+
+    await act(async () => receive({ type: "input", fileId: "file-a", pauseId: "pause-1", paused: true }));
+    expect(session.writable).toBe(false);
+    expect(() => typed(session, "停止中の入力")).toThrow("READ_ONLY");
+    expect(writes).toHaveLength(1);
+    // The edit taken before the stop has not reached main yet: no answer.
+    expect(bridge.inputPaused).not.toHaveBeenCalled();
+    await act(async () => { writes[0]!.resolve(); });
+    expect(bridge.inputPaused).toHaveBeenCalledWith("file-a", "pause-1", true);
+
+    await act(async () => receive({ type: "input", fileId: "file-a", pauseId: "pause-1", paused: false }));
+    expect(session.writable).toBe(true);
+
+    // An edit that could not be saved: the window says so, and main gives the switch up.
+    typed(session, "保存できない入力");
+    await act(async () => receive({ type: "input", fileId: "file-a", pauseId: "pause-2", paused: true }));
+    await act(async () => { writes[1]!.reject(new Error("LOCAL_SAVE_FAILED")); });
+    expect(bridge.inputPaused).toHaveBeenLastCalledWith("file-a", "pause-2", false);
+  } finally {
     await act(async () => root.unmount());
   }
 });
