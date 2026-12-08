@@ -140,6 +140,9 @@ export async function deleteDocument(fileId: string, options?: { expectedRevisio
   return getRuntimeLibrary().deleteFile(fileId, options);
 }
 
+// 「開いている教材」の記録はすぐ送る。届いた順に書くのは保存先の役目 (デスクトップ版は main プロセスの
+// 共有カタログ、ブラウザ版は IndexedDB のトランザクション)。画面の中で前の記録を待つと、そのあいだに
+// 読み込み直したり画面を移ったりしたとき、最後の選択が送られずに消える。
 export async function saveWorkspaceState(state: WorkspaceState): Promise<StorageResult> {
   return getRuntimeLibrary().saveWorkspace(state);
 }
