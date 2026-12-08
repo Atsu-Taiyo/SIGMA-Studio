@@ -351,10 +351,13 @@ SigmaDoc
   ├─ desktop editor → editable derived views → SigmaDoc patch
   ├─ paged preview  → PageCanvas → OutputSession → PDF
   ├─ approximate preview → shared static renderer
-  └─ web viewer     → shared static renderer → read-only React DOM
+  ├─ web viewer     → shared static renderer → read-only React DOM
+  └─ flow HTML      → shared static renderer (no pages) → HTML string at build time
 ```
 
 Viewerはhostから渡されたSigmaDocを検証し、新しいdocumentオブジェクトを受け取るたびにページ組版をやり直します。Viewer自身はfetch、polling、storage、asset署名URLの解決を行いません。
+
+`@sigma-studio/viewer/server`の`renderSigmaDocHtml`は、同じ静的描画をページ割りなしで並べる「流す形」(`components/print/SigmaDocFlowSurface.tsx`) を`renderToStaticMarkup`でHTML文字列にします。2つ目のページ組版ではなく、ページ・段・縮小・ヘッダー/フッターを持たないので、測定もDOMも要りません。本文ブロックは紙面と同じ`PrintBlock`が描き、流す形だけが`static-block-decoration.tsx`のProviderでブロックの前後に図を差し込みます (紙面はProviderを置かないので何も変わりません)。段落に固定した図は`flow-figures.ts`が固定先の段落ごとにまとめ、段落の左上を原点に紙面と同じ解決関数で座標を解き、`exportOverlaySvg`で切り出します。ページに固定した図形は置き場所が決まらないので出さず、呼び出し側へ`omittedShapeIds`で返します。数式は`MathSourceTextProvider`の下でだけ元のTeXを見えない文字として添えます。
 
 画像はv1では`data:image/png`、`data:image/jpeg`、`data:image/webp`、`data:image/svg+xml`だけを表示します。raster画像はbase64と実ファイル署名を検証し、SVGはactive contentと外部resource参照を拒否します。外部URL、`blob:`、`sigma-doc-storage://`は通信せずplaceholderに置き換えます。SVG data URLもDOMへ展開せず、静的SVGの`<image>`として描画します。
 

@@ -35,6 +35,55 @@ export function MaterialPage({ document }: { document: SigmaDocument }) {
 
 ホストが新しい`document`オブジェクトを渡すと、ViewerはSigmaDocを再検証して表示を更新します。Viewer自身はfetch、polling、保存を行いません。
 
+## ビルド時にHTMLにする（流す形）
+
+`@sigma-studio/viewer/server`の`renderSigmaDocHtml`は、教材をDOMなしでHTML文字列にします。静的サイトのビルド（Nextの`output: "export"`など）でNodeから呼び、出てきたHTMLをそのままページに入れます。
+
+`SigmaDocViewer`がA4の紙面を組んで画面幅に縮めるのに対し、こちらはページ割りも縮小もしない「流す形」です。本文は画面の幅で折り返し、360px幅でも横にはみ出しません。JavaScriptなしで読めます。
+
+```ts
+// ビルド時に Node で実行する（ブラウザへは送らない）
+import { readFile } from "node:fs/promises";
+import { renderSigmaDocHtml } from "@sigma-studio/viewer/server";
+
+const source = JSON.parse(await readFile("content/todai-2022-rikei-5.sigma", "utf8"));
+const { html, errors, omittedShapeIds } = renderSigmaDocHtml(source, {
+  visibleParts: ["problem", "solution", "comments"], // 省略時は全部（制作コメントは出さない）
+});
+if (omittedShapeIds.length > 0) {
+  console.warn("流す形に置けない図形（ページに固定）:", omittedShapeIds);
+}
+```
+
+```tsx
+// ページ側。見た目は styles.css が付ける
+import "@sigma-studio/viewer/styles.css";
+
+export function Material({ html }: { html: string }) {
+  return <div dangerouslySetInnerHTML={{ __html: html }} />;
+}
+```
+
+HTMLに入るもの:
+
+- 見出し・段落・リスト・引用・コード・箱・段組・問題（導入文・問題文・コメント・解答）。問題の領域の前には「コメント」「解答」の区切りが入ります（`areaLabels`で変更・非表示、`locale: "en"`で英語）
+- 数式はビルド時に組んだHTML（MathLive）と、読み上げ・検索用の元のTeX（`\(...\)`、見た目には出さない）
+- 段落に固定した図・グラフ・表は、紙面と同じ描画のインラインSVG。図の置き場として空けた段落（空白だけの段落）は図に置き換わり、狭い画面では縦横比を保って縮みます
+- `<script>`は含みません
+
+入らないもの: ページに固定した図形（`omittedShapeIds`に返るので、SIGMA Studioで段落に固定し直してください）、ヘッダー・フッター、書き込み用の空き（問題の最小の高さ）。画像の扱いは下の「画像の扱い」と同じで、使えない画像は代わりの枠を描いて`errors`に`unsupported-asset`を返します。SigmaDocとして読めない入力には`SigmaDocParseError`を投げます。
+
+Next.jsのサーバーコンポーネントでは、ReactがRSC用の版に差し替わるため、そのままimportするとビルドに失敗します。`import(/* webpackIgnore: true */ "@sigma-studio/viewer/server")`でNodeに直接読ませるか、ビルド用のスクリプトでHTMLを作ってから読み込んでください。
+
+```ts
+type ViewerServer = typeof import("@sigma-studio/viewer/server");
+const { renderSigmaDocHtml } = (await import(
+  /* webpackIgnore: true */ "@sigma-studio/viewer/server"
+)) as ViewerServer;
+```
+
+あとからブラウザで動きを足す場合も、HTMLの各ブロックには`data-sigma-doc-id`（SigmaDocのブロックID）、図には`data-sigma-doc-flow-figure`（固定先の段落ID）が付いているので、そこを手がかりにできます。
+
 ## AIコーディングエージェントに導入させる
 
 AIエージェントは次の順序で導入してください。
@@ -97,6 +146,27 @@ interface SigmaDocViewerProps {
 ```
 
 `hideProblemNumbers`はSigmaDocの採番設定より優先して問題番号を非表示にします。`maxHeightPx`に正のpx値を指定すると、その高さを超えた場合だけ下端をフェードし、「すべて表示」ボタンを表示します。このボタンは表示範囲を広げるだけで、SigmaDocを変更しません。
+
+### `renderSigmaDocHtml`（`@sigma-studio/viewer/server`）
+
+```ts
+function renderSigmaDocHtml(
+  input: unknown,
+  options?: {
+    visibleParts?: readonly ("problem" | "solution" | "comments")[];
+    hideProblemNumbers?: boolean;
+    areaLabels?: boolean | Partial<Record<"lead" | "prompt" | "hints" | "solution", string>>;
+    locale?: "ja" | "en";
+    className?: string;
+  },
+): {
+  html: string; // <section class="sigma-viewer sigma-viewer--flow">…</section>
+  errors: SigmaDocViewerError[];
+  omittedShapeIds: string[];
+};
+```
+
+同期関数です。`visibleParts`と`hideProblemNumbers`は`SigmaDocViewer`と同じ意味です。`parseSigmaDocument`と型も`@sigma-studio/viewer/server`からimportできます。
 
 ### Validation
 

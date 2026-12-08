@@ -10,6 +10,8 @@
   "include": [
     "src/index.ts",
     "src/SigmaDocViewer.tsx",
+    "src/server.ts",
+    "src/viewer-document.ts",
     "src/internal-runtime.d.ts",
     "src/types.ts",
     "src/overlay-types.ts"

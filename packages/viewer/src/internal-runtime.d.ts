@@ -43,3 +43,22 @@ declare module "@sigma-studio/viewer-internal/css-safety" {
   /** A safe scalar shaped like a font family list. */
   export function isSafeCssFontFamily(value: unknown): value is string;
 }
+
+declare module "@sigma-studio/viewer-internal/flow-surface" {
+  type ProblemAreaKind = import("./types.js").ProblemAreaKind;
+  type SigmaDocFlowAreaLabels = Partial<Record<ProblemAreaKind, string>>;
+
+  interface SigmaDocFlowSurfaceProps {
+    document: import("./types.js").SigmaDocument;
+    areaLabels?: SigmaDocFlowAreaLabels;
+    className?: string;
+  }
+
+  /** Page-free, measurement-free document surface that renders in one static pass. */
+  export const SigmaDocFlowSurface: import("react").ComponentType<SigmaDocFlowSurfaceProps>;
+  export function getDefaultFlowAreaLabels(locale: "ja" | "en"): SigmaDocFlowAreaLabels;
+  export function planFlowFigures(document: import("./types.js").SigmaDocument): {
+    figures: ReadonlyArray<{ id: string; anchorBlockId: string; placement: "before" | "after" | "replace" }>;
+    omittedShapeIds: readonly string[];
+  };
+}
