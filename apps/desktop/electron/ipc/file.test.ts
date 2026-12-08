@@ -90,6 +90,9 @@ const B5 = {
 describe("file:export-pdf", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.printToPDF.mockReset();
+    mocks.hiddenLoadURL.mockReset();
+    mocks.hiddenClose.mockReset();
     mocks.handlers.clear();
     mocks.hiddenLoadURL.mockResolvedValue(undefined);
     mocks.hiddenExecuteJavaScript.mockResolvedValue(true);
@@ -341,6 +344,102 @@ describe("file:export-pdf", () => {
     const parsed = await PDFDocument.load(mocks.writeFile.mock.calls[0][1]);
     expect(parsed.getPageCount()).toBe(2);
     expect(mocks.hiddenClose).toHaveBeenCalled();
+  });
+
+  it("falls back to single-page printing when batched printToPDF throws and saves the PDF", async () => {
+    const singlePagePdf = await createPdf(1, B5.pageWidthMm, B5.pageHeightMm);
+    mocks.showSaveDialog.mockResolvedValue({ canceled: false, filePath: "/Users/test/Downloads/教材.pdf" });
+    mocks.printToPDF
+      .mockRejectedValueOnce(new Error("batched printToPDF failed"))
+      .mockResolvedValueOnce(singlePagePdf)
+      .mockResolvedValueOnce(singlePagePdf);
+
+    registerFileIpc({ getMainWindow: () => null });
+
+    await expect(mocks.handlers.get("file:export-pdf")!({ sender }, B5)).resolves.toEqual({
+      filePath: "/Users/test/Downloads/教材.pdf",
+      pageCount: 2,
+    });
+    expect(mocks.printToPDF).toHaveBeenCalledTimes(3);
+    expect(mocks.writeFile).toHaveBeenCalledTimes(1);
+    const parsed = await PDFDocument.load(mocks.writeFile.mock.calls[0][1]);
+    expect(parsed.getPageCount()).toBe(2);
+    expect(mocks.hiddenClose).toHaveBeenCalled();
+  });
+
+  it("falls back to single-page printing when a batched chunk has mismatched MediaBox", async () => {
+    const wrongSizeChunkPdf = await createPdf(2, 210, 297);
+    const singlePagePdf = await createPdf(1, B5.pageWidthMm, B5.pageHeightMm);
+    mocks.showSaveDialog.mockResolvedValue({ canceled: false, filePath: "/Users/test/Downloads/教材.pdf" });
+    mocks.printToPDF
+      .mockResolvedValueOnce(wrongSizeChunkPdf)
+      .mockResolvedValueOnce(singlePagePdf)
+      .mockResolvedValueOnce(singlePagePdf);
+
+    registerFileIpc({ getMainWindow: () => null });
+
+    await expect(mocks.handlers.get("file:export-pdf")!({ sender }, B5)).resolves.toEqual({
+      filePath: "/Users/test/Downloads/教材.pdf",
+      pageCount: 2,
+    });
+    expect(mocks.printToPDF).toHaveBeenCalledTimes(3);
+    const parsed = await PDFDocument.load(mocks.writeFile.mock.calls[0][1]);
+    expect(parsed.getPageCount()).toBe(2);
+  });
+
+  it("produces zero unhandledRejections when preview capture fails and closing the loading hidden window rejects loadURL", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      let rejectLoad: ((err: Error) => void) | undefined;
+      mocks.hiddenLoadURL.mockImplementation(() => new Promise<void>((_, reject) => {
+        rejectLoad = reject;
+      }));
+      mocks.hiddenClose.mockImplementation(() => {
+        rejectLoad?.(new Error("ERR_ABORTED: window closed during loadURL"));
+      });
+      mocks.showSaveDialog.mockResolvedValue({ canceled: false, filePath: "/Users/test/Downloads/教材.pdf" });
+      mocks.executeJavaScript.mockRejectedValueOnce(new Error("capture failed mid-export"));
+
+      registerFileIpc({ getMainWindow: () => null });
+
+      await expect(mocks.handlers.get("file:export-pdf")!({ sender }, B5)).rejects.toThrow("capture failed mid-export");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(mocks.hiddenClose).toHaveBeenCalled();
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("produces zero unhandledRejections when loadURL rejects before image preparation fails", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      mocks.hiddenLoadURL.mockImplementation(() => Promise.reject(new Error("ERR_FAILED: hidden loadURL failed")));
+      mocks.showSaveDialog.mockResolvedValue({ canceled: false, filePath: "/Users/test/Downloads/教材.pdf" });
+      mocks.executeJavaScript.mockImplementation(async (script: string) => script.includes("pdfCaptureMode")
+        ? {
+          ...B5,
+          htmlLang: "ja",
+          htmlClass: "",
+          htmlStyle: "",
+          cssText: "",
+          pageHtmls: ['<div class="paged-surface-page"><img src="sigma-doc-storage://asset_1"></div>', '<div class="paged-surface-page">p2</div>'],
+        }
+        : B5);
+
+      registerFileIpc({ getMainWindow: () => null, resolveSessionImage: async () => { throw new Error("PDF_IMAGE_UNAVAILABLE"); } });
+
+      await expect(mocks.handlers.get("file:export-pdf")!({ sender }, B5)).rejects.toThrow("教材の画像を読み込めなかったため");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(mocks.hiddenClose).toHaveBeenCalled();
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 
   it("fails closed when Chromium returns more than one page for an isolated page", async () => {

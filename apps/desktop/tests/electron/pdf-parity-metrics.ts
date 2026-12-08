@@ -32,6 +32,9 @@ export interface EditorTextRun {
   height: number;
   baselineY: number;
   source: "body" | "math" | "running" | "overlay";
+  /** Horizontal bounds of the containing block/column on the page (used when a text node wraps across lines). */
+  containerLeft?: number;
+  containerRight?: number;
 }
 
 export interface PdfTextItem {
@@ -407,6 +410,8 @@ export async function captureEditorPages(
         height: number;
         baselineY: number;
         source: "body" | "math" | "running" | "overlay";
+        containerLeft?: number;
+        containerRight?: number;
       }> = [];
 
       const walker = document.createTreeWalker(canvas, NodeFilter.SHOW_TEXT);
@@ -446,23 +451,90 @@ export async function captureEditorPages(
         });
         if (matchingRects.length === 0) continue;
 
-        // If a text node wraps across lines, record the first visible rect for the start
-        // of the text node (or full trimmed text if single-line).
-        const first = matchingRects[0];
-        const x = first.left - pageLeft;
-        const top = first.top - pageTop;
-        const bottom = first.bottom - pageTop;
-        collected.push({
-          pageIndex: index,
-          str: trimmed,
-          x,
-          top,
-          bottom,
-          width: first.width,
-          height: first.height,
-          baselineY: top + first.height * ascentRatio,
-          source,
-        });
+        const block = parent.closest("p, h1, h2, h3, h4, h5, h6, li, td, th, .overlay-shape, .page-running-region") ?? parent;
+        const blockRect = block.getBoundingClientRect();
+        const containerLeft = blockRect.left - pageLeft;
+        const containerRight = blockRect.right - pageLeft;
+
+        // Fast path: single-line text node.
+        if (rects.length === 1) {
+          const first = matchingRects[0];
+          const top = first.top - pageTop;
+          collected.push({
+            pageIndex: index,
+            str: trimmed,
+            x: first.left - pageLeft,
+            top,
+            bottom: first.bottom - pageTop,
+            width: first.width,
+            height: first.height,
+            baselineY: top + first.height * ascentRatio,
+            source,
+            containerLeft,
+            containerRight,
+          });
+          continue;
+        }
+
+        // Multi-line text node: split into exact visual lines so line-break positions are
+        // verified directly and wrapped lines cannot interleave tall inline math or columns.
+        interface LineSeg {
+          text: string;
+          left: number;
+          right: number;
+          top: number;
+          bottom: number;
+        }
+        const lines: LineSeg[] = [];
+        let cur: LineSeg | null = null;
+        let pos = startOffset;
+        while (pos < endOffset) {
+          const cp = raw.codePointAt(pos) ?? 0;
+          const step = cp > 0xffff ? 2 : 1;
+          const ch = raw.slice(pos, pos + step);
+          pos += step;
+          if (ch === "\u200b") continue;
+          range.setStart(node, pos - step);
+          range.setEnd(node, pos);
+          const chRect = Array.from(range.getClientRects()).find((r) => r.width > 0.1 && r.height > 0.1);
+          if (!chRect) {
+            if (cur) cur.text += ch;
+            continue;
+          }
+          if (cur && Math.abs(chRect.top - cur.top) <= Math.max(4, cur.bottom - cur.top) * 0.5) {
+            cur.text += ch;
+            cur.left = Math.min(cur.left, chRect.left);
+            cur.right = Math.max(cur.right, chRect.right);
+            cur.top = Math.min(cur.top, chRect.top);
+            cur.bottom = Math.max(cur.bottom, chRect.bottom);
+          } else {
+            if (cur) lines.push(cur);
+            cur = { text: ch, left: chRect.left, right: chRect.right, top: chRect.top, bottom: chRect.bottom };
+          }
+        }
+        if (cur) lines.push(cur);
+
+        for (const line of lines) {
+          const lineStr = line.text.trim();
+          if (!lineStr) continue;
+          const midY = (line.top + line.bottom) / 2;
+          if (midY < pageTop - 1 || midY > pageBottom + 1) continue;
+          const top = line.top - pageTop;
+          const height = line.bottom - line.top;
+          collected.push({
+            pageIndex: index,
+            str: lineStr,
+            x: line.left - pageLeft,
+            top,
+            bottom: line.bottom - pageTop,
+            width: line.right - line.left,
+            height,
+            baselineY: top + height * ascentRatio,
+            source,
+            containerLeft,
+            containerRight,
+          });
+        }
       }
       return collected;
     }, pageIndex);
@@ -737,6 +809,49 @@ function percentile(sorted: number[], p: number): number {
  * Handles PDF font-subset splitting (where one editor text node is emitted as multiple PDF
  * text items) by matching the leading characters of each editor run to the nearest PDF item.
  */
+export interface PageParityThresholds {
+  maxNonAaDiffRatio: number;
+  maxP95TextDxPx: number;
+  maxP95TextDyPx: number;
+  /** Defaults to 0 so any missing body, header, footer, page number, math, or overlay text fails parity. */
+  maxUnmatchedRuns?: number;
+}
+
+export interface PageParityVerdict {
+  ok: boolean;
+  failures: string[];
+}
+
+export function evaluatePageParity(
+  imageDiff: ImageDiffMetrics,
+  textDiff: TextDiffMetrics,
+  thresholds: PageParityThresholds,
+): PageParityVerdict {
+  const failures: string[] = [];
+  const maxUnmatched = thresholds.maxUnmatchedRuns ?? 0;
+  if (imageDiff.nonAaDiffRatio > thresholds.maxNonAaDiffRatio) {
+    failures.push(
+      `page ${imageDiff.pageIndex + 1} non-AA pixel diff ratio ${imageDiff.nonAaDiffRatio.toFixed(6)} > ${thresholds.maxNonAaDiffRatio}`,
+    );
+  }
+  if (textDiff.unmatchedCount > maxUnmatched) {
+    failures.push(
+      `page ${textDiff.pageIndex + 1} missing/unmatched editor text (${textDiff.unmatchedCount} > ${maxUnmatched}): ${textDiff.unmatchedSamples.join(", ")}`,
+    );
+  }
+  if (textDiff.p95DxPx > thresholds.maxP95TextDxPx) {
+    failures.push(
+      `page ${textDiff.pageIndex + 1} p95 text dx ${textDiff.p95DxPx}px > ${thresholds.maxP95TextDxPx}px`,
+    );
+  }
+  if (textDiff.p95DyPx > thresholds.maxP95TextDyPx) {
+    failures.push(
+      `page ${textDiff.pageIndex + 1} p95 text dy ${textDiff.p95DyPx}px > ${thresholds.maxP95TextDyPx}px`,
+    );
+  }
+  return { ok: failures.length === 0, failures };
+}
+
 export function comparePageTextPositions(
   pageIndex: number,
   editorRuns: readonly EditorTextRun[],
@@ -745,38 +860,79 @@ export function comparePageTextPositions(
   const matches: TextMatchSample[] = [];
   const unmatched: string[] = [];
 
-  // Normalize whitespace & full-width/math punctuation variants slightly for matching.
-  const norm = (s: string) => s.replace(/\s+/g, "").replace(/\u2212/g, "-");
+  // Normalize whitespace and minus sign variants without dropping any visible characters.
+  const norm = (s: string) => s.replace(/[\s\u200b\u3000]+/g, "").replace(/\u2212/g, "-");
+  const itemsInReadingOrder = [...pdfItems].sort(
+    (a, b) => Math.round(a.baselineY / 4) - Math.round(b.baselineY / 4) || a.x - b.x,
+  );
 
   for (const run of editorRuns) {
     const target = norm(run.str);
     if (!target) continue;
-    // Skip single punctuation/operator fragments in math that PDF subsets split into vector paths
-    // or glyphs with custom encoding; still check alphanumeric & CJK characters.
     const firstChar = target[0];
     if (!firstChar) continue;
 
-    // Candidate PDF items whose normalized text starts with or contains the leading token,
-    // or whose leading character matches the run's leading character.
+    const sameLineItems = pdfItems
+      .filter((item) => Math.abs(item.baselineY - run.baselineY) <= 10)
+      .sort((a, b) => a.x - b.x);
+
+    // 1. Find the local positional anchor on the same baseline band.
     let best: { item: PdfTextItem; dx: number; dy: number; dist: number } | null = null;
     const prefix2 = target.slice(0, Math.min(2, target.length));
-    for (const item of pdfItems) {
+    for (const item of sameLineItems) {
       const candidate = norm(item.str);
       if (!candidate) continue;
-      const prefixMatches = candidate.startsWith(prefix2) || target.startsWith(candidate) || candidate[0] === firstChar;
-      if (!prefixMatches) continue;
-      const dx = item.x - run.x;
       const dy = item.baselineY - run.baselineY;
-      // Only consider candidates within a tight locality so identical single digits inside
-      // complex fractions do not falsely match another term on the same line.
-      if (Math.abs(dx) > 14 || Math.abs(dy) > 10) continue;
-      const dist = Math.hypot(dx, dy);
-      if (!best || dist < best.dist) {
-        best = { item, dx, dy, dist };
+      const dx = item.x - run.x;
+
+      if (
+        Math.abs(dx) <= 14
+        && (candidate.startsWith(prefix2) || target.startsWith(candidate) || candidate[0] === firstChar)
+      ) {
+        const dist = Math.hypot(dx, dy);
+        if (!best || dist < best.dist) {
+          best = { item, dx, dy, dist };
+        }
+        continue;
+      }
+
+      // PDF.js may coalesce adjacent same-font tokens (e.g. "x dx", "+ 1)", "= ∣ ∣∣ ∣ cos").
+      if (
+        candidate.includes(target)
+        && run.x >= item.x - 6
+        && run.x <= item.x + Math.max(item.width, 4) + 8
+      ) {
+        const dist = Math.abs(dy) + 0.01;
+        if (!best || dist < best.dist) {
+          best = { item, dx: 0, dy, dist };
+        }
       }
     }
 
+    // 2. Verify full normalized text completeness (prevents partial truncation like "2 / 2" -> "2").
+    let textPresent = false;
     if (best) {
+      const localLineText = sameLineItems
+        .filter((item) => item.x + Math.max(item.width, 2) >= run.x - 14 && item.x <= run.x + Math.max(run.width, 8) + 24)
+        .map((item) => norm(item.str))
+        .join("");
+      if (localLineText.includes(target)) {
+        textPresent = true;
+      } else if (run.source === "body" || run.source === "overlay") {
+        // Multi-line wrapped paragraphs/labels span multiple lines below run.baselineY within their column/block.
+        const minX = run.containerLeft !== undefined ? run.containerLeft - 10 : -Infinity;
+        const maxX = run.containerRight !== undefined ? run.containerRight + 10 : Infinity;
+        const blockFromLine = itemsInReadingOrder
+          .filter((item) => item.baselineY >= run.baselineY - 12 && item.x >= minX && item.x <= maxX)
+          .map((item) => norm(item.str))
+          .join("");
+        if (blockFromLine.includes(target)) {
+          textPresent = true;
+        }
+      }
+    }
+
+    if (best && textPresent) {
       matches.push({
         str: run.str.slice(0, 24),
         source: run.source,

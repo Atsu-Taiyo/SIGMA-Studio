@@ -10,6 +10,7 @@ import {
   captureEditorPages,
   comparePageImages,
   comparePageTextPositions,
+  evaluatePageParity,
   inspectPdf,
   summarizeProfileStages,
   waitForEditorSettled,
@@ -272,9 +273,12 @@ for (const item of PARITY_CASES) {
       });
 
       if (process.env.SIGMA_PDF_PARITY_REPORT_ONLY !== "1") {
-        expect.soft(imageDiff.nonAaDiffRatio, `${item.name} page ${pageIndex + 1} non-AA pixel diff ratio`).toBeLessThanOrEqual(item.maxNonAaDiffRatio);
-        expect.soft(textDiff.p95DxPx, `${item.name} page ${pageIndex + 1} p95 text dx`).toBeLessThanOrEqual(item.maxP95TextDxPx);
-        expect.soft(textDiff.p95DyPx, `${item.name} page ${pageIndex + 1} p95 text dy`).toBeLessThanOrEqual(item.maxP95TextDyPx);
+        const verdict = evaluatePageParity(imageDiff, textDiff, {
+          maxNonAaDiffRatio: item.maxNonAaDiffRatio,
+          maxP95TextDxPx: item.maxP95TextDxPx,
+          maxP95TextDyPx: item.maxP95TextDyPx,
+        });
+        expect.soft(verdict.failures, `${item.name} page ${pageIndex + 1} parity checks`).toEqual([]);
       }
     }
 

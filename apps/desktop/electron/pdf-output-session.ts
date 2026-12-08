@@ -71,15 +71,24 @@ export async function renderPdfOutputSession(
   try {
     const useBatchedChunks = expectation.pageCount > 1;
     const workerCount = getPdfWorkerCount(expectation.pageCount);
+    const spawnAndLoadWorker = async (): Promise<BrowserWindow> => {
+      const window = createHiddenPdfWindow(webContents, expectation);
+      workers.push(window);
+      await profile.measure("window-load", () => loadHiddenPdfDocument(window, webContents));
+      return window;
+    };
 
     // Spin up hidden blank worker windows in parallel with capturing CSS & page HTML from renderer.
-    const workersPromise = Promise.all(
-      Array.from({ length: workerCount }, async () => {
-        const window = createHiddenPdfWindow(webContents, expectation);
-        workers.push(window);
-        await profile.measure("window-load", () => loadHiddenPdfDocument(window, webContents));
-        return window;
-      }),
+    // Attach both fulfillment and rejection handlers at creation time so aborting capture/images
+    // and closing a loading window in `finally` can never emit an unhandledRejection.
+    type WorkerLoadResult =
+      | { ok: true; workers: BrowserWindow[] }
+      | { ok: false; error: unknown };
+    const workersPromise: Promise<WorkerLoadResult> = Promise.all(
+      Array.from({ length: workerCount }, () => spawnAndLoadWorker()),
+    ).then(
+      (loaded) => ({ ok: true as const, workers: loaded }),
+      (error: unknown) => ({ ok: false as const, error }),
     );
 
     const captured = await profile.measure("capture-ipc", () => capturePdfBatch(webContents, expectation));
@@ -103,7 +112,11 @@ export async function renderPdfOutputSession(
       () => Promise.all(captured.pageHtmls.map((html) => inlineSessionImages(html, cachedResolveImage))),
     );
 
-    const readyWorkers = await workersPromise;
+    const workerLoad = await workersPromise;
+    if (!workerLoad.ok) {
+      throw workerLoad.error;
+    }
+    const readyWorkers = workerLoad.workers;
 
     const shellCss = `${captured.cssText}\n${buildHiddenPageCss(expectation, useBatchedChunks)}`;
     const shellHtml = buildShellHtml(captured, shellCss);
@@ -137,13 +150,13 @@ export async function renderPdfOutputSession(
           chunk.startIndex,
         );
         if (Array.isArray(timings)) profile.record(timings, chunk.startIndex);
-        const pdf = await profile.measure(
-          "print-to-pdf",
-          () => printWindowToPdf(worker, expectation),
-          chunk.startIndex,
-        );
 
         if (!useBatchedChunks) {
+          const pdf = await profile.measure(
+            "print-to-pdf",
+            () => printWindowToPdf(worker, expectation),
+            chunk.startIndex,
+          );
           const singleDoc = await profile.measure(
             "validate-page",
             () => loadValidatedChunkOrThrow(pdf, expectation, 1, chunk.startIndex),
@@ -152,22 +165,27 @@ export async function renderPdfOutputSession(
           return [{ doc: singleDoc, expectedPages: 1 }];
         }
 
-        const validatedDoc = await profile.measure(
-          "validate-page",
-          () => tryLoadValidatedChunk(pdf, expectation, chunk.bodies.length),
+        // Unified batched-chunk check: printToPDF exception, page-count mismatch, or MediaBox
+        // mismatch all funnel into the same fail-closed single-page fallback below.
+        const validatedDoc = await tryPrintValidatedBatchedChunk(
+          worker,
+          expectation,
+          chunk.bodies.length,
           chunk.startIndex,
+          profile,
         );
         if (validatedDoc) {
           return [{ doc: validatedDoc, expectedPages: chunk.bodies.length }];
         }
 
-        // Fail-closed fallback: print each page of this chunk individually in single-page mode.
+        // Fail-closed fallback: print each page of this chunk individually in a usable window.
+        const fallbackWorker = isWorkerUsable(worker) ? worker : await spawnAndLoadWorker();
         const singleCss = `${captured.cssText}\n${buildHiddenPageCss(expectation, false)}`;
-        await initWorkerShell(worker, buildShellHtml(captured, singleCss));
+        await initWorkerShell(fallbackWorker, buildShellHtml(captured, singleCss));
         const fallbackPages: Array<{ doc: PDFDocument; expectedPages: number }> = [];
         for (let offset = 0; offset < chunk.bodies.length; offset += 1) {
-          await swapWorkerContent(worker, chunk.bodies[offset]);
-          const singlePdf = await printWindowToPdf(worker, expectation);
+          await swapWorkerContent(fallbackWorker, chunk.bodies[offset]);
+          const singlePdf = await printWindowToPdf(fallbackWorker, expectation);
           const singleDoc = await loadValidatedChunkOrThrow(singlePdf, expectation, 1, chunk.startIndex + offset);
           fallbackPages.push({ doc: singleDoc, expectedPages: 1 });
         }
@@ -193,6 +211,33 @@ export async function renderPdfOutputSession(
       closeHiddenPdfWindow(worker);
     }
     profile.finish(expectation.pageCount, success);
+  }
+}
+
+function isWorkerUsable(window: BrowserWindow): boolean {
+  return !window.isDestroyed() && !window.webContents.isDestroyed();
+}
+
+async function tryPrintValidatedBatchedChunk(
+  worker: BrowserWindow,
+  expectation: PdfOutputSessionExpectation,
+  expectedPageCount: number,
+  startIndex: number,
+  profile: PdfExportProfile,
+): Promise<PDFDocument | null> {
+  try {
+    const pdf = await profile.measure(
+      "print-to-pdf",
+      () => printWindowToPdf(worker, expectation),
+      startIndex,
+    );
+    return await profile.measure(
+      "validate-page",
+      () => tryLoadValidatedChunk(pdf, expectation, expectedPageCount),
+      startIndex,
+    );
+  } catch {
+    return null;
   }
 }
 
