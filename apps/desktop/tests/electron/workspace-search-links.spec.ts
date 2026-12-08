@@ -1,19 +1,20 @@
 import { _electron as electron, expect, test } from "@playwright/test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 test("search spans workspaces and shared links open the specific file or folder", async ({}, testInfo) => {
   const root = path.resolve(__dirname, "../..");
   const profile = await mkdtemp(path.join(tmpdir(), "sigma-search-links-"));
+  await mkdir(path.join(profile, "data"));
+  await writeFile(path.join(profile, "data", "settings.json"), JSON.stringify({ uiLocale: "ja" }));
   const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), SIGMA_STUDIO_USER_DATA_DIR: profile, SIGMA_COLLABORATION_URL: "", SIGMA_SUPABASE_URL: "", SIGMA_SUPABASE_ANON_KEY: "" };
   delete env.ELECTRON_RUN_AS_NODE;
   const app = await electron.launch({ args: [root], cwd: root, env });
   try {
     const page = await app.firstWindow();
-    await page.waitForFunction(() => Boolean(window.desktopAPI?.storage));
+    await expect(page.locator(".page-flow .ProseMirror").first()).toBeVisible({ timeout: 60_000 });
     const fixture = await page.evaluate(async () => {
-      await window.desktopAPI!.settings!.setUiLocale!("ja");
       const api = window.desktopAPI!.storage;
       const initial = await api.getWorkspaceOverview();
       if (initial.state !== "ready") throw new Error("No library");
@@ -45,8 +46,11 @@ test("search spans workspaces and shared links open the specific file or folder"
     await page.screenshot({ path: testInfo.outputPath("search-all-workspaces.png") });
     await remoteFolder.dblclick();
     await expect(search).toHaveValue(""); await expect(remoteFile).toBeVisible();
-    const afterFolder = await page.evaluate(() => window.desktopAPI!.storage.getWorkspaceOverview());
-    expect(afterFolder.state === "ready" && afterFolder.overview.activeWorkspaceId).toBe(fixture.secondId);
+    // Opening a folder clears the search before its workspace switch finishes.
+    await expect.poll(() => page.evaluate(async () => {
+      const result = await window.desktopAPI!.storage.getWorkspaceOverview();
+      return result.state === "ready" ? result.overview.activeWorkspaceId : null;
+    })).toBe(fixture.secondId);
     await page.reload(); await search.fill("横断テスト"); await expect(remoteFile).toBeVisible();
     await remoteFile.dblclick();
     await expect(page).toHaveURL(new RegExp(`fileId=${fixture.fileId}`));
