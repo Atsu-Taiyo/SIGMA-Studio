@@ -15,7 +15,6 @@ import {
   SharedDocument,
   LOCAL_ORIGIN,
   REMOTE_ORIGIN,
-  REPAIR_ORIGIN,
 } from "../model/shared-document";
 import {
   fromBase64,
@@ -180,8 +179,7 @@ export class RendererDocumentSession implements DocumentSession {
     });
     this.shared.doc.on("update", (update: Uint8Array, origin: unknown) => {
       this.projectionVersion += 1;
-      // A repair (MISS.md R34) is sent like this window's write; it is only kept out of undo.
-      if (origin !== LOCAL_ORIGIN && origin !== REPAIR_ORIGIN && origin !== this.undo) return;
+      if (origin !== LOCAL_ORIGIN && origin !== this.undo) return;
       const operationId = crypto.randomUUID();
       const kind = this.kind;
       this.status = "local-saving";
@@ -290,6 +288,7 @@ export class RendererDocumentSession implements DocumentSession {
       this.selection = { anchor: this.currentTextPoint(this.selection.anchor), head: this.currentTextPoint(this.selection.head) };
     }
     this.shared.change(JSON.parse(JSON.stringify(before)) as ObjectValue, next);
+    this.offerRepair();
     if (addedAssetIds.length) {
       // The update listener above appends bridge.update after the durable asset
       // write. Keep the data URL visible until both have reached main, then
@@ -315,6 +314,7 @@ export class RendererDocumentSession implements DocumentSession {
       const followSelection = this.followSelectionThroughUpdate();
       const item = direction === "undo" ? this.undo.undo() : this.undo.redo();
       followSelection();
+      if (item) this.offerRepair();
       const ids = this.activeApprovalIds;
       const storage = getDesktopBridge()?.storage;
       if (item && ids?.length && storage) {
@@ -676,6 +676,23 @@ export class RendererDocumentSession implements DocumentSession {
     }
     await this.pending;
     await this.bridge.flush(this.info.binding.localFileId);
+  }
+  /**
+   * Hands main the repair of entities lost with their container (MISS.md R34), after this window's
+   * write. It is not applied here: it comes back as the server's update once the server takes it,
+   * and this window's writes never build on it. Main drops it when the server refuses it, so it
+   * never holds up the writes.
+   */
+  private offerRepair(): void {
+    const repair = this.bridge.repair?.bind(this.bridge);
+    if (!repair) return;
+    const update = this.shared.offerRepair();
+    if (!update) return;
+    const { localFileId, epoch } = this.info.binding;
+    const encoded = toBase64(update);
+    const operationId = crypto.randomUUID();
+    const journal = this.info.journal;
+    this.enqueueWrite(() => repair(localFileId, encoded, operationId, epoch, journal).catch(() => {}));
   }
   private enqueueWrite(write: () => Promise<unknown>): void {
     this.pendingWrites.push(write);

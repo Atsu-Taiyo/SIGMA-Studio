@@ -76,6 +76,15 @@ export function registerCollaborationIpc(
       fileId.optional().parse(journal),
     ),
   );
+  handle("repair", (id, update, operationId, epoch, journal) =>
+    sessions.repair(
+      fileId.parse(id),
+      z.string().max(3_000_000).parse(update),
+      uuid.parse(operationId),
+      z.number().int().positive().parse(epoch),
+      fileId.optional().parse(journal),
+    ),
+  );
   // From the renderer, an online flush is the user's retry: edits waiting for repaired images are
   // sent again too (#251).
   handle("flush", (id, online) => {

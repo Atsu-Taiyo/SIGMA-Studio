@@ -106,6 +106,12 @@ interface Session {
   followed?: { copyFileId: string; device: SigmaDocument; title: string };
   /** The record this one replaced by following the server's version, while edits may still name it. */
   followedFrom?: Session;
+  /**
+   * The repair of entities lost with their container that a window made after its edits (MISS.md
+   * R34), sent alone once the edits before it are taken (`sendRepair`). It is no edit, and the edits
+   * never build on it, so it is not in the journal: a refused one is dropped, a newer one replaces it.
+   */
+  repair?: { update: string; operationId: string };
 }
 /** Input stopped for a switch of a record, until every window that may write has answered (`inputPaused`). */
 interface InputPause {
@@ -387,7 +393,7 @@ export class CollaborationSessions {
     const entry = this.registry.files[fileId];
     if (Date.now() < (session.retryAt ?? 0)) return false;
     if (session.stopped || session.failed || entry.staged || entry.actorId !== this.auth?.user()?.id) return false;
-    if (!entry.initialized || session.journal.outbox().length ||
+    if (!entry.initialized || session.journal.outbox().length || session.repair ||
       (session.pendingAssetRevision ?? 0) !== (session.uploadedAssetRevision ?? 0)) return true;
     // Closed, clean documents catch up when viewed again. Only mounted views
     // need periodic reconciliation; durable pending work is retried above.
@@ -1146,6 +1152,22 @@ export class CollaborationSessions {
       }
     });
   }
+  /**
+   * Keeps a window's repair of entities lost with their container (`CollaborationBridge.repair`,
+   * MISS.md R34) until the edits before it are taken. One the session cannot send is dropped.
+   */
+  repair(fileId: string, encoded: string, operationId: string, epoch: number, journal?: string): Promise<void> {
+    const session = this.sessions.get(fileId);
+    if (
+      !session || session.followed || epoch !== session.journal.binding.epoch ||
+      (journal !== undefined && journal !== path.basename(session.journal.directory)) ||
+      session.role === "viewer" || session.stopped || session.failed
+    )
+      return Promise.resolve();
+    session.repair = { update: encoded, operationId };
+    void this.backgroundFlush(fileId);
+    return Promise.resolve();
+  }
   private async backgroundFlush(fileId: string): Promise<void> {
     const session = this.sessions.get(fileId);
     if (!session || Date.now() < (session.retryAt ?? 0)) return;
@@ -1242,9 +1264,16 @@ export class CollaborationSessions {
       actorId: "remote",
       kind: "manual",
     });
+    // A viewer sends nothing: a repair kept from before is dropped like one the server refuses.
+    if (session.role === "viewer") session.repair = undefined;
     if (session.role === "viewer" && session.journal.outbox().length)
       throw new Error("READ_ONLY");
     await this.sendOutbox(fileId, prefix);
+    // A repair goes only after every edit before it: it may build on them. Edits taken meanwhile go first.
+    while (session.repair) {
+      if (session.journal.outbox().length) await this.sendOutbox(fileId, prefix);
+      else await this.sendRepair(fileId, prefix);
+    }
     await this.loadAssets(fileId, true);
     session.lastSynchronizedAt = Date.now();
     this.status(
@@ -1285,6 +1314,35 @@ export class CollaborationSessions {
         await session.journal.acknowledge(ack.operationId);
       }
     }
+  }
+  /**
+   * Sends the window's repair (`Session.repair`) alone. Once the server takes it, it is kept and given
+   * to the windows like the server's update (`receive`). Refused, it is dropped: the edits never built
+   * on it, and the entities stay lost until a window tries again. Unsent for any other reason, it is
+   * kept for the next sync, unless a newer one came meanwhile.
+   */
+  private async sendRepair(fileId: string, prefix: string): Promise<void> {
+    const session = this.require(fileId);
+    const repair = session.repair;
+    if (!repair) return;
+    session.repair = undefined;
+    const identity: OperationIdentity = { operationId: repair.operationId, actorId: this.registry.files[fileId].actorId, kind: "manual" };
+    try {
+      const result = await this.request<{ acks: { operationId: string; seq: number }[] }>(`${prefix}/updates`, {
+        protocol: 1,
+        epoch: session.journal.binding.epoch,
+        operations: [{ ...identity, update: repair.update }],
+      });
+      validateAcknowledgements(result, [repair.operationId]);
+    } catch (error) {
+      if (isEditRefusal(error) || isAssetRefusal(error)) {
+        logLedgerEvent(path.join(path.dirname(this.directory), "data"), "shared-document-repair-dropped", { fileId, ...refusalCause(error) });
+        return;
+      }
+      session.repair ??= repair;
+      throw error;
+    }
+    await this.receive(fileId, repair.update, identity);
   }
   private async receive(
     fileId: string,

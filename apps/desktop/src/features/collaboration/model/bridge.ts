@@ -162,6 +162,13 @@ export interface CollaborationBridge {
     journal?: string,
   ): Promise<void>;
   /**
+   * The repair of entities lost with their container that a window made after its write
+   * (`SharedDocument.offerRepair`, MISS.md R34). Main sends it alone once the edits before it are
+   * taken, and gives it back as an `update` event once the server takes it; a refused one is dropped.
+   * It is not an edit: it is kept only until it is sent, and never holds up the edits.
+   */
+  repair?(fileId: string, update: string, operationId: string, epoch: number, journal?: string): Promise<void>;
+  /**
    * Answers an `input` event that stopped input: `saved` when every edit this window took for the file
    * reached main before it stopped. The switch waits for it, and is given up when one was not saved.
    */

@@ -38,8 +38,6 @@ type Stored = Value | Y.Map<Stored> | Y.Array<Stored> | Y.XmlFragment;
 export const INITIALIZE_ORIGIN = Symbol("collaboration.initialize");
 export const REMOTE_ORIGIN = Symbol("collaboration.remote");
 export const LOCAL_ORIGIN = Symbol("collaboration.local");
-/** `writeExtra`: sent like a local write, but not part of any undo step. */
-export const REPAIR_ORIGIN = Symbol("collaboration.repair");
 
 /** One CRDT history. JSON is only an adapter projection, never a second editable store. */
 export class SharedDocument {
@@ -64,6 +62,8 @@ export class SharedDocument {
   private projectingPlacements?: Map<string, Placement>;
   /** Only merging others' updates can lose a list entry; check again after one arrives. */
   private repairPending = true;
+  /** An undo or redo listed an entity in a container it put back: `offerRepair` records this client. */
+  private recordPending = false;
 
   constructor(state?: Uint8Array) {
     this.doc = new Y.Doc({ gc: true });
@@ -75,7 +75,7 @@ export class SharedDocument {
     this.commentPositions = this.doc.getMap("commentPositions");
     this.repairingClients = this.doc.getMap("repairingClients");
     this.doc.on("update", (_update: Uint8Array, origin: unknown) => {
-      if (origin !== LOCAL_ORIGIN && origin !== REPAIR_ORIGIN) this.repairPending = true;
+      if (origin !== LOCAL_ORIGIN) this.repairPending = true;
     });
     if (state) Y.applyUpdate(this.doc, state, INITIALIZE_ORIGIN);
   }
@@ -159,7 +159,6 @@ export class SharedDocument {
     if (after.docId !== before.docId || after.version !== before.version)
       throw new Error("DOCUMENT_IDENTITY_CHANGED");
     const nextIds = collectIds(after);
-    const start = this.vector();
     const clock = Y.getState(this.doc.store, this.doc.clientID);
     this.doc.transact(() => {
       for (const id of oldIds.keys())
@@ -170,7 +169,6 @@ export class SharedDocument {
       );
       if (this.listsInOwnContainerSince(clock)) this.registerRepairing();
     }, origin);
-    this.writeExtra(start);
   }
 
   /** Records this client in `repairingClients`, once per client id. */
@@ -217,7 +215,8 @@ export class SharedDocument {
   }
 
   /**
-   * Shows again the entities whose list entry was lost with its container (MISS.md R34).
+   * The update that shows again the entities whose list entry was lost with its container
+   * (MISS.md R34), or undefined when there is none.
    *
    * Two replicas that create the same missing map at once (the first shape on a blank page creates
    * `pageLayout.overlay`) keep one of the two maps; the entries listed in the other are gone, while
@@ -227,50 +226,41 @@ export class SharedDocument {
    * each add an entry; the placement they converge on shows exactly one of them, as for concurrent
    * moves, so no entity is shown twice (also by a server that does not repair). Only entities a
    * repairing client wrote are listed again (`repairingClients`); an older version's stay lost, as
-   * they did before. Tried after another writer's update, the only kind that can lose an entry (and
-   * after opening, an undo or a redo); with this client's record (`registerRepairing`) when an undo
-   * or redo lists an entity in a container it puts back (`records`).
+   * they did before. Tried after another writer's update, the only kind that can lose an entry, and
+   * after opening, an undo or a redo; with this client's record when an undo or redo listed an
+   * entity in a container it put back (`recordPending`).
    *
-   * Written after the write, in a transaction of its own: it is sent like a local write, after the
-   * write, and undoing the write does not lose the entities again. It is extra to the write, and is
-   * written only when it passes the server's check after the write (`extraFits`). Otherwise nothing
-   * is written; the entities stay lost until the next try, and the record is left out. A write that
-   * the server takes alone is never refused for it: a device sends the write first, and the server
-   * commits the write and this as one update only after the same check. This replica's next writes
-   * build on what it wrote, so it is decided before writing, not dropped after a refusal.
+   * Made on a copy of this replica under a client id of its own, and not applied here: this
+   * replica's writes never build on it, so they go through whether or not the server takes it. A
+   * device sends it alone after its writes, and applies it only once the server has taken it (it
+   * comes back as the server's update). Made only when it passes, here, the check the server makes
+   * of an update (`prepareUpdate`). The server may still refuse it (it may hold another writer's
+   * update this replica has not received): it is then dropped, and the entities stay lost until the
+   * next try.
    */
-  private writeExtra(start: Uint8Array, records = false): void {
+  offerRepair(): Uint8Array | undefined {
+    const records = this.recordPending;
+    this.recordPending = false;
     const lost = this.repairPending ? this.lostEntries() : [];
     this.repairPending = false;
-    if (!records && !lost.length) return;
-    const entries: Placement[] = lost.map(({ id, list }) => ({ id, token: crypto.randomUUID(), list }));
-    const write = (replica: SharedDocument) =>
-      replica.doc.transact(() => {
-        if (records) replica.registerRepairing();
-        replica.listAgain(entries);
-      }, REPAIR_ORIGIN);
-    if (this.extraFits(start, write)) write(this);
-  }
-
-  /**
-   * Whether what follows this replica's write since `start` passes the check the server makes of an
-   * update (`prepareUpdate`: its size, and the stored state's and the projected document's), and
-   * the write with it still fits one update: the server commits an approved proposal or the
-   * catalog's title it writes through `change` with what follows it, as one update. Tried on a copy
-   * under this client's id, so it costs as many bytes as here.
-   */
-  private extraFits(start: Uint8Array, write: (replica: SharedDocument) => void): boolean {
-    const trial = new SharedDocument(this.snapshot());
+    if (!records && !lost.length) return undefined;
+    const replica = new SharedDocument(this.snapshot());
     try {
-      trial.doc.clientID = this.doc.clientID;
-      write(trial);
-      if (trial.difference(start).byteLength > MAX_UPDATE_BYTES) return false;
-      this.prepareUpdate(trial.difference(this.vector()), () => {}).destroy();
-      return true;
+      // A client id no writer of this document has used: Yjs takes each writer's items in clock order.
+      while (replica.doc.clientID === this.doc.clientID || this.doc.store.clients.has(replica.doc.clientID))
+        replica.doc.clientID = crypto.getRandomValues(new Uint32Array(1))[0];
+      const client = String(this.doc.clientID);
+      replica.doc.transact(() => {
+        if (records && !replica.repairingClients.has(client)) replica.repairingClients.set(client, 1);
+        replica.listAgain(lost.map(({ id, list }) => ({ id, token: crypto.randomUUID(), list })));
+      });
+      const update = replica.difference(this.vector());
+      this.prepareUpdate(update, () => {}).destroy();
+      return update;
     } catch {
-      return false;
+      return undefined;
     } finally {
-      trial.destroy();
+      replica.destroy();
     }
   }
 
@@ -384,7 +374,6 @@ export class SharedDocument {
         // to it. The step's own entities are left out: it takes them away (MISS.md R34).
         const lost = this.lostEntries(this.insertedBy(stack[stack.length - 1]));
         pass = { steps: [...stack], others: new Map(), lostLists: new Set(lost.map(({ target }) => target)) };
-        const start = this.vector();
         const clock = Y.getState(this.doc.store, this.doc.clientID);
         let result: ReturnType<typeof run>;
         try {
@@ -392,11 +381,11 @@ export class SharedDocument {
         } finally {
           pass = idle();
         }
-        // After the step, as after any write: those entities, and what the step brought back if it
-        // lost its list in the meantime (a first shape whose figure layer did not stay), are shown
-        // again now, and a step that lists an entity in a container it puts back (a first shape's
-        // figure layer) records this client.
-        this.writeExtra(start, this.listsInOwnContainerSince(clock));
+        // After the step, `offerRepair` shows again those entities, and what the step brought back if
+        // it lost its list in the meantime (a first shape whose figure layer did not stay). A step that
+        // lists an entity in a container it puts back (a first shape's figure layer) is recorded with
+        // it: the record is outside the undo scope, so the step cannot hold it.
+        if (this.listsInOwnContainerSince(clock)) this.recordPending = true;
         return result;
       };
     }
