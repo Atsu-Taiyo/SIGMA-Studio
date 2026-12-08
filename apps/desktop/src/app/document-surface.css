@@ -1,5 +1,8 @@
 /* 印刷・PDF・埋め込みビューアで共有する文書面。アプリ固有のクロームや
-   グローバル at-rule / 変数は globals.css または viewer 側に置く。 */
+   グローバル at-rule / 変数は globals.css または viewer 側に置く。
+   紙面の値 (色・余白・角丸・文字の大きさ・影) は document-surface-values.css の --doc-* で定義し、
+   ここでは var() で読む。定義のファイルは、このファイルを読む側 (globals.css と packages/viewer/src/styles.css) が先に読む。
+   このファイルはデザインの検査を受ける (外すのは値の定義のファイルだけ)。 */
 
 .page-running-region {
   position: absolute;
@@ -7,7 +10,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  gap: var(--doc-running-region-gap);
   pointer-events: none;
 }
 
@@ -335,8 +338,8 @@
   border: 0;
   /* Inset stroke preserves fractional widths at small font sizes; CSS borders
      quantize them to whole device pixels and change the stroke/glyph ratio. */
-  box-shadow: inset 0 0 0 0.105em currentColor;
-  border-radius: 50%;
+  box-shadow: var(--shadow-doc-kyoutsuu-choice-ring);
+  border-radius: var(--doc-kyoutsuu-choice-radius);
   box-sizing: border-box;
   display: inline-flex !important;
   font-family: Arial, "Helvetica Neue", sans-serif;
@@ -357,7 +360,7 @@
   align-items: center;
   display: inline-flex;
   font-family: inherit !important;
-  font-size: calc(1.067em - 1.5pt);
+  font-size: var(--doc-kyoutsuu-choice-text-size);
   font-style: inherit;
   font-variant-numeric: inherit;
   font-weight: inherit;
@@ -382,8 +385,8 @@
 
 .boxed-text[data-sigma-doc-boxed-variant="shade"],
 .boxed-run-frame[data-sigma-doc-boxed-variant="shade"] {
-  --boxed-text-border-color: var(--boxed-tone-border, #9ca3af);
-  --boxed-text-background: var(--boxed-tone-fill, #f3f4f6);
+  --boxed-text-border-color: var(--boxed-tone-border, var(--doc-boxed-tone-gray-border));
+  --boxed-text-background: var(--boxed-tone-fill, var(--doc-boxed-tone-gray-fill));
   --boxed-text-border-radius: 4px;
   --boxed-text-end-padding-x: 0.4em;
 }
@@ -392,28 +395,28 @@
    onto the variant rule regardless of element type (editor mark or print span). */
 
 [data-sigma-doc-boxed-tone="gray"] {
-  --boxed-tone-fill: #f3f4f6;
-  --boxed-tone-border: #9ca3af;
+  --boxed-tone-fill: var(--doc-boxed-tone-gray-fill);
+  --boxed-tone-border: var(--doc-boxed-tone-gray-border);
 }
 
 [data-sigma-doc-boxed-tone="blue"] {
-  --boxed-tone-fill: #eff6ff;
-  --boxed-tone-border: #93c5fd;
+  --boxed-tone-fill: var(--doc-boxed-tone-blue-fill);
+  --boxed-tone-border: var(--doc-boxed-tone-blue-border);
 }
 
 [data-sigma-doc-boxed-tone="green"] {
-  --boxed-tone-fill: #ecfdf5;
-  --boxed-tone-border: #6ee7b7;
+  --boxed-tone-fill: var(--doc-boxed-tone-green-fill);
+  --boxed-tone-border: var(--doc-boxed-tone-green-border);
 }
 
 [data-sigma-doc-boxed-tone="red"] {
-  --boxed-tone-fill: #fef2f2;
-  --boxed-tone-border: #fca5a5;
+  --boxed-tone-fill: var(--doc-boxed-tone-red-fill);
+  --boxed-tone-border: var(--doc-boxed-tone-red-border);
 }
 
 [data-sigma-doc-boxed-tone="yellow"] {
-  --boxed-tone-fill: #fffbeb;
-  --boxed-tone-border: #fcd34d;
+  --boxed-tone-fill: var(--doc-boxed-tone-yellow-fill);
+  --boxed-tone-border: var(--doc-boxed-tone-yellow-border);
 }
 
 .sigma-doc-box-content {
@@ -429,18 +432,19 @@
   position: relative;
   box-sizing: border-box;
   width: 100%;
-  margin: 10px 0;
+  margin: var(--doc-box-margin);
   padding:
-    var(--sigma-doc-box-padding-top, 12px)
-    var(--sigma-doc-box-padding-right, 14px)
-    var(--sigma-doc-box-padding-bottom, 12px)
-    var(--sigma-doc-box-padding-left, 14px);
+    var(--sigma-doc-box-padding-top, var(--doc-box-padding-y))
+    var(--sigma-doc-box-padding-right, var(--doc-box-padding-x))
+    var(--sigma-doc-box-padding-bottom, var(--doc-box-padding-y))
+    var(--sigma-doc-box-padding-left, var(--doc-box-padding-x));
   border:
     var(--sigma-doc-box-border-width, 1.2px)
     var(--sigma-doc-box-border-style, solid)
-    var(--sigma-doc-box-border-color, #111111);
+    var(--sigma-doc-box-border-color, var(--doc-ink));
   border-radius: var(--sigma-doc-box-radius, 0);
-  background: var(--sigma-doc-box-background, #ffffff);
+  background: var(--sigma-doc-box-background, var(--doc-paper));
+  /* eslint-disable-next-line design-system/shadow-token -- 囲み枠の影は box-blocks.ts が要素ごとに書く教材の設定 (教材の中身) */
   box-shadow: var(--sigma-doc-box-shadow, none);
 }
 
@@ -466,12 +470,14 @@
 
 .print-box-block.print-box-fragment-first,
 .print-box-block.print-box-fragment-middle {
+  /* eslint-disable-next-line design-system/spacing-token -- 切れた囲み枠の切れ目の余白を、要素ごとの教材の設定から max() で求める (教材の中身) */
   padding-bottom: max(4px, calc(var(--sigma-doc-box-padding-bottom, 12px) * 0.35));
   border-bottom-color: transparent;
 }
 
 .print-box-block.print-box-fragment-middle,
 .print-box-block.print-box-fragment-last {
+  /* eslint-disable-next-line design-system/spacing-token -- 切れた囲み枠の切れ目の余白を、要素ごとの教材の設定から max() で求める (教材の中身) */
   padding-top: max(4px, calc(var(--sigma-doc-box-padding-top, 12px) * 0.35));
   border-top-color: transparent;
 }
@@ -581,14 +587,14 @@
 
 .box-frame--left-bar {
   background:
-    linear-gradient(var(--sigma-doc-box-left-bar-color, #111111), var(--sigma-doc-box-left-bar-color, #111111)) left top / var(--sigma-doc-box-left-bar-width, 5px) 100% no-repeat,
-    var(--sigma-doc-box-background, #ffffff);
+    linear-gradient(var(--sigma-doc-box-left-bar-color, var(--doc-ink)), var(--sigma-doc-box-left-bar-color, var(--doc-ink))) left top / var(--sigma-doc-box-left-bar-width, 5px) 100% no-repeat,
+    var(--sigma-doc-box-background, var(--doc-paper));
 }
 
 .box-frame--horizontal-rules {
   border-width: var(--sigma-doc-box-horizontal-rule-width, 1px) 0;
   border-style: solid;
-  border-color: var(--sigma-doc-box-horizontal-rule-color, #111111);
+  border-color: var(--sigma-doc-box-horizontal-rule-color, var(--doc-ink));
 }
 
 .box-frame--notebook-rules {
@@ -616,8 +622,8 @@
       / var(--sigma-doc-box-notebook-ring-width, 38px) var(--sigma-doc-box-notebook-ring-gap, 23.35px)
       no-repeat round,
     linear-gradient(
-      var(--sigma-doc-box-notebook-binding-color, #b9b3a1),
-      var(--sigma-doc-box-notebook-binding-color, #b9b3a1)
+      var(--sigma-doc-box-notebook-binding-color, var(--doc-box-notebook-binding)),
+      var(--sigma-doc-box-notebook-binding-color, var(--doc-box-notebook-binding))
     )
       left var(--sigma-doc-box-notebook-ring-left-overhang, 14px) top
       / var(--sigma-doc-box-notebook-binding-width, 1px) 100%
@@ -632,11 +638,11 @@
   border:
     var(--sigma-doc-box-border-width, 1px)
     var(--sigma-doc-box-border-style, solid)
-    var(--sigma-doc-box-notebook-frame-border-color, rgb(156 163 175 / 0.85));
+    var(--sigma-doc-box-notebook-frame-border-color, var(--doc-box-notebook-frame-border));
   pointer-events: none;
   content: "";
   border-radius: inherit;
-  background: var(--sigma-doc-box-background, #ffffff);
+  background: var(--sigma-doc-box-background, var(--doc-paper));
 }
 
 :is(.box-frame--notebook-rules, .box-frame--notebook-rules > .sigma-doc-box-content) > .sigma-doc-box-body,
@@ -656,6 +662,7 @@
 }
 
 .box-frame--title-band {
+  /* eslint-disable-next-line design-system/spacing-token -- 帯の見出しの上の余白は、要素ごとの教材の設定 (余白と帯の高さ) の大きい方を max() で取る (教材の中身) */
   padding-top: max(var(--sigma-doc-box-padding-top, 42px), var(--sigma-doc-box-title-band-height, 32px));
 }
 
@@ -664,12 +671,13 @@
   display: flex;
   align-items: center;
   min-height: var(--sigma-doc-box-title-band-height, 32px);
+  /* eslint-disable-next-line design-system/spacing-token -- 帯の見出しを枠の余白の外まで広げる。余白は要素ごとの教材の設定から max() で求める (教材の中身) */
   margin:
     calc(max(var(--sigma-doc-box-padding-top, 42px), var(--sigma-doc-box-title-band-height, 32px)) * -1)
     calc(var(--sigma-doc-box-padding-right, 14px) * -1)
     10px
     calc(var(--sigma-doc-box-padding-left, 14px) * -1);
-  padding: 0 var(--sigma-doc-box-padding-right, 14px) 0 var(--sigma-doc-box-padding-left, 14px);
+  padding: 0 var(--sigma-doc-box-padding-right, var(--doc-box-padding-x)) 0 var(--sigma-doc-box-padding-left, var(--doc-box-padding-x));
   /*
    * 帯と本文を区切る罫を帯の下に 1 本引く。既定幅は 0 なので、罫を持たない既存の帯箱は変わらない。
    */
@@ -678,11 +686,12 @@
     var(--sigma-doc-box-border-style, solid)
     var(--sigma-doc-box-title-band-rule-color, transparent);
   /* Round the band itself; clipping the whole box would cut off title plates and editor controls. */
+  /* eslint-disable-next-line design-system/radius-token -- 内側の角丸を、要素ごとの教材の設定 (外側の角丸と線の太さ) から max() で求める (教材の中身) */
   border-radius:
     max(0px, calc(var(--sigma-doc-box-radius, 0px) - var(--sigma-doc-box-border-width, 1.2px)))
     max(0px, calc(var(--sigma-doc-box-radius, 0px) - var(--sigma-doc-box-border-width, 1.2px)))
     0 0;
-  background: var(--sigma-doc-box-title-background, #e2e8f0);
+  background: var(--sigma-doc-box-title-background, var(--doc-box-title-band-background));
 }
 
 :is(.box-frame--title-band.box-frame--title-position-c, .box-frame--title-band.box-frame--title-position-c > .sigma-doc-box-content) > .sigma-doc-box-title,
@@ -701,7 +710,7 @@
  */
 :is(.box-frame--title-ends, .box-frame--title-ends > .sigma-doc-box-content) > :is(.sigma-doc-box-title, .print-box-title):not(:is(.sigma-doc-box-subtitle, .print-box-subtitle)) > :is([style*="SigmaMarks"]:not([style*="SigmaMarks"] + *), :nth-last-child(1 of :not(br, .ProseMirror-separator)):not([style*="SigmaMarks"], :has(~ [style*="SigmaMarks"]))) {
   margin-left: auto;
-  padding-left: 0.5em;
+  padding-left: var(--doc-box-title-ends-gap);
 }
 
 /*
@@ -767,26 +776,26 @@
   max-width: calc(100% + var(--sigma-doc-box-padding-left, 16px) + var(--sigma-doc-box-padding-right, 16px));
   min-height: var(--sigma-doc-box-title-tab-height, 26px);
   margin:
-    calc((var(--sigma-doc-box-padding-top, 14px) + var(--sigma-doc-box-border-width, 1.4px)) * -1)
+    calc(var(--sigma-doc-box-padding-top, var(--doc-box-title-tab-padding-top)) * -1 - var(--sigma-doc-box-border-width, 1.4px))
     auto
-    var(--sigma-doc-box-padding-top, 14px)
+    var(--sigma-doc-box-padding-top, var(--doc-box-title-tab-padding-top))
     calc(
       var(--sigma-doc-box-title-tab-offset-x, 0px)
-      - var(--sigma-doc-box-padding-left, 16px)
+      - var(--sigma-doc-box-padding-left, var(--doc-box-title-tab-inset))
       - var(--sigma-doc-box-border-width, 1.4px)
     );
   padding:
     0
-    var(--sigma-doc-box-title-tab-padding-right, 12px)
+    var(--sigma-doc-box-title-tab-padding-right, var(--doc-box-title-tab-padding-x))
     0
-    var(--sigma-doc-box-title-tab-padding-left, 12px);
+    var(--sigma-doc-box-title-tab-padding-left, var(--doc-box-title-tab-padding-x));
   border-radius:
     var(--sigma-doc-box-radius, 0)
-    var(--sigma-doc-box-title-tab-radius, 4px)
-    var(--sigma-doc-box-title-tab-radius, 4px)
+    var(--sigma-doc-box-title-tab-radius, var(--doc-box-title-tab-radius))
+    var(--sigma-doc-box-title-tab-radius, var(--doc-box-title-tab-radius))
     0;
-  background: var(--sigma-doc-box-title-background, #1f3864);
-  color: var(--sigma-doc-box-title-color, #ffffff);
+  background: var(--sigma-doc-box-title-background, var(--doc-box-title-tab-background));
+  color: var(--sigma-doc-box-title-color, var(--doc-box-title-tab-text));
 }
 
 :is(.box-frame--title-tab.box-frame--title-position-c, .box-frame--title-tab.box-frame--title-position-c > .sigma-doc-box-content) > .sigma-doc-box-title,
@@ -794,25 +803,25 @@
   margin-right: auto;
   margin-left: auto;
   border-radius:
-    var(--sigma-doc-box-title-tab-radius, 4px)
-    var(--sigma-doc-box-title-tab-radius, 4px)
-    var(--sigma-doc-box-title-tab-radius, 4px)
-    var(--sigma-doc-box-title-tab-radius, 4px);
+    var(--sigma-doc-box-title-tab-radius, var(--doc-box-title-tab-radius))
+    var(--sigma-doc-box-title-tab-radius, var(--doc-box-title-tab-radius))
+    var(--sigma-doc-box-title-tab-radius, var(--doc-box-title-tab-radius))
+    var(--sigma-doc-box-title-tab-radius, var(--doc-box-title-tab-radius));
 }
 
 :is(.box-frame--title-tab.box-frame--title-position-r, .box-frame--title-tab.box-frame--title-position-r > .sigma-doc-box-content) > .sigma-doc-box-title,
 :is(.box-frame--title-tab.box-frame--title-position-r, .box-frame--title-tab.box-frame--title-position-r > .sigma-doc-box-content) > .print-box-title {
   margin-right: calc(
     var(--sigma-doc-box-title-tab-offset-x, 0px)
-    - var(--sigma-doc-box-padding-right, 16px)
+    - var(--sigma-doc-box-padding-right, var(--doc-box-title-tab-inset))
     - var(--sigma-doc-box-border-width, 1.4px)
   );
   margin-left: auto;
   border-radius:
-    var(--sigma-doc-box-title-tab-radius, 4px)
+    var(--sigma-doc-box-title-tab-radius, var(--doc-box-title-tab-radius))
     var(--sigma-doc-box-radius, 0)
     0
-    var(--sigma-doc-box-title-tab-radius, 4px);
+    var(--sigma-doc-box-title-tab-radius, var(--doc-box-title-tab-radius));
 }
 
 :is(.box-frame--title-plate, .box-frame--title-plate > .sigma-doc-box-content) > .sigma-doc-box-title,
@@ -823,19 +832,19 @@
   width: fit-content;
   margin:
     calc(
-      var(--sigma-doc-box-padding-top, 16px) * -1
-      - 0.7em
+      var(--sigma-doc-box-padding-top, var(--doc-box-title-plate-padding-top)) * -1
+      - var(--doc-box-title-plate-lift)
       - var(--sigma-doc-box-border-width, 1px)
     )
     auto
-    8px
+    var(--doc-box-title-plate-gap)
     0;
   padding:
     var(--sigma-doc-box-title-plate-padding-top, 2px)
-    var(--sigma-doc-box-title-plate-padding-right, 10px)
+    var(--sigma-doc-box-title-plate-padding-right, var(--doc-box-title-plate-padding-x))
     var(--sigma-doc-box-title-plate-padding-bottom, 2px)
-    var(--sigma-doc-box-title-plate-padding-left, 10px);
-  background: var(--sigma-doc-box-background, #ffffff);
+    var(--sigma-doc-box-title-plate-padding-left, var(--doc-box-title-plate-padding-x));
+  background: var(--sigma-doc-box-background, var(--doc-paper));
   text-align: var(--sigma-doc-box-title-align, left);
 }
 
@@ -854,11 +863,11 @@
 .box-frame--corner {
   container-type: inline-size;
   --corner-frame-corner-size: 5.4px;
-  --corner-frame-corner-color: #000000;
+  --corner-frame-corner-color: var(--doc-box-corner);
   --corner-frame-rule-width: 1px;
-  --corner-frame-rule-color: #111111;
+  --corner-frame-rule-color: var(--doc-ink);
   --corner-frame-guide-width: 1px;
-  --corner-frame-guide-color: #b8b8b8;
+  --corner-frame-guide-color: var(--doc-box-corner-guide);
   --corner-frame-reference-height: 40px;
   --corner-frame-fold-size: 9px;
   --corner-frame-guide-inset-x: var(--corner-frame-fold-size);
@@ -874,10 +883,10 @@
 
 .sigma-doc-box-block.box-frame--corner,
 .print-box-block.box-frame--corner {
-  --corner-frame-corner-color: var(--sigma-doc-box-corner-color, #000000);
+  --corner-frame-corner-color: var(--sigma-doc-box-corner-color, var(--doc-box-corner));
   --corner-frame-rule-width: var(--sigma-doc-box-title-rule-width, 1px);
-  --corner-frame-rule-color: var(--sigma-doc-box-title-rule-color, #111111);
-  --corner-frame-guide-color: var(--sigma-doc-box-title-guide-color, #b8b8b8);
+  --corner-frame-rule-color: var(--sigma-doc-box-title-rule-color, var(--doc-ink));
+  --corner-frame-guide-color: var(--sigma-doc-box-title-guide-color, var(--doc-box-corner-guide));
   display: grid;
   align-content: start;
   border: 0;
@@ -895,7 +904,7 @@
   inset: 0;
   content: "";
   pointer-events: none;
-  background: var(--sigma-doc-box-background, #ffffff);
+  background: var(--sigma-doc-box-background, var(--doc-paper));
   clip-path: polygon(
     var(--corner-frame-guide-inset-x) 0,
     calc(100% - var(--corner-frame-guide-inset-x)) 0,
@@ -962,7 +971,8 @@
   border:
     var(--sigma-doc-box-double-width, 1px)
     solid
-    var(--sigma-doc-box-double-color, #111111);
+    var(--sigma-doc-box-double-color, var(--doc-ink));
+  /* eslint-disable-next-line design-system/radius-token -- 二重線の内側の角丸を、要素ごとの教材の設定 (角丸・線の太さ・間隔) から max() で求める (教材の中身) */
   border-radius: max(0px, calc(
     var(--sigma-doc-box-radius, 0px)
     - var(--sigma-doc-box-border-width, 1.2px)
@@ -974,7 +984,7 @@
 .print-box-title {
   position: relative;
   z-index: 1;
-  margin: 0 0 6px;
+  margin: var(--doc-box-title-margin);
   color: var(--sigma-doc-box-title-color, inherit);
   font-family: var(--sigma-doc-box-title-font-family, inherit);
   font-size: var(--sigma-doc-box-title-font-size, inherit);
@@ -985,7 +995,7 @@
 
 :is(.box-frame--corner, .box-frame--corner > .sigma-doc-box-content) > .sigma-doc-box-title,
 :is(.box-frame--corner, .box-frame--corner > .sigma-doc-box-content) > .print-box-title {
-  margin-bottom: 12px;
+  margin-bottom: var(--doc-box-corner-title-gap);
 }
 
 :is(.box-frame--corner, .box-frame--corner > .sigma-doc-box-content) > .sigma-doc-box-body,
@@ -1028,7 +1038,7 @@
   width: var(--sigma-doc-box-corner-size, 0);
   height: var(--sigma-doc-box-corner-size, 0);
   pointer-events: none;
-  background: var(--sigma-doc-box-corner-color, #000000);
+  background: var(--sigma-doc-box-corner-color, var(--doc-box-corner));
 }
 
 .box-frame--corner-squares:not(.box-frame--corner) .sigma-doc-box-corner,
@@ -1068,7 +1078,7 @@
   --inline-math-node-margin-x: 2px;
   margin: 0 var(--inline-math-node-margin-x);
   padding: 0;
-  border-radius: 5px;
+  border-radius: var(--doc-inline-math-radius);
   background: transparent;
   vertical-align: baseline;
   line-height: 1;
@@ -1160,7 +1170,7 @@ u:has(.math-preview) {
   /* Solid border under the lowest ink of the whole run (text + math). */
   border-bottom: 1.25px solid currentColor;
   /* Small gap under the lowest ink, similar to text-underline-offset. */
-  padding-bottom: 0.1em;
+  padding-bottom: var(--doc-underline-math-padding-bottom);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
@@ -1208,7 +1218,7 @@ u:has(.math-preview) {
 }
 .sigma-underline-run[data-sigma-doc-underline-style="wavy"]:has(.math-preview) {
   border-bottom: 0;
-  padding-bottom: 4px;
+  padding-bottom: var(--doc-underline-wavy-padding-bottom);
 }
 
 /* Wavy math underlines use the current text colour and a repeated CSS mask. */
@@ -1260,39 +1270,39 @@ u:has(.math-preview) * {
 }
 
 .graph2d-grid line {
-  stroke: #e9edf3;
+  stroke: var(--doc-graph-grid);
   stroke-width: 1;
 }
 
 .graph2d-axes line {
-  stroke: #30343b;
+  stroke: var(--doc-graph-axis);
   stroke-width: 1.2;
 }
 
 .graph2d-axis-arrow {
-  fill: #30343b;
+  fill: var(--doc-graph-axis);
 }
 
 .graph2d-axis-arrow-open {
   fill: none;
-  stroke: #30343b;
+  stroke: var(--doc-graph-axis);
 }
 
 .graph2d-ticks line {
-  stroke: #50555f;
+  stroke: var(--doc-graph-tick);
   stroke-width: 1;
 }
 
 .graph2d-ticks text {
-  fill: #4b5563;
+  fill: var(--doc-graph-label);
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  font-size: 9pt;
+  font-size: var(--doc-graph-label-size);
 }
 
 .graph2d-tex-label {
-  color: #4b5563;
-  fill: #4b5563;
-  font-size: 9pt;
+  color: var(--doc-graph-label);
+  fill: var(--doc-graph-label);
+  font-size: var(--doc-graph-label-size);
   overflow: visible;
 }
 
@@ -1307,13 +1317,13 @@ u:has(.math-preview) * {
 }
 
 .graph2d-points circle:not(.graph2d-point):not(.graph2d-point-open-halo) {
-  stroke: #ffffff;
+  stroke: var(--doc-paper);
   stroke-width: 1.6;
 }
 
 .graph2d-error-bg {
-  fill: #fff7f7;
-  stroke: #f0c4c4;
+  fill: var(--doc-graph-error-fill);
+  stroke: var(--doc-graph-error-stroke);
 }
 
 .graph2d-error-text {
@@ -1324,7 +1334,7 @@ u:has(.math-preview) * {
 .rich-inline-content .math-preview-display {
   display: block;
   width: 100%;
-  margin: 6px 0;
+  margin: var(--doc-display-math-margin);
   overflow-x: auto;
 }
 
@@ -1334,9 +1344,9 @@ u:has(.math-preview) * {
   height: var(--print-page-height, 297mm);
   overflow: hidden;
   border: 0;
-  box-shadow: inset 0 0 0 1px var(--border);
-  background: #ffffff;
-  color: #111111;
+  box-shadow: var(--shadow-doc-page-edge);
+  background: var(--doc-paper);
+  color: var(--doc-ink);
   font-family:
     "Yu Gothic",
     "Hiragino Sans",
@@ -1356,7 +1366,7 @@ u:has(.math-preview) * {
   flex-direction: column;
   overflow: hidden;
   color: var(--text-primary);
-  font-size: var(--editor-font-size, 12pt);
+  font-size: var(--editor-font-size, var(--doc-font-size));
   line-height: 1.78;
 }
 
@@ -1386,7 +1396,7 @@ u:has(.math-preview) * {
     "Meiryo",
     system-ui,
     sans-serif;
-  font-size: var(--editor-font-size, 12pt);
+  font-size: var(--editor-font-size, var(--doc-font-size));
   line-height: 1.78;
   pointer-events: none;
 }
@@ -1433,18 +1443,19 @@ u:has(.math-preview) * {
 .print-paragraph [data-sigma-doc-inherited-font],
 .print-heading [data-sigma-doc-inherited-font],
 .print-list [data-sigma-doc-inherited-font] {
-  font-size: var(--sigma-doc-text-base-font-size, var(--editor-font-size, 12pt));
+  font-size: var(--sigma-doc-text-base-font-size, var(--editor-font-size, var(--doc-font-size)));
 }
 
 .print-section {
-  margin: 18px 0 14px;
+  margin: var(--doc-section-margin);
+  /* eslint-disable-next-line design-system/font-size-scale -- 章の見出しの文字の大きさは、要素ごとの教材の本文の大きさ (--editor-font-size) の 1.85 倍 (教材の中身) */
   font-size: calc(var(--editor-font-size, 12pt) * 1.85);
   line-height: 1.28;
   font-weight: 760;
 }
 
 .print-heading {
-  margin: 12px 0 6px;
+  margin: var(--doc-heading-margin);
   --sigma-doc-text-base-font-size: calc(var(--editor-font-size, 12pt) * 1.18);
   font-size: var(--sigma-doc-text-line-font-size, var(--sigma-doc-text-base-font-size));
   line-height: 1.42;
@@ -1453,20 +1464,20 @@ u:has(.math-preview) * {
 
 /* Display-only heading labels share this element in ProseMirror widgets and static output. */
 .heading-number-prefix {
-  margin-inline-end: 0.5em;
+  margin-inline-end: var(--doc-heading-number-gap);
   user-select: none;
   white-space: nowrap;
 }
 
 h1.print-heading {
-  margin: 18px 0 14px;
+  margin: var(--doc-heading-1-margin);
   --sigma-doc-text-base-font-size: calc(var(--editor-font-size, 12pt) * 1.85);
   line-height: 1.28;
   font-weight: 760;
 }
 
 h2.print-heading {
-  margin: 16px 0 8px;
+  margin: var(--doc-heading-2-margin);
   --sigma-doc-text-base-font-size: calc(var(--editor-font-size, 12pt) * 1.42);
   line-height: 1.34;
   font-weight: 720;
@@ -1597,7 +1608,7 @@ li[data-list-marker-typography]::marker {
 
 .print-problem-area[data-problem-area="prompt"],
 .print-problem-area[data-problem-area="hints"] {
-  margin-bottom: 14px;
+  margin-bottom: var(--doc-problem-area-gap);
 }
 
 .print-problem-area.print-problem-area-fragment-first,
@@ -1634,21 +1645,21 @@ li[data-list-marker-typography]::marker {
 .print-problem-area.with-frame {
   position: relative;
   box-sizing: border-box;
-  padding: 2.5mm 3mm;
-  border-right: var(--problem-frame-border-width, 0.3mm) solid #111111;
-  border-left: var(--problem-frame-border-width, 0.3mm) solid #111111;
+  padding: var(--doc-problem-frame-padding);
+  border-right: var(--problem-frame-border-width, 0.3mm) solid var(--doc-ink);
+  border-left: var(--problem-frame-border-width, 0.3mm) solid var(--doc-ink);
 }
 
 .print-problem-area.with-frame.first-frame-area {
-  border-top: var(--problem-frame-border-width, 0.3mm) solid #111111;
-  border-top-left-radius: var(--problem-frame-border-radius, 0.6mm);
-  border-top-right-radius: var(--problem-frame-border-radius, 0.6mm);
+  border-top: var(--problem-frame-border-width, 0.3mm) solid var(--doc-ink);
+  border-top-left-radius: var(--problem-frame-border-radius, var(--doc-problem-frame-radius));
+  border-top-right-radius: var(--problem-frame-border-radius, var(--doc-problem-frame-radius));
 }
 
 .print-problem-area.with-frame.last-frame-area {
-  border-bottom: var(--problem-frame-border-width, 0.3mm) solid #111111;
-  border-bottom-right-radius: var(--problem-frame-border-radius, 0.6mm);
-  border-bottom-left-radius: var(--problem-frame-border-radius, 0.6mm);
+  border-bottom: var(--problem-frame-border-width, 0.3mm) solid var(--doc-ink);
+  border-bottom-right-radius: var(--problem-frame-border-radius, var(--doc-problem-frame-radius));
+  border-bottom-left-radius: var(--problem-frame-border-radius, var(--doc-problem-frame-radius));
 }
 
 .print-problem-area.with-frame:not(.first-frame-area) {
@@ -1656,7 +1667,7 @@ li[data-list-marker-typography]::marker {
 }
 
 .print-problem-area.with-frame.box-frame--double-rule {
-  padding: 3mm 3.4mm;
+  padding: var(--doc-problem-frame-double-padding);
   border-right-width: var(--problem-frame-border-width, 0.8mm);
   border-right-style: double;
   border-left-width: var(--problem-frame-border-width, 0.8mm);
@@ -1676,11 +1687,11 @@ li[data-list-marker-typography]::marker {
 /* 角付き: 細い罫線に四隅のブラケット。編集画面 (graph-and-text-editing.css) と同じ構成、長さは mm。 */
 .print-problem-area.with-frame.problem-frame--bracket {
   background: transparent;
-  --problem-bracket-color: #111111;
+  --problem-bracket-color: var(--doc-ink);
   --problem-bracket-arm: 5mm;
   --problem-bracket-weight: 0.5mm;
-  padding: 3.2mm 4.2mm;
-  border-color: #b4b8bf;
+  padding: var(--doc-problem-frame-bracket-padding);
+  border-color: var(--doc-problem-frame-bracket-guide);
 }
 
 .print-problem-area.with-frame.problem-frame--bracket:is(.first-frame-area, .last-frame-area) {
@@ -1781,7 +1792,7 @@ li[data-list-marker-typography]::marker {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   align-items: start;
-  column-gap: var(--problem-number-gap, 8px);
+  column-gap: var(--problem-number-gap, var(--doc-problem-number-gap));
 }
 
 .print-problem-area-fragment .print-problem-area-content.with-number {
@@ -1795,7 +1806,7 @@ li[data-list-marker-typography]::marker {
 
 .print-problem-area-fragment .print-problem-area-content.with-number .print-problem-area-body > :first-child {
   box-sizing: border-box;
-  padding-left: calc(var(--problem-number-width, 1.9em) + var(--problem-number-gap, 8px));
+  padding-left: calc(var(--problem-number-width, var(--doc-problem-number-width)) + var(--problem-number-gap, var(--doc-problem-number-gap)));
 }
 
 .print-problem-number {
@@ -1807,8 +1818,8 @@ li[data-list-marker-typography]::marker {
   width: var(--problem-number-width, auto);
   height: var(--problem-number-height, 1.9em);
   margin: 0;
-  border: var(--problem-number-border-width, 1px) var(--problem-number-border-style, solid) #111111;
-  border-radius: var(--problem-number-border-radius, 2px);
+  border: var(--problem-number-border-width, 1px) var(--problem-number-border-style, solid) var(--doc-ink);
+  border-radius: var(--problem-number-border-radius, var(--doc-problem-number-radius));
   font-family: var(--problem-number-font-family, inherit);
   font-weight: var(--problem-number-font-weight, 750);
   font-variant-numeric: tabular-nums;
@@ -1820,9 +1831,13 @@ li[data-list-marker-typography]::marker {
   outline: var(--problem-number-outline-width, 0px) solid currentColor;
   outline-offset: var(--problem-number-outline-offset, 0px);
   white-space: nowrap;
+  /* eslint-disable-next-line design-system/spacing-token -- 問題番号の文字の位置 (要素ごとの教材の設定) から余白を max() で求める (教材の中身) */
   padding-left: calc(var(--problem-number-padding-x, 0.24em) + var(--problem-number-text-start, max(0px, calc(var(--problem-number-text-offset-x, 0px) * 2))));
+  /* eslint-disable-next-line design-system/spacing-token -- 問題番号の文字の位置 (要素ごとの教材の設定) から余白を max() で求める (教材の中身) */
   padding-right: calc(var(--problem-number-padding-x, 0.24em) + max(0px, calc(var(--problem-number-text-offset-x, 0px) * -2)));
+  /* eslint-disable-next-line design-system/spacing-token -- 問題番号の文字の位置 (要素ごとの教材の設定) から余白を max() で求める (教材の中身) */
   padding-top: calc(max(0px, calc(var(--problem-number-text-offset-y, 0px) * 2)));
+  /* eslint-disable-next-line design-system/spacing-token -- 問題番号の文字の位置 (要素ごとの教材の設定) から余白を max() で求める (教材の中身) */
   padding-bottom: calc(max(0px, calc(var(--problem-number-text-offset-y, 0px) * -2)));
 }
 
@@ -1851,7 +1866,7 @@ li[data-list-marker-typography]::marker {
 }
 
 .print-image {
-  margin: 12px auto;
+  margin: var(--doc-figure-margin);
   text-align: center;
   break-inside: avoid;
 }
@@ -1874,8 +1889,8 @@ li[data-list-marker-typography]::marker {
 }
 
 .print-image figcaption {
-  margin-top: 5px;
-  color: #555555;
+  margin-top: var(--doc-figure-caption-gap);
+  color: var(--doc-figure-caption);
   font-size: 11px;
 }
 
@@ -1883,12 +1898,12 @@ li[data-list-marker-typography]::marker {
   display: grid;
   place-items: center;
   min-height: 90px;
-  border: 1px dashed #bbbbbb;
-  color: #777777;
+  border: 1px dashed var(--doc-image-missing-border);
+  color: var(--doc-image-missing-text);
 }
 
 .print-graph2d {
-  margin: 12px auto;
+  margin: var(--doc-figure-margin);
   text-align: center;
   break-inside: avoid;
 }
@@ -1910,8 +1925,8 @@ li[data-list-marker-typography]::marker {
 }
 
 .print-graph2d figcaption {
-  margin-top: 5px;
-  color: #555555;
+  margin-top: var(--doc-figure-caption-gap);
+  color: var(--doc-figure-caption);
   font-size: 11px;
 }
 
@@ -1984,7 +1999,7 @@ li[data-list-marker-typography]::marker {
   position: relative;
   display: block;
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: var(--doc-graph-shape-radius);
   background: transparent;
   pointer-events: all;
 }
@@ -2043,7 +2058,7 @@ li[data-list-marker-typography]::marker {
 
 .overlay-text-shape .overlay-text-shape-content ul,
 .overlay-text-shape .overlay-text-shape-content ol {
-  padding-inline-start: 1.6em;
+  padding-inline-start: var(--doc-overlay-list-indent);
 }
 
 /* 字下げを持つリストだけ。既定の 1.6em は上の規則 (SVG 書き出しの inline 値と対になる)。 */
@@ -2062,21 +2077,21 @@ li[data-list-marker-typography]::marker {
 }
 
 .overlay-text-shape .overlay-text-shape-content blockquote {
-  padding: 0 0 0 0.6em;
-  border-left: 3px solid rgba(17, 17, 17, 0.28);
-  color: rgba(17, 17, 17, 0.78);
+  padding: var(--doc-overlay-quote-padding);
+  border-left: 3px solid var(--doc-quote-rule);
+  color: var(--doc-quote-text);
 }
 
 .overlay-text-shape .overlay-text-shape-content pre {
-  padding: 0.3em 0.5em;
-  border: 1px solid rgba(17, 17, 17, 0.09);
-  border-radius: 6px;
-  background: #f7f8fa;
-  color: #24292f;
+  padding: var(--doc-overlay-code-padding);
+  border: 1px solid var(--doc-code-border);
+  border-radius: var(--doc-code-radius);
+  background: var(--doc-code-background);
+  color: var(--doc-code-text);
   font-family: "SFMono-Regular", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 0.92em;
+  font-size: var(--doc-code-font-size);
   font-variant-ligatures: none;
   line-height: 1.5;
   tab-size: 2;
@@ -2085,14 +2100,14 @@ li[data-list-marker-typography]::marker {
 /* 暗いテーマのコードは図の中でも暗いまま。上の `pre` 規則は `.print-code` より詳細度が高いので、
    ここで名指ししないと、本文から貼った暗いブロックが図の中でだけ明るくなる。 */
 .overlay-text-shape .overlay-text-shape-content pre[data-code-theme="dark"] {
-  border-color: rgba(255, 255, 255, 0.16);
-  background: #171717;
-  color: #f5f5f5;
+  border-color: var(--doc-code-dark-border);
+  background: var(--doc-code-dark-background);
+  color: var(--doc-code-dark-text);
 }
 
 .overlay-text-shape .overlay-text-shape-content hr {
   border: 0;
-  border-top: 1px solid rgba(17, 17, 17, 0.24);
+  border-top: 1px solid var(--doc-divider);
 }
 
 .overlay-text-shape .inline-math-node {
@@ -2104,43 +2119,25 @@ li[data-list-marker-typography]::marker {
   height: 100%;
 }
 
-/* 本文とrunning regionの静的組版。編集専用装飾はglobals.cssに置く。 */
+/* 本文とrunning regionの静的組版。編集専用装飾 (編集記号など) はエディタ側の CSS に置く。 */
 
 .text-flow-editor {
   min-height: 0;
   outline: none;
   color: var(--text-primary);
-  font-size: var(--editor-font-size, 12pt);
+  font-size: var(--editor-font-size, var(--doc-font-size));
   line-height: 1.78;
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 
-.text-formatting-mark {
-  display: inline-block;
-  position: relative;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-  user-select: none;
-  color: var(--muted-foreground, #737373);
-}
-
-.text-formatting-mark::after {
-  position: absolute;
-  inset-inline-start: 0.15em;
-  bottom: 0;
-  font: normal 0.75em/1 sans-serif;
-  content: "↵";
-}
-
 .text-flow-editor [data-editor-layout-capped],
 .print-paragraph[data-editor-layout-capped] {
-  padding: 8px 10px;
-  border: 1px solid #d0d0d0;
-  background: #f5f5f5;
-  color: #555555;
-  font-size: 0.92em;
+  padding: var(--doc-capped-padding);
+  border: 1px solid var(--doc-capped-border);
+  background: var(--doc-capped-background);
+  color: var(--doc-capped-text);
+  font-size: var(--doc-capped-font-size);
   line-height: 1.45;
 }
 
@@ -2149,7 +2146,7 @@ li[data-list-marker-typography]::marker {
 }
 
 .text-flow-editor h1 {
-  margin: 18px 0 14px;
+  margin: var(--doc-heading-1-margin);
   --sigma-doc-text-base-font-size: calc(var(--editor-font-size, 12pt) * 1.85);
   font-size: var(--sigma-doc-text-line-font-size, var(--sigma-doc-text-base-font-size));
   line-height: 1.28;
@@ -2157,7 +2154,7 @@ li[data-list-marker-typography]::marker {
 }
 
 .text-flow-editor h2 {
-  margin: 16px 0 8px;
+  margin: var(--doc-heading-2-margin);
   --sigma-doc-text-base-font-size: calc(var(--editor-font-size, 12pt) * 1.42);
   font-size: var(--sigma-doc-text-line-font-size, var(--sigma-doc-text-base-font-size));
   line-height: 1.34;
@@ -2165,7 +2162,7 @@ li[data-list-marker-typography]::marker {
 }
 
 .text-flow-editor h3 {
-  margin: 12px 0 6px;
+  margin: var(--doc-heading-margin);
   --sigma-doc-text-base-font-size: calc(var(--editor-font-size, 12pt) * 1.18);
   font-size: var(--sigma-doc-text-line-font-size, var(--sigma-doc-text-base-font-size));
   line-height: 1.42;
@@ -2219,8 +2216,8 @@ li[data-list-marker-typography]::marker {
 
 .text-flow-shell {
   position: relative;
-  margin: -6px -10px 4px;
-  padding: 6px 12px;
+  margin: var(--doc-text-flow-shell-margin);
+  padding: var(--doc-text-flow-shell-padding);
 }
 
 /*
@@ -2255,10 +2252,10 @@ u:has(.math-preview) .inline-math-node {
 /* 引用・コード・区切り線は編集面、印刷、viewerで同じblock要素を描く。 */
 
 .print-quote {
-  margin: 6px 0;
-  padding: 2px 0 2px 14px;
-  border-left: 3px solid rgba(17, 17, 17, 0.28);
-  color: rgba(17, 17, 17, 0.78);
+  margin: var(--doc-quote-margin);
+  padding: var(--doc-quote-padding);
+  border-left: 3px solid var(--doc-quote-rule);
+  color: var(--doc-quote-text);
 }
 
 /* 縦棒はこのブロックに 1 本。中身が何段落あっても、子の margin で棒が途切れることはない。 */
@@ -2272,14 +2269,14 @@ u:has(.math-preview) .inline-math-node {
 
 .print-code {
   position: relative;
-  margin: 10px 0;
-  padding: 12px 14px;
+  margin: var(--doc-code-margin);
+  padding: var(--doc-code-padding);
   /* 枠は 1 本だけ、四辺とも同じ細さで。左だけ太い帯を入れると引用の縦棒と紛らわしく、
      コードの箱としても野暮ったい。地の色と細い枠、角丸だけで十分に「囲まれて」見える。 */
-  border: 1px solid rgba(17, 17, 17, 0.09);
-  border-radius: 6px;
-  background: #f7f8fa;
-  color: #24292f;
+  border: 1px solid var(--doc-code-border);
+  border-radius: var(--doc-code-radius);
+  background: var(--doc-code-background);
+  color: var(--doc-code-text);
   font-family: "SFMono-Regular", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   /* 行間はこのブロックひとつで決まるので、何行あっても一定。`pre-wrap` なので長い行は
      紙面の幅で折り返す (紙は横スクロールできない)。 */
@@ -2288,7 +2285,7 @@ u:has(.math-preview) .inline-math-node {
   line-height: 1.7;
   /* `<pre>` の UA 既定 (等幅 13px 相当) を打ち消して、本文と同じ寸法体系に載せる。
      等幅は本文より少し詰まって見えるので、0.92 で見かけの高さを合わせる。 */
-  font-size: 0.92em;
+  font-size: var(--doc-code-font-size);
   /* 等幅なのに合字が効くと `=>` や `!=` が別字形になり「打った通りに出ない」。 */
   font-variant-ligatures: none;
   tab-size: 2;
@@ -2297,10 +2294,10 @@ u:has(.math-preview) .inline-math-node {
 /* コードブロック単体のダーク表示。アプリ全体の外観には連動せず、SigmaDoc の theme 属性だけで
    決まるので、入力中・フォーカス後・印刷/PDF・ビューアで同じ配色を保つ。 */
 .print-code[data-code-theme="dark"] {
-  border-color: rgba(255, 255, 255, 0.16);
-  background: #171717;
-  color: #f5f5f5;
-  caret-color: #f5f5f5;
+  border-color: var(--doc-code-dark-border);
+  background: var(--doc-code-dark-background);
+  color: var(--doc-code-dark-text);
+  caret-color: var(--doc-code-dark-text);
 }
 
 /* 言語ラベル。言語を明示したときだけ出す (自動判定のままなら何も出さない)。
@@ -2313,8 +2310,8 @@ u:has(.math-preview) .inline-math-node {
   position: absolute;
   right: 2px;
   bottom: calc(100% + 1px);
-  color: rgba(17, 17, 17, 0.34);
-  font-size: 9.5px;
+  color: var(--doc-code-language);
+  font-size: var(--doc-code-language-size);
   line-height: 1.2;
   letter-spacing: 0.02em;
   pointer-events: none;
@@ -2322,14 +2319,14 @@ u:has(.math-preview) .inline-math-node {
 }
 
 .print-code[data-code-theme="dark"][data-code-language]::after {
-  color: rgba(255, 255, 255, 0.58);
+  color: var(--doc-code-dark-language);
 }
 
 /* highlight.jsの共有トークン。印刷でも沈まない色だけを定義する。 */
 
 .hljs-comment,
 .hljs-quote {
-  color: #6a737d;
+  color: var(--doc-code-comment);
   font-style: italic;
 }
 
@@ -2337,7 +2334,7 @@ u:has(.math-preview) .inline-math-node {
 .hljs-selector-tag,
 .hljs-literal,
 .hljs-type {
-  color: #b31d28;
+  color: var(--doc-code-keyword);
 }
 
 .hljs-string,
@@ -2345,14 +2342,14 @@ u:has(.math-preview) .inline-math-node {
 .hljs-addition,
 .hljs-attribute,
 .hljs-meta .hljs-string {
-  color: #0a7c42;
+  color: var(--doc-code-string);
 }
 
 .hljs-number,
 .hljs-symbol,
 .hljs-bullet,
 .hljs-link {
-  color: #005cc5;
+  color: var(--doc-code-number);
 }
 
 .hljs-title,
@@ -2360,7 +2357,7 @@ u:has(.math-preview) .inline-math-node {
 .hljs-name,
 .hljs-selector-id,
 .hljs-selector-class {
-  color: #6f42c1;
+  color: var(--doc-code-title);
 }
 
 .hljs-params,
@@ -2368,7 +2365,7 @@ u:has(.math-preview) .inline-math-node {
 .hljs-template-variable,
 .hljs-attr,
 .hljs-property {
-  color: #24292f;
+  color: var(--doc-code-variable);
 }
 
 .hljs-built_in,
@@ -2376,11 +2373,11 @@ u:has(.math-preview) .inline-math-node {
 .hljs-doctag,
 .hljs-meta,
 .hljs-meta-keyword {
-  color: #8a4b00;
+  color: var(--doc-code-built-in);
 }
 
 .hljs-deletion {
-  color: #b31d28;
+  color: var(--doc-code-keyword);
 }
 
 .hljs-emphasis {
@@ -2394,42 +2391,42 @@ u:has(.math-preview) .inline-math-node {
 /* GitHub Dark に近い明度関係へ調整したダーク背景専用の構文色。ライト用の色を単純反転すると
    コメントや文字列の彩度だけが浮くため、背景 #171717 上で本文と同じ可読性を保つ色にする。 */
 .print-code[data-code-theme="dark"] :is(.hljs-comment, .hljs-quote) {
-  color: #a3a3a3;
+  color: var(--doc-code-dark-comment);
 }
 
 .print-code[data-code-theme="dark"] :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-type) {
-  color: #ff7b72;
+  color: var(--doc-code-dark-keyword);
 }
 
 .print-code[data-code-theme="dark"] :is(.hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute, .hljs-meta .hljs-string) {
-  color: #7ee787;
+  color: var(--doc-code-dark-string);
 }
 
 .print-code[data-code-theme="dark"] :is(.hljs-number, .hljs-symbol, .hljs-bullet, .hljs-link) {
-  color: #79c0ff;
+  color: var(--doc-code-dark-number);
 }
 
 .print-code[data-code-theme="dark"] :is(.hljs-title, .hljs-section, .hljs-name, .hljs-selector-id, .hljs-selector-class) {
-  color: #d2a8ff;
+  color: var(--doc-code-dark-title);
 }
 
 .print-code[data-code-theme="dark"] :is(.hljs-params, .hljs-variable, .hljs-template-variable, .hljs-attr, .hljs-property) {
-  color: #f5f5f5;
+  color: var(--doc-code-dark-variable);
 }
 
 .print-code[data-code-theme="dark"] :is(.hljs-built_in, .hljs-class .hljs-title, .hljs-doctag, .hljs-meta, .hljs-meta-keyword) {
-  color: #ffa657;
+  color: var(--doc-code-dark-built-in);
 }
 
 .print-code[data-code-theme="dark"] .hljs-deletion {
-  color: #ff7b72;
+  color: var(--doc-code-dark-keyword);
 }
 
 /* 区切り線。太さと色は囲み枠の罫線に合わせてある。 */
 .print-divider {
-  margin: 10px 0;
+  margin: var(--doc-divider-margin);
   border: 0;
-  border-top: 1px solid rgba(17, 17, 17, 0.24);
+  border-top: 1px solid var(--doc-divider);
   background: none;
 }
 
@@ -2438,7 +2435,7 @@ u:has(.math-preview) .inline-math-node {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   align-items: start;
-  column-gap: var(--problem-number-gap, 8px);
+  column-gap: var(--problem-number-gap, var(--doc-problem-number-gap));
 }
 
 .sigma-doc-nested-problem-area[data-problem-number]::before {
@@ -2460,9 +2457,13 @@ u:has(.math-preview) .inline-math-node {
   outline: var(--problem-number-outline-width, 0px) solid currentColor;
   outline-offset: var(--problem-number-outline-offset, 0px);
   white-space: nowrap;
+  /* eslint-disable-next-line design-system/spacing-token -- 問題番号の文字の位置 (要素ごとの教材の設定) から余白を max() で求める (教材の中身) */
   padding-left: calc(var(--problem-number-padding-x, 0px) + var(--problem-number-text-start, max(0px, calc(var(--problem-number-text-offset-x, 0px) * 2))));
+  /* eslint-disable-next-line design-system/spacing-token -- 問題番号の文字の位置 (要素ごとの教材の設定) から余白を max() で求める (教材の中身) */
   padding-right: calc(var(--problem-number-padding-x, 0px) + max(0px, calc(var(--problem-number-text-offset-x, 0px) * -2)));
+  /* eslint-disable-next-line design-system/spacing-token -- 問題番号の文字の位置 (要素ごとの教材の設定) から余白を max() で求める (教材の中身) */
   padding-top: calc(max(0px, calc(var(--problem-number-text-offset-y, 0px) * 2)));
+  /* eslint-disable-next-line design-system/spacing-token -- 問題番号の文字の位置 (要素ごとの教材の設定) から余白を max() で求める (教材の中身) */
   padding-bottom: calc(max(0px, calc(var(--problem-number-text-offset-y, 0px) * -2)));
 }
 
@@ -2471,7 +2472,7 @@ u:has(.math-preview) .inline-math-node {
   top: 0;
   bottom: 0;
   transform: translateX(-50%);
-  border-left: var(--column-rule-width, 1px) var(--column-rule-style, none) var(--column-rule-color, #111111);
+  border-left: var(--column-rule-width, 1px) var(--column-rule-style, none) var(--column-rule-color, var(--doc-ink));
   pointer-events: none;
 }
 
@@ -2482,7 +2483,7 @@ u:has(.math-preview) .inline-math-node {
 }
 
 .document-reference {
-  color: var(--accent, #2563eb);
+  color: var(--accent, var(--doc-reference));
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
   text-underline-offset: 2px;

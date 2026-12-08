@@ -98,13 +98,16 @@ export function collectEmbeddedFontCss(families?: ReadonlySet<string>): Promise<
   return css;
 }
 
-/** カスタムプロパティは `html` に載っているが、SVG の画像の中には `html` が無い。 */
-export function rootCustomPropertyDeclarations(): string {
+/**
+ * カスタムプロパティは `html` に載っているが、SVG の画像の中には `html` が無い。
+ * `keep` を渡すと、その名前のものだけにする。
+ */
+export function rootCustomPropertyDeclarations(keep: (name: string) => boolean = () => true): string {
   const computed = getComputedStyle(document.documentElement);
   let declarations = "";
   for (let index = 0; index < computed.length; index += 1) {
     const name = computed[index];
-    if (name.startsWith("--")) {
+    if (name.startsWith("--") && keep(name)) {
       declarations += `${name}:${computed.getPropertyValue(name)};`;
     }
   }

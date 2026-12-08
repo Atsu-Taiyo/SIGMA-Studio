@@ -24,13 +24,14 @@ const noUntranslatedJapaneseLiteral = [
 /**
  * 値の規則 (色・余白・角丸・文字の大きさ・影・重なり順) から外すファイル。教材の中身 (紙面の色や組版) だけを描くと
  * 確かめたものを1つずつ書き、理由を付ける。フォルダごとには外さないので、新しく足したファイルは検査される側になる。
- * ここに書いたファイルに操作の要素 (ボタン・入力・イベントの処理など) やアプリの文言 (i18n) が入っていないことは、
- * scripts/design-baseline.test.mjs が確かめる。操作のUIを足すときは、別のコンポーネントのファイルに分ける。
+ * CSS は値の定義だけのファイル (:root にカスタムプロパティを書くだけ) を外し、それを var() で読むルールの側は検査する。
+ * JS・TS のファイルに操作の要素 (ボタン・入力・イベントの処理など) やアプリの文言 (i18n) が入っていないこと、CSS のファイルが
+ * 値の定義だけであることは、scripts/design-baseline.test.mjs が確かめる。操作のUIを足すときは、別のコンポーネントのファイルに分ける。
  */
 export const DOCUMENT_CONTENT_FILES = [
   {
-    file: "src/app/document-surface.css",
-    reason: "印刷プレビュー・PDF・埋め込みビューアで教材の紙面を描く共有スタイル。色や文字の大きさは教材の中身",
+    file: "src/app/document-surface-values.css",
+    reason: "教材の紙面の値 (色・余白・角丸・文字の大きさ・影) を :root の --doc-* に定義するだけのファイル。読む側の document-surface.css は検査する",
   },
   {
     file: "src/features/rendering/adapters/react/OverlayTableStaticView.tsx",

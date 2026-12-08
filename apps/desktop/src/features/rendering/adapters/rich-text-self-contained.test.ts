@@ -3,6 +3,8 @@ import type { CSSProperties } from "react";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { resolveDocumentSurfaceValues } from "../../../../tests/helpers/document-surface-values";
+
 import { describe, expect, it } from "vitest";
 
 import type { InlineNode } from "@/features/document";
@@ -38,7 +40,8 @@ import {
  */
 
 const cssPath = path.resolve(import.meta.dirname, "../../../app/document-surface.css");
-const documentSurfaceCss = readFileSync(cssPath, "utf8");
+// 紙面の値 (`var(--doc-*)`) は定義の値に戻して比べる。自己完結の SVG は値を直書きする。
+const documentSurfaceCss = resolveDocumentSurfaceValues(readFileSync(cssPath, "utf8"));
 
 /**
  * Differences between a self-contained style and the CSS branch it mirrors. Every entry has to be
