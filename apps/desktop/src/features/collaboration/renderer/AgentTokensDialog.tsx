@@ -11,11 +11,13 @@ import {
   AGENT_TOKEN_DEFAULT_DAYS,
   AGENT_TOKEN_MAX_DAYS,
   AGENT_TOKEN_MAX_NODES,
+  hasVisibleAgentTokenName,
   isAgentTokenLabel,
   isAgentTokenLifetime,
   type AgentToken,
   type AgentTokenAccess,
   type AgentTokenBridge,
+  type AgentTokenList,
   type AgentTokenTarget,
   type CreatedAgentToken,
   type CreateAgentToken,
@@ -63,7 +65,7 @@ export function AgentTokensDialog({ actorId, bridge, onClose }: {
   const t = useT("chrome");
   const common = useT("common");
   const locale = useAppLocale();
-  const [tokens, setTokens] = useState<RequestState<AgentToken[]>>(null);
+  const [tokens, setTokens] = useState<RequestState<AgentTokenList>>(null);
   const [targets, setTargets] = useState<RequestState<AgentTokenTarget[]>>(null);
   const [listAttempt, setListAttempt] = useState(0);
   const [targetAttempt, setTargetAttempt] = useState(0);
@@ -98,7 +100,10 @@ export function AgentTokensDialog({ actorId, bridge, onClose }: {
   };
   const updateToken = (updated: AgentToken) => {
     setNow(Date.now());
-    setTokens(current => ({ value: [updated, ...(current && "value" in current ? current.value.filter(token => token.id !== updated.id) : [])] }));
+    setTokens(current => ({ value: {
+      tokens: [updated, ...(current && "value" in current ? current.value.tokens.filter(token => token.id !== updated.id) : [])],
+      unreadable: current && "value" in current ? current.value.unreadable : 0,
+    } }));
   };
   const targetMap = new Map(targets && "value" in targets ? targets.value.map(target => [target.id, target]) : []);
   const nameFor = (id: string) => {
@@ -106,7 +111,10 @@ export function AgentTokensDialog({ actorId, bridge, onClose }: {
     return target ? targetPath(target, targetMap) : t("collaboration.agentTokens.unavailableItem");
   };
   const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
-  const hasActiveTokens = tokens && "value" in tokens && tokens.value.some(token => tokenStatus(token, now) === "active");
+  const listed = tokens && "value" in tokens ? tokens.value : undefined;
+  // Tokens the list could not read may be active: revoking all covers them.
+  const canRevokeAll = Boolean(listed && (listed.unreadable > 0 || listed.tokens.some(token => tokenStatus(token, now) === "active")));
+  const tokenName = (token: AgentToken) => hasVisibleAgentTokenName(token.label) ? token.label : t("collaboration.agentTokens.unnamed");
 
   return (
     <>
@@ -122,7 +130,7 @@ export function AgentTokensDialog({ actorId, bridge, onClose }: {
         />
         <ModalBody>
           <Stack gap="md">
-            {hasActiveTokens && <Inline justify="end">
+            {canRevokeAll && <Inline justify="end">
               <Button tone="danger" size="sm" onClick={() => setRevoking("all")}>{t("collaboration.agentTokens.revokeAll")}</Button>
             </Inline>}
             {!tokens && <p role="status" className={styles.note}>{t("collaboration.agentTokens.loading")}</p>}
@@ -132,10 +140,13 @@ export function AgentTokensDialog({ actorId, bridge, onClose }: {
                 <Button size="sm" onClick={reloadList}>{common("actions.retry")}</Button>
               </Inline>
             )}
-            {tokens && "value" in tokens && (tokens.value.length === 0
-              ? <p className={styles.note}>{t("collaboration.agentTokens.empty")}</p>
+            {listed && listed.unreadable > 0 && (
+              <p className={styles.note} role="status">{t("collaboration.agentTokens.unreadable", { count: listed.unreadable })}</p>
+            )}
+            {listed && (listed.tokens.length === 0
+              ? listed.unreadable === 0 && <p className={styles.note}>{t("collaboration.agentTokens.empty")}</p>
               : <Stack as="ul" gap="sm" className={styles.list}>
-                  {tokens.value.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).map(token => {
+                  {listed.tokens.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).map(token => {
                     const status = tokenStatus(token, now);
                     return (
                       <li key={token.id}>
@@ -143,11 +154,11 @@ export function AgentTokensDialog({ actorId, bridge, onClose }: {
                           <Stack gap="sm">
                             <Inline justify="between" gap="md" wrap>
                               <Inline gap="sm" wrap>
-                                <strong>{token.label}</strong>
+                                <strong>{tokenName(token)}</strong>
                                 <span className={styles.status} data-status={status}>{t(`collaboration.agentTokens.${status}`)}</span>
                               </Inline>
                               {status !== "revoked" && <Button tone="danger" size="sm" onClick={() => setRevoking(token)}
-                                aria-label={t("collaboration.agentTokens.revokeLabel", { name: token.label })}>
+                                aria-label={t("collaboration.agentTokens.revokeLabel", { name: tokenName(token) })}>
                                 {t("collaboration.agentTokens.revoke")}
                               </Button>}
                             </Inline>
@@ -186,6 +197,7 @@ export function AgentTokensDialog({ actorId, bridge, onClose }: {
       />}
       {revoking && <RevokeAgentTokenDialog
         target={revoking}
+        name={revoking === "all" ? "" : tokenName(revoking)}
         revoke={async () => {
           if (revoking === "all") {
             const value = await bridge.revokeAll(actorId);
@@ -373,8 +385,9 @@ function IssueAgentTokenDialog({ targets, retryTargets, create, onCreated, onClo
   );
 }
 
-function RevokeAgentTokenDialog({ target, revoke, onClose }: {
+function RevokeAgentTokenDialog({ target, name, revoke, onClose }: {
   target: AgentToken | "all";
+  name: string;
   revoke: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -387,7 +400,7 @@ function RevokeAgentTokenDialog({ target, revoke, onClose }: {
   return (
     <ModalFrame open layer="nested" size="sm" onDismiss={close}>
       <ModalHeader
-        title={all ? t("collaboration.agentTokens.revokeAllTitle") : t("collaboration.agentTokens.revokeTitle", { name: target.label })}
+        title={all ? t("collaboration.agentTokens.revokeAllTitle") : t("collaboration.agentTokens.revokeTitle", { name })}
         description={t(all ? "collaboration.agentTokens.revokeAllDescription" : "collaboration.agentTokens.revokeDescription")}
         onClose={close} hideCloseButton={busy} />
       <ModalBody aria-busy={busy}>

@@ -1,7 +1,7 @@
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import { fromBase64, MAX_DOCUMENT_BYTES } from "@/features/collaboration/model/protocol";
 import { isObject } from "@/features/collaboration/model/value";
-import { isAgentTokenLabel } from "@/features/collaboration/model/agent-tokens";
+import { AGENT_TOKEN_LABEL_MAX_LENGTH, type AgentToken, type AgentTokenList } from "@/features/collaboration/model/agent-tokens";
 import type { SharedBackup } from "@/features/collaboration/model/bridge";
 import { z } from "zod";
 
@@ -75,9 +75,14 @@ export function validateCatalogDelta(value: unknown): void {
 
 const agentTokenId = z.string().refine(isRemoteId);
 const agentTokenTimestamp = z.iso.datetime({ offset: true });
+/**
+ * One token as the server returns it. Its name is taken as the server kept it: the server keeps names the issue
+ * form refuses (`isAgentTokenLabel`; spaces only, Internal #40), and such a token must stay manageable. A name
+ * that is no string is empty, and one longer than the server allows is cut to that length.
+ */
 const agentToken = z.object({
   id: agentTokenId,
-  label: z.string().refine(isAgentTokenLabel),
+  label: z.string().catch("").transform(label => Array.from(label).slice(0, AGENT_TOKEN_LABEL_MAX_LENGTH).join("")),
   access: z.enum(["read", "write"]),
   nodeIds: z.array(agentTokenId).nullable(),
   createdAt: agentTokenTimestamp,
@@ -85,7 +90,8 @@ const agentToken = z.object({
   lastUsedAt: agentTokenTimestamp.nullable(),
   revokedAt: agentTokenTimestamp.nullable(),
 });
-const agentTokenListResponse = z.object({ tokens: z.array(agentToken) });
+// Each token is read on its own (`readAgentTokens`): one this app cannot read must not hide the others.
+const agentTokenListResponse = z.object({ tokens: z.array(z.unknown()) });
 const agentTokenRevokeResponse = z.object({ token: agentToken });
 const agentTokenCreateResponse = agentTokenRevokeResponse.extend({
   // A 32-byte base64url value has 43 symbols and two zero padding bits in its last symbol.
@@ -99,8 +105,23 @@ function parseAgentTokenResponse<T>(schema: z.ZodType<T>, value: unknown): T {
   return parsed.data;
 }
 
-export function readAgentTokenList(value: unknown) {
-  return parseAgentTokenResponse(agentTokenListResponse, value).tokens;
+/**
+ * The listed tokens this app can manage. A token whose id, access, scope or dates it cannot read is left out and
+ * counted, so the others can still be revoked one by one, and revoking all still covers it.
+ */
+export function readAgentTokenList(value: unknown): AgentTokenList {
+  const tokens: AgentToken[] = [];
+  const ids = new Set<string>();
+  let unreadable = 0;
+  for (const entry of parseAgentTokenResponse(agentTokenListResponse, value).tokens) {
+    const parsed = agentToken.safeParse(entry);
+    if (!parsed.success) unreadable += 1;
+    else if (!ids.has(parsed.data.id)) {
+      ids.add(parsed.data.id);
+      tokens.push(parsed.data);
+    }
+  }
+  return { tokens, unreadable };
 }
 
 export function readAgentTokenCreation(value: unknown) {
@@ -115,8 +136,8 @@ export function readAgentTokenRevocation(value: unknown, id: string) {
   return token;
 }
 
-export function readAgentTokenRevocations(value: unknown) {
-  const tokens = readAgentTokenList(value);
-  if (tokens.some(token => token.revokedAt === null)) throw new Error("INVALID_AGENT_TOKEN_RESPONSE");
-  return tokens;
+export function readAgentTokenRevocations(value: unknown): AgentTokenList {
+  const list = readAgentTokenList(value);
+  if (list.tokens.some(token => token.revokedAt === null)) throw new Error("INVALID_AGENT_TOKEN_RESPONSE");
+  return list;
 }
