@@ -12,7 +12,7 @@ import { parseTexPreamble } from "@/lib/tex-preamble";
  */
 export const TEX_MATH_COMMANDS: ReadonlySet<string> = new Set(`
   alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi
-  rho varrho sigma varsigma tau upsilon phi varphi chi psi omega
+  rho varrho sigma varsigma tau upsilon phi varphi chi psi omega varpi
   Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega
   aleph beth hbar imath jmath ell wp Re Im partial nabla infty emptyset varnothing prime backprime
   angle measuredangle triangle exists nexists forall neg
@@ -24,7 +24,8 @@ export const TEX_MATH_COMMANDS: ReadonlySet<string> = new Set(`
   pm mp times div cdot ast star circ bullet cap cup setminus oplus ominus otimes oslash odot
   dagger ddagger amalg wr diamond triangleleft triangleright land lor
   ne neq le leq ge geq leqq geqq lessapprox gtrapprox lesssim gtrsim ll gg prec succ preceq
-  succeq sim simeq approx cong equiv asymp doteq triangleq propto models vdash bowtie smile frown
+  succeq sim backsim simeq approx cong equiv asymp doteq fallingdotseq triangleq propto models vdash
+  bowtie smile frown
   in ni notin subset supset subseteq supseteq subsetneq supsetneq sqsubset sqsupset sqsubseteq
   sqsupseteq mid nmid parallel nparallel shortmid perp because therefore circledast not
   to gets leftarrow rightarrow leftrightarrow Leftarrow Rightarrow Leftrightarrow longleftarrow
@@ -37,7 +38,7 @@ export const TEX_MATH_COMMANDS: ReadonlySet<string> = new Set(`
   left right big Big bigg Bigg bigl Bigl biggl Biggl bigr Bigr biggr Biggr
   langle rangle lfloor rfloor lceil rceil lbrace rbrace lbrack rbrack lgroup rgroup
   vert Vert lvert rvert lVert rVert
-  cdots ldots dots vdots ddots colon quad qquad
+  cdots ldots dots vdots ddots cdotp colon quad qquad
   mathbb mathbf mathcal mathfrak mathit mathnormal mathrm mathsf mathtt boldsymbol
   displaystyle textstyle scriptstyle scriptscriptstyle
   mathop mathrel mathord mathbin mathpunct mathinner mathopen mathclose
@@ -59,9 +60,91 @@ const ENVIRONMENTS: Record<string, { columns: number; rules: boolean }> = {
 };
 /** Units both KaTeX and LaTeX read after `\\`. */
 const ROW_SPACE = /^\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*(?:pt|mm|cm|in|bp|pc|dd|cc|sp|em|ex)\s*$/;
-// KaTeX draws Japanese in math with the text font. LuaLaTeX's math fonts have none, so it is set as text.
-const JAPANESE = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\u30fc\uff00-\uffef]$/u;
 const TOKEN = /\\begin\{([a-zA-Z*]+)\}|\\end\{([a-zA-Z*]+)\}|\\([a-zA-Z]+)|\\([\s\S])|#([1-9])|([ \t\r\n]+)|([\s\S])/gu;
+// KaTeX reads any whitespace as one space. In LuaLaTeX a blank line ends the paragraph, which stops
+// math ("Missing $ inserted") and `\text`. Math gets one space instead; text keeps the original appearance.
+const BLANK_LINE = /\n[ \t]*\n/;
+
+/**
+ * Characters KaTeX draws in math exactly as a listed command (the tests render both). LuaLaTeX's math
+ * fonts drop the character itself without an error, so the TeX uses the command.
+ */
+export const MATH_CHARACTERS: Readonly<Record<string, string>> = {
+  "¬": "\\neg", "±": "\\pm", "·": "\\cdotp", "×": "\\times", "÷": "\\div", "Γ": "\\Gamma", "Δ": "\\Delta",
+  "Θ": "\\Theta", "Λ": "\\Lambda", "Ξ": "\\Xi", "Π": "\\Pi", "Σ": "\\Sigma", "Υ": "\\Upsilon", "Φ": "\\Phi",
+  "Ψ": "\\Psi", "Ω": "\\Omega", "α": "\\alpha", "β": "\\beta", "γ": "\\gamma", "δ": "\\delta",
+  "ε": "\\varepsilon", "ζ": "\\zeta", "η": "\\eta", "θ": "\\theta", "ι": "\\iota", "κ": "\\kappa",
+  "λ": "\\lambda", "μ": "\\mu", "ν": "\\nu", "ξ": "\\xi", "π": "\\pi", "ρ": "\\rho", "ς": "\\varsigma",
+  "σ": "\\sigma", "τ": "\\tau", "υ": "\\upsilon", "φ": "\\varphi", "χ": "\\chi", "ψ": "\\psi",
+  "ω": "\\omega", "ϑ": "\\vartheta", "ϕ": "\\phi", "ϖ": "\\varpi", "ϱ": "\\varrho", "ϵ": "\\epsilon",
+  "…": "\\ldots", "′": "\\prime", "ℏ": "\\hbar", "ℑ": "\\Im", "ℓ": "\\ell", "℘": "\\wp", "ℜ": "\\Re",
+  "ℵ": "\\aleph", "ℶ": "\\beth", "←": "\\gets", "↑": "\\uparrow", "→": "\\to", "↓": "\\downarrow",
+  "↔": "\\leftrightarrow", "↕": "\\updownarrow", "↖": "\\nwarrow", "↗": "\\nearrow", "↘": "\\searrow",
+  "↙": "\\swarrow", "↞": "\\twoheadleftarrow", "↠": "\\twoheadrightarrow", "↢": "\\leftarrowtail",
+  "↣": "\\rightarrowtail", "↦": "\\mapsto", "↪": "\\hookrightarrow", "↭": "\\leftrightsquigarrow",
+  "↼": "\\leftharpoonup", "↽": "\\leftharpoondown", "⇀": "\\rightharpoonup", "⇁": "\\rightharpoondown",
+  "⇌": "\\rightleftharpoons", "⇐": "\\Leftarrow", "⇒": "\\Rightarrow", "⇔": "\\Leftrightarrow",
+  "⇝": "\\rightsquigarrow", "∀": "\\forall", "∂": "\\partial", "∃": "\\exists", "∇": "\\nabla", "∈": "\\in",
+  "∉": "\\notin", "∋": "\\ni", "∏": "\\prod", "∐": "\\coprod", "∑": "\\sum", "−": "-", "∓": "\\mp",
+  "∖": "\\setminus", "∗": "\\ast", "∘": "\\circ", "∙": "\\bullet", "∝": "\\propto", "∞": "\\infty",
+  "∠": "\\angle", "∡": "\\measuredangle", "∣": "\\mid", "∤": "\\nmid", "∦": "\\nparallel", "∧": "\\land",
+  "∨": "\\lor", "∩": "\\cap", "∪": "\\cup", "∫": "\\int", "∬": "\\iint", "∭": "\\iiint", "∮": "\\oint",
+  "∴": "\\therefore", "∵": "\\because", "∼": "\\sim", "∽": "\\backsim", "≀": "\\wr", "≃": "\\simeq",
+  "≅": "\\cong", "≈": "\\approx", "≍": "\\asymp", "≐": "\\doteq", "≒": "\\fallingdotseq", "≜": "\\triangleq",
+  "≠": "\\ne", "≡": "\\equiv", "≤": "\\le", "≥": "\\ge", "≦": "\\leqq", "≧": "\\geqq", "≪": "\\ll",
+  "≫": "\\gg", "≲": "\\lesssim", "≳": "\\gtrsim", "≺": "\\prec", "≻": "\\succ", "⊂": "\\subset",
+  "⊃": "\\supset", "⊆": "\\subseteq", "⊇": "\\supseteq", "⊊": "\\subsetneq", "⊋": "\\supsetneq",
+  "⊏": "\\sqsubset", "⊐": "\\sqsupset", "⊑": "\\sqsubseteq", "⊒": "\\sqsupseteq", "⊕": "\\oplus",
+  "⊖": "\\ominus", "⊗": "\\otimes", "⊘": "\\oslash", "⊙": "\\odot", "⊛": "\\circledast", "⊢": "\\vdash",
+  "⋀": "\\bigwedge", "⋁": "\\bigvee", "⋂": "\\bigcap", "⋃": "\\bigcup", "⋅": "\\cdot", "⋈": "\\bowtie",
+  "⋮": "\\vdots", "⋯": "\\cdots", "⋱": "\\ddots", "⌈": "\\lceil", "⌉": "\\rceil", "⌊": "\\lfloor",
+  "⌋": "\\rfloor", "⌢": "\\frown", "⌣": "\\smile", "⟂": "\\perp", "⟨": "\\langle", "⟩": "\\rangle",
+  "⟮": "\\lgroup", "⟯": "\\rgroup", "⟵": "\\longleftarrow", "⟶": "\\longrightarrow",
+  "⟷": "\\longleftrightarrow", "⟸": "\\Longleftarrow", "⟹": "\\Longrightarrow", "⟺": "\\Longleftrightarrow",
+  "⟼": "\\longmapsto", "⨀": "\\bigodot", "⨁": "\\bigoplus", "⨂": "\\bigotimes", "⨄": "\\biguplus",
+  "⨆": "\\bigsqcup", "⪅": "\\lessapprox", "⪆": "\\gtrapprox", "⪯": "\\preceq", "⪰": "\\succeq",
+};
+// KaTeX draws these with its own font, LaTeX has them only as text (`\degree` needs gensymb).
+const TEXT_SYMBOLS = new Set(["°"]);
+// KaTeX reports these for characters it draws with the text font. LuaLaTeX can do the same with `\text`.
+const TEXT_IN_MATH = new Set(["unicodeTextInMathMode", "unknownSymbol", "symbolNotInFont"]);
+const drawnAsText = new Map<string, boolean>();
+/** Squared and parenthesized characters (㎝, ㌔, ㈱) stand for the characters they spell. */
+const SPELLED_OUT = /^[\u3200-\u3243\u3300-\u33ff]$/u;
+
+/**
+ * How text-mode TeX writes one character: as itself when a bundled font has it, spelled out when the
+ * fonts lack only the squared form (㎝ as cm), or null when LuaLaTeX would drop it.
+ */
+export function typesetCharacter(char: string, characters: ReadonlySet<string>): string | null {
+  if (characters.has(char)) return char;
+  if (!SPELLED_OUT.test(char)) return null;
+  // A digit after a letter is an exponent in the squared units: ㎡ is m², ㎨ is m∕s².
+  const spelled = char.normalize("NFKC").replace(/(?<=\p{L})[23]/gu, digit => digit === "2" ? "²" : "³");
+  return spelled !== char && Array.from(spelled).every(part => characters.has(part)) ? spelled : null;
+}
+
+/** A character outside ASCII in math, as TeX that draws it as KaTeX does, or null. */
+function mathCharacter(char: string, characters: ReadonlySet<string>): string | null {
+  const command = MATH_CHARACTERS[char];
+  if (command) return /^\\[a-zA-Z]+$/.test(command) ? command + " " : command;
+  let text = drawnAsText.get(char);
+  if (text === undefined) {
+    const codes: string[] = [];
+    try {
+      katex.renderToString(char, { output: "html", throwOnError: true, strict: code => {
+        codes.push(code);
+        return "ignore";
+      } });
+      text = TEXT_SYMBOLS.has(char) || (codes.length > 0 && codes.every(code => TEXT_IN_MATH.has(code)));
+    } catch {
+      text = false;
+    }
+    drawnAsText.set(char, text);
+  }
+  const typeset = text ? typesetCharacter(char, characters) : null;
+  return typeset === null ? null : `{\\text{${typeset}}}`;
+}
 
 type Token = { raw: string; begin?: string; end?: string; word?: string; symbol?: string; parameter?: string; space?: string };
 type Frame = { kind: "group" | "left" } | { kind: "rows"; env: string; columns: number; cells: number; rules: boolean; rowStart: boolean };
@@ -79,7 +162,7 @@ export function texColor(spec: string): string | null {
  * Only shapes LuaLaTeX is known to typeset become runnable TeX; anything else returns null and keeps
  * the original appearance. The editor can display imported, unfinished, or web-only expressions.
  */
-function nativeMath(source: string, custom: ReadonlySet<string>, args = 0): string | null {
+function nativeMath(source: string, custom: ReadonlySet<string>, characters: ReadonlySet<string>, args = 0): string | null {
   const value = normalizePhysicsTex(source, custom);
   if (/\^\^|[\u0000-\u0008\u000b-\u001f\u007f]/u.test(value)) return null;
   const tokens: Token[] = Array.from(value.matchAll(TOKEN), ([raw, begin, end, word, symbol, parameter, space]) =>
@@ -89,7 +172,10 @@ function nativeMath(source: string, custom: ReadonlySet<string>, args = 0): stri
   let result = "";
 
   const skipSpaces = () => {
-    while (tokens[index]?.space) result += tokens[index++].raw;
+    while (tokens[index]?.space) {
+      result += " ";
+      index++;
+    }
   };
   /** A braced argument with no nested groups, such as a color or an array's columns. */
   const literal = (): string | null => {
@@ -113,6 +199,17 @@ function nativeMath(source: string, custom: ReadonlySet<string>, args = 0): stri
     let depth = 0;
     for (; index < tokens.length; index++) {
       const token = tokens[index];
+      if (token.space) {
+        if (BLANK_LINE.test(token.space)) return false;
+        result += " ";
+        continue;
+      }
+      if (token.raw > "\u007f") {
+        const typeset = typesetCharacter(token.raw, characters);
+        if (typeset === null) return false;
+        result += typeset;
+        continue;
+      }
       result += token.raw;
       if (token.raw === "{") depth++;
       else if (token.raw === "}") {
@@ -141,7 +238,7 @@ function nativeMath(source: string, custom: ReadonlySet<string>, args = 0): stri
     const token = tokens[index++];
     const frame = frames.at(-1);
     if (token.space) {
-      result += token.raw;
+      result += " ";
       continue;
     }
     if (token.begin) {
@@ -239,8 +336,9 @@ function nativeMath(source: string, custom: ReadonlySet<string>, args = 0): stri
     } else if ("%$#\\".includes(token.raw)) {
       return null;
     } else if (token.raw > "\u007f") {
-      if (!JAPANESE.test(token.raw)) return null;
-      result += `{\\text{${token.raw}}}`;
+      const tex = mathCharacter(token.raw, characters);
+      if (tex === null) return null;
+      result += tex;
       continue;
     }
     result += token.raw;
@@ -248,7 +346,8 @@ function nativeMath(source: string, custom: ReadonlySet<string>, args = 0): stri
   return frames.length ? null : result;
 }
 
-export function createNativeTexMath(preamble: string) {
+/** `characters` are the ones the bundled fonts have (`characters.json` next to them). */
+export function createNativeTexMath(preamble: string, characters: ReadonlySet<string>) {
   const definitions = Object.entries(parseTexPreamble(preamble).macros);
   const names = new Set(definitions.map(([name]) => name));
   // A definition that refers to a rejected definition must use the visual fallback as well.
@@ -256,16 +355,16 @@ export function createNativeTexMath(preamble: string) {
   do {
     previousSize = names.size;
     for (const [name, macro] of definitions) {
-      if (nativeMath(macro.def, names, macro.args) === null) names.delete(name);
+      if (nativeMath(macro.def, names, characters, macro.args) === null) names.delete(name);
     }
   } while (previousSize !== names.size);
   const accepted = definitions.filter(([name]) => names.has(name));
   const macros = { ...SIGMA_KATEX_MACROS, ...Object.fromEntries(accepted.map(([name, macro]) => [`\\${name}`, normalizePhysicsTex(macro.def, names)])) };
   return {
     declarations: accepted.map(([name, macro]) =>
-      `\\newcommand{\\SigmaUser${name}}[${macro.args}]{${nativeMath(macro.def, names, macro.args)}}`).join("\n"),
+      `\\newcommand{\\SigmaUser${name}}[${macro.args}]{${nativeMath(macro.def, names, characters, macro.args)}}`).join("\n"),
     formula: (source: string) => {
-      const tex = nativeMath(source, names);
+      const tex = nativeMath(source, names, characters);
       return tex !== null && complete(normalizePhysicsTex(source, names), macros) ? tex : null;
     },
   };

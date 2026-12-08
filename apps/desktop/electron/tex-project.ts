@@ -4,7 +4,7 @@ import path from "node:path";
 import JSZip from "jszip";
 import { applyMathTypesetStyle, resolveMathTypesetStyle } from "@/features/rendering/core/math-typeset-style";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
-import { createNativeTexMath } from "./tex-project-math";
+import { createNativeTexMath, typesetCharacter } from "./tex-project-math";
 import type { PdfOutputSessionExpectation, renderTexOutputSession } from "./pdf-output-session";
 import type { TexPageRun } from "./tex-page-runs";
 
@@ -20,8 +20,16 @@ const weights = [{ weight: 400, name: "Regular" }, { weight: 500, name: "Medium"
 const special: Record<string, string> = { "\\": tex`\textbackslash{}`, "^": tex`\textasciicircum{}`,
   "~": tex`\textasciitilde{}`, " ": tex`\ ` };
 
-function textLiteral(value: string): string {
-  return value.replace(/[\r\n\t]/g, " ").replace(/[\\{}$&#_%^~ ]/g, char => special[char] ?? "\\" + char);
+function textLiteral(value: string, characters: ReadonlySet<string>): string {
+  return value.replace(/[^\u0000-\u007f]/gu, char => typesetCharacter(char, characters) ?? char)
+    .replace(/[\r\n\t]/g, " ").replace(/[\\{}$&#_%^~ ]/g, char => special[char] ?? "\\" + char);
+}
+
+/** The characters the bundled fonts have, which the font build lists as code point ranges. */
+export async function readTexCharacters(fontDirectory: string): Promise<Set<string>> {
+  const ranges = JSON.parse(await readFile(path.join(fontDirectory, "characters.json"), "utf8")) as [number, number][];
+  return new Set(ranges.flatMap(([first, last]) =>
+    Array.from({ length: last - first + 1 }, (_, offset) => String.fromCodePoint(first + offset))));
 }
 
 function fontCommand(run: TexPageRun): string {
@@ -124,7 +132,8 @@ export async function createTexProject(
   fontDirectory = path.join(__dirname, "tex-fonts"),
 ): Promise<Buffer> {
   const zip = new JSZip();
-  const math = createNativeTexMath(preamble);
+  const characters = await readTexCharacters(fontDirectory);
+  const math = createNativeTexMath(preamble, characters);
   const main = mainSource(size, math.declarations);
   const list = [tex`\SigmaCheckFile{\jobname.tex}{${md5(main)}}`];
   const paperHeight = size.pageHeightMm * 96 / 25.4;
@@ -132,7 +141,7 @@ export async function createTexProject(
     const pageFile = `pages/page-${String(index + 1).padStart(3, "0")}.tex`;
     list.push("\\begingroup");
     const lines = runs.map((run, runIndex) => {
-      if (run.kind === "text") return renderRun(run, textLiteral(run.source));
+      if (run.kind === "text") return renderRun(run, textLiteral(run.source, characters));
       const native = math.formula(run.source);
       if (native !== null) {
         return renderRun(run, tex`\(${applyMathTypesetStyle(native, resolveMathTypesetStyle())}\)`);

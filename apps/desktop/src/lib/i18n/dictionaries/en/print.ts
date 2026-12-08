@@ -20,7 +20,7 @@ The engine is LuaLaTeX and the class is article. Bundled text faces are M PLUS 1
 
 Each run fits its original position and width. To add lines, add SigmaPlace entries and adjust their coordinates. Artwork and rules are in artwork.pdf. Untouched pages use reference.pdf at native size. Editing a page typesets that page again. Editing main.tex typesets all pages. To always typeset every page, change \SigmaReuseLayouttrue to \SigmaReuseLayoutfalse in main.tex.
 
-If formulas/ is present, it holds expressions requiring a native replacement (web-only or unfinished input, or colors and table shapes LuaLaTeX lacks). The original source is in the comment. Edit the final formula to replace the original appearance.`,
+If formulas/ is present, it holds expressions requiring a native replacement (web-only or unfinished input, colors and table shapes LuaLaTeX lacks, or characters the bundled fonts lack). The original source is in the comment. Edit the final formula to replace the original appearance.`,
   },
   toolbar: {
     title: "PDF preview",

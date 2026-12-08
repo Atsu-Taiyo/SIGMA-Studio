@@ -1,9 +1,23 @@
+import { rm } from "node:fs/promises";
 import { namedColors } from "@csstools/color-helpers";
-import { describe, expect, it } from "vitest";
-import { createNativeTexMath, TEX_MATH_COMMANDS, texColor } from "./tex-project-math";
+import katex from "katex";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readTexCharacters } from "./tex-project";
+import { MATH_CHARACTERS, createNativeTexMath as createMath, TEX_MATH_COMMANDS, texColor } from "./tex-project-math";
 import { TEX_MATH_SAMPLES } from "../tests/helpers/tex-math-samples";
+import { prepareTexProjectFonts } from "../tests/helpers/tex-project-fonts";
 
 const raw = String.raw;
+let fonts: string;
+let characters: ReadonlySet<string>;
+const createNativeTexMath = (preamble: string) => createMath(preamble, characters);
+
+beforeAll(async () => {
+  fonts = await prepareTexProjectFonts();
+  characters = await readTexCharacters(fonts);
+});
+afterAll(() => rm(fonts, { recursive: true, force: true }));
+
 describe("executable math in an editable TeX project", () => {
   it("keeps native arrays and fractions and namespaces document macros", () => {
     const math = createNativeTexMath(raw`\newcommand{\pair}[2]{\frac{#1}{#2}}`);
@@ -71,8 +85,48 @@ describe("executable math in an editable TeX project", () => {
     }
     expect(math.formula(raw`\text{10\%\textbf{太}}`)).toBe(raw`\text{10\%\textbf{太}}`);
     expect(math.formula(raw`\frac面積`)).toBe(raw`\frac{\text{面}}{\text{積}}`);
-    // LuaLaTeX's math fonts drop other characters without an error.
-    for (const value of ["α", "a×b", "a≦b", "\u00a0x"]) expect(math.formula(value), value).toBeNull();
+  });
+
+  it("writes whitespace in math as one space, and leaves a blank line in text to the original appearance", () => {
+    const math = createNativeTexMath("\\newcommand{\\gap}{a\n\n b}");
+    // A blank line ends LuaLaTeX's paragraph: "Missing $ inserted" in math, a runaway argument in text.
+    expect(math.formula("x^2 +\n\ny^2 = 1")).toBe("x^2 + y^2 = 1");
+    expect(math.formula("a\t+\n b\n \t\n=\\frac{1\n\n}{2}")).toBe(raw`a + b =\frac{1 }{2}`);
+    expect(math.declarations).toBe(raw`\newcommand{\SigmaUsergap}[0]{a b}`);
+    expect(math.formula("\\text{a\n\tb}+\\text\n\n{c}")).toBe(raw`\text{a b}+\text {c}`);
+    for (const value of ["\\text{a\n\nb}", "\\text{a\n \t\nb}", "\\textbf{\\text{a\n\n}}"]) {
+      expect(math.formula(value), value).toBeNull();
+    }
+    // An ideographic space is a character KaTeX draws with the text font.
+    expect(math.formula("x　y+\\text{a　b}")).toBe(raw`x{\text{　}}y+\text{a　b}`);
+  });
+
+  it("writes only characters the bundled fonts have, and spells out squared units they lack", () => {
+    const math = createNativeTexMath("");
+    expect(characters.has("面") && characters.has("①") && characters.has("≦") && characters.has("　")).toBe(true);
+    expect(characters.has("㎝") || characters.has("\u00a0") || characters.has("\u0301")).toBe(false);
+    // The reviewer's finding: LuaLaTeX dropped ㎝ from the text font and printed "10".
+    expect(math.formula(raw`\text{10㎝}`)).toBe(raw`\text{10cm}`);
+    expect(math.formula("10㎝+3㎡+9.8㎨+5㏀+1㍉+㍻")).toBe(raw`10{\text{cm}}+3{\text{m²}}+9.8{\text{m∕s²}}+5{\text{kΩ}}+1{\text{ミリ}}+{\text{平成}}`);
+    expect(math.formula(raw`\frac㎝2`)).toBe(raw`\frac{\text{cm}}2`);
+    // Symbols KaTeX draws as math become their command; LuaLaTeX's math fonts drop the character itself.
+    expect(math.formula("α≦β×γ≒δ")).toBe(raw`\alpha \leqq \beta \times \gamma \fallingdotseq \delta `);
+    expect(math.formula("x−1∗2")).toBe(raw`x-1\ast 2`);
+    // Symbols KaTeX draws with the text font are set as text.
+    expect(math.formula("①+∠A=30°+A⊄B")).toBe(raw`{\text{①}}+\angle A=30{\text{°}}+A{\text{⊄}}B`);
+    expect(math.formula(raw`\text{①≦α×㎏}`)).toBe(raw`\text{①≦α×kg}`);
+    // Characters no bundled font has keep the original appearance.
+    for (const value of ["\u00a0x", "가", raw`\text{가}`, raw`\text{\u00a0}`, "e\u0301", "\u{1F600}", raw`\text{\u{1F600}}`, "ℝ"]) {
+      expect(math.formula(value), value).toBeNull();
+    }
+  });
+
+  it("maps each symbol to a listed command KaTeX draws identically", () => {
+    const html = (tex: string) => katex.renderToString(tex, { output: "html", strict: "ignore", throwOnError: true });
+    for (const [char, command] of Object.entries(MATH_CHARACTERS)) {
+      expect(html(command), char).toBe(html(char));
+      for (const [, name] of command.matchAll(/\\([a-zA-Z]+)/g)) expect(TEX_MATH_COMMANDS, char).toContain(name);
+    }
   });
 
   it("accepts only listed commands, and every one of them appears in a sample the export accepts", () => {

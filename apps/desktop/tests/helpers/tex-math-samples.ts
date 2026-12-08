@@ -1,12 +1,14 @@
 import { namedColors } from "@csstools/color-helpers";
 import { TEX_COMMAND_REFERENCES } from "@/lib/tex-command-reference";
+import { MATH_CHARACTERS } from "../../electron/tex-project-math";
 
 const raw = String.raw;
 
 /**
- * Formulas that use every entry of TEX_MATH_COMMANDS, every color name KaTeX draws, and every
- * environment shape the export accepts. CI typesets the ones the export accepts in one LuaLaTeX run
- * (electron/tex-project-lualatex.test.ts), so a new entry that LuaLaTeX cannot typeset fails there.
+ * Formulas that use every entry of TEX_MATH_COMMANDS and MATH_CHARACTERS, every color name KaTeX draws,
+ * every environment shape the export accepts, and the whitespace and characters of real materials. CI
+ * typesets the ones the export accepts in one LuaLaTeX run (electron/tex-project-lualatex.test.ts), so a
+ * new entry that LuaLaTeX cannot typeset, or a character it drops, fails there.
  */
 export const TEX_MATH_SAMPLES: readonly string[] = [
   ...TEX_COMMAND_REFERENCES.map(reference => reference.previewTex),
@@ -39,4 +41,29 @@ export const TEX_MATH_SAMPLES: readonly string[] = [
   raw`\begin{array}{c}1&2\end{array}`,
   raw`\color{RoyalBlue}x+\color{#4169e1}y+\color{#fff}z+\textcolor{4169E1}{w}`,
   ...Object.keys(namedColors).map(name => raw`\textcolor{${name}}{x}`),
+  // Reviewer findings: KaTeX draws both. LuaLaTeX stopped at the blank line and dropped the ㎝.
+  "x^2 +\n\ny^2 = 1",
+  raw`\text{10㎝}`,
+  // Line breaks, blank lines, tabs and ideographic spaces in math and in text.
+  "a +\nb\t= c\n \n+ d\t\t\n\n\n",
+  "\\begin{aligned}a&=1\\\\\n\nb&\n=2\\end{aligned}+\\frac{1\n\n}{\n2}",
+  "\\text{a\nb\tc　d \n e}+x　y+\\textbf{\n太\t字\n}",
+  "\\text{a\n\nb}",
+  "\\text{a\n \t\nb}",
+  // Characters of real materials: units, circled numbers, full-width forms, Greek, arrows, symbols.
+  "10㎝+5㎏+3㎡+2㎜+1㎞+20℃+1㎖+3㎥+9.8㎨+5㏀+㍉+㌔+㌢+㍍+㍻+㈱",
+  raw`\text{10㎝, 5㎏, 3㎡, 2㎜, 1㎞, 20℃, 1㎖, 3㎥, 9.8㎨, 5㏀, ㍉㌔㌢㍍, ㍻, ㈱}`,
+  "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳+⑴⑵⑶+ⅠⅡⅢⅣ+ⅰⅱⅲ",
+  raw`\text{①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳⑴⑵⑶ⅠⅡⅢⅣⅰⅱⅲ}`,
+  "０１２３４５６７８９＋－＝（）［］｛｝＜＞％＆＃＄＿＾～＼",
+  raw`\text{ＡＢＣａｂｃ０１２＋－＝（）［］％＆＃＄、。，．「」『』・ー※〒♪々〆ヴ}`,
+  "αβγδεζηθικλμνξπρστυφχψω+ΓΔΘΛΞΠΣΥΦΨΩ+→←↑↓⇒⇐⇔↔",
+  raw`\text{αβγΩ→←⇒⇔≦≧≠≒×÷±°′″…∞∴∵√∠△□○■●◎◇◆★☆}`,
+  "△ABC∽△DEF,\\ x≒y,\\ ∠A=30°,\\ a·b,\\ f′(x),\\ A⊄B,\\ ☆,\\ ◎,\\ □",
+  raw`\triangle ABC\backsim\triangle DEF,\ x\fallingdotseq y,\ a\cdotp b,\ \varpi`,
+  ...chunks(Object.keys(MATH_CHARACTERS), 24).map(chunk => chunk.join(" ")),
 ];
+
+function chunks<T>(values: readonly T[], size: number): T[][] {
+  return Array.from({ length: Math.ceil(values.length / size) }, (_, index) => values.slice(index * size, (index + 1) * size));
+}

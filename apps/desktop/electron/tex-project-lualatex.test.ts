@@ -2,40 +2,53 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import JSZip from "jszip";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import type { TexPageRun } from "./tex-page-runs";
-import { createTexProject } from "./tex-project";
-import { createNativeTexMath } from "./tex-project-math";
+import { createTexProject, readTexCharacters } from "./tex-project";
+import { createNativeTexMath, typesetCharacter } from "./tex-project-math";
 import { TEX_MATH_SAMPLES } from "../tests/helpers/tex-math-samples";
+import { prepareTexProjectFonts } from "../tests/helpers/tex-project-fonts";
 
 /** Set by the "Editable TeX compiled with LuaLaTeX" CI job. Without it, this file reports skipped. */
 const compiler = process.env.SIGMA_STUDIO_TEST_LUALATEX;
 const RUNS_PER_PAGE = 24;
+const CHARACTERS_PER_RUN = 40;
+/** The bundled Gothic and Mincho faces, which carry the same fallback fonts. */
+const FAMILIES = ["M PLUS 1p", "Noto Serif JP"];
 
 describe("formulas the TeX export writes as TeX", () => {
-  it.skipIf(!compiler)("LuaLaTeX typesets every accepted sample in one run, without an error or a dropped character", async () => {
-    const math = createNativeTexMath("");
-    const accepted = TEX_MATH_SAMPLES.filter(sample => math.formula(sample) !== null);
-    const pages: TexPageRun[][] = [];
-    for (let start = 0; start < accepted.length; start += RUNS_PER_PAGE) {
-      pages.push(accepted.slice(start, start + RUNS_PER_PAGE).map((source, row) => ({
-        kind: "math", source, x: 40, baseline: 70 + row * 44, width: 700, fontSize: 16, family: "M PLUS 1p",
-        weight: 400, italic: false, color: "rgb(0, 0, 0)", top: 48 + row * 44, bottom: 80 + row * 44,
-      })));
-    }
-    const blank = await PDFDocument.create();
-    pages.forEach(() => blank.addPage([595.28, 841.89]));
-    const pdf = Buffer.from(await blank.save());
-
+  it.skipIf(!compiler)("LuaLaTeX typesets every accepted sample and every listed character, without an error or a dropped character", async () => {
+    const fonts = await prepareTexProjectFonts();
     const directory = await mkdtemp(path.join(os.tmpdir(), "sigma-tex-math-"));
     try {
-      const fonts = path.join(directory, "fonts");
-      const script = pathToFileURL(path.join(__dirname, "../scripts/tex-project-fonts.mjs")).href;
-      const { prepareTexProjectFonts } = await import(script) as { prepareTexProjectFonts(target: string): Promise<void> };
-      await prepareTexProjectFonts(fonts);
+      const characters = await readTexCharacters(fonts);
+      const math = createNativeTexMath("", characters);
+      const accepted = TEX_MATH_SAMPLES.filter(sample => math.formula(sample) !== null);
+      // Every character the export may set as text, and every squared unit it spells out, outside math.
+      const text = [...characters].filter(char => char > "\u007f");
+      for (let code = 0x3200; code <= 0x33ff; code++) {
+        const char = String.fromCodePoint(code);
+        if (!characters.has(char) && typesetCharacter(char, characters) !== null) text.push(char);
+      }
+      const lines = Array.from({ length: Math.ceil(text.length / CHARACTERS_PER_RUN) }, (_, index) =>
+        text.slice(index * CHARACTERS_PER_RUN, (index + 1) * CHARACTERS_PER_RUN).join(""));
+      const runs = FAMILIES.flatMap(family => [
+        ...accepted.map(source => ({ kind: "math" as const, source, family })),
+        ...lines.map(source => ({ kind: "text" as const, source, family })),
+      ]);
+      const pages: TexPageRun[][] = [];
+      for (let start = 0; start < runs.length; start += RUNS_PER_PAGE) {
+        pages.push(runs.slice(start, start + RUNS_PER_PAGE).map((run, row) => ({
+          ...run, x: 40, baseline: 70 + row * 44, width: 700, fontSize: 16,
+          weight: 400, italic: false, color: "rgb(0, 0, 0)", top: 48 + row * 44, bottom: 80 + row * 44,
+        })));
+      }
+      const blank = await PDFDocument.create();
+      pages.forEach(() => blank.addPage([595.28, 841.89]));
+      const pdf = Buffer.from(await blank.save());
+
       const project = path.join(directory, "project");
       const zip = await JSZip.loadAsync(await createTexProject(
         { reference: pdf, artwork: pdf, pages }, { pageWidthMm: 210, pageHeightMm: 297 }, "", fonts));
@@ -59,8 +72,10 @@ describe("formulas the TeX export writes as TeX", () => {
       const output = await PDFDocument.load(await readFile(path.join(project, "main.pdf")));
       expect(output.getPageCount()).toBe(pages.length);
       expect(accepted.length).toBeGreaterThan(TEX_MATH_SAMPLES.length * 0.9);
+      expect(text.length).toBeGreaterThan(10_000);
     } finally {
       await rm(directory, { recursive: true, force: true });
+      await rm(fonts, { recursive: true, force: true });
     }
   }, 300_000);
 });
