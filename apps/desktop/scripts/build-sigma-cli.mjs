@@ -85,7 +85,9 @@ if (process.platform === "linux") {
   };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// `import.meta.main` (Node 24.2+): a path comparison misses a script run through a symbolic link, since
+// import.meta.url resolves the link while process.argv[1] keeps it.
+if (import.meta.main) {
   // `--require-pdf` (CI and anything distributed): fail instead of building a CLI that cannot print.
   const requirePdf = process.argv.includes("--require-pdf");
   // The renderer's static build: `next build` with NEXT_PUBLIC_TARGET=desktop, as electron:prepare runs it.
