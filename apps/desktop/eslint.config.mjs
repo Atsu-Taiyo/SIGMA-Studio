@@ -160,6 +160,20 @@ const eslintConfig = [
       "no-restricted-syntax": noUntranslatedJapaneseLiteral,
     },
   },
+  {
+    // Hidden PDF worker windows run in parallel with IPC capture; disallow floating Promises
+    // so aborting export can never leak an unhandledRejection into the Electron main process.
+    files: ["electron/pdf-output-session.ts"],
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      "@typescript-eslint/no-floating-promises": "error",
+    },
+  },
 ];
 
 export default eslintConfig;

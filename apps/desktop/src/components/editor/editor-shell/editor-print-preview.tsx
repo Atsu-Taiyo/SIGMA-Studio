@@ -9,6 +9,7 @@ import { type Translate } from "@/lib/i18n";
 import type { ComponentProps } from "react";
 
 interface EditorPrintPreviewProps {
+  format: "pdf" | "tex";
   previewOpen: boolean;
   document: SigmaDocument;
   renderState: { state: ComponentProps<typeof PrintPreviewToolbar>["renderState"]; pageCount: number };
@@ -23,18 +24,19 @@ interface EditorPrintPreviewProps {
   onClose: () => void;
   tE: Translate<"editor">;
 }
-export function EditorPrintPreview({ previewOpen, document, renderState, pdfExporting, exportError, onDismissExportError, isDesktopApp, isEmbedded, onRenderStateChange, onExport, onOpenExternal, onClose, tE }: EditorPrintPreviewProps) {
+export function EditorPrintPreview({ format, previewOpen, document, renderState, pdfExporting, exportError, onDismissExportError, isDesktopApp, isEmbedded, onRenderStateChange, onExport, onOpenExternal, onClose, tE }: EditorPrintPreviewProps) {
   return <>
       {previewOpen && (
-        <div className="preview-drawer" role="dialog" aria-modal="true" aria-label={tE("aria.pdfPreview")}>
+        <div className="preview-drawer" role="dialog" aria-modal="true" aria-label={tE(format === "tex" ? "aria.texPreview" : "aria.pdfPreview")}>
           <PrintPreviewToolbar
+            format={format}
             renderState={renderState.state}
             pageCount={renderState.pageCount}
             isExporting={pdfExporting}
             exportUnavailableReason={resolveDrawerExportUnavailableReason({
               isDesktopApp,
               isEmbedded,
-              hasDesktopExportBridge: Boolean(getDesktopBridge()?.file.exportPdf),
+              hasDesktopExportBridge: Boolean(getDesktopBridge()?.file[format === "tex" ? "exportTex" : "exportPdf"]),
             })}
             onOpenExternal={shouldOfferExternalPrintWindow({ isDesktopApp, isEmbedded })
               ? onOpenExternal

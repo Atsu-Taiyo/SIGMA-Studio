@@ -265,6 +265,7 @@ export const chrome = {
       importText: "Import from text",
       export: "Export",
       exportJson: "Export sigma file",
+      exportTex: "Export TeX",
       exportPdf: "Export PDF",
       copyText: "Copy as text",
     },

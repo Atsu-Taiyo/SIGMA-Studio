@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -9,6 +10,23 @@ const SOURCE_EXTENSIONS = /\.(?:[cm]?[jt]sx?|json)$/i;
 const BUILD_TEXT_EXTENSIONS = /\.(?:[cm]?js|map|html|css|json|txt)$/i;
 const PRIVATE_FILE_EXTENSIONS = /\.(?:prt|sdw|cab|pdf|ttf|otf|woff2?)$/i;
 const BUNDLED_PUBLIC_FONT = /^apps\/desktop\/(?:out|\.next)\/(?:_next\/)?static\/media\/(?:KaTeX_|m-plus-1p-|noto-(?:sans-symbols|serif-jp)-|stix-two-math-)[^/]+\.(?:ttf|otf|woff2?)$/i;
+// OpenType bytes decoded from the pinned, redistributable Fontsource packages.
+// A same-named local/system font must still fail the private material audit.
+const TEX_PROJECT_FONT_HASHES = new Map([
+  ["m-plus-1p-400.ttf", "15e125e61cf696ed5acc4dea6f900a4139f12764c6cf32ba2cebd8a694a9af67"],
+  ["m-plus-1p-500.ttf", "6b468cf34d8dd0af2a62f3f634c7c3b27282f855b6a40673eb3223b27d83b1c8"],
+  ["m-plus-1p-700.ttf", "e11bc5257ccdb5a6ae5c21fb53ff4f56c1ec80c0c1087d70856994ef2b786619"],
+  ["noto-sans-symbols-400.ttf", "e088f4a2e4c53b03506a1f0a06aeeaf6903edf7394ae9918a680a0b2fab53485"],
+  ["noto-serif-jp-400.ttf", "40be5aaf503462127867fa9f55cf744ce76aafba2c26dfa4ba7fb7c110a4b51d"],
+  ["noto-serif-jp-500.ttf", "097d8df94a645d89a94fedd01dd0318e583e58a82c5f90f58314ad3d9e5335ca"],
+  ["noto-serif-jp-700.ttf", "b90e69b52cfcec2ce4b50a057ffeade2d16e7394247ad17b108d55903a614520"],
+  ["stix-two-math-400.ttf", "cce23a5b5a3f0365a26c6ff43eb65ce45ad79ea6c3f8233997083723f32cd35d"],
+]);
+function isPublicTexFont(relativePath, absolutePath) {
+  if (path.posix.dirname(relativePath) !== "apps/desktop/dist-electron/tex-fonts") return false;
+  const expected = TEX_PROJECT_FONT_HASHES.get(path.basename(absolutePath));
+  return expected && createHash("sha256").update(readFileSync(absolutePath)).digest("hex") === expected;
+}
 const PRIVATE_PATHS = [
   /^(?:tmp|outputs?|materials|corpus|research)\//i,
   /(?:^|\/)private(?:-conversion)?\//i,
@@ -166,7 +184,7 @@ export function auditPublicBuildArtifacts(root = REPOSITORY_ROOT) {
         findings.push(`${relativePath}: uninspectable build symlink`);
         return;
       }
-      const pathReason = BUNDLED_PUBLIC_FONT.test(relativePath) ? undefined : privatePathReason(relativePath);
+      const pathReason = (BUNDLED_PUBLIC_FONT.test(relativePath) || isPublicTexFont(relativePath, absolutePath)) ? undefined : privatePathReason(relativePath);
       if (pathReason) {
         findings.push(`${relativePath}: ${pathReason}`);
         return;
