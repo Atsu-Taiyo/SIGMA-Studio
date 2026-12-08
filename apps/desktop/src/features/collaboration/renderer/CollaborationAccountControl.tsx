@@ -1,6 +1,6 @@
 "use client";
 
-import { LogIn, LogOut, Sparkles, UserPen } from "lucide-react";
+import { KeyRound, LogIn, LogOut, Sparkles, UserPen } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Stack } from "@/components/ui/layout";
@@ -9,6 +9,7 @@ import { useT } from "@/lib/i18n/react";
 import type { CollaborationInfo } from "../model/bridge";
 import type { ServerCollaborationCapabilities } from "../model/catalog";
 import { collaborationPlanState } from "../model/plan";
+import { AgentTokensDialog } from "./AgentTokensDialog";
 import { CollaborationPlanDialog } from "./CollaborationPlanDialog";
 import { CollaborationProfileDialog } from "./CollaborationProfileDialog";
 import { CollaborationProfileAvatar, collaborationProfileLabel } from "./CollaborationProfileAvatar";
@@ -35,8 +36,15 @@ export function CollaborationAccountControl({ info, refresh }: {
   }, [actorId]);
   const [planOpen, setPlanOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [agentTokenActor, setAgentTokenActor] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const accountButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!catalog || !agentTokenActor) return;
+    return catalog.onChange(status => {
+      if (status.actorId !== agentTokenActor) setAgentTokenActor(null);
+    });
+  }, [catalog, agentTokenActor]);
   useEffect(() => {
     if (!open) return;
     const close = (event: PointerEvent) => {
@@ -164,6 +172,20 @@ export function CollaborationAccountControl({ info, refresh }: {
               {t("collaboration.editProfile")}
             </Button>
           )}
+          {bridge.agentTokens && (
+            <Button
+              size="sm"
+              tone="ghost"
+              onClick={() => {
+                accountButton.current?.focus();
+                setOpen(false);
+                setAgentTokenActor(actorId ?? null);
+              }}
+            >
+              <KeyRound size={15} aria-hidden="true" />
+              {t("collaboration.agentTokens.title")}
+            </Button>
+          )}
           {plan !== "unavailable" && plan !== "pro" && (
             <Stack gap="xs" className={planStyles.menuPlan}>
               <span>{t(`collaboration.plan.menuLabel.${plan}`)}</span>
@@ -202,6 +224,9 @@ export function CollaborationAccountControl({ info, refresh }: {
       )}
       {profileOpen && (
         <CollaborationProfileDialog user={info.user} onClose={() => setProfileOpen(false)} onSaved={refresh} />
+      )}
+      {agentTokenActor && agentTokenActor === actorId && bridge.agentTokens && (
+        <AgentTokensDialog actorId={agentTokenActor} bridge={bridge.agentTokens} onClose={() => setAgentTokenActor(null)} />
       )}
       {planOpen && plan !== "unavailable" && (
         <CollaborationPlanDialog billingAvailable={capabilities?.billingAvailable} plan={plan} onClose={() => setPlanOpen(false)} />
