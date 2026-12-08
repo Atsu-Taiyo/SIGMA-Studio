@@ -132,7 +132,9 @@ Chrome DevTools Protocol の実装を渡す。ページの複製・用紙サイ�
 
 CLI の Chromium は名前解決を止めて起動し、同梱した表示部品と教材以外への要求を断る。フォントは同梱分だけを
 使う。`tests/cli/sigma-pdf.spec.ts` が CLI の PDF をアプリの基準画像
-(`tests/electron/pdf-output-regression.spec.ts-snapshots`) と同じ閾値で比べる (CI の `cli-pdf`、Linux x64 と arm64)。
+(`tests/electron/pdf-output-regression.spec.ts-snapshots`) と比べる (CI の `cli-pdf`、Linux x64 と arm64)。
+macOS ではアプリと同じ閾値で一致する。Linux の Chromium は画面倍率 1 で字送りを整数ピクセルに丸めるので、
+文字が1ピクセル未満ずれる分だけ色差の閾値を緩めている (根拠の数値は spec の `IMAGE_TOLERANCE`)。
 
 ## PrintPreview の位置づけ
 

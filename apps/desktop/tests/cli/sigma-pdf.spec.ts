@@ -30,13 +30,21 @@ const CLI = path.join(APP_ROOT, "dist-cli/sigma.cjs");
 const TOKEN = "sga_" + "p".repeat(43);
 const REVISION = "cli-pdf-fixture";
 /**
- * How far a CLI page may differ from the app's baseline page. The same as the app's own check
- * (`IMAGE_TOLERANCE` in pdf-output-regression.spec.ts): pixels Playwright judges to be antialiased
- * edges never count, and the smallest breakage worth catching, one superscript digit changed in a
- * formula, differs in 19 pixels. On macOS the CLI's pages matched the app's baselines exactly, so
- * the CLI gets no room the app does not have.
+ * How far a CLI page may differ from the app's baseline page. Pixels Playwright judges to be
+ * antialiased edges never count, and up to 10 other pixels may differ. The smallest breakage worth
+ * catching, one superscript digit changed in a formula (`(x-2)^2` → `(x-2)^3` on page 1 of a4-mixed),
+ * differs in 20 pixels at `threshold: 0`, 16 at 0.15 and 13 at 0.2.
+ *
+ * On macOS the CLI's pages match the app's exactly, so the CLI gets the app's own tolerance
+ * (`IMAGE_TOLERANCE` in pdf-output-regression.spec.ts). Chromium on Linux rounds glyph advances to
+ * whole pixels at screen scale 1 (ui/gfx/font_render_params_linux.cc, Blink's
+ * web_font_render_style.cc), so its glyphs sit a fraction of a pixel off the app's: up to 1057 pixels
+ * differ at `threshold: 0`, faintly (37/255 at most), with the same lines and pages; none differ at
+ * 0.15. Asking Blink for fractional advances (`text-rendering: geometricPrecision`) instead moves
+ * every baseline a pixel (font_metrics.cc lends a pixel of ascent to the descent), which is worse.
+ * So Linux compares at `threshold: 0.15`: its rounding passes, and the changed digit still fails.
  */
-const IMAGE_TOLERANCE = { threshold: 0, maxDiffPixels: 10 };
+const IMAGE_TOLERANCE = process.platform === "linux" ? { threshold: 0.15, maxDiffPixels: 10 } : { threshold: 0, maxDiffPixels: 10 };
 
 /** What a viewer of a shared material may do: read it, nothing else. */
 const VIEWER_CAPABILITIES = Object.fromEntries([

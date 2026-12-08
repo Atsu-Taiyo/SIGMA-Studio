@@ -68,7 +68,6 @@ export async function exportPdf(request: PdfExportRequest): Promise<PdfExportRes
     const documentJson = Buffer.from(JSON.stringify(document));
     const source = await ChromiumPage.open(browser, assets, SOURCE_VIEWPORT, documentJson);
     await source.addInitScript(renderBridgeScript(request.locale));
-    await source.addInitScript(FRACTIONAL_GLYPH_ADVANCES_SCRIPT);
     await source.navigate(`${ORIGIN}/print.html?renderId=${RENDER_ID}&profile=teacher`);
     const expectation = await waitForSettledSurface(source);
     const pdf = await renderPdfOutputSession(source.target(browser, assets), expectation).catch((error: unknown) => {
@@ -133,25 +132,6 @@ export async function inlineStoredImages(
   }
   return JSON.parse(JSON.stringify(document), (_key, value: unknown) => typeof value === "string" ? resolved.get(value) ?? value : value) as SigmaDocument;
 }
-
-/**
- * Lays text out with the fractional glyph advances the app gets on macOS and Windows. Chromium on
- * Linux uses them only above screen scale 1, and otherwise rounds each advance to a whole pixel
- * (`ShouldUseSubpixelPositioning` in ui/gfx/font_render_params_linux.cc, `setLinearMetrics` in
- * Blink's web_font_render_style.cc), which moved Linux glyphs off the app's by a fraction of a pixel and could
- * move a long line's break. `text-rendering: geometricPrecision` is Blink's switch for the
- * fractional advances (it changes them only on Linux, where it also turns hinting off). It goes on
- * the root's `style` attribute, which the output session copies onto every printed page.
- */
-const FRACTIONAL_GLYPH_ADVANCES_SCRIPT = `(() => {
-  const apply = () => {
-    const root = document.documentElement;
-    if (!root) return false;
-    root.style.setProperty("text-rendering", "geometricPrecision");
-    return true;
-  };
-  if (!apply()) new MutationObserver((_records, observer) => { if (apply()) observer.disconnect(); }).observe(document, { childList: true });
-})()`;
 
 /** What the desktop app's preview preload provides to its hidden render pages (`preview-preload.ts`). */
 function renderBridgeScript(locale: AppLocale): string {

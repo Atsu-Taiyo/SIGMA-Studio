@@ -57,7 +57,7 @@ node sigma.cjs pdf <fileId> ./教材.pdf
 
 見つからないときは `CHROMIUM_NOT_FOUND` で終了し、`error.nextAction` に公式の入れ方を1行で示します。CLI が検証した Playwright の版を指定したコマンドです（例: `npx -y playwright@1.65.2 install --with-deps --only-shell chromium`）。Chrome for Testing のヘッドレスシェル（展開後およそ 200MB）を入れ、`--with-deps` は Chromium が使う OS のライブラリを apt で入れます（root 権限が要ります）。Linux x64 と arm64 で動作を CI で確かめています。
 
-**フォント**は CLI が同梱したアプリのフォントを使い、OS のフォントには頼りません（M PLUS 1p・Noto Serif JP・Noto Sans Symbols・STIX Two Math は SIL OFL 1.1、KaTeX と MathLive の数式フォントは MIT。WOFF2 でおよそ 9MB）。VM に日本語フォントを入れる必要はありません。利用者がアプリに追加したフォントは VM に無いので、その文字は同梱フォントか OS のフォントで描かれます（そのフォントが無い共同編集者の PC で開いたときと同じ）。`sigma.cjs` を配布するときは、リポジトリの `THIRD_PARTY_NOTICES.md` を一緒に置いてください。
+**フォント**は CLI が同梱したアプリのフォントを使い、OS のフォントには頼りません（M PLUS 1p・Noto Serif JP・Noto Sans Symbols・STIX Two Math は SIL OFL 1.1、KaTeX と MathLive の数式フォントは MIT。WOFF2 でおよそ 9MB）。VM に日本語フォントを入れる必要はありません。Linux の Chromium は画面倍率 1 で字送りを整数ピクセルに丸めるため、文字の位置がアプリの PDF から1ピクセル未満ずれます（見本の教材では行とページは同じで、108dpi の画像で色差は最大 37/255。CI の `cli-pdf` が確かめています）。利用者がアプリに追加したフォントは VM に無いので、その文字は同梱フォントか OS のフォントで描かれます（そのフォントが無い共同編集者の PC で開いたときと同じ）。`sigma.cjs` を配布するときは、リポジトリの `THIRD_PARTY_NOTICES.md` を一緒に置いてください。
 
 **通信**: 教材と画像は CLI が共同編集サーバーから読み、ハッシュを確かめてから Chromium に渡します。Chromium は名前解決を止めて起動し、同梱した表示部品以外への要求はすべて断るので、描画中に外部と通信しません。一時的なプロファイルは終了時に消します。
 
