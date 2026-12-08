@@ -16,15 +16,35 @@ export interface SessionInfo {
   actorId: string;
   assets: Record<string, string>;
   detail?: SyncDetail;
+  /**
+   * Which record on this device holds the document. It changes, within the same epoch, when the document
+   * follows the server's version (`keepCopyAndFollowServer`): an editor of the previous one starts over.
+   */
+  journal?: string;
+  /** Input is stopped while the document's record is switched (the `input` event says when it comes back). */
+  inputPaused?: boolean;
 }
 /**
  * What waits on this device for a shared document (#251): edits the server has not acknowledged,
- * images not sent yet, and images that keep the edits from being sent and need the user.
+ * images not sent yet, and images or a refusal that keep the edits from being sent and need the user.
  */
 export interface SyncDetail {
   pendingOperations: number;
   pendingAssets: number;
   recovery?: SyncRecovery;
+  refusal?: SyncRefusal;
+}
+/**
+ * The server refused the unsent edits for something other than their images (MISS.md R21), also as one
+ * merged update, so they are not sent again until they, the app or the server change, or the user retries.
+ */
+export interface SyncRefusal {
+  /** The server's code (e.g. `INVALID_REQUEST`). */
+  code: string;
+  /** Which check refused them, as the server words it (codes and schema paths, never the material). */
+  reason?: string;
+  /** The place of the refused edit among the unsent edits (1 = the oldest), when the server names it. */
+  position?: number;
 }
 /** The images the server refuses the unsent edits for, which this device could not repair (#251). */
 export interface SyncRecovery {
@@ -111,6 +131,11 @@ export type CollaborationEvent =
   | { type: "status"; fileId: string; status: SaveState; role: MemberRole; detail?: SyncDetail }
   | { type: "asset-ready"; fileId: string; assetId: string }
   | { type: "reset"; fileId: string }
+  /**
+   * Input stops (`paused`) while main switches the document's record, and comes back. A window answers a
+   * stop with `inputPaused` once every edit it took has reached main.
+   */
+  | { type: "input"; fileId: string; pauseId: string; paused: boolean }
   | {
       type: "roster";
       fileId: string;
@@ -130,7 +155,17 @@ export interface CollaborationBridge {
     operationId: string,
     kind: "manual" | "undo" | "redo",
     epoch: number,
+    /**
+     * `SessionInfo.journal` of the session the edit was made in. An edit of a record that followed the
+     * server's version is kept in that record and in its copy, never in the new one.
+     */
+    journal?: string,
   ): Promise<void>;
+  /**
+   * Answers an `input` event that stopped input: `saved` when every edit this window took for the file
+   * reached main before it stopped. The switch waits for it, and is given up when one was not saved.
+   */
+  inputPaused?(fileId: string, pauseId: string, saved: boolean): Promise<void>;
   flush(fileId: string, online?: boolean): Promise<void>;
   approve(fileId: string, approval: SharedApproval): Promise<void>;
   members(
@@ -164,6 +199,12 @@ export interface CollaborationBridge {
    * name) so the remaining edits can be sent (#251).
    */
   replaceMissingImages?(fileId: string): Promise<void>;
+  /**
+   * For edits the server refuses (`SyncDetail.refusal`): keeps this device's version, every unsent edit
+   * included, as a local copy named `copyTitle`, then follows the server's version of the shared document.
+   * This device's previous record of the document stays on disk.
+   */
+  keepCopyAndFollowServer?(fileId: string, copyTitle: string): Promise<{ fileId: string; title: string }>;
   /** Browser hosts resolve the same canonical asset id through their authenticated HTTP route. */
   assetUrl?(fileId: string, assetId: string): string;
   /** 自分のプロフィール (名前・アイコン) を取り直す。 */

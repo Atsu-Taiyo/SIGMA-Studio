@@ -63,6 +63,11 @@ describe("design-system/color-token", () => {
       // 色名と色以外のキーワード・プロパティ名を兼ねる語は、カスタムプロパティの値では色とみなさない。
       ".x { --transition: background 120ms ease; }",
       ".x { --ui-font: menu; }",
+      // @property の initial-value は、登録の syntax を文法として読んで見る。<color> を含まない型は、色の規則では見ない。
+      '@property --pocket { syntax: "<length>"; inherits: true; initial-value: 0px; }',
+      '@property --mark-name { syntax: "<custom-ident>"; inherits: false; initial-value: red; }',
+      '@property --ink { syntax: "<color>"; inherits: false; initial-value: transparent; }',
+      '@property --figure { syntax: "<image>"; inherits: false; initial-value: url(/a.png); }',
       "a { transition: background-color 120ms ease; }",
       ".x { --ease: cubic-bezier(0.2, 0, 0, 1); }",
     ],
@@ -115,6 +120,13 @@ describe("design-system/color-token", () => {
       // 文法データに無い関数は、色が来るプロパティでは何を返すか確かめられないので違反。
       { code: "a { color: ink(1); }", errors: [value] },
       { code: "a { background-image: -webkit-canvas(figure); }", errors: [value] },
+      // @property で <color> に登録した初期値も、色のプロパティの値と同じに見る (color: var(--review-ink) で赤になる)。
+      { code: '@property --review-ink { syntax: "<color>"; inherits: false; initial-value: red; }', errors: [value] },
+      { code: "@property --review-ink { syntax: '<color> | none'; inherits: false; initial-value: canvastext; }", errors: [value] },
+      { code: '@property --review-inks { syntax: "<color>+"; inherits: false; initial-value: var(--accent) red; }', errors: [value] },
+      { code: '@property --review-ink { initial-value: red; syntax: "<color>"; inherits: false; }', errors: [value] },
+      // syntax が * (何でも) なら、ふつうのカスタムプロパティの値と同じに見る。
+      { code: '@property --anything { syntax: "*"; inherits: false; initial-value: red; }', errors: [value] },
     ],
   });
 
@@ -124,10 +136,16 @@ describe("design-system/color-token", () => {
       "<div style={{ color: shape.color }} />",
       "<div style={{ background: 'transparent' }} />",
       "<div style={{ backgroundImage: 'image-set(url(/a.png) 1x, url(/a2.png) 2x)' }} />",
+      "CSS.registerProperty({ name: '--pocket', syntax: '<length>', inherits: true, initialValue: '0px' });",
+      "CSS.registerProperty({ name: '--ink', syntax: '<color>', inherits: false, initialValue: 'transparent' });",
     ],
     invalid: [
       { code: "<div style={{ color: '#2563eb' }} />", errors: [value] },
       { code: "<div style={{ textEmphasis: 'filled red' }} />", errors: [value] },
+      // JS で登録するカスタムプロパティの初期値も、@property と同じに見る。
+      { code: "CSS.registerProperty({ name: '--review-ink', syntax: '<color>', inherits: false, initialValue: 'red' });", errors: [value] },
+      { code: "window.CSS.registerProperty({ name: '--review-ink', syntax: `<color>`, inherits: false, initialValue: '#f00' });", errors: [value] },
+      { code: "CSS.registerProperty({ name: '--anything', inherits: false, initialValue: 'red' });", errors: [value] },
       { code: "<div style={{ backgroundColor: 'white' }} />", errors: [value] },
       // CSS と同じく、色を取るプロパティでなくても 16進や rgb() は色として止める。
       { code: "<div style={{ textEmphasis: 'dot #f00' }} />", errors: [value] },
@@ -616,6 +634,16 @@ describe("comments that stop the design checks", () => {
     }
     const problems = await findInlineConfigBypasses({ cwd, sources: [{ filePath: file.filePath, text }] });
     expect(problems.map(({ message }) => expected.find((part) => message.includes(part)) ?? message).sort()).toEqual([...expected].sort());
+  });
+
+  it("checks a registered color's initial value, and lets a fixed one through with a one-line reason", async () => {
+    const filePath = `${cwd}src/app/styles/new-screen.css`;
+    const registration = '@property --review-ink {\n  syntax: "<color>";\n  inherits: false;\n  initial-value: red;\n}\n';
+    const designMessages = async (text) => (await new ESLint({ cwd }).lintText(text, { filePath }))[0].messages.filter((message) => message.ruleId?.startsWith("design-system/"));
+    expect((await designMessages(registration)).map((message) => message.ruleId)).toEqual(["design-system/color-token"]);
+    const excepted = registration.replace("  initial-value", "  /* eslint-disable-next-line design-system/color-token -- 確認の印は地の色によらず同じ赤にする */\n  initial-value");
+    expect(await designMessages(excepted)).toEqual([]);
+    expect(await findInlineConfigBypasses({ cwd, sources: [{ filePath: "src/app/styles/new-screen.css", text: excepted }] })).toEqual([]);
   });
 
   it("lets one-line exceptions with a reason through, one violation each", async () => {
