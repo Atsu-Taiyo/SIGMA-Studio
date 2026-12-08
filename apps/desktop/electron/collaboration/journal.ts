@@ -46,7 +46,11 @@ const ACK_MARK = '"kind":"ack"';
 function checksum(value: unknown): string {
   return createHash("sha256").update(stableValue(value)).digest("hex");
 }
-export async function durableWrite(file: string, bytes: string): Promise<void> {
+/**
+ * Writes `file` whole: to a temporary file, synced, renamed over it, then the folder synced. `onRenamed`
+ * says the new content is in place: a failure after it (the folder's sync) leaves it there.
+ */
+export async function durableWrite(file: string, bytes: string, onRenamed?: () => void): Promise<void> {
   const temporary = `${file}.${randomUUID()}.tmp`;
   const handle = await fs.open(temporary, "wx", 0o600);
   try {
@@ -57,6 +61,7 @@ export async function durableWrite(file: string, bytes: string): Promise<void> {
   }
   try {
     await fs.rename(temporary, file);
+    onRenamed?.();
     // Directory fsync is supported on POSIX, but not on every Windows filesystem.
     try {
       const directory = await fs.open(path.dirname(file), "r");

@@ -95,6 +95,8 @@ export class RendererDocumentSession implements DocumentSession {
   private readonly pendingWrites: (() => Promise<unknown>)[] = [];
   private drainingWrites = false;
   private writeFailed = false;
+  /** Input stopped while main switches the document's record (the `input` event). */
+  private inputPaused: boolean;
   private activeApprovalIds?: string[];
   private kind: "manual" | "undo" | "redo" = "manual";
   private composing = false;
@@ -168,6 +170,7 @@ export class RendererDocumentSession implements DocumentSession {
     this.role = info.role;
     this.status = info.status;
     this.syncDetail = info.detail;
+    this.inputPaused = Boolean(info.inputPaused);
     this.undo = this.shared.createUndoManager(
       new Set([LOCAL_ORIGIN, this.aiOrigin]),
     );
@@ -187,6 +190,7 @@ export class RendererDocumentSession implements DocumentSession {
         operationId,
         kind,
         info.binding.epoch,
+        info.journal,
       ));
     });
   }
@@ -194,8 +198,21 @@ export class RendererDocumentSession implements DocumentSession {
     return (
       this.role !== "viewer" &&
       !this.writeFailed &&
+      !this.inputPaused &&
       !["permission-error", "save-error", "epoch-error"].includes(this.status)
     );
+  }
+  /** Stops input while main switches the document's record, or gives it back. */
+  setInputPaused(paused: boolean): void {
+    if (this.inputPaused === paused) return;
+    const writable = this.writable;
+    this.inputPaused = paused;
+    if (writable !== this.writable) this.notifyDocument();
+  }
+  /** Resolves once every edit taken so far has reached main: true when every one of them was saved. */
+  async writesSaved(): Promise<boolean> {
+    await this.pending.catch(() => {});
+    return !this.writeFailed && this.pendingWrites.length === 0;
   }
   project(): SigmaDocument {
     if (this.projectedVersion !== this.projectionVersion || !this.projection) {
