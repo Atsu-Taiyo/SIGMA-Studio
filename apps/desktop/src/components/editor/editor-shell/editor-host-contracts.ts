@@ -13,6 +13,7 @@ export interface EditorAssistanceServices {
   AiEditorHost: ComponentType<Parameters<typeof import("@/features/ai-edit").AiEditorHost>[0]>;
   AI_REFERENCE_TEXT_RANGE_EVENT: string;
   aiDocumentWriteInProgressMessage: typeof import("@/features/ai-edit").aiDocumentWriteInProgressMessage;
+  aiDocumentWriteInputRefusedMessage: typeof import("@/features/ai-edit").aiDocumentWriteInputRefusedMessage;
   AiPageCanvasEditor: ComponentType<Parameters<typeof import("@/features/ai-edit").AiPageCanvasEditor>[0]>;
   buildAppliedTurnChangesByTurnId: typeof import("@/features/ai-edit").buildAppliedTurnChangesByTurnId;
   buildInsertedShapePreviewsByTurnId: typeof import("@/features/ai-edit").buildInsertedShapePreviewsByTurnId;

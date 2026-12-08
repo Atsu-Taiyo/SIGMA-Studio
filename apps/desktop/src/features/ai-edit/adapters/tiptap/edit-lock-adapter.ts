@@ -97,6 +97,12 @@ export function aiDocumentWriteInProgressMessage(t: Translate<"ai"> = resolveLoc
   return t("lock.documentWrite");
 }
 
+/** Input refused while that write holds the document: what was typed or moved is not kept, so say to
+ * enter it again. A shared approval holds it until its own change or its answer arrives (MISS.md R35). */
+export function aiDocumentWriteInputRefusedMessage(t: Translate<"ai"> = resolveLockTranslate()): string {
+  return t("lock.documentWriteInputRefused");
+}
+
 /** Compatibility name for callers that still describe generic highlights as AI shimmer. */
 export const AI_EDIT_LOCK_MAX_ANIMATED_CHARS = EDIT_GUARD_MAX_ANIMATED_CHARS;
 export type AiEditLockCharSpan = EditGuardHighlightSpans["charSpans"][number];
@@ -275,9 +281,11 @@ export function buildAiTextFlowEditPolicy({
   const lockAll: TextFlowEditPolicy["lockAll"] = documentWriteInProgress
     ? {
         guardId: "ai-document-write-in-progress",
-        blockedMessage: aiDocumentWriteInProgressMessage(),
+        blockedMessage: aiDocumentWriteInputRefusedMessage(),
         presentation: AI_EDIT_GUARD_PRESENTATION,
         highlight: false,
+        // The writer may be typing when it starts: refuse in the editor so the refusal is announced.
+        refusesInputInPlace: true,
       }
     : undefined;
 
