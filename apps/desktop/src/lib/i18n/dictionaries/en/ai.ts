@@ -635,6 +635,11 @@ export const ai = {
           description: "Use this to create or update problem statements, lead-in text, answers, explanations, and hints (comments) as SigmaDoc problems. It covers adding a problem, writing an explanation, structuring sub-questions, and editing part of an existing problem.",
           tags: { problem: "problem", answer: "answer", explanation: "explanation", hint: "hint" },
         },
+        hsMathAnswers: {
+          title: "Write high-school math solutions",
+          description: "Use this to write solutions and exam-style answers to Japanese high-school math (Math I, II, III, A, B, C) and university entrance exam problems in a material, to create problems with solutions, and to review written answers. It writes like a graded answer, using textbook notation, terms, and high-school methods.",
+          tags: { highSchoolMath: "high-school math", solution: "solution", writtenAnswer: "written answer", formula: "formula" },
+        },
         body: {
           title: "Write body text, formulas, and boxes",
           description: "Use this to write new body content such as headings, paragraphs, lists, formulas, boxes, and code, or to fix existing text with minimal diffs. It also covers formatting (font, size, boxed text) and reordering body blocks.",
