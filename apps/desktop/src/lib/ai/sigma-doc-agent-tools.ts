@@ -3587,22 +3587,23 @@ function assertNewBlockIds(session: SigmaDocAgentSession, ids: string[], targetI
  *    is named. That includes what the call leaves as it was in the block it changes: the text around
  *    a replaced range and the problem areas the call does not name.
  * 2. In a rewrite, the ids of `replaced` (only what the write takes out) go back to items of the
- *    written value, one item for one id. Every item of the original's type that names the original's
- *    id or holds the same content (a formula's TeX, the text a block holds) is a candidate, in any area
- *    or container of the value, so a paragraph moved from a hint to the solution keeps its id, and a
- *    formula given as text, which has no id, can take one back. One comparison (`compareIdPairs`)
- *    decides which pair goes first:
- *    a. at the original's place: in the same area (a problem's prompt, a box's blocks, …) of the
- *       container that took the original container's id, and then the more of the two sides that
- *       still have the text that stood there (`sideStands`; the other items that could take the same id
- *       are left out of the written text, and the other originals the item could be out of the old one,
- *       so two items side by side are both at the place);
- *    b. at the place, the one whose content is unchanged: the original left where it was;
- *    c. the one that names the original's id;
- *    d. the one with the same content;
- *    e. the first in reading order.
- *    Items at their place are decided first, outer ones before what they hold, since an item's place in
- *    a container is known only once the container is; then the rest, by the same comparison.
+ *    written value, one item for one id. The candidates for an original's id, in any area or container
+ *    of the value, are the items of its type that name it, and the ones with the same content
+ *    (`contentOf`: the whole value, marks and attributes included, without ids) that name no original's
+ *    id, so a paragraph moved from a hint to the solution keeps its id, and a formula given as text,
+ *    which has no id, can take one back. An item that names another original's id is a candidate only
+ *    once it did not keep that id. An id and an item that are each other's only candidate go together;
+ *    otherwise one comparison (`compareIdPairs`) decides which pair goes first, each step yes or no:
+ *    a. in the same container (the one that took the original container's id) and the same area of it
+ *       (a problem's prompt, a box's blocks, …);
+ *    b. there, with the same content: the original left where it was;
+ *    c. naming the original's id;
+ *    d. with the text on both sides as it stood around the original (`sidesStand`; a side with no text
+ *       tells nothing, the other items that could take the id are left out of the written text, and the
+ *       other originals with the same content out of the old one);
+ *    e. first in reading order.
+ *    Outer originals are decided before what they hold, since whether an item is in its original's
+ *    container is known only once the containers have their ids.
  * 3. Everything else gets a new id. An id the AI wrote for it is never used, so a copy, or an item
  *    of another type, never takes the id of what it copied, and an item the write keeps never loses
  *    its own (step 1). No write is refused for the ids it names.
@@ -3697,9 +3698,9 @@ const NEW_ID_PREFIXES: Record<string, string> = {
 };
 
 /**
- * An item with an id in a value read as text (formulas as `$TeX$`): where it sits, the text it holds,
- * and its place: the nearest item with an id around it (`parent`) and the keys from there (`area`), so
- * a problem's prompt and solution, or a box's title and blocks, are different places.
+ * An item with an id in a value read as text (formulas as `$TeX$`): where it sits in that text, what it
+ * holds (`contentOf`), and its place: the nearest item with an id around it (`parent`) and the keys from
+ * there (`area`), so a problem's prompt and solution, or a box's title and blocks, are different places.
  */
 interface PlacedItem {
   item: IdentifiedValue;
@@ -3708,6 +3709,21 @@ interface PlacedItem {
   content: string;
   parent: PlacedItem | undefined;
   area: string;
+}
+
+/**
+ * What an item holds, for telling whether two items hold the same: the whole value, its marks and
+ * attributes included, without the ids, and with what it points at inside itself (a layout section's
+ * column starts) read by where that is in it.
+ */
+function contentOf(item: IdentifiedValue): string {
+  const inside: string[] = [];
+  visitIdentifiedValues(item, ({ id }) => { inside.push(id); });
+  const byPlace = followIdReferences(item, (id) => (inside.includes(id) ? `#${inside.indexOf(id)}` : id));
+  return JSON.stringify(byPlace, (key, value: unknown) => {
+    if (key === "id") return undefined;
+    return isRecord(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : value;
+  });
 }
 
 /** Every item with an id in `value`, in reading order (containers before what they hold), and its text. */
@@ -3719,7 +3735,7 @@ function placeIdentifiedItems(value: unknown): { items: PlacedItem[]; text: stri
     if (Array.isArray(node)) return node.map((child, index) => read(child, parent, Array.isArray(child) ? `${area}/${index}` : area)).join("");
     if (!isRecord(node)) return "";
     const placed = typeof node.id === "string"
-      ? { item: node as IdentifiedValue, start: length, end: length, content: "", parent, area }
+      ? { item: node as IdentifiedValue, start: length, end: length, content: contentOf(node as IdentifiedValue), parent, area }
       : undefined;
     if (placed) items.push(placed);
     let text = node.type === "text" && typeof node.text === "string"
@@ -3729,10 +3745,7 @@ function placeIdentifiedItems(value: unknown): { items: PlacedItem[]; text: stri
     for (const [key, child] of Object.entries(node)) {
       text += placed ? read(child, placed, key) : read(child, parent, `${area}/${key}`);
     }
-    if (placed) {
-      placed.end = length;
-      placed.content = text;
-    }
+    if (placed) placed.end = length;
     return text;
   };
   return { items, text: read(value, undefined, "") };
@@ -3762,34 +3775,35 @@ function textBeside(text: string, at: number, leftOut: readonly PlacedItem[], fo
 const SIDE_LENGTH = 8;
 
 /**
- * Whether the text on one side of a written item still has what stood on that side of the original:
- * as much of it as both have, up to `SIDE_LENGTH` characters, so a neighbour that only ends alike (two
- * headings ending in 「の見出し」) does not count, and the item stays at its place when the value ends.
+ * Whether the text beside a written item is what stood beside the original (`IdAssignment` step 2d): on
+ * every side with text in both, as much of it as both have, up to `SIDE_LENGTH` characters, so a
+ * neighbour that only ends alike (two headings ending in 「の見出し」) does not count. A side with no
+ * text in one of them tells nothing; with no side to compare, the answer is no.
  */
-function sideStands(writtenSide: string, originalSide: string, fromEnd: boolean): boolean {
-  return sharedRunLength(writtenSide, originalSide, fromEnd) >= Math.min(SIDE_LENGTH, originalSide.length, writtenSide.length);
+function sidesStand(writtenSides: [string, string], originalSides: [string, string]): boolean {
+  const compared = [0, 1].filter((side) => writtenSides[side]!.length > 0 && originalSides[side]!.length > 0);
+  return compared.length > 0 && compared.every((side) => sharedRunLength(writtenSides[side]!, originalSides[side]!, side === 0)
+    >= Math.min(SIDE_LENGTH, writtenSides[side]!.length, originalSides[side]!.length));
 }
 
-/** A way an original's id could go to a written item (`IdAssignment` step 2), and what it is scored on. */
+/** A way an original's id could go to a written item (`IdAssignment` step 2), and what it is compared on. */
 interface IdPair {
   original: PlacedItem;
   placed: PlacedItem;
-  /** In the original's area, of the container that took the original container's id (or both outermost). */
-  atPlace: boolean;
-  /** How many of its two sides still have the text that stood there, when at the place. */
-  sides: number;
-  names: boolean;
+  /** In the same area of the same container: its container took the original container's id. */
+  sameParent: boolean;
   sameContent: boolean;
+  names: boolean;
+  sidesStand: boolean;
   order: number;
 }
 
 /** The one comparison that decides which pair takes an id first (`IdAssignment` step 2, a–e). */
 function compareIdPairs(a: IdPair, b: IdPair): number {
-  return Number(b.atPlace) - Number(a.atPlace)
-    || b.sides - a.sides
-    || Number(b.atPlace && b.sameContent) - Number(a.atPlace && a.sameContent)
+  return Number(b.sameParent) - Number(a.sameParent)
+    || Number(b.sameParent && b.sameContent) - Number(a.sameParent && a.sameContent)
     || Number(b.names) - Number(a.names)
-    || Number(b.sameContent) - Number(a.sameContent)
+    || Number(b.sidesStand) - Number(a.sidesStand)
     || a.order - b.order
     || a.original.start - b.original.start;
 }
@@ -3802,52 +3816,54 @@ function nameWrittenItems<T>(written: T, replaced: unknown, mint: (prefix: strin
   for (const placed of before.items) {
     if (!originals.has(placed.item.id)) originals.set(placed.item.id, placed);
   }
-
-  // Step 2: the candidates, in any area or container.
-  const candidates = new Map<PlacedItem, PlacedItem[]>();
-  const couldBe = new Map<PlacedItem, PlacedItem[]>();
-  for (const original of originals.values()) {
-    for (const placed of after.items) {
-      if (placed.item.type !== original.item.type) continue;
-      if (placed.content !== original.content && placed.item.id !== original.item.id) continue;
-      candidates.set(original, [...(candidates.get(original) ?? []), placed]);
-      couldBe.set(placed, [...(couldBe.get(placed) ?? []), original]);
-    }
-  }
   const names = new Map<IdentifiedValue, string>();
-  const tookPlaceOf = new Map<PlacedItem, PlacedItem>();
   const kept = new Set<string>();
   const order = new Map(after.items.map((placed, index) => [placed, index]));
-  const pairOf = (original: PlacedItem, placed: PlacedItem): IdPair => {
-    const atPlace = placed.area === original.area && (placed.parent === undefined
-      ? original.parent === undefined
-      : original.parent !== undefined && tookPlaceOf.get(placed.parent) === original.parent);
-    let sides = 0;
-    if (atPlace) {
-      const copies = candidates.get(original)!.filter((other) => other !== placed);
-      const others = couldBe.get(placed)!.filter((other) => other !== original);
-      sides = Number(sideStands(textBeside(after.text, placed.start, copies, false), textBeside(before.text, original.start, others, false), true))
-        + Number(sideStands(textBeside(after.text, placed.end, copies, true), textBeside(before.text, original.end, others, true), false));
-    }
-    return { original, placed, atPlace, sides, names: placed.item.id === original.item.id, sameContent: placed.content === original.content, order: order.get(placed)! };
-  };
-  const decide = (pairs: IdPair[]) => {
-    for (const { original, placed } of pairs.sort(compareIdPairs)) {
-      if (kept.has(original.item.id) || names.has(placed.item)) continue;
-      kept.add(original.item.id);
-      names.set(placed.item, original.item.id);
-      tookPlaceOf.set(placed, original);
-    }
-  };
-  const pairsOf = (items: PlacedItem[]) => items.flatMap((placed) => (couldBe.get(placed) ?? []).map((original) => pairOf(original, placed)));
-  // Items at their place, outer ones first: an item's place in a container is known once the container is.
+  const twinsOf = (original: PlacedItem) => [...originals.values()].filter((other) => other !== original && other.content === original.content);
   const depthOf = (placed: PlacedItem): number => (placed.parent ? depthOf(placed.parent) + 1 : 0);
-  const deepest = after.items.reduce((depth, placed) => Math.max(depth, depthOf(placed)), -1);
-  for (let depth = 0; depth <= deepest; depth += 1) {
-    decide(pairsOf(after.items.filter((placed) => depthOf(placed) === depth)).filter(({ atPlace }) => atPlace));
-  }
-  // Then the rest, by the same comparison: an item moved to another area or container.
-  decide(pairsOf(after.items));
+  const deepest = before.items.reduce((depth, placed) => Math.max(depth, depthOf(placed)), -1);
+  const pairOf = (original: PlacedItem, placed: PlacedItem, copies: PlacedItem[]): IdPair => ({
+    original,
+    placed,
+    sameParent: placed.area === original.area && (original.parent === undefined
+      ? placed.parent === undefined
+      : placed.parent !== undefined && names.get(placed.parent.item) === original.parent.item.id),
+    sameContent: placed.content === original.content,
+    names: placed.item.id === original.item.id,
+    // The other items that could take the same id are left out of the written text, and the other
+    // originals with the same content out of the old one, so two items side by side both stand at the place.
+    sidesStand: sidesStand(
+      [textBeside(after.text, placed.start, copies, false), textBeside(after.text, placed.end, copies, true)],
+      [textBeside(before.text, original.start, twinsOf(original), false), textBeside(before.text, original.end, twinsOf(original), true)],
+    ),
+    order: order.get(placed)!,
+  });
+  // Step 2, once for each kind of candidate: the originals outer ones first, since whether an item is in
+  // its original's container is known only once the containers have their ids.
+  const decide = (isCandidate: (original: PlacedItem, placed: PlacedItem) => boolean) => {
+    const candidates = new Map<PlacedItem, PlacedItem[]>();
+    for (const original of originals.values()) {
+      for (const placed of after.items) {
+        if (kept.has(original.item.id) || names.has(placed.item)) continue;
+        if (placed.item.type !== original.item.type || !isCandidate(original, placed)) continue;
+        candidates.set(original, [...(candidates.get(original) ?? []), placed]);
+      }
+    }
+    for (let depth = 0; depth <= deepest; depth += 1) {
+      const pairs = [...candidates].filter(([original]) => depthOf(original) === depth).flatMap(([original, items]) => items.map((placed) => (
+        pairOf(original, placed, items.filter((other) => other !== placed))
+      )));
+      for (const { original, placed } of pairs.sort(compareIdPairs)) {
+        if (kept.has(original.item.id) || names.has(placed.item)) continue;
+        kept.add(original.item.id);
+        names.set(placed.item, original.item.id);
+      }
+    }
+  };
+  // The items that name the original's id, and the ones with its content that name no original's id.
+  decide((original, placed) => placed.item.id === original.item.id || (placed.content === original.content && !originals.has(placed.item.id)));
+  // Then the ones with its content that named another original's id and did not keep it.
+  decide((original, placed) => placed.content === original.content);
   // Step 3.
   for (const { item } of after.items) {
     if (!names.has(item)) names.set(item, mint(NEW_ID_PREFIXES[String(item.type)] ?? "ai_node"));

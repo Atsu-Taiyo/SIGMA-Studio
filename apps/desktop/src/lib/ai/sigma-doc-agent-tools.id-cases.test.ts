@@ -24,7 +24,7 @@ const NEW = "(new)";
 const GONE = "(gone)";
 
 interface IdCase {
-  /** `R1`–`R5`: the review of #591 that found it; `T52`, `T20`, `T24`, `T14`: the table it came from. */
+  /** `R1`–`R6`: the review of #591 that found it; `T52`, `T20`, `T24`, `T14`: the table it came from. */
   key: string;
   name: string;
   document: SigmaDocument;
@@ -341,7 +341,8 @@ const radiusDocument = () => documentOf(
   [figureOn("fig_r3", "ex_r3")],
 );
 const radius3 = (id: string) => line(id, "半径3の円の面積は9πである。");
-const radius4 = line("ex_r3", "半径4の円の面積は16πである。");
+const radius4Of = (id: string) => line(id, "半径4の円の面積は16πである。");
+const radius4 = radius4Of("ex_r3");
 const wrappedColumns = (id: string, start: unknown) => columns(id, [line("wl", "左の文"), start, line("wt", "右の続き")], ["wl", "wr"]);
 const wrapDocument = () => documentOf([box("wrap", "囲み", [wrappedColumns("wcols", line("wr", "右の文"))])], [onBlock("wr")]);
 const wrappedOriginal: [string, string][] = [["wrap/blocks/0", "wcols"], ["wrap/blocks/0/children/0", "wl"], ["wrap/blocks/0/children/1", "wr"], ["wrap/blocks/0/children/2", "wt"]];
@@ -438,6 +439,65 @@ const lastReviewRows: IdCase[] = [
     refs: wrappedStarts,
     anchors: [["on_wr", "wrap/blocks/0/children/1"]],
   })),
+];
+
+// The review of head f01a5d52: a box moved with a quote of its paragraph left behind, an example added
+// at the start of an untitled box, and two paragraphs with the same text in different marks swapped.
+
+const marked = (id: string, mark: "bold" | "italic") => paragraph(id, [{ type: "text", text: "定義を確認する。", marks: [mark] }]);
+const untitled = (blocks: unknown[]) => ({ ...box("ex_plain", "", blocks), title: [] });
+const notes = (blocks: unknown[]) => box("notes", "注意", [line("notes_intro", "導入の文"), blocks[0], line("notes_mid", "中間の文"), blocks[1], line("notes_outro", "締めの文")]);
+
+const reviewSixRows: IdCase[] = [
+  {
+    key: "R6-1",
+    name: "replace_block: a box moved from the hint to the solution with its paragraph rewritten, a quote of the paragraph left in the hint — the box and its paragraph keep their ids, and the comment and figure follow the paragraph",
+    document: documentOf(
+      [problem("q_box", { prompt: [line("q_box_p", "問いの文")], hints: [box("b_moved", "注意", [radius3("p_radius")])], solution: [line("q_box_s", "答えの文")] })],
+      [onBlock("p_radius")],
+      [figureOn("fig_radius", "p_radius")],
+    ),
+    selectedId: "q_box",
+    calls: [replaceBlock(problem("q_box", {
+      prompt: [line("q_box_p", "問いの文")],
+      hints: [radius3("p_radius")],
+      solution: [line("q_box_s", "答えの文"), box("b_moved", "注意", [radius4Of("p_radius")])],
+    }))],
+    ids: [["q_box/solution/1", "b_moved"], ["q_box/solution/1/blocks/0", "p_radius"], ["q_box/hints/0", NEW]],
+    anchors: [["on_p_radius", "q_box/solution/1/blocks/0"], ["fig_radius", "q_box/solution/1/blocks/0"]],
+  },
+  {
+    key: "R6-2",
+    name: "replace_block: a radius-4 example written with the radius-3 example's id at the start of an untitled box, the text around the radius-3 example rewritten — the radius-3 example keeps its id, comment and figure",
+    document: documentOf(
+      [untitled([line("plain_intro", "次の例を見よ。"), radius3("p_radius"), line("plain_outro", "以上が例である。")])],
+      [onBlock("p_radius")],
+      [figureOn("fig_radius", "p_radius")],
+    ),
+    selectedId: "ex_plain",
+    calls: [replaceBlock(untitled([radius4Of("p_radius"), line("plain_intro", "もう1つの例を見よ。"), radius3("p_radius"), line("plain_outro", "以上の2つが例である。")]))],
+    ids: [["ex_plain/blocks/0", NEW], ["ex_plain/blocks/1", "plain_intro"], ["ex_plain/blocks/2", "p_radius"], ["ex_plain/blocks/3", "plain_outro"]],
+    anchors: [["on_p_radius", "ex_plain/blocks/2"], ["fig_radius", "ex_plain/blocks/2"]],
+  },
+  {
+    key: "R6-3",
+    name: "replace_block: two paragraphs with the same text, one bold and one italic, swapped with their ids — each keeps its id, and the comments and figure follow the marks",
+    document: documentOf([notes([marked("p_bold", "bold"), marked("p_italic", "italic")])], [onBlock("p_bold"), onBlock("p_italic")], [figureOn("fig_bold", "p_bold")]),
+    selectedId: "notes",
+    calls: [replaceBlock(notes([marked("p_italic", "italic"), marked("p_bold", "bold")]))],
+    ids: [["notes/blocks/1", "p_italic"], ["notes/blocks/3", "p_bold"]],
+    anchors: [["on_p_bold", "notes/blocks/3"], ["fig_bold", "notes/blocks/3"], ["on_p_italic", "notes/blocks/1"]],
+  },
+  {
+    key: "R6-4",
+    name: "replace_block: two paragraphs with the same text, both written with the second's id — the second keeps it at its place, and the first, which named an id it did not keep, keeps its own and its comment",
+    document: documentOf([notes([line("twin_first", "定義を確認する。"), line("twin_second", "定義を確認する。")])], [onBlock("twin_first"), onBlock("twin_second")]),
+    selectedId: "notes",
+    calls: [replaceBlock(notes([line("twin_second", "定義を確認する。"), line("twin_second", "定義を確認する。")]))],
+    ids: [["notes/blocks/1", "twin_first"], ["notes/blocks/3", "twin_second"]],
+    anchors: [["on_twin_first", "notes/blocks/1"], ["on_twin_second", "notes/blocks/3"]],
+    why: "Added with review 6's rule: an item that names another original's id is a candidate once it does not keep that id.",
+  },
 ];
 
 // The table of review 2 (52 cases, two of which are R2 above): each kind of item between two neighbours
@@ -643,22 +703,23 @@ const table24Rows: IdCase[] = Object.entries(pairs).flatMap(([kindName, pair]) =
   const [lead, mid, tail] = pair.neighbours;
   const first = pair.named("first");
   const second = pair.named("second");
-  const kept = keep === "first" ? first : second;
-  const dropped = keep === "first" ? second : first;
   const writtenAt = keep === "first" ? 1 : 2;
   const placeOf = (index: number) => `${pair.root}/${pair.area}/${index}`;
   const other = name !== "new" && name !== keep;
+  // The written item keeps the ids of the one whose id it names, else of the one at its place.
+  const holder = (other ? name : keep) === "first" ? "first" : "second";
+  const [held, lost] = holder === "first" ? [first, second] : [second, first];
   return {
     key: `T24-${String((pairIndex += 1)).padStart(2, "0")}`,
-    name: `${kindName}: two with the same content, the write keeps the ${keep}, written with the id of ${name} — the ${keep} keeps its ids and comment`,
+    name: `${kindName}: two with the same content, the write keeps the ${keep}, written with the id of ${name} — the ${holder} keeps its ids and comment`,
     document: documentOf([pair.container([lead, first, mid, second, tail])], [thread("on_first", pair.anchor(String(first.id))), thread("on_second", pair.anchor(String(second.id)))]),
     selectedId: pair.root,
     calls: [replaceBlock(pair.container(keep === "first" ? [lead, pair.named(name), mid, tail] : [lead, mid, pair.named(name), tail]))],
-    ids: placesIn(kept, placeOf(writtenAt)),
-    gone: idsIn(dropped),
-    anchors: [[keep === "first" ? "on_first" : "on_second", placeOf(writtenAt)], [keep === "first" ? "on_second" : "on_first", GONE]],
+    ids: placesIn(held, placeOf(writtenAt)),
+    gone: idsIn(lost),
+    anchors: [[`on_${holder}`, placeOf(writtenAt)], [holder === "first" ? "on_second" : "on_first", GONE]],
     why: other
-      ? "The item at the kept place is the one kept; the id of the one the write removed, written on it, does not carry that one's comment over (round 5 had made the written id win; round 6 puts the place first again)."
+      ? "The item is the only candidate of the one whose id it names, and no candidate of the one at its place, since it keeps another original's id; with the same content in the same container, the id the AI wrote is the one thing that tells them apart (review 6, as before round 6; round 6 had put the place first)."
       : undefined,
   };
 })));
@@ -713,7 +774,7 @@ const table14Rows: IdCase[] = [
   })),
 ];
 
-const ID_CASES: IdCase[] = [...reviewRows, ...lastReviewRows, ...table52Rows, ...table20Rows, ...table24Rows, ...table14Rows];
+const ID_CASES: IdCase[] = [...reviewRows, ...lastReviewRows, ...reviewSixRows, ...table52Rows, ...table20Rows, ...table24Rows, ...table14Rows];
 
 describe("where the ids of what the AI writes go", () => {
   it("lists each row once", () => {
