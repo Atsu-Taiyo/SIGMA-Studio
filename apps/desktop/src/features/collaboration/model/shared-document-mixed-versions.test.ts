@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type * as Y from "yjs";
 import { SharedDocument as SharedDocument0547 } from "../../../../tests/fixtures/collaboration-v0.547.0/shared-document";
 import { MAX_DOCUMENT_BYTES } from "./protocol";
-import { SharedDocument } from "./shared-document";
+import { REPAIR_RESERVE_BYTES, SharedDocument } from "./shared-document";
 import type { ObjectValue } from "./value";
 
 /**
@@ -15,6 +15,8 @@ import type { ObjectValue } from "./value";
 type Replica = Pick<SharedDocument, "doc" | "project" | "vector" | "difference" | "applyUpdate" | "createUndoManager"> & {
   change(before: ObjectValue, after: ObjectValue): void;
   prepareUpdate(update: Uint8Array, validate: (document: ObjectValue) => void): { destroy(): void };
+  /** This version only: 0.547.0 does not repair. */
+  offerRepair?(): Uint8Array | undefined;
 };
 
 function initialDocument(): ObjectValue {
@@ -50,6 +52,22 @@ function addShape(doc: Replica, id: string, x: number) {
   });
 }
 
+/**
+ * Sends the repair `writer` offers after its writes (MISS.md R34) alone, as a device does: taken
+ * only when every server's check passes, dropped otherwise. The device gets it back from the server.
+ */
+function offer(servers: readonly Replica[], writer: Replica): boolean {
+  const repair = writer.offerRepair?.();
+  if (!repair) return false;
+  try {
+    for (const server of servers) server.prepareUpdate(repair, () => {}).destroy();
+  } catch {
+    return false;
+  }
+  for (const server of servers) server.applyUpdate(repair);
+  return true;
+}
+
 /** Passes writes on as the server does: each must pass the check of both server versions. */
 class Relay {
   readonly servers: Replica[];
@@ -57,12 +75,14 @@ class Relay {
     this.servers = [new SharedDocument(state), new SharedDocument0547(state)];
   }
   sync(...replicas: Replica[]) {
-    for (const replica of replicas)
+    for (const replica of replicas) {
       for (const server of this.servers) {
         const update = replica.difference(server.vector());
         server.prepareUpdate(update, () => {}).destroy();
         server.applyUpdate(update);
       }
+      offer(this.servers, replica);
+    }
     for (const replica of replicas) replica.applyUpdate(this.servers[0].difference(replica.vector()));
   }
 }
@@ -230,7 +250,7 @@ describe("the record of the clients that repair (MISS.md R34)", () => {
     expect((server.project().metadata as ObjectValue).title).toBe("題名 127");
     // The same openings cost what they did before the record (0.547.0 is that code).
     expect(server.snapshot().byteLength).toBe(openings(SharedDocument0547, seed(materialWithShape()), 128).snapshot().byteLength);
-  });
+  }, 60_000);
 
   it("lets the same edits through near the size limit as the code before the record", () => {
     const count = 8;
@@ -261,4 +281,328 @@ describe("the record of the clients that repair (MISS.md R34)", () => {
     expect(shapeIds(older)).toEqual(["from_new", "from_old", "more_from_new", "more_from_old"]);
     for (const replica of [older, newer, ...relay.servers]) expect(recorded(replica)).toEqual(record);
   });
+});
+
+describe("putting back a lost shape near the size limit (MISS.md R34)", () => {
+  /** The server's copies: this version's and 0.547.0's, the one the server in use has. */
+  type Servers = [SharedDocument, InstanceType<typeof SharedDocument0547>];
+  type Writer = new (state: Uint8Array) => Replica;
+  /** A material made `filler` characters larger, with `text` as its second paragraph: the server's copy. */
+  function material(filler: number, text = "新しい版の段落"): SharedDocument {
+    const seed = new SharedDocument();
+    seed.doc.clientID = 1;
+    const document = { ...initialDocument(), metadata: { title: "混在", filler: "x".repeat(filler) } };
+    setText(document, "p_new", text);
+    seed.initialize(document, { sharedDocumentId: "shared-mixed", epoch: 1 });
+    const state = seed.snapshot();
+    seed.destroy();
+    return new SharedDocument(state);
+  }
+  /** Two devices of this version add the first shapes at once: "lost" is no longer shown, "kept" is. */
+  function loseFirstShape(servers: readonly [SharedDocument, ...Replica[]]) {
+    const state = servers[0].snapshot();
+    // Of two figure layers made at once, the one by the higher client id stays.
+    for (const [clientID, id, x] of [[2, "lost", 10], [3, "kept", 200]] as const) {
+      const device = new SharedDocument(state);
+      device.doc.clientID = clientID;
+      addShape(device, id, x);
+      for (const server of servers) server.applyUpdate(device.difference(server.vector()));
+      device.destroy();
+    }
+    expect(shapeIds(servers[0])).toEqual(["kept"]);
+  }
+  function lostShapeMaterial(filler: number, text?: string): SharedDocument {
+    const server = material(filler, text);
+    loseFirstShape([server]);
+    return server;
+  }
+  const serversOf = (server: SharedDocument): Servers => [server, new SharedDocument0547(server.snapshot())];
+  const jsonBytes = (doc: Replica) => new TextEncoder().encode(JSON.stringify(doc.project())).byteLength;
+  let nearLimitFiller: number | undefined;
+  /** The material `slack` bytes under the size limit (Internal #46's review used 64). */
+  function nearLimit(slack: number): SharedDocument {
+    if (nearLimitFiller === undefined) {
+      const measured = 3_000_000;
+      const probe = lostShapeMaterial(measured);
+      nearLimitFiller = measured + MAX_DOCUMENT_BYTES - probe.snapshot().byteLength;
+      probe.destroy();
+    }
+    const server = lostShapeMaterial(nearLimitFiller - slack);
+    expect(server.snapshot().byteLength).toBe(MAX_DOCUMENT_BYTES - slack);
+    return server;
+  }
+  /** What `writer` sends for `write`: each of its transactions, in order, as the app sends them. */
+  function sent(writer: Replica, write: () => void): Uint8Array[] {
+    const updates: Uint8Array[] = [];
+    const record = (update: Uint8Array) => updates.push(update);
+    writer.doc.on("update", record);
+    try {
+      write();
+    } finally {
+      writer.doc.off("update", record);
+    }
+    return updates;
+  }
+  /** Passes `updates` in order through each server's check, as the room takes a write. */
+  function accept(servers: Replica[], updates: Uint8Array[]) {
+    for (const update of updates)
+      for (const server of servers) {
+        server.prepareUpdate(update, () => {}).destroy();
+        server.applyUpdate(update);
+      }
+  }
+  /** A device's next edit, which the server takes on the next sync, then the repair it offers. */
+  function nextEdit(servers: Servers, writer: Writer) {
+    const device = new writer(servers[0].snapshot());
+    device.doc.clientID = 20;
+    accept(servers, sent(device, () => edit(device, (value) => setText(value, "p_old", "古い版の段落。"))));
+    offer(servers, device);
+  }
+
+  /**
+   * Short writes. The server writes an approved proposal and the catalog's title on a copy of its
+   * document, and commits the difference: it never repairs. A device sends its edit, then its repair.
+   */
+  const WRITES: Record<string, (servers: Servers, writer: Writer) => void> = {
+    "an approved proposal written by the server": (servers, writer) => {
+      const candidate = new writer(servers[0].snapshot());
+      candidate.doc.clientID = 10;
+      edit(candidate, (value) => setText(value, "p_new", "新しい版の段落。"));
+      accept(servers, [candidate.difference(servers[0].vector())]);
+    },
+    "the catalog's title written by the server": (servers, writer) => {
+      const candidate = new writer(servers[0].snapshot());
+      candidate.doc.clientID = 10;
+      edit(candidate, (value) => { (value.metadata as ObjectValue).title = "題名"; });
+      accept(servers, [candidate.difference(servers[0].vector())]);
+    },
+    "an edit from a device": (servers, writer) => {
+      const device = new writer(servers[0].snapshot());
+      device.doc.clientID = 10;
+      accept(servers, sent(device, () => edit(device, (value) => setText(value, "p_new", "新しい版の段落。"))));
+      offer(servers, device);
+    },
+  };
+
+  it.each(Object.keys(WRITES))("takes %s 64 bytes under the limit, and the next edit, leaving the repair for later", (name) => {
+    const write = (writer: Writer) => {
+      const servers = serversOf(nearLimit(64));
+      WRITES[name](servers, writer);
+      nextEdit(servers, writer);
+      return servers[0];
+    };
+    // 0.547.0's code takes both, and does not repair.
+    const reference = write(SharedDocument0547);
+    const server = write(SharedDocument);
+    // Nothing more was written: the shape waits for room.
+    expect(server.snapshot().byteLength).toBe(reference.snapshot().byteLength);
+    expect(shapeIds(server)).toEqual(["kept"]);
+    // The server's later requests read the material (its snapshot).
+    expect(() => server.project()).not.toThrow();
+  }, 120_000);
+
+  it.each(Object.keys(WRITES))("still puts the lost shape back after %s and the next edit when there is room", (name) => {
+    const servers = serversOf(lostShapeMaterial(3_000_000));
+    WRITES[name](servers, SharedDocument);
+    // A device's edit brings it back with the repair sent after it; the server's own writes do not.
+    expect(shapeIds(servers[0])).toEqual(name.endsWith("by the server") ? ["kept"] : ["kept", "lost"]);
+    nextEdit(servers, SharedDocument);
+    for (const server of servers) expect(shapeIds(server)).toEqual(["kept", "lost"]);
+  });
+
+  it("offers the repair only while the material keeps REPAIR_RESERVE_BYTES of room after it", () => {
+    /** The device's edit, on the material made `filler` characters larger, and the repair it offers then. */
+    const offered = (filler: number) => {
+      const device = lostShapeMaterial(filler);
+      device.doc.clientID = 10;
+      edit(device, (value) => setText(value, "p_new", "新しい版の段落。"));
+      return { device, repair: device.offerRepair() };
+    };
+    /** The material's room after `repair`, in the measure the server's check is nearer to. */
+    const roomAfter = (device: SharedDocument, repair: Uint8Array) => {
+      const candidate = device.prepareUpdate(repair, () => {});
+      const room = MAX_DOCUMENT_BYTES - Math.max(candidate.snapshot().byteLength, jsonBytes(candidate));
+      candidate.destroy();
+      return room;
+    };
+    const measured = 3_000_000;
+    const probe = offered(measured);
+    const filler = measured + roomAfter(probe.device, probe.repair!) - REPAIR_RESERVE_BYTES;
+    probe.device.destroy();
+    // The repair's client id is drawn at random, so its size varies by a few bytes: 16 either side.
+    const spare = offered(filler - 16);
+    expect(spare.repair).toBeDefined();
+    expect(roomAfter(spare.device, spare.repair!)).toBeGreaterThanOrEqual(REPAIR_RESERVE_BYTES);
+    const short = offered(filler + 16);
+    expect(short.repair).toBeUndefined();
+    // Not sent, it is tried again with the next writer's update, as when it does not fit at all.
+    expect(shapeIds(short.device)).toEqual(["kept"]);
+    for (const { device } of [spare, short]) device.destroy();
+  }, 120_000);
+
+  /** More than `REPAIR_RESERVE_BYTES`: with it missing, a device's copy has room for its repair. */
+  const BEYOND_RESERVE = "。".repeat(23_000);
+
+  it("takes a device's next edits after the server refuses its repair, which they do not build on", () => {
+    /**
+     * Another device's long edit, which this device has not received, leaves the server alone near
+     * the limit; then this device appends to its paragraph three times, offering its repair after each.
+     */
+    const appends = (filler: number, writer: Writer) => {
+      const servers = serversOf(lostShapeMaterial(filler));
+      const device = new writer(servers[0].snapshot());
+      device.doc.clientID = 10;
+      const other = new SharedDocument0547(servers[0].snapshot());
+      other.doc.clientID = 30;
+      accept(servers, sent(other, () => edit(other, (value) => setText(value, "p_old", `古い版の段落${BEYOND_RESERVE}`))));
+      const repairs = [1, 2, 3].map((count) => {
+        accept(servers, sent(device, () => edit(device, (value) => setText(value, "p_new", `新しい版の段落${"。".repeat(count)}`))));
+        return device.offerRepair?.();
+      });
+      return { servers, device, repairs };
+    };
+    // After the three appends by 0.547.0's code, the server is 8 bytes under the limit.
+    const measured = 3_000_000;
+    const filler = measured + MAX_DOCUMENT_BYTES - 8 - appends(measured, SharedDocument0547).servers[0].snapshot().byteLength;
+    const reference = appends(filler, SharedDocument0547).servers[0];
+    expect(reference.snapshot().byteLength).toBe(MAX_DOCUMENT_BYTES - 8);
+    const { servers, device, repairs } = appends(filler, SharedDocument);
+    // The repair after the first append fits the device's copy with room to spare, but not the server's.
+    const [repair, ...later] = repairs;
+    expect(repair).toBeDefined();
+    for (const server of servers) expect(() => server.prepareUpdate(repair!, () => {})).toThrow("DOCUMENT_LIMIT");
+    expect(later).toEqual([undefined, undefined]);
+    // The server took every append, as 0.547.0's would, without the repair.
+    for (const server of servers) expect(texts(server)[1]).toBe("新しい版の段落。。。");
+    expect(servers[0].snapshot().byteLength).toBe(reference.snapshot().byteLength);
+    expect(shapeIds(servers[0])).toEqual(["kept"]);
+    // With the other device's edit, the device sees there is no room, and offers nothing.
+    device.applyUpdate(servers[0].difference(device.vector()));
+    expect(device.offerRepair?.()).toBeUndefined();
+    expect(texts(device)).toEqual(texts(servers[0]));
+  }, 120_000);
+
+  /** About 1 MiB of quotes, twice that in JSON (Internal #46's review wrote 1,049,298 bytes of them). */
+  const QUOTES = '"'.repeat(1_050_000);
+  /**
+   * Control characters, six times their size in JSON (`\u0001`). The device that takes back their
+   * deletion keeps them for its undo, so its own copy is larger than the server's.
+   */
+  const CONTROLS = "\u0001".repeat(500_000);
+  /** A write the server takes alone, on a material made `filler` characters larger: the server's copies after it. */
+  type Row = (filler: number, writer: Writer) => Servers;
+  const QUOTED_WRITES: Record<string, Row> = {
+    "a device's edit of the body with quotes": (filler, writer) => {
+      const servers = serversOf(lostShapeMaterial(filler));
+      const device = new writer(servers[0].snapshot());
+      device.doc.clientID = 10;
+      accept(servers, sent(device, () => edit(device, (value) => setText(value, "p_new", QUOTES))));
+      offer(servers, device);
+      return servers;
+    },
+    "an approved proposal with quotes, written by the server": (filler, writer) => {
+      const servers = serversOf(lostShapeMaterial(filler));
+      const candidate = new writer(servers[0].snapshot());
+      candidate.doc.clientID = 10;
+      edit(candidate, (value) => setText(value, "p_new", QUOTES));
+      accept(servers, [candidate.difference(servers[0].vector())]);
+      return servers;
+    },
+    "the catalog's title written by the server on a material with quotes": (filler, writer) => {
+      const servers = serversOf(lostShapeMaterial(filler, QUOTES));
+      const candidate = new writer(servers[0].snapshot());
+      candidate.doc.clientID = 10;
+      edit(candidate, (value) => { (value.metadata as ObjectValue).title = "題名"; });
+      accept(servers, [candidate.difference(servers[0].vector())]);
+      return servers;
+    },
+    "a device's undo that brings back a paragraph of control characters": (filler, writer) => {
+      const servers = serversOf(material(filler, CONTROLS));
+      const device = new writer(servers[0].snapshot());
+      device.doc.clientID = 10;
+      const history = device.createUndoManager();
+      accept(servers, sent(device, () => edit(device, (value) => setText(value, "p_new", ""))));
+      history.stopCapturing();
+      // Then the first shapes go in at once, and the device takes its edit back.
+      loseFirstShape(servers);
+      device.applyUpdate(servers[0].difference(device.vector()));
+      accept(servers, sent(device, () => history.undo()));
+      offer(servers, device);
+      return servers;
+    },
+  };
+  /** The filler that leaves the material's JSON `slack` bytes under the limit after `row` by 0.547.0's code, which does not repair. */
+  function fillerFor(row: Row, slack: number): number {
+    let filler = 1_000_000;
+    for (let round = 0; round < 4; round++) {
+      const servers = row(filler, SharedDocument0547);
+      const size = jsonBytes(servers[0]);
+      servers.forEach((server) => server.destroy());
+      if (size === MAX_DOCUMENT_BYTES - slack) return filler;
+      filler += MAX_DOCUMENT_BYTES - slack - size;
+    }
+    throw new Error("the material could not be sized");
+  }
+
+  it.each(Object.keys(QUOTED_WRITES))("takes %s that leaves the JSON 61 bytes under the limit, and the next edit, leaving the repair for later", (name) => {
+    const row = QUOTED_WRITES[name];
+    const filler = fillerFor(row, 61);
+    const write = (writer: Writer) => {
+      const servers = row(filler, writer);
+      nextEdit(servers, writer);
+      servers[1].destroy();
+      return servers[0];
+    };
+    // 0.547.0's code takes both, and does not repair.
+    const reference = write(SharedDocument0547);
+    const server = write(SharedDocument);
+    // Nothing more was written: the shape waits for room.
+    expect(server.snapshot().byteLength).toBe(reference.snapshot().byteLength);
+    expect(jsonBytes(server)).toBe(jsonBytes(reference));
+    expect(shapeIds(server)).toEqual(["kept"]);
+  }, 180_000);
+
+  it.each(Object.keys(QUOTED_WRITES))("still puts the lost shape back after %s and the next edit when there is room", (name) => {
+    const servers = QUOTED_WRITES[name](1_000, SharedDocument);
+    expect(shapeIds(servers[0])).toEqual(name.includes("by the server") ? ["kept"] : ["kept", "lost"]);
+    nextEdit(servers, SharedDocument);
+    for (const server of servers) expect(shapeIds(server)).toEqual(["kept", "lost"]);
+  }, 60_000);
+
+  it("writes nothing for the shape while it does not fit, and puts it back on a later try that fits", () => {
+    /**
+     * Another device's edit, then this device's, three times over: each of this device's edits tries
+     * again. The other device is on 0.547.0, which does not repair.
+     */
+    const rounds = (filler: number, writer: Writer) => {
+      const servers = serversOf(lostShapeMaterial(filler, QUOTES));
+      const device = new writer(servers[0].snapshot());
+      device.doc.clientID = 10;
+      const other = new SharedDocument0547(servers[0].snapshot());
+      other.doc.clientID = 20;
+      for (const [title, text] of [["題名", "古い版の編集"], ["表題", "古い版の変更"], ["件名", "古い版の修正"]]) {
+        accept(servers, sent(other, () => edit(other, (value) => { (value.metadata as ObjectValue).title = title; })));
+        device.applyUpdate(servers[0].difference(device.vector()));
+        accept(servers, sent(device, () => edit(device, (value) => setText(value, "p_old", text))));
+        offer(servers, device);
+        other.applyUpdate(servers[0].difference(other.vector()));
+      }
+      return { servers, device, other };
+    };
+    const filler = fillerFor((size, writer) => rounds(size, writer).servers, 61);
+    const reference = rounds(filler, SharedDocument0547).servers[0];
+    const { servers, device, other } = rounds(filler, SharedDocument);
+    // The edits cost what they did without a repair, and leave the shape where it was.
+    expect(servers[0].snapshot().byteLength).toBe(reference.snapshot().byteLength);
+    expect(jsonBytes(servers[0])).toBe(jsonBytes(reference));
+    expect(shapeIds(device)).toEqual(["kept"]);
+    // Another device takes out the quotes: this device's next edit after it puts the shape back.
+    accept(servers, sent(other, () => edit(other, (value) => setText(value, "p_new", ""))));
+    device.applyUpdate(servers[0].difference(device.vector()));
+    accept(servers, sent(device, () => edit(device, (value) => setText(value, "p_old", "空いた後の編集"))));
+    expect(offer(servers, device)).toBe(true);
+    device.applyUpdate(servers[0].difference(device.vector()));
+    expect(shapeIds(device)).toEqual(["kept", "lost"]);
+    for (const server of servers) expect(shapeIds(server)).toEqual(["kept", "lost"]);
+  }, 180_000);
 });
