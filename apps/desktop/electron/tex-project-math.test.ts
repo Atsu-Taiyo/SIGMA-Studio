@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readTexCharacters } from "./tex-project";
 import { FONT_SWITCHES, MATH_CHARACTERS, createNativeTexMath as createMath, TEX_MATH_COMMANDS, texColor,
   type TexCharacters } from "./tex-project-math";
-import { CHARACTER_KINDS, TEX_MATH_SAMPLES } from "../tests/helpers/tex-math-samples";
+import { CHARACTER_KINDS, TEX_MATH_PREAMBLE, TEX_MATH_SAMPLES } from "../tests/helpers/tex-math-samples";
 import { prepareTexProjectFonts } from "../tests/helpers/tex-project-fonts";
 
 const raw = String.raw;
@@ -142,8 +142,8 @@ describe("executable math in an editable TeX project", () => {
     }
   });
 
-  it("samples every font switch with every kind of character", () => {
-    const math = createNativeTexMath("");
+  it("samples every font switch with every kind of character, directly and through a document macro", () => {
+    const math = createNativeTexMath(TEX_MATH_PREAMBLE);
     // Commands that select a font, so a new one without an entry in FONT_SWITCHES fails here.
     const notFonts = ["textcolor", "textstyle", "mathop", "mathrel", "mathord", "mathbin", "mathpunct", "mathinner", "mathopen", "mathclose", "mathring"];
     const fonts = [...TEX_MATH_COMMANDS].filter(name =>
@@ -159,18 +159,48 @@ describe("executable math in an editable TeX project", () => {
     for (const name of Object.keys(FONT_SWITCHES)) {
       for (const [kind, chars] of Object.entries(CHARACTER_KINDS)) {
         const sample = `\\${name}{${chars}}`;
+        const wrapped = `\\wrap${name}{${chars}}`;
         expect(TEX_MATH_SAMPLES, sample).toContain(sample);
+        expect(TEX_MATH_SAMPLES, wrapped).toContain(wrapped);
         expect(math.formula(sample) === null, sample).toBe(lacking[name]?.includes(kind) ?? false);
+        expect(math.formula(wrapped) === null, wrapped).toBe(math.formula(sample) === null);
       }
     }
-    for (const value of [raw`\mathbb R`, raw`\mathbb{R}^2`, raw`\mathcal{F}(x)`, raw`\boldsymbol{\Gamma}`, raw`\operatorname*{arg\,max}`]) {
-      expect(math.formula(value), value).not.toBeNull();
+    const pair = createNativeTexMath(raw`\newcommand{\pair}[2]{#1#2}`);
+    for (const value of [raw`\mathbb R`, raw`\mathbb{R}^2`, raw`\mathcal{F}(x)`, raw`\boldsymbol{\Gamma}`, raw`\operatorname*{arg\,max}`, raw`\mathbb{\pair{A}{B}}`]) {
+      expect(pair.formula(value), value).not.toBeNull();
     }
-    for (const value of [raw`\mathbb k`, raw`\mathbb{R_n}`, raw`\mathcal{\frac{a}{2}}`, raw`\mathrm Γ`, raw`\mathbf{\Gamma}`, raw`\mathbb{\pair{A}{B}}`]) {
-      expect(createNativeTexMath(raw`\newcommand{\pair}[2]{#1#2}`).formula(value), value).toBeNull();
+    for (const value of [raw`\mathbb k`, raw`\mathbb{R_n}`, raw`\mathcal{\frac{a}{2}}`, raw`\mathrm Γ`, raw`\mathbf{\Gamma}`, raw`\mathbb{\pair{a}{B}}`, raw`\pair{\mathcal}{1}`]) {
+      expect(pair.formula(value), value).toBeNull();
     }
     expect(TEX_MATH_SAMPLES).toContain(raw`\textsf{合計}=10`);
     expect(TEX_MATH_SAMPLES).toContain(raw`\text{値を \texttt{入力} する}`);
+  });
+
+  it("checks a formula with its document macros expanded, as LaTeX typesets it, and keeps the calls where they typeset the same", () => {
+    const math = createNativeTexMath(TEX_MATH_PREAMBLE + raw`\newcommand{\arrowed}[1]{\vectorbold{#1}}\newcommand{\half}[1]{\frac{#1}{2}}`);
+    for (const value of [raw`\vectorbold{\Gamma}`, raw`\vectorbold\Omega`, raw`\arrowed{\Delta}`, raw`\wrapmathcal{x}`, raw`\half{\wrapmathbb{1}}`]) {
+      expect(math.formula(value), value).toBeNull();
+    }
+    expect(math.declarations).toContain(raw`\newcommand{\SigmaUservectorbold}[1]{\mathbf{#1}}`);
+    expect(math.formula(raw`\vectorbold{x}`)).toBe(raw`\SigmaUservectorbold{x}`);
+    expect(math.formula(raw`\arrowed v+\half{\wrapmathbb{R}}`)).toBe(raw`\SigmaUserarrowed v+\SigmaUserhalf{\SigmaUserwrapmathbb{R}}`);
+    expect(math.formula(raw`\wraptextsf{Ab}`)).toBe(raw`\SigmaUserwraptextsf{Ab}`);
+    // The call would set 合 in math before LaTeX puts it in text, so the TeX is the expansion.
+    expect(math.formula(raw`\wraptextsf{合計}`)).toBe(raw`\textsf{合計}`);
+    expect(math.formula(raw`\half{≦}`)).toBe(raw`\SigmaUserhalf{\leqq }`);
+    expect(math.formula(raw`\text{\quad合計}`)).toBe(raw`\text{\quad 合計}`);
+  });
+
+  it("leaves a macro call it cannot expand as TeX does to the original appearance", () => {
+    const math = createNativeTexMath([
+      raw`\newcommand{\again}{x\again}`, raw`\newcommand{\ping}{\pong}`, raw`\newcommand{\pong}{\ping}`,
+      raw`\newcommand{\pair}[2]{\frac{#1}{#2}}`, raw`\newcommand{\third}[1]{#3}`,
+    ].join("\n"));
+    for (const value of [raw`\again`, raw`\ping`, raw`\pair{1}`, raw`\pair`, raw`\pair{1}}`, raw`\pair\begin{matrix}a\end{matrix}{2}`, raw`\third{x}`]) {
+      expect(math.formula(value), value).toBeNull();
+    }
+    expect(math.formula(raw`\pair 12`)).toBe(raw`\SigmaUserpair 12`);
   });
 
   it("maps each symbol to a listed command KaTeX draws identically", () => {

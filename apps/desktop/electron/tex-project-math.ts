@@ -2,7 +2,7 @@ import { namedColors } from "@csstools/color-helpers";
 import katex from "katex";
 import { SIGMA_KATEX_MACROS, trustSigmaKatexMacro } from "@/lib/math-macros";
 import { normalizePhysicsTex } from "@/lib/physics-tex";
-import { parseTexPreamble } from "@/lib/tex-preamble";
+import { parseTexPreamble, type TexMacroDefinition } from "@/lib/tex-preamble";
 
 /**
  * The commands a formula may use to become editable TeX. KaTeX accepts more than LuaLaTeX does with
@@ -181,6 +181,7 @@ function mathCharacter(char: string, characters: ReadonlySet<string>): string | 
 }
 
 type Token = { raw: string; begin?: string; end?: string; word?: string; symbol?: string; parameter?: string; space?: string };
+type Macros = Readonly<Record<string, TexMacroDefinition>>;
 type Frame = { kind: "group"; alphabet?: MathAlphabet } | { kind: "left" }
   | { kind: "rows"; env: string; columns: number; cells: number; rules: boolean; rowStart: boolean };
 
@@ -193,6 +194,72 @@ export function texColor(spec: string): string | null {
   return rgb ? rgb.map(channel => channel.toString(16).padStart(2, "0")).join("").toUpperCase() : null;
 }
 
+function tokenize(source: string): Token[] {
+  return Array.from(source.matchAll(TOKEN), ([raw, begin, end, word, symbol, parameter, space]) =>
+    ({ raw, begin, end, word, symbol, parameter, space }));
+}
+
+/** Tokens as source again. A control word keeps a space, which TeX skips, before a letter that follows it. */
+function untokenize(tokens: readonly Token[]): string {
+  return tokens.map((token, index) => token.word && /^\p{L}/u.test(tokens[index + 1]?.raw ?? "") ? token.raw + " " : token.raw).join("");
+}
+
+// KaTeX stops expanding there too (`complete`).
+const MAX_EXPANSIONS = 1000;
+const MAX_EXPANDED_TOKENS = 20_000;
+
+/**
+ * `source` with every call of `macros` replaced by its definition, the arguments put in as TeX reads
+ * them, or null when that cannot be done the same way TeX does it: a missing argument, an argument TeX
+ * would read as one token (`\begin` without its name), a parameter the definition does not have, or
+ * a recursion.
+ */
+function expandMacros(source: string, macros: Macros): string | null {
+  const tokens = tokenize(source);
+  let expansions = 0;
+  for (let index = 0; index < tokens.length;) {
+    const token = tokens[index];
+    // A lone backslash would join whatever an expansion puts after it.
+    if (token.raw === "\\") return null;
+    if (!token.word || !Object.hasOwn(macros, token.word)) {
+      index++;
+      continue;
+    }
+    if (++expansions > MAX_EXPANSIONS) return null;
+    const macro = macros[token.word];
+    const args: Token[][] = [];
+    let end = index + 1;
+    // TeX skips spaces after a control word and before each argument.
+    while (tokens[end]?.space) end++;
+    while (args.length < macro.args) {
+      while (tokens[end]?.space) end++;
+      const first = tokens[end];
+      if (!first || first.raw === "}" || first.begin || first.end || first.parameter) return null;
+      let close = end;
+      if (first.raw === "{") {
+        for (let depth = 0; close < tokens.length; close++) {
+          if (tokens[close].raw === "{") depth++;
+          else if (tokens[close].raw === "}" && --depth === 0) break;
+        }
+        if (close === tokens.length) return null;
+        args.push(tokens.slice(end + 1, close));
+      } else {
+        args.push([first]);
+      }
+      end = close + 1;
+    }
+    const body: Token[] = [];
+    for (const part of tokenize(macro.def)) {
+      if (!part.parameter) body.push(part);
+      else if (Number(part.parameter) <= macro.args) body.push(...args[Number(part.parameter) - 1]);
+      else return null;
+    }
+    tokens.splice(index, end - index, ...body);
+    if (tokens.length > MAX_EXPANDED_TOKENS) return null;
+  }
+  return expansions ? untokenize(tokens) : source;
+}
+
 /**
  * Only shapes LuaLaTeX is known to typeset become runnable TeX; anything else returns null and keeps
  * the original appearance. The editor can display imported, unfinished, or web-only expressions.
@@ -200,8 +267,7 @@ export function texColor(spec: string): string | null {
 function nativeMath(source: string, custom: ReadonlySet<string>, characters: TexCharacters, args = 0): string | null {
   const value = normalizePhysicsTex(source, custom);
   if (/\^\^|[\u0000-\u0008\u000b-\u001f\u007f]/u.test(value)) return null;
-  const tokens: Token[] = Array.from(value.matchAll(TOKEN), ([raw, begin, end, word, symbol, parameter, space]) =>
-    ({ raw, begin, end, word, symbol, parameter, space }));
+  const tokens = tokenize(value);
   const frames: Frame[] = [];
   let index = 0;
   let result = "";
@@ -243,7 +309,8 @@ function nativeMath(source: string, custom: ReadonlySet<string>, characters: Tex
       if (token.raw > "\u007f") {
         const typeset = typesetCharacter(token.raw, characters[family]);
         if (typeset === null) return false;
-        result += typeset;
+        // LuaLaTeX reads letters outside ASCII as letters: \quad合 would be one undefined command.
+        result += (/\\[a-zA-Z]+$/.test(result) ? " " : "") + typeset;
         continue;
       }
       result += token.raw;
@@ -261,7 +328,9 @@ function nativeMath(source: string, custom: ReadonlySet<string>, characters: Tex
         } else if (!TEXT_SPACES.has(token.word)) return false;
       } else if (token.symbol !== undefined) {
         if (!"%&#_${} ,".includes(token.symbol)) return false;
-      } else if (token.begin || token.end || token.parameter || /^[\\$&#^_%]$/.test(token.raw)) return false;
+      } else if (token.parameter) {
+        if (Number(token.parameter) > args) return false;
+      } else if (token.begin || token.end || /^[\\$&#^_%]$/.test(token.raw)) return false;
     }
     return false;
   };
@@ -312,8 +381,6 @@ function nativeMath(source: string, custom: ReadonlySet<string>, characters: Tex
     rowStart(false);
     if (token.word) {
       if (custom.has(token.word)) {
-        // What a document macro expands to cannot be checked against a math alphabet's font.
-        if (frames.some(frame => frame.kind === "group" && frame.alphabet)) return null;
         result += "\\SigmaUser" + token.word;
         continue;
       }
@@ -404,26 +471,38 @@ function nativeMath(source: string, custom: ReadonlySet<string>, characters: Tex
   return frames.length ? null : result;
 }
 
-/** `characters` are the ones each family's fonts have (see `readTexCharacters`). */
+/**
+ * `characters` are the ones each family's fonts have (see `readTexCharacters`). A formula is checked
+ * with its document macros expanded, as LaTeX typesets it.
+ */
 export function createNativeTexMath(preamble: string, characters: TexCharacters) {
-  const definitions = Object.entries(parseTexPreamble(preamble).macros);
-  const names = new Set(definitions.map(([name]) => name));
-  // A definition that refers to a rejected definition must use the visual fallback as well.
+  const definitions: Macros = parseTexPreamble(preamble).macros;
+  const names = new Set(Object.keys(definitions));
+  const macros = { ...SIGMA_KATEX_MACROS, ...Object.fromEntries([...names].map(name => [`\\${name}`, normalizePhysicsTex(definitions[name].def, names)])) };
+  // The definitions main.tex declares, so that the TeX can keep a formula's macro calls. A definition
+  // that calls one with no TeX form has none either.
+  const declared = new Set(names);
   let previousSize: number;
   do {
-    previousSize = names.size;
-    for (const [name, macro] of definitions) {
-      if (nativeMath(macro.def, names, characters, macro.args) === null) names.delete(name);
+    previousSize = declared.size;
+    for (const name of declared) {
+      if (nativeMath(definitions[name].def, declared, characters, definitions[name].args) === null) declared.delete(name);
     }
-  } while (previousSize !== names.size);
-  const accepted = definitions.filter(([name]) => names.has(name));
-  const macros = { ...SIGMA_KATEX_MACROS, ...Object.fromEntries(accepted.map(([name, macro]) => [`\\${name}`, normalizePhysicsTex(macro.def, names)])) };
+  } while (previousSize !== declared.size);
+  const declarations: Macros = Object.fromEntries([...declared].map(name => [`SigmaUser${name}`,
+    { args: definitions[name].args, def: nativeMath(definitions[name].def, declared, characters, definitions[name].args)! }]));
   return {
-    declarations: accepted.map(([name, macro]) =>
-      `\\newcommand{\\SigmaUser${name}}[${macro.args}]{${nativeMath(macro.def, names, characters, macro.args)}}`).join("\n"),
+    declarations: Object.entries(declarations).map(([name, macro]) => `\\newcommand{\\${name}}[${macro.args}]{${macro.def}}`).join("\n"),
     formula: (source: string) => {
-      const tex = nativeMath(source, names, characters);
-      return tex !== null && complete(normalizePhysicsTex(source, names), macros) ? tex : null;
+      const expanded = expandMacros(source, definitions);
+      const checked = expanded === null ? null : nativeMath(expanded, new Set(), characters);
+      if (checked === null || !complete(normalizePhysicsTex(source, names), macros)) return null;
+      if (expanded === source) return checked;
+      // The calls stay where LaTeX expands them to exactly the TeX checked above. Elsewhere (an argument
+      // the definition puts in text, say) the TeX is the expansion itself.
+      const written = nativeMath(source, declared, characters);
+      const typeset = written === null ? null : expandMacros(written, declarations);
+      return typeset !== null && untokenize(tokenize(typeset)) === untokenize(tokenize(checked)) ? written : checked;
     },
   };
 }

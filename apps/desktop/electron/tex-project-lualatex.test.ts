@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import type { TexPageRun } from "./tex-page-runs";
 import { createTexProject, readTexCharacters } from "./tex-project";
 import { createNativeTexMath, FONT_SWITCHES, type TexFontFamily, typesetCharacter } from "./tex-project-math";
-import { TEX_MATH_SAMPLES } from "../tests/helpers/tex-math-samples";
+import { TEX_MATH_PREAMBLE, TEX_MATH_SAMPLES } from "../tests/helpers/tex-math-samples";
 import { prepareTexProjectFonts } from "../tests/helpers/tex-project-fonts";
 
 /** Set by the "Editable TeX compiled with LuaLaTeX" CI job. Without it, this file reports skipped. */
@@ -24,8 +24,14 @@ describe("formulas the TeX export writes as TeX", () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "sigma-tex-math-"));
     try {
       const characters = await readTexCharacters(fonts);
-      const math = createNativeTexMath("", characters);
+      // The samples' document macros, which the project declares as the export does for a material.
+      const math = createNativeTexMath(TEX_MATH_PREAMBLE, characters);
       const accepted = TEX_MATH_SAMPLES.filter(sample => math.formula(sample) !== null);
+      // Both forms reach LuaLaTeX: macro calls, and the expansion where a call would typeset differently.
+      const wrapped = accepted.filter(sample => sample.startsWith("\\wrap"));
+      const calls = wrapped.filter(sample => math.formula(sample)!.startsWith("\\SigmaUserwrap"));
+      expect(calls.length).toBeGreaterThan(0);
+      expect(calls.length).toBeLessThan(wrapped.length);
       // Every character outside ASCII a family may contain, and every one the export rewrites for it (㎝, ～).
       const typeset = (table: ReadonlySet<string>) => {
         const chars = [...table].filter(char => char > "\u007f");
@@ -69,7 +75,7 @@ describe("formulas the TeX export writes as TeX", () => {
 
       const project = path.join(directory, "project");
       const zip = await JSZip.loadAsync(await createTexProject(
-        { reference: pdf, artwork: pdf, pages }, { pageWidthMm: 210, pageHeightMm: 297 }, "", fonts));
+        { reference: pdf, artwork: pdf, pages }, { pageWidthMm: 210, pageHeightMm: 297 }, TEX_MATH_PREAMBLE, fonts));
       for (const [name, file] of Object.entries(zip.files)) {
         if (file.dir) continue;
         await mkdir(path.dirname(path.join(project, name)), { recursive: true });

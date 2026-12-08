@@ -11,8 +11,18 @@ export const CHARACTER_KINDS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Document macros the samples call, as a material's preamble: one around each font switch the export
+ * accepts, so that a formula reaches each through a macro, and the Reviewer's \vectorbold.
+ */
+export const TEX_MATH_PREAMBLE = [
+  raw`\newcommand{\vectorbold}[1]{\mathbf{#1}}`,
+  ...Object.keys(FONT_SWITCHES).map(name => `\\newcommand{\\wrap${name}}[1]{\\${name}{#1}}`),
+].join("\n");
+
+/**
  * Formulas that use every entry of TEX_MATH_COMMANDS and MATH_CHARACTERS, every color name KaTeX draws,
- * every environment shape the export accepts, and the whitespace and characters of real materials. CI
+ * every environment shape the export accepts, every font switch directly and through a macro of
+ * TEX_MATH_PREAMBLE, and the whitespace and characters of real materials. CI
  * typesets the ones the export accepts in one LuaLaTeX run (electron/tex-project-lualatex.test.ts), so a
  * new entry that LuaLaTeX cannot typeset, or a character it drops, fails there.
  */
@@ -73,6 +83,12 @@ export const TEX_MATH_SAMPLES: readonly string[] = [
   raw`\textsf{合計}=10`,
   raw`\text{値を \texttt{入力} する}`,
   ...Object.keys(FONT_SWITCHES).flatMap(name => Object.values(CHARACTER_KINDS).map(chars => `\\${name}{${chars}}`)),
+  // Reviewer finding: the macro's \mathbf has no uppercase Greek in LaTeX, as when written out.
+  raw`\vectorbold{\Gamma}`,
+  raw`\vectorbold{x}`,
+  ...Object.keys(FONT_SWITCHES).flatMap(name => Object.values(CHARACTER_KINDS).map(chars => `\\wrap${name}{${chars}}`)),
+  // LuaLaTeX reads 合 as a letter, so \quad and 合 need a space between them.
+  raw`\text{\quad合計}`,
 ];
 
 function chunks<T>(values: readonly T[], size: number): T[][] {
