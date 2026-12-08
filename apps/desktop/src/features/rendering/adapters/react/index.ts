@@ -13,8 +13,10 @@ export {
 export {
   MathEnvironmentProvider,
   MathEnvironmentValueProvider,
+  MathSourceTextProvider,
   useMathEnvironment,
   useMathRenderEnvironment,
+  useMathSourceText,
 } from "./MathEnvironment";
 export {
   InlineContent,

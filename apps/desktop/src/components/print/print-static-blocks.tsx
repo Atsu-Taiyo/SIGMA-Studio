@@ -3,6 +3,7 @@ import { createColumnRuleStyle } from "@/features/rendering/adapters";
 import { Fragment, type CSSProperties } from "react";
 
 import { PrintableRichBlock } from "@/components/print/PrintableRichBlock";
+import { DecoratedStaticBlock } from "@/components/print/static-block-decoration";
 import { useProblemNumbers } from "@/components/editor/text-flow/ProblemNumberingContext";
 import { useHeadingNumber } from "@/components/editor/text-flow/HeadingNumberingContext";
 import {
@@ -288,48 +289,69 @@ export function PrintBlock({
 
   const { block } = unit;
   if (block.type === "section") {
-    return <PrintSection block={block} />;
+    return <DecoratedStaticBlock blockId={block.id}><PrintSection block={block} /></DecoratedStaticBlock>;
   }
 
   if (block.type === "heading" || block.type === "paragraph" || block.type === "list"
     || block.type === "divider" || block.type === "quote" || block.type === "codeBlock") {
+    // 差し込みは `PrintableRichBlock` 自身が受ける (問題・箱・段組の中からも同じ入口を通る)。
     return <PrintableRichBlock block={block} mathFractionSizing={mathFractionSizing} />;
   }
 
   if (block.type === "boxBlock") {
-    return <PrintBoxBlock block={block} columnGapMm={columnGapMm} mathFractionSizing={mathFractionSizing} />;
+    return (
+      <DecoratedStaticBlock blockId={block.id}>
+        <PrintBoxBlock block={block} columnGapMm={columnGapMm} mathFractionSizing={mathFractionSizing} />
+      </DecoratedStaticBlock>
+    );
   }
 
   if (block.type === "layoutSection") {
-    const columns = getLayoutSectionColumns(migrateLegacyLayoutColumns(block));
-    const layoutColumnGapMm = block.layout.columnGapMm ?? columnGapMm;
-    const presentation = createIndependentColumnLayout(getLayoutSectionColumnWidths(block, columns.length), `${layoutColumnGapMm}mm`);
     return (
-      <section
-        data-sigma-doc-id={block.id}
-        className="print-layout-section print-independent-columns"
-        style={{
-          ...createColumnRuleStyle(block.layout.columnRule),
-          position: "relative",
-          display: "grid",
-          gridTemplateColumns: presentation.gridTemplateColumns,
-          columnGap: presentation.columnGap,
-        } as CSSProperties}
-      >
-        <ColumnRuleLines rule={block.layout.columnRule} dividers={presentation.dividers} />
-        {columns.map((column, index) => (
-          <div key={column[0]?.id ?? index} className="print-layout-section-column" style={{ minWidth: 0 }}>
-            {column.map(child => <PrintBlock
-              key={child.id}
-              unit={{ type: "block", id: child.id, block: child, pagination: child.pagination }}
-              columnGapMm={layoutColumnGapMm}
-              mathFractionSizing={mathFractionSizing}
-            />)}
-          </div>
-        ))}
-      </section>
+      <DecoratedStaticBlock blockId={block.id}>
+        <PrintLayoutSection block={block} columnGapMm={columnGapMm} mathFractionSizing={mathFractionSizing} />
+      </DecoratedStaticBlock>
     );
   }
+}
+
+function PrintLayoutSection({
+  block,
+  columnGapMm,
+  mathFractionSizing,
+}: {
+  block: Extract<SigmaBlock, { type: "layoutSection" }>;
+  columnGapMm: number;
+  mathFractionSizing?: SigmaDocument["metadata"]["mathFractionSizing"];
+}) {
+  const columns = getLayoutSectionColumns(migrateLegacyLayoutColumns(block));
+  const layoutColumnGapMm = block.layout.columnGapMm ?? columnGapMm;
+  const presentation = createIndependentColumnLayout(getLayoutSectionColumnWidths(block, columns.length), `${layoutColumnGapMm}mm`);
+  return (
+    <section
+      data-sigma-doc-id={block.id}
+      className="print-layout-section print-independent-columns"
+      style={{
+        ...createColumnRuleStyle(block.layout.columnRule),
+        position: "relative",
+        display: "grid",
+        gridTemplateColumns: presentation.gridTemplateColumns,
+        columnGap: presentation.columnGap,
+      } as CSSProperties}
+    >
+      <ColumnRuleLines rule={block.layout.columnRule} dividers={presentation.dividers} />
+      {columns.map((column, index) => (
+        <div key={column[0]?.id ?? index} className="print-layout-section-column" style={{ minWidth: 0 }}>
+          {column.map(child => <PrintBlock
+            key={child.id}
+            unit={{ type: "block", id: child.id, block: child, pagination: child.pagination }}
+            columnGapMm={layoutColumnGapMm}
+            mathFractionSizing={mathFractionSizing}
+          />)}
+        </div>
+      ))}
+    </section>
+  );
 }
 
 function PrintSection({ block }: { block: Extract<SigmaBlock, { type: "section" }> }) {

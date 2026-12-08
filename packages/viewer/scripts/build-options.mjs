@@ -15,6 +15,7 @@ export const runtimeAliases = {
   "@/lib/i18n": resolve(import.meta.dirname, "../src/i18n.ts"),
   "@": desktopSource,
   "@sigma-studio/viewer-internal/print-surface": resolve(import.meta.dirname, "../../../apps/desktop/src/components/print/PrintPreview.tsx"),
+  "@sigma-studio/viewer-internal/flow-surface": resolve(import.meta.dirname, "../../../apps/desktop/src/components/print/SigmaDocFlowSurface.tsx"),
   "@sigma-studio/viewer-internal/schema": resolve(import.meta.dirname, "../../../apps/desktop/src/lib/sigma-doc-schema.ts"),
   "@sigma-studio/viewer-internal/css-safety": resolve(import.meta.dirname, "../../../apps/desktop/src/features/document/css-safety.ts"),
 };
@@ -23,16 +24,28 @@ const browserDefines = {
   "process.env.NEXT_PUBLIC_SIGMA_PERF": '"0"',
 };
 
-/** The shipping bundle configuration, also exercised by package-boundary tests. */
+/**
+ * The shipping bundle configuration, also exercised by package-boundary tests.
+ *
+ * Two entry points share one build: `index` (the React viewer for browsers) and `server` (the
+ * DOM-free flow renderer for Node build steps). Splitting puts the renderer they share in one
+ * chunk instead of shipping it twice. React stays external, so `server` renders with the
+ * consumer's own `react-dom/server`.
+ */
 export function createBuildOptions() {
   return {
-    entryPoints: { index: resolve(import.meta.dirname, "../src/index.ts") },
+    entryPoints: {
+      index: resolve(import.meta.dirname, "../src/index.ts"),
+      server: resolve(import.meta.dirname, "../src/server.ts"),
+    },
     outdir: resolve(import.meta.dirname, "../dist"),
     alias: runtimeAliases,
     bundle: true,
     define: browserDefines,
     entryNames: "[name]",
+    chunkNames: "chunks/[name]-[hash]",
     assetNames: "assets/[name]-[hash]",
+    splitting: true,
     external,
     format: "esm",
     jsx: "automatic",
