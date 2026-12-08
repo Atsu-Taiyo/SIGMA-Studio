@@ -234,6 +234,8 @@ describe("MCP guidance placement", () => {
     expect(descriptionOf("insert_graph")).toContain("曲線が通る側や軸に重なる向きは避けて");
     // visual edit session の手順と合格条件は各ツールの説明が持つ (プロンプトは使う場面と順番だけ)。
     expect(descriptionOf("begin_visual_edit_session")).toContain("修正するたびにrender/inspect/reviewをやり直し");
+    // 図形ガイドから移した規則。輪郭をなぞらず、図の作り方を言葉にしてから部品を決める。
+    expect(descriptionOf("begin_visual_edit_session")).toContain("輪郭をトレースせず");
     expect(descriptionOf("render_visual_edit_session")).toContain("ページコンテキスト");
     expect(descriptionOf("review_visual_edit_session")).toContain("再度render/inspect/reviewしてください");
     expect(descriptionOf("propose_visual_edit_session")).toContain("render・inspect・reviewに合格していなければ拒否");
