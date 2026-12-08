@@ -1900,6 +1900,10 @@ app.whenReady().then(async () => {
 
 let authoringStyleFlushedForQuit = false;
 let authoringStyleQuitFlush: Promise<void> | undefined;
+/** 終了前に「開いている教材」の記録を待つ上限。ふつうは数十ミリ秒で終わる。 */
+const WORKSPACE_RECORD_QUIT_WAIT_MS = 2000;
+let workspaceRecordsSettledForQuit = false;
+let workspaceRecordQuitWait: Promise<unknown> | undefined;
 let sigmaAiStoppedForQuit = false;
 let sigmaAiQuitStop: Promise<void> | undefined;
 app.on("before-quit", (event) => {
@@ -1907,6 +1911,16 @@ app.on("before-quit", (event) => {
     event.preventDefault();
     quitAfterMainWindowClose = true;
     mainWindow.close();
+    return;
+  }
+  // 画面が閉じる直前に送ったタブの記録を、(上限つきで) 書き終えてから終わる。待たないと、
+  // 最後に開いた教材が次の起動で前に出ないことがある。
+  if (!workspaceRecordsSettledForQuit) {
+    event.preventDefault();
+    workspaceRecordQuitWait ??= sharedCatalog.settleWorkspaceRecords(WORKSPACE_RECORD_QUIT_WAIT_MS).catch(() => false).finally(() => {
+      workspaceRecordsSettledForQuit = true;
+      app.quit();
+    });
     return;
   }
   if (!authoringStyleFlushedForQuit) {
