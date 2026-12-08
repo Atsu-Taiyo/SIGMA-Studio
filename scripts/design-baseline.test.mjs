@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -10,12 +11,14 @@ import {
   addedExceptionsMarkdown,
   changesSince,
   compareBaselines,
+  compareDocumentValues,
   desktopESLint,
   desktopLint,
   findAddedExceptions,
   findAddedViolations,
   inventoryMarkdown,
   lineMapping,
+  prunedDocumentValues,
   renamesSince,
   reportAddedExceptions,
   rulesAtRef,
@@ -200,6 +203,8 @@ test("the design rules reach every JS and TS file under src the same way", async
     const rules = await enabled(file);
     assert.equal(values.some((id) => rules.has(id)), false, file);
     if (!file.endsWith(".css")) assert.ok(components.every((id) => rules.has(id)), file);
+    // 値の定義のファイルには、値の規則のかわりに、定義と記録を見る規則と例外の規則を掛ける。
+    if (file.endsWith(".css")) assert.ok(["design-system/document-value", "design-system/explained-exception"].every((id) => rules.has(id)), file);
   }
   // 共通部品そのものは部品の規則だけを外す。
   const shared = await enabled("src/components/ui/DesignScopeProbe.tsx");
@@ -262,40 +267,29 @@ async function operationsIn(file, text) {
   return result.messages.map(({ line, message }) => `${line}: ${message}`);
 }
 
-/**
- * 値の定義のファイル (CSS) で、`:root` に `--doc-*`・`--shadow-doc-*` を定義する以外に書いてあるもの
- * (セレクタの付いたルール、at-rule、カスタムプロパティ以外の宣言)。読み方は実際の設定の CSS のパーサーに任せる。
- */
-async function nonDefinitionsIn(text) {
-  const definitions = {
-    meta: { type: "problem", schema: [] },
-    create(context) {
-      const at = (node, what) => context.report({ node, message: what });
-      return {
-        Atrule(node) {
-          at(node, `@${node.name}`);
-        },
-        Rule(node) {
-          const selector = context.sourceCode.getText(node.prelude).trim();
-          if (selector !== ":root") at(node, `${selector} {…}`);
-        },
-        Declaration(node) {
-          if (!/^--(?:shadow-)?doc-/.test(node.property)) at(node, node.property);
-        },
-      };
-    },
-  };
+const DOCUMENT_VALUE = "design-system/document-value";
+const VALUES_FILE = "src/app/document-surface-values.css";
+const SURFACE_FILE = "src/app/document-surface.css";
+const readDesktop = (file) => readFileSync(path.join(DESKTOP, file), "utf8");
+
+/** 実際の設定で値の定義のファイルを検査し、design-system/document-value の報告を `行 messageId` で返す。 */
+async function documentValueReports(text, options = {}) {
   const ESLint = await desktopESLint();
-  const eslint = new ESLint({
-    cwd: DESKTOP,
-    overrideConfig: [{ files: ["**/*.css"], plugins: { probe: { rules: { definitions } } }, rules: { "probe/definitions": "error" } }],
-    ruleFilter: ({ ruleId }) => ruleId === "probe/definitions",
-  });
-  // 一覧のファイルには CSS の設定が当たらないので、同じ中身を検査されるパスで読む。
-  const [result] = await eslint.lintText(text, { filePath: path.join(DESKTOP, "src/app/document-values-probe.css") });
+  const eslint = new ESLint({ cwd: DESKTOP, ...options });
+  const [result] = await eslint.lintText(text, { filePath: path.join(DESKTOP, VALUES_FILE) });
   assert.equal(result.messages.filter(({ fatal }) => fatal).length, 0, "CSS を読めない");
-  return result.messages.map(({ line, message }) => `${line}: ${message}`);
+  return result.messages.filter(({ ruleId }) => ruleId === DOCUMENT_VALUE).map(({ line, messageId }) => `${line} ${messageId}`);
 }
+
+/** 値の定義のファイルの :root の終わりに定義を足す。 */
+function withDefinitions(text, lines) {
+  const head = text.replace(/\n\}\n$/, `\n${lines.map((line) => `  ${line}`).join("\n")}\n}\n`);
+  assert.notEqual(head, text, ":root の終わりが見つからない");
+  return head;
+}
+
+/** 文字列の中で、その文字列で始まる行の行番号。 */
+const lineOf = (text, start) => text.split("\n").findIndex((line) => line.trim().startsWith(start)) + 1;
 
 test("files left out of the value rules only draw document content", async () => {
   const files = await documentContentFiles();
@@ -304,7 +298,7 @@ test("files left out of the value rules only draw document content", async () =>
     assert.ok(typeof reason === "string" && reason.trim().length > 0, `${file}: 理由を1行書く`);
     const text = readFileSync(path.join(DESKTOP, file), "utf8");
     if (file.endsWith(".css")) {
-      assert.deepEqual(await nonDefinitionsIn(text), [], `${file} は :root に --doc-* を定義するだけにする。ルールは検査される CSS に書く`);
+      assert.deepEqual(await documentValueReports(text), [], `${file} は :root に記録した --doc-* を定義するだけにする。ルールは検査される CSS に書く`);
       continue;
     }
     assert.deepEqual(await operationsIn(file, text), [], `${file} に操作のUIかアプリの文言がある。別のコンポーネントのファイルに分ける`);
@@ -316,12 +310,43 @@ test("files left out of the value rules only draw document content", async () =>
   const surface = await found("src/components/print/paged-render/PagedRenderSurface.tsx");
   for (const expected of ["onClick", "useT()", "import @/components/ui/Button"]) assert.ok(surface.includes(expected), expected);
   assert.deepEqual(await found("src/lib/operations-probe.tsx", 'export const A = () => <div role="button" tabIndex={0}><input /><span role="img" /></div>;'), ["role=button", "tabIndex", "<input>"]);
-  // 値の定義のファイルに規則を書くと落ちる (Reviewer の再現の、編集用の注意書きの規則を足す)。
-  const definitionsFile = "src/app/document-surface-values.css";
-  const definitionsText = readFileSync(path.join(DESKTOP, definitionsFile), "utf8");
-  const unwanted = async (text) => (await nonDefinitionsIn(text)).map((entry) => entry.replace(/^\d+: /, ""));
-  assert.deepEqual(await unwanted(`${definitionsText}\n.graph2d-visibility-warning { fill: #b91c1c; font-size: 17px; }\n`), [".graph2d-visibility-warning {…}", "fill", "font-size"]);
-  assert.deepEqual(await unwanted(":root { --doc-ink: #111; color: red; --gap: 13px; }\n@media print { :root { --doc-ink: #000; } }\n"), ["color", "--gap", "@media"]);
+});
+
+test("the document values file only holds recorded :root definitions", async () => {
+  const text = readDesktop(VALUES_FILE);
+  // 規則を書くと落ちる (10回目の Reviewer の再現の、編集用の注意書きの規則を足す)。
+  const rule = `${text}\n.graph2d-visibility-warning { fill: #b91c1c; font-size: 17px; }\n`;
+  const ruleLine = lineOf(rule, ".graph2d-visibility-warning");
+  assert.deepEqual(await documentValueReports(rule), [`${ruleLine} definitionsOnly`, `${ruleLine} definitionsOnly`, `${ruleLine} definitionsOnly`]);
+  // :root の中でも、紙面の値でない宣言は落ちる。at-rule は中の :root ごと落ちる。
+  const others = withDefinitions(text, ["color: red;", "--gap: 13px;"]);
+  assert.deepEqual(await documentValueReports(others), [`${lineOf(others, "color:")} definitionsOnly`, `${lineOf(others, "--gap:")} definitionsOnly`]);
+  const media = `${text}@media print { :root { --doc-ink: #000; } }\n`;
+  assert.deepEqual(await documentValueReports(media), [`${lineOf(media, "@media")} definitionsOnly`]);
+  // 記録に無い名前、記録と違う値、記録にあって定義の無い名前は落ちる。
+  const added = withDefinitions(text, ["--doc-new-ink: #b91c1c;"]);
+  assert.deepEqual(await documentValueReports(added), [`${lineOf(added, "--doc-new-ink:")} unrecorded`]);
+  const changed = text.replace("--doc-ink: #111111;", "--doc-ink: #b91c1c;");
+  assert.deepEqual(await documentValueReports(changed), [`${lineOf(changed, "--doc-ink:")} changed`]);
+  const removed = text.replace(/\n\s*--doc-reference:[^\n]*/, "");
+  assert.deepEqual(await documentValueReports(removed), ["1 stale"]);
+});
+
+test("the document value record grows only by names added or values changed", () => {
+  const file = VALUES_FILE;
+  const base = { [file]: { "--doc-a": "#111111", "--doc-b": "8px", "--doc-c": "1px" } };
+  const head = { [file]: { "--doc-a": "#111111", "--doc-b": "9px", "--doc-d": "#b91c1c" } };
+  assert.deepEqual(compareDocumentValues({ base, head }), [
+    { file, name: "--doc-b", value: "9px", base: "8px" },
+    { file, name: "--doc-d", value: "#b91c1c" },
+  ]);
+  assert.deepEqual(compareDocumentValues({ base: {}, head }).length, 3);
+  // 定義の無くなった名前は design:prune が記録から消す。
+  assert.deepEqual(prunedDocumentValues(base, () => new Set(["--doc-a", "--doc-c"])), { [file]: { "--doc-a": "#111111", "--doc-c": "1px" } });
+  // 記録は、いまの定義のファイルの名前と値そのもの。
+  const record = JSON.parse(readDesktop("document-values.json"));
+  assert.deepEqual(Object.keys(record), [VALUES_FILE]);
+  assert.deepEqual(prunedDocumentValues(record, (name) => new Set(Object.keys(record[name]))), record);
 });
 
 /** `src` 以下の JS・TS・CSS (テストを除く) のうち、`var(--doc-*)` で紙面の値を読むもの。 */
@@ -338,6 +363,99 @@ function documentValueReaders() {
 // 紙面の値を読むのは共有の文書面の CSS だけにする。アプリの画面はトークンを使い、紙面の規則は document-surface.css に置く。
 test("only the shared document surface reads the document values (--doc-*)", () => {
   assert.deepEqual(documentValueReaders(), ["src/app/document-surface.css"]);
+});
+
+const csstree = createRequire(path.join(DESKTOP, "package.json"))("@eslint/css-tree");
+
+/** CSS の宣言が要素を消すか (display: none・visibility: hidden)。 */
+const hides = (declaration) =>
+  (declaration.property === "display" && csstree.generate(declaration.value).trim().toLowerCase() === "none") ||
+  (declaration.property === "visibility" && csstree.generate(declaration.value).trim().toLowerCase() === "hidden");
+
+/** セレクタの最後の複合セレクタ (対象の要素) にあるクラス。 */
+function subjectClasses(selector) {
+  let last = [];
+  selector.children.forEach((node) => {
+    last = node.type === "Combinator" ? [] : [...last, node];
+  });
+  return last.filter(({ type }) => type === "ClassSelector").map(({ name }) => name);
+}
+
+/**
+ * 印刷で隠すクラス。編集画面の CSS (共有の紙面の CSS と値の定義のファイルを除く src の CSS) で、`.paged-render …`
+ * (印刷・PDF の描画) か `@media print` の中で display: none・visibility: hidden にするルールの、対象の要素のクラス。
+ * 印刷・PDF は編集画面と同じ PageCanvasEditor で紙面を描くので、編集画面だけの印や案内はここで隠している。
+ */
+function printHiddenClasses() {
+  const hidden = new Set();
+  const files = readdirSync(path.join(DESKTOP, "src"), { recursive: true })
+    .map((entry) => `src/${entry.split(path.sep).join("/")}`)
+    .filter((file) => file.endsWith(".css") && file !== SURFACE_FILE && file !== VALUES_FILE);
+  for (const file of files) {
+    csstree.walk(csstree.parse(readDesktop(file)), {
+      visit: "Rule",
+      enter(rule) {
+        if (rule.prelude.type !== "SelectorList" || !rule.block.children.some(hides)) return;
+        const print = this.atrule?.name === "media" && /\bprint\b/i.test(csstree.generate(this.atrule.prelude ?? { type: "Raw", value: "" }));
+        rule.prelude.children.forEach((selector) => {
+          if (print || /^\.paged-render\s/.test(csstree.generate(selector))) for (const name of subjectClasses(selector)) hidden.add(name);
+        });
+      },
+    });
+  }
+  return hidden;
+}
+
+/** CSS の中で、印刷で隠すクラスを使うセレクタのクラス名 (出てくる順)。 */
+function printHiddenClassesStyledIn(text, hidden = printHiddenClasses()) {
+  const found = [];
+  csstree.walk(csstree.parse(text), {
+    visit: "ClassSelector",
+    enter(node) {
+      if (hidden.has(node.name)) found.push(node.name);
+    },
+  });
+  return found;
+}
+
+// 印刷で隠すもの (編集記号・改ページの印・表示範囲外の案内など、編集画面だけの印や案内) の見た目は、共有の紙面の CSS に置かない。
+// 置くと、紙面の値 (--doc-*) を読んで検査を通らずに見た目を決められる。編集画面だけの見た目はエディタの CSS にトークンで書く。
+test("the shared document surface CSS styles no class that print hides as an editing aid", () => {
+  const hidden = printHiddenClasses();
+  // 見つけ方そのものの確かめ: 編集記号、空の段落の案内、改ページの印、グラフの表示範囲外の案内は、印刷で隠している。
+  for (const name of ["text-formatting-mark", "is-editor-empty", "page-break-marker", "graph2d-visibility-warning"]) assert.ok(hidden.has(name), name);
+  const surface = readDesktop(SURFACE_FILE);
+  assert.deepEqual(printHiddenClassesStyledIn(surface, hidden), [], `${SURFACE_FILE} に編集画面だけの見た目がある。エディタの CSS に移してトークンで書く`);
+  assert.deepEqual(printHiddenClassesStyledIn(`${surface}\n.ProseMirror p .text-formatting-mark::after { color: var(--doc-ink); }\n`, hidden), ["text-formatting-mark"]);
+});
+
+// Reviewer の再現手順 (11回目): 直書きの値を紙面の値 (--doc-*) に切り出し、共有の紙面の CSS の編集用の警告から var() で読む。
+// 値の定義のファイルをファイルごと値の規則から外していたので、ESLint も design:check も通り、新しい例外の一覧にも出なかった。
+test("raw values moved into new document values fail through the real config, design:check and the record comparison", async () => {
+  const valuesBase = readDesktop(VALUES_FILE);
+  const valuesHead = withDefinitions(valuesBase, ["--doc-graph-warning-ink: #b91c1c;", "--doc-graph-warning-size: 17px;"]);
+  const surfaceBase = readDesktop(SURFACE_FILE);
+  const surfaceHead = `${surfaceBase}\n.graph2d-visibility-warning { fill: var(--doc-graph-warning-ink); font-size: var(--doc-graph-warning-size); }\n`;
+  const definitionLines = ["--doc-graph-warning-ink:", "--doc-graph-warning-size:"].map((start) => lineOf(valuesHead, start));
+  // ESLint: 記録に無い紙面の値が2件。読む側は var() なので値の規則には掛からない。
+  assert.deepEqual(await documentValueReports(valuesHead), definitionLines.map((line) => `${line} unrecorded`));
+  // design:check: 足した行の違反として2件。
+  const changes = [
+    { file: VALUES_FILE, baseText: valuesBase, headText: valuesHead },
+    { file: SURFACE_FILE, baseText: surfaceBase, headText: surfaceHead },
+  ];
+  assert.deepEqual(await addedIn(changes), definitionLines.map((line) => ({ file: VALUES_FILE, line, rule: DOCUMENT_VALUE })));
+  // 記録に足せば lint は通るが、design:check が記録の増えた2件を数えて落とす (design-baseline-increase ラベルで通す)。
+  const record = JSON.parse(readDesktop("document-values.json"));
+  const grown = { ...record, [VALUES_FILE]: { ...record[VALUES_FILE], "--doc-graph-warning-ink": "#b91c1c", "--doc-graph-warning-size": "17px" } };
+  const withGrownRecord = { overrideConfig: [{ files: [VALUES_FILE], rules: { [DOCUMENT_VALUE]: ["error", { recorded: grown[VALUES_FILE] }] } }] };
+  assert.deepEqual(await documentValueReports(valuesHead, withGrownRecord), []);
+  assert.deepEqual(compareDocumentValues({ base: record, head: grown }), [
+    { file: VALUES_FILE, name: "--doc-graph-warning-ink", value: "#b91c1c" },
+    { file: VALUES_FILE, name: "--doc-graph-warning-size", value: "17px" },
+  ]);
+  // 編集画面だけの警告 (印刷で隠す) の見た目を共有の紙面の CSS に置いたことも落ちる。
+  assert.deepEqual(printHiddenClassesStyledIn(surfaceHead), ["graph2d-visibility-warning"]);
 });
 
 // Reviewer の再現手順: 教材の紙面の CSS (document-surface.css) に、編集用の注意書きの直書きの色と文字の大きさを足す。

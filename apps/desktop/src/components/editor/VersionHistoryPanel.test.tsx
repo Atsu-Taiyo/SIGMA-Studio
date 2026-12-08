@@ -159,6 +159,7 @@ describe("VersionHistoryPanel", () => {
         { versionId: "v_restore", capturedAt: "2026-09-01T03:00:00.000Z", kind: "restore" },
         { versionId: "v_auto", capturedAt: "2026-09-01T02:00:00.000Z", kind: "auto" },
         { versionId: "v_manual", capturedAt: "2026-09-01T01:00:00.000Z", kind: "manual" },
+        { versionId: "v_protected", capturedAt: "2026-09-01T00:00:00.000Z", kind: "manual", protectedFromAgent: true },
       ]),
       get: vi.fn().mockResolvedValue({ ...createBlankDocument("共有の版"), metadata: { title: "共有の版" } }),
       canRestore: vi.fn().mockReturnValue(false),
@@ -174,6 +175,7 @@ describe("VersionHistoryPanel", () => {
       expect.stringContaining("復元する前"),
       expect.stringContaining("自動で保存"),
       expect.stringContaining("手動で保存"),
+      expect.stringContaining("ボット編集前（保護版）"),
     ]);
     expect(container.querySelector(".version-history-note")?.textContent).toContain("編集者以上");
     await act(async () => rows[1]!.click());
@@ -185,7 +187,7 @@ describe("VersionHistoryPanel", () => {
     expect(mocks.onChange).not.toHaveBeenCalled();
   });
   it("shows cached rows before a pending refresh, previews offline and refreshes on reconnect", async () => {
-    const entries = [{ versionId: "cached", capturedAt: "2026-11-13T00:00:00Z", kind: "auto" as const }];
+    const entries = [{ versionId: "cached", capturedAt: "2026-11-13T00:00:00Z", kind: "auto" as const, protectedFromAgent: true }];
     let finish!: (value: typeof entries) => void;
     let offline = true;
     const history = { listCached: vi.fn(async () => entries),
@@ -197,6 +199,7 @@ describe("VersionHistoryPanel", () => {
     await flush();
     expect(container.querySelectorAll(".version-history-row")).toHaveLength(2);
     expect(container.textContent).toContain("このPCに保存した版");
+    expect(container.textContent).toContain("ボット編集前（保護版）");
     await act(async () => container.querySelectorAll<HTMLButtonElement>(".version-history-row")[1].click());
     expect(onPreviewChange).toHaveBeenCalledWith(expect.objectContaining({ versionId: "cached", shared: true }));
     await act(async () => finish(entries));

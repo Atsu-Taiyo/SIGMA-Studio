@@ -37,11 +37,12 @@ export function canForceApplyProposalConflict(conflict: ProposalFreshnessConflic
 // テスト容易性のため、設定読み込み・現在revisionの取得ロジックからここを切り離してある。
 export function shouldAutoApplyProposal(params: {
   settingEnabled: boolean;
-  proposal: Pick<LocalMcpEditProposal, "status" | "verification" | "baseRevision" | "conflict" | "autoApplyDeferredAtRevision">;
+  proposal: Pick<LocalMcpEditProposal, "provider" | "status" | "verification" | "baseRevision" | "conflict" | "autoApplyDeferredAtRevision">;
   currentRevision: number;
 }): boolean {
   return (
     params.settingEnabled &&
+    params.proposal.provider !== "external" &&
     params.proposal.status === "pending" &&
     params.proposal.verification?.validationOk === true &&
     params.proposal.baseRevision === params.currentRevision &&
