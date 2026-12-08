@@ -15,10 +15,10 @@
 //   node scripts/sync-upstream-skills.mjs write-patch
 //     After editing a bundled skill by hand, records the edit as its patch.
 //
-// The check needs only Node. update and write-patch also need git (git diff --no-index, git merge-file, git apply).
+// The check needs only Node. update and write-patch also need git (git diff --no-index, git merge-file, git cat-file).
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -27,9 +27,20 @@ const ROOT = fileURLToPath(new URL("../", import.meta.url));
 export const UPSTREAM_DIR = path.join(ROOT, "apps/desktop/electron/official-skills-upstream");
 export const BUNDLED_DIR = path.join(ROOT, "apps/desktop/electron/official-skills");
 
-/** Git line endings may differ on checkout; every comparison and hash is over LF text. */
+/**
+ * Every text this script reads or writes goes through toLF: a checkout may have CRLF (core.autocrlf=true),
+ * while hashes, patches and merges compare LF text, and every file the script writes is LF.
+ */
+function toLF(text) {
+  return text.replace(/\r\n/g, "\n");
+}
+
 function readText(file) {
-  return readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+  return toLF(readFileSync(file, "utf8"));
+}
+
+function writeText(file, text) {
+  writeFileSync(file, toLF(text));
 }
 
 /** Patches and comparisons treat a missing final newline as present, so diffs never carry "No newline" markers. */
@@ -44,7 +55,7 @@ export function gitBlobId(text) {
 }
 
 export function readManifest(upstreamDir = UPSTREAM_DIR) {
-  return JSON.parse(readFileSync(path.join(upstreamDir, "upstream.json"), "utf8"));
+  return JSON.parse(readText(path.join(upstreamDir, "upstream.json")));
 }
 
 function listFiles(directory, prefix = "") {
@@ -61,7 +72,7 @@ function listFiles(directory, prefix = "") {
  */
 export function applyUnifiedPatch(text, patch) {
   const source = withFinalNewline(text).split("\n");
-  const lines = patch.replace(/\r\n/g, "\n").split("\n");
+  const lines = patch.split("\n");
   const output = [];
   let cursor = 0;
   let index = lines.findIndex((line) => line.startsWith("@@ "));
@@ -150,13 +161,13 @@ function diffSkill(upstreamText, bundledText) {
   try {
     mkdirSync(path.join(work, "a"));
     mkdirSync(path.join(work, "b"));
-    writeFileSync(path.join(work, "a/SKILL.md"), withFinalNewline(upstreamText));
-    writeFileSync(path.join(work, "b/SKILL.md"), withFinalNewline(bundledText));
+    writeText(path.join(work, "a/SKILL.md"), withFinalNewline(upstreamText));
+    writeText(path.join(work, "b/SKILL.md"), withFinalNewline(bundledText));
     const result = spawnSync("git", ["diff", "--no-index", "--no-color", "--no-ext-diff", "--diff-algorithm=histogram", "-U3", "a/SKILL.md", "b/SKILL.md"], { cwd: work, encoding: "utf8" });
     if (result.status !== 0 && result.status !== 1) throw new Error(result.stderr);
     const body = result.stdout.split("\n");
     const first = body.findIndex((line) => line.startsWith("@@ "));
-    return first < 0 ? "" : ["--- a/SKILL.md", "+++ b/SKILL.md", ...body.slice(first)].join("\n");
+    return first < 0 ? "" : toLF(["--- a/SKILL.md", "+++ b/SKILL.md", ...body.slice(first)].join("\n"));
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -168,12 +179,17 @@ export function writePatches({ upstreamDir = UPSTREAM_DIR, bundledDir = BUNDLED_
     const bundled = readText(path.join(bundledDir, skill.bundled));
     if (/^(<{7}|={7}|>{7})( |$)/m.test(bundled)) throw new Error(`official-skills/${skill.bundled} still has conflict markers`);
     const patch = diffSkill(readText(path.join(upstreamDir, manifest.copy, skill.upstream)), bundled);
-    writeFileSync(path.join(upstreamDir, skill.patch), patch);
+    writeText(path.join(upstreamDir, skill.patch), patch);
     // The patch is written by git; confirm it reproduces the bundled skill with the applier the check uses.
     const replayed = applyUnifiedPatch(readText(path.join(upstreamDir, manifest.copy, skill.upstream)), patch);
     if (replayed !== withFinalNewline(bundled)) throw new Error(`${skill.patch} does not reproduce official-skills/${skill.bundled}`);
     console.log(`wrote ${path.relative(ROOT, path.join(upstreamDir, skill.patch))}`);
   }
+}
+
+/** A file as it is at an upstream commit, read with the same line endings as every other input. */
+function readUpstream(source, commit, file) {
+  return toLF(git(["-C", source, "cat-file", "blob", `${commit}:${file}`]));
 }
 
 function parseArgs(argv) {
@@ -210,23 +226,31 @@ export function updateUpstreamSkills({ ref, from, upstreamDir = UPSTREAM_DIR, bu
       nextFiles[file] = git(["-C", source, "rev-parse", `${commit}:${file}`]).trim();
     }
     for (const skill of manifest.skills) {
-      const base = path.join(scratch, "base.md");
-      const theirs = path.join(scratch, "theirs.md");
-      const ours = path.join(bundledDir, skill.bundled);
-      writeFileSync(base, readText(path.join(upstreamDir, manifest.copy, skill.upstream)));
-      writeFileSync(theirs, git(["-C", source, "show", `${commit}:${skill.upstream}`]));
       // ours = bundled skill (upstream + SIGMA changes), base = the old copy, theirs = the new upstream.
-      const merged = spawnSync("git", ["merge-file", "-L", "SIGMA", "-L", "previous upstream", "-L", "new upstream", ours, base, theirs], { encoding: "utf8" });
+      // All three are merged as LF copies, never the checkout's files as they are.
+      const inputs = {
+        ours: readText(path.join(bundledDir, skill.bundled)),
+        base: readText(path.join(upstreamDir, manifest.copy, skill.upstream)),
+        theirs: readUpstream(source, commit, skill.upstream),
+      };
+      for (const [name, text] of Object.entries(inputs)) writeText(path.join(scratch, `${name}.md`), text);
+      const merged = spawnSync("git", ["merge-file", "-p", "-L", "SIGMA", "-L", "previous upstream", "-L", "new upstream", "ours.md", "base.md", "theirs.md"], { cwd: scratch, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
       if (merged.status < 0 || merged.status === null || merged.status > 127) throw new Error(merged.stderr);
+      writeText(path.join(bundledDir, skill.bundled), merged.stdout);
       if (merged.status > 0) conflicts.push(skill.bundled);
     }
     for (const file of Object.keys(manifest.files)) {
       const target = path.join(upstreamDir, manifest.copy, file);
       mkdirSync(path.dirname(target), { recursive: true });
-      writeFileSync(target, git(["-C", source, "show", `${commit}:${file}`]));
+      writeText(target, readUpstream(source, commit, file));
     }
-    writeFileSync(path.join(upstreamDir, "upstream.json"), `${JSON.stringify({ ...manifest, commit, files: nextFiles }, null, 2)}\n`);
-    if (conflicts.length === 0) writePatches({ upstreamDir, bundledDir });
+    writeText(path.join(upstreamDir, "upstream.json"), `${JSON.stringify({ ...manifest, commit, files: nextFiles }, null, 2)}\n`);
+    if (conflicts.length === 0) {
+      writePatches({ upstreamDir, bundledDir });
+      // An upstream file stored with CRLF would no longer match its blob id once written as LF.
+      const after = checkUpstreamSkills({ upstreamDir, bundledDir });
+      if (after.length > 0) throw new Error(`The update does not check:\n${after.join("\n")}`);
+    }
     return { commit, conflicts };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
