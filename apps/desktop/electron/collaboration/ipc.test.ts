@@ -2,18 +2,58 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ipcMain } from "electron";
 import { registerCollaborationIpc } from "./ipc";
 import type { CollaborationSessions } from "./sessions";
+import type { DesktopSharedCatalog } from "./catalog";
 vi.mock("electron", () => ({ ipcMain: { handle: vi.fn() } }));
 afterEach(() => vi.clearAllMocks());
 
+function handler(name: string) {
+  const callback = vi.mocked(ipcMain.handle).mock.calls.find(([channel]) => channel === `collaboration:${name}`)![1];
+  const frame = {};
+  return (...args: unknown[]) => callback({ senderFrame: frame, sender: { mainFrame: frame } } as Parameters<typeof callback>[0], ...args);
+}
+
 it("allows cleanup cancellation without configuration, while sign-in still fails", async () => {
   registerCollaborationIpc({ auth: null } as unknown as CollaborationSessions);
-  const handler = (name: string) => {
-    const callback = vi.mocked(ipcMain.handle).mock.calls.find(([channel]) => channel === `collaboration:${name}`)![1];
-    const frame = {};
-    return () => callback({ senderFrame: frame, sender: { mainFrame: frame } } as Parameters<typeof callback>[0]);
-  };
   expect(handler("cancel-sign-in")).not.toThrow();
   await expect(handler("sign-in-google")()).rejects.toThrow("COLLABORATION_NOT_CONFIGURED");
+  expect(() => handler("agent-tokens-list")("account")).toThrow("COLLABORATION_NOT_CONFIGURED");
+});
+
+it("limits agent token requests to the current account and validates IPC inputs", () => {
+  const actorId = vi.fn<() => string | null>(() => "account");
+  const list = vi.fn();
+  const create = vi.fn();
+  const revoke = vi.fn();
+  const revokeAll = vi.fn();
+  const targets = vi.fn();
+  registerCollaborationIpc({
+    auth: {}, actorId, listAgentTokens: list, createAgentToken: create, revokeAgentToken: revoke, revokeAllAgentTokens: revokeAll,
+  } as unknown as CollaborationSessions, { listAgentTokenTargets: targets } as unknown as DesktopSharedCatalog);
+  const input = { label: "  Claude Duet  ", access: "read", expiresInDays: 365, nodeIds: ["catalog-node"] };
+  expect(() => handler("agent-tokens-list")("previous-account")).toThrow("ACCOUNT_CHANGED");
+  expect(() => handler("agent-tokens-revoke-all")("previous-account")).toThrow("ACCOUNT_CHANGED");
+  expect(() => handler("agent-tokens-create")("account", { ...input, expiresInDays: 366 })).toThrow("INVALID_AGENT_TOKEN_INPUT");
+  expect(() => handler("agent-tokens-create")("account", { ...input, label: " " })).toThrow("INVALID_AGENT_TOKEN_INPUT");
+  expect(() => handler("agent-tokens-create")("account", { ...input, nodeIds: ["../catalog"] })).toThrow("INVALID_AGENT_TOKEN_INPUT");
+  const nodeIds = Array.from({ length: 100 }, (_, index) => `node-${index}`);
+  expect(() => handler("agent-tokens-create")("account", { ...input, nodeIds: [...nodeIds, "extra"] })).toThrow("INVALID_AGENT_TOKEN_INPUT");
+  expect(() => handler("agent-tokens-revoke")("account", "../catalog")).toThrow("INVALID_AGENT_TOKEN_INPUT");
+  expect(list).not.toHaveBeenCalled();
+  expect(create).not.toHaveBeenCalled();
+  expect(revoke).not.toHaveBeenCalled();
+  expect(revokeAll).not.toHaveBeenCalled();
+  handler("agent-tokens-list")("account");
+  handler("agent-tokens-create")("account", { ...input, nodeIds });
+  handler("agent-tokens-revoke")("account", "token-id");
+  handler("agent-tokens-revoke-all")("account");
+  handler("agent-tokens-targets")("account");
+  expect(list).toHaveBeenCalledOnce();
+  expect(create).toHaveBeenCalledExactlyOnceWith({ ...input, nodeIds, label: "Claude Duet" });
+  expect(revoke).toHaveBeenCalledExactlyOnceWith("token-id");
+  expect(revokeAll).toHaveBeenCalledOnce();
+  expect(targets).toHaveBeenCalledExactlyOnceWith("account");
+  actorId.mockReturnValue(null);
+  expect(() => handler("agent-tokens-targets")("account")).toThrow("AUTH_REQUIRED");
 });
 
 // These tests isolate handler behavior; sender authorization is tested in trusted-ipc.test.ts.

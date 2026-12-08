@@ -23,6 +23,13 @@ import { WEB_MCP_PROPOSAL_ID } from "@/lib/webmcp-tools";
 
 const ANCHOR_EXCERPT_MAX_LENGTH = 26;
 
+function proposalRowLabel(t: Translate<"ai">, provider: TaskRow["provider"], label: string | undefined, fallback: string): string {
+  const name = label?.trim();
+  if (provider !== "external") return name || fallback;
+  const source = t("preview.externalProvider");
+  return name ? `${source} · ${name}` : source;
+}
+
 function inlineNodesToText(nodes: InlineNode[]): string {
   return nodes.map((node) => (node.type === "text" ? node.text : "")).join("");
 }
@@ -82,7 +89,7 @@ export interface TaskRow {
   key: string;
   roomId: string | null;
   runId: string | null;
-  provider: "claude" | "chatgpt" | "antigravity" | "sigma" | null;
+  provider: "claude" | "chatgpt" | "antigravity" | "sigma" | "external" | null;
   status: TaskStatusKind;
   label: string;
   anchorExcerpt: string | null;
@@ -156,7 +163,7 @@ export function buildTaskRows(
         runId: group.runId ?? null,
         provider: group.providers[0] ?? null,
         status: "proposal",
-        label: group.sessionLabel?.trim() || resolveRoomLabel(room, t("dock.defaultLabel")),
+        label: proposalRowLabel(t, group.providers[0] ?? null, group.sessionLabel, resolveRoomLabel(room, t("dock.defaultLabel"))),
         anchorExcerpt: anchorExcerpt(group.targetId),
         proposalIds: group.proposalIds,
         revertibleProposalIds: [],
@@ -260,7 +267,7 @@ export function buildTaskRows(
       runId: group.runId ?? null,
       provider: group.providers[0] ?? null,
       status: "proposal",
-      label: group.sessionLabel?.trim() || t("dock.defaultLabel"),
+      label: proposalRowLabel(t, group.providers[0] ?? null, group.sessionLabel, t("dock.defaultLabel")),
       anchorExcerpt: anchorExcerpt(group.targetId),
       proposalIds: group.proposalIds,
       revertibleProposalIds: [],
@@ -364,7 +371,7 @@ export function buildOtherDocumentTaskRows({
       runId: null,
       provider: proposal.provider,
       status: "proposal",
-      label: proposal.sessionLabel?.trim() || resolveRoomLabel(room, t("dock.defaultLabel")),
+      label: proposalRowLabel(t, proposal.provider, proposal.sessionLabel, resolveRoomLabel(room, t("dock.defaultLabel"))),
       documentTitle: resolveDocumentTitle(proposal.fileId),
     });
   }

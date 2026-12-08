@@ -760,7 +760,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 
 - 値の規則は CSS (`src/**/*.css`) と、`src` 以下の JS・TS のすべて (`.ts`・`.tsx`・`.js`・`.jsx`・`.mjs`・`.cjs`・`.mts`・`.cts`) に掛かる。JS・TS では JSX の `style={{…}}` と `CSS.registerProperty` の初期値を見る
 - 値の規則を外すのは、教材の中身 (紙面の色や組版) だけを描くと確かめたファイルだけ。`eslint.config.mjs` の `DOCUMENT_CONTENT_FILES` にファイルを1つずつ書き、理由を1行付ける。フォルダごとには外さないので、`features/rendering/` などに新しく足したファイルも検査される。一覧のファイルに操作の要素 (`<button>`・`<input>`・`onClick`・操作の `role`・`tabIndex` など) やアプリの文言 (`useT()`・i18n の import)・共通部品の import があると `pnpm test:scripts` が落ちる。教材の描画と操作の UI が混ざるファイルは一覧に入れずに検査し、操作の UI を足すなら別のコンポーネントのファイルに分ける
-- CSS はルールのファイルを外さず、値の定義だけを外す。印刷・PDF・ビューア・編集画面で共有する紙面の CSS (`document-surface.css`) は検査し、紙面の値 (色・余白・角丸・文字の大きさ・影) は `document-surface-values.css` の `:root` に `--doc-*` (影は `--shadow-doc-*`) として定義して `var()` で読む。外すのはこの定義のファイルだけで、`:root` に `--doc-*` を定義する以外のもの (セレクタの付いたルール、at-rule、ほかの宣言) を書くと `pnpm test:scripts` が落ちる。`--doc-*` を読めるのは `document-surface.css` だけで、アプリの画面の CSS や `style` から読むと同じく落ちる。編集画面だけの見た目 (編集記号や操作の案内) はエディタ側の CSS に置いてトークンを使う。要素ごとの教材の設定 (囲み枠の余白、問題番号の文字の位置など) から `max()` や倍数で求める値は、`:root` で `var()` を解くと要素ごとの値を読めないので、`document-surface.css` に残して理由つきの1行の例外にする
+- CSS はルールのファイルを外さず、値の定義だけを外す。印刷・PDF・ビューア・編集画面で共有する紙面の CSS (`document-surface.css`) は検査し、紙面の値 (色・余白・角丸・文字の大きさ・影) は `document-surface-values.css` の `:root` に `--doc-*` (影は `--shadow-doc-*`) として定義して `var()` で読む。外すのは値の規則だけで、定義のファイルには `design-system/document-value` を掛ける。`:root` に `--doc-*` を定義する以外のもの (セレクタの付いたルール、at-rule、ほかの宣言) を書くと `pnpm lint` が落ちる。`--doc-*` を読めるのは `document-surface.css` だけで、アプリの画面の CSS や `style` から読むと `pnpm test:scripts` が落ちる。編集画面だけの見た目 (編集記号や操作の案内など、印刷で隠すもの) はエディタ側の CSS に置いてトークンを使う。印刷で隠すクラス (`.paged-render …` と `@media print` で `display: none`・`visibility: hidden` にするもの) を `document-surface.css` で使うと `pnpm test:scripts` が落ちる。要素ごとの教材の設定 (囲み枠の余白、問題番号の文字の位置など) から `max()` や倍数で求める値は、`:root` で `var()` を解くと要素ごとの値を読めないので、`document-surface.css` に残して理由つきの1行の例外にする
 - テスト (`*.test.*`・`*.spec.*`) には値の規則も部品の規則も掛けない。期待値や入力として、直書きの値や素の要素を書くため。`no-os-picker` と `explained-exception` だけは、テストを含むすべての JS・TS に掛ける
 - 値は CSS の構文として読み (css-tree の木)、CSS と `style={{…}}` に同じ検査をかける。どの値を通すかは下の「許す形」の一覧で決める
 - 名前は、ブラウザと同じくエスケープを解いてから比べる (`col\or` は `color`、`\72 ed` は `red`)。プロパティ名は `-webkit-` などの接頭辞も外す
@@ -804,6 +804,14 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 - 記録は件数だけなので、古い違反を1件直して別の違反を1件足すと、lint は通ってしまう。そこで同じ CI の手順は、変えたファイルの違反を記録を当てる前の診断で1件ずつ base と比べ、足した行と書き換えた行にある違反を、件数が記録の内でも落とす。違反の範囲 (CSS の宣言、JSX の開始タグ) のどこかを書き換えたら、その違反も直す
 - 規則を足したり検査の範囲を広げたりして記録を増やすのが正しいとき、違反のあるコードをそのまま別のファイルへ移すときは、PR に `design-baseline-increase` ラベルを付けて再実行する。その PR で新しく足した規則の記録だけは、ラベルなしで増やせる
 - 画面ごとの残りは `pnpm design:inventory` で表にする。多い画面から順に、共通部品とトークンへ置き換える
+
+### 紙面の値の記録
+
+教材の紙面の値 (`document-surface-values.css` の `--doc-*`・`--shadow-doc-*`) は値の規則を通らないので、名前と値を `apps/desktop/document-values.json` に記録してある。記録は、直書きの値の違反の記録 (`eslint-suppressions.json`) と同じに扱う。
+
+- 定義のファイルに記録に無い名前を足す、記録と違う値に変える、と `pnpm lint` (`design-system/document-value`) が落ちる。直書きの値を1件足したのと同じに扱う。アプリの画面の見た目はトークンで書き、紙面の値に切り出さない
+- 教材の紙面に要る値だけ、記録に名前と値を足す。記録が base より増えると CI の「Keep the recorded design violations from growing」(`pnpm design:check`) が、足した名前と値をログとジョブのまとめに出して落とす。紙面に要る値だと PR で説明して、`design-baseline-increase` ラベルを付けて再実行する
+- 定義を消したら、`pnpm design:prune` で記録からも消す。消し忘れると lint が「記録にある紙面の値が定義されていない」で落ちる
 
 ### 例外
 
