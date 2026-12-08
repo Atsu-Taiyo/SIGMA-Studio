@@ -213,6 +213,12 @@ server instructions の届き方は、2026-10-13 に固有の合言葉を入れ�
 
 内蔵AI (SIGMA AI) は事情が違い、dsh がすべてのツールの定義を毎ステップ送ります ([sigma-ai.md](sigma-ai.md) の「応答の速さ」)。プロンプトとツールの説明に同じ規則を書くと、内蔵AIは毎ステップ両方を読むので、規則は上の置き場所の1か所だけに書きます。ChatGPT だけに要る案内 (previewFile を view_image で開くなど) はツールの説明に書かず、Codex の毎ターンのプロンプト (`chatgptVisualPreview`) か、ツール結果の message に置きます。`mcp/sigma-doc-mcp-guidance-placement.test.ts` がこれを確かめます。
 
+1か所にまとめるときも、次の3つは削りません。同じテストが確かめます。
+
+- 挿入ツールと更新ツール (`insert_shape` と `update_shape` など) が同じ名前の引数を持つときは、両方に説明を書き、座標の基準 (ページ左上基準の絶対座標か、本文の左上を原点とするか) をそろえる。式の書き方・座標系・角度の単位のような約束ごとも、挿入ツールだけに書かない。Claude と Codex は使うツールの説明だけを読むので、既存の図を直すときは更新ツールの説明しか届かない。
+- プロンプトとツールの説明の呼び出し例には必須の引数を含める。プロンプトでは、値を書かないキー (`fileId` など) を文脈から補う値として使う。テストは例を実際のツールへ dry run で渡す。
+- 利用者の編集を作り直す・失わせるツールは、そのことを説明に書く (`update_graph` はラベルを作り直すので手で動かした位置が戻る、`update_table` は cells を渡すとセルごとの書式が置き換わる、など)。
+
 SVGは、AIが教材へ入れられる絵の既定の形式です。部品ごとに編集したい図もSVGで描き、`convert_svg_image` (画面の「図形に変換」と同じ変換器) で分解します (AIが `insert_shape` で部品を作り直さない)。既定 (迷ったらSVG、部品ごとの編集もSVG→`convert_svg_image`) は毎ターンの厳守事項、`insert_graph` / `insert_graph3d` / `insert_table` / `insert_shape` との使い分けは `svgImageGuidance`、SVGの書き方・分解されやすい書き方の要点・確認は `insert_svg_image` の説明、作り方と変換しやすい書き方の詳細 (円弧はQ曲線で近似する等) は `official-svg-figure` が持ちます。変換器 (`apps/desktop/src/lib/svg-to-sigma.ts`・`features/drawing/svg-to-shapes.ts`・`svg-markers.ts`・`svg-path.ts`) の対応範囲を変えたら、スキルの書き方もそろえます (`electron/official-skills.test.ts` が、スキルの例が残らず分解されることと、スキルが「分解されない」と書く形が実際に残ることを確かめます)。
 
 ## AI向けの選択・入力例

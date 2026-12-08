@@ -364,9 +364,9 @@ const ShapeToolInputSchema = {
   text: z.string().optional().describe("kind:text/calloutの通常文。数式だけの注記はtexを使います。"),
   tex: z.string().optional().describe('kind:text/calloutのMathLive TeX。例: "\\\\angle ABC=60^\\\\circ"。$...$区切りは入れません。'),
   markdown: z.string().optional().describe('kind:textの複数段落リッチテキスト。insert_contentのmarkdownと同じ規則(見出し・リスト・$...$数式)。text/tex/labelとは併用不可。'),
-  points: z.array(OverlayPointInputSchema).min(2).max(24).optional().describe("line/arrow/polyline/curve/freehandの点列。折れ線は経路の順に指定します。円や楕円の近似には使いません。"),
-  start: OverlayPointInputSchema.optional().describe("line/arrowの開始点。pointsの代わりにendと対で指定できます。"),
-  end: OverlayPointInputSchema.optional().describe("line/arrowの終点。pointsの代わりにstartと対で指定できます。"),
+  points: z.array(OverlayPointInputSchema).min(2).max(24).optional().describe("line/arrow/polyline/curve/freehandの点列。x/yと同じページ左上基準の絶対座標で、折れ線は経路の順に指定します。円や楕円の近似には使いません。"),
+  start: OverlayPointInputSchema.optional().describe("line/arrowの開始点(ページ左上基準の絶対座標)。pointsの代わりにendと対で指定できます。"),
+  end: OverlayPointInputSchema.optional().describe("line/arrowの終点(ページ左上基準の絶対座標)。pointsの代わりにstartと対で指定できます。"),
   closed: z.boolean().optional().describe("polyline/curveを閉じる場合だけtrue。開いた経路では省略またはfalse。"),
   color: z.string().optional(),
   fill: z.enum(["none", "solid"]).optional(),
@@ -4743,11 +4743,11 @@ registerTool(
     inputSchema: {
       fileId: z.string().min(1),
       shapeId: z.string().min(1).describe("更新対象の図形ID。"),
-      x: z.number().optional(),
-      y: z.number().optional(),
+      x: z.number().optional().describe("ページ左上基準の図形左上の絶対x座標(insert_shapeと同じ)。今の位置からの移動量ではありません。circle/arc/sectorではその円全体のバウンディングボックス左上です。"),
+      y: z.number().optional().describe("ページ左上基準の図形左上の絶対y座標。基準はxと同じです。"),
       rotationDeg: z.number().optional().describe("時計回りの回転角(度)。"),
       opacity: z.number().min(0).max(1).optional(),
-      stackLayer: z.enum(["foreground", "background"]).optional(),
+      stackLayer: ShapeToolInputSchema.stackLayer,
       locked: z.boolean().optional(),
       hidden: z.boolean().optional(),
       reserveSpace: z.boolean().optional().describe("旧クライアント互換用。現在は本文レイアウトへ影響しません。"),
@@ -4763,11 +4763,11 @@ registerTool(
       tailBaseEnd: OverlayPointInputSchema.optional().describe("吹き出しの口の麓2。麓1とは独立して別の辺にも配置できます。"),
       tailTip: OverlayPointInputSchema.optional().describe("吹き出しの口の頂点。本文矩形の左上を原点とする自由座標です。"),
       cornerRadius: z.number().nonnegative().optional().describe("吹き出し本文矩形の角丸半径(px)。"),
-      label: z.string().optional(),
-      text: z.string().optional(),
-      tex: z.string().optional(),
-      markdown: z.string().optional().describe('kind:textの複数段落リッチテキスト。insert_contentのmarkdownと同じ規則(見出し・リスト・$...$数式)。text/tex/labelとは併用不可。'),
-      size: z.enum(["xs", "s", "m", "l", "xl"]).optional(),
+      label: ShapeToolInputSchema.label,
+      text: ShapeToolInputSchema.text,
+      tex: ShapeToolInputSchema.tex,
+      markdown: ShapeToolInputSchema.markdown,
+      size: z.enum(["xs", "s", "m", "l", "xl"]).optional().describe("線の太さ(xs=極細0.75px、s=1.25px、m=2px、l=3px、xl=5px)。"),
       fontSize: z.number().positive().optional().describe("text/callout全体の文字サイズ(pt)。既存の個別文字サイズも更新します。textの高さはこれに合わせて導出し直します。"),
       arrowheadStart: z.enum(OVERLAY_ARROWHEADS).optional().describe("線分の始端マーカーだけを部分更新します(insert_shapeと同じ値域)。位置・長さ・色・反対側の端点は保持されます。line(線)・arrow(矢印)・arc(弧)にのみ指定できます。"),
       arrowheadEnd: z.enum(OVERLAY_ARROWHEADS).optional().describe("線分の終端マーカーだけを部分更新します(insert_shapeと同じ値域)。例: 既存の直線の右端だけ矢印にする場合は arrowheadEnd:\"arrow\" のみを指定します。"),
@@ -4918,7 +4918,7 @@ registerTool(
   "update_table",
   {
     title: "既存表を更新",
-    description: "既存tableShapeを部分更新します。1セルだけの書き換えはcellPatchesを使ってください。cells/rows/columns等で内容を再構成する場合も、列幅(width)・行高さ(height)・grid・defaultCellStyleのうち明示しなかったものは既存表の値を引き継ぎます。位置・anchor・shapeIdは常に保持します。w/hだけを指定した場合はサイズだけを変更します。",
+    description: "既存tableShapeを部分更新します。1セルだけの書き換えはcellPatchesを使ってください(他のセルと書式は変わりません)。cells/rows/columns等で内容を再構成すると全セルを作り直すため、利用者がセルごとに付けた書式は渡した内容に置き換わります。列幅(width)・行高さ(height)・grid・defaultCellStyleのうち明示しなかったものは既存表の値を引き継ぎます。位置・anchor・shapeIdは常に保持します。w/hだけを指定した場合はサイズだけを変更します。",
     inputSchema: {
       fileId: z.string().min(1),
       shapeId: z.string().min(1),
@@ -5004,7 +5004,7 @@ registerTool(
   "update_graph",
   {
     title: "既存グラフを更新",
-    description: "既存graph2dShapeのviewBox、軸、曲線、点、注釈、塗り領域を型付き入力から部分更新します。未指定fieldと位置・anchor・shapeIdは保持します。parametric曲線はexprとyExprの両方が必要です。",
+    description: "既存graph2dShapeのviewBox、軸、曲線、点、注釈、塗り領域を型付き入力から部分更新します。未指定fieldと位置・anchor・shapeIdは保持します。グラフに付くラベル(軸・点・注釈・曲線式)はどの更新でも消して作り直すため、利用者が手で動かしたラベルの位置は自動配置に戻ります(文字は、元になる引数を渡さない限り引き継ぎます)。式はTeXではなく評価用の式で、parametric曲線はexprとyExprの両方が必要です。",
     inputSchema: {
       fileId: z.string().min(1),
       shapeId: z.string().min(1),
@@ -5206,7 +5206,7 @@ registerTool(
   "update_graph3d",
   {
     title: "既存3Dグラフを更新",
-    description: "既存graph3dShapeのobjects/regions/annotations/parameters/camera/viewとw/hを型付き入力から部分更新します。shapeId・位置・anchor・未指定fieldは常に保持します。指定した配列は丸ごと置き換わり(追加ではありません)、camera/viewは既存値へ浅くマージされます。角度はラジアンの式(90度はpi/2)、camera.fovだけが度、w/hはpx、式はTeXではなく評価用の式です。作り直さずこのツールで更新すると位置・サイズ・カメラが保たれます。",
+    description: "既存graph3dShapeのobjects/regions/annotations/parameters/camera/viewとw/hを型付き入力から部分更新します。shapeId・位置・anchor・未指定fieldは常に保持します。指定した配列は丸ごと置き換わり(追加ではありません)、camera/viewは既存値へ浅くマージされます。数学座標はz軸が上向き(zUp)の右手系です。角度はラジアンの式(90度はpi/2)、camera.fovだけが度、w/hはpx、式はTeXではなく評価用の式です。作り直さずこのツールで更新すると位置・サイズ・カメラが保たれます。",
     inputSchema: {
       fileId: z.string().min(1),
       shapeId: z.string().min(1),
@@ -5301,7 +5301,7 @@ registerTool(
   "begin_visual_edit_session",
   {
     title: "図形編集セッションを開始",
-    description: "新規作図を見ながら調整するscratch sessionを開始します。targetIdまたはselectedIdは必須で、暗黙に教材末尾へ配置しません。手順: begin → visual_insert_shape → render → inspect → review、修正するたびにrender/inspect/reviewをやり直し、最後にpropose_visual_edit_session。",
+    description: "新規作図を見ながら調整するscratch sessionを開始します。targetIdまたはselectedIdは必須で、暗黙に教材末尾へ配置しません。輪郭をトレースせず、図が何をどう作図したものかをsourceAnalysisに書き、部品をplannedShapesに挙げます。手順: begin → visual_insert_shape → render → inspect → review、修正するたびにrender/inspect/reviewをやり直し、最後にpropose_visual_edit_session。",
     inputSchema: {
       fileId: z.string().min(1),
       selectedId: z.string().min(1).optional(),
