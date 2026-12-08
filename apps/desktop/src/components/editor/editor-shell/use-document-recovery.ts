@@ -62,16 +62,25 @@ export function useDocumentRecovery({ announceRecovery, rememberPristineDraft, a
     );
   }, []);
 
-  /** 直前の読み込みで記録された失敗を、その教材のものに限り画面へ出す。 */
-  const showRecordedDocumentOpenFailure = useCallback((fileId: string): DocumentOpenFailure | null => {
+  /**
+   * 直前の読み込みで記録された失敗を、その教材のものに限り受け取る。画面はまだ変えない (起動の処理は、
+   * 関門を通したときにだけ画面の失敗状態にする)。
+   */
+  const takeRecordedDocumentOpenFailure = useCallback((fileId: string): DocumentOpenFailure | null => {
     const pending = pendingDocumentOpenFailureRef.current;
     if (!pending || pending.fileId !== fileId) {
       return null;
     }
     pendingDocumentOpenFailureRef.current = null;
-    applyDocumentOpenFailure(pending);
     return pending;
-  }, [applyDocumentOpenFailure]);
+  }, []);
+
+  /** 直前の読み込みで記録された失敗を、その教材のものに限り画面へ出す。 */
+  const showRecordedDocumentOpenFailure = useCallback((fileId: string): DocumentOpenFailure | null => {
+    const pending = takeRecordedDocumentOpenFailure(fileId);
+    if (pending) applyDocumentOpenFailure(pending);
+    return pending;
+  }, [applyDocumentOpenFailure, takeRecordedDocumentOpenFailure]);
 
   /**
    * 開けなかった教材を「タブは開いたまま、本文の代わりに原因を中央へ出す」状態にする。
@@ -112,5 +121,5 @@ export function useDocumentRecovery({ announceRecovery, rememberPristineDraft, a
     return null;
   }, [announceRecovery, clearDocumentOpenFailure, recordDocumentOpenFailure, rememberPristineDraft]);
 
-  return { documentOpenFailure, documentOpenFailureRef, applyDocumentOpenFailure, clearDocumentOpenFailure, recordDocumentOpenFailure, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState, loadWorkspaceDocument };
+  return { documentOpenFailure, documentOpenFailureRef, applyDocumentOpenFailure, clearDocumentOpenFailure, recordDocumentOpenFailure, takeRecordedDocumentOpenFailure, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState, loadWorkspaceDocument };
 }
