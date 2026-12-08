@@ -2,6 +2,7 @@
 import { build, context } from "esbuild";
 import { releaseCollaborationDefaults } from "./collaboration-build-config.mjs";
 import { releaseExtensionDefaults } from "./extension-build-config.mjs";
+import { prepareTexProjectFonts } from "./tex-project-fonts.mjs";
 import { normalizeExportedCssAssets } from "./static-assets.mjs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -122,6 +123,8 @@ export async function buildElectron({ watch = false, onBuilt } = {}) {
     path.join(root, "dist-electron", "official-skills"),
     { recursive: true },
   );
+
+  await prepareTexProjectFonts(path.join(root, "dist-electron/tex-fonts"));
 
   if (!emitSourceMaps) {
     await Promise.all([

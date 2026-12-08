@@ -270,6 +270,7 @@ export const chrome = {
       importText: "テキストから読み込み",
       export: "エクスポート",
       exportJson: "sigmaファイルをエクスポート",
+      exportTex: "TeXを書き出し",
       exportPdf: "PDFを書き出し",
       copyText: "テキストでコピー",
     },
