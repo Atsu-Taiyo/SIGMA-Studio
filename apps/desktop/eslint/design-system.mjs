@@ -21,9 +21,6 @@ const DESIGN_DOC = "DESIGN.md";
 // Values
 // ---------------------------------------------------------------------------
 
-/** 色を取るプロパティ。この中では、使える関数を COLOR_PROPERTY_FUNCTIONS に限り、色のキーワード (`white` など) も色として扱う。 */
-const COLOR_PROPERTY = /color|background|border|outline|fill|stroke|shadow|caret|accent|column-rule|text-decoration|scrollbar|filter/;
-
 /** マスクの色は不透明度だけを表し、画面に色として出ない (Overflow Fade の `mask-image` など)。 */
 const MASK_PROPERTY = /^mask/;
 
@@ -50,8 +47,8 @@ const ANGLE_UNITS = new Set(["deg", "grad", "rad", "turn"]);
 // ---------------------------------------------------------------------------
 // Keywords and functions from the CSS grammar
 // ---------------------------------------------------------------------------
-// 色のキーワード・色の関数・font の一括指定のキーワードは、手で並べずに css-tree の文法データ (MDN の mdn/data) から取る。
-// 仕様に足されたキーワードも、css-tree を上げれば検査に入る。
+// 色を取るプロパティ・色のキーワード・色の関数・関数の一覧・font の一括指定のキーワードは、手で並べずに
+// css-tree の文法データ (MDN の mdn/data) から取る。仕様に足されたものも、css-tree を上げれば検査に入る。
 
 /** 文法の型 (`<named-color>`) かプロパティ (`font-style`) が取るキーワードを、参照する型の中までたどって集める (小文字)。 */
 function grammarKeywords(kind, name, found = new Set(), seen = new Set()) {
@@ -95,17 +92,42 @@ function requireGrammar(set, sample, label) {
   return set;
 }
 
-/** 色になるキーワード。色名、システムカラー (廃止されたものも)、ブラウザ独自の色。`transparent` と `currentColor` は含まない。 */
+/** 色のキーワードを持つ文法の型。色名、システムカラー (廃止されたものも)、ブラウザ独自の色。 */
+const COLOR_KEYWORD_TYPES = ["named-color", "system-color", "deprecated-system-color", "-non-standard-color"];
+
+/** 色になるキーワード。`transparent` と `currentColor` は含まない。 */
 const COLOR_KEYWORDS = requireGrammar(
-  union(
-    grammarKeywords("types", "named-color"),
-    grammarKeywords("types", "system-color"),
-    grammarKeywords("types", "deprecated-system-color"),
-    grammarKeywords("types", "-non-standard-color"),
-  ),
+  union(...COLOR_KEYWORD_TYPES.map((name) => grammarKeywords("types", name))),
   "canvastext",
   "色のキーワード",
 );
+
+/**
+ * 色のキーワードのうち、色以外のキーワードかプロパティの名前を兼ねるもの (`menu` は font の書体名、`background` はプロパティの名前)。
+ * カスタムプロパティの値は何に使われるか分からないので、これらは色かどうか決められない。
+ */
+const AMBIGUOUS_COLOR_KEYWORDS = requireGrammar(
+  (() => {
+    const other = new Set(Object.keys(lexer.properties));
+    const visit = (node) => {
+      if (!node) return;
+      if (node.type === "Keyword") other.add(node.name.toLowerCase());
+      for (const term of node.terms ?? []) visit(term);
+      visit(node.term);
+    };
+    for (const kind of ["types", "properties"]) {
+      for (const [name, entry] of Object.entries(lexer[kind])) {
+        if (kind !== "types" || !COLOR_KEYWORD_TYPES.includes(name)) visit(entry?.syntax);
+      }
+    }
+    return new Set([...COLOR_KEYWORDS].filter((keyword) => other.has(keyword)));
+  })(),
+  "menu",
+  "色以外と兼ねる色のキーワード",
+);
+
+/** カスタムプロパティの値で色とみなすキーワード。決められないもの (AMBIGUOUS_COLOR_KEYWORDS) は、誤って落とすより見ない方を選ぶ。 */
+const CUSTOM_PROPERTY_COLOR_KEYWORDS = new Set([...COLOR_KEYWORDS].filter((keyword) => !AMBIGUOUS_COLOR_KEYWORDS.has(keyword)));
 
 /** 色になる関数 (`<color>` の文法にある rgb()・hsl()・oklch()・light-dark() など)。トークンを混ぜる color-mix() は許す形として別に扱う。 */
 const COLOR_FUNCTIONS = requireGrammar(
@@ -114,32 +136,114 @@ const COLOR_FUNCTIONS = requireGrammar(
   "色の関数",
 );
 
-/** 色を取るプロパティで使ってよい関数。これ以外の関数は、色を作れるかどうかにかかわらず違反にする (中の色も同じ検査にかける)。 */
-export const COLOR_PROPERTY_FUNCTIONS = [
-  "var",
-  "color-mix",
-  "linear-gradient",
-  "radial-gradient",
-  "conic-gradient",
-  "repeating-linear-gradient",
-  "repeating-radial-gradient",
-  "repeating-conic-gradient",
-  "calc",
-  "min",
-  "max",
-  "clamp",
-  "blur",
-  "brightness",
-  "contrast",
-  "drop-shadow",
-  "grayscale",
-  "hue-rotate",
-  "invert",
-  "opacity",
-  "saturate",
-  "sepia",
-];
-const COLOR_PROPERTY_FUNCTION_SET = new Set(COLOR_PROPERTY_FUNCTIONS);
+/** 文法の型かプロパティの構文が、参照する型・プロパティ・関数の中までたどって型 target (`color` など) に届くか。 */
+function grammarReaches(kind, name, target, seen = new Set()) {
+  if (seen.has(`${kind}:${name}`)) return false;
+  seen.add(`${kind}:${name}`);
+  const visit = (node) => {
+    if (!node) return false;
+    if (node.type === "Type" && (node.name === target || grammarReaches("types", node.name, target, seen))) return true;
+    if (node.type === "Property" && grammarReaches("properties", node.name, target, seen)) return true;
+    return (node.terms ?? []).some(visit) || visit(node.term);
+  };
+  return visit(lexer[kind][name]?.syntax);
+}
+
+/**
+ * 構文のその位置に、型 target がそのまま来られるか。参照する型とプロパティの中まではたどるが、関数の中は別の位置なので入らない
+ * (`<image>` の `linear-gradient(<color> …)` の色は、background-image の位置には来ない)。
+ * 文法データでは関数は `{ type: "Function" }` の印と `)` の字句の間に引数が並ぶので、その間を飛ばす。
+ */
+function grammarTakesInPlace(node, target, seen = new Set()) {
+  if (!node) return false;
+  if (node.type === "Type") {
+    if (node.name === target) return true;
+    if (node.name.endsWith("()") || seen.has(`types:${node.name}`)) return false;
+    seen.add(`types:${node.name}`);
+    return grammarTakesInPlace(lexer.types[node.name]?.syntax, target, seen);
+  }
+  if (node.type === "Property") {
+    if (seen.has(`properties:${node.name}`)) return false;
+    seen.add(`properties:${node.name}`);
+    return grammarTakesInPlace(lexer.properties[node.name]?.syntax, target, seen);
+  }
+  if (node.type === "Multiplier") return grammarTakesInPlace(node.term, target, seen);
+  let depth = 0;
+  for (const term of node.terms ?? []) {
+    if (term.type === "Function") depth += 1;
+    else if (term.type === "Token" && term.value === ")") depth -= 1;
+    else if (depth === 0 && grammarTakesInPlace(term, target, seen)) return true;
+  }
+  return false;
+}
+
+/** 文法データにある関数ごとの引数の構文 (小文字の名前 → 引数の並び)。同じ名前の定義が複数あれば、そのどれか。 */
+const FUNCTION_ARGUMENTS = (() => {
+  const found = new Map();
+  const visit = (node) => {
+    if (!node) return;
+    const terms = node.terms ?? [];
+    terms.forEach((term, index) => {
+      if (term.type !== "Function") return;
+      const inside = [];
+      for (let depth = 1, next = index + 1; next < terms.length; next += 1) {
+        if (terms[next].type === "Function") depth += 1;
+        else if (terms[next].type === "Token" && terms[next].value === ")" && (depth -= 1) === 0) break;
+        inside.push(terms[next]);
+      }
+      const name = term.name.toLowerCase();
+      found.set(name, [...(found.get(name) ?? []), { type: "Group", terms: inside }]);
+    });
+    for (const term of terms) visit(term);
+    visit(node.term);
+  };
+  for (const kind of ["types", "properties"]) {
+    for (const entry of Object.values(lexer[kind])) visit(entry?.syntax);
+  }
+  return found;
+})();
+
+/** 引数のどこかに型 target がそのまま来られる関数の名前。 */
+function functionsTaking(...targets) {
+  return new Set(
+    [...FUNCTION_ARGUMENTS].filter(([, groups]) => groups.some((group) => targets.some((target) => grammarTakesInPlace(group, target)))).map(([name]) => name),
+  );
+}
+
+/** 文法データにある関数の名前。値のどこかに色が来るプロパティでは、これに無い関数は何を返すか確かめられないので違反にする。 */
+const KNOWN_FUNCTIONS = requireGrammar(new Set(FUNCTION_ARGUMENTS.keys()), "image-set", "関数の一覧");
+
+/** 引数に色が来る関数 (グラデーション・drop-shadow()・color-mix() など)。この中では色のキーワードも色として扱う。 */
+const FUNCTIONS_TAKING_COLOR = requireGrammar(functionsTaking("color"), "linear-gradient", "色を取る関数");
+
+/** 引数に任意の値が来る関数 (var()・env()・attr() など)。最初の `,` より後ろは、関数が置かれた位置の値として見る。 */
+const FUNCTIONS_TAKING_ANY_VALUE = requireGrammar(functionsTaking("declaration-value", "any-value"), "env", "任意の値を取る関数");
+
+/**
+ * 値のどこかに色が来るプロパティ: 構文が型・プロパティ・関数の中までたどって <color> に届くもの。一括指定
+ * (`text-emphasis`・`border` など) と、<image> のグラデーションの中で色を取るもの (`background-image`・`list-style` など) を含む。
+ * この中では、文法データに無い関数を違反にする。名前は接頭辞を外した形 (`-webkit-text-stroke` → `text-stroke`)。
+ */
+const COLOR_REACHING_PROPERTIES = requireGrammar(
+  new Set(Object.keys(lexer.properties).filter((name) => grammarReaches("properties", name, "color")).map(normalizeProperty)),
+  "background-image",
+  "色が来るプロパティ",
+);
+
+/** 値の一番上の位置に <color> がそのまま来るプロパティ (`color`・`border`・`text-emphasis` など)。この位置では色のキーワードも色として扱う。 */
+const COLOR_PROPERTIES = requireGrammar(
+  new Set(Object.keys(lexer.properties).filter((name) => grammarTakesInPlace(lexer.properties[name].syntax, "color")).map(normalizeProperty)),
+  "text-emphasis",
+  "色を取るプロパティ",
+);
+
+/** 文法データにある関数の名前 (小文字)。接頭辞付きの関数 (`-webkit-image-set`) は、名前で見つからなければ外した名前で探す。 */
+function knownFunctionName(node) {
+  const name = nameOf(node);
+  if (KNOWN_FUNCTIONS.has(name)) return name;
+  const unprefixed = name.replace(/^-(?:webkit|moz|ms|o)-/, "");
+  return KNOWN_FUNCTIONS.has(unprefixed) ? unprefixed : undefined;
+}
 
 /** font の一括指定で、大きさより前に置けるキーワード (font-style・font-variant-css2・font-weight・font-width-css3)。 */
 const FONT_PREFIX_KEYWORDS = requireGrammar(
@@ -206,15 +310,29 @@ const NUMBER_PREFIX = /^[+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?/i;
  * 色の検査は、字句の並びの中の 16進・色の関数・色のキーワードを見る。
  */
 function tokenValue(text) {
-  const children = [];
+  // 関数の中の字句は、その関数の children に入れる。閉じ括弧はそのまま「読めなかった字句」として残す。
+  const root = [];
+  const open = [root];
   tokenize(text, (type, start, end) => {
     const token = text.slice(start, end);
+    const children = open.at(-1);
     switch (tokenNames[type]) {
       case "hash-token":
         children.push({ type: "Hash", value: token.slice(1) });
         break;
-      case "function-token":
-        children.push({ type: "Function", name: token.slice(0, -1), children: [] });
+      case "function-token": {
+        const node = { type: "Function", name: token.slice(0, -1), children: [] };
+        children.push(node);
+        open.push(node.children);
+        break;
+      }
+      case "(-token":
+        children.push({ type: "Unknown", value: token });
+        open.push(children);
+        break;
+      case ")-token":
+        children.push({ type: "Unknown", value: token });
+        if (open.length > 1) open.pop();
         break;
       case "ident-token":
         children.push({ type: "Identifier", name: token });
@@ -242,18 +360,7 @@ function tokenValue(text) {
         break;
     }
   });
-  return { type: "Value", children };
-}
-
-/** 値の木を前順にたどる (var() の代替値の中も)。url() と文字列の中は値ではないので入らない。 */
-function walkValue(node, visit) {
-  if (!node || node.type === "Url" || node.type === "String") return;
-  if (node.type === "Raw") {
-    walkValue(tokenValue(node.value), visit);
-    return;
-  }
-  if (visit(node) === false) return;
-  for (const child of node.children ?? []) walkValue(child, visit);
+  return { type: "Value", children: root };
 }
 
 /** 宣言の値が `inherit` などの CSS 全体のキーワードだけか。 */
@@ -323,22 +430,42 @@ function isRootTokenDefinition(sourceCode, node) {
 }
 
 /**
- * 値に色を直書きしているか。16進と色の関数 (rgb() など) はどのプロパティでも、色のキーワードは色を取るプロパティと
- * カスタムプロパティで色として扱う (アニメーション名の `tomato` などと取り違えない)。色を取るプロパティでは、
- * COLOR_PROPERTY_FUNCTIONS の外の関数も違反にする。var() の代替値と color-mix() で混ぜる色も同じように見る。
+ * 値に色を直書きしているか。16進と色の関数 (rgb() など) はどこでも色とみなす。色のキーワード (`red` など) は、文法データで
+ * <color> が来る位置 (COLOR_PROPERTIES の値の一番上と、FUNCTIONS_TAKING_COLOR の引数) とカスタムプロパティの値でだけ色とみなす
+ * (アニメーション名の `tomato`、list-style の `red` という名前の番号の付け方などと取り違えない)。色が来ない関数 (url()・image-set()・
+ * attr() など) は通し、中の値はその関数の位置として見る。値のどこかに色が来るプロパティ (COLOR_REACHING_PROPERTIES) では、文法データに
+ * 無い関数は何を返すか確かめられないので違反にする。
  */
 function valueHasColor(property, value) {
   const custom = property.startsWith("--");
-  const colorProperty = !custom && COLOR_PROPERTY.test(property);
-  let found = false;
-  walkValue(value, (node) => {
-    if (found) return false;
-    if (node.type === "Hash") found = true;
-    else if (node.type === "Function") found = COLOR_FUNCTIONS.has(nameOf(node)) || (colorProperty && !COLOR_PROPERTY_FUNCTION_SET.has(nameOf(node)));
-    else if (node.type === "Identifier" && (custom || colorProperty)) found = COLOR_KEYWORDS.has(nameOf(node));
-    return !found;
+  return hasColorAt(value, {
+    keywords: custom ? CUSTOM_PROPERTY_COLOR_KEYWORDS : COLOR_PROPERTIES.has(property) ? COLOR_KEYWORDS : undefined,
+    hash: true,
+    strict: !custom && COLOR_REACHING_PROPERTIES.has(property),
   });
-  return found;
+}
+
+/**
+ * 値の木の中に色があるか。position は今の位置で、keywords はここで色とみなすキーワード (無ければ見ない)、hash は 16進を色とみなすか、
+ * strict は文法データに無い関数を違反にするか。url() と文字列の中は値ではないので入らない。
+ */
+function hasColorAt(node, position) {
+  if (!node || node.type === "Url" || node.type === "String") return false;
+  if (node.type === "Raw") return hasColorAt(tokenValue(node.value), position);
+  if (node.type === "Hash") return position.hash;
+  if (node.type === "Identifier") return position.keywords?.has(nameOf(node)) ?? false;
+  const children = node.children ?? [];
+  if (node.type !== "Function") return children.some((child) => hasColorAt(child, position));
+  if (COLOR_FUNCTIONS.has(nameOf(node))) return true;
+  const name = knownFunctionName(node);
+  if (name === undefined) return position.strict || children.some((child) => hasColorAt(child, position));
+  if (FUNCTIONS_TAKING_ANY_VALUE.has(name)) {
+    // var(--x, <代替値>) の代替値は、var() が置かれた位置の値になる。最初の `,` より前 (名前) は色ではない。
+    const comma = children.findIndex((child) => operatorOf(child) === ",");
+    return comma !== -1 && children.slice(comma + 1).some((child) => hasColorAt(child, position));
+  }
+  const inside = FUNCTIONS_TAKING_COLOR.has(name);
+  return children.some((child) => hasColorAt(child, { keywords: inside ? COLOR_KEYWORDS : undefined, hash: inside, strict: position.strict }));
 }
 
 function unitOf(node) {
@@ -464,7 +591,7 @@ function isDepth(node) {
  * - form: DESIGN.md に載せる書き方。テストが DESIGN.md にあることを確かめる
  * - examples: その形に合う宣言。テストがすべて通ることを確かめる
  * - match: 値の部分1つがその形に合うか。fallback は var() の代替値をこの一覧で見る関数、options は規則の設定
- * 色だけは値の中の位置を決めないので match を持たず、valueHasColor が同じ一覧 (と COLOR_PROPERTY_FUNCTIONS) で見る。
+ * 色だけは値の中の位置を決めないので match を持たず、valueHasColor が同じ一覧と文法データで見る。
  */
 export const VALUE_FORMS = {
   "color-token": [
@@ -598,7 +725,9 @@ function shadowAllowed(value, options) {
 // ---------------------------------------------------------------------------
 // font = [ [ <'font-style'> || <font-variant-css2> || <'font-weight'> || <font-width-css3> ]? <'font-size'> [ / <'line-height'> ]? <'font-family'># ]
 //        | <system-family-name>
-// 仕様の並びどおりに読み、大きさの位置の値だけを font-size の一覧で見る。/ の後ろ (line-height) は文字の大きさではない。
+// 仕様の並びどおりに読み、大きさの位置にある値だけを font-size の一覧で見る。/ の後ろ (line-height)・前置き・書体名は見ない。
+// var() は中身が分からないので、並びから大きさの位置が1つに決まるときだけ、その var() の代替値を大きさとして見る。
+// var() が2つ以上並んで大きさの位置を決められないときは、誤って落とすより見ない方を選ぶ。
 
 /** 大きさより前に置ける部分か: style・variant・weight・width のキーワード、weight の数 (1〜1000)、`oblique` の後の角度。 */
 function isFontPrefix(node, previous) {
@@ -607,66 +736,40 @@ function isFontPrefix(node, previous) {
   return node?.type === "Dimension" && ANGLE_UNITS.has(unitOf(node)) && isKeyword(previous, "oblique");
 }
 
-/** 大きさにしかなれない部分か: 長さ・割合・font-size のキーワード・var() 以外の関数。 */
+/** 大きさにしかなれない部分か: 長さ (単位の無い 0 も)・割合・font-size のキーワード・var() 以外の関数。 */
 function isFontSizeCandidate(node) {
   if (node?.type === "Dimension") return !ANGLE_UNITS.has(unitOf(node));
+  if (node?.type === "Number") return numberOf(node) === 0;
   if (node?.type === "Identifier") return FONT_SIZE_KEYWORDS.has(nameOf(node));
   return node?.type === "Percentage" || (node?.type === "Function" && !isVarFunction(node));
 }
 
 /**
- * start から先に、大きさになる部分が (前置きと var() だけをはさんで) 続くか。続くなら、その前の var() は大きさより前の部分。
- * 後ろに `/` が付いた var() は大きさの位置にある。
+ * font の一括指定 (か、大きさの位置にある var() の代替値) の部分の並びから、大きさの位置にある部分を返す。
+ * 前置きと var() を飛ばした次が大きさの候補ならそれ、`/` ならその前。書体名か終わりに来たら、大きさは前の var() の中にあり、
+ * var() が1つだけならその var()。var() が2つ以上で決められないときと、大きさが無いとき (`caption` など) は undefined。
  */
-function sizeFollows(parts, start) {
-  for (let index = start; index < parts.length; index += 1) {
-    const part = parts[index];
-    if (isFontSizeCandidate(part)) return true;
-    if (isVarFunction(part)) {
-      if (operatorOf(parts[index + 1]) === "/") return true;
-    } else if (!isFontPrefix(part, parts[index - 1])) {
-      return false;
-    }
-  }
-  return false;
-}
-
-function fontPrefixAllowed(value) {
-  return partsOf(value).every((part, index, parts) => isFontPrefix(part, parts[index - 1]) || isTokenVar(part, fontPrefixAllowed));
-}
-
-function fontFamilyAllowed(value) {
-  return partsOf(value).every(
-    (part) => part.type === "Identifier" || part.type === "String" || operatorOf(part) === "," || isTokenVar(part, fontFamilyAllowed),
-  );
-}
-
-/** font の一括指定が許す形か。大きさの位置だけを font-size の一覧で見て、ほかの位置は並びが仕様どおりかだけを見る。 */
-function fontShorthandAllowed(value, options) {
-  const parts = partsOf(value);
-  if (isWideKeyword(value) || (parts.length === 1 && isKeyword(parts[0], ...FONT_SYSTEM_KEYWORDS))) return true;
-  // var() 1つだけなら一括指定まるごとの代わり。代替値も一括指定として読む。
-  if (parts.length === 1 && isVarFunction(parts[0])) return isTokenVar(parts[0], (fallback) => fontShorthandAllowed(fallback, options));
+function fontSizePosition(parts) {
+  const vars = [];
   let index = 0;
   for (; index < parts.length; index += 1) {
-    const part = parts[index];
-    if (isFontPrefix(part, parts[index - 1])) continue;
-    // 後ろに大きさが続く var() は前置きの位置。代替値も前置きとして読む。
-    if (isVarFunction(part) && sizeFollows(parts, index + 1)) {
-      if (!isTokenVar(part, fontPrefixAllowed)) return false;
-      continue;
-    }
-    break;
+    if (isVarFunction(parts[index])) vars.push(parts[index]);
+    else if (!isFontPrefix(parts[index], parts[index - 1])) break;
   }
-  const size = parts[index];
-  if (size === undefined || !matchesForm("font-size-scale", size, options, fontSizeAllowed)) return false;
-  index += 1;
-  if (operatorOf(parts[index]) === "/") {
-    // line-height は文字の大きさではないので見ない (var() の代替値も)。
-    if (parts[index + 1] === undefined) return false;
-    index += 2;
-  }
-  return fontFamilyAllowed({ children: parts.slice(index) });
+  const next = parts[index];
+  if (isFontSizeCandidate(next)) return next;
+  if (operatorOf(next) === "/") return parts[index - 1];
+  return vars.length === 1 ? vars[0] : undefined;
+}
+
+/** font の一括指定が許す形か。大きさの位置が決まるときだけ、その値を font-size の一覧で見る。 */
+function fontShorthandAllowed(value, options) {
+  if (isWideKeyword(value)) return true;
+  const size = fontSizePosition(partsOf(value));
+  if (size === undefined) return true;
+  // 大きさの位置の var() は、代替値も一括指定の一部 ([前置き] 大きさ [/ 行の高さ] [書体名]) として読む。
+  if (isVarFunction(size)) return isTokenVar(size, (fallback) => fontShorthandAllowed(fallback, options));
+  return matchesForm("font-size-scale", size, options, fontSizeAllowed);
 }
 
 // ---------------------------------------------------------------------------
