@@ -606,11 +606,18 @@ describe("shared proposal approval", () => {
 
   // The AI rewrote a paragraph with a copy of a formula the material already has, id and all. The
   // server refused the approval (DUPLICATE_ID): the tool kept the AI's id for the copy (MISS R29).
-  it("approves an AI rewrite that copies an existing formula together with its id", async () => {
-    fixture.editByAnotherParticipant((document) => updateBlockInDocument(document, "p_2", (block) => ({
-      ...block,
-      children: [{ type: "text", text: "式 " }, { type: "mathInline", id: "m_shared", tex: "x^2", display: "inline" }],
-    } as never)));
+  // The app's own check of the proposal reads the body only, so a formula copied from a figure (or the
+  // header or footer) passed it, and the shared server refused the approval as DUPLICATE_ID (MISS R29).
+  it("approves an AI rewrite that copies a figure's formula together with its id", async () => {
+    fixture.editByAnotherParticipant((document) => ({
+      ...document,
+      pageLayout: { ...document.pageLayout, overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [{
+        id: "text_shape", type: "text", x: 0, y: 0, rotation: 0, anchor: { type: "page" },
+        props: { w: 80, h: 20, color: "#111111", size: "m", blocks: [{
+          type: "paragraph", id: "shape_p", children: [{ type: "text", text: "式 " }, { type: "mathInline", id: "m_shared", tex: "x^2", display: "inline" }],
+        }] },
+      }] } } } as never,
+    }));
     const session = createSigmaDocAgentSession({ document: fixture.server(), selectedId: "p_3" });
     const written = executeSigmaDocAgentDraftTool(session, "draft_update_rich_content", {
       targetId: "p_3",
