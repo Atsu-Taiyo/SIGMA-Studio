@@ -2825,7 +2825,7 @@ function draftAttachImageAsset(
       ? { placement: { anchorBlockId: target.targetId, position: "below" as const } }
       : {}),
   });
-  const rawShape: OverlayImageShape = {
+  const shape: OverlayImageShape = {
     id: generatedShapeId === undefined ? idAllocator.mint("ai_image") : idAllocator.allocate(generatedShapeId, "ai_image"),
     type: "image",
     x: placed.x,
@@ -2838,7 +2838,6 @@ function draftAttachImageAsset(
       h: height,
     },
   };
-  const shape = rawShape;
   validateOverlayShapeWithAssets(shape, { [assetId]: asset });
 
   return commitOperations(session, [...target.preOperations, {
