@@ -1,5 +1,6 @@
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
-import { followIdReferences, isOverlayShape, overlayTextBlocksToInlineNodes } from "@/features/document";
+import { isOverlayShape, overlayTextBlocksToInlineNodes } from "@/features/document";
+import { followIdReferences } from "@/features/document/model/id-references";
 import { createGraph3DSpecPreset, DEFAULT_TEXT_SHAPE_WIDTH, getGraph3DPreviewSourceHash } from "@/features/drawing";
 import { describe, expect, it } from "vitest";
 

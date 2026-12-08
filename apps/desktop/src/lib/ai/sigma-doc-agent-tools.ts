@@ -150,7 +150,9 @@ import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createTranslator, type Translate } from "@/lib/i18n";
 import { formatGraphIssue, getGraphIssues, getGraphPlotBox } from "@/lib/graph2d";
 import { formatValidationError } from "@/lib/validation-text";
-import { followIdReferences, isSigmaValidationError, normalizeBoxedRoundness } from "@/features/document";
+import { isSigmaValidationError, normalizeBoxedRoundness } from "@/features/document";
+// By its own path: the sharing server copies the feature's index (Internal `public-sources.json`), not this file.
+import { followIdReferences } from "@/features/document/model/id-references";
 import { ptToPx } from "@/lib/font-size-units";
 import { createId } from "@/lib/id";
 import { parseMarkdownToTextFlowBlocks } from "@/lib/markdown-to-text-flow";
