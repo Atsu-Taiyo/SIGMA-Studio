@@ -6,7 +6,9 @@ import {
   expandMarginsForRunningRegions,
   fitRunningRegionToEditedContent,
   getRunningRegionBoundsMm,
+  mergeOverlaySnapshot,
   MM_TO_PX,
+  normalizeOverlaySnapshot,
   resizeHorizontalMarginsLayout,
   resizeRunningRegionLayout,
   setRunningRegionPageContentEnabled,
@@ -249,16 +251,21 @@ export function usePageCanvasRunningRegions({ documentId, onRunningRegionEditing
     if (!region) {
       return;
     }
+    // As for the body's figures: only what this header/footer layer changed is written (MISS.md R33).
+    const { base, ...layoutOptions } = options ?? {};
+    const written = base && nextOverlay.overlaySnapshot
+      ? mergeOverlaySnapshot(base, nextOverlay.overlaySnapshot, region.overlay?.overlaySnapshot && normalizeOverlaySnapshot(region.overlay.overlaySnapshot))
+      : nextOverlay.overlaySnapshot;
 
     onPageLayoutChange(
       {
         ...enabledLayout,
         [kind]: {
           ...region,
-          overlay: nextOverlay,
+          overlay: written === nextOverlay.overlaySnapshot ? nextOverlay : { ...nextOverlay, overlaySnapshot: written },
         },
       },
-      options,
+      layoutOptions,
     );
     setPageLayoutDraft(null);
     pageLayoutDraftRef.current = null;

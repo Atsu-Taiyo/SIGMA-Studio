@@ -2,6 +2,7 @@ import type { SigmaDocument } from "@/features/document";
 import type { DocumentLoadResult, StorageResult, WorkspaceState } from "@/lib/runtime/types";
 
 import { isUntouchedNewDocument } from "./new-document-draft";
+import { statusAfterTabRecord } from "./tab-record-status";
 
 export interface DocumentTabOpenOptions {
   nextOpenFileIds?: string[];
@@ -20,7 +21,8 @@ type TabMessageKey =
   | "status.deleteFailed"
   | "status.tabClosed"
   | "status.lastTabStays"
-  | "status.deleted";
+  | "status.deleted"
+  | "status.tabsNotRecordedAccountChanged";
 
 interface DocumentTabPorts {
   deleteDocument(fileId: string, options?: { expectedRevision: number }): Promise<StorageResult>;
@@ -126,8 +128,8 @@ export async function closeWorkspaceDocumentTab(
   forgetTabView(fileId);
   if (fileId !== activeFileId) {
     setOpenFileIds(nextOpenFileIds);
-    await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId });
-    setStatusMessage(tEditor("status.tabClosed"));
+    const recorded = await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId });
+    setStatusMessage(statusAfterTabRecord(recorded, tEditor("status.tabClosed"), tEditor));
     return;
   }
 
@@ -187,6 +189,6 @@ export async function deleteWorkspaceDocument(
   const remaining = openFileIds.filter((id) => id !== fileId);
   const nextOpenFileIds = remaining.length > 0 ? remaining : [activeFileId];
   setOpenFileIds(nextOpenFileIds);
-  await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId });
-  setStatusMessage(tEditor("status.deleted"));
+  const recorded = await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId });
+  setStatusMessage(statusAfterTabRecord(recorded, tEditor("status.deleted"), tEditor));
 }
