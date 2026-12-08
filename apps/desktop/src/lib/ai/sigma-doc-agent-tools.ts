@@ -150,7 +150,7 @@ import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createTranslator, type Translate } from "@/lib/i18n";
 import { formatGraphIssue, getGraphIssues, getGraphPlotBox } from "@/lib/graph2d";
 import { formatValidationError } from "@/lib/validation-text";
-import { isSigmaValidationError, normalizeBoxedRoundness } from "@/features/document";
+import { followIdReferences, isSigmaValidationError, normalizeBoxedRoundness } from "@/features/document";
 import { ptToPx } from "@/lib/font-size-units";
 import { createId } from "@/lib/id";
 import { parseMarkdownToTextFlowBlocks } from "@/lib/markdown-to-text-flow";
@@ -3581,21 +3581,28 @@ function assertNewBlockIds(session: SigmaDocAgentSession, ids: string[], targetI
  * 1. Every id the document holds stays with the item that holds it, and is reserved before anything
  *    is named. That includes what the call leaves as it was in the block it changes: the text around
  *    a replaced range and the problem areas the call does not name.
- * 2. In a rewrite, each item of `replaced` (only what the write takes out) gives its id back to one
- *    item of the written value at most, chosen in this order:
- *    a. Only an item of the same type that names the id is a candidate.
- *    b. Of those, the ones whose content is unchanged (a formula's TeX, the text a block holds).
- *    c. Of those, the one that stands at the original's place, then the first in reading order. A place
- *       is told by the text around it (formulas read as `$TeX$`): the candidate with the most of the
- *       text that stood just before and just after the original still next to it. Offsets are not
- *       used, since a copy written ahead of the original moves it and can take its old offset.
- *    A formula that keeps no id this way takes back the id of a formula with the same TeX that no
- *    item kept, by the same b and c (a replacement given as text has no ids).
+ * 2. In a rewrite, the ids of `replaced` (only what the write takes out) go back to items of the
+ *    written value in one matching, one item for one id. Every pair of an original and a written item
+ *    of the same type is a candidate when the written item names the original's id or holds the same
+ *    content (a formula's TeX, the text a block holds), so a formula given as text, which has no id,
+ *    is one too. Pairs are scored, and the best pair left is decided first:
+ *    a. same content before changed content;
+ *    b. then the one standing at the original's place: the most of the text that stood just before
+ *       and just after the original still next to it (formulas read as `$TeX$`). The other items that
+ *       could take the same id are left out of the written text, and the other originals the item
+ *       could be are left out of the old one, so a copy right next to the original is not credited
+ *       with the original's neighbours, and two identical items side by side tie. Offsets are not
+ *       used, since a copy written ahead of the original moves it and can take its old offset;
+ *    c. then the first in reading order.
  * 3. Everything else gets a new id. An id the AI wrote for it is never used, so a copy, or an item
  *    of another type, never takes the id of what it copied, and an item the write keeps never loses
  *    its own (step 1). No write is refused for the ids it names.
  *
- * Comments and anything else that points at an id follow the item that keeps it.
+ * What points at an id (`ID_REFERENCE_FIELDS`) follows the same matching. An original's id stays with
+ * the item that kept it, under the same id, so comments and figures that point at it need no change;
+ * an original nobody kept leaves them pointing at nothing, never at a copy. Inside the written value
+ * (a layout section's `columnStartIds`), an original's id is left as it is, and any other id the AI
+ * wrote follows the first item written with it to that item's new id (`followIdReferences`).
  *
  * Callers pass only the parts a write changes; the parts it keeps never pass through here.
  */
@@ -3711,14 +3718,26 @@ function placeIdentifiedItems(value: unknown): { items: PlacedItem[]; text: stri
 }
 
 /** How many characters `a` and `b` share at their start, or at their end with `fromEnd`. */
-function sharedRunLength(a: string, b: string, fromEnd = false): number {
+function sharedRunLength(a: string, b: string, fromEnd: boolean): number {
   const limit = Math.min(a.length, b.length);
   let shared = 0;
   while (shared < limit && (fromEnd ? a[a.length - 1 - shared] === b[b.length - 1 - shared] : a[shared] === b[shared])) shared += 1;
   return shared;
 }
 
-/** Steps 2 and 3 of `IdAssignment` for one written value; a column layout's `columnStartIds` follow its children. */
+/** The text before `at` (after it with `forward`), leaving out the spans that lie wholly on that side. */
+function textBeside(text: string, at: number, leftOut: readonly PlacedItem[], forward: boolean): string {
+  const spans = leftOut.filter(({ start, end }) => (forward ? start >= at : end <= at)).sort((a, b) => a.start - b.start);
+  let cursor = forward ? at : 0;
+  let kept = "";
+  for (const { start, end } of spans) {
+    if (start > cursor) kept += text.slice(cursor, start);
+    cursor = Math.max(cursor, end);
+  }
+  return kept + text.slice(cursor, forward ? text.length : Math.max(cursor, at));
+}
+
+/** Steps 2 and 3 of `IdAssignment` for one written value, and the ids it points at. */
 function nameWrittenItems<T>(written: T, replaced: unknown, mint: (prefix: string) => string): T {
   const before = placeIdentifiedItems(replaced);
   const after = placeIdentifiedItems(written);
@@ -3727,35 +3746,46 @@ function nameWrittenItems<T>(written: T, replaced: unknown, mint: (prefix: strin
     if (!originals.has(placed.item.id)) originals.set(placed.item.id, placed);
   }
 
-  const names = new Map<IdentifiedValue, string>();
-  /** Steps 2b and 2c: the candidate that keeps `original`'s id, if any. */
-  const giveBack = (original: PlacedItem, candidates: PlacedItem[]): void => {
-    const unchanged = candidates.filter(({ content }) => content === original.content);
-    const textBefore = before.text.slice(0, original.start);
-    const textAfter = before.text.slice(original.end);
-    const surroundings = (candidate: PlacedItem) => (
-      sharedRunLength(after.text.slice(0, candidate.start), textBefore, true)
-      + sharedRunLength(after.text.slice(candidate.end), textAfter)
-    );
-    let keeper: { placed: PlacedItem; surroundings: number } | undefined;
-    for (const placed of unchanged.length > 0 ? unchanged : candidates) {
-      const score = surroundings(placed);
-      if (keeper === undefined || score > keeper.surroundings) keeper = { placed, surroundings: score };
+  // Step 2: every candidate pair, scored, then decided best first.
+  const candidates = new Map<PlacedItem, PlacedItem[]>();
+  const couldBe = new Map<PlacedItem, PlacedItem[]>();
+  for (const original of originals.values()) {
+    for (const placed of after.items) {
+      if (placed.item.type !== original.item.type) continue;
+      if (placed.content !== original.content && placed.item.id !== original.item.id) continue;
+      candidates.set(original, [...(candidates.get(original) ?? []), placed]);
+      couldBe.set(placed, [...(couldBe.get(placed) ?? []), original]);
     }
-    if (keeper) names.set(keeper.placed.item, original.item.id);
-  };
-  for (const original of originals.values()) {
-    giveBack(original, after.items.filter(({ item }) => item.id === original.item.id && item.type === original.item.type));
   }
-  const kept = new Set(names.values());
-  for (const original of originals.values()) {
-    if (original.item.type !== "mathInline" || kept.has(original.item.id)) continue;
-    giveBack(original, after.items.filter(({ item, content }) => (
-      item.type === "mathInline" && !names.has(item) && content === original.content
-    )));
+  const order = new Map(after.items.map((placed, index) => [placed, index]));
+  const pairs: { original: PlacedItem; placed: PlacedItem; sameContent: boolean; surroundings: number }[] = [];
+  for (const [original, written] of candidates) {
+    for (const placed of written) {
+      const copies = written.filter((other) => other !== placed);
+      const others = couldBe.get(placed)!.filter((other) => other !== original);
+      const surroundings = sharedRunLength(textBeside(after.text, placed.start, copies, false), textBeside(before.text, original.start, others, false), true)
+        + sharedRunLength(textBeside(after.text, placed.end, copies, true), textBeside(before.text, original.end, others, true), false);
+      pairs.push({ original, placed, sameContent: placed.content === original.content, surroundings });
+    }
   }
+  pairs.sort((a, b) => (
+    Number(b.sameContent) - Number(a.sameContent)
+    || b.surroundings - a.surroundings
+    || order.get(a.placed)! - order.get(b.placed)!
+    || a.original.start - b.original.start
+  ));
+  const names = new Map<IdentifiedValue, string>();
+  const kept = new Set<string>();
+  for (const { original, placed } of pairs) {
+    if (kept.has(original.item.id) || names.has(placed.item)) continue;
+    kept.add(original.item.id);
+    names.set(placed.item, original.item.id);
+  }
+  // Step 3.
+  const newIds = new Map<string, string>();
   for (const { item } of after.items) {
     if (!names.has(item)) names.set(item, mint(NEW_ID_PREFIXES[String(item.type)] ?? "ai_node"));
+    if (!originals.has(item.id) && !newIds.has(item.id)) newIds.set(item.id, names.get(item)!);
   }
 
   const rename = (node: unknown): unknown => {
@@ -3764,20 +3794,9 @@ function nameWrittenItems<T>(written: T, replaced: unknown, mint: (prefix: strin
     const next: Record<string, unknown> = Object.fromEntries(Object.entries(node).map(([key, child]) => [key, rename(child)]));
     const id = names.get(node as IdentifiedValue);
     if (id !== undefined) next.id = id;
-    if (isRecord(node.layout) && Array.isArray(node.layout.columnStartIds) && Array.isArray(node.children)) {
-      const children = new Map(node.children.flatMap((child) => (
-        isRecord(child) && typeof child.id === "string" && names.has(child as IdentifiedValue)
-          ? [[child.id, names.get(child as IdentifiedValue)!] as const]
-          : []
-      )));
-      next.layout = {
-        ...(next.layout as Record<string, unknown>),
-        columnStartIds: node.layout.columnStartIds.map((id) => (typeof id === "string" ? children.get(id) ?? id : id)),
-      };
-    }
     return next;
   };
-  return rename(written) as T;
+  return followIdReferences(rename(written), (id) => (originals.has(id) ? id : newIds.get(id) ?? id)) as T;
 }
 
 /**
