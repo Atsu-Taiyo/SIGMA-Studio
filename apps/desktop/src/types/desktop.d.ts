@@ -300,6 +300,16 @@ export type DesktopExternalDocument = { id: number; filePath: string } & (
   | { error: string; data?: never }
 );
 
+export interface DesktopPageExportPayload {
+  texPreamble?: string;
+  suggestedName?: string;
+  surfaceId: string;
+  revision: number;
+  pageCount: number;
+  pageWidthMm: number;
+  pageHeightMm: number;
+}
+
 export interface DesktopFileAPI {
   getPendingOpenDocument?(): Promise<DesktopExternalDocument | null>;
   acknowledgeOpenDocument?(id: number): Promise<void>;
@@ -310,14 +320,8 @@ export interface DesktopFileAPI {
   /** PDF を読み、ページごとの文字と図を返す (`PdfImportResult`)。描画側で形を検査してから使う。 */
   importPdf?(bytes: Uint8Array, onProgress?: (progress: { page: number; pageCount: number }) => void): Promise<unknown>;
   saveSigmaDoc(payload: { suggestedName?: string; data: string }): Promise<{ filePath: string } | null>;
-  exportPdf?(payload: {
-    suggestedName?: string;
-    surfaceId: string;
-    revision: number;
-    pageCount: number;
-    pageWidthMm: number;
-    pageHeightMm: number;
-  }): Promise<{ filePath: string; pageCount: number } | null>;
+  exportTex?: DesktopFileAPI["exportPdf"];
+  exportPdf?(payload: DesktopPageExportPayload): Promise<{ filePath: string; pageCount: number } | null>;
   /**
    * ダウンロードフォルダへそのまま書き出す。拡張子は main 側の許可リストで縛られている。
    * 名前が衝突したら `-2` を足すので、既存ファイルを上書きすることはない。
