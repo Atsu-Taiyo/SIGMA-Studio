@@ -8,8 +8,9 @@ export default defineConfig({
     // concurrency so a high CPU count does not turn the 5s timeout into noise.
     maxWorkers: 4,
     // Playwright の spec は vitest から見えてはいけない (test.describe が別実装で落ちる)。
-    // tests/electron/** は Electron 実機スモーク (playwright.electron.config.ts)。
-    exclude: [...configDefaults.exclude, "tests/e2e/**", "tests/electron/**"],
+    // tests/electron/** は Electron 実機スモーク (playwright.electron.config.ts)、
+    // tests/cli/** は CLI の PDF 書き出し (playwright.cli.config.ts)。
+    exclude: [...configDefaults.exclude, "tests/e2e/**", "tests/electron/**", "tests/cli/**"],
     globals: true,
     setupFiles: [fileURLToPath(new URL("./vitest.setup.ts", import.meta.url))],
   },

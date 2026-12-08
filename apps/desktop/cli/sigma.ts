@@ -15,7 +15,7 @@ import { createSigmaDocMcpServer } from "../mcp/sigma-doc-mcp-server-core";
 import desktopPackage from "../package.json";
 import { AgentClient, loadAgentToken, readAgentTokenFromStdin, saveAgentToken, type AgentSecretRedactor } from "./agent-client";
 import { SharedLibrary } from "./shared-library";
-import { sharedTools } from "./shared-tools";
+import { sharedPdfExport, sharedTools } from "./shared-tools";
 import { exportSkill, readSkill } from "./skill";
 
 const commands = [
@@ -26,6 +26,7 @@ const commands = [
   "read <fileId> [--full]",
   "tools [name]",
   "call <tool> [--input <json> | --input-file <path>] [--dry-run] [--yes]",
+  "pdf <fileId> <output.pdf>",
   "skill print",
   "skill export <directory>",
   "mcp [--yes]",
@@ -100,7 +101,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     return usage("skill print | export <directory>");
   }
 
-  if (!["login", "status", "list", "search", "read", "tools", "call", "mcp"].includes(command)) return usage("--help");
+  if (!["login", "status", "list", "search", "read", "tools", "call", "pdf", "mcp"].includes(command)) return usage("--help");
   const login = command === "login";
   if (login && positionals.length !== 1) return usage("login < token-from-stdin");
   const token = await (login ? readAgentTokenFromStdin() : loadAgentToken());
@@ -139,6 +140,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     instructions: "Sigma Studio の共同編集サーバーにある共有教材を扱います。書き込みツールは変更を共同編集サーバーに反映します。",
     confirmDestructiveTools,
     warmProposalIndex: command === "mcp",
+    exportPdf: sharedPdfExport(library, locale),
   });
   if (command === "mcp" && positionals.length === 1) {
     await server.connect(new StdioServerTransport());
@@ -158,6 +160,10 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     if (command === "list" && positionals.length === 1) return await call(client, "list_local_documents", values.workspace ? { workspaceId: values.workspace } : {});
     if (command === "search" && argument && positionals.length === 2) return await call(client, "search_library", { query: argument });
     if (command === "read" && argument && positionals.length === 2) return await call(client, "read_local_document", { fileId: argument, detail: values.full ? "full" : "summary" });
+    if (command === "pdf") {
+      if (!argument || !detail || positionals.length !== 3) return usage("pdf <fileId> <output.pdf>");
+      return await call(client, "export_pdf", { fileId: argument, outputPath: detail });
+    }
     if (command === "call" && argument && positionals.length === 2) {
       if (values.input !== undefined && values["input-file"] !== undefined) {
         return usage("call <tool> [--input <json> | --input-file <path>]");

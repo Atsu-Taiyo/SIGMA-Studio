@@ -16,7 +16,7 @@ jobs:
   required-ci:
     name: Required CI
     if: ${{ always() }}
-    needs: [desktop, dependency-security, electron-smoke, electron-smoke-required, public-packages, file-lock, pdf-parity, windows-pocket-tex, user-journeys, sigma-ai-package, tex-export-lualatex]
+    needs: [desktop, dependency-security, electron-smoke, electron-smoke-required, public-packages, file-lock, pdf-parity, cli-pdf, windows-pocket-tex, user-journeys, sigma-ai-package, tex-export-lualatex]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -26,7 +26,7 @@ jobs:
         run: |
           node <<'NODE'
           const results = JSON.parse(process.env.REQUIRED_CI_RESULTS ?? "{}");
-          const required = ["desktop", "dependency-security", "electron-smoke", "electron-smoke-required", "public-packages", "file-lock", "pdf-parity", "windows-pocket-tex", "user-journeys", "sigma-ai-package", "tex-export-lualatex"];
+          const required = ["desktop", "dependency-security", "electron-smoke", "electron-smoke-required", "public-packages", "file-lock", "pdf-parity", "cli-pdf", "windows-pocket-tex", "user-journeys", "sigma-ai-package", "tex-export-lualatex"];
           const incomplete = required.filter((name) => results[name]?.result !== "success");
           if (incomplete.length > 0) {
             for (const name of incomplete) {
@@ -148,12 +148,79 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build the actual desktop renderer, main and preload
         run: pnpm --filter @sigma-studio/desktop run electron:prepare
-      - name: Compare B4 display scales, print assets and problem number frames in editor, preview and saved PDF, save a PDF after the save dialog returns the focus, and check saved PDFs of sample materials against their baseline pages and live editor screen
-        run: pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/pdf-b4-columns.spec.ts tests/electron/print-asset-ready.spec.ts tests/electron/problem-number-page-break.spec.ts tests/electron/pdf-export-save-dialog-focus.spec.ts tests/electron/pdf-output-regression.spec.ts tests/electron/pdf-editor-parity.spec.ts
+      - name: Compare B4 display scales, print assets and problem number frames in editor, preview and saved PDF, save a PDF after the save dialog returns the focus, and check saved PDFs of sample materials against their baseline pages, live editor screen and the reference the CLI's PDF is held to
+        run: pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/pdf-b4-columns.spec.ts tests/electron/print-asset-ready.spec.ts tests/electron/problem-number-page-break.spec.ts tests/electron/pdf-export-save-dialog-focus.spec.ts tests/electron/pdf-output-regression.spec.ts tests/electron/pdf-editor-parity.spec.ts tests/electron/cli-pdf-reference.spec.ts
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: pdf-parity-${{ matrix.os }}
+          path: apps/desktop/test-results/
+          retention-days: 7
+
+  # A bot's Linux VM has the CLI and a headless Chromium, no Mac and no desktop app. The CLI prints with
+  # the app's own renderer, so its pages are held to the app's editor screen with #594's comparison.
+  cli-pdf:
+    name: Sigma CLI PDF (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+          cache: pnpm
+      - run: node scripts/check-desktop-runtime-lock.mjs
+      - run: pnpm install --frozen-lockfile
+      - name: Build the desktop renderer the CLI prints with
+        run: pnpm --filter @sigma-studio/desktop exec next build
+        env:
+          NEXT_PUBLIC_TARGET: desktop
+      - name: Build sigma.cjs with the renderer inside
+        run: pnpm --filter @sigma-studio/desktop run sigma:build --require-pdf
+      - name: Install Chromium's headless shell, as the CLI asks a VM to
+        run: pnpm --filter @sigma-studio/desktop exec playwright install --with-deps --only-shell chromium
+      - name: Print sample materials with the CLI, compare their pages with the app's, and time 10 and 40 pages
+        run: pnpm --filter @sigma-studio/desktop run test:e2e:cli
+      - name: Show how far the CLI's pages are from the app's, and timings
+        if: always()
+        run: |
+          node <<'NODE' >> "$GITHUB_STEP_SUMMARY"
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const found = [];
+          const walk = (directory) => {
+            for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+              const file = path.join(directory, entry.name);
+              if (entry.isDirectory()) walk(file);
+              else if (["parity.json", "timing.json"].includes(entry.name)) found.push(JSON.parse(fs.readFileSync(file, "utf8")));
+            }
+          };
+          if (fs.existsSync("apps/desktop/test-results")) walk("apps/desktop/test-results");
+          console.log(`### Sigma CLI PDF on ${process.env.RUNNER_OS} ${process.env.RUNNER_ARCH}\n`);
+          console.log("| material | page | non-AA pixels | worst region (kind: ratio) | max / p95 dx px | max / p95 dy px | failures |\n| --- | --- | --- | --- | --- | --- | --- |");
+          for (const result of found.filter((item) => item.material || item.defect)) {
+            for (const page of result.pages) {
+              const regions = Object.entries(page.maxRegionNonAaDiffRatioByKind ?? {}).map(([kind, ratio]) => `${kind}: ${ratio}`).join(", ");
+              const text = page.text ?? {};
+              console.log(`| ${result.material ?? `probe, ${result.defect} broken`} | ${page.page} | ${page.nonAaDiffRatio} | ${regions} | ${text.maxDxPx} / ${text.p95DxPx} | ${text.maxDyPx} / ${text.p95DyPx} | ${page.failures.length} |`);
+            }
+          }
+          console.log("\n| pages | seconds |\n| --- | --- |");
+          for (const timing of found.filter((item) => item.pages && !item.material && !item.defect).sort((a, b) => a.pages - b.pages)) console.log(`| ${timing.pages} | ${timing.seconds} |`);
+          NODE
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cli-pdf-${{ matrix.os }}
           path: apps/desktop/test-results/
           retention-days: 7
 

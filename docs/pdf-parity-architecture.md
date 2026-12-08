@@ -130,6 +130,49 @@ PagedRenderSurfaceの資産待ちは、15秒を超えても購読を続け、フ
 同じOutputSessionと保存IPCへ渡す (`editor-shell/shape-selection-pdf-export.tsx`)。図形専用の
 レンダラやSVG文字列シリアライザは使わない。教材は変更も保存もしない。
 
+## Sigma CLI からのPDF
+
+`sigma pdf <fileId> <output.pdf>` (`cli/pdf-export.ts`) も同じ経路を通る。CLI はデスクトップ版の
+静的ビルドの `/print` ルート (`out/print.html` と `_next/static`) を `sigma.cjs` に同梱し、VM に入っている
+ヘッドレス Chromium で開く。`/print` は教師用プロファイルの教材を `PagedRenderSurface` に描き、CLI は
+`data-paged-surface-state="ready"` と revision が変わらなくなるのを待ってから、アプリと同じ
+`renderPdfOutputSession` を呼ぶ。
+
+`renderPdfOutputSession` (`electron/pdf-output-session.ts`) は Electron に依存しない。元のページ
+(式の評価) を `PdfOutputTarget` として、隠しの印刷ページ (`openPrintPage` で開き、`load` で `pdf-blank.html`
+を読み込み、評価・`printToPdf`・閉じる) を `PdfPrintPage` として受け取る。アプリは
+`electron/pdf-output-window.ts` の BrowserWindow 実装を、CLI は Chrome DevTools Protocol の実装を渡す。
+ページの収集・ワーカー数・チャンク分け・`printToPDF` の設定 (`pdfPrintOptions`)・チャンクと単ページの検証・
+結合はこの関数の中にだけ置き、CLI 用の描画やページ割りを別に作らないこと。CLI は `pdf-blank.html` も同梱して
+同じ出所から返す。
+
+CLI の Chromium は名前解決を止めて起動し、同梱した表示部品と教材以外への要求を断る。フォントは同梱分だけを
+使う。共有画像の扱いはアプリと同じ `electron/collaboration/shared-assets.ts` を通り、CLI だけの規則を作らない。
+
+- 教材の中の参照の形は `STORAGE_SOURCE` (`sigma-doc-storage://<id>`)、教材から ID を集めるのは `storageAssetIds`。
+  ID は、共有したときの画像なら中身の SHA-256 (`contentAssetId`)、共有を始めたあとにアプリで足した画像なら
+  ランダムな UUID になる。どちらも印刷する。
+- 中身で名付けた ID はハッシュを照合し、合わなければ断る (`isSharedAssetContent`、`INVALID_ASSET_RESPONSE`)。
+  UUID は照合する値が無いので、アプリと同じくサーバーの応答を使う。
+- 種類は `sharedImageSource` でサーバーの `Content-Type` から決める。中身から推測しないこと (種類が無い・対応外の
+  画像はアプリと同じく `PDF_IMAGE_UNAVAILABLE` で止まる)。
+
+CLI の PDF の比較は、下の「パリティテスト」の `pdf-editor-parity.spec.ts` と同じもの (`tests/electron/pdf-parity-metrics.ts`) をそのまま
+使う。CLI 専用の比較や閾値は作らない。
+
+- 基準は、アプリのエディター画面 (`captureEditorPages`) を macOS で撮った `tests/cli/pdf-reference/<教材>/`
+  (画像と、文字ごとの位置・領域の JSON)。教材は `tests/cli/pdf-parity-reference.ts` が持つ。撮り直すときは
+  Mac で `SIGMA_UPDATE_CLI_PDF_REFERENCE=1` を付けて `tests/electron/cli-pdf-reference.spec.ts` を流す。
+- 同じ spec がアプリの PDF をこの基準に照らす (CI の `pdf-parity`)。`tests/cli/sigma-pdf.spec.ts` は CLI の PDF を
+  同じ基準・同じ上限 (`PAGE_PARITY_THRESHOLDS`、`<ol>` を含む教材は `ORDERED_LIST_PARITY_THRESHOLDS`) に照らす
+  (CI の `cli-pdf`、Linux x64 と arm64)。基準を共有しているので、片方だけが画面からずれれば落ちる。
+- 見本の教材 (`probe`) から小数点・文末の高さ・分数の横線を壊した PDF を CLI で作り、比較で落ちることを
+  確かめる。小数点を同じ幅の空白に替えると画素はほとんど変わらないので、文字の数 (ページごとの文字の多重集合)
+  で落とす。
+- Linux の Chromium は画面倍率 1 で字送りを整数ピクセルに丸めるが、Linux の上限は分けていない。見本の教材での
+  ずれは文字の位置で最大 0.69px (p95 0.08px)、上下は macOS と同じで、変わる画素はアンチエイリアスの縁に
+  とどまり、#594 の上限 (dx・dy は最大 2px・p95 1.5px) に収まる。CI の要約に教材・ページごとの数値が出る。
+
 ## PrintPreview の位置づけ
 
 `components/print/PrintPreview.tsx` の静的レンダラは、**PDFの経路から外れました**。残る用途は次の2つだけです (ワークスペースのカードサムネイルは、教材一覧をリスト表示だけにしたときに廃止しました)。

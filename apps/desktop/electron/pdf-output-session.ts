@@ -1,4 +1,3 @@
-import { BrowserWindow, type WebContents } from "electron";
 import os from "node:os";
 import { PDFDocument } from "pdf-lib";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
@@ -21,6 +20,47 @@ export interface PdfOutputSessionExpectation {
   pageCount: number;
   pageWidthMm: number;
   pageHeightMm: number;
+}
+
+/**
+ * Where the settled preview surface lives and where its pages are printed.
+ *
+ * The desktop app passes its editor window (`pdf-output-window.ts`); the Sigma CLI passes a page of
+ * headless Chromium that shows the same print route (`cli/pdf-export.ts`). Everything that decides
+ * what a PDF page contains stays in this file, so the two cannot drift apart.
+ */
+export interface PdfOutputTarget {
+  /** The URL of the page that shows the surface. The print document is resolved next to it. */
+  url(): string;
+  /** Evaluates a script expression in that page and resolves with its (awaited) value. */
+  evaluate<T>(script: string): Promise<T>;
+  /** Opens a hidden blank page of one sheet's size, sharing the surface's session. */
+  openPrintPage(expectation: PdfOutputSessionExpectation): Promise<PdfPrintPage>;
+}
+
+/** A hidden page the pages are printed from (a worker). */
+export interface PdfPrintPage {
+  /**
+   * Loads the print document (`resolveHiddenPdfDocumentUrl`). The session keeps the page before
+   * loading it, so an export that stops meanwhile closes a page that is still loading.
+   */
+  load(url: string): Promise<void>;
+  evaluate<T>(script: string): Promise<T>;
+  printToPdf(options: PdfPrintOptions): Promise<Uint8Array>;
+  isClosed(): boolean;
+  close(): void | Promise<void>;
+}
+
+/** Electron's `printToPDF` options. The CLI maps the same values onto `Page.printToPDF`. */
+export interface PdfPrintOptions {
+  displayHeaderFooter: false;
+  generateDocumentOutline: false;
+  generateTaggedPDF: false;
+  margins: { top: 0; bottom: 0; left: 0; right: 0 };
+  /** Inches. */
+  pageSize: { width: number; height: number };
+  preferCSSPageSize: true;
+  printBackground: true;
 }
 
 interface PreparedPdfPageState extends PdfOutputSessionExpectation {
@@ -52,20 +92,20 @@ export function getPdfWorkerCount(pageCount: number, cpuCount = os.cpus()?.lengt
 }
 
 /**
- * Exports the already-settled preview surface in the invoking renderer.
+ * Exports the already-settled preview surface of `target`.
  *
- * The visible window is read-only: CSS and all settled page windows are captured in a
+ * The surface's page is read-only: CSS and all settled page windows are captured in a
  * single IPC round-trip, private images are resolved once per unique asset, then chunks
- * are printed from hidden blank BrowserWindow(s) sharing the caller's session so
+ * are printed from hidden blank print pages (`target.openPrintPage`) sharing its session so
  * `@media print` never flashes the editor UI. Every chunk is validated for exact page
  * count and MediaBox and falls back fail-closed to single-page printing on mismatch.
  */
 export async function renderPdfOutputSession(
-  webContents: WebContents,
+  target: PdfOutputTarget,
   expectation: PdfOutputSessionExpectation,
   resolveImage?: (source: string) => Promise<string>,
 ): Promise<Buffer> {
-  return renderSession(webContents, expectation, resolveImage);
+  return renderSession(target, expectation, resolveImage);
 }
 
 /**
@@ -73,12 +113,12 @@ export async function renderPdfOutputSession(
  * text and math with their positions and the page printed again without them (artwork.pdf).
  */
 export async function renderTexOutputSession(
-  webContents: WebContents, expectation: PdfOutputSessionExpectation, resolveImage?: (source: string) => Promise<string>,
+  target: PdfOutputTarget, expectation: PdfOutputSessionExpectation, resolveImage?: (source: string) => Promise<string>,
 ) {
   const pages: TexPageRun[][] = [];
   const artwork: PDFDocument[] = [];
-  const reference = await renderSession(webContents, expectation, resolveImage, async (worker, pageIndex) => {
-    pages[pageIndex] = await worker.webContents.executeJavaScript(`(${extractTexPageRuns.toString()})()`);
+  const reference = await renderSession(target, expectation, resolveImage, async (worker, pageIndex) => {
+    pages[pageIndex] = await worker.evaluate<TexPageRun[]>(`(${extractTexPageRuns.toString()})()`);
     artwork[pageIndex] = await loadValidatedChunkOrThrow(await printWindowToPdf(worker, expectation), expectation, 1, pageIndex);
   });
   return { reference, artwork: await mergeValidatedPdfChunks(artwork.map(doc => ({ doc, expectedPages: 1 })), expectation), pages };
@@ -89,30 +129,37 @@ export async function renderTexOutputSession(
  * session with it prints every page on its own instead of in batched chunks.
  */
 async function renderSession(
-  webContents: WebContents,
+  target: PdfOutputTarget,
   expectation: PdfOutputSessionExpectation,
   resolveImage?: (source: string) => Promise<string>,
-  capturePage?: (worker: BrowserWindow, pageIndex: number) => Promise<void>,
+  capturePage?: (worker: PdfPrintPage, pageIndex: number) => Promise<void>,
 ): Promise<Buffer> {
   const profile = new PdfExportProfile();
   let success = false;
-  const workers: BrowserWindow[] = [];
+  const workers: PdfPrintPage[] = [];
+  // A worker that finishes loading after the export has stopped is closed as soon as it arrives.
+  let finished = false;
 
   try {
     const useBatchedChunks = expectation.pageCount > 1 && !capturePage;
     const workerCount = getPdfWorkerCount(expectation.pageCount);
-    const spawnAndLoadWorker = async (): Promise<BrowserWindow> => {
-      const window = createHiddenPdfWindow(webContents, expectation);
-      workers.push(window);
-      await profile.measure("window-load", () => loadHiddenPdfDocument(window, webContents));
-      return window;
+    const printDocumentUrl = resolveHiddenPdfDocumentUrl(target.url());
+    const spawnAndLoadWorker = async (): Promise<PdfPrintPage> => {
+      const page = await target.openPrintPage(expectation);
+      workers.push(page);
+      if (finished) {
+        await closePrintPage(page);
+        throw new Error(te("electron.pdf.previewChanged"));
+      }
+      await profile.measure("window-load", () => page.load(printDocumentUrl));
+      return page;
     };
 
     // Spin up hidden blank worker windows in parallel with capturing CSS & page HTML from renderer.
     // Attach both fulfillment and rejection handlers at creation time so aborting capture/images
     // and closing a loading window in `finally` can never emit an unhandledRejection.
     type WorkerLoadResult =
-      | { ok: true; workers: BrowserWindow[] }
+      | { ok: true; workers: PdfPrintPage[] }
       | { ok: false; error: unknown };
     const workersPromise: Promise<WorkerLoadResult> = Promise.all(
       Array.from({ length: workerCount }, () => spawnAndLoadWorker()),
@@ -121,7 +168,7 @@ async function renderSession(
       (error: unknown) => ({ ok: false as const, error }),
     );
 
-    const captured = await profile.measure("capture-ipc", () => capturePdfBatch(webContents, expectation));
+    const captured = await profile.measure("capture-ipc", () => capturePdfBatch(target, expectation));
     assertPreparedPageState({ ...captured, pageIndex: 0 }, expectation, 0);
     if (captured.timings) profile.record(captured.timings, 0);
 
@@ -218,7 +265,7 @@ async function renderSession(
     const chunkDocs: Array<{ doc: PDFDocument; expectedPages: number }> = [];
     for (const list of renderedChunks) chunkDocs.push(...list);
 
-    const finalState = await readPdfOutputSessionState(webContents, expectation.surfaceId);
+    const finalState = await readPdfOutputSessionState(target, expectation.surfaceId);
     assertPreparedPageState(
       { ...finalState, pageIndex: expectation.pageCount - 1 },
       expectation,
@@ -229,19 +276,18 @@ async function renderSession(
     success = true;
     return merged;
   } finally {
-    for (const worker of workers) {
-      closeHiddenPdfWindow(worker);
-    }
+    finished = true;
+    await Promise.allSettled(workers.map(closePrintPage));
     profile.finish(expectation.pageCount, success);
   }
 }
 
-function isWorkerUsable(window: BrowserWindow): boolean {
-  return !window.isDestroyed() && !window.webContents.isDestroyed();
+function isWorkerUsable(page: PdfPrintPage): boolean {
+  return !page.isClosed();
 }
 
 async function tryPrintValidatedBatchedChunk(
-  worker: BrowserWindow,
+  worker: PdfPrintPage,
   combinedHtml: string,
   expectation: PdfOutputSessionExpectation,
   expectedPageCount: number,
@@ -271,10 +317,14 @@ async function tryPrintValidatedBatchedChunk(
 }
 
 async function printWindowToPdf(
-  window: BrowserWindow,
+  page: PdfPrintPage,
   expectation: PdfOutputSessionExpectation,
-): Promise<Buffer> {
-  return window.webContents.printToPDF({
+): Promise<Uint8Array> {
+  return page.printToPdf(pdfPrintOptions(expectation));
+}
+
+export function pdfPrintOptions(expectation: PdfOutputSessionExpectation): PdfPrintOptions {
+  return {
     displayHeaderFooter: false,
     generateDocumentOutline: false,
     generateTaggedPDF: false,
@@ -285,7 +335,15 @@ async function printWindowToPdf(
     },
     preferCSSPageSize: true,
     printBackground: true,
-  });
+  };
+}
+
+/** A print page's size in CSS pixels: exactly one sheet. */
+export function pdfPrintPageSize(expectation: PdfOutputSessionExpectation): { width: number; height: number } {
+  return {
+    width: Math.max(1, Math.round(expectation.pageWidthMm * CSS_PX_PER_MM)),
+    height: Math.max(1, Math.round(expectation.pageHeightMm * CSS_PX_PER_MM)),
+  };
 }
 
 /** The settled PageCanvas DOM remains the output source. Only private image references are materialized. */
@@ -303,35 +361,6 @@ export async function inlineSessionImages(html: string, resolve?: (source: strin
   return html.replace(pattern, (attribute, source: string) => attribute.replace(source, values.get(source)!));
 }
 
-function createHiddenPdfWindow(
-  source: WebContents,
-  expectation: PdfOutputSessionExpectation,
-): BrowserWindow {
-  const width = Math.max(1, Math.round(expectation.pageWidthMm * CSS_PX_PER_MM));
-  const height = Math.max(1, Math.round(expectation.pageHeightMm * CSS_PX_PER_MM));
-  return new BrowserWindow({
-    show: false,
-    width,
-    height,
-    useContentSize: true,
-    // A TeX export hit-tests the whole page inside the viewport, even where the page is larger than the screen.
-    enableLargerThanScreen: true,
-    paintWhenInitiallyHidden: true,
-    backgroundColor: "#ffffff",
-    webPreferences: {
-      ...(source.session ? { session: source.session } : {}),
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: true,
-    },
-  });
-}
-
-async function loadHiddenPdfDocument(window: BrowserWindow, source: WebContents): Promise<void> {
-  const sourceUrl = typeof source.getURL === "function" ? source.getURL() : "";
-  await window.loadURL(resolveHiddenPdfDocumentUrl(sourceUrl));
-}
-
 export function resolveHiddenPdfDocumentUrl(sourceUrl: string): string {
   try {
     const url = new URL(sourceUrl);
@@ -347,10 +376,10 @@ export function resolveHiddenPdfDocumentUrl(sourceUrl: string): string {
 }
 
 async function capturePdfBatch(
-  webContents: WebContents,
+  target: PdfOutputTarget,
   expectation: PdfOutputSessionExpectation,
 ): Promise<CapturedPdfBatch> {
-  return webContents.executeJavaScript(buildCaptureBatchScript(expectation), true) as Promise<CapturedPdfBatch>;
+  return target.evaluate<CapturedPdfBatch>(buildCaptureBatchScript(expectation));
 }
 
 function buildShellHtml(envelope: Pick<CapturedPdfBatch, "htmlLang" | "htmlClass" | "htmlStyle">, cssText: string): string {
@@ -374,11 +403,11 @@ function buildShellHtml(envelope: Pick<CapturedPdfBatch, "htmlLang" | "htmlClass
 }
 
 /** Writes the CSS & FontFace shell ONCE per worker window. */
-async function initWorkerShell(window: BrowserWindow, shellHtml: string): Promise<void> {
-  if (window.isDestroyed() || window.webContents.isDestroyed()) {
+async function initWorkerShell(page: PdfPrintPage, shellHtml: string): Promise<void> {
+  if (page.isClosed()) {
     throw new Error(te("electron.pdf.previewChanged"));
   }
-  await window.webContents.executeJavaScript(
+  await page.evaluate<boolean>(
     `(() => {
       const html = ${JSON.stringify(shellHtml)};
       document.open();
@@ -386,17 +415,16 @@ async function initWorkerShell(window: BrowserWindow, shellHtml: string): Promis
       document.close();
       return true;
     })()`,
-    true,
   );
 }
 
 /** Swaps only the export root contents, keeping parsed stylesheets and loaded fonts warm. */
-async function swapWorkerContent(window: BrowserWindow, pagesHtml: string): Promise<Array<{ stage: string; ms: number }>> {
-  if (window.isDestroyed() || window.webContents.isDestroyed()) {
+async function swapWorkerContent(page: PdfPrintPage, pagesHtml: string): Promise<Array<{ stage: string; ms: number }>> {
+  if (page.isClosed()) {
     throw new Error(te("electron.pdf.previewChanged"));
   }
   const fontsNotReady = te("electron.pdf.fontsNotReady");
-  return window.webContents.executeJavaScript(
+  return page.evaluate<Array<{ stage: string; ms: number }>>(
     `(() => {
       const timings = [];
       const profiling = ${process.env.SIGMA_STUDIO_PDF_PROFILE === "1"};
@@ -425,22 +453,18 @@ async function swapWorkerContent(window: BrowserWindow, pagesHtml: string): Prom
           requestAnimationFrame(() => requestAnimationFrame(() => { record("paint-frames"); resolve(timings); }));
         }));
     })()`,
-    true,
   );
 }
 
 async function readPdfOutputSessionState(
-  webContents: WebContents,
+  target: PdfOutputTarget,
   surfaceId: string,
 ): Promise<PdfOutputSessionExpectation> {
-  return webContents.executeJavaScript(buildReadSessionScript(surfaceId), true) as Promise<PdfOutputSessionExpectation>;
+  return target.evaluate<PdfOutputSessionExpectation>(buildReadSessionScript(surfaceId));
 }
 
-function closeHiddenPdfWindow(window: BrowserWindow | null): void {
-  if (!window || window.isDestroyed()) {
-    return;
-  }
-  window.close();
+async function closePrintPage(page: PdfPrintPage): Promise<void> {
+  if (!page.isClosed()) await page.close();
 }
 
 function buildReadSessionScript(surfaceId: string): string {

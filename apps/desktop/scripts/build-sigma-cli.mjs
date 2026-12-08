@@ -1,11 +1,27 @@
 import { build } from "esbuild";
-import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { appendFile, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { collectPrintAssets, packPrintAssets, PRINT_ARCHIVE_PREFIX, PRINT_ARCHIVE_SUFFIX } from "./sigma-print-assets.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(import.meta.url);
+// `--require-pdf` (CI and anything distributed): fail instead of building a CLI that cannot print.
+const requirePdf = process.argv.includes("--require-pdf");
+// The renderer's static build: `next build` with NEXT_PUBLIC_TARGET=desktop, as electron:prepare runs it.
+const printFiles = collectPrintAssets(path.join(root, "out"));
+if (!printFiles && requirePdf) {
+  console.error("out/print.html がありません。先に NEXT_PUBLIC_TARGET=desktop で next build を実行してください。");
+  process.exit(1);
+}
+const printArchive = printFiles && packPrintAssets(printFiles).toString("base64");
+if (printArchive) {
+  const raw = printFiles.reduce((total, file) => total + file.bytes.length, 0);
+  console.error(`PDF の表示部品を同梱: ${printFiles.length} files, ${(raw / 1e6).toFixed(1)} MB → ${(printArchive.length / 1e6).toFixed(1)} MB (Brotli + Base64)`);
+}
+const playwrightVersion = JSON.parse(await readFile(require.resolve("playwright-core/package.json"), "utf8")).version;
 const lockPackage = path.dirname(require.resolve("fs-native-extensions/package"));
 const addonName = "fs-native-extensions.node";
 const linuxAddons = Object.fromEntries(await Promise.all(["x64", "arm64"].map(async (arch) => [
@@ -13,9 +29,10 @@ const linuxAddons = Object.fromEntries(await Promise.all(["x64", "arm64"].map(as
   await readFile(path.join(lockPackage, "prebuilds", `linux-${arch}`, addonName), "base64"),
 ])));
 
+const outfile = path.join(root, "dist-cli/sigma.cjs");
 await build({
   entryPoints: [path.join(root, "cli/sigma-main.ts")],
-  outfile: path.join(root, "dist-cli/sigma.cjs"),
+  outfile,
   bundle: true,
   platform: "node",
   format: "cjs",
@@ -32,6 +49,13 @@ await build({
     __SIGMA_CLI_SKILL__: JSON.stringify(await readFile(path.join(root, "cli/skill/SKILL.md"), "utf8")),
     __SIGMA_CLI_COLLABORATION_URL__: JSON.stringify(process.env.SIGMA_COLLABORATION_URL?.trim() || null),
     __SIGMA_CLI_SERVER_REVISION__: JSON.stringify(process.env.SIGMA_COLLABORATION_REVISION?.trim() || null),
+    __SIGMA_CLI_PLAYWRIGHT_VERSION__: JSON.stringify(playwrightVersion),
+    __SIGMA_CLI_PRINT_ARCHIVE__: JSON.stringify(printArchive ? {
+      length: printArchive.length,
+      sha256: createHash("sha256").update(printArchive).digest("hex"),
+      prefix: PRINT_ARCHIVE_PREFIX,
+      suffix: PRINT_ARCHIVE_SUFFIX,
+    } : null),
   },
   plugins: [{
     name: "sigma-cli-native-lock",
@@ -67,3 +91,4 @@ if (process.platform === "linux") {
     },
   }],
 });
+if (printArchive) await appendFile(outfile, PRINT_ARCHIVE_PREFIX + printArchive + PRINT_ARCHIVE_SUFFIX);
