@@ -30,6 +30,22 @@ it("activates a newly created session for an already-visible file and removes se
   expect(sessions.size).toBe(0);
 });
 
+// MISS.md R21: following the server's version keeps the epoch but switches to a new record. An editor
+// left on the previous one kept showing this device's version and built its edits on it.
+it("starts the editor over when the document moves to a new record in the same epoch", () => {
+  const sessions = new Map<string, RendererDocumentSession>();
+  const bridge = { presence: vi.fn(async () => {}) } as unknown as CollaborationBridge;
+  const first = { ...snapshot("file"), journal: "shared" };
+  reconcileRendererSessions(sessions, [first], bridge, "file", (notify) => notify());
+  const before = sessions.get("file");
+  reconcileRendererSessions(sessions, [{ ...first }], bridge, "file", (notify) => notify());
+  expect(sessions.get("file")).toBe(before);
+  reconcileRendererSessions(sessions, [{ ...first, journal: "shared-followed-1a2b3c4d" }], bridge, "file", (notify) => notify());
+  expect(sessions.get("file")).not.toBe(before);
+  expect(sessions.get("file")?.info.journal).toBe("shared-followed-1a2b3c4d");
+  reconcileRendererSessions(sessions, [], bridge, "file", (notify) => notify());
+});
+
 it("reasserts the visible file after the same account signs in again", async () => {
   const session = snapshot("file");
   const info = vi.fn()

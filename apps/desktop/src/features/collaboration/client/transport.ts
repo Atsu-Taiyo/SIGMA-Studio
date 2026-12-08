@@ -143,6 +143,24 @@ export function isAssetRefusal(error: unknown): error is CollaborationHttpError 
     && ["MISSING_ASSET", "INVALID_ASSET_REFERENCE", ASSET_RECOVERY_REQUIRED].includes(error.message);
 }
 
+/**
+ * The server refused unsent edits of a shared document for something other than their images
+ * (`INVALID_REQUEST` for a rule this app does not know, MISS.md R21; a payload too large; an operation
+ * id it holds with other content). The same edits get the same answer until they, the app or the
+ * server change. A changed epoch or missing access is not this: the document's state says so instead.
+ */
+export function isEditRefusal(error: unknown): error is CollaborationHttpError {
+  return isServerRejection(error) && error.details.action === "updates" && !isAssetRefusal(error)
+    && syncFailureStatus(error) === "sync-rejected";
+}
+
+/**
+ * Raised on this device instead of sending again edits the server refused (`isEditRefusal`) and that one
+ * merged update did not get through either. It repeats the server's answer, so the edits keep saying
+ * why they wait, without asking the server again.
+ */
+export class HeldRefusal extends CollaborationHttpError {}
+
 /** The server will not store this image (type, size, or an id it holds with other bytes). */
 export function isAssetUploadRefusal(error: unknown): error is CollaborationHttpError {
   return error instanceof CollaborationHttpError && [400, 409, 413, 415].includes(error.status);

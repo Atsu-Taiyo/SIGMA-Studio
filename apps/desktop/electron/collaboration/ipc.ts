@@ -21,13 +21,27 @@ export function registerCollaborationIpc(
   sessions: CollaborationSessions,
   catalog?: import("./catalog").DesktopSharedCatalog,
 ): void {
-  const handle = (name: string, fn: (...args: unknown[]) => unknown): void => {
+  const windows = new Set<number>();
+  const handleFrom = (name: string, fn: (window: number | undefined, ...args: unknown[]) => unknown): void => {
     ipcMain.handle(`collaboration:${name}`, (event, ...args: unknown[]) => {
       if (event.senderFrame !== event.sender.mainFrame)
         throw new Error("MAIN_FRAME_REQUIRED");
-      return fn(...args);
+      // A window that reaches the shared sessions may write to them: a switch of a record waits for it
+      // to stop and save what it took (`pauseInput`). A closed window writes nothing more.
+      const window: number | undefined = typeof event.sender.id === "number" ? event.sender.id : undefined;
+      if (window !== undefined && !windows.has(window)) {
+        windows.add(window);
+        sessions.addWriter(window);
+        event.sender.once("destroyed", () => {
+          windows.delete(window);
+          sessions.removeWriter(window);
+        });
+      }
+      return fn(window, ...args);
     });
   };
+  const handle = (name: string, fn: (...args: unknown[]) => unknown): void =>
+    handleFrom(name, (_window, ...args) => fn(...args));
   handle("info", async () => { await catalog?.status(); return sessions.info(); });
   handle("sign-in-google", async () => {
     if (!sessions.auth) throw new Error("COLLABORATION_NOT_CONFIGURED");
@@ -52,13 +66,14 @@ export function registerCollaborationIpc(
     if (!result.fileId) throw new Error("TARGET_KIND_REQUIRED");
     return { fileId: result.fileId };
   });
-  handle("update", (id, update, operationId, kind, epoch) =>
+  handle("update", (id, update, operationId, kind, epoch, journal) =>
     sessions.update(
       fileId.parse(id),
       z.string().max(3_000_000).parse(update),
       uuid.parse(operationId),
       z.enum(["manual", "undo", "redo"]).parse(kind),
       z.number().int().positive().parse(epoch),
+      fileId.optional().parse(journal),
     ),
   );
   // From the renderer, an online flush is the user's retry: edits waiting for repaired images are
@@ -68,6 +83,11 @@ export function registerCollaborationIpc(
     return sessions.flush(fileId.parse(id), value, value === true);
   });
   handle("replace-missing-images", (id) => sessions.replaceMissingImages(fileId.parse(id)));
+  handle("keep-copy-follow-server", (id, title) =>
+    sessions.keepCopyAndFollowServer(fileId.parse(id), z.string().trim().min(1).max(500).parse(title)));
+  handleFrom("input-paused", (window, id, pauseId, saved) => {
+    if (window !== undefined) sessions.inputPaused(window, fileId.parse(id), uuid.parse(pauseId), z.boolean().parse(saved));
+  });
   handle("approve", (id, input) => {
     const value = z
       .object({

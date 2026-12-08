@@ -126,6 +126,15 @@ export const chrome = {
       unnamedImage: "名前のない画像",
       moreImages: "ほか {{count}}件",
       reason: { missing: "この端末にも共有サーバーにもありません", refused: "共有サーバーが受け付けない画像です", "invalid-reference": "この教材の画像ではない参照です" },
+      /** 画像以外の理由でサーバーに断られた未同期の編集 (MISS.md R21)。 */
+      refusedDescription: "共有サーバーがこの端末の未同期の編集を受け付けないため、送り直しを止めています。編集はこの端末に保存されています。",
+      refusedReply: "サーバーの返答: {{reply}}",
+      replyWithReason: "{{code}}（{{reason}}）",
+      refusedPosition: "断られた編集: 未同期の編集 {{count}}件のうち {{position}}件目",
+      refusedHint: "この端末の版をコピーに残してからサーバーの版に戻すと、この教材の同期を再開できます。コピーには未同期の編集がすべて入ります。",
+      keepCopyAndFollowServer: "この端末の版をコピーに残して、サーバーの版に戻す",
+      keptCopy: "この端末の版を「{{title}}」に残し、サーバーの版に戻しました。",
+      openRefusal: "同期を止めている理由を確認",
     },
     plan: {
       /** 操作を止めたときにPaywallの見出しで示す理由。 */

@@ -21,6 +21,7 @@ import { Stack, Inline } from "@/components/ui/layout";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { useT } from "@/lib/i18n/react";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
+import { resolveDocumentTitle } from "@/lib/document-title";
 import type { EditorShellProps } from "@/components/editor/EditorShell";
 import type { CollaborationInfo, SyncDetail } from "../model/bridge";
 import type { MemberRole, SaveState } from "../model/protocol";
@@ -41,6 +42,7 @@ interface Props {
 }
 export function SharingControls({ context, info, session, refresh }: Props) {
   const t = useT("chrome");
+  const tw = useT("workspace");
   const bridge = getDesktopBridge()?.collaboration;
   const catalog = getDesktopBridge()?.sharedCatalog;
   const [catalogOpen, setCatalogOpen] = useState(false);
@@ -53,6 +55,8 @@ export function SharingControls({ context, info, session, refresh }: Props) {
   const [inviteHash, setInviteHash] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [copied, setCopied] = useState(false);
+  /** The copy this device's version was kept in, after following the server's version. */
+  const [kept, setKept] = useState<string | null>(null);
   const [joined, setJoined] = useState(false);
   const [role, setRole] = useState<"editor" | "viewer">("editor");
   const [members, setMembers] = useState<
@@ -113,6 +117,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
       setOpen(false);
       setEnding(null);
       setRemoving(null);
+      setKept(null);
     }
   };
   return (
@@ -162,9 +167,11 @@ export function SharingControls({ context, info, session, refresh }: Props) {
               <span aria-hidden="true">{t("collaboration.status.epoch-error")}</span>
             </button>
           );
-          // The images that stop syncing need the user (#251): the status opens where they are named.
-          return status === "needs-recovery" ? (
-            <button type="button" className={styles.statusButton} onClick={() => setOpen(true)} aria-label={t("collaboration.sync.openRecovery")}>
+          // What stops syncing needs the user (#251, MISS.md R21): the status opens where it is named.
+          const opensDetails = status === "needs-recovery" || (status === "sync-rejected" && detail?.refusal);
+          return opensDetails ? (
+            <button type="button" className={styles.statusButton} onClick={() => setOpen(true)}
+              aria-label={t(status === "needs-recovery" ? "collaboration.sync.openRecovery" : "collaboration.sync.openRefusal")}>
               {indicator}
             </button>
           ) : indicator;
@@ -306,12 +313,22 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                     </Button>
                   </Stack>
                 )}
-                {detail && (detail.pendingOperations > 0 || detail.pendingAssets > 0 || detail.recovery) && (
+                {detail && (detail.pendingOperations > 0 || detail.pendingAssets > 0 || detail.recovery || detail.refusal) && (
                   <SyncDetailSection
                     detail={detail}
                     busy={busy}
                     onReplace={bridge.replaceMissingImages ? () => void run(() => bridge.replaceMissingImages!(context.fileId)) : undefined}
+                    onFollowServer={bridge.keepCopyAndFollowServer ? () => void run(async () => {
+                      // The editor's last edits reach this device's record first, so the copy has them.
+                      const saved = await context.flush();
+                      if (saved && typeof saved === "object" && "ok" in saved && saved.ok === false) throw new Error("SAVE_FAILED");
+                      const copy = await bridge.keepCopyAndFollowServer!(context.fileId, tw("duplicatedTitle", { title: resolveDocumentTitle(context.document) }));
+                      setKept(copy.title);
+                    }) : undefined}
                   />
+                )}
+                {kept && (
+                  <p className={styles.caption} role="status" data-kept-copy="">{t("collaboration.sync.keptCopy", { title: kept })}</p>
                 )}
                 {!catalog && <Stack gap="sm">
                   <span className={styles.caption}>
@@ -591,10 +608,13 @@ function DetailsDisclosure({ collapsible, summary, children }: { collapsible: bo
  * What waits on this device (#251), told apart: edits saved here but not synced, images not sent yet,
  * and images that keep the edits from syncing — named, with how to get the edits through.
  */
-function SyncDetailSection({ detail, busy, onReplace }: { detail: SyncDetail; busy: boolean; onReplace?: () => void }) {
+function SyncDetailSection({ detail, busy, onReplace, onFollowServer }: {
+  detail: SyncDetail; busy: boolean; onReplace?: () => void; onFollowServer?: () => void;
+}) {
   const t = useT("chrome");
   const images = detail.recovery?.images ?? [];
   const shown = images.slice(0, 5);
+  const refusal = detail.refusal;
   return (
     <Stack gap="sm" className={styles.syncDetail} data-sync-detail="">
       {detail.pendingOperations > 0 && (
@@ -624,6 +644,27 @@ function SyncDetailSection({ detail, busy, onReplace }: { detail: SyncDetail; bu
             </Button>
           )}
         </>
+      )}
+      {refusal && (
+        <Stack gap="sm" data-sync-refusal="">
+          <p className={styles.recoveryText}>{t("collaboration.sync.refusedDescription")}</p>
+          <span className={`${styles.caption} ${styles.refusalReply}`}>
+            {t("collaboration.sync.refusedReply", {
+              reply: refusal.reason ? t("collaboration.sync.replyWithReason", { code: refusal.code, reason: refusal.reason }) : refusal.code,
+            })}
+          </span>
+          {refusal.position !== undefined && (
+            <span className={styles.caption}>
+              {t("collaboration.sync.refusedPosition", { position: refusal.position, count: detail.pendingOperations })}
+            </span>
+          )}
+          <p className={styles.caption}>{t("collaboration.sync.refusedHint")}</p>
+          {onFollowServer && (
+            <Button disabled={busy} onClick={onFollowServer}>
+              {t("collaboration.sync.keepCopyAndFollowServer")}
+            </Button>
+          )}
+        </Stack>
       )}
     </Stack>
   );

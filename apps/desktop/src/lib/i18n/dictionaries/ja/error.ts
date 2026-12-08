@@ -284,7 +284,7 @@ export const error = {
       changedBeforeApproval: "AI提案が上書きする対象が承認前に変更されているため、承認できませんでした。",
       applyFailed: "現在の教材に編集案を適用できませんでした。対象ブロックが変更または削除されている可能性があります。",
       sharedServerRejected: "共有サーバーがこの教材の変更を受け付けなかったため、承認できませんでした。アプリの新しい形式に共有サーバーがまだ対応していない可能性があります。編集内容は端末に保存されています。",
-      sharedServerRejectedDuringSync: "{{message}}断られたのは承認前の同期です。サーバーの返答: {{reply}}",
+      sharedServerRejectedDuringSync: "この端末の前の編集が共有サーバーに断られて届いていないため、承認できませんでした。共有の詳細から直せます。編集内容は端末に保存されています。サーバーの返答: {{reply}}",
       sharedServerRejectedDuringApproval: "{{message}}断られたのは承認の送信です。サーバーの返答: {{reply}}",
       serverReplyWithReason: "{{code}}（{{reason}}）",
       sharedSyncUnavailable: "共有教材をクラウドと同期できなかったため、承認できませんでした。接続を確認してから、もう一度承認してください。",

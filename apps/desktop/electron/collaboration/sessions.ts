@@ -5,6 +5,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import WebSocket from "ws";
 import type { SigmaDocument } from "@/features/document";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { createId } from "@/lib/id";
 import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
 import type { LocalSigmaDocStore } from "../local-sigma-doc-store";
 import { SharedDocument } from "../../src/features/collaboration/model/shared-document";
@@ -22,6 +23,7 @@ import {
 } from "../../src/features/collaboration/model/protocol";
 import {
   isObject,
+  sameValue,
   type ObjectValue,
 } from "../../src/features/collaboration/model/value";
 import type {
@@ -41,7 +43,7 @@ import { readRefusalCode, readRefusalReason } from "../../src/features/collabora
 import { CollaborationAuth, collaborationConfig } from "./auth";
 import { PersonalDataClient } from "./personal-data";
 import { CollaborationProfiles } from "./profiles";
-import { ASSET_RECOVERY_REQUIRED, CollaborationHttpError, isAssetRefusal, isAssetUploadRefusal, readResponseBytes, readResponseJson, responseError, retryDelay, syncFailureStatus } from "./transport";
+import { ASSET_RECOVERY_REQUIRED, CollaborationHttpError, HeldRefusal, isAssetRefusal, isAssetUploadRefusal, isEditRefusal, readResponseBytes, readResponseJson, responseError, retryDelay, syncFailureStatus } from "./transport";
 import { documentImageReferences, mergedOperationId, mergeOperationUpdates, MISSING_IMAGE_PLACEHOLDER, STORAGE_SOURCE, updateAssetReferences } from "./asset-repair";
 import { durableWrite, SharedDocumentJournal, type JournalSummary } from "./journal";
 import { logLedgerEvent } from "../ledger-log";
@@ -91,22 +93,126 @@ interface Session {
    * edits (`key`) are unchanged they are not sent again until the user retries.
    */
   recovery?: { key: string; images: SyncRecoveryImage[] };
+  /** Unsent edits the server refused for something other than their images (`REFUSAL_FILE`). */
+  refusal?: EditRefusal;
+  /** The user asked to sync (the retry button): refused edits are sent once more. */
+  retryRefused?: boolean;
+  /** Input is stopped for this record while it is switched (`pauseInput`). */
+  inputPause?: InputPause;
+  /**
+   * This record followed the server's version, and its copy holds `device` (`keepCopyAndFollowServer`).
+   * An edit of it that reaches main afterwards is kept here and in the copy (`keepFollowedEdit`).
+   */
+  followed?: { copyFileId: string; device: SigmaDocument; title: string };
+  /** The record this one replaced by following the server's version, while edits may still name it. */
+  followedFrom?: Session;
 }
-interface Registry {
+/** Input stopped for a switch of a record, until every window that may write has answered (`inputPaused`). */
+interface InputPause {
+  id: string;
+  waiting: Set<number>;
+  settle(error?: Error): void;
+}
+/** How long windows get to stop input and save what they took before a switch of a record is given up. */
+const INPUT_PAUSE_TIMEOUT_MS = 15_000;
+/** Whether a saved document is `device` (its id and title aside, which a copy has its own of). */
+function holdsVersion(saved: SigmaDocument | null | undefined, device: SigmaDocument): boolean {
+  return Boolean(saved && areSigmaDocumentsEquivalent(saved, { ...device, docId: saved.docId, metadata: { ...device.metadata, title: saved.metadata.title } }));
+}
+/**
+ * Unsent edits the server refused (`isEditRefusal`), also as one merged update (MISS.md R21). Kept beside
+ * the document's journal, so a restart does not send them again either: they are tried again when they
+ * change (`key`), when the app or the server is updated, or when the user retries.
+ */
+interface EditRefusal {
   version: 1;
-  retiredJournals?: string[];
-  files: Record<
-    string,
-    {
-      sharedDocumentId: string;
-      actorId: string;
-      role: MemberRole;
-      operationId: string;
-      initialized: boolean;
-      staged?: boolean;
-      journalDirectory?: string;
-    }
-  >;
+  /** The unsent edits that were refused (`outboxKey`). */
+  key: string;
+  appVersion: string | null;
+  /**
+   * The hash of what the server's `/health` named as its deployment then (null: it named none). It is
+   * only compared with the next one, so the server's text itself is not kept (review of #574).
+   */
+  serverRevisionHash: string | null;
+  /** Only a code this app knows (`readRefusalCode`), otherwise the HTTP status. */
+  code: string;
+  status: number;
+  /** As `readRefusalReason` rebuilds it: only words this app knows, never the server's text as it came. */
+  reason?: string;
+  /** The refused unsent edit the server named, and its place among the unsent edits (1 = the oldest). */
+  operationId?: string;
+  position?: number;
+  at: string;
+}
+const REFUSAL_FILE = "refused.json";
+/** A refusal's code, status and reason as they are kept and logged: the reason rebuilt from known words only. */
+function refusalCause(error: CollaborationHttpError): Pick<EditRefusal, "code" | "status" | "reason"> {
+  const reason = readRefusalReason(error.details.reason);
+  return { code: readRefusalCode(error.message, error.status), status: error.status, ...(reason ? { reason } : {}) };
+}
+function revisionHash(revision: string): string {
+  return createHash("sha256").update(revision).digest("hex");
+}
+/** How long the server's deployment revision is taken as known before asking `/health` again. */
+const SERVER_REVISION_TTL_MS = 10 * 60_000;
+/**
+ * A kept refusal, read like a reply: a file another build wrote can hold the server's code, reason or
+ * revision as they came. Only what this app knows is taken, field by field, and a revision as its hash.
+ */
+function parseRefusal(raw: string): EditRefusal | undefined {
+  const value: unknown = JSON.parse(raw);
+  if (!isObject(value) || value.version !== 1 || typeof value.key !== "string" || !/^[0-9a-f]{64}$/.test(value.key)
+    || typeof value.status !== "number" || typeof value.at !== "string" || !Number.isFinite(Date.parse(value.at))
+    || !(value.appVersion === null || (typeof value.appVersion === "string" && /^[\x20-\x7E]{1,100}$/.test(value.appVersion)))) return undefined;
+  const serverRevisionHash = typeof value.serverRevisionHash === "string" && /^[0-9a-f]{64}$/.test(value.serverRevisionHash)
+    ? value.serverRevisionHash
+    : typeof value.serverRevision === "string" ? revisionHash(value.serverRevision) : null;
+  const reason = readRefusalReason(value.reason);
+  const named = typeof value.operationId === "string" && /^[0-9a-f-]{36}$/i.test(value.operationId) && Number.isInteger(value.position);
+  return {
+    version: 1,
+    key: value.key,
+    appVersion: value.appVersion,
+    serverRevisionHash,
+    code: readRefusalCode(value.code, value.status),
+    status: value.status,
+    ...(reason ? { reason } : {}),
+    ...(named ? { operationId: value.operationId as string, position: value.position as number } : {}),
+    at: new Date(value.at).toISOString(),
+  };
+}
+/** A shared document's place in the registry. Replaced as a whole, never changed in place (`commitRegistry`). */
+interface RegistryEntry {
+  readonly sharedDocumentId: string;
+  readonly actorId: string;
+  readonly role: MemberRole;
+  readonly operationId: string;
+  readonly initialized: boolean;
+  readonly staged?: boolean;
+  readonly journalDirectory?: string;
+}
+/** The registry as it is on disk. Memory holds it frozen and takes a change only once it is written. */
+interface Registry {
+  readonly version: 1;
+  readonly retiredJournals?: readonly string[];
+  readonly files: Readonly<Record<string, RegistryEntry>>;
+}
+/** A change being made to the registry (`commitRegistry`): entries and the retired list are replaced. */
+interface RegistryDraft {
+  version: 1;
+  retiredJournals?: readonly string[];
+  files: Record<string, RegistryEntry>;
+}
+function frozenRegistry(registry: RegistryDraft): Registry {
+  for (const entry of Object.values(registry.files)) Object.freeze(entry);
+  Object.freeze(registry.files);
+  if (registry.retiredJournals) Object.freeze(registry.retiredJournals);
+  return Object.freeze(registry);
+}
+/** Whether two entries name the same record of the same shared document (a role may differ). */
+function sameRecord(a: RegistryEntry | undefined, b: RegistryEntry): boolean {
+  return Boolean(a) && a!.sharedDocumentId === b.sharedDocumentId && a!.actorId === b.actorId
+    && (a!.journalDirectory ?? a!.sharedDocumentId) === (b.journalDirectory ?? b.sharedDocumentId);
 }
 export class CollaborationSessions {
   readonly directory: string;
@@ -115,7 +221,7 @@ export class CollaborationSessions {
   readonly profiles: CollaborationProfiles;
   /** The account's own small documents (writing-style sync). */
   readonly personalData: PersonalDataClient;
-  private registry: Registry = { version: 1, files: {} };
+  private registry: Registry = frozenRegistry({ version: 1, files: {} });
   private sessions = new Map<string, Session>();
   /**
    * 登録済みで、まだ journal を開いていない共有教材 (送信待ちが無いと起動時に確かめたもの)。
@@ -136,10 +242,15 @@ export class CollaborationSessions {
   private visibleFileIds = new Set<string>();
   private readonly approverWindow = new AsyncLocalStorage<number>();
   private readonly approvalWindows = new Map<string, number>();
+  private serverRevisionRead?: { value: string | null; at: number };
+  /** Windows that may write to the shared sessions (`addWriter`). */
+  private readonly writers = new Set<number>();
   constructor(
     userData: string,
     private readonly local: LocalSigmaDocStore,
     private readonly emit: (event: CollaborationEvent, approvalWindow?: number) => void,
+    /** This app's version: edits the server refused are tried again once after an update. */
+    private readonly appVersion: string | null = null,
   ) {
     this.directory = path.join(userData, "collaboration-v1");
     const config = collaborationConfig();
@@ -159,7 +270,7 @@ export class CollaborationSessions {
       );
       if (!isObject(value) || value.version !== 1 || !isObject(value.files))
         throw new Error("INVALID_REGISTRY");
-      this.registry = value as unknown as Registry;
+      this.registry = frozenRegistry(value as unknown as RegistryDraft);
     } catch (error) {
       if (
         !(
@@ -190,15 +301,17 @@ export class CollaborationSessions {
     // 開いたものはそのままセッションに使う。
     const summaries = new Map<string, JournalSummary>();
     const scanned = new Map<string, SharedDocumentJournal>();
+    // The registry as the journals on disk say it is; written below when it differs.
+    const files: Record<string, RegistryEntry> = { ...this.registry.files };
     let repaired = false;
     for (const folder of folders) {
       if (!folder.isDirectory()) continue;
       const retired = this.registry.retiredJournals?.includes(folder.name)
         || await fs.access(path.join(this.directory, "documents", folder.name, "retired.json")).then(() => true, () => false);
       if (retired) {
-        for (const [fileId, entry] of Object.entries(this.registry.files)) {
+        for (const [fileId, entry] of Object.entries(files)) {
           if ((entry.journalDirectory ?? entry.sharedDocumentId) === folder.name) {
-            delete this.registry.files[fileId];
+            delete files[fileId];
             repaired = true;
           }
         }
@@ -208,7 +321,7 @@ export class CollaborationSessions {
         const folderPath = path.join(this.directory, "documents", folder.name);
         const summary = await SharedDocumentJournal.inspect(folderPath);
         summaries.set(folder.name, summary);
-        const previous = this.registry.files[summary.binding.localFileId];
+        const previous = files[summary.binding.localFileId];
         const previousEpoch = recoveredEpochs.get(summary.binding.localFileId);
         if (!previous || (previousEpoch !== undefined && summary.binding.epoch > previousEpoch)) {
           const recovered = await SharedDocumentJournal.open(folderPath);
@@ -216,7 +329,7 @@ export class CollaborationSessions {
           const intent = binding.epoch === 1
             ? await fs.readFile(path.join(this.directory, `initialize-${binding.localFileId}.json`), "utf8").then((raw) => JSON.parse(raw) as { operationId: string }).catch(() => null)
             : null;
-          this.registry.files[binding.localFileId] = {
+          files[binding.localFileId] = {
             sharedDocumentId: binding.sharedDocumentId,
             actorId: this.auth?.user()?.id ?? "recovery",
             role: "viewer",
@@ -232,7 +345,7 @@ export class CollaborationSessions {
         /* The normal session open below reports corrupt registered journals. */
       }
     }
-    if (repaired) await this.saveRegistry();
+    if (repaired) await this.commitRegistry((draft) => { draft.files = files; });
     for (const [fileId, entry] of Object.entries(this.registry.files)) {
       try {
         const directory = entry.journalDirectory ?? entry.sharedDocumentId;
@@ -326,6 +439,11 @@ export class CollaborationSessions {
       if (!role) session.status = "permission-error";
       else session.role = role;
     }
+    const kept = await fs.readFile(path.join(journal.directory, REFUSAL_FILE), "utf8").catch(() => undefined);
+    session.refusal = kept === undefined ? undefined : (() => { try { return parseRefusal(kept); } catch { return undefined; } })();
+    // A file another build wrote keeps only what this app would have kept.
+    if (session.refusal && kept !== JSON.stringify(session.refusal))
+      await durableWrite(path.join(journal.directory, REFUSAL_FILE), JSON.stringify(session.refusal)).catch(() => {});
     this.sessions.set(fileId, session);
     if (session.status === "permission-error") this.invalidateCachedVersions(fileId);
     this.dormant.delete(fileId);
@@ -373,7 +491,7 @@ export class CollaborationSessions {
         );
         throw new Error("SHARED_SESSION_UNAVAILABLE");
       }
-      if (this.registry.files[fileId] !== entry) {
+      if (!sameRecord(this.registry.files[fileId], entry)) {
         journal.document.destroy();
         throw new Error("SHARED_SESSION_REQUIRED");
       }
@@ -485,6 +603,8 @@ export class CollaborationSessions {
       actorId: this.registry.files[fileId].actorId,
       assets: { ...session.assets },
       detail: this.syncDetail(session),
+      journal: path.basename(session.journal.directory),
+      ...(session.inputPause ? { inputPaused: true } : {}),
     };
   }
   async start(fileId: string, document: SigmaDocument): Promise<SessionInfo> {
@@ -560,14 +680,10 @@ export class CollaborationSessions {
       path.join(directory, "initial-state.txt"),
       toBase64(journal.document.snapshot()),
     );
-    this.registry.files[fileId] = {
-      sharedDocumentId: created.id,
-      actorId: this.auth.user()!.id,
-      role: "owner",
-      operationId,
-      initialized: false,
-    };
-    await this.saveRegistry();
+    const owner = this.auth.user()!.id;
+    await this.commitRegistry((draft) => {
+      draft.files[fileId] = { sharedDocumentId: created.id, actorId: owner, role: "owner", operationId, initialized: false };
+    });
     this.sessions.set(fileId, {
       journal,
       role: "owner",
@@ -685,10 +801,15 @@ export class CollaborationSessions {
       await durableWrite(path.join(this.directory, "documents", entry.journalDirectory ?? entry.sharedDocumentId, "retired-initialize.json"), intent);
       await fs.rm(intentPath);
     }
-    await durableWrite(path.join(this.directory, "documents", entry.journalDirectory ?? entry.sharedDocumentId, "retired.json"), JSON.stringify({ localFileId: fileId }));
-    this.registry.retiredJournals = [...(this.registry.retiredJournals ?? []), entry.journalDirectory ?? entry.sharedDocumentId];
-    delete this.registry.files[fileId];
-    await this.saveRegistry();
+    // The registry first: until it names the record retired, the record stays in use (and is read at
+    // startup), so a failed write leaves nothing only in a retired record.
+    const retiredJournal = entry.journalDirectory ?? entry.sharedDocumentId;
+    await this.commitRegistry((draft) => {
+      draft.retiredJournals = [...(draft.retiredJournals ?? []), retiredJournal];
+      delete draft.files[fileId];
+    });
+    await durableWrite(path.join(this.directory, "documents", retiredJournal, "retired.json"), JSON.stringify({ localFileId: fileId }))
+      .catch(() => console.error("[collaboration] the retired journal is named in the registry only"));
     session.stopped = true;
     session.socket?.close();
     this.sessions.delete(fileId);
@@ -739,8 +860,9 @@ export class CollaborationSessions {
       await durableWrite(initialPath, toBase64(journal.document.snapshot()));
     }
     if (actorId !== this.actorId()) throw new Error("ACCOUNT_CHANGED");
-    this.registry.files[fileId] = { sharedDocumentId, actorId, role: "editor", operationId, initialized: false, staged };
-    await this.saveRegistry();
+    await this.commitRegistry((draft) => {
+      draft.files[fileId] = { sharedDocumentId, actorId, role: "editor", operationId, initialized: false, staged };
+    });
     this.sessions.set(fileId, { journal, role: "editor", status: "syncing", tail: Promise.resolve(), assets: {}, viewing: (this.viewedFileId === fileId || this.visibleFileIds.has(fileId)) });
     await this.loadAssets(fileId, false);
   }
@@ -748,9 +870,13 @@ export class CollaborationSessions {
     for (const fileId of fileIds) {
       const entry = this.registry.files[fileId];
       if (!entry || entry.actorId !== this.actorId()) throw new Error("ACCOUNT_CHANGED");
-      entry.staged = false;
     }
-    await this.saveRegistry();
+    await this.commitRegistry((draft) => {
+      for (const fileId of fileIds) {
+        const entry = draft.files[fileId];
+        if (entry) draft.files[fileId] = { ...entry, staged: false };
+      }
+    });
     // Each file syncs independently (flush dedupes per file); overlap a few at a time
     // instead of paying one upload round trip per document in sequence.
     for (let offset = 0; offset < fileIds.length; offset += 4)
@@ -886,8 +1012,10 @@ export class CollaborationSessions {
       journal = await SharedDocumentJournal.create(directory, { localFileId: fileId, docId: document.docId, sharedDocumentId, epoch: snapshot.epoch, protocol: 1 }, shared);
     }
     if (journal.binding.localFileId !== fileId) throw new Error("SESSION_IDENTITY_MISMATCH");
-    this.registry.files[fileId] = { sharedDocumentId, actorId, role: snapshot.role, operationId: randomUUID(), initialized: true, journalDirectory };
-    await this.saveRegistry();
+    const operationId = randomUUID();
+    await this.commitRegistry((draft) => {
+      draft.files[fileId] = { sharedDocumentId, actorId, role: snapshot.role, operationId, initialized: true, journalDirectory };
+    });
     this.sessions.set(fileId, { journal, role: snapshot.role, status: "syncing", tail: Promise.resolve(), assets: {}, viewing: (this.viewedFileId === fileId || this.visibleFileIds.has(fileId)) });
     // From here on every write to this file goes through the session, so hand it to the
     // renderers now (a later open returns early above and announces nothing). The snapshot
@@ -937,7 +1065,7 @@ export class CollaborationSessions {
       }, document);
     }
     const fileId = journal.binding.localFileId;
-    this.registry.files[fileId] = {
+    const entry: RegistryEntry = {
       sharedDocumentId,
       actorId: this.auth!.user()!.id,
       role: snapshot.role,
@@ -945,7 +1073,7 @@ export class CollaborationSessions {
       initialized: true,
       journalDirectory,
     };
-    await this.saveRegistry();
+    await this.commitRegistry((draft) => { draft.files[fileId] = entry; });
     this.sessions.set(fileId, {
       journal,
       role: snapshot.role,
@@ -964,11 +1092,22 @@ export class CollaborationSessions {
     operationId: string,
     kind: "manual" | "undo" | "redo",
     epoch: number,
+    journal?: string,
   ): Promise<void> {
     const session = this.sessions.get(fileId);
-    if (!session) return this.session(fileId).then(() => this.update(fileId, encoded, operationId, kind, epoch));
+    if (!session) return this.session(fileId).then(() => this.update(fileId, encoded, operationId, kind, epoch, journal));
+    // An edit of the record this one replaced by following the server's version: its window had not
+    // taken the new record yet. It is kept in that record and its copy, in that record's order.
+    const from = session.followedFrom;
+    if (from && journal !== undefined && journal !== path.basename(session.journal.directory) && journal === path.basename(from.journal.directory))
+      return this.serial(from, () => this.keepFollowedEdit(fileId, from, encoded, operationId, kind, epoch));
     return this.serial(session, async () => {
-      if (epoch !== session.journal.binding.epoch || this.sessions.get(fileId) !== session)
+      if (session.followed && this.sessions.get(fileId) !== session
+        && (journal === undefined || journal === path.basename(session.journal.directory)))
+        return this.keepFollowedEdit(fileId, session, encoded, operationId, kind, epoch);
+      // An edit made on a previous record (before a restored version) builds on content this one does not have.
+      if (epoch !== session.journal.binding.epoch || this.sessions.get(fileId) !== session
+        || (journal !== undefined && journal !== path.basename(session.journal.directory)))
         throw new Error("EPOCH_CHANGED");
       if (
         session.role === "viewer" ||
@@ -996,7 +1135,8 @@ export class CollaborationSessions {
         };
         await session.journal.append(update, identity, true);
         this.emit({ type: "update", fileId, epoch: session.journal.binding.epoch, update: encoded, identity });
-        this.status(fileId, "local-saved");
+        // Refused edits keep saying so (and where to look) until they are tried again.
+        this.status(fileId, session.refusal ? "sync-rejected" : "local-saved");
         void this.backgroundFlush(fileId);
       } catch (error) {
         session.failed = true;
@@ -1030,12 +1170,13 @@ export class CollaborationSessions {
       if (session.syncing) return session.syncing;
       session.recovery = undefined;
       session.unresolvedAssets = undefined;
+      session.retryRefused = Boolean(session.refusal);
     }
     session.syncing = this.synchronize(fileId)
       .then(() => { session.retryFailures = 0; session.retryAt = 0; })
       .catch((error) => {
         // A refusal is logged once; the edits are not resent while they wait for the user.
-        if (!(error instanceof Error && error.message === ASSET_RECOVERY_REQUIRED))
+        if (!(error instanceof HeldRefusal) && !(error instanceof Error && error.message === ASSET_RECOVERY_REQUIRED))
           this.logSaveFailure("shared-document-sync-failed", fileId, error, error instanceof CollaborationHttpError && isAssetRefusal(error)
             ? { missingAssets: error.details.missingAssetIds?.length ?? null, invalidReferences: error.details.invalidAssetReferences?.length ?? null, recovery: session.recovery?.images.length ?? 0 }
             : {});
@@ -1056,7 +1197,7 @@ export class CollaborationSessions {
       throw new Error("AUTH_REQUIRED");
     const prefix = `/documents/${entry.sharedDocumentId}`;
     // Edits waiting for the user's repair keep saying so while remote changes are pulled (#251).
-    if ((session.status !== "saved" || session.journal.pendingCount()) && !session.recovery)
+    if ((session.status !== "saved" || session.journal.pendingCount()) && !session.recovery && !session.refusal)
       this.status(fileId, "syncing");
     await session.tail;
     await this.uploadCachedAssets(fileId);
@@ -1082,8 +1223,7 @@ export class CollaborationSessions {
         await durableWrite(initialFile, state);
       }
       await this.initializeRemote(fileId, prefix, initialFile, state);
-      entry.initialized = true;
-      await this.saveRegistry();
+      await this.changeEntry(fileId, entry, { initialized: true });
     }
     if (session.viewing && !entry.staged) await this.connect(fileId);
     const result = await this.request<{ update: string; role: MemberRole }>(
@@ -1096,10 +1236,7 @@ export class CollaborationSessions {
     );
     validateSync(result, session.journal.binding.epoch);
     session.role = result.role;
-    if (entry.role !== result.role) {
-      entry.role = result.role;
-      await this.saveRegistry();
-    }
+    if (this.registry.files[fileId]?.role !== result.role) await this.changeEntry(fileId, entry, { role: result.role });
     await this.receive(fileId, result.update, {
       operationId: randomUUID(),
       actorId: "remote",
@@ -1222,8 +1359,7 @@ export class CollaborationSessions {
         if (event.type === "role" && event.role) {
           session.role = event.role;
           if (this.registry.files[fileId].role !== event.role) {
-            this.registry.files[fileId].role = event.role;
-            void this.saveRegistry().catch(() =>
+            void this.changeEntry(fileId, this.registry.files[fileId], { role: event.role }).catch(() =>
               this.status(fileId, "save-error"),
             );
           }
@@ -1459,6 +1595,25 @@ export class CollaborationSessions {
       await this.flush(fileId, true);
       return;
     }
+    const { journal, journalDirectory } = await this.snapshotJournal(previous, snapshot, `${previous.journal.binding.sharedDocumentId}-epoch-${snapshot.epoch}`);
+    // The old epoch, including unsent edits, remains on disk for explicit local recovery.
+    await previous.journal.compact();
+    await this.commitRegistry((draft) => {
+      const entry = draft.files[fileId];
+      if (!entry) throw new Error("SHARED_SESSION_REQUIRED");
+      draft.files[fileId] = { ...entry, journalDirectory, role: snapshot.role, initialized: true };
+    });
+    this.replaceSession(fileId, previous, journal, snapshot.role);
+    await this.flush(fileId, true);
+  }
+  /**
+   * A journal of the server's `snapshot`, in `journalDirectory`. A journal an earlier attempt prepared there
+   * (one that stopped before the switch) is used only while it is this very version: the same epoch and
+   * content, and nothing written into it. Otherwise (the server's version changed since, as when another
+   * device restored the document) a new one is made beside it, and the prepared one is marked retired so
+   * that nothing opens it. Nothing is removed. Returns the folder the journal is in.
+   */
+  private async snapshotJournal(previous: Session, snapshot: { state: string; epoch: number }, journalDirectory: string): Promise<{ journal: SharedDocumentJournal; journalDirectory: string }> {
     const shared = new SharedDocument(
       fromBase64(snapshot.state, MAX_DOCUMENT_BYTES),
     );
@@ -1466,41 +1621,260 @@ export class CollaborationSessions {
     if (
       shared.identity().sharedDocumentId !== binding.sharedDocumentId ||
       shared.identity().epoch !== binding.epoch
-    )
+    ) {
+      shared.destroy();
       throw new Error("SESSION_IDENTITY_MISMATCH");
-    const journalDirectory = `${binding.sharedDocumentId}-epoch-${binding.epoch}`;
-    const directory = path.join(this.directory, "documents", journalDirectory);
-    let journal: SharedDocumentJournal;
-    try {
-      journal = await SharedDocumentJournal.create(directory, binding, shared);
-    } catch (error) {
-      if (String(error).includes("SESSION_EXISTS")) {
-        shared.destroy();
-        journal = await SharedDocumentJournal.open(directory);
-      } else throw error;
     }
-    // The old epoch, including unsent edits, remains on disk for explicit local recovery.
-    await previous.journal.compact();
-    const entry = this.registry.files[fileId];
-    this.registry.files[fileId] = {
-      ...entry,
-      journalDirectory,
-      role: snapshot.role,
-      initialized: true,
-    };
-    await this.saveRegistry();
+    for (let name = journalDirectory; ; name = `${journalDirectory}-${randomUUID().slice(0, 8)}`) {
+      const directory = path.join(this.directory, "documents", name);
+      try {
+        return { journal: await SharedDocumentJournal.create(directory, binding, shared), journalDirectory: name };
+      } catch (error) {
+        if (!String(error).includes("SESSION_EXISTS")) throw error;
+      }
+      // A retired journal is never opened (and its mark, which may name a copy, is kept).
+      const retired = this.registry.retiredJournals?.includes(name)
+        || await fs.access(path.join(directory, "retired.json")).then(() => true, () => false);
+      const prepared = retired ? undefined : await SharedDocumentJournal.open(directory).catch(() => undefined);
+      if (prepared && sameValue(prepared.binding, binding) && !prepared.outbox().length
+        && Buffer.from(prepared.document.vector()).equals(Buffer.from(shared.vector()))
+        && sameValue(prepared.document.project(), shared.project())) {
+        shared.destroy();
+        return { journal: prepared, journalDirectory: name };
+      }
+      prepared?.document.destroy();
+      // Never a journal in use: the record names it, or its device's edits are in it.
+      const inUse = Object.values(this.registry.files).some((entry) => (entry.journalDirectory ?? entry.sharedDocumentId) === name);
+      if (prepared && !inUse && !prepared.outbox().length)
+        await durableWrite(path.join(directory, "retired.json"), JSON.stringify({ localFileId: binding.localFileId, superseded: true }))
+          .catch(() => console.error("[collaboration] a superseded prepared journal is left unmarked"));
+    }
+  }
+  /** The file's session continues with `journal`; open editors take it from `reset`. */
+  private replaceSession(fileId: string, previous: Session, journal: SharedDocumentJournal, role: MemberRole, followedFrom?: Session): void {
     previous.stopped = true;
     previous.socket?.close();
     this.sessions.set(fileId, {
       journal,
-      role: snapshot.role,
+      role,
       status: "syncing",
       tail: Promise.resolve(),
       assets: previous.assets,
       viewing: previous.viewing,
+      ...(followedFrom ? { followedFrom } : {}),
     });
     this.emit({ type: "reset", fileId });
+  }
+  /** A window that can reach the shared sessions, and so may write to them: `pauseInput` waits for it. */
+  addWriter(window: number): void {
+    this.writers.add(window);
+  }
+  /** A closed window: it takes no more input, and sends nothing more. */
+  removeWriter(window: number): void {
+    this.writers.delete(window);
+    for (const session of this.sessions.values())
+      if (session.inputPause) this.answerPause(session.inputPause, window, true);
+  }
+  /**
+   * Stops input for the file in every window that may write to it, and waits until each says every edit
+   * it took reached main (`inputPaused`). A record is switched only then, so no edit is made on a record
+   * being retired. Edits that reach main meanwhile are taken as usual. Returns what gives input back.
+   * Fails, and gives input back, when a window could not save an edit or does not answer.
+   */
+  private async pauseInput(fileId: string, session: Session): Promise<() => void> {
+    if (session.inputPause) throw new Error("DOCUMENT_BUSY");
+    let settle!: (error?: Error) => void;
+    const answered = new Promise<void>((resolve, reject) => {
+      settle = (error) => (error ? reject(error) : resolve());
+    });
+    const pause: InputPause = { id: randomUUID(), waiting: new Set(this.writers), settle };
+    session.inputPause = pause;
+    const resume = () => {
+      if (session.inputPause !== pause) return;
+      session.inputPause = undefined;
+      this.emit({ type: "input", fileId, pauseId: pause.id, paused: false });
+    };
+    this.emit({ type: "input", fileId, pauseId: pause.id, paused: true });
+    if (!pause.waiting.size) settle();
+    const timer = setTimeout(() => settle(new Error("INPUT_PAUSE_TIMEOUT")), INPUT_PAUSE_TIMEOUT_MS);
+    try {
+      await answered;
+    } catch (error) {
+      resume();
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+    return resume;
+  }
+  /** A window's answer to `pauseInput`: `saved` when every edit it took for the file reached main. */
+  inputPaused(window: number, fileId: string, pauseId: string, saved: boolean): void {
+    const pause = this.sessions.get(fileId)?.inputPause;
+    if (pause?.id === pauseId) this.answerPause(pause, window, saved);
+  }
+  private answerPause(pause: InputPause, window: number, saved: boolean): void {
+    if (!pause.waiting.delete(window)) return;
+    if (!saved) pause.settle(new Error("LOCAL_SAVE_FAILED"));
+    else if (!pause.waiting.size) pause.settle();
+  }
+  /**
+   * For unsent edits the server refuses (`refusal`): keeps this device's version — every unsent edit
+   * included — as a private local copy titled `copyTitle`, then follows the server's version of the
+   * shared document in a new journal. The previous journal, unsent edits included, stays on disk, retired:
+   * it is neither opened nor sent again. Nothing is discarded, so an interrupted call is finished by
+   * calling again: `follow-server-<file>.json` names the copy before it is made, and the unsent edits it
+   * holds, so it is made once — or once more when edits were made since. The switch waits for a copy that
+   * holds this device's version as it is: one changed since it was made (an unsent paragraph removed from
+   * it) is left as it is, and a new copy is made.
+   *
+   * The switch (review of #574): input stops in every window and what they took is saved (`pauseInput`);
+   * the last check of the copy and the switch of the record are one step, in the record's queue of edits
+   * and in the copy's queue of local saves; the registry names the new record in memory only once it does
+   * on disk (`commitRegistry`); then input comes back. An edit that still reaches main for the old record
+   * is kept in it and in the copy (`keepFollowedEdit`).
+   */
+  async keepCopyAndFollowServer(fileId: string, copyTitle?: string): Promise<{ fileId: string; title: string }> {
+    const entry = this.registry.files[fileId];
+    if (!entry || entry.actorId !== this.actorId()) throw new Error("ACCOUNT_CHANGED");
+    const previous = await this.session(fileId);
+    if (previous.stopped || previous.failed) throw new Error("DOCUMENT_UNAVAILABLE");
+    const resume = await this.pauseInput(fileId, previous);
+    try {
+      return await this.followServer(fileId, previous, entry, copyTitle);
+    } finally {
+      resume();
+    }
+  }
+  private async followServer(fileId: string, previous: Session, entry: RegistryEntry, copyTitle?: string): Promise<{ fileId: string; title: string }> {
+    await previous.syncing?.catch(() => {});
+    await previous.tail;
+    await previous.journal.flush();
+    if (previous.failed) throw new Error("DOCUMENT_UNAVAILABLE");
+    const from = entry.journalDirectory ?? entry.sharedDocumentId;
+    const key = this.outboxKey(previous);
+    const intentPath = path.join(this.directory, `follow-server-${fileId}.json`);
+    const recorded: unknown = await fs.readFile(intentPath, "utf8").then((raw) => JSON.parse(raw), () => null);
+    // An intent of another journal (a call that finished switching) is not this call's.
+    const resumed = isObject(recorded) && recorded.from === from && typeof recorded.journalDirectory === "string"
+      && /^[A-Za-z0-9_-]+$/.test(recorded.journalDirectory) && recorded.journalDirectory !== from
+      && typeof recorded.copyFileId === "string" && /^[A-Za-z0-9_-]+$/.test(recorded.copyFileId);
+    let intent = resumed
+      ? { from, journalDirectory: recorded.journalDirectory as string, copyFileId: recorded.copyFileId as string, copied: recorded.copied }
+      : { from, journalDirectory: `${entry.sharedDocumentId}-followed-${randomUUID().slice(0, 8)}`, copyFileId: createId("file"), copied: key };
+    // This device's version, every unsent edit included: what the copy must hold.
+    const device = await this.exportDocument(fileId);
+    const holdsDevice = async (copyFileId: string): Promise<boolean> =>
+      holdsVersion(await this.local.withLocalLibrary(() => this.local.loadDocument(copyFileId)).catch(() => null), device);
+    const files = await this.local.withLocalLibrary(() => this.local.listFiles());
+    let copy = intent.copied === key ? files.find((file) => file.fileId === intent.copyFileId) : undefined;
+    // A copy an interrupted call made is used only while it is still this device's version.
+    const changed = copy !== undefined && !(await holdsDevice(copy.fileId));
+    if (changed) copy = undefined;
+    if (!copy) {
+      if (intent.copied !== key || changed || !resumed) {
+        if (intent.copied !== key || changed) intent = { ...intent, copyFileId: createId("file"), copied: key };
+        await durableWrite(intentPath, JSON.stringify(intent));
+      }
+      const document = structuredClone(device);
+      document.docId = `doc_${randomUUID()}`;
+      if (copyTitle) document.metadata = { ...document.metadata, title: copyTitle };
+      // Like "ローカルコピーを保存": never into a place I share.
+      const place = await this.local.privateFilePlace();
+      const created = await this.local.withLocalLibrary(() => this.local.createFileFromDocument({ ...place, document }, { fileId: intent.copyFileId }));
+      if (!created.file || !(await holdsDevice(created.file.fileId))) throw new Error("LOCAL_SAVE_FAILED");
+      copy = created.file;
+    }
+    const { fileId: copyFileId, title } = copy;
+    const snapshot = await this.action<{ state: string; role: MemberRole; epoch: number }>(fileId, "snapshot");
+    validateSnapshot(snapshot, entry.sharedDocumentId);
+    const prepared = await this.snapshotJournal(previous, snapshot, intent.journalDirectory);
+    const { journal } = prepared;
+    if (prepared.journalDirectory !== intent.journalDirectory) {
+      // The server's version changed since an earlier attempt prepared its journal: a call after this one
+      // resumes with the new journal.
+      intent = { ...intent, journalDirectory: prepared.journalDirectory };
+      try {
+        await durableWrite(intentPath, JSON.stringify(intent));
+      } catch (error) {
+        journal.document.destroy();
+        throw error;
+      }
+    }
+    let switched: boolean;
+    try {
+      // One step, in the record's queue (no edit lands between the check and the switch: one that came
+      // after the copy was made changed the unsent edits, so the next call makes a copy that has it) and
+      // in the copy's queue of local saves (no save of the copy lands between them either).
+      switched = await this.serial(previous, () => this.local.runExclusive(copyFileId, async () => {
+        if (this.sessions.get(fileId) !== previous || !sameRecord(this.registry.files[fileId], entry) || this.outboxKey(previous) !== key) return false;
+        // Read once more right before the old record is retired: the copy may have been edited meanwhile.
+        if (!(await holdsDevice(copyFileId))) return false;
+        const pending = previous.journal.pendingCount();
+        await this.commitRegistry((draft) => {
+          const current = draft.files[fileId];
+          if (!current || !sameRecord(current, entry)) throw new Error("SHARED_DOCUMENT_CHANGED");
+          draft.files[fileId] = { ...current, journalDirectory: intent.journalDirectory, role: snapshot.role, initialized: true };
+          draft.retiredJournals = [...new Set([...draft.retiredJournals ?? [], from])];
+        });
+        await durableWrite(path.join(previous.journal.directory, "retired.json"), JSON.stringify({ localFileId: fileId, followedServer: intent.journalDirectory, copyFileId }))
+          .catch(() => console.error("[collaboration] the retired journal is named in the registry only"));
+        logLedgerEvent(path.join(path.dirname(this.directory), "data"), "shared-document-followed-server", {
+          fileId, copyFileId, pending, retiredJournal: from, journal: intent.journalDirectory,
+        });
+        previous.followed = { copyFileId, device, title };
+        this.replaceSession(fileId, previous, journal, snapshot.role, previous);
+        return true;
+      }));
+    } catch (error) {
+      journal.document.destroy();
+      throw error;
+    }
+    if (!switched) {
+      journal.document.destroy();
+      throw new Error("SHARED_DOCUMENT_CHANGED");
+    }
+    await fs.rm(intentPath, { force: true });
+    // Done only once the record syncs with the server. A failure (the version changed again meanwhile, or
+    // the server cannot be reached) is the caller's to show; the copy and the switch stay as they are.
     await this.flush(fileId, true);
+    return { fileId: copyFileId, title };
+  }
+  /**
+   * An edit of a record that followed the server's version, which reached main after the switch (its
+   * window had not stopped). It is not dropped: the retired record keeps it with the rest, and the copy
+   * takes it — or, when the copy was changed or removed since, a new copy keeps this version. Runs in the
+   * record's queue.
+   */
+  private async keepFollowedEdit(fileId: string, session: Session, encoded: string, operationId: string, kind: "manual" | "undo" | "redo", epoch: number): Promise<void> {
+    const followed = session.followed!;
+    if (epoch !== session.journal.binding.epoch) throw new Error("EPOCH_CHANGED");
+    const update = fromBase64(encoded);
+    session.journal.document.prepareUpdate(update, (document) => { parseSigmaDocument(document); }).destroy();
+    const actorId = this.registry.files[fileId]?.actorId ?? this.actorId();
+    if (!actorId) throw new Error("ACCOUNT_CHANGED");
+    await session.journal.append(update, { operationId, actorId, kind }, true);
+    const device = this.exportRecord(session);
+    await this.local.runExclusive(followed.copyFileId, async () => {
+      const file = (await this.local.withLocalLibrary(() => this.local.listFiles())).find((item) => item.fileId === followed.copyFileId);
+      const saved = file ? await this.local.withLocalLibrary(() => this.local.loadDocument(file.fileId)).catch(() => null) : null;
+      if (file && saved && holdsVersion(saved, followed.device)) {
+        const result = await this.local.withLocalLibrary(() => this.local.saveDocument(file.fileId, {
+          ...device, docId: saved.docId, metadata: { ...device.metadata, title: saved.metadata.title },
+        }, { expectedRevision: file.revision }));
+        if (!result.ok) throw new Error(result.error ?? "LOCAL_SAVE_FAILED");
+      } else {
+        const document = { ...structuredClone(device), docId: `doc_${randomUUID()}` };
+        document.metadata = { ...document.metadata, title: followed.title };
+        const place = await this.local.privateFilePlace();
+        const created = await this.local.withLocalLibrary(() => this.local.createFileFromDocument({ ...place, document }));
+        if (!created.file) throw new Error("LOCAL_SAVE_FAILED");
+        followed.copyFileId = created.file.fileId;
+      }
+      followed.device = device;
+    });
+    logLedgerEvent(path.join(path.dirname(this.directory), "data"), "shared-document-followed-edit-kept", {
+      fileId, copyFileId: followed.copyFileId, operationId, retiredJournal: path.basename(session.journal.directory),
+    });
   }
   async presence(fileId: string, state: PresenceState | null): Promise<void> {
     const session = await this.session(fileId);
@@ -1584,6 +1958,10 @@ export class CollaborationSessions {
     const session = await this.session(fileId);
     await session.tail;
     await this.loadAssets(fileId, true);
+    return this.exportRecord(session);
+  }
+  /** A record's document with its images inside (`exportDocument`, for a record no longer the file's). */
+  private exportRecord(session: Session): SigmaDocument {
     const replace = (value: unknown): unknown => {
       if (Array.isArray(value)) return value.map(replace);
       if (!isObject(value)) return value;
@@ -1601,7 +1979,7 @@ export class CollaborationSessions {
         ]),
       );
     };
-    return parseSigmaDocument(replace(this.project(fileId)!));
+    return parseSigmaDocument(replace(parseSigmaDocument(session.journal.document.project())));
   }
   async asset(
     fileId: string,
@@ -1930,6 +2308,11 @@ export class CollaborationSessions {
       pendingOperations: session.journal.pendingCount(),
       pendingAssets: [...session.unsentAssets ?? []].filter((id) => !session.refusedAssets?.has(id)).length,
       ...(session.recovery ? { recovery: { images: session.recovery.images.map((image) => ({ ...image })) } } : {}),
+      ...(session.refusal ? { refusal: {
+        code: session.refusal.code,
+        ...(session.refusal.reason ? { reason: session.refusal.reason } : {}),
+        ...(session.refusal.position ? { position: session.refusal.position } : {}),
+      } } : {}),
     };
   }
   /**
@@ -1938,38 +2321,135 @@ export class CollaborationSessions {
    * edits that later removed or replaced it, sends the edits as one merged update, which the server
    * validates as the resulting document. Edits that still cannot be sent stay in the journal and wait
    * for the user (`recovery`); the server's latest content is merged in by `/sync` as always.
+   *
+   * Refused for anything else (`isEditRefusal`, MISS.md R21), the edits are sent once as one merged
+   * update too: a later edit may have undone what the server refuses. Refused again, they stay in the
+   * journal and are not sent again (`refusal`) until they change, the app or the server is updated, or
+   * the user retries; the user can keep them as a copy and follow the server's version instead
+   * (`keepCopyAndFollowServer`).
    */
   private async sendOutbox(fileId: string, prefix: string): Promise<void> {
     const session = this.require(fileId);
     if (!session.journal.pendingCount()) {
       session.recovery = undefined;
+      await this.clearRefusal(session);
       return;
     }
     this.assertNotAwaitingRecovery(session);
+    const held = session.refusal;
+    if (held && !(await this.retriesRefusal(session, held)))
+      throw new HeldRefusal(held.code, held.status, 0, { action: "updates", ...(held.reason ? { reason: held.reason } : {}), ...(held.operationId ? { operationId: held.operationId } : {}) });
     let repaired = false;
-    let merged = false;
+    // Edits refused before go straight to one merged update: their oldest would be refused alone again.
+    let merged: "asset" | "refusal" | undefined = held && session.journal.pendingCount() > 1 && this.mergedOutbox(session) ? "refusal" : undefined;
+    let refused: CollaborationHttpError | undefined;
     for (;;) {
       try {
-        if (merged) await this.sendMerged(fileId, prefix);
-        else await this.sendBatches(fileId, prefix);
+        if (merged) {
+          const count = await this.sendMerged(fileId, prefix);
+          if (merged === "asset") this.logAssetRepair(fileId, { merged: count });
+          else this.logRefusal("shared-document-edits-merged", fileId, refused ? refusalCause(refused) : held, { merged: count, held: Boolean(held) });
+        } else await this.sendBatches(fileId, prefix);
         session.recovery = undefined;
         session.unresolvedAssets = undefined;
+        await this.clearRefusal(session);
         return;
       } catch (error) {
-        if (!isAssetRefusal(error)) throw error;
-        if (!repaired) {
-          repaired = true;
-          const updates = session.journal.outbox().map((item) => fromBase64(item.update));
-          if (await this.repairAssets(fileId, error, updates)) continue;
+        if (isAssetRefusal(error)) {
+          if (!repaired) {
+            repaired = true;
+            const updates = session.journal.outbox().map((item) => fromBase64(item.update));
+            if (await this.repairAssets(fileId, error, updates)) continue;
+          }
+          if (!merged && session.journal.pendingCount() > 1 && this.mergedOutbox(session)) {
+            merged = "asset";
+            continue;
+          }
+          session.recovery = { key: this.recoveryKey(session), images: this.recoveryImages(session, error) };
+          throw error;
         }
+        if (!isEditRefusal(error)) throw error;
+        refused ??= error;
         if (!merged && session.journal.pendingCount() > 1 && this.mergedOutbox(session)) {
-          merged = true;
+          merged = "refusal";
           continue;
         }
-        session.recovery = { key: this.recoveryKey(session), images: this.recoveryImages(session, error) };
+        await this.holdRefusal(fileId, error, [refused, ...held ? [held.operationId] : []], Boolean(merged));
         throw error;
       }
     }
+  }
+  /** Which unsent edits wait: their operation ids, in order. */
+  private outboxKey(session: Session): string {
+    return createHash("sha256").update(JSON.stringify(session.journal.outbox().map((item) => item.identity.operationId))).digest("hex");
+  }
+  /** Whether refused edits are sent again now: they changed, the app or the server was updated, or the user asked. */
+  private async retriesRefusal(session: Session, held: EditRefusal): Promise<boolean> {
+    if (session.retryRefused) {
+      session.retryRefused = false;
+      return true;
+    }
+    if (held.key !== this.outboxKey(session) || held.appVersion !== this.appVersion) return true;
+    const revision = await this.serverRevisionHash();
+    return revision !== null && revision !== held.serverRevisionHash;
+  }
+  /**
+   * Keeps the refusal beside the journal so the edits are not sent again, even after a restart.
+   * `named`: the refusals of this attempt (a merged update names itself, so the refusal of the edits one by
+   * one names the edit) and the edit named before, to find the refused edit among the unsent ones.
+   */
+  private async holdRefusal(fileId: string, error: CollaborationHttpError, named: (CollaborationHttpError | string | undefined)[], merged: boolean): Promise<void> {
+    const session = this.require(fileId);
+    const ids = session.journal.outbox().map((item) => item.identity.operationId);
+    const operationId = named.map((item) => item instanceof CollaborationHttpError ? item.details.operationId : item)
+      .find((id): id is string => Boolean(id && ids.includes(id)));
+    const refusal: EditRefusal = {
+      version: 1,
+      key: this.outboxKey(session),
+      appVersion: this.appVersion,
+      serverRevisionHash: await this.serverRevisionHash(),
+      ...refusalCause(error),
+      ...(operationId ? { operationId, position: ids.indexOf(operationId) + 1 } : {}),
+      at: new Date().toISOString(),
+    };
+    session.refusal = refusal;
+    session.retryRefused = false;
+    await durableWrite(path.join(session.journal.directory, REFUSAL_FILE), JSON.stringify(refusal)).catch(() => {
+      console.error("[collaboration] unable to keep a refusal; the edits are held for this run only");
+    });
+    this.logRefusal("shared-document-edits-held", fileId, refusal, {
+      pending: ids.length, merged, ...(refusal.position ? { position: refusal.position, refusedOperationId: operationId } : {}),
+    });
+  }
+  private async clearRefusal(session: Session): Promise<void> {
+    if (!session.refusal) return;
+    session.refusal = undefined;
+    session.retryRefused = false;
+    await fs.rm(path.join(session.journal.directory, REFUSAL_FILE), { force: true });
+  }
+  /**
+   * The hash of the deployment the server names in `/health`, read at most every `SERVER_REVISION_TTL_MS`.
+   * Null when it names none or cannot be read: an update is then not noticed, and the edits wait for the
+   * other signals.
+   */
+  private async serverRevisionHash(): Promise<string | null> {
+    const read = this.serverRevisionRead;
+    if (read && Date.now() - read.at < SERVER_REVISION_TTL_MS) return read.value;
+    const value = await this.request<{ revision?: unknown }>("/health").then(
+      (health) => isObject(health) && typeof health.revision === "string" && health.revision.length > 0 && health.revision.length <= 200
+        ? revisionHash(health.revision) : null,
+      () => null,
+    );
+    this.serverRevisionRead = { value, at: Date.now() };
+    return value;
+  }
+  /** Codes and identifiers only (never the material), like every refusal (MISS.md R3, R21). */
+  private logRefusal(event: "shared-document-edits-merged" | "shared-document-edits-held", fileId: string, cause: Pick<EditRefusal, "code" | "status" | "reason"> | undefined, fields: Record<string, unknown>): void {
+    logLedgerEvent(path.join(path.dirname(this.directory), "data"), event, {
+      fileId,
+      ...fields,
+      ...(cause ? { code: cause.code, status: cause.status, reason: readRefusalReason(cause.reason) ?? cause.code } : {}),
+    });
   }
   /** The unsent edits as one update, when that fits in one operation. */
   private mergedOutbox(session: Session): { operationIds: string[]; update: Uint8Array } | undefined {
@@ -1977,7 +2457,8 @@ export class CollaborationSessions {
     const update = mergeOperationUpdates(pending.map((item) => fromBase64(item.update)));
     return update.byteLength > MAX_UPDATE_BYTES ? undefined : { operationIds: pending.map((item) => item.identity.operationId), update };
   }
-  private async sendMerged(fileId: string, prefix: string): Promise<void> {
+  /** Sends the unsent edits as one update; returns how many it carried. */
+  private async sendMerged(fileId: string, prefix: string): Promise<number> {
     const session = this.require(fileId);
     const merged = this.mergedOutbox(session);
     if (!merged) throw new CollaborationHttpError("PAYLOAD_LIMIT", 413);
@@ -1991,7 +2472,7 @@ export class CollaborationSessions {
     // The server holds every merged edit now; a crash before the last acknowledgement resends the
     // rest, which the server accepts again as nothing.
     for (const id of merged.operationIds) await session.journal.acknowledge(id);
-    this.logAssetRepair(fileId, { merged: merged.operationIds.length });
+    return merged.operationIds.length;
   }
   /**
    * Creates the document on the server from its initial state, repairing a refusal for its images as
@@ -2235,13 +2716,55 @@ export class CollaborationSessions {
       detail: this.syncDetail(session),
     });
   }
-  private saveRegistry(): Promise<void> {
-    const data = JSON.stringify(this.registry);
-    const next = this.registryTail.then(() =>
-      durableWrite(path.join(this.directory, "registry.json"), data),
-    );
+  /**
+   * Changes the registry: `change` edits a copy, the copy is written to disk, and memory takes it only
+   * once it is there. Memory never names a record the disk does not: a later write would put it there
+   * (review of #574: after a failed write, the next one retired a record still in use). When writing
+   * fails, nothing changes and the caller gets the error. Changes are made one at a time, each on what
+   * the previous one left, so `change` reads the draft, not what it saw before.
+   */
+  private commitRegistry(change: (draft: RegistryDraft) => void): Promise<void> {
+    const next = this.registryTail.then(async () => {
+      const draft: RegistryDraft = { ...this.registry, files: { ...this.registry.files } };
+      change(draft);
+      const file = path.join(this.directory, "registry.json");
+      let renamed = false;
+      try {
+        await durableWrite(file, JSON.stringify(draft), () => { renamed = true; });
+      } catch (error) {
+        // Writing can fail once the new registry is in place (the folder's sync after the rename). Put
+        // back the one memory holds, so the disk names the records memory does.
+        if (renamed) await durableWrite(file, JSON.stringify(this.registry)).catch(() => this.stopWritesOnUnsureRecords(draft));
+        throw error;
+      }
+      this.registry = frozenRegistry(draft);
+    });
     this.registryTail = next.catch(() => {});
     return next;
+  }
+  /**
+   * The disk may name `draft` while memory does not, and it could not be put back. A record that either one
+   * retires or leaves takes no more edits, so none is made only into a record the next start does not
+   * open: they wait in the window, which says the material could not be saved.
+   */
+  private stopWritesOnUnsureRecords(draft: RegistryDraft): void {
+    const retired = new Set(this.registry.retiredJournals ?? []);
+    const retiring = new Set((draft.retiredJournals ?? []).filter((journal) => !retired.has(journal)));
+    for (const [fileId, session] of this.sessions) {
+      const entry = this.registry.files[fileId];
+      const next = draft.files[fileId];
+      const kept = entry === next || (entry !== undefined && next !== undefined && sameRecord(next, entry));
+      if (kept && !retiring.has(path.basename(session.journal.directory))) continue;
+      session.failed = true;
+      this.status(fileId, "save-error");
+    }
+  }
+  /** Changes a file's entry while it still names the record `entry` names (otherwise there is nothing to change). */
+  private changeEntry(fileId: string, entry: RegistryEntry, change: Partial<Pick<RegistryEntry, "role" | "initialized">>): Promise<void> {
+    return this.commitRegistry((draft) => {
+      const current = draft.files[fileId];
+      if (current && sameRecord(current, entry)) draft.files[fileId] = { ...current, ...change };
+    });
   }
   private async requestRaw(
     route: string,
