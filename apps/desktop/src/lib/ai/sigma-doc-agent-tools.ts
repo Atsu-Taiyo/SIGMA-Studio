@@ -2728,9 +2728,12 @@ function draftConvertSvgImage(session: SigmaDocAgentSession, rawArgs: Record<str
   }
   const measured = rawArgs.measuredConversion === undefined ? null : MeasuredSvgConversionSchema.parse(rawArgs.measuredConversion);
   const measurement: SvgConversionMeasurement = measured ? "app" : "estimate";
+  const conversionAsset = asset && typeof rawArgs.svgSource === "string"
+    ? { ...asset, props: { ...asset.props, src: rawArgs.svgSource } }
+    : asset;
   let conversion: z.infer<typeof MeasuredSvgConversionSchema>;
   try {
-    conversion = measured ?? convertSvgImageShape({ image, asset }, undefined, undefined, undefined, { lineSizes: AI_SVG_CONVERSION_LINE_SIZES });
+    conversion = measured ?? convertSvgImageShape({ image, asset: conversionAsset }, undefined, undefined, undefined, { lineSizes: AI_SVG_CONVERSION_LINE_SIZES });
   } catch (error) {
     if (error instanceof SvgConversionError) {
       throw new Error(tv(error.reason === "source" ? "svg.convertSource" : "svg.convertUnsupported"));

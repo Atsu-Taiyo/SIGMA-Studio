@@ -2,6 +2,7 @@
 //
 //   node scripts/design-baseline.mjs check --base <ref>   記録が base より増えていないかを確かめ、例外で新しく止めた違反を一覧にする (CI)
 //   node scripts/design-baseline.mjs inventory            画面ごとの違反の一覧を Markdown で出す
+//   node scripts/design-baseline.mjs prune-document-values 紙面の値の記録 (apps/desktop/document-values.json) から、定義の無くなった名前を消す
 //
 // ESLint の bulk suppressions は、記録より違反が増えたファイルだけを落とし、直して減ったのに記録が残ると落ちる。
 // ただし `eslint --suppress-all` を打てば、新しい違反も記録に足せてしまう。ここではその足し算を止める。
@@ -10,6 +11,8 @@
 // 例外 (`eslint-disable-next-line design-system/… -- 理由`) は、理由の文の良し悪しを機械では判定しない。check は、ESLint が例外で
 // 止めた違反を base と比べ、この変更で新しく止めた違反をファイル・行・規則・理由の一覧にしてログとジョブのまとめ
 // (GITHUB_STEP_SUMMARY) に出す。理由は PR のレビューで人が読む。
+// 教材の紙面の値 (--doc-*) は値の規則から外したファイルに置くので、名前と値を apps/desktop/document-values.json に記録する。
+// 記録に無い定義は lint (design-system/document-value) が直書きの値と同じに落とし、check は記録が base より増えたら落とす。
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -20,6 +23,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const DESKTOP = "apps/desktop";
 export const SUPPRESSIONS = `${DESKTOP}/eslint-suppressions.json`;
+export const DOCUMENT_VALUES = `${DESKTOP}/document-values.json`;
+const DOCUMENT_VALUE_RULE = "design-system/document-value";
 const PLUGIN = `${DESKTOP}/eslint/design-system.mjs`;
 const RULE_PREFIX = "design-system/";
 export const ALLOW_INCREASE_LABEL = "design-baseline-increase";
@@ -49,6 +54,66 @@ export function compareBaselines({ base, head, renames = new Map(), newRules = n
     }
   }
   return { increases, foreign };
+}
+
+// ---------------------------------------------------------------------------
+// Document values
+// ---------------------------------------------------------------------------
+
+/**
+ * 紙面の値の記録 (head) のうち、base に無い名前と、base と値が違う名前を返す。記録から消えた名前は数えない (減るのはよい)。
+ * 値の定義のファイルは値の規則から外してあるので、記録に足した値は、直書きの値を1件足したのと同じに数える。
+ * @param {object} options
+ * @param {Record<string, Record<string, string>>} options.base base の記録 (ファイルが無ければ {})
+ * @param {Record<string, Record<string, string>>} options.head いまの記録
+ * @returns {Array<{file: string, name: string, value: string, base?: string}>} file は apps/desktop からの相対パス
+ */
+export function compareDocumentValues({ base, head }) {
+  const added = [];
+  for (const [file, values] of Object.entries(head)) {
+    const before = base[file] ?? {};
+    for (const [name, value] of Object.entries(values)) {
+      const previous = Object.hasOwn(before, name) ? before[name] : undefined;
+      if (previous !== value) added.push(previous === undefined ? { file, name, value } : { file, name, value, base: previous });
+    }
+  }
+  return added;
+}
+
+/** 記録した紙面の値を1行にする。 */
+const documentValueLine = ({ name, value, base }) => (base === undefined ? `${name}: ${value}` : `${name}: ${base} → ${value}`);
+
+/**
+ * 記録した紙面の値の一覧を Markdown にする (ジョブのまとめに出す)。
+ * @param {Array<{file: string, name: string, value: string, base?: string}>} values
+ * @param {string} baseRef
+ */
+export function recordedDocumentValuesMarkdown(values, baseRef) {
+  const cell = (value) => value.replace(/\r?\n/g, " ").replace(/\|/g, "\\|");
+  return [
+    `### この変更で記録した紙面の値 (${values.length} 件)`,
+    "",
+    `${baseRef} の記録 (${DOCUMENT_VALUES}) に無い名前と、値を変えた名前。値の規則を通らない値なので、直書きの値を1件足したのと同じに数える。教材の紙面に要る値かを PR のレビューで確かめる (DESIGN.md > Checks)。`,
+    "",
+    "| ファイル | 名前 | 値 |",
+    "| --- | --- | --- |",
+    ...values.map(({ file, name, value, base }) => `| ${cell(`${DESKTOP}/${file}`)} | ${cell(name)} | ${cell(base === undefined ? value : `${base} → ${value}`)} |`),
+    "",
+  ].join("\n");
+}
+
+/**
+ * 紙面の値の記録から、定義のファイルに無くなった名前を消した記録を返す。
+ * @param {Record<string, Record<string, string>>} record
+ * @param {(file: string) => Set<string>} definedNames ファイル (apps/desktop からの相対パス) で定義している名前
+ */
+export function prunedDocumentValues(record, definedNames) {
+  return Object.fromEntries(
+    Object.entries(record).map(([file, values]) => {
+      const defined = definedNames(file);
+      return [file, Object.fromEntries(Object.entries(values).filter(([name]) => defined.has(name)))];
+    }),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -469,6 +534,13 @@ async function check(baseRef) {
   const baseRules = await rulesAtRef(baseRef);
   const newRules = new Set([...currentRules].filter((rule) => !baseRules.has(rule)));
   const { increases, foreign } = compareBaselines({ base, head, renames: renamesSince(baseRef), newRules });
+  // 紙面の値の記録。記録を確かめる規則をこの変更で足したときは、記録が増えてよい (違反の記録と同じ)。
+  const recordedValues = newRules.has(DOCUMENT_VALUE_RULE)
+    ? []
+    : compareDocumentValues({
+        base: JSON.parse(readAtRef(baseRef, DOCUMENT_VALUES) ?? "{}"),
+        head: JSON.parse(readFileSync(path.join(root, DOCUMENT_VALUES), "utf8")),
+      });
   const changes = changesSince(baseRef);
   const lint = await desktopLint();
   const added = await findAddedViolations({ changes, lint });
@@ -482,12 +554,19 @@ async function check(baseRef) {
     console.error(`${SUPPRESSIONS} に design-system 以外の規則があります。bulk suppressions で記録してよいのはデザインの決まりだけです:`);
     for (const entry of foreign) console.error(`  ${entry}`);
   }
-  if (increases.length > 0 || added.length > 0) {
+  if (recordedValues.length > 0 && process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${recordedDocumentValuesMarkdown(recordedValues, baseRef)}\n`);
+  }
+  if (increases.length > 0 || added.length > 0 || recordedValues.length > 0) {
     const allowed = process.env.DESIGN_BASELINE_ALLOW_INCREASE === "true";
     const report = console[allowed ? "log" : "error"];
     if (increases.length > 0) {
       report(`${SUPPRESSIONS} の違反の記録が ${baseRef} より増えています:`);
       for (const { file, rule, base: before, head: after } of increases) report(`  ${file}  ${rule}  ${before} → ${after}`);
+    }
+    if (recordedValues.length > 0) {
+      report(`${DOCUMENT_VALUES} の紙面の値の記録が ${baseRef} より増えています (直書きの値を足したのと同じに数えます):`);
+      for (const value of recordedValues) report(`  ${DESKTOP}/${value.file}  ${documentValueLine(value)}`);
     }
     if (added.length > 0) {
       report(`${baseRef} から足した行・書き換えた行にデザインの決まりの違反があります (件数が記録の内でも落とします):`);
@@ -502,15 +581,40 @@ async function check(baseRef) {
           "",
           "新しく書いた箇所の違反は記録に足さず、トークンや共通部品に直してください (DESIGN.md > Checks)。",
           "どうしても決まりの外の値が要る1か所は、理由を添えて `eslint-disable-next-line design-system/<規則> -- 理由` と書きます。",
+          `教材の紙面の値 (--doc-*) は、紙面に要る値だけを ${DOCUMENT_VALUES} に記録します。アプリの画面の見た目はトークンで書きます。`,
           `検査の範囲を広げた変更などで、記録を増やすのが正しいときは、PR に ${ALLOW_INCREASE_LABEL} ラベルを付けて再実行します。`,
         ].join("\n"),
       );
     }
   }
-  if (!failed && increases.length === 0 && added.length === 0) {
-    console.log(`${SUPPRESSIONS} は ${baseRef} より増えておらず、足した行・書き換えた行に違反はありません。`);
+  if (!failed && increases.length === 0 && added.length === 0 && recordedValues.length === 0) {
+    console.log(`${SUPPRESSIONS} と ${DOCUMENT_VALUES} は ${baseRef} より増えておらず、足した行・書き換えた行に違反はありません。`);
   }
   return failed ? 1 : 0;
+}
+
+/** 値の定義のファイル (CSS) が定義している名前。CSS は apps/desktop の @eslint/css-tree で読む。 */
+export function definedDocumentValueNames(file) {
+  const csstree = createRequire(path.join(root, DESKTOP, "package.json"))("@eslint/css-tree");
+  const names = new Set();
+  csstree.walk(csstree.parse(readFileSync(path.join(root, DESKTOP, file), "utf8")), {
+    visit: "Declaration",
+    enter(node) {
+      names.add(node.property);
+    },
+  });
+  return names;
+}
+
+function pruneDocumentValues() {
+  const file = path.join(root, DOCUMENT_VALUES);
+  const record = JSON.parse(readFileSync(file, "utf8"));
+  const pruned = prunedDocumentValues(record, definedDocumentValueNames);
+  const removed = Object.entries(record).flatMap(([name, values]) => Object.keys(values).filter((key) => !Object.hasOwn(pruned[name], key)).map((key) => `${name} ${key}`));
+  if (removed.length === 0) return;
+  writeFileSync(file, `${JSON.stringify(pruned, null, 2)}\n`);
+  console.log(`${DOCUMENT_VALUES} から、定義の無くなった紙面の値を消しました:`);
+  for (const entry of removed) console.log(`  ${entry}`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -521,8 +625,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     process.exitCode = await check(baseRef);
   } else if (command === "inventory") {
     console.log(inventoryMarkdown(JSON.parse(readFileSync(path.join(root, SUPPRESSIONS), "utf8"))));
+  } else if (command === "prune-document-values") {
+    pruneDocumentValues();
   } else {
-    console.error("使い方: node scripts/design-baseline.mjs check [--base <ref>] | inventory");
+    console.error("使い方: node scripts/design-baseline.mjs check [--base <ref>] | inventory | prune-document-values");
     process.exitCode = 2;
   }
 }

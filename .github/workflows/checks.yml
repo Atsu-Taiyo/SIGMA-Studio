@@ -79,6 +79,7 @@ jobs:
       # Lint only fails new ones in a file, so stop the record itself from growing past the base branch.
       # The record only counts per file and rule, so also compare each unsuppressed violation in the changed files
       # with the base branch and fail the ones on added or rewritten lines.
+      # document-values.json records the document values (--doc-*) that skip the value rules; it may not grow either.
       - name: Keep the recorded design violations from growing
         if: ${{ github.event_name == 'pull_request' }}
         run: |

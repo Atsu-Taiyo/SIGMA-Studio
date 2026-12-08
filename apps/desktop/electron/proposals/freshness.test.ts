@@ -589,7 +589,7 @@ describe("findRequestSelectionConflictIds / findProposalFreshnessConflictIds", (
 });
 
 describe("shouldAutoApplyProposal", () => {
-  const pendingVerified = { status: "pending" as const, verification: { validationOk: true }, baseRevision: 3 };
+  const pendingVerified = { provider: null, status: "pending" as const, verification: { validationOk: true }, baseRevision: 3 };
 
   it("returns true when the setting is on, proposal is pending+verified, and revisions match", () => {
     expect(shouldAutoApplyProposal({ settingEnabled: true, proposal: pendingVerified, currentRevision: 3 })).toBe(true);
@@ -597,6 +597,14 @@ describe("shouldAutoApplyProposal", () => {
 
   it("returns false when the setting is off", () => {
     expect(shouldAutoApplyProposal({ settingEnabled: false, proposal: pendingVerified, currentRevision: 3 })).toBe(false);
+  });
+
+  it("leaves verified external proposals for manual approval even after rebasing", () => {
+    expect(shouldAutoApplyProposal({
+      settingEnabled: true,
+      proposal: { ...pendingVerified, provider: "external", baseRevision: 4 },
+      currentRevision: 4,
+    })).toBe(false);
   });
 
   it("returns false when the proposal is not pending", () => {
@@ -843,6 +851,7 @@ describe("shouldAutoApplyProposal (conflict gate)", () => {
       shouldAutoApplyProposal({
         settingEnabled: true,
         proposal: {
+          provider: null,
           status: "pending",
           verification: { validationOk: true },
           baseRevision: 3,
@@ -996,6 +1005,7 @@ describe("merge-capable proposals with operations the merge does not cover", () 
 
 describe("shouldAutoApplyProposal after an automatic approval was deferred", () => {
   const proposal = {
+    provider: null,
     status: "pending" as const,
     verification: { validationOk: true },
     baseRevision: 3,

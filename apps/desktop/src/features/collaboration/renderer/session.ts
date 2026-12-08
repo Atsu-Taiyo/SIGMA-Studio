@@ -146,6 +146,7 @@ export class RendererDocumentSession implements DocumentSession {
     return backups.filter(backup => Number.isFinite(Date.parse(backup.created_at))).map((backup): DocumentSessionVersionEntry => ({
       versionId: backup.id, capturedAt: backup.created_at,
       kind: backup.kind === "auto" || backup.kind === "restore" ? backup.kind : "manual",
+      ...(backup.protectedFromAgent === true ? { protectedFromAgent: true } : {}),
     })).sort((a, b) => Date.parse(b.capturedAt) - Date.parse(a.capturedAt));
   }
   readonly versionHistory: DocumentSessionVersionHistory = {
