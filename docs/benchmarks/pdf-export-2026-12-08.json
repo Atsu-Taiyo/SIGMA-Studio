@@ -10,6 +10,49 @@
     "renderer": "production static (electron:prepare)",
     "trace": false
   },
+  "notes": "Shared macOS host had high load average (up to ~450-1000) during measurements. Absolute timings reflect host load at measurement time; see interleavedAB for back-to-back paired before/after speedup ratios with os.loadavg() recorded per run.",
+  "interleavedAB": [
+    {
+      "case": "short",
+      "round": 1,
+      "before": { "loadAvg": [489.78, 449.32, 480.05], "coldSaveMs": 2673.4, "warmSaveMs": 2099.5, "pdfBytes": 115711, "nodes": 728 },
+      "after": { "loadAvg": [479.99, 454.47, 480.68], "coldSaveMs": 1253.3, "warmSaveMs": 1066.1, "pdfBytes": 96190, "nodes": 607 },
+      "speedupCold": 2.13,
+      "speedupWarm": 1.97
+    },
+    {
+      "case": "short",
+      "round": 2,
+      "before": { "loadAvg": [454.19, 450.94, 478.18], "coldSaveMs": 2339.8, "warmSaveMs": 1912.2, "pdfBytes": 115709, "nodes": 728 },
+      "after": { "loadAvg": [447.09, 448.83, 475.96], "coldSaveMs": 2286.3, "warmSaveMs": 1424.4, "pdfBytes": 96190, "nodes": 607 },
+      "speedupCold": 1.02,
+      "speedupWarm": 1.34
+    },
+    {
+      "case": "10",
+      "round": 1,
+      "before": { "loadAvg": [564.56, 479.31, 485.18], "coldSaveMs": 7331.9, "warmSaveMs": 6873.0, "pdfBytes": 556152, "nodes": 19850 },
+      "after": { "loadAvg": [740.55, 544.13, 508.94], "coldSaveMs": 3036.6, "warmSaveMs": 2422.2, "pdfBytes": 152404, "nodes": 14657 },
+      "speedupCold": 2.41,
+      "speedupWarm": 2.84
+    },
+    {
+      "case": "10",
+      "round": 2,
+      "before": { "loadAvg": [939.84, 664.42, 558.98], "coldSaveMs": 8156.5, "warmSaveMs": 7467.8, "pdfBytes": 556152, "nodes": 19850 },
+      "after": { "loadAvg": [1002.23, 734.33, 593.32], "coldSaveMs": 4012.1, "warmSaveMs": 3039.8, "pdfBytes": 152404, "nodes": 14657 },
+      "speedupCold": 2.03,
+      "speedupWarm": 2.46
+    },
+    {
+      "case": "40",
+      "round": 1,
+      "before": { "loadAvg": [459.29, 677.43, 601.46], "coldSaveMs": 34750.0, "warmSaveMs": 50350.6, "pdfBytes": 2227383, "nodes": 152600 },
+      "after": { "loadAvg": [325.46, 576.15, 570.05], "coldSaveMs": 5201.2, "warmSaveMs": 5073.9, "pdfBytes": 405644, "nodes": 59897 },
+      "speedupCold": 6.68,
+      "speedupWarm": 9.92
+    }
+  ],
   "before": [
     {
       "case": "short",

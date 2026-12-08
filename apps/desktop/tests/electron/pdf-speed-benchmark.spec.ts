@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { loadavg, tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
@@ -247,6 +247,7 @@ for (const caseKey of CASES) {
       const summary = {
         case: caseKey,
         pageCount: editorPageCount,
+        loadAvg: loadavg().map((v) => Number(v.toFixed(2))),
         tikzMs: Number(tikzMs.toFixed(1)),
         previewMs: Number(previewMs.toFixed(1)),
         dom: { nodes: counters.nodes, firstPageNodes: counters.firstPageNodes, htmlBytes: counters.htmlBytes },
