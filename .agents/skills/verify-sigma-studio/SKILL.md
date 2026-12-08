@@ -30,7 +30,7 @@ sv launch --run proof                                       # 起動して、使
 ```
 
 - 準備完了の判定: `window.desktopAPI.storage` が使え、起動スプラッシュが消え、本文エディタ・開けなかった教材の案内・クラッシュ画面のどれかが表示されたとき。空のデータから始めると「無題の教材」が1つ開いた編集画面になる。
-- データは `tmp/verify/<run>/profile` (アプリの `SIGMA_STUDIO_USER_DATA_DIR`)。`launch` は profile を作ったときに、この run が作ったという印 `profile/.sigma-verify-owner.json` (run 名と合言葉) を置き、同じ合言葉を run の記録にも書く。すでに profile があるときは、印の run 名と合言葉の両方が run の記録と一致するときだけ使う。印が無い・別の run の印・合言葉が記録と違う・記録が無い、のどれでも、`launch` は (`--fresh` でも) 起動せず、何も書かない。使い続ける profile の中に、別の場所へのリンク (Chromium のロック用の `SingletonLock` など、アプリの AI エージェント Codex が `data/codex-agent-home/tmp/arg0*/codex-arg0*/` に置く自分自身へのリンク `apply_patch`・`applypatch`・`codex-linux-sandbox` は除く。どちらもリンクを通して書くことはない) や、profile の外にも名前があるファイル (ハードリンク) があれば、アプリがそこを通して外へ書くので起動しない (`--fresh` で作り直すか、自分でどける)。アプリや開発サーバーを起動する経路 (`launch`・`restart`・ブラウザ版の `next dev`) は、どれも起動の直前に同じ検査 (`checkBeforeStart`) を通る。profile の持ち主と中身、アプリがダウンロードを置く `evidence/downloads`、ブラウザ版なら `next dev` がこのチェックアウトに書く `apps/desktop/next-env.d.ts`・`tsconfig.json` (リンク・ハードリンクでないこと) と `.next` (本物のフォルダであること) を確かめ、どれかが外へ通じていれば起動しない。`restart` はアプリを閉じる前にも確かめるので、断ったときはアプリが動いたまま残る。初回だけ `data/settings.json` に `uiLocale` を書き、表示言語を日本語に固定する (`--locale en` で英語)。機能マップの名前は日本語表示が前提。
+- データは `tmp/verify/<run>/profile` (アプリの `SIGMA_STUDIO_USER_DATA_DIR`)。`launch` は profile を作ったときに、この run が作ったという印 `profile/.sigma-verify-owner.json` (run 名と合言葉) を置き、同じ合言葉を run の記録にも書く。すでに profile があるときは、印の run 名と合言葉の両方が run の記録と一致するときだけ使う。印が無い・別の run の印・合言葉が記録と違う・記録が無い、のどれでも、`launch` は (`--fresh` でも) 起動せず、何も書かない。使い続ける profile の中に、別の場所へのリンク (Chromium のロック用の `SingletonLock` など、アプリの AI エージェント Codex が `data/codex-agent-home/tmp/arg0*/codex-arg0*/` に置く自分自身へのリンク `apply_patch`・`applypatch`・`codex-linux-sandbox` は除く。どちらもリンクを通して書くことはない) や、profile の外にも名前があるファイル (ハードリンク) があれば、アプリがそこを通して外へ書くので起動しない (`--fresh` で作り直すか、自分でどける)。アプリや開発サーバーを起動する経路 (`launch`・`restart`・ブラウザ版の `next dev`) は、どれも起動の直前に同じ検査 (`checkBeforeStart`) を通る。profile の持ち主と中身、アプリがダウンロードを置く `evidence/downloads`、ブラウザ版なら `next dev` がこのチェックアウトに書く唯一のファイル `apps/desktop/next-env.d.ts` (リンク・ハードリンクでないこと) を確かめ、どれかが外へ通じていれば起動しない。ブラウザ版の `next dev` は、ビルドの出力と読む tsconfig を profile の中の `next-dev/` に置く (`apps/desktop/.next` と `tsconfig.json` には書かない。`next.config.ts` が環境変数 `SIGMA_VERIFY_NEXT_DIR` で出力先を切り替える)。そのため profile の中身として起動のたびに確かめられ、`stop` で profile と一緒に消える。`restart` はアプリを閉じる前にも確かめるので、断ったときはアプリが動いたまま残る。初回だけ `data/settings.json` に `uiLocale` を書き、表示言語を日本語に固定する (`--locale en` で英語)。機能マップの名前は日本語表示が前提。
 - アプリが「ダウンロード」フォルダに書くもの (画像・動画の書き出し、アプリ内ブラウザのダウンロード) は、利用者のダウンロードフォルダではなく `evidence/downloads/` に入る。
 - 共有サーバー・ログインの接続先は空にして起動する。実際の共有教材には触れない。共有の検証は [共有教材の編集](features/shared-editing.md) を見る。
 - macOS では隠した状態で起動する (作業中の画面の上に窓が出ない)。見ながら確かめたいときは `--show`。
@@ -38,7 +38,7 @@ sv launch --run proof                                       # 起動して、使
   - `--open <file.sigma>` (複数可): Finder でファイルを開いたのと同じく、起動時に教材を渡す。
   - `--fresh`: この run が作った古い profile (印と記録が一致するもの) を消してから起動する。合わなければ消さずに止まる。
   - `--dev-url http://127.0.0.1:<port>`: 自分で起動した開発サーバーを読む (ホットリロードの確認用)。
-  - `--surface web`: ブラウザ版。このチェックアウトで `next dev` を空きポートに起動し、Chromium で開く (初回のコンパイルで30〜60秒)。教材はブラウザの保存領域に入る。同じチェックアウトで別の `next dev` が動いていると起動できない。
+  - `--surface web`: ブラウザ版。このチェックアウトで `next dev` を空きポートに起動し、Chromium で開く (初回のコンパイルで30〜60秒)。教材はブラウザの保存領域に入る。ビルドの出力は run ごとなので、同じチェックアウトでふつうの `next dev` が動いていても起動できる (初回のコンパイルは毎回の run で一からになる)。
 
 ## Doctor (動かしてよいかの点検)
 
@@ -122,7 +122,7 @@ sv runs                      # run の一覧と状態
 - run の記録 (`state.json`) に書かれた run 名が、指定した run 名と違う (別の run のフォルダから写した、名前を変えたなど) か書かれていないときは、`stop`・`launch`・`doctor` などどのコマンドもその記録を使わず、何も止めず、何も消さずに止まる。`runs` では `refused` と出る。
 - 消すのは `tmp/verify/<run>/profile` だけで、それも本物のフォルダで、中の印の run 名がこの run、合言葉が run の記録と一致するときだけ。それ以外 (印が無い、別の run の印、合言葉が違う、前の版で作った profile、リンク) は消さず、結果の `profile` に `kept: not made by this run` と出る。前の版で作った profile は要らなければ自分で消す。記録の無い run では何も消さない。`tmp`・`tmp/verify`・`tmp/verify/<run>`・その下の `evidence` のどれかが別の場所へのリンクなら、その run のコマンドは動かない。
 - 証拠フォルダは消さない。要らなくなったら `tmp/verify/<run>` ごと手で消す。
-- ブラウザ版の `next dev` は追跡対象の `apps/desktop/next-env.d.ts` を起動時に書き換える（`./.next/types/` が `./.next/dev/types/` になる）。`stop` はこのファイルを書き戻さない。開発サーバーの書き換えと人の編集を見分けられないため。起動前と違えば、結果の `nextEnv` に `changed since launch and left as is` と出るので、`git diff -- apps/desktop/next-env.d.ts` を見て、開発サーバーの行だけなら自分で戻す。人の編集が混じっていたら触らない。
+- ブラウザ版の `next dev` は追跡対象の `apps/desktop/next-env.d.ts` を起動時に書き換える（`./.next/types/` が、この run の `profile/next-dev/dist/dev/types/` を指す行になる。`stop` で profile を消すと、戻さないかぎり存在しない場所を指したままになる）。`stop` はこのファイルを書き戻さない。開発サーバーの書き換えと人の編集を見分けられないため。起動前と違えば、結果の `nextEnv` に `changed since launch and left as is` と出るので、`git diff -- apps/desktop/next-env.d.ts` を見て、開発サーバーの行だけなら自分で戻す。人の編集が混じっていたら触らない。
 - 途中で失敗したときも、毎回 `sv stop` を実行してから次を試す。起動に失敗した run でも、自分で作った印つきの profile だけを消す。
 
 ## 気をつけること

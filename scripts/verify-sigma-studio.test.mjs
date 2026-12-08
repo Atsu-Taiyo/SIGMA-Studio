@@ -83,11 +83,26 @@ function checkout(t) {
       writeFileSync(path.join(playwright, "package.json"), JSON.stringify({ name: "@playwright/test", main: "index.js" }));
       writeFileSync(path.join(playwright, "index.js"), STARTING_APP);
     },
-    /** A pnpm on PATH whose `exec next dev` writes what next dev writes in apps/desktop (through links), then quits. */
+    /**
+     * A pnpm on PATH whose `exec next dev` writes what next dev writes (through links, as next dev does), then
+     * quits: next-env.d.ts in apps/desktop, and `dev/lock` in the output folder next.config.ts picks (`.next`, or
+     * `$SIGMA_VERIFY_NEXT_DIR/dist`; the next.config.ts test below holds the real file to this). Next 16.4.6
+     * clears dev/ at start but keeps its lock, cache and newer output, and writes its server's address into
+     * dev/lock. The stand-in also leaves the variables it was given in `dev/env.txt`.
+     */
     fakeNextDev() {
       const bin = path.join(repo, "fake-bin");
       mkdirSync(bin, { recursive: true });
-      writeFileSync(path.join(bin, "pnpm"), "#!/bin/sh\nprintf '/// written by next dev\\n' > next-env.d.ts\nmkdir -p .next && printf 'written by next dev\\n' > .next/trace\nexit 1\n", { mode: 0o755 });
+      writeFileSync(path.join(bin, "pnpm"), [
+        "#!/bin/sh",
+        "printf '/// written by next dev\\n' > next-env.d.ts",
+        'dist="${SIGMA_VERIFY_NEXT_DIR:+$SIGMA_VERIFY_NEXT_DIR/dist}"',
+        'dist="${dist:-.next}"',
+        `mkdir -p "$dist/dev" && printf 'written by next dev\\n' > "$dist/dev/lock"`,
+        `printf 'SIGMA_VERIFY_NEXT_DIR=%s\\nNEXT_TELEMETRY_DISABLED=%s\\n' "$SIGMA_VERIFY_NEXT_DIR" "$NEXT_TELEMETRY_DISABLED" > "$dist/dev/env.txt"`,
+        "exit 1",
+        "",
+      ].join("\n"), { mode: 0o755 });
       return { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
     },
     cli(args, env = {}) {
@@ -901,14 +916,10 @@ for (const [name, setup] of [
     rmSync(path.join(fixture.repo, NEXT_ENV));
     linkSync(dummy(path.join(outside, "next-env.d.ts")), path.join(fixture.repo, NEXT_ENV));
   }],
-  [".next is a link", (fixture, outside) => {
-    dummy(path.join(outside, "build/trace"));
-    symlinkSync(path.join(outside, "build"), path.join(fixture.repo, "apps/desktop/.next"));
-  }],
 ]) {
   test(`the browser version does not start next dev when ${name}`, LINKS, (t) => {
-    // Reported for #559 (6th review): next dev writes next-env.d.ts (and .next) in the checkout at startup,
-    // and wrote through a link that was already there.
+    // Reported for #559 (6th review): next dev writes next-env.d.ts in the checkout at startup, and wrote
+    // through a link that was already there.
     const fixture = checkout(t);
     fixture.fakeDesktopApp();
     const outside = path.join(fixture.repo, "notes");
@@ -922,6 +933,107 @@ for (const [name, setup] of [
     assert.match(fixture.cli(["stop", "--run", "mine"]).output, /"nextEnv": "untouched \(next dev did not start\)"/);
   });
 }
+
+const nextDevFolder = (fixture, run) => path.join(fixture.profile(run), "next-dev");
+
+for (const [name, setup] of [
+  [".next is a link", (fixture, outside) => {
+    dummy(path.join(outside, "build/dev/lock"));
+    symlinkSync(path.join(outside, "build"), path.join(fixture.repo, "apps/desktop/.next"));
+  }],
+  [".next/dev/lock is a link", (fixture, outside) => {
+    mkdirSync(path.join(fixture.repo, "apps/desktop/.next/dev"), { recursive: true });
+    symlinkSync(dummy(path.join(outside, "lock")), path.join(fixture.repo, "apps/desktop/.next/dev/lock"));
+  }],
+  [".next/dev/lock is a hard link", (fixture, outside) => {
+    mkdirSync(path.join(fixture.repo, "apps/desktop/.next/dev"), { recursive: true });
+    linkSync(dummy(path.join(outside, "lock")), path.join(fixture.repo, "apps/desktop/.next/dev/lock"));
+  }],
+]) {
+  test(`the browser version's next dev builds into the run's profile, so nothing goes through when ${name}`, LINKS, (t) => {
+    // Reported for #559 (7th review): the start check looked at .next itself but not at what is in it, and
+    // next dev writes over files there, through a link that was already there (with the real Next 16.4.6,
+    // its server's address went through .next/dev/lock into the file outside).
+    const fixture = checkout(t);
+    fixture.fakeDesktopApp();
+    const outside = path.join(fixture.repo, "notes");
+    mkdirSync(outside, { recursive: true });
+    setup(fixture, outside);
+    const before = tree(outside);
+    const { code, output } = fixture.cli(["launch", "--surface", "web", "--run", "mine"], fixture.fakeNextDev());
+    assert.deepEqual(tree(outside), before, "next dev wrote through it");
+    // The stand-in next dev quits once it has written, so the launch fails after that.
+    assert.notEqual(code, 0, output);
+    assert.match(output, /next dev exited/);
+    assert.equal(readFileSync(path.join(nextDevFolder(fixture, "mine"), "dist/dev/lock"), "utf8"), "written by next dev\n");
+    assert.equal(fixture.cli(["stop", "--run", "mine"]).code, 0);
+    assert.equal(existsSync(fixture.profile("mine")), false, "stop deletes next dev's output with the profile");
+  });
+}
+
+test("the browser version's next dev gets its folder, a tsconfig that takes the app's, and no telemetry", LINKS, (t) => {
+  const fixture = checkout(t);
+  fixture.fakeDesktopApp();
+  const appTsconfig = path.join(fixture.repo, "apps/desktop/tsconfig.json");
+  writeFileSync(appTsconfig, "{}\n");
+  const { output } = fixture.cli(["launch", "--surface", "web", "--run", "mine"], fixture.fakeNextDev());
+  const folder = nextDevFolder(fixture, "mine");
+  // Relative to apps/desktop, where next dev runs and next.config.ts joins it.
+  assert.equal(readFileSync(path.join(folder, "dist/dev/env.txt"), "utf8"), "SIGMA_VERIFY_NEXT_DIR=../../tmp/verify/mine/profile/next-dev\nNEXT_TELEMETRY_DISABLED=1\n", output);
+  const { extends: base } = JSON.parse(readFileSync(path.join(folder, "tsconfig.json"), "utf8"));
+  // Turbopack resolves a tsconfig's extends only as a relative path.
+  assert.equal(path.isAbsolute(base), false, base);
+  assert.equal(path.resolve(folder, base), appTsconfig);
+  assert.equal(readFileSync(appTsconfig, "utf8"), "{}\n");
+  fixture.cli(["stop", "--run", "mine"]);
+});
+
+test("a link left in profile/next-dev stops the next start of the browser version", LINKS, (t) => {
+  const fixture = checkout(t);
+  fixture.fakeDesktopApp();
+  const env = fixture.fakeNextDev();
+  fixture.cli(["launch", "--surface", "web", "--run", "mine"], env);
+  assert.equal(fixture.cli(["stop", "--keep-profile", "--run", "mine"]).code, 0);
+  const built = path.join(nextDevFolder(fixture, "mine"), "dist/dev/lock");
+  rmSync(built);
+  const kept = dummy(path.join(fixture.repo, "notes/lock"));
+  symlinkSync(kept, built);
+  const { code, output } = fixture.cli(["launch", "--surface", "web", "--run", "mine"], env);
+  assert.notEqual(code, 0, output);
+  assert.match(output, /in the profile is a link/);
+  assert.equal(readFileSync(kept, "utf8"), "not the run's\n");
+  fixture.cli(["stop", "--run", "mine"]);
+});
+
+// Loads apps/desktop/next.config.ts the way next dev (and next build) does, and prints what decides where they write.
+const LOAD_NEXT_CONFIG = `
+const { default: loadConfig } = require(require.resolve("next/dist/server/config", { paths: [process.cwd()] }));
+const { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD } = require(require.resolve("next/constants", { paths: [process.cwd()] }));
+(async () => {
+  const seen = {};
+  for (const [name, phase] of [["dev", PHASE_DEVELOPMENT_SERVER], ["build", PHASE_PRODUCTION_BUILD]]) {
+    const config = await loadConfig(phase, process.cwd(), { silent: true });
+    seen[name] = { distDir: config.distDir, tsconfigPath: config.typescript.tsconfigPath ?? null };
+  }
+  process.stdout.write(JSON.stringify(seen));
+})();
+`;
+
+test("next.config.ts moves next dev's output and tsconfig only for sigma-verify's browser version", () => {
+  // Reported for #559 (7th review): next dev wrote in .next, which every run shares. sigma-verify now sets
+  // SIGMA_VERIFY_NEXT_DIR, and without it the config is what it was (.next, or .next-electron for electron:dev).
+  const env = { ...process.env };
+  for (const name of ["SIGMA_VERIFY_NEXT_DIR", "SIGMA_STUDIO_DEV_SESSION", "NEXT_PUBLIC_TARGET"]) delete env[name];
+  const load = (extra) => {
+    const result = spawnSync(process.execPath, ["-e", LOAD_NEXT_CONFIG], { cwd: path.join(REPO_ROOT, "apps/desktop"), encoding: "utf8", env: { ...env, ...extra } });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  assert.deepEqual(load({}), { dev: { distDir: ".next/dev", tsconfigPath: null }, build: { distDir: ".next", tsconfigPath: null } });
+  assert.deepEqual(load({ SIGMA_STUDIO_DEV_SESSION: "s" }).dev, { distDir: ".next-electron/dev", tsconfigPath: null });
+  const run = "../../tmp/verify/mine/profile/next-dev";
+  assert.deepEqual(load({ SIGMA_VERIFY_NEXT_DIR: run }).dev, { distDir: `${run}/dist/dev`, tsconfigPath: `${run}/tsconfig.json` });
+});
 
 for (const log of ["commands.log", "logs/driver.log"]) {
   test(`evidence/${log} that is a hard link to a file elsewhere is never appended to`, LINKS, (t) => {

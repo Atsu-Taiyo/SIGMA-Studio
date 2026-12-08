@@ -63,7 +63,8 @@ Locator options (pick one): --role <role> --name <name|/regex/> | --testid <id> 
 Outputs (--out, --render, evidence:<name>) are names inside the evidence folder; names that leave it are refused.
 pdf --file reads a path, or a name in the evidence folder.
 A profile is used, replaced (--fresh) or deleted only when its ownership note names this run and the run's token.
-Every start (launch, restart, the browser version's next dev) first checks the profile, the downloads folder and next dev's files.
+Every start (launch, restart, the browser version's next dev) first checks the profile, the downloads folder and next-env.d.ts.
+The browser version's next dev builds into the profile (profile/next-dev), not apps/desktop/.next.
 dialog --save checks the names the app may write when it is set and again when the picker answers; a refused answer cancels.
 Evidence: tmp/verify/<run>/evidence/.`;
 
@@ -222,17 +223,19 @@ function checkProfileContents(paths) {
   }
 }
 
-// What next dev writes in this checkout when the browser version starts it (distDir is .next without
-// SIGMA_STUDIO_DEV_SESSION): next-env.d.ts on every start, tsconfig.json when it adds settings, and .next.
-const NEXT_DEV_FILES = [NEXT_ENV, path.join(APP, "tsconfig.json")];
-const NEXT_DEV_FOLDER = path.join(APP, ".next");
+// The browser version's next dev writes its build output and its tsconfig into this folder of the profile
+// (next.config.ts reads SIGMA_VERIFY_NEXT_DIR), so it is this run's own and checkBeforeStart walks it with
+// the rest of the profile. The only file it still writes in this checkout is next-env.d.ts, on every start.
+const nextDevFolder = (paths) => path.join(paths.profile, "next-dev");
+// Next joins these to apps/desktop; Turbopack resolves a tsconfig's extends only as a relative path.
+const relativeForNext = (from, to) => path.relative(from, to).split(path.sep).join("/");
 
 /**
  * Every start of the app or of the dev server goes through this, right before it (launch, restart, the
  * browser version's next dev; the source check in verify-sigma-studio.test.mjs fails a start that does not).
  * The profile must be this run's own and hold nothing that leads outside it; the downloads folder the app
- * writes into must hold no link; the files next dev writes in this checkout must be plain files with no other
- * name, and .next a real folder.
+ * writes into must hold no link; next-env.d.ts, which next dev writes in this checkout, must be a plain
+ * file with no other name.
  */
 function checkBeforeStart(paths, { surface, devUrl, profileToken }) {
   if (!ownsProfile(paths, profileToken)) throw notOwnedProfile(paths);
@@ -243,16 +246,10 @@ function checkBeforeStart(paths, { surface, devUrl, profileToken }) {
     const foreignDownload = foreignLink(downloads);
     if (foreignDownload) throw new Error(`${foreignDownload} is a link or shares its content with a file elsewhere, and the app saves downloads next to it. Move it away yourself.`);
   }
-  if (surface === "web" && !devUrl) {
-    for (const file of NEXT_DEV_FILES) {
-      if (!lexists(file)) continue;
-      const stats = lstatSync(file);
-      if (!stats.isFile() || stats.nlink !== 1) {
-        throw new Error(`${file} is ${stats.isFile() ? "a hard link (it has another name)" : "a link or not a plain file"}, and next dev would write through it. Put the plain file back yourself (git checkout -- ${path.relative(REPO, file)}), or use --dev-url.`);
-      }
-    }
-    if (lexists(NEXT_DEV_FOLDER) && !lstatSync(NEXT_DEV_FOLDER).isDirectory()) {
-      throw new Error(`${NEXT_DEV_FOLDER} is a link or not a folder, and next dev would write through it. Move it away yourself, or use --dev-url.`);
+  if (surface === "web" && !devUrl && lexists(NEXT_ENV)) {
+    const stats = lstatSync(NEXT_ENV);
+    if (!stats.isFile() || stats.nlink !== 1) {
+      throw new Error(`${NEXT_ENV} is ${stats.isFile() ? "a hard link (it has another name)" : "a link or not a plain file"}, and next dev would write through it. Put the plain file back yourself (git checkout -- ${path.relative(REPO, NEXT_ENV)}), or use --dev-url.`);
     }
   }
 }
@@ -302,7 +299,7 @@ function nextEnvReport(state) {
   if (state.status === "failed" && !state.webServerPid) return "untouched (next dev did not start)";
   if (state.nextEnvBefore === undefined) return "not checked (recorded by an earlier version); left as is";
   if (fileDigest(NEXT_ENV) === state.nextEnvBefore) return "unchanged";
-  return "changed since launch and left as is (next dev rewrites it): check git diff -- apps/desktop/next-env.d.ts and put back only next dev's lines yourself";
+  return "changed since launch and left as is (next dev points its imports at this run's profile/next-dev, which stop deletes): check git diff -- apps/desktop/next-env.d.ts and put back only next dev's lines yourself";
 }
 
 /**
@@ -874,16 +871,23 @@ async function runDriver(run, config) {
     if (config.devUrl) baseUrl = config.devUrl;
     else {
       nextEnvBefore = fileDigest(NEXT_ENV);
+      // next dev's output (profile/next-dev/dist) and the tsconfig it reads and may add settings to, which
+      // takes everything from the app's own; Next writes the tsconfig it is pointed at, never tsconfig.json.
+      const nextDir = nextDevFolder(paths);
+      makeOwnFolder(nextDir);
+      writeOwnFile(path.join(nextDir, "tsconfig.json"), `${JSON.stringify({ extends: relativeForNext(nextDir, path.join(APP, "tsconfig.json")) }, null, 2)}\n`);
       const port = await freePort();
       baseUrl = `http://127.0.0.1:${port}`;
       const serverLog = openOwnLog(path.join(paths.logs, "web-dev-server.log"));
       webServer = spawn(process.platform === "win32" ? "pnpm.cmd" : "pnpm", ["exec", "next", "dev", "--hostname", "127.0.0.1", "--port", String(port)], {
-        cwd: APP, stdio: ["ignore", serverLog, serverLog], detached: process.platform !== "win32", env: { ...process.env, SIGMA_STUDIO_DEV_SESSION: "" },
+        cwd: APP, stdio: ["ignore", serverLog, serverLog], detached: process.platform !== "win32",
+        // Telemetry off: next dev otherwise keeps its settings in the user's own folder, outside this run.
+        env: { ...process.env, SIGMA_STUDIO_DEV_SESSION: "", SIGMA_VERIFY_NEXT_DIR: relativeForNext(APP, nextDir), NEXT_TELEMETRY_DISABLED: "1" },
       });
       closeSync(serverLog);
       const deadline = Date.now() + 180_000;
       for (;;) {
-        if (webServer.exitCode !== null) throw new Error("next dev exited; see evidence/logs/web-dev-server.log (another dev server in this checkout holds .next?)");
+        if (webServer.exitCode !== null) throw new Error("next dev exited; see evidence/logs/web-dev-server.log");
         try { if ((await fetch(baseUrl)).ok) break; } catch { /* not listening yet */ }
         if (Date.now() > deadline) throw new Error("next dev did not answer within 180s");
         await new Promise((resolve) => setTimeout(resolve, 1000));
