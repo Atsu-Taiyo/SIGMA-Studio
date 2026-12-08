@@ -177,6 +177,7 @@ AIごとに、設定を強制できる範囲が違います (`AI_SUBAGENT_ENFORC
 | `official-image-material` | 画像・PDF・手書きラフを、編集できる教材へ再構成する。部品ごとに動かしたい図はSVGで描いてから `convert_svg_image` で分解する |
 | `official-graph` / `official-graph3d` | 関数グラフ・座標平面(`insert_graph`)と、立体・回転体・断面(`insert_graph3d`) |
 | `official-problem` | 問題・解答・解説・ヒントの作成と更新(`edit_problem`) |
+| `official-hs-math-answers` | 高校数学の解答・答案(範囲・記号・論理の作法と、SIGMAでの書き方・点検)。公開スキルの写しにSIGMA用の差分を当てて作る(下) |
 | `official-body` | 本文・数式・囲み枠・書式(`insert_content` / `edit_text` / `organize_blocks`) |
 | `official-table` | 表と増減表(`insert_table` / `update_table`) |
 | `official-page-layout` | 用紙・余白・段組み・改ページ |
@@ -184,6 +185,10 @@ AIごとに、設定を強制できる範囲が違います (`AI_SUBAGENT_ENFORC
 | `official-shape` | 個別に動かす図形、図の上に重ねる数式ラベル、既存図形の修正 |
 | `official-material-library` | 保存済み素材・過去教材・公開問題の検索と再利用 |
 | `official-document-management` | 教材・フォルダの作成と整理 |
+
+### 公開スキルから作る公式スキル
+
+`sigma-hs-math-answers` は、公開リポジトリ [Atsu-Taiyo/high-school-skills](https://github.com/Atsu-Taiyo/high-school-skills) (MIT) の `high-school-math-answers` を正本とし、SIGMA用の差分だけを持ちます。写し・差分・取り込みの手順は `apps/desktop/electron/official-skills-upstream/README.md` です。同梱の SKILL.md を直したら `node scripts/sync-upstream-skills.mjs write-patch`、公開版を更新したら `node scripts/sync-upstream-skills.mjs update` を使います。CI (`pnpm run test:scripts`) は、写しが記録したコミットのものと一致し、差分が当たって同梱の SKILL.md になることをネットワークなしで確かめます。
 
 ### AIへの指示 (agent.md) の初期文
 
