@@ -5,6 +5,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type Page } from "@playwright/test";
 import { sampleDocument } from "@/lib/sample-document";
 import type { OverlayShape, ProblemNode, SigmaBlock, SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const root = path.resolve(__dirname, "../..");
 const text = (value: string) => [{ type: "text" as const, text: value }];
@@ -25,7 +26,7 @@ async function openDocument(page: Page, document: SigmaDocument, visibleBlockId:
     await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
     return created.file.fileId;
   }, document);
-  await page.reload();
+  await openMaterial(page, fileId);
   await expect(page.locator(".startup-splash")).toBeHidden();
   await expect(page.locator(`.page-flow [data-sigma-doc-id="${visibleBlockId}"]`).first()).toBeVisible();
   return fileId;
@@ -58,6 +59,9 @@ test("a library problem goes into the open material at the chosen place, with it
     await handleSessionPrompts(page);
     await (await app.browserWindow(page)).evaluate(win => win.setContentSize(1400, 900));
     await page.waitForFunction(() => Boolean(window.desktopAPI?.storage && window.desktopAPI?.problems?.library));
+    // Let the app finish opening its first material before writing the open tabs, or its own save can land last.
+    await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
+    await expect(page.locator(".page-flow .ProseMirror").first()).toBeVisible({ timeout: 60_000 });
     await page.evaluate(async () => {
       localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true }));
       await window.desktopAPI!.settings!.setUiLocale!("ja");

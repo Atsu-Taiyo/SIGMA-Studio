@@ -9,6 +9,7 @@ import { ensurePageLayout, type InlineNode, type SigmaDocument } from "@/feature
 import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
 import { findBlock } from "@/lib/document-tree";
 import { sampleDocument } from "@/lib/sample-document";
+import { openMaterial } from "./open-material";
 
 /**
  * 提案の後に人が対象を直しても、承認は三者マージで両方を残す (MISS R2)。実アプリ (Electron main の
@@ -80,7 +81,7 @@ test("an approval merges the human's edit made after the proposal, survives a re
     ] });
     const created = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), source);
     const fileId = created.file.fileId;
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator('[data-sigma-doc-id="p_diff"]').first()).toBeVisible();
 
     const connect = async () => {

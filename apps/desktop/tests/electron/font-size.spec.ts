@@ -6,6 +6,7 @@ import { QUICK_TOOLBAR } from "../e2e/ui-layout-chrome";
 import { grabShapeFromBody } from "../e2e/body-overlay-entry";
 import { sampleDocument } from "@/lib/sample-document";
 import { ensurePageLayout, type SigmaDocument } from "@/features/document";
+import { openMaterial, openMaterials } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const devUrl = process.env.SIGMA_STUDIO_E2E_BASE_URL;
@@ -55,7 +56,7 @@ test("font sizes use the real Electron bridge and survive an app restart", async
       }] },
     }] } };
     const created = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), source);
-    await page.reload();
+    await openMaterial(page, created.file.fileId);
     await expect(page.locator('.text-flow-editor [data-sigma-doc-id="body_size"]')).toBeVisible();
     const sizeInput = () => page.getByRole("textbox", { name: "フォントサイズ", exact: true });
     const up = () => page.locator(QUICK_TOOLBAR).getByRole("button", { name: "フォントサイズを大きく", exact: true });
@@ -213,10 +214,9 @@ test("font size stays blank until resolved and does not leak across files", asyn
         } });
         ids.push(created.file.fileId);
       }
-      await storage.saveWorkspace({ openFileIds: ids, activeFileId: ids[0] });
       return ids;
     }, sampleDocument);
-    await page.reload();
+    await openMaterials(page, ids);
     await expect(page.locator('[data-sigma-doc-id="body_11"]').first()).toBeVisible();
     const sizeInput = () => page.getByRole("textbox", { name: "フォントサイズ", exact: true });
     const up = () => page.locator(QUICK_TOOLBAR).getByRole("button", { name: "フォントサイズを大きく", exact: true });

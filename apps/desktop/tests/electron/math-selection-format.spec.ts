@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ensurePageLayout } from "../../src/lib/page-layout";
 import type { SigmaDocument } from "../../src/types/sigma-doc";
+import { openMaterial } from "./open-material";
 
 interface DelayedMathFocusProbe {
   originalSetTimeout: typeof window.setTimeout;
@@ -60,7 +61,7 @@ test("math-only selection has text tools and mixed formatting toggles together a
       await storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, document);
-    await page.reload();
+    await openMaterial(page, fileId);
     const mixed = page.locator('.page-flow [data-sigma-doc-id="mixed"]').first();
     await expect(mixed).toBeVisible({ timeout: 60_000 });
     await expect(page.getByRole("button", { name: "太字", exact: true })).toBeVisible();

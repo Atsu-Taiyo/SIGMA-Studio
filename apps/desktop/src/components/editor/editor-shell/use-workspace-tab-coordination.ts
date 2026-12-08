@@ -16,15 +16,18 @@ interface WorkspaceTabPorts {
   closeDocumentTab: (fileId: string) => Promise<void>;
   prepareDocumentReplacement?: () => Promise<boolean>;
   rememberPaneHandoff: (fileId: string, handoff: WorkspacePaneHandoff) => void;
+  /** タブの並び・選択を書き換えるたびに呼ぶ (AI のタブを選んだときも)。起動の処理は、これで利用者の操作を知る。 */
+  noteLayoutChange: () => void;
 }
-export function useWorkspaceTabCoordination({ initialDocumentId, getActiveFileId, setOpenFileIds, openDocumentInWorkspace, closeDocumentTab, rememberPaneHandoff, prepareDocumentReplacement }: WorkspaceTabPorts) {
+export function useWorkspaceTabCoordination({ initialDocumentId, getActiveFileId, setOpenFileIds, openDocumentInWorkspace, closeDocumentTab, rememberPaneHandoff, prepareDocumentReplacement, noteLayoutChange }: WorkspaceTabPorts) {
   const persistent = usePersistentWorkspacePane();
   const [localWorkspaceLayout, setStoredWorkspaceLayout] = useState<WorkspaceLayoutV2>(() => (
     createSingleGroupWorkspaceLayout([initialDocumentId], initialDocumentId)
   ));
   const workspaceLayout = persistent?.workspace.layout ?? localWorkspaceLayout;
   const workspaceLayoutRef = useRef(workspaceLayout);
-  const setWorkspaceLayout = useCallback((layout: WorkspaceLayoutV2) => { workspaceLayoutRef.current = layout; setStoredWorkspaceLayout(layout); persistent?.workspace.setLayout(layout); }, [persistent]);
+  // タブの並び・選択はすべてここで書き換える。
+  const setWorkspaceLayout = useCallback((layout: WorkspaceLayoutV2) => { noteLayoutChange(); workspaceLayoutRef.current = layout; setStoredWorkspaceLayout(layout); persistent?.workspace.setLayout(layout); }, [noteLayoutChange, persistent]);
   const getWorkspaceLayout = useCallback(() => persistent?.workspace.layout ?? workspaceLayoutRef.current, [persistent]);
   const workspaceLayoutSaveTimerRef = useRef<number | null>(null);
   const persistTabGroupLayout = useCallback((layout: WorkspaceLayoutV2) => {

@@ -5,6 +5,7 @@ import { _electron as electron, expect, test } from "@playwright/test";
 import type { MathfieldElement } from "mathlive";
 import type { SigmaDocument } from "@/features/document";
 import { readCaretSurface } from "../e2e/caret-surface";
+import { openMaterial } from "./open-material";
 
 async function launch(mode: "mathlive" | "tex" = "mathlive") {
   const root = path.resolve(__dirname, "../..");
@@ -39,7 +40,7 @@ async function launch(mode: "mathlive" | "tex" = "mathlive") {
     await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
     return file.fileId;
   }, { source, mode });
-  await page.reload();
+  await openMaterial(page, fileId);
   await expect(page.locator(".startup-splash")).toBeHidden();
   await page.evaluate(() => document.fonts.ready);
   await expect(page.locator(".editor-box-fragment-viewport")).toHaveCount(1);

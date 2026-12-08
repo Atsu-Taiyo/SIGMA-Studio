@@ -6,6 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { sampleDocument } from "@/lib/sample-document";
 import { ensurePageLayout } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 
@@ -36,7 +37,7 @@ test("AI typography reaches Electron, saved documents, and restart through the r
       ] }] },
     }] } };
     const created = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), source);
-    await page.reload();
+    await openMaterial(page, created.file.fileId);
     await expect(page.locator('[data-sigma-doc-id="unchanged"]').first()).toBeVisible();
     await client.connect(new StdioClientTransport({
       command: await app.evaluate(() => process.execPath),

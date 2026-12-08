@@ -6,6 +6,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { createGraph2DSpecPreset } from "@/lib/graph2d";
 import { sampleDocument } from "@/lib/sample-document";
 import type { SigmaDocument } from "@/types/sigma-doc";
+import { openMaterial } from "./open-material";
 
 /**
  * #207: 図形の編集 (図形選択) へ切り替えた瞬間に、本文に付いた図形が上下にずれた。
@@ -145,7 +146,7 @@ test("図形の編集へ切り替えても本文に付いた図形は動かず�
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, sourceDocument());
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.getByRole("textbox", { name: "教材タイトル" })).toHaveValue(/^図形切り替えの位置/);
     const before = await settledPreviewPositions(page);
     // 前提: 保存座標 (y = 0) ではなく、錨から解いた位置に描かれている。

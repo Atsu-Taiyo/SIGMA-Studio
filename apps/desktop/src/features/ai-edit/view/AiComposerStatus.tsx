@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Check } from "lucide-react";
 import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
+import { Menu, MenuContent, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@/components/ui/Menu";
 import { AI_PERMISSION_MODES, type AiPermissionMode } from "@/lib/ai/ai-permission-mode";
 import { aiProviderLabel, type AiProvider } from "@/lib/ai/ai-providers";
 import {
@@ -30,12 +30,11 @@ const POPOVER_Z_INDEX = 4900;
  * AIの権限を選ぶボタン。教材に対して AI にどこまで任せるか (読み取りのみ / 承認を求める / 自動で適用)。
  * 入力欄では「＋」の隣にアイコンだけで置き、いまの権限はアイコンの形と title・読み上げで示す。
  * 設定は端末全体のもので、実行中でも次のツール呼び出しから効く。
+ * メニューは共通の `Menu` (Radix DropdownMenu) で、選ぶと閉じて焦点はこのボタンへ戻る。
  */
 export function AiPermissionPicker() {
   const t = useT("ai");
   const mode = useAiPermissionMode();
-  const buttonRef = useRef<HTMLButtonElement | null>(null);
-  const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
   // 設定の口があるのはデスクトップ版だけ。サーバー側の描画と最初の描画では出さない。
   const available = useCanSetAiPermissionMode();
@@ -44,68 +43,49 @@ export function AiPermissionPicker() {
   const current = AI_PERMISSION_COPY[mode];
   const CurrentIcon = current.icon;
   const select = async (next: AiPermissionMode) => {
-    setOpen(false);
-    buttonRef.current?.focus({ preventScroll: true });
     if (next === mode) return;
     setFailed(!(await setAiPermissionMode(next)));
   };
 
   return (
     <div className="ai-chat-permission-wrap">
-      <button
-        ref={buttonRef}
-        type="button"
-        className="ai-chat-icon-button ai-chat-permission-button"
-        data-mode={mode}
-        title={failed ? t("permission.saveFailed") : `${t("permission.title")}: ${t(current.label)}`}
-        aria-label={t("permission.buttonAria", { replace: { label: t(current.label) } })}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => {
-          setFailed(false);
-          setOpen(value => !value);
-        }}
-      >
-        <CurrentIcon size={16} aria-hidden="true" />
-      </button>
-      {open && (
-        <ToolbarPopover
-          open
-          anchorRef={buttonRef}
-          onClose={() => setOpen(false)}
-          align="left"
-          placement="top"
-          gap={8}
-          zIndex={POPOVER_Z_INDEX}
+      <Menu onOpenChange={(open) => { if (open) setFailed(false); }}>
+        <MenuTrigger asChild>
+          <button
+            type="button"
+            className="ai-chat-icon-button ai-chat-permission-button"
+            data-mode={mode}
+            title={failed ? t("permission.saveFailed") : `${t("permission.title")}: ${t(current.label)}`}
+            aria-label={t("permission.buttonAria", { replace: { label: t(current.label) } })}
+          >
+            <CurrentIcon size={16} aria-hidden="true" />
+          </button>
+        </MenuTrigger>
+        <MenuContent
+          side="top"
+          align="start"
+          sideOffset={8}
           className="ai-chat-model-menu ai-chat-permission-menu"
-          role="menu"
-          ariaLabel={t("permission.title")}
+          aria-label={t("permission.title")}
         >
-          <div className="ai-chat-menu-title">{t("permission.title")}</div>
-          {AI_PERMISSION_MODES.map((item) => {
-            const copy = AI_PERMISSION_COPY[item];
-            const Icon = copy.icon;
-            return (
-              <button
-                key={item}
-                type="button"
-                role="menuitemradio"
-                aria-checked={item === mode}
-                className="ai-chat-model-menu-item ai-chat-permission-item"
-                {...(item === mode ? { "data-popover-initial-focus": "" } : {})}
-                onClick={() => void select(item)}
-              >
-                <Icon size={14} aria-hidden="true" />
-                <span className="ai-chat-permission-item-copy">
-                  <span>{t(copy.label)}</span>
-                  <small>{t(copy.description)}</small>
-                </span>
-                {item === mode && <Check size={13} aria-hidden="true" />}
-              </button>
-            );
-          })}
-        </ToolbarPopover>
-      )}
+          <MenuLabel className="ai-chat-menu-title">{t("permission.title")}</MenuLabel>
+          <MenuRadioGroup value={mode} onValueChange={(next) => void select(next as AiPermissionMode)}>
+            {AI_PERMISSION_MODES.map((item) => {
+              const copy = AI_PERMISSION_COPY[item];
+              const Icon = copy.icon;
+              return (
+                <MenuRadioItem key={item} value={item} className="ai-chat-model-menu-item ai-chat-permission-item">
+                  <Icon size={14} aria-hidden="true" />
+                  <span className="ai-chat-permission-item-copy">
+                    <span>{t(copy.label)}</span>
+                    <small>{t(copy.description)}</small>
+                  </span>
+                </MenuRadioItem>
+              );
+            })}
+          </MenuRadioGroup>
+        </MenuContent>
+      </Menu>
     </div>
   );
 }
@@ -194,7 +174,7 @@ export function AiUsageButton({ provider, contextUsage, onOpenUsageSettings }: A
           placement="top"
           gap={8}
           zIndex={POPOVER_Z_INDEX}
-          className="ai-chat-model-menu ai-chat-usage-popover"
+          className="ai-chat-usage-popover"
           role="dialog"
           ariaLabel={t("usage.buttonAria")}
         >

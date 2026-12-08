@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const MAIN_ENTRY = path.join(APP_ROOT, "dist-electron/main.cjs");
@@ -141,6 +142,8 @@ test("quitting after a managed document fails to open preserves its bytes and re
       await storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
       return { dataDir: (await storage.getDataDir()).path, fileId: file.fileId };
     }, source("RECOVERED_BODY"));
+    // Next launch must reopen this material, so the startup record has to name it before the app quits.
+    await openMaterial(firstPage, seeded.fileId);
     await app.close();
     app = undefined;
 

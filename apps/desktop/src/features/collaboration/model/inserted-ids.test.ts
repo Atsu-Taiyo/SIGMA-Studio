@@ -3,9 +3,12 @@ import { createBlankDocument } from "@/lib/blank-document";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool, type SigmaDocAgentDraftToolName } from "@/lib/ai/sigma-doc-agent-tools";
 import { cloneOverlayShapesForPaste, createOverlayClipboardPayload } from "@/lib/editor-clipboard";
-import { deriveChartData, normalizeOverlaySnapshot, type SigmaDocument } from "@/features/document";
+import { deriveChartData, normalizeOverlaySnapshot, type OverlayShape, type SigmaDocument } from "@/features/document";
+import { buildInsertShape } from "@/components/editor/overlay-canvas/shapes/create-shape";
+import type { InsertTool } from "@/features/drawing";
+import { createId } from "@/lib/id";
 import { repairIdsForSharing } from "./shareable-ids";
-import { SharedDocument } from "./shared-document";
+import { collectIds, SharedDocument } from "./shared-document";
 import type { ObjectValue } from "./value";
 
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as ObjectValue;
@@ -101,5 +104,105 @@ describe("inserting into a shared document", () => {
     const local = insertWithAi(insertWithAi(createBlankDocument("端末"), tool, args), tool, args);
     expect(() => share(local)).toThrow("DUPLICATE_ID");
     expect(shapes(parseSigmaDocument(share(repairIdsForSharing(json(local)).document).project()))).toHaveLength(shapes(local).length);
+  });
+});
+
+/** What drawing a figure with an insert tool writes: a new shape beside the others. */
+function drawWith(tool: Omit<InsertTool, "kind">) {
+  return (document: SigmaDocument): SigmaDocument => {
+    const shape = buildInsertShape({ kind: "insert", ...tool } as InsertTool, { x: 40, y: 400 }, { x: 340, y: 640 }, createId("overlay_shape"));
+    if (!shape) throw new Error(`nothing drawn for ${tool.command}`);
+    const snapshot = normalizeOverlaySnapshot(document.pageLayout?.overlay?.overlaySnapshot);
+    return { ...document, pageLayout: { ...document.pageLayout!, overlay: { ...document.pageLayout?.overlay, overlaySnapshot: { ...snapshot, shapes: [...snapshot.shapes, shape] } } } };
+  };
+}
+const added = (document: SigmaDocument, base: SigmaDocument) => {
+  const existing = new Set(shapes(base).map((shape) => shape.id));
+  return shapes(document).filter((shape) => !existing.has(shape.id));
+};
+const partIds = (shape: OverlayShape) => [...collectIds(json(shape.props)).keys()];
+
+/**
+ * Two devices that last synced the same material each add something while they cannot see the other
+ * (one is offline, or both write at once). The server takes both updates, in either order.
+ */
+function insertOnTwoDevices(base: SigmaDocument, insert: (document: SigmaDocument) => SigmaDocument) {
+  const snapshot = share(base).snapshot();
+  const vector = new SharedDocument(snapshot).vector();
+  const devices = [0, 1].map(() => {
+    const device = new SharedDocument(snapshot);
+    const written = write(device, insert);
+    return { written, update: device.difference(vector) };
+  });
+  const servers = [devices, [...devices].reverse()].map((order) => {
+    const server = new SharedDocument(snapshot);
+    for (const { update } of order) {
+      server.prepareUpdate(update, parseSigmaDocument).destroy();
+      server.applyUpdate(update);
+    }
+    return parseSigmaDocument(server.project());
+  });
+  return { devices: devices.map(({ written }) => written), servers };
+}
+
+const TEMPLATES: [string, (document: SigmaDocument) => SigmaDocument][] = [
+  ...FIGURES.map(([name, tool, args]) => [`the AI's ${name}`, (document: SigmaDocument) => insertWithAi(document, tool, args)] as [string, (document: SigmaDocument) => SigmaDocument]),
+  ...(["surface", "tricylinder", "sphereTetrahedron"] as const).map((preset) => [`the AI's 3D figure (${preset})`, (document: SigmaDocument) => insertWithAi(document, "draft_insert_graph3d", { preset })] as [string, (document: SigmaDocument) => SigmaDocument]),
+  ...(["revolution", "surface", "tricylinder", "sphereTetrahedron"] as const).map((graph3dPreset) => [`a drawn 3D figure (${graph3dPreset})`, drawWith({ command: "graph3d", graph3dPreset })] as [string, (document: SigmaDocument) => SigmaDocument]),
+  ...(["sine", "cosine", "quadratic", "line", "parametric", "numberLine"] as const).map((graphPreset) => [`a drawn graph (${graphPreset})`, drawWith({ command: "graph", graphPreset })] as [string, (document: SigmaDocument) => SigmaDocument]),
+];
+
+describe("two devices inserting into one shared document", () => {
+  // A figure already on the page: the overlay exists on both devices before they write.
+  const base = insertWithAi(createBlankDocument("共有"), "draft_insert_shape", { kind: "rectangle", text: "A", x: 10, y: 10 });
+
+  it.each(TEMPLATES)("both keep every part of %s", (_, insert) => {
+    const { devices, servers } = insertOnTwoDevices(base, insert);
+    const written = devices.flatMap((document) => added(document, base));
+    expect(written.length).toBeGreaterThanOrEqual(2);
+    for (const server of servers) {
+      expect(added(server, base)).toHaveLength(written.length);
+      for (const shape of written) expect(shapes(server).find(({ id }) => id === shape.id)).toEqual(shape);
+    }
+  });
+
+  it.each(TEMPLATES)("%s is written with parts named under its own id", (_, insert) => {
+    const shared = share(base);
+    for (const shape of added(write(shared, insert), base)) {
+      for (const id of partIds(shape)) expect(id.startsWith(`${shape.id}_`) || /[0-9a-f]{8}-[0-9a-f]{4}-/.test(id)).toBe(true);
+    }
+  });
+
+  it("a figure written again under the template's ids keeps the parts it was given", () => {
+    const shared = share(base);
+    const current = parseSigmaDocument(shared.project());
+    const inserted = drawWith({ command: "graph3d", graph3dPreset: "revolution" })(current);
+    shared.change(json(current), json(inserted));
+    const first = parseSigmaDocument(shared.project());
+    // An editor that has not taken the new names yet writes its own copy once more.
+    shared.change(json(first), json(inserted));
+    expect(shapes(parseSigmaDocument(shared.project()))).toEqual(shapes(first));
+    expect(shared.doc.getMap("deleted").size).toBe(0);
+  });
+
+  it("what the document already had keeps its ids, and minted ids are written as they are", () => {
+    const local = drawWith({ command: "graph3d", graph3dPreset: "revolution" })(base);
+    const shared = share(local);
+    const [figure] = added(parseSigmaDocument(shared.project()), base);
+    expect(partIds(figure)).toContain("solid_revolution");
+    const edited = write(shared, (document) => {
+      const snapshot = normalizeOverlaySnapshot(document.pageLayout?.overlay?.overlaySnapshot);
+      return { ...document, pageLayout: { ...document.pageLayout!, overlay: { ...document.pageLayout!.overlay, overlaySnapshot: {
+        ...snapshot, shapes: snapshot.shapes.map((shape) => shape.type === "graph3dShape"
+          ? { ...shape, props: { ...shape.props, spec: { ...shape.props.spec, parameters: shape.props.spec.parameters.map((parameter) => ({ ...parameter, value: 0.2 })) } } }
+          : shape),
+      } } } };
+    });
+    expect(partIds(added(edited, base)[0])).toEqual(partIds(figure));
+    const table = drawWith({ command: "table" });
+    const before = parseSigmaDocument(shared.project());
+    const drawn = table(before);
+    shared.change(json(before), json(drawn));
+    expect(added(parseSigmaDocument(shared.project()), edited)).toEqual(added(drawn, edited));
   });
 });

@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { getDefaultPageLayout, type OverlaySnapshot, type SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 // Double-headed arrows (#234), written the ways an SVG gives a start head that points out of the line without
@@ -102,7 +103,7 @@ test("double-headed SVG arrows convert to lines with heads at both ends that poi
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, DOCUMENT);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
     await expect(page.getByRole("textbox", { name: "教材タイトル" })).toHaveValue("両矢印の変換");
     if (process.env.SIGMA_STUDIO_E2E_BASE_URL) expect(new URL(page.url()).origin).toBe(new URL(process.env.SIGMA_STUDIO_E2E_BASE_URL).origin);

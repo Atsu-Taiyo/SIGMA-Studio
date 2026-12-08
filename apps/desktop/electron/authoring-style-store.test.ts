@@ -58,6 +58,19 @@ describe("automatic authoring style", () => {
     stores.push(created);
     return created;
   };
+  /**
+   * Starts the occasion and waits for the one review it schedules, through that review itself. Polling `getProfile`
+   * instead would not do: asking for the profile before anything was reviewed is an occasion of its own, and the
+   * review it schedules can start just after the first one and read the documents again before the test looks
+   * (on CI, the shared document that failed once was then read fine).
+   */
+  const reviewAfter = async (target: LocalAuthoringStyleStore, occasion: () => Promise<unknown>) => {
+    const reviews = vi.spyOn(target, "review");
+    await occasion();
+    await expect.poll(() => reviews.mock.calls.length, { timeout: 5000 }).toBe(1);
+    await reviews.mock.results[0]!.value;
+    reviews.mockRestore();
+  };
   const styleDir = (workspaceId = "ws1") => path.join(root, "data/ai-authoring-style/workspaces", createHash("sha256").update(workspaceId).digest("hex"));
   beforeEach(async () => { root = await fs.mkdtemp(path.join(os.tmpdir(), "sigma-authoring-style-")); store = make(); });
   afterEach(async () => {
@@ -1489,8 +1502,7 @@ describe("automatic authoring style", () => {
       let now = new Date("2026-11-17T00:00:00Z");
       store = make({ ...lib.options, ...shared.options, reviewIdleMs: 5, now: () => now });
       // An AI request in the workspace is the occasion: nothing was reviewed yet.
-      await store.augmentRunContext(context(), sharedInput);
-      await expect.poll(async () => (await store.getProfile("shared-ws")).lastReviewedAt, { timeout: 5000 }).not.toBeNull();
+      await reviewAfter(store, () => store.augmentRunContext(context(), sharedInput));
       expect((await store.getProfile("shared-ws")).generatedContent).toBe("");
       const reads = shared.loadSharedDocument.mock.calls.length;
       // Nothing changed: no further review, however often the AI is asked.
@@ -1514,23 +1526,25 @@ describe("automatic authoring style", () => {
       store = make({ ...lib.options, ...shared.options, reviewIdleMs: 5, now: () => now });
       // The list is there, the document cannot be fetched for now.
       shared.loadSharedDocument.mockRejectedValueOnce(new Error("fetch failed"));
-      await store.augmentRunContext(context(), sharedInput);
-      await expect.poll(async () => (await store.getProfile("shared-ws")).lastReviewedAt, { timeout: 5000 }).not.toBeNull();
+      await reviewAfter(store, () => store.augmentRunContext(context(), sharedInput));
       expect((await store.getProfile("shared-ws")).generatedContent).toBe("");
       // Nothing in the list changed, yet the review is not taken for done.
       now = new Date("2026-11-17T00:40:00Z");
-      await store.augmentRunContext(context(), sharedInput);
-      await expect.poll(async () => (await store.getProfile("shared-ws")).generatedContent, { timeout: 5000 }).toContain("常体");
+      await reviewAfter(store, () => store.augmentRunContext(context(), sharedInput));
+      expect((await store.getProfile("shared-ws")).generatedContent).toContain("常体");
 
       // A member rewrites the document. The catalog's date for it stays the same.
       shared.put("s1", written(...POLITE, ...POLITE));
       now = new Date("2026-11-17T03:00:00Z");
+      const early = vi.spyOn(store, "review");
       await store.augmentRunContext(context(), sharedInput);
       await new Promise(resolve => setTimeout(resolve, 50));
+      expect(early).not.toHaveBeenCalled();
+      early.mockRestore();
       expect((await store.getProfile("shared-ws")).generatedContent).toContain("常体");
       now = new Date("2026-11-17T08:00:00Z");
-      await store.augmentRunContext(context(), sharedInput);
-      await expect.poll(async () => (await store.getProfile("shared-ws")).generatedContent, { timeout: 5000 }).toContain("丁寧体");
+      await reviewAfter(store, () => store.augmentRunContext(context(), sharedInput));
+      expect((await store.getProfile("shared-ws")).generatedContent).toContain("丁寧体");
     });
 
     it("does not take a list of shared documents it could not read for their being gone", async () => {

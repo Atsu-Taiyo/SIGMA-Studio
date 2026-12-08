@@ -501,6 +501,42 @@
   outline: 2px solid var(--text);
   outline-offset: 2px;
 }
+/* Someone else restored the material and editing stopped: the status says so in words (a warning, like
+   the other header warnings) and opens the details that reopen it. */
+.statusAlert {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+  max-width: 240px;
+  height: 28px;
+  padding: 0 var(--space-sm);
+  border: 0;
+  border-radius: var(--radius-round);
+  background: transparent;
+  color: var(--warning);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.statusAlert .status {
+  color: inherit;
+}
+.statusAlert > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.statusAlert:hover {
+  background: var(--surface-muted);
+}
+.statusAlert:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline-offset: 2px;
+}
 .syncDetail {
   min-width: 0;
 }
@@ -509,6 +545,10 @@
   font-size: 13px;
   line-height: 1.5;
   color: var(--text);
+}
+/* サーバーの返答 (コードとスキーマのパス) は空白なしで長いので、どこでも折り返す。 */
+.refusalReply {
+  overflow-wrap: anywhere;
 }
 .recoveryList {
   display: flex;

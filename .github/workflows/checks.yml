@@ -16,7 +16,7 @@ jobs:
   required-ci:
     name: Required CI
     if: ${{ always() }}
-    needs: [desktop, dependency-security, electron-smoke, electron-smoke-required, public-packages, file-lock, pdf-parity, windows-pocket-tex, sigma-ai-package]
+    needs: [desktop, dependency-security, electron-smoke, electron-smoke-required, public-packages, file-lock, pdf-parity, windows-pocket-tex, user-journeys, sigma-ai-package]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -26,7 +26,7 @@ jobs:
         run: |
           node <<'NODE'
           const results = JSON.parse(process.env.REQUIRED_CI_RESULTS ?? "{}");
-          const required = ["desktop", "dependency-security", "electron-smoke", "electron-smoke-required", "public-packages", "file-lock", "pdf-parity", "windows-pocket-tex", "sigma-ai-package"];
+          const required = ["desktop", "dependency-security", "electron-smoke", "electron-smoke-required", "public-packages", "file-lock", "pdf-parity", "windows-pocket-tex", "user-journeys", "sigma-ai-package"];
           const incomplete = required.filter((name) => results[name]?.result !== "success");
           if (incomplete.length > 0) {
             for (const name of incomplete) {
@@ -75,8 +75,53 @@ jobs:
       - run: pnpm --filter @sigma-studio/desktop exec next typegen
       - run: pnpm run typecheck
       - run: pnpm run lint
+      # A test process that dies from a signal (SIGSEGV/SIGTRAP, e.g. the occasional tikz-renderer.test.ts crash)
+      # leaves a core file and, for V8 fatal errors, a Node report. The step after the tests prints where it stopped.
+      - name: Keep a record if a test process crashes
+        run: |
+          mkdir -p "$RUNNER_TEMP/test-crash"
+          echo "$RUNNER_TEMP/test-crash/core.%e.%p" | sudo tee /proc/sys/kernel/core_pattern
       # Source-graph scans and real filesystem tests exceed 5s on shared runners.
-      - run: pnpm --filter @sigma-studio/desktop run test --maxWorkers=2 --testTimeout=30000
+      - name: Unit tests
+        run: |
+          ulimit -c unlimited
+          pnpm --filter @sigma-studio/desktop run test --maxWorkers=2 --testTimeout=30000
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096 --report-on-fatalerror --report-exclude-env --report-directory=${{ runner.temp }}/test-crash
+      - name: Show where a crashed test process stopped
+        if: failure()
+        run: |
+          shopt -s nullglob
+          cd "$RUNNER_TEMP/test-crash"
+          cores=(core.*) reports=(report.*.json)
+          if [ ${#cores[@]} -eq 0 ] && [ ${#reports[@]} -eq 0 ]; then
+            echo "No test process crashed. The failure is an ordinary test failure; see the Unit tests step."
+            exit 0
+          fi
+          for report in "${reports[@]}"; do
+            echo "::group::Node report $report"
+            node -e 'const r = require(require("path").resolve(process.argv[1])); console.log(r.header.event, "/", r.header.trigger); console.log("JavaScript stack:", JSON.stringify(r.javascriptStack, null, 2)); console.log("Native stack:"); for (const f of r.nativeStack ?? []) console.log(" ", f.symbol ?? f.pc);' "$report" | tee "$report.txt"
+            echo "::endgroup::"
+          done
+          if [ ${#cores[@]} -gt 0 ]; then
+            command -v gdb >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends gdb; }
+            for core in "${cores[@]}"; do
+              echo "::group::Native stacks of every thread in $core"
+              gdb -batch -ex "info threads" -ex "thread apply all bt 40" "$(command -v node)" "$core" 2>&1 | tee "$core.backtrace.txt"
+              echo "::endgroup::"
+            done
+          fi
+          echo "::error::A test process crashed. Its stacks are in the groups above and in the desktop-test-crash artifact."
+      # Only the printed stacks are kept: a core file holds the whole process memory.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: desktop-test-crash
+          path: |
+            ${{ runner.temp }}/test-crash/*.backtrace.txt
+            ${{ runner.temp }}/test-crash/*.json.txt
+          if-no-files-found: ignore
+          retention-days: 14
       - run: pnpm run build
       - run: pnpm run electron:build
 
@@ -103,8 +148,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build the actual desktop renderer, main and preload
         run: pnpm --filter @sigma-studio/desktop run electron:prepare
-      - name: Compare B4 display scales, print assets and problem number frames in editor, preview and saved PDF, and save a PDF after the save dialog returns the focus
-        run: pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/pdf-b4-columns.spec.ts tests/electron/print-asset-ready.spec.ts tests/electron/problem-number-page-break.spec.ts tests/electron/pdf-export-save-dialog-focus.spec.ts
+      - name: Compare B4 display scales, print assets and problem number frames in editor, preview and saved PDF, save a PDF after the save dialog returns the focus, and check saved PDFs of sample materials against their baseline pages
+        run: pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/pdf-b4-columns.spec.ts tests/electron/print-asset-ready.spec.ts tests/electron/problem-number-page-break.spec.ts tests/electron/pdf-export-save-dialog-focus.spec.ts tests/electron/pdf-output-regression.spec.ts
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -139,6 +184,56 @@ jobs:
         if: always()
         with:
           name: windows-pocket-tex
+          path: apps/desktop/test-results/
+          retention-days: 7
+
+  # The journeys a teacher takes, on the systems teachers use. macOS and Windows runners need no
+  # extra OS packages, so this job is not exposed to the slow Ubuntu downloads of #305.
+  user-journeys:
+    name: User journeys (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+          cache: pnpm
+      - run: node scripts/check-desktop-runtime-lock.mjs
+      - run: pnpm install --frozen-lockfile
+      - name: Build the actual desktop renderer, main and preload
+        run: pnpm --filter @sigma-studio/desktop run electron:prepare
+      - name: Create, save, restart, reopen and export a material; edit and paste; save PDFs; keep a shared material; add a library problem
+        run: >-
+          pnpm --filter @sigma-studio/desktop run test:e2e:electron
+          tests/electron/main-user-journey.spec.ts
+          tests/electron/new-material-destination.spec.ts
+          tests/electron/clipboard-routing.spec.ts
+          tests/electron/pdf-missing-application-font.spec.ts
+          tests/electron/pdf-export-failure-notice.spec.ts
+          tests/electron/shared-stop-keeps-material.spec.ts
+          tests/electron/problem-library-insert.spec.ts
+      - name: Specs that ran nowhere and fell behind the app (kept running here so they do not again)
+        if: ${{ !cancelled() }}
+        run: >-
+          pnpm --filter @sigma-studio/desktop run test:e2e:electron
+          tests/electron/box-design.spec.ts
+          tests/electron/tikz.spec.ts
+          tests/electron/whiteboard-region.spec.ts
+          tests/electron/workspace-search-links.spec.ts
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: user-journeys-${{ matrix.os }}
           path: apps/desktop/test-results/
           retention-days: 7
 
@@ -266,6 +361,7 @@ jobs:
               tests/electron/svg-small-circles.spec.ts tests/electron/svg-to-sigma-crop-arrows.spec.ts \
               tests/electron/open-document.spec.ts tests/electron/ipc-sender-security.spec.ts \
               tests/electron/file-names.spec.ts tests/electron/ai-inline-approval.spec.ts tests/electron/ai-proposal-controls-above-shapes.spec.ts \
+              tests/electron/ai-approval-keeps-edits.spec.ts \
               tests/electron/authoring-style.spec.ts \
               tests/electron/math-ime-placeholder.spec.ts \
               tests/electron/math-selection-format.spec.ts \
@@ -292,7 +388,7 @@ jobs:
               tests/electron/empty-line-font-size.spec.ts \
               tests/electron/math-line-height-split.spec.ts \
               tests/electron/evaluation-brackets.spec.ts \
-              tests/electron/workspace-return-location.spec.ts \
+              tests/electron/workspace-return-location.spec.ts tests/electron/workspace-startup-record.spec.ts \
               tests/electron/whiteboard-image-save.spec.ts \
               tests/electron/small-shape-handles.spec.ts \
               tests/electron/ai-chat-merge-recovery.spec.ts tests/electron/shared-ai-read-merge.spec.ts \
@@ -309,7 +405,7 @@ jobs:
               tests/electron/overlay-mode-switch-position.spec.ts \
               tests/electron/ai-svg-figure.spec.ts tests/electron/extensions-dialog.spec.ts \
               tests/electron/close-right-after-shape-edit.spec.ts \
-              tests/electron/shared-sync-rejected.spec.ts \
+              tests/electron/shared-sync-rejected.spec.ts tests/electron/shared-refused-edits.spec.ts \
               tests/electron/extensions-menu.spec.ts tests/electron/folder-import.spec.ts tests/electron/official-templates.spec.ts \
               tests/electron/local-fonts-menu.spec.ts tests/electron/math-ime-composition-scroll.spec.ts \
               tests/electron/graph-expression-backspace.spec.ts tests/electron/math-unclosed-paren.spec.ts \
