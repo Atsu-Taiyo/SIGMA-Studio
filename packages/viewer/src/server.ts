@@ -85,7 +85,7 @@ export function renderSigmaDocHtml(
       "data-sigma-viewer-layout": "flow",
       "data-sigma-viewer-state": "ready",
     },
-    createElement(SigmaDocFlowSurface, { document: prepared.document, areaLabels }),
+    createElement(SigmaDocFlowSurface, { document: prepared.document, referenceDocument: prepared.referenceDocument, areaLabels }),
   ));
 
   return {

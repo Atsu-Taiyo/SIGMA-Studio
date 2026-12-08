@@ -11,7 +11,12 @@ import {
   StaticBlockDecorationProvider,
   type StaticBlockDecoration,
 } from "@/components/print/static-block-decoration";
-import type { OverlayShape, ProblemAreaKind, SigmaDocument } from "@/features/document";
+import {
+  getDocumentOverlayReferenceScope,
+  type OverlayReferenceScope,
+  type ProblemAreaKind,
+  type SigmaDocument,
+} from "@/features/document";
 import {
   MathEnvironmentValueProvider,
   MathSourceTextProvider,
@@ -40,6 +45,11 @@ export function getDefaultFlowAreaLabels(locale: AppLocale): SigmaDocFlowAreaLab
 export interface SigmaDocFlowSurfaceProps {
   /** 検証・射影済みの文書。この部品は渡された文書をそのまま描く。 */
   document: SigmaDocument;
+  /**
+   * 参照を引くためだけに読む、射影する前の文書 (`visibleParts` で絞る前)。グラフの参照元の表は、
+   * 段落ごとの図の外・ページ固定・見せない部分にあってもここから引く。ここから描くものは無い。
+   */
+  referenceDocument: SigmaDocument;
   /** 問題の領域の前に出す区切りの文字 (例: `{ solution: "解答" }`)。無い領域には何も出さない。 */
   areaLabels?: SigmaDocFlowAreaLabels;
   className?: string;
@@ -56,7 +66,7 @@ export interface SigmaDocFlowSurfaceProps {
  *
  * React の effect に頼らないので `renderToStaticMarkup` の 1 回で完成した HTML になる。
  */
-export function SigmaDocFlowSurface({ document, areaLabels, className }: SigmaDocFlowSurfaceProps) {
+export function SigmaDocFlowSurface({ document, referenceDocument, areaLabels, className }: SigmaDocFlowSurfaceProps) {
   const mathFractionSizing = document.metadata.mathFractionSizing ?? "uniform";
   const mathEnvironment = useMemo(
     () => createMathRenderEnvironment(document.metadata.texPreamble, mathFractionSizing),
@@ -69,6 +79,7 @@ export function SigmaDocFlowSurface({ document, areaLabels, className }: SigmaDo
     [document.content, document.metadata.headingNumbering],
   );
   const figurePlan = useMemo(() => planFlowFigures(document), [document]);
+  const referenceScope = useMemo(() => getDocumentOverlayReferenceScope(referenceDocument), [referenceDocument]);
   const decorate = useMemo(() => {
     const decorations = new Map<string, StaticBlockDecoration>();
     for (const [hostBlockId, figures] of figurePlan.byHostBlockId) {
@@ -79,7 +90,7 @@ export function SigmaDocFlowSurface({ document, areaLabels, className }: SigmaDo
           <FlowFigureView
             key={figure.id}
             figure={figure}
-            referenceShapes={figurePlan.referenceShapes}
+            referenceScope={referenceScope}
             mathEnvironment={mathEnvironment}
           />
         )) : undefined,
@@ -87,7 +98,7 @@ export function SigmaDocFlowSurface({ document, areaLabels, className }: SigmaDo
           <FlowFigureView
             key={figure.id}
             figure={figure}
-            referenceShapes={figurePlan.referenceShapes}
+            referenceScope={referenceScope}
             mathEnvironment={mathEnvironment}
           />
         )) : undefined,
@@ -95,7 +106,7 @@ export function SigmaDocFlowSurface({ document, areaLabels, className }: SigmaDo
       });
     }
     return (blockId: string) => decorations.get(blockId);
-  }, [figurePlan, mathEnvironment]);
+  }, [figurePlan, mathEnvironment, referenceScope]);
   const columnGapMm = document.pageLayout?.flow.columnGapMm ?? 0;
 
   return (
@@ -131,16 +142,16 @@ export function SigmaDocFlowSurface({ document, areaLabels, className }: SigmaDo
 
 /**
  * 切り出した図 1 枚。紙面と同じ `exportOverlaySvg` が描く SVG を本文の流れに置く。
- * 描くのはこの図の図形だけだが、参照 (グラフの参照元の表) は本文の図形すべてから引く。
+ * 描くのはこの図の図形だけだが、参照 (グラフの参照元の表) は射影する前の文書の範囲から引く。
  * 幅は紙面での大きさ (CSS px) を上限に、画面が狭ければ縦横比を保って縮む。
  */
 function FlowFigureView({
   figure,
-  referenceShapes,
+  referenceScope,
   mathEnvironment,
 }: {
   figure: FlowFigure;
-  referenceShapes: readonly OverlayShape[];
+  referenceScope: OverlayReferenceScope;
   mathEnvironment: MathRenderEnvironment;
 }) {
   const { bounds } = figure;
@@ -149,7 +160,7 @@ function FlowFigureView({
     height: bounds.h,
     offsetX: bounds.x,
     offsetY: bounds.y,
-  }, { mathEnvironment, viewportPaddingPx: 0, referenceShapes });
+  }, { mathEnvironment, viewportPaddingPx: 0, referenceScope });
   if (!svg) {
     return null;
   }

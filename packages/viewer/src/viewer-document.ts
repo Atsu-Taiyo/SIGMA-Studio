@@ -136,7 +136,13 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 export type PreparedViewerDocument =
   | {
       kind: "ready";
+      /** 描く文書 (`visibleParts` で射影し、画像を無害化したもの)。 */
       document: SigmaDocument;
+      /**
+       * 参照を引くためだけに読む、射影する前の文書。グラフの参照元の表が見せない部分やページ固定に
+       * あっても、ここから今の値を引く。ここから描くものは無い。
+       */
+      referenceDocument: SigmaDocument;
       errors: SigmaDocViewerError[];
       placeholderAssetIds: string[];
       key: string;
@@ -175,6 +181,7 @@ export function prepareViewerDocument(
   return {
     kind: "ready",
     document: sanitized.document,
+    referenceDocument: parsed,
     errors: sanitized.errors,
     placeholderAssetIds: sanitized.placeholderAssetIds,
     key: stableHash(JSON.stringify(sanitized.document)),

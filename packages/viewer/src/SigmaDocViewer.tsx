@@ -153,6 +153,7 @@ export function SigmaDocViewer({
         <ViewerRenderBoundary key={renderKey} onError={onError}>
           <SigmaDocPrintSurface
             document={prepared.document}
+            referenceDocument={prepared.referenceDocument}
             displayMode="vertical"
             includePrintPageStyle={false}
             stackClassName="sigma-viewer__pages"

@@ -359,6 +359,76 @@ describe("SigmaDocViewer", () => {
     expect(document.pageLayout?.overlay?.overlaySnapshot?.shapes).toHaveLength(3);
   });
 
+  it("draws a chart from its updated table even when visibleParts hides the table", async () => {
+    // 表を更新したあとの教材。グラフの dataSnapshot は更新前の集計のまま残っている。
+    const document = createDocument({ bodyText: "CHART_PROMPT", problem: true });
+    const cell = (rowId: string, columnId: string, text: string) => ({
+      id: `${rowId}-${columnId}`,
+      rowId,
+      columnId,
+      content: [paragraph(`${rowId}-${columnId}-p`, text)],
+    });
+    document.pageLayout = {
+      preset: "A4",
+      orientation: "portrait",
+      pageSize: { widthMm: 210, heightMm: 297 },
+      marginsMm: { top: 20, right: 20, bottom: 20, left: 20 },
+      flow: { type: "columns", columnCount: 1, columnGapMm: 8 },
+      overlay: {
+        overlaySnapshot: {
+          version: 1,
+          assets: {},
+          shapes: [
+            {
+              id: "chart",
+              type: "chartShape",
+              x: 0,
+              y: 0,
+              rotation: 0,
+              anchor: { type: "block", blockId: "prompt", dy: 0 },
+              props: {
+                w: 320,
+                h: 200,
+                spec: { version: 1, kind: "bar", orientation: "columns", headerRow: true, labelColumn: true, legend: false, seriesColors: {} },
+                sourceTableShapeId: "table",
+                dataSnapshot: { labels: ["EMBED_STALE_ROW"], series: [{ id: "c2", name: "Score", values: [1] }] },
+              },
+            },
+            {
+              id: "table",
+              type: "tableShape",
+              x: 40,
+              y: 600,
+              rotation: 0,
+              anchor: { type: "page" },
+              props: {
+                w: 200,
+                h: 60,
+                table: {
+                  version: 1,
+                  kind: "plain",
+                  columns: [{ id: "c1", width: { mode: "auto" } }, { id: "c2", width: { mode: "auto" } }],
+                  rows: [{ id: "r1", height: { mode: "auto" } }, { id: "r2", height: { mode: "auto" } }],
+                  cells: [cell("r1", "c1", "EMBED_TABLE_CORNER"), cell("r1", "c2", "Score"), cell("r2", "c1", "EMBED_CURRENT_ROW"), cell("r2", "c2", "5")],
+                  grid: { borderColor: "#111827", borderWidth: 1 },
+                  defaultCellStyle: {},
+                },
+              },
+            },
+          ],
+        },
+      },
+    } as SigmaDocument["pageLayout"];
+
+    for (const visibleParts of [["problem"], ["problem", "solution", "comments"]] as const) {
+      const { container } = await renderViewer(<SigmaDocViewer document={document} visibleParts={visibleParts} />);
+      expect(container.innerHTML).toContain("EMBED_CURRENT_ROW");
+      expect(container.innerHTML).not.toContain("EMBED_STALE_ROW");
+      // 一部だけを見せるときはページに固定した図形を描かない。表は参照にだけ使う。
+      expect(container.innerHTML).not.toContain("EMBED_TABLE_CORNER");
+    }
+  });
+
   it("numbers the footer from pageNumberStart so a cover page can be page 0", async () => {
     const document = createDocument({ bodyText: "COVER_PAGE" });
     document.content.push({ ...paragraph("second_page", "SECOND_PAGE"), pagination: { break: true } });

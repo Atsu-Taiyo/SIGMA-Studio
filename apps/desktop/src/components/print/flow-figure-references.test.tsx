@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 import { Window } from "happy-dom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -17,6 +15,8 @@ import {
 } from "@/features/document";
 import { resolveShapesPosition, type MeasuredBlock } from "@/features/drawing";
 import { exportOverlaySvg } from "@/features/rendering/adapters/svg";
+
+import { shapeReferenceFieldsInOverlayModel } from "../../../tests/helpers/overlay-reference-fields";
 
 /**
  * 流す形は段落ごとに図を分けて描く。図形どうしの参照は、紙面と同じ中身にならなければいけない。
@@ -118,7 +118,7 @@ const REFERENCE_CASES = {
 describe("flow figures resolve shape references like the printed page", () => {
   it("covers every shape-to-shape reference in the overlay model", () => {
     // 図形の参照を足したらここに載せる。載せないと、その参照が流す形で紙面と同じになるかを誰も確かめない。
-    expect(Object.keys(REFERENCE_CASES).sort()).toEqual(shapeReferenceFieldsInModel());
+    expect(Object.keys(REFERENCE_CASES).sort()).toEqual(shapeReferenceFieldsInOverlayModel());
   });
 
   describe.each(Object.entries(REFERENCE_CASES))("%s", (_name, referenceCase: ReferenceCase) => {
@@ -159,7 +159,7 @@ describe("flow figures resolve shape references like the printed page", () => {
   it("draws a chart from the current table even when the table sits in another paragraph", () => {
     for (const placement of PLACEMENTS) {
       const html = renderToStaticMarkup(
-        <SigmaDocFlowSurface document={createDocument(REFERENCE_CASES.sourceTableShapeId.build(placement))} />,
+        <FlowSurface document={createDocument(REFERENCE_CASES.sourceTableShapeId.build(placement))} />,
       );
       expect(html, placement).toContain("CURRENT_ROW_A");
       expect(html, placement).not.toContain("STALE_ROW");
@@ -171,20 +171,6 @@ const STALE_SNAPSHOT: SigmaChartData = {
   labels: ["STALE_ROW_A", "STALE_ROW_B"],
   series: [{ id: "c2", name: "Score", values: [1, 2] }],
 };
-
-/** `overlay-model.ts` の、図形 ID を値に持つ欄 (図形自身の `id` は除く)。図形への固定は `anchor.shapeId`。 */
-function shapeReferenceFieldsInModel(): string[] {
-  const source = readFileSync(new URL("../../features/document/overlay-model.ts", import.meta.url), "utf8");
-  const fields = new Set<string>();
-  for (const declaration of source.split(/[;\n]/u)) {
-    for (const match of declaration.matchAll(/(\w+)\??:\s*([^;{}]*?OverlayShapeId)/gu)) {
-      const [, name] = match;
-      if (name === "id") continue;
-      fields.add(name === "shapeId" ? "anchor.shapeId" : name);
-    }
-  }
-  return [...fields].sort();
-}
 
 function placedAnchor(placement: Placement): OverlayAnchor {
   if (placement === "page") return { type: "page" };
@@ -282,7 +268,7 @@ function createDocument(shapes: OverlayShape[]): SigmaDocument {
 
 /** 流す形の HTML から、段落ごとの図の SVG を取り出す。 */
 function flowFigureSvgs(document: SigmaDocument): Map<string, string> {
-  const container = parseHtml(renderToStaticMarkup(<SigmaDocFlowSurface document={document} />));
+  const container = parseHtml(renderToStaticMarkup(<FlowSurface document={document} />));
   const figures = new Map<string, string>();
   for (const figure of Array.from(container.querySelectorAll("figure[data-sigma-doc-flow-figure]"))) {
     figures.set(figure.getAttribute("data-sigma-doc-flow-figure") ?? "", figure.innerHTML);
@@ -310,6 +296,11 @@ function svgParts(svg: string): string[] {
   return root
     ? Array.from(root.children).filter((child) => child.tagName.toLowerCase() !== "defs").map((child) => child.outerHTML)
     : [];
+}
+
+/** 射影しない文書を描く流す形 (参照を引く範囲も同じ文書)。 */
+function FlowSurface({ document }: { document: SigmaDocument }) {
+  return <SigmaDocFlowSurface document={document} referenceDocument={document} />;
 }
 
 function parseHtml(markup: string) {

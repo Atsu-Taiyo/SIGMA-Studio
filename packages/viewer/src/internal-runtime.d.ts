@@ -7,6 +7,8 @@
 declare module "@sigma-studio/viewer-internal/print-surface" {
   interface SigmaDocPrintSurfaceProps {
     document: import("./types.js").SigmaDocument;
+    /** Read only to resolve shape references (a chart's source table); nothing is drawn from it. */
+    referenceDocument: import("./types.js").SigmaDocument;
     displayMode?: "vertical" | "spread" | "grid";
     includePrintPageStyle?: boolean;
     maxPages?: number;
@@ -50,6 +52,8 @@ declare module "@sigma-studio/viewer-internal/flow-surface" {
 
   interface SigmaDocFlowSurfaceProps {
     document: import("./types.js").SigmaDocument;
+    /** Read only to resolve shape references (a chart's source table); nothing is drawn from it. */
+    referenceDocument: import("./types.js").SigmaDocument;
     areaLabels?: SigmaDocFlowAreaLabels;
     className?: string;
   }

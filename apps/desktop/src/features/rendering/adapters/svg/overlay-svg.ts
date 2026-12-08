@@ -52,6 +52,7 @@ import {
   trimPolylinePoints,
 } from "@/features/drawing";
 import {
+  createOverlayReferenceScope,
   getGraph3DAxisColors,
   normalizeOverlaySnapshot,
   resolveChartData,
@@ -59,6 +60,7 @@ import {
   type OverlayAsset,
   type OverlayDash,
   type OverlayPoint,
+  type OverlayReferenceScope,
   type OverlayRegularPolygonSides,
   type OverlayShape,
   type OverlayShapeId,
@@ -143,14 +145,12 @@ export interface OverlaySvgExportOptions {
   stackLayer?: OverlayStackLayer;
   viewportPaddingPx?: number;
   /**
-   * 参照を引く範囲。既定は描く図形 (`shapes`) と同じ。
+   * 参照を引く範囲 (`getDocumentOverlayReferenceScope` で、絞る前の文書から作る)。既定は描く図形から作る。
    *
-   * 描く図形を教材の一部に絞って渡す呼び出し (流す形は段落ごとの図だけを渡す) は、ここに教材全体の
-   * 図形を渡す。図形どうしの参照のうち、描く範囲の外にあっても中身を引くもの (グラフの参照元の表) は
-   * ここから引く。渡さないと、別の段落の表を参照するグラフが作ったときの控えに戻って古い集計を描く。
-   * 位置の参照 (グループの親、図形への固定) は描く図形の側で解くので、呼び出し側が描く図形にそろえて渡す。
+   * 描く図形を教材の一部に絞って渡す呼び出し (流す形の段落ごとの図、出力の設定や `visibleParts` で絞った
+   * 文書) は必ず渡す。渡さないと、範囲の外の表を参照するグラフが作ったときの控えに戻って古い集計を描く。
    */
-  referenceShapes?: readonly OverlayShape[];
+  referenceScope?: OverlayReferenceScope;
 }
 
 export function serializeOverlaySvg(
@@ -185,8 +185,8 @@ export function serializeOverlaySvg(
   // below — because a chart must resolve its table wherever that table happens to be: on another
   // page, behind the body layer, or hidden. Building it from `exportShapes` would silently fall the
   // chart back to its snapshot whenever the two were separated. A caller that draws only part of the
-  // document passes the whole of it as `referenceShapes`, so the table may sit outside `shapes` too.
-  const tablesById = collectReferenceTables(normalizedShapes, options.referenceShapes);
+  // document passes the scope of the whole of it, so the table may sit outside `shapes` too.
+  const { tablesById } = options.referenceScope ?? createOverlayReferenceScope(normalizedShapes);
 
   const body = exportShapes
     .map((shape) => shapeToSvg(
@@ -203,27 +203,6 @@ export function serializeOverlaySvg(
     body,
     "</svg>",
   ].join("");
-}
-
-/**
- * グラフが参照する表の索引。参照範囲の表を先に入れ、描く図形の表で上書きする (同じ教材なら同じ中身)。
- * 参照範囲の表も描く図形と同じ正規化を通す (描く範囲に表が入っていたときと同じ表から集計するため)。
- */
-function collectReferenceTables(
-  drawnShapes: readonly OverlayShape[],
-  referenceShapes: readonly OverlayShape[] | undefined,
-): Map<string, SigmaTableSpec> {
-  const tablesById = new Map<string, SigmaTableSpec>();
-  const referenceTables = referenceShapes?.filter((shape) => shape.type === "tableShape") ?? [];
-  const normalizedReferenceTables = referenceTables.length > 0
-    ? normalizeOverlaySnapshot({ version: 1, shapes: referenceTables, assets: {} }).shapes
-    : [];
-  for (const shape of [...normalizedReferenceTables, ...drawnShapes]) {
-    if (shape.type === "tableShape") {
-      tablesById.set(shape.id, shape.props.table);
-    }
-  }
-  return tablesById;
 }
 
 function shapeIntersectsExportViewport(shape: OverlayShape, size: OverlayCanvasSize, paddingPx = EXPORT_VIEWPORT_PADDING_PX): boolean {
