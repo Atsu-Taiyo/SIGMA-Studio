@@ -55,6 +55,13 @@ export interface TextFlowEditGuard {
   highlightScopes?: readonly TextFlowGuardHighlightScope[];
   /** Omitted reserves the whole block; otherwise only these fragments are read-only. */
   contentReservations?: readonly TextContentReservation[];
+  /**
+   * Keeps a whole-block guard's block editable in the DOM and refuses the edit when it reaches the
+   * editor, which shows `blockedMessage`. A whole-block guard otherwise marks the block
+   * `contenteditable="false"`, where the browser drops keystrokes before the editor sees them: the
+   * input vanishes without a word. For a guard that is short and may catch the writer mid-typing.
+   */
+  refusesInputInPlace?: boolean;
   action?: TextFlowEditGuardAction;
 }
 
@@ -168,6 +175,7 @@ function getEditGuardSyncValue(guard: TextFlowEditGuard): unknown[] {
     // undefined (ブロック全体) と [] (範囲指定なし) は装飾が変わるので区別する。
     guard.highlightScopes?.map(getGuardHighlightScopeSyncValue) ?? null,
     guard.contentReservations ?? null,
+    guard.refusesInputInPlace ?? false,
     guard.action
       ? [
           guard.action.label,
@@ -262,7 +270,8 @@ export function createEditGuardDecorations(
       Decoration.node(offset, offset + node.nodeSize, {
         class: nodeClassName,
         "data-edit-guard-id": guard.guardId,
-        ...(partialLock ? {} : { contenteditable: "false", "aria-readonly": "true" }),
+        ...(partialLock ? {} : guard.refusesInputInPlace
+          ? { "aria-readonly": "true" } : { contenteditable: "false", "aria-readonly": "true" }),
       }),
     );
 
