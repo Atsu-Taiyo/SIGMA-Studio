@@ -103,6 +103,8 @@ export interface SharedBackup {
   created_at: string;
   /** Absent from servers before automatic versions (#244): every entry was a manual backup. */
   kind?: "auto" | "manual" | "restore";
+  /** The server preserves this version from before an agent's edits. */
+  protectedFromAgent?: boolean;
 }
 /** One version's content, for looking at it before restoring. */
 export interface SharedVersion extends SharedBackup {
@@ -143,6 +145,7 @@ export type CollaborationEvent =
       participants: PresenceParticipant[];
     };
 export interface CollaborationBridge {
+  agentTokens?: import("./agent-tokens").AgentTokenBridge;
   info(): Promise<CollaborationInfo>;
   signInWithGoogle(): Promise<void>;
   cancelSignIn(): Promise<void>;

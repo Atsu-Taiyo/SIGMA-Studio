@@ -47,10 +47,11 @@ import { ASSET_RECOVERY_REQUIRED, CollaborationHttpError, HeldRefusal, isAssetRe
 import { documentImageReferences, mergedOperationId, mergeOperationUpdates, MISSING_IMAGE_PLACEHOLDER, STORAGE_SOURCE, updateAssetReferences } from "./asset-repair";
 import { durableWrite, SharedDocumentJournal, type JournalSummary } from "./journal";
 import { logLedgerEvent } from "../ledger-log";
-import { isRemoteId, validateAcknowledgements, validateApproval, validateDocumentIdentity, validateSnapshot, validateSync } from "./response-validation";
+import { isRemoteId, readAgentTokenCreation, readAgentTokenList, readAgentTokenRevocation, readAgentTokenRevocations, validBackup, validateAcknowledgements, validateApproval, validateDocumentIdentity, validateSnapshot, validateSync } from "./response-validation";
+import type { CreateAgentToken } from "@/features/collaboration/model/agent-tokens";
 
 import { isNetworkUnavailable, transportFailure } from "../network-unavailable";
-import { SharedVersionCache, validBackup } from "./version-cache";
+import { SharedVersionCache } from "./version-cache";
 
 /** `info()` が自分のプロフィールの初回の取得を待つ上限。 */
 const PROFILE_INFO_WAIT_MS = 1500;
@@ -2850,6 +2851,23 @@ export class CollaborationSessions {
     }
     if (!response.ok) throw await responseError(response, route);
     return response;
+  }
+  async listAgentTokens() {
+    return readAgentTokenList(await this.request("/agent-tokens"));
+  }
+  async createAgentToken(input: CreateAgentToken) {
+    const value = await this.request("/agent-tokens", input).catch((error: unknown) => {
+      // JSON.parse may include part of a malformed response (and its secret) in the message.
+      if (error instanceof SyntaxError) throw new Error("INVALID_AGENT_TOKEN_RESPONSE");
+      throw error;
+    });
+    return readAgentTokenCreation(value);
+  }
+  async revokeAgentToken(id: string) {
+    return readAgentTokenRevocation(await this.request(`/agent-tokens/${encodeURIComponent(id)}/revoke`, {}), id);
+  }
+  async revokeAllAgentTokens() {
+    return readAgentTokenRevocations(await this.request("/agent-tokens/revoke-all", {}));
   }
   async request<T>(route: string, body?: unknown): Promise<T> {
     const actor = this.auth?.user()?.id;
