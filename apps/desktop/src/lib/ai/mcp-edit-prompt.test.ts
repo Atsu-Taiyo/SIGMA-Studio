@@ -132,7 +132,7 @@ describe("content editing tool guidance", () => {
     expect(guide).toContain('target:{type:"range",blockId:"p_1",from:3,to:6,quote:"変更前"}');
     expect(guide).toContain("元の書式と範囲外を保ち、曖昧な引用は拒否します");
     expect(guide).toContain('insert_content({fileId,runId,expectedRevision,targetId:"END_OF_DOCUMENT",content:{format:"markdown"');
-    expect(guide).toContain('content:{format:"blocks",blocks:[...]}');
+    expect(guide).not.toContain('content:{format:"blocks",blocks:[...]}');
     expect(guide).toContain('edit_text({fileId,runId,expectedRevision,edit:{action:"patch",operations:[');
     expect(guide).toContain('edit:{action:"update",blockId,textまたはruns,pagination?}');
     expect(guide).toContain('edit:{action:"replace_structure",blockId,block}');
@@ -187,13 +187,14 @@ describe("table tool guidance", () => {
     expect(buildMcpTableToolGuidePrompt(tJa)).toContain("criticalPoints");
     expect(buildMcpTableToolGuidePrompt(tJa)).toContain("intervalSigns");
     expect(buildMcpTableToolGuidePrompt(tJa)).toContain("leftEndpoint");
-    expect(buildMcpTableToolGuidePrompt(tJa)).toContain("一般形");
+    expect(buildMcpTableToolGuidePrompt(tJa)).toContain("endpointValues");
     expect(buildMcpTableToolGuidePrompt(tJa)).not.toContain("log x");
-    expect(buildMcpTableToolGuidePrompt(tJa)).toContain("borderStyle");
-    expect(buildMcpTableToolGuidePrompt(tJa)).toContain("borderColor");
-    expect(buildMcpTableToolGuidePrompt(tJa)).toContain("solid / dashed / dotted / double");
+    expect(buildMcpTableToolGuidePrompt(tJa)).toContain("grid");
     expect(buildMcpTableToolGuidePrompt(tJa)).toContain("defaultCellStyle");
     expect(buildMcpTableToolGuidePrompt(tJa)).toContain("本文のLaTeX array");
+    // n+1個の規則・入力例・罫線の値は insert_table の説明と引数が持つ (sigma-doc-mcp-server.test.ts)。
+    expect(buildMcpTableToolGuidePrompt(tJa)).not.toContain("一般形");
+    expect(buildMcpTableToolGuidePrompt(tJa)).not.toContain("solid / dashed / dotted / double");
   });
 });
 
@@ -359,14 +360,12 @@ describe("buildMcpEditPrompt", () => {
     }
   });
 
-  it("prefers native shape kinds over polyline approximations for simple shapes", () => {
-    expect(buildMcpShapeToolGuidePrompt(tJa)).toContain("ページ座標(y軸下向き)で0°=右");
-    expect(buildMcpShapeToolGuidePrompt(tJa)).toContain("画面上の時計回り");
-    expect(buildMcpShapeToolGuidePrompt(tJa)).toContain("上半円(上に膨らむ)は180→360");
-    expect(buildMcpShapeToolGuidePrompt(tJa)).toContain("線分列であること自体が意味を持つ場合だけ");
-    expect(buildMcpShapeToolGuidePrompt(tJa)).toContain("polylineで近似するとinspectionで不合格");
-    // 標準kindを使う規則と、kind:text は幅だけを決めて高さは内容から決まる規則は insert_shape の
-    // 説明が持つ (mcp/sigma-doc-mcp-guidance-placement.test.ts)。ガイドで繰り返さない。
+  it("leaves the per-argument shape rules to insert_shape", () => {
+    // 角度の向き・座標・kindとpolylineの規則、kind:text の高さは insert_shape の説明と引数が持つ
+    // (mcp/sigma-doc-mcp-guidance-placement.test.ts・sigma-doc-mcp-server.test.ts)。ガイドで繰り返さない。
+    expect(buildMcpShapeToolGuidePrompt(tJa)).toContain("座標・角度・kindごとの引数は各ツールの引数の説明に従います");
+    expect(buildMcpShapeToolGuidePrompt(tJa)).not.toContain("画面上の時計回り");
+    expect(buildMcpShapeToolGuidePrompt(tJa)).not.toContain("polylineで近似するとinspectionで不合格");
     expect(buildMcpShapeToolGuidePrompt(tJa)).not.toContain("hは指定できません");
     expect(buildMcpShapeToolGuidePrompt(tJa)).not.toContain("maxWidth");
     expect(buildMcpShapeToolGuidePrompt(tJa)).not.toContain("autoSize");

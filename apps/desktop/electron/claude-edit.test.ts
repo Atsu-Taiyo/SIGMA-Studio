@@ -94,9 +94,10 @@ describe("buildClaudeEditPrompt", () => {
     expect(prompt).toContain("素材利用ポリシー");
     expect(prompt).toContain("visualConcepts");
     expect(prompt).toContain("visual_insert_shape / insert_shape");
-    expect(prompt).toContain("line/polyline/curve");
-    // 標準kindを使う規則そのものは insert_shape の説明が持つ (プロンプトでは繰り返さない)。
-    expect(prompt).toContain("polylineで近似するとinspectionで不合格");
+    // kind・座標・角度・polylineの規則は insert_shape の説明と引数が持つ (プロンプトでは繰り返さない。
+    // mcp/sigma-doc-mcp-guidance-placement.test.ts)。
+    expect(prompt).toContain("座標・角度・kindごとの引数は各ツールの引数の説明に従います");
+    expect(prompt).not.toContain("polylineで近似するとinspectionで不合格");
     expect(prompt).toContain("review_visual_edit_session");
     expect(prompt).toContain("目盛り（showTicks）とグリッド（grid）は基本的に不要");
     expect(prompt).not.toContain("draft_insert_shape");
@@ -104,12 +105,12 @@ describe("buildClaudeEditPrompt", () => {
     expect(prompt).not.toContain("get_material_catalog");
   });
 
-  it("instructs the look-and-fix loop for the page-context PNG preview", () => {
+  it("names the visual-session tools and leaves their steps to the tool descriptions", () => {
     const prompt = buildClaudeEditPrompt({ locale: "ja", instruction: "三角形を追加して", fileId: "file_abc" });
 
-    expect(prompt).toContain("ページコンテキスト");
-    expect(prompt).toContain("見て直すループ");
-    expect(prompt).toContain("previewSummary");
+    // ページコンテキストのPNGと見て直すループは各ツールの説明が持つ (mcp/sigma-doc-mcp-guidance-placement.test.ts)。
+    expect(prompt).toContain("手順と合格条件は各ツールの説明のとおりです");
+    expect(prompt).not.toContain("見て直すループ");
     expect(prompt).toContain("svg-fallback");
     expect(prompt).toContain("render_visual_edit_session");
   });
