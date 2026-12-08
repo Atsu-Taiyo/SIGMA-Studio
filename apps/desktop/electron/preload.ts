@@ -1,3 +1,4 @@
+import type { DesktopPageExportPayload } from "@/types/desktop";
 import { contextBridge, ipcRenderer } from "electron";
 import type { CreateAgentToken } from "@/features/collaboration/model/agent-tokens";
 
@@ -529,14 +530,10 @@ const desktopAPI = {
     saveSigmaDoc(payload: { suggestedName?: string; data: string }): Promise<{ filePath: string } | null> {
       return ipcRenderer.invoke("file:save-sigma-doc", payload);
     },
-    exportPdf(payload: {
-      suggestedName?: string;
-      surfaceId: string;
-      revision: number;
-      pageCount: number;
-      pageWidthMm: number;
-      pageHeightMm: number;
-    }): Promise<{ filePath: string; pageCount: number } | null> {
+    exportTex(payload: DesktopPageExportPayload) {
+      return ipcRenderer.invoke("file:export-tex", payload);
+    },
+    exportPdf(payload: DesktopPageExportPayload): Promise<{ filePath: string; pageCount: number } | null> {
       return ipcRenderer.invoke("file:export-pdf", payload);
     },
     saveToDownloads(payload: { fileName: string; dataBase64: string }): Promise<{ filePath: string }> {

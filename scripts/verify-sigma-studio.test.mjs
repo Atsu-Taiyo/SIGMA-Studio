@@ -694,11 +694,13 @@ for (const [name, place] of [["a link", (kept, target) => symlinkSync(kept, targ
 test("the stand-in save dialog checks every name the app writes for an answer (the app's own function)", async () => {
   // The app's PDF name and the tool's list come from two files; this runs both on the same answers.
   const { ensurePdfFilePath } = await import(pathToFileURL(path.join(REPO_ROOT, "apps/desktop/electron/pdf-file-path.ts")).href);
+  const { ensureTexZipFilePath } = await import(pathToFileURL(path.join(REPO_ROOT, "apps/desktop/electron/tex-file-path.ts")).href);
   const { namesTheAppMayWrite } = await import(pathToFileURL(path.join(SCRIPTS, "app-save-names.mjs")).href);
-  for (const answer of ["/a/report", "/a/report.pdf", "/a/report.PDF", "/a/report.sigma", "/a/report.pdf.sigma", "/a/report.", "/a/.pdf"]) {
+  for (const answer of ["/a/report", "/a/report.pdf", "/a/report.PDF", "/a/report.zip", "/a/report.ZIP", "/a/report.sigma", "/a/report.pdf.sigma", "/a/report.", "/a/.pdf", "/a/.zip"]) {
     const names = namesTheAppMayWrite(answer);
     assert.ok(names.includes(answer), `${answer}: a SigmaDoc save writes the answer as it is`);
     assert.ok(names.includes(ensurePdfFilePath(answer)), `${answer}: a PDF export writes ${ensurePdfFilePath(answer)}`);
+    assert.ok(names.includes(ensureTexZipFilePath(answer)), `${answer}: a TeX export writes ${ensureTexZipFilePath(answer)}`);
   }
   // The app's save dialogs, and what each writes, are the ones app-save-names.mjs knows. A new one fails here.
   const electron = path.join(REPO_ROOT, "apps/desktop/electron");
@@ -713,13 +715,15 @@ test("the stand-in save dialog checks every name the app writes for an answer (t
   assert.deepEqual(dialogs.map((site) => site.replace(/:\d+$/, "")), ["ipc/file.ts", "ipc/file.ts", "ipc/file.ts"],
     `a save dialog was added or moved (${dialogs.join(", ")}): check the name it writes, then update app-save-names.mjs and this test`);
   const fileIpc = parse(path.join(electron, "ipc/file.ts"));
-  const imported = moduleUses(fileIpc).filter((use) => use.module === "../pdf-file-path").flatMap((use) => use.names);
-  assert.deepEqual(imported, ["ensurePdfFilePath"], "the PDF export names its file with apps/desktop/electron/pdf-file-path.ts");
-  const ownCopies = [];
-  walk(fileIpc, (node) => {
-    if ((ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) && node.name?.getText?.(fileIpc) === "ensurePdfFilePath") ownCopies.push(node);
-  });
-  assert.deepEqual(ownCopies, [], "ipc/file.ts has its own copy of ensurePdfFilePath");
+  for (const [module, name, what] of [["../pdf-file-path", "ensurePdfFilePath", "PDF"], ["../tex-file-path", "ensureTexZipFilePath", "TeX"]]) {
+    const imported = moduleUses(fileIpc).filter((use) => use.module === module).flatMap((use) => use.names);
+    assert.deepEqual(imported, [name], `the ${what} export names its file with apps/desktop/electron/${module.slice(3)}.ts`);
+    const ownCopies = [];
+    walk(fileIpc, (node) => {
+      if ((ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) && node.name?.getText?.(fileIpc) === name) ownCopies.push(node);
+    });
+    assert.deepEqual(ownCopies, [], `ipc/file.ts has its own copy of ${name}`);
+  }
 });
 
 // ---------- The run record names the run ----------

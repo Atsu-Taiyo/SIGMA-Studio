@@ -290,11 +290,11 @@ export function BoxedTextStylePreview({ variant }: { variant: BoxedVariant }) {
   );
 }
 
-export function suggestedPdfFileName(title: string): string {
+export function suggestedPdfFileName(title: string, extension: "pdf" | "zip" = "pdf"): string {
   const stem = title
     .trim()
     .replace(/[<>:"/\\|?*\u0000-\u001F]/g, "_")
     .slice(0, MAX_EXPORT_FILE_STEM_LENGTH)
     .trim() || "lesson";
-  return `${stem}.pdf`;
+  return `${stem}.${extension}`;
 }
