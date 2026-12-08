@@ -454,6 +454,7 @@ export const prompt = {
       whiteboardAreaUnsupported: "ホワイトボードモードでは area パラメータを使用できません。insert_shape で絶対座標 (x, y) を指定してください。",
       whiteboardCanvasTargetRequired: "ホワイトボードへの挿入では targetId: \"CANVAS\" と絶対座標 (x, y) を指定してください。",
       unspecifiedId: "ID未指定",
+      writtenIdRepeated: "ID {{p0}} が、書いた内容の2か所に付いています。どちらが元の項目か決められません。元からあるものを指すIDはその1か所だけに書き、写したものや新しく作るものにはIDを書かないでください (アプリが付けます)。",
       updateRichContent1: "text と runs は同時に指定しないでください。",
       updateRichContent2: "text、runs、pagination のいずれかを指定してください。",
       formatInline1: "変更する書式を1つ以上指定してください。",

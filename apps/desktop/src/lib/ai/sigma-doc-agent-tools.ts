@@ -30,6 +30,7 @@ import { DEFAULT_MATH_RENDER_ENVIRONMENT } from "@/lib/math-environment";
 import {
   clearMaterializedGraphLabelTexts,
   formatInlineNodeRange,
+  inlineNodeReplacementPatch,
   isGraph3DSpec,
   isValidOverlaySnapshot,
   isWhiteboardPageLayout,
@@ -38,8 +39,9 @@ import {
   normalizeOrderedListMarkerStyle,
   normalizeOverlaySnapshot,
   overlayTextSizeToPx,
-  reconcileInlineNodeReplacement,
+  PROBLEM_AREA_ORDER,
   replaceInlineNodeRange,
+  sliceInlineNodeRange,
   type SigmaTableBorderStyle,
   type SigmaTableCell,
   type SigmaTableCellContent,
@@ -1293,15 +1295,14 @@ function draftReplaceInlineText(session: SigmaDocAgentSession, rawArgs: Record<s
   const replacementChildren = typeof args.replacement === "string"
     ? createTextInlinesWithDelimitedMath(args.replacement, {})
     : normalizeAiInlineNodes(args.replacement);
-  const replaced = normalizeRichBlockMath({
+  const replacementBlock = normalizeRichBlockMath({
     ...current,
-    children: replaceInlineNodeRange(current.children, args.from, args.to, replacementChildren),
+    children: rewriteInlineRange(createIdAssignment(session), current.children, args.from, args.to, replacementChildren),
   });
   assertTypedMathRunsPreserved(
     typeof args.replacement === "string" ? undefined : args.replacement,
-    replaced.children,
+    replacementBlock.children,
   );
-  const replacementBlock = withAppIds(replaced, createTakenIdAllocator(session), current);
 
   return commitOperation(session, {
     operation: "replace",
@@ -1433,8 +1434,8 @@ function draftInsertBodyContent(session: SigmaDocAgentSession, rawArgs: Record<s
     throw new Error(tv("tools.whiteboardBodyInsertionUnsupported"));
   }
   const targetId = getTargetId(session, args.targetId);
-  const allocator = createTakenIdAllocator(session);
-  const blocks = args.blocks.map((block, index) => withAppIds(normalizeAiRichBlockInput(block, "ai_body", index), allocator));
+  const ids = createIdAssignment(session);
+  const blocks = args.blocks.map((block, index) => ids.insert(normalizeAiRichBlockInput(block, "ai_body", index)));
   assertNewBlockIds(session, blocks.map((block) => block.id), targetId);
   const texIssues = blocks.flatMap((block) => getBlockTexIssues(block));
   if (texIssues.length > 0) {
@@ -1561,11 +1562,13 @@ function draftUpdateRichContent(session: SigmaDocAgentSession, rawArgs: Record<s
   if (normalized.type !== current.type) {
     throw new Error(tv("tools.draftUpdateRichContent3"));
   }
+  // Only the range the new text changes is written; the text around it stays as it was.
+  const patch = hasContentUpdate ? inlineNodeReplacementPatch(current.children, normalized.children) : null;
   const replacementBlockInput = {
     ...current,
-    children: hasContentUpdate
-      ? reconcileInlineNodeReplacement(current.children, normalized.children)
-      : normalized.children,
+    children: patch
+      ? rewriteInlineRange(createIdAssignment(session), current.children, patch.from, patch.to, patch.replacement)
+      : current.children,
   };
   if (args.pagination !== undefined) {
     const pagination = normalizePaginationInput(args.pagination);
@@ -1575,9 +1578,8 @@ function draftUpdateRichContent(session: SigmaDocAgentSession, rawArgs: Record<s
       delete replacementBlockInput.pagination;
     }
   }
-  const rewritten = normalizeRichBlockMath(replacementBlockInput);
-  assertTypedMathRunsPreserved(args.runs, rewritten.children);
-  const replacementBlock = withAppIds(rewritten, createTakenIdAllocator(session), current);
+  const replacementBlock = normalizeRichBlockMath(replacementBlockInput);
+  assertTypedMathRunsPreserved(args.runs, replacementBlock.children);
 
   return commitOperation(session, {
     operation: "replace",
@@ -1591,7 +1593,8 @@ function draftUpdateRichContent(session: SigmaDocAgentSession, rawArgs: Record<s
  * A typed `{type:"math", tex}` run is an explicit request for a SigmaDoc
  * mathInline node. Keep this as a runtime invariant in addition to schema
  * tests so a future normalizer refactor cannot silently flatten math to text
- * and still create an apparently successful proposal.
+ * and still create an apparently successful proposal. Runs are matched by TeX:
+ * the app, not the run, decides a formula's id (`IdAssignment`).
  */
 function assertTypedMathRunsPreserved(
   runs: Array<string | Record<string, unknown>> | undefined,
@@ -1619,11 +1622,9 @@ function assertTypedMathRunsPreserved(
 
   const unmatched = children
     .filter((child): child is Extract<InlineNode, { type: "mathInline" }> => child.type === "mathInline")
-    .map((child) => ({ id: child.id, tex: child.tex }));
+    .map((child) => child.tex);
   for (const requested of expected) {
-    const matchIndex = unmatched.findIndex((actual) => (
-      requested.id ? actual.id === requested.id && actual.tex === requested.tex : actual.tex === requested.tex
-    ));
+    const matchIndex = unmatched.indexOf(requested.tex);
     if (matchIndex < 0) {
       throw new Error(
         tv("tools.assertTypedMathRunsPreserved1", { p0: requested.id ?? tv("tools.unspecifiedId"), p1: requested.tex }),
@@ -1651,7 +1652,8 @@ function draftUpdateBlock(session: SigmaDocAgentSession, rawArgs: Record<string,
     operation: "replace",
     summary: tv("tools.draftUpdateBlock2"),
     targetId,
-    replacementBlock: withAppIds(args.block, createTakenIdAllocator(session), current),
+    // The whole block is written in place of the whole block.
+    replacementBlock: createIdAssignment(session).rewrite(args.block, current),
   }, [targetId]);
 }
 
@@ -1661,7 +1663,7 @@ function draftCreateProblemContent(session: SigmaDocAgentSession, rawArgs: Recor
     throw new Error(tv("tools.whiteboardBodyInsertionUnsupported"));
   }
   const targetId = getTopLevelInsertTargetId(session, getTargetId(session, args.targetId));
-  const problem = withAppIds(createProblemNodeFromContentArgs(args), createTakenIdAllocator(session));
+  const problem = createIdAssignment(session).insert(createProblemNodeFromContentArgs(args));
   assertProblemDoesNotContainVariationTableArray(problem);
 
   return commitOperation(session, {
@@ -1682,13 +1684,12 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
 
   const answerWasSpecified = args.answer !== undefined || args.answerText !== undefined || args.answerTex !== undefined;
   const answer = normalizeAnswerDefinition(args.answer, args.answerText, args.answerTex);
-  const replacementSource: ProblemNode = {
-    ...problem,
+  const replacementSource = rewriteProblemAreas(createIdAssignment(session), problem, {
     ...(args.lead === undefined ? {} : { lead: normalizeAiRichBlockList(args.lead, "ai_lead").slice(0, 1) }),
     ...(args.prompt === undefined ? {} : { prompt: normalizeAiRichBlockList(args.prompt, "ai_prompt") }),
     ...(args.solution === undefined ? {} : { solution: normalizeAiRichBlockList(args.solution, "ai_solution") }),
     ...(args.hints === undefined ? {} : { hints: normalizeAiRichBlockList(args.hints, "ai_hint") }),
-  };
+  });
   if (args.pagination !== undefined) {
     const pagination = normalizePaginationInput(args.pagination);
     if (pagination) {
@@ -1704,7 +1705,7 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
       replacementSource.answer = answer;
     }
   }
-  const replacementBlock: ProblemNode = withAppIds(normalizeProblemMath(replacementSource), createTakenIdAllocator(session), problem);
+  const replacementBlock: ProblemNode = normalizeProblemMath(replacementSource);
   assertProblemDoesNotContainVariationTableArray(replacementBlock);
 
   return commitOperation(session, {
@@ -2422,7 +2423,7 @@ function draftUpdateGraph3D(session: SigmaDocAgentSession, rawArgs: Record<strin
 function draftInsertTextBlock(session: SigmaDocAgentSession, rawArgs: Record<string, unknown>): SigmaDocAgentToolResult {
   const args = DraftInsertTextBlockArgsSchema.parse(rawArgs);
   const targetId = getTargetId(session, args.targetId);
-  const block = withAppIds(normalizeRichBlockMath(args.block), createTakenIdAllocator(session));
+  const block = createIdAssignment(session).insert(normalizeRichBlockMath(args.block));
   assertRichBlocksDoNotContainVariationTableArray([block]);
 
   if (args.area) {
@@ -2473,7 +2474,7 @@ function draftInsertTextBlock(session: SigmaDocAgentSession, rawArgs: Record<str
 function draftCreateProblem(session: SigmaDocAgentSession, rawArgs: Record<string, unknown>): SigmaDocAgentToolResult {
   const args = DraftCreateProblemArgsSchema.parse(rawArgs);
   const targetId = getTopLevelInsertTargetId(session, getTargetId(session, args.targetId));
-  const problem = withAppIds(normalizeProblemMath(args.problem), createTakenIdAllocator(session));
+  const problem = createIdAssignment(session).insert(normalizeProblemMath(args.problem));
   assertProblemDoesNotContainVariationTableArray(problem);
 
   return commitOperation(session, {
@@ -2492,12 +2493,13 @@ function draftUpdateProblemAnswer(session: SigmaDocAgentSession, rawArgs: Record
     throw new Error(tv("tools.draftUpdateProblemAnswer1"));
   }
 
-  const replacementBlock: ProblemNode = withAppIds(normalizeProblemMath({
-    ...problem,
+  const replacementBlock: ProblemNode = normalizeProblemMath({
+    ...rewriteProblemAreas(createIdAssignment(session), problem, {
+      ...(args.solution === undefined ? {} : { solution: args.solution }),
+      ...(args.hints === undefined ? {} : { hints: args.hints }),
+    }),
     ...(args.answer === undefined ? {} : { answer: args.answer }),
-    ...(args.solution === undefined ? {} : { solution: args.solution }),
-    ...(args.hints === undefined ? {} : { hints: args.hints }),
-  }), createTakenIdAllocator(session), problem);
+  });
   assertProblemDoesNotContainVariationTableArray(replacementBlock);
 
   return commitOperation(session, {
@@ -2677,7 +2679,7 @@ function draftUpdateSvgImage(session: SigmaDocAgentSession, rawArgs: Record<stri
   if (previous?.props.mimeType !== "image/svg+xml") throw new Error(tv("svg.svgTarget"));
   // Copy on write when duplicated images share an asset; replacing one must not change the other.
   const shared = snapshot.shapes.some((candidate) => candidate.id !== shape.id && candidate.type === "image" && candidate.props.assetId === previous.id);
-  const assetId = shared ? createTakenIdAllocator(session).mint("ai_svg_asset") : previous.id;
+  const assetId = shared ? createIdAssignment(session).mint("ai_svg_asset") : previous.id;
   const asset: OverlayAsset = {
     id: assetId, type: "image", props: {
       w: image.width, h: image.height, name: args.name ?? previous.props.name,
@@ -2768,7 +2770,7 @@ function draftUpdateGeneratedImage(session: SigmaDocAgentSession, rawArgs: Recor
   const previous = snapshot.assets[shape.props.assetId];
   if (!previous) throw new Error(tv("generatedImage.invalidImage"));
   const shared = snapshot.shapes.some((candidate) => candidate.id !== shape.id && candidate.type === "image" && candidate.props.assetId === previous.id);
-  const assetId = shared ? createTakenIdAllocator(session).mint("ai_image_asset") : previous.id;
+  const assetId = shared ? createIdAssignment(session).mint("ai_image_asset") : previous.id;
   const asset: OverlayAsset = { id: assetId, type: "image", props: {
     w: image.width, h: image.height, name: previous.props.name, isAnimated: false,
     mimeType: image.mimeType, src: image.dataUrl, fileSize: image.fileSize,
@@ -2797,8 +2799,8 @@ function draftAttachImageAsset(
     throw new Error(tv("tools.draftAttachImageAsset1"));
   }
 
-  const idAllocator = createTakenIdAllocator(session);
-  const assetId = idAllocator.mint("ai_image_asset");
+  const ids = createIdAssignment(session);
+  const assetId = ids.mint("ai_image_asset");
   const width = args.w ?? Math.min(320, attachment.width || 240);
   const ratio = attachment.width && attachment.height ? attachment.height / attachment.width : 0.66;
   const height = args.h ?? Math.max(80, Math.round(width * ratio));
@@ -2826,7 +2828,7 @@ function draftAttachImageAsset(
       : {}),
   });
   const shape: OverlayImageShape = {
-    id: generatedShapeId === undefined ? idAllocator.mint("ai_image") : idAllocator.allocate(generatedShapeId, "ai_image"),
+    id: generatedShapeId === undefined ? ids.mint("ai_image") : ids.keepUnlessTaken(generatedShapeId, "ai_image"),
     type: "image",
     x: placed.x,
     y: placed.y,
@@ -3571,25 +3573,45 @@ function assertNewBlockIds(session: SigmaDocAgentSession, ids: string[], targetI
 }
 
 /**
- * The ids an AI tool call must not write again: every id the document holds, wherever it is. The
- * shared document keeps each value with an `id` as one entity and refuses a write that repeats one
- * (`DUPLICATE_ID`), counting the text inside figures, the header and footer, comments and extension
- * data alike (MISS R29).
+ * The ids of what one AI tool call writes (MISS R29). The shared document keeps each value with an
+ * `id` as one entity and refuses a write that repeats one (`DUPLICATE_ID`), counting the text inside
+ * figures, the header and footer, comments and extension data alike. Every write of a call names its
+ * ids here, always in this order:
+ *
+ * 1. Every id the document holds stays with the item that holds it, and is reserved before anything
+ *    is named. That includes what the call leaves as it was in the block it changes: the text around
+ *    a replaced range and the problem areas the call does not name.
+ * 2. In a rewrite, an item of the written value that is the same as one in `replaced` (only what the
+ *    write takes out) takes back its id: the AI wrote that id for it, or it is a formula without one
+ *    and `replaced` has a formula with the same TeX (paired in reading order). An id written for two
+ *    items is refused: which of them is the item that had it cannot be told.
+ * 3. Everything else gets a new id. An id the AI wrote for it is never used, so a copy never takes
+ *    the id of what it copied, and an item the write keeps never loses its own (step 1).
+ *
+ * Callers pass only the parts a write changes; the parts it keeps never pass through here.
  */
-interface TakenIdAllocator {
-  taken: Set<string>;
-  /** A new id, for something the AI creates. */
+interface IdAssignment {
+  /** A value the call adds: every id in it is new. */
+  insert: <T>(written: T) => T;
+  /** A value the call writes in place of `replaced`, which holds only what the write takes out. */
+  rewrite: <T>(written: T, replaced: unknown) => T;
+  /** A new id, for a figure, an image or an asset the call creates. */
   mint: (prefix: string) => string;
-  /** The preferred id unless it is taken: for content the app copied (a material), not for the AI's ids. */
-  allocate: (preferredId: string | undefined, fallbackPrefix: string) => string;
+  /**
+   * An id the app's own code chose (a material's copy, a graph's label, a generated image), kept
+   * unless the document holds it. Never for an id the AI wrote.
+   */
+  keepUnlessTaken: (id: string, prefix: string) => string;
 }
 
-function createTakenIdAllocator(session: SigmaDocAgentSession): TakenIdAllocator {
-  const taken = collectDocumentOwnedIds(session.draftDocument);
+function createIdAssignment(session: SigmaDocAgentSession): IdAssignment {
+  const reserved = collectDocumentOwnedIds(session.draftDocument);
+  const mint = (prefix: string) => allocateUniqueId(reserved, undefined, prefix);
   return {
-    taken,
-    mint: (prefix) => allocateUniqueId(taken, undefined, prefix),
-    allocate: (preferredId, fallbackPrefix) => allocateUniqueId(taken, preferredId, fallbackPrefix),
+    insert: (written) => nameWrittenItems(written, undefined, mint),
+    rewrite: (written, replaced) => nameWrittenItems(written, replaced, mint),
+    mint,
+    keepUnlessTaken: (id, prefix) => allocateUniqueId(reserved, id, prefix),
   };
 }
 
@@ -3618,12 +3640,14 @@ function collectDocumentOwnedIds(document: SigmaDocument): Set<string> {
   return ids;
 }
 
+type IdentifiedValue = Record<string, unknown> & { id: string };
+
 /** Every object with a string `id` in `value`, parents before their children. */
-function visitIdentifiedValues(value: unknown, visit: (value: Record<string, unknown> & { id: string }) => void): void {
+function visitIdentifiedValues(value: unknown, visit: (value: IdentifiedValue) => void): void {
   if (Array.isArray(value)) {
     value.forEach((child) => visitIdentifiedValues(child, visit));
   } else if (isRecord(value)) {
-    if (typeof value.id === "string") visit(value as Record<string, unknown> & { id: string });
+    if (typeof value.id === "string") visit(value as IdentifiedValue);
     Object.values(value).forEach((child) => visitIdentifiedValues(child, visit));
   }
 }
@@ -3644,57 +3668,48 @@ const NEW_ID_PREFIXES: Record<string, string> = {
   section: "ai_section",
 };
 
-/**
- * Gives what an AI tool writes into the body the app's ids. The AI names existing things by id; it
- * does not name new ones (MISS R29). An id it writes for a new block, formula, list item or problem
- * is never used: a formula copied with its id from elsewhere would otherwise be a second value with
- * that id, which a local file keeps but the shared document refuses (`DUPLICATE_ID`), so the
- * approval of a shared material failed.
- *
- * `target` is what a rewrite replaces: the value keeps the ids the target already had, each once, so
- * an edited paragraph stays the same entity with its comments. A formula given without its id (or
- * one the rewrite moved into the changed range) takes back the id of the target's formula with the
- * same TeX. Everything else gets a new id, and a column layout's `columnStartIds` follow its
- * children. Without a target (an insertion) every id is new.
- */
-function withAppIds<T>(value: T, allocator: TakenIdAllocator, target?: unknown): T {
-  const own = new Map<string, Record<string, unknown>>();
-  if (target !== undefined) visitIdentifiedValues(target, (node) => { own.set(node.id, node); });
-  const kept = new Set<string>();
-  const assigned = new Map<Record<string, unknown>, string>();
-  const unkept: (Record<string, unknown> & { id: string })[] = [];
-  visitIdentifiedValues(value, (node) => {
-    if (own.has(node.id) && !kept.has(node.id)) {
-      kept.add(node.id);
-      assigned.set(node, node.id);
-    } else {
-      unkept.push(node);
-    }
+/** Steps 2 and 3 of `IdAssignment` for one written value; a column layout's `columnStartIds` follow its children. */
+function nameWrittenItems<T>(written: T, replaced: unknown, mint: (prefix: string) => string): T {
+  const replacedIds = new Set<string>();
+  const replacedFormulas: { id: string; tex: unknown }[] = [];
+  visitIdentifiedValues(replaced, (item) => {
+    if (replacedIds.has(item.id)) return;
+    replacedIds.add(item.id);
+    if (item.type === "mathInline") replacedFormulas.push({ id: item.id, tex: item.tex });
   });
-  for (const node of unkept) {
-    const formula = node.type === "mathInline"
-      ? [...own.values()].find((candidate) => (
-        candidate.type === "mathInline" && candidate.tex === node.tex && !kept.has(candidate.id as string)
-      ))
-      : undefined;
-    if (formula) {
-      kept.add(formula.id as string);
-      assigned.set(node, formula.id as string);
-    } else {
-      assigned.set(node, allocator.mint(NEW_ID_PREFIXES[String(node.type)] ?? "ai_node"));
-    }
-  }
-  for (const id of kept) allocator.taken.add(id);
+  const items: IdentifiedValue[] = [];
+  visitIdentifiedValues(written, (item) => { items.push(item); });
 
-  const rebuild = (node: unknown): unknown => {
-    if (Array.isArray(node)) return node.map(rebuild);
+  const names = new Map<IdentifiedValue, string>();
+  const claimed = new Set<string>();
+  for (const item of items) {
+    if (!replacedIds.has(item.id)) continue;
+    if (claimed.has(item.id)) throw new Error(tv("tools.writtenIdRepeated", { p0: item.id }));
+    claimed.add(item.id);
+    names.set(item, item.id);
+  }
+  const unclaimedFormulas = replacedFormulas.filter((formula) => !claimed.has(formula.id));
+  for (const item of items) {
+    if (names.has(item)) continue;
+    const formulaIndex = item.type === "mathInline"
+      ? unclaimedFormulas.findIndex((formula) => formula.tex === item.tex)
+      : -1;
+    names.set(item, formulaIndex >= 0
+      ? unclaimedFormulas.splice(formulaIndex, 1)[0]!.id
+      : mint(NEW_ID_PREFIXES[String(item.type)] ?? "ai_node"));
+  }
+
+  const rename = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(rename);
     if (!isRecord(node)) return node;
-    const next: Record<string, unknown> = Object.fromEntries(Object.entries(node).map(([key, child]) => [key, rebuild(child)]));
-    const id = assigned.get(node);
+    const next: Record<string, unknown> = Object.fromEntries(Object.entries(node).map(([key, child]) => [key, rename(child)]));
+    const id = names.get(node as IdentifiedValue);
     if (id !== undefined) next.id = id;
     if (isRecord(node.layout) && Array.isArray(node.layout.columnStartIds) && Array.isArray(node.children)) {
       const children = new Map(node.children.flatMap((child) => (
-        isRecord(child) && typeof child.id === "string" && assigned.has(child) ? [[child.id, assigned.get(child)!] as const] : []
+        isRecord(child) && typeof child.id === "string" && names.has(child as IdentifiedValue)
+          ? [[child.id, names.get(child as IdentifiedValue)!] as const]
+          : []
       )));
       next.layout = {
         ...(next.layout as Record<string, unknown>),
@@ -3703,7 +3718,35 @@ function withAppIds<T>(value: T, allocator: TakenIdAllocator, target?: unknown):
     }
     return next;
   };
-  return rebuild(value) as T;
+  return rename(written) as T;
+}
+
+/**
+ * A block's inline nodes with `from`–`to` replaced. Only the range is written, in place of what it
+ * held; the nodes around it stay as they were, with their ids (`IdAssignment` step 1).
+ */
+function rewriteInlineRange(
+  ids: IdAssignment,
+  children: InlineNode[],
+  from: number,
+  to: number,
+  replacement: InlineNode[],
+): InlineNode[] {
+  return replaceInlineNodeRange(children, from, to, ids.rewrite(replacement, sliceInlineNodeRange(children, from, to)));
+}
+
+/**
+ * A problem with the areas in `areas` written in place of their old content. The problem itself and
+ * the areas the call does not name stay as they were, with their ids (`IdAssignment` step 1).
+ */
+function rewriteProblemAreas(
+  ids: IdAssignment,
+  problem: ProblemNode,
+  areas: Partial<Record<ProblemAreaKind, ProblemAreaBlock[]>>,
+): ProblemNode {
+  const named = PROBLEM_AREA_ORDER.filter((area) => areas[area] !== undefined);
+  const written = Object.fromEntries(named.map((area) => [area, areas[area]]));
+  return { ...problem, ...ids.rewrite(written, named.map((area) => problem[area])) };
 }
 
 function createTableSpecFromToolArgs(args: z.infer<typeof DraftInsertTableArgsSchema>, baseTable?: SigmaTableSpec): SigmaTableSpec {
@@ -4822,7 +4865,7 @@ function withDefaultBlockAnchor<T extends OverlayShape>(
  * (相互参照を持つグラフ等の複数図形ツールでは使用しない)。
  */
 function withNewOverlayShapeId<T extends OverlayShape>(session: SigmaDocAgentSession, shape: T): T {
-  return { ...shape, id: createTakenIdAllocator(session).mint(getOverlayShapeIdPrefix(shape)) };
+  return { ...shape, id: createIdAssignment(session).mint(getOverlayShapeIdPrefix(shape)) };
 }
 
 /**
@@ -4831,8 +4874,7 @@ function withNewOverlayShapeId<T extends OverlayShape>(session: SigmaDocAgentSes
  * 教材の既存IDと衝突するときだけ付け替える。AIの引数から作る図形は withNewOverlayShapeId を使う。
  */
 function ensureUniqueOverlayShapeId<T extends OverlayShape>(session: SigmaDocAgentSession, shape: T): T {
-  const allocator = createTakenIdAllocator(session);
-  const nextId = allocator.allocate(shape.id, getOverlayShapeIdPrefix(shape));
+  const nextId = createIdAssignment(session).keepUnlessTaken(shape.id, getOverlayShapeIdPrefix(shape));
   return nextId === shape.id ? shape : { ...shape, id: nextId };
 }
 
@@ -4841,10 +4883,10 @@ function withNewOverlayShapeSetIds(
   session: SigmaDocAgentSession,
   input: { shape: OverlayGraphShape; labelShapes: OverlayShape[] },
 ): { shape: OverlayGraphShape; labelShapes: OverlayShape[] } {
-  const allocator = createTakenIdAllocator(session);
+  const ids = createIdAssignment(session);
   const idMap = new Map<string, string>();
   const shapes = [input.shape, ...input.labelShapes].map((shape) => {
-    const nextId = allocator.mint(getOverlayShapeIdPrefix(shape));
+    const nextId = ids.mint(getOverlayShapeIdPrefix(shape));
     if (nextId !== shape.id) {
       idMap.set(shape.id, nextId);
     }

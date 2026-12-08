@@ -24,7 +24,7 @@ import { resolveShapePosition } from "@/features/drawing";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createTranslator } from "@/lib/i18n";
 import type { Graph3DCut, OverlayArrowShape, OverlayCalloutShape, OverlayGeoShape, OverlayGraph3DShape, OverlayGraphShape, OverlayLineShape, OverlayShape, OverlayTableShape, OverlayTextShape, SigmaTableSpec } from "@/features/document";
-import type { BoxBlockChildBlock, SigmaDocument, Graph2DSpec } from "@/types/sigma-doc";
+import type { BoxBlockChildBlock, BoxBlockNode, ProblemNode, SigmaCommentAnchor, SigmaDocument, Graph2DSpec } from "@/types/sigma-doc";
 import type { MaterialItem } from "@/types/material";
 
 /** A real 1x1 PNG: the AI overlay asset gate decodes the bytes and reads IHDR. */
@@ -3901,7 +3901,7 @@ describe("ids of what the AI writes", () => {
     expect(JSON.stringify(session.operations.at(-1))).toContain(copy.id);
   });
 
-  it("keeps only the target's ids in every rewrite that takes the AI's content", () => {
+  it("keeps the block's own ids in a whole-block rewrite and gives formulas copied from elsewhere new ones", () => {
     const session = createSigmaDocAgentSession({ document: documentWithFormulas(), selectedId: "p_target" });
 
     const replaced = executeSigmaDocAgentDraftTool(session, "draft_replace_inline_text", {
@@ -3914,13 +3914,13 @@ describe("ids of what the AI writes", () => {
     expect(replaced.ok).toBe(true);
     const block = executeSigmaDocAgentDraftTool(session, "draft_replace_block", {
       targetId: "p_source",
-      block: { type: "paragraph", id: "p_source", children: [math("m_body", "a^2"), math("m_shape", "s"), math("m_body", "a^3"), math("m_fresh", "c")] },
+      block: { type: "paragraph", id: "p_source", children: [math("m_body", "a^3"), math("m_shape", "s"), math("m_fresh", "c")] },
     });
     expect(block.ok).toBe(true);
 
-    const source = formulasOf(session.draftDocument, "p_source").map(({ id }) => id);
-    expect(source[0]).toBe("m_body");
-    expect(source.slice(1)).not.toEqual(expect.arrayContaining(["m_body", "m_shape", "m_fresh"]));
+    const source = formulasOf(session.draftDocument, "p_source");
+    expect(source[0]).toMatchObject({ id: "m_body", tex: "a^3" });
+    expect(source.slice(1).map(({ id }) => id)).not.toEqual(expect.arrayContaining(["m_body", "m_shape", "m_fresh"]));
     expect(formulasOf(session.draftDocument, "p_target").map(({ id }) => id)).not.toContain("m_body");
     expect(formulasOf(session.draftDocument, "p_target").map(({ id }) => id)).toContain("m_own");
     expect(repeatedIds(session.draftDocument)).toEqual([]);
@@ -4007,6 +4007,232 @@ describe("ids of what the AI writes", () => {
     expect(aligned.ok).toBe(true);
     expect(findOverlayShape(session.draftDocument, graphShape.id)?.x).toBe(findOverlayShape(session.draftDocument, tableShape.id)?.x);
     expect(repeatedIds(session.draftDocument)).toEqual([]);
+  });
+
+  /**
+   * The app names what a call keeps before what it writes (`IdAssignment`): an id never leaves the
+   * item that had it before the change, whichever item of the call's input repeats it.
+   */
+  describe("an id stays with the item that had it before the change", () => {
+    const at = "2026-12-01T00:00:00.000Z";
+    const thread = (id: string, anchor: SigmaCommentAnchor) => ({
+      id,
+      anchor,
+      createdAt: at,
+      messages: [{ id: `${id}_message`, body: [{ type: "text" as const, text: "確認" }], createdAt: at }],
+    });
+    const onOwnFormula: SigmaCommentAnchor = { type: "inlineMath", blockId: "p_target", mathInlineId: "m_own", tex: "b" };
+    const onPrompt: SigmaCommentAnchor = { type: "block", blockId: "q_prompt" };
+    /** The formulas fixture, plus a problem and a box, with a comment on a formula and on the problem's prompt. */
+    const documentWithItems = () => {
+      const base = documentWithFormulas();
+      return parseSigmaDocument({
+        ...base,
+        content: [
+          ...base.content,
+          {
+            type: "problem",
+            id: "q",
+            tags: [],
+            lead: [],
+            prompt: [{ type: "paragraph", id: "q_prompt", children: [{ type: "text", text: "問題文 " }, math("q_prompt_m", "x")] }],
+            solution: [{ type: "paragraph", id: "q_solution", children: [{ type: "text", text: "解答 " }, math("q_solution_m", "y")] }],
+            hints: [],
+          },
+          {
+            type: "boxBlock",
+            id: "box",
+            styleId: "fancybox",
+            title: [{ type: "text", text: "枠" }],
+            blocks: [{ type: "paragraph", id: "box_p", children: [{ type: "text", text: "枠の文 " }, math("box_m", "u")] }],
+          },
+        ],
+        comments: [thread("on_m_own", onOwnFormula), thread("on_q_prompt", onPrompt)],
+      });
+    };
+    const sessionOn = (selectedId: string) => createSigmaDocAgentSession({ document: documentWithItems(), selectedId });
+    const textOf = (document: SigmaDocument, id: string) => {
+      const block = findBlock(document, id) as { children?: Array<{ type: string; text?: string; tex?: string }> } | null;
+      return (block?.children ?? []).map((child) => child.type === "text" ? child.text : `$${child.tex}$`).join("");
+    };
+    const problemOf = (document: SigmaDocument) => findBlock(document, "q") as ProblemNode;
+
+    it("replace_text: a formula copied with its id ahead of the original leaves the id, and the comment, on the original", () => {
+      const session = sessionOn("p_target");
+
+      const result = executeSigmaDocAgentDraftTool(session, "draft_replace_inline_text", {
+        targetId: "p_target",
+        from: 0,
+        to: 2,
+        quote: "前の",
+        replacement: [{ type: "math", id: "m_own", tex: "b" }],
+      });
+
+      expect(result.ok).toBe(true);
+      expect(textOf(session.draftDocument, "p_target")).toBe("$b$文 $b$ 後の文");
+      const [copy, original] = formulasOf(session.draftDocument, "p_target");
+      expect(original).toMatchObject({ id: "m_own", tex: "b" });
+      expect(copy.id).not.toBe("m_own");
+      expect(session.draftDocument.comments).toEqual([
+        expect.objectContaining({ id: "on_m_own", anchor: onOwnFormula }),
+        expect.objectContaining({ id: "on_q_prompt", anchor: onPrompt }),
+      ]);
+      expect(repeatedIds(session.draftDocument)).toEqual([]);
+    });
+
+    it("update_rich_content: the text the new runs leave unchanged keeps its formulas' ids", () => {
+      const session = sessionOn("p_target");
+
+      const result = executeSigmaDocAgentDraftTool(session, "draft_update_rich_content", {
+        targetId: "p_target",
+        runs: [{ type: "math", id: "m_own", tex: "b" }, " と同じ。前の文 ", { type: "math", id: "m_own", tex: "b" }, " 後の文"],
+      });
+
+      expect(result.ok).toBe(true);
+      const [copy, original] = formulasOf(session.draftDocument, "p_target");
+      expect(original).toMatchObject({ id: "m_own", tex: "b" });
+      expect(copy.id).not.toBe("m_own");
+      expect(repeatedIds(session.draftDocument)).toEqual([]);
+    });
+
+    it("replace_block: an id the new block repeats is refused, since which item had it cannot be told", () => {
+      const session = sessionOn("p_target");
+      const before = structuredClone(session.draftDocument);
+
+      const result = executeSigmaDocAgentDraftTool(session, "draft_replace_block", {
+        targetId: "p_target",
+        block: {
+          type: "paragraph",
+          id: "p_target",
+          children: [math("m_own", "b"), { type: "text", text: " と同じ。前の文 " }, math("m_own", "b"), { type: "text", text: " 後の文" }],
+        },
+      });
+
+      expect(result.ok).toBe(false);
+      expect(result.message).toContain("m_own");
+      expect(session.draftDocument).toEqual(before);
+    });
+
+    it("update_problem_content: a named area does not take an id from an area the call leaves as it was", () => {
+      const session = sessionOn("q_prompt");
+
+      const result = executeSigmaDocAgentDraftTool(session, "draft_update_problem_content", {
+        targetId: "q",
+        lead: [{ type: "paragraph", id: "q_prompt", runs: ["導入 ", { type: "math", id: "q_prompt_m", tex: "x" }] }],
+        hints: [{ type: "paragraph", id: "q_solution", text: "ヒント" }],
+      });
+
+      expect(result.ok).toBe(true);
+      const problem = problemOf(session.draftDocument);
+      expect(problem.prompt).toEqual([expect.objectContaining({ id: "q_prompt" })]);
+      expect(textOf(session.draftDocument, "q_prompt")).toBe("問題文 $x$");
+      expect(formulasOf(session.draftDocument, "q_prompt")).toEqual([expect.objectContaining({ id: "q_prompt_m" })]);
+      expect(problem.solution).toEqual([expect.objectContaining({ id: "q_solution" })]);
+      expect(problem.lead[0]!.id).not.toBe("q_prompt");
+      expect(formulasOf(session.draftDocument, problem.lead[0]!.id)[0]!.id).not.toBe("q_prompt_m");
+      expect(problem.hints[0]!.id).not.toBe("q_solution");
+      expect(session.draftDocument.comments).toEqual(expect.arrayContaining([expect.objectContaining({ anchor: onPrompt })]));
+      expect(repeatedIds(session.draftDocument)).toEqual([]);
+    });
+
+    it("update_problem_content: a named area keeps the ids of its own items", () => {
+      const session = sessionOn("q_solution");
+
+      const result = executeSigmaDocAgentDraftTool(session, "draft_update_problem_content", {
+        targetId: "q",
+        solution: [{ type: "paragraph", id: "q_solution", runs: ["書き直した解答 ", { type: "math", tex: "y" }] }],
+      });
+
+      expect(result.ok).toBe(true);
+      expect(problemOf(session.draftDocument).solution).toEqual([expect.objectContaining({ id: "q_solution" })]);
+      expect(textOf(session.draftDocument, "q_solution")).toBe("書き直した解答 $y$");
+      expect(formulasOf(session.draftDocument, "q_solution")).toEqual([expect.objectContaining({ id: "q_solution_m" })]);
+      expect(repeatedIds(session.draftDocument)).toEqual([]);
+    });
+
+    it("update_problem_answer: the hints written do not take the id of the solution left as it was", () => {
+      const session = sessionOn("q");
+
+      const result = executeSigmaDocAgentDraftTool(session, "draft_update_problem_answer", {
+        targetId: "q",
+        hints: [{ type: "paragraph", id: "q_solution", children: [math("q_solution_m", "y")] }],
+      });
+
+      expect(result.ok).toBe(true);
+      const problem = problemOf(session.draftDocument);
+      expect(problem.solution).toEqual([expect.objectContaining({ id: "q_solution" })]);
+      expect(formulasOf(session.draftDocument, "q_solution")).toEqual([expect.objectContaining({ id: "q_solution_m" })]);
+      expect(problem.hints[0]!.id).not.toBe("q_solution");
+      expect(repeatedIds(session.draftDocument)).toEqual([]);
+    });
+
+    it("boxes: a rewrite keeps the box's items, and an insertion copying them takes new ids", () => {
+      const session = sessionOn("box");
+
+      const rewritten = executeSigmaDocAgentDraftTool(session, "draft_replace_block", {
+        targetId: "box",
+        block: {
+          type: "boxBlock",
+          id: "box",
+          styleId: "fancybox",
+          title: [{ type: "text", text: "枠" }],
+          blocks: [
+            { type: "paragraph", id: "box_p", children: [{ type: "text", text: "書き直した枠の文 " }, math("box_m", "u")] },
+            { type: "paragraph", id: "q_prompt", children: [math("m_header", "h")] },
+          ],
+        },
+      });
+      const inserted = executeSigmaDocAgentDraftTool(session, "draft_insert_body_content", {
+        targetId: "box",
+        blocks: [{ type: "boxBlock", id: "box", styleId: "fancybox", title: "写した枠", blocks: [{ type: "paragraph", id: "box_p", runs: [{ type: "math", id: "box_m", tex: "u" }] }] }],
+      });
+
+      expect(rewritten.ok && inserted.ok).toBe(true);
+      const box = findBlock(session.draftDocument, "box") as BoxBlockNode;
+      expect(box.blocks.map(({ id }) => id)).toEqual(["box_p", expect.not.stringMatching(/^q_prompt$/)]);
+      expect(formulasOf(session.draftDocument, "box_p")).toEqual([expect.objectContaining({ id: "box_m" })]);
+      expect(formulasOf(session.draftDocument, box.blocks[1]!.id)[0]!.id).not.toBe("m_header");
+      expect(problemOf(session.draftDocument).prompt).toEqual([expect.objectContaining({ id: "q_prompt" })]);
+      const copy = session.draftDocument.content.find((block) => block.type === "boxBlock" && block.id !== "box") as BoxBlockNode;
+      expect(copy.blocks[0]!.id).not.toBe("box_p");
+      expect(repeatedIds(session.draftDocument)).toEqual([]);
+    });
+
+    it("insertions: a problem written with ids the document holds takes new ones", () => {
+      const session = sessionOn("q");
+
+      const result = executeSigmaDocAgentDraftTool(session, "draft_create_problem_content", {
+        targetId: "q",
+        id: "q",
+        prompt: [{ type: "paragraph", id: "q_prompt", runs: [{ type: "math", id: "q_prompt_m", tex: "x" }] }],
+        solution: [{ type: "paragraph", id: "box_p", text: "解答" }],
+      });
+
+      expect(result.ok).toBe(true);
+      const created = findBlock(session.draftDocument, result.changedIds[0]!) as ProblemNode;
+      expect(created.id).not.toBe("q");
+      expect(created.prompt[0]!.id).not.toBe("q_prompt");
+      expect(created.solution[0]!.id).not.toBe("box_p");
+      expect(problemOf(session.draftDocument).prompt).toEqual([expect.objectContaining({ id: "q_prompt" })]);
+      expect(repeatedIds(session.draftDocument)).toEqual([]);
+    });
+
+    it("figures: a shape, table or graph written with a shape's id takes a new one", () => {
+      const session = sessionOn("p_target");
+
+      const results = [
+        executeSigmaDocAgentDraftTool(session, "draft_insert_shape", { targetId: "p_target", id: "text_shape", kind: "arrow", start: { x: 30, y: 140 }, end: { x: 180, y: 140 } }),
+        executeSigmaDocAgentDraftTool(session, "draft_insert_table", { targetId: "p_target", id: "text_shape", cells: [["1"]] }),
+        executeSigmaDocAgentDraftTool(session, "draft_insert_graph", { targetId: "p_target", id: "text_shape", curves: [{ expr: "x" }] }),
+      ];
+
+      expect(results.map((result) => result.ok)).toEqual([true, true, true]);
+      for (const result of results) {
+        expect(createdShape(session, result)?.id).not.toBe("text_shape");
+      }
+      expect(findOverlayShape(session.draftDocument, "text_shape")).toMatchObject({ type: "text" });
+      expect(repeatedIds(session.draftDocument)).toEqual([]);
+    });
   });
 });
 
