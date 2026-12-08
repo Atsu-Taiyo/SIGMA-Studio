@@ -47,14 +47,14 @@ test("an SVG figure from insert_svg_image is approved, drawn, saved, and still t
     await expect(page.getByText("次の図を見て答えなさい。").first()).toBeVisible({ timeout: 60_000 });
     await expect(page.locator(".startup-splash")).toBeHidden();
 
-    // 公式スキルは初回に12本すべて公式(管理下)として入り、SVGのskillが最初に並ぶ。
+    // 公式スキルは初回に13本すべて公式(管理下)として入り、SVGのskillが最初に並ぶ。
     const tree = await page.evaluate(() => window.desktopAPI!.aiResources!.getTree()) as {
       resources: Array<{ id: string; origin?: string; officialState?: string; loadMode: string }>;
     };
     const official = tree.resources.filter((resource) => resource.origin === "official");
     expect(official.map((resource) => resource.id)).toEqual([
       "official-svg-figure", "official-image-material", "official-graph", "official-graph3d",
-      "official-problem", "official-body", "official-table", "official-page-layout",
+      "official-problem", "official-hs-math-answers", "official-body", "official-table", "official-page-layout",
       "official-proofreading", "official-shape", "official-material-library", "official-document-management",
     ]);
     expect(official.every((resource) => resource.officialState === "managed" && resource.loadMode === "auto")).toBe(true);

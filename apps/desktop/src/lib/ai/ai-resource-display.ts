@@ -72,6 +72,16 @@ const OFFICIAL_DISPLAY_KEYS = {
       "desktop.resource.officialSkills.problem.tags.hint",
     ],
   },
+  "official-hs-math-answers": {
+    title: "desktop.resource.officialSkills.hsMathAnswers.title",
+    description: "desktop.resource.officialSkills.hsMathAnswers.description",
+    tags: [
+      "desktop.resource.officialSkills.hsMathAnswers.tags.highSchoolMath",
+      "desktop.resource.officialSkills.hsMathAnswers.tags.solution",
+      "desktop.resource.officialSkills.hsMathAnswers.tags.writtenAnswer",
+      "desktop.resource.officialSkills.hsMathAnswers.tags.formula",
+    ],
+  },
   "official-body": {
     title: "desktop.resource.officialSkills.body.title",
     description: "desktop.resource.officialSkills.body.description",
