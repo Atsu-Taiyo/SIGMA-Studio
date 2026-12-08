@@ -44,8 +44,6 @@ export const REFUSAL_REASON_CODES: ReadonlySet<string> = new Set(REASON_CODES);
  * - the ones it builds at run time: a failed call to its auth or billing provider
  *   (`<AUTH|BILLING>_PROVIDER_<REDIRECT|UNAVAILABLE|PAYLOAD_LIMIT|INVALID_RESPONSE>`; a refused database call is
  *   `ACCESS_DENIED`) and its integrations' answers (Internal `auth.ts`, `juken.ts`);
- * - the codes of its agent token management that are not refusal reasons (`AGENT_TOKEN_LIMIT`, Internal
- *   `agent-tokens.ts`);
  * - the codes of the web app's own server (`apps/web/worker.mjs`), which the web viewer reads the same way;
  * - ones this app reads that older servers sent (`PARTICIPANT_LIMIT`, the invitation codes);
  * - the one this app raises as a refusal itself (`ASSET_RECOVERY_REQUIRED`).
@@ -58,7 +56,6 @@ export const REFUSAL_ERROR_CODES: ReadonlySet<string> = new Set([
   ...["AUTH_PROVIDER", "BILLING_PROVIDER"].flatMap((provider) =>
     ["REDIRECT", "UNAVAILABLE", "PAYLOAD_LIMIT", "INVALID_RESPONSE"].map((failure) => `${provider}_${failure}`)),
   "INTEGRATION_UNAVAILABLE", "SOLUTION_NOT_FOUND", "UPSTREAM_RATE_LIMITED", "UPSTREAM_UNAVAILABLE",
-  "AGENT_TOKEN_LIMIT",
   "ACCOUNT_CHANGED", "AUTH_CALLBACK_INVALID", "WEB_NOT_CONFIGURED",
   "PARTICIPANT_LIMIT", "INVITE_UNAVAILABLE", "INVITE_CONSUMED",
   "ASSET_RECOVERY_REQUIRED",
