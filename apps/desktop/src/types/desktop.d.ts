@@ -705,7 +705,7 @@ export interface DesktopMcpEditProposalListOptions {
 // electron/local-sigma-doc-proposal-store.ts の McpEditProposalProvider をミラーした型。
 // renderer側 (この .d.ts) は electron モジュールを import できないため、値集合を手動で
 // 同期させる必要がある。electron側の union を変更したら、ここも合わせて更新すること。
-export type DesktopMcpEditProposalProvider = "claude" | "chatgpt" | "antigravity" | "sigma";
+export type DesktopMcpEditProposalProvider = "claude" | "chatgpt" | "antigravity" | "sigma" | "external";
 export type DesktopMcpEditProposalConflictReason =
   | "content-stale"
   | "anchor-missing"
