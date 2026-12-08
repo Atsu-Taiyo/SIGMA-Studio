@@ -4,18 +4,11 @@ import { createHash } from "node:crypto";
 import type { SharedBackup, SharedVersion } from "@/features/collaboration/model/bridge";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { durableWrite } from "./journal";
+import { validBackup } from "./response-validation";
 
 const GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_BODIES = 20;
 const MAX_CACHE_BYTES = 64 * 1024 * 1024;
-const validId = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9-]{36}$/i.test(value);
-export function validBackup(value: unknown): value is SharedBackup {
-  if (!value || typeof value !== "object") return false;
-  const v = value as SharedBackup;
-  return validId(v.id) && Number.isSafeInteger(v.epoch) && v.epoch >= 1 && typeof v.created_at === "string"
-    && Number.isFinite(Date.parse(v.created_at)) && (v.kind === undefined || ["auto", "manual", "restore"].includes(v.kind));
-}
-
 interface Cache { checkedAt: number; versions: SharedBackup[]; bodies: SharedVersion[] }
 /** Read-only copies, separate from the editable journal. Bounded and scoped to actor, server and document. */
 export class SharedVersionCache {
@@ -61,7 +54,9 @@ export class SharedVersionCache {
   }
   async saveList(versions: SharedBackup[]): Promise<void> {
     if (versions.length > 1000 || !versions.every(validBackup)) throw new Error("INVALID_VERSION_LIST");
-    await this.update(previous => ({ checkedAt: this.now(), versions: versions.map(({ id, epoch, created_at, kind }) => ({ id, epoch, created_at, kind })),
+    await this.update(previous => ({ checkedAt: this.now(), versions: versions.map(({ id, epoch, created_at, kind, protectedFromAgent }) => ({
+      id, epoch, created_at, kind, ...(protectedFromAgent === true ? { protectedFromAgent: true } : {}),
+    })),
       bodies: previous?.bodies.filter(body => versions.some(v => v.id === body.id)) ?? [] }));
   }
   async saveBody(version: SharedVersion): Promise<void> {
