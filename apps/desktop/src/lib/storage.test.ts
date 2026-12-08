@@ -196,6 +196,23 @@ describe("document storage runtime boundary", () => {
     expect(storage.listFiles).not.toHaveBeenCalled();
   });
 
+  it("sends each record of open materials at once, without waiting for the one before it", async () => {
+    // Waiting in the page lost the user's last tab choice when the page reloaded before the earlier
+    // record was answered. The main process writes records in the order they arrive (catalog.ts).
+    const storage = installDesktopRuntime();
+    let finishFirst!: (result: { ok: true }) => void;
+    storage.saveWorkspace
+      .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
+      .mockResolvedValueOnce({ ok: true });
+
+    const startup = saveWorkspaceState({ openFileIds: ["file_a", "file_b"], activeFileId: "file_a" });
+    const switched = saveWorkspaceState({ openFileIds: ["file_a", "file_b"], activeFileId: "file_b" });
+    expect(storage.saveWorkspace.mock.calls.map(([state]) => state.activeFileId)).toEqual(["file_a", "file_b"]);
+    await expect(switched).resolves.toEqual({ ok: true });
+    finishFirst({ ok: true });
+    await expect(startup).resolves.toEqual({ ok: true });
+  });
+
   /**
    * 文言はロケール依存になったので**日本語を決め打ちしない**。`window` を `{}` に
    * 差し替えるテストなのでロケールも固定できない (ストアが localStorage を触る)。
