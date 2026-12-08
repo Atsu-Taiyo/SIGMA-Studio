@@ -12,13 +12,15 @@
 //   node scripts/sync-upstream-skills.mjs update [--ref <commit|branch>] [--from <local clone>]
 //     Copies a newer upstream commit (default: the default branch) and carries the SIGMA changes over with a
 //     three-way merge. On a conflict the bundled skill keeps conflict markers: resolve them, then run write-patch.
+//     The files it may write must be committed, unchanged and writable; it writes all of them or none, and if it cannot
+//     put them back itself it prints the git restore command that does.
 //   node scripts/sync-upstream-skills.mjs write-patch
 //     After editing a bundled skill by hand, records the edit as its patch.
 //
 // The check needs only Node. update and write-patch also need git (git diff --no-index, git merge-file, git cat-file).
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, closeSync, constants, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -65,23 +67,48 @@ function stageNextTo(file, content, mode, temps) {
   return temp;
 }
 
+/** Runs `action` and says whether it succeeded. */
+function attempt(action) {
+  try {
+    action();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Files that cannot be replaced in place: the file or its folder is read-only, or the folder is missing. */
+function writeProblems(files) {
+  const problems = [];
+  const check = (target, problem) => {
+    try {
+      accessSync(target, constants.W_OK);
+    } catch (error) {
+      problems.push(`${path.relative(ROOT, target)}: ${problem} (${error.code})`);
+    }
+  };
+  for (const file of files) if (existsSync(file)) check(file, "the file cannot be written");
+  for (const directory of new Set(files.map((file) => path.dirname(file)))) check(directory, "files cannot be created or replaced in this folder");
+  return problems;
+}
+
 /**
  * The only way this script changes the working tree: all of `writes` ([{ file, text }], written as LF) or none of them.
- * Each new text goes to a temporary file in its target's folder and is flushed; only when every one is written are they
- * renamed over their targets. If anything fails, the temporary files are removed and the files already replaced get
- * their original bytes back, so the same command can be run again once the cause is fixed.
+ * Nothing is written when a target or its folder is read-only. Each new text goes to a temporary file in its target's
+ * folder and is flushed; only when every one is written are they renamed over their targets. If anything fails, the
+ * files already replaced get their original bytes back and the temporary files are removed. If even that fails (a full
+ * disk, say), the error gives the git restore command that puts the files back as committed.
  */
 function commitFiles(writes) {
+  const blocked = writeProblems(writes.map(({ file }) => file));
+  if (blocked.length > 0) throw new Error(`Cannot write these, so nothing was changed:\n${blocked.join("\n")}`);
   const temps = [];
-  const createdDirs = [];
   const replaced = [];
   let failing;
   try {
     const staged = writes.map(({ file, text }) => {
       failing = file;
       const original = existsSync(file) ? { bytes: readFileSync(file), mode: statSync(file).mode & 0o7777 } : undefined;
-      const createdDir = mkdirSync(path.dirname(file), { recursive: true });
-      if (createdDir) createdDirs.push(createdDir);
       return { file, original, temp: stageNextTo(file, toLF(text), original?.mode ?? 0o666, temps) };
     });
     for (const entry of staged) {
@@ -90,26 +117,21 @@ function commitFiles(writes) {
       replaced.push(entry);
     }
   } catch (error) {
-    const notUndone = [];
-    const undo = (target, action) => {
-      try {
-        action();
-      } catch {
-        notUndone.push(path.relative(ROOT, target));
-      }
-    };
-    for (const { file, original } of replaced.reverse()) {
-      undo(file, () => {
-        if (original === undefined) io.rmSync(file, { force: true });
-        else io.renameSync(stageNextTo(file, original.bytes, original.mode, temps), file);
-      });
-    }
-    for (const temp of temps) undo(temp, () => io.rmSync(temp, { force: true }));
-    for (const directory of createdDirs.reverse()) undo(directory, () => io.rmSync(directory, { recursive: true, force: true }));
+    const notPutBack = replaced.reverse().filter(({ file, original }) => !attempt(() => {
+      if (original === undefined) io.rmSync(file, { force: true });
+      else io.renameSync(stageNextTo(file, original.bytes, original.mode, temps), file);
+    })).map(({ file }) => file);
+    const leftOver = temps.filter((temp) => !attempt(() => io.rmSync(temp, { force: true })));
     const reason = `Could not write ${path.relative(ROOT, failing)}: ${error.message}`;
-    throw new Error(notUndone.length === 0
-      ? `${reason}; nothing was changed. Fix the cause and run the same command again.`
-      : `${reason}; could not put back ${notUndone.join(", ")}. Restore them with git checkout, then run the command again.`, { cause: error });
+    if (notPutBack.length === 0 && leftOver.length === 0) {
+      throw new Error(`${reason}; nothing was changed. Fix the cause and run the same command again.`, { cause: error });
+    }
+    throw new Error([
+      `${reason}; some files could not be put back.`,
+      ...(notPutBack.length > 0 ? [`Put these back as committed: ${restoreCommand(notPutBack)}`] : []),
+      ...(leftOver.length > 0 ? [`Delete these temporary files: ${leftOver.map((temp) => shellQuote(temp)).join(" ")}`] : []),
+      "Then fix the cause and run the same command again.",
+    ].join("\n"), { cause: error });
   }
 }
 
@@ -287,6 +309,61 @@ function git(args, options = {}) {
   return execFileSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...options });
 }
 
+/** A word for a POSIX shell (or PowerShell): bare when it is plain, otherwise single-quoted. */
+function shellQuote(word) {
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
+}
+
+/** The git work tree holding `files`, and their paths in it, with forward slashes as git prints them. */
+function gitWorkTree(files) {
+  const top = realpathSync(git(["-C", path.dirname(files[0]), "rev-parse", "--show-toplevel"], { stdio: ["ignore", "pipe", "ignore"] }).trim());
+  const inTree = (file) => path.relative(top, path.join(realpathSync(path.dirname(file)), path.basename(file))).split(path.sep).join("/");
+  return { top, paths: files.map(inTree) };
+}
+
+/** The git command that puts `files` back as they are committed. */
+function restoreCommand(files) {
+  try {
+    const { top, paths } = gitWorkTree(files);
+    return ["git", "-C", top, "restore", "--", ...paths].map(shellQuote).join(" ");
+  } catch {
+    return ["git", "restore", "--", ...files].map(shellQuote).join(" ");
+  }
+}
+
+/**
+ * update writes only files that are committed and unchanged (in the index and the working tree), so that
+ * `git restore` always takes them back to where the update started. Returns what stands in the way.
+ */
+function gitProblems(files) {
+  let tree;
+  try {
+    tree = gitWorkTree(files);
+  } catch {
+    return [`${path.relative(ROOT, path.dirname(files[0]))}: not in a git work tree. update needs one, so that git restore can undo it.`];
+  }
+  const { top, paths } = tree;
+  const inside = paths.filter((file) => !file.startsWith("../"));
+  const list = (...args) => git(["--literal-pathspecs", "-C", top, ...args, "--", ...inside]).split("\0").filter(Boolean);
+  const tracked = new Set(inside.length > 0 ? list("ls-files", "-z") : []);
+  const changed = new Set((inside.length > 0 ? list("status", "--porcelain", "-z", "--untracked-files=all") : []).map((entry) => entry.slice(3)));
+  return paths.flatMap((file) => {
+    if (file.startsWith("../")) return [`${file}: outside the git work tree ${top}`];
+    if (!tracked.has(file)) return [`${file}: not committed to git. Commit it before updating, so that git restore can undo the update.`];
+    if (changed.has(file)) return [`${file}: has uncommitted changes. Commit or restore it before updating, so that git restore can undo the update.`];
+    return [];
+  });
+}
+
+/** Every file update may write: the copied files, each skill's patch and bundled skill, and upstream.json. */
+function updateTargets(manifest, { upstreamDir, bundledDir }) {
+  return [
+    ...Object.keys(manifest.files ?? {}).map((file) => path.join(upstreamDir, manifest.copy, file)),
+    ...(manifest.skills ?? []).flatMap((skill) => [path.join(upstreamDir, skill.patch), path.join(bundledDir, skill.bundled)]),
+    path.join(upstreamDir, "upstream.json"),
+  ];
+}
+
 /** A unified diff from the upstream SKILL.md to the bundled one, with stable a/SKILL.md, b/SKILL.md names. */
 function diffSkill(upstreamText, bundledText) {
   const work = mkdtempSync(path.join(os.tmpdir(), "sigma-skill-diff-"));
@@ -343,15 +420,18 @@ function parseArgs(argv) {
 
 /**
  * Copies a newer upstream commit and carries the SIGMA changes over. The new copy, manifest, bundled skills and patches
- * are built in memory and checked as check would; only then are they written. A refusal writes nothing, so it can be retried.
- * A skill left in conflict is written with markers and keeps its old patch until write-patch.
+ * are built in memory and checked as check would; only then are they written (commitFiles). A refusal writes nothing, so
+ * it can be retried. A skill left in conflict is written with markers and keeps its old patch until write-patch.
  */
 export function updateUpstreamSkills({ ref, from, upstreamDir = UPSTREAM_DIR, bundledDir = BUNDLED_DIR } = {}) {
   const dirs = { upstreamDir, bundledDir };
   const current = readState(dirs);
   const { manifest } = current;
-  const problems = [...copyProblems(current), ...patchProblems(current)];
-  if (problems.length > 0) throw new Error(`Fix these before updating:\n${problems.join("\n")}`);
+  // Every file the update may write is committed, unchanged and writable, so a failure part way is undone by commitFiles
+  // or, failing that, by the git restore command it prints; and the copy and patches check.
+  const targets = updateTargets(manifest, dirs);
+  const problems = [...gitProblems(targets), ...writeProblems(targets), ...copyProblems(current), ...patchProblems(current)];
+  if (problems.length > 0) throw new Error(`Fix these before updating; nothing was written:\n${problems.join("\n")}`);
   const scratch = mkdtempSync(path.join(os.tmpdir(), "sigma-skill-upstream-"));
   try {
     // A local clone is read as it is (no fetch), so it can be used offline.

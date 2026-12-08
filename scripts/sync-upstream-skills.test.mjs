@@ -35,7 +35,10 @@ function copyAsLF(source, target) {
   writeFileSync(target, readText(source));
 }
 
-/** A copy of the upstream directory, the bundled skills it produces and the notices, to break on purpose. */
+/**
+ * A copy of the upstream directory, the bundled skills it produces and the notices, to break on purpose. It is a git
+ * repository with them committed, as the real ones are: update writes only committed, unchanged files.
+ */
 function sandbox(t) {
   const directory = mkdtempSync(path.join(os.tmpdir(), "sigma-upstream-skills-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -45,6 +48,9 @@ function sandbox(t) {
   copyAsLF(UPSTREAM_DIR, upstreamDir);
   for (const { bundled } of manifest.skills) copyAsLF(path.join(BUNDLED_DIR, bundled), path.join(bundledDir, bundled));
   copyAsLF(NOTICES_FILE, noticesFile);
+  git(directory, "init", "--quiet");
+  git(directory, "add", "upstream", "bundled", "THIRD_PARTY_NOTICES.md");
+  git(directory, "commit", "--quiet", "-m", "sandbox");
   return { directory, upstreamDir, bundledDir, noticesFile };
 }
 
@@ -82,6 +88,7 @@ function standInUpstream(directory, upstreamDir) {
   git(remote, "commit", "--quiet", "-m", "copied");
   const local = { ...readManifest(upstreamDir), commit: git(remote, "rev-parse", "HEAD").trim() };
   writeFileSync(path.join(upstreamDir, "upstream.json"), `${JSON.stringify(local, null, 2)}\n`);
+  git(path.dirname(upstreamDir), "commit", "--quiet", "-m", "copied from the stand-in", "--", "upstream/upstream.json");
   return remote;
 }
 
@@ -153,6 +160,7 @@ test("update carries the SIGMA changes onto a newer upstream commit, and stops a
   assert.ok(merged.includes("## SIGMA Studio で書く"), "the SIGMA changes are kept");
   assert.equal(readManifest(upstreamDir).commit, newer);
   assert.deepEqual(repositoryProblems({ upstreamDir, bundledDir, noticesFile }), []);
+  git(directory, "commit", "--quiet", "-am", "updated");
 
   // Upstream rewrites a line SIGMA also rewrote: the bundled skill keeps markers and the patch is left alone.
   const skillFile = path.join(remote, skill.upstream);
@@ -275,25 +283,108 @@ function failedUpdate(dirs, run, message) {
 
 const unchanged = { changed: [], problems: [], refused: true };
 
-test("an update that cannot write one of its files changes nothing, and the same update goes through once it can", { skip: process.platform === "win32" || process.getuid?.() === 0 }, (t) => {
+test("an update refuses, before writing anything, a file or folder it cannot write in place, and goes through once it can", { skip: process.platform === "win32" || process.getuid?.() === 0 }, (t) => {
   const dirs = sandbox(t);
   const { directory, upstreamDir, bundledDir } = dirs;
   const remote = standInUpstream(directory, upstreamDir);
   const newer = addUpstreamRule(remote);
   const outcomes = {};
   for (const [name, file] of Object.entries(updatedFiles(dirs))) {
-    // The file and its folder are read-only, so neither writing the file nor replacing it can succeed.
-    chmodSync(file, 0o444);
-    chmodSync(path.dirname(file), 0o555);
-    try {
-      outcomes[name] = failedUpdate(dirs, () => updateUpstreamSkills({ from: remote, upstreamDir, bundledDir }), /nothing was changed/);
-    } finally {
-      chmodSync(path.dirname(file), 0o755);
-      chmodSync(file, 0o644);
+    // Only the file is read-only (renaming over it would still work), or its folder is too.
+    for (const [mode, folders] of [["file", []], ["file and folder", [path.dirname(file)]]]) {
+      chmodSync(file, 0o444);
+      for (const folder of folders) chmodSync(folder, 0o555);
+      try {
+        outcomes[`${name} ${mode}`] = failedUpdate(dirs, () => updateUpstreamSkills({ from: remote, upstreamDir, bundledDir }), /nothing was written/);
+      } finally {
+        for (const folder of folders) chmodSync(folder, 0o755);
+        chmodSync(file, 0o644);
+      }
     }
   }
   // Not a byte of the working tree changes, so the next update is not refused at the door.
-  assert.deepEqual(outcomes, { copy: unchanged, patch: unchanged, bundled: unchanged, manifest: unchanged });
+  assert.deepEqual(outcomes, Object.fromEntries(Object.keys(updatedFiles(dirs)).flatMap((name) => [[`${name} file`, unchanged], [`${name} file and folder`, unchanged]])));
+  assert.deepEqual(updateUpstreamSkills({ from: remote, upstreamDir, bundledDir }), { commit: newer, conflicts: [] });
+  assert.ok(readText(path.join(bundledDir, skill.bundled)).includes(NEW_RULE));
+  assert.deepEqual(repositoryProblems(dirs), []);
+});
+
+test("an update refuses files with uncommitted changes, since git restore could not take them back, and goes through once they are committed", (t) => {
+  const dirs = sandbox(t);
+  const { directory, upstreamDir, bundledDir } = dirs;
+  const remote = standInUpstream(directory, upstreamDir);
+  const newer = addUpstreamRule(remote);
+  const before = snapshot(upstreamDir, bundledDir);
+  const outcomes = {};
+  for (const [name, file] of Object.entries({ ...updatedFiles(dirs), license: path.join(upstreamDir, manifest.copy, "LICENSE") })) {
+    // A change in the working tree, and one only in the index.
+    for (const where of ["working tree", "index"]) {
+      const original = readFileSync(file);
+      writeFileSync(file, Buffer.concat([original, Buffer.from("\n")]));
+      if (where === "index") {
+        git(directory, "add", "--", file);
+        writeFileSync(file, original);
+      }
+      let message = "";
+      try {
+        updateUpstreamSkills({ from: remote, upstreamDir, bundledDir });
+      } catch (error) {
+        message = error.message;
+      }
+      git(directory, "checkout", "--quiet", "HEAD", "--", file);
+      outcomes[`${name} ${where}`] = {
+        refused: message.includes(`${path.relative(directory, file)}: has uncommitted changes`) && message.includes("nothing was written"),
+        changed: changedFiles(directory, before, snapshot(upstreamDir, bundledDir)),
+      };
+    }
+  }
+  assert.deepEqual(outcomes, Object.fromEntries(Object.keys(outcomes).map((key) => [key, { refused: true, changed: [] }])));
+  assert.equal(Object.keys(outcomes).length, 10);
+  assert.deepEqual(updateUpstreamSkills({ from: remote, upstreamDir, bundledDir }), { commit: newer, conflicts: [] });
+  assert.ok(readText(path.join(bundledDir, skill.bundled)).includes(NEW_RULE));
+});
+
+test("an update that cannot put its files back (the disk fills up) prints the git restore command, after which the same update goes through", { skip: process.platform === "win32" }, (t) => {
+  const dirs = sandbox(t);
+  const { directory, upstreamDir, bundledDir } = dirs;
+  const remote = standInUpstream(directory, upstreamDir);
+  const newer = addUpstreamRule(remote);
+  const before = snapshot(upstreamDir, bundledDir);
+  const files = updatedFiles(dirs);
+  const full = () => Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+  const { openSync, renameSync, rmSync } = io;
+  // The last file's rename finds the disk full, and no file can be created until a temporary file is deleted.
+  let diskFull = false;
+  t.mock.method(io, "renameSync", (from, to) => {
+    if (to === files.manifest) {
+      diskFull = true;
+      throw full();
+    }
+    return renameSync(from, to);
+  });
+  t.mock.method(io, "openSync", (...args) => {
+    if (diskFull) throw full();
+    return openSync(...args);
+  });
+  t.mock.method(io, "rmSync", (...args) => {
+    diskFull = false;
+    return rmSync(...args);
+  });
+  let message = "";
+  try {
+    updateUpstreamSkills({ from: remote, upstreamDir, bundledDir });
+  } catch (error) {
+    message = error.message;
+  } finally {
+    t.mock.restoreAll();
+  }
+  // Three files were replaced and could not be put back from memory.
+  assert.deepEqual(changedFiles(directory, before, snapshot(upstreamDir, bundledDir)), [files.bundled, files.copy, files.patch].map((file) => path.relative(directory, file)).sort());
+  const command = message.match(/^Put these back as committed: (git .+)$/m)?.[1];
+  assert.ok(command, message);
+  execFileSync("sh", ["-c", command], { stdio: "ignore" });
+  assert.deepEqual(changedFiles(directory, before, snapshot(upstreamDir, bundledDir)), [], "the command takes the working tree back to where the update started");
+  assert.deepEqual(repositoryProblems(dirs), []);
   assert.deepEqual(updateUpstreamSkills({ from: remote, upstreamDir, bundledDir }), { commit: newer, conflicts: [] });
   assert.ok(readText(path.join(bundledDir, skill.bundled)).includes(NEW_RULE));
   assert.deepEqual(repositoryProblems(dirs), []);
