@@ -45,6 +45,7 @@ import { PersonalDataClient } from "./personal-data";
 import { CollaborationProfiles } from "./profiles";
 import { ASSET_RECOVERY_REQUIRED, CollaborationHttpError, HeldRefusal, isAssetRefusal, isAssetUploadRefusal, isEditRefusal, readResponseBytes, readResponseJson, responseError, retryDelay, syncFailureStatus } from "./transport";
 import { documentImageReferences, mergedOperationId, mergeOperationUpdates, MISSING_IMAGE_PLACEHOLDER, STORAGE_SOURCE, updateAssetReferences } from "./asset-repair";
+import { parseSharedImage, prepareSharedAssets } from "./shared-assets";
 import { durableWrite, SharedDocumentJournal, type JournalSummary } from "./journal";
 import { logLedgerEvent } from "../ledger-log";
 import { isRemoteId, readAgentTokenCreation, readAgentTokenList, readAgentTokenRevocation, readAgentTokenRevocations, validBackup, validateAcknowledgements, validateApproval, validateDocumentIdentity, validateSnapshot, validateSync } from "./response-validation";
@@ -720,7 +721,7 @@ export class CollaborationSessions {
             if (!/^[A-Za-z0-9_-]{1,180}$/.test(id)) throw new Error("INVALID_ASSET");
             const response = await this.requestRaw(`/documents/${item.id}/recovery/assets/${id}`);
             const source = `data:${response.headers.get("Content-Type")};base64,${Buffer.from(await readResponseBytes(response, MAX_ASSET_BYTES)).toString("base64")}`;
-            this.parseImage(source);
+            parseSharedImage(source);
             return source;
           }
           if (Array.isArray(value)) return Promise.all(value.map(replace));
@@ -952,7 +953,7 @@ export class CollaborationSessions {
             const source = session
               ? await this.asset(fileId, id, undefined, false)
               : await this.cachedAsset(sharedDocumentId, id);
-            totalAssetBytes += this.parseImage(source).bytes.byteLength;
+            totalAssetBytes += parseSharedImage(source).bytes.byteLength;
             images.set(id, totalAssetBytes > previewAssetBudget ? omittedImage : source);
           } catch (error) {
             if (!(error instanceof Error && (error.message === "MISSING_ASSET" || (error as NodeJS.ErrnoException).code === "ENOENT"))) throw error;
@@ -978,7 +979,7 @@ export class CollaborationSessions {
             }
           } finally { reader.releaseLock(); }
           const source = omitted ? omittedImage : `data:${response.headers.get("Content-Type")};base64,${Buffer.concat(chunks).toString("base64")}`;
-          this.parseImage(source);
+          parseSharedImage(source);
           images.set(id, source);
         }
         result[key] = images.get(id);
@@ -2022,9 +2023,9 @@ export class CollaborationSessions {
             const reason = assetId ? targets.get(assetId) : targets.get(id);
             if (assetId ? reason === "missing" || reason === "refused" : reason === "invalid-reference") {
               let source = MISSING_IMAGE_PLACEHOLDER;
-              let image = this.parseImage(source);
+              let image = parseSharedImage(source);
               if (!assetId) {
-                try { image = this.parseImage(value.src); source = value.src; } catch { /* no image inline: a placeholder */ }
+                try { image = parseSharedImage(value.src); source = value.src; } catch { /* no image inline: a placeholder */ }
               }
               const replacement = createHash("sha256").update(image.bytes).digest("hex");
               added.set(replacement, source);
@@ -2091,7 +2092,7 @@ export class CollaborationSessions {
     await fs.mkdir(folder, { recursive: true, mode: 0o700 });
     if (source !== undefined) {
       if (session.role === "viewer") throw new Error("READ_ONLY");
-      this.parseImage(source);
+      parseSharedImage(source);
       try {
         const existing = JSON.parse(
           await fs.readFile(path.join(folder, `${assetId}.json`), "utf8"),
@@ -2142,7 +2143,7 @@ export class CollaborationSessions {
     );
     const type = response.headers.get("Content-Type");
     const value = `data:${type};base64,${Buffer.from(await readResponseBytes(response, MAX_ASSET_BYTES)).toString("base64")}`;
-    this.parseImage(value);
+    parseSharedImage(value);
     await durableWrite(
       path.join(folder, `${assetId}.json`),
       JSON.stringify({ source: value, uploaded: true }),
@@ -2175,7 +2176,7 @@ export class CollaborationSessions {
       )
         continue;
       try {
-        const image = this.parseImage(await this.asset(fileId, match[1]));
+        const image = parseSharedImage(await this.asset(fileId, match[1]));
         return new Response(image.bytes, {
           headers: {
             "Content-Type": image.type,
@@ -2189,46 +2190,17 @@ export class CollaborationSessions {
     }
     return new Response(null, { status: 404 });
   }
-  private async prepareInitialAssets<T>(
-    sharedId: string,
-    document: T,
-  ): Promise<T> {
-    const result = structuredClone(document);
-    const visit = async (value: unknown): Promise<void> => {
-      if (Array.isArray(value)) {
-        for (const child of value) await visit(child);
-        return;
-      }
-      if (!isObject(value)) return;
-      if (
-        value.type === "image" &&
-        typeof value.id === "string" &&
-        isObject(value.props) &&
-        typeof value.props.src === "string"
-      ) {
-        const source = value.props.src;
-        if (source.startsWith("sigma-doc-storage://")) return;
-        if (!source.startsWith("data:"))
-          throw new Error("ASSET_SOURCE_UNAVAILABLE");
-        const image = this.parseImage(source);
-        const assetId = createHash("sha256").update(image.bytes).digest("hex");
-        await this.requestRaw(`/documents/${sharedId}/assets/${assetId}`, {
-          method: "PUT",
-          headers: { "Content-Type": image.type },
-          body: image.bytes,
-        });
-        const folder = path.join(this.directory, "assets", sharedId);
-        await fs.mkdir(folder, { recursive: true });
-        await durableWrite(
-          path.join(folder, `${assetId}.json`),
-          JSON.stringify({ source, uploaded: true }),
-        );
-        value.props.src = `sigma-doc-storage://${assetId}`;
-      }
-      for (const child of Object.values(value)) await visit(child);
-    };
-    await visit(result);
-    return result;
+  private prepareInitialAssets<T>(sharedId: string, document: T): Promise<T> {
+    return prepareSharedAssets(document, async (assetId, image, source) => {
+      await this.requestRaw(`/documents/${sharedId}/assets/${assetId}`, {
+        method: "PUT",
+        headers: { "Content-Type": image.type },
+        body: image.bytes,
+      });
+      const folder = path.join(this.directory, "assets", sharedId);
+      await fs.mkdir(folder, { recursive: true });
+      await durableWrite(path.join(folder, `${assetId}.json`), JSON.stringify({ source, uploaded: true }));
+    });
   }
   private async loadAssets(fileId: string, download: boolean): Promise<void> {
     const sources = JSON.stringify(
@@ -2267,7 +2239,7 @@ export class CollaborationSessions {
       // that still needs it is refused and shown for repair (#251).
       if (session.refusedAssets?.has(assetId)) continue;
       try {
-        const image = this.parseImage(item.source);
+        const image = parseSharedImage(item.source);
         await this.requestRaw(
           `/documents/${session.journal.binding.sharedDocumentId}/assets/${assetId}`,
           {
@@ -2565,7 +2537,7 @@ export class CollaborationSessions {
     const session = this.require(fileId);
     const sharedId = session.journal.binding.sharedDocumentId;
     try {
-      const image = this.parseImage(source);
+      const image = parseSharedImage(source);
       await this.requestRaw(`/documents/${sharedId}/assets/${assetId}`, {
         method: "PUT",
         headers: { "Content-Type": image.type },
@@ -2618,7 +2590,7 @@ export class CollaborationSessions {
       try {
         const response = await this.requestRaw(`/documents/${entry.sharedDocumentId}/assets/${assetId}`);
         const source = `data:${response.headers.get("Content-Type")};base64,${Buffer.from(await readResponseBytes(response, MAX_ASSET_BYTES)).toString("base64")}`;
-        this.parseImage(source);
+        parseSharedImage(source);
         return source;
       } catch (error) {
         if (!(error instanceof CollaborationHttpError && [403, 404, 410].includes(error.status)) && !(error instanceof Error && error.message === "INVALID_ASSET")) throw error;
@@ -2668,32 +2640,6 @@ export class CollaborationSessions {
   private logAssetRepair(fileId: string, counts: Record<string, number>): void {
     if (Object.values(counts).some((count) => count > 0))
       logLedgerEvent(path.join(path.dirname(this.directory), "data"), "shared-asset-repair", { fileId, ...counts });
-  }
-  private parseImage(source: string): {
-    type: string;
-    bytes: Uint8Array<ArrayBuffer>;
-  } {
-    if (
-      source.startsWith("data:image/svg+xml,") ||
-      source.startsWith("data:image/svg+xml;charset=utf-8,")
-    ) {
-      const bytes = new TextEncoder().encode(
-        decodeURIComponent(source.slice(source.indexOf(",") + 1)),
-      );
-      if (!bytes.length || bytes.length > MAX_ASSET_BYTES)
-        throw new Error("INVALID_ASSET");
-      return { type: "image/svg+xml", bytes };
-    }
-    const match =
-      /^data:(image\/(?:png|jpeg|webp|gif|svg\+xml));base64,([A-Za-z0-9+/=\r\n]+)$/.exec(
-        source,
-      );
-    if (!match || source.length > MAX_ASSET_BYTES * 1.4)
-      throw new Error("INVALID_ASSET");
-    const bytes = new Uint8Array(Buffer.from(match[2], "base64"));
-    if (!bytes.length || bytes.length > MAX_ASSET_BYTES)
-      throw new Error("INVALID_ASSET");
-    return { type: match[1], bytes };
   }
   private require(fileId: string): Session {
     const session = this.sessions.get(fileId);

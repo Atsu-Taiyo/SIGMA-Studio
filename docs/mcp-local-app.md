@@ -1,6 +1,6 @@
 # ローカルアプリMCP
 
-Sigma Studioデスクトップ版のアプリ内AI（SIGMA AI、ChatGPT（Codex）、Claude、Antigravity）が、ローカルに保存した教材を扱うためのMCPサーバーです。アプリが各AIにサーバーを登録し、内蔵AIも端末内のstdio経由で接続します。アプリの外 (ターミナルの Claude Code / Codex など) から接続して使う構成は提供しません。
+Sigma Studioデスクトップ版のアプリ内AI（SIGMA AI、ChatGPT（Codex）、Claude、Antigravity）が、ローカルに保存した教材を扱うためのMCPサーバーです。アプリが各AIにサーバーを登録し、内蔵AIも端末内のstdio経由で接続します。Linux VM の [`sigma.cjs` CLI](sigma-cli.md) は、同じ MCP コアを共同編集サーバーの共有教材に対して使います。
 
 ## 起動
 
@@ -382,7 +382,7 @@ MCPサーバーのプロセスの寿命はproviderごとに違います(Claude C
 
 書き込み系ツールの成功時レスポンスには `data.verification` が付きます。`data.verification.validation` は変更後のSigmaDocを検証した結果(`ok` / `issues`(最大10件) / `issueCount`)です。`data.verification.preview` は可能であれば変更後の最初の対象ブロック周辺のページコンテキストPNGで、`source`(`"app-bridge"` / `"svg-fallback"` / `"none"`)、`warnings`、`previewFile`(取得できた場合の絶対PNGパス)を持ちます。PNGが取得できた場合、ChatGPT以外ではtool結果のimage contentとしても添付されます。ChatGPTでは`previewFile`を`view_image`で開いてください。render bridgeが使えない、または対象を特定できない場合は `source:"none"` になりますが、書き込み自体は失敗しません。既存内容や承認前の提案のブロック周辺は `render_block_context`、ページ全体と実際のページ割当は `render_page` を使ってください。
 
-環境変数 `SIGMA_STUDIO_MCP_PROVIDER`(`claude` / `chatgpt` / `antigravity`)を設定すると、作成される提案にそのプロバイダが付記され、デスクトップ側の承認UIにも表示されます。未設定または不正な値の場合はプロバイダなし(`null`)として扱われます。
+環境変数 `SIGMA_STUDIO_MCP_PROVIDER` (`claude` / `chatgpt` / `antigravity` / `sigma` / `external`) を設定すると、作成される提案にそのプロバイダが付記されます。CLI は `external` を使って下書きを作成し、共同編集サーバーの適用処理に渡します。未設定または不正な値の場合はプロバイダなし (`null`) として扱われます。
 
 `list_generated_images` / `insert_generated_image` / `update_generated_image` / `get_image_reference` は、Codex (app-server) のrunが生成した画像と、そのrunの参照画像だけを扱います。Codex以外のrunでは必ず失敗するため、`SIGMA_STUDIO_MCP_PROVIDER` が `chatgpt` のときだけ `tools/list` に公開し、`claude` / `antigravity`・未設定・不正な値では登録しません。
 
