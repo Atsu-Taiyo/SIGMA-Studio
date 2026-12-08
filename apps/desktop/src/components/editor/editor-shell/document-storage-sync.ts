@@ -13,6 +13,7 @@ import { getDefaultDocumentSelectionId } from "./document-helpers";
 import type { RunDocumentReplacement } from "./document-replacement-gate";
 import type { DocumentStorageChangeEvent } from "./document-lifecycle-types";
 import {
+  automationWritesLeftAfterAdoption,
   claimOwnAutomationWrite,
   decideExternalDocumentChange,
   decideQuietExternalDocumentChange,
@@ -33,7 +34,7 @@ export interface DocumentStorageSynchronizationOptions {
   externalChangeFileIdsRef: RefObject<Set<string>>;
   /**
    * 自動承認が書いた版 (提案 ID と中身の指紋)。読んだ版が自分たちの操作かは `claimOwnAutomationWrite` だけが決め、
-   * 書いた後の最初の読み込みで使い切る。
+   * 書いた後に最初に採用した版で使い切る (やめた読み込みでは消さない)。
    */
   pendingAutoAppliedWritesByFileRef: RefObject<Map<string, AutoAppliedWrite[]>>;
   inFlightSavePromiseRef: RefObject<Promise<unknown> | null>;
@@ -101,8 +102,12 @@ export function registerDocumentStorageSynchronization({
   let reloadRevision = 0;
   const processDocumentChange = (event: DocumentStorageChangeEvent) => {
     const eventFileId = event.fileId;
-    const revision = ++reloadRevision;
-    if (eventFileId === activeFileIdRef.current) {
+    // 読み込みを始め直す・やめるのは、表示中の教材への通知だけ。別の教材の通知は、表示中の教材の読み込みをやめさせない。
+    // どの通知でも数え直していた頃は、未保存の入力を退避する間に別の教材の自動承認の通知が届くと、表示中の教材の
+    // 取り込みまでやめていた (#597 の 4 回目のレビュー)。
+    const forDisplayedMaterial = eventFileId === activeFileIdRef.current;
+    const revision = forDisplayedMaterial ? ++reloadRevision : reloadRevision;
+    if (forDisplayedMaterial) {
       externalChangeFileIdsRef.current.add(eventFileId);
     }
 
@@ -133,7 +138,8 @@ export function registerDocumentStorageSynchronization({
           }
         }
 
-        // この読み込みが読める承認は、読み込みを始めるまでに届いたものだけ。使い切るのもそれだけにする。
+        // この読み込みが読める承認は、読み込みを始めるまでに届いたものだけ。読んだ版を採用したときに使い切るのも
+        // それだけにする。
         const writtenBeforeRead = pendingAutoAppliedWritesByFileRef.current.get(eventFileId) ?? [];
         const loaded = await loadWorkspaceDocument(eventFileId);
         if (cancelled || revision !== reloadRevision || eventFileId !== activeFileIdRef.current) {
@@ -154,25 +160,21 @@ export function registerDocumentStorageSynchronization({
         );
 
         const isStale = () => cancelled || revision !== reloadRevision || eventFileId !== activeFileIdRef.current;
-        // 読んだ版が自分たちの AI の自動承認で書かれた版かを決め、読み込みの前に届いていた承認を、一致しても
-        // しなくても使い切る。決めるのは `claimOwnAutomationWrite` だけで、決まるのは取り込みを undo の 1 手に
-        // するかと状態表示の文言だけ。退避するかは見ない (`decideExternalDocumentChange`)。読んでから分類までは
-        // await を挟まない。
+        // 読み込みの前に届いていた承認は、読んだ版を**採用した**ときに、指紋が一致してもしなくても使い切る。
+        // 読み込みを始めた後に届いた承認は、まだ読めていないので次の読み込みへ残す。
         //
-        // 読む**手前**の早期 return (通知が新しい実行に追い越された / タブが変わった / 入口が差し替えをやめた)
-        // では使わない —— 後続の読み込みが、書いた後の最初の読み込みになる。
-        const claimOwnAutomation = () => {
-          const claim = claimOwnAutomationWrite({
+        // やめた読み込み (通知が新しい読み込みに追い越された / タブが変わった / 入口が差し替えをやめた。退避の
+        // 書き込みを待つ間にやめたときも) では使わない —— 後の読み込みが同じ版を読めば、承認の 1 手になる。
+        const consumeApprovalsWrittenBeforeRead = () => {
+          const remaining = automationWritesLeftAfterAdoption({
             writtenBeforeRead,
             pending: pendingAutoAppliedWritesByFileRef.current.get(eventFileId) ?? [],
-            loadedContentFingerprint: () => sigmaDocumentContentFingerprint(migrated),
           });
-          if (claim.remaining.length > 0) {
-            pendingAutoAppliedWritesByFileRef.current.set(eventFileId, claim.remaining);
+          if (remaining.length > 0) {
+            pendingAutoAppliedWritesByFileRef.current.set(eventFileId, remaining);
           } else {
             pendingAutoAppliedWritesByFileRef.current.delete(eventFileId);
           }
-          return claim;
         };
         // 自分の保存が返ってきただけ / Payloadが正本と構造的に同一。どちらも新しい
         // revisionを採用するだけで、画面も履歴も動かさない。
@@ -180,6 +182,9 @@ export function registerDocumentStorageSynchronization({
         // **観測 revision の採り方は結末ごとに違う** (`selfWrite` は後退させない /
         // `alreadyInSync` はディスクの言い分をそのまま採る)。理由は関数側に書いてある。
         const adoptQuietly = (outcome: "selfWrite" | "alreadyInSync") => {
+          // 読んだ版を採用するので、読み込みの前に届いていた承認はここで使い切る (読んだ版が承認の書いた版なら、
+          // 画面はもうその中身になっている)。
+          consumeApprovalsWrittenBeforeRead();
           documentObservedRevisionRef.current = nextObservedRevisionAfterQuietOutcome({
             outcome,
             currentObservedRevision: documentObservedRevisionRef.current,
@@ -199,8 +204,6 @@ export function registerDocumentStorageSynchronization({
           areEquivalent: areSigmaDocumentsEquivalent,
         });
         if (quiet) {
-          // 読み込みの前に届いていた承認は、ここで使い切る (読んだ版が承認の書いた版なら、画面はもうその中身になっている)。
-          claimOwnAutomation();
           adoptQuietly(quiet);
           return;
         }
@@ -214,7 +217,13 @@ export function registerDocumentStorageSynchronization({
           if (isStale()) {
             return;
           }
-          const own = claimOwnAutomation();
+          // 読んだ版が自分たちの AI の自動承認で書かれた版かを決める。決めるのは `claimOwnAutomationWrite` だけで、
+          // 決まるのは取り込みを undo の 1 手にするかと状態表示の文言だけ。退避するかは見ない
+          // (`decideExternalDocumentChange`)。ここから分類までは await を挟まない。承認はここでは消さない。
+          const own = claimOwnAutomationWrite({
+            writtenBeforeRead,
+            loadedContentFingerprint: () => sigmaDocumentContentFingerprint(migrated),
+          });
 
           // 分類だけは純関数へ出してある (`decideExternalDocumentChange`)。この関数は 2 つの
           // await と 5 種の setState を抱えていて、そのままでは「どの入力でどこへ行くか」を
@@ -261,8 +270,13 @@ export function registerDocumentStorageSynchronization({
           // 待つ間の入力は入口で断る (退避にも読み直した文書にも入らず、黙って消えていた。MISS.md R36)。
           const backup = outcome.setAsideFirst ? await setAside() : null;
           if (outcome.setAsideFirst && isStale()) {
+            // 退避を待つ間に、表示中の教材の新しい通知に追い越された (またはタブが変わった)。承認は使っていないので、
+            // 後の読み込みが同じ版を読めば承認の 1 手になる。
             return;
           }
+
+          // ここから先は、どの採り方でも読んだ版を採用する。読み込みの前に届いていた承認を使い切る。
+          consumeApprovalsWrittenBeforeRead();
 
           if (outcome.kind === "adoptAsHistoryStep") {
             // 自分たちの自動適用 (AI 承認)。ユーザーから見れば自分の操作なので、現在の文書を

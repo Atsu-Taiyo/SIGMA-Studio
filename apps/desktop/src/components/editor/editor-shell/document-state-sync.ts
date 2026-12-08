@@ -240,22 +240,14 @@ export interface OwnAutomationClaim {
   isOwnAutomation: boolean;
   /** 自分たちの操作なら、その版までに書いた承認の提案 ID。違えば空。 */
   proposalIds: string[];
-  /** 読み込みを始めた後に届いた承認。この読み込みでは読めていないので、次の読み込みのために残す。 */
-  remaining: AutoAppliedWrite[];
 }
 
 /**
  * 読んだ版が自分たちの AI の自動承認で書かれた版かを決める。**決めるのはこの関数だけ** (MISS.md R36)。
  *
- * 承認は、書いた後に最初に取り込んだ読み込み 1 回で使い切る。読み込みを始めたときに溜まっていた承認
- * (`writtenBeforeRead`) は、指紋が一致してもしなくても、ここで消す。読んだ中身の指紋がそのどれかの書いた版の
- * 指紋と一致したときだけ自分たちの操作とし、その承認とそれより前の承認の提案 ID を 1 手にまとめる。
- *
- * - 入口が読み込みをやめたとき (変換が上限を超えて続いたとき) は、ここまで来ないので使わない。やめた後の
- *   読み直し (次の保存が revision の不一致で起こす) が、その最初の読み込みにあたり、同じ版を読めば承認の 1 手になる。
- * - 間に別の版を取り込んだら、承認はもう使わない。残すと、後から外部が承認と同じ中身へ戻した版まで指紋が
- *   一致して、自分たちの操作と取り違えた (#597 の 3 回目のレビュー)。
- * - 読み込みを始めた後に届いた承認 (AI の操作中に溜めた通知) は、まだ読めていないので残す (`remaining`)。
+ * 読み込みを始めたときに溜まっていた承認 (`writtenBeforeRead`) のどれかが書いた版の指紋と、読んだ中身の指紋が
+ * 一致したときだけ自分たちの操作とし、その承認とそれより前の承認の提案 ID を 1 手にまとめる。ここでは承認を
+ * 消さない。使い切るのは、読んだ版を採用したとき (`automationWritesLeftAfterAdoption`)。
  *
  * 取り違えても、未保存の入力は消えない。退避するかは作者を見ずに決める (`decideExternalDocumentChange`)。
  *
@@ -264,14 +256,11 @@ export interface OwnAutomationClaim {
 export function claimOwnAutomationWrite(params: {
   /** 読み込みを始めたときに溜まっていた承認。 */
   writtenBeforeRead: readonly AutoAppliedWrite[];
-  /** 今溜まっている承認 (読み込みを始めた後に届いたものを含む)。 */
-  pending: readonly AutoAppliedWrite[];
   loadedContentFingerprint: () => string;
 }): OwnAutomationClaim {
   const { writtenBeforeRead } = params;
-  const remaining = params.pending.filter((write) => !writtenBeforeRead.includes(write));
   if (writtenBeforeRead.length === 0) {
-    return { isOwnAutomation: false, proposalIds: [], remaining };
+    return { isOwnAutomation: false, proposalIds: [] };
   }
   const fingerprint = params.loadedContentFingerprint();
   let matched = -1;
@@ -282,13 +271,33 @@ export function claimOwnAutomationWrite(params: {
     }
   }
   if (matched < 0) {
-    return { isOwnAutomation: false, proposalIds: [], remaining };
+    return { isOwnAutomation: false, proposalIds: [] };
   }
   return {
     isOwnAutomation: true,
     proposalIds: [...new Set(writtenBeforeRead.slice(0, matched + 1).flatMap((write) => write.proposalIds))],
-    remaining,
   };
+}
+
+/**
+ * 読んだ版を採用した後に残す承認 (MISS.md R36)。承認は、書いた後に最初に**採用した**版で使い切る。その読み込みを
+ * 始めたときに溜まっていた承認 (`writtenBeforeRead`) は、指紋が一致してもしなくても消す。
+ *
+ * - やめた読み込みでは呼ばない (入口が差し替えをやめた / 通知が新しい読み込みに追い越された / タブが変わった)。
+ *   承認が残るので、やめた後に同じ版を読み直せば承認の 1 手になる。読み込みを始めたときや、採り方を決めたときに
+ *   消していた頃は、未保存の入力を退避する間にやめた読み込みが承認を持ち去り、同じ版の次の読み込みが外部の
+ *   書き込みとして取り消しの履歴を消した (#597 の 4 回目のレビュー)。
+ * - 間に別の版を採用したら、承認はもう使わない。残すと、後から外部が承認と同じ中身へ戻した版まで指紋が一致して、
+ *   自分たちの操作と取り違えた (#597 の 3 回目のレビュー)。
+ * - 読み込みを始めた後に届いた承認 (AI の操作中に溜めた通知、退避を待つ間に届いた通知) は、まだ読めていないので残す。
+ */
+export function automationWritesLeftAfterAdoption(params: {
+  /** 採用した版の読み込みを始めたときに溜まっていた承認。 */
+  writtenBeforeRead: readonly AutoAppliedWrite[];
+  /** 今溜まっている承認 (読み込みを始めた後に届いたものを含む)。 */
+  pending: readonly AutoAppliedWrite[];
+}): AutoAppliedWrite[] {
+  return params.pending.filter((write) => !params.writtenBeforeRead.includes(write));
 }
 
 export function decideExternalDocumentChange<T>(params: {

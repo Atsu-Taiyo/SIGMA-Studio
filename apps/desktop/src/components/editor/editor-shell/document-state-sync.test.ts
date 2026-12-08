@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  automationWritesLeftAfterAdoption,
   claimOwnAutomationWrite,
   decideExternalDocumentChange,
   nextObservedRevisionAfterQuietOutcome,
@@ -203,35 +204,51 @@ describe("document replacement save gate", () => {
  */
 describe("claimOwnAutomationWrite", () => {
   const write = (proposalIds: string[], contentFingerprint: string) => ({ proposalIds, contentFingerprint });
-  const claim = (writtenBeforeRead: ReturnType<typeof write>[], read: string, pending = writtenBeforeRead) =>
-    claimOwnAutomationWrite({ writtenBeforeRead, pending, loadedContentFingerprint: () => read });
+  const claim = (writtenBeforeRead: ReturnType<typeof write>[], read: string) =>
+    claimOwnAutomationWrite({ writtenBeforeRead, loadedContentFingerprint: () => read });
 
   it("does not look at the read version when no AI write was pending before the read", () => {
     const fingerprint = vi.fn(() => "read");
-    const later = [write(["p1"], "ai")];
-    expect(claimOwnAutomationWrite({ writtenBeforeRead: [], pending: later, loadedContentFingerprint: fingerprint }))
-      .toEqual({ isOwnAutomation: false, proposalIds: [], remaining: later });
+    expect(claimOwnAutomationWrite({ writtenBeforeRead: [], loadedContentFingerprint: fingerprint }))
+      .toEqual({ isOwnAutomation: false, proposalIds: [] });
     expect(fingerprint).not.toHaveBeenCalled();
   });
 
   it("is the app's own write only when the read version is the one an approval wrote", () => {
     const pending = [write(["p1"], "ai")];
-    expect(claim(pending, "ai")).toEqual({ isOwnAutomation: true, proposalIds: ["p1"], remaining: [] });
-    expect(claim(pending, "outside")).toEqual({ isOwnAutomation: false, proposalIds: [], remaining: [] });
+    expect(claim(pending, "ai")).toEqual({ isOwnAutomation: true, proposalIds: ["p1"] });
+    expect(claim(pending, "outside")).toEqual({ isOwnAutomation: false, proposalIds: [] });
   });
 
-  it("uses up every approval written before the read, whether it matched or not (#597 third review)", () => {
-    // 間に別の版を取り込んだ承認を残すと、後から外部が承認と同じ中身へ戻した版まで自分たちの操作と取り違えた。
+  it("gathers the approvals up to the one that wrote the read version into one step", () => {
     const pending = [write(["p1"], "first"), write(["p2", "p1"], "second"), write(["p3"], "third")];
-    expect(claim(pending, "second")).toEqual({ isOwnAutomation: true, proposalIds: ["p1", "p2"], remaining: [] });
-    expect(claim(pending, "outside").remaining).toEqual([]);
+    expect(claim(pending, "second")).toEqual({ isOwnAutomation: true, proposalIds: ["p1", "p2"] });
+  });
+
+  it("leaves the approvals as they are, so a read that is given up can be read again (#597 fourth review)", () => {
+    // 決めるだけで消さない。読み込みをやめた後に同じ版を読み直せば、同じ答えになる。
+    const pending = [write(["p1"], "ai")];
+    const before = structuredClone(pending);
+    expect(claim(pending, "ai")).toEqual({ isOwnAutomation: true, proposalIds: ["p1"] });
+    expect(claim(pending, "ai")).toEqual({ isOwnAutomation: true, proposalIds: ["p1"] });
+    expect(pending).toEqual(before);
+  });
+});
+
+describe("automationWritesLeftAfterAdoption", () => {
+  const write = (proposalIds: string[], contentFingerprint: string) => ({ proposalIds, contentFingerprint });
+
+  it("uses up every approval written before the adopted read, whether it matched or not (#597 third review)", () => {
+    // 間に別の版を採用した承認を残すと、後から外部が承認と同じ中身へ戻した版まで自分たちの操作と取り違えた。
+    const pending = [write(["p1"], "first"), write(["p2", "p1"], "second"), write(["p3"], "third")];
+    expect(automationWritesLeftAfterAdoption({ writtenBeforeRead: pending, pending })).toEqual([]);
   });
 
   it("keeps the approvals that arrived after the read began, for the next read", () => {
     const before = [write(["p1"], "first")];
     const after = write(["p2"], "second");
-    expect(claim(before, "first", [...before, after])).toEqual({ isOwnAutomation: true, proposalIds: ["p1"], remaining: [after] });
-    expect(claim(before, "outside", [...before, after])).toEqual({ isOwnAutomation: false, proposalIds: [], remaining: [after] });
+    expect(automationWritesLeftAfterAdoption({ writtenBeforeRead: before, pending: [...before, after] })).toEqual([after]);
+    expect(automationWritesLeftAfterAdoption({ writtenBeforeRead: [], pending: [after] })).toEqual([after]);
   });
 });
 
@@ -509,23 +526,60 @@ describe("external document change wiring", () => {
 
   it("claims the AI writes that were pending before the read, against the version it read", () => {
     const body = processDocumentChangeBody();
-    // 読み込みを始めたときに溜まっていた承認だけを、この読み込みで使い切る。
+    // 読み込みを始めたときに溜まっていた承認だけを、この読み込みが読み、採用したときに使い切る。
     const snapshot = body.indexOf("const writtenBeforeRead = pendingAutoAppliedWritesByFileRef.current.get(eventFileId) ?? [];");
     const load = body.indexOf("const loaded = await loadWorkspaceDocument(eventFileId);");
     expect(snapshot).toBeGreaterThan(body.indexOf("while (inFlightSavePromiseRef.current)"));
     expect(load).toBeGreaterThan(snapshot);
-    const claim = body.indexOf("const claim = claimOwnAutomationWrite({", load);
-    const keep = body.indexOf("pendingAutoAppliedWritesByFileRef.current.set(eventFileId, claim.remaining);", claim);
-    const consume = body.indexOf("pendingAutoAppliedWritesByFileRef.current.delete(eventFileId);", claim);
-    expect(claim).toBeGreaterThan(load);
-    expect(keep).toBeGreaterThan(claim);
-    expect(consume).toBeGreaterThan(keep);
     // 入口の中では、追い越されていないと確かめてから読み、await を挟まずに分類する。
-    const take = body.indexOf("const own = claimOwnAutomation();");
+    const entry = body.indexOf('await runDocumentReplacement("outsideChange"');
+    const take = body.indexOf("const own = claimOwnAutomationWrite({", entry);
     const classify = body.indexOf("decideExternalDocumentChange<SigmaDocument>({");
-    expect(take).toBeGreaterThan(body.indexOf("if (isStale()) {"));
+    expect(take).toBeGreaterThan(body.indexOf("if (isStale()) {", entry));
     expect(classify).toBeGreaterThan(take);
+    expect(body.slice(take, classify)).toContain("writtenBeforeRead,");
     expect(body.slice(take, classify)).not.toMatch(/\bawait [A-Za-z_(]/u);
+  });
+
+  it("uses up the AI writes only when it adopts the version it read, never on a read it gives up (#597 fourth review)", () => {
+    // 読み込みを始めたときや採り方を決めたときに消すと、退避を待つ間にやめた読み込みが承認を持ち去り、同じ版の次の
+    // 読み込みが外部の書き込みとして取り消しの履歴を消した。
+    const body = processDocumentChangeBody();
+    const rule = body.indexOf("const consumeApprovalsWrittenBeforeRead = () => {");
+    expect(rule).toBeGreaterThan(body.indexOf("const loaded = await loadWorkspaceDocument(eventFileId);"));
+    const ruleBody = body.slice(rule, body.indexOf("\n        };", rule));
+    expect(body.match(/automationWritesLeftAfterAdoption\(/gu)).toHaveLength(1);
+    expect(ruleBody).toContain("automationWritesLeftAfterAdoption({");
+    expect(ruleBody).toContain("writtenBeforeRead,");
+    expect(ruleBody).toContain("pendingAutoAppliedWritesByFileRef.current.set(eventFileId, remaining);");
+    expect(ruleBody).toContain("pendingAutoAppliedWritesByFileRef.current.delete(eventFileId);");
+
+    // 使い切るのは 2 か所だけ: 画面を動かさずに採るとき (`adoptQuietly`) と、入口の中で読んだ版を入れるとき。
+    expect(body.match(/\bconsumeApprovalsWrittenBeforeRead\(\);/gu)).toHaveLength(2);
+    const quietRule = body.indexOf("const adoptQuietly = (outcome: \"selfWrite\" | \"alreadyInSync\") => {");
+    expect(body.slice(quietRule, body.indexOf("\n        };", quietRule))).toContain("consumeApprovalsWrittenBeforeRead();");
+
+    // 入口の中では、退避を待った後に追い越されていないと確かめてから使い切り、それから文書を入れる。
+    const backup = body.indexOf("const backup = outcome.setAsideFirst ? await setAside() : null;");
+    const givenUp = body.indexOf("if (outcome.setAsideFirst && isStale()) {", backup);
+    const consume = body.indexOf("consumeApprovalsWrittenBeforeRead();", backup);
+    const adopt = body.indexOf('if (outcome.kind === "adoptAsHistoryStep") {', backup);
+    expect(givenUp).toBeGreaterThan(backup);
+    expect(consume).toBeGreaterThan(givenUp);
+    expect(adopt).toBeGreaterThan(consume);
+    expect(body.slice(givenUp, consume)).toContain("return;");
+    expect(body.slice(consume, adopt)).not.toMatch(/\bawait [A-Za-z_(]/u);
+    // 採り方を決めるところから退避までの間 (やめるかもしれない間) には、承認に触らない。
+    const take = body.indexOf("const own = claimOwnAutomationWrite({");
+    expect(body.slice(take, givenUp)).not.toMatch(/pendingAutoAppliedWritesByFileRef|consumeApprovalsWrittenBeforeRead/u);
+  });
+
+  it("restarts or gives up a read only for a notification of the displayed material (#597 fourth review)", () => {
+    // 別の教材の通知で数え直すと、退避を待つ間に届いた別の教材の自動承認の通知が、表示中の教材の取り込みをやめさせた。
+    const body = processDocumentChangeBody();
+    expect(body).toContain("const forDisplayedMaterial = eventFileId === activeFileIdRef.current;");
+    expect(body).toContain("const revision = forDisplayedMaterial ? ++reloadRevision : reloadRevision;");
+    expect(body.match(/\+\+reloadRevision|reloadRevision\s*(?:\+=|=(?!=))/gu)).toHaveLength(1);
   });
 
   it("asks the shared rule how far to move the observed revision", () => {

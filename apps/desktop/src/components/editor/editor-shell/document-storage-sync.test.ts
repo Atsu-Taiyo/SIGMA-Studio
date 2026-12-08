@@ -544,6 +544,78 @@ describe("document storage synchronization", () => {
     expect(h.options.pendingAutoAppliedWritesByFileRef.current.has("file-a")).toBe(false);
   });
 
+  it("keeps taking the displayed material's AI auto-approval when another material is notified during the set-aside (#597 fourth review)", async () => {
+    // 2 つの教材に自動承認待ちの提案がある。表示中の教材の承認は、未保存の入力と同じ段落で競合したので退避する。
+    // 退避の書き込みを待つ間に、main が別の教材の提案を承認し、その通知が届く。別の教材の通知で表示中の教材の
+    // 取り込みをやめていた頃は、承認が取り込まれず、同じ版の次の読み込みが外部の書き込みとして取り消しの履歴を消した。
+    const h = setup();
+    const aiVersion = documentWith("元の段落", "AIが書き換えた段落");
+    const typed = documentWith("元の段落", "次の段落に打った文字");
+    h.options.documentRef.current = typed;
+    vi.mocked(h.options.isCurrentDocumentDirty).mockReturnValue(true);
+    vi.mocked(h.options.loadWorkspaceDocument).mockResolvedValue({ document: aiVersion, observedRevision: 5 });
+    const settingAside = deferred<{ fileId: string } | null>(null);
+    const backedUp: SigmaDocument[] = [];
+    vi.mocked(h.options.saveUnsavedEditBackup).mockImplementation(() => {
+      backedUp.push(h.options.documentRef.current);
+      return backedUp.length === 1 ? settingAside.promise : Promise.resolve({ fileId: `backup-${backedUp.length}` });
+    });
+    h.emit(h.change({ autoAppliedWrite: autoAppliedWrite(["p1"], aiVersion) }));
+    await vi.waitFor(() => expect(h.options.saveUnsavedEditBackup).toHaveBeenCalledTimes(1));
+    const refreshes = vi.mocked(h.options.refreshDocumentMetadatas).mock.calls.length;
+    h.emit(h.change({ fileId: "file-b", timestamp: 2, autoAppliedWrite: autoAppliedWrite(["p2"], documentWith("別の教材の承認")) }));
+    await vi.waitFor(() => expect(h.options.refreshDocumentMetadatas).toHaveBeenCalledTimes(refreshes + 1));
+    settingAside.resolve({ fileId: "backup-a" });
+    await h.settled();
+    // 同じ保存を見た fs watcher の一般通知が、後から届く。読むのは同じ版。
+    h.emit(h.change({ timestamp: 3 }));
+    await h.settled();
+    expect(h.options.applyAutoApprovedExternalDocument).toHaveBeenCalledTimes(1);
+    expect(h.options.applyAutoApprovedExternalDocument).toHaveBeenCalledWith({
+      nextDocument: aiVersion, syncedDocument: aiVersion, syncedRevision: 5, proposalIds: ["p1"],
+    });
+    expect(h.options.resetEditorDocument).not.toHaveBeenCalled();
+    expect(h.options.applyMergedExternalDocument).not.toHaveBeenCalled();
+    expect(backedUp).toEqual([typed]);
+    expect(h.options.setStatusMessage).toHaveBeenLastCalledWith("status.externalLoadedSetAside");
+    expect(h.options.pendingAutoAppliedWritesByFileRef.current.has("file-a")).toBe(false);
+  });
+
+  it("takes an AI auto-approval as one undo step when the same version is notified again during the set-aside (#597 fourth review)", async () => {
+    // main の自動承認の通知のすぐ後に、同じ保存を見た fs watcher の一般通知が届く。最初の読み込みは退避の書き込みを
+    // 待っていて、後の通知に追い越されてやめる。承認を採用の前に使い切っていた頃は、同じ版を読んだ後の読み込みが
+    // 外部の書き込みになり、取り消しの履歴を消した。
+    const h = setup();
+    const aiVersion = documentWith("元の段落", "AIが書き換えた段落");
+    const typed = documentWith("元の段落", "次の段落に打った文字");
+    h.options.documentRef.current = typed;
+    vi.mocked(h.options.isCurrentDocumentDirty).mockReturnValue(true);
+    vi.mocked(h.options.loadWorkspaceDocument).mockResolvedValue({ document: aiVersion, observedRevision: 5 });
+    const settingAside = deferred<{ fileId: string } | null>(null);
+    const backedUp: SigmaDocument[] = [];
+    vi.mocked(h.options.saveUnsavedEditBackup).mockImplementation(() => {
+      backedUp.push(h.options.documentRef.current);
+      return backedUp.length === 1 ? settingAside.promise : Promise.resolve({ fileId: `backup-${backedUp.length}` });
+    });
+    h.emit(h.change({ autoAppliedWrite: autoAppliedWrite(["p1"], aiVersion) }));
+    await vi.waitFor(() => expect(h.options.saveUnsavedEditBackup).toHaveBeenCalledTimes(1));
+    h.emit(h.change({ timestamp: 2 }));
+    await vi.waitFor(() => expect(h.options.loadWorkspaceDocument).toHaveBeenCalledTimes(2));
+    settingAside.resolve({ fileId: "backup-a" });
+    await vi.waitFor(() => expect(h.options.setStatusMessage).toHaveBeenCalled());
+    await h.settled();
+    expect(h.options.applyAutoApprovedExternalDocument).toHaveBeenCalledTimes(1);
+    expect(h.options.applyAutoApprovedExternalDocument).toHaveBeenCalledWith({
+      nextDocument: aiVersion, syncedDocument: aiVersion, syncedRevision: 5, proposalIds: ["p1"],
+    });
+    expect(h.options.resetEditorDocument).not.toHaveBeenCalled();
+    expect(h.options.applyMergedExternalDocument).not.toHaveBeenCalled();
+    // 退避に入るのは、どの回も打った文字のある文書。
+    expect(new Set(backedUp)).toEqual(new Set([typed]));
+    expect(h.options.setStatusMessage).toHaveBeenLastCalledWith("status.externalLoadedSetAside");
+    expect(h.options.pendingAutoAppliedWritesByFileRef.current.has("file-a")).toBe(false);
+  });
+
   it("decides how to take an outside change only after an IME conversion is confirmed (MISS.md R36)", async () => {
     const composing = { current: true };
     const h = setup({ isComposing: () => composing.current });

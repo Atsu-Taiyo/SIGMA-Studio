@@ -1198,7 +1198,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const pendingActiveDocumentChangeRef = useRef<DocumentStorageChangeEvent | null>(null);
   // mainの自動承認通知の直後には、同じ保存を見たfs watcherの一般通知も届く。後者が先の
   // 非同期loadを追い越してもAI適用の履歴情報を失わないよう、active file分だけ別に保持する。
-  // 提案IDは、その承認が書いた版の指紋と組で持ち、書いた後の最初の読み込みで使い切る (MISS.md R36)。
+  // 提案IDは、その承認が書いた版の指紋と組で持ち、書いた後に最初に採用した版で使い切る (MISS.md R36)。
   const pendingAutoAppliedWritesByFileRef = useRef(new Map<string, AutoAppliedWrite[]>());
   const documentStorageChangeProcessorRef = useRef<((event: DocumentStorageChangeEvent) => void) | null>(null);
   const saveWorkspaceState = useCallback(async (state: { openFileIds: string[]; activeFileId: string }) => {
