@@ -507,7 +507,7 @@ test("input refused after a reconnect's sync brought the approved figure, before
     await expect(placed.first()).toBeVisible({ timeout: 30_000 });
 
     // Nothing in that change says it is the approval, so the editor stays held until the answer (MISS.md
-    // R34): the keystrokes are refused, and the editor says they were not kept.
+    // R35): the keystrokes are refused, and the editor says they were not kept.
     await body.click();
     await page.keyboard.press("End");
     await page.keyboard.insertText(TYPED);

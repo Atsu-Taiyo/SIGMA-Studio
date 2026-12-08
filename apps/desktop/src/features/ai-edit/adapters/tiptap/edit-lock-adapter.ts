@@ -98,7 +98,7 @@ export function aiDocumentWriteInProgressMessage(t: Translate<"ai"> = resolveLoc
 }
 
 /** Input refused while that write holds the document: what was typed or moved is not kept, so say to
- * enter it again. A shared approval holds it until its own change or its answer arrives (MISS.md R34). */
+ * enter it again. A shared approval holds it until its own change or its answer arrives (MISS.md R35). */
 export function aiDocumentWriteInputRefusedMessage(t: Translate<"ai"> = resolveLockTranslate()): string {
   return t("lock.documentWriteInputRefused");
 }

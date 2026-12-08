@@ -2173,7 +2173,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     const aiLockedTargets = aiLockedTargetsForOrigin(aiLockedTargetsRef.current, options?.origin ?? "human-edit");
     if (aiDocumentWriteInProgress) {
       documentWriteReport.markUnsettled();
-      // The refused input is not kept anywhere: say so, so it can be entered again (MISS.md R34).
+      // The refused input is not kept anywhere: say so, so it can be entered again (MISS.md R35).
       setStatusMessage(sessionWritableRef.current ? aiDocumentWriteInputRefusedMessage() : t("collaboration.readOnlyDocument"));
       return false;
     }

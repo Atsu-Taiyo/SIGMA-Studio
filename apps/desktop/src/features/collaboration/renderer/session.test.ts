@@ -621,3 +621,47 @@ it("keeps the sync detail main sends with each status, and editing continues whi
   session.receive({ type: "status", fileId: "file", status: "saved", role: "editor", detail: { pendingOperations: 0, pendingAssets: 0 } });
   expect(session.syncDetail).toEqual({ pendingOperations: 0, pendingAssets: 0 });
 });
+
+it("sends the repair of a shape lost with its container, and undo keeps it (MISS.md R34)", async () => {
+  const document = createBlankDocument();
+  document.content = [{ type: "paragraph", id: "p1", children: [{ type: "text", text: "本文" }] }];
+  const origin = new SharedDocument();
+  origin.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+  // Two devices add the first shape of the blank page at once; one shape is no longer shown.
+  const devices = [new SharedDocument(origin.snapshot()), new SharedDocument(origin.snapshot())];
+  devices.forEach((device, index) => {
+    const before = device.project();
+    const after = structuredClone(before) as ObjectValue & { pageLayout: ObjectValue };
+    after.pageLayout.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [{
+      id: `shape_${index}`, type: "geo", x: 10 + index * 200, y: 20, rotation: 0,
+      props: { w: 100, h: 60, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" },
+    }] } };
+    device.change(before, after);
+  });
+  devices.forEach((device) => origin.applyUpdate(device.snapshot()));
+  const server = new SharedDocument(origin.snapshot());
+  const shapeIds = (value: { pageLayout?: { overlay?: { overlaySnapshot?: { shapes: { id: string }[] } } } }) =>
+    (value.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).map((shape) => shape.id).sort();
+  const update = vi.fn(async (_fileId: string, payload: string) => { void payload; });
+  const session = new RendererDocumentSession(
+    { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(origin.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
+    { update, presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+  );
+  sessions.push(session);
+  try {
+    expect(shapeIds(session.project())).toHaveLength(1);
+    const before = session.project();
+    const edited = session.change(before, { ...before, content: [{ type: "paragraph", id: "p1", children: [{ type: "text", text: "本文を直す" }] }] });
+    expect(shapeIds(edited)).toEqual(["shape_0", "shape_1"]);
+    await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    for (const [, payload] of update.mock.calls) server.applyUpdate(Uint8Array.from(Buffer.from(payload, "base64")));
+    expect(shapeIds(server.project() as never)).toEqual(["shape_0", "shape_1"]);
+    const undone = session.restore("undo")!;
+    expect(JSON.stringify(undone.content)).toContain("本文\"");
+    expect(shapeIds(undone)).toEqual(["shape_0", "shape_1"]);
+  } finally {
+    origin.destroy();
+    server.destroy();
+    devices.forEach((device) => device.destroy());
+  }
+});

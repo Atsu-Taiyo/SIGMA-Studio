@@ -18,7 +18,7 @@ import { SharedDocumentJournal } from "./journal";
 import { CollaborationSessions } from "./sessions";
 
 /**
- * A shared approval lets go of the editor only on sure signals (MISS.md R34): the approval's own update
+ * A shared approval lets go of the editor only on sure signals (MISS.md R35): the approval's own update
  * applied in the renderer session, or the answer to the approval request. Checking instead whether the
  * document already held a foreseen result let go too early: a proposal that only reorders paragraphs
  * changes no paragraph, so there was nothing to compare, and a peer's edit elsewhere counted as the
