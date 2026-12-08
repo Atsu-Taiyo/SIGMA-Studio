@@ -1,7 +1,7 @@
+import type { AnswerDefinition, SigmaDocument } from "@/features/document";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { createMathMacroSet, type MathMacroSet } from "@/lib/math-macros";
 import { validateMathTex } from "@/lib/math-tex";
-import type { AnswerDefinition, SigmaDocument } from "@/types/sigma-doc";
 
 /**
  * 文書の中の式 (画面が MathLive / KaTeX で描く TeX) を集めて、描けない式を見つける。
