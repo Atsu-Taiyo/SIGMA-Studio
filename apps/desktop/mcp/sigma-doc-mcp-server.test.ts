@@ -2417,40 +2417,58 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
     expect(result.proposalCreated).toBe(true);
   });
 
-  it("replace_block makes the proposal when a commented formula's paragraph becomes a heading, and the comment names the heading", async () => {
+  // A comment on a block, or on a formula in it, while replace_block rewrites the box around it (MISS R29).
+  // The app makes no proposal of a document whose comment points at nothing, so each of these is a
+  // proposal only if the block keeps its id and the formula's comment names the block that holds it.
+  it.each([
+    {
+      name: "a commented paragraph becomes a heading: the heading keeps the id, and the comment stays on it",
+      anchor: { type: "block", blockId: "p_formula" },
+      written: [{ type: "heading", level: 3, id: "p_formula", formula: true }],
+      expected: { blocks: [{ type: "heading", id: "p_formula" }], blockId: "p_formula" },
+    },
+    {
+      name: "a commented formula's paragraph becomes a heading: both keep their ids, and the comment names the heading",
+      anchor: { type: "inlineMath", blockId: "p_formula", mathInlineId: "m_review", tex: "x^2" },
+      written: [{ type: "heading", level: 3, id: "p_formula", formula: true }],
+      expected: { blocks: [{ type: "heading", id: "p_formula" }], blockId: "p_formula" },
+    },
+    {
+      name: "a commented formula moves to the next paragraph: the comment names that paragraph",
+      anchor: { type: "inlineMath", blockId: "p_formula", mathInlineId: "m_review", tex: "x^2" },
+      written: [{ type: "paragraph", id: "p_formula", formula: false }, { type: "paragraph", id: "p_rest", formula: true }],
+      expected: { blocks: [{ type: "paragraph", id: "p_formula" }, { type: "paragraph", id: "p_rest" }], blockId: "p_rest" },
+    },
+  ])("replace_block makes the proposal when $name", async ({ anchor, written, expected }) => {
     const fileId = await getFileId();
     const store = new LocalSigmaDocStore(userDataDir);
     const document = await store.loadDocument(fileId);
     if (!document) throw new Error("document missing");
     const at = "2026-12-01T00:00:00.000Z";
     const formula = { type: "mathInline", id: "m_review", tex: "x^2", display: "inline" };
-    const review = (block: Record<string, unknown>) => ({
+    const review = (blocks: Array<{ formula: boolean } & Record<string, unknown>>) => ({
       type: "boxBlock", id: "box_review", styleId: "fancybox", title: [{ type: "text", text: "復習" }],
-      blocks: [{ ...block, id: "p_formula", children: [{ type: "text", text: "公式 " }, formula] }],
+      blocks: blocks.map(({ formula: holdsFormula, ...block }) => ({ ...block, children: [{ type: "text", text: "公式 " }, ...(holdsFormula ? [formula] : [])] })),
     });
-    const anchor = { type: "inlineMath", blockId: "p_formula", mathInlineId: "m_review", tex: "x^2" };
     const saved = await saveAtCurrentRevision(store, fileId, parseSigmaDocument({
       ...document,
-      content: [...document.content, review({ type: "paragraph" })],
+      content: [...document.content, review([{ type: "paragraph", id: "p_formula", formula: true }, { type: "paragraph", id: "p_rest", formula: false }].slice(0, written.length))],
       comments: [{ id: "comment_review", anchor, createdAt: at, messages: [{ id: "comment_review_message", body: [{ type: "text", text: "確認" }], createdAt: at }] }],
     }));
 
     const result = extractPayload(await client.callTool(bodyToolCall("replace_block", {
       fileId,
       blockId: "box_review",
-      block: review({ type: "heading", level: 3 }),
+      block: review(written),
       expectedRevision: saved.revision,
     })));
 
-    // The heading is another type, so it takes a new id (MISS R29); the formula keeps its own. The
-    // comment names the formula and the block that holds it, read from the result of the proposal.
     expect(result.ok).toBe(true);
     expect(result.proposalCreated).toBe(true);
     const next = await readCurrentProposalNextDocument(fileId);
-    const heading = (findBlock(next, "box_review") as { blocks: Array<{ id: string; type: string; children: unknown[] }> }).blocks[0]!;
-    expect(heading).toMatchObject({ type: "heading", children: [{ type: "text" }, { id: "m_review" }] });
-    expect(heading.id).not.toBe("p_formula");
-    expect(next.comments?.map((thread) => thread.anchor)).toEqual([{ ...anchor, blockId: heading.id }]);
+    expect((findBlock(next, "box_review") as { blocks: unknown[] }).blocks).toMatchObject(expected.blocks);
+    expect(next.comments?.map((thread) => thread.anchor)).toEqual([{ ...anchor, blockId: expected.blockId }]);
+    if (anchor.type === "inlineMath") expect((findBlock(next, expected.blockId) as { children: unknown[] }).children).toContainEqual(formula);
   });
 
   it("update_rich_content preserves the paragraph identity while replacing typed runs", async () => {

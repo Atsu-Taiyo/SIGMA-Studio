@@ -24,7 +24,7 @@ const NEW = "(new)";
 const GONE = "(gone)";
 
 interface IdCase {
-  /** `R1`–`R8`: the review of #591 that found it; `T52`, `T20`, `T24`, `T14`: the table it came from. */
+  /** `R1`–`R8`: the review of #591 that found it, or whose fix did; `T52`, `T20`, `T24`, `T14`: the table it came from. */
   key: string;
   name: string;
   document: SigmaDocument;
@@ -37,8 +37,6 @@ interface IdCase {
   ids: [place: string, id: string][];
   /** The ids that must leave the document. Every other id it held must stay. */
   gone?: string[];
-  /** Ids the row says nothing about: whether they stay is another row's subject, named in `why`. */
-  either?: string[];
   /** A reference in the result, and the place whose id it must name. */
   refs?: [reference: string, place: string][];
   /** Where what a comment or a figure points at lands, or `GONE`. What an anchor points at never changes. */
@@ -210,7 +208,7 @@ function expectCase(row: IdCase) {
   }
   const gone = new Set(row.gone ?? []);
   for (const id of idsBefore) {
-    if (!row.either?.includes(id)) expect(idsAfter.has(id), gone.has(id) ? `${id} leaves` : `${id} stays`).toBe(!gone.has(id));
+    expect(idsAfter.has(id), gone.has(id) ? `${id} leaves` : `${id} stays`).toBe(!gone.has(id));
   }
   for (const [reference, place] of row.refs ?? []) {
     expect(valueAt(after, reference, created), reference).toBe(idOf(valueAt(after, place, created)));
@@ -253,6 +251,13 @@ function expectCase(row: IdCase) {
 }
 
 const replaceBlock = (block: Record<string, unknown>): IdCase["calls"][number] => ({ tool: "draft_replace_block", args: { targetId: String(block.id), block } });
+
+/**
+ * Why a block written with its id under another type keeps the id (the rule after review 8): it is still
+ * the block the comments and figures on it point at. Reviews 4 to 8 gave it a new id, which left them
+ * pointing at nothing, and the app makes no proposal of such a document; main keeps the id.
+ */
+const RETYPED = "After review 8: a block the AI wrote with its id under another type keeps the id, as long as no item of the original's type was written with it.";
 
 // The reviews of #591, in order.
 
@@ -359,14 +364,14 @@ const reviewRows: IdCase[] = [
   }),
   {
     key: "R4-4",
-    name: "replace_block: the paragraph that starts the right column turned into a heading — the heading starts the column under a new id, the comment is left pointing at nothing",
+    name: "replace_block: the paragraph that starts the right column turned into a heading — the heading keeps the paragraph's id, starts the column, and the comment stays on it",
     document: documentOf([columns("cols", [line("cols_left", "左の文"), line("cols_right", "右の文"), line("cols_tail", "右の続き")], ["cols_left", "cols_right"])], [onBlock("cols_right")]),
     selectedId: "cols",
     calls: [replaceBlock(columns("cols", [line("cols_left", "左の文"), heading("cols_right", "右の文"), line("cols_tail", "右の続き")], ["cols_left", "cols_right"]))],
-    ids: [["cols/children/0", "cols_left"], ["cols/children/1", NEW], ["cols/children/2", "cols_tail"]],
-    gone: ["cols_right"],
+    ids: [["cols/children/0", "cols_left"], ["cols/children/1", "cols_right"], ["cols/children/2", "cols_tail"]],
     refs: [["cols/layout/columnStartIds/1", "cols/children/1"]],
-    anchors: [["on_cols_right", GONE]],
+    anchors: [["on_cols_right", "cols/children/1"]],
+    why: `${RETYPED} Review 4 found the column start left naming an id that was gone; the heading now holds that id, so the start needs no change.`,
   },
 ];
 
@@ -627,7 +632,6 @@ const reviewFormula = () => math("m_review", "x^2");
 const formulaLine = (id: string) => paragraph(id, [text("公式 "), reviewFormula()]);
 const formulaHeading = (id: string) => ({ type: "heading", id, level: 3, children: [text("公式 "), reviewFormula()] });
 const onReviewFormula = (blockId: string) => onFormula(blockId, "m_review", "x^2");
-const RETYPED = "The block written with the id under another type takes a new id here and keeps the id on main: R4-4 says which. This row is about the comment on the formula it holds.";
 /** A problem whose solution holds the review box, another box and a closing paragraph. */
 const reviewProblem = (review: unknown[], other: unknown[], rest: unknown[]) => problem("q_review", {
   prompt: [line("q_review_p", "次を復習せよ。")],
@@ -645,15 +649,14 @@ const reviewEightRows: IdCase[] = [
     { key: "R8-2", from: "heading", to: "paragraph", original: formulaHeading("p_formula"), written: formulaLine("p_formula") },
   ].map(({ key, from, to, original, written }): IdCase => ({
     key,
-    name: `replace_block: a box's ${from} turned into a ${to}, its commented formula written as it was — the formula keeps its id, and the comment names the ${to} as what holds it`,
+    name: `replace_block: a box's ${from} turned into a ${to}, its commented formula written as it was — both keep their ids, and the comment names the ${to} as what holds the formula`,
     document: documentOf([box("box_review", "復習", [original])], [onReviewFormula("p_formula")]),
     selectedId: "box_review",
     calls: [replaceBlock(box("box_review", "復習", [written]))],
-    ids: [["box_review/blocks/0/$0", "m_review"]],
-    either: ["p_formula"],
+    ids: [["box_review/blocks/0", "p_formula"], ["box_review/blocks/0/$0", "m_review"]],
     anchors: [["on_m_review", "box_review/blocks/0/$0"]],
     holders: [["on_m_review", "box_review/blocks/0"]],
-    why: RETYPED,
+    why: `${RETYPED} Review 8 expected the ${to} under a new id, with the comment renamed to it; the comment names the block that holds the formula either way.`,
   })),
   ...[
     { key: "R8-3", where: "out of the box", as: "as it is", review: [line("p_rest", "残りの文")], other: [line("p_other", "別の文")], rest: [formulaLine("p_formula"), line("s_tail", "解答の続き")], place: "q_review/solution/2" },
@@ -664,12 +667,11 @@ const reviewEightRows: IdCase[] = [
     const retyped = as === "as a heading";
     return {
       key,
-      name: `replace_block: the paragraph that holds a commented formula moved ${where}, ${as} — the formula keeps its id, and the comment names ${retyped ? "the heading" : "the paragraph, which keeps its id,"} as what holds it`,
+      name: `replace_block: the paragraph that holds a commented formula moved ${where}, ${as} — both keep their ids, and the comment names the ${retyped ? "heading" : "paragraph"} as what holds the formula`,
       document: reviewProblemDocument(),
       selectedId: "q_review",
       calls: [replaceBlock(reviewProblem(review, other, rest))],
-      ids: [...(retyped ? [] : [[place, "p_formula"] as [string, string]]), [`${place}/$0`, "m_review"], ["q_review/solution/0", "box_review"], ["q_review/solution/1", "box_other"]],
-      either: retyped ? ["p_formula"] : undefined,
+      ids: [[place, "p_formula"], [`${place}/$0`, "m_review"], ["q_review/solution/0", "box_review"], ["q_review/solution/1", "box_other"]],
       anchors: [["on_m_review", `${place}/$0`]],
       holders: [["on_m_review", place]],
       why: retyped ? RETYPED : undefined,
@@ -716,7 +718,7 @@ const reviewEightRows: IdCase[] = [
   },
   {
     key: "R8-10",
-    name: "update_problem_content: the solution's paragraph turned into a heading, its commented formula written as it was — the formula keeps its id, and the comment names the heading as what holds it",
+    name: "update_problem_content: the solution's paragraph turned into a heading, its commented formula written as it was — both keep their ids, and the comment names the heading as what holds the formula",
     document: documentOf([problem("q_note", { solution: [formulaLine("p_formula"), line("s_tail", "解答の続き")] })], [onReviewFormula("p_formula")]),
     selectedId: "q_note",
     calls: [{
@@ -729,11 +731,97 @@ const reviewEightRows: IdCase[] = [
         ],
       },
     }],
-    ids: [["q_note/solution/0/$0", "m_review"], ["q_note/solution/1", "s_tail"]],
-    either: ["p_formula"],
+    ids: [["q_note/solution/0", "p_formula"], ["q_note/solution/0/$0", "m_review"], ["q_note/solution/1", "s_tail"]],
     anchors: [["on_m_review", "q_note/solution/0/$0"]],
     holders: [["on_m_review", "q_note/solution/0"]],
     why: RETYPED,
+  },
+];
+
+// Found while fixing review 8: a comment and a figure on a block itself, and the write turns the block
+// into another type. Where a block that is gone went cannot be read from the result, so the block keeps
+// its id (`RETYPED`): between any two types an anchor names as a block, never to or from a formula.
+
+const note = (blocks: unknown[]) => box("box_note", "まとめ", [line("note_lead", "前の文"), ...blocks, line("note_tail", "後の文")]);
+const noteDocument = (original: unknown) => documentOf([note([original])], [onBlock("p_block")], [figureOn("fig_block", "p_block")]);
+const noteLine = () => line("p_block", "大事な文");
+
+const retypedRows: IdCase[] = [
+  ...[
+    { key: "R8-11", from: "paragraph", to: "a heading", original: noteLine(), written: heading("p_block", "大事な文"), place: "box_note/blocks/1" },
+    { key: "R8-12", from: "heading", to: "a paragraph", original: heading("p_block", "大事な文"), written: noteLine(), place: "box_note/blocks/1" },
+    { key: "R8-13", from: "paragraph", to: "an item of a new list", original: noteLine(), written: list("l_new", [listItem("p_block", "大事な文")]), place: "box_note/blocks/1/items/0" },
+    { key: "R8-14", from: "paragraph", to: "a list", original: noteLine(), written: list("p_block", [listItem("li_new", "大事な文")]), place: "box_note/blocks/1" },
+    { key: "R8-15", from: "paragraph", to: "a box", original: noteLine(), written: box("p_block", "大事", [line("p_inner", "大事な文")]), place: "box_note/blocks/1" },
+    { key: "R8-16", from: "paragraph", to: "a quote", original: noteLine(), written: { type: "quote", id: "p_block", blocks: [line("p_inner", "大事な文")] }, place: "box_note/blocks/1" },
+    { key: "R8-17", from: "paragraph", to: "a code block", original: noteLine(), written: { type: "codeBlock", id: "p_block", children: [text("大事な文")] }, place: "box_note/blocks/1" },
+    { key: "R8-18", from: "paragraph", to: "a divider", original: noteLine(), written: { type: "divider", id: "p_block" }, place: "box_note/blocks/1" },
+    { key: "R8-19", from: "list item", to: "a paragraph", original: list("l_old", [listItem("p_block", "大事な文")]), written: noteLine(), place: "box_note/blocks/1", gone: ["l_old"] },
+  ].map(({ key, from, to, original, written, place, gone }): IdCase => ({
+    key,
+    name: `replace_block: a box's ${from} with a comment and a figure on it turned into ${to} — it keeps its id, and both stay on it`,
+    document: noteDocument(original),
+    selectedId: "box_note",
+    calls: [replaceBlock(note([written]))],
+    ids: [["box_note/blocks/0", "note_lead"], [place, "p_block"], ["box_note/blocks/2", "note_tail"]],
+    gone,
+    anchors: [["on_p_block", place], ["fig_block", place]],
+    why: RETYPED,
+  })),
+  {
+    key: "R8-20",
+    name: "update_problem_content: the solution's paragraph with a comment and a figure on it turned into a heading — it keeps its id, and both stay on it",
+    document: documentOf([problem("q_note", { solution: [noteLine(), line("s_tail", "解答の続き")] })], [onBlock("p_block")], [figureOn("fig_block", "p_block")]),
+    selectedId: "q_note",
+    calls: [{
+      tool: "draft_update_problem_content",
+      args: { targetId: "q_note", solution: [{ type: "heading", id: "p_block", level: 3, text: "大事な文" }, { type: "paragraph", id: "s_tail", text: "解答の続き" }] },
+    }],
+    ids: [["q_note/solution/0", "p_block"], ["q_note/solution/1", "s_tail"]],
+    anchors: [["on_p_block", "q_note/solution/0"], ["fig_block", "q_note/solution/0"]],
+    why: RETYPED,
+  },
+  {
+    key: "R8-21",
+    name: "replace_block: two headings written with the paragraph's id, no paragraph with it — the first keeps the id, the comment and the figure, the second takes a new id",
+    document: noteDocument(noteLine()),
+    selectedId: "box_note",
+    calls: [replaceBlock(note([heading("p_block", "大事な文"), heading("p_block", "大事な文")]))],
+    ids: [["box_note/blocks/1", "p_block"], ["box_note/blocks/2", NEW], ["box_note/blocks/3", "note_tail"]],
+    anchors: [["on_p_block", "box_note/blocks/1"], ["fig_block", "box_note/blocks/1"]],
+    why: `${RETYPED} Among several of another type, one takes the id, as among copies of the same type.`,
+  },
+  {
+    key: "R8-22",
+    name: "replace_block: a heading written with the paragraph's id ahead of the paragraph, itself edited and written with it — the paragraph keeps its id, the comment and the figure, the heading takes a new id",
+    document: noteDocument(noteLine()),
+    selectedId: "box_note",
+    calls: [replaceBlock(note([heading("p_block", "大事な文"), line("p_block", "大事な文を直した")]))],
+    ids: [["box_note/blocks/1", NEW], ["box_note/blocks/2", "p_block"], ["box_note/blocks/3", "note_tail"]],
+    anchors: [["on_p_block", "box_note/blocks/2"], ["fig_block", "box_note/blocks/2"]],
+  },
+  {
+    key: "R8-23",
+    name: "replace_block: a paragraph written with the id of a commented formula, the formula not written — the paragraph takes a new id, and the formula's id goes with the formula",
+    document: documentOf([note([paragraph("p_block", [text("大事な文 "), math("m_block", "y")])])], [onFormula("p_block", "m_block", "y")]),
+    selectedId: "box_note",
+    calls: [replaceBlock(note([line("m_block", "大事な文")]))],
+    ids: [["box_note/blocks/1", NEW]],
+    gone: ["p_block", "m_block"],
+    anchors: [["on_m_block", GONE]],
+  },
+  {
+    key: "R8-24",
+    name: "update_problem_content: the solution's commented paragraph written as a heading with the same text and no id — the heading takes a new id, since what is written without an id is matched by type and content",
+    document: documentOf([problem("q_note", { solution: [noteLine(), line("s_tail", "解答の続き")] })], [onBlock("p_block")]),
+    selectedId: "q_note",
+    calls: [{
+      tool: "draft_update_problem_content",
+      args: { targetId: "q_note", solution: [{ type: "heading", level: 3, text: "大事な文" }, { type: "paragraph", id: "s_tail", text: "解答の続き" }] },
+    }],
+    ids: [["q_note/solution/0", NEW], ["q_note/solution/1", "s_tail"]],
+    gone: ["p_block"],
+    anchors: [["on_p_block", GONE]],
   },
 ];
 
@@ -1000,7 +1088,7 @@ const table14Rows: IdCase[] = [
   ...(["kept", "edited", "turned into a heading"] as const).flatMap((change) => [true, false].map((named): IdCase => {
     const id = named ? "cols_right" : "cols_new_start";
     const start = change === "turned into a heading" ? heading(id, "右の文") : line(id, change === "edited" ? "右の文を直した" : "右の文");
-    const keeps = change !== "turned into a heading" && named;
+    const keeps = named;
     return {
       key: `T14-${String((areaIndex += 1)).padStart(2, "0")}`,
       name: `replace_block: the column start ${change}, written with ${named ? "its own id" : "a new id"} and named so in the column starts — the start follows what was written`,
@@ -1013,12 +1101,12 @@ const table14Rows: IdCase[] = [
       anchors: [["on_cols_right", keeps ? "cols/children/1" : GONE]],
       why: change === "kept" && !named
         ? "Review 7: the start written with a new id is a new item, so the original start's id and comment are gone, and the column starts name the new id (review 4 had let it take the original's id by content)."
-        : undefined,
+        : change === "turned into a heading" && named ? RETYPED : undefined,
     };
   })),
 ];
 
-const ID_CASES: IdCase[] = [...reviewRows, ...lastReviewRows, ...reviewSixRows, ...reviewSevenRows, ...reviewEightRows, ...table52Rows, ...table20Rows, ...table24Rows, ...table14Rows];
+const ID_CASES: IdCase[] = [...reviewRows, ...lastReviewRows, ...reviewSixRows, ...reviewSevenRows, ...reviewEightRows, ...retypedRows, ...table52Rows, ...table20Rows, ...table24Rows, ...table14Rows];
 
 describe("where the ids of what the AI writes go", () => {
   it("lists each row once", () => {

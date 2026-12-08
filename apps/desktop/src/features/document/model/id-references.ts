@@ -12,7 +12,7 @@ import type { SigmaDocument } from "./document";
  * - `inside`: an item inside a block or a figure (a formula), and the field that names what holds it.
  *   The item is what the reference points at. Where it sits is read from the document every time an AI
  *   edit is applied (`settleAnchorHolders`) and never carried over: a formula that keeps its id while
- *   its paragraph becomes a heading, or that moves to another box, takes its comment along.
+ *   it moves to another paragraph or box takes its comment along.
  * - `covers`: ids kept only as a record of what an anchor covered, like its quote (a text range points
  *   at offsets in its blocks; the formulas in it are not where it is).
  * - `own` (outside anchors): an item of the very value that holds the reference: the children that

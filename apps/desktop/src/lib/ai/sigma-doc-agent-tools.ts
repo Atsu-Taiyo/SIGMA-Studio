@@ -3592,12 +3592,16 @@ function assertNewBlockIds(session: SigmaDocAgentSession, ids: string[], targetI
  *    a replaced range and the problem areas the call does not name.
  * 2. In a rewrite, the ids of `replaced` (only what the write takes out) go back to items of the
  *    written value, one item for one id. An item the AI wrote with an id, whatever id, is a candidate of
- *    that id only: a new id says the item is new. An item it wrote without one (a formula given as
- *    text, a block of a tool that takes none) is a candidate of each original of its type with the same
- *    content (`contentOf`: the whole value, marks and attributes included, without ids). Candidates may
- *    be in any area or container of the value, so a paragraph moved from a hint to the solution keeps
- *    its id. An id and an item that are each other's only candidate go together; otherwise one
- *    comparison (`compareIdPairs`) decides which pair goes first, each step yes or no:
+ *    that id only: a new id says the item is new. It is one under another type too, as a block for a
+ *    block (a paragraph written as a heading, a list item or a box is still what the comments and
+ *    figures on it point at), as long as no item of the original's type was written with the id; a
+ *    formula is never one for a block, nor a block for a formula (`isFormula`). An item it wrote without
+ *    an id (a formula given as text, a block of a tool that takes none) is a candidate of each original
+ *    of its type with the same content (`contentOf`: the whole value, marks and attributes included,
+ *    without ids). Candidates may be in any area or container of the value, so a paragraph moved from a
+ *    hint to the solution keeps its id. An id and an item that are each other's only candidate go
+ *    together; otherwise one comparison (`compareIdPairs`) decides which pair goes first, each step yes
+ *    or no:
  *    a. in the same container (the one that took the original container's id) and the same area of it
  *       (a problem's prompt, a box's blocks, …);
  *    b. with the same content;
@@ -3608,16 +3612,16 @@ function assertNewBlockIds(session: SigmaDocAgentSession, ids: string[], targetI
  *    e. first in reading order.
  *    Outer originals are decided before what they hold, since whether an item is in its original's
  *    container is known only once the containers have their ids.
- * 3. Everything else gets a new id. An id the AI wrote for it is never used, so a copy, or an item
- *    of another type, never takes the id of what it copied, and an item the write keeps never loses
- *    its own (step 1). No write is refused for the ids it names.
+ * 3. Everything else gets a new id. An id the AI wrote for it is never used, so a copy never takes the
+ *    id of what it copied, nor a formula a block's, and an item the write keeps never loses its own
+ *    (step 1). No write is refused for the ids it names.
  *
  * What points at an id (the tables of `id-references.ts`) is read two ways. In the written value itself
  * (a layout section's `columnStartIds`) it points at what the AI wrote under that id, first among the
  * items directly in the value that holds the reference: that item's final id, the id itself when it
- * kept it, or a new one when it took one (a paragraph the write turned into a heading, the children of
- * a copied section). Only when none of them was written with the id does it follow the whole value: the
- * id itself when an item kept it, else the first item written with it.
+ * kept it, or a new one when it took one (the children of a copied section). Only when none of them was
+ * written with the id does it follow the whole value: the id itself when an item kept it, else the first
+ * item written with it.
  *
  * In the rest of the document (comments, figures' anchors) it points at an original: the item that
  * kept the id carries the same id, so the id needs no change, and an original nobody kept leaves it
@@ -3625,8 +3629,8 @@ function assertNewBlockIds(session: SigmaDocAgentSession, ids: string[], targetI
  * inside a block (a comment on a formula) also names the block that holds it, and that name is read
  * from the resulting document each time a draft is applied (`settleAnchorHolders`, the last step of
  * `createAiEditSessionDocumentDraft`, which the session, a preview and an approval all go through): a
- * formula that keeps its id while its paragraph becomes a heading, or that moves to another box, takes
- * its comment along.
+ * formula that keeps its id while it moves to another paragraph or box, or while the block around it is
+ * written under a new id, takes its comment along.
  *
  * Callers pass only the parts a write changes; the parts it keeps never pass through here.
  */
@@ -3816,6 +3820,12 @@ interface IdPair {
   order: number;
 }
 
+/**
+ * A formula is named as an item inside a block (an anchor's `mathInlineId`); every other item with an id
+ * in the text, a list item included, as a block (`blockId`). An id never passes between the two.
+ */
+const isFormula = (item: IdentifiedValue) => item.type === "mathInline";
+
 /** The one comparison that decides which pair takes an id first (`IdAssignment` step 2, a–e). */
 function compareIdPairs(a: IdPair, b: IdPair): number {
   return Number(b.sameParent) - Number(a.sameParent)
@@ -3860,11 +3870,14 @@ function nameWrittenItems<T>(written: T, replaced: unknown, mint: (prefix: strin
   // one, of each original with the same content.
   const candidates = new Map<PlacedItem, PlacedItem[]>();
   for (const original of originals.values()) {
-    for (const placed of after.items) {
-      if (placed.item.type !== original.item.type) continue;
-      if (wroteId(placed.item.id) ? placed.item.id !== original.item.id : placed.content !== original.content) continue;
-      candidates.set(original, [...(candidates.get(original) ?? []), placed]);
-    }
+    const named = after.items.filter(({ item }) => item.id === original.item.id && wroteId(item.id));
+    const namedAlike = named.filter(({ item }) => item.type === original.item.type);
+    // A block the write turned into another type is still the block the id named, as long as no item of
+    // the original's type was written with the id.
+    const byId = namedAlike.length > 0 ? namedAlike : named.filter(({ item }) => isFormula(item) === isFormula(original.item));
+    const items = after.items.filter((placed) => byId.includes(placed)
+      || (!wroteId(placed.item.id) && placed.item.type === original.item.type && placed.content === original.content));
+    if (items.length > 0) candidates.set(original, items);
   }
   // The originals outer ones first, since whether an item is in its original's container is known only
   // once the containers have their ids.

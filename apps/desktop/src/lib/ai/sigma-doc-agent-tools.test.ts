@@ -551,6 +551,8 @@ describe("SigmaDoc draft mutation tools", () => {
       block: { type: "heading", id: "p_1", level: 2, children: [{ type: "text", text: "見出し化" }] },
     });
     expect(typeChangeResult.ok).toBe(false);
+    // The heading keeps the id it was written with (MISS R29), so the reason given is the type.
+    expect(typeChangeResult.message).toContain("ブロック種別");
 
     const missingTargetResult = executeSigmaDocAgentDraftTool(session, "draft_replace_block", {
       targetId: "p_missing",
