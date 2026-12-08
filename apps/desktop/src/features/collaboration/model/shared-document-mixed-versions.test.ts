@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type * as Y from "yjs";
 import { SharedDocument as SharedDocument0547 } from "../../../../tests/fixtures/collaboration-v0.547.0/shared-document";
+import { MAX_DOCUMENT_BYTES } from "./protocol";
 import { SharedDocument } from "./shared-document";
 import type { ObjectValue } from "./value";
 
@@ -168,5 +169,96 @@ describe("a material shared between 0.547.0 and this version (MISS.md R34)", () 
     relay.sync(older, newer);
     for (const replica of [older, newer, ...relay.servers]) expect(shapeIds(replica)).toEqual(["from_new", "from_old"]);
     expect(texts(newer)).toEqual(["古い版のその後", "新しい版の段落"]);
+  });
+});
+
+describe("the record of the clients that repair (MISS.md R34)", () => {
+  const recorded = (replica: Replica) => replica.doc.getMap("repairingClients").toJSON();
+  function materialWithShape(filler = ""): ObjectValue {
+    return {
+      ...initialDocument(),
+      metadata: { title: "混在", filler },
+      pageLayout: { overlay: { overlaySnapshot: { shapes: [{ id: "shape", type: "geo", x: 0, y: 0, rotation: 0, props: { color: "black", w: 50, h: 50 } }], assets: {} } } },
+    };
+  }
+  function seed(material: ObjectValue): SharedDocument {
+    const doc = new SharedDocument();
+    doc.doc.clientID = 1;
+    doc.initialize(material, { sharedDocumentId: "shared-mixed", epoch: 1 });
+    return new SharedDocument(doc.snapshot());
+  }
+  /**
+   * Opens the material anew, as a device does each time (Yjs gives it a new client id), renames it,
+   * types in a paragraph and moves its shape onto a line of text or off it to the page (its anchor
+   * gets a new map each time). Returns what that opening sends.
+   */
+  function reopenAndEdit(version: new (state: Uint8Array) => Replica, state: Uint8Array, opening: number): Uint8Array {
+    const replica = new version(state);
+    replica.doc.clientID = 1000 + opening;
+    const vector = replica.vector();
+    let current = replica.project();
+    const edits: ((value: ObjectValue) => void)[] = [
+      (value) => { (value.metadata as ObjectValue).title = `題名 ${opening}`; },
+      (value) => setText(value, "p_new", `新しい版の段落 ${opening}`),
+      (value) => {
+        const shape = shapes(value)[0];
+        shape.x = opening + 1;
+        shape.anchor = opening % 2 === 0 ? { type: "line", line: { blockId: "p_new", offset: opening } } : { type: "page" };
+      },
+    ];
+    for (const change of edits) {
+      const next = structuredClone(current);
+      change(next);
+      replica.change(current, next);
+      current = next;
+    }
+    return replica.difference(vector);
+  }
+  /** `openings` openings in turn, each sent through the server's check; the server's copy after them. */
+  function openings(version: new (state: Uint8Array) => Replica, server: SharedDocument, count: number): SharedDocument {
+    for (let opening = 0; opening < count; opening++) {
+      const update = reopenAndEdit(version, server.snapshot(), opening);
+      server.prepareUpdate(update, () => {}).destroy();
+      server.applyUpdate(update);
+    }
+    return server;
+  }
+
+  it("does not grow when the material is opened again and renamed, typed in and its shape moved and anchored", () => {
+    const server = openings(SharedDocument, seed(materialWithShape()), 128);
+    expect(recorded(server)).toEqual({});
+    expect((server.project().metadata as ObjectValue).title).toBe("題名 127");
+    // The same openings cost what they did before the record (0.547.0 is that code).
+    expect(server.snapshot().byteLength).toBe(openings(SharedDocument0547, seed(materialWithShape()), 128).snapshot().byteLength);
+  });
+
+  it("lets the same edits through near the size limit as the code before the record", () => {
+    const count = 8;
+    const slack = 64;
+    // The size the same openings reach with the code before the record, measured on a smaller material.
+    const measured = 3_000_000;
+    const before = openings(SharedDocument0547, seed(materialWithShape("x".repeat(measured))), count);
+    const filler = measured + MAX_DOCUMENT_BYTES - slack - before.snapshot().byteLength;
+    const projected = new TextEncoder().encode(JSON.stringify(before.project())).byteLength;
+    expect(projected + filler - measured).toBeLessThan(MAX_DOCUMENT_BYTES);
+    // Every opening, the last one at `slack` bytes under the limit, passes the server's check.
+    const server = openings(SharedDocument, seed(materialWithShape("x".repeat(filler))), count);
+    expect(server.snapshot().byteLength).toBe(MAX_DOCUMENT_BYTES - slack);
+    expect(recorded(server)).toEqual({});
+  }, 120_000);
+
+  it("is recorded once by the client that makes the figure layer, and kept by the old version's writes, undo and redo", () => {
+    const { older, newer, relay, history } = firstShapesAtOnce("new");
+    const record = { [String(newer.doc.clientID)]: 1 };
+    expect(recorded(newer)).toEqual(record);
+    edit(older, (value) => { (value.metadata as ObjectValue).title = "古い版の題名"; });
+    addShape(older, "more_from_old", 300);
+    history.get(older)!.undo();
+    history.get(older)!.redo();
+    edit(newer, (value) => setText(value, "p_new", "新しい版の次の編集"));
+    addShape(newer, "more_from_new", 400);
+    relay.sync(older, newer);
+    expect(shapeIds(older)).toEqual(["from_new", "from_old", "more_from_new", "more_from_old"]);
+    for (const replica of [older, newer, ...relay.servers]) expect(recorded(replica)).toEqual(record);
   });
 });

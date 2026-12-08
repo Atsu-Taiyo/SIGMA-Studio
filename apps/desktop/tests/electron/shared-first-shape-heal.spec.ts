@@ -147,6 +147,14 @@ function serverShapes(relay: Relay): OverlayShape[] {
   return (relay.remote.project() as unknown as SigmaDocument).pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
 }
 
+/**
+ * The clients the server has in the record of those that repair (MISS.md R34). Only a write that
+ * makes a figure layer adds one, not opening the material or typing in it.
+ */
+function serverRecord(relay: Relay): string[] {
+  return Object.keys(relay.remote.doc.getMap("repairingClients").toJSON()).sort();
+}
+
 function serverBody(relay: Relay): string {
   return JSON.stringify(relay.remote.project().content);
 }
@@ -317,6 +325,8 @@ test("a shape lost when two devices drew the first shapes at once comes back wit
     await expect.poll(() => serverShapes(relay).map((shape) => shape.type), { timeout: 30_000 }).toEqual(["geo", "geo"]);
     const ids = serverShapes(relay).map((shape) => shape.id).sort();
     for (const page of [a, b]) await expect.poll(() => shownShapes(page), { timeout: 30_000 }).toEqual(ids);
+    // Each device made a figure layer: one record each.
+    expect(serverRecord(relay)).toHaveLength(2);
   });
 });
 
@@ -406,6 +416,8 @@ for (const side of ["stayed", "was not kept"] as const) {
         await expect.poll(() => serverBody(relay), { timeout: 30_000 }).toContain("丁");
         expect(serverShapeIds(relay)).toEqual(both);
         for (const page of pages) await expect.poll(() => shownShapes(page), { timeout: 30_000 }).toEqual(both);
+        // Undo and redo add no record: still one for each device that made a figure layer.
+        expect(serverRecord(relay)).toHaveLength(2);
       });
     });
   }
@@ -436,6 +448,12 @@ test("two devices that bring back a lost shape at the same time show it once", a
     const reopened = await launch(devices[1], relay.endpoint);
     await expect(reopened.locator('.text-flow-editor [data-sigma-doc-id="p_body"]').first()).toHaveText(/本文(AB|BA)/, { timeout: 30_000 });
     await expect.poll(() => shownShapes(reopened), { timeout: 30_000 }).toEqual(["from_a", "from_b"]);
+    // Opening, repairing and typing add no record: only the two writers that made a figure layer.
+    before = relay.accepted(ACTORS[1]);
+    await typeInBody(reopened, "C");
+    await sent(reopened, relay, ACTORS[1], before);
+    await expect.poll(() => serverBody(relay), { timeout: 30_000 }).toMatch(/本文(AB|BA)C/);
+    expect(serverRecord(relay)).toEqual(["1", String(0xfffffffe)]);
   }, (relay) => {
     // 前の版で、白紙のページへ 2 台が同時に最初の図形を入れ、from_b が置き場所を失ったままの教材。
     const rectangle = (id: string, x: number): OverlayShape => ({

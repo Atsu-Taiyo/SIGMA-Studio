@@ -51,8 +51,11 @@ export class SharedDocument {
    * The Yjs clients of versions that repair lost entries, whose undo also takes out a repaired
    * entry (MISS.md R34). Only an entity whose item one of them wrote is listed again: an older
    * version's undo deletes an entity it inserted wherever it is listed, and a repaired entry would
-   * be left naming nothing, a document neither device nor the server can read. One key per client
-   * that wrote, not per entity; outside the undo scope, and older versions do not read it.
+   * be left naming nothing, a document neither device nor the server can read. A client is
+   * recorded only when it lists an entity in a container it made where another writer may make one
+   * at once (the only way to lose entries; `listsInOwnContainerSince`), so the record grows with such
+   * containers, not with each opening of the document (a client id lasts one opening). Outside the
+   * undo scope; older versions do not read it.
    */
   private readonly repairingClients: Y.Map<number>;
   private projectingPlacements?: Map<string, Placement>;
@@ -154,21 +157,59 @@ export class SharedDocument {
     if (after.docId !== before.docId || after.version !== before.version)
       throw new Error("DOCUMENT_IDENTITY_CHANGED");
     const nextIds = collectIds(after);
+    const clock = Y.getState(this.doc.store, this.doc.clientID);
     this.doc.transact(() => {
-      this.registerRepairing();
       for (const id of oldIds.keys())
         if (!nextIds.has(id)) this.deleted.set(id, true);
       this.patchObject(this.root, before, after, "document");
       recordCommentPositions(this.commentPositions, before, after, (id) =>
         this.getRichFragment(id, "children"),
       );
+      if (this.listsInOwnContainerSince(clock)) this.registerRepairing();
     }, origin);
   }
 
-  /** Records this client in `repairingClients` before it writes an entity (its id can change). */
+  /** Records this client in `repairingClients`, once per client id. */
   private registerRepairing(): void {
     const key = String(this.doc.clientID);
     if (!this.repairingClients.has(key)) this.repairingClients.set(key, 1);
+  }
+
+  /**
+   * Whether this client's items from `clock` on list an entity in a container this client made under
+   * a key of a map it did not make (the figure layer of a first shape). Another writer may make its
+   * own under the same key at once, and only one of the two stays: the entries in the other lose
+   * their place (MISS.md R34). A container made inside a new entity cannot be taken that way, and
+   * one that lists no entity (a shape's anchor) loses nothing that can be put back.
+   */
+  private listsInOwnContainerSince(clock: number): boolean {
+    const client = this.doc.clientID;
+    if (this.repairingClients.has(String(client))) return false;
+    const structs = this.doc.store.clients.get(client) ?? [];
+    let low = 0;
+    let high = structs.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (structs[middle].id.clock + structs[middle].length <= clock) low = middle + 1;
+      else high = middle;
+    }
+    const checked = new Set<object>();
+    for (const struct of structs.slice(low)) {
+      if (
+        !(struct instanceof Y.Item) || struct.deleted || !(struct.parent instanceof Y.Array) ||
+        checked.has(struct.parent) || !(struct.content instanceof Y.ContentAny) ||
+        !struct.content.getContent().some((value) => isObject(value) && typeof value.id === "string" && typeof value.token === "string")
+      )
+        continue;
+      checked.add(struct.parent);
+      for (let type = struct.parent as Y.AbstractType<unknown>; type._item && type._item.parent !== this.entities; ) {
+        const item: Y.Item = type._item;
+        const parent = item.parent as Y.AbstractType<unknown>;
+        if (item.parentSub !== null && item.id.client === client && parent._item?.id.client !== client) return true;
+        type = parent;
+      }
+    }
+    return false;
   }
 
   /** Repairs lost entries once after another writer's update, the only kind that can lose them. */
@@ -295,21 +336,22 @@ export class SharedDocument {
       const run = manager[direction].bind(manager);
       manager[direction] = () => {
         const stack = direction === "undo" ? manager.undoStack : manager.redoStack;
-        // Taking a step back can write entities again, under this client's id (which Yjs may have
-        // changed since its last write).
-        if (stack.length > 0 && !this.repairingClients.has(String(this.doc.clientID)))
-          this.doc.transact(() => this.registerRepairing(), REPAIR_ORIGIN);
         // Another writer's entity that lost its place is listed again first, so a list this step
         // created is seen holding it. The step's own entities are left out: it takes them away
         // (MISS.md R34).
         this.repairIfPending(this.insertedBy(stack[stack.length - 1]));
         pass = { steps: [...stack], others: new Map() };
+        const clock = Y.getState(this.doc.store, this.doc.clientID);
         let result: ReturnType<typeof run>;
         try {
           result = run();
         } finally {
           pass = { steps: [], others: new Map() };
         }
+        // A step taken back can list an entity again in a container it puts back (a first shape's
+        // figure layer), now under this client's id.
+        if (this.listsInOwnContainerSince(clock))
+          this.doc.transact(() => this.registerRepairing(), REPAIR_ORIGIN);
         // What the step brought back may have lost its list in the meantime (a first shape whose
         // figure layer did not stay): it is shown again now, not at the next write.
         this.repairIfPending();
