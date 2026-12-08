@@ -5,6 +5,7 @@ import { _electron as electron, expect, test, type Page } from "@playwright/test
 import { sampleDocument } from "@/lib/sample-document";
 import { ensurePageLayout, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { grabShapeFromBody } from "../e2e/body-overlay-entry";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const devUrl = process.env.SIGMA_STUDIO_E2E_BASE_URL;
@@ -158,7 +159,7 @@ test("設定 > 表示 で絞ったまま、見えている領域を編集でき�
     const page = await app.firstWindow();
     await prepare(page);
     const created = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), sourceDocument());
-    await page.reload();
+    await openMaterial(page, created.file.fileId);
     await expect(editorBlock(page, "q1_solution")).toBeVisible();
     const fileId = created.file.fileId;
     const saved = () => page.evaluate((id) => window.desktopAPI!.storage.loadDocument(id), fileId);
@@ -396,7 +397,7 @@ test("解答を隠している間に問題文が伸びたら、解答を戻し�
     const page = await app.firstWindow();
     await prepare(page);
     const created = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), shiftDocument());
-    await page.reload();
+    await openMaterial(page, created.file.fileId);
     await expect(editorBlock(page, "q1_solution")).toBeVisible();
     const saved = () => page.evaluate((id) => window.desktopAPI!.storage.loadDocument(id), created.file.fileId);
     const anchorsOf = (document: SigmaDocument | null | undefined) => Object.fromEntries(

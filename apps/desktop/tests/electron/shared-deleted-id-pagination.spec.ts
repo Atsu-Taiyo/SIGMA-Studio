@@ -12,6 +12,7 @@ import { fromBase64, toBase64 } from "@/features/collaboration/model/protocol";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import { SharedDocumentJournal } from "../../electron/collaboration/journal";
 import { CatalogCache } from "../../electron/collaboration/catalog-cache";
+import { openMaterial } from "./open-material";
 
 const PROBLEMS = 6;
 const EMPTIED = 3;
@@ -160,7 +161,7 @@ test("a shared document with a deleted derived id is paginated in full and takes
       if (!safeStorage.isEncryptionAvailable()) throw new Error("SECURE_STORAGE_REQUIRED");
       return safeStorage.encryptString(JSON.stringify(tokens)).toString("base64");
     }, { access_token: "fixture", refresh_token: "fixture", expires_at: Math.floor(Date.now() / 1000) + 3600, expires_in: 3600, user: { id: actorId } });
-    await page.reload();
+    await openMaterial(page, seeded.fileId);
     await opened(page);
     const pagesOf = (value: Awaited<ReturnType<typeof layout>>) => Math.round(value.canvasHeight / value.sheetHeight);
     await expect.poll(async () => pagesOf(await layout(page)), { timeout: 30_000 }).toBeGreaterThanOrEqual(PROBLEMS);

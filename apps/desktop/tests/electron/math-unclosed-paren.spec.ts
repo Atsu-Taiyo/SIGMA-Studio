@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type Locator, type Page } from "@playwright/test";
 
 import type { InlineNode, SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const TEX = String.raw`\sin(x)`;
@@ -148,7 +149,7 @@ test("deleting a closing parenthesis in realtime math saves the formula without 
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
       return file.fileId;
     }, fixture());
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden();
     await expect(page.locator('.page-flow [data-sigma-doc-id="p_inline"]').first()).toBeVisible();
     await page.evaluate(() => document.fonts.ready.then(() => undefined));

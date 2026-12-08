@@ -123,6 +123,14 @@ export const chrome = {
       unnamedImage: "Unnamed image",
       moreImages: "{{count}} more",
       reason: { missing: "Not on this device or the sharing server", refused: "The sharing server does not accept this image", "invalid-reference": "Not an image of this document" },
+      refusedDescription: "The sharing server does not accept the unsynced edits on this device, so they are no longer being resent. The edits are saved on this device.",
+      refusedReply: "Server reply: {{reply}}",
+      replyWithReason: "{{code}} ({{reason}})",
+      refusedPosition: "Refused edit: #{{position}} of {{count}} unsynced edits",
+      refusedHint: "Keep this device's version as a copy and return to the server's version to resume syncing this material. The copy contains all unsynced edits.",
+      keepCopyAndFollowServer: "Keep this device's version as a copy and return to the server's version",
+      keptCopy: "Kept this device's version as “{{title}}” and returned to the server's version.",
+      openRefusal: "Review why syncing stopped",
     },
     plan: {
       reasons: {

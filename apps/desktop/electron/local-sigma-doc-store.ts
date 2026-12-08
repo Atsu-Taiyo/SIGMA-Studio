@@ -331,6 +331,15 @@ export type LibraryAuthority = {
 export class LocalSigmaDocStore {
   private libraryAuthority?: Partial<LibraryAuthority>;
   private readonly rawLibraryContext = new AsyncLocalStorage<boolean>();
+  /**
+   * タブの記録 (開いている教材とタブの並び) を書く要求に、受け付けた順の番号を振る。画面から届いた記録は
+   * 共有カタログの待ち行列が受け付けたときに、教材の作成・移動が書く「その教材だけを開いた」記録は
+   * 要求を受け付けたときに番号を取る。台帳は、より後に受け付けた記録をもう書いていたら、古い要求の記録を
+   * 書かない。作成が台帳を待つあいだに利用者がタブを選び、画面を読み込み直すと、作成を頼んだ画面はもう
+   * 無いので、作成が後から書く記録を誰も書き直さない。
+   */
+  private tabRecordTurns = 0;
+  private latestTabRecordTurn = 0;
   setLibraryAuthority(authority: Partial<LibraryAuthority>): void { this.libraryAuthority = authority; }
   /** Main-only adapter projection/initialization. Never exposed through IPC. */
   withLocalLibrary<T>(run: () => Promise<T>): Promise<T> { return this.rawLibraryContext.run(true, run); }
@@ -614,7 +623,16 @@ export class LocalSigmaDocStore {
     }
     return this.withLedger(
       "initializeWorkspace",
-      async (tx) => this.readWorkspace(tx.library),
+      async (tx) => {
+        // 開ける教材が1つも無いまま起動することがある (最後の教材を削除した、何も書かなかった
+        // 新規教材が終了時に片付けられた)。ensureLibrary の初回教材は「一度も教材が無かった」
+        // ときだけなので、ここで空の教材を1つ作って開く。作らないと編集画面が開く教材を持てない。
+        if (this.getVisibleFiles(tx.library).length === 0) {
+          const created = await this.createLocalFileFromDocument({ document: createInitialDocument(payload.initialDocument) }, {}, this.takeTabRecordTurn());
+          logLedgerEvent(this.dataDir, "startup-document-created", { fileId: created.file.fileId });
+        }
+        return this.readWorkspace(tx.library);
+      },
       { initialDocument: payload.initialDocument },
     );
   }
@@ -1005,8 +1023,16 @@ export class LocalSigmaDocStore {
     });
   }
 
+  /** タブの記録を書く要求を受け付けた順の番号 (`tabRecordTurns`)。main の中だけで使う。 */
+  takeTabRecordTurn(): number {
+    this.tabRecordTurns += 1;
+    return this.tabRecordTurns;
+  }
+
   /** `identity.fileId` keeps the id of a material that so far existed only in the shared catalog. Main-only: IPC passes the payload alone. */
   async createFileFromDocument(payload: CreateFileFromDocumentPayload, identity: { fileId?: string } = {}): Promise<LocalWorkspaceFileCreateResult> {
+    // 作成は「その教材だけを開いた」記録も書く。その記録の順番は、作成を受け付けたときで決まる。
+    const turn = this.takeTabRecordTurn();
     const createManaged = this.rawLibraryContext.getStore() ? undefined : this.libraryAuthority?.createFileFromDocument;
     if (createManaged) {
       // With no place given (an import, a new material with nothing open before it) the material goes to
@@ -1023,9 +1049,13 @@ export class LocalSigmaDocStore {
         if (!workspaceId || !(error instanceof Error && (error.message === "CATALOG_OFFLINE" || error.message === "AUTH_REQUIRED"))) throw error;
         const place = await this.privateFilePlace();
         logLedgerEvent(this.dataDir, "shared-default-create-deferred", { workspaceId, error: error.message });
-        return this.withLocalLibrary(() => this.createFileFromDocument({ ...payload, ...place }));
+        return this.withLocalLibrary(() => this.createLocalFileFromDocument({ ...payload, ...place }, {}, turn));
       }
     }
+    return this.createLocalFileFromDocument(payload, identity, turn);
+  }
+
+  private async createLocalFileFromDocument(payload: CreateFileFromDocumentPayload, identity: { fileId?: string }, turn: number): Promise<LocalWorkspaceFileCreateResult> {
     return this.withLedger("createFileFromDocument", async (tx) => {
       const library = tx.library;
       // workspaceId 省略時は、既存の優先ワークスペースをローカル保存先に使う。
@@ -1069,7 +1099,7 @@ export class LocalSigmaDocStore {
       await this.saveWorkspaceWithLibrary({
         openFileIds: [file.fileId],
         activeFileId: file.fileId,
-      });
+      }, turn);
       return { file: mapFileMetadata(file), document: normalized };
     }, { initialDocument: payload.document });
   }
@@ -1186,14 +1216,16 @@ export class LocalSigmaDocStore {
     });
   }
 
-  async saveWorkspace(state: LocalWorkspaceState): Promise<LocalStorageResult> {
+  /** `options.turn` is when the record was accepted (`takeTabRecordTurn`). Main-only: IPC passes the state alone. */
+  async saveWorkspace(state: LocalWorkspaceState, options: { turn?: number } = {}): Promise<LocalStorageResult> {
     if (!this.rawLibraryContext.getStore()) {
       const managed = await this.libraryAuthority?.saveWorkspace?.(state);
       if (managed !== undefined) return managed;
     }
+    const turn = options.turn ?? this.takeTabRecordTurn();
     try {
       await this.withLedger("saveWorkspace", async () => {
-        await this.saveWorkspaceWithLibrary(state);
+        await this.saveWorkspaceWithLibrary(state, turn);
       });
       return { ok: true };
     } catch (error) {
@@ -1505,6 +1537,8 @@ export class LocalSigmaDocStore {
     targetWorkspaceId: string,
     folderId?: string | null,
   ): Promise<LocalWorkspaceOverviewResult> {
+    // 移動も「その教材だけを開いた」記録を書く。順番は移動を受け付けたときで決まる。
+    const turn = this.takeTabRecordTurn();
     if (!this.rawLibraryContext.getStore()) {
       const managed = await this.libraryAuthority?.moveFileToWorkspace?.(fileId, targetWorkspaceId, folderId);
       if (managed !== undefined) return managed;
@@ -1532,7 +1566,7 @@ export class LocalSigmaDocStore {
         await this.saveWorkspaceWithLibrary({
           openFileIds: [file.fileId],
           activeFileId: file.fileId,
-        });
+        }, turn);
         return {
           state: "ready",
           overview: this.createWorkspaceOverview(library, targetWorkspace.id),
@@ -2267,8 +2301,12 @@ export class LocalSigmaDocStore {
    * 引数で受け取らないのはこのため — 引数で受け取ると、join できずに内部で
    * 新しく読み直した library と食い違う古いコピーを渡されるリスクが生まれる。
    */
-  private async saveWorkspaceWithLibrary(state: LocalWorkspaceState): Promise<void> {
+  private async saveWorkspaceWithLibrary(state: LocalWorkspaceState, turn?: number): Promise<void> {
     return this.withLedger("saveWorkspaceWithLibrary", async (tx) => {
+      // 受け付けた順の番号を持つ記録は、より後に受け付けた記録がもう書かれていたら書かない。番号の無い
+      // 書き込み (削除・移動のあとに、いまの記録から消えた教材を外すもの、起動時の整え) は、台帳の中で
+      // いまの記録を読んで作るので古くならない。
+      if (turn !== undefined && turn < this.latestTabRecordTurn) return;
       const library = tx.library;
       const visibleFileIds = new Set(this.getVisibleFiles(library).map((file) => file.fileId));
       const activeFileId = visibleFileIds.has(state.activeFileId)
@@ -2300,6 +2338,8 @@ export class LocalSigmaDocStore {
       const data = JSON.stringify(record, null, 2);
       await fs.writeFile(this.workspacePath, data, "utf8");
       this.writeIdentity.rememberSignature(this.workspacePath, data);
+      // 番号は書けたときだけ進める。書けなかった記録の番号で、それより前に受け付けた記録まで止めない。
+      if (turn !== undefined) this.latestTabRecordTurn = turn;
     });
   }
 

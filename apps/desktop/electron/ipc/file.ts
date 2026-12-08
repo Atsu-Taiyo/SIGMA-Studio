@@ -1,5 +1,6 @@
 import { createTexProject } from "../tex-project";
 import { PdfExportProfile } from "../pdf-export-profile";
+import { ensurePdfFilePath } from "../pdf-file-path";
 import { normalizeNewFileName } from "@/lib/file-name";
 import { ipcMain } from "../trusted-ipc";
 import { app, dialog, BrowserWindow, shell, type WebContents } from "electron";

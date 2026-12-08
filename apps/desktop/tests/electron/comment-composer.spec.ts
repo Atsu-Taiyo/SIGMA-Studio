@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const TARGET = "練習として、定義域が a ≦ x ≦ a + 1 のときの最小値を a で場合分けして求めてみよう。";
@@ -86,7 +87,7 @@ test("comments: floating @ list, @claude in the text, Enter to send, and the acc
       await storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
       return file.fileId;
     }, document);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
     const state = () => app.evaluate(() => (globalThis as unknown as { composerTest: ComposerTest }).composerTest);
     const imageLoaded = (locator: import("@playwright/test").Locator) => locator.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0);

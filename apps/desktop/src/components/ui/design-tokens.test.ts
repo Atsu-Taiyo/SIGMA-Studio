@@ -41,6 +41,41 @@ describe("design tokens", () => {
     );
   });
 
+  it("paints only the destructive confirm button red before hover", () => {
+    // `DESIGN.md` (Components > Buttons): `danger` stays neutral until hover so that a row of delete
+    // buttons does not shout, but the button that finally confirms a deletion is red from the start.
+    const css = readFileSync(new URL("./Button.module.css", import.meta.url), "utf8");
+    const danger = /\.button\[data-tone="danger"\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    const solid = /\.button\[data-tone="danger-solid"\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    const solidHover = /\.button\[data-tone="danger-solid"\]:hover:not\(:disabled\)\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+
+    expect(danger).toContain("background: var(--background);");
+    expect(danger).not.toContain("var(--danger)");
+    expect(solid).toContain("background: var(--danger);");
+    expect(solid).toContain("border-color: var(--danger);");
+    expect(solid).toContain("color: var(--background);");
+    expect(solidHover).toMatch(/background:\s*color-mix\(in srgb, var\(--danger\)/);
+  });
+
+  it("gives the chat usage popover its own surface now that menus get theirs from Menu", () => {
+    // `.ai-chat-model-menu` lost its surface when the chat menus moved onto `Menu`; the usage
+    // popover is still a ToolbarPopover and must not render transparent over the chat.
+    const globalCss = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
+    const popover = /\.ai-chat-usage-popover\s*\{([^}]*)\}/.exec(globalCss)?.[1] ?? "";
+
+    expect(popover).toContain("background: var(--background);");
+    expect(popover).toContain("border: 1px solid var(--border-subtle);");
+    expect(popover).toContain("box-shadow: var(--shadow-floating);");
+  });
+
+  it("keeps a closed Disclosure from taking a row even when its content is a grid", () => {
+    // Radix Collapsible leaves the closed content in the DOM with `hidden`; a caller's
+    // `display: grid` would otherwise beat `hidden` and add an empty gap.
+    const css = readFileSync(new URL("./Disclosure.module.css", import.meta.url), "utf8");
+
+    expect(css).toMatch(/\.root > \.content\[hidden\]\s*\{\s*display:\s*none;\s*\}/);
+  });
+
   it("wraps an exclusive choice in a soft grey face rather than a heavier border", () => {
     // `DESIGN.md` (Components > Selection): 選択中は濃い枠線でなく薄いグレーの面。A thicker border on selection
     // would also move the card, since the unselected state already reserves 1px.

@@ -41,6 +41,7 @@ export interface Dependencies {
   assetsRef: RefObject<Record<string, OverlayAsset>>;
   extensionsRef: RefObject<OverlayExtensions | undefined>;
   lastEmittedSnapshotRef: RefObject<OverlaySnapshot | null>;
+  overlayBaseRef: RefObject<OverlaySnapshot>;
   onChangeRef: RefObject<(overlay: PageOverlay, options?: OverlayChangeOptions) => void>;
   imageCropDirtyRef: RefObject<boolean>;
   saveTimeoutRef: RefObject<number | undefined>;
@@ -62,6 +63,7 @@ export function useOverlaySaveController({
   assetsRef,
   extensionsRef,
   lastEmittedSnapshotRef,
+  overlayBaseRef,
   onChangeRef,
   imageCropDirtyRef,
   saveTimeoutRef,
@@ -99,6 +101,10 @@ export function useOverlaySaveController({
       ...(extensionsRef.current ? { extensions: extensionsRef.current } : {}),
     };
     lastEmittedSnapshotRef.current = snapshot;
+    // The writer applies only what this layer changed from `base` (MISS.md R33). From now on the
+    // layer's copy is this write, so its next write carries only what changes after it.
+    const base = overlayBaseRef.current;
+    overlayBaseRef.current = snapshot;
     onChangeRef.current(
       {
         overlaySnapshot: snapshot,
@@ -109,10 +115,11 @@ export function useOverlaySaveController({
       {
         history: options.history ?? "record",
         ...(options.historyGroup ? { historyGroup: options.historyGroup } : {}),
+        base,
       },
     );
     imageCropDirtyRef.current = false;
-  }, [assetsRef, canvasHeightRef, canvasRef, canvasWidthRef, extensionsRef, getBlockAnchorScope, getLastDrawnBlockRects, getPreservedShapeIds, imageCropDirtyRef, lastEmittedSnapshotRef, onChangeRef, setShapes, shapesRef, suppressNextSaveRef, syncBlockAnchors]);
+  }, [assetsRef, canvasHeightRef, canvasRef, canvasWidthRef, extensionsRef, getBlockAnchorScope, getLastDrawnBlockRects, getPreservedShapeIds, imageCropDirtyRef, lastEmittedSnapshotRef, onChangeRef, overlayBaseRef, setShapes, shapesRef, suppressNextSaveRef, syncBlockAnchors]);
 
   const clearQueuedOverlaySave = useCallback(() => {
     if (saveTimeoutRef.current) {

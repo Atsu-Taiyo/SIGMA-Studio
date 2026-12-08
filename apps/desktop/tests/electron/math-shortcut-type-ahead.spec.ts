@@ -5,6 +5,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Loc
 import type { MathfieldElement } from "mathlive";
 import type { SigmaDocument } from "@/features/document";
 import { ORDERED_INLINE_MATH_TEMPLATE_GROUPS } from "@/lib/inline-math-templates";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 
@@ -38,7 +39,7 @@ async function launch(extra: SigmaDocument["content"] = []): Promise<{ app: Elec
     await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
     return file.fileId;
   }, source);
-  await page.reload();
+  await openMaterial(page, fileId);
   await expect(page.locator(".startup-splash")).toBeHidden();
   await page.evaluate(() => document.fonts.ready);
   return { app, page, fileId, profile };

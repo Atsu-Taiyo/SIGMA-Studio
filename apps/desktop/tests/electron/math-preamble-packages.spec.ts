@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type Locator } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const ROOT = path.resolve(__dirname, "../..");
 const PREAMBLE = String.raw`\newcommand{\maru}[1]{\textcircled{\scriptsize#1}}`;
@@ -73,7 +74,7 @@ test("preamble circled numbers and built-in quantities agree in desktop settings
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
       return file.fileId;
     }, source);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator("html")).toHaveAttribute("lang", "ja");
     await expect(page.locator('.page-flow [data-id="circled_math"]').first()).toBeVisible();
     await page.evaluate(() => document.fonts.ready);

@@ -15,6 +15,7 @@ import {
   SharedDocument,
   LOCAL_ORIGIN,
   REMOTE_ORIGIN,
+  REPAIR_ORIGIN,
 } from "../model/shared-document";
 import {
   fromBase64,
@@ -39,6 +40,7 @@ import {
   MAX_PRESENCE_SHAPE_IDS,
 } from "../model/presence";
 import { shareProjection } from "./projection";
+import { textBlockComesFirst } from "./text-block-order";
 import { deletedEntityIds, reassignDeletedEntityIds } from "../model/reinserted-ids";
 import { createId } from "@/lib/id";
 import { collaborationAvatarSource } from "../model/profile-avatar";
@@ -63,14 +65,39 @@ function replacementEntityId(entity: ObjectValue): string {
   return createId(type === "paragraph" ? "p" : type);
 }
 
+/** Which character a selection point stays with when someone inserts exactly there: -1 the one before, 0 the one after. */
+type SelectionSide = 0 | -1;
+
+/**
+ * A caret stays after the character before it: what was just typed here. Tied to the character after
+ * it (Yjs' default), a peer typing at this very spot pushed the caret past their text, the next
+ * keystroke here landed after theirs, and two people typing at one spot came out mixed ("［オ編ー集…").
+ * A range keeps text inserted at either edge outside it: its start stays with the selected character
+ * after it, its end with the one before it. Across blocks, offsets cannot tell the start from the end,
+ * so `anchorComesFirst` reads the block order (null when unknown: both ends then stay as a caret does).
+ */
+function selectionSides(
+  selection: SessionSelection,
+  anchorComesFirst: () => boolean | null,
+): { anchor: SelectionSide; head: SelectionSide } {
+  const { anchor, head } = selection;
+  const forward = anchor.blockId !== head.blockId
+    ? anchorComesFirst()
+    : anchor.offset === head.offset ? null : anchor.offset < head.offset;
+  return { anchor: forward === true ? 0 : -1, head: forward === false ? 0 : -1 };
+}
+
 export class RendererDocumentSession implements DocumentSession {
   readonly shared: SharedDocument;
   private readonly undo: Y.UndoManager;
   private listeners = new Set<() => void>();
+  private approvalListeners = new Set<(proposalIds: readonly string[]) => void>();
   private pending: Promise<unknown> = Promise.resolve();
   private readonly pendingWrites: (() => Promise<unknown>)[] = [];
   private drainingWrites = false;
   private writeFailed = false;
+  /** Input stopped while main switches the document's record (the `input` event). */
+  private inputPaused: boolean;
   private activeApprovalIds?: string[];
   private kind: "manual" | "undo" | "redo" = "manual";
   private composing = false;
@@ -144,6 +171,7 @@ export class RendererDocumentSession implements DocumentSession {
     this.role = info.role;
     this.status = info.status;
     this.syncDetail = info.detail;
+    this.inputPaused = Boolean(info.inputPaused);
     this.undo = this.shared.createUndoManager(
       new Set([LOCAL_ORIGIN, this.aiOrigin]),
     );
@@ -152,7 +180,8 @@ export class RendererDocumentSession implements DocumentSession {
     });
     this.shared.doc.on("update", (update: Uint8Array, origin: unknown) => {
       this.projectionVersion += 1;
-      if (origin !== LOCAL_ORIGIN && origin !== this.undo) return;
+      // A repair (MISS.md R34) is sent like this window's write; it is only kept out of undo.
+      if (origin !== LOCAL_ORIGIN && origin !== REPAIR_ORIGIN && origin !== this.undo) return;
       const operationId = crypto.randomUUID();
       const kind = this.kind;
       this.status = "local-saving";
@@ -163,6 +192,7 @@ export class RendererDocumentSession implements DocumentSession {
         operationId,
         kind,
         info.binding.epoch,
+        info.journal,
       ));
     });
   }
@@ -170,8 +200,21 @@ export class RendererDocumentSession implements DocumentSession {
     return (
       this.role !== "viewer" &&
       !this.writeFailed &&
+      !this.inputPaused &&
       !["permission-error", "save-error", "epoch-error"].includes(this.status)
     );
+  }
+  /** Stops input while main switches the document's record, or gives it back. */
+  setInputPaused(paused: boolean): void {
+    if (this.inputPaused === paused) return;
+    const writable = this.writable;
+    this.inputPaused = paused;
+    if (writable !== this.writable) this.notifyDocument();
+  }
+  /** Resolves once every edit taken so far has reached main: true when every one of them was saved. */
+  async writesSaved(): Promise<boolean> {
+    await this.pending.catch(() => {});
+    return !this.writeFailed && this.pendingWrites.length === 0;
   }
   project(): SigmaDocument {
     if (this.projectedVersion !== this.projectionVersion || !this.projection) {
@@ -339,10 +382,13 @@ export class RendererDocumentSession implements DocumentSession {
     // deduplicates them; do not re-project or synchronously render that echo.
     if (version === this.projectionVersion) {
       countPerformanceEvent("DocumentSession.duplicateUpdateIgnored");
-      return;
+    } else {
+      this.notifyDocument();
+      this.presenceListeners.forEach((listener) => listener());
     }
-    this.notifyDocument();
-    this.presenceListeners.forEach((listener) => listener());
+    // The approved change is in the document (an echo was already in it): the approval no longer needs
+    // the editor held, although main is still recording the proposals before it answers.
+    if (ownApproval) this.approvalListeners.forEach((listener) => listener(event.approvalIds!));
   }
   composition(active: boolean): void {
     this.composing = active;
@@ -383,6 +429,12 @@ export class RendererDocumentSession implements DocumentSession {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  }
+  subscribeApprovals(listener: (proposalIds: readonly string[]) => void): () => void {
+    this.approvalListeners.add(listener);
+    return () => {
+      this.approvalListeners.delete(listener);
     };
   }
   subscribeStatus(listener: () => void): () => void {
@@ -442,8 +494,9 @@ export class RendererDocumentSession implements DocumentSession {
     // from the old projection have no meaning once text before them changes.
     const selection = this.selection;
     if (!selection) return () => {};
-    const anchor = this.relativeSelectionPoint(selection.anchor);
-    const head = this.relativeSelectionPoint(selection.head);
+    const sides = this.selectionSides(selection);
+    const anchor = this.relativeSelectionPoint(selection.anchor, sides.anchor);
+    const head = this.relativeSelectionPoint(selection.head, sides.head);
     if (!anchor || !head) return () => {};
     return () => {
       const nextAnchor = Y.createAbsolutePositionFromRelativePosition(anchor, this.shared.doc);
@@ -454,11 +507,20 @@ export class RendererDocumentSession implements DocumentSession {
       } : null;
     };
   }
-  private relativeSelectionPoint(point: SessionSelection["anchor"]): Y.RelativePosition | undefined {
+  private selectionSides(selection: SessionSelection): { anchor: SelectionSide; head: SelectionSide } {
+    return selectionSides(selection, () => {
+      try {
+        return textBlockComesFirst(this.project(), selection.anchor.blockId, selection.head.blockId);
+      } catch {
+        return null; // A document that cannot be projected must not stop a peer's update from applying.
+      }
+    });
+  }
+  private relativeSelectionPoint(point: SessionSelection["anchor"], side: SelectionSide): Y.RelativePosition | undefined {
     const fragment = this.shared.getRichFragment(point.blockId, "children");
     if (!fragment) return;
     const text = richText(fragment);
-    return Y.createRelativePositionFromTypeIndex(text, Math.min(text.length, Math.max(0, point.offset)));
+    return Y.createRelativePositionFromTypeIndex(text, Math.min(text.length, Math.max(0, point.offset)), side);
   }
   setOverlayPresence(presence: SessionOverlayPresence | null): void {
     const normalized = presence?.selectedShapeIds.length ? structuredClone(presence) : null;
@@ -488,12 +550,14 @@ export class RendererDocumentSession implements DocumentSession {
   }
   private buildPresence(): PresenceState | null {
     const value = this.selection;
-    const encode = (point: SessionSelection["anchor"]): string | undefined => {
-      const relative = this.relativeSelectionPoint(point);
+    // Others see this caret where it will stay when they type at it (`selectionSides`).
+    const sides = value && this.selectionSides(value);
+    const encode = (point: SessionSelection["anchor"], side: SelectionSide): string | undefined => {
+      const relative = this.relativeSelectionPoint(point, side);
       return relative ? toBase64(Y.encodeRelativePosition(relative)) : undefined;
     };
-    const anchor = value && encode(value.anchor);
-    const head = value && encode(value.head);
+    const anchor = value && sides && encode(value.anchor, sides.anchor);
+    const head = value && sides && encode(value.head, sides.head);
     const textState: PresenceState | null =
       value && anchor && head
         ? {
@@ -669,6 +733,7 @@ export class RendererDocumentSession implements DocumentSession {
     this.undo.destroy();
     this.shared.destroy();
     this.listeners.clear();
+    this.approvalListeners.clear();
     this.statusListeners.clear();
     this.presenceListeners.clear();
     this.assetListeners.clear();

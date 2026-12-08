@@ -5,6 +5,7 @@ import { _electron as electron, expect, test } from "@playwright/test";
 
 import type { SigmaDocument } from "@/features/document";
 import { createBoxBlock } from "@/lib/box-blocks";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 
@@ -41,7 +42,7 @@ test("a box body cannot remove a preceding outside page break", async () => {
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, source);
-    await page.reload({ waitUntil: "domcontentloaded" });
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden();
 
     await page.locator('.page-flow [data-sigma-doc-id="outside_break"]').click({ button: "right" });

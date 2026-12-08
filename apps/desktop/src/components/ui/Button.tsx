@@ -5,7 +5,11 @@ import styles from "./Button.module.css";
 import { Tooltip } from "./Tooltip";
 import type { TooltipContent } from "./Tooltip";
 
-export type ButtonTone = "primary" | "secondary" | "ghost" | "danger";
+/**
+ * `danger` は通常は無彩色でホバーだけ赤い。`danger-solid` は、削除などの破壊的な操作を確かめる
+ * ダイアログの実行ボタンだけに使う、はじめから赤い面のボタン。
+ */
+export type ButtonTone = "primary" | "secondary" | "ghost" | "danger" | "danger-solid";
 export type ButtonSize = "sm" | "md" | "lg";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

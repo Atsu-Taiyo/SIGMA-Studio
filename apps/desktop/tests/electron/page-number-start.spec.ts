@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type Page } from "@playwright/test";
 import { createBlankDocument } from "@/lib/blank-document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const devUrl = process.env.SIGMA_STUDIO_E2E_BASE_URL;
@@ -49,7 +50,7 @@ test("page number start of 0 numbers the footers 0..N-1 in the editor and the pr
     };
     const created = await page.evaluate((document) => window.desktopAPI!.storage.createFileFromDocument({ document }), blank);
     const fileId = created.file.fileId;
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(body(page)).toBeVisible();
     await page.locator(".startup-splash").waitFor({ state: "hidden" }).catch(() => undefined);
 

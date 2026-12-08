@@ -15,6 +15,7 @@ import { useEditorHost } from "./editor-shell/editor-host";
 import type { AiEditAttachment,AiEditPreviewState,AiEditReference,AiEditShapeOnlyPreview,AiProposalApplyOutcome } from "./editor-shell/editor-host-contracts";
 import { EditorPrintPreview } from "./editor-shell/editor-print-preview";
 import { tAi,tEditor,tShape,tWorkspace } from "./editor-shell/editor-translations";
+import { statusAfterTabRecord } from "./editor-shell/tab-record-status";
 import { sessionReadOnlyExtensions } from "./editor-shell/session-read-only-extensions";
 import { useAiInlineGeometry } from "./editor-shell/use-ai-inline-geometry";
 import { useAiSurfaceController } from "./editor-shell/use-ai-surface-controller";
@@ -41,6 +42,7 @@ import { useTextFormattingState } from "./editor-shell/use-text-formatting-state
 import { useWindowCloseBoundary } from "./editor-shell/use-window-close-boundary";
 import { useWorkspaceDocumentNavigation } from "./editor-shell/use-workspace-document-navigation";
 import { useWorkspaceInitialization } from "./editor-shell/use-workspace-initialization";
+import { openStartupScreen as openStartupScreenGate } from "./editor-shell/startup-screen";
 import { useWorkspaceTabCoordination } from "./editor-shell/use-workspace-tab-coordination";
 
 import { registerEditorClipboardEvents } from "./editor-shell/clipboard-events";
@@ -215,6 +217,8 @@ insertTopLevelDocumentBlocks,
 isWhiteboardPageLayout,
 MIN_PAGE_BODY_HEIGHT_MM,
 MM_TO_PX,
+mergeOverlaySnapshot,
+normalizeOverlaySnapshot,
 normalizePageLayout,
 PAGE_GAP_PX,
 repairDuplicateTopLevelIds,
@@ -597,6 +601,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     AiEditorHost,
     AI_REFERENCE_TEXT_RANGE_EVENT,
     aiDocumentWriteInProgressMessage,
+    aiDocumentWriteInputRefusedMessage,
     AiPageCanvasEditor,
     buildAppliedTurnChangesByTurnId,
     buildInsertedShapePreviewsByTurnId,
@@ -799,7 +804,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   }, []);
   const preparePaneReplacementRef = useRef<() => Promise<boolean>>(async () => true);
   const preparePaneReplacement = useCallback(() => preparePaneReplacementRef.current(), []);
-  const { workspaceLayout, getWorkspaceLayout, setWorkspaceLayout, activateWorkspaceGroupTab, moveWorkspaceGroupTab, splitWorkspaceGroupTab, closeWorkspaceGroupTab, resizeWorkspaceGroupSplit, focusWorkspaceGroup } = useWorkspaceTabCoordination({ initialDocumentId: initialDocument.docId, getActiveFileId: getActiveWorkspaceFileId, setOpenFileIds: installOpenWorkspaceFileIds, openDocumentInWorkspace: requestOpenWorkspaceDocument, closeDocumentTab: requestCloseWorkspaceDocument, rememberPaneHandoff: rememberWorkspacePaneHandoff, prepareDocumentReplacement: preparePaneReplacement });
+  // 画面の教材とタブを変えた回数 (表示する教材の差し替えと、タブの並び・選択の書き換えのたびに進む)。
+  // 起動の処理は、教材を読み込むあいだに利用者がタブを操作したか (AI のタブを選んだだけでも) をこれで知り、
+  // 操作していたら自分の結果を出さない。
+  const screenChangesRef = useRef(0);
+  const getScreenChanges = useCallback(() => screenChangesRef.current, []);
+  const noteScreenChange = useCallback(() => { screenChangesRef.current += 1; }, []);
+  const { workspaceLayout, getWorkspaceLayout, setWorkspaceLayout, activateWorkspaceGroupTab, moveWorkspaceGroupTab, splitWorkspaceGroupTab, closeWorkspaceGroupTab, resizeWorkspaceGroupSplit, focusWorkspaceGroup } = useWorkspaceTabCoordination({ initialDocumentId: initialDocument.docId, getActiveFileId: getActiveWorkspaceFileId, setOpenFileIds: installOpenWorkspaceFileIds, openDocumentInWorkspace: requestOpenWorkspaceDocument, closeDocumentTab: requestCloseWorkspaceDocument, rememberPaneHandoff: rememberWorkspacePaneHandoff, prepareDocumentReplacement: preparePaneReplacement, noteLayoutChange: noteScreenChange });
   const { shortcutOverrides, setShortcutOverrides, customCommands, setCustomCommands, commandSettingsLoaded, commandSettingsError, openCommandSettings } = useCommandSettingsController(setCommandSettingsOpen, setStatusMessage);
   const { customFonts, systemFonts, reloadCustomFonts, browserFontAccess, requestSystemFonts } = useCustomFonts();
   const { searchOpen, setSearchOpen, replaceOpen, setReplaceOpen, searchQuery, setSearchQuery, replaceText, setReplaceText } = useDocumentSearchState();
@@ -946,11 +957,24 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     });
   }, []);
   // MCP プレビューの apply/dismiss の二重実行を防ぐ (承認済み提案への再実行で error 表示に
-  // なるのを回避)。承認は文書を丸ごと差し替えるので、この窓だけは唯一の文書全体ロックも兼ねる
-  // (途中の打鍵が黙って失われるため)。commitDocumentChange から参照するのでここで宣言する。
+  // なるのを回避)。
   const mcpPreviewBusyRef = useRef(false);
   const [mcpPreviewBusy, setMcpPreviewBusy] = useState(false);
-  const aiDocumentWriteInProgress = mcpPreviewBusy || !sessionWritable;
+  // 唯一の文書全体ロック。承認・取り消しが文書を丸ごと差し替える間だけ立つ (途中の打鍵が差し替えで
+  // 黙って失われるため)。差し替えた文書が編集面に入ったら、busy が続いていても (提案一覧の読み直し
+  // などの後片付け) 下ろす。busy の間ずっと立てていたときは、承認の結果が画面に出た後の打鍵まで
+  // 断って消していた。commitDocumentChange から参照するのでここで宣言する。
+  const aiDocumentWriteLockRef = useRef(false);
+  const [aiDocumentWriteLocked, setAiDocumentWriteLocked] = useState(false);
+  const beginAiDocumentWrite = useCallback(() => {
+    aiDocumentWriteLockRef.current = true;
+    setAiDocumentWriteLocked(true);
+  }, []);
+  const endAiDocumentWrite = useCallback(() => {
+    aiDocumentWriteLockRef.current = false;
+    setAiDocumentWriteLocked(false);
+  }, []);
+  const aiDocumentWriteInProgress = aiDocumentWriteLocked || !sessionWritable;
   const sessionEditExtensions = useMemo(() => sessionWritable ? undefined
     : sessionReadOnlyExtensions(t(awaitingSharedSession ? "collaboration.sessionOpening" : "collaboration.readOnlyDocument")), [awaitingSharedSession, sessionWritable, t]);
   // 絞り込みで隠した領域に錨を下ろした図形は、見せず・触らせず・書き換えさせない (`useProblemDisplayEditing`)。
@@ -962,7 +986,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // AI ロック集合の最新値。`commitDocumentChange` の deps に入れると、保存のたびに動く
   // 提案プレビュー由来でその識別子が変わり、ぶら下がる全コールバック → memo 済み本文ユニット
   // 全部が描き直される。**イベント処理から呼ばれる前提**の choke point なので ref で足りる
-  // (書き込み中フラグは同期更新の `mcpPreviewBusyRef` をそのまま読む)。
+  // (書き込み中フラグは同期更新の `aiDocumentWriteLockRef` をそのまま読む)。
   const aiLockedTargetsRef = useRef(aiLockedTargets);
   useLayoutEffect(() => {
     aiLockedTargetsRef.current = aiLockedTargets;
@@ -1140,11 +1164,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const finishMcpPreviewBusy = useCallback(() => {
     mcpPreviewBusyRef.current = false;
     setMcpPreviewBusy(false);
+    // 操作が書き込みロックを放さずに終わっても、編集面を閉ざしたままにしない。
+    endAiDocumentWrite();
     const pending = takeLatestDocumentChange(pendingActiveDocumentChangeRef);
     if (pending) {
       documentStorageChangeProcessorRef.current?.(pending);
     }
-  }, []);
+  }, [endAiDocumentWrite]);
 
   const dispatchDocumentStorageChange = useCallback((event: DocumentStorageChangeEvent) => {
     if (event.fileId === activeFileIdRef.current && event.autoAppliedProposalIds?.length) {
@@ -1330,6 +1356,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     nextSelectedId?: string | null,
     nextObservedRevision?: number | null,
   ) => {
+    noteScreenChange();
     // 本文が空の文書 (この不具合で空のまま保存されたファイル、埋め込みホストからの差し替え、
     // AI が全消しした正本) はここで直る — 開き直せば必ず入力できる状態から始まる。
     const nextDocument = ensureEditableBody(incomingDocument).document;
@@ -1392,7 +1419,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     clearAiEditPinnedReferences();
     setVersionHistoryPreviewState(null);
     setVersionHistoryRestoreError(null);
-  }, [documentHistory, setFontSizeInput, setTextFontSize, setTextFontSizeMixed, setSelectedId, setSelectedInlineMath, closeGraphSettings, setSelectedOverlayGraph, closeChartSettings, setSelectedOverlayChart, closeGraph3DSettings, setCommentAnchorCandidate, setPendingCommentAnchor, clearCommentReplyDrafts, setActiveCommentThreadId, setHighlightedCommentThreadId, clearAiEditPinnedReferences, commentsInRail, setCommentsPanelOpen, setPendingCommentDraft, setVersionHistoryRestoreError]);
+  }, [documentHistory, setFontSizeInput, setTextFontSize, setTextFontSizeMixed, setSelectedId, setSelectedInlineMath, closeGraphSettings, setSelectedOverlayGraph, closeChartSettings, setSelectedOverlayChart, closeGraph3DSettings, setCommentAnchorCandidate, setPendingCommentAnchor, clearCommentReplyDrafts, setActiveCommentThreadId, setHighlightedCommentThreadId, clearAiEditPinnedReferences, commentsInRail, setCommentsPanelOpen, setPendingCommentDraft, setVersionHistoryRestoreError, noteScreenChange]);
 
   const rememberLeavingEditorTabViewState = useCallback((leavingFileId: string | null, nextFileId: string) => {
     if (!leavingFileId || leavingFileId === nextFileId) {
@@ -1664,7 +1691,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   }, [refreshDocumentMetadatas, resetEditorDocument, saveWorkspaceState, setSaveState, setStatusMessage]);
 
   const rememberPristineDraft = useCallback((fileId: string, initial: SigmaDocument) => { untouchedNewDocumentsRef.current.set(fileId, initial); }, []);
-  const { documentOpenFailure, documentOpenFailureRef, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState, loadWorkspaceDocument: loadRecoveredWorkspaceDocument } = useDocumentRecovery({ announceRecovery, rememberPristineDraft, activateFailedDocument });
+  const { documentOpenFailure, documentOpenFailureRef, applyDocumentOpenFailure, takeRecordedDocumentOpenFailure, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState, loadWorkspaceDocument: loadRecoveredWorkspaceDocument } = useDocumentRecovery({ announceRecovery, rememberPristineDraft, activateFailedDocument });
   // Opening a shared file makes main announce its session. Show the file only once that
   // session is attached, so its edits go to the session (journaled locally, sent when the
   // sync gets through) and never to a JSON copy that main rejects; the editor never flashes
@@ -1808,12 +1835,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     resetEditorDocument(migrated, undefined, nextObservedRevision);
     setOpenFileIds(nextOpenFileIds);
     setActiveFileId(nextActiveFileId);
-    await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: nextActiveFileId });
+    const recorded = await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: nextActiveFileId });
     await refreshDocumentMetadatas();
     setSaveState("saved");
-    setStatusMessage(backup
+    setStatusMessage(statusAfterTabRecord(recorded, backup
       ? tEditor("status.deletedDocSetAside")
-      : tEditor("status.deletedDocSwitched"));
+      : tEditor("status.deletedDocSwitched"), tEditor));
   }, [loadWorkspaceDocument, refreshDocumentMetadatas, resetEditorDocument, saveUnsavedEditBackup, saveWorkspaceState, setSaveState, setStatusMessage]);
 
   const restoreWorkspaceTextSelection = useCallback((selection: TextFlowSelectionBookmark) => { textSelectionBookmarkRef.current = selection; }, []);
@@ -1876,10 +1903,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       );
       setOpenFileIds(nextOpenFileIds);
       setActiveFileId(fileId);
-      await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: fileId });
+      const recorded = await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: fileId });
       await refreshDocumentMetadatas();
       setSaveState("saved");
-      setStatusMessage(blockId?.trim() ? tEditor("status.openedSourceSpot") : tEditor("status.openedSourceDoc"));
+      setStatusMessage(statusAfterTabRecord(recorded, blockId?.trim() ? tEditor("status.openedSourceSpot") : tEditor("status.openedSourceDoc"), tEditor));
       revealReferencedLocation(migrated);
     } finally {
       setLoadingFileId(null);
@@ -2141,12 +2168,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       return false;
     }
     // AI 側の状態は ref から読む (上の `aiLockedTargetsRef` のコメント参照)。書き込み中は
-    // state のミラーではなく、書き込み開始と同時に立つ `mcpPreviewBusyRef` を直接見る。
-    const aiDocumentWriteInProgress = mcpPreviewBusyRef.current;
+    // state のミラーではなく、書き込み開始と同時に立つ `aiDocumentWriteLockRef` を直接見る。
+    const aiDocumentWriteInProgress = aiDocumentWriteLockRef.current;
     const aiLockedTargets = aiLockedTargetsForOrigin(aiLockedTargetsRef.current, options?.origin ?? "human-edit");
     if (aiDocumentWriteInProgress) {
       documentWriteReport.markUnsettled();
-      setStatusMessage(sessionWritableRef.current ? aiDocumentWriteInProgressMessage() : t("collaboration.readOnlyDocument"));
+      // The refused input is not kept anywhere: say so, so it can be entered again (MISS.md R35).
+      setStatusMessage(sessionWritableRef.current ? aiDocumentWriteInputRefusedMessage() : t("collaboration.readOnlyDocument"));
       return false;
     }
     const current = documentRef.current;
@@ -2224,7 +2252,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       setPendingDeletion({ revision: deletionSeqRef.current, deletedIds });
     }
     return true;
-  }), [aiDocumentWriteInProgressMessage, aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, setStatusMessage, t]);
+  }), [aiDocumentWriteInputRefusedMessage, aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, setStatusMessage, t]);
 
   const materialLibrary = useMaterialLibraryController({
     documentRef,
@@ -2415,13 +2443,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       return;
     }
     // AI 側の状態は ref から読む (`aiLockedTargetsRef` の宣言のコメント参照)。書き込み中は
-    // state のミラーではなく、書き込み開始と同時に立つ `mcpPreviewBusyRef` を直接見る。
+    // state のミラーではなく、書き込み開始と同時に立つ `aiDocumentWriteLockRef` を直接見る。
     //
     // **`commitDocumentChange` と対称にしておく。** 文書を書き換える choke point は 2 つ
     // (通常の編集と履歴の巻き戻し) で、AI が握っている対象を守る条件は同じでなければならない。
     // 片方だけ state のミラーを読むと、書き込みが始まった直後の 1 手 —— つまり**いちばん
     // 危ない瞬間の ⌘Z** —— だけがすり抜ける。state はレンダー 1 回ぶん遅れて届く。
-    const aiDocumentWriteInProgress = mcpPreviewBusyRef.current;
+    const aiDocumentWriteInProgress = aiDocumentWriteLockRef.current;
     const aiLockedTargets = aiLockedTargetsForOrigin(aiLockedTargetsRef.current, "human-edit");
     if (aiDocumentWriteInProgress) {
       setStatusMessage(sessionWritableRef.current ? aiDocumentWriteInProgressMessage() : t("collaboration.readOnlyDocument"));
@@ -2549,7 +2577,14 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setOpenFileIds(fileIds);
     setActiveFileId(fileId);
   }, [resetEditorDocument]);
-  useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, loadWorkspaceDocument, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState, activateDocument: activateWorkspaceDocument, installLayout: installWorkspaceLayout, refreshDocumentMetadatas, saveWorkspaceState, setLedgerFailure, setWorkspaceReady, setSaveState, setStatusMessage });
+  // 開けなかった案内は、起動の処理が関門を通したときにだけ画面の失敗状態にする。
+  const enterStartupOpenFailure = useCallback((failure: DocumentOpenFailure, fileIds: string[]) => {
+    applyDocumentOpenFailure(failure);
+    return enterDocumentOpenFailureState(failure, fileIds);
+  }, [applyDocumentOpenFailure, enterDocumentOpenFailureState]);
+  const openStartupScreen = useCallback(() => openStartupScreenGate({ activateDocument: activateWorkspaceDocument, installLayout: installWorkspaceLayout, enterDocumentOpenFailureState: enterStartupOpenFailure, saveWorkspaceState, setSaveState, setStatusMessage }, getScreenChanges), [activateWorkspaceDocument, installWorkspaceLayout, enterStartupOpenFailure, saveWorkspaceState, setSaveState, setStatusMessage, getScreenChanges]);
+  const recordShownWorkspace = useCallback(() => persistWorkspaceState(workspacePersistenceState(getWorkspaceLayout())), [getWorkspaceLayout]);
+  useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, loadWorkspaceDocument, takeRecordedDocumentOpenFailure, openStartupScreen, recordShownWorkspace, refreshDocumentMetadatas, setLedgerFailure, setWorkspaceReady });
 
   useEffect(() => {
     if (!isDesktopApp || !workspaceReady) {
@@ -2781,10 +2816,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const aiLockedBodySelection = isAiLockedBlock(aiLockedTargets, selectedId);
   const aiLockedOverlaySelection = isAiLockedShapeSelection(aiLockedTargets, overlaySelection.selectedShapeIds);
   const bodyTextToolbarLockReason = resolveTextToolbarLockReason({
-    writable: sessionWritable, awaitingSession: awaitingSharedSession, previewBusy: mcpPreviewBusy, aiLocked: aiLockedBodySelection,
+    writable: sessionWritable, awaitingSession: awaitingSharedSession, previewBusy: aiDocumentWriteLocked, aiLocked: aiLockedBodySelection,
   });
   const overlayTextToolbarLockReason = resolveTextToolbarLockReason({
-    writable: sessionWritable, awaitingSession: awaitingSharedSession, previewBusy: mcpPreviewBusy, aiLocked: aiLockedOverlaySelection,
+    writable: sessionWritable, awaitingSession: awaitingSharedSession, previewBusy: aiDocumentWriteLocked, aiLocked: aiLockedOverlaySelection,
   });
   const bodyToolbarLockedByAi = bodyTextToolbarLockReason !== null;
   const overlayToolbarLockedByAi = overlayTextToolbarLockReason !== null;
@@ -3053,12 +3088,17 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     commitDocumentChange((current) => {
       const withLayout = ensurePageLayout(current);
       const layout = withLayout.pageLayout!;
+      // Only what the figure layer changed reaches the document: shapes others added or moved while
+      // it held an older copy stay (MISS.md R33).
+      const written = overlay.overlaySnapshot && options?.base
+        ? mergeOverlaySnapshot(options.base, overlay.overlaySnapshot, layout.overlay?.overlaySnapshot && normalizeOverlaySnapshot(layout.overlay.overlaySnapshot))
+        : overlay.overlaySnapshot;
 
       return {
         ...withLayout,
         pageLayout: {
           ...layout,
-          overlay,
+          overlay: written === overlay.overlaySnapshot ? overlay : { ...overlay, overlaySnapshot: written },
         },
         updatedAt: new Date().toISOString(),
       };
@@ -4041,6 +4081,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     mcpPreviewBusyRef,
     setMcpPreviewBusy,
     finishMcpPreviewBusy,
+    beginDocumentWrite: beginAiDocumentWrite,
+    endDocumentWrite: endAiDocumentWrite,
+    subscribeSessionApprovals: (listener) => documentSessionRef.current?.subscribeApprovals?.(listener),
     flushOverlayChanges,
     inFlightSavePromiseRef,
     isCurrentDocumentDirty,
@@ -5307,7 +5350,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             commentPanel={isWhiteboardDocument || commentsInRail ? undefined : commentPanelProps}
             overlaySelection={overlaySelection}
             overlayCommentAnchor={currentOverlayCommentAnchor}
-            aiDocumentWriteInProgress={mcpPreviewBusy}
+            aiDocumentWriteInProgress={aiDocumentWriteLocked}
             onAiResultOnlyTargetsChange={setAiResultOnlyTargets}
             aiPanelDecisionProposalIds={aiPanelDecisionProposalIds}
             editorExtensions={pageEditorExtensions}

@@ -62,6 +62,9 @@ export function useOverlaySnapshotState({
   // 反響・同内容・採用のいずれかで「見終えた」文書スナップショット。作業中で見送ったものは
   // ここに入らないので、select に戻ったときにそれだけをもう一度見る。
   const reconciledDocumentSnapshotRef = useRef(overlay.overlaySnapshot);
+  // What this layer's copy of the shapes was made from: the document's overlay it last took in, or
+  // its own last write. A write sends it along, so only what changed from it reaches the document.
+  const overlayBaseRef = useRef<OverlaySnapshot>(initialSnapshot);
   const onChangeRef = useRef(onChange);
   const shapesRef = useRef(shapes);
   const assetsRef = useRef(assets);
@@ -120,6 +123,7 @@ export function useOverlaySnapshotState({
     lastEmittedSnapshotRef,
     seenDocumentSnapshotRef,
     reconciledDocumentSnapshotRef,
+    overlayBaseRef,
     onChangeRef,
     shapesRef,
     assetsRef,

@@ -56,8 +56,8 @@ async function sessionsFixture(existingDirectory?: string) {
   Object.defineProperty(sessions, "auth", { value: { user: () => actor ? { id: actor } : null,
     cancelSignIn: () => {}, config: { apiUrl: "https://sync.example.test" }, signOut: async () => { actor = null; },
     accountSignal: () => new AbortController().signal, authorization: async () => "Bearer fixture" } });
-  const internal = sessions as unknown as { registry: { files: Record<string, unknown> }; sessions: Map<string, unknown> };
-  internal.registry.files.file = { actorId: "actor", sharedDocumentId: "shared" };
+  const internal = sessions as unknown as { registry: unknown; sessions: Map<string, unknown> };
+  internal.registry = { version: 1, files: { file: { actorId: "actor", sharedDocumentId: "shared" } } };
   internal.sessions.set("file", { status: "offline", journal: { binding: { sharedDocumentId: "shared" }, pendingCount: () => 0, compact: async () => {} } });
   return { dir, sessions, setActor: (value: string) => { actor = value; } };
 }

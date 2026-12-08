@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { getDefaultPageLayout, type OverlaySnapshot, type SigmaDocument } from "@/features/document";
+import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const dots = [0.4, 0.5, 0.75, 2.5, 10];
@@ -63,7 +64,7 @@ test("circles retain their radii and undersized dots stay SVG through desktop un
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
     }, document);
-    await page.reload();
+    await openMaterial(page, fileId);
     await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
     await expect(page.getByRole("textbox", { name: "教材タイトル" })).toHaveValue("小さな円の変換");
     if (env.SIGMA_STUDIO_DEV_SERVER_URL) expect(new URL(page.url()).origin).toBe(new URL(env.SIGMA_STUDIO_DEV_SERVER_URL).origin);
