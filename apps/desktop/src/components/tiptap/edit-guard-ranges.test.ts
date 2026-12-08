@@ -90,3 +90,43 @@ describe("fragment edit guards", () => {
     expect(editor.getText()).not.toContain("禁止");
   });
 });
+
+describe("whole-block guards", () => {
+  function wholeBlock(refusesInputInPlace?: boolean) {
+    const guard: TextFlowEditGuard = {
+      blockId: "p1", guardId: "write", isPrimaryActionTarget: false, blockedMessage: "blocked", highlight: false,
+      presentation: { highlightedBlockClassName: "locked", partialBlockClassName: "partial", readOnlyBlockClassName: "readonly", characterClassName: "char", atomClassName: "atom" },
+      ...(refusesInputInPlace ? { refusesInputInPlace } : {}),
+    };
+    const blocked = vi.fn();
+    const editor = new Editor({
+      extensions: [StarterKit, Extension.create({
+        name: "testIds",
+        addGlobalAttributes: () => [{ types: ["paragraph"], attributes: { sigmaDocId: { default: null } } }],
+      }), EditGuardExtension.configure({ getGuards: () => new Map([["p1", guard]]), onBlockedAttempt: blocked })],
+      content: { type: "doc", content: [{ type: "paragraph", attrs: { sigmaDocId: "p1" }, content: [{ type: "text", text: "本文" }] }] },
+    });
+    editors.push(editor);
+    return { editor, blocked };
+  }
+
+  it("marks the block non-editable, where the browser drops keystrokes before the editor sees them", () => {
+    const { editor } = wholeBlock();
+    const block = editor.view.dom.querySelector("p")!;
+    expect(block.getAttribute("contenteditable")).toBe("false");
+    expect(block.getAttribute("aria-readonly")).toBe("true");
+  });
+
+  it("keeps the block editable when it refuses input in place, so the refusal reaches the editor and is announced", () => {
+    const { editor, blocked } = wholeBlock(true);
+    const block = editor.view.dom.querySelector("p")!;
+    expect(block.getAttribute("contenteditable")).not.toBe("false");
+    expect(block.getAttribute("aria-readonly")).toBe("true");
+    expect(block.className).toContain("readonly");
+    editor.view.dispatch(editor.state.tr.insertText("追記", 3));
+    editor.view.dispatch(editor.state.tr.insertText("変", 2).setMeta("composition", 1));
+    expect(editor.getText()).toBe("本文");
+    expect(blocked).toHaveBeenCalledTimes(2);
+    expect(blocked).toHaveBeenCalledWith("p1");
+  });
+});

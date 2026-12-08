@@ -174,7 +174,7 @@ test("the design rules reach every JS and TS file under src the same way", async
   const { componentRules, valueRules } = await import(pathToFileURL(path.join(DESKTOP, "eslint/design-system.mjs")).href);
   const ids = (rules) => Object.keys(rules).map((name) => `design-system/${name}`);
   const enabled = async (file) => {
-    const { rules = {} } = await eslint.calculateConfigForFile(path.join(DESKTOP, file));
+    const { rules = {} } = (await eslint.calculateConfigForFile(path.join(DESKTOP, file))) ?? {};
     const severity = (setting) => (Array.isArray(setting) ? setting[0] : setting);
     return new Set(Object.entries(rules).filter(([, setting]) => [2, "error"].includes(severity(setting))).map(([id]) => id));
   };
@@ -187,11 +187,117 @@ test("the design rules reach every JS and TS file under src the same way", async
     const tests = await enabled(`src/lib/design-scope-probe.test.${extension}`);
     for (const id of [...values, ...components]) assert.equal(tests.has(id), id === "design-system/no-os-picker", `${id} on .test.${extension}`);
   }
-  // 教材を紙面に描くコードは値の規則だけを、共通部品そのものは部品の規則だけを外す。
-  const rendering = await enabled("src/features/rendering/design-scope-probe.ts");
-  assert.deepEqual([values.some((id) => rendering.has(id)), components.every((id) => rendering.has(id))], [false, true]);
+  // 値の規則はフォルダごとには外さない。教材を描くフォルダに足したファイルも、何もしなければ検査される。
+  for (const probe of ["src/features/rendering/adapters/react/DesignScopeProbe.tsx", "src/components/print/paged-render/DesignScopeProbe.tsx"]) {
+    const rules = await enabled(probe);
+    assert.ok([...values, ...components].every((id) => rules.has(id)), probe);
+  }
+  // 外すのは、教材の中身だけを描くと確かめて一覧に書いたファイルの値の規則だけ。部品の規則はそのまま掛かる。
+  for (const { file } of await documentContentFiles()) {
+    const rules = await enabled(file);
+    assert.equal(values.some((id) => rules.has(id)), false, file);
+    if (!file.endsWith(".css")) assert.ok(components.every((id) => rules.has(id)), file);
+  }
+  // 共通部品そのものは部品の規則だけを外す。
   const shared = await enabled("src/components/ui/DesignScopeProbe.tsx");
   assert.deepEqual([values.every((id) => shared.has(id)), components.filter((id) => id !== "design-system/no-os-picker").some((id) => shared.has(id))], [true, false]);
+});
+
+// ---------------------------------------------------------------------------
+// Files left out of the value rules
+// ---------------------------------------------------------------------------
+
+const SPACING = "design-system/spacing-token";
+const documentContentFiles = async () => (await import(pathToFileURL(path.join(DESKTOP, "eslint.config.mjs")).href)).DOCUMENT_CONTENT_FILES;
+
+// 操作の要素と操作の役割。外したファイルにこれがあれば、アプリの操作のUIが混ざっている。
+const INTERACTIVE_ELEMENTS = new Set(["button", "input", "select", "textarea", "form", "details", "summary", "dialog", "option"]);
+const INTERACTIVE_ROLES = new Set(
+  "button link checkbox radio switch slider spinbutton textbox searchbox combobox listbox option menu menubar menuitem menuitemcheckbox menuitemradio tab tablist tree treeitem grid gridcell scrollbar dialog alertdialog".split(" "),
+);
+
+/**
+ * ファイルの中の、操作の要素・イベントの処理・操作の役割・フォーカスの順番と、アプリの文言 (i18n) や共通部品を使う箇所。
+ * 読み方は実際の設定のパーサー (TSX も読める) に任せ、その場の規則で木をたどる。
+ */
+async function operationsIn(file, text) {
+  const operations = {
+    meta: { type: "problem", schema: [] },
+    create(context) {
+      const at = (node, what) => context.report({ node, message: what });
+      const nameOf = (node) => (node?.type === "JSXIdentifier" ? node.name : node?.type === "JSXNamespacedName" ? `${node.namespace.name}:${node.name.name}` : undefined);
+      return {
+        ImportDeclaration(node) {
+          const from = String(node.source.value);
+          if (/(^|\/)i18n(\/|$)/.test(from) || from.startsWith("@/components/ui")) at(node, `import ${from}`);
+        },
+        JSXOpeningElement(node) {
+          const tag = nameOf(node.name);
+          if (INTERACTIVE_ELEMENTS.has(tag)) at(node, `<${tag}>`);
+        },
+        JSXAttribute(node) {
+          const name = nameOf(node.name);
+          const value = node.value?.type === "Literal" ? String(node.value.value) : undefined;
+          if (/^on[A-Z]/.test(name) || name === "tabIndex" || name === "contentEditable") at(node, name);
+          if (name === "role" && (value === undefined || INTERACTIVE_ROLES.has(value))) at(node, `role=${value ?? "{…}"}`);
+        },
+        CallExpression(node) {
+          if (node.callee.type === "Identifier" && ["useT", "createTranslator"].includes(node.callee.name)) at(node, `${node.callee.name}()`);
+        },
+      };
+    },
+  };
+  const ESLint = await desktopESLint();
+  const eslint = new ESLint({
+    cwd: DESKTOP,
+    overrideConfig: [{ files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"], plugins: { probe: { rules: { operations } } }, rules: { "probe/operations": "error" } }],
+    ruleFilter: ({ ruleId }) => ruleId === "probe/operations",
+  });
+  const [result] = await eslint.lintText(text, { filePath: path.join(DESKTOP, file) });
+  assert.equal(result.messages.filter(({ fatal }) => fatal).length, 0, `${file} を読めない`);
+  return result.messages.map(({ line, message }) => `${line}: ${message}`);
+}
+
+test("files left out of the value rules only draw document content", async () => {
+  const files = await documentContentFiles();
+  assert.ok(files.length > 0);
+  for (const { file, reason } of files) {
+    assert.ok(typeof reason === "string" && reason.trim().length > 0, `${file}: 理由を1行書く`);
+    const text = readFileSync(path.join(DESKTOP, file), "utf8");
+    if (file.endsWith(".css")) continue;
+    assert.deepEqual(await operationsIn(file, text), [], `${file} に操作のUIかアプリの文言がある。別のコンポーネントのファイルに分ける`);
+  }
+  // 見つけ方そのものの確かめ: 操作のUIが混ざったファイルは、この一覧に入れられない。
+  const found = async (file, text = readFileSync(path.join(DESKTOP, file), "utf8")) => (await operationsIn(file, text)).map((entry) => entry.replace(/^\d+: /, ""));
+  const graph = await found("src/features/rendering/adapters/react/Graph2DPreview.tsx");
+  for (const expected of ["onPointerDown", "useT()", "import @/lib/i18n/react"]) assert.ok(graph.includes(expected), expected);
+  const surface = await found("src/components/print/paged-render/PagedRenderSurface.tsx");
+  for (const expected of ["onClick", "useT()", "import @/components/ui/Button"]) assert.ok(surface.includes(expected), expected);
+  assert.deepEqual(await found("src/lib/operations-probe.tsx", 'export const A = () => <div role="button" tabIndex={0}><input /><span role="img" /></div>;'), ["role=button", "tabIndex", "<input>"]);
+});
+
+// Reviewer の再現手順: 教材を描くフォルダにある操作のUI (グラフの切り取りの案内、印刷プレビューの失敗の案内) に、
+// 直書きの色と余白を足す。フォルダごと外していたときは ESLint も design:check も通っていた。
+test("raw colors and spacing added to operation UI in rendering files fail through the real config and design:check", async () => {
+  const ESLint = await desktopESLint();
+  const eslint = new ESLint({ cwd: DESKTOP });
+  const injected = ' style={{ color: "#e11d48", background: "#fff1f2", padding: "13px" }}';
+  const cases = [
+    { file: "src/features/rendering/adapters/react/Graph2DPreview.tsx", anchor: '<div className="graph2d-crop-hint" role="note"' },
+    { file: "src/components/print/paged-render/PagedRenderSurface.tsx", anchor: '<section className="paged-surface-stalled" role="alert"' },
+  ];
+  const byPlace = (a, b) => a.line - b.line || a.rule.localeCompare(b.rule);
+  for (const { file, anchor } of cases) {
+    const baseText = readFileSync(path.join(DESKTOP, file), "utf8");
+    assert.equal(baseText.split(anchor).length, 2, `${file}: ${anchor}`);
+    const headText = baseText.replace(anchor, anchor + injected);
+    const line = headText.slice(0, headText.indexOf(anchor)).split("\n").length;
+    const expected = [COLOR, COLOR, SPACING].map((rule) => ({ file, line, rule })).sort(byPlace);
+    const [result] = await eslint.lintText(headText, { filePath: path.join(DESKTOP, file) });
+    const design = result.messages.filter(({ ruleId }) => ruleId?.startsWith("design-system/")).map(({ ruleId, line }) => ({ file, line, rule: ruleId }));
+    assert.deepEqual(design.sort(byPlace), expected, file);
+    assert.deepEqual((await addedIn([{ file, baseText, headText }])).sort(byPlace), expected, file);
+  }
 });
 
 test("replacing one raw icon button and adding another in TSX fails", async () => {
