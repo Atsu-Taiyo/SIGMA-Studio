@@ -70,9 +70,13 @@ class SharingServer {
 
   /**
    * Shares `material` the way the app does: its images go to the server with their type, and the
-   * material keeps their hashes. `untyped` stores them without a type, which the app refuses to read.
+   * material keeps their hashes (`prepareSharedAssets`).
+   * - `addedWhileShared`: the images were added in the app after sharing began, so the material
+   *   names them by the random UUID the shared session gives them (`renderer/session.ts`).
+   * - `untyped`: the server keeps them without a type, which the app refuses to read.
+   * - `tampered`: the server returns other bytes than the ones the hash names.
    */
-  share(material: SigmaDocument, options: { untyped?: boolean } = {}): string {
+  share(material: SigmaDocument, options: { addedWhileShared?: boolean; untyped?: boolean; tampered?: boolean } = {}): string {
     const fileId = crypto.randomUUID();
     const assets = new Map<string, StoredAsset>();
     const stored = JSON.parse(JSON.stringify(material)) as SigmaDocument;
@@ -80,9 +84,9 @@ class SharingServer {
       const match = /^data:([^;]+);base64,(.*)$/u.exec(asset.props.src ?? "");
       if (!match) continue;
       const bytes = Buffer.from(match[2], "base64");
-      const hash = createHash("sha256").update(bytes).digest("hex");
-      assets.set(hash, { bytes, type: options.untyped ? undefined : match[1] });
-      asset.props.src = `sigma-doc-storage://${hash}`;
+      const id = options.addedWhileShared ? crypto.randomUUID() : createHash("sha256").update(bytes).digest("hex");
+      assets.set(id, { bytes: options.tampered ? Buffer.concat([bytes, Buffer.from("\n")]) : bytes, type: options.untyped ? undefined : match[1] });
+      asset.props.src = `sigma-doc-storage://${id}`;
     }
     const document = new SharedDocument();
     document.initialize(JSON.parse(JSON.stringify(stored)) as ObjectValue, { sharedDocumentId: fileId, epoch: 1 });
@@ -258,6 +262,26 @@ for (const { defect, caughtBy } of DEFECTS) {
     expect(failures.join("\n")).toMatch(caughtBy);
   });
 }
+
+test("an image added in the app after sharing began (named by a UUID) is in the CLI's PDF", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  const fileId = server.share(parityProbeMaterial(), { addedWhileShared: true });
+  const ids = [...server.materials.get(fileId)!.assets.keys()];
+  expect(ids, "the probe's SVG, stored under a UUID").toEqual([expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u)]);
+  const output = testInfo.outputPath("probe-added-while-shared.pdf");
+  const result = await pdf(fileId, output);
+  expect(result.output, JSON.stringify(result.output)).toMatchObject({ ok: true, data: { pageCount: 1 } });
+  // The figure region holds the SVG: a PDF without it, or with another, differs from the app's page there.
+  const { failures } = await compareWithApp(PROBE, readFileSync(output), (name, data) => writeFileSync(testInfo.outputPath(`added-${name}`), data));
+  expect(failures).toEqual([]);
+});
+
+test("an image named by its hash that the server returns with other bytes is refused", async () => {
+  const output = path.join(directory, "tampered.pdf");
+  const result = await pdf(server.share(parityProbeMaterial(), { tampered: true }), output);
+  expect(result).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "INVALID_ASSET_RESPONSE" } } });
+  expect(existsSync(output)).toBe(false);
+});
 
 test("an image the server returns without a type stops the PDF, as it stops the app's", async () => {
   const output = path.join(directory, "untyped.pdf");

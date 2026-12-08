@@ -147,9 +147,15 @@ PagedRenderSurfaceの資産待ちは、15秒を超えても購読を続け、フ
 同じ出所から返す。
 
 CLI の Chromium は名前解決を止めて起動し、同梱した表示部品と教材以外への要求を断る。フォントは同梱分だけを
-使う。共有画像の種類は、アプリと同じ `sharedImageSource` (`electron/collaboration/shared-assets.ts`) で
-サーバーの `Content-Type` から決める。中身から推測しないこと (種類が無い・対応外の画像はアプリと同じく
-`PDF_IMAGE_UNAVAILABLE` で止まる)。
+使う。共有画像の扱いはアプリと同じ `electron/collaboration/shared-assets.ts` を通り、CLI だけの規則を作らない。
+
+- 教材の中の参照の形は `STORAGE_SOURCE` (`sigma-doc-storage://<id>`)、教材から ID を集めるのは `storageAssetIds`。
+  ID は、共有したときの画像なら中身の SHA-256 (`contentAssetId`)、共有を始めたあとにアプリで足した画像なら
+  ランダムな UUID になる。どちらも印刷する。
+- 中身で名付けた ID はハッシュを照合し、合わなければ断る (`isSharedAssetContent`、`INVALID_ASSET_RESPONSE`)。
+  UUID は照合する値が無いので、アプリと同じくサーバーの応答を使う。
+- 種類は `sharedImageSource` でサーバーの `Content-Type` から決める。中身から推測しないこと (種類が無い・対応外の
+  画像はアプリと同じく `PDF_IMAGE_UNAVAILABLE` で止まる)。
 
 CLI の PDF の比較は、下の「パリティテスト」の `pdf-editor-parity.spec.ts` と同じもの (`tests/electron/pdf-parity-metrics.ts`) をそのまま
 使う。CLI 専用の比較や閾値は作らない。

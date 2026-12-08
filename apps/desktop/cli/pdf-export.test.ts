@@ -87,11 +87,14 @@ it.skipIf(process.platform === "darwin")("stops with CHROMIUM_NOT_FOUND when no 
 it("puts each stored image in the material as a data URL and leaves the ones it cannot read", async () => {
   const known = `sigma-doc-storage://${"a".repeat(64)}`;
   const unknown = `sigma-doc-storage://${"b".repeat(64)}`;
+  // An image added after sharing began: the app's shared session names it by a random UUID.
+  const added = "sigma-doc-storage://3f2b8c1e-5d4a-4e6b-9c7d-0a1b2c3d4e5f";
   const material = {
     version: "2.0", docId: "doc", metadata: { title: "画像" }, content: [],
     pageLayout: { overlay: { overlaySnapshot: { version: 1, shapes: [], assets: {
       first: { id: "first", type: "image", props: { src: known } },
       again: { id: "again", type: "image", props: { src: known } },
+      later: { id: "later", type: "image", props: { src: added } },
       lost: { id: "lost", type: "image", props: { src: unknown } },
       caption: { id: "caption", type: "image", props: { src: `see ${known}` } },
     } } } },
@@ -99,14 +102,16 @@ it("puts each stored image in the material as a data URL and leaves the ones it 
   const reads: string[] = [];
   const result = await inlineStoredImages(material, async (source) => {
     reads.push(source);
-    return source === known ? "data:image/png;base64,AAAA" : undefined;
+    if (source === known) return "data:image/png;base64,AAAA";
+    return source === added ? "data:image/svg+xml;base64,PHN2Zy8+" : undefined;
   });
   const assets = (result as unknown as { pageLayout: { overlay: { overlaySnapshot: { assets: Record<string, { props: { src: string } }> } } } })
     .pageLayout.overlay.overlaySnapshot.assets;
   expect(Object.fromEntries(Object.entries(assets).map(([key, asset]) => [key, asset.props.src]))).toEqual({
-    first: "data:image/png;base64,AAAA", again: "data:image/png;base64,AAAA", lost: unknown, caption: `see ${known}`,
+    first: "data:image/png;base64,AAAA", again: "data:image/png;base64,AAAA", later: "data:image/svg+xml;base64,PHN2Zy8+",
+    lost: unknown, caption: `see ${known}`,
   });
-  expect(reads.sort()).toEqual([known, unknown]);
+  expect(reads.sort()).toEqual([added, known, unknown]);
   expect(JSON.stringify(material)).not.toContain("data:image");
 });
 

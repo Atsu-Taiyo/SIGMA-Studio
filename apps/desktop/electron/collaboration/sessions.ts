@@ -44,8 +44,8 @@ import { CollaborationAuth, collaborationConfig } from "./auth";
 import { PersonalDataClient } from "./personal-data";
 import { CollaborationProfiles } from "./profiles";
 import { ASSET_RECOVERY_REQUIRED, CollaborationHttpError, HeldRefusal, isAssetRefusal, isAssetUploadRefusal, isEditRefusal, readResponseBytes, readResponseJson, responseError, retryDelay, syncFailureStatus } from "./transport";
-import { documentImageReferences, mergedOperationId, mergeOperationUpdates, MISSING_IMAGE_PLACEHOLDER, STORAGE_SOURCE, updateAssetReferences } from "./asset-repair";
-import { parseSharedImage, prepareSharedAssets, sharedImageSource } from "./shared-assets";
+import { documentImageReferences, mergedOperationId, mergeOperationUpdates, MISSING_IMAGE_PLACEHOLDER, updateAssetReferences } from "./asset-repair";
+import { contentAssetId, parseSharedImage, prepareSharedAssets, sharedImageSource, STORAGE_SOURCE, storageAssetIds } from "./shared-assets";
 import { durableWrite, SharedDocumentJournal, type JournalSummary } from "./journal";
 import { logLedgerEvent } from "../ledger-log";
 import { isRemoteId, readAgentTokenCreation, readAgentTokenList, readAgentTokenRevocation, readAgentTokenRevocations, validBackup, validateAcknowledgements, validateApproval, validateDocumentIdentity, validateSnapshot, validateSync } from "./response-validation";
@@ -942,7 +942,7 @@ export class CollaborationSessions {
       if (!isObject(value)) return value;
       const result: Record<string, unknown> = {};
       for (const [key, child] of Object.entries(value)) {
-        const match = key === "src" && typeof child === "string" ? /^sigma-doc-storage:\/\/([A-Za-z0-9_-]{1,180})$/.exec(child) : null;
+        const match = key === "src" && typeof child === "string" ? STORAGE_SOURCE.exec(child) : null;
         if (!match) { result[key] = await embed(child); continue; }
         const id = match[1];
         if (!images.has(id) && totalAssetBytes >= previewAssetBudget) images.set(id, omittedImage);
@@ -2023,7 +2023,7 @@ export class CollaborationSessions {
               if (!assetId) {
                 try { image = parseSharedImage(value.src); source = value.src; } catch { /* no image inline: a placeholder */ }
               }
-              const replacement = createHash("sha256").update(image.bytes).digest("hex");
+              const replacement = contentAssetId(image.bytes);
               added.set(replacement, source);
               value.src = `sigma-doc-storage://${replacement}`;
               if (typeof value.mimeType === "string" || value.mimeType === null) value.mimeType = image.type;
@@ -2808,21 +2808,3 @@ function isPresenceParticipant(value: unknown): value is PresenceParticipant {
 
 const MAX_VERSION_ASSETS = 500;
 
-/** The `sigma-doc-storage://` image ids a document refers to. */
-function storageAssetIds(document: unknown): string[] {
-  const ids = new Set<string>();
-  const visit = (value: unknown): void => {
-    if (typeof value === "string") {
-      const match = /^sigma-doc-storage:\/\/([A-Za-z0-9_-]{1,180})$/.exec(value);
-      if (match) ids.add(match[1]);
-      return;
-    }
-    if (Array.isArray(value)) {
-      for (const child of value) visit(child);
-      return;
-    }
-    if (isObject(value)) for (const child of Object.values(value)) visit(child);
-  };
-  visit(document);
-  return [...ids];
-}

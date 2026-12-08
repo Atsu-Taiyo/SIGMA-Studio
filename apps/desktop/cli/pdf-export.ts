@@ -12,6 +12,7 @@ import {
   type PdfPrintOptions,
   type PdfPrintPage,
 } from "../electron/pdf-output-session";
+import { storageAssetIds } from "../electron/collaboration/shared-assets";
 import { AgentCliError } from "./agent-client";
 import { Chromium, findChromium } from "./chromium";
 import { loadPrintAssets, type PrintAssets } from "./print-assets";
@@ -29,7 +30,6 @@ const SOURCE_VIEWPORT = { width: 1280, height: 960 };
 /** The surface's revision must hold this long: a late decorating pass re-cuts the pages. */
 const STABLE_REVISION_MS = 500;
 const POLL_MS = 100;
-const STORAGE_REFERENCE = /^sigma-doc-storage:\/\/[0-9a-f]{64}$/u;
 
 export interface PdfExportRequest {
   output: string;
@@ -108,23 +108,17 @@ async function outputPath(file: string): Promise<string> {
 
 /**
  * The app draws a shared material's images from its own store (`sigma-doc-storage://`). Here each
- * one is fetched from the sharing server, checked against its hash, and put in the material as the
- * data URL the renderer accepts for any image. One that cannot be resolved stays as it is, and the
- * export stops at it (`PDF_IMAGE_UNAVAILABLE`) instead of printing the page without it.
+ * one the app would find (`storageAssetIds`: content hashes and the UUIDs of images added while
+ * shared) is fetched from the sharing server and put in the material as the data URL the renderer
+ * accepts for any image. One that cannot be resolved stays as it is, and the export stops at it
+ * (`PDF_IMAGE_UNAVAILABLE`) instead of printing the page without it.
  */
 export async function inlineStoredImages(
   document: SigmaDocument,
   readImage: (source: string) => Promise<string | undefined>,
 ): Promise<SigmaDocument> {
-  const sources = new Set<string>();
-  const collect = (value: unknown): void => {
-    if (typeof value === "string") {
-      if (STORAGE_REFERENCE.test(value)) sources.add(value);
-    } else if (Array.isArray(value)) value.forEach(collect);
-    else if (value && typeof value === "object") Object.values(value).forEach(collect);
-  };
-  collect(document);
-  if (!sources.size) return document;
+  const sources = storageAssetIds(document).map((id) => `sigma-doc-storage://${id}`);
+  if (!sources.length) return document;
   const resolved = new Map<string, string>();
   for (const source of sources) {
     const image = await readImage(source);
