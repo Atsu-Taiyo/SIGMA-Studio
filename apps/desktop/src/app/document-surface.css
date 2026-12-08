@@ -2542,9 +2542,20 @@ u:has(.math-preview) .inline-math-node {
   overflow: visible;
 }
 
-/* 数式の元の TeX。読み上げとクローラのための文字で、見た目には出さない。 */
+/*
+ * 数式の元の TeX。読み上げとクローラのための文字で、見た目には出さない。
+ * 位置の基準はその数式 (すぐ外側の要素) にして、左上に置く。基準が無いとページを基準に式の終わりへ置かれ、
+ * 段落の中で横に送っている長い式のぶんだけページが横に伸びる。`:has` の無いブラウザでも、
+ * 左上に置くのでページの幅は超えない。
+ */
+.sigma-doc-flow :has(> [data-sigma-math-source]) {
+  position: relative;
+}
+
 .sigma-doc-flow [data-sigma-math-source] {
   position: absolute;
+  top: 0;
+  inset-inline-start: 0;
   width: 1px;
   height: 1px;
   margin: -1px;
