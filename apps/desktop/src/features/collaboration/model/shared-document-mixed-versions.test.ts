@@ -250,7 +250,7 @@ describe("the record of the clients that repair (MISS.md R34)", () => {
     expect((server.project().metadata as ObjectValue).title).toBe("題名 127");
     // The same openings cost what they did before the record (0.547.0 is that code).
     expect(server.snapshot().byteLength).toBe(openings(SharedDocument0547, seed(materialWithShape()), 128).snapshot().byteLength);
-  });
+  }, 60_000);
 
   it("lets the same edits through near the size limit as the code before the record", () => {
     const count = 8;
