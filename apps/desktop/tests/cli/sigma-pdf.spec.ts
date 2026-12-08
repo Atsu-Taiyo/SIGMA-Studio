@@ -12,7 +12,7 @@ import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import type { InlineNode, ParagraphNode, SigmaDocument } from "@/features/document";
 import { b4TwoColumnMaterial } from "../electron/pdf-output-regression.fixture";
-import { comparePageImages, comparePageTextPositions, evaluatePageParity, inspectPdf, type PageParityThresholds } from "../electron/pdf-parity-metrics";
+import { comparePageImages, comparePageTextPositions, evaluatePageParity, inspectPdf } from "../electron/pdf-parity-metrics";
 import { BUNDLED_FONT, PT_PER_MM } from "../helpers/pdf-file";
 import { CLI_PARITY_MATERIALS, licensedSvg, parityProbeMaterial, readReference, type CliParityMaterial, type ProbeDefect } from "./pdf-parity-reference";
 
@@ -168,15 +168,12 @@ test.afterEach(() => {
 const pdf = (fileId: string, output: string, overrides: Record<string, string> = {}) =>
   runCli(["--profile", path.join(directory, "profile"), "pdf", fileId, output], { ...env, ...overrides });
 
-/** On Linux the CLI's PDF is held to these instead of the material's own bar (see `cliThresholds`). */
-const LINUX_THRESHOLDS: Partial<PageParityThresholds> = {};
-
-/** The bar a material's PDF from the CLI meets: the app's (`CliParityMaterial.thresholds`). */
-function cliThresholds(item: CliParityMaterial): PageParityThresholds {
-  return process.platform === "linux" ? { ...item.thresholds, ...LINUX_THRESHOLDS } : item.thresholds;
-}
-
-/** #594's comparison of each page of `bytes` with the app's editor screen for `item` (`pdf-parity-reference.ts`). */
+/**
+ * #594's comparison of each page of `bytes` with the app's editor screen for `item` (`pdf-parity-reference.ts`),
+ * held to the bar the app's own PDF meets (`item.thresholds`) on every OS. Linux has no bar of its own: its
+ * Chromium rounds advances to whole pixels at scale 1, but on the materials here that moves characters at most
+ * 0.69px (p95 0.08px) against the 2px / 1.5px limits, and the pixels it changes are anti-aliasing edges.
+ */
 async function compareWithApp(item: CliParityMaterial, bytes: Uint8Array, save?: (name: string, data: Buffer) => void) {
   const reference = await readReference(item.name);
   const inspection = await inspectPdf(bytes);
@@ -200,7 +197,7 @@ async function compareWithApp(item: CliParityMaterial, bytes: Uint8Array, save?:
         maxDxPx: textDiff.maxDxPx, p95DxPx: textDiff.p95DxPx, maxDyPx: textDiff.maxDyPx, p95DyPx: textDiff.p95DyPx,
         unmatched: textDiff.unmatchedSamples, charCountMismatches: textDiff.charCountMismatches,
       },
-      failures: evaluatePageParity(imageDiff, textDiff, cliThresholds(item)).failures,
+      failures: evaluatePageParity(imageDiff, textDiff, item.thresholds).failures,
     });
   }
   return { inspection, pages, failures: pages.flatMap(page => page.failures) };

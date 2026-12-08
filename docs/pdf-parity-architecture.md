@@ -147,10 +147,25 @@ PagedRenderSurfaceの資産待ちは、15秒を超えても購読を続け、フ
 同じ出所から返す。
 
 CLI の Chromium は名前解決を止めて起動し、同梱した表示部品と教材以外への要求を断る。フォントは同梱分だけを
-使う。`tests/cli/sigma-pdf.spec.ts` が CLI の PDF をアプリの基準画像
-(`tests/electron/pdf-output-regression.spec.ts-snapshots`) と比べる (CI の `cli-pdf`、Linux x64 と arm64)。
-macOS ではアプリと同じ閾値で一致する。Linux の Chromium は画面倍率 1 で字送りを整数ピクセルに丸めるので、
-文字が1ピクセル未満ずれる分だけ色差の閾値を緩めている (根拠の数値は spec の `IMAGE_TOLERANCE`)。
+使う。共有画像の種類は、アプリと同じ `sharedImageSource` (`electron/collaboration/shared-assets.ts`) で
+サーバーの `Content-Type` から決める。中身から推測しないこと (種類が無い・対応外の画像はアプリと同じく
+`PDF_IMAGE_UNAVAILABLE` で止まる)。
+
+CLI の PDF の比較は、下の「パリティテスト」の `pdf-editor-parity.spec.ts` と同じもの (`tests/electron/pdf-parity-metrics.ts`) をそのまま
+使う。CLI 専用の比較や閾値は作らない。
+
+- 基準は、アプリのエディター画面 (`captureEditorPages`) を macOS で撮った `tests/cli/pdf-reference/<教材>/`
+  (画像と、文字ごとの位置・領域の JSON)。教材は `tests/cli/pdf-parity-reference.ts` が持つ。撮り直すときは
+  Mac で `SIGMA_UPDATE_CLI_PDF_REFERENCE=1` を付けて `tests/electron/cli-pdf-reference.spec.ts` を流す。
+- 同じ spec がアプリの PDF をこの基準に照らす (CI の `pdf-parity`)。`tests/cli/sigma-pdf.spec.ts` は CLI の PDF を
+  同じ基準・同じ上限 (`PAGE_PARITY_THRESHOLDS`、`<ol>` を含む教材は `ORDERED_LIST_PARITY_THRESHOLDS`) に照らす
+  (CI の `cli-pdf`、Linux x64 と arm64)。基準を共有しているので、片方だけが画面からずれれば落ちる。
+- 見本の教材 (`probe`) から小数点・文末の高さ・分数の横線を壊した PDF を CLI で作り、比較で落ちることを
+  確かめる。小数点を同じ幅の空白に替えると画素はほとんど変わらないので、文字の数 (ページごとの文字の多重集合)
+  で落とす。
+- Linux の Chromium は画面倍率 1 で字送りを整数ピクセルに丸めるが、Linux の上限は分けていない。見本の教材での
+  ずれは文字の位置で最大 0.69px (p95 0.08px)、上下は macOS と同じで、変わる画素はアンチエイリアスの縁に
+  とどまり、#594 の上限 (dx・dy は最大 2px・p95 1.5px) に収まる。CI の要約に教材・ページごとの数値が出る。
 
 ## PrintPreview の位置づけ
 

@@ -1,10 +1,9 @@
 import { createCanvas } from "@napi-rs/canvas";
 
 /**
- * Reads a saved PDF the way a PDF viewer does, for the checks that compare a PDF with its baseline
- * pages: the app's (`tests/electron/pdf-output-regression.spec.ts`) and the CLI's
- * (`tests/cli/sigma-pdf.spec.ts`). Both render with the same scale, so their images compare with
- * the same baseline files.
+ * Reads a saved PDF the way a PDF viewer does, for `tests/electron/pdf-output-regression.spec.ts`.
+ * The paper and font rules (`PT_PER_MM`, `BUNDLED_FONT`) are shared with the CLI's checks
+ * (`tests/cli/sigma-pdf.spec.ts`), which compare pages with #594's `pdf-parity-metrics.ts` instead.
  */
 
 export const PT_PER_MM = 72 / 25.4;
