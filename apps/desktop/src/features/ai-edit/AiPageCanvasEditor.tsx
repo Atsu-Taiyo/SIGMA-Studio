@@ -387,7 +387,7 @@ function useAiPageCanvasExtension({
       requestId: runCardRequestIdRef.current,
       roomId: preview.roomId,
       anchorElement,
-      provider: preview.providers[0] ?? "chatgpt",
+      provider: preview.providers.find((provider) => provider !== "external") ?? "chatgpt",
       anchorBlockId: preview.targetId || null,
     });
   }, []);

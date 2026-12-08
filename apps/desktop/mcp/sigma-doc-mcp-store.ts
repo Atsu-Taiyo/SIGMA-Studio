@@ -97,6 +97,11 @@ export async function loadDocumentForFile(
   file: LocalDocumentMetadata;
   document: SigmaDocument;
 }> {
+  const authoritative = await store.readAuthoritativeDocument(fileId);
+  if (authoritative) {
+    observeDocumentRead(path.dirname(store.getDataDir()), fileId, authoritative.document);
+    return authoritative;
+  }
   const file = knownFile ?? await getFileMetadata(store, fileId);
   const userData = path.dirname(store.getDataDir());
   const shared = await readSharedDocument(userData, fileId);

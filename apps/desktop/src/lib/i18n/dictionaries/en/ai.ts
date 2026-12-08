@@ -256,6 +256,7 @@ export const ai = {
   preview: {
     fallbackSummary: "AI edit",
     providerEdit: "{{provider}} edit",
+    externalProvider: "External AI",
   },
   diff: {
     statsAria: "Diff summary",
