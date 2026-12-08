@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:e2e:electron": "playwright test --config playwright.electron.config.ts",
+    "test:e2e:cli": "playwright test --config playwright.cli.config.ts",
     "test:e2e:export": "node scripts/serve-static-export.mjs",
     "perf:build": "node scripts/perf-build.mjs",
     "perf:probe": "node scripts/perf-probe.mjs",

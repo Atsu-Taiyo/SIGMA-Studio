@@ -46,6 +46,16 @@ function workspaceOf(nodes: Map<string, CatalogNode>, node: CatalogNode): string
   return SHARED_ITEMS_WORKSPACE_ID;
 }
 
+/** The image types the app stores (`SUPPORTED_OVERLAY_IMAGE_MIME_TYPES`), told apart by their bytes. */
+function imageType(bytes: Uint8Array): string | undefined {
+  const head = Buffer.from(bytes.subarray(0, 4096));
+  if (head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return "image/jpeg";
+  if (head.toString("latin1", 0, 4) === "RIFF" && head.toString("latin1", 8, 12) === "WEBP") return "image/webp";
+  if (/<svg[\s>]/u.test(head.toString("utf8"))) return "image/svg+xml";
+  return undefined;
+}
+
 function fileMetadata(library: ToolLibrary, node: CatalogNode, snapshot?: SharedSnapshot): LocalDocumentMetadata {
   const fileId = node.sharedDocumentId!;
   return {
@@ -109,6 +119,18 @@ export class SharedLibrary {
   }
 
   async readSvgSource(fileId: string, source: string): Promise<string | undefined> {
+    const bytes = await this.readAsset(fileId, source);
+    return bytes && `data:image/svg+xml;base64,${Buffer.from(bytes).toString("base64")}`;
+  }
+
+  /** A stored image as a data URL of its own type, for drawing the material outside the app. */
+  async readImageSource(fileId: string, source: string): Promise<string | undefined> {
+    const bytes = await this.readAsset(fileId, source);
+    const type = bytes && imageType(bytes);
+    return type && `data:${type};base64,${Buffer.from(bytes).toString("base64")}`;
+  }
+
+  private async readAsset(fileId: string, source: string): Promise<Uint8Array | undefined> {
     const match = /^sigma-doc-storage:\/\/([0-9a-f]{64})$/u.exec(source);
     if (!match) return undefined;
     await this.node(fileId);
@@ -117,7 +139,7 @@ export class SharedLibrary {
     if (createHash("sha256").update(bytes).digest("hex") !== match[1]) {
       throw new AgentCliError("INVALID_ASSET_RESPONSE", "共有画像の内容が保存時のハッシュと一致しません。");
     }
-    return `data:image/svg+xml;base64,${Buffer.from(bytes).toString("base64")}`;
+    return bytes;
   }
 
   sessions(fileId: string, epoch: number): SharedProposalSessions {

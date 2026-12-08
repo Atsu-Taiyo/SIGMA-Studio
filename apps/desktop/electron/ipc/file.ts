@@ -12,6 +12,7 @@ import {
   renderPdfOutputSession,
   type PdfOutputSessionExpectation,
 } from "../pdf-output-session";
+import { electronPdfOutputTarget } from "../pdf-output-window";
 
 const te = createCurrentLocaleTranslator("error");
 
@@ -146,7 +147,7 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
     const profile = new PdfExportProfile();
     // Each failure reaches the preview as the sentence the user reads (#549): an internal code or a
     // bare errno there says nothing about what to do next.
-    const pdf = await renderPdfOutputSession(sender, outputSession, deps.resolveSessionImage).catch((error: unknown) => {
+    const pdf = await renderPdfOutputSession(electronPdfOutputTarget(sender), outputSession, deps.resolveSessionImage).catch((error: unknown) => {
       if (error instanceof Error && error.message.includes("PDF_IMAGE_UNAVAILABLE")) {
         throw new Error(te("electron.pdf.imageUnavailable"));
       }

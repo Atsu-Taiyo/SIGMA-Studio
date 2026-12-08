@@ -27,6 +27,7 @@ node sigma.cjs tools read_local_document
 | `read <fileId> [--full]` | 最新の文書 revision と教材の概要を読む。`--full` で SigmaDoc JSON を読む |
 | `tools [name]` | 利用できるツールの一覧、または指定ツールの説明と `inputSchema` を返す |
 | `call <tool> [--input <json> \| --input-file <path>] [--dry-run] [--yes]` | 公開ツールを呼ぶ。教材編集の成功時は操作 ID・変更対象・文書 revision を返す |
+| `pdf <fileId> <output.pdf>` | 教材を PDF に書き出す。アプリの「PDFを書き出し」（解答つき）と同じ紙面になる（[PDF に書き出す](#pdf-に書き出す)） |
 | `skill print` / `skill export <directory>` | エージェント用の `SKILL.md` を表示または書き出す |
 | `mcp [--yes]` | 同じ共有教材ツールを stdio MCP で提供する |
 
@@ -37,6 +38,47 @@ node sigma.cjs tools read_local_document
 元に戻す場合は、利用者がアプリの「過去の版」を開きます。初回のエージェント編集や、人間の変更後の最初のエージェント編集の直前の版は、サーバーが保護版として残し、一覧でも保護版と分かるように表示されます（表示はアプリのトークン管理 #554 に含まれます）。エージェントが続けて編集した場合は同じ保護版が残ります。
 
 すでに送った操作の応答を受け取れなかったときは、同じ引数で再実行すると保存済みの操作を再試行します。そのための状態は `$XDG_STATE_HOME/sigma`（未設定なら `~/.local/state/sigma`）にサーバーとトークンごとに分けて保持します。`--profile <directory>` でその親ディレクトリを指定できます。通常の出力は JSON で、失敗時は終了コード 1 です。共同編集サーバーが要求を断ったときは、どの要求（認証の確認、一覧、読み取り、画像、承認）でも、サーバーの理由をそのまま `error.code` に入れ、HTTP の状態を `error.details.status` に添えます。`error.message` と `error.nextAction` は、理由ごとの意味と次にすることです（`apps/desktop/cli/server-failure.ts` の表。同じ理由でも、読み取り・画像・承認のどれを断ったかで意味が変わるものは分けています）。`error.retryable` が true なら、エージェントが待つか読み直すか編集を作り直せば通ります。false なら、利用者かサーバーの側で何かが変わるまで通りません。たとえば承認の時点でトークンが失効していれば `AGENT_TOKEN_INVALID`、書き込みが許されていなければ `AGENT_TOKEN_FORBIDDEN` で、トークンや権限を確かめるよう案内します。共有したアプリが最初の内容をまだ送っていない教材を読めば `NOT_INITIALIZED` で、そのアプリでの同期を待つよう案内します。この CLI の知らない理由のときだけ、HTTP の状態から案内を決めます。`mcp` はプロトコル、`skill print` は Markdown を出力します。
+
+## PDF に書き出す
+
+```sh
+node sigma.cjs pdf <fileId> ./教材.pdf
+```
+
+デスクトップ版の「PDFを書き出し」と同じ紙面（解答つき）の PDF を作ります。CLI はデスクトップ版の表示部品（静的ビルドの `/print` ルートと、その JavaScript・CSS・フォント）を `sigma.cjs` に同梱しており、VM のヘッドレス Chromium でそれを開いて、アプリと同じ出力処理（`apps/desktop/electron/pdf-output-session.ts`）で1ページずつ印刷して結合します。CLI 用の別の描き方はありません。同じ処理は MCP のツール `export_pdf`（`call export_pdf` や `mcp`）からも呼べます。
+
+成功すると、書き出したファイルの絶対パス（`data.file`）、ページ数（`data.pageCount`）、用紙の幅と高さ（`data.pageWidthMm`・`data.pageHeightMm`）、バイト数（`data.bytes`）、読んだ教材の revision（`data.revision`）を返します。出力先は `.pdf` で終わるファイル名で、フォルダは先に作っておきます。同名のファイルは置き換えます（一時ファイルに書いてから名前を変えるので、途中で失敗しても元のファイルは壊れません）。教材は変更しません。
+
+**Chromium** は CLI に含まれず、CLI がダウンロードすることもありません。次の順に探します。
+
+1. 環境変数 `SIGMA_CHROMIUM` に指定した実行ファイル
+2. Playwright が入れたブラウザ（`PLAYWRIGHT_BROWSERS_PATH`、未設定なら Linux は `$XDG_CACHE_HOME/ms-playwright` か `~/.cache/ms-playwright`）。ヘッドレスシェルを先に、新しい版を先に使います
+3. `PATH` 上の `chrome-headless-shell`、`chromium`、`chromium-browser`、`google-chrome`、`google-chrome-stable`、`chrome`
+
+見つからないときは `CHROMIUM_NOT_FOUND` で終了し、`error.nextAction` に公式の入れ方を1行で示します。CLI が検証した Playwright の版を指定したコマンドです（例: `npx -y playwright@1.65.2 install --with-deps --only-shell chromium`）。Chrome for Testing のヘッドレスシェル（展開後およそ 200MB）を入れ、`--with-deps` は Chromium が使う OS のライブラリを apt で入れます（root 権限が要ります）。Linux x64 と arm64 で動作を CI で確かめています。
+
+**フォント**は CLI が同梱したアプリのフォントを使い、OS のフォントには頼りません（M PLUS 1p・Noto Serif JP・Noto Sans Symbols・STIX Two Math は SIL OFL 1.1、KaTeX と MathLive の数式フォントは MIT。WOFF2 でおよそ 9MB）。VM に日本語フォントを入れる必要はありません。利用者がアプリに追加したフォントは VM に無いので、その文字は同梱フォントか OS のフォントで描かれます（そのフォントが無い共同編集者の PC で開いたときと同じ）。`sigma.cjs` を配布するときは、リポジトリの `THIRD_PARTY_NOTICES.md` を一緒に置いてください。
+
+**通信**: 教材と画像は CLI が共同編集サーバーから読み、ハッシュを確かめてから Chromium に渡します。Chromium は名前解決を止めて起動し、同梱した表示部品以外への要求はすべて断るので、描画中に外部と通信しません。一時的なプロファイルは終了時に消します。
+
+失敗したときの `error.code` は次のとおりです。サーバーが断ったときは、ほかのコマンドと同じくサーバーの理由がそのまま入ります。
+
+| `error.code` | 意味 |
+| --- | --- |
+| `CHROMIUM_NOT_FOUND` | Chromium が見つからない。`error.nextAction` のコマンドで入れるか、`SIGMA_CHROMIUM` を指定する |
+| `CHROMIUM_LAUNCH_FAILED` | Chromium を起動できない。OS のライブラリが足りないことが多い（`--with-deps` を付けて入れ直す） |
+| `PDF_LAYOUT_FAILED` | 紙面の準備が期限内に終わらない、または途中でページ割りが変わった。1回だけ再試行する |
+| `PDF_IMAGE_UNAVAILABLE` | 教材の画像を読めない。画像を欠いた PDF は作らない |
+| `PDF_ASSETS_MISSING` | この `sigma.cjs` に表示部品が含まれていない、または壊れている |
+| `INVALID_OUTPUT` | 出力先が `.pdf` でない、フォルダが無い、書き込めない |
+
+ソースから作る場合は、デスクトップ版の静的ビルドを先に作ってから CLI を作ります。`out/print.html` が無いと、`--require-pdf` を付けたビルドは止まり、付けないビルドは PDF を書き出せない `sigma.cjs`（`PDF_ASSETS_MISSING`）になります。`sigma.cjs` はおよそ 26MB です（表示部品 482 ファイル・23.9MB を Brotli で圧縮して末尾に入れています。`pdf` 以外のコマンドは読みません）。
+
+```sh
+cd apps/desktop
+NEXT_PUBLIC_TARGET=desktop pnpm exec next build
+pnpm run sigma:build --require-pdf
+```
 
 ## ボットで使う
 

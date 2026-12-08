@@ -1,4 +1,3 @@
-import { BrowserWindow, type WebContents } from "electron";
 import { PDFDocument } from "pdf-lib";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 
@@ -21,6 +20,41 @@ export interface PdfOutputSessionExpectation {
   pageHeightMm: number;
 }
 
+/**
+ * Where the settled preview surface lives and where its pages are printed.
+ *
+ * The desktop app passes its editor window (`pdf-output-window.ts`); the Sigma CLI passes a page of
+ * headless Chromium that shows the same print route (`cli/pdf-export.ts`). Everything that decides
+ * what a PDF page contains stays in this file, so the two cannot drift apart.
+ */
+export interface PdfOutputTarget {
+  /** The URL of the page that shows the surface. The print document is resolved next to it. */
+  url(): string;
+  /** Evaluates a script expression in that page and resolves with its (awaited) value. */
+  evaluate<T>(script: string): Promise<T>;
+  /** Opens a hidden page of one sheet's size at `url`, sharing the surface's session. */
+  openPrintPage(url: string, expectation: PdfOutputSessionExpectation): Promise<PdfPrintPage>;
+}
+
+export interface PdfPrintPage {
+  evaluate<T>(script: string): Promise<T>;
+  printToPdf(options: PdfPrintOptions): Promise<Uint8Array>;
+  isClosed(): boolean;
+  close(): void | Promise<void>;
+}
+
+/** Electron's `printToPDF` options. The CLI maps the same values onto `Page.printToPDF`. */
+export interface PdfPrintOptions {
+  displayHeaderFooter: false;
+  generateDocumentOutline: false;
+  generateTaggedPDF: false;
+  margins: { top: 0; bottom: 0; left: 0; right: 0 };
+  /** Inches. */
+  pageSize: { width: number; height: number };
+  preferCSSPageSize: true;
+  printBackground: true;
+}
+
 interface PreparedPdfPageState extends PdfOutputSessionExpectation {
   pageIndex: number;
 }
@@ -38,51 +72,41 @@ const PDF_EXPORT_ROOT_ID = "sigma-pdf-export-root";
 const PDF_EXPORT_STYLE_ID = "sigma-pdf-export-style";
 
 /**
- * Exports the already-settled preview surface in the invoking renderer.
+ * Exports the already-settled preview surface of `target`.
  *
- * The visible window is read-only: each page is serialized there, then printed from a
- * hidden BrowserWindow so `printToPDF`'s `@media print` never flashes the editor UI.
+ * The surface's page is read-only: each page is serialized there, then printed from a
+ * hidden page so `printToPDF`'s `@media print` never flashes the editor UI.
  * One-page vector PDFs are merged with pdf-lib. SigmaDoc remains the source of truth.
  */
 export async function renderPdfOutputSession(
-  webContents: WebContents,
+  target: PdfOutputTarget,
   expectation: PdfOutputSessionExpectation,
   resolveImage?: (source: string) => Promise<string>,
 ): Promise<Buffer> {
-  const pagePdfs: Buffer[] = [];
-  let hiddenWindow: BrowserWindow | null = null;
+  const pagePdfs: Uint8Array[] = [];
+  let printPage: PdfPrintPage | null = null;
   const profile = new PdfExportProfile();
   let success = false;
 
   try {
-    hiddenWindow = createHiddenPdfWindow(webContents, expectation);
-    await profile.measure("window-load", () => loadHiddenPdfDocument(hiddenWindow!, webContents));
+    printPage = await profile.measure("window-load", () => target.openPrintPage(resolveHiddenPdfDocumentUrl(target.url()), expectation));
 
     for (let pageIndex = 0; pageIndex < expectation.pageCount; pageIndex += 1) {
-      const captured = await profile.measure("capture-ipc", () => capturePdfPage(webContents, expectation, pageIndex), pageIndex);
+      const captured = await profile.measure("capture-ipc", () => capturePdfPage(target, expectation, pageIndex), pageIndex);
       assertPreparedPageState(captured, expectation, pageIndex);
       if (captured.timings) profile.record(captured.timings, pageIndex);
 
       const html = await profile.measure("private-images", () => inlineSessionImages(captured.documentHtml, resolveImage), pageIndex);
-      const timings = await profile.measure("prepare-ipc", () => writeHiddenPdfPage(hiddenWindow!, html), pageIndex);
+      const timings = await profile.measure("prepare-ipc", () => writeHiddenPdfPage(printPage!, html), pageIndex);
       if (Array.isArray(timings)) profile.record(timings, pageIndex);
-      const pdf = await profile.measure("print-to-pdf", () => hiddenWindow!.webContents.printToPDF({
-        displayHeaderFooter: false,
-        margins: { top: 0, bottom: 0, left: 0, right: 0 },
-        pageSize: {
-          width: expectation.pageWidthMm / MM_PER_INCH,
-          height: expectation.pageHeightMm / MM_PER_INCH,
-        },
-        preferCSSPageSize: true,
-        printBackground: true,
-      }), pageIndex);
+      const pdf = await profile.measure("print-to-pdf", () => printPage!.printToPdf(pdfPrintOptions(expectation)), pageIndex);
       await profile.measure("validate-page", () => assertPdfPages(pdf, expectation, 1), pageIndex);
       pagePdfs.push(pdf);
     }
 
     // A late canvas mutation invalidates the revision. Check once more after printing
     // the final page so a mixed-revision document is never written successfully.
-    const finalState = await readPdfOutputSessionState(webContents, expectation.surfaceId);
+    const finalState = await readPdfOutputSessionState(target, expectation.surfaceId);
     assertPreparedPageState(
       { ...finalState, pageIndex: expectation.pageCount - 1 },
       expectation,
@@ -94,9 +118,32 @@ export async function renderPdfOutputSession(
     success = true;
     return merged;
   } finally {
-    closeHiddenPdfWindow(hiddenWindow);
+    if (printPage && !printPage.isClosed()) await printPage.close();
     profile.finish(expectation.pageCount, success);
   }
+}
+
+export function pdfPrintOptions(expectation: PdfOutputSessionExpectation): PdfPrintOptions {
+  return {
+    displayHeaderFooter: false,
+    generateDocumentOutline: false,
+    generateTaggedPDF: false,
+    margins: { top: 0, bottom: 0, left: 0, right: 0 },
+    pageSize: {
+      width: expectation.pageWidthMm / MM_PER_INCH,
+      height: expectation.pageHeightMm / MM_PER_INCH,
+    },
+    preferCSSPageSize: true,
+    printBackground: true,
+  };
+}
+
+/** The print page's size in CSS pixels: exactly one sheet. */
+export function pdfPrintPageSize(expectation: PdfOutputSessionExpectation): { width: number; height: number } {
+  return {
+    width: Math.max(1, Math.round(expectation.pageWidthMm * CSS_PX_PER_MM)),
+    height: Math.max(1, Math.round(expectation.pageHeightMm * CSS_PX_PER_MM)),
+  };
 }
 
 /** The settled PageCanvas DOM remains the output source. Only private image references are materialized. */
@@ -111,33 +158,6 @@ export async function inlineSessionImages(html: string, resolve?: (source: strin
     values.set(source, value);
   }
   return html.replace(pattern, (attribute, source: string) => attribute.replace(source, values.get(source)!));
-}
-
-function createHiddenPdfWindow(
-  source: WebContents,
-  expectation: PdfOutputSessionExpectation,
-): BrowserWindow {
-  const width = Math.max(1, Math.round(expectation.pageWidthMm * CSS_PX_PER_MM));
-  const height = Math.max(1, Math.round(expectation.pageHeightMm * CSS_PX_PER_MM));
-  return new BrowserWindow({
-    show: false,
-    width,
-    height,
-    useContentSize: true,
-    paintWhenInitiallyHidden: true,
-    backgroundColor: "#ffffff",
-    webPreferences: {
-      ...(source.session ? { session: source.session } : {}),
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: true,
-    },
-  });
-}
-
-async function loadHiddenPdfDocument(window: BrowserWindow, source: WebContents): Promise<void> {
-  const sourceUrl = typeof source.getURL === "function" ? source.getURL() : "";
-  await window.loadURL(resolveHiddenPdfDocumentUrl(sourceUrl));
 }
 
 export function resolveHiddenPdfDocumentUrl(sourceUrl: string): string {
@@ -155,19 +175,19 @@ export function resolveHiddenPdfDocumentUrl(sourceUrl: string): string {
 }
 
 async function capturePdfPage(
-  webContents: WebContents,
+  target: PdfOutputTarget,
   expectation: PdfOutputSessionExpectation,
   pageIndex: number,
 ): Promise<CapturedPdfPage> {
-  return webContents.executeJavaScript(buildCapturePageScript(expectation, pageIndex), true) as Promise<CapturedPdfPage>;
+  return target.evaluate<CapturedPdfPage>(buildCapturePageScript(expectation, pageIndex));
 }
 
-async function writeHiddenPdfPage(window: BrowserWindow, documentHtml: string): Promise<Array<{ stage: string; ms: number }>> {
-  if (window.isDestroyed() || window.webContents.isDestroyed()) {
+async function writeHiddenPdfPage(page: PdfPrintPage, documentHtml: string): Promise<Array<{ stage: string; ms: number }>> {
+  if (page.isClosed()) {
     throw new Error(te("electron.pdf.previewChanged"));
   }
   const fontsNotReady = te("electron.pdf.fontsNotReady");
-  return window.webContents.executeJavaScript(
+  return page.evaluate(
     `(() => {
       const timings = [];
       const profiling = ${process.env.SIGMA_STUDIO_PDF_PROFILE === "1"};
@@ -199,22 +219,14 @@ async function writeHiddenPdfPage(window: BrowserWindow, documentHtml: string): 
           requestAnimationFrame(() => requestAnimationFrame(() => { record("paint-frames"); resolve(timings); }));
         }));
     })()`,
-    true,
   );
 }
 
 async function readPdfOutputSessionState(
-  webContents: WebContents,
+  target: PdfOutputTarget,
   surfaceId: string,
 ): Promise<PdfOutputSessionExpectation> {
-  return webContents.executeJavaScript(buildReadSessionScript(surfaceId), true) as Promise<PdfOutputSessionExpectation>;
-}
-
-function closeHiddenPdfWindow(window: BrowserWindow | null): void {
-  if (!window || window.isDestroyed()) {
-    return;
-  }
-  window.close();
+  return target.evaluate<PdfOutputSessionExpectation>(buildReadSessionScript(surfaceId));
 }
 
 function buildReadSessionScript(surfaceId: string): string {

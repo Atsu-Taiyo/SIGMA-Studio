@@ -116,6 +116,24 @@ PagedRenderSurfaceの資産待ちは、15秒を超えても購読を続け、フ
 同じOutputSessionと保存IPCへ渡す (`editor-shell/shape-selection-pdf-export.tsx`)。図形専用の
 レンダラやSVG文字列シリアライザは使わない。教材は変更も保存もしない。
 
+## Sigma CLI からのPDF
+
+`sigma pdf <fileId> <output.pdf>` (`cli/pdf-export.ts`) も同じ経路を通る。CLI はデスクトップ版の
+静的ビルドの `/print` ルート (`out/print.html` と `_next/static`) を `sigma.cjs` に同梱し、VM に入っている
+ヘッドレス Chromium で開く。`/print` は教師用プロファイルの教材を `PagedRenderSurface` に描き、CLI は
+`data-paged-surface-state="ready"` と revision が変わらなくなるのを待ってから、アプリと同じ
+`renderPdfOutputSession` を呼ぶ。
+
+`renderPdfOutputSession` (`electron/pdf-output-session.ts`) は Electron に依存しない。元のページ
+(式の評価) と1ページ用の書き出し窓 (開く・評価・`printToPDF`・閉じる) を `PdfOutputTarget` /
+`PdfPrintPage` として受け取る。アプリは `electron/pdf-output-window.ts` の BrowserWindow 実装を、CLI は
+Chrome DevTools Protocol の実装を渡す。ページの複製・用紙サイズ・`printToPDF` の設定 (`pdfPrintOptions`)・
+1ページ検証・結合はこの関数の中にだけ置き、CLI 用の描画やページ割りを別に作らないこと。
+
+CLI の Chromium は名前解決を止めて起動し、同梱した表示部品と教材以外への要求を断る。フォントは同梱分だけを
+使う。`tests/cli/sigma-pdf.spec.ts` が CLI の PDF をアプリの基準画像
+(`tests/electron/pdf-output-regression.spec.ts-snapshots`) と同じ閾値で比べる (CI の `cli-pdf`、Linux x64 と arm64)。
+
 ## PrintPreview の位置づけ
 
 `components/print/PrintPreview.tsx` の静的レンダラは、**PDFの経路から外れました**。残る用途は次の2つだけです (ワークスペースのカードサムネイルは、教材一覧をリスト表示だけにしたときに廃止しました)。

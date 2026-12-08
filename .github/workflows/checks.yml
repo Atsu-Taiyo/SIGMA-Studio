@@ -16,7 +16,7 @@ jobs:
   required-ci:
     name: Required CI
     if: ${{ always() }}
-    needs: [desktop, dependency-security, electron-smoke, electron-smoke-required, public-packages, file-lock, pdf-parity, windows-pocket-tex, user-journeys, sigma-ai-package]
+    needs: [desktop, dependency-security, electron-smoke, electron-smoke-required, public-packages, file-lock, pdf-parity, cli-pdf, windows-pocket-tex, user-journeys, sigma-ai-package]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -26,7 +26,7 @@ jobs:
         run: |
           node <<'NODE'
           const results = JSON.parse(process.env.REQUIRED_CI_RESULTS ?? "{}");
-          const required = ["desktop", "dependency-security", "electron-smoke", "electron-smoke-required", "public-packages", "file-lock", "pdf-parity", "windows-pocket-tex", "user-journeys", "sigma-ai-package"];
+          const required = ["desktop", "dependency-security", "electron-smoke", "electron-smoke-required", "public-packages", "file-lock", "pdf-parity", "cli-pdf", "windows-pocket-tex", "user-journeys", "sigma-ai-package"];
           const incomplete = required.filter((name) => results[name]?.result !== "success");
           if (incomplete.length > 0) {
             for (const name of incomplete) {
@@ -154,6 +154,69 @@ jobs:
         if: always()
         with:
           name: pdf-parity-${{ matrix.os }}
+          path: apps/desktop/test-results/
+          retention-days: 7
+
+  # A bot's Linux VM has the CLI and a headless Chromium, no Mac and no desktop app. The CLI prints with
+  # the app's own renderer, so its pages are compared with the app's baseline pages.
+  cli-pdf:
+    name: Sigma CLI PDF (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+          cache: pnpm
+      - run: node scripts/check-desktop-runtime-lock.mjs
+      - run: pnpm install --frozen-lockfile
+      - name: Build the desktop renderer the CLI prints with
+        run: pnpm --filter @sigma-studio/desktop exec next build
+        env:
+          NEXT_PUBLIC_TARGET: desktop
+      - name: Build sigma.cjs with the renderer inside
+        run: pnpm --filter @sigma-studio/desktop run sigma:build --require-pdf
+      - name: Install Chromium's headless shell, as the CLI asks a VM to
+        run: pnpm --filter @sigma-studio/desktop exec playwright install --with-deps --only-shell chromium
+      - name: Print sample materials with the CLI, compare their pages with the app's, and time 10 and 40 pages
+        run: pnpm --filter @sigma-studio/desktop run test:e2e:cli
+      - name: Show pixel differences and timings
+        if: always()
+        run: |
+          node <<'NODE' >> "$GITHUB_STEP_SUMMARY"
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const found = [];
+          const walk = (directory) => {
+            for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+              const file = path.join(directory, entry.name);
+              if (entry.isDirectory()) walk(file);
+              else if (["comparison.json", "timing.json"].includes(entry.name)) found.push(JSON.parse(fs.readFileSync(file, "utf8")));
+            }
+          };
+          if (fs.existsSync("apps/desktop/test-results")) walk("apps/desktop/test-results");
+          console.log(`### Sigma CLI PDF on ${process.env.RUNNER_OS} ${process.env.RUNNER_ARCH}\n`);
+          console.log("| material | page | differing pixels | largest channel difference | seconds |\n| --- | --- | --- | --- | --- |");
+          for (const result of found.filter((item) => item.material)) {
+            for (const page of result.pages) console.log(`| ${result.material} | ${page.page} | ${page.pixels} (${(page.ratio * 100).toFixed(4)}%) | ${page.maxChannel} | ${result.seconds.toFixed(1)} |`);
+          }
+          console.log("\n| pages | seconds |\n| --- | --- |");
+          for (const timing of found.filter((item) => item.pages && !item.material).sort((a, b) => a.pages - b.pages)) console.log(`| ${timing.pages} | ${timing.seconds} |`);
+          NODE
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cli-pdf-${{ matrix.os }}
           path: apps/desktop/test-results/
           retention-days: 7
 
