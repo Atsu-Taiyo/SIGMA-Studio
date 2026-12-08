@@ -650,7 +650,6 @@ export const chrome = {
     captureWarning: "教材は保存されましたが、過去の版の記録を更新できませんでした。もう一度保存してください。",
     origin: { user: "あなた", ai: "AI", "restore-backup": "復元", "tab-switch": "タブ切替時", "app-close": "終了時" },
     kind: { auto: "自動で保存", manual: "手動で保存", restore: "復元する前" },
-    preAgent: "エージェント編集前の保護版",
     sharedNote: "参加者全員が見られます。版を戻すと、全員の教材が戻ります。",
     sharedNoteReadOnly: "参加者全員が見られます。版を戻せるのは編集者以上です。",
     sharedEmptyBody: "共有教材は、編集すると10分ごとに版が残ります。",

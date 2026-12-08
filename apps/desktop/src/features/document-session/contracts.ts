@@ -42,7 +42,6 @@ export interface DocumentSessionVersionEntry {
   capturedAt: string;
   /** `auto`: kept while it was being edited. `manual`: saved by hand. `restore`: the state just before a restore. */
   kind: "auto" | "manual" | "restore";
-  protectedFromAgent?: true;
 }
 
 /**
