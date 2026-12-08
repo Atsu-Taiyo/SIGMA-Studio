@@ -43,7 +43,7 @@ export function isDesktopStorageChangeEvent(value: unknown): value is DesktopSto
     scope?: unknown;
     change?: unknown;
     timestamp?: unknown;
-    autoAppliedProposalIds?: unknown;
+    autoAppliedWrite?: unknown;
   };
   if (event.type === "workspace" || event.type === "library") {
     return typeof event.timestamp === "number";
@@ -70,11 +70,20 @@ export function isDesktopStorageChangeEvent(value: unknown): value is DesktopSto
     typeof event.fileId === "string" &&
     (event.change === "changed" || event.change === "deleted") &&
     typeof event.timestamp === "number" &&
-    (event.autoAppliedProposalIds === undefined || (
-      Array.isArray(event.autoAppliedProposalIds)
-      && event.autoAppliedProposalIds.every((proposalId) => typeof proposalId === "string")
-    ))
+    (event.autoAppliedWrite === undefined || isAutoAppliedWrite(event.autoAppliedWrite))
   );
+}
+
+/** 自動承認の提案 ID は、その承認が書いた版の指紋と組でだけ受け取る (版と結びつかない ID は使わない)。 */
+function isAutoAppliedWrite(value: unknown): boolean {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const write = value as { proposalIds?: unknown; contentFingerprint?: unknown };
+  return Array.isArray(write.proposalIds)
+    && write.proposalIds.every((proposalId) => typeof proposalId === "string")
+    && typeof write.contentFingerprint === "string"
+    && write.contentFingerprint.length > 0;
 }
 
 export function uniqueStringIds(ids: string[]): string[] {

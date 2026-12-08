@@ -29,3 +29,24 @@ export function areStructurallyEqual(left: unknown, right: unknown): boolean {
     && areStructurallyEqual(leftRecord[key], rightRecord[key])
   ));
 }
+
+/**
+ * The value `areStructurallyEqual` compares, in one fixed form: object keys sorted, keys whose value
+ * is `undefined` dropped, array order kept. Values it calls equal stringify to the same JSON.
+ */
+export function canonicalizeStructuralValue(value: unknown): unknown {
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map(canonicalizeStructuralValue);
+  }
+
+  const record = value as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.keys(record)
+      .filter((key) => record[key] !== undefined)
+      .sort()
+      .map((key) => [key, canonicalizeStructuralValue(record[key])]),
+  );
+}

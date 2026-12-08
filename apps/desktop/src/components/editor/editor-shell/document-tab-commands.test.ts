@@ -25,11 +25,19 @@ function harness(openFileIds = ["a", "b", "c"], activeFileId = "b") {
   };
   const loaded: DocumentLoadResult = { ok: true, document, revision: 7, recoveryIssues: [] };
   type Ports = Parameters<typeof closeWorkspaceDocumentTab>[2];
+  const save = vi.fn(async () => { events.push("save"); return true; });
+  // 差し替えの入口: 入力を断り始めた (`lock`) と受け付け直した (`unlock`) を記録する。
+  const runDocumentReplacement: Ports["runDocumentReplacement"] = async (reason, work) => {
+    events.push(`lock:${reason}`);
+    try {
+      return await work({ save, setAside: async () => null, replace: () => {}, landed: () => {} });
+    } finally {
+      events.push("unlock");
+    }
+  };
   const ports = {
     flushOverlayChanges: vi.fn(() => { events.push("flush"); }),
-    saveCurrentDocumentBeforeReplacement: vi.fn<Ports["saveCurrentDocumentBeforeReplacement"]>(async () => {
-      events.push("save"); return true;
-    }),
+    runDocumentReplacement,
     loadDocumentByFileIdWithRecovery: vi.fn<Ports["loadDocumentByFileIdWithRecovery"]>(async () => {
       events.push("load"); return loaded;
     }),
@@ -52,7 +60,7 @@ function harness(openFileIds = ["a", "b", "c"], activeFileId = "b") {
   const close = (id = activeFileId) => closeWorkspaceDocumentTab(id, state, ports);
   const remove = (id = activeFileId) => deleteWorkspaceDocument(id, state, ports);
   const draft = (id = activeFileId) => { state.untouchedNewDocumentsRef.current.set(id, document); };
-  return { state, view, events, ports, loaded, close, remove, draft };
+  return { state, view, events, ports, save, loaded, close, remove, draft };
 }
 
 describe("document tab close", () => {
@@ -111,7 +119,8 @@ describe("document tab close", () => {
       nextOpenFileIds: ["a", "c"], saveCurrent: false, status: "ja:status.tabClosed",
     });
     expect(h.state.untouchedNewDocumentsRef.current.has("b")).toBe(false);
-    expect(h.events).toEqual(["flush", "save", "load", "delete-ai", "delete", "forget", "open", "refresh"]);
+    // 保存から隣の教材が開くまで入力を断る (確かめた後に打った文字が、教材ごと消されないように。MISS.md R36)。
+    expect(h.events).toEqual(["flush", "lock:open", "save", "load", "delete-ai", "delete", "forget", "open", "refresh", "unlock"]);
   });
 
   it("cancels pending writes before leaving the last deleted draft and refreshing the library", async () => {
@@ -119,7 +128,7 @@ describe("document tab close", () => {
     h.draft();
     await h.close();
     expect(h.events).toEqual([
-      "flush", "save", "load", "delete-ai", "delete", "forget", "cancel-autosave", "workspace-not-ready", "navigate", "refresh",
+      "flush", "lock:open", "save", "load", "delete-ai", "delete", "forget", "cancel-autosave", "workspace-not-ready", "navigate", "refresh", "unlock",
     ]);
     expect(h.ports.saveWorkspaceState).not.toHaveBeenCalled();
     expect(h.ports.openDocumentInWorkspace).not.toHaveBeenCalled();
@@ -142,7 +151,8 @@ describe("document tab close", () => {
     h.ports.deleteDocument.mockReturnValue(pending.promise);
     const closing = h.close("a");
     await vi.waitFor(() => expect(h.ports.deleteDocument).toHaveBeenCalled());
-    expect(h.ports.saveCurrentDocumentBeforeReplacement).not.toHaveBeenCalled();
+    expect(h.save).not.toHaveBeenCalled();
+    expect(h.events).not.toContain("lock:open");
     h.state.openFileIdsRef.current = ["a", "c", "d"];
     h.state.activeFileIdRef.current = "d";
     pending.resolve({ ok: true });
@@ -156,10 +166,10 @@ describe("document tab close", () => {
   it("retains both file and tabs if the active draft cannot be saved", async () => {
     const h = harness();
     h.draft();
-    h.ports.saveCurrentDocumentBeforeReplacement.mockResolvedValue(false);
+    h.save.mockResolvedValue(false);
     await h.close();
     expect(h.view.tabs).toEqual(["a", "b", "c"]);
-    expect(h.events).toEqual(["flush"]);
+    expect(h.events).toEqual(["flush", "lock:open", "unlock"]);
     expect(h.ports.loadDocumentByFileIdWithRecovery).not.toHaveBeenCalled();
     expect(h.ports.deleteDocument).not.toHaveBeenCalled();
   });

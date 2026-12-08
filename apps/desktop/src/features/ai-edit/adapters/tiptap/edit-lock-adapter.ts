@@ -103,6 +103,12 @@ export function aiDocumentWriteInputRefusedMessage(t: Translate<"ai"> = resolveL
   return t("lock.documentWriteInputRefused");
 }
 
+/** The write was given up before it began: text being converted was never confirmed, and writing over it would
+ * have dropped it unseen (MISS.md R36). Nothing changed, so say to try again. */
+export function aiDocumentWriteAbandonedMessage(t: Translate<"ai"> = resolveLockTranslate()): string {
+  return t("lock.documentWriteAbandoned");
+}
+
 /** Compatibility name for callers that still describe generic highlights as AI shimmer. */
 export const AI_EDIT_LOCK_MAX_ANIMATED_CHARS = EDIT_GUARD_MAX_ANIMATED_CHARS;
 export type AiEditLockCharSpan = EditGuardHighlightSpans["charSpans"][number];
@@ -231,8 +237,6 @@ export interface AiTextFlowEditPolicyInput {
   liveLocks: readonly AiEditLockInfo[];
   /** 保留中の提案のうち、三者マージで合成できない対象 (`derivePendingAiProposalLockTargets`)。 */
   pendingBlockIds: Iterable<string>;
-  /** True only while an approval/dismissal IPC is replacing the whole document. */
-  documentWriteInProgress?: boolean;
   onRequestStop: (lock: AiEditLockInfo) => Promise<{ ok: boolean }>;
 }
 
@@ -243,14 +247,13 @@ export interface AiTextFlowEditPolicyInput {
  * references only a fragment. Targets the merge follows are not passed in.
  *
  * Guards are indexed by block, with fragment reservations for text/math runs.
- * Unrelated content stays editable. `lockAll`
- * is reserved for the apply write window, which really does own the whole
- * document for the moment it takes to swap it.
+ * Unrelated content stays editable. The whole-document lock while an approval
+ * or a revert swaps the document is not AI's: every replacement takes it at
+ * the editor's single entry (`document-replacement-gate.ts`, MISS.md R36).
  */
 export function buildAiTextFlowEditPolicy({
   liveLocks,
   pendingBlockIds,
-  documentWriteInProgress = false,
   onRequestStop,
 }: AiTextFlowEditPolicyInput): TextFlowEditPolicy {
   const guards = new Map<string, TextFlowEditGuard>();
@@ -278,18 +281,5 @@ export function buildAiTextFlowEditPolicy({
     }
   }
 
-  const lockAll: TextFlowEditPolicy["lockAll"] = documentWriteInProgress
-    ? {
-        guardId: "ai-document-write-in-progress",
-        blockedMessage: aiDocumentWriteInputRefusedMessage(),
-        presentation: AI_EDIT_GUARD_PRESENTATION,
-        highlight: false,
-        // The writer may be typing when it starts: refuse in the editor so the refusal is announced.
-        refusesInputInPlace: true,
-      }
-    : undefined;
-
-  return lockAll
-    ? { guards: [...guards.values()], lockAll }
-    : { guards: [...guards.values()] };
+  return { guards: [...guards.values()] };
 }
