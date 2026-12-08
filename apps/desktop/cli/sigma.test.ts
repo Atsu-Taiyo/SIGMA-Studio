@@ -14,8 +14,10 @@ import { toBase64 } from "@/features/collaboration/model/protocol";
 import { REFUSAL_ERROR_CODES, REFUSAL_REASON_CODES } from "@/features/collaboration/model/refusal-reason";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
+import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool } from "@/lib/ai/sigma-doc-agent-tools";
 import { AiEditSessionDraftSchema, createAiEditSessionDocumentDraft } from "@/lib/ai/sigma-doc-edit-schema";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import type { SigmaDocument } from "@/types/sigma-doc";
 import {
   loadAgentToken, redactAgentSecrets, saveAgentToken, SERVER_REQUESTS, stringifyAgentOutput, type ServerRequest,
 } from "./agent-client";
@@ -578,6 +580,53 @@ describe("the bundled sigma.cjs", () => {
     for (const tex of DRAWABLE_TEX.slice(0, 2)) {
       expect(await insert(tex), tex).toMatchObject({ ok: true, data: { proposalCreated: false } });
     }
+    expect(approvals).toHaveLength(0);
+  }, 120_000);
+
+  const EXISTING = String.raw`x=1\tag{1}`;
+  const formulaParagraph = (id: string, mathId: string, tex: string) => ({
+    id, type: "paragraph", children: [{ type: "text", text: "式 " }, { type: "mathInline", id: mathId, tex, display: "inline" }],
+  });
+  /** 共有文書を人が先に書き換えたことにする (表を置く・描けない式がすでにある、など)。 */
+  function seedShared(change: (current: SigmaDocument) => SigmaDocument): void {
+    const before = document.project();
+    document.change(before, JSON.parse(JSON.stringify(change(parseSigmaDocument(before)))) as ObjectValue);
+  }
+  const callDryRun = async (tool: string, input: Record<string, unknown>) => runBundle("call", tool, "--dry-run", "--input", JSON.stringify({
+    fileId, expectedRevision: await readRevision(), ...input,
+  }));
+
+  it("refuses an undrawable formula update_table writes into a table cell", async () => {
+    // Reviewer の再現 1: insert_table は断るのに、update_table の cellPatches は承認・保存まで通っていた。
+    seedShared((current) => {
+      const session = createSigmaDocAgentSession({ document: current, selectedId: "p_fixture" });
+      const seeded = executeSigmaDocAgentDraftTool(session, "draft_insert_table", { targetId: "p_fixture", id: "tbl_seed", cells: [["a", "b"], ["1", "2"]] });
+      if (!seeded.ok) throw new Error(seeded.message);
+      return session.draftDocument;
+    });
+    const patch = (tex: string) => callDryRun("update_table", { shapeId: "tbl_seed", cellPatches: [{ row: 0, col: 0, content: { tex } }] });
+    expect(await patch("x^2")).toMatchObject({ ok: true, data: { proposalCreated: false } });
+    const refused = await patch(EXISTING);
+    expect(refused.ok, JSON.stringify(refused)).toBe(false);
+    expect(JSON.stringify(refused)).toContain("\\\\tag");
+    expect(approvals).toHaveLength(0);
+  }, 120_000);
+
+  it("passes a write that keeps an existing undrawable formula and edits the text around it", async () => {
+    seedShared((current) => ({ ...current, content: [...current.content, formulaParagraph("p_old", "m_old", EXISTING)] }) as SigmaDocument);
+    const aroundIt = await callDryRun("edit_text", { edit: { action: "update", blockId: "p_old", runs: ["直した文 ", { type: "math", id: "m_old", tex: EXISTING }] } });
+    expect(aroundIt, JSON.stringify(aroundIt)).toMatchObject({ ok: true, data: { proposalCreated: false } });
+  }, 120_000);
+
+  it("refuses a write that copies an existing undrawable formula into another paragraph", async () => {
+    // Reviewer の再現 2: 前からある描けない式を写すと、写しも「前からある式」に数えられて通っていた。
+    seedShared((current) => ({ ...current, content: [...current.content, formulaParagraph("p_old", "m_old", EXISTING)] }) as SigmaDocument);
+    const copied = await callDryRun("insert_content", {
+      targetId: "p_fixture",
+      content: { format: "blocks", blocks: [{ type: "paragraph", id: "ai_p_copy", runs: ["式 ", { type: "math", id: "ai_m_copy", tex: EXISTING }] }] },
+    });
+    expect(copied.ok, JSON.stringify(copied)).toBe(false);
+    expect(JSON.stringify(copied)).toContain("ai_m_copy");
     expect(approvals).toHaveLength(0);
   }, 120_000);
 });

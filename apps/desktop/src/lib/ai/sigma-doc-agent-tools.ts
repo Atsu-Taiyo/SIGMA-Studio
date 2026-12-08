@@ -142,7 +142,8 @@ import {
   type AiOverlayPlacement,
 } from "@/lib/ai/ai-overlay-placement";
 import { splitDelimitedInlineMathText } from "@/features/rendering/core";
-import { SigmaBlockSchema, RichBlockSchema, createTexCheck, getWrittenTexIssues, parseSigmaDocument, type TexCheck } from "@/lib/sigma-doc-schema";
+import { SigmaBlockSchema, RichBlockSchema, parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { getWrittenFormulaIssues } from "@/lib/sigma-doc-formulas";
 import { getGraphFillPath } from "@/lib/graph-fill";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createTranslator, type Translate } from "@/lib/i18n";
@@ -1437,11 +1438,6 @@ function draftInsertBodyContent(session: SigmaDocAgentSession, rawArgs: Record<s
     args.blocks.map((block, index) => normalizeAiRichBlockInput(block, "ai_body", index)),
   );
   assertNewBlockIds(session, blocks.map((block) => block.id), targetId);
-  const check = createTexCheck(session.draftDocument);
-  const texIssues = blocks.flatMap((block) => getBlockTexIssues(block, check));
-  if (texIssues.length > 0) {
-    throw new Error(tv("tools.draftInsertBodyContent1", { p0: texIssues.slice(0, 10).join(" / ") }));
-  }
   assertRichBlocksDoNotContainVariationTableArray(blocks);
 
   if (args.area) {
@@ -5242,8 +5238,8 @@ function createOverlayShapeFromShapeToolArgs(
 
   if (args.kind === "text") {
     const blocks = args.markdown !== undefined
-      ? createShapeToolMarkdownBlocks(args.markdown, createTexCheck(document))
-      : inlineNodesToOverlayTextBlocks(createShapeToolInlineContent(args, createTexCheck(document)));
+      ? createShapeToolMarkdownBlocks(args.markdown)
+      : inlineNodesToOverlayTextBlocks(createShapeToolInlineContent(args));
     // `h` is never taken from the caller: it is a cache of the measured DOM, and a number invented
     // here would be overwritten the first time the editor draws the shape.
     const defaultBox = getShapeToolTextBox(blocks, size, args.fontSize, args.w);
@@ -5271,7 +5267,7 @@ function createOverlayShapeFromShapeToolArgs(
     };
   }
 
-  const children = createShapeToolInlineContent(args, createTexCheck(document));
+  const children = createShapeToolInlineContent(args);
   const calloutBlocks = inlineNodesToOverlayTextBlocks(children);
   // A callout is sized to the words it holds, not to the default a text shape takes: its width is
   // part of a drawn bubble with a tail on it, and a bubble that is always the same width whatever
@@ -5361,19 +5357,11 @@ function createArcShapeFromBoxArgs(
   );
 }
 
-export function createShapeToolInlineContent(
-  args: { text?: string; tex?: string; label?: string },
-  check: TexCheck,
-): InlineNode[] {
-  const children = normalizeAiInlineContent({
+export function createShapeToolInlineContent(args: { text?: string; tex?: string; label?: string }): InlineNode[] {
+  return normalizeAiInlineContent({
     ...(args.text !== undefined || args.label !== undefined ? { text: args.text ?? args.label } : {}),
     ...(args.tex !== undefined ? { tex: args.tex } : {}),
   });
-  const texIssues = children.flatMap((child) => child.type === "mathInline" ? getWrittenTexIssues(child.tex, child.id, check) : []);
-  if (texIssues.length > 0) {
-    throw new Error(tv("tools.createShapeToolInlineContent1", { p0: texIssues.slice(0, 10).join(" / ") }));
-  }
-  return children;
 }
 
 function getShapeToolMarkdownIssues(
@@ -5408,7 +5396,7 @@ function isOverlayTextBlock(block: ParsedMarkdownBlock): block is OverlayTextBlo
     block.type === "divider";
 }
 
-export function createShapeToolMarkdownBlocks(markdown: string, check: TexCheck): OverlayTextBlock[] {
+export function createShapeToolMarkdownBlocks(markdown: string): OverlayTextBlock[] {
   const parsed = parseMarkdownToTextFlowBlocks(markdown, { requireMarkdownSyntax: false });
   if (!parsed || parsed.length === 0) {
     throw new Error(tv("tools.createShapeToolMarkdownEmpty"));
@@ -5417,12 +5405,7 @@ export function createShapeToolMarkdownBlocks(markdown: string, check: TexCheck)
   if (unsupported) {
     throw new Error(tv("tools.createShapeToolMarkdownUnsupported", { p0: unsupported.type }));
   }
-  const blocks = parsed.filter(isOverlayTextBlock);
-  const texIssues = blocks.flatMap((block) => getRichBlockTexIssues(block, check));
-  if (texIssues.length > 0) {
-    throw new Error(tv("tools.createShapeToolInlineContent1", { p0: texIssues.slice(0, 10).join(" / ") }));
-  }
-  return blocks;
+  return parsed.filter(isOverlayTextBlock);
 }
 
 /**
@@ -5873,72 +5856,15 @@ function resolveShapeToolPlacement(
 }
 
 /**
- * 書き込み後の文書の数式を検査する。止めるのは、`baseDocument` (セッションを始めたときの文書) から増えた式と
- * 中身が変わった式だけ。前からある描けない式で、関係ない場所への書き込みまで止めない。
+ * エージェントの書き込みの確定ごとに、書き込み後の文書の式を検査する。`baseDocument` (セッションを始めたときの
+ * 文書) より描けない式が増えていたら断る (`getWrittenFormulaIssues`)。式の検査はツールごとにはせず、ここで
+ * 文書のすべての式 (本文・表のセル・図形など) をまとめて調べる。
  */
 function validateDocumentMath(document: SigmaDocument, baseDocument: SigmaDocument): void {
-  const check = createTexCheck(document, [baseDocument]);
-  const issues = document.content.flatMap((block) => getBlockTexIssues(block, check));
+  const { issues } = getWrittenFormulaIssues(document, [baseDocument]);
   if (issues.length > 0) {
     throw new Error(tv("tools.validateDocumentMath1", { p0: issues.slice(0, 10).join(" / ") }));
   }
-}
-
-function getBlockTexIssues(block: SigmaBlock, check: TexCheck): string[] {
-  if (
-    block.type === "heading" ||
-    block.type === "paragraph" ||
-    block.type === "list" ||
-    block.type === "layoutSection" ||
-    block.type === "boxBlock"
-  ) {
-    return getRichBlockTexIssues(block, check);
-  }
-  if (block.type === "problem") {
-    return [...block.lead, ...block.prompt, ...block.solution, ...block.hints]
-      .flatMap((child) => getRichBlockTexIssues(child, check));
-  }
-  return [];
-}
-
-function getRichBlockTexIssues(
-  block: RichBlock | QuoteBlockNode | CodeBlockNode | DividerNode | LayoutSectionNode | BoxBlockNode | ProblemNode,
-  check: TexCheck,
-): string[] {
-  const nested = (child: Parameters<typeof getRichBlockTexIssues>[0]) => getRichBlockTexIssues(child, check);
-  const inline = (node: InlineNode) => getInlineTexIssues(node, check);
-  if (block.type === "problem") return [...block.lead, ...block.prompt, ...block.hints, ...block.solution].flatMap(nested);
-  if (block.type === "divider") {
-    return [];
-  }
-  if (block.type === "quote") {
-    return block.blocks.flatMap(nested);
-  }
-  if (block.type === "codeBlock") {
-    return block.children.flatMap(inline);
-  }
-  if (block.type === "layoutSection") {
-    return block.children.flatMap((child) => child.type === "section" ? [] : nested(child));
-  }
-  if (block.type === "boxBlock") {
-    return [
-      ...(block.title?.flatMap(inline) ?? []),
-      ...block.blocks.flatMap((child) => child.type === "section" ? [] : nested(child)),
-    ];
-  }
-  if (block.type === "list") {
-    return block.items.flatMap((item) => [
-      ...item.children.flatMap(inline),
-      ...(item.continuations ?? []).flatMap(nested),
-      ...(item.nested ?? []).flatMap(nested),
-    ]);
-  }
-
-  return block.children.flatMap(inline);
-}
-
-function getInlineTexIssues(node: InlineNode, check: TexCheck): string[] {
-  return node.type === "mathInline" ? getWrittenTexIssues(node.tex, node.id, check) : [];
 }
 
 export function normalizeSigmaDocAgentDraftToolArgsForParsing(

@@ -1,4 +1,4 @@
-import { createTexCheck, parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { isOverlayShape, overlayTextBlocksToInlineNodes } from "@/features/document";
 import { createGraph3DSpecPreset, DEFAULT_TEXT_SHAPE_WIDTH, getGraph3DPreviewSourceHash } from "@/features/drawing";
 import { describe, expect, it } from "vitest";
@@ -1401,7 +1401,7 @@ describe("SigmaDoc draft mutation tools", () => {
   });
 
   it("converts text-shape Markdown into heading, paragraph math, and list blocks", () => {
-    const blocks = createShapeToolMarkdownBlocks("## 見出し\n\n式 $x^2$ を考える。\n\n- 一つ\n- 二つ", createTexCheck(createDocument()));
+    const blocks = createShapeToolMarkdownBlocks("## 見出し\n\n式 $x^2$ を考える。\n\n- 一つ\n- 二つ");
 
     expect(blocks.map((block) => block.type)).toEqual(["heading", "paragraph", "list"]);
     expect(blocks[0]).toMatchObject({ type: "heading", level: 2 });
@@ -1413,7 +1413,7 @@ describe("SigmaDoc draft mutation tools", () => {
       type: "list",
       items: [{ children: [{ type: "text", text: "一つ" }] }, { children: [{ type: "text", text: "二つ" }] }],
     });
-    expect(() => createShapeToolMarkdownBlocks("", createTexCheck(createDocument()))).toThrow();
+    expect(() => createShapeToolMarkdownBlocks("")).toThrow();
   });
 
   it("builds text and callout shapes the overlay validator accepts", () => {

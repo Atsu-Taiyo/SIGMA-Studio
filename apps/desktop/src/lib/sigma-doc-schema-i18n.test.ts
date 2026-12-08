@@ -4,7 +4,8 @@ import { setAppLocale } from "@/lib/i18n";
 import { ensurePageLayout } from "@/lib/page-layout";
 import { sampleDocument } from "@/lib/sample-document";
 import { DEFAULT_MATH_MACRO_SET } from "@/lib/math-macros";
-import { getDocumentIssues, getTexIssues, parseSigmaDocument, recoverSigmaDocument } from "@/lib/sigma-doc-schema";
+import { getDocumentIssues, parseSigmaDocument, recoverSigmaDocument } from "@/lib/sigma-doc-schema";
+import { getTexIssues } from "@/lib/sigma-doc-formulas";
 
 describe("SigmaDoc schema and recovery i18n", () => {
   afterEach(() => {
