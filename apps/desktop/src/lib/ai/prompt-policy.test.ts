@@ -149,8 +149,8 @@ describe("the English prompt keeps its guardrails", () => {
 describe("graph example injection", () => {
   const contains = (instruction: string, locale: "ja" | "en", marker: string) =>
     buildMcpEditTurnPrompt("claude", { instruction, fileId: "f" }, locale).includes(marker);
-  const JA_MARKER = "Graph2Specの例:";
-  const EN_MARKER = "Graph2Spec examples:";
+  const JA_MARKER = "insert_graphの例:";
+  const EN_MARKER = "insert_graph examples:";
 
   it("stays out of plain body edits", () => {
     expect(contains("Rewrite this paragraph", "en", EN_MARKER)).toBe(false);
