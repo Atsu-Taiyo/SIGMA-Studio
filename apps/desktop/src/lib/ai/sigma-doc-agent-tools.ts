@@ -3604,7 +3604,8 @@ function assertNewBlockIds(session: SigmaDocAgentSession, ids: string[], targetI
  *    or no:
  *    a. in the same container (the one that took the original container's id) and the same area of it
  *       (a problem's prompt, a box's blocks, …);
- *    b. with the same content;
+ *    b. with the same content (`holdsSame`: under another type, in every field both types have, so of
+ *       two headings written with a paragraph's id the one that holds the paragraph's text goes first);
  *    c. naming the original's id;
  *    d. with the text on both sides as it stood around the original (`sidesStand`; a side with no text
  *       tells nothing, the other items that could take the id are left out of the written text, and the
@@ -3626,8 +3627,9 @@ function assertNewBlockIds(session: SigmaDocAgentSession, ids: string[], targetI
  * In the rest of the document (comments, figures' anchors) it points at an original: the item that
  * kept the id carries the same id, so the id needs no change, and an original nobody kept leaves it
  * pointing at nothing, never at a copy. Where the item sits is not carried over. An anchor on an item
- * inside a block (a comment on a formula) also names the block that holds it, and that name is read
- * from the resulting document each time a draft is applied (`settleAnchorHolders`, the last step of
+ * inside a block (a comment on a formula) also names the block or the figure that holds it. That name
+ * stays for as long as what it names holds the item; once it no longer does, it is read from the
+ * resulting document each time a draft is applied (`settleAnchorHolders`, the last step of
  * `createAiEditSessionDocumentDraft`, which the session, a preview and an approval all go through): a
  * formula that keeps its id while it moves to another paragraph or box, or while the block around it is
  * written under a new id, takes its comment along.
@@ -3748,6 +3750,20 @@ function contentOf(item: IdentifiedValue): string {
   });
 }
 
+/**
+ * Whether a written item holds what an original held (`IdAssignment` step 2b). Under the same type, the
+ * whole value (`contentOf`). Under another (a paragraph written as a heading), every field both of them
+ * have: a field only one has (a heading's level) tells nothing, and with no field in common (a paragraph
+ * written as a box) the answer is no.
+ */
+function holdsSame(placed: PlacedItem, original: PlacedItem): boolean {
+  if (placed.item.type === original.item.type) return placed.content === original.content;
+  const written = JSON.parse(placed.content) as Record<string, unknown>;
+  const held = JSON.parse(original.content) as Record<string, unknown>;
+  const shared = Object.keys(written).filter((key) => key !== "type" && key in held);
+  return shared.length > 0 && shared.every((key) => JSON.stringify(written[key]) === JSON.stringify(held[key]));
+}
+
 /** Every item with an id in `value`, in reading order (containers before what they hold), and its text. */
 function placeIdentifiedItems(value: unknown): { items: PlacedItem[]; text: string } {
   const items: PlacedItem[] = [];
@@ -3856,7 +3872,7 @@ function nameWrittenItems<T>(written: T, replaced: unknown, mint: (prefix: strin
     sameParent: placed.area === original.area && (original.parent === undefined
       ? placed.parent === undefined
       : placed.parent !== undefined && names.get(placed.parent.item) === original.parent.item.id),
-    sameContent: placed.content === original.content,
+    sameContent: holdsSame(placed, original),
     names: placed.item.id === original.item.id,
     // The other items that could take the same id are left out of the written text, and the other
     // originals with the same content out of the old one, so two items side by side both stand at the place.

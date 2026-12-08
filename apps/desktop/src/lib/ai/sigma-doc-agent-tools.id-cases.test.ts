@@ -24,7 +24,7 @@ const NEW = "(new)";
 const GONE = "(gone)";
 
 interface IdCase {
-  /** `R1`–`R8`: the review of #591 that found it, or whose fix did; `T52`, `T20`, `T24`, `T14`: the table it came from. */
+  /** `R1`–`R9`: the review of #591 that found it, or whose fix did; `T52`, `T20`, `T24`, `T14`: the table it came from. */
   key: string;
   name: string;
   document: SigmaDocument;
@@ -41,7 +41,7 @@ interface IdCase {
   refs?: [reference: string, place: string][];
   /** Where what a comment or a figure points at lands, or `GONE`. What an anchor points at never changes. */
   anchors?: [owner: string, place: string][];
-  /** The place of the block that a comment on a formula must name as what holds the formula. */
+  /** The place of the block or the figure that a comment on a formula must name as what holds the formula. */
   holders?: [owner: string, place: string][];
   /** A figure the call inserts holds ids every AI figure starts alike; the shared document separates them. */
   figures?: boolean;
@@ -171,6 +171,11 @@ const idsDirectlyIn = (value: unknown): string[] => {
   return isRecord(value) ? Object.entries(value).flatMap(([key, child]) => (key === "id" ? [] : idsOf(child))) : [];
 };
 
+/** The ids of what an anchor's holder field names holds: directly in a block, anywhere in a figure. */
+const heldBy = (document: SigmaDocument, holderField: "blockId" | "shapeId", holder: unknown): string[] => (holderField === "shapeId"
+  ? idsIn(shapesOf(document).find((shape) => shape.id === holder))
+  : idsDirectlyIn(findBlock(document, String(holder))));
+
 /** The id an anchor points at. */
 function anchorTarget(anchor: unknown): string | undefined {
   if (!isRecord(anchor)) return undefined;
@@ -221,13 +226,14 @@ function expectCase(row: IdCase) {
     const [itemField, holderField] = (isRecord(anchor) ? HELD_ITEMS[String(anchor.type)] : undefined) ?? [];
     const item = isRecord(anchor) && itemField ? anchor[itemField] : undefined;
     if (!isRecord(anchor) || !holderField || typeof item !== "string" || !idsAfter.has(item)) continue;
-    const held = holderField === "shapeId"
-      ? idsIn(shapesOf(after).find((shape) => shape.id === anchor.shapeId))
-      : idsDirectlyIn(findBlock(after, String(anchor.blockId)));
-    expect(held, `${owner} names ${String(anchor[holderField])} as what holds ${item}`).toContain(item);
+    expect(heldBy(after, holderField, anchor[holderField]), `${owner} names ${String(anchor[holderField])} as what holds ${item}`).toContain(item);
+    // And it goes on naming what it named for as long as that holds the item.
+    const named = (anchorsBefore.get(owner) as Record<string, unknown> | undefined)?.[holderField];
+    if (heldBy(after, holderField, named).includes(item)) expect(anchor[holderField], `${owner} stays with ${String(named)}, which still holds ${item}`).toBe(named);
   }
   for (const [owner, place] of row.holders ?? []) {
-    expect((anchorsAfter.get(owner) as { blockId?: string } | undefined)?.blockId, `${owner}'s block`).toBe(idOf(valueAt(after, place, created)));
+    const anchor = anchorsAfter.get(owner) as Record<string, unknown> | undefined;
+    expect(anchor?.[HELD_ITEMS[String(anchor?.type)]![1]], `what holds ${owner}'s formula`).toBe(idOf(valueAt(after, place, created)));
   }
   // The app makes no proposal of a document its own check finds fault with. A comment the row leaves
   // pointing at nothing is such a fault, so the check is for the rows that leave none.
@@ -246,7 +252,7 @@ function expectCase(row: IdCase) {
     const before = row.document as unknown as ObjectValue;
     expect(repeatedIds(separateInsertedIds(before, after as unknown as ObjectValue, () => false, collectIds(before)))).toEqual([]);
   } else {
-    expect(repeatedIds(after)).toEqual([]);
+    expect(repeatedIds(after)).toEqual(repeatedIds(row.document));
   }
 }
 
@@ -825,6 +831,86 @@ const retypedRows: IdCase[] = [
   },
 ];
 
+// The review of head 9841ac46: two forms where what a comment points at moved though the edit gave no
+// reason. Of several items written with a block's id under another type, the one comparison picks the
+// one that holds what the block held, before the one that reads first. And an anchor on a formula goes
+// on naming what holds it for as long as that does: a document from before ids were told apart may hold
+// one formula id in two figures.
+
+const promoteDocument = (original: unknown) => documentOf([note([original])], [onBlock("p_promote")], [figureOn("fig_promote", "p_promote")]);
+const formulaShape = (id: string) => ({
+  id, type: "text", x: 0, y: 0, rotation: 0,
+  props: { w: 80, h: 20, color: "#111111", size: "m", blocks: [paragraph(`${id}_p`, [math("m_overlay_same", "k")])] },
+});
+
+const reviewNineRows: IdCase[] = [
+  ...[
+    {
+      key: "R9-1", form: "a new heading written ahead of it with the same id", keeps: 1,
+      original: line("p_promote", "二次方程式の解の公式"),
+      written: [heading("p_promote", "復習のポイント"), heading("p_promote", "二次方程式の解の公式")],
+    },
+    {
+      key: "R9-2", form: "a new heading written after it with the same id", keeps: 0,
+      original: line("p_promote", "二次方程式の解の公式"),
+      written: [heading("p_promote", "二次方程式の解の公式"), heading("p_promote", "復習のポイント")],
+    },
+    {
+      key: "R9-3", form: "the same text in plain written ahead of it with the same id", keeps: 1,
+      original: paragraph("p_promote", [{ type: "text", text: "二次方程式の解の公式", marks: ["bold"] }]),
+      written: [heading("p_promote", "二次方程式の解の公式"), { type: "heading", id: "p_promote", level: 3, children: [{ type: "text", text: "二次方程式の解の公式", marks: ["bold"] }] }],
+    },
+    {
+      key: "R9-4", form: "a new box written ahead of it with the same id", keeps: 1,
+      original: line("p_promote", "二次方程式の解の公式"),
+      written: [box("p_promote", "復習のポイント", [line("p_point", "解の公式を確かめる")]), heading("p_promote", "二次方程式の解の公式")],
+    },
+  ].map(({ key, form, keeps, original, written }): IdCase => ({
+    key,
+    name: `replace_block: a box's paragraph with a comment and a figure on it turned into a heading, ${form} — the heading that holds what the paragraph held keeps the id, the comment and the figure`,
+    document: promoteDocument(original),
+    selectedId: "box_note",
+    calls: [replaceBlock(note(written))],
+    ids: [["box_note/blocks/0", "note_lead"], [`box_note/blocks/${1 + keeps}`, "p_promote"], [`box_note/blocks/${2 - keeps}`, NEW], ["box_note/blocks/3", "note_tail"]],
+    anchors: [["on_p_promote", `box_note/blocks/${1 + keeps}`], ["fig_promote", `box_note/blocks/${1 + keeps}`]],
+  })),
+  {
+    key: "R9-5",
+    name: "replace_block: a box's paragraph with a comment and a figure on it turned into an item of a new list, a new item written ahead of it with the same id — the item that holds what the paragraph held keeps the id, the comment and the figure",
+    document: promoteDocument(line("p_promote", "二次方程式の解の公式")),
+    selectedId: "box_note",
+    calls: [replaceBlock(note([list("l_new", [listItem("p_promote", "復習のポイント"), listItem("p_promote", "二次方程式の解の公式")])]))],
+    ids: [["box_note/blocks/1/items/0", NEW], ["box_note/blocks/1/items/1", "p_promote"], ["box_note/blocks/2", "note_tail"]],
+    anchors: [["on_p_promote", "box_note/blocks/1/items/1"], ["fig_promote", "box_note/blocks/1/items/1"]],
+  },
+  {
+    key: "R9-6",
+    name: "update_problem_content: the solution's paragraph with a comment and a figure on it written as a heading with its id, and the same paragraph after it with no id — the heading keeps the id, the comment and the figure",
+    document: documentOf([problem("q_note", { solution: [noteLine(), line("s_tail", "解答の続き")] })], [onBlock("p_block")], [figureOn("fig_block", "p_block")]),
+    selectedId: "q_note",
+    calls: [{
+      tool: "draft_update_problem_content",
+      args: { targetId: "q_note", solution: [{ type: "heading", id: "p_block", level: 3, text: "大事な文" }, { type: "paragraph", text: "大事な文" }, { type: "paragraph", id: "s_tail", text: "解答の続き" }] },
+    }],
+    ids: [["q_note/solution/0", "p_block"], ["q_note/solution/1", NEW], ["q_note/solution/2", "s_tail"]],
+    anchors: [["on_p_block", "q_note/solution/0"], ["fig_block", "q_note/solution/0"]],
+    why: "Both hold what the paragraph held, and the heading names its id: the same step (c) that decides between a paragraph written with the id and the same paragraph written with none. Before the heading's text counted as the same content, the paragraph with no id kept the id.",
+  },
+  ...[
+    { key: "R9-7", named: "s_original", which: "first" },
+    { key: "R9-8", named: "s_copy", which: "second" },
+  ].map(({ key, named, which }): IdCase => ({
+    key,
+    name: `replace_block: a paragraph of the body, in a document whose two figures hold a formula under one id, with a comment on the ${which} figure's — the comment stays with the ${which} figure`,
+    document: documentOf([], [thread("on_overlay", { type: "overlayMath", shapeId: named, mathInlineId: "m_overlay_same", tex: "k" })], [formulaShape("s_original"), formulaShape("s_copy")]),
+    selectedId: "p_target",
+    calls: [replaceBlock(paragraph("p_target", [text("書き直した文 "), math("m_own", "b")]))],
+    ids: [["p_target", "p_target"], ["p_target/$0", "m_own"], ["@shape/s_original/props/blocks/0/$0", "m_overlay_same"], ["@shape/s_copy/props/blocks/0/$0", "m_overlay_same"]],
+    anchors: [["on_overlay", `@shape/${named}/props/blocks/0/$0`]],
+    holders: [["on_overlay", `@shape/${named}`]],
+  })),
+];
+
 // The table of review 2 (52 cases, two of which are R2 above): each kind of item between two neighbours
 // in a container, with a comment on it, copied, kept alone, or written over by another type.
 
@@ -1106,7 +1192,7 @@ const table14Rows: IdCase[] = [
   })),
 ];
 
-const ID_CASES: IdCase[] = [...reviewRows, ...lastReviewRows, ...reviewSixRows, ...reviewSevenRows, ...reviewEightRows, ...retypedRows, ...table52Rows, ...table20Rows, ...table24Rows, ...table14Rows];
+const ID_CASES: IdCase[] = [...reviewRows, ...lastReviewRows, ...reviewSixRows, ...reviewSevenRows, ...reviewEightRows, ...retypedRows, ...reviewNineRows, ...table52Rows, ...table20Rows, ...table24Rows, ...table14Rows];
 
 describe("where the ids of what the AI writes go", () => {
   it("lists each row once", () => {

@@ -173,6 +173,26 @@ describe("settleAnchorHolders", () => {
     expect(anchorsOf(settled).map((anchor) => (anchor as { blockId: string }).blockId)).toEqual(["h_now", "box", "li", "p_before"]);
   });
 
+  it("keeps the holder an anchor names while it still holds the item, in a document that holds one item id twice", () => {
+    // A document from before ids were told apart: the same formula id in two paragraphs and in two figures.
+    const twice = (comments: unknown[]) => {
+      const document = documentWith(comments, [textShape("s_first", [paragraph("s_first_p", [math("m_twice_figure")])]), textShape("s_second", [paragraph("s_second_p", [math("m_twice_figure")])])]);
+      return { ...document, content: [...document.content, paragraph("p_first", [math("m_twice")]), paragraph("p_second", [math("m_twice")])] } as SigmaDocument;
+    };
+    const inBody = (blockId: string) => thread(`on_${blockId}`, { type: "inlineMath", blockId, mathInlineId: "m_twice" });
+    const inFigure = (shapeId: string) => thread(`on_${shapeId}`, { type: "overlayMath", shapeId, mathInlineId: "m_twice_figure" });
+
+    const named = twice([inBody("p_first"), inBody("p_second"), inFigure("s_first"), inFigure("s_second")]);
+    expect(settleAnchorHolders(named)).toBe(named);
+
+    // What holds the item no longer: the first that does, in reading order.
+    const elsewhere = settleAnchorHolders(twice([inBody("p_before"), inFigure("s_before")]));
+    expect(anchorsOf(elsewhere)).toEqual([
+      { type: "inlineMath", blockId: "p_first", mathInlineId: "m_twice" },
+      { type: "overlayMath", shapeId: "s_first", mathInlineId: "m_twice_figure" },
+    ]);
+  });
+
   it("leaves an anchor whose item is gone, and every anchor that names no holder, and then returns the document itself", () => {
     const comments = [
       thread("gone", { type: "inlineMath", blockId: "p_before", mathInlineId: "m_gone" }),

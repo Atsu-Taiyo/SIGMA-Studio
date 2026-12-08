@@ -126,12 +126,12 @@ export function followIdReferences<T>(value: T, follow: (id: string, holder: obj
 }
 
 /**
- * What holds each item with an id in `value`, by the item's id: `holder` when given (a figure, at
- * whatever depth the item sits in it), else the nearest value with an id around the item (a formula's
+ * Every item with an id in `value` with what holds it, in reading order: `holder` when given (a figure,
+ * at whatever depth the item sits in it), else the nearest value with an id around the item (a formula's
  * paragraph or list item, or the box whose title it is in).
  */
-function itemHolders(value: unknown, holder?: string): Map<string, string> {
-  const holders = new Map<string, string>();
+function itemHolders(value: unknown, holder?: string): [item: string, holder: string][] {
+  const holders: [string, string][] = [];
   const visit = (node: unknown, around: string | undefined): void => {
     if (Array.isArray(node)) {
       for (const child of node) visit(child, around);
@@ -139,7 +139,7 @@ function itemHolders(value: unknown, holder?: string): Map<string, string> {
     }
     if (node === null || typeof node !== "object") return;
     const id = (node as { id?: unknown }).id;
-    if (typeof id === "string" && around !== undefined && !holders.has(id)) holders.set(id, holder ?? around);
+    if (typeof id === "string" && around !== undefined) holders.push([id, holder ?? around]);
     for (const child of Object.values(node)) visit(child, typeof id === "string" ? id : around);
   };
   visit(value, holder);
@@ -148,29 +148,31 @@ function itemHolders(value: unknown, holder?: string): Map<string, string> {
 
 /**
  * `document` with the holder field of every anchor (`AnchorFields.inside`) naming what holds the
- * anchor's item in `document` itself: always read from the document, whatever the anchor named before.
- * An item no longer in the document leaves its anchor as it was (it points at nothing). Returns
- * `document` itself when nothing changes.
+ * anchor's item in `document` itself. What an anchor names stays for as long as it holds the item (a
+ * document from before ids were told apart may hold one formula id in two figures, and the comment
+ * belongs to the one it names); only when it no longer does is the holder read from the document, the
+ * first in reading order. An item no longer in the document leaves its anchor as it was (it points at
+ * nothing). Returns `document` itself when nothing changes.
  *
  * The one place where references follow an applied AI edit (MISS R29): the ids of the edit are decided
  * by then, and every draft is applied through `createAiEditSessionDocumentDraft`, which ends here.
  */
 export function settleAnchorHolders<T extends SigmaDocument>(document: T): T {
-  let holders: Record<AnchorHolderField, Map<string, string>> | undefined;
-  const holderOf = (field: AnchorHolderField, item: string): string | undefined => {
+  let holders: Record<AnchorHolderField, [item: string, holder: string][]> | undefined;
+  const holdersOf = (field: AnchorHolderField, item: string): string[] => {
     holders ??= {
       // The body only: a comment on a formula of the body names a block of the body.
       blockId: itemHolders(document.content),
-      shapeId: new Map((document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).flatMap((shape) => [...itemHolders(shape.props, shape.id)])),
+      shapeId: (document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).flatMap((shape) => itemHolders(shape.props, shape.id)),
     };
-    return holders[field].get(item);
+    return holders[field].filter(([held]) => held === item).map(([, holder]) => holder);
   };
   const settle = <Anchor extends { type: string }>(anchor: Anchor, fields: AnchorFields): Anchor => {
     let next = anchor;
     for (const [itemField, holderField] of Object.entries(fields.inside)) {
       const item = (anchor as Record<string, unknown>)[itemField];
-      const holder = typeof item === "string" ? holderOf(holderField, item) : undefined;
-      if (holder !== undefined && (next as Record<string, unknown>)[holderField] !== holder) next = { ...next, [holderField]: holder };
+      const holding = typeof item === "string" ? holdersOf(holderField, item) : [];
+      if (holding.length > 0 && !holding.some((holder) => holder === (next as Record<string, unknown>)[holderField])) next = { ...next, [holderField]: holding[0] };
     }
     return next;
   };

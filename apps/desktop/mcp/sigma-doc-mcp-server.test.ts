@@ -2471,6 +2471,78 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
     if (anchor.type === "inlineMath") expect((findBlock(next, expected.blockId) as { children: unknown[] }).children).toContainEqual(formula);
   });
 
+  // What a comment and a figure point at stays where it was when the edit gives no reason to move it (MISS R29).
+  const withFigures = (document: SigmaDocument, figures: unknown[]) => {
+    const overlaySnapshot = document.pageLayout?.overlay?.overlaySnapshot;
+    return { ...document.pageLayout, overlay: { ...document.pageLayout?.overlay, overlaySnapshot: { version: 1, assets: {}, ...overlaySnapshot, shapes: [...(overlaySnapshot?.shapes ?? []), ...figures] } } };
+  };
+  const textFigure = (id: string, children: unknown[], anchor?: Record<string, unknown>) => ({
+    id, type: "text", x: 0, y: 0, rotation: 0, ...(anchor ? { anchor } : {}),
+    props: { w: 80, h: 20, color: "#111111", size: "m", blocks: [{ type: "paragraph", id: `${id}_p`, children }] },
+  });
+  const reviewComment = (anchor: Record<string, unknown>) => {
+    const at = "2026-12-01T00:00:00.000Z";
+    return { id: "comment_review", anchor, createdAt: at, messages: [{ id: "comment_review_message", body: [{ type: "text", text: "確認" }], createdAt: at }] };
+  };
+
+  it("replace_block makes the proposal when a new heading is written ahead of a commented paragraph's heading under the same id: the heading that holds the paragraph's text keeps the id, the comment and the figure", async () => {
+    const fileId = await getFileId();
+    const store = new LocalSigmaDocStore(userDataDir);
+    const document = await store.loadDocument(fileId);
+    if (!document) throw new Error("document missing");
+    const review = (blocks: unknown[]) => ({ type: "boxBlock", id: "box_review", styleId: "fancybox", title: [{ type: "text", text: "復習" }], blocks });
+    const promote = (type: "paragraph" | "heading", text: string) => ({ type, id: "p_promote", ...(type === "heading" ? { level: 3 } : {}), children: [{ type: "text", text }] });
+    const saved = await saveAtCurrentRevision(store, fileId, parseSigmaDocument({
+      ...document,
+      content: [...document.content, review([promote("paragraph", "二次方程式の解の公式")])],
+      comments: [reviewComment({ type: "block", blockId: "p_promote" })],
+      pageLayout: withFigures(document, [textFigure("fig_promote", [{ type: "text", text: "注" }], { type: "block", blockId: "p_promote", dy: 0 })]),
+    }));
+
+    const result = extractPayload(await client.callTool(bodyToolCall("replace_block", {
+      fileId,
+      blockId: "box_review",
+      block: review([promote("heading", "復習のポイント"), promote("heading", "二次方程式の解の公式")]),
+      expectedRevision: saved.revision,
+    })));
+
+    expect(result).toMatchObject({ ok: true, proposalCreated: true });
+    const next = await readCurrentProposalNextDocument(fileId);
+    const [added, promoted] = (findBlock(next, "box_review") as { blocks: Array<{ id: string }> }).blocks;
+    expect(added).toMatchObject({ type: "heading", children: [{ type: "text", text: "復習のポイント" }] });
+    expect(added!.id).not.toBe("p_promote");
+    expect(promoted).toMatchObject({ type: "heading", id: "p_promote", children: [{ type: "text", text: "二次方程式の解の公式" }] });
+    expect(next.comments?.map((thread) => thread.anchor)).toEqual([{ type: "block", blockId: "p_promote" }]);
+    expect(next.pageLayout?.overlay?.overlaySnapshot?.shapes.find((shape) => shape.id === "fig_promote")?.anchor).toMatchObject({ type: "block", blockId: "p_promote" });
+  });
+
+  it("replace_block makes the proposal when two figures hold a formula under one id and a paragraph of the body is rewritten: the comment stays on the figure it names", async () => {
+    const fileId = await getFileId();
+    const store = new LocalSigmaDocStore(userDataDir);
+    const document = await store.loadDocument(fileId);
+    if (!document) throw new Error("document missing");
+    // A document from before ids were told apart: a figure and its copy hold the formula under one id.
+    const formula = { type: "mathInline", id: "m_overlay_same", tex: "k", display: "inline" };
+    const anchor = { type: "overlayMath", shapeId: "s_original", mathInlineId: "m_overlay_same", tex: "k" };
+    const saved = await saveAtCurrentRevision(store, fileId, parseSigmaDocument({
+      ...document,
+      comments: [reviewComment(anchor)],
+      pageLayout: withFigures(document, [textFigure("s_original", [formula]), textFigure("s_copy", [formula])]),
+    }));
+
+    const result = extractPayload(await client.callTool(bodyToolCall("replace_block", {
+      fileId,
+      blockId: "p_source_note",
+      block: { type: "paragraph", id: "p_source_note", children: [{ type: "text", text: "更新済みの出典" }] },
+      expectedRevision: saved.revision,
+    })));
+
+    expect(result).toMatchObject({ ok: true, proposalCreated: true });
+    const next = await readCurrentProposalNextDocument(fileId);
+    expect((findBlock(next, "p_source_note") as { children: unknown[] }).children).toEqual([{ type: "text", text: "更新済みの出典" }]);
+    expect(next.comments?.map((thread) => thread.anchor)).toEqual([anchor]);
+  });
+
   it("update_rich_content preserves the paragraph identity while replacing typed runs", async () => {
     const fileId = await getFileId();
     const result = extractPayload(await client.callTool(bodyToolCall("update_rich_content", {
