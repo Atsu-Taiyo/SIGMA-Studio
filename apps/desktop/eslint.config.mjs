@@ -21,6 +21,23 @@ const noUntranslatedJapaneseLiteral = [
   { selector: `JSXText[value=/${JAPANESE_CHARACTER}/]`, message: UNTRANSLATED_JAPANESE_MESSAGE },
 ];
 
+/**
+ * 値の規則 (色・余白・角丸・文字の大きさ・影・重なり順) から外すファイル。教材の中身 (紙面の色や組版) だけを描くと
+ * 確かめたものを1つずつ書き、理由を付ける。フォルダごとには外さないので、新しく足したファイルは検査される側になる。
+ * ここに書いたファイルに操作の要素 (ボタン・入力・イベントの処理など) やアプリの文言 (i18n) が入っていないことは、
+ * scripts/design-baseline.test.mjs が確かめる。操作のUIを足すときは、別のコンポーネントのファイルに分ける。
+ */
+export const DOCUMENT_CONTENT_FILES = [
+  {
+    file: "src/app/document-surface.css",
+    reason: "印刷プレビュー・PDF・埋め込みビューアで教材の紙面を描く共有スタイル。色や文字の大きさは教材の中身",
+  },
+  {
+    file: "src/features/rendering/adapters/react/OverlayTableStaticView.tsx",
+    reason: "教材の表を印刷・書き出しと同じ組版で描く静的な表示。増減表の矢印と値の間隔は教材の表の値",
+  },
+];
+
 const eslintConfig = [
   // Next's React rules still use context methods removed by ESLint 10.
   ...fixupConfigRules([...nextVitals, ...nextTypescript]).map(scopeToJs),
@@ -147,14 +164,12 @@ function designSystemConfigs() {
   const uiSourceFiles = ["src/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"];
   // テストは、期待値や入力として直書きの値や素の要素を書く (色の変換の期待値、素のボタンを描いて確かめるなど) ので掛けない。
   const testFiles = ["**/*.test.*", "**/*.spec.*"];
+  const documentContentFiles = DOCUMENT_CONTENT_FILES.map(({ file }) => file);
   return [
     {
       files: ["src/**/*.css"],
-      ignores: [
-        // 教材の紙面 (印刷プレビュー・PDF・埋め込みビューア) の共有スタイル。色や文字の大きさは教材の中身で、
-        // アプリのUIの決まりを持ち込まない (DESIGN.md > Do's and Don'ts)。
-        "src/app/document-surface.css",
-      ],
+      // 教材の中身を描くファイルには、アプリのUIの決まりを持ち込まない (DESIGN.md > Do's and Don'ts)。一覧と理由は DOCUMENT_CONTENT_FILES。
+      ignores: documentContentFiles,
       language: "css/css",
       plugins: { css, "design-system": designSystem },
       rules: { ...errorRules(valueRules), "design-system/explained-exception": "error" },
@@ -166,9 +181,9 @@ function designSystemConfigs() {
     },
     {
       // JSX の style={{…}} と CSS.registerProperty の初期値も、CSS と同じ値の決まりで見る。
-      // 教材を紙面に描くコードは教材の中身なので対象にしない。
+      // 教材の中身だけを描くと確かめたファイル (DOCUMENT_CONTENT_FILES) は対象にしない。
       files: uiSourceFiles,
-      ignores: [...testFiles, "src/features/rendering/**", "src/components/print/paged-render/**"],
+      ignores: [...testFiles, ...documentContentFiles],
       plugins: { "design-system": designSystem },
       rules: errorRules(valueRules),
     },
