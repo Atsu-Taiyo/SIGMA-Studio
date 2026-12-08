@@ -78,7 +78,21 @@ export interface AiProposalActionsDependencies {
   locallyResolvedProposalIdsRef: RefObject<Set<string>>;
   mcpPreviewBusyRef: RefObject<boolean>;
   setMcpPreviewBusy(value: boolean): void;
+  /** busy を下ろす。握ったままの書き込みロックがあれば、それも放す。 */
   finishMcpPreviewBusy(): void;
+  /**
+   * 文書全体の書き込みロックを握る・放す (握っている間、編集面は入力を断る)。承認・取り消しが文書を
+   * 丸ごと差し替える間だけ握り、差し替えた文書が編集面に入ったら、提案一覧の読み直しなどの後片付けを
+   * 待たずに放す。後片付けの間も握っていると、承認の結果が画面に出た後の打鍵が消えていた。
+   * 文書を書かない操作 (却下・作り直し) は握らない。busy (操作の二重実行の防止) とは別。
+   */
+  beginDocumentWrite(): void;
+  endDocumentWrite(): void;
+  /**
+   * 共有教材のセッションが、自分の承認した変更を文書に当て終えたときに、その提案の ID で呼ぶ。変更は
+   * 承認の IPC の返答より先に届く (main は返答の前に提案の記録を書く)。共有教材でなければ undefined。
+   */
+  subscribeSessionApprovals?(listener: (proposalIds: readonly string[]) => void): (() => void) | undefined;
   flushOverlayChanges(): void;
   inFlightSavePromiseRef: RefObject<Promise<unknown> | null>;
   isCurrentDocumentDirty(): boolean;
@@ -126,6 +140,9 @@ export function useAiProposalActions({
   mcpPreviewBusyRef,
   setMcpPreviewBusy,
   finishMcpPreviewBusy,
+  beginDocumentWrite,
+  endDocumentWrite,
+  subscribeSessionApprovals,
   flushOverlayChanges,
   inFlightSavePromiseRef,
   isCurrentDocumentDirty,
@@ -218,6 +235,11 @@ export function useAiProposalActions({
       mcpPreviewBusyRef.current = true;
       setMcpPreviewBusy(true);
     }
+    // 直前に動かした図形は 250ms 遅れて文書に入る。ロックを握る前に流し込む (握った後では変更口が
+    // 断り、その図形の編集が消えていた)。
+    flushOverlayChanges();
+    // 承認した文書が編集面に入るまで (失敗なら分かるまで)。「復元→即承認」でもここで握る。
+    beginDocumentWrite();
     if (aiApplyAnimationClearTimerRef.current) {
       clearTimeout(aiApplyAnimationClearTimerRef.current);
       aiApplyAnimationClearTimerRef.current = null;
@@ -249,6 +271,12 @@ export function useAiProposalActions({
         await new Promise((resolve) => setTimeout(resolve, AI_APPLY_REMOVE_ANIMATION_MS));
       }
     }
+    // 共有教材では、サーバーが承認した変更が IPC の返答より先にセッションへ届き、画面に出る。返答 (main が
+    // 提案の記録を書き終えた後) まで握ると、図が出た後の打鍵が消えていた。変更を当て終えた時点で放す。
+    const requestedProposalIds = new Set(proposalIds);
+    const stopWatchingSessionApproval = subscribeSessionApprovals?.((approvedIds) => {
+      if (approvedIds.some((proposalId) => requestedProposalIds.has(proposalId))) endDocumentWrite();
+    });
     try {
       const serializedApply = await runSerializedMcpEditPreview({
         // overlay canvasは250ms debounceでEditorShellへ反映するため、承認直前に同期flushする。
@@ -265,6 +293,7 @@ export function useAiProposalActions({
         ),
       });
       if (!serializedApply.ok) {
+        endDocumentWrite();
         if (serializedApply.saveResult.code === "revision-mismatch") {
           await refreshDocumentMetadatas();
           const message = tEditor("status.saveInFlight");
@@ -287,6 +316,7 @@ export function useAiProposalActions({
       }
       const { approvalResult: result, documentAtApprovalStart } = serializedApply;
       if (!result.ok) {
+        endDocumentWrite();
         setSaveState("error");
         // 競合(強制上書き失敗)は「対象ブロックが承認前に変更されている」といった生の
         // エラー文言をそのまま出さず、競合UI(AiStaleProposalNotice)へ誘導する文言にする —
@@ -381,6 +411,8 @@ export function useAiProposalActions({
           scheduleAutosaveRetry();
         }
       }
+      // 承認した文書はもう編集面にある。ここからの打鍵はその上に積めばよいので、下の読み直しを待たずに放す。
+      endDocumentWrite();
       await refreshDocumentMetadatas();
       await refreshMcpEditProposals();
       if (applyDecision.resolvedTargets.length > 0) {
@@ -440,6 +472,8 @@ export function useAiProposalActions({
       setAiApplyAnimation(null);
       return { ok: false, reason };
     } finally {
+      stopWatchingSessionApproval?.();
+      endDocumentWrite();
       if (!options?.skipBusyGuard) {
         finishMcpPreviewBusy();
       }
@@ -688,10 +722,14 @@ export function useAiProposalActions({
     // 部分的に巻き戻した教材の上に保存されうる)。
     mcpPreviewBusyRef.current = true;
     setMcpPreviewBusy(true);
+    // 直前の図形の編集を流し込んでから、戻した文書が編集面に入るまで握る。
+    flushOverlayChanges();
+    beginDocumentWrite();
     try {
       let revertedBatches = 0;
       const sessionResult = await revertSessionProposals?.(proposalIds);
       if (sessionResult !== undefined) {
+        endDocumentWrite();
         await refreshMcpEditProposals();
         const reason = sessionResult ? tEditor("status.editReverted") : tEditor("status.sharedRevertUnavailable");
         setStatusMessage(reason);
@@ -739,6 +777,9 @@ export function useAiProposalActions({
             reloadedRevision,
           );
         }
+      }
+      endDocumentWrite();
+      if (revertedBatches > 0) {
         await refreshDocumentMetadatas();
         setSaveState("saved");
       }
