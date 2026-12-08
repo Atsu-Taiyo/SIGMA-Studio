@@ -135,6 +135,34 @@ describe("official skill examples against the app-profile MCP tools", () => {
     expect(problem.verification).toMatchObject({ validation: { ok: true } });
   });
 
+  it("writes the sigma-hs-math-answers solution example into a problem as the skill describes", async () => {
+    const [solution] = await fences("sigma-hs-math-answers", "json");
+    const result = await client.callTool({
+      name: "edit_problem",
+      arguments: { fileId, expectedRevision: 1, runId: "skill_run", edit: {
+        action: "create", targetId: "p_skill", prompt: ["次の問いに答えよ。"],
+        solution: [...JSON.parse(solution!), "**答**　$x=2$"],
+      } },
+    });
+    expect(result.structuredContent, JSON.stringify(result)).toMatchObject({ ok: true });
+    const [record] = await proposals.listProposals({ status: "pending" });
+    const proposal = (await proposals.loadProposal(record!.proposalId))!;
+    const problem = proposal.nextDocument.content.find((block) => block.type === "problem")!;
+    if (problem.type !== "problem") throw new Error("no problem");
+    const [prose, display, numbered, answer, markdown] = problem.solution.map((block) => block.type === "paragraph" ? block : null);
+    // `$…$` は数式になり、`$` は本文に残らない。
+    expect(prose!.children.filter((child) => child.type === "mathInline").map((child) => child.type === "mathInline" && child.tex))
+      .toEqual(["f(x)=(x-a)^{2}-a^{2}+3", "x=a"]);
+    expect(JSON.stringify(prose!.children.filter((child) => child.type === "text"))).not.toContain("$");
+    // 別行の式は中央揃えの段落にした数式1つ。
+    expect(display).toMatchObject({ align: "center", children: [{ type: "mathInline", tex: expect.stringMatching(/^\\begin\{aligned\}/) }] });
+    // 式番号は数式の外の全角空白と「……①」。
+    expect(numbered!.children).toMatchObject([{ type: "text", text: "　" }, { type: "mathInline", tex: "x+y=3" }, { type: "text", text: "　……①" }]);
+    // 「答」の太字は run の marks。文字列の `**` は Markdown にならず、そのまま残る。
+    expect(answer!.children[0]).toMatchObject({ type: "text", text: "答", marks: ["bold"] });
+    expect(markdown!.children[0]).toMatchObject({ type: "text", text: "**答**　" });
+  });
+
   it("keeps the placement facts sigma-svg-figure relies on", async () => {
     // 書き込みは提案として保存し、SVGの画像shapeと表示サイズを取り出す。
     const [svg] = await fences("sigma-svg-figure", "svg");

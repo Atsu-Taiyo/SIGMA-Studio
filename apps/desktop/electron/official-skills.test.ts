@@ -7,6 +7,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { isValidOverlaySnapshot, type OverlayShape, type OverlaySnapshot } from "@/features/document";
 import { validateAiSvg } from "@/lib/ai/svg-image";
 import { parseSkillFile, SKILL_CONTENT_MAX_LENGTH } from "@/lib/ai/skill-frontmatter";
+import { validateMathTex } from "@/lib/math-tex";
 import { convertSvgImageToSigma } from "@/lib/svg-to-sigma";
 
 import { BODY_IMPLEMENTATION_ROUTES } from "../mcp/sigma-doc-mcp-app-tools";
@@ -229,5 +230,62 @@ describe("official skills", () => {
     expect(["0.75", "1.25", "2", "3", "5"].map((width) => strokeSize(width)[0])).toEqual(["xs", "s", "m", "l", "xl"]);
     expect(strokeSize("1.25", ' stroke-dasharray="4 3"')[1]).toBe("dashed");
     expect(strokeSize("1.25", ' stroke-dasharray="1 3"')[1]).toBe("dotted");
+  });
+});
+
+describe("sigma-hs-math-answers", () => {
+  /** スキルの地の文の `$…$`（コードの中は除く）。モデルはこれをそのまま真似る。 */
+  function proseMath(raw: string): string[] {
+    const prose = raw.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
+    return [...prose.matchAll(/\$([^$\n]+)\$/g)].map((match) => match[1]!);
+  }
+
+  it("recommends only TeX that SIGMA draws", async () => {
+    const raw = await readSkill("sigma-hs-math-answers/SKILL.md");
+    const [example] = fencedBlocks(raw, "json");
+    const exampleTex = JSON.stringify(JSON.parse(example!)).match(/"tex":"((?:[^"\\]|\\.)*)"/g)!
+      .map((match) => JSON.parse(match.slice(6)) as string);
+    const exampleInline = [...example!.matchAll(/\$([^$]+)\$/g)].map((match) => JSON.parse(`"${match[1]}"`) as string);
+    // 点検の表の「書く」の列。
+    const written = raw.split("\n").filter((line) => line.startsWith("| `") || line.startsWith("| $"))
+      .flatMap((line) => [...(line.split("|")[2] ?? "").matchAll(/`([^`]+)`/g)].map((match) => match[1]!));
+    const recommended = [...proseMath(raw), ...exampleTex, ...exampleInline, ...written];
+
+    expect(recommended.length).toBeGreaterThan(30);
+    expect(written).toEqual(expect.arrayContaining(["\\leqq", "{}_{n}\\mathrm{C}_{r}", "\\vec{a}", "\\fallingdotseq", "{V'}^{2}"]));
+    for (const tex of recommended) {
+      expect(validateMathTex(tex), tex).toEqual([]);
+    }
+  });
+
+  it("lists as undrawable exactly what SIGMA rejects", async () => {
+    const raw = await readSkill("sigma-hs-math-answers/SKILL.md");
+    const line = raw.split("\n").find((text) => text.includes("**SIGMA で描けない命令**"))!;
+    const listed = [...line.matchAll(/`([^`]+)`/g)].map((match) => match[1]!).filter((name) => name.startsWith("\\"));
+    const usage: Record<string, string> = {
+      "\\tag": "x=1\\tag{1}",
+      "\\label": "\\label{a}x=1",
+      "\\ref": "\\ref{a}",
+      "\\eqref": "\\eqref{a}",
+      "\\newcommand": "\\newcommand{\\R}{x}\\R",
+      "\\nCr": "\\nCr",
+      "\\begin{tabular}": "\\begin{tabular}{c}a\\end{tabular}",
+    };
+    expect(listed.sort()).toEqual(Object.keys(usage).sort());
+    for (const [name, tex] of Object.entries(usage)) {
+      expect(validateMathTex(tex), name).not.toEqual([]);
+    }
+    // 「描けない」と書かないもの: 教科書の表記ではない (公開版の点検が直す) が、SIGMAでは描ける。
+    const drawable: Record<string, string> = {
+      "\\begin{align}": "\\begin{align}x&=1\\end{align}",
+      "\\textcircled": "\\textcircled{1}",
+      "\\boxed": "\\boxed{1}",
+      "\\def": "\\def\\R{x}\\R",
+      "V'^{2}": "V'^{2}",
+    };
+    for (const [name, tex] of Object.entries(drawable)) {
+      expect(validateMathTex(tex), name).toEqual([]);
+      expect(listed, name).not.toContain(name);
+    }
   });
 });

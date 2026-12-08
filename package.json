@@ -18,6 +18,8 @@
     "lint": "pnpm --filter @sigma-studio/desktop run lint",
     "test": "pnpm --filter @sigma-studio/desktop run test",
     "test:scripts": "node --test scripts/*.test.mjs",
+    "skills:upstream:check": "node scripts/sync-upstream-skills.mjs check",
+    "skills:upstream:update": "node scripts/sync-upstream-skills.mjs update",
     "audit:private-staged": "node scripts/audit-private-conversion.mjs --staged",
     "audit:private-tracked": "node scripts/audit-private-conversion.mjs --tracked",
     "audit:private-build": "node scripts/audit-private-conversion.mjs --build",

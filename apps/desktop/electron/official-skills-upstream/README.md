@@ -1,0 +1,46 @@
+# 公開スキルから作る公式スキル
+
+公式スキル `sigma-hs-math-answers`（高校数学の解答・答案）は、公開リポジトリ [Atsu-Taiyo/high-school-skills](https://github.com/Atsu-Taiyo/high-school-skills)（MIT）の `skills/high-school-math-answers/SKILL.md` に、SIGMA 用の差分を当てて作る。公開版が正本で、SIGMA は差分だけを持つ。
+
+| 置き場所 | 中身 |
+|---|---|
+| `upstream.json` | 写した元のリポジトリとコミット、写したファイルごとの Git の blob id |
+| `high-school-skills/` | 写したファイル。そのコミットのものと1バイトも変えない（`LICENSE` も一緒に写す） |
+| `patches/sigma-hs-math-answers.patch` | SIGMA 用の差分（unified diff） |
+| `../official-skills/sigma-hs-math-answers/SKILL.md` | 写しに差分を当てた結果。アプリが同梱し、4つのAIへ渡すのはこれ |
+
+写すのは `SKILL.md` だけ。公開版の `references/` と `scripts/hs_check.py` は写さない。アプリのAIは公式スキルの本文 (SKILL.md) しか読めず、内蔵AIにはシェルも無いので、検査の代わりに間違えやすい規則を差分の「書いた後の点検」の表に入れてある。
+
+## SIGMA 用の差分
+
+- frontmatter の `name` と `description`（`official-skill-definitions.ts` の定義と同じ文）
+- 検査のスクリプト（`hs_check.py`）と `references/` を読む指示を外し、その代わりに「書いた後の点検」の表を置く
+- 「出力形式」を「SIGMA Studio で書く」に置き換える: `edit_problem` の `solution` へ入れる、`$…$` だけが数式になり Markdown は効かない、別行の式・式番号・太字の「答」の書き方、SIGMA で描けない命令、作風・既存の教材の書き方を優先する
+- 図は svg-figures の代わりに `sigma-svg-figure`（`insert_svg_image`）と `sigma-graph-editing`（`insert_graph`）
+- 証明の型（帰納法・背理法）は `references/answer-style.md` を読めないので、型を1項目で本文に書く
+
+## 公開版を更新したとき
+
+```sh
+node scripts/sync-upstream-skills.mjs update                       # 既定のブランチの最新を取り込む（GitHub から clone する）
+node scripts/sync-upstream-skills.mjs update --ref <commit>        # コミットを指定する
+node scripts/sync-upstream-skills.mjs update --from ~/path/to/clone  # 手元の clone を使う（fetch しない）
+```
+
+`update` は、前の写し・新しい公開版・今の SIGMA 版で三方向マージし、写し・`upstream.json`・差分を書き直す。公開版の `references/` や `scripts/` の変更も一覧に出すので、「書いた後の点検」の表を直す必要がないか見る。
+
+- 競合したら、`official-skills/sigma-hs-math-answers/SKILL.md` に `<<<<<<< SIGMA` の印が残る。直してから `node scripts/sync-upstream-skills.mjs write-patch` で差分を書き直す。
+- `description` を変えたら、`official-skill-definitions.ts` の定義と表示用の辞書（`desktop.resource.officialSkills.hsMathAnswers`）もそろえる。
+
+最後に `pnpm --filter @sigma-studio/desktop exec vitest run electron/official-skills.test.ts mcp/sigma-doc-mcp-official-skill-examples.test.ts` を通す。
+
+## SIGMA 版だけを直すとき
+
+`official-skills/sigma-hs-math-answers/SKILL.md` を直してから `node scripts/sync-upstream-skills.mjs write-patch`。写し（`high-school-skills/`）は直さない。公開版も直したほうがよいものは、公開リポジトリへ別に出す。
+
+## 検査
+
+`node scripts/sync-upstream-skills.mjs check`（CI では `pnpm run test:scripts` の `scripts/sync-upstream-skills.test.mjs`）が、ネットワークを使わずに次を確かめる。
+
+- 写しの各ファイルの blob id が `upstream.json` と一致する（写しを手で直していない）。手元で公開版と突き合わせるなら `git -C <clone> ls-tree <commit> <path>` の id と比べる
+- 差分が写しにそのまま当たり、結果が同梱の SKILL.md と一致する
