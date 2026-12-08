@@ -12,7 +12,7 @@
  * `eslint-disable-next-line design-system/<rule> -- 理由` と書く (`explained-exception` が理由を求める)。
  */
 
-import { ident, lexer, parse as parseCss, toPlainObject, tokenize, tokenNames } from "@eslint/css-tree";
+import { definitionSyntax, ident, lexer, parse as parseCss, toPlainObject, tokenize, tokenNames } from "@eslint/css-tree";
 import { ConfigCommentParser } from "@eslint/plugin-kit";
 
 const DESIGN_DOC = "DESIGN.md";
@@ -140,13 +140,15 @@ const COLOR_FUNCTIONS = requireGrammar(
 function grammarReaches(kind, name, target, seen = new Set()) {
   if (seen.has(`${kind}:${name}`)) return false;
   seen.add(`${kind}:${name}`);
-  const visit = (node) => {
-    if (!node) return false;
-    if (node.type === "Type" && (node.name === target || grammarReaches("types", node.name, target, seen))) return true;
-    if (node.type === "Property" && grammarReaches("properties", node.name, target, seen)) return true;
-    return (node.terms ?? []).some(visit) || visit(node.term);
-  };
-  return visit(lexer[kind][name]?.syntax);
+  return syntaxReaches(lexer[kind][name]?.syntax, target, seen);
+}
+
+/** 文法の木 (`<color> | none` を読んだものなど) が、参照する型・プロパティ・関数の中までたどって型 target に届くか。 */
+function syntaxReaches(node, target, seen = new Set()) {
+  if (!node) return false;
+  if (node.type === "Type" && (node.name === target || grammarReaches("types", node.name, target, seen))) return true;
+  if (node.type === "Property" && grammarReaches("properties", node.name, target, seen)) return true;
+  return (node.terms ?? []).some((term) => syntaxReaches(term, target, seen)) || syntaxReaches(node.term, target, seen);
 }
 
 /**
@@ -430,13 +432,61 @@ function isRootTokenDefinition(sourceCode, node) {
  * attr() など) は通し、中の値はその関数の位置として見る。値のどこかに色が来るプロパティ (COLOR_REACHING_PROPERTIES) では、文法データに
  * 無い関数は何を返すか確かめられないので違反にする。
  */
-function valueHasColor(property, value) {
+function valueHasColor(property, value, registration) {
+  if (registration) return hasColorAt(value, registeredColorPosition(registration.syntax));
   const custom = property.startsWith("--");
   return hasColorAt(value, {
     keywords: custom ? CUSTOM_PROPERTY_COLOR_KEYWORDS : COLOR_PROPERTIES.has(property) ? COLOR_KEYWORDS : undefined,
     hash: true,
     strict: !custom && COLOR_REACHING_PROPERTIES.has(property),
   });
+}
+
+/**
+ * 登録したカスタムプロパティの初期値 (`@property` の initial-value、`CSS.registerProperty` の initialValue) の位置。
+ * 登録の syntax を文法として読み、ふつうのプロパティと同じく、一番上に <color> が来るなら色のキーワードも見て、どこかに
+ * <color> が来るなら文法データに無い関数を違反にする。`*` や読めない syntax は、ふつうのカスタムプロパティの値と同じに見る。
+ * 余白・角丸・文字の大きさの規則は置くプロパティで決まり、`<length>` などの型からは決められないので、色の規則だけが見る。
+ */
+function registeredColorPosition(syntax) {
+  if (!syntax) return { keywords: CUSTOM_PROPERTY_COLOR_KEYWORDS, hash: true, strict: false };
+  return { keywords: grammarTakesInPlace(syntax, "color") ? COLOR_KEYWORDS : undefined, hash: true, strict: syntaxReaches(syntax, "color") };
+}
+
+/** 登録の syntax の文字列 (`"<color> | none"`) を文法の木にする。`*` と読めないものは undefined。 */
+function registeredSyntax(text) {
+  if (typeof text !== "string") return undefined;
+  try {
+    return definitionSyntax.parse(text.trim());
+  } catch {
+    return undefined;
+  }
+}
+
+/** `@property --x { syntax: …; initial-value: …; }` の initial-value なら、その登録 ({ syntax }) を返す。 */
+function propertyRegistration(sourceCode, node) {
+  if (normalizeProperty(node.property) !== "initial-value") return undefined;
+  const block = sourceCode.getParent(node);
+  const atrule = block && sourceCode.getParent(block);
+  if (atrule?.type !== "Atrule" || nameOf(atrule) !== "property") return undefined;
+  const syntax = (block.children ?? []).find((child) => child.type === "Declaration" && normalizeProperty(child.property) === "syntax");
+  const text = syntax && partsOf(declarationValue(sourceCode, syntax)).find((part) => part.type === "String")?.value;
+  return { syntax: registeredSyntax(text) };
+}
+
+/** `CSS.registerProperty({ syntax, initialValue })` の呼び出しか (`window.CSS`・`globalThis.CSS` も)。 */
+function isRegisterPropertyCall(node) {
+  const callee = unwrapExpression(node.callee);
+  if (callee?.type !== "MemberExpression" || propertyKeyName(callee) !== "registerProperty") return false;
+  const object = unwrapExpression(callee.object);
+  return (object?.type === "Identifier" && object.name === "CSS") || (object?.type === "MemberExpression" && propertyKeyName(object) === "CSS");
+}
+
+/** メンバー式かオブジェクトのプロパティの、書いたとおりに決まる名前 (`a.b`・`a["b"]`・`{ b: … }`)。 */
+function propertyKeyName(node) {
+  const key = node.type === "MemberExpression" ? node.property : node.key;
+  if (!node.computed && key?.type === "Identifier") return key.name;
+  return key ? staticValue(key) : undefined;
 }
 
 /**
@@ -792,7 +842,20 @@ function valueRule({ description, message, schema = [], defaultOptions, appliesT
           const property = normalizeProperty(node.property);
           if (!appliesTo(property) || skipDeclaration?.(node, { property, sourceCode, options })) return;
           const value = declarationValue(sourceCode, node);
-          if (value && !allows(property, value, options)) context.report({ node, messageId: "value" });
+          if (value && !allows(property, value, options, propertyRegistration(sourceCode, node))) context.report({ node, messageId: "value" });
+        },
+        // JS で登録するカスタムプロパティ (`CSS.registerProperty`) の初期値も、@property の initial-value と同じに見る。
+        CallExpression(node) {
+          if (!appliesTo("initial-value") || !isRegisterPropertyCall(node)) return;
+          const definition = unwrapExpression(node.arguments[0]);
+          if (definition?.type !== "ObjectExpression") return;
+          const entries = definition.properties.filter((entry) => entry.type === "Property");
+          const initial = entries.find((entry) => propertyKeyName(entry) === "initialValue");
+          const text = initial && staticValue(initial.value);
+          if (typeof text !== "string") return;
+          const syntax = entries.find((entry) => propertyKeyName(entry) === "syntax");
+          const registration = { syntax: registeredSyntax(syntax && staticValue(syntax.value)) };
+          if (!allows("initial-value", parseValueText(text, "initial-value"), options, registration)) context.report({ node: initial, messageId: "value" });
         },
         JSXAttribute(node) {
           for (const entry of inlineStyleEntries(node)) {
@@ -823,7 +886,7 @@ const colorToken = valueRule({
     if (property.startsWith("--")) return options.allowRootTokens && isRootTokenDefinition(sourceCode, node);
     return isInsideForcedColors(sourceCode, node);
   },
-  allows: (property, value) => !valueHasColor(property, value),
+  allows: (property, value, options, registration) => !valueHasColor(property, value, registration),
 });
 
 const spacingToken = valueRule({

@@ -1,4 +1,5 @@
 import type { SaveState } from "../model/protocol";
+import { readRefusalCode, readRefusalReason } from "../model/refusal-reason";
 
 /** Bounded reads apply to decoded response bytes, including chunked/compressed bodies. */
 export async function readResponseBytes(response: Response, limit: number, onReadError?: (error: unknown) => never): Promise<Uint8Array> {
@@ -60,12 +61,34 @@ export interface AssetRefusalDetails {
   missingAssetIds?: string[];
   /** Ids of the objects whose `src` is no image reference of this document at all. */
   invalidAssetReferences?: string[];
-  /** The refused operation of the batch. */
+  /** The refused operation of the batch (newer servers name it for any refusal of an edit). */
   operationId?: string;
 }
 
+/**
+ * What a refusal says beyond its code, for the people looking into it. The code alone (most refusals are
+ * `INVALID_REQUEST`) does not say which check failed, and the server keeps few of its own logs.
+ */
+export interface RefusalDetails extends AssetRefusalDetails {
+  /**
+   * Which check refused the request (e.g. `custom@content.#.children`), rebuilt by `readRefusalReason` from
+   * the codes and field names this app knows: never the server's text as it came. It comes with
+   * `INVALID_REQUEST`: a code that already names the check (`MISSING_PRECONDITION`) comes without one, and
+   * so does every refusal from a server that predates it.
+   */
+  reason?: string;
+  /** The document request that was refused (`updates`, `sync`, `approve`, `assets`…), as the server logs it. */
+  action?: string;
+}
+
 export class CollaborationHttpError extends Error {
-  constructor(message: string, readonly status: number, readonly retryAfterMs = 0, readonly details: AssetRefusalDetails = {}) { super(message); }
+  constructor(message: string, readonly status: number, readonly retryAfterMs = 0, readonly details: RefusalDetails = {}) { super(message); }
+}
+
+/** The segment the server names a document request by: `/documents/<id>/<action>/…`. */
+function documentAction(route: string | undefined): string | undefined {
+  const action = route && /^\/documents\/[^/?#]+\/([a-z][a-z-]{0,39})(?:[/?#]|$)/.exec(route)?.[1];
+  return action || undefined;
 }
 
 const ASSET_ID = /^[A-Za-z0-9_-]{1,180}$/;
@@ -73,17 +96,24 @@ function boundedIds(value: unknown, pattern: RegExp): string[] | undefined {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && pattern.test(item)).slice(0, 100) : undefined;
 }
 
-export async function responseError(response: Response): Promise<CollaborationHttpError> {
+/** `route`: the request's path, so the refusal says which request it answered. */
+export async function responseError(response: Response, route?: string): Promise<CollaborationHttpError> {
   const value = await readResponseJson<unknown>(response, 64 * 1024).catch(() => null);
   const body = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const code = body.error;
   const missingAssetIds = boundedIds(body.missingAssetIds, ASSET_ID);
   const invalidAssetReferences = boundedIds(body.invalidAssetReferences, /^[^\0]{0,200}$/);
   const operationId = typeof body.operationId === "string" && /^[0-9a-f-]{36}$/i.test(body.operationId) ? body.operationId : undefined;
+  const reason = readRefusalReason(body.reason);
+  const action = documentAction(route);
   return new CollaborationHttpError(
-    typeof code === "string" && /^[A-Z][A-Z0-9_]{0,99}$/.test(code) ? code : `HTTP_${response.status}`,
+    // Only a code this app knows: anything else the server put there is shown and logged as `HTTP_<status>`.
+    readRefusalCode(code, response.status),
     response.status, retryAfterMilliseconds(response.headers.get("retry-after")),
-    { ...(missingAssetIds ? { missingAssetIds } : {}), ...(invalidAssetReferences ? { invalidAssetReferences } : {}), ...(operationId ? { operationId } : {}) },
+    {
+      ...(missingAssetIds ? { missingAssetIds } : {}), ...(invalidAssetReferences ? { invalidAssetReferences } : {}), ...(operationId ? { operationId } : {}),
+      ...(reason ? { reason } : {}), ...(action ? { action } : {}),
+    },
   );
 }
 
@@ -112,6 +142,24 @@ export function isAssetRefusal(error: unknown): error is CollaborationHttpError 
   return error instanceof CollaborationHttpError && error.status === 400
     && ["MISSING_ASSET", "INVALID_ASSET_REFERENCE", ASSET_RECOVERY_REQUIRED].includes(error.message);
 }
+
+/**
+ * The server refused unsent edits of a shared document for something other than their images
+ * (`INVALID_REQUEST` for a rule this app does not know, MISS.md R21; a payload too large; an operation
+ * id it holds with other content). The same edits get the same answer until they, the app or the
+ * server change. A changed epoch or missing access is not this: the document's state says so instead.
+ */
+export function isEditRefusal(error: unknown): error is CollaborationHttpError {
+  return isServerRejection(error) && error.details.action === "updates" && !isAssetRefusal(error)
+    && syncFailureStatus(error) === "sync-rejected";
+}
+
+/**
+ * Raised on this device instead of sending again edits the server refused (`isEditRefusal`) and that one
+ * merged update did not get through either. It repeats the server's answer, so the edits keep saying
+ * why they wait, without asking the server again.
+ */
+export class HeldRefusal extends CollaborationHttpError {}
 
 /** The server will not store this image (type, size, or an id it holds with other bytes). */
 export function isAssetUploadRefusal(error: unknown): error is CollaborationHttpError {

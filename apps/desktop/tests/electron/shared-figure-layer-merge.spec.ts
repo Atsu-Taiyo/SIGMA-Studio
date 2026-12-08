@@ -329,3 +329,27 @@ test("switching the 3D grid keeps the other device's edits, and undo takes back 
     await expectOtherDeviceEditsKept(a, relay, added);
   });
 });
+
+// MISS.md R21 (7), review of #574: keeping this device's version as a copy stops input in every window and
+// waits until each says the edits it took were saved. A shape moved just before waited 250ms for the figure
+// layer's save, which no window waited for: the copy was made without the move, and the switch replaced the
+// document it waited in. Only that save is delayed here, so the switch surely starts while it waits.
+test("a shape moved just before the material follows the server's version is in the copy", async () => {
+  await withTwoDevices(async (a) => {
+    await grabShapeFromBody(a, a.locator(`.overlay-shape[data-overlay-shape-id="${RECT.id}"]`).first());
+    await expect(a.locator(`.overlay-canvas-editor .overlay-shape.selected[data-overlay-shape-id="${RECT.id}"]`)).toBeVisible();
+    await a.evaluate(() => {
+      const wait = window.setTimeout;
+      window.setTimeout = ((handler: TimerHandler, timeout?: number, ...rest: unknown[]) =>
+        wait(handler, timeout === 250 ? 120_000 : timeout, ...rest)) as typeof window.setTimeout;
+    });
+    for (let step = 0; step < 6; step += 1) await a.keyboard.press("Shift+ArrowRight");
+    const copy = await a.evaluate(async (title) => {
+      const collaboration = window.desktopAPI!.collaboration!;
+      const [session] = (await collaboration.info()).sessions;
+      return collaboration.keepCopyAndFollowServer!(session.binding.localFileId, title);
+    }, "図形を動かした教材のコピー");
+    const copied = await a.evaluate((id) => window.desktopAPI!.storage.loadDocument(id), copy.fileId);
+    expect(copied?.pageLayout?.overlay?.overlaySnapshot?.shapes.find((shape) => shape.id === RECT.id)?.x).toBe(RECT.x + 60);
+  });
+});
