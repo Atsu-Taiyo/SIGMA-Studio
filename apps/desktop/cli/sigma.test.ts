@@ -8,11 +8,13 @@ import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { assertReadPreconditions, type SharedApproval } from "@/features/collaboration/model/approval";
 import { toBase64 } from "@/features/collaboration/model/protocol";
+import { REFUSAL_REASON_CODES } from "@/features/collaboration/model/refusal-reason";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import { AiEditSessionDraftSchema, createAiEditSessionDocumentDraft } from "@/lib/ai/sigma-doc-edit-schema";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { loadAgentToken, redactAgentSecrets, saveAgentToken, stringifyAgentOutput } from "./agent-client";
+import { describeFailure } from "./server-failure";
 import { runSigma } from "./sigma";
 import { readSkill } from "./skill";
 
@@ -57,7 +59,10 @@ let status: typeof auth;
 let refusedOnce: boolean;
 let loseReceipt: boolean;
 let approvalLimit: { retryAfter?: string } | undefined;
-let approvalRefusal: { error: string; reason?: string } | undefined;
+/** The requests the CLI sends to the server, each of which the fixture can refuse. */
+const SERVER_REQUESTS = ["whoami", "catalog", "snapshot", "asset-get", "asset-put", "approve"] as const;
+type ServerRequest = typeof SERVER_REQUESTS[number];
+let refusal: { request: ServerRequest; status: number; error: string; reason?: string } | undefined;
 let beforeAgentTokens: boolean;
 let acceptedToken: string;
 let receivedAuthorizations: (string | undefined)[];
@@ -78,12 +83,18 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   if (request.headers.authorization !== `Bearer ${acceptedToken}`) {
     return json(response, { error: "AGENT_TOKEN_INVALID" }, 401);
   }
-  if (request.url === "/agent/whoami") return json(response, status);
-  if (request.url === "/catalog/delta") return json(response, catalog);
+  const refused = (name: ServerRequest) => {
+    if (refusal?.request !== name) return false;
+    json(response, { error: refusal.error, ...(refusal.reason ? { reason: refusal.reason } : {}) }, refusal.status);
+    return true;
+  };
+  if (request.url === "/agent/whoami") return refused("whoami") || json(response, status);
+  if (request.url === "/catalog/delta") return refused("catalog") || json(response, catalog);
   if (request.url === `/documents/${fileId}/snapshot`) {
-    return json(response, { state: toBase64(document.snapshot()), role, epoch: 1, protocol: 1 });
+    return refused("snapshot") || json(response, { state: toBase64(document.snapshot()), role, epoch: 1, protocol: 1 });
   }
   if (request.url?.startsWith(`/documents/${fileId}/assets/`)) {
+    if (refused(request.method === "PUT" ? "asset-put" : "asset-get")) return;
     if (request.method === "PUT") {
       const bytes = await readBody(request);
       const digest = createHash("sha256").update(bytes).digest("hex");
@@ -102,12 +113,12 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
 
   const approval = JSON.parse((await readBody(request)).toString()) as SharedApproval;
   approvals.push(approval);
+  if (refused("approve")) return;
   if (receipt?.operationId === approval.operationId) return json(response, receipt);
   if (approvalLimit) {
     if (approvalLimit.retryAfter) response.setHeader("Retry-After", approvalLimit.retryAfter);
     return json(response, { error: "AGENT_APPROVAL_LIMIT" }, 429);
   }
-  if (approvalRefusal) return json(response, approvalRefusal, 400);
   if (refusedOnce) {
     refusedOnce = false;
     const before = document.project();
@@ -139,7 +150,7 @@ beforeEach(async () => {
   refusedOnce = false;
   loseReceipt = false;
   approvalLimit = undefined;
-  approvalRefusal = undefined;
+  refusal = undefined;
   beforeAgentTokens = false;
   acceptedToken = token;
   receivedAuthorizations = [];
@@ -308,10 +319,86 @@ it("says when the server does not support agent tokens yet, before saving anythi
 });
 
 it("reports the server's refusal of an approval with its reason", async () => {
-  approvalRefusal = { error: "INVALID_REQUEST", reason: "DUPLICATE_ID" };
+  refusal = { request: "approve", status: 400, error: "INVALID_REQUEST", reason: "DUPLICATE_ID" };
   const result = await sigma("call", "insert_content", "--input", edit(await readRevision()));
   expect(result).toMatchObject({ exitCode: 1, output: { ok: false, error: {
     message: expect.stringMatching(/INVALID_REQUEST.*DUPLICATE_ID/u),
+  } } });
+});
+
+it.each([
+  { status: 401, error: "AGENT_TOKEN_INVALID" },
+  { status: 403, error: "AGENT_TOKEN_FORBIDDEN" },
+])("keeps $error when the approval is refused after the token was checked", async ({ status, error }) => {
+  const input = edit(await readRevision());
+  refusal = { request: "approve", status, error };
+  const result = await sigma("call", "insert_content", "--input", input);
+  expect(result).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    code: error, retryable: false, nextAction: expect.stringContaining("トークン"), details: { status },
+  } } });
+});
+
+const svgInput = (expectedRevision: number) => JSON.stringify({
+  fileId, expectedRevision, targetId: "p_fixture", x: 0, y: 0, w: 100, h: 100,
+  svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="20"/></svg>',
+});
+
+/** A shared document with an uploaded SVG image, made once for the cases that refuse its download. */
+let imageDocument: { state: Uint8Array; assets: Map<string, Buffer> } | undefined;
+
+/** Sends the request the fixture refuses, and returns what the CLI reports. */
+async function reportedFailure(request: ServerRequest, refuse: () => void): Promise<unknown> {
+  switch (request) {
+    case "whoami": {
+      refuse();
+      const error = await sigma("status").then(() => undefined, (reason: unknown) => reason);
+      return { exitCode: 1, output: { ok: false, error: describeFailure(error) } };
+    }
+    case "catalog":
+      refuse();
+      return sigma("list");
+    case "snapshot":
+      refuse();
+      return sigma("read", fileId);
+    case "asset-get": {
+      if (imageDocument) {
+        document.destroy();
+        document = new SharedDocument(imageDocument.state);
+        storedAssets = new Map(imageDocument.assets);
+      } else {
+        expect(await sigma("call", "insert_svg_image", "--input", svgInput(await readRevision()))).toMatchObject({ output: { ok: true } });
+        imageDocument = { state: document.snapshot(), assets: new Map(storedAssets) };
+      }
+      const shapeId = parseSigmaDocument(document.project()).pageLayout?.overlay?.overlaySnapshot?.shapes.find((shape) => shape.type === "image")?.id;
+      const input = JSON.stringify({ fileId, expectedRevision: await readRevision(), shapeId });
+      refuse();
+      return sigma("call", "convert_svg_image", "--dry-run", "--input", input);
+    }
+    case "asset-put": {
+      const input = svgInput(await readRevision());
+      refuse();
+      return sigma("call", "insert_svg_image", "--input", input);
+    }
+    case "approve": {
+      const input = edit(await readRevision());
+      refuse();
+      return sigma("call", "insert_content", "--input", input);
+    }
+  }
+}
+
+// Every refusal the server names, at each request the CLI sends, with HTTP statuses in turn: the code
+// reaches the CLI's JSON whatever the status. A code added to the list is checked here as it is added.
+const REFUSAL_STATUSES = [400, 401, 403, 404, 409, 413, 429, 500, 503];
+it.each(SERVER_REQUESTS.flatMap((request) => [...REFUSAL_REASON_CODES].map((error, index) => ({
+  request, error, status: REFUSAL_STATUSES[index % REFUSAL_STATUSES.length],
+}))))("reports $error ($status) when the server refuses $request", async ({ request, error, status }) => {
+  const result = await reportedFailure(request, () => { refusal = { request, status, error, reason: error }; });
+  // Before agent tokens, a server had no /agent/whoami and answered every route it did not know like this.
+  const code = request === "whoami" && status === 404 && error === "NOT_FOUND" ? "AGENT_TOKENS_UNSUPPORTED" : error;
+  expect(result).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    code, retryable: expect.any(Boolean), nextAction: expect.any(String),
+    ...(code === error ? { details: { status } } : {}),
   } } });
 });
 

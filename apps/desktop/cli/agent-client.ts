@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { constants } from "node:fs";
 import { mkdir, open } from "node:fs/promises";
 import os from "node:os";
@@ -25,6 +26,32 @@ export type AgentIdentity = z.infer<typeof IdentitySchema>;
 export class AgentCliError extends Error {
   constructor(readonly code: string, message: string) {
     super(message);
+  }
+}
+
+/** How a request to the sharing server failed: its refusal, or the CLI's own reason (no connection, an incompatible server). */
+export type ServerFailure = AgentCliError | CollaborationHttpError;
+
+const lastServerFailure = new AsyncLocalStorage<{ failure?: ServerFailure }>();
+
+/**
+ * Runs `callback` keeping how its last request to the server ended. A step that catches a refusal (the
+ * shared approval turns every server failure into its own message) cannot hide it from the caller.
+ */
+export function trackServerFailures<T>(callback: (lastFailure: () => ServerFailure | undefined) => Promise<T>): Promise<T> {
+  const slot: { failure?: ServerFailure } = {};
+  return lastServerFailure.run(slot, () => callback(() => slot.failure));
+}
+
+async function tracked<T>(request: () => Promise<T>): Promise<T> {
+  const slot = lastServerFailure.getStore();
+  try {
+    const result = await request();
+    if (slot) slot.failure = undefined;
+    return result;
+  } catch (error) {
+    if (slot) slot.failure = error instanceof AgentCliError || error instanceof CollaborationHttpError ? error : undefined;
+    throw error;
   }
 }
 
@@ -124,7 +151,11 @@ export class AgentClient {
   readonly redactSecrets: AgentSecretRedactor = (text) =>
     redactAgentSecrets(text.replaceAll(this.#token, "[SIGMA_AGENT_TOKEN]"));
 
-  async request(route: string, init: RequestInit = {}): Promise<Response> {
+  request(route: string, init: RequestInit = {}): Promise<Response> {
+    return tracked(() => this.#request(route, init));
+  }
+
+  async #request(route: string, init: RequestInit): Promise<Response> {
     const url = new URL(route, this.origin);
     if (url.origin !== this.origin) throw new AgentCliError("SERVER_URL_INVALID", "共同編集サーバーの接続先が変わりました。");
     const headers = new Headers(init.headers);
@@ -151,11 +182,15 @@ export class AgentClient {
     return readResponseJson<T>(await this.request(route, init), limit);
   }
 
-  async whoami(): Promise<AgentIdentity> {
+  whoami(): Promise<AgentIdentity> {
+    return tracked(() => this.#whoami());
+  }
+
+  async #whoami(): Promise<AgentIdentity> {
     const expected = configuredServerRevision();
     const response = await this.json<unknown>("/agent/whoami", 64 * 1024).catch((error: unknown) => {
       // A server deployed before agent tokens (Internal #40) has no such route and answers 404.
-      if (error instanceof CollaborationHttpError && error.status === 404) {
+      if (error instanceof CollaborationHttpError && error.status === 404 && ["NOT_FOUND", "HTTP_404"].includes(error.message)) {
         throw new AgentCliError("AGENT_TOKENS_UNSUPPORTED", "接続先の共同編集サーバーはエージェント用トークンにまだ対応していません。サーバーが更新されるまで、この CLI は使えません。");
       }
       throw error;

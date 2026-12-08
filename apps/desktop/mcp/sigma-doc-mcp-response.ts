@@ -19,7 +19,6 @@ export const ToolOutputEnvelopeSchema = z.object({
       "PREVIEW_UNAVAILABLE",
       "DOCUMENT_INVALID",
       "PERMISSION_DENIED",
-      "AGENT_APPROVAL_LIMIT",
       "TOOL_FAILED",
     ]),
     message: z.string(),
@@ -64,7 +63,8 @@ export function jsonResultWithContent(payload: JsonObject, extraContent: CallToo
   return { payload, extraContent };
 }
 
-type ToolErrorCode = NonNullable<z.infer<typeof ToolOutputEnvelopeSchema>["error"]>["code"];
+type ToolError = NonNullable<z.infer<typeof ToolOutputEnvelopeSchema>["error"]>;
+type ToolErrorCode = ToolError["code"];
 
 function classifyToolError(message: string): { code: ToolErrorCode; retryable: boolean; nextAction: string } {
   if (message.includes("revisionが一致しません") || message.includes("対象教材のrevisionが変わって")) {
@@ -120,7 +120,11 @@ function errorResult(message: string, details?: unknown): CallToolResult {
   return toolFailure({ ...classifyToolError(message), message, details });
 }
 
-export function toolFailure({ code, message, retryable, nextAction, details }: NonNullable<z.infer<typeof ToolOutputEnvelopeSchema>["error"]>): CallToolResult {
+/**
+ * `code`: a tool's own classification, or, from the Sigma CLI, the code the sharing server refused a
+ * request with (`cli/server-failure.ts`), which an agent acts on as it is.
+ */
+export function toolFailure({ code, message, retryable, nextAction, details }: Omit<ToolError, "code"> & { code: string }): CallToolResult {
   return jsonResult({
     ok: false,
     error: { code, message, retryable, nextAction, ...(details === undefined ? {} : { details }) },

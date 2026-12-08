@@ -14,7 +14,8 @@ import { acquireFileLock } from "../electron/file-lock";
 import { LocalMcpEditProposalStore } from "../electron/local-sigma-doc-proposal-store";
 import { toolFailure, withToolErrorHandling } from "../mcp/sigma-doc-mcp-response";
 import type { McpToolRegistrarOptions } from "../mcp/sigma-doc-mcp-tool-registrar";
-import { stringifyAgentOutput, type AgentIdentity, type AgentSecretRedactor } from "./agent-client";
+import { stringifyAgentOutput, trackServerFailures, type AgentIdentity, type AgentSecretRedactor } from "./agent-client";
+import { withServerFailure } from "./server-failure";
 import type { SharedLibrary } from "./shared-library";
 
 const READ_TOOLS = new Set([
@@ -68,8 +69,11 @@ export function sharedTools(
       identity.access === "write" && isWriteCapableMcpToolName(name) && !DESKTOP_EDIT_TOOLS.has(name)
     ),
     runTool: async (name, args, execute) => {
-      const result = await library.run(async () => READ_TOOLS.has(name) ? execute() : writeTool(name, args, execute))
-        .catch((error: unknown) => withToolErrorHandling(async () => { throw error; }));
+      const result = await trackServerFailures(async (lastFailure) => withServerFailure(
+        await library.run(async () => READ_TOOLS.has(name) ? execute() : writeTool(name, args, execute))
+          .catch((error: unknown) => withToolErrorHandling(async () => { throw error; })),
+        lastFailure(),
+      ));
       if (!redact) return result; // In-memory calls are redacted when the CLI prints their output.
       const original = result.structuredContent && JSON.stringify(result.structuredContent);
       const redacted = result.structuredContent && stringifyAgentOutput(result.structuredContent, redact);
@@ -145,7 +149,7 @@ export function sharedTools(
         await durableWrite(intentFile, JSON.stringify({ proposalId: proposal.proposalId, epoch: base.epoch } satisfies Intent));
       }
 
-      let retryAt: number | undefined;
+      let limited: { retryAt: number; status: number } | undefined;
       const sessions = library.sessions(fileId, base.epoch);
       const apply = createSharedProposalApprover({
         ...sessions,
@@ -153,11 +157,11 @@ export function sharedTools(
           try {
             return await sessions.approve(...params);
           } catch (error) {
-            if (error instanceof CollaborationHttpError && error.status === 429 && error.message === "AGENT_APPROVAL_LIMIT") {
+            if (error instanceof CollaborationHttpError && error.message === "AGENT_APPROVAL_LIMIT") {
               const now = Date.now();
               const nextMinute = (Math.floor(now / UTC_MINUTE_MS) + 1) * UTC_MINUTE_MS;
-              retryAt = Math.min(MAX_DATE_MS, Math.max(nextMinute, now + error.retryAfterMs));
-              await durableWrite(cooldownFile, String(retryAt));
+              limited = { retryAt: Math.min(MAX_DATE_MS, Math.max(nextMinute, now + error.retryAfterMs)), status: error.status };
+              await durableWrite(cooldownFile, String(limited.retryAt));
             }
             throw error;
           }
@@ -169,7 +173,7 @@ export function sharedTools(
       });
       const outcome = await apply([proposal]);
       if (!outcome?.ok) {
-        if (retryAt !== undefined) return approvalLimitFailure(retryAt);
+        if (limited) return approvalLimitFailure(limited.retryAt, limited.status);
         throw new Error(outcome?.code === "conflict"
           ? "共有教材が編集中に変わったため競合しました。最新の状態を読み直してください。"
           : `${outcome?.error ?? "共有教材に変更を反映できませんでした。"} 状態を確認するには同じ引数で再実行してください。`);
@@ -194,13 +198,14 @@ export function sharedTools(
   }
 }
 
-function approvalLimitFailure(retryAt: number): CallToolResult {
+/** `status`: the server's, when this call was refused (not when an earlier refusal still holds). */
+function approvalLimitFailure(retryAt: number, status?: number): CallToolResult {
   const timestamp = new Date(retryAt).toISOString();
   return toolFailure({
     code: "AGENT_APPROVAL_LIMIT",
     message: `この教材へのエージェント編集が上限に達しました。再試行できる時刻は ${timestamp} です。`,
     retryable: true,
     nextAction: "error.details.retryAt まで待ってから、必要な場合に同じ引数で再試行してください。",
-    details: { retryAt: timestamp },
+    details: { retryAt: timestamp, ...(status === undefined ? {} : { status }) },
   });
 }

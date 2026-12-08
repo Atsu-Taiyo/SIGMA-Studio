@@ -1,6 +1,6 @@
 import { runSigma } from "./sigma";
-import { AgentCliError, redactAgentSecrets, stringifyAgentOutput } from "./agent-client";
-import { CollaborationHttpError } from "@/features/collaboration/client/transport";
+import { redactAgentSecrets, stringifyAgentOutput } from "./agent-client";
+import { describeFailure } from "./server-failure";
 
 const args = process.argv.slice(2);
 let redact = redactAgentSecrets;
@@ -11,8 +11,6 @@ runSigma(args, (redactor) => { redact = redactor; }).then((result) => {
   process.exitCode = result.exitCode ?? 0;
 }).catch((error: unknown) => {
   const stream = args.includes("mcp") ? process.stderr : process.stdout;
-  const message = error instanceof Error ? error.message : String(error);
-  const code = error instanceof AgentCliError ? error.code : error instanceof CollaborationHttpError ? error.message : "CLI_FAILED";
-  stream.write(stringifyAgentOutput({ ok: false, error: { code, message } }, redact) + "\n");
+  stream.write(stringifyAgentOutput({ ok: false, error: describeFailure(error) }, redact) + "\n");
   process.exitCode = 1;
 });
