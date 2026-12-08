@@ -1,0 +1,217 @@
+{
+  "date": "2026-12-08",
+  "base": "490fbfd9 (v0.547.0)",
+  "environment": {
+    "os": "macOS arm64",
+    "cpu": "Apple M5 Pro (18 cores)",
+    "memoryGiB": 64,
+    "electron": "45.5.0 (Chromium 156.0.8078.109)",
+    "flags": ["--force-device-scale-factor=1", "--force-color-profile=srgb"],
+    "renderer": "production static (electron:prepare)",
+    "trace": false
+  },
+  "before": [
+    {
+      "case": "short",
+      "pages": 2,
+      "previewMs": 1347,
+      "coldSaveMs": 3745,
+      "warmSaveMs": 2222,
+      "pdfBytes": 115700,
+      "parityNonAaDiffRatio": [0.00105, 0.00056],
+      "parityMaxTextDxPx": 0.01,
+      "parityMaxTextDyPx": 2.17
+    },
+    {
+      "case": "rich",
+      "pages": 2,
+      "previewMs": 1309,
+      "coldSaveMs": 2191,
+      "warmSaveMs": 2441,
+      "pdfBytes": 149100,
+      "parityNonAaDiffRatio": [0.00052, 0.00008],
+      "parityMaxTextDxPx": 0.47,
+      "parityMaxTextDyPx": 0.53
+    },
+    {
+      "case": "math-heavy",
+      "pages": 4,
+      "previewMs": 3134,
+      "coldSaveMs": 5744,
+      "warmSaveMs": 5415,
+      "pdfBytes": 254800,
+      "parityNonAaDiffRatio": [0.00096, 0.00122],
+      "parityMaxTextDxPx": 0.02,
+      "parityMaxTextDyPx": 0.52
+    },
+    {
+      "case": "10",
+      "pages": 10,
+      "previewMs": 2894,
+      "coldSaveMs": 7491,
+      "warmSaveMs": 6688,
+      "pdfBytes": 556200,
+      "parityNonAaDiffRatio": [0.00051, 0.00078],
+      "parityMaxTextDxPx": 0,
+      "parityMaxTextDyPx": 0.5
+    },
+    {
+      "case": "40",
+      "pages": 40,
+      "previewMs": 12033,
+      "coldSaveMs": 31525,
+      "warmSaveMs": 32329,
+      "pdfBytes": 2230000,
+      "parityNonAaDiffRatio": [0.00051, 0.00072],
+      "parityMaxTextDxPx": 0,
+      "parityMaxTextDyPx": 0.52
+    },
+    {
+      "case": "100",
+      "pages": 100,
+      "previewMs": 60833,
+      "nodes": 747400,
+      "coldSaveMs": 158174,
+      "warmSaveMs": 150743,
+      "pdfBytes": 5570770,
+      "stagesMs": {
+        "window-load": 560,
+        "capture-ipc": 7500,
+        "capture-serialize-css": 4210,
+        "capture-clone": 2470,
+        "private-images": 1040,
+        "html-parse": 9270,
+        "font-layout-settle": 5920,
+        "flow-snapshot": 44150,
+        "paint-frames": 2180,
+        "print-to-pdf": 79330,
+        "merge+validate": 1210
+      },
+      "parityNonAaDiffRatio": [0.00051, 0.00054, 0.00336],
+      "parityMaxTextDxPx": 0,
+      "parityMaxTextDyPx": 0.55
+    }
+  ],
+  "after": [
+    {
+      "case": "short",
+      "pages": 2,
+      "previewMs": 1296.2,
+      "nodes": 607,
+      "coldSaveMs": 1089.3,
+      "warmSaveMs": 890.3,
+      "pdfBytes": 96190,
+      "parityNonAaDiffRatio": [0.001045, 0.000609],
+      "parityMaxTextDxPx": 0.01,
+      "parityMaxTextDyPx": 2.17
+    },
+    {
+      "case": "rich",
+      "pages": 2,
+      "previewMs": 1362.3,
+      "nodes": 617,
+      "coldSaveMs": 1161.2,
+      "warmSaveMs": 1134.0,
+      "pdfBytes": 106470,
+      "parityNonAaDiffRatio": [0.000475, 0.000076],
+      "parityMaxTextDxPx": 0.47,
+      "parityMaxTextDyPx": 0.53
+    },
+    {
+      "case": "math-heavy",
+      "pages": 4,
+      "previewMs": 3437.3,
+      "nodes": 20306,
+      "coldSaveMs": 2324.0,
+      "warmSaveMs": 2775.0,
+      "pdfBytes": 103085,
+      "parityNonAaDiffRatio": [0.001006, 0.000978, 0.00098, 0.000994],
+      "parityMaxTextDxPx": 0.02,
+      "parityMaxTextDyPx": 0.5
+    },
+    {
+      "case": "10",
+      "pages": 10,
+      "previewMs": 3148.6,
+      "nodes": 14657,
+      "coldSaveMs": 1398.0,
+      "warmSaveMs": 1507.0,
+      "coldSaveMsLoaded": 1954.8,
+      "warmSaveMsLoaded": 1978.4,
+      "pdfBytes": 152404,
+      "parityNonAaDiffRatio": [0.000536, 0.000536, 0.000744],
+      "parityMaxTextDxPx": 0,
+      "parityMaxTextDyPx": 0.5
+    },
+    {
+      "case": "40",
+      "pages": 40,
+      "previewMs": 14094.0,
+      "nodes": 59897,
+      "coldSaveMs": 3025.0,
+      "warmSaveMs": 2993.0,
+      "coldSaveMsLoaded": 5128.1,
+      "warmSaveMsLoaded": 4553.0,
+      "pdfBytes": 405644,
+      "parityNonAaDiffRatio": [0.000536, 0.000503],
+      "parityMaxTextDxPx": 0,
+      "parityMaxTextDyPx": 0.5
+    },
+    {
+      "case": "100",
+      "pages": 100,
+      "previewMs": 46000.0,
+      "nodes": 155776,
+      "coldSaveMs": 6865.0,
+      "warmSaveMs": 6899.0,
+      "coldSaveMsLoaded": 10115.0,
+      "warmSaveMsLoaded": 10588.0,
+      "pdfBytes": 705858,
+      "parityNonAaDiffRatio": [0.000536, 0.000512, 0.00055],
+      "parityMaxTextDxPx": 0,
+      "parityMaxTextDyPx": 0.5
+    }
+  ],
+  "alternatives": {
+    "singleParallel": {
+      "shortColdMs": 1257,
+      "p10ColdMs": 2200,
+      "p40ColdMs": 6010,
+      "p100ColdMs": 22755,
+      "p100Bytes": 5570000
+    },
+    "batchedParallelWarmPool": {
+      "shortWarmMs": 761.4,
+      "p10WarmMs": 1457.3,
+      "rejectedReason": "Only 50-65ms warm gain while holding idle renderers and blocking window-all-closed teardown."
+    },
+    "cdpDirectPrintToPdf": {
+      "supportedInElectron45_5_0": false,
+      "error": "'Page.printToPDF' wasn't found"
+    },
+    "rustLopdfPostProcess": {
+      "crate": "lopdf 0.48.0",
+      "releaseBinaryBytes": 1802112,
+      "p100x1pPdfLibMs": 690.86,
+      "p100x1pPdfLibBytes": 5587820,
+      "p100x1pRustDedupCompressMs": 684.87,
+      "p100x1pRustDedupCompressBytes": 2557336,
+      "rejectedReason": "Batched Chromium printToPDF already shares font subsets (706 KB) and pdf-lib merges 4 chunks in ~100-250ms."
+    },
+    "cliHeadlessChromiumPlaywright": {
+      "chromiumVersion": "159.0.8154.6",
+      "headlessShellDiskMB": 206,
+      "fullChromiumDiskMB": 377,
+      "shortColdMs": 4218.8,
+      "shortWarmMs": 2864.1,
+      "richColdMs": 3623.9,
+      "richWarmMs": 2861.6,
+      "mathHeavyColdMs": 7261.5,
+      "mathHeavyWarmMs": 7172.4,
+      "p10ColdMs": 7455.6,
+      "p10WarmMs": 6309.2,
+      "p40ColdMs": 20029.8,
+      "p40WarmMs": 20017.3
+    }
+  }
+}

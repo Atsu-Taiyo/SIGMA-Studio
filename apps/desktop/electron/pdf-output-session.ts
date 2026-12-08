@@ -1,4 +1,5 @@
 import { BrowserWindow, type WebContents } from "electron";
+import os from "node:os";
 import { PDFDocument } from "pdf-lib";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 
@@ -25,8 +26,12 @@ interface PreparedPdfPageState extends PdfOutputSessionExpectation {
   pageIndex: number;
 }
 
-interface CapturedPdfPage extends PreparedPdfPageState {
-  documentHtml: string;
+interface CapturedPdfBatch extends PdfOutputSessionExpectation {
+  htmlLang: string;
+  htmlClass: string;
+  htmlStyle: string;
+  cssText: string;
+  pageHtmls: string[];
   timings?: Array<{ stage: string; ms: number }>;
 }
 
@@ -36,52 +41,143 @@ const CSS_PX_PER_MM = 96 / MM_PER_INCH;
 const PAGE_SIZE_TOLERANCE_POINTS = 0.75;
 const PDF_EXPORT_ROOT_ID = "sigma-pdf-export-root";
 const PDF_EXPORT_STYLE_ID = "sigma-pdf-export-style";
+const SINGLE_WORKER_PAGE_THRESHOLD = 8;
+const MAX_PDF_WORKERS = 4;
+
+export function getPdfWorkerCount(pageCount: number, cpuCount = os.cpus()?.length || 4): number {
+  if (pageCount <= SINGLE_WORKER_PAGE_THRESHOLD) return 1;
+  const cpuCap = Math.max(1, Math.min(MAX_PDF_WORKERS, Math.floor(cpuCount / 2)));
+  return Math.min(cpuCap, Math.max(1, Math.ceil(pageCount / SINGLE_WORKER_PAGE_THRESHOLD)));
+}
 
 /**
  * Exports the already-settled preview surface in the invoking renderer.
  *
- * The visible window is read-only: each page is serialized there, then printed from a
- * hidden BrowserWindow so `printToPDF`'s `@media print` never flashes the editor UI.
- * One-page vector PDFs are merged with pdf-lib. SigmaDoc remains the source of truth.
+ * The visible window is read-only: CSS and all settled page windows are captured in a
+ * single IPC round-trip, private images are resolved once per unique asset, then chunks
+ * are printed from hidden blank BrowserWindow(s) sharing the caller's session so
+ * `@media print` never flashes the editor UI. Every chunk is validated for exact page
+ * count and MediaBox and falls back fail-closed to single-page printing on mismatch.
  */
 export async function renderPdfOutputSession(
   webContents: WebContents,
   expectation: PdfOutputSessionExpectation,
   resolveImage?: (source: string) => Promise<string>,
 ): Promise<Buffer> {
-  const pagePdfs: Buffer[] = [];
-  let hiddenWindow: BrowserWindow | null = null;
   const profile = new PdfExportProfile();
   let success = false;
+  const workers: BrowserWindow[] = [];
 
   try {
-    hiddenWindow = createHiddenPdfWindow(webContents, expectation);
-    await profile.measure("window-load", () => loadHiddenPdfDocument(hiddenWindow!, webContents));
+    const useBatchedChunks = expectation.pageCount > 1;
+    const workerCount = getPdfWorkerCount(expectation.pageCount);
 
-    for (let pageIndex = 0; pageIndex < expectation.pageCount; pageIndex += 1) {
-      const captured = await profile.measure("capture-ipc", () => capturePdfPage(webContents, expectation, pageIndex), pageIndex);
-      assertPreparedPageState(captured, expectation, pageIndex);
-      if (captured.timings) profile.record(captured.timings, pageIndex);
+    // Spin up hidden blank worker windows in parallel with capturing CSS & page HTML from renderer.
+    const workersPromise = Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        const window = createHiddenPdfWindow(webContents, expectation);
+        workers.push(window);
+        await profile.measure("window-load", () => loadHiddenPdfDocument(window, webContents));
+        return window;
+      }),
+    );
 
-      const html = await profile.measure("private-images", () => inlineSessionImages(captured.documentHtml, resolveImage), pageIndex);
-      const timings = await profile.measure("prepare-ipc", () => writeHiddenPdfPage(hiddenWindow!, html), pageIndex);
-      if (Array.isArray(timings)) profile.record(timings, pageIndex);
-      const pdf = await profile.measure("print-to-pdf", () => hiddenWindow!.webContents.printToPDF({
-        displayHeaderFooter: false,
-        margins: { top: 0, bottom: 0, left: 0, right: 0 },
-        pageSize: {
-          width: expectation.pageWidthMm / MM_PER_INCH,
-          height: expectation.pageHeightMm / MM_PER_INCH,
-        },
-        preferCSSPageSize: true,
-        printBackground: true,
-      }), pageIndex);
-      await profile.measure("validate-page", () => assertPdfPages(pdf, expectation, 1), pageIndex);
-      pagePdfs.push(pdf);
+    const captured = await profile.measure("capture-ipc", () => capturePdfBatch(webContents, expectation));
+    assertPreparedPageState({ ...captured, pageIndex: 0 }, expectation, 0);
+    if (captured.timings) profile.record(captured.timings, 0);
+
+    const resolvedImagesCache = new Map<string, Promise<string>>();
+    const cachedResolveImage = resolveImage
+      ? (source: string) => {
+        let pending = resolvedImagesCache.get(source);
+        if (!pending) {
+          pending = resolveImage(source);
+          resolvedImagesCache.set(source, pending);
+        }
+        return pending;
+      }
+      : undefined;
+
+    const pageBodies = await profile.measure(
+      "private-images",
+      () => Promise.all(captured.pageHtmls.map((html) => inlineSessionImages(html, cachedResolveImage))),
+    );
+
+    const readyWorkers = await workersPromise;
+
+    const shellCss = `${captured.cssText}\n${buildHiddenPageCss(expectation, useBatchedChunks)}`;
+    const shellHtml = buildShellHtml(captured, shellCss);
+
+    // Initialize CSS and @font-face shell ONCE per worker window.
+    await Promise.all(
+      readyWorkers.map((worker, workerIndex) =>
+        profile.measure("prepare-ipc", () => initWorkerShell(worker, shellHtml), workerIndex),
+      ),
+    );
+
+    const chunks: Array<{ startIndex: number; bodies: string[] }> = [];
+    const baseSize = Math.floor(expectation.pageCount / readyWorkers.length);
+    const remainder = expectation.pageCount % readyWorkers.length;
+    let cursor = 0;
+    for (let w = 0; w < readyWorkers.length; w += 1) {
+      const size = baseSize + (w < remainder ? 1 : 0);
+      if (size > 0) {
+        chunks.push({ startIndex: cursor, bodies: pageBodies.slice(cursor, cursor + size) });
+        cursor += size;
+      }
     }
 
-    // A late canvas mutation invalidates the revision. Check once more after printing
-    // the final page so a mixed-revision document is never written successfully.
+    const renderedChunks = await Promise.all(
+      chunks.map(async (chunk, workerIndex) => {
+        const worker = readyWorkers[workerIndex];
+        const combinedHtml = chunk.bodies.join("");
+        const timings = await profile.measure(
+          "prepare-ipc",
+          () => swapWorkerContent(worker, combinedHtml),
+          chunk.startIndex,
+        );
+        if (Array.isArray(timings)) profile.record(timings, chunk.startIndex);
+        const pdf = await profile.measure(
+          "print-to-pdf",
+          () => printWindowToPdf(worker, expectation),
+          chunk.startIndex,
+        );
+
+        if (!useBatchedChunks) {
+          const singleDoc = await profile.measure(
+            "validate-page",
+            () => loadValidatedChunkOrThrow(pdf, expectation, 1, chunk.startIndex),
+            chunk.startIndex,
+          );
+          return [{ doc: singleDoc, expectedPages: 1 }];
+        }
+
+        const validatedDoc = await profile.measure(
+          "validate-page",
+          () => tryLoadValidatedChunk(pdf, expectation, chunk.bodies.length),
+          chunk.startIndex,
+        );
+        if (validatedDoc) {
+          return [{ doc: validatedDoc, expectedPages: chunk.bodies.length }];
+        }
+
+        // Fail-closed fallback: print each page of this chunk individually in single-page mode.
+        const singleCss = `${captured.cssText}\n${buildHiddenPageCss(expectation, false)}`;
+        await initWorkerShell(worker, buildShellHtml(captured, singleCss));
+        const fallbackPages: Array<{ doc: PDFDocument; expectedPages: number }> = [];
+        for (let offset = 0; offset < chunk.bodies.length; offset += 1) {
+          await swapWorkerContent(worker, chunk.bodies[offset]);
+          const singlePdf = await printWindowToPdf(worker, expectation);
+          const singleDoc = await loadValidatedChunkOrThrow(singlePdf, expectation, 1, chunk.startIndex + offset);
+          fallbackPages.push({ doc: singleDoc, expectedPages: 1 });
+        }
+        return fallbackPages;
+      }),
+    );
+
+    const chunkDocs: Array<{ doc: PDFDocument; expectedPages: number }> = [];
+    for (const list of renderedChunks) chunkDocs.push(...list);
+
     const finalState = await readPdfOutputSessionState(webContents, expectation.surfaceId);
     assertPreparedPageState(
       { ...finalState, pageIndex: expectation.pageCount - 1 },
@@ -89,20 +185,40 @@ export async function renderPdfOutputSession(
       expectation.pageCount - 1,
     );
 
-    const merged = await profile.measure("merge", () => mergePdfPages(pagePdfs, expectation));
-    await profile.measure("validate-merged", () => assertPdfPages(merged, expectation, expectation.pageCount));
+    const merged = await profile.measure("merge", () => mergeValidatedPdfChunks(chunkDocs, expectation));
     success = true;
     return merged;
   } finally {
-    closeHiddenPdfWindow(hiddenWindow);
+    for (const worker of workers) {
+      closeHiddenPdfWindow(worker);
+    }
     profile.finish(expectation.pageCount, success);
   }
+}
+
+async function printWindowToPdf(
+  window: BrowserWindow,
+  expectation: PdfOutputSessionExpectation,
+): Promise<Buffer> {
+  return window.webContents.printToPDF({
+    displayHeaderFooter: false,
+    generateDocumentOutline: false,
+    generateTaggedPDF: false,
+    margins: { top: 0, bottom: 0, left: 0, right: 0 },
+    pageSize: {
+      width: expectation.pageWidthMm / MM_PER_INCH,
+      height: expectation.pageHeightMm / MM_PER_INCH,
+    },
+    preferCSSPageSize: true,
+    printBackground: true,
+  });
 }
 
 /** The settled PageCanvas DOM remains the output source. Only private image references are materialized. */
 export async function inlineSessionImages(html: string, resolve?: (source: string) => Promise<string>): Promise<string> {
   const pattern = /\b(?:src|href|xlink:href)="(sigma-doc-storage:\/\/[A-Za-z0-9_-]+\/?)"/g;
   const sources = new Set([...html.matchAll(pattern)].map(match => match[1]));
+  if (sources.size === 0) return html;
   const values = new Map<string, string>();
   for (const source of sources) {
     if (!resolve) throw new Error("PDF_IMAGE_UNAVAILABLE");
@@ -145,24 +261,61 @@ export function resolveHiddenPdfDocumentUrl(sourceUrl: string): string {
     const url = new URL(sourceUrl);
     url.hash = "";
     url.search = "";
-    url.pathname = url.protocol === "http:" && url.hostname === "127.0.0.1" && url.port
-      ? "/print"
-      : url.pathname.replace(/[^/]+$/, "print.html");
+    url.pathname = url.protocol === "http:" || url.protocol === "https:"
+      ? "/pdf-blank.html"
+      : url.pathname.replace(/[^/]+$/, "pdf-blank.html");
     return url.toString();
   } catch {
     return "about:blank";
   }
 }
 
-async function capturePdfPage(
+async function capturePdfBatch(
   webContents: WebContents,
   expectation: PdfOutputSessionExpectation,
-  pageIndex: number,
-): Promise<CapturedPdfPage> {
-  return webContents.executeJavaScript(buildCapturePageScript(expectation, pageIndex), true) as Promise<CapturedPdfPage>;
+): Promise<CapturedPdfBatch> {
+  return webContents.executeJavaScript(buildCaptureBatchScript(expectation), true) as Promise<CapturedPdfBatch>;
 }
 
-async function writeHiddenPdfPage(window: BrowserWindow, documentHtml: string): Promise<Array<{ stage: string; ms: number }>> {
+function buildShellHtml(envelope: Pick<CapturedPdfBatch, "htmlLang" | "htmlClass" | "htmlStyle">, cssText: string): string {
+  const esc = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  return [
+    "<!DOCTYPE html>",
+    "<html",
+    envelope.htmlLang ? ` lang="${esc(envelope.htmlLang)}"` : "",
+    envelope.htmlClass ? ` class="${esc(envelope.htmlClass)}"` : "",
+    envelope.htmlStyle ? ` style="${esc(envelope.htmlStyle)}"` : "",
+    ' data-sigma-pdf-export-page="true">',
+    "<head>",
+    `<style id="${PDF_EXPORT_STYLE_ID}">`,
+    cssText,
+    "</style>",
+    "</head>",
+    '<body style="margin:0">',
+    `<div id="${PDF_EXPORT_ROOT_ID}"></div>`,
+    "</body></html>",
+  ].join("");
+}
+
+/** Writes the CSS & FontFace shell ONCE per worker window. */
+async function initWorkerShell(window: BrowserWindow, shellHtml: string): Promise<void> {
+  if (window.isDestroyed() || window.webContents.isDestroyed()) {
+    throw new Error(te("electron.pdf.previewChanged"));
+  }
+  await window.webContents.executeJavaScript(
+    `(() => {
+      const html = ${JSON.stringify(shellHtml)};
+      document.open();
+      document.write(html);
+      document.close();
+      return true;
+    })()`,
+    true,
+  );
+}
+
+/** Swaps only the export root contents, keeping parsed stylesheets and loaded fonts warm. */
+async function swapWorkerContent(window: BrowserWindow, pagesHtml: string): Promise<Array<{ stage: string; ms: number }>> {
   if (window.isDestroyed() || window.webContents.isDestroyed()) {
     throw new Error(te("electron.pdf.previewChanged"));
   }
@@ -173,16 +326,13 @@ async function writeHiddenPdfPage(window: BrowserWindow, documentHtml: string): 
       const profiling = ${process.env.SIGMA_STUDIO_PDF_PROFILE === "1"};
       let started = profiling ? performance.now() : 0;
       const record = (stage) => { if (!profiling) return; const now = performance.now(); timings.push({stage, ms: now - started}); started = now; };
-      const html = ${JSON.stringify(documentHtml)};
-      document.open();
-      document.write(html);
-      document.close();
+      const root = document.getElementById(${JSON.stringify(PDF_EXPORT_ROOT_ID)});
+      if (!root) throw new Error("Missing export root");
+      root.innerHTML = ${JSON.stringify(pagesHtml)};
       record("html-parse");
-      const images = Array.from(document.images ?? []);
+      const images = Array.from(root.querySelectorAll("img"));
       const imagesReady = Promise.all(images.map((image) => {
-        if (image.complete) {
-          return Promise.resolve();
-        }
+        if (image.complete) return Promise.resolve();
         return new Promise((resolve) => {
           image.addEventListener("load", resolve, { once: true });
           image.addEventListener("error", resolve, { once: true });
@@ -220,8 +370,6 @@ function closeHiddenPdfWindow(window: BrowserWindow | null): void {
 function buildReadSessionScript(surfaceId: string): string {
   const sessionNotFound = te("electron.pdf.sessionNotFound");
   const layoutNotReady = te("electron.pdf.layoutNotReady");
-  // async: a synchronous throw reaches the main process as Electron's generic "Script failed to
-  // execute", so the reason below would never be the one the user reads. A rejection keeps it.
   return `
     (async () => {
       const surfaceId = ${JSON.stringify(surfaceId)};
@@ -245,16 +393,10 @@ function buildReadSessionScript(surfaceId: string): string {
   `;
 }
 
-function buildCapturePageScript(
-  expectation: PdfOutputSessionExpectation,
-  pageIndex: number,
-): string {
+function buildCaptureBatchScript(expectation: PdfOutputSessionExpectation): string {
   const sessionNotFound = te("electron.pdf.sessionNotFound");
   const layoutNotReady = te("electron.pdf.layoutNotReady");
   const pageStructureMismatch = te("electron.pdf.pageStructureMismatch");
-  const pageCss = buildHiddenPageCss(expectation);
-
-  // async for the same reason as the session read: its throws must arrive with their message.
   return `
     (async () => {
       const pdfCaptureMode = "detached-snapshot";
@@ -263,18 +405,10 @@ function buildCapturePageScript(
       let started = profiling ? performance.now() : 0;
       const record = (stage) => { if (!profiling) return; const now = performance.now(); timings.push({stage, ms: now - started}); started = now; };
       const expected = ${JSON.stringify(expectation)};
-      const pageIndex = ${JSON.stringify(pageIndex)};
-      const exportRootId = ${JSON.stringify(PDF_EXPORT_ROOT_ID)};
-      const exportStyleId = ${JSON.stringify(PDF_EXPORT_STYLE_ID)};
-      const pageCss = ${JSON.stringify(pageCss)};
       const surface = Array.from(document.querySelectorAll(".paged-surface"))
         .find((element) => element.getAttribute("data-paged-surface-id") === expected.surfaceId);
-      if (!surface) {
-        throw new Error(${JSON.stringify(sessionNotFound)});
-      }
-      if (surface.getAttribute("data-paged-surface-state") !== "ready") {
-        throw new Error(${JSON.stringify(layoutNotReady)});
-      }
+      if (!surface) throw new Error(${JSON.stringify(sessionNotFound)});
+      if (surface.getAttribute("data-paged-surface-state") !== "ready") throw new Error(${JSON.stringify(layoutNotReady)});
       const readNumber = (name) => Number(surface.getAttribute(name) ?? "0");
       const state = {
         surfaceId: expected.surfaceId,
@@ -282,56 +416,43 @@ function buildCapturePageScript(
         pageCount: readNumber("data-paged-surface-page-count"),
         pageWidthMm: readNumber("data-paged-surface-page-width-mm"),
         pageHeightMm: readNumber("data-paged-surface-page-height-mm"),
-        pageIndex,
       };
       const pages = Array.from(surface.querySelectorAll(
         ".paged-surface-pages > .paged-surface-page-slot > .paged-surface-page",
       ));
-      if (pages.length !== state.pageCount || !pages[pageIndex]) {
+      if (pages.length !== state.pageCount || pages.length !== expected.pageCount) {
         throw new Error(${JSON.stringify(pageStructureMismatch)});
       }
 
-      const clone = pages[pageIndex].cloneNode(true);
-      inlineCanvasBitmaps(pages[pageIndex], clone);
-      record("capture-clone");
-
-      const htmlLang = document.documentElement.getAttribute("lang") ?? "";
-      const htmlClass = document.documentElement.getAttribute("class") ?? "";
-      const htmlStyle = document.documentElement.getAttribute("style") ?? "";
       const fontsReady = document.fonts?.ready ?? Promise.resolve();
-      return Promise.resolve(fontsReady)
-        // A moving 3D material would otherwise print whichever frame its loop had reached, giving
-        // a different picture on every export. Pin every animated image to its first frame.
-        .then(() => inlineBlobUrls(clone))
-        .then(() => (${FREEZE_ANIMATED_IMAGES_SOURCE})(clone))
-        .then(() => {
-          record("capture-assets");
-          void pdfCaptureMode;
-          const result = {
-            ...state,
-            documentHtml: [
-              "<!DOCTYPE html>",
-              "<html",
-              htmlLang ? " lang=\\"" + escapeHtml(htmlLang) + "\\"" : "",
-              htmlClass ? " class=\\"" + escapeHtml(htmlClass) + "\\"" : "",
-              htmlStyle ? " style=\\"" + escapeHtml(htmlStyle) + "\\"" : "",
-              " data-sigma-pdf-export-page=\\"true\\">",
-              "<head>",
-              "<style id=\\"" + exportStyleId + "\\">",
-              collectAbsoluteCss(),
-              pageCss,
-              "</style>",
-              "</head>",
-              "<body style=\\"margin:0\\">",
-              "<div id=\\"" + exportRootId + "\\">",
-              clone.outerHTML,
-              "</div>",
-              "</body></html>",
-            ].join(""),
-          };
-          record("capture-serialize-css");
-          return { ...result, timings };
-        });
+      await Promise.resolve(fontsReady);
+      void pdfCaptureMode;
+
+      const cssText = collectAbsoluteCss();
+      record("capture-serialize-css");
+
+      const blobCache = new Map();
+      const apngCache = new Map();
+      const pageHtmls = new Array(pages.length);
+
+      for (let pageIndex = 0; pageIndex < pages.length; pageIndex += 1) {
+        const clone = pages[pageIndex].cloneNode(true);
+        inlineCanvasBitmaps(pages[pageIndex], clone);
+        await inlineBlobUrls(clone, blobCache);
+        await freezeAnimatedCached(clone, apngCache);
+        pageHtmls[pageIndex] = clone.outerHTML;
+      }
+      record("capture-clone-and-assets");
+
+      return {
+        ...state,
+        htmlLang: document.documentElement.getAttribute("lang") ?? "",
+        htmlClass: document.documentElement.getAttribute("class") ?? "",
+        htmlStyle: document.documentElement.getAttribute("style") ?? "",
+        cssText,
+        pageHtmls,
+        timings,
+      };
 
       function collectAbsoluteCss() {
         const parts = [];
@@ -341,10 +462,6 @@ function buildCapturePageScript(
           try {
             for (const rule of Array.from(sheet.cssRules)) {
               const cssText = absolutizeCssUrls(rule.cssText, base);
-              // KaTeX and MathLive declare the same faces. In Chromium's detached
-              // print document, duplicate faces can omit glyphs even after fonts.ready.
-              // Keep the last declaration only when its descriptors AND primary font
-              // URL match; distinct unicode subsets, metrics and fallback fonts survive.
               if (rule.type === CSSRule.FONT_FACE_RULE) {
                 const source = absolutizeCssUrls(rule.style.getPropertyValue("src"), base);
                 const primaryUrl = source.match(/url\\([^)]*\\)/)?.[0];
@@ -362,9 +479,7 @@ function buildCapturePageScript(
               }
               parts.push(cssText);
             }
-          } catch {
-            /* skip unreadable sheets */
-          }
+          } catch { /* skip unreadable sheets */ }
         }
         return parts.join("\\n");
       }
@@ -372,14 +487,9 @@ function buildCapturePageScript(
       function absolutizeCssUrls(cssText, base) {
         return cssText.replace(/url\\((['"]?)([^'")]+)\\1\\)/g, (match, quote, url) => {
           const trimmed = String(url).trim();
-          if (!trimmed || /^(data:|blob:|#)/.test(trimmed)) {
-            return match;
-          }
-          try {
-            return "url(" + quote + new URL(trimmed, base).href + quote + ")";
-          } catch {
-            return match;
-          }
+          if (!trimmed || /^(data:|blob:|#)/.test(trimmed)) return match;
+          try { return "url(" + quote + new URL(trimmed, base).href + quote + ")"; }
+          catch { return match; }
         });
       }
 
@@ -388,63 +498,124 @@ function buildCapturePageScript(
         const targets = clonedPage.querySelectorAll("canvas");
         sources.forEach((source, index) => {
           const target = targets[index];
-          if (!target) {
-            return;
-          }
+          if (!target) return;
           try {
             const image = source.ownerDocument.createElement("img");
             image.setAttribute("src", source.toDataURL("image/png"));
             image.setAttribute("width", String(source.width));
             image.setAttribute("height", String(source.height));
             target.replaceWith(image);
-          } catch {
-            /* tainted canvas */
-          }
+          } catch { /* tainted canvas */ }
         });
       }
 
-      function inlineBlobUrls(root) {
+      function inlineBlobUrls(root, cache) {
         const nodes = Array.from(root.querySelectorAll("img, image"));
         return Promise.all(nodes.map(async (node) => {
           const hrefName = node.getAttribute("href") ? "href" : (node.getAttribute("xlink:href") ? "xlink:href" : "src");
           const value = node.getAttribute(hrefName) || node.currentSrc || "";
-          if (!value.startsWith("blob:")) {
-            return;
-          }
+          if (!value.startsWith("blob:")) return;
           try {
-            const response = await fetch(value);
-            const blob = await response.blob();
-            const dataUrl = await blobToDataUrl(blob);
-            node.setAttribute(hrefName, dataUrl);
-            if (hrefName === "src") {
-              node.src = dataUrl;
+            let pending = cache.get(value);
+            if (!pending) {
+              pending = fetch(value).then((r) => r.blob()).then((blob) => new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result ?? ""));
+                reader.onerror = () => reject(reader.error);
+                reader.readAsDataURL(blob);
+              }));
+              cache.set(value, pending);
             }
-          } catch {
-            /* leave original url */
-          }
+            const dataUrl = await pending;
+            node.setAttribute(hrefName, dataUrl);
+            if (hrefName === "src") node.src = dataUrl;
+          } catch { /* leave original url */ }
         }));
       }
 
-      function blobToDataUrl(blob) {
-        return new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result ?? ""));
-          reader.onerror = () => reject(reader.error);
-          reader.readAsDataURL(blob);
-        });
-      }
-
-      function escapeHtml(value) {
-        return value
-          .replace(/&/g, "&amp;")
-          .replace(/"/g, "&quot;")
-          .replace(/</g, "&lt;");
+      async function freezeAnimatedCached(root, cache) {
+        const uncached = [];
+        for (const image of Array.from(root.querySelectorAll("img"))) {
+          const source = image.getAttribute("src") || "";
+          if (!source.startsWith("data:image/png;base64,")) continue;
+          if (cache.has(source)) {
+            const replacement = cache.get(source);
+            if (replacement !== source) image.setAttribute("src", replacement);
+          } else {
+            uncached.push({ image, source });
+          }
+        }
+        if (uncached.length === 0) return;
+        const holder = document.createElement("div");
+        const uniqueMap = new Map();
+        for (const entry of uncached) {
+          if (!uniqueMap.has(entry.source)) {
+            const probe = document.createElement("img");
+            probe.setAttribute("src", entry.source);
+            holder.appendChild(probe);
+            uniqueMap.set(entry.source, probe);
+          }
+        }
+        await (${FREEZE_ANIMATED_IMAGES_SOURCE})(holder);
+        for (const [src, probe] of uniqueMap.entries()) {
+          cache.set(src, probe.getAttribute("src") || src);
+        }
+        for (const entry of uncached) {
+          const frozen = cache.get(entry.source);
+          if (frozen && frozen !== entry.source) entry.image.setAttribute("src", frozen);
+        }
       }
     })()
   `;
 }
 
-function buildHiddenPageCss(expectation: PdfOutputSessionExpectation): string {
+function buildHiddenPageCss(expectation: PdfOutputSessionExpectation, batched: boolean): string {
+  if (!batched) {
+    return `
+      @page { size: ${expectation.pageWidthMm}mm ${expectation.pageHeightMm}mm; margin: 0; }
+      html[data-sigma-pdf-export-page="true"],
+      html[data-sigma-pdf-export-page="true"] body {
+        width: ${expectation.pageWidthMm}mm !important;
+        min-width: ${expectation.pageWidthMm}mm !important;
+        max-width: ${expectation.pageWidthMm}mm !important;
+        height: ${expectation.pageHeightMm}mm !important;
+        min-height: ${expectation.pageHeightMm}mm !important;
+        max-height: ${expectation.pageHeightMm}mm !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+        background: #ffffff !important;
+      }
+      html[data-sigma-pdf-export-page="true"] body > :not(#${PDF_EXPORT_ROOT_ID}) {
+        display: none !important;
+      }
+      #${PDF_EXPORT_ROOT_ID} {
+        display: block !important;
+        position: relative !important;
+        width: ${expectation.pageWidthMm}mm !important;
+        height: ${expectation.pageHeightMm}mm !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: clip !important;
+        contain: strict !important;
+        background: #ffffff !important;
+      }
+      #${PDF_EXPORT_ROOT_ID} > .paged-surface-page {
+        display: block !important;
+        position: relative !important;
+        width: 100% !important;
+        height: 100% !important;
+        margin: 0 !important;
+        border: 0 !important;
+        overflow: clip !important;
+        box-shadow: none !important;
+        break-after: auto !important;
+        break-inside: avoid !important;
+        contain: strict !important;
+      }
+    `;
+  }
+
   return `
     @page { size: ${expectation.pageWidthMm}mm ${expectation.pageHeightMm}mm; margin: 0; }
     html[data-sigma-pdf-export-page="true"],
@@ -452,12 +623,12 @@ function buildHiddenPageCss(expectation: PdfOutputSessionExpectation): string {
       width: ${expectation.pageWidthMm}mm !important;
       min-width: ${expectation.pageWidthMm}mm !important;
       max-width: ${expectation.pageWidthMm}mm !important;
-      height: ${expectation.pageHeightMm}mm !important;
-      min-height: ${expectation.pageHeightMm}mm !important;
-      max-height: ${expectation.pageHeightMm}mm !important;
+      height: auto !important;
+      min-height: 0 !important;
+      max-height: none !important;
       margin: 0 !important;
       padding: 0 !important;
-      overflow: hidden !important;
+      overflow: visible !important;
       background: #ffffff !important;
     }
     html[data-sigma-pdf-export-page="true"] body > :not(#${PDF_EXPORT_ROOT_ID}) {
@@ -467,25 +638,41 @@ function buildHiddenPageCss(expectation: PdfOutputSessionExpectation): string {
       display: block !important;
       position: relative !important;
       width: ${expectation.pageWidthMm}mm !important;
-      height: ${expectation.pageHeightMm}mm !important;
+      height: auto !important;
       margin: 0 !important;
       padding: 0 !important;
-      overflow: clip !important;
-      contain: strict !important;
+      overflow: visible !important;
       background: #ffffff !important;
     }
     #${PDF_EXPORT_ROOT_ID} > .paged-surface-page {
       display: block !important;
       position: relative !important;
-      width: 100% !important;
-      height: 100% !important;
+      width: ${expectation.pageWidthMm}mm !important;
+      height: ${expectation.pageHeightMm}mm !important;
       margin: 0 !important;
+      padding: 0 !important;
       border: 0 !important;
       overflow: clip !important;
       box-shadow: none !important;
-      break-after: auto !important;
+      break-after: page !important;
+      page-break-after: always !important;
       break-inside: avoid !important;
       contain: strict !important;
+    }
+    #${PDF_EXPORT_ROOT_ID} > .paged-surface-page:last-child {
+      break-after: auto !important;
+      page-break-after: auto !important;
+    }
+    /* In screen layout (where SNAPSHOT_PDF_FLOW measures getBoundingClientRect), pin
+       every page window to (0, 0) so fractional mm page heights never shift later pages
+       onto a different sub-pixel grid than single-page mode. In @media print, pages
+       return to normal block flow with break-after: page. */
+    @media screen {
+      #${PDF_EXPORT_ROOT_ID} > .paged-surface-page {
+        position: absolute !important;
+        top: 0 !important;
+        left: 0 !important;
+      }
     }
   `;
 }
@@ -507,18 +694,41 @@ function assertPreparedPageState(
   }
 }
 
-async function assertPdfPages(
+async function tryLoadValidatedChunk(
   pdfBytes: Uint8Array,
   expectation: PdfOutputSessionExpectation,
   expectedPageCount: number,
-): Promise<void> {
+): Promise<PDFDocument | null> {
+  try {
+    const pdf = await PDFDocument.load(pdfBytes);
+    if (pdf.getPageCount() !== expectedPageCount) return null;
+    const expectedWidthPoints = mmToPoints(expectation.pageWidthMm);
+    const expectedHeightPoints = mmToPoints(expectation.pageHeightMm);
+    for (const page of pdf.getPages()) {
+      const { width, height } = page.getMediaBox();
+      if (
+        Math.abs(width - expectedWidthPoints) > PAGE_SIZE_TOLERANCE_POINTS
+        || Math.abs(height - expectedHeightPoints) > PAGE_SIZE_TOLERANCE_POINTS
+      ) {
+        return null;
+      }
+    }
+    return pdf;
+  } catch {
+    return null;
+  }
+}
+
+async function loadValidatedChunkOrThrow(
+  pdfBytes: Uint8Array,
+  expectation: PdfOutputSessionExpectation,
+  expectedPageCount: number,
+  pageOffset: number,
+): Promise<PDFDocument> {
   const pdf = await PDFDocument.load(pdfBytes);
   if (pdf.getPageCount() !== expectedPageCount) {
-    throw new Error(
-      te("electron.pdf.pageCountMismatch", { expected: expectedPageCount, actual: pdf.getPageCount() }),
-    );
+    throw new Error(te("electron.pdf.pageCountMismatch", { expected: expectedPageCount, actual: pdf.getPageCount() }));
   }
-
   const expectedWidthPoints = mmToPoints(expectation.pageWidthMm);
   const expectedHeightPoints = mmToPoints(expectation.pageHeightMm);
   for (const [index, page] of pdf.getPages().entries()) {
@@ -527,28 +737,56 @@ async function assertPdfPages(
       Math.abs(width - expectedWidthPoints) > PAGE_SIZE_TOLERANCE_POINTS
       || Math.abs(height - expectedHeightPoints) > PAGE_SIZE_TOLERANCE_POINTS
     ) {
-      throw new Error(te("electron.pdf.pageSizeMismatch", { page: index + 1 }));
+      throw new Error(te("electron.pdf.pageSizeMismatch", { page: pageOffset + index + 1 }));
     }
   }
+  return pdf;
 }
 
-async function mergePdfPages(pagePdfs: readonly Uint8Array[], expectation: PdfOutputSessionExpectation): Promise<Buffer> {
+/**
+ * Normalizes physical sheet size while preserving top-left content origin,
+ * and merges already-validated PDFDocument chunks in a single pass.
+ */
+async function mergeValidatedPdfChunks(
+  chunks: ReadonlyArray<{ doc: PDFDocument; expectedPages: number }>,
+  expectation: PdfOutputSessionExpectation,
+): Promise<Buffer> {
+  const expectedWidthPoints = mmToPoints(expectation.pageWidthMm);
+  const expectedHeightPoints = mmToPoints(expectation.pageHeightMm);
+
+  const normalizePage = (page: ReturnType<PDFDocument["getPages"]>[number]) => {
+    const oldHeight = page.getHeight();
+    if (expectedHeightPoints !== oldHeight) {
+      page.translateContent(0, expectedHeightPoints - oldHeight);
+    }
+    page.setSize(expectedWidthPoints, expectedHeightPoints);
+  };
+
+  if (chunks.length === 1) {
+    const doc = chunks[0].doc;
+    doc.setCreator("Sigma Studio");
+    doc.setProducer("Sigma Studio");
+    for (const page of doc.getPages()) normalizePage(page);
+    return Buffer.from(await doc.save());
+  }
+
   const merged = await PDFDocument.create();
   merged.setCreator("Sigma Studio");
   merged.setProducer("Sigma Studio");
-  for (const pagePdf of pagePdfs) {
-    const source = await PDFDocument.load(pagePdf);
-    const [page] = await merged.copyPages(source, [0]);
-    // Chromium rounds the physical sheet to its print device grid. Restore
-    // the document's exact paper size without scaling or relaying out content.
-    // PDF coordinates start at the bottom; retain the settled top-left origin.
-    const width = mmToPoints(expectation.pageWidthMm);
-    const height = mmToPoints(expectation.pageHeightMm);
-    const oldHeight = page.getHeight();
-    if (height !== oldHeight) page.translateContent(0, height - oldHeight);
-    page.setSize(width, height);
-    merged.addPage(page);
+
+  for (const chunk of chunks) {
+    const indices = Array.from({ length: chunk.expectedPages }, (_, i) => i);
+    const copiedPages = await merged.copyPages(chunk.doc, indices);
+    for (const page of copiedPages) {
+      normalizePage(page);
+      merged.addPage(page);
+    }
   }
+
+  if (merged.getPageCount() !== expectation.pageCount) {
+    throw new Error(te("electron.pdf.pageCountMismatch", { expected: expectation.pageCount, actual: merged.getPageCount() }));
+  }
+
   return Buffer.from(await merged.save());
 }
 

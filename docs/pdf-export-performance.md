@@ -143,3 +143,33 @@ mise exec -- node apps/desktop/scripts/compare-pdf-benchmark.mjs tmp/pdf-perf/be
 画像確認では、合成教材の手動改ページと問題番号の組合せで、次問の番号枠が前ページ下端に
 現れる例も見つかった。これは修正前のPDFにも同じ位置にあり、70ページのpixel一致で
 今回の差分によるものではないと確認した。番号の配置の別件調査はこのPRに含めない。
+
+## 2026-12-08の結果
+
+Apple M5 Pro / arm64 / RAM 64GiB / Electron 45.5.0 (Chromium 156.0.8078.109) / 96 DPI・sRGB。
+元の測定値は [JSON](benchmarks/pdf-export-2026-12-08.json) に保存した。
+
+### 変更内容
+
+1. **ページ窓 DOM の O(N) 化 (`page-windows.ts`)**: ページ外の背景シート (`.a4-page-sheet`) と `.page-flow` 直下の完全ページ外フローユニットを省略し、先頭側の連続ページ外ユニットは CSS 2.1 マージン相殺と `[data-text-run-group]` セレクタを保つ単一の `flow-root` スペーサ（`--paged-flow-spacer-height`）へ畳み込む。共有 `<svg>` 定義（`<defs>` 等）やコード継続断片を持つユニットは保持する。100ページのプレビュー DOM は 747,400 → 155,776 ノード（4.8倍削減）。
+2. **軽量隠しウィンドウ (`public/pdf-blank.html`) + 1回 IPC 収集 + チャンク並列 `printToPDF` (`pdf-output-session.ts`)**: CSS・全ページ窓を 1 回の IPC で取得し、`pdf-blank.html` を読み込んだ 1〜4 枚の隠しウィンドウ（8ページ以下は 1 枚、長文は最大 4 枚）へ CSS/`@font-face` シェルを 1 回だけ書き込む。各ワーカーは担当チャンクの確定済み固定寸法ページ窓を `@media screen` で `(0, 0)` に重ねて `SNAPSHOT_PDF_FLOW` を実行し、`@media print` で `break-after: page` を掛けて 1 回の `printToPDF` で出力する（SkPDF がチャンク内でフォントサブセットを共有するためサイズも大幅縮小）。ページ数・MediaBox 不一致時は単ページ出力へ自動フォールバックし、単ページでも不一致なら fail-closed で中止する。
+
+| ケース | ページ数 | 保存前→後 初回 (秒) | 保存前→後 2回目 (秒) | PDFサイズ前→後 | 編集画面とのずれ (非AA画素 / 文字位置) |
+|---|---:|---:|---:|---:|---|
+| short (混在教材) | 2 | 3.75 → 1.09 | 2.22 → 0.89 | 115.7 → 96.2 KB | 0.105% / 0.061%、dx<=0.01, dy<=0.48 (`<ol>` 2.17 はベースラインと同値) |
+| rich (図・2D/3D・表・ヘッダー/フッター・追加フォント) | 2 | 2.19 → 1.16 | 2.44 → 1.13 | 149.1 → 106.5 KB | 0.048% / 0.008%、dx<=0.47, dy<=0.53 |
+| math-heavy (数式高密度・2段組) | 4 | 5.74 → 2.32 | 5.42 → 2.78 | 254.8 → 103.1 KB | 0.098–0.101%、dx<=0.02, dy<=0.50 |
+| 10p 合成教材 | 10 | 7.49 → 1.40 (高負荷時 1.95) | 6.69 → 1.51 (1.98) | 556.2 → 152.4 KB | 0.054–0.074%、dx=0, dy<=0.50 |
+| 40p 合成教材 | 40 | 31.53 → 3.03 (高負荷時 5.13) | 32.33 → 2.99 (4.55) | 2.23 MB → 405.6 KB | 0.050–0.054%、dx=0, dy<=0.50 |
+| 100p 合成教材 | 100 | 158.17 → 6.87 (高負荷時 10.12) | 150.74 → 6.90 (10.59) | 5.57 MB → 705.9 KB (7.9倍縮小) | 0.051–0.055%、dx=0, dy<=0.50 |
+
+### 再現
+
+```sh
+# 編集画面 vs PDF パリティ（CI 組み込み済み）
+mise exec -- pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/pdf-editor-parity.spec.ts
+
+# 100ページ級を含む速度・パリティベンチマーク
+SIGMA_PDF_BENCH=1 SIGMA_PDF_BENCH_CASES=short,rich,math-heavy,10,40,100 SIGMA_PDF_BENCH_WARM_RUNS=1 \
+  mise exec -- pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/pdf-speed-benchmark.spec.ts
+```

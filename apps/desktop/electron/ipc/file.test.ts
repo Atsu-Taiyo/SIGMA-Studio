@@ -95,8 +95,14 @@ describe("file:export-pdf", () => {
     mocks.hiddenExecuteJavaScript.mockResolvedValue(true);
     mocks.executeJavaScript.mockImplementation(async (script: string) => {
       if (script.includes("pdfCaptureMode")) {
-        const pageIndex = script.includes("const pageIndex = 0") ? 0 : 1;
-        return { ...B5, pageIndex, documentHtml: "<html><body>page</body></html>" };
+        return {
+          ...B5,
+          htmlLang: "ja",
+          htmlClass: "",
+          htmlStyle: "",
+          cssText: ".paper { color: black; }",
+          pageHtmls: Array.from({ length: B5.pageCount }, (_, i) => `<div class="paged-surface-page">page-${i + 1}</div>`),
+        };
       }
       return B5;
     });
@@ -117,10 +123,10 @@ describe("file:export-pdf", () => {
     expect(mocks.printToPDF).not.toHaveBeenCalled();
   });
 
-  it("prints each settled preview page once from a hidden window and writes their validated merged PDF", async () => {
-    const pagePdf = await createPdf(1, B5.pageWidthMm, B5.pageHeightMm);
+  it("captures settled preview pages once, prints a validated chunk from a hidden blank window, and writes the PDF", async () => {
+    const chunkPdf = await createPdf(2, B5.pageWidthMm, B5.pageHeightMm);
     mocks.showSaveDialog.mockResolvedValue({ canceled: false, filePath: "/Users/test/Downloads/教材" });
-    mocks.printToPDF.mockResolvedValue(pagePdf);
+    mocks.printToPDF.mockResolvedValue(chunkPdf);
 
     registerFileIpc({ getMainWindow: () => null });
 
@@ -138,13 +144,13 @@ describe("file:export-pdf", () => {
       filters: [{ name: "PDF", extensions: ["pdf"] }],
     }));
     expect(mocks.visiblePrintToPDF).not.toHaveBeenCalled();
-    expect(mocks.printToPDF).toHaveBeenCalledTimes(2);
+    expect(mocks.printToPDF).toHaveBeenCalledTimes(1);
     expect(mocks.printToPDF).toHaveBeenNthCalledWith(1, expect.objectContaining({
       pageSize: { width: 182 / 25.4, height: 257 / 25.4 },
       preferCSSPageSize: true,
       printBackground: true,
     }));
-    expect(mocks.hiddenLoadURL).toHaveBeenCalledWith("file:///tmp/out/print.html");
+    expect(mocks.hiddenLoadURL).toHaveBeenCalledWith("file:///tmp/out/pdf-blank.html");
     expect(mocks.hiddenClose).toHaveBeenCalled();
 
     const captureScripts = mocks.executeJavaScript.mock.calls.map((call) => String(call[0]));
@@ -189,28 +195,30 @@ describe("file:export-pdf", () => {
     Object.defineProperty(dom.window.document, "styleSheets", { value: [{
       cssRules: [...rules, { type: dom.window.CSSRule.STYLE_RULE, cssText: ".paper { color: black; }" }],
     }] });
-    const captures: string[] = [];
+    const capturedBatches: Array<{ cssText: string; pageHtmls: string[] }> = [];
     mocks.executeJavaScript.mockImplementation(async (script: string) => {
-      const result = await dom.window.eval(script) as { documentHtml?: string };
-      if (result.documentHtml) captures.push(result.documentHtml);
+      const result = await dom.window.eval(script) as { cssText?: string; pageHtmls?: string[] };
+      if (typeof result.cssText === "string" && Array.isArray(result.pageHtmls)) {
+        capturedBatches.push({ cssText: result.cssText, pageHtmls: result.pageHtmls });
+      }
       return result;
     });
-    mocks.printToPDF.mockResolvedValue(await createPdf(1, B5.pageWidthMm, B5.pageHeightMm));
+    mocks.printToPDF.mockResolvedValue(await createPdf(2, B5.pageWidthMm, B5.pageHeightMm));
     mocks.showSaveDialog.mockResolvedValue({ canceled: false, filePath: "/Downloads/math.pdf" });
     try {
       registerFileIpc({ getMainWindow: () => null });
       await mocks.handlers.get("file:export-pdf")!({ sender }, B5);
-      expect(captures).toHaveLength(2);
-      for (const html of captures) {
-        expect(html.match(/@font-face/g)).toHaveLength(5);
-        expect(html).not.toContain("font-display: block");
-        expect(html).toContain("https://sigma.test/app/font.woff2");
-        expect(html).toContain("https://sigma.test/app/other.woff2");
-        expect(html).toContain("unicode-range: U+30-39");
-        expect(html).toContain("size-adjust: 110%");
-        expect(html).toContain("font-weight: 700");
-        expect(html).toContain(".paper");
-      }
+      expect(capturedBatches).toHaveLength(1);
+      const { cssText, pageHtmls } = capturedBatches[0];
+      expect(pageHtmls).toHaveLength(2);
+      expect(cssText.match(/@font-face/g)).toHaveLength(5);
+      expect(cssText).not.toContain("font-display: block");
+      expect(cssText).toContain("https://sigma.test/app/font.woff2");
+      expect(cssText).toContain("https://sigma.test/app/other.woff2");
+      expect(cssText).toContain("unicode-range: U+30-39");
+      expect(cssText).toContain("size-adjust: 110%");
+      expect(cssText).toContain("font-weight: 700");
+      expect(cssText).toContain(".paper");
       // Capturing the output must not mutate the preview's own font definitions.
       expect(dom.window.document.styleSheets[0].cssRules).toHaveLength(7);
     } finally {
@@ -234,7 +242,7 @@ describe("file:export-pdf", () => {
   // #549: the reason reaches the preview as a sentence, not as an errno or an internal code.
   it("says the PDF could not be written when the chosen file is locked or refused", async () => {
     mocks.showSaveDialog.mockResolvedValue({ canceled: false, filePath: "C:\\Users\\test\\Documents\\教材.pdf" });
-    mocks.printToPDF.mockResolvedValue(await createPdf(1, B5.pageWidthMm, B5.pageHeightMm));
+    mocks.printToPDF.mockResolvedValue(await createPdf(2, B5.pageWidthMm, B5.pageHeightMm));
     mocks.writeFile.mockRejectedValueOnce(Object.assign(new Error("EBUSY: resource busy or locked, open 'C:\\Users\\test\\Documents\\教材.pdf'"), { code: "EBUSY" }));
     registerFileIpc({ getMainWindow: () => null });
 
@@ -247,7 +255,14 @@ describe("file:export-pdf", () => {
   it("says an image could not be loaded instead of the internal code", async () => {
     mocks.showSaveDialog.mockResolvedValue({ canceled: false, filePath: "/Users/test/Downloads/教材.pdf" });
     mocks.executeJavaScript.mockImplementation(async (script: string) => script.includes("pdfCaptureMode")
-      ? { ...B5, pageIndex: 0, documentHtml: '<html><body><img src="sigma-doc-storage://asset_1"></body></html>' }
+      ? {
+        ...B5,
+        htmlLang: "ja",
+        htmlClass: "",
+        htmlStyle: "",
+        cssText: "",
+        pageHtmls: ['<div class="paged-surface-page"><img src="sigma-doc-storage://asset_1"></div>', '<div class="paged-surface-page">p2</div>'],
+      }
       : B5);
     registerFileIpc({ getMainWindow: () => null, resolveSessionImage: async () => { throw new Error("PDF_IMAGE_UNAVAILABLE"); } });
 
@@ -259,14 +274,17 @@ describe("file:export-pdf", () => {
   });
 
   it("fails closed when the preview revision changes during export", async () => {
-    const pagePdf = await createPdf(1, B5.pageWidthMm, B5.pageHeightMm);
+    const chunkPdf = await createPdf(2, B5.pageWidthMm, B5.pageHeightMm);
     mocks.showSaveDialog.mockResolvedValue({ canceled: false, filePath: "/Users/test/Downloads/教材.pdf" });
-    mocks.printToPDF.mockResolvedValue(pagePdf);
+    mocks.printToPDF.mockResolvedValue(chunkPdf);
     mocks.executeJavaScript.mockImplementation(async () => ({
       ...B5,
       revision: B5.revision + 1,
-      pageIndex: 0,
-      documentHtml: "<html></html>",
+      htmlLang: "ja",
+      htmlClass: "",
+      htmlStyle: "",
+      cssText: "",
+      pageHtmls: ["<div></div>", "<div></div>"],
     }));
 
     registerFileIpc({ getMainWindow: () => null });
@@ -281,13 +299,16 @@ describe("file:export-pdf", () => {
 
   it("restores exact paper dimensions while retaining the printed top-left content origin", async () => {
     const source = await PDFDocument.create();
-    const page = source.addPage([516, 729.12]);
-    page.drawRectangle({ x: 20, y: 699.12, width: 4, height: 5 });
+    for (let i = 0; i < 2; i += 1) {
+      const page = source.addPage([516, 729.12]);
+      page.drawRectangle({ x: 20, y: 699.12, width: 4, height: 5 });
+    }
     mocks.showSaveDialog.mockResolvedValue({ canceled: false, filePath: "/Users/test/Downloads/教材.pdf" });
     mocks.printToPDF.mockResolvedValue(Buffer.from(await source.save()));
     registerFileIpc({ getMainWindow: () => null });
     await mocks.handlers.get("file:export-pdf")?.({ sender }, B5);
     const result = await PDFDocument.load(mocks.writeFile.mock.calls[0][1]);
+    expect(result.getPageCount()).toBe(2);
     for (const output of result.getPages()) {
       expect(output.getWidth()).toBeCloseTo(182 / 25.4 * 72, 9);
       expect(output.getHeight()).toBeCloseTo(257 / 25.4 * 72, 9);
@@ -301,10 +322,34 @@ describe("file:export-pdf", () => {
     }
   });
 
-  it("fails closed when Chromium returns more than one page for an isolated page", async () => {
-    const invalidPdf = await createPdf(2, B5.pageWidthMm, B5.pageHeightMm);
+  it("falls back to single-page printing when a batched chunk has unexpected page count", async () => {
+    const badChunkPdf = await createPdf(3, B5.pageWidthMm, B5.pageHeightMm);
+    const singlePagePdf = await createPdf(1, B5.pageWidthMm, B5.pageHeightMm);
     mocks.showSaveDialog.mockResolvedValue({ canceled: false, filePath: "/Users/test/Downloads/教材.pdf" });
-    mocks.printToPDF.mockResolvedValue(invalidPdf);
+    mocks.printToPDF
+      .mockResolvedValueOnce(badChunkPdf)
+      .mockResolvedValueOnce(singlePagePdf)
+      .mockResolvedValueOnce(singlePagePdf);
+
+    registerFileIpc({ getMainWindow: () => null });
+
+    await expect(mocks.handlers.get("file:export-pdf")!({ sender }, B5)).resolves.toEqual({
+      filePath: "/Users/test/Downloads/教材.pdf",
+      pageCount: 2,
+    });
+    expect(mocks.printToPDF).toHaveBeenCalledTimes(3);
+    const parsed = await PDFDocument.load(mocks.writeFile.mock.calls[0][1]);
+    expect(parsed.getPageCount()).toBe(2);
+    expect(mocks.hiddenClose).toHaveBeenCalled();
+  });
+
+  it("fails closed when Chromium returns more than one page for an isolated page", async () => {
+    const invalidChunkPdf = await createPdf(3, B5.pageWidthMm, B5.pageHeightMm);
+    const invalidSinglePdf = await createPdf(2, B5.pageWidthMm, B5.pageHeightMm);
+    mocks.showSaveDialog.mockResolvedValue({ canceled: false, filePath: "/Users/test/Downloads/教材.pdf" });
+    mocks.printToPDF
+      .mockResolvedValueOnce(invalidChunkPdf)
+      .mockResolvedValue(invalidSinglePdf);
 
     registerFileIpc({ getMainWindow: () => null });
 
@@ -390,11 +435,25 @@ describe("file:save-to-downloads", () => {
 });
 
 
-describe("hidden PDF route", () => {
-  it("uses the live print route for the Electron development server", async () => {
+describe("hidden PDF route and worker sizing", () => {
+  it("loads the lightweight blank HTML shell on the same origin as the caller", async () => {
     const { resolveHiddenPdfDocumentUrl } = await import("../pdf-output-session");
-    expect(resolveHiddenPdfDocumentUrl("http://127.0.0.1:3107/?x=1#page")).toBe("http://127.0.0.1:3107/print");
-    expect(resolveHiddenPdfDocumentUrl("file:///tmp/out/index.html?x=1#page")).toBe("file:///tmp/out/print.html");
+    expect(resolveHiddenPdfDocumentUrl("http://127.0.0.1:3107/?x=1#page")).toBe("http://127.0.0.1:3107/pdf-blank.html");
+    expect(resolveHiddenPdfDocumentUrl("http://localhost:3107/print?fileId=1")).toBe("http://localhost:3107/pdf-blank.html");
+    expect(resolveHiddenPdfDocumentUrl("file:///tmp/out/index.html?x=1#page")).toBe("file:///tmp/out/pdf-blank.html");
+    expect(resolveHiddenPdfDocumentUrl("file:///C:/app/out/print.html?fileId=1")).toBe("file:///C:/app/out/pdf-blank.html");
+  });
+
+  it("uses one worker for short documents and scales up to 4 workers for long documents", async () => {
+    const { getPdfWorkerCount } = await import("../pdf-output-session");
+    expect(getPdfWorkerCount(1, 16)).toBe(1);
+    expect(getPdfWorkerCount(8, 16)).toBe(1);
+    expect(getPdfWorkerCount(10, 16)).toBe(2);
+    expect(getPdfWorkerCount(24, 16)).toBe(3);
+    expect(getPdfWorkerCount(40, 16)).toBe(4);
+    expect(getPdfWorkerCount(100, 16)).toBe(4);
+    expect(getPdfWorkerCount(100, 4)).toBe(2);
+    expect(getPdfWorkerCount(100, 2)).toBe(1);
   });
 });
 
