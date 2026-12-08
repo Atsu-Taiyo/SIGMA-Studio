@@ -2498,7 +2498,7 @@ u:has(.math-preview) .inline-math-node {
   min-width: 0;
   container-type: inline-size;
   color: var(--text-primary);
-  font-size: var(--editor-font-size, 12pt);
+  font-size: var(--editor-font-size, var(--doc-font-size));
   line-height: 1.78;
 }
 
@@ -2519,11 +2519,11 @@ u:has(.math-preview) .inline-math-node {
 }
 
 .sigma-doc-flow-area-label {
-  margin: 1.1em 0 0.35em;
-  padding-top: 0.55em;
-  border-top: 1px solid var(--border, #d7dce3);
-  color: var(--text-secondary, #475569);
-  font-size: 0.9em;
+  margin: var(--doc-flow-area-label-margin);
+  padding-top: var(--doc-flow-area-label-padding-top);
+  border-top: 1px solid var(--border, var(--doc-flow-area-label-rule));
+  color: var(--text-secondary, var(--doc-flow-area-label-text));
+  font-size: var(--doc-flow-area-label-font-size);
   font-weight: 700;
   line-height: 1.4;
 }
@@ -2532,7 +2532,7 @@ u:has(.math-preview) .inline-math-node {
 .sigma-doc-flow-figure {
   width: 100%;
   max-width: var(--sigma-doc-flow-figure-width, 100%);
-  margin: 0.6em auto;
+  margin: var(--doc-flow-figure-margin);
   padding: 0;
 }
 
@@ -2571,7 +2571,7 @@ u:has(.math-preview) .inline-math-node {
 @container (max-width: 560px) {
   .sigma-doc-flow .print-layout-section {
     grid-template-columns: minmax(0, 1fr) !important;
-    row-gap: 0.4em;
+    row-gap: var(--doc-flow-stacked-column-gap);
   }
 
   .sigma-doc-flow .print-layout-section > .column-rule-separator {
