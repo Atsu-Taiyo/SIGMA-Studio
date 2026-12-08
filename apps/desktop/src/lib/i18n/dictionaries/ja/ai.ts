@@ -294,6 +294,7 @@ export const ai = {
   preview: {
     fallbackSummary: "AIの編集案",
     providerEdit: "{{provider}}の編集",
+    externalProvider: "外部AI",
   },
   /** 適用後の実差分。 */
   diff: {
