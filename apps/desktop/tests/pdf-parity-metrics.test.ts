@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   comparePageImages,
   comparePageTextPositions,
+  DEFAULT_REGION_PARITY_THRESHOLDS,
   evaluatePageParity,
   type EditorTextRun,
   type PageImage,
@@ -212,6 +213,14 @@ describe("pdf-parity-metrics", () => {
         source: "body",
         containerLeft: 62,
         containerRight: 376,
+        chars: [
+          { ch: "を", x: 340, width: 14, baselineY: 300 },
+          { ch: "計", x: 354, width: 14, baselineY: 300 },
+          { ch: "算", x: 62, width: 14, baselineY: 320 },
+          { ch: "せ", x: 76, width: 14, baselineY: 320 },
+          { ch: "よ", x: 90, width: 14, baselineY: 320 },
+          { ch: "。", x: 104, width: 14, baselineY: 320 },
+        ],
       },
       {
         pageIndex: 0,
@@ -304,5 +313,136 @@ describe("pdf-parity-metrics", () => {
       maxP95TextDxPx: 1.5,
       maxP95TextDyPx: 1.5,
     }).ok).toBe(false);
+  });
+
+  it("fails parity when the tail of a continuous sentence ('Yes' in 'Answer: Yes') drops 8px even when p95 dy is 0", () => {
+    const editorImage = renderMockPage({ includeFooterPageNumber: true });
+    // Add 30 zero-drift filler characters so the 3 shifted chars ('Y','e','s') are < 5% and p95 stays 0.
+    const filler = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほ";
+    const editorRuns: EditorTextRun[] = [
+      {
+        pageIndex: 0,
+        str: filler,
+        x: 64,
+        top: 100,
+        bottom: 116,
+        width: 360,
+        height: 16,
+        baselineY: 112,
+        source: "body",
+      },
+      {
+        pageIndex: 0,
+        str: "Answer: Yes",
+        x: 64,
+        top: 210,
+        bottom: 226,
+        width: 78,
+        height: 16,
+        baselineY: 225,
+        source: "body",
+        chars: [
+          { ch: "A", x: 64, width: 9, baselineY: 225 },
+          { ch: "n", x: 73, width: 8, baselineY: 225 },
+          { ch: "s", x: 81, width: 7, baselineY: 225 },
+          { ch: "w", x: 88, width: 10, baselineY: 225 },
+          { ch: "e", x: 98, width: 7, baselineY: 225 },
+          { ch: "r", x: 105, width: 5, baselineY: 225 },
+          { ch: ":", x: 110, width: 4, baselineY: 225 },
+          { ch: "Y", x: 119, width: 8, baselineY: 225 },
+          { ch: "e", x: 127, width: 8, baselineY: 225 },
+          { ch: "s", x: 135, width: 7, baselineY: 225 },
+        ],
+      },
+    ];
+    // PDF.js splits "Answer:" (y=225) and "Yes" (y=233, dropped 8px).
+    const pdfItemsShiftedTail: PdfTextItem[] = [
+      { pageIndex: 0, str: filler, x: 64, baselineY: 112, width: 360, height: 16, fontName: "MPLUS1p-Regular" },
+      { pageIndex: 0, str: "Answer:", x: 64, baselineY: 225, width: 50, height: 16, fontName: "Helvetica" },
+      { pageIndex: 0, str: "Yes", x: 119, baselineY: 233, width: 23, height: 16, fontName: "Helvetica" },
+    ];
+    const imageDiff = comparePageImages(editorImage, editorImage);
+    const textDiff = comparePageTextPositions(0, editorRuns, pdfItemsShiftedTail);
+
+    expect(textDiff.unmatchedCount).toBe(0);
+    expect(textDiff.charCountMismatches).toEqual([]);
+    expect(textDiff.p95DyPx).toBe(8); // 3/40 = 7.5% > 5%, and maxDyPx catches regardless of page density
+    expect(textDiff.maxDyPx).toBe(8);
+
+    // Even with a denser page (100 filler chars -> p95DyPx === 0), maxTextDyPx still rejects the 8px drop.
+    const denseFiller = filler.repeat(4);
+    const denseTextDiff = comparePageTextPositions(
+      0,
+      [
+        { pageIndex: 0, str: denseFiller, x: 64, top: 100, bottom: 116, width: 600, height: 16, baselineY: 112, source: "body" },
+        editorRuns[1],
+      ],
+      [
+        { pageIndex: 0, str: denseFiller, x: 64, baselineY: 112, width: 600, height: 16, fontName: "MPLUS1p-Regular" },
+        pdfItemsShiftedTail[1],
+        pdfItemsShiftedTail[2],
+      ],
+    );
+    expect(denseTextDiff.p95DyPx).toBe(0);
+    expect(denseTextDiff.maxDyPx).toBe(8);
+    const verdict = evaluatePageParity(imageDiff, denseTextDiff, {
+      maxNonAaDiffRatio: 0.005,
+      maxP95TextDxPx: 1.5,
+      maxP95TextDyPx: 1.5,
+      maxTextDxPx: 2.0,
+      maxTextDyPx: 2.0,
+    });
+    expect(verdict.ok).toBe(false);
+    expect(verdict.failures.join("\n")).toContain("max char dy 8px > 2px");
+  });
+
+  it("fails parity when a fraction bar disappears even though page-wide pixel diff is tiny and all text matches", () => {
+    const drawFractionPage = (withBar: boolean): PageImage => {
+      const width = 794;
+      const height = 1123;
+      const canvas = createCanvas(width, height);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = "#111111";
+      // Numerator and denominator strokes separated from the fraction bar by >= 3px
+      ctx.fillRect(140, 248, 12, 8);
+      ctx.fillRect(140, 266, 12, 8);
+      if (withBar) {
+        // 16x1px fraction bar (~0.0018% of A4 area)
+        ctx.fillRect(138, 261, 16, 1);
+      }
+      return {
+        pageIndex: 0,
+        width,
+        height,
+        rgba: ctx.getImageData(0, 0, width, height).data,
+        png: canvas.toBuffer("image/png"),
+        regions: [
+          { kind: "math", label: "math:\\frac{x+1}{2}", x: 136, y: 246, w: 20, h: 30 },
+          { kind: "math-part", label: "math-part:frac-line", x: 137, y: 259, w: 18, h: 5 },
+        ],
+      };
+    };
+
+    const editorImg = drawFractionPage(true);
+    const pdfMissingBar = drawFractionPage(false);
+    const imageDiff = comparePageImages(editorImg, pdfMissingBar);
+    const textDiff = comparePageTextPositions(0, [], []);
+
+    // Page-wide pixel diff is tiny (~0.0018%), far below the 0.5% page threshold.
+    expect(imageDiff.nonAaDiffRatio).toBeLessThan(0.0001);
+    expect(imageDiff.maxRegionNonAaInkDiffRatioByKind["math-part"]).toBeGreaterThan(0.5);
+
+    const verdict = evaluatePageParity(imageDiff, textDiff, {
+      maxNonAaDiffRatio: 0.005,
+      maxP95TextDxPx: 1.5,
+      maxP95TextDyPx: 1.5,
+      maxTextDxPx: 2.0,
+      maxTextDyPx: 2.0,
+      regionThresholds: DEFAULT_REGION_PARITY_THRESHOLDS,
+    });
+    expect(verdict.ok).toBe(false);
+    expect(verdict.failures.join("\n")).toContain("math-part:frac-line");
   });
 });

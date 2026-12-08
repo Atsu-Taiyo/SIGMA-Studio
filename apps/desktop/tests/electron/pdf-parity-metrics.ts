@@ -12,6 +12,13 @@ export interface RectBox {
   h: number;
 }
 
+export type PageRegionKind = "line" | "math" | "math-part" | "figure";
+
+export interface PageRegion extends RectBox {
+  kind: PageRegionKind;
+  label: string;
+}
+
 export interface PageImage {
   pageIndex: number;
   width: number;
@@ -20,6 +27,15 @@ export interface PageImage {
   png: Buffer;
   /** Page-local boxes of non-printing editor-only chrome (e.g. return marks, page-break guides). */
   editorChromeBoxes?: RectBox[];
+  /** Page-local semantic regions extracted from the editor DOM (lines, math, math sub-parts, figures). */
+  regions?: PageRegion[];
+}
+
+export interface EditorCharPosition {
+  ch: string;
+  x: number;
+  width: number;
+  baselineY: number;
 }
 
 export interface EditorTextRun {
@@ -35,11 +51,15 @@ export interface EditorTextRun {
   /** Horizontal bounds of the containing block/column on the page (used when a text node wraps across lines). */
   containerLeft?: number;
   containerRight?: number;
+  /** Per-character (non-whitespace) page-local positions extracted from DOM Range rects. */
+  chars?: EditorCharPosition[];
 }
 
 export interface PdfTextItem {
   pageIndex: number;
   str: string;
+  /** Raw un-trimmed string from PDF.js (excluding zero-width spaces) to track leading/trailing whitespace offsets. */
+  rawStr?: string;
   x: number;
   baselineY: number;
   width: number;
@@ -64,6 +84,17 @@ export interface PdfPageInspection {
   fonts: PdfFontInfo[];
 }
 
+export interface RegionImageDiffMetrics {
+  kind: PageRegionKind;
+  label: string;
+  box: RectBox;
+  interiorPixels: number;
+  inkPixels: number;
+  nonAaDiffPixels: number;
+  nonAaDiffRatio: number;
+  nonAaInkDiffRatio: number;
+}
+
 export interface ImageDiffMetrics {
   pageIndex: number;
   width: number;
@@ -75,6 +106,11 @@ export interface ImageDiffMetrics {
   nonAaDiffRatio: number;
   maxChannelDiff: number;
   diffPng: Buffer;
+  regionCount: number;
+  regions: RegionImageDiffMetrics[];
+  worstRegions: RegionImageDiffMetrics[];
+  maxRegionNonAaDiffRatioByKind: Partial<Record<PageRegionKind, number>>;
+  maxRegionNonAaInkDiffRatioByKind: Partial<Record<PageRegionKind, number>>;
 }
 
 export interface TextMatchSample {
@@ -99,6 +135,8 @@ export interface TextDiffMetrics {
   editorRunCount: number;
   matchedCount: number;
   unmatchedCount: number;
+  editorCharCount: number;
+  matchedCharCount: number;
   unmatchedSamples: string[];
   charCountMismatches: CharCountMismatch[];
   maxDxPx: number;
@@ -339,13 +377,14 @@ export async function captureEditorPages(
       });
     }
 
-    // Ensure overlays on this page are mounted, then extract text positions.
-    const runs = await page.evaluate((index) => {
+    // Ensure overlays on this page are mounted, then extract per-character text positions and semantic regions.
+    const extracted = await page.evaluate((index) => {
       const scroller = document.querySelector<HTMLElement>(".editor-canvas")!;
       const canvas = scroller.querySelector<HTMLElement>(".page-canvas")!;
       const stride = Number(canvas.dataset.pageStride);
       const pageHeight = Number(canvas.dataset.pageHeight);
       const canvasRect = canvas.getBoundingClientRect();
+      const pageWidth = canvasRect.width;
       const pageLeft = canvasRect.left;
       const pageTop = canvasRect.top + index * stride;
       const pageBottom = pageTop + pageHeight;
@@ -378,7 +417,7 @@ export async function captureEditorPages(
           // MathLive/KaTeX, running headers/footers/page numbers (.page-running-region inside
           // .page-backdrop), and printed overlay shapes (tables, graphs, diagrams) render visual
           // text inside aria-hidden containers while keeping screen-reader text in .sr-only / .katex-mathml.
-          if (!el.closest(".katex-html, .ML__base, .ML__mathlive, .page-running-region, .overlay-shape")) return true;
+          if (!el.closest(".katex-html, .ML__base, .ML__mathlive, .ML__latex, .page-running-region, .overlay-shape")) return true;
         }
         if (el.closest([
           ".katex-mathml",
@@ -421,6 +460,7 @@ export async function captureEditorPages(
         source: "body" | "math" | "running" | "overlay";
         containerLeft?: number;
         containerRight?: number;
+        chars: Array<{ ch: string; x: number; width: number; baselineY: number }>;
       }> = [];
 
       const walker = document.createTreeWalker(canvas, NodeFilter.SHOW_TEXT);
@@ -454,7 +494,7 @@ export async function captureEditorPages(
         const ascentRatio = getAscentRatio(style);
         const source: "body" | "math" | "running" | "overlay" = parent.closest(".page-running-region")
           ? "running"
-          : parent.closest(".inline-math-node, .katex, .ML__mathlive")
+          : parent.closest(".inline-math-node, .katex, .ML__mathlive, .ML__latex")
             ? "math"
             : parent.closest(".overlay-shape")
               ? "overlay"
@@ -476,6 +516,38 @@ export async function captureEditorPages(
         if (rects.length === 1) {
           const first = matchingRects[0];
           const top = first.top - pageTop;
+          const baselineY = top + first.height * ascentRatio;
+          const chars: Array<{ ch: string; x: number; width: number; baselineY: number }> = [];
+          const visibleCodepoints = Array.from(trimmed.replace(/[\s\u200b\u3000]+/g, ""));
+          if (visibleCodepoints.length === 1) {
+            chars.push({
+              ch: visibleCodepoints[0],
+              x: first.left - pageLeft,
+              width: first.width,
+              baselineY,
+            });
+          } else if (visibleCodepoints.length > 1) {
+            let pos = startOffset;
+            while (pos < endOffset) {
+              const cp = raw.codePointAt(pos) ?? 0;
+              const step = cp > 0xffff ? 2 : 1;
+              const ch = raw.slice(pos, pos + step);
+              pos += step;
+              if (/^[\s\u200b\u3000]+$/.test(ch)) continue;
+              range.setStart(node, pos - step);
+              range.setEnd(node, pos);
+              const chCombining = /^\p{M}+$/u.test(ch);
+              const chRect = Array.from(range.getClientRects()).find((r) =>
+                chCombining ? r.height > 0.2 : (r.width > 0.1 && r.height > 0.1),
+              ) ?? (chCombining ? parent.getBoundingClientRect() : first);
+              chars.push({
+                ch,
+                x: chRect.left - pageLeft,
+                width: chRect.width,
+                baselineY: (chRect.top - pageTop) + chRect.height * ascentRatio,
+              });
+            }
+          }
           collected.push({
             pageIndex: index,
             str: trimmed,
@@ -484,22 +556,24 @@ export async function captureEditorPages(
             bottom: first.bottom - pageTop,
             width: first.width,
             height: first.height,
-            baselineY: top + first.height * ascentRatio,
+            baselineY,
             source,
             containerLeft,
             containerRight,
+            chars,
           });
           continue;
         }
 
-        // Multi-line text node: split into exact visual lines so line-break positions are
-        // verified directly and wrapped lines cannot interleave tall inline math or columns.
+        // Multi-line text node: split into exact visual lines with per-character coordinates so
+        // line-break positions are verified directly and wrapped lines cannot interleave columns.
         interface LineSeg {
           text: string;
           left: number;
           right: number;
           top: number;
           bottom: number;
+          chars: Array<{ ch: string; x: number; width: number; baselineY: number }>;
         }
         const lines: LineSeg[] = [];
         let cur: LineSeg | null = null;
@@ -510,22 +584,48 @@ export async function captureEditorPages(
           const ch = raw.slice(pos, pos + step);
           pos += step;
           if (ch === "\u200b") continue;
+          const isWs = /^[\s\u3000]+$/.test(ch);
+          const chCombining = /^\p{M}+$/u.test(ch);
           range.setStart(node, pos - step);
           range.setEnd(node, pos);
-          const chRect = Array.from(range.getClientRects()).find((r) => r.width > 0.1 && r.height > 0.1);
+          const chRect = Array.from(range.getClientRects()).find((r) =>
+            chCombining ? r.height > 0.2 : (r.width > 0.1 && r.height > 0.1),
+          );
           if (!chRect) {
-            if (cur) cur.text += ch;
+            if (cur) {
+              cur.text += ch;
+              if (!isWs) {
+                const fallbackY = (cur.top - pageTop) + (cur.bottom - cur.top) * ascentRatio;
+                cur.chars.push({ ch, x: cur.right - pageLeft, width: 0, baselineY: fallbackY });
+              }
+            }
             continue;
           }
+          const chEntry = isWs
+            ? null
+            : {
+                ch,
+                x: chRect.left - pageLeft,
+                width: chRect.width,
+                baselineY: (chRect.top - pageTop) + chRect.height * ascentRatio,
+              };
           if (cur && Math.abs(chRect.top - cur.top) <= Math.max(4, cur.bottom - cur.top) * 0.5) {
             cur.text += ch;
             cur.left = Math.min(cur.left, chRect.left);
             cur.right = Math.max(cur.right, chRect.right);
             cur.top = Math.min(cur.top, chRect.top);
             cur.bottom = Math.max(cur.bottom, chRect.bottom);
+            if (chEntry) cur.chars.push(chEntry);
           } else {
             if (cur) lines.push(cur);
-            cur = { text: ch, left: chRect.left, right: chRect.right, top: chRect.top, bottom: chRect.bottom };
+            cur = {
+              text: ch,
+              left: chRect.left,
+              right: chRect.right,
+              top: chRect.top,
+              bottom: chRect.bottom,
+              chars: chEntry ? [chEntry] : [],
+            };
           }
         }
         if (cur) lines.push(cur);
@@ -549,6 +649,7 @@ export async function captureEditorPages(
             source,
             containerLeft,
             containerRight,
+            chars: line.chars,
           });
         }
       }
@@ -565,31 +666,195 @@ export async function captureEditorPages(
           if (liStyle.listStyleType !== "decimal") return;
           const liRect = li.getBoundingClientRect();
           if (liRect.width <= 0 || liRect.height <= 0) return;
-          const firstChildRect = li.firstElementChild?.getBoundingClientRect() ?? liRect;
+          const firstChildEl = li.firstElementChild ?? li;
+          const firstChildRect = firstChildEl.getBoundingClientRect();
           const midY = (firstChildRect.top + firstChildRect.bottom) / 2;
           if (midY < pageTop - 1 || midY > pageBottom + 1) return;
           const fontSize = parseFloat(liStyle.fontSize) || 16;
           const markerWidth = fontSize * 1.15;
           const top = firstChildRect.top - pageTop;
           const height = firstChildRect.height;
+          const baselineY = top + height * getAscentRatio(liStyle);
+          const markerStr = `${startNum + liIdx}.`;
+          const markerLeft = firstChildRect.left - pageLeft - markerWidth;
+          const markerChars = Array.from(markerStr);
+          const charW = markerWidth / Math.max(1, markerChars.length);
           collected.push({
             pageIndex: index,
-            str: `${startNum + liIdx}.`,
-            x: firstChildRect.left - pageLeft - markerWidth,
+            str: markerStr,
+            x: markerLeft,
             top,
             bottom: firstChildRect.bottom - pageTop,
             width: markerWidth,
             height,
-            baselineY: top + height * getAscentRatio(liStyle),
+            baselineY,
             source: "body",
+            containerLeft: firstChildRect.left - pageLeft,
+            containerRight: firstChildRect.right - pageLeft,
+            chars: markerChars.map((ch, i) => ({
+              ch,
+              x: markerLeft + i * charW,
+              width: charW,
+              baselineY,
+            })),
           });
         });
       }
 
-      return collected;
+      // Extract semantic DOM regions (math formulas, math structural strokes/fractions/radicals,
+      // figures/overlays/tables, and visual text lines) for region-level pixel parity checks.
+      const regions: Array<{ kind: "line" | "math" | "math-part" | "figure"; label: string; x: number; y: number; w: number; h: number }> = [];
+      const pushClampedRegion = (
+        kind: "line" | "math" | "math-part" | "figure",
+        label: string,
+        left: number,
+        top: number,
+        right: number,
+        bottom: number,
+        padX = 2,
+        padY = 2,
+      ) => {
+        const x0 = Math.max(0, Math.floor(left - padX));
+        const y0 = Math.max(0, Math.floor(top - padY));
+        const x1 = Math.min(Math.round(pageWidth), Math.ceil(right + padX));
+        const y1 = Math.min(Math.round(pageHeight), Math.ceil(bottom + padY));
+        const w = x1 - x0;
+        const h = y1 - y0;
+        if (w < 2 || h < 2) return;
+        regions.push({ kind, label, x: x0, y: y0, w, h });
+      };
+
+      const inPageBand = (r: DOMRect) => {
+        const midY = (r.top + r.bottom) / 2;
+        return midY >= pageTop - 1 && midY <= pageBottom + 1;
+      };
+
+      // 1. Math formula roots (KaTeX / MathLive / inline-math-node)
+      const MATH_ROOT_SELECTOR = ".inline-math-node, .katex, .ML__mathlive, .ML__latex";
+      for (const el of Array.from(canvas.querySelectorAll<HTMLElement>(MATH_ROOT_SELECTOR))) {
+        if (isHidden(el)) continue;
+        if (el.parentElement?.closest(MATH_ROOT_SELECTOR)) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2 || !inPageBand(r)) continue;
+        const tex = (el.getAttribute("data-tex") ?? el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 28);
+        pushClampedRegion("math", `math:${tex || "expr"}`, r.left - pageLeft, r.top - pageTop, r.right - pageLeft, r.bottom - pageTop, 2, 2);
+      }
+
+      // 2. Math structural sub-parts (fractions, fraction bars, radicals, overlines, underlines, rules, math SVGs)
+      const MATH_PART_SELECTOR = [
+        ".mfrac",
+        ".ML__mfrac",
+        ".frac-line",
+        ".ML__frac-line",
+        ".sqrt",
+        ".ML__sqrt",
+        ".sqrt-line",
+        ".ML__sqrt-line",
+        ".ML__sqrt-sign",
+        ".overline",
+        ".ML__overline",
+        ".overline-line",
+        ".ML__overline-line",
+        ".underline",
+        ".ML__underline",
+        ".underline-line",
+        ".ML__underline-line",
+        ".rule",
+        ".hline",
+        ".ML__rule",
+        ".katex svg",
+        ".ML__mathlive svg",
+        ".ML__latex svg",
+      ].join(",");
+      for (const el of Array.from(canvas.querySelectorAll<Element>(MATH_PART_SELECTOR))) {
+        if (isHidden(el)) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 3 || r.height < 0.2 || !inPageBand(r)) continue;
+        const cls = typeof el.className === "string"
+          ? el.className.split(/\s+/).find((c) => /frac|sqrt|overline|underline/.test(c)) ?? el.tagName.toLowerCase()
+          : el.tagName.toLowerCase();
+        const isThinRule = r.height <= 3;
+        pushClampedRegion(
+          "math-part",
+          `math-part:${cls}`,
+          r.left - pageLeft,
+          r.top - pageTop,
+          r.right - pageLeft,
+          r.bottom - pageTop,
+          isThinRule ? 1 : 2,
+          isThinRule ? 2 : 2,
+        );
+      }
+
+      // 3. Figures, overlays, tables, canvases, and non-math SVGs / images
+      const FIGURE_SELECTOR = ".overlay-shape, .page-flow img:not(.ProseMirror-separator), .page-flow svg, .page-flow canvas, .page-flow table";
+      for (const el of Array.from(canvas.querySelectorAll<Element>(FIGURE_SELECTOR))) {
+        if (isHidden(el)) continue;
+        if (el.closest(MATH_ROOT_SELECTOR)) continue;
+        if (el.parentElement?.closest(".overlay-shape")) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 4 || r.height < 4 || !inPageBand(r)) continue;
+        const id = el.getAttribute("data-overlay-shape-id")
+          ?? el.getAttribute("data-shape-type")
+          ?? el.tagName.toLowerCase();
+        pushClampedRegion("figure", `figure:${id}`, r.left - pageLeft, r.top - pageTop, r.right - pageLeft, r.bottom - pageTop, 2, 2);
+      }
+
+      // 4. Visual text lines grouped from body/running/inline-math runs in the same container/column
+      interface LineGroup {
+        left: number;
+        top: number;
+        right: number;
+        bottom: number;
+        baselineY: number;
+        containerKey: string;
+        sample: string;
+      }
+      const lineGroups: LineGroup[] = [];
+      const lineCandidates = collected
+        .filter((run) => run.source !== "overlay")
+        .sort((a, b) => Math.round(a.baselineY / 4) - Math.round(b.baselineY / 4) || a.x - b.x);
+      for (const run of lineCandidates) {
+        const cLeft = run.containerLeft !== undefined ? Math.round(run.containerLeft / 24) : -1;
+        const cRight = run.containerRight !== undefined ? Math.round(run.containerRight / 24) : -1;
+        const containerKey = `${run.source === "running" ? "running" : "flow"}:${cLeft}:${cRight}`;
+        const existing = lineGroups.find((g) => {
+          if (g.containerKey !== containerKey) return false;
+          if (Math.abs(run.baselineY - g.baselineY) <= 6) return true;
+          const overlap = Math.min(g.bottom, run.bottom) - Math.max(g.top, run.top);
+          const minH = Math.max(1, Math.min(g.bottom - g.top, run.bottom - run.top));
+          return overlap / minH >= 0.4;
+        });
+        if (existing) {
+          existing.left = Math.min(existing.left, run.x);
+          existing.top = Math.min(existing.top, run.top);
+          existing.right = Math.max(existing.right, run.x + run.width);
+          existing.bottom = Math.max(existing.bottom, run.bottom);
+          if (existing.sample.length < 24) existing.sample += run.str;
+        } else {
+          lineGroups.push({
+            left: run.x,
+            top: run.top,
+            right: run.x + run.width,
+            bottom: run.bottom,
+            baselineY: run.baselineY,
+            containerKey,
+            sample: run.str.slice(0, 24),
+          });
+        }
+      }
+      for (const g of lineGroups) {
+        pushClampedRegion("line", `line:${g.sample.slice(0, 24)}`, g.left, g.top, g.right, g.bottom, 2, 2);
+      }
+
+      return { runs: collected, regions };
     }, pageIndex);
 
-    textRuns.set(pageIndex, runs);
+    textRuns.set(pageIndex, extracted.runs);
+    const pageImg = images.get(pageIndex);
+    if (pageImg) {
+      pageImg.regions = extracted.regions;
+    }
   }
 
   return { images, textRuns };
@@ -653,12 +918,14 @@ export async function inspectPdf(
             // commonObjs may not have font loaded if page was not rendered
           }
         }
-        const trimmed = item.str.replace(/\u200b/g, "").trim();
+        const rawStr = item.str.replace(/\u200b/g, "");
+        const trimmed = rawStr.trim();
         if (!trimmed) continue;
         const [x, baselineY] = cssViewport.convertToViewportPoint(item.transform[4], item.transform[5]);
         textItems.push({
           pageIndex,
           str: trimmed,
+          rawStr,
           x,
           baselineY,
           width: item.width * PDF_TO_CSS_SCALE,
@@ -704,6 +971,10 @@ export function comparePageImages(
   const diffCanvas = createCanvas(width, height);
   const diffCtx = diffCanvas.getContext("2d");
   const diffData = diffCtx.createImageData(width, height);
+
+  const validMask = new Uint8Array(width * height);
+  const inkMask = new Uint8Array(width * height);
+  const nonAaMask = new Uint8Array(width * height);
 
   let interiorPixels = 0;
   let rawDiffPixels = 0;
@@ -752,6 +1023,12 @@ export function comparePageImages(
         continue;
       }
 
+      const pixIdx = y * width + x;
+      validMask[pixIdx] = 1;
+      const inkE = luminance(er, eg, eb) < 235;
+      const inkP = luminance(pr, pg, pb) < 235;
+      if (inkE || inkP) inkMask[pixIdx] = 1;
+
       interiorPixels += 1;
       const maxDelta = Math.max(Math.abs(er - pr), Math.abs(eg - pg), Math.abs(eb - pb));
       if (maxDelta > maxChannelDiff) maxChannelDiff = maxDelta;
@@ -772,8 +1049,6 @@ export function comparePageImages(
       // rasterize thin strokes with different gamma/darkness at identical positions.
       // Flag a pixel as a real structural/positional diff only if ink exists in one image
       // without matching ink/color presence in a 3x3 neighborhood of the other image.
-      const inkE = luminance(er, eg, eb) < 235;
-      const inkP = luminance(pr, pg, pb) < 235;
       let structuralMatch = false;
 
       if (inkE && inkP) {
@@ -824,6 +1099,7 @@ export function comparePageImages(
         diffData.data[oD + 3] = 255;
       } else {
         nonAaDiffPixels += 1;
+        nonAaMask[pixIdx] = 1;
         // Genuine structural / positional difference: crimson
         diffData.data[oD] = 225;
         diffData.data[oD + 1] = 29;
@@ -832,6 +1108,53 @@ export function comparePageImages(
       }
     }
   }
+
+  // Aggregate non-AA structural diff metrics per semantic editor DOM region.
+  const regions: RegionImageDiffMetrics[] = [];
+  const maxRegionNonAaDiffRatioByKind: Partial<Record<PageRegionKind, number>> = {};
+  const maxRegionNonAaInkDiffRatioByKind: Partial<Record<PageRegionKind, number>> = {};
+  for (const region of editor.regions ?? []) {
+    const x0 = Math.max(border, Math.min(width - border, Math.floor(region.x)));
+    const y0 = Math.max(border, Math.min(height - border, Math.floor(region.y)));
+    const x1 = Math.max(x0, Math.min(width - border, Math.ceil(region.x + region.w)));
+    const y1 = Math.max(y0, Math.min(height - border, Math.ceil(region.y + region.h)));
+    let rInterior = 0;
+    let rInk = 0;
+    let rNonAa = 0;
+    for (let y = y0; y < y1; y += 1) {
+      const rowOffset = y * width;
+      for (let x = x0; x < x1; x += 1) {
+        const idx = rowOffset + x;
+        if (!validMask[idx]) continue;
+        rInterior += 1;
+        if (inkMask[idx]) rInk += 1;
+        if (nonAaMask[idx]) rNonAa += 1;
+      }
+    }
+    if (rInterior === 0) continue;
+    const nonAaDiffRatio = rNonAa / rInterior;
+    const nonAaInkDiffRatio = rInk > 0 ? rNonAa / rInk : 0;
+    const entry: RegionImageDiffMetrics = {
+      kind: region.kind,
+      label: region.label,
+      box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 },
+      interiorPixels: rInterior,
+      inkPixels: rInk,
+      nonAaDiffPixels: rNonAa,
+      nonAaDiffRatio: Number(nonAaDiffRatio.toFixed(6)),
+      nonAaInkDiffRatio: Number(nonAaInkDiffRatio.toFixed(6)),
+    };
+    regions.push(entry);
+    const prevArea = maxRegionNonAaDiffRatioByKind[region.kind] ?? 0;
+    if (entry.nonAaDiffRatio > prevArea) maxRegionNonAaDiffRatioByKind[region.kind] = entry.nonAaDiffRatio;
+    const prevInk = maxRegionNonAaInkDiffRatioByKind[region.kind] ?? 0;
+    if (entry.nonAaInkDiffRatio > prevInk) maxRegionNonAaInkDiffRatioByKind[region.kind] = entry.nonAaInkDiffRatio;
+  }
+
+  const worstRegions = [...regions]
+    .filter((r) => r.nonAaDiffPixels > 0)
+    .sort((a, b) => b.nonAaInkDiffRatio - a.nonAaInkDiffRatio || b.nonAaDiffRatio - a.nonAaDiffRatio || b.nonAaDiffPixels - a.nonAaDiffPixels)
+    .slice(0, 10);
 
   diffCtx.putImageData(diffData, 0, 0);
   return {
@@ -845,6 +1168,11 @@ export function comparePageImages(
     nonAaDiffRatio: interiorPixels > 0 ? nonAaDiffPixels / interiorPixels : 0,
     maxChannelDiff,
     diffPng: diffCanvas.toBuffer("image/png"),
+    regionCount: regions.length,
+    regions,
+    worstRegions,
+    maxRegionNonAaDiffRatioByKind,
+    maxRegionNonAaInkDiffRatioByKind,
   };
 }
 
@@ -859,12 +1187,34 @@ function percentile(sorted: number[], p: number): number {
  * Handles PDF font-subset splitting (where one editor text node is emitted as multiple PDF
  * text items) by matching the leading characters of each editor run to the nearest PDF item.
  */
+export interface RegionDiffThreshold {
+  /** Max non-AA diff pixels / region interior pixels. */
+  maxNonAaDiffRatio?: number;
+  /** Max non-AA diff pixels / region ink pixels (editor ∪ pdf ink). */
+  maxNonAaInkDiffRatio?: number;
+  /** Minimum non-AA diff pixel count before a region is flagged (defaults to 1). */
+  minNonAaDiffPixels?: number;
+}
+
+export const DEFAULT_REGION_PARITY_THRESHOLDS: Record<PageRegionKind, RegionDiffThreshold> = {
+  line: { maxNonAaDiffRatio: 0.03, maxNonAaInkDiffRatio: 0.12, minNonAaDiffPixels: 6 },
+  math: { maxNonAaDiffRatio: 0.02, maxNonAaInkDiffRatio: 0.12, minNonAaDiffPixels: 4 },
+  "math-part": { maxNonAaDiffRatio: 0.05, maxNonAaInkDiffRatio: 0.2, minNonAaDiffPixels: 4 },
+  figure: { maxNonAaDiffRatio: 0.03, maxNonAaInkDiffRatio: 0.12, minNonAaDiffPixels: 8 },
+};
+
 export interface PageParityThresholds {
   maxNonAaDiffRatio: number;
   maxP95TextDxPx: number;
   maxP95TextDyPx: number;
+  /** Hard ceiling on per-character maximum horizontal drift in CSS px. */
+  maxTextDxPx?: number;
+  /** Hard ceiling on per-character maximum vertical baseline drift in CSS px. */
+  maxTextDyPx?: number;
   /** Defaults to 0 so any missing body, header, footer, page number, math, or overlay text fails parity. */
   maxUnmatchedRuns?: number;
+  /** Optional per-region pixel diff ceilings keyed by semantic DOM region kind. */
+  regionThresholds?: Partial<Record<PageRegionKind, RegionDiffThreshold>>;
 }
 
 export interface PageParityVerdict {
@@ -883,6 +1233,23 @@ export function evaluatePageParity(
     failures.push(
       `page ${imageDiff.pageIndex + 1} non-AA pixel diff ratio ${imageDiff.nonAaDiffRatio.toFixed(6)} > ${thresholds.maxNonAaDiffRatio}`,
     );
+  }
+  if (thresholds.regionThresholds) {
+    for (const region of imageDiff.regions) {
+      const rule = thresholds.regionThresholds[region.kind];
+      if (!rule) continue;
+      const minPx = rule.minNonAaDiffPixels ?? 1;
+      if (region.nonAaDiffPixels < minPx) continue;
+      if (rule.maxNonAaDiffRatio !== undefined && region.nonAaDiffRatio > rule.maxNonAaDiffRatio) {
+        failures.push(
+          `page ${imageDiff.pageIndex + 1} region [${region.kind}] "${region.label}" non-AA area diff ${region.nonAaDiffRatio.toFixed(4)} > ${rule.maxNonAaDiffRatio} (${region.nonAaDiffPixels}/${region.interiorPixels}px, ink=${region.nonAaInkDiffRatio.toFixed(4)})`,
+        );
+      } else if (rule.maxNonAaInkDiffRatio !== undefined && region.nonAaInkDiffRatio > rule.maxNonAaInkDiffRatio) {
+        failures.push(
+          `page ${imageDiff.pageIndex + 1} region [${region.kind}] "${region.label}" non-AA ink diff ${region.nonAaInkDiffRatio.toFixed(4)} > ${rule.maxNonAaInkDiffRatio} (${region.nonAaDiffPixels}/${region.inkPixels} ink px, area=${region.nonAaDiffRatio.toFixed(4)})`,
+        );
+      }
+    }
   }
   if (textDiff.unmatchedCount > maxUnmatched) {
     failures.push(
@@ -908,6 +1275,18 @@ export function evaluatePageParity(
       `page ${textDiff.pageIndex + 1} p95 text dy ${textDiff.p95DyPx}px > ${thresholds.maxP95TextDyPx}px`,
     );
   }
+  if (thresholds.maxTextDxPx !== undefined && textDiff.maxDxPx > thresholds.maxTextDxPx) {
+    const worst = textDiff.worstSamples.find((s) => s.dxPx >= textDiff.maxDxPx - 0.01) ?? textDiff.worstSamples[0];
+    failures.push(
+      `page ${textDiff.pageIndex + 1} max char dx ${textDiff.maxDxPx}px > ${thresholds.maxTextDxPx}px${worst ? ` (${worst.source}:${worst.str})` : ""}`,
+    );
+  }
+  if (thresholds.maxTextDyPx !== undefined && textDiff.maxDyPx > thresholds.maxTextDyPx) {
+    const worst = textDiff.worstSamples.find((s) => s.dyPx >= textDiff.maxDyPx - 0.01) ?? textDiff.worstSamples[0];
+    failures.push(
+      `page ${textDiff.pageIndex + 1} max char dy ${textDiff.maxDyPx}px > ${thresholds.maxTextDyPx}px${worst ? ` (${worst.source}:${worst.str})` : ""}`,
+    );
+  }
   return { ok: failures.length === 0, failures };
 }
 
@@ -916,21 +1295,50 @@ export function comparePageTextPositions(
   editorRuns: readonly EditorTextRun[],
   pdfItems: readonly PdfTextItem[],
 ): TextDiffMetrics {
-  const matches: TextMatchSample[] = [];
+  const charSamples: TextMatchSample[] = [];
+  const dxs: number[] = [];
+  const dys: number[] = [];
   const unmatched: string[] = [];
+  let matchedRunCount = 0;
+  let editorCharCount = 0;
+  let matchedCharCount = 0;
 
   // Normalize whitespace and minus sign variants without dropping any visible characters.
   const norm = (s: string) => s.replace(/[\s\u200b\u3000]+/g, "").replace(/\u2212/g, "-");
+
+  const getEditorChars = (run: EditorTextRun): EditorCharPosition[] => {
+    const normChars = Array.from(norm(run.str));
+    if (run.chars && run.chars.length === normChars.length) {
+      return run.chars.map((c, i) => ({
+        ch: normChars[i],
+        x: c.x,
+        width: c.width,
+        baselineY: c.baselineY,
+      }));
+    }
+    const count = normChars.length;
+    if (count === 0) return [];
+    const step = run.width / count;
+    return normChars.map((ch, i) => ({
+      ch,
+      x: run.x + i * step,
+      width: step,
+      baselineY: run.baselineY,
+    }));
+  };
 
   // 1. Page-level character multiset comparison (independent of PDF.js item coalescing/splitting).
   const editorCharCounts = new Map<string, number>();
   for (const run of editorRuns) {
     for (const ch of Array.from(norm(run.str))) {
       editorCharCounts.set(ch, (editorCharCounts.get(ch) ?? 0) + 1);
+      editorCharCount += 1;
     }
   }
   const pdfCharCounts = new Map<string, number>();
   const pdfItemChars = pdfItems.map((item) => Array.from(norm(item.str)));
+  const pdfItemHasLeadingSpace = pdfItems.map((item) => /^\s/.test(item.rawStr ?? item.str));
+  const pdfItemHasTrailingSpace = pdfItems.map((item) => /\s$/.test(item.rawStr ?? item.str));
   for (const chars of pdfItemChars) {
     for (const ch of chars) {
       pdfCharCounts.set(ch, (pdfCharCounts.get(ch) ?? 0) + 1);
@@ -949,13 +1357,10 @@ export function comparePageTextPositions(
     (a, b) => Math.abs(b.editorCount - b.pdfCount) - Math.abs(a.editorCount - a.pdfCount) || a.char.localeCompare(b.char),
   );
 
-  // 2. 1-to-1 character-slot positional matching: each PDF character occurrence can be consumed
-  // at most once so missing repeated glyphs (e.g. "x+x" -> "x+" or "ああ" -> "あ") cannot reuse
-  // an already-matched occurrence.
+  // 2. 1-to-1 per-character positional matching: every PDF character occurrence can be consumed
+  // at most once, and every matched character's position (baseline Y on every character, exact X
+  // on every PDF item start) is verified against the editor character's coordinates.
   const usedSlots: boolean[][] = pdfItemChars.map((chars) => new Array<boolean>(chars.length).fill(false));
-  const pdfIndicesInReadingOrder = pdfItems
-    .map((_, idx) => idx)
-    .sort((a, b) => Math.round(pdfItems[a].baselineY / 4) - Math.round(pdfItems[b].baselineY / 4) || pdfItems[a].x - pdfItems[b].x);
   const runsInReadingOrder = [...editorRuns].sort(
     (a, b) => Math.round(a.baselineY / 4) - Math.round(b.baselineY / 4) || a.x - b.x,
   );
@@ -963,6 +1368,9 @@ export function comparePageTextPositions(
   interface CharSlot {
     itemIndex: number;
     charOffset: number;
+    itemCharCount: number;
+    hasLeadingSpace: boolean;
+    hasTrailingSpace: boolean;
     ch: string;
     item: PdfTextItem;
   }
@@ -973,116 +1381,172 @@ export function comparePageTextPositions(
       const chars = pdfItemChars[itemIndex];
       const used = usedSlots[itemIndex];
       const item = pdfItems[itemIndex];
+      const hasLeadingSpace = pdfItemHasLeadingSpace[itemIndex];
+      const hasTrailingSpace = pdfItemHasTrailingSpace[itemIndex];
       for (let charOffset = 0; charOffset < chars.length; charOffset += 1) {
         if (!used[charOffset]) {
-          slots.push({ itemIndex, charOffset, ch: chars[charOffset], item });
+          slots.push({
+            itemIndex,
+            charOffset,
+            itemCharCount: chars.length,
+            hasLeadingSpace,
+            hasTrailingSpace,
+            ch: chars[charOffset],
+            item,
+          });
         }
       }
     }
     return slots;
   };
 
+  interface MatchCandidate {
+    startIdx: number;
+    score: number;
+    perChar: Array<{ slot: CharSlot; editorChar: EditorCharPosition; dx: number | null; dy: number }>;
+  }
+
   const findBestContiguousMatch = (
     slots: CharSlot[],
-    targetChars: string[],
-    run: EditorTextRun,
-  ): { startIdx: number; firstItem: PdfTextItem; dx: number; dy: number; dist: number } | null => {
+    targetChars: EditorCharPosition[],
+    maxDyWindow: number,
+    maxDxWindow: number,
+  ): MatchCandidate | null => {
     const len = targetChars.length;
     if (len === 0 || slots.length < len) return null;
-    let best: { startIdx: number; firstItem: PdfTextItem; dx: number; dy: number; dist: number } | null = null;
+    let best: MatchCandidate | null = null;
     for (let s = 0; s <= slots.length - len; s += 1) {
       let ok = true;
+      let score = 0;
+      const perChar: MatchCandidate["perChar"] = [];
       for (let k = 0; k < len; k += 1) {
-        if (slots[s + k].ch !== targetChars[k]) {
+        const slot = slots[s + k];
+        const ec = targetChars[k];
+        if (slot.ch !== ec.ch) {
           ok = false;
           break;
         }
+        const dy = slot.item.baselineY - ec.baselineY;
+        if (Math.abs(dy) > maxDyWindow) {
+          ok = false;
+          break;
+        }
+        let dx: number | null = null;
+        if (slot.charOffset === 0 && !slot.hasLeadingSpace) {
+          dx = slot.item.x - ec.x;
+          if (Math.abs(dx) > maxDxWindow) {
+            ok = false;
+            break;
+          }
+          score += Math.hypot(dx, dy);
+        } else {
+          // Interior character inside a coalesced PDF.js item (or after stripped leading space):
+          // verify editor X falls inside the PDF item's horizontal span, and still check exact baseline Y.
+          if (ec.x < slot.item.x - maxDxWindow || ec.x > slot.item.x + Math.max(slot.item.width, 4) + maxDxWindow) {
+            ok = false;
+            break;
+          }
+          score += Math.abs(dy) + 0.01;
+        }
+        perChar.push({ slot, editorChar: ec, dx, dy });
       }
       if (!ok) continue;
-      const first = slots[s];
-      const dy = first.item.baselineY - run.baselineY;
-      if (Math.abs(dy) > 10) continue;
-
-      let dx: number;
-      let dist: number;
-      if (first.charOffset === 0) {
-        dx = first.item.x - run.x;
-        if (Math.abs(dx) > 14) continue;
-        dist = Math.hypot(dx, dy);
-      } else {
-        // Interior substring inside a coalesced PDF.js item (e.g. "x dx", "+ 1)").
-        if (run.x < first.item.x - 6 || run.x > first.item.x + Math.max(first.item.width, 4) + 8) continue;
-        dx = 0;
-        dist = Math.abs(dy) + 0.01;
-      }
-      if (!best || dist < best.dist) {
-        best = { startIdx: s, firstItem: first.item, dx, dy, dist };
+      if (!best || score < best.score) {
+        best = { startIdx: s, score, perChar };
       }
     }
     return best;
   };
 
-  for (const run of runsInReadingOrder) {
-    const targetChars = Array.from(norm(run.str));
-    if (targetChars.length === 0) continue;
+  const searchBand = (
+    targetChars: EditorCharPosition[],
+    run: EditorTextRun,
+    maxDyWindow: number,
+    maxDxWindow: number,
+  ): { slots: CharSlot[]; found: MatchCandidate | null } => {
+    let minBase = Infinity;
+    let maxBase = -Infinity;
+    let minX = Infinity;
+    let maxRight = -Infinity;
+    for (const c of targetChars) {
+      if (c.baselineY < minBase) minBase = c.baselineY;
+      if (c.baselineY > maxBase) maxBase = c.baselineY;
+      if (c.x < minX) minX = c.x;
+      if (c.x + Math.max(c.width, 2) > maxRight) maxRight = c.x + Math.max(c.width, 2);
+    }
+    const multiBaseline = maxBase - minBase > 4;
+    const minContainerX = run.containerLeft !== undefined ? run.containerLeft - maxDxWindow : -Infinity;
+    const maxContainerX = run.containerRight !== undefined ? run.containerRight + maxDxWindow : Infinity;
 
-    const sameLineIndices = pdfItems
+    const indices = pdfItems
       .map((_, idx) => idx)
       .filter((idx) => {
         const item = pdfItems[idx];
-        return Math.abs(item.baselineY - run.baselineY) <= 10
-          && item.x + Math.max(item.width, 2) >= run.x - 14
-          && item.x <= run.x + Math.max(run.width, 8) + 24;
+        if (item.baselineY < minBase - maxDyWindow || item.baselineY > maxBase + maxDyWindow) return false;
+        if (item.x + Math.max(item.width, 2) < Math.max(minX - maxDxWindow, minContainerX)) return false;
+        if (item.x > Math.min(maxRight + maxDxWindow + 10, maxContainerX)) return false;
+        return true;
       })
-      .sort((a, b) => pdfItems[a].x - pdfItems[b].x);
+      .sort((a, b) =>
+        multiBaseline
+          ? Math.round(pdfItems[a].baselineY / 4) - Math.round(pdfItems[b].baselineY / 4) || pdfItems[a].x - pdfItems[b].x
+          : pdfItems[a].x - pdfItems[b].x || Math.abs(pdfItems[a].baselineY - minBase) - Math.abs(pdfItems[b].baselineY - minBase),
+      );
+    const slots = collectUnusedSlots(indices);
+    return { slots, found: findBestContiguousMatch(slots, targetChars, maxDyWindow, maxDxWindow) };
+  };
 
-    let matchedSlots = collectUnusedSlots(sameLineIndices);
-    let found = findBestContiguousMatch(matchedSlots, targetChars, run);
+  for (const run of runsInReadingOrder) {
+    const targetChars = getEditorChars(run);
+    if (targetChars.length === 0) continue;
 
-    if (!found && (run.source === "body" || run.source === "overlay")) {
-      // Multi-line wrapped paragraphs/labels span multiple lines below run.baselineY within their column/block.
-      const minX = run.containerLeft !== undefined ? run.containerLeft - 10 : -Infinity;
-      const maxX = run.containerRight !== undefined ? run.containerRight + 10 : Infinity;
-      const blockIndices = pdfIndicesInReadingOrder.filter((idx) => {
-        const item = pdfItems[idx];
-        return item.baselineY >= run.baselineY - 12 && item.x >= minX && item.x <= maxX;
-      });
-      matchedSlots = collectUnusedSlots(blockIndices);
-      found = findBestContiguousMatch(matchedSlots, targetChars, run);
+    // Pass 1: tight baseline window (3.5px) avoids interleaving adjacent superscripts/subscripts/lines.
+    let result = searchBand(targetChars, run, 3.5, 14);
+    // Pass 2: wider diagnostic window (12px) catches shifted segments (e.g. a word dropped 8px)
+    // so their exact per-character dy/dx is measured and rejected by maxTextDyPx/maxTextDxPx.
+    if (!result.found) {
+      result = searchBand(targetChars, run, 12, 20);
     }
 
-    if (found) {
-      for (let k = 0; k < targetChars.length; k += 1) {
-        const slot = matchedSlots[found.startIdx + k];
-        usedSlots[slot.itemIndex][slot.charOffset] = true;
+    if (result.found) {
+      matchedRunCount += 1;
+      for (const entry of result.found.perChar) {
+        usedSlots[entry.slot.itemIndex][entry.slot.charOffset] = true;
+        matchedCharCount += 1;
+        const absDy = Math.abs(entry.dy);
+        dys.push(absDy);
+        const absDx = entry.dx !== null ? Math.abs(entry.dx) : 0;
+        if (entry.dx !== null) dxs.push(absDx);
+        charSamples.push({
+          str: targetChars.length === 1 ? run.str : `${entry.editorChar.ch} (${run.str.slice(0, 18)})`,
+          source: run.source,
+          editorX: Number(entry.editorChar.x.toFixed(2)),
+          editorBaselineY: Number(entry.editorChar.baselineY.toFixed(2)),
+          pdfX: Number((entry.dx !== null ? entry.slot.item.x : entry.editorChar.x).toFixed(2)),
+          pdfBaselineY: Number(entry.slot.item.baselineY.toFixed(2)),
+          dxPx: Number(absDx.toFixed(2)),
+          dyPx: Number(absDy.toFixed(2)),
+        });
       }
-      matches.push({
-        str: run.str.slice(0, 24),
-        source: run.source,
-        editorX: Number(run.x.toFixed(2)),
-        editorBaselineY: Number(run.baselineY.toFixed(2)),
-        pdfX: Number(found.firstItem.x.toFixed(2)),
-        pdfBaselineY: Number(found.firstItem.baselineY.toFixed(2)),
-        dxPx: Number(Math.abs(found.dx).toFixed(2)),
-        dyPx: Number(Math.abs(found.dy).toFixed(2)),
-      });
     } else {
       unmatched.push(`${run.source}:${run.str.slice(0, 20)}`);
     }
   }
 
-  const dxs = matches.map((m) => m.dxPx).sort((a, b) => a - b);
-  const dys = matches.map((m) => m.dyPx).sort((a, b) => a - b);
+  dxs.sort((a, b) => a - b);
+  dys.sort((a, b) => a - b);
   const mean = (arr: number[]) => arr.length === 0 ? 0 : arr.reduce((a, b) => a + b, 0) / arr.length;
-  const worstSamples = [...matches]
+  const worstSamples = [...charSamples]
     .sort((a, b) => Math.hypot(b.dxPx, b.dyPx) - Math.hypot(a.dxPx, a.dyPx))
-    .slice(0, 5);
+    .slice(0, 8);
 
   return {
     pageIndex,
-    editorRunCount: matches.length + unmatched.length,
-    matchedCount: matches.length,
+    editorRunCount: matchedRunCount + unmatched.length,
+    matchedCount: matchedRunCount,
     unmatchedCount: unmatched.length,
+    editorCharCount,
+    matchedCharCount,
     unmatchedSamples: unmatched.slice(0, 10),
     charCountMismatches,
     maxDxPx: Number((dxs[dxs.length - 1] ?? 0).toFixed(2)),
