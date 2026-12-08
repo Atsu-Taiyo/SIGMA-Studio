@@ -615,8 +615,10 @@ describe("lists whose container two replicas created at once", () => {
     addShape(doc, "only", 10);
     history.undo();
     expect(doc.project()).toEqual(before);
-    // An ordinary undo marks nothing deleted: the same shape can come back as it was.
+    // An ordinary undo marks nothing deleted: the same shape can come back as it was. The record
+    // that this client repairs (MISS.md R34) is not part of the undone step.
     expect(doc.doc.getMap("deleted").toJSON()).toEqual({});
+    expect(doc.doc.getMap("repairingClients").toJSON()).toEqual({ [String(doc.doc.clientID)]: 1 });
     history.redo();
     expect(shapeIds(doc)).toEqual(["only"]);
   });

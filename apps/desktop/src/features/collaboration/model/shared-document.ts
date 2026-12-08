@@ -47,6 +47,14 @@ export class SharedDocument {
   private readonly deleted: Y.Map<boolean>;
   private readonly header: Y.Map<Value>;
   private readonly commentPositions: Y.Map<{ start: string; end: string }>;
+  /**
+   * The Yjs clients of versions that repair lost entries, whose undo also takes out a repaired
+   * entry (MISS.md R34). Only an entity whose item one of them wrote is listed again: an older
+   * version's undo deletes an entity it inserted wherever it is listed, and a repaired entry would
+   * be left naming nothing, a document neither device nor the server can read. One key per client
+   * that wrote, not per entity; outside the undo scope, and older versions do not read it.
+   */
+  private readonly repairingClients: Y.Map<number>;
   private projectingPlacements?: Map<string, Placement>;
   /** Only merging others' updates can lose a list entry; check again after one arrives. */
   private repairPending = true;
@@ -59,6 +67,7 @@ export class SharedDocument {
     this.deleted = this.doc.getMap("deleted");
     this.header = this.doc.getMap("header");
     this.commentPositions = this.doc.getMap("commentPositions");
+    this.repairingClients = this.doc.getMap("repairingClients");
     this.doc.on("update", (_update: Uint8Array, origin: unknown) => {
       if (origin !== LOCAL_ORIGIN && origin !== REPAIR_ORIGIN) this.repairPending = true;
     });
@@ -146,6 +155,7 @@ export class SharedDocument {
       throw new Error("DOCUMENT_IDENTITY_CHANGED");
     const nextIds = collectIds(after);
     this.doc.transact(() => {
+      this.registerRepairing();
       for (const id of oldIds.keys())
         if (!nextIds.has(id)) this.deleted.set(id, true);
       this.patchObject(this.root, before, after, "document");
@@ -153,6 +163,12 @@ export class SharedDocument {
         this.getRichFragment(id, "children"),
       );
     }, origin);
+  }
+
+  /** Records this client in `repairingClients` before it writes an entity (its id can change). */
+  private registerRepairing(): void {
+    const key = String(this.doc.clientID);
+    if (!this.repairingClients.has(key)) this.repairingClients.set(key, 1);
   }
 
   /** Repairs lost entries once after another writer's update, the only kind that can lose them. */
@@ -171,7 +187,9 @@ export class SharedDocument {
    * list its placement names, and its placement moves to that entry. A placement whose entry is in
    * its list is left alone, so a loss is repaired once. Replicas that repair the same loss at once
    * each add an entry; the placement they converge on shows exactly one of them, as for concurrent
-   * moves, so no entity is shown twice (also by a server that does not repair).
+   * moves, so no entity is shown twice (also by a server that does not repair). Only entities a
+   * repairing client wrote are listed again (`repairingClients`); an older version's stay lost, as
+   * they did before.
    *
    * Runs in its own transaction: it is sent like a local write, and undoing the write that came
    * with it does not lose the entities again.
@@ -180,7 +198,12 @@ export class SharedDocument {
     const tokens = new Map<Y.Array<Stored>, Set<string>>();
     const lost: { id: string; list: string; target: Y.Array<Stored> }[] = [];
     for (const [id, placement] of [...this.effectivePlacements()].sort(([a], [b]) => a.localeCompare(b))) {
-      if (this.deleted.get(id) || !this.entities.has(id) || skip?.has(id)) continue;
+      const entity = this.entities._map.get(id);
+      if (
+        this.deleted.get(id) || !entity || entity.deleted || skip?.has(id) ||
+        !this.repairingClients.has(String(entity.id.client))
+      )
+        continue;
       const target = this.listAt(placement.list);
       if (!target) continue;
       let listed = tokens.get(target);
@@ -272,6 +295,10 @@ export class SharedDocument {
       const run = manager[direction].bind(manager);
       manager[direction] = () => {
         const stack = direction === "undo" ? manager.undoStack : manager.redoStack;
+        // Taking a step back can write entities again, under this client's id (which Yjs may have
+        // changed since its last write).
+        if (stack.length > 0 && !this.repairingClients.has(String(this.doc.clientID)))
+          this.doc.transact(() => this.registerRepairing(), REPAIR_ORIGIN);
         // Another writer's entity that lost its place is listed again first, so a list this step
         // created is seen holding it. The step's own entities are left out: it takes them away
         // (MISS.md R34).
