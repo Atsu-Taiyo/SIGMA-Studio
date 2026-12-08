@@ -1299,7 +1299,7 @@ function draftReplaceInlineText(session: SigmaDocAgentSession, rawArgs: Record<s
     : normalizeAiInlineNodes(args.replacement);
   const replacementBlock = normalizeRichBlockMath({
     ...current,
-    children: rewriteInlineRange(createIdAssignment(session), current.children, args.from, args.to, replacementChildren),
+    children: rewriteInlineRange(createIdAssignment(session, args), current.children, args.from, args.to, replacementChildren),
   });
   assertTypedMathRunsPreserved(
     typeof args.replacement === "string" ? undefined : args.replacement,
@@ -1569,7 +1569,7 @@ function draftUpdateRichContent(session: SigmaDocAgentSession, rawArgs: Record<s
   const replacementBlockInput = {
     ...current,
     children: patch
-      ? rewriteInlineRange(createIdAssignment(session), current.children, patch.from, patch.to, patch.replacement)
+      ? rewriteInlineRange(createIdAssignment(session, args), current.children, patch.from, patch.to, patch.replacement)
       : current.children,
   };
   if (args.pagination !== undefined) {
@@ -1655,7 +1655,7 @@ function draftUpdateBlock(session: SigmaDocAgentSession, rawArgs: Record<string,
     summary: tv("tools.draftUpdateBlock2"),
     targetId,
     // The whole block is written in place of the whole block.
-    replacementBlock: createIdAssignment(session).rewrite(args.block, current),
+    replacementBlock: createIdAssignment(session, args).rewrite(args.block, current),
   }, [targetId]);
 }
 
@@ -1686,7 +1686,7 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
 
   const answerWasSpecified = args.answer !== undefined || args.answerText !== undefined || args.answerTex !== undefined;
   const answer = normalizeAnswerDefinition(args.answer, args.answerText, args.answerTex);
-  const replacementSource = rewriteProblemAreas(createIdAssignment(session), problem, {
+  const replacementSource = rewriteProblemAreas(createIdAssignment(session, args), problem, {
     ...(args.lead === undefined ? {} : { lead: normalizeAiRichBlockList(args.lead, "ai_lead").slice(0, 1) }),
     ...(args.prompt === undefined ? {} : { prompt: normalizeAiRichBlockList(args.prompt, "ai_prompt") }),
     ...(args.solution === undefined ? {} : { solution: normalizeAiRichBlockList(args.solution, "ai_solution") }),
@@ -2496,7 +2496,7 @@ function draftUpdateProblemAnswer(session: SigmaDocAgentSession, rawArgs: Record
   }
 
   const replacementBlock: ProblemNode = normalizeProblemMath({
-    ...rewriteProblemAreas(createIdAssignment(session), problem, {
+    ...rewriteProblemAreas(createIdAssignment(session, args), problem, {
       ...(args.solution === undefined ? {} : { solution: args.solution }),
       ...(args.hints === undefined ? {} : { hints: args.hints }),
     }),
@@ -3587,16 +3587,16 @@ function assertNewBlockIds(session: SigmaDocAgentSession, ids: string[], targetI
  *    is named. That includes what the call leaves as it was in the block it changes: the text around
  *    a replaced range and the problem areas the call does not name.
  * 2. In a rewrite, the ids of `replaced` (only what the write takes out) go back to items of the
- *    written value, one item for one id. The candidates for an original's id, in any area or container
- *    of the value, are the items of its type that name it, and the ones with the same content
- *    (`contentOf`: the whole value, marks and attributes included, without ids) that name no original's
- *    id, so a paragraph moved from a hint to the solution keeps its id, and a formula given as text,
- *    which has no id, can take one back. An item that names another original's id is a candidate only
- *    once it did not keep that id. An id and an item that are each other's only candidate go together;
- *    otherwise one comparison (`compareIdPairs`) decides which pair goes first, each step yes or no:
+ *    written value, one item for one id. An item the AI wrote with an id, whatever id, is a candidate of
+ *    that id only: a new id says the item is new. An item it wrote without one (a formula given as
+ *    text, a block of a tool that takes none) is a candidate of each original of its type with the same
+ *    content (`contentOf`: the whole value, marks and attributes included, without ids). Candidates may
+ *    be in any area or container of the value, so a paragraph moved from a hint to the solution keeps
+ *    its id. An id and an item that are each other's only candidate go together; otherwise one
+ *    comparison (`compareIdPairs`) decides which pair goes first, each step yes or no:
  *    a. in the same container (the one that took the original container's id) and the same area of it
  *       (a problem's prompt, a box's blocks, …);
- *    b. there, with the same content: the original left where it was;
+ *    b. with the same content;
  *    c. naming the original's id;
  *    d. with the text on both sides as it stood around the original (`sidesStand`; a side with no text
  *       tells nothing, the other items that could take the id are left out of the written text, and the
@@ -3633,12 +3633,19 @@ interface IdAssignment {
   keepUnlessTaken: (id: string, prefix: string) => string;
 }
 
-function createIdAssignment(session: SigmaDocAgentSession): IdAssignment {
+/**
+ * `input` is what the AI gave the call: an item of a rewrite whose id it does not hold was written
+ * without one (the tool filled it in). Without `input`, every item counts as written with its id.
+ */
+function createIdAssignment(session: SigmaDocAgentSession, input?: unknown): IdAssignment {
   const reserved = collectDocumentOwnedIds(session.draftDocument);
   const mint = (prefix: string) => allocateUniqueId(reserved, undefined, prefix);
+  const writtenIds = new Set<string>();
+  visitIdentifiedValues(input, ({ id }) => { writtenIds.add(id); });
+  const wroteId = (id: string) => input === undefined || writtenIds.has(id);
   return {
-    insert: (written) => nameWrittenItems(written, undefined, mint),
-    rewrite: (written, replaced) => nameWrittenItems(written, replaced, mint),
+    insert: (written) => nameWrittenItems(written, undefined, mint, wroteId),
+    rewrite: (written, replaced) => nameWrittenItems(written, replaced, mint, wroteId),
     mint,
     keepUnlessTaken: (id, prefix) => allocateUniqueId(reserved, id, prefix),
   };
@@ -3801,7 +3808,7 @@ interface IdPair {
 /** The one comparison that decides which pair takes an id first (`IdAssignment` step 2, a–e). */
 function compareIdPairs(a: IdPair, b: IdPair): number {
   return Number(b.sameParent) - Number(a.sameParent)
-    || Number(b.sameParent && b.sameContent) - Number(a.sameParent && a.sameContent)
+    || Number(b.sameContent) - Number(a.sameContent)
     || Number(b.names) - Number(a.names)
     || Number(b.sidesStand) - Number(a.sidesStand)
     || a.order - b.order
@@ -3809,7 +3816,7 @@ function compareIdPairs(a: IdPair, b: IdPair): number {
 }
 
 /** Steps 2 and 3 of `IdAssignment` for one written value, and the ids it points at. */
-function nameWrittenItems<T>(written: T, replaced: unknown, mint: (prefix: string) => string): T {
+function nameWrittenItems<T>(written: T, replaced: unknown, mint: (prefix: string) => string, wroteId: (id: string) => boolean): T {
   const before = placeIdentifiedItems(replaced);
   const after = placeIdentifiedItems(written);
   const originals = new Map<string, PlacedItem>();
@@ -3838,32 +3845,28 @@ function nameWrittenItems<T>(written: T, replaced: unknown, mint: (prefix: strin
     ),
     order: order.get(placed)!,
   });
-  // Step 2, once for each kind of candidate: the originals outer ones first, since whether an item is in
-  // its original's container is known only once the containers have their ids.
-  const decide = (isCandidate: (original: PlacedItem, placed: PlacedItem) => boolean) => {
-    const candidates = new Map<PlacedItem, PlacedItem[]>();
-    for (const original of originals.values()) {
-      for (const placed of after.items) {
-        if (kept.has(original.item.id) || names.has(placed.item)) continue;
-        if (placed.item.type !== original.item.type || !isCandidate(original, placed)) continue;
-        candidates.set(original, [...(candidates.get(original) ?? []), placed]);
-      }
+  // Step 2. The candidates: an item written with an id is one of that id only; an item written without
+  // one, of each original with the same content.
+  const candidates = new Map<PlacedItem, PlacedItem[]>();
+  for (const original of originals.values()) {
+    for (const placed of after.items) {
+      if (placed.item.type !== original.item.type) continue;
+      if (wroteId(placed.item.id) ? placed.item.id !== original.item.id : placed.content !== original.content) continue;
+      candidates.set(original, [...(candidates.get(original) ?? []), placed]);
     }
-    for (let depth = 0; depth <= deepest; depth += 1) {
-      const pairs = [...candidates].filter(([original]) => depthOf(original) === depth).flatMap(([original, items]) => items.map((placed) => (
-        pairOf(original, placed, items.filter((other) => other !== placed))
-      )));
-      for (const { original, placed } of pairs.sort(compareIdPairs)) {
-        if (kept.has(original.item.id) || names.has(placed.item)) continue;
-        kept.add(original.item.id);
-        names.set(placed.item, original.item.id);
-      }
+  }
+  // The originals outer ones first, since whether an item is in its original's container is known only
+  // once the containers have their ids.
+  for (let depth = 0; depth <= deepest; depth += 1) {
+    const pairs = [...candidates].filter(([original]) => depthOf(original) === depth).flatMap(([original, items]) => items.map((placed) => (
+      pairOf(original, placed, items.filter((other) => other !== placed))
+    )));
+    for (const { original, placed } of pairs.sort(compareIdPairs)) {
+      if (kept.has(original.item.id) || names.has(placed.item)) continue;
+      kept.add(original.item.id);
+      names.set(placed.item, original.item.id);
     }
-  };
-  // The items that name the original's id, and the ones with its content that name no original's id.
-  decide((original, placed) => placed.item.id === original.item.id || (placed.content === original.content && !originals.has(placed.item.id)));
-  // Then the ones with its content that named another original's id and did not keep it.
-  decide((original, placed) => placed.content === original.content);
+  }
   // Step 3.
   for (const { item } of after.items) {
     if (!names.has(item)) names.set(item, mint(NEW_ID_PREFIXES[String(item.type)] ?? "ai_node"));

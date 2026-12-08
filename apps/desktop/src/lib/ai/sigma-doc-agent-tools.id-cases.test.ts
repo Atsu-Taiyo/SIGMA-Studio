@@ -24,7 +24,7 @@ const NEW = "(new)";
 const GONE = "(gone)";
 
 interface IdCase {
-  /** `R1`–`R6`: the review of #591 that found it; `T52`, `T20`, `T24`, `T14`: the table it came from. */
+  /** `R1`–`R7`: the review of #591 that found it; `T52`, `T20`, `T24`, `T14`: the table it came from. */
   key: string;
   name: string;
   document: SigmaDocument;
@@ -387,7 +387,7 @@ const lastReviewRows: IdCase[] = [
   },
   {
     key: "R5-4",
-    name: "replace_block: the hint left where it was under another id, and a copy written with its id in the solution — the hint keeps its id, comment and figure, the copy takes a new one",
+    name: "replace_block: the hint left where it was under a new id, and a copy written with its id in the solution — the copy, the only item written with the id, keeps it with the comment and figure, and the hint takes a new one",
     document: moveDocument(),
     selectedId: "q_move",
     calls: [replaceBlock(problem("q_move", {
@@ -395,8 +395,9 @@ const lastReviewRows: IdCase[] = [
       hints: [line("q_move_h_left", "ヒントの文")],
       solution: [line("q_move_s", "答えの文"), line("q_move_h", "ヒントの文")],
     }))],
-    ids: [["q_move/hints/0", "q_move_h"], ["q_move/solution/1", NEW]],
-    anchors: [["on_q_move_h", "q_move/hints/0"], ["fig_h", "q_move/hints/0"]],
+    ids: [["q_move/hints/0", NEW], ["q_move/solution/1", "q_move_h"]],
+    anchors: [["on_q_move_h", "q_move/solution/1"], ["fig_h", "q_move/solution/1"]],
+    why: "Review 7: an item written with a new id says it is a new item and is no candidate of an original's id, so the one written with the id is its only candidate (as in R7-1). R7-2 is this form with the hint written without an id.",
   },
   {
     key: "R5-13",
@@ -415,15 +416,23 @@ const lastReviewRows: IdCase[] = [
     { key: "R5-6", where: "right after it", blocks: [line("ex_intro", "次の例を見よ。"), radius3("ex_r3_left"), radius4, line("ex_outro", "以上が例である。")], r3: 1, r4: 2 },
     { key: "R5-7", where: "at the start of the box", blocks: [radius4, line("ex_intro", "次の例を見よ。"), radius3("ex_r3_left"), line("ex_outro", "以上が例である。")], r3: 2, r4: 0 },
     { key: "R5-8", where: "at the end, the example written with its own id too", blocks: [line("ex_intro", "次の例を見よ。"), radius3("ex_r3"), line("ex_outro", "以上が例である。"), radius4], r3: 1, r4: 3 },
-  ].map(({ key, where, blocks, r3, r4 }): IdCase => ({
-    key,
-    name: `replace_block: the radius-3 example left where it was, a radius-4 example written with its id ${where} — the radius-3 example keeps its id, comment and figure`,
-    document: radiusDocument(),
-    selectedId: "ex",
-    calls: [replaceBlock(box("ex", "例", blocks))],
-    ids: [[`ex/blocks/${r3}`, "ex_r3"], [`ex/blocks/${r4}`, NEW]],
-    anchors: [["on_ex_r3", `ex/blocks/${r3}`], ["fig_r3", `ex/blocks/${r3}`]],
-  })),
+  ].map(({ key, where, blocks, r3, r4 }): IdCase => {
+    // The radius-3 example written under a new id (R5-5 to R5-7) is a new item; written with its own id
+    // too (R5-8), it is the one at its place with the same content.
+    const kept = key === "R5-8" ? r3 : r4;
+    return {
+      key,
+      name: key === "R5-8"
+        ? `replace_block: the radius-3 example left where it was, a radius-4 example written with its id ${where} — the radius-3 example keeps its id, comment and figure`
+        : `replace_block: the radius-3 example left where it was under a new id, a radius-4 example written with its id ${where} — the radius-4 example, the only one written with the id, keeps it with the comment and figure`,
+      document: radiusDocument(),
+      selectedId: "ex",
+      calls: [replaceBlock(box("ex", "例", blocks))],
+      ids: [[`ex/blocks/${kept}`, "ex_r3"], [`ex/blocks/${kept === r3 ? r4 : r3}`, NEW]],
+      anchors: [["on_ex_r3", `ex/blocks/${kept}`], ["fig_r3", `ex/blocks/${kept}`]],
+      why: key === "R5-8" ? undefined : "Review 7: an item written with a new id says it is a new item and is no candidate of an original's id, so the one written with the id is its only candidate (as in R7-1). R7-3 is this form with the example written without an id.",
+    };
+  }),
   ...[
     { key: "R5-9", what: "copied with the section's id, its right start rewritten", copy: wrappedColumns("wcols", line("wr", "右の文を直した")) },
     { key: "R5-10", what: "copied under a new id, its right start rewritten", copy: wrappedColumns("wcols_copy", line("wr", "右の文を直した")) },
@@ -490,13 +499,81 @@ const reviewSixRows: IdCase[] = [
   },
   {
     key: "R6-4",
-    name: "replace_block: two paragraphs with the same text, both written with the second's id — the second keeps it at its place, and the first, which named an id it did not keep, keeps its own and its comment",
+    name: "replace_block: two paragraphs with the same text, both written with the second's id — the second keeps it at its place, and the first, written with an id it did not keep, takes a new one",
     document: documentOf([notes([line("twin_first", "定義を確認する。"), line("twin_second", "定義を確認する。")])], [onBlock("twin_first"), onBlock("twin_second")]),
     selectedId: "notes",
     calls: [replaceBlock(notes([line("twin_second", "定義を確認する。"), line("twin_second", "定義を確認する。")]))],
-    ids: [["notes/blocks/1", "twin_first"], ["notes/blocks/3", "twin_second"]],
-    anchors: [["on_twin_first", "notes/blocks/1"], ["on_twin_second", "notes/blocks/3"]],
-    why: "Added with review 6's rule: an item that names another original's id is a candidate once it does not keep that id.",
+    ids: [["notes/blocks/1", NEW], ["notes/blocks/3", "twin_second"]],
+    gone: ["twin_first"],
+    anchors: [["on_twin_first", GONE], ["on_twin_second", "notes/blocks/3"]],
+    why: "Review 7: an item written with an id is a candidate of that id only, so the first, written with the second's id, is no candidate of its own (review 6 had made it one once it lost the second's).",
+  },
+];
+
+// The review of head e3f7322e: a quote left at the original's place under a new id, while the original
+// moves to the solution with its id.
+
+const hintBox = (middle: unknown) => box("b_hint", "ヒント", [line("b_hint_lead", "次を使う。"), middle, line("b_hint_tail", "以上を使う。")]);
+
+const reviewSevenRows: IdCase[] = [
+  {
+    key: "R7-1",
+    name: "replace_block: a quote of the hint's paragraph left at its place under a new id, the paragraph written with its id at the end of the solution — the solution's paragraph keeps the id, comment and figure, the quote takes a new one",
+    document: documentOf(
+      [problem("q_r7", { prompt: [line("q_r7_p", "円の面積を求めよ。")], hints: [hintBox(line("p_move", "半径は3である。"))], solution: [line("q_r7_s", "面積を求める。")] })],
+      [onBlock("p_move")],
+      [figureOn("fig_move", "p_move")],
+    ),
+    selectedId: "q_r7",
+    calls: [replaceBlock(problem("q_r7", {
+      prompt: [line("q_r7_p", "円の面積を求めよ。")],
+      hints: [hintBox(line("p_quote", "半径は3である。"))],
+      solution: [line("q_r7_s", "面積を求める。"), line("p_move", "半径は3である。したがって面積は9πである。")],
+    }))],
+    ids: [["q_r7/hints/0", "b_hint"], ["q_r7/hints/0/blocks/1", NEW], ["q_r7/solution/1", "p_move"]],
+    anchors: [["on_p_move", "q_r7/solution/1"], ["fig_move", "q_r7/solution/1"]],
+  },
+  {
+    key: "R7-2",
+    name: "update_problem_content: the hint left where it was without an id, and a copy written with its id in the solution — the hint keeps its id, comment and figure, the copy takes a new one",
+    document: moveDocument(),
+    selectedId: "q_move",
+    calls: [{
+      tool: "draft_update_problem_content",
+      args: {
+        targetId: "q_move",
+        hints: [{ type: "paragraph", text: "ヒントの文" }],
+        solution: [{ type: "paragraph", id: "q_move_s", text: "答えの文" }, { type: "paragraph", id: "q_move_h", text: "ヒントの文" }],
+      },
+    }],
+    ids: [["q_move/hints/0", "q_move_h"], ["q_move/solution/0", "q_move_s"], ["q_move/solution/1", NEW]],
+    anchors: [["on_q_move_h", "q_move/hints/0"], ["fig_h", "q_move/hints/0"]],
+    why: "R5-4 written as review 5 put it, without an id: an item written without one is a candidate of each original with the same content.",
+  },
+  {
+    key: "R7-3",
+    name: "update_problem_content: the radius-3 example left where it was without an id, a radius-4 example written with its id at the end — the radius-3 example keeps its id, comment and figure",
+    document: documentOf(
+      [problem("q_ex", { solution: [line("ex_intro", "次の例を見よ。"), radius3("ex_r3"), line("ex_outro", "以上が例である。")] })],
+      [onBlock("ex_r3")],
+      [figureOn("fig_r3", "ex_r3")],
+    ),
+    selectedId: "q_ex",
+    calls: [{
+      tool: "draft_update_problem_content",
+      args: {
+        targetId: "q_ex",
+        solution: [
+          { type: "paragraph", id: "ex_intro", text: "次の例を見よ。" },
+          { type: "paragraph", text: "半径3の円の面積は9πである。" },
+          { type: "paragraph", id: "ex_outro", text: "以上が例である。" },
+          { type: "paragraph", id: "ex_r3", text: "半径4の円の面積は16πである。" },
+        ],
+      },
+    }],
+    ids: [["q_ex/solution/1", "ex_r3"], ["q_ex/solution/3", NEW]],
+    anchors: [["on_ex_r3", "q_ex/solution/1"], ["fig_r3", "q_ex/solution/1"]],
+    why: "R5-5 written as review 5 put it, without an id (a problem's area, since no rewrite of a box takes a block without one).",
   },
 ];
 
@@ -706,21 +783,24 @@ const table24Rows: IdCase[] = Object.entries(pairs).flatMap(([kindName, pair]) =
   const writtenAt = keep === "first" ? 1 : 2;
   const placeOf = (index: number) => `${pair.root}/${pair.area}/${index}`;
   const other = name !== "new" && name !== keep;
-  // The written item keeps the ids of the one whose id it names, else of the one at its place.
-  const holder = (other ? name : keep) === "first" ? "first" : "second";
-  const [held, lost] = holder === "first" ? [first, second] : [second, first];
+  // The written item keeps the ids of the one whose id it names; written with a new id, it is a new item.
+  const holder = name === "new" ? undefined : name;
+  const held = holder === "first" ? first : holder === "second" ? second : undefined;
+  const written = pair.named(name);
   return {
     key: `T24-${String((pairIndex += 1)).padStart(2, "0")}`,
-    name: `${kindName}: two with the same content, the write keeps the ${keep}, written with the id of ${name} — the ${holder} keeps its ids and comment`,
+    name: `${kindName}: two with the same content, the write keeps the ${keep}, written with the id of ${name} — ${holder ? `the ${holder} keeps its ids and comment` : "it takes new ids, and neither keeps its own"}`,
     document: documentOf([pair.container([lead, first, mid, second, tail])], [thread("on_first", pair.anchor(String(first.id))), thread("on_second", pair.anchor(String(second.id)))]),
     selectedId: pair.root,
-    calls: [replaceBlock(pair.container(keep === "first" ? [lead, pair.named(name), mid, tail] : [lead, mid, pair.named(name), tail]))],
-    ids: placesIn(held, placeOf(writtenAt)),
-    gone: idsIn(lost),
-    anchors: [[`on_${holder}`, placeOf(writtenAt)], [holder === "first" ? "on_second" : "on_first", GONE]],
+    calls: [replaceBlock(pair.container(keep === "first" ? [lead, written, mid, tail] : [lead, mid, written, tail]))],
+    ids: held ? placesIn(held, placeOf(writtenAt)) : fresh(placesIn(written, placeOf(writtenAt))),
+    gone: [first, second].filter((item) => item !== held).flatMap(idsIn),
+    anchors: [["on_first", holder === "first" ? placeOf(writtenAt) : GONE], ["on_second", holder === "second" ? placeOf(writtenAt) : GONE]],
     why: other
       ? "The item is the only candidate of the one whose id it names, and no candidate of the one at its place, since it keeps another original's id; with the same content in the same container, the id the AI wrote is the one thing that tells them apart (review 6, as before round 6; round 6 had put the place first)."
-      : undefined,
+      : name === "new"
+        ? "Review 7: written with a new id, the item is a new one and a candidate of neither original, so neither keeps its id or comment (review 3 had let it take the one at its place by content). The form written without an id is R3-1 and R3-2 (formulas) and R7-3 (paragraphs)."
+        : undefined,
   };
 })));
 
@@ -736,9 +816,10 @@ let areaIndex = 0;
 const table14Rows: IdCase[] = [
   ...(["prompt", "solution", "hints"] as const).flatMap((edited) => [true, false].map((named): IdCase => {
     const areas = ["prompt", "solution", "hints"] as const;
+    // Not written: the paragraphs carry no id (review 7 tells a new id, which says the item is new, apart).
     const args = (area: (typeof areas)[number]) => sameStartAreas[area].map(([id, value], index) => ({
       type: "paragraph",
-      id: named ? id : `new_${area}_${index}`,
+      ...(named ? { id } : {}),
       text: area === edited && index === 0 ? `${value}そして直した。` : value,
     }));
     const lost = !named ? sameStartAreas[edited][0]![0] : undefined;
@@ -759,7 +840,7 @@ const table14Rows: IdCase[] = [
   ...(["kept", "edited", "turned into a heading"] as const).flatMap((change) => [true, false].map((named): IdCase => {
     const id = named ? "cols_right" : "cols_new_start";
     const start = change === "turned into a heading" ? heading(id, "右の文") : line(id, change === "edited" ? "右の文を直した" : "右の文");
-    const keeps = change !== "turned into a heading" && (named || change === "kept");
+    const keeps = change !== "turned into a heading" && named;
     return {
       key: `T14-${String((areaIndex += 1)).padStart(2, "0")}`,
       name: `replace_block: the column start ${change}, written with ${named ? "its own id" : "a new id"} and named so in the column starts — the start follows what was written`,
@@ -770,11 +851,14 @@ const table14Rows: IdCase[] = [
       gone: keeps ? undefined : ["cols_right"],
       refs: [["cols/layout/columnStartIds/0", "cols/children/0"], ["cols/layout/columnStartIds/1", "cols/children/1"]],
       anchors: [["on_cols_right", keeps ? "cols/children/1" : GONE]],
+      why: change === "kept" && !named
+        ? "Review 7: the start written with a new id is a new item, so the original start's id and comment are gone, and the column starts name the new id (review 4 had let it take the original's id by content)."
+        : undefined,
     };
   })),
 ];
 
-const ID_CASES: IdCase[] = [...reviewRows, ...lastReviewRows, ...reviewSixRows, ...table52Rows, ...table20Rows, ...table24Rows, ...table14Rows];
+const ID_CASES: IdCase[] = [...reviewRows, ...lastReviewRows, ...reviewSixRows, ...reviewSevenRows, ...table52Rows, ...table20Rows, ...table24Rows, ...table14Rows];
 
 describe("where the ids of what the AI writes go", () => {
   it("lists each row once", () => {
