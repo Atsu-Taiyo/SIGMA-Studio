@@ -751,13 +751,14 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | `use-search-field` | `<input type="search">` | `SearchField` |
 | `explained-exception` | 理由のない例外、仮の言葉 (`TODO` など) だけの理由、ファイルや範囲ごとの例外、規則名の無い `eslint-disable`、規則の設定を書き換えるコメント | 下の「例外」。理由の中身は PR のレビューで見る |
 
-- 値の規則は CSS (`src/**/*.css`) と JSX の `style={{…}}` の両方に掛かる。教材の紙面のスタイル (`document-surface.css`) と、教材を紙面に描くコード (`features/rendering/`・`components/print/paged-render/`) は教材の中身なので掛けない
+- 値の規則は CSS (`src/**/*.css`) と、`src` 以下の JS・TS のすべて (`.ts`・`.tsx`・`.js`・`.jsx`・`.mjs`・`.cjs`・`.mts`・`.cts`) に掛かる。JS・TS では JSX の `style={{…}}` と `CSS.registerProperty` の初期値を見る。教材の紙面のスタイル (`document-surface.css`) と、教材を紙面に描くコード (`features/rendering/`・`components/print/paged-render/`) は教材の中身なので掛けない
+- テスト (`*.test.*`・`*.spec.*`) には値の規則も部品の規則も掛けない。期待値や入力として、直書きの値や素の要素を書くため。`no-os-picker` と `explained-exception` だけは、テストを含むすべての JS・TS に掛ける
 - 値は CSS の構文として読み (css-tree の木)、CSS と `style={{…}}` に同じ検査をかける。どの値を通すかは下の「許す形」の一覧で決める
 - 名前は、ブラウザと同じくエスケープを解いてから比べる (`col\or` は `color`、`\72 ed` は `red`)。プロパティ名は `-webkit-` などの接頭辞も外す
 - 強制カラーモードの色の例外は、`@media` の条件を読み、どの場合も `forced-colors: active` を満たすときだけ。`forced-colors: none`、`not` で打ち消した条件、`or` や `,` で別の条件と並べたもの、条件の中のコメントは例外にならない
 - `style={{…}}` で見るのは、そこに直接書いた文字列と数値の値だけ (`as const` などの型の注釈は外して読む)。変数や関数で組み立てた値と、`style={styles}` のように外で作ったオブジェクトはまだ見ない ([#579](https://github.com/Atsu-Taiyo/SIGMA-Studio/issues/579))
 - トークンの値を書いてよいのは `controls.css` と `palette.css` の `:root` だけ
-- 部品の規則 (`use-*`) は、共通部品そのもの (`components/ui/`) には掛けない
+- 部品の規則 (`use-*`) も `src` 以下の JS・TS のすべてに掛け、共通部品そのもの (`components/ui/`) には掛けない
 
 ### 許す形
 

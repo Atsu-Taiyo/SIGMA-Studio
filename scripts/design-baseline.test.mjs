@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   addedExceptionsMarkdown,
@@ -152,6 +152,46 @@ test("violations left as they were pass, even when lines around them change or t
 
 test("a new file starts without violations", async () => {
   assert.deepEqual(await addedIn([{ file: CSS_FILE, headText: ".title {\n  color: #ffffff;\n}\n" }]), [{ file: CSS_FILE, line: 2, rule: COLOR }]);
+});
+
+// Reviewer の再現手順: 通常の .ts・.js に置いた CSS.registerProperty も、実際の eslint.config.mjs と design:check で落ちる。
+test("a color registered from a .ts or .js file fails through the real config and design:check", async () => {
+  const ESLint = await desktopESLint();
+  const eslint = new ESLint({ cwd: DESKTOP });
+  const headText = "window.CSS.registerProperty({ name: '--review-ink', syntax: '<color>', inherits: false, initialValue: 'CanvasText' });\n";
+  for (const file of ["src/lib/register-review-ink.ts", "src/lib/register-review-ink.js", "src/lib/register-review-ink.mjs"]) {
+    const [result] = await eslint.lintText(headText, { filePath: path.join(DESKTOP, file) });
+    const design = result.messages.filter(({ ruleId }) => ruleId?.startsWith("design-system/")).map(({ ruleId, line }) => ({ ruleId, line }));
+    assert.deepEqual(design, [{ ruleId: COLOR, line: 1 }], file);
+    assert.deepEqual(await addedIn([{ file, headText }]), [{ file, line: 1, rule: COLOR }], file);
+  }
+});
+
+// JS 側の値の規則と部品の規則は、src 以下の UI のコードに拡張子によらずそろって効く。外すのはテストと、理由を書いた場所だけ。
+test("the design rules reach every JS and TS file under src the same way", async () => {
+  const ESLint = await desktopESLint();
+  const eslint = new ESLint({ cwd: DESKTOP });
+  const { componentRules, valueRules } = await import(pathToFileURL(path.join(DESKTOP, "eslint/design-system.mjs")).href);
+  const ids = (rules) => Object.keys(rules).map((name) => `design-system/${name}`);
+  const enabled = async (file) => {
+    const { rules = {} } = await eslint.calculateConfigForFile(path.join(DESKTOP, file));
+    const severity = (setting) => (Array.isArray(setting) ? setting[0] : setting);
+    return new Set(Object.entries(rules).filter(([, setting]) => [2, "error"].includes(severity(setting))).map(([id]) => id));
+  };
+  const values = ids(valueRules);
+  const components = ids(componentRules);
+  for (const extension of ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"]) {
+    const ui = await enabled(`src/lib/design-scope-probe.${extension}`);
+    for (const id of [...values, ...components, "design-system/explained-exception"]) assert.ok(ui.has(id), `${id} on .${extension}`);
+    // テストは期待値や入力として直書きの値と素の要素を書く。OS のピッカーの規則と例外の規則だけは、どこにでも掛ける。
+    const tests = await enabled(`src/lib/design-scope-probe.test.${extension}`);
+    for (const id of [...values, ...components]) assert.equal(tests.has(id), id === "design-system/no-os-picker", `${id} on .test.${extension}`);
+  }
+  // 教材を紙面に描くコードは値の規則だけを、共通部品そのものは部品の規則だけを外す。
+  const rendering = await enabled("src/features/rendering/design-scope-probe.ts");
+  assert.deepEqual([values.some((id) => rendering.has(id)), components.every((id) => rendering.has(id))], [false, true]);
+  const shared = await enabled("src/components/ui/DesignScopeProbe.tsx");
+  assert.deepEqual([values.every((id) => shared.has(id)), components.filter((id) => id !== "design-system/no-os-picker").some((id) => shared.has(id))], [true, false]);
 });
 
 test("replacing one raw icon button and adding another in TSX fails", async () => {
