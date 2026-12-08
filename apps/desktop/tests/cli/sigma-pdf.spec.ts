@@ -6,20 +6,23 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { expect, test } from "@playwright/test";
 import { toBase64 } from "@/features/collaboration/model/protocol";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import type { InlineNode, ParagraphNode, SigmaDocument } from "@/features/document";
-import { a4MixedMaterial, b4TwoColumnMaterial } from "../electron/pdf-output-regression.fixture";
-import { BUNDLED_FONT, PT_PER_MM, readPdf } from "../helpers/pdf-file";
+import { b4TwoColumnMaterial } from "../electron/pdf-output-regression.fixture";
+import { comparePageImages, comparePageTextPositions, evaluatePageParity, inspectPdf, type PageParityThresholds } from "../electron/pdf-parity-metrics";
+import { BUNDLED_FONT, PT_PER_MM } from "../helpers/pdf-file";
+import { CLI_PARITY_MATERIALS, licensedSvg, parityProbeMaterial, readReference, type CliParityMaterial, type ProbeDefect } from "./pdf-parity-reference";
 
 /**
  * Prints shared materials to PDF with the built CLI (`dist-cli/sigma.cjs pdf`), as a bot on a Linux
- * VM does, and checks the files against what the desktop app saves for the same materials: page
- * count, paper size, readable text, bundled fonts only, and each page image against the app's own
- * baseline (`tests/electron/pdf-output-regression.spec.ts-snapshots`, see playwright.cli.config.ts).
+ * VM does, and holds each PDF to the app's editor screen for the same material with #594's parity
+ * comparison (`tests/electron/pdf-parity-metrics.ts`): every character's position, the characters
+ * on each page, and the pixels of each line, formula, formula part and figure. The reference is
+ * the app's (`tests/cli/pdf-reference`, see `pdf-parity-reference.ts`), and the app's own PDF is
+ * held to it with the same bar (`tests/electron/cli-pdf-reference.spec.ts`).
  *
  * Needs `NEXT_PUBLIC_TARGET=desktop next build`, then `pnpm run sigma:build -- --require-pdf`, and a
  * Chromium the CLI can find (`npx playwright install --only-shell chromium`).
@@ -29,22 +32,6 @@ const APP_ROOT = path.resolve(__dirname, "../..");
 const CLI = path.join(APP_ROOT, "dist-cli/sigma.cjs");
 const TOKEN = "sga_" + "p".repeat(43);
 const REVISION = "cli-pdf-fixture";
-/**
- * How far a CLI page may differ from the app's baseline page. Pixels Playwright judges to be
- * antialiased edges never count, and up to 10 other pixels may differ. The smallest breakage worth
- * catching, one superscript digit changed in a formula (`(x-2)^2` → `(x-2)^3` on page 1 of a4-mixed),
- * differs in 20 pixels at `threshold: 0`, 16 at 0.15 and 13 at 0.2.
- *
- * On macOS the CLI's pages match the app's exactly, so the CLI gets the app's own tolerance
- * (`IMAGE_TOLERANCE` in pdf-output-regression.spec.ts). Chromium on Linux rounds glyph advances to
- * whole pixels at screen scale 1 (ui/gfx/font_render_params_linux.cc, Blink's
- * web_font_render_style.cc), so its glyphs sit a fraction of a pixel off the app's: up to 1057 pixels
- * differ at `threshold: 0`, faintly (37/255 at most), with the same lines and pages; none differ at
- * 0.15. Asking Blink for fractional advances (`text-rendering: geometricPrecision`) instead moves
- * every baseline a pixel (font_metrics.cc lends a pixel of ascent to the descent), which is worse.
- * So Linux compares at `threshold: 0.15`: its rounding passes, and the changed digit still fails.
- */
-const IMAGE_TOLERANCE = process.platform === "linux" ? { threshold: 0.15, maxDiffPixels: 10 } : { threshold: 0, maxDiffPixels: 10 };
 
 /** What a viewer of a shared material may do: read it, nothing else. */
 const VIEWER_CAPABILITIES = Object.fromEntries([
@@ -56,7 +43,9 @@ const outputProfiles: SigmaDocument["outputProfiles"] = {
   student: { showSolutions: false }, teacher: { showSolutions: true }, answerBook: { showSolutions: true, onlySolutions: true },
 };
 
-type SharedMaterial = { fileId: string; title: string; document: SharedDocument; assets: Map<string, Buffer> };
+/** An image as the server keeps it: its bytes, and the Content-Type it was uploaded with (if any). */
+type StoredAsset = { bytes: Buffer; type?: string };
+type SharedMaterial = { fileId: string; title: string; document: SharedDocument; assets: Map<string, StoredAsset> };
 type CliOutput = { ok: boolean; message?: string; data?: Record<string, unknown>; error?: Record<string, unknown> };
 
 /** A fake sharing server with the requests `sigma pdf` sends: whoami, catalog, snapshot and images. */
@@ -79,17 +68,20 @@ class SharingServer {
     this.server.closeAllConnections();
   }
 
-  /** Shares `material` the way the app does: its images go to the server, the material keeps their hashes. */
-  share(material: SigmaDocument): string {
+  /**
+   * Shares `material` the way the app does: its images go to the server with their type, and the
+   * material keeps their hashes. `untyped` stores them without a type, which the app refuses to read.
+   */
+  share(material: SigmaDocument, options: { untyped?: boolean } = {}): string {
     const fileId = crypto.randomUUID();
-    const assets = new Map<string, Buffer>();
+    const assets = new Map<string, StoredAsset>();
     const stored = JSON.parse(JSON.stringify(material)) as SigmaDocument;
     for (const asset of Object.values(stored.pageLayout?.overlay?.overlaySnapshot?.assets ?? {}) as Array<{ props: { src?: string } }>) {
-      const match = /^data:[^;]+;base64,(.*)$/u.exec(asset.props.src ?? "");
+      const match = /^data:([^;]+);base64,(.*)$/u.exec(asset.props.src ?? "");
       if (!match) continue;
-      const bytes = Buffer.from(match[1], "base64");
+      const bytes = Buffer.from(match[2], "base64");
       const hash = createHash("sha256").update(bytes).digest("hex");
-      assets.set(hash, bytes);
+      assets.set(hash, { bytes, type: options.untyped ? undefined : match[1] });
       asset.props.src = `sigma-doc-storage://${hash}`;
     }
     const document = new SharedDocument();
@@ -125,8 +117,8 @@ class SharingServer {
       if (this.refuseSnapshot) return this.json(response, { error: this.refuseSnapshot.error }, this.refuseSnapshot.status);
       return this.json(response, { state: toBase64(material.document.snapshot()), role: "viewer", epoch: 1, protocol: 1 });
     }
-    const bytes = material && rest?.startsWith("assets/") ? material.assets.get(rest.slice("assets/".length)) : undefined;
-    if (bytes) return response.writeHead(200, { "Content-Type": "application/octet-stream" }).end(bytes);
+    const asset = material && rest?.startsWith("assets/") ? material.assets.get(rest.slice("assets/".length)) : undefined;
+    if (asset) return response.writeHead(200, asset.type ? { "Content-Type": asset.type } : {}).end(asset.bytes);
     return this.json(response, { error: "AGENT_TOKEN_FORBIDDEN" }, 403);
   }
 }
@@ -176,77 +168,106 @@ test.afterEach(() => {
 const pdf = (fileId: string, output: string, overrides: Record<string, string> = {}) =>
   runCli(["--profile", path.join(directory, "profile"), "pdf", fileId, output], { ...env, ...overrides });
 
-/** Pixels that differ at all, and the largest difference in any channel, to report beside the pass/fail check. */
-async function difference(actual: Buffer, expected: Buffer): Promise<{ pixels: number; ratio: number; maxChannel: number; sameSize: boolean }> {
-  const [left, right] = await Promise.all([loadImage(actual), loadImage(expected)]);
-  if (left.width !== right.width || left.height !== right.height) return { pixels: -1, ratio: 1, maxChannel: 255, sameSize: false };
-  const read = (image: typeof left) => {
-    const canvas = createCanvas(image.width, image.height);
-    const context = canvas.getContext("2d");
-    context.drawImage(image, 0, 0);
-    return context.getImageData(0, 0, image.width, image.height).data;
-  };
-  const [a, b] = [read(left), read(right)];
-  let pixels = 0;
-  let maxChannel = 0;
-  for (let index = 0; index < a.length; index += 4) {
-    const delta = Math.max(Math.abs(a[index] - b[index]), Math.abs(a[index + 1] - b[index + 1]), Math.abs(a[index + 2] - b[index + 2]));
-    if (delta > 0) pixels += 1;
-    maxChannel = Math.max(maxChannel, delta);
-  }
-  return { pixels, ratio: pixels / (left.width * left.height), maxChannel, sameSize: true };
+/** On Linux the CLI's PDF is held to these instead of the material's own bar (see `cliThresholds`). */
+const LINUX_THRESHOLDS: Partial<PageParityThresholds> = {};
+
+/** The bar a material's PDF from the CLI meets: the app's (`CliParityMaterial.thresholds`). */
+function cliThresholds(item: CliParityMaterial): PageParityThresholds {
+  return process.platform === "linux" ? { ...item.thresholds, ...LINUX_THRESHOLDS } : item.thresholds;
 }
 
-const MATERIALS = [
-  {
-    material: a4MixedMaterial, name: "a4-mixed", pages: 2, paperMm: { width: 210, height: 297 },
-    text: [["二次関数の確認テスト", "平方完成すると", "太字", "明朝体の本文", "ポイント", "軸の方程式を求める。", "答え"], ["次の関数の最小値を求めよ。", "最後のページはここで終わる。"]],
-    fonts: [/^MPLUS1p-Regular$/, /^MPLUS1p-Bold$/, /^NotoSerifJP/, /^KaTeX_Main-Regular$/, /^KaTeX_Math-Italic$/],
-  },
-  {
-    material: b4TwoColumnMaterial, name: "b4-two-column", pages: 2, paperMm: { width: 364, height: 257 },
-    text: [["第1問", "第3問", "第4問", "解の公式より"], ["第6問"]],
-    fonts: [/^MPLUS1p-Regular$/, /^KaTeX_Main-Regular$/, /^KaTeX_Math-Italic$/],
-  },
-];
+/** #594's comparison of each page of `bytes` with the app's editor screen for `item` (`pdf-parity-reference.ts`). */
+async function compareWithApp(item: CliParityMaterial, bytes: Uint8Array, save?: (name: string, data: Buffer) => void) {
+  const reference = await readReference(item.name);
+  const inspection = await inspectPdf(bytes);
+  const pages = [];
+  for (const [index, image] of reference.images) {
+    const page = inspection.pages[index];
+    if (!page?.image) {
+      pages.push({ page: index + 1, failures: [`page ${index + 1} is missing`] });
+      continue;
+    }
+    const imageDiff = comparePageImages(image, page.image);
+    const textDiff = comparePageTextPositions(index, reference.textRuns.get(index) ?? [], page.textItems);
+    save?.(`page-${index + 1}.png`, page.image.png);
+    save?.(`page-${index + 1}-diff.png`, imageDiff.diffPng);
+    pages.push({
+      page: index + 1,
+      nonAaDiffRatio: Number(imageDiff.nonAaDiffRatio.toFixed(6)),
+      maxRegionNonAaDiffRatioByKind: imageDiff.maxRegionNonAaDiffRatioByKind,
+      worstRegions: imageDiff.worstRegions.slice(0, 3).map(region => ({ kind: region.kind, label: region.label, nonAaDiffRatio: region.nonAaDiffRatio, nonAaInkDiffRatio: region.nonAaInkDiffRatio })),
+      text: {
+        maxDxPx: textDiff.maxDxPx, p95DxPx: textDiff.p95DxPx, maxDyPx: textDiff.maxDyPx, p95DyPx: textDiff.p95DyPx,
+        unmatched: textDiff.unmatchedSamples, charCountMismatches: textDiff.charCountMismatches,
+      },
+      failures: evaluatePageParity(imageDiff, textDiff, cliThresholds(item)).failures,
+    });
+  }
+  return { inspection, pages, failures: pages.flatMap(page => page.failures) };
+}
 
-for (const expected of MATERIALS) {
-  test(`${expected.name}: the CLI's PDF has the app's pages, paper, fonts, text and look`, async ({}, testInfo) => {
+for (const item of CLI_PARITY_MATERIALS) {
+  test(`${item.name}: the CLI's PDF has the app's pages, paper, fonts, characters and their places`, async ({}, testInfo) => {
     test.setTimeout(240_000);
-    const fileId = server.share(expected.material());
-    const output = testInfo.outputPath(`${expected.name}.pdf`);
+    const fileId = server.share(item.material());
+    const output = testInfo.outputPath(`${item.name}.pdf`);
     const result = await pdf(fileId, output);
     expect(result.output, JSON.stringify(result.output)).toMatchObject({ ok: true, data: {
-      fileId, file: output, pageCount: expected.pages, pageWidthMm: expected.paperMm.width, pageHeightMm: expected.paperMm.height,
+      fileId, file: output, pageCount: item.pages, pageWidthMm: item.paperMm.width, pageHeightMm: item.paperMm.height,
     } });
     expect(result.exitCode).toBe(0);
 
     const bytes = readFileSync(output);
     expect(bytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
-    const { pages, images } = await readPdf(bytes);
-    expect(pages.length, "pages in the PDF").toBe(expected.pages);
-    pages.forEach((page, index) => {
-      expect.soft(page.widthPt, `page ${index + 1} width`).toBeCloseTo(expected.paperMm.width * PT_PER_MM, 0);
-      expect.soft(page.heightPt, `page ${index + 1} height`).toBeCloseTo(expected.paperMm.height * PT_PER_MM, 0);
-      for (const word of expected.text[index] ?? []) expect.soft(page.text, `page ${index + 1} text`).toContain(word);
+    const { inspection, pages, failures } = await compareWithApp(item, bytes, (name, data) => writeFileSync(testInfo.outputPath(`${item.name}-${name}`), data));
+    expect(inspection.pageCount, "pages in the PDF").toBe(item.pages);
+    inspection.pages.forEach((page, index) => {
+      expect.soft(page.widthPt, `page ${index + 1} width`).toBeCloseTo(item.paperMm.width * PT_PER_MM, 0);
+      expect.soft(page.heightPt, `page ${index + 1} height`).toBeCloseTo(item.paperMm.height * PT_PER_MM, 0);
     });
-    const fonts = pages.flatMap(page => page.fonts);
+    const fonts = inspection.pages.flatMap(page => page.fonts);
     expect.soft(fonts.filter(font => !font.embedded), "fonts that are not embedded").toEqual([]);
-    for (const pattern of expected.fonts) expect.soft(fonts.map(font => font.name), `a font named ${pattern}`).toContainEqual(expect.stringMatching(pattern));
+    for (const pattern of item.fonts) expect.soft(fonts.map(font => font.name), `a font named ${pattern}`).toContainEqual(expect.stringMatching(pattern));
     expect.soft(fonts.filter(font => font.type3 || !BUNDLED_FONT.test(font.name)), "faces the app does not bundle").toEqual([]);
 
-    const report = [];
-    for (const [index, image] of images.entries()) {
-      const name = `${expected.name}-page-${index + 1}.png`;
-      writeFileSync(testInfo.outputPath(name), image);
-      report.push({ page: index + 1, ...await difference(image, readFileSync(testInfo.snapshotPath(name))) });
-      expect.soft(image, `page ${index + 1} looks like the app's page`).toMatchSnapshot(name, IMAGE_TOLERANCE);
-    }
-    const comparison = { material: expected.name, platform: `${process.platform}-${process.arch}`, seconds: result.seconds, pages: report };
-    console.log(JSON.stringify(comparison));
-    writeFileSync(testInfo.outputPath("comparison.json"), JSON.stringify(comparison, null, 2));
+    const parity = { material: item.name, platform: `${process.platform}-${process.arch}`, seconds: result.seconds, pages };
+    console.log(JSON.stringify(parity));
+    writeFileSync(testInfo.outputPath("parity.json"), JSON.stringify(parity, null, 2));
+    expect.soft(failures, "differences from the app's page beyond #594's bar").toEqual([]);
   });
 }
+
+test("a shared SVG whose <svg> starts after 4 KiB is typed by its Content-Type, as the app reads it", () => {
+  // The probe above prints it; here only that it is the shape the review found refused.
+  expect(licensedSvg().indexOf("<svg")).toBeGreaterThan(4096);
+});
+
+const PROBE = CLI_PARITY_MATERIALS.find(item => item.name === "probe")!;
+/** Each breakage and the check of #594's comparison that stops it. */
+const DEFECTS: Array<{ defect: ProbeDefect; caughtBy: RegExp }> = [
+  { defect: "decimal-point", caughtBy: /character count mismatch .*'\.'\(editor=1,pdf=0\)/u },
+  { defect: "sentence-tail", caughtBy: /max char dy \d/u },
+  { defect: "fraction-bar", caughtBy: /region \[math-part\]/u },
+];
+
+for (const { defect, caughtBy } of DEFECTS) {
+  test(`a PDF with ${defect} broken does not pass for the app's page`, async ({}, testInfo) => {
+    test.setTimeout(240_000);
+    const output = testInfo.outputPath(`probe-${defect}.pdf`);
+    const result = await pdf(server.share(parityProbeMaterial(defect)), output);
+    expect(result.output, JSON.stringify(result.output)).toMatchObject({ ok: true, data: { pageCount: 1 } });
+    const { pages, failures } = await compareWithApp(PROBE, readFileSync(output), (name, data) => writeFileSync(testInfo.outputPath(`probe-${defect}-${name}`), data));
+    writeFileSync(testInfo.outputPath("parity.json"), JSON.stringify({ defect, platform: `${process.platform}-${process.arch}`, pages }, null, 2));
+    expect(failures.join("\n")).toMatch(caughtBy);
+  });
+}
+
+test("an image the server returns without a type stops the PDF, as it stops the app's", async () => {
+  const output = path.join(directory, "untyped.pdf");
+  const result = await pdf(server.share(parityProbeMaterial(), { untyped: true }), output);
+  expect(result).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "PDF_IMAGE_UNAVAILABLE", retryable: false } } });
+  expect(existsSync(output)).toBe(false);
+});
 
 const text = (value: string): InlineNode => ({ type: "text", text: value });
 const math = (id: string, tex: string): InlineNode => ({ type: "mathInline", id, tex, display: "inline" });
@@ -282,9 +303,9 @@ for (const pages of [10, 40]) {
     const output = testInfo.outputPath(`speed-${pages}.pdf`);
     const result = await pdf(fileId, output);
     expect(result.output, JSON.stringify(result.output)).toMatchObject({ ok: true, data: { pageCount: pages } });
-    const { pages: read } = await readPdf(readFileSync(output));
-    expect(read.length).toBe(pages);
-    expect(read.at(-1)?.text).toContain(`第${pages}問`);
+    const read = await inspectPdf(readFileSync(output), { renderPageIndices: [] });
+    expect(read.pageCount).toBe(pages);
+    expect(read.pages.at(-1)?.fullText).toContain(`第${pages}問`);
     const timing = { pages, platform: `${process.platform}-${process.arch}`, seconds: Number(result.seconds.toFixed(2)) };
     console.log(JSON.stringify(timing));
     writeFileSync(testInfo.outputPath("timing.json"), JSON.stringify(timing));
