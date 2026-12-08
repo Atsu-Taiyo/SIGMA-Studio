@@ -119,8 +119,10 @@ async function writeFromOutside(page: Page, fileId: string, edit: Record<string,
 }
 
 /**
- * Confirms the word being converted and begins the next one at once: both are sent without waiting in between,
- * so the next conversion starts inside the moment the app gives the editor to take the confirmed word (60ms).
+ * Confirms the word being converted and begins the next one at once, as fast typing does: both are sent without
+ * waiting in between. These checks guard the real app; the exact moment the next conversion starts (inside the 60ms
+ * the app gives the editor to take the confirmed word) is driven with a controlled clock in the unit tests
+ * (`document-replacement-gate.test.ts` and its callers), which the build before the fix fails.
  */
 async function confirmAndBeginNext(ime: CDPSession, confirmed: string, next: string): Promise<void> {
   await ime.send("Input.imeSetComposition", { text: confirmed, selectionStart: confirmed.length, selectionEnd: confirmed.length });
