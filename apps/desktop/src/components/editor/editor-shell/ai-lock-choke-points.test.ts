@@ -9,7 +9,7 @@ import ts from "typescript-compiler-api";
  *
  * `commitDocumentChange` (通常の編集) と `restoreDocumentHistory` (履歴の巻き戻し) の
  * どちらも「AI が握っている対象を書き換えない」で守られている。ところが後者だけが
- * state のミラー (`mcpPreviewBusy` / render クロージャの `aiLockedTargets`) を読んでいた。
+ * state のミラー (`mcpPreviewBusy`、今の `aiDocumentWriteLocked` / render クロージャの `aiLockedTargets`) を読んでいた。
  * state はレンダー 1 回ぶん遅れて届くので、**書き込みが始まった直後の 1 手 —— いちばん
  * 危ない瞬間の ⌘Z —— だけがすり抜ける**。
  *
@@ -39,9 +39,9 @@ const restoreBody = () => bodyOf(
 describe("AI lock reads at both document choke points", () => {
   it("reads the write-in-progress flag from the synchronous ref", () => {
     const body = restoreBody();
-    expect(body).toContain("const aiDocumentWriteInProgress = mcpPreviewBusyRef.current;");
-    // state ミラー (`mcpPreviewBusy`) を直に読んでいないこと。
-    expect(body).not.toContain("= mcpPreviewBusy;");
+    expect(body).toContain("const aiDocumentWriteInProgress = aiDocumentWriteLockRef.current;");
+    // state ミラー (`aiDocumentWriteLocked`) を直に読んでいないこと。
+    expect(body).not.toContain("= aiDocumentWriteLocked;");
   });
 
   it("reads the locked set from the synchronous ref", () => {
@@ -69,6 +69,7 @@ describe("AI lock reads at both document choke points", () => {
     expect(dependencyNames).not.toContain("aiDocumentWriteInProgress");
     expect(dependencyNames).not.toContain("aiLockedTargets");
     expect(dependencyNames).not.toContain("mcpPreviewBusy");
+    expect(dependencyNames).not.toContain("aiDocumentWriteLocked");
     expect(dependencyNames).toContain("aiDocumentWriteInProgressMessage");
     expect(dependencyNames).toContain("findAiLockedTargetsTouched");
   });
@@ -129,11 +130,23 @@ describe("AI lock reads at both document choke points", () => {
       "  const commitDocumentChange = useCallback((change: DocumentChange",
       "  const restoreDocumentHistory = useCallback(",
     );
-    const busy = "const aiDocumentWriteInProgress = mcpPreviewBusyRef.current;";
+    const busy = "const aiDocumentWriteInProgress = aiDocumentWriteLockRef.current;";
     expect(commit).toContain(busy);
     expect(restoreBody()).toContain(busy);
     // 同じロックの集合を、変更の由来で選ぶ (人の編集だけが「適用後だけ」で隠したものに止められる)。
     expect(commit).toContain('const aiLockedTargets = aiLockedTargetsForOrigin(aiLockedTargetsRef.current, options?.origin ?? "human-edit");');
     expect(restoreBody()).toContain(RESTORE_READ);
+  });
+
+  it("locks input only while a proposal action writes the document, not for the whole action", () => {
+    // 承認・取り消しの busy (二重実行の防止) は、提案一覧の読み直しなどの後片付けが終わるまで続く。
+    // それを入力のロックに使うと、承認した文書が画面に出た後の打鍵まで断って消していた。
+    expect(shellSource).toContain("aiDocumentWriteInProgress={aiDocumentWriteLocked}");
+    expect(shellSource).not.toContain("aiDocumentWriteInProgress={mcpPreviewBusy}");
+    expect(shellSource).toContain("const aiDocumentWriteInProgress = aiDocumentWriteLocked || !sessionWritable;");
+    expect(shellSource).toContain("beginDocumentWrite: beginAiDocumentWrite,");
+    expect(shellSource).toContain("endDocumentWrite: endAiDocumentWrite,");
+    // 共有教材では、承認した変更がセッションに当たった時点で放す (承認の IPC の返答を待たない)。
+    expect(shellSource).toContain("subscribeSessionApprovals: (listener) => documentSessionRef.current?.subscribeApprovals?.(listener),");
   });
 });
