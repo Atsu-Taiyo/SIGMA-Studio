@@ -397,6 +397,18 @@ const lastReviewRows: IdCase[] = [
     ids: [["q_move/hints/0", "q_move_h"], ["q_move/solution/1", NEW]],
     anchors: [["on_q_move_h", "q_move/hints/0"], ["fig_h", "q_move/hints/0"]],
   },
+  {
+    key: "R5-13",
+    name: "replace_block: the hint's paragraph moved to the solution and rewritten there, and its old text copied into the prompt — away from its place, the one written with its id keeps it, and the comment and figure follow it",
+    document: moveDocument(),
+    selectedId: "q_move",
+    calls: [replaceBlock(problem("q_move", {
+      prompt: [line("q_move_p", "問いの文"), line("q_move_quote", "ヒントの文")],
+      solution: [line("q_move_s", "答えの文"), line("q_move_h", "解答に移して直したヒントの文")],
+    }))],
+    ids: [["q_move/prompt/1", NEW], ["q_move/solution/1", "q_move_h"]],
+    anchors: [["on_q_move_h", "q_move/solution/1"], ["fig_h", "q_move/solution/1"]],
+  },
   ...[
     { key: "R5-5", where: "at the end of the box", blocks: [line("ex_intro", "次の例を見よ。"), radius3("ex_r3_left"), line("ex_outro", "以上が例である。"), radius4], r3: 1, r4: 3 },
     { key: "R5-6", where: "right after it", blocks: [line("ex_intro", "次の例を見よ。"), radius3("ex_r3_left"), radius4, line("ex_outro", "以上が例である。")], r3: 1, r4: 2 },
