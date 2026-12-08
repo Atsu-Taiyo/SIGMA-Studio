@@ -45,7 +45,7 @@ node sigma.cjs tools read_local_document
 node sigma.cjs pdf <fileId> ./教材.pdf
 ```
 
-デスクトップ版の「PDFを書き出し」と同じ紙面（解答つき）の PDF を作ります。CLI はデスクトップ版の表示部品（静的ビルドの `/print` ルートと、その JavaScript・CSS・フォント）を `sigma.cjs` に同梱しており、VM のヘッドレス Chromium でそれを開いて、アプリと同じ出力処理（`apps/desktop/electron/pdf-output-session.ts`）で1ページずつ印刷して結合します。CLI 用の別の描き方はありません。同じ処理は MCP のツール `export_pdf`（`call export_pdf` や `mcp`）からも呼べます。
+デスクトップ版の「PDFを書き出し」と同じ紙面（解答つき）の PDF を作ります。CLI はデスクトップ版の表示部品（静的ビルドの `/print` ルートと、その JavaScript・CSS・フォント）を `sigma.cjs` に同梱しており、VM のヘッドレス Chromium でそれを開いて、アプリと同じ出力処理（`apps/desktop/electron/pdf-output-session.ts`）で印刷します。確定済みのページをまとめて印刷し（長い教材は最大4枚の隠しページで並列）、ページ数と用紙サイズを検証してから結合します。CLI 用の別の描き方はありません。同じ処理は MCP のツール `export_pdf`（`call export_pdf` や `mcp`）からも呼べます。
 
 成功すると、書き出したファイルの絶対パス（`data.file`）、ページ数（`data.pageCount`）、用紙の幅と高さ（`data.pageWidthMm`・`data.pageHeightMm`）、バイト数（`data.bytes`）、読んだ教材の revision（`data.revision`）を返します。出力先は `.pdf` で終わるファイル名で、フォルダは先に作っておきます。同名のファイルは置き換えます（一時ファイルに書いてから名前を変えるので、途中で失敗しても元のファイルは壊れません）。教材は変更しません。
 

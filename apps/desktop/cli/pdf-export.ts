@@ -231,16 +231,7 @@ class ChromiumPage implements PdfPrintPage {
     return {
       url: () => this.url,
       evaluate: (script) => this.evaluate(script),
-      openPrintPage: async (url, expectation) => {
-        const page = await ChromiumPage.open(browser, assets, pdfPrintPageSize(expectation));
-        try {
-          await page.navigate(url);
-        } catch (error) {
-          await page.close();
-          throw error;
-        }
-        return page;
-      },
+      openPrintPage: (expectation) => ChromiumPage.open(browser, assets, pdfPrintPageSize(expectation)),
     };
   }
 
@@ -249,22 +240,28 @@ class ChromiumPage implements PdfPrintPage {
   }
 
   async navigate(url: string): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    let stop = () => {};
     const loaded = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        stop();
-        reject(new AgentCliError("PDF_LAYOUT_FAILED", "PDF 用の表示部品を読み込めませんでした。"));
-      }, 60_000);
-      const stop = this.browser.on("Page.loadEventFired", (_params, session) => {
-        if (session !== this.sessionId) return;
-        clearTimeout(timer);
-        stop();
-        resolve();
+      timer = setTimeout(() => reject(new AgentCliError("PDF_LAYOUT_FAILED", "PDF 用の表示部品を読み込めませんでした。")), 60_000);
+      stop = this.browser.on("Page.loadEventFired", (_params, session) => {
+        if (session === this.sessionId) resolve();
       });
     });
-    const result = await this.send("Page.navigate", { url }) as { errorText?: string };
-    if (result.errorText) throw new AgentCliError("PDF_LAYOUT_FAILED", `PDF 用の表示部品を読み込めませんでした（${result.errorText}）。`);
-    await loaded;
+    try {
+      const result = await this.send("Page.navigate", { url }) as { errorText?: string };
+      if (result.errorText) throw new AgentCliError("PDF_LAYOUT_FAILED", `PDF 用の表示部品を読み込めませんでした（${result.errorText}）。`);
+      await loaded;
+    } finally {
+      clearTimeout(timer);
+      stop();
+    }
     this.url = url;
+  }
+
+  /** The output session's print page: loads the print document. */
+  load(url: string): Promise<void> {
+    return this.navigate(url);
   }
 
   /** Electron's `executeJavaScript`: the awaited value of an expression, or its error's message. */
