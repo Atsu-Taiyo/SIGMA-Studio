@@ -367,9 +367,11 @@ export class RendererDocumentSession implements DocumentSession {
       this.notifyDocument();
       this.presenceListeners.forEach((listener) => listener());
     }
-    // The approved change is in the document (an echo was already in it): the approval no longer needs
-    // the editor held, although main is still recording the proposals before it answers.
-    if (ownApproval) this.approvalListeners.forEach((listener) => listener(event.approvalIds!));
+    // Main marks the update after which the document holds an awaited approval's result, whether it is
+    // the approval's own update or a sync that brought it first (MISS R34). It is applied now (an echo
+    // already was): the approval no longer needs the editor held, although its answer may still be coming.
+    const settled = event.settledApprovalIds;
+    if (settled?.length) this.approvalListeners.forEach((listener) => listener(settled));
   }
   composition(active: boolean): void {
     this.composing = active;

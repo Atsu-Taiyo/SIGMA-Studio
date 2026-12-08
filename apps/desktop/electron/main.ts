@@ -249,7 +249,7 @@ protocol.registerSchemesAsPrivileged([
 const collaborationSessions = new CollaborationSessions(USER_DATA_PATH, localSigmaDocStore, (event, approvalWindow) => {
   for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) {
     const delivered = event.type === "update" && window.webContents.id !== approvalWindow
-      ? { ...event, approvalIds: undefined }
+      ? { ...event, approvalIds: undefined, settledApprovalIds: undefined }
       : event;
     window.webContents.send("collaboration:event", delivered);
   }

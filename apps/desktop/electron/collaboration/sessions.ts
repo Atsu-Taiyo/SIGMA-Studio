@@ -37,6 +37,7 @@ import type {
   SyncRecoveryImage,
 } from "../../src/features/collaboration/model/bridge";
 import type { SharedApproval } from "../../src/features/collaboration/model/approval";
+import { foreseeApprovalResult, holdsApprovalResult, type ApprovalResult } from "./approval-result";
 import { CollaborationAuth, collaborationConfig } from "./auth";
 import { PersonalDataClient } from "./personal-data";
 import { CollaborationProfiles } from "./profiles";
@@ -90,6 +91,11 @@ interface Session {
    * edits (`key`) are unchanged they are not sent again until the user retries.
    */
   recovery?: { key: string; images: SyncRecoveryImage[] };
+  /**
+   * This device's approvals sent to the server and not answered yet, by operation id: their proposals and
+   * what they leave in the document (`foreseeApprovalResult`). `receive` settles them.
+   */
+  awaitedApprovals?: Map<string, { approvalIds: string[]; result: ApprovalResult | null }>;
 }
 interface Registry {
   version: 1;
@@ -1170,8 +1176,40 @@ export class CollaborationSessions {
       if (identity.kind === "ai" && identity.actorId === this.registry.files[fileId].actorId && /^[0-9a-f-]{36}$/i.test(identity.operationId)) {
         try { approvalIds = JSON.parse(await fs.readFile(path.join(session.journal.directory, `approval-${identity.operationId}.json`), "utf8")) as string[]; } catch { /* A different local window may not own this private proposal. */ }
       }
-      this.emit({ type: "update", fileId, epoch: session.journal.binding.epoch, update: encoded, identity, approvalIds }, this.approvalWindows.get(identity.operationId));
+      const settled = this.settleApprovals(session, identity);
+      this.emit(
+        {
+          type: "update", fileId, epoch: session.journal.binding.epoch, update: encoded, identity, approvalIds,
+          ...(settled.approvalIds.length ? { settledApprovalIds: settled.approvalIds } : {}),
+        },
+        this.approvalWindows.get(identity.operationId) ?? settled.window,
+      );
     });
+  }
+  /**
+   * The approvals this update completes: those whose result the document now holds, however it came
+   * (the server's answer, an update over the socket, a sync after reconnecting). The editor that approved
+   * them stops refusing input here instead of when the answer arrives (MISS R34): main may still be
+   * waiting for the answer when a reconnect's sync has already brought the result.
+   */
+  private settleApprovals(session: Session, identity: OperationIdentity): { approvalIds: string[]; window?: number } {
+    const awaited = session.awaitedApprovals;
+    const approvalIds: string[] = [];
+    let window: number | undefined;
+    if (!awaited?.size) return { approvalIds };
+    let current: ObjectValue | undefined;
+    for (const [operationId, approval] of awaited) {
+      // The server's answer (or its echo) is the approval itself, whatever was foreseen.
+      if (operationId !== identity.operationId) {
+        if (!approval.result) continue;
+        current ??= session.journal.document.project();
+        if (!holdsApprovalResult(current, approval.result)) continue;
+      }
+      awaited.delete(operationId);
+      approvalIds.push(...approval.approvalIds);
+      window ??= this.approvalWindows.get(operationId);
+    }
+    return { approvalIds, window };
   }
   private async connect(fileId: string): Promise<void> {
     const session = this.require(fileId);
@@ -1281,17 +1319,27 @@ export class CollaborationSessions {
       session.journal.binding.sharedDocumentId,
       approval,
     );
-    const result = await this.request<{ update: string; operationId: string; seq: number }>(
-      `/documents/${session.journal.binding.sharedDocumentId}/approve`,
-      { ...prepared, protocol: 1, epoch: session.journal.binding.epoch },
-    );
-    validateApproval(result, approval.operationId);
-    await this.receive(fileId, result.update, {
-      operationId: result.operationId,
-      actorId: this.registry.files[fileId].actorId,
-      kind: "ai",
-    });
-    return { seq: result.seq };
+    // What the server will write, from what it is sent: any update that brings it settles the approval.
+    if (approvalIds)
+      (session.awaitedApprovals ??= new Map()).set(approval.operationId, {
+        approvalIds,
+        result: await foreseeApprovalResult(session.journal.document, prepared),
+      });
+    try {
+      const result = await this.request<{ update: string; operationId: string; seq: number }>(
+        `/documents/${session.journal.binding.sharedDocumentId}/approve`,
+        { ...prepared, protocol: 1, epoch: session.journal.binding.epoch },
+      );
+      validateApproval(result, approval.operationId);
+      await this.receive(fileId, result.update, {
+        operationId: result.operationId,
+        actorId: this.registry.files[fileId].actorId,
+        kind: "ai",
+      });
+      return { seq: result.seq };
+    } finally {
+      session.awaitedApprovals?.delete(approval.operationId);
+    }
   }
   async action<T>(fileId: string, action: string, body?: unknown): Promise<T> {
     if (this.registry.files[fileId]?.actorId !== this.actorId()) throw new Error("ACCOUNT_CHANGED");

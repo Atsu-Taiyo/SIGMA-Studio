@@ -442,7 +442,7 @@ it("selectively reverts a named AI transaction while retaining newer local and p
   expect(update).toHaveBeenCalled();
   shared.destroy();
 });
-it("tells approval listeners which proposals it applied once the approved change is in the document", () => {
+it("tells approval listeners which proposals are settled once the update main marked is in the document, however it came", () => {
   const document = createBlankDocument();
   document.content = [{ id: "p1", type: "paragraph", children: [{ type: "text", text: "本文" }] }];
   const shared = new SharedDocument();
@@ -461,27 +461,30 @@ it("tells approval listeners which proposals it applied once the approved change
     return toBase64(shared.difference(vector));
   };
 
-  // A peer's edit and an approval made in another window (no private approval ids) are not this user's approval.
+  // How an update came does not settle anything: a peer's edit, another window's approval, and this window's
+  // own approval update that main did not mark (main decides from the document whether the result is in).
   session.receive({ type: "update", fileId: "file", epoch: 1, update: edit("相手"), identity: { actorId: "peer", operationId: "peer-edit", kind: "manual" } });
   session.receive({ type: "update", fileId: "file", epoch: 1, update: edit("別の窓"), identity: { actorId: "self", operationId: "other-window", kind: "ai" } });
+  session.receive({ type: "update", fileId: "file", epoch: 1, update: edit("未確定"), identity: { actorId: "self", operationId: "own", kind: "ai" }, approvalIds: ["z"] });
   expect(seen.filter((entry) => entry.startsWith("approved:"))).toEqual([]);
 
+  // A sync after reconnecting (an ordinary remote update) brings the approval's result before its answer.
   const approval = edit("AIの編集");
   seen.length = 0;
-  session.receive({ type: "update", fileId: "file", epoch: 1, update: approval, identity: { actorId: "self", operationId: "approval", kind: "ai" }, approvalIds: ["a", "b"] });
+  session.receive({ type: "update", fileId: "file", epoch: 1, update: approval, identity: { actorId: "remote", operationId: "sync", kind: "manual" }, settledApprovalIds: ["a", "b"] });
   // The document listeners run first, so the editor already shows the approved change.
   expect(seen).toHaveLength(2);
   expect(seen[0]).toMatch(/^document:.*AIの編集/);
   expect(seen[1]).toMatch(/^approved:a,b:.*AIの編集/);
 
-  // The echo of an approval that is already in the document still tells the listeners (the document is unchanged).
+  // An update already in the document still tells the listeners (the document is unchanged).
   seen.length = 0;
-  session.receive({ type: "update", fileId: "file", epoch: 1, update: approval, identity: { actorId: "self", operationId: "approval", kind: "ai" }, approvalIds: ["a", "b"] });
+  session.receive({ type: "update", fileId: "file", epoch: 1, update: approval, identity: { actorId: "self", operationId: "approval", kind: "ai" }, approvalIds: ["a", "b"], settledApprovalIds: ["a", "b"] });
   expect(seen).toEqual([expect.stringMatching(/^approved:a,b:/)]);
 
   stop();
   seen.length = 0;
-  session.receive({ type: "update", fileId: "file", epoch: 1, update: edit("二回目"), identity: { actorId: "self", operationId: "approval-2", kind: "ai" }, approvalIds: ["c"] });
+  session.receive({ type: "update", fileId: "file", epoch: 1, update: edit("二回目"), identity: { actorId: "self", operationId: "approval-2", kind: "ai" }, approvalIds: ["c"], settledApprovalIds: ["c"] });
   expect(seen.filter((entry) => entry.startsWith("approved:"))).toEqual([]);
   shared.destroy();
 });

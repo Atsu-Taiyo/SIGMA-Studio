@@ -8,7 +8,11 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { WebSocketServer } from "ws";
 import { createBlankDocument } from "@/lib/blank-document";
-import { getDefaultPageLayout, type OverlayAsset, type OverlayShape, type SigmaDocument } from "@/features/document";
+import { getDefaultPageLayout, type OverlayShape, type SigmaDocument } from "@/features/document";
+// Before the SigmaDoc schema: it reaches MathLive, which needs the stub Electron's main process uses.
+import "./node-mathlive";
+import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { createAiEditSessionDocumentDraft, type AiEditSessionDraft } from "@/lib/ai/sigma-doc-edit-schema";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import { fromBase64, toBase64 } from "@/features/collaboration/model/protocol";
 import type { ObjectValue } from "@/features/collaboration/model/value";
@@ -33,12 +37,16 @@ import { openMaterial } from "./open-material";
  *
  * In a shared material the server's approved change reaches the page before main answers the approval
  * (main still records the proposals). The lock was held until that answer, so text typed with the
- * figure already on the page was lost as well.
+ * figure already on the page was lost as well. The lock was then let go when the app's own approval
+ * update arrived, but a connection lost while the server's answer is on its way brings the figure by
+ * the reconnect's ordinary sync instead: nothing let go of the lock until the answer, and text typed
+ * meanwhile was lost again. Main now marks whichever update puts the approval's result in the document.
  */
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 120"><rect x="10" y="10" width="180" height="100" fill="none" stroke="#111111"/><text x="100" y="66" text-anchor="middle">図1</text></svg>';
-type FigureDraft = { operations: { operation?: string; overlayShape: OverlayShape; assets?: Record<string, OverlayAsset> }[]; mutationOperations?: unknown[] };
 const TYPED = "（承認の直後の追記）";
+/** The figure placed in the document, not the proposal's preview of it. */
+const PLACED_FIGURE = ".overlay-shape-image:not(.ai-diff-ghost-shape) img.overlay-image-shape";
 /** How late the library listing answers once an approval has returned. */
 const SLOW_LISTING_MS = 1500;
 type ListingState = { approvedAt: number; listedAfterApproval: number };
@@ -265,6 +273,13 @@ test("a shape moved right before approving an AI proposal keeps its move", async
 type SharedMaterial = {
   app: ElectronApplication; page: Page; body: ReturnType<Page["locator"]>; client: Client;
   root: string; profile: string; fileId: string; remote: SharedDocument;
+  server: SharingServerControls;
+};
+type SharingServerControls = {
+  /** The next approvals are written into the server's document at once, but answered only on `release`. */
+  holdApprovalAnswers(): { written: Promise<void>; release(): void };
+  /** Drops every socket, as a lost connection does: the app reconnects and syncs. */
+  dropConnections(): void;
 };
 
 /**
@@ -282,6 +297,7 @@ async function withSharedMaterial(name: string, run: (material: SharedMaterial) 
   const receipts = new Map<string, number>();
   const approvals = new Map<string, { update: string; operationId: string; seq: number }>();
   let sequence = 0;
+  let approvalHold: { written(): void; released: Promise<void> } | undefined;
   const server = createServer(async (request, response) => {
     const prefix = `/documents/${sharedId}`;
     const json = (value: unknown, status = 200) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
@@ -315,19 +331,11 @@ async function withSharedMaterial(name: string, run: (material: SharedMaterial) 
     if (request.url === `${prefix}/approve` && Array.isArray(body.drafts ?? (body.draft ? [body.draft] : null))) {
       const known = approvals.get(String(body.operationId));
       if (known) return json(known);
-      // The server replays the approved drafts; this fixture knows only the figure insertion it is sent.
+      // The server replays the approved drafts on its document and writes the result, as `room.ts` does.
       const before = remote.project();
-      const next = structuredClone(before) as unknown as SigmaDocument;
-      const overlay = next.pageLayout!.overlay ??= {};
-      const snapshot = overlay.overlaySnapshot ??= { version: 1, shapes: [], assets: {} };
-      for (const draft of (body.drafts ?? [body.draft]) as FigureDraft[]) {
-        if (draft.mutationOperations?.length) throw new Error("FIXTURE_UNEXPECTED_MUTATION");
-        for (const operation of draft.operations) {
-          if (operation.operation !== "insertOverlayShape") throw new Error(`FIXTURE_UNEXPECTED_${operation.operation}`);
-          snapshot.shapes.push({ ...operation.overlayShape, anchor: operation.overlayShape.anchor ?? { type: "page" } });
-          Object.assign(snapshot.assets, operation.assets ?? {});
-        }
-      }
+      let next = parseSigmaDocument(before);
+      for (const draft of (body.drafts ?? [body.draft]) as AiEditSessionDraft[])
+        next = createAiEditSessionDocumentDraft(next, null, draft).nextDocument;
       const candidate = new SharedDocument(remote.snapshot());
       candidate.change(before, JSON.parse(JSON.stringify(next)) as ObjectValue);
       const update = candidate.difference(remote.vector());
@@ -335,6 +343,8 @@ async function withSharedMaterial(name: string, run: (material: SharedMaterial) 
       remote.applyUpdate(update);
       const result = { update: toBase64(update), operationId: String(body.operationId), seq: ++sequence };
       approvals.set(result.operationId, result);
+      const hold = approvalHold;
+      if (hold) { hold.written(); await hold.released; }
       return json(result);
     }
     response.writeHead(404).end();
@@ -413,7 +423,17 @@ async function withSharedMaterial(name: string, run: (material: SharedMaterial) 
     await expect(body).toBeVisible();
     await expect(page.getByRole("status", { name: "クラウド保存済み" })).toBeVisible({ timeout: 30_000 });
     await proposeFigure(app!, page, client, root, profile, seeded.fileId);
-    await run({ app: app!, page, body, client, root, profile, fileId: seeded.fileId, remote });
+    const controls: SharingServerControls = {
+      holdApprovalAnswers: () => {
+        let markWritten!: () => void;
+        let answer!: () => void;
+        const written = new Promise<void>((resolve) => { markWritten = resolve; });
+        approvalHold = { written: markWritten, released: new Promise<void>((resolve) => { answer = resolve; }) };
+        return { written, release: () => { approvalHold = undefined; answer(); } };
+      },
+      dropConnections: () => sockets.clients.forEach((socket) => socket.terminate()),
+    };
+    await run({ app: app!, page, body, client, root, profile, fileId: seeded.fileId, remote, server: controls });
   } finally {
     await client.close().catch(() => {});
     await app?.close().catch(() => {});
@@ -445,7 +465,7 @@ test("text typed while a shared approval has not answered yet stays and reaches 
     const held = await holdApprovalAnswer(app);
     await page.getByRole("button", { name: "適用", exact: true }).first().click();
     // The server's approved change reaches the page first. Main has finished the approval but its answer is held.
-    await expect(page.locator("img.overlay-image-shape").first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator(PLACED_FIGURE).first()).toBeVisible({ timeout: 30_000 });
     await expect.poll(async () => (await held.state()).finishedAt, { timeout: 30_000 }).toBeGreaterThan(0);
 
     await body.click();
@@ -461,11 +481,45 @@ test("text typed while a shared approval has not answered yet stays and reaches 
     await held.release();
     await expect(page.locator("[data-ai-proposal-card]")).toHaveCount(0, { timeout: 30_000 });
     await expect(body).toHaveText(`共有教材の本文${TYPED}`);
-    await expect(page.locator("img.overlay-image-shape").first()).toBeVisible();
+    await expect(page.locator(PLACED_FIGURE).first()).toBeVisible();
     const project = remote.project() as unknown as SigmaDocument;
     expect(JSON.stringify(project)).toContain(TYPED);
     expect(hasImage(project)).toBe(true);
     await expect(page.getByRole("status", { name: "クラウド保存済み" })).toBeVisible({ timeout: 30_000 });
     await page.screenshot({ path: testInfo.outputPath("ai-approval-held-answered.png") });
+  });
+});
+
+test("text typed after a reconnect's sync brought the approved figure, before the approval answered, reaches the sharing server", async ({}, testInfo) => {
+  test.setTimeout(180_000);
+  await withSharedMaterial("ai-approval-keeps-edits-reconnect", async ({ page, body, remote, server }) => {
+    const hold = server.holdApprovalAnswers();
+    await page.getByRole("button", { name: "適用", exact: true }).first().click();
+    // The server has written the approval; its answer is held, and this fixture sends nothing over the socket.
+    await hold.written;
+    expect(hasImage(remote.project() as unknown as SigmaDocument)).toBe(true);
+    const placed = page.locator(PLACED_FIGURE);
+    await expect(placed).toHaveCount(0);
+    // The connection drops. The app reconnects and syncs: the figure comes as an ordinary remote change.
+    server.dropConnections();
+    await expect(placed.first()).toBeVisible({ timeout: 30_000 });
+
+    await body.click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText(TYPED);
+    await expect(body).toContainText(TYPED);
+    // The text reaches the server while the approval still has not answered.
+    await expect.poll(() => JSON.stringify(remote.project()), { timeout: 30_000 }).toContain(TYPED);
+    await page.screenshot({ path: testInfo.outputPath("ai-approval-reconnect-typed.png") });
+
+    hold.release();
+    await expect(page.locator("[data-ai-proposal-card]")).toHaveCount(0, { timeout: 30_000 });
+    await expect(body).toHaveText(`共有教材の本文${TYPED}`);
+    await expect(placed.first()).toBeVisible();
+    const project = remote.project() as unknown as SigmaDocument;
+    expect(JSON.stringify(project)).toContain(TYPED);
+    expect(hasImage(project)).toBe(true);
+    await expect(page.getByRole("status", { name: "クラウド保存済み" })).toBeVisible({ timeout: 30_000 });
+    await page.screenshot({ path: testInfo.outputPath("ai-approval-reconnect-answered.png") });
   });
 });
