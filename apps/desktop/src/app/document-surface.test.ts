@@ -1,4 +1,5 @@
 import path from "node:path";
+import { resolveDocumentSurfaceValues } from "../../tests/helpers/document-surface-values";
 import { readStylesheet as readFileSync } from "../../tests/helpers/read-stylesheet";
 
 import { describe, expect, it } from "vitest";
@@ -28,7 +29,6 @@ const GLOBALS_EXCEPTIONS: Record<string, string> = {
   ".print-a4-page":
     "@media print 内の実紙面向け上書き。共有ファイルに @media print を置くとエディタクロームの display:none までビューアに降る",
   ".print-a4-page:last-child": "同上",
-  ".text-formatting-mark": "編集記号の非表示は実印刷だけの上書き。共有CSSへ @media print を移さない",
   ".sigma-doc-box-title:empty": "空タイトルのプレースホルダはエディタ専用の入力アフォーダンス",
   ".sigma-doc-box-title:empty::before": "同上 (『タイトル』プレースホルダ)",
   ".sigma-doc-box-title:empty:focus::before": "同上",
@@ -283,6 +283,12 @@ function definesDocumentSurface(selector: string): boolean {
 describe("document-surface.css is the single source for the printable document surface", () => {
   it("is imported by globals.css", () => {
     expect(globalsCss).toContain('@import "./document-surface.css";');
+  });
+
+  it("reads the document values (--doc-*) before the shared file that uses them", () => {
+    const values = globalsCss.indexOf('@import "./document-surface-values.css";');
+    expect(values).toBeGreaterThanOrEqual(0);
+    expect(values).toBeLessThan(globalsCss.indexOf('@import "./document-surface.css";'));
   });
 
   it("owns something (the scanner really parsed the shared file)", () => {
@@ -633,10 +639,12 @@ describe("枠レイヤを落とすとセグメントの border に戻る", () =>
 
   it("keeps the Common Test choice oval identical in static and editable math", () => {
     const selector = `.${KYOUTSUU_CHOICE_CLASS}`;
-    const staticChoice = ruleDeclarations(documentSurfaceCss, selector);
+    // 編集中の数式 (MathLive) の style は値を直書きするので、紙面の値 (`var(--doc-*)`) を戻して比べる。
+    const staticCss = resolveDocumentSurfaceValues(documentSurfaceCss);
+    const staticChoice = ruleDeclarations(staticCss, selector);
     const editableChoice = ruleDeclarations(SIGMA_MATHLIVE_MACRO_STYLES, selector);
     const staticText = ruleDeclarations(
-      documentSurfaceCss,
+      staticCss,
       `${selector} > .ML__text`,
     );
     const editableText = ruleDeclarations(

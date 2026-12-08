@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { resolveDocumentSurfaceValues } from "../../../tests/helpers/document-surface-values";
 import { readStylesheet as readFileSync } from "../../../tests/helpers/read-stylesheet";
 
 import { Editor, getSchema, type Editor as TiptapEditor } from "@tiptap/core";
@@ -62,9 +63,9 @@ import type { TiptapDoc } from "@/lib/tiptap-adapter";
  * 編集専用のアフォーダンスは `globals.css`。どちらに書かれていても拾えるよう両方読む。
  */
 function readBoxStylesheets(): string {
-  return ["../../app/globals.css", "../../app/document-surface.css"]
+  return resolveDocumentSurfaceValues(["../../app/globals.css", "../../app/document-surface.css"]
     .map((relativePath) => readFileSync(new URL(relativePath, import.meta.url), "utf8"))
-    .join("\n");
+    .join("\n"));
 }
 
 describe("SigmaDoc text identity", () => {

@@ -760,12 +760,13 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 
 - 値の規則は CSS (`src/**/*.css`) と、`src` 以下の JS・TS のすべて (`.ts`・`.tsx`・`.js`・`.jsx`・`.mjs`・`.cjs`・`.mts`・`.cts`) に掛かる。JS・TS では JSX の `style={{…}}` と `CSS.registerProperty` の初期値を見る
 - 値の規則を外すのは、教材の中身 (紙面の色や組版) だけを描くと確かめたファイルだけ。`eslint.config.mjs` の `DOCUMENT_CONTENT_FILES` にファイルを1つずつ書き、理由を1行付ける。フォルダごとには外さないので、`features/rendering/` などに新しく足したファイルも検査される。一覧のファイルに操作の要素 (`<button>`・`<input>`・`onClick`・操作の `role`・`tabIndex` など) やアプリの文言 (`useT()`・i18n の import)・共通部品の import があると `pnpm test:scripts` が落ちる。教材の描画と操作の UI が混ざるファイルは一覧に入れずに検査し、操作の UI を足すなら別のコンポーネントのファイルに分ける
+- CSS はルールのファイルを外さず、値の定義だけを外す。印刷・PDF・ビューア・編集画面で共有する紙面の CSS (`document-surface.css`) は検査し、紙面の値 (色・余白・角丸・文字の大きさ・影) は `document-surface-values.css` の `:root` に `--doc-*` (影は `--shadow-doc-*`) として定義して `var()` で読む。外すのはこの定義のファイルだけで、`:root` に `--doc-*` を定義する以外のもの (セレクタの付いたルール、at-rule、ほかの宣言) を書くと `pnpm test:scripts` が落ちる。`--doc-*` を読めるのは `document-surface.css` だけで、アプリの画面の CSS や `style` から読むと同じく落ちる。編集画面だけの見た目 (編集記号や操作の案内) はエディタ側の CSS に置いてトークンを使う。要素ごとの教材の設定 (囲み枠の余白、問題番号の文字の位置など) から `max()` や倍数で求める値は、`:root` で `var()` を解くと要素ごとの値を読めないので、`document-surface.css` に残して理由つきの1行の例外にする
 - テスト (`*.test.*`・`*.spec.*`) には値の規則も部品の規則も掛けない。期待値や入力として、直書きの値や素の要素を書くため。`no-os-picker` と `explained-exception` だけは、テストを含むすべての JS・TS に掛ける
 - 値は CSS の構文として読み (css-tree の木)、CSS と `style={{…}}` に同じ検査をかける。どの値を通すかは下の「許す形」の一覧で決める
 - 名前は、ブラウザと同じくエスケープを解いてから比べる (`col\or` は `color`、`\72 ed` は `red`)。プロパティ名は `-webkit-` などの接頭辞も外す
 - 強制カラーモードの色の例外は、`@media` の条件を読み、どの場合も `forced-colors: active` を満たすときだけ。`forced-colors: none`、`not` で打ち消した条件、`or` や `,` で別の条件と並べたもの、条件の中のコメントは例外にならない
 - `style={{…}}` で見るのは、そこに直接書いた文字列と数値の値だけ (`as const` などの型の注釈は外して読む)。変数や関数で組み立てた値と、`style={styles}` のように外で作ったオブジェクトはまだ見ない ([#579](https://github.com/Atsu-Taiyo/SIGMA-Studio/issues/579))
-- トークンの値を書いてよいのは `controls.css` と `palette.css` の `:root` だけ
+- トークンの値を書いてよいのは `controls.css` と `palette.css` の `:root` だけ。教材の紙面の値 (`--doc-*`) は `document-surface-values.css` の `:root` に書く
 - 部品の規則 (`use-*`) も `src` 以下の JS・TS のすべてに掛け、共通部品そのもの (`components/ui/`) には掛けない
 
 ### 許す形
