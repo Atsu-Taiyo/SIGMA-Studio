@@ -1,0 +1,66 @@
+{
+  "version": "2.0",
+  "docId": "doc_verify_missing_application_font",
+  "metadata": {
+    "title": "フォント資源の無い教材"
+  },
+  "content": [
+    {
+      "type": "paragraph",
+      "id": "paragraph_missing_font",
+      "children": [
+        {
+          "type": "text",
+          "text": "試験開始の鐘がなるまで",
+          "fontFamily": "MS Mincho-0000test"
+        }
+      ]
+    }
+  ],
+  "outputProfiles": {
+    "student": {
+      "showSolutions": false
+    },
+    "teacher": {
+      "showSolutions": true
+    },
+    "answerBook": {
+      "showSolutions": true,
+      "onlySolutions": true
+    }
+  },
+  "pageLayout": {
+    "preset": "B5",
+    "orientation": "portrait",
+    "pageSize": {
+      "widthMm": 182,
+      "heightMm": 257
+    },
+    "marginsMm": {
+      "top": 15,
+      "right": 15,
+      "bottom": 15,
+      "left": 15
+    },
+    "flow": {
+      "type": "columns",
+      "columnCount": 1,
+      "columnGapMm": 8
+    },
+    "overlay": {
+      "overlaySnapshot": {
+        "version": 1,
+        "assets": {},
+        "shapes": [],
+        "extensions": {
+          "sigma.font-references": [
+            {
+              "family": "MS Mincho-0000test",
+              "resourceId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
