@@ -58,7 +58,8 @@ export const TEX_MATH_SAMPLES: readonly string[] = [
   "０１２３４５６７８９＋－＝（）［］｛｝＜＞％＆＃＄＿＾～＼",
   raw`\text{ＡＢＣａｂｃ０１２＋－＝（）［］％＆＃＄、。，．「」『』・ー※〒♪々〆ヴ}`,
   "αβγδεζηθικλμνξπρστυφχψω+ΓΔΘΛΞΠΣΥΦΨΩ+→←↑↓⇒⇐⇔↔",
-  raw`\text{αβγΩ→←⇒⇔≦≧≠≒×÷±°′″…∞∴∵√∠△□○■●◎◇◆★☆}`,
+  // KaTeX draws ≠ only in math.
+  raw`\text{αβγΩ→←⇒⇔≦≧≒×÷±°′″…∞∴∵√∠△□○■●◎◇◆★☆}`,
   "△ABC∽△DEF,\\ x≒y,\\ ∠A=30°,\\ a·b,\\ f′(x),\\ A⊄B,\\ ☆,\\ ◎,\\ □",
   raw`\triangle ABC\backsim\triangle DEF,\ x\fallingdotseq y,\ a\cdotp b,\ \varpi`,
   ...chunks(Object.keys(MATH_CHARACTERS), 24).map(chunk => chunk.join(" ")),
