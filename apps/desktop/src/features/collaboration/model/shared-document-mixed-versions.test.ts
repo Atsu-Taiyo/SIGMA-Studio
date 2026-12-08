@@ -262,3 +262,140 @@ describe("the record of the clients that repair (MISS.md R34)", () => {
     for (const replica of [older, newer, ...relay.servers]) expect(recorded(replica)).toEqual(record);
   });
 });
+
+describe("putting back a lost shape near the size limit (MISS.md R34)", () => {
+  /**
+   * First shapes went in at once on a material made `filler` characters larger: "lost" is no
+   * longer shown, "kept" is. The server's copy.
+   */
+  function lostShapeMaterial(filler: number): SharedDocument {
+    const seed = new SharedDocument();
+    seed.doc.clientID = 1;
+    seed.initialize({ ...initialDocument(), metadata: { title: "混在", filler: "x".repeat(filler) } }, { sharedDocumentId: "shared-mixed", epoch: 1 });
+    const state = seed.snapshot();
+    seed.destroy();
+    const server = new SharedDocument(state);
+    // Of two figure layers made at once, the one by the higher client id stays.
+    for (const [clientID, id, x] of [[2, "lost", 10], [3, "kept", 200]] as const) {
+      const device = new SharedDocument(state);
+      device.doc.clientID = clientID;
+      addShape(device, id, x);
+      server.applyUpdate(device.difference(server.vector()));
+      device.destroy();
+    }
+    expect(shapeIds(server)).toEqual(["kept"]);
+    return server;
+  }
+  let nearLimitFiller: number | undefined;
+  /** The material `slack` bytes under the size limit (Internal #46's review used 64). */
+  function nearLimit(slack: number): SharedDocument {
+    if (nearLimitFiller === undefined) {
+      const measured = 3_000_000;
+      const probe = lostShapeMaterial(measured);
+      nearLimitFiller = measured + MAX_DOCUMENT_BYTES - probe.snapshot().byteLength;
+      probe.destroy();
+    }
+    const server = lostShapeMaterial(nearLimitFiller - slack);
+    expect(server.snapshot().byteLength).toBe(MAX_DOCUMENT_BYTES - slack);
+    return server;
+  }
+  /** What `writer` sends for `write`: each of its transactions, in order, as the app sends them. */
+  function sent(writer: Replica, write: () => void): Uint8Array[] {
+    const updates: Uint8Array[] = [];
+    const record = (update: Uint8Array) => updates.push(update);
+    writer.doc.on("update", record);
+    try {
+      write();
+    } finally {
+      writer.doc.off("update", record);
+    }
+    return updates;
+  }
+  /** Passes `updates` in order through each server's check, as the room takes a write. */
+  function accept(servers: Replica[], updates: Uint8Array[]) {
+    for (const update of updates)
+      for (const server of servers) {
+        server.prepareUpdate(update, () => {}).destroy();
+        server.applyUpdate(update);
+      }
+  }
+  type Writer = new (state: Uint8Array) => Replica;
+  /** Short writes. The server writes an approved proposal and the catalog's title on a copy of its document, and commits the difference. */
+  const WRITES: Record<string, (server: SharedDocument, writer: Writer) => Uint8Array[]> = {
+    "an approved proposal written by the server": (server, writer) => {
+      const candidate = new writer(server.snapshot());
+      candidate.doc.clientID = 10;
+      edit(candidate, (value) => setText(value, "p_new", "新しい版の段落。"));
+      return [candidate.difference(server.vector())];
+    },
+    "the catalog's title written by the server": (server, writer) => {
+      const candidate = new writer(server.snapshot());
+      candidate.doc.clientID = 10;
+      edit(candidate, (value) => { (value.metadata as ObjectValue).title = "題名"; });
+      return [candidate.difference(server.vector())];
+    },
+    "an edit from a device": (server, writer) => {
+      const device = new writer(server.snapshot());
+      device.doc.clientID = 10;
+      return sent(device, () => edit(device, (value) => setText(value, "p_new", "新しい版の段落。")));
+    },
+  };
+  /** A device's next edit, which the server takes on the next sync. */
+  function nextEdit(server: SharedDocument, writer: Writer): Uint8Array[] {
+    const device = new writer(server.snapshot());
+    device.doc.clientID = 20;
+    return sent(device, () => edit(device, (value) => setText(value, "p_old", "古い版の段落。")));
+  }
+
+  it.each(Object.keys(WRITES))("takes %s 64 bytes under the limit, and the next edit, leaving the repair for later", (name) => {
+    const write = (writer: Writer) => {
+      const server = nearLimit(64);
+      // 0.547.0's copy is the one the server in use has (before the repair, MISS.md R34).
+      const older = new SharedDocument0547(server.snapshot());
+      accept([server, older], WRITES[name](server, writer));
+      accept([server, older], nextEdit(server, writer));
+      older.destroy();
+      return server;
+    };
+    // 0.547.0's code takes both, and does not repair.
+    const reference = write(SharedDocument0547);
+    const server = write(SharedDocument);
+    // Nothing more was written: the shape waits for room.
+    expect(server.snapshot().byteLength).toBe(reference.snapshot().byteLength);
+    expect(shapeIds(server)).toEqual(["kept"]);
+    // The server's later requests read the material (its snapshot).
+    expect(() => server.project()).not.toThrow();
+  }, 120_000);
+
+  it.each(Object.keys(WRITES))("still puts the lost shape back with %s when there is room", (name) => {
+    const server = lostShapeMaterial(3_000_000);
+    accept([server], WRITES[name](server, SharedDocument));
+    expect(shapeIds(server)).toEqual(["kept", "lost"]);
+  });
+
+  it("writes nothing for the shape while there is no room, and puts it back once there is", () => {
+    // Within a whole update of the limit, besides the repair.
+    const filler = MAX_DOCUMENT_BYTES - 1_500_000;
+    const edits = (device: Replica) => [1, 2, 3].flatMap((round) =>
+      sent(device, () => edit(device, (value) => setText(value, "p_new", `新しい版の編集 ${round}`))));
+    const reference = lostShapeMaterial(filler);
+    const before = new SharedDocument0547(reference.snapshot());
+    before.doc.clientID = 10;
+    accept([reference], edits(before));
+    const server = lostShapeMaterial(filler);
+    const device = new SharedDocument(server.snapshot());
+    device.doc.clientID = 10;
+    accept([server], edits(device));
+    // Three edits cost what they did without a repair, and leave the shape where it was.
+    expect(server.snapshot().byteLength).toBe(reference.snapshot().byteLength);
+    expect(shapeIds(device)).toEqual(["kept"]);
+    // Another device clears the large field: the next edit after it puts the shape back.
+    const other = new SharedDocument(server.snapshot());
+    other.doc.clientID = 20;
+    accept([server], sent(other, () => edit(other, (value) => { (value.metadata as ObjectValue).filler = ""; })));
+    device.applyUpdate(server.difference(device.vector()));
+    accept([server], sent(device, () => edit(device, (value) => setText(value, "p_new", "空いた後の編集"))));
+    expect(shapeIds(device)).toEqual(["kept", "lost"]);
+    expect(shapeIds(server)).toEqual(["kept", "lost"]);
+  }, 120_000);
+});

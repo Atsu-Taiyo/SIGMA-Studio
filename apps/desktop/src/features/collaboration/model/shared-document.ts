@@ -26,6 +26,7 @@ const DIMENSION_FIELDS = ["w", "h", "r", "rx", "ry"];
 type Entry = { id: string; token: string };
 type Placement = Entry & { list: string };
 type StackItem = Y.UndoManager["undoStack"][number];
+type LostEntry = { id: string; list: string; target: Y.Array<Stored> };
 /** One undo or redo: the stack it pops from, and what its filter has worked out so far. */
 interface UndoPass {
   steps: StackItem[];
@@ -35,6 +36,14 @@ type Stored = Value | Y.Map<Stored> | Y.Array<Stored> | Y.XmlFragment;
 export const INITIALIZE_ORIGIN = Symbol("collaboration.initialize");
 export const REMOTE_ORIGIN = Symbol("collaboration.remote");
 export const LOCAL_ORIGIN = Symbol("collaboration.local");
+/**
+ * Room a repair leaves under the size limits (MISS.md R34): one whole update, the largest a server
+ * takes, so the write a repair comes with (an edit, an undo, an approved proposal, the catalog's
+ * title) never fails the size check for the repair's sake. It also covers edits the server has and
+ * this replica has not received yet, up to that size.
+ */
+const REPAIR_ROOM_BYTES = MAX_UPDATE_BYTES;
+
 /** `repairLostEntries`: sent like a local write, but not part of any undo step. */
 export const REPAIR_ORIGIN = Symbol("collaboration.repair");
 
@@ -234,10 +243,23 @@ export class SharedDocument {
    *
    * Runs in its own transaction: it is sent like a local write, and undoing the write that came
    * with it does not lose the entities again.
+   *
+   * The repair is extra to the write it comes with, and is left out when the document with it would
+   * not keep `REPAIR_ROOM_BYTES` under the size limits: a write that fits without it must not be
+   * refused for it (the server writes an approved proposal and the catalog's title through `change`,
+   * and the title is written again before each request). Nothing is written then, and the entities
+   * stay lost until a later try finds room: the next write after another writer's update, an undo or
+   * redo, or the next opening of the document.
    */
   private repairLostEntries(skip?: ReadonlySet<string>): void {
+    const lost = this.lostEntries(skip);
+    if (lost.length > 0 && this.repairFits(lost)) this.writeRepair(lost);
+  }
+
+  /** The entities `repairLostEntries` would list again, with the list each goes to. */
+  private lostEntries(skip?: ReadonlySet<string>): LostEntry[] {
     const tokens = new Map<Y.Array<Stored>, Set<string>>();
-    const lost: { id: string; list: string; target: Y.Array<Stored> }[] = [];
+    const lost: LostEntry[] = [];
     for (const [id, placement] of [...this.effectivePlacements()].sort(([a], [b]) => a.localeCompare(b))) {
       const entity = this.entities._map.get(id);
       if (
@@ -254,7 +276,10 @@ export class SharedDocument {
       }
       if (!listed.has(placement.token)) lost.push({ id, list: placement.list, target });
     }
-    if (lost.length === 0) return;
+    return lost;
+  }
+
+  private writeRepair(lost: readonly LostEntry[]): void {
     this.doc.transact(() => {
       for (const { id, list, target } of lost) {
         const entry = { id, token: crypto.randomUUID() };
@@ -262,6 +287,34 @@ export class SharedDocument {
         this.placements.set(id, { ...entry, list });
       }
     }, REPAIR_ORIGIN);
+  }
+
+  /**
+   * Whether the document with this repair keeps `REPAIR_ROOM_BYTES` under both size limits the
+   * server checks (`prepareUpdate`: the stored state and the projected document). Tried on a copy
+   * under this client's id, so it costs as many bytes as here; only when something is lost. A
+   * document without the room before the repair skips the copy.
+   */
+  private repairFits(lost: readonly LostEntry[]): boolean {
+    const limit = MAX_DOCUMENT_BYTES - REPAIR_ROOM_BYTES;
+    const state = this.snapshot();
+    if (state.byteLength > limit) return false;
+    const trial = new SharedDocument(state);
+    try {
+      trial.doc.clientID = this.doc.clientID;
+      trial.writeRepair(lost.flatMap(({ id, list }) => {
+        const target = trial.listAt(list);
+        return target ? [{ id, list, target }] : [];
+      }));
+      return (
+        trial.snapshot().byteLength <= limit &&
+        new TextEncoder().encode(JSON.stringify(trial.project())).byteLength <= limit
+      );
+    } catch {
+      return false;
+    } finally {
+      trial.destroy();
+    }
   }
 
   /**

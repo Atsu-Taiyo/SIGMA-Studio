@@ -3,7 +3,8 @@ import { createBlankDocument } from "@/lib/blank-document";
 import { SharedDocument } from "../model/shared-document";
 import { richText } from "../model/rich-text";
 import type { ObjectValue } from "../model/value";
-import { toBase64 } from "../model/protocol";
+import { MAX_DOCUMENT_BYTES, toBase64 } from "../model/protocol";
+import { SharedDocument as SharedDocument0547 } from "../../../../tests/fixtures/collaboration-v0.547.0/shared-document";
 import type { CollaborationBridge } from "../model/bridge";
 import { fitPresenceStateToWireBudget, RendererDocumentSession } from "./session";
 import { MAX_PRESENCE_MESSAGE_BYTES } from "../model/presence";
@@ -665,3 +666,73 @@ it("sends the repair of a shape lost with its container, and undo keeps it (MISS
     devices.forEach((device) => device.destroy());
   }
 });
+
+it("sends an edit on a material near the size limit, leaving the repair of a lost shape for later (MISS.md R34)", async () => {
+  const shapeIds = (value: { pageLayout?: { overlay?: { overlaySnapshot?: { shapes: { id: string }[] } } } }) =>
+    (value.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).map((shape) => shape.id).sort();
+  /** Two devices added the first shape at once on a material with a long paragraph; one shape is no longer shown. */
+  const material = (filler: number) => {
+    const document = createBlankDocument();
+    document.content = [
+      { type: "paragraph", id: "p1", children: [{ type: "text", text: "本文" }] },
+      { type: "paragraph", id: "p2", children: [{ type: "text", text: "x".repeat(filler) }] },
+    ];
+    const origin = new SharedDocument();
+    origin.doc.clientID = 1;
+    origin.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+    const seed = origin.snapshot();
+    [2, 3].forEach((clientID) => {
+      const device = new SharedDocument(seed);
+      device.doc.clientID = clientID;
+      const before = device.project();
+      const after = structuredClone(before) as ObjectValue & { pageLayout: ObjectValue };
+      after.pageLayout.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [{
+        id: `shape_${clientID}`, type: "geo", x: clientID * 100, y: 20, rotation: 0,
+        props: { w: 100, h: 60, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" },
+      }] } };
+      device.change(before, after);
+      origin.applyUpdate(device.difference(origin.vector()));
+      device.destroy();
+    });
+    const state = origin.snapshot();
+    origin.destroy();
+    return state;
+  };
+  // 64 bytes under the size limit, as in Internal #46's review.
+  let filler = 3_000_000;
+  let state = material(filler);
+  for (let round = 0; round < 3 && state.byteLength !== MAX_DOCUMENT_BYTES - 64; round++) {
+    filler += MAX_DOCUMENT_BYTES - 64 - state.byteLength;
+    state = material(filler);
+  }
+  expect(state.byteLength).toBe(MAX_DOCUMENT_BYTES - 64);
+  // The server in use has 0.547.0's copy, which has no repair (MISS.md R34).
+  const server = new SharedDocument0547(state);
+  expect(shapeIds(server.project() as never)).toEqual(["shape_3"]);
+  const update = vi.fn(async (_fileId: string, payload: string) => { void payload; });
+  const session = new RendererDocumentSession(
+    { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: "doc", localFileId: "file" }, state: toBase64(state), role: "editor", status: "saved", actorId: "self", assets: {} },
+    { update, presence: vi.fn(async () => {}), flush: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+  );
+  sessions.push(session);
+  try {
+    const before = session.project();
+    const edited = session.change(before, {
+      ...before,
+      content: [{ type: "paragraph", id: "p1", children: [{ type: "text", text: "本文を直す" }] }, ...before.content.slice(1)],
+    });
+    await session.flush();
+    // Every operation the app sends, in order, passes the server's check: nothing waits behind a refused repair.
+    for (const [, payload] of update.mock.calls) {
+      const bytes = Uint8Array.from(Buffer.from(payload, "base64"));
+      server.prepareUpdate(bytes, () => {}).destroy();
+      server.applyUpdate(bytes);
+    }
+    expect(JSON.stringify((server.project() as ObjectValue).content)).toContain("本文を直す");
+    // The shape waits for room, on this window too.
+    expect(shapeIds(edited)).toEqual(["shape_3"]);
+    expect(server.snapshot().byteLength).toBeLessThanOrEqual(MAX_DOCUMENT_BYTES);
+  } finally {
+    server.destroy();
+  }
+}, 120_000);
