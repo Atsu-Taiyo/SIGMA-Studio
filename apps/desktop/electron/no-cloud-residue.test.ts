@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -128,7 +128,9 @@ function repositoryTextFiles(): string[] {
     .filter((relativePath) => !BINARY_EXTENSIONS.has(path.extname(relativePath).toLowerCase()))
     .map((relativePath) => path.join(REPOSITORY_DIR, relativePath))
     // A tracked file intentionally deleted in the current worktree is already absent residue.
-    .filter((absolutePath) => existsSync(absolutePath));
+    .filter((absolutePath) => existsSync(absolutePath))
+    // A symlink (e.g. .claude/skills/<name> -> .agents/skills/<name>) is scanned at its target's own path.
+    .filter((absolutePath) => lstatSync(absolutePath).isFile());
 }
 
 describe("cloud removal boundary", () => {

@@ -15,6 +15,7 @@
 - Public packages require actual build settings, generated declarations, Bundler/NodeNext consumers, and React 18 browser checks. See `CONTRIBUTING.md`.
 - Do not publish packages, installers, or changes to release assets as a side effect of local verification.
 - Follow the "AIスキルと図・イラストの方針" section below when changing official skills, AI prompts, or MCP tool descriptions.
+- To prove a change in the running app (launch, drive like a user, keep evidence), use the `verify-sigma-studio` skill in `.agents/skills/verify-sigma-studio/` (`.claude/skills/` links to it); its `features/` map lists the user journeys to check.
 
 ## AIスキルと図・イラストの方針
 

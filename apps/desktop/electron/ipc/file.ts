@@ -1,4 +1,5 @@
 import { PdfExportProfile } from "../pdf-export-profile";
+import { ensurePdfFilePath } from "../pdf-file-path";
 import { normalizeNewFileName } from "@/lib/file-name";
 import { ipcMain } from "../trusted-ipc";
 import { app, dialog, BrowserWindow, shell, type WebContents } from "electron";
@@ -21,10 +22,6 @@ interface ExportPdfPayload {
   pageCount?: unknown;
   pageWidthMm?: unknown;
   pageHeightMm?: unknown;
-}
-
-function ensurePdfFilePath(filePath: string): string {
-  return filePath.toLowerCase().endsWith(".pdf") ? filePath : `${filePath}.pdf`;
 }
 
 function parsePdfOutputSession(payload: ExportPdfPayload): PdfOutputSessionExpectation {
