@@ -26,6 +26,9 @@ import { createTranslator } from "@/lib/i18n";
 import type { Graph3DCut, OverlayArrowShape, OverlayCalloutShape, OverlayGeoShape, OverlayGraph3DShape, OverlayGraphShape, OverlayLineShape, OverlayShape, OverlayTableShape, OverlayTextShape, SigmaTableSpec } from "@/features/document";
 import type { BoxBlockChildBlock, BoxBlockNode, ProblemNode, SigmaCommentAnchor, SigmaDocument, Graph2DSpec } from "@/types/sigma-doc";
 import type { MaterialItem } from "@/types/material";
+import { separateInsertedIds } from "@/features/collaboration/model/inserted-ids";
+import { collectIds } from "@/features/collaboration/model/shared-document";
+import type { ObjectValue } from "@/features/collaboration/model/value";
 
 /** A real 1x1 PNG: the AI overlay asset gate decodes the bytes and reads IHDR. */
 const PNG_1X1_BASE64 =
@@ -4095,24 +4098,6 @@ describe("ids of what the AI writes", () => {
       expect(repeatedIds(session.draftDocument)).toEqual([]);
     });
 
-    it("replace_block: an id the new block repeats is refused, since which item had it cannot be told", () => {
-      const session = sessionOn("p_target");
-      const before = structuredClone(session.draftDocument);
-
-      const result = executeSigmaDocAgentDraftTool(session, "draft_replace_block", {
-        targetId: "p_target",
-        block: {
-          type: "paragraph",
-          id: "p_target",
-          children: [math("m_own", "b"), { type: "text", text: " と同じ。前の文 " }, math("m_own", "b"), { type: "text", text: " 後の文" }],
-        },
-      });
-
-      expect(result.ok).toBe(false);
-      expect(result.message).toContain("m_own");
-      expect(session.draftDocument).toEqual(before);
-    });
-
     it("update_problem_content: a named area does not take an id from an area the call leaves as it was", () => {
       const session = sessionOn("q_prompt");
 
@@ -4215,6 +4200,245 @@ describe("ids of what the AI writes", () => {
       expect(created.solution[0]!.id).not.toBe("box_p");
       expect(problemOf(session.draftDocument).prompt).toEqual([expect.objectContaining({ id: "q_prompt" })]);
       expect(repeatedIds(session.draftDocument)).toEqual([]);
+    });
+
+    /**
+     * The rule for an existing id that more than one written item names (`IdAssignment` step 2): only
+     * an item of the original's type, then the one with unchanged content, then the one nearest the
+     * original's place, then the first. Nothing is refused, and the others get new ids.
+     */
+    describe("an existing id more than one written item names", () => {
+      const text = (value: string) => ({ type: "text" as const, text: value });
+      const paragraphOf = (id: string, children: unknown[]) => ({ type: "paragraph", id, children });
+      const listItem = (id: string, value: string) => ({ type: "listItem", id, children: [text(value)] });
+      const box = (id: string, title: string, blocks: unknown[]) => ({ type: "boxBlock", id, styleId: "fancybox", title: [text(title)], blocks });
+      /** Each kind of item between two neighbours in a container, with a comment on it. */
+      const documentForTable = () => {
+        const base = documentWithFormulas();
+        return parseSigmaDocument({
+          ...base,
+          content: [
+            ...base.content,
+            box("box", "枠", [
+              { type: "heading", id: "box_before", level: 3, children: [text("前の見出し")] },
+              paragraphOf("box_p", [text("枠の文 "), math("box_m", "u")]),
+              { type: "heading", id: "box_after", level: 3, children: [text("後の見出し")] },
+            ]),
+            box("outer", "外", [
+              paragraphOf("outer_before", [text("前の段落")]),
+              box("inner", "内", [paragraphOf("inner_p", [text("内の文")])]),
+              paragraphOf("outer_after", [text("後の段落")]),
+            ]),
+            { type: "list", id: "list", listType: "bullet", items: [listItem("li_before", "前の項目"), listItem("li", "項目"), listItem("li_after", "後の項目")] },
+          ],
+          comments: [
+            thread("on_m_own", onOwnFormula),
+            thread("on_box_p", { type: "block", blockId: "box_p" }),
+            thread("on_inner", { type: "block", blockId: "inner" }),
+            thread("on_li", { type: "block", blockId: "li" }),
+          ],
+        });
+      };
+      type Item = Record<string, unknown> & { id: string; type: string };
+      interface Kind {
+        targetId: string;
+        type: string;
+        original: Item;
+        changed: Item;
+        neighbours: [unknown, unknown];
+        write: (items: unknown[]) => Record<string, unknown>;
+        itemsOf: (document: SigmaDocument) => Item[];
+      }
+      const kinds: Record<string, Kind> = {
+        formula: {
+          targetId: "p_target",
+          type: "mathInline",
+          original: math("m_own", "b"),
+          changed: math("m_own", "c"),
+          neighbours: [text("前の文 "), text(" 後の文")],
+          write: (children) => paragraphOf("p_target", children),
+          itemsOf: (document) => (findBlock(document, "p_target") as unknown as { children: Item[] }).children,
+        },
+        paragraph: {
+          targetId: "box",
+          type: "paragraph",
+          original: paragraphOf("box_p", [text("枠の文 "), math("box_m", "u")]) as Item,
+          changed: paragraphOf("box_p", [text("別の文")]) as Item,
+          neighbours: [
+            { type: "heading", id: "box_before", level: 3, children: [text("前の見出し")] },
+            { type: "heading", id: "box_after", level: 3, children: [text("後の見出し")] },
+          ],
+          write: (blocks) => box("box", "枠", blocks),
+          itemsOf: (document) => (findBlock(document, "box") as unknown as { blocks: Item[] }).blocks,
+        },
+        box: {
+          targetId: "outer",
+          type: "boxBlock",
+          original: box("inner", "内", [paragraphOf("inner_p", [text("内の文")])]) as Item,
+          changed: box("inner", "内", [paragraphOf("inner_p", [text("別の文")])]) as Item,
+          neighbours: [paragraphOf("outer_before", [text("前の段落")]), paragraphOf("outer_after", [text("後の段落")])],
+          write: (blocks) => box("outer", "外", blocks),
+          itemsOf: (document) => (findBlock(document, "outer") as unknown as { blocks: Item[] }).blocks,
+        },
+        listItem: {
+          targetId: "list",
+          type: "listItem",
+          original: listItem("li", "項目") as Item,
+          changed: listItem("li", "別の項目") as Item,
+          neighbours: [listItem("li_before", "前の項目"), listItem("li_after", "後の項目")],
+          write: (items) => ({ type: "list", id: "list", listType: "bullet", items }),
+          itemsOf: (document) => (findBlock(document, "list") as unknown as { items: Item[] }).items,
+        },
+      };
+      const idsIn = (value: unknown): string[] => {
+        const ids: string[] = [];
+        const visit = (child: unknown): void => {
+          if (Array.isArray(child)) child.forEach(visit);
+          else if (child && typeof child === "object") {
+            const id = (child as { id?: unknown }).id;
+            if (typeof id === "string") ids.push(id);
+            Object.values(child).forEach(visit);
+          }
+        };
+        visit(value);
+        return ids;
+      };
+
+      /**
+       * Rewrites `kind`'s container with `written` in place of the original between its neighbours and
+       * checks that the original keeps its id, the ids inside it and its comment, and every other item
+       * gets an id the document did not hold.
+       */
+      const expectOriginalKeepsItsIds = (kind: Kind, written: { before: Item[]; original: Item; after: Item[] }) => {
+        const session = createSigmaDocAgentSession({ document: documentForTable(), selectedId: kind.targetId });
+        const idsBefore = new Set(idsIn(session.draftDocument));
+        const comments = structuredClone(session.draftDocument.comments);
+        const [leadWritten, tailWritten] = kind.neighbours;
+
+        const result = executeSigmaDocAgentDraftTool(session, "draft_replace_block", {
+          targetId: kind.targetId,
+          block: kind.write([...written.before, leadWritten, written.original, tailWritten, ...written.after]),
+        });
+
+        expect(result.ok, result.message).toBe(true);
+        const items = kind.itemsOf(session.draftDocument);
+        expect(items).toHaveLength(written.before.length + 3 + written.after.length);
+        const [lead, original, tail] = items.slice(written.before.length, written.before.length + 3);
+        expect(original!.type).toBe(kind.type);
+        expect(idsIn(original)).toEqual(idsIn(written.original));
+        expect(idsIn([lead, tail])).toEqual(idsIn(kind.neighbours));
+        for (const copy of items.filter((item) => ![lead, original, tail].includes(item))) {
+          for (const id of idsIn(copy)) expect(idsBefore.has(id), id).toBe(false);
+        }
+        expect(session.draftDocument.comments).toEqual(comments);
+        expect(repeatedIds(session.draftDocument)).toEqual([]);
+      };
+
+      const copyCases = Object.keys(kinds).flatMap((kind) => (
+        (["before", "after"] as const).flatMap((position) => (
+          (["same", "changed"] as const).flatMap((content) => (
+            [1, 2].map((copies) => ({ kind, position, content, copies }))
+          ))
+        ))
+      ));
+      it.each(copyCases)("$kind: $copies copy/copies $position the original, content $content — the original keeps its id", ({ kind, position, content, copies }) => {
+        const shape = kinds[kind]!;
+        const copy = () => structuredClone(content === "same" ? shape.original : shape.changed);
+        const written = Array.from({ length: copies }, copy);
+        expectOriginalKeepsItsIds(shape, {
+          before: position === "before" ? written : [],
+          original: structuredClone(shape.original),
+          after: position === "after" ? written : [],
+        });
+      });
+
+      it.each(Object.keys(kinds).flatMap((kind) => (["same", "changed"] as const).map((content) => ({ kind, content }))))(
+        "$kind: the only item that names the id keeps it, content $content",
+        ({ kind, content }) => {
+          const shape = kinds[kind]!;
+          expectOriginalKeepsItsIds(shape, {
+            before: [],
+            original: structuredClone(content === "same" ? shape.original : shape.changed),
+            after: [],
+          });
+        },
+      );
+
+      it.each([
+        { name: "a formula naming a paragraph's id", kind: "paragraph", extra: paragraphOf("p_new", [text("新しい文 "), math("box_p", "c")]) },
+        { name: "a paragraph naming a formula's id", kind: "paragraph", extra: paragraphOf("box_m", [text("新しい文")]) },
+        { name: "a box naming a paragraph's id", kind: "paragraph", extra: box("box_p", "新しい枠", [paragraphOf("p_new", [text("新しい文")])]) },
+        { name: "a formula naming a list item's id", kind: "listItem", extra: { type: "listItem", id: "li_new", children: [math("li", "c")] } },
+      ])("type: $name takes a new id, and the original keeps its own", ({ kind, extra }) => {
+        const shape = kinds[kind]!;
+        expectOriginalKeepsItsIds(shape, { before: [], original: structuredClone(shape.original), after: [extra as Item] });
+      });
+
+      it("reviewer: formulas b and c both named with b's id — b keeps the id and the comment, c takes a new one", () => {
+        for (const children of [
+          [text("前の文 "), math("m_own", "b"), text(" と "), math("m_own", "c"), text(" 後の文")],
+          [math("m_own", "c"), text(" と、前の文 "), math("m_own", "b"), text(" 後の文")],
+        ]) {
+          const session = createSigmaDocAgentSession({ document: documentForTable(), selectedId: "p_target" });
+
+          const result = executeSigmaDocAgentDraftTool(session, "draft_replace_block", { targetId: "p_target", block: paragraphOf("p_target", children) });
+
+          expect(result.ok, result.message).toBe(true);
+          const formulas = formulasOf(session.draftDocument, "p_target");
+          expect(formulas.find(({ tex }) => tex === "b")?.id).toBe("m_own");
+          expect(formulas.find(({ tex }) => tex === "c")?.id).not.toBe("m_own");
+          expect(session.draftDocument.comments).toEqual(expect.arrayContaining([expect.objectContaining({ id: "on_m_own", anchor: onOwnFormula })]));
+          expect(repeatedIds(session.draftDocument)).toEqual([]);
+        }
+      });
+
+      it("reviewer: a new formula named with the paragraph box_p's id never takes it, whether or not the paragraph is written", () => {
+        const formula = math("box_p", "c");
+        for (const blocks of [
+          [paragraphOf("box_p_rewritten", [text("書き直した枠の文 "), formula])],
+          [paragraphOf("box_p", [text("書き直した枠の文 "), formula])],
+        ]) {
+          const session = createSigmaDocAgentSession({ document: documentForTable(), selectedId: "box" });
+
+          const result = executeSigmaDocAgentDraftTool(session, "draft_replace_block", { targetId: "box", block: box("box", "枠", blocks) });
+
+          expect(result.ok, result.message).toBe(true);
+          const [paragraph] = (findBlock(session.draftDocument, "box") as BoxBlockNode).blocks;
+          expect(formulasOf(session.draftDocument, paragraph!.id).map(({ id }) => id)).not.toContain("box_p");
+          if (blocks[0]!.id === "box_p") expect(paragraph!.id).toBe("box_p");
+          else expect(paragraph!.id).toMatch(/^ai_paragraph_/);
+          expect(repeatedIds(session.draftDocument)).toEqual([]);
+        }
+      });
+
+      it.each((["arrow", "table", "graph"] as const).flatMap((figure) => [1, 2].map((count) => ({ figure, count }))))(
+        "figures: $count $figure(s) written with an existing shape's id take new ids, and the shape keeps its id and comment",
+        ({ figure, count }) => {
+          const onShape = thread("on_shape", { type: "overlayShape", shapeIds: ["text_shape"] });
+          const session = createSigmaDocAgentSession({
+            document: parseSigmaDocument({ ...documentForTable(), comments: [onShape] }),
+            selectedId: "p_target",
+          });
+          const idsBefore = new Set(idsIn(session.draftDocument));
+          const insert = () => figure === "arrow"
+            ? executeSigmaDocAgentDraftTool(session, "draft_insert_shape", { targetId: "p_target", id: "text_shape", kind: "arrow", start: { x: 30, y: 140 }, end: { x: 180, y: 140 } })
+            : figure === "table"
+              ? executeSigmaDocAgentDraftTool(session, "draft_insert_table", { targetId: "p_target", id: "text_shape", cells: [["1"]] })
+              : executeSigmaDocAgentDraftTool(session, "draft_insert_graph", { targetId: "p_target", id: "text_shape", curves: [{ expr: "x" }] });
+
+          const results = Array.from({ length: count }, insert);
+
+          expect(results.map(({ ok }) => ok)).toEqual(Array(count).fill(true));
+          for (const result of results) expect(idsBefore.has(createdShape(session, result)!.id)).toBe(false);
+          expect(findOverlayShape(session.draftDocument, "text_shape")).toMatchObject({ type: "text" });
+          expect(session.draftDocument.comments).toEqual([expect.objectContaining({ id: "on_shape", anchor: onShape.anchor })]);
+          // Ids inside a figure (a table's columns, a graph's curves) start alike in every figure the AI
+          // draws; the shared document separates those when it writes the change (`separateInsertedIds`).
+          const before = documentForTable() as unknown as ObjectValue;
+          const written = separateInsertedIds(before, session.draftDocument as unknown as ObjectValue, () => false, collectIds(before));
+          expect(repeatedIds(written)).toEqual([]);
+        },
+      );
     });
 
     it("figures: a shape, table or graph written with a shape's id takes a new one", () => {

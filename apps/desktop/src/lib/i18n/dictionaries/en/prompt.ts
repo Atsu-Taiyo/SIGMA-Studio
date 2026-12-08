@@ -428,7 +428,6 @@ export const prompt = {
       whiteboardAreaUnsupported: "The area parameter cannot be used in whiteboard mode. Specify absolute coordinates (x, y) with insert_shape.",
       whiteboardCanvasTargetRequired: "To insert on a whiteboard, specify targetId: \"CANVAS\" and absolute coordinates (x, y).",
       unspecifiedId: "ID not specified",
-      writtenIdRepeated: "The id {{p0}} is on two items of what you wrote, so which one is the existing item cannot be told. Write an existing item's id on that one item only, and leave the id out of a copy or anything new (the app gives it one).",
       updateRichContent1: "Do not specify text and runs together.",
       updateRichContent2: "Specify one of text, runs, or pagination.",
       formatInline1: "Specify at least one formatting property to change.",

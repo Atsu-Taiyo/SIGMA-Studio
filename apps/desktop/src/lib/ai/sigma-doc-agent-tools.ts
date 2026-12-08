@@ -3581,12 +3581,21 @@ function assertNewBlockIds(session: SigmaDocAgentSession, ids: string[], targetI
  * 1. Every id the document holds stays with the item that holds it, and is reserved before anything
  *    is named. That includes what the call leaves as it was in the block it changes: the text around
  *    a replaced range and the problem areas the call does not name.
- * 2. In a rewrite, an item of the written value that is the same as one in `replaced` (only what the
- *    write takes out) takes back its id: the AI wrote that id for it, or it is a formula without one
- *    and `replaced` has a formula with the same TeX (paired in reading order). An id written for two
- *    items is refused: which of them is the item that had it cannot be told.
- * 3. Everything else gets a new id. An id the AI wrote for it is never used, so a copy never takes
- *    the id of what it copied, and an item the write keeps never loses its own (step 1).
+ * 2. In a rewrite, each item of `replaced` (only what the write takes out) gives its id back to one
+ *    item of the written value at most, chosen in this order:
+ *    a. Only an item of the same type that names the id is a candidate.
+ *    b. Of those, the ones whose content is unchanged (a formula's TeX, the text a block holds).
+ *    c. Of those, the one that stands at the original's place, then the first in reading order. A place
+ *       is told by the text around it (formulas read as `$TeX$`): the candidate with the most of the
+ *       text that stood just before and just after the original still next to it. Offsets are not
+ *       used, since a copy written ahead of the original moves it and can take its old offset.
+ *    A formula that keeps no id this way takes back the id of a formula with the same TeX that no
+ *    item kept, by the same b and c (a replacement given as text has no ids).
+ * 3. Everything else gets a new id. An id the AI wrote for it is never used, so a copy, or an item
+ *    of another type, never takes the id of what it copied, and an item the write keeps never loses
+ *    its own (step 1). No write is refused for the ids it names.
+ *
+ * Comments and anything else that points at an id follow the item that keeps it.
  *
  * Callers pass only the parts a write changes; the parts it keeps never pass through here.
  */
@@ -3668,35 +3677,85 @@ const NEW_ID_PREFIXES: Record<string, string> = {
   section: "ai_section",
 };
 
+/** An item with an id in a value read as text (formulas as `$TeX$`): where it sits and the text it holds. */
+interface PlacedItem {
+  item: IdentifiedValue;
+  start: number;
+  end: number;
+  content: string;
+}
+
+/** Every item with an id in `value`, in reading order, and the text `value` holds. */
+function placeIdentifiedItems(value: unknown): { items: PlacedItem[]; text: string } {
+  const items: PlacedItem[] = [];
+  let length = 0;
+  const read = (node: unknown): string => {
+    if (Array.isArray(node)) return node.map(read).join("");
+    if (!isRecord(node)) return "";
+    const placed = typeof node.id === "string"
+      ? { item: node as IdentifiedValue, start: length, end: length, content: "" }
+      : undefined;
+    if (placed) items.push(placed);
+    let text = node.type === "text" && typeof node.text === "string"
+      ? node.text
+      : node.type === "mathInline" && typeof node.tex === "string" ? `$${node.tex}$` : "";
+    length += text.length;
+    for (const child of Object.values(node)) text += read(child);
+    if (placed) {
+      placed.end = length;
+      placed.content = text;
+    }
+    return text;
+  };
+  return { items, text: read(value) };
+}
+
+/** How many characters `a` and `b` share at their start, or at their end with `fromEnd`. */
+function sharedRunLength(a: string, b: string, fromEnd = false): number {
+  const limit = Math.min(a.length, b.length);
+  let shared = 0;
+  while (shared < limit && (fromEnd ? a[a.length - 1 - shared] === b[b.length - 1 - shared] : a[shared] === b[shared])) shared += 1;
+  return shared;
+}
+
 /** Steps 2 and 3 of `IdAssignment` for one written value; a column layout's `columnStartIds` follow its children. */
 function nameWrittenItems<T>(written: T, replaced: unknown, mint: (prefix: string) => string): T {
-  const replacedIds = new Set<string>();
-  const replacedFormulas: { id: string; tex: unknown }[] = [];
-  visitIdentifiedValues(replaced, (item) => {
-    if (replacedIds.has(item.id)) return;
-    replacedIds.add(item.id);
-    if (item.type === "mathInline") replacedFormulas.push({ id: item.id, tex: item.tex });
-  });
-  const items: IdentifiedValue[] = [];
-  visitIdentifiedValues(written, (item) => { items.push(item); });
+  const before = placeIdentifiedItems(replaced);
+  const after = placeIdentifiedItems(written);
+  const originals = new Map<string, PlacedItem>();
+  for (const placed of before.items) {
+    if (!originals.has(placed.item.id)) originals.set(placed.item.id, placed);
+  }
 
   const names = new Map<IdentifiedValue, string>();
-  const claimed = new Set<string>();
-  for (const item of items) {
-    if (!replacedIds.has(item.id)) continue;
-    if (claimed.has(item.id)) throw new Error(tv("tools.writtenIdRepeated", { p0: item.id }));
-    claimed.add(item.id);
-    names.set(item, item.id);
+  /** Steps 2b and 2c: the candidate that keeps `original`'s id, if any. */
+  const giveBack = (original: PlacedItem, candidates: PlacedItem[]): void => {
+    const unchanged = candidates.filter(({ content }) => content === original.content);
+    const textBefore = before.text.slice(0, original.start);
+    const textAfter = before.text.slice(original.end);
+    const surroundings = (candidate: PlacedItem) => (
+      sharedRunLength(after.text.slice(0, candidate.start), textBefore, true)
+      + sharedRunLength(after.text.slice(candidate.end), textAfter)
+    );
+    let keeper: { placed: PlacedItem; surroundings: number } | undefined;
+    for (const placed of unchanged.length > 0 ? unchanged : candidates) {
+      const score = surroundings(placed);
+      if (keeper === undefined || score > keeper.surroundings) keeper = { placed, surroundings: score };
+    }
+    if (keeper) names.set(keeper.placed.item, original.item.id);
+  };
+  for (const original of originals.values()) {
+    giveBack(original, after.items.filter(({ item }) => item.id === original.item.id && item.type === original.item.type));
   }
-  const unclaimedFormulas = replacedFormulas.filter((formula) => !claimed.has(formula.id));
-  for (const item of items) {
-    if (names.has(item)) continue;
-    const formulaIndex = item.type === "mathInline"
-      ? unclaimedFormulas.findIndex((formula) => formula.tex === item.tex)
-      : -1;
-    names.set(item, formulaIndex >= 0
-      ? unclaimedFormulas.splice(formulaIndex, 1)[0]!.id
-      : mint(NEW_ID_PREFIXES[String(item.type)] ?? "ai_node"));
+  const kept = new Set(names.values());
+  for (const original of originals.values()) {
+    if (original.item.type !== "mathInline" || kept.has(original.item.id)) continue;
+    giveBack(original, after.items.filter(({ item, content }) => (
+      item.type === "mathInline" && !names.has(item) && content === original.content
+    )));
+  }
+  for (const { item } of after.items) {
+    if (!names.has(item)) names.set(item, mint(NEW_ID_PREFIXES[String(item.type)] ?? "ai_node"));
   }
 
   const rename = (node: unknown): unknown => {
