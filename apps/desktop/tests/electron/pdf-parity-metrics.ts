@@ -1217,6 +1217,34 @@ export interface PageParityThresholds {
   regionThresholds?: Partial<Record<PageRegionKind, RegionDiffThreshold>>;
 }
 
+/**
+ * The bar a saved PDF page meets against the live editor screen. `pdf-editor-parity.spec.ts` holds
+ * the app's PDF to it, and `tests/cli/sigma-pdf.spec.ts` holds the CLI's PDF to it.
+ */
+export const PAGE_PARITY_THRESHOLDS = {
+  maxNonAaDiffRatio: 0.005,
+  maxP95TextDxPx: 1.5,
+  maxP95TextDyPx: 1.5,
+  maxTextDxPx: 2.0,
+  maxTextDyPx: 2.0,
+  regionThresholds: DEFAULT_REGION_PARITY_THRESHOLDS,
+} satisfies PageParityThresholds;
+
+/**
+ * The bar for a page with an ordered list: the app's PDF draws `<ol>` lines up to about 2.2px
+ * lower than the editor screen does (a known, deferred difference), so their lines and baselines
+ * get more room. Everything else is held to {@link PAGE_PARITY_THRESHOLDS}.
+ */
+export const ORDERED_LIST_PARITY_THRESHOLDS = {
+  ...PAGE_PARITY_THRESHOLDS,
+  maxP95TextDyPx: 2.5,
+  maxTextDyPx: 2.5,
+  regionThresholds: {
+    ...DEFAULT_REGION_PARITY_THRESHOLDS,
+    line: { maxNonAaDiffRatio: 0.06, maxNonAaInkDiffRatio: 0.2, minNonAaDiffPixels: 6 },
+  },
+} satisfies PageParityThresholds;
+
 export interface PageParityVerdict {
   ok: boolean;
   failures: string[];

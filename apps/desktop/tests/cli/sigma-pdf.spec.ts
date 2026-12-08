@@ -1,0 +1,360 @@
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+import { toBase64 } from "@/features/collaboration/model/protocol";
+import { SharedDocument } from "@/features/collaboration/model/shared-document";
+import type { ObjectValue } from "@/features/collaboration/model/value";
+import type { InlineNode, ParagraphNode, SigmaDocument } from "@/features/document";
+import { b4TwoColumnMaterial } from "../electron/pdf-output-regression.fixture";
+import { comparePageImages, comparePageTextPositions, evaluatePageParity, inspectPdf } from "../electron/pdf-parity-metrics";
+import { BUNDLED_FONT, PT_PER_MM } from "../helpers/pdf-file";
+import { CLI_PARITY_MATERIALS, licensedSvg, parityProbeMaterial, readReference, type CliParityMaterial, type ProbeDefect } from "./pdf-parity-reference";
+
+/**
+ * Prints shared materials to PDF with the built CLI (`dist-cli/sigma.cjs pdf`), as a bot on a Linux
+ * VM does, and holds each PDF to the app's editor screen for the same material with #594's parity
+ * comparison (`tests/electron/pdf-parity-metrics.ts`): every character's position, the characters
+ * on each page, and the pixels of each line, formula, formula part and figure. The reference is
+ * the app's (`tests/cli/pdf-reference`, see `pdf-parity-reference.ts`), and the app's own PDF is
+ * held to it with the same bar (`tests/electron/cli-pdf-reference.spec.ts`).
+ *
+ * Needs `NEXT_PUBLIC_TARGET=desktop next build`, then `pnpm run sigma:build -- --require-pdf`, and a
+ * Chromium the CLI can find (`npx playwright install --only-shell chromium`).
+ */
+
+const APP_ROOT = path.resolve(__dirname, "../..");
+const CLI = path.join(APP_ROOT, "dist-cli/sigma.cjs");
+const TOKEN = "sga_" + "p".repeat(43);
+const REVISION = "cli-pdf-fixture";
+
+/** What a viewer of a shared material may do: read it, nothing else. */
+const VIEWER_CAPABILITIES = Object.fromEntries([
+  "read", "editDocument", "createChildren", "rename", "move", "deleteDescendants",
+  "invite", "manageEditorViewer", "appointAdmin", "stopRootShare", "deleteRootShare", "restoreDocument", "startHierarchyShare",
+].map(key => [key, key === "read"]));
+
+const outputProfiles: SigmaDocument["outputProfiles"] = {
+  student: { showSolutions: false }, teacher: { showSolutions: true }, answerBook: { showSolutions: true, onlySolutions: true },
+};
+
+/** An image as the server keeps it: its bytes, and the Content-Type it was uploaded with (if any). */
+type StoredAsset = { bytes: Buffer; type?: string };
+type SharedMaterial = { fileId: string; title: string; document: SharedDocument; assets: Map<string, StoredAsset> };
+type CliOutput = { ok: boolean; message?: string; data?: Record<string, unknown>; error?: Record<string, unknown> };
+
+/** A fake sharing server with the requests `sigma pdf` sends: whoami, catalog, snapshot and images. */
+class SharingServer {
+  readonly materials = new Map<string, SharedMaterial>();
+  refuseSnapshot: { status: number; error: string } | undefined;
+  private readonly server = createServer((request, response) => {
+    void this.handle(request, response).catch(() => this.json(response, { error: "TEST_FIXTURE_FAILED" }, 500));
+  });
+
+  async start(): Promise<string> {
+    this.server.listen(0, "127.0.0.1");
+    await once(this.server, "listening");
+    return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+  }
+
+  stop(): void {
+    for (const material of this.materials.values()) material.document.destroy();
+    this.server.close();
+    this.server.closeAllConnections();
+  }
+
+  /**
+   * Shares `material` the way the app does: its images go to the server with their type, and the
+   * material keeps their hashes (`prepareSharedAssets`).
+   * - `addedWhileShared`: the images were added in the app after sharing began, so the material
+   *   names them by the random UUID the shared session gives them (`renderer/session.ts`).
+   * - `untyped`: the server keeps them without a type, which the app refuses to read.
+   * - `tampered`: the server returns other bytes than the ones the hash names.
+   */
+  share(material: SigmaDocument, options: { addedWhileShared?: boolean; untyped?: boolean; tampered?: boolean } = {}): string {
+    const fileId = crypto.randomUUID();
+    const assets = new Map<string, StoredAsset>();
+    const stored = JSON.parse(JSON.stringify(material)) as SigmaDocument;
+    for (const asset of Object.values(stored.pageLayout?.overlay?.overlaySnapshot?.assets ?? {}) as Array<{ props: { src?: string } }>) {
+      const match = /^data:([^;]+);base64,(.*)$/u.exec(asset.props.src ?? "");
+      if (!match) continue;
+      const bytes = Buffer.from(match[2], "base64");
+      const id = options.addedWhileShared ? crypto.randomUUID() : createHash("sha256").update(bytes).digest("hex");
+      assets.set(id, { bytes: options.tampered ? Buffer.concat([bytes, Buffer.from("\n")]) : bytes, type: options.untyped ? undefined : match[1] });
+      asset.props.src = `sigma-doc-storage://${id}`;
+    }
+    const document = new SharedDocument();
+    document.initialize(JSON.parse(JSON.stringify(stored)) as ObjectValue, { sharedDocumentId: fileId, epoch: 1 });
+    this.materials.set(fileId, { fileId, title: material.metadata.title ?? fileId, document, assets });
+    return fileId;
+  }
+
+  private json(response: ServerResponse, value: unknown, status = 200) {
+    response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
+  }
+
+  private async handle(request: IncomingMessage, response: ServerResponse) {
+    if (request.headers.authorization !== `Bearer ${TOKEN}`) return this.json(response, { error: "AGENT_TOKEN_INVALID" }, 401);
+    const nodes = [...this.materials.values()];
+    const nodeId = (material: SharedMaterial) => `node-${material.fileId}`;
+    if (request.url === "/agent/whoami") {
+      return this.json(response, {
+        userId: "fixture-user", tokenId: "fixture-token", label: "PDF fixture", access: "read",
+        nodeIds: nodes.map(nodeId), expiresAt: "2099-01-01T00:00:00Z", serverRevision: REVISION,
+      });
+    }
+    if (request.url === "/catalog/delta") {
+      return this.json(response, { revision: 1, tombstones: [], nodes: nodes.map(material => ({
+        id: nodeId(material), kind: "document", parentId: null, isShareRoot: true, ownerId: "fixture-user", createdBy: "fixture-user",
+        name: material.title, sharedDocumentId: material.fileId, state: "active", role: "viewer",
+        capabilities: VIEWER_CAPABILITIES, titleVersion: 1, revision: 1,
+      })) });
+    }
+    const [, fileId, rest] = /^\/documents\/([^/]+)\/(.*)$/u.exec(request.url ?? "") ?? [];
+    const material = this.materials.get(fileId ?? "");
+    if (material && rest === "snapshot") {
+      if (this.refuseSnapshot) return this.json(response, { error: this.refuseSnapshot.error }, this.refuseSnapshot.status);
+      return this.json(response, { state: toBase64(material.document.snapshot()), role: "viewer", epoch: 1, protocol: 1 });
+    }
+    const asset = material && rest?.startsWith("assets/") ? material.assets.get(rest.slice("assets/".length)) : undefined;
+    if (asset) return response.writeHead(200, asset.type ? { "Content-Type": asset.type } : {}).end(asset.bytes);
+    return this.json(response, { error: "AGENT_TOKEN_FORBIDDEN" }, 403);
+  }
+}
+
+/** Runs the built CLI, as a bot runs `node sigma.cjs pdf <fileId> <output.pdf>`. */
+async function runCli(args: string[], env: Record<string, string>): Promise<{ output: CliOutput; exitCode: number; seconds: number }> {
+  const started = performance.now();
+  return new Promise((resolve, reject) => {
+    execFile(process.execPath, [CLI, ...args], { env: env as NodeJS.ProcessEnv, timeout: 300_000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+      const seconds = (performance.now() - started) / 1000;
+      try {
+        resolve({ output: JSON.parse(stdout) as CliOutput, exitCode: typeof error?.code === "number" ? error.code : 0, seconds });
+      } catch {
+        reject(new Error(`sigma ${args.join(" ")} printed no JSON (${error?.message ?? "exit 0"})\n${stdout}\n${stderr}`));
+      }
+    });
+  });
+}
+
+let server: SharingServer;
+let directory: string;
+let env: Record<string, string>;
+
+test.beforeAll(() => {
+  test.skip(!existsSync(CLI), "Build the CLI first: pnpm run sigma:build -- --require-pdf");
+});
+
+test.beforeEach(async () => {
+  server = new SharingServer();
+  directory = mkdtempSync(path.join(tmpdir(), "sigma-cli-pdf-"));
+  const url = await server.start();
+  env = {
+    ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+    SIGMA_COLLABORATION_URL: url,
+    SIGMA_COLLABORATION_REVISION: REVISION,
+    SIGMA_AGENT_TOKEN: TOKEN,
+    XDG_CONFIG_HOME: path.join(directory, "config"),
+    XDG_STATE_HOME: path.join(directory, "state"),
+  };
+});
+
+test.afterEach(() => {
+  server.stop();
+  rmSync(directory, { recursive: true, force: true });
+});
+
+const pdf = (fileId: string, output: string, overrides: Record<string, string> = {}) =>
+  runCli(["--profile", path.join(directory, "profile"), "pdf", fileId, output], { ...env, ...overrides });
+
+/**
+ * #594's comparison of each page of `bytes` with the app's editor screen for `item` (`pdf-parity-reference.ts`),
+ * held to the bar the app's own PDF meets (`item.thresholds`) on every OS. Linux has no bar of its own: its
+ * Chromium rounds advances to whole pixels at scale 1, but on the materials here that moves characters at most
+ * 0.69px (p95 0.08px) against the 2px / 1.5px limits, and the pixels it changes are anti-aliasing edges.
+ */
+async function compareWithApp(item: CliParityMaterial, bytes: Uint8Array, save?: (name: string, data: Buffer) => void) {
+  const reference = await readReference(item.name);
+  const inspection = await inspectPdf(bytes);
+  const pages = [];
+  for (const [index, image] of reference.images) {
+    const page = inspection.pages[index];
+    if (!page?.image) {
+      pages.push({ page: index + 1, failures: [`page ${index + 1} is missing`] });
+      continue;
+    }
+    const imageDiff = comparePageImages(image, page.image);
+    const textDiff = comparePageTextPositions(index, reference.textRuns.get(index) ?? [], page.textItems);
+    save?.(`page-${index + 1}.png`, page.image.png);
+    save?.(`page-${index + 1}-diff.png`, imageDiff.diffPng);
+    pages.push({
+      page: index + 1,
+      nonAaDiffRatio: Number(imageDiff.nonAaDiffRatio.toFixed(6)),
+      maxRegionNonAaDiffRatioByKind: imageDiff.maxRegionNonAaDiffRatioByKind,
+      worstRegions: imageDiff.worstRegions.slice(0, 3).map(region => ({ kind: region.kind, label: region.label, nonAaDiffRatio: region.nonAaDiffRatio, nonAaInkDiffRatio: region.nonAaInkDiffRatio })),
+      text: {
+        maxDxPx: textDiff.maxDxPx, p95DxPx: textDiff.p95DxPx, maxDyPx: textDiff.maxDyPx, p95DyPx: textDiff.p95DyPx,
+        unmatched: textDiff.unmatchedSamples, charCountMismatches: textDiff.charCountMismatches,
+      },
+      failures: evaluatePageParity(imageDiff, textDiff, item.thresholds).failures,
+    });
+  }
+  return { inspection, pages, failures: pages.flatMap(page => page.failures) };
+}
+
+for (const item of CLI_PARITY_MATERIALS) {
+  test(`${item.name}: the CLI's PDF has the app's pages, paper, fonts, characters and their places`, async ({}, testInfo) => {
+    test.setTimeout(240_000);
+    const fileId = server.share(item.material());
+    const output = testInfo.outputPath(`${item.name}.pdf`);
+    const result = await pdf(fileId, output);
+    expect(result.output, JSON.stringify(result.output)).toMatchObject({ ok: true, data: {
+      fileId, file: output, pageCount: item.pages, pageWidthMm: item.paperMm.width, pageHeightMm: item.paperMm.height,
+    } });
+    expect(result.exitCode).toBe(0);
+
+    const bytes = readFileSync(output);
+    expect(bytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    const { inspection, pages, failures } = await compareWithApp(item, bytes, (name, data) => writeFileSync(testInfo.outputPath(`${item.name}-${name}`), data));
+    expect(inspection.pageCount, "pages in the PDF").toBe(item.pages);
+    inspection.pages.forEach((page, index) => {
+      expect.soft(page.widthPt, `page ${index + 1} width`).toBeCloseTo(item.paperMm.width * PT_PER_MM, 0);
+      expect.soft(page.heightPt, `page ${index + 1} height`).toBeCloseTo(item.paperMm.height * PT_PER_MM, 0);
+    });
+    const fonts = inspection.pages.flatMap(page => page.fonts);
+    expect.soft(fonts.filter(font => !font.embedded), "fonts that are not embedded").toEqual([]);
+    for (const pattern of item.fonts) expect.soft(fonts.map(font => font.name), `a font named ${pattern}`).toContainEqual(expect.stringMatching(pattern));
+    expect.soft(fonts.filter(font => font.type3 || !BUNDLED_FONT.test(font.name)), "faces the app does not bundle").toEqual([]);
+
+    const parity = { material: item.name, platform: `${process.platform}-${process.arch}`, seconds: result.seconds, pages };
+    console.log(JSON.stringify(parity));
+    writeFileSync(testInfo.outputPath("parity.json"), JSON.stringify(parity, null, 2));
+    expect.soft(failures, "differences from the app's page beyond #594's bar").toEqual([]);
+  });
+}
+
+test("a shared SVG whose <svg> starts after 4 KiB is typed by its Content-Type, as the app reads it", () => {
+  // The probe above prints it; here only that it is the shape the review found refused.
+  expect(licensedSvg().indexOf("<svg")).toBeGreaterThan(4096);
+});
+
+const PROBE = CLI_PARITY_MATERIALS.find(item => item.name === "probe")!;
+/** Each breakage and the check of #594's comparison that stops it. */
+const DEFECTS: Array<{ defect: ProbeDefect; caughtBy: RegExp }> = [
+  { defect: "decimal-point", caughtBy: /character count mismatch .*'\.'\(editor=1,pdf=0\)/u },
+  { defect: "sentence-tail", caughtBy: /max char dy \d/u },
+  { defect: "fraction-bar", caughtBy: /region \[math-part\]/u },
+];
+
+for (const { defect, caughtBy } of DEFECTS) {
+  test(`a PDF with ${defect} broken does not pass for the app's page`, async ({}, testInfo) => {
+    test.setTimeout(240_000);
+    const output = testInfo.outputPath(`probe-${defect}.pdf`);
+    const result = await pdf(server.share(parityProbeMaterial(defect)), output);
+    expect(result.output, JSON.stringify(result.output)).toMatchObject({ ok: true, data: { pageCount: 1 } });
+    const { pages, failures } = await compareWithApp(PROBE, readFileSync(output), (name, data) => writeFileSync(testInfo.outputPath(`probe-${defect}-${name}`), data));
+    writeFileSync(testInfo.outputPath("parity.json"), JSON.stringify({ defect, platform: `${process.platform}-${process.arch}`, pages }, null, 2));
+    expect(failures.join("\n")).toMatch(caughtBy);
+  });
+}
+
+test("an image added in the app after sharing began (named by a UUID) is in the CLI's PDF", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  const fileId = server.share(parityProbeMaterial(), { addedWhileShared: true });
+  const ids = [...server.materials.get(fileId)!.assets.keys()];
+  expect(ids, "the probe's SVG, stored under a UUID").toEqual([expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u)]);
+  const output = testInfo.outputPath("probe-added-while-shared.pdf");
+  const result = await pdf(fileId, output);
+  expect(result.output, JSON.stringify(result.output)).toMatchObject({ ok: true, data: { pageCount: 1 } });
+  // The figure region holds the SVG: a PDF without it, or with another, differs from the app's page there.
+  const { failures } = await compareWithApp(PROBE, readFileSync(output), (name, data) => writeFileSync(testInfo.outputPath(`added-${name}`), data));
+  expect(failures).toEqual([]);
+});
+
+test("an image named by its hash that the server returns with other bytes is refused", async () => {
+  const output = path.join(directory, "tampered.pdf");
+  const result = await pdf(server.share(parityProbeMaterial(), { tampered: true }), output);
+  expect(result).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "INVALID_ASSET_RESPONSE" } } });
+  expect(existsSync(output)).toBe(false);
+});
+
+test("an image the server returns without a type stops the PDF, as it stops the app's", async () => {
+  const output = path.join(directory, "untyped.pdf");
+  const result = await pdf(server.share(parityProbeMaterial(), { untyped: true }), output);
+  expect(result).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "PDF_IMAGE_UNAVAILABLE", retryable: false } } });
+  expect(existsSync(output)).toBe(false);
+});
+
+const text = (value: string): InlineNode => ({ type: "text", text: value });
+const math = (id: string, tex: string): InlineNode => ({ type: "mathInline", id, tex, display: "inline" });
+const paragraph = (id: string, children: InlineNode[], extra: Partial<ParagraphNode> = {}): ParagraphNode => ({ type: "paragraph", id, children, ...extra });
+
+/** A worksheet of `pages` A4 pages: each starts a new page with one problem, a formula per line and its solution. */
+function worksheet(pages: number): SigmaDocument {
+  return {
+    version: "2.0", docId: `cli_pdf_speed_${pages}`, metadata: { title: `速度見本 ${pages}ページ` },
+    content: Array.from({ length: pages }, (_, index) => ({
+      type: "problem" as const, id: `speed_problem_${index}`, tags: [], lead: [], hints: [],
+      prompt: [
+        paragraph(`speed_prompt_${index}`, [text(`第${index + 1}問　次の関数の最小値を求めよ。`)]),
+        ...Array.from({ length: 6 }, (_, line) => paragraph(`speed_line_${index}_${line}`, [
+          text(`(${line + 1}) `), math(`speed_math_${index}_${line}`, String.raw`f(x)=${line + 2}x^2-${index + line + 3}x+\frac{${line + 1}}{${index + 2}}`),
+        ])),
+      ],
+      solution: [paragraph(`speed_solution_${index}`, [text("平方完成すると "), math(`speed_root_${index}`, String.raw`f(x)=a\left(x-\frac{b}{2a}\right)^2-\frac{b^2-4ac}{4a}`)])],
+      ...(index > 0 ? { pagination: { break: true } } : {}),
+    })),
+    outputProfiles,
+    pageLayout: {
+      preset: "A4", orientation: "portrait", pageSize: { widthMm: 210, heightMm: 297 },
+      marginsMm: { top: 18, right: 18, bottom: 18, left: 18 }, flow: { type: "columns", columnCount: 1, columnGapMm: 8 },
+    },
+  };
+}
+
+for (const pages of [10, 40]) {
+  test(`speed: a ${pages}-page material prints in one command`, async ({}, testInfo) => {
+    test.setTimeout(300_000);
+    const fileId = server.share(worksheet(pages));
+    const output = testInfo.outputPath(`speed-${pages}.pdf`);
+    const result = await pdf(fileId, output);
+    expect(result.output, JSON.stringify(result.output)).toMatchObject({ ok: true, data: { pageCount: pages } });
+    const read = await inspectPdf(readFileSync(output), { renderPageIndices: [] });
+    expect(read.pageCount).toBe(pages);
+    expect(read.pages.at(-1)?.fullText).toContain(`第${pages}問`);
+    const timing = { pages, platform: `${process.platform}-${process.arch}`, seconds: Number(result.seconds.toFixed(2)) };
+    console.log(JSON.stringify(timing));
+    writeFileSync(testInfo.outputPath("timing.json"), JSON.stringify(timing));
+  });
+}
+
+test("without Chromium, the CLI names the command that installs it and exits 1", async () => {
+  // A Mac also finds Chrome in /Applications, which this check cannot hide.
+  test.skip(process.platform === "darwin", "Linux only");
+  const fileId = server.share(b4TwoColumnMaterial());
+  const empty = path.join(directory, "empty");
+  const output = path.join(directory, "missing.pdf");
+  const result = await pdf(fileId, output, {
+    PATH: empty, HOME: empty, XDG_CACHE_HOME: empty, PLAYWRIGHT_BROWSERS_PATH: empty, SIGMA_CHROMIUM: "",
+  });
+  expect(result).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    code: "CHROMIUM_NOT_FOUND", retryable: false, nextAction: expect.stringMatching(/npx -y playwright@\d+\.\d+\.\d+ install --with-deps --only-shell chromium/u),
+  } } });
+  expect(existsSync(output)).toBe(false);
+});
+
+test("a material outside the token's scope and a refused snapshot keep their reasons", async () => {
+  const fileId = server.share(b4TwoColumnMaterial());
+  const output = path.join(directory, "refused.pdf");
+  expect(await pdf("4c1b8f8e-0000-4000-8000-000000000000", output)).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "NOT_FOUND" } } });
+  server.refuseSnapshot = { status: 403, error: "AGENT_TOKEN_FORBIDDEN" };
+  expect(await pdf(fileId, output)).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    code: "AGENT_TOKEN_FORBIDDEN", retryable: false, details: { status: 403, request: "snapshot" },
+  } } });
+  expect(existsSync(output)).toBe(false);
+});

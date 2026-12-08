@@ -15,6 +15,7 @@ import {
   renderTexOutputSession,
   type PdfOutputSessionExpectation,
 } from "../pdf-output-session";
+import { electronPdfOutputTarget } from "../pdf-output-window";
 
 const te = createCurrentLocaleTranslator("error");
 
@@ -152,10 +153,11 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
     const profile = new PdfExportProfile();
     // Each failure reaches the preview as the sentence the user reads (#549): an internal code or a
     // bare errno there says nothing about what to do next.
+    const target = electronPdfOutputTarget(sender);
     const output = await (format === "tex"
-      ? renderTexOutputSession(sender, outputSession, deps.resolveSessionImage).then(pages =>
+      ? renderTexOutputSession(target, outputSession, deps.resolveSessionImage).then(pages =>
         createTexProject(pages, outputSession, typeof payload.texPreamble === "string" ? payload.texPreamble : ""))
-      : renderPdfOutputSession(sender, outputSession, deps.resolveSessionImage)).catch((error: unknown) => {
+      : renderPdfOutputSession(target, outputSession, deps.resolveSessionImage)).catch((error: unknown) => {
       if (error instanceof Error && error.message.includes("PDF_IMAGE_UNAVAILABLE")) {
         throw new Error(te("electron.pdf.imageUnavailable"));
       }
