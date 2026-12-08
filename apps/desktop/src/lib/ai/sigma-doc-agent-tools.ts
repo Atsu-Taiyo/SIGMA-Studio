@@ -1293,14 +1293,15 @@ function draftReplaceInlineText(session: SigmaDocAgentSession, rawArgs: Record<s
   const replacementChildren = typeof args.replacement === "string"
     ? createTextInlinesWithDelimitedMath(args.replacement, {})
     : normalizeAiInlineNodes(args.replacement);
-  const replacementBlock = normalizeRichBlockMath({
+  const replaced = normalizeRichBlockMath({
     ...current,
     children: replaceInlineNodeRange(current.children, args.from, args.to, replacementChildren),
   });
   assertTypedMathRunsPreserved(
     typeof args.replacement === "string" ? undefined : args.replacement,
-    replacementBlock.children,
+    replaced.children,
   );
+  const replacementBlock = withAppIds(replaced, createTakenIdAllocator(session), current);
 
   return commitOperation(session, {
     operation: "replace",
@@ -1432,10 +1433,8 @@ function draftInsertBodyContent(session: SigmaDocAgentSession, rawArgs: Record<s
     throw new Error(tv("tools.whiteboardBodyInsertionUnsupported"));
   }
   const targetId = getTargetId(session, args.targetId);
-  const blocks = ensureUniqueRichBlocksForInsert(
-    session,
-    args.blocks.map((block, index) => normalizeAiRichBlockInput(block, "ai_body", index)),
-  );
+  const allocator = createTakenIdAllocator(session);
+  const blocks = args.blocks.map((block, index) => withAppIds(normalizeAiRichBlockInput(block, "ai_body", index), allocator));
   assertNewBlockIds(session, blocks.map((block) => block.id), targetId);
   const texIssues = blocks.flatMap((block) => getBlockTexIssues(block));
   if (texIssues.length > 0) {
@@ -1576,8 +1575,9 @@ function draftUpdateRichContent(session: SigmaDocAgentSession, rawArgs: Record<s
       delete replacementBlockInput.pagination;
     }
   }
-  const replacementBlock = normalizeRichBlockMath(replacementBlockInput);
-  assertTypedMathRunsPreserved(args.runs, replacementBlock.children);
+  const rewritten = normalizeRichBlockMath(replacementBlockInput);
+  assertTypedMathRunsPreserved(args.runs, rewritten.children);
+  const replacementBlock = withAppIds(rewritten, createTakenIdAllocator(session), current);
 
   return commitOperation(session, {
     operation: "replace",
@@ -1642,7 +1642,8 @@ function assertTypedMathRunsPreserved(
 function draftUpdateBlock(session: SigmaDocAgentSession, rawArgs: Record<string, unknown>): SigmaDocAgentToolResult {
   const args = DraftUpdateBlockArgsSchema.parse(rawArgs);
   const targetId = getTargetId(session, args.targetId);
-  if (!findBlock(session.draftDocument, targetId)) {
+  const current = findBlock(session.draftDocument, targetId);
+  if (!current) {
     throw new Error(tv("tools.draftUpdateBlock1", { p0: targetId }));
   }
 
@@ -1650,7 +1651,7 @@ function draftUpdateBlock(session: SigmaDocAgentSession, rawArgs: Record<string,
     operation: "replace",
     summary: tv("tools.draftUpdateBlock2"),
     targetId,
-    replacementBlock: args.block,
+    replacementBlock: withAppIds(args.block, createTakenIdAllocator(session), current),
   }, [targetId]);
 }
 
@@ -1660,7 +1661,7 @@ function draftCreateProblemContent(session: SigmaDocAgentSession, rawArgs: Recor
     throw new Error(tv("tools.whiteboardBodyInsertionUnsupported"));
   }
   const targetId = getTopLevelInsertTargetId(session, getTargetId(session, args.targetId));
-  const problem = ensureUniqueProblemForInsert(session, createProblemNodeFromContentArgs(args));
+  const problem = withAppIds(createProblemNodeFromContentArgs(args), createTakenIdAllocator(session));
   assertProblemDoesNotContainVariationTableArray(problem);
 
   return commitOperation(session, {
@@ -1681,33 +1682,12 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
 
   const answerWasSpecified = args.answer !== undefined || args.answerText !== undefined || args.answerTex !== undefined;
   const answer = normalizeAnswerDefinition(args.answer, args.answerText, args.answerTex);
-  const takenIds = createTakenIdAllocator(session);
   const replacementSource: ProblemNode = {
     ...problem,
-    ...(args.lead === undefined ? {} : {
-      lead: ensureUniqueRichBlocksWithAllocator(
-        normalizeAiRichBlockList(args.lead, "ai_lead").slice(0, 1),
-        takenIds,
-      ),
-    }),
-    ...(args.prompt === undefined ? {} : {
-      prompt: ensureUniqueRichBlocksWithAllocator(
-        normalizeAiRichBlockList(args.prompt, "ai_prompt"),
-        takenIds,
-      ),
-    }),
-    ...(args.solution === undefined ? {} : {
-      solution: ensureUniqueRichBlocksWithAllocator(
-        normalizeAiRichBlockList(args.solution, "ai_solution"),
-        takenIds,
-      ),
-    }),
-    ...(args.hints === undefined ? {} : {
-      hints: ensureUniqueRichBlocksWithAllocator(
-        normalizeAiRichBlockList(args.hints, "ai_hint"),
-        takenIds,
-      ),
-    }),
+    ...(args.lead === undefined ? {} : { lead: normalizeAiRichBlockList(args.lead, "ai_lead").slice(0, 1) }),
+    ...(args.prompt === undefined ? {} : { prompt: normalizeAiRichBlockList(args.prompt, "ai_prompt") }),
+    ...(args.solution === undefined ? {} : { solution: normalizeAiRichBlockList(args.solution, "ai_solution") }),
+    ...(args.hints === undefined ? {} : { hints: normalizeAiRichBlockList(args.hints, "ai_hint") }),
   };
   if (args.pagination !== undefined) {
     const pagination = normalizePaginationInput(args.pagination);
@@ -1724,7 +1704,7 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
       replacementSource.answer = answer;
     }
   }
-  const replacementBlock: ProblemNode = normalizeProblemMath(replacementSource);
+  const replacementBlock: ProblemNode = withAppIds(normalizeProblemMath(replacementSource), createTakenIdAllocator(session), problem);
   assertProblemDoesNotContainVariationTableArray(replacementBlock);
 
   return commitOperation(session, {
@@ -1759,8 +1739,8 @@ function draftInsertTable(session: SigmaDocAgentSession, rawArgs: Record<string,
     ...(args.placement ? { placement: args.placement } : {}),
     ...(args.reserveSpace === undefined ? {} : { reserveSpace: args.reserveSpace }),
   });
-  const shape: OverlayTableShape = ensureUniqueOverlayShapeId(session, {
-    id: args.id ?? createId("ai_table"),
+  const shape: OverlayTableShape = withNewOverlayShapeId(session, {
+    id: createId("ai_table"),
     type: "tableShape",
     x: placed.x,
     y: placed.y,
@@ -1986,7 +1966,7 @@ function draftInsertShape(session: SigmaDocAgentSession, rawArgs: Record<string,
 
   const target = resolveOverlayInsertionTarget(session, args.targetId, args.area);
 
-  const shape = ensureUniqueOverlayShapeId(session, createOverlayShapeFromShapeToolArgs(args, session.draftDocument, target.targetId));
+  const shape = withNewOverlayShapeId(session, createOverlayShapeFromShapeToolArgs(args, session.draftDocument, target.targetId));
   validateOverlayShapeWithAssets(shape, {});
 
   return commitOperations(session, [...target.preOperations, {
@@ -2002,7 +1982,7 @@ function draftInsertGraph(session: SigmaDocAgentSession, rawArgs: Record<string,
   const args = DraftInsertGraphArgsSchema.parse(rawArgs);
   const target = resolveOverlayInsertionTarget(session, args.targetId, args.area);
   const spec = normalizeGraphSpec(args.spec ?? createGraphSpecFromToolArgs(args));
-  const { shape, labelShapes } = ensureUniqueOverlayShapeSet(
+  const { shape, labelShapes } = withNewOverlayShapeSetIds(
     session,
     createGraphWithOwnedLabelsFromSpec(spec, session.draftDocument, target.targetId, args),
   );
@@ -2148,7 +2128,7 @@ function createGraph3DShapeFromSpec(
   spec: Graph3DSpec,
   document: SigmaDocument,
   targetId: string,
-  args: { id?: string; x?: number; y?: number; w?: number; h?: number },
+  args: { x?: number; y?: number; w?: number; h?: number },
 ): OverlayGraph3DShape {
   const placed = resolveAiOverlayPlacement({
     document,
@@ -2157,7 +2137,7 @@ function createGraph3DShapeFromSpec(
     ...(args.y === undefined ? {} : { y: args.y }),
   });
   return {
-    id: args.id ?? createId("ai_graph3d"),
+    id: createId("ai_graph3d"),
     type: "graph3dShape",
     x: placed.x,
     y: placed.y,
@@ -2374,7 +2354,7 @@ function draftInsertGraph3D(session: SigmaDocAgentSession, rawArgs: Record<strin
   const args = DraftInsertGraph3DArgsSchema.parse(rawArgs);
   const target = resolveOverlayInsertionTarget(session, args.targetId, args.area);
   const spec = resolveGraph3DInsertSpec(args);
-  const placedShape = ensureUniqueOverlayShapeId(
+  const placedShape = withNewOverlayShapeId(
     session,
     createGraph3DShapeFromSpec(spec, session.draftDocument, target.targetId, args),
   );
@@ -2442,7 +2422,7 @@ function draftUpdateGraph3D(session: SigmaDocAgentSession, rawArgs: Record<strin
 function draftInsertTextBlock(session: SigmaDocAgentSession, rawArgs: Record<string, unknown>): SigmaDocAgentToolResult {
   const args = DraftInsertTextBlockArgsSchema.parse(rawArgs);
   const targetId = getTargetId(session, args.targetId);
-  const block = normalizeRichBlockMath(args.block);
+  const block = withAppIds(normalizeRichBlockMath(args.block), createTakenIdAllocator(session));
   assertRichBlocksDoNotContainVariationTableArray([block]);
 
   if (args.area) {
@@ -2493,7 +2473,7 @@ function draftInsertTextBlock(session: SigmaDocAgentSession, rawArgs: Record<str
 function draftCreateProblem(session: SigmaDocAgentSession, rawArgs: Record<string, unknown>): SigmaDocAgentToolResult {
   const args = DraftCreateProblemArgsSchema.parse(rawArgs);
   const targetId = getTopLevelInsertTargetId(session, getTargetId(session, args.targetId));
-  const problem = normalizeProblemMath(args.problem);
+  const problem = withAppIds(normalizeProblemMath(args.problem), createTakenIdAllocator(session));
   assertProblemDoesNotContainVariationTableArray(problem);
 
   return commitOperation(session, {
@@ -2512,12 +2492,12 @@ function draftUpdateProblemAnswer(session: SigmaDocAgentSession, rawArgs: Record
     throw new Error(tv("tools.draftUpdateProblemAnswer1"));
   }
 
-  const replacementBlock: ProblemNode = normalizeProblemMath({
+  const replacementBlock: ProblemNode = withAppIds(normalizeProblemMath({
     ...problem,
     ...(args.answer === undefined ? {} : { answer: args.answer }),
     ...(args.solution === undefined ? {} : { solution: args.solution }),
     ...(args.hints === undefined ? {} : { hints: args.hints }),
-  });
+  }), createTakenIdAllocator(session), problem);
   assertProblemDoesNotContainVariationTableArray(replacementBlock);
 
   return commitOperation(session, {
@@ -2697,7 +2677,7 @@ function draftUpdateSvgImage(session: SigmaDocAgentSession, rawArgs: Record<stri
   if (previous?.props.mimeType !== "image/svg+xml") throw new Error(tv("svg.svgTarget"));
   // Copy on write when duplicated images share an asset; replacing one must not change the other.
   const shared = snapshot.shapes.some((candidate) => candidate.id !== shape.id && candidate.type === "image" && candidate.props.assetId === previous.id);
-  const assetId = shared ? createTakenIdAllocator(session).allocate(createId("ai_svg_asset"), "ai_svg_asset") : previous.id;
+  const assetId = shared ? createTakenIdAllocator(session).mint("ai_svg_asset") : previous.id;
   const asset: OverlayAsset = {
     id: assetId, type: "image", props: {
       w: image.width, h: image.height, name: args.name ?? previous.props.name,
@@ -2775,7 +2755,7 @@ function draftInsertGeneratedImage(session: SigmaDocAgentSession, rawArgs: Recor
   const width = args.w ?? (args.h === undefined ? Math.min(480, image.width) : args.h * image.width / image.height);
   const height = args.h ?? width * image.height / image.width;
   if (![width, height].every((n) => Number.isFinite(n) && n > 0 && n <= 8192)) throw new Error(tv("svg.displaySize"));
-  return draftAttachImageAsset(session, { ...args, id, w: width, h: height }, image);
+  return draftAttachImageAsset(session, { ...args, w: width, h: height }, image, id);
 }
 
 function draftUpdateGeneratedImage(session: SigmaDocAgentSession, rawArgs: Record<string, unknown>): SigmaDocAgentToolResult {
@@ -2788,7 +2768,7 @@ function draftUpdateGeneratedImage(session: SigmaDocAgentSession, rawArgs: Recor
   const previous = snapshot.assets[shape.props.assetId];
   if (!previous) throw new Error(tv("generatedImage.invalidImage"));
   const shared = snapshot.shapes.some((candidate) => candidate.id !== shape.id && candidate.type === "image" && candidate.props.assetId === previous.id);
-  const assetId = shared ? createTakenIdAllocator(session).allocate(createId("ai_image_asset"), "ai_image_asset") : previous.id;
+  const assetId = shared ? createTakenIdAllocator(session).mint("ai_image_asset") : previous.id;
   const asset: OverlayAsset = { id: assetId, type: "image", props: {
     w: image.width, h: image.height, name: previous.props.name, isAnimated: false,
     mimeType: image.mimeType, src: image.dataUrl, fileSize: image.fileSize,
@@ -2799,10 +2779,15 @@ function draftUpdateGeneratedImage(session: SigmaDocAgentSession, rawArgs: Recor
   });
 }
 
+/**
+ * `generatedShapeId` is the id the app derives for a generated image, so the same image is inserted
+ * once. Otherwise the shape gets a new id the app makes; an id in the AI's arguments is not used.
+ */
 function draftAttachImageAsset(
   session: SigmaDocAgentSession,
   rawArgs: Record<string, unknown>,
   generatedImage?: SigmaDocAgentSession["attachments"][number],
+  generatedShapeId?: string,
 ): SigmaDocAgentToolResult {
   const args = DraftAttachImageAssetArgsSchema.parse(rawArgs);
   const target = resolveOverlayInsertionTarget(session, args.targetId, args.area);
@@ -2813,7 +2798,7 @@ function draftAttachImageAsset(
   }
 
   const idAllocator = createTakenIdAllocator(session);
-  const assetId = idAllocator.allocate(args.assetId ?? createId("ai_image_asset"), "ai_image_asset");
+  const assetId = idAllocator.mint("ai_image_asset");
   const width = args.w ?? Math.min(320, attachment.width || 240);
   const ratio = attachment.width && attachment.height ? attachment.height / attachment.width : 0.66;
   const height = args.h ?? Math.max(80, Math.round(width * ratio));
@@ -2841,7 +2826,7 @@ function draftAttachImageAsset(
       : {}),
   });
   const rawShape: OverlayImageShape = {
-    id: args.id ?? createId("ai_image"),
+    id: generatedShapeId === undefined ? idAllocator.mint("ai_image") : idAllocator.allocate(generatedShapeId, "ai_image"),
     type: "image",
     x: placed.x,
     y: placed.y,
@@ -2853,10 +2838,7 @@ function draftAttachImageAsset(
       h: height,
     },
   };
-  const shape: OverlayImageShape = {
-    ...rawShape,
-    id: idAllocator.allocate(rawShape.id, "ai_image"),
-  };
+  const shape = rawShape;
   validateOverlayShapeWithAssets(shape, { [assetId]: asset });
 
   return commitOperations(session, [...target.preOperations, {
@@ -3223,7 +3205,6 @@ function createProblemNodeFromContentArgs(args: z.infer<typeof DraftCreateProble
     const titleBlock = normalizeAiRichBlockInput({
       type: "heading",
       level: 3,
-      id: `${args.id ?? "ai_problem"}_lead`,
       text: args.title,
     }, "ai_problem_lead", 0);
     if (titleBlock.type === "boxBlock") {
@@ -3234,7 +3215,7 @@ function createProblemNodeFromContentArgs(args: z.infer<typeof DraftCreateProble
 
   return normalizeProblemMath({
     type: "problem",
-    id: args.id ?? createId("ai_problem"),
+    id: createId("ai_problem"),
     tags: args.tags ?? [],
     lead,
     prompt: normalizeAiRichBlockList(args.prompt, "ai_problem_prompt"),
@@ -3590,8 +3571,17 @@ function assertNewBlockIds(session: SigmaDocAgentSession, ids: string[], targetI
   }
 }
 
+/**
+ * The ids an AI tool call must not write again: every id the document holds, wherever it is. The
+ * shared document keeps each value with an `id` as one entity and refuses a write that repeats one
+ * (`DUPLICATE_ID`), counting the text inside figures, the header and footer, comments and extension
+ * data alike (MISS R29).
+ */
 interface TakenIdAllocator {
   taken: Set<string>;
+  /** A new id, for something the AI creates. */
+  mint: (prefix: string) => string;
+  /** The preferred id unless it is taken: for content the app copied (a material), not for the AI's ids. */
   allocate: (preferredId: string | undefined, fallbackPrefix: string) => string;
 }
 
@@ -3599,6 +3589,7 @@ function createTakenIdAllocator(session: SigmaDocAgentSession): TakenIdAllocator
   const taken = collectDocumentOwnedIds(session.draftDocument);
   return {
     taken,
+    mint: (prefix) => allocateUniqueId(taken, undefined, prefix),
     allocate: (preferredId, fallbackPrefix) => allocateUniqueId(taken, preferredId, fallbackPrefix),
   };
 }
@@ -3620,254 +3611,100 @@ function allocateUniqueId(taken: Set<string>, preferredId: string | undefined, f
 
 function collectDocumentOwnedIds(document: SigmaDocument): Set<string> {
   const ids = new Set<string>();
-  document.content.forEach((block) => collectSigmaBlockIds(block, ids));
-  for (const thread of document.comments ?? []) {
-    ids.add(thread.id);
-    for (const message of thread.messages) {
-      ids.add(message.id);
-      for (const reaction of message.reactions ?? []) {
-        ids.add(reaction.id);
-      }
-      collectInlineNodeIds(message.body, ids);
-    }
-    for (const reaction of thread.reactions ?? []) {
-      ids.add(reaction.id);
-    }
-  }
-
+  visitIdentifiedValues(document, (value) => { ids.add(value.id); });
+  // A legacy overlay snapshot is read through its normalized shapes, as the editor reads it.
   const overlaySnapshot = normalizeOverlaySnapshot(document.pageLayout?.overlay?.overlaySnapshot);
-  overlaySnapshot.shapes.forEach((shape) => ids.add(shape.id));
+  visitIdentifiedValues(overlaySnapshot.shapes, (value) => { ids.add(value.id); });
   Object.keys(overlaySnapshot.assets).forEach((id) => ids.add(id));
   return ids;
 }
 
-function collectSigmaBlockIds(block: SigmaBlock, ids: Set<string>): void {
-  ids.add(block.id);
-  if (block.type === "heading" || block.type === "paragraph") {
-    collectInlineNodeIds(block.children, ids);
-    return;
-  }
-
-  if (block.type === "list") {
-    collectListIds(block, ids);
-    return;
-  }
-
-  if (block.type === "problem") {
-    block.lead.forEach((richBlock) => collectRichBlockIdsForUniqueness(richBlock, ids));
-    block.prompt.forEach((richBlock) => collectRichBlockIdsForUniqueness(richBlock, ids));
-    block.solution.forEach((richBlock) => collectRichBlockIdsForUniqueness(richBlock, ids));
-    block.hints.forEach((richBlock) => collectRichBlockIdsForUniqueness(richBlock, ids));
-    return;
-  }
-
-  if (block.type === "layoutSection") {
-    block.children.forEach((child) => {
-      if (child.type === "section") {
-        ids.add(child.id);
-      } else if (child.type === "boxBlock") {
-        collectBoxBlockIds(child, ids);
-      } else {
-        collectRichBlockIdsForUniqueness(child, ids);
-      }
-    });
-    return;
-  }
-
-  if (block.type === "boxBlock") {
-    collectBoxBlockIds(block, ids);
+/** Every object with a string `id` in `value`, parents before their children. */
+function visitIdentifiedValues(value: unknown, visit: (value: Record<string, unknown> & { id: string }) => void): void {
+  if (Array.isArray(value)) {
+    value.forEach((child) => visitIdentifiedValues(child, visit));
+  } else if (isRecord(value)) {
+    if (typeof value.id === "string") visit(value as Record<string, unknown> & { id: string });
+    Object.values(value).forEach((child) => visitIdentifiedValues(child, visit));
   }
 }
 
-function collectRichBlockIdsForUniqueness(block: ProblemAreaBlock, ids: Set<string>): void {
-  ids.add(block.id);
-  if (block.type === "layoutSection") {
-    block.children.forEach((child) => collectLayoutSectionChildIdsForUniqueness(child, ids));
-    return;
-  }
-  if (block.type === "boxBlock") {
-    collectBoxBlockIds(block, ids);
-    return;
-  }
-  if (block.type === "list") {
-    collectListIds(block, ids);
-  } else if (block.type === "quote") {
-    block.blocks.forEach((child) => collectLayoutSectionChildIdsForUniqueness(child, ids));
-  } else if (block.type !== "divider") {
-    collectInlineNodeIds(block.children, ids);
-  }
-}
+/** The prefix of a new id, after the kind of value it names. */
+const NEW_ID_PREFIXES: Record<string, string> = {
+  boxBlock: "ai_box",
+  codeBlock: "ai_code",
+  divider: "ai_divider",
+  heading: "ai_heading",
+  layoutSection: "ai_layout_section",
+  list: "ai_list",
+  listItem: "ai_list_item",
+  mathInline: "ai_math",
+  paragraph: "ai_paragraph",
+  problem: "ai_problem",
+  quote: "ai_quote",
+  section: "ai_section",
+};
 
-function collectLayoutSectionChildIdsForUniqueness(block: LayoutSectionChildBlock, ids: Set<string>): void {
-  ids.add(block.id);
-  if (block.type === "boxBlock") {
-    collectBoxBlockIds(block, ids);
-  } else if (block.type === "list") {
-    collectListIds(block, ids);
-  } else if (block.type === "heading" || block.type === "paragraph") {
-    collectInlineNodeIds(block.children, ids);
-  }
-}
-
-function collectListIds(block: Extract<RichBlock, { type: "list" }>, ids: Set<string>): void {
-  ids.add(block.id);
-  for (const item of block.items) {
-    ids.add(item.id);
-    collectInlineNodeIds(item.children, ids);
-    for (const continuation of item.continuations ?? []) {
-      ids.add(continuation.id);
-      collectInlineNodeIds(listItemContinuationInlineNodes(continuation), ids);
-    }
-    item.nested?.forEach((nested) => collectListIds(nested, ids));
-  }
-}
-
-function collectBoxBlockIds(block: Extract<SigmaBlock, { type: "boxBlock" }>, ids: Set<string>): void {
-  ids.add(block.id);
-  if (block.title) {
-    collectInlineNodeIds(block.title, ids);
-  }
-  for (const child of block.blocks) {
-    if (child.type === "layoutSection" || child.type === "problem") {
-      collectSigmaBlockIds(child, ids);
-    } else if (child.type === "boxBlock") {
-      collectBoxBlockIds(child, ids);
-    } else if (child.type === "section") {
-      ids.add(child.id);
+/**
+ * Gives what an AI tool writes into the body the app's ids. The AI names existing things by id; it
+ * does not name new ones (MISS R29). An id it writes for a new block, formula, list item or problem
+ * is never used: a formula copied with its id from elsewhere would otherwise be a second value with
+ * that id, which a local file keeps but the shared document refuses (`DUPLICATE_ID`), so the
+ * approval of a shared material failed.
+ *
+ * `target` is what a rewrite replaces: the value keeps the ids the target already had, each once, so
+ * an edited paragraph stays the same entity with its comments. A formula given without its id (or
+ * one the rewrite moved into the changed range) takes back the id of the target's formula with the
+ * same TeX. Everything else gets a new id, and a column layout's `columnStartIds` follow its
+ * children. Without a target (an insertion) every id is new.
+ */
+function withAppIds<T>(value: T, allocator: TakenIdAllocator, target?: unknown): T {
+  const own = new Map<string, Record<string, unknown>>();
+  if (target !== undefined) visitIdentifiedValues(target, (node) => { own.set(node.id, node); });
+  const kept = new Set<string>();
+  const assigned = new Map<Record<string, unknown>, string>();
+  const unkept: (Record<string, unknown> & { id: string })[] = [];
+  visitIdentifiedValues(value, (node) => {
+    if (own.has(node.id) && !kept.has(node.id)) {
+      kept.add(node.id);
+      assigned.set(node, node.id);
     } else {
-      collectRichBlockIdsForUniqueness(child, ids);
+      unkept.push(node);
     }
-  }
-}
-
-function collectInlineNodeIds(children: InlineNode[], ids: Set<string>): void {
-  for (const child of children) {
-    if ("id" in child) {
-      ids.add(child.id);
-    }
-  }
-}
-
-function ensureUniqueRichBlocksForInsert(session: SigmaDocAgentSession, blocks: (ProblemAreaBlock | BoxBlockNode)[]): (ProblemAreaBlock | BoxBlockNode)[] {
-  return ensureUniqueRichBlocksWithAllocator(blocks, createTakenIdAllocator(session));
-}
-
-function ensureUniqueProblemForInsert(session: SigmaDocAgentSession, problem: ProblemNode): ProblemNode {
-  const allocator = createTakenIdAllocator(session);
-  return {
-    ...problem,
-    id: allocator.allocate(problem.id, "ai_problem"),
-    lead: ensureUniqueRichBlocksWithAllocator(problem.lead, allocator),
-    prompt: ensureUniqueRichBlocksWithAllocator(problem.prompt, allocator),
-    solution: ensureUniqueRichBlocksWithAllocator(problem.solution, allocator),
-    hints: ensureUniqueRichBlocksWithAllocator(problem.hints, allocator),
-  };
-}
-
-function ensureUniqueRichBlocksWithAllocator<T extends ProblemAreaBlock | BoxBlockNode | ProblemNode>(blocks: T[], allocator: TakenIdAllocator): T[] {
-  return blocks.map((block) => ensureUniqueRichBlockWithAllocator(block, allocator));
-}
-
-function ensureUniqueRichBlockWithAllocator<T extends ProblemAreaBlock | BoxBlockNode | ProblemNode>(block: T, allocator: TakenIdAllocator): T {
-  if (block.type === "problem") return { ...block,
-    id: allocator.allocate(block.id, "ai_problem"),
-    lead: ensureUniqueRichBlocksWithAllocator(block.lead, allocator),
-    prompt: ensureUniqueRichBlocksWithAllocator(block.prompt, allocator),
-    hints: ensureUniqueRichBlocksWithAllocator(block.hints, allocator),
-    solution: ensureUniqueRichBlocksWithAllocator(block.solution, allocator),
-  };
-  if (block.type === "layoutSection") {
-    return {
-      ...block,
-      id: allocator.allocate(block.id, "ai_layout_section"),
-      children: block.children.map((child) => ensureUniqueLayoutSectionChildWithAllocator(child, allocator)),
-    } as T;
-  }
-  if (block.type === "boxBlock") {
-    return {
-      ...block,
-      id: allocator.allocate(block.id, "ai_box"),
-      blocks: block.blocks.map((b) => {
-        if (b.type === "problem") return ensureUniqueRichBlockWithAllocator(b, allocator);
-        if (b.type === "layoutSection") {
-          return ensureUniqueRichBlockWithAllocator(b, allocator) as LayoutSectionNode;
-        } else if (b.type === "boxBlock") {
-          return ensureUniqueRichBlockWithAllocator(b, allocator) as BoxBlockNode;
-        }
-        // For RichBlock, use the layout section child handler
-        return ensureUniqueLayoutSectionChildWithAllocator(b, allocator);
-      }),
-    } as T;
-  }
-  if (block.type === "list") {
-    return {
-      ...block,
-      id: allocator.allocate(block.id, "ai_list"),
-      items: block.items.map((item) => ({
-        ...item,
-        id: allocator.allocate(item.id, "ai_list_item"),
-        children: ensureUniqueInlineNodesWithAllocator(item.children, allocator),
-        ...(item.continuations ? {
-          continuations: item.continuations.map((continuation) =>
-            ensureUniqueRichBlockWithAllocator(continuation, allocator) as typeof continuation
-          ),
-        } : {}),
-        ...(item.nested ? { nested: item.nested.map((nested) => ensureUniqueRichBlockWithAllocator(nested, allocator) as Extract<RichBlock, { type: "list" }>) } : {}),
-      })),
-    } as T;
-  }
-
-  if (block.type === "divider") {
-    return { ...block, id: allocator.allocate(block.id, "ai_divider") } as T;
-  }
-
-  if (block.type === "quote") {
-    return {
-      ...block,
-      id: allocator.allocate(block.id, "ai_quote"),
-      blocks: block.blocks.map((child) => (
-        ensureUniqueLayoutSectionChildWithAllocator(child, allocator) as typeof child
-      )),
-    } as T;
-  }
-
-  return {
-    ...block,
-    id: allocator.allocate(
-      block.id,
-      block.type === "heading" ? "ai_heading" : block.type === "codeBlock" ? "ai_code" : "ai_paragraph",
-    ),
-    children: ensureUniqueInlineNodesWithAllocator(block.children, allocator),
-  } as T;
-}
-
-function ensureUniqueLayoutSectionChildWithAllocator(block: LayoutSectionChildBlock, allocator: TakenIdAllocator): LayoutSectionChildBlock {
-  if (block.type === "section") {
-    return { ...block, id: allocator.allocate(block.id, "ai_section") };
-  }
-  if (block.type === "boxBlock") {
-    return {
-      ...block,
-      id: allocator.allocate(block.id, "ai_box"),
-      title: block.title ? ensureUniqueInlineNodesWithAllocator(block.title, allocator) : undefined,
-      blocks: block.blocks.map((child) => child.type === "layoutSection" || child.type === "problem"
-        ? ensureUniqueRichBlockWithAllocator(child, allocator)
-        : ensureUniqueLayoutSectionChildWithAllocator(child, allocator)),
-    };
-  }
-  return ensureUniqueRichBlockWithAllocator(block, allocator) as LayoutSectionChildBlock;
-}
-
-function ensureUniqueInlineNodesWithAllocator(children: InlineNode[], allocator: TakenIdAllocator): InlineNode[] {
-  return children.map((child) => {
-    if (child.type !== "mathInline") {
-      return child;
-    }
-    return {
-      ...child,
-      id: allocator.allocate(child.id, "ai_math"),
-    };
   });
+  for (const node of unkept) {
+    const formula = node.type === "mathInline"
+      ? [...own.values()].find((candidate) => (
+        candidate.type === "mathInline" && candidate.tex === node.tex && !kept.has(candidate.id as string)
+      ))
+      : undefined;
+    if (formula) {
+      kept.add(formula.id as string);
+      assigned.set(node, formula.id as string);
+    } else {
+      assigned.set(node, allocator.mint(NEW_ID_PREFIXES[String(node.type)] ?? "ai_node"));
+    }
+  }
+  for (const id of kept) allocator.taken.add(id);
+
+  const rebuild = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(rebuild);
+    if (!isRecord(node)) return node;
+    const next: Record<string, unknown> = Object.fromEntries(Object.entries(node).map(([key, child]) => [key, rebuild(child)]));
+    const id = assigned.get(node);
+    if (id !== undefined) next.id = id;
+    if (isRecord(node.layout) && Array.isArray(node.layout.columnStartIds) && Array.isArray(node.children)) {
+      const children = new Map(node.children.flatMap((child) => (
+        isRecord(child) && typeof child.id === "string" && assigned.has(child) ? [[child.id, assigned.get(child)!] as const] : []
+      )));
+      next.layout = {
+        ...(next.layout as Record<string, unknown>),
+        columnStartIds: node.layout.columnStartIds.map((id) => (typeof id === "string" ? children.get(id) ?? id : id)),
+      };
+    }
+    return next;
+  };
+  return rebuild(value) as T;
 }
 
 function createTableSpecFromToolArgs(args: z.infer<typeof DraftInsertTableArgsSchema>, baseTable?: SigmaTableSpec): SigmaTableSpec {
@@ -4981,10 +4818,18 @@ function withDefaultBlockAnchor<T extends OverlayShape>(
 }
 
 /**
- * 単一図形の挿入で、図形IDが空、または現在のドラフト本文の既存ブロックID/
- * オーバーレイ図形IDと衝突する場合に、新しい一意IDを採番する。
+ * AIが作る単一図形には、アプリが新しいIDを付ける (AIの書いたIDは使わない。MISS R29)。
  * 1ツール=1図形で他から参照されないため、ID差し替えは安全
  * (相互参照を持つグラフ等の複数図形ツールでは使用しない)。
+ */
+function withNewOverlayShapeId<T extends OverlayShape>(session: SigmaDocAgentSession, shape: T): T {
+  return { ...shape, id: createTakenIdAllocator(session).mint(getOverlayShapeIdPrefix(shape)) };
+}
+
+/**
+ * アプリのコードが組み立てた図形 (素材の複製、作り直したグラフのラベル) のID。
+ * 素材の図形は複製した時点でIDが新しく、グラフのラベルはグラフからそのIDで参照されているので、
+ * 教材の既存IDと衝突するときだけ付け替える。AIの引数から作る図形は withNewOverlayShapeId を使う。
  */
 function ensureUniqueOverlayShapeId<T extends OverlayShape>(session: SigmaDocAgentSession, shape: T): T {
   const allocator = createTakenIdAllocator(session);
@@ -4992,14 +4837,15 @@ function ensureUniqueOverlayShapeId<T extends OverlayShape>(session: SigmaDocAge
   return nextId === shape.id ? shape : { ...shape, id: nextId };
 }
 
-function ensureUniqueOverlayShapeSet(
+/** AIが作るグラフとそのラベル図形に、アプリが新しいIDを付け、互いの参照を合わせる。 */
+function withNewOverlayShapeSetIds(
   session: SigmaDocAgentSession,
   input: { shape: OverlayGraphShape; labelShapes: OverlayShape[] },
 ): { shape: OverlayGraphShape; labelShapes: OverlayShape[] } {
   const allocator = createTakenIdAllocator(session);
   const idMap = new Map<string, string>();
   const shapes = [input.shape, ...input.labelShapes].map((shape) => {
-    const nextId = allocator.allocate(shape.id, getOverlayShapeIdPrefix(shape));
+    const nextId = allocator.mint(getOverlayShapeIdPrefix(shape));
     if (nextId !== shape.id) {
       idMap.set(shape.id, nextId);
     }
@@ -5090,7 +4936,7 @@ function createOverlayShapeFromShapeToolArgs(
   document: SigmaDocument,
   targetId: string,
 ): OverlayShape {
-  const id = args.id ?? createId("ai_shape");
+  const id = createId("ai_shape");
   const color = args.color ?? (args.kind === "highlight" ? "#facc15" : "black");
   const fillColor = args.fillColor ?? (
     args.kind === "highlight"
@@ -5650,7 +5496,7 @@ function createGraphShapeFromSpec(
     ...(args.y === undefined ? {} : { y: args.y }),
   });
   return {
-    id: args.id ?? createId("ai_graph"),
+    id: createId("ai_graph"),
     type: "graph2dShape",
     x: placed.x,
     y: placed.y,

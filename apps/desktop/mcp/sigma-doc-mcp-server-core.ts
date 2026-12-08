@@ -214,13 +214,15 @@ const SERVER_VERSION = "0.3.0";
 const DATA_DIR_NAME = "data";
 
 const JsonRecordSchema = z.record(z.string(), z.unknown());
+// 新しく作るものの ID はアプリが付ける (MISS R29)。前からの呼び出しを断らないよう受け取るが、使わない。
+const NEW_ITEM_ID_DESCRIPTION = "使われません。新しく作るもののIDはアプリが付け、結果のtoolResult.changedIdsで返します。同じ提案の中で後から指すときはそのIDを使います。";
 // 廃止した keepTogether / keepWithNext は検証の前に黙って落とす (古いスキルの呼び出しを拒否しない)。
 // preprocess は JSON Schema (io: "input") では中身の object として公開されるので、広告は break だけになる。
 const PaginationInputSchema = z.preprocess(stripAbolishedPaginationInputKeys, z.object({
   break: z.boolean().optional().describe("このブロックから次のページへ送ります。段組み内では次の段へ送ります。"),
 }).strict());
 const RichInputSchema = z.union([z.string(), JsonRecordSchema]).describe(
-  '短い文章は文字列、構造化する場合は {type:"paragraph"|"heading"|"list"|"boxBlock", id, text?, runs?, pagination?:{break?}, ...}。boxBlockの例: {type:"boxBlock", id:"ai_box_1", styleId:"fancybox", title:"タイトル", blocks:[...]}。利用可能なstyleId: fancybox|itembox|tcolorbox|tcolorbox-note|doublebox|shadebox|leftbar|dashedbox|ruledbox|screenbox|ovalbox|cornerbox。文章と数式を混ぜる例: {type:"paragraph",id:"ai_p_1",runs:["式 ",{type:"math",id:"ai_m_1",tex:"x^2"},"を考える。"]}。',
+  '短い文章は文字列、構造化する場合は {type:"paragraph"|"heading"|"list"|"boxBlock", text?, runs?, pagination?:{break?}, ...}。boxBlockの例: {type:"boxBlock", styleId:"fancybox", title:"タイトル", blocks:[...]}。利用可能なstyleId: fancybox|itembox|tcolorbox|tcolorbox-note|doublebox|shadebox|leftbar|dashedbox|ruledbox|screenbox|ovalbox|cornerbox。文章と数式を混ぜる例: {type:"paragraph",runs:["式 ",{type:"math",tex:"x^2"},"を考える。"]}。新しく作るブロック・数式のIDはアプリが付けます(idを書いても使われません)。既存の文を書き換えるとき、元からあった数式は同じ式ならIDが残ります。',
 ).meta({ id: "RichInput" });
 const InlineFormatBoxInputSchema = z.object({
   enabled: z.boolean().describe("trueで囲みを追加、falseで囲みとその設定を削除します。"),
@@ -347,7 +349,7 @@ const OVERLAY_ABSOLUTE_Y_DESCRIPTION =
 
 const ShapeToolInputSchema = {
   area: ProblemAreaInputSchema.optional(),
-  id: z.string().min(1).optional().describe("新規図形の一意ID。省略時はツールが生成します。後で置き換える部品は明示すると安定します。"),
+  id: z.string().min(1).optional().describe(NEW_ITEM_ID_DESCRIPTION),
   kind: OverlayShapeKindInputSchema.describe("形状の意味に合う標準kindを選びます。円はcircle、三角形はtriangle、線分はline、矢印はarrow。polylineは折れ曲がった線分列だけに使います。"),
   x: z.number().optional().describe("ページ左上基準の図形左上の絶対x座標。get_insertion_candidates の rect(推定値) や get_document_outline の blockRects / overlayShapes の x を基準に決めます。circle/arc/sectorではx/yはその円全体のバウンディングボックス左上で、中心は(x+r, y+r)です。ellipseの中心は(x+rx, y+ry)です。省略時はアンカーブロック直下24pxに配置します。位置を意味で指定できるなら placement を優先してください。"),
   y: z.number().optional().describe("ページ左上基準の図形左上の絶対y座標。get_insertion_candidates の rect(推定値) や get_document_outline の blockRects / overlayShapes の y を基準に決めます。circle/arc/sectorではx/yはその円全体のバウンディングボックス左上で、中心は(x+r, y+r)です。ellipseの中心は(x+rx, y+ry)です。省略時はアンカーブロック直下24pxに配置します。位置を意味で指定できるなら placement を優先してください。"),
@@ -474,7 +476,7 @@ const TableContentToolInputSchema = {
 } as const;
 const TableToolInputSchema = {
   area: ProblemAreaInputSchema.optional(),
-  id: z.string().min(1).optional(),
+  id: z.string().min(1).optional().describe(NEW_ITEM_ID_DESCRIPTION),
   x: z.number().optional().describe(OVERLAY_ABSOLUTE_X_DESCRIPTION),
   y: z.number().optional().describe(OVERLAY_ABSOLUTE_Y_DESCRIPTION),
   ...TableContentToolInputSchema,
@@ -537,7 +539,7 @@ const GraphContentToolInputSchema = {
 } as const;
 const GraphToolInputSchema = {
   area: ProblemAreaInputSchema.optional(),
-  id: z.string().min(1).optional(),
+  id: z.string().min(1).optional().describe(NEW_ITEM_ID_DESCRIPTION),
   x: z.number().optional().describe(OVERLAY_ABSOLUTE_X_DESCRIPTION),
   y: z.number().optional().describe(OVERLAY_ABSOLUTE_Y_DESCRIPTION),
   ...GraphContentToolInputSchema,
@@ -821,7 +823,7 @@ export const Graph3DContentToolInputSchema = {
 } as const;
 export const Graph3DToolInputSchema = {
   area: ProblemAreaInputSchema.optional(),
-  id: z.string().min(1).optional(),
+  id: z.string().min(1).optional().describe(NEW_ITEM_ID_DESCRIPTION),
   x: z.number().optional().describe(OVERLAY_ABSOLUTE_X_DESCRIPTION),
   y: z.number().optional().describe(OVERLAY_ABSOLUTE_Y_DESCRIPTION),
   ...Graph3DContentToolInputSchema,
@@ -4272,7 +4274,7 @@ registerBodyImplementation(
   "create_problem_content",
   {
     ...DocumentTargetSchema,
-    id: z.string().min(1).optional(),
+    id: z.string().min(1).optional().describe(NEW_ITEM_ID_DESCRIPTION),
     tags: z.array(z.string()).optional(),
     lead: LeadRichInputListSchema.optional(),
     prompt: RichInputListSchema,
