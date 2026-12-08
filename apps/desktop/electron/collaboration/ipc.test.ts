@@ -56,5 +56,18 @@ it("limits agent token requests to the current account and validates IPC inputs"
   expect(() => handler("agent-tokens-targets")("account")).toThrow("AUTH_REQUIRED");
 });
 
+// MISS.md R34: a window's repair of a lost shape reaches main checked like an edit.
+it("passes a window's repair on to main, checked like an edit", () => {
+  const repair = vi.fn(async () => {});
+  registerCollaborationIpc({ auth: {}, repair } as unknown as CollaborationSessions);
+  const operationId = "11111111-1111-4111-8111-111111111111";
+  expect(() => handler("repair")("file", "AAAA", "not-an-id", 1)).toThrow();
+  expect(() => handler("repair")("file", "AAAA", operationId, 0)).toThrow();
+  expect(() => handler("repair")("file", "A".repeat(3_000_001), operationId, 1)).toThrow();
+  expect(repair).not.toHaveBeenCalled();
+  void handler("repair")("file", "AAAA", operationId, 1, "journal-1");
+  expect(repair).toHaveBeenCalledExactlyOnceWith("file", "AAAA", operationId, 1, "journal-1");
+});
+
 // These tests isolate handler behavior; sender authorization is tested in trusted-ipc.test.ts.
 vi.mock("../trusted-ipc", async () => ({ ipcMain: (await import("electron")).ipcMain }));
