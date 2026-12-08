@@ -1,11 +1,14 @@
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { once } from "node:events";
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { pathToFileURL } from "node:url";
+import { build, type BuildOptions } from "esbuild";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { assertReadPreconditions, type SharedApproval } from "@/features/collaboration/model/approval";
 import { toBase64 } from "@/features/collaboration/model/protocol";
 import { REFUSAL_ERROR_CODES, REFUSAL_REASON_CODES } from "@/features/collaboration/model/refusal-reason";
@@ -19,6 +22,7 @@ import {
 import { describeFailure, KNOWN_REFUSALS, refusalMeaning, statusMeaning } from "./server-failure";
 import { runSigma } from "./sigma";
 import { readSkill } from "./skill";
+import { DRAWABLE_TEX, UNDRAWABLE_TEX } from "../tests/helpers/math-tex-drawability";
 
 const fileId = "3aa351ec-5d36-4c04-ad6c-902154b7011b";
 const token = "sga_" + "a".repeat(43);
@@ -521,4 +525,59 @@ it("exports the VM skill without overwriting an existing skill", async () => {
   expect(await runSigma(["skill", "export", destination])).toMatchObject({ output: { ok: true, file } });
   expect(await readFile(file, "utf8")).toBe(body);
   await expect(runSigma(["skill", "export", destination])).rejects.toMatchObject({ code: "EEXIST" });
+});
+
+/**
+ * 配布する `sigma.cjs` と同じ設定 (`scripts/build-sigma-cli.mjs`) で束ねた CLI を別プロセスで動かし、
+ * 書き込みの TeX 検査を確かめる。上のテストは vitest が解決した本物の MathLive を使うので、束ねるときに
+ * MathLive を別物へ差し替えると (以前は空の検査を返すスタブに差し替えていた)、配布物だけ検査が外れても見えない。
+ */
+describe("the bundled sigma.cjs", () => {
+  const desktopRoot = path.resolve(__dirname, "..");
+  let bundleDirectory: string;
+  let bundle: string;
+
+  beforeAll(async () => {
+    // external の依存 (@napi-rs/canvas・pdfjs-dist) と台帳のネイティブモジュールを同じ node_modules から読ませる。
+    const tmp = path.join(desktopRoot, "tmp");
+    await mkdir(tmp, { recursive: true });
+    bundleDirectory = await mkdtemp(path.join(tmp, "sigma-cli-bundle-test-"));
+    bundle = path.join(bundleDirectory, "sigma.cjs");
+    const { sigmaCliBuildOptions } = (await import(
+      /* @vite-ignore */ pathToFileURL(path.join(desktopRoot, "scripts/build-sigma-cli.mjs")).href
+    )) as { sigmaCliBuildOptions: () => Promise<BuildOptions> };
+    await build({ ...(await sigmaCliBuildOptions()), outfile: bundle, logLevel: "silent" });
+  }, 120_000);
+
+  afterAll(async () => {
+    if (bundleDirectory) await rm(bundleDirectory, { recursive: true, force: true });
+  });
+
+  /** 失敗の終了コードでも、標準出力の JSON を返す。接続先・トークンは上の fixture の環境変数を渡す。 */
+  const runBundle = (...args: string[]) => new Promise<{ ok: boolean; [key: string]: unknown }>((resolve, reject) => {
+    execFile(process.execPath, [bundle, "--profile", directory, ...args], { env: process.env }, (error, stdout, stderr) => {
+      try {
+        resolve(JSON.parse(stdout) as { ok: boolean });
+      } catch {
+        reject(error ?? new Error(`sigma.cjs printed no JSON: ${stdout}${stderr}`));
+      }
+    });
+  });
+
+  it("refuses TeX the screen cannot draw and previews ordinary formulas", async () => {
+    const expectedRevision = await readRevision();
+    const insert = (tex: string) => runBundle("call", "insert_content", "--dry-run", "--input", JSON.stringify({
+      fileId, expectedRevision, targetId: "END_OF_DOCUMENT",
+      content: { format: "blocks", blocks: [{ type: "paragraph", id: "ai_p_1", runs: ["式 ", { type: "math", id: "ai_m_1", tex }] }] },
+    }));
+    for (const name of ["\\tag", "\\newcommand", "独自マクロ", "\\begin{tabular}"]) {
+      const result = await insert(UNDRAWABLE_TEX[name]!);
+      expect(result.ok, `${name}: ${JSON.stringify(result)}`).toBe(false);
+      expect(JSON.stringify(result), name).toContain("ai_m_1");
+    }
+    for (const tex of DRAWABLE_TEX.slice(0, 2)) {
+      expect(await insert(tex), tex).toMatchObject({ ok: true, data: { proposalCreated: false } });
+    }
+    expect(approvals).toHaveLength(0);
+  }, 120_000);
 });
