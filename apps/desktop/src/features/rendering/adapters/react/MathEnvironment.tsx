@@ -49,6 +49,22 @@ export function useMathEnvironment(): MathRenderEnvironment {
   return useContext(MathEnvironmentContext);
 }
 
+const MathSourceTextContext = createContext(false);
+
+/**
+ * 数式の見た目の横に、元の TeX を文字として残す面を作る。見た目の markup は読み上げから外し
+ * (`aria-hidden`)、TeX を `\(…\)` で包んだ文字を置く。JavaScript を実行しないクローラや
+ * 読み上げが式を読めるようにするためのもので、流す形の HTML 書き出し
+ * (`SigmaDocFlowSurface`) だけが使う。編集面・印刷・PDF は既定の false のまま変わらない。
+ */
+export function MathSourceTextProvider({ children }: { children: ReactNode }) {
+  return <MathSourceTextContext.Provider value>{children}</MathSourceTextContext.Provider>;
+}
+
+export function useMathSourceText(): boolean {
+  return useContext(MathSourceTextContext);
+}
+
 /** 旧 prop は互換性のため受け付けるだけで、数式の描画環境には影響しない。 */
 export function useMathRenderEnvironment(
   _legacyFractionSizing?: MathFractionSizing | null,
