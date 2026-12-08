@@ -18,7 +18,7 @@
     "lint": "pnpm --filter @sigma-studio/desktop run lint",
     "design:inventory": "node scripts/design-baseline.mjs inventory",
     "design:check": "node scripts/design-baseline.mjs check",
-    "design:prune": "pnpm --filter @sigma-studio/desktop exec eslint . --prune-suppressions",
+    "design:prune": "node scripts/design-baseline.mjs prune-document-values && pnpm --filter @sigma-studio/desktop exec eslint . --prune-suppressions",
     "test": "pnpm --filter @sigma-studio/desktop run test",
     "test:scripts": "node --test scripts/*.test.mjs",
     "audit:private-staged": "node scripts/audit-private-conversion.mjs --staged",

@@ -2,6 +2,7 @@ import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTypescript from "eslint-config-next/typescript";
 import { fixupConfigRules } from "@eslint/compat";
 import css from "@eslint/css";
+import { readFileSync } from "node:fs";
 import designSystem, { componentRules, errorRules, valueRules } from "./eslint/design-system.mjs";
 
 // JS / TS だけに掛ける設定。CSS (@eslint/css) には JS のパーサーと規則を掛けない。
@@ -24,9 +25,10 @@ const noUntranslatedJapaneseLiteral = [
 /**
  * 値の規則 (色・余白・角丸・文字の大きさ・影・重なり順) から外すファイル。教材の中身 (紙面の色や組版) だけを描くと
  * 確かめたものを1つずつ書き、理由を付ける。フォルダごとには外さないので、新しく足したファイルは検査される側になる。
- * CSS は値の定義だけのファイル (:root にカスタムプロパティを書くだけ) を外し、それを var() で読むルールの側は検査する。
- * JS・TS のファイルに操作の要素 (ボタン・入力・イベントの処理など) やアプリの文言 (i18n) が入っていないこと、CSS のファイルが
- * 値の定義だけであることは、scripts/design-baseline.test.mjs が確かめる。操作のUIを足すときは、別のコンポーネントのファイルに分ける。
+ * CSS は値の定義だけのファイル (:root に --doc-* を書くだけ) を外し、それを var() で読むルールの側は検査する。外した CSS には
+ * かわりに design-system/document-value を掛け、定義だけであることと、名前と値が記録 (document-values.json) にあるものだけかを見る。
+ * JS・TS のファイルに操作の要素 (ボタン・入力・イベントの処理など) やアプリの文言 (i18n) が入っていないことは、
+ * scripts/design-baseline.test.mjs が確かめる。操作のUIを足すときは、別のコンポーネントのファイルに分ける。
  */
 export const DOCUMENT_CONTENT_FILES = [
   {
@@ -38,6 +40,12 @@ export const DOCUMENT_CONTENT_FILES = [
     reason: "教材の表を印刷・書き出しと同じ組版で描く静的な表示。増減表の矢印と値の間隔は教材の表の値",
   },
 ];
+
+/**
+ * 教材の紙面の値の記録。値の定義のファイルごとに、`--doc-*`・`--shadow-doc-*` の名前と値を持つ。
+ * 記録に無い定義は直書きの値と同じに落ち、記録を増やすと design:check が base と比べて落とす (DESIGN.md > Checks)。
+ */
+export const DOCUMENT_VALUES = JSON.parse(readFileSync(new URL("./document-values.json", import.meta.url), "utf8"));
 
 const eslintConfig = [
   // Next's React rules still use context methods removed by ESLint 10.
@@ -166,6 +174,7 @@ function designSystemConfigs() {
   // テストは、期待値や入力として直書きの値や素の要素を書く (色の変換の期待値、素のボタンを描いて確かめるなど) ので掛けない。
   const testFiles = ["**/*.test.*", "**/*.spec.*"];
   const documentContentFiles = DOCUMENT_CONTENT_FILES.map(({ file }) => file);
+  const documentValueFiles = documentContentFiles.filter((file) => file.endsWith(".css"));
   return [
     {
       files: ["src/**/*.css"],
@@ -175,6 +184,17 @@ function designSystemConfigs() {
       plugins: { css, "design-system": designSystem },
       rules: { ...errorRules(valueRules), "design-system/explained-exception": "error" },
     },
+    {
+      // 教材の紙面の値を定義するだけのファイル。値の規則のかわりに、:root の --doc-* の定義だけで、名前と値が記録にあるものだけかを見る。
+      files: documentValueFiles,
+      language: "css/css",
+      plugins: { css, "design-system": designSystem },
+      rules: { "design-system/explained-exception": "error" },
+    },
+    ...documentValueFiles.map((file) => ({
+      files: [file],
+      rules: { "design-system/document-value": ["error", { recorded: DOCUMENT_VALUES[file] ?? {} }] },
+    })),
     {
       // トークンを定義する場所。:root のカスタムプロパティにだけ色の値を書いてよい。
       files: ["src/app/styles/controls.css", "src/app/palette.css"],

@@ -1179,6 +1179,93 @@ const useSearchField = componentRule({
 });
 
 // ---------------------------------------------------------------------------
+// Document values
+// ---------------------------------------------------------------------------
+
+/** 教材の紙面の値の名前。値の定義のファイルが `:root` に書き、共有の紙面の CSS (document-surface.css) が var() で読む。 */
+export const DOCUMENT_VALUE_NAME = /^--(?:shadow-)?doc-/;
+
+/** 記録と比べる値の書き方。前後の空白を落とし、続く空白を1つにする。 */
+export function documentValueText(text) {
+  return text.trim().replace(/\s+/g, " ");
+}
+
+/**
+ * 教材の紙面の値を定義するファイル (eslint.config.mjs の DOCUMENT_CONTENT_FILES の CSS) を見る。
+ * このファイルには値の規則を掛けないので、ここに置いた値は検査を通らずに使える。そこで、
+ * - `:root` に `--doc-*`・`--shadow-doc-*` を定義する以外のもの (セレクタの付いたルール、at-rule、ほかの宣言) を落とす
+ * - 定義の名前と値が記録 (apps/desktop/document-values.json) にあるものだけかを見る。記録に無い定義と、記録と違う値は、
+ *   直書きの値を1件足したのと同じに落とす。記録に足すと、scripts/design-baseline.mjs check が base と比べて落とす
+ *   (design-baseline-increase ラベルで通す。違反の記録 eslint-suppressions.json と同じ扱い)
+ * - 記録にあって定義が無い名前を落とす (`pnpm design:prune` で記録から消す)
+ */
+const documentValue = {
+  meta: {
+    type: "problem",
+    languages: ["css/css"],
+    docs: { description: "教材の紙面の値は記録したものだけを :root に定義する", url: DESIGN_DOC },
+    schema: [
+      {
+        type: "object",
+        properties: { recorded: { type: "object", additionalProperties: { type: "string" } } },
+        additionalProperties: false,
+      },
+    ],
+    messages: {
+      definitionsOnly:
+        "紙面の値のファイルには、:root に --doc-*・--shadow-doc-* を定義するだけにする ({{what}})。紙面の規則は document-surface.css に、編集画面だけの見た目はエディタの CSS にトークンで書く (DESIGN.md > Checks)",
+      unrecorded:
+        "記録に無い紙面の値 {{name}}: {{value}}。直書きの値を1件足すのと同じに扱う。アプリの画面の見た目はトークンで書く。教材の紙面に要る値だけ apps/desktop/document-values.json に足し、PR で理由を書く (DESIGN.md > Checks)",
+      changed:
+        "紙面の値 {{name}} が記録と違う ({{recorded}} → {{value}})。値を変えるのは直書きの値を書き換えるのと同じに扱う。教材の紙面の値を変えるときだけ apps/desktop/document-values.json も直し、PR で理由を書く (DESIGN.md > Checks)",
+      stale: "記録にある紙面の値 {{name}} が定義されていない。pnpm design:prune で apps/desktop/document-values.json から消す",
+    },
+  },
+  create(context) {
+    const recorded = context.options[0]?.recorded ?? {};
+    const { sourceCode } = context;
+    const defined = new Set();
+    // :root のルールの中か (at-rule の中の :root は定義に数えない。at-rule そのものを落とす)。
+    const rules = [];
+    let atrules = 0;
+    return {
+      Atrule(node) {
+        atrules += 1;
+        context.report({ node, messageId: "definitionsOnly", data: { what: `@${node.name}` } });
+      },
+      "Atrule:exit"() {
+        atrules -= 1;
+      },
+      Rule(node) {
+        const selector = sourceCode.getText(node.prelude).trim();
+        const root = selector === ":root" && atrules === 0;
+        rules.push(root);
+        if (selector !== ":root") context.report({ node: node.prelude, messageId: "definitionsOnly", data: { what: `${selector} {…}` } });
+      },
+      "Rule:exit"() {
+        rules.pop();
+      },
+      Declaration(node) {
+        if (!rules.at(-1) || !DOCUMENT_VALUE_NAME.test(node.property)) {
+          if (atrules === 0) context.report({ node, messageId: "definitionsOnly", data: { what: node.property } });
+          return;
+        }
+        defined.add(node.property);
+        const value = documentValueText(sourceCode.getText(node.value));
+        const before = Object.hasOwn(recorded, node.property) ? recorded[node.property] : undefined;
+        if (before === undefined) context.report({ node, messageId: "unrecorded", data: { name: node.property, value } });
+        else if (before !== value) context.report({ node, messageId: "changed", data: { name: node.property, recorded: before, value } });
+      },
+      "StyleSheet:exit"() {
+        for (const name of Object.keys(recorded)) {
+          if (!defined.has(name)) context.report({ loc: { line: 1, column: 0 }, messageId: "stale", data: { name } });
+        }
+      },
+    };
+  },
+};
+
+// ---------------------------------------------------------------------------
 // Exceptions
 // ---------------------------------------------------------------------------
 
@@ -1299,7 +1386,7 @@ export const componentRules = {
 
 const designSystem = {
   meta: { name: "design-system" },
-  rules: { ...valueRules, ...componentRules, "explained-exception": explainedException },
+  rules: { ...valueRules, ...componentRules, "document-value": documentValue, "explained-exception": explainedException },
 };
 
 /** 規則を全部 error にした設定値。`eslint.config.mjs` から使う。 */

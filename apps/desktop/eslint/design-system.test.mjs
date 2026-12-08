@@ -480,6 +480,30 @@ describe("design-system/use-search-field", () => {
   });
 });
 
+describe("design-system/document-value", () => {
+  const recorded = (values) => [{ recorded: values }];
+  cssTester.run("css", rules["document-value"], {
+    valid: [
+      { code: ":root { --doc-ink: #111111; --shadow-doc-edge: inset 0 0 0 1px var(--border); }", options: recorded({ "--doc-ink": "#111111", "--shadow-doc-edge": "inset 0 0 0 1px var(--border)" }) },
+      // 空白の違いは同じ値とみなす。
+      { code: ":root {\n  --doc-gap:   0.5em\n    1em;\n}", options: recorded({ "--doc-gap": "0.5em 1em" }) },
+    ],
+    invalid: [
+      // 記録に無い名前は、直書きの値を足したのと同じに落ちる。
+      { code: ":root { --doc-ink: #111111; --doc-warning-ink: #b91c1c; }", options: recorded({ "--doc-ink": "#111111" }), errors: [{ messageId: "unrecorded", line: 1, column: 29 }] },
+      { code: ":root { --doc-ink: #b91c1c; }", options: recorded({ "--doc-ink": "#111111" }), errors: [{ messageId: "changed" }] },
+      { code: ":root { --doc-ink: #111111; }", options: recorded({ "--doc-ink": "#111111", "--doc-gone": "1px" }), errors: [{ messageId: "stale" }] },
+      // 定義のほかは書けない。
+      { code: ".graph2d-visibility-warning { fill: #b91c1c; font-size: 17px; }", errors: [{ messageId: "definitionsOnly" }, { messageId: "definitionsOnly" }, { messageId: "definitionsOnly" }] },
+      { code: ":root { color: red; --gap: 13px; }", errors: [{ messageId: "definitionsOnly" }, { messageId: "definitionsOnly" }] },
+      // at-rule の中の :root は定義に数えない。
+      { code: "@media print { :root { --doc-ink: #000000; } }", options: recorded({ "--doc-ink": "#000000" }), errors: [{ messageId: "stale" }, { messageId: "definitionsOnly" }] },
+      // :root 以外と並べたルールの中も定義に数えない (記録の名前は定義の無いものになる)。
+      { code: ":root, .page { --doc-ink: #111111; }", options: recorded({ "--doc-ink": "#111111" }), errors: [{ messageId: "stale" }, { messageId: "definitionsOnly" }, { messageId: "definitionsOnly" }] },
+    ],
+  });
+});
+
 describe("design-system/explained-exception", () => {
   exceptionCssTester.run("css", rules["explained-exception"], {
     valid: [
