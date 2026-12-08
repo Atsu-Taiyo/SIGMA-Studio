@@ -22,9 +22,9 @@ async function directory() {
 it("persists previously fetched versions, scopes them to their source and expires without sliding the deadline", async () => {
   const dir = await directory(); let now = Date.now();
   const cache = new SharedVersionCache(dir, "actor/server/document", () => now);
-  await cache.saveList([summary]); await cache.saveBody(version);
+  await cache.saveList([{ ...summary, protectedFromAgent: true }]); await cache.saveBody(version);
   const reopened = new SharedVersionCache(dir, "actor/server/document", () => now);
-  expect(await reopened.list()).toEqual([{ ...summary, offline: true }]);
+  expect(await reopened.list()).toEqual([{ ...summary, protectedFromAgent: true, offline: true }]);
   expect((await reopened.get(summary.id))?.document).toEqual(version.document);
   expect(await new SharedVersionCache(dir, "other/server/document").get(summary.id)).toBeNull();
   now += 7 * 24 * 60 * 60 * 1000;

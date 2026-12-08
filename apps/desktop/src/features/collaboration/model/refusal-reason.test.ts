@@ -156,7 +156,8 @@ describe("a refusal's code as this app shows and logs it", () => {
     for (const file of readers) {
       const text = readFileSync(file, "utf8");
       for (const pattern of compared) for (const match of text.matchAll(pattern))
-        for (const word of match[1].matchAll(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g)) read.add(word[0]);
+        // A regex escape glued to a code (`/\bAGENT_TOKEN_LIMIT\b/`) would hide it from the word boundary.
+        for (const word of match[1].replace(/\\[A-Za-z]/g, " ").matchAll(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g)) read.add(word[0]);
     }
     // Codes the app raises itself, anywhere.
     const raised = new Set([...sources(src), ...sources(path.join(src, "../electron"))].flatMap((file) => [
