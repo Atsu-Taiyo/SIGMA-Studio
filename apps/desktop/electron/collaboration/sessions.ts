@@ -23,6 +23,7 @@ import {
 } from "../../src/features/collaboration/model/protocol";
 import {
   isObject,
+  sameValue,
   type ObjectValue,
 } from "../../src/features/collaboration/model/value";
 import type {
@@ -1594,8 +1595,7 @@ export class CollaborationSessions {
       await this.flush(fileId, true);
       return;
     }
-    const journalDirectory = `${previous.journal.binding.sharedDocumentId}-epoch-${snapshot.epoch}`;
-    const journal = await this.snapshotJournal(previous, snapshot, journalDirectory);
+    const { journal, journalDirectory } = await this.snapshotJournal(previous, snapshot, `${previous.journal.binding.sharedDocumentId}-epoch-${snapshot.epoch}`);
     // The old epoch, including unsent edits, remains on disk for explicit local recovery.
     await previous.journal.compact();
     await this.commitRegistry((draft) => {
@@ -1606,8 +1606,14 @@ export class CollaborationSessions {
     this.replaceSession(fileId, previous, journal, snapshot.role);
     await this.flush(fileId, true);
   }
-  /** A journal of the server's `snapshot` in `journalDirectory` (the one a crashed attempt made, if any). */
-  private async snapshotJournal(previous: Session, snapshot: { state: string; epoch: number }, journalDirectory: string): Promise<SharedDocumentJournal> {
+  /**
+   * A journal of the server's `snapshot`, in `journalDirectory`. A journal an earlier attempt prepared there
+   * (one that stopped before the switch) is used only while it is this very version: the same epoch and
+   * content, and nothing written into it. Otherwise (the server's version changed since, as when another
+   * device restored the document) a new one is made beside it, and the prepared one is marked retired so
+   * that nothing opens it. Nothing is removed. Returns the folder the journal is in.
+   */
+  private async snapshotJournal(previous: Session, snapshot: { state: string; epoch: number }, journalDirectory: string): Promise<{ journal: SharedDocumentJournal; journalDirectory: string }> {
     const shared = new SharedDocument(
       fromBase64(snapshot.state, MAX_DOCUMENT_BYTES),
     );
@@ -1619,13 +1625,29 @@ export class CollaborationSessions {
       shared.destroy();
       throw new Error("SESSION_IDENTITY_MISMATCH");
     }
-    const directory = path.join(this.directory, "documents", journalDirectory);
-    try {
-      return await SharedDocumentJournal.create(directory, binding, shared);
-    } catch (error) {
-      if (!String(error).includes("SESSION_EXISTS")) throw error;
-      shared.destroy();
-      return SharedDocumentJournal.open(directory);
+    for (let name = journalDirectory; ; name = `${journalDirectory}-${randomUUID().slice(0, 8)}`) {
+      const directory = path.join(this.directory, "documents", name);
+      try {
+        return { journal: await SharedDocumentJournal.create(directory, binding, shared), journalDirectory: name };
+      } catch (error) {
+        if (!String(error).includes("SESSION_EXISTS")) throw error;
+      }
+      // A retired journal is never opened (and its mark, which may name a copy, is kept).
+      const retired = this.registry.retiredJournals?.includes(name)
+        || await fs.access(path.join(directory, "retired.json")).then(() => true, () => false);
+      const prepared = retired ? undefined : await SharedDocumentJournal.open(directory).catch(() => undefined);
+      if (prepared && sameValue(prepared.binding, binding) && !prepared.outbox().length
+        && Buffer.from(prepared.document.vector()).equals(Buffer.from(shared.vector()))
+        && sameValue(prepared.document.project(), shared.project())) {
+        shared.destroy();
+        return { journal: prepared, journalDirectory: name };
+      }
+      prepared?.document.destroy();
+      // Never a journal in use: the record names it, or its device's edits are in it.
+      const inUse = Object.values(this.registry.files).some((entry) => (entry.journalDirectory ?? entry.sharedDocumentId) === name);
+      if (prepared && !inUse && !prepared.outbox().length)
+        await durableWrite(path.join(directory, "retired.json"), JSON.stringify({ localFileId: binding.localFileId, superseded: true }))
+          .catch(() => console.error("[collaboration] a superseded prepared journal is left unmarked"));
     }
   }
   /** The file's session continues with `journal`; open editors take it from `reset`. */
@@ -1765,7 +1787,19 @@ export class CollaborationSessions {
     const { fileId: copyFileId, title } = copy;
     const snapshot = await this.action<{ state: string; role: MemberRole; epoch: number }>(fileId, "snapshot");
     validateSnapshot(snapshot, entry.sharedDocumentId);
-    const journal = await this.snapshotJournal(previous, snapshot, intent.journalDirectory);
+    const prepared = await this.snapshotJournal(previous, snapshot, intent.journalDirectory);
+    const { journal } = prepared;
+    if (prepared.journalDirectory !== intent.journalDirectory) {
+      // The server's version changed since an earlier attempt prepared its journal: a call after this one
+      // resumes with the new journal.
+      intent = { ...intent, journalDirectory: prepared.journalDirectory };
+      try {
+        await durableWrite(intentPath, JSON.stringify(intent));
+      } catch (error) {
+        journal.document.destroy();
+        throw error;
+      }
+    }
     let switched: boolean;
     try {
       // One step, in the record's queue (no edit lands between the check and the switch: one that came
@@ -1800,7 +1834,9 @@ export class CollaborationSessions {
       throw new Error("SHARED_DOCUMENT_CHANGED");
     }
     await fs.rm(intentPath, { force: true });
-    await this.flush(fileId, true).catch(() => {});
+    // Done only once the record syncs with the server. A failure (the version changed again meanwhile, or
+    // the server cannot be reached) is the caller's to show; the copy and the switch stay as they are.
+    await this.flush(fileId, true);
     return { fileId: copyFileId, title };
   }
   /**

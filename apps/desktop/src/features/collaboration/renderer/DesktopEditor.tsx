@@ -7,6 +7,7 @@ import {
 } from "@/components/editor/EditorShell";
 import { EditorHostProvider } from "@/components/editor/editor-shell/editor-host";
 import { DESKTOP_EDITOR_HOST } from "@/components/editor/editor-shell/desktop-editor-host";
+import { FLUSH_OVERLAY_CHANGES_EVENT } from "@/components/editor/page-overlay-types";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { RendererDocumentSession } from "./session";
 import { SelectionLinkButton } from "./SelectionLinkButton";
@@ -120,6 +121,8 @@ export function DesktopEditor() {
     };
     // Main stops input while it switches a document's record, and waits for this window's answer: every
     // edit taken before has reached main. A session opened meanwhile takes the stop from main (`inputPaused`).
+    // An edit taken but still waiting to be written (a moved shape waits 250ms) is written first: once the
+    // session stops input it would be refused, and the switch would replace the document it waits in.
     const pauses = new Map<string, string>();
     const input = ({ fileId, pauseId, paused }: Extract<CollaborationEvent, { type: "input" }>) => {
       if (!paused) {
@@ -131,6 +134,8 @@ export function DesktopEditor() {
         return;
       }
       pauses.set(fileId, pauseId);
+      // The same flush as before a save, an undo or an AI approval: each figure layer writes what it holds.
+      window.dispatchEvent(new CustomEvent(FLUSH_OVERLAY_CHANGES_EVENT));
       sessions.current.get(fileId)?.setInputPaused(true);
       void (async () => {
         // A session being opened now is in place once the read under way is applied.

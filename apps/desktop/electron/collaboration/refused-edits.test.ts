@@ -44,6 +44,10 @@ class FixtureServer {
   reason = REASON;
   /** The role it gives this account. */
   role: MemberRole = "editor";
+  /** The document's epoch: a restore starts the next one, and a request of another epoch is refused. */
+  epoch = 1;
+  /** Runs once a snapshot was answered (what happens on the server right after). */
+  afterSnapshot?: () => void;
   seq = 0;
   private url?: string;
   constructor(readonly sharedId: string) {}
@@ -52,6 +56,15 @@ class FixtureServer {
   }
   text(): string {
     return JSON.stringify(this.remote.project());
+  }
+  /** Another device restored a version: the document starts over, in the next epoch. */
+  restore(text: string): void {
+    const document = JSON.parse(JSON.stringify(createBlankDocument())) as ObjectValue;
+    withParagraph(document, "p_shared", text);
+    const restored = new SharedDocument();
+    restored.initialize(document, { sharedDocumentId: this.sharedId, epoch: ++this.epoch });
+    this.remote.destroy();
+    this.remote = restored;
   }
   async listen(): Promise<string> {
     if (this.url) return this.url;
@@ -65,11 +78,14 @@ class FixtureServer {
       if (!request.url?.startsWith(prefix)) return json({ error: "NOT_FOUND" }, 404);
       const action = request.url.slice(prefix.length + 1);
       const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown> : {};
+      if ((action === "sync" || action === "updates") && body.epoch !== this.epoch) return json({ error: "EPOCH_CHANGED" }, 409);
       if (action === "sync")
-        return json({ update: toBase64(this.remote.difference(fromBase64(String(body.vector)))), role: this.role, epoch: 1, protocol: 1 });
+        return json({ update: toBase64(this.remote.difference(fromBase64(String(body.vector)))), role: this.role, epoch: this.epoch, protocol: 1 });
       if (action === "snapshot") {
         if (this.failNextSnapshot) { this.failNextSnapshot = false; return json({ error: "UNAVAILABLE" }, 503); }
-        return json({ state: toBase64(this.remote.snapshot()), role: this.role, epoch: 1, protocol: 1 });
+        json({ state: toBase64(this.remote.snapshot()), role: this.role, epoch: this.epoch, protocol: 1 });
+        this.afterSnapshot?.();
+        return;
       }
       if (action === "updates") {
         const acks: { operationId: string; seq: number }[] = [];
@@ -699,6 +715,47 @@ describe("following the server's version while the material is in use (review of
     const kept = JSON.stringify(await restarted.local.withLocalLibrary(() => restarted.local.loadDocument(made.fileId)));
     expect(kept).toContain("未同期の段落");
     expect(kept).toContain(RULE);
+  });
+
+  // From the re-review of #574: the registry could not be written, then another device restored the shared
+  // document (the server is at epoch 2), and the call was made again. It took the journal the first call
+  // prepared (epoch 1), the sync after the switch failed (EPOCH_CHANGED), and the call still said it was done.
+  it("a call after the registry could not be written takes the server's version as it is now", async () => {
+    const { server, app, record, load, copies } = await refused();
+    const root = path.join(app.directory, "collaboration-v1");
+    const failing = failRegistryWrites(path.join(root, "registry.json"), ["temporary file"]);
+    await expect(app.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー")).rejects.toThrow("ENOSPC");
+    expect(failing.done()).toBe(true);
+    const intent = JSON.parse(await fs.readFile(path.join(root, "follow-server-file.json"), "utf8")) as { journalDirectory: string };
+    const prepared = path.join(root, "documents", intent.journalDirectory);
+    expect((await SharedDocumentJournal.inspect(prepared)).binding.epoch).toBe(1);
+    server.restore("復元した本文");
+
+    const copy = await app.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー");
+    const session = app.internal.sessions.get("file")!;
+    expect(session.journal.binding.epoch).toBe(2);
+    expect(session.journal.directory).not.toBe(prepared);
+    expect(JSON.stringify(app.sessions.project("file"))).toContain("復元した本文");
+    expect(session.status).toBe("saved");
+    // The copy the first call made is used, with every unsent edit; the record before is retired.
+    expect((await copies()).map((file) => file.fileId)).toEqual([copy.fileId]);
+    expect(JSON.stringify(await load(copy.fileId))).toContain("未同期の段落");
+    expect(app.internal.registry.retiredJournals).toContain(path.basename(record));
+    // The journal prepared for epoch 1 stays on disk, marked so that nothing opens it.
+    await expect(fs.access(path.join(prepared, "retired.json"))).resolves.toBeUndefined();
+    expect(app.internal.registry.files.file.journalDirectory).toBe(path.basename(session.journal.directory));
+  });
+
+  // The same re-review: the call said it was done even when the record could not sync after the switch.
+  it("says the call failed when the record cannot sync after the switch, and keeps the copy and the switch", async () => {
+    const { server, app, record, load, copies } = await refused();
+    // Another device restores the document right after this one read the server's version.
+    server.afterSnapshot = () => { server.afterSnapshot = undefined; server.restore("その後に復元した本文"); };
+    await expect(app.sessions.keepCopyAndFollowServer("file", "共有教材 のコピー")).rejects.toThrow(/EPOCH/);
+    expect(app.lastStatus()).toMatchObject({ fileId: "file", status: "epoch-error" });
+    const [made] = await copies();
+    expect(JSON.stringify(await load(made.fileId))).toContain("未同期の段落");
+    expect(app.internal.registry.retiredJournals).toContain(path.basename(record));
   });
 
   // 5: refused.json kept a code this app does not know and the server's revision as it came.

@@ -9,6 +9,7 @@ import { toBase64 } from "../model/protocol";
 import type { ObjectValue } from "../model/value";
 import type { CollaborationBridge, SessionInfo } from "../model/bridge";
 import { DesktopEditor } from "./DesktopEditor";
+import { FLUSH_OVERLAY_CHANGES_EVENT } from "@/components/editor/page-overlay-types";
 
 let host: DocumentSessionHost;
 let bridge: CollaborationBridge;
@@ -56,6 +57,53 @@ it("attaches B after reset while viewing A still waits for the network", async (
     expect(host.get("file-b")).toBeDefined();
   } finally {
     await act(async () => { finishView(); });
+    await act(async () => root.unmount());
+  }
+});
+
+// Review of #574, again: a shape moved just before the switch waits 250ms before the figure layer writes it.
+// The window answered once the session's own writes were saved, so the copy was made without the move, and
+// the switch replaced the document the move waited in. The layer now writes it before input stops.
+it("writes what a figure layer still holds before it stops input, and answers once that is saved", async () => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const a = snapshot("file-a");
+  let receive!: Parameters<CollaborationBridge["onEvent"]>[0];
+  const writes: { resolve: () => void }[] = [];
+  bridge = {
+    info: vi.fn(async () => ({ configured: true, user: null, sessions: [a], restrictedFileIds: ["file-a"] })),
+    view: vi.fn(async () => {}), presence: vi.fn(async () => {}), visibleFiles: vi.fn(async () => {}),
+    update: vi.fn(() => new Promise<void>((resolve) => { writes.push({ resolve }); })),
+    flush: vi.fn(async () => {}),
+    inputPaused: vi.fn(async () => {}),
+    onEvent: vi.fn((listener) => { receive = listener; return () => {}; }),
+  } as unknown as CollaborationBridge;
+  const root = createRoot(document.createElement("div"));
+  // A figure layer with a moved shape waiting for its save, as `useOverlaySaveEffects` listens.
+  let held = true;
+  const layer = () => {
+    if (!held) return;
+    held = false;
+    const session = host.get("file-a")!;
+    const before = session.project();
+    session.change(before, { ...before, content: [...before.content, { type: "paragraph", id: "p_moved", children: [{ type: "text", text: "図形を動かした" }] }] } as typeof before);
+  };
+  window.addEventListener(FLUSH_OVERLAY_CHANGES_EVENT, layer);
+  try {
+    await act(async () => root.render(<DesktopEditor />));
+    await host.attachSession!("file-a", true);
+    const session = host.get("file-a")!;
+
+    await act(async () => receive({ type: "input", fileId: "file-a", pauseId: "pause-1", paused: true }));
+    // The layer wrote while the session still took edits, and input then stopped.
+    expect(held).toBe(false);
+    expect(writes).toHaveLength(1);
+    expect(JSON.stringify(session.project())).toContain("図形を動かした");
+    expect(session.writable).toBe(false);
+    expect(bridge.inputPaused).not.toHaveBeenCalled();
+    await act(async () => { writes[0]!.resolve(); });
+    expect(bridge.inputPaused).toHaveBeenCalledWith("file-a", "pause-1", true);
+  } finally {
+    window.removeEventListener(FLUSH_OVERLAY_CHANGES_EVENT, layer);
     await act(async () => root.unmount());
   }
 });
