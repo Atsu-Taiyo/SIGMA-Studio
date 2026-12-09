@@ -1,6 +1,6 @@
 {
   "name": "sigma-studio-workspace",
-  "version": "0.548.0",
+  "version": "0.548.1",
   "private": true,
   "scripts": {
     "postinstall": "node scripts/patch-http-cache-semantics.mjs",
@@ -62,6 +62,7 @@
     "security:audit": "node --test scripts/dependency-security.test.mjs scripts/audit-dependencies.test.mjs && node scripts/audit-dependencies.mjs",
     "test:public-browser:react19": "pnpm run test:public-browser",
     "test:public-browser:react18": "pnpm --filter @sigma-studio/desktop exec playwright test --config ../../tests/public-browser/playwright.react18.config.mts",
+    "test:public-browser:engines": "pnpm --filter @sigma-studio/desktop exec tsc --project ../../tests/public-browser/tsconfig.json && pnpm --filter @sigma-studio/desktop exec playwright test --config ../../tests/public-browser/playwright.engines.config.mts",
     "lockfile:check": "node scripts/check-workspace-lockfile.mjs",
     "lockfile:refresh": "pnpm install --lockfile-only --ignore-scripts && pnpm run lockfile:check"
   },

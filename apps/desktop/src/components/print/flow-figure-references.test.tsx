@@ -7,13 +7,14 @@ import { planFlowFigures } from "@/components/print/flow-figures";
 import {
   normalizeOverlaySnapshot,
   type OverlayAnchor,
+  type OverlayBounds,
   type OverlayShape,
   type SigmaBlock,
   type SigmaChartData,
   type SigmaDocument,
   type SigmaTableSpec,
 } from "@/features/document";
-import { resolveShapesPosition, type MeasuredBlock } from "@/features/drawing";
+import { moveShape, resolveShapesPosition, type MeasuredBlock } from "@/features/drawing";
 import { exportOverlaySvg } from "@/features/rendering/adapters/svg";
 
 import { shapeReferenceFieldsInOverlayModel } from "../../../tests/helpers/overlay-reference-fields";
@@ -129,7 +130,8 @@ describe("flow figures resolve shape references like the printed page", () => {
 
       expect([...flowFigures.keys()].sort()).toEqual(plan.figures.map((figure) => figure.anchorBlockId).sort());
       for (const [anchorBlockId, svg] of flowFigures) {
-        const printed = new Set(svgParts(printedSvg(document, anchorBlockId)));
+        const figure = plan.figures.find((candidate) => candidate.anchorBlockId === anchorBlockId)!;
+        const printed = new Set(svgParts(printedSvg(document, anchorBlockId, figure.bounds)));
         const parts = svgParts(svg);
         expect(parts.length).toBeGreaterThan(0);
         for (const part of parts) {
@@ -276,15 +278,18 @@ function flowFigureSvgs(document: SigmaDocument): Map<string, string> {
   return figures;
 }
 
-/** 印刷と同じ経路で描いた紙面の SVG。`originBlockId` の段落を原点に置き、ほかの段落は離して置く。 */
-function printedSvg(document: SigmaDocument, originBlockId: string): string {
+/**
+ * 印刷と同じ経路で描いた紙面の SVG。`originBlockId` の段落を原点に置き、ほかの段落は離して置く。
+ * 流す形の図は切り出す範囲の左上を原点にした座標で描くので、解いた紙面の図形をまとめてその分ずらす。
+ */
+function printedSvg(document: SigmaDocument, originBlockId: string, figureBounds: OverlayBounds): string {
   const snapshot = normalizeOverlaySnapshot(document.pageLayout!.overlay!.overlaySnapshot);
   const blockRects = new Map<string, MeasuredBlock>(document.content.map((block, index) => [
     block.id,
     block.id === originBlockId ? { id: block.id, top: 0, left: 0 } : { id: block.id, top: 600 + index * 400, left: 0 },
   ]));
   return exportOverlaySvg(
-    resolveShapesPosition(snapshot.shapes, blockRects),
+    resolveShapesPosition(snapshot.shapes, blockRects).map((shape) => moveShape(shape, -figureBounds.x, -figureBounds.y)),
     snapshot.assets,
     { width: 4000, height: 4000, offsetX: -1500, offsetY: -1500 },
   ) ?? "";
