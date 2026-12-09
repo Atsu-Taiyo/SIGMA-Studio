@@ -32,7 +32,7 @@ import { Grid, Inline, Inset, Stack } from "@/components/ui/layout";
 import { renderMathHtml } from "@/features/rendering/adapters";
 import { MathPreview, useMathEnvironment } from "@/features/rendering/adapters/react";
 import type { MathRenderEnvironment } from "@/lib/math-environment";
-import { getTexIssues } from "@/lib/sigma-doc-schema";
+import { getTexIssues } from "@/lib/sigma-doc-formulas";
 import { useInlineMathInputMode } from "@/lib/inline-math-mode";
 import {
   ORDERED_INLINE_MATH_TEMPLATE_GROUPS,
@@ -151,7 +151,7 @@ export { GRAPH_SETTINGS_POPOVER_Z_INDEX, GraphItemActionsMenu } from "./GraphIte
 /**
  * 数式の検証エラーを利用者向けの一文にする。
  *
- * **`message` は `lib/sigma-doc-schema.ts` が組み立てた日本語**で、ここはそれを
+ * **`message` は `lib/sigma-doc-formulas.ts` が組み立てた日本語**で、ここはそれを
  * 正規表現で読み直している (グラフ側で潰したのと同じ形が残っている面)。
  * schema 側は WI-12 の担当なので、あちらがコード化されたらここも合わせて畳むこと。
  */
@@ -277,7 +277,7 @@ export function InlineMathDetails({
         </div>
       ) : null}
 
-      {selectedInlineMath ? getTexIssues(selectedInlineMath.tex, selectedInlineMath.id).map((issue, index) => (
+      {selectedInlineMath ? getTexIssues(selectedInlineMath.tex, selectedInlineMath.id, mathEnvironment.macroSet).map((issue, index) => (
         <p className="inline-error" key={`${issue}-${index}`}>
           {formatTexIssueForClient(issue, tShape)}
         </p>

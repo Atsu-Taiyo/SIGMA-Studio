@@ -47,7 +47,6 @@ import {
   type LayoutSectionChildBlock,
   type ListItemNode,
   type ProblemAreaBlock,
-  type ProblemNode,
   type RichBlock,
   type TextAlign,
 } from "@/features/document";
@@ -67,7 +66,7 @@ import {
   wrapTextFlowBlocksInLayoutSection,
 } from "@/lib/document-tree";
 import { splitDelimitedInlineMathText } from "@/features/rendering/core";
-import { SigmaBlockSchema, RichBlockSchema, getTexIssues, parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { SigmaBlockSchema, RichBlockSchema, parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { createId } from "@/lib/id";
 import { formatSigmaValidationCode } from "@/lib/validation-text";
 
@@ -914,11 +913,6 @@ export function createAiEditDocumentDraft(
   const replacementBlock = normalizeAiReplacementBlockMathTex(draft.replacementBlock);
   const normalizedDraft = { ...draft, replacementBlock };
 
-  const texIssues = getReplacementBlockTexIssues(replacementBlock);
-  if (texIssues.length > 0) {
-    throw new Error(tv("schema.createAiEditDocumentDraft5", { p0: texIssues.slice(0, 10).join(" / ") }));
-  }
-
   const nextDocument = parseSigmaDocument(
     updateBlockInDocument(document, targetId, () => replacementBlock),
   );
@@ -946,10 +940,6 @@ function createInsertTableShapeDraft(
 
   const tableShape = normalizeAiTableShape(draft.tableShape, targetId);
   const normalizedDraft = { ...draft, tableShape };
-  const texIssues = getTableShapeTexIssues(tableShape);
-  if (texIssues.length > 0) {
-    throw new Error(tv("schema.createInsertTableShapeDraft3", { p0: texIssues.slice(0, 10).join(" / ") }));
-  }
 
   const nextDocument = parseSigmaDocument(insertTableShapeInDocument(document, tableShape));
 
@@ -1835,10 +1825,6 @@ function createInsertAfterDraft(
 
   const insertedBlock = normalizeAiReplacementBlockMathTex(draft.insertedBlock);
   const normalizedDraft = { ...draft, insertedBlock };
-  const texIssues = getReplacementBlockTexIssues(insertedBlock);
-  if (texIssues.length > 0) {
-    throw new Error(tv("schema.createInsertAfterDraft3", { p0: texIssues.slice(0, 10).join(" / ") }));
-  }
 
   const nextDocument = parseSigmaDocument(insertBlockAfterTarget(document, targetId, insertedBlock, options));
 
@@ -2105,79 +2091,8 @@ function replaceSimpleSlashPairs(value: string): string {
   return result;
 }
 
-function getReplacementBlockTexIssues(block: EditableBlock): string[] {
-  if (block.type === "heading" || block.type === "paragraph") {
-    return getInlineTexIssues(block.children);
-  }
-
-  if (block.type === "problem") {
-    return [
-      ...getRichBlocksTexIssues(block.lead),
-      ...getRichBlocksTexIssues(block.prompt),
-      ...getRichBlocksTexIssues(block.solution),
-      ...getRichBlocksTexIssues(block.hints),
-    ];
-  }
-
-  return [];
-}
-
-function getTableShapeTexIssues(shape: OverlayTableShape): string[] {
-  return shape.props.table.cells.flatMap((cell) =>
-    cell.content.flatMap((content) => getTableCellContentTexIssues(content)),
-  );
-}
-
-function getTableCellContentTexIssues(content: SigmaTableCellContent): string[] {
-  if (content.type === "trend") {
-    return getInlineTexIssues(content.label ?? []);
-  }
-
-  return getInlineTexIssues(content.children);
-}
-
-function getRichBlocksTexIssues(blocks: ProblemAreaBlock[]): string[] {
-  return blocks.flatMap(getRichBlockTexIssues);
-}
-
-function getRichBlockTexIssues(block: ProblemAreaBlock | ProblemNode): string[] {
-  if (block.type === "problem") return [...block.lead, ...block.prompt, ...block.hints, ...block.solution].flatMap(getRichBlockTexIssues);
-  if (block.type === "layoutSection") {
-    return block.children.flatMap((child) =>
-      child.type === "section" ? [] : getRichBlockTexIssues(child),
-    );
-  }
-  if (block.type === "boxBlock") {
-    return [
-      ...getInlineTexIssues(block.title ?? []),
-      ...block.blocks.flatMap((child) =>
-        child.type === "section" ? [] : getRichBlockTexIssues(child),
-      ),
-    ];
-  }
-  if (block.type === "list") {
-    return block.items.flatMap((item) => [
-      ...getInlineTexIssues(item.children),
-      ...(item.continuations ?? []).flatMap(getRichBlockTexIssues),
-      ...(item.nested ?? []).flatMap(getRichBlockTexIssues),
-    ]);
-  }
-  if (block.type === "divider") {
-    return [];
-  }
-  if (block.type === "quote") {
-    return block.blocks.flatMap(getRichBlockTexIssues);
-  }
-
-  return getInlineTexIssues(block.children);
-}
-
 function isRichBlock(block: EditableBlock): block is RichBlock {
   return block.type === "heading" || block.type === "paragraph" || block.type === "list";
-}
-
-function getInlineTexIssues(children: InlineNode[]): string[] {
-  return children.flatMap((child) => child.type === "mathInline" ? getTexIssues(child.tex, child.id) : []);
 }
 
 function parseJsonStringIfNeeded(input: unknown): unknown {

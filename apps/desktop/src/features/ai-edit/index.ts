@@ -4,6 +4,7 @@ export { useAiEditorExtensions, type AiEditorExtensionOptions, type AiEditorExte
 export {
   aiDocumentWriteInProgressMessage,
   aiDocumentWriteInputRefusedMessage,
+  aiDocumentWriteAbandonedMessage,
   AI_EDIT_LOCK_MAX_ANIMATED_CHARS,
   buildAiTextFlowEditPolicy,
   collectAiEditLockSpans,

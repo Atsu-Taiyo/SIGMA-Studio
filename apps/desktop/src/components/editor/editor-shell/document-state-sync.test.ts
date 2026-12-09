@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  automationWritesLeftAfterAdoption,
+  claimOwnAutomationWrite,
   decideExternalDocumentChange,
   nextObservedRevisionAfterQuietOutcome,
   queueLatestDocumentChange,
@@ -200,6 +202,56 @@ describe("document replacement save gate", () => {
  * (積むと ⌘Z + autosave で外部の書き手の変更をディスク上から消してしまう)。
  * どの入力でどこへ行くかを表で固定する。
  */
+describe("claimOwnAutomationWrite", () => {
+  const write = (proposalIds: string[], contentFingerprint: string) => ({ proposalIds, contentFingerprint });
+  const claim = (writtenBeforeRead: ReturnType<typeof write>[], read: string) =>
+    claimOwnAutomationWrite({ writtenBeforeRead, loadedContentFingerprint: () => read });
+
+  it("does not look at the read version when no AI write was pending before the read", () => {
+    const fingerprint = vi.fn(() => "read");
+    expect(claimOwnAutomationWrite({ writtenBeforeRead: [], loadedContentFingerprint: fingerprint }))
+      .toEqual({ isOwnAutomation: false, proposalIds: [] });
+    expect(fingerprint).not.toHaveBeenCalled();
+  });
+
+  it("is the app's own write only when the read version is the one an approval wrote", () => {
+    const pending = [write(["p1"], "ai")];
+    expect(claim(pending, "ai")).toEqual({ isOwnAutomation: true, proposalIds: ["p1"] });
+    expect(claim(pending, "outside")).toEqual({ isOwnAutomation: false, proposalIds: [] });
+  });
+
+  it("gathers the approvals up to the one that wrote the read version into one step", () => {
+    const pending = [write(["p1"], "first"), write(["p2", "p1"], "second"), write(["p3"], "third")];
+    expect(claim(pending, "second")).toEqual({ isOwnAutomation: true, proposalIds: ["p1", "p2"] });
+  });
+
+  it("leaves the approvals as they are, so a read that is given up can be read again (#597 fourth review)", () => {
+    // 決めるだけで消さない。読み込みをやめた後に同じ版を読み直せば、同じ答えになる。
+    const pending = [write(["p1"], "ai")];
+    const before = structuredClone(pending);
+    expect(claim(pending, "ai")).toEqual({ isOwnAutomation: true, proposalIds: ["p1"] });
+    expect(claim(pending, "ai")).toEqual({ isOwnAutomation: true, proposalIds: ["p1"] });
+    expect(pending).toEqual(before);
+  });
+});
+
+describe("automationWritesLeftAfterAdoption", () => {
+  const write = (proposalIds: string[], contentFingerprint: string) => ({ proposalIds, contentFingerprint });
+
+  it("uses up every approval written before the adopted read, whether it matched or not (#597 third review)", () => {
+    // 間に別の版を採用した承認を残すと、後から外部が承認と同じ中身へ戻した版まで自分たちの操作と取り違えた。
+    const pending = [write(["p1"], "first"), write(["p2", "p1"], "second"), write(["p3"], "third")];
+    expect(automationWritesLeftAfterAdoption({ writtenBeforeRead: pending, pending })).toEqual([]);
+  });
+
+  it("keeps the approvals that arrived after the read began, for the next read", () => {
+    const before = [write(["p1"], "first")];
+    const after = write(["p2"], "second");
+    expect(automationWritesLeftAfterAdoption({ writtenBeforeRead: before, pending: [...before, after] })).toEqual([after]);
+    expect(automationWritesLeftAfterAdoption({ writtenBeforeRead: [], pending: [after] })).toEqual([after]);
+  });
+});
+
 describe("decideExternalDocumentChange", () => {
   const base = { id: "base" };
   const mine = { id: "mine" };
@@ -270,7 +322,7 @@ describe("decideExternalDocumentChange", () => {
     // 消え、dirty 判定になった autosave が採用済み revision で書き戻して
     // **ディスク上の他者の変更を消す**。
     expect(decide({ isDirty: false, isOwnAutomation: false }))
-      .toEqual({ kind: "backupAndReload", reason: "foreign whole-document replacement" });
+      .toEqual({ kind: "backupAndReload", reason: "foreign whole-document replacement", setAsideFirst: false });
   });
 
   it("adopts our own clean automation as one undo step", () => {
@@ -278,7 +330,7 @@ describe("decideExternalDocumentChange", () => {
     expect(decide({ isDirty: false, isOwnAutomation: true })).toEqual({
       kind: "adoptAsHistoryStep",
       document: theirs,
-      backupFirst: false,
+      setAsideFirst: false,
       replacesWholeDocument: true,
     });
   });
@@ -286,14 +338,14 @@ describe("decideExternalDocumentChange", () => {
   it("adopts a foreign merge without touching history at all", () => {
     // 積みも消しもしない軽量経路。打鍵中に着弾するので選択やパネルにも触らない。
     expect(decide({ isDirty: true, isOwnAutomation: false, merge: mergeSucceeds }))
-      .toEqual({ kind: "adoptMergedFromForeignWrite", merged });
+      .toEqual({ kind: "adoptMergedFromForeignWrite", merged, setAsideFirst: false });
   });
 
   it("records our own automation even when it had to merge", () => {
     expect(decide({ isDirty: true, isOwnAutomation: true, merge: mergeSucceeds })).toEqual({
       kind: "adoptAsHistoryStep",
       document: merged,
-      backupFirst: false,
+      setAsideFirst: false,
       // マージ結果は全文置換ではないので、後始末はしない。
       replacesWholeDocument: false,
     });
@@ -305,14 +357,28 @@ describe("decideExternalDocumentChange", () => {
     expect(decide({ isDirty: true, isOwnAutomation: true, merge: mergeFails })).toEqual({
       kind: "adoptAsHistoryStep",
       document: theirs,
-      backupFirst: true,
+      setAsideFirst: true,
       replacesWholeDocument: true,
     });
   });
 
   it("falls back to backup and reload for a foreign write that cannot merge", () => {
     expect(decide({ isDirty: true, isOwnAutomation: false, merge: mergeFails }))
-      .toEqual({ kind: "backupAndReload", reason: "conflict" });
+      .toEqual({ kind: "backupAndReload", reason: "conflict", setAsideFirst: true });
+  });
+
+  it("sets aside by the same rule whoever wrote the version, and lets the author decide only the undo step (#597 third review)", () => {
+    // 未保存の入力が競合で落ちるかは、誰が書いた版でも同じマージで見る。作者で変わるのは履歴の扱いだけ。
+    for (const merge of [mergeSucceeds, mergeFails]) {
+      const mergeFor = vi.fn(merge);
+      const own = decide({ isDirty: true, isOwnAutomation: true, merge: mergeFor });
+      const foreign = decide({ isDirty: true, isOwnAutomation: false, merge: mergeFor });
+      expect(mergeFor.mock.calls).toEqual([[base, mine, theirs], [base, mine, theirs]]);
+      expect(own.kind).toBe("adoptAsHistoryStep");
+      expect(foreign.kind).not.toBe("adoptAsHistoryStep");
+      expect("setAsideFirst" in own && own.setAsideFirst).toBe(merge === mergeFails);
+      expect("setAsideFirst" in foreign && foreign.setAsideFirst).toBe(merge === mergeFails);
+    }
   });
 
   it("prefers the self-write verdict over a dirty merge", () => {
@@ -331,7 +397,8 @@ describe("decideExternalDocumentChange", () => {
  * `resetEditorDocument` は `documentHistory.clear()` + オーバーレイ再マウントで、
  * **一度呼ばれたらそれ以前の人手編集は二度と戻せない**。分岐が増えたときに 2 つ目の
  * 呼び出しが紛れ込んでも、ふるまいのテストからは「たまたまその経路を踏まなかった」と
- * 区別がつかないので、構造で固定する。
+ * 区別がつかないので、構造で固定する。ここでは文書の差し替えの入口 (MISS.md R36) が渡す
+ * `replace` がそれにあたり、退避は同じ入口の `setAside` で行う。
  */
 const shellSource = readFileSync(
   fileURLToPath(new URL("../EditorShell.tsx", import.meta.url)),
@@ -353,16 +420,34 @@ function processDocumentChangeBody(): string {
 describe("external document change wiring", () => {
   it("keeps exactly one history-clearing entry point", () => {
     const body = processDocumentChangeBody();
-    expect(body.match(/resetEditorDocument\(/gu)?.length ?? 0).toBe(1);
+    expect(body).not.toContain("resetEditorDocument");
+    expect(body.match(/\breplace\(/gu)?.length ?? 0).toBe(1);
   });
 
   it("reaches that entry point only after a backup was attempted", () => {
     // 退避せずに履歴を消すと、未保存の編集が黙って消える。
     const body = processDocumentChangeBody();
-    const backup = body.lastIndexOf("await saveUnsavedEditBackup()");
-    const reset = body.indexOf("resetEditorDocument(");
+    const backup = body.lastIndexOf("const backup = outcome.setAsideFirst ? await setAside() : null;");
+    const reset = body.search(/\breplace\(/u);
     expect(backup).toBeGreaterThan(0);
     expect(reset).toBeGreaterThan(backup);
+    // 採り方を決めるところから読み直しまでを、入力を断る入口の中で行う。
+    const entry = body.indexOf('await runDocumentReplacement("outsideChange", async ({ setAside, replace, landed }) => {');
+    expect(entry).toBeGreaterThan(0);
+    expect(entry).toBeLessThan(body.indexOf("decideExternalDocumentChange<SigmaDocument>({"));
+    expect(entry).toBeLessThan(backup);
+  });
+
+  it("takes only the outcomes that leave the document as it is before the entry, through the shared quiet rule", () => {
+    // 自動保存のたびに返ってくるエコーを、変換の確定待ちで止めない。今の文書を書き換える結末は入口の中で決める。
+    const body = processDocumentChangeBody();
+    const quiet = body.indexOf("decideQuietExternalDocumentChange<SigmaDocument>({");
+    const entry = body.indexOf('await runDocumentReplacement("outsideChange"');
+    expect(quiet).toBeGreaterThan(0);
+    expect(entry).toBeGreaterThan(quiet);
+    const beforeEntry = body.slice(quiet, entry);
+    expect(beforeEntry).toContain("adoptQuietly(quiet);");
+    expect(beforeEntry).not.toMatch(/apply(?:Merged|AutoApproved)ExternalDocument\(|setAside\(|\breplace\(/u);
   });
 
   it("classifies through the shared decision instead of inlining the branches again", () => {
@@ -373,7 +458,29 @@ describe("external document change wiring", () => {
     expect(body).toContain("lastSuccessfulSave: successfulDocumentSavesRef.current.get(eventFileId)");
     // 作者で分ける。ここを固定値にすると、他者の書き込みが 1 手として積まれて
     // ⌘Z + autosave でディスク上から消える (あるいは AI 適用が戻せなくなる)。
-    expect(body).toContain("isOwnAutomation: autoAppliedProposalIds.length > 0");
+    expect(body).toContain("isOwnAutomation: own.isOwnAutomation,");
+  });
+
+  it("decides whether a read is the app's own AI write in one function, and uses it only for the undo step", () => {
+    // 自分たちの操作かを決めるのは `claimOwnAutomationWrite` だけ。その答えで決まるのは 1 手として積むか (と文言) だけで、
+    // マージと退避は誰が書いても同じ。承認の側 (prefer-theirs) で競合を解くと、確定した文字が退避されずに置き換わった
+    // (#597 の 3 回目のレビュー)。
+    const body = processDocumentChangeBody();
+    expect(body.match(/claimOwnAutomationWrite\(/gu)).toHaveLength(1);
+    expect(body).toContain("loadedContentFingerprint: () => sigmaDocumentContentFingerprint(migrated),");
+    expect(body).toContain("merge: (base, mine, theirs) => mergeExternalDocumentChange(base, mine, theirs),");
+    expect(body).not.toContain("prefer-theirs");
+    expect(body.match(/\bown\.isOwnAutomation\b/gu)).toHaveLength(1);
+    expect(body).toContain("proposalIds: own.proposalIds,");
+    expect(body).not.toMatch(/proposalIds\.length > 0|autoAppliedProposalIds|event\.autoAppliedWrite/u);
+  });
+
+  it("sets aside in one place, before any adoption, whoever wrote the version", () => {
+    const body = processDocumentChangeBody();
+    expect(body.match(/\bsetAside\(\)/gu)).toHaveLength(1);
+    const backup = body.indexOf("const backup = outcome.setAsideFirst ? await setAside() : null;");
+    expect(backup).toBeGreaterThan(body.indexOf("decideExternalDocumentChange<SigmaDocument>({"));
+    expect(backup).toBeLessThan(body.indexOf('if (outcome.kind === "adoptAsHistoryStep") {'));
   });
 
   it("waits for an in-flight save before classifying", () => {
@@ -397,31 +504,82 @@ describe("external document change wiring", () => {
     const foreignMergeBranch = body.indexOf('if (outcome.kind === "adoptMergedFromForeignWrite") {');
     expect(foreignMergeBranch).toBeGreaterThan(ownBranch);
 
-    // 自分たちの適用 → 記録経路。退避は `backupFirst`、後始末は `replacesWholeDocument`。
+    // 自分たちの適用 → 記録経路。後始末は `replacesWholeDocument`。退避は分岐の前で済んでいる。
     const own = body.slice(ownBranch, foreignMergeBranch);
     expect(own).toContain("applyAutoApprovedExternalDocument({");
-    expect(own).toContain("outcome.backupFirst ? await saveUnsavedEditBackup() : null");
+    expect(own).not.toContain("setAside()");
+    expect(own).toContain("outcome.replacesWholeDocument");
     expect(own).not.toContain("resetEditorDocument(");
+    expect(own).not.toMatch(/\breplace\(/u);
     expect(own).not.toContain("applyMergedExternalDocument(");
 
-    // 他者のマージ採用 → 軽量経路。履歴にも退避にも触らない。
+    // 他者のマージ採用 → 軽量経路。履歴にも退避にも触らない。入口の中で入れ、入れたらすぐ入力を受け付ける。
     const foreignMerge = body.slice(foreignMergeBranch, body.indexOf("// ここから下だけが履歴を失う経路", foreignMergeBranch));
     expect(foreignMerge).toContain("applyMergedExternalDocument(outcome.merged");
-    expect(foreignMerge).not.toContain("saveUnsavedEditBackup()");
+    expect(foreignMerge).toContain("landed();");
+    expect(body.indexOf('await runDocumentReplacement("outsideChange"')).toBeLessThan(foreignMergeBranch);
+    expect(foreignMerge).not.toContain("setAside()");
+    expect(foreignMerge).not.toContain("runDocumentReplacement(");
     expect(foreignMerge).not.toContain("resetEditorDocument(");
     expect(foreignMerge).not.toContain("applyAutoApprovedExternalDocument(");
   });
 
-  it("consumes the pending proposal ids as soon as it reads them", () => {
-    // 取り残すと、次の純粋な他者書き込みが own automation と誤判定され、1 手として
-    // 積まれて ⌘Z + autosave で相手の変更をディスクから消す。
+  it("claims the AI writes that were pending before the read, against the version it read", () => {
     const body = processDocumentChangeBody();
-    const read = body.indexOf("const autoAppliedProposalIds =");
-    const consume = body.indexOf("pendingAutoAppliedProposalIdsByFileRef.current.delete(eventFileId);", read);
+    // 読み込みを始めたときに溜まっていた承認だけを、この読み込みが読み、採用したときに使い切る。
+    const snapshot = body.indexOf("const writtenBeforeRead = pendingAutoAppliedWritesByFileRef.current.get(eventFileId) ?? [];");
+    const load = body.indexOf("const loaded = await loadWorkspaceDocument(eventFileId);");
+    expect(snapshot).toBeGreaterThan(body.indexOf("while (inFlightSavePromiseRef.current)"));
+    expect(load).toBeGreaterThan(snapshot);
+    // 入口の中では、追い越されていないと確かめてから読み、await を挟まずに分類する。
+    const entry = body.indexOf('await runDocumentReplacement("outsideChange"');
+    const take = body.indexOf("const own = claimOwnAutomationWrite({", entry);
     const classify = body.indexOf("decideExternalDocumentChange<SigmaDocument>({");
-    expect(read).toBeGreaterThan(0);
-    expect(consume).toBeGreaterThan(read);
-    expect(classify).toBeGreaterThan(consume);
+    expect(take).toBeGreaterThan(body.indexOf("if (isStale()) {", entry));
+    expect(classify).toBeGreaterThan(take);
+    expect(body.slice(take, classify)).toContain("writtenBeforeRead,");
+    expect(body.slice(take, classify)).not.toMatch(/\bawait [A-Za-z_(]/u);
+  });
+
+  it("uses up the AI writes only when it adopts the version it read, never on a read it gives up (#597 fourth review)", () => {
+    // 読み込みを始めたときや採り方を決めたときに消すと、退避を待つ間にやめた読み込みが承認を持ち去り、同じ版の次の
+    // 読み込みが外部の書き込みとして取り消しの履歴を消した。
+    const body = processDocumentChangeBody();
+    const rule = body.indexOf("const consumeApprovalsWrittenBeforeRead = () => {");
+    expect(rule).toBeGreaterThan(body.indexOf("const loaded = await loadWorkspaceDocument(eventFileId);"));
+    const ruleBody = body.slice(rule, body.indexOf("\n        };", rule));
+    expect(body.match(/automationWritesLeftAfterAdoption\(/gu)).toHaveLength(1);
+    expect(ruleBody).toContain("automationWritesLeftAfterAdoption({");
+    expect(ruleBody).toContain("writtenBeforeRead,");
+    expect(ruleBody).toContain("pendingAutoAppliedWritesByFileRef.current.set(eventFileId, remaining);");
+    expect(ruleBody).toContain("pendingAutoAppliedWritesByFileRef.current.delete(eventFileId);");
+
+    // 使い切るのは 2 か所だけ: 画面を動かさずに採るとき (`adoptQuietly`) と、入口の中で読んだ版を入れるとき。
+    expect(body.match(/\bconsumeApprovalsWrittenBeforeRead\(\);/gu)).toHaveLength(2);
+    const quietRule = body.indexOf("const adoptQuietly = (outcome: \"selfWrite\" | \"alreadyInSync\") => {");
+    expect(body.slice(quietRule, body.indexOf("\n        };", quietRule))).toContain("consumeApprovalsWrittenBeforeRead();");
+
+    // 入口の中では、退避を待った後に追い越されていないと確かめてから使い切り、それから文書を入れる。
+    const backup = body.indexOf("const backup = outcome.setAsideFirst ? await setAside() : null;");
+    const givenUp = body.indexOf("if (outcome.setAsideFirst && isStale()) {", backup);
+    const consume = body.indexOf("consumeApprovalsWrittenBeforeRead();", backup);
+    const adopt = body.indexOf('if (outcome.kind === "adoptAsHistoryStep") {', backup);
+    expect(givenUp).toBeGreaterThan(backup);
+    expect(consume).toBeGreaterThan(givenUp);
+    expect(adopt).toBeGreaterThan(consume);
+    expect(body.slice(givenUp, consume)).toContain("return;");
+    expect(body.slice(consume, adopt)).not.toMatch(/\bawait [A-Za-z_(]/u);
+    // 採り方を決めるところから退避までの間 (やめるかもしれない間) には、承認に触らない。
+    const take = body.indexOf("const own = claimOwnAutomationWrite({");
+    expect(body.slice(take, givenUp)).not.toMatch(/pendingAutoAppliedWritesByFileRef|consumeApprovalsWrittenBeforeRead/u);
+  });
+
+  it("restarts or gives up a read only for a notification of the displayed material (#597 fourth review)", () => {
+    // 別の教材の通知で数え直すと、退避を待つ間に届いた別の教材の自動承認の通知が、表示中の教材の取り込みをやめさせた。
+    const body = processDocumentChangeBody();
+    expect(body).toContain("const forDisplayedMaterial = eventFileId === activeFileIdRef.current;");
+    expect(body).toContain("const revision = forDisplayedMaterial ? ++reloadRevision : reloadRevision;");
+    expect(body.match(/\+\+reloadRevision|reloadRevision\s*(?:\+=|=(?!=))/gu)).toHaveLength(1);
   });
 
   it("asks the shared rule how far to move the observed revision", () => {
@@ -429,12 +587,15 @@ describe("external document change wiring", () => {
     // **その場に `Math.max` を書くと `alreadyInSync` まで clamp して保存が壊れる**ので、
     // 判断は純関数に置いて振る舞いテスト側で押さえる (上の `nextObservedRevisionAfterQuietOutcome`)。
     const body = processDocumentChangeBody();
-    const selfWrite = body.indexOf('if (outcome.kind === "selfWrite"');
-    expect(selfWrite).toBeGreaterThan(0);
-    const branch = body.slice(selfWrite, body.indexOf('if (outcome.kind === "adopt") {', selfWrite));
-    expect(branch).toContain("nextObservedRevisionAfterQuietOutcome({");
-    expect(branch).toContain("outcome: outcome.kind,");
-    expect(branch).not.toContain("Math.max(");
+    const rule = body.indexOf("const adoptQuietly = (outcome: \"selfWrite\" | \"alreadyInSync\") => {");
+    expect(rule).toBeGreaterThan(0);
+    const adoptQuietly = body.slice(rule, body.indexOf("\n        };", rule));
+    expect(adoptQuietly).toContain("nextObservedRevisionAfterQuietOutcome({");
+    expect(adoptQuietly).toContain("outcome,");
+    expect(adoptQuietly).not.toContain("Math.max(");
+    // 入口の前でも中でも、画面を動かさない結末はこの 1 か所で採る。
+    const selfWrite = body.indexOf('if (outcome.kind === "selfWrite" || outcome.kind === "alreadyInSync") {');
+    expect(body.slice(selfWrite, body.indexOf("return;", selfWrite))).toContain("adoptQuietly(outcome.kind);");
   });
 });
 

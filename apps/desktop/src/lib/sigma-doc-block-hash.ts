@@ -9,6 +9,7 @@ import {
   type SigmaBlock,
   type SigmaDocument,
 } from "@/features/document";
+import { canonicalizeStructuralValue } from "@/lib/structural-equality";
 
 // node:crypto はブラウザ(renderer)バンドルでは使えないが、このファイルは electron/ (main process)
 // と mcp/ (別Nodeプロセス) からのみ import される想定 (どちらもNode環境)。src/lib/ に置くのは
@@ -29,24 +30,7 @@ import {
  * 同じ規約は features/ai-edit/application/locked-target-diff.ts の deepEquals と揃えてある。
  */
 export function hashSigmaNode(node: unknown): string {
-  return createHash("sha256").update(JSON.stringify(canonicalizeSigmaNode(node))).digest("hex");
-}
-
-function canonicalizeSigmaNode(node: unknown): unknown {
-  if (node === null || typeof node !== "object") {
-    return node;
-  }
-  if (Array.isArray(node)) {
-    return node.map(canonicalizeSigmaNode);
-  }
-
-  const record = node as Record<string, unknown>;
-  return Object.fromEntries(
-    Object.keys(record)
-      .filter((key) => record[key] !== undefined)
-      .sort()
-      .map((key) => [key, canonicalizeSigmaNode(record[key])]),
-  );
+  return createHash("sha256").update(JSON.stringify(canonicalizeStructuralValue(node))).digest("hex");
 }
 
 /**

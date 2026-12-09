@@ -11,8 +11,11 @@ describe("proposal approval application boundary", () => {
     expect(dependencies.filter((dependency) => !dependency.typeOnly).map((dependency) => dependency.specifier).sort()).toEqual([
       "./proposals/freshness",
       "./proposals/replay",
+      // 自動承認が書いた版の指紋 (`savedContentFingerprint`)。保存が書く形 (既定のページ設定) で取るのに使う。
+      "@/features/document",
       "@/lib/ai/proposal-merge-basis",
       "@/lib/ai/sigma-doc-edit-schema",
+      "@/lib/document-equivalence",
       "@/lib/sigma-doc-block-hash",
       "@/lib/sigma-doc-schema",
       "node:util",

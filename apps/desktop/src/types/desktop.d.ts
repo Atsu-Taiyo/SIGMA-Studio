@@ -644,8 +644,11 @@ export type DesktopStorageChangeEvent =
       fileId: string;
       change: "changed" | "deleted";
       timestamp: number;
-      /** 検証済み提案の自動承認による変更なら、その承認を1手のundoへ関連付けるID群。 */
-      autoAppliedProposalIds?: string[];
+      /**
+       * 検証済み提案の自動承認による変更なら、その承認を1手のundoへ関連付けるID群と、その保存で書いた
+       * 中身の指紋 (`sigmaDocumentContentFingerprint`)。読んだ版の指紋が一致したときだけ自分の操作とみなす。
+       */
+      autoAppliedWrite?: { proposalIds: string[]; contentFingerprint: string };
     }
   | {
       type: "workspace";
