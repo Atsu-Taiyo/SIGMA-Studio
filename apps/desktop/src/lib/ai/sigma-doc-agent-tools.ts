@@ -3623,13 +3623,14 @@ function assertNewBlockIds(session: SigmaDocAgentSession, ids: string[], targetI
  *
  * In the rest of the document (comments, figures' anchors) it points at an original: the item that
  * kept the id carries the same id, so the id needs no change, and an original nobody kept leaves it
- * pointing at nothing, never at a copy. Where the item sits is not carried over. An anchor on an item
- * inside a block (a comment on a formula) also names the block or the figure that holds it. That name
- * stays for as long as what it names holds the item; once it no longer does, it is read from the
- * resulting document each time a draft is applied (`settleAnchorHolders`, the last step of
- * `createAiEditSessionDocumentDraft`, which the session, a preview and an approval all go through): a
- * formula that keeps its id while it moves to another paragraph or box, or while the block around it is
- * written under a new id, takes its comment along.
+ * pointing at nothing, never at a copy. An anchor on an item inside a block (a comment on a formula)
+ * also names the block or the figure that holds it. That name changes only where the edit says where
+ * the item went: what it names holds the item no longer, and something that did not hold it before the
+ * edit does (`settleAnchorHolders`, the last step of `createAiEditSessionDocumentDraft`, which the
+ * session, a preview and an approval all go through). A formula that keeps its id while it moves to
+ * another paragraph or box, or while the block around it is written under a new id, takes its comment
+ * along. Something that held the same id before the edit (a figure's copy, in a document from before
+ * ids were told apart) is not where the item went.
  *
  * Callers pass only the parts a write changes; the parts it keeps never pass through here.
  */

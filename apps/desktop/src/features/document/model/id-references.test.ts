@@ -193,6 +193,31 @@ describe("settleAnchorHolders", () => {
     ]);
   });
 
+  it("moves a holder only to what took the item in the edit, never to what held it before the edit", () => {
+    // A document from before ids were told apart: the same formula id in two paragraphs and in two
+    // figures, with a comment on the first of each. `first` is the formula the first of each holds.
+    const twice = (first: string, takers: { content?: unknown[]; shapes?: unknown[] } = {}) => {
+      const document = documentWith(
+        [thread("on_body", { type: "inlineMath", blockId: "p_first", mathInlineId: "m_twice" }), thread("on_figure", { type: "overlayMath", shapeId: "s_first", mathInlineId: "m_twice_figure" })],
+        [textShape("s_first", [paragraph("s_first_p", [math(`${first}_figure`)])]), textShape("s_second", [paragraph("s_second_p", [math("m_twice_figure")])]), ...(takers.shapes ?? [])],
+      );
+      return { ...document, content: [...document.content, paragraph("p_first", [math(first)]), paragraph("p_second", [math("m_twice")]), ...(takers.content ?? [])] } as SigmaDocument;
+    };
+    const before = twice("m_twice");
+
+    // The edit wrote another formula where the commented one was. Nothing took the commented one, so
+    // the comments stay: the second paragraph and figure held it before the edit as well.
+    const rewritten = twice("m_rewritten");
+    expect(settleAnchorHolders(rewritten, before)).toBe(rewritten);
+
+    // The edit also put it somewhere new: the comments go there, past what held it all along.
+    const moved = twice("m_rewritten", { content: [paragraph("p_taker", [math("m_twice")])], shapes: [textShape("s_taker", [paragraph("s_taker_p", [math("m_twice_figure")])])] });
+    expect(anchorsOf(settleAnchorHolders(moved, before))).toEqual([
+      { type: "inlineMath", blockId: "p_taker", mathInlineId: "m_twice" },
+      { type: "overlayMath", shapeId: "s_taker", mathInlineId: "m_twice_figure" },
+    ]);
+  });
+
   it("leaves an anchor whose item is gone, and every anchor that names no holder, and then returns the document itself", () => {
     const comments = [
       thread("gone", { type: "inlineMath", blockId: "p_before", mathInlineId: "m_gone" }),

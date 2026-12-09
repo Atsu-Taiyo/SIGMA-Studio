@@ -4,7 +4,7 @@ import { separateInsertedIds } from "@/features/collaboration/model/inserted-ids
 import { collectIds } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import { blockToReferenceText } from "@/lib/ai/ai-edit-reference";
-import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool, type SigmaDocAgentDraftToolName } from "@/lib/ai/sigma-doc-agent-tools";
+import { commitSigmaDocMutation, createSigmaDocAgentSession, executeSigmaDocAgentDraftTool, type SigmaDocAgentDraftToolName } from "@/lib/ai/sigma-doc-agent-tools";
 import { findBlock } from "@/lib/document-tree";
 import { getDocumentIssues, parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import type { SigmaCommentAnchor, SigmaDocument } from "@/types/sigma-doc";
@@ -24,12 +24,13 @@ const NEW = "(new)";
 const GONE = "(gone)";
 
 interface IdCase {
-  /** `R1`–`R9`: the review of #591 that found it, or whose fix did; `T52`, `T20`, `T24`, `T14`: the table it came from. */
+  /** `R1`–`R10`: the review of #591 that found it, or whose fix did; `T52`, `T20`, `T24`, `T14`: the table it came from. */
   key: string;
   name: string;
   document: SigmaDocument;
   selectedId: string;
-  calls: { tool: SigmaDocAgentDraftToolName; args: Record<string, unknown> }[];
+  /** A tool call, or (`mutation`) the operation a tool builds from its own arguments and commits, as `update_shape` does. */
+  calls: ({ tool: SigmaDocAgentDraftToolName; args: Record<string, unknown> } | { mutation: Record<string, unknown> })[];
   /**
    * The id each place must hold, or `NEW`. A place is a path from a block's id (`box/blocks/1`), with
    * `$n` for a block's n-th formula, `@shape/<id>` for a shape and `@created/<n>` for the shape call n made.
@@ -45,6 +46,8 @@ interface IdCase {
   holders?: [owner: string, place: string][];
   /** A figure the call inserts holds ids every AI figure starts alike; the shared document separates them. */
   figures?: boolean;
+  /** The ids the document held more than once that the edit leaves held once. Every other id is held as often as before. */
+  once?: string[];
   /** Why the expectation is what it is, when a review changed it. */
   why?: string;
 }
@@ -175,6 +178,10 @@ const idsDirectlyIn = (value: unknown): string[] => {
 const heldBy = (document: SigmaDocument, holderField: "blockId" | "shapeId", holder: unknown): string[] => (holderField === "shapeId"
   ? idsIn(shapesOf(document).find((shape) => shape.id === holder))
   : idsDirectlyIn(findBlock(document, String(holder))));
+/** Everything an anchor's holder field can name: the figures, or the items of the body. */
+const holdersIn = (document: SigmaDocument, holderField: "blockId" | "shapeId"): string[] => (holderField === "shapeId"
+  ? shapesOf(document).map((shape) => String(shape.id))
+  : idsIn(document.content));
 
 /** The id an anchor points at. */
 function anchorTarget(anchor: unknown): string | undefined {
@@ -196,7 +203,13 @@ function expectCase(row: IdCase) {
   const idsBefore = new Set(idsIn(row.document));
   const anchorsBefore = anchorsOf(row.document);
 
-  const results = row.calls.map(({ tool, args }) => executeSigmaDocAgentDraftTool(session, tool, clone(args)));
+  const steps: [before: SigmaDocument, after: SigmaDocument][] = [];
+  const results = row.calls.map((call) => {
+    const before = session.draftDocument;
+    const result = "mutation" in call ? commitSigmaDocMutation(session, clone(call.mutation)) : executeSigmaDocAgentDraftTool(session, call.tool, clone(call.args));
+    steps.push([before, session.draftDocument]);
+    return result;
+  });
 
   results.forEach((result, index) => expect(result.ok, `call ${index}: ${result.message}`).toBe(true));
   const after = session.draftDocument;
@@ -219,18 +232,24 @@ function expectCase(row: IdCase) {
     expect(valueAt(after, reference, created), reference).toBe(idOf(valueAt(after, place, created)));
   }
   // What an anchor points at never changes: an id stays with its item, so what points at it needs
-  // nothing. Only the field that names what holds a formula follows where the formula sits now.
+  // nothing. Only the field that names what holds a formula follows the formula, and only where a call
+  // says where it went: what the anchor named holds the formula no longer, and something that did not
+  // hold it before the call does. Otherwise the anchor names what it named.
   const anchorsAfter = anchorsOf(after);
   for (const [owner, anchor] of anchorsBefore) expect(withoutHolder(anchorsAfter.get(owner)), `${owner}'s anchor`).toEqual(withoutHolder(anchor));
-  for (const [owner, anchor] of anchorsAfter) {
-    const [itemField, holderField] = (isRecord(anchor) ? HELD_ITEMS[String(anchor.type)] : undefined) ?? [];
-    const item = isRecord(anchor) && itemField ? anchor[itemField] : undefined;
-    if (!isRecord(anchor) || !holderField || typeof item !== "string" || !idsAfter.has(item)) continue;
-    expect(heldBy(after, holderField, anchor[holderField]), `${owner} names ${String(anchor[holderField])} as what holds ${item}`).toContain(item);
-    // And it goes on naming what it named for as long as that holds the item.
-    const named = (anchorsBefore.get(owner) as Record<string, unknown> | undefined)?.[holderField];
-    if (heldBy(after, holderField, named).includes(item)) expect(anchor[holderField], `${owner} stays with ${String(named)}, which still holds ${item}`).toBe(named);
-  }
+  steps.forEach(([from, to], index) => {
+    const named = anchorsOf(from);
+    for (const [owner, anchor] of anchorsOf(to)) {
+      const [itemField, holderField] = (isRecord(anchor) ? HELD_ITEMS[String(anchor.type)] : undefined) ?? [];
+      const item = isRecord(anchor) && itemField ? anchor[itemField] : undefined;
+      if (!isRecord(anchor) || !holderField || typeof item !== "string" || !named.has(owner)) continue;
+      const was = (named.get(owner) as Record<string, unknown>)[holderField];
+      const holds = (document: SigmaDocument, holder: unknown) => heldBy(document, holderField, holder).includes(item);
+      const took = holdersIn(to, holderField).filter((holder) => holds(to, holder) && !holds(from, holder));
+      if (holds(to, was) || took.length === 0) expect(anchor[holderField], `call ${index}: ${owner} stays with ${String(was)}`).toBe(was);
+      else expect(took, `call ${index}: ${owner} names what took ${item} in the call`).toContain(anchor[holderField]);
+    }
+  });
   for (const [owner, place] of row.holders ?? []) {
     const anchor = anchorsAfter.get(owner) as Record<string, unknown> | undefined;
     expect(anchor?.[HELD_ITEMS[String(anchor?.type)]![1]], `what holds ${owner}'s formula`).toBe(idOf(valueAt(after, place, created)));
@@ -252,7 +271,7 @@ function expectCase(row: IdCase) {
     const before = row.document as unknown as ObjectValue;
     expect(repeatedIds(separateInsertedIds(before, after as unknown as ObjectValue, () => false, collectIds(before)))).toEqual([]);
   } else {
-    expect(repeatedIds(after)).toEqual(repeatedIds(row.document));
+    expect(repeatedIds(after)).toEqual(repeatedIds(row.document).filter((id) => !row.once?.includes(id)));
   }
 }
 
@@ -911,6 +930,25 @@ const reviewNineRows: IdCase[] = [
   })),
 ];
 
+const reviewTenRows: IdCase[] = [
+  {
+    key: "R10-1",
+    name: "update_shape: the formula of a figure rewritten, in a document whose two figures hold a formula under one id, with a comment on the rewritten figure's — the comment stays with that figure, and the other figure is as it was",
+    document: documentOf([], [thread("on_overlay", { type: "overlayMath", shapeId: "s_original", mathInlineId: "m_overlay_same", tex: "k" })], [formulaShape("s_original"), formulaShape("s_copy")]),
+    selectedId: "p_target",
+    // What `update_shape` commits for `{ shapeId: "s_original", tex: "y^2" }`: the figure's blocks, written anew.
+    calls: [{ mutation: { operation: "updateOverlayShape", summary: "図形を更新しました。", shapeId: "s_original", patch: { props: { blocks: [paragraph("p_rewritten", [math("m_rewritten", "y^2")])] } } } }],
+    ids: [
+      ["@shape/s_original/props/blocks/0", "p_rewritten"], ["@shape/s_original/props/blocks/0/$0", "m_rewritten"],
+      ["@shape/s_copy/props/blocks/0", "s_copy_p"], ["@shape/s_copy/props/blocks/0/$0", "m_overlay_same"],
+    ],
+    gone: ["s_original_p"],
+    once: ["m_overlay_same"],
+    holders: [["on_overlay", "@shape/s_original"]],
+    why: "Review 10: the other figure held the formula before the call, so nothing of the call says the comment is its. Review 9 read the holder from the result alone and gave the comment to the other figure; main leaves it.",
+  },
+];
+
 // The table of review 2 (52 cases, two of which are R2 above): each kind of item between two neighbours
 // in a container, with a comment on it, copied, kept alone, or written over by another type.
 
@@ -1192,7 +1230,7 @@ const table14Rows: IdCase[] = [
   })),
 ];
 
-const ID_CASES: IdCase[] = [...reviewRows, ...lastReviewRows, ...reviewSixRows, ...reviewSevenRows, ...reviewEightRows, ...retypedRows, ...reviewNineRows, ...table52Rows, ...table20Rows, ...table24Rows, ...table14Rows];
+const ID_CASES: IdCase[] = [...reviewRows, ...lastReviewRows, ...reviewSixRows, ...reviewSevenRows, ...reviewEightRows, ...retypedRows, ...reviewNineRows, ...reviewTenRows, ...table52Rows, ...table20Rows, ...table24Rows, ...table14Rows];
 
 describe("where the ids of what the AI writes go", () => {
   it("lists each row once", () => {

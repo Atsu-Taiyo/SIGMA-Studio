@@ -2543,6 +2543,35 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
     expect(next.comments?.map((thread) => thread.anchor)).toEqual([anchor]);
   });
 
+  it("update_shape makes the proposal when two figures hold a formula under one id and the formula of the one a comment names is rewritten: the comment stays on that figure, and the other figure is as it was", async () => {
+    const fileId = await getFileId();
+    const store = new LocalSigmaDocStore(userDataDir);
+    const document = await store.loadDocument(fileId);
+    if (!document) throw new Error("document missing");
+    const formula = { type: "mathInline", id: "m_overlay_same", tex: "x^2", display: "inline" };
+    const anchor = { type: "overlayMath", shapeId: "s_original", mathInlineId: "m_overlay_same", tex: "x^2" };
+    const saved = await saveAtCurrentRevision(store, fileId, parseSigmaDocument({
+      ...document,
+      comments: [reviewComment(anchor)],
+      pageLayout: withFigures(document, [textFigure("s_original", [formula]), textFigure("s_copy", [formula])]),
+    }));
+    const figure = (from: SigmaDocument | null, id: string) => from?.pageLayout?.overlay?.overlaySnapshot?.shapes.find((shape) => shape.id === id);
+    const copyBefore = figure(await store.loadDocument(fileId), "s_copy");
+
+    const result = extractPayload(await client.callTool({
+      name: "update_shape",
+      arguments: { fileId, shapeId: "s_original", tex: "y^2", expectedRevision: saved.revision },
+    }));
+
+    expect(result).toMatchObject({ ok: true, proposalCreated: true });
+    const next = await readCurrentProposalNextDocument(fileId);
+    expect((figure(next, "s_original")?.props as { blocks: Array<{ children: unknown[] }> }).blocks[0]!.children).toMatchObject([{ type: "mathInline", tex: "y^2" }]);
+    expect(copyBefore).toMatchObject({ id: "s_copy" });
+    expect(figure(next, "s_copy")).toEqual(copyBefore);
+    // The other figure held the formula before this edit: nothing of the edit says the comment is its.
+    expect(next.comments?.map((thread) => thread.anchor)).toEqual([anchor]);
+  });
+
   it("update_rich_content preserves the paragraph identity while replacing typed runs", async () => {
     const fileId = await getFileId();
     const result = extractPayload(await client.callTool(bodyToolCall("update_rich_content", {

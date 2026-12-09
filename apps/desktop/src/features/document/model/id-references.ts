@@ -10,9 +10,9 @@ import type { SigmaDocument } from "./document";
  *   edit that keeps the value needs nothing, and one that does not leaves the reference pointing at
  *   nothing.
  * - `inside`: an item inside a block or a figure (a formula), and the field that names what holds it.
- *   The item is what the reference points at. Where it sits is read from the document every time an AI
- *   edit is applied (`settleAnchorHolders`) and never carried over: a formula that keeps its id while
- *   it moves to another paragraph or box takes its comment along.
+ *   The item is what the reference points at. Where it sits follows an AI edit that says where the
+ *   item went (`settleAnchorHolders`, each time one is applied): a formula that keeps its id while it
+ *   moves to another paragraph or box takes its comment along.
  * - `covers`: ids kept only as a record of what an anchor covered, like its quote (a text range points
  *   at offsets in its blocks; the formulas in it are not where it is).
  * - `own` (outside anchors): an item of the very value that holds the reference: the children that
@@ -146,33 +146,45 @@ function itemHolders(value: unknown, holder?: string): [item: string, holder: st
   return holders;
 }
 
+/** What holds each item an anchor can name the holder of, in reading order, by the field that names it. */
+function anchorHolders(document: SigmaDocument): Record<AnchorHolderField, [item: string, holder: string][]> {
+  return {
+    // The body only: a comment on a formula of the body names a block of the body.
+    blockId: itemHolders(document.content),
+    shapeId: (document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).flatMap((shape) => itemHolders(shape.props, shape.id)),
+  };
+}
+
 /**
- * `document` with the holder field of every anchor (`AnchorFields.inside`) naming what holds the
- * anchor's item in `document` itself. What an anchor names stays for as long as it holds the item (a
- * document from before ids were told apart may hold one formula id in two figures, and the comment
- * belongs to the one it names); only when it no longer does is the holder read from the document, the
- * first in reading order. An item no longer in the document leaves its anchor as it was (it points at
- * nothing). Returns `document` itself when nothing changes.
+ * `document`, the result of an edit of `before`, with the holder field of every anchor
+ * (`AnchorFields.inside`) following its item where the edit says where the item went: what the anchor
+ * names holds the item no longer, and something holds it that did not in `before`. The anchor then
+ * names that holder, the first in reading order. In every other case it names what it named: while that
+ * still holds the item, when nothing took the item in the edit (a document from before ids were told
+ * apart may hold one formula id in two figures, and a comment on the one whose formula the edit rewrote
+ * is not the other's), and when the item is no longer in the document (it points at nothing). Without
+ * `before`, `document` is read alone and all that holds the item counts as having taken it. Returns
+ * `document` itself when nothing changes.
  *
  * The one place where references follow an applied AI edit (MISS R29): the ids of the edit are decided
  * by then, and every draft is applied through `createAiEditSessionDocumentDraft`, which ends here.
  */
-export function settleAnchorHolders<T extends SigmaDocument>(document: T): T {
-  let holders: Record<AnchorHolderField, [item: string, holder: string][]> | undefined;
-  const holdersOf = (field: AnchorHolderField, item: string): string[] => {
-    holders ??= {
-      // The body only: a comment on a formula of the body names a block of the body.
-      blockId: itemHolders(document.content),
-      shapeId: (document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).flatMap((shape) => itemHolders(shape.props, shape.id)),
-    };
-    return holders[field].filter(([held]) => held === item).map(([, holder]) => holder);
-  };
+export function settleAnchorHolders<T extends SigmaDocument>(document: T, before?: SigmaDocument): T {
+  let now: ReturnType<typeof anchorHolders> | undefined;
+  let then: ReturnType<typeof anchorHolders> | undefined;
+  const holding = (holders: ReturnType<typeof anchorHolders>, field: AnchorHolderField, item: string): string[] => (
+    holders[field].filter(([held]) => held === item).map(([, holder]) => holder)
+  );
   const settle = <Anchor extends { type: string }>(anchor: Anchor, fields: AnchorFields): Anchor => {
     let next = anchor;
     for (const [itemField, holderField] of Object.entries(fields.inside)) {
       const item = (anchor as Record<string, unknown>)[itemField];
-      const holding = typeof item === "string" ? holdersOf(holderField, item) : [];
-      if (holding.length > 0 && !holding.some((holder) => holder === (next as Record<string, unknown>)[holderField])) next = { ...next, [holderField]: holding[0] };
+      if (typeof item !== "string") continue;
+      const holders = holding(now ??= anchorHolders(document), holderField, item);
+      if (holders.some((holder) => holder === (next as Record<string, unknown>)[holderField])) continue;
+      const held = before && holders.length > 0 ? holding(then ??= anchorHolders(before), holderField, item) : [];
+      const taker = holders.find((holder) => !held.includes(holder));
+      if (taker !== undefined) next = { ...next, [holderField]: taker };
     }
     return next;
   };
