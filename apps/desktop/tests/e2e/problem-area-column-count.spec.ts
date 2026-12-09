@@ -26,8 +26,10 @@ test("wraps part of a solution in a local column section", async ({ page }) => {
   const menu = page.getByRole("menu", { name: "問題操作" });
   await expect(menu.getByRole("menuitem", { name: "ここを段組にする", exact: true })).toBeVisible();
   await menu.getByRole("menuitem", { name: "ここを段組にする", exact: true }).hover();
-  await expect(menu.getByRole("menuitem", { name: "4段組", exact: true })).toBeVisible();
-  await menu.getByRole("menuitem", { name: "2段組", exact: true }).click();
+  // サブメニューはメニューの外 (body) に開く。
+  const submenu = page.locator(".page-context-menu-submenu-panel");
+  await expect(submenu.getByRole("menuitem", { name: "4段組", exact: true })).toBeVisible();
+  await submenu.getByRole("menuitem", { name: "2段組", exact: true }).click();
 
   const section = page.locator('[data-problem-area="solution"][data-sigma-doc-type="layoutSection"]').first();
   await expect(section).toBeVisible();
