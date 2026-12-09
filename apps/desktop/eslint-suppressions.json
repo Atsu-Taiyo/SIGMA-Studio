@@ -31,22 +31,22 @@
   },
   "src/app/styles/controls.css": {
     "design-system/color-token": {
-      "count": 51
+      "count": 37
     },
     "design-system/font-size-scale": {
-      "count": 10
+      "count": 7
     },
     "design-system/radius-token": {
-      "count": 68
+      "count": 33
     },
     "design-system/shadow-token": {
-      "count": 15
+      "count": 10
     },
     "design-system/spacing-token": {
-      "count": 153
+      "count": 64
     },
     "design-system/z-index-token": {
-      "count": 7
+      "count": 5
     }
   },
   "src/app/styles/graph-and-text-editing.css": {
