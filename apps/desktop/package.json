@@ -34,7 +34,7 @@
     "electron:dist:store": "node scripts/validate-windows-store-env.mjs && pnpm run electron:prepare && cross-env SIGMA_STUDIO_WINDOWS_STORE=true electron-builder --config electron-builder.config.cjs --win appx --x64 --publish never"
   },
   "dependencies": {
-    "@csstools/color-helpers": "^5.1.0",
+    "@csstools/color-helpers": "^6.1.3",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@napi-rs/canvas": "^1.2.1",
     "electron-updater": "^6.8.11",
