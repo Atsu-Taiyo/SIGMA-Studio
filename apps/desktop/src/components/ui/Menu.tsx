@@ -15,6 +15,8 @@ function join(...names: Array<string | false | null | undefined>): string {
 // 開いたメニューの置き場所。ダイアログの中のトリガーなら、そのダイアログの背面 (フォーカスの範囲)、
 // それ以外は body。Select と同じ決まりで、開くときにトリガーから決める。
 const PortalHostContext = createContext<HTMLElement | null>(null);
+/** 右クリックメニュー (`ContextMenu`) が、開いた所から決めた置き場所をサブメニューへ渡すためのもの。 */
+export const MenuPortalHostProvider = PortalHostContext.Provider;
 const TriggerRefContext = createContext<RefObject<HTMLButtonElement | null> | null>(null);
 
 /**

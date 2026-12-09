@@ -1004,95 +1004,6 @@ code {
   line-height: 0;
 }
 
-.page-context-menu,
-.problem-context-menu {
-  position: fixed;
-  z-index: 180;
-  display: grid;
-  min-width: 188px;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: #ffffff;
-  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.16);
-}
-
-.page-context-menu {
-  z-index: 190;
-}
-
-.page-context-menu button,
-.problem-context-menu button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 32px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.page-context-menu button:hover,
-.page-context-menu button:focus-visible,
-.problem-context-menu button:hover,
-.problem-context-menu button:focus-visible {
-  background: var(--surface-muted);
-  outline: none;
-}
-
-.page-context-menu button.selected,
-.problem-context-menu button.selected {
-  background: var(--surface-muted);
-  color: var(--accent);
-  font-weight: 700;
-}
-
-.page-context-menu button.danger,
-.problem-context-menu button.danger {
-  color: #b91c1c;
-}
-
-.page-context-menu button.danger:hover,
-.page-context-menu button.danger:focus-visible,
-.problem-context-menu button.danger:hover,
-.problem-context-menu button.danger:focus-visible {
-  background: #fef2f2;
-}
-
-.page-context-menu-submenu {
-  position: relative;
-}
-
-.page-context-menu-caret {
-  margin-left: auto;
-}
-
-.page-context-menu-submenu-panel {
-  position: absolute;
-  top: -4px;
-  left: calc(100% + 4px);
-  z-index: 191;
-  display: none;
-  min-width: 96px;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: #ffffff;
-  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.16);
-}
-
-.page-context-menu-submenu:hover .page-context-menu-submenu-panel,
-.page-context-menu-submenu:focus-within .page-context-menu-submenu-panel {
-  display: grid;
-}
-
 /* R2: in-body "AI is working here" widgets, anchored to the live measured
    target regions instead of a frozen pixel position. Each continuous body
    selection (split again by columns/pages) sets its own inline center point;
@@ -3109,153 +3020,12 @@ body.page-block-dragging * {
   outline-offset: -1px;
 }
 
-.overlay-table-context-menu {
-  position: fixed;
-  z-index: 190;
-  display: grid;
-  min-width: 180px;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: #ffffff;
-  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.16);
-}
-
-.overlay-table-context-menu button {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-height: 32px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.overlay-table-context-menu button:hover,
-.overlay-table-context-menu button:focus-visible {
-  background: var(--surface-muted);
-  outline: none;
-}
-
-.overlay-table-context-menu button.danger {
-  color: #b91c1c;
-}
-
-.overlay-table-context-menu button.danger:hover,
-.overlay-table-context-menu button.danger:focus-visible {
-  background: #fef2f2;
-}
-
-.overlay-table-context-menu button:disabled {
-  color: var(--text-muted);
-  cursor: not-allowed;
-  opacity: 0.48;
-}
-
-.overlay-table-context-menu button:disabled:hover,
-.overlay-table-context-menu button:disabled:focus-visible {
-  background: transparent;
-}
-
-.overlay-table-context-menu-separator {
-  height: 1px;
-  margin: 4px 2px;
-  background: var(--border-subtle);
-}
-
+/* 図形の右クリックメニュー。面と項目は共通の ContextMenu (`components/ui/Menu.module.css`) で、
+   ここには図形のメニューだけの並び (幅・高さ、不透明度の行、整列の3列、図形の種類の一覧) を置く。 */
 .overlay-shape-context-menu {
-  position: fixed;
-  z-index: 195;
-  display: grid;
   min-width: 224px;
   max-width: 260px;
-  max-height: min(82vh, 520px);
-  padding: 5px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: #ffffff;
-  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.18);
-  overflow-y: auto;
-}
-
-:is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel) button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 32px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-
-:is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel) button span[aria-hidden="true"] {
-  display: inline-flex;
-  flex: 0 0 auto;
-  color: var(--text-muted);
-}
-
-:is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel) button kbd {
-  margin-left: auto;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: 11px;
-}
-
-.overlay-shape-context-menu-caret {
-  flex: 0 0 auto;
-  margin-left: auto;
-  color: var(--text-muted);
-}
-
-.overlay-shape-context-submenu {
-  position: relative;
-}
-
-.overlay-shape-context-submenu-panel {
-  position: fixed;
-  z-index: 196;
-  display: grid;
-  min-width: 224px;
-  max-height: calc(100vh - 16px);
-  padding: 5px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: #ffffff;
-  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.18);
-  overflow-y: auto;
-}
-
-:is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel) button:hover,
-:is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel) button:focus-visible {
-  background: var(--surface-muted);
-  outline: none;
-}
-
-:is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel) button:disabled {
-  color: var(--text-disabled);
-  cursor: not-allowed;
-}
-
-:is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel) button:disabled span[aria-hidden="true"] {
-  color: var(--text-disabled);
-}
-
-:is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel) button:disabled:hover,
-:is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel) button:disabled:focus-visible {
-  background: transparent;
+  max-height: min(82vh, 520px, var(--radix-dropdown-menu-content-available-height));
 }
 
 .overlay-shape-context-menu-opacity {
@@ -3280,57 +3050,38 @@ body.page-block-dragging * {
   text-align: right;
 }
 
-:is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel) button.danger {
-  color: #b91c1c;
-}
-
-:is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel) button.danger span[aria-hidden="true"] {
-  color: #b91c1c;
-}
-
-:is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel) button.danger:hover,
-:is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel) button.danger:focus-visible {
-  background: #fef2f2;
-}
-
-.overlay-shape-context-menu-separator {
-  height: 1px;
-  margin: 4px;
-  background: var(--border);
-}
-
 .overlay-shape-context-menu-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 2px;
 }
 
-.overlay-shape-context-menu button.compact {
+/* 整列の6項目は3列に並べ、アイコンと短い文字を中央に寄せる。 */
+.overlay-shape-context-menu-grid .compact {
   justify-content: center;
-  gap: 5px;
-  min-height: 30px;
-  padding: 0 6px;
+  gap: var(--space-xs);
+  padding-inline: var(--space-xs);
 }
 
 .overlay-shape-type-picker {
   display: grid;
   max-height: 250px;
-  margin: 2px 0 4px;
-  padding: 4px;
+  margin: 2px 0 var(--space-xs);
+  padding: var(--space-xs);
   border: 1px solid var(--border-subtle);
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
   background: var(--surface-soft);
   overflow-y: auto;
 }
 
 .overlay-shape-type-section + .overlay-shape-type-section {
-  margin-top: 5px;
-  padding-top: 5px;
+  margin-top: var(--space-xs);
+  padding-top: var(--space-xs);
   border-top: 1px solid var(--border-subtle);
 }
 
 .overlay-shape-type-section-label {
-  padding: 0 3px 3px;
+  padding: 0 2px 2px;
   color: var(--text-muted);
   font-size: 10px;
   font-weight: 650;
@@ -3342,15 +3093,15 @@ body.page-block-dragging * {
   gap: 2px;
 }
 
-.overlay-shape-context-menu .overlay-shape-type-grid button {
+/* 種類の一覧はアイコンだけの小さな升。現在位置は枠と白い面で示す (一覧の地が surface-soft のため)。 */
+.overlay-shape-type-grid > [role="menuitem"] {
   justify-content: center;
   min-height: 28px;
   padding: 0;
   border: 1px solid transparent;
 }
 
-.overlay-shape-context-menu .overlay-shape-type-grid button:hover,
-.overlay-shape-context-menu .overlay-shape-type-grid button:focus-visible {
+.overlay-shape-type-grid > [role="menuitem"][data-highlighted] {
   border-color: var(--border);
   background: var(--background);
 }

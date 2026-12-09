@@ -1969,10 +1969,11 @@ export default function OverlayCanvasEditorClient({
           </div>
         ), document.body)}
 
-        {contextMenu && contextMenuSelectionCount > 0 && typeof document !== "undefined" && createPortal((
+        {contextMenu && contextMenuSelectionCount > 0 && (
           <OverlayShapeContextMenu
             x={contextMenu.x}
             y={contextMenu.y}
+            onClose={() => setContextMenu(null)}
             canGroup={contextCanGroup}
             canUngroup={contextCanUngroup}
             canAlign={contextCanAlign}
@@ -2037,7 +2038,7 @@ export default function OverlayCanvasEditorClient({
             onSaveAsMaterial={onMaterialSaveRequest ? () => runContextMenuAction(onMaterialSaveRequest) : undefined}
             onExportPdf={onSelectionPdfExport ? () => runContextMenuAction(onSelectionPdfExport) : undefined}
           />
-        ), document.body)}
+        )}
 
       </div>
     </div>
