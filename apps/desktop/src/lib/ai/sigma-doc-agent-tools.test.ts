@@ -3067,7 +3067,7 @@ describe("normalizeAiShapeGeometryPatch: absolute→local-origin normalization +
     expect(session.draftDocument.content[3]).not.toHaveProperty("markerStyle");
   });
 
-  it("rejects invalid TeX in every rich child type of a top-level boxBlock", () => {
+  it("rejects invalid TeX a draft adds in every rich child type of a top-level boxBlock", () => {
     const invalidMath = (id: string) => ({
       type: "mathInline" as const,
       id,
@@ -3106,19 +3106,22 @@ describe("normalizeAiShapeGeometryPatch: absolute→local-origin normalization +
         blocks: [{ type: "paragraph", id: "nested_box_paragraph", children: [invalidMath("bad_nested_box")] }],
       },
     ];
-    const session = createSigmaDocAgentSession({
-      document: createDocument([{
-        type: "boxBlock",
-        id: "box",
-        styleId: "itembox",
-        title: [invalidMath("bad_title")],
-        blocks,
-      }]),
-      selectedId: "box",
-    });
+    const withBox = createDocument([{
+      type: "boxBlock",
+      id: "box",
+      styleId: "itembox",
+      title: [invalidMath("bad_title")],
+      blocks,
+    }]);
+    // 検査で断るのは下書きで増えた式だけなので、枠ごと下書きに加える。
+    const session = createSigmaDocAgentSession({ document: createDocument([paragraph("p1", "本文")]), selectedId: "p1" });
+    session.draftDocument = withBox;
 
     const result = executeSigmaDocAgentDraftTool(session, "draft_validate", {});
 
+    // 同じ式が元の教材にすでにあれば、書き込みは止めない。
+    const existing = createSigmaDocAgentSession({ document: withBox, selectedId: "box" });
+    expect(executeSigmaDocAgentDraftTool(existing, "draft_validate", {}).ok).toBe(true);
     expect(result.ok).toBe(false);
     for (const id of [
       "bad_title",

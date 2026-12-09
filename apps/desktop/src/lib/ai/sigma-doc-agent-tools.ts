@@ -143,7 +143,8 @@ import {
   type AiOverlayPlacement,
 } from "@/lib/ai/ai-overlay-placement";
 import { splitDelimitedInlineMathText } from "@/features/rendering/core";
-import { SigmaBlockSchema, RichBlockSchema, getTexIssues, parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { SigmaBlockSchema, RichBlockSchema, parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { getWrittenFormulaIssues } from "@/lib/sigma-doc-formulas";
 import { getGraphFillPath } from "@/lib/graph-fill";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createTranslator, type Translate } from "@/lib/i18n";
@@ -1438,10 +1439,6 @@ function draftInsertBodyContent(session: SigmaDocAgentSession, rawArgs: Record<s
   const ids = createIdAssignment(session);
   const blocks = args.blocks.map((block, index) => ids.insert(normalizeAiRichBlockInput(block, "ai_body", index)));
   assertNewBlockIds(session, blocks.map((block) => block.id), targetId);
-  const texIssues = blocks.flatMap((block) => getBlockTexIssues(block));
-  if (texIssues.length > 0) {
-    throw new Error(tv("tools.draftInsertBodyContent1", { p0: texIssues.slice(0, 10).join(" / ") }));
-  }
   assertRichBlocksDoNotContainVariationTableArray(blocks);
 
   if (args.area) {
@@ -2857,7 +2854,7 @@ function draftAttachImageAsset(
 
 function draftValidate(session: SigmaDocAgentSession): SigmaDocAgentToolResult {
   const nextDocument = parseSigmaDocument(session.draftDocument);
-  validateDocumentMath(nextDocument);
+  validateDocumentMath(nextDocument, session.baseDocument);
   const snapshot = normalizeOverlaySnapshot(nextDocument.pageLayout?.overlay?.overlaySnapshot);
   return createToolResult(session, true, tv("tools.draftValidate1"), session.changedIds, {
     contentCount: nextDocument.content.length,
@@ -2924,7 +2921,7 @@ function commitOperations(
     operations,
     warnings: [],
   });
-  validateDocumentMath(result.nextDocument);
+  validateDocumentMath(result.nextDocument, session.baseDocument);
   session.draftDocument = result.nextDocument;
   session.operations.push(...result.draft.operations);
   session.operationResults.push(...result.operationResults);
@@ -2955,7 +2952,7 @@ export function commitSigmaDocMutation(
     });
     const op = applied.draft.mutationOperations![0]!;
     const nextDocument = applied.nextDocument;
-    validateDocumentMath(nextDocument);
+    validateDocumentMath(nextDocument, session.baseDocument);
     const changedIds = collectSigmaDocMutationChangedIds(op);
     session.draftDocument = nextDocument;
     session.mutationOperations.push(op);
@@ -5465,15 +5462,10 @@ function createArcShapeFromBoxArgs(
 }
 
 export function createShapeToolInlineContent(args: { text?: string; tex?: string; label?: string }): InlineNode[] {
-  const children = normalizeAiInlineContent({
+  return normalizeAiInlineContent({
     ...(args.text !== undefined || args.label !== undefined ? { text: args.text ?? args.label } : {}),
     ...(args.tex !== undefined ? { tex: args.tex } : {}),
   });
-  const texIssues = children.flatMap((child) => child.type === "mathInline" ? getTexIssues(child.tex, child.id) : []);
-  if (texIssues.length > 0) {
-    throw new Error(tv("tools.createShapeToolInlineContent1", { p0: texIssues.slice(0, 10).join(" / ") }));
-  }
-  return children;
 }
 
 function getShapeToolMarkdownIssues(
@@ -5517,12 +5509,7 @@ export function createShapeToolMarkdownBlocks(markdown: string): OverlayTextBloc
   if (unsupported) {
     throw new Error(tv("tools.createShapeToolMarkdownUnsupported", { p0: unsupported.type }));
   }
-  const blocks = parsed.filter(isOverlayTextBlock);
-  const texIssues = blocks.flatMap(getRichBlockTexIssues);
-  if (texIssues.length > 0) {
-    throw new Error(tv("tools.createShapeToolInlineContent1", { p0: texIssues.slice(0, 10).join(" / ") }));
-  }
-  return blocks;
+  return parsed.filter(isOverlayTextBlock);
 }
 
 /**
@@ -5972,65 +5959,16 @@ function resolveShapeToolPlacement(
   });
 }
 
-function validateDocumentMath(document: SigmaDocument): void {
-  const issues = document.content.flatMap(getBlockTexIssues);
+/**
+ * エージェントの書き込みの確定ごとに、書き込み後の文書の式を検査する。`baseDocument` (セッションを始めたときの
+ * 文書) より描けない式が増えていたら断る (`getWrittenFormulaIssues`)。式の検査はツールごとにはせず、ここで
+ * 文書のすべての式 (本文・表のセル・図形など) をまとめて調べる。
+ */
+function validateDocumentMath(document: SigmaDocument, baseDocument: SigmaDocument): void {
+  const { issues } = getWrittenFormulaIssues(document, [baseDocument]);
   if (issues.length > 0) {
     throw new Error(tv("tools.validateDocumentMath1", { p0: issues.slice(0, 10).join(" / ") }));
   }
-}
-
-function getBlockTexIssues(block: SigmaBlock): string[] {
-  if (
-    block.type === "heading" ||
-    block.type === "paragraph" ||
-    block.type === "list" ||
-    block.type === "layoutSection" ||
-    block.type === "boxBlock"
-  ) {
-    return getRichBlockTexIssues(block);
-  }
-  if (block.type === "problem") {
-    return [...block.lead, ...block.prompt, ...block.solution, ...block.hints]
-      .flatMap(getRichBlockTexIssues);
-  }
-  return [];
-}
-
-function getRichBlockTexIssues(
-  block: RichBlock | QuoteBlockNode | CodeBlockNode | DividerNode | LayoutSectionNode | BoxBlockNode | ProblemNode,
-): string[] {
-  if (block.type === "problem") return [...block.lead, ...block.prompt, ...block.hints, ...block.solution].flatMap(getRichBlockTexIssues);
-  if (block.type === "divider") {
-    return [];
-  }
-  if (block.type === "quote") {
-    return block.blocks.flatMap(getRichBlockTexIssues);
-  }
-  if (block.type === "codeBlock") {
-    return block.children.flatMap(getInlineTexIssues);
-  }
-  if (block.type === "layoutSection") {
-    return block.children.flatMap((child) => child.type === "section" ? [] : getRichBlockTexIssues(child));
-  }
-  if (block.type === "boxBlock") {
-    return [
-      ...(block.title?.flatMap(getInlineTexIssues) ?? []),
-      ...block.blocks.flatMap((child) => child.type === "section" ? [] : getRichBlockTexIssues(child)),
-    ];
-  }
-  if (block.type === "list") {
-    return block.items.flatMap((item) => [
-      ...item.children.flatMap(getInlineTexIssues),
-      ...(item.continuations ?? []).flatMap(getRichBlockTexIssues),
-      ...(item.nested ?? []).flatMap(getRichBlockTexIssues),
-    ]);
-  }
-
-  return block.children.flatMap(getInlineTexIssues);
-}
-
-function getInlineTexIssues(node: InlineNode): string[] {
-  return node.type === "mathInline" ? getTexIssues(node.tex, node.id) : [];
 }
 
 export function normalizeSigmaDocAgentDraftToolArgsForParsing(

@@ -93,7 +93,7 @@ const FONT_METRIC_MATCH_EPSILON = 1e-4;
 // the actual renderer for most formulas (see `convertLatexToMarkupCached`), so its struts are
 // already close to the true box; a small margin absorbs remaining sub-pixel/rounding drift.
 const MATHLIVE_HEIGHT_SAFETY_FACTOR = 1.05;
-// Applied instead when only KaTeX's tree is available (e.g. the Electron-main/MCP MathLive stub):
+// Applied instead when only KaTeX's tree is available (MathLive drew no struts for the formula):
 // KaTeX's own displaystyle box is a reasonable proxy but was not observed to be pixel-identical to
 // MathLive's renderer, so this keeps a larger margin.
 const KATEX_ONLY_HEIGHT_SAFETY_FACTOR = 1.25;
@@ -176,8 +176,7 @@ function measureMathLiveStrut(tex: string, environment: MathRenderEnvironment): 
 
   const ascentMatch = markup.match(MATHLIVE_STRUT_ASCENT_PATTERN);
   if (!ascentMatch) {
-    // The Electron-main/MCP stub echoes `tex` verbatim (no ML__strut markup at all), and some
-    // malformed input can also fail to render struts -- both mean "no signal from MathLive".
+    // Some malformed input fails to render struts: that means "no signal from MathLive".
     return null;
   }
 

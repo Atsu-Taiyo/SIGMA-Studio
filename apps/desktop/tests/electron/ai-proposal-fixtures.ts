@@ -10,7 +10,7 @@ import path from "node:path";
 import { WebSocketServer } from "ws";
 import { createBlankDocument } from "@/lib/blank-document";
 import { getDefaultPageLayout, type SigmaDocument } from "@/features/document";
-// Before the SigmaDoc schema: it reaches MathLive, which needs the stub Electron's main process uses.
+// Before the SigmaDoc schema: it reaches MathLive, which this Node process must load as the SSR build.
 import "./node-mathlive";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { createAiEditSessionDocumentDraft, type AiEditSessionDraft } from "@/lib/ai/sigma-doc-edit-schema";
