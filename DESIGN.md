@@ -639,7 +639,7 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 
 - 新しいダイアログは `ModalFrame`・`ModalHeader`・`ModalBody` (`components/ui/Modal.tsx`) で組み、独自の背面を作らない。参考にする実装は `LinkConfirmationDialog`、`WorkspaceJoinDialog`、`PageSettingsDialog`
 - 面は `background` に `border-subtle` の枠、角丸は `dialog`、影は `--shadow-floating`。幅は `sm` 480px・`md` 640px (既定)・`lg` 840px・`xl` 1040px から選び、高さは `min(88vh, 820px)` まで
-- 画面全体を覆う面 (印刷プレビュー) は `size="fullscreen"` にする。背面の余白・枠・角丸・影を持たず、面の中で縦に並べる。重なりは他のダイアログと同じ `--z-modal` で、そこから開くダイアログ・メニュー・ツールチップは上に出る
+- 画面全体を覆う面 (印刷プレビュー) は `size="fullscreen"` にする。背面の余白・枠・角丸・影を持たず、面の中で縦に並べる。重なりは他のダイアログと同じ `--z-modal` で、そこから開くダイアログ・メニュー・ツールチップは上に出る。開くときは縮めずに、下から 16px 上げて 200ms で現れる (紙面を組む面に縮小が掛かると、測った寸法が縮んで紙面と PDF の組版がずれる)
 - 見出しは 18px / 650、説明は 12px の `text-muted`。ヘッダーの内側は `xl` (24px) で、下に `border-subtle` の線を引く
 - 閉じる操作は右上の `X`。`Esc` でも閉じ、閉じたら開いた元へ焦点を戻す。開いている間は背面を `inert` で隔離し、フォーカスをダイアログの中で循環させる
 - 重なりの順は `layer` と共通トークンに任せ、画面側で `z-index` を上書きしない

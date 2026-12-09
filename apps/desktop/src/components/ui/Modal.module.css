@@ -42,7 +42,9 @@
 
 /* 画面全体を覆う面 (印刷プレビューなど)。面が背面を隠すので、背面の余白も暗幕も、面の枠・角丸・影も持たない
    (暗幕があると、開くときに面が透けている間だけ画面が暗く瞬く)。
-   高さは画面いっぱいに固定し、中身 (ツールバーとスクロールする本体) は面の中で縦に並べる。 */
+   高さは画面いっぱいに固定し、中身 (ツールバーとスクロールする本体) は面の中で縦に並べる。
+   開くときは縮めずに下から上げるだけにする。印刷プレビューは開いている間に紙面を組むので、縮小が掛かっていると
+   測った寸法が縮み、紙面と書き出す PDF の組版がずれる。 */
 .backdrop[data-size="fullscreen"] {
   padding: var(--space-none);
   background: transparent;
@@ -56,6 +58,7 @@
   border: 0;
   border-radius: 0;
   box-shadow: none;
+  animation: fullscreenIn 200ms ease both;
 }
 
 .surface[data-embedded="true"] {
@@ -142,6 +145,11 @@
   to { opacity: 1; transform: none; }
 }
 
+@keyframes fullscreenIn {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: none; }
+}
+
 /* 全画面の面 (印刷プレビュー) は、印刷では中身をそのまま紙へ流す。ほかのダイアログは印刷の CSS が隠す。 */
 @media print {
   .backdrop[data-size="fullscreen"] {
@@ -160,7 +168,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .backdrop,
-  .surface {
+  .surface,
+  .surface[data-size="fullscreen"] {
     animation: none;
   }
 }
