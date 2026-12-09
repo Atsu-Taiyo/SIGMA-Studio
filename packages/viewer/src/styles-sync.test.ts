@@ -168,6 +168,22 @@ describe("the shared document surface stays compatible with the viewer build", (
   });
 });
 
+describe("the built viewer stylesheet", () => {
+  it("keeps every tan(atan2()) inside calc() when it has been built", () => {
+    // 流す形の図を縮める比は tan(atan2()) で作る。古い Safari は calc() の外の tan(atan2()) を 0 にする
+    // (WebKit Bug 263000) ので、esbuild が関数 1 つだけの calc() を外さないよう `* 1` を付けている。
+    let distCss: string;
+    try {
+      distCss = readFileSync(distCssPath, "utf8");
+    } catch {
+      return;
+    }
+    const prefixes = [...distCss.matchAll(/(.{0,5})tan\(atan2\(/g)].map((match) => match[1]);
+    expect(prefixes.length).toBeGreaterThan(0);
+    expect(prefixes.filter((prefix) => prefix !== "calc(")).toEqual([]);
+  });
+});
+
 describe("viewer stylesheet size", () => {
   // Guard against the tempting regression of `@import`-ing all of globals.css (~380KB / 18k lines)
   // instead of the document surface: the embedded viewer bundle would grow ~10x.

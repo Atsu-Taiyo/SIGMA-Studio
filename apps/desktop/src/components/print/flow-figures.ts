@@ -14,6 +14,7 @@ import {
   getBoundsUnion,
   getGraphRenderLayout,
   getRotatedShapeVisualBounds,
+  moveShape,
   resolveShapeAnchorPositions,
   resolveShapePosition,
   type MeasuredBlock,
@@ -33,6 +34,10 @@ import {
  * `resolveShapeAnchorPositions`) で並べ直し、外接矩形で切り出して段落の前後に置く。
  * 図の中で図形に固定したラベルや、グループの子は、根の図形と一緒に動く。
  *
+ * 切り出した図形は、図の左上が (0, 0) になるようにずらして返す。SVG の viewBox を 0 以外から
+ * 始めて切り出すと、WebKit (Safari) は `<foreignObject>` の中の層 (グラフ・文字・数式) にその
+ * ずらしを当てず、図がずれて描かれる (WebKit Bug 23113)。
+ *
  * ページに固定した図形と、固定先が本文に無い図形は流れのどこに置くか決まらないので出さない
  * (`omittedShapeIds` で呼び出し側に知らせる)。ヘッダー・フッターの図形は紙面の飾りなので数えない。
  */
@@ -47,10 +52,10 @@ export interface FlowFigure {
   /** 図を前後に置く本文ブロック (リスト項目に固定した図は、そのリスト)。 */
   hostBlockId: string;
   placement: FlowFigurePlacement;
-  /** 固定先の段落の左上を原点にした座標の図形。背面の図形が先。 */
+  /** 図の左上 (`bounds` の x, y) を原点にした座標の図形。背面の図形が先。 */
   shapes: OverlayShape[];
   assets: Record<string, OverlayAsset>;
-  /** 切り出す範囲 (同じ座標系)。 */
+  /** 切り出す範囲。x, y は固定先の段落の左上を原点にした座標、w, h は図の大きさ (紙面での px)。 */
   bounds: OverlayBounds;
 }
 
@@ -177,19 +182,20 @@ function buildFlowFigure(
       ? "before"
       : "after";
 
+  const figureBounds: OverlayBounds = {
+    x: bounds.x - FIGURE_PADDING_PX,
+    y: bounds.y - FIGURE_PADDING_PX,
+    w: bounds.w + FIGURE_PADDING_PX * 2,
+    h: bounds.h + FIGURE_PADDING_PX * 2,
+  };
   return {
     id: anchorBlockId,
     anchorBlockId,
     hostBlockId: host.hostBlockId,
     placement,
-    shapes: getShapesInVisualStackOrder(positioned),
+    shapes: getShapesInVisualStackOrder(positioned).map((shape) => moveShape(shape, -figureBounds.x, -figureBounds.y)),
     assets: usedAssets,
-    bounds: {
-      x: bounds.x - FIGURE_PADDING_PX,
-      y: bounds.y - FIGURE_PADDING_PX,
-      w: bounds.w + FIGURE_PADDING_PX * 2,
-      h: bounds.h + FIGURE_PADDING_PX * 2,
-    },
+    bounds: figureBounds,
   };
 }
 

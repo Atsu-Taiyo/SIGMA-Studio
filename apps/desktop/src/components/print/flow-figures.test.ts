@@ -26,11 +26,12 @@ describe("planFlowFigures", () => {
     expect(figure).toMatchObject({ anchorBlockId: "p_slot", hostBlockId: "p_slot", placement: "replace" });
     expect(figure.shapes.map((shape) => shape.id)).toEqual(["shape_box", "shape_label"]);
 
-    // 段落の左上を原点に解いた位置で切り出す。ラベルは箱の右上に付いたまま。
+    // 段落の左上を原点に解いた位置 (箱 (120, 30)、ラベル (324, 20)) で切り出し、図形は切り出した範囲の
+    // 左上が (0, 0) になるようにずらして返す。ラベルは箱の右上に付いたまま。
     const box = figure.shapes.find((shape) => shape.id === "shape_box")!;
     const label = figure.shapes.find((shape) => shape.id === "shape_label")!;
-    expect(box).toMatchObject({ x: 120, y: 30 });
-    expect(label).toMatchObject({ x: 324, y: 20 });
+    expect(box).toMatchObject({ x: 8, y: 18 });
+    expect(label).toMatchObject({ x: 212, y: 8 });
     expect(figure.bounds).toEqual({ x: 112, y: 12, w: 260, h: 126 });
   });
 
@@ -107,11 +108,13 @@ describe("planFlowFigures", () => {
       { ...rectangle("group_child_b", undefined, 40, 20, 560, 530), parentId: "group_root" },
     ]));
 
+    // 段落からは (20, 30) と (80, 60) に解ける。切り出す範囲は子 A の左上から余白 8px 外から。
     const [figure] = plan.figures;
     const childA = figure.shapes.find((shape) => shape.id === "group_child_a")!;
     const childB = figure.shapes.find((shape) => shape.id === "group_child_b")!;
-    expect(childA).toMatchObject({ x: 20, y: 30 });
-    expect(childB).toMatchObject({ x: 80, y: 60 });
+    expect(childA).toMatchObject({ x: 8, y: 8 });
+    expect(childB).toMatchObject({ x: 68, y: 38 });
+    expect(figure.bounds).toEqual({ x: 12, y: 22, w: 116, h: 66 });
   });
 
   it("omits shapes it cannot place in the flow and keeps only the assets a figure draws", () => {
