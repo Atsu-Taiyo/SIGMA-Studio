@@ -1,5 +1,5 @@
 "use client";
-import { type SigmaCommentThread,type SigmaTableSpec } from "@/features/document";
+import { createOverlayReferenceScope,type SigmaCommentThread,type SigmaTableSpec } from "@/features/document";
 import { getShapeBounds } from "@/features/drawing";
 import { getVisibleOverlayShapes,type OverlayPreviewStackLayer,type PageArrangement } from "@/features/rendering/core";
 import { getCommentThreadsForOverlayShape } from "@/lib/comments";
@@ -11,6 +11,7 @@ import { OverlayPageShift } from "../overlay-canvas/page-shift";
 import type { OverlayAsset,OverlayShape } from "../overlay-canvas/types";
 import { type ResolvedOverlayView } from "../overlay-canvas/view-cache";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
+import { useOverlayReferenceScope } from "./overlay-reference-scope-context";
 import { type VisiblePageRange } from "./virtualization";
 
 export function OverlayPreview({
@@ -55,26 +56,30 @@ export function OverlayPreview({
     [pinnedKey, resolvedView, stackLayer, visiblePageRange],
   );
   /**
-   * The table each chart reads. Built from `resolvedView.shapes` — every shape, not the visible
-   * window — because a chart on one page routinely references a table on another.
+   * The table each chart reads. Looked up in the reference scope — every shape of the document before
+   * any output profile narrowed it (the PDF surface provides it), else every shape of `resolvedView`,
+   * not the visible window — because a chart on one page routinely references a table on another, or
+   * one the student copy hides.
    *
    * This is the ordinary reading view (it mounts whenever overlay editing is off), so omitting it
    * would leave the on-screen chart frozen on its snapshot while print, PDF and the SVG export drew
    * the live table: exactly the screen-vs-print divergence this feature exists to avoid.
    */
+  const providedReferenceScope = useOverlayReferenceScope();
   const chartSourceTables = useMemo(() => {
+    const { tablesById } = providedReferenceScope ?? createOverlayReferenceScope(resolvedView.shapes);
     const byChart = new Map<string, SigmaTableSpec>();
     for (const shape of resolvedView.shapes) {
       if (shape.type !== "chartShape" || !shape.props.sourceTableShapeId) {
         continue;
       }
-      const table = resolvedView.shapeById.get(shape.props.sourceTableShapeId);
-      if (table?.type === "tableShape") {
-        byChart.set(shape.id, table.props.table);
+      const table = tablesById.get(shape.props.sourceTableShapeId);
+      if (table) {
+        byChart.set(shape.id, table);
       }
     }
     return byChart;
-  }, [resolvedView]);
+  }, [providedReferenceScope, resolvedView]);
 
   // Ghosts are a separate, non-interactive presentation layer and remain
   // visible while the interactive canvas owns the persisted shapes.

@@ -1,0 +1,17 @@
+{
+  "repository": "https://github.com/Atsu-Taiyo/high-school-skills",
+  "commit": "266dd858f2ef0733cdb6d47cb157b569ea6ac1e8",
+  "license": "MIT",
+  "copy": "high-school-skills",
+  "files": {
+    "LICENSE": "fb054cfad0a9acadbed94c4fcced52e87110c38a",
+    "skills/high-school-math-answers/SKILL.md": "ab905e834da9c43fa02ac6a4df21da9bcc304f7a"
+  },
+  "skills": [
+    {
+      "upstream": "skills/high-school-math-answers/SKILL.md",
+      "patch": "patches/sigma-hs-math-answers.patch",
+      "bundled": "sigma-hs-math-answers/SKILL.md"
+    }
+  ]
+}

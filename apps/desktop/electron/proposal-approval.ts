@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
-import type { SigmaDocument } from "@/features/document";
+import { ensurePageLayout, type SigmaDocument } from "@/features/document";
 import {
   combineProposalMergeReports,
   createEmptyProposalMergeReport,
@@ -9,6 +9,7 @@ import {
   type ProposalMergeReport,
 } from "@/lib/ai/proposal-merge-basis";
 import { createAiEditSessionDocumentDraft } from "@/lib/ai/sigma-doc-edit-schema";
+import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
 import type { Translate } from "@/lib/i18n";
 import { computeDocumentBlockHashes } from "@/lib/sigma-doc-block-hash";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
@@ -75,6 +76,15 @@ export type ApproveProposalResult =
  * 保存・提案解決の順序を所有する。単体と一括で異なる部分失敗と通知順序は各入口に残す。
  * external canvas editors の transaction / after-event の所有分離を参考にした独自実装であり、依存はない。
  */
+/**
+ * 保存した教材の中身の指紋。保存が書く形 (`LocalSigmaDocStore#saveDocument` と同じ読み直しと既定のページ設定) で
+ * 取るので、レンダラが同じ版を読んで取る指紋と一致する。保存が題名を付け直したとき (同じ題名の教材がある) は
+ * 一致せず、レンダラはふつうの外部の変更として取り込む (退避する側に倒れる)。
+ */
+export function savedContentFingerprint(document: SigmaDocument): string {
+  return sigmaDocumentContentFingerprint(ensurePageLayout(parseSigmaDocument(document)));
+}
+
 export function createProposalApprovalCoordinator({
   sharedProposalApprover,
   localSigmaDocStore,
@@ -296,7 +306,11 @@ export function createProposalApprovalCoordinator({
         fileId: claimedProposal.fileId,
         change: "changed",
         timestamp: Date.now(),
-        ...(options.autoApplied ? { autoAppliedProposalIds: [proposalId] } : {}),
+        // 提案 ID は、この承認が書いた版の指紋と組で渡す。レンダラは読んだ版がこの版のときだけ自分の操作とし、
+        // 後から届いた別の書き込みを取り違えない (MISS.md R36)。
+        ...(options.autoApplied ? {
+          autoAppliedWrite: { proposalIds: [proposalId], contentFingerprint: savedContentFingerprint(nextDocument) },
+        } : {}),
       });
       return { ok: true, proposal: resolved, file: savedFile, document: nextDocument, mergeReport };
       });

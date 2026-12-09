@@ -1,24 +1,31 @@
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { once } from "node:events";
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { pathToFileURL } from "node:url";
+import { build, type BuildOptions } from "esbuild";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { assertReadPreconditions, type SharedApproval } from "@/features/collaboration/model/approval";
 import { toBase64 } from "@/features/collaboration/model/protocol";
 import { REFUSAL_ERROR_CODES, REFUSAL_REASON_CODES } from "@/features/collaboration/model/refusal-reason";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
+import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool } from "@/lib/ai/sigma-doc-agent-tools";
 import { AiEditSessionDraftSchema, createAiEditSessionDocumentDraft } from "@/lib/ai/sigma-doc-edit-schema";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import type { SigmaDocument } from "@/types/sigma-doc";
 import {
   loadAgentToken, redactAgentSecrets, saveAgentToken, SERVER_REQUESTS, stringifyAgentOutput, type ServerRequest,
 } from "./agent-client";
+import { CHROMIUM_INSTALL_COMMAND } from "./chromium";
 import { describeFailure, KNOWN_REFUSALS, refusalMeaning, statusMeaning } from "./server-failure";
 import { runSigma } from "./sigma";
 import { readSkill } from "./skill";
+import { DRAWABLE_TEX, UNDRAWABLE_TEX } from "../tests/helpers/math-tex-drawability";
 
 const fileId = "3aa351ec-5d36-4c04-ad6c-902154b7011b";
 const token = "sga_" + "a".repeat(43);
@@ -449,6 +456,29 @@ it("gives every reason the server names a meaning of its own at every request, n
   expect(refusalMeaning("HTTP_409", "snapshot")).toBeUndefined();
 });
 
+it("checks the PDF output path, the material and Chromium before printing, with each failure's reason", async () => {
+  const output = path.join(directory, "out.pdf");
+  expect(await sigma("tools", "export_pdf")).toMatchObject({ output: { tool: { inputSchema: { required: ["fileId", "outputPath"] } } } });
+  expect(await sigma("pdf", fileId)).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "INVALID_INPUT" } } });
+  expect(await sigma("pdf", fileId, path.join(directory, "out.png"))).toMatchObject({
+    exitCode: 1, output: { ok: false, error: { code: "INVALID_OUTPUT", retryable: false } },
+  });
+  expect(await sigma("pdf", fileId, path.join(directory, "missing", "out.pdf"))).toMatchObject({
+    exitCode: 1, output: { ok: false, error: { code: "INVALID_OUTPUT" } },
+  });
+  expect(await sigma("pdf", "out-of-scope", output)).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "NOT_FOUND" } } });
+  refusal = { request: "snapshot", status: 403, error: "AGENT_TOKEN_FORBIDDEN" };
+  expect(await sigma("pdf", fileId, output)).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    code: "AGENT_TOKEN_FORBIDDEN", retryable: false, details: { status: 403, request: "snapshot" },
+  } } });
+  refusal = undefined;
+  vi.stubEnv("SIGMA_CHROMIUM", path.join(directory, "no-chromium"));
+  expect(await sigma("pdf", fileId, output)).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    code: "CHROMIUM_NOT_FOUND", retryable: false, nextAction: expect.stringContaining(CHROMIUM_INSTALL_COMMAND),
+  } } });
+  await expect(stat(output)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
 it("preserves a saved secret's permissions and prefers SIGMA_AGENT_TOKEN", async () => {
   const other = "muse-surrogate/" + "a".repeat(150) + "+=";
   await saveAgentToken(other);
@@ -502,7 +532,10 @@ it("stops a write token when the shared document is only viewable", async () => 
 
 it("executes each command example in the VM skill against the fake service", async () => {
   const body = await readSkill();
-  const examples = [...body.matchAll(/`node sigma\.cjs ([^`]+)`/g)];
+  // `pdf` needs a Chromium and the renderer's build; tests/cli/sigma-pdf.spec.ts runs it with both.
+  const all = [...body.matchAll(/`node sigma\.cjs ([^`]+)`/g)];
+  expect(all.map((example) => example[1])).toContain("pdf <fileId> 教材.pdf");
+  const examples = all.filter((example) => !example[1].startsWith("pdf "));
   expect(examples.map((example) => example[1])).toContain("call read_local_document --input-file input.json");
   const input = path.join(directory, "input.json");
   await writeFile(input, JSON.stringify({ fileId }));
@@ -521,4 +554,106 @@ it("exports the VM skill without overwriting an existing skill", async () => {
   expect(await runSigma(["skill", "export", destination])).toMatchObject({ output: { ok: true, file } });
   expect(await readFile(file, "utf8")).toBe(body);
   await expect(runSigma(["skill", "export", destination])).rejects.toMatchObject({ code: "EEXIST" });
+});
+
+/**
+ * 配布する `sigma.cjs` と同じ設定 (`scripts/build-sigma-cli.mjs`) で束ねた CLI を別プロセスで動かし、
+ * 書き込みの TeX 検査を確かめる。上のテストは vitest が解決した本物の MathLive を使うので、束ねるときに
+ * MathLive を別物へ差し替えると (以前は空の検査を返すスタブに差し替えていた)、配布物だけ検査が外れても見えない。
+ */
+describe("the bundled sigma.cjs", () => {
+  const desktopRoot = path.resolve(__dirname, "..");
+  let bundleDirectory: string;
+  let bundle: string;
+
+  beforeAll(async () => {
+    // external の依存 (@napi-rs/canvas・pdfjs-dist) と台帳のネイティブモジュールを同じ node_modules から読ませる。
+    const tmp = path.join(desktopRoot, "tmp");
+    await mkdir(tmp, { recursive: true });
+    bundleDirectory = await mkdtemp(path.join(tmp, "sigma-cli-bundle-test-"));
+    bundle = path.join(bundleDirectory, "sigma.cjs");
+    const { sigmaCliBuildOptions } = (await import(
+      /* @vite-ignore */ pathToFileURL(path.join(desktopRoot, "scripts/build-sigma-cli.mjs")).href
+    )) as { sigmaCliBuildOptions: () => Promise<BuildOptions> };
+    await build({ ...(await sigmaCliBuildOptions()), outfile: bundle, logLevel: "silent" });
+  }, 120_000);
+
+  afterAll(async () => {
+    if (bundleDirectory) await rm(bundleDirectory, { recursive: true, force: true });
+  });
+
+  /** 失敗の終了コードでも、標準出力の JSON を返す。接続先・トークンは上の fixture の環境変数を渡す。 */
+  const runBundle = (...args: string[]) => new Promise<{ ok: boolean; [key: string]: unknown }>((resolve, reject) => {
+    execFile(process.execPath, [bundle, "--profile", directory, ...args], { env: process.env }, (error, stdout, stderr) => {
+      try {
+        resolve(JSON.parse(stdout) as { ok: boolean });
+      } catch {
+        reject(error ?? new Error(`sigma.cjs printed no JSON: ${stdout}${stderr}`));
+      }
+    });
+  });
+
+  it("refuses TeX the screen cannot draw and previews ordinary formulas", async () => {
+    const expectedRevision = await readRevision();
+    const insert = (tex: string) => runBundle("call", "insert_content", "--dry-run", "--input", JSON.stringify({
+      fileId, expectedRevision, targetId: "END_OF_DOCUMENT",
+      content: { format: "blocks", blocks: [{ type: "paragraph", id: "ai_p_1", runs: ["式 ", { type: "math", id: "ai_m_1", tex }] }] },
+    }));
+    for (const name of ["\\tag", "\\newcommand", "独自マクロ", "\\begin{tabular}"]) {
+      const result = await insert(UNDRAWABLE_TEX[name]!);
+      expect(result.ok, `${name}: ${JSON.stringify(result)}`).toBe(false);
+      expect(JSON.stringify(result), name).toContain("ai_m_1");
+    }
+    for (const tex of DRAWABLE_TEX.slice(0, 2)) {
+      expect(await insert(tex), tex).toMatchObject({ ok: true, data: { proposalCreated: false } });
+    }
+    expect(approvals).toHaveLength(0);
+  }, 120_000);
+
+  const EXISTING = String.raw`x=1\tag{1}`;
+  const formulaParagraph = (id: string, mathId: string, tex: string) => ({
+    id, type: "paragraph", children: [{ type: "text", text: "式 " }, { type: "mathInline", id: mathId, tex, display: "inline" }],
+  });
+  /** 共有文書を人が先に書き換えたことにする (表を置く・描けない式がすでにある、など)。 */
+  function seedShared(change: (current: SigmaDocument) => SigmaDocument): void {
+    const before = document.project();
+    document.change(before, JSON.parse(JSON.stringify(change(parseSigmaDocument(before)))) as ObjectValue);
+  }
+  const callDryRun = async (tool: string, input: Record<string, unknown>) => runBundle("call", tool, "--dry-run", "--input", JSON.stringify({
+    fileId, expectedRevision: await readRevision(), ...input,
+  }));
+
+  it("refuses an undrawable formula update_table writes into a table cell", async () => {
+    // Reviewer の再現 1: insert_table は断るのに、update_table の cellPatches は承認・保存まで通っていた。
+    seedShared((current) => {
+      const session = createSigmaDocAgentSession({ document: current, selectedId: "p_fixture" });
+      const seeded = executeSigmaDocAgentDraftTool(session, "draft_insert_table", { targetId: "p_fixture", id: "tbl_seed", cells: [["a", "b"], ["1", "2"]] });
+      if (!seeded.ok) throw new Error(seeded.message);
+      return session.draftDocument;
+    });
+    const patch = (tex: string) => callDryRun("update_table", { shapeId: "tbl_seed", cellPatches: [{ row: 0, col: 0, content: { tex } }] });
+    expect(await patch("x^2")).toMatchObject({ ok: true, data: { proposalCreated: false } });
+    const refused = await patch(EXISTING);
+    expect(refused.ok, JSON.stringify(refused)).toBe(false);
+    expect(JSON.stringify(refused)).toContain("\\\\tag");
+    expect(approvals).toHaveLength(0);
+  }, 120_000);
+
+  it("passes a write that keeps an existing undrawable formula and edits the text around it", async () => {
+    seedShared((current) => ({ ...current, content: [...current.content, formulaParagraph("p_old", "m_old", EXISTING)] }) as SigmaDocument);
+    const aroundIt = await callDryRun("edit_text", { edit: { action: "update", blockId: "p_old", runs: ["直した文 ", { type: "math", id: "m_old", tex: EXISTING }] } });
+    expect(aroundIt, JSON.stringify(aroundIt)).toMatchObject({ ok: true, data: { proposalCreated: false } });
+  }, 120_000);
+
+  it("refuses a write that copies an existing undrawable formula into another paragraph", async () => {
+    // Reviewer の再現 2: 前からある描けない式を写すと、写しも「前からある式」に数えられて通っていた。
+    seedShared((current) => ({ ...current, content: [...current.content, formulaParagraph("p_old", "m_old", EXISTING)] }) as SigmaDocument);
+    const copied = await callDryRun("insert_content", {
+      targetId: "p_fixture",
+      content: { format: "blocks", blocks: [{ type: "paragraph", id: "ai_p_copy", runs: ["式 ", { type: "math", id: "ai_m_copy", tex: EXISTING }] }] },
+    });
+    expect(copied.ok, JSON.stringify(copied)).toBe(false);
+    expect(JSON.stringify(copied)).toContain("ai_m_copy");
+    expect(approvals).toHaveLength(0);
+  }, 120_000);
 });

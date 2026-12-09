@@ -46,7 +46,10 @@ function shapeBlockedMessage(t: Translate<"ai"> = DEFAULT_AI_TRANSLATE): string 
 export interface AiEditorExtensionOptions {
   documentIdentityKey: string | null | undefined;
   previewGroups: readonly AiEditPreviewState[];
-  /** True only while an approval/dismissal IPC is replacing the whole document. */
+  /**
+   * True only while an approval or a revert is replacing the whole document. Every shape is reserved then;
+   * the text lock is the editor's (`document-replacement-gate.ts`).
+   */
   documentWriteInProgress?: boolean;
   shapes: readonly OverlayShape[];
 }
@@ -158,21 +161,16 @@ export function useAiEditorExtensions({
   const builtTextFlowEditPolicy = useMemo(() => buildAiTextFlowEditPolicy({
     liveLocks: liveBlockLocks,
     pendingBlockIds: pendingTargets.blockIds,
-    documentWriteInProgress,
     onRequestStop: requestAiEditLockStop,
-  }), [documentWriteInProgress, liveBlockLocks, pendingTargets.blockIds]);
+  }), [liveBlockLocks, pendingTargets.blockIds]);
   // 上の memo の入力は保存のたびに作り直される (提案プレビューが台帳 revision を見るため)。
   // ロックの中身が同じなら同じオブジェクトを配る — この値は本文ユニットの props なので、
   // ここが動くと打鍵のたびに全ユニットが描き直される。鍵は装飾の再 dispatch 判定と同じ
-  // 「見た目を決める値」で作る (`lockAll` は全ブロック共通のガードなので同じ関数に通す)。
-  const textFlowEditPolicyKey = useMemo(() => {
-    const guards = new Map(builtTextFlowEditPolicy.guards.map((guard) => [guard.blockId, guard]));
-    const lockAll = builtTextFlowEditPolicy.lockAll;
-    if (lockAll) {
-      guards.set("__lockAll__", { ...lockAll, blockId: "__lockAll__", isPrimaryActionTarget: false });
-    }
-    return getTextFlowEditGuardsSyncKey(guards);
-  }, [builtTextFlowEditPolicy]);
+  // 「見た目を決める値」で作る。
+  const textFlowEditPolicyKey = useMemo(
+    () => getTextFlowEditGuardsSyncKey(new Map(builtTextFlowEditPolicy.guards.map((guard) => [guard.blockId, guard]))),
+    [builtTextFlowEditPolicy],
+  );
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const textFlowEditPolicy = useMemo(() => builtTextFlowEditPolicy, [textFlowEditPolicyKey]);
 

@@ -11,6 +11,7 @@ description: sigma、シグマ、SIGMA Studio、教材について頼まれた�
 4. 教材の編集は共同編集サーバーにそのまま反映され、アプリにも同期される。変更内容だけ確認したいときは `--dry-run` を付ける。反映後は教材を読み直して結果を確かめる。`--yes` が必要な削除を実行するのはユーザーが明示した場合だけ。
 5. 書き込みはトークンと教材の組み合わせごとに UTC の各分30件まで。まとめられる変更は1回の編集ツール呼び出しにまとめる。`AGENT_APPROVAL_LIMIT` が返ったら、`error.details.retryAt` まで待ち、必要な場合に同じ引数で再試行する。ほかの失敗では `error.code` がサーバーの理由になり、`error.message` と `error.nextAction` がその理由の意味と次にすることを示す。`error.retryable` が true なら `error.nextAction` のとおり待つか読み直して再試行し、false なら再試行せず `error.nextAction` に従って利用者に伝える（たとえば `AGENT_TOKEN_INVALID` はトークンの確認、`NOT_INITIALIZED` は共有したアプリでの同期を待つ）。
 6. 戻したいと頼まれたら、利用者にアプリの「過去の版」を案内する。初回のエージェント編集や、人間の変更後の最初のエージェント編集の直前の版は、保護版として一覧に残る。
+7. PDF にしたいと頼まれたら `node sigma.cjs pdf <fileId> 教材.pdf` で書き出す。アプリの「PDFを書き出し」（解答つき）と同じ紙面になり、教材は変わらない。`CHROMIUM_NOT_FOUND` が返ったら、`error.nextAction` のコマンド（Chromium のヘッドレスシェル、約200MB）を VM に入れてよいか利用者に確かめてから入れ、同じコマンドを再実行する。
 
 ## Meta Muse
 

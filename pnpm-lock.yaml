@@ -60,6 +60,9 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@csstools/color-helpers':
+        specifier: ^5.1.0
+        version: 5.1.0
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(zod@4.6.7)
@@ -81,6 +84,9 @@ importers:
       jsdom:
         specifier: ^31.0.1
         version: 31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@1.8.0)
+      jszip:
+        specifier: ^3.10.1
+        version: 3.10.2
       katex:
         specifier: ^0.19.1
         version: 0.19.1
@@ -211,15 +217,15 @@ importers:
       happy-dom:
         specifier: ^21.0.4
         version: 21.0.4
-      jszip:
-        specifier: ^3.10.1
-        version: 3.10.2
       lucide-react:
         specifier: ^1.85.0
         version: 1.85.0(@types/react@19.3.0)(react@19.3.0)
       next:
         specifier: ^16.4.6
         version: 16.4.6(@babel/core@7.29.13)(@playwright/test@1.65.2)(@types/node@26.6.11)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      opentype.js:
+        specifier: ^2.0.0
+        version: 2.0.0
       pptx-svg:
         specifier: ^0.6.10
         version: 0.6.10
@@ -247,6 +253,9 @@ importers:
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(happy-dom@21.0.4)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@1.8.0))(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0))
+      wawoff2:
+        specifier: 2.0.1
+        version: 2.0.1
       zustand:
         specifier: ^5.1.0
         version: 5.1.0(@types/react@19.3.0)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))
@@ -4821,6 +4830,10 @@ packages:
       node-forge:
         optional: true
 
+  opentype.js@2.0.0:
+    resolution: {integrity: sha512-kCyjv6xdDY1W/jLWZ/L3QhhTlKUqDZMQ5+Jdlw12b3dXkKNpYBqqlMMj0YDQPShWFTMwgZI1hG14kN3XUDSg/A==}
+    hasBin: true
+
   optionator@0.9.4:
     resolution: {integrity: sha512-6IpQ7mKUxRcZNLIObR0hz7lxsapSSIYNZJwXPGeF0mTVqGKFIXj1DQcMoT22S3ROcLyY/rz0PWaWZ9ayWmad9g==}
     engines: {node: '>= 0.8.0'}
@@ -5884,6 +5897,10 @@ packages:
   w3c-xmlserializer@6.0.0:
     resolution: {integrity: sha512-4Nsy8K5Tr6SPDH9jhKJOHf7ChDrc1zufZTVSF7x72hwuEXBqxqk9G6cK+K2NRUtB3iELRJqjXb4JPDMBjMTl2Q==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
+
+  wawoff2@2.0.1:
+    resolution: {integrity: sha512-r0CEmvpH63r4T15ebFqeOjGqU4+EgTx4I510NtK35EMciSdcTxCw3Byy3JnBonz7iyIFZ0AbVo0bbFpEVuhCYA==}
+    hasBin: true
 
   web-streams-polyfill@4.0.0-beta.3:
     resolution: {integrity: sha512-QW95TCTaHmsYfHDybGMwO5IJIM93I/6vTRk+daHTWFPhwh+C8Cg7j7XyKrwrj8Ib6vYXe0ocYNrmzY4xAAN6ug==}
@@ -10750,6 +10767,8 @@ snapshots:
     optionalDependencies:
       '@napi-rs/canvas': 1.2.1
 
+  opentype.js@2.0.0: {}
+
   optionator@0.9.4:
     dependencies:
       deep-is: 0.1.4
@@ -11984,6 +12003,10 @@ snapshots:
   w3c-xmlserializer@6.0.0:
     dependencies:
       xml-name-validator: 5.0.0
+
+  wawoff2@2.0.1:
+    dependencies:
+      argparse: 2.0.1
 
   web-streams-polyfill@4.0.0-beta.3: {}
 

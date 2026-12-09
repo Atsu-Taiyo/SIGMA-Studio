@@ -14,7 +14,7 @@ import {
 } from "@/lib/ai/sigma-doc-edit-schema";
 import type { OverlayAsset, OverlayShape, OverlayTableShape } from "@/features/document";
 import { MIN_PAGE_BODY_HEIGHT_MM, ensurePageLayout, getDefaultPageLayout } from "@/lib/page-layout";
-import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { getWriteIssues, parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import type { Graph2DSpec, SigmaBlock, SigmaDocument } from "@/types/sigma-doc";
 
 const VALID_PNG_DATA_URL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB";
@@ -176,7 +176,7 @@ describe("AI SigmaDoc edit draft validation", () => {
     ).toThrow("ブロック種別");
   });
 
-  it("rejects replacement blocks with invalid MathLive TeX", () => {
+  it("leaves invalid TeX in replacement blocks to the write check", () => {
     const document = createDocument([
       {
         type: "paragraph",
@@ -185,24 +185,24 @@ describe("AI SigmaDoc edit draft validation", () => {
       },
     ]);
 
-    expect(() =>
-      validateAiEditDraftForDocument(document, "p_1", {
-        summary: "未対応のTeXを含みます。",
-        targetId: "p_1",
-        replacementBlock: {
-          type: "paragraph",
-          id: "p_1",
-          children: [
-            {
-              type: "mathInline",
-              id: "m_bad",
-              tex: "\\unknown{x}",
-              display: "inline",
-            },
-          ],
-        },
-      }),
-    ).toThrow("不正なMathLive TeX");
+    const draft = validateAiEditDraftForDocument(document, "p_1", {
+      summary: "未対応のTeXを含みます。",
+      targetId: "p_1",
+      replacementBlock: {
+        type: "paragraph",
+        id: "p_1",
+        children: [
+          {
+            type: "mathInline",
+            id: "m_bad",
+            tex: "\\unknown{x}",
+            display: "inline",
+          },
+        ],
+      },
+    });
+
+    expect(getWriteIssues(draft.nextDocument, [document]).issues.join("\n")).toContain("m_bad");
   });
 
   it("normalizes likely AI // math newlines before validating the draft", () => {
@@ -617,7 +617,7 @@ describe("AI SigmaDoc edit draft validation", () => {
     expect(tableShape?.type === "tableShape" ? getTableCellMathTex(tableShape.props.table, "table_cell_x_left") : undefined).toBe("\\sim");
   });
 
-  it("rejects tableShape cells with invalid MathLive TeX", () => {
+  it("leaves invalid TeX in tableShape cells to the write check", () => {
     const document = createDocument([
       {
         type: "paragraph",
@@ -639,14 +639,14 @@ describe("AI SigmaDoc edit draft validation", () => {
       ],
     };
 
-    expect(() =>
-      validateAiEditDraftForDocument(document, "p_1", {
-        operation: "insertTableShape",
-        summary: "不正なTeXです。",
-        targetId: "p_1",
-        tableShape,
-      }),
-    ).toThrow("不正なMathLive TeX");
+    const draft = validateAiEditDraftForDocument(document, "p_1", {
+      operation: "insertTableShape",
+      summary: "不正なTeXです。",
+      targetId: "p_1",
+      tableShape,
+    });
+
+    expect(getWriteIssues(draft.nextDocument, [document]).issues.join("\n")).toContain("table_m_bad");
   });
 
   it("rejects insertAfter blocks with duplicate target IDs", () => {
@@ -1201,7 +1201,7 @@ describe("AI SigmaDoc edit draft validation", () => {
     ).toThrow();
   });
 
-  it("rejects session operations with invalid MathLive TeX", () => {
+  it("leaves invalid TeX in session operations to the write check", () => {
     const document = createDocument([
       {
         type: "paragraph",
@@ -1210,24 +1210,24 @@ describe("AI SigmaDoc edit draft validation", () => {
       },
     ]);
 
-    expect(() =>
-      validateAiEditSessionDraftForDocument(document, "p_1", {
-        summary: "不正なTeXです。",
-        plan: ["不正なTeXへ置換する"],
-        operations: [
-          {
-            summary: "不正なTeXを含みます。",
-            targetId: "p_1",
-            replacementBlock: {
-              type: "paragraph",
-              id: "p_1",
-              children: [{ type: "mathInline", id: "m_bad", tex: "\\unknown{x}", display: "inline" }],
-            },
+    const draft = validateAiEditSessionDraftForDocument(document, "p_1", {
+      summary: "不正なTeXです。",
+      plan: ["不正なTeXへ置換する"],
+      operations: [
+        {
+          summary: "不正なTeXを含みます。",
+          targetId: "p_1",
+          replacementBlock: {
+            type: "paragraph",
+            id: "p_1",
+            children: [{ type: "mathInline", id: "m_bad", tex: "\\unknown{x}", display: "inline" }],
           },
-        ],
-        warnings: [],
-      }),
-    ).toThrow("不正なMathLive TeX");
+        },
+      ],
+      warnings: [],
+    });
+
+    expect(getWriteIssues(draft.nextDocument, [document]).issues.join("\n")).toContain("m_bad");
   });
 });
 

@@ -22,6 +22,7 @@ import type {
 
 import type { AiEditPreviewState } from "../model/preview";
 import { AI_APPLY_ADD_FLASH_MS, AI_APPLY_REMOVE_ANIMATION_MS } from "./proposal-feedback";
+import { aiDocumentWriteAbandonedMessage } from "../adapters/tiptap/edit-lock-adapter";
 import { useAiProposalActions, type AiProposalActionsDependencies } from "./use-ai-proposal-actions";
 
 vi.mock("@/lib/desktop-bridge", () => ({ getDesktopBridge: vi.fn() }));
@@ -136,7 +137,7 @@ async function mount(overrides: Partial<AiProposalActionsDependencies> = {}) {
     mcpPreviewBusyRef: busy,
     setMcpPreviewBusy: (value) => { events.push(`busy:${value}`); },
     finishMcpPreviewBusy: () => { busy.current = false; endDocumentWrite(); events.push("finish"); },
-    beginDocumentWrite: () => { writeLock.current = true; events.push("write-lock"); },
+    beginDocumentWrite: async () => { writeLock.current = true; events.push("write-lock"); return true; },
     endDocumentWrite,
     // EditorShell refuses what a flush commits while the lock is held: a shape edit flushed then is lost.
     flushOverlayChanges: () => { events.push(writeLock.current ? "flush-locked" : "flush"); },
@@ -489,6 +490,29 @@ describe("AI proposal action controller", () => {
     expect(h.events.at(-1)).toBe("finish");
   });
 
+  it("saves an unsaved local edit before main reverts the saved material, so the reverted document keeps it", async () => {
+    const h = await mount({ mcpProposalCitations: [citation("applied", 4)], isCurrentDocumentDirty: () => true });
+    h.storage.revertMcpEditProposal = vi.fn<NonNullable<DesktopStorageAPI["revertMcpEditProposal"]>>(async () => { h.events.push("revert"); return { ok: true, proposal: {} }; });
+    h.storage.markMcpEditProposalsReverted = vi.fn<NonNullable<DesktopStorageAPI["markMcpEditProposalsReverted"]>>(async () => ({ ok: true }));
+    h.storage.loadDocumentWithRecovery = vi.fn<NonNullable<DesktopStorageAPI["loadDocumentWithRecovery"]>>(async () => ({ ok: true, document: documentWithText("取り消した本文"), revision: 6, recoveryIssues: [] }));
+    await act(async () => { await h.read().revertAppliedProposals(["applied"]); });
+    expect(h.events.filter((event) => ["write-lock", "flush-locked", "save", "revert", "reset", "write-unlock"].includes(event)))
+      .toEqual(["write-lock", "flush-locked", "save", "revert", "reset", "write-unlock"]);
+  });
+
+  it("does not revert a local material whose unsaved edit could not be saved first", async () => {
+    const h = await mount({ mcpProposalCitations: [citation("applied", 4)], isCurrentDocumentDirty: () => true });
+    h.save.mockImplementation(async () => { h.events.push("save"); return { ok: false, error: "書き込めません" }; });
+    h.storage.revertMcpEditProposal = vi.fn<NonNullable<DesktopStorageAPI["revertMcpEditProposal"]>>(async () => ({ ok: true, proposal: {} }));
+    let outcome: unknown;
+    await act(async () => { outcome = await h.read().revertAppliedProposals(["applied"]); });
+    expect(outcome).toEqual({ ok: false, reason: "書き込めません" });
+    expect(h.storage.revertMcpEditProposal).not.toHaveBeenCalled();
+    expect(h.reset).not.toHaveBeenCalled();
+    expect(h.events).toContain("write-unlock");
+    expect(h.events).toContain("save-state:error");
+  });
+
   it("reloads a partially reverted document without marking the remaining proposals resolved, and announces recovery last", async () => {
     const h = await mount({ mcpProposalCitations: [citation("old", 4), citation("new", 7)] });
     h.storage.revertMcpEditProposal = vi.fn<NonNullable<DesktopStorageAPI["revertMcpEditProposal"]>>(async (id) => id === "new"
@@ -569,6 +593,28 @@ describe("editor input lock during proposal actions", () => {
     session.storage.revertMcpEditProposal = vi.fn<NonNullable<DesktopStorageAPI["revertMcpEditProposal"]>>(async () => ({ ok: true, proposal: {} }));
     await act(async () => { await session.read().revertAppliedProposals(["shared"]); });
     expect(session.events.slice(0, 3)).toEqual(["busy:true", "flush", "write-lock"]);
+  });
+
+  it("neither approves nor reverts when the entry gave up waiting for a conversion, and lets the busy go (MISS.md R36)", async () => {
+    // 入口は変換が上限を超えて続くと握らずに false を返し、やめたことを自分で知らせる。
+    const gaveUp = async () => false;
+    const h = await mount({ beginDocumentWrite: gaveUp });
+    let approved: unknown;
+    await act(async () => { approved = await h.read().applyAiEditPreviewGroup(["proposal"]); });
+    expect(approved).toEqual({ ok: false, reason: aiDocumentWriteAbandonedMessage() });
+    expect(h.approve).not.toHaveBeenCalled();
+    expect(h.reset).not.toHaveBeenCalled();
+    expect(h.events.filter((event) => event.startsWith("busy:") || event === "finish")).toEqual(["busy:true", "finish"]);
+
+    const revert = await mount({ beginDocumentWrite: gaveUp, mcpProposalCitations: [citation("applied", 4)] });
+    revert.storage.revertMcpEditProposal = vi.fn<NonNullable<DesktopStorageAPI["revertMcpEditProposal"]>>(async () => ({ ok: true, proposal: {} }));
+    let reverted: unknown;
+    await act(async () => { reverted = await revert.read().revertAppliedProposals(["applied"]); });
+    expect(reverted).toEqual({ ok: false, reason: aiDocumentWriteAbandonedMessage() });
+    expect(revert.storage.revertMcpEditProposal).not.toHaveBeenCalled();
+    expect(revert.save).not.toHaveBeenCalled();
+    expect(revert.reset).not.toHaveBeenCalled();
+    expect(revert.events.at(-1)).toBe("finish");
   });
 
   it("holds while the approval runs", async () => {

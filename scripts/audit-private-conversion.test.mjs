@@ -125,6 +125,9 @@ test("the build audit rejects a private converter folder and private imports in 
     assert.match(auditPublicBuildArtifacts(directory).join("\n"), /private converter import or dependency/);
     writeFileSync(path.join(output, "main.cjs"), "module.exports = {};\n");
     assert.deepEqual(auditPublicBuildArtifacts(directory), []);
+    mkdirSync(path.join(output, "tex-fonts"));
+    writeFileSync(path.join(output, "tex-fonts", "m-plus-1p-400.ttf"), "unrecognized font");
+    assert.match(auditPublicBuildArtifacts(directory).join("\n"), /source material or font file/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

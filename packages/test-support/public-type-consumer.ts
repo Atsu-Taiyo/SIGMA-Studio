@@ -7,6 +7,7 @@ export function checkPublicTypeConsumer(
   packageRoot: string,
   source: string,
   resolution: "Bundler" | "NodeNext",
+  entrypoints: readonly string[] = ["dist/index.d.ts"],
 ): string[] {
   const configPath = path.join(packageRoot, "tsconfig.build.json");
   const configFile = ts.readConfigFile(configPath, ts.sys.readFile);
@@ -61,9 +62,11 @@ export function checkPublicTypeConsumer(
 
   const consumerProgram = ts.createProgram([consumerPath], options, host);
   const errors = formatErrors(ts.getPreEmitDiagnostics(consumerProgram));
-  const entryPath = path.join(packageRoot, "dist/index.d.ts");
-  if (consumerProgram.getSourceFile(entryPath)?.text !== declarations.get(entryPath)) {
-    errors.push("The consumer did not load the freshly emitted public entrypoint declarations.");
+  for (const entrypoint of entrypoints) {
+    const entryPath = path.join(packageRoot, entrypoint);
+    if (consumerProgram.getSourceFile(entryPath)?.text !== declarations.get(entryPath)) {
+      errors.push(`The consumer did not load the freshly emitted public entrypoint declarations (${entrypoint}).`);
+    }
   }
   return errors;
 }

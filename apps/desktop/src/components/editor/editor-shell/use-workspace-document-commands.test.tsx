@@ -2,7 +2,7 @@
 
 import { act, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { SigmaDocument } from "@/features/document";
 import type { TextFlowSelectionBookmark } from "@/features/text-editing";
 import * as navigation from "@/lib/app-navigation";
@@ -11,7 +11,9 @@ import * as storage from "@/lib/storage";
 import * as workspaceRepository from "@/lib/workspace-repository";
 import type { WorkspaceOverview } from "@/lib/workspace-repository";
 import type { TemplateItem } from "@/types/template";
+import { createCompositionClock, type ScheduledComposition } from "../../../../tests/helpers/composition-clock";
 import { customPageSetupDocument } from "../../../../tests/helpers/template-fixtures";
+import { createDocumentReplacementGate } from "./document-replacement-gate";
 import { useWorkspaceDocumentCommands, type WorkspaceDocumentCommandOptions } from "./use-workspace-document-commands";
 
 let root: Root;
@@ -83,11 +85,17 @@ function record(fileId: string): storage.DocumentFileRecord {
   };
 }
 
+/** 入口 (`runDocumentReplacement`) の差し替えを記録する。 */
+type FixtureOptions = WorkspaceDocumentCommandOptions & {
+  saveCurrentDocumentBeforeReplacement: Mock<() => Promise<boolean>>;
+  resetEditorDocument: Mock<(document: SigmaDocument, selectedId?: string | null, revision?: number | null) => void>;
+};
+
 function fixture() {
   const original = record("original");
   const events: string[] = [];
   const saveWorkspace = vi.spyOn(storage, "saveWorkspaceState").mockImplementation(async () => { events.push("workspace"); return { ok: true }; });
-  const options: WorkspaceDocumentCommandOptions = {
+  const options: FixtureOptions = {
     deleteAiDataForDocument: vi.fn(async () => undefined),
     openFileIds: [original.fileId], activeFileId: original.fileId,
     documentMetadatas: [original.metadata], workspaceReady: true,
@@ -99,6 +107,20 @@ function fixture() {
     flushOverlayChanges: vi.fn(() => { events.push("flush"); }),
     saveCurrentDocumentBeforeReplacement: vi.fn(async () => { events.push("save"); return true; }),
     saveCurrentDocumentRecord: vi.fn(async () => ({ ok: true })),
+    // 入力を断り始めた (`lock`) と、後片付けまで終えた (`unlock`) を記録する。
+    runDocumentReplacement: async (reason, work) => {
+      events.push(`lock:${reason}`);
+      try {
+        return await work({
+          save: () => options.saveCurrentDocumentBeforeReplacement(),
+          setAside: async () => null,
+          replace: (next, selectedId, revision) => options.resetEditorDocument(next, selectedId, revision),
+          landed: () => {},
+        });
+      } finally {
+        events.push("unlock");
+      }
+    },
     rememberLeavingEditorTabViewState: vi.fn(() => { events.push("remember"); }),
     prepareIncomingEditorTabViewState: vi.fn(() => ({ selectedId: "restored", textSelection: null, scrollTop: 9, scrollLeft: 0 })),
     resetEditorDocument: vi.fn(() => { events.push("reset"); }),
@@ -111,6 +133,38 @@ function fixture() {
     t: createTranslator("ja", "chrome"), tEditor: createTranslator("ja", "editor"),
   };
   return { options, original, events, saveWorkspace };
+}
+
+/**
+ * 入口を本物にし、時刻を制御した時計で動かす。保存・作成・差し替えは「何を@時刻」で記録し、変換中なら
+ * 「(変換中)」が付く。入口が出す案内も記録する。
+ */
+function fixtureWithGate(compositions: readonly ScheduledComposition[]) {
+  const f = fixture();
+  const clock = createCompositionClock(compositions);
+  const gate = createDocumentReplacementGate<SigmaDocument>({
+    isComposing: clock.isComposing,
+    flushPendingEdits: () => {},
+    onLockChange: () => {},
+    announceRefusedInput: (reason) => { f.events.push(clock.stamp(`refused:${reason}`)); },
+    announceAbandoned: (reason) => { f.events.push(clock.stamp(`abandoned:${reason}`)); },
+    delay: clock.delay,
+  });
+  f.options.runDocumentReplacement = (reason, work) => gate.run(reason, {
+    save: () => f.options.saveCurrentDocumentBeforeReplacement(),
+    setAside: async () => null,
+    replace: (next, selectedId, revision) => f.options.resetEditorDocument(next, selectedId, revision),
+  }, work);
+  f.options.saveCurrentDocumentBeforeReplacement.mockImplementation(async () => { f.events.push(clock.stamp("save")); return true; });
+  f.options.resetEditorDocument.mockImplementation(() => { f.events.push(clock.stamp("reset")); });
+  const created = record("new-material");
+  mockOverview({});
+  const create = vi.spyOn(storage, "createNewDocument").mockImplementation(async () => {
+    f.events.push(clock.stamp("create"));
+    return created;
+  });
+  const steps = () => f.events.filter((event) => /^(save|create|reset|abandoned|refused)/u.test(event));
+  return { ...f, clock, create, created, steps };
 }
 
 describe("workspace document commands", () => {
@@ -150,6 +204,27 @@ describe("workspace document commands", () => {
     expect(duplicate).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
     expect(f.options.resetEditorDocument).not.toHaveBeenCalled();
+  });
+
+  it("does not save, create or open a new material while a conversion that started during the wait for the previous one is still going (MISS.md R36)", async () => {
+    // 1 つ目の変換が 100ms で終わり、確定した文字を待つ 60ms の間 (130ms) に次の変換が始まって 400ms まで続く。
+    const f = fixtureWithGate([{ from: 0, to: 100 }, { from: 130, to: 400 }]);
+    render(f.options);
+    await act(async () => actions.createDocumentTab());
+    expect(f.steps()).toEqual(["save@470", "create@470", "reset@470"]);
+    expect(f.options.setActiveFileId).toHaveBeenCalledWith(f.created.fileId);
+  });
+
+  it("gives up a new material, and says so, when a conversion goes on past the limit", async () => {
+    const f = fixtureWithGate([{ from: 0, to: Infinity }]);
+    render(f.options);
+    await act(async () => actions.createDocumentTab());
+    expect(f.steps()).toEqual(["abandoned:open@30000(変換中)"]);
+    expect(f.create).not.toHaveBeenCalled();
+    expect(f.options.resetEditorDocument).not.toHaveBeenCalled();
+    expect(f.options.setActiveFileId).not.toHaveBeenCalled();
+    expect(f.options.showCreatedMaterialLocation).not.toHaveBeenCalled();
+    expect(f.options.setSaveState).not.toHaveBeenCalledWith("error");
   });
 
   it("keeps new material and whiteboard creation in the current parent when permission is denied", async () => {
@@ -278,8 +353,9 @@ describe("workspace document commands", () => {
       expect(fromDocument.mock.calls[0][0].docId).not.toBe(template.document.docId);
       expect(fromDocument.mock.calls[0][0].metadata.title).toBe("B5横プリント");
       expect(blank).not.toHaveBeenCalled();
-      // 開いていた教材を保存してから新しいタブへ移り、ワークスペースの開いているタブに足す。
-      expect(f.events).toEqual(["save", "remember", "reset", "workspace", "refresh"]);
+      // 開いていた教材を保存してから新しいタブへ移り、ワークスペースの開いているタブに足す。保存から新しい教材が
+      // 入るまで入力を断る (MISS.md R36)。
+      expect(f.events).toEqual(["lock:open", "save", "remember", "reset", "workspace", "refresh", "unlock"]);
       expect(f.options.resetEditorDocument).toHaveBeenCalledWith(created.document, "restored", 7);
       expect(f.options.setOpenFileIds).toHaveBeenCalledWith(["original", "from-template"]);
       expect(f.options.setActiveFileId).toHaveBeenCalledWith("from-template");
@@ -370,7 +446,8 @@ describe("workspace document commands", () => {
     render(f.options);
     f.options.activeFileIdRef.current = "live-active-file";
 
-    const pending = actions.openDocumentAsTab(next, "opened");
+    const pending = actions.openCreatedDocument({ saveFirst: false, create: async () => next, status: "opened" });
+    await vi.waitFor(() => expect(f.options.resetEditorDocument).toHaveBeenCalled());
     expect(f.options.rememberLeavingEditorTabViewState).toHaveBeenCalledWith("live-active-file", "next");
     expect(f.options.resetEditorDocument).toHaveBeenCalledWith(next.document, "next-paragraph", 7);
     expect(f.options.textSelectionBookmarkRef.current).toBe(selection);
@@ -378,7 +455,7 @@ describe("workspace document commands", () => {
     expect(f.options.refreshDocumentMetadatas).not.toHaveBeenCalled();
     completeSave();
     await pending;
-    expect(f.events).toEqual(["remember", "reset", "workspace", "refresh"]);
+    expect(f.events).toEqual(["lock:open", "remember", "reset", "workspace", "refresh", "unlock"]);
     expect(f.options.setSaveState).toHaveBeenLastCalledWith("saved");
     expect(f.options.setStatusMessage).toHaveBeenLastCalledWith("opened");
   });
@@ -392,7 +469,7 @@ describe("workspace document commands", () => {
     render(f.options);
     await actions.createDocumentTab();
     expect(f.options.untouchedNewDocumentsRef.current.get("new")).toBe(created.document);
-    expect(f.events).toEqual(["save", "remember", "reset", "workspace", "refresh"]);
+    expect(f.events).toEqual(["lock:open", "save", "remember", "reset", "workspace", "refresh", "unlock"]);
 
     let allowSave!: (ok: boolean) => void;
     vi.mocked(f.options.saveCurrentDocumentBeforeReplacement).mockReturnValue(new Promise((resolve) => { allowSave = resolve; }));
