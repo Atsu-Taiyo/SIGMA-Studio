@@ -1,6 +1,14 @@
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTypescript from "eslint-config-next/typescript";
 import { fixupConfigRules } from "@eslint/compat";
+import css from "@eslint/css";
+import { readFileSync } from "node:fs";
+import designSystem, { componentRules, errorRules, valueRules } from "./eslint/design-system.mjs";
+
+// JS / TS だけに掛ける設定。CSS (@eslint/css) には JS のパーサーと規則を掛けない。
+const JS_FILES = ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"];
+const isGlobalIgnores = (config) => Object.keys(config).every((key) => key === "ignores" || key === "name");
+const scopeToJs = (config) => (config.files || isGlobalIgnores(config) ? config : { ...config, files: JS_FILES });
 
 // ひらがな / カタカナ / CJK 統合漢字。コード中に直書きされた日本語を拾う。
 const JAPANESE_CHARACTER = "[\\u3040-\\u309f\\u30a0-\\u30ff\\u4e00-\\u9fff]";
@@ -14,9 +22,34 @@ const noUntranslatedJapaneseLiteral = [
   { selector: `JSXText[value=/${JAPANESE_CHARACTER}/]`, message: UNTRANSLATED_JAPANESE_MESSAGE },
 ];
 
+/**
+ * 値の規則 (色・余白・角丸・文字の大きさ・影・重なり順) から外すファイル。教材の中身 (紙面の色や組版) だけを描くと
+ * 確かめたものを1つずつ書き、理由を付ける。フォルダごとには外さないので、新しく足したファイルは検査される側になる。
+ * CSS は値の定義だけのファイル (:root に --doc-* を書くだけ) を外し、それを var() で読むルールの側は検査する。外した CSS には
+ * かわりに design-system/document-value を掛け、定義だけであることと、名前と値が記録 (document-values.json) にあるものだけかを見る。
+ * JS・TS のファイルに操作の要素 (ボタン・入力・イベントの処理など) やアプリの文言 (i18n) が入っていないことは、
+ * scripts/design-baseline.test.mjs が確かめる。操作のUIを足すときは、別のコンポーネントのファイルに分ける。
+ */
+export const DOCUMENT_CONTENT_FILES = [
+  {
+    file: "src/app/document-surface-values.css",
+    reason: "教材の紙面の値 (色・余白・角丸・文字の大きさ・影) を :root の --doc-* に定義するだけのファイル。読む側の document-surface.css は検査する",
+  },
+  {
+    file: "src/features/rendering/adapters/react/OverlayTableStaticView.tsx",
+    reason: "教材の表を印刷・書き出しと同じ組版で描く静的な表示。増減表の矢印と値の間隔は教材の表の値",
+  },
+];
+
+/**
+ * 教材の紙面の値の記録。値の定義のファイルごとに、`--doc-*`・`--shadow-doc-*` の名前と値を持つ。
+ * 記録に無い定義は直書きの値と同じに落ち、記録を増やすと design:check が base と比べて落とす (DESIGN.md > Checks)。
+ */
+export const DOCUMENT_VALUES = JSON.parse(readFileSync(new URL("./document-values.json", import.meta.url), "utf8"));
+
 const eslintConfig = [
   // Next's React rules still use context methods removed by ESLint 10.
-  ...fixupConfigRules([...nextVitals, ...nextTypescript]),
+  ...fixupConfigRules([...nextVitals, ...nextTypescript]).map(scopeToJs),
   {
     ignores: [
       ".next/**",
@@ -37,24 +70,15 @@ const eslintConfig = [
     // OSネイティブダイアログ禁止 (DESIGN.md > Components > Dialogs)。
     // 確認・入力・通知はアプリ内ダイアログコンポーネントで表示する。
     // OSファイルピッカー (dialog.showOpenDialog / showSaveDialog) だけが例外。
+    files: JS_FILES,
+    plugins: { "design-system": designSystem },
     rules: {
       "no-alert": "error",
-      "no-restricted-syntax": [
-        "error",
-        {
-          // OSが描くドロップダウン禁止 (DESIGN.md > Components > Selects And Pickers)。
-          selector: 'JSXOpeningElement[name.name="select"]',
-          message: "ネイティブの <select> は使わない。@/components/ui/Select へ (DESIGN.md > Selects And Pickers)",
-        },
-        {
-          selector: 'JSXOpeningElement:has(JSXAttribute[name.name="type"][value.value="color"])',
-          message: "OSのカラーパネルは使わない。ColorPalette / 色作成ダイアログへ (DESIGN.md > Selects And Pickers)",
-        },
-        {
-          selector: 'JSXOpeningElement:has(JSXAttribute[name.name="type"][value.value=/^(date|time|datetime-local|month|week)$/])',
-          message: "OSの日付ピッカーは使わない。アプリ内UIで選ばせる (DESIGN.md > Selects And Pickers)",
-        },
-      ],
+      // OSが描くドロップダウン・カラーパネル・日付ピッカー禁止 (DESIGN.md > Components > Selects And Pickers)。
+      // no-restricted-syntax は下の日本語検出が同じ規則名で上書きするので、専用の規則で止める。
+      "design-system/no-os-picker": "error",
+      // design-system の規則を止めるコメントには理由を求める。design-system の規則が走るファイルにはすべて掛ける。
+      "design-system/explained-exception": "error",
       "no-restricted-properties": [
         "error",
         {
@@ -70,6 +94,7 @@ const eslintConfig = [
       ],
     },
   },
+  ...designSystemConfigs(),
   {
     // 未翻訳の日本語検出。編集時の即時フィードバック用に renderer / Electron の
     // ランタイム全体へ適用する。文脈を判定できる網羅的なゲートは Vitest 側。
@@ -152,3 +177,58 @@ const eslintConfig = [
 ];
 
 export default eslintConfig;
+
+/**
+ * デザインの決まり (DESIGN.md) の検査。すでにある違反は eslint-suppressions.json に記録してあり、
+ * 新しく増えた違反だけが落ちる。手順は DESIGN.md > Checks。
+ */
+function designSystemConfigs() {
+  // UI のコードが置かれうる src 以下の JS・TS。値の規則も部品の規則も、拡張子によらずそろえて掛ける
+  // (.ts・.js の CSS.registerProperty も、.jsx の style={{…}} も同じ決まりで見る)。
+  const uiSourceFiles = ["src/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"];
+  // テストは、期待値や入力として直書きの値や素の要素を書く (色の変換の期待値、素のボタンを描いて確かめるなど) ので掛けない。
+  const testFiles = ["**/*.test.*", "**/*.spec.*"];
+  const documentContentFiles = DOCUMENT_CONTENT_FILES.map(({ file }) => file);
+  const documentValueFiles = documentContentFiles.filter((file) => file.endsWith(".css"));
+  return [
+    {
+      files: ["src/**/*.css"],
+      // 教材の中身を描くファイルには、アプリのUIの決まりを持ち込まない (DESIGN.md > Do's and Don'ts)。一覧と理由は DOCUMENT_CONTENT_FILES。
+      ignores: documentContentFiles,
+      language: "css/css",
+      plugins: { css, "design-system": designSystem },
+      rules: { ...errorRules(valueRules), "design-system/explained-exception": "error" },
+    },
+    {
+      // 教材の紙面の値を定義するだけのファイル。値の規則のかわりに、:root の --doc-* の定義だけで、名前と値が記録にあるものだけかを見る。
+      files: documentValueFiles,
+      language: "css/css",
+      plugins: { css, "design-system": designSystem },
+      rules: { "design-system/explained-exception": "error" },
+    },
+    ...documentValueFiles.map((file) => ({
+      files: [file],
+      rules: { "design-system/document-value": ["error", { recorded: DOCUMENT_VALUES[file] ?? {} }] },
+    })),
+    {
+      // トークンを定義する場所。:root のカスタムプロパティにだけ色の値を書いてよい。
+      files: ["src/app/styles/controls.css", "src/app/palette.css"],
+      rules: { "design-system/color-token": ["error", { allowRootTokens: true }] },
+    },
+    {
+      // JSX の style={{…}} と CSS.registerProperty の初期値も、CSS と同じ値の決まりで見る。
+      // 教材の中身だけを描くと確かめたファイル (DOCUMENT_CONTENT_FILES) は対象にしない。
+      files: uiSourceFiles,
+      ignores: [...testFiles, ...documentContentFiles],
+      plugins: { "design-system": designSystem },
+      rules: errorRules(valueRules),
+    },
+    {
+      // 共通部品で組むUI。components/ui/ は共通部品そのものなので対象にしない。
+      files: uiSourceFiles,
+      ignores: [...testFiles, "src/components/ui/**"],
+      plugins: { "design-system": designSystem },
+      rules: errorRules(Object.fromEntries(Object.entries(componentRules).filter(([name]) => name !== "no-os-picker"))),
+    },
+  ];
+}

@@ -14,6 +14,8 @@ import { describe, expect, it } from "vitest";
  */
 
 const SHARED_IMPORT_SPECIFIER = "../../../apps/desktop/src/app/document-surface.css";
+/** 紙面の値 (`--doc-*`) の定義。共有の文書面が var() で読むので、その前に読む。 */
+const VALUES_IMPORT_SPECIFIER = "../../../apps/desktop/src/app/document-surface-values.css";
 
 const sourceRoot = import.meta.dirname;
 const viewerCssPath = path.join(sourceRoot, "styles.css");
@@ -22,6 +24,7 @@ const distCssPath = path.resolve(sourceRoot, "../dist/styles.css");
 
 const viewerCss = readFileSync(viewerCssPath, "utf8");
 const sharedCss = readFileSync(sharedCssPath, "utf8");
+const valuesCss = readFileSync(path.resolve(sourceRoot, VALUES_IMPORT_SPECIFIER), "utf8");
 
 /**
  * Selectors the viewer deliberately re-declares after the shared import. Every entry needs a
@@ -144,6 +147,17 @@ describe("the shared document surface stays compatible with the viewer build", (
     expect(atRules).toEqual([]);
   });
 
+  it("defines the document values only on :root, which build.mjs turns into .sigma-viewer", () => {
+    const valueSelectors = selectorsOf(valuesCss, { unscope: false });
+    expect(valueSelectors).toEqual([":root"]);
+    const declarations: string[] = [];
+    parse(valuesCss).walkDecls((declaration) => {
+      declarations.push(declaration.prop);
+    });
+    expect(declarations.length).toBeGreaterThan(0);
+    expect(declarations.filter((property) => !/^--(?:shadow-)?doc-/.test(property))).toEqual([]);
+  });
+
   it("scopes every rule under .sigma-viewer once bundled", () => {
     // Mirrors the guard in build.mjs: a selector that cannot be scoped would leak out of the
     // embedded viewer. Attribute-only selectors are fine — they get the descendant prefix.
@@ -181,11 +195,15 @@ describe("viewer stylesheet size", () => {
   // 参考書型のタイトルと問題番号の配置は出力でも共有する。配布CSSの上限は128 KiB。
   // 流す形 (`@sigma-studio/viewer/server` の `.sigma-doc-flow`: 区切りの見出し・図の幅・数式の元の
   // TeX を隠す規則・狭い幅で段組を縦に積む規則) で約 2.3KB 増えたので 98KiB へ上げた。dist の 128 KiB は維持する。
-  const MAX_AUTHORED_CSS_BYTES = 98 * 1024;
+  // 紙面の値を document-surface-values.css の --doc-* へ移し、共有の文書面を値を var() で読む形にした
+  // (デザインの検査を共有の文書面にも掛けるため)。定義のファイル (約 5.6KB) も手書き分に数え、
+  // var() の名前と、要素ごとの教材の設定から求める行の理由つきの例外 (16 行) で約 12KB 増えたので 108KiB へ上げた。
+  // 流す形と紙面の値の両方が入って約 109.5KB になったので 112KiB へ上げた。
+  const MAX_AUTHORED_CSS_BYTES = 112 * 1024;
   const MAX_DIST_CSS_BYTES = 128 * 1024;
 
-  it("keeps the authored CSS (viewer + shared document surface) small", () => {
-    const authoredBytes = Buffer.byteLength(viewerCss) + Buffer.byteLength(sharedCss);
+  it("keeps the authored CSS (viewer + shared document surface and its values) small", () => {
+    const authoredBytes = Buffer.byteLength(viewerCss) + Buffer.byteLength(sharedCss) + Buffer.byteLength(valuesCss);
     expect(authoredBytes).toBeLessThan(MAX_AUTHORED_CSS_BYTES);
   });
 
@@ -195,6 +213,7 @@ describe("viewer stylesheet size", () => {
     expect(imports).toEqual([
       "katex/dist/katex.min.css",
       "mathlive/static.css",
+      VALUES_IMPORT_SPECIFIER,
       SHARED_IMPORT_SPECIFIER,
     ]);
   });

@@ -75,6 +75,19 @@ jobs:
       - run: pnpm --filter @sigma-studio/desktop exec next typegen
       - run: pnpm run typecheck
       - run: pnpm run lint
+      # eslint-suppressions.json records the design violations that already exist (DESIGN.md > Checks).
+      # Lint only fails new ones in a file, so stop the record itself from growing past the base branch.
+      # The record only counts per file and rule, so also compare each unsuppressed violation in the changed files
+      # with the base branch and fail the ones on added or rewritten lines.
+      # document-values.json records the document values (--doc-*) that skip the value rules; it may not grow either.
+      - name: Keep the recorded design violations from growing
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          node scripts/design-baseline.mjs check --base "$BASE_SHA"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          DESIGN_BASELINE_ALLOW_INCREASE: ${{ contains(github.event.pull_request.labels.*.name, 'design-baseline-increase') }}
       # A test process that dies from a signal (SIGSEGV/SIGTRAP, e.g. the occasional tikz-renderer.test.ts crash)
       # leaves a core file and, for V8 fatal errors, a Node report. The step after the tests prints where it stopped.
       - name: Keep a record if a test process crashes

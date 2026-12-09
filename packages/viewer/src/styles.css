@@ -4,7 +4,10 @@
 /* 文書面 (紙面の中身) は apps/desktop と共有する唯一の出典から読む。
    ここに .print-* / .box-frame--* 等をコピーしないこと — packages/viewer/src/styles-sync.test.ts
    が共有ファイルとの重複を機械的に落とす。意図的な上書きは同テストの
-   INTENTIONAL_OVERRIDES に理由付きで登録する。 */
+   INTENTIONAL_OVERRIDES に理由付きで登録する。
+   紙面の値 (--doc-*) は document-surface.css が var() で読むので、定義のファイルを先に読む
+   (build.mjs が :root を .sigma-viewer に置き換える)。 */
+@import "../../../apps/desktop/src/app/document-surface-values.css";
 @import "../../../apps/desktop/src/app/document-surface.css";
 
 .sigma-viewer {

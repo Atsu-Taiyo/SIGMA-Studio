@@ -45,10 +45,12 @@
 
 ## Usage boundaries
 
+下の決まりのうち、トークンの直書きと、この層の部品で組むべきUIの自作は ESLint の `design-system/*` 規則が検査する (`DESIGN.md` > Checks)。この層の部品は `use-*` 規則の対象外だが、値の規則 (`color-token` など) は掛かる。
+
 - 余白には `--space-*` または layout primitive の token props を使う。
 - layout primitive に背景、枠、影、業務ロジックを追加しない。
 - モーダルを新設する場合は独自backdropを作らず、`ModalFrame`を使う。
-- 選択肢から値を選ぶUIはネイティブの `<select>` を使わず `Select` を使う。選択肢が少数で、かつ選ぶ対象の**形そのものが情報**である場合 (グラフの種類など) は `ChoiceGroup` を使い、一覧を閉じない。OSのカラーパネル (`input[type="color"]`) や日付ピッカーも同様に使わない。ESLintの `no-restricted-syntax` で機械的に防いでいる。
+- 選択肢から値を選ぶUIはネイティブの `<select>` を使わず `Select` を使う。選択肢が少数で、かつ選ぶ対象の**形そのものが情報**である場合 (グラフの種類など) は `ChoiceGroup` を使い、一覧を閉じない。OSのカラーパネル (`input[type="color"]`) や日付ピッカーも同様に使わない。ESLint の `design-system/no-os-picker` で機械的に防いでいる。
 - 検索欄は独自の `<input>` を組まず `SearchField` を使う。画面側のCSSには幅・余白などの配置だけを置き、面・角丸・フォーカスの見た目は書き足さない。置く場所に合わせて `size` を選ぶ。
 - モーダルのz-indexを画面側で上書きせず、通常・入れ子の積層は `layer` と共通トークンへ委ねる。
 - アイコンだけの操作は `IconButton` を使い、`label` を必ず渡す。

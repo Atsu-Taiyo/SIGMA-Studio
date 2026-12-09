@@ -2243,7 +2243,7 @@ body.page-block-dragging * {
   gap: 3px;
   border: 1px solid rgb(255 255 255 / 14%);
   border-radius: 7px;
-  background: #202020;
+  background: var(--tooltip-surface);
   box-shadow: 0 8px 24px rgb(17 17 17 / 18%);
   color: #ffffff;
   font-size: 11px;
