@@ -422,8 +422,6 @@ export function tableLineKeysMatch(left: SigmaTableGridLineKey, right: SigmaTabl
 
 /**
  * 罫線の呼び名。**文言の出典は `settings.table.line.*` の 1 つだけ。**
- * 以前は `TableSettingsDialog` が同じ判定を翻訳付きで書き写して持っており、
- * こちらは日本語のまま残っていた (同じ語の実装が 2 つある状態)。
  */
 export function getTableLineLabel(
   table: SigmaTableSpec,

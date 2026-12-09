@@ -282,7 +282,8 @@ describe("the proposed table the user does see comes from the shared grid model"
 });
 
 /**
- * Span expansion belongs to the shared read model, including use from editor surfaces.
+ * Span expansion belongs to the shared model (`getTableCellMatrix`), including use from editor
+ * surfaces, so no source file hand-rolls a `coveredCells` pass of its own.
  *
  * Limitation worth stating: this matches the literal `coveredCells` name. A copy that spelled the
  * same pass differently would pass — the check is a tripwire against the obvious regression, not a
@@ -290,9 +291,7 @@ describe("the proposed table the user does see comes from the shared grid model"
  */
 describe("span expansion lives in the shared model", () => {
   it("uses only the shared model", () => {
-    expect(relativeSourceFilesContaining("coveredCells")).toEqual([
-      "features/rendering/core/overlay-table-read-model.ts",
-    ]);
+    expect(relativeSourceFilesContaining("coveredCells")).toEqual([]);
   });
 
   it.each(["<td", "<table", "coveredCells", "defaultCellStyle", "getTableCellStyleModel"])(

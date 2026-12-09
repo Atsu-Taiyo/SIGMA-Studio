@@ -330,7 +330,7 @@ describe("modal surfaces", () => {
   });
 
   it("refuses the document undo under a dialog that has no open flag", () => {
-    // `TableSettingsDialog` / `ColorPickerDialog` / ワークスペース系 / PDF 完了ダイアログは
+    // `ColorPickerDialog` / ワークスペース系 / PDF 完了ダイアログは
     // 12 個の React フラグに載っていない。DOM 側でも見ておかないと背後の文書へ突き抜ける。
     const target = mount(
       '<div data-modal-backdrop><div role="dialog"><button data-target>OK</button></div></div>',
@@ -397,13 +397,13 @@ describe("deliverToFocusedSurface", () => {
 
 describe("a modal that focus is not inside", () => {
   /**
-   * **本命の穴。** ダイアログはフォーカスを奪うとは限らない (`TableSettingsDialog` /
-   * `PdfExportSuccessDialog` / ワークスペース系)。本文にキャレットを置いたまま開くと、
+   * **本命の穴。** ダイアログはフォーカスを奪うとは限らない (`WorkspaceConfirmDialog` などの
+   * ワークスペース系 / `PdfExportSuccessDialog`)。本文にキャレットを置いたまま開くと、
    * 祖先だけを見る判定では素通りして、⌘Z / 右クリック Undo が**ダイアログ越しに背後の
    * 文書**を巻き戻す。React の open フラグに載っていない面ではこれを止める手が他に無い。
    */
   it("blocks the document undo while the caret is still in the body", () => {
-    // `TableSettingsDialog` は autoFocus もフォーカストラップも持たない手組み。
+    // `WorkspaceConfirmDialog` は autoFocus もフォーカストラップも持たない手組み。
     const target = mount(
       '<div contenteditable="true" data-target>本文</div>'
       + '<div data-modal-backdrop><div role="dialog"><button>OK</button></div></div>',
