@@ -295,6 +295,7 @@ jobs:
       - name: Create, save, restart, reopen and export a material; edit and paste; save PDFs; keep a shared material; add a library problem
         run: >-
           pnpm --filter @sigma-studio/desktop run test:e2e:electron
+          --output=test-results/user-journeys
           tests/electron/main-user-journey.spec.ts
           tests/electron/new-material-destination.spec.ts
           tests/electron/clipboard-routing.spec.ts
@@ -302,10 +303,12 @@ jobs:
           tests/electron/pdf-export-failure-notice.spec.ts
           tests/electron/shared-stop-keeps-material.spec.ts
           tests/electron/problem-library-insert.spec.ts
+      # Playwright clears its output directory on each run. Keep the first suite's failure traces.
       - name: Specs that ran nowhere and fell behind the app (kept running here so they do not again)
         if: ${{ !cancelled() }}
         run: >-
           pnpm --filter @sigma-studio/desktop run test:e2e:electron
+          --output=test-results/additional-journeys
           tests/electron/box-design.spec.ts
           tests/electron/tikz.spec.ts
           tests/electron/whiteboard-region.spec.ts
