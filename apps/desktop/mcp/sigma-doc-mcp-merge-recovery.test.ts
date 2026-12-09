@@ -243,10 +243,12 @@ describe("AI edits merged with the human's edits (issue #249)", () => {
 
   it("does not insert twice when an approval reached the document but the proposal stayed pending", async () => {
     const revision = await startTurn("run_1");
-    expect(payloadOf(await client.callTool({
+    const inserted = payloadOf(await client.callTool({
       name: "insert_shape",
-      arguments: { fileId, targetId: "p_3", id: "ai_shape_once", kind: "rectangle", x: 100, y: 120, expectedRevision: revision, runId: "run_1" },
-    })).ok).toBe(true);
+      arguments: { fileId, targetId: "p_3", kind: "rectangle", x: 100, y: 120, expectedRevision: revision, runId: "run_1" },
+    }));
+    expect(inserted.ok).toBe(true);
+    const [shapeId] = (inserted.toolResult as { changedIds: string[] }).changedIds;
     const [pending] = await pendingProposals();
     // The approval saved the document, but its answer was lost before the proposal was resolved.
     await humanSaves(() => pending!.nextDocument);
@@ -257,7 +259,7 @@ describe("AI edits merged with the human's edits (issue #249)", () => {
     expect(await approve(proposal!.proposalId)).toMatchObject({ ok: true });
 
     const document = await loadDocument();
-    expect(document.pageLayout?.overlay?.overlaySnapshot?.shapes.filter((shape) => shape.id === "ai_shape_once")).toHaveLength(1);
+    expect(document.pageLayout?.overlay?.overlaySnapshot?.shapes.filter((shape) => shape.id === shapeId)).toHaveLength(1);
     expect(document.content.some((block) => textOf(document, block.id) === "次の依頼")).toBe(true);
   });
 });

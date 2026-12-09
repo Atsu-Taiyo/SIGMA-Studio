@@ -127,6 +127,21 @@ function currentShape(document: SigmaDocument, id: string): OverlayShape {
   return shape;
 }
 
+/** The overlay shape a call created, by the ids its result reported: the app names what it creates. */
+function createdShape(document: SigmaDocument, result: Record<string, unknown>, type: OverlayShape["type"]): OverlayShape {
+  const ids = result.changedIds as string[];
+  const shape = document.pageLayout?.overlay?.overlaySnapshot?.shapes.find((candidate) => ids.includes(candidate.id) && candidate.type === type);
+  if (!shape) throw new Error(`Missing created ${type}`);
+  return shape;
+}
+
+/** The block an insert added. The app names it, and the draft's changed ids list it last. */
+function addedBlockId(result: unknown): string {
+  const id = (result as { changedIds: string[] }).changedIds.at(-1);
+  if (!id) throw new Error("The insert reported no ids");
+  return id;
+}
+
 describe("Sigma WebMCP desktop-parity tools", () => {
   it("keeps the heavy-fallback counter observable and at zero on the normal path (acceptance 14)", () => {
     const target: { __sigmaWebMcpHeavyFallbackCount?: number } = {};
@@ -318,21 +333,20 @@ describe("Sigma WebMCP desktop-parity tools", () => {
 
   it("materializes every WebMCP graph label with recoverable ownership", async () => {
     const harness = createHarness(baseDocument(), "public");
-    await harness.tool("insert_graph").execute({
+    const inserted = parseResult(await harness.tool("insert_graph").execute({
       expectedRevision: 0,
       targetId: "p_existing",
-      id: "graph_with_labels",
       kind: "cartesian",
       axes: { xLabel: "X軸", yLabel: "Y軸", originLabel: "O", grid: true },
       curves: [{ id: "curve_webmcp", expr: "x^2", label: "f" }],
       points: [{ id: "point_webmcp", x: "1", y: "1", label: "P" }],
       annotations: [{ id: "annotation_webmcp", x: "2", y: "2", text: "注記" }],
       showFormulaLabels: true,
-    });
+    }));
     harness.apply();
 
     const document = harness.getDocument();
-    const graph = currentShape(document, "graph_with_labels");
+    const graph = createdShape(document, inserted, "graph2dShape");
     expect(graph.type).toBe("graph2dShape");
     if (graph.type !== "graph2dShape") return;
     const overlayShapes = document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
@@ -392,12 +406,11 @@ describe("Sigma WebMCP desktop-parity tools", () => {
     const inserted = parseResult(await harness.tool("insert_graph3d").execute({
       expectedRevision: 0,
       targetId: "p_existing",
-      id: "graph3d_web",
       preset: "revolution",
     }));
     expect(inserted).toMatchObject({ status: "pending_approval", proposalId: WEB_MCP_PROPOSAL_ID });
     harness.apply();
-    const shape = currentShape(harness.getDocument(), "graph3d_web") as OverlayShape & {
+    const shape = createdShape(harness.getDocument(), inserted, "graph3dShape") as OverlayShape & {
       props: { previewAssetId?: string; spec: { camera: { position: { x: number; y: number; z: number } } } };
     };
     expect(shape.type).toBe("graph3dShape");
@@ -406,13 +419,13 @@ describe("Sigma WebMCP desktop-parity tools", () => {
 
     const updated = parseResult(await harness.tool("update_graph3d").execute({
       expectedRevision: 1,
-      shapeId: "graph3d_web",
+      shapeId: shape.id,
       expectedShape: shape,
       camera: { position: { x: 4, y: -4, z: 3 } },
     }));
     expect(updated).toMatchObject({ status: "pending_approval" });
     harness.apply();
-    const after = currentShape(harness.getDocument(), "graph3d_web") as typeof shape;
+    const after = currentShape(harness.getDocument(), shape.id) as typeof shape;
     expect(after.x).toBe(shape.x);
     expect(after.y).toBe(shape.y);
     expect(after.props.spec.camera.position).toEqual({ x: 4, y: -4, z: 3 });
@@ -423,16 +436,15 @@ describe("Sigma WebMCP desktop-parity tools", () => {
     const inserted = parseResult(await harness.tool("insert_graph").execute({
       expectedRevision: 0,
       targetId: "p_existing",
-      id: "graph2d_web",
       curves: [{ id: "curve_web", expr: "x^2" }],
     }));
     expect(inserted).toMatchObject({ status: "pending_approval" });
     harness.apply();
-    const shape = currentShape(harness.getDocument(), "graph2d_web");
+    const shape = createdShape(harness.getDocument(), inserted, "graph2dShape");
 
     await expect(async () => harness.tool("update_graph3d").execute({
       expectedRevision: 1,
-      shapeId: "graph2d_web",
+      shapeId: shape.id,
       expectedShape: shape,
       camera: { position: { x: 1, y: 1, z: 1 } },
     })).rejects.toThrow("graph3dShape");
@@ -448,15 +460,16 @@ describe("Sigma WebMCP desktop-parity tools", () => {
     const result = parseResult(await harness.tool("insert_body_content").execute({
       expectedRevision: 0,
       targetId: "p_existing",
-      blocks: [{ id: "p_formula", type: "paragraph", runs: ["二次式 ", { type: "math", id: "math_formula", tex: "x^2+1" }, " を考える。"] }],
+      blocks: [{ type: "paragraph", runs: ["二次式 ", { type: "math", tex: "x^2+1" }, " を考える。"] }],
     }));
     expect(result).toMatchObject({ status: "pending_approval", proposalId: WEB_MCP_PROPOSAL_ID, operationCount: 1 });
-    expect(findBlock(harness.getDocument(), "p_formula")).toBeNull();
+    const [formulaId] = result.changedIds as string[];
+    expect(findBlock(harness.getDocument(), formulaId!)).toBeNull();
     expect(harness.getProposal()?.previewDraft.operations).toEqual(expect.arrayContaining([
-      expect.objectContaining({ operation: "insertAfter", insertedBlock: expect.objectContaining({ id: "p_formula", children: expect.arrayContaining([expect.objectContaining({ type: "mathInline", tex: "x^2+1" })]) }) }),
+      expect.objectContaining({ operation: "insertAfter", insertedBlock: expect.objectContaining({ id: formulaId, children: expect.arrayContaining([expect.objectContaining({ type: "mathInline", tex: "x^2+1" })]) }) }),
     ]));
     harness.apply();
-    expect(findBlock(harness.getDocument(), "p_formula")).toMatchObject({
+    expect(findBlock(harness.getDocument(), formulaId!)).toMatchObject({
       type: "paragraph",
       children: [{ type: "text", text: "二次式 " }, { type: "mathInline", tex: "x^2+1" }, { type: "text", text: " を考える。" }],
     });
@@ -605,19 +618,20 @@ describe("Sigma WebMCP desktop-parity tools", () => {
 
   it("creates and then partially updates problem content without replacing untouched areas", async () => {
     const harness = createHarness();
-    await harness.tool("create_problem_content").execute({
-      expectedRevision: 0, targetId: "p_second", id: "problem_1",
-      prompt: { id: "prompt_1", runs: ["方程式 ", { type: "math", tex: "x^2-4=0" }, " を解け。"] },
-      answerTex: "x=\\pm2", solution: { id: "solution_1", text: "因数分解する。" }, hints: { id: "hint_1", text: "平方差を使う。" },
-    });
+    const created = parseResult(await harness.tool("create_problem_content").execute({
+      expectedRevision: 0, targetId: "p_second",
+      prompt: { runs: ["方程式 ", { type: "math", tex: "x^2-4=0" }, " を解け。"] },
+      answerTex: "x=\\pm2", solution: { text: "因数分解する。" }, hints: { text: "平方差を使う。" },
+    }));
     harness.apply();
-    const problem = findBlock(harness.getDocument(), "problem_1");
+    const problem = harness.getDocument().content.find((block) => (created.changedIds as string[]).includes(block.id));
     expect(problem).toMatchObject({ type: "problem", answer: { type: "math", expected: "x=\\pm2" } });
-    await harness.tool("update_problem_content").execute({ expectedRevision: 1, targetId: "problem_1", expectedProblem: problem, solution: [{ id: "solution_2", runs: ["よって ", { type: "math", tex: "x=\\pm2" }, "。"] }] });
+    if (problem?.type !== "problem") return;
+    await harness.tool("update_problem_content").execute({ expectedRevision: 1, targetId: problem.id, expectedProblem: problem, solution: [{ runs: ["よって ", { type: "math", tex: "x=\\pm2" }, "。"] }] });
     harness.apply();
-    expect(findBlock(harness.getDocument(), "problem_1")).toMatchObject({
-      type: "problem", prompt: [expect.objectContaining({ id: "prompt_1" })], hints: [expect.objectContaining({ id: "hint_1" })],
-      solution: [expect.objectContaining({ id: "solution_2", children: expect.arrayContaining([expect.objectContaining({ type: "mathInline" })]) })],
+    expect(findBlock(harness.getDocument(), problem.id)).toMatchObject({
+      type: "problem", prompt: [expect.objectContaining({ id: problem.prompt[0]?.id })], hints: [expect.objectContaining({ id: problem.hints[0]?.id })],
+      solution: [expect.objectContaining({ children: expect.arrayContaining([expect.objectContaining({ type: "mathInline" })]) })],
     });
   });
 
@@ -825,11 +839,11 @@ describe("Sigma WebMCP desktop-parity tools", () => {
       ...harness.getDocument(),
       content: [harness.getDocument().content[0]!, { type: "paragraph", id: "p_second", children: [{ type: "text", text: "Human edit B" }] }],
     });
-    await harness.tool("insert_body_content").execute({ expectedRevision: 0, targetId: END_OF_DOCUMENT_TARGET, blocks: [{ id: "p_added", text: "Agent addition" }] });
+    const added = addedBlockId(await harness.tool("insert_body_content").execute({ expectedRevision: 0, targetId: END_OF_DOCUMENT_TARGET, blocks: [{ text: "Agent addition" }] }));
     harness.apply();
     expect(blockToReferenceText(findBlock(harness.getDocument(), "p_existing")!)).toBe("Agent edit");
     expect(blockToReferenceText(findBlock(harness.getDocument(), "p_second")!)).toBe("Human edit B");
-    expect(blockToReferenceText(findBlock(harness.getDocument(), "p_added")!)).toBe("Agent addition");
+    expect(blockToReferenceText(findBlock(harness.getDocument(), added)!)).toBe("Agent addition");
   });
 
   it("keeps both a human edit and the agent's edit of the same block, on approval and on the agent's next write (acceptance 2)", async () => {
@@ -843,18 +857,18 @@ describe("Sigma WebMCP desktop-parity tools", () => {
     const refreshed = harness.getProposal()!;
     expect(refreshed).not.toBe(pending);
     expect(blockToReferenceText(findBlock(refreshed.apply(harness.getDocument()).document, "p_existing")!)).toBe("Agent text by a human");
-    await harness.tool("insert_body_content").execute({ expectedRevision: 0, targetId: "p_second", blocks: [{ id: "p_added", text: "Another edit" }] });
+    const added = addedBlockId(await harness.tool("insert_body_content").execute({ expectedRevision: 0, targetId: "p_second", blocks: [{ text: "Another edit" }] }));
     harness.apply();
     expect(blockToReferenceText(findBlock(harness.getDocument(), "p_existing")!)).toBe("Agent text by a human");
-    expect(blockToReferenceText(findBlock(harness.getDocument(), "p_added")!)).toBe("Another edit");
+    expect(blockToReferenceText(findBlock(harness.getDocument(), added)!)).toBe("Another edit");
   });
 
   it("rebases insertion after A over an unrelated B edit (acceptance 3)", async () => {
     const harness = createHarness();
-    await harness.tool("insert_body_content").execute({ expectedRevision: 0, targetId: "p_existing", blocks: [{ id: "p_ai", text: "AI" }] });
+    const added = addedBlockId(await harness.tool("insert_body_content").execute({ expectedRevision: 0, targetId: "p_existing", blocks: [{ text: "AI" }] }));
     harness.humanEdit({ ...harness.getDocument(), content: [harness.getDocument().content[0]!, { type: "paragraph", id: "p_second", children: [{ type: "text", text: "Human B" }] }] });
     harness.apply();
-    expect(harness.getDocument().content.map((block) => block.id)).toEqual(["p_existing", "p_ai", "p_second"]);
+    expect(harness.getDocument().content.map((block) => block.id)).toEqual(["p_existing", added, "p_second"]);
     expect(blockToReferenceText(findBlock(harness.getDocument(), "p_second")!)).toBe("Human B");
   });
 
@@ -868,26 +882,26 @@ describe("Sigma WebMCP desktop-parity tools", () => {
 
   it("inserts at the current document end after unrelated revision drift (acceptance 5)", async () => {
     const harness = createHarness();
-    await harness.tool("insert_body_content").execute({ expectedRevision: 0, targetId: END_OF_DOCUMENT_TARGET, blocks: [{ id: "p_ai", text: "AI end" }] });
+    const added = addedBlockId(await harness.tool("insert_body_content").execute({ expectedRevision: 0, targetId: END_OF_DOCUMENT_TARGET, blocks: [{ text: "AI end" }] }));
     harness.humanEdit({ ...harness.getDocument(), content: [...harness.getDocument().content, { type: "paragraph", id: "p_human", children: [{ type: "text", text: "Human end" }] }] });
     harness.apply();
-    expect(harness.getDocument().content.map((block) => block.id).slice(-2)).toEqual(["p_human", "p_ai"]);
+    expect(harness.getDocument().content.map((block) => block.id).slice(-2)).toEqual(["p_human", added]);
   });
 
   it("preserves the call order of multiple END_OF_DOCUMENT insertions during replay", async () => {
     const harness = createHarness();
-    await harness.tool("insert_body_content").execute({ expectedRevision: 0, targetId: END_OF_DOCUMENT_TARGET, blocks: [{ id: "p_ai_first", text: "AI first" }] });
-    await harness.tool("insert_body_content").execute({ expectedRevision: 0, targetId: END_OF_DOCUMENT_TARGET, blocks: [{ id: "p_ai_second", text: "AI second" }] });
+    const first = addedBlockId(await harness.tool("insert_body_content").execute({ expectedRevision: 0, targetId: END_OF_DOCUMENT_TARGET, blocks: [{ text: "AI first" }] }));
+    const second = addedBlockId(await harness.tool("insert_body_content").execute({ expectedRevision: 0, targetId: END_OF_DOCUMENT_TARGET, blocks: [{ text: "AI second" }] }));
     harness.humanEdit({
       ...harness.getDocument(),
       content: [...harness.getDocument().content, { type: "paragraph", id: "p_human_end", children: [{ type: "text", text: "Human end" }] }],
     });
     expect(harness.getProposal()!.previewDraft.operations).toEqual(expect.arrayContaining([
-      expect.objectContaining({ operation: "insertAfter", targetId: "p_human_end", insertedBlock: expect.objectContaining({ id: "p_ai_first" }) }),
-      expect.objectContaining({ operation: "insertAfter", targetId: "p_ai_first", insertedBlock: expect.objectContaining({ id: "p_ai_second" }) }),
+      expect.objectContaining({ operation: "insertAfter", targetId: "p_human_end", insertedBlock: expect.objectContaining({ id: first }) }),
+      expect.objectContaining({ operation: "insertAfter", targetId: first, insertedBlock: expect.objectContaining({ id: second }) }),
     ]));
     harness.apply();
-    expect(harness.getDocument().content.map((block) => block.id).slice(-3)).toEqual(["p_human_end", "p_ai_first", "p_ai_second"]);
+    expect(harness.getDocument().content.map((block) => block.id).slice(-3)).toEqual(["p_human_end", first, second]);
   });
 
   it("preserves a human edit to shape B while updating shape A (acceptance 6)", async () => {
@@ -946,18 +960,23 @@ describe("Sigma WebMCP desktop-parity tools", () => {
     await harness.tool("create_problem_content").execute({
       expectedRevision: 0,
       targetId: "p_second",
-      id: "problem_with_nested_ids",
-      prompt: { id: "prompt_collision", text: "Solve it." },
+      prompt: { text: "Solve it." },
     });
     const pending = harness.getProposal()!;
+    // The app named the prompt; the human happens to use the same id for a block of their own.
+    const insertedProblem = pending.previewDraft.operations
+      .map((operation) => (operation as { insertedBlock?: { type: string; prompt?: Array<{ id: string }> } }).insertedBlock)
+      .find((block) => block?.type === "problem");
+    const promptId = insertedProblem?.prompt?.[0]?.id ?? "";
+    expect(promptId).not.toBe("");
     harness.humanEdit({
       ...harness.getDocument(),
       content: [
         ...harness.getDocument().content,
-        { type: "paragraph", id: "prompt_collision", children: [{ type: "text", text: "Human block" }] },
+        { type: "paragraph", id: promptId, children: [{ type: "text", text: "Human block" }] },
       ],
     });
-    expect(() => pending.apply(harness.getDocument())).toThrow(/STALE_DRAFT.*prompt_collision/);
+    expect(() => pending.apply(harness.getDocument())).toThrow(new RegExp(`STALE_DRAFT.*${promptId}`));
   });
 
   it("keeps an implicitly generated post-problem paragraph stable when a later draft operation edits it", async () => {
@@ -1029,21 +1048,22 @@ describe("Sigma WebMCP desktop-parity tools", () => {
 
   it("rebases an insert-then-wrap draft over an unrelated human edit", async () => {
     const harness = createHarness();
-    await harness.tool("insert_body_content").execute({
+    const inserted = parseResult(await harness.tool("insert_body_content").execute({
       expectedRevision: 0,
       targetId: "p_existing",
-      blocks: [{ id: "p_ai_first", text: "AI first" }, { id: "p_ai_second", text: "AI second" }],
-    });
+      blocks: [{ text: "AI first" }, { text: "AI second" }],
+    }));
+    const [first, second] = (inserted.changedIds as string[]).slice(-2);
     await harness.tool("update_column_layout").execute({
       expectedRevision: 0,
       scope: "blocks",
-      blockIds: ["p_ai_first", "p_ai_second"],
+      blockIds: [first, second],
       columnCount: 2,
     });
     harness.humanEdit({ ...harness.getDocument(), metadata: { ...harness.getDocument().metadata, title: "Human title" } });
     harness.apply();
-    expect(findBlock(harness.getDocument(), "p_ai_first")).not.toBeNull();
-    expect(findBlock(harness.getDocument(), "p_ai_second")).not.toBeNull();
+    expect(findBlock(harness.getDocument(), first!)).not.toBeNull();
+    expect(findBlock(harness.getDocument(), second!)).not.toBeNull();
     expect(harness.getDocument().metadata.title).toBe("Human title");
   });
 
@@ -1184,26 +1204,26 @@ describe("Sigma WebMCP desktop-parity tools", () => {
     const harness = createHarness();
     await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", text: "AI A" });
     harness.humanEdit({ ...harness.getDocument(), content: [harness.getDocument().content[0]!, { type: "paragraph", id: "p_second", children: [{ type: "text", text: "Human B" }] }] });
-    await harness.tool("insert_body_content").execute({ expectedRevision: 0, targetId: END_OF_DOCUMENT_TARGET, blocks: [{ id: "p_ai", text: "AI end" }] });
+    const added = addedBlockId(await harness.tool("insert_body_content").execute({ expectedRevision: 0, targetId: END_OF_DOCUMENT_TARGET, blocks: [{ text: "AI end" }] }));
     const proposal = harness.getProposal()!;
     expect(proposal.previewDraft.operations).toEqual(expect.arrayContaining([
       expect.objectContaining({ targetId: "p_existing", replacementBlock: expect.objectContaining({ id: "p_existing" }) }),
-      expect.objectContaining({ insertedBlock: expect.objectContaining({ id: "p_ai" }) }),
+      expect.objectContaining({ insertedBlock: expect.objectContaining({ id: added }) }),
     ]));
     const previewed = proposal.apply(harness.getDocument()).document;
     expect(blockToReferenceText(findBlock(previewed, "p_second")!)).toBe("Human B");
-    expect(findBlock(previewed, "p_ai")).not.toBeNull();
+    expect(findBlock(previewed, added)).not.toBeNull();
   });
 
   it("keeps human insertions at a shared insertion point before AI insertions", async () => {
     const harness = createHarness();
-    await harness.tool("insert_body_content").execute({ expectedRevision: 0, targetId: "p_existing", blocks: [{ id: "p_ai", text: "AI" }] });
+    const added = addedBlockId(await harness.tool("insert_body_content").execute({ expectedRevision: 0, targetId: "p_existing", blocks: [{ text: "AI" }] }));
     harness.humanEdit({ ...harness.getDocument(), content: [harness.getDocument().content[0]!, { type: "paragraph", id: "p_human", children: [{ type: "text", text: "Human" }] }, harness.getDocument().content[1]!] });
     expect(harness.getProposal()!.previewDraft.operations).toEqual(expect.arrayContaining([
-      expect.objectContaining({ operation: "insertAfter", targetId: "p_human", insertedBlock: expect.objectContaining({ id: "p_ai" }) }),
+      expect.objectContaining({ operation: "insertAfter", targetId: "p_human", insertedBlock: expect.objectContaining({ id: added }) }),
     ]));
     harness.apply();
-    expect(harness.getDocument().content.map((block) => block.id)).toEqual(["p_existing", "p_human", "p_ai", "p_second"]);
+    expect(harness.getDocument().content.map((block) => block.id)).toEqual(["p_existing", "p_human", added, "p_second"]);
   });
 
   it("keeps the latest human document as the single Undo boundary (acceptance 13)", async () => {
@@ -1553,12 +1573,12 @@ describe("WebMCP draft merged with the human's edits", () => {
     expect(harness.getProposal()!.apply(harness.getDocument()).document.content.map((block) => block.id))
       .toEqual(["p_a", "p_third", "p_existing", "p_b", "p_second"]);
     // The agent's next write rebases the working draft onto the human's document: the deletion is gone from it.
-    await harness.tool("insert_body_content").execute({ expectedRevision: 0, targetId: "p_b", blocks: [{ id: "p_ai", text: "AI" }] });
+    const added = addedBlockId(await harness.tool("insert_body_content").execute({ expectedRevision: 0, targetId: "p_b", blocks: [{ text: "AI" }] }));
     expect(parseResult(await harness.tool("get_pending_proposal").execute({}))).toMatchObject({ conflictIds: [], operationCount: 2 });
     harness.humanEdit({ ...harness.getDocument(), metadata: { ...harness.getDocument().metadata, title: "Human title" } });
     harness.apply();
 
-    expect(harness.getDocument().content.map((block) => block.id)).toEqual(["p_a", "p_third", "p_existing", "p_b", "p_ai", "p_second"]);
+    expect(harness.getDocument().content.map((block) => block.id)).toEqual(["p_a", "p_third", "p_existing", "p_b", added, "p_second"]);
     expect(blockToReferenceText(findBlock(harness.getDocument(), "p_second")!)).toBe("Kept by the human");
   });
 
@@ -1657,8 +1677,8 @@ describe("WebMCP draft merged with the human's edits", () => {
 describe("contract: a human edit of a WebMCP draft's target survives the approval or the draft is STALE_DRAFT", () => {
   type Harness = ReturnType<typeof createHarness>;
   const graphLabelId = (document: SigmaDocument): string => {
-    const graph = currentShape(document, "graph_1");
-    if (graph.type !== "graph2dShape") throw new Error("graph_1 is not a graph");
+    const graph = document.pageLayout?.overlay?.overlaySnapshot?.shapes.find((shape) => shape.type === "graph2dShape");
+    if (graph?.type !== "graph2dShape") throw new Error("no graph in the document");
     return graph.props.axisLabelTextShapeIds!.x!;
   };
   const cases: Array<{
@@ -1749,9 +1769,10 @@ describe("contract: a human edit of a WebMCP draft's target survives the approva
     {
       name: "an owned label of a graph the agent updates",
       propose: async (harness) => {
-        await harness.tool("insert_graph").execute({ expectedRevision: 0, targetId: "p_existing", id: "graph_1", kind: "cartesian", axes: { xLabel: "x", yLabel: "y" } });
+        const inserted = parseResult(await harness.tool("insert_graph").execute({ expectedRevision: 0, targetId: "p_existing", kind: "cartesian", axes: { xLabel: "x", yLabel: "y" } }));
         harness.apply();
-        await harness.tool("update_graph").execute({ expectedRevision: 1, shapeId: "graph_1", expectedShape: await outlineShape(harness, "graph_1"), axes: { xLabel: "時間" } });
+        const graphId = createdShape(harness.getDocument(), inserted, "graph2dShape").id;
+        await harness.tool("update_graph").execute({ expectedRevision: 1, shapeId: graphId, expectedShape: await outlineShape(harness, graphId), axes: { xLabel: "時間" } });
       },
       edit: (document) => editShape(graphLabelId(document), { y: 333 })(document),
       kept: (result) => (result.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).some((shape) => shape.y === 333),

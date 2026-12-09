@@ -19,11 +19,12 @@ import {
   summarizeSigmaDocMutationOps,
 } from "@/lib/ai/sigma-doc-agent-tools";
 import { estimateBlockRects, getDefaultPageLayout, OVERLAY_ARROWHEADS } from "@/features/document";
+import { findBlock } from "@/lib/document-tree";
 import { resolveShapePosition } from "@/features/drawing";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createTranslator } from "@/lib/i18n";
 import type { Graph3DCut, OverlayArrowShape, OverlayCalloutShape, OverlayGeoShape, OverlayGraph3DShape, OverlayGraphShape, OverlayLineShape, OverlayShape, OverlayTableShape, OverlayTextShape, SigmaTableSpec } from "@/features/document";
-import type { BoxBlockChildBlock, SigmaDocument, Graph2DSpec } from "@/types/sigma-doc";
+import type { BoxBlockChildBlock, BoxBlockNode, ProblemNode, SigmaCommentAnchor, SigmaDocument, Graph2DSpec } from "@/types/sigma-doc";
 import type { MaterialItem } from "@/types/material";
 
 /** A real 1x1 PNG: the AI overlay asset gate decodes the bytes and reads IHDR. */
@@ -228,12 +229,17 @@ describe("SigmaDoc draft mutation tools", () => {
       id: "p_math_update",
       children: [
         { type: "text", text: "[1] " },
-        { type: "mathInline", id: "math_n_eq_1", tex: "n=1", display: "inline" },
+        { type: "mathInline", tex: "n=1", display: "inline" },
         { type: "text", text: " のとき、" },
-        { type: "mathInline", id: "math_base_case", tex: "1^7-1=0", display: "inline" },
+        { type: "mathInline", tex: "1^7-1=0", display: "inline" },
         { type: "text", text: " は 7 の倍数である。" },
       ],
     });
+    // New formulas get the app's ids, not the ones the AI wrote.
+    const formulaIds = (session.draftDocument.content[0] as { children: Array<{ id?: string }> }).children.flatMap(({ id }) => (id ? [id] : []));
+    expect(formulaIds).toHaveLength(2);
+    expect(formulaIds).not.toEqual(expect.arrayContaining(["math_n_eq_1"]));
+    expect(formulaIds).not.toEqual(expect.arrayContaining(["math_base_case"]));
   });
 
   it("returns SigmaDoc documents mentioned from the desktop composer", () => {
@@ -363,9 +369,11 @@ describe("SigmaDoc draft mutation tools", () => {
       },
     });
     expect(createResult.ok).toBe(true);
+    const [problemId] = createResult.changedIds;
+    expect(problemId).not.toBe("problem_ai");
 
     const answerResult = executeSigmaDocAgentDraftTool(session, "draft_update_problem_answer", {
-      targetId: "problem_ai",
+      targetId: problemId,
       answer: { type: "math", expected: "x=\\pm1" },
       solution: [paragraph("solution_ai_2", "x^2-1=(x-1)(x+1) より、x=\\pm1。")],
     });
@@ -375,14 +383,14 @@ describe("SigmaDoc draft mutation tools", () => {
       summary: "問題と解答を作成しました。",
       plan: ["問題作成", "解答更新"],
       warnings: [],
-      changedIds: ["problem_ai"],
+      changedIds: [problemId],
     });
 
     expect(createDocument().content).toHaveLength(1);
     expect(draft.nextDocument.content).toHaveLength(3);
     expect(draft.nextDocument.content[1]).toMatchObject({
       type: "problem",
-      id: "problem_ai",
+      id: problemId,
       answer: { expected: "x=\\pm1" },
     });
     expect(draft.nextDocument.content[2]).toMatchObject({
@@ -395,7 +403,7 @@ describe("SigmaDoc draft mutation tools", () => {
   it("inserts body content and problem content from AI-friendly arguments", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_body_content", {
+    const body = executeSigmaDocAgentDraftTool(session, "draft_insert_body_content", {
       targetId: "p_1",
       blocks: [
         {
@@ -415,10 +423,12 @@ describe("SigmaDoc draft mutation tools", () => {
           ],
         },
       ],
-    }).ok).toBe(true);
+    });
+    expect(body.ok).toBe(true);
+    const [headingId, mathParagraphId] = body.changedIds;
 
     const createProblem = executeSigmaDocAgentDraftTool(session, "draft_create_problem_content", {
-      targetId: "ai_body_math",
+      targetId: mathParagraphId,
       id: "problem_ai_content",
       lead: { type: "heading", id: "lead_ai_content", level: 3, text: "確認問題" },
       prompt: [{
@@ -430,9 +440,10 @@ describe("SigmaDoc draft mutation tools", () => {
       pagination: { keepTogether: true },
     });
     expect(createProblem.ok).toBe(true);
+    const [problemId] = createProblem.changedIds;
 
     expect(executeSigmaDocAgentDraftTool(session, "draft_update_problem_content", {
-      targetId: "problem_ai_content",
+      targetId: problemId,
       answerTex: "x=\\pm2",
       solution: [{
         id: "solution_ai_updated",
@@ -448,11 +459,11 @@ describe("SigmaDoc draft mutation tools", () => {
 
     expect(session.draftDocument.content).toHaveLength(5);
     // 廃止したページ指定 (keepWithNext / keepTogether) は受け付けるが黙って落とす。
-    expect(session.draftDocument.content[1]).toMatchObject({ type: "heading", id: "ai_heading" });
+    expect(session.draftDocument.content[1]).toMatchObject({ type: "heading", id: headingId });
     expect((session.draftDocument.content[1] as { pagination?: unknown }).pagination).toEqual({ break: true });
     expect(session.draftDocument.content[2]).toMatchObject({
       type: "paragraph",
-      id: "ai_body_math",
+      id: mathParagraphId,
     });
     expect(session.draftDocument.content[2]).toHaveProperty(
       "children",
@@ -460,7 +471,7 @@ describe("SigmaDoc draft mutation tools", () => {
     );
     expect(session.draftDocument.content[3]).toMatchObject({
       type: "problem",
-      id: "problem_ai_content",
+      id: problemId,
       lead: [{ type: "heading", children: [{ text: "確認問題" }] }],
       answer: { type: "math", expected: "x=\\pm2" },
     });
@@ -468,12 +479,12 @@ describe("SigmaDoc draft mutation tools", () => {
     expect(session.draftDocument.content[3]).toHaveProperty(
       "solution",
       [expect.objectContaining({
-        id: "solution_ai_updated",
+        type: "paragraph",
         children: expect.arrayContaining([expect.objectContaining({ type: "mathInline", tex: "x=\\pm2" })]),
       })],
     );
     expect(executeSigmaDocAgentDraftTool(session, "draft_update_problem_content", {
-      targetId: "problem_ai_content",
+      targetId: problemId,
       pagination: null,
     }).ok).toBe(true);
     expect(session.draftDocument.content[3]).not.toHaveProperty("pagination");
@@ -540,6 +551,8 @@ describe("SigmaDoc draft mutation tools", () => {
       block: { type: "heading", id: "p_1", level: 2, children: [{ type: "text", text: "見出し化" }] },
     });
     expect(typeChangeResult.ok).toBe(false);
+    // The heading keeps the id it was written with (MISS R29), so the reason given is the type.
+    expect(typeChangeResult.message).toContain("ブロック種別");
 
     const missingTargetResult = executeSigmaDocAgentDraftTool(session, "draft_replace_block", {
       targetId: "p_missing",
@@ -563,7 +576,7 @@ describe("SigmaDoc draft mutation tools", () => {
     expect(createResult.ok).toBe(true);
 
     const updateResult = executeSigmaDocAgentDraftTool(session, "draft_update_problem_content", {
-      targetId: "problem_long_solution",
+      targetId: createResult.changedIds[0],
       solution: longSolution,
     });
     expect(updateResult.ok).toBe(true);
@@ -571,10 +584,8 @@ describe("SigmaDoc draft mutation tools", () => {
     const problem = session.draftDocument.content[1];
     const solution = problem.type === "problem" ? problem.solution : [];
     expect(solution).toHaveLength(longSolution.length);
-    expect(solution[11]).toMatchObject({
-      id: "solution_long_12",
-      children: [{ text: "解説 12" }],
-    });
+    expect(solution[11]).toMatchObject({ children: [{ text: "解説 12" }] });
+    expect(solution[11]?.id).not.toBe("solution_long_12");
   });
 
   it("stores a hand-drawn problem frame in the canonical form the document schema accepts", () => {
@@ -614,7 +625,7 @@ describe("SigmaDoc draft mutation tools", () => {
 
   it("draft_update_problem_content can clear optional problem areas and the answer", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
-    expect(executeSigmaDocAgentDraftTool(session, "draft_create_problem_content", {
+    const created = executeSigmaDocAgentDraftTool(session, "draft_create_problem_content", {
       targetId: "p_1",
       id: "problem_clearable",
       lead: { id: "lead_clearable", text: "導入" },
@@ -622,17 +633,19 @@ describe("SigmaDoc draft mutation tools", () => {
       answerText: "答え",
       solution: { id: "solution_clearable", text: "解説" },
       hints: { id: "hint_clearable", text: "ヒント" },
-    }).ok).toBe(true);
+    });
+    expect(created.ok).toBe(true);
+    const [problemId] = created.changedIds;
 
     const result = executeSigmaDocAgentDraftTool(session, "draft_update_problem_content", {
-      targetId: "problem_clearable",
+      targetId: problemId,
       lead: [],
       answer: null,
       solution: [],
       hints: [],
     });
     expect(result.ok).toBe(true);
-    const problem = session.draftDocument.content.find((block) => block.id === "problem_clearable");
+    const problem = session.draftDocument.content.find((block) => block.id === problemId);
     expect(problem).toMatchObject({ type: "problem", lead: [], solution: [], hints: [] });
     expect(problem).not.toHaveProperty("answer");
   });
@@ -652,9 +665,10 @@ describe("SigmaDoc draft mutation tools", () => {
     expect(result.ok).toBe(true);
     expect(session.draftDocument.content).toHaveLength(1 + blocks.length);
     expect(session.draftDocument.content.at(-1)).toMatchObject({
-      id: "body_long_7",
+      id: result.changedIds.at(-1),
       children: [{ text: "本文 7" }],
     });
+    expect(result.changedIds).not.toContain("body_long_7");
   });
 
   it("re-assigns colliding IDs in AI-friendly body and problem content", () => {
@@ -705,16 +719,21 @@ describe("SigmaDoc draft mutation tools", () => {
       ],
     });
     expect(createResult.ok).toBe(true);
+    const [problemId] = createResult.changedIds;
 
     const problem = session.draftDocument.content[1];
     expect(problem).toMatchObject({
       type: "problem",
-      lead: [{ id: "lead_single", type: "paragraph", children: [{ text: "確認問題" }] }],
+      id: problemId,
+      lead: [{ type: "paragraph", children: [{ text: "確認問題" }] }],
     });
     expect(problem.type === "problem" ? problem.lead : []).toHaveLength(1);
+    const leadId = problem.type === "problem" ? problem.lead[0]!.id : "";
+    const [promptId, promptTailId] = problem.type === "problem" ? problem.prompt.map((block) => block.id) : [];
+    expect([leadId, promptId, promptTailId]).not.toEqual(expect.arrayContaining(["lead_single", "prompt_single", "prompt_existing_tail"]));
 
     const replaceLeadResult = executeSigmaDocAgentDraftTool(session, "draft_insert_body_content", {
-      targetId: "problem_single_lead",
+      targetId: problemId,
       area: "lead",
       blocks: [{ id: "lead_replaced", text: "更新した導入文" }],
     });
@@ -723,32 +742,33 @@ describe("SigmaDoc draft mutation tools", () => {
     expect(replacedProblem).toMatchObject({
       type: "problem",
       lead: [
-        { id: "lead_single", children: [{ text: "確認問題" }] },
-        { id: "lead_replaced", children: [{ text: "更新した導入文" }] },
+        { id: leadId, children: [{ text: "確認問題" }] },
+        { id: replaceLeadResult.changedIds[1], children: [{ text: "更新した導入文" }] },
       ],
     });
     expect(replacedProblem.type === "problem" ? replacedProblem.lead : []).toHaveLength(2);
 
     const insertPromptResult = executeSigmaDocAgentDraftTool(session, "draft_insert_body_content", {
-      targetId: "prompt_single",
+      targetId: promptId,
       area: "prompt",
       blocks: [{ id: "prompt_inserted_near_target", text: "指定した問題文の直後" }],
     });
     expect(insertPromptResult.ok).toBe(true);
     const promptUpdatedProblem = session.draftDocument.content[1];
+    const [insertedPromptId] = insertPromptResult.changedIds;
     expect(promptUpdatedProblem.type === "problem" ? promptUpdatedProblem.prompt.map((block) => block.id) : []).toEqual([
-      "prompt_single",
-      "prompt_inserted_near_target",
-      "prompt_existing_tail",
+      promptId,
+      insertedPromptId,
+      promptTailId,
     ]);
     expect(session.operations.at(-1)).toMatchObject({
       operation: "insertAfter",
-      targetId: "prompt_single",
-      insertedBlock: { id: "prompt_inserted_near_target" },
+      targetId: promptId,
+      insertedBlock: { id: insertedPromptId },
     });
 
     const multiLeadInsertResult = executeSigmaDocAgentDraftTool(session, "draft_insert_body_content", {
-      targetId: "problem_single_lead",
+      targetId: problemId,
       area: "lead",
       blocks: [
         { id: "lead_insert_many_1", text: "導入1" },
@@ -758,10 +778,11 @@ describe("SigmaDoc draft mutation tools", () => {
     expect(multiLeadInsertResult.ok).toBe(true);
     const multiLeadProblem = session.draftDocument.content[1];
     expect(multiLeadProblem.type === "problem" ? multiLeadProblem.lead.map((block) => block.id) : [])
-      .toEqual(["lead_single", "lead_replaced", "lead_insert_many_1", "lead_insert_many_2"]);
+      .toEqual([leadId, replaceLeadResult.changedIds[1], ...multiLeadInsertResult.changedIds.slice(1)]);
+    expect(multiLeadProblem.type === "problem" ? multiLeadProblem.lead : []).toHaveLength(4);
 
     const multiLeadCreateResult = executeSigmaDocAgentDraftTool(session, "draft_create_problem_content", {
-      targetId: "problem_single_lead",
+      targetId: problemId,
       id: "problem_too_many_leads",
       lead: [
         { id: "lead_many_1", text: "導入1" },
@@ -770,9 +791,9 @@ describe("SigmaDoc draft mutation tools", () => {
       prompt: { id: "prompt_many", text: "問題文" },
     });
     expect(multiLeadCreateResult.ok).toBe(true);
-    const createdProblem = session.draftDocument.content.find((block) => block.id === "problem_too_many_leads");
-    expect(createdProblem?.type === "problem" ? createdProblem.lead.map((block) => block.id) : [])
-      .toEqual(["lead_many_1", "lead_many_2"]);
+    const createdProblem = session.draftDocument.content.find((block) => block.id === multiLeadCreateResult.changedIds[0]);
+    expect(createdProblem?.type === "problem" ? createdProblem.lead.map((block) => block.type === "paragraph" ? block.children : []) : [])
+      .toEqual([[expect.objectContaining({ text: "導入1" })], [expect.objectContaining({ text: "導入2" })]]);
   });
 
   it("keeps additions to an existing problem area as additive insertAfter operations", () => {
@@ -802,16 +823,18 @@ describe("SigmaDoc draft mutation tools", () => {
     });
 
     expect(result.ok).toBe(true);
+    const [reason1, reason2] = result.changedIds;
+    expect([reason1, reason2]).not.toEqual(expect.arrayContaining(["solution_reason_1", "solution_reason_2"]));
     const problem = session.draftDocument.content[0];
     expect(problem.type === "problem" ? problem.solution.map((block) => block.id) : []).toEqual([
       "solution_first",
-      "solution_reason_1",
-      "solution_reason_2",
+      reason1,
+      reason2,
       "solution_tail",
     ]);
     expect(session.operations).toMatchObject([
-      { operation: "insertAfter", targetId: "solution_first", insertedBlock: { id: "solution_reason_1" } },
-      { operation: "insertAfter", targetId: "solution_reason_1", insertedBlock: { id: "solution_reason_2" } },
+      { operation: "insertAfter", targetId: "solution_first", insertedBlock: { id: reason1 } },
+      { operation: "insertAfter", targetId: reason1, insertedBlock: { id: reason2 } },
     ]);
   });
 
@@ -831,7 +854,7 @@ describe("SigmaDoc draft mutation tools", () => {
     expect(result.ok).toBe(true);
     expect(session.draftDocument.content[1]).toMatchObject({
       type: "paragraph",
-      id: "ai_math_formula",
+      id: result.changedIds[0],
       children: [
         { type: "mathInline", tex: "x^2+1" },
         { type: "text", text: " を展開せずに扱う。必要なら " },
@@ -866,7 +889,7 @@ describe("SigmaDoc draft mutation tools", () => {
     expect(session.draftDocument.content.map((block) => block.id)).toEqual([
       "p_1",
       "p_2",
-      "ai_unselected_note",
+      result.changedIds[0],
     ]);
     expect(session.operations[0]).toMatchObject({
       operation: "insertAfter",
@@ -887,7 +910,7 @@ describe("SigmaDoc draft mutation tools", () => {
     expect(session.operations[0]).toMatchObject({
       operation: "insertAfter",
       targetId: "p_1",
-      insertedBlock: { id: "ai_null_placeholder_note" },
+      insertedBlock: { id: bodyResult.changedIds[0], children: [{ text: "nullは未指定として扱う。" }] },
     });
 
     const shapeResult = executeSigmaDocAgentDraftTool(session, "draft_insert_overlay_shape", {
@@ -945,9 +968,10 @@ describe("SigmaDoc draft mutation tools", () => {
     expect(result.ok).toBe(true);
     const shape = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes[0];
     expect(shape).toMatchObject({
-      id: "table_ai_unselected",
+      id: createdShape(session, result)?.id,
       anchor: { type: "block", blockId: "p_2" },
     });
+    expect(shape?.id).not.toBe("table_ai_unselected");
     expect(session.operations[0]).toMatchObject({
       operation: "insertTableShape",
       targetId: "p_2",
@@ -987,15 +1011,13 @@ describe("SigmaDoc draft mutation tools", () => {
       }],
     });
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_overlay_shape", {
+    const results = [executeSigmaDocAgentDraftTool(session, "draft_insert_overlay_shape", {
       targetId: "p_1",
       shape: rectangleShape("shape_ai"),
-    }).ok).toBe(true);
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_table_shape", {
+    }), executeSigmaDocAgentDraftTool(session, "draft_insert_table_shape", {
       targetId: "p_1",
       shape: tableShape("table_ai"),
-    }).ok).toBe(true);
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_graph_shape", {
+    }), executeSigmaDocAgentDraftTool(session, "draft_insert_graph_shape", {
       targetId: "p_1",
       spec: {
         kind: "cartesian",
@@ -1007,15 +1029,17 @@ describe("SigmaDoc draft mutation tools", () => {
         curves: [{ id: "curve_ai", expr: "x^2 - 5*x + 6", color: "#2563eb" }],
       },
       id: "graph_ai",
-    }).ok).toBe(true);
-    expect(executeSigmaDocAgentDraftTool(session, "draft_attach_image_asset", {
+    }), executeSigmaDocAgentDraftTool(session, "draft_attach_image_asset", {
       targetId: "p_1",
       id: "image_ai",
       attachmentId: "media_1",
-    }).ok).toBe(true);
+    })];
+    expect(results.map((result) => result.ok)).toEqual([true, true, true, true]);
 
     const snapshot = session.draftDocument.pageLayout?.overlay?.overlaySnapshot;
-    expect(snapshot?.shapes.map((shape) => shape.id)).toEqual(["shape_ai", "table_ai", "graph_ai", "image_ai"]);
+    expect(snapshot?.shapes.map((shape) => shape.id)).toEqual(results.map((result) => createdShape(session, result)?.id));
+    expect(snapshot?.shapes.map((shape) => shape.type)).toEqual(["geo", "tableShape", "graph2dShape", "image"]);
+    expect(snapshot?.shapes.map((shape) => shape.id)).not.toEqual(expect.arrayContaining(["shape_ai", "table_ai", "graph_ai", "image_ai"]));
     expect(Object.keys(snapshot?.assets ?? {})).toHaveLength(1);
     expect(session.operations).toHaveLength(4);
   });
@@ -1053,25 +1077,24 @@ describe("SigmaDoc draft mutation tools", () => {
     expect(tableResult.ok).toBe(true);
     expect(graphResult.ok).toBe(true);
 
-    const shapes = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
-    expect(shapes.find((shape) => shape.id === "whiteboard_shape")).toMatchObject({
+    expect(createdShape(session, shapeResult)).toMatchObject({
       x: 120,
       y: 80,
     });
-    expect(shapes.find((shape) => shape.id === "whiteboard_shape")).not.toHaveProperty("anchor");
-    expect(shapes.find((shape) => shape.id === "whiteboard_table")).toMatchObject({
+    expect(createdShape(session, shapeResult)).not.toHaveProperty("anchor");
+    expect(createdShape(session, tableResult)).toMatchObject({
       x: 360,
       y: 220,
     });
-    const whiteboardTable = shapes.find((shape): shape is OverlayTableShape => shape.id === "whiteboard_table" && shape.type === "tableShape");
+    const whiteboardTable = createdShape<OverlayTableShape>(session, tableResult, "tableShape");
     expect(whiteboardTable?.props.table.rows).toHaveLength(4);
     expect(whiteboardTable?.props.table.columns).toHaveLength(5);
-    expect(shapes.find((shape) => shape.id === "whiteboard_table")).not.toHaveProperty("anchor");
-    expect(shapes.find((shape) => shape.id === "whiteboard_graph")).toMatchObject({
+    expect(createdShape(session, tableResult)).not.toHaveProperty("anchor");
+    expect(createdShape(session, graphResult, "graph2dShape")).toMatchObject({
       x: 720,
       y: 440,
     });
-    expect(shapes.find((shape) => shape.id === "whiteboard_graph")).not.toHaveProperty("anchor");
+    expect(createdShape(session, graphResult, "graph2dShape")).not.toHaveProperty("anchor");
     expect(session.operations.map((operation) => operation.targetId)).toEqual([
       "CANVAS",
       "CANVAS",
@@ -1226,15 +1249,14 @@ describe("SigmaDoc draft mutation tools", () => {
     const tableResult = executeSigmaDocAgentDraftTool(session, "draft_insert_table", {
       targetId: "problem_area",
       area: "solution",
-      id: "table_solution_area",
       cells: [["解答用の表"]],
     });
 
     expect(tableResult.ok).toBe(true);
     const problemAfterTable = session.draftDocument.content[0];
     expect(problemAfterTable.type === "problem" ? problemAfterTable.solution : null).toEqual([]);
-    expect(session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes[0]).toMatchObject({
-      id: "table_solution_area",
+    expect(createdShape(session, tableResult)).toMatchObject({
+      type: "tableShape",
       anchor: { type: "block", blockId: "problem_area" },
     });
     expect(session.operations[0]).toMatchObject({
@@ -1246,7 +1268,6 @@ describe("SigmaDoc draft mutation tools", () => {
     const graphResult = executeSigmaDocAgentDraftTool(session, "draft_insert_graph", {
       targetId: "problem_area",
       area: "prompt",
-      id: "graph_prompt_area",
       title: "一次関数",
       width: 320,
       height: 180,
@@ -1256,33 +1277,29 @@ describe("SigmaDoc draft mutation tools", () => {
     });
 
     expect(graphResult.ok).toBe(true);
-    const graph = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes
-      .find((shape): shape is OverlayGraphShape => shape.type === "graph2dShape" && shape.id === "graph_prompt_area");
+    const graph = createdShape<OverlayGraphShape>(session, graphResult, "graph2dShape");
     expect(graph?.anchor).toMatchObject({ type: "block", blockId: "prompt_area" });
   });
 
   it("inserts ordinary shapes from high-level AI tool arguments", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    const triangleResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "shape_ai_triangle",
       kind: "triangle",
       start: { x: 10, y: 20 },
       end: { x: 130, y: 110 },
       label: "ABC",
-    }).ok).toBe(true);
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    });
+    const arrowResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "shape_ai_arrow",
       kind: "arrow",
       start: { x: 30, y: 140 },
       end: { x: 180, y: 140 },
       label: "移動",
-    }).ok).toBe(true);
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    });
+    const arcResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "shape_ai_arc",
       kind: "arc",
       points: [
         { x: 40, y: 210 },
@@ -1291,21 +1308,21 @@ describe("SigmaDoc draft mutation tools", () => {
       ],
       arrowheadStart: "dot",
       arrowheadEnd: "arrow",
-    }).ok).toBe(true);
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    });
+    const labelResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "shape_ai_label",
       kind: "text",
       x: 200,
       y: 20,
       tex: "x^2+1",
-    }).ok).toBe(true);
+    });
 
+    expect([triangleResult, arrowResult, arcResult, labelResult].every((result) => result.ok)).toBe(true);
     const snapshot = session.draftDocument.pageLayout?.overlay?.overlaySnapshot;
-    const triangle = snapshot?.shapes.find((shape): shape is OverlayGeoShape => shape.type === "geo" && shape.id === "shape_ai_triangle");
-    const arrow = snapshot?.shapes.find((shape): shape is OverlayArrowShape => shape.type === "arrow" && shape.id === "shape_ai_arrow");
-    const arc = snapshot?.shapes.find((shape) => shape.type === "arc" && shape.id === "shape_ai_arc");
-    const label = snapshot?.shapes.find((shape): shape is OverlayTextShape => shape.type === "text" && shape.id === "shape_ai_label");
+    const triangle = createdShape<OverlayGeoShape>(session, triangleResult, "geo");
+    const arrow = createdShape<OverlayArrowShape>(session, arrowResult, "arrow");
+    const arc = createdShape(session, arcResult, "arc");
+    const label = createdShape<OverlayTextShape>(session, labelResult, "text");
 
     expect(snapshot?.shapes.some((shape) => shape.type === "graph2dShape")).toBe(false);
     expect(triangle).toMatchObject({
@@ -1419,22 +1436,20 @@ describe("SigmaDoc draft mutation tools", () => {
   it("builds text and callout shapes the overlay validator accepts", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    const textResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "shape_valid_text",
       kind: "text",
       text: "本文",
       tex: undefined,
-    }).ok).toBe(true);
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    });
+    const calloutResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "shape_valid_callout",
       kind: "callout",
       text: "注意",
-    }).ok).toBe(true);
+    });
 
-    const shapes = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
-    const built = shapes.filter((shape) => shape.id === "shape_valid_text" || shape.id === "shape_valid_callout");
+    expect(textResult.ok && calloutResult.ok).toBe(true);
+    const built = [createdShape(session, textResult, "text"), createdShape(session, calloutResult, "callout")];
 
     expect(built).toHaveLength(2);
     for (const shape of built) {
@@ -1445,16 +1460,15 @@ describe("SigmaDoc draft mutation tools", () => {
   it("gives an inserted text shape the default width when the AI names none", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    const shapeAutoTextResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "shape_auto_text",
       kind: "text",
       x: 20,
       y: 30,
       text: "あいうえおかきくけこ",
-    }).ok).toBe(true);
-    const snapshot = session.draftDocument.pageLayout?.overlay?.overlaySnapshot;
-    const autoText = snapshot?.shapes.find((shape): shape is OverlayTextShape => shape.type === "text" && shape.id === "shape_auto_text");
+    });
+    expect(shapeAutoTextResult.ok).toBe(true);
+    const autoText = createdShape<OverlayTextShape>(session, shapeAutoTextResult, "text");
 
     // The same default every other creation path takes — a text box's width is chosen, and a tool
     // that chose nothing gets the choice everyone else gets.
@@ -1467,43 +1481,42 @@ describe("SigmaDoc draft mutation tools", () => {
   it("uses radius arguments as the rendered size for circles and ellipses", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    const shapeRadiusCircleResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "shape_radius_circle",
       kind: "circle",
       x: 24,
       y: 36,
       r: 42,
-    }).ok).toBe(true);
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    });
+    expect(shapeRadiusCircleResult.ok).toBe(true);
+    const shapeRadiusEllipseResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "shape_radius_ellipse",
       kind: "ellipse",
       x: 147.4,
       y: 600.1,
       rx: 111,
       ry: 48,
-    }).ok).toBe(true);
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    });
+    expect(shapeRadiusEllipseResult.ok).toBe(true);
+    const shapeRadiusEllipseRxOnlyResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "shape_radius_ellipse_rx_only",
       kind: "ellipse",
       rx: 40,
       label: "あいうえおかきくけこさしすせそたちつてと",
-    }).ok).toBe(true);
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    });
+    expect(shapeRadiusEllipseRxOnlyResult.ok).toBe(true);
+    const shapeRadiusEllipseRyOnlyResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "shape_radius_ellipse_ry_only",
       kind: "ellipse",
       ry: 30,
       label: "あいうえおかきくけこさしすせそたちつてと",
-    }).ok).toBe(true);
+    });
+    expect(shapeRadiusEllipseRyOnlyResult.ok).toBe(true);
 
-    const snapshot = session.draftDocument.pageLayout?.overlay?.overlaySnapshot;
-    const circle = snapshot?.shapes.find((shape): shape is OverlayGeoShape => shape.type === "geo" && shape.id === "shape_radius_circle");
-    const ellipse = snapshot?.shapes.find((shape): shape is OverlayGeoShape => shape.type === "geo" && shape.id === "shape_radius_ellipse");
-    const ellipseRxOnly = snapshot?.shapes.find((shape): shape is OverlayGeoShape => shape.type === "geo" && shape.id === "shape_radius_ellipse_rx_only");
-    const ellipseRyOnly = snapshot?.shapes.find((shape): shape is OverlayGeoShape => shape.type === "geo" && shape.id === "shape_radius_ellipse_ry_only");
+    const circle = createdShape<OverlayGeoShape>(session, shapeRadiusCircleResult, "geo");
+    const ellipse = createdShape<OverlayGeoShape>(session, shapeRadiusEllipseResult, "geo");
+    const ellipseRxOnly = createdShape<OverlayGeoShape>(session, shapeRadiusEllipseRxOnlyResult, "geo");
+    const ellipseRyOnly = createdShape<OverlayGeoShape>(session, shapeRadiusEllipseRyOnlyResult, "geo");
 
     expect(circle).toMatchObject({
       x: 24,
@@ -1522,15 +1535,14 @@ describe("SigmaDoc draft mutation tools", () => {
   it("takes the width the AI asked for and derives the height from the content", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    const shapeFixedTextResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "shape_fixed_text",
       kind: "text",
       text: "一行目\n二行目",
       w: 120,
-    }).ok).toBe(true);
-    const fixedText = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes
-      .find((shape): shape is OverlayTextShape => shape.type === "text" && shape.id === "shape_fixed_text");
+    });
+    expect(shapeFixedTextResult.ok).toBe(true);
+    const fixedText = createdShape<OverlayTextShape>(session, shapeFixedTextResult, "text");
 
     expect(fixedText?.props).toMatchObject({ w: 120, h: 32 });
   });
@@ -1572,17 +1584,16 @@ describe("SigmaDoc draft mutation tools", () => {
   it("expands labeled ordinary shapes when AI omits width and height", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    const shapeAutoLabelResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "shape_auto_label",
       kind: "rectangle",
       x: 20,
       y: 30,
       label: "あいうえおかきくけこさしすせそたちつてと",
-    }).ok).toBe(true);
+    });
+    expect(shapeAutoLabelResult.ok).toBe(true);
 
-    const snapshot = session.draftDocument.pageLayout?.overlay?.overlaySnapshot;
-    const shape = snapshot?.shapes.find((item): item is OverlayGeoShape => item.type === "geo" && item.id === "shape_auto_label");
+    const shape = createdShape<OverlayGeoShape>(session, shapeAutoLabelResult, "geo");
 
     expect(shape?.props.w).toBe(352);
     expect(shape?.props.h).toBe(96);
@@ -1608,14 +1619,14 @@ describe("SigmaDoc draft mutation tools", () => {
   it("inserts an empty callout as one rich-text-capable shape", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    const calloutSimpleResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "callout_simple",
       kind: "callout",
-    }).ok).toBe(true);
+    });
+    expect(calloutSimpleResult.ok).toBe(true);
 
     const snapshot = session.draftDocument.pageLayout?.overlay?.overlaySnapshot;
-    const callout = snapshot?.shapes.find((shape): shape is OverlayCalloutShape => shape.type === "callout" && shape.id === "callout_simple");
+    const callout = createdShape<OverlayCalloutShape>(session, calloutSimpleResult, "callout");
 
     expect(callout).toMatchObject({
       type: "callout",
@@ -1642,15 +1653,15 @@ describe("SigmaDoc draft mutation tools", () => {
   it("inserts callout with text and auto-sizes based on text", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    const calloutWithTextResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "callout_with_text",
       kind: "callout",
       text: "短い文字",
-    }).ok).toBe(true);
+    });
+    expect(calloutWithTextResult.ok).toBe(true);
 
     const snapshot = session.draftDocument.pageLayout?.overlay?.overlaySnapshot;
-    const callout = snapshot?.shapes.find((shape): shape is OverlayCalloutShape => shape.type === "callout" && shape.id === "callout_with_text");
+    const callout = createdShape<OverlayCalloutShape>(session, calloutWithTextResult, "callout");
 
     expect(callout).toBeDefined();
     expect(callout?.props.w).toBeGreaterThan(40); // Minimum plus padding
@@ -1664,15 +1675,15 @@ describe("SigmaDoc draft mutation tools", () => {
   it("inserts callout with long text and groups them properly", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    const calloutLongTextResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "callout_long_text",
       kind: "callout",
       text: "これは非常に長いテキストです。複数行に渡って、吹き出しの枠内に収まる必要があります。このテキストは充分に長いので、検証するのに適しています。",
-    }).ok).toBe(true);
+    });
+    expect(calloutLongTextResult.ok).toBe(true);
 
     const snapshot = session.draftDocument.pageLayout?.overlay?.overlaySnapshot;
-    const callout = snapshot?.shapes.find((shape): shape is OverlayCalloutShape => shape.type === "callout" && shape.id === "callout_long_text");
+    const callout = createdShape<OverlayCalloutShape>(session, calloutLongTextResult, "callout");
 
     expect(callout).toBeDefined();
     expect(callout?.props.w).toBeGreaterThan(120);
@@ -1684,18 +1695,17 @@ describe("SigmaDoc draft mutation tools", () => {
   it("respects explicit w/h for callout with text", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    const calloutFixedSizeResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "callout_fixed_size",
       kind: "callout",
       text: "固定サイズ",
       w: 200,
       h: 100,
       cornerRadius: 26,
-    }).ok).toBe(true);
+    });
+    expect(calloutFixedSizeResult.ok).toBe(true);
 
-    const snapshot = session.draftDocument.pageLayout?.overlay?.overlaySnapshot;
-    const callout = snapshot?.shapes.find((shape): shape is OverlayCalloutShape => shape.type === "callout" && shape.id === "callout_fixed_size");
+    const callout = createdShape<OverlayCalloutShape>(session, calloutFixedSizeResult, "callout");
 
     expect(callout?.props.w).toBe(200);
     expect(callout?.props.h).toBe(100);
@@ -1710,15 +1720,13 @@ describe("SigmaDoc draft mutation tools", () => {
     // Callout without text should allow w/h
     const result1 = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "callout_with_wh",
       kind: "callout",
       w: 150,
       h: 80,
     });
 
     expect(result1.ok).toBe(true);
-    const snapshot = session.draftDocument.pageLayout?.overlay?.overlaySnapshot;
-    const callout = snapshot?.shapes.find((shape): shape is OverlayCalloutShape => shape.type === "callout" && shape.id === "callout_with_wh");
+    const callout = createdShape<OverlayCalloutShape>(session, result1, "callout");
     expect(callout?.props.w).toBe(150);
     expect(callout?.props.h).toBe(80);
   });
@@ -1741,15 +1749,15 @@ describe("SigmaDoc draft mutation tools", () => {
   it("keeps the block anchor on the single callout object", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    const calloutAnchorTestResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "callout_anchor_test",
       kind: "callout",
       text: "テスト",
-    }).ok).toBe(true);
+    });
+    expect(calloutAnchorTestResult.ok).toBe(true);
 
     const snapshot = session.draftDocument.pageLayout?.overlay?.overlaySnapshot;
-    const callout = snapshot?.shapes.find((shape): shape is OverlayCalloutShape => shape.type === "callout" && shape.id === "callout_anchor_test");
+    const callout = createdShape<OverlayCalloutShape>(session, calloutAnchorTestResult, "callout");
 
     expect(callout).toBeDefined();
     expect(callout?.anchor).toMatchObject({ type: "block", blockId: "p_1" });
@@ -1951,7 +1959,6 @@ describe("SigmaDoc draft mutation tools", () => {
 
     const result = executeSigmaDocAgentDraftTool(session, "draft_insert_table", {
       targetId: "p_1",
-      id: "table_ai_variation_complex",
       kind: "variation",
       cells: [
         ["x", "-\\infty", "", "-1", "", "2", "", "\\infty"],
@@ -1961,8 +1968,7 @@ describe("SigmaDoc draft mutation tools", () => {
     });
 
     expect(result.ok).toBe(true);
-    const table = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes
-      .find((shape): shape is OverlayTableShape => shape.type === "tableShape" && shape.id === "table_ai_variation_complex")
+    const table = createdShape<OverlayTableShape>(session, result, "tableShape")
       ?.props.table;
     expect(table?.kind).toBe("variation");
     expect(table?.columns).toHaveLength(8);
@@ -1984,7 +1990,6 @@ describe("SigmaDoc draft mutation tools", () => {
 
     const result = executeSigmaDocAgentDraftTool(session, "draft_insert_table", {
       targetId: "p_1",
-      id: "table_ai_variation_semantic",
       kind: "variation",
       criticalPoints: ["-1", "2"],
       derivativeSigns: ["f'(x)", "", "+", "0", "-", "0", "+", ""],
@@ -1994,8 +1999,7 @@ describe("SigmaDoc draft mutation tools", () => {
 
     expect(result.ok).toBe(true);
     expect(result.message).toContain("増減表");
-    const shape = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes
-      .find((item): item is OverlayTableShape => item.type === "tableShape" && item.id === "table_ai_variation_semantic");
+    const shape = createdShape<OverlayTableShape>(session, result, "tableShape");
     const table = shape?.props.table;
     expect(table?.kind).toBe("variation");
     expect(shape?.props.w).toBeLessThanOrEqual(500);
@@ -2020,14 +2024,12 @@ describe("SigmaDoc draft mutation tools", () => {
 
     const result = executeSigmaDocAgentDraftTool(session, "draft_insert_table", {
       targetId: "p_1",
-      id: "table_ai_variation_template",
       kind: "variation",
     });
 
     expect(result.ok).toBe(true);
     expect(result.message).toContain("増減表");
-    const table = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes
-      .find((item): item is OverlayTableShape => item.type === "tableShape" && item.id === "table_ai_variation_template")
+    const table = createdShape<OverlayTableShape>(session, result, "tableShape")
       ?.props.table;
 
     expect(table?.kind).toBe("variation");
@@ -2045,7 +2047,6 @@ describe("SigmaDoc draft mutation tools", () => {
 
     const result = executeSigmaDocAgentDraftTool(session, "draft_insert_table", {
       targetId: "p_1",
-      id: "table_ai_variation_convexity",
       kind: "variation",
       cells: [
         ["x", "-\\infty", "", "0", "", "\\infty"],
@@ -2055,8 +2056,7 @@ describe("SigmaDoc draft mutation tools", () => {
     });
 
     expect(result.ok).toBe(true);
-    const table = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes
-      .find((item): item is OverlayTableShape => item.type === "tableShape" && item.id === "table_ai_variation_convexity")
+    const table = createdShape<OverlayTableShape>(session, result, "tableShape")
       ?.props.table;
 
     expect(table?.cells.filter((cell) => cell.content.some((content) => content.type === "trend"))).toHaveLength(0);
@@ -2170,19 +2170,23 @@ describe("commitSigmaDocMutation", () => {
   it("applies updateOverlayShape/alignOverlayShapes/deleteOverlayShapes on shapes inserted earlier in the same session", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_overlay_shape", {
+    const insertA = executeSigmaDocAgentDraftTool(session, "draft_insert_overlay_shape", {
       targetId: "p_1",
       shape: rectangleShape("shape_a"),
-    }).ok).toBe(true);
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_overlay_shape", {
+    });
+    const insertB = executeSigmaDocAgentDraftTool(session, "draft_insert_overlay_shape", {
       targetId: "p_1",
       shape: { ...rectangleShape("shape_b"), x: 40 },
-    }).ok).toBe(true);
+    });
+    expect(insertA.ok && insertB.ok).toBe(true);
+    // Later tools in the same session point at what was inserted by the ids the results reported.
+    const shapeA = createdShape(session, insertA)!.id;
+    const shapeB = createdShape(session, insertB)!.id;
 
     const updateResult = commitSigmaDocMutation(session, {
       operation: "updateOverlayShape",
       summary: "図形の色を更新しました。",
-      shapeId: "shape_a",
+      shapeId: shapeA,
       patch: { props: { color: "#ff0000" } },
     });
     expect(updateResult.ok).toBe(true);
@@ -2190,26 +2194,26 @@ describe("commitSigmaDocMutation", () => {
     const alignResult = commitSigmaDocMutation(session, {
       operation: "alignOverlayShapes",
       summary: "左端で揃えました。",
-      shapeIds: ["shape_a", "shape_b"],
+      shapeIds: [shapeA, shapeB],
       mode: "left",
     });
     expect(alignResult.ok).toBe(true);
 
     let shapes = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
-    expect(shapes.find((shape) => shape.id === "shape_a")).toMatchObject({ props: { color: "#ff0000" } });
-    expect(shapes.find((shape) => shape.id === "shape_b")?.x).toBe(
-      shapes.find((shape) => shape.id === "shape_a")?.x,
+    expect(shapes.find((shape) => shape.id === shapeA)).toMatchObject({ props: { color: "#ff0000" } });
+    expect(shapes.find((shape) => shape.id === shapeB)?.x).toBe(
+      shapes.find((shape) => shape.id === shapeA)?.x,
     );
 
     const deleteResult = commitSigmaDocMutation(session, {
       operation: "deleteOverlayShapes",
       summary: "図形bを削除しました。",
-      shapeIds: ["shape_b"],
+      shapeIds: [shapeB],
     });
     expect(deleteResult.ok).toBe(true);
 
     shapes = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
-    expect(shapes.map((shape) => shape.id)).toEqual(["shape_a"]);
+    expect(shapes.map((shape) => shape.id)).toEqual([shapeA]);
     expect(session.mutationOperations.map((op) => op.operation)).toEqual([
       "updateOverlayShape",
       "alignOverlayShapes",
@@ -2646,16 +2650,15 @@ describe("AI挿入の座標系: shape.x/y は絶対、anchor.dx/dy はブロッ�
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
     const rect = anchorRect(session.draftDocument, "p_1");
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_table", {
+    const tableAbsCoordsResult = executeSigmaDocAgentDraftTool(session, "draft_insert_table", {
       targetId: "p_1",
-      id: "table_abs_coords",
       kind: "variation",
       x: rect.left + 40,
       y: rect.top + 260,
-    }).ok).toBe(true);
+    });
+    expect(tableAbsCoordsResult.ok).toBe(true);
 
-    const table = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes
-      .find((shape): shape is OverlayTableShape => shape.id === "table_abs_coords" && shape.type === "tableShape");
+    const table = createdShape<OverlayTableShape>(session, tableAbsCoordsResult, "tableShape");
     expect(table?.x).toBeCloseTo(rect.left + 40, 6);
     expect(table?.y).toBeCloseTo(rect.top + 260, 6);
     expectAnchorDelta(table?.anchor, { dx: 40, dy: 260 });
@@ -2666,17 +2669,16 @@ describe("AI挿入の座標系: shape.x/y は絶対、anchor.dx/dy はブロッ�
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
     const rect = anchorRect(session.draftDocument, "p_1");
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    const shapeAboveBlockResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "shape_above_block",
       kind: "circle",
       x: rect.left + 10,
       y: rect.top - 60,
       r: 40,
-    }).ok).toBe(true);
+    });
+    expect(shapeAboveBlockResult.ok).toBe(true);
 
-    const circle = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes
-      .find((shape): shape is OverlayGeoShape => shape.id === "shape_above_block" && shape.type === "geo");
+    const circle = createdShape<OverlayGeoShape>(session, shapeAboveBlockResult, "geo");
     expect(circle?.anchor).toMatchObject({ type: "block", blockId: "p_1" });
     expectAnchorDelta(circle?.anchor, { dx: 10, dy: -60 });
     expectAnchorInvariant(session.draftDocument, circle!);
@@ -2685,15 +2687,14 @@ describe("AI挿入の座標系: shape.x/y は絶対、anchor.dx/dy はブロッ�
   it("derives the placement anchor without clamping the requested offset", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    const shapePlacedAboveResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "shape_placed_above",
       kind: "rectangle",
       placement: { anchorBlockId: "p_1", position: "above", offsetY: 40 },
-    }).ok).toBe(true);
+    });
+    expect(shapePlacedAboveResult.ok).toBe(true);
 
-    const rectangle = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes
-      .find((shape): shape is OverlayGeoShape => shape.id === "shape_placed_above" && shape.type === "geo");
+    const rectangle = createdShape<OverlayGeoShape>(session, shapePlacedAboveResult, "geo");
     expect(rectangle?.anchor).toMatchObject({ type: "block", blockId: "p_1", dx: 0, dy: -40 });
     expectAnchorInvariant(session.draftDocument, rectangle!);
   });
@@ -2702,14 +2703,13 @@ describe("AI挿入の座標系: shape.x/y は絶対、anchor.dx/dy はブロッ�
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
     const rect = anchorRect(session.draftDocument, "p_1");
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    const shapeDefaultPosResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "shape_default_pos",
       kind: "rectangle",
-    }).ok).toBe(true);
+    });
+    expect(shapeDefaultPosResult.ok).toBe(true);
 
-    const rectangle = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes
-      .find((shape): shape is OverlayGeoShape => shape.id === "shape_default_pos" && shape.type === "geo");
+    const rectangle = createdShape<OverlayGeoShape>(session, shapeDefaultPosResult, "geo");
     expect(rectangle?.x).toBeCloseTo(rect.left, 6);
     expect(rectangle?.y).toBeCloseTo(rect.top + 24, 6);
     expectAnchorDelta(rectangle?.anchor, { dx: 0, dy: 24 });
@@ -2719,17 +2719,17 @@ describe("AI挿入の座標系: shape.x/y は絶対、anchor.dx/dy はブロッ�
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
     const rect = anchorRect(session.draftDocument, "p_1");
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_graph", {
+    const graphAbsCoordsResult = executeSigmaDocAgentDraftTool(session, "draft_insert_graph", {
       targetId: "p_1",
-      id: "graph_abs_coords",
       x: rect.left + 24,
       y: rect.top + 120,
       axes: { xLabel: "x", yLabel: "y" },
       curves: [{ id: "curve_abs_coords", expr: "x^2" }],
-    }).ok).toBe(true);
+    });
+    expect(graphAbsCoordsResult.ok).toBe(true);
 
     const shapes = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
-    const graph = shapes.find((shape): shape is OverlayGraphShape => shape.id === "graph_abs_coords" && shape.type === "graph2dShape");
+    const graph = createdShape<OverlayGraphShape>(session, graphAbsCoordsResult, "graph2dShape");
     expect(graph?.x).toBeCloseTo(rect.left + 24, 6);
     expect(graph?.y).toBeCloseTo(rect.top + 120, 6);
     expectAnchorDelta(graph?.anchor, { dx: 24, dy: 120 });
@@ -2757,17 +2757,16 @@ describe("AI挿入の座標系: shape.x/y は絶対、anchor.dx/dy はブロッ�
     const session = createSigmaDocAgentSession({ document, selectedId: "p_1" });
     const promptRect = anchorRect(session.draftDocument, "prob_1_prompt");
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+    const shapeOnProblemResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "prob_1",
-      id: "shape_on_problem",
       kind: "circle",
       x: promptRect.left + 30,
       y: promptRect.top + 90,
       r: 40,
-    }).ok).toBe(true);
+    });
+    expect(shapeOnProblemResult.ok).toBe(true);
 
-    const circle = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes
-      .find((shape): shape is OverlayGeoShape => shape.id === "shape_on_problem" && shape.type === "geo");
+    const circle = createdShape<OverlayGeoShape>(session, shapeOnProblemResult, "geo");
     expect(circle?.anchor).toMatchObject({ type: "block", blockId: "prob_1_prompt" });
     expectAnchorDelta(circle?.anchor, { dx: 30, dy: 90 });
     expectAnchorInvariant(session.draftDocument, circle!);
@@ -2777,7 +2776,7 @@ describe("AI挿入の座標系: shape.x/y は絶対、anchor.dx/dy はブロッ�
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
     const rect = anchorRect(session.draftDocument, "p_1");
 
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_overlay_shape", {
+    const result = executeSigmaDocAgentDraftTool(session, "draft_insert_overlay_shape", {
       targetId: "p_1",
       shape: {
         id: "raw_overlay_shape",
@@ -2798,10 +2797,10 @@ describe("AI挿入の座標系: shape.x/y は絶対、anchor.dx/dy はブロッ�
         },
       },
       assets: {},
-    }).ok).toBe(true);
+    });
+    expect(result.ok).toBe(true);
 
-    const shape = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes
-      .find((item) => item.id === "raw_overlay_shape");
+    const shape = createdShape(session, result);
     expectAnchorDelta(shape?.anchor, { dx: 15, dy: 300 });
     expectAnchorInvariant(session.draftDocument, shape!);
   });
@@ -2989,17 +2988,14 @@ describe("normalizeAiShapeGeometryPatch: absolute→local-origin normalization +
         styleId: "itembox",
         blocks: [{
           type: "list",
-          id: "steps",
           listType: "ordered",
           start: 3,
           items: [{
-            id: "step_1",
-            runs: ["式 ", { type: "math", id: "step_math", tex: "x=1" }],
+            runs: ["式 ", { type: "math", tex: "x=1" }],
             nested: [{
               type: "list",
-              id: "notes",
               listType: "bullet",
-              items: [{ id: "note_1", text: "途中式を残す。" }],
+              items: [{ text: "途中式を残す。" }],
             }],
           }],
         }],
@@ -3011,23 +3007,19 @@ describe("normalizeAiShapeGeometryPatch: absolute→local-origin normalization +
       type: "boxBlock",
       blocks: [{
         type: "list",
-        id: "steps",
         listType: "ordered",
         start: 3,
         items: [{
           type: "listItem",
-          id: "step_1",
           children: [
             { type: "text", text: "式 " },
-            { type: "mathInline", id: "step_math", tex: "x=1" },
+            { type: "mathInline", tex: "x=1" },
           ],
           nested: [{
             type: "list",
-            id: "notes",
             listType: "bullet",
             items: [{
               type: "listItem",
-              id: "note_1",
               children: [{ type: "text", text: "途中式を残す。" }],
             }],
           }],
@@ -3774,14 +3766,14 @@ describe("draft_insert_graph3d / draft_update_graph3d", () => {
 
   it("names the actual shape type when the update target is not a graph3dShape", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
-    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_graph", {
+    const inserted = executeSigmaDocAgentDraftTool(session, "draft_insert_graph", {
       targetId: "p_1",
-      id: "graph2d_target",
       curves: [{ id: "curve_target", expr: "x^2" }],
-    }).ok).toBe(true);
+    });
+    expect(inserted.ok).toBe(true);
 
     const result = executeSigmaDocAgentDraftTool(session, "draft_update_graph3d", {
-      shapeId: "graph2d_target",
+      shapeId: createdShape(session, inserted, "graph2dShape")!.id,
       preset: "blank",
     });
 
@@ -3848,3 +3840,359 @@ describe("draft_insert_graph3d / draft_update_graph3d", () => {
     expect(next.view.showAxes).toBe(true);
   });
 });
+
+describe("ids of what the AI writes", () => {
+  const math = (id: string, tex: string) => ({ type: "mathInline" as const, id, tex, display: "inline" as const });
+  /** A formula in the body, in the header, in a later page's footer and in a text shape, and a paragraph to rewrite. */
+  const documentWithFormulas = (extra: Partial<SigmaDocument> = {}) => parseSigmaDocument({
+    ...createDocument([
+      { type: "paragraph", id: "p_source", children: [{ type: "text", text: "元の式 " }, math("m_body", "a^2")] },
+      { type: "paragraph", id: "p_target", children: [{ type: "text", text: "前の文 " }, math("m_own", "b"), { type: "text", text: " 後の文" }] },
+    ]),
+    pageLayout: {
+      header: { enabled: true, blocks: [{ type: "paragraph", id: "header_p", children: [math("m_header", "h")] }] },
+      footer: { enabled: true, pageContents: [{ page: 2, blocks: [{ type: "paragraph", id: "footer_p", children: [math("m_footer", "f")] }] }] },
+      overlay: {
+        overlaySnapshot: {
+          version: 1,
+          assets: {},
+          shapes: [{
+            id: "text_shape", type: "text", x: 0, y: 0, rotation: 0,
+            props: { w: 80, h: 20, color: "#111111", size: "m", blocks: [{ type: "paragraph", id: "shape_p", children: [math("m_shape", "s")] }] },
+          }],
+        },
+      },
+    },
+    ...extra,
+  });
+  /** What the shared document refuses (`DUPLICATE_ID`): an id held by two values anywhere in the document. */
+  const repeatedIds = (value: unknown) => {
+    const seen = new Set<string>();
+    const repeated: string[] = [];
+    const visit = (child: unknown): void => {
+      if (Array.isArray(child)) child.forEach(visit);
+      else if (child && typeof child === "object") {
+        const id = (child as { id?: unknown }).id;
+        if (typeof id === "string") {
+          if (seen.has(id)) repeated.push(id);
+          seen.add(id);
+        }
+        Object.values(child).forEach(visit);
+      }
+    };
+    visit(value);
+    return repeated;
+  };
+  const formulasOf = (document: SigmaDocument, id: string) => {
+    const block = findBlock(document, id) as { children?: Array<{ type: string; id?: string; tex?: string }> } | null;
+    return (block?.children ?? []).filter((child) => child.type === "mathInline");
+  };
+
+  it.each(["m_body", "m_header", "m_footer", "m_shape"])("gives a formula copied with its id (%s) a new id and keeps the paragraph's own", (copied) => {
+    const session = createSigmaDocAgentSession({ document: documentWithFormulas(), selectedId: "p_target" });
+
+    const result = executeSigmaDocAgentDraftTool(session, "draft_update_rich_content", {
+      targetId: "p_target",
+      runs: ["前の文 ", { type: "math", id: "m_own", tex: "b" }, " と ", { type: "math", id: copied, tex: "a^2" }],
+    });
+
+    expect(result.ok).toBe(true);
+    const [own, copy] = formulasOf(session.draftDocument, "p_target");
+    expect(own).toMatchObject({ id: "m_own", tex: "b" });
+    expect(copy).toMatchObject({ tex: "a^2" });
+    expect(copy.id).not.toBe(copied);
+    expect(repeatedIds(session.draftDocument)).toEqual([]);
+    // The proposal carries the new id: the sync server applies the operation, not this document.
+    expect(JSON.stringify(session.operations.at(-1))).toContain(copy.id);
+  });
+
+  it("keeps the block's own ids in a whole-block rewrite and gives formulas copied from elsewhere new ones", () => {
+    const session = createSigmaDocAgentSession({ document: documentWithFormulas(), selectedId: "p_target" });
+
+    const replaced = executeSigmaDocAgentDraftTool(session, "draft_replace_inline_text", {
+      targetId: "p_target",
+      from: 0,
+      to: 2,
+      quote: "前の",
+      replacement: [{ type: "math", id: "m_body", tex: "a^2" }],
+    });
+    expect(replaced.ok).toBe(true);
+    const block = executeSigmaDocAgentDraftTool(session, "draft_replace_block", {
+      targetId: "p_source",
+      block: { type: "paragraph", id: "p_source", children: [math("m_body", "a^3"), math("m_shape", "s"), math("m_fresh", "c")] },
+    });
+    expect(block.ok).toBe(true);
+
+    const source = formulasOf(session.draftDocument, "p_source");
+    expect(source[0]).toMatchObject({ id: "m_body", tex: "a^3" });
+    expect(source.slice(1).map(({ id }) => id)).not.toEqual(expect.arrayContaining(["m_body", "m_shape", "m_fresh"]));
+    expect(formulasOf(session.draftDocument, "p_target").map(({ id }) => id)).not.toContain("m_body");
+    expect(formulasOf(session.draftDocument, "p_target").map(({ id }) => id)).toContain("m_own");
+    expect(repeatedIds(session.draftDocument)).toEqual([]);
+  });
+
+  it("keeps an unchanged formula's id, and the comment on it, when the text around it is rewritten", () => {
+    const comment = {
+      id: "thread_on_b",
+      anchor: { type: "inlineMath" as const, blockId: "p_target", mathInlineId: "m_own", tex: "b" },
+      messages: [{ id: "message_on_b", body: [{ type: "text" as const, text: "この式を確認" }], createdAt: "2026-12-01T00:00:00.000Z" }],
+      createdAt: "2026-12-01T00:00:00.000Z",
+    };
+    const session = createSigmaDocAgentSession({ document: documentWithFormulas({ comments: [comment] }), selectedId: "p_target" });
+
+    const result = executeSigmaDocAgentDraftTool(session, "draft_update_rich_content", {
+      targetId: "p_target",
+      runs: ["書き直した前の文 ", { type: "math", tex: "b" }, " 書き直した後の文"],
+    });
+
+    expect(result.ok).toBe(true);
+    expect(formulasOf(session.draftDocument, "p_target")).toEqual([expect.objectContaining({ id: "m_own", tex: "b" })]);
+    expect(session.draftDocument.comments).toEqual([expect.objectContaining({ id: "thread_on_b", anchor: comment.anchor })]);
+  });
+
+  it("gives everything the AI inserts the app's ids, colliding or not", () => {
+    const session = createSigmaDocAgentSession({ document: documentWithFormulas(), selectedId: "p_target" });
+
+    const result = executeSigmaDocAgentDraftTool(session, "draft_insert_body_content", {
+      targetId: "p_target",
+      blocks: [{ id: "fresh_p", runs: [{ type: "math", id: "fresh_m", tex: "c" }, { type: "math", id: "m_shape", tex: "s" }, { type: "math", id: "m_header", tex: "h" }] }],
+    });
+
+    expect(result.ok).toBe(true);
+    const inserted = session.draftDocument.content.at(-1)!;
+    expect(inserted.id).not.toBe("fresh_p");
+    expect(result.changedIds).toEqual([inserted.id]);
+    const ids = formulasOf(session.draftDocument, inserted.id).map(({ id }) => id);
+    expect(ids).toHaveLength(3);
+    expect(ids).not.toEqual(expect.arrayContaining(["fresh_m"]));
+    expect(ids).not.toEqual(expect.arrayContaining(["m_shape"]));
+    expect(ids).not.toEqual(expect.arrayContaining(["m_header"]));
+    expect(repeatedIds(session.draftDocument)).toEqual([]);
+  });
+
+  it("keeps a table and a graph made in one proposal linked, and reaches them by the ids the results reported", () => {
+    const session = createSigmaDocAgentSession({ document: documentWithFormulas(), selectedId: "p_target" });
+
+    const table = executeSigmaDocAgentDraftTool(session, "draft_insert_table", {
+      targetId: "p_target",
+      id: "my_table",
+      columns: [{ label: "x" }, { label: "y" }],
+      rows: [{ label: "1" }],
+    });
+    const graph = executeSigmaDocAgentDraftTool(session, "draft_insert_graph", {
+      targetId: "p_target",
+      id: "my_graph",
+      axes: { xLabel: "x", yLabel: "y" },
+      curves: [{ id: "curve_linked", expr: "x", label: "y=x" }],
+      showFormulaLabels: true,
+    });
+    expect(table.ok && graph.ok).toBe(true);
+    const tableShape = createdShape<OverlayTableShape>(session, table, "tableShape")!;
+    const graphShape = createdShape<OverlayGraphShape>(session, graph, "graph2dShape")!;
+    expect(tableShape.id).not.toBe("my_table");
+    expect(graphShape.id).not.toBe("my_graph");
+
+    // The graph's labels point at the graph by the id the app gave it.
+    const labelIds = [
+      ...Object.values(graphShape.props.axisLabelTextShapeIds ?? {}),
+      ...(graphShape.props.labelTextShapeIds ?? []),
+    ];
+    expect(labelIds.length).toBeGreaterThan(0);
+    for (const labelId of labelIds) {
+      expect(findOverlayShape(session.draftDocument, labelId)?.anchor).toMatchObject({ type: "shape", shapeId: graphShape.id });
+    }
+
+    // A later call of the same proposal reaches both by the ids the results reported.
+    const aligned = commitSigmaDocMutation(session, {
+      operation: "alignOverlayShapes",
+      summary: "左端で揃えました。",
+      shapeIds: [tableShape.id, graphShape.id],
+      mode: "left",
+    });
+    expect(aligned.ok).toBe(true);
+    expect(findOverlayShape(session.draftDocument, graphShape.id)?.x).toBe(findOverlayShape(session.draftDocument, tableShape.id)?.x);
+    expect(repeatedIds(session.draftDocument)).toEqual([]);
+  });
+
+  /**
+   * The app names what a call keeps before what it writes (`IdAssignment`): an id never leaves the
+   * item that had it before the change, whichever item of the call's input repeats it.
+   */
+  describe("an id stays with the item that had it before the change", () => {
+    const at = "2026-12-01T00:00:00.000Z";
+    const thread = (id: string, anchor: SigmaCommentAnchor) => ({
+      id,
+      anchor,
+      createdAt: at,
+      messages: [{ id: `${id}_message`, body: [{ type: "text" as const, text: "確認" }], createdAt: at }],
+    });
+    const onOwnFormula: SigmaCommentAnchor = { type: "inlineMath", blockId: "p_target", mathInlineId: "m_own", tex: "b" };
+    const onPrompt: SigmaCommentAnchor = { type: "block", blockId: "q_prompt" };
+    /** The formulas fixture, plus a problem and a box, with a comment on a formula and on the problem's prompt. */
+    const documentWithItems = () => {
+      const base = documentWithFormulas();
+      return parseSigmaDocument({
+        ...base,
+        content: [
+          ...base.content,
+          {
+            type: "problem",
+            id: "q",
+            tags: [],
+            lead: [],
+            prompt: [{ type: "paragraph", id: "q_prompt", children: [{ type: "text", text: "問題文 " }, math("q_prompt_m", "x")] }],
+            solution: [{ type: "paragraph", id: "q_solution", children: [{ type: "text", text: "解答 " }, math("q_solution_m", "y")] }],
+            hints: [],
+          },
+          {
+            type: "boxBlock",
+            id: "box",
+            styleId: "fancybox",
+            title: [{ type: "text", text: "枠" }],
+            blocks: [{ type: "paragraph", id: "box_p", children: [{ type: "text", text: "枠の文 " }, math("box_m", "u")] }],
+          },
+        ],
+        comments: [thread("on_m_own", onOwnFormula), thread("on_q_prompt", onPrompt)],
+      });
+    };
+    const sessionOn = (selectedId: string) => createSigmaDocAgentSession({ document: documentWithItems(), selectedId });
+    const textOf = (document: SigmaDocument, id: string) => {
+      const block = findBlock(document, id) as { children?: Array<{ type: string; text?: string; tex?: string }> } | null;
+      return (block?.children ?? []).map((child) => child.type === "text" ? child.text : `$${child.tex}$`).join("");
+    };
+    const problemOf = (document: SigmaDocument) => findBlock(document, "q") as ProblemNode;
+
+    it("update_rich_content: the text the new runs leave unchanged keeps its formulas' ids", () => {
+      const session = sessionOn("p_target");
+
+      const result = executeSigmaDocAgentDraftTool(session, "draft_update_rich_content", {
+        targetId: "p_target",
+        runs: [{ type: "math", id: "m_own", tex: "b" }, " と同じ。前の文 ", { type: "math", id: "m_own", tex: "b" }, " 後の文"],
+      });
+
+      expect(result.ok).toBe(true);
+      const [copy, original] = formulasOf(session.draftDocument, "p_target");
+      expect(original).toMatchObject({ id: "m_own", tex: "b" });
+      expect(copy.id).not.toBe("m_own");
+      expect(repeatedIds(session.draftDocument)).toEqual([]);
+    });
+
+    it("update_problem_content: a named area keeps the ids of its own items", () => {
+      const session = sessionOn("q_solution");
+
+      const result = executeSigmaDocAgentDraftTool(session, "draft_update_problem_content", {
+        targetId: "q",
+        solution: [{ type: "paragraph", id: "q_solution", runs: ["書き直した解答 ", { type: "math", tex: "y" }] }],
+      });
+
+      expect(result.ok).toBe(true);
+      expect(problemOf(session.draftDocument).solution).toEqual([expect.objectContaining({ id: "q_solution" })]);
+      expect(textOf(session.draftDocument, "q_solution")).toBe("書き直した解答 $y$");
+      expect(formulasOf(session.draftDocument, "q_solution")).toEqual([expect.objectContaining({ id: "q_solution_m" })]);
+      expect(repeatedIds(session.draftDocument)).toEqual([]);
+    });
+
+    it("update_problem_answer: the hints written do not take the id of the solution left as it was", () => {
+      const session = sessionOn("q");
+
+      const result = executeSigmaDocAgentDraftTool(session, "draft_update_problem_answer", {
+        targetId: "q",
+        hints: [{ type: "paragraph", id: "q_solution", children: [math("q_solution_m", "y")] }],
+      });
+
+      expect(result.ok).toBe(true);
+      const problem = problemOf(session.draftDocument);
+      expect(problem.solution).toEqual([expect.objectContaining({ id: "q_solution" })]);
+      expect(formulasOf(session.draftDocument, "q_solution")).toEqual([expect.objectContaining({ id: "q_solution_m" })]);
+      expect(problem.hints[0]!.id).not.toBe("q_solution");
+      expect(repeatedIds(session.draftDocument)).toEqual([]);
+    });
+
+    it("boxes: a rewrite keeps the box's items, and an insertion copying them takes new ids", () => {
+      const session = sessionOn("box");
+
+      const rewritten = executeSigmaDocAgentDraftTool(session, "draft_replace_block", {
+        targetId: "box",
+        block: {
+          type: "boxBlock",
+          id: "box",
+          styleId: "fancybox",
+          title: [{ type: "text", text: "枠" }],
+          blocks: [
+            { type: "paragraph", id: "box_p", children: [{ type: "text", text: "書き直した枠の文 " }, math("box_m", "u")] },
+            { type: "paragraph", id: "q_prompt", children: [math("m_header", "h")] },
+          ],
+        },
+      });
+      const inserted = executeSigmaDocAgentDraftTool(session, "draft_insert_body_content", {
+        targetId: "box",
+        blocks: [{ type: "boxBlock", id: "box", styleId: "fancybox", title: "写した枠", blocks: [{ type: "paragraph", id: "box_p", runs: [{ type: "math", id: "box_m", tex: "u" }] }] }],
+      });
+
+      expect(rewritten.ok && inserted.ok).toBe(true);
+      const box = findBlock(session.draftDocument, "box") as BoxBlockNode;
+      expect(box.blocks.map(({ id }) => id)).toEqual(["box_p", expect.not.stringMatching(/^q_prompt$/)]);
+      expect(formulasOf(session.draftDocument, "box_p")).toEqual([expect.objectContaining({ id: "box_m" })]);
+      expect(formulasOf(session.draftDocument, box.blocks[1]!.id)[0]!.id).not.toBe("m_header");
+      expect(problemOf(session.draftDocument).prompt).toEqual([expect.objectContaining({ id: "q_prompt" })]);
+      const copy = session.draftDocument.content.find((block) => block.type === "boxBlock" && block.id !== "box") as BoxBlockNode;
+      expect(copy.blocks[0]!.id).not.toBe("box_p");
+      expect(repeatedIds(session.draftDocument)).toEqual([]);
+    });
+
+    it("insertions: a problem written with ids the document holds takes new ones", () => {
+      const session = sessionOn("q");
+
+      const result = executeSigmaDocAgentDraftTool(session, "draft_create_problem_content", {
+        targetId: "q",
+        id: "q",
+        prompt: [{ type: "paragraph", id: "q_prompt", runs: [{ type: "math", id: "q_prompt_m", tex: "x" }] }],
+        solution: [{ type: "paragraph", id: "box_p", text: "解答" }],
+      });
+
+      expect(result.ok).toBe(true);
+      const created = findBlock(session.draftDocument, result.changedIds[0]!) as ProblemNode;
+      expect(created.id).not.toBe("q");
+      expect(created.prompt[0]!.id).not.toBe("q_prompt");
+      expect(created.solution[0]!.id).not.toBe("box_p");
+      expect(problemOf(session.draftDocument).prompt).toEqual([expect.objectContaining({ id: "q_prompt" })]);
+      expect(repeatedIds(session.draftDocument)).toEqual([]);
+    });
+
+    // The repros of the reviews of #591 and the tables before them are one table:
+    // `sigma-doc-agent-tools.id-cases.test.ts`.
+
+    it("figures: a shape, table or graph written with a shape's id takes a new one", () => {
+      const session = sessionOn("p_target");
+
+      const results = [
+        executeSigmaDocAgentDraftTool(session, "draft_insert_shape", { targetId: "p_target", id: "text_shape", kind: "arrow", start: { x: 30, y: 140 }, end: { x: 180, y: 140 } }),
+        executeSigmaDocAgentDraftTool(session, "draft_insert_table", { targetId: "p_target", id: "text_shape", cells: [["1"]] }),
+        executeSigmaDocAgentDraftTool(session, "draft_insert_graph", { targetId: "p_target", id: "text_shape", curves: [{ expr: "x" }] }),
+      ];
+
+      expect(results.map((result) => result.ok)).toEqual([true, true, true]);
+      for (const result of results) {
+        expect(createdShape(session, result)?.id).not.toBe("text_shape");
+      }
+      expect(findOverlayShape(session.draftDocument, "text_shape")).toMatchObject({ type: "text" });
+      expect(repeatedIds(session.draftDocument)).toEqual([]);
+    });
+  });
+});
+
+/** The overlay shape a tool call created: the app gives it its id, which the result reports. */
+function createdShape<T extends OverlayShape = OverlayShape>(
+  session: { draftDocument: SigmaDocument },
+  result: { changedIds: string[] },
+  type?: OverlayShape["type"],
+): T | undefined {
+  const shapes = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+  return result.changedIds
+    .map((id) => shapes.find((shape) => shape.id === id))
+    .find((shape) => shape !== undefined && (type === undefined || shape.type === type)) as T | undefined;
+}
+
+function findOverlayShape(document: SigmaDocument, id: string) {
+  return document.pageLayout?.overlay?.overlaySnapshot?.shapes.find((shape) => shape.id === id);
+}

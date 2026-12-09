@@ -26,7 +26,8 @@ description: "見出し・段落・箇条書き・数式・囲み枠・コード
 - `targetId` はそのブロックの後ろに入る。文書の末尾は `END_OF_DOCUMENT`。問題の中の段落の直後なら、その段落IDを `targetId` にして `area` は付けない。問題エリアの末尾へ足すときだけ `area`（lead / prompt / solution / hints）を指定する。ホワイトボードでは使えない（文字は `insert_shape` の kind を text にする）。
 - **Markdown が基本**（`content.format` が markdown）。段落・見出し（`#` `##` `###`）・入れ子リスト・コードの囲み・太字・斜体・`$...$` / `$$...$$` の数式が構造になる。ドル記号そのものは `\$` と書く。表・リンク・画像・引用・インラインのコードは構造にならないので使わない。
 - 囲み枠・フォントや文字サイズ・改ページを付けたいときは blocks（`content.format` が blocks）。
-  - 段落 `{"type":"paragraph","id":"ai_p_1","runs":["式 ",{"type":"math","id":"ai_m_1","tex":"x^2+1"},"を考える。"]}`（`align` `lineHeight` `fontFamily` `fontSize` も指定できる）
+  - 段落 `{"type":"paragraph","runs":["式 ",{"type":"math","tex":"x^2+1"},"を考える。"]}`（`align` `lineHeight` `fontFamily` `fontSize` も指定できる）
+  - 新しく作るブロックや数式のIDはアプリが付ける（`id` を書いても使われない）。作ったものを後で指すときは、結果の `toolResult.changedIds` にあるIDを使う。
   - 見出し `{"type":"heading","level":2,"text":"…"}`（level は 1〜3）
   - リスト `{"type":"list","listType":"ordered","markerStyle":"paren","items":["…","…"]}`（`markerStyle` は decimal・paren `(1)`・parenLowerAlpha `(a)`・parenLowerRoman `(i)` など。入れ子は項目の `nested`、項目内の続きは `continuations`）
   - 囲み枠 `{"type":"boxBlock","styleId":"itembox","title":"ポイント","blocks":[…]}`
