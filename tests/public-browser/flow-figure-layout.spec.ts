@@ -25,7 +25,10 @@ const INK = {
   curve: { hex: "#c2410c", hue: 17 },
   /** グラフの描画域に重ねた長方形 (図の SVG がじかに描く)。 */
   frame: { hex: "#2563eb", hue: 221 },
-  /** 図形の文字に書いた数式 (MathLive)。 */
+  /**
+   * 図形の文字に書いた数式 (MathLive)。太字で大きく書く。細い字は Linux の Chromium で色の濃い画素が
+   * 少なく (13px で 16 画素)、描かれていないと数えてしまう。
+   */
   label: { hex: "#16a34a", hue: 142 },
   /** 表の罫線。 */
   table: { hex: "#0d9488", hue: 175 },
@@ -250,16 +253,17 @@ function createFigureDocument(): SigmaDocument {
               x: 0,
               y: 0,
               rotation: 0,
-              anchor: { type: "block", blockId: "p_graph_slot", dx: 400, dy: 250 },
+              // 描画域の上のほう、曲線と軸の目盛りの文字から離れたところに置く。
+              anchor: { type: "block", blockId: "p_graph_slot", dx: 340, dy: 40 },
               props: {
-                w: 60,
-                h: 22,
+                w: 96,
+                h: 36,
                 color: INK.label.hex,
-                size: "s",
+                size: "xl",
                 blocks: [{
                   type: "paragraph",
                   id: "shape_label_p",
-                  children: [{ type: "mathInline", id: "m_label", tex: "y=x^2", display: "inline" }],
+                  children: [{ type: "mathInline", id: "m_label", tex: "\\boldsymbol{y=x^2}", display: "inline" }],
                 }],
               },
             },
