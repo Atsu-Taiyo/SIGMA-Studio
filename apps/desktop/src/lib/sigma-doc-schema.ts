@@ -42,7 +42,7 @@ import {
   isCanonicalFrameSvg,
   MAX_CUSTOM_FRAME_SVG_LENGTH,
 } from "@/features/document/custom-frame";
-import { validateMathTex } from "@/lib/math-tex";
+import { getUndrawableFormulaIssues, getWrittenFormulaIssues } from "@/lib/sigma-doc-formulas";
 import { isSafeCssFontFamily } from "@/features/document/css-safety";
 
 const te = createCurrentLocaleTranslator("error");
@@ -1368,7 +1368,29 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** 文書の問題をすべて挙げる。保存済みの教材の検査 (validate_local_document) に使う。 */
 export function getDocumentIssues(document: SigmaDocument): string[] {
+  return [...collectStructureIssues(document), ...getUndrawableFormulaIssues(document)];
+}
+
+export interface WriteIssueReport {
+  /** 書き込みを止める問題。描けない式は、この書き込みで増えたものだけを含む。 */
+  issues: string[];
+  /** 書き込み前からあった描けない式。書き込みは止めず、検査結果に載せて知らせる。 */
+  existingTexIssues: string[];
+}
+
+/**
+ * 書き込み後の文書 `document` の検査。式は書き込み前の文書 `before` と数で比べる (`getWrittenFormulaIssues`)。
+ * AI の書き込みの式の検査はここと、エージェントの書き込みの確定だけで行う。
+ */
+export function getWriteIssues(document: SigmaDocument, before: readonly SigmaDocument[]): WriteIssueReport {
+  const formulas = getWrittenFormulaIssues(document, before);
+  return { issues: [...collectStructureIssues(document), ...formulas.issues], existingTexIssues: formulas.existingTexIssues };
+}
+
+/** ID・コメントのアンカーなど、式の外の問題。 */
+function collectStructureIssues(document: SigmaDocument): string[] {
   const issues: string[] = [];
   if (isWhiteboardPageLayout(document.pageLayout) && document.content.length > 0) {
     issues.push(te("schemaRecovery.whiteboardContent"));
@@ -1506,13 +1528,10 @@ export function getDocumentIssues(document: SigmaDocument): string[] {
         collectId(child.id, child.type);
       }
 
-      if (child.type === "mathInline") {
-        if (blockId) {
-          const idsForBlock = inlineMathIdsByBlockId.get(blockId) ?? new Set<string>();
-          idsForBlock.add(child.id);
-          inlineMathIdsByBlockId.set(blockId, idsForBlock);
-        }
-        issues.push(...getTexIssues(child.tex, child.id));
+      if (child.type === "mathInline" && blockId) {
+        const idsForBlock = inlineMathIdsByBlockId.get(blockId) ?? new Set<string>();
+        idsForBlock.add(child.id);
+        inlineMathIdsByBlockId.set(blockId, idsForBlock);
       }
     }
   };
@@ -1642,16 +1661,6 @@ function getCommentAnchorIssues(
   return anchor.shapeIds.some((shapeId) => context.overlayShapeIds.has(shapeId))
     ? []
     : [te("schemaRecovery.validation.missingOverlayShape", { threadId })];
-}
-
-export function getTexIssues(tex: string, nodeId: string): string[] {
-  return validateMathTex(tex).map((issue) => {
-    if (issue.code === "unknown-command" && issue.arg) {
-      return te("schemaRecovery.validation.unknownTexCommand", { nodeId, command: issue.arg });
-    }
-
-    return te("schemaRecovery.validation.texError", { nodeId, code: issue.code });
-  });
 }
 
 function isInlineBodyEmpty(children: InlineNode[]): boolean {

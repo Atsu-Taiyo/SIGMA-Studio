@@ -141,11 +141,10 @@ describe("measureTexBoxEm", () => {
   });
 
   // MathLive's `convertLatexToMarkup` is very permissive in practice (it renders unknown commands
-  // as literal/placeholder glyphs rather than throwing), so the heuristic branch is normally only
-  // reached in the Electron-main/MCP MathLive stub (which emits no `ML__strut` markup at all) *and*
-  // KaTeX also rejects the input (a genuinely undefined control sequence). We simulate the stub by
-  // mocking `convertLatexToMarkupCached` to return strut-free markup, matching that real shape.
-  describe("when MathLive produces no struts (stub environment) and KaTeX also fails", () => {
+  // as literal/placeholder glyphs rather than throwing), so the heuristic branch is only reached when
+  // MathLive emits no `ML__strut` markup *and* KaTeX also rejects the input (a genuinely undefined
+  // control sequence). We simulate strut-free MathLive output by mocking `convertLatexToMarkupCached`.
+  describe("when MathLive produces no struts and KaTeX also fails", () => {
     it("falls back to the heuristic branch", async () => {
       vi.resetModules();
       vi.doMock("@/lib/math-tex", async () => {
