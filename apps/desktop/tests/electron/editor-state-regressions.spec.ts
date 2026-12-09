@@ -489,9 +489,9 @@ test("the image context menu opacity slider is reachable and adjustable by keybo
   const slider = page.getByTestId("overlay-image-opacity-slider");
   await expect(slider).toBeVisible();
   await expect(slider).toHaveValue("1");
-  // The toolbar and menu can gain or lose tab stops, so stop when focus actually reaches the slider.
+  // Tab can wrap through the editor toolbar before reaching the open menu.
   const focusedSlider = slider.and(page.locator(":focus"));
-  for (let tab = 0; tab < 40 && await focusedSlider.count() === 0; tab++) {
+  for (let tab = 0; tab < 100 && await focusedSlider.count() === 0; tab++) {
     await page.keyboard.press("Tab");
   }
   await expect(slider, "Tab should reach the image opacity slider").toBeFocused({ timeout: 1_000 });
