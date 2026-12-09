@@ -1307,7 +1307,7 @@ test("the hover card's embedded composer sends a follow-up in place, bound to th
   expect(placement.top).toBeGreaterThanOrEqual(placement.menubarBottom);
   expect(placement.bottom).toBeLessThanOrEqual(placement.viewportHeight);
   const composer = card.locator(".ai-run-card-composer");
-  await expect(composer.locator(".ai-chat-icon-button")).toBeVisible();
+  await expect(composer.getByRole("button", { name: "コンテキストを追加" })).toBeVisible();
   await composer.locator(".ai-chat-input").fill("用語も補足して");
   await composer.locator(".ai-chat-send-button").click();
   await page.screenshot({ path: `${test.info().outputPath("review-shots")}/h1-hovercard-inplace-composer.png`, fullPage: false });

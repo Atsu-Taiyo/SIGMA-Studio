@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { renderProviderMark } from "@/components/branding/provider-logos";
 import { AiThinkingOrb } from "@/components/branding/AiThinkingOrb";
 import { AiProposalDecisionButton } from "@/components/editor/AiProposalDecisionButton";
+import { IconButton } from "@/components/ui/Button";
 import { WebMcpDockSection } from "@/components/editor/webmcp/WebMcpDockSection";
 import type { WebMcpHistoryEntry } from "@/components/editor/webmcp/webmcp-history";
 import { Shimmer } from "@/components/ui/Shimmer";
@@ -473,9 +474,9 @@ export function AiTaskDockPanel({
           <span className="ai-task-dock-count">{rows.length + otherDocumentRows.length}</span>
         )}
         {onClose && (
-          <button type="button" className="ai-task-dock-close" onClick={onClose} title={tCommon("actions.close")} aria-label={tCommon("actions.close")}>
+          <IconButton tone="ghost" size="xs" label={tCommon("actions.close")} onClick={onClose}>
             <X size={14} aria-hidden="true" />
-          </button>
+          </IconButton>
         )}
       </header>
       {webMcpInstructionScopeId && (
@@ -552,15 +553,15 @@ export function AiTaskDockOtherDocumentRow({
       </button>
       {(row.status === "running" || row.status === "waiting") && row.runId && (
         <div className="ai-task-dock-actions">
-          <button
-            type="button"
-            className="ai-task-dock-action ai-task-dock-action--icon ai-task-dock-action--stop"
+          <IconButton
+            tone="secondary"
+            size="xs"
+            className="ai-task-dock-action--stop"
+            label={t("dock.stop")}
             onClick={() => row.runId && cancelRun(row.runId)}
-            title={t("dock.stop")}
-            aria-label={t("dock.stop")}
           >
             <Square size={8} fill="currentColor" aria-hidden="true" />
-          </button>
+          </IconButton>
         </div>
       )}
     </div>
@@ -898,27 +899,27 @@ export function AiTaskDockRow({
       </div>
       <div className="ai-task-dock-actions">
         {(row.status === "running" || row.status === "waiting") && row.runId && (
-          <button
-            type="button"
-            className="ai-task-dock-action ai-task-dock-action--icon ai-task-dock-action--stop"
+          <IconButton
+            tone="secondary"
+            size="xs"
+            className="ai-task-dock-action--stop"
+            label={t("dock.stop")}
             onClick={() => row.runId && cancelRun(row.runId)}
-            title={t("dock.stop")}
-            aria-label={t("dock.stop")}
           >
             <Square size={8} fill="currentColor" aria-hidden="true" />
-          </button>
+          </IconButton>
         )}
         {row.status === "proposal" && !isStale && (
           <>
             <AiProposalDecisionButton
               decision="dismiss"
-              className="ai-task-dock-action ai-task-dock-action--icon"
+              className="ai-task-dock-action"
               disabled={busy}
               onClick={() => onDismissGroup(row.proposalIds)}
             />
             <AiProposalDecisionButton
               decision="apply"
-              className="ai-task-dock-action ai-task-dock-action--icon"
+              className="ai-task-dock-action"
               disabled={busy}
               onClick={() => void runApply()}
             />

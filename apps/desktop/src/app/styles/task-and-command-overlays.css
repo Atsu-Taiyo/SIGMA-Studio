@@ -122,28 +122,6 @@
   font-size: 11px;
 }
 
-.ai-task-dock-close {
-  appearance: none;
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-
-.ai-task-dock-close:hover,
-.ai-task-dock-close:focus-visible {
-  background: var(--surface-soft);
-  color: var(--text-primary);
-  outline: none;
-}
-
 /* Web版だけ dock の中に入るWebMCP区画: エージェントとの接続状態と、教材ごとの
    自由記述指示。デスクトップとSDK埋め込みでは webMcpInstructionScopeId が渡らない
    ので描かれない。list より先に置き、縮まないようにして list 側だけをスクロールさせる。 */
@@ -420,16 +398,6 @@
   cursor: pointer;
 }
 
-.ai-task-dock-action--icon:not(.ai-proposal-decision-button) {
-  justify-content: center;
-  width: 24px;
-  padding: 0;
-}
-
-.ai-task-dock-action--stop {
-  border-color: #111111;
-}
-
 .ai-task-dock-action:not(.ai-proposal-decision-button):hover:not(:disabled),
 .ai-task-dock-action:not(.ai-proposal-decision-button):focus-visible {
   background: var(--surface-soft);
@@ -558,6 +526,7 @@
 
 .paged-render .a4-page-sheet {
   border-color: transparent;
+  outline: none;
   box-shadow: none;
 }
 

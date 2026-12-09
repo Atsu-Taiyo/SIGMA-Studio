@@ -14,7 +14,6 @@ import {
   Plus,
   Sparkles,
   SquarePen,
-  X,
 } from "lucide-react";
 import { AntigravityMark, ClaudeMark, OpenAiMark, SigmaAiMark, renderModelMark } from "@/components/branding/provider-logos";
 import { AiChatTextInput } from "@/components/editor/AiChatTextInput";
@@ -27,6 +26,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@/components/ui/Menu";
+import { IconButton } from "@/components/ui/Button";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { SearchField } from "@/components/ui/SearchField";
 import { getAiEditReferenceKey, getReferenceDisplayLabel } from "@/lib/ai/ai-edit-reference";
@@ -48,6 +48,7 @@ import { AiImageAnnotationDialog } from "@/features/ai-edit/view/AiImageAnnotati
 import { buildSelectedShapesAttachmentName } from "@/lib/ai/ai-edit-attachment-names";
 import { isImageAttachment } from "@/features/ai-edit/application/ai-chat-attachments";
 import {
+  ChipRemoveButton,
   MentionedDocumentChip,
   AiResourceChip,
   SigmaDocMentionPopover,
@@ -205,15 +206,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
                   <AtSign size={11} />
                   <span className="ai-chat-chip-label">{getReferenceDisplayLabel(pinnedReference, t, tEditor)}</span>
                   {onRemovePinnedReference && (
-                    <button
-                      type="button"
-                      className="ai-chat-chip-remove"
-                      title={t("reference.clear")}
-                      aria-label={t("reference.clear")}
-                      onClick={() => onRemovePinnedReference(pinnedKey)}
-                    >
-                      <X size={12} />
-                    </button>
+                    <ChipRemoveButton label={t("reference.clear")} onClick={() => onRemovePinnedReference(pinnedKey)} />
                   )}
                 </span>
               );
@@ -237,15 +230,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
                 {selectedOverlayNonImageShapeCount > 0 && (
                   <span className="ai-chat-chip-meta">{t("reference.plusShapes", { replace: { count: selectedOverlayNonImageShapeCount } })}</span>
                 )}
-                <button
-                  type="button"
-                  className="ai-chat-chip-remove"
-                  title={t("reference.clear")}
-                  aria-label={t("reference.clear")}
-                  onClick={dismissReferenceChip}
-                >
-                  <X size={12} />
-                </button>
+                <ChipRemoveButton label={t("reference.clear")} onClick={dismissReferenceChip} />
               </span>
             )}
             {attachments.map((attachment) => (
@@ -377,18 +362,18 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
           className={`ai-chat-toolbar${composerVariant === "inline" && onPromoteToSidebar ? " ai-chat-toolbar--inline" : ""}`.trim()}
         >
           <div className="ai-chat-add-wrap">
-            <button
+            <IconButton
               ref={contextPickerToggleRef}
-              type="button"
-              className="ai-chat-icon-button"
-              title={t("composer.addContext")}
-              aria-label={t("composer.addContext")}
+              tone="secondary"
+              size="sm"
+              label={t("composer.addContext")}
               aria-expanded={contextMenuOpen}
               onClick={toggleContextMenu}
             >
               <Plus size={16} />
-            </button>
+            </IconButton>
             {contextMenuOpen && (
+              // eslint-disable-next-line design-system/use-menu -- 検索欄つきの候補選び。共通の Menu (Radix) は中の入力欄で打った文字でも項目へ焦点を移すので、検索欄と矢印キーをここで扱う
               <div
                 ref={contextPickerRef}
                 className="ai-chat-context-menu ai-chat-context-picker"
@@ -667,28 +652,27 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
           </div>
           <AiUsageButton provider={provider} contextUsage={contextUsage} onOpenUsageSettings={onOpenUsageSettings} />
           {composerVariant === "inline" && onPromoteToSidebar && (
-            <button
-              type="button"
-              className="ai-chat-icon-button ai-inline-to-sidebar"
-              title={t("run.openInSideChat")}
-              aria-label={t("run.openInSideChat")}
+            <IconButton
+              tone="secondary"
+              size="sm"
+              className="ai-inline-to-sidebar"
+              label={t("run.openInSideChat")}
               onClick={onPromoteToSidebar}
             >
               <PanelRight size={14} />
-            </button>
+            </IconButton>
           )}
-          <button
-            type="button"
+          <IconButton
+            tone="primary"
             className="ai-chat-send-button"
             disabled={historyLoading}
             // R3: stays enabled while the room is running — sending queues a
             // follow-up turn instead of blocking on the in-flight run.
-            title={historyLoading ? t("chat.historyLoading") : isRunning ? t("composer.sendQueued") : t("composer.send")}
-            aria-label={historyLoading ? t("chat.historyLoading") : isRunning ? t("composer.sendQueued") : t("composer.send")}
+            label={historyLoading ? t("chat.historyLoading") : isRunning ? t("composer.sendQueued") : t("composer.send")}
             onClick={() => void runEdit()}
           >
             <ArrowUp size={16} strokeWidth={2.5} aria-hidden="true" />
-          </button>
+          </IconButton>
         </div>
       </div>
       {annotationAttachment ? (

@@ -1,5 +1,6 @@
 "use client";
 import { AtSign, File as FileIcon, FileText, MessageSquarePlus, MessageSquareText, Sparkles, X } from "lucide-react";
+import { IconButton } from "@/components/ui/Button";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { resolveAiResourceDisplayMetadata } from "@/lib/ai/ai-resource-display";
 import type { AiEditAttachment, AiEditMentionedDocumentContext } from "@/lib/ai/sigma-doc-agent-tools";
@@ -13,7 +14,7 @@ export const AI_CHAT_IMAGE_FRAME_ASPECT_RATIO = 1.18;
 
 /**
  * 画像の左上に置く「画像にコメント」ボタン。コメントがあれば件数を見せる。
- * 右上の × と同じ大きさ・面で、画像を開かなくても付けられることが分かるようにする。
+ * 右上の × (IconButton の xs、24px) と同じ高さ・面で、画像を開かなくても付けられることが分かるようにする。
  */
 export function AttachmentAnnotateButton({
   name,
@@ -42,6 +43,19 @@ export function AttachmentAnnotateButton({
     </button>
   );
 }
+/**
+ * 参照・添付のチップの中の小さな×。チップは文字1行の高さ (22px) なので、共通の IconButton (最小 24px) ではなく
+ * チップに合わせた16pxの押し場所にする (WCAG 2.5.8 の inline の例外。DESIGN.md > Buttons)。
+ */
+export function ChipRemoveButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    // eslint-disable-next-line design-system/use-icon-button -- 文中のチップに入る16pxの×。WCAG 2.5.8 の inline の例外で、IconButton の最小 (24px) ではチップの高さが変わる
+    <button type="button" className="ai-chat-chip-remove" title={label} aria-label={label} onClick={onClick}>
+      <X size={12} />
+    </button>
+  );
+}
+
 export function MentionedDocumentChip({
   item,
   onRemove,
@@ -54,15 +68,7 @@ export function MentionedDocumentChip({
     <span className="ai-chat-chip" data-reference-kind="sigma-doc" title={item.documentPath || item.title}>
       <FileText size={12} />
       <span className="ai-chat-chip-label">{item.title}</span>
-      <button
-        type="button"
-        className="ai-chat-chip-remove"
-        title={t("composer.removeMention")}
-        aria-label={t("composer.removeMention")}
-        onClick={onRemove}
-      >
-        <X size={12} />
-      </button>
+      <ChipRemoveButton label={t("composer.removeMention")} onClick={onRemove} />
     </span>
   );
 }
@@ -75,15 +81,7 @@ export function AiResourceChip({ item, onRemove }: { item: DesktopAiResourceMani
       <Sparkles size={12} />
       <span className="ai-chat-chip-label">{display.title}</span>
       <span className="ai-chat-chip-meta">{t("composer.skills")}</span>
-      <button
-        type="button"
-        className="ai-chat-chip-remove"
-        title={t("composer.removeResource")}
-        aria-label={t("composer.removeResource")}
-        onClick={onRemove}
-      >
-        <X size={12} />
-      </button>
+      <ChipRemoveButton label={t("composer.removeResource")} onClick={onRemove} />
     </span>
   );
 }
@@ -206,15 +204,7 @@ export function AttachmentPreview({
       <span className="ai-chat-chip ai-chat-file-chip" data-reference-kind="attachment" title={attachment.name}>
         <FileIcon size={12} />
         <span className="ai-chat-chip-label">{attachment.name}</span>
-        <button
-          type="button"
-          className="ai-chat-chip-remove"
-          title={t("attachment.remove")}
-          aria-label={t("attachment.remove")}
-          onClick={onRemove}
-        >
-          <X size={12} />
-        </button>
+        <ChipRemoveButton label={t("attachment.remove")} onClick={onRemove} />
       </span>
     );
   }
@@ -249,15 +239,9 @@ export function AttachmentPreview({
           onClick={onAnnotate}
         />
       ) : null}
-      <button
-        type="button"
-        className="ai-chat-attachment-remove"
-        title={t("attachment.remove")}
-        aria-label={t("attachment.remove")}
-        onClick={onRemove}
-      >
+      <IconButton tone="secondary" size="xs" className="ai-chat-attachment-remove" label={t("attachment.remove")} onClick={onRemove}>
         <X size={13} />
-      </button>
+      </IconButton>
     </div>
   );
 }

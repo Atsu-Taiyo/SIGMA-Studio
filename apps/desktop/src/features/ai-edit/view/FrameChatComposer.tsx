@@ -7,6 +7,7 @@ import { renderModelMark, renderProviderMark } from "@/components/branding/provi
 import { AiChatTextInput } from "@/components/editor/AiChatTextInput";
 import { AiModelButtonLabel } from "@/components/editor/AiModelButtonLabel";
 import { AiModelMenuContents } from "@/components/editor/ai-model-menu-contents";
+import { IconButton } from "@/components/ui/Button";
 import {
   Menu,
   MenuContent,
@@ -93,6 +94,7 @@ export function FrameChatComposer({
         <div className={styles.contextRow}>
           <span className={styles.contextChip}>
             {t("frame.chat.reviseChip")}
+            {/* eslint-disable-next-line design-system/use-icon-button -- 文中のチップに入る小さな×。WCAG 2.5.8 の inline の例外で、IconButton の最小 (24px) ではチップの高さが変わる */}
             <button
               type="button"
               className={styles.contextChipRemove}
@@ -187,28 +189,26 @@ export function FrameChatComposer({
           </Menu>
         </div>
         {running ? (
-          <button
-            type="button"
+          <IconButton
+            tone="primary"
             className="ai-chat-send-button"
             data-testid="custom-frame-ai-stop"
-            title={tAi("composer.stop")}
-            aria-label={tAi("composer.stop")}
+            label={tAi("composer.stop")}
             onClick={onStop}
           >
             <Square size={13} fill="currentColor" aria-hidden="true" />
-          </button>
+          </IconButton>
         ) : (
-          <button
-            type="button"
+          <IconButton
+            tone="primary"
             className="ai-chat-send-button"
             data-testid="custom-frame-ai-generate"
             disabled={unavailable || waiting || draft.trim().length === 0}
-            title={t("frame.chat.send")}
-            aria-label={t("frame.chat.send")}
+            label={t("frame.chat.send")}
             onClick={onSubmit}
           >
             <ArrowUp size={16} strokeWidth={2.5} aria-hidden="true" />
-          </button>
+          </IconButton>
         )}
       </div>
     </div>

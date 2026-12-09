@@ -4,14 +4,15 @@
 // メンション/添付/モデル選択なしの最小構成テキストフィールド。AI設定ダイアログの
 // スキル編集画面「AIに下書きさせる」用に切り出した。チャット側のコンポーザーは
 // mentions/attachments/run-controllerと密結合な状態機械を抱えているため、それらを
-// 再利用せず、共通のグローバルCSSクラス(`ai-chat-input-shell` / `ai-chat-input` /
-// `ai-chat-send-button`)だけを再利用して見た目を一致させる(挙動は本コンポーネントが
+// 再利用せず、共通のグローバルCSSクラス(`ai-chat-input-shell` / `ai-chat-input`)と
+// 共通の IconButton (送信・停止) だけを再利用して見た目を一致させる(挙動は本コンポーネントが
 // 単独で持つ制御コンポーネント)。
 //
 import { ArrowUp, Square } from "lucide-react";
 import { forwardRef } from "react";
 import type { KeyboardEvent } from "react";
 
+import { IconButton } from "@/components/ui/Button";
 import { useT } from "@/lib/i18n/react";
 import { AiChatTextInput } from "./AiChatTextInput";
 
@@ -64,27 +65,25 @@ export const ChatPromptField = forwardRef<HTMLTextAreaElement, ChatPromptFieldPr
       />
       <div className="chat-prompt-field-actions">
         {busy ? (
-          <button
-            type="button"
+          <IconButton
+            tone="primary"
             className="ai-chat-send-button"
             disabled={disabled || !onCancel}
-            title={t("composer.stop")}
-            aria-label={t("composer.stop")}
+            label={t("composer.stop")}
             onClick={onCancel}
           >
             <Square size={13} strokeWidth={2.5} aria-hidden="true" />
-          </button>
+          </IconButton>
         ) : (
-          <button
-            type="button"
+          <IconButton
+            tone="primary"
             className="ai-chat-send-button"
             disabled={!canSend}
-            title={t("composer.send")}
-            aria-label={t("composer.send")}
+            label={t("composer.send")}
             onClick={onSubmit}
           >
             <ArrowUp size={16} strokeWidth={2.5} aria-hidden="true" />
-          </button>
+          </IconButton>
         )}
       </div>
     </div>

@@ -80,6 +80,12 @@
   background: color-mix(in srgb, var(--danger) 82%, black);
 }
 
+.button[data-size="xs"] {
+  min-height: 24px;
+  padding: 0 var(--space-sm);
+  font-size: 11px;
+}
+
 .button[data-size="sm"] {
   min-height: 30px;
   padding: var(--space-xs) var(--space-sm);
@@ -95,6 +101,11 @@
   width: 34px;
   padding: 0;
   border-radius: var(--radius-round);
+}
+
+.button[data-icon-only="true"][data-size="xs"] {
+  width: 24px;
+  padding: 0;
 }
 
 .button[data-icon-only="true"][data-size="sm"] {

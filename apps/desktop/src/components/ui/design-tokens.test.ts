@@ -26,6 +26,31 @@ function rootCustomProperties(): Map<string, string> {
   return properties;
 }
 
+/** 注釈を除いたアプリ全体の CSS (globals.css から @import をたどったもの)。 */
+function appCss(): string {
+  return readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+}
+
+/** `selector { … }` の規則 (本文と CSS の中の位置)。同じセレクタの規則が複数あれば全部。 */
+function rulesOf(css: string, selector: string): { at: number; body: string }[] {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return [...css.matchAll(new RegExp(`(?:^|[}\\s])${escaped}\\s*\\{([^}]*)\\}`, "g"))].map((match) => ({ at: match.index, body: match[1] }));
+}
+
+/** z-index の値を数にする。数・`var(--z-…)`・`calc(var(--z-…) ± n)` を :root の値でたどる。 */
+function resolveZIndex(value: string, root: Map<string, string>): number {
+  const trimmed = value.trim();
+  if (/^-?\d+$/.test(trimmed)) return Number(trimmed);
+  const token = /^var\((--[\w-]+)\)$/.exec(trimmed);
+  if (token) return resolveZIndex(root.get(token[1]) ?? "", root);
+  const offset = /^calc\(var\((--[\w-]+)\)\s*([+-])\s*(\d+)\)$/.exec(trimmed);
+  if (offset) {
+    const base = resolveZIndex(root.get(offset[1]) ?? "", root);
+    return offset[2] === "+" ? base + Number(offset[3]) : base - Number(offset[3]);
+  }
+  throw new Error(`z-index を数にできません: ${value}`);
+}
+
 describe("design tokens", () => {
   it("keeps every DESIGN.md color, spacing and radius token defined in CSS with the same value", () => {
     // DESIGN.md says CSS is the source of truth. A token that exists only in the document (as
@@ -63,6 +88,7 @@ describe("design tokens", () => {
       "radius-panel",
       "radius-dialog",
       "shadow-floating",
+      "z-page-floating",
       "z-modal",
       "z-modal-nested",
       "z-tooltip",
@@ -72,15 +98,14 @@ describe("design tokens", () => {
   });
 
   it("keeps icon-only buttons circular through the shared round token", () => {
+    // AIチャットの送信・「＋」も含め、アイコンだけのボタンは共通の IconButton が丸める。
     const buttonCss = readFileSync(new URL("./Button.module.css", import.meta.url), "utf8");
     const globalCss = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
 
     expect(buttonCss).toMatch(
       /\.button\[data-icon-only="true"\]\s*\{[^}]*border-radius:\s*var\(--radius-round\);/,
     );
-    expect(globalCss).toMatch(
-      /\.ai-chat-icon-button,\s*\.ai-chat-send-button\s*\{[^}]*border-radius:\s*var\(--radius-round\);/,
-    );
+    expect(globalCss).not.toMatch(/\.ai-chat-(?:icon|send)-button\s*[,{]/);
   });
 
   it("paints only the destructive confirm button red before hover", () => {
@@ -203,6 +228,45 @@ describe("design tokens", () => {
       /\.table-settings-backdrop\s*\{[^}]*z-index:\s*var\(--z-modal\);/,
     );
     expect(globalCss).not.toMatch(/\.ai-chat-room-dialog-backdrop[^{}]*\{[^}]*z-index:/);
+  });
+
+  it("keeps cards left floating over the page below dialogs opened later", () => {
+    // 固定した AI の実行中カードやヘッダーの設定カードを紙面に残したまま用紙設定などを開いても、
+    // ダイアログ (共通の Modal は --z-modal) と画面全体を覆う画像の拡大表示がカードを覆う。
+    const css = appCss();
+    const root = rootCustomProperties();
+    const modalCss = readFileSync(new URL("./Modal.module.css", import.meta.url), "utf8");
+    const zIndexOf = (selector: string) => {
+      const values = rulesOf(css, selector).flatMap(({ body }) => [...body.matchAll(/z-index:\s*([^;]+);/g)].map((match) => match[1]));
+      expect(values, selector).not.toHaveLength(0);
+      return Math.max(...values.map((value) => resolveZIndex(value, root)));
+    };
+
+    expect(modalCss).toContain("z-index: var(--z-modal);");
+    const dialog = resolveZIndex("var(--z-modal)", root);
+    const lightbox = zIndexOf(".ai-activity-image-lightbox");
+    for (const card of [".ai-run-anchor-card", ".page-running-options-card"]) {
+      expect(zIndexOf(card), card).toBeLessThan(dialog);
+      expect(zIndexOf(card), card).toBeLessThan(lightbox);
+    }
+  });
+
+  it("keeps the yellow adjustment handle a diamond over the round point handle", () => {
+    // 調整ハンドルの要素には .overlay-point-handle も付く。調整ハンドル側で角丸を決めないと、
+    // 点ハンドルの丸 (radius-round) が効いて、45度回したひし形が丸に見える。
+    const css = appCss();
+    const radiusRules = (selector: string) => rulesOf(css, selector).flatMap(({ at, body }) => {
+      const radius = /border-radius:\s*([^;]+);/.exec(body)?.[1].trim();
+      return radius ? [{ at, radius }] : [];
+    });
+    const point = radiusRules(".overlay-point-handle");
+    const adjust = radiusRules(".overlay-adjust-handle");
+
+    expect(point.map((rule) => rule.radius)).toEqual(["var(--radius-round)"]);
+    expect(adjust).toHaveLength(1);
+    expect(adjust[0].radius).not.toMatch(/radius-round|999px|50%/);
+    // 同じ詳細度なので、後に書いた調整ハンドルの角丸が勝つ。
+    expect(adjust[0].at).toBeGreaterThan(point[0].at);
   });
 
   it("keeps portalled tooltips above shared modal layers", () => {

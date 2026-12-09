@@ -6,38 +6,14 @@ code {
   font-size: 11px;
 }
 
-.issue-list {
-  margin: 10px 8px;
-  padding: 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  background: var(--background);
-}
-
-.issue-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 650;
-}
-
-.issue-list p {
-  margin: 7px 0 0;
-  color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
 .editor-canvas {
   min-width: 0;
   overflow: auto;
-  padding: 0 38px 36px;
-  background: #fbfbfb;
+  padding: 0 var(--space-2xl) var(--space-2xl);
+  background: var(--surface);
 }
 
-/* ホワイトボードは無限キャンバスなので、紙モードの額縁 (左右38px・下36px) も
+/* ホワイトボードは無限キャンバスなので、紙モードの額縁 (左右・下の 32px) も
    縦スクロールも持たない。属性セレクタ (詳細度 0,2,0) なので、狭い画面用の
    `.editor-canvas { padding: 12px }` (ファイル下部のメディアクエリ) にも
    記述順によらず勝つ。 */
@@ -59,21 +35,6 @@ code {
   --comment-dock-right-inset: var(--space-lg);
 }
 
-.document-paper {
-  width: min(100%, 920px);
-  min-height: calc(100vh - var(--editor-chrome-height) - var(--editor-pocket-height) - var(--editor-statusbar-height));
-  margin: 0 auto;
-  padding: 36px 62px 72px;
-  border-left: 1px solid var(--border);
-  border-right: 1px solid var(--border);
-  border-top: 0;
-  border-bottom: 0;
-  background: var(--background);
-  font-family: var(--editor-body-font-family);
-  font-size: var(--editor-font-size, 12pt);
-  zoom: var(--editor-zoom, 1);
-}
-
 /* The stack is scaled with a transform, which leaves no footprint of its own, so this
  * reserves the scaled space for it. `--page-stack-natural-*` are published by the page
  * canvas from the stack's untransformed `offsetWidth`/`offsetHeight`. */
@@ -87,35 +48,6 @@ code {
     calc(100vh - var(--editor-chrome-height) - var(--editor-pocket-height) - var(--editor-statusbar-height)),
     calc(var(--page-stack-natural-height, 0px) * var(--editor-zoom, 1))
   );
-}
-
-.page-mode-toolbar {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 46px;
-  margin: 0 -38px 18px;
-  padding: 6px 16px;
-  border-bottom: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.96);
-}
-
-.page-mode-segment {
-  grid-template-columns: repeat(2, 1fr);
-  width: 132px;
-}
-
-.page-shape-tools {
-  padding-inline: 0;
-}
-
-.page-mode-status {
-  margin-left: auto;
-  color: var(--text-muted);
-  font-size: 12px;
 }
 
 /* Zoom scales the picture, never the layout.
@@ -134,12 +66,13 @@ code {
   align-items: center;
   width: max-content;
   min-width: 100%;
-  padding: calc(24px + var(--overlay-bleed-top, 0)) var(--overlay-bleed-x, 0) 64px;
+  padding: calc(var(--space-xl) + var(--overlay-bleed-top, 0)) var(--overlay-bleed-x, 0) var(--space-4xl);
   transform: scale(var(--editor-zoom, 1));
   transform-origin: top left;
 }
 
 .page-stack.comments-visible {
+  /* eslint-disable-next-line design-system/spacing-token -- 余白ではなくコメント欄の場所。.page-comment-gutter (math-and-comments.css) の left の 26px と幅 284px に、右端の 20px を足した幅を空ける */
   padding-right: calc(330px + var(--overlay-bleed-x, 0));
 }
 
@@ -148,10 +81,6 @@ code {
   position: relative;
   width: var(--page-width);
   font-family: var(--editor-body-font-family);
-}
-
-.page-canvas-layers {
-  display: contents;
 }
 
 /* 高さの唯一の出典は `.workspace` のグリッド行 (= 100vh - クローム高 - ステータスバー高)。
@@ -206,7 +135,7 @@ code {
   position: absolute;
   inset: 0;
   z-index: 0;
-  background-color: #fafafa;
+  background-color: var(--surface);
   pointer-events: none;
 }
 
@@ -234,16 +163,6 @@ code {
   pointer-events: none;
 }
 
-.whiteboard-page-canvas.whiteboard-hand-ready,
-.whiteboard-page-canvas.whiteboard-hand-ready * {
-  cursor: grab !important;
-}
-
-.whiteboard-page-canvas.whiteboard-panning,
-.whiteboard-page-canvas.whiteboard-panning * {
-  cursor: grabbing !important;
-}
-
 /* 右下に並ぶ浮遊ピル群。位置は束ねる側が持ち、ピル自身は中身だけを持つ。 */
 .whiteboard-canvas-controls {
   position: absolute;
@@ -266,7 +185,7 @@ code {
   padding: var(--space-xs);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
-  background: rgba(255, 255, 255, 0.94);
+  background: color-mix(in srgb, var(--background) 94%, transparent);
   box-shadow: var(--shadow-floating);
   backdrop-filter: blur(8px);
 }
@@ -354,8 +273,8 @@ code {
 
 .page-content-guide {
   position: absolute;
-  border: 1px dashed rgba(99, 102, 241, 0.22);
-  background: rgba(99, 102, 241, 0.025);
+  border: 1px dashed color-mix(in srgb, var(--accent) 22%, transparent);
+  background: color-mix(in srgb, var(--accent) 2.5%, transparent);
   pointer-events: none;
 }
 
@@ -375,7 +294,7 @@ code {
   bottom: 4px;
   left: 0;
   height: 1px;
-  background: rgba(17, 24, 39, 0.18);
+  background: color-mix(in srgb, var(--text-primary) 18%, transparent);
   content: "";
 }
 
@@ -383,8 +302,8 @@ code {
   position: absolute;
   bottom: 3px;
   height: 3px;
-  border-radius: 999px;
-  background: rgba(15, 118, 110, 0.32);
+  border-radius: var(--radius-round);
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
 }
 
 .page-margin-ruler-handle {
@@ -395,7 +314,7 @@ code {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #334155;
+  color: var(--text-secondary);
   cursor: ew-resize;
   font-size: 10px;
   font-weight: 700;
@@ -417,10 +336,9 @@ code {
   bottom: 1px;
   width: 9px;
   height: 9px;
-  border: 1px solid rgba(15, 118, 110, 0.4);
-  border-radius: 2px;
-  background: #ffffff;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.16);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  background: var(--background);
+  box-shadow: var(--shadow-floating);
   content: "";
   transform: translateX(-50%) rotate(45deg);
 }
@@ -429,9 +347,9 @@ code {
   position: absolute;
   bottom: 12px;
   left: 50%;
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.9);
+  padding: 1px var(--space-xs);
+  border-radius: var(--radius-inner);
+  background: color-mix(in srgb, var(--background) 90%, transparent);
   transform: translateX(-50%);
   white-space: nowrap;
 }
@@ -443,20 +361,23 @@ code {
   height: var(--page-height);
   overflow: hidden;
   border: 0;
-  background: #ffffff;
+  background: var(--background);
   /* Paper chrome must not inset absolute header/footer coordinates. */
-  box-shadow: inset 0 0 0 1px var(--border), 0 10px 30px rgba(0, 0, 0, 0.12);
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+  box-shadow: var(--shadow-floating);
 }
 
 .a4-page-sheet .page-running-region,
 .print-a4-page .page-running-region {
+  /* eslint-disable-next-line design-system/color-token -- 印刷される柱 (ヘッダー・フッター) の文字色。教材の中身で、変えると PDF が変わる */
   color: #333333;
 }
 
 .page-running-editor-band {
   position: absolute;
   min-height: 8px;
-  border-radius: 3px;
+  border-radius: var(--radius-inner);
   background: transparent;
   outline: 0;
   cursor: default;
@@ -466,22 +387,22 @@ code {
 .page-running-editor-band.editing {
   /* 0mm の帯は 1 本の線として見せる (高さを偽って広げない)。 */
   min-height: 0;
-  background: rgba(255, 255, 255, 0.72);
-  outline: 1px solid rgba(15, 118, 110, 0.42);
+  background: color-mix(in srgb, var(--background) 72%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
   cursor: text;
 }
 
 .page-running-editor-band.footer.editing {
-  background: rgba(255, 255, 255, 0.72);
+  background: color-mix(in srgb, var(--background) 72%, transparent);
 }
 
 .page-running-editor-band:not(.editing):hover {
-  background: rgba(15, 118, 110, 0.025);
+  background: color-mix(in srgb, var(--accent) 2.5%, transparent);
 }
 
 /* そのページだけ出さない帯。編集中は中身を薄くして、このページには出ないことを見せる。 */
 .page-running-editor-band.page-hidden:not(.editing):hover {
-  outline: 1px dashed rgba(15, 118, 110, 0.34);
+  outline: 1px dashed color-mix(in srgb, var(--accent) 34%, transparent);
 }
 
 .page-running-editor-band.page-hidden.editing .page-running-direct-editor {
@@ -503,7 +424,7 @@ code {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-round);
   background: var(--background);
-  box-shadow: 0 6px 16px -10px rgb(15 23 42 / 0.35);
+  box-shadow: var(--shadow-floating);
   color: var(--text-secondary);
   cursor: pointer;
   opacity: 0;
@@ -540,7 +461,8 @@ code {
 
 .page-running-options-card {
   position: fixed;
-  z-index: 247;
+  /* 紙面に浮かぶカードの段。同じ段の AI の実行中カードより 1 つ上 (前と同じ並び)。 */
+  z-index: calc(var(--z-page-floating) + 1);
   box-sizing: border-box;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -549,12 +471,12 @@ code {
   max-height: calc(100vh - 2 * var(--space-lg));
   overflow-y: auto;
   overscroll-behavior: contain;
-  gap: 4px;
+  gap: var(--space-xs);
   padding: var(--space-sm);
   border: 1px solid var(--border-subtle);
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: var(--background);
-  box-shadow: 0 20px 48px -20px rgb(15 23 42 / 0.35);
+  box-shadow: var(--shadow-floating);
   color: var(--text-primary);
   font-size: 12px;
   line-height: 1.5;
@@ -568,13 +490,13 @@ code {
 }
 
 .page-running-options-section + .page-running-options-section {
-  padding-top: 4px;
+  padding-top: var(--space-xs);
   border-top: 1px solid var(--border-subtle);
 }
 
 .page-running-options-caption {
   margin: 0;
-  padding: 4px 10px 2px;
+  padding: var(--space-xs) var(--space-sm) 2px;
   color: var(--text-muted);
   font-size: 11px;
   font-weight: 650;
@@ -585,22 +507,22 @@ code {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 2px;
-  margin: 2px 4px 4px;
+  margin: 2px var(--space-xs) var(--space-xs);
   padding: 2px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: var(--surface-soft);
 }
 
 .page-running-options-range-option {
   min-width: 0;
-  padding: 4px 2px;
+  padding: var(--space-xs) 2px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-tool);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
   font: inherit;
-  font-size: 11.5px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -612,7 +534,6 @@ code {
 
 .page-running-options-range-option[aria-checked="true"] {
   background: var(--background);
-  box-shadow: 0 1px 3px rgb(15 23 42 / 0.14);
   color: var(--text-primary);
   font-weight: 650;
 }
@@ -622,10 +543,11 @@ code {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 6px 10px;
+  gap: var(--space-md);
+  min-height: 30px;
+  padding: var(--space-xs) var(--space-sm);
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-tool);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -634,6 +556,11 @@ code {
 
 .page-running-options-item {
   cursor: pointer;
+}
+
+/* スイッチ (高さ 20px) の行は、ほかの行より 2px 高い。 */
+.page-running-options-row {
+  min-height: 32px;
 }
 
 .page-running-options-item:hover,
@@ -664,14 +591,14 @@ code {
 
 .page-running-options-hint {
   margin: 0;
-  padding: 0 10px;
+  padding: 0 var(--space-sm);
   color: var(--text-muted);
   font-size: 11px;
 }
 
 .page-running-options-link {
   justify-self: start;
-  margin: 0 10px 4px;
+  margin: 0 var(--space-sm) var(--space-xs);
   padding: 0;
   border: 0;
   background: transparent;
@@ -719,8 +646,8 @@ code {
   left: 0;
   top: 4px;
   height: 2px;
-  border-radius: 999px;
-  background: #0f766e;
+  border-radius: var(--radius-round);
+  background: var(--accent);
   content: "";
   opacity: 0.8;
 }
@@ -731,10 +658,10 @@ code {
   top: 1px;
   width: 34px;
   height: 8px;
-  border: 1px solid rgba(15, 118, 110, 0.34);
-  border-radius: 999px;
-  background: #ffffff;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.16);
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  border-radius: var(--radius-round);
+  background: var(--background);
+  box-shadow: var(--shadow-floating);
   content: "";
   transform: translateX(-50%);
 }
@@ -752,12 +679,12 @@ code {
   position: absolute;
   top: 50%;
   left: calc(50% + 26px);
-  padding: 1px 6px;
-  border: 1px solid rgba(15, 118, 110, 0.34);
-  border-radius: 999px;
-  background: #ffffff;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
-  color: #0f766e;
+  padding: 1px var(--space-xs);
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  border-radius: var(--radius-round);
+  background: var(--background);
+  box-shadow: var(--shadow-floating);
+  color: var(--accent);
   font-size: 10px;
   font-weight: 700;
   line-height: 1.45;
@@ -813,7 +740,7 @@ code {
 }
 
 .page-running-direct-overlay.editing {
-  background: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--background) 8%, transparent);
   pointer-events: auto;
 }
 
@@ -870,8 +797,8 @@ code {
   width: 1px;
   background: repeating-linear-gradient(
     to bottom,
-    rgba(17, 17, 17, 0.16) 0,
-    rgba(17, 17, 17, 0.16) 5px,
+    color-mix(in srgb, var(--text-primary) 16%, transparent) 0,
+    color-mix(in srgb, var(--text-primary) 16%, transparent) 5px,
     transparent 5px,
     transparent 10px
   );
@@ -1001,21 +928,18 @@ code {
   margin-top: 0;
 }
 
-.editor-box-fragment-body.text-flow-editor {
-  min-height: 0;
-}
-
 .page-break-marker {
   display: grid;
   grid-template-columns: 1fr auto 1fr auto;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-sm);
   width: 100%;
   /* 解除ボタンの有無で高さを変えない。ボタンの無い続きの複製・PDF 面と編集面で、印の後ろの
      本文の自然位置がずれると、分割したブロックの続きが行の途中から描かれる。 */
   min-height: 24px;
+  /* eslint-disable-next-line design-system/spacing-token -- 改ページの印は本文の流れに入る。上下の余白を変えると、既存の教材の改ページ位置が動く (教材の中身) */
   margin: 8px 0 10px;
-  color: #7a5a10;
+  color: var(--text-muted);
   font-size: 12px;
   line-height: 1.2;
   user-select: none;
@@ -1023,7 +947,7 @@ code {
 }
 
 .page-break-marker span {
-  border-top: 1px dashed #c59a2b;
+  border-top: 1px dashed var(--border-strong);
 }
 
 .page-break-marker strong {
@@ -1042,9 +966,9 @@ code {
 .page-break-marker-remove {
   min-width: 24px;
   min-height: 24px;
-  padding: 2px 6px;
+  padding: 2px var(--space-xs);
   border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
-  border-radius: 5px;
+  border-radius: var(--radius-inner);
   background: color-mix(in srgb, var(--background) 92%, transparent);
   color: inherit;
   font: inherit;
@@ -1075,67 +999,9 @@ code {
   width: 100%;
   pointer-events: none;
   user-select: none;
+  /* eslint-disable-next-line design-system/font-size-scale -- 文字の大きさではない。改ページの詰め物に行の高さを持たせないための 0 で、変えると改ページ位置が動く */
   font-size: 0;
   line-height: 0;
-}
-
-.page-break-dialog {
-  position: fixed;
-  z-index: 150;
-  display: grid;
-  gap: 8px;
-  width: 260px;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--background);
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.14);
-}
-
-.page-break-dialog-header,
-.page-break-dialog-title,
-.page-break-dialog-actions {
-  display: flex;
-  align-items: center;
-}
-
-.page-break-dialog-header {
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.page-break-dialog-title {
-  gap: 7px;
-  min-width: 0;
-}
-
-.page-break-dialog-title h2 {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.3;
-}
-
-.page-break-dialog .icon-button {
-  width: 26px;
-  height: 26px;
-}
-
-.page-break-dialog-copy {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.page-break-dialog-actions {
-  justify-content: flex-end;
-  gap: 6px;
-}
-
-.page-break-dialog-actions .button {
-  min-height: 28px;
-  padding: 0 10px;
-  font-size: 12px;
 }
 
 .page-context-menu,
@@ -1253,18 +1119,18 @@ code {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 5px;
+  width: 28px;
+  height: 28px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background: var(--background);
-  box-shadow: 0 8px 20px -14px rgb(15 23 42 / 0.45);
+  box-shadow: var(--shadow-floating);
   cursor: pointer;
   transition: box-shadow 120ms ease, border-color 120ms ease;
 }
 
 .ai-run-anchor-badge-logo:hover {
   border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
-  box-shadow: 0 10px 24px -14px rgb(15 23 42 / 0.55);
 }
 
 .ai-run-anchor-badge-logo:focus-visible {
@@ -1288,10 +1154,10 @@ code {
   justify-content: center;
   width: 15px;
   height: 15px;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   border: 1.5px solid var(--background);
   background: var(--success);
-  color: #fff;
+  color: var(--background);
 }
 
 .ai-run-anchor-badge-status--failed {
@@ -1304,18 +1170,17 @@ code {
    edges. */
 .ai-run-anchor-card {
   position: fixed;
-  z-index: 246;
+  /* 固定して紙面に残していても、後から開いたダイアログ (用紙設定など) の下に入る段。 */
+  z-index: var(--z-page-floating);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-sm);
   width: min(320px, calc(100vw - 16px));
-  padding: 12px;
+  padding: var(--space-md);
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--radius-panel);
   background: var(--background);
-  box-shadow:
-    0 24px 60px -28px rgb(15 23 42 / 0.55),
-    0 2px 8px rgb(15 23 42 / 0.08);
+  box-shadow: var(--shadow-floating);
   opacity: 1;
   transform: scale(1);
   pointer-events: auto;
@@ -1329,9 +1194,9 @@ code {
 .ai-run-anchor-card-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   flex: none;
-  padding-bottom: 8px;
+  padding-bottom: var(--space-sm);
   border-bottom: 1px solid var(--border);
   cursor: grab;
   touch-action: none;
@@ -1371,7 +1236,7 @@ code {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: var(--space-xs);
 }
 
 .ai-run-anchor-card-transcript {
@@ -1379,10 +1244,10 @@ code {
   flex: 1;
   min-height: 92px;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-sm);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 2px 2px 4px;
+  padding: 2px 2px var(--space-xs);
 }
 
 .ai-run-anchor-card-transcript .ai-chat-turn {
@@ -1392,13 +1257,13 @@ code {
 
 .ai-run-anchor-card-transcript .ai-chat-user-bubble {
   max-width: 88%;
-  padding: 7px 9px;
+  padding: var(--space-sm);
   font-size: 12px;
 }
 
 .ai-run-card-assistant-turn {
   display: grid;
-  gap: 6px;
+  gap: var(--space-xs);
   color: var(--text-secondary);
   font-size: 12px;
   line-height: 1.5;
@@ -1412,7 +1277,7 @@ code {
 .ai-run-anchor-card-item {
   display: flex;
   align-items: flex-start;
-  gap: 7px;
+  gap: var(--space-sm);
   color: var(--text-secondary);
   font-size: 12px;
   line-height: 1.45;
@@ -1543,20 +1408,21 @@ code {
   align-items: center;
   justify-content: center;
   width: 20px;
+  /* eslint-disable-next-line design-system/spacing-token -- 余白ではなく左ガターの座標。本文の左端から 6px 離して、ブロックのグリップを置く */
   margin-left: -26px;
   padding: 0;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-inner);
   background: transparent;
-  color: var(--muted-foreground, #94a3b8);
+  color: var(--text-muted);
   cursor: pointer;
   opacity: 0.75;
 }
 
 .page-block-handle:hover,
 .page-block-handle.selected {
-  background: var(--muted, #f1f5f9);
-  color: var(--foreground, #0f172a);
+  background: var(--surface-muted);
+  color: var(--text-primary);
   opacity: 1;
 }
 
@@ -1588,10 +1454,11 @@ code {
   position: absolute;
   max-height: 260px;
   overflow: hidden;
-  padding: 2px 4px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--background, #ffffff) 92%, transparent);
-  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.18), 0 0 0 1px color-mix(in srgb, var(--accent, #2563eb) 30%, transparent);
+  padding: 2px var(--space-xs);
+  border-radius: var(--radius-tool-sm);
+  background: color-mix(in srgb, var(--background) 92%, transparent);
+  box-shadow: var(--shadow-floating);
+  outline: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
   opacity: 0.85;
   pointer-events: none;
   will-change: transform;
@@ -1606,8 +1473,8 @@ code {
 /* 掴んだ元のブロックは薄く残す (どこから持ち上げたかが見える)。本文の上に紙色のベールを
    敷く — 本文側の要素に class を付けると ProseMirror の属性書き戻しで消える。 */
 .page-block-drag-source-veil {
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--background, #ffffff) 65%, transparent);
+  border-radius: var(--radius-inner);
+  background: color-mix(in srgb, var(--background) 65%, transparent);
   pointer-events: none;
 }
 
@@ -1627,9 +1494,9 @@ body.page-block-dragging * {
 .page-block-drop-line {
   position: absolute;
   pointer-events: none;
-  background: var(--accent, #2563eb);
-  border-radius: 999px;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--background, #ffffff) 60%, transparent);
+  background: var(--accent);
+  border-radius: var(--radius-round);
+  outline: 1px solid color-mix(in srgb, var(--background) 60%, transparent);
 }
 
 .page-block-drop-line[data-orientation="horizontal"] {
@@ -1647,7 +1514,7 @@ body.page-block-dragging * {
   position: absolute;
   width: 9px;
   height: 9px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: inherit;
 }
 
@@ -1679,11 +1546,12 @@ body.page-block-dragging * {
   box-sizing: border-box;
   width: 30px;
   height: 16px;
+  /* eslint-disable-next-line design-system/spacing-token -- 余白ではなく左ガターの座標。幅 30px のつまみの右端を、本文の左端に密着させる */
   margin-left: -30px;
-  padding: 0 4px 0 0;
+  padding: 0 var(--space-xs) 0 0;
   border: 0;
   background: transparent;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   cursor: ns-resize;
   /* ブロックの下端の線につまみの重心を合わせる。 */
   transform: translateY(-50%);
@@ -1715,7 +1583,6 @@ body.page-block-dragging * {
   height: 6px;
   border-right: 1.5px solid currentColor;
   border-bottom: 1.5px solid currentColor;
-  border-radius: 1px;
   transform: rotate(45deg) translate(-1px, -1px);
 }
 
@@ -1724,8 +1591,8 @@ body.page-block-dragging * {
   content: "";
   flex: 1;
   height: 1px;
-  margin-left: 4px;
-  border-radius: 999px;
+  margin-left: var(--space-xs);
+  border-radius: var(--radius-round);
   background: currentColor;
   opacity: 0.7;
 }
@@ -1733,7 +1600,7 @@ body.page-block-dragging * {
 /* 変化は色だけ。寸法を変えるとポインタの下で形が動いて掴み直しになる。 */
 .page-block-space-handle:hover,
 .page-block-space-handle[data-dragging="true"] {
-  color: var(--text-primary, #111111);
+  color: var(--text-primary);
 }
 
 .page-block-space-handle[data-dragging="true"]::after {
@@ -1743,6 +1610,7 @@ body.page-block-dragging * {
 /* 問題エリアの左ガターには問題番号・サイドノート・エリア高さハンドル (left:-17px) が
    同居している。1 レーン外へ寄せて重なりを構造的に避ける。 */
 .page-block-space-handle[data-gutter-lane="problem"] {
+  /* eslint-disable-next-line design-system/spacing-token -- 余白ではなく左ガターの座標。問題エリアでは、問題番号などのレーンの1つ外へ寄せる */
   margin-left: -54px;
 }
 
@@ -1794,14 +1662,14 @@ body.page-block-dragging * {
 /* Selection reads as a wash of colour, not as a frame: a border here competes with the
    problem frames and the box blocks that are already drawn as rectangles. */
 .page-block-selection-outline {
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--accent, #2563eb) 14%, transparent);
+  border-radius: var(--radius-inner);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
   pointer-events: none;
 }
 
 .page-block-insert-line {
   height: 0;
-  border-top: 2px solid var(--accent, #2563eb);
+  border-top: 2px solid var(--accent);
   pointer-events: none;
 }
 
@@ -1815,10 +1683,10 @@ body.page-block-dragging * {
   width: 20px;
   height: 20px;
   padding: 0;
-  border: 1px solid var(--accent, #2563eb);
-  border-radius: 50%;
-  background: var(--background, #ffffff);
-  color: var(--accent, #2563eb);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-round);
+  background: var(--background);
+  color: var(--accent);
   cursor: pointer;
   pointer-events: auto;
 }
@@ -1832,8 +1700,8 @@ body.page-block-dragging * {
 }
 
 .page-block-insert-button:hover {
-  background: var(--accent, #2563eb);
-  color: #ffffff;
+  background: var(--accent);
+  color: var(--background);
 }
 
 .page-overlay-background-layer {
@@ -1893,8 +1761,8 @@ body.page-block-dragging * {
   position: absolute;
   z-index: 8;
   box-sizing: border-box;
-  border: 1px dashed color-mix(in srgb, #2563eb 70%, transparent);
-  background: color-mix(in srgb, #2563eb 6%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--accent) 70%, transparent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
   pointer-events: none;
 }
 
@@ -1906,7 +1774,7 @@ body.page-block-dragging * {
 
 .overlay-insert-preview-frame.table-placement {
   border: none;
-  background: rgb(128 128 128 / 7%);
+  background: color-mix(in srgb, var(--text-muted) 7%, transparent);
 }
 
 .overlay-insert-preview-shape.table-placement {
@@ -1920,9 +1788,9 @@ body.page-block-dragging * {
 
 .table-grid-placement-lines {
   display: block;
-  background: rgb(128 128 128 / 7%);
+  background: color-mix(in srgb, var(--text-muted) 7%, transparent);
   fill: none;
-  stroke: rgb(156 163 175 / 45%);
+  stroke: color-mix(in srgb, var(--text-muted) 45%, transparent);
   stroke-width: 1;
   stroke-dasharray: 3 3;
 }
@@ -1932,10 +1800,10 @@ body.page-block-dragging * {
   top: calc(100% + 8px);
   left: 0;
   width: max-content;
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: #f1f1f1;
-  color: #555;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-tool-sm);
+  background: var(--surface-muted);
+  color: var(--text-secondary);
   font-size: 12px;
   line-height: 1.4;
   white-space: nowrap;
@@ -1960,7 +1828,7 @@ body.page-block-dragging * {
 
 .overlay-snap-guide-line {
   fill: none;
-  stroke: #0ea5e9;
+  stroke: var(--accent);
   stroke-width: 1.25;
   stroke-dasharray: 5 4;
   vector-effect: non-scaling-stroke;
@@ -2004,10 +1872,8 @@ body.page-block-dragging * {
 }
 
 .overlay-selection-box.image-cropping {
-  border: 3px solid #1a73e8;
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.9),
-    0 0 0 2px rgba(26, 115, 232, 0.22);
+  border: 3px solid var(--accent);
+  box-shadow: var(--shadow-focus-ring);
 }
 
 .overlay-selection-box.multi {
@@ -2026,7 +1892,6 @@ body.page-block-dragging * {
   position: absolute;
   box-sizing: border-box;
   border: 2px solid var(--overlay-remote-color);
-  border-radius: 2px;
   transform-origin: center;
 }
 
@@ -2040,7 +1905,7 @@ body.page-block-dragging * {
   gap: var(--space-xs);
   border-radius: var(--radius-control);
   background: var(--overlay-remote-color);
-  color: #ffffff;
+  color: var(--background);
   font-size: 11px;
   font-weight: 600;
   line-height: 18px;
@@ -2060,10 +1925,10 @@ body.page-block-dragging * {
   height: 18px;
   place-items: center;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.8);
+  border: 1px solid color-mix(in srgb, var(--background) 80%, transparent);
   border-radius: var(--radius-round);
-  background: rgba(255, 255, 255, 0.18);
-  color: #ffffff;
+  background: color-mix(in srgb, var(--background) 18%, transparent);
+  color: var(--background);
   font-size: 10px;
 }
 
@@ -2099,9 +1964,9 @@ body.page-block-dragging * {
   width: 18px;
   height: 18px;
   border: 1.5px solid var(--accent);
-  border-radius: 999px;
-  background: #ffffff;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16);
+  border-radius: var(--radius-round);
+  background: var(--background);
+  box-shadow: var(--shadow-floating);
   cursor: grab;
   pointer-events: auto;
   transform: translateX(-50%);
@@ -2153,11 +2018,11 @@ body.page-block-dragging * {
 
 .overlay-anchor-handle.state-page,
 .overlay-anchor-handle.state-shape {
-  --overlay-anchor-color: #64748b;
+  --overlay-anchor-color: var(--text-secondary);
 }
 
 .overlay-anchor-handle.state-missing {
-  --overlay-anchor-color: #d97706;
+  --overlay-anchor-color: var(--warning);
 }
 
 .overlay-anchor-rule {
@@ -2166,10 +2031,10 @@ body.page-block-dragging * {
   right: 0;
   left: 0;
   height: 1.5px;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: var(--overlay-anchor-color);
   /* 本文の行間に置くので、文字と密着しないよう白いハローで抜く。 */
-  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--surface, #ffffff) 82%, transparent);
+  outline: 1.5px solid color-mix(in srgb, var(--surface) 82%, transparent);
   pointer-events: none;
   opacity: 0;
   transform: translateY(-50%);
@@ -2182,7 +2047,7 @@ body.page-block-dragging * {
   top: 0;
   width: 1.5px;
   height: 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: var(--overlay-anchor-color);
   content: "";
 }
@@ -2220,10 +2085,10 @@ body.page-block-dragging * {
   align-items: center;
   justify-content: center;
   width: 20px;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: var(--overlay-anchor-color);
-  color: #ffffff;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.24);
+  color: var(--background);
+  box-shadow: var(--shadow-floating);
   cursor: grab;
   padding: 0;
   pointer-events: auto;
@@ -2240,16 +2105,16 @@ body.page-block-dragging * {
   display: grid;
   width: max-content;
   max-width: 260px;
-  gap: 3px;
-  border: 1px solid rgb(255 255 255 / 14%);
-  border-radius: 7px;
+  gap: var(--space-xs);
+  border: 1px solid color-mix(in srgb, var(--background) 14%, transparent);
+  border-radius: var(--radius-tool);
   background: var(--tooltip-surface);
-  box-shadow: 0 8px 24px rgb(17 17 17 / 18%);
-  color: #ffffff;
+  box-shadow: var(--shadow-floating);
+  color: var(--background);
   font-size: 11px;
   line-height: 1.45;
   opacity: 0;
-  padding: 6px 9px;
+  padding: var(--space-xs) var(--space-sm);
   pointer-events: none;
   text-align: left;
   transform: translate(-50%, -2px);
@@ -2269,7 +2134,7 @@ body.page-block-dragging * {
 }
 
 .overlay-anchor-tip-body {
-  color: rgb(255 255 255 / 78%);
+  color: color-mix(in srgb, var(--background) 78%, transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2317,11 +2182,11 @@ body.page-block-dragging * {
 
 .overlay-anchor-leader.state-page,
 .overlay-anchor-leader.state-shape {
-  color: color-mix(in srgb, #64748b 62%, transparent);
+  color: color-mix(in srgb, var(--text-secondary) 62%, transparent);
 }
 
 .overlay-anchor-leader.state-missing {
-  color: color-mix(in srgb, #d97706 70%, transparent);
+  color: color-mix(in srgb, var(--warning) 70%, transparent);
 }
 
 .overlay-anchor-leader path {
@@ -2341,7 +2206,7 @@ body.page-block-dragging * {
 .overlay-anchor-target {
   position: absolute;
   z-index: 8;
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
   background: color-mix(in srgb, var(--accent) 7%, transparent);
   pointer-events: none;
 }
@@ -2366,8 +2231,8 @@ body.page-block-dragging * {
   width: 7px;
   height: 7px;
   border: 1.5px solid var(--accent);
-  border-radius: 999px;
-  background: #fff;
+  border-radius: var(--radius-round);
+  background: var(--background);
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
@@ -2381,7 +2246,7 @@ body.page-block-dragging * {
   width: 13px;
   height: 13px;
   border-width: 2px;
-  background: color-mix(in srgb, var(--accent) 22%, #fff);
+  background: color-mix(in srgb, var(--accent) 22%, var(--background));
 }
 
 .overlay-drawing-hint {
@@ -2393,10 +2258,10 @@ body.page-block-dragging * {
   transform: translateX(-50%);
   z-index: 60;
   max-width: min(90vw, 720px);
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: rgba(17, 24, 39, 0.92);
-  color: #fff;
+  padding: var(--space-xs) var(--space-md);
+  border-radius: var(--radius-round);
+  background: color-mix(in srgb, var(--tooltip-surface) 92%, transparent);
+  color: var(--background);
   font-size: 12px;
   line-height: 1.5;
   text-align: center;
@@ -2415,8 +2280,8 @@ body.page-block-dragging * {
   width: calc(var(--overlay-point-handle-size, 8px) * 0.78);
   height: calc(var(--overlay-point-handle-size, 8px) * 0.78);
   border: 1.5px dashed var(--accent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent) 14%, #fff);
+  border-radius: var(--radius-round);
+  background: color-mix(in srgb, var(--accent) 14%, var(--background));
   transform: translate(-50%, -50%);
   opacity: 0.6;
   cursor: copy;
@@ -2437,8 +2302,8 @@ body.page-block-dragging * {
   position: absolute;
   /* リサイズハンドル(z-index:2)と重なった場合は点ハンドルを優先して掴めるようにする。 */
   z-index: 3;
-  border-radius: 999px;
-  background: #ffffff;
+  border-radius: var(--radius-round);
+  background: var(--background);
   pointer-events: auto;
   transform: translate(-50%, -50%);
 }
@@ -2461,8 +2326,11 @@ body.page-block-dragging * {
 .overlay-adjust-handle {
   width: calc(var(--overlay-point-handle-size, 8px) + 2px);
   height: calc(var(--overlay-point-handle-size, 8px) + 2px);
+  /* eslint-disable-next-line design-system/color-token -- 黄◆はパラメータ調整の持ち手の語彙 (docs/design-rules.md)。選択の青と分ける */
   border: 1.5px solid #b45309;
+  /* eslint-disable-next-line design-system/radius-token -- 黄◆の角。同じ要素の .overlay-point-handle の丸 (radius-round) を打ち消してひし形に保つ。1.5px に合うトークンは無い */
   border-radius: 1.5px;
+  /* eslint-disable-next-line design-system/color-token -- 黄◆はパラメータ調整の持ち手の語彙 (docs/design-rules.md)。選択の青と分ける */
   background: #ffc107;
   cursor: grab;
   transform: translate(-50%, -50%) rotate(45deg);
@@ -2531,10 +2399,10 @@ body.page-block-dragging * {
 .overlay-drag-readout {
   position: absolute;
   z-index: 20;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: rgba(17, 24, 39, 0.9);
-  color: #ffffff;
+  padding: 2px var(--space-xs);
+  border-radius: var(--radius-inner);
+  background: color-mix(in srgb, var(--tooltip-surface) 90%, transparent);
+  color: var(--background);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
@@ -2548,8 +2416,7 @@ body.page-block-dragging * {
   width: var(--overlay-corner-handle-size, 9px);
   height: var(--overlay-corner-handle-size, 9px);
   border: 1px solid var(--accent);
-  border-radius: 2px;
-  background: #ffffff;
+  background: var(--background);
   pointer-events: auto;
 }
 
@@ -2603,9 +2470,9 @@ body.page-block-dragging * {
   top: 50%;
   left: 50%;
   border: 1px solid var(--accent);
-  border-radius: 999px;
-  background: #ffffff;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.14);
+  border-radius: var(--radius-round);
+  background: var(--background);
+  box-shadow: var(--shadow-floating);
   content: "";
   transform: translate(-50%, -50%);
 }
@@ -2765,11 +2632,9 @@ body.page-block-dragging * {
   position: absolute;
   top: 50%;
   left: 50%;
-  border-radius: 1px;
-  background: #111111;
-  box-shadow:
-    0 0 0 1px #ffffff,
-    0 1px 3px rgba(0, 0, 0, 0.28);
+  background: var(--text-primary);
+  outline: 1px solid var(--background);
+  box-shadow: var(--shadow-floating);
   content: "";
   transform: translate(-50%, -50%);
 }
@@ -2793,10 +2658,10 @@ body.page-block-dragging * {
   width: var(--overlay-crop-corner-handle-size, 18px);
   height: var(--overlay-crop-corner-handle-size, 18px);
   filter:
-    drop-shadow(1px 0 0 #ffffff)
-    drop-shadow(-1px 0 0 #ffffff)
-    drop-shadow(0 1px 0 #ffffff)
-    drop-shadow(0 -1px 0 #ffffff);
+    drop-shadow(1px 0 0 var(--background))
+    drop-shadow(-1px 0 0 var(--background))
+    drop-shadow(0 1px 0 var(--background))
+    drop-shadow(0 -1px 0 var(--background));
 }
 
 .overlay-crop-handle.nw::before,
@@ -2808,7 +2673,7 @@ body.page-block-dragging * {
 .overlay-crop-handle.sw::after,
 .overlay-crop-handle.se::after {
   position: absolute;
-  background: #111111;
+  background: var(--text-primary);
   content: "";
 }
 
@@ -2949,7 +2814,9 @@ body.page-block-dragging * {
   width: 100%;
   height: 100%;
   overflow: visible;
+  /* eslint-disable-next-line design-system/color-token -- 表の文字の既定値。PDF の静的な表 (overlay-table-read-model.ts) と同じ値で、table-static-style.test.tsx が突き合わせる */
   color: #111827;
+  /* eslint-disable-next-line design-system/font-size-scale -- 表の文字の既定値。PDF の静的な表 (overlay-table-read-model.ts) と同じ値で、table-static-style.test.tsx が突き合わせる */
   font-size: 15pt;
   line-height: 1.35;
 }
@@ -3006,15 +2873,15 @@ body.page-block-dragging * {
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
-  gap: 5px;
+  gap: var(--space-xs);
   width: max-content;
   max-width: min(520px, calc(100vw - 36px));
   min-height: 32px;
-  padding: 3px 5px 3px 3px;
-  border: 1px solid color-mix(in srgb, var(--accent) 30%, #ffffff);
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.97);
-  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.18);
+  padding: 2px var(--space-xs) 2px 2px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--background));
+  border-radius: var(--radius-tool);
+  background: color-mix(in srgb, var(--background) 97%, transparent);
+  box-shadow: var(--shadow-floating);
   pointer-events: auto;
   white-space: nowrap;
   animation: overlay-table-toolbar-in 130ms ease-out;
@@ -3028,8 +2895,8 @@ body.page-block-dragging * {
   height: 26px;
   padding: 0;
   border: 0;
-  border-radius: 5px;
-  background: #f3f4f6;
+  border-radius: var(--radius-inner);
+  background: var(--surface-muted);
   color: var(--text-secondary);
   cursor: grab;
 }
@@ -3038,40 +2905,12 @@ body.page-block-dragging * {
   cursor: grabbing;
 }
 
-.overlay-table-toolbar-icon-button {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  min-height: 26px;
-  padding: 0;
-  border: 1px solid #d1d5db;
-  border-radius: 5px;
-  background: #ffffff;
-  color: var(--text-secondary);
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.overlay-table-toolbar-icon-button:hover:not(:disabled),
-.overlay-table-toolbar-icon-button:focus-visible:not(:disabled),
-.overlay-table-toolbar-icon-button[aria-pressed="true"] {
-  border-color: #c7d2fe;
-  background: #eef2ff;
-  color: #4338ca;
-  outline: none;
-}
-
-.overlay-table-toolbar-icon-button:disabled {
-  opacity: 0.42;
-  cursor: default;
-}
-
 /* 罫線の線種・線幅・文字揃えは上部メニューバーの .shape-menu* スタイルをそのまま再利用する。 */
 
 .overlay-table-toolbar-number {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-xs);
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 650;
@@ -3080,10 +2919,10 @@ body.page-block-dragging * {
 .overlay-table-toolbar-number input {
   width: 52px;
   height: 26px;
-  padding: 0 5px;
-  border: 1px solid #d1d5db;
-  border-radius: 5px;
-  background: #ffffff;
+  padding: 0 var(--space-xs);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-inner);
+  background: var(--background);
   color: var(--text-primary);
   font-size: 11px;
   font-weight: 650;
@@ -3182,11 +3021,11 @@ body.page-block-dragging * {
   width: 18px;
   height: 18px;
   padding: 0;
-  border: 1px solid color-mix(in srgb, var(--accent) 44%, #ffffff);
-  border-radius: 999px;
-  background: #ffffff;
+  border: 1px solid color-mix(in srgb, var(--accent) 44%, var(--background));
+  border-radius: var(--radius-round);
+  background: var(--background);
   color: var(--accent);
-  box-shadow: 0 2px 7px rgba(15, 23, 42, 0.16);
+  box-shadow: var(--shadow-floating);
   opacity: 0;
   pointer-events: none;
   transition:
@@ -3255,17 +3094,19 @@ body.page-block-dragging * {
 .overlay-table-shape td.selected-cell {
   position: relative;
   background:
-    linear-gradient(rgba(37, 99, 235, 0.1), rgba(37, 99, 235, 0.1)),
-    var(--table-cell-bg, #ffffff);
-  box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.42);
+    linear-gradient(color-mix(in srgb, var(--accent) 10%, transparent), color-mix(in srgb, var(--accent) 10%, transparent)),
+    var(--table-cell-bg, var(--background));
+  outline: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
+  outline-offset: -1px;
 }
 
 .overlay-table-shape td.delete-preview {
   animation: overlay-table-delete-preview 760ms ease-in-out infinite;
   background:
-    linear-gradient(rgba(239, 68, 68, 0.18), rgba(239, 68, 68, 0.18)),
-    var(--table-cell-bg, #ffffff);
-  box-shadow: inset 0 0 0 1px rgba(185, 28, 28, 0.42);
+    linear-gradient(color-mix(in srgb, var(--danger) 18%, transparent), color-mix(in srgb, var(--danger) 18%, transparent)),
+    var(--table-cell-bg, var(--background));
+  outline: 1px solid color-mix(in srgb, var(--danger) 42%, transparent);
+  outline-offset: -1px;
 }
 
 .overlay-table-context-menu {
@@ -3622,16 +3463,6 @@ body.page-block-dragging * {
   pointer-events: none;
 }
 
-.page-oversize-warning {
-  margin-top: 10px;
-  padding: 7px 9px;
-  border: 1px solid #f0c36d;
-  border-radius: 6px;
-  background: #fff8e5;
-  color: var(--warning);
-  font-size: 12px;
-}
-
 .overlay-graph-shape,
 .overlay-graph3d-shape,
 .overlay-callout-shape {
@@ -3656,7 +3487,7 @@ body.page-block-dragging * {
   box-sizing: border-box;
   padding: var(--space-xs) var(--space-sm);
   border: 1px solid var(--border-subtle);
-  border-radius: 8px;
+  border-radius: var(--radius-tool);
   background: var(--surface-soft);
   color: var(--text-secondary);
   font-size: 11px;
@@ -3676,8 +3507,8 @@ body.page-block-dragging * {
 .graph3d-preview {
   position: relative;
   overflow: hidden;
-  border-radius: 4px;
-  background: #ffffff;
+  border-radius: var(--radius-inner);
+  background: var(--background);
 }
 
 .graph3d-annotation-overlay {
@@ -3690,9 +3521,10 @@ body.page-block-dragging * {
 .graph3d-annotation-label {
   position: absolute;
   z-index: 2;
-  padding: 1px 4px;
+  padding: 1px var(--space-xs);
+  /* eslint-disable-next-line design-system/radius-token -- PDF の 3D グラフのラベル (overlay-svg.ts の graph3DLabelsToSvg) と同じ角丸 */
   border-radius: 3px;
-  background: rgb(255 255 255 / 82%);
+  background: color-mix(in srgb, var(--background) 82%, transparent);
   font-size: 13px;
   line-height: 1.2;
   white-space: nowrap;
@@ -3700,7 +3532,7 @@ body.page-block-dragging * {
 }
 
 .graph3d-annotation-overlay[data-graph3d-static-label-overlay="true"] .graph3d-annotation-label {
-  background: #ffffff;
+  background: var(--background);
 }
 
 .graph3d-preview-canvas {
@@ -3712,11 +3544,11 @@ body.page-block-dragging * {
   position: absolute;
   right: 8px;
   bottom: 7px;
-  padding: 3px 7px;
-  border: 1px solid rgb(15 23 42 / 12%);
-  border-radius: 5px;
-  background: rgb(255 255 255 / 84%);
-  color: #52606d;
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-inner);
+  background: color-mix(in srgb, var(--background) 84%, transparent);
+  color: var(--text-secondary);
   font-size: 10px;
   line-height: 1.4;
   pointer-events: none;
@@ -3729,10 +3561,10 @@ body.page-block-dragging * {
   bottom: 8px;
   max-height: 42%;
   overflow: auto;
-  padding: 7px 9px;
-  border: 1px solid #e7b75f;
-  border-radius: 6px;
-  background: rgb(255 248 229 / 94%);
+  padding: var(--space-sm);
+  border: 1px solid color-mix(in srgb, var(--warning) 40%, var(--background));
+  border-radius: var(--radius-tool-sm);
+  background: color-mix(in srgb, var(--warning) 8%, var(--background));
   color: var(--warning);
   font-size: 11px;
   line-height: 1.45;
@@ -3747,13 +3579,13 @@ body.page-block-dragging * {
   width: 100%;
   height: 100%;
   place-items: center;
-  border: 1px solid #d8dde2;
-  border-radius: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-inner);
   background:
-    linear-gradient(30deg, transparent 48%, #e9edf1 49%, #e9edf1 51%, transparent 52%),
-    #fafbfc;
-  color: #52606d;
-  font-size: 28px;
+    linear-gradient(30deg, transparent 48%, var(--surface-strong) 49%, var(--surface-strong) 51%, transparent 52%),
+    var(--surface);
+  color: var(--text-secondary);
+  font-size: 22px;
   font-weight: 650;
   letter-spacing: -0.04em;
 }
@@ -3761,9 +3593,9 @@ body.page-block-dragging * {
 .overlay-graph3d-shape {
   position: relative;
   overflow: hidden;
-  border: 1px solid #e1e5e9;
-  border-radius: 4px;
-  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-inner);
+  background: var(--background);
 }
 
 .overlay-graph3d-live-window {
@@ -3777,11 +3609,11 @@ body.page-block-dragging * {
   position: absolute;
   right: 6px;
   bottom: 6px;
-  padding: 2px 5px;
-  border-radius: 4px;
-  background: rgb(255 255 255 / 86%);
+  padding: 2px var(--space-xs);
+  border-radius: var(--radius-inner);
+  background: color-mix(in srgb, var(--background) 86%, transparent);
   color: var(--text-muted);
-  font-size: 9px;
+  font-size: 10px;
   pointer-events: none;
 }
 
@@ -3819,7 +3651,7 @@ body.page-block-dragging * {
 }
 
 .graph-origin-preview-marker circle {
-  fill: #ffffff;
+  fill: var(--background);
   stroke: var(--accent);
   stroke-width: 2;
   vector-effect: non-scaling-stroke;
@@ -3829,19 +3661,8 @@ body.page-block-dragging * {
   cursor: crosshair;
 }
 
-.overlay-graph-sidebar {
-  max-height: calc(100% - var(--space-xl));
-  overflow-y: auto;
-}
-
 .editor-settings-section.overlay-graph-inspector {
   padding: var(--space-md);
-}
-
-.graph-add-curve-button,
-.graph-add-point-button {
-  width: 100%;
-  margin: 0;
 }
 
 .graph-find-intersections-button {
@@ -3919,7 +3740,7 @@ body.page-block-dragging * {
 .editor-settings-accordion-header:focus-visible {
   outline: none;
   background: var(--surface-muted);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: var(--shadow-focus-ring);
   color: var(--text-primary);
 }
 
@@ -3937,7 +3758,7 @@ body.page-block-dragging * {
   flex: 0 0 auto;
   min-width: 18px;
   padding: 0 var(--space-sm);
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: var(--surface-muted);
   color: var(--text-secondary);
   font-size: 11px;
@@ -4110,20 +3931,20 @@ body.page-block-dragging * {
   height: 0;
   border-left: 5px solid transparent;
   border-right: 5px solid transparent;
-  border-top: 7px solid var(--text-muted, #8a8a8a);
+  border-top: 7px solid var(--text-muted);
   transform: translateX(-50%);
 }
 
 .list-indent-slider-knob:hover::before,
 .list-indent-slider-knob:focus-visible::before,
 .list-indent-slider[data-dragging="true"] .list-indent-slider-knob::before {
-  border-top-color: var(--accent, #2563eb);
+  border-top-color: var(--accent);
 }
 
 .list-indent-slider-knob:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent, #2563eb) 45%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
   outline-offset: 1px;
-  border-radius: 3px;
+  border-radius: var(--radius-inner);
 }
 
 .list-indent-slider-guide,
@@ -4138,7 +3959,7 @@ body.page-block-dragging * {
   top: 0;
   bottom: 0;
   left: var(--list-indent-text-left);
-  border-left: 1px dashed var(--accent, #2563eb);
+  border-left: 1px dashed var(--accent);
 }
 
 /* 動かせる範囲 (リストの左端から字下げの上限まで) を示す横の目盛り。 */
@@ -4147,7 +3968,7 @@ body.page-block-dragging * {
   left: 0;
   width: var(--list-indent-track);
   height: 1px;
-  background: var(--border, #dadada);
+  background: var(--border);
 }
 
 .list-indent-slider:has(.list-indent-slider-knob:hover) :is(.list-indent-slider-guide, .list-indent-slider-track),
@@ -4159,10 +3980,10 @@ body.page-block-dragging * {
   position: absolute;
   top: -14px;
   left: var(--list-indent-text-left);
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--text-primary, #111111);
-  color: var(--background, #ffffff);
+  padding: 1px var(--space-xs);
+  border-radius: var(--radius-inner);
+  background: var(--text-primary);
+  color: var(--background);
   font: 500 11px/16px var(--font-ui, system-ui, sans-serif);
   white-space: nowrap;
   transform: translate(8px, -100%);

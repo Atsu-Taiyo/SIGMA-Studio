@@ -137,6 +137,10 @@ components:
     textColor: "{colors.text-secondary}"
     rounded: "{rounded.round}"
     size: 34px
+  icon-button-xs:
+    textColor: "{colors.text-secondary}"
+    rounded: "{rounded.round}"
+    size: 24px
   tool-button:
     textColor: "{colors.text-secondary}"
     rounded: "{rounded.tool}"
@@ -332,6 +336,7 @@ Sigma Studio は数式・図・グラフを含む理系教材を作るエディ�
 - Proプランのアカウント表示。アバターに `pro` (`#FACC15`) の単色のリングを付け、下端に `pro-soft` の面と `pro-ink` の文字のバッジを重ねる (バッジの枠は `--pro-line`)。光沢やグラデーションは付けず、黄色をほかのUIへ広げない
 - 色そのものを選ぶ面 (彩度×明度の面、色相の帯、色見本)
 - AIプロバイダのロゴ、ユーザーのアイコン画像
+- 添付画像に付けるコメントの印。AIへ送る画像に描き込む印 (`AI_IMAGE_ANNOTATION_COLOR`、`#2563EB`) と同じ青にし、どんな画像の上でも見えるよう白い縁を付ける
 - 教材の中身。本文・図・枠の色はユーザーが決める
 - Tooltip (`tooltip-surface`、`#202020`) と教材一覧のトースト (`text-primary`) は、暗い面に白い文字で出す
 
@@ -459,7 +464,7 @@ UIの文字は小さく、12px と 11px と 13px でほとんどを占める。�
 - `box-shadow` は `none` と `--shadow-*` だけを使う (`design-system/shadow-token`)
 - カードやタイルに影や持ち上がりを付けない。カードの中にカードを入れない
 - 編集結果をその場で見せるための面 (グラフの設定パネル、色のパレット) は、背面を暗くしない
-- 重なりの順は `--z-modal` (5000)・`--z-modal-nested` (5100)・`--z-tooltip` (5200) で決め、画面ごとに `z-index` を上書きしない。部品の中で兄弟どうしの前後を決める `-1`〜`10` だけは直書きでよい (`design-system/z-index-token`)
+- 重なりの順は `--z-page-floating` (246)・`--z-modal` (5000)・`--z-modal-nested` (5100)・`--z-tooltip` (5200) で決め、画面ごとに `z-index` を上書きしない。`--z-page-floating` は紙面に残して浮かべるカード (AI の実行中カード、ヘッダー・フッターの設定カード) の段で、後から開いたダイアログを覆わないようにダイアログより下に置く。部品の中で兄弟どうしの前後を決める `-1`〜`10` だけは直書きでよい (`design-system/z-index-token`)
 - 教材一覧の「新規」ボタンだけは常に小さな影を持つ。画面でいちばん大事な操作を示すための例外
 - 画面ごとに書かれた影が残っているが、新しく書くときは `--shadow-floating` を使う
 
@@ -549,6 +554,8 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 | `danger-solid` | はじめから `danger` の赤い面に白い文字。ホバーで面が暗くなる | 削除などの破壊的な操作を確かめるダイアログの実行ボタンだけ |
 
 - 高さは `sm` 30px・`md` 34px・`lg` 40px。文字は 12px / 650 (`lg` は 13px)、角丸は `control`
+- アイコンだけのボタンには `xs` (24px) もある。カードの見出し・一覧の行・タブ・画像に重ねる操作のような密な場所で、行の高さを変えずに置くときに使う。20・26・28px のような中間の大きさは作らず、24px か 30px にそろえる。文字のボタンは `sm` 以上にする
+- 24px より小さくしてよいのは、文中のチップの × のように文字の行の高さに収める操作だけ (WCAG 2.5.8 の inline の例外)。理由を書いて検査を止める ([Checks](#checks))
 - ホバーは `surface-muted` の面、押し込んだ状態 (`aria-pressed`) は `surface-muted` の面と `border-strong` の枠、無効は不透明度 0.45
 - フォーカスは2pxの青いアウトラインを、2px離して出す
 - アイコンだけの操作は `IconButton` を使い、`label` を必ず渡す。形は真円で、画面ごとの CSS で角丸へ戻さない
@@ -742,7 +749,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | `radius-token` | 角丸で、下の「許す形」に無い値 (`50%`・`999px`、トークンに掛けたり足したりする `calc()` など) | `var(--radius-*)` |
 | `font-size-scale` | 段階の外の文字の大きさと、`calc()`・`round()` などの関数。`font` の一括指定 (`font: 15px system-ui`) は仕様の並びで読み、大きさの位置を見る | 10・11・12・13・14px、見出しの 16・18・20・22px |
 | `shadow-token` | 影の直書き | `var(--shadow-floating)`・`var(--shadow-focus-ring)` |
-| `z-index-token` | `11` 以上の `z-index` の直書きと、下の「許す形」に無い式 (`calc(9 + 9)` など) | `var(--z-modal)`・`var(--z-modal-nested)`・`var(--z-tooltip)` |
+| `z-index-token` | `11` 以上の `z-index` の直書きと、下の「許す形」に無い式 (`calc(9 + 9)` など) | `var(--z-page-floating)`・`var(--z-modal)`・`var(--z-modal-nested)`・`var(--z-tooltip)` |
 | `no-os-picker` | `<select>`、`<input type="color">`、日付・時刻の入力 | `Select`、`ColorPalette` |
 | `use-modal-frame` | `aria-modal`・`role="alertdialog"`・`<dialog>` で自作したダイアログ | `ModalFrame` |
 | `use-menu` | `role="menu"` で自作したメニュー | `Menu` |
@@ -818,7 +825,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 ```
 
 ```tsx
-{/* eslint-disable-next-line design-system/use-icon-button -- 文中のチップに入る12pxの×。IconButton の最小 (30px) では行の高さが変わる */}
+{/* eslint-disable-next-line design-system/use-icon-button -- 文中のチップに入る16pxの×。WCAG 2.5.8 の inline の例外で、IconButton の最小 (24px) ではチップの高さが変わる */}
 <button type="button" className="chip-remove" aria-label={removeLabel}><X size={12} /></button>
 ```
 

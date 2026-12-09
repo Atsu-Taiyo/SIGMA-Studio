@@ -37,6 +37,7 @@ import { createPortal } from "react-dom";
 
 import { AiWorkingProviderIcon } from "@/components/branding/AiWorkingProviderIcon";
 import { renderProviderMark } from "@/components/branding/provider-logos";
+import { IconButton } from "@/components/ui/Button";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { createCurrentLocaleTranslator, type Translate } from "@/lib/i18n";
 import { useT } from "@/lib/i18n/react";
@@ -1272,24 +1273,18 @@ function AiRunAnchorCard({
         <span className="ai-run-anchor-card-time" title={headline}>
           {isActive ? <Shimmer>{formatRunDuration(elapsedMs)}</Shimmer> : headline}
         </span>
-        <button
-          type="button"
-          className="ai-inline-card-icon ai-activity-popover-sidebar-button"
+        <IconButton
+          tone="secondary"
+          size="xs"
+          className="ai-activity-popover-sidebar-button"
+          label={t("run.openInSideChat")}
           onClick={() => onFocusSession(roomId)}
-          title={t("run.openInSideChat")}
-          aria-label={t("run.openInSideChat")}
         >
-          <PanelRight size={15} />
-        </button>
-        <button
-          type="button"
-          className="ai-inline-card-icon"
-          onClick={onClose}
-          title={tCommon("actions.close")}
-          aria-label={tCommon("actions.close")}
-        >
-          <X size={15} />
-        </button>
+          <PanelRight size={14} />
+        </IconButton>
+        <IconButton tone="ghost" size="xs" label={tCommon("actions.close")} onClick={onClose}>
+          <X size={14} />
+        </IconButton>
       </div>
 
       <div ref={transcriptRef} className="ai-run-anchor-card-transcript" aria-label={t("run.conversationHistory")}>

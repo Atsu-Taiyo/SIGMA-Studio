@@ -314,7 +314,7 @@ export function reportAddedExceptions(exceptions, baseRef, { log = console.log, 
 /** 記録のファイルを、画面 (利用者が見る場所) にまとめるための対応表。上から順に最初に当てはまったものを使う。 */
 const SCREENS = [
   ["共通部品そのもの (components/ui)", [/^src\/components\/ui\//]],
-  ["AIチャット・AIの提案", [/^src\/app\/styles\/ai-chat\.css$/, /^src\/features\/ai-edit\//, /^src\/components\/editor\/Ai/, /^src\/components\/editor\/AiTaskDock/]],
+  ["AIチャット・AIの提案", [/^src\/app\/styles\/ai-chat\.css$/, /^src\/features\/ai-edit\//, /^src\/components\/editor\/Ai/, /^src\/components\/editor\/ai-run-/, /^src\/components\/editor\/ChatPromptField/]],
   ["教材一覧", [/^src\/app\/styles\/workspace\.css$/, /^src\/components\/workspace\//, /^src\/app\/workspace\//, /^src\/components\/templates\//]],
   ["Word風リボン", [/^src\/app\/ribbon-chrome\.css$/]],
   ["編集画面のクローム (タイトル・メニュー・文書タブ・ツールバー)", [/^src\/components\/editor\/editor-shell\/chrome\//, /^src\/components\/editor\/WorkspaceTabStrip/, /^src\/components\/editor\/EditorToolbar/, /^src\/app\/styles\/controls\.css$/]],

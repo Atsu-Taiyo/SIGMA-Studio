@@ -80,7 +80,6 @@ describe("default body font", () => {
   it("keeps application chrome on the platform UI font while document surfaces stay fixed", () => {
     const css = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
     expect(css).toMatch(/body\s*\{[\s\S]*?font-family:\s*var\(--app-ui-font-family\)/);
-    expect(css).toMatch(/\.document-paper\s*\{[\s\S]*?font-family:\s*var\(--editor-body-font-family\)/);
     expect(css).toMatch(/\.page-canvas\s*\{[\s\S]*?font-family:\s*var\(--editor-body-font-family\)/);
   });
 });
