@@ -2547,29 +2547,37 @@ u:has(.math-preview) .inline-math-node {
   overflow: visible;
 }
 
-/* 比 (枠の幅 ÷ 紙面での幅) = tan(atan2(枠の幅を px に直した値, 紙面での幅))。`* 1` は calc() を残すため。 */
+/* 比 (枠の幅 ÷ 紙面での幅) = tan(atan2(枠の幅を px に直した値, 紙面での幅))。 */
 @property --sigma-doc-flow-figure-inline-size {
   syntax: "<length>";
   inherits: false;
   initial-value: 0px;
 }
 
+/* 登録できたときだけ 1。無ければ var() の既定の 0 で、viewBox で縮める。 */
+@property --sigma-doc-flow-figure-scaling {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+/* style 属性の値か登録が無ければ (CSP・古い版の HTML)、幅 100% と viewBox に戻る。 */
 @supports (transform: scale(calc(tan(atan2(1cqw, 1px)) * 1))) and (aspect-ratio: 1 / 1) {
+  /* SVG は縮める前の大きさで枠からはみ出す。layout でそれを描画だけのはみ出しにする (Firefox がページを広げる)。 */
   .sigma-doc-flow-figure {
-    position: relative;
     container-type: inline-size;
+    contain: layout;
     aspect-ratio: var(--sigma-doc-flow-figure-ratio);
+    min-height: 0;
   }
 
   .sigma-doc-flow-figure > svg {
     --sigma-doc-flow-figure-inline-size: 100cqw;
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: auto;
-    /* ホストのリセット (svg { max-width: 100% }) で縮める前の幅が詰まると、二重に縮む。 */
+    width: calc(100% + (var(--sigma-doc-flow-figure-natural-width, 100%) - 100%) * var(--sigma-doc-flow-figure-scaling, 0));
+    /* ホストのリセット (svg { max-width: 100%; max-height: 100% }) で詰まると、二重に縮む。 */
     max-width: none;
-    transform: scale(calc(tan(atan2(var(--sigma-doc-flow-figure-inline-size), var(--sigma-doc-flow-figure-natural-width))) * 1));
+    max-height: none;
+    transform: scale(calc(tan(atan2(var(--sigma-doc-flow-figure-inline-size), var(--sigma-doc-flow-figure-natural-width))) * var(--sigma-doc-flow-figure-scaling)));
     transform-origin: 0 0;
   }
 }

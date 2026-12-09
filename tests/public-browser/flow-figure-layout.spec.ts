@@ -11,6 +11,9 @@ import type { SigmaDocument } from "@sigma-studio/viewer";
  * 当てない (WebKit Bug 23113)。レイアウトの値 (`getBoundingClientRect`) は正しいまま描画だけがずれるので、
  * 画面を撮って色ごとの描かれた範囲 (インク) を測る。
  *
+ * 縮める値は図の枠の style 属性で渡す。値が届かないとき (CSP で style 属性を禁じたホスト、古い版の
+ * HTML、`@property` の無いブラウザ) は、枠の大きさを保ったまま viewBox で縮める形に戻ることも確かめる。
+ *
  * WebKit と Firefox では `pnpm run viewer:build && pnpm run test:public-browser:engines` で流す
  * (CI は Chromium だけ)。
  */
@@ -51,21 +54,55 @@ interface Box {
   bottom: number;
 }
 
+/** 図の値を style 属性で渡せないとき、viewBox で縮める形に戻ることを確かめる場合。 */
+const FALLBACKS = [
+  {
+    name: "the host forbids style attributes (CSP)",
+    // 配布の CSS は nonce で許し、style 属性はすべて禁じる。
+    page: { csp: true },
+  },
+  {
+    name: "the HTML comes from an older version without the scaling values",
+    // 0.548.0 までの HTML は、図の枠に紙面での幅だけを渡していた。
+    page: { html: (html: string) => html.replace(/;?--sigma-doc-flow-figure-(?:natural-width|ratio):[^;"]*/g, "") },
+  },
+  {
+    name: "the browser has no @property",
+    // Safari 16.4・Firefox 128 より前と同じく、登録が無い。
+    page: { styles: (styles: string) => styles.replace(/@property\s[^{]+\{[^}]*\}/g, "") },
+  },
+] as const;
+
+interface FlowPageOptions {
+  csp?: boolean;
+  html?: (html: string) => string;
+  styles?: (styles: string) => string;
+}
+
+/**
+ * サーバーで描いた HTML を、JavaScript なしで読むページとして開く。図の枠の大きさは CSS だけで決まる。
+ * ホストのページによくある CSS のリセット (`svg { max-width: 100%; max-height: 100% }`) も置く。
+ */
+async function openFlowPage(page: Page, width: number, options: FlowPageOptions = {}) {
+  const { renderSigmaDocHtml } = await import("@sigma-studio/viewer/server");
+  const styles = await readFile(require.resolve("@sigma-studio/viewer/styles.css"), "utf8");
+  const { html, errors, omittedShapeIds } = renderSigmaDocHtml(createFigureDocument());
+  expect(errors).toEqual([]);
+  expect(omittedShapeIds).toEqual([]);
+
+  const nonce = "flow-figure-layout";
+  const csp = options.csp ? `<meta http-equiv="Content-Security-Policy" content="style-src 'nonce-${nonce}'">` : "";
+  const style = (css: string) => `<style nonce="${nonce}">${css}</style>`;
+  await page.setViewportSize({ width, height: 900 });
+  await page.setContent(
+    `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${csp}${style("img,svg{display:block;max-width:100%;max-height:100%}")}${style(options.styles?.(styles) ?? styles)}${style("body{margin:0;padding:16px}main{max-width:720px;margin:0 auto}")}</head><body><main>${options.html?.(html) ?? html}</main></body></html>`,
+    { waitUntil: "load" },
+  );
+}
+
 for (const width of WIDTHS) {
   test(`flow figures fit a ${width}px page and draw their HTML where the SVG puts it`, async ({ page }) => {
-    const { renderSigmaDocHtml } = await import("@sigma-studio/viewer/server");
-    const styles = await readFile(require.resolve("@sigma-studio/viewer/styles.css"), "utf8");
-    const { html, errors, omittedShapeIds } = renderSigmaDocHtml(createFigureDocument());
-    expect(errors).toEqual([]);
-    expect(omittedShapeIds).toEqual([]);
-
-    await page.setViewportSize({ width, height: 900 });
-    // サーバーで描いた HTML を JavaScript なしで読む形。図の枠の大きさは CSS だけで決まる。
-    // ホストのページによくある CSS のリセット (`svg { max-width: 100% }`) も置く。
-    await page.setContent(
-      `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>img,svg{display:block;max-width:100%}</style><style>${styles}</style><style>body{margin:0;padding:16px}main{max-width:720px;margin:0 auto}</style></head><body><main>${html}</main></body></html>`,
-      { waitUntil: "load" },
-    );
+    await openFlowPage(page, width);
 
     const layout = await page.evaluate(() => {
       const toBox = (rect: DOMRect) => ({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });
@@ -128,6 +165,66 @@ for (const width of WIDTHS) {
     expectInside(table, layout.tableFigure, "table in figure");
     expect(Math.max(curve.bottom, frame.bottom, label.bottom)).toBeLessThanOrEqual(layout.graphFigureNext.top);
     expect(table.bottom).toBeLessThanOrEqual(layout.tableFigureNext.top);
+  });
+}
+
+for (const fallback of FALLBACKS) {
+  test(`flow figures keep their frame and scale by viewBox when ${fallback.name}`, async ({ page }) => {
+    await openFlowPage(page, 390, fallback.page);
+
+    const layout = await page.evaluate(() => {
+      const toBox = (rect: DOMRect) => ({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });
+      const article = document.querySelector<HTMLElement>("[data-sigma-doc-flow]")!;
+      return {
+        pageScrollWidth: document.documentElement.scrollWidth,
+        pageClientWidth: document.documentElement.clientWidth,
+        article: toBox(article.getBoundingClientRect()),
+        figures: Array.from(document.querySelectorAll<HTMLElement>("[data-sigma-doc-flow-figure]")).map((figure) => {
+          const svg = figure.querySelector("svg")!;
+          return {
+            anchor: figure.dataset.sigmaDocFlowFigure!,
+            figure: toBox(figure.getBoundingClientRect()),
+            svg: toBox(svg.getBoundingClientRect()),
+            /** SVG の width・height 属性 (紙面での大きさ) の比。 */
+            ratio: svg.height.baseVal.value / svg.width.baseVal.value,
+            transform: getComputedStyle(svg).transform,
+            next: toBox(figure.nextElementSibling!.getBoundingClientRect()),
+            /** 枠に効いている値と、SVG で登録したプロパティの値 (登録が無ければ書いたままの 100cqw)。 */
+            figureWidthValue: getComputedStyle(figure).getPropertyValue("--sigma-doc-flow-figure-width").trim(),
+            naturalWidthValue: getComputedStyle(figure).getPropertyValue("--sigma-doc-flow-figure-natural-width").trim(),
+            inlineSizeValue: getComputedStyle(svg).getPropertyValue("--sigma-doc-flow-figure-inline-size").trim(),
+          };
+        }),
+      };
+    });
+
+    expect(layout.figures).toHaveLength(2);
+    // 場合を作れていることを確かめる。
+    const [first] = layout.figures;
+    if ("csp" in fallback.page) {
+      expect(first!.figureWidthValue, "the style attribute is blocked").toBe("");
+    } else if ("html" in fallback.page) {
+      expect(first!.figureWidthValue).not.toBe("");
+      expect(first!.naturalWidthValue, "the older HTML has no natural width").toBe("");
+    } else {
+      expect(first!.naturalWidthValue).not.toBe("");
+      expect(first!.inlineSizeValue, "the property is not registered").toBe("100cqw");
+    }
+
+    // 図の枠は本文の幅に収まり、SVG の縦横比の高さを取る。SVG は枠いっぱいに viewBox で縮み、
+    // transform は使わない。あとの段落に重ならず、ページは横に伸びない。
+    expect(layout.pageScrollWidth).toBeLessThanOrEqual(layout.pageClientWidth);
+    for (const { anchor, figure, svg, ratio, transform, next } of layout.figures) {
+      const width = figure.right - figure.left;
+      expect(figure.left, `${anchor} figure (left)`).toBeGreaterThanOrEqual(layout.article.left - 0.5);
+      expect(figure.right, `${anchor} figure (right)`).toBeLessThanOrEqual(layout.article.right + 0.5);
+      expect(Math.abs(figure.bottom - figure.top - width * ratio), `${anchor} figure height`).toBeLessThanOrEqual(1);
+      for (const side of ["left", "top", "right", "bottom"] as const) {
+        expect(Math.abs(svg[side] - figure[side]), `${anchor} svg fills its figure (${side})`).toBeLessThanOrEqual(1);
+      }
+      expect(transform, `${anchor} svg transform`).toBe("none");
+      expect(figure.bottom, `${anchor} figure above the next block`).toBeLessThanOrEqual(next.top + 0.5);
+    }
   });
 }
 
