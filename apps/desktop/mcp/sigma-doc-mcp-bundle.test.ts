@@ -64,21 +64,33 @@ const paragraphWithFormula = (id: string, mathId: string, tex: string): SigmaDoc
 
 const seededContent = (): SigmaDocument["content"] => [paragraph("p_target", "対象の段落")];
 
-/** 更新ツールが書き換える表・図形・グラフ・問題を、描ける中身だけで置いた教材。 */
+/**
+ * AI が新しく書いた式の ID。新しく作るものの ID はアプリが付け、AI が書いた ID は使わない (MISS R29) ので、
+ * 検査の文言は、アプリが付けた ID で式を指す。
+ */
+const APP_FORMULA_ID = /ai_math_[0-9a-f-]{36}/;
+
+/**
+ * 更新ツールが書き換える表・図形・グラフ・問題を、描ける中身だけで置いた教材。入れるものの ID はアプリが付ける
+ * (MISS R29)。下のテストは決まった ID を指すので、入れたあとでその ID に付け替える。
+ */
 function seedShapes(document: SigmaDocument): SigmaDocument {
   const session = createSigmaDocAgentSession({ document, selectedId: "p_target" });
-  const seeds: Array<[SigmaDocAgentDraftToolName, Record<string, unknown>]> = [
-    ["draft_create_problem_content", { targetId: "p_target", id: "problem_seed", prompt: [{ type: "paragraph", id: "p_q_seed", text: "問題" }] }],
-    ["draft_insert_table", { targetId: "p_target", id: "tbl_seed", cells: [["a", "b"], ["1", "2"]] }],
-    ["draft_insert_shape", { targetId: "p_target", id: "txt_seed", kind: "text", text: "注記", x: 60, y: 60 }],
-    ["draft_insert_graph", { targetId: "p_target", id: "graph_seed", curves: [{ id: "c_seed", expr: "x" }] }],
-    ["draft_insert_graph3d", { targetId: "p_target", id: "g3d_seed", preset: "blank" }],
+  const seeds: Array<[string, SigmaDocAgentDraftToolName, Record<string, unknown>]> = [
+    ["problem_seed", "draft_create_problem_content", { targetId: "p_target", prompt: [{ type: "paragraph", text: "問題" }] }],
+    ["tbl_seed", "draft_insert_table", { targetId: "p_target", cells: [["a", "b"], ["1", "2"]] }],
+    ["txt_seed", "draft_insert_shape", { targetId: "p_target", kind: "text", text: "注記", x: 60, y: 60 }],
+    ["graph_seed", "draft_insert_graph", { targetId: "p_target", curves: [{ id: "c_seed", expr: "x" }] }],
+    ["g3d_seed", "draft_insert_graph3d", { targetId: "p_target", preset: "blank" }],
   ];
-  for (const [name, args] of seeds) {
+  const created: Array<[appId: string, id: string]> = [];
+  for (const [id, name, args] of seeds) {
     const result = executeSigmaDocAgentDraftTool(session, name, args);
     if (!result.ok) throw new Error(`${name}: ${result.message}`);
+    created.push([result.changedIds[0]!, id]);
   }
-  return session.draftDocument;
+  const seeded = created.reduce((json, [appId, id]) => json.replaceAll(appId, id), JSON.stringify(session.draftDocument));
+  return JSON.parse(seeded) as SigmaDocument;
 }
 
 interface ToolOutcome {
@@ -157,7 +169,7 @@ describe("the bundled MCP server checks AI-written TeX like the screen draws it"
     for (const [name, tex] of Object.entries(UNDRAWABLE_TEX)) {
       const result = await insertFormula(tex);
       expect(result.isError, `${name}: ${result.text}`).toBe(true);
-      expect(result.text, name).toContain("ai_m_1");
+      expect(result.text, name).toMatch(APP_FORMULA_ID);
     }
     for (const tex of DRAWABLE_TEX) {
       const result = await insertFormula(tex);
@@ -215,7 +227,7 @@ describe("the bundled MCP server checks AI-written TeX like the screen draws it"
     await start([paragraph("p_target", "対象の段落"), paragraphWithFormula("p_old", "m_old", EXISTING)]);
     const copied = await insertFormula(EXISTING, "ai_m_copy");
     expect(copied.isError, copied.text).toBe(true);
-    expect(copied.text).toContain("ai_m_copy");
+    expect(copied.text).toMatch(APP_FORMULA_ID);
   }, 60_000);
 
   it("refuses an undrawable formula update_table writes into a table cell", async () => {

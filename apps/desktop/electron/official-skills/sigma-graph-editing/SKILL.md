@@ -35,7 +35,6 @@ description: "Sigma Studio教材で関数グラフ、座標平面、数直線、
 
 ```json
 {
-  "id": "ai_graph_1",
   "kind": "cartesian",
   "w": 340,
   "h": 260,

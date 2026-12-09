@@ -137,10 +137,25 @@ export function reconcileInlineNodeReplacement(
   current: readonly InlineNode[],
   replacement: readonly InlineNode[],
 ): InlineNode[] {
+  const patch = inlineNodeReplacementPatch(current, replacement);
+  return patch
+    ? replaceInlineNodeRange(current, patch.from, patch.to, patch.replacement)
+    : current.map(cloneInlineNode);
+}
+
+/**
+ * The one text patch a complete replacement reduces to: the range of `current` it changes and the
+ * nodes that go there. The unchanged prefix and suffix stay `current`'s own nodes. `null` when the
+ * text is unchanged.
+ */
+export function inlineNodeReplacementPatch(
+  current: readonly InlineNode[],
+  replacement: readonly InlineNode[],
+): { from: number; to: number; replacement: InlineNode[] } | null {
   const currentText = inlineNodesReferenceText(current);
   const replacementText = inlineNodesReferenceText(replacement);
   if (currentText === replacementText) {
-    return current.map(cloneInlineNode);
+    return null;
   }
 
   let commonPrefix = 0;
@@ -163,19 +178,19 @@ export function reconcileInlineNodeReplacement(
   const currentTo = moveEndOutsideMath(current, currentText.length - commonSuffix);
   const replacementTo = moveEndOutsideMath(replacement, replacementText.length - commonSuffix);
 
-  return replaceInlineNodeRange(
-    current,
-    currentFrom,
-    currentTo,
-    sliceInlineNodeRange(replacement, replacementFrom, replacementTo),
-  );
+  return {
+    from: currentFrom,
+    to: currentTo,
+    replacement: sliceInlineNodeRange(replacement, replacementFrom, replacementTo),
+  };
 }
 
 function inlineNodesReferenceText(children: readonly InlineNode[]): string {
   return children.map((child) => child.type === "text" ? child.text : `$${child.tex}$`).join("");
 }
 
-function sliceInlineNodeRange(children: readonly InlineNode[], from: number, to: number): InlineNode[] {
+/** The nodes a block-local text range holds: its text, and every math atom it touches, whole. */
+export function sliceInlineNodeRange(children: readonly InlineNode[], from: number, to: number): InlineNode[] {
   if (to <= from) return [];
   let offset = 0;
   return children.flatMap((child): InlineNode[] => {

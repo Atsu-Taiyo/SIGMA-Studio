@@ -1022,7 +1022,6 @@ describe("overlay svg export", () => {
     const session = createSigmaDocAgentSession({ document: createTextToolTestDocument(), selectedId: "p_1" });
     const result = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "shape_measured_export",
       kind: "text",
       x: 20,
       y: 30,
@@ -1030,7 +1029,7 @@ describe("overlay svg export", () => {
     });
     expect(result.ok).toBe(true);
     const shape = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes
-      .find((item) => item.id === "shape_measured_export");
+      .find((item) => result.ok && result.changedIds.includes(item.id));
     expect(shape?.type).toBe("text");
     if (!shape || shape.type !== "text") {
       throw new Error("tool-created text shape missing");
@@ -1052,7 +1051,6 @@ describe("overlay svg export", () => {
     const session = createSigmaDocAgentSession({ document: createTextToolTestDocument(), selectedId: "p_1" });
     const result = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
-      id: "shape_fixed_export",
       kind: "text",
       x: 24,
       y: 36,
@@ -1061,7 +1059,7 @@ describe("overlay svg export", () => {
     });
     expect(result.ok).toBe(true);
     const shape = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes
-      .find((item) => item.id === "shape_fixed_export");
+      .find((item) => result.ok && result.changedIds.includes(item.id));
     expect(shape?.type).toBe("text");
     if (!shape || shape.type !== "text") {
       throw new Error("tool-created fixed text shape missing");

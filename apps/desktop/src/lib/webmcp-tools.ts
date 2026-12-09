@@ -255,12 +255,14 @@ const TYPED_RUN_SCHEMA = {
     },
   ],
 } as const;
+// The app names what a tool creates (MISS R29). The field stays so older calls are not refused.
+const NEW_ITEM_ID_PROPERTY = { type: "string", description: "Not used: the app gives new items their ids. Read them from the result's changedIds." } as const;
 const RICH_BLOCK_SCHEMA = {
   oneOf: [
     { type: "string" },
     {
       type: "object",
-      description: "A rich body input. Use type paragraph/heading/list/codeBlock/boxBlock and typed runs in children or runs.",
+      description: "A rich body input. Use type paragraph/heading/list/codeBlock/boxBlock and typed runs in children or runs. The app gives new blocks and formulas their ids; an id written for new content is not used.",
       additionalProperties: true,
     },
   ],
@@ -292,7 +294,7 @@ const INLINE_STYLE_SCHEMA = {
 const SHAPE_PROPERTIES = {
   targetId: { type: "string", description: `Anchor block ID, ${END_OF_DOCUMENT_TARGET} is not valid for overlays. Use "CANVAS" on a whiteboard document together with absolute x/y.` },
   area: { type: "string", enum: ["lead", "prompt", "solution", "hints"] },
-  id: { type: "string" },
+  id: NEW_ITEM_ID_PROPERTY,
   kind: {
     type: "string",
     enum: ["rectangle", "circle", "ellipse", "triangle", "diamond", "pentagon", "blockArrow", "arc", "sector", "arrow", "line", "polyline", "curve", "freehand", "highlight", "text", "callout"],
@@ -320,7 +322,7 @@ const SHAPE_PROPERTIES = {
 } as const;
 const GRAPH_PROPERTIES = {
   targetId: { type: "string", description: "Use \"CANVAS\" on a whiteboard document together with absolute x/y." }, area: { type: "string", enum: ["lead", "prompt", "solution", "hints"] },
-  id: { type: "string" }, x: { type: "number" }, y: { type: "number" }, w: { type: "number", exclusiveMinimum: 0 }, h: { type: "number", exclusiveMinimum: 0 },
+  id: NEW_ITEM_ID_PROPERTY, x: { type: "number" }, y: { type: "number" }, w: { type: "number", exclusiveMinimum: 0 }, h: { type: "number", exclusiveMinimum: 0 },
   kind: { type: "string", enum: ["cartesian", "numberLine"] }, title: { type: "string" },
   width: { type: "number", exclusiveMinimum: 0 }, height: { type: "number", exclusiveMinimum: 0 },
   viewBox: { type: "object", additionalProperties: true }, graphViewBox: { type: "object", additionalProperties: true }, axes: { type: "object", additionalProperties: true },
@@ -336,7 +338,7 @@ const GRAPH_PROPERTIES = {
 // fields, so the descriptions carry the units and the replace-vs-merge rule.
 const GRAPH3D_PROPERTIES = {
   targetId: { type: "string", description: "Use \"CANVAS\" on a whiteboard document together with absolute x/y." }, area: { type: "string", enum: ["lead", "prompt", "solution", "hints"] },
-  id: { type: "string" }, x: { type: "number" }, y: { type: "number" },
+  id: NEW_ITEM_ID_PROPERTY, x: { type: "number" }, y: { type: "number" },
   w: { type: "number", exclusiveMinimum: 0, description: "Figure width in px (default 360)." },
   h: { type: "number", exclusiveMinimum: 0, description: "Figure height in px (default 280)." },
   preset: {
@@ -356,7 +358,7 @@ const GRAPH3D_PROPERTIES = {
   view: { type: "object", additionalProperties: true, description: "Shallow-merged onto the current view settings. Coordinates are z-up (zUp) right-handed." },
 } as const;
 const TABLE_PROPERTIES = {
-  targetId: { type: "string", description: "Use \"CANVAS\" on a whiteboard document together with absolute x/y." }, area: { type: "string", enum: ["lead", "prompt", "solution", "hints"] }, id: { type: "string" },
+  targetId: { type: "string", description: "Use \"CANVAS\" on a whiteboard document together with absolute x/y." }, area: { type: "string", enum: ["lead", "prompt", "solution", "hints"] }, id: NEW_ITEM_ID_PROPERTY,
   x: { type: "number" }, y: { type: "number" }, placement: PLACEMENT_SCHEMA, w: { type: "number", exclusiveMinimum: 0 }, h: { type: "number", exclusiveMinimum: 0 },
   kind: { type: "string", enum: ["plain", "variation"] }, columns: { type: "array", items: { type: "object", additionalProperties: true } },
   rows: { type: "array", items: { type: "object", additionalProperties: true } }, cells: { type: "array", items: { type: "array", items: {} } },
@@ -1757,7 +1759,7 @@ export function createSigmaWebMcpTools(
       }
     }),
     makeWriteTool("create_problem_content", "Create a problem with prompt and optional lead, answer, solution, hints, and pagination. Do not put generated numbering or solution headings in body text.", {
-      type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, targetId: { type: "string" }, id: { type: "string" }, tags: { type: "array", items: { type: "string" } }, lead: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, prompt: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", minItems: 1, items: RICH_BLOCK_SCHEMA }] }, answer: { type: "object", additionalProperties: true }, answerText: { type: "string" }, answerTex: { type: "string" }, solution: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, hints: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, pagination: PAGINATION_SCHEMA }, required: ["expectedRevision", "prompt"], additionalProperties: false,
+      type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, targetId: { type: "string" }, id: NEW_ITEM_ID_PROPERTY, tags: { type: "array", items: { type: "string" } }, lead: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, prompt: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", minItems: 1, items: RICH_BLOCK_SCHEMA }] }, answer: { type: "object", additionalProperties: true }, answerText: { type: "string" }, answerTex: { type: "string" }, solution: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, hints: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, pagination: PAGINATION_SCHEMA }, required: ["expectedRevision", "prompt"], additionalProperties: false,
     }, (input) => { assertNotWhiteboard("create_problem_content"); const args = objectInput(input); return runDraft("draft_create_problem_content", args, stripControlArgs(args)); }),
     makeWriteTool("update_problem_content", "Partially update lead, prompt, answer, solution, hints, or pagination while preserving the problem ID and all unspecified areas.", {
       type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, targetId: { type: "string" }, expectedProblem: { type: "object", additionalProperties: true }, lead: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, prompt: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, answer: { oneOf: [{ type: "object", additionalProperties: true }, { type: "null" }] }, answerText: { type: "string" }, answerTex: { type: "string" }, solution: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, hints: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, pagination: { oneOf: [PAGINATION_SCHEMA, { type: "null" }] } }, required: ["expectedRevision", "targetId", "expectedProblem"], additionalProperties: false,
@@ -2158,7 +2160,7 @@ export function createSigmaWebMcpTools(
       properties: {
         ...EXPECTED_REVISION_PROPERTY,
         action: { type: "string", enum: ["create", "update"] },
-        targetId: { type: "string" }, id: { type: "string" },
+        targetId: { type: "string" }, id: NEW_ITEM_ID_PROPERTY,
         expectedProblem: { type: "object", additionalProperties: true },
         tags: { type: "array", items: { type: "string" } },
         lead: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] },
