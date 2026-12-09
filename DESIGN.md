@@ -643,7 +643,7 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 - 重なりの順は `layer` と共通トークンに任せ、画面側で `z-index` を上書きしない
 - `window.alert`・`window.confirm`・`window.prompt` と、メインプロセスの `dialog.showMessageBox`・`dialog.showErrorBox` は使わない。ESLint (`no-alert`、`no-restricted-properties`) で止めている。メインプロセス起点の確認や通知は `menu:action` などでレンダラーへ転送し、アプリ内のUIで表示する
 - `data:text/html` を読み込む即席の `BrowserWindow` を、ダイアログ代わりに作らない
-- 教材一覧の作成・削除・確認のダイアログや表の設定などには、`ModalFrame` より前の独自実装 (角丸 16px、幅 420px) が残っている。これは `design-system/use-modal-frame` の記録済みの違反で、置き換える PR で `ModalFrame` へ移す
+- 教材一覧の作成・削除・確認のダイアログなどには、`ModalFrame` より前の独自実装 (角丸 16px、幅 420px) が残っている。これは `design-system/use-modal-frame` の記録済みの違反で、置き換える PR で `ModalFrame` へ移す
 
 ### Menus And Popovers
 

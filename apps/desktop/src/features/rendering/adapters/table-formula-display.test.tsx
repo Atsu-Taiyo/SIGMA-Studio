@@ -115,14 +115,12 @@ describe("the static table shows evaluated formulas", () => {
 
 describe("every table surface delegates the formula projection", () => {
   /**
-   * The three files that draw a cell's inline content. The settings preview cannot be mounted here
-   * (it lives inside a dialog needing portals), so delegation is pinned at the source level for all
-   * three together — the same technique the trend-cell parity test uses for the same reason.
+   * The files that draw a cell's inline content, pinned at the source level together — the same
+   * technique the trend-cell parity test uses.
    */
   const sites = {
     "static view": "./react/OverlayTableStaticView.tsx",
     "cell editor": "../../../components/editor/overlay-canvas/table-cell-content-editor.tsx",
-    "settings preview": "../../../components/editor/TableSettingsDialog.tsx",
   };
 
   function sourceOf(relativePath: string): string {
@@ -141,7 +139,7 @@ describe("every table surface delegates the formula projection", () => {
       const source = sourceOf(relativePath);
       // `content.children` may still be read to build the projection's argument, but never handed
       // straight to a renderer — that is exactly the path that would show `=SUM(A1:A3)` on one
-      // surface while its three siblings show `6`.
+      // surface while its siblings show `6`.
       expect(source, name).not.toMatch(/renderInlineContent\(\s*content\.children/);
       expect(source, name).not.toMatch(/nodes=\{content\.children\}/);
       expect(source, name).not.toMatch(/renderInlineNodes\(\s*content\.children\s*\)/);
