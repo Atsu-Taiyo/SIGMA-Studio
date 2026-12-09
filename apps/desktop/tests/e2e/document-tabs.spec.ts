@@ -121,7 +121,7 @@ test.beforeEach(async ({ page }) => {
   }, sampleDocument);
 });
 
-test("the tab menu ignores the release of the opening right button, gives focus back to the tab on Escape, and splits from a click", async ({ page }) => {
+test("the tab menu ignores right-button releases over its items, gives focus back to the tab on Escape, and splits from a click", async ({ page }) => {
   // 2つ目の教材もタブに開いた状態で始める (beforeEach の台帳に足す)。
   await page.addInitScript(() => {
     const storage = window.desktopAPI?.storage;
@@ -166,6 +166,18 @@ test("the tab menu ignores the release of the opening right button, gives focus 
 
   // 焦点はメニューの中 (ポインタの下の項目) にある。前はメニューへ焦点が移らず、キーでは操作できなかった。
   await expect(splitRight).toBeFocused();
+
+  // 開いているメニューの「右に並べて開く」の上で右ボタンを押し直し、押したまま「タブを閉じる」の上で離しても実行しない。
+  const closeBox = await menu.getByRole("menuitem", { name: "タブを閉じる" }).boundingBox();
+  expect(closeBox).not.toBeNull();
+  const closeTarget = { x: closeBox!.x + 28, y: closeBox!.y + closeBox!.height / 2 };
+  await page.mouse.move(target.x, target.y);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(closeTarget.x, closeTarget.y, { steps: Math.max(1, Math.ceil(Math.abs(closeTarget.y - target.y) / 7)) });
+  await page.mouse.up({ button: "right" });
+  await expect(menu).toBeVisible();
+  await expect(secondTab).toBeVisible();
+  await expect(clusters).toHaveCount(1);
   // Esc はメニューだけを閉じ、右クリックしたタブへ焦点を戻す。
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);

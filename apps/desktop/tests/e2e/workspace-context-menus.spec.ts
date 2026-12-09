@@ -44,7 +44,21 @@ async function pressRightAndReleaseOver(page: Page, start: { x: number; y: numbe
   await page.mouse.up({ button: "right" });
 }
 
-test("the folder menu ignores the release of the opening right button, gives focus back to the row on Escape, and renames from a click", async ({ page }) => {
+/** 開いているメニューの項目 `fromName` の上で右ボタンを押し直し、押したまま約7pxずつ項目 `toName` の上まで動かして離す。 */
+async function pressRightAgainInside(page: Page, menu: Locator, fromName: string, toName: string): Promise<void> {
+  const fromBox = await menu.getByRole("menuitem", { name: fromName, exact: true }).boundingBox();
+  const toBox = await menu.getByRole("menuitem", { name: toName, exact: true }).boundingBox();
+  expect(fromBox).not.toBeNull();
+  expect(toBox).not.toBeNull();
+  const start = { x: fromBox!.x + 28, y: fromBox!.y + fromBox!.height / 2 };
+  const target = { x: toBox!.x + 28, y: toBox!.y + toBox!.height / 2 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(target.x, target.y, { steps: Math.max(1, Math.ceil(Math.abs(target.y - start.y) / 7)) });
+  await page.mouse.up({ button: "right" });
+}
+
+test("the folder menu ignores right-button releases over its items, gives focus back to the row on Escape, and renames from a click", async ({ page }) => {
   await gotoWorkspace(page);
   const row = page.locator(`tr[data-item-key="folder:${MOCK_FOLDER_A_ID}"]`);
   const menu = page.getByRole("menu", { name: `${MOCK_FOLDER_A_NAME} の操作` });
@@ -52,6 +66,11 @@ test("the folder menu ignores the release of the opening right button, gives foc
 
   await pressRightAndReleaseOver(page, await centerOf(row.locator(".workspace-list-name-text")), menu, "名前を変更");
   // 開いた操作から続く解放では実行しない。メニューは開いたまま。
+  await expect(menu).toBeVisible();
+  await expect(folderInput).toHaveCount(0);
+
+  // 開いているメニューの「新しいフォルダ」の上で右ボタンを押し直し、「名前を変更」の上で離しても実行しない。
+  await pressRightAgainInside(page, menu, "新しいフォルダ", "名前を変更");
   await expect(menu).toBeVisible();
   await expect(folderInput).toHaveCount(0);
 
