@@ -29,6 +29,7 @@ interface OpenModalEntry {
   id: symbol;
   surface: HTMLDivElement;
   backdrop: HTMLDivElement;
+  previouslyFocused: HTMLElement | null;
 }
 
 interface IsolationSnapshot {
@@ -62,14 +63,20 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
     .filter((element) => element.tabIndex >= 0 && isAvailableFocusTarget(element));
 }
 
-function getTopModal(): OpenModalEntry | undefined {
+function getTopModal(includeDisconnected = false): OpenModalEntry | undefined {
+  let latestBase: OpenModalEntry | undefined;
   for (let index = openModalStack.length - 1; index >= 0; index -= 1) {
     const entry = openModalStack[index];
-    if (entry.surface.isConnected && entry.backdrop.isConnected) {
+    if (!includeDisconnected && (!entry.surface.isConnected || !entry.backdrop.isConnected)) {
+      continue;
+    }
+    // Match Modal.module.css: nested is above base regardless of opening order.
+    if (entry.backdrop.dataset.layer === "nested") {
       return entry;
     }
+    latestBase ??= entry;
   }
-  return undefined;
+  return latestBase;
 }
 
 function restoreBodyChild(element: HTMLElement): void {
@@ -96,8 +103,7 @@ function restoreAllBodyChildren(): void {
   }
 }
 
-function updateModalSemantics(): void {
-  const topModal = getTopModal();
+function updateModalSemantics(topModal: OpenModalEntry | undefined): void {
   for (const entry of openModalStack) {
     if (entry.surface.isConnected) {
       entry.surface.setAttribute("aria-modal", entry === topModal ? "true" : "false");
@@ -107,7 +113,7 @@ function updateModalSemantics(): void {
 
 function syncModalIsolation(): void {
   const topModal = getTopModal();
-  updateModalSemantics();
+  updateModalSemantics(topModal);
   if (!topModal) {
     restoreAllBodyChildren();
     return;
@@ -279,12 +285,22 @@ function OpenModalFrame({
     if (!surface || !backdrop) {
       return;
     }
-    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const entry = { id: modalId, surface, backdrop };
+    const entry = {
+      id: modalId,
+      surface,
+      backdrop,
+      previouslyFocused: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+    };
     openModalStack.push(entry);
-    restoreBodyChild(backdrop);
-    updateModalSemantics();
-    focusElement(surface);
+    const topModal = getTopModal();
+    if (topModal === entry) {
+      restoreBodyChild(backdrop);
+      updateModalSemantics(topModal);
+      focusElement(surface);
+    } else if (topModal) {
+      // A dialog opened behind the current one should return focus past it when both close.
+      entry.previouslyFocused = topModal.previouslyFocused;
+    }
     syncModalIsolation();
     startBodyChildrenObserver();
 
@@ -313,7 +329,8 @@ function OpenModalFrame({
           return;
         }
         event.preventDefault();
-        event.stopPropagation();
+        // Dismissal can reveal another modal before its document listener runs.
+        event.stopImmediatePropagation();
         onDismissRef.current();
         return;
       }
@@ -355,8 +372,9 @@ function OpenModalFrame({
       window.cancelAnimationFrame(frame);
       document.removeEventListener("keydown", onDocumentKeyDown, true);
       document.removeEventListener("focusin", onDocumentFocusIn, true);
-      const index = openModalStack.findIndex((entry) => entry.id === modalId);
-      const wasTopModal = index === openModalStack.length - 1;
+      // React may already have removed the portal when this cleanup runs.
+      const wasTopModal = getTopModal(true) === entry;
+      const index = openModalStack.indexOf(entry);
       if (index >= 0) {
         openModalStack.splice(index, 1);
       }
@@ -366,10 +384,11 @@ function OpenModalFrame({
       } else {
         restoreAllBodyChildren();
       }
-      updateModalSemantics();
+      updateModalSemantics(nextTopModal);
 
       if (wasTopModal) {
-        const restoredPreviousFocus = focusElement(previouslyFocused);
+        const restoredPreviousFocus = (!nextTopModal || nextTopModal.backdrop.contains(entry.previouslyFocused))
+          && focusElement(entry.previouslyFocused);
         if (!restoredPreviousFocus && nextTopModal) {
           focusModal(nextTopModal);
         } else if (!restoredPreviousFocus && !nextTopModal) {
