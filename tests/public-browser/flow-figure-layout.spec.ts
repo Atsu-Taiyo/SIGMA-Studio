@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test as base, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import type { SigmaDocument } from "@sigma-studio/viewer";
 
@@ -17,6 +17,18 @@ import type { SigmaDocument } from "@sigma-studio/viewer";
 const WIDTHS = [390, 1280] as const;
 
 /**
+ * Linux の Chromium は文字をサブピクセル (LCD) で描き、灰色の文字 (目盛りの数字・表・本文) の縁に色の
+ * 付いた画素ができる。それを図の色と数えないよう、Chromium ではサブピクセルの文字を切る。
+ */
+const test = base.extend({
+  launchOptions: [async ({ launchOptions, browserName }, use) => {
+    await use(browserName === "chromium"
+      ? { ...launchOptions, args: [...(launchOptions.args ?? []), "--disable-lcd-text"] }
+      : launchOptions);
+  }, { scope: "worker" }],
+});
+
+/**
  * 色相 (度) で見分ける。ほかの文字・線は灰色なので拾わない。曲線と長方形が重なる角では 2 色が混ざり、
  * 赤紫〜紫の画素ができるので、ほかの 2 色はその間に無い色相 (緑・青緑) にする。
  */
@@ -25,10 +37,7 @@ const INK = {
   curve: { hex: "#c2410c", hue: 17 },
   /** グラフの描画域に重ねた長方形 (図の SVG がじかに描く)。 */
   frame: { hex: "#2563eb", hue: 221 },
-  /**
-   * 図形の文字に書いた数式 (MathLive)。太字で大きく書く。細い字は Linux の Chromium で色の濃い画素が
-   * 少なく (13px で 16 画素)、描かれていないと数えてしまう。
-   */
+  /** 図形の文字に書いた数式 (MathLive)。数える画素が多くなるよう、太字で大きく書く。 */
   label: { hex: "#16a34a", hue: 142 },
   /** 表の罫線。 */
   table: { hex: "#0d9488", hue: 175 },
