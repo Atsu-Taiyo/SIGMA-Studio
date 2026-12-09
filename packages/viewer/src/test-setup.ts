@@ -1,11 +1,12 @@
-if (!document.doctype) {
+// `// @vitest-environment node` の検査 (server.test.ts) には DOM が無い。
+if (typeof document !== "undefined" && !document.doctype) {
   document.insertBefore(
     document.implementation.createDocumentType("html", "", ""),
     document.documentElement,
   );
 }
 
-if (document.compatMode !== "CSS1Compat") {
+if (typeof document !== "undefined" && document.compatMode !== "CSS1Compat") {
   Object.defineProperty(document, "compatMode", { value: "CSS1Compat" });
 }
 

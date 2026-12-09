@@ -228,6 +228,12 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 <Download size={16} />
                 <span>{t("appMenu.file.exportPdf")}</span>
               </button>
+              {isDesktopApp && !isEmbedded && (
+                <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); setExportMenuOpen(false); openPrintPreview("tex"); }}>
+                  <Download size={16} />
+                  <span>{t("appMenu.file.exportTex")}</span>
+                </button>
+              )}
               <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); setExportMenuOpen(false); void copyDocumentText(); }}>
                 <ClipboardCopy size={16} />
                 <span>{t("appMenu.file.copyText")}</span>
@@ -2771,6 +2777,12 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
               <Download size={18} aria-hidden="true" />
               <span>{t("appMenu.file.exportPdf")}</span>
             </button>
+            {isDesktopApp && !isEmbedded && (
+              <button type="button" className="ribbon-backstage-command" onClick={() => runBackstageCommand(() => openPrintPreview("tex"))}>
+                <Download size={18} aria-hidden="true" />
+                <span>{t("appMenu.file.exportTex")}</span>
+              </button>
+            )}
             <button type="button" className="ribbon-backstage-command" title={t("appMenu.file.copyText")} aria-label={t("appMenu.file.copyText")} onClick={() => runBackstageCommand(() => void copyDocumentText())}>
               <ClipboardCopy size={18} aria-hidden="true" />
               <span>{t("appMenu.file.copyText")}</span>

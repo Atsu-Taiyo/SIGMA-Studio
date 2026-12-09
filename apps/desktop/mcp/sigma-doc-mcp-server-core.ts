@@ -141,7 +141,7 @@ import { searchSigmaDocLibrary } from "@/lib/ai/sigma-doc-library-search";
 import { createId } from "@/lib/id";
 import { getGraphPlotBox } from "@/lib/graph2d";
 import { computeDocumentBlockHashes } from "@/lib/sigma-doc-block-hash";
-import { getDocumentIssues, parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { getDocumentIssues, getWriteIssues, parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { inlineNodesToOverlayTextBlocks } from "@/lib/tiptap-adapter";
 import { createMaterialCatalogEntry, materialMatchesConcepts, materialMatchesQuery } from "@/lib/materials";
 
@@ -2239,11 +2239,19 @@ interface WriteValidationSummary {
   ok: boolean;
   issues: string[];
   issueCount: number;
+  /** 書き込み前からあった描けない式。書き込みは止めないが、AI が利用者に伝えられるよう載せる。 */
+  existingTexIssues?: string[];
 }
 
-function buildValidationSummary(document: SigmaDocument): WriteValidationSummary {
-  const issues = getDocumentIssues(document);
-  return { ok: issues.length === 0, issues: issues.slice(0, 10), issueCount: issues.length };
+/** 描けない式で書き込みを止めるのは、書き込み前の文書 `before` より増えたときだけ (`getWriteIssues`)。 */
+function buildValidationSummary(document: SigmaDocument, before: readonly SigmaDocument[]): WriteValidationSummary {
+  const { issues, existingTexIssues } = getWriteIssues(document, before);
+  return {
+    ok: issues.length === 0,
+    issues: issues.slice(0, 10),
+    issueCount: issues.length,
+    ...(existingTexIssues.length > 0 ? { existingTexIssues: existingTexIssues.slice(0, 10) } : {}),
+  };
 }
 
 /**
@@ -2893,7 +2901,8 @@ async function runSessionTool(
     ...(readMerge.kind === "merged" ? [readMerge.report] : []),
   ];
 
-  const validation = buildValidationSummary(draft.nextDocument);
+  // 保存済みの文書と、同じ room の作業案を載せた文書の、描けない式の多い方を「前からある数」とする。
+  const validation = buildValidationSummary(draft.nextDocument, [document, workingDocument]);
   if (!validation.ok) {
     return {
       ok: false,
@@ -3262,6 +3271,11 @@ export interface CreateSigmaDocMcpServerOptions {
   instructions?: string;
   readSvgSource?: (fileId: string, source: string) => Promise<string | undefined>;
   tools?: Pick<Parameters<typeof createMcpToolRegistrar>[1], "runTool" | "isToolAvailable">;
+  /**
+   * Prints a material to a PDF file the way the app's「PDFを書き出し」does. Only the Sigma CLI has
+   * a browser to print with; the app's own export stays in its PDF preview.
+   */
+  exportPdf?: (request: { fileId: string; outputPath: string }) => Promise<CallToolResult>;
 }
 
 export function createSigmaDocMcpServer(options: CreateSigmaDocMcpServerOptions = {}): McpServer {
@@ -3750,6 +3764,23 @@ registerTool(
     };
   }),
 );
+
+if (options.exportPdf) {
+  const exportPdf = options.exportPdf;
+  registerTool(
+    "export_pdf",
+    {
+      title: "教材をPDFに書き出す",
+      description: "fileIdの教材を、アプリの「PDFを書き出し」と同じ紙面(教師用、解答を含む)でPDFにし、outputPathに保存します。outputPathは.pdfで終わる、書き込めるフォルダ内のパスです。同じ名前のファイルがあれば置き換えます。教材は変更しません。成功時はfile・pageCount・用紙寸法(mm)・bytesを返します。",
+      inputSchema: {
+        fileId: z.string().min(1),
+        outputPath: z.string().min(1).describe("保存先の.pdfファイル。相対パスはサーバーを起動したディレクトリから解決します。"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ fileId, outputPath }) => exportPdf({ fileId, outputPath }),
+  );
+}
 
 registerTool(
   "get_edit_context",
@@ -5868,7 +5899,7 @@ registerTool(
       revisionNote = reconciliation.note;
     }
 
-    const issues = getDocumentIssues(draft.nextDocument);
+    const { issues } = getWriteIssues(draft.nextDocument, [session.agentSession.baseDocument, currentDocument]);
     if (issues.length > 0) {
       return {
         ok: false,

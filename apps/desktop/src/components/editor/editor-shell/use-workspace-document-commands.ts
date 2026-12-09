@@ -21,6 +21,7 @@ import {
 } from "@/lib/storage";
 import type { WorkspaceState } from "@/lib/storage";
 import type { EmbeddedEditorHost } from "./document-lifecycle-types";
+import type { DocumentReplacementSteps, RunDocumentReplacement } from "./document-replacement-gate";
 import { closeWorkspaceDocumentTab, deleteWorkspaceDocument, type DocumentTabOpenOptions } from "./document-tab-commands";
 import type { EditorTabViewState, ResolvedEditorTabViewState } from "./editor-tab-view-state";
 import { uniqueStringIds } from "./workspace-request";
@@ -48,11 +49,13 @@ export interface WorkspaceDocumentCommandOptions {
   textSelectionBookmarkRef: RefObject<TextFlowSelectionBookmark | null>;
   cancelPendingAutosaveRef: RefObject<() => void>;
   flushOverlayChanges(): void;
+  /** 教材の画面を離れる前の保存 (ワークスペース画面へ・アプリ内のリンク)。差し替えではない。 */
   saveCurrentDocumentBeforeReplacement(): Promise<boolean>;
   saveCurrentDocumentRecord(): Promise<unknown>;
+  /** 文書の差し替えの入口 (MISS.md R36)。教材を作って開く・閉じて隣を開くは、保存から開き終わるまでここを通る。 */
+  runDocumentReplacement: RunDocumentReplacement<SigmaDocument>;
   rememberLeavingEditorTabViewState(leavingFileId: string | null, nextFileId: string): void;
   prepareIncomingEditorTabViewState(document: SigmaDocument, fileId: string): ResolvedEditorTabViewState;
-  resetEditorDocument(document: SigmaDocument, selectedId?: string | null, observedRevision?: number | null): void;
   openDocumentInWorkspace(fileId: string, options?: DocumentTabOpenOptions): Promise<void>;
   saveWorkspaceState(state: WorkspaceState): Promise<unknown>;
   refreshDocumentMetadatas(): Promise<unknown>;
@@ -76,9 +79,9 @@ export function useWorkspaceDocumentCommands({
   documentRef, activeFileIdRef, openFileIdsRef, untouchedNewDocumentsRef,
   mcpPreviewBusyRef, workspaceReadyRef, editorTabViewStateByFileIdRef,
   textSelectionBookmarkRef, cancelPendingAutosaveRef, flushOverlayChanges,
-  saveCurrentDocumentBeforeReplacement, saveCurrentDocumentRecord,
+  saveCurrentDocumentBeforeReplacement, saveCurrentDocumentRecord, runDocumentReplacement,
   rememberLeavingEditorTabViewState, prepareIncomingEditorTabViewState,
-  resetEditorDocument, openDocumentInWorkspace, refreshDocumentMetadatas,
+  openDocumentInWorkspace, refreshDocumentMetadatas,
   saveWorkspaceState,
   setOpenFileIds, setActiveFileId, setWorkspaceReady, setActiveMenu,
   setDocumentListOpen, setSaveState, setStatusMessage, showCreatedMaterialLocation, t, tEditor,
@@ -129,11 +132,15 @@ export function useWorkspaceDocumentCommands({
     navigateToAppRoute("/workspace", workspaceReturnSearch());
   };
 
-  const openDocumentAsTab = async (record: DocumentFileRecord, status: string) => {
+  const showDocumentAsTab = async (
+    record: DocumentFileRecord,
+    status: string,
+    replace: DocumentReplacementSteps<SigmaDocument>["replace"],
+  ) => {
     const nextOpenFileIds = uniqueStringIds([...openFileIds, record.fileId]);
     rememberLeavingEditorTabViewState(activeFileIdRef.current, record.fileId);
     const restoredView = prepareIncomingEditorTabViewState(record.document, record.fileId);
-    resetEditorDocument(record.document, restoredView.selectedId, record.metadata.revision);
+    replace(record.document, restoredView.selectedId, record.metadata.revision);
     if (restoredView.textSelection) {
       textSelectionBookmarkRef.current = restoredView.textSelection;
     }
@@ -144,6 +151,24 @@ export function useWorkspaceDocumentCommands({
     setSaveState("saved");
     setStatusMessage(statusAfterTabRecord(recorded, status, tEditor));
   };
+
+  /**
+   * 今の教材を保存し、`create` で作った教材 (新規・テンプレート・複製・読み込み) を開く。保存から開き終わるまで
+   * 入口で入力を断る。保存の後、作る間に打った文字が、開いた教材への差し替えで消えていた (MISS.md R36)。
+   * 保存できなければ何も作らずに null。変換が終わらずに入口がやめたときも、何も作らずに null。
+   */
+  const openCreatedDocument = (
+    { saveFirst, create, status }: {
+      saveFirst: boolean;
+      create: () => Promise<DocumentFileRecord>;
+      status: string;
+    },
+  ): Promise<DocumentFileRecord | null> => runDocumentReplacement("open", async ({ save, replace }) => {
+    if (saveFirst && !(await save())) return null;
+    const record = await create();
+    await showDocumentAsTab(record, status, replace);
+    return record;
+  }).then((record) => record ?? null);
 
   /**
    * 新規教材・新規ホワイトボード。そのまま押したときは直前の教材と同じワークスペース (同じフォルダ) に、
@@ -163,30 +188,36 @@ export function useWorkspaceDocumentCommands({
       return;
     }
     try {
-      if (workspaceReady && !(await saveCurrentDocumentBeforeReplacement())) {
-        return;
-      }
-      const current = documentMetadatas.find(item => item.fileId === activeFileIdRef.current);
-      if (workspaceReady && !current) throw new Error("TARGET_UNAVAILABLE");
-      const destination = await resolveNewMaterialDestination(current, chosenWorkspaceId);
-      // 新しい教材は、いま開いている教材の用紙設定で作る (main が覚えた値を当てる)。
-      // テンプレートからのときは、テンプレート自身の用紙設定をそのまま使うので覚えた値は渡さない。
-      if (kind === "material" && !template) await flushNewDocumentPageSetup();
-      const created = template
-        ? await createMaterialFromTemplate(template, destination.location)
-        : kind === "whiteboard"
-          ? await createDocumentFromSigmaDocument({
-            ...createBlankDocument(t("tabs.untitledWhiteboard")),
-            content: [],
-            pageLayout: getDefaultPageLayout("whiteboard"),
-          }, destination.location)
-          : await createNewDocument(undefined, destination.location);
-      // 何も書かずに閉じた空の教材は消す。テンプレートから作った教材は中身があるので、閉じても残す
-      // (ワークスペース画面から作ったときと同じ)。
-      if (!template) untouchedNewDocumentsRef.current.set(created.fileId, created.document);
-      setNewlyCreatedFileId(created.fileId);
-      await openDocumentAsTab(created, tEditor(template ? "status.templateDocumentCreated" : kind === "whiteboard" ? "status.whiteboardCreated" : "status.documentCreated"));
-      showCreatedMaterialLocation(await loadCreatedMaterialNotice(created.metadata, { kind, origin: destination.origin }));
+      const chosen: { origin: Awaited<ReturnType<typeof resolveNewMaterialDestination>>["origin"] | null } = { origin: null };
+      const created = await openCreatedDocument({
+        saveFirst: workspaceReady,
+        status: tEditor(template ? "status.templateDocumentCreated" : kind === "whiteboard" ? "status.whiteboardCreated" : "status.documentCreated"),
+        create: async () => {
+          const current = documentMetadatas.find(item => item.fileId === activeFileIdRef.current);
+          if (workspaceReady && !current) throw new Error("TARGET_UNAVAILABLE");
+          const destination = await resolveNewMaterialDestination(current, chosenWorkspaceId);
+          chosen.origin = destination.origin;
+          // 新しい教材は、いま開いている教材の用紙設定で作る (main が覚えた値を当てる)。
+          // テンプレートからのときは、テンプレート自身の用紙設定をそのまま使うので覚えた値は渡さない。
+          if (kind === "material" && !template) await flushNewDocumentPageSetup();
+          const record = template
+            ? await createMaterialFromTemplate(template, destination.location)
+            : kind === "whiteboard"
+              ? await createDocumentFromSigmaDocument({
+                ...createBlankDocument(t("tabs.untitledWhiteboard")),
+                content: [],
+                pageLayout: getDefaultPageLayout("whiteboard"),
+              }, destination.location)
+              : await createNewDocument(undefined, destination.location);
+          // 何も書かずに閉じた空の教材は消す。テンプレートから作った教材は中身があるので、閉じても残す
+          // (ワークスペース画面から作ったときと同じ)。
+          if (!template) untouchedNewDocumentsRef.current.set(record.fileId, record.document);
+          setNewlyCreatedFileId(record.fileId);
+          return record;
+        },
+      });
+      if (!created || chosen.origin === null) return;
+      showCreatedMaterialLocation(await loadCreatedMaterialNotice(created.metadata, { kind, origin: chosen.origin }));
     } catch (error) {
       setSaveState("error");
       setStatusMessage(error instanceof Error && error.message.includes("FORBIDDEN") ? tEditor("status.creationNotAllowed") : error instanceof Error ? error.message : tEditor(kind === "whiteboard" ? "status.whiteboardCreateFailed" : "status.createFailed"));
@@ -207,15 +238,20 @@ export function useWorkspaceDocumentCommands({
    */
   const duplicateAndOpen = async (resolveFileId: () => string, beforeOpen?: () => void) => {
     try {
-      if (!(await saveCurrentDocumentBeforeReplacement())) {
-        return;
-      }
-      const fileId = resolveFileId();
-      const source = documentMetadatas.find((item) => item.fileId === fileId);
-      const duplicated = await duplicateDocument(fileId);
-      beforeOpen?.();
-      await openDocumentAsTab(duplicated, tEditor("status.duplicated"));
-      const origin = duplicateNoticeOrigin(source, duplicated.metadata);
+      const duplicating: { source?: DocumentMetadata } = {};
+      const duplicated = await openCreatedDocument({
+        saveFirst: true,
+        status: tEditor("status.duplicated"),
+        create: async () => {
+          const fileId = resolveFileId();
+          duplicating.source = documentMetadatas.find((item) => item.fileId === fileId);
+          const record = await duplicateDocument(fileId);
+          beforeOpen?.();
+          return record;
+        },
+      });
+      if (!duplicated) return;
+      const origin = duplicateNoticeOrigin(duplicating.source, duplicated.metadata);
       if (origin) showCreatedMaterialLocation(await loadCreatedMaterialNotice(duplicated.metadata, { kind: "duplicate", origin }));
     } catch (error) {
       setSaveState("error");
@@ -255,7 +291,7 @@ export function useWorkspaceDocumentCommands({
     documentRef,
   }, {
     flushOverlayChanges,
-    saveCurrentDocumentBeforeReplacement,
+    runDocumentReplacement,
     loadDocumentByFileIdWithRecovery,
     deleteDocument,
     forgetTabView: (id) => { editorTabViewStateByFileIdRef.current.delete(id); },
@@ -315,6 +351,6 @@ export function useWorkspaceDocumentCommands({
     await deleteDocumentFromList(activeFileId);
   };
   return {
-    newlyCreatedFileId, openWorkspaceScreen, openDocumentAsTab, createDocumentTab, createDocumentTabInWorkspace, createWhiteboardDocumentTab, createDocumentTabFromTemplate, duplicateActiveDocument, openDocumentListDialog, closeDocumentTab, openDocumentFromList, duplicateDocumentFromList, deleteDocumentFromList, deleteActiveDocument
+    newlyCreatedFileId, openWorkspaceScreen, openCreatedDocument, createDocumentTab, createDocumentTabInWorkspace, createWhiteboardDocumentTab, createDocumentTabFromTemplate, duplicateActiveDocument, openDocumentListDialog, closeDocumentTab, openDocumentFromList, duplicateDocumentFromList, deleteDocumentFromList, deleteActiveDocument
   };
 }

@@ -3,6 +3,7 @@ import { CollaborationHttpError } from "@/features/collaboration/client/transpor
 import { readRefusalReason, type RefusalReasonCode } from "@/features/collaboration/model/refusal-reason";
 import { toolFailure } from "../mcp/sigma-doc-mcp-response";
 import { AgentCliError, failedRequest, type ServerFailure, type ServerRequest } from "./agent-client";
+import { CHROMIUM_ENV, CHROMIUM_INSTALL_COMMAND } from "./chromium";
 
 export interface CliFailure {
   code: string;
@@ -419,6 +420,18 @@ const CLIENT_NEXT_ACTIONS: Record<string, { retryable: boolean; nextAction: stri
   SERVER_UNAVAILABLE: { retryable: true, nextAction: "接続を確かめ、同じ引数で再試行してください。" },
   AGENT_TOKENS_UNSUPPORTED: { retryable: false, nextAction: "接続先のサーバーが対応するまで使えないことを利用者に伝えてください。" },
   SERVER_REVISION_MISMATCH: { retryable: false, nextAction: "接続先のサーバーと互換のある sigma.cjs を利用者に用意してもらってください。" },
+  CHROMIUM_NOT_FOUND: {
+    retryable: false,
+    nextAction: `${CHROMIUM_INSTALL_COMMAND} で Chromium を入れるか、${CHROMIUM_ENV} に Chromium の実行ファイルを指定してから再試行してください。`,
+  },
+  CHROMIUM_LAUNCH_FAILED: {
+    retryable: false,
+    nextAction: `必要な共有ライブラリが足りないときは ${CHROMIUM_INSTALL_COMMAND} で入れ直してから再試行してください。`,
+  },
+  PDF_ASSETS_MISSING: { retryable: false, nextAction: "PDF 用の表示部品を含めてビルドした sigma.cjs を利用者に用意してもらってください。" },
+  PDF_IMAGE_UNAVAILABLE: { retryable: false, nextAction: "読めない画像がある教材です。アプリで教材の画像が表示されるか確かめるよう利用者に伝えてください。" },
+  PDF_LAYOUT_FAILED: { retryable: true, nextAction: "同じ引数で一度だけ再試行し、また失敗したら message を利用者に伝えてください。" },
+  INVALID_OUTPUT: { retryable: false, nextAction: "書き込める場所の .pdf ファイルを指定し直してください。" },
 };
 
 /** What the CLI reports for a failure: the server's own code and reason, and what to do next. */

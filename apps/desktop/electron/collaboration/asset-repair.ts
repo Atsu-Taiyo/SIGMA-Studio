@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import * as Y from "yjs";
 import { isObject } from "../../src/features/collaboration/model/value";
+import { STORAGE_SOURCE } from "./shared-assets";
 
 /**
  * Helpers for repairing a shared document's edits that the server refuses for their images (#251).
@@ -11,9 +12,6 @@ import { isObject } from "../../src/features/collaboration/model/value";
  * unsent edits can need are the ones those edits write themselves (an undo that brings an image back
  * re-reveals a value some earlier operation wrote: either acknowledged — registered — or still unsent).
  */
-
-/** The only image reference the server accepts (the document schema also allows older forms). */
-export const STORAGE_SOURCE = /^sigma-doc-storage:\/\/([A-Za-z0-9_-]{1,180})$/;
 
 /** The image ids the given Yjs updates write anywhere (e.g. as an asset's `src`). */
 export function updateAssetReferences(updates: Iterable<Uint8Array>): Set<string> {

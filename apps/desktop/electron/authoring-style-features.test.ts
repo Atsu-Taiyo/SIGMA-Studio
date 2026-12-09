@@ -54,7 +54,7 @@ describe("habits in the author's own writing", () => {
     ["combination", String.raw`{}_n\mathrm{C}_r`, "upright", null],
     ["combination", String.raw`{}_{10}C_3`, "italic", "組合せは {}_nC_r の形で書く。"],
     ["combination", String.raw`\binom{n}{r}`, "binom", null],
-    ["equationNumber", String.raw`x+y=3 \tag{1}`, "tag", "式番号は \\tag で付ける。"],
+    ["equationNumber", String.raw`x+y=3 \tag{1}`, "tag", "式番号は「　$式$　……①」の形（行頭と「……①」の前は全角空白）で、式の右に付ける。"],
     ["equationNumber", String.raw`x+y=3 \cdots\cdots ①`, "circled", null],
     ["equationNumber", String.raw`x+y=3 \quad \text{(2)}`, "parenthesized", null],
     ["setBuilder", String.raw`A=\{x \mid x>0\}`, "mid", "集合の条件の区切りは \\mid を使う。"],

@@ -52,6 +52,7 @@ export * from "./overlay-inline-projection";
 export * from "./overlay-rich-text";
 export * from "./overlay-rich-text-format";
 export * from "./overlay-snapshot";
+export * from "./overlay-reference-scope";
 export * from "./overlay-assets";
 export * from "./tikz";
 export {
