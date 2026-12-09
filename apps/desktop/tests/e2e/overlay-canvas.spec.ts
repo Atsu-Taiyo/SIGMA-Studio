@@ -1088,7 +1088,8 @@ test("table cells drag-select and preview row or column deletion from the contex
   await page.mouse.up();
   await expect(table.locator("td.selected-cell")).toHaveCount(4);
 
-  await page.mouse.click(fifthCellBox!.x + fifthCellBox!.width / 2, fifthCellBox!.y + fifthCellBox!.height / 2, { button: "right" });
+  // 書式ツールバーに覆われていない選択範囲の左上セルでメニューを開く。
+  await firstCell.click({ button: "right" });
   const menu = page.locator(".overlay-table-context-menu");
   await expect(menu).toBeVisible();
   await menu.getByRole("menuitem", { name: "選択範囲の行を削除" }).hover();
@@ -1100,7 +1101,7 @@ test("table cells drag-select and preview row or column deletion from the contex
   await expect(table.locator("tr").first().locator("td")).toHaveCount(1);
 });
 
-test("releasing the right button that opened the table menu over an item does not run it", async ({ page }) => {
+test("releasing the right button over a table menu item does not run it", async ({ page }) => {
   await page.goto("/");
 
   await chooseShape(page, "表");
@@ -1129,9 +1130,20 @@ test("releasing the right button that opened the table menu over an item does no
   await moveInSmallSteps(page, start, { x: itemBox!.x + 28, y: itemBox!.y + itemBox!.height / 2 });
   await page.mouse.up({ button: "right" });
 
-  // 開いた操作から続く解放では実行しない (main と同じく、列は増えずメニューは開いたまま)。
+  // 開いた操作から続く解放では、列は増えずメニューは開いたまま。
   await expect(menu).toBeVisible();
   await expect(table.locator("tr").first().locator("td")).toHaveCount(3);
+
+  // 開いているメニュー内で右ボタンを押し直し、別の項目の上で離す。
+  const rightItemBox = await menu.getByRole("menuitem", { name: "右に列を追加" }).boundingBox();
+  expect(rightItemBox).not.toBeNull();
+  const rightItemPoint = { x: rightItemBox!.x + 28, y: rightItemBox!.y + rightItemBox!.height / 2 };
+  await page.mouse.move(rightItemPoint.x, rightItemPoint.y);
+  await page.mouse.down({ button: "right" });
+  await moveInSmallSteps(page, rightItemPoint, { x: itemBox!.x + 28, y: itemBox!.y + itemBox!.height / 2 });
+  await page.mouse.up({ button: "right" });
+  await expect(table.locator("tr").first().locator("td")).toHaveCount(3);
+  await expect(menu).toBeVisible();
 
   // その後の通常のクリックでは実行する。
   await addColumnLeft.click();

@@ -119,7 +119,7 @@ function moveTabFocusAmongControls(event: KeyboardEvent<HTMLDivElement>, itemBef
  *   右クリックを次のメニューを開く操作と読む。ボタンを離す操作 (pointerup) も、紙面が本文へ焦点を移す
  *   きっかけにするので止める (止めないと、焦点が外へ出たとしてメニューが閉じ、項目のクリックが届かない)。
  * - メニューを開いた操作から続くボタンの解放 (右ボタンを押して開き、そのまま項目の上で離す) では、どの項目も
- *   実行しない。項目を実行するのは、メニューの中で押し始めたクリックとキー操作だけ。
+ *   実行しない。項目を実行するのは、メニュー内で始めた主ボタンの操作 (タッチ・ペン先も含む) とキー操作だけ。
  * - メニューの中に項目ではない入力欄 (スライダーなど) があれば、Tab で入り、Tab・Shift+Tab で項目へ戻る。
  */
 export function ContextMenu({
@@ -145,12 +145,11 @@ export function ContextMenu({
   useLayoutEffect(() => {
     openMenuKeyRef.current = menuKey;
   }, [menuKey]);
-  // いまのボタンの押し下げがメニューの中で始まったか。どこで押しても window で一度消し (React より先に届く)、
-  // メニューの中なら下の包みで立てる。開いた操作の押し下げはメニューができる前なので、立っていない。
-  const pressStartedInMenuRef = useRef(false);
+  // メニュー内で始めた主ボタンの押し下げか。window で先に消し、メニュー内での主ボタンの押し下げだけ下の包みで記録する。
+  const primaryPressStartedInMenuRef = useRef(false);
   useEffect(() => {
     const forgetPress = () => {
-      pressStartedInMenuRef.current = false;
+      primaryPressStartedInMenuRef.current = false;
     };
     window.addEventListener("pointerdown", forgetPress, true);
     return () => window.removeEventListener("pointerdown", forgetPress, true);
@@ -181,13 +180,13 @@ export function ContextMenu({
               (面の角丸の外) に当たることがあるので、包みごと囲んで止める。 */}
           <div
             style={{ display: "contents" }}
-            onPointerDownCapture={() => {
-              pressStartedInMenuRef.current = true;
+            onPointerDownCapture={(event) => {
+              primaryPressStartedInMenuRef.current = event.button === 0;
             }}
             onPointerUpCapture={(event) => {
               // Radix の項目は、その上で押し始めていない pointerup を click に変えて実行する (押したまま項目へ
-              // 動かして離すと選ぶ)。メニューの外で押し始めた解放は既定を止め、その変換をさせない。
-              if (!pressStartedInMenuRef.current) event.preventDefault();
+              // 動かして離すと選ぶ)。メニュー内で始めた主ボタンの解放に限ってその変換を許す。
+              if (event.button !== 0 || !primaryPressStartedInMenuRef.current) event.preventDefault();
             }}
             onPointerDown={stopReactPropagation}
             onPointerMove={stopReactPropagation}
@@ -199,6 +198,8 @@ export function ContextMenu({
             onKeyDown={stopReactPropagation}
             onKeyUp={stopReactPropagation}
             onContextMenu={(event) => {
+              // macOS の Control+クリックも button=0 で始まるが、解放より先に contextmenu が届く。
+              primaryPressStartedInMenuRef.current = false;
               event.preventDefault();
               event.stopPropagation();
             }}
