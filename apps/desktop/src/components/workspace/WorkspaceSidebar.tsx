@@ -154,6 +154,8 @@ export function WorkspaceSidebar({
             tone="ghost"
             className="workspace-tree-toggle"
             label={t("nav.toggleFolder", { replace: { name: folder.name, action: expanded ? t("nav.collapse") : t("nav.expand") } })}
+            // IconButton は title にも label を入れる。開閉は名前だけにし、同じ文言の説明とツールチップを出さない。
+            title=""
             aria-expanded={expanded}
             disabled={!hasChildren}
             onClick={() => toggleSidebarFolder(folder.id)}
