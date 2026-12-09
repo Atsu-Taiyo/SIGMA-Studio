@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { resolveDocumentSurfaceValues } from "../../tests/helpers/document-surface-values";
 import { readStylesheet as readFileSync } from "../../tests/helpers/read-stylesheet";
 
 import type { CustomFrame, SigmaBlock } from "@/features/document";
@@ -30,7 +31,7 @@ const FRAME_STYLESHEETS = ["../app/globals.css", "../app/document-surface.css"] 
 function readFramePadding(selector: string, unit: "px" | "mm"): { x: number; y: number } {
   const sources = FRAME_STYLESHEETS.map((relativePath) => ({
     relativePath,
-    css: readFileSync(new URL(relativePath, import.meta.url), "utf8"),
+    css: resolveDocumentSurfaceValues(readFileSync(new URL(relativePath, import.meta.url), "utf8")),
   }));
   const source = sources.find(({ css }) => css.includes(`${selector} {`));
   expect(

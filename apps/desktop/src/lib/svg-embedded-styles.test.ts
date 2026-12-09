@@ -7,6 +7,7 @@ import {
   cssRuleMentionsClass,
   normalizeSvgMarkupForImage,
   prepareSvgForImage,
+  rootCustomPropertyDeclarations,
 } from "./svg-embedded-styles";
 
 const GRAPH_SVG = [
@@ -65,6 +66,18 @@ describe("normalizeSvgMarkupForImage", () => {
 
   it("returns the input when it is not an SVG", () => {
     expect(normalizeSvgMarkupForImage("<div>text</div>")).toBe("<div>text</div>");
+  });
+});
+
+describe("rootCustomPropertyDeclarations", () => {
+  it("copies the root custom properties, or only the names asked for", () => {
+    const style = document.createElement("style");
+    style.textContent = ":root { --doc-graph-axis: #30343b; --space-sm: 8px; }";
+    document.head.append(style);
+
+    expect(rootCustomPropertyDeclarations()).toContain("--space-sm:");
+    const documentValues = rootCustomPropertyDeclarations((name) => name.startsWith("--doc-"));
+    expect(documentValues).toMatch(/^--doc-graph-axis:\s*#30343b;$/);
   });
 });
 

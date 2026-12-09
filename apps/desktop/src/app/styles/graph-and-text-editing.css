@@ -2510,6 +2510,27 @@ button.ai-source-ref-chip--document:focus-visible {
   pointer-events: none;
 }
 
+/* 編集記号 (段落の終わりの ↵)。エディタだけが描く (formatting-marks-extension.ts) 編集の補助で、
+   印刷では globals.css が、印刷プレビューでは task-and-command-overlays.css が隠す。 */
+.text-formatting-mark {
+  display: inline-block;
+  position: relative;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  user-select: none;
+  color: var(--text-muted);
+}
+
+.text-formatting-mark::after {
+  position: absolute;
+  inset-inline-start: 0.15em;
+  bottom: 0;
+  /* eslint-disable-next-line design-system/font-size-scale -- 記号は本文の文字の大きさ (教材の設定) に合わせて縮める。決まった px にすると、本文を大きくしたときに記号だけ小さく残る */
+  font: normal 0.75em/1 sans-serif;
+  content: "↵";
+}
+
 /* The empty-editor placeholder already marks the typing spot. The paragraph ↵ is redundant. */
 .ProseMirror p.is-editor-empty:first-child .text-formatting-mark {
   display: none;

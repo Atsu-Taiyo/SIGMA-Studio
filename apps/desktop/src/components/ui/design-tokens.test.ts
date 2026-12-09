@@ -3,7 +3,49 @@ import { readStylesheet as readFileSync } from "../../../tests/helpers/read-styl
 
 import { SPACE_TOKENS } from "./layout";
 
+/** DESIGN.md の冒頭 (YAML) から、`colors:` のような1段のトークン表を読む。 */
+function designTokens(section: string): Map<string, string> {
+  const design = readFileSync(new URL("../../../../../DESIGN.md", import.meta.url), "utf8");
+  const frontMatter = design.split(/^---$/m)[1] ?? "";
+  const body = new RegExp(`^${section}:\\n((?:  .*\\n)+)`, "m").exec(frontMatter)?.[1] ?? "";
+  return new Map(
+    [...body.matchAll(/^  ([\w-]+): "?([^"\n]+)"?$/gm)].map(([, name, value]) => [name, value.trim()]),
+  );
+}
+
+/** :root に書かれたカスタムプロパティの値。 */
+function rootCustomProperties(): Map<string, string> {
+  const css = ["../../app/globals.css", "../../app/palette.css"]
+    .map((path) => readFileSync(new URL(path, import.meta.url), "utf8"))
+    .join("\n")
+    .replace(/\/\*[\s\S]*?\*\//g, "");
+  const properties = new Map<string, string>();
+  for (const [, block] of css.matchAll(/^:root\s*\{([^}]*)\}/gm)) {
+    for (const [, name, value] of block.matchAll(/(--[\w-]+):\s*([^;]+);/g)) properties.set(name, value.trim());
+  }
+  return properties;
+}
+
 describe("design tokens", () => {
+  it("keeps every DESIGN.md color, spacing and radius token defined in CSS with the same value", () => {
+    // DESIGN.md says CSS is the source of truth. A token that exists only in the document (as
+    // `tooltip-surface` and the Pro yellows once did) cannot be used by `design-system/color-token`.
+    const properties = rootCustomProperties();
+    const expectations: Array<[string, string, string]> = [
+      ...[...designTokens("colors")].map(([name, value]): [string, string, string] => [name === "primary" ? "--primary-500" : `--${name}`, value, name]),
+      ...[...designTokens("rounded")].map(([name, value]): [string, string, string] => [`--radius-${name}`, value, name]),
+      ...[...designTokens("spacing")].map(([name, value]): [string, string, string] => [name.startsWith("content-width") ? `--${name}` : `--space-${name}`, value, name]),
+    ];
+
+    expect(expectations.length).toBeGreaterThan(40);
+    for (const [property, value, name] of expectations) {
+      const actual = properties.get(property);
+      expect(actual, `${name} → ${property}`).toBeDefined();
+      // 青の薄い段階は color-mix() で導くので、値は文書の近似と比べない。
+      if (actual && !actual.startsWith("color-mix(")) expect(actual.toLowerCase(), `${name} → ${property}`).toBe(value.toLowerCase());
+    }
+  });
+
   it("defines every typed spacing token in the global theme", () => {
     const css = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
 
