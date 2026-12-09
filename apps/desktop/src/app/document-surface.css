@@ -2528,7 +2528,11 @@ u:has(.math-preview) .inline-math-node {
   line-height: 1.4;
 }
 
-/* 段落に固定した図。紙面での大きさを上限に、狭い画面では縦横比を保って縮む。 */
+/*
+ * 段落に固定した図。紙面での大きさを上限に、狭い画面では縦横比を保って縮む。既定は viewBox で縮めるが、
+ * WebKit は foreignObject の中の層 (グラフ・数式) を縮めない (Bug 23113)。下の @supports が、SVG を
+ * 紙面での px のまま置いて外から transform で縮める。理由は docs/architecture.md の流す形の図。
+ */
 .sigma-doc-flow-figure {
   width: 100%;
   max-width: var(--sigma-doc-flow-figure-width, 100%);
@@ -2541,6 +2545,43 @@ u:has(.math-preview) .inline-math-node {
   width: 100%;
   height: auto;
   overflow: visible;
+}
+
+/* 比 (枠の幅 ÷ 紙面での幅) = tan(atan2(枠の幅を px に直した値, 紙面での幅))。 */
+@property --sigma-doc-flow-figure-inline-size {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* 登録できたときだけ 1。無ければ var() の既定の 0 で、viewBox で縮める。 */
+@property --sigma-doc-flow-figure-scaling {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+/* style 属性の値か登録が無ければ (CSP・古い版の HTML)、幅 100% と viewBox に戻る。 */
+@supports (transform: scale(calc(tan(atan2(1cqw, 1px)) * 1))) and (aspect-ratio: 1 / 1) {
+  /* SVG は縮める前の大きさで枠からはみ出す。layout でそれを描画だけのはみ出しにする (Firefox がページを広げる)。 */
+  .sigma-doc-flow-figure {
+    container-type: inline-size;
+    contain: layout;
+    aspect-ratio: var(--sigma-doc-flow-figure-ratio);
+    min-height: 0;
+  }
+
+  .sigma-doc-flow-figure > svg {
+    --sigma-doc-flow-figure-inline-size: 100cqw;
+    /* dir="rtl" でも左端から縮める (流れのままだと右寄せになる)。 */
+    float: left;
+    width: calc(100% + (var(--sigma-doc-flow-figure-natural-width, 100%) - 100%) * var(--sigma-doc-flow-figure-scaling, 0));
+    /* ホストのリセット (svg { max-width: 100%; max-height: 100% }) で詰まると、二重に縮む。 */
+    max-width: none;
+    max-height: none;
+    transform: scale(calc(tan(atan2(var(--sigma-doc-flow-figure-inline-size), var(--sigma-doc-flow-figure-natural-width))) * var(--sigma-doc-flow-figure-scaling)));
+    transform-origin: 0 0;
+  }
 }
 
 /*

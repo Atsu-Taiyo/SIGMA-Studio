@@ -143,7 +143,8 @@ export function SigmaDocFlowSurface({ document, referenceDocument, areaLabels, c
 /**
  * 切り出した図 1 枚。紙面と同じ `exportOverlaySvg` が描く SVG を本文の流れに置く。
  * 描くのはこの図の図形だけだが、参照 (グラフの参照元の表) は射影する前の文書の範囲から引く。
- * 幅は紙面での大きさ (CSS px) を上限に、画面が狭ければ縦横比を保って縮む。
+ * 幅は紙面での大きさ (CSS px) を上限に、画面が狭ければ縦横比を保って縮む。縮め方 (SVG を紙面での
+ * 大きさのまま置き、CSS の transform で縮める) は `document-surface.css` の `.sigma-doc-flow-figure`。
  */
 function FlowFigureView({
   figure,
@@ -154,13 +155,13 @@ function FlowFigureView({
   referenceScope: OverlayReferenceScope;
   mathEnvironment: MathRenderEnvironment;
 }) {
-  const { bounds } = figure;
-  const svg = exportOverlaySvg(figure.shapes, figure.assets, {
-    width: bounds.w,
-    height: bounds.h,
-    offsetX: bounds.x,
-    offsetY: bounds.y,
-  }, { mathEnvironment, viewportPaddingPx: 0, referenceScope });
+  const { w, h } = figure.bounds;
+  // 図形は図の左上を原点にした座標なので、viewBox は 0 から始める (`flow-figures.ts`)。
+  const svg = exportOverlaySvg(figure.shapes, figure.assets, { width: w, height: h }, {
+    mathEnvironment,
+    viewportPaddingPx: 0,
+    referenceScope,
+  });
   if (!svg) {
     return null;
   }
@@ -168,7 +169,11 @@ function FlowFigureView({
     <figure
       className="sigma-doc-flow-figure"
       data-sigma-doc-flow-figure={figure.anchorBlockId}
-      style={{ "--sigma-doc-flow-figure-width": `${Math.ceil(bounds.w)}px` } as CSSProperties}
+      style={{
+        "--sigma-doc-flow-figure-width": `${Math.ceil(w)}px`,
+        "--sigma-doc-flow-figure-natural-width": `${w}px`,
+        "--sigma-doc-flow-figure-ratio": `${w} / ${h}`,
+      } as CSSProperties}
       dangerouslySetInnerHTML={{ __html: svg }}
     />
   );
