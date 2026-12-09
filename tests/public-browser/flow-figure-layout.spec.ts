@@ -74,6 +74,8 @@ const FALLBACKS = [
 ] as const;
 
 interface FlowPageOptions {
+  /** ホストのページの書字方向 (`<main dir>`)。 */
+  dir?: "rtl";
   csp?: boolean;
   html?: (html: string) => string;
   styles?: (styles: string) => string;
@@ -95,14 +97,15 @@ async function openFlowPage(page: Page, width: number, options: FlowPageOptions 
   const style = (css: string) => `<style nonce="${nonce}">${css}</style>`;
   await page.setViewportSize({ width, height: 900 });
   await page.setContent(
-    `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${csp}${style("img,svg{display:block;max-width:100%;max-height:100%}")}${style(options.styles?.(styles) ?? styles)}${style("body{margin:0;padding:16px}main{max-width:720px;margin:0 auto}")}</head><body><main>${options.html?.(html) ?? html}</main></body></html>`,
+    `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${csp}${style("img,svg{display:block;max-width:100%;max-height:100%}")}${style(options.styles?.(styles) ?? styles)}${style("body{margin:0;padding:16px}main{max-width:720px;margin:0 auto}")}</head><body><main${options.dir ? ` dir="${options.dir}"` : ""}>${options.html?.(html) ?? html}</main></body></html>`,
     { waitUntil: "load" },
   );
 }
 
-for (const width of WIDTHS) {
-  test(`flow figures fit a ${width}px page and draw their HTML where the SVG puts it`, async ({ page }) => {
-    await openFlowPage(page, width);
+// 右から左に読むページでも、縮める前の SVG は枠の左端から縮む (右寄せになって左に切れない)。
+for (const [width, dir] of WIDTHS.flatMap((width) => [[width, undefined], [width, "rtl"]] as const)) {
+  test(`flow figures fit a ${width}px ${dir ? `${dir} ` : ""}page and draw their HTML where the SVG puts it`, async ({ page }) => {
+    await openFlowPage(page, width, { dir });
 
     const layout = await page.evaluate(() => {
       const toBox = (rect: DOMRect) => ({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });

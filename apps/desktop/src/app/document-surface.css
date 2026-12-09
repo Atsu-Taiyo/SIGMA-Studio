@@ -2573,6 +2573,8 @@ u:has(.math-preview) .inline-math-node {
 
   .sigma-doc-flow-figure > svg {
     --sigma-doc-flow-figure-inline-size: 100cqw;
+    /* dir="rtl" でも左端から縮める (流れのままだと右寄せになる)。 */
+    float: left;
     width: calc(100% + (var(--sigma-doc-flow-figure-natural-width, 100%) - 100%) * var(--sigma-doc-flow-figure-scaling, 0));
     /* ホストのリセット (svg { max-width: 100%; max-height: 100% }) で詰まると、二重に縮む。 */
     max-width: none;
