@@ -3219,18 +3219,12 @@
     padding: 12px;
   }
 
-  .workspace-page-actions .button,
-  .workspace-login-actions .button {
+  .workspace-page-actions .button {
     width: 100%;
   }
 
   .workspace-page-actions .button {
     width: auto;
-  }
-
-  .workspace-login-actions {
-    width: 100%;
-    flex-direction: column;
   }
 
   .brand {

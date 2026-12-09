@@ -200,4 +200,17 @@ describe("WorkspaceSidebar panels", () => {
     expect(byLabel("ブックマーク")).not.toBeNull();
     expect(container.querySelector('nav[aria-label="ワークスペース一覧"]')).toBeNull();
   });
+
+  it("names a folder's open/close button without repeating the name as a tooltip or description", () => {
+    const folder = (id: string, name: string, parentFolderId: string | null) => ({ id, workspaceId: "w", parentFolderId, name, fileCount: 0, createdAt: stamp, updatedAt: stamp });
+    const math = folder("math", "数学", null);
+    const empty = folder("empty", "空のフォルダ", null);
+    render({ workspaceTreeExpanded: true, folders: [math, folder("linear", "一次関数", "math"), empty], rootFolders: [math, empty] });
+    const toggle = byLabel("数学を展開する");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.hasAttribute("disabled")).toBe(false);
+    // 名前は aria-label だけが持つ。空でない title は説明の重複とマウスのツールチップになる。
+    expect(toggle.getAttribute("title") ?? "").toBe("");
+    expect(byLabel("空のフォルダを展開する").hasAttribute("disabled")).toBe(true);
+  });
 });

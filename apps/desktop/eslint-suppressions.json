@@ -168,19 +168,19 @@
   },
   "src/app/styles/workspace.css": {
     "design-system/color-token": {
-      "count": 33
+      "count": 22
     },
     "design-system/font-size-scale": {
-      "count": 4
+      "count": 1
     },
     "design-system/radius-token": {
-      "count": 53
+      "count": 27
     },
     "design-system/shadow-token": {
-      "count": 23
+      "count": 11
     },
     "design-system/spacing-token": {
-      "count": 143
+      "count": 69
     },
     "design-system/z-index-token": {
       "count": 10
@@ -715,31 +715,8 @@
       "count": 1
     }
   },
-  "src/components/workspace/WorkspaceEmptyState.tsx": {
-    "design-system/use-button": {
-      "count": 1
-    }
-  },
-  "src/components/workspace/WorkspaceManager.tsx": {
-    "design-system/radius-token": {
-      "count": 2
-    },
-    "design-system/use-button": {
-      "count": 2
-    }
-  },
   "src/components/workspace/WorkspaceMenuSurface.tsx": {
     "design-system/use-menu": {
-      "count": 1
-    }
-  },
-  "src/components/workspace/WorkspaceSearchMore.tsx": {
-    "design-system/use-button": {
-      "count": 1
-    }
-  },
-  "src/components/workspace/WorkspaceSidebar.tsx": {
-    "design-system/use-icon-button": {
       "count": 1
     }
   },

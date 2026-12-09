@@ -4,6 +4,7 @@ import { Bookmark, Building2, ChevronRight, FileText, Folder, MessageSquare, Plu
 import type { CSSProperties, ReactNode, Dispatch, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, SetStateAction } from "react";
 import { useMemo } from "react";
 
+import { IconButton } from "@/components/ui/Button";
 import { Inline } from "@/components/ui/layout";
 import { SHARED_ITEMS_WORKSPACE_ID } from "@/lib/runtime/shared-catalog";
 import { WorkspaceItemMenuButton } from "./WorkspaceItemMenuButton";
@@ -148,16 +149,19 @@ export function WorkspaceSidebar({
     return (
       <div className="workspace-tree-branch" key={folder.id}>
         <div className="workspace-tree-row" style={{ "--workspace-tree-depth": depth } as CSSProperties}>
-          <button
-            type="button"
+          <IconButton
+            size="xs"
+            tone="ghost"
             className="workspace-tree-toggle"
-            aria-label={t("nav.toggleFolder", { replace: { name: folder.name, action: expanded ? t("nav.collapse") : t("nav.expand") } })}
+            label={t("nav.toggleFolder", { replace: { name: folder.name, action: expanded ? t("nav.collapse") : t("nav.expand") } })}
+            // IconButton は title にも label を入れる。開閉は名前だけにし、同じ文言の説明とツールチップを出さない。
+            title=""
             aria-expanded={expanded}
             disabled={!hasChildren}
             onClick={() => toggleSidebarFolder(folder.id)}
           >
             <ChevronRight size={14} />
-          </button>
+          </IconButton>
           <button
             type="button"
             className={`workspace-tree-item ${panel === "files" && effectiveFolderFilter === folder.id ? "active" : ""}`}

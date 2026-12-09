@@ -68,15 +68,11 @@
   margin: 0 auto;
 }
 
-.workspace-page-actions,
-.workspace-login-actions {
+.workspace-page-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
-}
-
-.workspace-page-actions {
   justify-self: end;
+  gap: var(--space-sm);
 }
 
 .workspace-page-main {
@@ -89,34 +85,38 @@
 .workspace-sidebar {
   display: grid;
   align-content: start;
-  gap: 18px;
+  gap: var(--space-lg);
   min-height: 0;
-  padding: 16px 14px 18px;
+  padding: var(--space-lg) var(--space-md);
   overflow: auto;
 }
 
 .workspace-new-button {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-sm);
   width: fit-content;
   height: 48px;
-  padding: 0 22px 0 16px;
+  padding: 0 var(--space-xl) 0 var(--space-lg);
   border: 1px solid var(--border-subtle);
-  border-radius: 16px;
+  border-radius: var(--radius-panel);
   background: var(--background);
   color: var(--text-primary);
   font-size: 14px;
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(17, 17, 17, 0.08), 0 1px 3px rgba(17, 17, 17, 0.06);
-  transition: background-color 140ms ease, box-shadow 140ms ease;
+  /* eslint-disable-next-line design-system/shadow-token -- 教材一覧の「新規」ボタンだけが常に持つ小さな影 (DESIGN.md > Elevation & Depth の例外) */
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--text-primary) 8%, transparent), 0 1px 3px color-mix(in srgb, var(--text-primary) 6%, transparent);
+  transition: background-color 140ms ease;
 }
 
 .workspace-new-button:hover:not(:disabled),
 .workspace-new-button:focus-visible:not(:disabled) {
   background: var(--surface-soft);
-  box-shadow: 0 4px 14px rgba(17, 17, 17, 0.12);
-  outline: none;
+}
+
+.workspace-new-button:focus-visible:not(:disabled) {
+  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline-offset: 2px;
 }
 
 .workspace-new-button:disabled {
@@ -139,7 +139,7 @@
 }
 
 .workspace-nav-label {
-  padding: 0 12px 6px;
+  padding: 0 var(--space-md) var(--space-xs);
   color: var(--text-muted);
   font-size: 11px;
   font-weight: 650;
@@ -149,12 +149,12 @@
 .workspace-nav-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-sm);
   min-width: 0;
   min-height: 36px;
-  padding: 0 12px;
+  padding: 0 var(--space-md);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: transparent;
   color: var(--text-secondary);
   font-size: 13px;
@@ -194,24 +194,9 @@
   transition: transform 120ms ease;
 }
 
+/* 形・ホバー・焦点の輪は共通の IconButton (xs・ghost) が持つ。ここは並びと開閉の向きだけ。 */
 .workspace-tree-toggle {
-  display: inline-grid;
   flex: 0 0 auto;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-round);
-  background: transparent;
-  color: var(--text-muted);
-}
-
-.workspace-tree-toggle:hover:not(:disabled),
-.workspace-tree-toggle:focus-visible:not(:disabled) {
-  background: var(--surface-muted);
-  color: var(--text-primary);
-  outline: none;
 }
 
 .workspace-tree {
@@ -279,7 +264,8 @@
 }
 
 .workspace-nav-item.drop-active {
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent);
+  outline: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: -1.5px;
 }
 
 /* 長いワークスペース名でも「このPC」バッジを押し出さないよう名前側を縮める。
@@ -292,63 +278,30 @@
   white-space: nowrap;
 }
 
-.workspace-nav-kind {
-  flex: 0 0 auto;
-  margin-left: auto;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--surface-muted);
-  color: var(--text-muted);
-  font-size: 10px;
-  font-weight: 650;
-}
-
-.workspace-nav-item.active .workspace-nav-kind {
-  background: var(--background);
-}
-
-.workspace-kind-chip {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  gap: 4px;
-  margin-left: 4px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--surface-muted);
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.workspace-kind-chip svg {
-  color: currentcolor;
-}
-
 .workspace-content {
   display: grid;
   align-content: start;
-  gap: 20px;
+  gap: var(--space-lg);
   min-width: 0;
-  padding: 20px 24px 28px;
+  padding: var(--space-lg) var(--space-xl) var(--space-xl);
   border: 1px solid var(--border-subtle);
   border-right: 0;
   border-bottom: 0;
-  border-top-left-radius: 18px;
+  border-top-left-radius: var(--radius-panel);
   background: var(--surface-soft);
   overflow: auto;
 }
 
 .workspace-content.drop-active {
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 32%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline-offset: -2px;
 }
 
 .workspace-content-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-md);
   min-height: 36px;
 }
 
@@ -363,12 +316,12 @@
 .workspace-breadcrumb-item {
   overflow: hidden;
   max-width: 320px;
-  padding: 4px 10px;
+  padding: var(--space-xs) var(--space-sm);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: transparent;
   color: var(--text-secondary);
-  font-size: 19px;
+  font-size: 18px;
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -405,30 +358,12 @@ button.workspace-breadcrumb-item:focus-visible {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 6px;
-}
-
-.workspace-section-heading {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  color: var(--text-secondary);
-}
-
-.workspace-section-heading h2 {
-  margin: 0;
-  overflow: hidden;
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  gap: var(--space-xs);
 }
 
 .workspace-group {
   display: grid;
-  gap: 10px;
+  gap: var(--space-sm);
 }
 
 /* Template gallery thumbnails (PagedThumbnailRenderer) are rendered with the print
@@ -450,7 +385,7 @@ button.workspace-breadcrumb-item:focus-visible {
 .workspace-inline-rename-input {
   min-width: 0;
   height: 26px;
-  padding: 0 6px;
+  padding: 0 var(--space-xs);
   border: 1px solid var(--accent);
   border-radius: var(--radius-control);
   background: var(--background);
@@ -461,7 +396,7 @@ button.workspace-breadcrumb-item:focus-visible {
 
 .workspace-inline-rename-input:focus {
   outline: none;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 24%, transparent);
+  box-shadow: var(--shadow-focus-ring);
 }
 
 .workspace-nav-item.editing,
@@ -472,10 +407,10 @@ button.workspace-breadcrumb-item:focus-visible {
 .workspace-empty-state {
   display: grid;
   place-items: center;
-  gap: 10px;
-  padding: 48px 20px;
+  gap: var(--space-sm);
+  padding: var(--space-3xl) var(--space-lg);
   border: 1px dashed var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   color: var(--text-muted);
   text-align: center;
 }
@@ -496,7 +431,7 @@ button.workspace-breadcrumb-item:focus-visible {
 }
 
 .workspace-list-head th {
-  padding: 8px 12px;
+  padding: var(--space-sm) var(--space-md);
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-secondary);
   font-size: 11px;
@@ -531,7 +466,8 @@ button.workspace-breadcrumb-item:focus-visible {
 }
 
 .workspace-list-row.drop-active {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  outline-offset: -1px;
   background: color-mix(in srgb, var(--accent) 10%, var(--surface-muted));
 }
 
@@ -545,8 +481,12 @@ button.workspace-breadcrumb-item:focus-visible {
    so it still wins the background when a row happens to be both selected
    and a valid drop target mid multi-selection drag. */
 .workspace-list-row[aria-selected="true"] {
-  box-shadow: inset 2px 0 0 var(--accent);
   background: color-mix(in srgb, var(--accent) 8%, var(--background));
+}
+
+/* 左端の線は、先頭のセルの左端に 2px の帯を描く (行の面の色は透ける)。 */
+.workspace-list-row[aria-selected="true"] > td:first-child {
+  background-image: linear-gradient(to right, var(--accent) 2px, transparent 2px);
 }
 
 .workspace-list-row[aria-selected="true"]:hover {
@@ -557,7 +497,7 @@ button.workspace-breadcrumb-item:focus-visible {
    (ボタンは opacity:0 でも場所を取る)。全行を同じ高さに揃える。 */
 .workspace-list-row td {
   height: 44px;
-  padding: 0 12px;
+  padding: 0 var(--space-md);
   border-bottom: 1px solid var(--border-subtle);
   vertical-align: middle;
 }
@@ -571,7 +511,7 @@ button.workspace-breadcrumb-item:focus-visible {
 .workspace-list-name-inner {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   min-width: 0;
 }
 
@@ -614,7 +554,7 @@ button.workspace-breadcrumb-item:focus-visible {
 .folder-edit-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   min-width: 0;
 }
 
@@ -623,19 +563,19 @@ button.workspace-breadcrumb-item:focus-visible {
   min-width: 0;
   height: 36px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-tool);
   background: var(--background);
   color: var(--text-primary);
 }
 
 .folder-edit-row input {
   flex: 1 1 auto;
-  padding: 0 10px;
+  padding: 0 var(--space-sm);
 }
 
 .folder-edit-row .ui-select {
   flex: 0 0 auto;
-  padding: 0 8px;
+  padding: 0 var(--space-sm);
 }
 
 .workspace-status-toast {
@@ -645,15 +585,15 @@ button.workspace-breadcrumb-item:focus-visible {
   z-index: 140;
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: var(--space-sm);
   max-width: min(440px, calc(100vw - 40px));
-  padding: 11px 16px;
-  border-radius: 12px;
+  padding: var(--space-md) var(--space-lg);
+  border-radius: var(--radius-control);
   background: var(--text-primary);
-  color: #ffffff;
-  font-size: 12.5px;
+  color: var(--background);
+  font-size: 12px;
   font-weight: 550;
-  box-shadow: 0 10px 32px rgba(17, 17, 17, 0.28);
+  box-shadow: var(--shadow-floating);
   animation: workspace-toast-in 180ms ease both;
 }
 
@@ -689,91 +629,13 @@ button.workspace-breadcrumb-item:focus-visible {
   }
 }
 
-.workspace-settings-panel {
-  display: grid;
-  gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 14px;
-  background: var(--background);
-}
-
-.workspace-members-panel {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-}
-
-.workspace-members-header,
-.workspace-member-form {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.workspace-members-header {
-  justify-content: space-between;
-}
-
-.workspace-member-list {
-  max-height: 260px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 10px;
-  overflow: auto;
-}
-
-.workspace-member-list:empty {
-  display: none;
-}
-
-.workspace-member {
-  padding: 10px 12px;
-}
-
-.workspace-member:last-child {
-  border-bottom: 0;
-}
-
-.workspace-member-form input,
-.workspace-member-form select {
-  height: 34px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 12px;
-}
-
-.workspace-member-form input {
-  flex: 1 1 280px;
-  min-width: 0;
-  padding: 0 9px;
-}
-
-.workspace-member-form select {
-  flex: 0 0 120px;
-  padding: 0 28px 0 8px;
-}
-
-.workspace-member-error {
-  margin: 0;
-  padding: 8px 10px;
-  border: 1px solid color-mix(in srgb, var(--danger) 28%, var(--border-subtle));
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--danger) 6%, var(--background));
-  color: var(--danger);
-  font-size: 12px;
-}
-
 .workspace-page-empty {
   display: grid;
   place-items: center;
   align-content: center;
-  gap: 10px;
+  gap: var(--space-sm);
   min-height: 220px;
-  padding: 40px 20px;
+  padding: var(--space-2xl) var(--space-lg);
   color: var(--text-muted);
   text-align: center;
 }
@@ -781,31 +643,7 @@ button.workspace-breadcrumb-item:focus-visible {
 .workspace-page-empty h2 {
   margin: 0;
   color: var(--text-primary);
-  font-size: 17px;
-}
-
-.workspace-conflict-banner {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  margin: 0 24px 16px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px solid rgba(196, 78, 46, 0.32);
-  background: rgba(196, 78, 46, 0.08);
-  color: rgb(120, 46, 26);
-}
-
-.workspace-conflict-banner strong {
-  display: block;
-  font-weight: 600;
-  font-size: 13px;
-  margin-bottom: 2px;
-}
-
-.workspace-conflict-banner span {
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 16px;
 }
 
 .workspace-context-menu {
@@ -1297,12 +1135,12 @@ button.workspace-breadcrumb-item:focus-visible {
 .workspace-open-button {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-xs);
   height: 28px;
   margin: 0;
-  padding: 0 11px;
+  padding: 0 var(--space-md);
   border: 1px solid var(--border-subtle);
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: var(--surface);
   color: var(--text-secondary);
   font-size: 12px;
@@ -1499,15 +1337,16 @@ nav.app-menu-list[inert] *,
 
 /* 分割中はどのペインを編集しているかが一目で分かるようにする (編集中だけ枠が立つ)。 */
 .workspace-tab-group-grid[data-group-count="1"] .workspace-tab-group {
-  box-shadow: none;
+  outline: none;
 }
 
 .workspace-tab-group[data-focused="true"] {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 32%, var(--border));
+  outline: 1px solid color-mix(in srgb, var(--primary) 32%, var(--border));
+  outline-offset: -1px;
 }
 
 .workspace-tab-group-grid[data-group-count="1"] .workspace-tab-group[data-focused="true"] {
-  box-shadow: none;
+  outline: none;
 }
 
 /* タブ列側の番号と対にする、ペインの通し番号。 */
@@ -1520,7 +1359,7 @@ nav.app-menu-list[inert] *,
   place-items: center;
   width: 18px;
   height: 18px;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: var(--surface-strong);
   color: var(--text-muted);
   font-size: 10px;
@@ -1531,7 +1370,7 @@ nav.app-menu-list[inert] *,
 
 .workspace-tab-group[data-focused="true"] .workspace-pane-badge {
   background: var(--primary);
-  color: #ffffff;
+  color: var(--background);
 }
 
 .workspace-tab-group-content,
@@ -1581,9 +1420,10 @@ nav.app-menu-list[inert] *,
 .workspace-tab-drop-preview {
   position: absolute;
   z-index: 20;
-  border-radius: 8px;
+  border-radius: var(--radius-tool);
   background: color-mix(in srgb, var(--text-primary) 10%, transparent);
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--text-primary) 28%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--text-primary) 28%, transparent);
+  outline-offset: -2px;
   pointer-events: none;
   transition: inset 120ms ease;
 }
@@ -2807,15 +2647,15 @@ nav.app-menu-list[inert] *,
   flex: 0 0 auto;
   align-items: center;
   vertical-align: middle;
-  margin-inline-start: 6px;
-  color: var(--text-muted, #777);
+  margin-inline-start: var(--space-xs);
+  color: var(--text-muted);
 }
 
 .workspace-open-in-editor-badge {
   flex: 0 0 auto;
-  margin-inline-start: 6px;
-  padding: 0 6px;
-  border-radius: 999px;
+  margin-inline-start: var(--space-xs);
+  padding: 0 var(--space-xs);
+  border-radius: var(--radius-round);
   background: var(--accent-soft);
   color: var(--accent);
   font-size: 11px;
@@ -2851,7 +2691,7 @@ nav.app-menu-list[inert] *,
 
 .workspace-sidebar[data-collapsed="true"] {
   justify-items: center;
-  padding-inline: 10px;
+  padding-inline: var(--space-sm);
   overflow-x: hidden;
 }
 
@@ -2860,7 +2700,7 @@ nav.app-menu-list[inert] *,
   width: 44px;
   height: 44px;
   padding: 0;
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
 }
 
 .workspace-sidebar[data-collapsed="true"] .workspace-new-button span,
@@ -2882,8 +2722,8 @@ nav.app-menu-list[inert] *,
 .workspace-nav-count {
   flex: 0 0 auto;
   margin-left: auto;
-  padding: 1px 7px;
-  border-radius: 999px;
+  padding: 1px var(--space-sm);
+  border-radius: var(--radius-round);
   background: var(--text-primary);
   color: var(--background);
   font-size: 11px;
@@ -2895,7 +2735,7 @@ nav.app-menu-list[inert] *,
   position: absolute;
   top: 2px;
   right: 0;
-  padding: 0 5px;
+  padding: 0 var(--space-xs);
   line-height: 15px;
 }
 
@@ -2905,14 +2745,14 @@ nav.app-menu-list[inert] *,
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-md);
   min-height: 36px;
 }
 
 .workspace-panel-header h2 {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   margin: 0;
   color: var(--text-primary);
   font-size: 16px;
@@ -2923,21 +2763,21 @@ nav.app-menu-list[inert] *,
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: var(--space-md);
 }
 
 .workspace-segmented {
   display: inline-flex;
   padding: 2px;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: var(--surface-muted);
 }
 
 .workspace-segmented button {
   height: 28px;
-  padding: 0 12px;
+  padding: 0 var(--space-md);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: transparent;
   color: var(--text-secondary);
   font-size: 12px;
@@ -2947,7 +2787,6 @@ nav.app-menu-list[inert] *,
 .workspace-segmented button[aria-pressed="true"] {
   background: var(--background);
   color: var(--text-primary);
-  box-shadow: 0 1px 2px rgba(17, 17, 17, 0.1);
 }
 
 .workspace-segmented button:focus-visible {
@@ -2958,7 +2797,7 @@ nav.app-menu-list[inert] *,
 .workspace-panel-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   color: var(--text-secondary);
   font-size: 12px;
   cursor: pointer;
@@ -2967,7 +2806,7 @@ nav.app-menu-list[inert] *,
 .workspace-panel-status {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   margin: 0;
   color: var(--text-muted);
   font-size: 13px;
@@ -2981,7 +2820,7 @@ nav.app-menu-list[inert] *,
 .workspace-comment-list,
 .workspace-bookmark-list {
   display: grid;
-  gap: 8px;
+  gap: var(--space-sm);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2990,23 +2829,27 @@ nav.app-menu-list[inert] *,
 .workspace-comment-item {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-md);
   width: 100%;
-  padding: 12px 14px;
+  padding: var(--space-md);
   border: 1px solid var(--border-subtle);
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: var(--background);
   color: var(--text-secondary);
   text-align: left;
   cursor: pointer;
-  transition: border-color 140ms ease, box-shadow 160ms ease;
+  transition: border-color 140ms ease;
 }
 
 .workspace-comment-item:hover,
 .workspace-comment-item:focus-visible {
   border-color: var(--border);
-  box-shadow: 0 8px 24px rgba(17, 17, 17, 0.08);
   outline: none;
+}
+
+.workspace-comment-item:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  outline-offset: 2px;
 }
 
 .workspace-comment-item.is-resolved .workspace-comment-item-main {
@@ -3016,14 +2859,14 @@ nav.app-menu-list[inert] *,
 .workspace-comment-item-main {
   display: grid;
   flex: 1;
-  gap: 4px;
+  gap: var(--space-xs);
   min-width: 0;
 }
 
 .workspace-comment-item-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   min-width: 0;
 }
 
@@ -3052,9 +2895,9 @@ nav.app-menu-list[inert] *,
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 3px;
-  padding: 1px 7px;
-  border-radius: 999px;
+  gap: var(--space-xs);
+  padding: 1px var(--space-sm);
+  border-radius: var(--radius-round);
   background: var(--surface-muted);
   color: var(--text-secondary);
   font-size: 11px;
@@ -3086,14 +2929,14 @@ nav.app-menu-list[inert] *,
 }
 
 .workspace-comment-item-author {
-  margin-right: 6px;
+  margin-right: var(--space-xs);
   color: var(--text-secondary);
   font-weight: 650;
 }
 
 .workspace-comment-item-quote {
   overflow: hidden;
-  padding-left: 8px;
+  padding-left: var(--space-sm);
   border-left: 2px solid var(--border);
   color: var(--text-muted);
   font-size: 12px;
@@ -3121,10 +2964,10 @@ nav.app-menu-list[inert] *,
 .workspace-bookmark-row {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding-right: 8px;
+  gap: var(--space-xs);
+  padding-right: var(--space-sm);
   border: 1px solid var(--border-subtle);
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: var(--background);
   transition: border-color 140ms ease;
 }
@@ -3138,11 +2981,11 @@ nav.app-menu-list[inert] *,
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-md);
   min-width: 0;
-  padding: 10px 8px 10px 14px;
+  padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-md);
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: transparent;
   color: var(--text-secondary);
   text-align: left;
@@ -3253,12 +3096,12 @@ nav.app-menu-list[inert] *,
 /* 一覧では名前の下、アイコンの幅だけ字下げして名前の頭に揃える。 */
 .workspace-list-cell-name .workspace-search-excerpt {
   margin-top: 2px;
-  padding-left: 24px;
+  padding-left: var(--space-xl);
 }
 
 .workspace-list-row:has(.workspace-search-excerpt) td {
-  padding-top: 6px;
-  padding-bottom: 6px;
+  padding-top: var(--space-xs);
+  padding-bottom: var(--space-xs);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3270,7 +3113,7 @@ nav.app-menu-list[inert] *,
 .workspace-search-more {
   display: flex;
   justify-content: center;
-  padding: 16px 0 8px;
+  padding: var(--space-lg) 0 var(--space-sm);
 }
 
 /* Visible documents keep their editor and history while another pane owns the chrome. */
