@@ -472,6 +472,7 @@ export const editor = {
     paneLabel: "ペイン{{index}}",
     splitRight: "右に並べて開く",
     splitDown: "下に並べて開く",
+    tabMenu: "{{title}} のタブの操作",
     untitled: "無題の教材",
     aiEdit: "AI編集",
     close: "{{title}}を閉じる",

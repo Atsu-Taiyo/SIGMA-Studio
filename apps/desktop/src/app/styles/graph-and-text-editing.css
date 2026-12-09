@@ -949,7 +949,7 @@
 
 .text-format-context-menu {
   position: fixed;
-  z-index: 246;
+  z-index: var(--z-page-floating);
   box-sizing: border-box;
   display: grid;
   width: 280px;
@@ -1059,7 +1059,7 @@
 
 .text-format-context-action.danger:hover,
 .text-format-context-action.danger:focus-visible {
-  background: #fef2f2;
+  background: var(--danger-soft);
 }
 
 .text-format-context-stepper {

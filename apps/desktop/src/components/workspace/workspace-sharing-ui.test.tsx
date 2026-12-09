@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
-import { act, type ComponentProps } from "react";
+import { act, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
 import { WorkspaceItemList } from "./WorkspaceItemList";
-import { WorkspaceMenuSurface } from "./WorkspaceMenuSurface";
+import { WorkspaceFileActionMenu } from "./WorkspaceContextMenus";
 import { WorkspaceSharingDialog } from "./WorkspaceSharingDialog";
 import type { CatalogSharingDetails, SharedCatalogBridge, SharedCatalogStatus } from "@/lib/runtime/shared-catalog";
 import * as bridgeModule from "@/lib/desktop-bridge";
@@ -23,6 +23,33 @@ afterEach(() => { act(() => root.unmount()); container.remove(); vi.restoreAllMo
 const click = async (element: Element) => { await act(async () => { element.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); };
 const settle = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); }); };
 const reviewSource = async () => { await act(async () => { (document.querySelector('input[type="checkbox"]') as HTMLInputElement).click(); }); };
+/** キーを押し、Radix が次の拍で動かす焦点 (矢印での移動) まで待つ。閉じたあとの焦点の戻しは `settle` で待つ。 */
+const press = async (key: string) => {
+  await act(async () => {
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    for (let tick = 0; tick < 2; tick += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+};
+const focusedText = () => (document.activeElement?.textContent ?? "").trim();
+/** 呼び出し側 (WorkspaceManager) と同じ形: 開いている間だけ教材の「…」メニューを描き、閉じたら消す。 */
+function FileMenuHarness({ onRename }: { onRename: () => void }) {
+  const [open, setOpen] = useState(true);
+  return open ? (
+    <WorkspaceFileActionMenu
+      menu={{ x: 40, y: 60, fileId: file.fileId }} file={file} busy={false} saving={false} canRename={false}
+      onClose={() => setOpen(false)} onShare={vi.fn()} onToggleBookmark={vi.fn()} onRename={onRename} onAddToTemplate={vi.fn()} onDelete={vi.fn()}
+    />
+  ) : null;
+}
+function FileMenuHarnessWithRename({ onRename }: { onRename: () => void }) {
+  const [open, setOpen] = useState(true);
+  return open ? (
+    <WorkspaceFileActionMenu
+      menu={{ x: 40, y: 60, fileId: file.fileId }} file={file} busy={false} saving={false}
+      onClose={() => setOpen(false)} onShare={vi.fn()} onToggleBookmark={vi.fn()} onRename={onRename} onAddToTemplate={vi.fn()} onDelete={vi.fn()}
+    />
+  ) : null;
+}
 function button(name: string) { const found = Array.from(document.querySelectorAll("button")).find((item) => item.textContent === name || item.getAttribute("aria-label") === name); expect(found).toBeTruthy(); return found!; }
 
 describe("workspace menu targets", () => {
@@ -75,21 +102,31 @@ describe("workspace menu targets", () => {
     expect(onToggleBookmark.mock.calls).toEqual([["folder", "f"], ["file", "d"]]);
     expect(onItemClick).not.toHaveBeenCalled(); expect(onOpenFolder).not.toHaveBeenCalled(); expect(onOpenFile).not.toHaveBeenCalled();
   });
-  it("menu arrows skip disabled actions and restores trigger focus", () => {
+  it("file menu is a named menu: arrows skip disabled actions and Escape gives focus back to the trigger", async () => {
     const trigger = document.createElement("button"); document.body.append(trigger); trigger.focus();
-    act(() => root.render(<WorkspaceMenuSurface><button>共有する</button><button disabled>改名</button><button>削除</button></WorkspaceMenuSurface>));
-    expect(document.activeElement?.textContent).toBe("共有する");
-    act(() => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
-    expect(document.activeElement?.textContent).toBe("削除");
-    act(() => root.render(null)); expect(document.activeElement).toBe(trigger); trigger.remove();
+    try {
+      act(() => root.render(<FileMenuHarness onRename={vi.fn()} />));
+      const menu = document.querySelector('[role="menu"][aria-label="問題 の操作"]');
+      expect(menu).not.toBeNull();
+      expect(document.activeElement).toBe(menu);
+      await press("ArrowDown"); expect(focusedText()).toBe("共有する");
+      await press("ArrowDown"); expect(focusedText()).toBe("ブックマークに追加");
+      // 「名前を変更」は使えない (canRename=false) ので飛ばす。
+      await press("ArrowDown"); expect(focusedText()).toBe("テンプレートに追加");
+      await press("Escape"); await settle();
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+    } finally { trigger.remove(); }
   });
-  it("menu keeps focus where its action put it, e.g. on an inline rename field", () => {
+  it("file menu keeps focus where its action put it, e.g. on an inline rename field", async () => {
     const trigger = document.createElement("button"); document.body.append(trigger); trigger.focus();
     const field = document.createElement("input"); document.body.append(field);
     try {
-      act(() => root.render(<WorkspaceMenuSurface><button>名前を変更</button></WorkspaceMenuSurface>));
-      expect(document.activeElement?.textContent).toBe("名前を変更");
-      act(() => { field.focus(); root.render(null); });
+      act(() => root.render(<FileMenuHarnessWithRename onRename={() => field.focus()} />));
+      await press("ArrowDown"); await press("ArrowDown"); await press("ArrowDown");
+      expect(focusedText()).toBe("名前を変更");
+      await press("Enter"); await settle();
+      expect(document.querySelector('[role="menu"]')).toBeNull();
       expect(document.activeElement).toBe(field);
     } finally { trigger.remove(); field.remove(); }
   });

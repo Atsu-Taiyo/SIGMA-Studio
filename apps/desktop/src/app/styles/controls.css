@@ -3378,10 +3378,6 @@ button:disabled {
   background: var(--text-primary);
 }
 
-.workspace-tab-menu {
-  width: 208px;
-}
-
 .document-reference-suggestions {
   position: fixed;
   z-index: 210;

@@ -121,6 +121,63 @@ test.beforeEach(async ({ page }) => {
   }, sampleDocument);
 });
 
+test("the tab menu ignores the release of the opening right button, gives focus back to the tab on Escape, and splits from a click", async ({ page }) => {
+  // 2つ目の教材もタブに開いた状態で始める (beforeEach の台帳に足す)。
+  await page.addInitScript(() => {
+    const storage = window.desktopAPI?.storage;
+    if (!storage) return;
+    const initialize = storage.initializeWorkspace.bind(storage);
+    let secondFileId: string | null = null;
+    storage.initializeWorkspace = async (...args: Parameters<typeof initialize>) => {
+      const result = await initialize(...args);
+      if (!secondFileId) {
+        const source = await storage.loadDocument("file_e2e_document");
+        if (!source) return result;
+        const created = await storage.createFileFromDocument({ document: { ...source, metadata: { ...source.metadata, title: "二つ目の教材" } } });
+        secondFileId = created.file.fileId;
+      }
+      return { ...result, state: { openFileIds: ["file_e2e_document", secondFileId], activeFileId: "file_e2e_document" } };
+    };
+  });
+  await page.goto("/");
+  await expect(page.locator(".startup-splash")).toBeHidden();
+  const secondTab = page.getByRole("tab", { name: "二つ目の教材", exact: true });
+  await expect(secondTab).toBeVisible();
+  const clusters = page.locator(".workspace-tab-cluster");
+  await expect(clusters).toHaveCount(1);
+  const menu = page.getByRole("menu", { name: "二つ目の教材 のタブの操作" });
+
+  // 右ボタンを押してメニューを開き、押したまま約7pxずつ「右に並べて開く」の上まで動かして離す。
+  const tabBox = await secondTab.boundingBox();
+  expect(tabBox).not.toBeNull();
+  const start = { x: tabBox!.x + tabBox!.width / 2, y: tabBox!.y + tabBox!.height / 2 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down({ button: "right" });
+  await expect(menu).toBeVisible();
+  const splitRight = menu.getByRole("menuitem", { name: "右に並べて開く" });
+  const itemBox = await splitRight.boundingBox();
+  expect(itemBox).not.toBeNull();
+  const target = { x: itemBox!.x + 28, y: itemBox!.y + itemBox!.height / 2 };
+  await page.mouse.move(target.x, target.y, { steps: Math.max(1, Math.ceil(Math.max(Math.abs(target.x - start.x), Math.abs(target.y - start.y)) / 7)) });
+  await page.mouse.up({ button: "right" });
+  // 開いた操作から続く解放では実行しない。メニューは開いたまま、タブは分かれない。
+  await expect(menu).toBeVisible();
+  await expect(clusters).toHaveCount(1);
+
+  // 焦点はメニューの中 (ポインタの下の項目) にある。前はメニューへ焦点が移らず、キーでは操作できなかった。
+  await expect(splitRight).toBeFocused();
+  // Esc はメニューだけを閉じ、右クリックしたタブへ焦点を戻す。
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(secondTab).toBeFocused();
+
+  // 開き直して項目を押すと実行し、タブが右のペインへ分かれる。
+  await secondTab.click({ button: "right" });
+  await splitRight.click();
+  await expect(menu).toHaveCount(0);
+  await expect(clusters).toHaveCount(2);
+});
+
 test("creates, switches, closes, and reopens Chrome-like document tabs", async ({ page }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.getByLabel("教材タイトル")).toBeVisible();

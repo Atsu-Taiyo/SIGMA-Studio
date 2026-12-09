@@ -4,6 +4,7 @@ import { Bot, Columns2, FileText, Loader2, Rows2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 
 import { DocumentTabSaveDot } from "@/components/editor/editor-shell/SaveStatusIndicators";
+import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
 import { DocumentTitleText } from "@/features/rendering/adapters/react";
 import type { InlineNode } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
@@ -67,20 +68,12 @@ export function WorkspaceTabStrip(props: WorkspaceTabStripProps) {
   const [contextMenu, setContextMenu] = useState<TabContextMenuState | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  // 外側の押下と Esc で閉じるのは ContextMenu (Radix) が持つ。窓から焦点が外れたとき (別のアプリへ移った) だけここで閉じる。
   useEffect(() => {
     if (!contextMenu) return;
     const close = () => setContextMenu(null);
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setContextMenu(null);
-    };
-    window.addEventListener("pointerdown", close);
-    window.addEventListener("keydown", onKeyDown);
     window.addEventListener("blur", close);
-    return () => {
-      window.removeEventListener("pointerdown", close);
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("blur", close);
-    };
+    return () => window.removeEventListener("blur", close);
   }, [contextMenu]);
 
   useEffect(() => {
@@ -239,48 +232,30 @@ export function WorkspaceTabStrip(props: WorkspaceTabStripProps) {
       </div>
 
       {contextMenu && (
-        <div
-          className="workspace-context-menu workspace-tab-menu"
-          role="menu"
-          style={{ left: contextMenu.x, top: contextMenu.y }}
-          onPointerDown={(event) => event.stopPropagation()}
+        <ContextMenu
+          className="workspace-tab-menu"
+          aria-label={t("tabGroups.tabMenu", { title: tabTitle(contextMenu.tab) })}
+          point={contextMenu}
+          onClose={() => setContextMenu(null)}
         >
-          <button
-            type="button"
-            role="menuitem"
+          <ContextMenuItem
+            icon={<Columns2 size={15} />}
             disabled={!splittable}
-            onClick={() => {
-              props.onSplitTab(contextMenu.tab.id, contextMenu.groupId, "right");
-              setContextMenu(null);
-            }}
+            onSelect={() => props.onSplitTab(contextMenu.tab.id, contextMenu.groupId, "right")}
           >
-            <Columns2 size={15} aria-hidden="true" />
-            <span>{t("tabGroups.splitRight")}</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
+            {t("tabGroups.splitRight")}
+          </ContextMenuItem>
+          <ContextMenuItem
+            icon={<Rows2 size={15} />}
             disabled={!splittable}
-            onClick={() => {
-              props.onSplitTab(contextMenu.tab.id, contextMenu.groupId, "bottom");
-              setContextMenu(null);
-            }}
+            onSelect={() => props.onSplitTab(contextMenu.tab.id, contextMenu.groupId, "bottom")}
           >
-            <Rows2 size={15} aria-hidden="true" />
-            <span>{t("tabGroups.splitDown")}</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              props.onCloseTab(contextMenu.groupId, contextMenu.tab);
-              setContextMenu(null);
-            }}
-          >
-            <X size={15} aria-hidden="true" />
-            <span>{tChrome("tabs.close")}</span>
-          </button>
-        </div>
+            {t("tabGroups.splitDown")}
+          </ContextMenuItem>
+          <ContextMenuItem icon={<X size={15} />} onSelect={() => props.onCloseTab(contextMenu.groupId, contextMenu.tab)}>
+            {tChrome("tabs.close")}
+          </ContextMenuItem>
+        </ContextMenu>
       )}
     </div>
   );
