@@ -97,10 +97,10 @@ describe("OverlayTableCellContentEditor", () => {
     expect(markup).not.toContain("text-align");
   });
 
-  // A trend cell is drawn by `OverlayTableTrendCell` here, the same component the static view, the
-  // SVG export and the settings preview mount. It used to be a KaTeX `\nearrow` (`\searrow`,
-  // `\rightarrow`) scaled up by `.overlay-table-trend`, which was a different arrow from the one the
-  // PDF drew and did not widen across a merged cell. `features/rendering/adapters/table-parity.test.tsx`
+  // A trend cell is drawn by `OverlayTableTrendCell` here, the same component the static view and
+  // the SVG export mount. It used to be a KaTeX `\nearrow` (`\searrow`, `\rightarrow`) scaled up
+  // by `.overlay-table-trend`, which was a different arrow from the one the PDF drew and did not
+  // widen across a merged cell. `features/rendering/adapters/table-parity.test.tsx`
   // compares the three outputs; these cases pin what this surface passes in.
   it.each([
     ["up", 18, 6],

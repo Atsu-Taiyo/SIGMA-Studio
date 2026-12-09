@@ -1583,8 +1583,8 @@ export declare function getTableCellFormulaResult(table: SigmaTableSpec, cell: S
  * What a cell's paragraph should draw: the evaluated value for a formula, its own nodes otherwise.
  *
  * Every surface that draws a table cell ends at an `InlineNode[]`, so projecting the value back
- * into that shape is what lets the editing canvas, the static tree, the print path, the SVG export
- * and the settings preview all show the same thing by changing one argument each — and it adds no
+ * into that shape is what lets the editing canvas, the static tree, the print path and the SVG
+ * export all show the same thing by changing one argument each — and it adds no
  * DOM, which the editing/display parity tests compare geometrically.
  */
 export declare function getTableCellDisplayNodes(table: SigmaTableSpec, cell: SigmaTableCell | undefined, content: SigmaTableCellParagraph): readonly InlineNode[];

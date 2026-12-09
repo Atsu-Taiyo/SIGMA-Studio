@@ -254,12 +254,11 @@ export interface OverlayTableTrendCellProps {
 /**
  * The one rendering of a `trend` cell.
  *
- * The cell editor (`table-cell-content-editor.tsx`) and the table settings preview
- * (`TableSettingsDialog.tsx`) mount this too, so the arrow an author edits is the arrow the PDF,
- * the SVG export and the embedded viewer draw. They each used to draw a KaTeX arrow of their own
- * (`\nearrow` / `\searrow` / `\rightarrow`, and `\to` in the settings preview), which was a
- * different glyph from this one, did not stretch across a merged cell, and put a `MathPreview` in
- * every trend cell of every table on the page.
+ * The cell editor (`table-cell-content-editor.tsx`) mounts this too, so the arrow an author edits is
+ * the arrow the PDF, the SVG export and the embedded viewer draw. It used to draw a KaTeX arrow of
+ * its own (`\nearrow` / `\searrow` / `\rightarrow`), which was a different glyph from this one, did
+ * not stretch across a merged cell, and put a `MathPreview` in every trend cell of every table on
+ * the page.
  *
  * Everything it needs to look the same on every surface is declared here, because the exported SVG is
  * also viewed without a stylesheet: the flex container has no `.overlay-table-trend` rule left to

@@ -274,7 +274,7 @@ export function OverlayTableShapeEditor({
   onCreateChart?: (shapeId: OverlayShapeId) => void;
 }) {
   const tChrome = useT("chrome");
-  // 罫線の呼び名は表の設定ダイアログと同じ出典 (`settings.table.line.*`)。
+  // 罫線の呼び名の出典は `settings.table.line.*` (`getTableLineLabel`)。
   const tSettings = useT("settings");
   const tShape = useT("shape");
   const table = shape.props.table;

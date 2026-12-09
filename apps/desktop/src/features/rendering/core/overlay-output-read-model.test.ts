@@ -300,10 +300,10 @@ describe("table track sizes as the drawn geometry", () => {
 });
 
 /**
- * The trend arrow used to be drawn three times over: this SVG in the static view, and a KaTeX
- * `\nearrow` in both the cell editor and the table settings preview. The geometry lives here so all
- * three read it, and the numbers are written as literals rather than derived from the formula —
- * a derived expectation would follow a wrong edit instead of catching it.
+ * The trend arrow used to be drawn more than once: this SVG in the static view, and a KaTeX
+ * `\nearrow` in the cell editor. The geometry lives here so every surface reads it, and the
+ * numbers are written as literals rather than derived from the formula — a derived expectation
+ * would follow a wrong edit instead of catching it.
  */
 describe("the table trend glyph model", () => {
   it("keeps a single-column arrow 44px wide and 24px tall", () => {

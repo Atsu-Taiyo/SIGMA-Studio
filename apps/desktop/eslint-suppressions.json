@@ -31,19 +31,19 @@
   },
   "src/app/styles/controls.css": {
     "design-system/color-token": {
-      "count": 37
+      "count": 20
     },
     "design-system/font-size-scale": {
-      "count": 7
+      "count": 5
     },
     "design-system/radius-token": {
-      "count": 33
+      "count": 21
     },
     "design-system/shadow-token": {
-      "count": 10
+      "count": 7
     },
     "design-system/spacing-token": {
-      "count": 64
+      "count": 35
     },
     "design-system/z-index-token": {
       "count": 5
@@ -428,17 +428,6 @@
   "src/components/editor/SettingsNumberField.tsx": {
     "design-system/use-icon-button": {
       "count": 2
-    }
-  },
-  "src/components/editor/TableSettingsDialog.tsx": {
-    "design-system/use-button": {
-      "count": 2
-    },
-    "design-system/use-icon-button": {
-      "count": 2
-    },
-    "design-system/use-modal-frame": {
-      "count": 1
     }
   },
   "src/components/editor/TexCommandReferenceDialog.module.css": {

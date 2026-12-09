@@ -393,10 +393,10 @@ describe("cell content", () => {
 });
 
 /**
- * A trend cell's arrow used to be drawn three times over: this SVG in the static view, and a KaTeX
- * arrow in both the cell editor and the settings preview — a different glyph, at a different size,
- * that did not stretch across a merged cell. All three now mount `OverlayTableTrendCell`, so the
- * three outputs are compared literally rather than pinned separately.
+ * A trend cell's arrow used to be drawn more than once: this SVG in the static view, and a KaTeX
+ * arrow in the cell editor — a different glyph, at a different size, that did not stretch across a
+ * merged cell. Both now mount `OverlayTableTrendCell`, so the static view, the cell editor and the
+ * SVG export are compared literally rather than pinned separately.
  *
  * The labels in these fixtures are plain text on purpose. `selfContained` is a legitimate difference
  * between the export and the two on-screen surfaces (the exported SVG is viewed without a
@@ -557,17 +557,15 @@ describe("every surface draws a trend cell the same way", () => {
   });
 
   /**
-   * The settings preview is the one surface these tests cannot mount (it lives inside a dialog that
-   * needs a DOM and portals, and the suite runs in `environment: "node"`), so its delegation is
-   * pinned at the source level. The scan is deliberately narrow — the three files that render a
-   * trend cell — because `\nearrow` is legitimate content elsewhere (the variation table factory,
-   * the TeX reference, the AI tools that turn a trend into inline math).
+   * The comparison above checks the markup; this pins at the source level that neither file keeps a
+   * TeX arrow of its own beside the shared component. The scan is deliberately narrow — the files
+   * that render a trend cell — because `\nearrow` is legitimate content elsewhere (the variation
+   * table factory, the TeX reference, the AI tools that turn a trend into inline math).
    */
   it("leaves no surface drawing an arrow of its own", () => {
     const sites = {
       "static view": "../../rendering/adapters/react/OverlayTableStaticView.tsx",
       "cell editor": "../../../components/editor/overlay-canvas/table-cell-content-editor.tsx",
-      "settings preview": "../../../components/editor/TableSettingsDialog.tsx",
     };
 
     for (const [name, relativePath] of Object.entries(sites)) {

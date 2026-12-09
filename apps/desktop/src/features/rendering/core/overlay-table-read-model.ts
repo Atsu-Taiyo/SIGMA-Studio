@@ -387,12 +387,10 @@ export interface OverlayTableLineConnectorModel {
  *
  * The expansion itself lives in `getTableCellMatrix` (`features/document/model/table-grid.ts`), so
  * this layout model and the chart derivation agree on which cell owns a merged position. The static
- * view walks this. Two editor surfaces — `table-shape-editor.tsx` and the preview inside
- * `TableSettingsDialog.tsx` — still hand-roll the same `coveredCells` pass inside their render;
- * folding those onto this model is follow-up work, deliberately out of this change's scope. The one
- * copy that did NOT expand spans at all (`AiEditInlinePreviewCard`'s table preview, whose merged
- * cells shifted every following column) is gone: the card never renders an overlay insert, so it
- * has no table renderer left to keep in step.
+ * view walks this, and the editing surface (`table-shape-editor.tsx`) reads the same
+ * `getTableCellMatrix` directly. The one copy that did NOT expand spans at all
+ * (`AiEditInlinePreviewCard`'s table preview, whose merged cells shifted every following column) is
+ * gone: the card never renders an overlay insert, so it has no table renderer left to keep in step.
  */
 export function getTableGridModel(
   table: SigmaTableSpec,
@@ -444,10 +442,10 @@ export interface OverlayTableTrendGlyphModel {
 /**
  * The arrow a `trend` cell draws.
  *
- * One model for every surface: the static view, the cell editor, and the table settings preview all
- * render this, so the arrow the author edits is the arrow the PDF and the embedded viewer show. The
- * editing surface used to draw a KaTeX `\nearrow` instead, which neither stretched across a merged
- * cell nor matched the exported glyph.
+ * One model for every surface: the static view and the cell editor both render this, so the arrow
+ * the author edits is the arrow the PDF and the embedded viewer show. The editing surface used to
+ * draw a KaTeX `\nearrow` instead, which neither stretched across a merged cell nor matched the
+ * exported glyph.
  *
  * Plain SVG geometry only — no DOM tokens, so `features/document/architecture.test.ts` keeps this
  * layer free of the browser.
