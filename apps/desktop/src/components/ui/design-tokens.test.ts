@@ -277,12 +277,13 @@ describe("design tokens", () => {
     expect(modalSource).toContain("onPointerDown={handlePointerDown}");
     expect(modalSource).toContain("event.target === event.currentTarget");
 
-    // ページ設定は共通の ModalFrame に移った (上の Modal.tsx の検査が受け持つ)。
-    expect(readFileSync(new URL("../editor/PageSettingsDialog.tsx", import.meta.url), "utf8")).toContain("<ModalFrame");
+    // ページ設定・書き出しの完了は共通の ModalFrame に移った (上の Modal.tsx の検査が受け持つ)。
+    for (const path of ["../editor/PageSettingsDialog.tsx", "../print/PdfExportSuccessDialog.tsx"]) {
+      expect(readFileSync(new URL(path, import.meta.url), "utf8")).toContain("<ModalFrame");
+    }
     for (const path of [
       "../editor/editor-shell/material-dialogs.tsx",
       "../templates/TemplateGallery.tsx",
-      "../print/PdfExportSuccessDialog.tsx",
       "../workspace/WorkspaceCreateDialog.tsx",
       "../workspace/WorkspaceDeleteDialog.tsx",
     ]) {

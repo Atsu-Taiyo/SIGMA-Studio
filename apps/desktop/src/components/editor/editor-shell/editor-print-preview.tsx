@@ -1,6 +1,7 @@
 "use client";
 
 import { PdfExportErrorToast } from "@/components/print/PdfExportErrorToast";
+import { ModalFrame } from "@/components/ui/Modal";
 import { PrintPreviewToolbar,resolveDrawerExportUnavailableReason,shouldOfferExternalPrintWindow } from "@/components/print/PrintPreviewToolbar";
 import { PagedRenderSurface } from "@/components/print/paged-render/PagedRenderSurface";
 import { type SigmaDocument } from "@/features/document";
@@ -24,43 +25,53 @@ interface EditorPrintPreviewProps {
   onClose: () => void;
   tE: Translate<"editor">;
 }
+/**
+ * 編集画面の印刷プレビュー。画面全体を覆う `ModalFrame` (`fullscreen`) で、開くと閉じるボタンへ焦点を移し、
+ * Tab はプレビューの中だけを巡り、閉じると開く前の焦点へ戻す。Esc では閉じない (閉じるのは右上のボタンだけ)。
+ * プレビューから開くダイアログ (書き出しの完了など) は、あとから body に置く `ModalFrame` なのでこの上に出る。
+ * `preview-drawer` は印刷の CSS と、文書のコマンドを止める面の判定 (`command-shortcut-targets`) が使う目印。
+ */
 export function EditorPrintPreview({ format, previewOpen, document, renderState, pdfExporting, exportError, onDismissExportError, isDesktopApp, isEmbedded, onRenderStateChange, onExport, onOpenExternal, onClose, tE }: EditorPrintPreviewProps) {
-  return <>
-      {previewOpen && (
-        <div className="preview-drawer" role="dialog" aria-modal="true" aria-label={tE(format === "tex" ? "aria.texPreview" : "aria.pdfPreview")}>
-          <PrintPreviewToolbar
-            format={format}
-            renderState={renderState.state}
-            pageCount={renderState.pageCount}
-            isExporting={pdfExporting}
-            exportUnavailableReason={resolveDrawerExportUnavailableReason({
-              isDesktopApp,
-              isEmbedded,
-              hasDesktopExportBridge: Boolean(getDesktopBridge()?.file[format === "tex" ? "exportTex" : "exportPdf"]),
-            })}
-            onOpenExternal={shouldOfferExternalPrintWindow({ isDesktopApp, isEmbedded })
-              ? onOpenExternal
-              : undefined}
-            onExport={onExport}
-            onClose={onClose}
-          />
-          <div className="preview-scroll">
-            <PagedRenderSurface
-              document={document}
-              profile="teacher"
-              onRenderStateChange={onRenderStateChange}
-            />
-          </div>
-          {exportError && !pdfExporting && (
-            <PdfExportErrorToast
-              message={exportError}
-              retryDisabled={renderState.state !== "ready"}
-              onRetry={onExport}
-              onClose={onDismissExportError}
-            />
-          )}
-        </div>
+  return (
+    <ModalFrame
+      open={previewOpen}
+      onDismiss={onClose}
+      size="fullscreen"
+      closeOnEscape={false}
+      ariaLabel={tE(format === "tex" ? "aria.texPreview" : "aria.pdfPreview")}
+      surfaceClassName="preview-drawer"
+    >
+      <PrintPreviewToolbar
+        format={format}
+        renderState={renderState.state}
+        pageCount={renderState.pageCount}
+        isExporting={pdfExporting}
+        exportUnavailableReason={resolveDrawerExportUnavailableReason({
+          isDesktopApp,
+          isEmbedded,
+          hasDesktopExportBridge: Boolean(getDesktopBridge()?.file[format === "tex" ? "exportTex" : "exportPdf"]),
+        })}
+        onOpenExternal={shouldOfferExternalPrintWindow({ isDesktopApp, isEmbedded })
+          ? onOpenExternal
+          : undefined}
+        onExport={onExport}
+        onClose={onClose}
+      />
+      <div className="preview-scroll">
+        <PagedRenderSurface
+          document={document}
+          profile="teacher"
+          onRenderStateChange={onRenderStateChange}
+        />
+      </div>
+      {exportError && !pdfExporting && (
+        <PdfExportErrorToast
+          message={exportError}
+          retryDisabled={renderState.state !== "ready"}
+          onRetry={onExport}
+          onClose={onDismissExportError}
+        />
       )}
-
-  </>;
+    </ModalFrame>
+  );
 }

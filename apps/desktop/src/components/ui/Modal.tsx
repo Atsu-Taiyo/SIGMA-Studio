@@ -13,13 +13,16 @@ import styles from "./Modal.module.css";
 interface ModalFrameProps extends Omit<HTMLAttributes<HTMLDivElement>, "title"> {
   open: boolean;
   onDismiss: () => void;
-  size?: "sm" | "md" | "lg" | "xl";
+  /** `fullscreen` は画面全体を覆う面 (印刷プレビューなど)。背面の余白・枠・角丸・影を持たない。 */
+  size?: "sm" | "md" | "lg" | "xl" | "fullscreen";
   embedded?: boolean;
   layer?: "base" | "nested";
   /** 一時的なキー記録など、Escapeを内容側で処理する間だけfalseにする。 */
   closeOnEscape?: boolean;
   ariaLabel?: string;
   ariaLabelledBy?: string;
+  /** 面 (`role="dialog"`) の説明として読ませる要素の id。 */
+  ariaDescribedBy?: string;
   surfaceClassName?: string;
   children: ReactNode;
 }
@@ -209,6 +212,7 @@ export function ModalFrame({
   closeOnEscape = true,
   ariaLabel,
   ariaLabelledBy,
+  ariaDescribedBy,
   surfaceClassName,
   className,
   children,
@@ -229,6 +233,7 @@ export function ModalFrame({
       closeOnEscape={closeOnEscape}
       ariaLabel={ariaLabel}
       ariaLabelledBy={ariaLabelledBy}
+      ariaDescribedBy={ariaDescribedBy}
       surfaceClassName={surfaceClassName}
       className={className}
       onMouseDown={onMouseDown}
@@ -249,6 +254,7 @@ function OpenModalFrame({
   closeOnEscape,
   ariaLabel,
   ariaLabelledBy,
+  ariaDescribedBy,
   surfaceClassName,
   className,
   children,
@@ -394,6 +400,7 @@ function OpenModalFrame({
       aria-modal={embedded ? undefined : true}
       aria-label={embedded ? undefined : ariaLabel}
       aria-labelledby={embedded || ariaLabel ? undefined : ariaLabelledBy ?? titleId}
+      aria-describedby={embedded ? undefined : ariaDescribedBy}
       tabIndex={embedded ? undefined : -1}
       onPointerDown={(event) => event.stopPropagation()}
       onMouseDown={(event) => event.stopPropagation()}
@@ -423,6 +430,7 @@ function OpenModalFrame({
       ref={backdropRef}
       className={[styles.backdrop, className].filter(Boolean).join(" ")}
       data-layer={layer}
+      data-size={size}
       data-modal-backdrop=""
       role="presentation"
       onPointerDown={handlePointerDown}
