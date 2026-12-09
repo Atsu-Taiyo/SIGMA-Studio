@@ -593,6 +593,12 @@ describe("the bundled sigma.cjs", () => {
     });
   });
 
+  /**
+   * AI が新しく書いた式の ID。新しく作るものの ID はアプリが付け、AI が書いた ID は使わない (MISS R29) ので、
+   * 検査の文言は、アプリが付けた ID で式を指す。
+   */
+  const APP_FORMULA_ID = /ai_math_[0-9a-f-]{36}/;
+
   it("refuses TeX the screen cannot draw and previews ordinary formulas", async () => {
     const expectedRevision = await readRevision();
     const insert = (tex: string) => runBundle("call", "insert_content", "--dry-run", "--input", JSON.stringify({
@@ -602,7 +608,7 @@ describe("the bundled sigma.cjs", () => {
     for (const name of ["\\tag", "\\newcommand", "独自マクロ", "\\begin{tabular}"]) {
       const result = await insert(UNDRAWABLE_TEX[name]!);
       expect(result.ok, `${name}: ${JSON.stringify(result)}`).toBe(false);
-      expect(JSON.stringify(result), name).toContain("ai_m_1");
+      expect(JSON.stringify(result), name).toMatch(APP_FORMULA_ID);
     }
     for (const tex of DRAWABLE_TEX.slice(0, 2)) {
       expect(await insert(tex), tex).toMatchObject({ ok: true, data: { proposalCreated: false } });
@@ -625,13 +631,16 @@ describe("the bundled sigma.cjs", () => {
 
   it("refuses an undrawable formula update_table writes into a table cell", async () => {
     // Reviewer の再現 1: insert_table は断るのに、update_table の cellPatches は承認・保存まで通っていた。
+    // 表の ID はアプリが付ける (MISS R29)。入れた結果が返す ID で指す。
+    let tableId = "";
     seedShared((current) => {
       const session = createSigmaDocAgentSession({ document: current, selectedId: "p_fixture" });
-      const seeded = executeSigmaDocAgentDraftTool(session, "draft_insert_table", { targetId: "p_fixture", id: "tbl_seed", cells: [["a", "b"], ["1", "2"]] });
+      const seeded = executeSigmaDocAgentDraftTool(session, "draft_insert_table", { targetId: "p_fixture", cells: [["a", "b"], ["1", "2"]] });
       if (!seeded.ok) throw new Error(seeded.message);
+      tableId = seeded.changedIds[0]!;
       return session.draftDocument;
     });
-    const patch = (tex: string) => callDryRun("update_table", { shapeId: "tbl_seed", cellPatches: [{ row: 0, col: 0, content: { tex } }] });
+    const patch = (tex: string) => callDryRun("update_table", { shapeId: tableId, cellPatches: [{ row: 0, col: 0, content: { tex } }] });
     expect(await patch("x^2")).toMatchObject({ ok: true, data: { proposalCreated: false } });
     const refused = await patch(EXISTING);
     expect(refused.ok, JSON.stringify(refused)).toBe(false);
@@ -653,7 +662,7 @@ describe("the bundled sigma.cjs", () => {
       content: { format: "blocks", blocks: [{ type: "paragraph", id: "ai_p_copy", runs: ["式 ", { type: "math", id: "ai_m_copy", tex: EXISTING }] }] },
     });
     expect(copied.ok, JSON.stringify(copied)).toBe(false);
-    expect(JSON.stringify(copied)).toContain("ai_m_copy");
+    expect(JSON.stringify(copied)).toMatch(APP_FORMULA_ID);
     expect(approvals).toHaveLength(0);
   }, 120_000);
 });

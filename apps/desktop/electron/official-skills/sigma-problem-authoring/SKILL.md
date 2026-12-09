@@ -25,11 +25,11 @@ description: "問題文・導入文・解答・解説・ヒント（コメント
 
 1. `get_edit_context` で挿入位置とrevisionを確認する。位置は `targetId`（その後ろに入る）か `selectedId`。文書の末尾なら `END_OF_DOCUMENT`。
 2. `edit` に `prompt` を必ず入れる。短い問題は文字列でよく、数式を含むときは runs にする。
-   - `["方程式 ", {"type":"math","id":"ai_m_1","tex":"x^2-4=0"}, " を解け。"]`
+   - `["方程式 ", {"type":"math","tex":"x^2-4=0"}, " を解け。"]`
    - 数式のTeXには `$` を付けない。改行が要る式は `aligned` などTeXの環境で書く。
 3. **元の資料に解答・解説があるとき、またはユーザーが作成を明示したときだけ** `answerTex`（数式）/ `answerText`（文章）/ `solution` / `hints` を渡す。問題文だけの依頼や画像の再現で、解答を推測して足さない。
 4. 小問は、`prompt` の中に番号つきリスト（`(1)` `(2)`。`list` の `markerStyle` は paren）で書く。小問ごとに別の problem を作らない。
-5. 複数の問題を作るときは、1件ずつ順に作る。前の problem のIDを次の `targetId` にする。
+5. 複数の問題を作るときは、1件ずつ順に作る。前の problem のID（アプリが付け、結果の `toolResult.changedIds` にある）を次の `targetId` にする。
 
 ## 既存問題の更新（update）
 

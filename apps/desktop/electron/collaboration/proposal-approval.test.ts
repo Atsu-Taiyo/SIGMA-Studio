@@ -5,10 +5,11 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { assertReadPreconditions, PAGE_LAYOUT_TARGET, type SharedApproval } from "@/features/collaboration/model/approval";
-import { collectIds } from "@/features/collaboration/model/shared-document";
+import { collectIds, SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import type { SigmaDocument } from "@/features/document";
 import { isProposalMergeQuiet } from "@/lib/ai/proposal-merge-basis";
+import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool, getSigmaDocAgentSessionDraft } from "@/lib/ai/sigma-doc-agent-tools";
 import { createAiEditSessionDocumentDraft, type AiEditSessionDraft, type SigmaDocMutationOp } from "@/lib/ai/sigma-doc-edit-schema";
 import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
 import { deleteBlocksFromDocument, findBlock, updateBlockInDocument } from "@/lib/document-tree";
@@ -153,6 +154,7 @@ function serverRequiredTargets(draft: AiEditSessionDraft): string[] {
  * every precondition is checked (`assertReadPreconditions`); each draft needs a precondition on every
  * target it overwrites or anchors to that exists (`MISSING_PRECONDITION`, `serverRequiredTargets`) and
  * must not insert a taken id; the drafts are applied in order (`createAiEditSessionDocumentDraft`)
+ * and the result is written into a shared document, which refuses an id used twice (`DUPLICATE_ID`),
  * before the document moves on.
  */
 function createSharedSession(userData: string, fileId: string, document: SigmaDocument) {
@@ -200,6 +202,18 @@ function createSharedSession(userData: string, fileId: string, document: SigmaDo
         const taken = Object.fromEntries([...collectIds(next as unknown as ObjectValue).keys()].map((key) => [key, "existing"]));
         if (collectOccupiedInsertIds(draft, taken).length > 0) throw new CollaborationHttpError("PROPOSAL_CONFLICT", 409);
         next = createAiEditSessionDocumentDraft(next, null, draft).nextDocument;
+      }
+      // What reaches the server is JSON.
+      const asJson = (value: unknown) => JSON.parse(JSON.stringify(value)) as ObjectValue;
+      const candidate = new SharedDocument();
+      try {
+        candidate.initialize(asJson(before), { sharedDocumentId: "shared", epoch: 1 });
+        candidate.change(candidate.project(), asJson(next));
+      } catch (error) {
+        if (String(error).includes("DUPLICATE_ID")) throw await refusal("approve", { error: "INVALID_REQUEST", reason: "DUPLICATE_ID" });
+        throw error;
+      } finally {
+        candidate.destroy();
       }
       server = parseSigmaDocument(next);
       seq += 1;
@@ -588,6 +602,35 @@ describe("shared proposal approval", () => {
     expect(ledger).toContain('"event":"shared-proposal-approval-failed"');
     expect(ledger).toContain('"code":"Error"');
     expect(ledger).not.toContain("The dog sat");
+  });
+
+  // The AI rewrote a paragraph with a copy of a formula the material already has, id and all. The
+  // server refused the approval (DUPLICATE_ID): the tool kept the AI's id for the copy (MISS R29).
+  // The app's own check of the proposal reads the body only, so a formula copied from a figure (or the
+  // header or footer) passed it, and the shared server refused the approval as DUPLICATE_ID (MISS R29).
+  it("approves an AI rewrite that copies a figure's formula together with its id", async () => {
+    fixture.editByAnotherParticipant((document) => ({
+      ...document,
+      pageLayout: { ...document.pageLayout, overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [{
+        id: "text_shape", type: "text", x: 0, y: 0, rotation: 0, anchor: { type: "page" },
+        props: { w: 80, h: 20, color: "#111111", size: "m", blocks: [{
+          type: "paragraph", id: "shape_p", children: [{ type: "text", text: "式 " }, { type: "mathInline", id: "m_shared", tex: "x^2", display: "inline" }],
+        }] },
+      }] } } } as never,
+    }));
+    const session = createSigmaDocAgentSession({ document: fixture.server(), selectedId: "p_3" });
+    const written = executeSigmaDocAgentDraftTool(session, "draft_update_rich_content", {
+      targetId: "p_3",
+      runs: ["同じ式 ", { type: "math", id: "m_shared", tex: "x^2" }],
+    });
+    expect(written.ok, written.message).toBe(true);
+    const proposal = await fixture.createProposal(getSigmaDocAgentSessionDraft(session, {}).draft);
+
+    expect(await fixture.approve(proposal)).toMatchObject({ ok: true });
+    const copy = findBlock(fixture.server(), "p_3") as { children: Array<{ type: string; id?: string; tex?: string }> };
+    expect(copy.children).toContainEqual(expect.objectContaining({ type: "mathInline", tex: "x^2" }));
+    expect(copy.children.find((child) => child.type === "mathInline")?.id).not.toBe("m_shared");
+    expect(JSON.stringify(fixture.server()).match(/"id":"m_shared"/g)).toHaveLength(1);
   });
 
   it("tells a refused approval and a server-side conflict apart", async () => {

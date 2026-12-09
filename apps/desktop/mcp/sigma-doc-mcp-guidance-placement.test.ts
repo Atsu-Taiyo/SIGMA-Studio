@@ -7,7 +7,7 @@ import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { buildMcpEditPrompt } from "@/lib/ai/mcp-edit-prompt";
-import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool } from "@/lib/ai/sigma-doc-agent-tools";
+import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool, type SigmaDocAgentSession } from "@/lib/ai/sigma-doc-agent-tools";
 import { normalizeOverlaySnapshot, type OverlayPoint, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { getCalloutGeometry } from "@/features/drawing/callout-geometry";
 import { updateShapePoint } from "@/features/drawing/point-edit";
@@ -179,6 +179,25 @@ function hasShorthandOutsideContext(value: Literal, context: Record<string, unkn
  * ほかのID (p_1・problem_1・s1〜s3) と expectedRevision:3 は例のまま通るよう、その対象を持ち revision 3 まで
  * 保存した文書にする。
  */
+/**
+ * Inserts a shape under `p_1` as the AI does, then gives it `id`. The app names what the AI inserts and
+ * does not use an id the AI writes (MISS R29); the examples and checks here point at fixed ids.
+ */
+function insertShapeAs(session: SigmaDocAgentSession, id: string, args: Record<string, unknown>): void {
+  const inserted = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", { targetId: "p_1", ...args });
+  if (!inserted.ok) throw new Error(inserted.message);
+  const created = inserted.changedIds.at(-1)!;
+  const pageLayout = session.draftDocument.pageLayout!;
+  const snapshot = pageLayout.overlay!.overlaySnapshot!;
+  session.draftDocument = {
+    ...session.draftDocument,
+    pageLayout: {
+      ...pageLayout,
+      overlay: { ...pageLayout.overlay!, overlaySnapshot: { ...snapshot, shapes: snapshot.shapes.map((shape) => (shape.id === created ? { ...shape, id } : shape)) } },
+    },
+  };
+}
+
 async function seedDescriptionExamples(userDataDir: string): Promise<Record<string, string>> {
   const store = new LocalSigmaDocStore(userDataDir);
   await store.initializeWorkspace({ initialDocument: {
@@ -196,10 +215,7 @@ async function seedDescriptionExamples(userDataDir: string): Promise<Record<stri
   for (const ids of [["s1", "s2"], ["s3"]]) {
     const session = createSigmaDocAgentSession({ document: (await store.loadDocument(file!.fileId))!, selectedId: "p_1" });
     for (const id of ids) {
-      const inserted = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
-        targetId: "p_1", id, kind: "rectangle", start: { x: Number(id.slice(1)) * 100, y: 200 }, end: { x: Number(id.slice(1)) * 100 + 60, y: 240 },
-      });
-      if (!inserted.ok) throw new Error(inserted.message);
+      insertShapeAs(session, id, { kind: "rectangle", start: { x: Number(id.slice(1)) * 100, y: 200 }, end: { x: Number(id.slice(1)) * 100 + 60, y: 240 } });
     }
     const saved = await store.saveDocument(file!.fileId, session.draftDocument, { expectedRevision: revision });
     if (!saved.ok) throw new Error(saved.error);
@@ -533,7 +549,7 @@ describe("x/y of update_shape and insert_shape", () => {
     const [file] = await store.listFiles();
     fileId = file!.fileId;
     const session = createSigmaDocAgentSession({ document: (await store.loadDocument(fileId))!, selectedId: "p_1" });
-    for (const args of [
+    for (const { id, ...args } of [
       { id: "xy_rect", kind: "rectangle", start: { x: 40, y: 60 }, end: { x: 120, y: 110 } },
       { id: "xy_text", kind: "text", x: 40, y: 140, text: "注記" },
       { id: "xy_callout", kind: "callout", x: 160, y: 60, text: "ここ" },
@@ -542,8 +558,7 @@ describe("x/y of update_shape and insert_shape", () => {
       { id: "xy_line", kind: "polyline", points: [{ x: 150, y: 400 }, { x: 100, y: 370 }, { x: 190, y: 340 }] },
       { id: "xy_arrow", kind: "arrow", start: { x: 320, y: 420 }, end: { x: 200, y: 380 } },
     ]) {
-      const inserted = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", { targetId: "p_1", ...args });
-      if (!inserted.ok) throw new Error(inserted.message);
+      insertShapeAs(session, id, args);
     }
     const document = structuredClone(session.draftDocument);
     const snapshot = normalizeOverlaySnapshot(document.pageLayout?.overlay?.overlaySnapshot);
@@ -652,11 +667,13 @@ describe("x/y of update_shape and insert_shape", () => {
       ["line", startOf],
       ["arrow", startOf],
     ] as const) {
-      const id = `xy_new_${kind}`;
       const next = await applied("insert_shape", {
-        targetId: "p_1", id, kind, ...to, ...(kind === "text" || kind === "callout" ? { text: "注記" } : {}),
+        targetId: "p_1", kind, ...to, ...(kind === "text" || kind === "callout" ? { text: "注記" } : {}),
       });
-      expect(point(shapeIn(next, id)), kind).toEqual(to);
+      // The app names the new shape (MISS R29): it is the one the stored document did not have.
+      const inserted = normalizeOverlaySnapshot(next.pageLayout?.overlay?.overlaySnapshot).shapes.filter((shape) => !saved.has(shape.id));
+      expect(inserted, kind).toHaveLength(1);
+      expect(point(inserted[0]!), kind).toEqual(to);
     }
   });
 });

@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
@@ -53,6 +56,35 @@ describe("AiConnectionGate", () => {
     expect(html).toContain("which codex");
     expect(html).toContain("Codex CLI");
     expect(html).toContain("再確認");
+  });
+
+  it("keeps a visible keyboard focus ring on the login and recheck buttons", () => {
+    const loginHtml = renderToStaticMarkup(
+      <AiConnectionGate
+        connection={chatgptConnection({
+          state: { kind: "loggedOut", tone: "muted", label: "ログインが必要です", accountLabel: null },
+        })}
+      />,
+    );
+    const recheckHtml = renderToStaticMarkup(
+      <AiConnectionGate
+        connection={chatgptConnection({
+          state: { kind: "unavailable", tone: "error", label: "AIを利用できません", accountLabel: null },
+        })}
+      />,
+    );
+    // ログインと「再確認」は同じ .ai-connection-login で描く。
+    expect(loginHtml).toMatch(/<button[^>]*class="ai-connection-login"[^>]*>[\s\S]*?ChatGPT/);
+    expect(recheckHtml).toMatch(/<button[^>]*class="ai-connection-login"[^>]*>[\s\S]*?再確認<\/span><\/button>/);
+
+    // ホバーの影と持ち上がりは外したので、キーボードのフォーカスは共通の輪 (DESIGN.md の --shadow-focus-ring) で示す。
+    // 明るさを変えるだけ (outline: none のまま) に戻ると、黒いボタンのどこにいるか分からなくなる。
+    const css = readFileSync(path.resolve(import.meta.dirname, "../../app/styles/ai-chat.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const focusBodies = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, selector]) => selector.split(",").some((part) => part.trim().startsWith(".ai-connection-login:focus-visible")))
+      .map(([, , body]) => body);
+    expect(focusBodies.length).toBeGreaterThan(0);
+    expect(focusBodies.some((body) => /box-shadow\s*:\s*var\(--shadow-focus-ring\)/.test(body))).toBe(true);
   });
 });
 
