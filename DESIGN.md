@@ -531,6 +531,7 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 | アイコンだけのボタン | `IconButton` (`label` 必須)。ツールバーのツールボタンは `.icon-button` クラス | `use-icon-button` |
 | 背面を隔離するダイアログ | `ModalFrame`・`ModalHeader`・`ModalBody` | `use-modal-frame` (`aria-modal`・`alertdialog`・`<dialog>`) |
 | 操作や排他の選択のメニュー | `Menu` (`MenuItem`・`MenuRadioGroup`・サブメニュー) | `use-menu` (`role="menu"`) |
+| 右クリックなどで座標に出すメニュー | `ContextMenu` (`ContextMenuItem`・`ContextMenuSub`・`ContextMenuRadioGroup`) | `use-menu` (`role="menu"`) |
 | 選択肢から値を選ぶ欄 | `Select` (設定フォームでは `variant="field"`) | `no-os-picker` (`<select>`) |
 | 少数の排他の選択で、形が意味を持つもの | `ChoiceGroup` | |
 | 検索欄 | `SearchField` (`size`: `sm`・`md`・`lg`) | `use-search-field` (`<input type="search">`) |
@@ -651,6 +652,7 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 
 - メニューはアプリ内のポップオーバー (`role="menu"`) で開き、`Esc` で閉じて開いた元へ焦点を戻す
 - 新しいメニューは共通の `Menu` (`components/ui/Menu.tsx`、Radix UI の DropdownMenu) で組む。矢印キー・文字での移動、サブメニュー (ホバーと `→` で開き `←` で戻る)、排他の選択 (`MenuRadioGroup`)、画面端での反転は `Menu` が持つ。既定は `modal={false}` で、外側を押すとメニューが閉じてその操作もそのまま効く。ダイアログの中で開いたメニューはそのダイアログの背面へ出し、最初の `Esc` ではメニューだけを閉じる (下にあるダイアログ・ポップオーバー・検索バーは閉じない)。メニューの中のキー操作は、選択中の図形や本文へ届かない
+- 右クリックのメニューは共通の `ContextMenu` (`components/ui/ContextMenu.tsx`) で組む。開いた座標 (`point`) に出し、面・項目・サブメニュー・キー操作・ダイアログの中での置き場所は `Menu` と同じ。開くと焦点がメニューへ移り、`Esc` ではメニューだけを閉じて開く前に焦点のあった所 (本文・表のセルなど) へ戻す。紙面のブロックのつまみや「…」ボタン、外からの指示でも同じメニューを同じ座標に開くので、Radix の ContextMenu (右クリックした位置にしか出せない) ではなく、座標に置いた見えない基準点から DropdownMenu を開く。メニューの中の押下・キー・右クリックは紙面や図形へ届かない。項目にはアイコン (`icon`)、ショートカットの表記 (`shortcut`)、削除などの赤い項目 (`danger`) を付けられる
 - 選ぶと閉じるのが既定。AIの選択のように続けて下の項目を選ぶ項目は、`onSelect` で `preventDefault()` して開いたままにする
 - 面は `background` に `border-subtle` の枠と `--shadow-floating`。項目のホバーは `surface-muted` の面
 - 長い文字列はメニューの幅に収まるよう折り返し、項目が多いときは高さに上限を置いてメニューの中でスクロールさせる
@@ -752,7 +754,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | `z-index-token` | `11` 以上の `z-index` の直書きと、下の「許す形」に無い式 (`calc(9 + 9)` など) | `var(--z-page-floating)`・`var(--z-modal)`・`var(--z-modal-nested)`・`var(--z-tooltip)` |
 | `no-os-picker` | `<select>`、`<input type="color">`、日付・時刻の入力 | `Select`、`ColorPalette` |
 | `use-modal-frame` | `aria-modal`・`role="alertdialog"`・`<dialog>` で自作したダイアログ | `ModalFrame` |
-| `use-menu` | `role="menu"` で自作したメニュー | `Menu` |
+| `use-menu` | `role="menu"` で自作したメニュー | `Menu`・`ContextMenu` |
 | `use-button` | 旧来の `.button` クラスのボタン | `Button` |
 | `use-icon-button` | Lucide のアイコンだけを入れた素の `<button>` (`.icon-button` のツールボタンを除く) | `IconButton` |
 | `use-search-field` | `<input type="search">` | `SearchField` |

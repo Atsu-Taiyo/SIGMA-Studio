@@ -18,6 +18,7 @@
 | `ModalBody` | モーダル本文のスクロールと内側余白を統一する | セクション間のレイアウト |
 | `Select` | 選択肢の一覧をOSではなくアプリ内のポップオーバーで見せ、キーボード操作と現在値の表示を統一する。`variant="field"` で設定フォームの選択欄の見た目になり、それ以外の見た目は画面のCSSが持つ | 選択肢の中身、値の意味、保存処理 |
 | `Menu` | 操作や排他の選択を並べるメニュー (`role="menu"`)。サブメニュー、ラジオ・チェックの項目、見出し、区切りを持ち、ダイアログの中ではその背面へ出す | 項目の中身、選んだ後の処理 |
+| `ContextMenu` | 右クリックなどで座標に出すメニュー。面・項目・サブメニューは `Menu` と同じで、開いた座標に置き、閉じたら開く前に焦点のあった所へ戻す。紙面や図形へ押下・キー・右クリックを届かせない | 項目の中身、どこで開くか (右クリックの当たり判定)、選んだ後の処理 |
 | `ChoiceGroup` | 少数の排他選択を、形が意味を持つアイコンカードとして一覧のまま見せ、radiogroup のロールとroving tabindexを保証する | 選択肢の意味、アイコンの選定、保存処理 |
 | `SearchField` | 検索入力の見た目を、ワークスペースの検索バーを正本に統一する。丸い灰色の面・虫眼鏡・入力時だけ出る消去ボタン・フォーカスで白へ変わる状態を持ち、ページ上部・パレット用 (`lg` 42px)、ダイアログの道具列用 (`md` 36px、既定)、メニュー・ポップオーバー・サイドバー用 (`sm` 34px) の3サイズを持つ。右端のボタンを欄を閉じる操作と兼ねる (`alwaysShowClear`)、一致件数などを末尾に置く (`trailing`) こともできる | 何を絞るか、いつ検索するか、値の保存 (値は呼び出し側が持つ)、幅や余白の配置 |
 | `Disclosure` | 補助設定を必要な時だけ開示する | 主要操作や必須状態の隠蔽 |
@@ -37,9 +38,9 @@
 
 ## Radix UI
 
-`Select`・`Menu`・`Switch`・`Tabs`・`Disclosure` は Radix UI (`radix-ui`、MIT) の上に建てている。shadcn/ui や Orca の UI セットと同じ土台で、キーボード操作・ARIA・フォーカスの戻し・画面端での配置は Radix に任せ、このディレクトリは見た目 (トークンと CSS Modules) とアプリ固有の決まり (ダイアログ内での置き場所、`Esc` の順番、DOM の目印) だけを持つ。Tailwind は使わない。
+`Select`・`Menu`・`ContextMenu`・`Switch`・`Tabs`・`Disclosure` は Radix UI (`radix-ui`、MIT) の上に建てている。shadcn/ui や Orca の UI セットと同じ土台で、キーボード操作・ARIA・フォーカスの戻し・画面端での配置は Radix に任せ、このディレクトリは見た目 (トークンと CSS Modules) とアプリ固有の決まり (ダイアログ内での置き場所、`Esc` の順番、DOM の目印) だけを持つ。Tailwind は使わない。
 
-開いた面 (`Menu` の面とサブメニュー、`Select` の一覧) には、`ToolbarPopover` と同じ `data-toolbar-popover` を付け、`Esc` の伝播を止める (`popover-layer.ts`)。エディタ側は、この印でキャンバスへのキー操作・紙面のクリックでの選択解除・本文の選択の保持・ダイアログの `Esc` を見分けている。Radix の `Select.Value` と `Select.ItemText` は `className` を受け取らないので、省略記号などの見た目は自前の `span` で包んで付ける。
+開いた面 (`Menu`・`ContextMenu` の面とサブメニュー、`Select` の一覧) には、`ToolbarPopover` と同じ `data-toolbar-popover` を付け、`Esc` の伝播を止める (`popover-layer.ts`)。エディタ側は、この印でキャンバスへのキー操作・紙面のクリックでの選択解除・本文の選択の保持・ダイアログの `Esc` を見分けている。Radix の `Select.Value` と `Select.ItemText` は `className` を受け取らないので、省略記号などの見た目は自前の `span` で包んで付ける。
 
 `Select` は一覧を開いている間、ページ全体を `pointer-events: none` にする (一覧だけが押せる)。Hover が外れたら閉じる面の中に `Select` を置くときは、開いている `Select` (`.ui-select[aria-expanded="true"]`) があるうちは閉じない。閉じると `Select` ごと消え、焦点が `body` へ落ちて、続くキーがキャンバスの選択中の図形へ届く。グラフ設定の `⋯` の詳細カード (`GraphItemActionsMenu`) がこの形。
 
