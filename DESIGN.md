@@ -464,7 +464,7 @@ UIの文字は小さく、12px と 11px と 13px でほとんどを占める。�
 - `box-shadow` は `none` と `--shadow-*` だけを使う (`design-system/shadow-token`)
 - カードやタイルに影や持ち上がりを付けない。カードの中にカードを入れない
 - 編集結果をその場で見せるための面 (グラフの設定パネル、色のパレット) は、背面を暗くしない
-- 重なりの順は `--z-modal` (5000)・`--z-modal-nested` (5100)・`--z-tooltip` (5200) で決め、画面ごとに `z-index` を上書きしない。部品の中で兄弟どうしの前後を決める `-1`〜`10` だけは直書きでよい (`design-system/z-index-token`)
+- 重なりの順は `--z-page-floating` (246)・`--z-modal` (5000)・`--z-modal-nested` (5100)・`--z-tooltip` (5200) で決め、画面ごとに `z-index` を上書きしない。`--z-page-floating` は紙面に残して浮かべるカード (AI の実行中カード、ヘッダー・フッターの設定カード) の段で、後から開いたダイアログを覆わないようにダイアログより下に置く。部品の中で兄弟どうしの前後を決める `-1`〜`10` だけは直書きでよい (`design-system/z-index-token`)
 - 教材一覧の「新規」ボタンだけは常に小さな影を持つ。画面でいちばん大事な操作を示すための例外
 - 画面ごとに書かれた影が残っているが、新しく書くときは `--shadow-floating` を使う
 
@@ -749,7 +749,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | `radius-token` | 角丸で、下の「許す形」に無い値 (`50%`・`999px`、トークンに掛けたり足したりする `calc()` など) | `var(--radius-*)` |
 | `font-size-scale` | 段階の外の文字の大きさと、`calc()`・`round()` などの関数。`font` の一括指定 (`font: 15px system-ui`) は仕様の並びで読み、大きさの位置を見る | 10・11・12・13・14px、見出しの 16・18・20・22px |
 | `shadow-token` | 影の直書き | `var(--shadow-floating)`・`var(--shadow-focus-ring)` |
-| `z-index-token` | `11` 以上の `z-index` の直書きと、下の「許す形」に無い式 (`calc(9 + 9)` など) | `var(--z-modal)`・`var(--z-modal-nested)`・`var(--z-tooltip)` |
+| `z-index-token` | `11` 以上の `z-index` の直書きと、下の「許す形」に無い式 (`calc(9 + 9)` など) | `var(--z-page-floating)`・`var(--z-modal)`・`var(--z-modal-nested)`・`var(--z-tooltip)` |
 | `no-os-picker` | `<select>`、`<input type="color">`、日付・時刻の入力 | `Select`、`ColorPalette` |
 | `use-modal-frame` | `aria-modal`・`role="alertdialog"`・`<dialog>` で自作したダイアログ | `ModalFrame` |
 | `use-menu` | `role="menu"` で自作したメニュー | `Menu` |

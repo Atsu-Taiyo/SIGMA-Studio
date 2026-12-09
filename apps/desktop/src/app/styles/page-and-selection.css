@@ -461,7 +461,8 @@ code {
 
 .page-running-options-card {
   position: fixed;
-  z-index: var(--z-modal-nested);
+  /* 紙面に浮かぶカードの段。同じ段の AI の実行中カードより 1 つ上 (前と同じ並び)。 */
+  z-index: calc(var(--z-page-floating) + 1);
   box-sizing: border-box;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1169,7 +1170,8 @@ code {
    edges. */
 .ai-run-anchor-card {
   position: fixed;
-  z-index: var(--z-modal-nested);
+  /* 固定して紙面に残していても、後から開いたダイアログ (用紙設定など) の下に入る段。 */
+  z-index: var(--z-page-floating);
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
@@ -2326,6 +2328,8 @@ body.page-block-dragging * {
   height: calc(var(--overlay-point-handle-size, 8px) + 2px);
   /* eslint-disable-next-line design-system/color-token -- 黄◆はパラメータ調整の持ち手の語彙 (docs/design-rules.md)。選択の青と分ける */
   border: 1.5px solid #b45309;
+  /* eslint-disable-next-line design-system/radius-token -- 黄◆の角。同じ要素の .overlay-point-handle の丸 (radius-round) を打ち消してひし形に保つ。1.5px に合うトークンは無い */
+  border-radius: 1.5px;
   /* eslint-disable-next-line design-system/color-token -- 黄◆はパラメータ調整の持ち手の語彙 (docs/design-rules.md)。選択の青と分ける */
   background: #ffc107;
   cursor: grab;

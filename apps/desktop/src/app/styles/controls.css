@@ -65,6 +65,9 @@
   --shadow-floating: 0 24px 64px -32px rgb(17 17 17 / 45%), 0 4px 16px rgb(17 17 17 / 8%);
   /* 入力欄など、枠を primary にした要素へ足す薄いフォーカスの輪 (DESIGN.md > Inputs)。 */
   --shadow-focus-ring: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+  /* 紙面に残って浮かぶカード (AI の実行中カード、ヘッダー・フッターの設定カード)。紙面の操作や
+     ツールバーより上、画像の拡大表示 (4000)・ダイアログ (--z-modal) より下。後から開いた用紙設定などを覆わない。 */
+  --z-page-floating: 246;
   --z-modal: 5000;
   --z-modal-nested: 5100;
   --z-tooltip: 5200;
