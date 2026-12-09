@@ -224,9 +224,6 @@ describe("design tokens", () => {
 
     expect(modalCss).toContain("z-index: var(--z-modal);");
     expect(modalCss).toContain("z-index: var(--z-modal-nested);");
-    expect(globalCss).toMatch(
-      /\.table-settings-backdrop\s*\{[^}]*z-index:\s*var\(--z-modal\);/,
-    );
     expect(globalCss).not.toMatch(/\.ai-chat-room-dialog-backdrop[^{}]*\{[^}]*z-index:/);
   });
 
@@ -283,7 +280,6 @@ describe("design tokens", () => {
     // ページ設定は共通の ModalFrame に移った (上の Modal.tsx の検査が受け持つ)。
     expect(readFileSync(new URL("../editor/PageSettingsDialog.tsx", import.meta.url), "utf8")).toContain("<ModalFrame");
     for (const path of [
-      "../editor/TableSettingsDialog.tsx",
       "../editor/editor-shell/material-dialogs.tsx",
       "../templates/TemplateGallery.tsx",
       "../print/PdfExportSuccessDialog.tsx",
@@ -300,13 +296,14 @@ describe("design tokens", () => {
   it("keeps interactive popovers inside a modal's isolation and focus scope", () => {
     const modalSource = readFileSync(new URL("./Modal.tsx", import.meta.url), "utf8");
     const popoverSource = readFileSync(new URL("../editor/ToolbarPopover.tsx", import.meta.url), "utf8");
-    const tableDialogSource = readFileSync(new URL("../editor/TableSettingsDialog.tsx", import.meta.url), "utf8");
 
     expect(popoverSource).toContain('closest<HTMLElement>("[data-modal-backdrop]")');
     expect(popoverSource).toContain('data-toolbar-popover=""');
     expect(popoverSource).toContain('event.key !== "Escape"');
     expect(modalSource).toContain("getFocusableElements(backdrop)");
     expect(modalSource).toContain("backdrop.contains(event.target as Node)");
-    expect(tableDialogSource).toContain('data-modal-backdrop=""');
+    // 共通の Modal が背面に目印を付けるので、その中で開いたポップオーバー (BoxSettingsDialog の色など) は
+    // 背面ではなくダイアログの中へ描かれる。
+    expect(modalSource).toContain('data-modal-backdrop=""');
   });
 });

@@ -20,7 +20,7 @@ export const LOCAL_EDIT_HISTORY_ATTRIBUTE = "data-local-edit-history";
 /**
  * **前に出ているモーダルの目印。文書のどこにフォーカスがあっても文書の undo を止める。**
  *
- * 祖先だけを見てはいけない: ダイアログはフォーカスを奪うとは限らず (`TableSettingsDialog` は
+ * 祖先だけを見てはいけない: ダイアログはフォーカスを奪うとは限らず (`WorkspaceConfirmDialog` は
  * autoFocus もフォーカストラップも持たない手組み)、本文にキャレットを残したまま開く。
  * その状態の ⌘Z / 右クリック Undo が**ダイアログ越しに背後の教材**を巻き戻していた。
  *
