@@ -1,6 +1,6 @@
 {
   "name": "sigma-studio-workspace",
-  "version": "0.547.0",
+  "version": "0.548.0",
   "private": true,
   "scripts": {
     "postinstall": "node scripts/patch-http-cache-semantics.mjs",
