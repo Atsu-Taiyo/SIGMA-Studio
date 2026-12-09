@@ -72,7 +72,10 @@ export class PersistentWorkspace {
       this.frame.dataset.uiLayout = shell.dataset.uiLayout;
       this.frame.dataset.pocket = shell.dataset.pocket;
       this.frame.style.cssText = shell.style.cssText;
-      this.gridRoot.inert = slot.closest("main")?.inert ?? false;
+      // Backstage が本文 (<main inert>) を覆う間だけ、body に置いた枠の中の本文も不活性にする。
+      // <main> の inert そのものは写さない。印刷プレビューの背面の隔離も <main> に inert を付けるが、
+      // その間この枠は body の子として隔離済みで、写すと閉じたあとも残って焦点が本文へ戻れない。
+      this.gridRoot.inert = shell.dataset.backstageOpen === "true";
     }
     Object.assign(this.gridRoot.style, { left: `${bounds.left}px`, top: `${bounds.top}px`, width: `${bounds.width}px`, height: `${bounds.height}px` });
   }

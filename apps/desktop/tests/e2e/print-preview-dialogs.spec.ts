@@ -11,12 +11,15 @@ import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
  * どれも共通の ModalFrame で、開くと決まった所へ焦点が移り、Tab は中だけを巡り、閉じると開いた元へ
  * 焦点が戻る。中のキーと押下は背後の本文へ届かない。プレビューから開いたダイアログとツールチップは
  * プレビューより手前に出て、プレビューは本文の上に浮かぶ表のツールバー (z-index 190) を覆う。
+ * プレビューは body へ移さず `.app-shell` の中に置く (埋め込みの印刷で、紙面がアプリの位置に流れる)。
+ * 重なり順は CSS と同じで、入れ子の段 (閉じるときの保存) は、後から開いた基本の段 (書き出しの完了) より手前にある。
  */
 
 type ProbeWindow = Window & {
   __requestClose?: () => void;
   __failSave?: boolean;
   __closeCalls?: string[];
+  __finishExport?: () => void;
 };
 
 async function openEditor(page: Page, document: SigmaDocument = sampleDocument): Promise<void> {
@@ -49,8 +52,11 @@ async function openEditor(page: Page, document: SigmaDocument = sampleDocument):
   await expect(page.locator(".startup-splash")).toBeHidden();
 }
 
+/** 編集画面の本文。プレビューの紙面も同じ部品で組むので、モーダルの面の中のものは除く。 */
+const BODY_EDITOR = ".text-flow-editor:not([data-modal-backdrop] .text-flow-editor)";
+
 async function focusBody(page: Page): Promise<void> {
-  await page.locator(".text-flow-editor").first().click();
+  await page.locator(BODY_EDITOR).first().click();
   await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest(".text-flow-editor")))).toBe(true);
 }
 
@@ -106,7 +112,12 @@ async function backdropZIndex(dialog: Locator): Promise<number> {
 }
 
 async function bodyText(page: Page): Promise<string> {
-  return page.locator(".text-flow-editor").first().innerText();
+  return page.locator(BODY_EDITOR).first().innerText();
+}
+
+/** 本文 (面の外の編集画面) が、どれも inert の中にあるか。 */
+async function bodyIsolated(page: Page): Promise<boolean[]> {
+  return page.locator(BODY_EDITOR).evaluateAll((elements) => elements.map((element) => element.closest("[inert]") !== null));
 }
 
 test.describe("print preview", () => {
@@ -119,7 +130,11 @@ test.describe("print preview", () => {
     const close = preview.getByRole("button", { name: "閉じる", exact: true });
     await expect(close).toBeFocused();
     await expect(preview).toHaveAttribute("aria-modal", "true");
-    expect(await page.locator(".app-shell").first().evaluate((element) => element.closest("[inert]") !== null)).toBe(true);
+    // body へ移さず、アプリの `.app-shell` の中に置く。背面 (本文を含む) は隔離し、プレビューを含む祖先は隔離しない。
+    expect(await preview.evaluate((element) => element.closest("[data-modal-backdrop]")!.parentElement!.matches(".app-shell"))).toBe(true);
+    expect(new Set(await bodyIsolated(page))).toEqual(new Set([true]));
+    expect(await page.locator(".editor-menubar").first().evaluate((element) => element.closest("[inert]") !== null)).toBe(true);
+    expect(await preview.evaluate((element) => element.closest("[inert]") === null)).toBe(true);
     expect(await backdropZIndex(preview)).toBe(5000);
     // 全画面の面の背面は暗幕を持たない (面が透けている開きぎわに画面を暗くしない)。
     expect(await preview.evaluate((element) => getComputedStyle(element.closest("[data-modal-backdrop]")!).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
@@ -146,7 +161,7 @@ test.describe("print preview", () => {
 
     await close.click();
     await expect(preview).toBeHidden();
-    expect(await page.locator(".app-shell").first().evaluate((element) => element.closest("[inert]") !== null)).toBe(false);
+    expect(new Set(await bodyIsolated(page))).toEqual(new Set([false]));
     await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest(".text-flow-editor")))).toBe(true);
   });
 
@@ -186,7 +201,7 @@ test.describe("pdf export success dialog", () => {
     await expect(close).toBeFocused();
     await expect(success).toHaveAttribute("aria-modal", "true");
     await expect(previewSurface).toHaveAttribute("aria-modal", "false");
-    await expect(previewSurface.locator("xpath=..")).toHaveAttribute("aria-hidden", "true");
+    expect(await previewSurface.evaluate((element) => element.closest('[aria-hidden="true"]') !== null)).toBe(true);
     await expect(success).toContainText("PDFをこのPCに保存しました。");
     await expect(success.locator("code")).toHaveAttribute("title", /\.pdf$/u);
     expect(await backdropZIndex(success)).toBe(5000);
@@ -282,6 +297,54 @@ test.describe("window close save dialog", () => {
 
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
+    expect(await closeCalls(page)).toEqual(["cancel"]);
+    await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest(".text-flow-editor")))).toBe(true);
+  });
+
+  test("stays in front of a PDF export done dialog that opens behind it, and its first Escape cancels the close", async ({ page }) => {
+    await openEditor(page);
+    // 書き出しを保留にしておき、プレビューを閉じて編集を続ける。
+    await page.evaluate(() => {
+      const probe = window as ProbeWindow;
+      const file = (window.desktopAPI as unknown as {
+        file: { exportPdf: (payload: { suggestedName?: string; pageCount: number }) => Promise<unknown> };
+      }).file;
+      file.exportPdf = (payload) => new Promise((resolve) => {
+        probe.__finishExport = () => resolve({ filePath: `/Users/e2e/Downloads/${payload.suggestedName ?? "document.pdf"}`, pageCount: payload.pageCount });
+      });
+    });
+    const preview = await openPreview(page);
+    await (await waitForPreviewReady(preview)).click();
+    await expect.poll(() => page.evaluate(() => typeof (window as ProbeWindow).__finishExport)).toBe("function");
+    await preview.getByRole("button", { name: "閉じる", exact: true }).click();
+    await expect(preview).toBeHidden();
+
+    // 閉じるときの保存が失敗して確かめが出たあとで、書き出しが終わり、完了 (基本の段) が開く。
+    const dialog = await requestCloseWithFailedSave(page);
+    const retry = dialog.getByRole("button", { name: "もう一度保存", exact: true });
+    await expect(retry).toBeFocused();
+    await page.evaluate(() => (window as ProbeWindow).__finishExport!());
+    const success = page.locator(".pdf-export-success-dialog");
+    await expect(success).toBeAttached();
+
+    // 手前に見えている保存の確かめが、操作の対象のまま。後から開いた完了は背面として隔離される。
+    await expect(dialog).toHaveAttribute("aria-modal", "true");
+    await expect(success).toHaveAttribute("aria-modal", "false");
+    expect(await success.evaluate((element) => element.closest("[inert]") !== null)).toBe(true);
+    expect(await dialog.evaluate((element) => element.closest("[inert]") === null)).toBe(true);
+    await expect(retry).toBeFocused();
+    expect(await isTopmostAt(page, dialog, dialog)).toBe(true);
+    expect((await focusTrail(page, dialog, 2)).map((step) => step.label)).toEqual(["キャンセル", "保存せずに閉じる"]);
+
+    // 最初の Esc は、閉じるのをキャンセルする。完了はそのあとで操作の対象になる。
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    expect(await closeCalls(page)).toEqual(["cancel"]);
+    const successDialog = page.getByRole("dialog", { name: "PDFを保存しました", exact: true });
+    await expect(successDialog).toHaveAttribute("aria-modal", "true");
+    await expect(successDialog.getByRole("button", { name: "閉じる", exact: true })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(successDialog).toBeHidden();
     expect(await closeCalls(page)).toEqual(["cancel"]);
     await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest(".text-flow-editor")))).toBe(true);
   });

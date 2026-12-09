@@ -221,9 +221,11 @@ describe("design tokens", () => {
   it("keeps modal stacking on shared tokens instead of feature-level overrides", () => {
     const globalCss = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
     const modalCss = readFileSync(new URL("./Modal.module.css", import.meta.url), "utf8");
+    const root = rootCustomProperties();
 
-    expect(modalCss).toContain("z-index: var(--z-modal);");
-    expect(modalCss).toContain("z-index: var(--z-modal-nested);");
+    expect(rulesOf(modalCss, ".backdrop")[0].body).toContain("z-index: var(--z-modal);");
+    expect(rulesOf(modalCss, '.backdrop[data-layer="nested"]')[0].body).toContain("z-index: var(--z-modal-nested);");
+    expect(resolveZIndex("var(--z-modal-nested)", root)).toBeGreaterThan(resolveZIndex("var(--z-modal)", root));
     expect(globalCss).not.toMatch(/\.ai-chat-room-dialog-backdrop[^{}]*\{[^}]*z-index:/);
   });
 

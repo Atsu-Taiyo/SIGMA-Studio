@@ -28,7 +28,9 @@ interface EditorPrintPreviewProps {
 /**
  * 編集画面の印刷プレビュー。画面全体を覆う `ModalFrame` (`fullscreen`) で、開くと閉じるボタンへ焦点を移し、
  * Tab はプレビューの中だけを巡り、閉じると開く前の焦点へ戻す。Esc では閉じない (閉じるのは右上のボタンだけ)。
- * プレビューから開くダイアログ (書き出しの完了など) は、あとから body に置く `ModalFrame` なのでこの上に出る。
+ * body へは移さず `.app-shell` の中に置く (`portal={false}`)。埋め込み (`@sigma-studio/editor`) の印刷
+ * (`window.print()`) では紙面がアプリの位置に流れ、ホストのページの前後の要素との並びが変わらない。
+ * プレビューから開くダイアログ (書き出しの完了など) は body に置く `ModalFrame` なのでこの上に出る。
  * `preview-drawer` は印刷の CSS と、文書のコマンドを止める面の判定 (`command-shortcut-targets`) が使う目印。
  */
 export function EditorPrintPreview({ format, previewOpen, document, renderState, pdfExporting, exportError, onDismissExportError, isDesktopApp, isEmbedded, onRenderStateChange, onExport, onOpenExternal, onClose, tE }: EditorPrintPreviewProps) {
@@ -37,6 +39,7 @@ export function EditorPrintPreview({ format, previewOpen, document, renderState,
       open={previewOpen}
       onDismiss={onClose}
       size="fullscreen"
+      portal={false}
       closeOnEscape={false}
       ariaLabel={tE(format === "tex" ? "aria.texPreview" : "aria.pdfPreview")}
       surfaceClassName="preview-drawer"

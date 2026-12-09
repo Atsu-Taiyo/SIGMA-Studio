@@ -44,11 +44,13 @@
    (暗幕があると、開くときに面が透けている間だけ画面が暗く瞬く)。
    高さは画面いっぱいに固定し、中身 (ツールバーとスクロールする本体) は面の中で縦に並べる。
    開くときは縮めずに下から上げるだけにする。印刷プレビューは開いている間に紙面を組むので、縮小が掛かっていると
-   測った寸法が縮み、紙面と書き出す PDF の組版がずれる。 */
+   測った寸法が縮み、紙面と書き出す PDF の組版がずれる。
+   背面はフェードさせない。透明な背面の不透明度は面ごと掛かり、面自身のフェードと重なって現れ方が遅くなる。 */
 .backdrop[data-size="fullscreen"] {
   padding: var(--space-none);
   background: transparent;
   place-items: stretch;
+  animation: none;
 }
 
 .surface[data-size="fullscreen"] {

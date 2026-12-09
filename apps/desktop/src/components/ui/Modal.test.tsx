@@ -1,42 +1,41 @@
 // @vitest-environment happy-dom
 
 import { act } from "react";
+import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setAppLocale } from "@/lib/i18n/react";
 
 import { ModalBody, ModalFrame, ModalHeader } from "./Modal";
 
-let root: Root;
-
-beforeAll(() => {
-  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
-
-beforeEach(() => {
-  setAppLocale("ja");
-  const container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-});
-
-afterEach(async () => {
-  await act(async () => root.unmount());
-  document.body.replaceChildren();
-});
-
-async function nextFrame() {
-  await act(async () => {
-    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
-  });
-}
-
-function pressEscape() {
-  document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-}
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("ModalFrame", () => {
+  let root: Root;
+
+  beforeEach(() => {
+    setAppLocale("ja");
+    const container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    document.body.replaceChildren();
+  });
+
+  async function nextFrame() {
+    await act(async () => {
+      await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    });
+  }
+
+  function pressEscape() {
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  }
+
   it("marks the fullscreen size on the backdrop and the surface", async () => {
     await act(async () => {
       root.render(
@@ -107,5 +106,201 @@ describe("ModalFrame", () => {
     expect(previewBackdrop.hasAttribute("inert")).toBe(false);
     expect(preview.getAttribute("aria-modal")).toBe("true");
     expect(document.activeElement).toBe(previewClose);
+  });
+
+  it("keeps a surface in place without the body portal and isolates the siblings on its way to the body", async () => {
+    // ホストのページが、アプリの外 (body の直下) に持つ要素。
+    const hostChrome = document.createElement("header");
+    document.body.prepend(hostChrome);
+    const isolated = (element: Element) => element.hasAttribute("inert") && element.getAttribute("aria-hidden") === "true";
+    const render = ({ open, childOpen = false, toast = false }: { open: boolean; childOpen?: boolean; toast?: boolean }) => root.render(
+      <div className="app">
+        <main><button type="button">本文</button></main>
+        {toast ? <aside className="toast">通知</aside> : null}
+        <ModalFrame open={open} portal={false} onDismiss={() => {}} size="fullscreen" closeOnEscape={false} ariaLabel="PDFプレビュー">
+          <button type="button" data-modal-initial-focus>プレビューを閉じる</button>
+          <ModalFrame open={childOpen} onDismiss={() => {}} size="sm" ariaLabel="保存しました">
+            <button type="button">閉じる</button>
+          </ModalFrame>
+        </ModalFrame>
+      </div>,
+    );
+    await act(async () => render({ open: false }));
+    const app = document.body.querySelector<HTMLElement>(".app")!;
+    const container = app.parentElement!;
+    const main = app.querySelector("main")!;
+    main.querySelector("button")!.focus();
+
+    await act(async () => render({ open: true }));
+    await nextFrame();
+    const preview = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+    const previewBackdrop = preview.parentElement!;
+    // 置いた場所 (アプリの中) に描き、body へは移さない。
+    expect(previewBackdrop.parentElement).toBe(app);
+    expect(preview.getAttribute("aria-modal")).toBe("true");
+    // 面から body までの各段の兄弟を隔離し、面を含む祖先は隔離しない。
+    expect({ main: isolated(main), hostChrome: isolated(hostChrome), app: app.hasAttribute("inert"), container: container.hasAttribute("inert") })
+      .toEqual({ main: true, hostChrome: true, app: false, container: false });
+    expect(document.activeElement?.textContent).toBe("プレビューを閉じる");
+
+    // 開いている間に増えた兄弟も隔離する。
+    await act(async () => render({ open: true, toast: true }));
+    expect(isolated(app.querySelector(".toast")!)).toBe(true);
+
+    // 上に body のダイアログが開くと、面を含むアプリの根ごと隔離し、閉じると面の隔離へ戻る。
+    await act(async () => render({ open: true, toast: true, childOpen: true }));
+    await nextFrame();
+    const child = Array.from(document.body.querySelectorAll<HTMLElement>('[role="dialog"]')).find((element) => element !== preview)!;
+    expect(child.parentElement!.parentElement).toBe(document.body);
+    expect(isolated(container)).toBe(true);
+    expect(preview.getAttribute("aria-modal")).toBe("false");
+    await act(async () => render({ open: true, toast: true }));
+    expect({ container: container.hasAttribute("inert"), main: isolated(main), preview: preview.getAttribute("aria-modal") })
+      .toEqual({ container: false, main: true, preview: "true" });
+
+    await act(async () => render({ open: false, toast: true }));
+    expect([main, hostChrome, app.querySelector(".toast")!].map((element) => element.hasAttribute("inert") || element.hasAttribute("aria-hidden")))
+      .toEqual([false, false, false]);
+    expect(document.activeElement).toBe(main.querySelector("button"));
+  });
+});
+
+describe("ModalFrame layer precedence", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  function modal(name: string, layer: "base" | "nested") {
+    const dismiss = vi.fn();
+    return {
+      dismiss,
+      frame: (
+        <ModalFrame key={name} open ariaLabel={name} layer={layer} onDismiss={dismiss}>
+          <button type="button" data-modal-initial-focus>{name}の最初の操作</button>
+          <button type="button">{name}の次の操作</button>
+        </ModalFrame>
+      ),
+    };
+  }
+
+  function renderDialogs(modals: ReturnType<typeof modal>[]) {
+    root.render(<>
+      <button type="button">別の操作</button>
+      <button type="button" id="modal-trigger">ダイアログを開く</button>
+      {modals.map(({ frame }) => frame)}
+    </>);
+  }
+
+  function render(...modals: ReturnType<typeof modal>[]) {
+    act(() => renderDialogs(modals));
+    act(() => vi.advanceTimersToNextFrame());
+  }
+
+  function dialog(name: string) {
+    return document.querySelector<HTMLElement>(`[role="dialog"][aria-label="${name}"]`)!;
+  }
+
+  function modalState(element: HTMLElement) {
+    return {
+      ariaModal: element.getAttribute("aria-modal"),
+      inert: element.parentElement!.hasAttribute("inert"),
+    };
+  }
+
+  function pressEscape() {
+    act(() => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "Escape", bubbles: true, cancelable: true,
+      }));
+    });
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    // happy-dom has no layout, so give the focus helpers a visible client rect.
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList);
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    render();
+    container.querySelector<HTMLButtonElement>("#modal-trigger")!.focus();
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("keeps a nested dialog active when a base notification opens later", () => {
+    const confirmation = modal("確認", "nested");
+    const notification = modal("完了通知", "base");
+    const trigger = document.activeElement;
+    render(confirmation);
+    const confirmationDialog = dialog("確認");
+    const confirmationAction = confirmationDialog.querySelectorAll("button")[1];
+    confirmationAction.focus();
+
+    render(confirmation, notification);
+    const notificationDialog = dialog("完了通知");
+    expect(Array.from(document.querySelectorAll("[data-modal-backdrop]"), (backdrop) => backdrop.getAttribute("data-layer")))
+      .toEqual(["nested", "base"]);
+    expect.soft({
+      confirmation: modalState(confirmationDialog),
+      notification: modalState(notificationDialog),
+      focused: document.activeElement?.textContent,
+    }).toEqual({
+      confirmation: { ariaModal: "true", inert: false },
+      notification: { ariaModal: "false", inert: true },
+      focused: confirmationAction.textContent,
+    });
+
+    // Electron can commit the dismissal before the next document listener runs.
+    confirmation.dismiss.mockImplementationOnce(() => flushSync(() => renderDialogs([notification])));
+    pressEscape();
+    expect({
+      confirmationDismissals: confirmation.dismiss.mock.calls.length,
+      notificationDismissals: notification.dismiss.mock.calls.length,
+    }).toEqual({
+      confirmationDismissals: 1,
+      notificationDismissals: 0,
+    });
+
+    expect(confirmationDialog.isConnected).toBe(false);
+    expect(modalState(notificationDialog)).toEqual({ ariaModal: "true", inert: false });
+    expect(document.activeElement).toBe(notificationDialog.querySelector("button"));
+    pressEscape();
+    expect(notification.dismiss).toHaveBeenCalledTimes(1);
+
+    render();
+    expect(container.hasAttribute("inert")).toBe(false);
+    expect(container.hasAttribute("aria-hidden")).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it.each([
+    ["base", "base"],
+    ["nested", "nested"],
+    ["base", "nested"],
+  ] as const)("activates the later %s → %s dialog and returns focus when it closes", (firstLayer, secondLayer) => {
+    const first = modal("最初", firstLayer);
+    const second = modal("後から", secondLayer);
+    render(first);
+    const firstDialog = dialog("最初");
+    const firstAction = firstDialog.querySelectorAll("button")[1];
+    firstAction.focus();
+
+    render(first, second);
+    const secondDialog = dialog("後から");
+    expect(modalState(firstDialog)).toEqual({ ariaModal: "false", inert: true });
+    expect(modalState(secondDialog)).toEqual({ ariaModal: "true", inert: false });
+    expect(document.activeElement).toBe(secondDialog.querySelector("button"));
+
+    pressEscape();
+    expect(second.dismiss).toHaveBeenCalledTimes(1);
+    expect(first.dismiss).not.toHaveBeenCalled();
+    render(first);
+    expect(modalState(firstDialog)).toEqual({ ariaModal: "true", inert: false });
+    expect(document.activeElement).toBe(firstAction);
   });
 });
