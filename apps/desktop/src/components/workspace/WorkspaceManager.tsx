@@ -1389,7 +1389,7 @@ export function WorkspaceManager() {
         status === "loading" ? (
           <main className="workspace-page-main workspace-page-skeleton" role="status" aria-label={message}>
             <aside className="workspace-sidebar" aria-hidden="true">
-              <span className="shimmer-block" style={{ width: "118px", height: "44px", borderRadius: "999px" }} />
+              <span className="shimmer-block" style={{ width: "118px", height: "44px", borderRadius: "var(--radius-round)" }} />
               <span className="shimmer-line" style={{ width: "52%" }} />
               <span className="shimmer-block" style={{ height: "36px" }} />
               <span className="shimmer-block" style={{ height: "36px" }} />
@@ -1398,7 +1398,7 @@ export function WorkspaceManager() {
               <span className="shimmer-line" style={{ width: "200px" }} />
               <div className="workspace-skeleton-cards">
                 {[0, 1, 2, 3, 4, 5].map((index) => (
-                  <span className="shimmer-block" style={{ height: "148px", borderRadius: "14px" }} key={index} />
+                  <span className="shimmer-block" style={{ height: "148px", borderRadius: "var(--radius-panel)" }} key={index} />
                 ))}
               </div>
             </section>
@@ -1532,12 +1532,12 @@ export function WorkspaceManager() {
                   ]}
                   onChange={setFolderParentDraft}
                 />
-                <button type="button" className="button primary" onClick={() => void saveFolder(selectedFolder)}>
+                <Button tone="primary" onClick={() => void saveFolder(selectedFolder)}>
                   {t("action.save")}
-                </button>
-                <button type="button" className="button secondary" onClick={() => setEditingFolderId(null)}>
+                </Button>
+                <Button tone="secondary" onClick={() => setEditingFolderId(null)}>
                   {t("action.cancel")}
-                </button>
+                </Button>
               </div>
             )}
 

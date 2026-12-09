@@ -3,6 +3,7 @@
 import { ChevronDown } from "lucide-react";
 import { useEffect, useRef } from "react";
 
+import { Button } from "@/components/ui/Button";
 import { useT } from "@/lib/i18n/react";
 
 /**
@@ -30,10 +31,10 @@ export function WorkspaceSearchMore({ remaining, onShowMore }: { remaining: numb
 
   return (
     <div className="workspace-search-more">
-      <button ref={buttonRef} type="button" className="button secondary" onClick={onShowMore}>
+      <Button ref={buttonRef} tone="secondary" onClick={onShowMore}>
         <ChevronDown size={15} aria-hidden="true" />
         {t("search.showMore", { count: remaining })}
-      </button>
+      </Button>
     </div>
   );
 }
