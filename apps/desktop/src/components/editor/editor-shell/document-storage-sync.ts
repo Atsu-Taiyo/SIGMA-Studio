@@ -3,15 +3,24 @@ import type { RefObject } from "react";
 import { ensurePageLayout, repairDuplicateTopLevelIds, type DocumentBlockClock, type DocumentBlockIdFactory, type SigmaDocument } from "@/features/document";
 import type { EditorSaveState, EditorStateUpdate } from "@/features/editor-state/types";
 import { mergeExternalDocumentChange } from "@/lib/document-block-merge";
-import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
+import { areSigmaDocumentsEquivalent, sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
 import { findBlock } from "@/lib/document-tree";
 import type { Translate } from "@/lib/i18n";
 import { getAppRuntime } from "@/lib/runtime/app-runtime";
 import { saveWorkspaceState } from "@/lib/storage";
 
 import { getDefaultDocumentSelectionId } from "./document-helpers";
+import type { RunDocumentReplacement } from "./document-replacement-gate";
 import type { DocumentStorageChangeEvent } from "./document-lifecycle-types";
-import { decideExternalDocumentChange, nextObservedRevisionAfterQuietOutcome, type SuccessfulDocumentSave } from "./document-state-sync";
+import {
+  automationWritesLeftAfterAdoption,
+  claimOwnAutomationWrite,
+  decideExternalDocumentChange,
+  decideQuietExternalDocumentChange,
+  nextObservedRevisionAfterQuietOutcome,
+  type AutoAppliedWrite,
+  type SuccessfulDocumentSave,
+} from "./document-state-sync";
 import { isDesktopStorageChangeEvent, uniqueStringIds, updateDegradedWatcherScopes, type DegradedWatcherScope } from "./workspace-request";
 
 export interface DocumentStorageSynchronizationOptions {
@@ -23,7 +32,11 @@ export interface DocumentStorageSynchronizationOptions {
   openFileIdsRef: RefObject<string[]>;
   workspaceReadyRef: RefObject<boolean>;
   externalChangeFileIdsRef: RefObject<Set<string>>;
-  pendingAutoAppliedProposalIdsByFileRef: RefObject<Map<string, string[]>>;
+  /**
+   * 自動承認が書いた版 (提案 ID と中身の指紋)。読んだ版が自分たちの操作かは `claimOwnAutomationWrite` だけが決め、
+   * 書いた後に最初に採用した版で使い切る (やめた読み込みでは消さない)。
+   */
+  pendingAutoAppliedWritesByFileRef: RefObject<Map<string, AutoAppliedWrite[]>>;
   inFlightSavePromiseRef: RefObject<Promise<unknown> | null>;
   successfulDocumentSavesRef: RefObject<Map<string, SuccessfulDocumentSave<SigmaDocument>>>;
   documentStorageChangeProcessorRef: RefObject<((event: DocumentStorageChangeEvent) => void) | null>;
@@ -33,7 +46,11 @@ export interface DocumentStorageSynchronizationOptions {
   switchAwayFromDeletedFile(fileId: string): Promise<void>;
   loadWorkspaceDocument(fileId: string): Promise<{ document: SigmaDocument; observedRevision: number } | null>;
   isCurrentDocumentDirty(): boolean;
-  saveUnsavedEditBackup(): Promise<{ fileId: string } | null>;
+  /**
+   * 文書の差し替えの入口 (MISS.md R36)。入力を断って変換中でないと確かめてから、採り方を決めて文書が入るまで
+   * 断る。変換が終わらずにやめたら走らせない (案内は入口が出す)。
+   */
+  runDocumentReplacement: RunDocumentReplacement<SigmaDocument>;
   applyAutoApprovedExternalDocument(params: {
     nextDocument: SigmaDocument;
     syncedDocument: SigmaDocument;
@@ -41,7 +58,6 @@ export interface DocumentStorageSynchronizationOptions {
     proposalIds: string[];
   }): void;
   applyMergedExternalDocument(document: SigmaDocument, syncedDocument: SigmaDocument, syncedRevision: number): void;
-  resetEditorDocument(document: SigmaDocument, selectedId?: string | null, revision?: number | null): void;
   setOpenFileIds(fileIds: string[]): void;
   setActiveFileId(fileId: string): void;
   setSaveState(update: EditorStateUpdate<EditorSaveState>): void;
@@ -61,7 +77,7 @@ export function registerDocumentStorageSynchronization({
   openFileIdsRef,
   workspaceReadyRef,
   externalChangeFileIdsRef,
-  pendingAutoAppliedProposalIdsByFileRef,
+  pendingAutoAppliedWritesByFileRef,
   inFlightSavePromiseRef,
   successfulDocumentSavesRef,
   documentStorageChangeProcessorRef,
@@ -71,10 +87,9 @@ export function registerDocumentStorageSynchronization({
   switchAwayFromDeletedFile,
   loadWorkspaceDocument,
   isCurrentDocumentDirty,
-  saveUnsavedEditBackup,
+  runDocumentReplacement,
   applyAutoApprovedExternalDocument,
   applyMergedExternalDocument,
-  resetEditorDocument,
   setOpenFileIds,
   setActiveFileId,
   setSaveState,
@@ -87,8 +102,12 @@ export function registerDocumentStorageSynchronization({
   let reloadRevision = 0;
   const processDocumentChange = (event: DocumentStorageChangeEvent) => {
     const eventFileId = event.fileId;
-    const revision = ++reloadRevision;
-    if (eventFileId === activeFileIdRef.current) {
+    // 読み込みを始め直す・やめるのは、表示中の教材への通知だけ。別の教材の通知は、表示中の教材の読み込みをやめさせない。
+    // どの通知でも数え直していた頃は、未保存の入力を退避する間に別の教材の自動承認の通知が届くと、表示中の教材の
+    // 取り込みまでやめていた (#597 の 4 回目のレビュー)。
+    const forDisplayedMaterial = eventFileId === activeFileIdRef.current;
+    const revision = forDisplayedMaterial ? ++reloadRevision : reloadRevision;
+    if (forDisplayedMaterial) {
       externalChangeFileIdsRef.current.add(eventFileId);
     }
 
@@ -101,8 +120,8 @@ export function registerDocumentStorageSynchronization({
         }
 
         if (event.change === "deleted") {
-          // 教材ごと消えたので、溜めた提案 id を持ち越す先が無い。
-          pendingAutoAppliedProposalIdsByFileRef.current.delete(eventFileId);
+          // 教材ごと消えたので、溜めた承認を持ち越す先が無い。
+          pendingAutoAppliedWritesByFileRef.current.delete(eventFileId);
           await switchAwayFromDeletedFile(eventFileId);
           return;
         }
@@ -119,14 +138,17 @@ export function registerDocumentStorageSynchronization({
           }
         }
 
+        // この読み込みが読める承認は、読み込みを始めるまでに届いたものだけ。読んだ版を採用したときに使い切るのも
+        // それだけにする。
+        const writtenBeforeRead = pendingAutoAppliedWritesByFileRef.current.get(eventFileId) ?? [];
         const loaded = await loadWorkspaceDocument(eventFileId);
         if (cancelled || revision !== reloadRevision || eventFileId !== activeFileIdRef.current) {
           return;
         }
 
         if (!loaded) {
-          // 読めなかった以上この通知で採用は起きない。id を残すと次の書き込みへ持ち越す。
-          pendingAutoAppliedProposalIdsByFileRef.current.delete(eventFileId);
+          // 読めなかった以上この通知で採用は起きない。溜めた承認は捨てる。
+          pendingAutoAppliedWritesByFileRef.current.delete(eventFileId);
           setSaveState("error");
           setStatusMessage(tEditor("status.externalLoadFailed"));
           return;
@@ -137,139 +159,188 @@ export function registerDocumentStorageSynchronization({
           DOCUMENT_BLOCK_OPERATION_PORTS,
         );
 
-        // **読んだら消す。** 取り残すと、次の純粋な他者書き込みが own automation と誤判定され、
-        // 1 手として積まれて ⌘Z + autosave で相手の変更をディスクから消す。
-        // ここから分類までは await を挟まないので、読み切ってしまってよい。
+        const isStale = () => cancelled || revision !== reloadRevision || eventFileId !== activeFileIdRef.current;
+        // 読み込みの前に届いていた承認は、読んだ版を**採用した**ときに、指紋が一致してもしなくても使い切る。
+        // 読み込みを始めた後に届いた承認は、まだ読めていないので次の読み込みへ残す。
         //
-        // 逆に、この行より**手前**の早期 return (通知が新しい実行に追い越された / タブが
-        // 変わった) では消さない —— 後続の実行が同じ蓄積を読む必要がある。
-        const autoAppliedProposalIds = pendingAutoAppliedProposalIdsByFileRef.current.get(eventFileId)
-          ?? event.autoAppliedProposalIds
-          ?? [];
-        pendingAutoAppliedProposalIdsByFileRef.current.delete(eventFileId);
-
-        // 分類だけは純関数へ出してある (`decideExternalDocumentChange`)。この関数は 2 つの
-        // await と 5 種の setState を抱えていて、そのままでは「どの入力でどこへ行くか」を
-        // 誰も確かめられなかった。
-        const outcome = decideExternalDocumentChange<SigmaDocument>({
-          fileId: eventFileId,
-          loadedDocument: migrated,
-          loadedRevision: loaded.observedRevision,
-          currentDocument: documentRef.current,
-          lastSyncedDocument: lastSyncedDocumentRef.current,
-          lastSuccessfulSave: successfulDocumentSavesRef.current.get(eventFileId),
-          isDirty: isCurrentDocumentDirty(),
-          // undo できるかは作者で決まる。AI 承認は自分たちの適用なので 1 手として積み、
-          // 他者の書き込みは積まない (積むと ⌘Z + autosave でディスク上の変更を消す)。
-          //
-          // 提案 id の有無で「自分たちのものか」を判定できるのは、**次の 2 つの前提が
-          // 成り立っている間だけ**:
-          //
-          // 1. `autoAppliedProposalIds` を付ける箇所が `electron/main.ts` の
-          //    `...(options.autoApplied ? { autoAppliedProposalIds: [proposalId] } : {})`
-          //    ただ 1 つで、発行元はこのアプリ自身の自動承認経路だけ。MCP 由来の書き込みも
-          //    「アプリ自身の自動化が提案を適用した」ものなので own で正しい。
-          // 2. `app.requestSingleInstanceLock()` と単一の `mainWindow` により、**エディタの
-          //    レンダラは常に 1 つ**。だから「別ウィンドウの自動適用を自分のものと誤認する」
-          //    経路が存在しない。
-          //
-          // **マルチウィンドウを入れるならここを見直すこと。** 他ウィンドウの自動適用が own と
-          // 誤判定されると、その変更が 1 手として積まれ、⌘Z でメモリから消えたあと dirty 判定の
-          // autosave が採用済み revision で書き戻して、相手の変更をディスク上から消す。
-          isOwnAutomation: autoAppliedProposalIds.length > 0,
-          areEquivalent: areSigmaDocumentsEquivalent,
-          merge: (base, mine, theirs) => mergeExternalDocumentChange(
-            base,
-            mine,
-            theirs,
-            autoAppliedProposalIds.length > 0 ? { resolution: "prefer-theirs" } : undefined,
-          ),
-        });
-
-        if (outcome.kind === "selfWrite" || outcome.kind === "alreadyInSync") {
-          // 自分の保存が返ってきただけ / Payloadが正本と構造的に同一。どちらも新しい
-          // revisionを採用するだけで、画面も履歴も動かさない。
-          //
-          // **観測 revision の採り方は結末ごとに違う** (`selfWrite` は後退させない /
-          // `alreadyInSync` はディスクの言い分をそのまま採る)。理由は関数側に書いてある。
+        // やめた読み込み (通知が新しい読み込みに追い越された / タブが変わった / 入口が差し替えをやめた。退避の
+        // 書き込みを待つ間にやめたときも) では使わない —— 後の読み込みが同じ版を読めば、承認の 1 手になる。
+        const consumeApprovalsWrittenBeforeRead = () => {
+          const remaining = automationWritesLeftAfterAdoption({
+            writtenBeforeRead,
+            pending: pendingAutoAppliedWritesByFileRef.current.get(eventFileId) ?? [],
+          });
+          if (remaining.length > 0) {
+            pendingAutoAppliedWritesByFileRef.current.set(eventFileId, remaining);
+          } else {
+            pendingAutoAppliedWritesByFileRef.current.delete(eventFileId);
+          }
+        };
+        // 自分の保存が返ってきただけ / Payloadが正本と構造的に同一。どちらも新しい
+        // revisionを採用するだけで、画面も履歴も動かさない。
+        //
+        // **観測 revision の採り方は結末ごとに違う** (`selfWrite` は後退させない /
+        // `alreadyInSync` はディスクの言い分をそのまま採る)。理由は関数側に書いてある。
+        const adoptQuietly = (outcome: "selfWrite" | "alreadyInSync") => {
+          // 読んだ版を採用するので、読み込みの前に届いていた承認はここで使い切る (読んだ版が承認の書いた版なら、
+          // 画面はもうその中身になっている)。
+          consumeApprovalsWrittenBeforeRead();
           documentObservedRevisionRef.current = nextObservedRevisionAfterQuietOutcome({
-            outcome: outcome.kind,
+            outcome,
             currentObservedRevision: documentObservedRevisionRef.current,
             loadedRevision: loaded.observedRevision,
           });
           lastSyncedDocumentRef.current = migrated;
+        };
+
+        // 今の文書を書き換えない結末は、入口を通さずにその場で採る。自動保存のたびに返ってくるエコーを、
+        // 変換の確定待ちで止めない (変換が長く続いても、読み込みをやめた案内を出さない)。
+        const quiet = decideQuietExternalDocumentChange<SigmaDocument>({
+          fileId: eventFileId,
+          loadedDocument: migrated,
+          loadedRevision: loaded.observedRevision,
+          currentDocument: documentRef.current,
+          lastSuccessfulSave: successfulDocumentSavesRef.current.get(eventFileId),
+          areEquivalent: areSigmaDocumentsEquivalent,
+        });
+        if (quiet) {
+          adoptQuietly(quiet);
           return;
         }
 
-        if (outcome.kind === "adoptAsHistoryStep") {
-          // 自分たちの自動適用 (AI 承認)。ユーザーから見れば自分の操作なので、現在の文書を
-          // 1 手として積んでから採用する。**どの並びでも履歴は消さない。**
-          const backup = outcome.backupFirst ? await saveUnsavedEditBackup() : null;
-          if (cancelled || revision !== reloadRevision || eventFileId !== activeFileIdRef.current) {
+        // 採り方を決めるところから、文書が入るまでを入口の中で行う。入口は図形の編集を流し込んで入力を断り、
+        // 変換中でないと確かめてから (変換中なら断るのを解いて確定を待ち、断り直してから) ここへ来る。断って
+        // いる間は文書が変わらないので、決めた採り方が古くならず、確定した文字はマージにも退避にも入る。
+        // 変換中に決めると、確定した文字は採り方にも退避にも入らず、読み直した段落の途中に挿し込まれて
+        // いた (MISS.md R36)。
+        await runDocumentReplacement("outsideChange", async ({ setAside, replace, landed }) => {
+          if (isStale()) {
             return;
           }
-          applyAutoApprovedExternalDocument({
-            nextDocument: outcome.document,
-            syncedDocument: migrated,
-            syncedRevision: loaded.observedRevision,
-            proposalIds: autoAppliedProposalIds,
+          // 読んだ版が自分たちの AI の自動承認で書かれた版かを決める。決めるのは `claimOwnAutomationWrite` だけで、
+          // 決まるのは取り込みを undo の 1 手にするかと状態表示の文言だけ。退避するかは見ない
+          // (`decideExternalDocumentChange`)。ここから分類までは await を挟まない。承認はここでは消さない。
+          const own = claimOwnAutomationWrite({
+            writtenBeforeRead,
+            loadedContentFingerprint: () => sigmaDocumentContentFingerprint(migrated),
           });
-          if (backup) {
-            // 退避先を開いておかないと、逃がした未保存の編集にユーザーが辿り着けない。
-            const nextOpenFileIds = uniqueStringIds([
-              ...openFileIdsRef.current,
-              backup.fileId,
-              eventFileId,
-            ]);
-            setOpenFileIds(nextOpenFileIds);
-            setActiveFileId(eventFileId);
-            await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: eventFileId });
+
+          // 分類だけは純関数へ出してある (`decideExternalDocumentChange`)。この関数は 2 つの
+          // await と 5 種の setState を抱えていて、そのままでは「どの入力でどこへ行くか」を
+          // 誰も確かめられなかった。
+          const outcome = decideExternalDocumentChange<SigmaDocument>({
+            fileId: eventFileId,
+            loadedDocument: migrated,
+            loadedRevision: loaded.observedRevision,
+            currentDocument: documentRef.current,
+            lastSyncedDocument: lastSyncedDocumentRef.current,
+            lastSuccessfulSave: successfulDocumentSavesRef.current.get(eventFileId),
+            isDirty: isCurrentDocumentDirty(),
+            // undo できるかは作者で決まる。AI 承認は自分たちの適用なので 1 手として積み、
+            // 他者の書き込みは積まない (積むと ⌘Z + autosave でディスク上の変更を消す)。
+            // 退避するかは作者で変えない (下の `merge` は誰が書いても同じ)。
+            //
+            // 承認の書いた版の指紋で「自分たちのものか」を判定できるのは、**次の 2 つの前提が
+            // 成り立っている間だけ**:
+            //
+            // 1. `autoAppliedWrite` を付ける箇所が `electron/proposal-approval.ts` の
+            //    `...(options.autoApplied ? { autoAppliedWrite: { proposalIds, contentFingerprint } } : {})`
+            //    ただ 1 つで、発行元はこのアプリ自身の自動承認経路だけ。MCP 由来の書き込みも
+            //    「アプリ自身の自動化が提案を適用した」ものなので own で正しい。
+            // 2. `app.requestSingleInstanceLock()` と単一の `mainWindow` により、**エディタの
+            //    レンダラは常に 1 つ**。だから「別ウィンドウの自動適用を自分のものと誤認する」
+            //    経路が存在しない。
+            //
+            // **マルチウィンドウを入れるならここを見直すこと。** 他ウィンドウの自動適用が own と
+            // 誤判定されると、その変更が 1 手として積まれ、⌘Z でメモリから消えたあと dirty 判定の
+            // autosave が採用済み revision で書き戻して、相手の変更をディスク上から消す。
+            isOwnAutomation: own.isOwnAutomation,
+            areEquivalent: areSigmaDocumentsEquivalent,
+            // 誰が書いても同じマージ。未保存の入力が競合で落ちるなら失敗し、退避してから読んだ版を採る。
+            merge: (base, mine, theirs) => mergeExternalDocumentChange(base, mine, theirs),
+          });
+
+          if (outcome.kind === "selfWrite" || outcome.kind === "alreadyInSync") {
+            // 確定を待つ間に、今の文書がディスクと同じになった。
+            adoptQuietly(outcome.kind);
+            return;
           }
+
+          // 未保存の入力が読んだ版と競合したら、誰が書いた版でも、ここで同じように退避してから採る。退避の書き込みを
+          // 待つ間の入力は入口で断る (退避にも読み直した文書にも入らず、黙って消えていた。MISS.md R36)。
+          const backup = outcome.setAsideFirst ? await setAside() : null;
+          if (outcome.setAsideFirst && isStale()) {
+            // 退避を待つ間に、表示中の教材の新しい通知に追い越された (またはタブが変わった)。承認は使っていないので、
+            // 後の読み込みが同じ版を読めば承認の 1 手になる。
+            return;
+          }
+
+          // ここから先は、どの採り方でも読んだ版を採用する。読み込みの前に届いていた承認を使い切る。
+          consumeApprovalsWrittenBeforeRead();
+
+          if (outcome.kind === "adoptAsHistoryStep") {
+            // 自分たちの自動適用 (AI 承認)。ユーザーから見れば自分の操作なので、現在の文書を
+            // 1 手として積んでから採用する。**どの並びでも履歴は消さない。**
+            applyAutoApprovedExternalDocument({
+              nextDocument: outcome.document,
+              syncedDocument: migrated,
+              syncedRevision: loaded.observedRevision,
+              proposalIds: own.proposalIds,
+            });
+            landed();
+            if (backup) {
+              // 退避先を開いておかないと、逃がした未保存の編集にユーザーが辿り着けない。
+              const nextOpenFileIds = uniqueStringIds([
+                ...openFileIdsRef.current,
+                backup.fileId,
+                eventFileId,
+              ]);
+              setOpenFileIds(nextOpenFileIds);
+              setActiveFileId(eventFileId);
+              await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: eventFileId });
+            }
+            await refreshDocumentMetadatas();
+            setSaveState("saved");
+            setStatusMessage(backup
+              ? tEditor("status.externalLoadedSetAside")
+              : outcome.replacesWholeDocument
+                ? tEditor("status.externalLoaded")
+                : tEditor("status.aiMerged"));
+            return;
+          }
+
+          if (outcome.kind === "adoptMergedFromForeignWrite") {
+            // 他者の書き込みをマージして採用。**履歴には積みも消しもしない** (これは編集では
+            // なく同期)。打鍵中に着弾するので選択やパネルにも触らない軽量経路。
+            applyMergedExternalDocument(outcome.merged, migrated, loaded.observedRevision);
+            landed();
+            await refreshDocumentMetadatas();
+            setSaveState("saved");
+            setStatusMessage(tEditor("status.aiMerged"));
+            return;
+          }
+
+          // ここから下だけが履歴を失う経路 (他者の書き込みを丸ごと採る)。競合した未保存の編集は上で退避してある。
+          const currentSelectedId = selectedIdRef.current;
+          const nextSelectedId = currentSelectedId && findBlock(migrated, currentSelectedId)
+            ? currentSelectedId
+            : getDefaultDocumentSelectionId(migrated);
+          const nextOpenFileIds = uniqueStringIds([
+            ...openFileIdsRef.current,
+            ...(backup ? [backup.fileId] : []),
+            eventFileId,
+          ]);
+
+          replace(migrated, nextSelectedId, loaded.observedRevision);
+          setOpenFileIds(nextOpenFileIds);
+          setActiveFileId(eventFileId);
+          await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: eventFileId });
           await refreshDocumentMetadatas();
           setSaveState("saved");
           setStatusMessage(backup
             ? tEditor("status.externalLoadedSetAside")
-            : outcome.replacesWholeDocument
-              ? tEditor("status.externalLoaded")
-              : tEditor("status.aiMerged"));
-          return;
-        }
-
-        if (outcome.kind === "adoptMergedFromForeignWrite") {
-          // 他者の書き込みをマージして採用。**履歴には積みも消しもしない** (これは編集では
-          // なく同期)。打鍵中に着弾するので選択やパネルにも触らない軽量経路。
-          applyMergedExternalDocument(outcome.merged, migrated, loaded.observedRevision);
-          await refreshDocumentMetadatas();
-          setSaveState("saved");
-          setStatusMessage(tEditor("status.aiMerged"));
-          return;
-        }
-
-        // ここから下だけが履歴を失う経路 (他者の書き込みが未保存の編集とマージできなかった)。
-        const backup = await saveUnsavedEditBackup();
-        if (cancelled || revision !== reloadRevision || eventFileId !== activeFileIdRef.current) {
-          return;
-        }
-
-        const currentSelectedId = selectedIdRef.current;
-        const nextSelectedId = currentSelectedId && findBlock(migrated, currentSelectedId)
-          ? currentSelectedId
-          : getDefaultDocumentSelectionId(migrated);
-        const nextOpenFileIds = uniqueStringIds([
-          ...openFileIdsRef.current,
-          ...(backup ? [backup.fileId] : []),
-          eventFileId,
-        ]);
-
-        resetEditorDocument(migrated, nextSelectedId, loaded.observedRevision);
-        setOpenFileIds(nextOpenFileIds);
-        setActiveFileId(eventFileId);
-        await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: eventFileId });
-        await refreshDocumentMetadatas();
-        setSaveState("saved");
-        setStatusMessage(backup
-          ? tEditor("status.externalLoadedSetAside")
-          : tEditor("status.externalLoaded"));
+            : tEditor("status.externalLoaded"));
+        });
       } finally {
         externalChangeFileIdsRef.current.delete(eventFileId);
       }

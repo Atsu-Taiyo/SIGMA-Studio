@@ -1,6 +1,7 @@
 import type { SigmaDocument } from "@/features/document";
 import type { DocumentLoadResult, StorageResult, WorkspaceState } from "@/lib/runtime/types";
 
+import type { RunDocumentReplacement } from "./document-replacement-gate";
 import { isUntouchedNewDocument } from "./new-document-draft";
 import { statusAfterTabRecord } from "./tab-record-status";
 
@@ -49,7 +50,8 @@ interface CloseDocumentTabState extends DocumentTabs {
 interface CloseDocumentTabPorts extends DocumentTabPorts {
   canCleanupUntouchedDocument?(fileId: string): Promise<boolean>;
   flushOverlayChanges(): void;
-  saveCurrentDocumentBeforeReplacement(): Promise<boolean>;
+  /** 文書の差し替えの入口 (MISS.md R36)。開いている空の教材を閉じるときは、保存から隣が開くまで入力を断る。 */
+  runDocumentReplacement: RunDocumentReplacement<SigmaDocument>;
   loadDocumentByFileIdWithRecovery(fileId: string): Promise<DocumentLoadResult>;
   forgetTabView(fileId: string): void;
   cancelPendingAutosave(): void;
@@ -72,7 +74,7 @@ export async function closeWorkspaceDocumentTab(
     activeFileIdRef, openFileIdsRef, documentRef,
   }: CloseDocumentTabState,
   {
-    canCleanupUntouchedDocument, flushOverlayChanges, saveCurrentDocumentBeforeReplacement, loadDocumentByFileIdWithRecovery,
+    canCleanupUntouchedDocument, flushOverlayChanges, runDocumentReplacement, loadDocumentByFileIdWithRecovery,
     deleteDocument, forgetTabView, cancelPendingAutosave, markWorkspaceNotReady,
     navigateToWorkspace, deleteAiDataForDocument, openDocumentInWorkspace, setOpenFileIds, saveWorkspaceState,
     refreshDocumentMetadatas, setSaveState, setStatusMessage, tEditor,
@@ -81,25 +83,30 @@ export async function closeWorkspaceDocumentTab(
   flushOverlayChanges();
   const initialDraft = untouchedNewDocumentsRef.current.get(fileId);
   if (initialDraft && !mcpPreviewBusyRef.current) {
-    if (fileId === activeFileIdRef.current && !(await saveCurrentDocumentBeforeReplacement())) return;
-    const loaded = await loadDocumentByFileIdWithRecovery(fileId);
-    if (untouchedNewDocumentsRef.current.has(fileId) && loaded.ok
-      && isUntouchedNewDocument(initialDraft, loaded.document)
-      && (fileId !== activeFileIdRef.current || isUntouchedNewDocument(initialDraft, documentRef.current))
-      && (!canCleanupUntouchedDocument || await canCleanupUntouchedDocument(fileId))) {
+    // 空のまま閉じる教材は、確かめてから消す。開いている教材なら、確かめる前の保存から隣の教材が入るまで
+    // 入口で入力を断る。確かめた後に打った文字が、教材ごと消されて黙って失われないように (MISS.md R36)。
+    const removeIfUntouched = async (save: () => Promise<boolean>): Promise<boolean> => {
+      if (!(await save())) return true;
+      const loaded = await loadDocumentByFileIdWithRecovery(fileId);
+      if (!(untouchedNewDocumentsRef.current.has(fileId) && loaded.ok
+        && isUntouchedNewDocument(initialDraft, loaded.document)
+        && (fileId !== activeFileIdRef.current || isUntouchedNewDocument(initialDraft, documentRef.current))
+        && (!canCleanupUntouchedDocument || await canCleanupUntouchedDocument(fileId)))) {
+        return false;
+      }
       try {
         await deleteAiDataForDocument(fileId);
       } catch (error) {
         setSaveState("error");
         setStatusMessage(error instanceof Error ? error.message : tEditor("status.deleteFailed"));
-        return;
+        return true;
       }
       // Compare-and-delete: a concurrent save retains the newly written content.
       const result = await deleteDocument(fileId, { expectedRevision: loaded.revision });
       if (!result.ok) {
         setSaveState("error");
         setStatusMessage(result.error ?? tEditor("status.deleteFailed"));
-        return;
+        return true;
       }
       untouchedNewDocumentsRef.current.delete(fileId);
       forgetTabView(fileId);
@@ -115,8 +122,13 @@ export async function closeWorkspaceDocumentTab(
         await saveWorkspaceState({ openFileIds: remaining, activeFileId: activeFileIdRef.current });
       }
       await refreshDocumentMetadatas();
-      return;
-    }
+      return true;
+    };
+    const handled = fileId === activeFileIdRef.current
+      ? await runDocumentReplacement("open", ({ save }) => removeIfUntouched(save))
+      : await removeIfUntouched(async () => true);
+    // undefined は、変換が終わらずに入口が閉じるのをやめた (案内は入口が出した)。
+    if (handled !== false) return;
   }
   if (openFileIds.length <= 1) {
     setStatusMessage(tEditor("status.lastTabStays"));

@@ -102,20 +102,14 @@ describe("buildAiTextFlowEditPolicy", () => {
     expect(policy.lockAll).toBeUndefined();
   });
 
-  it("locks the whole document only while an approval write is replacing it", () => {
+  it("never locks the whole document itself: the document replacement gate owns that lock for every replacement", () => {
     const policy = buildAiTextFlowEditPolicy({
       liveLocks: [],
       pendingBlockIds: [],
-      documentWriteInProgress: true,
       onRequestStop: async () => ({ ok: true }),
     });
 
-    expect(policy.lockAll).toMatchObject({
-      guardId: "ai-document-write-in-progress",
-      blockedMessage: aiDocumentWriteInputRefusedMessage(),
-      highlight: false,
-      refusesInputInPlace: true,
-    });
+    expect(policy.lockAll).toBeUndefined();
   });
 
   it("tells the writer, in both languages, that input refused during that write was not kept and can be entered again", () => {

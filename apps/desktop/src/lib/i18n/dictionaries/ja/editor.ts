@@ -494,6 +494,22 @@ export const editor = {
       revisionUnknown: "教材の保存状態を確認できないため、保存できません。",
     },
   },
+  /**
+   * 開いている教材の文書を差し替える間 (教材を開く・外部の変更を読み込む・削除された教材から切り替える) に
+   * 断った入力の案内 (MISS.md R36)。AI の承認・取り消しの間の文は `ai` の `lock` が持つ。
+   */
+  replacement: {
+    openInputRefused: "教材を開いている間の入力は取り込まれませんでした。開き終わってからもう一度入力してください。",
+    outsideChangeInputRefused: "外部の変更を読み込んでいる間の入力は取り込まれませんでした。読み込み終わってからもう一度入力してください。",
+    deletedMaterialInputRefused: "削除された教材から切り替えている間の入力は取り込まれませんでした。切り替わってからもう一度入力してください。",
+    openInProgress: "教材を開いています。開き終わってから操作してください。",
+    outsideChangeInProgress: "外部の変更を読み込んでいます。読み込み終わってから操作してください。",
+    deletedMaterialInProgress: "削除された教材から切り替えています。切り替わってから操作してください。",
+    /** 変換中の文字が上限まで待っても確定しないので、差し替えをやめたとき (確定前の文字を消さないため)。 */
+    openAbandoned: "変換中の文字が確定しないため、教材を開きませんでした。確定してから、もう一度操作してください。",
+    outsideChangeAbandoned: "変換中の文字が確定しないため、外部の変更をまだ読み込んでいません。次に保存するときに読み込みます。",
+    deletedMaterialAbandoned: "変換中の文字が確定しないため、削除された教材から切り替えませんでした。確定してから、別の教材を開いてください。",
+  },
   /** ステータスバー / トーストの文言。ほぼ全て `setStatusMessage` から出る。 */
   status: {
     ready: "準備完了",
@@ -655,6 +671,8 @@ export const editor = {
     applyFailed: "編集案を適用できませんでした",
     saveInFlight: "保存内容を更新しています。少し待ってから、もう一度「適用」をお試しください。",
     preApprovalSaveFailed: "承認前の保存に失敗しました",
+    preRevertSaveFailed: "元に戻す前の保存に失敗したため、元に戻しませんでした",
+    revertSaveInFlight: "保存内容を更新しています。少し待ってから、もう一度「元に戻す」をお試しください。",
     aiOverwriteFailed: "AIの提案での上書きに失敗しました。編集案を確認して、もう一度お試しください。",
     regenerateUnsupported: "作り直しに対応していません",
     otherOperationRunning: "他の操作が進行中です",

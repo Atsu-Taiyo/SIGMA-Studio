@@ -25,7 +25,7 @@ import type { DocumentMetadata } from "@/lib/runtime/types";
 import { parseSigmaDocument, type SigmaDocumentRecoveryIssue } from "@/lib/sigma-doc-schema";
 import type { DesktopMcpEditProposalSummary } from "@/types/desktop";
 
-import { aiDocumentWriteInProgressMessage } from "../adapters/tiptap/edit-lock-adapter";
+import { aiDocumentWriteAbandonedMessage, aiDocumentWriteInProgressMessage } from "../adapters/tiptap/edit-lock-adapter";
 import {
   derivePostApplyHighlightIds,
   type AiApplyAnimationState,
@@ -85,8 +85,9 @@ export interface AiProposalActionsDependencies {
    * 丸ごと差し替える間だけ握り、差し替えた文書が編集面に入ったら、提案一覧の読み直しなどの後片付けを
    * 待たずに放す。後片付けの間も握っていると、承認の結果が画面に出た後の打鍵が消えていた。
    * 文書を書かない操作 (却下・作り直し) は握らない。busy (操作の二重実行の防止) とは別。
+   * 握る前に変換中の文字の確定を待つ。変換が上限を超えて続いたら握らずに false (やめたことは入口が知らせた)。
    */
-  beginDocumentWrite(): void;
+  beginDocumentWrite(): Promise<boolean>;
   endDocumentWrite(): void;
   /**
    * 共有教材のセッションが、自分の承認した変更を文書に当て終えたときに、その提案の ID で呼ぶ。変更は
@@ -238,8 +239,14 @@ export function useAiProposalActions({
     // 直前に動かした図形は 250ms 遅れて文書に入る。ロックを握る前に流し込む (握った後では変更口が
     // 断り、その図形の編集が消えていた)。
     flushOverlayChanges();
-    // 承認した文書が編集面に入るまで (失敗なら分かるまで)。「復元→即承認」でもここで握る。
-    beginDocumentWrite();
+    // 承認した文書が編集面に入るまで (失敗なら分かるまで)。「復元→即承認」でもここで握る。握る前に、
+    // 変換中の文字の確定を待つ (文書の差し替えの入口。MISS.md R36)。確定しないまま上限を超えたら承認しない。
+    if (!(await beginDocumentWrite())) {
+      if (!options?.skipBusyGuard) {
+        finishMcpPreviewBusy();
+      }
+      return { ok: false, reason: aiDocumentWriteAbandonedMessage() };
+    }
     if (aiApplyAnimationClearTimerRef.current) {
       clearTimeout(aiApplyAnimationClearTimerRef.current);
       aiApplyAnimationClearTimerRef.current = null;
@@ -722,9 +729,13 @@ export function useAiProposalActions({
     // 部分的に巻き戻した教材の上に保存されうる)。
     mcpPreviewBusyRef.current = true;
     setMcpPreviewBusy(true);
-    // 直前の図形の編集を流し込んでから、戻した文書が編集面に入るまで握る。
+    // 直前の図形の編集を流し込んでから、戻した文書が編集面に入るまで握る。変換中の文字が確定しないまま
+    // 上限を超えたら戻さない。
     flushOverlayChanges();
-    beginDocumentWrite();
+    if (!(await beginDocumentWrite())) {
+      finishMcpPreviewBusy();
+      return { ok: false, reason: aiDocumentWriteAbandonedMessage() };
+    }
     try {
       let revertedBatches = 0;
       const sessionResult = await revertSessionProposals?.(proposalIds);
@@ -734,6 +745,30 @@ export function useAiProposalActions({
         const reason = sessionResult ? tEditor("status.editReverted") : tEditor("status.sharedRevertUnavailable");
         setStatusMessage(reason);
         return sessionResult ? { ok: true } : { ok: false, reason };
+      }
+      // 端末の教材の取り消しは、保存した教材を main が戻して読み直す。自動保存の待ち (450ms) にある編集は、
+      // 承認と同じ順 (図形の流し込み → 走っている保存を待つ → 未保存なら保存) で先に保存し、戻した教材に
+      // 残す。保存しないまま戻すと、戻した文書がその編集を上書きして黙って消していた (MISS.md R36)。
+      const savedBeforeRevert = await runSerializedMcpEditPreview({
+        flushOverlayChanges,
+        inFlightSaveRef: inFlightSavePromiseRef,
+        isCurrentDocumentDirty,
+        saveCurrentDocumentRecord,
+        onBeforeSave: () => setSaveState("saving"),
+        getDocumentAtApprovalStart: () => lastSyncedDocumentRef.current,
+        approve: async () => undefined,
+      });
+      if (!savedBeforeRevert.ok) {
+        endDocumentWrite();
+        const reason = savedBeforeRevert.saveResult.code === "revision-mismatch"
+          ? tEditor("status.revertSaveInFlight")
+          : savedBeforeRevert.saveResult.error ?? tEditor("status.preRevertSaveFailed");
+        setSaveState("error");
+        setStatusMessage(reason);
+        if (savedBeforeRevert.saveResult.code === "revision-mismatch") {
+          dispatchDocumentStorageChange({ type: "document", fileId: activeFileIdRef.current, change: "changed", timestamp: Date.now() });
+        }
+        return { ok: false, reason };
       }
       let failureReason: string | null = null;
       for (const targetProposalId of revertTargets) {

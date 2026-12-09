@@ -344,9 +344,16 @@ import { useStore } from "zustand";
 
 import {
 deliverHistoryShortcutToFocusedSurface,
-isCompositionStillActive,
-shouldEndCompositionForEvent,
 } from "@/components/editor/editor-shell/command-shortcut-targets";
+import type { DocumentReplacementHold, DocumentReplacementReason, DocumentReplacementSteps } from "@/components/editor/editor-shell/document-replacement-gate";
+import {
+documentReplacementAbandonedText,
+documentReplacementInProgressText,
+documentReplacementInputRefusedText,
+useDocumentReplacementGate,
+useDocumentReplacementLockExtensions,
+} from "@/components/editor/editor-shell/use-document-replacement-gate";
+import { useImeCompositionTracking } from "@/components/editor/editor-shell/use-ime-composition-tracking";
 import {
 getDefaultDocumentSelectionId,
 sameDocumentMetadatas,
@@ -357,6 +364,7 @@ import {
 queueLatestDocumentChange,
 syncDocumentRefWhenStateIsCurrent,
 takeLatestDocumentChange,
+type AutoAppliedWrite,
 type SuccessfulDocumentSave
 } from "@/components/editor/editor-shell/document-state-sync";
 import {
@@ -602,6 +610,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     AI_REFERENCE_TEXT_RANGE_EVENT,
     aiDocumentWriteInProgressMessage,
     aiDocumentWriteInputRefusedMessage,
+    aiDocumentWriteAbandonedMessage,
     AiPageCanvasEditor,
     buildAppliedTurnChangesByTurnId,
     buildInsertedShapePreviewsByTurnId,
@@ -960,33 +969,76 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // なるのを回避)。
   const mcpPreviewBusyRef = useRef(false);
   const [mcpPreviewBusy, setMcpPreviewBusy] = useState(false);
-  // 唯一の文書全体ロック。承認・取り消しが文書を丸ごと差し替える間だけ立つ (途中の打鍵が差し替えで
-  // 黙って失われるため)。差し替えた文書が編集面に入ったら、busy が続いていても (提案一覧の読み直し
-  // などの後片付け) 下ろす。busy の間ずっと立てていたときは、承認の結果が画面に出た後の打鍵まで
-  // 断って消していた。commitDocumentChange から参照するのでここで宣言する。
-  const aiDocumentWriteLockRef = useRef(false);
-  const [aiDocumentWriteLocked, setAiDocumentWriteLocked] = useState(false);
-  const beginAiDocumentWrite = useCallback(() => {
-    aiDocumentWriteLockRef.current = true;
-    setAiDocumentWriteLocked(true);
+  const isImeCompositionActive = useImeCompositionTracking();
+  // Commits what every mounted overlay editor still holds on its save debounce. Stable, because
+  // the boundary save (and through it the window-close subscription) depends on it.
+  const flushOverlayChanges = useCallback(() => {
+    window.dispatchEvent(new CustomEvent(FLUSH_OVERLAY_CHANGES_EVENT));
   }, []);
+  // 断った入力の案内。AI の承認・取り消しは AI の文、ほかは差し替えの理由ごとの文 (MISS.md R36)。
+  const replacementInputRefusedMessage = useCallback((reason: DocumentReplacementReason) => {
+    if (reason === "aiEdit") return aiDocumentWriteInputRefusedMessage();
+    return documentReplacementInputRefusedText(reason);
+  }, [aiDocumentWriteInputRefusedMessage]);
+  const replacementInProgressMessage = useCallback((reason: DocumentReplacementReason) => {
+    if (reason === "aiEdit") return aiDocumentWriteInProgressMessage();
+    return documentReplacementInProgressText(reason);
+  }, [aiDocumentWriteInProgressMessage]);
+  // 文書を丸ごと差し替える処理の唯一の入口と、唯一の文書全体ロック (MISS.md R35・R36)。入口は図形の編集を
+  // 流し込んで入力を断り、断った直後に変換中でないと確かめる (変換中なら断るのを解いて確定を待ち、断り直す)。
+  // 差し替えた文書が編集面に入ったら、後片付けが続いていても受け付ける。断った入力と、変換が終わらずに
+  // やめた差し替えは、入口がここで上の状態表示へ出す (編集面を作り直すと、編集面の案内は消える)。
+  // 変更口 (commitDocumentChange) は state ではなく `documentReplacementGate.lockReason()` を読む。
+  const { gate: documentReplacementGate, lockReason: documentReplacementLock } = useDocumentReplacementGate({
+    isComposing: isImeCompositionActive,
+    flushPendingEdits: flushOverlayChanges,
+    announceRefusedInput: (reason) => {
+      setSaveState("warning");
+      setStatusMessage(replacementInputRefusedMessage(reason));
+    },
+    announceAbandoned: (reason) => {
+      setSaveState("warning");
+      setStatusMessage(reason === "aiEdit" ? aiDocumentWriteAbandonedMessage() : documentReplacementAbandonedText(reason));
+    },
+  });
+  // AI の承認・取り消しが入口を通った 1 回。`beginDocumentWrite` で入り、文書が編集面に入ったら
+  // `endDocumentWrite` で入力を受け付け、busy を下ろすとき (`finishMcpPreviewBusy`) に後片付けを終える。
+  // 変換が終わらずに入口がやめたら false (案内は入口が出した)。
+  const aiDocumentWriteHoldRef = useRef<DocumentReplacementHold | null>(null);
+  const beginAiDocumentWrite = useCallback(async () => {
+    aiDocumentWriteHoldRef.current?.finish();
+    aiDocumentWriteHoldRef.current = await documentReplacementGate.enter("aiEdit");
+    return aiDocumentWriteHoldRef.current !== null;
+  }, [documentReplacementGate]);
   const endAiDocumentWrite = useCallback(() => {
-    aiDocumentWriteLockRef.current = false;
-    setAiDocumentWriteLocked(false);
+    aiDocumentWriteHoldRef.current?.landed();
   }, []);
-  const aiDocumentWriteInProgress = aiDocumentWriteLocked || !sessionWritable;
+  const finishAiDocumentWrite = useCallback(() => {
+    const hold = aiDocumentWriteHoldRef.current;
+    aiDocumentWriteHoldRef.current = null;
+    hold?.finish();
+  }, []);
+  const documentWriteBlocked = documentReplacementLock !== null || !sessionWritable;
   const sessionEditExtensions = useMemo(() => sessionWritable ? undefined
     : sessionReadOnlyExtensions(t(awaitingSharedSession ? "collaboration.sessionOpening" : "collaboration.readOnlyDocument")), [awaitingSharedSession, sessionWritable, t]);
+  const replacementLockExtensions = useDocumentReplacementLockExtensions(
+    documentReplacementLock,
+    replacementInputRefusedMessage,
+    documentReplacementGate.noteRefusedInput,
+  );
   // 絞り込みで隠した領域に錨を下ろした図形は、見せず・触らせず・書き換えさせない (`useProblemDisplayEditing`)。
   const problemDisplayEditing = useProblemDisplayEditing(document, problemDisplayActive ? problemDisplay : undefined);
   const pageEditorExtensions = useMemo(
-    () => mergeEditorExtensionSets(sessionEditExtensions, problemDisplayEditing.editorExtensions),
-    [problemDisplayEditing.editorExtensions, sessionEditExtensions],
+    () => mergeEditorExtensionSets(
+      mergeEditorExtensionSets(sessionEditExtensions, replacementLockExtensions),
+      problemDisplayEditing.editorExtensions,
+    ),
+    [problemDisplayEditing.editorExtensions, replacementLockExtensions, sessionEditExtensions],
   );
   // AI ロック集合の最新値。`commitDocumentChange` の deps に入れると、保存のたびに動く
   // 提案プレビュー由来でその識別子が変わり、ぶら下がる全コールバック → memo 済み本文ユニット
   // 全部が描き直される。**イベント処理から呼ばれる前提**の choke point なので ref で足りる
-  // (書き込み中フラグは同期更新の `aiDocumentWriteLockRef` をそのまま読む)。
+  // (書き込み中フラグは同期更新の `documentReplacementGate.lockReason()` をそのまま読む)。
   const aiLockedTargetsRef = useRef(aiLockedTargets);
   useLayoutEffect(() => {
     aiLockedTargetsRef.current = aiLockedTargets;
@@ -1146,7 +1198,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const pendingActiveDocumentChangeRef = useRef<DocumentStorageChangeEvent | null>(null);
   // mainの自動承認通知の直後には、同じ保存を見たfs watcherの一般通知も届く。後者が先の
   // 非同期loadを追い越してもAI適用の履歴情報を失わないよう、active file分だけ別に保持する。
-  const pendingAutoAppliedProposalIdsByFileRef = useRef(new Map<string, string[]>());
+  // 提案IDは、その承認が書いた版の指紋と組で持ち、書いた後に最初に採用した版で使い切る (MISS.md R36)。
+  const pendingAutoAppliedWritesByFileRef = useRef(new Map<string, AutoAppliedWrite[]>());
   const documentStorageChangeProcessorRef = useRef<((event: DocumentStorageChangeEvent) => void) | null>(null);
   const saveWorkspaceState = useCallback(async (state: { openFileIds: string[]; activeFileId: string }) => {
     if (persistent?.workspace.layout && !persistent.workspace.isFocused(persistent.pane.id)) {
@@ -1164,21 +1217,18 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const finishMcpPreviewBusy = useCallback(() => {
     mcpPreviewBusyRef.current = false;
     setMcpPreviewBusy(false);
-    // 操作が書き込みロックを放さずに終わっても、編集面を閉ざしたままにしない。
-    endAiDocumentWrite();
+    // 操作が書き込みロックを放さずに終わっても、編集面を閉ざしたままにしない。断った入力があれば、ここで知らせる。
+    finishAiDocumentWrite();
     const pending = takeLatestDocumentChange(pendingActiveDocumentChangeRef);
     if (pending) {
       documentStorageChangeProcessorRef.current?.(pending);
     }
-  }, [endAiDocumentWrite]);
+  }, [finishAiDocumentWrite]);
 
   const dispatchDocumentStorageChange = useCallback((event: DocumentStorageChangeEvent) => {
-    if (event.fileId === activeFileIdRef.current && event.autoAppliedProposalIds?.length) {
-      const existing = pendingAutoAppliedProposalIdsByFileRef.current.get(event.fileId) ?? [];
-      pendingAutoAppliedProposalIdsByFileRef.current.set(
-        event.fileId,
-        uniqueStringIds([...existing, ...event.autoAppliedProposalIds]),
-      );
+    if (event.fileId === activeFileIdRef.current && event.autoAppliedWrite?.proposalIds.length) {
+      const existing = pendingAutoAppliedWritesByFileRef.current.get(event.fileId) ?? [];
+      pendingAutoAppliedWritesByFileRef.current.set(event.fileId, [...existing, event.autoAppliedWrite]);
     }
     if (
       event.fileId === activeFileIdRef.current
@@ -1708,11 +1758,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const isCurrentDocumentDirty = useCallback(() => {
     return !areSigmaDocumentsEquivalent(documentRef.current, lastSavedDocumentRef.current);
   }, []);
-  // Commits what every mounted overlay editor still holds on its save debounce. Stable, because
-  // the boundary save (and through it the window-close subscription) depends on it.
-  const flushOverlayChanges = useCallback(() => {
-    window.dispatchEvent(new CustomEvent(FLUSH_OVERLAY_CHANGES_EVENT));
-  }, []);
   const {
     cancelPendingAutosaveRef,
     scheduleAutosaveRetry,
@@ -1748,7 +1793,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     autosave: { activeFileId, document, documentSession, workspaceReady, blocked: Boolean(ledgerFailure), isDesktopApp, openFileIds, setOpenFileIds, saveWorkspaceState, refreshDocumentMetadatas },
   });
 
-  useLayoutEffect(() => { preparePaneReplacementRef.current = saveCurrentDocumentBeforeReplacement; }, [saveCurrentDocumentBeforeReplacement]);
 
   const createUnsavedEditBackup = useCallback(async (source: SigmaDocument) => {
     const backup = repairDuplicateTopLevelIds(ensurePageLayout({
@@ -1769,6 +1813,25 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     }
     return createUnsavedEditBackup(documentRef.current);
   }, [createUnsavedEditBackup, isCurrentDocumentDirty]);
+
+  /**
+   * 開いている教材の文書を差し替える処理は、すべてここを通る (MISS.md R36)。入力を断って変換中でないと
+   * 確かめてから、`work` に未保存の編集の取り込み (`save` / `setAside`) と差し替え (`replace`) を渡す。文書が
+   * 入ったら入力を受け付け、断った入力があれば終わったときに知らせる。変換が終わらずにやめたら、知らせて
+   * `work` を走らせずに undefined。
+   */
+  const runDocumentReplacement = useCallback(<T,>(
+    reason: DocumentReplacementReason,
+    work: (steps: DocumentReplacementSteps<SigmaDocument>) => Promise<T>,
+  ): Promise<T | undefined> => documentReplacementGate.run(reason, {
+    save: saveCurrentDocumentBeforeReplacement,
+    setAside: saveUnsavedEditBackup,
+    replace: resetEditorDocument,
+  }, work), [documentReplacementGate, resetEditorDocument, saveCurrentDocumentBeforeReplacement, saveUnsavedEditBackup]);
+  // 別のペインの教材をこのペインへ出す前の保存も、入口で入力を断ってから行う。
+  useLayoutEffect(() => {
+    preparePaneReplacementRef.current = async () => (await runDocumentReplacement("open", ({ save }) => save())) ?? false;
+  }, [runDocumentReplacement]);
 
   const cleanupUntouchedDraftsBeforeClose = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
     const candidates = Array.from(untouchedNewDocumentsRef.current.entries());
@@ -1805,8 +1868,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   }, [cleanupUntouchedDraftsBeforeClose, persistent]);
   const { windowCloseSaveDialog, attemptWindowCloseSave, finishWindowCloseSave } = useWindowCloseBoundary({ enabled: paneFocused, attemptBoundarySave: saveWorkspaceBoundary, isCurrentDocumentDirty: isWorkspaceDirty, cleanupUntouchedDraftsBeforeClose: cleanupWorkspaceBeforeClose, tE });
 
-  const switchAwayFromDeletedFile = useCallback(async (deletedFileId: string) => {
-    const backup = await saveUnsavedEditBackup();
+  const switchAwayFromDeletedFile = useCallback((deletedFileId: string) => runDocumentReplacement("deletedMaterial", async ({ setAside, replace }) => {
+    const backup = await setAside();
     const metadata = await listSavedDocuments();
     const availableFileIds = new Set(metadata.map((item) => item.fileId));
     let nextOpenFileIds = uniqueStringIds([
@@ -1832,7 +1895,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       ensurePageLayout(nextDocument),
       DOCUMENT_BLOCK_OPERATION_PORTS,
     );
-    resetEditorDocument(migrated, undefined, nextObservedRevision);
+    replace(migrated, undefined, nextObservedRevision);
     setOpenFileIds(nextOpenFileIds);
     setActiveFileId(nextActiveFileId);
     const recorded = await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: nextActiveFileId });
@@ -1841,10 +1904,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setStatusMessage(statusAfterTabRecord(recorded, backup
       ? tEditor("status.deletedDocSetAside")
       : tEditor("status.deletedDocSwitched"), tEditor));
-  }, [loadWorkspaceDocument, refreshDocumentMetadatas, resetEditorDocument, saveUnsavedEditBackup, saveWorkspaceState, setSaveState, setStatusMessage]);
+  }), [loadWorkspaceDocument, refreshDocumentMetadatas, runDocumentReplacement, saveWorkspaceState, setSaveState, setStatusMessage]);
 
   const restoreWorkspaceTextSelection = useCallback((selection: TextFlowSelectionBookmark) => { textSelectionBookmarkRef.current = selection; }, []);
-  const openDocumentInWorkspace = useWorkspaceDocumentNavigation({ openFileIds, workspaceReady, getActiveFileId: getActiveWorkspaceFileId, setLoadingFileId, saveCurrentDocumentBeforeReplacement, rememberLeavingEditorTabViewState, loadWorkspaceDocument, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState, prepareIncomingEditorTabViewState, resetEditorDocument, restoreTextSelection: restoreWorkspaceTextSelection, setOpenFileIds, setActiveFileId, saveWorkspaceState, refreshDocumentMetadatas, setSaveState, setStatusMessage });
+  const openDocumentInWorkspace = useWorkspaceDocumentNavigation({ openFileIds, workspaceReady, getActiveFileId: getActiveWorkspaceFileId, setLoadingFileId, runDocumentReplacement, rememberLeavingEditorTabViewState, loadWorkspaceDocument, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState, prepareIncomingEditorTabViewState, restoreTextSelection: restoreWorkspaceTextSelection, setOpenFileIds, setActiveFileId, saveWorkspaceState, refreshDocumentMetadatas, setSaveState, setStatusMessage });
 
   const openSourceReferenceDocument = useCallback(async (params: { fileId: string; blockId?: string }) => {
     const { fileId, blockId } = params;
@@ -1869,49 +1932,51 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     const nextOpenFileIds = uniqueStringIds([...openFileIds, fileId]);
     setLoadingFileId(fileId);
     try {
-      if (workspaceReady) {
-        if (!(await saveCurrentDocumentBeforeReplacement())) {
+      await runDocumentReplacement("open", async ({ save, replace }) => {
+        if (workspaceReady) {
+          if (!(await save())) {
+            return;
+          }
+        }
+
+        rememberLeavingEditorTabViewState(activeFileIdRef.current, fileId);
+
+        const loaded = await loadWorkspaceDocument(fileId);
+        if (!loaded) {
+          const failure = showRecordedDocumentOpenFailure(fileId);
+          if (failure) {
+            await enterDocumentOpenFailureState(failure, nextOpenFileIds);
+            return;
+          }
+          setSaveState("error");
+          setStatusMessage(tEditor("status.openSourceFailed"));
+          await refreshDocumentMetadatas();
           return;
         }
-      }
 
-      rememberLeavingEditorTabViewState(activeFileIdRef.current, fileId);
-
-      const loaded = await loadWorkspaceDocument(fileId);
-      if (!loaded) {
-        const failure = showRecordedDocumentOpenFailure(fileId);
-        if (failure) {
-          await enterDocumentOpenFailureState(failure, nextOpenFileIds);
-          return;
-        }
-        setSaveState("error");
-        setStatusMessage(tEditor("status.openSourceFailed"));
+        const migrated = repairDuplicateTopLevelIds(
+          ensurePageLayout(loaded.document),
+          DOCUMENT_BLOCK_OPERATION_PORTS,
+        );
+        const selectionId = resolveSourceReferenceNavigationTarget(migrated, blockId).selectionId;
+        // 参照ジャンプ先は revealReferencedLocation が決める。保存済みビューは使わない。
+        replace(
+          migrated,
+          selectionId ?? undefined,
+          loaded.observedRevision,
+        );
+        setOpenFileIds(nextOpenFileIds);
+        setActiveFileId(fileId);
+        const recorded = await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: fileId });
         await refreshDocumentMetadatas();
-        return;
-      }
-
-      const migrated = repairDuplicateTopLevelIds(
-        ensurePageLayout(loaded.document),
-        DOCUMENT_BLOCK_OPERATION_PORTS,
-      );
-      const selectionId = resolveSourceReferenceNavigationTarget(migrated, blockId).selectionId;
-      // 参照ジャンプ先は revealReferencedLocation が決める。保存済みビューは使わない。
-      resetEditorDocument(
-        migrated,
-        selectionId ?? undefined,
-        loaded.observedRevision,
-      );
-      setOpenFileIds(nextOpenFileIds);
-      setActiveFileId(fileId);
-      const recorded = await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId: fileId });
-      await refreshDocumentMetadatas();
-      setSaveState("saved");
-      setStatusMessage(statusAfterTabRecord(recorded, blockId?.trim() ? tEditor("status.openedSourceSpot") : tEditor("status.openedSourceDoc"), tEditor));
-      revealReferencedLocation(migrated);
+        setSaveState("saved");
+        setStatusMessage(statusAfterTabRecord(recorded, blockId?.trim() ? tEditor("status.openedSourceSpot") : tEditor("status.openedSourceDoc"), tEditor));
+        revealReferencedLocation(migrated);
+      });
     } finally {
       setLoadingFileId(null);
     }
-  }, [openFileIds, focusSourceReferenceInDocument, setSelectedInlineMath, setSelectedId, setStatusMessage, workspaceReady, rememberLeavingEditorTabViewState, loadWorkspaceDocument, resolveSourceReferenceNavigationTarget, resetEditorDocument, saveWorkspaceState, refreshDocumentMetadatas, setSaveState, saveCurrentDocumentBeforeReplacement, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState]);
+  }, [openFileIds, focusSourceReferenceInDocument, setSelectedInlineMath, setSelectedId, setStatusMessage, workspaceReady, rememberLeavingEditorTabViewState, loadWorkspaceDocument, resolveSourceReferenceNavigationTarget, runDocumentReplacement, saveWorkspaceState, refreshDocumentMetadatas, setSaveState, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState]);
 
   /**
    * ズームの唯一の入口。リボンの ±/選択、⌘+/⌘-、ホイール、右下コントロールが全部ここを通る。
@@ -2167,14 +2232,18 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       documentWriteReport.markUnsettled();
       return false;
     }
-    // AI 側の状態は ref から読む (上の `aiLockedTargetsRef` のコメント参照)。書き込み中は
-    // state のミラーではなく、書き込み開始と同時に立つ `aiDocumentWriteLockRef` を直接見る。
-    const aiDocumentWriteInProgress = aiDocumentWriteLockRef.current;
+    // AI 側の状態は ref から読む (上の `aiLockedTargetsRef` のコメント参照)。差し替え中は
+    // state のミラーではなく、入口が入力を断り始めると同時に立つ `documentReplacementGate.lockReason()` を直接見る。
+    const documentReplacementInProgress = documentReplacementGate.lockReason();
     const aiLockedTargets = aiLockedTargetsForOrigin(aiLockedTargetsRef.current, options?.origin ?? "human-edit");
-    if (aiDocumentWriteInProgress) {
+    if (documentReplacementInProgress) {
       documentWriteReport.markUnsettled();
-      // The refused input is not kept anywhere: say so, so it can be entered again (MISS.md R35).
-      setStatusMessage(sessionWritableRef.current ? aiDocumentWriteInputRefusedMessage() : t("collaboration.readOnlyDocument"));
+      // The refused input is not kept anywhere: say so, so it can be entered again (MISS.md R35). The gate
+      // says it again once the replacement is done, as the editor that showed the notice may be gone (R36).
+      if ((options?.origin ?? "human-edit") === "human-edit") documentReplacementGate.noteRefusedInput();
+      setStatusMessage(sessionWritableRef.current
+        ? replacementInputRefusedMessage(documentReplacementInProgress)
+        : t("collaboration.readOnlyDocument"));
       return false;
     }
     const current = documentRef.current;
@@ -2252,7 +2321,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       setPendingDeletion({ revision: deletionSeqRef.current, deletedIds });
     }
     return true;
-  }), [aiDocumentWriteInputRefusedMessage, aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, setStatusMessage, t]);
+  }), [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, replacementInputRefusedMessage, setStatusMessage, t]);
 
   const materialLibrary = useMaterialLibraryController({
     documentRef,
@@ -2442,17 +2511,19 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       }
       return;
     }
-    // AI 側の状態は ref から読む (`aiLockedTargetsRef` の宣言のコメント参照)。書き込み中は
-    // state のミラーではなく、書き込み開始と同時に立つ `aiDocumentWriteLockRef` を直接見る。
+    // AI 側の状態は ref から読む (`aiLockedTargetsRef` の宣言のコメント参照)。差し替え中は
+    // state のミラーではなく、入口が入力を断り始めると同時に立つ `documentReplacementGate.lockReason()` を直接見る。
     //
     // **`commitDocumentChange` と対称にしておく。** 文書を書き換える choke point は 2 つ
     // (通常の編集と履歴の巻き戻し) で、AI が握っている対象を守る条件は同じでなければならない。
     // 片方だけ state のミラーを読むと、書き込みが始まった直後の 1 手 —— つまり**いちばん
     // 危ない瞬間の ⌘Z** —— だけがすり抜ける。state はレンダー 1 回ぶん遅れて届く。
-    const aiDocumentWriteInProgress = aiDocumentWriteLockRef.current;
+    const documentReplacementInProgress = documentReplacementGate.lockReason();
     const aiLockedTargets = aiLockedTargetsForOrigin(aiLockedTargetsRef.current, "human-edit");
-    if (aiDocumentWriteInProgress) {
-      setStatusMessage(sessionWritableRef.current ? aiDocumentWriteInProgressMessage() : t("collaboration.readOnlyDocument"));
+    if (documentReplacementInProgress) {
+      setStatusMessage(sessionWritableRef.current
+        ? replacementInProgressMessage(documentReplacementInProgress)
+        : t("collaboration.readOnlyDocument"));
       return;
     }
     // Overlay edits reach the document on a short debounce. Undo pressed inside that window would
@@ -2538,7 +2609,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       return;
     }
     setStatusMessage(direction === "undo" ? tEditor("status.undone") : tEditor("status.redone"));
-  }, [aiDocumentWriteInProgressMessage, aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, refreshMcpEditProposals, setActiveCommentThreadId, setCommentAnchorCandidate, setPendingCommentAnchor, setSelectedId, setSelectedInlineMath, setStatusMessage, t]);
+  }, [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, refreshMcpEditProposals, replacementInProgressMessage, setActiveCommentThreadId, setCommentAnchorCandidate, setPendingCommentAnchor, setSelectedId, setSelectedInlineMath, setStatusMessage, t]);
 
   const undoDocumentChange = useCallback(() => {
     restoreDocumentHistory("undo");
@@ -2816,10 +2887,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const aiLockedBodySelection = isAiLockedBlock(aiLockedTargets, selectedId);
   const aiLockedOverlaySelection = isAiLockedShapeSelection(aiLockedTargets, overlaySelection.selectedShapeIds);
   const bodyTextToolbarLockReason = resolveTextToolbarLockReason({
-    writable: sessionWritable, awaitingSession: awaitingSharedSession, previewBusy: aiDocumentWriteLocked, aiLocked: aiLockedBodySelection,
+    writable: sessionWritable, awaitingSession: awaitingSharedSession, previewBusy: documentReplacementLock === "aiEdit", aiLocked: aiLockedBodySelection,
   });
   const overlayTextToolbarLockReason = resolveTextToolbarLockReason({
-    writable: sessionWritable, awaitingSession: awaitingSharedSession, previewBusy: aiDocumentWriteLocked, aiLocked: aiLockedOverlaySelection,
+    writable: sessionWritable, awaitingSession: awaitingSharedSession, previewBusy: documentReplacementLock === "aiEdit", aiLocked: aiLockedOverlaySelection,
   });
   const bodyToolbarLockedByAi = bodyTextToolbarLockReason !== null;
   const overlayToolbarLockedByAi = overlayTextToolbarLockReason !== null;
@@ -3358,8 +3429,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // transitionMode (lockedShapeIds) と commitDocumentChange の対象判定で弾かれるため、ここで
   // 選択内容まで見て一律禁止する必要はない。
   const runOverlayCommand = (command: OverlayCommand, graphPreset?: Graph2DPreset) => {
-    if (aiDocumentWriteInProgress) {
-      setStatusMessage(sessionWritableRef.current ? aiDocumentWriteInProgressMessage() : t("collaboration.readOnlyDocument"));
+    if (documentWriteBlocked) {
+      setStatusMessage(sessionWritableRef.current && documentReplacementLock
+        ? replacementInProgressMessage(documentReplacementLock)
+        : t("collaboration.readOnlyDocument"));
       return;
     }
     captureMaterialBlockSelectionFromDom();
@@ -3513,68 +3586,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setColorStylePanel(null);
     setLineEndpointMenu(null);
   }, [setActiveMenu, setBlockStyleMenuOpen, setBoxedTextMenuOpen, setColorStylePanel, setExportMenuOpen, setFontFamilyMenuOpen, setLineEndpointMenu, setLineHeightMenuOpen, setLineToolMenuOpen, setShapeMenuOpen, setTextAlignMenuOpen]);
-
-  /**
-   * IME 変換中か。**メニュー経路には `event.isComposing` が無い**ので自前で追う。
-   *
-   * 変換中に文書を差し替えると未確定の文字列ごと壊れるため、キーボード経路と同じく
-   * メニュー経路でも抑止する。
-   *
-   * **真偽値ではなく合成中の要素を持ち、しかも「立ちっぱなしになり得ない」形にする。**
-   * `compositionend` は取りこぼす経路がいくつもある —— 合成中の要素が DOM から引き剥がされる
-   * (AI 適用時の PM `setContent`・ページ割りのリフロー・インライン数式ノードビューの破棄)、
-   * Escape で変換をキャンセルする、アプリを切り替える、プログラムから blur する。真偽値で
-   * 持つと**そのままセッション中ずっと立ちっぱなしになり、メニュー ⌘Z が永久に死ぬ** ——
-   * いま直している不具合と同じクラスの穴を自分で作ることになる。
-   *
-   * そこで失効の道を 4 本用意する。どれか 1 本でも通れば解ける:
-   * 1. 要素が DOM から外れた (`isConnected`)
-   * 2. その要素がもうフォーカスを持っていない (読むたびに `activeElement` と突き合わせる)
-   * 3. 合成を伴わないキー入力・ポインタ操作が来た (`isComposing === false`)
-   * 4. ウィンドウがフォーカスを失った (`blur`)
-   */
-  const imeCompositionElementRef = useRef<Element | null>(null);
-  const isImeCompositionActive = useCallback(() => {
-    const element = imeCompositionElementRef.current;
-    if (isCompositionStillActive(element)) {
-      return true;
-    }
-    imeCompositionElementRef.current = null;
-    return false;
-  }, []);
-  useEffect(() => {
-    const begin = (event: Event) => {
-      imeCompositionElementRef.current = event.target instanceof Element ? event.target : null;
-    };
-    const end = () => {
-      imeCompositionElementRef.current = null;
-    };
-    // 合成を伴わない入力が来たら、そこで合成は終わっている。`compositionend` が来ない
-    // 経路 (Escape でのキャンセルなど) の唯一の出口なので、キーもポインタも見る。
-    const endIfNotComposing = (event: Event) => {
-      if (shouldEndCompositionForEvent(event)) {
-        end();
-      }
-    };
-    window.addEventListener("compositionstart", begin, true);
-    window.addEventListener("compositionend", end, true);
-    // フォーカスが外れた時点で合成は終わっている。`compositionend` を取りこぼす経路の保険。
-    window.addEventListener("focusout", end, true);
-    window.addEventListener("keydown", endIfNotComposing, true);
-    window.addEventListener("keyup", endIfNotComposing, true);
-    window.addEventListener("pointerdown", end, true);
-    // アプリ・ブラウザの切り替え。戻ってきたときに立ちっぱなしにしない。
-    window.addEventListener("blur", end);
-    return () => {
-      window.removeEventListener("compositionstart", begin, true);
-      window.removeEventListener("compositionend", end, true);
-      window.removeEventListener("focusout", end, true);
-      window.removeEventListener("keydown", endIfNotComposing, true);
-      window.removeEventListener("keyup", endIfNotComposing, true);
-      window.removeEventListener("pointerdown", end, true);
-      window.removeEventListener("blur", end);
-    };
-  }, []);
 
   /**
    * 「いま他の面が前に出ているか」。**キーボード経路とメニュー経路で同じ抑止を使う。**
@@ -3828,7 +3839,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
   const {
     openWorkspaceScreen,
-    openDocumentAsTab,
+    openCreatedDocument,
     createDocumentTab,
     createDocumentTabInWorkspace,
     createWhiteboardDocumentTab,
@@ -3860,9 +3871,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     flushOverlayChanges,
     saveCurrentDocumentBeforeReplacement,
     saveCurrentDocumentRecord,
+    runDocumentReplacement,
     rememberLeavingEditorTabViewState,
     prepareIncomingEditorTabViewState,
-    resetEditorDocument,
     openDocumentInWorkspace,
     saveWorkspaceState,
     refreshDocumentMetadatas,
@@ -3910,9 +3921,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     workspaceReady,
     isDesktopApp,
     flushOverlayChanges,
-    saveCurrentDocumentBeforeReplacement,
-    openDocumentAsTab,
-    resetEditorDocument,
+    openCreatedDocument,
+    runDocumentReplacement,
     setOpenFileIds,
     setActiveFileId,
     setActiveMenu,
@@ -3955,7 +3965,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       openFileIdsRef,
       workspaceReadyRef,
       externalChangeFileIdsRef,
-      pendingAutoAppliedProposalIdsByFileRef,
+      pendingAutoAppliedWritesByFileRef,
       inFlightSavePromiseRef,
       successfulDocumentSavesRef,
       documentStorageChangeProcessorRef,
@@ -3965,10 +3975,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       switchAwayFromDeletedFile,
       loadWorkspaceDocument,
       isCurrentDocumentDirty,
-      saveUnsavedEditBackup,
+      runDocumentReplacement,
       applyAutoApprovedExternalDocument,
       applyMergedExternalDocument,
-      resetEditorDocument,
       setOpenFileIds,
       setActiveFileId,
       setSaveState,
@@ -3986,8 +3995,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     loadWorkspaceDocument,
     refreshDocumentMetadatas,
     refreshMcpEditProposals,
-    resetEditorDocument,
-    saveUnsavedEditBackup,
+    runDocumentReplacement,
     setSaveState,
     setStatusMessage,
     switchAwayFromDeletedFile,
@@ -4893,7 +4901,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       accountAction,
       rightDockToggle: rightDockAvailable && !rightDock.open ? <RightDockToggle onOpen={openRightDockSurface} /> : undefined,
       hasDocumentSession: Boolean(documentSession),
-      activeMenu, aiDocumentWriteInProgress, colorStylePanel, document, getActiveTextTarget,
+      activeMenu, aiDocumentWriteInProgress: documentWriteBlocked, colorStylePanel, document, getActiveTextTarget,
       imageInputRef, insertInlineMath, isDesktopApp, isEmbedded, runEditCommand, runOverlayCommand,
       // `saveState` / `statusMessage` は渡さない。打鍵のたびに動く値なので、
       // 購読は葉 (`SaveStatusIndicators`) に閉じ込めてある。
@@ -5350,7 +5358,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             commentPanel={isWhiteboardDocument || commentsInRail ? undefined : commentPanelProps}
             overlaySelection={overlaySelection}
             overlayCommentAnchor={currentOverlayCommentAnchor}
-            aiDocumentWriteInProgress={aiDocumentWriteLocked}
+            aiDocumentWriteInProgress={documentReplacementLock === "aiEdit"}
             onAiResultOnlyTargetsChange={setAiResultOnlyTargets}
             aiPanelDecisionProposalIds={aiPanelDecisionProposalIds}
             editorExtensions={pageEditorExtensions}

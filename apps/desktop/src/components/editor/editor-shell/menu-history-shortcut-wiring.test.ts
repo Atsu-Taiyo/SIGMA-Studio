@@ -16,6 +16,8 @@ const shellSource = readFileSync(
 );
 const routingSource = readFileSync(new URL("./use-editor-command-routing.ts", import.meta.url), "utf8");
 const desktopMenuSource = readFileSync(new URL("./use-desktop-menu-actions.ts", import.meta.url), "utf8");
+// 変換中かの追跡は、メニューと文書の差し替えの入口 (MISS.md R36) が同じものを読むよう、フックに切り出してある。
+const compositionSource = readFileSync(new URL("./use-ime-composition-tracking.ts", import.meta.url), "utf8");
 
 function sliceOf(from: string, to: string, source = shellSource): string {
   const start = source.indexOf(from);
@@ -77,7 +79,8 @@ describe("menu history shortcut wiring", () => {
     // `compositionend` は取りこぼす経路がいくつもある (要素の引き剥がし・Escape での
     // キャンセル・アプリ切り替え・programmatic blur)。真偽値で持つと立ちっぱなしになり、
     // セッション中ずっとメニュー ⌘Z が死ぬ。**失効の判定は読む側に置く。**
-    const reader = sliceOf("  const isImeCompositionActive = useCallback(() => {", "  useEffect(() => {");
+    expect(shellSource).toContain("const isImeCompositionActive = useImeCompositionTracking();");
+    const reader = sliceOf("  const isImeCompositionActive = useCallback(() => {", "  useEffect(() => {", compositionSource);
     expect(reader).toContain("isCompositionStillActive(element)");
     expect(reader).toContain("imeCompositionElementRef.current = null;");
 
@@ -88,6 +91,7 @@ describe("menu history shortcut wiring", () => {
     const effect = sliceOf(
       "    const endIfNotComposing = (event: Event) => {",
       "    return () => {",
+      compositionSource,
     );
     for (const wiring of [
       'window.addEventListener("compositionend", end, true)',
