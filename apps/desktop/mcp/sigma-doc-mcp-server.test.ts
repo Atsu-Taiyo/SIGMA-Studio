@@ -1137,7 +1137,6 @@ describe("sigma-doc-mcp-server integration", () => {
       arguments: {
         fileId,
         targetId: "problem_complex_square_product_range",
-        id: "pending_shape",
         kind: "rectangle",
         x: 100,
         y: 120,
@@ -1147,12 +1146,14 @@ describe("sigma-doc-mcp-server integration", () => {
     }));
     expect(inserted.ok).toBe(true);
     expect(inserted.proposal).not.toHaveProperty("proposalId");
+    // The app names what it inserts; the agent reads the name back from the result.
+    const [pendingShapeId] = createdIds(inserted);
 
     const updated = extractPayload(await client.callTool({
       name: "update_shape",
       arguments: {
         fileId,
-        shapeId: "pending_shape",
+        shapeId: pendingShapeId,
         x: 180,
         expectedRevision: 1,
         runId: "run_aggregate",
@@ -1176,14 +1177,16 @@ describe("sigma-doc-mcp-server integration", () => {
 
     const deleted = extractPayload(await client.callTool({
       name: "delete_shapes",
-      arguments: { fileId, shapeIds: ["pending_shape"], expectedRevision: 1, runId: "run_aggregate" },
+      arguments: { fileId, shapeIds: [pendingShapeId], expectedRevision: 1, runId: "run_aggregate" },
     }));
     expect(deleted.ok).toBe(true);
     expect(deleted.proposalWithdrawn).toBe(true);
     expect(await proposalStore.listProposals({ status: "pending" })).toHaveLength(0);
   });
 
-  it("keeps a reused problem-prompt id when delete_blocks is followed by create_problem_content in the same run", async () => {
+  // A deleted id is not handed out again (MISS.md: a layer that never takes a deleted id back
+  // drops the second use silently), so the converted prompt is a new block with the same text.
+  it("gives the problem prompt a new id when create_problem_content reuses a paragraph id deleted earlier in the run", async () => {
     process.env.SIGMA_STUDIO_MCP_PROVIDER = "chatgpt";
     const fileId = await getFileId();
     const documentStore = new LocalSigmaDocStore(userDataDir);
@@ -1230,7 +1233,6 @@ describe("sigma-doc-mcp-server integration", () => {
 
     const created = extractPayload(await client.callTool(bodyToolCall("create_problem_content", {
       fileId,
-      id: "problem_from_paragraph",
       targetId: "problem_complex_square_product_range",
       prompt: [{ id: "extra_p1", type: "paragraph", text: "図を見て面積を求めよ。" }],
       answerTex: "2\\pi",
@@ -1247,8 +1249,10 @@ describe("sigma-doc-mcp-server integration", () => {
       { kind: "mutation", index: 0 },
       { kind: "operation", index: 0 },
     ]);
-    expect(proposal?.nextDocument.content.some((block) => block.id === "extra_p1")).toBe(false);
-    expect(findBlock(proposal!.nextDocument, "extra_p1")).toMatchObject({
+    expect(findBlock(proposal!.nextDocument, "extra_p1")).toBeNull();
+    const problem = proposal!.nextDocument.content.find((block) => block.type === "problem" && createdIds(created).includes(block.id));
+    const prompt = problem?.type === "problem" ? problem.prompt[0] : undefined;
+    expect(prompt).toMatchObject({
       type: "paragraph",
       children: [{ type: "text", text: "図を見て面積を求めよ。" }],
     });
@@ -1258,7 +1262,8 @@ describe("sigma-doc-mcp-server integration", () => {
       throw new Error("document missing before proposal replay");
     }
     const replayed = createAiEditSessionDocumentDraft(persistedDocument, null, proposal!.draft).nextDocument;
-    expect(findBlock(replayed, "extra_p1")).toMatchObject({
+    expect(findBlock(replayed, "extra_p1")).toBeNull();
+    expect(findBlock(replayed, prompt!.id)).toMatchObject({
       type: "paragraph",
       children: [{ type: "text", text: "図を見て面積を求めよ。" }],
     });
@@ -1290,7 +1295,6 @@ describe("sigma-doc-mcp-server integration", () => {
       blockId: "p_ab_param_formula",
       runs: [{
         type: "math",
-        id: "ai_split_prefix_math",
         tex: String.raw`\begin{aligned}\frac{a^k+(k-1)b^k}{k}&\geqq ab^{k-1}\end{aligned}`,
       }],
       expectedRevision: 1,
@@ -1304,21 +1308,18 @@ describe("sigma-doc-mcp-server integration", () => {
       blocks: [
         {
           type: "paragraph",
-          id: "ai_reason_left",
           align: "left",
           runs: [
             "よって，両辺を ",
-            { type: "math", id: "ai_reason_k", tex: "k" },
+            { type: "math", tex: "k" },
             " 倍すると，",
           ],
         },
         {
           type: "paragraph",
-          id: "ai_conclusion_math",
           align: "center",
           runs: [{
             type: "math",
-            id: "ai_conclusion_math_run",
             tex: String.raw`a^k+(k-1)b^k\geqq kab^{k-1}`,
           }],
         },
@@ -1327,6 +1328,7 @@ describe("sigma-doc-mcp-server integration", () => {
       runId: "run_structural_split",
     })));
     expect(inserted.ok).toBe(true);
+    const [reasonId, conclusionId] = createdIds(inserted);
 
     const proposalStore = new LocalMcpEditProposalStore(userDataDir);
     const pending = await proposalStore.listProposals({ status: "pending" });
@@ -1346,23 +1348,21 @@ describe("sigma-doc-mcp-server integration", () => {
       type: "paragraph",
       children: [{
         type: "mathInline",
-        id: "ai_split_prefix_math",
       }],
     });
-    expect(findBlock(nextDocument, "ai_reason_left")).toMatchObject({
+    expect(findBlock(nextDocument, reasonId!)).toMatchObject({
       type: "paragraph",
       align: "left",
       children: [
         { type: "text", text: "よって，両辺を " },
-        { type: "mathInline", id: "ai_reason_k", tex: "k" },
+        { type: "mathInline", tex: "k" },
         { type: "text", text: " 倍すると，" },
       ],
     });
-    expect(findBlock(nextDocument, "ai_conclusion_math")).toMatchObject({
+    expect(findBlock(nextDocument, conclusionId!)).toMatchObject({
       type: "paragraph",
       children: [{
         type: "mathInline",
-        id: "ai_conclusion_math_run",
       }],
     });
 
@@ -1374,8 +1374,8 @@ describe("sigma-doc-mcp-server integration", () => {
     const prefixIndex = problem.solution.findIndex((block) => block.id === "p_ab_param_formula");
     expect(problem.solution.slice(prefixIndex, prefixIndex + 3).map((block) => block.id)).toEqual([
       "p_ab_param_formula",
-      "ai_reason_left",
-      "ai_conclusion_math",
+      reasonId,
+      conclusionId,
     ]);
   });
 
@@ -1728,14 +1728,12 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
       const session = createSigmaDocAgentSession({ document: documentWithParagraph, selectedId: "extra_p1" });
       const shapeA = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
         targetId: "extra_p1",
-        id: "extra_shape_a",
         kind: "rectangle",
         x: 40,
         y: 400,
       });
       const shapeB = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
         targetId: "extra_p1",
-        id: "extra_shape_b",
         kind: "rectangle",
         x: 200,
         y: 460,
@@ -1743,7 +1741,10 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
       if (!shapeA.ok || !shapeB.ok) {
         throw new Error(`failed to seed overlay shapes: ${shapeA.message} / ${shapeB.message}`);
       }
-      nextDocument = session.draftDocument;
+      nextDocument = renameCreatedShapes(session.draftDocument, [
+        { result: shapeA, id: "extra_shape_a" },
+        { result: shapeB, id: "extra_shape_b" },
+      ]);
     }
 
     const result = await saveAtCurrentRevision(store, fileId, nextDocument);
@@ -1805,7 +1806,6 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
     });
     const result = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "problem_complex_square_product_range",
-      id: "text_for_update",
       kind,
       x: 40,
       y: 400,
@@ -1815,7 +1815,9 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
     if (!result.ok) {
       throw new Error(`failed to seed text shape: ${result.message}`);
     }
-    const saved = await saveAtCurrentRevision(store, fileId, session.draftDocument);
+    const saved = await saveAtCurrentRevision(store, fileId, renameCreatedShapes(session.draftDocument, [
+      { result, id: "text_for_update" },
+    ]));
     if (!saved.ok || saved.revision === undefined) {
       throw new Error(`failed to save text shape: ${saved.error ?? "unknown error"}`);
     }
@@ -1834,12 +1836,10 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
     });
     const table = executeSigmaDocAgentDraftTool(session, "draft_insert_table", {
       targetId: "problem_complex_square_product_range",
-      id: "table_for_update",
       cells: [["x", "y"], ["1", "2"]],
     });
     const graph = executeSigmaDocAgentDraftTool(session, "draft_insert_graph", {
       targetId: "problem_complex_square_product_range",
-      id: "graph_for_update",
       axes: { xLabel: "x", yLabel: "y" },
       curves: [{ id: "curve_before", expr: "x", label: "y=x" }],
       showFormulaLabels: true,
@@ -1847,7 +1847,10 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
     if (!table.ok || !graph.ok) {
       throw new Error(`failed to seed table/graph: ${table.message} / ${graph.message}`);
     }
-    const result = await saveAtCurrentRevision(store, fileId, session.draftDocument);
+    const result = await saveAtCurrentRevision(store, fileId, renameCreatedShapes(session.draftDocument, [
+      { result: table, id: "table_for_update", type: "tableShape" },
+      { result: graph, id: "graph_for_update", type: "graph2dShape" },
+    ]));
     if (!result.ok) {
       throw new Error(result.error ?? "failed to seed table/graph");
     }
@@ -1904,20 +1907,17 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
     const session = createSigmaDocAgentSession({ document: documentWithParagraph, selectedId: "extra_p_geo" });
     const line = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "extra_p_geo",
-      id: "extra_line_a",
       kind: "polyline",
       points: [{ x: 40, y: 500 }, { x: 100, y: 520 }, { x: 160, y: 500 }],
     });
     const arrow = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "extra_p_geo",
-      id: "extra_arrow_a",
       kind: "arrow",
       start: { x: 40, y: 560 },
       end: { x: 160, y: 560 },
     });
     const rectangle = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "extra_p_geo",
-      id: "extra_rect_geo",
       kind: "rectangle",
       x: 40,
       y: 620,
@@ -1925,7 +1925,11 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
     if (!line.ok || !arrow.ok || !rectangle.ok) {
       throw new Error(`failed to seed line/arrow shapes: ${line.message} / ${arrow.message} / ${rectangle.message}`);
     }
-    const result = await saveAtCurrentRevision(store, fileId, session.draftDocument);
+    const result = await saveAtCurrentRevision(store, fileId, renameCreatedShapes(session.draftDocument, [
+      { result: line, id: "extra_line_a" },
+      { result: arrow, id: "extra_arrow_a" },
+      { result: rectangle, id: "extra_rect_geo" },
+    ]));
     if (!result.ok) {
       throw new Error(result.error ?? "failed to seed line/arrow shapes");
     }
@@ -2413,12 +2417,167 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
     expect(result.proposalCreated).toBe(true);
   });
 
+  // A comment on a block, or on a formula in it, while replace_block rewrites the box around it (MISS R29).
+  // The app makes no proposal of a document whose comment points at nothing, so each of these is a
+  // proposal only if the block keeps its id and the formula's comment names the block that holds it.
+  it.each([
+    {
+      name: "a commented paragraph becomes a heading: the heading keeps the id, and the comment stays on it",
+      anchor: { type: "block", blockId: "p_formula" },
+      written: [{ type: "heading", level: 3, id: "p_formula", formula: true }],
+      expected: { blocks: [{ type: "heading", id: "p_formula" }], blockId: "p_formula" },
+    },
+    {
+      name: "a commented formula's paragraph becomes a heading: both keep their ids, and the comment names the heading",
+      anchor: { type: "inlineMath", blockId: "p_formula", mathInlineId: "m_review", tex: "x^2" },
+      written: [{ type: "heading", level: 3, id: "p_formula", formula: true }],
+      expected: { blocks: [{ type: "heading", id: "p_formula" }], blockId: "p_formula" },
+    },
+    {
+      name: "a commented formula moves to the next paragraph: the comment names that paragraph",
+      anchor: { type: "inlineMath", blockId: "p_formula", mathInlineId: "m_review", tex: "x^2" },
+      written: [{ type: "paragraph", id: "p_formula", formula: false }, { type: "paragraph", id: "p_rest", formula: true }],
+      expected: { blocks: [{ type: "paragraph", id: "p_formula" }, { type: "paragraph", id: "p_rest" }], blockId: "p_rest" },
+    },
+  ])("replace_block makes the proposal when $name", async ({ anchor, written, expected }) => {
+    const fileId = await getFileId();
+    const store = new LocalSigmaDocStore(userDataDir);
+    const document = await store.loadDocument(fileId);
+    if (!document) throw new Error("document missing");
+    const at = "2026-12-01T00:00:00.000Z";
+    const formula = { type: "mathInline", id: "m_review", tex: "x^2", display: "inline" };
+    const review = (blocks: Array<{ formula: boolean } & Record<string, unknown>>) => ({
+      type: "boxBlock", id: "box_review", styleId: "fancybox", title: [{ type: "text", text: "復習" }],
+      blocks: blocks.map(({ formula: holdsFormula, ...block }) => ({ ...block, children: [{ type: "text", text: "公式 " }, ...(holdsFormula ? [formula] : [])] })),
+    });
+    const saved = await saveAtCurrentRevision(store, fileId, parseSigmaDocument({
+      ...document,
+      content: [...document.content, review([{ type: "paragraph", id: "p_formula", formula: true }, { type: "paragraph", id: "p_rest", formula: false }].slice(0, written.length))],
+      comments: [{ id: "comment_review", anchor, createdAt: at, messages: [{ id: "comment_review_message", body: [{ type: "text", text: "確認" }], createdAt: at }] }],
+    }));
+
+    const result = extractPayload(await client.callTool(bodyToolCall("replace_block", {
+      fileId,
+      blockId: "box_review",
+      block: review(written),
+      expectedRevision: saved.revision,
+    })));
+
+    expect(result.ok).toBe(true);
+    expect(result.proposalCreated).toBe(true);
+    const next = await readCurrentProposalNextDocument(fileId);
+    expect((findBlock(next, "box_review") as { blocks: unknown[] }).blocks).toMatchObject(expected.blocks);
+    expect(next.comments?.map((thread) => thread.anchor)).toEqual([{ ...anchor, blockId: expected.blockId }]);
+    if (anchor.type === "inlineMath") expect((findBlock(next, expected.blockId) as { children: unknown[] }).children).toContainEqual(formula);
+  });
+
+  // What a comment and a figure point at stays where it was when the edit gives no reason to move it (MISS R29).
+  const withFigures = (document: SigmaDocument, figures: unknown[]) => {
+    const overlaySnapshot = document.pageLayout?.overlay?.overlaySnapshot;
+    return { ...document.pageLayout, overlay: { ...document.pageLayout?.overlay, overlaySnapshot: { version: 1, assets: {}, ...overlaySnapshot, shapes: [...(overlaySnapshot?.shapes ?? []), ...figures] } } };
+  };
+  const textFigure = (id: string, children: unknown[], anchor?: Record<string, unknown>) => ({
+    id, type: "text", x: 0, y: 0, rotation: 0, ...(anchor ? { anchor } : {}),
+    props: { w: 80, h: 20, color: "#111111", size: "m", blocks: [{ type: "paragraph", id: `${id}_p`, children }] },
+  });
+  const reviewComment = (anchor: Record<string, unknown>) => {
+    const at = "2026-12-01T00:00:00.000Z";
+    return { id: "comment_review", anchor, createdAt: at, messages: [{ id: "comment_review_message", body: [{ type: "text", text: "確認" }], createdAt: at }] };
+  };
+
+  it("replace_block makes the proposal when a new heading is written ahead of a commented paragraph's heading under the same id: the heading that holds the paragraph's text keeps the id, the comment and the figure", async () => {
+    const fileId = await getFileId();
+    const store = new LocalSigmaDocStore(userDataDir);
+    const document = await store.loadDocument(fileId);
+    if (!document) throw new Error("document missing");
+    const review = (blocks: unknown[]) => ({ type: "boxBlock", id: "box_review", styleId: "fancybox", title: [{ type: "text", text: "復習" }], blocks });
+    const promote = (type: "paragraph" | "heading", text: string) => ({ type, id: "p_promote", ...(type === "heading" ? { level: 3 } : {}), children: [{ type: "text", text }] });
+    const saved = await saveAtCurrentRevision(store, fileId, parseSigmaDocument({
+      ...document,
+      content: [...document.content, review([promote("paragraph", "二次方程式の解の公式")])],
+      comments: [reviewComment({ type: "block", blockId: "p_promote" })],
+      pageLayout: withFigures(document, [textFigure("fig_promote", [{ type: "text", text: "注" }], { type: "block", blockId: "p_promote", dy: 0 })]),
+    }));
+
+    const result = extractPayload(await client.callTool(bodyToolCall("replace_block", {
+      fileId,
+      blockId: "box_review",
+      block: review([promote("heading", "復習のポイント"), promote("heading", "二次方程式の解の公式")]),
+      expectedRevision: saved.revision,
+    })));
+
+    expect(result).toMatchObject({ ok: true, proposalCreated: true });
+    const next = await readCurrentProposalNextDocument(fileId);
+    const [added, promoted] = (findBlock(next, "box_review") as { blocks: Array<{ id: string }> }).blocks;
+    expect(added).toMatchObject({ type: "heading", children: [{ type: "text", text: "復習のポイント" }] });
+    expect(added!.id).not.toBe("p_promote");
+    expect(promoted).toMatchObject({ type: "heading", id: "p_promote", children: [{ type: "text", text: "二次方程式の解の公式" }] });
+    expect(next.comments?.map((thread) => thread.anchor)).toEqual([{ type: "block", blockId: "p_promote" }]);
+    expect(next.pageLayout?.overlay?.overlaySnapshot?.shapes.find((shape) => shape.id === "fig_promote")?.anchor).toMatchObject({ type: "block", blockId: "p_promote" });
+  });
+
+  it("replace_block makes the proposal when two figures hold a formula under one id and a paragraph of the body is rewritten: the comment stays on the figure it names", async () => {
+    const fileId = await getFileId();
+    const store = new LocalSigmaDocStore(userDataDir);
+    const document = await store.loadDocument(fileId);
+    if (!document) throw new Error("document missing");
+    // A document from before ids were told apart: a figure and its copy hold the formula under one id.
+    const formula = { type: "mathInline", id: "m_overlay_same", tex: "k", display: "inline" };
+    const anchor = { type: "overlayMath", shapeId: "s_original", mathInlineId: "m_overlay_same", tex: "k" };
+    const saved = await saveAtCurrentRevision(store, fileId, parseSigmaDocument({
+      ...document,
+      comments: [reviewComment(anchor)],
+      pageLayout: withFigures(document, [textFigure("s_original", [formula]), textFigure("s_copy", [formula])]),
+    }));
+
+    const result = extractPayload(await client.callTool(bodyToolCall("replace_block", {
+      fileId,
+      blockId: "p_source_note",
+      block: { type: "paragraph", id: "p_source_note", children: [{ type: "text", text: "更新済みの出典" }] },
+      expectedRevision: saved.revision,
+    })));
+
+    expect(result).toMatchObject({ ok: true, proposalCreated: true });
+    const next = await readCurrentProposalNextDocument(fileId);
+    expect((findBlock(next, "p_source_note") as { children: unknown[] }).children).toEqual([{ type: "text", text: "更新済みの出典" }]);
+    expect(next.comments?.map((thread) => thread.anchor)).toEqual([anchor]);
+  });
+
+  it("update_shape makes the proposal when two figures hold a formula under one id and the formula of the one a comment names is rewritten: the comment stays on that figure, and the other figure is as it was", async () => {
+    const fileId = await getFileId();
+    const store = new LocalSigmaDocStore(userDataDir);
+    const document = await store.loadDocument(fileId);
+    if (!document) throw new Error("document missing");
+    const formula = { type: "mathInline", id: "m_overlay_same", tex: "x^2", display: "inline" };
+    const anchor = { type: "overlayMath", shapeId: "s_original", mathInlineId: "m_overlay_same", tex: "x^2" };
+    const saved = await saveAtCurrentRevision(store, fileId, parseSigmaDocument({
+      ...document,
+      comments: [reviewComment(anchor)],
+      pageLayout: withFigures(document, [textFigure("s_original", [formula]), textFigure("s_copy", [formula])]),
+    }));
+    const figure = (from: SigmaDocument | null, id: string) => from?.pageLayout?.overlay?.overlaySnapshot?.shapes.find((shape) => shape.id === id);
+    const copyBefore = figure(await store.loadDocument(fileId), "s_copy");
+
+    const result = extractPayload(await client.callTool({
+      name: "update_shape",
+      arguments: { fileId, shapeId: "s_original", tex: "y^2", expectedRevision: saved.revision },
+    }));
+
+    expect(result).toMatchObject({ ok: true, proposalCreated: true });
+    const next = await readCurrentProposalNextDocument(fileId);
+    expect((figure(next, "s_original")?.props as { blocks: Array<{ children: unknown[] }> }).blocks[0]!.children).toMatchObject([{ type: "mathInline", tex: "y^2" }]);
+    expect(copyBefore).toMatchObject({ id: "s_copy" });
+    expect(figure(next, "s_copy")).toEqual(copyBefore);
+    // The other figure held the formula before this edit: nothing of the edit says the comment is its.
+    expect(next.comments?.map((thread) => thread.anchor)).toEqual([anchor]);
+  });
+
   it("update_rich_content preserves the paragraph identity while replacing typed runs", async () => {
     const fileId = await getFileId();
     const result = extractPayload(await client.callTool(bodyToolCall("update_rich_content", {
       fileId,
       blockId: "p_source_note",
-      runs: ["更新後 ", { type: "math", id: "ai_math_updated", tex: "x^2" }],
+      runs: ["更新後 ", { type: "math", tex: "x^2" }],
       expectedRevision: 1,
     })));
     expect(result.ok).toBe(true);
@@ -2429,7 +2588,7 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
     const operation = ((detail.proposal as { draft: { operations: Array<Record<string, unknown>> } }).draft.operations[0]);
     const replacement = operation.replacementBlock as { id: string; type: string; children: Array<Record<string, unknown>> };
     expect(replacement).toMatchObject({ id: "p_source_note", type: "paragraph" });
-    expect(replacement.children).toContainEqual(expect.objectContaining({ type: "mathInline", id: "ai_math_updated", tex: "x^2" }));
+    expect(replacement.children).toContainEqual(expect.objectContaining({ type: "mathInline", tex: "x^2" }));
   });
 
   it("apply_edits copy-with replaces only the text delta and inherits the existing inline style", async () => {
@@ -2574,10 +2733,10 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
       document,
       selectedId: "problem_complex_square_product_range",
     });
+    const renames = [];
     for (const [id, text, y] of [["format_text_a", "図形A", 400], ["format_text_b", "図形B", 460]] as const) {
       const inserted = executeSigmaDocAgentDraftTool(seedSession, "draft_insert_shape", {
         targetId: "problem_complex_square_product_range",
-        id,
         kind: "text",
         x: 40,
         y,
@@ -2586,14 +2745,16 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
       if (!inserted.ok) {
         throw new Error(inserted.message);
       }
+      renames.push({ result: inserted, id });
     }
-    const saved = await saveAtCurrentRevision(documentStore, fileId, seedSession.draftDocument);
+    const seededDocument = renameCreatedShapes(seedSession.draftDocument, renames);
+    const saved = await saveAtCurrentRevision(documentStore, fileId, seededDocument);
     if (!saved.ok || saved.revision === undefined) {
       throw new Error(saved.error ?? "failed to seed overlay text shapes");
     }
 
     const selectedShapes = normalizeOverlaySnapshot(
-      seedSession.draftDocument.pageLayout?.overlay?.overlaySnapshot,
+      seededDocument.pageLayout?.overlay?.overlaySnapshot,
     ).shapes.filter((shape) => shape.id === "format_text_a" || shape.id === "format_text_b");
     const runId = "run_format_overlay_selection";
     process.env.SIGMA_STUDIO_MCP_PROVIDER = "chatgpt";
@@ -3837,7 +3998,7 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
       throw new Error(`reference insert_shape failed: ${result.message}`);
     }
     const shapes = (session.draftDocument.pageLayout?.overlay?.overlaySnapshot as unknown as { shapes: Array<Record<string, unknown>> }).shapes;
-    return shapes.find((shape) => shape.id === (args.id as string))!;
+    return shapes.find((shape) => result.changedIds.includes(shape.id as string))!;
   }
 
   async function loadStoredOverlayShape(fileId: string, shapeId: string): Promise<Record<string, unknown>> {
@@ -3890,7 +4051,7 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
     // the same local-origin geometry. Anchor convention legitimately differs (update deltas from
     // the existing anchor; insert has none and is corrected by reanchor-on-save), so it is not
     // compared here.
-    const reference = await insertShapeReferenceShape(fileId, { id: "ref_line", kind: "polyline", points: absolutePoints });
+    const reference = await insertShapeReferenceShape(fileId, { kind: "polyline", points: absolutePoints });
     const refProps = reference.props as Record<string, unknown>;
     expect(reference.x).toBe(patch.x);
     expect(reference.y).toBe(patch.y);
@@ -3942,7 +4103,7 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
     expect(anchor.dx).toBe(beforeAnchor.dx + (70 - (before.x as number)));
     expect(anchor.dy).toBe(beforeAnchor.dy + (700 - (before.y as number)));
 
-    const reference = await insertShapeReferenceShape(fileId, { id: "ref_arrow", kind: "arrow", start: absStart, end: absEnd });
+    const reference = await insertShapeReferenceShape(fileId, { kind: "arrow", start: absStart, end: absEnd });
     const refProps = reference.props as Record<string, unknown>;
     expect(reference.x).toBe(patch.x);
     expect(reference.y).toBe(patch.y);
@@ -5528,6 +5689,29 @@ describe("render_visual_edit_session", () => {
   });
 });
 
+// The tools always give what they create an id of the app's own. A seed stands for shapes that
+// are already saved, so it renames them to the fixed ids the tests address them by.
+function renameCreatedShapes(
+  document: SigmaDocument,
+  renames: Array<{ result: { changedIds: string[] }; id: string; type?: OverlayShape["type"] }>,
+): SigmaDocument {
+  const shapes = document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+  let json = JSON.stringify(document);
+  for (const { result, id, type } of renames) {
+    const created = shapes.find((shape) => result.changedIds.includes(shape.id) && (type === undefined || shape.type === type));
+    if (!created) {
+      throw new Error(`no created shape to rename to ${id}`);
+    }
+    json = json.split(JSON.stringify(created.id)).join(JSON.stringify(id));
+  }
+  return JSON.parse(json) as SigmaDocument;
+}
+
+// What the call created, by the ids the tool result reports.
+function createdIds(payload: Record<string, unknown>): string[] {
+  return (payload.toolResult as { changedIds: string[] }).changedIds;
+}
+
 function geoShapeForInspection(overrides: Partial<{ x: number; y: number; opacity: number; w: number; h: number; fontSize: number }> = {}): OverlayShape {
   const { fontSize, w, h, ...shapeOverrides } = overrides;
   return {
@@ -6016,6 +6200,16 @@ describe("insert_graph3d / update_graph3d", () => {
       .shapes.filter((shape) => shape.type === "graph3dShape");
   }
 
+  // The id the app gave the inserted figure, read from the insert result like an agent would.
+  async function insertedGraph3DId(inserted: Record<string, unknown>): Promise<string> {
+    const ids = createdIds(inserted);
+    const shape = graph3DShapesOf((await loadPendingProposal()).nextDocument).find((item) => ids.includes(item.id));
+    if (!shape) {
+      throw new Error("inserted graph3dShape missing");
+    }
+    return shape.id;
+  }
+
   async function insertRevolution(overrides: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
     const fileId = await getFileId();
     return extractPayload(await client.callTool({
@@ -6068,12 +6262,14 @@ describe("insert_graph3d / update_graph3d", () => {
 
   it("rejects update_graph3d that changes nothing", async () => {
     await connectClient();
-    expect((await insertRevolution({ id: "graph3d_mcp" })).ok).toBe(true);
+    const inserted = await insertRevolution();
+    expect(inserted.ok).toBe(true);
+    const shapeId = await insertedGraph3DId(inserted);
     const fileId = await getFileId();
 
     const result = extractPayload(await client.callTool({
       name: "update_graph3d",
-      arguments: { fileId, shapeId: "graph3d_mcp", expectedRevision: 1, runId: GRAPH3D_RUN_ID },
+      arguments: { fileId, shapeId, expectedRevision: 1, runId: GRAPH3D_RUN_ID },
     }));
 
     expect(result.ok).toBe(false);
@@ -6081,14 +6277,16 @@ describe("insert_graph3d / update_graph3d", () => {
 
   it("updates the spec in place while keeping id and position", async () => {
     await connectClient();
-    expect((await insertRevolution({ id: "graph3d_mcp", x: 120, y: 200 })).ok).toBe(true);
+    const inserted = await insertRevolution({ x: 120, y: 200 });
+    expect(inserted.ok).toBe(true);
+    const shapeId = await insertedGraph3DId(inserted);
     const fileId = await getFileId();
 
     const result = extractPayload(await client.callTool({
       name: "update_graph3d",
       arguments: {
         fileId,
-        shapeId: "graph3d_mcp",
+        shapeId,
         camera: { position: { x: 4, y: -4, z: 3 } },
         expectedRevision: 1,
         runId: GRAPH3D_RUN_ID,
@@ -6102,7 +6300,7 @@ describe("insert_graph3d / update_graph3d", () => {
       y: number;
       props: { spec: { camera: { position: { x: number } } } };
     };
-    expect(shape.id).toBe("graph3d_mcp");
+    expect(shape.id).toBe(shapeId);
     expect(shape.x).toBe(120);
     expect(shape.y).toBe(200);
     expect(shape.props.spec.camera.position).toEqual({ x: 4, y: -4, z: 3 });
@@ -6125,16 +6323,17 @@ describe("insert_graph3d / update_graph3d", () => {
     it("carries a real PNG into the proposal and draws it in the overlay SVG", async () => {
       await connectClient();
 
-      const result = await insertRevolution({ id: "graph3d_mcp" });
+      const result = await insertRevolution();
 
       expect(result.ok).toBe(true);
       expect((result.verification as { preview3d: { source: string } }).preview3d.source).toBe("resvg");
+      const shapeId = await insertedGraph3DId(result);
       const nextDocument = (await loadPendingProposal()).nextDocument;
       const snapshot = normalizeOverlaySnapshot(nextDocument.pageLayout?.overlay?.overlaySnapshot);
-      const shape = snapshot.shapes.find((item) => item.id === "graph3d_mcp") as {
+      const shape = snapshot.shapes.find((item) => item.id === shapeId) as {
         props: { previewAssetId?: string; previewSourceHash?: string; spec: Graph3DSpec };
       };
-      expect(shape.props.previewAssetId).toBe("asset_graph3d_preview_graph3d_mcp");
+      expect(shape.props.previewAssetId).toBe(`asset_graph3d_preview_${shapeId}`);
       expect(shape.props.previewSourceHash).toBe(getGraph3DPreviewSourceHash(shape.props.spec));
       expect(snapshot.assets[shape.props.previewAssetId!]?.props.src).toMatch(/^data:image\/png;base64,/);
       expect(getInvalidAiOverlayAssetIdsInDocument(nextDocument)).toEqual([]);
@@ -6148,11 +6347,13 @@ describe("insert_graph3d / update_graph3d", () => {
 
     it("replaces the derived PNG and the source hash when the spec changes", async () => {
       await connectClient();
-      expect((await insertRevolution({ id: "graph3d_mcp" })).ok).toBe(true);
+      const inserted = await insertRevolution();
+      expect(inserted.ok).toBe(true);
+      const shapeId = await insertedGraph3DId(inserted);
       const before = normalizeOverlaySnapshot(
         (await loadPendingProposal()).nextDocument.pageLayout?.overlay?.overlaySnapshot,
       );
-      const beforeShape = before.shapes.find((item) => item.id === "graph3d_mcp") as {
+      const beforeShape = before.shapes.find((item) => item.id === shapeId) as {
         props: { previewAssetId?: string; previewSourceHash?: string };
       };
       const fileId = await getFileId();
@@ -6161,7 +6362,7 @@ describe("insert_graph3d / update_graph3d", () => {
         name: "update_graph3d",
         arguments: {
           fileId,
-          shapeId: "graph3d_mcp",
+          shapeId,
           objects: [{ id: "sphere", kind: "primitive", primitive: "sphere", center: { x: "0", y: "0", z: "0" }, size: { x: "2", y: "2", z: "2" } }],
           expectedRevision: 1,
           runId: GRAPH3D_RUN_ID,
@@ -6172,7 +6373,7 @@ describe("insert_graph3d / update_graph3d", () => {
       const after = normalizeOverlaySnapshot(
         (await loadPendingProposal()).nextDocument.pageLayout?.overlay?.overlaySnapshot,
       );
-      const afterShape = after.shapes.find((item) => item.id === "graph3d_mcp") as {
+      const afterShape = after.shapes.find((item) => item.id === shapeId) as {
         props: { previewAssetId?: string; previewSourceHash?: string; spec: Graph3DSpec };
       };
       expect(afterShape.props.previewAssetId).toBe(beforeShape.props.previewAssetId);

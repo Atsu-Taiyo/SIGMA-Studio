@@ -420,6 +420,12 @@
   outline: none;
 }
 
+/* キーボードで移ったときは共通のフォーカスの輪を出す (DESIGN.md の --shadow-focus-ring、Disclosure と同じ)。
+   ホバーの影と持ち上がりは外したので、明るさの変化だけでは黒いボタンのどこにいるか分からない。 */
+.ai-connection-login:focus-visible:not(:disabled) {
+  box-shadow: var(--shadow-focus-ring);
+}
+
 .ai-connection-login:disabled {
   opacity: 0.6;
   cursor: default;

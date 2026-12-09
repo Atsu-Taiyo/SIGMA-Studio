@@ -83,6 +83,11 @@ describe("MCP body tools", () => {
     return (result.structuredContent as { data: Record<string, unknown> }).data;
   }
 
+  // What a call created, by the ids its result reports: the app names new blocks.
+  function createdIds(data: Record<string, unknown>): string[] {
+    return (data.toolResult as { changedIds: string[] }).changedIds;
+  }
+
   async function pending(runId = "run_a") {
     const records = await proposals.listProposals({ status: "pending" });
     const record = records.find((proposal) => proposal.runId === runId);
@@ -123,10 +128,11 @@ describe("MCP body tools", () => {
       content: { format: "markdown", markdown: "## Heading\n\nConsider $x^2$ and \\$5.\n\n- First\n  - Nested" },
     });
     expect(result).toMatchObject({ proposalCreated: true, verification: { validation: { ok: true } } });
-    await call(client, "insert_content", {
+    const boxed = await call(client, "insert_content", {
       targetId: "END_OF_DOCUMENT",
-      content: { format: "blocks", blocks: [{ type: "boxBlock", id: "native_box", styleId: "doublebox", blocks: ["Box content"] }] },
+      content: { format: "blocks", blocks: [{ type: "boxBlock", styleId: "doublebox", blocks: ["Box content"] }] },
     });
+    const [boxId] = createdIds(boxed);
     const proposal = await pending();
     expect(proposal.sourceReferences).toContainEqual({ type: "web", url: "https://example.invalid/reference", title: "Reference" });
     expect(await proposals.listProposals({ status: "pending" })).toHaveLength(1);
@@ -135,7 +141,7 @@ describe("MCP body tools", () => {
     expect(body).toMatchObject({ children: expect.arrayContaining([expect.objectContaining({ type: "mathInline", tex: "x^2", display: "inline" })]) });
     expect(body?.type === "paragraph" ? inlineNodesToPlainText(body.children) : "").toContain("$5");
     expect(proposal.nextDocument.content.some((block) => block.type === "list")).toBe(true);
-    expect(findBlock(proposal.nextDocument, "native_box")).toMatchObject({ type: "boxBlock", styleId: "doublebox" });
+    expect(findBlock(proposal.nextDocument, boxId!)).toMatchObject({ type: "boxBlock", styleId: "doublebox" });
     expect(await store.loadDocument(fileId)).toEqual(savedBefore);
   });
 
@@ -161,14 +167,15 @@ describe("MCP body tools", () => {
 
   it("creates and partially updates problems, then moves and deletes body blocks", async () => {
     const client = await connect();
-    await call(client, "edit_problem", { edit: { action: "create", id: "problem_1", targetId: "p_1", prompt: ["Solve."], solution: ["Keep this solution."] } });
-    await call(client, "edit_problem", { edit: { action: "update", targetId: "problem_1", prompt: ["Solve again."] } });
-    const beforeMove = findBlock((await pending()).nextDocument, "problem_1");
+    const created = await call(client, "edit_problem", { edit: { action: "create", targetId: "p_1", prompt: ["Solve."], solution: ["Keep this solution."] } });
+    const problemId = (await pending()).nextDocument.content.find((block) => block.type === "problem" && createdIds(created).includes(block.id))!.id;
+    await call(client, "edit_problem", { edit: { action: "update", targetId: problemId, prompt: ["Solve again."] } });
+    const beforeMove = findBlock((await pending()).nextDocument, problemId);
     expect(JSON.stringify(beforeMove)).toContain("Keep this solution.");
     expect(JSON.stringify(beforeMove)).toContain("Solve again.");
     await call(client, "organize_blocks", { edit: { action: "move", blockIds: ["p_2"], targetId: "p_1", position: "before" } });
     await call(client, "organize_blocks", { edit: { action: "delete", blockIds: ["p_1"] } });
-    expect((await pending()).nextDocument.content.map((block) => block.id)).toEqual(["p_2", "problem_1"]);
+    expect((await pending()).nextDocument.content.map((block) => block.id)).toEqual(["p_2", problemId]);
     expect(await proposals.listProposals({ status: "pending" })).toHaveLength(1);
   });
 
