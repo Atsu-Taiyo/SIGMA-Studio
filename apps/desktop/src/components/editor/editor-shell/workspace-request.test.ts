@@ -34,7 +34,7 @@ describe("workspace requests", () => {
       fileId: "file-1",
       change: "changed",
       timestamp: 4,
-      autoAppliedProposalIds: ["proposal-1"],
+      autoAppliedWrite: { proposalIds: ["proposal-1"], contentFingerprint: "abc.def" },
     })).toBe(true);
     expect(isDesktopStorageChangeEvent({
       type: "watcher",
@@ -78,7 +78,23 @@ describe("workspace requests", () => {
       fileId: "file-1",
       change: "changed",
       timestamp: 3,
-      autoAppliedProposalIds: [1],
+      autoAppliedWrite: { proposalIds: [1], contentFingerprint: "abc.def" },
+    })).toBe(false);
+    // 版の指紋の無い提案 ID は受け取らない。どの版を書いた承認か分からない ID は、後から届いた別の書き込みまで
+    // 自分たちの AI の操作と取り違えさせる。
+    expect(isDesktopStorageChangeEvent({
+      type: "document",
+      fileId: "file-1",
+      change: "changed",
+      timestamp: 3,
+      autoAppliedWrite: { proposalIds: ["proposal-1"] },
+    })).toBe(false);
+    expect(isDesktopStorageChangeEvent({
+      type: "document",
+      fileId: "file-1",
+      change: "changed",
+      timestamp: 3,
+      autoAppliedWrite: { proposalIds: ["proposal-1"], contentFingerprint: "" },
     })).toBe(false);
     expect(isDesktopStorageChangeEvent({
       type: "mcpProposal",

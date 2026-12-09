@@ -10,7 +10,7 @@ import type { MemberRole } from "@/features/collaboration/model/protocol";
 import type { SigmaDocument } from "@/features/document";
 import { SHARED_ITEMS_WORKSPACE_ID } from "@/lib/runtime/shared-catalog";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
-import { prepareSharedAssets } from "../electron/collaboration/shared-assets";
+import { isSharedAssetContent, prepareSharedAssets, sharedImageSource, STORAGE_SOURCE } from "../electron/collaboration/shared-assets";
 import type { SharedProposalSessions } from "../electron/collaboration/proposal-approval";
 import { LocalSigmaDocStore, type LocalDocumentMetadata, type LocalWorkspaceOverview } from "../electron/local-sigma-doc-store";
 import { AgentCliError, type AgentClient } from "./agent-client";
@@ -109,15 +109,39 @@ export class SharedLibrary {
   }
 
   async readSvgSource(fileId: string, source: string): Promise<string | undefined> {
-    const match = /^sigma-doc-storage:\/\/([0-9a-f]{64})$/u.exec(source);
-    if (!match) return undefined;
+    const asset = await this.readAsset(fileId, source);
+    return asset && `data:image/svg+xml;base64,${Buffer.from(asset.bytes).toString("base64")}`;
+  }
+
+  /**
+   * A stored image as the app reads it (`sharedImageSource`): typed by the server's Content-Type. One
+   * the app would refuse (no type, or one it does not take) is left unread, so a PDF stops at it.
+   */
+  async readImageSource(fileId: string, source: string): Promise<string | undefined> {
+    const asset = await this.readAsset(fileId, source);
+    if (!asset) return undefined;
+    try {
+      return sharedImageSource(asset.type, asset.bytes);
+    } catch (error) {
+      if (error instanceof Error && error.message === "INVALID_ASSET") return undefined;
+      throw error;
+    }
+  }
+
+  /**
+   * A stored image by any id the app writes (`STORAGE_SOURCE`). One named by its content must match
+   * its hash (`isSharedAssetContent`); a UUID from a shared session is taken as the server returns it.
+   */
+  private async readAsset(fileId: string, source: string): Promise<{ bytes: Uint8Array; type: string | null } | undefined> {
+    const assetId = STORAGE_SOURCE.exec(source)?.[1];
+    if (!assetId) return undefined;
     await this.node(fileId);
-    const response = await this.client.request(`/documents/${encodeURIComponent(fileId)}/assets/${match[1]}`);
+    const response = await this.client.request(`/documents/${encodeURIComponent(fileId)}/assets/${assetId}`);
     const bytes = await readResponseBytes(response, MAX_ASSET_BYTES);
-    if (createHash("sha256").update(bytes).digest("hex") !== match[1]) {
+    if (!isSharedAssetContent(assetId, bytes)) {
       throw new AgentCliError("INVALID_ASSET_RESPONSE", "共有画像の内容が保存時のハッシュと一致しません。");
     }
-    return `data:image/svg+xml;base64,${Buffer.from(bytes).toString("base64")}`;
+    return { bytes, type: response.headers.get("Content-Type") };
   }
 
   sessions(fileId: string, epoch: number): SharedProposalSessions {

@@ -64,6 +64,16 @@ export const OFFICIAL_SKILL_DEFINITIONS: readonly OfficialSkillDefinition[] = [
     bundledPath: "sigma-problem-authoring/SKILL.md",
   },
   {
+    // 本文は公開スキル high-school-math-answers の写しに SIGMA 用の差分を当てて作る
+    // (official-skills-upstream/。手で直したら scripts/sync-upstream-skills.mjs write-patch)。
+    id: "official-hs-math-answers",
+    title: "高校数学の解答・答案を書く",
+    sourcePath: "skills/sigma-hs-math-answers/SKILL.md",
+    description: "高校数学（数学Ⅰ・Ⅱ・Ⅲ・A・B・C）や大学入試の数学の問題の解答・答案を教材に書くとき、解答つきの問題を作るとき、答案を添削・点検するときに使う。教科書の記号・用語と高校の解き方で、答案らしい文章にする。",
+    tags: ["高校数学", "解答", "答案", "数式"],
+    bundledPath: "sigma-hs-math-answers/SKILL.md",
+  },
+  {
     id: "official-body",
     title: "本文・数式・囲み枠を書く",
     sourcePath: "skills/sigma-body-authoring/SKILL.md",

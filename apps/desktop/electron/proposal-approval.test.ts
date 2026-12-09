@@ -10,12 +10,14 @@ import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { createEmptyProposalMergeReport } from "@/lib/ai/proposal-merge-basis";
 import { deleteBlocksFromDocument, updateBlockInDocument } from "@/lib/document-tree";
-import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
-import { ensurePageLayout, type ParagraphNode } from "@/features/document";
+import { areSigmaDocumentsEquivalent, sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
+import { ensurePageLayout, repairDuplicateTopLevelIds, type ParagraphNode } from "@/features/document";
 import { deleteBlockDraft, paragraphDocument, replaceParagraphDraft } from "../tests/fixtures/proposal-document";
+import { createLargePerformanceDocument } from "../tests/fixtures/large-performance-document";
+import { sampleDocument } from "@/lib/sample-document";
 import { LocalMcpEditProposalStore } from "./local-sigma-doc-proposal-store";
 import { LocalSigmaDocStore } from "./local-sigma-doc-store";
-import { createProposalApprovalCoordinator, type ProposalApprovalPorts } from "./proposal-approval";
+import { createProposalApprovalCoordinator, savedContentFingerprint, type ProposalApprovalPorts } from "./proposal-approval";
 import type { LocalMcpEditProposal } from "./proposals/contracts";
 import { shouldAutoApplyProposal } from "./proposals/freshness";
 import { replayProposalDraft } from "./proposals/replay";
@@ -74,9 +76,18 @@ describe("proposal approval application", () => {
     expect(fixture.broadcastLocalStoreChange).toHaveBeenNthCalledWith(2, {
       type: "mcpProposal", proposalId: proposal.proposalId, change: "changed", timestamp: expect.any(Number), autoApplied: true,
     });
+    // 提案 ID は、この承認が書いた版の指紋と組で届く。指紋は、レンダラが同じ版を読んで取る指紋と一致する
+    // (保存が書いた形をレンダラの読み込みと同じ手順で読み直して比べる)。一致しなければ、普通の自動承認まで
+    // 外部の変更として扱われ、1 手の undo にならない。
+    const loaded = await fixture.documents.loadDocumentWithRecovery(fixture.file.fileId);
+    if (!loaded.ok) throw new Error(loaded.error);
+    const asTheRendererReadsIt = repairDuplicateTopLevelIds(ensurePageLayout(loaded.document), { createId: (prefix) => `${prefix}-repaired` });
     expect(fixture.broadcastLocalStoreChange).toHaveBeenNthCalledWith(3, {
       type: "document", fileId: fixture.file.fileId, change: "changed", timestamp: expect.any(Number),
-      autoAppliedProposalIds: [proposal.proposalId],
+      autoAppliedWrite: {
+        proposalIds: [proposal.proposalId],
+        contentFingerprint: sigmaDocumentContentFingerprint(asTheRendererReadsIt),
+      },
     });
   });
 
@@ -680,6 +691,38 @@ describe("proposal approval application", () => {
       expect(member?.revertDocument).toEqual(parseSigmaDocument(fixture.baseDocument));
     }
     expect(fixture.saveDocument).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the fingerprint of a version an auto-approval saved", () => {
+  /** レンダラが外部の変更を読むときの形 (`ensurePageLayout` を通し、最上位の重複 id を直す)。 */
+  const asTheRendererReadsIt = (document: SigmaDocument) =>
+    repairDuplicateTopLevelIds(ensurePageLayout(document), { createId: (prefix) => `${prefix}-repaired` });
+
+  it.each([
+    ["the sample material", () => structuredClone(sampleDocument)],
+    ["a long material with figures, images and graphs", createLargePerformanceDocument],
+  ] as const)("matches the version the renderer reads back, for %s", async (_name, build) => {
+    const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), "sigma-saved-fingerprint-"));
+    try {
+      const documents = new LocalSigmaDocStore(userDataDir);
+      await documents.initializeWorkspace({ initialDocument: paragraphDocument(["p_1"]) });
+      const file = (await documents.listFiles())[0];
+      const saved = build();
+      await expect(documents.saveDocument(file.fileId, saved, { expectedRevision: file.revision, origin: "ai" }))
+        .resolves.toMatchObject({ ok: true });
+      const loaded = await documents.loadDocumentWithRecovery(file.fileId);
+      if (!loaded.ok) throw new Error(loaded.error);
+      expect(savedContentFingerprint(saved)).toBe(sigmaDocumentContentFingerprint(asTheRendererReadsIt(loaded.document)));
+      // 別の版とは一致しない。
+      const changed: SigmaDocument = {
+        ...loaded.document,
+        content: [...loaded.document.content, { type: "paragraph", id: "outside", children: [{ type: "text", text: "外部で足した段落" }] }],
+      };
+      expect(sigmaDocumentContentFingerprint(asTheRendererReadsIt(changed))).not.toBe(savedContentFingerprint(saved));
+    } finally {
+      await fs.rm(userDataDir, { recursive: true, force: true });
+    }
   });
 });
 

@@ -39,18 +39,18 @@ SigmaDoc
        └─ ページキャンバス（唯一のレイアウトエンジン）
             └─ OutputSession（確定したDOMとrevision）
                  ├─ 画面: ページ窓としてプレビュー
-                 └─ PDF : 同じページ窓を1ページずつ出力して結合
+                 └─ PDF : 同じページ窓をチャンク単位で出力して検証・結合（不一致時は単ページへフォールバック）
 ```
 
 PDF生成の手順:
 
 1. 表示中のPDFプレビューで、プロファイル投影済みドキュメントをページキャンバスに `presentation="paged"` で描画する
 2. レイアウト確定を待つ（フォント・数式・画像・ページ割り）
-3. 確定した `.page-canvas` をページ帯ごとに切った用紙窓と、`surfaceId` / `revision` / ページ数 / 用紙サイズをOutputSessionとして扱う。各用紙窓は確定DOMを複製するが、窓と交差しない絶対配置の図形サブツリーは複製しない。紙面をまたぐ図形は両方の窓に残す。本文の段落・見出しは実測済みの高さ・余白・並びを保持し、対象の用紙窓と交差しない内部の文字・数式DOMだけを省く。子要素の矩形と32pxの余白を含めて交差を判定し、未計測の箱・SVG等の外部描画・箱タイトルは省かない
-4. PDF保存を押したWebContents内で、同じrevisionの用紙窓を1ページだけ一時出力ルートへ複製する
-5. 書き出し用の窓に書いた1ページを先にレイアウトさせ、使うフォントの読み込みが終わるまで待つ (`electron/pdf-font-settle.ts`)。1ページで20秒を過ぎても終わらなければ、数式の崩れたPDFを黙って出さないよう書き出しを止めてエラーにする
-6. `printToPDF` に用紙設定由来の `pageSize` を渡し、出力が1ページかつ同じMediaBoxであることを検証する
-7. 全ページを順番にPDFへコピーし、結合後のページ数と全MediaBoxを再検証してから保存する
+3. 確定した `.page-canvas` をページ帯ごとに切った用紙窓と、`surfaceId` / `revision` / ページ数 / 用紙サイズをOutputSessionとして扱う。各用紙窓は確定DOMを複製するが、窓と交差しない絶対配置の図形・背景シート（`.a4-page-sheet`）・完全にページ外にある `.page-flow` 直下のフローユニットは複製しない。先頭側の連続したページ外フローユニットは、CSS 2.1 のマージン相殺と `[data-text-run-group]` セレクタを保った単一の `flow-root` スペーサ（実測高さを `--paged-flow-spacer-height` で保持）へ畳み込み、末尾側のページ外ユニットは省略する。共有 `<svg>` 定義（`<defs>` / `<symbol>` / グラデーション等）やコード継続断片を持つユニット、および紙面をまたぐ要素は残す。残った段落・見出しも実測済みの高さ・余白・並びを保持し、ページ外の文字・数式DOMだけを省く
+4. PDF保存を押したWebContentsから、同じrevisionの全用紙窓とCSS（重複 `@font-face` を除去し相対URLを絶対化）を1回のIPCで取得する。同時に、同じsessionを共有する軽量な隠しウィンドウ（`pdf-blank.html`）をページ数に応じて1〜4枚（8ページ以下は1枚、長文は最大4枚）並列起動し、CSS・フォントシェルをウィンドウごとに1回だけ初期化する
+5. 各ワーカーに担当チャンクの確定済み用紙窓を流し込み、`@media screen` では各ページ窓を原点 `(0, 0)` に揃えて `electron/pdf-font-settle.ts`（20秒上限で失敗時中止）と `electron/pdf-flow-snapshot.ts` を実行する
+6. `@media print` で固定寸法の確定済み用紙窓ごとに `break-after: page` を掛けて `printToPDF` に用紙設定由来の `pageSize` を渡し、出力が担当ページ数および同一のMediaBoxであることを検証する。チャンクのページ数やMediaBoxが1つでも一致しない場合は自動的に単ページ出力へフォールバックし、単ページでも不一致なら書き出しを中止する（fail-closed）
+7. 全チャンクを順番に結合・MediaBox正規化し、結合後のページ数と開始・終了時のrevisionを再検証してから保存する
 
 出力用コピーでは、フォント確定後の本文エディタと直下ブロックの実測矩形を
 `electron/pdf-flow-snapshot.ts` で固定する。Chromiumの印刷時の通常フローでは行の端数が
@@ -60,7 +60,21 @@ PDF生成の手順:
 内側のエディタの原点の順に戻す。本文だけを補正すると、ユニットに属する問題番号の枠が
 後続ページほど上へずれる。ページ窓で識別属性を外した非所有ページのユニットも対象にする。
 
-Chromiumには**複数ページの分割をさせません**。1回の`printToPDF`へ渡す内容は、すでに確定した用紙窓1枚だけです。Chromiumは文字・数式・SVGをベクターPDFへ描く役割に限定し、ページの境界や総数を決めません。
+Chromiumには**本文の改ページ計算をさせません**。`printToPDF` に渡すのは、すでに確定した固定寸法の用紙窓（1ページ1箱、`overflow: clip`、`break-after: page`）だけであり、チャンク内のページ数と全MediaBoxを厳密検証したうえで、不一致時は単ページ出力へフェイルクローズでフォールバックします。Chromiumは文字・数式・SVGのベクター描画とフォントサブセット化に限定し、ページの境界や総数を決めません。
+
+## 編集できるTeXの書き出し
+
+デスクトップ版の「ファイル → エクスポート → TeXを書き出し」は、同じOutputSessionからLuaLaTeXプロジェクトをZIPで保存します。ZIPを展開し、`pages/page-001.tex` などの本文・数式を編集して `lualatex -halt-on-error main.tex` を実行します。エンジン、パッケージの導入コマンド、フォントの内訳は同梱のREADMEに記載しています。
+
+紙面が確定した時点の行位置・ベースライン・幅をTeXの配置に使います。書き出しは通常のPDFと同じOutputSession (`electron/pdf-output-session.ts`) を使い、ワーカーの並列・ページの検証・結合も同じです。ただし行の位置は1ページだけを表示域に置いて測るので、チャンクをまとめて出力せず、どのチャンクもチャンクの不一致時と同じ単ページ出力で1ページずつ出力します。各ページを出力した直後に同じ非表示ウィンドウで行を測り、そのページを `reference.pdf` に、本文と数式の描画を消してもう一度出力したものを `artwork.pdf` に入れます。各ページのTeXソースに変更があれば、図版の上に本文と数式を再組版します。未編集のページは元のPDFを等倍で使います。前文を変更した場合は全ページを再組版します。
+
+各行は元の幅に収まります。行やページを増やす編集では、配置もTeX側で調整します。TeXに直接移せない式は元の描画を保持し、`formulas/` の該当ファイルに原式をコメントとして載せます。そのファイルの数式を編集すると、該当ページに反映されます。
+
+TeXに移すのは、LuaLaTeXで組めると確かめた形だけでできた式です (`electron/tex-project-math.ts`)。KaTeXはLuaLaTeXより多くを受け付けるため、判定は許可リストで行い、知らない命令・色・環境は元の描画と差し替え用ファイルに回します。命令は `TEX_MATH_COMMANDS` にあるものだけです。色はKaTeXと同じ読み方 (CSSの色名・`#rgb`・`#rrggbb`) で xcolor の `[HTML]` に書き換え、書き換えられない色 (透明度つき、CSSにない名前) は回します。環境は `aligned`・`gathered`・`cases`・行列・`smallmatrix`・`array` だけで、列の数 (行列は amsmath の上限10列、`array` は `l`・`c`・`r`・`|` だけの列指定) を超えるセル、行の先頭以外の `\hline`、両方が読めない `\\[...]` の幅は回します。`\text` などの引数はテキストとして調べ、`_`・`^` などの数式の記号があれば回します。数式の中の空白・改行・空行は1つの空白にします (空行は LuaLaTeX では段落の終わりになり、数式を止めるため)。`\text` の中の空行は回します。
+
+文字は、その文字を組む書体が持つ文字だけを許します。許す文字の表は、書体の切り替えが選ぶ系統 (本文・サンセリフ・等幅) ごとに、`main.tex` がその系統の書体の後ろにつける補助の書体の文字です。本文は Noto Sans Symbols・STIX Two Math・Noto Serif JP です。`\textsf`・`\texttt` は英字をKaTeXと同じ Latin Modern Sans・Mono で組み、その後ろに M PLUS 1p と本文と同じ3書体をつけます (`\textrm`・`\textnormal` は本文に戻り、`\text`・`\textbf`・`\textit` は外側の系統を引き継ぎます)。各書体の文字 (`tex-fonts/characters.json`) は、ビルドが書体を展開するとき (`scripts/tex-project-fonts.mjs`) に cmap から作るので、書体と表はずれません。表にない文字のうち、組文字の単位や略語 (U+3300〜33FF、括弧つきの U+3200〜3243) は、意味を変えずに綴りへ直します (㎝→cm、㎡→m²、㌔→キロ)。Windows が波ダッシュとして入力する全角チルダ (～) は、書体にある波ダッシュ (〜) にします。直せない文字は回します。数式の書体の切り替えは、LaTeXでその書体が持つ字だけを許します。`\mathcal`・`\mathbb` は大文字だけ、`\mathrm`・`\mathsf`・`\mathtt`・`\mathbf`・`\mathit`・`\mathfrak`・`\operatorname` はギリシャ大文字を持たないので (`\mathnormal`・`\boldsymbol` は持ちます)、それ以外の字を含む式は回します。数式の中のASCII外の文字は、LuaLaTeXの数式フォントにないと黙って消えるため、KaTeXが同じ形に描く許可リストの命令に直すか (`MATH_CHARACTERS`、≦→`\leqq`、α→`\alpha`)、KaTeXが文字の書体で描く文字 (日本語・①・℃・°など) なら上の表で確かめて `\text` で組み、どちらでもなければ回します。本文 (数式でない文字) の組文字も同じ規則で綴りに直します。教材のマクロを使う式は、TeXと同じ読み方で引数ごと展開した式に、この同じ判定をかけます。展開できない呼び出し (再帰・引数の不足・定義にない引数・`\begin` だけを引数に取る形) は回します。書き出すTeXは、LaTeXが展開すると判定した式と全く同じになる呼び出しをそのまま残し、そうならない呼び出し (定義が引数を `\text` に入れるのに、呼び出しの側では数式として組まれる日本語など) は展開した式にします。最後にKaTeXで読めるかを確かめ、`x^` や `\frac{1}` のような書きかけの式も、LuaLaTeXの実行全体を止めるため回します。図形・画像・表・グラフ・立体・図の中の文字は `artwork.pdf` に残り、編集の対象になりません。
+
+`tests/electron/tex-export.spec.ts` は、書き出したZIPの中身と、`reference.pdf` が通常のPDFと同じ文字・座標であることを必須のElectronスモークで確かめます。LuaLaTeXで組む検査は、`SIGMA_STUDIO_TEST_LUALATEX` を設定したときだけ動きます。CIでは「Editable TeX compiled with LuaLaTeX」ジョブが Ubuntu の `texlive-luatex` と `texlive-latex-recommended` を入れて、この検査を実行します。この検査は、2ページの教材と、本文・数式・図・表・グラフ・立体・ヘッダー・フッター・追加フォントを含む見本の教材 (`tex-export.fixture.ts`) を使います。そのまま組んだ場合、全ページを組み直した場合、1ページを編集した場合のそれぞれでコンパイルが通るかを見ます。同じジョブは、許可リストの命令・`MATH_CHARACTERS` の文字・KaTeXの色名148個・環境の形・教材によく出る文字 (単位記号・丸数字・全角の数字と記号・ギリシャ文字・矢印) と空白 (改行・空行・タブ・全角スペース) をひととおり使い、許している書体の切り替えすべてと文字の種類 (英大文字・英小文字と数字・ギリシャ大文字・日本語・単位・記号・丸数字・全角) の組み合わせを、直接書いた形と、書体の切り替えを包む教材のマクロ (`TEX_MATH_PREAMBLE`) を通した形の両方で機械的に作って含む見本集 (`tests/helpers/tex-math-samples.ts`) のうち書き出しがTeXにする式を、そのマクロを定義した教材として書き出したものと、本文の表のすべての文字および綴りに直す組文字をゴシックと明朝の両方で、サンセリフ・等幅の表のすべての文字を `\textsf`・`\texttt` の中で、書き出しと同じ `main.tex` で1回にまとめて組み (`electron/tex-project-lualatex.test.ts`)、エラーか、消えた文字 (`Missing character`) が1つでもあれば失敗します。許可リストに命令を足すときは、見本集にその命令を使う式も足します (`electron/tex-project-math.test.ts` が、見本で使われていない命令を失敗にします)。`\text…`・`\math…` の書体の切り替えは `FONT_SWITCHES` にも足すと見本が自動で作られ、足さないと同じテストが失敗します。マクロを通した形の判定が直接書いた形と食い違っても、同じテストが失敗します。
 
 ## 不変条件
 
@@ -73,7 +87,7 @@ Chromiumには**複数ページの分割をさせません**。1回の`printToPD
 5. **レイアウトはズーム非依存であること。** ズームは `transform: scale()` で見た目だけを変えます。CSSの `zoom` プロパティはスケール後の長さでレイアウトをやり直すため使用禁止です。
 6. **用紙サイズはドキュメントの `pageLayout` が唯一の出典。** `printToPDF` にサイズをハードコードしないこと。
 7. **PDFの入力は画面が表示しているのと同じドキュメント。** ディスク上の保存済みファイルを読み直さないこと。
-8. **複数ページを1回の`printToPDF`へ渡さないこと。** 各呼び出しは必ず1ページを返し、結合後もページ数と用紙サイズを検証すること。
+8. **Chromiumに自由改ページさせないこと。** 確定済みの固定寸法ページ窓をチャンク出力する場合も、各チャンクのページ数と全MediaBoxを必ず検証し、不一致時は単ページ出力へフォールバックし、結合後も総ページ数と用紙サイズを検証すること。
 9. **確定しないレイアウトを出力しないこと。** タイムアウト時に暫定DOMを切り出さず、`stalled`としてfail-closedにすること。
 10. **標準本文フォントをOSへ委ねないこと。** 標準ゴシックは同梱した`M PLUS 1p`、標準明朝は同梱した`Noto Serif JP`を編集面・プレビュー・PDFで共有し、丸数字・ローマ数字・数学記号などの不足グリフも同梱した`Noto Sans Symbols`と`STIX Two Math`で補うこと。旧SigmaDocが持つ`Yu Mincho`・`Hiragino Mincho ProN`・`MS PMincho`の標準明朝フォールバックは、描画時に`Noto Serif JP`へ解決する。利用者がOS固有フォントを明示的に選んだ箇所だけを例外とする。
 11. **入力UIをレイアウトエンジンにしないこと。** 行内数式は編集中も`renderMathHtml`由来の静的DOMをレイアウト箱として残し、MathLiveはその上に絶対配置する。入力中のTeXも静的DOMへ同期し、行高・折返し・改ページは静的DOMだけで決める。MathLiveのShadow DOM、キャレット層、選択層の寸法を文書レイアウトへ混ぜないこと。これは`\kyoutsuuchoice`だけでなく、分数・前文マクロ・今後追加する数式コマンドにも適用する。
@@ -116,6 +130,49 @@ PagedRenderSurfaceの資産待ちは、15秒を超えても購読を続け、フ
 同じOutputSessionと保存IPCへ渡す (`editor-shell/shape-selection-pdf-export.tsx`)。図形専用の
 レンダラやSVG文字列シリアライザは使わない。教材は変更も保存もしない。
 
+## Sigma CLI からのPDF
+
+`sigma pdf <fileId> <output.pdf>` (`cli/pdf-export.ts`) も同じ経路を通る。CLI はデスクトップ版の
+静的ビルドの `/print` ルート (`out/print.html` と `_next/static`) を `sigma.cjs` に同梱し、VM に入っている
+ヘッドレス Chromium で開く。`/print` は教師用プロファイルの教材を `PagedRenderSurface` に描き、CLI は
+`data-paged-surface-state="ready"` と revision が変わらなくなるのを待ってから、アプリと同じ
+`renderPdfOutputSession` を呼ぶ。
+
+`renderPdfOutputSession` (`electron/pdf-output-session.ts`) は Electron に依存しない。元のページ
+(式の評価) を `PdfOutputTarget` として、隠しの印刷ページ (`openPrintPage` で開き、`load` で `pdf-blank.html`
+を読み込み、評価・`printToPdf`・閉じる) を `PdfPrintPage` として受け取る。アプリは
+`electron/pdf-output-window.ts` の BrowserWindow 実装を、CLI は Chrome DevTools Protocol の実装を渡す。
+ページの収集・ワーカー数・チャンク分け・`printToPDF` の設定 (`pdfPrintOptions`)・チャンクと単ページの検証・
+結合はこの関数の中にだけ置き、CLI 用の描画やページ割りを別に作らないこと。CLI は `pdf-blank.html` も同梱して
+同じ出所から返す。
+
+CLI の Chromium は名前解決を止めて起動し、同梱した表示部品と教材以外への要求を断る。フォントは同梱分だけを
+使う。共有画像の扱いはアプリと同じ `electron/collaboration/shared-assets.ts` を通り、CLI だけの規則を作らない。
+
+- 教材の中の参照の形は `STORAGE_SOURCE` (`sigma-doc-storage://<id>`)、教材から ID を集めるのは `storageAssetIds`。
+  ID は、共有したときの画像なら中身の SHA-256 (`contentAssetId`)、共有を始めたあとにアプリで足した画像なら
+  ランダムな UUID になる。どちらも印刷する。
+- 中身で名付けた ID はハッシュを照合し、合わなければ断る (`isSharedAssetContent`、`INVALID_ASSET_RESPONSE`)。
+  UUID は照合する値が無いので、アプリと同じくサーバーの応答を使う。
+- 種類は `sharedImageSource` でサーバーの `Content-Type` から決める。中身から推測しないこと (種類が無い・対応外の
+  画像はアプリと同じく `PDF_IMAGE_UNAVAILABLE` で止まる)。
+
+CLI の PDF の比較は、下の「パリティテスト」の `pdf-editor-parity.spec.ts` と同じもの (`tests/electron/pdf-parity-metrics.ts`) をそのまま
+使う。CLI 専用の比較や閾値は作らない。
+
+- 基準は、アプリのエディター画面 (`captureEditorPages`) を macOS で撮った `tests/cli/pdf-reference/<教材>/`
+  (画像と、文字ごとの位置・領域の JSON)。教材は `tests/cli/pdf-parity-reference.ts` が持つ。撮り直すときは
+  Mac で `SIGMA_UPDATE_CLI_PDF_REFERENCE=1` を付けて `tests/electron/cli-pdf-reference.spec.ts` を流す。
+- 同じ spec がアプリの PDF をこの基準に照らす (CI の `pdf-parity`)。`tests/cli/sigma-pdf.spec.ts` は CLI の PDF を
+  同じ基準・同じ上限 (`PAGE_PARITY_THRESHOLDS`、`<ol>` を含む教材は `ORDERED_LIST_PARITY_THRESHOLDS`) に照らす
+  (CI の `cli-pdf`、Linux x64 と arm64)。基準を共有しているので、片方だけが画面からずれれば落ちる。
+- 見本の教材 (`probe`) から小数点・文末の高さ・分数の横線を壊した PDF を CLI で作り、比較で落ちることを
+  確かめる。小数点を同じ幅の空白に替えると画素はほとんど変わらないので、文字の数 (ページごとの文字の多重集合)
+  で落とす。
+- Linux の Chromium は画面倍率 1 で字送りを整数ピクセルに丸めるが、Linux の上限は分けていない。見本の教材での
+  ずれは文字の位置で最大 0.69px (p95 0.08px)、上下は macOS と同じで、変わる画素はアンチエイリアスの縁に
+  とどまり、#594 の上限 (dx・dy は最大 2px・p95 1.5px) に収まる。CI の要約に教材・ページごとの数値が出る。
+
 ## PrintPreview の位置づけ
 
 `components/print/PrintPreview.tsx` の静的レンダラは、**PDFの経路から外れました**。残る用途は次の2つだけです (ワークスペースのカードサムネイルは、教材一覧をリスト表示だけにしたときに廃止しました)。
@@ -152,6 +209,8 @@ PagedRenderSurfaceの資産待ちは、15秒を超えても購読を続け、フ
 保存ダイアログはWindowsと同じくフォーカスを返すので、#549/#550 と #528 の再発でも落ちます。
 もう1本は、文字入力・太字・数式・コピー&ペースト・改ページ・元に戻すを行ってからPDFにし、保存した教材とPDFの両方を確かめます。
 画像は表示倍率1で作るので、macOSの手元、CIのmacOS・Windowsで同じになります。見た目を意図して変えたときは、CI artifact の `-actual.png` を確かめてから基準画像を置き換えます。
+
+`tests/electron/pdf-editor-parity.spec.ts` は、同じOS別jobで実際の編集画面（96 DPI・100%ズーム）の各ページ画像・DOM文字位置と、保存したPDFの96 DPIページ画像・PDF文字位置を直接比較します。対象は短い混在教材、図・2Dグラフ・3D立体・表・ヘッダー/フッター・追加フォントを含む教材、数式密度の高い2段組教材の3種で、非AA画素差・文字位置差 (`dx`/`dy`)・全フォント埋め込み・初回/2回目の所要時間を検証します。100ページ級を含む速度ベンチマークは `SIGMA_PDF_BENCH=1` で `tests/electron/pdf-speed-benchmark.spec.ts` を実行します。
 
 レイアウトに触る変更をしたら、このテストが唯一のゲートです。落ちたらPDFがズレています。
 

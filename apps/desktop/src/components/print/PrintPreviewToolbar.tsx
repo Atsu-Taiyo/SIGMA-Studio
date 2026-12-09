@@ -13,6 +13,7 @@ import type { PagedRenderState } from "./paged-render/PagedRenderSurface";
 const DEFAULT_PRINT_TRANSLATE = createCurrentLocaleTranslator("print");
 
 interface PrintPreviewToolbarProps {
+  format?: "pdf" | "tex";
   documentUnavailable?: boolean;
   exportUnavailableReason?: string;
   isExporting: boolean;
@@ -51,6 +52,7 @@ export function resolveDrawerExportUnavailableReason({
 
 /** Shared, state-aware toolbar for the drawer and standalone PDF previews. */
 export function PrintPreviewToolbar({
+  format = "pdf",
   documentUnavailable = false,
   exportUnavailableReason,
   isExporting,
@@ -66,7 +68,7 @@ export function PrintPreviewToolbar({
   return (
     <header className="print-preview-toolbar">
       <Stack className="print-preview-toolbar-heading" gap="xs">
-        <h1>{t("toolbar.title")}</h1>
+        <h1>{t(format === "tex" ? "toolbar.texTitle" : "toolbar.title")}</h1>
         {!documentUnavailable && (
           <span className="print-preview-toolbar-meta" aria-live="polite">
             {renderState === "ready" ? t("toolbar.pageCount", { count: pageCount }) : renderState === "stalled" ? (
@@ -94,7 +96,7 @@ export function PrintPreviewToolbar({
           tone="primary"
           disabled={exportDisabled}
           title={exportUnavailableReason
-            ?? (renderState !== "ready" ? t("toolbar.saveAfterReady") : undefined)}
+            ?? (renderState !== "ready" ? t(format === "tex" ? "toolbar.texSaveAfterReady" : "toolbar.saveAfterReady") : undefined)}
           onClick={onExport}
         >
           {isExporting ? (
@@ -102,7 +104,7 @@ export function PrintPreviewToolbar({
           ) : (
             <Download size={16} aria-hidden="true" />
           )}
-          {isExporting ? t("toolbar.saving") : t("toolbar.save")}
+          {isExporting ? t(format === "tex" ? "toolbar.texSaving" : "toolbar.saving") : t(format === "tex" ? "toolbar.texSave" : "toolbar.save")}
         </Button>
 
         {onClose && (

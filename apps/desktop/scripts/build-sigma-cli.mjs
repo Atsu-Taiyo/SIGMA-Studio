@@ -1,45 +1,61 @@
 import { build } from "esbuild";
-import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { appendFile, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { collectPrintAssets, packPrintAssets, PRINT_ARCHIVE_PREFIX, PRINT_ARCHIVE_SUFFIX } from "./sigma-print-assets.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(import.meta.url);
-const lockPackage = path.dirname(require.resolve("fs-native-extensions/package"));
 const addonName = "fs-native-extensions.node";
-const linuxAddons = Object.fromEntries(await Promise.all(["x64", "arm64"].map(async (arch) => [
-  arch,
-  await readFile(path.join(lockPackage, "prebuilds", `linux-${arch}`, addonName), "base64"),
-])));
 
-await build({
-  entryPoints: [path.join(root, "cli/sigma-main.ts")],
-  outfile: path.join(root, "dist-cli/sigma.cjs"),
-  bundle: true,
-  platform: "node",
-  format: "cjs",
-  target: "node24",
-  // These are loaded on demand by desktop attachment/image tools. The portable
-  // bundle has no desktop run attachments or Codex-generated image directory.
-  external: ["@napi-rs/canvas", "pdfjs-dist"],
-  alias: {
-    "@": path.join(root, "src"),
-    "mathlive/ssr": path.join(root, "electron/mathlive-main-stub.ts"),
-    "mathlive": path.join(root, "electron/mathlive-main-stub.ts"),
-  },
-  define: {
-    __SIGMA_CLI_SKILL__: JSON.stringify(await readFile(path.join(root, "cli/skill/SKILL.md"), "utf8")),
-    __SIGMA_CLI_COLLABORATION_URL__: JSON.stringify(process.env.SIGMA_COLLABORATION_URL?.trim() || null),
-    __SIGMA_CLI_SERVER_REVISION__: JSON.stringify(process.env.SIGMA_COLLABORATION_REVISION?.trim() || null),
-  },
-  plugins: [{
-    name: "sigma-cli-native-lock",
-    setup(builder) {
-      builder.onLoad({ filter: /[\\/]fs-native-extensions[\\/]binding\.js$/ }, () => ({
-        // Use the same N-API binding as the desktop store. Linux needs the file
-        // during dlopen; the private temporary directory can go away immediately after.
-        contents: `
+/**
+ * `dist-cli/sigma.cjs` を束ねる esbuild の設定。テスト (`cli/sigma.test.ts`) も同じ設定で束ね、
+ * vitest の外で動く CLI の検査を確かめる。`printArchive` は PDF の表示部品を詰めたもの (無ければ null) で、
+ * 束ねたあと `sigma.cjs` の末尾に足す。
+ */
+export async function sigmaCliBuildOptions(printArchive = null) {
+  const playwrightVersion = JSON.parse(await readFile(require.resolve("playwright-core/package.json"), "utf8")).version;
+  const lockPackage = path.dirname(require.resolve("fs-native-extensions/package"));
+  const linuxAddons = Object.fromEntries(await Promise.all(["x64", "arm64"].map(async (arch) => [
+    arch,
+    await readFile(path.join(lockPackage, "prebuilds", `linux-${arch}`, addonName), "base64"),
+  ])));
+  return {
+    entryPoints: [path.join(root, "cli/sigma-main.ts")],
+    outfile: path.join(root, "dist-cli/sigma.cjs"),
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "node24",
+    // These are loaded on demand by desktop attachment/image tools. The portable
+    // bundle has no desktop run attachments or Codex-generated image directory.
+    external: ["@napi-rs/canvas", "pdfjs-dist"],
+    // `mathlive` は package.json の exports の `node` 条件で DOM を使わない SSR 版に解決される。
+    // 書き込みの TeX 検査は、これで画面と同じ MathLive を使う (別物へ差し替えると検査が外れる)。
+    alias: {
+      "@": path.join(root, "src"),
+    },
+    define: {
+      __SIGMA_CLI_SKILL__: JSON.stringify(await readFile(path.join(root, "cli/skill/SKILL.md"), "utf8")),
+      __SIGMA_CLI_COLLABORATION_URL__: JSON.stringify(process.env.SIGMA_COLLABORATION_URL?.trim() || null),
+      __SIGMA_CLI_SERVER_REVISION__: JSON.stringify(process.env.SIGMA_COLLABORATION_REVISION?.trim() || null),
+      __SIGMA_CLI_PLAYWRIGHT_VERSION__: JSON.stringify(playwrightVersion),
+      __SIGMA_CLI_PRINT_ARCHIVE__: JSON.stringify(printArchive ? {
+        length: printArchive.length,
+        sha256: createHash("sha256").update(printArchive).digest("hex"),
+        prefix: PRINT_ARCHIVE_PREFIX,
+        suffix: PRINT_ARCHIVE_SUFFIX,
+      } : null),
+    },
+    plugins: [{
+      name: "sigma-cli-native-lock",
+      setup(builder) {
+        builder.onLoad({ filter: /[\\/]fs-native-extensions[\\/]binding\.js$/ }, () => ({
+          // Use the same N-API binding as the desktop store. Linux needs the file
+          // during dlopen; the private temporary directory can go away immediately after.
+          contents: `
 const { mkdtempSync, rmSync, writeFileSync } = require("node:fs");
 const { createRequire } = require("node:module");
 const { tmpdir } = require("node:os");
@@ -62,8 +78,30 @@ if (process.platform === "linux") {
   module.exports = runtimeRequire(join(lockPackage, "binding.js"));
 }
 `,
-        loader: "js",
-      }));
-    },
-  }],
-});
+          loader: "js",
+        }));
+      },
+    }],
+  };
+}
+
+// `import.meta.main` (Node 24.2+): a path comparison misses a script run through a symbolic link, since
+// import.meta.url resolves the link while process.argv[1] keeps it.
+if (import.meta.main) {
+  // `--require-pdf` (CI and anything distributed): fail instead of building a CLI that cannot print.
+  const requirePdf = process.argv.includes("--require-pdf");
+  // The renderer's static build: `next build` with NEXT_PUBLIC_TARGET=desktop, as electron:prepare runs it.
+  const printFiles = collectPrintAssets(path.join(root, "out"));
+  if (!printFiles && requirePdf) {
+    console.error("out/print.html がありません。先に NEXT_PUBLIC_TARGET=desktop で next build を実行してください。");
+    process.exit(1);
+  }
+  const printArchive = printFiles && packPrintAssets(printFiles).toString("base64");
+  if (printArchive) {
+    const raw = printFiles.reduce((total, file) => total + file.bytes.length, 0);
+    console.error(`PDF の表示部品を同梱: ${printFiles.length} files, ${(raw / 1e6).toFixed(1)} MB → ${(printArchive.length / 1e6).toFixed(1)} MB (Brotli + Base64)`);
+  }
+  const options = await sigmaCliBuildOptions(printArchive || null);
+  await build(options);
+  if (printArchive) await appendFile(options.outfile, PRINT_ARCHIVE_PREFIX + printArchive + PRINT_ARCHIVE_SUFFIX);
+}

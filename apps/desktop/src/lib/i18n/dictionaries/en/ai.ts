@@ -218,6 +218,7 @@ export const ai = {
     resultOnly: "The hidden original can’t be edited while only the result is shown. Switch to Show changes to edit it.",
     documentWrite: "Applying the AI's edit.",
     documentWriteInputRefused: "The AI's edit is being applied, so your input wasn't kept. Enter it again once it's done.",
+    documentWriteAbandoned: "The AI's edit wasn't applied because the text being converted wasn't confirmed. Confirm it, then try again.",
     shape: "This shape is locked for an AI edit. Stop the AI while it runs, or apply or discard the proposal once it arrives.",
     editing: "An AI edit is in progress.",
     stopAndEdit: "Stop the AI and edit",
@@ -634,6 +635,11 @@ export const ai = {
           title: "Create or update problems, answers, and explanations",
           description: "Use this to create or update problem statements, lead-in text, answers, explanations, and hints (comments) as SigmaDoc problems. It covers adding a problem, writing an explanation, structuring sub-questions, and editing part of an existing problem.",
           tags: { problem: "problem", answer: "answer", explanation: "explanation", hint: "hint" },
+        },
+        hsMathAnswers: {
+          title: "Write high-school math solutions",
+          description: "Use this to write solutions and exam-style answers to Japanese high-school math (Math I, II, III, A, B, C) and university entrance exam problems in a material, to create problems with solutions, and to review written answers. It writes like a graded answer, using textbook notation, terms, and high-school methods.",
+          tags: { highSchoolMath: "high-school math", solution: "solution", writtenAnswer: "written answer", formula: "formula" },
         },
         body: {
           title: "Write body text, formulas, and boxes",

@@ -1,5 +1,7 @@
 import type { Page } from "@playwright/test";
 
+import { ensurePageLayout } from "@/features/document";
+import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
 import type { SigmaDocument } from "@/types/sigma-doc";
 import type { MaterialItem } from "@/types/material";
 import type { TemplateItem } from "@/types/template";
@@ -124,6 +126,19 @@ export interface DesktopRuntimeMockOptions {
    * 限界がここにある)。
    */
   emitWatcherEventOnSave?: boolean;
+}
+
+/**
+ * `__autoApplyFirstPendingProposal` が使う、自動承認が書いた版の指紋を page へ渡す。本物の main と同じく、
+ * 通知の提案 ID は書いた版の指紋と組でだけ届く (レンダラは読んだ版の指紋が一致したときだけ自分の操作とする)。
+ * 指紋の計算は Node 側で行う (init script は import できない)。レンダラは読んだ教材に `ensurePageLayout` を
+ * 通してから比べるので、同じ形で取る。page ごとに 1 回だけ呼ぶ。
+ */
+export async function exposeAutoAppliedContentFingerprint(page: Page): Promise<void> {
+  await page.exposeFunction(
+    "__sigmaAutoAppliedContentFingerprint",
+    (document: SigmaDocument) => sigmaDocumentContentFingerprint(ensurePageLayout(document)),
+  );
 }
 
 export async function installDesktopRuntimeMock(
@@ -565,7 +580,13 @@ export async function installDesktopRuntimeMock(
     // 教材ファイルが増えたかをspecから見るためのカウンタ (AI承認は増やしてはいけない)。
     const createdFileCounter = (window as unknown as { __sigmaCreatedFileCount: number });
     createdFileCounter.__sigmaCreatedFileCount = 0;
-    (window as unknown as { __autoApplyFirstPendingProposal?: () => string | null }).__autoApplyFirstPendingProposal = () => {
+    (window as unknown as { __autoApplyFirstPendingProposal?: () => Promise<string | null> }).__autoApplyFirstPendingProposal = async () => {
+      const fingerprintOf = (window as unknown as {
+        __sigmaAutoAppliedContentFingerprint?: (document: SigmaDocument) => Promise<string>;
+      }).__sigmaAutoAppliedContentFingerprint;
+      if (!fingerprintOf) {
+        throw new Error("exposeAutoAppliedContentFingerprint(page) を先に呼んでください");
+      }
       const proposal = mcpProposals.find((item) => item.status === "pending");
       if (!proposal) {
         return null;
@@ -581,6 +602,7 @@ export async function installDesktopRuntimeMock(
       proposal.appliedRevision = currentRevision;
       proposal.appliedDiff = buildAppliedDiff(revertDocument, currentDocument, proposal);
       saveSnapshot();
+      const contentFingerprint = await fingerprintOf(cloneDocument());
       emitStorageChange({
         type: "mcpProposal",
         proposalId: proposal.proposalId,
@@ -593,7 +615,7 @@ export async function installDesktopRuntimeMock(
         fileId,
         change: "changed",
         timestamp: Date.now(),
-        autoAppliedProposalIds: [proposal.proposalId],
+        autoAppliedWrite: { proposalIds: [proposal.proposalId], contentFingerprint },
       });
       // 実環境では上のmain通知に続いて、同じ保存を見たfs watcherの一般通知も届く。
       // 後発通知が先の非同期loadを追い越すraceを意図的に再現する。

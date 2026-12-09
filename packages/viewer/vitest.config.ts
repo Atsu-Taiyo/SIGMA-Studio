@@ -20,6 +20,12 @@ export default defineConfig({
         ),
       },
       {
+        find: "@sigma-studio/viewer-internal/flow-surface",
+        replacement: fileURLToPath(
+          new URL("../../apps/desktop/src/components/print/SigmaDocFlowSurface.tsx", import.meta.url),
+        ),
+      },
+      {
         find: "@sigma-studio/viewer-internal/schema",
         replacement: fileURLToPath(
           new URL("../../apps/desktop/src/lib/sigma-doc-schema.ts", import.meta.url),

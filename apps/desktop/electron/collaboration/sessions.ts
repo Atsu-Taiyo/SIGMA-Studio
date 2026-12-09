@@ -8,7 +8,7 @@ import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { createId } from "@/lib/id";
 import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
 import type { LocalSigmaDocStore } from "../local-sigma-doc-store";
-import { SharedDocument } from "../../src/features/collaboration/model/shared-document";
+import { REPAIR_RESERVE_BYTES, SharedDocument } from "../../src/features/collaboration/model/shared-document";
 import { repairIdsForSharing } from "../../src/features/collaboration/model/shareable-ids";
 import {
   fromBase64,
@@ -44,8 +44,8 @@ import { CollaborationAuth, collaborationConfig } from "./auth";
 import { PersonalDataClient } from "./personal-data";
 import { CollaborationProfiles } from "./profiles";
 import { ASSET_RECOVERY_REQUIRED, CollaborationHttpError, HeldRefusal, isAssetRefusal, isAssetUploadRefusal, isEditRefusal, readResponseBytes, readResponseJson, responseError, retryDelay, syncFailureStatus } from "./transport";
-import { documentImageReferences, mergedOperationId, mergeOperationUpdates, MISSING_IMAGE_PLACEHOLDER, STORAGE_SOURCE, updateAssetReferences } from "./asset-repair";
-import { parseSharedImage, prepareSharedAssets } from "./shared-assets";
+import { documentImageReferences, mergedOperationId, mergeOperationUpdates, MISSING_IMAGE_PLACEHOLDER, updateAssetReferences } from "./asset-repair";
+import { contentAssetId, parseSharedImage, prepareSharedAssets, sharedImageSource, STORAGE_SOURCE, storageAssetIds } from "./shared-assets";
 import { durableWrite, SharedDocumentJournal, type JournalSummary } from "./journal";
 import { logLedgerEvent } from "../ledger-log";
 import { isRemoteId, readAgentTokenCreation, readAgentTokenList, readAgentTokenRevocation, readAgentTokenRevocations, validBackup, validateAcknowledgements, validateApproval, validateDocumentIdentity, validateSnapshot, validateSync } from "./response-validation";
@@ -108,6 +108,12 @@ interface Session {
   followed?: { copyFileId: string; device: SigmaDocument; title: string };
   /** The record this one replaced by following the server's version, while edits may still name it. */
   followedFrom?: Session;
+  /**
+   * The repair of entities lost with their container that a window made after its edits (MISS.md
+   * R34), sent alone once the edits before it are taken (`sendRepair`). It is no edit, and the edits
+   * never build on it, so it is not in the journal: a refused one is dropped, a newer one replaces it.
+   */
+  repair?: { update: string; operationId: string };
 }
 /** Input stopped for a switch of a record, until every window that may write has answered (`inputPaused`). */
 interface InputPause {
@@ -389,7 +395,7 @@ export class CollaborationSessions {
     const entry = this.registry.files[fileId];
     if (Date.now() < (session.retryAt ?? 0)) return false;
     if (session.stopped || session.failed || entry.staged || entry.actorId !== this.auth?.user()?.id) return false;
-    if (!entry.initialized || session.journal.outbox().length ||
+    if (!entry.initialized || session.journal.outbox().length || session.repair ||
       (session.pendingAssetRevision ?? 0) !== (session.uploadedAssetRevision ?? 0)) return true;
     // Closed, clean documents catch up when viewed again. Only mounted views
     // need periodic reconciliation; durable pending work is retried above.
@@ -720,9 +726,7 @@ export class CollaborationSessions {
             const id = value.slice(20);
             if (!/^[A-Za-z0-9_-]{1,180}$/.test(id)) throw new Error("INVALID_ASSET");
             const response = await this.requestRaw(`/documents/${item.id}/recovery/assets/${id}`);
-            const source = `data:${response.headers.get("Content-Type")};base64,${Buffer.from(await readResponseBytes(response, MAX_ASSET_BYTES)).toString("base64")}`;
-            parseSharedImage(source);
-            return source;
+            return sharedImageSource(response.headers.get("Content-Type"), await readResponseBytes(response, MAX_ASSET_BYTES));
           }
           if (Array.isArray(value)) return Promise.all(value.map(replace));
           if (!isObject(value)) return value;
@@ -944,7 +948,7 @@ export class CollaborationSessions {
       if (!isObject(value)) return value;
       const result: Record<string, unknown> = {};
       for (const [key, child] of Object.entries(value)) {
-        const match = key === "src" && typeof child === "string" ? /^sigma-doc-storage:\/\/([A-Za-z0-9_-]{1,180})$/.exec(child) : null;
+        const match = key === "src" && typeof child === "string" ? STORAGE_SOURCE.exec(child) : null;
         if (!match) { result[key] = await embed(child); continue; }
         const id = match[1];
         if (!images.has(id) && totalAssetBytes >= previewAssetBudget) images.set(id, omittedImage);
@@ -978,9 +982,7 @@ export class CollaborationSessions {
               chunks.push(value);
             }
           } finally { reader.releaseLock(); }
-          const source = omitted ? omittedImage : `data:${response.headers.get("Content-Type")};base64,${Buffer.concat(chunks).toString("base64")}`;
-          parseSharedImage(source);
-          images.set(id, source);
+          images.set(id, omitted ? omittedImage : sharedImageSource(response.headers.get("Content-Type"), Buffer.concat(chunks)));
         }
         result[key] = images.get(id);
       }
@@ -1148,6 +1150,22 @@ export class CollaborationSessions {
       }
     });
   }
+  /**
+   * Keeps a window's repair of entities lost with their container (`CollaborationBridge.repair`,
+   * MISS.md R34) until the edits before it are taken. One the session cannot send is dropped.
+   */
+  repair(fileId: string, encoded: string, operationId: string, epoch: number, journal?: string): Promise<void> {
+    const session = this.sessions.get(fileId);
+    if (
+      !session || session.followed || epoch !== session.journal.binding.epoch ||
+      (journal !== undefined && journal !== path.basename(session.journal.directory)) ||
+      session.role === "viewer" || session.stopped || session.failed
+    )
+      return Promise.resolve();
+    session.repair = { update: encoded, operationId };
+    void this.backgroundFlush(fileId);
+    return Promise.resolve();
+  }
   private async backgroundFlush(fileId: string): Promise<void> {
     const session = this.sessions.get(fileId);
     if (!session || Date.now() < (session.retryAt ?? 0)) return;
@@ -1244,9 +1262,16 @@ export class CollaborationSessions {
       actorId: "remote",
       kind: "manual",
     });
+    // A viewer sends nothing: a repair kept from before is dropped like one the server refuses.
+    if (session.role === "viewer") session.repair = undefined;
     if (session.role === "viewer" && session.journal.outbox().length)
       throw new Error("READ_ONLY");
     await this.sendOutbox(fileId, prefix);
+    // A repair goes only after every edit before it: it may build on them. Edits taken meanwhile go first.
+    while (session.repair) {
+      if (session.journal.outbox().length) await this.sendOutbox(fileId, prefix);
+      else await this.sendRepair(fileId, prefix);
+    }
     await this.loadAssets(fileId, true);
     session.lastSynchronizedAt = Date.now();
     this.status(
@@ -1287,6 +1312,45 @@ export class CollaborationSessions {
         await session.journal.acknowledge(ack.operationId);
       }
     }
+  }
+  /**
+   * Sends the window's repair (`Session.repair`) alone. Once the server takes it, it is kept and given
+   * to the windows like the server's update (`receive`). Refused, it is dropped: the edits never built
+   * on it, and the entities stay lost until a window tries again. Put off the same way when the material
+   * would keep less than `REPAIR_RESERVE_BYTES` of room after it. Unsent for any other reason, it is
+   * kept for the next sync, unless a newer one came meanwhile.
+   */
+  private async sendRepair(fileId: string, prefix: string): Promise<void> {
+    const session = this.require(fileId);
+    const repair = session.repair;
+    if (!repair) return;
+    session.repair = undefined;
+    // Sent only while the material keeps room to spare after it, as the server measures it: the edits typed
+    // while it is on its way reach the server after it, and must not be refused for the room it took. This
+    // copy has the server's latest update (`synchronize` read it) and every edit of this device.
+    try {
+      session.journal.document.prepareUpdate(fromBase64(repair.update, MAX_UPDATE_BYTES), (document) => { parseSigmaDocument(document); }, REPAIR_RESERVE_BYTES).destroy();
+    } catch (error) {
+      logLedgerEvent(path.join(path.dirname(this.directory), "data"), "shared-document-repair-deferred", { fileId, cause: error instanceof Error ? error.message : "UNKNOWN" });
+      return;
+    }
+    const identity: OperationIdentity = { operationId: repair.operationId, actorId: this.registry.files[fileId].actorId, kind: "manual" };
+    try {
+      const result = await this.request<{ acks: { operationId: string; seq: number }[] }>(`${prefix}/updates`, {
+        protocol: 1,
+        epoch: session.journal.binding.epoch,
+        operations: [{ ...identity, update: repair.update }],
+      });
+      validateAcknowledgements(result, [repair.operationId]);
+    } catch (error) {
+      if (isEditRefusal(error) || isAssetRefusal(error)) {
+        logLedgerEvent(path.join(path.dirname(this.directory), "data"), "shared-document-repair-dropped", { fileId, ...refusalCause(error) });
+        return;
+      }
+      session.repair ??= repair;
+      throw error;
+    }
+    await this.receive(fileId, repair.update, identity);
   }
   private async receive(
     fileId: string,
@@ -2027,7 +2091,7 @@ export class CollaborationSessions {
               if (!assetId) {
                 try { image = parseSharedImage(value.src); source = value.src; } catch { /* no image inline: a placeholder */ }
               }
-              const replacement = createHash("sha256").update(image.bytes).digest("hex");
+              const replacement = contentAssetId(image.bytes);
               added.set(replacement, source);
               value.src = `sigma-doc-storage://${replacement}`;
               if (typeof value.mimeType === "string" || value.mimeType === null) value.mimeType = image.type;
@@ -2141,9 +2205,7 @@ export class CollaborationSessions {
     const response = await this.requestRaw(
       `/documents/${session.journal.binding.sharedDocumentId}/assets/${assetId}`,
     );
-    const type = response.headers.get("Content-Type");
-    const value = `data:${type};base64,${Buffer.from(await readResponseBytes(response, MAX_ASSET_BYTES)).toString("base64")}`;
-    parseSharedImage(value);
+    const value = sharedImageSource(response.headers.get("Content-Type"), await readResponseBytes(response, MAX_ASSET_BYTES));
     await durableWrite(
       path.join(folder, `${assetId}.json`),
       JSON.stringify({ source: value, uploaded: true }),
@@ -2589,9 +2651,7 @@ export class CollaborationSessions {
       if (!document || !JSON.stringify(document).includes(reference)) continue;
       try {
         const response = await this.requestRaw(`/documents/${entry.sharedDocumentId}/assets/${assetId}`);
-        const source = `data:${response.headers.get("Content-Type")};base64,${Buffer.from(await readResponseBytes(response, MAX_ASSET_BYTES)).toString("base64")}`;
-        parseSharedImage(source);
-        return source;
+        return sharedImageSource(response.headers.get("Content-Type"), await readResponseBytes(response, MAX_ASSET_BYTES));
       } catch (error) {
         if (!(error instanceof CollaborationHttpError && [403, 404, 410].includes(error.status)) && !(error instanceof Error && error.message === "INVALID_ASSET")) throw error;
       }
@@ -2816,21 +2876,3 @@ function isPresenceParticipant(value: unknown): value is PresenceParticipant {
 
 const MAX_VERSION_ASSETS = 500;
 
-/** The `sigma-doc-storage://` image ids a document refers to. */
-function storageAssetIds(document: unknown): string[] {
-  const ids = new Set<string>();
-  const visit = (value: unknown): void => {
-    if (typeof value === "string") {
-      const match = /^sigma-doc-storage:\/\/([A-Za-z0-9_-]{1,180})$/.exec(value);
-      if (match) ids.add(match[1]);
-      return;
-    }
-    if (Array.isArray(value)) {
-      for (const child of value) visit(child);
-      return;
-    }
-    if (isObject(value)) for (const child of Object.values(value)) visit(child);
-  };
-  visit(document);
-  return [...ids];
-}

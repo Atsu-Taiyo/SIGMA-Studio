@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { exposeAutoAppliedContentFingerprint, installDesktopRuntimeMock } from "./desktop-runtime-mock";
 import type { ParagraphNode, SigmaBlock, SigmaDocument } from "@/types/sigma-doc";
 import { pageProposalControls } from "./ai-proposal-controls";
 
@@ -329,7 +329,7 @@ test("Issue 3: Ctrl+Z undoes an applied proposal in one step (body restored + st
   const proposalId = Object.keys(statuses)[0];
 
   // 本文と提案statusは承認の後処理より先に反映される。処理中のUndoを止める既存ガードの解除を待つ。
-  await expect(page.locator('[data-edit-guard-id="ai-document-write-in-progress"]')).toHaveCount(0);
+  await expect(page.locator('[data-edit-guard-id="document-replacement-in-progress"]')).toHaveCount(0);
 
   // Ctrl+Z 1手: 本文が適用前に戻り、提案ストアも reverted になる。
   await page.locator(".editor-canvas").click({ position: { x: 8, y: 400 } });
@@ -345,6 +345,7 @@ test("Issue 3: Ctrl+Z undoes an applied proposal in one step (body restored + st
 });
 
 test("auto-applied proposal is one undo step and preserves earlier document history", async ({ page }) => {
+  await exposeAutoAppliedContentFingerprint(page);
   await setup(page);
 
   const paragraphA = page.locator('.text-flow-editor [data-sigma-doc-id="para_a"]').first();
@@ -362,7 +363,7 @@ test("auto-applied proposal is one undo step and preserves earlier document hist
   await expect(page.locator(PAGE_PROPOSAL_CARD)).toBeVisible({ timeout: 20_000 });
 
   const proposalId = await page.evaluate(() => (
-    window as unknown as { __autoApplyFirstPendingProposal: () => string | null }
+    window as unknown as { __autoApplyFirstPendingProposal: () => Promise<string | null> }
   ).__autoApplyFirstPendingProposal());
   expect(proposalId).toBeTruthy();
   await expect(page.locator(PAGE_PROPOSAL_CARD)).toBeHidden();

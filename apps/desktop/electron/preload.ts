@@ -1,3 +1,4 @@
+import type { DesktopPageExportPayload } from "@/types/desktop";
 import { contextBridge, ipcRenderer } from "electron";
 import type { CreateAgentToken } from "@/features/collaboration/model/agent-tokens";
 
@@ -78,6 +79,7 @@ const desktopAPI = {
     start: (fileId: string, document: unknown) => ipcRenderer.invoke("collaboration:start", fileId, document),
     join: (token: string) => ipcRenderer.invoke("collaboration:join", token),
     update: (fileId: string, update: string, operationId: string, kind: string, epoch: number, journal?: string) => ipcRenderer.invoke("collaboration:update", fileId, update, operationId, kind, epoch, journal),
+    repair: (fileId: string, update: string, operationId: string, epoch: number, journal?: string) => ipcRenderer.invoke("collaboration:repair", fileId, update, operationId, epoch, journal),
     flush: (fileId: string, online?: boolean) => ipcRenderer.invoke("collaboration:flush", fileId, online),
     approve: (fileId: string, approval: unknown) => ipcRenderer.invoke("collaboration:approve", fileId, approval),
     members: (fileId: string) => ipcRenderer.invoke("collaboration:members", fileId),
@@ -528,14 +530,10 @@ const desktopAPI = {
     saveSigmaDoc(payload: { suggestedName?: string; data: string }): Promise<{ filePath: string } | null> {
       return ipcRenderer.invoke("file:save-sigma-doc", payload);
     },
-    exportPdf(payload: {
-      suggestedName?: string;
-      surfaceId: string;
-      revision: number;
-      pageCount: number;
-      pageWidthMm: number;
-      pageHeightMm: number;
-    }): Promise<{ filePath: string; pageCount: number } | null> {
+    exportTex(payload: DesktopPageExportPayload) {
+      return ipcRenderer.invoke("file:export-tex", payload);
+    },
+    exportPdf(payload: DesktopPageExportPayload): Promise<{ filePath: string; pageCount: number } | null> {
       return ipcRenderer.invoke("file:export-pdf", payload);
     },
     saveToDownloads(payload: { fileName: string; dataBase64: string }): Promise<{ filePath: string }> {

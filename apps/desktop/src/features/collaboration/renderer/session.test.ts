@@ -3,7 +3,8 @@ import { createBlankDocument } from "@/lib/blank-document";
 import { SharedDocument } from "../model/shared-document";
 import { richText } from "../model/rich-text";
 import type { ObjectValue } from "../model/value";
-import { toBase64 } from "../model/protocol";
+import { MAX_DOCUMENT_BYTES, toBase64 } from "../model/protocol";
+import { SharedDocument as SharedDocument0547 } from "../../../../tests/fixtures/collaboration-v0.547.0/shared-document";
 import type { CollaborationBridge } from "../model/bridge";
 import { fitPresenceStateToWireBudget, RendererDocumentSession } from "./session";
 import { MAX_PRESENCE_MESSAGE_BYTES } from "../model/presence";
@@ -622,7 +623,7 @@ it("keeps the sync detail main sends with each status, and editing continues whi
   expect(session.syncDetail).toEqual({ pendingOperations: 0, pendingAssets: 0 });
 });
 
-it("sends the repair of a shape lost with its container, and undo keeps it (MISS.md R34)", async () => {
+it("hands main the repair of a shape lost with its container after the edit, shows it once taken, and undo keeps it (MISS.md R34)", async () => {
   const document = createBlankDocument();
   document.content = [{ type: "paragraph", id: "p1", children: [{ type: "text", text: "本文" }] }];
   const origin = new SharedDocument();
@@ -642,20 +643,33 @@ it("sends the repair of a shape lost with its container, and undo keeps it (MISS
   const server = new SharedDocument(origin.snapshot());
   const shapeIds = (value: { pageLayout?: { overlay?: { overlaySnapshot?: { shapes: { id: string }[] } } } }) =>
     (value.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).map((shape) => shape.id).sort();
-  const update = vi.fn(async (_fileId: string, payload: string) => { void payload; });
+  const writes: string[] = [];
+  const update = vi.fn(async (_fileId: string, payload: string) => { writes.push("update"); void payload; });
+  const repair = vi.fn(async (_fileId: string, payload: string, _operationId: string, epoch: number) => { writes.push("repair"); void payload; void epoch; });
   const session = new RendererDocumentSession(
     { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(origin.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
-    { update, presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+    { update, repair, presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
   );
   sessions.push(session);
   try {
     expect(shapeIds(session.project())).toHaveLength(1);
     const before = session.project();
     const edited = session.change(before, { ...before, content: [{ type: "paragraph", id: "p1", children: [{ type: "text", text: "本文を直す" }] }] });
-    expect(shapeIds(edited)).toEqual(["shape_0", "shape_1"]);
-    await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(2));
-    for (const [, payload] of update.mock.calls) server.applyUpdate(Uint8Array.from(Buffer.from(payload, "base64")));
+    // The repair is not applied here: this window's edits never build on it.
+    expect(shapeIds(edited)).toHaveLength(1);
+    await vi.waitFor(() => expect(repair).toHaveBeenCalledOnce());
+    expect(writes).toEqual(["update", "repair"]);
+    expect(repair.mock.calls[0][3]).toBe(1);
+    const [[, edit], [, offered]] = [update.mock.calls[0], repair.mock.calls[0]];
+    for (const payload of [edit, offered]) {
+      const bytes = Uint8Array.from(Buffer.from(payload, "base64"));
+      server.prepareUpdate(bytes, () => {}).destroy();
+      server.applyUpdate(bytes);
+    }
     expect(shapeIds(server.project() as never)).toEqual(["shape_0", "shape_1"]);
+    // Main gives it back once the server takes it.
+    session.receive({ type: "update", fileId: "file", epoch: 1, update: offered, identity: { operationId: repair.mock.calls[0][2], actorId: "self", kind: "manual" } });
+    expect(shapeIds(session.project())).toEqual(["shape_0", "shape_1"]);
     const undone = session.restore("undo")!;
     expect(JSON.stringify(undone.content)).toContain("本文\"");
     expect(shapeIds(undone)).toEqual(["shape_0", "shape_1"]);
@@ -665,3 +679,96 @@ it("sends the repair of a shape lost with its container, and undo keeps it (MISS
     devices.forEach((device) => device.destroy());
   }
 });
+
+/** About 1 MiB of quotes, twice that in JSON (Internal #46's review wrote 1,049,298 bytes of them). */
+const QUOTES = '"'.repeat(1_050_000);
+const NEAR_LIMIT_EDITS = [
+  // Internal #46's first review: the stored material 64 bytes under the size limit.
+  { name: "a short edit on a material 64 bytes under the limit", text: "本文を直す", size: "state" },
+  // Its second review: an edit the server takes alone, after which the material's JSON is 61 bytes under the limit.
+  { name: "an edit with quotes that leaves the JSON 61 bytes under the limit", text: QUOTES, size: "json" },
+] as const;
+
+it.each(NEAR_LIMIT_EDITS)("sends $name, and no repair of a lost shape that does not fit (MISS.md R34)", async ({ text, size }) => {
+  const shapeIds = (value: { pageLayout?: { overlay?: { overlaySnapshot?: { shapes: { id: string }[] } } } }) =>
+    (value.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).map((shape) => shape.id).sort();
+  /** Two devices added the first shape at once on a material with a long paragraph; one shape is no longer shown. */
+  const material = (filler: number) => {
+    const document = createBlankDocument();
+    document.content = [
+      { type: "paragraph", id: "p1", children: [{ type: "text", text: "本文" }] },
+      { type: "paragraph", id: "p2", children: [{ type: "text", text: "x".repeat(filler) }] },
+    ];
+    const origin = new SharedDocument();
+    origin.doc.clientID = 1;
+    origin.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+    const seed = origin.snapshot();
+    [2, 3].forEach((clientID) => {
+      const device = new SharedDocument(seed);
+      device.doc.clientID = clientID;
+      const before = device.project();
+      const after = structuredClone(before) as ObjectValue & { pageLayout: ObjectValue };
+      after.pageLayout.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [{
+        id: `shape_${clientID}`, type: "geo", x: clientID * 100, y: 20, rotation: 0,
+        props: { w: 100, h: 60, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" },
+      }] } };
+      device.change(before, after);
+      origin.applyUpdate(device.difference(origin.vector()));
+      device.destroy();
+    });
+    const state = origin.snapshot();
+    origin.destroy();
+    return state;
+  };
+  const edit = (value: ObjectValue) => ({
+    ...value,
+    content: [{ type: "paragraph", id: "p1", children: [{ type: "text", text }] }, ...(value.content as ObjectValue[]).slice(1)],
+  });
+  /** The stored size, or the JSON's after the edit by 0.547.0's code, which does not repair. */
+  const measure = (state: Uint8Array) => {
+    if (size === "state") return state.byteLength;
+    const replica = new SharedDocument0547(state);
+    const before = replica.project();
+    replica.change(before, edit(before));
+    const bytes = new TextEncoder().encode(JSON.stringify(replica.project())).byteLength;
+    replica.destroy();
+    return bytes;
+  };
+  const target = MAX_DOCUMENT_BYTES - (size === "state" ? 64 : 61);
+  let filler = 3_000_000;
+  let state = material(filler);
+  for (let round = 0; round < 3 && measure(state) !== target; round++) {
+    filler += target - measure(state);
+    state = material(filler);
+  }
+  expect(measure(state)).toBe(target);
+  // The server in use has 0.547.0's copy, which has no repair (MISS.md R34).
+  const server = new SharedDocument0547(state);
+  expect(shapeIds(server.project() as never)).toEqual(["shape_3"]);
+  const update = vi.fn(async (_fileId: string, payload: string) => { void payload; });
+  const repair = vi.fn(async () => {});
+  const session = new RendererDocumentSession(
+    { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: "doc", localFileId: "file" }, state: toBase64(state), role: "editor", status: "saved", actorId: "self", assets: {} },
+    { update, repair, presence: vi.fn(async () => {}), flush: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+  );
+  sessions.push(session);
+  try {
+    const before = session.project();
+    const edited = session.change(before, edit(before as unknown as ObjectValue) as unknown as typeof before);
+    await session.flush();
+    // Every operation the app sends, in order, passes the server's check: nothing waits behind a refused repair.
+    for (const [, payload] of update.mock.calls) {
+      const bytes = Uint8Array.from(Buffer.from(payload, "base64"));
+      server.prepareUpdate(bytes, () => {}).destroy();
+      server.applyUpdate(bytes);
+    }
+    expect(update).toHaveBeenCalledTimes(1);
+    // The repair does not fit this window's copy either: it is not even handed to main.
+    expect(repair).not.toHaveBeenCalled();
+    expect(((server.project().content as ObjectValue[])[0].children as ObjectValue[])[0].text).toBe(text);
+    // The shape waits for room, on this window too.
+    expect(shapeIds(edited)).toEqual(["shape_3"]);
+  } finally {
+    server.destroy();
+  }
+}, 180_000);
