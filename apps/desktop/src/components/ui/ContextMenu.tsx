@@ -1,7 +1,7 @@
 "use client";
 
 import { DropdownMenu as MenuPrimitive } from "radix-ui";
-import { useRef, useState, type ComponentPropsWithoutRef, type ReactNode, type SyntheticEvent } from "react";
+import { useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode, type SyntheticEvent } from "react";
 import { createPortal } from "react-dom";
 
 import { MenuPortalHostProvider, MenuSubTrigger } from "./Menu";
@@ -90,6 +90,12 @@ export function ContextMenu({
   // 開く前に焦点があった所と、メニューの置き場所。どちらも最初に描くとき (メニューがまだ無いとき) に1回だけ決める。
   const [{ returnFocus, portalHost }] = useState(() => findOpeningContext(point));
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const menuKey = `${point.x}:${point.y}`;
+  // いま開いている面の基準点。開き直して消えた古い面の後始末を、メニューを閉じたときと見分ける。
+  const openMenuKeyRef = useRef(menuKey);
+  useLayoutEffect(() => {
+    openMenuKeyRef.current = menuKey;
+  }, [menuKey]);
 
   if (typeof document === "undefined") {
     return null;
@@ -98,7 +104,7 @@ export function ContextMenu({
     // 基準点が変わったら (開いたまま別の所を右クリックした) 新しいメニューとして開き直す。
     // Radix は基準点の大きさの変化しか見ないので、同じ面のまま動かすと元の位置に残る。
     <MenuPortalHostProvider value={portalHost}>
-      <MenuPrimitive.Root key={`${point.x}:${point.y}`} open modal={false} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <MenuPrimitive.Root key={menuKey} open modal={false} onOpenChange={(open) => { if (!open) onClose(); }}>
         {createPortal(
           <MenuPrimitive.Trigger asChild>
             <span
@@ -142,6 +148,9 @@ export function ContextMenu({
               onEscapeKeyDown={stopEscapePropagation(onEscapeKeyDown)}
               onCloseAutoFocus={(event) => {
                 event.preventDefault();
+                // 開き直して古い面が消えただけなら焦点を動かさない。ここで戻すと、焦点が新しい面の外へ出たとして
+                // 新しいメニューまで閉じる。
+                if (openMenuKeyRef.current !== menuKey) return;
                 const active = document.activeElement;
                 const focusLeftWithMenu = !active || active === document.body || Boolean(contentRef.current?.contains(active));
                 const target = returnFocus;

@@ -48,7 +48,7 @@ function focusedText(): string {
 }
 
 /** 呼び出し側と同じ形: 開いている間だけメニューを描き、閉じたら state を消す。 */
-function Harness({ children, onClose }: { children: ReactNode; onClose?: () => void }) {
+function Harness({ children, onClose, point = { x: 40, y: 60 } }: { children: ReactNode; onClose?: () => void; point?: { x: number; y: number } }) {
   const [open, setOpen] = useState(true);
   return (
     <div>
@@ -57,7 +57,7 @@ function Harness({ children, onClose }: { children: ReactNode; onClose?: () => v
       {open && (
         <ContextMenu
           aria-label="本文操作"
-          point={{ x: 40, y: 60 }}
+          point={point}
           onClose={() => {
             setOpen(false);
             onClose?.();
@@ -186,6 +186,36 @@ describe("ContextMenu", () => {
     } finally {
       window.removeEventListener("keydown", listen);
     }
+  });
+
+  it("stays open and focused when it reopens at another point, and still gives focus back on Escape", async () => {
+    const onClose = vi.fn();
+    render(<div />);
+    const body = document.createElement("textarea");
+    container.append(body);
+    body.focus();
+    render(<Harness onClose={onClose}>{standardItems()}</Harness>);
+    expect(menu()!.contains(document.activeElement)).toBe(true);
+
+    // 開いたまま別の所を右クリックした: 呼び出し側は state の座標だけを変える。
+    await act(async () => {
+      root.render(<Harness onClose={onClose} point={{ x: 200, y: 120 }}>{standardItems()}</Harness>);
+      for (let tick = 0; tick < 2; tick += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+    expect(menu()!.contains(document.activeElement)).toBe(true);
+    const anchor = document.querySelector<HTMLElement>("[data-context-menu-anchor]")!;
+    expect([anchor.style.left, anchor.style.top]).toEqual(["200px", "120px"]);
+
+    await press(document.activeElement!, "Escape");
+    // 開き直した面では、閉じたあとの焦点の戻し (FocusScope の unmount の setTimeout) がもう数拍遅れる。
+    await act(async () => {
+      for (let tick = 0; tick < 3; tick += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(menu()).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(body);
   });
 
   it("runs the item on Enter and does not pull focus back when the item moved it", async () => {
