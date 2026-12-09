@@ -114,6 +114,17 @@ type PendingDeleteConfirmation =
   | { kind: "file"; file: WorkspaceFileSummary }
   | { kind: "selection"; keys: string[] };
 
+/**
+ * 一覧や窓が動いたら、右クリックメニューを閉じる (開いた場所から離れるので)。メニューの中の送り (背の低い窓で
+ * 項目がはみ出すとき・矢印キーで先の項目へ移ったとき) では閉じない。
+ */
+function closeOnScrollOutsideMenu(close: () => void): (event: Event) => void {
+  return (event) => {
+    if (event.target instanceof Element && event.target.closest("[data-radix-menu-content]")) return;
+    close();
+  };
+}
+
 function listWorkspaceOverviewWithTimeout(
   workspaceId: string | null | undefined,
   t: Translate<"workspace">,
@@ -560,6 +571,7 @@ export function WorkspaceManager() {
     }
 
     const closeMenu = () => setContextMenu(null);
+    const closeMenuOnScroll = closeOnScrollOutsideMenu(closeMenu);
     const closeMenuOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         closeMenu();
@@ -568,12 +580,12 @@ export function WorkspaceManager() {
 
     window.addEventListener("click", closeMenu);
     window.addEventListener("resize", closeMenu);
-    window.addEventListener("scroll", closeMenu, true);
+    window.addEventListener("scroll", closeMenuOnScroll, true);
     window.addEventListener("keydown", closeMenuOnEscape);
     return () => {
       window.removeEventListener("click", closeMenu);
       window.removeEventListener("resize", closeMenu);
-      window.removeEventListener("scroll", closeMenu, true);
+      window.removeEventListener("scroll", closeMenuOnScroll, true);
       window.removeEventListener("keydown", closeMenuOnEscape);
     };
   }, [contextMenu]);
@@ -584,6 +596,7 @@ export function WorkspaceManager() {
     }
 
     const closeMenu = () => setFileActionMenu(null);
+    const closeMenuOnScroll = closeOnScrollOutsideMenu(closeMenu);
     const closeMenuOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         closeMenu();
@@ -592,12 +605,12 @@ export function WorkspaceManager() {
 
     window.addEventListener("click", closeMenu);
     window.addEventListener("resize", closeMenu);
-    window.addEventListener("scroll", closeMenu, true);
+    window.addEventListener("scroll", closeMenuOnScroll, true);
     window.addEventListener("keydown", closeMenuOnEscape);
     return () => {
       window.removeEventListener("click", closeMenu);
       window.removeEventListener("resize", closeMenu);
-      window.removeEventListener("scroll", closeMenu, true);
+      window.removeEventListener("scroll", closeMenuOnScroll, true);
       window.removeEventListener("keydown", closeMenuOnEscape);
     };
   }, [fileActionMenu]);
@@ -608,6 +621,7 @@ export function WorkspaceManager() {
     }
 
     const closeMenu = () => setWorkspaceNavContextMenu(null);
+    const closeMenuOnScroll = closeOnScrollOutsideMenu(closeMenu);
     const closeMenuOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         closeMenu();
@@ -616,12 +630,12 @@ export function WorkspaceManager() {
 
     window.addEventListener("click", closeMenu);
     window.addEventListener("resize", closeMenu);
-    window.addEventListener("scroll", closeMenu, true);
+    window.addEventListener("scroll", closeMenuOnScroll, true);
     window.addEventListener("keydown", closeMenuOnEscape);
     return () => {
       window.removeEventListener("click", closeMenu);
       window.removeEventListener("resize", closeMenu);
-      window.removeEventListener("scroll", closeMenu, true);
+      window.removeEventListener("scroll", closeMenuOnScroll, true);
       window.removeEventListener("keydown", closeMenuOnEscape);
     };
   }, [workspaceNavContextMenu]);
@@ -1616,6 +1630,7 @@ export function WorkspaceManager() {
           <WorkspaceNavContextMenu
             menu={workspaceNavContextMenu}
             workspace={workspace}
+            onClose={() => setWorkspaceNavContextMenu(null)}
             canRename={workspace.id !== SHARED_ITEMS_WORKSPACE_ID && canEditItem(workspace, "rename")}
             canDelete={workspace.id !== SHARED_ITEMS_WORKSPACE_ID && canEditItem(workspace, "deleteRootShare")}
             canCreate={workspace.id !== SHARED_ITEMS_WORKSPACE_ID && canEditItem(workspace, "createChildren")}
@@ -1646,6 +1661,7 @@ export function WorkspaceManager() {
           <WorkspaceFileActionMenu
             menu={fileActionMenu}
             file={file}
+            onClose={() => setFileActionMenu(null)}
             canRename={canEditItem(file, "rename")}
             canDelete={canDeleteItem(file)}
             onShare={() => share(file.sharing ? { source: "shared", shared: file.sharing.target }
@@ -1666,6 +1682,11 @@ export function WorkspaceManager() {
       {contextMenu && (
         <WorkspaceCreateContextMenu
           menu={contextMenu}
+          folderName={(() => {
+            const folder = contextMenu.folderId ? folders.find((item) => item.id === contextMenu.folderId) : undefined;
+            return folder ? resolveFolderDisplayName(folder) : undefined;
+          })()}
+          onClose={() => setContextMenu(null)}
           canRename={canEditItem(folders.find((item) => item.id === contextMenu.folderId), "rename")}
           canDelete={canDeleteItem(folders.find((item) => item.id === contextMenu.folderId))}
           canCreate={canCreateAt(contextMenu.folderId)}

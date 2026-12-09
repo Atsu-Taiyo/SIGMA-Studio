@@ -118,8 +118,9 @@ function moveTabFocusAmongControls(event: KeyboardEvent<HTMLDivElement>, itemBef
  *   描かれるので、伝えると、キャンバスがクリックを図形の選択やドラッグの始まりと、キーを図形の移動・削除と、
  *   右クリックを次のメニューを開く操作と読む。ボタンを離す操作 (pointerup) も、紙面が本文へ焦点を移す
  *   きっかけにするので止める (止めないと、焦点が外へ出たとしてメニューが閉じ、項目のクリックが届かない)。
- * - メニューを開いた操作から続くボタンの解放 (右ボタンを押して開き、そのまま項目の上で離す) では、どの項目も
- *   実行しない。項目を実行するのは、メニューの中で押し始めたクリックとキー操作だけ。
+ * - 項目を実行するのは、メニューの中で押し始めた主ボタン (マウスの左ボタン・タッチ・ペン先) の操作とキー操作だけ。
+ *   メニューを開いた操作から続く解放 (右ボタンを押して開き、そのまま項目の上で離す) と、開いているメニューの中で
+ *   右ボタンや Control+クリック (macOS) を押し直して別の項目の上で離す操作では、どの項目も実行しない。
  * - メニューの中に項目ではない入力欄 (スライダーなど) があれば、Tab で入り、Tab・Shift+Tab で項目へ戻る。
  */
 export function ContextMenu({
@@ -145,12 +146,13 @@ export function ContextMenu({
   useLayoutEffect(() => {
     openMenuKeyRef.current = menuKey;
   }, [menuKey]);
-  // いまのボタンの押し下げがメニューの中で始まったか。どこで押しても window で一度消し (React より先に届く)、
-  // メニューの中なら下の包みで立てる。開いた操作の押し下げはメニューができる前なので、立っていない。
-  const pressStartedInMenuRef = useRef(false);
+  // いまのボタンの押し下げが、メニューの中で始まった主ボタンの押し下げか。どこで押しても window で一度消し
+  // (React より先に届く)、メニューの中の主ボタンなら下の包みで立てる。開いた操作の押し下げはメニューができる前
+  // なので、立っていない。
+  const primaryPressStartedInMenuRef = useRef(false);
   useEffect(() => {
     const forgetPress = () => {
-      pressStartedInMenuRef.current = false;
+      primaryPressStartedInMenuRef.current = false;
     };
     window.addEventListener("pointerdown", forgetPress, true);
     return () => window.removeEventListener("pointerdown", forgetPress, true);
@@ -181,13 +183,14 @@ export function ContextMenu({
               (面の角丸の外) に当たることがあるので、包みごと囲んで止める。 */}
           <div
             style={{ display: "contents" }}
-            onPointerDownCapture={() => {
-              pressStartedInMenuRef.current = true;
+            onPointerDownCapture={(event) => {
+              // タッチとペン先の接触も button 0 で届く。右ボタン・中ボタン・ペンの横のボタンは立てない。
+              primaryPressStartedInMenuRef.current = event.button === 0;
             }}
             onPointerUpCapture={(event) => {
-              // Radix の項目は、その上で押し始めていない pointerup を click に変えて実行する (押したまま項目へ
-              // 動かして離すと選ぶ)。メニューの外で押し始めた解放は既定を止め、その変換をさせない。
-              if (!pressStartedInMenuRef.current) event.preventDefault();
+              // Radix の項目は、その上で押し始めていない pointerup を click に変えて実行する (左ボタンを押したまま
+              // 項目へ動かして離すと選ぶ)。その変換は、メニューの中で押し始めた主ボタンの解放にだけ許す。
+              if (event.button !== 0 || !primaryPressStartedInMenuRef.current) event.preventDefault();
             }}
             onPointerDown={stopReactPropagation}
             onPointerMove={stopReactPropagation}
@@ -199,6 +202,9 @@ export function ContextMenu({
             onKeyDown={stopReactPropagation}
             onKeyUp={stopReactPropagation}
             onContextMenu={(event) => {
+              // macOS の Control+クリックは button 0 の押し下げで始まり、解放より先に contextmenu が届く。
+              // 右クリックとして扱い、続く解放では項目を実行しない。
+              primaryPressStartedInMenuRef.current = false;
               event.preventDefault();
               event.stopPropagation();
             }}

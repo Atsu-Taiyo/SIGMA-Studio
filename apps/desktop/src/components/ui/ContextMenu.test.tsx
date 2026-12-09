@@ -249,6 +249,41 @@ describe("ContextMenu", () => {
     expect(menu()).toBeNull();
   });
 
+  it("does not run an item when a right press or a Control+click inside the open menu is released over another item", async () => {
+    render(<Harness>{standardItems()}</Harness>);
+    const pointer = (type: string, target: Element, init: PointerEventInit) => act(() => {
+      target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: "mouse", ...init }));
+    });
+
+    // 開いているメニューの「複製」の上で右ボタンを押し直し、「削除」の上で離す。
+    pointer("pointerdown", item("複製"), { button: 2, buttons: 2 });
+    pointer("pointerup", item("削除"), { button: 2, buttons: 0 });
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(menu()).not.toBeNull();
+
+    // macOS の Control+クリックは左ボタン (button 0) で押し、離す前に contextmenu が届く。これも右クリックと同じ。
+    pointer("pointerdown", item("複製"), { button: 0, buttons: 1, ctrlKey: true });
+    act(() => {
+      item("複製").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 0, ctrlKey: true }));
+    });
+    pointer("pointerup", item("削除"), { button: 0, buttons: 0, ctrlKey: true });
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(menu()).not.toBeNull();
+  });
+
+  it.each(["mouse", "touch", "pen"])("runs the item where a primary %s press that started inside the menu is released", async (pointerType) => {
+    render(<Harness>{standardItems()}</Harness>);
+    // 左ボタン・指・ペン先で「複製」を押し、押したまま「削除」へ動かして離すと、離した「削除」を実行する (Radix の動き)。
+    act(() => {
+      item("複製").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerId: 1, pointerType, button: 0, buttons: 1 }));
+    });
+    act(() => {
+      item("削除").dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerId: 1, pointerType, button: 0, buttons: 0 }));
+    });
+    expect(onSelect).toHaveBeenCalledWith("delete");
+    expect(menu()).toBeNull();
+  });
+
   it("enters a control that is not an item with Tab, leaves it back to the item, and closes from it on Escape", async () => {
     render(<div />);
     const body = document.createElement("textarea");

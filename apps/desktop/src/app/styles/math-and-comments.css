@@ -174,8 +174,7 @@
 .shape-menu,
 .inline-math-toolbar-popover,
 .color-popover,
-.find-widget,
-.workspace-context-menu {
+.find-widget {
   animation: ui-menu-in 120ms ease both;
   transform-origin: top;
 }
@@ -233,8 +232,7 @@
 .mcp-proposal-button,
 .report-issue-button,
 .button,
-.workspace-nav-item,
-.workspace-context-menu button {
+.workspace-nav-item {
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
@@ -1834,7 +1832,6 @@
   .shape-menu,
   .color-popover,
   .find-widget,
-  .workspace-context-menu,
 	  .material-library-backdrop,
 	  .material-add-backdrop,
 	  .material-edit-backdrop,

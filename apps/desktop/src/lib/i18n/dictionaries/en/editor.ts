@@ -425,6 +425,7 @@ export const editor = {
     paneLabel: "Pane {{index}}",
     splitRight: "Open beside on the right",
     splitDown: "Open below",
+    tabMenu: "Actions for the {{title}} tab",
     untitled: "Untitled material",
     aiEdit: "AI editing",
     close: "Close {{title}}",

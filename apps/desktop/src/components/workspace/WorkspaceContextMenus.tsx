@@ -1,7 +1,8 @@
 "use client";
 
 import { Bookmark, Building2, FilePlus, FolderPlus, LayoutTemplate, Pencil, Share2, Trash2 } from "lucide-react";
-import { WorkspaceMenuSurface } from "./WorkspaceMenuSurface";
+
+import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
 
 import type { WorkspaceFileSummary } from "@/lib/workspace-repository";
 import type { WorkspaceSummary } from "@/lib/runtime/types";
@@ -27,8 +28,14 @@ export type WorkspaceNavContextMenuState = {
   workspaceId: string;
 };
 
+/** 教材一覧のメニューの項目のアイコンの大きさ (前と同じ)。 */
+const ICON_SIZE = 15;
+
 interface WorkspaceCreateContextMenuProps {
   menu: WorkspaceContextMenuState;
+  /** メニューを開いたフォルダの名前 (メニューの名前に使う)。フォルダの外で開いたときは無し。 */
+  folderName?: string;
+  onClose: () => void;
   onCreateFolder: (folderId: string | null) => void;
   onCreateDocument: (folderId: string | null) => void;
   onCreateWorkspace: () => void;
@@ -45,6 +52,8 @@ interface WorkspaceCreateContextMenuProps {
 
 export function WorkspaceCreateContextMenu({
   menu,
+  folderName,
+  onClose,
   onCreateFolder,
   onCreateDocument,
   onCreateWorkspace,
@@ -62,74 +71,49 @@ export function WorkspaceCreateContextMenu({
 
   const folderId = menu.folderId;
   return (
-    <WorkspaceMenuSurface
+    <ContextMenu
       className="workspace-context-menu"
-      role="menu"
-      style={{ left: menu.x, top: menu.y }}
+      // フォルダで開いたときはそのフォルダの操作、フォルダの外 (「新規」のボタン・一覧の余白) では新規作成のメニュー。
+      aria-label={folderId !== null && folderName ? t("action.itemMenu", { replace: { name: folderName } }) : t("action.new")}
+      point={menu}
+      onClose={onClose}
     >
-      {onShare && <button type="button" role="menuitem" onClick={onShare}><Share2 size={15} /><span>{tc("collaboration.shareAction")}</span></button>}
+      {onShare && <ContextMenuItem icon={<Share2 size={ICON_SIZE} />} onSelect={onShare}>{tc("collaboration.shareAction")}</ContextMenuItem>}
       {folderId !== null && (
         <>
           {onToggleFolderBookmark && (
-            <button type="button" role="menuitem" onClick={() => onToggleFolderBookmark(folderId)}>
-              <Bookmark size={15} fill={folderBookmarked ? "currentColor" : "none"} />
-              <span>{t(folderBookmarked ? "bookmarks.menuRemove" : "bookmarks.menuAdd")}</span>
-            </button>
+            <ContextMenuItem
+              icon={<Bookmark size={ICON_SIZE} fill={folderBookmarked ? "currentColor" : "none"} />}
+              onSelect={() => onToggleFolderBookmark(folderId)}
+            >
+              {t(folderBookmarked ? "bookmarks.menuRemove" : "bookmarks.menuAdd")}
+            </ContextMenuItem>
           )}
-          <button
-            type="button"
-            role="menuitem"
-            disabled={!canRename}
-            onClick={() => onRenameFolder(folderId)}
-          >
-            <Pencil size={15} />
-            <span>{t("action.rename")}</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="danger"
-            disabled={!canDelete}
-            onClick={() => onDeleteFolder(folderId)}
-          >
-            <Trash2 size={15} />
-            <span>{t("action.deleteShort")}</span>
-          </button>
+          <ContextMenuItem icon={<Pencil size={ICON_SIZE} />} disabled={!canRename} onSelect={() => onRenameFolder(folderId)}>
+            {t("action.rename")}
+          </ContextMenuItem>
+          <ContextMenuItem icon={<Trash2 size={ICON_SIZE} />} danger disabled={!canDelete} onSelect={() => onDeleteFolder(folderId)}>
+            {t("action.deleteShort")}
+          </ContextMenuItem>
         </>
       )}
-      <button
-        type="button"
-        role="menuitem"
-        disabled={!canCreate}
-        onClick={() => onCreateFolder(menu.folderId)}
-      >
-        <FolderPlus size={15} />
-        <span>{t("newFolder")}</span>
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        disabled={!canCreate}
-        onClick={() => onCreateDocument(menu.folderId)}
-      >
-        <FilePlus size={15} />
-        <span>{t("create.newMaterialTitle")}</span>
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        onClick={onCreateWorkspace}
-      >
-        <Building2 size={15} />
-        <span>{t("newWorkspace")}</span>
-      </button>
-    </WorkspaceMenuSurface>
+      <ContextMenuItem icon={<FolderPlus size={ICON_SIZE} />} disabled={!canCreate} onSelect={() => onCreateFolder(menu.folderId)}>
+        {t("newFolder")}
+      </ContextMenuItem>
+      <ContextMenuItem icon={<FilePlus size={ICON_SIZE} />} disabled={!canCreate} onSelect={() => onCreateDocument(menu.folderId)}>
+        {t("create.newMaterialTitle")}
+      </ContextMenuItem>
+      <ContextMenuItem icon={<Building2 size={ICON_SIZE} />} onSelect={onCreateWorkspace}>
+        {t("newWorkspace")}
+      </ContextMenuItem>
+    </ContextMenu>
   );
 }
 
 interface WorkspaceFileActionMenuProps {
   menu: WorkspaceFileActionMenuState;
   file: WorkspaceFileSummary;
+  onClose: () => void;
   busy: boolean;
   saving: boolean;
   onShare?: () => void;
@@ -146,6 +130,7 @@ interface WorkspaceFileActionMenuProps {
 export function WorkspaceFileActionMenu({
   menu,
   file,
+  onClose,
   busy,
   saving,
   onShare,
@@ -161,54 +146,35 @@ export function WorkspaceFileActionMenu({
   const tc = useT("chrome");
 
   return (
-    <WorkspaceMenuSurface
-      className="workspace-context-menu workspace-file-action-menu"
-      role="menu"
+    <ContextMenu
+      className="workspace-context-menu"
       aria-label={t("action.itemMenu", { replace: { name: resolveFileDisplayName(file, t) } })}
-      style={{ left: menu.x, top: menu.y }}
+      point={menu}
+      onClose={onClose}
     >
-      {onShare && <button type="button" role="menuitem" onClick={onShare}><Share2 size={15} /><span>{tc("collaboration.shareAction")}</span></button>}
+      {onShare && <ContextMenuItem icon={<Share2 size={ICON_SIZE} />} onSelect={onShare}>{tc("collaboration.shareAction")}</ContextMenuItem>}
       {onToggleBookmark && (
-        <button type="button" role="menuitem" onClick={onToggleBookmark}>
-          <Bookmark size={15} fill={bookmarked ? "currentColor" : "none"} />
-          <span>{t(bookmarked ? "bookmarks.menuRemove" : "bookmarks.menuAdd")}</span>
-        </button>
+        <ContextMenuItem icon={<Bookmark size={ICON_SIZE} fill={bookmarked ? "currentColor" : "none"} />} onSelect={onToggleBookmark}>
+          {t(bookmarked ? "bookmarks.menuRemove" : "bookmarks.menuAdd")}
+        </ContextMenuItem>
       )}
-      <button
-        type="button"
-        role="menuitem"
-        disabled={busy || saving || !canRename}
-        onClick={onRename}
-      >
-        <Pencil size={15} />
-        <span>{t("action.rename")}</span>
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        disabled={busy || saving}
-        onClick={onAddToTemplate}
-      >
-        <LayoutTemplate size={15} />
-        <span>{t("action.addToTemplates")}</span>
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        className="danger"
-        disabled={busy || saving || !canDelete}
-        onClick={onDelete}
-      >
-        <Trash2 size={15} />
-        <span>{t("action.deleteShort")}</span>
-      </button>
-    </WorkspaceMenuSurface>
+      <ContextMenuItem icon={<Pencil size={ICON_SIZE} />} disabled={busy || saving || !canRename} onSelect={onRename}>
+        {t("action.rename")}
+      </ContextMenuItem>
+      <ContextMenuItem icon={<LayoutTemplate size={ICON_SIZE} />} disabled={busy || saving} onSelect={onAddToTemplate}>
+        {t("action.addToTemplates")}
+      </ContextMenuItem>
+      <ContextMenuItem icon={<Trash2 size={ICON_SIZE} />} danger disabled={busy || saving || !canDelete} onSelect={onDelete}>
+        {t("action.deleteShort")}
+      </ContextMenuItem>
+    </ContextMenu>
   );
 }
 
 interface WorkspaceNavContextMenuProps {
   menu: WorkspaceNavContextMenuState;
   workspace: WorkspaceSummary;
+  onClose: () => void;
   targetIsActive: boolean;
   saving: boolean;
   deleteDisabled: boolean;
@@ -226,6 +192,7 @@ interface WorkspaceNavContextMenuProps {
 export function WorkspaceNavContextMenu({
   menu,
   workspace,
+  onClose,
   targetIsActive,
   saving,
   deleteDisabled,
@@ -243,45 +210,36 @@ export function WorkspaceNavContextMenu({
   const tc = useT("chrome");
 
   return (
-    <WorkspaceMenuSurface
+    <ContextMenu
       className="workspace-context-menu"
-      role="menu"
       aria-label={t("action.itemMenu", { replace: { name: workspace.name } })}
-      style={{ left: menu.x, top: menu.y }}
+      point={menu}
+      onClose={onClose}
     >
-      {onShare && <button type="button" role="menuitem" onClick={onShare}><Share2 size={15} /><span>{tc("collaboration.shareAction")}</span></button>}
-      <button
-        type="button"
-        role="menuitem"
-        disabled={saving || !canRename}
-        onClick={onRename}
-      >
-        <Pencil size={15} />
-        <span>{t("action.rename")}</span>
-      </button>
+      {onShare && <ContextMenuItem icon={<Share2 size={ICON_SIZE} />} onSelect={onShare}>{tc("collaboration.shareAction")}</ContextMenuItem>}
+      <ContextMenuItem icon={<Pencil size={ICON_SIZE} />} disabled={saving || !canRename} onSelect={onRename}>
+        {t("action.rename")}
+      </ContextMenuItem>
       {targetIsActive && (
         <>
-          <button type="button" role="menuitem" disabled={!canCreate} onClick={onCreateFolder}>
-            <FolderPlus size={15} />
-            <span>{t("newFolder")}</span>
-          </button>
-          <button type="button" role="menuitem" disabled={!canCreate} onClick={onCreateDocument}>
-            <FilePlus size={15} />
-            <span>{t("create.newMaterialTitle")}</span>
-          </button>
+          <ContextMenuItem icon={<FolderPlus size={ICON_SIZE} />} disabled={!canCreate} onSelect={onCreateFolder}>
+            {t("newFolder")}
+          </ContextMenuItem>
+          <ContextMenuItem icon={<FilePlus size={ICON_SIZE} />} disabled={!canCreate} onSelect={onCreateDocument}>
+            {t("create.newMaterialTitle")}
+          </ContextMenuItem>
         </>
       )}
-      <button
-        type="button"
-        role="menuitem"
-        className="danger"
+      {/* 削除できない理由 (最後のワークスペース) は、前と同じく項目の title に出す。 */}
+      <ContextMenuItem
+        icon={<Trash2 size={ICON_SIZE} />}
+        danger
         disabled={deleteDisabled || saving || !canDelete}
         title={deleteDisabledReason ?? undefined}
-        onClick={onDelete}
+        onSelect={onDelete}
       >
-        <Trash2 size={15} />
-        <span>{t("action.deleteWorkspace")}</span>
-      </button>
-    </WorkspaceMenuSurface>
+        {t("action.deleteWorkspace")}
+      </ContextMenuItem>
+    </ContextMenu>
   );
 }

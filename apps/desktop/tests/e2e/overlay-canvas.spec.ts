@@ -1088,9 +1088,12 @@ test("table cells drag-select and preview row or column deletion from the contex
   await page.mouse.up();
   await expect(table.locator("td.selected-cell")).toHaveCount(4);
 
-  await page.mouse.click(fifthCellBox!.x + fifthCellBox!.width / 2, fifthCellBox!.y + fifthCellBox!.height / 2, { button: "right" });
+  // 選んだ範囲の中で右クリックする。範囲の右下のセル (5番目) の中央には書式のツールバーが重なるので、
+  // ツールバーに隠れない左上のセルで開く。
+  await firstCell.click({ button: "right" });
   const menu = page.locator(".overlay-table-context-menu");
   await expect(menu).toBeVisible();
+  await expect(table.locator("td.selected-cell")).toHaveCount(4);
   await menu.getByRole("menuitem", { name: "選択範囲の行を削除" }).hover();
   await expect(table.locator("td.delete-preview")).toHaveCount(6);
   await menu.getByRole("menuitem", { name: "選択範囲の列を削除" }).hover();
@@ -1100,7 +1103,7 @@ test("table cells drag-select and preview row or column deletion from the contex
   await expect(table.locator("tr").first().locator("td")).toHaveCount(1);
 });
 
-test("releasing the right button that opened the table menu over an item does not run it", async ({ page }) => {
+test("releasing the right button over a table menu item does not run it, whether it opened the menu or was pressed again inside", async ({ page }) => {
   await page.goto("/");
 
   await chooseShape(page, "表");
@@ -1130,6 +1133,17 @@ test("releasing the right button that opened the table menu over an item does no
   await page.mouse.up({ button: "right" });
 
   // 開いた操作から続く解放では実行しない (main と同じく、列は増えずメニューは開いたまま)。
+  await expect(menu).toBeVisible();
+  await expect(table.locator("tr").first().locator("td")).toHaveCount(3);
+
+  // 開いているメニューの「右に列を追加」の上で右ボタンを押し直し、押したまま「左に列を追加」の上で離しても実行しない。
+  const addColumnRightBox = await menu.getByRole("menuitem", { name: "右に列を追加" }).boundingBox();
+  expect(addColumnRightBox).not.toBeNull();
+  const insideStart = { x: addColumnRightBox!.x + 28, y: addColumnRightBox!.y + addColumnRightBox!.height / 2 };
+  await page.mouse.move(insideStart.x, insideStart.y);
+  await page.mouse.down({ button: "right" });
+  await moveInSmallSteps(page, insideStart, { x: itemBox!.x + 28, y: itemBox!.y + itemBox!.height / 2 });
+  await page.mouse.up({ button: "right" });
   await expect(menu).toBeVisible();
   await expect(table.locator("tr").first().locator("td")).toHaveCount(3);
 
