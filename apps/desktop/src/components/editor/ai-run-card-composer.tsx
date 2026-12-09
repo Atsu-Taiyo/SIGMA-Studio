@@ -481,10 +481,10 @@ export function AiRunCardComposer({
     const next = event.relatedTarget as Node | null;
     if (next && (
       containerRef.current?.contains(next)
-      || (next instanceof Element && next.closest(".ai-chat-model-menu"))
+      || (next instanceof Element && next.closest(".ai-chat-model-menu, .ai-chat-add-menu"))
     )) {
       // Focus moved to another control inside this composer (attach button,
-      // effort toggle, send button, or a body-portalled model item) — not a real "leave".
+      // effort toggle, send button, or a body-portalled model / 「＋」 menu) — not a real "leave".
       return;
     }
     if (!canSend) {
@@ -638,7 +638,7 @@ export function AiRunCardComposer({
                   <Plus size={16} />
                 </IconButton>
               </MenuTrigger>
-              <MenuContent side="top" align="start" sideOffset={8} aria-label={t("composer.addContext")}>
+              <MenuContent className="ai-chat-add-menu" side="top" align="start" sideOffset={8} aria-label={t("composer.addContext")}>
                 <MenuItem onSelect={() => fileInputRef.current?.click()}>
                   <Paperclip size={15} aria-hidden="true" />
                   <span>{t("composer.addFile")}</span>
