@@ -15,7 +15,7 @@ import {
   AlignVerticalJustifyEnd,
   AlignVerticalJustifyStart,
   BringToFront,
-  ChartColumnBig, ChevronRight, Copy,
+  ChartColumnBig, Copy,
   Crop,
   Crosshair,
   FileDown,
@@ -37,11 +37,16 @@ import {
   Trash2,
   Ungroup
 } from "lucide-react";
-import type {
-  ReactNode
-} from "react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useState } from "react";
+import {
+  ContextMenu,
+  ContextMenuGroup,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+} from "@/components/ui/ContextMenu";
 import { type OverlayArrangeAction } from "./reorder-shapes";
 import { buildShapeTypeChangeSections } from "./shape-gallery";
 import {
@@ -88,6 +93,7 @@ export function OverlayShapeContextMenu({
   onChangeShapeType,
   onSaveAsMaterial,
   onExportPdf,
+  onClose,
 }: {
   x: number;
   y: number;
@@ -127,59 +133,54 @@ export function OverlayShapeContextMenu({
   onChangeShapeType: (command: ShapeTypeChangeCommand) => void;
   onSaveAsMaterial?: () => void;
   onExportPdf?: () => void;
+  onClose: () => void;
 }) {
   const tShape = useT("shape");
   // 並び替えの4語だけリボンと共有する (`chrome.shapeStyle.arrange.*` が唯一の出典)。
   const tChrome = useT("chrome");
   const [shapeTypePickerOpen, setShapeTypePickerOpen] = useState(false);
-  const [openSubmenu, setOpenSubmenu] = useState<"order" | "rotation" | null>(null);
-  const submenuSide = typeof window !== "undefined" && x + 456 > window.innerWidth ? "left" : "right";
+  const separator = <ContextMenuSeparator />;
   return (
-    <div
-      className="overlay-shape-context-menu"
-      role="menu"
-      style={{ left: x, top: y }}
-      onPointerDown={(event) => event.stopPropagation()}
-      onContextMenu={(event) => event.preventDefault()}
-    >
+    <ContextMenu className="overlay-shape-context-menu" point={{ x, y }} onClose={onClose}>
       {onCreateChartFromTable && (
         <>
-          <ContextMenuButton icon={<ChartColumnBig size={14} />} onClick={onCreateChartFromTable}>
+          <ContextMenuItem icon={<ChartColumnBig size={14} />} onSelect={onCreateChartFromTable}>
             {tShape("table.createChart")}
-          </ContextMenuButton>
-          <div className="overlay-shape-context-menu-separator" role="separator" />
+          </ContextMenuItem>
+          {separator}
         </>
       )}
       {onChartSettings && (
         <>
-          <ContextMenuButton icon={<Settings2 size={14} />} onClick={onChartSettings}>
+          <ContextMenuItem icon={<Settings2 size={14} />} onSelect={onChartSettings}>
             {tShape("chartPanel.title")}
-          </ContextMenuButton>
-          <div className="overlay-shape-context-menu-separator" role="separator" />
+          </ContextMenuItem>
+          {separator}
         </>
       )}
       {onGraphSettings && onGraphCrop && onGraphOriginPick && onGraphFillPick && (
         <>
-          <ContextMenuButton icon={<Settings2 size={14} />} disabled={!graphEditable} onClick={onGraphSettings}>{tShape("menu.graphSettings")}</ContextMenuButton>
-          <ContextMenuButton icon={<Crop size={14} />} disabled={!graphEditable} onClick={onGraphCrop}>{tShape("graph.trim")}</ContextMenuButton>
-          <ContextMenuButton icon={<Crosshair size={14} />} disabled={!graphEditable} onClick={onGraphOriginPick}>{tShape("graph.pickOrigin")}</ContextMenuButton>
-          <ContextMenuButton icon={<PaintBucket size={14} />} disabled={!graphEditable || !graphCanFill} onClick={onGraphFillPick}>{tShape("graph.fillArea")}</ContextMenuButton>
-          <div className="overlay-shape-context-menu-separator" role="separator" />
+          <ContextMenuItem icon={<Settings2 size={14} />} disabled={!graphEditable} onSelect={onGraphSettings}>{tShape("menu.graphSettings")}</ContextMenuItem>
+          <ContextMenuItem icon={<Crop size={14} />} disabled={!graphEditable} onSelect={onGraphCrop}>{tShape("graph.trim")}</ContextMenuItem>
+          <ContextMenuItem icon={<Crosshair size={14} />} disabled={!graphEditable} onSelect={onGraphOriginPick}>{tShape("graph.pickOrigin")}</ContextMenuItem>
+          <ContextMenuItem icon={<PaintBucket size={14} />} disabled={!graphEditable || !graphCanFill} onSelect={onGraphFillPick}>{tShape("graph.fillArea")}</ContextMenuItem>
+          {separator}
         </>
       )}
       {onGraph3DSettings && (
         <>
-          <ContextMenuButton icon={<Settings2 size={14} />} disabled={!graph3dEditable} onClick={onGraph3DSettings}>{tShape("graph3d.menuSettings")}</ContextMenuButton>
-          <div className="overlay-shape-context-menu-separator" role="separator" />
+          <ContextMenuItem icon={<Settings2 size={14} />} disabled={!graph3dEditable} onSelect={onGraph3DSettings}>{tShape("graph3d.menuSettings")}</ContextMenuItem>
+          {separator}
         </>
       )}
       {onImageCrop && onImageReplace && onImageResetCrop && onImageNaturalSize && onImageOpacityChange && (
         <>
-          {onSvgConvert && <ContextMenuButton icon={<Shapes size={14} />} disabled={!imageEditable} onClick={onSvgConvert}>{tShape("menu.svgConvert")}</ContextMenuButton>}
-          <ContextMenuButton icon={<Crop size={14} />} disabled={!imageEditable} onClick={onImageCrop}>{tShape("menu.imageCrop")}</ContextMenuButton>
-          <ContextMenuButton icon={<RefreshCw size={14} />} disabled={!imageEditable} onClick={onImageReplace}>{tShape("menu.imageReplace")}</ContextMenuButton>
-          <ContextMenuButton icon={<RotateCcw size={14} />} disabled={!imageEditable || !imageHasCrop} onClick={onImageResetCrop}>{tShape("menu.imageResetCrop")}</ContextMenuButton>
-          <ContextMenuButton icon={<Maximize2 size={14} />} disabled={!imageEditable} onClick={onImageNaturalSize}>{tShape("menu.imageNaturalSize")}</ContextMenuButton>
+          {onSvgConvert && <ContextMenuItem icon={<Shapes size={14} />} disabled={!imageEditable} onSelect={onSvgConvert}>{tShape("menu.svgConvert")}</ContextMenuItem>}
+          <ContextMenuItem icon={<Crop size={14} />} disabled={!imageEditable} onSelect={onImageCrop}>{tShape("menu.imageCrop")}</ContextMenuItem>
+          <ContextMenuItem icon={<RefreshCw size={14} />} disabled={!imageEditable} onSelect={onImageReplace}>{tShape("menu.imageReplace")}</ContextMenuItem>
+          <ContextMenuItem icon={<RotateCcw size={14} />} disabled={!imageEditable || !imageHasCrop} onSelect={onImageResetCrop}>{tShape("menu.imageResetCrop")}</ContextMenuItem>
+          <ContextMenuItem icon={<Maximize2 size={14} />} disabled={!imageEditable} onSelect={onImageNaturalSize}>{tShape("menu.imageNaturalSize")}</ContextMenuItem>
+          {/* 不透明度はメニューの項目ではなく、その場で動かすスライダー。矢印キーの移動には入らない。 */}
           <label className="overlay-shape-context-menu-opacity">
             <span>{tShape("menu.opacity")}</span>
             <input
@@ -195,18 +196,25 @@ export function OverlayShapeContextMenu({
             />
             <output>{Math.round(imageOpacity * 100)}%</output>
           </label>
-          <div className="overlay-shape-context-menu-separator" role="separator" />
+          {separator}
         </>
       )}
-      {canGroup && <ContextMenuButton icon={<Group size={14} />} onClick={onGroup}>{tShape("menu.group")}</ContextMenuButton>}
-      {canUngroup && <ContextMenuButton icon={<Ungroup size={14} />} onClick={onUngroup}>{tShape("menu.ungroup")}</ContextMenuButton>}
-      {(canGroup || canUngroup) && <div className="overlay-shape-context-menu-separator" role="separator" />}
+      {canGroup && <ContextMenuItem icon={<Group size={14} />} onSelect={onGroup}>{tShape("menu.group")}</ContextMenuItem>}
+      {canUngroup && <ContextMenuItem icon={<Ungroup size={14} />} onSelect={onUngroup}>{tShape("menu.ungroup")}</ContextMenuItem>}
+      {(canGroup || canUngroup) && separator}
 
       {canChangeShapeType && (
         <>
-          <ContextMenuButton icon={<Shapes size={14} />} onClick={() => setShapeTypePickerOpen((open) => !open)}>
+          <ContextMenuItem
+            icon={<Shapes size={14} />}
+            onSelect={(event) => {
+              // 種類の一覧をこのメニューの中に開く。選んでも閉じない。
+              event.preventDefault();
+              setShapeTypePickerOpen((open) => !open);
+            }}
+          >
             {tShape("menu.changeShapeType")}
-          </ContextMenuButton>
+          </ContextMenuItem>
           {shapeTypePickerOpen && (
             <div className="overlay-shape-type-picker">
               {buildShapeTypeChangeSections(tShape).map((section) => (
@@ -219,16 +227,15 @@ export function OverlayShapeContextMenu({
                       }
                       const Icon = item.icon;
                       return (
-                        <button
+                        <ContextMenuItem
                           key={item.command}
-                          type="button"
-                          role="menuitem"
                           title={item.label}
                           aria-label={item.label}
-                          onClick={() => onChangeShapeType(item.command as ShapeTypeChangeCommand)}
+                          textValue={item.label}
+                          onSelect={() => onChangeShapeType(item.command as ShapeTypeChangeCommand)}
                         >
-                          <Icon size={16} />
-                        </button>
+                          <Icon size={16} aria-hidden="true" />
+                        </ContextMenuItem>
                       );
                     })}
                   </div>
@@ -236,247 +243,58 @@ export function OverlayShapeContextMenu({
               ))}
             </div>
           )}
-          <div className="overlay-shape-context-menu-separator" role="separator" />
+          {separator}
         </>
       )}
 
-      <ContextMenuSubmenu
-        icon={<Layers size={14} />}
-        label={tShape("menu.order")}
-        open={openSubmenu === "order"}
-        side={submenuSide}
-        onOpen={() => setOpenSubmenu("order")}
-        onClose={() => setOpenSubmenu((current) => current === "order" ? null : current)}
-      >
-        <ContextMenuButton icon={<BringToFront size={14} />} shortcut={arrangeShortcutLabels?.front} onClick={() => onArrange("front")}>{tChrome("shapeStyle.arrange.front")}</ContextMenuButton>
-        <ContextMenuButton icon={<MoveUp size={14} />} shortcut={arrangeShortcutLabels?.forward} onClick={() => onArrange("forward")}>{tChrome("shapeStyle.arrange.forward")}</ContextMenuButton>
-        <ContextMenuButton icon={<MoveDown size={14} />} shortcut={arrangeShortcutLabels?.backward} onClick={() => onArrange("backward")}>{tChrome("shapeStyle.arrange.backward")}</ContextMenuButton>
-        <ContextMenuButton icon={<SendToBack size={14} />} shortcut={arrangeShortcutLabels?.back} onClick={() => onArrange("back")}>{tChrome("shapeStyle.arrange.back")}</ContextMenuButton>
-      </ContextMenuSubmenu>
-      <ContextMenuSubmenu
-        icon={<RotateCw size={14} />}
-        label={tShape("menu.rotate")}
-        open={openSubmenu === "rotation"}
-        side={submenuSide}
-        onOpen={() => setOpenSubmenu("rotation")}
-        onClose={() => setOpenSubmenu((current) => current === "rotation" ? null : current)}
-      >
-        <ContextMenuButton icon={<RotateCw size={14} />} onClick={() => onTransform("rotateClockwise")}>{tShape("menu.rotateRight")}</ContextMenuButton>
-        <ContextMenuButton icon={<RotateCcw size={14} />} onClick={() => onTransform("rotateCounterclockwise")}>{tShape("menu.rotateLeft")}</ContextMenuButton>
-        <ContextMenuButton icon={<FlipHorizontal2 size={14} />} onClick={() => onTransform("horizontal")}>{tShape("menu.flipHorizontal")}</ContextMenuButton>
-        <ContextMenuButton icon={<FlipVertical2 size={14} />} onClick={() => onTransform("vertical")}>{tShape("menu.flipVertical")}</ContextMenuButton>
-      </ContextMenuSubmenu>
+      <ContextMenuSub>
+        <ContextMenuSubTrigger icon={<Layers size={14} />}>{tShape("menu.order")}</ContextMenuSubTrigger>
+        <ContextMenuSubContent className="overlay-shape-context-submenu-panel">
+          <ContextMenuItem icon={<BringToFront size={14} />} shortcut={arrangeShortcutLabels?.front} onSelect={() => onArrange("front")}>{tChrome("shapeStyle.arrange.front")}</ContextMenuItem>
+          <ContextMenuItem icon={<MoveUp size={14} />} shortcut={arrangeShortcutLabels?.forward} onSelect={() => onArrange("forward")}>{tChrome("shapeStyle.arrange.forward")}</ContextMenuItem>
+          <ContextMenuItem icon={<MoveDown size={14} />} shortcut={arrangeShortcutLabels?.backward} onSelect={() => onArrange("backward")}>{tChrome("shapeStyle.arrange.backward")}</ContextMenuItem>
+          <ContextMenuItem icon={<SendToBack size={14} />} shortcut={arrangeShortcutLabels?.back} onSelect={() => onArrange("back")}>{tChrome("shapeStyle.arrange.back")}</ContextMenuItem>
+        </ContextMenuSubContent>
+      </ContextMenuSub>
+      <ContextMenuSub>
+        <ContextMenuSubTrigger icon={<RotateCw size={14} />}>{tShape("menu.rotate")}</ContextMenuSubTrigger>
+        <ContextMenuSubContent className="overlay-shape-context-submenu-panel">
+          <ContextMenuItem icon={<RotateCw size={14} />} onSelect={() => onTransform("rotateClockwise")}>{tShape("menu.rotateRight")}</ContextMenuItem>
+          <ContextMenuItem icon={<RotateCcw size={14} />} onSelect={() => onTransform("rotateCounterclockwise")}>{tShape("menu.rotateLeft")}</ContextMenuItem>
+          <ContextMenuItem icon={<FlipHorizontal2 size={14} />} onSelect={() => onTransform("horizontal")}>{tShape("menu.flipHorizontal")}</ContextMenuItem>
+          <ContextMenuItem icon={<FlipVertical2 size={14} />} onSelect={() => onTransform("vertical")}>{tShape("menu.flipVertical")}</ContextMenuItem>
+        </ContextMenuSubContent>
+      </ContextMenuSub>
 
       {canAlign && (
         <>
-          <div className="overlay-shape-context-menu-separator" role="separator" />
-          <div className="overlay-shape-context-menu-grid" role="group" aria-label={tShape("menu.align")}>
-            <ContextMenuButton compact icon={<AlignHorizontalJustifyStart size={14} />} onClick={() => onAlign("left")}>{tShape("menu.alignLeft")}</ContextMenuButton>
-            <ContextMenuButton compact icon={<AlignHorizontalJustifyCenter size={14} />} onClick={() => onAlign("center")}>{tShape("menu.alignCenter")}</ContextMenuButton>
-            <ContextMenuButton compact icon={<AlignHorizontalJustifyEnd size={14} />} onClick={() => onAlign("right")}>{tShape("menu.alignRight")}</ContextMenuButton>
-            <ContextMenuButton compact icon={<AlignVerticalJustifyStart size={14} />} onClick={() => onAlign("top")}>{tShape("menu.alignTop")}</ContextMenuButton>
-            <ContextMenuButton compact icon={<AlignVerticalJustifyCenter size={14} />} onClick={() => onAlign("middle")}>{tShape("menu.alignMiddle")}</ContextMenuButton>
-            <ContextMenuButton compact icon={<AlignVerticalJustifyEnd size={14} />} onClick={() => onAlign("bottom")}>{tShape("menu.alignBottom")}</ContextMenuButton>
-          </div>
+          {separator}
+          <ContextMenuGroup className="overlay-shape-context-menu-grid" aria-label={tShape("menu.align")}>
+            <ContextMenuItem className="compact" icon={<AlignHorizontalJustifyStart size={14} />} onSelect={() => onAlign("left")}>{tShape("menu.alignLeft")}</ContextMenuItem>
+            <ContextMenuItem className="compact" icon={<AlignHorizontalJustifyCenter size={14} />} onSelect={() => onAlign("center")}>{tShape("menu.alignCenter")}</ContextMenuItem>
+            <ContextMenuItem className="compact" icon={<AlignHorizontalJustifyEnd size={14} />} onSelect={() => onAlign("right")}>{tShape("menu.alignRight")}</ContextMenuItem>
+            <ContextMenuItem className="compact" icon={<AlignVerticalJustifyStart size={14} />} onSelect={() => onAlign("top")}>{tShape("menu.alignTop")}</ContextMenuItem>
+            <ContextMenuItem className="compact" icon={<AlignVerticalJustifyCenter size={14} />} onSelect={() => onAlign("middle")}>{tShape("menu.alignMiddle")}</ContextMenuItem>
+            <ContextMenuItem className="compact" icon={<AlignVerticalJustifyEnd size={14} />} onSelect={() => onAlign("bottom")}>{tShape("menu.alignBottom")}</ContextMenuItem>
+          </ContextMenuGroup>
         </>
       )}
 
       {canDistribute && (
         <>
-          <div className="overlay-shape-context-menu-separator" role="separator" />
-          <ContextMenuButton icon={<AlignHorizontalDistributeCenter size={14} />} onClick={() => onDistribute("horizontal")}>{tShape("menu.distributeHorizontal")}</ContextMenuButton>
-          <ContextMenuButton icon={<AlignVerticalDistributeCenter size={14} />} onClick={() => onDistribute("vertical")}>{tShape("menu.distributeVertical")}</ContextMenuButton>
+          {separator}
+          <ContextMenuItem icon={<AlignHorizontalDistributeCenter size={14} />} onSelect={() => onDistribute("horizontal")}>{tShape("menu.distributeHorizontal")}</ContextMenuItem>
+          <ContextMenuItem icon={<AlignVerticalDistributeCenter size={14} />} onSelect={() => onDistribute("vertical")}>{tShape("menu.distributeVertical")}</ContextMenuItem>
         </>
       )}
 
-      <div className="overlay-shape-context-menu-separator" role="separator" />
-      {onSaveAsMaterial && <ContextMenuButton icon={<PackagePlus size={14} />} onClick={onSaveAsMaterial}>{tShape("menu.saveAsMaterial")}</ContextMenuButton>}
-      {onExportPdf && <ContextMenuButton icon={<FileDown size={14} />} onClick={onExportPdf}>{tShape("menu.exportPdf")}</ContextMenuButton>}
-      <ContextMenuButton icon={<Copy size={14} />} onClick={onDuplicate}>{tShape("menu.duplicate")}</ContextMenuButton>
-      <ContextMenuButton icon={<Trash2 size={14} />} onClick={onDelete} danger>{tShape("menu.delete")}</ContextMenuButton>
-    </div>
+      {separator}
+      {onSaveAsMaterial && <ContextMenuItem icon={<PackagePlus size={14} />} onSelect={onSaveAsMaterial}>{tShape("menu.saveAsMaterial")}</ContextMenuItem>}
+      {onExportPdf && <ContextMenuItem icon={<FileDown size={14} />} onSelect={onExportPdf}>{tShape("menu.exportPdf")}</ContextMenuItem>}
+      <ContextMenuItem icon={<Copy size={14} />} onSelect={onDuplicate}>{tShape("menu.duplicate")}</ContextMenuItem>
+      <ContextMenuItem icon={<Trash2 size={14} />} onSelect={onDelete} danger>{tShape("menu.delete")}</ContextMenuItem>
+    </ContextMenu>
   );
 }
 
-export function ContextMenuButton({
-  icon,
-  children,
-  danger = false,
-  compact = false,
-  disabled = false,
-  shortcut,
-  onClick,
-}: {
-  icon: ReactNode;
-  children: ReactNode;
-  danger?: boolean;
-  compact?: boolean;
-  disabled?: boolean;
-  shortcut?: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      aria-label={typeof children === "string" ? children : undefined}
-      className={`${danger ? "danger" : ""} ${compact ? "compact" : ""}`.trim()}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      <span aria-hidden="true">{icon}</span>
-      <span>{children}</span>
-      {shortcut && <kbd>{shortcut}</kbd>}
-    </button>
-  );
-}
-
-export function ContextMenuSubmenu({
-  icon,
-  label,
-  open,
-  side,
-  onOpen,
-  onClose,
-  children,
-}: {
-  icon: ReactNode;
-  label: string;
-  open: boolean;
-  side: "left" | "right";
-  onOpen: () => void;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  const rootRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [panelPosition, setPanelPosition] = useState<{ left: number; top: number } | null>(null);
-  const cancelScheduledClose = useCallback(() => {
-    if (closeTimerRef.current !== null) {
-      clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-  }, []);
-  const openAndKeepOpen = useCallback(() => {
-    cancelScheduledClose();
-    onOpen();
-  }, [cancelScheduledClose, onOpen]);
-  const scheduleCloseIfPointerLeft = useCallback(() => {
-    cancelScheduledClose();
-    closeTimerRef.current = setTimeout(() => {
-      closeTimerRef.current = null;
-      if (!rootRef.current?.matches(":hover") && !panelRef.current?.matches(":hover")) {
-        onClose();
-      }
-    }, 300);
-  }, [cancelScheduledClose, onClose]);
-  const focusFirstItem = () => {
-    requestAnimationFrame(() => panelRef.current?.querySelector<HTMLButtonElement>("[role='menuitem']")?.focus());
-  };
-
-  useLayoutEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    const positionPanel = () => {
-      const trigger = triggerRef.current?.getBoundingClientRect();
-      const panel = panelRef.current?.getBoundingClientRect();
-      if (!trigger || !panel) {
-        return;
-      }
-      const viewport = window.visualViewport;
-      const viewportLeft = viewport?.offsetLeft ?? 0;
-      const viewportTop = viewport?.offsetTop ?? 0;
-      const viewportRight = viewportLeft + (viewport?.width ?? window.innerWidth);
-      const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
-      const margin = 8;
-      const preferredLeft = side === "right"
-        ? trigger.right - 3
-        : trigger.left - panel.width + 3;
-      const preferredTop = trigger.top - 5;
-      setPanelPosition({
-        left: Math.min(Math.max(preferredLeft, viewportLeft + margin), viewportRight - panel.width - margin),
-        top: Math.min(Math.max(preferredTop, viewportTop + margin), viewportBottom - panel.height - margin),
-      });
-    };
-
-    positionPanel();
-    window.addEventListener("resize", positionPanel);
-    window.visualViewport?.addEventListener("resize", positionPanel);
-    return () => {
-      window.removeEventListener("resize", positionPanel);
-      window.visualViewport?.removeEventListener("resize", positionPanel);
-    };
-  }, [open, side]);
-
-  useEffect(() => () => cancelScheduledClose(), [cancelScheduledClose]);
-
-  return (
-    <div
-      ref={rootRef}
-      className="overlay-shape-context-submenu"
-      onMouseEnter={openAndKeepOpen}
-      onMouseLeave={scheduleCloseIfPointerLeft}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget) && !panelRef.current?.contains(event.relatedTarget)) {
-          onClose();
-        }
-      }}
-    >
-      <button
-        ref={triggerRef}
-        type="button"
-        role="menuitem"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onFocus={openAndKeepOpen}
-        onClick={() => open ? onClose() : openAndKeepOpen()}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowRight" || event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            openAndKeepOpen();
-            focusFirstItem();
-          }
-        }}
-      >
-        <span aria-hidden="true">{icon}</span>
-        <span>{label}</span>
-        <ChevronRight size={14} className="overlay-shape-context-menu-caret" aria-hidden="true" />
-      </button>
-      {open && typeof document !== "undefined" && createPortal((
-        <div
-          ref={panelRef}
-          className="overlay-shape-context-submenu-panel"
-          role="menu"
-          aria-label={label}
-          style={{
-            left: panelPosition?.left ?? 0,
-            top: panelPosition?.top ?? 0,
-            visibility: panelPosition ? "visible" : "hidden",
-          }}
-          onMouseEnter={cancelScheduledClose}
-          onMouseLeave={scheduleCloseIfPointerLeft}
-          onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget) && !rootRef.current?.contains(event.relatedTarget)) {
-              onClose();
-            }
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowLeft" || event.key === "Escape") {
-              event.preventDefault();
-              event.stopPropagation();
-              onClose();
-              triggerRef.current?.focus();
-            }
-          }}
-        >
-          {children}
-        </div>
-      ), document.body)}
-    </div>
-  );
-}
 export interface OverlayContextMenuState { x: number; y: number; shapeId: string; }

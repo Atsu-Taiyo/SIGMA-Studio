@@ -1100,6 +1100,70 @@ test("table cells drag-select and preview row or column deletion from the contex
   await expect(table.locator("tr").first().locator("td")).toHaveCount(1);
 });
 
+test("table cell menu previews deletion on hover and keyboard focus and gives focus back on Escape", async ({ page }) => {
+  await page.goto("/");
+
+  await chooseShape(page, "表");
+  const table = page.locator(".overlay-table-shape").first();
+  await expect(table).toBeVisible();
+  const tableBox = await table.boundingBox();
+  expect(tableBox).not.toBeNull();
+  await page.mouse.click(tableBox!.x + tableBox!.width / 2, tableBox!.y + tableBox!.height / 2);
+  await page.mouse.click(tableBox!.x + tableBox!.width / 2, tableBox!.y + tableBox!.height / 2);
+  await expect(page.locator(".overlay-table-floating-toolbar.cell")).toBeVisible();
+
+  const firstCell = table.locator("td").nth(0);
+  const firstCellEditor = firstCell.locator(".overlay-table-shape-content");
+  await firstCellEditor.locator("xpath=ancestor::td").click();
+  await expect(firstCellEditor).toBeFocused();
+  await expect(table.locator("tr")).toHaveCount(3);
+  await expect(table.locator("tr").first().locator("td")).toHaveCount(3);
+  const firstCellBox = await firstCell.boundingBox();
+  expect(firstCellBox).not.toBeNull();
+  const point = { x: firstCellBox!.x + firstCellBox!.width / 2, y: firstCellBox!.y + firstCellBox!.height / 2 };
+  const menu = page.locator(".overlay-table-context-menu");
+
+  // 開いた直後はメニューに焦点が移り、Esc でメニューだけ閉じてセルの入力欄へ戻る。
+  await page.mouse.click(point.x, point.y, { button: "right" });
+  await expect(menu).toBeVisible();
+  await expect(menu).toHaveAttribute("role", "menu");
+  await expect(menu).toBeFocused();
+  const menuBox = await menu.boundingBox();
+  expect(Math.abs(menuBox!.x - point.x)).toBeLessThan(2);
+  expect(Math.abs(menuBox!.y - point.y)).toBeLessThan(2);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(firstCellEditor).toBeFocused();
+  await expect(page.locator(".overlay-table-floating-toolbar.cell")).toBeVisible();
+
+  await page.mouse.click(point.x, point.y, { button: "right" });
+  await expect(menu).toBeVisible();
+  await menu.getByRole("menuitem", { name: "選択範囲の行を削除" }).hover();
+  await expect(table.locator("td.delete-preview")).toHaveCount(3);
+  await menu.getByRole("menuitem", { name: "左に列を追加" }).hover();
+  await expect(table.locator("td.delete-preview")).toHaveCount(0);
+
+  // 矢印キーで削除の項目に移っても、マウスを乗せたときと同じ範囲を予告する。
+  await expect(menu.getByRole("menuitem", { name: "左に列を追加" })).toBeFocused();
+  for (const name of ["右に列を追加", "上に行を追加", "下に行を追加", "選択範囲の行を削除"]) {
+    await page.keyboard.press("ArrowDown");
+    await expect(menu.getByRole("menuitem", { name })).toBeFocused();
+  }
+  await expect(table.locator("td.delete-preview")).toHaveCount(3);
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "選択範囲の列を削除" })).toBeFocused();
+  await expect(table.locator("td.delete-preview")).toHaveCount(3);
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveCount(0);
+  await expect(table.locator("td.delete-preview")).toHaveCount(0);
+  await expect(table.locator("tr").first().locator("td")).toHaveCount(2);
+
+  await page.mouse.click(point.x, point.y, { button: "right" });
+  await expect(menu).toBeVisible();
+  await page.mouse.click(5, 300);
+  await expect(menu).toHaveCount(0);
+});
+
 test("table placement creates a 2 by 2 grid and a second click re-enters editing", async ({ page }) => {
   await page.goto("/");
 
@@ -1717,6 +1781,39 @@ test("selected overlay shapes use context menu duplicate and delete", async ({ p
   await expect.poll(async () => (await getSavedOverlayShapes(page)).filter((shape) => shape.type === "geo").length).toBe(1);
 });
 
+test("moves through the shape menu and its submenu with the keyboard without moving the shape", async ({ page }) => {
+  await page.goto("/");
+  await chooseShape(page, "三角形");
+  const shape = page.locator(".overlay-shape.selected").first();
+  const shapeId = await shape.getAttribute("data-overlay-shape-id");
+  const before = await shape.boundingBox();
+  expect(before).not.toBeNull();
+
+  await shape.click({ button: "right" });
+  const contextMenu = page.locator(".overlay-shape-context-menu");
+  await expect(contextMenu).toBeFocused();
+  // 矢印キーはメニューの中を動き、選んでいる図形へは届かない。
+  const orderItem = contextMenu.getByRole("menuitem", { name: "順序", exact: true });
+  for (let step = 0; step < 8 && !(await orderItem.evaluate((element) => element === document.activeElement)); step += 1) {
+    await page.keyboard.press("ArrowDown");
+  }
+  await expect(orderItem).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  const orderSubmenu = page.getByRole("menu", { name: "順序", exact: true });
+  await expect(orderSubmenu.getByRole("menuitem", { name: "最前面へ", exact: true })).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(orderSubmenu).toHaveCount(0);
+  await expect(orderItem).toBeFocused();
+
+  await page.keyboard.press("Escape");
+  await expect(contextMenu).toHaveCount(0);
+  await expect(page.locator(`.overlay-shape.selected[data-overlay-shape-id="${shapeId}"]`)).toHaveCount(1);
+  expect(await shape.boundingBox()).toEqual(before);
+  // 焦点はキャンバスへ戻り、続く矢印キーで図形が動く。
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await shape.boundingBox())?.x).toBeGreaterThan(before!.x);
+});
+
 test("rotates and flips a shape from the context submenu", async ({ page }) => {
   await page.goto("/");
   const originalViewport = page.viewportSize();
@@ -1743,16 +1840,13 @@ test("rotates and flips a shape from the context submenu", async ({ page }) => {
     return Boolean(bounds && bounds.y >= 8 && bounds.y + bounds.height <= 312);
   }).toBe(true);
   await page.setViewportSize(originalViewport!);
-  await page.mouse.move(0, 0);
-  await expect(orderSubmenu).toBeHidden();
+  // 親メニューの別の項目に移ると、開いていたサブメニューは閉じる (共通の Menu と同じ動き)。
   const rotationItem = contextMenu.getByRole("menuitem", { name: "回転", exact: true });
   await expect(rotationItem).toBeVisible();
-  await orderItem.hover();
-  await expect(orderSubmenu).toBeVisible();
   await rotationItem.hover();
   const rotationSubmenu = page.getByRole("menu", { name: "回転", exact: true });
-  await page.waitForTimeout(350);
   await expect(rotationSubmenu).toBeVisible();
+  await expect(orderSubmenu).toBeHidden();
   await rotationSubmenu.getByRole("menuitem", { name: "右回りに 90° 回転", exact: true }).click();
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-studio:flush-overlay-changes")));
   await expect.poll(async () => {

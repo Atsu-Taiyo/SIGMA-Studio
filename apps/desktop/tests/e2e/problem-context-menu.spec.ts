@@ -86,6 +86,39 @@ test("does not offer column selection actions from selected text in the 問題�
   await expect(menu.getByRole("menuitem", { name: /段組/u })).toHaveCount(0);
 });
 
+test("moves through the problem menu with the keyboard, runs the focused item, and gives focus back on Escape", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await installDesktopRuntimeMock(page, createDocument([
+    problem("problem_1", "問題文の段落"),
+  ]));
+
+  await page.goto("/");
+  const promptText = page.locator('[data-problem-id="problem_1"][data-problem-area="prompt"] [data-sigma-doc-id="problem_1_prompt"]').first();
+  await promptText.click();
+
+  await openProblemContextMenu(page, "problem_1");
+  const menu = page.getByRole("menu", { name: "問題操作" });
+  await expect(menu).toBeVisible();
+  // 開くと焦点がメニューへ移り、矢印キーは本文ではなくメニューの中を動く。
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "問題をコピー" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveCount(0);
+
+  // Enter は選んだ項目だけに効き、本文へ改行として届かない。
+  await openProblemContextMenu(page, "problem_1");
+  await expect(menu.getByRole("menuitem", { name: "問題を後に貼り付け" })).toBeVisible();
+  expect((await topLevelProblemSummary(page))[0]).toMatchObject({ promptText: "問題文の段落", promptBlockIds: ["problem_1_prompt"] });
+
+  // Esc はメニューだけを閉じ、開く前の本文へ焦点を戻す。
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest(".ProseMirror")))).toBe(true);
+});
+
 async function openProblemContextMenu(page: Page, problemId: string): Promise<void> {
   const promptArea = page.locator(`[data-problem-id="${problemId}"][data-problem-area="prompt"]`).first();
   await expect(promptArea).toBeVisible();

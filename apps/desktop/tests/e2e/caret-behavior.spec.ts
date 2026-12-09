@@ -204,7 +204,7 @@ test("段組みでくるむ／解除した後にブロック全体が選択さ�
   const menu = page.locator(".page-context-menu");
   await expect(menu).toBeVisible();
   await menu.getByRole("menuitem", { name: "ここを段組にする", exact: true }).hover();
-  await menu.getByRole("menuitem", { name: "2段組", exact: true }).click();
+  await page.locator(".page-context-menu-submenu-panel").getByRole("menuitem", { name: "2段組", exact: true }).click();
 
   await expect.poll(() => page.evaluate(() => {
     const saved = window.localStorage.getItem("sigma-studio:e2e-document");
