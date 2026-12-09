@@ -1,7 +1,17 @@
 "use client";
 
 import { DropdownMenu as MenuPrimitive } from "radix-ui";
-import { useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode, type SyntheticEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentPropsWithoutRef,
+  type KeyboardEvent,
+  type MutableRefObject,
+  type ReactNode,
+  type SyntheticEvent,
+} from "react";
 import { createPortal } from "react-dom";
 
 import { MenuPortalHostProvider, MenuSubTrigger } from "./Menu";
@@ -51,6 +61,41 @@ function stopReactPropagation(event: SyntheticEvent) {
   event.stopPropagation();
 }
 
+/** メニューの中に置いた、項目ではない入力欄 (図形のメニューの不透明度のスライダーなど)。 */
+const MENU_CONTROL_SELECTOR = 'input:not([type="hidden"]), select, textarea, button:not([role^="menuitem"])';
+
+/**
+ * Radix はメニューの中の Tab を止める (項目は矢印キーで巡る)。そのままでは、項目ではない入力欄にキーボードで
+ * 届かない。入力欄があるときだけ、Tab で入力欄へ入り、Tab・Shift+Tab で入力欄の間を移り、端から出ると入る前の
+ * 項目へ戻す (入る前がメニュー自体なら、キー操作中の Radix は最初の項目へ焦点を移す)。焦点はメニューの外へ
+ * 出さない (出ると、焦点が外へ出たとしてメニューが閉じる)。
+ */
+function moveTabFocusAmongControls(event: KeyboardEvent<HTMLDivElement>, itemBeforeControlsRef: MutableRefObject<HTMLElement | null>) {
+  const content = event.currentTarget;
+  const controls = Array.from(content.querySelectorAll<HTMLElement>(MENU_CONTROL_SELECTOR)).filter(
+    (control) => !control.matches(":disabled") && control.closest("[data-radix-menu-content]") === content,
+  );
+  if (controls.length === 0) {
+    return;
+  }
+  event.preventDefault();
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const index = active ? controls.indexOf(active) : -1;
+  if (index === -1) {
+    itemBeforeControlsRef.current = active && content.contains(active) ? active : null;
+    controls[event.shiftKey ? controls.length - 1 : 0].focus();
+    return;
+  }
+  const next = controls[index + (event.shiftKey ? -1 : 1)];
+  if (next) {
+    next.focus();
+    return;
+  }
+  const item = itemBeforeControlsRef.current;
+  const back = item?.isConnected ? item : content.querySelector<HTMLElement>('[role^="menuitem"]:not([data-disabled])') ?? content;
+  back.focus();
+}
+
 /**
  * 右クリックメニュー (`role="menu"`)。何を右クリックしたか (当たり判定) と、いつ開いていつ閉じるかは
  * 呼び出し側が持ち、開いている間だけこの部品を描く。項目は `ContextMenuItem` と、`Menu` と同じ
@@ -73,6 +118,9 @@ function stopReactPropagation(event: SyntheticEvent) {
  *   描かれるので、伝えると、キャンバスがクリックを図形の選択やドラッグの始まりと、キーを図形の移動・削除と、
  *   右クリックを次のメニューを開く操作と読む。ボタンを離す操作 (pointerup) も、紙面が本文へ焦点を移す
  *   きっかけにするので止める (止めないと、焦点が外へ出たとしてメニューが閉じ、項目のクリックが届かない)。
+ * - メニューを開いた操作から続くボタンの解放 (右ボタンを押して開き、そのまま項目の上で離す) では、どの項目も
+ *   実行しない。項目を実行するのは、メニューの中で押し始めたクリックとキー操作だけ。
+ * - メニューの中に項目ではない入力欄 (スライダーなど) があれば、Tab で入り、Tab・Shift+Tab で項目へ戻る。
  */
 export function ContextMenu({
   point,
@@ -81,6 +129,7 @@ export function ContextMenu({
   className,
   collisionPadding = 8,
   onEscapeKeyDown,
+  onKeyDown,
   ...contentProps
 }: ContentProps & {
   point: ContextMenuPoint;
@@ -96,6 +145,18 @@ export function ContextMenu({
   useLayoutEffect(() => {
     openMenuKeyRef.current = menuKey;
   }, [menuKey]);
+  // いまのボタンの押し下げがメニューの中で始まったか。どこで押しても window で一度消し (React より先に届く)、
+  // メニューの中なら下の包みで立てる。開いた操作の押し下げはメニューができる前なので、立っていない。
+  const pressStartedInMenuRef = useRef(false);
+  useEffect(() => {
+    const forgetPress = () => {
+      pressStartedInMenuRef.current = false;
+    };
+    window.addEventListener("pointerdown", forgetPress, true);
+    return () => window.removeEventListener("pointerdown", forgetPress, true);
+  }, []);
+  // Tab で入力欄へ入る前に焦点のあった項目。入力欄から出るとここへ戻す。
+  const itemBeforeControlsRef = useRef<HTMLElement | null>(null);
 
   if (typeof document === "undefined") {
     return null;
@@ -120,6 +181,14 @@ export function ContextMenu({
               (面の角丸の外) に当たることがあるので、包みごと囲んで止める。 */}
           <div
             style={{ display: "contents" }}
+            onPointerDownCapture={() => {
+              pressStartedInMenuRef.current = true;
+            }}
+            onPointerUpCapture={(event) => {
+              // Radix の項目は、その上で押し始めていない pointerup を click に変えて実行する (押したまま項目へ
+              // 動かして離すと選ぶ)。メニューの外で押し始めた解放は既定を止め、その変換をさせない。
+              if (!pressStartedInMenuRef.current) event.preventDefault();
+            }}
             onPointerDown={stopReactPropagation}
             onPointerMove={stopReactPropagation}
             onPointerUp={stopReactPropagation}
@@ -146,6 +215,10 @@ export function ContextMenu({
               collisionPadding={collisionPadding}
               className={join("ui-menu", styles.content, className)}
               onEscapeKeyDown={stopEscapePropagation(onEscapeKeyDown)}
+              onKeyDown={(event) => {
+                onKeyDown?.(event);
+                if (!event.defaultPrevented && event.key === "Tab") moveTabFocusAmongControls(event, itemBeforeControlsRef);
+              }}
               onCloseAutoFocus={(event) => {
                 event.preventDefault();
                 // 開き直して古い面が消えただけなら焦点を動かさない。ここで戻すと、焦点が新しい面の外へ出たとして

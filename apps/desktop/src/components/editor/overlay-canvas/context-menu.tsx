@@ -180,7 +180,7 @@ export function OverlayShapeContextMenu({
           <ContextMenuItem icon={<RefreshCw size={14} />} disabled={!imageEditable} onSelect={onImageReplace}>{tShape("menu.imageReplace")}</ContextMenuItem>
           <ContextMenuItem icon={<RotateCcw size={14} />} disabled={!imageEditable || !imageHasCrop} onSelect={onImageResetCrop}>{tShape("menu.imageResetCrop")}</ContextMenuItem>
           <ContextMenuItem icon={<Maximize2 size={14} />} disabled={!imageEditable} onSelect={onImageNaturalSize}>{tShape("menu.imageNaturalSize")}</ContextMenuItem>
-          {/* 不透明度はメニューの項目ではなく、その場で動かすスライダー。矢印キーの移動には入らない。 */}
+          {/* 不透明度はメニューの項目ではなく、その場で動かすスライダー。矢印キーの移動には入らず、Tab で入って Tab・Shift+Tab で項目へ戻る (ContextMenu が扱う)。 */}
           <label className="overlay-shape-context-menu-opacity">
             <span>{tShape("menu.opacity")}</span>
             <input

@@ -119,6 +119,46 @@ test("moves through the problem menu with the keyboard, runs the focused item, a
   await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest(".ProseMirror")))).toBe(true);
 });
 
+test("releasing the right button that opened the problem menu over an item does not run it", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await installDesktopRuntimeMock(page, createDocument([
+    problem("problem_1", "問題文の段落"),
+  ]));
+
+  await page.goto("/");
+  const promptArea = page.locator('[data-problem-id="problem_1"][data-problem-area="prompt"]').first();
+  await expect(promptArea).toBeVisible();
+  // 押す位置を座標で決めるので、起動画面が消えて紙面が押せるようになるのを待つ。
+  await expect(page.locator(".startup-splash")).toBeHidden();
+  const solutionArea = page.locator('[data-problem-id="problem_1"][data-problem-area="solution"]');
+  await expect(solutionArea).toHaveCount(0);
+  const areaBox = await promptArea.boundingBox();
+  expect(areaBox).not.toBeNull();
+  const start = { x: areaBox!.x + areaBox!.width / 2, y: areaBox!.y + areaBox!.height / 2 };
+
+  // 右ボタンを押してメニューを開き、押したまま約7pxずつ「解答を追加」の上まで動かして離す。
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down({ button: "right" });
+  const menu = page.getByRole("menu", { name: "問題操作" });
+  await expect(menu).toBeVisible();
+  const addSolution = menu.getByRole("menuitem", { name: "解答を追加" });
+  const itemBox = await addSolution.boundingBox();
+  expect(itemBox).not.toBeNull();
+  const target = { x: itemBox!.x + 28, y: itemBox!.y + itemBox!.height / 2 };
+  const steps = Math.max(1, Math.ceil(Math.max(Math.abs(target.x - start.x), Math.abs(target.y - start.y)) / 7));
+  await page.mouse.move(target.x, target.y, { steps });
+  await page.mouse.up({ button: "right" });
+
+  // 開いた操作から続く解放では実行しない。メニューは開いたまま。
+  await expect(menu).toBeVisible();
+  await expect(solutionArea).toHaveCount(0);
+
+  // その後の通常のクリックでは実行する。
+  await addSolution.click();
+  await expect(menu).toHaveCount(0);
+  await expect(solutionArea.first()).toBeVisible();
+});
+
 async function openProblemContextMenu(page: Page, problemId: string): Promise<void> {
   const promptArea = page.locator(`[data-problem-id="${problemId}"][data-problem-area="prompt"]`).first();
   await expect(promptArea).toBeVisible();

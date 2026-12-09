@@ -26,10 +26,20 @@ let root: Root;
  * キーを押し、Radix が後の拍で動かす焦点まで待つ。矢印での移動は次の拍、閉じたあとの戻しは
  * 面を外した後の拍 (FocusScope の unmount の setTimeout) で起きる。
  */
-async function press(target: Element, key: string) {
+async function press(target: Element, key: string, init: KeyboardEventInit = {}) {
   await act(async () => {
-    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
     for (let tick = 0; tick < 2; tick += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+/**
+ * 閉じたあとの焦点の戻しを待つ。開き直した面や、項目ではない入力欄から閉じたときは、戻し (FocusScope の
+ * unmount の setTimeout) が `press` の2拍より遅れる。
+ */
+async function settleFocusReturn() {
+  await act(async () => {
+    for (let tick = 0; tick < 3; tick += 1) await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
 
@@ -209,12 +219,67 @@ describe("ContextMenu", () => {
     expect([anchor.style.left, anchor.style.top]).toEqual(["200px", "120px"]);
 
     await press(document.activeElement!, "Escape");
-    // 開き直した面では、閉じたあとの焦点の戻し (FocusScope の unmount の setTimeout) がもう数拍遅れる。
-    await act(async () => {
-      for (let tick = 0; tick < 3; tick += 1) await new Promise((resolve) => setTimeout(resolve, 0));
-    });
+    await settleFocusReturn();
     expect(menu()).toBeNull();
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(body);
+  });
+
+  it("does not run an item on the release of the press that opened the menu, but runs it on a click inside", async () => {
+    render(<Harness>{standardItems()}</Harness>);
+    const pointer = (type: string, target: Element) => act(() => {
+      target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 2, pointerId: 1 }));
+    });
+
+    // 右ボタンを押してメニューを開き、そのまま項目の上で離した: 押し下げはメニューができる前 (外) で起きている。
+    pointer("pointerup", item("複製"));
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(menu()).not.toBeNull();
+
+    // メニューの外を押して離しても同じ。
+    pointer("pointerdown", document.body);
+    pointer("pointerup", item("削除"));
+    expect(onSelect).not.toHaveBeenCalled();
+
+    // メニューの中で押し始めたクリックは実行する。
+    pointer("pointerdown", item("複製"));
+    pointer("pointerup", item("複製"));
+    act(() => item("複製").click());
+    expect(onSelect).toHaveBeenCalledWith("copy");
+    expect(menu()).toBeNull();
+  });
+
+  it("enters a control that is not an item with Tab, leaves it back to the item, and closes from it on Escape", async () => {
+    render(<div />);
+    const body = document.createElement("textarea");
+    container.append(body);
+    body.focus();
+    render(
+      <Harness>
+        <ContextMenuItem onSelect={() => onSelect("copy")}>複製</ContextMenuItem>
+        <label>
+          不透明度
+          <input type="range" aria-label="不透明度" min="0" max="1" step="0.01" defaultValue="1" />
+        </label>
+        <ContextMenuItem onSelect={() => onSelect("delete")}>削除</ContextMenuItem>
+      </Harness>,
+    );
+    const slider = document.querySelector<HTMLInputElement>('input[aria-label="不透明度"]')!;
+
+    await press(menu()!, "ArrowDown");
+    expect(focusedText()).toBe("複製");
+    await press(document.activeElement!, "Tab");
+    expect(document.activeElement).toBe(slider);
+    // 入力欄から Tab で出ると、入る前の項目へ戻る (メニューの外へは出ない)。
+    await press(slider, "Tab");
+    expect(focusedText()).toBe("複製");
+    await press(document.activeElement!, "Tab", { shiftKey: true });
+    expect(document.activeElement).toBe(slider);
+    expect(onSelect).not.toHaveBeenCalled();
+
+    await press(slider, "Escape");
+    await settleFocusReturn();
+    expect(menu()).toBeNull();
     expect(document.activeElement).toBe(body);
   });
 

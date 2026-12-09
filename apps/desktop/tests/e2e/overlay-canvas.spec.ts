@@ -1100,6 +1100,45 @@ test("table cells drag-select and preview row or column deletion from the contex
   await expect(table.locator("tr").first().locator("td")).toHaveCount(1);
 });
 
+test("releasing the right button that opened the table menu over an item does not run it", async ({ page }) => {
+  await page.goto("/");
+
+  await chooseShape(page, "表");
+  const table = page.locator(".overlay-table-shape").first();
+  await expect(table).toBeVisible();
+  const tableBox = await table.boundingBox();
+  expect(tableBox).not.toBeNull();
+  await page.mouse.click(tableBox!.x + tableBox!.width / 2, tableBox!.y + tableBox!.height / 2);
+  await page.mouse.click(tableBox!.x + tableBox!.width / 2, tableBox!.y + tableBox!.height / 2);
+  await expect(page.locator(".overlay-table-floating-toolbar.cell")).toBeVisible();
+  const firstCell = table.locator("td").nth(0);
+  await firstCell.locator(".overlay-table-shape-content").locator("xpath=ancestor::td").click();
+  await expect(table.locator("tr").first().locator("td")).toHaveCount(3);
+  const firstCellBox = await firstCell.boundingBox();
+  expect(firstCellBox).not.toBeNull();
+  const start = { x: firstCellBox!.x + firstCellBox!.width / 2, y: firstCellBox!.y + firstCellBox!.height / 2 };
+
+  // 右ボタンを押してメニューを開き、押したまま右下へ約7pxずつ「左に列を追加」の上まで動かして離す。
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down({ button: "right" });
+  const menu = page.locator(".overlay-table-context-menu");
+  await expect(menu).toBeVisible();
+  const addColumnLeft = menu.getByRole("menuitem", { name: "左に列を追加" });
+  const itemBox = await addColumnLeft.boundingBox();
+  expect(itemBox).not.toBeNull();
+  await moveInSmallSteps(page, start, { x: itemBox!.x + 28, y: itemBox!.y + itemBox!.height / 2 });
+  await page.mouse.up({ button: "right" });
+
+  // 開いた操作から続く解放では実行しない (main と同じく、列は増えずメニューは開いたまま)。
+  await expect(menu).toBeVisible();
+  await expect(table.locator("tr").first().locator("td")).toHaveCount(3);
+
+  // その後の通常のクリックでは実行する。
+  await addColumnLeft.click();
+  await expect(menu).toHaveCount(0);
+  await expect(table.locator("tr").first().locator("td")).toHaveCount(4);
+});
+
 test("table cell menu previews deletion on hover and keyboard focus and gives focus back on Escape", async ({ page }) => {
   await page.goto("/");
 
@@ -2514,6 +2553,12 @@ async function clickTextBlockPlainText(page: Page, block: Locator) {
   });
   expect(point).not.toBeNull();
   await page.mouse.click(point!.x, point!.y);
+}
+
+/** 押したボタンはそのまま、ポインタを約7pxずつ動かす。 */
+async function moveInSmallSteps(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
+  const steps = Math.max(1, Math.ceil(Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y)) / 7));
+  await page.mouse.move(to.x, to.y, { steps });
 }
 
 async function chooseShape(page: Page, label: string, options: { create?: boolean } = {}) {
