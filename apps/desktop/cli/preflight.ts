@@ -131,7 +131,7 @@ export interface DoctorResult {
     names: string[];
   };
   authConfig?: AuthConfigInspection;
-  missing: Array<{ code: string; message: string; nextAction: string }>;
+  missing: Array<{ code: string; message: string; nextAction: string; retryable?: boolean; details?: Record<string, unknown> }>;
   warnings: string[];
   nextActions: string[];
   error?: CliFailure;
@@ -208,7 +208,7 @@ export interface PreflightResult {
       error?: CliFailure;
     };
   };
-  missing: Array<{ code: string; message: string; nextAction: string }>;
+  missing: Array<{ code: string; message: string; nextAction: string; retryable?: boolean; details?: Record<string, unknown> }>;
   warnings: string[];
   nextActions: string[];
   error?: CliFailure;
@@ -478,12 +478,27 @@ export async function runPreflight(options: PreflightOptions): Promise<{ result:
     }
   }
 
+  const missingSkillDetails = () => ({
+    missingSkills: skillItems
+      .filter((item) => item.required && (!item.discovered || (options.strictSkillsRead && item.readStatus !== "reported_read")))
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        requiredVersion: options.version,
+        source: item.source,
+        readStatus: item.readStatus,
+        ...(item.readCommand ? { readCommand: item.readCommand } : {}),
+      })),
+  });
+
   if (missingRequired.length > 0) {
     missing.push({
       code: "SKILL_REQUIRED",
       message: `必須スキルが不足しています: ${missingRequired.join(", ")}`,
       nextAction: `不足しているスキル（${missingRequired.join(", ")}）を用意し、--skill-dir で指定するか ` +
         "`node sigma.cjs skill list` で同梱スキルを確認してから再実行してください。",
+      retryable: false,
+      details: missingSkillDetails(),
     });
   } else if (unverifiedRequired.length > 0) {
     const showHint = unverifiedRequired.map((name) => `node sigma.cjs skill show ${name}`).join(" && ");
@@ -492,6 +507,8 @@ export async function runPreflight(options: PreflightOptions): Promise<{ result:
         code: "SKILL_REQUIRED",
         message: `必須スキルの読込報告がありません: ${unverifiedRequired.join(", ")}`,
         nextAction: `次のコマンドでスキル本文を読み込み、--skills-read ${unverifiedRequired.join(",")} を付けて preflight を再実行してください: ${showHint}`,
+        retryable: false,
+        details: missingSkillDetails(),
       });
     } else {
       warnings.push(
@@ -610,7 +627,13 @@ export async function runPreflight(options: PreflightOptions): Promise<{ result:
     } catch (error) {
       const failure = describeFailure(error);
       authCheck = { ok: false, checked: true, requiresWrite, error: failure };
-      missing.push({ code: failure.code, message: failure.message, nextAction: failure.nextAction });
+      missing.push({
+        code: failure.code,
+        message: failure.message,
+        nextAction: failure.nextAction,
+        retryable: failure.retryable,
+        ...(failure.details ? { details: failure.details } : {}),
+      });
     }
   }
 
@@ -625,22 +648,9 @@ export async function runPreflight(options: PreflightOptions): Promise<{ result:
     ? {
       code: primary.code,
       message: primary.message,
-      retryable: primary.code === "SERVER_UNAVAILABLE",
+      retryable: primary.retryable ?? false,
       nextAction: primary.nextAction,
-      ...(primary.code === "SKILL_REQUIRED" ? {
-        details: {
-          missingSkills: skillItems
-            .filter((item) => item.required && (!item.discovered || (options.strictSkillsRead && item.readStatus !== "reported_read")))
-            .map((item) => ({
-              id: item.id,
-              name: item.name,
-              requiredVersion: options.version,
-              source: item.source,
-              readStatus: item.readStatus,
-              ...(item.readCommand ? { readCommand: item.readCommand } : {}),
-            })),
-        },
-      } : {}),
+      ...(primary.details ? { details: primary.details } : {}),
     }
     : undefined;
 
