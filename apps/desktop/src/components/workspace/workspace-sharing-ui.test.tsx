@@ -276,7 +276,7 @@ it("a valid target can be shared after automatic login without changing its iden
 });
 
 describe("workspace for materials opened from links", () => {
-  const copy = "公開サイトのリンクから開いた教材を入れるワークスペースは、その中のフォルダも含めて共有できません。共有したい教材は、ほかのワークスペースへ移してから共有してください。";
+  const copy = "公開サイトのリンクから開いた教材が入るワークスペースと、その中のフォルダは共有できません。教材は1件ずつ共有できます。共有したい教材を開き、「共有」を選んでください。";
   const free = { canStartDocumentShare: true, documentShareSource: "free" as const, hierarchySharingEnabled: true, canStartHierarchyShare: false, hierarchyShareSource: "none" as const, participantLimit: 1 };
   it.each([
     { kind: "workspace" as const, local: { kind: "workspace" as const, workspaceId: "linked" } },
