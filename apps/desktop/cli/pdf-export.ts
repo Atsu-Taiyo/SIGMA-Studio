@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { copyFile, link, mkdir, mkdtemp, readdir, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
+import { access, chmod, copyFile, link, mkdir, mkdtemp, readdir, realpath, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { SigmaDocument } from "@/features/document";
@@ -16,6 +16,7 @@ import {
 import { storageAssetIds } from "../electron/collaboration/shared-assets";
 import { AgentCliError } from "./agent-client";
 import { Chromium, findChromium } from "./chromium";
+import { interruptible } from "./interruption";
 import { loadPrintAssets, type PrintAssets } from "./print-assets";
 
 /**
@@ -109,62 +110,72 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
   const executable = findChromium();
   const assets = loadPrintAssets();
   const profile = request.profile ?? "teacher";
-  const userDataDir = await mkdtemp(path.join(os.tmpdir(), "sigma-pdf-"));
-  let browser: Chromium | undefined;
-  try {
-    browser = await Chromium.launch(executable, userDataDir);
-    const documentJson = Buffer.from(JSON.stringify(document));
-    const source = await ChromiumPage.open(browser, assets, SOURCE_VIEWPORT, documentJson);
-    await source.addInitScript(renderBridgeScript(request.locale));
-    await source.navigate(`${ORIGIN}/print.html?renderId=${RENDER_ID}&profile=${encodeURIComponent(profile)}`);
-    const expectation = await waitForSettledSurface(source);
-
-    const pdf = output
-      ? await renderPdfOutputSession(source.target(browser, assets), expectation).catch((error: unknown) => {
-        if (error instanceof AgentCliError) throw error;
-        const message = error instanceof Error ? error.message : String(error);
-        if (message.includes("PDF_IMAGE_UNAVAILABLE")) {
-          throw new AgentCliError("PDF_IMAGE_UNAVAILABLE", createCurrentLocaleTranslator("error")("electron.pdf.imageUnavailable"));
-        }
-        // The output session stops when the pages are re-cut while printing or a printed page is not the expected one.
-        throw new AgentCliError("PDF_LAYOUT_FAILED", message);
-      })
-      : undefined;
-
-    // The PDF is written to a temporary file before the page images go out, and renamed into place only
-    // after they are published: a PDF that cannot be saved takes back this export's images, so the same
-    // command can run again. Both the temporary PDF and the final one stay out of the PNG folder's check.
-    const pdfTemporary = output && pdf ? await writePdfTemporary(output, pdf) : undefined;
+  // Nothing is written before this point. From here a signal lets the export take back what it wrote.
+  return interruptible(async (signal) => {
+    const userDataDir = await mkdtemp(path.join(os.tmpdir(), "sigma-pdf-"));
+    let browser: Chromium | undefined;
+    // Ends a print or a capture in progress; the export then stops at its next check.
+    const stopBrowser = () => void browser?.close();
+    signal.addEventListener("abort", stopBrowser, { once: true });
     try {
-      const commitPdf = async () => {
-        if (output && pdfTemporary) await rename(pdfTemporary, output).catch((error: unknown) => { throw pdfNotWritten(output, error); });
-      };
-      let pngFiles: string[] | undefined;
-      if (pngDirectory) {
-        pngFiles = await captureSettledPagePngs(source, expectation, pngDirectory, commitPdf);
-      } else {
-        await commitPdf();
+      browser = await Chromium.launch(executable, userDataDir);
+      signal.throwIfAborted();
+      const documentJson = Buffer.from(JSON.stringify(document));
+      const source = await ChromiumPage.open(browser, assets, SOURCE_VIEWPORT, documentJson);
+      await source.addInitScript(renderBridgeScript(request.locale));
+      await source.navigate(`${ORIGIN}/print.html?renderId=${RENDER_ID}&profile=${encodeURIComponent(profile)}`);
+      const expectation = await waitForSettledSurface(source);
+
+      const pdf = output
+        ? await renderPdfOutputSession(source.target(browser, assets), expectation).catch((error: unknown) => {
+          if (error instanceof AgentCliError) throw error;
+          const message = error instanceof Error ? error.message : String(error);
+          if (message.includes("PDF_IMAGE_UNAVAILABLE")) {
+            throw new AgentCliError("PDF_IMAGE_UNAVAILABLE", createCurrentLocaleTranslator("error")("electron.pdf.imageUnavailable"));
+          }
+          // The output session stops when the pages are re-cut while printing or a printed page is not the expected one.
+          throw new AgentCliError("PDF_LAYOUT_FAILED", message);
+        })
+        : undefined;
+      signal.throwIfAborted();
+
+      // The PDF is written into a folder of this run's own before the page images go out, and renamed into
+      // place only after they are published: a PDF that cannot be saved, or a signal before then, takes
+      // back this export's images, so the same command can run again.
+      const pdfStage = output && pdf ? await stagePdf(output, pdf) : undefined;
+      try {
+        signal.throwIfAborted();
+        const commitPdf = async () => {
+          signal.throwIfAborted();
+          await pdfStage?.commit();
+        };
+        let pngFiles: string[] | undefined;
+        if (pngDirectory) {
+          pngFiles = await captureSettledPagePngs(source, expectation, pngDirectory, signal, commitPdf);
+        } else {
+          await commitPdf();
+        }
+        return {
+          pageCount: expectation.pageCount,
+          pageWidthMm: expectation.pageWidthMm,
+          pageHeightMm: expectation.pageHeightMm,
+          ...(output && pdf ? { pdf: output.path, bytes: pdf.length } : {}),
+          ...(pngDirectory ? { pngDir: pngDirectory, pngFiles } : {}),
+        };
+      } finally {
+        await pdfStage?.discard();
       }
-      return {
-        pageCount: expectation.pageCount,
-        pageWidthMm: expectation.pageWidthMm,
-        pageHeightMm: expectation.pageHeightMm,
-        ...(output && pdf ? { pdf: output, bytes: pdf.length } : {}),
-        ...(pngDirectory ? { pngDir: pngDirectory, pngFiles } : {}),
-      };
     } finally {
-      // Gone once renamed into place.
-      if (pdfTemporary) await rm(pdfTemporary, { force: true });
+      signal.removeEventListener("abort", stopBrowser);
+      await browser?.close();
+      await rm(userDataDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
     }
-  } finally {
-    await browser?.close();
-    await rm(userDataDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
-  }
+  });
 }
 
 /**
  * What an export is still writing next to its output starts with this: the folder a preview builds its
- * page images in, and a PDF before it is renamed into place.
+ * page images in, and the folder a PDF is written in before it is renamed into place.
  */
 const PENDING_OUTPUT_PREFIX = ".sigma-pending-";
 
@@ -177,22 +188,43 @@ function pdfNotWritten(output: string, error: unknown): AgentCliError {
   return new AgentCliError("INVALID_OUTPUT", `PDF を書き込めませんでした: ${output}（${(error as NodeJS.ErrnoException).code ?? "UNKNOWN"}）`);
 }
 
-/** Writes the PDF next to `output` under a temporary name, so a failure never leaves a broken file there. */
-async function writePdfTemporary(output: string, pdf: Uint8Array): Promise<string> {
-  const temporary = path.join(path.dirname(output), `${PENDING_OUTPUT_PREFIX}${process.pid}-${path.basename(output)}`);
+interface PdfStage {
+  /** Puts the PDF in place of the output. */
+  commit(): Promise<void>;
+  /** Removes what this run wrote and did not put in place. */
+  discard(): Promise<void>;
+}
+
+/**
+ * Writes the PDF under a short name in a folder of this run's own next to the output (`mkdtemp`), so it
+ * never meets a file already there, nor makes the output's name longer.
+ */
+async function stagePdf(output: PdfOutput, pdf: Uint8Array): Promise<PdfStage> {
+  let folder: string | undefined;
   try {
-    await writeFile(temporary, pdf, { mode: 0o644 });
-    return temporary;
+    folder = await mkdtemp(path.join(path.dirname(output.target), PENDING_OUTPUT_PREFIX));
+    const file = path.join(folder, "output.pdf");
+    await writeFile(file, pdf, { mode: 0o644 });
+    // An existing output keeps its permissions (`writeFile`'s mode is narrowed by the umask).
+    if (output.mode !== undefined) await chmod(file, output.mode);
+    const staged = folder;
+    return {
+      commit: () => rename(file, output.target).catch((error: unknown) => { throw pdfNotWritten(output.path, error); }),
+      discard: () => rm(staged, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }),
+    };
   } catch (error) {
-    await rm(temporary, { force: true });
-    throw pdfNotWritten(output, error);
+    if (folder) await rm(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    throw pdfNotWritten(output.path, error);
   }
 }
 
-function pngDirectoryNotEmpty(directory: string): AgentCliError {
+async function pngDirectoryNotEmpty(directory: string): Promise<AgentCliError> {
+  const entries = await publishedPngEntries(directory).catch(() => []);
+  const listed = entries.slice(0, 5).join("、") + (entries.length > 5 ? ` ほか ${entries.length - 5} 件` : "");
   return new AgentCliError(
     "INVALID_OUTPUT",
     `PNG 出力先フォルダが空ではありません（前回の画像や、同じフォルダへ同時に書き出した別の画像が混ざるのを防ぐため、空のフォルダまたは新しいフォルダを指定してください）: ${directory}`,
+    `--png-dir にまだ無いフォルダか空のフォルダを指定して、同じコマンドを実行し直してください。${directory} の中身${listed ? `（${listed}）` : ""}が要らなければ、それを消してからでも実行できます。`,
   );
 }
 
@@ -203,7 +235,7 @@ export async function preparePngDirectory(directory: string): Promise<string> {
     if (!existing.isDirectory()) {
       throw new AgentCliError("INVALID_OUTPUT", `PNG 出力先がフォルダではありません: ${resolved}`);
     }
-    if ((await publishedPngEntries(resolved)).length > 0) throw pngDirectoryNotEmpty(resolved);
+    if ((await publishedPngEntries(resolved)).length > 0) throw await pngDirectoryNotEmpty(resolved);
   }
   return resolved;
 }
@@ -239,15 +271,15 @@ export async function writePngPages(
       await writeFile(path.join(staging, name), await capture(index), { mode: 0o644 });
       names.push(name);
     }
-    if ((await publishedPngEntries(directory)).length > 0) throw pngDirectoryNotEmpty(directory);
+    if ((await publishedPngEntries(directory)).length > 0) throw await pngDirectoryNotEmpty(directory);
     for (const name of names) {
       const source = path.join(staging, name);
       const target = path.join(directory, name);
-      await link(source, target).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === "EEXIST") throw pngDirectoryNotEmpty(directory);
+      await link(source, target).catch(async (error: NodeJS.ErrnoException) => {
+        if (error.code === "EEXIST") throw await pngDirectoryNotEmpty(directory);
         // A filesystem without hard links (FAT, some network shares): an exclusive copy refuses an existing name too.
-        return copyFile(source, target, constants.COPYFILE_EXCL).catch((copyError: NodeJS.ErrnoException) => {
-          throw copyError.code === "EEXIST" ? pngDirectoryNotEmpty(directory) : copyError;
+        return copyFile(source, target, constants.COPYFILE_EXCL).catch(async (copyError: NodeJS.ErrnoException) => {
+          throw copyError.code === "EEXIST" ? await pngDirectoryNotEmpty(directory) : copyError;
         });
       });
       published.push(target);
@@ -318,6 +350,7 @@ async function captureSettledPagePngs(
   page: ChromiumPage,
   expectation: PdfOutputSessionExpectation,
   pngDirectory: string,
+  signal: AbortSignal,
   commit: () => Promise<void>,
 ): Promise<string[]> {
   await assertSettledSurfaceImagesReady(page, expectation);
@@ -339,10 +372,22 @@ async function captureSettledPagePngs(
   if (rects.length !== expectation.pageCount || rects.some((rect) => rect.width <= 0 || rect.height <= 0)) {
     throw new AgentCliError("PDF_LAYOUT_FAILED", `ページ画像を取得できませんでした（検出 ${rects.length} / 期待 ${expectation.pageCount}）。`);
   }
-  return writePngPages(pngDirectory, rects.length, (index) => page.capturePng(rects[index]!), commit);
+  return writePngPages(pngDirectory, rects.length, (index) => {
+    signal.throwIfAborted();
+    return page.capturePng(rects[index]!);
+  }, commit);
 }
 
-async function outputPath(file: string): Promise<string> {
+interface PdfOutput {
+  /** The output as given, which the result reports. */
+  path: string;
+  /** The file the PDF takes the place of: for a link to a file, that file, so the link stays. */
+  target: string;
+  /** An existing output's permissions, which it keeps. */
+  mode?: number;
+}
+
+async function outputPath(file: string): Promise<PdfOutput> {
   const resolved = path.resolve(file);
   if (path.extname(resolved).toLowerCase() !== ".pdf") {
     throw new AgentCliError("INVALID_OUTPUT", "出力先には .pdf で終わるファイル名を指定してください。");
@@ -350,8 +395,13 @@ async function outputPath(file: string): Promise<string> {
   const directory = await stat(path.dirname(resolved)).catch(() => null);
   if (!directory?.isDirectory()) throw new AgentCliError("INVALID_OUTPUT", `出力先のフォルダがありません: ${path.dirname(resolved)}`);
   const existing = await stat(resolved).catch(() => null);
-  if (existing && !existing.isFile()) throw new AgentCliError("INVALID_OUTPUT", `出力先がファイルではありません: ${resolved}`);
-  return resolved;
+  if (!existing) return { path: resolved, target: resolved };
+  if (!existing.isFile()) throw new AgentCliError("INVALID_OUTPUT", `出力先がファイルではありません: ${resolved}`);
+  // Renaming over a file needs no permission on it; a file the user cannot write stays as it is.
+  await access(resolved, constants.W_OK).catch(() => {
+    throw new AgentCliError("INVALID_OUTPUT", `出力先のファイルに書き込めません: ${resolved}`);
+  });
+  return { path: resolved, target: await realpath(resolved), mode: existing.mode & 0o7777 };
 }
 
 /**

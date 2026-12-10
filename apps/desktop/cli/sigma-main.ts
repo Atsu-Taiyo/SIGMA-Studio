@@ -1,5 +1,6 @@
 import { isMcpCommand, runSigma } from "./sigma";
 import { redactAgentSecrets, redactUrlCredentials, stringifyAgentOutput } from "./agent-client";
+import { interruptedExitCode } from "./interruption";
 import { describeFailure } from "./server-failure";
 
 const args = process.argv.slice(2);
@@ -14,9 +15,10 @@ runSigma(args, (redactor) => { redact = redactor; }).then((result) => {
   const redactOutput = exitCode === 0 ? redact : redactFailure;
   if (typeof result.output === "string") stream.write(redactOutput(result.output));
   else stream.write(stringifyAgentOutput(result.output, redactOutput) + "\n");
-  process.exitCode = exitCode;
+  // An export a signal stopped ends with the signal's status (130 / 143), as the shell reports one.
+  process.exitCode = interruptedExitCode() ?? exitCode;
 }).catch((error: unknown) => {
   const stream = mcpMode ? process.stderr : process.stdout;
   stream.write(stringifyAgentOutput({ ok: false, error: describeFailure(error) }, redactFailure) + "\n");
-  process.exitCode = 1;
+  process.exitCode = interruptedExitCode() ?? 1;
 });

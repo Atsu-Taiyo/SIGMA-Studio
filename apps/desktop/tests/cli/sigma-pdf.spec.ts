@@ -1,7 +1,7 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -564,4 +564,197 @@ test("PNG-only preview refuses a material with an unavailable image just like PD
     output: { ok: false, error: { code: "PDF_IMAGE_UNAVAILABLE", retryable: false } },
   });
   expect(existsSync(pngDir)).toBe(false);
+});
+
+/** A draft of `fileId` saved by `call --dry-run --draft-out`, for `preview`. */
+async function saveDraft(fileId: string, name: string, markdown: string): Promise<string> {
+  const profileDir = path.join(directory, "profile");
+  const read = await runCli(["--profile", profileDir, "read", fileId], env);
+  expect(read.exitCode, JSON.stringify(read.output)).toBe(0);
+  const draftPath = path.join(directory, `${name}.json`);
+  const dryRun = await runCli(["--profile", profileDir, "call", "insert_content", "--input", JSON.stringify({
+    fileId,
+    expectedRevision: (read.output.data as { file: { revision: number } }).file.revision,
+    targetId: "END_OF_DOCUMENT",
+    content: { format: "markdown", markdown },
+  }), "--dry-run", "--draft-out", draftPath], env);
+  expect(dryRun.exitCode, JSON.stringify(dryRun.output)).toBe(0);
+  return draftPath;
+}
+
+/**
+ * Loaded into the CLI with `--require`: holds it right after the first `fs.promises` call named by
+ * SIGMA_TEST_HOLD ("<method> <regexp of the path it wrote>") until SIGINT or SIGTERM comes, as if the
+ * signal had come at that moment. A CLI with no handler of its own is then ended by the signal.
+ */
+const HOLD_SCRIPT = `
+const { promises } = require("node:fs");
+const spec = process.env.SIGMA_TEST_HOLD;
+const method = spec.slice(0, spec.indexOf(" "));
+const pattern = new RegExp(spec.slice(spec.indexOf(" ") + 1));
+const original = promises[method];
+let held = false;
+promises[method] = async function (...args) {
+  const result = await original.apply(this, args);
+  const written = String(method === "link" || method === "rename" ? args[1] : args[0]);
+  if (!held && pattern.test(written)) {
+    held = true;
+    await new Promise((resolve) => {
+      const release = (signal) => {
+        process.off("SIGINT", release);
+        process.off("SIGTERM", release);
+        if (!process.listenerCount(signal)) process.kill(process.pid, signal);
+        resolve();
+      };
+      process.on("SIGINT", release);
+      process.on("SIGTERM", release);
+      process.stderr.write("SIGMA_TEST_HOLD " + written + "\\n");
+    });
+  }
+  return result;
+};
+`;
+
+/** Starts the CLI; `held` resolves once a SIGMA_TEST_HOLD hold (`HOLD_SCRIPT`) is reached. */
+function startCli(args: string[], options: { hold?: string; env?: Record<string, string> } = {}) {
+  const hold = path.join(directory, "hold.cjs");
+  if (options.hold && !existsSync(hold)) writeFileSync(hold, HOLD_SCRIPT);
+  const child = spawn(process.execPath, [...(options.hold ? ["--require", hold] : []), CLI, ...args], {
+    env: { ...env, ...options.env, ...(options.hold ? { SIGMA_TEST_HOLD: options.hold } : {}) } as NodeJS.ProcessEnv,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => { stdout += chunk; });
+  const held = new Promise<void>((resolve, reject) => {
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+      stderr += chunk;
+      if (stderr.includes("SIGMA_TEST_HOLD ")) resolve();
+    });
+    child.once("close", () => reject(new Error(`the CLI ended before the hold\n${stdout}\n${stderr}`)));
+  });
+  held.catch(() => undefined);
+  const ended = once(child, "close").then(([exitCode, signal]) => {
+    let output: CliOutput | undefined;
+    try { output = JSON.parse(stdout) as CliOutput; } catch { output = undefined; }
+    return { exitCode: exitCode as number | null, signal: signal as NodeJS.Signals | null, output, stderr };
+  });
+  return { child, held, ended };
+}
+
+test("a PDF saves next to a file named like another run's temporary one, and under long, Japanese and spaced names", async () => {
+  test.setTimeout(300_000);
+  server.access = "write";
+  const profileDir = path.join(directory, "profile");
+  const fileId = server.share(worksheet(1));
+  const draftPath = await saveDraft(fileId, "names-draft", "名前の確認");
+
+  // The name 100b8da6 gave its temporary PDF: a file someone has there keeps what it holds.
+  const beside = path.join(directory, "beside");
+  mkdirSync(beside);
+  const run = startCli(["--profile", profileDir, "pdf", fileId, path.join(beside, "preview.pdf")]);
+  const neighbour = `.sigma-pending-${run.child.pid}-preview.pdf`;
+  writeFileSync(path.join(beside, neighbour), "someone else's file");
+  const besideResult = await run.ended;
+  expect(besideResult.exitCode, JSON.stringify(besideResult.output)).toBe(0);
+  expect(readdirSync(beside).sort()).toEqual([neighbour, "preview.pdf"]);
+  expect(readFileSync(path.join(beside, neighbour), "utf8")).toBe("someone else's file");
+
+  // 240 bytes, 238 bytes of Japanese, and spaces: each saves with both commands, and nothing else stays.
+  const names = [`${"a".repeat(236)}.pdf`, `${"検".repeat(78)}.pdf`, "第 1 回 検品 プレビュー.pdf"];
+  for (const command of ["pdf", "preview"] as const) {
+    const folder = path.join(directory, command);
+    mkdirSync(folder);
+    for (const name of names) {
+      const output = path.join(folder, name);
+      const result = command === "pdf"
+        ? await pdf(fileId, output)
+        : await runCli(["--profile", profileDir, "preview", draftPath, "--pdf", output], env);
+      expect(result.exitCode, `${command} ${Buffer.byteLength(name)} bytes: ${JSON.stringify(result.output)}`).toBe(0);
+      expect(readFileSync(output).subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    }
+    expect(readdirSync(folder).sort()).toEqual([...names].sort());
+  }
+});
+
+test("a PDF that replaces a file keeps its link and its permissions, and a file the user cannot write stays", async () => {
+  test.setTimeout(240_000);
+  const fileId = server.share(worksheet(1));
+  const real = path.join(directory, "real.pdf");
+  const linked = path.join(directory, "linked.pdf");
+  writeFileSync(real, "before");
+  chmodSync(real, 0o600);
+  symlinkSync(real, linked);
+  const result = await pdf(fileId, linked);
+  expect(result.exitCode, JSON.stringify(result.output)).toBe(0);
+  expect(lstatSync(linked).isSymbolicLink()).toBe(true);
+  expect(readFileSync(real).subarray(0, 5).toString("latin1")).toBe("%PDF-");
+  expect(statSync(real).mode & 0o777).toBe(0o600);
+
+  test.skip(process.getuid?.() === 0, "root can write any file");
+  const locked = path.join(directory, "locked.pdf");
+  writeFileSync(locked, "keep me");
+  chmodSync(locked, 0o444);
+  const refused = await pdf(fileId, locked);
+  expect(refused).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "INVALID_OUTPUT" } } });
+  expect(readFileSync(locked, "utf8")).toBe("keep me");
+});
+
+test("a preview stopped after writing its PDF or after placing its pages leaves nothing behind, and the same command runs again", async () => {
+  test.setTimeout(300_000);
+  server.access = "write";
+  const profileDir = path.join(directory, "profile");
+  const draftPath = await saveDraft(server.share(worksheet(2)), "stopped-draft", "止めてから同じコマンドで");
+  const out = path.join(directory, "out");
+  const tmp = path.join(directory, "tmp");
+  mkdirSync(out);
+  mkdirSync(tmp);
+  const pdfPath = path.join(out, "preview.pdf");
+  const pngDir = path.join(out, "pages");
+  const args = ["--profile", profileDir, "preview", draftPath, "--pdf", pdfPath, "--png-dir", pngDir];
+  const stops = [
+    { hold: String.raw`writeFile \.sigma-pending-.*\.pdf$`, signal: "SIGTERM", exitCode: 143 },
+    { hold: String.raw`link /page-2\.png$`, signal: "SIGTERM", exitCode: 143 },
+    { hold: String.raw`link /page-2\.png$`, signal: "SIGINT", exitCode: 130 },
+  ] as const;
+  for (const stop of stops) {
+    const run = startCli(args, { hold: stop.hold, env: { TMPDIR: tmp } });
+    await run.held;
+    run.child.kill(stop.signal);
+    const stopped = await run.ended;
+    expect(stopped, `${stop.signal} at ${stop.hold}: ${stopped.stderr}`).toMatchObject({
+      exitCode: stop.exitCode,
+      signal: null,
+      output: { ok: false, error: { code: "INTERRUPTED", retryable: true } },
+    });
+    expect(readdirSync(out), `${stop.signal} at ${stop.hold}`).toEqual([]);
+    expect(readdirSync(tmp).filter((name) => name.startsWith("sigma-pdf-"))).toEqual([]);
+  }
+
+  const retried = await runCli(args, env);
+  expect(retried.exitCode, JSON.stringify(retried.output)).toBe(0);
+  expect(retried.output).toMatchObject({ ok: true, pageCount: 2, pdf: pdfPath });
+  expect(readdirSync(out).sort()).toEqual(["pages", "preview.pdf"]);
+  expect(readdirSync(pngDir).sort()).toEqual(["page-1.png", "page-2.png"]);
+});
+
+test("pdf stopped by SIGTERM after writing its PDF keeps the file it was to replace, and the same command runs again", async () => {
+  test.setTimeout(240_000);
+  const fileId = server.share(worksheet(1));
+  const out = path.join(directory, "out");
+  mkdirSync(out);
+  const output = path.join(out, "worksheet.pdf");
+  writeFileSync(output, "the PDF from before");
+  const run = startCli(["--profile", path.join(directory, "profile"), "pdf", fileId, output], { hold: String.raw`writeFile \.sigma-pending-.*\.pdf$` });
+  await run.held;
+  run.child.kill("SIGTERM");
+  const stopped = await run.ended;
+  expect(stopped, stopped.stderr).toMatchObject({ exitCode: 143, signal: null, output: { ok: false, error: { code: "INTERRUPTED", retryable: true } } });
+  expect(readdirSync(out)).toEqual(["worksheet.pdf"]);
+  expect(readFileSync(output, "utf8")).toBe("the PDF from before");
+
+  const retried = await pdf(fileId, output);
+  expect(retried.exitCode, JSON.stringify(retried.output)).toBe(0);
+  expect(readFileSync(output).subarray(0, 5).toString("latin1")).toBe("%PDF-");
+  expect(readdirSync(out)).toEqual(["worksheet.pdf"]);
 });

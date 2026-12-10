@@ -38,7 +38,7 @@ node sigma.cjs tools read_local_document
 | `read <fileId> [--full]` | 最新の文書 revision と教材の概要を読む。`--full` で SigmaDoc JSON を読む |
 | `tools [name]` | 利用できるツールの一覧、または指定ツールの説明と `inputSchema` を返す |
 | `call <tool> [--input <json> \| --input-file <path>] [--dry-run] [--draft-out <file>] [--yes]` | 公開ツールを呼ぶ。`--dry-run --draft-out <file>` で適用前プレビュー用の下書き JSON を保存する |
-| `preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook]` | `--dry-run --draft-out` の下書きを共有教材へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG として出力する（`--png-dir` は空または新規フォルダのみ許可。ページ画像はそのフォルダの中の一時フォルダに作ってから置くので、同じフォルダへ同時に書き出しても片方だけが成功し、ページは混ざらない。`--pdf` も一時ファイルに書いてからページ画像の後に名前を変え、PDF を保存できなかったときはその回に置いたページ画像を片付けるので、保存先を直して同じコマンドで再試行できる。欠けた画像は PDF と同じく `PDF_IMAGE_UNAVAILABLE` で失敗） |
+| `preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook]` | `--dry-run --draft-out` の下書きを共有教材へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG として出力する（`--png-dir` は空または新規フォルダのみ許可。ページ画像はそのフォルダの中の一時フォルダに作ってから置くので、同じフォルダへ同時に書き出しても片方だけが成功し、ページは混ざらない。`--pdf` もその実行だけの一時フォルダに書いてからページ画像の後に名前を変え、PDF を保存できなかったときや途中で止めたときはその回に置いたページ画像を片付けるので、同じコマンドで再試行できる（[書き出しの途中で止まったとき](#書き出しの途中で止まったとき)）。空でないフォルダを断ったときは `error.nextAction` に、消すファイルか別のフォルダを示す。欠けた画像は PDF と同じく `PDF_IMAGE_UNAVAILABLE` で失敗） |
 | `pdf <fileId> <output.pdf> [--output-profile teacher\|student\|answerBook]` | 教材を PDF に書き出す。既定はアプリの「PDFを書き出し」（解答つき）と同じ紙面になる（[PDF に書き出す](#pdf-に書き出す)） |
 | `mcp [--yes]` | 同じ共有教材ツールを stdio MCP で提供する（stdout は JSON-RPC のみ） |
 
@@ -54,7 +54,7 @@ node sigma.cjs tools read_local_document
 
 元に戻す場合は、利用者がアプリの「過去の版」を開きます。初回のエージェント編集や、人間の変更後の最初のエージェント編集の直前の版は、サーバーが保護版として残し、一覧でも保護版と分かるように表示されます（表示はアプリのトークン管理 #554 に含まれます）。エージェントが続けて編集した場合は同じ保護版が残ります。
 
-すでに送った操作の応答を受け取れなかったときは、同じ引数で再実行すると保存済みの操作を再試行します。そのための状態は `$XDG_STATE_HOME/sigma`（未設定なら `~/.local/state/sigma`）にサーバーとトークンごとに分けて保持します。`--profile <directory>` でその親ディレクトリを指定できます。通常の出力は JSON で、失敗時は終了コード 1 です。共同編集サーバーが要求を断ったときは、どの要求（認証の確認、一覧、読み取り、画像、承認）でも、サーバーの理由をそのまま `error.code` に入れ、HTTP の状態を `error.details.status` に添えます。`error.message` と `error.nextAction` は、理由ごとの意味と次にすることです（`apps/desktop/cli/server-failure.ts` の表。同じ理由でも、読み取り・画像・承認のどれを断ったかで意味が変わるものは分けています）。`error.retryable` が true なら、エージェントが待つか読み直すか編集を作り直せば通ります。false なら、利用者かサーバーの側で何かが変わるまで通りません。たとえば承認の時点でトークンが失効していれば `AGENT_TOKEN_INVALID`、書き込みが許されていなければ `AGENT_TOKEN_FORBIDDEN` で、トークンや権限を確かめるよう案内します。共有したアプリが最初の内容をまだ送っていない教材を読めば `NOT_INITIALIZED` で、そのアプリでの同期を待つよう案内します。この CLI の知らない理由のときだけ、HTTP の状態から案内を決めます。`mcp` はプロトコル、`skill print` は Markdown を出力します。
+すでに送った操作の応答を受け取れなかったときは、同じ引数で再実行すると保存済みの操作を再試行します。そのための状態は `$XDG_STATE_HOME/sigma`（未設定なら `~/.local/state/sigma`）にサーバーとトークンごとに分けて保持します。`--profile <directory>` でその親ディレクトリを指定できます。通常の出力は JSON で、失敗時は終了コード 1 です（`pdf`・`preview` を SIGINT・SIGTERM で止めたときは 130・143）。共同編集サーバーが要求を断ったときは、どの要求（認証の確認、一覧、読み取り、画像、承認）でも、サーバーの理由をそのまま `error.code` に入れ、HTTP の状態を `error.details.status` に添えます。`error.message` と `error.nextAction` は、理由ごとの意味と次にすることです（`apps/desktop/cli/server-failure.ts` の表。同じ理由でも、読み取り・画像・承認のどれを断ったかで意味が変わるものは分けています）。`error.retryable` が true なら、エージェントが待つか読み直すか編集を作り直せば通ります。false なら、利用者かサーバーの側で何かが変わるまで通りません。たとえば承認の時点でトークンが失効していれば `AGENT_TOKEN_INVALID`、書き込みが許されていなければ `AGENT_TOKEN_FORBIDDEN` で、トークンや権限を確かめるよう案内します。共有したアプリが最初の内容をまだ送っていない教材を読めば `NOT_INITIALIZED` で、そのアプリでの同期を待つよう案内します。この CLI の知らない理由のときだけ、HTTP の状態から案内を決めます。`mcp` はプロトコル、`skill print` は Markdown を出力します。
 
 ## PDF に書き出す
 
@@ -64,7 +64,13 @@ node sigma.cjs pdf <fileId> ./教材.pdf
 
 デスクトップ版の「PDFを書き出し」と同じ紙面（解答つき）の PDF を作ります。CLI はデスクトップ版の表示部品（静的ビルドの `/print` ルートと、その JavaScript・CSS・フォント）を `sigma.cjs` に同梱しており、VM のヘッドレス Chromium でそれを開いて、アプリと同じ出力処理（`apps/desktop/electron/pdf-output-session.ts`）で印刷します。確定済みのページをまとめて印刷し（長い教材は最大4枚の隠しページで並列）、ページ数と用紙サイズを検証してから結合します。CLI 用の別の描き方はありません。同じ処理は MCP のツール `export_pdf`（`call export_pdf` や `mcp`）からも呼べます。
 
-成功すると、書き出したファイルの絶対パス（`data.file`）、ページ数（`data.pageCount`）、用紙の幅と高さ（`data.pageWidthMm`・`data.pageHeightMm`）、バイト数（`data.bytes`）、読んだ教材の revision（`data.revision`）を返します。出力先は `.pdf` で終わるファイル名で、フォルダは先に作っておきます。同名のファイルは置き換えます（一時ファイルに書いてから名前を変えるので、途中で失敗しても元のファイルは壊れません）。教材は変更しません。
+成功すると、書き出したファイルの絶対パス（`data.file`）、ページ数（`data.pageCount`）、用紙の幅と高さ（`data.pageWidthMm`・`data.pageHeightMm`）、バイト数（`data.bytes`）、読んだ教材の revision（`data.revision`）を返します。出力先は `.pdf` で終わるファイル名で、フォルダは先に作っておきます。同名のファイルは置き換えます。PDF は出力先の隣にその実行だけの一時フォルダ（`.sigma-pending-` で始まる隠しフォルダ）を作って短い名前で書き、できてから名前を変えるので、途中で失敗しても元のファイルは壊れず、同じ名前のほかのファイルにも触れません。置き換えるファイルがリンクならリンク先を置き換え、元の権限を保ちます。書き込みを許していないファイルは置き換えず `INVALID_OUTPUT` で止まります。教材は変更しません。
+
+### 書き出しの途中で止まったとき
+
+`pdf` と `preview`（MCP の `export_pdf` も）は、SIGINT（Ctrl-C）や SIGTERM（エージェントのツールが時間切れで止めるときなど）を受けると、進めている書き込みを終えてから、その実行で書いたもの（一時フォルダ、置いたページ画像、作った PNG フォルダ、Chromium の一時プロファイル）を片付けて終わります。出力は `error.code` が `INTERRUPTED`（`retryable: true`）、終了コードはシェルの慣習どおり SIGINT なら 130、SIGTERM なら 143 です。同じコマンドでそのまま実行し直せます。PDF を置き換えたあとに届いたシグナルでは止めず、成功として終わります。2回目のシグナルでは片付けを待たずに終わります。`mcp` サーバーは、書き出しの片付けを済ませてから、受けたシグナルで終わります（書き出していないときは、これまでどおりすぐ終わります）。
+
+SIGKILL や電源断のように片付けられない止まり方では、`.sigma-pending-` で始まる隠しフォルダが出力先に残ることがあります。次の実行の妨げにはならず、消してかまいません。ページ画像を置いている途中で止まったときは、置いたページが PNG フォルダに残り、次の実行は `INVALID_OUTPUT` で止まります。`error.nextAction` が示すファイルを消すか、別のフォルダを指定してください。
 
 **Chromium** は `sigma.cjs` 自体には含めず、次の順に既存のブラウザを探します（`pdf` / `preview` 実行時に無断でダウンロードはしません）。
 
@@ -99,7 +105,8 @@ Chrome for Testing のヘッドレスシェル（展開後およそ 200MB）を�
 | `PDF_IMAGE_UNAVAILABLE` | 教材の画像を読めない。画像を欠いた PDF は作らない |
 | `INVALID_ASSET_RESPONSE` | サーバーが返した画像が、教材が名指しした中身（ハッシュ）と違う。PDF は作らない |
 | `PDF_ASSETS_MISSING` | この `sigma.cjs` に表示部品が含まれていない、または壊れている |
-| `INVALID_OUTPUT` | 出力先が `.pdf` でない、フォルダが無い、書き込めない |
+| `INVALID_OUTPUT` | 出力先が `.pdf` でない、フォルダが無い、書き込めない、PNG フォルダが空でない（`error.nextAction` に消すファイルか別のフォルダを示す） |
+| `INTERRUPTED` | SIGINT・SIGTERM で止めた。その実行の出力は片付けてあり、同じコマンドで実行し直せる（終了コード 130・143） |
 
 ソースから作る場合は、デスクトップ版の静的ビルドを先に作ってから CLI を作ります。`out/print.html` が無いと、`--require-pdf` を付けたビルドは止まり、付けないビルドは PDF を書き出せない `sigma.cjs`（`PDF_ASSETS_MISSING`）になります。`sigma.cjs` はおよそ 26MB です（表示部品 482 ファイル・23.9MB を Brotli で圧縮して末尾に入れています。`pdf` 以外のコマンドは読みません）。
 

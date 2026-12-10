@@ -470,6 +470,10 @@ const CLIENT_NEXT_ACTIONS: Record<string, { retryable: boolean; nextAction: stri
   PDF_IMAGE_UNAVAILABLE: { retryable: false, nextAction: "読めない画像がある教材です。アプリで教材の画像が表示されるか確かめるよう利用者に伝えてください。" },
   PDF_LAYOUT_FAILED: { retryable: true, nextAction: "同じ引数で一度だけ再試行し、また失敗したら message を利用者に伝えてください。" },
   INVALID_OUTPUT: { retryable: false, nextAction: "書き込める場所の .pdf ファイルまたは出力先フォルダを指定し直してください。" },
+  INTERRUPTED: {
+    retryable: true,
+    nextAction: "この実行で書き出したものは片付けてあります。同じコマンドで実行し直せます（利用者が止めたときは、実行し直す前に利用者に確かめてください）。",
+  },
   INVALID_INPUT: { retryable: false, nextAction: "`node sigma.cjs --help` または `node sigma.cjs help <command>` で引数とオプションを確認してください。" },
   INVALID_DRAFT: { retryable: false, nextAction: "`node sigma.cjs call <tool> --dry-run --draft-out <file>` で作成した下書き JSON を指定してください。" },
   NOT_FOUND: { retryable: false, nextAction: "指定した対象が存在するか `list` / `tools` / `skill list` で確認してください。" },
@@ -486,6 +490,7 @@ export function describeFailure(error: unknown): CliFailure {
       code: error.code,
       message: error.message,
       ...(CLIENT_NEXT_ACTIONS[error.code] ?? { retryable: false, nextAction: "メッセージを利用者に伝え、指示を待ってください。" }),
+      ...(error.nextAction ? { nextAction: error.nextAction } : {}),
     };
   }
   return {

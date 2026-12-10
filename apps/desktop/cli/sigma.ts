@@ -24,6 +24,7 @@ import {
 } from "./agent-client";
 import { installChromium } from "./chromium";
 import { applyCliDraftToDocument, loadCliDraftFile, saveCliDraftFile, SIGMA_CLI_DRAFT_FORMAT } from "./draft";
+import { endProcessAfterInterruptedRuns } from "./interruption";
 import { renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
 import {
   isKnownPreflightProfile,
@@ -137,14 +138,14 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
   },
   preview: {
     usage: "node sigma.cjs preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale]",
-    summary: "call --dry-run --draft-out で保存した下書きを、共有先へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG に出力します。",
+    summary: "call --dry-run --draft-out で保存した下書きを、共有先へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG に出力します。SIGINT・SIGTERM で止めると、その実行の出力を片付けて INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
     examples: [
       "node sigma.cjs preview draft.json --pdf preview.pdf --png-dir ./pages",
     ],
   },
   pdf: {
     usage: "node sigma.cjs pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook]",
-    summary: "共有教材をアプリの「PDF を書き出し」と同じ紙面で PDF ファイルへ書き出します。",
+    summary: "共有教材をアプリの「PDF を書き出し」と同じ紙面で PDF ファイルへ書き出します。SIGINT・SIGTERM で止めると、元のファイルを残して INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
     examples: ["node sigma.cjs pdf <fileId> ./教材.pdf"],
   },
   mcp: {
@@ -566,6 +567,8 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     exportPdf: sharedPdfExport(library, locale),
   });
   if (command === "mcp" && positionals.length === 1) {
+    // A signal ends the server as before; an export in progress first takes back what it wrote.
+    endProcessAfterInterruptedRuns();
     await server.connect(new StdioServerTransport());
     return;
   }

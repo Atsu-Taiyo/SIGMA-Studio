@@ -21,6 +21,7 @@ import {
 } from "./chromium";
 import { AgentCliError } from "./agent-client";
 import { inlineStoredImages, preparePngDirectory, writePngPages } from "./pdf-export";
+import { describeFailure } from "./server-failure";
 import { readEmbeddedArchive, unpackPrintAssets } from "./print-assets";
 
 type PackedFile = { path: string; bytes: Buffer };
@@ -649,7 +650,13 @@ it("preparePngDirectory rejects non-empty directories so stale preview pages can
   expect(await preparePngDirectory(emptyDir)).toBe(emptyDir);
 
   writeFileSync(path.join(emptyDir, "page-2.png"), "stale");
-  await expect(preparePngDirectory(emptyDir)).rejects.toMatchObject({ code: "INVALID_OUTPUT" });
+  const refused = await preparePngDirectory(emptyDir).catch((error: unknown) => error);
+  expect(refused).toMatchObject({ code: "INVALID_OUTPUT" });
+  // It cannot be retried as it is: what to delete, or to use another folder.
+  expect(describeFailure(refused)).toMatchObject({
+    retryable: false,
+    nextAction: expect.stringMatching(/--png-dir にまだ無いフォルダか空のフォルダ[\s\S]*（page-2\.png）が要らなければ、それを消して/u),
+  });
 });
 
 it("puts each stored image in the material as a data URL and leaves the ones it cannot read", async () => {
