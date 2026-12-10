@@ -17,6 +17,11 @@ overrides:
   undici@^7: ^7.30.1
   postcss: 8.5.34
   http-cache-semantics: 4.3.0
+  # css-what < 8.1.0 has GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff and GHSA-4x64-245j-54h4, with no 6.x
+  # backport. Its only consumers, svgo 3 and css-select 5 (via node-tikzjax), declare ^6.1.0 and use the
+  # same exports. 8.x is ESM-only; their require() loads it through require(esm) (Electron 45 = Node 24).
+  # Lift this pin when svgo and css-select themselves accept css-what >= 8.1.0.
+  css-what: 8.1.0
   # Miniflare pins an older ws; keep its local WebSocket runtime on the fixed release.
   'miniflare>ws@8.21.0': 8.23.1
   # PDF.js and the desktop canvas must share the same native Path2D class.
