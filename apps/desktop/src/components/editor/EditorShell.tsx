@@ -64,6 +64,8 @@ import { useRememberNewDocumentPageSetup } from "./editor-shell/new-document-pag
 import { useNewMaterialTargets } from "./editor-shell/use-new-material-targets";
 import type { CreatedMaterialNotice } from "./editor-shell/new-material-destination";
 import { NewMaterialCreatedDialog } from "./NewMaterialCreatedDialog";
+import { MaterialLinkFailureDialog } from "./MaterialLinkFailureDialog";
+import type { MaterialLinkFailureNotice } from "./editor-shell/use-document-file-commands";
 export type { EmbeddedEditorHost } from "./editor-shell/document-lifecycle-types";
 
 import {
@@ -738,6 +740,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const [workspaceReady, setWorkspaceReady] = useState(isEmbedded);
   /** 新規教材を作った直後に、作った場所を示すダイアログの中身。 */
   const [createdMaterialNotice, setCreatedMaterialNotice] = useState<CreatedMaterialNotice | null>(null);
+  /** 公開サイトのリンクで教材を開けなかった理由。 */
+  const [materialLinkFailure, setMaterialLinkFailure] = useState<MaterialLinkFailureNotice | null>(null);
   const [ledgerFailure, setLedgerFailure] = useState<LedgerSchemaFailure | null>(null);
   const [workspaceReloadNonce, setWorkspaceReloadNonce] = useState(0);
   const [loadingFileId, setLoadingFileId] = useState<string | null>(null);
@@ -3605,6 +3609,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     || commandPaletteOpen
     || versionHistoryPreviewActive
     || createdMaterialNotice !== null
+    || materialLinkFailure !== null
     || windowCloseSaveDialog !== null;
 
   useEffect(() => {
@@ -3929,6 +3934,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setSaveState,
     setStatusMessage,
     announceRecovery,
+    showCreatedMaterialLocation: setCreatedMaterialNotice,
+    showMaterialLinkFailure: setMaterialLinkFailure,
     DOCUMENT_BLOCK_OPERATION_PORTS,
     tEditor
   });
@@ -5700,6 +5707,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       {exportedPdfPath && <PdfExportSuccessDialog format={printFormat} filePath={exportedPdfPath} onClose={() => setExportedPdfPath(null)} />}
 
       <NewMaterialCreatedDialog notice={createdMaterialNotice} onClose={() => setCreatedMaterialNotice(null)} />
+      <MaterialLinkFailureDialog failure={materialLinkFailure} onClose={() => setMaterialLinkFailure(null)} />
 
       <DocumentLibraryDialog
         open={documentListOpen}

@@ -759,6 +759,23 @@ export const editor = {
     incomplete: "Some symbols, figures, or formatting could not be reproduced. Compare the pages with the original before using them.",
     substitutedFonts: "These fonts were substituted. The letterforms differ from the original.",
   },
+  materialLink: {
+    failedTitle: "Couldn't open the material",
+    source: "From",
+    downloadHint: "You can also download the material file (.sigma) from the site and open it.",
+    failure: {
+      invalid: "The link is not in a valid form.",
+      scheme: "Only materials served over a secure connection (https) can be opened.",
+      origin: "Materials from this site can't be opened from a link.",
+      path: "The link doesn't point to a material file (.sigma).",
+      redirect: "The material had been moved to a location that can't be opened.",
+      network: "Couldn't connect to the site. Check your internet connection and try again.",
+      notFound: "The material wasn't found on the site.",
+      http: "Couldn't receive the material from the site. Try again later.",
+      tooLarge: "The material file is too large (the limit is 16 MB).",
+      format: "The file couldn't be read as a Sigma Studio material.",
+    },
+  },
   extensions: {
     folder: {
       "running": "Converting folder…",

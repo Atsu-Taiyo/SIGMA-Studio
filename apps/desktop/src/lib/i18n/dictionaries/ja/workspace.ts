@@ -24,6 +24,8 @@ export const workspace = {
   untitledMaterial: "無題の教材",
   /** ワークスペースが 1 つも無いときに自動で作る既定のワークスペース名。 */
   defaultWorkspaceName: "マイ教材",
+  /** 公開サイトのリンク (「SIGMA Studio で開く」) から開いた教材を入れるために作るワークスペースの名前。 */
+  linkedMaterialWorkspaceName: "リンクから開いた教材",
   /** 教材を複製したときの題名。 */
   duplicatedTitle: "{{title}} のコピー",
   untitledTemplate: "無題のテンプレート",
@@ -232,6 +234,11 @@ export const workspace = {
     duplicateTitle: "教材を複製しました",
     duplicateFallbackNote: "複製元の場所には作成できないため、既定の作成先に複製しました。複製した教材は共有されていません。",
     duplicatePrivateNote: "複製した教材は共有されず、このPCに保存されます。",
+    // 公開サイトの「SIGMA Studio で開く」リンクから開いたとき。
+    linkTitle: "教材を開きました",
+    linkDescription: "公開されている教材の写しを、次の場所に新しい教材として作成しました。",
+    source: "配り元",
+    linkNote: "サイトの教材と、このPCのほかの教材は変わりません。",
   },
   empty: {
     rootMessage: "教材がありません",
