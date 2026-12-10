@@ -147,7 +147,12 @@ test("a new material is written, survives a restart, is found again, and leaves 
     const pdfFile = path.join(output, "書き出した教材.pdf");
     await answerSaveDialog(app, pdfFile);
     await preview.getByRole("button", { name: "PDF保存", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "PDFを保存しました" })).toBeVisible({ timeout: 60_000 });
+    const saved = page.getByRole("dialog", { name: "PDFを保存しました" });
+    await expect(saved).toBeVisible({ timeout: 60_000 });
+    // The done dialog is a modal on top of the preview and hides it from the accessibility tree;
+    // closing it brings the preview back, without an error notice.
+    await saved.getByRole("button", { name: "閉じる", exact: true }).click();
+    await expect(preview).toBeVisible();
     await expect(preview.getByRole("alert")).toHaveCount(0);
     expect(await lastProposedName(app)).toBe(`${TITLE}.pdf`);
     const pdf = await PDFDocument.load(readFileSync(pdfFile));

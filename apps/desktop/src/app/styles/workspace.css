@@ -662,10 +662,6 @@ button.workspace-breadcrumb-item:focus-visible {
   background: rgba(17, 17, 17, 0.26);
 }
 
-.window-close-save-backdrop {
-  z-index: calc(var(--z-modal-nested) + 1);
-}
-
 .workspace-create-dialog {
   display: grid;
   gap: 14px;
@@ -675,10 +671,6 @@ button.workspace-breadcrumb-item:focus-visible {
   border-radius: 16px;
   background: var(--background);
   box-shadow: 0 24px 64px rgba(17, 17, 17, 0.24);
-}
-
-.window-close-save-dialog {
-  overscroll-behavior: contain;
 }
 
 .workspace-create-header {

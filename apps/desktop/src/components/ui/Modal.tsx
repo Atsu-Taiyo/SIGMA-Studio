@@ -13,13 +13,21 @@ import styles from "./Modal.module.css";
 interface ModalFrameProps extends Omit<HTMLAttributes<HTMLDivElement>, "title"> {
   open: boolean;
   onDismiss: () => void;
-  size?: "sm" | "md" | "lg" | "xl";
+  /** `fullscreen` は画面全体を覆う面 (印刷プレビューなど)。背面の余白・枠・角丸・影を持たない。 */
+  size?: "sm" | "md" | "lg" | "xl" | "fullscreen";
   embedded?: boolean;
+  /**
+   * false のときは body へ移さず、置いた場所に描く。印刷で紙面をアプリの中の位置に流す全画面の面
+   * (印刷プレビュー) だけが使う。背面の隔離は、面から body までの各段で面を含まない兄弟を対象にする。
+   */
+  portal?: boolean;
   layer?: "base" | "nested";
   /** 一時的なキー記録など、Escapeを内容側で処理する間だけfalseにする。 */
   closeOnEscape?: boolean;
   ariaLabel?: string;
   ariaLabelledBy?: string;
+  /** 面 (`role="dialog"`) の説明として読ませる要素の id。 */
+  ariaDescribedBy?: string;
   surfaceClassName?: string;
   children: ReactNode;
 }
@@ -29,6 +37,7 @@ interface OpenModalEntry {
   id: symbol;
   surface: HTMLDivElement;
   backdrop: HTMLDivElement;
+  previouslyFocused: HTMLElement | null;
 }
 
 interface IsolationSnapshot {
@@ -38,8 +47,9 @@ interface IsolationSnapshot {
 }
 
 const openModalStack: OpenModalEntry[] = [];
-const isolatedBodyChildren = new Map<HTMLElement, IsolationSnapshot>();
-let bodyChildrenObserver: MutationObserver | null = null;
+const isolatedElements = new Map<HTMLElement, IsolationSnapshot>();
+let isolationObserver: MutationObserver | null = null;
+let observedScope: HTMLElement[] = [];
 
 const FOCUSABLE_SELECTOR = [
   "button:not([disabled])",
@@ -62,18 +72,45 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
     .filter((element) => element.tabIndex >= 0 && isAvailableFocusTarget(element));
 }
 
-function getTopModal(): OpenModalEntry | undefined {
-  for (let index = openModalStack.length - 1; index >= 0; index -= 1) {
-    const entry = openModalStack[index];
-    if (entry.surface.isConnected && entry.backdrop.isConnected) {
-      return entry;
-    }
+/**
+ * 面を、同じ段 (`layer`) の中で見た目の下から上の順に積む。同じ段の面は z-index が同じなので、DOM で後ろにある面が
+ * 手前に描かれる。body へ移す面は開いた順に body の末尾へ足されるが、置いた場所に描く面 (印刷プレビュー) はアプリの
+ * 中にあるので、先に開いた body の面より下に描かれる。開いた順に積むと、見た目で手前の面が隔離されて焦点も `Esc` も
+ * 届かなくなる。DOM での位置は開いたあと変わらないので、開いたときに一度だけ比べればよい。
+ */
+function insertInPaintOrder(entry: OpenModalEntry): void {
+  const layer = entry.backdrop.dataset.layer;
+  const above = openModalStack.findIndex((other) => (
+    other.backdrop.dataset.layer === layer
+    && other.backdrop.isConnected
+    && (entry.backdrop.compareDocumentPosition(other.backdrop) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+  ));
+  if (above < 0) {
+    openModalStack.push(entry);
+  } else {
+    openModalStack.splice(above, 0, entry);
   }
-  return undefined;
 }
 
-function restoreBodyChild(element: HTMLElement): void {
-  const snapshot = isolatedBodyChildren.get(element);
+function getTopModal(includeDisconnected = false): OpenModalEntry | undefined {
+  let latestBase: OpenModalEntry | undefined;
+  for (let index = openModalStack.length - 1; index >= 0; index -= 1) {
+    const entry = openModalStack[index];
+    if (!includeDisconnected && (!entry.surface.isConnected || !entry.backdrop.isConnected)) {
+      continue;
+    }
+    // Match Modal.module.css: nested is above base regardless of opening order.
+    // Within a layer the stack is in paint order (insertInPaintOrder), so the last entry is the one drawn on top.
+    if (entry.backdrop.dataset.layer === "nested") {
+      return entry;
+    }
+    latestBase ??= entry;
+  }
+  return latestBase;
+}
+
+function restoreIsolatedElement(element: HTMLElement): void {
+  const snapshot = isolatedElements.get(element);
   if (!snapshot) {
     return;
   }
@@ -87,17 +124,62 @@ function restoreBodyChild(element: HTMLElement): void {
   } else {
     element.setAttribute("aria-hidden", snapshot.ariaHidden);
   }
-  isolatedBodyChildren.delete(element);
+  isolatedElements.delete(element);
 }
 
-function restoreAllBodyChildren(): void {
-  for (const element of Array.from(isolatedBodyChildren.keys())) {
-    restoreBodyChild(element);
+function restoreAllIsolatedElements(): void {
+  for (const element of Array.from(isolatedElements.keys())) {
+    restoreIsolatedElement(element);
   }
 }
 
-function updateModalSemantics(): void {
-  const topModal = getTopModal();
+/** 面の背面: 面から body までの各段で、面を含まない兄弟。body へ移した面なら body のほかの子になる。 */
+function getBackgroundElements(backdrop: HTMLElement): HTMLElement[] {
+  const background: HTMLElement[] = [];
+  for (let node: HTMLElement = backdrop; node.parentElement; node = node.parentElement) {
+    for (const sibling of Array.from(node.parentElement.children)) {
+      if (sibling !== node && sibling instanceof HTMLElement) {
+        background.push(sibling);
+      }
+    }
+    if (node.parentElement === document.body) {
+      break;
+    }
+  }
+  return background;
+}
+
+/** 面から body までの祖先。ここへ子が足されたら、背面を隔離し直す。 */
+function getIsolationScope(backdrop: HTMLElement): HTMLElement[] {
+  const scope: HTMLElement[] = [];
+  for (let parent = backdrop.parentElement; parent; parent = parent.parentElement) {
+    scope.push(parent);
+    if (parent === document.body) {
+      break;
+    }
+  }
+  return scope;
+}
+
+function observeIsolationScope(scope: HTMLElement[]): void {
+  if (scope.length === observedScope.length && scope.every((element, index) => element === observedScope[index])) {
+    return;
+  }
+  isolationObserver ??= new MutationObserver(() => syncModalIsolation());
+  isolationObserver.disconnect();
+  for (const element of scope) {
+    isolationObserver.observe(element, { childList: true });
+  }
+  observedScope = scope;
+}
+
+function stopIsolationObserver(): void {
+  isolationObserver?.disconnect();
+  isolationObserver = null;
+  observedScope = [];
+}
+
+function updateModalSemantics(topModal: OpenModalEntry | undefined): void {
   for (const entry of openModalStack) {
     if (entry.surface.isConnected) {
       entry.surface.setAttribute("aria-modal", entry === topModal ? "true" : "false");
@@ -107,25 +189,25 @@ function updateModalSemantics(): void {
 
 function syncModalIsolation(): void {
   const topModal = getTopModal();
-  updateModalSemantics();
+  updateModalSemantics(topModal);
   if (!topModal) {
-    restoreAllBodyChildren();
+    restoreAllIsolatedElements();
+    if (openModalStack.length > 0) {
+      observeIsolationScope([document.body]);
+    }
     return;
   }
 
-  const nextIsolated = new Set(
-    Array.from(document.body.children)
-      .filter((element): element is HTMLElement => element instanceof HTMLElement && element !== topModal.backdrop),
-  );
+  const nextIsolated = new Set(getBackgroundElements(topModal.backdrop));
 
-  for (const element of Array.from(isolatedBodyChildren.keys())) {
+  for (const element of Array.from(isolatedElements.keys())) {
     if (!nextIsolated.has(element)) {
-      restoreBodyChild(element);
+      restoreIsolatedElement(element);
     }
   }
   for (const element of nextIsolated) {
-    if (!isolatedBodyChildren.has(element)) {
-      isolatedBodyChildren.set(element, {
+    if (!isolatedElements.has(element)) {
+      isolatedElements.set(element, {
         hadInert: element.hasAttribute("inert"),
         inertValue: element.getAttribute("inert"),
         ariaHidden: element.getAttribute("aria-hidden"),
@@ -134,19 +216,7 @@ function syncModalIsolation(): void {
     element.setAttribute("inert", "");
     element.setAttribute("aria-hidden", "true");
   }
-}
-
-function startBodyChildrenObserver(): void {
-  if (bodyChildrenObserver) {
-    return;
-  }
-  bodyChildrenObserver = new MutationObserver(() => syncModalIsolation());
-  bodyChildrenObserver.observe(document.body, { childList: true });
-}
-
-function stopBodyChildrenObserver(): void {
-  bodyChildrenObserver?.disconnect();
-  bodyChildrenObserver = null;
+  observeIsolationScope(getIsolationScope(topModal.backdrop));
 }
 
 function focusElement(element: HTMLElement | null): boolean {
@@ -170,13 +240,11 @@ function focusModal(entry: OpenModalEntry): boolean {
   return focusElement(entry.surface);
 }
 
-function focusDocumentFallback(excludedRoot: HTMLElement): void {
-  const fallback = getFocusableElements(document.body)
-    .find((element) => !excludedRoot.contains(element));
-  if (focusElement(fallback ?? null)) {
-    return;
-  }
-
+/**
+ * 戻り先がどこにも無いときは body に焦点を置く。文書で最初のボタン (ワークスペースの切り替えなど) へ移すと、
+ * 続けて押した `Space` や `Enter` が、利用者の選んでいない操作を実行してしまう。
+ */
+function focusDocumentFallback(): void {
   const previousTabIndex = document.body.getAttribute("tabindex");
   document.body.setAttribute("tabindex", "-1");
   document.body.focus({ preventScroll: true });
@@ -205,10 +273,12 @@ export function ModalFrame({
   onDismiss,
   size = "md",
   embedded = false,
+  portal = true,
   layer = "base",
   closeOnEscape = true,
   ariaLabel,
   ariaLabelledBy,
+  ariaDescribedBy,
   surfaceClassName,
   className,
   children,
@@ -229,6 +299,7 @@ export function ModalFrame({
       closeOnEscape={closeOnEscape}
       ariaLabel={ariaLabel}
       ariaLabelledBy={ariaLabelledBy}
+      ariaDescribedBy={ariaDescribedBy}
       surfaceClassName={surfaceClassName}
       className={className}
       onMouseDown={onMouseDown}
@@ -238,7 +309,7 @@ export function ModalFrame({
       {children}
     </OpenModalFrame>
   );
-  return embedded ? frame : <BodyPortal>{frame}</BodyPortal>;
+  return embedded || !portal ? frame : <BodyPortal>{frame}</BodyPortal>;
 }
 
 function OpenModalFrame({
@@ -249,6 +320,7 @@ function OpenModalFrame({
   closeOnEscape,
   ariaLabel,
   ariaLabelledBy,
+  ariaDescribedBy,
   surfaceClassName,
   className,
   children,
@@ -279,14 +351,26 @@ function OpenModalFrame({
     if (!surface || !backdrop) {
       return;
     }
-    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const entry = { id: modalId, surface, backdrop };
-    openModalStack.push(entry);
-    restoreBodyChild(backdrop);
-    updateModalSemantics();
-    focusElement(surface);
+    const entry = {
+      id: modalId,
+      surface,
+      backdrop,
+      previouslyFocused: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+    };
+    insertInPaintOrder(entry);
+    const topModal = getTopModal();
+    if (topModal && topModal !== entry) {
+      // A dialog opened behind the current one should return focus past it when both close.
+      entry.previouslyFocused = topModal.previouslyFocused;
+    }
+    // 焦点を先に移してから背面を隔離する。隔離した直後に焦点を確かめると、大きな背面のスタイルの組み直しを
+    // 待つぶん面に焦点が届くのが遅れる。置いた場所に描く面は、前の面の隔離で祖先が inert のままだと
+    // 焦点を受けられないので、隔離し直してからもう一度試す。
+    const focusedBeforeIsolation = topModal === entry && focusElement(surface);
     syncModalIsolation();
-    startBodyChildrenObserver();
+    if (topModal === entry && !focusedBeforeIsolation) {
+      focusElement(surface);
+    }
 
     const frame = window.requestAnimationFrame(() => {
       if (getTopModal()?.id === modalId) {
@@ -313,7 +397,8 @@ function OpenModalFrame({
           return;
         }
         event.preventDefault();
-        event.stopPropagation();
+        // Dismissal can reveal another modal before its document listener runs.
+        event.stopImmediatePropagation();
         onDismissRef.current();
         return;
       }
@@ -355,31 +440,34 @@ function OpenModalFrame({
       window.cancelAnimationFrame(frame);
       document.removeEventListener("keydown", onDocumentKeyDown, true);
       document.removeEventListener("focusin", onDocumentFocusIn, true);
-      const index = openModalStack.findIndex((entry) => entry.id === modalId);
-      const wasTopModal = index === openModalStack.length - 1;
+      // React may already have removed the portal when this cleanup runs.
+      const wasTopModal = getTopModal(true) === entry;
+      const index = openModalStack.indexOf(entry);
       if (index >= 0) {
         openModalStack.splice(index, 1);
       }
-      const nextTopModal = getTopModal();
-      if (nextTopModal) {
-        restoreBodyChild(nextTopModal.backdrop);
-      } else {
-        restoreAllBodyChildren();
+      // この面の中を戻り先にしていた面 (ここから開いた面や、その戻り先を受け継いで後ろに開いた面) は、閉じた面の
+      // 戻り先を受け継ぐ。閉じた面の中のボタンはもう無いので、たどった先 (開く前の本文など) へ戻す。
+      for (const other of openModalStack) {
+        if (other.previouslyFocused && backdrop.contains(other.previouslyFocused)) {
+          other.previouslyFocused = entry.previouslyFocused;
+        }
       }
-      updateModalSemantics();
+      const nextTopModal = getTopModal();
+      syncModalIsolation();
 
       if (wasTopModal) {
-        const restoredPreviousFocus = focusElement(previouslyFocused);
+        const restoredPreviousFocus = (!nextTopModal || nextTopModal.backdrop.contains(entry.previouslyFocused))
+          && focusElement(entry.previouslyFocused);
         if (!restoredPreviousFocus && nextTopModal) {
           focusModal(nextTopModal);
         } else if (!restoredPreviousFocus && !nextTopModal) {
-          focusDocumentFallback(backdrop);
+          focusDocumentFallback();
         }
       }
 
-      syncModalIsolation();
       if (openModalStack.length === 0) {
-        stopBodyChildrenObserver();
+        stopIsolationObserver();
       }
     };
   }, [embedded]);
@@ -394,6 +482,7 @@ function OpenModalFrame({
       aria-modal={embedded ? undefined : true}
       aria-label={embedded ? undefined : ariaLabel}
       aria-labelledby={embedded || ariaLabel ? undefined : ariaLabelledBy ?? titleId}
+      aria-describedby={embedded ? undefined : ariaDescribedBy}
       tabIndex={embedded ? undefined : -1}
       onPointerDown={(event) => event.stopPropagation()}
       onMouseDown={(event) => event.stopPropagation()}
@@ -423,6 +512,7 @@ function OpenModalFrame({
       ref={backdropRef}
       className={[styles.backdrop, className].filter(Boolean).join(" ")}
       data-layer={layer}
+      data-size={size}
       data-modal-backdrop=""
       role="presentation"
       onPointerDown={handlePointerDown}

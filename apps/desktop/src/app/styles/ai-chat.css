@@ -2654,17 +2654,6 @@
   outline: none;
 }
 
-.preview-drawer {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  background: var(--surface-soft);
-  /* Above the sticky menubar (70) so the drawer toolbar stays clickable,
-     below settings dialogs (140) and toolbar popovers (200). */
-  z-index: 120;
-}
-
 .print-preview-toolbar {
   display: flex;
   align-items: center;
@@ -2716,6 +2705,12 @@
   overflow: auto;
   padding: var(--space-xl);
   background: var(--surface-muted);
+}
+
+/* 編集画面の印刷プレビュー (全画面の ModalFrame) の本体。ツールバーの下の残りを埋めて、中でスクロールする。 */
+.preview-scroll {
+  flex: 1 1 0;
+  min-height: 0;
 }
 
 .print-page {
@@ -2780,83 +2775,6 @@
 .print-status-toast .print-status-toast-close {
   align-self: center;
   color: inherit;
-}
-
-.pdf-export-success-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 220;
-  display: grid;
-  place-items: center;
-  padding: var(--space-xl);
-  background: rgb(17 17 17 / 24%);
-  animation: ui-fade-in 140ms ease both;
-}
-
-.pdf-export-success-dialog {
-  width: min(460px, calc(100vw - var(--space-2xl)));
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-dialog);
-  background: var(--background);
-  box-shadow: var(--shadow-floating);
-  animation: ui-dialog-in 170ms ease both;
-}
-
-.pdf-export-success-dialog > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-  padding: var(--space-md) var(--space-lg);
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.pdf-export-success-heading {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-width: 0;
-}
-
-.pdf-export-success-heading svg {
-  flex: 0 0 auto;
-  color: var(--success, #15803d);
-}
-
-.pdf-export-success-heading h2,
-.pdf-export-success-content p {
-  margin: 0;
-}
-
-.pdf-export-success-heading h2 {
-  font-size: 16px;
-  font-weight: 750;
-}
-
-.pdf-export-success-content {
-  display: grid;
-  gap: var(--space-sm);
-  padding: var(--space-lg);
-}
-
-.pdf-export-success-content p {
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-.pdf-export-success-content code {
-  display: block;
-  overflow: hidden;
-  padding: var(--space-sm) var(--space-md);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  background: var(--surface-soft);
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .print-sheet {
@@ -3326,7 +3244,7 @@
   .editor-menubar,
   .workspace,
   .workspace-page-shell,
-  [data-modal-backdrop],
+  [data-modal-backdrop]:not([data-size="fullscreen"]),
   .file-access-backdrop,
   .preview-toolbar,
   .print-page-toolbar,
