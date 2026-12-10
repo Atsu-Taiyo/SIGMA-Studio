@@ -27,7 +27,7 @@ node sigma.cjs tools read_local_document
 | --- | --- |
 | `help [command]` | コマンド一覧、または指定コマンドの詳細・オプション・実行例を返す |
 | `doctor [--chromium-only] [--verify-chromium]` | Node.js 24・Chromium・PDF 表示部品・同梱フォント・同梱スキル・認証設定の有無をローカル確認する |
-| `setup-chromium [--without-deps] [--force] [--dry-run] [--verify]` | Playwright の Chromium ヘッドレスシェルを導入・確認する（進捗ログは stderr、結果は stdout に JSON） |
+| `setup-chromium [--with-deps \| --without-deps] [--force] [--dry-run] [--verify]` | Playwright の Chromium ヘッドレスシェルを導入・確認する（Linux の非 root 既定では `sudo` を使わず `--only-shell` のみ導入し、OS ライブラリが必要なら `--with-deps` を明示する） |
 | `preflight [--profile <name> \| --task-profile <name>] [--json] [--non-interactive]` | 必須スキル・書き込み権限・PDF レンダラー・同梱日本語フォントを非対話で事前確認する。必須条件が欠けると終了コード 1 で理由と対処を返す |
 | `skill list` / `skill show <id> [--json]` | リリースと同版の同梱公式スキル一覧と本文をオフラインで参照する |
 | `skill print` / `skill export <directory> [--skill <id> \| --all]` | CLI 用 `SKILL.md` または公式スキルを表示・書き出す |
@@ -74,7 +74,13 @@ node sigma.cjs pdf <fileId> ./教材.pdf
 4. `PATH` 上の `chrome-headless-shell`、`chromium`、`chromium-browser`、`google-chrome`、`google-chrome-stable`、`microsoft-edge`、`brave-browser`、`chrome`
 5. OS 標準の配置（macOS は `/Applications` と `~/Applications` の Chrome / Chromium / Edge / Brave・Homebrew の `chromium`、Linux は `/usr/bin/*` と `/snap/bin/chromium`）
 
-見つからないときは `CHROMIUM_NOT_FOUND` で終了し、`error.nextAction` に導入コマンドを示します。`install-sigma.sh` で導入するときは自動で有無を確認して導入します（省略する場合は `--skip-chromium`）。導入後に手動で入れるときは `node sigma.cjs setup-chromium` を実行します（macOS は `npx -y playwright@<版> install --only-shell chromium`、Linux は root / passwordless sudo があれば `--with-deps` 付き、無ければ `--without-deps` 相当でヘッドレスシェルを導入し、必要な OS ライブラリだけ案内します）。Chrome for Testing のヘッドレスシェル（展開後およそ 200MB）を入れ、Linux x64・arm64 と macOS で動作を確認できます。
+見つからないときは `CHROMIUM_NOT_FOUND` で終了し、`error.nextAction` に導入コマンドを示します。`install-sigma.sh` で導入するときは自動で有無を確認して導入します（省略する場合は `--skip-chromium`）。導入後に手動で入れるときは `node sigma.cjs setup-chromium` を実行します。権限の扱いは次のとおりです。
+
+- **macOS**: `npx -y playwright@<版> install --only-shell chromium` を実行します。
+- **Linux（root 実行、コンテナ等）**: 既定で `npx -y playwright@<版> install --with-deps --only-shell chromium` を実行し、OS の共有ライブラリも含めて導入します（省く場合は `--without-deps`）。
+- **Linux（非 root 実行）**: 断りなく `sudo` で権限昇格して OS を変更しないよう、既定では `sudo` を使わず `npx -y playwright@<版> install --only-shell chromium` だけを実行し、OS の共有ライブラリが必要な場合向けの 1 行コマンド（`npx -y playwright@<版> install-deps chromium`）を案内します。`sudo` を使って OS ライブラリまで導入する場合は、利用者が明示的に `node sigma.cjs setup-chromium --with-deps` または `install-sigma.sh --with-deps` を指定してください。
+
+Chrome for Testing のヘッドレスシェル（展開後およそ 200MB）を入れ、Linux x64・arm64 と macOS で動作を確認できます。
 
 **フォント**は CLI が同梱したアプリのフォントを使い、OS のフォントには頼りません（M PLUS 1p・Noto Serif JP・Noto Sans Symbols・STIX Two Math は SIL OFL 1.1、KaTeX と MathLive の数式フォントは MIT。WOFF2 でおよそ 9MB）。VM に日本語フォントを入れる必要はありません。Linux の Chromium は画面倍率 1 で字送りを整数ピクセルに丸めるため、文字の位置がアプリの画面から1ピクセル未満ずれます（見本の教材では行とページは同じで、96dpi で文字の位置のずれは最大 0.69px。アプリの PDF と同じ比較・同じ上限で CI の `cli-pdf` が確かめています）。利用者がアプリに追加したフォントは VM に無いので、その文字は同梱フォントか OS のフォントで描かれます（そのフォントが無い共同編集者の PC で開いたときと同じ）。`sigma.cjs` を配布するときは、リポジトリの `THIRD_PARTY_NOTICES.md` を一緒に置いてください。
 
@@ -116,7 +122,7 @@ Muse の実 VM での Node.js の標準搭載、カスタムコネクタへの�
 
 ## 配布方法
 
-配布先を決めたら、成果物の HTTPS URL と SHA-256 を添えて案内します。リポジトリの `apps/desktop/cli/install-sigma.sh` は、macOS / Linux のどちらでも検証済みの `sigma.cjs` を配置し、Chromium が無ければ `setup-chromium` でヘッドレスシェルまで整えます（Chromium 導入を省く場合は `--skip-chromium`、Linux で OS パッケージ導入を省く場合は `--without-deps`）。
+配布先を決めたら、成果物の HTTPS URL と SHA-256 を添えて案内します。リポジトリの `apps/desktop/cli/install-sigma.sh` は、macOS / Linux のどちらでも検証済みの `sigma.cjs` を配置し、Chromium が無ければ `setup-chromium` でヘッドレスシェルまで整えます（Chromium 導入を省く場合は `--skip-chromium`、Linux 非 root で `sudo` を使って OS パッケージまで導入したい場合は `--with-deps`、root コンテナ等で OS パッケージ導入を省く場合は `--without-deps`）。
 
 ```sh
 sh install-sigma.sh "$SIGMA_CLI_ASSET_URL" "$SIGMA_CLI_SHA256" ./sigma.cjs

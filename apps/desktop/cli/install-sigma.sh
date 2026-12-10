@@ -2,12 +2,17 @@
 set -eu
 
 skip_chromium=${SIGMA_SKIP_CHROMIUM_INSTALL:-0}
+with_deps=0
 without_deps=0
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --skip-chromium)
             skip_chromium=1
+            shift
+            ;;
+        --with-deps)
+            with_deps=1
             shift
             ;;
         --without-deps)
@@ -20,7 +25,7 @@ while [ "$#" -gt 0 ]; do
             ;;
         -*)
             echo "Unknown option: $1" >&2
-            echo 'Usage: install-sigma.sh [--skip-chromium] [--without-deps] <https-asset-url> <sha256> <destination/sigma.cjs>' >&2
+            echo 'Usage: install-sigma.sh [--skip-chromium] [--with-deps | --without-deps] <https-asset-url> <sha256> <destination/sigma.cjs>' >&2
             exit 2
             ;;
         *)
@@ -29,8 +34,13 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
+if [ "$with_deps" = "1" ] && [ "$without_deps" = "1" ]; then
+    echo 'Cannot specify both --with-deps and --without-deps.' >&2
+    exit 2
+fi
+
 if [ "$#" -ne 3 ]; then
-    echo 'Usage: install-sigma.sh [--skip-chromium] [--without-deps] <https-asset-url> <sha256> <destination/sigma.cjs>' >&2
+    echo 'Usage: install-sigma.sh [--skip-chromium] [--with-deps | --without-deps] <https-asset-url> <sha256> <destination/sigma.cjs>' >&2
     exit 2
 fi
 
@@ -79,7 +89,9 @@ fi
 
 if ! node "$destination" doctor --chromium-only >/dev/null 2>&1; then
     echo "Chromium が見つからないため、PDF 書き出し用のヘッドレス Chromium を導入します..." >&2
-    if [ "$without_deps" = "1" ]; then
+    if [ "$with_deps" = "1" ]; then
+        node "$destination" setup-chromium --with-deps >/dev/null
+    elif [ "$without_deps" = "1" ]; then
         node "$destination" setup-chromium --without-deps >/dev/null
     else
         node "$destination" setup-chromium >/dev/null

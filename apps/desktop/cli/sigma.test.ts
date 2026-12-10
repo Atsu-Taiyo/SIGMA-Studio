@@ -643,6 +643,13 @@ it("gives structured help and consistent error JSON with nextAction for bad flag
     exitCode: 1,
     output: { ok: false, error: { code: "NOT_FOUND", retryable: false, nextAction: expect.stringContaining("--help") } },
   });
+  expect(await runSigma(["help", "setup-chromium"])).toMatchObject({
+    output: { ok: true, command: "setup-chromium", usage: expect.stringContaining("--with-deps") },
+  });
+  expect(await runSigma(["setup-chromium", "--with-deps", "--without-deps"])).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "INVALID_INPUT", retryable: false } },
+  });
 });
 
 it("runs doctor and preflight non-interactively, separating bundled/unverified/reported_read skills and checking permissions, Chromium, and fonts", async () => {

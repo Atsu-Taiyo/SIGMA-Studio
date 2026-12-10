@@ -39,7 +39,7 @@ import { exportAllSkills, exportNamedSkill, exportSkill, listBundledSkills, read
 
 const commands = [
   "doctor [--chromium-only] [--verify-chromium]",
-  "setup-chromium [--without-deps] [--force] [--dry-run] [--verify]",
+  "setup-chromium [--with-deps | --without-deps] [--force] [--dry-run] [--verify]",
   "preflight [--profile <name> | --task-profile <name>] [--json] [--non-interactive] [--skill-dir <dir>] [--skills-read <ids>] [--require-skill <ids>] [--strict-skills-read] [--require-write] [--offline]",
   "skill list",
   "skill show <id> [--json]",
@@ -70,9 +70,13 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
     examples: ["node sigma.cjs doctor", "node sigma.cjs doctor --chromium-only", "node sigma.cjs doctor --verify-chromium"],
   },
   "setup-chromium": {
-    usage: "node sigma.cjs setup-chromium [--without-deps] [--force] [--dry-run] [--verify]",
-    summary: "PDF 書き出しに使う Playwright の Chromium ヘッドレスシェルを導入・確認します（進捗ログは stderr、結果は stdout に JSON）。",
-    examples: ["node sigma.cjs setup-chromium", "node sigma.cjs setup-chromium --dry-run", "node sigma.cjs setup-chromium --without-deps"],
+    usage: "node sigma.cjs setup-chromium [--with-deps | --without-deps] [--force] [--dry-run] [--verify]",
+    summary: "PDF 書き出しに使う Playwright の Chromium ヘッドレスシェルを導入・確認します。Linux では root 実行時または --with-deps 明示時のみ OS ライブラリも導入し、非 root の既定では sudo を使いません（進捗ログは stderr、結果は stdout に JSON）。",
+    examples: [
+      "node sigma.cjs setup-chromium",
+      "node sigma.cjs setup-chromium --with-deps",
+      "node sigma.cjs setup-chromium --dry-run",
+    ],
   },
   preflight: {
     usage: "node sigma.cjs preflight [--profile <name> | --task-profile <name>] [--json] [--non-interactive] [--skill-dir <dir>] [--skills-read <ids>] [--require-skill <ids>] [--strict-skills-read] [--require-write] [--offline]",
@@ -275,6 +279,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     "chromium-only"?: boolean;
     "verify-chromium"?: boolean;
     verify?: boolean;
+    "with-deps"?: boolean;
     "without-deps"?: boolean;
     force?: boolean;
     "skill-dir"?: string[];
@@ -313,6 +318,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
         "chromium-only": { type: "boolean" },
         "verify-chromium": { type: "boolean" },
         verify: { type: "boolean" },
+        "with-deps": { type: "boolean" },
         "without-deps": { type: "boolean" },
         force: { type: "boolean" },
         "skill-dir": { type: "string", multiple: true },
@@ -404,9 +410,13 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
   }
 
   if (command === "setup-chromium") {
-    if (positionals.length !== 1) return usage("setup-chromium [--without-deps] [--force] [--dry-run] [--verify]", "setup-chromium");
+    if (positionals.length !== 1) return usage("setup-chromium [--with-deps | --without-deps] [--force] [--dry-run] [--verify]", "setup-chromium");
+    if (values["with-deps"] && values["without-deps"]) {
+      return failed("INVALID_INPUT", "--with-deps と --without-deps は同時に指定できません。");
+    }
     const result = await installChromium({
       force: values.force === true,
+      withDeps: values["with-deps"] === true,
       withoutDeps: values["without-deps"] === true,
       dryRun: values["dry-run"] === true,
       verify: values.verify === true,

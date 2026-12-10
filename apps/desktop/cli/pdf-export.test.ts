@@ -9,7 +9,14 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { SigmaDocument } from "@/features/document";
-import { CHROMIUM_INSTALL_COMMAND, chromiumInstallCommand, findChromium, inspectChromium, installChromium } from "./chromium";
+import {
+  CHROMIUM_INSTALL_COMMAND,
+  CHROMIUM_INSTALL_DEPS_COMMAND,
+  chromiumInstallCommand,
+  findChromium,
+  inspectChromium,
+  installChromium,
+} from "./chromium";
 import { inlineStoredImages } from "./pdf-export";
 import { readEmbeddedArchive, unpackPrintAssets } from "./print-assets";
 
@@ -194,6 +201,118 @@ it.skipIf(!layout)("installChromium skips download when present, supports dryRun
   });
 });
 
+it("never calls sudo on non-root Linux even when passwordless sudo exists, unless --with-deps is explicitly passed (and keeps --with-deps for root)", async () => {
+  const fakeBin = path.join(directory, "fake-bin");
+  const sudoLog = path.join(directory, "sudo-called.log");
+  const npxLog = path.join(directory, "npx-called.log");
+  const browsers = path.join(directory, "linux-playwright");
+  const empty = path.join(directory, "empty");
+  mkdirSync(fakeBin, { recursive: true });
+
+  // Fake passwordless sudo: always succeeds (exit 0) and records every call.
+  const fakeSudo = path.join(fakeBin, "sudo");
+  writeFileSync(fakeSudo, `#!/bin/sh\necho "$@" >> ${JSON.stringify(sudoLog)}\nexit 0\n`);
+  chmodSync(fakeSudo, 0o755);
+
+  // Fake npx: mimics Playwright — invokes `sudo` only when `--with-deps` is passed, then places a linux-x64 headless shell.
+  const fakeNpx = path.join(fakeBin, "npx");
+  const targetShell = path.join(browsers, "chromium_headless_shell-1255", "chrome-headless-shell-linux64", "chrome-headless-shell");
+  writeFileSync(fakeNpx, [
+    "#!/bin/sh",
+    `echo "$@" >> ${JSON.stringify(npxLog)}`,
+    'for arg in "$@"; do',
+    '  if [ "$arg" = "--with-deps" ]; then',
+    `    ${JSON.stringify(fakeSudo)} apt-get install -y fake-deps`,
+    "  fi",
+    "done",
+    `mkdir -p ${JSON.stringify(path.dirname(targetShell))}`,
+    `printf '#!/bin/sh\\nexit 0\\n' > ${JSON.stringify(targetShell)}`,
+    `chmod 755 ${JSON.stringify(targetShell)}`,
+    "exit 0",
+  ].join("\n") + "\n");
+  chmodSync(fakeNpx, 0o755);
+
+  const env = {
+    HOME: empty,
+    PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
+    XDG_CACHE_HOME: empty,
+    PLAYWRIGHT_BROWSERS_PATH: browsers,
+    PUPPETEER_CACHE_DIR: empty,
+    SIGMA_CHROMIUM_DISABLE_SYSTEM_SEARCH: "1",
+  };
+
+  // 1) Non-root WITHOUT --with-deps (passwordless sudo present): must NOT call sudo, installs --only-shell, guides install-deps.
+  const nonRootDefault = await installChromium({
+    env,
+    platform: "linux",
+    arch: "x64",
+    getUid: () => 1000,
+  });
+  expect(nonRootDefault).toMatchObject({
+    installed: true,
+    withDeps: false,
+    installDepsCommand: CHROMIUM_INSTALL_DEPS_COMMAND,
+    executable: targetShell,
+    warnings: [expect.stringContaining(CHROMIUM_INSTALL_DEPS_COMMAND)],
+  });
+  expect(existsSync(sudoLog)).toBe(false);
+  expect(readFileSync(npxLog, "utf8")).not.toContain("--with-deps");
+  expect(readFileSync(npxLog, "utf8")).toContain("--only-shell chromium");
+
+  // 2) Non-root WITH explicit --with-deps: passes --with-deps and invokes sudo as requested.
+  rmSync(browsers, { recursive: true, force: true });
+  rmSync(npxLog, { force: true });
+  const nonRootExplicit = await installChromium({
+    env,
+    platform: "linux",
+    arch: "x64",
+    getUid: () => 1000,
+    withDeps: true,
+  });
+  expect(nonRootExplicit).toMatchObject({
+    installed: true,
+    withDeps: true,
+    executable: targetShell,
+  });
+  expect(nonRootExplicit.installDepsCommand).toBeUndefined();
+  expect(readFileSync(npxLog, "utf8")).toContain("--with-deps");
+  expect(existsSync(sudoLog)).toBe(true);
+  expect(readFileSync(sudoLog, "utf8")).toContain("apt-get");
+
+  // 3) Root (uid 0) WITHOUT flags: keeps --with-deps by default (e.g. Docker container).
+  rmSync(browsers, { recursive: true, force: true });
+  rmSync(npxLog, { force: true });
+  rmSync(sudoLog, { force: true });
+  const rootDefault = await installChromium({
+    env,
+    platform: "linux",
+    arch: "x64",
+    getUid: () => 0,
+  });
+  expect(rootDefault).toMatchObject({ installed: true, withDeps: true });
+  expect(readFileSync(npxLog, "utf8")).toContain("--with-deps");
+
+  // 4) Root WITH --without-deps: omits --with-deps.
+  rmSync(browsers, { recursive: true, force: true });
+  rmSync(npxLog, { force: true });
+  rmSync(sudoLog, { force: true });
+  const rootWithoutDeps = await installChromium({
+    env,
+    platform: "linux",
+    arch: "x64",
+    getUid: () => 0,
+    withoutDeps: true,
+  });
+  expect(rootWithoutDeps).toMatchObject({ installed: true, withDeps: false, installDepsCommand: CHROMIUM_INSTALL_DEPS_COMMAND });
+  expect(existsSync(sudoLog)).toBe(false);
+  expect(readFileSync(npxLog, "utf8")).not.toContain("--with-deps");
+
+  // 5) Specifying both --with-deps and --without-deps fails with INVALID_INPUT.
+  await expect(installChromium({ env, platform: "linux", arch: "x64", withDeps: true, withoutDeps: true })).rejects.toMatchObject({
+    code: "INVALID_INPUT",
+  });
+});
+
 it("puts each stored image in the material as a data URL and leaves the ones it cannot read", async () => {
   const known = `sigma-doc-storage://${"a".repeat(64)}`;
   const unknown = `sigma-doc-storage://${"b".repeat(64)}`;
@@ -289,12 +408,25 @@ it("install-sigma.sh places verified sigma.cjs atomically on macOS and Linux, ch
         });
       });
 
-    // 1. Missing Chromium triggers `setup-chromium` automatically.
+    // 1. Missing Chromium triggers `setup-chromium` WITHOUT --with-deps by default (non-root never escalates via sudo).
     const dest1 = path.join(directory, "install-1", "sigma.cjs");
     const run1 = await runInstall([assetUrl, digest, dest1], { FAKE_HAS_CHROMIUM: "0" });
     expect(run1.status, `${run1.stdout}\n${run1.stderr}`).toBe(0);
     expect(existsSync(dest1)).toBe(true);
     expect(readFileSync(markerFile, "utf8")).toBe("setup-chromium");
+
+    // 1b. Explicit --with-deps forwards --with-deps to `setup-chromium`.
+    rmSync(markerFile, { force: true });
+    const dest1b = path.join(directory, "install-1b", "sigma.cjs");
+    const run1b = await runInstall(["--with-deps", assetUrl, digest, dest1b], { FAKE_HAS_CHROMIUM: "0" });
+    expect(run1b.status, `${run1b.stdout}\n${run1b.stderr}`).toBe(0);
+    expect(readFileSync(markerFile, "utf8")).toBe("setup-chromium --with-deps");
+
+    // 1c. Passing both --with-deps and --without-deps is rejected with exit 2.
+    const destConflict = path.join(directory, "install-conflict", "sigma.cjs");
+    const runConflict = await runInstall(["--with-deps", "--without-deps", assetUrl, digest, destConflict]);
+    expect(runConflict.status).toBe(2);
+    expect(existsSync(destConflict)).toBe(false);
 
     // 2. Existing destination is NOT overwritten (atomic non-overwriting link).
     const overwriteAttempt = await runInstall(["--skip-chromium", assetUrl, digest, dest1]);

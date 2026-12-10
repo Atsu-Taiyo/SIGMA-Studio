@@ -14,6 +14,8 @@ declare const __SIGMA_CLI_PLAYWRIGHT_VERSION__: string | undefined;
  */
 export const PLAYWRIGHT_VERSION = typeof __SIGMA_CLI_PLAYWRIGHT_VERSION__ === "string" ? __SIGMA_CLI_PLAYWRIGHT_VERSION__ : "1.65.2";
 export const CHROMIUM_INSTALL_COMMAND = `npx -y playwright@${PLAYWRIGHT_VERSION} install --with-deps --only-shell chromium`;
+export const CHROMIUM_INSTALL_SHELL_COMMAND = `npx -y playwright@${PLAYWRIGHT_VERSION} install --only-shell chromium`;
+export const CHROMIUM_INSTALL_DEPS_COMMAND = `npx -y playwright@${PLAYWRIGHT_VERSION} install-deps chromium`;
 
 /** The variables the search reads; `process.env` by default. */
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -27,6 +29,7 @@ export interface ChromiumSearchOptions {
   platform?: NodeJS.Platform;
   arch?: string;
   includeSystemPaths?: boolean;
+  getUid?: () => number | undefined;
 }
 
 export interface ChromiumInspection {
@@ -37,6 +40,7 @@ export interface ChromiumInspection {
   arch: string;
   installCommand: string;
   installCommandWithoutDeps: string;
+  installDepsCommand: string;
   searched: string[];
   errorCode?: string;
   errorMessage?: string;
@@ -47,7 +51,9 @@ export interface ChromiumInstallOptions {
   platform?: NodeJS.Platform;
   arch?: string;
   includeSystemPaths?: boolean;
+  getUid?: () => number | undefined;
   force?: boolean;
+  withDeps?: boolean;
   withoutDeps?: boolean;
   dryRun?: boolean;
   verify?: boolean;
@@ -64,6 +70,7 @@ export interface ChromiumInstallResult {
   platform: NodeJS.Platform;
   arch: string;
   withDeps: boolean;
+  installDepsCommand?: string;
   verified?: { product: string; userAgent: string };
   warnings?: string[];
 }
@@ -255,8 +262,10 @@ export function inspectChromium(env: Environment = process.env, options: Chromiu
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;
   const includeSystemPaths = options.includeSystemPaths ?? (env.SIGMA_CHROMIUM_DISABLE_SYSTEM_SEARCH !== "1");
-  const installCommand = chromiumInstallCommand(platform, { withDeps: true });
+  const isRoot = (options.getUid ?? process.getuid)?.() === 0;
+  const installCommand = chromiumInstallCommand(platform, { withDeps: platform === "linux" && isRoot });
   const installCommandWithoutDeps = chromiumInstallCommand(platform, { withDeps: false });
+  const installDepsCommand = CHROMIUM_INSTALL_DEPS_COMMAND;
   const searched: string[] = [];
 
   const explicit = env[CHROMIUM_ENV]?.trim();
@@ -265,12 +274,12 @@ export function inspectChromium(env: Environment = process.env, options: Chromiu
     if (executable(explicit)) {
       return {
         available: true, executable: explicit, source: "env", platform, arch,
-        installCommand, installCommandWithoutDeps, searched,
+        installCommand, installCommandWithoutDeps, installDepsCommand, searched,
       };
     }
     return {
       available: false, executable: null, source: null, platform, arch,
-      installCommand, installCommandWithoutDeps, searched,
+      installCommand, installCommandWithoutDeps, installDepsCommand, searched,
       errorCode: "CHROMIUM_NOT_FOUND",
       errorMessage: `${CHROMIUM_ENV} に指定した Chromium を実行できません: ${explicit}`,
     };
@@ -281,7 +290,7 @@ export function inspectChromium(env: Environment = process.env, options: Chromiu
   if (pw.found[0]) {
     return {
       available: true, executable: pw.found[0], source: "playwright", platform, arch,
-      installCommand, installCommandWithoutDeps, searched,
+      installCommand, installCommandWithoutDeps, installDepsCommand, searched,
     };
   }
 
@@ -290,7 +299,7 @@ export function inspectChromium(env: Environment = process.env, options: Chromiu
   if (pptr.found[0]) {
     return {
       available: true, executable: pptr.found[0], source: "puppeteer", platform, arch,
-      installCommand, installCommandWithoutDeps, searched,
+      installCommand, installCommandWithoutDeps, installDepsCommand, searched,
     };
   }
 
@@ -299,7 +308,7 @@ export function inspectChromium(env: Environment = process.env, options: Chromiu
   if (fromPath[0]) {
     return {
       available: true, executable: fromPath[0], source: "path", platform, arch,
-      installCommand, installCommandWithoutDeps, searched,
+      installCommand, installCommandWithoutDeps, installDepsCommand, searched,
     };
   }
 
@@ -309,14 +318,14 @@ export function inspectChromium(env: Environment = process.env, options: Chromiu
     if (fromSystem[0]) {
       return {
         available: true, executable: fromSystem[0], source: "system", platform, arch,
-        installCommand, installCommandWithoutDeps, searched,
+        installCommand, installCommandWithoutDeps, installDepsCommand, searched,
       };
     }
   }
 
   return {
     available: false, executable: null, source: null, platform, arch,
-    installCommand, installCommandWithoutDeps, searched,
+    installCommand, installCommandWithoutDeps, installDepsCommand, searched,
     errorCode: "CHROMIUM_NOT_FOUND",
     errorMessage: "PDF の書き出しに使う Chromium が見つかりません。",
   };
@@ -353,24 +362,28 @@ export async function verifyChromiumExecutable(file: string): Promise<{ product:
   }
 }
 
-function canInstallLinuxDeps(env: Environment): boolean {
-  if (typeof process.getuid === "function" && process.getuid() === 0) return true;
-  const probe = spawnSync("sudo", ["-n", "true"], { env: env as NodeJS.ProcessEnv, stdio: "ignore", timeout: 5_000 });
-  return probe.status === 0;
-}
-
 /**
  * Explicitly installs Playwright's Chromium headless shell (for `sigma setup-chromium` and
  * `install-sigma.sh`). Installer logs go to stderr so CLI stdout stays pure JSON.
+ *
+ * Privilege policy on Linux:
+ * - When already running as root (uid 0, e.g. container), `--with-deps` is used by default unless `--without-deps` is passed.
+ * - When NOT running as root, never escalate with `sudo` automatically: install `--only-shell` only and guide the user
+ *   to the 1-line `install-deps` command. `--with-deps` is passed for non-root only when explicitly requested by the user.
  */
 export async function installChromium(options: ChromiumInstallOptions = {}): Promise<ChromiumInstallResult> {
+  if (options.withDeps && options.withoutDeps) {
+    throw new AgentCliError("INVALID_INPUT", "--with-deps と --without-deps は同時に指定できません。");
+  }
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;
+  const isRoot = (options.getUid ?? process.getuid)?.() === 0;
   const searchOptions: ChromiumSearchOptions = {
     platform,
     arch,
     includeSystemPaths: options.includeSystemPaths,
+    getUid: options.getUid,
   };
   const existing = inspectChromium(env, searchOptions);
   const warnings: string[] = [];
@@ -390,13 +403,22 @@ export async function installChromium(options: ChromiumInstallOptions = {}): Pro
     };
   }
 
-  let withDeps = platform === "linux" && !options.withoutDeps;
-  if (withDeps && !options.runInstaller && !canInstallLinuxDeps(env)) {
-    withDeps = false;
-    warnings.push(
-      `root 権限がないため OS の共有ライブラリ導入 (--with-deps) を省略して Chromium を入れます。起動に失敗する場合は管理者権限で \`npx -y playwright@${PLAYWRIGHT_VERSION} install-deps chromium\` を実行してください。`,
-    );
+  let withDeps = false;
+  if (platform === "linux") {
+    if (options.withDeps) {
+      withDeps = true;
+    } else if (options.withoutDeps) {
+      withDeps = false;
+    } else if (isRoot) {
+      withDeps = true;
+    } else {
+      withDeps = false;
+      warnings.push(
+        `非 root ユーザーのため sudo を使わずヘッドレスシェルのみを導入します。OS の共有ライブラリが必要な場合は、次のコマンドを実行してください: ${CHROMIUM_INSTALL_DEPS_COMMAND}`,
+      );
+    }
   }
+  const installDepsCommand = platform === "linux" && !withDeps ? CHROMIUM_INSTALL_DEPS_COMMAND : undefined;
   const command = chromiumInstallCommand(platform, { withDeps });
   const args = ["-y", `playwright@${PLAYWRIGHT_VERSION}`, "install", ...(withDeps ? ["--with-deps"] : []), "--only-shell", "chromium"];
 
@@ -411,6 +433,7 @@ export async function installChromium(options: ChromiumInstallOptions = {}): Pro
       platform,
       arch,
       withDeps,
+      ...(installDepsCommand ? { installDepsCommand } : {}),
       ...(warnings.length ? { warnings } : {}),
     };
   }
@@ -444,6 +467,9 @@ export async function installChromium(options: ChromiumInstallOptions = {}): Pro
       `Chromium の導入コマンドは完了しましたが、実行ファイルを見つけられませんでした。${CHROMIUM_ENV} に実行ファイルのパスを指定してください。`,
     );
   }
+  if (installDepsCommand && !options.runInstaller) {
+    process.stderr.write(`OS の共有ライブラリが必要な場合は次を実行してください: ${installDepsCommand}\n`);
+  }
   const verified = options.verify ? await verifyChromiumExecutable(after.executable) : undefined;
   return {
     installed: true,
@@ -454,6 +480,7 @@ export async function installChromium(options: ChromiumInstallOptions = {}): Pro
     platform,
     arch,
     withDeps,
+    ...(installDepsCommand ? { installDepsCommand } : {}),
     ...(verified ? { verified } : {}),
     ...(warnings.length ? { warnings } : {}),
   };

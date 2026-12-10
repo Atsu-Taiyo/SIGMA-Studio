@@ -315,7 +315,10 @@ export async function runDoctor(options: {
   }
 
   if (!chromium.available) {
-    const nextAction = `node sigma.cjs setup-chromium（または ${chromium.installCommand}）を実行するか、SIGMA_CHROMIUM に実行ファイルを指定してください。`;
+    const depsHint = chromium.platform === "linux"
+      ? `。Linux で OS の共有ライブラリが必要な場合は ${chromium.installDepsCommand} または node sigma.cjs setup-chromium --with-deps`
+      : "";
+    const nextAction = `node sigma.cjs setup-chromium（または ${chromium.installCommand}${depsHint}）を実行するか、SIGMA_CHROMIUM に実行ファイルを指定してください。`;
     missing.push({
       code: "CHROMIUM_NOT_FOUND",
       message: chromium.errorMessage ?? "PDF の書き出しに使う Chromium が見つかりません。",
@@ -531,10 +534,13 @@ export async function runPreflight(options: PreflightOptions): Promise<{ result:
   const chromiumBase = inspectChromium(env, options.chromiumOptions);
   const chromium: DoctorResult["chromium"] = { ...chromiumBase };
   if (!chromium.available) {
+    const depsHint = chromium.platform === "linux"
+      ? `。Linux で OS の共有ライブラリが必要な場合は ${chromium.installDepsCommand} または node sigma.cjs setup-chromium --with-deps`
+      : "";
     missing.push({
       code: "CHROMIUM_NOT_FOUND",
       message: chromium.errorMessage ?? "PDF の書き出しに使う Chromium が見つかりません。",
-      nextAction: `node sigma.cjs setup-chromium（または ${chromium.installCommand}）を実行するか、SIGMA_CHROMIUM に実行ファイルを指定してください。`,
+      nextAction: `node sigma.cjs setup-chromium（または ${chromium.installCommand}${depsHint}）を実行するか、SIGMA_CHROMIUM に実行ファイルを指定してください。`,
     });
   } else if (options.verifyChromium && chromium.executable) {
     try {

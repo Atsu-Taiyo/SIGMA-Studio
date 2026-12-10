@@ -3,7 +3,12 @@ import { CollaborationHttpError } from "@/features/collaboration/client/transpor
 import { readRefusalReason, type RefusalReasonCode } from "@/features/collaboration/model/refusal-reason";
 import { toolFailure } from "../mcp/sigma-doc-mcp-response";
 import { AgentCliError, failedRequest, type ServerFailure, type ServerRequest } from "./agent-client";
-import { CHROMIUM_ENV, CHROMIUM_INSTALL_COMMAND } from "./chromium";
+import {
+  CHROMIUM_ENV,
+  CHROMIUM_INSTALL_COMMAND,
+  CHROMIUM_INSTALL_DEPS_COMMAND,
+  CHROMIUM_INSTALL_SHELL_COMMAND,
+} from "./chromium";
 
 export interface CliFailure {
   code: string;
@@ -450,15 +455,15 @@ const CLIENT_NEXT_ACTIONS: Record<string, { retryable: boolean; nextAction: stri
   SERVER_REVISION_MISMATCH: { retryable: false, nextAction: "接続先のサーバーと互換のある sigma.cjs を利用者に用意してもらってください。" },
   CHROMIUM_NOT_FOUND: {
     retryable: false,
-    nextAction: `node sigma.cjs setup-chromium（または ${CHROMIUM_INSTALL_COMMAND}）で Chromium を入れるか、${CHROMIUM_ENV} に Chromium の実行ファイルを指定してから再試行してください。`,
+    nextAction: `node sigma.cjs setup-chromium（非 root Linux では sudo を使わずヘッドレスシェルのみ導入。OS ライブラリも一緒に入れる場合は --with-deps または ${CHROMIUM_INSTALL_COMMAND}、OS ライブラリ単体は ${CHROMIUM_INSTALL_DEPS_COMMAND}）で Chromium を入れるか、${CHROMIUM_ENV} に Chromium の実行ファイルを指定してから再試行してください。`,
   },
   CHROMIUM_LAUNCH_FAILED: {
     retryable: false,
-    nextAction: `必要な共有ライブラリが足りないときは ${CHROMIUM_INSTALL_COMMAND} で入れ直してから再試行してください。`,
+    nextAction: `必要な OS の共有ライブラリが足りないときは管理者権限で ${CHROMIUM_INSTALL_DEPS_COMMAND} を実行するか、明示的に node sigma.cjs setup-chromium --with-deps（または ${CHROMIUM_INSTALL_COMMAND}）で入れ直してから再試行してください。`,
   },
   CHROMIUM_INSTALL_FAILED: {
     retryable: false,
-    nextAction: `ネットワーク接続と npx を確認して再試行するか、${CHROMIUM_INSTALL_COMMAND} を手動で実行し、または既存のブラウザを ${CHROMIUM_ENV} に指定してください。`,
+    nextAction: `ネットワーク接続と npx を確認して再試行するか、${CHROMIUM_INSTALL_SHELL_COMMAND}（Linux で OS ライブラリも必要な場合は ${CHROMIUM_INSTALL_DEPS_COMMAND}）を手動で実行し、または既存のブラウザを ${CHROMIUM_ENV} に指定してください。`,
   },
   PDF_ASSETS_MISSING: { retryable: false, nextAction: "PDF 用の表示部品を含めてビルドした sigma.cjs を利用者に用意してもらってください。" },
   PDF_FONTS_MISSING: { retryable: false, nextAction: "PDF 用の表示部品とフォントを含めてビルドした sigma.cjs を利用者に用意してもらってください。" },
