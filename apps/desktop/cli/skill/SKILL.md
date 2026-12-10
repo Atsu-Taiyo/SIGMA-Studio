@@ -1,17 +1,26 @@
 ---
 name: sigma
-description: sigma、シグマ、SIGMA Studio、教材について頼まれたときに使う。SIGMA Studio の共有教材を探す、読む、編集する。
+description: sigma、シグマ、SIGMA Studio、教材について頼まれたときに使う。SIGMA Studio の共有教材を探す、読む、編集する、PDF や適用前プレビューを作る。
 ---
 
 # SIGMA Studio の教材を扱う
 
-1. Linux VM にユーザーが指定した `sigma.cjs` を配置し、Node.js 24 を使う。エージェント用トークンは VM の secret から `SIGMA_AGENT_TOKEN` に設定する。会話やコマンドの引数には書かない。`node sigma.cjs status` で権限、対象範囲、有効期限を確認する。`AGENT_TOKENS_UNSUPPORTED` が返ったら、接続先のサーバーがまだエージェント用トークンに対応していないと利用者に伝えて止める。
-2. `node sigma.cjs list` または `node sigma.cjs search "二次関数"` で共有教材を探し、`node sigma.cjs read <fileId>` で概要と最新の revision を読む。扱える教材は、ユーザーが共有しておりトークンの範囲内にあるものに限る。
-3. `node sigma.cjs tools` でツールを探し、`node sigma.cjs tools read_local_document` のように指定して説明と `inputSchema` を読む。呼び出しは `node sigma.cjs call read_local_document --input-file input.json` の形式を使う。
-4. 教材の編集は共同編集サーバーにそのまま反映され、アプリにも同期される。変更内容だけ確認したいときは `--dry-run` を付ける。反映後は教材を読み直して結果を確かめる。`--yes` が必要な削除を実行するのはユーザーが明示した場合だけ。
-5. 書き込みはトークンと教材の組み合わせごとに UTC の各分30件まで。まとめられる変更は1回の編集ツール呼び出しにまとめる。`AGENT_APPROVAL_LIMIT` が返ったら、`error.details.retryAt` まで待ち、必要な場合に同じ引数で再試行する。ほかの失敗では `error.code` がサーバーの理由になり、`error.message` と `error.nextAction` がその理由の意味と次にすることを示す。`error.retryable` が true なら `error.nextAction` のとおり待つか読み直して再試行し、false なら再試行せず `error.nextAction` に従って利用者に伝える（たとえば `AGENT_TOKEN_INVALID` はトークンの確認、`NOT_INITIALIZED` は共有したアプリでの同期を待つ）。
-6. 戻したいと頼まれたら、利用者にアプリの「過去の版」を案内する。初回のエージェント編集や、人間の変更後の最初のエージェント編集の直前の版は、保護版として一覧に残る。
-7. PDF にしたいと頼まれたら `node sigma.cjs pdf <fileId> 教材.pdf` で書き出す。アプリの「PDFを書き出し」（解答つき）と同じ紙面になり、教材は変わらない。`CHROMIUM_NOT_FOUND` が返ったら、`error.nextAction` のコマンド（Chromium のヘッドレスシェル、約200MB）を VM に入れてよいか利用者に確かめてから入れ、同じコマンドを再実行する。
+1. macOS または Linux（x64 / arm64）にユーザーが指定した `sigma.cjs` を配置し、Node.js 24 を使う。`install-sigma.sh` は SHA-256 検証のあとに Chromium の有無も確かめ、不足していればヘッドレスシェルを導入する（Linux では root 実行時のみ `--with-deps` で OS ライブラリも入れ、非 root では `sudo` を使わずヘッドレスシェルのみ入れて不足時用の `install-deps` コマンドを案内する。非 root で `sudo` を使って OS ライブラリまで入れたい場合は `--with-deps` を明示する）。エージェント用トークンは secret から `SIGMA_AGENT_TOKEN` に設定する。会話やコマンドの引数には書かない。まず `node sigma.cjs status` で権限、対象範囲、有効期限を確認する。`AGENT_TOKENS_UNSUPPORTED` が返ったら、接続先のサーバーがまだエージェント用トークンに対応していないと利用者に伝えて止める。
+2. 書き込みや無人処理を始める前に、`node sigma.cjs doctor`（ローカルの Node.js 24・Chromium・PDF 表示部品・同梱フォント確認）または `preflight --profile juku-math --document <fileId> --json --non-interactive`（必須スキル・対象教材の編集権限・PDF レンダラーの事前確認。`--document` 省略時はトークン権限のみ確認）を実行する。Chromium が無ければ、利用者の確認を取ってから `setup-chromium`（ヘッドレスシェル、約 200MB。非 root Linux では `sudo` を使わない。OS ライブラリまで入れるときは利用者の確認の上で `setup-chromium --with-deps` または `install-deps` を実行する）または `error.nextAction` のコマンドで導入する。
+3. 教材を作る前に `node sigma.cjs skill list` で同梱の公式スキル一覧を確認し、作業に合うスキルを `skill show <id>` で読んでツールの使い分けを守る（ファイルが存在するだけでは読込済みにならない）。主な使い分け:
+   - 高校数学の答案・用語・記号・不等号の厳密さ: `sigma-hs-math-answers`
+   - 表・増減表（文章や array で代用しない）: `sigma-table-editing`（`insert_table` / `update_table`）
+   - 関数グラフ・座標平面・数直線・不等式領域図: `sigma-graph-editing`（`insert_graph` / `update_graph`）
+   - 立体・回転体・空間図形: `sigma-graph3d-editing`（`insert_graph3d` / `update_graph3d`）
+   - 図解・模式図・イラスト・挿絵: `sigma-svg-figure`（`insert_svg_image` / `convert_svg_image`）
+   - 用紙・余白・全幅＋局所2段組・改段: `sigma-page-layout`（`update_page_layout` / `update_column_layout`）
+   - 問題・解答・解説の構造化: `sigma-problem-authoring`（`edit_problem`）
+4. `node sigma.cjs list` または `node sigma.cjs search "二次関数"` で共有教材を探し、`node sigma.cjs read <fileId>` で概要と最新の revision を読む。扱える教材は、ユーザーが共有しておりトークンの範囲内にあるものに限る。
+5. `node sigma.cjs tools` でツールを探し、`node sigma.cjs tools read_local_document` のように指定して説明と `inputSchema` を読む。呼び出しは `node sigma.cjs call read_local_document --input-file input.json` の形式を使う。
+6. 教材の編集は共同編集サーバーにそのまま反映され、アプリにも同期される。紙面を先に検品したいときは `--dry-run --draft-out draft.json` で下書きを保存し、`preview draft.json --pdf preview.pdf --png-dir ./pages` で共有教材を変更せずに SIGMA の実レンダラーで PDF とページ画像を書き出して確認する。全ページ縮小で余白・段の密度・読み順を、原寸で表セル切れ・数式はみ出し・図の軸とラベル・改段を確認し、構造検証 OK だけで「確認済み」にしない。教材本文には問題・答案・解説・出典だけを入れ、作業者名・操作テストの追記・確認報告は残さない。反映後は教材を読み直して結果を確かめる。`--yes` が必要な削除を実行するのはユーザーが明示した場合だけ。
+7. 書き込みはトークンと教材の組み合わせごとに UTC の各分30件まで。まとめられる変更は1回の編集ツール呼び出しにまとめる。`AGENT_APPROVAL_LIMIT` が返ったら、`error.details.retryAt` まで待ち、必要な場合に同じ引数で再試行する。ほかの失敗では `error.code` がサーバーまたは CLI の理由になり、`error.message` と `error.nextAction` がその意味と次にすることを示す。`error.retryable` が true なら `error.nextAction` のとおり待つか読み直して再試行し、false なら再試行せず `error.nextAction` に従って利用者に伝える（たとえば `AGENT_TOKEN_INVALID` はトークンの確認、`NOT_INITIALIZED` は共有したアプリでの同期を待つ）。
+8. 戻したいと頼まれたら、利用者にアプリの「過去の版」を案内する。初回のエージェント編集や、人間の変更後の最初のエージェント編集の直前の版は、保護版として一覧に残る。
+9. PDF にしたいと頼まれたら `node sigma.cjs pdf <fileId> 教材.pdf` で書き出す。アプリの「PDFを書き出し」（解答つき）と同じ紙面になり、教材は変わらない。`CHROMIUM_NOT_FOUND` が返ったら、`error.nextAction` のコマンド（`setup-chromium` または Playwright の Chromium ヘッドレスシェル導入、約 200MB）を入れてよいか利用者に確かめてから入れ、同じコマンドを再実行する。Linux で非 root の場合、`setup-chromium` は `sudo` を使わずヘッドレスシェルだけを入れる。OS の共有ライブラリ不足で起動できない場合だけ、利用者に `install-deps` コマンドまたは `setup-chromium --with-deps` の実行を確認する。
 
 ## Meta Muse
 

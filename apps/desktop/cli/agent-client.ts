@@ -24,7 +24,8 @@ const IdentitySchema = z.object({
 export type AgentIdentity = z.infer<typeof IdentitySchema>;
 
 export class AgentCliError extends Error {
-  constructor(readonly code: string, message: string) {
+  /** `nextAction`: what to do for this failure in particular, in place of the code's usual advice. */
+  constructor(readonly code: string, message: string, readonly nextAction?: string) {
     super(message);
   }
 }
@@ -84,6 +85,16 @@ async function tracked<T>(request: () => Promise<T>): Promise<T> {
 
 export function redactAgentSecrets(text: string): string {
   return text.replace(/sga_[A-Za-z0-9_-]{43}/gu, "[SIGMA_AGENT_TOKEN]");
+}
+
+/**
+ * Masks the userinfo of every URL (`https://user:pass@mirror/...` → `https://[REDACTED]@mirror/...`).
+ * Download mirrors, proxies and registries take credentials this way, and Playwright and npm print
+ * the URL they failed on. The match runs to the last `@` before the path, so a password with a raw
+ * `@` is masked whole.
+ */
+export function redactUrlCredentials(text: string): string {
+  return text.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#]*@/giu, "$1[REDACTED]@");
 }
 
 export type AgentSecretRedactor = (text: string) => string;

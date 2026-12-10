@@ -44,15 +44,18 @@ export function printAssetType(file: string): string {
   return CONTENT_TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream";
 }
 
-let cached: PrintAssets | undefined;
+let cached: { key: string; assets: PrintAssets } | undefined;
 
 export function loadPrintAssets(): PrintAssets {
-  if (cached) return cached;
   const embedded = typeof __SIGMA_CLI_PRINT_ARCHIVE__ === "object" ? __SIGMA_CLI_PRINT_ARCHIVE__ : null;
-  cached = embedded
+  const root = process.env.SIGMA_CLI_PRINT_DIR || path.resolve(__dirname, "..", "out");
+  const key = embedded ? `__embedded__:${embedded.sha256}` : `dir:${path.resolve(root)}`;
+  if (cached?.key === key) return cached.assets;
+  const assets = embedded
     ? unpackPrintAssets(readEmbeddedArchive(__filename, embedded))
-    : readPrintDirectory(process.env.SIGMA_CLI_PRINT_DIR || path.resolve(__dirname, "..", "out"));
-  return cached;
+    : readPrintDirectory(root);
+  cached = { key, assets };
+  return assets;
 }
 
 /** The comment `scripts/build-sigma-cli.mjs` appends to this file. */

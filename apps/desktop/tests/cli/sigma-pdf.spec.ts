@@ -1,7 +1,7 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -38,6 +38,10 @@ const VIEWER_CAPABILITIES = Object.fromEntries([
   "read", "editDocument", "createChildren", "rename", "move", "deleteDescendants",
   "invite", "manageEditorViewer", "appointAdmin", "stopRootShare", "deleteRootShare", "restoreDocument", "startHierarchyShare",
 ].map(key => [key, key === "read"]));
+const EDITOR_CAPABILITIES = Object.fromEntries([
+  "read", "editDocument", "createChildren", "rename", "move", "deleteDescendants",
+  "invite", "manageEditorViewer", "appointAdmin", "stopRootShare", "deleteRootShare", "restoreDocument", "startHierarchyShare",
+].map(key => [key, ["read", "editDocument"].includes(key)]));
 
 const outputProfiles: SigmaDocument["outputProfiles"] = {
   student: { showSolutions: false }, teacher: { showSolutions: true }, answerBook: { showSolutions: true, onlySolutions: true },
@@ -46,11 +50,13 @@ const outputProfiles: SigmaDocument["outputProfiles"] = {
 /** An image as the server keeps it: its bytes, and the Content-Type it was uploaded with (if any). */
 type StoredAsset = { bytes: Buffer; type?: string };
 type SharedMaterial = { fileId: string; title: string; document: SharedDocument; assets: Map<string, StoredAsset> };
-type CliOutput = { ok: boolean; message?: string; data?: Record<string, unknown>; error?: Record<string, unknown> };
+type CliOutput = { ok: boolean; message?: string; data?: Record<string, unknown>; error?: Record<string, unknown>; [key: string]: unknown };
 
 /** A fake sharing server with the requests `sigma pdf` sends: whoami, catalog, snapshot and images. */
 class SharingServer {
   readonly materials = new Map<string, SharedMaterial>();
+  access: "read" | "write" = "read";
+  approveRequests = 0;
   refuseSnapshot: { status: number; error: string } | undefined;
   private readonly server = createServer((request, response) => {
     void this.handle(request, response).catch(() => this.json(response, { error: "TEST_FIXTURE_FAILED" }, 500));
@@ -104,22 +110,28 @@ class SharingServer {
     const nodeId = (material: SharedMaterial) => `node-${material.fileId}`;
     if (request.url === "/agent/whoami") {
       return this.json(response, {
-        userId: "fixture-user", tokenId: "fixture-token", label: "PDF fixture", access: "read",
+        userId: "fixture-user", tokenId: "fixture-token", label: "PDF fixture", access: this.access,
         nodeIds: nodes.map(nodeId), expiresAt: "2099-01-01T00:00:00Z", serverRevision: REVISION,
       });
     }
     if (request.url === "/catalog/delta") {
+      const capabilities = this.access === "write" ? EDITOR_CAPABILITIES : VIEWER_CAPABILITIES;
+      const role = this.access === "write" ? "editor" : "viewer";
       return this.json(response, { revision: 1, tombstones: [], nodes: nodes.map(material => ({
         id: nodeId(material), kind: "document", parentId: null, isShareRoot: true, ownerId: "fixture-user", createdBy: "fixture-user",
-        name: material.title, sharedDocumentId: material.fileId, state: "active", role: "viewer",
-        capabilities: VIEWER_CAPABILITIES, titleVersion: 1, revision: 1,
+        name: material.title, sharedDocumentId: material.fileId, state: "active", role,
+        capabilities, titleVersion: 1, revision: 1,
       })) });
     }
     const [, fileId, rest] = /^\/documents\/([^/]+)\/(.*)$/u.exec(request.url ?? "") ?? [];
     const material = this.materials.get(fileId ?? "");
     if (material && rest === "snapshot") {
       if (this.refuseSnapshot) return this.json(response, { error: this.refuseSnapshot.error }, this.refuseSnapshot.status);
-      return this.json(response, { state: toBase64(material.document.snapshot()), role: "viewer", epoch: 1, protocol: 1 });
+      return this.json(response, { state: toBase64(material.document.snapshot()), role: this.access === "write" ? "editor" : "viewer", epoch: 1, protocol: 1 });
+    }
+    if (material && rest === "approve" && request.method === "POST") {
+      this.approveRequests += 1;
+      return this.json(response, { error: "AGENT_TOKEN_FORBIDDEN" }, 403);
     }
     const asset = material && rest?.startsWith("assets/") ? material.assets.get(rest.slice("assets/".length)) : undefined;
     if (asset) return response.writeHead(200, asset.type ? { "Content-Type": asset.type } : {}).end(asset.bytes);
@@ -334,13 +346,17 @@ for (const pages of [10, 40]) {
 }
 
 test("without Chromium, the CLI names the command that installs it and exits 1", async () => {
-  // A Mac also finds Chrome in /Applications, which this check cannot hide.
-  test.skip(process.platform === "darwin", "Linux only");
   const fileId = server.share(b4TwoColumnMaterial());
   const empty = path.join(directory, "empty");
   const output = path.join(directory, "missing.pdf");
   const result = await pdf(fileId, output, {
-    PATH: empty, HOME: empty, XDG_CACHE_HOME: empty, PLAYWRIGHT_BROWSERS_PATH: empty, SIGMA_CHROMIUM: "",
+    PATH: empty,
+    HOME: empty,
+    XDG_CACHE_HOME: empty,
+    PLAYWRIGHT_BROWSERS_PATH: empty,
+    PUPPETEER_CACHE_DIR: empty,
+    SIGMA_CHROMIUM: "",
+    SIGMA_CHROMIUM_DISABLE_SYSTEM_SEARCH: "1",
   });
   expect(result).toMatchObject({ exitCode: 1, output: { ok: false, error: {
     code: "CHROMIUM_NOT_FOUND", retryable: false, nextAction: expect.stringMatching(/npx -y playwright@\d+\.\d+\.\d+ install --with-deps --only-shell chromium/u),
@@ -357,4 +373,648 @@ test("a material outside the token's scope and a refused snapshot keep their rea
     code: "AGENT_TOKEN_FORBIDDEN", retryable: false, details: { status: 403, request: "snapshot" },
   } } });
   expect(existsSync(output)).toBe(false);
+});
+
+test("doctor and preflight verify real Chromium, bundled fonts, skills, and permissions on the built CLI", async () => {
+  server.share(b4TwoColumnMaterial());
+  const doctor = await runCli(["doctor", "--verify-chromium"], env);
+  expect(doctor.exitCode, JSON.stringify(doctor.output)).toBe(0);
+  expect(doctor.output).toMatchObject({
+    ok: true,
+    chromium: { available: true, verified: { ok: true } },
+    pdfAssets: { available: true, fonts: { japaneseBundled: true, mathBundled: true } },
+  });
+
+  // Read-only token fails juku-math preflight with PERMISSION_DENIED.
+  const denied = await runCli(["preflight", "--state-dir", path.join(directory, "state"), "--profile", "juku-math", "--json", "--non-interactive"], env);
+  expect(denied.exitCode).toBe(1);
+  expect(denied.output).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+
+  // Write token passes juku-math preflight with real bundled fonts and real Chromium.
+  server.access = "write";
+  const passed = await runCli(["preflight", "--state-dir", path.join(directory, "state"), "--profile", "juku-math", "--json", "--non-interactive"], env);
+  expect(passed.exitCode, JSON.stringify(passed.output)).toBe(0);
+  expect(passed.output).toMatchObject({
+    ok: true,
+    profile: "juku-math",
+    checks: {
+      pdfRenderer: { ok: true, japaneseFontsReady: true, mathFontsReady: true },
+      auth: { ok: true, canWrite: true, accessibleDocumentCount: 1 },
+    },
+  });
+});
+
+test("call --dry-run --draft-out and preview render PDF and PNGs with the real renderer without changing the shared revision", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  server.access = "write";
+  const fileId = server.share(worksheet(1));
+  const profileDir = path.join(directory, "profile");
+
+  const readBefore = await runCli(["--profile", profileDir, "read", fileId], env);
+  expect(readBefore.exitCode).toBe(0);
+  const revisionBefore = (readBefore.output.data as { file: { revision: number } }).file.revision;
+
+  const draftPath = path.join(directory, "draft.json");
+  const editInput = JSON.stringify({
+    fileId,
+    expectedRevision: revisionBefore,
+    targetId: "END_OF_DOCUMENT",
+    content: { format: "markdown", markdown: "下書きプレビュー検品用の追加段落 $x^2 + 1$" },
+  });
+  const dryRun = await runCli(["--profile", profileDir, "call", "insert_content", "--input", editInput, "--dry-run", "--draft-out", draftPath], env);
+  expect(dryRun.exitCode, JSON.stringify(dryRun.output)).toBe(0);
+  expect(dryRun.output).toMatchObject({ ok: true, draftFile: draftPath });
+
+  const previewPdf = testInfo.outputPath("draft-preview.pdf");
+  const pngDir = path.join(directory, "preview-pngs");
+  const preview = await runCli(["--profile", profileDir, "preview", draftPath, "--pdf", previewPdf, "--png-dir", pngDir], env);
+  expect(preview.exitCode, JSON.stringify(preview.output)).toBe(0);
+  expect(preview.output).toMatchObject({
+    ok: true,
+    previewGenerated: true,
+    unchangedSharedRevision: true,
+    fileId,
+    baseRevision: revisionBefore,
+    currentRevision: revisionBefore,
+    revisionMatches: true,
+    pageCount: 1,
+    pdf: previewPdf,
+    pngDir,
+    pngFiles: [path.join(pngDir, "page-1.png")],
+  });
+
+  // Verify the rendered PDF contains the new draft text, and the PNG is valid.
+  const pdfBytes = readFileSync(previewPdf);
+  expect(pdfBytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+  const inspected = await inspectPdf(pdfBytes, { renderPageIndices: [] });
+  expect(inspected.pageCount).toBe(1);
+  expect(inspected.pages[0]?.fullText).toContain("下書きプレビュー検品用の追加段落");
+
+  const pngBytes = readFileSync(path.join(pngDir, "page-1.png"));
+  expect(pngBytes.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+
+  // Shared revision on the server must remain completely unchanged.
+  expect(server.approveRequests).toBe(0);
+  const readAfter = await runCli(["--profile", profileDir, "read", fileId], env);
+  expect((readAfter.output.data as { file: { revision: number } }).file.revision).toBe(revisionBefore);
+
+  // Reusing a non-empty --png-dir is refused so stale page PNGs from an earlier preview cannot mix in.
+  const reusePngDir = await runCli(["--profile", profileDir, "preview", draftPath, "--png-dir", pngDir], env);
+  expect(reusePngDir).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "INVALID_OUTPUT" } } });
+});
+
+test("two previews into the same new PNG folder at once: one succeeds, and the folder holds only its pages", async () => {
+  test.setTimeout(240_000);
+  server.access = "write";
+  const profileDir = path.join(directory, "profile");
+  const drafts: string[] = [];
+  for (const pages of [2, 1]) {
+    const fileId = server.share(worksheet(pages));
+    const read = await runCli(["--profile", profileDir, "read", fileId], env);
+    expect(read.exitCode).toBe(0);
+    const draftPath = path.join(directory, `draft-${pages}-pages.json`);
+    const dryRun = await runCli(["--profile", profileDir, "call", "insert_content", "--input", JSON.stringify({
+      fileId,
+      expectedRevision: (read.output.data as { file: { revision: number } }).file.revision,
+      targetId: "END_OF_DOCUMENT",
+      content: { format: "markdown", markdown: `${pages}ページの下書き` },
+    }), "--dry-run", "--draft-out", draftPath], env);
+    expect(dryRun.exitCode, JSON.stringify(dryRun.output)).toBe(0);
+    drafts.push(draftPath);
+  }
+
+  const pngDir = path.join(directory, "shared-pngs");
+  const results = await Promise.all(drafts.map((draftPath) => runCli(["--profile", profileDir, "preview", draftPath, "--png-dir", pngDir], env)));
+  const succeeded = results.filter((result) => result.exitCode === 0);
+  expect(succeeded, JSON.stringify(results.map((result) => result.output))).toHaveLength(1);
+  expect(results.find((result) => result.exitCode !== 0)).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "INVALID_OUTPUT" } } });
+  const winner = succeeded[0]!.output as unknown as { pageCount: number; pngFiles: string[] };
+  expect(winner.pngFiles).toHaveLength(winner.pageCount);
+  expect(readdirSync(pngDir).sort()).toEqual(winner.pngFiles.map((file) => path.basename(file)).sort());
+
+  // A PDF asked for inside the (empty) PNG folder is written after the pages, not counted as another export's file.
+  const together = path.join(directory, "together");
+  mkdirSync(together);
+  const both = await runCli(["--profile", profileDir, "preview", drafts[1]!, "--pdf", path.join(together, "preview.pdf"), "--png-dir", together], env);
+  expect(both.exitCode, JSON.stringify(both.output)).toBe(0);
+  expect(readdirSync(together).sort()).toEqual(["page-1.png", "preview.pdf"]);
+});
+
+test("a PDF that cannot be saved leaves no page images, and the same preview succeeds once it can", async () => {
+  test.skip(process.getuid?.() === 0, "root can write into a read-only folder");
+  test.setTimeout(240_000);
+  server.access = "write";
+  const profileDir = path.join(directory, "profile");
+  const fileId = server.share(worksheet(1));
+  const read = await runCli(["--profile", profileDir, "read", fileId], env);
+  expect(read.exitCode).toBe(0);
+  const draftPath = path.join(directory, "retry-draft.json");
+  const dryRun = await runCli(["--profile", profileDir, "call", "insert_content", "--input", JSON.stringify({
+    fileId,
+    expectedRevision: (read.output.data as { file: { revision: number } }).file.revision,
+    targetId: "END_OF_DOCUMENT",
+    content: { format: "markdown", markdown: "保存先を直して再試行" },
+  }), "--dry-run", "--draft-out", draftPath], env);
+  expect(dryRun.exitCode, JSON.stringify(dryRun.output)).toBe(0);
+
+  const locked = path.join(directory, "locked");
+  mkdirSync(locked);
+  const pngDir = path.join(directory, "retry-pngs");
+  const preview = ["--profile", profileDir, "preview", draftPath, "--pdf", path.join(locked, "preview.pdf"), "--png-dir", pngDir];
+  chmodSync(locked, 0o555);
+  try {
+    const failed = await runCli(preview, env);
+    expect(failed).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "INVALID_OUTPUT", message: expect.stringContaining("PDF") } } });
+    expect(existsSync(pngDir), "the PNG folder is as it was before the command").toBe(false);
+    expect(readdirSync(locked)).toEqual([]);
+  } finally {
+    chmodSync(locked, 0o755);
+  }
+
+  const retried = await runCli(preview, env);
+  expect(retried.exitCode, JSON.stringify(retried.output)).toBe(0);
+  expect(retried.output).toMatchObject({ ok: true, pageCount: 1, pdf: path.join(locked, "preview.pdf"), pngFiles: [path.join(pngDir, "page-1.png")] });
+  expect(readdirSync(pngDir)).toEqual(["page-1.png"]);
+  expect(readdirSync(locked)).toEqual(["preview.pdf"]);
+});
+
+test("PNG-only preview refuses a material with an unavailable image just like PDF does", async () => {
+  test.setTimeout(240_000);
+  server.access = "write";
+  const fileId = server.share(parityProbeMaterial(), { untyped: true });
+  const profileDir = path.join(directory, "profile");
+  const readBefore = await runCli(["--profile", profileDir, "read", fileId], env);
+  expect(readBefore.exitCode).toBe(0);
+  const revisionBefore = (readBefore.output.data as { file: { revision: number } }).file.revision;
+
+  const draftPath = path.join(directory, "untyped-draft.json");
+  const editInput = JSON.stringify({
+    fileId,
+    expectedRevision: revisionBefore,
+    targetId: "END_OF_DOCUMENT",
+    content: { format: "markdown", markdown: "画像欠落の確認" },
+  });
+  const dryRun = await runCli(["--profile", profileDir, "call", "insert_content", "--input", editInput, "--dry-run", "--draft-out", draftPath], env);
+  expect(dryRun.exitCode, JSON.stringify(dryRun.output)).toBe(0);
+
+  const pngDir = path.join(directory, "missing-image-pngs");
+  const preview = await runCli(["--profile", profileDir, "preview", draftPath, "--png-dir", pngDir], env);
+  expect(preview).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "PDF_IMAGE_UNAVAILABLE", retryable: false } },
+  });
+  expect(existsSync(pngDir)).toBe(false);
+});
+
+/** A draft of `fileId` saved by `call --dry-run --draft-out`, for `preview`. */
+async function saveDraft(fileId: string, name: string, markdown: string): Promise<string> {
+  const profileDir = path.join(directory, "profile");
+  const read = await runCli(["--profile", profileDir, "read", fileId], env);
+  expect(read.exitCode, JSON.stringify(read.output)).toBe(0);
+  const draftPath = path.join(directory, `${name}.json`);
+  const dryRun = await runCli(["--profile", profileDir, "call", "insert_content", "--input", JSON.stringify({
+    fileId,
+    expectedRevision: (read.output.data as { file: { revision: number } }).file.revision,
+    targetId: "END_OF_DOCUMENT",
+    content: { format: "markdown", markdown },
+  }), "--dry-run", "--draft-out", draftPath], env);
+  expect(dryRun.exitCode, JSON.stringify(dryRun.output)).toBe(0);
+  return draftPath;
+}
+
+/**
+ * Loaded into the CLI with `--require`: holds it right after the first `fs.promises` call named by
+ * SIGMA_TEST_HOLD ("<method> <regexp of the path it wrote>") until SIGINT or SIGTERM comes, as if the
+ * signal had come at that moment. A CLI with no handler of its own is then ended by the signal.
+ */
+const HOLD_SCRIPT = `
+const { promises } = require("node:fs");
+const spec = process.env.SIGMA_TEST_HOLD;
+const method = spec.slice(0, spec.indexOf(" "));
+const pattern = new RegExp(spec.slice(spec.indexOf(" ") + 1));
+const original = promises[method];
+let held = false;
+promises[method] = async function (...args) {
+  const result = await original.apply(this, args);
+  const written = String(method === "link" || method === "rename" ? args[1] : args[0]);
+  if (!held && pattern.test(written)) {
+    held = true;
+    await new Promise((resolve) => {
+      const release = (signal) => {
+        process.off("SIGINT", release);
+        process.off("SIGTERM", release);
+        if (!process.listenerCount(signal)) process.kill(process.pid, signal);
+        resolve();
+      };
+      process.on("SIGINT", release);
+      process.on("SIGTERM", release);
+      process.stderr.write("SIGMA_TEST_HOLD " + written + "\\n");
+    });
+  }
+  return result;
+};
+`;
+
+/** Starts the CLI; `held` resolves once a SIGMA_TEST_HOLD hold (`HOLD_SCRIPT`) is reached. */
+function startCli(args: string[], options: { hold?: string; env?: Record<string, string>; detached?: boolean } = {}) {
+  const hold = path.join(directory, "hold.cjs");
+  if (options.hold && !existsSync(hold)) writeFileSync(hold, HOLD_SCRIPT);
+  const child = spawn(process.execPath, [...(options.hold ? ["--require", hold] : []), CLI, ...args], {
+    detached: options.detached,
+    env: { ...env, ...options.env, ...(options.hold ? { SIGMA_TEST_HOLD: options.hold } : {}) } as NodeJS.ProcessEnv,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => { stdout += chunk; });
+  const held = new Promise<void>((resolve, reject) => {
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+      stderr += chunk;
+      if (stderr.includes("SIGMA_TEST_HOLD ")) resolve();
+    });
+    child.once("close", () => reject(new Error(`the CLI ended before the hold\n${stdout}\n${stderr}`)));
+  });
+  held.catch(() => undefined);
+  const ended = once(child, "close").then(([exitCode, signal]) => {
+    let output: CliOutput | undefined;
+    try { output = JSON.parse(stdout) as CliOutput; } catch { output = undefined; }
+    return { exitCode: exitCode as number | null, signal: signal as NodeJS.Signals | null, output, stderr };
+  });
+  return { child, held, ended };
+}
+
+test("a PDF saves next to a file named like another run's temporary one, and under long, Japanese and spaced names", async () => {
+  test.setTimeout(300_000);
+  server.access = "write";
+  const profileDir = path.join(directory, "profile");
+  const fileId = server.share(worksheet(1));
+  const draftPath = await saveDraft(fileId, "names-draft", "名前の確認");
+
+  // The name 100b8da6 gave its temporary PDF: a file someone has there keeps what it holds.
+  const beside = path.join(directory, "beside");
+  mkdirSync(beside);
+  const run = startCli(["--profile", profileDir, "pdf", fileId, path.join(beside, "preview.pdf")]);
+  const neighbour = `.sigma-pending-${run.child.pid}-preview.pdf`;
+  writeFileSync(path.join(beside, neighbour), "someone else's file");
+  const besideResult = await run.ended;
+  expect(besideResult.exitCode, JSON.stringify(besideResult.output)).toBe(0);
+  expect(readdirSync(beside).sort()).toEqual([neighbour, "preview.pdf"]);
+  expect(readFileSync(path.join(beside, neighbour), "utf8")).toBe("someone else's file");
+
+  // 240 bytes, 238 bytes of Japanese, and spaces: each saves with both commands, and nothing else stays.
+  const names = [`${"a".repeat(236)}.pdf`, `${"検".repeat(78)}.pdf`, "第 1 回 検品 プレビュー.pdf"];
+  for (const command of ["pdf", "preview"] as const) {
+    const folder = path.join(directory, command);
+    mkdirSync(folder);
+    for (const name of names) {
+      const output = path.join(folder, name);
+      const result = command === "pdf"
+        ? await pdf(fileId, output)
+        : await runCli(["--profile", profileDir, "preview", draftPath, "--pdf", output], env);
+      expect(result.exitCode, `${command} ${Buffer.byteLength(name)} bytes: ${JSON.stringify(result.output)}`).toBe(0);
+      expect(readFileSync(output).subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    }
+    expect(readdirSync(folder).sort()).toEqual([...names].sort());
+  }
+});
+
+test("a PDF written where a link is leaves the file the link points to as it was", async () => {
+  test.setTimeout(240_000);
+  const fileId = server.share(worksheet(1));
+  const elsewhere = path.join(directory, "elsewhere");
+  const out = path.join(directory, "out");
+  mkdirSync(elsewhere);
+  mkdirSync(out);
+  // A link named like a PDF to a material in another folder, and a link to nothing.
+  const lesson = path.join(elsewhere, "lesson.sigma");
+  writeFileSync(lesson, "the material itself");
+  symlinkSync(lesson, path.join(out, "lesson.pdf"));
+  symlinkSync(path.join(elsewhere, "missing.sigma"), path.join(out, "gone.pdf"));
+  for (const name of ["lesson.pdf", "gone.pdf"]) {
+    const result = await pdf(fileId, path.join(out, name));
+    expect(result.exitCode, JSON.stringify(result.output)).toBe(0);
+    expect(readFileSync(path.join(out, name)).subarray(0, 5).toString("latin1")).toBe("%PDF-");
+  }
+  expect(readFileSync(lesson, "utf8")).toBe("the material itself");
+  expect(readdirSync(elsewhere)).toEqual(["lesson.sigma"]);
+  expect(readdirSync(out).sort()).toEqual(["gone.pdf", "lesson.pdf"]);
+});
+
+test("Ctrl-C while Chromium starts and does not answer ends the run in seconds, with Chromium and its profile gone", async () => {
+  test.setTimeout(120_000);
+  const fileId = server.share(worksheet(1));
+  const tmp = path.join(directory, "tmp");
+  mkdirSync(tmp);
+  // Starts, never answers on the CDP pipe, and ignores SIGTERM: only SIGKILL ends it.
+  const pidFile = path.join(directory, "silent-chromium.pid");
+  const silent = path.join(directory, "silent-chromium");
+  writeFileSync(silent, `#!/bin/sh\ntrap '' TERM\necho $$ > ${JSON.stringify(pidFile)}\nexec /bin/sleep 600\n`);
+  chmodSync(silent, 0o755);
+  const output = path.join(directory, "silent.pdf");
+  const run = startCli(["--profile", path.join(directory, "profile"), "pdf", fileId, output], { env: { SIGMA_CHROMIUM: silent, TMPDIR: tmp } });
+  await expect.poll(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").trim() !== "", { timeout: 60_000 }).toBe(true);
+  const pid = Number(readFileSync(pidFile, "utf8"));
+  const started = performance.now();
+  run.child.kill("SIGINT");
+  const stopped = await run.ended;
+  const seconds = (performance.now() - started) / 1000;
+  expect(stopped, stopped.stderr).toMatchObject({ exitCode: 130, signal: null, output: { ok: false, error: { code: "INTERRUPTED", retryable: true } } });
+  expect(seconds, "from Ctrl-C to the end").toBeLessThan(5);
+  await expect.poll(() => isRunning(pid), { timeout: 1_000, message: "the stand-in Chromium is gone" }).toBe(false);
+  expect(readdirSync(tmp).filter((name) => name.startsWith("sigma-pdf-"))).toEqual([]);
+  expect(existsSync(output)).toBe(false);
+});
+
+const isRunning = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * A launcher script for `SIGMA_CHROMIUM` that starts the browser without exec and waits for it. The script
+ * and browser ignore SIGTERM, and the browser never answers or ends by itself.
+ */
+function chromiumLaunchedWithoutExec(): { launcher: string; started: () => boolean; pids: () => number[] } {
+  const scriptPidFile = path.join(directory, "launcher.pid");
+  const browserPidFile = path.join(directory, "launched-browser.pid");
+  const browser = path.join(directory, "launched-browser.cjs");
+  writeFileSync(browser, `process.on("SIGTERM", () => undefined);
+require("node:fs").writeFileSync(${JSON.stringify(browserPidFile)}, String(process.pid));
+setInterval(() => undefined, 60_000);
+`);
+  const launcher = path.join(directory, "launcher-chromium");
+  writeFileSync(launcher, `#!/bin/sh\ntrap '' TERM\necho $$ > ${JSON.stringify(scriptPidFile)}\n${JSON.stringify(process.execPath)} ${JSON.stringify(browser)} "$@"\nexit $?\n`);
+  chmodSync(launcher, 0o755);
+  return {
+    launcher,
+    started: () => existsSync(browserPidFile) && readFileSync(browserPidFile, "utf8").trim() !== "",
+    pids: () => [Number(readFileSync(scriptPidFile, "utf8")), Number(readFileSync(browserPidFile, "utf8"))],
+  };
+}
+
+/** `ended`, or undefined if the CLI has not ended within `ms`. */
+async function endedWithin<T>(ended: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([ended, new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), ms); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+test("Ctrl-C while a launcher script that starts Chromium without exec waits for it ends the run in seconds, with the script, its browser and the profile gone", async () => {
+  test.setTimeout(120_000);
+  const fileId = server.share(worksheet(1));
+  const tmp = path.join(directory, "tmp");
+  mkdirSync(tmp);
+  const chromium = chromiumLaunchedWithoutExec();
+  const output = path.join(directory, "launcher.pdf");
+  const run = startCli(["--profile", path.join(directory, "profile"), "pdf", fileId, output], { env: { SIGMA_CHROMIUM: chromium.launcher, TMPDIR: tmp } });
+  let pids: number[] = [];
+  try {
+    await expect.poll(chromium.started, { timeout: 60_000 }).toBe(true);
+    pids = chromium.pids();
+    expect(pids[0], "the script waits for a browser of its own").not.toBe(pids[1]);
+    const started = performance.now();
+    run.child.kill("SIGINT");
+    const stopped = await endedWithin(run.ended, 15_000);
+    const seconds = (performance.now() - started) / 1000;
+    expect(stopped, "the CLI ends without waiting for the browser").toBeDefined();
+    expect(stopped, stopped?.stderr).toMatchObject({ exitCode: 130, signal: null, output: { ok: false, error: { code: "INTERRUPTED", retryable: true } } });
+    expect(seconds, "from Ctrl-C to the end").toBeLessThan(5);
+    for (const pid of pids) await expect.poll(() => isRunning(pid), { timeout: 1_000, message: `process ${pid} is gone` }).toBe(false);
+    expect(readdirSync(tmp).filter((name) => name.startsWith("sigma-pdf-"))).toEqual([]);
+    expect(existsSync(output)).toBe(false);
+  } finally {
+    run.child.kill("SIGKILL");
+    for (const pid of pids) {
+      if (isRunning(pid)) process.kill(pid, "SIGKILL");
+    }
+  }
+});
+
+test("SIGHUP with stdout closed ends the CLI, its launcher script and Chromium, and removes the profile", async () => {
+  const fileId = server.share(worksheet(1));
+  const tmp = path.join(directory, "tmp");
+  mkdirSync(tmp);
+  const chromium = chromiumLaunchedWithoutExec();
+  const output = path.join(directory, "hangup.pdf");
+  const run = startCli(["--profile", path.join(directory, "profile"), "pdf", fileId, output], { env: { SIGMA_CHROMIUM: chromium.launcher, TMPDIR: tmp } });
+  let pids: number[] = [];
+  try {
+    await expect.poll(chromium.started, { timeout: 60_000 }).toBe(true);
+    pids = chromium.pids();
+    expect(readdirSync(tmp).some((name) => name.startsWith("sigma-pdf-"))).toBe(true);
+    run.child.stdout.destroy();
+    run.child.kill("SIGHUP");
+    const stopped = await endedWithin(run.ended, 10_000);
+    expect(stopped, stopped?.stderr).toMatchObject({ exitCode: 129, signal: null, output: undefined });
+    for (const pid of pids) await expect.poll(() => isRunning(pid), { timeout: 1_000, message: `process ${pid} is gone` }).toBe(false);
+    expect(readdirSync(tmp).filter((name) => name.startsWith("sigma-pdf-"))).toEqual([]);
+    expect(existsSync(output)).toBe(false);
+  } finally {
+    run.child.kill("SIGKILL");
+    for (const pid of pids) {
+      if (isRunning(pid)) process.kill(pid, "SIGKILL");
+    }
+  }
+});
+
+test("a second Ctrl-C ends the CLI at once, and the Chromium it started with it", async () => {
+  test.setTimeout(120_000);
+  const fileId = server.share(worksheet(1));
+  const tmp = path.join(directory, "tmp");
+  mkdirSync(tmp);
+  const chromium = chromiumLaunchedWithoutExec();
+  const run = startCli(["--profile", path.join(directory, "profile"), "pdf", fileId, path.join(directory, "twice.pdf")], {
+    env: { SIGMA_CHROMIUM: chromium.launcher, TMPDIR: tmp },
+  });
+  let pids: number[] = [];
+  try {
+    await expect.poll(chromium.started, { timeout: 60_000 }).toBe(true);
+    pids = chromium.pids();
+    run.child.kill("SIGINT");
+    // The first stops the browser, which ignores SIGTERM, and would send SIGKILL after 2 seconds: the second comes first.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const started = performance.now();
+    run.child.kill("SIGINT");
+    const stopped = await endedWithin(run.ended, 15_000);
+    expect(stopped, "the CLI ends").toMatchObject({ exitCode: 130, signal: null });
+    expect((performance.now() - started) / 1000, "without waiting for the cleanup").toBeLessThan(1.5);
+    for (const pid of pids) await expect.poll(() => isRunning(pid), { timeout: 1_000, message: `process ${pid} is gone` }).toBe(false);
+  } finally {
+    run.child.kill("SIGKILL");
+    for (const pid of pids) {
+      if (isRunning(pid)) process.kill(pid, "SIGKILL");
+    }
+  }
+});
+
+test("SIGKILL to the CLI group ends the Chromium and launcher it started without exec", async () => {
+  test.skip(process.platform !== "darwin" && process.platform !== "linux", "Chromium supervision uses POSIX process groups");
+  const tmp = path.join(directory, "tmp");
+  mkdirSync(tmp);
+  const chromium = chromiumLaunchedWithoutExec();
+  const output = path.join(directory, "killed.pdf");
+  const args = ["--profile", path.join(directory, "profile"), "pdf", server.share(worksheet(1)), output];
+  const run = startCli(args, { detached: true, env: { SIGMA_CHROMIUM: chromium.launcher, TMPDIR: tmp } });
+  let pids: number[] = [];
+  try {
+    await expect.poll(chromium.started, { timeout: 60_000 }).toBe(true);
+    pids = chromium.pids();
+    process.kill(-run.child.pid!, "SIGKILL");
+    expect(await endedWithin(run.ended, 5_000)).toMatchObject({ exitCode: null, signal: "SIGKILL" });
+    await expect.poll(() => pids.filter(isRunning), { timeout: 3_000, message: "the launcher and Chromium have exited" }).toEqual([]);
+    expect(existsSync(output)).toBe(false);
+    // SIGKILL interrupts file cleanup even though Chromium has stopped.
+    expect(readdirSync(tmp).filter((name) => name.startsWith("sigma-pdf-"))).toHaveLength(1);
+  } finally {
+    run.child.kill("SIGKILL");
+    for (const pid of pids) {
+      if (isRunning(pid)) process.kill(pid, "SIGKILL");
+    }
+  }
+});
+
+/**
+ * A Chromium that answers every CDP request but never says a page has loaded (`Page.loadEventFired`).
+ * It writes its process id to `navigated` when it is asked to load a page, and ends on `Browser.close`.
+ * With `crash`, it ends by itself (SIGKILL) 0.2 seconds after it is asked to load a page.
+ */
+function chromiumThatNeverLoads(navigated: string, options: { crash?: boolean } = {}): string {
+  const cdp = path.join(directory, "never-loads.cjs");
+  writeFileSync(cdp, `const fs = require("node:fs");
+const net = require("node:net");
+const input = new net.Socket({ fd: 3, readable: true, writable: false });
+const output = new net.Socket({ fd: 4, readable: false, writable: true });
+const results = {
+  "Browser.getVersion": { product: "NeverLoads/1", userAgent: "NeverLoads" },
+  "Target.createTarget": { targetId: "target-1" },
+  "Target.attachToTarget": { sessionId: "session-1" },
+  "Page.navigate": { frameId: "frame-1" },
+};
+let buffer = "";
+input.setEncoding("utf8");
+input.on("data", (chunk) => {
+  buffer += chunk;
+  let end;
+  while ((end = buffer.indexOf("\\0")) !== -1) {
+    const message = JSON.parse(buffer.slice(0, end));
+    buffer = buffer.slice(end + 1);
+    output.write(JSON.stringify({ id: message.id, result: results[message.method] ?? {} }) + "\\0");
+    if (message.method === "Page.navigate") {
+      fs.writeFileSync(${JSON.stringify(navigated)}, String(process.pid));
+      ${options.crash ? 'setTimeout(() => process.kill(process.pid, "SIGKILL"), 200);' : ""}
+    }
+    if (message.method === "Browser.close") output.end(() => process.exit(0));
+  }
+});
+input.on("end", () => process.exit(0));
+`);
+  const executable = path.join(directory, "never-loads-chromium");
+  writeFileSync(executable, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(cdp)} "$@"\n`);
+  chmodSync(executable, 0o755);
+  return executable;
+}
+
+test("SIGTERM while the page loads in a Chromium that never says it has loaded ends the run in seconds, with Chromium and its profile gone", async () => {
+  test.setTimeout(120_000);
+  const fileId = server.share(worksheet(1));
+  const tmp = path.join(directory, "tmp");
+  mkdirSync(tmp);
+  const navigated = path.join(directory, "navigated.pid");
+  const output = path.join(directory, "never-loads.pdf");
+  const run = startCli(["--profile", path.join(directory, "profile"), "pdf", fileId, output], {
+    env: { SIGMA_CHROMIUM: chromiumThatNeverLoads(navigated), TMPDIR: tmp },
+  });
+  await expect.poll(() => existsSync(navigated) && readFileSync(navigated, "utf8") !== "", { timeout: 60_000 }).toBe(true);
+  const pid = Number(readFileSync(navigated, "utf8"));
+  const started = performance.now();
+  run.child.kill("SIGTERM");
+  const stopped = await run.ended;
+  const seconds = (performance.now() - started) / 1000;
+  expect(stopped, stopped.stderr).toMatchObject({ exitCode: 143, signal: null, output: { ok: false, error: { code: "INTERRUPTED", retryable: true } } });
+  expect(seconds, "from SIGTERM to the end").toBeLessThan(5);
+  expect(() => process.kill(pid, 0), "the stand-in Chromium is gone").toThrow();
+  expect(readdirSync(tmp).filter((name) => name.startsWith("sigma-pdf-"))).toEqual([]);
+  expect(existsSync(output)).toBe(false);
+});
+
+test("a Chromium that crashes while the page loads fails the PDF at once as PDF_LAYOUT_FAILED, which can be retried", async () => {
+  test.setTimeout(120_000);
+  const fileId = server.share(worksheet(1));
+  const tmp = path.join(directory, "tmp");
+  mkdirSync(tmp);
+  const navigated = path.join(directory, "navigated.pid");
+  const output = path.join(directory, "crashes.pdf");
+  const result = await pdf(fileId, output, { SIGMA_CHROMIUM: chromiumThatNeverLoads(navigated, { crash: true }), TMPDIR: tmp });
+  expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "PDF_LAYOUT_FAILED", retryable: true } } });
+  expect(existsSync(navigated), "it crashed after it was asked to load the page").toBe(true);
+  // The load's own wait is 60 seconds.
+  expect(result.seconds, "without waiting for the load to time out").toBeLessThan(20);
+  expect(readdirSync(tmp).filter((name) => name.startsWith("sigma-pdf-"))).toEqual([]);
+  expect(existsSync(output)).toBe(false);
+});
+
+test("a preview stopped after writing its PDF or after placing its pages leaves nothing behind, and the same command runs again", async () => {
+  test.setTimeout(300_000);
+  server.access = "write";
+  const profileDir = path.join(directory, "profile");
+  const draftPath = await saveDraft(server.share(worksheet(2)), "stopped-draft", "止めてから同じコマンドで");
+  const out = path.join(directory, "out");
+  const tmp = path.join(directory, "tmp");
+  mkdirSync(out);
+  mkdirSync(tmp);
+  const pdfPath = path.join(out, "preview.pdf");
+  const pngDir = path.join(out, "pages");
+  const args = ["--profile", profileDir, "preview", draftPath, "--pdf", pdfPath, "--png-dir", pngDir];
+  const stops = [
+    { hold: String.raw`writeFile \.sigma-pending-.*\.pdf$`, signal: "SIGTERM", exitCode: 143 },
+    { hold: String.raw`link /page-2\.png$`, signal: "SIGTERM", exitCode: 143 },
+    { hold: String.raw`link /page-2\.png$`, signal: "SIGINT", exitCode: 130 },
+  ] as const;
+  for (const stop of stops) {
+    const run = startCli(args, { hold: stop.hold, env: { TMPDIR: tmp } });
+    await run.held;
+    run.child.kill(stop.signal);
+    const stopped = await run.ended;
+    expect(stopped, `${stop.signal} at ${stop.hold}: ${stopped.stderr}`).toMatchObject({
+      exitCode: stop.exitCode,
+      signal: null,
+      output: { ok: false, error: { code: "INTERRUPTED", retryable: true } },
+    });
+    expect(readdirSync(out), `${stop.signal} at ${stop.hold}`).toEqual([]);
+    expect(readdirSync(tmp).filter((name) => name.startsWith("sigma-pdf-"))).toEqual([]);
+  }
+
+  const retried = await runCli(args, env);
+  expect(retried.exitCode, JSON.stringify(retried.output)).toBe(0);
+  expect(retried.output).toMatchObject({ ok: true, pageCount: 2, pdf: pdfPath });
+  expect(readdirSync(out).sort()).toEqual(["pages", "preview.pdf"]);
+  expect(readdirSync(pngDir).sort()).toEqual(["page-1.png", "page-2.png"]);
+});
+
+test("pdf stopped by SIGTERM after writing its PDF keeps the file it was to replace, and the same command runs again", async () => {
+  test.setTimeout(240_000);
+  const fileId = server.share(worksheet(1));
+  const out = path.join(directory, "out");
+  mkdirSync(out);
+  const output = path.join(out, "worksheet.pdf");
+  writeFileSync(output, "the PDF from before");
+  const run = startCli(["--profile", path.join(directory, "profile"), "pdf", fileId, output], { hold: String.raw`writeFile \.sigma-pending-.*\.pdf$` });
+  await run.held;
+  run.child.kill("SIGTERM");
+  const stopped = await run.ended;
+  expect(stopped, stopped.stderr).toMatchObject({ exitCode: 143, signal: null, output: { ok: false, error: { code: "INTERRUPTED", retryable: true } } });
+  expect(readdirSync(out)).toEqual(["worksheet.pdf"]);
+  expect(readFileSync(output, "utf8")).toBe("the PDF from before");
+
+  const retried = await pdf(fileId, output);
+  expect(retried.exitCode, JSON.stringify(retried.output)).toBe(0);
+  expect(readFileSync(output).subarray(0, 5).toString("latin1")).toBe("%PDF-");
+  expect(readdirSync(out)).toEqual(["worksheet.pdf"]);
 });

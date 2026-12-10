@@ -162,6 +162,7 @@ Electronアプリの開発起動は `pnpm run electron:dev` です。
 - [開発・検証手順](CONTRIBUTING.md)
 - [アーキテクチャ](docs/architecture.md)
 - [組み込みガイド](docs/embedding-guide.md)
+- [Sigma CLI（共有教材の操作・PDF 出力・Chromium 導入。非 root Linux は `sudo` なしでヘッドレスシェルのみ導入、OS ライブラリは `--with-deps` 明示時のみ）](docs/sigma-cli.md)
 
 文書の正本はSigmaDoc JSONです。
 

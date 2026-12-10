@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
@@ -23,7 +23,7 @@ import {
 } from "./agent-client";
 import { CHROMIUM_INSTALL_COMMAND } from "./chromium";
 import { describeFailure, KNOWN_REFUSALS, refusalMeaning, statusMeaning } from "./server-failure";
-import { runSigma } from "./sigma";
+import { isMcpCommand, runSigma } from "./sigma";
 import { readSkill } from "./skill";
 import { DRAWABLE_TEX, UNDRAWABLE_TEX } from "../tests/helpers/math-tex-drawability";
 
@@ -532,9 +532,23 @@ it("stops a write token when the shared document is only viewable", async () => 
 
 it("executes each command example in the VM skill against the fake service", async () => {
   const body = await readSkill();
-  // `pdf` needs a Chromium and the renderer's build; tests/cli/sigma-pdf.spec.ts runs it with both.
+  // Fake print assets and Chromium executable so `doctor` passes in unit tests; real PDF rendering is tested in tests/cli/sigma-pdf.spec.ts.
+  const fakePrintDir = path.join(directory, "fake-print-out");
+  await mkdir(path.join(fakePrintDir, "_next", "static", "css"), { recursive: true });
+  await mkdir(path.join(fakePrintDir, "_next", "static", "media"), { recursive: true });
+  await writeFile(path.join(fakePrintDir, "print.html"), "<!doctype html><title>print</title>");
+  await writeFile(path.join(fakePrintDir, "_next", "static", "css", "app.css"), '@font-face{font-family:"M PLUS 1p"}@font-face{font-family:"Noto Serif JP"}@font-face{font-family:"STIX Two Math"}@font-face{font-family:"KaTeX_Main"}');
+  await writeFile(path.join(fakePrintDir, "_next", "static", "media", "font.woff2"), Buffer.from("wOF2"));
+  const fakeChromium = path.join(directory, "fake-chromium");
+  await writeFile(fakeChromium, "#!/bin/sh\nexit 0\n");
+  await chmod(fakeChromium, 0o755);
+  vi.stubEnv("SIGMA_CLI_PRINT_DIR", fakePrintDir);
+  vi.stubEnv("SIGMA_CHROMIUM", fakeChromium);
+
   const all = [...body.matchAll(/`node sigma\.cjs ([^`]+)`/g)];
   expect(all.map((example) => example[1])).toContain("pdf <fileId> 教材.pdf");
+  expect(all.map((example) => example[1])).toContain("skill list");
+  expect(all.map((example) => example[1])).toContain("doctor");
   const examples = all.filter((example) => !example[1].startsWith("pdf "));
   expect(examples.map((example) => example[1])).toContain("call read_local_document --input-file input.json");
   const input = path.join(directory, "input.json");
@@ -554,6 +568,302 @@ it("exports the VM skill without overwriting an existing skill", async () => {
   expect(await runSigma(["skill", "export", destination])).toMatchObject({ output: { ok: true, file } });
   expect(await readFile(file, "utf8")).toBe(body);
   await expect(runSigma(["skill", "export", destination])).rejects.toMatchObject({ code: "EEXIST" });
+});
+
+it("discovers and shows bundled official skills offline without a token", async () => {
+  vi.stubEnv("SIGMA_AGENT_TOKEN", undefined);
+  const listed = await runSigma(["skill", "list"]);
+  expect(listed).toMatchObject({
+    output: {
+      ok: true,
+      skills: expect.arrayContaining([
+        expect.objectContaining({ id: "sigma", name: "sigma", source: "bundled" }),
+        expect.objectContaining({ id: "official-hs-math-answers", name: "sigma-hs-math-answers", source: "bundled" }),
+        expect.objectContaining({ id: "official-table", name: "sigma-table-editing", source: "bundled" }),
+        expect.objectContaining({ id: "official-graph", name: "sigma-graph-editing", source: "bundled" }),
+        expect.objectContaining({ id: "official-svg-figure", name: "sigma-svg-figure", source: "bundled" }),
+        expect.objectContaining({ id: "official-page-layout", name: "sigma-page-layout", source: "bundled" }),
+      ]),
+    },
+  });
+
+  const shownRaw = await runSigma(["skill", "show", "sigma-table-editing"]);
+  expect(typeof shownRaw?.output).toBe("string");
+  expect(shownRaw?.output as string).toContain("insert_table");
+
+  const shownById = await runSigma(["skill", "show", "official-table", "--json"]);
+  expect(shownById).toMatchObject({
+    output: {
+      ok: true,
+      skill: { id: "official-table", name: "sigma-table-editing", source: "bundled", content: shownRaw?.output },
+    },
+  });
+
+  expect(await runSigma(["skill", "show", "nonexistent-skill"])).toMatchObject({
+    exitCode: 1,
+    output: {
+      ok: false,
+      error: { code: "NOT_FOUND", retryable: false, nextAction: expect.stringContaining("skill list") },
+    },
+  });
+
+  const exportDir = path.join(directory, "exported-skills");
+  const exportedOne = await runSigma(["skill", "export", exportDir, "--skill", "sigma-graph-editing"]);
+  expect(exportedOne).toMatchObject({
+    output: { ok: true, skill: { name: "sigma-graph-editing" }, file: path.join(exportDir, "sigma-graph-editing", "SKILL.md") },
+  });
+  expect(await readFile(path.join(exportDir, "sigma-graph-editing", "SKILL.md"), "utf8")).toContain("insert_graph");
+
+  const exportAllDir = path.join(directory, "all-skills");
+  const exportedAll = await runSigma(["skill", "export", exportAllDir, "--all"]);
+  expect(exportedAll).toMatchObject({ output: { ok: true, files: expect.any(Array) } });
+  const files = (exportedAll?.output as { files: Array<{ name: string }> }).files;
+  expect(files.map((item) => item.name)).toEqual(expect.arrayContaining(["sigma", "sigma-hs-math-answers", "sigma-table-editing"]));
+});
+
+it("gives structured help and consistent error JSON with nextAction for bad flags and commands", async () => {
+  expect(await runSigma(["--help"])).toMatchObject({
+    output: { ok: true, commands: expect.any(Array), preflightProfiles: expect.objectContaining({ "juku-math": expect.any(String) }), env: expect.any(Object) },
+  });
+  expect(await runSigma(["help", "preflight"])).toMatchObject({
+    output: { ok: true, command: "preflight", usage: expect.stringContaining("preflight"), examples: expect.any(Array) },
+  });
+  expect(await runSigma(["preview", "--help"])).toMatchObject({
+    output: { ok: true, command: "preview", usage: expect.stringContaining("preview") },
+  });
+  expect(await runSigma(["--unknown-flag"])).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "INVALID_INPUT", retryable: false, nextAction: expect.stringContaining("--help") } },
+  });
+  expect(await runSigma(["bogus"])).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "INVALID_INPUT", retryable: false, nextAction: expect.stringContaining("--help") } },
+  });
+  expect(await runSigma(["help", "unknown-cmd"])).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "NOT_FOUND", retryable: false, nextAction: expect.stringContaining("--help") } },
+  });
+  expect(await runSigma(["help", "setup-chromium"])).toMatchObject({
+    output: { ok: true, command: "setup-chromium", usage: expect.stringContaining("--with-deps") },
+  });
+  expect(await runSigma(["setup-chromium", "--with-deps", "--without-deps"])).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "INVALID_INPUT", retryable: false } },
+  });
+  expect(isMcpCommand(["mcp"])).toBe(true);
+  expect(isMcpCommand(["--workspace", "workspace-fixture", "mcp"])).toBe(true);
+  expect(isMcpCommand(["--document", fileId, "--profile", directory, "mcp"])).toBe(true);
+  expect(isMcpCommand(["search", "mcp"])).toBe(false);
+});
+
+it("runs doctor and preflight non-interactively, separating bundled/unverified/reported_read skills and checking permissions, Chromium, and fonts", async () => {
+  const fakePrintDir = path.join(directory, "print-out");
+  await mkdir(path.join(fakePrintDir, "_next", "static", "css"), { recursive: true });
+  await mkdir(path.join(fakePrintDir, "_next", "static", "media"), { recursive: true });
+  await writeFile(path.join(fakePrintDir, "print.html"), "<!doctype html><title>print</title>");
+  await writeFile(path.join(fakePrintDir, "_next", "static", "css", "app.css"), '@font-face{font-family:"M PLUS 1p"}@font-face{font-family:"Noto Serif JP"}@font-face{font-family:"STIX Two Math"}@font-face{font-family:"KaTeX_Main"}');
+  await writeFile(path.join(fakePrintDir, "_next", "static", "media", "font.woff2"), Buffer.from("wOF2"));
+  const fakeChromium = path.join(directory, "fake-chromium");
+  await writeFile(fakeChromium, "#!/bin/sh\nexit 0\n");
+  await chmod(fakeChromium, 0o755);
+
+  // Missing Chromium is detected clearly by doctor and preflight.
+  vi.stubEnv("SIGMA_CLI_PRINT_DIR", fakePrintDir);
+  vi.stubEnv("SIGMA_CHROMIUM", path.join(directory, "missing-chromium"));
+  const badDoctor = await runSigma(["doctor"]);
+  expect(badDoctor).toMatchObject({
+    exitCode: 1,
+    output: {
+      ok: false,
+      chromium: { available: false, errorCode: "CHROMIUM_NOT_FOUND" },
+      error: { code: "CHROMIUM_NOT_FOUND", nextAction: expect.stringContaining("setup-chromium") },
+    },
+  });
+  expect(JSON.stringify(badDoctor)).not.toContain(token);
+
+  // Healthy doctor with fake Chromium and bundled fonts.
+  vi.stubEnv("SIGMA_CHROMIUM", fakeChromium);
+  const goodDoctor = await runSigma(["doctor"]);
+  expect(goodDoctor).toMatchObject({
+    exitCode: 0,
+    output: {
+      ok: true,
+      chromium: { available: true, executable: fakeChromium, source: "env" },
+      pdfAssets: { available: true, fonts: { japaneseBundled: true, mathBundled: true } },
+    },
+  });
+  expect(JSON.stringify(goodDoctor)).not.toContain(token);
+
+  // Issue #616 exact syntax: `preflight --profile juku-math --json --non-interactive`
+  // Without --document, auth reports writeCheckScope: "token_only" and warns to pass --document for per-document write checks.
+  const preflightUnverified = await runSigma(["preflight", "--state-dir", directory, "--profile", "juku-math", "--json", "--non-interactive"]);
+  expect(preflightUnverified).toMatchObject({
+    exitCode: 0,
+    output: {
+      ok: true,
+      profile: "juku-math",
+      nonInteractive: true,
+      checks: {
+        skills: {
+          ok: true,
+          missingRequired: [],
+          unverifiedRequired: expect.arrayContaining(["sigma-hs-math-answers", "sigma-table-editing", "sigma-graph-editing"]),
+          items: expect.arrayContaining([
+            expect.objectContaining({ name: "sigma-hs-math-answers", discovered: true, selected: true, readStatus: "unverified", source: "bundled" }),
+            expect.objectContaining({ name: "juku-layout-rules", required: false, discovered: false, source: "missing" }),
+          ]),
+        },
+        pdfRenderer: { ok: true, japaneseFontsReady: true, mathFontsReady: true },
+        auth: { ok: true, canWrite: true, tokenCanWrite: true, writeCheckScope: "token_only", note: expect.stringContaining("--document"), accessibleDocumentCount: 1 },
+      },
+      warnings: expect.arrayContaining([
+        expect.stringContaining("juku-layout-rules"),
+        expect.stringContaining("--document"),
+      ]),
+    },
+  });
+  expect(JSON.stringify(preflightUnverified)).not.toContain(token);
+
+  // Strict read check fails with SKILL_REQUIRED until caller reports reading required skills.
+  const strictFail = await runSigma(["preflight", "--state-dir", directory, "--profile", "juku-math", "--strict-skills-read", "--json", "--non-interactive"]);
+  expect(strictFail).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "SKILL_REQUIRED", details: { missingSkills: expect.any(Array) } } },
+  });
+
+  // Providing workspace skill via --skill-dir, target --document, and reporting read skills clears all warnings and satisfies strict mode.
+  const workspaceSkillDir = path.join(directory, "ws-skills", "juku-layout-rules");
+  await mkdir(workspaceSkillDir, { recursive: true });
+  await writeFile(path.join(workspaceSkillDir, "SKILL.md"), "---\nname: juku-layout-rules\ndescription: 塾のB5組版ルール\n---\n# ルール\n");
+  const requiredList = "sigma,sigma-hs-math-answers,sigma-problem-authoring,sigma-table-editing,sigma-graph-editing,sigma-page-layout,sigma-svg-figure";
+  const strictPass = await runSigma([
+    "preflight", "--state-dir", directory, "--profile", "juku-math", "--document", fileId,
+    "--skill-dir", path.join(directory, "ws-skills"),
+    "--skills-read", requiredList,
+    "--strict-skills-read", "--json", "--non-interactive",
+  ]);
+  expect(strictPass).toMatchObject({
+    exitCode: 0,
+    output: {
+      ok: true,
+      warnings: [],
+      checks: {
+        skills: {
+          ok: true,
+          unverifiedRequired: [],
+          items: expect.arrayContaining([
+            expect.objectContaining({ name: "sigma-hs-math-answers", readStatus: "reported_read" }),
+            expect.objectContaining({ name: "juku-layout-rules", source: "workspace", discovered: true }),
+          ]),
+        },
+        auth: {
+          ok: true,
+          canWrite: true,
+          tokenCanWrite: true,
+          writeCheckScope: "document",
+          documentAccess: { fileId, found: true, role: "editor", canRead: true, canEdit: true, revision: expect.any(Number) },
+        },
+      },
+    },
+  });
+
+  // Write token on a viewer-only shared document fails preflight --document with PERMISSION_DENIED (matching call --dry-run).
+  role = "viewer";
+  const viewerDocFail = await runSigma([
+    "preflight", "--state-dir", directory, "--profile", "juku-math", "--document", fileId, "--json", "--non-interactive",
+  ]);
+  expect(viewerDocFail).toMatchObject({
+    exitCode: 1,
+    output: {
+      ok: false,
+      error: { code: "PERMISSION_DENIED" },
+      checks: {
+        auth: {
+          ok: false,
+          tokenCanWrite: true,
+          writeCheckScope: "document",
+          canWrite: false,
+          documentAccess: { fileId, role: "viewer", canEdit: false },
+        },
+      },
+    },
+  });
+  // Out-of-scope --document fails with NOT_FOUND.
+  const outOfScopeDoc = await runSigma([
+    "preflight", "--state-dir", directory, "--profile", "juku-math", "--document", "out-of-scope", "--json", "--non-interactive",
+  ]);
+  expect(outOfScopeDoc).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "NOT_FOUND" } },
+  });
+  role = "editor";
+
+  // Missing custom required skill fails with SKILL_REQUIRED before writing.
+  const missingCustom = await runSigma([
+    "preflight", "--state-dir", directory, "--profile", "juku-math",
+    "--require-skill", "missing-juku-skill", "--json", "--non-interactive",
+  ]);
+  expect(missingCustom).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "SKILL_REQUIRED", message: expect.stringContaining("missing-juku-skill") } },
+  });
+
+  // Read-only token fails write profile with PERMISSION_DENIED, succeeds on read-only profile.
+  status = { ...auth, access: "read" };
+  expect(await runSigma(["preflight", "--state-dir", directory, "--profile", "juku-math", "--json", "--non-interactive"])).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "PERMISSION_DENIED" } },
+  });
+  expect(await runSigma(["preflight", "--state-dir", directory, "--profile", "read-only", "--json", "--non-interactive"])).toMatchObject({
+    exitCode: 0,
+    output: { ok: true, profile: "read-only" },
+  });
+});
+
+it("saves a dry-run draft without changing the shared revision and enforces revision checks in preview", async () => {
+  const before = await readRevision();
+  const draftFile = path.join(directory, "draft.json");
+
+  // --draft-out without --dry-run is rejected cleanly.
+  expect(await sigma("call", "insert_content", "--input", edit(before), "--draft-out", draftFile)).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "INVALID_INPUT", nextAction: expect.stringContaining("--dry-run") } },
+  });
+
+  // Dry-run saves draft file without mutating shared document.
+  const dry = await sigma("call", "insert_content", "--input", edit(before, "プレビュー用の段落"), "--dry-run", "--draft-out", draftFile);
+  expect(dry).toMatchObject({
+    output: { ok: true, draftFile, data: { proposalCreated: false, draft: { operations: expect.any(Array) } } },
+  });
+  expect(approvals).toHaveLength(0);
+  expect(await readRevision()).toBe(before);
+  const saved = JSON.parse(await readFile(draftFile, "utf8")) as { format: string; fileId: string; baseRevision: number; tool: string };
+  expect(saved).toMatchObject({ format: "sigma-cli-draft/v1", fileId, baseRevision: before, tool: "insert_content" });
+
+  // Preview without --pdf or --png-dir fails with INVALID_INPUT.
+  expect(await sigma("preview", draftFile)).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "INVALID_INPUT" } },
+  });
+
+  // Preview detects remote revision drift before rendering.
+  const remoteBefore = document.project();
+  const parsedBefore = parseSigmaDocument(remoteBefore);
+  document.change(remoteBefore, JSON.parse(JSON.stringify({
+    ...parsedBefore,
+    content: [...parsedBefore.content, paragraph("p_other", "別ユーザーの編集")],
+  })) as ObjectValue);
+  await expect(sigma("preview", draftFile, "--pdf", path.join(directory, "preview.pdf"))).rejects.toMatchObject({
+    code: "REVISION_MISMATCH",
+  });
+  expect(approvals).toHaveLength(0);
+
+  // Invalid draft JSON fails with INVALID_DRAFT.
+  const badDraft = path.join(directory, "bad-draft.json");
+  await writeFile(badDraft, '{"not":"a draft"}');
+  await expect(sigma("preview", badDraft, "--pdf", path.join(directory, "preview.pdf"))).rejects.toMatchObject({
+    code: "INVALID_DRAFT",
+  });
 });
 
 /**
@@ -665,4 +975,119 @@ describe("the bundled sigma.cjs", () => {
     expect(JSON.stringify(copied)).toMatch(APP_FORMULA_ID);
     expect(approvals).toHaveLength(0);
   }, 120_000);
+
+  it("runs standalone outside node_modules for official skills, writes, error JSON, and clean MCP stderr", async () => {
+    const isolated = await mkdtemp(path.join(os.tmpdir(), "sigma-cli-standalone-"));
+    try {
+      const standalone = path.join(isolated, "sigma.cjs");
+      await copyFile(bundle, standalone);
+
+      const execStandalone = (args: string[], envOverrides: Record<string, string | undefined> = {}) =>
+        new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
+          const env = { ...process.env, ...envOverrides };
+          for (const [k, v] of Object.entries(envOverrides)) {
+            if (v === undefined) delete env[k];
+          }
+          execFile(process.execPath, [standalone, ...args], { env }, (error, stdout, stderr) => {
+            resolve({ code: typeof error?.code === "number" ? error.code : 0, stdout, stderr });
+          });
+        });
+
+      // Offline official skill discovery from bundled sigma.cjs outside the repo.
+      const skillList = await execStandalone(["skill", "list"], { SIGMA_AGENT_TOKEN: undefined });
+      expect(skillList.code).toBe(0);
+      expect(JSON.parse(skillList.stdout)).toMatchObject({
+        ok: true,
+        skills: expect.arrayContaining([expect.objectContaining({ name: "sigma-hs-math-answers" })]),
+      });
+
+      const skillShow = await execStandalone(["skill", "show", "sigma-table-editing"], { SIGMA_AGENT_TOKEN: undefined });
+      expect(skillShow.code).toBe(0);
+      expect(skillShow.stdout).toContain("insert_table");
+
+      // Invalid flag returns exit 1 and structured JSON with nextAction.
+      const badFlag = await execStandalone(["--no-such-flag"]);
+      expect(badFlag.code).toBe(1);
+      expect(JSON.parse(badFlag.stdout)).toMatchObject({
+        ok: false,
+        error: { code: "INVALID_INPUT", retryable: false, nextAction: expect.stringContaining("--help") },
+      });
+
+      // MCP failure writes ONLY to stderr even when global value options like --workspace precede `mcp`.
+      for (const mcpArgs of [["mcp"], ["--workspace", "workspace-fixture", "mcp"], ["--profile", directory, "--workspace", "w", "mcp"]]) {
+        const mcpFail = await execStandalone(mcpArgs, { SIGMA_AGENT_TOKEN: "" });
+        expect(mcpFail.code, mcpArgs.join(" ")).toBe(1);
+        expect(mcpFail.stdout, mcpArgs.join(" ")).toBe("");
+        expect(JSON.parse(mcpFail.stderr), mcpArgs.join(" ")).toMatchObject({
+          ok: false,
+          error: { code: "AGENT_TOKEN_REQUIRED", nextAction: expect.any(String) },
+        });
+      }
+
+      // Real write from standalone sigma.cjs outside node_modules verifies bundled native lock addon on both macOS and Linux.
+      const before = await readRevision();
+      const writeResult = await execStandalone([
+        "--profile", directory, "call", "insert_content", "--input", edit(before, "スタンドアロン書き込み"),
+      ]);
+      expect(writeResult.code, `${writeResult.stdout}\n${writeResult.stderr}`).toBe(0);
+      expect(JSON.parse(writeResult.stdout)).toMatchObject({ ok: true, data: { operationId: expect.any(String) } });
+      expect(JSON.stringify(await sigma("read", fileId, "--full"))).toContain("スタンドアロン書き込み");
+    } finally {
+      await rm(isolated, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it("keeps mirror and proxy credentials out of setup-chromium's log and failure JSON", async () => {
+    const work = await mkdtemp(path.join(os.tmpdir(), "sigma-cli-mirror-"));
+    try {
+      const fakeBin = path.join(work, "bin");
+      const empty = path.join(work, "empty");
+      const envDump = path.join(work, "npx-env.txt");
+      await mkdir(fakeBin, { recursive: true });
+      const mirror = "https://mirror-user:mirror-pass@mirror.example/cft";
+      const proxy = "http://proxy-user:proxy-p@ss@proxy.example:8080";
+      const zip = `${mirror}/builds/cft/148.0.7778.5/linux64/chrome-headless-shell-linux64.zip`;
+      // Playwright prints the URL it failed on, credentials included (playwright-core `oopDownloadBrowserMain`).
+      await writeFile(path.join(fakeBin, "npx"), [
+        "#!/bin/sh",
+        `/usr/bin/env > ${JSON.stringify(envDump)}`,
+        `echo "Downloading Chrome Headless Shell from ${zip}"`,
+        `echo "using proxy ${proxy}" >&2`,
+        `echo "Error: Download failed: server returned code 404 body 'Not Found'. URL: ${zip}" >&2`,
+        "exit 1",
+      ].join("\n") + "\n");
+      await chmod(path.join(fakeBin, "npx"), 0o755);
+      const run = (args: string[]) => new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
+        execFile(process.execPath, [bundle, ...args], {
+          env: {
+            NODE_ENV: "test", PATH: fakeBin, HOME: empty, XDG_CACHE_HOME: empty, PLAYWRIGHT_BROWSERS_PATH: empty, PUPPETEER_CACHE_DIR: empty,
+            SIGMA_CHROMIUM_DISABLE_SYSTEM_SEARCH: "1", PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST: mirror, HTTPS_PROXY: proxy,
+          },
+        }, (error, stdout, stderr) => resolve({ code: typeof error?.code === "number" ? error.code : 0, stdout, stderr }));
+      });
+
+      const setup = await run(["setup-chromium"]);
+      expect(setup.code).toBe(1);
+      expect(JSON.parse(setup.stdout)).toMatchObject({
+        ok: false,
+        error: { code: "CHROMIUM_INSTALL_FAILED", message: expect.stringContaining("URL: https://[REDACTED]@mirror.example/cft/"), nextAction: expect.any(String) },
+      });
+      expect(setup.stderr).toContain("from https://[REDACTED]@mirror.example/cft/");
+      // The failure JSON as a whole (message, details, nextAction) goes through the same mask: here a URL the command line named.
+      const unknown = await run(["help", proxy]);
+      expect(unknown.code).toBe(1);
+      expect(JSON.parse(unknown.stdout)).toMatchObject({ ok: false, error: { message: expect.stringContaining("http://[REDACTED]@proxy.example:8080") } });
+      for (const secret of ["mirror-user", "mirror-pass", "proxy-user", "proxy-p@ss"]) {
+        expect(setup.stdout, secret).not.toContain(secret);
+        expect(setup.stderr, secret).not.toContain(secret);
+        expect(unknown.stdout, secret).not.toContain(secret);
+      }
+      // The installer itself is given the Chromium mirror and the proxy as they are.
+      const childEnv = await readFile(envDump, "utf8");
+      expect(childEnv).toContain(`PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST=${mirror}`);
+      expect(childEnv).toContain(`HTTPS_PROXY=${proxy}`);
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
