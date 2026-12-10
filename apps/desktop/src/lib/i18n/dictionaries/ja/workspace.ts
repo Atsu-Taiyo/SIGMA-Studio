@@ -160,7 +160,6 @@ export const workspace = {
     deleteMaterial: "教材を削除",
     deleteSelected: "まとめて削除",
     delete: "削除する",
-    close: "閉じる",
     rename: "名前を変更",
     duplicate: "複製",
     deleteShort: "削除",
