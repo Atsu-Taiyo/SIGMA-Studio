@@ -346,13 +346,17 @@ for (const pages of [10, 40]) {
 }
 
 test("without Chromium, the CLI names the command that installs it and exits 1", async () => {
-  // A Mac also finds Chrome in /Applications, which this check cannot hide.
-  test.skip(process.platform === "darwin", "Linux only");
   const fileId = server.share(b4TwoColumnMaterial());
   const empty = path.join(directory, "empty");
   const output = path.join(directory, "missing.pdf");
   const result = await pdf(fileId, output, {
-    PATH: empty, HOME: empty, XDG_CACHE_HOME: empty, PLAYWRIGHT_BROWSERS_PATH: empty, SIGMA_CHROMIUM: "",
+    PATH: empty,
+    HOME: empty,
+    XDG_CACHE_HOME: empty,
+    PLAYWRIGHT_BROWSERS_PATH: empty,
+    PUPPETEER_CACHE_DIR: empty,
+    SIGMA_CHROMIUM: "",
+    SIGMA_CHROMIUM_DISABLE_SYSTEM_SEARCH: "1",
   });
   expect(result).toMatchObject({ exitCode: 1, output: { ok: false, error: {
     code: "CHROMIUM_NOT_FOUND", retryable: false, nextAction: expect.stringMatching(/npx -y playwright@\d+\.\d+\.\d+ install --with-deps --only-shell chromium/u),

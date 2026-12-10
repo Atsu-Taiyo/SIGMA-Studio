@@ -57,7 +57,13 @@ it.skipIf(!layout)("uses Playwright's newest headless shell before full Chromium
   fakeExecutable("ms-playwright", "chromium-1300", ...layout!.chromium);
   fakeExecutable("ms-playwright", "chromium_headless_shell-1200", ...layout!.shell);
   const newest = fakeExecutable("ms-playwright", "chromium_headless_shell-1255", ...layout!.shell);
-  const env = { HOME: directory, PATH: bin, PLAYWRIGHT_BROWSERS_PATH: browsers };
+  const env = {
+    HOME: directory,
+    PATH: bin,
+    PLAYWRIGHT_BROWSERS_PATH: browsers,
+    PUPPETEER_CACHE_DIR: path.join(directory, "empty-puppeteer"),
+    SIGMA_CHROMIUM_DISABLE_SYSTEM_SEARCH: "1",
+  };
   expect(findChromium(env)).toBe(newest);
   rmSync(path.join(browsers, "chromium_headless_shell-1200"), { recursive: true });
   rmSync(path.join(browsers, "chromium_headless_shell-1255"), { recursive: true });
@@ -67,7 +73,13 @@ it.skipIf(!layout)("uses Playwright's newest headless shell before full Chromium
   // XDG_CACHE_HOME holds Playwright's cache on Linux when PLAYWRIGHT_BROWSERS_PATH is not set.
   if (process.platform === "linux") {
     const cached = fakeExecutable("cache", "ms-playwright", "chromium_headless_shell-1255", ...layout!.shell);
-    expect(findChromium({ HOME: directory, PATH: bin, XDG_CACHE_HOME: path.join(directory, "cache") })).toBe(cached);
+    expect(findChromium({
+      HOME: directory,
+      PATH: bin,
+      XDG_CACHE_HOME: path.join(directory, "cache"),
+      PUPPETEER_CACHE_DIR: path.join(directory, "empty-puppeteer"),
+      SIGMA_CHROMIUM_DISABLE_SYSTEM_SEARCH: "1",
+    })).toBe(cached);
   }
 });
 
@@ -80,10 +92,16 @@ it("uses SIGMA_CHROMIUM as given, and names the install command when it cannot r
   expect(CHROMIUM_INSTALL_COMMAND).toMatch(/^npx -y playwright@\d+\.\d+\.\d+ install --with-deps --only-shell chromium$/u);
 });
 
-// A Mac also looks in /Applications, which a test cannot empty without includeSystemPaths: false.
-it.skipIf(process.platform === "darwin")("stops with CHROMIUM_NOT_FOUND when no Chromium is installed", () => {
+it("stops with CHROMIUM_NOT_FOUND when no Chromium is installed", () => {
   const empty = path.join(directory, "empty");
-  expect(() => findChromium({ HOME: empty, PATH: empty, PLAYWRIGHT_BROWSERS_PATH: empty })).toThrow(
+  expect(() => findChromium({
+    HOME: empty,
+    PATH: empty,
+    XDG_CACHE_HOME: empty,
+    PLAYWRIGHT_BROWSERS_PATH: empty,
+    PUPPETEER_CACHE_DIR: empty,
+    SIGMA_CHROMIUM_DISABLE_SYSTEM_SEARCH: "1",
+  })).toThrow(
     expect.objectContaining({ code: "CHROMIUM_NOT_FOUND" }),
   );
 });
