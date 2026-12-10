@@ -344,9 +344,12 @@ function OpenModalFrame({
       // A dialog opened behind the current one should return focus past it when both close.
       entry.previouslyFocused = topModal.previouslyFocused;
     }
-    // 先に背面を隔離し直す。置いた場所に描く面は、前の面の隔離で祖先が inert のままだと焦点を受けられない。
+    // 焦点を先に移してから背面を隔離する。隔離した直後に焦点を確かめると、大きな背面のスタイルの組み直しを
+    // 待つぶん面に焦点が届くのが遅れる。置いた場所に描く面は、前の面の隔離で祖先が inert のままだと
+    // 焦点を受けられないので、隔離し直してからもう一度試す。
+    const focusedBeforeIsolation = topModal === entry && focusElement(surface);
     syncModalIsolation();
-    if (topModal === entry) {
+    if (topModal === entry && !focusedBeforeIsolation) {
       focusElement(surface);
     }
 
