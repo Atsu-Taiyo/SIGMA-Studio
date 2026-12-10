@@ -616,10 +616,11 @@ promises[method] = async function (...args) {
 `;
 
 /** Starts the CLI; `held` resolves once a SIGMA_TEST_HOLD hold (`HOLD_SCRIPT`) is reached. */
-function startCli(args: string[], options: { hold?: string; env?: Record<string, string> } = {}) {
+function startCli(args: string[], options: { hold?: string; env?: Record<string, string>; detached?: boolean } = {}) {
   const hold = path.join(directory, "hold.cjs");
   if (options.hold && !existsSync(hold)) writeFileSync(hold, HOLD_SCRIPT);
   const child = spawn(process.execPath, [...(options.hold ? ["--require", hold] : []), CLI, ...args], {
+    detached: options.detached,
     env: { ...env, ...options.env, ...(options.hold ? { SIGMA_TEST_HOLD: options.hold } : {}) } as NodeJS.ProcessEnv,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -719,7 +720,7 @@ test("Ctrl-C while Chromium starts and does not answer ends the run in seconds, 
   const seconds = (performance.now() - started) / 1000;
   expect(stopped, stopped.stderr).toMatchObject({ exitCode: 130, signal: null, output: { ok: false, error: { code: "INTERRUPTED", retryable: true } } });
   expect(seconds, "from Ctrl-C to the end").toBeLessThan(5);
-  expect(() => process.kill(pid, 0), "the stand-in Chromium is gone").toThrow();
+  await expect.poll(() => isRunning(pid), { timeout: 1_000, message: "the stand-in Chromium is gone" }).toBe(false);
   expect(readdirSync(tmp).filter((name) => name.startsWith("sigma-pdf-"))).toEqual([]);
   expect(existsSync(output)).toBe(false);
 });
@@ -734,9 +735,8 @@ const isRunning = (pid: number) => {
 };
 
 /**
- * A launcher script for `SIGMA_CHROMIUM` that starts the browser without exec and waits for it. The browser never
- * answers, ignores SIGTERM and never ends by itself. `pids` reads the script's and the browser's process ids once
- * both have started.
+ * A launcher script for `SIGMA_CHROMIUM` that starts the browser without exec and waits for it. The script
+ * and browser ignore SIGTERM, and the browser never answers or ends by itself.
  */
 function chromiumLaunchedWithoutExec(): { launcher: string; started: () => boolean; pids: () => number[] } {
   const scriptPidFile = path.join(directory, "launcher.pid");
@@ -747,7 +747,7 @@ require("node:fs").writeFileSync(${JSON.stringify(browserPidFile)}, String(proce
 setInterval(() => undefined, 60_000);
 `);
   const launcher = path.join(directory, "launcher-chromium");
-  writeFileSync(launcher, `#!/bin/sh\necho $$ > ${JSON.stringify(scriptPidFile)}\n${JSON.stringify(process.execPath)} ${JSON.stringify(browser)} "$@"\nexit $?\n`);
+  writeFileSync(launcher, `#!/bin/sh\ntrap '' TERM\necho $$ > ${JSON.stringify(scriptPidFile)}\n${JSON.stringify(process.execPath)} ${JSON.stringify(browser)} "$@"\nexit $?\n`);
   chmodSync(launcher, 0o755);
   return {
     launcher,
@@ -846,6 +846,32 @@ test("a second Ctrl-C ends the CLI at once, and the Chromium it started with it"
     expect(stopped, "the CLI ends").toMatchObject({ exitCode: 130, signal: null });
     expect((performance.now() - started) / 1000, "without waiting for the cleanup").toBeLessThan(1.5);
     for (const pid of pids) await expect.poll(() => isRunning(pid), { timeout: 1_000, message: `process ${pid} is gone` }).toBe(false);
+  } finally {
+    run.child.kill("SIGKILL");
+    for (const pid of pids) {
+      if (isRunning(pid)) process.kill(pid, "SIGKILL");
+    }
+  }
+});
+
+test("SIGKILL to the CLI group ends the Chromium and launcher it started without exec", async () => {
+  test.skip(process.platform !== "darwin" && process.platform !== "linux", "Chromium supervision uses POSIX process groups");
+  const tmp = path.join(directory, "tmp");
+  mkdirSync(tmp);
+  const chromium = chromiumLaunchedWithoutExec();
+  const output = path.join(directory, "killed.pdf");
+  const args = ["--profile", path.join(directory, "profile"), "pdf", server.share(worksheet(1)), output];
+  const run = startCli(args, { detached: true, env: { SIGMA_CHROMIUM: chromium.launcher, TMPDIR: tmp } });
+  let pids: number[] = [];
+  try {
+    await expect.poll(chromium.started, { timeout: 60_000 }).toBe(true);
+    pids = chromium.pids();
+    process.kill(-run.child.pid!, "SIGKILL");
+    expect(await endedWithin(run.ended, 5_000)).toMatchObject({ exitCode: null, signal: "SIGKILL" });
+    await expect.poll(() => pids.filter(isRunning), { timeout: 3_000, message: "the launcher and Chromium have exited" }).toEqual([]);
+    expect(existsSync(output)).toBe(false);
+    // SIGKILL interrupts file cleanup even though Chromium has stopped.
+    expect(readdirSync(tmp).filter((name) => name.startsWith("sigma-pdf-"))).toHaveLength(1);
   } finally {
     run.child.kill("SIGKILL");
     for (const pid of pids) {

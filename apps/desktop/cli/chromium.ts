@@ -612,6 +612,34 @@ interface CdpMessage {
 
 type CdpListener = (params: Record<string, unknown>, sessionId: string | undefined) => void;
 
+type SupervisedExit = { code: number | null; signal: NodeJS.Signals | null } | { error: string };
+
+/** Runs in the detached group leader. Keeping this in the bundle lets a standalone sigma.cjs launch it. */
+const CHROMIUM_SUPERVISOR = `
+const { spawn } = require("node:child_process");
+const { closeSync } = require("node:fs");
+const killGroup = () => process.kill(-process.pid, "SIGKILL");
+
+// Only the CLI has the other end of the IPC channel. It closes even when the CLI is killed.
+process.once("disconnect", killGroup);
+if (!process.connected) killGroup();
+// The CLI sets the grace period when it sends SIGTERM to the group. Keep watching in case it dies then.
+process.on("SIGTERM", () => {});
+
+const [file, ...args] = process.argv.slice(1);
+const browser = spawn(file, args, { stdio: ["ignore", "ignore", "inherit", 3, 4] });
+closeSync(3);
+closeSync(4);
+
+function finish(status) {
+  // Give the CLI the browser's own exit status, then stop any descendants the launcher left behind.
+  if (process.connected) process.send(status, killGroup);
+  else killGroup();
+}
+browser.once("exit", (code, signal) => finish({ code, signal }));
+browser.once("error", (error) => finish({ error: error.message }));
+`;
+
 /**
  * Process groups of Chromiums started for an export that have not ended yet. A CLI that exits without
  * its cleanup (a second Ctrl-C) ends them with it: in a group of their own, the terminal's Ctrl-C no
@@ -657,7 +685,19 @@ export class Chromium {
       this.stderr.push(chunk);
       if (this.stderr.length > 50) this.stderr.shift();
     });
-    process.on("exit", (code, signal) => this.fail(new Error(`Chromium が終了しました (${signal ?? code})。${this.diagnostics()}`)));
+    const exited = (code: number | null, signal: NodeJS.Signals | null) => {
+      this.fail(new Error(`Chromium が終了しました (${signal ?? code})。${this.diagnostics()}`));
+    };
+    process.on("message", (value) => {
+      const status = value as SupervisedExit;
+      if ("error" in status) this.fail(new Error(status.error));
+      else exited(status.code, status.signal);
+    });
+    process.on("exit", (code, signal) => {
+      // The supervisor can exit before Node delivers its final IPC message. Use its own status as a fallback.
+      if (process.connected) process.once("disconnect", () => exited(code, signal));
+      else exited(code, signal);
+    });
     process.on("error", (error) => this.fail(error));
     input.on("error", (error) => this.fail(error));
   }
@@ -668,16 +708,20 @@ export class Chromium {
    *
    * With a `signal`, outside Windows, Chromium starts in a process group of its own, so that ending it also
    * ends what it started, such as the browser a launcher script runs without `exec`. The terminal's Ctrl-C
-   * and hangup then reach only the CLI, which ends the group through `signal`.
+   * and hangup then reach only the CLI, which ends the group through `signal`. On macOS and Linux, the
+   * supervisor starts the browser in the group and ends the group if the CLI dies before cleanup.
    */
   static async launch(file: string, userDataDir: string, signal?: AbortSignal): Promise<Chromium> {
     signal?.throwIfAborted();
     const group = Boolean(signal) && process.platform !== "win32";
-    const child = spawn(file, chromiumArguments(userDataDir), {
-      stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
-      detached: group,
-      env: buildCliChildEnv(CHROMIUM_ENV_KEYS, WINDOWS_CHROMIUM_ENV_KEYS, []),
-    });
+    const supervised = group && (process.platform === "darwin" || process.platform === "linux");
+    const args = chromiumArguments(userDataDir);
+    const env = buildCliChildEnv(CHROMIUM_ENV_KEYS, WINDOWS_CHROMIUM_ENV_KEYS, []);
+    const child = supervised
+      ? spawn(process.execPath, ["-e", CHROMIUM_SUPERVISOR, "--", file, ...args], {
+        stdio: ["ignore", "ignore", "pipe", "pipe", "pipe", "ipc"], detached: true, env,
+      })
+      : spawn(file, args, { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"], detached: group, env });
     if (group && child.pid) {
       runningGroups.add(child.pid);
       if (!groupsEndWithProcess) {

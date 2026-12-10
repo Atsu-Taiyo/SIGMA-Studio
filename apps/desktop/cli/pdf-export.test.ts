@@ -531,7 +531,8 @@ it("a stop while Chromium starts ends it without waiting for an answer, even one
     await expect(launch).rejects.toBe(reason);
     // SIGTERM ends it at once; one that ignores SIGTERM gets SIGKILL 2 seconds later.
     expect(performance.now() - started).toBeLessThan(ignoreTerm ? 4_000 : 1_000);
-    expect(() => process.kill(pid, 0)).toThrow();
+    // Chromium can be reaped after its supervisor when SIGKILL reaches the whole group.
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 1_000 });
   }
 }, 30_000);
 
@@ -562,7 +563,7 @@ setInterval(() => undefined, 60_000);
     const started = performance.now();
     controller.abort(reason);
     await expect(launch).rejects.toBe(reason);
-    // SIGTERM to the group ends the script at once; the browser, which ignores it, gets SIGKILL 2 seconds later.
+    // The launcher can end on SIGTERM before the browser. The whole group must still stop.
     expect(performance.now() - started).toBeLessThan(4_000);
     for (const pid of pids) await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 1_000 });
   } finally {
