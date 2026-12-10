@@ -388,16 +388,19 @@ describe("mounted material library controller", () => {
     act(() => root.render(<Probe options={f.options} showDialogs />));
     await act(async () => { await vi.runOnlyPendingTimersAsync(); });
     act(() => { controller.setMaterialLibraryOpen(true); controller.setMaterialSearch("図の素材"); });
-    expect(container.querySelectorAll(".material-library-item")).toHaveLength(1);
-    expect(container.querySelector("[role=dialog]")?.getAttribute("aria-label")).toBe(tEditor("material.title"));
-    const menu = container.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]")!;
+    // ダイアログは ModalFrame で body へ portal される。
+    expect(document.body.querySelectorAll(".material-library-item")).toHaveLength(1);
+    const dialog = document.body.querySelector<HTMLElement>("[role=dialog]")!;
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(document.getElementById(dialog.getAttribute("aria-labelledby")!)?.textContent).toBe(tEditor("material.title"));
+    const menu = document.body.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]")!;
     act(() => menu.click());
     expect(menu.getAttribute("aria-expanded")).toBe("true");
-    const insert = container.querySelector<HTMLButtonElement>("[role=menu] button")!;
-    expect(insert).not.toBeNull();
+    const insert = document.body.querySelector<HTMLElement>("[role=menu] [role=menuitem]")!;
+    expect(insert.textContent).toBe(tWorkspace("action.insert"));
     act(() => insert.click());
     expect(f.commitDocumentChange).toHaveBeenCalledOnce();
-    expect(container.querySelector(".material-library-dialog")).toBeNull();
+    expect(document.body.querySelector("[role=dialog]")).toBeNull();
     expect(controller.materialLibraryOpen).toBe(false);
   });
 
@@ -408,14 +411,25 @@ describe("mounted material library controller", () => {
     await act(async () => { await vi.runOnlyPendingTimersAsync(); });
     act(() => controller.openMaterialAddDialog("first"));
     act(() => controller.setMaterialAddName("キーで追加"));
-    const input = container.querySelector<HTMLInputElement>(".material-add-name-field input")!;
+    // 初めの焦点は ModalFrame が次のフレームで名前の欄へ移す。
+    act(() => { vi.advanceTimersToNextFrame(); });
+    const input = document.body.querySelector<HTMLInputElement>(".material-add-name-field input")!;
     expect(document.activeElement).toBe(input);
+    // 変換を確定する Enter では追加しない。
+    await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 229, isComposing: true, bubbles: true, cancelable: true })); });
+    expect(f.repository.createMaterial).not.toHaveBeenCalled();
     await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
     expect(f.repository.createMaterial).toHaveBeenCalledWith(expect.objectContaining({ name: "キーで追加" }));
     expect(controller.materialAddDialogOpen).toBe(false);
-    expect(container.querySelector(".material-add-dialog")).toBeNull();
+    expect(document.body.querySelector("[role=dialog]")).toBeNull();
     act(() => controller.openMaterialAddDialog("first"));
-    const cancelInput = container.querySelector<HTMLInputElement>(".material-add-name-field input")!;
+    act(() => { vi.advanceTimersToNextFrame(); });
+    const cancelInput = document.body.querySelector<HTMLInputElement>(".material-add-name-field input")!;
+    expect(document.activeElement).toBe(cancelInput);
+    // 変換中の Esc は変換の取り消しで、ダイアログは閉じない。
+    act(() => cancelInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", keyCode: 229, isComposing: true, bubbles: true, cancelable: true })));
+    expect(controller.materialAddDialogOpen).toBe(true);
+    // Esc は ModalFrame が受けて「取消」と同じ道 (入れた名前を捨てて閉じる) を通る。
     act(() => cancelInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
     expect(controller.materialAddDialogOpen).toBe(false);
     expect(controller.materialAddContent).toBeNull();

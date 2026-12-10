@@ -652,51 +652,7 @@ button.workspace-breadcrumb-item:focus-visible {
   width: 224px;
 }
 
-.workspace-create-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 126;
-  display: grid;
-  place-items: center;
-  padding: 18px;
-  background: rgba(17, 17, 17, 0.26);
-}
-
-.workspace-create-dialog {
-  display: grid;
-  gap: 14px;
-  width: min(420px, calc(100vw - 36px));
-  padding: 20px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 16px;
-  background: var(--background);
-  box-shadow: 0 24px 64px rgba(17, 17, 17, 0.24);
-}
-
-.workspace-create-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.workspace-create-header h2,
-.workspace-create-header p {
-  margin: 0;
-}
-
-.workspace-create-header h2 {
-  color: var(--text-primary);
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.workspace-create-header p {
-  margin-top: 3px;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
+/* 教材一覧の作成のダイアログの中身 (枠と見出しは ModalFrame / ModalHeader)。 */
 .workspace-create-form {
   display: grid;
   gap: 14px;
@@ -710,8 +666,7 @@ button.workspace-breadcrumb-item:focus-visible {
   font-weight: 650;
 }
 
-.workspace-create-form input,
-.workspace-create-form select {
+.workspace-create-form input {
   width: 100%;
   height: 40px;
   min-width: 0;
@@ -724,17 +679,10 @@ button.workspace-breadcrumb-item:focus-visible {
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
-.workspace-create-form input:focus,
-.workspace-create-form select:focus {
+.workspace-create-form input:focus {
   border-color: var(--text-primary);
   box-shadow: 0 0 0 3px rgba(17, 17, 17, 0.07);
   outline: none;
-}
-
-.workspace-create-form footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
 }
 
 .workspace-delete-warning {

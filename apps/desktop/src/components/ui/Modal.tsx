@@ -255,6 +255,28 @@ function focusDocumentFallback(): void {
   }
 }
 
+/**
+ * メニューの項目から開いたダイアログの戻り先を、メニューを開く前に焦点のあった所 (`target`) にする。
+ * 項目はダイアログと同時に消えるので、ダイアログが開いたときの焦点 (body) は戻り先にならない。
+ * `within` を含む面のうち、戻り先がまだ無い (body・消えた要素・面の中) ときだけ書き換える。
+ */
+export function returnModalFocusTo(within: Element, target: HTMLElement): boolean {
+  for (let index = openModalStack.length - 1; index >= 0; index -= 1) {
+    const entry = openModalStack[index];
+    if (!entry.backdrop.contains(within)) {
+      continue;
+    }
+    const current = entry.previouslyFocused;
+    const hasReturnTarget = current !== null && current !== document.body && current.isConnected && !entry.backdrop.contains(current);
+    if (hasReturnTarget || entry.backdrop.contains(target)) {
+      return false;
+    }
+    entry.previouslyFocused = target;
+    return true;
+  }
+  return false;
+}
+
 function subscribeToHydration(): () => void {
   return () => undefined;
 }
@@ -334,6 +356,10 @@ function OpenModalFrame({
   const stackId = useRef(Symbol("modal"));
   const onDismissRef = useRef(onDismiss);
   const closeOnEscapeRef = useRef(closeOnEscape);
+  // 開いたときに焦点のあった所 (戻り先)。開発時の StrictMode は、開いた直後に effect を一度片付けて付け直す。
+  // 片付けで焦点が下の面へ移るので、付け直しで測り直すと戻り先がその面 (の最初の操作) になってしまう。
+  // 同じ面のあいだは、最初に測った戻り先 (と、その後に受け継いだ戻り先) を持ち越す。
+  const returnFocusRef = useRef<{ element: HTMLElement | null } | null>(null);
 
   useEffect(() => {
     onDismissRef.current = onDismiss;
@@ -351,11 +377,13 @@ function OpenModalFrame({
     if (!surface || !backdrop) {
       return;
     }
+    returnFocusRef.current ??= { element: document.activeElement instanceof HTMLElement ? document.activeElement : null };
+    const returnFocus = returnFocusRef.current;
     const entry = {
       id: modalId,
       surface,
       backdrop,
-      previouslyFocused: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+      previouslyFocused: returnFocus.element,
     };
     insertInPaintOrder(entry);
     const topModal = getTopModal();
@@ -383,13 +411,18 @@ function OpenModalFrame({
         return;
       }
       if (event.key === "Escape" && closeOnEscapeRef.current) {
+        // 変換中の Esc は変換の取り消し。ダイアログは閉じない。
+        if (event.isComposing || event.keyCode === 229) {
+          return;
+        }
         // The open Select handles Escape at document capture too. Let it close
         // its menu before a subsequent Escape dismisses the owning dialog.
         if (backdrop.querySelector('[data-ui-select-open="true"]')) {
           return;
         }
         const target = event.target instanceof Element ? event.target : null;
-        if (target?.closest("[data-toolbar-popover], [data-toolbar-popover-anchor-open]")) {
+        // `data-owns-escape`: 中の部品が自分で Esc を使う所 (入力中の取り消し、図の編集面など)。
+        if (target?.closest("[data-toolbar-popover], [data-toolbar-popover-anchor-open], [data-owns-escape]")) {
           return;
         }
         // 数式入力中の Escape は編集の取り消しであり、モーダルを閉じない。
@@ -440,6 +473,7 @@ function OpenModalFrame({
       window.cancelAnimationFrame(frame);
       document.removeEventListener("keydown", onDocumentKeyDown, true);
       document.removeEventListener("focusin", onDocumentFocusIn, true);
+      returnFocus.element = entry.previouslyFocused;
       // React may already have removed the portal when this cleanup runs.
       const wasTopModal = getTopModal(true) === entry;
       const index = openModalStack.indexOf(entry);

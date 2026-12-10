@@ -1,7 +1,10 @@
-import { Check, HelpCircle, Loader2, PenLine, PlusCircle, Trash2, X } from "lucide-react";
+import { Check, HelpCircle, Loader2, PenLine, PlusCircle, Trash2 } from "lucide-react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 
 import { MaterialEditSurface } from "@/components/editor/materials/MaterialEditSurface";
+import { Button, IconButton } from "@/components/ui/Button";
+import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
+import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { isOfficialMaterial } from "@/lib/official-materials";
 import type { MaterialContent, MaterialItem } from "@/types/material";
 import { MATERIAL_EDITOR_FORMAT_TARGET } from "./constants";
@@ -15,9 +18,9 @@ interface MaterialMetadataDraftFieldsProps {
   nameLabel?: string;
   hideName?: boolean;
   compact?: boolean;
-  autoFocusName?: boolean;
+  /** ダイアログを開いたとき、名前の欄に焦点を置く (ModalFrame の初めの焦点)。 */
+  initialFocusName?: boolean;
   onSubmit?: () => void;
-  onCancel?: () => void;
 }
 
 interface MaterialEditDialogProps {
@@ -32,6 +35,11 @@ interface MaterialEditDialogProps {
   onOpenInfo: () => void;
 }
 
+/**
+ * 素材の編集。閉じる・Esc・背面の押下はどれも同じ `onClose` (保存していない変更は捨てる)。
+ * 本文と図を編集する面 (道具のツールバーと紙面) の中の Esc は面が使う (`MaterialEditSurface` の `data-owns-escape`)
+ * ので、ダイアログは閉じない。
+ */
 export function MaterialEditDialog({
   material,
   content,
@@ -46,28 +54,18 @@ export function MaterialEditDialog({
   const t = useT("workspace");
 
   return (
-    <div className="material-edit-backdrop" data-modal-backdrop="" role="presentation" onPointerDown={onClose}>
-      <section
-        className="material-edit-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t("asset.edit")}
-        onPointerDown={(event) => event.stopPropagation()}
-      >
-        <header className="material-add-header">
-          <div>
-            <h2>{t("asset.edit")}</h2>
-            <p>{t("asset.editDescription")}</p>
-          </div>
-          <div className="material-dialog-header-actions">
-            <button type="button" className="icon-button" title={t("asset.aiInfo")} aria-label={t("asset.aiInfo")} onClick={onOpenInfo}>
-              <HelpCircle size={16} />
-            </button>
-            <button type="button" className="icon-button" title={t("action.close")} aria-label={t("action.close")} onClick={onClose}>
-              <X size={16} />
-            </button>
-          </div>
-        </header>
+    <ModalFrame open size="xl" onDismiss={onClose}>
+      <ModalHeader
+        title={t("asset.edit")}
+        description={t("asset.editDescription")}
+        onClose={onClose}
+        actions={(
+          <IconButton label={t("asset.aiInfo")} tone="ghost" size="sm" onClick={onOpenInfo}>
+            <HelpCircle size={17} aria-hidden="true" />
+          </IconButton>
+        )}
+      />
+      <ModalBody className="material-edit-main" padding="none" scroll="hidden">
         <MaterialEditSurface
           content={content}
           title={draft.name || material.name}
@@ -82,21 +80,20 @@ export function MaterialEditDialog({
                 onChange={onDraftChange}
                 nameLabel={t("asset.nameLabel")}
                 compact
-                autoFocusName
+                initialFocusName
                 onSubmit={onSave}
-                onCancel={onClose}
               />
             </section>
           )}
         />
-        <footer className="material-add-actions">
-          <button type="button" className="button primary" disabled={saving || !draft.name.trim()} onClick={onSave}>
-            {saving ? <Loader2 className="save-state-spinner" size={14} /> : <Check size={14} />}
-            {t("action.save")}
-          </button>
-        </footer>
-      </section>
-    </div>
+      </ModalBody>
+      <footer className="material-add-actions">
+        <Button tone="primary" disabled={saving || !draft.name.trim()} onClick={onSave}>
+          {saving ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <Check size={14} aria-hidden="true" />}
+          {t("action.save")}
+        </Button>
+      </footer>
+    </ModalFrame>
   );
 }
 
@@ -107,27 +104,13 @@ interface InfoDialogProps {
 }
 
 export function InfoDialog({ title, children, onClose }: InfoDialogProps) {
-  const t = useT("workspace");
   return (
-    <div className="info-dialog-backdrop" data-modal-backdrop="" role="presentation" onPointerDown={onClose}>
-      <section
-        className="info-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        onPointerDown={(event) => event.stopPropagation()}
-      >
-        <header className="info-dialog-header">
-          <h2>{title}</h2>
-          <button type="button" className="icon-button" title={t("action.close")} aria-label={t("action.close")} onClick={onClose}>
-            <X size={16} />
-          </button>
-        </header>
-        <div className="info-dialog-body">
-          {children}
-        </div>
-      </section>
-    </div>
+    <ModalFrame open size="sm" onDismiss={onClose}>
+      <ModalHeader title={title} onClose={onClose} />
+      <ModalBody className="info-dialog-body">
+        {children}
+      </ModalBody>
+    </ModalFrame>
   );
 }
 
@@ -137,9 +120,8 @@ export function MaterialMetadataDraftFields({
   nameLabel: nameLabelProp,
   hideName = false,
   compact = false,
-  autoFocusName = false,
+  initialFocusName = false,
   onSubmit,
-  onCancel,
 }: MaterialMetadataDraftFieldsProps) {
   const t = useT("workspace");
   // 既定値を引数に書くと、本体で宣言した `t` より前に評価されて TDZ で落ちる。
@@ -148,13 +130,11 @@ export function MaterialMetadataDraftFields({
   const setField = (field: keyof MaterialMetadataDraft, nextValue: string) => {
     onChange({ ...value, [field]: nextValue });
   };
+  // Esc で閉じるのはダイアログ (ModalFrame) が持つ。ここでは ⌘/Ctrl+Enter の保存だけを受ける。
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
       event.preventDefault();
       onSubmit?.();
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      onCancel?.();
     }
   };
 
@@ -167,7 +147,7 @@ export function MaterialMetadataDraftFields({
             type="text"
             value={value.name}
             aria-label={nameLabel}
-            autoFocus={autoFocusName}
+            data-modal-initial-focus={initialFocusName ? "" : undefined}
             onChange={(event) => setField("name", event.target.value)}
             onKeyDown={handleKeyDown}
           />
@@ -239,50 +219,34 @@ interface MaterialActionMenuProps {
   onInsert: (material: MaterialItem) => void;
   onRename: (material: MaterialItem) => void;
   onDelete: (material: MaterialItem) => void | Promise<void>;
+  onClose: () => void;
 }
 
-export function MaterialActionMenu({ material, x, y, onInsert, onRename, onDelete }: MaterialActionMenuProps) {
+/** 素材の「…」から開くメニュー。位置は「…」の右下に揃えて controller が決める (幅は CSS の 188px)。 */
+export function MaterialActionMenu({ material, x, y, onInsert, onRename, onDelete, onClose }: MaterialActionMenuProps) {
   const t = useT("workspace");
 
   const readOnly = isOfficialMaterial(material);
   return (
-    <div
+    <ContextMenu
+      point={{ x, y }}
+      onClose={onClose}
       className="material-action-menu"
-      role="menu"
       aria-label={t("action.itemMenu", { replace: { name: material.name } })}
-      style={{ left: x, top: y }}
-      onClick={(event) => event.stopPropagation()}
-      onMouseDown={(event) => event.stopPropagation()}
     >
-      <button
-        type="button"
-        role="menuitem"
-        onClick={() => onInsert(material)}
-      >
-        <PlusCircle size={15} />
-        <span>{t("action.insert")}</span>
-      </button>
+      <ContextMenuItem icon={<PlusCircle size={15} />} onSelect={() => onInsert(material)}>
+        {t("action.insert")}
+      </ContextMenuItem>
       {!readOnly && (
         <>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => onRename(material)}
-          >
-            <PenLine size={15} />
-            <span>{t("action.edit")}</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="danger"
-            onClick={() => void onDelete(material)}
-          >
-            <Trash2 size={15} />
-            <span>{t("action.deleteShort")}</span>
-          </button>
+          <ContextMenuItem icon={<PenLine size={15} />} onSelect={() => onRename(material)}>
+            {t("action.edit")}
+          </ContextMenuItem>
+          <ContextMenuItem icon={<Trash2 size={15} />} danger onSelect={() => void onDelete(material)}>
+            {t("action.deleteShort")}
+          </ContextMenuItem>
         </>
       )}
-    </div>
+    </ContextMenu>
   );
 }

@@ -1,6 +1,8 @@
 "use client";
 
-import { Library, Loader2, MoreHorizontal, Plus, PlusCircle, X } from "lucide-react";
+import { Library, Loader2, MoreHorizontal, Plus, PlusCircle } from "lucide-react";
+import { Button, IconButton } from "@/components/ui/Button";
+import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { SearchField } from "@/components/ui/SearchField";
 
 import { MaterialContentPreview, MaterialPreview } from "@/components/editor/MaterialPreview";
@@ -22,6 +24,7 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
     materials,
     visibleMaterials,
     materialActionMenu,
+    setMaterialActionMenu,
     openMaterialActionMenu,
     materialActionMenuItem,
     insertMaterialFromDialog,
@@ -50,104 +53,102 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
 
   return (
     <>
-      {materialLibraryOpen && (
-        <div className="material-library-backdrop" data-modal-backdrop="" role="presentation" onPointerDown={() => setMaterialLibraryOpen(false)}>
-          <section
-            className="material-library-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-label={tE("material.title")}
-            onPointerDown={(event) => event.stopPropagation()}
-          >
-            <header className="material-library-header">
-              <div>
-                <h2>{tE("material.title")}</h2>
-                <p>{tE("material.libraryDescription")}</p>
-              </div>
-              <button type="button" className="icon-button" title={tE("common.close")} aria-label={tE("common.close")} onClick={() => setMaterialLibraryOpen(false)}>
-                <X size={16} />
-              </button>
-            </header>
-            <div className="material-library-toolbar">
-              <SearchField
-                className="material-library-search"
-                value={materialSearch}
-                placeholder={tE("material.search")}
-                aria-label={tE("material.search")}
-                onChange={setMaterialSearch}
-              />
-              {/* 名前や使う場面は追加ダイアログでプレビューを見ながら決める。一覧の上に常設の入力欄は置かない。 */}
-              <button type="button" className="button secondary material-library-add" disabled={materialsLoading} onClick={() => openMaterialAddDialog()}>
-                <Plus size={15} aria-hidden="true" />
-                {tE("material.saveSelection")}
-              </button>
-            </div>
-            {materialError && <p className="material-library-error" role="alert">{materialError}</p>}
-            <div className="material-library-list">
-              {materialsLoading && materials.length === 0 ? (
-                [0, 1, 2, 3].map((index) => (
-                  <div className="material-library-item material-library-item--loading" key={index} aria-hidden="true">
-                    <span className="ui-shimmer-surface" />
-                    <span className="ui-shimmer-surface" />
-                  </div>
-                ))
-              ) : visibleMaterials.length === 0 ? (
-                <div className="material-library-empty">
-                  <span className="material-library-empty-icon" aria-hidden="true"><Library size={20} /></span>
-                  <strong>{tE(searching ? "material.noMatches" : "material.empty")}</strong>
-                  {!searching && <span>{tE("material.emptyHint")}</span>}
+      <ModalFrame open={materialLibraryOpen} size="xl" onDismiss={() => setMaterialLibraryOpen(false)}>
+        <ModalHeader
+          title={tE("material.title")}
+          description={tE("material.libraryDescription")}
+          onClose={() => setMaterialLibraryOpen(false)}
+        />
+        <ModalBody className="material-library-main" padding="none" scroll="hidden">
+          <div className="material-library-toolbar">
+            {/* 文字があるときの最初の Esc は検索語だけを消す (main の検索欄と同じ。ダイアログは閉じない)。 */}
+            <SearchField
+              className="material-library-search"
+              size="sm"
+              data-modal-initial-focus
+              data-owns-escape={materialSearch ? "" : undefined}
+              value={materialSearch}
+              placeholder={tE("material.search")}
+              aria-label={tE("material.search")}
+              onChange={setMaterialSearch}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && materialSearch && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                  event.stopPropagation();
+                  setMaterialSearch("");
+                }
+              }}
+            />
+            {/* 名前や使う場面は追加ダイアログでプレビューを見ながら決める。一覧の上に常設の入力欄は置かない。 */}
+            <Button tone="secondary" disabled={materialsLoading} onClick={() => openMaterialAddDialog()}>
+              <Plus size={15} aria-hidden="true" />
+              {tE("material.saveSelection")}
+            </Button>
+          </div>
+          {materialError && <p className="material-library-error" role="alert">{materialError}</p>}
+          <div className="material-library-list">
+            {materialsLoading && materials.length === 0 ? (
+              [0, 1, 2, 3].map((index) => (
+                <div className="material-library-item material-library-item--loading" key={index} aria-hidden="true">
+                  <span className="ui-shimmer-surface" />
+                  <span className="ui-shimmer-surface" />
                 </div>
-              ) : (
-                  visibleMaterials.map((material) => {
-                    const labels = [...(material.tags ?? []), ...(material.visualConcepts ?? [])].slice(0, 3);
-                    return (
-                    <article className="material-library-item" key={material.id}>
-                      <button
-                        type="button"
-                        className="material-library-item-insert"
-                        aria-label={tE("material.insertNamed", { name: material.name })}
-                        title={tE("material.insertNamed", { name: material.name })}
-                        onClick={() => insertMaterialFromDialog(material)}
-                      >
-                        <MaterialPreview material={material} />
-                      </button>
-                      <div className="material-library-item-main">
-                        <div className="material-library-item-title">
-                          <strong>{material.name}</strong>
-                          {isOfficialMaterial(material) && <span className="material-library-official-badge">{tE("material.official")}</span>}
+              ))
+            ) : visibleMaterials.length === 0 ? (
+              <div className="material-library-empty">
+                <span className="material-library-empty-icon" aria-hidden="true"><Library size={20} /></span>
+                <strong>{tE(searching ? "material.noMatches" : "material.empty")}</strong>
+                {!searching && <span>{tE("material.emptyHint")}</span>}
+              </div>
+            ) : (
+              visibleMaterials.map((material) => {
+                const labels = [...(material.tags ?? []), ...(material.visualConcepts ?? [])].slice(0, 3);
+                return (
+                  <article className="material-library-item" key={material.id}>
+                    <button
+                      type="button"
+                      className="material-library-item-insert"
+                      aria-label={tE("material.insertNamed", { name: material.name })}
+                      title={tE("material.insertNamed", { name: material.name })}
+                      onClick={() => insertMaterialFromDialog(material)}
+                    >
+                      <MaterialPreview material={material} />
+                    </button>
+                    <div className="material-library-item-main">
+                      <div className="material-library-item-title">
+                        <strong>{material.name}</strong>
+                        {isOfficialMaterial(material) && <span className="material-library-official-badge">{tE("material.official")}</span>}
+                      </div>
+                      {material.description && (
+                        <p className="material-library-item-desc">{material.description}</p>
+                      )}
+                      {labels.length > 0 && (
+                        <div className="material-library-item-tags">
+                          {labels.map((label) => (
+                            <span className="material-library-tag" key={label}>{label}</span>
+                          ))}
                         </div>
-                        {material.description && (
-                          <p className="material-library-item-desc">{material.description}</p>
-                        )}
-                        {labels.length > 0 && (
-                          <div className="material-library-item-tags">
-                            {labels.map((label) => (
-                              <span className="material-library-tag" key={label}>{label}</span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                      <div className="material-library-item-actions">
-                        <button
-                          type="button"
-                          className="icon-button small"
-                          title={tE("material.actions")}
-                          aria-label={tE("material.actionsFor", { name: material.name })}
-                          aria-haspopup="menu"
-                          aria-expanded={materialActionMenu?.materialId === material.id}
-                          onClick={(event) => openMaterialActionMenu(event, material)}
-                        >
-                          <MoreHorizontal size={15} />
-                        </button>
-                      </div>
-                    </article>
-                    );
-                  })
-              )}
-            </div>
-          </section>
-        </div>
-      )}
+                      )}
+                    </div>
+                    <div className="material-library-item-actions">
+                      <IconButton
+                        label={tE("material.actionsFor", { name: material.name })}
+                        title={tE("material.actions")}
+                        size="sm"
+                        tone="secondary"
+                        aria-haspopup="menu"
+                        aria-expanded={materialActionMenu?.materialId === material.id}
+                        onClick={(event) => openMaterialActionMenu(event, material)}
+                      >
+                        <MoreHorizontal size={15} aria-hidden="true" />
+                      </IconButton>
+                    </div>
+                  </article>
+                );
+              })
+            )}
+          </div>
+        </ModalBody>
+      </ModalFrame>
 
       {materialLibraryOpen && materialActionMenu && materialActionMenuItem && (
         <MaterialActionMenu
@@ -157,6 +158,7 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
           onInsert={insertMaterialFromDialog}
           onRename={startEditingMaterial}
           onDelete={deleteMaterial}
+          onClose={() => setMaterialActionMenu(null)}
         />
       )}
 
@@ -185,24 +187,11 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
         </InfoDialog>
       )}
 
-      {materialAddDialogOpen && materialAddContent && (
-        <div className="material-add-backdrop" data-modal-backdrop="" role="presentation" onPointerDown={closeMaterialAddDialog}>
-          <section
-            className="material-add-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-label={tE("material.add")}
-            onPointerDown={(event) => event.stopPropagation()}
-          >
-            <header className="material-add-header">
-              <div>
-                <h2>{tE("material.add")}</h2>
-                <p>{tE("material.addDescription")}</p>
-              </div>
-              <button type="button" className="icon-button" title={tE("common.close")} aria-label={tE("common.close")} onClick={closeMaterialAddDialog}>
-                <X size={16} />
-              </button>
-            </header>
+      {/* 閉じる・取消・Esc・背面の押下はどれも closeMaterialAddDialog (入れた名前と説明は捨てる)。 */}
+      <ModalFrame open={materialAddDialogOpen && materialAddContent !== null} size="sm" onDismiss={closeMaterialAddDialog}>
+        <ModalHeader title={tE("material.add")} description={tE("material.addDescription")} onClose={closeMaterialAddDialog} />
+        <ModalBody>
+          {materialAddContent && (
             <div className="material-add-body">
               <MaterialContentPreview content={materialAddContent} title={materialAddName || tE("material.title")} />
               <label className="material-add-name-field">
@@ -211,15 +200,13 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
                   type="text"
                   value={materialAddName}
                   aria-label={tE("material.name")}
-                  autoFocus
+                  data-modal-initial-focus
                   onChange={(event) => setMaterialAddName(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter") {
+                    // 変換を確定する Enter では追加しない。
+                    if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
                       event.preventDefault();
                       void confirmMaterialAddDialog();
-                    } else if (event.key === "Escape") {
-                      event.preventDefault();
-                      closeMaterialAddDialog();
                     }
                   }}
                 />
@@ -234,18 +221,18 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
               />
               {materialError && <p className="material-library-error" role="alert">{materialError}</p>}
             </div>
-            <footer className="material-add-actions">
-              <button type="button" className="button secondary" onClick={closeMaterialAddDialog}>
-                {tE("common.cancel")}
-              </button>
-              <button type="button" className="button primary" disabled={materialsLoading} onClick={() => void confirmMaterialAddDialog()}>
-                {materialsLoading ? <Loader2 className="save-state-spinner" size={14} /> : <PlusCircle size={15} />}
-                {tE("material.add")}
-              </button>
-            </footer>
-          </section>
-        </div>
-      )}
+          )}
+        </ModalBody>
+        <footer className="material-add-actions">
+          <Button tone="secondary" onClick={closeMaterialAddDialog}>
+            {tE("common.cancel")}
+          </Button>
+          <Button tone="primary" disabled={materialsLoading} onClick={() => void confirmMaterialAddDialog()}>
+            {materialsLoading ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <PlusCircle size={15} aria-hidden="true" />}
+            {tE("material.add")}
+          </Button>
+        </footer>
+      </ModalFrame>
     </>
   );
 }

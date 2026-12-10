@@ -16,6 +16,7 @@ import { createPortal } from "react-dom";
 
 import { MenuPortalHostProvider, MenuSubTrigger } from "./Menu";
 import styles from "./Menu.module.css";
+import { returnModalFocusTo } from "./Modal";
 import { POPOVER_LAYER_PROPS, stopEscapePropagation } from "./popover-layer";
 
 export {
@@ -112,6 +113,7 @@ function moveTabFocusAmongControls(event: KeyboardEvent<HTMLDivElement>, itemBef
  *   メニューだけを閉じる。
  * - 焦点: 開くとメニューへ移り、閉じたとき焦点がメニューと一緒に消えていれば、開く前の場所 (本文・
  *   キャンバス・一覧の行) へ戻す。項目の操作が焦点を別の所 (名前の入力欄など) へ移したときは動かさない。
+ *   項目がダイアログを開いたときは、ダイアログを閉じたら開く前の場所へ戻る (`returnModalFocusTo`)。
  * - 置き場所: `Menu` と同じく、ダイアログの中で開いたらそのダイアログの背面 (フォーカスの範囲)、それ以外は
  *   body。トリガーが無いので、`point` にある要素 (無ければ焦点のある要素) から決める。
  * - メニューの中の操作は React の親 (キャンバスなど) へ伝えない。メニューは呼び出し側の React の木の中に
@@ -234,6 +236,8 @@ export function ContextMenu({
                 const focusLeftWithMenu = !active || active === document.body || Boolean(contentRef.current?.contains(active));
                 const target = returnFocus;
                 if (focusLeftWithMenu && target?.isConnected) target.focus({ preventScroll: true });
+                // 項目がダイアログを開いたときは、閉じたら開く前の場所へ戻るように、その場所をダイアログに渡す。
+                else if (!focusLeftWithMenu && active && target?.isConnected) returnModalFocusTo(active, target);
               }}
             >
               {children}

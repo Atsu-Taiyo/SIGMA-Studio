@@ -16,6 +16,7 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger,
 } from "./ContextMenu";
+import { ModalFrame } from "./Modal";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -360,6 +361,51 @@ describe("ContextMenu", () => {
     const target = item("複製");
     await press(target, "ArrowDown");
     expect(canvasEvents).toEqual([]);
+  });
+
+  it("gives focus back to where the menu opened from after a dialog that an item opened closes", async () => {
+    // happy-dom has no layout, so give the dialog's focus helpers a visible client rect.
+    const rects = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList);
+    // 本文の右クリックメニュー →「素材に追加」でダイアログ (素材の追加) を開く、と同じ形。
+    function DialogHarness() {
+      const [menuOpen, setMenuOpen] = useState(false);
+      const [dialogOpen, setDialogOpen] = useState(false);
+      return (
+        <div>
+          <textarea aria-label="本文" />
+          <button type="button" id="open-menu" onClick={() => setMenuOpen(true)}>メニューを開く</button>
+          {menuOpen && (
+            <ContextMenu aria-label="本文操作" point={{ x: 40, y: 60 }} onClose={() => setMenuOpen(false)}>
+              <ContextMenuItem onSelect={() => setDialogOpen(true)}>素材に追加</ContextMenuItem>
+            </ContextMenu>
+          )}
+          <ModalFrame open={dialogOpen} ariaLabel="素材の追加" onDismiss={() => setDialogOpen(false)}>
+            <input aria-label="素材の名前" data-modal-initial-focus />
+          </ModalFrame>
+        </div>
+      );
+    }
+    const nextFrame = () => act(async () => { await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve())); });
+    try {
+      render(<DialogHarness />);
+      const editor = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="本文"]')!;
+      editor.focus();
+      // click() は焦点を動かさない。本文に焦点があるまま開く (右クリックと同じ)。
+      act(() => document.querySelector<HTMLButtonElement>("#open-menu")!.click());
+      await press(menu()!, "ArrowDown");
+      await press(document.activeElement!, "Enter");
+      await settleFocusReturn();
+      await nextFrame();
+      expect(menu()).toBeNull();
+      // 焦点はダイアログに置いたまま、メニューの戻し先 (本文) へは動かさない。
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("素材の名前");
+
+      await press(document.activeElement!, "Escape");
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(document.activeElement).toBe(editor);
+    } finally {
+      rects.mockRestore();
+    }
   });
 
   it("opens inside the dialog it was opened from, so the dialog keeps focus within itself", async () => {

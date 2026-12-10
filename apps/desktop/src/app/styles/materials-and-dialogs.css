@@ -1,50 +1,12 @@
 
-
-.material-library-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 130;
-  display: grid;
-  place-items: center;
-  padding: var(--space-lg);
-  background: rgb(17 17 17 / 32%);
-}
-
 /* 素材ギャラリー: 見出し → 検索と追加 → カードの一覧。面の階層は薄い背景差と 1px の線で作り、
-   カードに影や持ち上がりは付けない (DESIGN.md > Elevation & Depth)。 */
-.material-library-dialog {
-  display: grid;
-  grid-template-rows: auto auto auto minmax(0, 1fr);
-  width: min(100%, var(--content-width-xl));
-  max-height: min(88vh, 820px);
-  overflow: hidden;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-dialog);
-  background: var(--background);
-  box-shadow: var(--shadow-floating);
-}
-
-.material-library-header {
+   カードに影や持ち上がりは付けない (DESIGN.md > Elevation & Depth)。
+   枠と見出しは ModalFrame / ModalHeader。本文は検索と追加を固定し、一覧だけをスクロールさせる。 */
+.material-library-main {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-lg);
-  padding: var(--space-xl) var(--space-xl) var(--space-md);
-}
-
-.material-library-header h2 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 18px;
-  font-weight: 650;
-  line-height: 1.35;
-}
-
-.material-library-header p {
-  margin: var(--space-xs) 0 0;
-  color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1.55;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
 }
 
 .material-library-item input,
@@ -81,20 +43,16 @@
 
 .material-library-toolbar {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-xl) var(--space-lg);
+  padding: var(--space-md) var(--space-xl);
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .material-library-search {
   flex: 1 1 auto;
   min-width: 0;
-}
-
-.material-library-add {
-  flex: 0 0 auto;
-  height: 36px;
 }
 
 .material-library-error {
@@ -108,6 +66,7 @@
 
 .material-library-list {
   display: grid;
+  flex: 1 1 auto;
   grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
   align-content: start;
   gap: var(--space-lg);
@@ -395,94 +354,22 @@
   opacity: 1;
 }
 
-.material-library-item-actions .icon-button {
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-round);
-  background: var(--background);
-}
-
+/* 素材の「…」のメニュー (共通の ContextMenu)。controller が「…」の右端に揃えて左上の位置を決めるので、幅をその計算と揃える。 */
 .material-action-menu {
-  position: fixed;
-  z-index: 170;
-  display: grid;
   width: 188px;
-  padding: 6px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 12px;
-  background: var(--background);
-  box-shadow: 0 4px 10px rgba(17, 17, 17, 0.06), 0 18px 44px rgba(17, 17, 17, 0.14);
 }
 
-.material-action-menu button {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-  min-height: 34px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-primary);
-  font-size: 13px;
-  text-align: left;
-}
-
-.material-action-menu button.danger {
-  color: var(--danger);
-}
-
-.material-action-menu button:hover,
-.material-action-menu button:focus-visible {
-  background: var(--surface-muted);
-  outline: none;
-}
-
-.material-add-backdrop,
-.material-edit-backdrop,
-.info-dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-}
-
-.material-add-backdrop {
-  z-index: 155;
-  background: rgba(17, 17, 17, 0.24);
-}
-
-.material-edit-backdrop {
-  z-index: 185;
-  background: rgba(17, 17, 17, 0.3);
-}
-
-.info-dialog-backdrop {
-  z-index: 205;
-  background: rgba(17, 17, 17, 0.34);
-}
-
-.material-add-dialog,
-.material-edit-dialog {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  width: min(460px, calc(100vw - 48px));
-  max-height: min(640px, calc(100vh - 48px));
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--background);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.18);
-}
-
-.material-edit-dialog {
-  width: min(1080px, calc(100vw - 48px));
-  max-height: min(780px, calc(100vh - 48px));
+/* 素材の編集の本文。枠と見出しは ModalFrame / ModalHeader、保存のボタンは下の .material-add-actions。 */
+.material-edit-main {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
 }
 
 .material-edit-layout {
   display: grid;
+  flex: 1 1 auto;
   grid-template-columns: minmax(0, 1fr) 340px;
   min-height: 0;
   overflow: hidden;
@@ -696,40 +583,10 @@
   justify-self: start;
 }
 
-.material-add-header {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.material-add-header h2 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 17px;
-}
-
-.material-add-header p {
-  margin: 3px 0 0;
-  color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.material-dialog-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
+/* 素材の追加の本文。余白とスクロールは ModalBody が持つ。 */
 .material-add-body {
   display: grid;
-  gap: 12px;
-  min-height: 0;
-  overflow: auto;
-  padding: 14px 16px;
+  gap: var(--space-md);
 }
 
 .material-add-body > .material-library-preview {
@@ -799,47 +656,20 @@
   min-height: 52px;
 }
 
+/* 素材の追加・編集のダイアログの下端のボタンの列 (PageSettingsDialog の下端と同じ並び)。 */
 .material-add-actions {
   display: flex;
+  flex: 0 0 auto;
   justify-content: flex-end;
-  gap: 8px;
-  padding: 12px 16px;
+  gap: var(--space-sm);
+  padding: var(--space-md) var(--space-xl);
   border-top: 1px solid var(--border-subtle);
 }
 
-.info-dialog {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  width: min(420px, calc(100vw - 48px));
-  max-height: min(520px, calc(100vh - 48px));
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--background);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.2);
-}
-
-.info-dialog-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.info-dialog-header h2 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 16px;
-}
-
+/* 説明だけのダイアログ (素材の「AIに伝わること」)。余白とスクロールは ModalBody が持つ。 */
 .info-dialog-body {
   display: grid;
-  gap: 10px;
-  min-height: 0;
-  overflow: auto;
-  padding: 14px 16px;
+  gap: var(--space-sm);
   color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.65;
@@ -1014,59 +844,23 @@
   font-size: 11px;
 }
 
-.template-gallery-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 130;
-  display: grid;
-  place-items: center;
-  padding: var(--space-lg);
-  background: rgb(17 17 17 / 32%);
-}
-
 /* テンプレートギャラリー: 見出し → ワークスペース・検索・保存 → カードの一覧。
-   サムネイルは印刷プレビューと同じ面の 1 ページ目上半分 (PagedThumbnailRenderer)。 */
-.template-gallery-dialog {
-  display: grid;
-  grid-template-rows: auto auto auto minmax(0, 1fr);
-  width: min(100%, var(--content-width-xl));
-  max-height: min(88vh, 820px);
-  overflow: hidden;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-dialog);
-  background: var(--background);
-  box-shadow: var(--shadow-floating);
-}
-
-.template-gallery-header {
+   サムネイルは印刷プレビューと同じ面の 1 ページ目上半分 (PagedThumbnailRenderer)。
+   枠と見出しは ModalFrame / ModalHeader。本文は上の列を固定し、一覧だけをスクロールさせる。 */
+.template-gallery-main {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-lg);
-  padding: var(--space-xl) var(--space-xl) var(--space-md);
-}
-
-.template-gallery-header h2 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 18px;
-  font-weight: 650;
-  line-height: 1.35;
-}
-
-.template-gallery-header p {
-  margin: var(--space-xs) 0 0;
-  color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1.55;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
 }
 
 .template-gallery-toolbar {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: var(--space-sm);
   min-width: 0;
-  padding: var(--space-sm) var(--space-xl) var(--space-lg);
+  padding: var(--space-md) var(--space-xl);
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -1129,11 +923,6 @@
   margin-left: auto;
 }
 
-.template-gallery-save-button {
-  flex: 0 0 auto;
-  height: 36px;
-}
-
 .template-gallery-error {
   margin: var(--space-md) var(--space-xl) 0;
   padding: var(--space-sm) var(--space-md);
@@ -1144,6 +933,7 @@
 }
 
 .template-gallery-body {
+  flex: 1 1 auto;
   min-height: 260px;
   overflow: auto;
   padding: var(--space-lg) var(--space-xl) var(--space-xl);
@@ -1332,12 +1122,6 @@
 .template-gallery-card:hover .template-gallery-card-actions,
 .template-gallery-card:focus-within .template-gallery-card-actions {
   opacity: 1;
-}
-
-.template-gallery-card-actions .icon-button {
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-round);
-  background: var(--background);
 }
 
 .workspace-reload-button {
