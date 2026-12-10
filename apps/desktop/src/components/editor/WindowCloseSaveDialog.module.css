@@ -1,0 +1,7 @@
+/* 説明と保存のエラー。どちらも本文の2行目以降まで読むので、行間をあけておく。 */
+.message {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
