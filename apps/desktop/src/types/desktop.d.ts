@@ -703,6 +703,8 @@ export type DesktopStorageChangeEvent =
 export interface DesktopWorkspaceSummary {
   sharingPending?: boolean;
   sharing?: import("@/lib/runtime/shared-catalog").LibrarySharingMetadata;
+  /** Made by the app for materials opened from public links. It and its folders cannot be shared. */
+  linkedMaterials?: true;
   id: string;
   name: string;
   createdAt: string;

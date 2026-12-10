@@ -505,14 +505,16 @@ export class DesktopSharedCatalog {
   }
   close(): void { ++this.visibilityGeneration; this.visible = false; if (this.timer) clearTimeout(this.timer); ++this.generation; }
   async start(source: LocalSharingTarget): Promise<CatalogSharingDetails> {
-    // Before anything of the share is written: public materials opened from links no longer go to this workspace,
-    // whichever account signs in later (that account's catalog does not know this workspace is shared).
-    if (source.kind === "workspace") await this.local.releaseLinkedMaterialWorkspace(source.workspaceId);
     const target = await this.mutate(async cache => {
       const existing = cache.nodeForLocal(source);
       const pendingShare = cache.data.operations[localTargetKey(source)];
       if (existing?.state === "active" && (!pendingShare || pendingShare.complete)) return cache.metadata(existing).target;
       const { name, overview } = await this.validateLocal(source);
+      // The workspace for public materials opened from links, and its folders, are never shared: new copies go there
+      // whoever is signed in. Read from the overview just validated, before anything of the share is written or sent.
+      if (source.kind !== "document" && overview.workspaces.find(workspace => workspace.id === source.workspaceId)?.linkedMaterials) {
+        throw new Error("LINKED_MATERIALS_NOT_SHAREABLE");
+      }
       if (source.kind === "document") {
         const document = await this.local.loadDocument(source.fileId);
         if (!document) throw new Error("TARGET_UNAVAILABLE");

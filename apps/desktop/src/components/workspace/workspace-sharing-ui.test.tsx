@@ -275,6 +275,37 @@ it("a valid target can be shared after automatic login without changing its iden
   expect(f.signInWithGoogle).toHaveBeenCalledOnce(); expect(f.catalog.start).toHaveBeenCalledWith(local);
 });
 
+describe("workspace for materials opened from links", () => {
+  const copy = "公開サイトのリンクから開いた教材を入れるワークスペースは、その中のフォルダも含めて共有できません。共有したい教材は、ほかのワークスペースへ移してから共有してください。";
+  const free = { canStartDocumentShare: true, documentShareSource: "free" as const, hierarchySharingEnabled: true, canStartHierarchyShare: false, hierarchyShareSource: "none" as const, participantLimit: 1 };
+  it.each([
+    { kind: "workspace" as const, local: { kind: "workspace" as const, workspaceId: "linked" } },
+    { kind: "folder" as const, local: { kind: "folder" as const, workspaceId: "linked", folderId: "f" } },
+  ])("says why its $kind cannot be shared, without signing in, a plan, or a start button", async ({ local }) => {
+    const f = setupCatalog(); f.signedOut();
+    act(() => root.render(<WorkspaceSharingDialog target={{ source: "local", local }} name="リンクから開いた教材" notShareable onClose={vi.fn()} onChanged={vi.fn()} />));
+    await settle(); await settle();
+    expect(document.body.textContent).toContain(copy);
+    expect(f.signInWithGoogle).not.toHaveBeenCalled();
+    expect(Array.from(document.querySelectorAll("button")).some(item => item.textContent === "共有を開始")).toBe(false);
+    expect(f.catalog.start).not.toHaveBeenCalled();
+    // Signed in on a plan that cannot share folders, it still explains this instead of offering the plan.
+    await act(async () => f.change({ state: "ready", actorId: "owner", revision: 2, capabilities: free })); await settle();
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    expect(document.body.textContent).toContain(copy);
+  });
+  it("shows the same reason when the app refuses a share the screen did not know about", async () => {
+    const f = setupCatalog();
+    vi.mocked(f.catalog.start).mockRejectedValue(new Error("Error invoking remote method 'shared-catalog:start': Error: LINKED_MATERIALS_NOT_SHAREABLE"));
+    const local = { kind: "workspace" as const, workspaceId: "linked" };
+    act(() => root.render(<WorkspaceSharingDialog target={{ source: "local", local }} name="リンクから開いた教材" onClose={vi.fn()} onChanged={vi.fn()} />));
+    await settle(); await click(button("共有を開始")); await settle();
+    expect(f.catalog.start).toHaveBeenCalledWith(local);
+    expect(document.body.textContent).toContain(copy);
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+});
+
 describe("Pro paywall entry", () => {
   const free = { canStartDocumentShare: true, documentShareSource: "free" as const, hierarchySharingEnabled: true, canStartHierarchyShare: false, hierarchyShareSource: "none" as const, participantLimit: 1 };
   const dialogs = () => Array.from(document.querySelectorAll('[role="dialog"]'));

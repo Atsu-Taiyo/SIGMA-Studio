@@ -147,6 +147,13 @@ function listWorkspaceOverviewWithTimeout(
 const subscribeNever = () => () => {};
 const serverEditorTabsRecord = () => null;
 
+/** The workspace for materials opened from public links, or a folder in it (never shared). */
+function isLinkedMaterialsTarget(target: LibrarySharingTarget, overview: WorkspaceOverview | null): boolean {
+  if (target.source !== "local" || target.local.kind === "document") return false;
+  const workspaceId = target.local.workspaceId;
+  return overview?.workspaces.some(workspace => workspace.id === workspaceId && workspace.linkedMaterials) ?? false;
+}
+
 export function WorkspaceManager() {
   const t = useT("workspace");
   const tc = useT("chrome");
@@ -1722,6 +1729,7 @@ export function WorkspaceManager() {
         if (result.fileId) navigateToAppRoute("/", { fileId: result.fileId, location: location ? encodeDocumentLocation(location) : undefined }); else void loadOverview(result.workspaceId);
       }} />}
       {sharingSelection && <WorkspaceSharingDialog target={sharingSelection.target} name={sharingSelection.name}
+        notShareable={isLinkedMaterialsTarget(sharingSelection.target, overview)}
         onClose={() => setSharingSelection(null)} onChanged={() => void loadOverview(activeWorkspaceId ?? undefined)} />}
       {createDialog && (
         <WorkspaceCreateDialog

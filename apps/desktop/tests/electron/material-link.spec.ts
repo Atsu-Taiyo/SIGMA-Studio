@@ -180,16 +180,17 @@ test("opens public materials from links at startup, through open-url and a secon
       const overview = await window.desktopAPI!.storage.getWorkspaceOverview();
       if (overview.state !== "ready") throw new Error("NO_LIBRARY");
       const files = await window.desktopAPI!.storage.listFiles();
-      return { files: files.map((file) => ({ title: file.title, workspaceId: file.workspaceId })), workspaces: overview.overview.workspaces.map((workspace) => ({ id: workspace.id, name: workspace.name })) };
+      return { files: files.map((file) => ({ fileId: file.fileId, title: file.title, workspaceId: file.workspaceId })), workspaces: overview.overview.workspaces.map((workspace) => ({ id: workspace.id, name: workspace.name, linkedMaterials: workspace.linkedMaterials })) };
     });
     const linkPlaces = new Set(placed.files.filter((file) => file.title.startsWith("リンク")).map((file) => file.workspaceId));
     expect(linkPlaces.size).toBe(1);
     const [linkPlace] = linkPlaces;
-    expect(placed.workspaces.find((workspace) => workspace.id === linkPlace)?.name).toBe("リンクから開いた教材");
+    expect(placed.workspaces.find((workspace) => workspace.id === linkPlace)).toEqual({ id: linkPlace, name: "リンクから開いた教材", linkedMaterials: true });
     expect(placed.workspaces.filter((workspace) => workspace.id !== linkPlace)).not.toHaveLength(0);
+    expect(placed.workspaces.filter((workspace) => workspace.linkedMaterials)).toHaveLength(1);
     // The safe-side paths of that place (R3) do not fire on the normal path.
     const ledger = path.join(root, "profile", "data", "logs", "ledger.log");
-    expect(existsSync(ledger) ? readFileSync(ledger, "utf8") : "").not.toMatch(/linked-material-(?:catalog-unread|place-unread|place-unsaved)/);
+    expect(existsSync(ledger) ? readFileSync(ledger, "utf8") : "").not.toMatch(/linked-material-(?:catalog-unread|workspace-unmarked)/);
     const savedFirst = await page.evaluate((fileId) => window.desktopAPI!.storage.loadDocument(fileId), startupCopy.fileId);
     expect(JSON.stringify(savedFirst)).toContain("EDIT_AFTER_LINK");
     // Only the secondary's primary downloaded: one request for each open, none from the exiting process.
@@ -247,6 +248,23 @@ test("opens public materials from links at startup, through open-url and a secon
     expect(await titles(page)).toEqual(before);
     await expect(page.locator(BODY).first()).toContainText("LINK_SHARED_IMAGE");
     await expect(page.locator('[data-testid="app-crash-screen"]')).toHaveCount(0);
+
+    // The workspace for public materials cannot be shared: the sharing dialog says why and offers no start.
+    await page.getByRole("button", { name: "ワークスペース", exact: true }).and(page.locator(".workspace-open-button")).click();
+    await page.locator("#workspace-sidebar").getByRole("button", { name: "リンクから開いた教材", exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "共有する" }).click();
+    const sharing = page.getByRole("dialog", { name: "「リンクから開いた教材」を共有" });
+    await expect(sharing).toContainText("公開サイトのリンクから開いた教材を入れるワークスペースは、その中のフォルダも含めて共有できません。共有したい教材は、ほかのワークスペースへ移してから共有してください。");
+    await expect(sharing.getByRole("button", { name: "共有を開始" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(sharing).toHaveCount(0);
+    // Its materials move to my other workspaces as any other material does.
+    const [destination] = placed.workspaces.filter((workspace) => workspace.id !== linkPlace);
+    const moving = placed.files.find((file) => file.title === "リンク open-url")!;
+    expect((await page.evaluate(([fileId, workspaceId]) => window.desktopAPI!.storage.moveFileToWorkspace(fileId, workspaceId), [moving.fileId, destination.id] as const)).state).toBe("ready");
+    const moved = (await page.evaluate(() => window.desktopAPI!.storage.listFiles())).find((file) => file.fileId === moving.fileId);
+    expect(moved?.workspaceId).toBe(destination.id);
+    expect(JSON.stringify(await page.evaluate((fileId) => window.desktopAPI!.storage.loadDocument(fileId), moving.fileId))).toContain("LINK_OPEN_URL");
   } finally {
     await app?.close();
     await servers.close();

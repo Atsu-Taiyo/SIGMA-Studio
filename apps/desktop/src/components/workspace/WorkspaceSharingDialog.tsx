@@ -26,13 +26,15 @@ type Attempt = Parameters<typeof planPaywallReasonFromError>[1];
 const REMOVE = "remove";
 
 /** The captured target is immutable for the lifetime of this dialog, including OAuth. */
-export function WorkspaceSharingDialog({ target, name, onClose, onChanged, startTarget, onOpenDetails }: {
+export function WorkspaceSharingDialog({ target, name, onClose, onChanged, startTarget, onOpenDetails, notShareable = false }: {
   target: LibrarySharingTarget;
   name: string;
   onClose: () => void;
   onChanged: () => void;
   startTarget?: () => Promise<void>;
   onOpenDetails?: () => void;
+  /** The workspace for materials opened from public links, or a folder in it: it cannot be shared. */
+  notShareable?: boolean;
 }) {
   const t = useT("chrome");
   const [desktop] = useState(getDesktopBridge);
@@ -46,6 +48,7 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
+  const [refused, setRefused] = useState(false);
   const [invite, setInvite] = useState<{ token: string; tokenHash: string } | null>(null);
   const [role, setRole] = useState<GrantRole>("editor");
   const [copied, setCopied] = useState(false);
@@ -107,13 +110,14 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
     try { await action(); if (alive.current) { await refresh(); onChanged(); } }
     catch (cause) {
       if (!alive.current || (cause instanceof Error && cause.message.includes("AUTH_CANCELLED"))) return;
+      if (cause instanceof Error && cause.message.includes("LINKED_MATERIALS_NOT_SHAREABLE")) { setRefused(true); return; }
       const reason = attempted ? planPaywallReasonFromError(cause, attempted) : null;
       if (reason) setPaywall(reason); else setError(true);
     }
     finally { if (alive.current) setBusy(false); }
   };
   useEffect(() => {
-    if (status?.state !== "signed-out" || !configured || !auth || !catalog || attemptedAuth.current) return;
+    if (notShareable || status?.state !== "signed-out" || !configured || !auth || !catalog || attemptedAuth.current) return;
     attemptedAuth.current = true;
     const timer = window.setTimeout(() => {
       setSigningIn(true); setBusy(true);
@@ -127,7 +131,7 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
       }).finally(() => { if (alive.current) { setSigningIn(false); setBusy(false); } });
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [status?.state, configured, auth, catalog, refresh]);
+  }, [notShareable, status?.state, configured, auth, catalog, refresh]);
 
   const online = status?.state === "ready";
   const capabilities = details?.sharing.capabilities;
@@ -176,13 +180,16 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
 
   // Trying to share what the plan does not allow opens the paywall directly.
   // The sharing dialog would only have repeated the same limit in words.
-  const blockedStart = loaded && !details && !unavailable && !confirmation && needsUpgrade && paywallPlan !== null;
+  // Signing in or a plan would not help here: this place is never shared.
+  const linkedMaterials = (notShareable || refused) && !details;
+  const blockedStart = loaded && !details && !unavailable && !confirmation && needsUpgrade && paywallPlan !== null && !linkedMaterials;
   if (blockedStart && paywallPlan) {
     return <CollaborationPlanDialog billingAvailable={status?.capabilities?.billingAvailable} plan={paywallPlan} reason={startReason} onClose={onClose} />;
   }
 
   const title = t("collaboration.shareTitle", { name: details?.name ?? name });
-  const body = !catalog || !auth || configured === false ? <p className={styles.message}>{t("collaboration.unconfigured")}</p>
+  const body = linkedMaterials ? <p role="status" className={styles.message}>{t("collaboration.linkedMaterialsNotShareable")}</p>
+    : !catalog || !auth || configured === false ? <p className={styles.message}>{t("collaboration.unconfigured")}</p>
     : configured === null ? <SharingSkeleton />
     : status?.state === "signed-out" ? <Stack gap="md">
       <p className={styles.message}>{t("collaboration.signInRequired")}</p>

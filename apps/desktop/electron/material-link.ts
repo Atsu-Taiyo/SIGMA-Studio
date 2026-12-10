@@ -132,7 +132,8 @@ export type ReceivedMaterial = { filePath: string; source: { url: string; host: 
 /**
  * リンクの教材を、このPCだけに作る。共有のカタログでは作らない (利用者が共有を選んでいない外の教材を、
  * 共有の相手へ配らない)。入れるのは、この機能が作った個人用ワークスペース「リンクから開いた教材」だけ
- * (`createFileFromLink`)。既存のワークスペースから共有していないものを選ぶと、サインアウト中や別のアカウントでは
+ * (`createFileFromLink`。印は台帳のワークスペースの行の `linkedMaterials`)。このワークスペースとその中のフォルダは
+ * 共有できない。既存のワークスペースから共有していないものを選ぶと、サインアウト中や別のアカウントでは
  * 共有中のワークスペースを見分けられず、写しがそこへ入る。端末用のコピー・回収した写しの置き場所 (`privateFilePlace`) は変えない。
  */
 export async function createLinkedMaterialFile(
