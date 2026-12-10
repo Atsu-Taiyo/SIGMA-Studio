@@ -1,7 +1,9 @@
 "use client";
 
-import { Loader2, Trash2, X } from "lucide-react";
-import { useEffect } from "react";
+import { Loader2, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
+import { Inline, Stack } from "@/components/ui/layout";
 import { useT } from "@/lib/i18n/react";
 
 interface WorkspaceConfirmDialogProps {
@@ -14,6 +16,7 @@ interface WorkspaceConfirmDialogProps {
   onClose: () => void;
 }
 
+/** 教材一覧で消す前の確かめ。開くと「取消」に焦点を置き、続けて押した Enter で消さない。 */
 export function WorkspaceConfirmDialog({
   title,
   itemLabel,
@@ -27,69 +30,25 @@ export function WorkspaceConfirmDialog({
   // 既定値を引数に書くと、本体で宣言した `t` より前に評価されて TDZ で落ちる。
   const confirmLabel = confirmLabelProp ?? t("action.delete");
 
-  useEffect(() => {
-    const closeDialogOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", closeDialogOnEscape);
-    return () => window.removeEventListener("keydown", closeDialogOnEscape);
-  }, [onClose]);
-
   return (
-    <div
-      className="workspace-create-backdrop"
-      data-modal-backdrop=""
-      role="presentation"
-      onPointerDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-    >
-      <section
-        className="workspace-create-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="workspace-confirm-title"
-        onPointerDown={(event) => event.stopPropagation()}
-      >
-        <header className="workspace-create-header">
-          <div>
-            <h2 id="workspace-confirm-title">{title}</h2>
-            <p>{itemLabel}</p>
-          </div>
-          <button
-            type="button"
-            className="icon-button"
-            title={t("action.close")}
-            aria-label={t("action.close")}
-            onClick={onClose}
-          >
-            <X size={15} />
-          </button>
-        </header>
-        <div className="workspace-create-form">
+    <ModalFrame open size="sm" onDismiss={onClose}>
+      <ModalHeader title={title} description={itemLabel} onClose={onClose} />
+      <ModalBody>
+        <Stack gap="lg">
           <p className="workspace-delete-warning">{warning}</p>
-          <footer>
-            <button type="button" className="button secondary" onClick={onClose}>
+          <Inline justify="end" gap="sm">
+            <Button data-modal-initial-focus tone="secondary" onClick={onClose}>
               {t("action.cancel")}
-            </button>
-            <button
-              type="button"
-              className="button danger"
-              disabled={saving}
-              onClick={onConfirm}
-            >
+            </Button>
+            <Button tone="danger-solid" disabled={saving} onClick={onConfirm}>
               {saving
-                ? <Loader2 className="workspace-spin" size={15} />
-                : <Trash2 size={15} />}
+                ? <Loader2 className="workspace-spin" size={15} aria-hidden="true" />
+                : <Trash2 size={15} aria-hidden="true" />}
               {confirmLabel}
-            </button>
-          </footer>
-        </div>
-      </section>
-    </div>
+            </Button>
+          </Inline>
+        </Stack>
+      </ModalBody>
+    </ModalFrame>
   );
 }

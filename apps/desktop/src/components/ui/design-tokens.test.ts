@@ -279,20 +279,20 @@ describe("design tokens", () => {
     expect(modalSource).toContain("onPointerDown={handlePointerDown}");
     expect(modalSource).toContain("event.target === event.currentTarget");
 
-    // ページ設定・書き出しの完了は共通の ModalFrame に移った (上の Modal.tsx の検査が受け持つ)。
-    for (const path of ["../editor/PageSettingsDialog.tsx", "../print/PdfExportSuccessDialog.tsx"]) {
-      expect(readFileSync(new URL(path, import.meta.url), "utf8")).toContain("<ModalFrame");
-    }
+    // ページ設定・書き出しの完了・素材・テンプレート・教材一覧の作成と削除は共通の ModalFrame に移った
+    // (上の Modal.tsx の検査が受け持つ)。
     for (const path of [
+      "../editor/PageSettingsDialog.tsx",
+      "../print/PdfExportSuccessDialog.tsx",
       "../editor/editor-shell/material-dialogs.tsx",
+      "../editor/editor-shell/material-library-dialogs.tsx",
       "../templates/TemplateGallery.tsx",
       "../workspace/WorkspaceCreateDialog.tsx",
-      "../workspace/WorkspaceDeleteDialog.tsx",
+      "../workspace/WorkspaceConfirmDialog.tsx",
     ]) {
       const source = readFileSync(new URL(path, import.meta.url), "utf8");
-      expect(source).toContain('aria-modal="true"');
-      expect(source).toContain('data-modal-backdrop=""');
-      expect(source).toContain("onPointerDown");
+      expect(source).toContain("<ModalFrame");
+      expect(source).not.toContain('aria-modal="true"');
     }
   });
 

@@ -304,7 +304,10 @@ export function MaterialEditSurface({
 
   return (
     <div className="material-edit-layout" role="group" aria-label={t("asset.editTitle", { replace: { title } })}>
-      <div className="material-edit-stage">
+      {/* 本文と図を編集する面 (道具のツールバーと紙面)。ここで押した Esc は面の中の操作 (図中の文字の編集を終える・
+          メニューを閉じるなど) に使い、包むダイアログは閉じない。図形の道具を選んだ後は焦点がツールバーにあるので、
+          ツールバーも含める。 */}
+      <div className="material-edit-stage" data-owns-escape="">
         <MaterialToolbar
           activeOverlayTool={activeOverlayTool}
           overlayInteractionEnabled={overlayInteractionEnabled}

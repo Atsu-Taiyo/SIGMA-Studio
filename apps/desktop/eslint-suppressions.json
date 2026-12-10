@@ -71,22 +71,16 @@
   },
   "src/app/styles/materials-and-dialogs.css": {
     "design-system/color-token": {
-      "count": 16
-    },
-    "design-system/font-size-scale": {
-      "count": 1
+      "count": 8
     },
     "design-system/radius-token": {
-      "count": 17
+      "count": 13
     },
     "design-system/shadow-token": {
-      "count": 10
+      "count": 7
     },
     "design-system/spacing-token": {
-      "count": 63
-    },
-    "design-system/z-index-token": {
-      "count": 6
+      "count": 47
     }
   },
   "src/app/styles/math-and-comments.css": {
@@ -159,22 +153,22 @@
   },
   "src/app/styles/workspace.css": {
     "design-system/color-token": {
-      "count": 21
+      "count": 19
     },
     "design-system/font-size-scale": {
       "count": 1
     },
     "design-system/radius-token": {
-      "count": 25
+      "count": 24
     },
     "design-system/shadow-token": {
-      "count": 10
+      "count": 9
     },
     "design-system/spacing-token": {
-      "count": 66
+      "count": 60
     },
     "design-system/z-index-token": {
-      "count": 9
+      "count": 8
     }
   },
   "src/components/branding/SigmaMark.module.css": {
@@ -449,25 +443,6 @@
       "count": 1
     }
   },
-  "src/components/editor/editor-shell/material-dialogs.tsx": {
-    "design-system/use-button": {
-      "count": 1
-    },
-    "design-system/use-menu": {
-      "count": 1
-    },
-    "design-system/use-modal-frame": {
-      "count": 2
-    }
-  },
-  "src/components/editor/editor-shell/material-library-dialogs.tsx": {
-    "design-system/use-button": {
-      "count": 3
-    },
-    "design-system/use-modal-frame": {
-      "count": 2
-    }
-  },
   "src/components/editor/editor-shell/selection-toolbar/TextSelectionTools.tsx": {
     "design-system/use-icon-button": {
       "count": 6
@@ -560,14 +535,6 @@
       "count": 2
     }
   },
-  "src/components/templates/TemplateGallery.tsx": {
-    "design-system/use-button": {
-      "count": 1
-    },
-    "design-system/use-modal-frame": {
-      "count": 1
-    }
-  },
   "src/components/tiptap/inline-math-tex-editor.module.css": {
     "design-system/radius-token": {
       "count": 1
@@ -637,30 +604,6 @@
       "count": 2
     },
     "design-system/shadow-token": {
-      "count": 1
-    }
-  },
-  "src/components/workspace/WorkspaceConfirmDialog.tsx": {
-    "design-system/use-button": {
-      "count": 2
-    },
-    "design-system/use-modal-frame": {
-      "count": 1
-    }
-  },
-  "src/components/workspace/WorkspaceCreateDialog.tsx": {
-    "design-system/use-button": {
-      "count": 3
-    },
-    "design-system/use-modal-frame": {
-      "count": 1
-    }
-  },
-  "src/components/workspace/WorkspaceDeleteDialog.tsx": {
-    "design-system/use-button": {
-      "count": 2
-    },
-    "design-system/use-modal-frame": {
       "count": 1
     }
   },
