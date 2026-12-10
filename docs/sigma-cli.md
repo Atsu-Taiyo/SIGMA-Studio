@@ -38,7 +38,7 @@ node sigma.cjs tools read_local_document
 | `read <fileId> [--full]` | 最新の文書 revision と教材の概要を読む。`--full` で SigmaDoc JSON を読む |
 | `tools [name]` | 利用できるツールの一覧、または指定ツールの説明と `inputSchema` を返す |
 | `call <tool> [--input <json> \| --input-file <path>] [--dry-run] [--draft-out <file>] [--yes]` | 公開ツールを呼ぶ。`--dry-run --draft-out <file>` で適用前プレビュー用の下書き JSON を保存する |
-| `preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook]` | `--dry-run --draft-out` の下書きを共有教材へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG として出力する（`--png-dir` は空または新規フォルダのみ許可。ページ画像はそのフォルダの中の一時フォルダに作ってから置くので、同じフォルダへ同時に書き出しても片方だけが成功し、ページは混ざらない。欠けた画像は PDF と同じく `PDF_IMAGE_UNAVAILABLE` で失敗） |
+| `preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook]` | `--dry-run --draft-out` の下書きを共有教材へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG として出力する（`--png-dir` は空または新規フォルダのみ許可。ページ画像はそのフォルダの中の一時フォルダに作ってから置くので、同じフォルダへ同時に書き出しても片方だけが成功し、ページは混ざらない。`--pdf` も一時ファイルに書いてからページ画像の後に名前を変え、PDF を保存できなかったときはその回に置いたページ画像を片付けるので、保存先を直して同じコマンドで再試行できる。欠けた画像は PDF と同じく `PDF_IMAGE_UNAVAILABLE` で失敗） |
 | `pdf <fileId> <output.pdf> [--output-profile teacher\|student\|answerBook]` | 教材を PDF に書き出す。既定はアプリの「PDFを書き出し」（解答つき）と同じ紙面になる（[PDF に書き出す](#pdf-に書き出す)） |
 | `mcp [--yes]` | 同じ共有教材ツールを stdio MCP で提供する（stdout は JSON-RPC のみ） |
 

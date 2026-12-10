@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -498,6 +498,44 @@ test("two previews into the same new PNG folder at once: one succeeds, and the f
   const both = await runCli(["--profile", profileDir, "preview", drafts[1]!, "--pdf", path.join(together, "preview.pdf"), "--png-dir", together], env);
   expect(both.exitCode, JSON.stringify(both.output)).toBe(0);
   expect(readdirSync(together).sort()).toEqual(["page-1.png", "preview.pdf"]);
+});
+
+test("a PDF that cannot be saved leaves no page images, and the same preview succeeds once it can", async () => {
+  test.skip(process.getuid?.() === 0, "root can write into a read-only folder");
+  test.setTimeout(240_000);
+  server.access = "write";
+  const profileDir = path.join(directory, "profile");
+  const fileId = server.share(worksheet(1));
+  const read = await runCli(["--profile", profileDir, "read", fileId], env);
+  expect(read.exitCode).toBe(0);
+  const draftPath = path.join(directory, "retry-draft.json");
+  const dryRun = await runCli(["--profile", profileDir, "call", "insert_content", "--input", JSON.stringify({
+    fileId,
+    expectedRevision: (read.output.data as { file: { revision: number } }).file.revision,
+    targetId: "END_OF_DOCUMENT",
+    content: { format: "markdown", markdown: "保存先を直して再試行" },
+  }), "--dry-run", "--draft-out", draftPath], env);
+  expect(dryRun.exitCode, JSON.stringify(dryRun.output)).toBe(0);
+
+  const locked = path.join(directory, "locked");
+  mkdirSync(locked);
+  const pngDir = path.join(directory, "retry-pngs");
+  const preview = ["--profile", profileDir, "preview", draftPath, "--pdf", path.join(locked, "preview.pdf"), "--png-dir", pngDir];
+  chmodSync(locked, 0o555);
+  try {
+    const failed = await runCli(preview, env);
+    expect(failed).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "INVALID_OUTPUT", message: expect.stringContaining("PDF") } } });
+    expect(existsSync(pngDir), "the PNG folder is as it was before the command").toBe(false);
+    expect(readdirSync(locked)).toEqual([]);
+  } finally {
+    chmodSync(locked, 0o755);
+  }
+
+  const retried = await runCli(preview, env);
+  expect(retried.exitCode, JSON.stringify(retried.output)).toBe(0);
+  expect(retried.output).toMatchObject({ ok: true, pageCount: 1, pdf: path.join(locked, "preview.pdf"), pngFiles: [path.join(pngDir, "page-1.png")] });
+  expect(readdirSync(pngDir)).toEqual(["page-1.png"]);
+  expect(readdirSync(locked)).toEqual(["preview.pdf"]);
 });
 
 test("PNG-only preview refuses a material with an unavailable image just like PDF does", async () => {

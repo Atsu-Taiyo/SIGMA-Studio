@@ -19,6 +19,7 @@ import {
   installChromium,
   PLAYWRIGHT_VERSION,
 } from "./chromium";
+import { AgentCliError } from "./agent-client";
 import { inlineStoredImages, preparePngDirectory, writePngPages } from "./pdf-export";
 import { readEmbeddedArchive, unpackPrintAssets } from "./print-assets";
 
@@ -612,6 +613,28 @@ it("leaves no page, staging folder or created folder behind when a PNG export fa
   expect(readdirSync(existing)).toEqual(["notes.txt"]);
 });
 
+it("takes back the pages it published when the PDF cannot be saved after them, so the same export can run again", async () => {
+  const pages = (index: number) => Promise.resolve(Buffer.from(`page-${index + 1}`));
+  const pdfNotSaved = () => Promise.reject(new AgentCliError("INVALID_OUTPUT", "PDF を書き込めませんでした: /locked/preview.pdf（EACCES）"));
+
+  const fresh = path.join(directory, "pdf-not-saved-fresh");
+  await expect(writePngPages(fresh, 2, pages, pdfNotSaved)).rejects.toMatchObject({ code: "INVALID_OUTPUT", message: expect.stringContaining("PDF") });
+  expect(existsSync(fresh)).toBe(false);
+  // Once the PDF can be saved, the same export succeeds; the PDF is saved only after every page is in place.
+  let pagesAtCommit: string[] = [];
+  const files = await writePngPages(fresh, 2, pages, async () => { pagesAtCommit = readdirSync(fresh).filter((name) => name.endsWith(".png")).sort(); });
+  expect(files).toEqual([path.join(fresh, "page-1.png"), path.join(fresh, "page-2.png")]);
+  expect(pagesAtCommit).toEqual(["page-1.png", "page-2.png"]);
+  expect(readdirSync(fresh).sort()).toEqual(["page-1.png", "page-2.png"]);
+
+  // A folder that was there before stays, empty.
+  const existing = path.join(directory, "pdf-not-saved-existing");
+  mkdirSync(existing);
+  await expect(writePngPages(existing, 1, pages, pdfNotSaved)).rejects.toMatchObject({ code: "INVALID_OUTPUT" });
+  expect(readdirSync(existing)).toEqual([]);
+  expect(await writePngPages(existing, 1, pages, async () => undefined)).toEqual([path.join(existing, "page-1.png")]);
+});
+
 it("preparePngDirectory rejects non-empty directories so stale preview pages cannot mix with new output", async () => {
   const freshDir = path.join(directory, "fresh-pngs");
   expect(await preparePngDirectory(freshDir)).toBe(freshDir);
@@ -620,8 +643,9 @@ it("preparePngDirectory rejects non-empty directories so stale preview pages can
   mkdirSync(emptyDir, { recursive: true });
   expect(await preparePngDirectory(emptyDir)).toBe(emptyDir);
 
-  // Another export still building its pages here has not published anything yet.
-  mkdirSync(path.join(emptyDir, ".sigma-png-AbC123"));
+  // What other exports are still writing here (page images, a PDF before its rename) is not published yet.
+  mkdirSync(path.join(emptyDir, ".sigma-pending-AbC123"));
+  writeFileSync(path.join(emptyDir, ".sigma-pending-4242-preview.pdf"), "%PDF-");
   expect(await preparePngDirectory(emptyDir)).toBe(emptyDir);
 
   writeFileSync(path.join(emptyDir, "page-2.png"), "stale");
