@@ -766,8 +766,11 @@ export class DesktopSharedCatalog {
         return this.mutate(async cache => this.createdFile(await this.createNode(cache, parent, "document", input.document.metadata.title, input.document)));
       },
       privateFilePlace: async () => {
-        await this.account(); const cache = this.cache; if (!cache) return undefined;
-        return this.local.personalFilePlace(this.sharedPlaces(cache));
+        await this.account();
+        // Signed out there is no live catalog, yet a workspace I shared keeps its id on this PC: a copy put there now
+        // would be listed in the share once I sign in again. Every account's saved catalog still says which are shared.
+        const caches = this.cache ? [this.cache] : await CatalogCache.openSaved(this.directory);
+        return this.local.personalFilePlace(new Set([SHARED_ITEMS_WORKSPACE_ID, ...caches.flatMap(cache => [...this.sharedPlaces(cache)])]));
       },
       duplicateFile: async fileId => {
         await this.account(); const node = this.find(fileId, "document"); if (!node) return undefined;

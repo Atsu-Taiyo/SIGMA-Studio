@@ -1077,6 +1077,27 @@ it("creates a public material from a link on this PC only, even when my first wo
   expect(await ledgerEvents(f.directory)).toEqual([]);
 });
 
+it("keeps a public material opened while signed out out of the workspace I share, after I sign in again", async () => {
+  const f = await fixture();
+  const { workspaceId, creates } = await ownedSharedDefaultWorkspace(f);
+  // Signed out, this PC has no live catalog, but the workspace I shared keeps its id here.
+  f.setActor(null);
+  await f.catalog.refresh();
+  const created = await createLinkedMaterialFile(f.local, { document: createBlankDocument("サインアウト中の公開教材"), recoveryIssues: [] });
+  expect(created.file.workspaceId).not.toBe(workspaceId);
+  f.setActor("participant");
+  await f.catalog.refresh();
+  const shared = await f.catalog.overview(workspaceId);
+  if (shared.state !== "ready") throw new Error("OVERVIEW_NOT_READY");
+  expect(shared.overview.workspaces.find(workspace => workspace.id === workspaceId)?.sharing).toBeDefined();
+  expect(shared.overview.files.map(file => file.fileId)).not.toContain(created.file.fileId);
+  const listed = (await f.local.listFiles()).find(file => file.fileId === created.file.fileId);
+  expect(listed?.workspaceId).toBe(created.file.workspaceId);
+  expect(listed?.workspaceId).not.toBe(workspaceId);
+  expect(listed?.sharing).toBeUndefined();
+  expect(creates).toEqual([]);
+});
+
 it("still creates a no-place material in an unshared first workspace on this PC only", async () => {
   const f = await fixture();
   const workspace = node("workspace"); f.setNodes([workspace]); await f.catalog.refresh();

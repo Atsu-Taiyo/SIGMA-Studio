@@ -74,14 +74,52 @@ test('NSIS includes the install script that registers sigma-studio: links, which
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
 
+/** The commands an installer macro runs, with nested macros and their parameters filled in. */
+function expandMacro(script, entry) {
+  const macros = new Map();
+  for (const match of script.matchAll(/^!macro (\S+)([^\n]*)\n([\s\S]*?)^!macroend/gm)) {
+    macros.set(match[1], { params: match[2].trim().split(/\s+/).filter(Boolean), body: match[3] });
+  }
+  const expand = (name, args = []) => {
+    const macro = macros.get(name);
+    assert.ok(macro, `missing macro ${name}`);
+    const body = macro.params.reduce((text, param, index) => text.replaceAll(`\${${param}}`, args[index]), macro.body);
+    return body.replace(/^\s*!insertmacro (\S+)([^\n]*)$/gm, (_, inner, rest) => expand(inner, rest.trim().split(/\s+/).filter(Boolean)));
+  };
+  return expand(entry).split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith(';'));
+}
+
+test('the installer writes sigma-studio: where the app itself does, and removes only what points at the exe it removes', async () => {
   const script = await readFile(INSTALLER_SCRIPT, 'utf8');
-  const macro = (name) => new RegExp(`!macro ${name}\\n([\\s\\S]*?)!macroend`).exec(script)?.[1] ?? '';
-  const key = 'SHELL_CONTEXT "Software\\Classes\\sigma-studio';
-  assert.ok(macro('customInstall').includes(`WriteRegStr ${key}" "URL Protocol" ""`));
-  assert.ok(macro('customInstall').includes(`WriteRegStr ${key}\\shell\\open\\command" "" '"$INSTDIR\\\${APP_EXECUTABLE_FILENAME}" "%1"'`));
-  // An update runs the old uninstaller first; the link must keep working.
-  assert.match(macro('customUnInstall'), /\$\{ifNot\} \$\{isUpdated\}\s+DeleteRegKey SHELL_CONTEXT "Software\\Classes\\sigma-studio"\s+\$\{endIf\}/);
+  // What Electron's app.setAsDefaultProtocolClient writes for this exe (HKCU only): "<exe>" "%1".
+  const command = `'"$INSTDIR\\\${APP_EXECUTABLE_FILENAME}" "%1"'`;
+  const key = 'Software\\Classes\\sigma-studio';
+
+  // Install: the chosen scope (HKLM for all users) and HKCU, which Windows prefers and the app writes at launch.
+  const install = expandMacro(script, 'customInstall');
+  assert.deepEqual([...new Set(install.filter((line) => line.startsWith('WriteRegStr')).map((line) => line.split(' ')[1]))], ['SHELL_CONTEXT', 'HKCU']);
+  for (const root of ['SHELL_CONTEXT', 'HKCU']) {
+    assert.ok(install.includes(`WriteRegStr ${root} "${key}\\shell\\open\\command" "" ${command}`));
+    assert.ok(install.includes(`WriteRegStr ${root} "${key}" "URL Protocol" ""`));
+  }
+
+  // Uninstall and update: in both places, delete only a link to the exe being removed; leave other installs alone.
+  const uninstall = expandMacro(script, 'customUnInstall');
+  assert.equal(uninstall.filter((line) => line.startsWith('DeleteRegKey')).length, 2);
+  for (const root of ['SHELL_CONTEXT', 'HKCU']) {
+    const read = uninstall.indexOf(`ReadRegStr $0 ${root} "${key}\\shell\\open\\command" ""`);
+    const remove = uninstall.indexOf(`DeleteRegKey ${root} "${key}"`);
+    assert.ok(read >= 0 && remove > read);
+    assert.equal(uninstall[remove - 1], `\${if} $0 == ${command}`);
+  }
+  // Not skipped on update: the old exe's link goes, and the new install writes its own afterwards.
+  assert.ok(!uninstall.some((line) => line.includes('isUpdated')));
+  const templates = path.join(path.dirname(require.resolve('app-builder-lib/package.json')), 'templates/nsis');
+  const section = await readFile(path.join(templates, 'installSection.nsh'), 'utf8');
+  assert.ok(section.indexOf('!insertmacro uninstallOldVersion') < section.indexOf('!insertmacro customInstall'));
+  assert.match(await readFile(path.join(templates, 'uninstaller.nsh'), 'utf8'), /Section "un\.\$\{UNINSTALL_SECTION_NAME\}"[\s\S]*?!insertmacro customUnInstall/);
 });
 
 test('AppX and macOS register sigma-studio: from the builder protocols', async () => {

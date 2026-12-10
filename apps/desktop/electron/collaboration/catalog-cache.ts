@@ -92,6 +92,28 @@ export class CatalogCache {
     cache.requested = onDisk;
     return cache;
   }
+  /**
+   * Every account's catalog saved on this PC, for reading only (never saved). Signed out there is no live catalog,
+   * but a workspace or folder I shared keeps its local id here, and these still say which ones are shared.
+   */
+  static async openSaved(directory: string): Promise<CatalogCache[]> {
+    let names: string[];
+    try {
+      names = await fs.readdir(directory);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw error;
+    }
+    const caches: CatalogCache[] = [];
+    for (const name of names.filter(item => /^catalog-[0-9a-f]{64}\.json$/.test(item)).sort()) {
+      const { actorId } = JSON.parse(await fs.readFile(path.join(directory, name), "utf8")) as Partial<CatalogData>;
+      if (typeof actorId !== "string") throw new Error("INVALID_CATALOG_CACHE");
+      const cache = await CatalogCache.open(directory, actorId);
+      if (path.basename(cache.file) !== name) throw new Error("INVALID_CATALOG_CACHE");
+      caches.push(cache);
+    }
+    return caches;
+  }
   save(): Promise<void> {
     const serialized = JSON.stringify(this.data);
     // Still wait for writes already queued so callers keep "durable on return".

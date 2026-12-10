@@ -145,6 +145,28 @@ describe("links among launch arguments", () => {
     });
   });
 
+  it.each(["darwin", "linux"] as const)("keeps a relative name with a colon as a file, at startup and from a second launch (%s)", (platform) => {
+    // macOS and Linux allow `:` in a file name. Only this app's links and clear URIs (`scheme://`) are not files.
+    const argv = ["/opt/Sigma Studio/sigma-studio", "Unit: review.sigma", "第2章: 微分 と 積分.sigma", "mailto: notes.sigma", publicLink];
+    const expected = {
+      documentPaths: ["/home/me/Unit: review.sigma", "/home/me/第2章: 微分 と 積分.sigma", "/home/me/mailto: notes.sigma"],
+      appLinks: [publicLink],
+    };
+    expect(launchRequestsFromArgv(argv, "/home/me", false, platform)).toEqual(expected);
+    // second-instance, with the secondary's own split and with argv only.
+    expect(forwardedLaunchRequests(argv, "/home/me", expected, false, platform)).toEqual(expected);
+    expect(forwardedLaunchRequests(argv, "/home/me", undefined, false, platform)).toEqual(expected);
+  });
+
+  it.skipIf(process.platform === "win32")("reads a file whose relative name has a colon", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "sigma-colon-name-"));
+    directories.push(directory);
+    await fs.writeFile(path.join(directory, "Unit: review.sigma"), "{}");
+    const queue = new ExternalDocumentOpenQueue(vi.fn());
+    queue.enqueue(launchRequestsFromArgv(["/opt/sigma-studio", "Unit: review.sigma"], directory, false).documentPaths);
+    expect(await queue.readNext()).toMatchObject({ filePath: path.join(directory, "Unit: review.sigma"), data: "{}" });
+  });
+
   it("puts nothing in the file queue when a link arrives at startup or from a second launch", async () => {
     const notify = vi.fn();
     const queue = new ExternalDocumentOpenQueue(notify);

@@ -32,7 +32,7 @@ const openLink = `sigma-studio://open?url=${encodeURIComponent(fileUrl)}`;
 ## アプリが受け取ってから開くまで
 
 1. **受け取る**: macOS は `open-url`、Windows は初回起動の引数と、起動中なら `second-instance` で届きます（[Electron のディープリンクの説明](https://www.electronjs.org/docs/latest/tutorial/launch-app-from-url-in-another-app)）。共有リンク（`sigma-studio://share/…`）と同じ入口 `openAppLink`（`electron/main.ts`）で受け、アプリ内ブラウザや画面内のリンクから届いたものも同じに扱います。二番目のプロセスはリンクを最初のプロセスへ渡して終わり、自分では取りに行きません。同じリンクが、取っている間や受け取ってから2秒の間にもう一度届いたら捨てます（二度押しや、ページがリンクへ移り続ける不具合で写しが積み上がらないように）。
-   - 引数は、パスとして解決する前に、アプリのリンク（`sigma-studio:` で始まるもの）とファイルに分けます。公開教材のリンクも `.sigma` で終わるので、分けないと作業フォルダからの相対パスとしてファイルの読み込みに回ってしまいます。ほかの URI（`https:`・`file:` など）もファイルとしては読みません（Windows のドライブ名 `C:` はパスのまま）。初回起動と `second-instance` は同じ関数で分けます（`launchRequestsFromArgv`・`forwardedLaunchRequests`、`electron/external-document-open.ts`）。
+   - 引数は、パスとして解決する前に、アプリのリンク（`sigma-studio:` で始まるもの）とファイルに分けます。公開教材のリンクも `.sigma` で終わるので、分けないと作業フォルダからの相対パスとしてファイルの読み込みに回ってしまいます。はっきり URI とわかるもの（`https://`・`file://` のように `scheme://` で始まるもの）もファイルとしては読みません。それ以外はパスのままです。macOS と Linux はファイル名にコロンを使えるので、`Unit: review.sigma` のような名前は今までどおり開きます（Windows のドライブ名 `C:` もパスのまま）。初回起動と `second-instance` は同じ関数で分けます（`launchRequestsFromArgv`・`forwardedLaunchRequests`、`electron/external-document-open.ts`）。
    - `sigma-studio://open` の形のリンクかどうかと、`url` が正しいかは別に見ます。`open` のリンクなのに `url` が無い・空・2つ以上あるときは、黙って捨てずに「開けなかったとき」のダイアログを出します。
 2. **判定する**: https であること、信頼する配り元であること、パスが `.sigma` で終わること、利用者名・パスワードが付いていないことを確かめます。通らなければ、通信せずに断ります。
 3. **取りに行く**: Electron の main プロセスが取ります（`electron/material-link.ts`）。Cookie や認証情報は送りません。User-Agent は `SigmaStudio/<版>` です。
@@ -43,7 +43,7 @@ const openLink = `sigma-studio://open?url=${encodeURIComponent(fileUrl)}`;
    - 共有の保管場所を指す画像（`sigma-doc-storage://…`）は、ここで外します（`src/lib/material-link-document.ts`）。画像の図形は残り、画像だけが無い状態で開きます。ほかの読めない画像と同じく、復旧の知らせ（「図形素材の形式が異なるため除外しました。」）を出します。
    - 断らずに外すのは、`file:` や `http(s):` を指す画像を外すのと同じ扱いにするためです。公開教材がそれを含むのは配る側の誤りで、本文やほかの図はそのまま使えます。外すのは main が教材を作る前なので、保存や表示の時点でこの参照はもうありません。共有サーバーへの問い合わせ（利用者のアカウントで）も、共有のセッションキャッシュの読み出しも起きません。
    - 受け付けた教材は main に置いたままにし、画面には「取れた」ことと配り元だけを知らせます。
-5. **開く**: 画面が今の教材を保存してから、main に作るよう頼みます（保存できなかったときは何も作らず、リンクは次の機会まで残ります）。main は、いつも**このPCだけの個人用ワークスペース**に**新しい教材**として作ります（新しい `docId`）。いちばん上のワークスペースを共有していても、共有の側（カタログ）には作りません。共有していないワークスペースが無ければ、個人用のワークスペースを作ります。既存の教材は上書きしません。同じリンクを二度開くと写しが2つでき、2つ目の名前は「…-2」になります。教材名は教材自身の題名（`metadata.title`。空ならファイル名）です。開いたら「教材を開きました」のダイアログで、配り元（ホスト名）・ワークスペースとフォルダ・保存先（このPC）と、サイトの教材とほかの教材は変わらないことを示します。
+5. **開く**: 画面が今の教材を保存してから、main に作るよう頼みます（保存できなかったときは何も作らず、リンクは次の機会まで残ります）。main は、いつも**このPCだけの個人用ワークスペース**に**新しい教材**として作ります（新しい `docId`）。いちばん上のワークスペースを共有していても、共有の側（カタログ）には作りません。共有していないワークスペースが無ければ、個人用のワークスペースを作ります。サインアウト中も同じです。そのときは共有のカタログが手元に無くても、このPCに残っている各アカウントのカタログの記録から、自分が共有したワークスペースとフォルダを避けます（避けないと、サインインし直したときに共有ワークスペースの一覧に出てしまう）。既存の教材は上書きしません。同じリンクを二度開くと写しが2つでき、2つ目の名前は「…-2」になります。教材名は教材自身の題名（`metadata.title`。空ならファイル名）です。開いたら「教材を開きました」のダイアログで、配り元（ホスト名）・ワークスペースとフォルダ・保存先（このPC）と、サイトの教材とほかの教材は変わらないことを示します。
 
 ### 開けなかったとき
 
@@ -85,12 +85,16 @@ const openLink = `sigma-studio://open?url=${encodeURIComponent(fileUrl)}`;
 | OS | 登録のしかた |
 |---|---|
 | macOS | electron-builder の `protocols` から `Info.plist` の `CFBundleURLTypes` が作られます。 |
-| Windows（インストーラー、NSIS） | NSIS は `protocols` を登録しません（ファイルの関連付けだけ）。そこで `apps/desktop/build/installer.nsh` が、インストール時に `Software\Classes\sigma-studio`（`URL Protocol` と `shell\open\command` = `"<exe>" "%1"`）を書き、アンインストールで消します（更新のときは消しません）。インストールしただけで、まだ起動していなくてもリンクが届きます。 |
+| Windows（インストーラー、NSIS） | GitHub のリリースで配っています（`Sigma-Studio-<版>-x64.exe` と自動更新の `latest.yml`）。NSIS は `protocols` を登録しません（ファイルの関連付けだけ）。そこで `apps/desktop/build/installer.nsh` が、インストール時に `Software\Classes\sigma-studio`（`URL Protocol` と `shell\open\command` = `"<exe>" "%1"`）を、選んだ範囲（「すべてのユーザー」なら HKLM、「このユーザーだけ」なら HKCU）と HKCU の両方に書きます。インストールしただけで、まだ起動していなくてもリンクが届きます。アンインストールと更新では、その2か所のうち、消す exe を指している行だけを消します（ほかの場所に入れた版を指す行には触りません）。 |
 | Windows（ストア、AppX） | `protocols` から `windows.protocol` の拡張が作られます。 |
-| すべて（配布版） | 起動のたびに `app.setAsDefaultProtocolClient("sigma-studio")` でも登録します。 |
+| すべて（配布版） | 起動のたびに `app.setAsDefaultProtocolClient("sigma-studio")` でも登録します。Windows では HKCU に、インストーラーと同じ `"<exe>" "%1"` を書きます。 |
 | Linux | **配布していないので範囲外で、確かめていません。** `electron:dist` とリリースは macOS と Windows だけです。`.desktop` は `%F`（ファイル）だけで、`x-scheme-handler/sigma-studio` と `%U` を入れていないため、Linux のブラウザからは起動しません。Linux を配るときに足して確かめます。 |
 
-登録が生成されることは `scripts/file-associations.test.mjs` が electron-builder の実際の生成器で確かめます。実機での起動の確認は下の「確かめ方」に書きます。
+Windows では、同じ名前なら HKCU が HKLM より優先されます（[HKEY_CLASSES_ROOT の合成](https://learn.microsoft.com/en-us/windows/win32/sysinfo/merged-view-of-hkey-classes-root)）。インストーラーが HKLM にだけ書くと、前に「このユーザーだけ」で入れた版や起動時の登録が HKCU に残した、もう無い exe を指す行が勝ってしまいます。そこでインストーラーも起動時の登録と同じ HKCU に書き、書く範囲を揃えました。
+
+起動時の登録をやめてインストーラーに任せる形にしなかったのは、古い版が起動のたびに各利用者の HKCU に書いているからです。インストーラーが直せるのは、インストールした利用者の HKCU だけです。ほかの利用者の HKCU に残った行は、その人が新しい版を起動したときの登録でしか、新しい exe に向け直せません。同じ理由で、「すべてのユーザー」版のアンインストールで消せるのも、アンインストールした利用者の HKCU と HKLM だけです。ほかの利用者が起動したときに書いた HKCU の行は、消えた exe を指したまま残ります（アプリが無いのでリンクは開けず、入れ直して起動すれば向け直されます）。
+
+登録が生成されることと、インストーラーが書く範囲・消す条件は、`scripts/file-associations.test.mjs` が electron-builder の実際の生成器と、マクロを展開したスクリプトで確かめます。実機での起動の確認は下の「確かめ方」に書きます。
 
 ## サイトの側に要ること
 
@@ -148,9 +152,10 @@ Web 版（`sigma-studio-web`）は共有教材専用で、ログインして共�
   - `src/lib/material-link.test.ts`（リンクの解釈・スキーム・配り元・パス・テスト用の配り元・`url` が無い／空／2つの `open` リンク）
   - `src/lib/material-link-document.test.ts`（共有の保管場所を指す画像を外すこと、新しい `docId` と題名）
   - `electron/material-link.test.ts`（手元の HTTP サーバーからの取得・リダイレクト・大きさ・形・共有画像を外すこと・つながらないとき・二重に届いたとき・形の正しくない `open` リンク）
-  - `electron/external-document-open.test.ts`（起動時と `second-instance` の引数で、リンクがファイルの読み込みに回らないこと。Windows と Linux の両方の形で）
-  - `electron/collaboration/catalog.test.ts`（いちばん上のワークスペースを共有していても、このPCだけに作り、共有の側に何も作らないこと）
+  - `electron/external-document-open.test.ts`（起動時と `second-instance` の引数で、リンクがファイルの読み込みに回らないこと。Windows と Linux の両方の形で。`Unit: review.sigma` のようにコロンを含む相対名は、ファイルとして開くこと）
+  - `electron/collaboration/catalog.test.ts`（いちばん上のワークスペースを共有していても、このPCだけに作り、共有の側に何も作らないこと。サインアウト中に開いても、サインインし直した後に共有ワークスペースに出ないこと）
   - `electron/ipc/file.test.ts`・`src/components/editor/editor-shell/use-document-file-commands.test.tsx`（保存してから main に作らせる順番と、作れなかったときの扱い）
-  - `scripts/file-associations.test.mjs`（NSIS が `installer.nsh` を読み込むこと、AppX と macOS の登録）
+  - `scripts/file-associations.test.mjs`（NSIS が `installer.nsh` を読み込むこと、書く範囲が選んだ範囲と HKCU であること、消すのは消す exe を指す行だけであること、AppX と macOS の登録）
+  - `tests/electron/open-document.spec.ts`（コロンを含む相対名を、起動時の引数と本物の二番目のプロセスから開く。Windows はファイル名にコロンを使えないので除く）
 - Electron の e2e: `tests/electron/material-link.spec.ts`。起動時の引数・`open-url`・本物の二番目のプロセスで手元のテスト用サーバーから開くこと、二番目のプロセスのリンクがファイルとして読まれないこと、共有の保管場所を指す画像に一度も問い合わせず保存した写しにも残らないこと、編集した写しが残ること、断るべきリンク（`url` が無い・空・2つを含む）で断り通信もしないこと、テスト用の配り元を足さなければ手元のサーバーを信頼しないことを確かめます。`pnpm run electron:prepare` の後に `pnpm exec playwright test --config playwright.electron.config.ts tests/electron/material-link.spec.ts`。
 - インストールした配布版で、ブラウザのボタンからアプリが起動すること（OS への登録）は、配布版でしか確かめられません。macOS と Windows で、未起動のときと起動中のときを確かめます（まだ確かめていません）。Linux は配布していないので確かめません。

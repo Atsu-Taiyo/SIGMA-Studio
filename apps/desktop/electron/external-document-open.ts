@@ -16,11 +16,13 @@ export function isAppLinkArgument(argument: string): boolean {
 }
 
 /**
- * An argument that names a URI rather than a file (`sigma-studio:`, `https:`, `file:` …). A Windows drive (`C:`)
- * is a single letter, so it stays a path. A public material link ends in `.sigma` too, and must never be read as
- * a file relative to the working directory.
+ * An argument that is clearly a URI rather than a file: this app's own links (`sigma-studio:` in any form) and
+ * `scheme://…` (`https://`, `file://` …). A public material link ends in `.sigma` too, and must never be read as a
+ * file relative to the working directory. Anything else stays a path: macOS and Linux allow `:` in a file name
+ * (`Unit: review.sigma`), and a Windows drive (`C:`) is a single letter.
  */
-const URI_ARGUMENT = /^[a-z][a-z0-9+.-]+:/i;
+const URI_ARGUMENT = /^[a-z][a-z0-9+.-]+:\/\//i;
+const isUriArgument = (argument: string) => isAppLinkArgument(argument) || URI_ARGUMENT.test(argument);
 
 export function documentPathsFromArgv(
   argv: readonly string[],
@@ -30,7 +32,7 @@ export function documentPathsFromArgv(
 ): string[] {
   const paths = platform === "win32" ? path.win32 : path.posix;
   return [...new Set(argv.slice(defaultApp ? 2 : 1)
-    .filter((argument) => !argument.startsWith("-") && !URI_ARGUMENT.test(argument) && isSigmaDocumentPath(argument))
+    .filter((argument) => !argument.startsWith("-") && !isUriArgument(argument) && isSigmaDocumentPath(argument))
     .map((argument) => paths.resolve(workingDirectory, argument)))];
 }
 
@@ -73,7 +75,7 @@ export function forwardedLaunchRequests(
   const documentPaths = strings(data.documentPaths);
   const appLinks = strings(data.appLinks);
   return {
-    documentPaths: documentPaths === null ? fromArgv.documentPaths : documentPaths.filter((value) => !URI_ARGUMENT.test(value)),
+    documentPaths: documentPaths === null ? fromArgv.documentPaths : documentPaths.filter((value) => !isUriArgument(value)),
     appLinks: appLinks === null ? fromArgv.appLinks : appLinks.filter(isAppLinkArgument),
   };
 }
