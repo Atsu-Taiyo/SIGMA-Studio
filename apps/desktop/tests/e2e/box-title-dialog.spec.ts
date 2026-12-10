@@ -87,6 +87,8 @@ test("titles a box that is split across pages from a single dialog", async ({ pa
   // 設定を持てるのは元の面だけ。面の数だけ開くと、下の層が開いた時点の古いタイトルを
   // 抱えたまま残り、閉じたときに空欄のダイアログが顔を出す。
   await expect(page.getByRole("dialog", { name: "ボックス設定" })).toHaveCount(1);
+  // 焦点は面 → 最初のボタン → タイトル欄の順に移る。タイトル欄に入る前に打つと、文字が失われる。
+  await expect(page.getByRole("dialog", { name: "ボックス設定" }).getByRole("textbox", { name: "タイトル" })).toBeFocused();
   await page.keyboard.type("分割箱の題");
 
   await expect.poll(() => savedBoxTitle(page)).toEqual([{ type: "text", text: "分割箱の題" }]);
