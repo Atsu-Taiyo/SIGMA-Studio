@@ -179,6 +179,35 @@ test("「…」のメニュー・編集・AIが読む素材情報は手前の1�
   await expect(library).toBeHidden();
 });
 
+test("「…」のメニューを開いたまま別の素材の「…」を押すと、編集を閉じたあとはその素材の「…」へ戻る", async ({ page }) => {
+  await openEditor(page, [textMaterial(), figureMaterial()]);
+  await page.locator('button[aria-label="素材"]').first().click();
+  const library = page.getByRole("dialog", { name: "素材" });
+  const firstButton = library.getByRole("button", { name: "公式素材 の操作" });
+  const secondButton = library.getByRole("button", { name: "図形素材 の操作" });
+  const firstMenu = page.getByRole("menu", { name: "公式素材 の操作" });
+  const secondMenu = page.getByRole("menu", { name: "図形素材 の操作" });
+
+  await firstButton.click();
+  await expect(firstMenu).toBeVisible();
+  await secondButton.click();
+  await expect(secondMenu).toBeVisible();
+  await expect(firstMenu).toBeHidden();
+
+  await secondMenu.getByRole("menuitem", { name: "編集" }).click();
+  const edit = page.getByRole("dialog", { name: "素材を編集" });
+  await expect(edit).toBeVisible();
+  await expect(edit.getByLabel("素材名")).toHaveValue("図形素材");
+  await edit.getByRole("button", { name: "閉じる" }).click();
+  await expect(edit).toBeHidden();
+  await expect(secondButton).toBeFocused();
+
+  // 戻った「…」で Enter を押すと、同じ素材のメニューが開く。
+  await page.keyboard.press("Enter");
+  await expect(secondMenu).toBeVisible();
+  await expect(firstMenu).toBeHidden();
+});
+
 test("図の編集面で押した Esc は、図形を選んでいても図形の道具を選んだ後でも、素材の編集を閉じない", async ({ page }) => {
   await openEditor(page, [figureMaterial()]);
   await page.locator('button[aria-label="素材"]').first().click();

@@ -226,6 +226,44 @@ describe("ContextMenu", () => {
     expect(document.activeElement).toBe(body);
   });
 
+  it("gives focus back to the other target it reopened for, when opening there moved focus to it", async () => {
+    // 素材の一覧の「…」と同じ形: 開いたまま別の行の「…」を押すと、閉じる (焦点が外へ出た) と開き直すが
+    // 1回の描画にまとまり、同じメニューが別の座標で描き直される。
+    function RowsHarness() {
+      const [menuPoint, setMenuPoint] = useState<{ x: number; y: number } | null>(null);
+      return (
+        <div>
+          <button type="button" id="row-a" onClick={() => setMenuPoint({ x: 40, y: 60 })}>A の操作</button>
+          <button type="button" id="row-b" onClick={() => setMenuPoint({ x: 40, y: 160 })}>B の操作</button>
+          {menuPoint && (
+            <ContextMenu aria-label="本文操作" point={menuPoint} onClose={() => setMenuPoint(null)}>
+              {standardItems()}
+            </ContextMenu>
+          )}
+        </div>
+      );
+    }
+    render(<RowsHarness />);
+    const rowA = document.querySelector<HTMLButtonElement>("#row-a")!;
+    const rowB = document.querySelector<HTMLButtonElement>("#row-b")!;
+    rowA.focus();
+    act(() => rowA.click());
+    expect(menu()!.contains(document.activeElement)).toBe(true);
+
+    await act(async () => {
+      rowB.focus();
+      rowB.click();
+      for (let tick = 0; tick < 2; tick += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+    expect(document.querySelector<HTMLElement>("[data-context-menu-anchor]")!.style.top).toBe("160px");
+
+    await press(document.activeElement!, "Escape");
+    await settleFocusReturn();
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(rowB);
+  });
+
   it("does not run an item on the release of the press that opened the menu, but runs it on a click inside", async () => {
     render(<Harness>{standardItems()}</Harness>);
     const pointer = (type: string, target: Element) => act(() => {

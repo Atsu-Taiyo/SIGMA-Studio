@@ -114,6 +114,7 @@ function moveTabFocusAmongControls(event: KeyboardEvent<HTMLDivElement>, itemBef
  * - 焦点: 開くとメニューへ移り、閉じたとき焦点がメニューと一緒に消えていれば、開く前の場所 (本文・
  *   キャンバス・一覧の行) へ戻す。項目の操作が焦点を別の所 (名前の入力欄など) へ移したときは動かさない。
  *   項目がダイアログを開いたときは、ダイアログを閉じたら開く前の場所へ戻る (`returnModalFocusTo`)。
+ *   開いたまま別の所で開き直したときは、その操作で焦点が移った所 (別の行・別の「…」) を開く前の場所とする。
  * - 置き場所: `Menu` と同じく、ダイアログの中で開いたらそのダイアログの背面 (フォーカスの範囲)、それ以外は
  *   body。トリガーが無いので、`point` にある要素 (無ければ焦点のある要素) から決める。
  * - メニューの中の操作は React の親 (キャンバスなど) へ伝えない。メニューは呼び出し側の React の木の中に
@@ -139,10 +140,19 @@ export function ContextMenu({
   onClose: () => void;
   children: ReactNode;
 }) {
-  // 開く前に焦点があった所と、メニューの置き場所。どちらも最初に描くとき (メニューがまだ無いとき) に1回だけ決める。
-  const [{ returnFocus, portalHost }] = useState(() => findOpeningContext(point));
-  const contentRef = useRef<HTMLDivElement | null>(null);
   const menuKey = `${point.x}:${point.y}`;
+  // 開く前に焦点があった所と、メニューの置き場所。どちらも最初に描くとき (メニューがまだ無いとき) に決める。
+  const [opening, setOpening] = useState(() => ({ menuKey, ...findOpeningContext(point) }));
+  // 開いたまま別の所で開き直したとき (別の行の右クリック・別の素材の「…」) は、戻す所をその操作で焦点が移った所に
+  // 決め直す。最初の所のままだと、開き直したメニューの項目が開いたダイアログを閉じたとき、最初の対象へ戻る。
+  // 焦点がメニューの中か body に残っていれば (開き直した操作が焦点を動かさなかった)、前の所のままにする。
+  if (opening.menuKey !== menuKey) {
+    const active = typeof document === "undefined" ? null : document.activeElement;
+    const movedToTarget = active instanceof HTMLElement && active !== document.body && !active.closest("[data-radix-menu-content]");
+    setOpening({ ...opening, menuKey, returnFocus: movedToTarget ? active : opening.returnFocus });
+  }
+  const { returnFocus, portalHost } = opening;
+  const contentRef = useRef<HTMLDivElement | null>(null);
   // いま開いている面の基準点。開き直して消えた古い面の後始末を、メニューを閉じたときと見分ける。
   const openMenuKeyRef = useRef(menuKey);
   useLayoutEffect(() => {
