@@ -1,11 +1,11 @@
 import os from "node:os";
 import { AgentCliError } from "./agent-client";
 
-export type InterruptSignal = "SIGINT" | "SIGTERM";
+export type InterruptSignal = "SIGHUP" | "SIGINT" | "SIGTERM";
 
-const SIGNALS: readonly InterruptSignal[] = ["SIGINT", "SIGTERM"];
+const SIGNALS: readonly InterruptSignal[] = ["SIGHUP", "SIGINT", "SIGTERM"];
 
-/** The status a shell reports for a process a signal stopped: 130 for SIGINT, 143 for SIGTERM. */
+/** The status a shell reports for a process a signal stopped. */
 export function signalExitCode(signal: InterruptSignal): number {
   return 128 + os.constants.signals[signal];
 }
@@ -13,6 +13,7 @@ export function signalExitCode(signal: InterruptSignal): number {
 const runs = new Set<AbortController>();
 let received: InterruptSignal | undefined;
 let stoppedBy: InterruptSignal | undefined;
+let receivedHangup = false;
 let endProcessAfterRuns = false;
 
 function interrupted(signal: InterruptSignal): AgentCliError {
@@ -23,11 +24,12 @@ function onSignal(signal: InterruptSignal): void {
   // A second signal does not wait for the cleanup.
   if (received) process.exit(signalExitCode(signal));
   received = signal;
+  if (signal === "SIGHUP") receivedHangup = true;
   for (const run of runs) run.abort(interrupted(signal));
 }
 
 /**
- * Runs an export that writes files so that SIGINT and SIGTERM let it clean up: the signal aborts
+ * Runs an export that writes files so that SIGHUP, SIGINT and SIGTERM let it clean up: the signal aborts
  * `signal`, the export stops at its next check (a write in progress finishes first) and takes back
  * what it wrote, and the run fails with INTERRUPTED. The CLI then ends with the signal's status
  * (`interruptedExitCode`). An export that has already put its output in place succeeds. Outside these
@@ -64,4 +66,9 @@ export function endProcessAfterInterruptedRuns(): void {
 /** The exit status for a CLI run whose export a signal stopped. */
 export function interruptedExitCode(): number | undefined {
   return stoppedBy ? signalExitCode(stoppedBy) : undefined;
+}
+
+/** The CLI may have lost its terminal even if the export had already published its output. */
+export function terminalHungUp(): boolean {
+  return receivedHangup;
 }

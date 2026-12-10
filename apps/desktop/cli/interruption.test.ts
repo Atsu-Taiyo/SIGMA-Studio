@@ -8,13 +8,14 @@ async function load() {
 }
 
 /** The handler `interruptible` added for `signal`, called as the process would (other listeners are left alone). */
-function deliver(signal: "SIGINT" | "SIGTERM", before: Set<NodeJS.SignalsListener>): void {
+function deliver(signal: "SIGHUP" | "SIGINT" | "SIGTERM", before: Set<NodeJS.SignalsListener>): void {
   const added = process.listeners(signal).filter((listener) => !before.has(listener));
   expect(added).toHaveLength(1);
   added[0]!(signal);
 }
 
 const listeners = () => ({
+  SIGHUP: new Set(process.listeners("SIGHUP")),
   SIGINT: new Set(process.listeners("SIGINT")),
   SIGTERM: new Set(process.listeners("SIGTERM")),
 });
@@ -23,8 +24,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("names the statuses a shell gives a process SIGINT and SIGTERM stopped", async () => {
+it("names the statuses a shell gives a process SIGHUP, SIGINT and SIGTERM stopped", async () => {
   const { signalExitCode } = await load();
+  expect(signalExitCode("SIGHUP")).toBe(129);
   expect(signalExitCode("SIGINT")).toBe(130);
   expect(signalExitCode("SIGTERM")).toBe(143);
 });
@@ -34,19 +36,21 @@ it("a failure with no signal keeps its own error, and the handlers are gone afte
   const before = listeners();
   const own = new AgentCliError("INVALID_OUTPUT", "書き込めません");
   await expect(interruptible(async () => { throw own; })).rejects.toBe(own);
+  expect(process.listeners("SIGHUP")).toEqual([...before.SIGHUP]);
   expect(process.listeners("SIGTERM")).toEqual([...before.SIGTERM]);
   expect(process.listeners("SIGINT")).toEqual([...before.SIGINT]);
   expect(interruptedExitCode()).toBeUndefined();
 });
 
-it("a run already past its output when a signal comes succeeds", async () => {
-  const { interruptible, interruptedExitCode } = await load();
+it.each(["SIGINT", "SIGHUP"] as const)("a run already past its output succeeds when it receives %s", async (signal) => {
+  const { interruptible, interruptedExitCode, terminalHungUp } = await load();
   const before = listeners();
   await expect(interruptible(async () => {
-    deliver("SIGINT", before.SIGINT);
+    deliver(signal, before[signal]);
     return "written";
   })).resolves.toBe("written");
   expect(interruptedExitCode()).toBeUndefined();
+  expect(terminalHungUp()).toBe(signal === "SIGHUP");
 });
 
 it("SIGTERM lets the run finish the write in progress and clean up, then fails it as INTERRUPTED with status 143", async () => {

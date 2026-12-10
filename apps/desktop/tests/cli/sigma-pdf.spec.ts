@@ -797,6 +797,33 @@ test("Ctrl-C while a launcher script that starts Chromium without exec waits for
   }
 });
 
+test("SIGHUP with stdout closed ends the CLI, its launcher script and Chromium, and removes the profile", async () => {
+  const fileId = server.share(worksheet(1));
+  const tmp = path.join(directory, "tmp");
+  mkdirSync(tmp);
+  const chromium = chromiumLaunchedWithoutExec();
+  const output = path.join(directory, "hangup.pdf");
+  const run = startCli(["--profile", path.join(directory, "profile"), "pdf", fileId, output], { env: { SIGMA_CHROMIUM: chromium.launcher, TMPDIR: tmp } });
+  let pids: number[] = [];
+  try {
+    await expect.poll(chromium.started, { timeout: 60_000 }).toBe(true);
+    pids = chromium.pids();
+    expect(readdirSync(tmp).some((name) => name.startsWith("sigma-pdf-"))).toBe(true);
+    run.child.stdout.destroy();
+    run.child.kill("SIGHUP");
+    const stopped = await endedWithin(run.ended, 10_000);
+    expect(stopped, stopped?.stderr).toMatchObject({ exitCode: 129, signal: null, output: undefined });
+    for (const pid of pids) await expect.poll(() => isRunning(pid), { timeout: 1_000, message: `process ${pid} is gone` }).toBe(false);
+    expect(readdirSync(tmp).filter((name) => name.startsWith("sigma-pdf-"))).toEqual([]);
+    expect(existsSync(output)).toBe(false);
+  } finally {
+    run.child.kill("SIGKILL");
+    for (const pid of pids) {
+      if (isRunning(pid)) process.kill(pid, "SIGKILL");
+    }
+  }
+});
+
 test("a second Ctrl-C ends the CLI at once, and the Chromium it started with it", async () => {
   test.setTimeout(120_000);
   const fileId = server.share(worksheet(1));

@@ -668,7 +668,7 @@ export class Chromium {
    *
    * With a `signal`, outside Windows, Chromium starts in a process group of its own, so that ending it also
    * ends what it started, such as the browser a launcher script runs without `exec`. The terminal's Ctrl-C
-   * then reaches only the CLI, which ends the group through `signal`.
+   * and hangup then reach only the CLI, which ends the group through `signal`.
    */
   static async launch(file: string, userDataDir: string, signal?: AbortSignal): Promise<Chromium> {
     signal?.throwIfAborted();
