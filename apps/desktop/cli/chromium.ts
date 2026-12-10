@@ -632,16 +632,22 @@ process.on("message", (signal) => {
 
 const [file, ...args] = process.argv.slice(1);
 const browser = spawn(file, args, { stdio: ["ignore", "ignore", "inherit", 3, 4] });
-closeSync(3);
-closeSync(4);
+browser.once("spawn", () => {
+  closeSync(3);
+  closeSync(4);
+});
 
-function finish(status) {
-  // Give the CLI the browser's own exit status, then stop any descendants the launcher left behind.
-  if (process.connected) process.send(status, killGroup);
+function report(status, sent) {
+  if (process.connected) process.send(status, sent);
   else killGroup();
 }
-browser.once("exit", (code, signal) => finish({ code, signal }));
-browser.once("error", (error) => finish({ error: error.message }));
+browser.once("exit", (code, signal) => report({ code, signal }, killGroup));
+browser.once("error", (error) => {
+  // Keep the CDP descriptors until the CLI gets the spawn error and requests shutdown.
+  report({ error: error.message }, (sendError) => {
+    if (sendError) killGroup();
+  });
+});
 `;
 
 /**
@@ -674,8 +680,12 @@ export class Chromium {
     };
     process.on("message", (value) => {
       const status = value as SupervisedExit;
-      if ("error" in status) this.fail(new Error(status.error));
-      else exited(status.code, status.signal);
+      if ("error" in status) {
+        this.fail(new Error(status.error));
+        this.stopProcess("SIGKILL");
+      } else {
+        exited(status.code, status.signal);
+      }
     });
     process.on("exit", (code, signal) => {
       // The supervisor can exit before Node delivers its final IPC message. Use its own status as a fallback.
