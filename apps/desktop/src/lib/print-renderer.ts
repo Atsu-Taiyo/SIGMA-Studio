@@ -18,6 +18,7 @@ import {
   WHITEBOARD_BASE_CELL_PX,
 } from "@/features/document";
 import { getShapesVisualBounds, resolveShapeAnchorPositions } from "@/features/drawing";
+import { collectProblemDisplayHiddenShapeIds, isProblemDisplayFiltered, type ProblemDisplayFilter } from "@/features/rendering/core";
 
 import { collectBlocksById, collectProblemAreaBlockLocations, type ProblemAreaBlockLocation } from "@/lib/document-tree";
 import { resolveDocumentTitle } from "@/lib/document-title";
@@ -36,12 +37,18 @@ export function getPrintableDocument(
   document: SigmaDocument,
   profileName: OutputProfileName,
   t: Translate<"print"> = DEFAULT_PRINT_TRANSLATE,
+  problemDisplay?: ProblemDisplayFilter,
 ): SigmaDocument {
   const sourceDocument = ensurePageLayout(document);
-  const profile = resolveOutputProfile(sourceDocument, profileName);
   if (isWhiteboardPageLayout(sourceDocument.pageLayout)) {
     return cropWhiteboardDocumentForPrint(sourceDocument);
   }
+  const display = problemDisplay && isProblemDisplayFiltered(problemDisplay) ? problemDisplay : undefined;
+  // デスクトップのPDFでは、表示を絞ったときはチェックした問題領域をその順に出す。
+  // ふだんの全表示では、教材が持つ出力プロファイルを使う。
+  const profile: OutputProfile = display
+    ? { showSolutions: display.solution, includeAnswers: display.solution, showHints: display.hints }
+    : resolveOutputProfile(sourceDocument, profileName);
   const problemAreaBlockLocations = collectProblemAreaBlockLocations(sourceDocument);
 
   if (profile.onlySolutions) {
@@ -57,11 +64,16 @@ export function getPrintableDocument(
     };
   }
 
-  const content = sourceDocument.content.flatMap((block) => filterBlock(block, profile));
+  const content = sourceDocument.content.flatMap((block) => filterBlock(block, profile, display));
   return {
     ...sourceDocument,
     content,
-    pageLayout: filterPageLayoutOverlay(sourceDocument.pageLayout, collectVisibleBlockIds(content), problemAreaBlockLocations),
+    pageLayout: filterPageLayoutOverlay(
+      sourceDocument.pageLayout,
+      display ? new Set(collectBlocksById(content).keys()) : collectVisibleBlockIds(content),
+      problemAreaBlockLocations,
+      display ? { content: sourceDocument.content, filter: display } : undefined,
+    ),
   };
 }
 
@@ -198,18 +210,18 @@ export function shouldRenderHint(profile: OutputProfile): boolean {
   return profile.showHints === true;
 }
 
-function filterBlock<T extends SigmaBlock>(block: T, profile: OutputProfile): T[] {
-  if (block.type === "boxBlock" || block.type === "quote") return [{ ...block, blocks: block.blocks.flatMap((child) => filterBlock(child, profile)) }];
-  if (block.type === "layoutSection") return [{ ...block, children: block.children.flatMap((child) => filterBlock(child, profile)) }];
+function filterBlock<T extends SigmaBlock>(block: T, profile: OutputProfile, display?: ProblemDisplayFilter): T[] {
+  if (block.type === "boxBlock" || block.type === "quote") return [{ ...block, blocks: block.blocks.flatMap((child) => filterBlock(child, profile, display)) }];
+  if (block.type === "layoutSection") return [{ ...block, children: block.children.flatMap((child) => filterBlock(child, profile, display)) }];
   if (block.type === "problem") {
     return [
       {
         ...block,
         answer: shouldRenderAnswer(profile) ? block.answer : undefined,
-        lead: block.lead.flatMap((child) => filterBlock(child, profile)),
-        prompt: block.prompt.flatMap((child) => filterBlock(child, profile)),
-        solution: shouldRenderSolution(profile) ? block.solution.flatMap((child) => filterBlock(child, profile)) : [],
-        hints: shouldRenderHint(profile) ? block.hints.flatMap((child) => filterBlock(child, profile)) : [],
+        lead: display?.problem === false ? [] : block.lead.flatMap((child) => filterBlock(child, profile, display)),
+        prompt: display?.problem === false ? [] : block.prompt.flatMap((child) => filterBlock(child, profile, display)),
+        solution: shouldRenderSolution(profile) ? block.solution.flatMap((child) => filterBlock(child, profile, display)) : [],
+        hints: shouldRenderHint(profile) ? block.hints.flatMap((child) => filterBlock(child, profile, display)) : [],
       },
     ];
   }
@@ -255,6 +267,7 @@ function filterPageLayoutOverlay(
   pageLayout: PageLayout | undefined,
   visibleBlockIds: Set<string>,
   problemAreaBlockLocations: Map<string, ProblemAreaBlockLocation>,
+  problemDisplay?: { content: readonly SigmaBlock[]; filter: ProblemDisplayFilter },
 ): PageLayout | undefined {
   const overlay = pageLayout?.overlay;
   if (!pageLayout || !overlay?.overlaySnapshot) {
@@ -262,13 +275,15 @@ function filterPageLayoutOverlay(
   }
 
   const snapshot = normalizeOverlaySnapshot(overlay.overlaySnapshot);
+  const hiddenShapeIds = problemDisplay && collectProblemDisplayHiddenShapeIds(problemDisplay.content, snapshot.shapes, problemDisplay.filter);
+  const shapes = filterVisibleOverlayShapes(snapshot.shapes, visibleBlockIds, problemAreaBlockLocations);
   return {
     ...pageLayout,
     overlay: {
       ...overlay,
       overlaySnapshot: {
         ...snapshot,
-        shapes: filterVisibleOverlayShapes(snapshot.shapes, visibleBlockIds, problemAreaBlockLocations),
+        shapes: hiddenShapeIds ? shapes.filter(shape => !hiddenShapeIds.has(shape.id)) : shapes,
       },
     },
   };

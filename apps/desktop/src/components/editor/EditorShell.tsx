@@ -5701,7 +5701,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         />
       )}
 
-      <EditorPrintPreview format={printFormat} previewOpen={previewOpen} document={document} renderState={printPreviewRenderState} pdfExporting={pdfExporting} exportError={pdfExportError} onDismissExportError={dismissPdfExportError} isDesktopApp={isDesktopApp} isEmbedded={isEmbedded} onRenderStateChange={setPrintPreviewRenderState} onExport={() => void exportPdf()} onOpenExternal={() => void openPrintWindow()} onClose={() => setPreviewOpen(false)} tE={tE} />
+      <EditorPrintPreview format={printFormat} previewOpen={previewOpen} document={document} problemDisplay={problemDisplayActive ? problemDisplay : undefined} renderState={printPreviewRenderState} pdfExporting={pdfExporting} exportError={pdfExportError} onDismissExportError={dismissPdfExportError} isDesktopApp={isDesktopApp} isEmbedded={isEmbedded} onRenderStateChange={setPrintPreviewRenderState} onExport={() => void exportPdf()} onOpenExternal={() => void openPrintWindow()} onClose={() => setPreviewOpen(false)} tE={tE} />
 
       {selectionPdfExport}
       {exportedPdfPath && <PdfExportSuccessDialog format={printFormat} filePath={exportedPdfPath} onClose={() => setExportedPdfPath(null)} />}

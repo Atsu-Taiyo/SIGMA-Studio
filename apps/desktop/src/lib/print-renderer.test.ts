@@ -53,6 +53,27 @@ const profileFilteringDocument: SigmaDocument = {
 };
 
 describe("print renderer profile filtering", () => {
+  it("uses the selected problem areas for a filtered preview while retaining the stored teacher profile", () => {
+    const document = structuredClone(profileFilteringDocument);
+    document.outputProfiles.teacher = { onlySolutions: true, includeAnswers: true };
+
+    const questions = getPrintableDocument(document, "teacher", undefined, {
+      problem: true, solution: false, hints: false,
+    });
+    expect(questions.content[0]).toMatchObject({ type: "problem", solution: [], hints: [] });
+    expect(JSON.stringify(questions.content)).toContain("次の方程式を解け。");
+    expect(JSON.stringify(questions.content)).not.toContain("x=2,3");
+
+    const solutions = getPrintableDocument(document, "teacher", undefined, {
+      problem: false, solution: true, hints: false,
+    });
+    expect(solutions.content[0]).toMatchObject({ type: "problem", lead: [], prompt: [], hints: [] });
+    expect(JSON.stringify(solutions.content)).toContain("因数分解して求める。");
+
+    expect(getPrintableDocument(document, "teacher").metadata.title).toContain("解答冊子");
+    expect(document.outputProfiles.teacher).toEqual({ onlySolutions: true, includeAnswers: true });
+  });
+
   it("filters answers inside nested boxes and includes their solutions in the answer book", () => {
     const document: SigmaDocument = { ...profileFilteringDocument, content: [
       { type: "boxBlock", id: "outer", styleId: "itembox", blocks: [

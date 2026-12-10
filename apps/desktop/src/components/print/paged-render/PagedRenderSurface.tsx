@@ -21,6 +21,7 @@ import {
   type SigmaDocument,
   type OutputProfileName,
 } from "@/features/document";
+import type { ProblemDisplayFilter } from "@/features/rendering/core";
 import { getPrintableDocument } from "@/lib/print-renderer";
 import { PRINT_PREPARATION_TIMEOUT_MS } from "@/lib/print-preparation";
 import { useCustomFonts } from "@/lib/use-custom-fonts";
@@ -48,6 +49,7 @@ export interface PagedRenderStateSnapshot {
 export interface PagedRenderSurfaceProps {
   document: SigmaDocument;
   profile: OutputProfileName;
+  problemDisplay?: ProblemDisplayFilter;
   displayMode?: PagedRenderDisplayMode;
   onRenderStateChange?: (snapshot: PagedRenderStateSnapshot) => void;
   /** Hidden layout probes need the settled canvas, without one full DOM clone per page. */
@@ -65,6 +67,7 @@ export interface PagedRenderSurfaceProps {
 export function PagedRenderSurface({
   document: sourceDocument,
   profile,
+  problemDisplay,
   displayMode = "vertical",
   onRenderStateChange,
   measurementOnly = false,
@@ -75,8 +78,8 @@ export function PagedRenderSurface({
   const surfaceId = `pdf_surface_${reactSurfaceId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
   const printable = useMemo(
-    () => getPrintableDocument(sourceDocument, profile, t),
-    [sourceDocument, profile, t],
+    () => getPrintableDocument(sourceDocument, profile, t, problemDisplay),
+    [sourceDocument, profile, t, problemDisplay],
   );
   // 図形の参照 (グラフの参照元の表) は、出力の設定で絞る前の文書から引く。生徒用で隠す解答の表も参照できる。
   const referenceScope = useMemo(() => getDocumentOverlayReferenceScope(sourceDocument), [sourceDocument]);
@@ -339,6 +342,7 @@ export function PagedRenderSurface({
         <PageCanvasEditor
           presentation="paged"
           document={printable}
+          problemDisplay={problemDisplay}
           selectedId={null}
           selectedInlineMath={null}
           commentThreads={[]}
