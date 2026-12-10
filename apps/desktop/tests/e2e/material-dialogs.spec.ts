@@ -232,6 +232,8 @@ test("小さい窓でも素材一覧はプレビューの高さを保ち、末�
   await page.setViewportSize({ width: 900, height: 570 });
   await page.locator('button[aria-label="素材"]').first().click();
   const library = page.getByRole("dialog", { name: "素材" });
+  const search = library.getByLabel("素材を検索");
+  await search.fill("自作");
   const list = library.locator(".material-library-list");
   const firstPreview = library.getByRole("button", { name: "自作01 を挿入" });
   const firstAction = library.getByRole("button", { name: "自作01 の操作" });
@@ -246,7 +248,7 @@ test("小さい窓でも素材一覧はプレビューの高さを保ち、末�
   await page.mouse.wheel(0, 2400);
   await expect(firstMenu).toBeHidden();
   await expect(lastAction).toBeInViewport({ ratio: 1 });
-  await expect(library.getByLabel("素材を検索")).toBeInViewport({ ratio: 1 });
+  await expect(search).toBeInViewport({ ratio: 1 });
 
   await lastAction.click();
   const lastMenu = page.getByRole("menu", { name: "自作24 の操作" });

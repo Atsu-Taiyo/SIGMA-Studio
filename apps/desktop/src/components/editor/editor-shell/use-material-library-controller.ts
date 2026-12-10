@@ -97,7 +97,13 @@ export function useMaterialLibraryController({
   const [materialAddName, setMaterialAddName] = useState("");
   const [materialAddDraft, setMaterialAddDraft] = useState<MaterialMetadataDraft>(() => createEmptyMaterialMetadataDraft());
   // opener: メニューを開いた「…」。閉じたとき (項目が開いた編集を閉じたときも) の焦点の戻り先。
-  const [materialActionMenu, setMaterialActionMenu] = useState<{ materialId: string; x: number; y: number; opener: HTMLElement } | null>(null);
+  const [materialActionMenu, setMaterialActionMenu] = useState<{
+    materialId: string;
+    x: number;
+    y: number;
+    opener: HTMLElement;
+    openerRect: DOMRectReadOnly;
+  } | null>(null);
   const updateMaterialEditingContent = useCallback((content: MaterialContent | null) => {
     if (content && !materialEditingOpenRef.current) {
       return;
@@ -137,6 +143,13 @@ export function useMaterialLibraryController({
     }
 
     const closeMenu = () => setMaterialActionMenu(null);
+    const closeMenuIfOpenerMoved = () => {
+      const { opener, openerRect } = materialActionMenu;
+      const rect = opener.getBoundingClientRect();
+      // ボタンを表示するためのスクロールの通知は、メニューを開いた後に届くことがある。
+      // 位置が変わったときだけ閉じ、開いたときの座標に残るメニューを片付ける。
+      if (!opener.isConnected || rect.right !== openerRect.right || rect.bottom !== openerRect.bottom) closeMenu();
+    };
     const closeMenuOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         closeMenu();
@@ -145,12 +158,12 @@ export function useMaterialLibraryController({
 
     window.addEventListener("click", closeMenu);
     window.addEventListener("resize", closeMenu);
-    window.addEventListener("scroll", closeMenu, true);
+    window.addEventListener("scroll", closeMenuIfOpenerMoved, true);
     window.addEventListener("keydown", closeMenuOnEscape);
     return () => {
       window.removeEventListener("click", closeMenu);
       window.removeEventListener("resize", closeMenu);
-      window.removeEventListener("scroll", closeMenu, true);
+      window.removeEventListener("scroll", closeMenuIfOpenerMoved, true);
       window.removeEventListener("keydown", closeMenuOnEscape);
     };
   }, [materialActionMenu]);
@@ -356,6 +369,7 @@ export function useMaterialLibraryController({
       x: Math.min(Math.max(rect.right - menuWidth, 12), maxX),
       y: Math.min(rect.bottom + 6, maxY),
       opener,
+      openerRect: rect,
     });
   }, []);
 
