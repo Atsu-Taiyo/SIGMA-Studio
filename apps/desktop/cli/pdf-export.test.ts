@@ -535,6 +535,43 @@ it("a stop while Chromium starts ends it without waiting for an answer, even one
   }
 }, 30_000);
 
+it("a stop while Chromium starts also ends what a launcher script started without exec, even one that ignores SIGTERM", async () => {
+  // The script waits for the browser it started; that browser never answers, ignores SIGTERM and never ends by itself.
+  const browserPidFile = path.join(directory, "launched-browser.pid");
+  const browser = path.join(directory, "launched-browser.cjs");
+  writeFileSync(browser, `process.on("SIGTERM", () => undefined);
+require("node:fs").writeFileSync(${JSON.stringify(browserPidFile)}, String(process.pid));
+setInterval(() => undefined, 60_000);
+`);
+  const chromium = silentChromium("launcher-chromium", false);
+  writeFileSync(chromium.executable, [
+    "#!/bin/sh",
+    `echo $$ > ${JSON.stringify(chromium.pidFile)}`,
+    `${JSON.stringify(process.execPath)} ${JSON.stringify(browser)} "$@"`,
+    "exit $?",
+  ].join("\n") + "\n");
+  const controller = new AbortController();
+  const launch = Chromium.launch(chromium.executable, directory, controller.signal);
+  launch.catch(() => undefined);
+  let pids: number[] = [];
+  try {
+    await vi.waitFor(() => expect(existsSync(browserPidFile) && readFileSync(browserPidFile, "utf8").trim()).toBeTruthy(), { timeout: 10_000 });
+    pids = [Number(readFileSync(chromium.pidFile, "utf8")), Number(readFileSync(browserPidFile, "utf8"))];
+    expect(pids[0]).not.toBe(pids[1]);
+    const reason = new AgentCliError("INTERRUPTED", "止めました");
+    const started = performance.now();
+    controller.abort(reason);
+    await expect(launch).rejects.toBe(reason);
+    // SIGTERM to the group ends the script at once; the browser, which ignores it, gets SIGKILL 2 seconds later.
+    expect(performance.now() - started).toBeLessThan(4_000);
+    for (const pid of pids) await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 1_000 });
+  } finally {
+    for (const pid of pids) {
+      try { process.kill(pid, "SIGKILL"); } catch { /* gone */ }
+    }
+  }
+}, 30_000);
+
 it("repairs a Chromium in place that cannot start only when --with-deps is given: installs the OS libraries and launches it again", async () => {
   const chromium = chromiumNeedingDeps();
   const empty = path.join(directory, "deps-empty");

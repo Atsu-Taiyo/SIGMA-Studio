@@ -724,11 +724,115 @@ test("Ctrl-C while Chromium starts and does not answer ends the run in seconds, 
   expect(existsSync(output)).toBe(false);
 });
 
+const isRunning = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * A launcher script for `SIGMA_CHROMIUM` that starts the browser without exec and waits for it. The browser never
+ * answers, ignores SIGTERM and never ends by itself. `pids` reads the script's and the browser's process ids once
+ * both have started.
+ */
+function chromiumLaunchedWithoutExec(): { launcher: string; started: () => boolean; pids: () => number[] } {
+  const scriptPidFile = path.join(directory, "launcher.pid");
+  const browserPidFile = path.join(directory, "launched-browser.pid");
+  const browser = path.join(directory, "launched-browser.cjs");
+  writeFileSync(browser, `process.on("SIGTERM", () => undefined);
+require("node:fs").writeFileSync(${JSON.stringify(browserPidFile)}, String(process.pid));
+setInterval(() => undefined, 60_000);
+`);
+  const launcher = path.join(directory, "launcher-chromium");
+  writeFileSync(launcher, `#!/bin/sh\necho $$ > ${JSON.stringify(scriptPidFile)}\n${JSON.stringify(process.execPath)} ${JSON.stringify(browser)} "$@"\nexit $?\n`);
+  chmodSync(launcher, 0o755);
+  return {
+    launcher,
+    started: () => existsSync(browserPidFile) && readFileSync(browserPidFile, "utf8").trim() !== "",
+    pids: () => [Number(readFileSync(scriptPidFile, "utf8")), Number(readFileSync(browserPidFile, "utf8"))],
+  };
+}
+
+/** `ended`, or undefined if the CLI has not ended within `ms`. */
+async function endedWithin<T>(ended: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([ended, new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), ms); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+test("Ctrl-C while a launcher script that starts Chromium without exec waits for it ends the run in seconds, with the script, its browser and the profile gone", async () => {
+  test.setTimeout(120_000);
+  const fileId = server.share(worksheet(1));
+  const tmp = path.join(directory, "tmp");
+  mkdirSync(tmp);
+  const chromium = chromiumLaunchedWithoutExec();
+  const output = path.join(directory, "launcher.pdf");
+  const run = startCli(["--profile", path.join(directory, "profile"), "pdf", fileId, output], { env: { SIGMA_CHROMIUM: chromium.launcher, TMPDIR: tmp } });
+  let pids: number[] = [];
+  try {
+    await expect.poll(chromium.started, { timeout: 60_000 }).toBe(true);
+    pids = chromium.pids();
+    expect(pids[0], "the script waits for a browser of its own").not.toBe(pids[1]);
+    const started = performance.now();
+    run.child.kill("SIGINT");
+    const stopped = await endedWithin(run.ended, 15_000);
+    const seconds = (performance.now() - started) / 1000;
+    expect(stopped, "the CLI ends without waiting for the browser").toBeDefined();
+    expect(stopped, stopped?.stderr).toMatchObject({ exitCode: 130, signal: null, output: { ok: false, error: { code: "INTERRUPTED", retryable: true } } });
+    expect(seconds, "from Ctrl-C to the end").toBeLessThan(5);
+    for (const pid of pids) await expect.poll(() => isRunning(pid), { timeout: 1_000, message: `process ${pid} is gone` }).toBe(false);
+    expect(readdirSync(tmp).filter((name) => name.startsWith("sigma-pdf-"))).toEqual([]);
+    expect(existsSync(output)).toBe(false);
+  } finally {
+    run.child.kill("SIGKILL");
+    for (const pid of pids) {
+      if (isRunning(pid)) process.kill(pid, "SIGKILL");
+    }
+  }
+});
+
+test("a second Ctrl-C ends the CLI at once, and the Chromium it started with it", async () => {
+  test.setTimeout(120_000);
+  const fileId = server.share(worksheet(1));
+  const tmp = path.join(directory, "tmp");
+  mkdirSync(tmp);
+  const chromium = chromiumLaunchedWithoutExec();
+  const run = startCli(["--profile", path.join(directory, "profile"), "pdf", fileId, path.join(directory, "twice.pdf")], {
+    env: { SIGMA_CHROMIUM: chromium.launcher, TMPDIR: tmp },
+  });
+  let pids: number[] = [];
+  try {
+    await expect.poll(chromium.started, { timeout: 60_000 }).toBe(true);
+    pids = chromium.pids();
+    run.child.kill("SIGINT");
+    // The first stops the browser, which ignores SIGTERM, and would send SIGKILL after 2 seconds: the second comes first.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const started = performance.now();
+    run.child.kill("SIGINT");
+    const stopped = await endedWithin(run.ended, 15_000);
+    expect(stopped, "the CLI ends").toMatchObject({ exitCode: 130, signal: null });
+    expect((performance.now() - started) / 1000, "without waiting for the cleanup").toBeLessThan(1.5);
+    for (const pid of pids) await expect.poll(() => isRunning(pid), { timeout: 1_000, message: `process ${pid} is gone` }).toBe(false);
+  } finally {
+    run.child.kill("SIGKILL");
+    for (const pid of pids) {
+      if (isRunning(pid)) process.kill(pid, "SIGKILL");
+    }
+  }
+});
+
 /**
  * A Chromium that answers every CDP request but never says a page has loaded (`Page.loadEventFired`).
  * It writes its process id to `navigated` when it is asked to load a page, and ends on `Browser.close`.
+ * With `crash`, it ends by itself (SIGKILL) 0.2 seconds after it is asked to load a page.
  */
-function chromiumThatNeverLoads(navigated: string): string {
+function chromiumThatNeverLoads(navigated: string, options: { crash?: boolean } = {}): string {
   const cdp = path.join(directory, "never-loads.cjs");
   writeFileSync(cdp, `const fs = require("node:fs");
 const net = require("node:net");
@@ -749,7 +853,10 @@ input.on("data", (chunk) => {
     const message = JSON.parse(buffer.slice(0, end));
     buffer = buffer.slice(end + 1);
     output.write(JSON.stringify({ id: message.id, result: results[message.method] ?? {} }) + "\\0");
-    if (message.method === "Page.navigate") fs.writeFileSync(${JSON.stringify(navigated)}, String(process.pid));
+    if (message.method === "Page.navigate") {
+      fs.writeFileSync(${JSON.stringify(navigated)}, String(process.pid));
+      ${options.crash ? 'setTimeout(() => process.kill(process.pid, "SIGKILL"), 200);' : ""}
+    }
     if (message.method === "Browser.close") output.end(() => process.exit(0));
   }
 });
@@ -780,6 +887,22 @@ test("SIGTERM while the page loads in a Chromium that never says it has loaded e
   expect(stopped, stopped.stderr).toMatchObject({ exitCode: 143, signal: null, output: { ok: false, error: { code: "INTERRUPTED", retryable: true } } });
   expect(seconds, "from SIGTERM to the end").toBeLessThan(5);
   expect(() => process.kill(pid, 0), "the stand-in Chromium is gone").toThrow();
+  expect(readdirSync(tmp).filter((name) => name.startsWith("sigma-pdf-"))).toEqual([]);
+  expect(existsSync(output)).toBe(false);
+});
+
+test("a Chromium that crashes while the page loads fails the PDF at once as PDF_LAYOUT_FAILED, which can be retried", async () => {
+  test.setTimeout(120_000);
+  const fileId = server.share(worksheet(1));
+  const tmp = path.join(directory, "tmp");
+  mkdirSync(tmp);
+  const navigated = path.join(directory, "navigated.pid");
+  const output = path.join(directory, "crashes.pdf");
+  const result = await pdf(fileId, output, { SIGMA_CHROMIUM: chromiumThatNeverLoads(navigated, { crash: true }), TMPDIR: tmp });
+  expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "PDF_LAYOUT_FAILED", retryable: true } } });
+  expect(existsSync(navigated), "it crashed after it was asked to load the page").toBe(true);
+  // The load's own wait is 60 seconds.
+  expect(result.seconds, "without waiting for the load to time out").toBeLessThan(20);
   expect(readdirSync(tmp).filter((name) => name.startsWith("sigma-pdf-"))).toEqual([]);
   expect(existsSync(output)).toBe(false);
 });

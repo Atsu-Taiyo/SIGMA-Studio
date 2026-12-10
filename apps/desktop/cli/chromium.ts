@@ -613,6 +613,22 @@ interface CdpMessage {
 type CdpListener = (params: Record<string, unknown>, sessionId: string | undefined) => void;
 
 /**
+ * Process groups of Chromiums started for an export that have not ended yet. A CLI that exits without
+ * its cleanup (a second Ctrl-C) ends them with it: in a group of their own, the terminal's Ctrl-C no
+ * longer reaches them.
+ */
+const runningGroups = new Set<number>();
+let groupsEndWithProcess = false;
+
+function killGroup(pid: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    // The group has already ended.
+  }
+}
+
+/**
  * A Chrome DevTools Protocol connection over `--remote-debugging-pipe` (fd 3 in, fd 4 out,
  * NUL-delimited JSON). Only what printing a page needs.
  */
@@ -623,9 +639,17 @@ export class Chromium {
   private readonly exitListeners = new Set<(error: Error) => void>();
   private buffer = "";
   private exited: Error | null = null;
+  /** Whether the process and every pipe to it (which processes it started may hold) have closed. */
+  private closed = false;
+  private ending: Promise<void> | undefined;
   private readonly stderr: string[] = [];
 
-  private constructor(private readonly process: ChildProcess, private readonly input: Writable, output: Readable) {
+  /** `group`: the process leads a process group of its own, which is signalled as a whole. */
+  private constructor(private readonly process: ChildProcess, private readonly input: Writable, output: Readable, private readonly group: boolean) {
+    process.once("close", () => {
+      this.closed = true;
+      if (group && process.pid) runningGroups.delete(process.pid);
+    });
     output.setEncoding("utf8");
     output.on("data", (chunk: string) => this.receive(chunk));
     process.stderr?.setEncoding("utf8");
@@ -641,15 +665,29 @@ export class Chromium {
   /**
    * `signal` stops the launch: Chromium is ended without waiting for it to answer (`terminate`), and the
    * launch fails with the signal's reason.
+   *
+   * With a `signal`, outside Windows, Chromium starts in a process group of its own, so that ending it also
+   * ends what it started, such as the browser a launcher script runs without `exec`. The terminal's Ctrl-C
+   * then reaches only the CLI, which ends the group through `signal`.
    */
   static async launch(file: string, userDataDir: string, signal?: AbortSignal): Promise<Chromium> {
     signal?.throwIfAborted();
+    const group = Boolean(signal) && process.platform !== "win32";
     const child = spawn(file, chromiumArguments(userDataDir), {
       stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
-      detached: false,
+      detached: group,
       env: buildCliChildEnv(CHROMIUM_ENV_KEYS, WINDOWS_CHROMIUM_ENV_KEYS, []),
     });
-    const browser = new Chromium(child, child.stdio[3] as Writable, child.stdio[4] as Readable);
+    if (group && child.pid) {
+      runningGroups.add(child.pid);
+      if (!groupsEndWithProcess) {
+        groupsEndWithProcess = true;
+        process.on("exit", () => {
+          for (const pid of runningGroups) killGroup(pid, "SIGKILL");
+        });
+      }
+    }
+    const browser = new Chromium(child, child.stdio[3] as Writable, child.stdio[4] as Readable, group);
     const stop = () => void browser.terminate();
     signal?.addEventListener("abort", stop, { once: true });
     try {
@@ -705,30 +743,61 @@ export class Chromium {
     return () => set!.delete(listener);
   }
 
-  async close(): Promise<void> {
-    if (!this.exited) {
-      await this.send("Browser.close", {}, undefined, 5_000).catch(() => undefined);
-    }
-    if (this.process.exitCode === null && this.process.signalCode === null) {
-      const exited = new Promise((resolve) => this.process.once("exit", resolve));
-      const timer = setTimeout(() => this.process.kill("SIGKILL"), 5_000);
-      await exited;
-      clearTimeout(timer);
-    }
+  /** Asks Chromium to close over CDP, and ends it (`settle`) if it has not ended within 5 seconds. */
+  close(): Promise<void> {
+    return this.ending ??= (async () => {
+      if (!this.exited) {
+        await this.send("Browser.close", {}, undefined, 5_000).catch(() => undefined);
+      }
+      await this.settle(5_000);
+    })();
   }
 
   /**
    * Ends Chromium without asking it over CDP, which one that is still starting may not answer: SIGTERM,
-   * then SIGKILL if it has not exited within 2 seconds. What is waiting for an answer fails at once.
+   * then SIGKILL if it has not ended within 2 seconds (`settle`). What is waiting for an answer fails at once.
    */
-  async terminate(): Promise<void> {
+  terminate(): Promise<void> {
     this.fail(new Error("Chromium を止めました。"));
-    if (this.process.exitCode !== null || this.process.signalCode !== null) return;
-    const exited = new Promise((resolve) => this.process.once("exit", resolve));
-    this.process.kill("SIGTERM");
-    const timer = setTimeout(() => this.process.kill("SIGKILL"), 2_000);
-    await exited;
-    clearTimeout(timer);
+    return this.ending ??= (async () => {
+      if (!this.closed) this.kill("SIGTERM");
+      await this.settle(2_000);
+    })();
+  }
+
+  /**
+   * Waits `graceMs` for Chromium to end and its pipes to close, then sends SIGKILL. Pipes still open 2 seconds
+   * after that, held by a process the signal did not reach, are let go, so the CLI does not wait for it.
+   */
+  private async settle(graceMs: number): Promise<void> {
+    if (await this.ended(graceMs)) return;
+    this.kill("SIGKILL");
+    if (await this.ended(2_000)) return;
+    for (const stream of this.process.stdio) stream?.destroy();
+    this.process.unref();
+  }
+
+  private ended(timeoutMs: number): Promise<boolean> {
+    if (this.closed) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        resolve(true);
+      };
+      const timer = setTimeout(() => {
+        this.process.off("close", done);
+        resolve(false);
+      }, timeoutMs);
+      this.process.once("close", done);
+    });
+  }
+
+  private kill(signal: NodeJS.Signals): void {
+    if (this.group && this.process.pid) {
+      killGroup(this.process.pid, signal);
+    } else {
+      this.process.kill(signal);
+    }
   }
 
   private receive(chunk: string): void {

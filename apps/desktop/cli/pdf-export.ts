@@ -523,8 +523,9 @@ class ChromiumPage implements PdfPrintPage {
       stops.push(this.browser.on("Page.loadEventFired", (_params, session) => {
         if (session === this.sessionId) resolve();
       }));
-      // A Chromium that ends (or is stopped) sends no load event: the wait ends with it, as a request would.
-      stops.push(this.browser.onExit(reject));
+      // A Chromium that ends (or is stopped) sends no load event: the wait ends with it, as a request would,
+      // and fails as a load that did not finish does. A stop by a signal ends the run as INTERRUPTED instead.
+      stops.push(this.browser.onExit((error) => reject(new AgentCliError("PDF_LAYOUT_FAILED", `PDF 用の表示部品を読み込めませんでした。${error.message}`))));
     });
     loaded.catch(() => undefined);
     try {
