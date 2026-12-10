@@ -10,6 +10,7 @@ import { formatDateTime } from "@/components/workspace/workspace-format";
 import { createTranslator } from "@/lib/i18n";
 import { createBlankDocument } from "@/lib/blank-document";
 import { LocalSigmaDocStore } from "../local-sigma-doc-store";
+import { createLinkedMaterialFile } from "../material-link";
 import { CatalogCache } from "./catalog-cache";
 import { DesktopSharedCatalog, type CatalogSessionsPort } from "./catalog";
 const directories: string[] = [];
@@ -1051,6 +1052,28 @@ it("creates a material with no place given (an import) through the catalog when 
   // The normal path uses neither fallback (MISS R3).
   await f.catalog.recoverPending();
   expect(creates).toHaveLength(1);
+  expect(await ledgerEvents(f.directory)).toEqual([]);
+});
+
+it("creates a public material from a link on this PC only, even when my first workspace is shared", async () => {
+  const f = await fixture();
+  const { workspaceId, creates } = await ownedSharedDefaultWorkspace(f);
+  const before = (await f.local.getLocalLibrarySnapshot()).files.map(file => file.fileId);
+  // A material opened from the public site must not go to the shared catalog the way a no-place import does (above).
+  const created = await createLinkedMaterialFile(f.local, { document: createBlankDocument("公開教材"), recoveryIssues: [] });
+  expect(creates).toEqual([]);
+  expect(f.request.mock.calls.some(([route]) => route === "/catalog/nodes")).toBe(false);
+  expect(f.sessions.initialize).not.toHaveBeenCalled();
+  expect(created.file.workspaceId).not.toBe(workspaceId);
+  expect(created.file.sharing).toBeUndefined();
+  // It is in this PC's own library, in a personal workspace (made because the only one is shared).
+  const after = await f.local.getLocalLibrarySnapshot();
+  expect(after.files.map(file => file.fileId)).toEqual([...before, created.file.fileId]);
+  const listed = (await f.local.listFiles()).find(file => file.fileId === created.file.fileId);
+  expect(listed?.workspaceId).toBe(created.file.workspaceId);
+  expect(listed?.sharing).toBeUndefined();
+  await f.catalog.recoverPending();
+  expect(creates).toEqual([]);
   expect(await ledgerEvents(f.directory)).toEqual([]);
 });
 

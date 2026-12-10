@@ -3,7 +3,7 @@
 import { normalizeNewFileName } from "@/lib/file-name";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
-import type { DocumentBlockClock, DocumentBlockIdFactory, SigmaDocument } from "@/features/document";
+import { ensurePageLayout, type DocumentBlockClock, type DocumentBlockIdFactory, type SigmaDocument } from "@/features/document";
 import type { EditorSaveState } from "@/features/editor-state/types";
 import { writeTextToClipboard } from "@/lib/clipboard-text";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
@@ -17,7 +17,7 @@ import { createDocumentFromSigmaDocument, type DocumentFileRecord } from "@/lib/
 import { fileFromDesktopImport, planDocumentFileImport, prepareDocumentFileImport, prepareExtensionDocumentImport, type PreparedDocumentImport } from "./document-file-import";
 import type { EmbeddedEditorHost } from "./document-lifecycle-types";
 import type { RunDocumentReplacement } from "./document-replacement-gate";
-import type { DesktopExternalDocument } from "@/types/desktop";
+import type { DesktopExternalDocument, DesktopMaterialLinkSource } from "@/types/desktop";
 import { getExtensionBridge, type ExtensionImportIssue, type FolderImportProgress, type FolderImportResult } from "@/lib/extension-contracts";
 import { isMaterialLinkFailure, type MaterialLinkFailure } from "@/lib/material-link";
 import { loadCreatedMaterialNotice, type CreatedMaterialNotice } from "./new-material-destination";
@@ -175,11 +175,8 @@ export function useDocumentFileCommands({
     }
   };
 
-  /**
-   * 変換済みの教材を、別の教材として開く。保存の確認で止まったとき・入口が差し替えをやめたときは取り込まず "cancelled"。
-   * `onCreated` は手元に新しい教材を作れたときだけ呼ぶ (埋め込みでは教材を作らない)。
-   */
-  const completeImport = async (prepared: PreparedDocumentImport, onCreated?: (record: DocumentFileRecord) => Promise<void>): Promise<"imported" | "cancelled"> => {
+  /** 変換済みの教材を、別の教材として開く。保存の確認で止まったとき・入口が差し替えをやめたときは取り込まず "cancelled"。 */
+  const completeImport = async (prepared: PreparedDocumentImport): Promise<"imported" | "cancelled"> => {
     const { document: importedDocument, recoveryIssues, successMessageKey, importIssues } = prepared;
     if (embeddedHostRef.current) {
       // 変換が終わらずに入口がやめたら取り込まない (案内は入口が出した)。
@@ -203,16 +200,12 @@ export function useDocumentFileCommands({
     }
     announceRecovery(recoveryIssues);
     if (importIssues) setImportNotice(importIssues);
-    await onCreated?.(importedRecord);
     return "imported";
   };
 
-  const importDocumentFileWithResult = async (
-    file: File,
-    options: { title?: "fileName" | "document"; onCreated?: (record: DocumentFileRecord) => Promise<void> } = {},
-  ): Promise<"imported" | "cancelled" | "error"> => {
+  const importDocumentFileWithResult = async (file: File): Promise<"imported" | "cancelled" | "error"> => {
     try {
-      const request = planDocumentFileImport(file, { title: options.title });
+      const request = planDocumentFileImport(file);
       const bridge = getDesktopBridge();
       const importPdf = bridge?.file.importPdf;
       return await completeImport(await prepareDocumentFileImport(request, {
@@ -223,7 +216,7 @@ export function useDocumentFileCommands({
           pdfImporter: { importPdf: (bytes, onProgress) => importPdf(bytes, onProgress) },
           onPdfProgress: (progress) => setStatusMessage(tEditor("status.pdfConverting", { page: progress.page, pageCount: progress.pageCount })),
         } : {}),
-      }), options.onCreated);
+      }));
     } catch (error) {
       setSaveState("error");
       setStatusMessage(error instanceof Error ? error.message : tEditor("status.fileReadFailed"));
@@ -283,25 +276,46 @@ export function useDocumentFileCommands({
   };
 
   /**
-   * 公開サイトのリンク (`sigma-studio://open?url=…`) から main が取った教材。いつも手元の新しい教材として作り
-   * (既存の教材は上書きしない)、教材自身の題名と配り元を見せる。開けなかったときは理由を見せる。
+   * 公開サイトのリンク (`sigma-studio://open?url=…`) から main が取った教材。今の教材を保存してから、main が
+   * このPCだけの個人用ワークスペースに新しい教材として作る (既存の教材は上書きせず、共有しているワークスペースにも
+   * 作らない。教材の中身と置き場所は main が決め、renderer は id で頼むだけ)。開いたら教材自身の題名と配り元を
+   * 見せ、開けなかったときは理由を見せる。保存できずに止まったときは false で、リンクは次の機会まで残る。
    */
-  const openLinkedDocument = async (pending: DesktopExternalDocument, source: { url: string; host: string }): Promise<boolean> => {
+  const openLinkedDocument = async (pending: DesktopExternalDocument, source: DesktopMaterialLinkSource): Promise<boolean> => {
     if (pending.error !== undefined) {
       const reason = isMaterialLinkFailure(pending.error) ? pending.error : "network";
       if (showMaterialLinkFailure) showMaterialLinkFailure({ reason, host: source.host });
       else setStatusMessage(tEditor(`materialLink.failure.${reason}`));
       return true;
     }
-    const file = new File([pending.data], pending.filePath, { type: "application/json" });
-    const result = await importDocumentFileWithResult(file, {
-      title: "document",
-      onCreated: async (record) => {
-        showCreatedMaterialLocation?.(await loadCreatedMaterialNotice(record.metadata, { kind: "link", origin: "default", sourceHost: source.host }));
-      },
-    });
-    // main checked the format already; a failure here is saving it, which the status already names.
-    return result !== "cancelled";
+    const createLinkedMaterial = getDesktopBridge()?.file.createLinkedMaterial;
+    if (embeddedHostRef.current || !createLinkedMaterial) {
+      setStatusMessage(tEditor("status.embeddedHostOwnsCreate"));
+      return true;
+    }
+    try {
+      const record = await openCreatedDocument({
+        saveFirst: workspaceReady,
+        status: tEditor("status.jsonImported"),
+        create: async () => {
+          const created = await createLinkedMaterial(pending.id);
+          return {
+            fileId: created.file.fileId,
+            metadata: created.file,
+            document: ensurePageLayout(created.document),
+            ...(created.recoveryIssues ? { recoveryIssues: created.recoveryIssues } : {}),
+          };
+        },
+      });
+      if (!record) return false;
+      announceRecovery(record.recoveryIssues ?? []);
+      showCreatedMaterialLocation?.(await loadCreatedMaterialNotice(record.metadata, { kind: "link", origin: "default", sourceHost: source.host }));
+      return true;
+    } catch (error) {
+      setSaveState("error");
+      setStatusMessage(error instanceof Error ? error.message : tEditor("status.createFailed"));
+      return true;
+    }
   };
 
   const openExternalDocument = async (pending: DesktopExternalDocument): Promise<boolean> => {

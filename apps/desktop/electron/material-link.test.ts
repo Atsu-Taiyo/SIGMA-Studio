@@ -11,6 +11,16 @@ const material: SigmaDocument = {
   outputProfiles: { student: {}, teacher: {}, answerBook: {} },
 };
 const body = JSON.stringify(material);
+const SHARED_IMAGE = "sigma-doc-storage://0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+/** A published material that still points at a shared image instead of carrying it. */
+const withSharedImage = JSON.stringify({
+  ...material,
+  pageLayout: { overlay: { overlaySnapshot: {
+    version: 1,
+    shapes: [{ id: "shape_image", type: "image", x: 0, y: 0, props: { assetId: "asset_shared", w: 100, h: 80 } }],
+    assets: { asset_shared: { id: "asset_shared", type: "image", props: { w: 100, h: 80, name: "x.png", isAnimated: false, mimeType: "image/png", src: SHARED_IMAGE, fileSize: 10 } } },
+  } } },
+});
 
 let server: http.Server;
 let origin: string;
@@ -24,6 +34,7 @@ function routes(request: http.IncomingMessage, response: http.ServerResponse): v
   const send = (status: number, headers: http.OutgoingHttpHeaders, content?: string | Buffer) => { response.writeHead(status, headers); response.end(content); };
   switch (request.url) {
     case "/m/ok.sigma": return send(200, { "Content-Type": "text/plain; charset=utf-8" }, `﻿${body}`);
+    case "/m/shared-image.sigma": return send(200, {}, withSharedImage);
     case "/m/moved.sigma": return send(301, { Location: "/m/ok.sigma" });
     case "/m/away.sigma": return send(302, { Location: `${otherOrigin}/m/ok.sigma` });
     case "/m/page.sigma": return send(307, { Location: "/m/index.html" });
@@ -64,8 +75,21 @@ describe("downloadMaterial", () => {
   it("reads a SigmaDoc whatever its Content-Type, without cookies, naming itself", async () => {
     requests.length = 0;
     const result = await download("/m/ok.sigma");
-    expect(result).toEqual({ ok: true, data: body, url: `${origin}/m/ok.sigma`, fileName: "ok.sigma" });
+    expect(result).toEqual({
+      ok: true, url: `${origin}/m/ok.sigma`, fileName: "ok.sigma",
+      material: { document: expect.objectContaining({ metadata: expect.objectContaining({ title: material.metadata.title }) }), recoveryIssues: [] },
+    });
+    // A new local material: never the published id, so nothing on this PC is overwritten.
+    expect(result.ok && result.material.document.docId).toMatch(/^doc_/);
     expect(requests).toEqual(["/m/ok.sigma SigmaStudio/test "]);
+  });
+
+  it("drops shared-storage images before the material is saved or drawn", async () => {
+    const result = await download("/m/shared-image.sigma", { maxBytes: 8192 });
+    if (!result.ok) throw new Error(result.reason);
+    expect(JSON.stringify(result.material.document)).not.toContain("sigma-doc-storage:");
+    expect(result.material.document.pageLayout?.overlay?.overlaySnapshot?.shapes.map((shape) => shape.id)).toEqual(["shape_image"]);
+    expect(result.material.recoveryIssues).toEqual([expect.objectContaining({ kind: "overlayAsset", id: "asset_shared" })]);
   });
 
   it("follows a redirect within the trusted origin and checks every hop", async () => {
@@ -127,7 +151,21 @@ describe("MaterialLinkReceiver", () => {
     expect(deliver.mock.calls.map(([value]) => [value.error, value.source.host])).toEqual([
       ["origin", "example.com"], ["scheme", ""], ["scheme", "sigma.chocoschools.com"], ["path", "sigma.chocoschools.com"],
     ]);
-    expect(deliver.mock.calls.every(([value]) => value.data === undefined)).toBe(true);
+    expect(deliver.mock.calls.every(([value]) => value.material === undefined)).toBe(true);
+  });
+
+  it("refuses an open link with a missing, empty or repeated url, showing why instead of ignoring it", () => {
+    const deliver = vi.fn();
+    const downloadSpy = vi.fn();
+    const receiver = new MaterialLinkReceiver({ trustedOrigins: TRUSTED_MATERIAL_ORIGINS, deliver, download: downloadSpy });
+    const url = "https://sigma.chocoschools.com/math/a/a.sigma";
+    for (const value of [
+      "sigma-studio://open", "sigma-studio://open?url=", `sigma-studio://open?url=${encodeURIComponent(url)}&url=${encodeURIComponent(url)}`,
+    ]) expect(receiver.receive(value), value).toBe(true);
+    expect(downloadSpy).not.toHaveBeenCalled();
+    expect(deliver.mock.calls.map(([value]) => value)).toEqual(Array.from({ length: 3 }, () => (
+      { filePath: "material.sigma", error: "invalid", source: { url: "", host: "" } }
+    )));
   });
 
   it("downloads a trusted link once while in flight or just received, then delivers it as a new material", async () => {
@@ -140,9 +178,10 @@ describe("MaterialLinkReceiver", () => {
     expect(receiver.receive(link(url))).toBe(true);
     expect(receiver.receive(link(url))).toBe(true);
     expect(downloadSpy).toHaveBeenCalledOnce();
-    finish({ ok: true, data: body, url, fileName: "a.sigma" });
+    const linked = { document: material, recoveryIssues: [] };
+    finish({ ok: true, material: linked, url, fileName: "a.sigma" });
     await vi.waitFor(() => expect(deliver).toHaveBeenCalledOnce());
-    expect(deliver).toHaveBeenCalledWith({ filePath: "a.sigma", data: body, source: { url, host: "sigma.chocoschools.com" } });
+    expect(deliver).toHaveBeenCalledWith({ filePath: "a.sigma", material: linked, source: { url, host: "sigma.chocoschools.com" } });
     // A page that keeps navigating to the link does not pile up copies.
     now += 1_500;
     expect(receiver.receive(link(url))).toBe(true);

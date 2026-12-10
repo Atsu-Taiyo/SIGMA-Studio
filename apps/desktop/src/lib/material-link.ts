@@ -58,17 +58,29 @@ export function createMaterialOpenLink(materialUrl: string): string {
 }
 
 /**
- * 教材を開くリンクなら、中の `url` をそのまま返す (まだ信頼の判定はしない)。違う形なら null。
+ * 教材を開くリンクを読んだ結果。`ok: false` は `sigma-studio://open` の形なのに中身が正しくないもの
+ * (`url` が無い・空・2つある、ポートやパスが付いている、長すぎる)。理由を見せて断る。
+ */
+export type MaterialOpenLink = { ok: true; url: string } | { ok: false; reason: "invalid" };
+
+/** `sigma-studio://open` で始まるか。URL として読めない・長すぎるリンクも、この形なら教材のリンクとして断る。 */
+const OPEN_LINK_PREFIX = new RegExp(`^\\s*${MATERIAL_LINK_SCHEME}://(?:[^/?#@]*@)?${MATERIAL_LINK_HOST}(?:[:/?#]|\\s*$)`, "i");
+
+/**
+ * 教材を開くリンク (`sigma-studio://open`) か。違うリンクは null で、呼び出し側が扱う (共有リンクなど)。
+ * この形なら、中の `url` をそのまま返すか (まだ信頼の判定はしない)、形の誤りとして `ok: false` を返す。
  * 知らないパラメータは無視する (後から足しても古いアプリが断らないように)。`url` が2つあれば断る。
  */
-export function parseMaterialOpenLink(value: string): string | null {
-  if (typeof value !== "string" || value.length > MAX_LINK_LENGTH) return null;
+export function parseMaterialOpenLink(value: string): MaterialOpenLink | null {
+  if (typeof value !== "string") return null;
+  const invalid = { ok: false, reason: "invalid" } as const;
+  if (value.length > MAX_LINK_LENGTH) return OPEN_LINK_PREFIX.test(value.slice(0, 256)) ? invalid : null;
   let link: URL;
-  try { link = new URL(value.trim()); } catch { return null; }
-  if (link.protocol !== `${MATERIAL_LINK_SCHEME}:` || link.hostname !== MATERIAL_LINK_HOST
-    || link.username || link.password || link.port || link.hash || !["", "/"].includes(link.pathname)) return null;
+  try { link = new URL(value.trim()); } catch { return OPEN_LINK_PREFIX.test(value) ? invalid : null; }
+  if (link.protocol !== `${MATERIAL_LINK_SCHEME}:` || link.hostname !== MATERIAL_LINK_HOST) return null;
+  if (link.username || link.password || link.port || link.hash || !["", "/"].includes(link.pathname)) return invalid;
   const urls = link.searchParams.getAll("url");
-  return urls.length === 1 && urls[0] ? urls[0] : null;
+  return urls.length === 1 && urls[0] ? { ok: true, url: urls[0] } : invalid;
 }
 
 function isLoopbackHttp(url: URL): boolean {

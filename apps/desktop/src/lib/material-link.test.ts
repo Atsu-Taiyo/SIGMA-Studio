@@ -14,29 +14,42 @@ describe("material open link", () => {
   it("round-trips the material URL through the documented link form", () => {
     const link = createMaterialOpenLink(MATERIAL);
     expect(link).toBe("sigma-studio://open?url=https%3A%2F%2Fsigma.chocoschools.com%2Fmath%2Ftodai-2022-rikei-5%2Ftodai-2022-rikei-5.sigma");
-    expect(parseMaterialOpenLink(link)).toBe(MATERIAL);
+    expect(parseMaterialOpenLink(link)).toEqual({ ok: true, url: MATERIAL });
   });
 
   it("accepts the forms browsers and OSes hand over: a trailing slash, an unencoded URL, unknown parameters", () => {
-    expect(parseMaterialOpenLink(`sigma-studio://open/?url=${encodeURIComponent(MATERIAL)}`)).toBe(MATERIAL);
-    expect(parseMaterialOpenLink(`sigma-studio://open?url=${MATERIAL}`)).toBe(MATERIAL);
-    expect(parseMaterialOpenLink(`SIGMA-STUDIO://open?url=${encodeURIComponent(MATERIAL)}&from=site`)).toBe(MATERIAL);
+    expect(parseMaterialOpenLink(`sigma-studio://open/?url=${encodeURIComponent(MATERIAL)}`)).toEqual({ ok: true, url: MATERIAL });
+    expect(parseMaterialOpenLink(`sigma-studio://open?url=${MATERIAL}`)).toEqual({ ok: true, url: MATERIAL });
+    expect(parseMaterialOpenLink(`SIGMA-STUDIO://open?url=${encodeURIComponent(MATERIAL)}&from=site`)).toEqual({ ok: true, url: MATERIAL });
   });
 
-  it("ignores other app links and malformed material links", () => {
+  it("leaves other links to their own handlers", () => {
     for (const value of [
       "sigma-studio://share/document/12345678-1234-4234-8234-123456789012",
       MATERIAL,
+      "sigma-studio://opener?url=x",
+      "sigma-studio://open.example.com?url=x",
+      `https://open?url=${encodeURIComponent(MATERIAL)}`,
+      "not a url",
+    ]) expect(parseMaterialOpenLink(value), value).toBeNull();
+  });
+
+  it("refuses an open link whose contents are wrong, instead of treating it as some other link", () => {
+    // The kind of link is `sigma-studio://open`; what it carries is checked separately, so each of these gets a reason.
+    for (const value of [
       `sigma-studio://open?url=${encodeURIComponent(MATERIAL)}&url=${encodeURIComponent(MATERIAL)}`,
       "sigma-studio://open?url=",
+      "sigma-studio://open?url",
       "sigma-studio://open",
+      "sigma-studio://open/",
+      "sigma-studio://open?from=site",
       `sigma-studio://open/extra?url=${encodeURIComponent(MATERIAL)}`,
       `sigma-studio://user:pass@open?url=${encodeURIComponent(MATERIAL)}`,
       `sigma-studio://open:8080?url=${encodeURIComponent(MATERIAL)}`,
+      "sigma-studio://open:port?url=x",
       `sigma-studio://open?url=${encodeURIComponent(MATERIAL)}#fragment`,
       `sigma-studio://open?url=${"a".repeat(5000)}`,
-      "not a url",
-    ]) expect(parseMaterialOpenLink(value), value).toBeNull();
+    ]) expect(parseMaterialOpenLink(value), value).toEqual({ ok: false, reason: "invalid" });
   });
 });
 

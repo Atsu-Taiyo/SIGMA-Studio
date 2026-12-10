@@ -1,3 +1,4 @@
+import { createId } from "@/lib/id";
 import {
   checkMaterialUrl,
   MATERIAL_LINK_MAX_BYTES,
@@ -6,11 +7,11 @@ import {
   type MaterialLinkFailure,
   type MaterialUrlRefusal,
 } from "@/lib/material-link";
-import { recoverSigmaDocument } from "@/lib/sigma-doc-schema";
-import type { DesktopExternalDocument } from "../src/types/desktop";
+import { prepareLinkedMaterial, type LinkedMaterial } from "@/lib/material-link-document";
+import type { LocalSigmaDocStore } from "./local-sigma-doc-store";
 
 export type MaterialDownload =
-  | { ok: true; data: string; url: string; fileName: string }
+  | { ok: true; material: LinkedMaterial; url: string; fileName: string }
   | { ok: false; reason: MaterialLinkFailure; host?: string };
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -41,11 +42,16 @@ async function readLimited(body: ReadableStream<Uint8Array>, maxBytes: number): 
   return bytes;
 }
 
-/** 中身が SigmaDoc として読めるか。Content-Type は配信元の設定で変わるので見ない (docs 参照)。 */
-function readMaterial(bytes: Uint8Array): string | null {
+const MATERIAL_PORTS = { now: () => new Date().toISOString(), createId };
+
+/**
+ * 中身を UTF-8 の SigmaDoc として読み、このPCの新しい教材にする形へ仕上げる (共有ストレージの画像は外す)。
+ * Content-Type は配信元の設定で変わるので見ない (docs 参照)。
+ */
+function readMaterial(bytes: Uint8Array, fileName: string): LinkedMaterial | null {
   try {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    return recoverSigmaDocument(JSON.parse(text)).ok ? text : null;
+    return prepareLinkedMaterial(JSON.parse(text), { fileName, ports: MATERIAL_PORTS, createDocumentId: () => createId("doc") });
   } catch {
     return null;
   }
@@ -107,13 +113,36 @@ export async function downloadMaterial(start: URL, options: {
       return { ok: false, reason: "network", host: url.host };
     }
     if (!bytes) return { ok: false, reason: "tooLarge", host: url.host };
-    const data = readMaterial(bytes);
-    if (data === null) return { ok: false, reason: "format", host: url.host };
-    return { ok: true, data, url: url.href, fileName: materialFileName(url) };
+    const fileName = materialFileName(url);
+    const material = readMaterial(bytes, fileName);
+    if (material === null) return { ok: false, reason: "format", host: url.host };
+    return { ok: true, material, url: url.href, fileName };
   }
 }
 
-type ReceivedMaterial = Omit<DesktopExternalDocument, "id">;
+/**
+ * main が受け取ったリンクの教材。取って仕上げた教材 (`material`) は main の中だけに置き、renderer には渡さない。
+ * renderer は今の教材を保存してから、作るよう頼む (`createLinkedMaterialFile`)。
+ */
+export type ReceivedMaterial = { filePath: string; source: { url: string; host: string } } & (
+  | { material: LinkedMaterial; error?: never }
+  | { error: MaterialLinkFailure; material?: never }
+);
+
+/**
+ * リンクの教材を、このPCだけの個人用ワークスペースに作る。共有しているワークスペースが既定 (優先) でも、
+ * 共有のカタログで作らない (利用者が共有を選んでいない外の教材を、共有の相手へ配らない)。置き場所の決め方は
+ * 端末用のコピー・回収した写しと同じ (`privateFilePlace`。すべてのワークスペースが共有中なら個人用を作る)。
+ */
+export async function createLinkedMaterialFile(
+  store: Pick<LocalSigmaDocStore, "privateFilePlace" | "withLocalLibrary" | "createFileFromDocument">,
+  material: LinkedMaterial,
+): ReturnType<LocalSigmaDocStore["createFileFromDocument"]> {
+  const place = await store.privateFilePlace();
+  const created = await store.withLocalLibrary(() => store.createFileFromDocument({ ...place, document: material.document }));
+  const recoveryIssues = [...material.recoveryIssues, ...(created.recoveryIssues ?? [])];
+  return recoveryIssues.length ? { ...created, recoveryIssues } : created;
+}
 
 function refusalHost(value: string, reason: MaterialUrlRefusal): string {
   if (reason === "invalid") return "";
@@ -136,10 +165,18 @@ export class MaterialLinkReceiver {
     now?: () => number;
   }) {}
 
-  /** 教材を開くリンクなら true (断ったときも)。ほかのリンクは false で、呼び出し側が扱う。 */
+  /**
+   * 教材を開くリンク (`sigma-studio://open`) なら true (断ったときも)。ほかのリンクは false で、呼び出し側が扱う。
+   * この形なのに中身が正しくない (`url` が無い・空・2つある) リンクも、理由とダウンロードの道を見せて断る。
+   */
   receive(value: string): boolean {
-    const requested = parseMaterialOpenLink(value);
-    if (requested === null) return false;
+    const link = parseMaterialOpenLink(value);
+    if (link === null) return false;
+    if (!link.ok) {
+      this.options.deliver({ filePath: "material.sigma", error: link.reason, source: { url: "", host: "" } });
+      return true;
+    }
+    const requested = link.url;
     const check = checkMaterialUrl(requested, this.options.trustedOrigins);
     if (!check.ok) {
       this.options.deliver({
@@ -160,7 +197,7 @@ export class MaterialLinkReceiver {
     void download(check.url).catch((): MaterialDownload => ({ ok: false, reason: "network" })).then((result) => {
       const source = { url: key, host: check.url.host };
       this.options.deliver(result.ok
-        ? { filePath: result.fileName, data: result.data, source: { ...source, url: result.url } }
+        ? { filePath: result.fileName, material: result.material, source: { ...source, url: result.url } }
         : { filePath: materialFileName(check.url), error: result.reason, source: { ...source, host: result.host || source.host } });
     }).finally(() => this.inFlight.delete(key));
     return true;

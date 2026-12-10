@@ -88,8 +88,8 @@ import { printPreviewReadyScript } from "./print-preview-ready";
 import { DOCUMENT_MEASUREMENT_TIMEOUT_MS, PRINT_PREVIEW_TIMEOUT_MS } from "@/lib/print-preparation";
 import { documentMeasurementScript } from "./plugins/document-measurement";
 import { registerPluginIpc } from "./ipc/plugins";
-import { documentPathsFromArgv, ExternalDocumentOpenQueue } from "./external-document-open";
-import { downloadMaterial, MaterialLinkReceiver } from "./material-link";
+import { ExternalDocumentOpenQueue, forwardedLaunchRequests, launchRequestsFromArgv } from "./external-document-open";
+import { createLinkedMaterialFile, downloadMaterial, MaterialLinkReceiver } from "./material-link";
 import { materialLinkOrigins } from "@/lib/material-link";
 import { registerMaterialsIpc } from "./ipc/materials";
 import { registerStorageIpc } from "./ipc/storage";
@@ -143,10 +143,10 @@ if (DEV_SERVER_URL) {
   });
 }
 const USER_DATA_PATH = resolveUserDataPath();
-const startupDocumentPaths = documentPathsFromArgv(process.argv, process.cwd(), Boolean(process.defaultApp));
-// Shared items (`sigma-studio://share/…`) and public materials (`sigma-studio://open?url=…`). Windows and Linux
-// deliver them in argv, macOS through open-url.
-const startupAppLinks = process.argv.filter(value => value.startsWith(`${SHARE_LINK_SCHEME}://`));
+// Shared items (`sigma-studio://share/…`) and public materials (`sigma-studio://open?url=…`) go to the link queues,
+// local files to the file queue. Windows and Linux deliver both in argv (macOS through open-url and open-file); a
+// link is never also read as a file.
+const { documentPaths: startupDocumentPaths, appLinks: startupAppLinks } = launchRequestsFromArgv(process.argv, process.cwd(), Boolean(process.defaultApp));
 // A secondary launch forwards requests without clearing AI contexts or starting stores.
 const hasSingleInstanceLock = app.requestSingleInstanceLock({ documentPaths: startupDocumentPaths, appLinks: startupAppLinks });
 if (!hasSingleInstanceLock) {
@@ -200,12 +200,9 @@ app.on("open-file", (event, filePath) => {
   focusDocumentWindow();
 });
 app.on("second-instance", (_event, argv, workingDirectory, additionalData) => {
-  const links = (additionalData as { appLinks?: unknown } | undefined)?.appLinks;
-  for (const value of Array.isArray(links) ? links : argv) if (typeof value === "string") openAppLink(value);
-  const forwarded = (additionalData as { documentPaths?: unknown } | undefined)?.documentPaths;
-  externalDocumentOpenQueue.enqueue(Array.isArray(forwarded)
-    ? forwarded.filter((value): value is string => typeof value === "string")
-    : documentPathsFromArgv(argv, workingDirectory, Boolean(process.defaultApp)));
+  const forwarded = forwardedLaunchRequests(argv, workingDirectory, additionalData, Boolean(process.defaultApp));
+  for (const link of forwarded.appLinks) openAppLink(link);
+  externalDocumentOpenQueue.enqueue(forwarded.documentPaths);
   focusDocumentWindow();
 });
 
@@ -1802,6 +1799,7 @@ function registerIpc() {
   registerFileIpc({
     getMainWindow: () => mainWindow,
     externalDocumentOpenQueue,
+    createLinkedMaterial: id => externalDocumentOpenQueue.createReceived(id, material => createLinkedMaterialFile(localSigmaDocStore, material)),
     resolveSessionImage: async source => {
       const response = await collaborationSessions.assetResponse(source);
       if (!response.ok) throw new Error("PDF_IMAGE_UNAVAILABLE");

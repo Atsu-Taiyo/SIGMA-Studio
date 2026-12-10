@@ -167,20 +167,41 @@ describe("document file commands", () => {
     expect(f.options.resetEditorDocument).not.toHaveBeenCalled();
   });
 
-  it("opens a material from a public-site link as a new local copy under its own title and names where it came from", async () => {
+  it("saves first, then asks main to create the material a public-site link fetched, and names where it came from", async () => {
     const f = fixture();
     const original = f.options.documentRef.current;
     const showCreatedMaterialLocation = vi.fn();
     const showMaterialLinkFailure = vi.fn();
+    const issue = { kind: "overlayAsset" as const, path: "overlays[0]", message: "画像を外しました" };
+    const createLinkedMaterial = vi.fn(async (id: number) => {
+      f.events.push(`create:${id}`);
+      const document = { ...sigma("東大 第5問"), docId: "doc_linked" };
+      return {
+        document, recoveryIssues: [issue],
+        file: {
+          fileId: "linked-file", docId: document.docId, workspaceId: "workspace", folderId: null, title: "東大 第5問",
+          revision: 1, createdAt: "2026-09-09T00:00:00.000Z", updatedAt: "2026-09-09T00:00:00.000Z",
+        },
+      };
+    });
+    vi.spyOn(desktop, "getDesktopBridge").mockReturnValue({ file: { createLinkedMaterial } } as unknown as NonNullable<ReturnType<typeof desktop.getDesktopBridge>>);
     vi.spyOn(workspaceRepository, "listWorkspaceOverview").mockResolvedValue({ state: "ready", overview: {
       activeWorkspaceId: "workspace", workspaces: [{ id: "workspace", name: "マイ教材" }], folders: [], files: [],
     } } as unknown as Awaited<ReturnType<typeof workspaceRepository.listWorkspaceOverview>>);
     render({ ...f.options, showCreatedMaterialLocation, showMaterialLinkFailure });
     const source = { url: "https://sigma.chocoschools.com/math/a/todai-2022-rikei-5.sigma", host: "sigma.chocoschools.com" };
-    expect(await actions.openExternalDocument({ id: 1, filePath: "todai-2022-rikei-5.sigma", data: JSON.stringify(sigma("東大 第5問")), source })).toBe(true);
-    expect(f.events).toEqual(["save", "create", "open", "recovery"]);
-    expect(f.create.mock.calls[0][0].metadata.title).toBe("東大 第5問");
-    expect(f.create.mock.calls[0][0].docId).not.toBe("source");
+    const pending = { id: 7, filePath: "todai-2022-rikei-5.sigma", source, ready: true as const };
+
+    // A save the user cancels keeps the link pending and creates nothing.
+    f.options.saveCurrentDocumentBeforeReplacement.mockResolvedValueOnce(false);
+    expect(await actions.openExternalDocument(pending)).toBe(false);
+    expect(createLinkedMaterial).not.toHaveBeenCalled();
+
+    expect(await actions.openExternalDocument(pending)).toBe(true);
+    expect(f.events).toEqual(["save", "create:7", "open", "recovery"]);
+    expect(f.create).not.toHaveBeenCalled();
+    expect(f.options.openDocumentAsTab).toHaveBeenCalledWith(expect.objectContaining({ fileId: "linked-file" }), expect.any(String));
+    expect(f.options.announceRecovery).toHaveBeenCalledWith([issue]);
     expect(f.options.documentRef.current).toBe(original);
     expect(showCreatedMaterialLocation).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       kind: "link", title: "東大 第5問", workspaceName: "マイ教材", sourceHost: "sigma.chocoschools.com",
@@ -192,16 +213,24 @@ describe("document file commands", () => {
     const f = fixture();
     const showCreatedMaterialLocation = vi.fn();
     const showMaterialLinkFailure = vi.fn();
+    const createLinkedMaterial = vi.fn(async () => { throw new Error("保存先に作れませんでした。"); });
+    vi.spyOn(desktop, "getDesktopBridge").mockReturnValue({ file: { createLinkedMaterial } } as unknown as NonNullable<ReturnType<typeof desktop.getDesktopBridge>>);
     render({ ...f.options, showCreatedMaterialLocation, showMaterialLinkFailure });
     const source = { url: "https://example.com/a.sigma", host: "example.com" };
     expect(await actions.openExternalDocument({ id: 1, filePath: "a.sigma", error: "origin", source })).toBe(true);
     expect(await actions.openExternalDocument({ id: 2, filePath: "a.sigma", error: "unexpected", source })).toBe(true);
-    expect(showMaterialLinkFailure.mock.calls).toEqual([[{ reason: "origin", host: "example.com" }], [{ reason: "network", host: "example.com" }]]);
-    // A material main accepted but the library could not take is reported like any other failed import.
-    expect(await actions.openExternalDocument({ id: 3, filePath: "a.sigma", data: '{"unrelated":true}', source })).toBe(true);
-    expect(f.options.setSaveState).toHaveBeenLastCalledWith("error");
-    expect(showMaterialLinkFailure).toHaveBeenCalledTimes(2);
+    expect(await actions.openExternalDocument({ id: 3, filePath: "material.sigma", error: "invalid", source: { url: "", host: "" } })).toBe(true);
+    expect(showMaterialLinkFailure.mock.calls).toEqual([
+      [{ reason: "origin", host: "example.com" }], [{ reason: "network", host: "example.com" }], [{ reason: "invalid", host: "" }],
+    ]);
     expect(f.options.saveCurrentDocumentBeforeReplacement).not.toHaveBeenCalled();
+    expect(createLinkedMaterial).not.toHaveBeenCalled();
+    // A material main accepted but the library could not take is reported like any other failed import.
+    expect(await actions.openExternalDocument({ id: 4, filePath: "a.sigma", ready: true, source })).toBe(true);
+    expect(createLinkedMaterial).toHaveBeenCalledOnce();
+    expect(f.options.setSaveState).toHaveBeenLastCalledWith("error");
+    expect(f.options.setStatusMessage).toHaveBeenLastCalledWith("保存先に作れませんでした。");
+    expect(showMaterialLinkFailure).toHaveBeenCalledTimes(3);
     expect(f.create).not.toHaveBeenCalled();
     expect(showCreatedMaterialLocation).not.toHaveBeenCalled();
     const t = createTranslator("en", "editor");

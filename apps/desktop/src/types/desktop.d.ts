@@ -295,14 +295,28 @@ export interface DesktopAiSkillDraftAPI {
   cancel(runId: string): Promise<{ ok: boolean; cancelled: boolean }>;
 }
 
+/** 公開サイトのリンクの配り元。`url` は教材の URL (形の誤ったリンクでは空)、`host` は見せるホスト名 (分からなければ空)。 */
+export interface DesktopMaterialLinkSource {
+  url: string;
+  host: string;
+}
+
 /**
- * OS やリンクから届いた、開く教材。`source` があるものは公開サイトのリンク (`sigma-studio://open?url=…`) から
- * 取ったもので、`filePath` は URL の最後のファイル名、`error` は `MaterialLinkFailure` になる。
+ * OS やリンクから届いた、開く教材。
+ * - `source` が無いもの: OS から開いたファイル。`data` は中身、`error` は読めなかった理由。
+ * - `source` があるもの: 公開サイトのリンク (`sigma-studio://open?url=…`)。`filePath` は URL の最後のファイル名。
+ *   `ready` なら main が取って確かめた教材があり、今の教材を保存した後に `file.createLinkedMaterial(id)` で main が
+ *   このPCに作る (教材の中身は renderer に渡さない)。`error` は `MaterialLinkFailure`。
  */
-export type DesktopExternalDocument = { id: number; filePath: string; source?: { url: string; host: string } } & (
-  | { data: string; error?: never }
-  | { error: string; data?: never }
-);
+export type DesktopExternalDocument =
+  | ({ id: number; filePath: string; source?: never; ready?: never } & (
+    | { data: string; error?: never }
+    | { error: string; data?: never }
+  ))
+  | ({ id: number; filePath: string; source: DesktopMaterialLinkSource; data?: never } & (
+    | { ready: true; error?: never }
+    | { error: string; ready?: never }
+  ));
 
 export interface DesktopPageExportPayload {
   texPreamble?: string;
@@ -317,6 +331,11 @@ export interface DesktopPageExportPayload {
 export interface DesktopFileAPI {
   getPendingOpenDocument?(): Promise<DesktopExternalDocument | null>;
   acknowledgeOpenDocument?(id: number): Promise<void>;
+  /**
+   * 公開サイトのリンクの教材 (`ready` の `DesktopExternalDocument`) を、main がこのPCだけの個人用ワークスペースに作る。
+   * 共有しているワークスペースが既定でも、共有には作らない。同じ id で二度頼んでも1つだけ作る。
+   */
+  createLinkedMaterial?(id: number): Promise<DesktopFileCreateResult>;
   onOpenDocumentAvailable?(handler: () => void): () => void;
   openSigmaDoc(): Promise<{ filePath: string; data: string } | null>;
   openImportDocument?(): Promise<{ filePath: string; dataBase64: string } | null>;

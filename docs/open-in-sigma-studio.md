@@ -23,7 +23,7 @@ const fileUrl = new URL("/math/todai-2022-rikei-5/todai-2022-rikei-5.sigma", "ht
 const openLink = `sigma-studio://open?url=${encodeURIComponent(fileUrl)}`;
 ```
 
-- `url` は1つだけにします。2つあるリンクは断ります。
+- `url` は1つだけにします。`url` が無い・空・2つ以上あるリンクは、「リンクの形が正しくありません。」と断ります（下の「開けなかったとき」のダイアログを出します）。
 - `url` は `https://sigma.chocoschools.com/…/<名前>.sigma` の形にします（下の「信頼する配り元」）。クエリ（`?v=2` など）は付けてかまいません。
 - リンクに `#` 以降は付けません。知らないパラメータは無視するので、後から足しても古いアプリは断りません。
 - 長さはリンク全体で 4,096 字、`url` で 2,048 字までです。
@@ -31,14 +31,19 @@ const openLink = `sigma-studio://open?url=${encodeURIComponent(fileUrl)}`;
 
 ## アプリが受け取ってから開くまで
 
-1. **受け取る**: macOS は `open-url`、Windows と Linux は初回起動の引数と、起動中なら `second-instance` で届きます（[Electron のディープリンクの説明](https://www.electronjs.org/docs/latest/tutorial/launch-app-from-url-in-another-app)）。共有リンク（`sigma-studio://share/…`）と同じ入口 `openAppLink`（`electron/main.ts`）で受け、アプリ内ブラウザや画面内のリンクから届いたものも同じに扱います。二番目のプロセスはリンクを最初のプロセスへ渡して終わり、自分では取りに行きません。同じリンクが、取っている間や受け取ってから2秒の間にもう一度届いたら捨てます（二度押しや、ページがリンクへ移り続ける不具合で写しが積み上がらないように）。
+1. **受け取る**: macOS は `open-url`、Windows は初回起動の引数と、起動中なら `second-instance` で届きます（[Electron のディープリンクの説明](https://www.electronjs.org/docs/latest/tutorial/launch-app-from-url-in-another-app)）。共有リンク（`sigma-studio://share/…`）と同じ入口 `openAppLink`（`electron/main.ts`）で受け、アプリ内ブラウザや画面内のリンクから届いたものも同じに扱います。二番目のプロセスはリンクを最初のプロセスへ渡して終わり、自分では取りに行きません。同じリンクが、取っている間や受け取ってから2秒の間にもう一度届いたら捨てます（二度押しや、ページがリンクへ移り続ける不具合で写しが積み上がらないように）。
+   - 引数は、パスとして解決する前に、アプリのリンク（`sigma-studio:` で始まるもの）とファイルに分けます。公開教材のリンクも `.sigma` で終わるので、分けないと作業フォルダからの相対パスとしてファイルの読み込みに回ってしまいます。ほかの URI（`https:`・`file:` など）もファイルとしては読みません（Windows のドライブ名 `C:` はパスのまま）。初回起動と `second-instance` は同じ関数で分けます（`launchRequestsFromArgv`・`forwardedLaunchRequests`、`electron/external-document-open.ts`）。
+   - `sigma-studio://open` の形のリンクかどうかと、`url` が正しいかは別に見ます。`open` のリンクなのに `url` が無い・空・2つ以上あるときは、黙って捨てずに「開けなかったとき」のダイアログを出します。
 2. **判定する**: https であること、信頼する配り元であること、パスが `.sigma` で終わること、利用者名・パスワードが付いていないことを確かめます。通らなければ、通信せずに断ります。
 3. **取りに行く**: Electron の main プロセスが取ります（`electron/material-link.ts`）。Cookie や認証情報は送りません。User-Agent は `SigmaStudio/<版>` です。
    - リダイレクトは自分で追い、行き先ごとに 2 と同じ判定をします。信頼する配り元の外へ移るリダイレクトは、移った先へ通信する前に断ります。追うのは3回までです。
    - 16MB（16 × 1024 × 1024 バイト）を超えるものは、`Content-Length` を見て、無ければ読みながら打ち切ります。共有教材の上限と同じです。
    - 30秒で打ち切ります。
-4. **形を確かめる**: `Content-Type` は見ません（Firebase Hosting は `.sigma` を `text/plain` で返します）。UTF-8 として読めて、JSON として読めて、SigmaDoc として読める（`recoverSigmaDocument`）ものだけを渡します。
-5. **開く**: いつも手元の**新しい教材**として作ります（新しい `docId`）。既存の教材は上書きしません。同じリンクを二度開くと写しが2つでき、2つ目の名前は「…-2」になります。教材名は教材自身の題名（`metadata.title`）です。開いたら「教材を開きました」のダイアログで、配り元（ホスト名）・ワークスペースとフォルダ・保存先（このPC）と、サイトの教材とほかの教材は変わらないことを示します。
+4. **形を確かめる**: `Content-Type` は見ません（Firebase Hosting は `.sigma` を `text/plain` で返します）。UTF-8 として読めて、JSON として読めて、SigmaDoc として読める（`recoverSigmaDocument`）ものだけを受け付けます。
+   - 共有の保管場所を指す画像（`sigma-doc-storage://…`）は、ここで外します（`src/lib/material-link-document.ts`）。画像の図形は残り、画像だけが無い状態で開きます。ほかの読めない画像と同じく、復旧の知らせ（「図形素材の形式が異なるため除外しました。」）を出します。
+   - 断らずに外すのは、`file:` や `http(s):` を指す画像を外すのと同じ扱いにするためです。公開教材がそれを含むのは配る側の誤りで、本文やほかの図はそのまま使えます。外すのは main が教材を作る前なので、保存や表示の時点でこの参照はもうありません。共有サーバーへの問い合わせ（利用者のアカウントで）も、共有のセッションキャッシュの読み出しも起きません。
+   - 受け付けた教材は main に置いたままにし、画面には「取れた」ことと配り元だけを知らせます。
+5. **開く**: 画面が今の教材を保存してから、main に作るよう頼みます（保存できなかったときは何も作らず、リンクは次の機会まで残ります）。main は、いつも**このPCだけの個人用ワークスペース**に**新しい教材**として作ります（新しい `docId`）。いちばん上のワークスペースを共有していても、共有の側（カタログ）には作りません。共有していないワークスペースが無ければ、個人用のワークスペースを作ります。既存の教材は上書きしません。同じリンクを二度開くと写しが2つでき、2つ目の名前は「…-2」になります。教材名は教材自身の題名（`metadata.title`。空ならファイル名）です。開いたら「教材を開きました」のダイアログで、配り元（ホスト名）・ワークスペースとフォルダ・保存先（このPC）と、サイトの教材とほかの教材は変わらないことを示します。
 
 ### 開けなかったとき
 
@@ -46,7 +51,7 @@ const openLink = `sigma-studio://open?url=${encodeURIComponent(fileUrl)}`;
 
 | 理由 | いつ | 画面の文言 |
 |---|---|---|
-| `invalid` | URL として読めない・利用者名やパスワードが付いている | リンクの形が正しくありません。 |
+| `invalid` | URL として読めない・利用者名やパスワードが付いている・`url` が無い、空、2つ以上ある | リンクの形が正しくありません。（配り元は出しません） |
 | `scheme` | https ではない（`file:`・`http:` など） | 安全な接続（https）で配られている教材だけを開けます。 |
 | `origin` | 信頼する配り元ではない | この配り元の教材は、リンクからは開けません。 |
 | `path` | `.sigma` を指していない | リンクが教材ファイル（.sigma）を指していません。 |
@@ -74,6 +79,18 @@ const openLink = `sigma-studio://open?url=${encodeURIComponent(fileUrl)}`;
 未パッケージのアプリ（`electron:dev`・`electron:preview`・Electron の e2e）だけは、環境変数 `SIGMA_STUDIO_MATERIAL_LINK_ORIGINS` で配り元を足せます。`,` で区切ったオリジンで、https か、自分の端末の http（`http://127.0.0.1:<ポート>`・`http://localhost:<ポート>`）だけを受け付けます。配布版（`app.isPackaged`）はこの変数を読みません。
 
 サイトのプレビュー（`*.web.app`）にあるボタンは、インストールした配布版では開けません（配布版は本番の配り元だけを信頼し、開発版は OS にスキームを登録しません）。ボタンからアプリまでを通して確かめられるのは、`https://sigma.chocoschools.com` へ公開した後です。それまでは、リンクの形とダウンロードの道をプレビューで確かめます。
+
+## OS への登録
+
+| OS | 登録のしかた |
+|---|---|
+| macOS | electron-builder の `protocols` から `Info.plist` の `CFBundleURLTypes` が作られます。 |
+| Windows（インストーラー、NSIS） | NSIS は `protocols` を登録しません（ファイルの関連付けだけ）。そこで `apps/desktop/build/installer.nsh` が、インストール時に `Software\Classes\sigma-studio`（`URL Protocol` と `shell\open\command` = `"<exe>" "%1"`）を書き、アンインストールで消します（更新のときは消しません）。インストールしただけで、まだ起動していなくてもリンクが届きます。 |
+| Windows（ストア、AppX） | `protocols` から `windows.protocol` の拡張が作られます。 |
+| すべて（配布版） | 起動のたびに `app.setAsDefaultProtocolClient("sigma-studio")` でも登録します。 |
+| Linux | **配布していないので範囲外で、確かめていません。** `electron:dist` とリリースは macOS と Windows だけです。`.desktop` は `%F`（ファイル）だけで、`x-scheme-handler/sigma-studio` と `%U` を入れていないため、Linux のブラウザからは起動しません。Linux を配るときに足して確かめます。 |
+
+登録が生成されることは `scripts/file-associations.test.mjs` が electron-builder の実際の生成器で確かめます。実機での起動の確認は下の「確かめ方」に書きます。
 
 ## サイトの側に要ること
 
@@ -118,13 +135,22 @@ Web 版（`sigma-studio-web`）は共有教材専用で、ログインして共�
 外から来たリンクで、次のことをしません。
 
 - 既存の教材を書き換える（いつも新しい教材として作る）
-- ローカルのファイルを読む（`file:` は断る）
+- 共有しているワークスペースに作る（いつもこのPCだけの個人用ワークスペースに作る）
+- ローカルのファイルを読む（`file:` は断る。起動の引数のリンクもファイルとしては読まない）
 - 信頼する配り元の外へ通信する（リダイレクトで移る場合も、移った先へ通信する前に断る）
+- 共有の保管場所を読む（`sigma-doc-storage://` の画像は保存と表示の前に外すので、共有サーバーにも共有のセッションキャッシュにも行かない）
 
 同じ権限で動く悪意あるプロセスによる差し替えは、守る範囲の外です。Windows でリンクに Chromium の引数を混ぜる攻撃（[CVE-2018-1000006](https://www.electronjs.org/blog/protocol-handler-fix)）は Electron 側で直っています。
 
 ## 確かめ方
 
-- 単体: `src/lib/material-link.test.ts`（リンクの解釈・スキーム・配り元・パス・テスト用の配り元）、`electron/material-link.test.ts`（手元の HTTP サーバーからの取得・リダイレクト・大きさ・形・つながらないとき・二重に届いたとき）。
-- Electron の e2e: `tests/electron/material-link.spec.ts`。起動時の引数・`open-url`・本物の二番目のプロセスで手元のテスト用サーバーから開くこと、編集した写しが残ること、断るべきリンクで断り通信もしないこと、テスト用の配り元を足さなければ手元のサーバーを信頼しないことを確かめます。`pnpm run electron:prepare` の後に `pnpm exec playwright test --config playwright.electron.config.ts tests/electron/material-link.spec.ts`。
-- インストールした配布版で、ブラウザのボタンからアプリが起動すること（OS への登録）は、配布版でしか確かめられません。macOS と Windows で、未起動のときと起動中のときを確かめます。
+- 単体:
+  - `src/lib/material-link.test.ts`（リンクの解釈・スキーム・配り元・パス・テスト用の配り元・`url` が無い／空／2つの `open` リンク）
+  - `src/lib/material-link-document.test.ts`（共有の保管場所を指す画像を外すこと、新しい `docId` と題名）
+  - `electron/material-link.test.ts`（手元の HTTP サーバーからの取得・リダイレクト・大きさ・形・共有画像を外すこと・つながらないとき・二重に届いたとき・形の正しくない `open` リンク）
+  - `electron/external-document-open.test.ts`（起動時と `second-instance` の引数で、リンクがファイルの読み込みに回らないこと。Windows と Linux の両方の形で）
+  - `electron/collaboration/catalog.test.ts`（いちばん上のワークスペースを共有していても、このPCだけに作り、共有の側に何も作らないこと）
+  - `electron/ipc/file.test.ts`・`src/components/editor/editor-shell/use-document-file-commands.test.tsx`（保存してから main に作らせる順番と、作れなかったときの扱い）
+  - `scripts/file-associations.test.mjs`（NSIS が `installer.nsh` を読み込むこと、AppX と macOS の登録）
+- Electron の e2e: `tests/electron/material-link.spec.ts`。起動時の引数・`open-url`・本物の二番目のプロセスで手元のテスト用サーバーから開くこと、二番目のプロセスのリンクがファイルとして読まれないこと、共有の保管場所を指す画像に一度も問い合わせず保存した写しにも残らないこと、編集した写しが残ること、断るべきリンク（`url` が無い・空・2つを含む）で断り通信もしないこと、テスト用の配り元を足さなければ手元のサーバーを信頼しないことを確かめます。`pnpm run electron:prepare` の後に `pnpm exec playwright test --config playwright.electron.config.ts tests/electron/material-link.spec.ts`。
+- インストールした配布版で、ブラウザのボタンからアプリが起動すること（OS への登録）は、配布版でしか確かめられません。macOS と Windows で、未起動のときと起動中のときを確かめます（まだ確かめていません）。Linux は配布していないので確かめません。

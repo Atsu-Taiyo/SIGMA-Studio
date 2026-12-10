@@ -16,11 +16,7 @@ import { importTexDocument, isTexFilename } from "@/lib/tex-import";
 
 type DocumentFileFormat = "sigmadoc" | "tex" | "pptx" | "pdf";
 
-/**
- * `title: "document"` は教材自身の題名を残す (公開サイトのリンクから取った教材。URL のファイル名は
- * `todai-2022-rikei-5.sigma` のような置き場所の名前で、利用者が付けた名前ではない)。既定はファイル名。
- */
-type ReadableDocumentFileImport = { kind: "readable"; file: File; format: DocumentFileFormat; title?: "fileName" | "document" };
+type ReadableDocumentFileImport = { kind: "readable"; file: File; format: DocumentFileFormat };
 
 interface DocumentFileImportEnvironment extends DocumentBlockClock, DocumentBlockIdFactory {
   createDocumentId(): string;
@@ -38,28 +34,25 @@ const IMPORT_SUCCESS_KEYS = {
 } as const satisfies Record<DocumentFileFormat, string>;
 
 /** ファイル名から取り込み形式を選ぶ。ファイルの読み取りは実行段階で行う。 */
-export function planDocumentFileImport(file: File, options: { title?: "fileName" | "document" } = {}): ReadableDocumentFileImport {
+export function planDocumentFileImport(file: File): ReadableDocumentFileImport {
   const format = isTexFilename(file.name) ? "tex"
     : isPowerPointPptxFilename(file.name) ? "pptx"
       : isPdfFilename(file.name) ? "pdf" : "sigmadoc";
-  return { kind: "readable", file, format, ...(options.title ? { title: options.title } : {}) };
+  return { kind: "readable", file, format };
 }
 
 /** 取り込み結果の共通の仕上げ: 開いたファイル名を題名にし、教材の id と更新時刻を新しくする。 */
-function finishImportedDocument(imported: SigmaDocument, sourceName: string, environment: DocumentFileImportEnvironment, titleFrom: "fileName" | "document" = "fileName"): SigmaDocument {
+function finishImportedDocument(imported: SigmaDocument, sourceName: string, environment: DocumentFileImportEnvironment): SigmaDocument {
   const now = environment.now();
   // 開くときに選んだ名前を教材名にする。JSON 内の古い題名や変換元の見出しを優先すると、
   // OS 上で名前を変えて開き直してもタブ・教材一覧にその名前が反映されない。
   const fileTitle = sourceName.trim().replace(/(?:\.(?:sigma|sigmadoc)\.json|\.[^.]+)$/i, "").trim();
-  const title = titleFrom === "document"
-    ? imported.metadata.title.trim() || fileTitle
-    : fileTitle || imported.metadata.title;
   return repairDuplicateTopLevelIds(ensurePageLayout({
     ...imported,
     docId: environment.createDocumentId(),
     metadata: {
       ...imported.metadata,
-      title: title || environment.defaultTitle(),
+      title: fileTitle || imported.metadata.title || environment.defaultTitle(),
     },
     updatedAt: now,
   }), environment);
@@ -113,7 +106,7 @@ export async function prepareDocumentFileImport(
       break;
     }
   }
-  return { document: finishImportedDocument(imported, file.name, environment, request.title), recoveryIssues, successMessageKey: IMPORT_SUCCESS_KEYS[format] };
+  return { document: finishImportedDocument(imported, file.name, environment), recoveryIssues, successMessageKey: IMPORT_SUCCESS_KEYS[format] };
 }
 
 /**

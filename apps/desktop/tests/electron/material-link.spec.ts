@@ -23,6 +23,19 @@ function material(title: string, text: string): string {
   return JSON.stringify(document);
 }
 
+/** A material that points at an image in shared storage instead of carrying it. */
+const SHARED_IMAGE = "sigma-doc-storage://0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+function withSharedImage(title: string, text: string): string {
+  return JSON.stringify({
+    ...JSON.parse(material(title, text)),
+    pageLayout: { overlay: { overlaySnapshot: {
+      version: 1,
+      shapes: [{ id: "shape_image", type: "image", x: 120, y: 160, props: { assetId: "asset_shared", w: 160, h: 120 } }],
+      assets: { asset_shared: { id: "asset_shared", type: "image", props: { w: 160, h: 120, name: "figure.png", isAnimated: false, mimeType: "image/png", src: SHARED_IMAGE, fileSize: 10 } } },
+    } } },
+  });
+}
+
 /** A stand-in for the public site. Only a test's own launch environment trusts its loopback origin. */
 async function startServers() {
   const requests: string[] = [];
@@ -38,6 +51,7 @@ async function startServers() {
       case "/m/startup.sigma": return send(200, { "Content-Type": "text/plain; charset=utf-8" }, material("リンク 起動", "LINK_STARTUP"));
       case "/m/moved.sigma": return send(301, { Location: "/m/open-url.sigma" });
       case "/m/open-url.sigma": return send(200, { "Content-Type": "application/x-sigma-studio" }, material("リンク open-url", "LINK_OPEN_URL"));
+      case "/m/shared-image.sigma": return send(200, { "Content-Type": "application/x-sigma-studio" }, withSharedImage("共有画像つき", "LINK_SHARED_IMAGE"));
       case "/m/away.sigma": return send(302, { Location: `${untrustedOrigin}/m/startup.sigma` });
       case "/m/broken.sigma": return send(200, { "Content-Type": "text/html" }, "<!doctype html><p>not a material</p>");
       case "/m/large.sigma": {
@@ -130,6 +144,18 @@ test("opens public materials from links at startup, through open-url and a secon
 
     // A real second process hands its link to this one (Windows and Linux while the app is running).
     // The same link again makes another copy and leaves the edited first copy alone.
+    // The link ends in `.sigma`, but it is never read as a file next to the second process's working directory.
+    await page.evaluate(() => {
+      const shown: string[] = [];
+      (window as Window & { linkReadAsFile?: string[] }).linkReadAsFile = shown;
+      const check = (text: string | null) => { if (text && /sigma-studio:|ファイルを読み込めませんでした/.test(text)) shown.push(text); };
+      new MutationObserver((records) => {
+        for (const record of records) {
+          if (record.type === "characterData") check(record.target.textContent);
+          for (const node of record.addedNodes) check(node.textContent);
+        }
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
     const executable = await app.evaluate(() => process.execPath);
     await new Promise<void>((resolve, reject) => {
       const child = spawn(executable, [APP_ROOT, link(`${servers.origin}/m/startup.sigma`)], {
@@ -153,6 +179,22 @@ test("opens public materials from links at startup, through open-url and a secon
     expect(JSON.stringify(savedFirst)).toContain("EDIT_AFTER_LINK");
     // Only the secondary's primary downloaded: one request for each open, none from the exiting process.
     expect(servers.requests.filter((url) => url === "/m/startup.sigma")).toHaveLength(2);
+    expect(await page.evaluate(() => (window as Window & { linkReadAsFile?: string[] }).linkReadAsFile)).toEqual([]);
+
+    // A material that points at shared storage opens without that image: nothing asks the shared server for it
+    // or reads the shared session cache, and the copy keeps no reference to it.
+    await app.evaluate(({ protocol }) => {
+      const requests: string[] = [];
+      (globalThis as typeof globalThis & { sharedStorageRequests?: string[] }).sharedStorageRequests = requests;
+      protocol.unhandle("sigma-doc-storage");
+      protocol.handle("sigma-doc-storage", (request) => { requests.push(request.url); return new Response(null, { status: 404 }); });
+    });
+    await openUrl(app, link(`${servers.origin}/m/shared-image.sigma`));
+    await expectOpened(page, "LINK_SHARED_IMAGE", host);
+    await expect(page.locator('[data-overlay-shape-id="shape_image"]').first()).toBeAttached({ timeout: 30_000 });
+    const [imageCopy] = (await page.evaluate(() => window.desktopAPI!.storage.listFiles())).filter((file) => file.title === "共有画像つき");
+    expect(JSON.stringify(await page.evaluate((fileId) => window.desktopAPI!.storage.loadDocument(fileId), imageCopy.fileId))).not.toContain("sigma-doc-storage:");
+    expect(await app.evaluate(() => (globalThis as typeof globalThis & { sharedStorageRequests?: string[] }).sharedStorageRequests)).toEqual([]);
 
     // Refused links: nothing is requested from other origins and no material is created.
     const before = await titles(page);
@@ -175,10 +217,20 @@ test("opens public materials from links at startup, through open-url and a secon
     await expectRefused(page, "配り元に教材が見つかりませんでした。", host);
     await openUrl(app, link(`${servers.origin}/m/notes.txt`));
     await expectRefused(page, "リンクが教材ファイル（.sigma）を指していません。", host);
+    // An open link without exactly one url is refused too, with no source to name.
+    for (const malformed of [
+      "sigma-studio://open",
+      "sigma-studio://open?url=",
+      `${link(`${servers.origin}/m/startup.sigma`)}&url=${encodeURIComponent(`${servers.origin}/m/moved.sigma`)}`,
+    ]) {
+      await openUrl(app, malformed);
+      await expectRefused(page, "リンクの形が正しくありません。", null);
+    }
     expect(servers.untrustedRequests).toEqual([]);
     expect(servers.requests).not.toContain("/m/notes.txt");
+    expect(servers.requests.filter((url) => url === "/m/startup.sigma")).toHaveLength(2);
     expect(await titles(page)).toEqual(before);
-    await expect(page.locator(BODY).first()).toContainText("LINK_STARTUP");
+    await expect(page.locator(BODY).first()).toContainText("LINK_SHARED_IMAGE");
     await expect(page.locator('[data-testid="app-crash-screen"]')).toHaveCount(0);
   } finally {
     await app?.close();
