@@ -416,3 +416,137 @@ describe("ModalFrame paint order across placements", () => {
     expect(document.activeElement).toBe(trigger);
   });
 });
+
+describe("ModalFrame focus return across a chain of surfaces", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  const closeSettings = vi.fn();
+  const closeLanguage = vi.fn();
+  const closePreview = vi.fn();
+
+  // 実アプリの手順: 本文 → 設定 → 設定の中の「表示言語を変更」から入れ子の言語のダイアログ → メニューから印刷プレビュー
+  // (アプリの中に置く全画面の面なので、設定より下に開く)。文書で最初のボタンは、左上の「ワークスペース」。
+  function renderApp({ settings, language, preview, menuItem = false }: {
+    settings: boolean; language: boolean; preview: boolean; menuItem?: boolean;
+  }) {
+    act(() => root.render(<>
+      <div className="app">
+        <header><button type="button">ワークスペース</button></header>
+        <main>
+          <div id="body-editor" tabIndex={0}>本文</div>
+          {menuItem ? <button type="button" id="menu-item">メニューの項目</button> : null}
+        </main>
+        <ModalFrame open={preview} portal={false} size="fullscreen" ariaLabel="PDFプレビュー" onDismiss={closePreview}>
+          <button type="button" data-modal-initial-focus>プレビューを閉じる</button>
+        </ModalFrame>
+      </div>
+      <ModalFrame open={settings} ariaLabel="設定" onDismiss={closeSettings}>
+        <button type="button" data-modal-initial-focus>設定の最初の操作</button>
+        <button type="button" id="language-trigger">表示言語を変更</button>
+      </ModalFrame>
+      <ModalFrame open={language} layer="nested" ariaLabel="表示言語を選択" onDismiss={closeLanguage}>
+        <button type="button" data-modal-initial-focus>Englishへ切り替える</button>
+      </ModalFrame>
+    </>));
+    act(() => vi.advanceTimersToNextFrame());
+  }
+
+  function state(name: string) {
+    const element = document.querySelector<HTMLElement>(`[role="dialog"][aria-label="${name}"]`)!;
+    return { ariaModal: element.getAttribute("aria-modal"), isolated: element.closest("[inert]") !== null };
+  }
+
+  function pressEscape() {
+    act(() => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+  }
+
+  function bodyEditor() {
+    return container.querySelector<HTMLElement>("#body-editor")!;
+  }
+
+  /** 本文 → 設定 → 表示言語 → 後ろにプレビュー、の順に開く。 */
+  function openThree() {
+    renderApp({ settings: true, language: false, preview: false });
+    expect(document.activeElement?.textContent).toBe("設定の最初の操作");
+    document.querySelector<HTMLButtonElement>("#language-trigger")!.focus();
+    renderApp({ settings: true, language: true, preview: false });
+    expect(document.activeElement?.textContent).toBe("Englishへ切り替える");
+    renderApp({ settings: true, language: true, preview: true });
+    expect({ language: state("表示言語を選択"), settings: state("設定"), preview: state("PDFプレビュー") }).toEqual({
+      language: { ariaModal: "true", isolated: false },
+      settings: { ariaModal: "false", isolated: true },
+      preview: { ariaModal: "false", isolated: true },
+    });
+    expect(document.activeElement?.textContent).toBe("Englishへ切り替える");
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList);
+    closeSettings.mockReset();
+    closeLanguage.mockReset();
+    closePreview.mockReset();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    renderApp({ settings: false, language: false, preview: false });
+    bodyEditor().focus();
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("returns focus to the body after the three surfaces close from the front", () => {
+    openThree();
+
+    pressEscape();
+    expect(closeLanguage).toHaveBeenCalledTimes(1);
+    renderApp({ settings: true, language: false, preview: true });
+    expect(document.activeElement?.textContent).toBe("表示言語を変更");
+
+    pressEscape();
+    expect(closeSettings).toHaveBeenCalledTimes(1);
+    renderApp({ settings: false, language: false, preview: true });
+    expect(state("PDFプレビュー")).toEqual({ ariaModal: "true", isolated: false });
+    expect(document.activeElement?.textContent).toBe("プレビューを閉じる");
+
+    // プレビューが受け継いだ戻り先 (設定の中の「表示言語を変更」) はもう無い。たどった先の本文へ戻り、
+    // 文書で最初のボタン (ワークスペース) には焦点を置かない。
+    renderApp({ settings: false, language: false, preview: false });
+    expect(document.activeElement).toBe(bodyEditor());
+  });
+
+  it("returns focus to the body when the middle surface closes first", () => {
+    openThree();
+
+    // 手前の言語のダイアログを残したまま、間の設定だけが閉じる。焦点は手前に残る。
+    renderApp({ settings: false, language: true, preview: true });
+    expect(state("表示言語を選択")).toEqual({ ariaModal: "true", isolated: false });
+    expect(document.activeElement?.textContent).toBe("Englishへ切り替える");
+
+    // 言語の戻り先 (設定の中のボタン) は消えたので、次に一番上になるプレビューが焦点を受ける。
+    renderApp({ settings: false, language: false, preview: true });
+    expect(document.activeElement?.textContent).toBe("プレビューを閉じる");
+
+    renderApp({ settings: false, language: false, preview: false });
+    expect(document.activeElement).toBe(bodyEditor());
+  });
+
+  it("leaves focus on the body instead of the first button when nothing to return to is left", () => {
+    renderApp({ settings: false, language: false, preview: false, menuItem: true });
+    container.querySelector<HTMLButtonElement>("#menu-item")!.focus();
+    renderApp({ settings: true, language: false, preview: false, menuItem: true });
+    expect(document.activeElement?.textContent).toBe("設定の最初の操作");
+
+    // 開いた元の項目が、開いている間に消える (閉じたメニューの項目など)。
+    renderApp({ settings: true, language: false, preview: false });
+    renderApp({ settings: false, language: false, preview: false });
+    expect(document.activeElement).toBe(document.body);
+  });
+});

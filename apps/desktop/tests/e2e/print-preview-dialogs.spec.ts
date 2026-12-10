@@ -510,4 +510,48 @@ test.describe("dialogs and the print preview opened in either order", () => {
     await expect(preview).toHaveAttribute("aria-modal", "true");
     await expect(previewClose).toBeFocused();
   });
+
+  test("returns focus to the body after the language dialog, settings and the preview behind them close, so Space types a space", async ({ page }) => {
+    await openEditor(page);
+    await focusBody(page);
+    const before = await bodyText(page);
+    const url = page.url();
+
+    // 本文 → メニューの「設定…」→「表示言語を変更」→ メニューの File → PDF Preview…
+    await runMenuAction(page, "open-settings");
+    const settings = page.getByRole("dialog", { name: "設定", exact: true });
+    await expect(settings).toHaveAttribute("aria-modal", "true");
+    const languageTrigger = settings.getByRole("button", { name: /^表示言語を変更/ });
+    await languageTrigger.click();
+    const language = page.getByRole("dialog", { name: "表示言語を選択", exact: true });
+    await expect(language).toHaveAttribute("aria-modal", "true");
+    await runMenuAction(page, "print-document");
+    const previewSurface = page.locator(".preview-drawer");
+    await expect(previewSurface).toHaveAttribute("aria-modal", "false");
+    await expect(language).toHaveAttribute("aria-modal", "true");
+
+    // Esc 2回で、表示言語・設定の順に閉じ、焦点はプレビューの「閉じる」へ移る。
+    await page.keyboard.press("Escape");
+    await expect(language).toHaveCount(0);
+    await expect(languageTrigger).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+    const preview = page.getByRole("dialog", { name: "PDFプレビュー", exact: true });
+    const previewClose = preview.getByRole("button", { name: "閉じる", exact: true });
+    await expect(previewClose).toBeFocused();
+
+    // プレビューを閉じると、開く前の本文へ戻る (文書で最初のボタン「ワークスペース」へは移らない)。
+    await previewClose.click();
+    await expect(preview).toHaveCount(0);
+    expect(new Set(await bodyIsolated(page))).toEqual(new Set([false]));
+    await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest(".text-flow-editor")))).toBe(true);
+
+    // 続けて Space を押しても画面は変わらず、本文に空白が入る。
+    await page.keyboard.press("Space");
+    await expect.poll(() => bodyText(page)).not.toBe(before);
+    expect((await bodyText(page)).replace(/[\s ]/g, "")).toBe(before.replace(/[\s ]/g, ""));
+    await expect(page.locator(BODY_EDITOR).first()).toBeVisible();
+    expect(await page.evaluate(() => Boolean(document.activeElement?.closest(".text-flow-editor")))).toBe(true);
+    expect(page.url()).toBe(url);
+  });
 });

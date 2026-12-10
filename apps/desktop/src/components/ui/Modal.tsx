@@ -240,13 +240,11 @@ function focusModal(entry: OpenModalEntry): boolean {
   return focusElement(entry.surface);
 }
 
-function focusDocumentFallback(excludedRoot: HTMLElement): void {
-  const fallback = getFocusableElements(document.body)
-    .find((element) => !excludedRoot.contains(element));
-  if (focusElement(fallback ?? null)) {
-    return;
-  }
-
+/**
+ * 戻り先がどこにも無いときは body に焦点を置く。文書で最初のボタン (ワークスペースの切り替えなど) へ移すと、
+ * 続けて押した `Space` や `Enter` が、利用者の選んでいない操作を実行してしまう。
+ */
+function focusDocumentFallback(): void {
   const previousTabIndex = document.body.getAttribute("tabindex");
   document.body.setAttribute("tabindex", "-1");
   document.body.focus({ preventScroll: true });
@@ -448,6 +446,13 @@ function OpenModalFrame({
       if (index >= 0) {
         openModalStack.splice(index, 1);
       }
+      // この面の中を戻り先にしていた面 (ここから開いた面や、その戻り先を受け継いで後ろに開いた面) は、閉じた面の
+      // 戻り先を受け継ぐ。閉じた面の中のボタンはもう無いので、たどった先 (開く前の本文など) へ戻す。
+      for (const other of openModalStack) {
+        if (other.previouslyFocused && backdrop.contains(other.previouslyFocused)) {
+          other.previouslyFocused = entry.previouslyFocused;
+        }
+      }
       const nextTopModal = getTopModal();
       syncModalIsolation();
 
@@ -457,7 +462,7 @@ function OpenModalFrame({
         if (!restoredPreviousFocus && nextTopModal) {
           focusModal(nextTopModal);
         } else if (!restoredPreviousFocus && !nextTopModal) {
-          focusDocumentFallback(backdrop);
+          focusDocumentFallback();
         }
       }
 
