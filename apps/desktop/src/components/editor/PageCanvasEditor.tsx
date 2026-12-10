@@ -403,6 +403,7 @@ function PageCanvasEditorImpl({
   presentation = "edit",
   pageArrangement = "single",
   problemDisplay,
+  problemNumbers: projectedProblemNumbers,
   publishesSessionPresence: publishesSessionPresenceProp,
 }: PageCanvasEditorProps) {
   const ownsEditorInput = useOwnsEditorInput();
@@ -454,7 +455,10 @@ const {
   // 段組のページか。段組でも本文は段幅の自然フローとして置き、配置は変位で与える
   // (1 段組と同じ描画・同じ計測・同じページ割り)。手動改ページは改段になる。
   const isColumnPage = metrics.flow.columnCount > 1;
-  const problemNumbers = useMemo(() => getProblemNumberMap(pageDocument.content), [pageDocument.content]);
+  const problemNumbers = useMemo(
+    () => projectedProblemNumbers ?? getProblemNumberMap(pageDocument.content),
+    [pageDocument.content, projectedProblemNumbers],
+  );
   // 前回のユニット。打鍵のたびに `buildRenderUnits` は新しい配列を作るので、中身が変わって
   // いないユニットは前回のオブジェクトを使い回す (下流の memo が効くのはこれが前提)。
   const previousUnitsRef = useRef<readonly RenderUnit[]>(EMPTY_RENDER_UNITS);
@@ -488,12 +492,13 @@ const {
           // 先頭ブロックの行頭で Enter を押したエディタは、新しいブロックを先頭の手前に持つ。
           // 同じユニットへ入れないと紙面に同じブロックが二つ描かれ、キャレットが飛ぶ。
           getFocusedTextRunLeadingBlockIds(),
+          problemNumbers,
         ),
       );
       return nextUnits;
     },
     /* eslint-enable react-hooks/refs */
-    [pageDocument.content, pageDocument.docId, pageDocument.metadata.headingNumbering, problemDisplay],
+    [pageDocument.content, pageDocument.docId, pageDocument.metadata.headingNumbering, problemDisplay, problemNumbers],
   );
   const unitManualBreakEdges = useMemo(() => getRenderUnitManualBreakEdges(units), [units]);
   const textRunGroupByUnitId = useMemo(

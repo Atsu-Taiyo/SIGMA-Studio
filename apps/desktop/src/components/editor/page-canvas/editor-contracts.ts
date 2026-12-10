@@ -192,6 +192,8 @@ export interface PageCanvasEditorProps {
    * (`collectProblemDisplayHiddenShapeIds`)。
    */
   problemDisplay?: ProblemDisplayFilter;
+  /** プレビューで本文を絞る前に確定した問題番号。通常の編集面では現在の教材から求める。 */
+  problemNumbers?: ReadonlyMap<string, number>;
   /**
    * Whether this canvas announces the local selection to other participants of the
    * document session. Output surfaces never do; a read-only pane that only shows a

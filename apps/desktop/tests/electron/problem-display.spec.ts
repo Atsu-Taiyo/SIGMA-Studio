@@ -1,11 +1,13 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type Page } from "@playwright/test";
 import { sampleDocument } from "@/lib/sample-document";
 import { ensurePageLayout, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { grabShapeFromBody } from "../e2e/body-overlay-entry";
+import { readPdf } from "../helpers/pdf-file";
 import { openMaterial } from "./open-material";
+import { openForParity } from "./pdf-parity-session";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const devUrl = process.env.SIGMA_STUDIO_E2E_BASE_URL;
@@ -14,7 +16,7 @@ function paragraph(id: string, text: string) {
   return { type: "paragraph" as const, id, children: [{ type: "text" as const, text }] };
 }
 
-function block(id: string, blockId: string): OverlayShape {
+function block(id: string, blockId: string, label?: string): OverlayShape {
   return {
     id,
     type: "geo",
@@ -22,11 +24,11 @@ function block(id: string, blockId: string): OverlayShape {
     y: 200,
     rotation: 0,
     anchor: { type: "block", blockId, dy: 6 },
-    props: { w: 60, h: 36, geo: "rectangle", fill: "solid", color: "#1133cc", labelColor: "#111111", dash: "solid", size: "m" },
+    props: { w: 60, h: 36, geo: "rectangle", fill: "solid", color: "#1133cc", labelColor: "#111111", dash: "solid", size: "m", label },
   };
 }
 
-function sourceDocument(): SigmaDocument {
+function sourceDocument(solutionFigureLabel?: string): SigmaDocument {
   const source = ensurePageLayout({
     ...sampleDocument,
     version: "2.0",
@@ -63,7 +65,7 @@ function sourceDocument(): SigmaDocument {
   });
   source.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [
     block("shape_in_prompt", "q1_prompt"),
-    block("shape_in_solution", "q1_solution"),
+    block("shape_in_solution", "q1_solution", solutionFigureLabel),
   ] } };
   return source;
 }
@@ -151,6 +153,129 @@ function textOf(document: SigmaDocument | null | undefined, problemId: string, a
   const problem = document?.content.find((item): item is SavedProblem => item.type === "problem" && item.id === problemId);
   return JSON.stringify(problem?.[area] ?? null);
 }
+
+test("問題だけで開いた PDF プレビューと保存先の各ページは解答を除き、番号と問題の図形を保つ (実機)", async ({}, testInfo) => {
+  skipWithoutApp();
+  const source = sourceDocument("HIDDENFIG");
+  source.content = source.content.map(block => {
+    if (block.type !== "problem") return block;
+    if (block.id === "q2") return { ...block, pagination: { break: true } };
+    return {
+      ...block,
+      prompt: [...block.prompt, {
+        type: "list", id: "outer_list", listType: "bullet",
+        items: [{
+          type: "listItem", id: "outer_item", children: [{ type: "text", text: "OUTERLIST" }],
+          nested: [{
+            type: "list", id: "nested_list", listType: "bullet",
+            items: [{ type: "listItem", id: "nested_item", children: [{ type: "text", text: "NESTEDLIST" }] }],
+          }],
+        }],
+      }],
+      solution: [...block.solution, {
+        type: "boxBlock", id: "hidden_box", styleId: "cornerbox",
+        blocks: [{
+          type: "problem", id: "hidden_nested_problem", tags: [], lead: [], hints: [], solution: [],
+          prompt: [paragraph("hidden_nested_prompt", "NESTEDPROBLEM")],
+        }],
+      }],
+    };
+  });
+  // Keep the anchored figures beside their text so the exported pages can be read visually.
+  const { shapes } = source.pageLayout!.overlay!.overlaySnapshot!;
+  shapes.push(block("nested_list_shape", "nested_list", "NESTEDFIG"));
+  shapes.forEach(shape => { shape.x = 350; });
+  writeFileSync(testInfo.outputPath("表示の絞り込み 実機検証.sigma"), JSON.stringify(source));
+  const { app, page, close } = await openForParity(source, "q1_prompt");
+  try {
+    await expect(editorBlock(page, "q1_solution")).toBeVisible();
+    const menu = await openDisplayMenu(page);
+    await menu.solution.click();
+    await menu.hints.click();
+    await closeMenu(page);
+    await expect(chip(page)).toContainText("問題だけを表示中");
+    await expect(editorBlock(page, "q1_solution")).toHaveCount(0);
+    const echoNumber = '[data-problem-id="q2"] .problem-number-marker';
+    const boxedNumber = '[data-sigma-doc-id="boxed"] [data-problem-number]';
+    const nestedFigure = '[data-overlay-shape-id="nested_list_shape"]';
+    await expect(page.locator(echoNumber)).toHaveText("3");
+    await expect(page.locator(boxedNumber)).toHaveAttribute("data-problem-number", "4");
+    await expect(page.locator(nestedFigure)).toBeVisible();
+
+    const openPreview = async () => {
+      await page.getByRole("button", { name: "ファイル", exact: true }).click();
+      await page.getByRole("menuitem", { name: "エクスポート", exact: true }).hover();
+      await page.getByRole("menuitem", { name: "PDFを書き出し", exact: true }).click();
+      const preview = page.getByRole("dialog", { name: "PDFプレビュー", exact: true });
+      await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
+      return preview;
+    };
+
+    const preview = await openPreview();
+    const previewPages = preview.locator(".paged-surface-pages");
+    await expect(previewPages).toContainText("問題文BRAVO");
+    await expect(previewPages).toContainText("箱の問題文HOTEL");
+    // Continue through the save so failures can report both the preview and the PDF contents.
+    const hiddenContent = /DELTA|FOXTROT|INDIA|CHARLIE|NESTEDPROBLEM|HIDDENFIG/;
+    await expect.soft(previewPages).not.toContainText(hiddenContent, { timeout: 2_000 });
+    await expect.soft(previewPages.locator('[data-overlay-shape-id="shape_in_solution"]')).toHaveCount(0, { timeout: 2_000 });
+    const paper = previewPages.locator(".paged-surface-page");
+    await expect.soft(paper.first().locator(nestedFigure)).toBeVisible({ timeout: 2_000 });
+    await expect.soft(paper.nth(1).locator(echoNumber)).toHaveText("3", { timeout: 2_000 });
+    await expect.soft(paper.nth(1).locator(boxedNumber)).toHaveAttribute("data-problem-number", "4", { timeout: 2_000 });
+
+    const save = preview.getByRole("button", { name: "PDF保存", exact: true });
+    await app.evaluate(({ dialog }) => { dialog.showSaveDialog = async () => ({ canceled: true, filePath: "" }); });
+    await save.click();
+    await expect(page.getByText("PDF書き出しをキャンセルしました", { exact: true })).toBeAttached();
+    await expect(save).toBeEnabled();
+    await expect(page.getByRole("dialog", { name: "PDFを保存しました" })).toHaveCount(0);
+    await preview.getByRole("button", { name: "閉じる", exact: true }).click();
+    await expect(chip(page)).toContainText("問題だけを表示中");
+    await expect(editorBlock(page, "q1_solution")).toHaveCount(0);
+    await openPreview();
+
+    const savePdf = async (fileName: string) => {
+      const output = testInfo.outputPath(fileName);
+      await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, output);
+      await save.click();
+      const saved = page.getByRole("dialog", { name: "PDFを保存しました", exact: true });
+      await expect(saved).toBeVisible({ timeout: 60_000 });
+      await saved.getByRole("button", { name: "閉じる", exact: true }).click();
+      const { pages, images } = await readPdf(readFileSync(output));
+      images.forEach((bytes, index) => writeFileSync(testInfo.outputPath(`${fileName}-p${index + 1}.png`), bytes));
+      return pages.map(({ text }) => text);
+    };
+
+    const pages = await savePdf("problem-only.pdf");
+    expect(pages).toHaveLength(2);
+    expect(pages[0]).toContain("問題文BRAVO");
+    expect(pages[0]).toContain("NESTEDLIST");
+    expect.soft(pages[0]).toContain("NESTEDFIG");
+    expect(pages[1]).toContain("問題文ECHO");
+    expect(pages[1]).toContain("箱の問題文HOTEL");
+    expect.soft(pages.join("\n")).not.toMatch(hiddenContent);
+    expect.soft(pages[1].match(/\d+/g)?.sort()).toEqual(["3", "4"]);
+    await preview.getByRole("button", { name: "閉じる", exact: true }).click();
+    await expect(chip(page)).toContainText("問題だけを表示中");
+    await expect(editorBlock(page, "q1_solution")).toHaveCount(0);
+
+    await page.locator("[data-problem-display-chip]").getByRole("button", { name: "すべて表示に戻す" }).click();
+    await expect(editorBlock(page, "q1_solution")).toBeVisible();
+    await openPreview();
+    const allPages = await savePdf("all.pdf");
+    expect(allPages[0]).toContain("解答DELTA");
+    expect(allPages[0]).toContain("コメントCHARLIE");
+    expect(allPages[0]).toContain("NESTEDPROBLEM");
+    expect(allPages[0]).toContain("NESTEDFIG");
+    expect(allPages[0]).toContain("HIDDENFIG");
+    expect(allPages[1]).toContain("解答FOXTROT");
+    expect(allPages[1]).toContain("箱の解答INDIA");
+    expect(allPages[1].match(/\d+/g)?.sort()).toEqual(["3", "4"]);
+  } finally {
+    await close();
+  }
+});
 
 test("設定 > 表示 で絞ったまま、見えている領域を編集でき、隠した領域と図形は保存で変わらない (実機)", async ({}, testInfo) => {
   skipWithoutApp();

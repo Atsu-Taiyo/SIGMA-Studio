@@ -13,6 +13,7 @@ interface EditorPrintPreviewProps {
   format: "pdf" | "tex";
   previewOpen: boolean;
   document: SigmaDocument;
+  problemDisplay?: ComponentProps<typeof PagedRenderSurface>["problemDisplay"];
   renderState: { state: ComponentProps<typeof PrintPreviewToolbar>["renderState"]; pageCount: number };
   pdfExporting: boolean;
   exportError: string | null;
@@ -33,7 +34,7 @@ interface EditorPrintPreviewProps {
  * プレビューから開くダイアログ (書き出しの完了など) は body に置く `ModalFrame` なのでこの上に出る。
  * `preview-drawer` は印刷の CSS と、文書のコマンドを止める面の判定 (`command-shortcut-targets`) が使う目印。
  */
-export function EditorPrintPreview({ format, previewOpen, document, renderState, pdfExporting, exportError, onDismissExportError, isDesktopApp, isEmbedded, onRenderStateChange, onExport, onOpenExternal, onClose, tE }: EditorPrintPreviewProps) {
+export function EditorPrintPreview({ format, previewOpen, document, problemDisplay, renderState, pdfExporting, exportError, onDismissExportError, isDesktopApp, isEmbedded, onRenderStateChange, onExport, onOpenExternal, onClose, tE }: EditorPrintPreviewProps) {
   return (
     <ModalFrame
       open={previewOpen}
@@ -64,6 +65,7 @@ export function EditorPrintPreview({ format, previewOpen, document, renderState,
         <PagedRenderSurface
           document={document}
           profile="teacher"
+          problemDisplay={isDesktopApp && !isEmbedded && format === "pdf" ? problemDisplay : undefined}
           onRenderStateChange={onRenderStateChange}
         />
       </div>
