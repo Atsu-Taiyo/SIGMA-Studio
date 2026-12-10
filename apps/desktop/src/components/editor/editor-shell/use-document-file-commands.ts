@@ -3,7 +3,7 @@
 import { normalizeNewFileName } from "@/lib/file-name";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
-import type { DocumentBlockClock, DocumentBlockIdFactory, SigmaDocument } from "@/features/document";
+import { ensurePageLayout, type DocumentBlockClock, type DocumentBlockIdFactory, type SigmaDocument } from "@/features/document";
 import type { EditorSaveState } from "@/features/editor-state/types";
 import { writeTextToClipboard } from "@/lib/clipboard-text";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
@@ -17,8 +17,17 @@ import { createDocumentFromSigmaDocument, type DocumentFileRecord } from "@/lib/
 import { fileFromDesktopImport, planDocumentFileImport, prepareDocumentFileImport, prepareExtensionDocumentImport, type PreparedDocumentImport } from "./document-file-import";
 import type { EmbeddedEditorHost } from "./document-lifecycle-types";
 import type { RunDocumentReplacement } from "./document-replacement-gate";
-import type { DesktopExternalDocument } from "@/types/desktop";
+import type { DesktopExternalDocument, DesktopMaterialLinkSource } from "@/types/desktop";
 import { getExtensionBridge, type ExtensionImportIssue, type FolderImportProgress, type FolderImportResult } from "@/lib/extension-contracts";
+import { isMaterialLinkFailure, type MaterialLinkFailure } from "@/lib/material-link";
+import { loadCreatedMaterialNotice, type CreatedMaterialNotice } from "./new-material-destination";
+
+/** 公開サイトのリンクで教材を開けなかったときに見せるもの。 */
+export interface MaterialLinkFailureNotice {
+  reason: MaterialLinkFailure;
+  /** 配り元のホスト名。読めないリンクでは空。 */
+  host: string;
+}
 
 export interface DocumentFileCommandOptions {
   documentRef: RefObject<SigmaDocument>;
@@ -41,6 +50,9 @@ export interface DocumentFileCommandOptions {
   setSaveState(state: EditorSaveState): void;
   setStatusMessage(message: string): void;
   announceRecovery(issues: SigmaDocumentRecoveryIssue[]): void;
+  /** リンクから開いた教材の置き場所と配り元を示す (新規教材と同じダイアログ)。 */
+  showCreatedMaterialLocation?(notice: CreatedMaterialNotice): void;
+  showMaterialLinkFailure?(failure: MaterialLinkFailureNotice): void;
   DOCUMENT_BLOCK_OPERATION_PORTS: DocumentBlockClock & DocumentBlockIdFactory;
   tEditor: Translate<"editor">;
 }
@@ -50,7 +62,7 @@ export function useDocumentFileCommands({
   documentRef, exportDocument, embeddedHostRef, workspaceReady, isDesktopApp, flushOverlayChanges,
   openCreatedDocument, runDocumentReplacement,
   setOpenFileIds, setActiveFileId, setActiveMenu, setSaveState, setStatusMessage,
-  announceRecovery, DOCUMENT_BLOCK_OPERATION_PORTS, tEditor,
+  announceRecovery, showCreatedMaterialLocation, showMaterialLinkFailure, DOCUMENT_BLOCK_OPERATION_PORTS, tEditor,
 }: DocumentFileCommandOptions) {
 
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -263,7 +275,51 @@ export function useDocumentFileCommands({
     await importDocumentFileWithResult(file);
   };
 
+  /**
+   * 公開サイトのリンク (`sigma-studio://open?url=…`) から main が取った教材。今の教材を保存してから、main が
+   * このPCだけの個人用ワークスペースに新しい教材として作る (既存の教材は上書きせず、共有しているワークスペースにも
+   * 作らない。教材の中身と置き場所は main が決め、renderer は id で頼むだけ)。開いたら教材自身の題名と配り元を
+   * 見せ、開けなかったときは理由を見せる。保存できずに止まったときは false で、リンクは次の機会まで残る。
+   */
+  const openLinkedDocument = async (pending: DesktopExternalDocument, source: DesktopMaterialLinkSource): Promise<boolean> => {
+    if (pending.error !== undefined) {
+      const reason = isMaterialLinkFailure(pending.error) ? pending.error : "network";
+      if (showMaterialLinkFailure) showMaterialLinkFailure({ reason, host: source.host });
+      else setStatusMessage(tEditor(`materialLink.failure.${reason}`));
+      return true;
+    }
+    const createLinkedMaterial = getDesktopBridge()?.file.createLinkedMaterial;
+    if (embeddedHostRef.current || !createLinkedMaterial) {
+      setStatusMessage(tEditor("status.embeddedHostOwnsCreate"));
+      return true;
+    }
+    try {
+      const record = await openCreatedDocument({
+        saveFirst: workspaceReady,
+        status: tEditor("status.jsonImported"),
+        create: async () => {
+          const created = await createLinkedMaterial(pending.id);
+          return {
+            fileId: created.file.fileId,
+            metadata: created.file,
+            document: ensurePageLayout(created.document),
+            ...(created.recoveryIssues ? { recoveryIssues: created.recoveryIssues } : {}),
+          };
+        },
+      });
+      if (!record) return false;
+      announceRecovery(record.recoveryIssues ?? []);
+      showCreatedMaterialLocation?.(await loadCreatedMaterialNotice(record.metadata, { kind: "link", origin: "default", sourceHost: source.host }));
+      return true;
+    } catch (error) {
+      setSaveState("error");
+      setStatusMessage(error instanceof Error ? error.message : tEditor("status.createFailed"));
+      return true;
+    }
+  };
+
   const openExternalDocument = async (pending: DesktopExternalDocument): Promise<boolean> => {
+    if (pending.source) return openLinkedDocument(pending, pending.source);
     if (pending.error !== undefined) {
       setStatusMessage(`${tEditor("status.fileReadFailed")}: ${pending.filePath}\n${pending.error}`);
       return true;

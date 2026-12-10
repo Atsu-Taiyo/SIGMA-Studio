@@ -510,6 +510,11 @@ export class DesktopSharedCatalog {
       const pendingShare = cache.data.operations[localTargetKey(source)];
       if (existing?.state === "active" && (!pendingShare || pendingShare.complete)) return cache.metadata(existing).target;
       const { name, overview } = await this.validateLocal(source);
+      // The workspace for public materials opened from links, and its folders, are never shared: new copies go there
+      // whoever is signed in. Read from the overview just validated, before anything of the share is written or sent.
+      if (source.kind !== "document" && overview.workspaces.find(workspace => workspace.id === source.workspaceId)?.linkedMaterials) {
+        throw new Error("LINKED_MATERIALS_NOT_SHAREABLE");
+      }
       if (source.kind === "document") {
         const document = await this.local.loadDocument(source.fileId);
         if (!document) throw new Error("TARGET_UNAVAILABLE");
@@ -768,6 +773,10 @@ export class DesktopSharedCatalog {
       privateFilePlace: async () => {
         await this.account(); const cache = this.cache; if (!cache) return undefined;
         return this.local.personalFilePlace(this.sharedPlaces(cache));
+      },
+      sharedPlaceIds: async () => {
+        await this.account();
+        return this.cache && this.sharedPlaces(this.cache);
       },
       duplicateFile: async fileId => {
         await this.account(); const node = this.find(fileId, "document"); if (!node) return undefined;

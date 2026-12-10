@@ -52,6 +52,7 @@ describe("NewMaterialCreatedDialog", () => {
       expect(text("[data-new-material-folder]")).toBe("ワークスペースの直下");
       expect(text("[data-new-material-storage]")).toBe("クラウド（共有）");
       expect(dialog?.textContent).toContain("直前の教材のワークスペースには作成できないため、既定の作成先に作成しました。");
+      expect(document.querySelector("[data-new-material-source]")).toBeNull();
     } finally {
       act(() => root.unmount());
       container.remove();
@@ -82,6 +83,26 @@ describe("NewMaterialCreatedDialog", () => {
       "Material duplicated",
       "The copy can't be created where the original is, so it was created in the default location. The copy is not shared.",
       "The copy is not shared; it is saved on this PC.",
+    ]);
+  });
+
+  it("names where a material opened from a public site came from and that it is a new local copy", async () => {
+    const { root, container, text } = await renderDialog({ ...notice, kind: "link", title: "東京大学 理系 2022年度 第5問", folderPath: [], origin: "default", sourceHost: "sigma.chocoschools.com" });
+    try {
+      const dialog = document.querySelector('[role="dialog"]');
+      expect(dialog?.textContent).toContain("教材を開きました");
+      expect(dialog?.textContent).toContain("公開されている教材の写しを、次の場所に新しい教材として作成しました。");
+      expect(text("[data-new-material-source]")).toBe("sigma.chocoschools.com");
+      expect(text("[data-new-material-storage]")).toBe("このPC");
+      expect(dialog?.textContent).toContain("サイトの教材と、このPCのほかの教材は変わりません。");
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
+    const t = createTranslator("en", "workspace");
+    expect([t("createdDialog.linkTitle"), t("createdDialog.linkDescription"), t("createdDialog.source"), t("createdDialog.linkNote")]).toEqual([
+      "Material opened", "A copy of the published material was created here as a new material.", "From",
+      "The material on the site and your other materials on this PC are unchanged.",
     ]);
   });
 

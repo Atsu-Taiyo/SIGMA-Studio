@@ -506,6 +506,9 @@ const desktopAPI = {
     acknowledgeOpenDocument(id: number): Promise<void> {
       return ipcRenderer.invoke("file:acknowledge-open-document", id);
     },
+    createLinkedMaterial(id: number): Promise<unknown> {
+      return ipcRenderer.invoke("file:create-linked-material", id);
+    },
     onOpenDocumentAvailable(handler: () => void): () => void {
       const listener = () => handler();
       ipcRenderer.on("file:open-document-available", listener);

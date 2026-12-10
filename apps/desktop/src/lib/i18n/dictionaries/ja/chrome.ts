@@ -114,6 +114,7 @@ export const chrome = {
     offlineHierarchy: "オフラインでは共有やフォルダの整理はできません。",
     unavailableTarget: "この項目は利用できなくなりました。一覧から選び直してください。",
     startUnavailable: "この項目の共有を開始できません。",
+    linkedMaterialsNotShareable: "公開サイトのリンクから開いた教材を入れるワークスペースは、その中のフォルダも含めて共有できません。共有したい教材は、ほかのワークスペースへ移してから共有してください。",
     ownerPlanRequired: "共同編集の共有開始には、所有者の有料プランが必要です。招待された参加者は無料で利用できます。",
     sharedItems: "共有アイテム",
     sharedBadge: "共有中",

@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, ChevronRight, Folder, Share2 } from "lucide-react";
+import { Building2, ChevronRight, Folder, Globe, Share2 } from "lucide-react";
 import { Fragment } from "react";
 
 import { DocumentTitleText } from "@/features/rendering/adapters/react";
@@ -20,6 +20,7 @@ interface NewMaterialCreatedDialogProps {
  * 教材の複製が複製元と違う場所・保存先になったときも同じ形で示す (Issue #250)。
  * フォルダ名だけでは場所が曖昧になるので、ワークスペース名と、そこからのフォルダの階層を並べる。
  * 直下に作ったときもそう書く。閉じる操作は右上の X だけ (Esc でも閉じる)。
+ * 公開サイトのリンクから開いた教材 (`link`) は、配り元と、手元の新しい写しであることも示す。
  */
 export function NewMaterialCreatedDialog({ notice, onClose }: NewMaterialCreatedDialogProps) {
   const t = useT("workspace");
@@ -30,8 +31,8 @@ export function NewMaterialCreatedDialog({ notice, onClose }: NewMaterialCreated
   return (
     <ModalFrame open size="sm" onDismiss={onClose}>
       <ModalHeader
-        title={t(notice.kind === "whiteboard" ? "createdDialog.whiteboardTitle" : notice.kind === "duplicate" ? "createdDialog.duplicateTitle" : "createdDialog.title")}
-        description={t("createdDialog.description")}
+        title={t(notice.kind === "whiteboard" ? "createdDialog.whiteboardTitle" : notice.kind === "duplicate" ? "createdDialog.duplicateTitle" : notice.kind === "link" ? "createdDialog.linkTitle" : "createdDialog.title")}
+        description={t(notice.kind === "link" ? "createdDialog.linkDescription" : "createdDialog.description")}
         onClose={onClose}
       />
       <ModalBody padding="lg">
@@ -41,6 +42,13 @@ export function NewMaterialCreatedDialog({ notice, onClose }: NewMaterialCreated
               <dt>{t("createdDialog.material")}</dt>
               <dd><DocumentTitleText title={notice.title} /></dd>
             </div>
+            {notice.sourceHost && <div className={styles.row}>
+              <dt>{t("createdDialog.source")}</dt>
+              <dd data-new-material-source="">
+                <Globe size={15} aria-hidden="true" />
+                <span>{notice.sourceHost}</span>
+              </dd>
+            </div>}
             <div className={styles.row}>
               <dt>{t("createdDialog.workspace")}</dt>
               <dd data-new-material-workspace="">
@@ -75,7 +83,9 @@ export function NewMaterialCreatedDialog({ notice, onClose }: NewMaterialCreated
           </dl>
           {notice.kind === "duplicate"
             ? <p className={styles.note}>{t(notice.origin === "fallback" ? "createdDialog.duplicateFallbackNote" : "createdDialog.duplicatePrivateNote")}</p>
-            : notice.origin === "fallback" && <p className={styles.note}>{t("createdDialog.fallbackNote")}</p>}
+            : notice.kind === "link"
+              ? <p className={styles.note}>{t("createdDialog.linkNote")}</p>
+              : notice.origin === "fallback" && <p className={styles.note}>{t("createdDialog.fallbackNote")}</p>}
         </Stack>
       </ModalBody>
     </ModalFrame>

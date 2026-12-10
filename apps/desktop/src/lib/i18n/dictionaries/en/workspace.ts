@@ -23,6 +23,7 @@ export const workspace = {
   },
   untitledMaterial: "Untitled material",
   defaultWorkspaceName: "My materials",
+  linkedMaterialWorkspaceName: "Opened from links",
   duplicatedTitle: "Copy of {{title}}",
   untitledTemplate: "Untitled template",
   untitledAsset: "Untitled asset",
@@ -227,6 +228,10 @@ export const workspace = {
     duplicateTitle: "Material duplicated",
     duplicateFallbackNote: "The copy can't be created where the original is, so it was created in the default location. The copy is not shared.",
     duplicatePrivateNote: "The copy is not shared; it is saved on this PC.",
+    linkTitle: "Material opened",
+    linkDescription: "A copy of the published material was created here as a new material.",
+    source: "From",
+    linkNote: "The material on the site and your other materials on this PC are unchanged.",
   },
   empty: {
     rootMessage: "No materials",
