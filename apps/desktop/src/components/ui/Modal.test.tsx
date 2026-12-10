@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setAppLocale } from "@/lib/i18n/react";
 
-import { ModalBody, ModalFrame, ModalHeader } from "./Modal";
+import { ModalBody, ModalFrame, ModalHeader, returnModalFocusTo } from "./Modal";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -106,6 +106,40 @@ describe("ModalFrame", () => {
     expect(previewBackdrop.hasAttribute("inert")).toBe(false);
     expect(preview.getAttribute("aria-modal")).toBe("true");
     expect(document.activeElement).toBe(previewClose);
+  });
+
+  it("leaves Escape to IME composition and to the parts inside that own it", async () => {
+    const dismiss = vi.fn();
+    await act(async () => {
+      root.render(
+        <ModalFrame open onDismiss={dismiss} size="sm" ariaLabel="素材の編集">
+          <input aria-label="名前" data-modal-initial-focus />
+          <div data-owns-escape=""><button type="button">図の編集面</button></div>
+        </ModalFrame>,
+      );
+    });
+    await nextFrame();
+    const input = document.body.querySelector<HTMLInputElement>('input[aria-label="名前"]')!;
+    expect(document.activeElement).toBe(input);
+
+    // 変換中の Esc (isComposing、または keyCode 229) は変換の取り消し。
+    for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+      const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...init });
+      input.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    // 自分で Esc を使う所 (図の編集面など) の中の Esc は、その部品が受ける。
+    const surfaceButton = document.body.querySelector<HTMLButtonElement>("[data-owns-escape] button")!;
+    surfaceButton.focus();
+    const owned = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    surfaceButton.dispatchEvent(owned);
+    expect(owned.defaultPrevented).toBe(false);
+    expect(dismiss).not.toHaveBeenCalled();
+
+    // それ以外の場所では、焦点がどこにあっても Esc で閉じる。
+    input.focus();
+    pressEscape();
+    expect(dismiss).toHaveBeenCalledOnce();
   });
 
   it("keeps a surface in place without the body portal and isolates the siblings on its way to the body", async () => {
@@ -534,6 +568,59 @@ describe("ModalFrame focus return across a chain of surfaces", () => {
     renderApp({ settings: false, language: false, preview: true });
     expect(document.activeElement?.textContent).toBe("プレビューを閉じる");
 
+    renderApp({ settings: false, language: false, preview: false });
+    expect(document.activeElement).toBe(bodyEditor());
+  });
+
+  it("returns focus to the place a closed menu hands over, when its item opened the dialog", () => {
+    renderApp({ settings: false, language: false, preview: false, menuItem: true });
+    container.querySelector<HTMLButtonElement>("#menu-item")!.focus();
+    renderApp({ settings: true, language: false, preview: false, menuItem: true });
+    // 開いた元の項目が消える (閉じたメニューの項目)。
+    renderApp({ settings: true, language: false, preview: false });
+    const inDialog = document.activeElement!;
+    // ダイアログの中の場所や、どのダイアログにも入っていない場所からは渡さない。
+    expect(returnModalFocusTo(inDialog, document.querySelector<HTMLElement>("#language-trigger")!)).toBe(false);
+    expect(returnModalFocusTo(bodyEditor(), container.querySelector<HTMLElement>("header button")!)).toBe(false);
+    // 閉じたメニュー (ContextMenu) が、メニューを開く前の場所 (本文) をダイアログに渡す。
+    expect(returnModalFocusTo(inDialog, bodyEditor())).toBe(true);
+    // 戻り先が決まった後は上書きしない。
+    expect(returnModalFocusTo(inDialog, container.querySelector<HTMLElement>("header button")!)).toBe(false);
+
+    renderApp({ settings: false, language: false, preview: false });
+    expect(document.activeElement).toBe(bodyEditor());
+  });
+
+  it("keeps the place it opened from through the StrictMode effect replay", () => {
+    function renderStrict({ language, menuItem }: { language: boolean; menuItem: boolean }) {
+      act(() => root.render(<StrictMode>
+        <ModalFrame open ariaLabel="設定" onDismiss={closeSettings}>
+          <button type="button" data-modal-initial-focus>設定の最初の操作</button>
+          <button type="button" id="menu-trigger">設定の項目の操作</button>
+          {menuItem ? <button type="button" id="menu-item">メニューの項目</button> : null}
+        </ModalFrame>
+        <ModalFrame open={language} ariaLabel="表示言語を選択" onDismiss={closeLanguage}>
+          <button type="button" data-modal-initial-focus>Englishへ切り替える</button>
+        </ModalFrame>
+      </StrictMode>));
+      act(() => vi.advanceTimersToNextFrame());
+    }
+    renderStrict({ language: false, menuItem: true });
+    document.querySelector<HTMLButtonElement>("#menu-item")!.focus();
+    // メニューの項目が消えると同時に、上の面が開く (メニューの「編集」から編集のダイアログを開くのと同じ)。
+    renderStrict({ language: true, menuItem: false });
+    expect(document.activeElement?.textContent).toBe("Englishへ切り替える");
+    // 付け直しの前の片付けで焦点が下の面の最初の操作へ移っても、それを戻り先にしない。
+    const menuTrigger = document.querySelector<HTMLElement>("#menu-trigger")!;
+    expect(returnModalFocusTo(document.activeElement!, menuTrigger)).toBe(true);
+
+    renderStrict({ language: false, menuItem: false });
+    expect(document.activeElement).toBe(menuTrigger);
+  });
+
+  it("keeps the place a dialog opened from when a menu hands over another place", () => {
+    renderApp({ settings: true, language: false, preview: false });
+    expect(returnModalFocusTo(document.activeElement!, container.querySelector<HTMLElement>("header button")!)).toBe(false);
     renderApp({ settings: false, language: false, preview: false });
     expect(document.activeElement).toBe(bodyEditor());
   });

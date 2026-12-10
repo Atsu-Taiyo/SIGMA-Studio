@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act, useState, type ReactNode } from "react";
+import { act, useState, type MouseEvent, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,6 +16,7 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger,
 } from "./ContextMenu";
+import { ModalFrame } from "./Modal";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -225,6 +226,88 @@ describe("ContextMenu", () => {
     expect(document.activeElement).toBe(body);
   });
 
+  it("gives focus back to the other target it reopened for, when opening there moved focus to it", async () => {
+    // 素材の一覧の「…」と同じ形: 開いたまま別の行の「…」を押すと、閉じる (焦点が外へ出た) と開き直すが
+    // 1回の描画にまとまり、同じメニューが別の座標で描き直される。
+    function RowsHarness() {
+      const [menuPoint, setMenuPoint] = useState<{ x: number; y: number } | null>(null);
+      return (
+        <div>
+          <button type="button" id="row-a" onClick={() => setMenuPoint({ x: 40, y: 60 })}>A の操作</button>
+          <button type="button" id="row-b" onClick={() => setMenuPoint({ x: 40, y: 160 })}>B の操作</button>
+          {menuPoint && (
+            <ContextMenu aria-label="本文操作" point={menuPoint} onClose={() => setMenuPoint(null)}>
+              {standardItems()}
+            </ContextMenu>
+          )}
+        </div>
+      );
+    }
+    render(<RowsHarness />);
+    const rowA = document.querySelector<HTMLButtonElement>("#row-a")!;
+    const rowB = document.querySelector<HTMLButtonElement>("#row-b")!;
+    rowA.focus();
+    act(() => rowA.click());
+    expect(menu()!.contains(document.activeElement)).toBe(true);
+
+    await act(async () => {
+      rowB.focus();
+      rowB.click();
+      for (let tick = 0; tick < 2; tick += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+    expect(document.querySelector<HTMLElement>("[data-context-menu-anchor]")!.style.top).toBe("160px");
+
+    await press(document.activeElement!, "Escape");
+    await settleFocusReturn();
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(rowB);
+  });
+
+  it("reopens for another target at the same point, keeps focus in the new menu, and gives focus back to the button that opened it", async () => {
+    // 窓の下端の素材の「…」と同じ形: 別の行の「…」が、同じ座標にメニューを開く。開いたボタンを渡す。
+    function SamePointHarness() {
+      const [menuFor, setMenuFor] = useState<{ id: string; opener: HTMLElement } | null>(null);
+      const open = (event: MouseEvent<HTMLButtonElement>, id: string) => {
+        const opener = event.currentTarget;
+        setMenuFor({ id, opener });
+      };
+      return (
+        <div>
+          <button type="button" id="row-a" onClick={(event) => open(event, "a")}>A の操作</button>
+          <button type="button" id="row-b" onClick={(event) => open(event, "b")}>B の操作</button>
+          {menuFor && (
+            <ContextMenu aria-label="本文操作" point={{ x: 40, y: 160 }} targetKey={menuFor.id} returnFocusTo={menuFor.opener} onClose={() => setMenuFor(null)}>
+              <ContextMenuItem onSelect={() => onSelect(menuFor.id)}>{`${menuFor.id} を複製`}</ContextMenuItem>
+            </ContextMenu>
+          )}
+        </div>
+      );
+    }
+    render(<SamePointHarness />);
+    const rowA = document.querySelector<HTMLButtonElement>("#row-a")!;
+    const rowB = document.querySelector<HTMLButtonElement>("#row-b")!;
+    rowA.focus();
+    act(() => rowA.click());
+    const firstMenu = menu()!;
+    expect(firstMenu.contains(document.activeElement)).toBe(true);
+
+    // B を押す。click() は焦点を動かさないので、戻り先は焦点ではなく渡したボタンで決まる。
+    act(() => rowB.click());
+    await settleFocusReturn();
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+    expect(menu()).not.toBe(firstMenu);
+    expect(document.querySelector<HTMLElement>("[data-context-menu-anchor]")!.style.top).toBe("160px");
+    expect(item("b を複製")).toBeTruthy();
+    // 消えた古いメニューの後始末は、焦点を A へ戻さない。
+    expect(menu()!.contains(document.activeElement)).toBe(true);
+
+    await press(document.activeElement!, "Escape");
+    await settleFocusReturn();
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(rowB);
+  });
+
   it("does not run an item on the release of the press that opened the menu, but runs it on a click inside", async () => {
     render(<Harness>{standardItems()}</Harness>);
     const pointer = (type: string, target: Element) => act(() => {
@@ -360,6 +443,51 @@ describe("ContextMenu", () => {
     const target = item("複製");
     await press(target, "ArrowDown");
     expect(canvasEvents).toEqual([]);
+  });
+
+  it("gives focus back to where the menu opened from after a dialog that an item opened closes", async () => {
+    // happy-dom has no layout, so give the dialog's focus helpers a visible client rect.
+    const rects = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList);
+    // 本文の右クリックメニュー →「素材に追加」でダイアログ (素材の追加) を開く、と同じ形。
+    function DialogHarness() {
+      const [menuOpen, setMenuOpen] = useState(false);
+      const [dialogOpen, setDialogOpen] = useState(false);
+      return (
+        <div>
+          <textarea aria-label="本文" />
+          <button type="button" id="open-menu" onClick={() => setMenuOpen(true)}>メニューを開く</button>
+          {menuOpen && (
+            <ContextMenu aria-label="本文操作" point={{ x: 40, y: 60 }} onClose={() => setMenuOpen(false)}>
+              <ContextMenuItem onSelect={() => setDialogOpen(true)}>素材に追加</ContextMenuItem>
+            </ContextMenu>
+          )}
+          <ModalFrame open={dialogOpen} ariaLabel="素材の追加" onDismiss={() => setDialogOpen(false)}>
+            <input aria-label="素材の名前" data-modal-initial-focus />
+          </ModalFrame>
+        </div>
+      );
+    }
+    const nextFrame = () => act(async () => { await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve())); });
+    try {
+      render(<DialogHarness />);
+      const editor = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="本文"]')!;
+      editor.focus();
+      // click() は焦点を動かさない。本文に焦点があるまま開く (右クリックと同じ)。
+      act(() => document.querySelector<HTMLButtonElement>("#open-menu")!.click());
+      await press(menu()!, "ArrowDown");
+      await press(document.activeElement!, "Enter");
+      await settleFocusReturn();
+      await nextFrame();
+      expect(menu()).toBeNull();
+      // 焦点はダイアログに置いたまま、メニューの戻し先 (本文) へは動かさない。
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("素材の名前");
+
+      await press(document.activeElement!, "Escape");
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(document.activeElement).toBe(editor);
+    } finally {
+      rects.mockRestore();
+    }
   });
 
   it("opens inside the dialog it was opened from, so the dialog keeps focus within itself", async () => {

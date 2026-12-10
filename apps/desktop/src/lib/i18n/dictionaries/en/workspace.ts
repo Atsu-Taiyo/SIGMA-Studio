@@ -158,7 +158,6 @@ export const workspace = {
     deleteMaterial: "Delete material",
     deleteSelected: "Delete items",
     delete: "Delete",
-    close: "Close",
     rename: "Rename",
     duplicate: "Duplicate",
     deleteShort: "Delete",

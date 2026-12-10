@@ -16,6 +16,7 @@ import { createPortal } from "react-dom";
 
 import { MenuPortalHostProvider, MenuSubTrigger } from "./Menu";
 import styles from "./Menu.module.css";
+import { returnModalFocusTo } from "./Modal";
 import { POPOVER_LAYER_PROPS, stopEscapePropagation } from "./popover-layer";
 
 export {
@@ -112,6 +113,11 @@ function moveTabFocusAmongControls(event: KeyboardEvent<HTMLDivElement>, itemBef
  *   メニューだけを閉じる。
  * - 焦点: 開くとメニューへ移り、閉じたとき焦点がメニューと一緒に消えていれば、開く前の場所 (本文・
  *   キャンバス・一覧の行) へ戻す。項目の操作が焦点を別の所 (名前の入力欄など) へ移したときは動かさない。
+ *   項目がダイアログを開いたときは、ダイアログを閉じたら開く前の場所へ戻る (`returnModalFocusTo`)。
+ *   開いたまま別の所で開き直したときは、その操作で焦点が移った所 (別の行・別の「…」) を開く前の場所とする。
+ *   呼び出し側が開いたボタンを `returnFocusTo` で渡したときは、そのボタンへ戻す。
+ * - 開き直し: 開いたまま基準点か `targetKey` (何に対して開いたか) が変わったら、新しいメニューとして開き直す。
+ *   ボタンの下に出す位置を画面の端で押し戻すメニューは、別の対象でも同じ座標になるので、対象を `targetKey` で渡す。
  * - 置き場所: `Menu` と同じく、ダイアログの中で開いたらそのダイアログの背面 (フォーカスの範囲)、それ以外は
  *   body。トリガーが無いので、`point` にある要素 (無ければ焦点のある要素) から決める。
  * - メニューの中の操作は React の親 (キャンバスなど) へ伝えない。メニューは呼び出し側の React の木の中に
@@ -125,6 +131,8 @@ function moveTabFocusAmongControls(event: KeyboardEvent<HTMLDivElement>, itemBef
  */
 export function ContextMenu({
   point,
+  targetKey,
+  returnFocusTo,
   onClose,
   children,
   className,
@@ -134,14 +142,29 @@ export function ContextMenu({
   ...contentProps
 }: ContentProps & {
   point: ContextMenuPoint;
+  /** 何に対して開いたか (素材の ID など)。変わったら、座標が同じでも新しいメニューとして開き直す。 */
+  targetKey?: string;
+  /** 閉じたら焦点を戻す所 (メニューを開いたボタン)。渡さなければ、開く前に焦点のあった所。 */
+  returnFocusTo?: HTMLElement | null;
   onClose: () => void;
   children: ReactNode;
 }) {
-  // 開く前に焦点があった所と、メニューの置き場所。どちらも最初に描くとき (メニューがまだ無いとき) に1回だけ決める。
-  const [{ returnFocus, portalHost }] = useState(() => findOpeningContext(point));
+  // いま開いているメニューの見分け。対象か基準点が変わったら、開いたまま別の所で開き直した。
+  const menuKey = `${targetKey ?? ""}@${point.x}:${point.y}`;
+  // 開く前に焦点があった所と、メニューの置き場所。どちらも最初に描くとき (メニューがまだ無いとき) に決める。
+  const [opening, setOpening] = useState(() => ({ menuKey, ...findOpeningContext(point) }));
+  // 開いたまま別の所で開き直したとき (別の行の右クリック・別の素材の「…」) は、戻す所をその操作で焦点が移った所に
+  // 決め直す。最初の所のままだと、開き直したメニューの項目が開いたダイアログを閉じたとき、最初の対象へ戻る。
+  // 焦点がメニューの中か body に残っていれば (開き直した操作が焦点を動かさなかった)、前の所のままにする。
+  if (opening.menuKey !== menuKey) {
+    const active = typeof document === "undefined" ? null : document.activeElement;
+    const movedToTarget = active instanceof HTMLElement && active !== document.body && !active.closest("[data-radix-menu-content]");
+    setOpening({ ...opening, menuKey, returnFocus: movedToTarget ? active : opening.returnFocus });
+  }
+  const { portalHost } = opening;
+  const returnFocus = returnFocusTo ?? opening.returnFocus;
   const contentRef = useRef<HTMLDivElement | null>(null);
-  const menuKey = `${point.x}:${point.y}`;
-  // いま開いている面の基準点。開き直して消えた古い面の後始末を、メニューを閉じたときと見分ける。
+  // いま開いている面の見分け。開き直して消えた古い面の後始末を、メニューを閉じたときと見分ける。
   const openMenuKeyRef = useRef(menuKey);
   useLayoutEffect(() => {
     openMenuKeyRef.current = menuKey;
@@ -164,7 +187,7 @@ export function ContextMenu({
     return null;
   }
   return (
-    // 基準点が変わったら (開いたまま別の所を右クリックした) 新しいメニューとして開き直す。
+    // 対象か基準点が変わったら (開いたまま別の所を右クリックした・別の「…」を押した) 新しいメニューとして開き直す。
     // Radix は基準点の大きさの変化しか見ないので、同じ面のまま動かすと元の位置に残る。
     <MenuPortalHostProvider value={portalHost}>
       <MenuPrimitive.Root key={menuKey} open modal={false} onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -234,6 +257,8 @@ export function ContextMenu({
                 const focusLeftWithMenu = !active || active === document.body || Boolean(contentRef.current?.contains(active));
                 const target = returnFocus;
                 if (focusLeftWithMenu && target?.isConnected) target.focus({ preventScroll: true });
+                // 項目がダイアログを開いたときは、閉じたら開く前の場所へ戻るように、その場所をダイアログに渡す。
+                else if (!focusLeftWithMenu && active && target?.isConnected) returnModalFocusTo(active, target);
               }}
             >
               {children}

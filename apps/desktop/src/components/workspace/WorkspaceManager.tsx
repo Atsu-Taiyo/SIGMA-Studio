@@ -572,6 +572,31 @@ export function WorkspaceManager() {
     return () => cancelAnimationFrame(frame);
   }, [pendingCreatedFileId, overview, folderFilter, listQuery, selectCreatedOnly]);
 
+  // 消す確かめを閉じたあとも、一覧のキー操作を続けられるようにする。行が残っていれば、ModalFrame が開く前の
+  // 焦点 (行か「…」) へ戻す。消した行は戻り先にならず焦点が body に落ちるので、消した行のあった位置の行へ移す。
+  const deleteFocusIndexRef = useRef<number | null>(null);
+  const setFocusedRowKey = selection.setFocusedKey;
+  useEffect(() => {
+    if (pendingDeleteConfirmation) {
+      const keys = pendingDeleteConfirmation.kind === "folder" ? [`folder:${pendingDeleteConfirmation.folder.id}`]
+        : pendingDeleteConfirmation.kind === "file" ? [`file:${pendingDeleteConfirmation.file.fileId}`]
+          : pendingDeleteConfirmation.keys;
+      const indexes = keys.map((key) => selectionRows.findIndex((row) => row.key === key)).filter((index) => index >= 0);
+      deleteFocusIndexRef.current = indexes.length > 0 ? Math.min(...indexes) : null;
+      return;
+    }
+    const index = deleteFocusIndexRef.current;
+    deleteFocusIndexRef.current = null;
+    if (index === null || (document.activeElement && document.activeElement !== document.body)) return;
+    const key = selectionRows[Math.min(index, selectionRows.length - 1)]?.key;
+    const row = key ? Array.from(document.querySelectorAll<HTMLElement>("[data-item-key]")).find(item => item.dataset.itemKey === key) : undefined;
+    if (!key || !row) return;
+    setFocusedRowKey(key);
+    row.focus({ preventScroll: true });
+    // 確かめを開いたときと閉じたときだけ見る。閉じたときの行の並びは、消したあとの一覧になっている。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingDeleteConfirmation]);
+
   useEffect(() => {
     if (!contextMenu) {
       return;
