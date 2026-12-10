@@ -620,6 +620,7 @@ export class Chromium {
   private nextId = 0;
   private readonly pending = new Map<number, { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void; method: string }>();
   private readonly listeners = new Map<string, Set<CdpListener>>();
+  private readonly exitListeners = new Set<(error: Error) => void>();
   private buffer = "";
   private exited: Error | null = null;
   private readonly stderr: string[] = [];
@@ -637,18 +638,31 @@ export class Chromium {
     input.on("error", (error) => this.fail(error));
   }
 
-  static async launch(file: string, userDataDir: string): Promise<Chromium> {
+  /**
+   * `signal` stops the launch: Chromium is ended without waiting for it to answer (`terminate`), and the
+   * launch fails with the signal's reason.
+   */
+  static async launch(file: string, userDataDir: string, signal?: AbortSignal): Promise<Chromium> {
+    signal?.throwIfAborted();
     const child = spawn(file, chromiumArguments(userDataDir), {
       stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
       detached: false,
       env: buildCliChildEnv(CHROMIUM_ENV_KEYS, WINDOWS_CHROMIUM_ENV_KEYS, []),
     });
     const browser = new Chromium(child, child.stdio[3] as Writable, child.stdio[4] as Readable);
+    const stop = () => void browser.terminate();
+    signal?.addEventListener("abort", stop, { once: true });
     try {
       await browser.send("Browser.getVersion", {}, undefined, 30_000);
     } catch (error) {
+      if (signal?.aborted) {
+        await browser.terminate();
+        throw signal.reason;
+      }
       await browser.close();
       throw new AgentCliError("CHROMIUM_LAUNCH_FAILED", `Chromium を起動できませんでした: ${file}。${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      signal?.removeEventListener("abort", stop);
     }
     return browser;
   }
@@ -671,6 +685,19 @@ export class Chromium {
     });
   }
 
+  /**
+   * Calls `listener` with the reason once Chromium has ended or been stopped (at once if it already has),
+   * for a wait on a notification that would otherwise last until its own timeout.
+   */
+  onExit(listener: (error: Error) => void): () => void {
+    if (this.exited) {
+      listener(this.exited);
+      return () => undefined;
+    }
+    this.exitListeners.add(listener);
+    return () => this.exitListeners.delete(listener);
+  }
+
   on(method: string, listener: CdpListener): () => void {
     let set = this.listeners.get(method);
     if (!set) this.listeners.set(method, set = new Set());
@@ -688,6 +715,20 @@ export class Chromium {
       await exited;
       clearTimeout(timer);
     }
+  }
+
+  /**
+   * Ends Chromium without asking it over CDP, which one that is still starting may not answer: SIGTERM,
+   * then SIGKILL if it has not exited within 2 seconds. What is waiting for an answer fails at once.
+   */
+  async terminate(): Promise<void> {
+    this.fail(new Error("Chromium を止めました。"));
+    if (this.process.exitCode !== null || this.process.signalCode !== null) return;
+    const exited = new Promise((resolve) => this.process.once("exit", resolve));
+    this.process.kill("SIGTERM");
+    const timer = setTimeout(() => this.process.kill("SIGKILL"), 2_000);
+    await exited;
+    clearTimeout(timer);
   }
 
   private receive(chunk: string): void {
@@ -714,6 +755,8 @@ export class Chromium {
     this.exited = error;
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
+    for (const listener of this.exitListeners) listener(error);
+    this.exitListeners.clear();
   }
 
   private diagnostics(): string {

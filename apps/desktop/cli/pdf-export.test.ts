@@ -509,6 +509,32 @@ input.on("end", () => process.exit(0));
   };
 }
 
+/** A Chromium that starts and never answers on the CDP pipe; `ignoreTerm` makes it ignore SIGTERM too. */
+function silentChromium(name: string, ignoreTerm: boolean): { executable: string; pidFile: string } {
+  const pidFile = path.join(directory, `${name}.pid`);
+  const executable = fakeExecutable(name, "chrome-headless-shell");
+  writeFileSync(executable, ["#!/bin/sh", ...(ignoreTerm ? ["trap '' TERM"] : []), `echo $$ > ${JSON.stringify(pidFile)}`, "exec /bin/sleep 600"].join("\n") + "\n");
+  return { executable, pidFile };
+}
+
+it("a stop while Chromium starts ends it without waiting for an answer, even one that ignores SIGTERM", async () => {
+  for (const ignoreTerm of [false, true]) {
+    const chromium = silentChromium(ignoreTerm ? "stubborn-chromium" : "silent-chromium", ignoreTerm);
+    const controller = new AbortController();
+    const launch = Chromium.launch(chromium.executable, directory, controller.signal);
+    launch.catch(() => undefined);
+    await vi.waitFor(() => expect(existsSync(chromium.pidFile) && readFileSync(chromium.pidFile, "utf8").trim()).toBeTruthy(), { timeout: 10_000 });
+    const pid = Number(readFileSync(chromium.pidFile, "utf8"));
+    const reason = new AgentCliError("INTERRUPTED", "止めました");
+    const started = performance.now();
+    controller.abort(reason);
+    await expect(launch).rejects.toBe(reason);
+    // SIGTERM ends it at once; one that ignores SIGTERM gets SIGKILL 2 seconds later.
+    expect(performance.now() - started).toBeLessThan(ignoreTerm ? 4_000 : 1_000);
+    expect(() => process.kill(pid, 0)).toThrow();
+  }
+}, 30_000);
+
 it("repairs a Chromium in place that cannot start only when --with-deps is given: installs the OS libraries and launches it again", async () => {
   const chromium = chromiumNeedingDeps();
   const empty = path.join(directory, "deps-empty");

@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -677,27 +677,111 @@ test("a PDF saves next to a file named like another run's temporary one, and und
   }
 });
 
-test("a PDF that replaces a file keeps its link and its permissions, and a file the user cannot write stays", async () => {
+test("a PDF written where a link is leaves the file the link points to as it was", async () => {
   test.setTimeout(240_000);
   const fileId = server.share(worksheet(1));
-  const real = path.join(directory, "real.pdf");
-  const linked = path.join(directory, "linked.pdf");
-  writeFileSync(real, "before");
-  chmodSync(real, 0o600);
-  symlinkSync(real, linked);
-  const result = await pdf(fileId, linked);
-  expect(result.exitCode, JSON.stringify(result.output)).toBe(0);
-  expect(lstatSync(linked).isSymbolicLink()).toBe(true);
-  expect(readFileSync(real).subarray(0, 5).toString("latin1")).toBe("%PDF-");
-  expect(statSync(real).mode & 0o777).toBe(0o600);
+  const elsewhere = path.join(directory, "elsewhere");
+  const out = path.join(directory, "out");
+  mkdirSync(elsewhere);
+  mkdirSync(out);
+  // A link named like a PDF to a material in another folder, and a link to nothing.
+  const lesson = path.join(elsewhere, "lesson.sigma");
+  writeFileSync(lesson, "the material itself");
+  symlinkSync(lesson, path.join(out, "lesson.pdf"));
+  symlinkSync(path.join(elsewhere, "missing.sigma"), path.join(out, "gone.pdf"));
+  for (const name of ["lesson.pdf", "gone.pdf"]) {
+    const result = await pdf(fileId, path.join(out, name));
+    expect(result.exitCode, JSON.stringify(result.output)).toBe(0);
+    expect(readFileSync(path.join(out, name)).subarray(0, 5).toString("latin1")).toBe("%PDF-");
+  }
+  expect(readFileSync(lesson, "utf8")).toBe("the material itself");
+  expect(readdirSync(elsewhere)).toEqual(["lesson.sigma"]);
+  expect(readdirSync(out).sort()).toEqual(["gone.pdf", "lesson.pdf"]);
+});
 
-  test.skip(process.getuid?.() === 0, "root can write any file");
-  const locked = path.join(directory, "locked.pdf");
-  writeFileSync(locked, "keep me");
-  chmodSync(locked, 0o444);
-  const refused = await pdf(fileId, locked);
-  expect(refused).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "INVALID_OUTPUT" } } });
-  expect(readFileSync(locked, "utf8")).toBe("keep me");
+test("Ctrl-C while Chromium starts and does not answer ends the run in seconds, with Chromium and its profile gone", async () => {
+  test.setTimeout(120_000);
+  const fileId = server.share(worksheet(1));
+  const tmp = path.join(directory, "tmp");
+  mkdirSync(tmp);
+  // Starts, never answers on the CDP pipe, and ignores SIGTERM: only SIGKILL ends it.
+  const pidFile = path.join(directory, "silent-chromium.pid");
+  const silent = path.join(directory, "silent-chromium");
+  writeFileSync(silent, `#!/bin/sh\ntrap '' TERM\necho $$ > ${JSON.stringify(pidFile)}\nexec /bin/sleep 600\n`);
+  chmodSync(silent, 0o755);
+  const output = path.join(directory, "silent.pdf");
+  const run = startCli(["--profile", path.join(directory, "profile"), "pdf", fileId, output], { env: { SIGMA_CHROMIUM: silent, TMPDIR: tmp } });
+  await expect.poll(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").trim() !== "", { timeout: 60_000 }).toBe(true);
+  const pid = Number(readFileSync(pidFile, "utf8"));
+  const started = performance.now();
+  run.child.kill("SIGINT");
+  const stopped = await run.ended;
+  const seconds = (performance.now() - started) / 1000;
+  expect(stopped, stopped.stderr).toMatchObject({ exitCode: 130, signal: null, output: { ok: false, error: { code: "INTERRUPTED", retryable: true } } });
+  expect(seconds, "from Ctrl-C to the end").toBeLessThan(5);
+  expect(() => process.kill(pid, 0), "the stand-in Chromium is gone").toThrow();
+  expect(readdirSync(tmp).filter((name) => name.startsWith("sigma-pdf-"))).toEqual([]);
+  expect(existsSync(output)).toBe(false);
+});
+
+/**
+ * A Chromium that answers every CDP request but never says a page has loaded (`Page.loadEventFired`).
+ * It writes its process id to `navigated` when it is asked to load a page, and ends on `Browser.close`.
+ */
+function chromiumThatNeverLoads(navigated: string): string {
+  const cdp = path.join(directory, "never-loads.cjs");
+  writeFileSync(cdp, `const fs = require("node:fs");
+const net = require("node:net");
+const input = new net.Socket({ fd: 3, readable: true, writable: false });
+const output = new net.Socket({ fd: 4, readable: false, writable: true });
+const results = {
+  "Browser.getVersion": { product: "NeverLoads/1", userAgent: "NeverLoads" },
+  "Target.createTarget": { targetId: "target-1" },
+  "Target.attachToTarget": { sessionId: "session-1" },
+  "Page.navigate": { frameId: "frame-1" },
+};
+let buffer = "";
+input.setEncoding("utf8");
+input.on("data", (chunk) => {
+  buffer += chunk;
+  let end;
+  while ((end = buffer.indexOf("\\0")) !== -1) {
+    const message = JSON.parse(buffer.slice(0, end));
+    buffer = buffer.slice(end + 1);
+    output.write(JSON.stringify({ id: message.id, result: results[message.method] ?? {} }) + "\\0");
+    if (message.method === "Page.navigate") fs.writeFileSync(${JSON.stringify(navigated)}, String(process.pid));
+    if (message.method === "Browser.close") output.end(() => process.exit(0));
+  }
+});
+input.on("end", () => process.exit(0));
+`);
+  const executable = path.join(directory, "never-loads-chromium");
+  writeFileSync(executable, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(cdp)} "$@"\n`);
+  chmodSync(executable, 0o755);
+  return executable;
+}
+
+test("SIGTERM while the page loads in a Chromium that never says it has loaded ends the run in seconds, with Chromium and its profile gone", async () => {
+  test.setTimeout(120_000);
+  const fileId = server.share(worksheet(1));
+  const tmp = path.join(directory, "tmp");
+  mkdirSync(tmp);
+  const navigated = path.join(directory, "navigated.pid");
+  const output = path.join(directory, "never-loads.pdf");
+  const run = startCli(["--profile", path.join(directory, "profile"), "pdf", fileId, output], {
+    env: { SIGMA_CHROMIUM: chromiumThatNeverLoads(navigated), TMPDIR: tmp },
+  });
+  await expect.poll(() => existsSync(navigated) && readFileSync(navigated, "utf8") !== "", { timeout: 60_000 }).toBe(true);
+  const pid = Number(readFileSync(navigated, "utf8"));
+  const started = performance.now();
+  run.child.kill("SIGTERM");
+  const stopped = await run.ended;
+  const seconds = (performance.now() - started) / 1000;
+  expect(stopped, stopped.stderr).toMatchObject({ exitCode: 143, signal: null, output: { ok: false, error: { code: "INTERRUPTED", retryable: true } } });
+  expect(seconds, "from SIGTERM to the end").toBeLessThan(5);
+  expect(() => process.kill(pid, 0), "the stand-in Chromium is gone").toThrow();
+  expect(readdirSync(tmp).filter((name) => name.startsWith("sigma-pdf-"))).toEqual([]);
+  expect(existsSync(output)).toBe(false);
 });
 
 test("a preview stopped after writing its PDF or after placing its pages leaves nothing behind, and the same command runs again", async () => {

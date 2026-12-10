@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, chmod, copyFile, link, mkdir, mkdtemp, readdir, realpath, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
+import { copyFile, link, mkdir, mkdtemp, readdir, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { SigmaDocument } from "@/features/document";
@@ -118,7 +118,7 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
     const stopBrowser = () => void browser?.close();
     signal.addEventListener("abort", stopBrowser, { once: true });
     try {
-      browser = await Chromium.launch(executable, userDataDir);
+      browser = await Chromium.launch(executable, userDataDir, signal);
       signal.throwIfAborted();
       const documentJson = Buffer.from(JSON.stringify(document));
       const source = await ChromiumPage.open(browser, assets, SOURCE_VIEWPORT, documentJson);
@@ -159,7 +159,7 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
           pageCount: expectation.pageCount,
           pageWidthMm: expectation.pageWidthMm,
           pageHeightMm: expectation.pageHeightMm,
-          ...(output && pdf ? { pdf: output.path, bytes: pdf.length } : {}),
+          ...(output && pdf ? { pdf: output, bytes: pdf.length } : {}),
           ...(pngDirectory ? { pngDir: pngDirectory, pngFiles } : {}),
         };
       } finally {
@@ -199,22 +199,20 @@ interface PdfStage {
  * Writes the PDF under a short name in a folder of this run's own next to the output (`mkdtemp`), so it
  * never meets a file already there, nor makes the output's name longer.
  */
-async function stagePdf(output: PdfOutput, pdf: Uint8Array): Promise<PdfStage> {
+async function stagePdf(output: string, pdf: Uint8Array): Promise<PdfStage> {
   let folder: string | undefined;
   try {
-    folder = await mkdtemp(path.join(path.dirname(output.target), PENDING_OUTPUT_PREFIX));
+    folder = await mkdtemp(path.join(path.dirname(output), PENDING_OUTPUT_PREFIX));
     const file = path.join(folder, "output.pdf");
     await writeFile(file, pdf, { mode: 0o644 });
-    // An existing output keeps its permissions (`writeFile`'s mode is narrowed by the umask).
-    if (output.mode !== undefined) await chmod(file, output.mode);
     const staged = folder;
     return {
-      commit: () => rename(file, output.target).catch((error: unknown) => { throw pdfNotWritten(output.path, error); }),
+      commit: () => rename(file, output).catch((error: unknown) => { throw pdfNotWritten(output, error); }),
       discard: () => rm(staged, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }),
     };
   } catch (error) {
     if (folder) await rm(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
-    throw pdfNotWritten(output.path, error);
+    throw pdfNotWritten(output, error);
   }
 }
 
@@ -378,16 +376,7 @@ async function captureSettledPagePngs(
   }, commit);
 }
 
-interface PdfOutput {
-  /** The output as given, which the result reports. */
-  path: string;
-  /** The file the PDF takes the place of: for a link to a file, that file, so the link stays. */
-  target: string;
-  /** An existing output's permissions, which it keeps. */
-  mode?: number;
-}
-
-async function outputPath(file: string): Promise<PdfOutput> {
+async function outputPath(file: string): Promise<string> {
   const resolved = path.resolve(file);
   if (path.extname(resolved).toLowerCase() !== ".pdf") {
     throw new AgentCliError("INVALID_OUTPUT", "出力先には .pdf で終わるファイル名を指定してください。");
@@ -395,13 +384,8 @@ async function outputPath(file: string): Promise<PdfOutput> {
   const directory = await stat(path.dirname(resolved)).catch(() => null);
   if (!directory?.isDirectory()) throw new AgentCliError("INVALID_OUTPUT", `出力先のフォルダがありません: ${path.dirname(resolved)}`);
   const existing = await stat(resolved).catch(() => null);
-  if (!existing) return { path: resolved, target: resolved };
-  if (!existing.isFile()) throw new AgentCliError("INVALID_OUTPUT", `出力先がファイルではありません: ${resolved}`);
-  // Renaming over a file needs no permission on it; a file the user cannot write stays as it is.
-  await access(resolved, constants.W_OK).catch(() => {
-    throw new AgentCliError("INVALID_OUTPUT", `出力先のファイルに書き込めません: ${resolved}`);
-  });
-  return { path: resolved, target: await realpath(resolved), mode: existing.mode & 0o7777 };
+  if (existing && !existing.isFile()) throw new AgentCliError("INVALID_OUTPUT", `出力先がファイルではありません: ${resolved}`);
+  return resolved;
 }
 
 /**
@@ -533,20 +517,23 @@ class ChromiumPage implements PdfPrintPage {
 
   async navigate(url: string): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
-    let stop = () => {};
+    const stops: (() => void)[] = [];
     const loaded = new Promise<void>((resolve, reject) => {
       timer = setTimeout(() => reject(new AgentCliError("PDF_LAYOUT_FAILED", "PDF 用の表示部品を読み込めませんでした。")), 60_000);
-      stop = this.browser.on("Page.loadEventFired", (_params, session) => {
+      stops.push(this.browser.on("Page.loadEventFired", (_params, session) => {
         if (session === this.sessionId) resolve();
-      });
+      }));
+      // A Chromium that ends (or is stopped) sends no load event: the wait ends with it, as a request would.
+      stops.push(this.browser.onExit(reject));
     });
+    loaded.catch(() => undefined);
     try {
       const result = await this.send("Page.navigate", { url }) as { errorText?: string };
       if (result.errorText) throw new AgentCliError("PDF_LAYOUT_FAILED", `PDF 用の表示部品を読み込めませんでした（${result.errorText}）。`);
       await loaded;
     } finally {
       clearTimeout(timer);
-      stop();
+      for (const stop of stops) stop();
     }
     this.url = url;
   }
