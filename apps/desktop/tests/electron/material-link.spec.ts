@@ -254,7 +254,7 @@ test("opens public materials from links at startup, through open-url and a secon
     await page.locator("#workspace-sidebar").getByRole("button", { name: "リンクから開いた教材", exact: true }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "共有する" }).click();
     const sharing = page.getByRole("dialog", { name: "「リンクから開いた教材」を共有" });
-    await expect(sharing).toContainText("公開サイトのリンクから開いた教材を入れるワークスペースは、その中のフォルダも含めて共有できません。共有したい教材は、ほかのワークスペースへ移してから共有してください。");
+    await expect(sharing.getByRole("status")).toContainText("教材は1件ずつ共有できます。共有したい教材を開き、「共有」を選んでください。");
     await expect(sharing.getByRole("button", { name: "共有を開始" })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(sharing).toHaveCount(0);

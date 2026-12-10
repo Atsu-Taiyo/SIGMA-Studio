@@ -367,15 +367,24 @@ describe("mounted material library controller", () => {
     const add = vi.spyOn(window, "addEventListener");
     const remove = vi.spyOn(window, "removeEventListener");
     const saved = material();
-    for (const event of [new Event("resize"), new Event("click"), new KeyboardEvent("keydown", { key: "Escape" }), new Event("scroll")]) {
+    for (const event of [new Event("resize"), new Event("click"), new KeyboardEvent("keydown", { key: "Escape" })]) {
       const mouse = menuEvent();
       act(() => controller.openMaterialActionMenu(mouse, saved));
       expect(mouse.preventDefault).toHaveBeenCalledOnce();
       expect(mouse.stopPropagation).toHaveBeenCalledOnce();
-      expect(controller.materialActionMenu).toEqual({ materialId: saved.id, x: 112, y: 106, opener: mouse.currentTarget });
+      expect(controller.materialActionMenu).toMatchObject({ materialId: saved.id, x: 112, y: 106, opener: mouse.currentTarget });
       act(() => window.dispatchEvent(event));
       expect(controller.materialActionMenu).toBeNull();
     }
+    const mouse = menuEvent();
+    container.append(mouse.currentTarget);
+    act(() => controller.openMaterialActionMenu(mouse, saved));
+    act(() => window.dispatchEvent(new Event("scroll")));
+    expect(controller.materialActionMenu?.materialId).toBe(saved.id);
+    vi.spyOn(mouse.currentTarget, "getBoundingClientRect").mockReturnValueOnce(new DOMRect(270, 50, 30, 30));
+    act(() => window.dispatchEvent(new Event("scroll")));
+    expect(controller.materialActionMenu).toBeNull();
+
     const tracked = new Set(["click", "resize", "scroll", "keydown"]);
     expect(remove.mock.calls.filter(([type]) => tracked.has(type))).toEqual(add.mock.calls.filter(([type]) => tracked.has(type)));
     act(() => controller.openMaterialActionMenu(menuEvent(), saved));

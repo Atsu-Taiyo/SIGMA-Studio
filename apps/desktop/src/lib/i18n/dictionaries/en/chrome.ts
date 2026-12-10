@@ -112,7 +112,7 @@ export const chrome = {
     offlineHierarchy: "Sharing and organizing folders are unavailable offline.",
     unavailableTarget: "This item is no longer available. Select it again from the list.",
     startUnavailable: "Sharing cannot be started for this item.",
-    linkedMaterialsNotShareable: "The workspace for materials opened from public site links cannot be shared, nor can its folders. To share a material, move it to another workspace first.",
+    linkedMaterialsNotShareable: "The workspace for materials opened from public site links and its folders cannot be shared. You can share materials individually. Open the material you want to share and select Share.",
     ownerPlanRequired: "Starting a shared collaboration requires the owner's paid plan. Invited participants can join for free.",
     sharedItems: "Shared items",
     sharedBadge: "Shared",
