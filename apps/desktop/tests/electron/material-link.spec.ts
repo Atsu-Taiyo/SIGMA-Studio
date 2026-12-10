@@ -1,0 +1,207 @@
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import type { SigmaDocument } from "@/features/document";
+
+const APP_ROOT = path.resolve(__dirname, "../..");
+const MAIN_ENTRY = path.join(APP_ROOT, "dist-electron/main.cjs");
+const DEV_URL = process.env.SIGMA_STUDIO_DEV_SERVER_URL;
+const PREPARED = existsSync(MAIN_ENTRY) && (Boolean(DEV_URL) || existsSync(path.join(APP_ROOT, "out/index.html")));
+const BODY = ".page-flow .ProseMirror";
+
+function material(title: string, text: string): string {
+  const document: SigmaDocument = {
+    version: "2.0", docId: "published-material", metadata: { title },
+    content: [{ type: "paragraph", id: "paragraph", children: [{ type: "text", text }] }],
+    outputProfiles: { student: {}, teacher: {}, answerBook: {} },
+  };
+  return JSON.stringify(document);
+}
+
+/** A stand-in for the public site. Only a test's own launch environment trusts its loopback origin. */
+async function startServers() {
+  const requests: string[] = [];
+  const untrustedRequests: string[] = [];
+  const untrusted = http.createServer((request, response) => { untrustedRequests.push(request.url ?? ""); response.end(material("別の配り元", "UNTRUSTED")); });
+  await new Promise<void>((resolve) => untrusted.listen(0, "127.0.0.1", resolve));
+  const untrustedOrigin = `http://127.0.0.1:${(untrusted.address() as AddressInfo).port}`;
+  const site = http.createServer((request, response) => {
+    requests.push(request.url ?? "");
+    const send = (status: number, headers: http.OutgoingHttpHeaders, body?: string) => { response.writeHead(status, headers); response.end(body); };
+    switch (request.url) {
+      // Firebase Hosting serves `.sigma` as text/plain; the app must not depend on the type.
+      case "/m/startup.sigma": return send(200, { "Content-Type": "text/plain; charset=utf-8" }, material("リンク 起動", "LINK_STARTUP"));
+      case "/m/moved.sigma": return send(301, { Location: "/m/open-url.sigma" });
+      case "/m/open-url.sigma": return send(200, { "Content-Type": "application/x-sigma-studio" }, material("リンク open-url", "LINK_OPEN_URL"));
+      case "/m/away.sigma": return send(302, { Location: `${untrustedOrigin}/m/startup.sigma` });
+      case "/m/broken.sigma": return send(200, { "Content-Type": "text/html" }, "<!doctype html><p>not a material</p>");
+      case "/m/large.sigma": {
+        response.writeHead(200, { "Content-Type": "application/x-sigma-studio" });
+        const chunk = "x".repeat(1024 * 1024);
+        for (let index = 0; index < 17; index += 1) response.write(chunk);
+        return void response.end();
+      }
+      default: return send(404, { "Content-Type": "text/html" }, "<h1>Not Found</h1>");
+    }
+  });
+  await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));
+  const origin = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
+  return {
+    origin, untrustedOrigin, requests, untrustedRequests,
+    close: async () => {
+      for (const server of [site, untrusted]) {
+        server.closeAllConnections();
+        await new Promise((resolve) => server.close(resolve));
+      }
+    },
+  };
+}
+
+const link = (url: string) => `sigma-studio://open?url=${encodeURIComponent(url)}`;
+
+function launchEnv(profile: string, origins?: string): Record<string, string> {
+  const env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.SIGMA_STUDIO_MATERIAL_LINK_ORIGINS;
+  env.SIGMA_STUDIO_USER_DATA_DIR = profile;
+  if (origins) env.SIGMA_STUDIO_MATERIAL_LINK_ORIGINS = origins;
+  return env;
+}
+
+async function openUrl(app: ElectronApplication, url: string): Promise<void> {
+  await app.evaluate(({ app }, value) => { app.emit("open-url", { preventDefault() {} }, value); }, url);
+}
+
+async function expectOpened(page: Page, text: string, host: string): Promise<void> {
+  const dialog = page.getByRole("dialog", { name: "教材を開きました", exact: true });
+  await expect(dialog).toBeVisible({ timeout: 60_000 });
+  await expect(dialog.locator("[data-new-material-source]")).toHaveText(host);
+  await expect(dialog).toContainText("サイトの教材と、このPCのほかの教材は変わりません。");
+  await expect(page.locator(BODY).first()).toContainText(text);
+  await dialog.getByRole("button", { name: "閉じる", exact: true }).click();
+  await expect(dialog).toBeHidden();
+}
+
+async function expectRefused(page: Page, message: string, host: string | null): Promise<void> {
+  const dialog = page.getByRole("dialog", { name: "教材を開けませんでした", exact: true });
+  await expect(dialog).toBeVisible({ timeout: 30_000 });
+  await expect(dialog).toContainText(message);
+  await expect(dialog).toContainText("サイトから教材ファイル（.sigma）をダウンロードし、ファイルを開いて使うこともできます。");
+  if (host === null) await expect(dialog.locator("[data-material-link-source]")).toHaveCount(0);
+  else await expect(dialog.locator("[data-material-link-source]")).toHaveText(host);
+  await dialog.getByRole("button", { name: "閉じる", exact: true }).click();
+  await expect(dialog).toBeHidden();
+}
+
+const titles = (page: Page) => page.evaluate(async () => (await window.desktopAPI!.storage.listFiles()).map((file) => file.title).sort());
+
+test("opens public materials from links at startup, through open-url and a second instance, each as a new local copy", async () => {
+  test.skip(!PREPARED, "Build Electron and either the static renderer or a private development server first.");
+  test.setTimeout(240_000);
+  const root = mkdtempSync(path.join(os.tmpdir(), "sigma-material-link-"));
+  const servers = await startServers();
+  const host = new URL(servers.origin).host;
+  const env = launchEnv(path.join(root, "profile"), servers.origin);
+  let app: ElectronApplication | undefined;
+  try {
+    // A cold start with the link in argv: how Windows and Linux deliver it.
+    app = await electron.launch({ args: [APP_ROOT, link(`${servers.origin}/m/startup.sigma`)], cwd: APP_ROOT, env, chromiumSandbox: true });
+    const page = await app.firstWindow();
+    await expectOpened(page, "LINK_STARTUP", host);
+    await expect(page.locator("[data-startup-splash]")).toHaveCount(0, { timeout: 30_000 });
+    const [startupCopy] = (await page.evaluate(() => window.desktopAPI!.storage.listFiles())).filter((file) => file.title === "リンク 起動");
+    expect(startupCopy).toBeDefined();
+    expect(startupCopy.docId).not.toBe("published-material");
+    await page.locator(BODY).first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" EDIT_AFTER_LINK");
+
+    // macOS delivers links through open-url. A redirect inside the trusted origin is followed.
+    await openUrl(app, link(`${servers.origin}/m/moved.sigma`));
+    await expectOpened(page, "LINK_OPEN_URL", host);
+
+    // A real second process hands its link to this one (Windows and Linux while the app is running).
+    // The same link again makes another copy and leaves the edited first copy alone.
+    const executable = await app.evaluate(() => process.execPath);
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(executable, [APP_ROOT, link(`${servers.origin}/m/startup.sigma`)], {
+        cwd: root, env: { ...env, NODE_ENV: process.env.NODE_ENV ?? "" }, stdio: ["ignore", "ignore", "pipe"],
+      });
+      let stderr = "";
+      child.stderr.setEncoding("utf8");
+      child.stderr.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-16_384); });
+      const timer = setTimeout(() => { child.kill(); reject(new Error(`Secondary launch did not exit\n${stderr}`)); }, 30_000);
+      child.once("error", (error) => { clearTimeout(timer); reject(error); });
+      child.once("close", (code, signal) => {
+        clearTimeout(timer);
+        if (code === 0) resolve();
+        else reject(new Error(`Secondary exit ${code}, signal ${signal}\n${stderr}`));
+      });
+    });
+    await expectOpened(page, "LINK_STARTUP", host);
+    // The library gives the second copy its own name, as it does for any other duplicate title.
+    expect((await titles(page)).filter((title) => title.startsWith("リンク"))).toEqual(["リンク open-url", "リンク 起動", "リンク 起動-2"]);
+    const savedFirst = await page.evaluate((fileId) => window.desktopAPI!.storage.loadDocument(fileId), startupCopy.fileId);
+    expect(JSON.stringify(savedFirst)).toContain("EDIT_AFTER_LINK");
+    // Only the secondary's primary downloaded: one request for each open, none from the exiting process.
+    expect(servers.requests.filter((url) => url === "/m/startup.sigma")).toHaveLength(2);
+
+    // Refused links: nothing is requested from other origins and no material is created.
+    const before = await titles(page);
+    const untrustedHost = new URL(servers.untrustedOrigin).host;
+    const localFile = path.join(root, "local.sigma");
+    writeFileSync(localFile, material("ローカル", "LOCAL_FILE"));
+    await openUrl(app, link(`https://${untrustedHost}/m/startup.sigma`));
+    await expectRefused(page, "この配り元の教材は、リンクからは開けません。", untrustedHost);
+    await openUrl(app, link(`${servers.untrustedOrigin}/m/startup.sigma`));
+    await expectRefused(page, "安全な接続（https）で配られている教材だけを開けます。", untrustedHost);
+    await openUrl(app, link(pathToFileURL(localFile).href));
+    await expectRefused(page, "安全な接続（https）で配られている教材だけを開けます。", null);
+    await openUrl(app, link(`${servers.origin}/m/away.sigma`));
+    await expectRefused(page, "教材の置き場所が、開けない場所へ移されていました。", host);
+    await openUrl(app, link(`${servers.origin}/m/large.sigma`));
+    await expectRefused(page, "教材ファイルが大きすぎます（上限は16MB）。", host);
+    await openUrl(app, link(`${servers.origin}/m/broken.sigma`));
+    await expectRefused(page, "SIGMA Studio の教材ファイルとして読めませんでした。", host);
+    await openUrl(app, link(`${servers.origin}/m/missing.sigma`));
+    await expectRefused(page, "配り元に教材が見つかりませんでした。", host);
+    await openUrl(app, link(`${servers.origin}/m/notes.txt`));
+    await expectRefused(page, "リンクが教材ファイル（.sigma）を指していません。", host);
+    expect(servers.untrustedRequests).toEqual([]);
+    expect(servers.requests).not.toContain("/m/notes.txt");
+    expect(await titles(page)).toEqual(before);
+    await expect(page.locator(BODY).first()).toContainText("LINK_STARTUP");
+    await expect(page.locator('[data-testid="app-crash-screen"]')).toHaveCount(0);
+  } finally {
+    await app?.close();
+    await servers.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test("does not trust a local test server unless the launch adds it", async () => {
+  test.skip(!PREPARED, "Build Electron and either the static renderer or a private development server first.");
+  test.setTimeout(150_000);
+  const root = mkdtempSync(path.join(os.tmpdir(), "sigma-material-link-default-"));
+  const servers = await startServers();
+  let app: ElectronApplication | undefined;
+  try {
+    app = await electron.launch({ args: [APP_ROOT], cwd: APP_ROOT, env: launchEnv(path.join(root, "profile")), chromiumSandbox: true });
+    const page = await app.firstWindow();
+    await expect(page.locator("[data-startup-splash]")).toHaveCount(0, { timeout: 60_000 });
+    const before = await titles(page);
+    await openUrl(app, link(`${servers.origin}/m/startup.sigma`));
+    await expectRefused(page, "安全な接続（https）で配られている教材だけを開けます。", new URL(servers.origin).host);
+    expect(servers.requests).toEqual([]);
+    expect(await titles(page)).toEqual(before);
+  } finally {
+    await app?.close();
+    await servers.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});

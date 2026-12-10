@@ -155,8 +155,11 @@ export function duplicateNoticeOrigin(
 
 /** 完了ダイアログに出す、実際に作った場所。 */
 export interface CreatedMaterialNotice {
-  /** `duplicate` は教材の複製 (複製先が複製元と違う場所・保存先になったときだけ出す)。 */
-  kind: "material" | "whiteboard" | "duplicate";
+  /**
+   * `duplicate` は教材の複製 (複製先が複製元と違う場所・保存先になったときだけ出す)。
+   * `link` は公開サイトのリンク (`sigma-studio://open?url=…`) から取った教材の写し。
+   */
+  kind: "material" | "whiteboard" | "duplicate" | "link";
   title: string;
   workspaceId: string;
   /** 読めなかったときは null。 */
@@ -167,12 +170,14 @@ export interface CreatedMaterialNotice {
   /** 保存先。共有 (クラウド) か、この端末 (デスクトップはこのPC、ブラウザ版はこのブラウザ) か。 */
   storage: "cloud" | "device" | "browser";
   origin: NewMaterialOrigin;
+  /** `link` のときの配り元 (ホスト名)。 */
+  sourceHost?: string;
 }
 
 export function describeCreatedMaterial(
   created: Pick<WorkspaceFileSummary, "workspaceId" | "folderId" | "title" | "sharing">,
   overview: Pick<WorkspaceOverview, "workspaces" | "folders"> | null,
-  options: { kind: CreatedMaterialNotice["kind"]; origin: NewMaterialOrigin; runtimeTarget: RuntimeTarget },
+  options: { kind: CreatedMaterialNotice["kind"]; origin: NewMaterialOrigin; runtimeTarget: RuntimeTarget; sourceHost?: string },
 ): CreatedMaterialNotice {
   const workspace = overview?.workspaces.find((item) => item.id === created.workspaceId);
   const sharedItems = created.workspaceId === SHARED_ITEMS_WORKSPACE_ID;
@@ -200,13 +205,14 @@ export function describeCreatedMaterial(
     folderPath,
     storage: sharedItems || created.sharing || workspace?.sharing ? "cloud" : options.runtimeTarget === "web" ? "browser" : "device",
     origin: options.origin,
+    ...(options.sourceHost ? { sourceHost: options.sourceHost } : {}),
   };
 }
 
 /** 作った教材の場所を、保存先から読み直して説明する (作ろうとした場所ではなく、実際に保存された場所を見せる)。 */
 export async function loadCreatedMaterialNotice(
   created: Pick<WorkspaceFileSummary, "workspaceId" | "folderId" | "title" | "sharing">,
-  options: { kind: CreatedMaterialNotice["kind"]; origin: NewMaterialOrigin },
+  options: { kind: CreatedMaterialNotice["kind"]; origin: NewMaterialOrigin; sourceHost?: string },
 ): Promise<CreatedMaterialNotice> {
   const result = await listWorkspaceOverview(created.workspaceId).catch(() => null);
   return describeCreatedMaterial(created, result?.state === "ready" ? result.overview : null, { ...options, runtimeTarget: getRuntimeTarget() });

@@ -68,4 +68,27 @@ describe("OS open queue", () => {
     queue.acknowledge(2);
     expect(await queue.readNext()).toBeNull();
   });
+
+  it("delivers downloaded materials in order with local files and never merges repeated ones", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "sigma-open-"));
+    directories.push(directory);
+    const local = path.join(directory, "a.sigma");
+    await fs.writeFile(local, "local");
+    const notify = vi.fn();
+    const queue = new ExternalDocumentOpenQueue(notify);
+    const source = { url: "https://sigma.chocoschools.com/a.sigma", host: "sigma.chocoschools.com" };
+    queue.enqueueReceived({ filePath: "a.sigma", data: "remote", source });
+    queue.enqueue([local]);
+    queue.enqueueReceived({ filePath: "a.sigma", data: "remote", source });
+    queue.enqueueReceived({ filePath: "b.sigma", error: "origin", source: { url: "https://example.com/b.sigma", host: "example.com" } });
+    expect(notify).toHaveBeenCalledTimes(4);
+    const read = [];
+    for (let entry = await queue.readNext(); entry; entry = await queue.readNext()) { read.push(entry); queue.acknowledge(entry.id); }
+    expect(read).toEqual([
+      { id: 1, filePath: "a.sigma", data: "remote", source },
+      { id: 2, filePath: local, data: "local" },
+      { id: 3, filePath: "a.sigma", data: "remote", source },
+      { id: 4, filePath: "b.sigma", error: "origin", source: { url: "https://example.com/b.sigma", host: "example.com" } },
+    ]);
+  });
 });

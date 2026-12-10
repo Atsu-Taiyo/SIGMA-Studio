@@ -295,7 +295,11 @@ export interface DesktopAiSkillDraftAPI {
   cancel(runId: string): Promise<{ ok: boolean; cancelled: boolean }>;
 }
 
-export type DesktopExternalDocument = { id: number; filePath: string } & (
+/**
+ * OS やリンクから届いた、開く教材。`source` があるものは公開サイトのリンク (`sigma-studio://open?url=…`) から
+ * 取ったもので、`filePath` は URL の最後のファイル名、`error` は `MaterialLinkFailure` になる。
+ */
+export type DesktopExternalDocument = { id: number; filePath: string; source?: { url: string; host: string } } & (
   | { data: string; error?: never }
   | { error: string; data?: never }
 );

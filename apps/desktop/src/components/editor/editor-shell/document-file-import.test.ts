@@ -88,6 +88,18 @@ describe("prepared SigmaDoc imports", () => {
     expect(JSON.parse(await file.text())).toEqual(source);
   });
 
+  it("keeps the material's own title for a public-site link, falling back to the file name", async () => {
+    const source = document();
+    const file = new File([JSON.stringify(source)], "todai-2022-rikei-5.sigma");
+    const kept = await prepareDocumentFileImport(planDocumentFileImport(file, { title: "document" }), environment());
+    expect(kept.document.metadata.title).toBe("元の教材");
+    expect(kept.document.docId).toBe("doc_imported");
+    source.metadata.title = "  ";
+    const untitled = new File([JSON.stringify(source)], "todai-2022-rikei-5.sigma");
+    expect((await prepareDocumentFileImport(planDocumentFileImport(untitled, { title: "document" }), environment())).document.metadata.title)
+      .toBe("todai-2022-rikei-5");
+  });
+
   it("repairs duplicate top-level ids without rewriting the retained first block", async () => {
     const source = document();
     source.content.push({ type: "heading", id: "p_source", level: 2, children: [{ type: "text", text: "見出し" }] });
