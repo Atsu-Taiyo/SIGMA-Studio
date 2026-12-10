@@ -40,7 +40,7 @@ import { exportAllSkills, exportNamedSkill, exportSkill, listBundledSkills, read
 const commands = [
   "doctor [--chromium-only] [--verify-chromium]",
   "setup-chromium [--with-deps | --without-deps] [--force] [--dry-run] [--verify]",
-  "preflight [--profile <name> | --task-profile <name>] [--json] [--non-interactive] [--skill-dir <dir>] [--skills-read <ids>] [--require-skill <ids>] [--strict-skills-read] [--require-write] [--offline]",
+  "preflight [--profile <name> | --task-profile <name>] [--document <fileId>] [--json] [--non-interactive] [--skill-dir <dir>] [--skills-read <ids>] [--require-skill <ids>] [--strict-skills-read] [--require-write] [--offline]",
   "skill list",
   "skill show <id> [--json]",
   "skill print",
@@ -79,12 +79,12 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
     ],
   },
   preflight: {
-    usage: "node sigma.cjs preflight [--profile <name> | --task-profile <name>] [--json] [--non-interactive] [--skill-dir <dir>] [--skills-read <ids>] [--require-skill <ids>] [--strict-skills-read] [--require-write] [--offline]",
-    summary: `書き込み前にスキル・権限・PDF レンダラー・同梱日本語フォントを非対話で構造化確認します。プロファイル: ${Object.keys(PREFLIGHT_PROFILES).join(", ")}。`,
+    usage: "node sigma.cjs preflight [--profile <name> | --task-profile <name>] [--document <fileId>] [--json] [--non-interactive] [--skill-dir <dir>] [--skills-read <ids>] [--require-skill <ids>] [--strict-skills-read] [--require-write] [--offline]",
+    summary: `書き込み前にスキル・権限・PDF レンダラー・同梱日本語フォントを非対話で構造化確認します。--document <fileId> を指定するとその教材の編集可否まで確認し、未指定時はトークンの権限（writeCheckScope: "token_only"）のみ確認します。プロファイル: ${Object.keys(PREFLIGHT_PROFILES).join(", ")}。`,
     examples: [
+      "node sigma.cjs preflight --profile juku-math --document <fileId> --json --non-interactive",
       "node sigma.cjs preflight --profile juku-math --json --non-interactive",
       "node sigma.cjs preflight --task-profile math --offline --json --non-interactive",
-      "node sigma.cjs preflight --profile juku-math --skills-read sigma,sigma-hs-math-answers --json --non-interactive",
     ],
   },
   skill: {
@@ -256,80 +256,80 @@ function helpResponse(version: string, topic?: string): CliResult {
   });
 }
 
+const SIGMA_CLI_OPTIONS = {
+  help: { type: "boolean", short: "h" },
+  version: { type: "boolean", short: "v" },
+  profile: { type: "string" },
+  "state-dir": { type: "string" },
+  "task-profile": { type: "string" },
+  document: { type: "string" },
+  workspace: { type: "string" },
+  full: { type: "boolean" },
+  input: { type: "string" },
+  "input-file": { type: "string" },
+  yes: { type: "boolean" },
+  "dry-run": { type: "boolean" },
+  "draft-out": { type: "string" },
+  pdf: { type: "string" },
+  "png-dir": { type: "string" },
+  "output-profile": { type: "string" },
+  "allow-stale": { type: "boolean" },
+  json: { type: "boolean" },
+  "non-interactive": { type: "boolean" },
+  "chromium-only": { type: "boolean" },
+  "verify-chromium": { type: "boolean" },
+  verify: { type: "boolean" },
+  "with-deps": { type: "boolean" },
+  "without-deps": { type: "boolean" },
+  force: { type: "boolean" },
+  "skill-dir": { type: "string", multiple: true },
+  "skills-read": { type: "string", multiple: true },
+  "require-skill": { type: "string", multiple: true },
+  "strict-skills-read": { type: "boolean" },
+  "require-write": { type: "boolean" },
+  offline: { type: "boolean" },
+  skill: { type: "string" },
+  all: { type: "boolean" },
+} as const;
+
+const STRING_LONG_OPTIONS = new Set(
+  Object.entries(SIGMA_CLI_OPTIONS)
+    .filter(([, def]) => def.type === "string")
+    .map(([name]) => `--${name}`),
+);
+
+/**
+ * Resolves whether `argv` invokes the `mcp` subcommand using the exact same option definitions
+ * as `runSigma`, so MCP failures never leak non-JSON-RPC text onto stdout regardless of flag order.
+ */
+export function isMcpCommand(argv: readonly string[]): boolean {
+  const args = argv[0] === "--" ? argv.slice(1) : [...argv];
+  try {
+    const parsed = parseArgs({ args, allowPositionals: true, options: SIGMA_CLI_OPTIONS });
+    return parsed.positionals[0] === "mcp";
+  } catch {
+    for (let i = 0; i < args.length; i += 1) {
+      const arg = args[i]!;
+      if (arg === "--") return args[i + 1] === "mcp";
+      if (STRING_LONG_OPTIONS.has(arg)) {
+        i += 1;
+        continue;
+      }
+      if (arg.startsWith("-")) continue;
+      return arg === "mcp";
+    }
+    return false;
+  }
+}
+
 export async function runSigma(argv: string[], setOutputRedactor?: (redact: AgentSecretRedactor) => void): Promise<CliResult | undefined> {
-  let values: {
-    help?: boolean;
-    version?: boolean;
-    profile?: string;
-    "state-dir"?: string;
-    "task-profile"?: string;
-    workspace?: string;
-    full?: boolean;
-    input?: string;
-    "input-file"?: string;
-    yes?: boolean;
-    "dry-run"?: boolean;
-    "draft-out"?: string;
-    pdf?: string;
-    "png-dir"?: string;
-    "output-profile"?: string;
-    "allow-stale"?: boolean;
-    json?: boolean;
-    "non-interactive"?: boolean;
-    "chromium-only"?: boolean;
-    "verify-chromium"?: boolean;
-    verify?: boolean;
-    "with-deps"?: boolean;
-    "without-deps"?: boolean;
-    force?: boolean;
-    "skill-dir"?: string[];
-    "skills-read"?: string[];
-    "require-skill"?: string[];
-    "strict-skills-read"?: boolean;
-    "require-write"?: boolean;
-    offline?: boolean;
-    skill?: string;
-    all?: boolean;
-  };
+  let values: ReturnType<typeof parseArgs<{ options: typeof SIGMA_CLI_OPTIONS; allowPositionals: true }>>["values"];
   let positionals: string[];
   try {
     const parsed = parseArgs({
       args: argv[0] === "--" ? argv.slice(1) : argv,
       allowPositionals: true,
-      options: {
-        help: { type: "boolean", short: "h" },
-        version: { type: "boolean", short: "v" },
-        profile: { type: "string" },
-        "state-dir": { type: "string" },
-        "task-profile": { type: "string" },
-        workspace: { type: "string" },
-        full: { type: "boolean" },
-        input: { type: "string" },
-        "input-file": { type: "string" },
-        yes: { type: "boolean" },
-        "dry-run": { type: "boolean" },
-        "draft-out": { type: "string" },
-        pdf: { type: "string" },
-        "png-dir": { type: "string" },
-        "output-profile": { type: "string" },
-        "allow-stale": { type: "boolean" },
-        json: { type: "boolean" },
-        "non-interactive": { type: "boolean" },
-        "chromium-only": { type: "boolean" },
-        "verify-chromium": { type: "boolean" },
-        verify: { type: "boolean" },
-        "with-deps": { type: "boolean" },
-        "without-deps": { type: "boolean" },
-        force: { type: "boolean" },
-        "skill-dir": { type: "string", multiple: true },
-        "skills-read": { type: "string", multiple: true },
-        "require-skill": { type: "string", multiple: true },
-        "strict-skills-read": { type: "boolean" },
-        "require-write": { type: "boolean" },
-        offline: { type: "boolean" },
-        skill: { type: "string" },
-        all: { type: "boolean" },
-      },
+      options: SIGMA_CLI_OPTIONS,
     });
     values = parsed.values;
     positionals = parsed.positionals;
@@ -357,6 +357,9 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
   }
   if (values["state-dir"] !== undefined && !values["state-dir"].trim()) {
     return failed("INVALID_INPUT", "--state-dir に保存先を指定してください。");
+  }
+  if (values.document !== undefined && !values.document.trim()) {
+    return failed("INVALID_INPUT", "--document に共有教材の fileId を指定してください。");
   }
 
   // Offline-capable local commands (no token required).
@@ -452,6 +455,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
       version,
       profileName: preflightProfile || "default",
       stateDir: path.resolve(stateDir || defaultStateDir),
+      documentId: values.document?.trim() || undefined,
       skillDirs: values["skill-dir"],
       skillsRead: splitCsvValues(values["skills-read"]),
       extraRequiredSkills: splitCsvValues(values["require-skill"]),

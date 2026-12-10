@@ -1,23 +1,24 @@
 import { execFile, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer as createHttpsServer } from "node:https";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SigmaDocument } from "@/features/document";
 import {
   CHROMIUM_INSTALL_COMMAND,
   CHROMIUM_INSTALL_DEPS_COMMAND,
+  Chromium,
   chromiumInstallCommand,
   findChromium,
   inspectChromium,
   installChromium,
 } from "./chromium";
-import { inlineStoredImages } from "./pdf-export";
+import { inlineStoredImages, preparePngDirectory } from "./pdf-export";
 import { readEmbeddedArchive, unpackPrintAssets } from "./print-assets";
 
 type PackedFile = { path: string; bytes: Buffer };
@@ -35,6 +36,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -313,6 +316,109 @@ it("never calls sudo on non-root Linux even when passwordless sudo exists, unles
   });
 });
 
+it("does not treat a directory as an executable Chromium binary", () => {
+  const dir = path.join(directory, "not-a-binary");
+  mkdirSync(dir, { recursive: true });
+  const env = {
+    HOME: directory,
+    PATH: "",
+    PLAYWRIGHT_BROWSERS_PATH: directory,
+    PUPPETEER_CACHE_DIR: directory,
+    SIGMA_CHROMIUM: dir,
+    SIGMA_CHROMIUM_DISABLE_SYSTEM_SEARCH: "1",
+  };
+  expect(inspectChromium(env)).toMatchObject({ available: false, executable: null, errorCode: "CHROMIUM_NOT_FOUND" });
+  expect(() => findChromium(env)).toThrow(expect.objectContaining({ code: "CHROMIUM_NOT_FOUND" }));
+});
+
+it("strips tokens and provider secrets from Chromium launch and setup-chromium subprocesses and redacts installer logs", async () => {
+  const secretToken = "sga_" + "z".repeat(43);
+  const surrogateToken = "muse-secret-surrogate-token-999";
+
+  // 1) Chromium.launch: real child script dumps its env and echoes a token to stderr before exiting.
+  const launchEnvDump = path.join(directory, "chromium-launch-env.txt");
+  const fakeChrome = path.join(directory, "fake-chrome");
+  writeFileSync(fakeChrome, `#!/bin/sh\nenv > ${JSON.stringify(launchEnvDump)}\necho "leaked ${secretToken}" >&2\nexit 1\n`);
+  chmodSync(fakeChrome, 0o755);
+
+  vi.stubEnv("SIGMA_AGENT_TOKEN", secretToken);
+  vi.stubEnv("OPENAI_API_KEY", "sk-provider-secret");
+  vi.stubEnv("UNRELATED_SECRET", "unrelated-secret-value");
+  vi.stubEnv("FONTCONFIG_PATH", directory);
+  vi.stubEnv("LC_ALL", "ja_JP.UTF-8");
+
+  await expect(Chromium.launch(fakeChrome, directory)).rejects.toMatchObject({
+    code: "CHROMIUM_LAUNCH_FAILED",
+    message: expect.not.stringContaining(secretToken),
+  });
+  const launchEnv = readFileSync(launchEnvDump, "utf8");
+  expect(launchEnv).toContain(`FONTCONFIG_PATH=${directory}`);
+  expect(launchEnv).toContain("LC_ALL=ja_JP.UTF-8");
+  expect(launchEnv).not.toContain("SIGMA_AGENT_TOKEN=");
+  expect(launchEnv).not.toContain(secretToken);
+  expect(launchEnv).not.toContain("OPENAI_API_KEY=");
+  expect(launchEnv).not.toContain("UNRELATED_SECRET=");
+
+  // 2) installChromium: real fake npx dumps its env and prints tokens to stderr before failing.
+  const fakeBin = path.join(directory, "secret-bin");
+  const npxEnvDump = path.join(directory, "npx-env.txt");
+  const empty = path.join(directory, "empty-cache");
+  mkdirSync(fakeBin, { recursive: true });
+  const fakeNpx = path.join(fakeBin, "npx");
+  writeFileSync(fakeNpx, `#!/bin/sh\nenv > ${JSON.stringify(npxEnvDump)}\necho "stdout ${secretToken} ${surrogateToken}"\necho "stderr ${secretToken} ${surrogateToken}" >&2\nexit 1\n`);
+  chmodSync(fakeNpx, 0o755);
+
+  const stderrChunks: string[] = [];
+  vi.spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array) => {
+    stderrChunks.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
+    return true;
+  });
+
+  await expect(installChromium({
+    env: {
+      PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
+      HOME: empty,
+      XDG_CACHE_HOME: empty,
+      PLAYWRIGHT_BROWSERS_PATH: empty,
+      PUPPETEER_CACHE_DIR: empty,
+      SIGMA_CHROMIUM_DISABLE_SYSTEM_SEARCH: "1",
+      SIGMA_AGENT_TOKEN: surrogateToken,
+      OPENAI_API_KEY: "sk-provider-secret",
+      UNRELATED_SECRET: "unrelated-secret-value",
+    },
+    platform: "linux",
+    arch: "x64",
+    getUid: () => 1000,
+  })).rejects.toMatchObject({
+    code: "CHROMIUM_INSTALL_FAILED",
+    message: expect.stringContaining("[SIGMA_AGENT_TOKEN]"),
+  });
+
+  const npxEnv = readFileSync(npxEnvDump, "utf8");
+  expect(npxEnv).toContain(`PLAYWRIGHT_BROWSERS_PATH=${empty}`);
+  expect(npxEnv).not.toContain("SIGMA_AGENT_TOKEN=");
+  expect(npxEnv).not.toContain(surrogateToken);
+  expect(npxEnv).not.toContain("OPENAI_API_KEY=");
+  expect(npxEnv).not.toContain("UNRELATED_SECRET=");
+
+  const capturedStderr = stderrChunks.join("");
+  expect(capturedStderr).not.toContain(secretToken);
+  expect(capturedStderr).not.toContain(surrogateToken);
+  expect(capturedStderr).toContain("[SIGMA_AGENT_TOKEN]");
+});
+
+it("preparePngDirectory rejects non-empty directories so stale preview pages cannot mix with new output", async () => {
+  const freshDir = path.join(directory, "fresh-pngs");
+  expect(await preparePngDirectory(freshDir)).toBe(freshDir);
+
+  const emptyDir = path.join(directory, "empty-pngs");
+  mkdirSync(emptyDir, { recursive: true });
+  expect(await preparePngDirectory(emptyDir)).toBe(emptyDir);
+
+  writeFileSync(path.join(emptyDir, "page-2.png"), "stale");
+  await expect(preparePngDirectory(emptyDir)).rejects.toMatchObject({ code: "INVALID_OUTPUT" });
+});
+
 it("puts each stored image in the material as a data URL and leaves the ones it cannot read", async () => {
   const known = `sigma-doc-storage://${"a".repeat(64)}`;
   const unknown = `sigma-doc-storage://${"b".repeat(64)}`;
@@ -380,24 +486,36 @@ it("install-sigma.sh places verified sigma.cjs atomically on macOS and Linux, ch
   if (openssl.status !== 0) return;
 
   const markerFile = path.join(directory, "setup-called.txt");
+  const doctorArgsFile = path.join(directory, "doctor-args.txt");
   const fakeCliScript = [
     "const fs = require('node:fs');",
     "const args = process.argv.slice(2);",
-    "if (args[0] === 'doctor' && args.includes('--chromium-only')) process.exit(process.env.FAKE_HAS_CHROMIUM === '1' ? 0 : 1);",
-    `if (args[0] === 'setup-chromium') { fs.writeFileSync(${JSON.stringify(markerFile)}, args.join(' ')); console.log(JSON.stringify({ ok: true, installed: true })); process.exit(0); }`,
+    `if (args[0] === 'doctor') { fs.writeFileSync(${JSON.stringify(doctorArgsFile)}, args.join(' ')); process.exit(process.env.FAKE_HAS_CHROMIUM === '1' ? 0 : 1); }`,
+    `if (args[0] === 'setup-chromium') {`,
+    `  fs.writeFileSync(${JSON.stringify(markerFile)}, args.join(' '));`,
+    "  if (process.env.FAKE_SETUP_FAIL === '1') {",
+    "    console.log(JSON.stringify({ ok: false, error: { code: 'CHROMIUM_INSTALL_FAILED', message: '一時的なネットワーク失敗', nextAction: '接続を確認して再実行してください' } }));",
+    "    process.exit(1);",
+    "  }",
+    "  console.log(JSON.stringify({ ok: true, installed: true }));",
+    "  process.exit(0);",
+    "}",
     "process.exit(0);",
   ].join("\n");
   const payload = Buffer.from(fakeCliScript, "utf8");
   const digest = createHash("sha256").update(payload).digest("hex");
+  const otherPayload = Buffer.from("// different cli build\n", "utf8");
+  const otherDigest = createHash("sha256").update(otherPayload).digest("hex");
 
   const httpsServer = createHttpsServer(
     { key: readFileSync(keyPath), cert: readFileSync(certPath) },
-    (_req, res) => { res.writeHead(200).end(payload); },
+    (req, res) => { res.writeHead(200).end(req.url === "/other.cjs" ? otherPayload : payload); },
   );
   httpsServer.listen(0, "127.0.0.1");
   await once(httpsServer, "listening");
   const port = (httpsServer.address() as AddressInfo).port;
   const assetUrl = `https://127.0.0.1:${port}/sigma.cjs`;
+  const otherAssetUrl = `https://127.0.0.1:${port}/other.cjs`;
 
   try {
     const baseEnv = { ...process.env, CURL_CA_BUNDLE: certPath };
@@ -408,19 +526,29 @@ it("install-sigma.sh places verified sigma.cjs atomically on macOS and Linux, ch
         });
       });
 
-    // 1. Missing Chromium triggers `setup-chromium` WITHOUT --with-deps by default (non-root never escalates via sudo).
+    // 1. Transient Chromium setup failure prints reason + nextAction, and re-running the exact same command resumes without overwriting sigma.cjs.
     const dest1 = path.join(directory, "install-1", "sigma.cjs");
-    const run1 = await runInstall([assetUrl, digest, dest1], { FAKE_HAS_CHROMIUM: "0" });
-    expect(run1.status, `${run1.stdout}\n${run1.stderr}`).toBe(0);
+    const failedSetup = await runInstall([assetUrl, digest, dest1], { FAKE_HAS_CHROMIUM: "0", FAKE_SETUP_FAIL: "1" });
+    expect(failedSetup.status).toBe(1);
     expect(existsSync(dest1)).toBe(true);
-    expect(readFileSync(markerFile, "utf8")).toBe("setup-chromium");
+    expect(readFileSync(doctorArgsFile, "utf8")).toContain("--chromium-only");
+    expect(readFileSync(doctorArgsFile, "utf8")).toContain("--verify-chromium");
+    expect(failedSetup.stderr).toContain("一時的なネットワーク失敗");
+    expect(failedSetup.stderr).toContain("接続を確認して再実行してください");
+    const inodeBeforeRetry = statSync(dest1).ino;
+
+    rmSync(markerFile, { force: true });
+    const retriedSetup = await runInstall([assetUrl, digest, dest1], { FAKE_HAS_CHROMIUM: "0", FAKE_SETUP_FAIL: "0" });
+    expect(retriedSetup.status, `${retriedSetup.stdout}\n${retriedSetup.stderr}`).toBe(0);
+    expect(statSync(dest1).ino).toBe(inodeBeforeRetry);
+    expect(readFileSync(markerFile, "utf8")).toBe("setup-chromium --verify");
 
     // 1b. Explicit --with-deps forwards --with-deps to `setup-chromium`.
     rmSync(markerFile, { force: true });
     const dest1b = path.join(directory, "install-1b", "sigma.cjs");
     const run1b = await runInstall(["--with-deps", assetUrl, digest, dest1b], { FAKE_HAS_CHROMIUM: "0" });
     expect(run1b.status, `${run1b.stdout}\n${run1b.stderr}`).toBe(0);
-    expect(readFileSync(markerFile, "utf8")).toBe("setup-chromium --with-deps");
+    expect(readFileSync(markerFile, "utf8")).toBe("setup-chromium --with-deps --verify");
 
     // 1c. Passing both --with-deps and --without-deps is rejected with exit 2.
     const destConflict = path.join(directory, "install-conflict", "sigma.cjs");
@@ -428,19 +556,22 @@ it("install-sigma.sh places verified sigma.cjs atomically on macOS and Linux, ch
     expect(runConflict.status).toBe(2);
     expect(existsSync(destConflict)).toBe(false);
 
-    // 2. Existing destination is NOT overwritten (atomic non-overwriting link).
-    const overwriteAttempt = await runInstall(["--skip-chromium", assetUrl, digest, dest1]);
+    // 2. Existing destination with a DIFFERENT digest is NOT overwritten.
+    const overwriteAttempt = await runInstall(["--skip-chromium", otherAssetUrl, otherDigest, dest1]);
     expect(overwriteAttempt.status).toBe(1);
+    expect(readFileSync(dest1)).toEqual(payload);
 
     // 3. --skip-chromium skips Chromium check/setup.
     rmSync(markerFile, { force: true });
+    rmSync(doctorArgsFile, { force: true });
     const dest2 = path.join(directory, "install-2", "sigma.cjs");
     const run2 = await runInstall(["--skip-chromium", assetUrl, digest, dest2], { FAKE_HAS_CHROMIUM: "0" });
     expect(run2.status, `${run2.stdout}\n${run2.stderr}`).toBe(0);
     expect(existsSync(dest2)).toBe(true);
     expect(existsSync(markerFile)).toBe(false);
+    expect(existsSync(doctorArgsFile)).toBe(false);
 
-    // 4. Bad checksum fails cleanly and does not create destination.
+    // 4. Bad checksum fails cleanly and does not create or execute destination.
     const dest3 = path.join(directory, "install-3", "sigma.cjs");
     const badHash = await runInstall(["--skip-chromium", assetUrl, "0".repeat(64), dest3]);
     expect(badHash.status).toBe(1);

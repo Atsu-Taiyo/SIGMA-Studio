@@ -28,7 +28,7 @@ node sigma.cjs tools read_local_document
 | `help [command]` | コマンド一覧、または指定コマンドの詳細・オプション・実行例を返す |
 | `doctor [--chromium-only] [--verify-chromium]` | Node.js 24・Chromium・PDF 表示部品・同梱フォント・同梱スキル・認証設定の有無をローカル確認する |
 | `setup-chromium [--with-deps \| --without-deps] [--force] [--dry-run] [--verify]` | Playwright の Chromium ヘッドレスシェルを導入・確認する（Linux の非 root 既定では `sudo` を使わず `--only-shell` のみ導入し、OS ライブラリが必要なら `--with-deps` を明示する） |
-| `preflight [--profile <name> \| --task-profile <name>] [--json] [--non-interactive]` | 必須スキル・書き込み権限・PDF レンダラー・同梱日本語フォントを非対話で事前確認する。必須条件が欠けると終了コード 1 で理由と対処を返す |
+| `preflight [--profile <name> \| --task-profile <name>] [--document <fileId>] [--json] [--non-interactive]` | 必須スキル・権限（`--document` 指定時は対象教材の編集可否まで、未指定時はトークン権限のみ）・PDF レンダラー・同梱日本語フォントを非対話で事前確認する。必須条件が欠けると終了コード 1 で理由と対処を返す |
 | `skill list` / `skill show <id> [--json]` | リリースと同版の同梱公式スキル一覧と本文をオフラインで参照する |
 | `skill print` / `skill export <directory> [--skill <id> \| --all]` | CLI 用 `SKILL.md` または公式スキルを表示・書き出す |
 | `login` | 標準入力からトークンを受け取り、接続を確認して保存する |
@@ -38,7 +38,7 @@ node sigma.cjs tools read_local_document
 | `read <fileId> [--full]` | 最新の文書 revision と教材の概要を読む。`--full` で SigmaDoc JSON を読む |
 | `tools [name]` | 利用できるツールの一覧、または指定ツールの説明と `inputSchema` を返す |
 | `call <tool> [--input <json> \| --input-file <path>] [--dry-run] [--draft-out <file>] [--yes]` | 公開ツールを呼ぶ。`--dry-run --draft-out <file>` で適用前プレビュー用の下書き JSON を保存する |
-| `preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook]` | `--dry-run --draft-out` の下書きを共有教材へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG として出力する |
+| `preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook]` | `--dry-run --draft-out` の下書きを共有教材へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG として出力する（`--png-dir` は空または新規フォルダのみ許可、欠けた画像は PDF と同じく `PDF_IMAGE_UNAVAILABLE` で失敗） |
 | `pdf <fileId> <output.pdf> [--output-profile teacher\|student\|answerBook]` | 教材を PDF に書き出す。既定はアプリの「PDFを書き出し」（解答つき）と同じ紙面になる（[PDF に書き出す](#pdf-に書き出す)） |
 | `mcp [--yes]` | 同じ共有教材ツールを stdio MCP で提供する（stdout は JSON-RPC のみ） |
 
@@ -47,7 +47,7 @@ node sigma.cjs tools read_local_document
 ### 事前確認（`preflight`）と公式スキル（`skill list` / `skill show`）
 
 - `skill list` は CLI 本体のスキル（`sigma`）とデスクトップ版と同版の公式スキル（`sigma-hs-math-answers`、`sigma-table-editing`、`sigma-graph-editing`、`sigma-svg-figure`、`sigma-page-layout` など）を JSON で返します。`skill show <id>` で本文を読み、ツールの使い分けを確認できます。
-- `preflight` は夜間バッチや無人運用向けに、対話なしで必須条件を検証して JSON を返します。プロファイルは `default` / `juku-math` / `math` / `print-layout` / `read-only` を選べます（状態ディレクトリを同時に指定するときは `--state-dir <dir>` または `--task-profile <name>` を使います）。
+- `preflight` は夜間バッチや無人運用向けに、対話なしで必須条件を検証して JSON を返します。プロファイルは `default` / `juku-math` / `math` / `print-layout` / `read-only` を選べます（状態ディレクトリを同時に指定するときは `--state-dir <dir>` または `--task-profile <name>` を使います）。対象教材の編集可否（閲覧者権限など）まで確認するには `--document <fileId>` を指定します（未指定時は `checks.auth.writeCheckScope: "token_only"` となり、トークン自体の権限のみを確認したことを明示します）。
 - スキルの状態は ① CLI が同梱または `--skill-dir` で発見した（`discovered`）、② プロファイルで選んだ（`selected`）、③ 実行側から `--skills-read` で読込報告があった（`readStatus: "reported_read"`。報告がない外部エージェントは `"unverified"`）を区別します。ファイルが存在するだけでは読込済みにしません。必須スキル不足（または `--strict-skills-read` で未報告）の場合は書き込み前に `SKILL_REQUIRED` と終了コード 1 で止まります。任意スキル不足は `warnings` に留まります。
 
 書き込みはトークンと教材の組み合わせごとに UTC の各分30件までです。まとめられる変更は1回の編集ツール呼び出しにまとめてください。上限に達すると `AGENT_APPROVAL_LIMIT` と再試行できる時刻 `error.details.retryAt`（UTC）が返ります。CLI は次の UTC の分の開始時刻と `Retry-After` の指定のうち遅い方まで、同じ状態ディレクトリからの承認送信を見合わせます。時刻を過ぎた後に同じ引数で実行すると、保存済みの操作 ID で処理を再開します。

@@ -61,7 +61,8 @@ if (version < 24 || !/^[a-fA-F0-9]{64}$/.test(digest)) {
 directory=$(dirname -- "$destination")
 mkdir -p -- "$directory"
 temporary=$(mktemp "$directory/.sigma.XXXXXXXX")
-trap 'rm -f -- "$temporary"' EXIT
+setup_out=$(mktemp "$directory/.sigma-setup.XXXXXXXX")
+trap 'rm -f -- "$temporary" "$setup_out"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -75,25 +76,62 @@ if (actual !== process.argv[2].toLowerCase()) {
 }' "$temporary" "$checksum"
 
 # Atomic, non-overwriting placement portable across macOS (BSD) and Linux (GNU).
-node -e 'const {linkSync} = require("node:fs");
+# If the destination already holds a regular file with the exact requested SHA-256, keep it untouched
+# and resume from Chromium setup so a retry after a transient Chromium download failure succeeds.
+node -e 'const {createHash} = require("node:crypto");
+const {linkSync, lstatSync, readFileSync} = require("node:fs");
+const [src, dst, expected] = process.argv.slice(1);
 try {
-  linkSync(process.argv[1], process.argv[2]);
+  linkSync(src, dst);
 } catch (error) {
-  console.error(`Failed to place sigma.cjs at ${process.argv[2]}: ${error.code || error.message}`);
+  if (error && error.code === "EEXIST") {
+    try {
+      const info = lstatSync(dst);
+      if (info.isFile() && !info.isSymbolicLink()) {
+        const existingDigest = createHash("sha256").update(readFileSync(dst)).digest("hex");
+        if (existingDigest === expected.toLowerCase()) {
+          console.error(`検証済みの同一 sigma.cjs が配置済みのため、上書きせずに続行します: ${dst}`);
+          process.exit(0);
+        }
+      }
+    } catch {}
+    console.error(`Failed to place sigma.cjs at ${dst}: EEXIST (existing path does not match the requested SHA-256)`);
+    process.exit(1);
+  }
+  console.error(`Failed to place sigma.cjs at ${dst}: ${(error && error.code) || error}`);
   process.exit(1);
-}' "$temporary" "$destination"
+}' "$temporary" "$destination" "$checksum"
 
 if [ "$skip_chromium" = "1" ]; then
     exit 0
 fi
 
-if ! node "$destination" doctor --chromium-only >/dev/null 2>&1; then
-    echo "Chromium が見つからないため、PDF 書き出し用のヘッドレス Chromium を導入します..." >&2
+if ! node "$destination" doctor --chromium-only --verify-chromium >/dev/null 2>&1; then
+    echo "利用可能な Chromium が見つからないため、PDF 書き出し用のヘッドレス Chromium を導入します..." >&2
+    setup_status=0
     if [ "$with_deps" = "1" ]; then
-        node "$destination" setup-chromium --with-deps >/dev/null
+        node "$destination" setup-chromium --with-deps --verify >"$setup_out" || setup_status=$?
     elif [ "$without_deps" = "1" ]; then
-        node "$destination" setup-chromium --without-deps >/dev/null
+        node "$destination" setup-chromium --without-deps --verify >"$setup_out" || setup_status=$?
     else
-        node "$destination" setup-chromium >/dev/null
+        node "$destination" setup-chromium --verify >"$setup_out" || setup_status=$?
+    fi
+    if [ "$setup_status" -ne 0 ]; then
+        node -e 'const {readFileSync} = require("node:fs");
+const raw = readFileSync(process.argv[1], "utf8").trim();
+try {
+  const parsed = JSON.parse(raw);
+  const err = parsed && parsed.error;
+  if (err && (err.code || err.message || err.nextAction)) {
+    if (err.code || err.message) console.error(`Chromium の導入に失敗しました (${err.code || "ERROR"}): ${err.message || ""}`);
+    if (err.nextAction) console.error(`次の操作: ${err.nextAction}`);
+  } else if (raw) {
+    console.error(raw);
+  }
+} catch {
+  if (raw) console.error(raw);
+}
+console.error("対処後に同じ install-sigma.sh コマンドを再実行すると、配置済みの sigma.cjs から Chromium の導入を再開できます。");' "$setup_out"
+        exit "$setup_status"
     fi
 fi

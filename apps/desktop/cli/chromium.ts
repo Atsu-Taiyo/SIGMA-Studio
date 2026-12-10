@@ -1,10 +1,11 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { accessSync, constants, readdirSync } from "node:fs";
+import { accessSync, constants, readdirSync, statSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
-import { AgentCliError } from "./agent-client";
+import { buildCliChildEnv } from "../electron/cli-child-env";
+import { AgentCliError, redactAgentSecrets, type AgentSecretRedactor } from "./agent-client";
 
 declare const __SIGMA_CLI_PLAYWRIGHT_VERSION__: string | undefined;
 
@@ -150,8 +151,58 @@ const LINUX_SYSTEM_EXECUTABLES = [
   "/snap/bin/chromium",
 ];
 
+// PDF rendering needs the host's font and locale settings. Authentication stays in the CLI process.
+const CHROMIUM_ENV_KEYS = [
+  "PATH", "Path", "HOME", "USER", "LOGNAME", "TMPDIR", "TMP", "TEMP", "LANG", "LANGUAGE",
+  "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_RUNTIME_DIR",
+  "FONTCONFIG_FILE", "FONTCONFIG_PATH", "FONTCONFIG_SYSROOT",
+] as const;
+const WINDOWS_CHROMIUM_ENV_KEYS = ["APPDATA", "LOCALAPPDATA", "SystemRoot", "USERPROFILE", "WINDIR"] as const;
+// Playwright installer needs browser cache, proxy, and npm cache settings, never CLI or provider secrets.
+const CHROMIUM_INSTALLER_ENV_KEYS = [
+  ...CHROMIUM_ENV_KEYS,
+  "PLAYWRIGHT_BROWSERS_PATH", "PLAYWRIGHT_DOWNLOAD_HOST", "PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT",
+  "PLAYWRIGHT_SKIP_BROWSER_GC", "NO_COLOR", "CI",
+  "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+  "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "npm_config_cache", "npm_config_registry",
+] as const;
+
+function buildAllowedInstallerEnv(sourceEnv: Environment): NodeJS.ProcessEnv {
+  if (sourceEnv === process.env) {
+    return buildCliChildEnv(CHROMIUM_INSTALLER_ENV_KEYS, WINDOWS_CHROMIUM_ENV_KEYS, []);
+  }
+  const allowed: Record<string, string | undefined> = {
+    NODE_ENV: sourceEnv.NODE_ENV ?? "production",
+  };
+  for (const key of CHROMIUM_INSTALLER_ENV_KEYS) {
+    const value = sourceEnv[key];
+    if (typeof value === "string" && value.length > 0) allowed[key] = value;
+  }
+  if (process.platform === "win32") {
+    for (const key of WINDOWS_CHROMIUM_ENV_KEYS) {
+      const value = sourceEnv[key];
+      if (typeof value === "string" && value.length > 0) allowed[key] = value;
+    }
+  }
+  for (const [key, value] of Object.entries(sourceEnv)) {
+    if (key.startsWith("LC_") && typeof value === "string" && value.length > 0) {
+      allowed[key] = value;
+    }
+  }
+  return allowed as NodeJS.ProcessEnv;
+}
+
+function createEnvSecretRedactor(env: Environment): AgentSecretRedactor {
+  const token = env.SIGMA_AGENT_TOKEN?.trim();
+  return (text: string) => {
+    const masked = token ? text.replaceAll(token, "[SIGMA_AGENT_TOKEN]") : text;
+    return redactAgentSecrets(masked);
+  };
+}
+
 function executable(file: string): boolean {
   try {
+    if (!statSync(file).isFile()) return false;
     accessSync(file, constants.X_OK);
     return true;
   } catch {
@@ -438,25 +489,29 @@ export async function installChromium(options: ChromiumInstallOptions = {}): Pro
     };
   }
 
+  const childEnv = buildAllowedInstallerEnv(env);
+  const redact = createEnvSecretRedactor(env);
   const run = options.runInstaller ?? ((cmd: string, cmdArgs: string[], cmdEnv: Environment) => {
     const result = spawnSync(cmd, cmdArgs, {
       env: cmdEnv as NodeJS.ProcessEnv,
-      // Keep stdout clean for JSON callers; Playwright progress goes to stderr.
+      // Keep stdout clean for JSON callers; Playwright progress goes to stderr with secrets redacted.
       stdio: ["ignore", "pipe", "pipe"],
       encoding: "utf8",
       timeout: 600_000,
     });
-    if (result.stdout) process.stderr.write(result.stdout);
-    if (result.stderr) process.stderr.write(result.stderr);
-    return { status: result.status, stderr: result.stderr || result.stdout, error: result.error };
+    const safeStdout = result.stdout ? redact(result.stdout) : "";
+    const safeStderr = result.stderr ? redact(result.stderr) : "";
+    if (safeStdout) process.stderr.write(safeStdout);
+    if (safeStderr) process.stderr.write(safeStderr);
+    return { status: result.status, stderr: safeStderr || safeStdout, error: result.error };
   });
 
-  const outcome = run(process.platform === "win32" ? "npx.cmd" : "npx", args, env);
+  const outcome = run(process.platform === "win32" ? "npx.cmd" : "npx", args, childEnv);
   if (outcome.error || outcome.status !== 0) {
-    const detail = outcome.error?.message || outcome.stderr?.trim().split("\n").slice(-5).join(" / ") || `exit ${outcome.status ?? "unknown"}`;
+    const rawDetail = outcome.error?.message || outcome.stderr?.trim().split("\n").slice(-5).join(" / ") || `exit ${outcome.status ?? "unknown"}`;
     throw new AgentCliError(
       "CHROMIUM_INSTALL_FAILED",
-      `Chromium の導入に失敗しました（${command}）: ${detail}`,
+      `Chromium の導入に失敗しました（${command}）: ${redact(rawDetail)}`,
     );
   }
 
@@ -567,6 +622,7 @@ export class Chromium {
     const child = spawn(file, chromiumArguments(userDataDir), {
       stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
       detached: false,
+      env: buildCliChildEnv(CHROMIUM_ENV_KEYS, WINDOWS_CHROMIUM_ENV_KEYS, []),
     });
     const browser = new Chromium(child, child.stdio[3] as Writable, child.stdio[4] as Readable);
     try {
@@ -642,7 +698,7 @@ export class Chromium {
   }
 
   private diagnostics(): string {
-    const text = this.stderr.join("").trim();
+    const text = redactAgentSecrets(this.stderr.join("").trim());
     return text ? ` ${text.split("\n").slice(-5).join(" / ")}` : "";
   }
 }

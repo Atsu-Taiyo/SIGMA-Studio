@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { SigmaDocument } from "@/features/document";
@@ -158,13 +158,22 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
   }
 }
 
-async function preparePngDirectory(directory: string): Promise<string> {
+export async function preparePngDirectory(directory: string): Promise<string> {
   const resolved = path.resolve(directory);
   const existing = await stat(resolved).catch(() => null);
-  if (existing && !existing.isDirectory()) {
-    throw new AgentCliError("INVALID_OUTPUT", `PNG 出力先がフォルダではありません: ${resolved}`);
+  if (existing) {
+    if (!existing.isDirectory()) {
+      throw new AgentCliError("INVALID_OUTPUT", `PNG 出力先がフォルダではありません: ${resolved}`);
+    }
+    const entries = await readdir(resolved);
+    if (entries.length > 0) {
+      throw new AgentCliError(
+        "INVALID_OUTPUT",
+        `PNG 出力先フォルダが空ではありません（前回の画像などが混ざるのを防ぐため、空のフォルダまたは新しいフォルダを指定してください）: ${resolved}`,
+      );
+    }
+    return resolved;
   }
-  await mkdir(resolved, { recursive: true });
   return resolved;
 }
 
@@ -175,11 +184,54 @@ interface PageClipRect {
   height: number;
 }
 
+/**
+ * Applies the exact same image-availability checks used by `renderPdfOutputSession`
+ * (`inlineSessionImages` and `swapWorkerContent` in `pdf-output-session.ts`) so PNG-only
+ * previews never succeed with missing or broken images.
+ */
+async function assertSettledSurfaceImagesReady(
+  page: ChromiumPage,
+  expectation: PdfOutputSessionExpectation,
+): Promise<void> {
+  try {
+    await page.evaluate<boolean>(`(async () => {
+      const surface = Array.from(document.querySelectorAll(".paged-surface"))
+        .find((el) => el.getAttribute("data-paged-surface-id") === ${JSON.stringify(expectation.surfaceId)});
+      if (!surface) throw new Error("プレビューの紙面が見つかりません。");
+      const pages = Array.from(surface.querySelectorAll(".paged-surface-pages > .paged-surface-page-slot > .paged-surface-page"));
+      const unresolvedPattern = /\\b(?:src|href|xlink:href)="(sigma-doc-storage:\\/\\/[A-Za-z0-9_-]+\\/?)"/;
+      for (const pageEl of pages) {
+        if (unresolvedPattern.test(pageEl.innerHTML)) throw new Error("PDF_IMAGE_UNAVAILABLE");
+      }
+      const images = pages.flatMap((pageEl) => Array.from(pageEl.querySelectorAll("img")));
+      await Promise.all(images.map((image) => {
+        if (image.complete) return Promise.resolve();
+        return new Promise((resolve) => {
+          image.addEventListener("load", resolve, { once: true });
+          image.addEventListener("error", resolve, { once: true });
+        });
+      }));
+      if (images.some((image) => image.getAttribute("src") && image.naturalWidth === 0)) {
+        throw new Error("PDF_IMAGE_UNAVAILABLE");
+      }
+      return true;
+    })()`);
+  } catch (error) {
+    if (error instanceof AgentCliError) throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.includes("PDF_IMAGE_UNAVAILABLE")) {
+      throw new AgentCliError("PDF_IMAGE_UNAVAILABLE", createCurrentLocaleTranslator("error")("electron.pdf.imageUnavailable"));
+    }
+    throw new AgentCliError("PDF_LAYOUT_FAILED", message);
+  }
+}
+
 async function captureSettledPagePngs(
   page: ChromiumPage,
   expectation: PdfOutputSessionExpectation,
   pngDirectory: string,
 ): Promise<string[]> {
+  await assertSettledSurfaceImagesReady(page, expectation);
   const rects = await page.evaluate<PageClipRect[]>(`(() => {
     const surface = Array.from(document.querySelectorAll(".paged-surface"))
       .find((el) => el.getAttribute("data-paged-surface-id") === ${JSON.stringify(expectation.surfaceId)});
@@ -198,6 +250,7 @@ async function captureSettledPagePngs(
   if (rects.length !== expectation.pageCount || rects.some((rect) => rect.width <= 0 || rect.height <= 0)) {
     throw new AgentCliError("PDF_LAYOUT_FAILED", `ページ画像を取得できませんでした（検出 ${rects.length} / 期待 ${expectation.pageCount}）。`);
   }
+  await mkdir(pngDirectory, { recursive: true });
   const files: string[] = [];
   for (let index = 0; index < rects.length; index += 1) {
     const rect = rects[index]!;

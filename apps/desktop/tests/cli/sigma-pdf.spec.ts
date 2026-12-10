@@ -457,4 +457,36 @@ test("call --dry-run --draft-out and preview render PDF and PNGs with the real r
   expect(server.approveRequests).toBe(0);
   const readAfter = await runCli(["--profile", profileDir, "read", fileId], env);
   expect((readAfter.output.data as { file: { revision: number } }).file.revision).toBe(revisionBefore);
+
+  // Reusing a non-empty --png-dir is refused so stale page PNGs from an earlier preview cannot mix in.
+  const reusePngDir = await runCli(["--profile", profileDir, "preview", draftPath, "--png-dir", pngDir], env);
+  expect(reusePngDir).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "INVALID_OUTPUT" } } });
+});
+
+test("PNG-only preview refuses a material with an unavailable image just like PDF does", async () => {
+  test.setTimeout(240_000);
+  server.access = "write";
+  const fileId = server.share(parityProbeMaterial(), { untyped: true });
+  const profileDir = path.join(directory, "profile");
+  const readBefore = await runCli(["--profile", profileDir, "read", fileId], env);
+  expect(readBefore.exitCode).toBe(0);
+  const revisionBefore = (readBefore.output.data as { file: { revision: number } }).file.revision;
+
+  const draftPath = path.join(directory, "untyped-draft.json");
+  const editInput = JSON.stringify({
+    fileId,
+    expectedRevision: revisionBefore,
+    targetId: "END_OF_DOCUMENT",
+    content: { format: "markdown", markdown: "画像欠落の確認" },
+  });
+  const dryRun = await runCli(["--profile", profileDir, "call", "insert_content", "--input", editInput, "--dry-run", "--draft-out", draftPath], env);
+  expect(dryRun.exitCode, JSON.stringify(dryRun.output)).toBe(0);
+
+  const pngDir = path.join(directory, "missing-image-pngs");
+  const preview = await runCli(["--profile", profileDir, "preview", draftPath, "--png-dir", pngDir], env);
+  expect(preview).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "PDF_IMAGE_UNAVAILABLE", retryable: false } },
+  });
+  expect(existsSync(pngDir)).toBe(false);
 });

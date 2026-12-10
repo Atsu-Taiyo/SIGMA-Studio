@@ -23,7 +23,7 @@ import {
 } from "./agent-client";
 import { CHROMIUM_INSTALL_COMMAND } from "./chromium";
 import { describeFailure, KNOWN_REFUSALS, refusalMeaning, statusMeaning } from "./server-failure";
-import { runSigma } from "./sigma";
+import { isMcpCommand, runSigma } from "./sigma";
 import { readSkill } from "./skill";
 import { DRAWABLE_TEX, UNDRAWABLE_TEX } from "../tests/helpers/math-tex-drawability";
 
@@ -650,6 +650,10 @@ it("gives structured help and consistent error JSON with nextAction for bad flag
     exitCode: 1,
     output: { ok: false, error: { code: "INVALID_INPUT", retryable: false } },
   });
+  expect(isMcpCommand(["mcp"])).toBe(true);
+  expect(isMcpCommand(["--workspace", "workspace-fixture", "mcp"])).toBe(true);
+  expect(isMcpCommand(["--document", fileId, "--profile", directory, "mcp"])).toBe(true);
+  expect(isMcpCommand(["search", "mcp"])).toBe(false);
 });
 
 it("runs doctor and preflight non-interactively, separating bundled/unverified/reported_read skills and checking permissions, Chromium, and fonts", async () => {
@@ -691,6 +695,7 @@ it("runs doctor and preflight non-interactively, separating bundled/unverified/r
   expect(JSON.stringify(goodDoctor)).not.toContain(token);
 
   // Issue #616 exact syntax: `preflight --profile juku-math --json --non-interactive`
+  // Without --document, auth reports writeCheckScope: "token_only" and warns to pass --document for per-document write checks.
   const preflightUnverified = await runSigma(["preflight", "--state-dir", directory, "--profile", "juku-math", "--json", "--non-interactive"]);
   expect(preflightUnverified).toMatchObject({
     exitCode: 0,
@@ -709,9 +714,12 @@ it("runs doctor and preflight non-interactively, separating bundled/unverified/r
           ]),
         },
         pdfRenderer: { ok: true, japaneseFontsReady: true, mathFontsReady: true },
-        auth: { ok: true, canWrite: true, accessibleDocumentCount: 1 },
+        auth: { ok: true, canWrite: true, tokenCanWrite: true, writeCheckScope: "token_only", note: expect.stringContaining("--document"), accessibleDocumentCount: 1 },
       },
-      warnings: expect.arrayContaining([expect.stringContaining("juku-layout-rules")]),
+      warnings: expect.arrayContaining([
+        expect.stringContaining("juku-layout-rules"),
+        expect.stringContaining("--document"),
+      ]),
     },
   });
   expect(JSON.stringify(preflightUnverified)).not.toContain(token);
@@ -723,13 +731,13 @@ it("runs doctor and preflight non-interactively, separating bundled/unverified/r
     output: { ok: false, error: { code: "SKILL_REQUIRED", details: { missingSkills: expect.any(Array) } } },
   });
 
-  // Providing workspace skill via --skill-dir and reporting read skills clears warnings and satisfies strict mode.
+  // Providing workspace skill via --skill-dir, target --document, and reporting read skills clears all warnings and satisfies strict mode.
   const workspaceSkillDir = path.join(directory, "ws-skills", "juku-layout-rules");
   await mkdir(workspaceSkillDir, { recursive: true });
   await writeFile(path.join(workspaceSkillDir, "SKILL.md"), "---\nname: juku-layout-rules\ndescription: 塾のB5組版ルール\n---\n# ルール\n");
   const requiredList = "sigma,sigma-hs-math-answers,sigma-problem-authoring,sigma-table-editing,sigma-graph-editing,sigma-page-layout,sigma-svg-figure";
   const strictPass = await runSigma([
-    "preflight", "--state-dir", directory, "--profile", "juku-math",
+    "preflight", "--state-dir", directory, "--profile", "juku-math", "--document", fileId,
     "--skill-dir", path.join(directory, "ws-skills"),
     "--skills-read", requiredList,
     "--strict-skills-read", "--json", "--non-interactive",
@@ -748,9 +756,47 @@ it("runs doctor and preflight non-interactively, separating bundled/unverified/r
             expect.objectContaining({ name: "juku-layout-rules", source: "workspace", discovered: true }),
           ]),
         },
+        auth: {
+          ok: true,
+          canWrite: true,
+          tokenCanWrite: true,
+          writeCheckScope: "document",
+          documentAccess: { fileId, found: true, role: "editor", canRead: true, canEdit: true, revision: expect.any(Number) },
+        },
       },
     },
   });
+
+  // Write token on a viewer-only shared document fails preflight --document with PERMISSION_DENIED (matching call --dry-run).
+  role = "viewer";
+  const viewerDocFail = await runSigma([
+    "preflight", "--state-dir", directory, "--profile", "juku-math", "--document", fileId, "--json", "--non-interactive",
+  ]);
+  expect(viewerDocFail).toMatchObject({
+    exitCode: 1,
+    output: {
+      ok: false,
+      error: { code: "PERMISSION_DENIED" },
+      checks: {
+        auth: {
+          ok: false,
+          tokenCanWrite: true,
+          writeCheckScope: "document",
+          canWrite: false,
+          documentAccess: { fileId, role: "viewer", canEdit: false },
+        },
+      },
+    },
+  });
+  // Out-of-scope --document fails with NOT_FOUND.
+  const outOfScopeDoc = await runSigma([
+    "preflight", "--state-dir", directory, "--profile", "juku-math", "--document", "out-of-scope", "--json", "--non-interactive",
+  ]);
+  expect(outOfScopeDoc).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "NOT_FOUND" } },
+  });
+  role = "editor";
 
   // Missing custom required skill fails with SKILL_REQUIRED before writing.
   const missingCustom = await runSigma([
@@ -967,14 +1013,16 @@ describe("the bundled sigma.cjs", () => {
         error: { code: "INVALID_INPUT", retryable: false, nextAction: expect.stringContaining("--help") },
       });
 
-      // MCP failure writes ONLY to stderr so stdout never gets non-JSON-RPC output.
-      const mcpFail = await execStandalone(["mcp"], { SIGMA_AGENT_TOKEN: "" });
-      expect(mcpFail.code).toBe(1);
-      expect(mcpFail.stdout).toBe("");
-      expect(JSON.parse(mcpFail.stderr)).toMatchObject({
-        ok: false,
-        error: { code: "AGENT_TOKEN_REQUIRED", nextAction: expect.any(String) },
-      });
+      // MCP failure writes ONLY to stderr even when global value options like --workspace precede `mcp`.
+      for (const mcpArgs of [["mcp"], ["--workspace", "workspace-fixture", "mcp"], ["--profile", directory, "--workspace", "w", "mcp"]]) {
+        const mcpFail = await execStandalone(mcpArgs, { SIGMA_AGENT_TOKEN: "" });
+        expect(mcpFail.code, mcpArgs.join(" ")).toBe(1);
+        expect(mcpFail.stdout, mcpArgs.join(" ")).toBe("");
+        expect(JSON.parse(mcpFail.stderr), mcpArgs.join(" ")).toMatchObject({
+          ok: false,
+          error: { code: "AGENT_TOKEN_REQUIRED", nextAction: expect.any(String) },
+        });
+      }
 
       // Real write from standalone sigma.cjs outside node_modules verifies bundled native lock addon on both macOS and Linux.
       const before = await readRevision();

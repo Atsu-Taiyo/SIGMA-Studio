@@ -158,6 +158,7 @@ export interface PreflightOptions {
   version: string;
   profileName: string;
   stateDir: string;
+  documentId?: string;
   skillDirs?: readonly string[];
   skillsRead?: readonly string[];
   extraRequiredSkills?: readonly string[];
@@ -168,6 +169,16 @@ export interface PreflightOptions {
   env?: Readonly<Record<string, string | undefined>>;
   chromiumOptions?: ChromiumSearchOptions;
   setOutputRedactor?: (redact: AgentSecretRedactor) => void;
+}
+
+export interface PreflightDocumentAccess {
+  fileId: string;
+  found: boolean;
+  title?: string;
+  role?: string;
+  revision?: number;
+  canRead: boolean;
+  canEdit: boolean;
 }
 
 export interface PreflightResult {
@@ -198,6 +209,8 @@ export interface PreflightResult {
       skippedReason?: string;
       server?: string;
       access?: AgentIdentity["access"];
+      tokenCanWrite?: boolean;
+      writeCheckScope?: "token_only" | "document";
       canWrite?: boolean;
       requiresWrite: boolean;
       expiresAt?: string;
@@ -205,6 +218,8 @@ export interface PreflightResult {
       serverRevision?: string;
       accessibleDocumentCount?: number;
       accessibleWorkspaceCount?: number;
+      documentAccess?: PreflightDocumentAccess;
+      note?: string;
       error?: CliFailure;
     };
   };
@@ -572,39 +587,70 @@ export async function runPreflight(options: PreflightOptions): Promise<{ result:
     }
   }
 
-  // ④ Auth, permissions, and shared library access check
+  // ④ Auth, permissions, and shared library / target document access check
   const requiresWrite = Boolean(profile.requiresWrite || options.requireWrite);
   let authCheck: PreflightResult["checks"]["auth"];
   if (options.offline) {
     authCheck = { ok: true, checked: false, skippedReason: "offline", requiresWrite };
+    if (options.documentId) {
+      warnings.push(`--offline が指定されたため、対象教材（${options.documentId}）の編集権限確認は省略されました。`);
+    }
   } else {
     try {
       const token = await loadAgentToken();
       const agent = new AgentClient(token);
       options.setOutputRedactor?.(agent.redactSecrets);
       const identity = await agent.whoami();
-      const canWrite = identity.access === "write";
+      const tokenCanWrite = identity.access === "write";
       let accessibleDocumentCount: number | undefined;
       let accessibleWorkspaceCount: number | undefined;
+      let documentAccess: PreflightDocumentAccess | undefined;
       const library = new SharedLibrary(options.stateDir, agent);
       await library.run(async () => {
         const files = await library.store.listFiles();
         accessibleDocumentCount = files.length;
         const overview = await library.store.getWorkspaceOverview();
         accessibleWorkspaceCount = overview.state === "ready" ? overview.overview.workspaces.length : 0;
+        if (options.documentId) {
+          const node = await library.node(options.documentId);
+          const snapshot = await library.snapshot(options.documentId);
+          const canEdit = tokenCanWrite && node.capabilities.editDocument && snapshot.role !== "viewer";
+          documentAccess = {
+            fileId: options.documentId,
+            found: true,
+            title: snapshot.document.metadata.title ?? node.name,
+            role: snapshot.role,
+            revision: snapshot.revision,
+            canRead: true,
+            canEdit,
+          };
+        }
       });
+
+      const writeCheckScope: "token_only" | "document" = documentAccess ? "document" : "token_only";
+      const canWrite = documentAccess ? documentAccess.canEdit : tokenCanWrite;
+
       if (requiresWrite && !canWrite) {
-        const failure: CliFailure = {
-          code: "PERMISSION_DENIED",
-          message: `プロファイル "${profile.name}" には書き込み権限が必要ですが、このトークンは読み取り専用（access: ${identity.access}）です。`,
-          retryable: false,
-          nextAction: "利用者に書き込み権限のあるエージェント用トークンを発行してもらうか、読み取り専用の確認には `--task-profile read-only` を使ってください。",
-        };
+        const failure: CliFailure = documentAccess && tokenCanWrite
+          ? {
+            code: "PERMISSION_DENIED",
+            message: `共有教材「${documentAccess.title ?? documentAccess.fileId}」（${documentAccess.fileId}）には編集権限がありません（role: ${documentAccess.role ?? "unknown"}）。`,
+            retryable: false,
+            nextAction: "読み取りだけで済ませるか、利用者にこの教材の編集権限（editor）を付与してもらってください。",
+          }
+          : {
+            code: "PERMISSION_DENIED",
+            message: `プロファイル "${profile.name}" には書き込み権限が必要ですが、このトークンは読み取り専用（access: ${identity.access}）です。`,
+            retryable: false,
+            nextAction: "利用者に書き込み権限のあるエージェント用トークンを発行してもらうか、読み取り専用の確認には `--task-profile read-only` を使ってください。",
+          };
         authCheck = {
           ok: false,
           checked: true,
           server: agent.origin,
           access: identity.access,
+          tokenCanWrite,
+          writeCheckScope,
           canWrite,
           requiresWrite,
           expiresAt: identity.expiresAt,
@@ -612,15 +658,24 @@ export async function runPreflight(options: PreflightOptions): Promise<{ result:
           serverRevision: identity.serverRevision,
           accessibleDocumentCount,
           accessibleWorkspaceCount,
+          ...(documentAccess ? { documentAccess } : {}),
           error: failure,
         };
         missing.push({ code: failure.code, message: failure.message, nextAction: failure.nextAction });
       } else {
+        const tokenOnlyNote = writeCheckScope === "token_only"
+          ? "トークンの権限（access）のみを確認しました。特定の共有教材への編集可否（閲覧者・共有範囲外など）は --document <fileId> を指定して確認してください。"
+          : undefined;
+        if (tokenOnlyNote && requiresWrite) {
+          warnings.push(tokenOnlyNote);
+        }
         authCheck = {
           ok: true,
           checked: true,
           server: agent.origin,
           access: identity.access,
+          tokenCanWrite,
+          writeCheckScope,
           canWrite,
           requiresWrite,
           expiresAt: identity.expiresAt,
@@ -628,6 +683,8 @@ export async function runPreflight(options: PreflightOptions): Promise<{ result:
           serverRevision: identity.serverRevision,
           accessibleDocumentCount,
           accessibleWorkspaceCount,
+          ...(documentAccess ? { documentAccess } : {}),
+          ...(tokenOnlyNote ? { note: tokenOnlyNote } : {}),
         };
       }
     } catch (error) {

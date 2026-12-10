@@ -1,24 +1,9 @@
-import { runSigma } from "./sigma";
+import { isMcpCommand, runSigma } from "./sigma";
 import { redactAgentSecrets, stringifyAgentOutput } from "./agent-client";
 import { describeFailure } from "./server-failure";
 
-function isMcpInvocation(argv: string[]): boolean {
-  const valueFlags = new Set(["--profile", "--state-dir"]);
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i]!;
-    if (arg === "--") return argv[i + 1] === "mcp";
-    if (valueFlags.has(arg)) {
-      i += 1;
-      continue;
-    }
-    if (arg.startsWith("-")) continue;
-    return arg === "mcp";
-  }
-  return false;
-}
-
 const args = process.argv.slice(2);
-const mcpMode = isMcpInvocation(args);
+const mcpMode = isMcpCommand(args);
 let redact = redactAgentSecrets;
 runSigma(args, (redactor) => { redact = redactor; }).then((result) => {
   if (!result) return; // stdout belongs to the MCP transport
