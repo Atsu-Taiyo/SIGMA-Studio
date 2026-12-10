@@ -505,6 +505,9 @@ export class DesktopSharedCatalog {
   }
   close(): void { ++this.visibilityGeneration; this.visible = false; if (this.timer) clearTimeout(this.timer); ++this.generation; }
   async start(source: LocalSharingTarget): Promise<CatalogSharingDetails> {
+    // Before anything of the share is written: public materials opened from links no longer go to this workspace,
+    // whichever account signs in later (that account's catalog does not know this workspace is shared).
+    if (source.kind === "workspace") await this.local.releaseLinkedMaterialWorkspace(source.workspaceId);
     const target = await this.mutate(async cache => {
       const existing = cache.nodeForLocal(source);
       const pendingShare = cache.data.operations[localTargetKey(source)];
@@ -766,11 +769,12 @@ export class DesktopSharedCatalog {
         return this.mutate(async cache => this.createdFile(await this.createNode(cache, parent, "document", input.document.metadata.title, input.document)));
       },
       privateFilePlace: async () => {
+        await this.account(); const cache = this.cache; if (!cache) return undefined;
+        return this.local.personalFilePlace(this.sharedPlaces(cache));
+      },
+      sharedPlaceIds: async () => {
         await this.account();
-        // Signed out there is no live catalog, yet a workspace I shared keeps its id on this PC: a copy put there now
-        // would be listed in the share once I sign in again. Every account's saved catalog still says which are shared.
-        const caches = this.cache ? [this.cache] : await CatalogCache.openSaved(this.directory);
-        return this.local.personalFilePlace(new Set([SHARED_ITEMS_WORKSPACE_ID, ...caches.flatMap(cache => [...this.sharedPlaces(cache)])]));
+        return this.cache && this.sharedPlaces(this.cache);
       },
       duplicateFile: async fileId => {
         await this.account(); const node = this.find(fileId, "document"); if (!node) return undefined;

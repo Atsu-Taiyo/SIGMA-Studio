@@ -130,16 +130,16 @@ export type ReceivedMaterial = { filePath: string; source: { url: string; host: 
 );
 
 /**
- * リンクの教材を、このPCだけの個人用ワークスペースに作る。共有しているワークスペースが既定 (優先) でも、
- * 共有のカタログで作らない (利用者が共有を選んでいない外の教材を、共有の相手へ配らない)。置き場所の決め方は
- * 端末用のコピー・回収した写しと同じ (`privateFilePlace`。すべてのワークスペースが共有中なら個人用を作る)。
+ * リンクの教材を、このPCだけに作る。共有のカタログでは作らない (利用者が共有を選んでいない外の教材を、
+ * 共有の相手へ配らない)。入れるのは、この機能が作った個人用ワークスペース「リンクから開いた教材」だけ
+ * (`createFileFromLink`)。既存のワークスペースから共有していないものを選ぶと、サインアウト中や別のアカウントでは
+ * 共有中のワークスペースを見分けられず、写しがそこへ入る。端末用のコピー・回収した写しの置き場所 (`privateFilePlace`) は変えない。
  */
 export async function createLinkedMaterialFile(
-  store: Pick<LocalSigmaDocStore, "privateFilePlace" | "withLocalLibrary" | "createFileFromDocument">,
+  store: Pick<LocalSigmaDocStore, "createFileFromLink">,
   material: LinkedMaterial,
 ): ReturnType<LocalSigmaDocStore["createFileFromDocument"]> {
-  const place = await store.privateFilePlace();
-  const created = await store.withLocalLibrary(() => store.createFileFromDocument({ ...place, document: material.document }));
+  const created = await store.createFileFromLink(material.document);
   const recoveryIssues = [...material.recoveryIssues, ...(created.recoveryIssues ?? [])];
   return recoveryIssues.length ? { ...created, recoveryIssues } : created;
 }

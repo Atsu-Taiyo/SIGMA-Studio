@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { CatalogNode, CatalogNodeId, SharedDocumentId } from "@/features/collaboration/model/catalog";
 import { buildWorkspaceRows } from "@/components/workspace/workspace-list-model";
 import { formatDateTime } from "@/components/workspace/workspace-format";
@@ -1034,7 +1034,30 @@ async function ownedSharedDefaultWorkspace(f: Awaited<ReturnType<typeof fixture>
     return prior(route, body);
   };
   await f.catalog.refresh();
-  return { workspaceId, root, sharedFileId: raw.files[0].fileId, creates };
+  return { workspaceId, root, sharedFileId: raw.files[0].fileId, creates, nodes: () => nodes };
+}
+
+/** The fallbacks of the public-material place (R3): none on the normal path. */
+async function linkFallbacks(directory: string): Promise<string[]> {
+  const log = await fs.readFile(path.join(directory, "data/logs/ledger.log"), "utf8").catch(() => "");
+  return log.split("\n").filter(Boolean).map(line => (JSON.parse(line) as { event: string }).event)
+    .filter(event => ["linked-material-catalog-unread", "linked-material-place-unread", "linked-material-place-unsaved"].includes(event));
+}
+const linkCopy = (f: Awaited<ReturnType<typeof fixture>>, title: string) =>
+  createLinkedMaterialFile(f.local, { document: createBlankDocument(title), recoveryIssues: [] });
+const savedCatalogFile = (directory: string, actor: string) =>
+  path.join(directory, `catalog-${createHash("sha256").update(actor).digest("hex")}.json`);
+
+/** Signed in as the owner, the copy is not listed in the workspace I share, and it is on this PC in an unshared workspace. */
+async function expectOutsideMyShare(f: Awaited<ReturnType<typeof fixture>>, workspaceId: string, fileId: string) {
+  const shared = await f.catalog.overview(workspaceId);
+  if (shared.state !== "ready") throw new Error("OVERVIEW_NOT_READY");
+  expect(shared.overview.workspaces.find(workspace => workspace.id === workspaceId)?.sharing).toBeDefined();
+  expect(shared.overview.files.map(file => file.fileId)).not.toContain(fileId);
+  const listed = (await f.local.listFiles()).find(file => file.fileId === fileId);
+  expect(listed?.workspaceId).toBeDefined();
+  expect(listed?.workspaceId).not.toBe(workspaceId);
+  expect(listed?.sharing).toBeUndefined();
 }
 
 it("creates a material with no place given (an import) through the catalog when my first workspace is shared", async () => {
@@ -1066,7 +1089,7 @@ it("creates a public material from a link on this PC only, even when my first wo
   expect(f.sessions.initialize).not.toHaveBeenCalled();
   expect(created.file.workspaceId).not.toBe(workspaceId);
   expect(created.file.sharing).toBeUndefined();
-  // It is in this PC's own library, in a personal workspace (made because the only one is shared).
+  // It is in this PC's own library, in the workspace made for public materials.
   const after = await f.local.getLocalLibrarySnapshot();
   expect(after.files.map(file => file.fileId)).toEqual([...before, created.file.fileId]);
   const listed = (await f.local.listFiles()).find(file => file.fileId === created.file.fileId);
@@ -1083,19 +1106,190 @@ it("keeps a public material opened while signed out out of the workspace I share
   // Signed out, this PC has no live catalog, but the workspace I shared keeps its id here.
   f.setActor(null);
   await f.catalog.refresh();
-  const created = await createLinkedMaterialFile(f.local, { document: createBlankDocument("サインアウト中の公開教材"), recoveryIssues: [] });
-  expect(created.file.workspaceId).not.toBe(workspaceId);
+  const created = await linkCopy(f, "サインアウト中の公開教材");
   f.setActor("participant");
   await f.catalog.refresh();
-  const shared = await f.catalog.overview(workspaceId);
+  await expectOutsideMyShare(f, workspaceId, created.file.fileId);
+  expect(creates).toEqual([]);
+});
+
+it("keeps a public material opened under another account out of the workspace I share, after I switch back", async () => {
+  const f = await fixture();
+  const { workspaceId, creates, nodes } = await ownedSharedDefaultWorkspace(f);
+  const mine = nodes();
+  // The other account's catalog does not have my share: to it, my shared workspace is just a workspace on this PC.
+  f.setActor("other"); f.setNodes([]);
+  await f.catalog.refresh();
+  const created = await linkCopy(f, "別のアカウントで開いた公開教材");
+  f.setActor("participant"); f.setNodes(mine);
+  await f.catalog.refresh();
+  await expectOutsideMyShare(f, workspaceId, created.file.fileId);
+  expect(creates).toEqual([]);
+});
+
+it("keeps a public material opened with no saved catalog out of the workspace I share, after the catalog comes back", async () => {
+  const f = await fixture();
+  const { workspaceId, creates } = await ownedSharedDefaultWorkspace(f);
+  f.setActor(null);
+  await f.catalog.refresh();
+  // My catalog is not on this PC while I open the link (cleared, or not copied yet), and comes back from a backup later.
+  const file = savedCatalogFile(f.directory, "participant");
+  const saved = await fs.readFile(file, "utf8");
+  await fs.rm(file);
+  const created = await linkCopy(f, "カタログが無いときの公開教材");
+  await fs.writeFile(file, saved);
+  f.setActor("participant");
+  await f.catalog.refresh();
+  await expectOutsideMyShare(f, workspaceId, created.file.fileId);
+  expect(creates).toEqual([]);
+});
+
+it("opens a public material even when a saved catalog is broken, and leaves that file as it is", async () => {
+  const f = await fixture();
+  const broken = savedCatalogFile(f.directory, "past");
+  await fs.writeFile(broken, "{ not a catalog");
+  f.setActor(null);
+  await f.catalog.refresh();
+  const signedOut = await linkCopy(f, "サインアウト中に開く");
+  // Signed in to the account whose catalog is broken, making the copy does not need that catalog either (it only helps).
+  f.setActor("past");
+  const signedIn = await linkCopy(f, "壊れたカタログのアカウントで開く");
+  f.setActor(null);
+  const raw = await f.local.getLocalLibrarySnapshot();
+  for (const created of [signedOut, signedIn]) {
+    expect(raw.files.find(file => file.fileId === created.file.fileId)?.workspaceId).toBe(created.file.workspaceId);
+    expect(await f.local.loadDocument(created.file.fileId)).toMatchObject({ docId: created.document.docId });
+  }
+  expect(signedIn.file.workspaceId).toBe(signedOut.file.workspaceId);
+  expect(await fs.readFile(broken, "utf8")).toBe("{ not a catalog");
+  // Signed out nothing reads saved catalogs; signed in, the unreadable catalog is counted.
+  expect(await linkFallbacks(f.directory)).toEqual(["linked-material-catalog-unread"]);
+});
+
+it("puts public materials only in the workspace made for them, and makes a new one once that workspace is shared", async () => {
+  const f = await fixture();
+  const mine = (await f.local.getLocalLibrarySnapshot()).activeWorkspaceId;
+  const first = await linkCopy(f, "1つ目");
+  const second = await linkCopy(f, "2つ目");
+  const dedicated = first.file.workspaceId;
+  expect(dedicated).not.toBe(mine);
+  expect(second.file.workspaceId).toBe(dedicated);
+  expect((await f.local.getLocalLibrarySnapshot()).workspaces.find(workspace => workspace.id === dedicated)?.name).toBe("リンクから開いた教材");
+  // Renamed, it is still the place: the id is what this PC records.
+  await f.local.withLocalLibrary(() => f.local.renameWorkspace(dedicated, "サイトの教材"));
+  expect((await linkCopy(f, "3つ目")).file.workspaceId).toBe(dedicated);
+
+  // I share it on this PC. From then on no link goes there, whichever account is signed in.
+  const root = { ...node("workspace"), ownerId: "participant", role: "owner" as const };
+  const prior = f.sessions.request;
+  f.sessions.request = async (route, body) => {
+    if (route === "/catalog/share/begin") return { operationId: "op", rootNodeId: root.id, state: "staging", stagedCount: 0, pendingDocumentIds: [] } as never;
+    if (route === "/catalog/share/stage") return { nodeId: randomUUID(), sharedDocumentId: (body as { kind: string }).kind === "document" ? randomUUID() : null, existing: false } as never;
+    if (route === "/catalog/share/complete") { f.setNodes([root]); return {} as never; }
+    return prior(route, body);
+  };
+  await f.catalog.start({ kind: "workspace", workspaceId: dedicated });
+  f.setActor("other"); f.setNodes([]);
+  await f.catalog.refresh();
+  const afterShare = await linkCopy(f, "共有した後");
+  expect(afterShare.file.workspaceId).not.toBe(dedicated);
+  expect(afterShare.file.workspaceId).not.toBe(mine);
+  f.setActor("participant"); f.setNodes([root]);
+  await f.catalog.refresh();
+  await expectOutsideMyShare(f, dedicated, afterShare.file.fileId);
+  // The new one is the place from now on.
+  expect((await linkCopy(f, "次のリンク")).file.workspaceId).toBe(afterShare.file.workspaceId);
+  expect(await linkFallbacks(f.directory)).toEqual([]);
+});
+
+it("makes a new workspace for public materials when the recorded one is gone, unreadable, or shown as shared by the catalog", async () => {
+  const f = await fixture();
+  const { workspaceId } = await ownedSharedDefaultWorkspace(f);
+  const record = path.join(f.directory, "data", "linked-material-place.json");
+  // A record that names my shared workspace (restored from an old backup, say): the signed-in catalog shows it shared.
+  await fs.writeFile(record, JSON.stringify({ workspaceId }));
+  const shown = await linkCopy(f, "共有と出る");
+  expect(shown.file.workspaceId).not.toBe(workspaceId);
+  await expectOutsideMyShare(f, workspaceId, shown.file.fileId);
+  // Deleted by the user.
+  await f.local.withLocalLibrary(() => f.local.deleteWorkspace(shown.file.workspaceId));
+  const afterDelete = await linkCopy(f, "消した後");
+  expect(afterDelete.file.workspaceId).not.toBe(shown.file.workspaceId);
+  expect(afterDelete.file.workspaceId).not.toBe(workspaceId);
+  // A record that cannot be read.
+  await fs.writeFile(record, "{");
+  const afterBroken = await linkCopy(f, "記録が壊れた後");
+  expect([workspaceId, afterDelete.file.workspaceId]).not.toContain(afterBroken.file.workspaceId);
+  expect(JSON.parse(await fs.readFile(record, "utf8"))).toEqual({ workspaceId: afterBroken.file.workspaceId });
+  expect(await linkFallbacks(f.directory)).toEqual(["linked-material-place-unread"]);
+});
+
+it.each([
+  ...(["participant", "other", null] as const).flatMap(actor => (["present", "missing", "broken"] as const).map(catalog => ({ actor, catalog }))),
+])("keeps a public material out of the workspace I share when $actor is signed in and my saved catalog is $catalog", async ({ actor, catalog }) => {
+  const f = await fixture();
+  const { workspaceId, creates, nodes } = await ownedSharedDefaultWorkspace(f);
+  const mine = nodes();
+  const file = savedCatalogFile(f.directory, "participant");
+  const saved = await fs.readFile(file, "utf8");
+  // A new catalog object, as after a restart, so that it reads what is on disk now.
+  const restart = () => { const next = new DesktopSharedCatalog(f.directory, f.local, f.sessions, vi.fn()); f.local.setLibraryAuthority(next.authority()); return next; };
+  if (catalog === "missing") await fs.rm(file);
+  if (catalog === "broken") await fs.writeFile(file, "{ not a catalog");
+  f.setActor(actor); f.setNodes(actor === "participant" ? mine : []);
+  const now = restart();
+  if (!(actor === "participant" && catalog === "broken")) await now.refresh();
+  const created = await linkCopy(f, `公開教材 ${actor} ${catalog}`);
+  expect(created.file.sharing).toBeUndefined();
+  // Device copies and recovered copies keep their place as before: none signed out, the catalog's choice signed in.
+  if (actor === null) expect(await f.local.privateFilePlace()).toEqual({});
+  else if (actor === "participant" && catalog === "broken") await expect(f.local.privateFilePlace()).rejects.toThrow();
+  else expect((await f.local.privateFilePlace()).workspaceId).toBeDefined();
+  // Back to my account with my catalog as it was.
+  await fs.writeFile(file, saved);
+  f.setActor("participant"); f.setNodes(mine);
+  const back = restart();
+  await back.refresh();
+  const shared = await back.overview(workspaceId);
   if (shared.state !== "ready") throw new Error("OVERVIEW_NOT_READY");
   expect(shared.overview.workspaces.find(workspace => workspace.id === workspaceId)?.sharing).toBeDefined();
-  expect(shared.overview.files.map(file => file.fileId)).not.toContain(created.file.fileId);
-  const listed = (await f.local.listFiles()).find(file => file.fileId === created.file.fileId);
-  expect(listed?.workspaceId).toBe(created.file.workspaceId);
-  expect(listed?.workspaceId).not.toBe(workspaceId);
-  expect(listed?.sharing).toBeUndefined();
+  expect(shared.overview.files.map(item => item.fileId)).not.toContain(created.file.fileId);
+  expect(created.file.workspaceId).not.toBe(workspaceId);
   expect(creates).toEqual([]);
+  expect(await linkFallbacks(f.directory)).toEqual(actor === "participant" && catalog === "broken" ? ["linked-material-catalog-unread"] : []);
+});
+
+it("does not also put a public material into an empty active workspace as its first material", async () => {
+  const f = await fixture();
+  const made = await f.local.createWorkspace("空のワークスペース");
+  if (made.state !== "ready") throw new Error("WORKSPACE_NOT_READY");
+  const empty = made.overview.activeWorkspaceId;
+  // Left empty on disk (the library fills an empty active workspace at its next write).
+  const libraryFile = path.join(f.directory, "data", "library.json");
+  const library = JSON.parse(await fs.readFile(libraryFile, "utf8")) as { activeWorkspaceId: string; files: { workspaceId: string }[] };
+  expect(library.activeWorkspaceId).toBe(empty);
+  library.files = library.files.filter(file => file.workspaceId !== empty);
+  await fs.writeFile(libraryFile, JSON.stringify(library));
+  const created = await linkCopy(f, "空のワークスペースには入れない");
+  const after = await f.local.getLocalLibrarySnapshot();
+  expect(after.files.filter(file => file.title.startsWith("空のワークスペースには入れない")).map(file => file.fileId)).toEqual([created.file.fileId]);
+  expect(created.file.workspaceId).not.toBe(empty);
+});
+
+it("keeps device copies and recovered copies where they went before, whatever catalogs this PC holds", async () => {
+  const f = await fixture();
+  const { workspaceId } = await ownedSharedDefaultWorkspace(f);
+  await fs.writeFile(savedCatalogFile(f.directory, "past"), "{ not a catalog");
+  // Signed in: the first workspace I do not share (made when there is none), as before.
+  const signedIn = await f.local.privateFilePlace();
+  expect(signedIn.workspaceId).toBeDefined();
+  expect(signedIn.workspaceId).not.toBe(workspaceId);
+  // Signed out there is no live catalog: no place is chosen, and saved catalogs are not read (a broken one does not stop it).
+  f.setActor(null);
+  await f.catalog.refresh();
+  expect(await f.local.privateFilePlace()).toEqual({});
+  await fs.rm(savedCatalogFile(f.directory, "participant"));
+  expect(await f.local.privateFilePlace()).toEqual({});
 });
 
 it("still creates a no-place material in an unshared first workspace on this PC only", async () => {

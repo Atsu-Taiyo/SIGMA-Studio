@@ -65,6 +65,15 @@ export type LedgerEvent =
   // (deferred) ものと、カタログを通らず端末だけにあったのを共有先へ上げ直した (adopted) もの。
   // MISS R3: 通常の作成ではどちらも出ない。
   | "shared-default-create-deferred"
+  // 公開リンクから開いた教材の置き場所 (`createFileFromLink`)。created は置き場所のワークスペースを作った
+  // (初めてのリンク、記録したものが消えた・共有された)、released は利用者がそのワークスペースの共有を始めた。
+  | "linked-material-workspace-created"
+  | "linked-material-workspace-released"
+  // 安全側に倒した経路 (R3。正常な経路では出ない): 今のカタログを読めずに記録だけで決めた (catalog-unread)、
+  // 記録を読めずに新しく作った (place-unread)、作ったワークスペースを記録できなかった (place-unsaved)。
+  | "linked-material-catalog-unread"
+  | "linked-material-place-unread"
+  | "linked-material-place-unsaved"
   | "document-version-capture-failed"
   | "document-version-cleanup-failed"
   | "document-version-index-tail-recovered"

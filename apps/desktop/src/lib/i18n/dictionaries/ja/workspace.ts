@@ -24,6 +24,8 @@ export const workspace = {
   untitledMaterial: "無題の教材",
   /** ワークスペースが 1 つも無いときに自動で作る既定のワークスペース名。 */
   defaultWorkspaceName: "マイ教材",
+  /** 公開サイトのリンク (「SIGMA Studio で開く」) から開いた教材を入れるために作るワークスペースの名前。 */
+  linkedMaterialWorkspaceName: "リンクから開いた教材",
   /** 教材を複製したときの題名。 */
   duplicatedTitle: "{{title}} のコピー",
   untitledTemplate: "無題のテンプレート",

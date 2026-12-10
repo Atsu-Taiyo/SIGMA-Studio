@@ -91,6 +91,9 @@ const LIBRARY_FILE_NAME = "library.json";
 // ここへ退避する。library.json 自体が読めない/パースできない時の復元元になる。
 const LIBRARY_BACKUP_FILE_NAME = "library.json.bak";
 const WORKSPACE_FILE_NAME = "workspace.json";
+// 公開リンクから開いた教材を入れる、その機能が作ったワークスペースの id (`createFileFromLink`)。
+// 台帳 (library.json) の形を変えないよう、別のファイルに置く。消えても壊れても、新しく作り直すだけで済む。
+const LINKED_MATERIAL_PLACE_FILE_NAME = "linked-material-place.json";
 const WORKSPACE_RECORD_ID = "default";
 const DOCUMENT_FILE_SUFFIX = ".sigmadoc.json";
 const WATCH_DEBOUNCE_MS = 120;
@@ -326,6 +329,9 @@ interface LedgerTransactionState {
 /** Application-owned authority runs before any local ledger lock. Undefined means local. */
 export type LibraryAuthority = {
   [K in "initializeWorkspace" | "saveWorkspace" | "listFiles" | "getWorkspaceOverview" | "createFileFromDocument" | "privateFilePlace" | "duplicateFile" | "deleteFile" | "renameWorkspace" | "deleteWorkspace" | "createFolder" | "updateFolder" | "deleteFolder" | "moveFileToFolder" | "moveFileToWorkspace"]: (...args: Parameters<LocalSigmaDocStore[K]>) => Promise<Awaited<ReturnType<LocalSigmaDocStore[K]>> | undefined>;
+} & {
+  /** The workspaces and folders the signed-in account's catalog shows as shared; undefined when signed out. */
+  sharedPlaceIds(): Promise<ReadonlySet<string> | undefined>;
 };
 
 export class LocalSigmaDocStore {
@@ -372,6 +378,7 @@ export class LocalSigmaDocStore {
   private readonly libraryBackupPath: string;
   private readonly libraryLockPath: string;
   private readonly workspacePath: string;
+  private readonly linkedMaterialPlacePath: string;
   private readonly ledgerLockOptions: { staleMs?: number; timeoutMs?: number; heartbeatMs?: number };
   private readonly watchFactory: LocalWatchFactory;
   private readonly watchRetryBaseMs: number;
@@ -415,6 +422,7 @@ export class LocalSigmaDocStore {
     this.libraryBackupPath = path.join(this.dataDir, LIBRARY_BACKUP_FILE_NAME);
     this.libraryLockPath = path.join(getLocksDir(this.dataDir), LIBRARY_LOCK_FILE_NAME);
     this.workspacePath = path.join(this.dataDir, WORKSPACE_FILE_NAME);
+    this.linkedMaterialPlacePath = path.join(this.dataDir, LINKED_MATERIAL_PLACE_FILE_NAME);
     const missingBodyGraceMs = options.missingBodyGraceMs ?? DEFAULT_MISSING_BODY_GRACE_MS;
     this.ledgerLockOptions = options.ledgerLock ?? {};
     this.watchFactory = options.watchFactory ?? (watch as LocalWatchFactory);
@@ -1025,6 +1033,68 @@ export class LocalSigmaDocStore {
       tx.markChanged();
       return { workspaceId: workspace.id, folderId: null };
     });
+  }
+
+  /**
+   * 公開リンクから開いた教材を、このPCだけに作る。入れるのは、この機能が作った個人用ワークスペース
+   * (「リンクから開いた教材」) だけで、その id を端末に記録する (`linked-material-place.json`)。
+   * 既存のワークスペースから「共有していないもの」を選ぶことはしない。共有の状態はサインインの有無・
+   * アカウント・カタログのキャッシュで変わり、確かめきれないため。記録したワークスペースが無い・消えた・
+   * 共有された (この端末で共有を始めた: `releaseLinkedMaterialWorkspace`、または今のカタログで共有と出る)
+   * ときは、新しく作る。カタログを読めなくても作る (今のカタログは補助で、記録が先に効く)。
+   * 置き場所の決定と作成は、台帳の同じトランザクションで行う (その間に共有が始まっても、写しは入らない)。
+   */
+  async createFileFromLink(document: SigmaDocument): Promise<LocalWorkspaceFileCreateResult> {
+    const turn = this.takeTabRecordTurn();
+    let shared: ReadonlySet<string> = new Set();
+    try {
+      shared = (await this.libraryAuthority?.sharedPlaceIds?.()) ?? shared;
+    } catch (error) {
+      logLedgerEvent(this.dataDir, "linked-material-catalog-unread", { error: error instanceof Error ? error.message : String(error) });
+    }
+    // No `initialDocument`: an empty active workspace (possibly one I share) must not get this material as its first one.
+    return this.withLedger("createFileFromLink", async (tx) => {
+      const workspaceId = await this.linkedMaterialWorkspace(tx, shared);
+      return this.createLocalFileFromDocument({ document, workspaceId, folderId: null }, {}, turn);
+    });
+  }
+
+  /** 共有を始めるワークスペースが、公開リンクの教材の置き場所なら、次からは使わない (次のリンクで作り直す)。 */
+  async releaseLinkedMaterialWorkspace(workspaceId: string): Promise<void> {
+    await this.withLedger("releaseLinkedMaterialWorkspace", async () => {
+      if (await this.readLinkedMaterialPlace() !== workspaceId) return;
+      await this.writeFileDurable(this.linkedMaterialPlacePath, JSON.stringify({ workspaceId: null, released: workspaceId }));
+      logLedgerEvent(this.dataDir, "linked-material-workspace-released", { workspaceId });
+    });
+  }
+
+  private async linkedMaterialWorkspace(tx: LedgerTransaction, shared: ReadonlySet<string>): Promise<string> {
+    const recorded = await this.readLinkedMaterialPlace();
+    if (recorded && !shared.has(recorded) && this.findVisibleWorkspace(tx.library, recorded)) return recorded;
+    const workspace = this.mintWorkspace(tx.library, true, createCurrentLocaleTranslator("workspace")("linkedMaterialWorkspaceName"));
+    tx.markChanged();
+    try {
+      await this.writeFileDurable(this.linkedMaterialPlacePath, JSON.stringify({ workspaceId: workspace.id }));
+    } catch (error) {
+      // Not recorded, so it is never chosen again: the next link makes another one. The material itself still opens.
+      logLedgerEvent(this.dataDir, "linked-material-place-unsaved", { workspaceId: workspace.id, error: error instanceof Error ? error.message : String(error) });
+    }
+    logLedgerEvent(this.dataDir, "linked-material-workspace-created", { workspaceId: workspace.id, replaced: recorded ?? null, shared: Boolean(recorded && shared.has(recorded)) });
+    return workspace.id;
+  }
+
+  /** The recorded workspace id, or null when there is none or the record cannot be read (a new place is made then). */
+  private async readLinkedMaterialPlace(): Promise<string | null> {
+    try {
+      const value: unknown = JSON.parse(await fs.readFile(this.linkedMaterialPlacePath, "utf8"));
+      const workspaceId = value && typeof value === "object" && "workspaceId" in value ? value.workspaceId : null;
+      return typeof workspaceId === "string" && workspaceId ? workspaceId : null;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        logLedgerEvent(this.dataDir, "linked-material-place-unread", { error: error instanceof Error ? error.message : String(error) });
+      }
+      return null;
+    }
   }
 
   /** タブの記録を書く要求を受け付けた順の番号 (`tabRecordTurns`)。main の中だけで使う。 */
@@ -1881,11 +1951,11 @@ export class LocalSigmaDocStore {
    * createWorkspace (ユーザーの明示操作) 以外でワークスペースを新設するのは
    * 必ずここを経由すること。
    */
-  private mintWorkspace(library: LocalLibraryRecord, libraryExisted: boolean): LocalWorkspaceRecord {
+  private mintWorkspace(library: LocalLibraryRecord, libraryExisted: boolean, name = "マイ教材"): LocalWorkspaceRecord {
     const now = new Date().toISOString();
     const workspace: LocalWorkspaceRecord = {
       id: createId("workspace"),
-      name: "マイ教材",
+      name,
       createdAt: now,
       updatedAt: now,
       deletedAt: null,

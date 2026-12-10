@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
@@ -175,6 +175,21 @@ test("opens public materials from links at startup, through open-url and a secon
     await expectOpened(page, "LINK_STARTUP", host);
     // The library gives the second copy its own name, as it does for any other duplicate title.
     expect((await titles(page)).filter((title) => title.startsWith("リンク"))).toEqual(["リンク open-url", "リンク 起動", "リンク 起動-2"]);
+    // Every copy goes to the one workspace made for public materials, not to the workspace the library started with.
+    const placed = await page.evaluate(async () => {
+      const overview = await window.desktopAPI!.storage.getWorkspaceOverview();
+      if (overview.state !== "ready") throw new Error("NO_LIBRARY");
+      const files = await window.desktopAPI!.storage.listFiles();
+      return { files: files.map((file) => ({ title: file.title, workspaceId: file.workspaceId })), workspaces: overview.overview.workspaces.map((workspace) => ({ id: workspace.id, name: workspace.name })) };
+    });
+    const linkPlaces = new Set(placed.files.filter((file) => file.title.startsWith("リンク")).map((file) => file.workspaceId));
+    expect(linkPlaces.size).toBe(1);
+    const [linkPlace] = linkPlaces;
+    expect(placed.workspaces.find((workspace) => workspace.id === linkPlace)?.name).toBe("リンクから開いた教材");
+    expect(placed.workspaces.filter((workspace) => workspace.id !== linkPlace)).not.toHaveLength(0);
+    // The safe-side paths of that place (R3) do not fire on the normal path.
+    const ledger = path.join(root, "profile", "data", "logs", "ledger.log");
+    expect(existsSync(ledger) ? readFileSync(ledger, "utf8") : "").not.toMatch(/linked-material-(?:catalog-unread|place-unread|place-unsaved)/);
     const savedFirst = await page.evaluate((fileId) => window.desktopAPI!.storage.loadDocument(fileId), startupCopy.fileId);
     expect(JSON.stringify(savedFirst)).toContain("EDIT_AFTER_LINK");
     // Only the secondary's primary downloaded: one request for each open, none from the exiting process.

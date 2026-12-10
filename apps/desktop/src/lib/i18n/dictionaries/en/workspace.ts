@@ -23,6 +23,7 @@ export const workspace = {
   },
   untitledMaterial: "Untitled material",
   defaultWorkspaceName: "My materials",
+  linkedMaterialWorkspaceName: "Opened from links",
   duplicatedTitle: "Copy of {{title}}",
   untitledTemplate: "Untitled template",
   untitledAsset: "Untitled asset",
