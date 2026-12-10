@@ -79,6 +79,19 @@ it("only lets the main editor receive and acknowledge OS-selected paths", async 
   expect(acknowledge).toHaveBeenCalledWith(1);
 });
 
+it("creates a linked material only for the main window, by its pending id", async () => {
+  const mainWindow = new BrowserWindow();
+  const createLinkedMaterial = vi.fn(async (id: number) => ({ fileId: `file_${id}` }));
+  registerFileIpc({ getMainWindow: () => mainWindow, createLinkedMaterial });
+  const create = mocks.handlers.get("file:create-linked-material")!;
+  await expect(create({ sender: {} }, 1)).rejects.toThrow("FORBIDDEN");
+  await expect(create({ sender: mainWindow.webContents }, "1")).rejects.toThrow("MATERIAL_UNAVAILABLE");
+  await expect(create({ sender: mainWindow.webContents }, 1.5)).rejects.toThrow("MATERIAL_UNAVAILABLE");
+  expect(createLinkedMaterial).not.toHaveBeenCalled();
+  expect(await create({ sender: mainWindow.webContents }, 3)).toEqual({ fileId: "file_3" });
+  expect(createLinkedMaterial).toHaveBeenCalledExactlyOnceWith(3);
+});
+
 const B5 = {
   surfaceId: "pdf_surface_test",
   revision: 4,

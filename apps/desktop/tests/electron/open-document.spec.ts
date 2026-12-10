@@ -185,3 +185,46 @@ test("quitting after a managed document fails to open preserves its bytes and re
     }
   }
 });
+
+test("opens relative file names with a colon from the launch arguments, at startup and from a second launch", async () => {
+  test.skip(!PREPARED, "Build Electron and either the static renderer or a private development server first.");
+  test.skip(process.platform === "win32", "Windows file names cannot contain a colon.");
+  test.setTimeout(150_000);
+  const root = mkdtempSync(path.join(os.tmpdir(), "sigma-os-open-colon-"));
+  // A name like `Unit: review.sigma` looks like `scheme:` but is a file next to the working directory.
+  writeFileSync(path.join(root, "Unit: review.sigma"), JSON.stringify(source("COLON_STARTUP")));
+  writeFileSync(path.join(root, "Part 2: 微分.sigma"), JSON.stringify(source("COLON_SECOND")));
+  const env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
+  delete env.ELECTRON_RUN_AS_NODE;
+  env.SIGMA_STUDIO_USER_DATA_DIR = path.join(root, "profile");
+  let app: ElectronApplication | undefined;
+  try {
+    app = await electron.launch({ args: [APP_ROOT, "Unit: review.sigma"], cwd: root, env, chromiumSandbox: true });
+    const page = await app.firstWindow();
+    await expect(page.locator(BODY).first()).toContainText("COLON_STARTUP", { timeout: 90_000 });
+    await expect(page.locator("[data-startup-splash]")).toHaveCount(0, { timeout: 30_000 });
+    const executable = await app.evaluate(() => process.execPath);
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(executable, [APP_ROOT, "Part 2: 微分.sigma"], {
+        cwd: root, env: { ...env, NODE_ENV: process.env.NODE_ENV }, stdio: ["ignore", "ignore", "pipe"],
+      });
+      let stderr = "";
+      child.stderr.setEncoding("utf8");
+      child.stderr.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-16_384); });
+      const timer = setTimeout(() => { child.kill(); reject(new Error(`Secondary launch did not exit\n${stderr}`)); }, 30_000);
+      child.once("error", (error) => { clearTimeout(timer); reject(error); });
+      child.once("close", (code, signal) => {
+        clearTimeout(timer);
+        if (code === 0) resolve();
+        else reject(new Error(`Secondary exit ${code}, signal ${signal}\n${stderr}`));
+      });
+    });
+    await expect(page.locator(BODY).first()).toContainText("COLON_SECOND");
+    const titles = (await page.evaluate(() => window.desktopAPI!.storage.listFiles())).map((file) => file.title);
+    expect(titles).toEqual(expect.arrayContaining(["Unit: review", "Part 2: 微分"]));
+    await expect(page.locator('[data-testid="app-crash-screen"]')).toHaveCount(0);
+  } finally {
+    await app?.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});

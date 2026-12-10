@@ -823,6 +823,24 @@ export const editor = {
     incomplete: "再現できていない記号・図・書式があります。元の内容と見比べてからお使いください。",
     substitutedFonts: "次のフォントを代替しました。文字の形が元と異なります。",
   },
+  // 公開サイトの「SIGMA Studio で開く」リンク (sigma-studio://open?url=…) で開けなかったとき。
+  materialLink: {
+    failedTitle: "教材を開けませんでした",
+    source: "配り元",
+    downloadHint: "サイトから教材ファイル（.sigma）をダウンロードし、ファイルを開いて使うこともできます。",
+    failure: {
+      invalid: "リンクの形が正しくありません。",
+      scheme: "安全な接続（https）で配られている教材だけを開けます。",
+      origin: "この配り元の教材は、リンクからは開けません。",
+      path: "リンクが教材ファイル（.sigma）を指していません。",
+      redirect: "教材の置き場所が、開けない場所へ移されていました。",
+      network: "配り元につながりませんでした。インターネットへの接続を確かめて、もう一度お試しください。",
+      notFound: "配り元に教材が見つかりませんでした。",
+      http: "配り元から教材を受け取れませんでした。しばらくしてから、もう一度お試しください。",
+      tooLarge: "教材ファイルが大きすぎます（上限は16MB）。",
+      format: "SIGMA Studio の教材ファイルとして読めませんでした。",
+    },
+  },
   extensions: {
     folder: {
       "running": "フォルダを変換中…",

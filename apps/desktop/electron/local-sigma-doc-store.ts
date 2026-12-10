@@ -137,6 +137,8 @@ export interface LocalWorkspaceState {
 export interface LocalWorkspaceSummary {
   sharingPending?: boolean;
   sharing?: import("@/lib/runtime/shared-catalog").LibrarySharingMetadata;
+  /** Made by the app for materials opened from public links. It and its folders cannot be shared. */
+  linkedMaterials?: true;
   id: string;
   name: string;
   createdAt: string;
@@ -326,6 +328,9 @@ interface LedgerTransactionState {
 /** Application-owned authority runs before any local ledger lock. Undefined means local. */
 export type LibraryAuthority = {
   [K in "initializeWorkspace" | "saveWorkspace" | "listFiles" | "getWorkspaceOverview" | "createFileFromDocument" | "privateFilePlace" | "duplicateFile" | "deleteFile" | "renameWorkspace" | "deleteWorkspace" | "createFolder" | "updateFolder" | "deleteFolder" | "moveFileToFolder" | "moveFileToWorkspace"]: (...args: Parameters<LocalSigmaDocStore[K]>) => Promise<Awaited<ReturnType<LocalSigmaDocStore[K]>> | undefined>;
+} & {
+  /** The workspaces and folders the signed-in account's catalog shows as shared; undefined when signed out. */
+  sharedPlaceIds(): Promise<ReadonlySet<string> | undefined>;
 };
 
 export class LocalSigmaDocStore {
@@ -1025,6 +1030,48 @@ export class LocalSigmaDocStore {
       tx.markChanged();
       return { workspaceId: workspace.id, folderId: null };
     });
+  }
+
+  /**
+   * 公開リンクから開いた教材を、このPCだけに作る。入れるのは、この機能が作った個人用ワークスペース
+   * (「リンクから開いた教材」) だけ。その印は台帳のワークスペースの行に持つ (`linkedMaterials`)。
+   * 台帳と一緒に保存・復元されるので、台帳の外の記録のように台帳とずれない。
+   * 既存のワークスペースから「共有していないもの」を選ぶことはしない。共有の状態はサインインの有無・
+   * アカウント・カタログのキャッシュで変わり、確かめきれないため。代わりに、このワークスペースと
+   * その中のフォルダは共有できない (`DesktopSharedCatalog.start` が断る)。
+   * 印のあるワークスペースが無い・消えたときは、新しく作る。カタログを読めなくても作る。
+   * 置き場所の決定と作成は、台帳の同じトランザクションで行う。
+   */
+  async createFileFromLink(document: SigmaDocument): Promise<LocalWorkspaceFileCreateResult> {
+    const turn = this.takeTabRecordTurn();
+    // Only a safety check: this workspace cannot be shared, so the catalog never shows it shared on the normal path.
+    let shared: ReadonlySet<string> = new Set();
+    try {
+      shared = (await this.libraryAuthority?.sharedPlaceIds?.()) ?? shared;
+    } catch (error) {
+      logLedgerEvent(this.dataDir, "linked-material-catalog-unread", { error: error instanceof Error ? error.message : String(error) });
+    }
+    // No `initialDocument`: an empty active workspace (possibly one I share) must not get this material as its first one.
+    return this.withLedger("createFileFromLink", async (tx) => {
+      const workspaceId = this.linkedMaterialWorkspace(tx, shared);
+      return this.createLocalFileFromDocument({ document, workspaceId, folderId: null }, {}, turn);
+    });
+  }
+
+  private linkedMaterialWorkspace(tx: LedgerTransaction, shared: ReadonlySet<string>): string {
+    const marked = this.getVisibleWorkspaces(tx.library).filter(workspace => workspace.linkedMaterials);
+    for (const workspace of marked) {
+      if (!shared.has(workspace.id)) return workspace.id;
+      // Shared all the same (a build that did not refuse it, say): it stops being the place, and a new one is made.
+      delete workspace.linkedMaterials;
+      tx.markChanged();
+      logLedgerEvent(this.dataDir, "linked-material-workspace-unmarked", { workspaceId: workspace.id });
+    }
+    const workspace = this.mintWorkspace(tx.library, true, createCurrentLocaleTranslator("workspace")("linkedMaterialWorkspaceName"));
+    workspace.linkedMaterials = true;
+    tx.markChanged();
+    logLedgerEvent(this.dataDir, "linked-material-workspace-created", { workspaceId: workspace.id });
+    return workspace.id;
   }
 
   /** タブの記録を書く要求を受け付けた順の番号 (`tabRecordTurns`)。main の中だけで使う。 */
@@ -1881,11 +1928,11 @@ export class LocalSigmaDocStore {
    * createWorkspace (ユーザーの明示操作) 以外でワークスペースを新設するのは
    * 必ずここを経由すること。
    */
-  private mintWorkspace(library: LocalLibraryRecord, libraryExisted: boolean): LocalWorkspaceRecord {
+  private mintWorkspace(library: LocalLibraryRecord, libraryExisted: boolean, name = "マイ教材"): LocalWorkspaceRecord {
     const now = new Date().toISOString();
     const workspace: LocalWorkspaceRecord = {
       id: createId("workspace"),
-      name: "マイ教材",
+      name,
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -2474,6 +2521,7 @@ export class LocalSigmaDocStore {
         name: workspace.name,
         createdAt: workspace.createdAt,
         updatedAt: workspace.updatedAt,
+        ...(workspace.linkedMaterials ? { linkedMaterials: true as const } : {}),
       })),
       folders: folders.map((folder) => ({
         id: folder.id,

@@ -124,6 +124,8 @@ export interface CreateFileFromDocumentInput {
 export interface WorkspaceSummary {
   sharingPending?: boolean;
   sharing?: LibrarySharingMetadata;
+  /** Made by the app for materials opened from public links. It and its folders cannot be shared. */
+  linkedMaterials?: true;
   id: string;
   name: string;
   createdAt: string;

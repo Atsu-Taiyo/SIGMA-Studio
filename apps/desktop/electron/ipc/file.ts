@@ -112,6 +112,8 @@ export interface RegisterFileIpcDeps {
   getMainWindow: () => BrowserWindow | null;
   resolveSessionImage?: (source: string) => Promise<string>;
   externalDocumentOpenQueue?: Pick<ExternalDocumentOpenQueue, "readNext" | "acknowledge">;
+  /** A public material from a link, created by main on this PC only (`createLinkedMaterialFile`). */
+  createLinkedMaterial?: (id: number) => Promise<unknown>;
 }
 
 export function registerFileIpc(deps: RegisterFileIpcDeps): void {
@@ -124,6 +126,11 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
   ipcMain.handle("file:acknowledge-open-document", (event, id: number) => {
     if (event.sender !== getMainWindow()?.webContents) return;
     deps.externalDocumentOpenQueue?.acknowledge(id);
+  });
+  ipcMain.handle("file:create-linked-material", async (event, id: unknown) => {
+    if (event.sender !== getMainWindow()?.webContents) throw new Error("FORBIDDEN");
+    if (typeof id !== "number" || !Number.isInteger(id) || !deps.createLinkedMaterial) throw new Error("MATERIAL_UNAVAILABLE");
+    return deps.createLinkedMaterial(id);
   });
 
   async function exportDocument(
