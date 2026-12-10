@@ -618,13 +618,17 @@ type SupervisedExit = { code: number | null; signal: NodeJS.Signals | null } | {
 const CHROMIUM_SUPERVISOR = `
 const { spawn } = require("node:child_process");
 const { closeSync } = require("node:fs");
-const killGroup = () => process.kill(-process.pid, "SIGKILL");
+const signalGroup = (signal) => process.kill(-process.pid, signal);
+const killGroup = () => signalGroup("SIGKILL");
 
 // Only the CLI has the other end of the IPC channel. It closes even when the CLI is killed.
 process.once("disconnect", killGroup);
 if (!process.connected) killGroup();
-// The CLI sets the grace period when it sends SIGTERM to the group. Keep watching in case it dies then.
+// Stay alive during the grace period so an IPC disconnect can still stop the group.
 process.on("SIGTERM", () => {});
+process.on("message", (signal) => {
+  if (signal === "SIGTERM" || signal === "SIGKILL") signalGroup(signal);
+});
 
 const [file, ...args] = process.argv.slice(1);
 const browser = spawn(file, args, { stdio: ["ignore", "ignore", "inherit", 3, 4] });
@@ -639,22 +643,6 @@ function finish(status) {
 browser.once("exit", (code, signal) => finish({ code, signal }));
 browser.once("error", (error) => finish({ error: error.message }));
 `;
-
-/**
- * Process groups of Chromiums started for an export that have not ended yet. A CLI that exits without
- * its cleanup (a second Ctrl-C) ends them with it: in a group of their own, the terminal's Ctrl-C no
- * longer reaches them.
- */
-const runningGroups = new Set<number>();
-let groupsEndWithProcess = false;
-
-function killGroup(pid: number, signal: NodeJS.Signals): void {
-  try {
-    process.kill(-pid, signal);
-  } catch {
-    // The group has already ended.
-  }
-}
 
 /**
  * A Chrome DevTools Protocol connection over `--remote-debugging-pipe` (fd 3 in, fd 4 out,
@@ -672,12 +660,8 @@ export class Chromium {
   private ending: Promise<void> | undefined;
   private readonly stderr: string[] = [];
 
-  /** `group`: the process leads a process group of its own, which is signalled as a whole. */
-  private constructor(private readonly process: ChildProcess, private readonly input: Writable, output: Readable, private readonly group: boolean) {
-    process.once("close", () => {
-      this.closed = true;
-      if (group && process.pid) runningGroups.delete(process.pid);
-    });
+  private constructor(private readonly process: ChildProcess, private readonly input: Writable, output: Readable, private readonly supervised: boolean) {
+    process.once("close", () => { this.closed = true; });
     output.setEncoding("utf8");
     output.on("data", (chunk: string) => this.receive(chunk));
     process.stderr?.setEncoding("utf8");
@@ -706,32 +690,21 @@ export class Chromium {
    * `signal` stops the launch: Chromium is ended without waiting for it to answer (`terminate`), and the
    * launch fails with the signal's reason.
    *
-   * With a `signal`, outside Windows, Chromium starts in a process group of its own, so that ending it also
-   * ends what it started, such as the browser a launcher script runs without `exec`. The terminal's Ctrl-C
-   * and hangup then reach only the CLI, which ends the group through `signal`. On macOS and Linux, the
-   * supervisor starts the browser in the group and ends the group if the CLI dies before cleanup.
+   * For a macOS or Linux export (`signal` provided), the supervisor launches Chromium in its own group.
+   * The CLI requests shutdown over IPC. If the CLI exits early, IPC disconnects and the supervisor stops
+   * its group, including any browser started by a launcher script without `exec`.
    */
   static async launch(file: string, userDataDir: string, signal?: AbortSignal): Promise<Chromium> {
     signal?.throwIfAborted();
-    const group = Boolean(signal) && process.platform !== "win32";
-    const supervised = group && (process.platform === "darwin" || process.platform === "linux");
+    const supervised = Boolean(signal) && (process.platform === "darwin" || process.platform === "linux");
     const args = chromiumArguments(userDataDir);
     const env = buildCliChildEnv(CHROMIUM_ENV_KEYS, WINDOWS_CHROMIUM_ENV_KEYS, []);
     const child = supervised
       ? spawn(process.execPath, ["-e", CHROMIUM_SUPERVISOR, "--", file, ...args], {
         stdio: ["ignore", "ignore", "pipe", "pipe", "pipe", "ipc"], detached: true, env,
       })
-      : spawn(file, args, { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"], detached: group, env });
-    if (group && child.pid) {
-      runningGroups.add(child.pid);
-      if (!groupsEndWithProcess) {
-        groupsEndWithProcess = true;
-        process.on("exit", () => {
-          for (const pid of runningGroups) killGroup(pid, "SIGKILL");
-        });
-      }
-    }
-    const browser = new Chromium(child, child.stdio[3] as Writable, child.stdio[4] as Readable, group);
+      : spawn(file, args, { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"], env });
+    const browser = new Chromium(child, child.stdio[3] as Writable, child.stdio[4] as Readable, supervised);
     const stop = () => void browser.terminate();
     signal?.addEventListener("abort", stop, { once: true });
     try {
@@ -804,7 +777,7 @@ export class Chromium {
   terminate(): Promise<void> {
     this.fail(new Error("Chromium を止めました。"));
     return this.ending ??= (async () => {
-      if (!this.closed) this.kill("SIGTERM");
+      if (!this.closed) this.stopProcess("SIGTERM");
       await this.settle(2_000);
     })();
   }
@@ -815,8 +788,9 @@ export class Chromium {
    */
   private async settle(graceMs: number): Promise<void> {
     if (await this.ended(graceMs)) return;
-    this.kill("SIGKILL");
+    this.stopProcess("SIGKILL");
     if (await this.ended(2_000)) return;
+    if (this.supervised && this.process.connected) this.process.disconnect();
     for (const stream of this.process.stdio) stream?.destroy();
     this.process.unref();
   }
@@ -836,12 +810,17 @@ export class Chromium {
     });
   }
 
-  private kill(signal: NodeJS.Signals): void {
-    if (this.group && this.process.pid) {
-      killGroup(this.process.pid, signal);
-    } else {
-      this.process.kill(signal);
+  private stopProcess(signal: "SIGTERM" | "SIGKILL"): void {
+    const child = this.process;
+    if (!this.supervised) {
+      if (child.exitCode === null && child.signalCode === null) child.kill(signal);
+      return;
     }
+    // A pipe can outlive the supervisor. Only the supervisor can signal its own group.
+    if (!child.connected) return;
+    child.send(signal, (error) => {
+      if (error && child.connected) child.disconnect();
+    });
   }
 
   private receive(chunk: string): void {

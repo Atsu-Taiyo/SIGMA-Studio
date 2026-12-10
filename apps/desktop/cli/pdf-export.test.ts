@@ -573,6 +573,72 @@ setInterval(() => undefined, 60_000);
   }
 }, 30_000);
 
+it.skipIf(process.platform !== "darwin" && process.platform !== "linux")("does not signal the old group when a pipe stays open after the supervisor exits", async () => {
+  const supervisorPidFile = path.join(directory, "supervisor.pid");
+  const release = path.join(directory, "release-pipe");
+  const cdp = path.join(directory, "chromium-with-retained-pipe.cjs");
+  const holder = `const fs = require("node:fs");
+const stop = ${JSON.stringify(release)};
+setInterval(() => {
+  if (fs.existsSync(stop) || !fs.existsSync(${JSON.stringify(directory)})) process.exit(0);
+}, 50);
+setTimeout(() => process.exit(0), 20_000).unref();
+`;
+  writeFileSync(cdp, `const { spawn } = require("node:child_process");
+const { writeFileSync } = require("node:fs");
+const { Socket } = require("node:net");
+writeFileSync(${JSON.stringify(supervisorPidFile)}, String(process.ppid));
+// This process escapes the supervisor's group but holds its stderr open.
+spawn(process.execPath, ["-e", ${JSON.stringify(holder)}], {
+  detached: true, stdio: ["ignore", "ignore", "inherit"],
+}).unref();
+const input = new Socket({ fd: 3, readable: true, writable: false });
+const output = new Socket({ fd: 4, readable: false, writable: true });
+let buffer = "";
+input.setEncoding("utf8").on("data", (chunk) => {
+  buffer += chunk;
+  let end;
+  while ((end = buffer.indexOf("\\0")) !== -1) {
+    const { id, method } = JSON.parse(buffer.slice(0, end));
+    buffer = buffer.slice(end + 1);
+    output.write(JSON.stringify({ id, result: {} }) + "\\0");
+    if (method === "Browser.close") output.end(() => process.exit(0));
+  }
+});
+`);
+  const executable = fakeExecutable("retained-pipe", "chromium");
+  writeFileSync(executable, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(cdp)} "$@"\n`);
+
+  // Capture numeric group signals in the CLI process instead of delivering them to any group.
+  const kill = process.kill;
+  const groupSignals: Array<{ pid: number; signal?: string | number }> = [];
+  vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+    if (pid >= 0) return kill(pid, signal);
+    groupSignals.push({ pid, signal });
+    return true;
+  });
+
+  try {
+    const browser = await Chromium.launch(executable, directory, new AbortController().signal);
+    const supervisorPid = Number(readFileSync(supervisorPidFile, "utf8"));
+    let finished = false;
+    const started = performance.now();
+    const closing = browser.close().then(() => { finished = true; });
+    await vi.waitFor(() => expect(() => kill(supervisorPid, 0)).toThrow(), { timeout: 3_000 });
+    expect(finished, "stderr is still held open after the supervisor has exited").toBe(false);
+    await closing;
+    expect(performance.now() - started).toBeLessThan(10_000);
+    expect(groupSignals).toEqual([]);
+  } finally {
+    writeFileSync(release, "");
+  }
+}, 15_000);
+
+it.skipIf(process.platform !== "darwin" && process.platform !== "linux")("reports a browser spawn error from the supervisor", async () => {
+  await expect(Chromium.launch(path.join(directory, "missing-chromium"), directory, new AbortController().signal))
+    .rejects.toMatchObject({ code: "CHROMIUM_LAUNCH_FAILED", message: expect.stringContaining("ENOENT") });
+});
+
 it("repairs a Chromium in place that cannot start only when --with-deps is given: installs the OS libraries and launches it again", async () => {
   const chromium = chromiumNeedingDeps();
   const empty = path.join(directory, "deps-empty");
