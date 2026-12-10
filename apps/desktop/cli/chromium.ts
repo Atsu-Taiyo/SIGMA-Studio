@@ -1,5 +1,6 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { accessSync, constants, readdirSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
@@ -11,7 +12,7 @@ declare const __SIGMA_CLI_PLAYWRIGHT_VERSION__: string | undefined;
  * The Playwright release whose browser build the CLI is tested with (the version in the lockfile).
  * Its installer is the official way to get Chromium for Testing's headless shell onto a VM.
  */
-const PLAYWRIGHT_VERSION = typeof __SIGMA_CLI_PLAYWRIGHT_VERSION__ === "string" ? __SIGMA_CLI_PLAYWRIGHT_VERSION__ : "1.65.2";
+export const PLAYWRIGHT_VERSION = typeof __SIGMA_CLI_PLAYWRIGHT_VERSION__ === "string" ? __SIGMA_CLI_PLAYWRIGHT_VERSION__ : "1.65.2";
 export const CHROMIUM_INSTALL_COMMAND = `npx -y playwright@${PLAYWRIGHT_VERSION} install --with-deps --only-shell chromium`;
 
 /** The variables the search reads; `process.env` by default. */
@@ -20,16 +21,126 @@ type Environment = Readonly<Record<string, string | undefined>>;
 /** Explicit path to a Chromium or Chrome executable. Checked first. */
 export const CHROMIUM_ENV = "SIGMA_CHROMIUM";
 
+export type ChromiumSource = "env" | "playwright" | "puppeteer" | "path" | "system";
+
+export interface ChromiumSearchOptions {
+  platform?: NodeJS.Platform;
+  arch?: string;
+  includeSystemPaths?: boolean;
+}
+
+export interface ChromiumInspection {
+  available: boolean;
+  executable: string | null;
+  source: ChromiumSource | null;
+  platform: NodeJS.Platform;
+  arch: string;
+  installCommand: string;
+  installCommandWithoutDeps: string;
+  searched: string[];
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+export interface ChromiumInstallOptions {
+  env?: Environment;
+  platform?: NodeJS.Platform;
+  arch?: string;
+  includeSystemPaths?: boolean;
+  force?: boolean;
+  withoutDeps?: boolean;
+  dryRun?: boolean;
+  verify?: boolean;
+  runInstaller?: (command: string, args: string[], env: Environment) => { status: number | null; stderr?: string; error?: Error };
+}
+
+export interface ChromiumInstallResult {
+  installed: boolean;
+  alreadyInstalled: boolean;
+  dryRun?: boolean;
+  executable: string | null;
+  source: ChromiumSource | null;
+  command: string;
+  platform: NodeJS.Platform;
+  arch: string;
+  withDeps: boolean;
+  verified?: { product: string; userAgent: string };
+  warnings?: string[];
+}
+
+export function chromiumInstallCommand(platform: NodeJS.Platform = process.platform, options: { withDeps?: boolean } = {}): string {
+  const withDeps = platform === "linux" && options.withDeps !== false;
+  return `npx -y playwright@${PLAYWRIGHT_VERSION} install ${withDeps ? "--with-deps " : ""}--only-shell chromium`;
+}
+
 const PLAYWRIGHT_EXECUTABLES: Record<string, string[][]> = {
   "linux-x64": [["chrome-headless-shell-linux64", "chrome-headless-shell"], ["chrome-linux64", "chrome"], ["chrome-linux", "chrome"]],
   "linux-arm64": [["chrome-headless-shell-linux-arm64", "chrome-headless-shell"], ["chrome-linux-arm64", "chrome"], ["chrome-linux", "chrome"]],
-  "darwin-arm64": [["chrome-headless-shell-mac-arm64", "chrome-headless-shell"], ["chrome-mac-arm64", "Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing"]],
-  "darwin-x64": [["chrome-headless-shell-mac-x64", "chrome-headless-shell"], ["chrome-mac-x64", "Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing"]],
+  "darwin-arm64": [
+    ["chrome-headless-shell-mac-arm64", "chrome-headless-shell"],
+    ["chrome-mac-arm64", "Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing"],
+    ["chrome-mac-arm64", "Chromium.app", "Contents", "MacOS", "Chromium"],
+    ["chrome-mac", "Chromium.app", "Contents", "MacOS", "Chromium"],
+  ],
+  "darwin-x64": [
+    ["chrome-headless-shell-mac-x64", "chrome-headless-shell"],
+    ["chrome-mac-x64", "Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing"],
+    ["chrome-mac", "Chromium.app", "Contents", "MacOS", "Chromium"],
+  ],
 };
-const PATH_EXECUTABLES = ["chrome-headless-shell", "chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome"];
-const MAC_APPLICATIONS = [
+const PUPPETEER_EXECUTABLES: Record<string, { shell: string[]; chrome: string[] }> = {
+  "linux-x64": {
+    shell: ["chrome-headless-shell-linux64", "chrome-headless-shell"],
+    chrome: ["chrome-linux64", "chrome"],
+  },
+  "linux-arm64": {
+    shell: ["chrome-headless-shell-linux-arm64", "chrome-headless-shell"],
+    chrome: ["chrome-linux-arm64", "chrome"],
+  },
+  "darwin-arm64": {
+    shell: ["chrome-headless-shell-mac-arm64", "chrome-headless-shell"],
+    chrome: ["chrome-mac-arm64", "Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing"],
+  },
+  "darwin-x64": {
+    shell: ["chrome-headless-shell-mac-x64", "chrome-headless-shell"],
+    chrome: ["chrome-mac-x64", "Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing"],
+  },
+};
+const PATH_EXECUTABLES = [
+  "chrome-headless-shell",
+  "chromium",
+  "chromium-browser",
+  "google-chrome",
+  "google-chrome-stable",
+  "microsoft-edge",
+  "microsoft-edge-stable",
+  "brave-browser",
+  "chrome",
+];
+const MAC_SYSTEM_APPLICATIONS = [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
+  "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
+  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+  "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+  "/opt/homebrew/bin/chromium",
+  "/usr/local/bin/chromium",
+];
+const MAC_USER_APPLICATIONS = [
+  ["Applications", "Google Chrome.app", "Contents", "MacOS", "Google Chrome"],
+  ["Applications", "Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing"],
+  ["Applications", "Chromium.app", "Contents", "MacOS", "Chromium"],
+];
+const LINUX_SYSTEM_EXECUTABLES = [
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  "/usr/bin/google-chrome",
+  "/usr/bin/google-chrome-stable",
+  "/usr/bin/microsoft-edge",
+  "/usr/bin/microsoft-edge-stable",
+  "/usr/bin/brave-browser",
+  "/snap/bin/chromium",
 ];
 
 function executable(file: string): boolean {
@@ -41,61 +152,311 @@ function executable(file: string): boolean {
   }
 }
 
+function playwrightCacheRoots(env: Environment, platform: NodeJS.Platform, includeSystemPaths: boolean): string[] {
+  const home = env.HOME || os.homedir();
+  if (env.PLAYWRIGHT_BROWSERS_PATH && env.PLAYWRIGHT_BROWSERS_PATH !== "0") {
+    return [env.PLAYWRIGHT_BROWSERS_PATH];
+  }
+  if (platform === "darwin") {
+    return [path.join(home, "Library", "Caches", "ms-playwright")];
+  }
+  const roots = [path.join(env.XDG_CACHE_HOME || path.join(home, ".cache"), "ms-playwright")];
+  if (includeSystemPaths) roots.push("/ms-playwright");
+  return [...new Set(roots)];
+}
+
 /**
  * Browsers installed by `playwright install`, newest revision first, the headless shell before full
  * Chromium. Like Playwright, `PLAYWRIGHT_BROWSERS_PATH` replaces the default cache directory.
  */
-function playwrightBrowsers(env: Environment): string[] {
-  const home = env.HOME || os.homedir();
-  const root = env.PLAYWRIGHT_BROWSERS_PATH && env.PLAYWRIGHT_BROWSERS_PATH !== "0"
-    ? env.PLAYWRIGHT_BROWSERS_PATH
-    : process.platform === "darwin"
-      ? path.join(home, "Library", "Caches", "ms-playwright")
-      : path.join(env.XDG_CACHE_HOME || path.join(home, ".cache"), "ms-playwright");
-  const layouts = PLAYWRIGHT_EXECUTABLES[`${process.platform}-${process.arch}`] ?? [];
+function playwrightBrowsers(env: Environment, platform: NodeJS.Platform, arch: string, includeSystemPaths: boolean): { found: string[]; roots: string[] } {
+  const roots = playwrightCacheRoots(env, platform, includeSystemPaths);
+  const layouts = PLAYWRIGHT_EXECUTABLES[`${platform}-${arch}`] ?? [];
   const found: Array<{ file: string; shell: boolean; revision: number }> = [];
-  let names: string[] = [];
-  try {
-    names = readdirSync(root);
-  } catch {
-    // No browsers installed this way.
-  }
-  for (const name of names) {
-    const match = /^(chromium_headless_shell|chromium)-(\d+)$/.exec(name);
-    if (!match) continue;
-    for (const layout of layouts) {
-      const file = path.join(root, name, ...layout);
-      if (executable(file)) found.push({ file, shell: match[1] === "chromium_headless_shell", revision: Number(match[2]) });
+  for (const root of roots) {
+    let names: string[] = [];
+    try {
+      names = readdirSync(root);
+    } catch {
+      // No browsers installed this way.
+    }
+    for (const name of names) {
+      const match = /^(chromium_headless_shell|chromium)-(\d+)$/.exec(name);
+      if (!match) continue;
+      for (const layout of layouts) {
+        const file = path.join(root, name, ...layout);
+        if (executable(file)) found.push({ file, shell: match[1] === "chromium_headless_shell", revision: Number(match[2]) });
+      }
     }
   }
-  return found
-    .sort((left, right) => Number(right.shell) - Number(left.shell) || right.revision - left.revision)
-    .map(({ file }) => file);
+  return {
+    roots,
+    found: found
+      .sort((left, right) => Number(right.shell) - Number(left.shell) || right.revision - left.revision)
+      .map(({ file }) => file),
+  };
+}
+
+function puppeteerBrowsers(env: Environment, platform: NodeJS.Platform, arch: string): { found: string[]; roots: string[] } {
+  const home = env.HOME || os.homedir();
+  const root = env.PUPPETEER_CACHE_DIR?.trim() || path.join(env.XDG_CACHE_HOME || path.join(home, ".cache"), "puppeteer");
+  const layout = PUPPETEER_EXECUTABLES[`${platform}-${arch}`];
+  if (!layout) return { found: [], roots: [root] };
+  const found: Array<{ file: string; shell: boolean; version: string }> = [];
+  for (const [dir, isShell, parts] of [
+    ["chrome-headless-shell", true, layout.shell],
+    ["chrome", false, layout.chrome],
+  ] as const) {
+    const parent = path.join(root, dir);
+    let entries: string[] = [];
+    try {
+      entries = readdirSync(parent);
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const file = path.join(parent, entry, ...parts);
+      if (executable(file)) found.push({ file, shell: isShell, version: entry });
+    }
+  }
+  return {
+    roots: [root],
+    found: found
+      .sort((left, right) => Number(right.shell) - Number(left.shell) || right.version.localeCompare(left.version, undefined, { numeric: true }))
+      .map(({ file }) => file),
+  };
 }
 
 function pathBrowsers(env: Environment): string[] {
   const directories = (env.PATH ?? "").split(path.delimiter).filter(Boolean);
-  const found = PATH_EXECUTABLES.flatMap((name) => directories.map((directory) => path.join(directory, name)).filter(executable));
-  return process.platform === "darwin" ? [...found, ...MAC_APPLICATIONS.filter(executable)] : found;
+  return PATH_EXECUTABLES.flatMap((name) => directories.map((directory) => path.join(directory, name)).filter(executable));
+}
+
+function systemBrowsers(env: Environment, platform: NodeJS.Platform): string[] {
+  const home = env.HOME || os.homedir();
+  if (platform === "darwin") {
+    const candidates = [
+      ...MAC_USER_APPLICATIONS.map((parts) => path.join(home, ...parts)),
+      ...MAC_SYSTEM_APPLICATIONS,
+    ];
+    return candidates.filter(executable);
+  }
+  if (platform === "linux") {
+    return LINUX_SYSTEM_EXECUTABLES.filter(executable);
+  }
+  return [];
 }
 
 /**
- * Finds an installed Chromium. The CLI never downloads one: a missing browser ends the command
- * with the one official command that installs it.
+ * Inspects Chromium availability across explicit config, Playwright/Puppeteer caches, PATH, and
+ * standard OS install locations. Never downloads anything.
  */
-export function findChromium(env: Environment = process.env): string {
+export function inspectChromium(env: Environment = process.env, options: ChromiumSearchOptions = {}): ChromiumInspection {
+  const platform = options.platform ?? process.platform;
+  const arch = options.arch ?? process.arch;
+  const includeSystemPaths = options.includeSystemPaths ?? (env.SIGMA_CHROMIUM_DISABLE_SYSTEM_SEARCH !== "1");
+  const installCommand = chromiumInstallCommand(platform, { withDeps: true });
+  const installCommandWithoutDeps = chromiumInstallCommand(platform, { withDeps: false });
+  const searched: string[] = [];
+
   const explicit = env[CHROMIUM_ENV]?.trim();
   if (explicit) {
-    if (executable(explicit)) return explicit;
-    throw chromiumMissing(`${CHROMIUM_ENV} に指定した Chromium を実行できません: ${explicit}`);
+    searched.push(`${CHROMIUM_ENV}=${explicit}`);
+    if (executable(explicit)) {
+      return {
+        available: true, executable: explicit, source: "env", platform, arch,
+        installCommand, installCommandWithoutDeps, searched,
+      };
+    }
+    return {
+      available: false, executable: null, source: null, platform, arch,
+      installCommand, installCommandWithoutDeps, searched,
+      errorCode: "CHROMIUM_NOT_FOUND",
+      errorMessage: `${CHROMIUM_ENV} に指定した Chromium を実行できません: ${explicit}`,
+    };
   }
-  const file = [...playwrightBrowsers(env), ...pathBrowsers(env)][0];
-  if (!file) throw chromiumMissing("PDF の書き出しに使う Chromium が見つかりません。");
-  return file;
+
+  const pw = playwrightBrowsers(env, platform, arch, includeSystemPaths);
+  searched.push(...pw.roots.map((root) => `playwright:${root}`));
+  if (pw.found[0]) {
+    return {
+      available: true, executable: pw.found[0], source: "playwright", platform, arch,
+      installCommand, installCommandWithoutDeps, searched,
+    };
+  }
+
+  const pptr = puppeteerBrowsers(env, platform, arch);
+  searched.push(...pptr.roots.map((root) => `puppeteer:${root}`));
+  if (pptr.found[0]) {
+    return {
+      available: true, executable: pptr.found[0], source: "puppeteer", platform, arch,
+      installCommand, installCommandWithoutDeps, searched,
+    };
+  }
+
+  searched.push("PATH");
+  const fromPath = pathBrowsers(env);
+  if (fromPath[0]) {
+    return {
+      available: true, executable: fromPath[0], source: "path", platform, arch,
+      installCommand, installCommandWithoutDeps, searched,
+    };
+  }
+
+  if (includeSystemPaths) {
+    searched.push(platform === "darwin" ? "system:/Applications" : "system:/usr/bin");
+    const fromSystem = systemBrowsers(env, platform);
+    if (fromSystem[0]) {
+      return {
+        available: true, executable: fromSystem[0], source: "system", platform, arch,
+        installCommand, installCommandWithoutDeps, searched,
+      };
+    }
+  }
+
+  return {
+    available: false, executable: null, source: null, platform, arch,
+    installCommand, installCommandWithoutDeps, searched,
+    errorCode: "CHROMIUM_NOT_FOUND",
+    errorMessage: "PDF の書き出しに使う Chromium が見つかりません。",
+  };
+}
+
+/**
+ * Finds an installed Chromium. `pdf` and `preview` never download one automatically: a missing
+ * browser ends the command with actionable setup instructions (`setup-chromium` or Playwright CLI).
+ */
+export function findChromium(env: Environment = process.env, options: ChromiumSearchOptions = {}): string {
+  const inspection = inspectChromium(env, options);
+  if (inspection.available && inspection.executable) return inspection.executable;
+  throw chromiumMissing(inspection.errorMessage ?? "PDF の書き出しに使う Chromium が見つかりません。");
 }
 
 function chromiumMissing(message: string): AgentCliError {
   return new AgentCliError("CHROMIUM_NOT_FOUND", message);
+}
+
+/** Launches the detected Chromium executable briefly to verify it starts and speaks CDP. */
+export async function verifyChromiumExecutable(file: string): Promise<{ product: string; userAgent: string }> {
+  const userDataDir = await mkdtemp(path.join(os.tmpdir(), "sigma-chromium-check-"));
+  let browser: Chromium | undefined;
+  try {
+    browser = await Chromium.launch(file, userDataDir);
+    const version = await browser.send("Browser.getVersion", {}, undefined, 15_000) as { product?: string; userAgent?: string };
+    return {
+      product: typeof version.product === "string" ? version.product : "unknown",
+      userAgent: typeof version.userAgent === "string" ? version.userAgent : "",
+    };
+  } finally {
+    await browser?.close();
+    await rm(userDataDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  }
+}
+
+function canInstallLinuxDeps(env: Environment): boolean {
+  if (typeof process.getuid === "function" && process.getuid() === 0) return true;
+  const probe = spawnSync("sudo", ["-n", "true"], { env: env as NodeJS.ProcessEnv, stdio: "ignore", timeout: 5_000 });
+  return probe.status === 0;
+}
+
+/**
+ * Explicitly installs Playwright's Chromium headless shell (for `sigma setup-chromium` and
+ * `install-sigma.sh`). Installer logs go to stderr so CLI stdout stays pure JSON.
+ */
+export async function installChromium(options: ChromiumInstallOptions = {}): Promise<ChromiumInstallResult> {
+  const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
+  const arch = options.arch ?? process.arch;
+  const searchOptions: ChromiumSearchOptions = {
+    platform,
+    arch,
+    includeSystemPaths: options.includeSystemPaths,
+  };
+  const existing = inspectChromium(env, searchOptions);
+  const warnings: string[] = [];
+
+  if (existing.available && existing.executable && !options.force) {
+    const verified = options.verify ? await verifyChromiumExecutable(existing.executable) : undefined;
+    return {
+      installed: false,
+      alreadyInstalled: true,
+      executable: existing.executable,
+      source: existing.source,
+      command: existing.installCommand,
+      platform,
+      arch,
+      withDeps: false,
+      ...(verified ? { verified } : {}),
+    };
+  }
+
+  let withDeps = platform === "linux" && !options.withoutDeps;
+  if (withDeps && !options.runInstaller && !canInstallLinuxDeps(env)) {
+    withDeps = false;
+    warnings.push(
+      `root 権限がないため OS の共有ライブラリ導入 (--with-deps) を省略して Chromium を入れます。起動に失敗する場合は管理者権限で \`npx -y playwright@${PLAYWRIGHT_VERSION} install-deps chromium\` を実行してください。`,
+    );
+  }
+  const command = chromiumInstallCommand(platform, { withDeps });
+  const args = ["-y", `playwright@${PLAYWRIGHT_VERSION}`, "install", ...(withDeps ? ["--with-deps"] : []), "--only-shell", "chromium"];
+
+  if (options.dryRun) {
+    return {
+      installed: false,
+      alreadyInstalled: false,
+      dryRun: true,
+      executable: existing.executable,
+      source: existing.source,
+      command,
+      platform,
+      arch,
+      withDeps,
+      ...(warnings.length ? { warnings } : {}),
+    };
+  }
+
+  const run = options.runInstaller ?? ((cmd: string, cmdArgs: string[], cmdEnv: Environment) => {
+    const result = spawnSync(cmd, cmdArgs, {
+      env: cmdEnv as NodeJS.ProcessEnv,
+      // Keep stdout clean for JSON callers; Playwright progress goes to stderr.
+      stdio: ["ignore", "pipe", "pipe"],
+      encoding: "utf8",
+      timeout: 600_000,
+    });
+    if (result.stdout) process.stderr.write(result.stdout);
+    if (result.stderr) process.stderr.write(result.stderr);
+    return { status: result.status, stderr: result.stderr || result.stdout, error: result.error };
+  });
+
+  const outcome = run(process.platform === "win32" ? "npx.cmd" : "npx", args, env);
+  if (outcome.error || outcome.status !== 0) {
+    const detail = outcome.error?.message || outcome.stderr?.trim().split("\n").slice(-5).join(" / ") || `exit ${outcome.status ?? "unknown"}`;
+    throw new AgentCliError(
+      "CHROMIUM_INSTALL_FAILED",
+      `Chromium の導入に失敗しました（${command}）: ${detail}`,
+    );
+  }
+
+  const after = inspectChromium(env, searchOptions);
+  if (!after.available || !after.executable) {
+    throw new AgentCliError(
+      "CHROMIUM_INSTALL_FAILED",
+      `Chromium の導入コマンドは完了しましたが、実行ファイルを見つけられませんでした。${CHROMIUM_ENV} に実行ファイルのパスを指定してください。`,
+    );
+  }
+  const verified = options.verify ? await verifyChromiumExecutable(after.executable) : undefined;
+  return {
+    installed: true,
+    alreadyInstalled: false,
+    executable: after.executable,
+    source: after.source,
+    command,
+    platform,
+    arch,
+    withDeps,
+    ...(verified ? { verified } : {}),
+    ...(warnings.length ? { warnings } : {}),
+  };
 }
 
 /**

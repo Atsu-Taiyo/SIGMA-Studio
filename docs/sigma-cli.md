@@ -1,15 +1,20 @@
-# 共有教材を Linux VM から操作する
+# 共有教材を CLI（macOS / Linux）から操作する
 
-`sigma.cjs` は Sigma Studio で共有した教材を共同編集サーバー経由で扱います。Mac の電源が切れていても、Linux VM から読み書きできます。編集はサーバーに反映され、利用者のアプリに同期されます。変更を戻すときはアプリの「過去の版」を使います。
+`sigma.cjs` は Sigma Studio で共有した教材を共同編集サーバー経由で扱います。Mac や Linux VM から、教材の読み書き・適用前プレビュー・PDF 出力を行えます。編集はサーバーに反映され、利用者のアプリに同期されます。変更を戻すときはアプリの「過去の版」を使います。
 
-## VM の準備
+## 環境の準備
 
-Linux x64 または arm64 と Node.js 24 が必要です。配布元が用意した `sigma.cjs` を VM に配置します。ソースから作る場合は、デスクトップと同じ `SIGMA_COLLABORATION_URL` と、組み合わせを検証したサーバーのデプロイ SHA を `SIGMA_COLLABORATION_REVISION` に設定して、リポジトリルートで `pnpm run sigma:build` を実行します。成果物は `apps/desktop/dist-cli/sigma.cjs` です。
+macOS（arm64 / x64）または Linux（x64 / arm64）と Node.js 24 が必要です。配布元が用意した `sigma.cjs` を配置するか、`install-sigma.sh` で配置します（`install-sigma.sh` は SHA-256 を検証して `sigma.cjs` を配置し、Chromium が無ければヘッドレスシェルも自動で導入します）。ソースから作る場合は、デスクトップと同じ `SIGMA_COLLABORATION_URL` と、組み合わせを検証したサーバーのデプロイ SHA を `SIGMA_COLLABORATION_REVISION` に設定して、リポジトリルートで `pnpm run sigma:build` を実行します。成果物は `apps/desktop/dist-cli/sigma.cjs` です。
+
+導入直後に `node sigma.cjs doctor` で Node.js 24・Chromium・PDF 表示部品・同梱フォント・同梱スキルを確認できます。Chromium が見つからない場合は `node sigma.cjs setup-chromium` で導入できます。
 
 VM の secret に、アプリで発行したエージェント用トークンを `SIGMA_AGENT_TOKEN` として設定します。端末で設定する場合は `node sigma.cjs login` の標準入力へトークンを渡す方法もあります。接続を確認してから `$XDG_CONFIG_HOME/sigma/agent-token`（未設定なら `~/.config/sigma/agent-token`）に所有者専用の権限で保存します。環境変数がある場合は環境変数が優先されます。
 
 ```sh
+node sigma.cjs doctor
 node sigma.cjs status
+node sigma.cjs skill list
+node sigma.cjs preflight --profile juku-math --json --non-interactive
 node sigma.cjs list
 node sigma.cjs tools read_local_document
 ```
@@ -20,18 +25,30 @@ node sigma.cjs tools read_local_document
 
 | `node sigma.cjs` に続ける引数 | 動作 |
 | --- | --- |
+| `help [command]` | コマンド一覧、または指定コマンドの詳細・オプション・実行例を返す |
+| `doctor [--chromium-only] [--verify-chromium]` | Node.js 24・Chromium・PDF 表示部品・同梱フォント・同梱スキル・認証設定の有無をローカル確認する |
+| `setup-chromium [--without-deps] [--force] [--dry-run] [--verify]` | Playwright の Chromium ヘッドレスシェルを導入・確認する（進捗ログは stderr、結果は stdout に JSON） |
+| `preflight [--profile <name> \| --task-profile <name>] [--json] [--non-interactive]` | 必須スキル・書き込み権限・PDF レンダラー・同梱日本語フォントを非対話で事前確認する。必須条件が欠けると終了コード 1 で理由と対処を返す |
+| `skill list` / `skill show <id> [--json]` | リリースと同版の同梱公式スキル一覧と本文をオフラインで参照する |
+| `skill print` / `skill export <directory> [--skill <id> \| --all]` | CLI 用 `SKILL.md` または公式スキルを表示・書き出す |
 | `login` | 標準入力からトークンを受け取り、接続を確認して保存する |
 | `status` | 接続先、ラベル、権限、共有範囲、期限、サーバー revision を返す |
 | `list [--workspace <id>]` | トークンの範囲にある共有教材とフォルダを一覧する |
 | `search <query>` | 共有教材の本文を横断検索する |
 | `read <fileId> [--full]` | 最新の文書 revision と教材の概要を読む。`--full` で SigmaDoc JSON を読む |
 | `tools [name]` | 利用できるツールの一覧、または指定ツールの説明と `inputSchema` を返す |
-| `call <tool> [--input <json> \| --input-file <path>] [--dry-run] [--yes]` | 公開ツールを呼ぶ。教材編集の成功時は操作 ID・変更対象・文書 revision を返す |
-| `pdf <fileId> <output.pdf>` | 教材を PDF に書き出す。アプリの「PDFを書き出し」（解答つき）と同じ紙面になる（[PDF に書き出す](#pdf-に書き出す)） |
-| `skill print` / `skill export <directory>` | エージェント用の `SKILL.md` を表示または書き出す |
-| `mcp [--yes]` | 同じ共有教材ツールを stdio MCP で提供する |
+| `call <tool> [--input <json> \| --input-file <path>] [--dry-run] [--draft-out <file>] [--yes]` | 公開ツールを呼ぶ。`--dry-run --draft-out <file>` で適用前プレビュー用の下書き JSON を保存する |
+| `preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook]` | `--dry-run --draft-out` の下書きを共有教材へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG として出力する |
+| `pdf <fileId> <output.pdf> [--output-profile teacher\|student\|answerBook]` | 教材を PDF に書き出す。既定はアプリの「PDFを書き出し」（解答つき）と同じ紙面になる（[PDF に書き出す](#pdf-に書き出す)） |
+| `mcp [--yes]` | 同じ共有教材ツールを stdio MCP で提供する（stdout は JSON-RPC のみ） |
 
-編集に指定する `expectedRevision` は `read` の値を使います。`list` に含まれる `revision: 0` は文書のスナップショットをまだ読んでいないことを表します。`--dry-run` は既存の編集ツールで下書きを検証し、下書きと差分を返します。削除ツールを実行する場合は、利用者の指示に基づいて `--yes` を付けます。
+編集に指定する `expectedRevision` は `read` の値を使います。`list` に含まれる `revision: 0` は文書のスナップショットをまだ読んでいないことを表します。`--dry-run` は既存の編集ツールで下書きを検証し、下書きと差分を返します。`--dry-run --draft-out draft.json` で保存した下書きを `preview draft.json --pdf preview.pdf --png-dir ./pages` に渡すと、共有教材の revision を変えずに実レンダラーの紙面を検品できます。削除ツールを実行する場合は、利用者の指示に基づいて `--yes` を付けます。
+
+### 事前確認（`preflight`）と公式スキル（`skill list` / `skill show`）
+
+- `skill list` は CLI 本体のスキル（`sigma`）とデスクトップ版と同版の公式スキル（`sigma-hs-math-answers`、`sigma-table-editing`、`sigma-graph-editing`、`sigma-svg-figure`、`sigma-page-layout` など）を JSON で返します。`skill show <id>` で本文を読み、ツールの使い分けを確認できます。
+- `preflight` は夜間バッチや無人運用向けに、対話なしで必須条件を検証して JSON を返します。プロファイルは `default` / `juku-math` / `math` / `print-layout` / `read-only` を選べます（状態ディレクトリを同時に指定するときは `--state-dir <dir>` または `--task-profile <name>` を使います）。
+- スキルの状態は ① CLI が同梱または `--skill-dir` で発見した（`discovered`）、② プロファイルで選んだ（`selected`）、③ 実行側から `--skills-read` で読込報告があった（`readStatus: "reported_read"`。報告がない外部エージェントは `"unverified"`）を区別します。ファイルが存在するだけでは読込済みにしません。必須スキル不足（または `--strict-skills-read` で未報告）の場合は書き込み前に `SKILL_REQUIRED` と終了コード 1 で止まります。任意スキル不足は `warnings` に留まります。
 
 書き込みはトークンと教材の組み合わせごとに UTC の各分30件までです。まとめられる変更は1回の編集ツール呼び出しにまとめてください。上限に達すると `AGENT_APPROVAL_LIMIT` と再試行できる時刻 `error.details.retryAt`（UTC）が返ります。CLI は次の UTC の分の開始時刻と `Retry-After` の指定のうち遅い方まで、同じ状態ディレクトリからの承認送信を見合わせます。時刻を過ぎた後に同じ引数で実行すると、保存済みの操作 ID で処理を再開します。
 
@@ -49,13 +66,15 @@ node sigma.cjs pdf <fileId> ./教材.pdf
 
 成功すると、書き出したファイルの絶対パス（`data.file`）、ページ数（`data.pageCount`）、用紙の幅と高さ（`data.pageWidthMm`・`data.pageHeightMm`）、バイト数（`data.bytes`）、読んだ教材の revision（`data.revision`）を返します。出力先は `.pdf` で終わるファイル名で、フォルダは先に作っておきます。同名のファイルは置き換えます（一時ファイルに書いてから名前を変えるので、途中で失敗しても元のファイルは壊れません）。教材は変更しません。
 
-**Chromium** は CLI に含まれず、CLI がダウンロードすることもありません。次の順に探します。
+**Chromium** は `sigma.cjs` 自体には含めず、次の順に既存のブラウザを探します（`pdf` / `preview` 実行時に無断でダウンロードはしません）。
 
 1. 環境変数 `SIGMA_CHROMIUM` に指定した実行ファイル
-2. Playwright が入れたブラウザ（`PLAYWRIGHT_BROWSERS_PATH`、未設定なら Linux は `$XDG_CACHE_HOME/ms-playwright` か `~/.cache/ms-playwright`）。ヘッドレスシェルを先に、新しい版を先に使います
-3. `PATH` 上の `chrome-headless-shell`、`chromium`、`chromium-browser`、`google-chrome`、`google-chrome-stable`、`chrome`
+2. Playwright が入れたブラウザ（`PLAYWRIGHT_BROWSERS_PATH`、未設定なら macOS は `~/Library/Caches/ms-playwright`、Linux は `$XDG_CACHE_HOME/ms-playwright` か `~/.cache/ms-playwright`・`/ms-playwright`）。ヘッドレスシェルを先に、新しい版を先に使います
+3. Puppeteer のキャッシュ（`PUPPETEER_CACHE_DIR`、未設定なら `$XDG_CACHE_HOME/puppeteer` か `~/.cache/puppeteer`）
+4. `PATH` 上の `chrome-headless-shell`、`chromium`、`chromium-browser`、`google-chrome`、`google-chrome-stable`、`microsoft-edge`、`brave-browser`、`chrome`
+5. OS 標準の配置（macOS は `/Applications` と `~/Applications` の Chrome / Chromium / Edge / Brave・Homebrew の `chromium`、Linux は `/usr/bin/*` と `/snap/bin/chromium`）
 
-見つからないときは `CHROMIUM_NOT_FOUND` で終了し、`error.nextAction` に公式の入れ方を1行で示します。CLI が検証した Playwright の版を指定したコマンドです（例: `npx -y playwright@1.65.2 install --with-deps --only-shell chromium`）。Chrome for Testing のヘッドレスシェル（展開後およそ 200MB）を入れ、`--with-deps` は Chromium が使う OS のライブラリを apt で入れます（root 権限が要ります）。Linux x64 と arm64 で動作を CI で確かめています。
+見つからないときは `CHROMIUM_NOT_FOUND` で終了し、`error.nextAction` に導入コマンドを示します。`install-sigma.sh` で導入するときは自動で有無を確認して導入します（省略する場合は `--skip-chromium`）。導入後に手動で入れるときは `node sigma.cjs setup-chromium` を実行します（macOS は `npx -y playwright@<版> install --only-shell chromium`、Linux は root / passwordless sudo があれば `--with-deps` 付き、無ければ `--without-deps` 相当でヘッドレスシェルを導入し、必要な OS ライブラリだけ案内します）。Chrome for Testing のヘッドレスシェル（展開後およそ 200MB）を入れ、Linux x64・arm64 と macOS で動作を確認できます。
 
 **フォント**は CLI が同梱したアプリのフォントを使い、OS のフォントには頼りません（M PLUS 1p・Noto Serif JP・Noto Sans Symbols・STIX Two Math は SIL OFL 1.1、KaTeX と MathLive の数式フォントは MIT。WOFF2 でおよそ 9MB）。VM に日本語フォントを入れる必要はありません。Linux の Chromium は画面倍率 1 で字送りを整数ピクセルに丸めるため、文字の位置がアプリの画面から1ピクセル未満ずれます（見本の教材では行とページは同じで、96dpi で文字の位置のずれは最大 0.69px。アプリの PDF と同じ比較・同じ上限で CI の `cli-pdf` が確かめています）。利用者がアプリに追加したフォントは VM に無いので、その文字は同梱フォントか OS のフォントで描かれます（そのフォントが無い共同編集者の PC で開いたときと同じ）。`sigma.cjs` を配布するときは、リポジトリの `THIRD_PARTY_NOTICES.md` を一緒に置いてください。
 
@@ -97,10 +116,10 @@ Muse の実 VM での Node.js の標準搭載、カスタムコネクタへの�
 
 ## 配布方法
 
-配布先を決めたら、成果物の HTTPS URL と SHA-256 を添えて案内します。リポジトリの `apps/desktop/cli/install-sigma.sh` は、利用者が指定したディレクトリに検証済みのファイルを配置する例です。
+配布先を決めたら、成果物の HTTPS URL と SHA-256 を添えて案内します。リポジトリの `apps/desktop/cli/install-sigma.sh` は、macOS / Linux のどちらでも検証済みの `sigma.cjs` を配置し、Chromium が無ければ `setup-chromium` でヘッドレスシェルまで整えます（Chromium 導入を省く場合は `--skip-chromium`、Linux で OS パッケージ導入を省く場合は `--without-deps`）。
 
 ```sh
 sh install-sigma.sh "$SIGMA_CLI_ASSET_URL" "$SIGMA_CLI_SHA256" ./sigma.cjs
 ```
 
-単体ファイルには台帳の排他に使う `fs-native-extensions` の Linux バイナリが含まれます。実行時は `TMPDIR` 配下で一時展開するため、ネイティブモジュールをロードできる書き込み可能なディレクトリが必要です。Node.js のない VM 向けには SEA が候補です。Node 24 の SEA ではネイティブモジュールを一時ファイルに展開して読み込めます。公式文書には Linux arm64 の Docker コンテナ上で postject した ELF の制約があるため、配布する場合はアーキテクチャ別に実行まで検証します。 [Node.js 24 の SEA](https://nodejs.org/download/release/v24.22.1/docs/api/single-executable-applications.html)
+単体ファイルには台帳の排他に使う `fs-native-extensions` の Linux（x64 / arm64）および macOS（x64 / arm64）バイナリが含まれます。実行時は `TMPDIR` 配下で一時展開するため、ネイティブモジュールをロードできる書き込み可能なディレクトリが必要です。Node.js のない VM 向けには SEA が候補です。Node 24 の SEA ではネイティブモジュールを一時ファイルに展開して読み込めます。公式文書には Linux arm64 の Docker コンテナ上で postject した ELF の制約があるため、配布する場合はアーキテクチャ別に実行まで検証します。 [Node.js 24 の SEA](https://nodejs.org/download/release/v24.22.1/docs/api/single-executable-applications.html)

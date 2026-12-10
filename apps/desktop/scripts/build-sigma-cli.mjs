@@ -1,6 +1,6 @@
 import { build } from "esbuild";
 import { createHash } from "node:crypto";
-import { appendFile, readFile } from "node:fs/promises";
+import { appendFile, readdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,19 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(import.meta.url);
 const addonName = "fs-native-extensions.node";
 
+async function readOfficialSkills() {
+  const skillsRoot = path.join(root, "electron", "official-skills");
+  const entries = (await readdir(skillsRoot, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+  const pairs = await Promise.all(entries.map(async (directory) => [
+    `${directory}/SKILL.md`,
+    await readFile(path.join(skillsRoot, directory, "SKILL.md"), "utf8"),
+  ]));
+  return Object.fromEntries(pairs);
+}
+
 /**
  * `dist-cli/sigma.cjs` を束ねる esbuild の設定。テスト (`cli/sigma.test.ts`) も同じ設定で束ね、
  * vitest の外で動く CLI の検査を確かめる。`printArchive` は PDF の表示部品を詰めたもの (無ければ null) で、
@@ -18,10 +31,12 @@ const addonName = "fs-native-extensions.node";
 export async function sigmaCliBuildOptions(printArchive = null) {
   const playwrightVersion = JSON.parse(await readFile(require.resolve("playwright-core/package.json"), "utf8")).version;
   const lockPackage = path.dirname(require.resolve("fs-native-extensions/package"));
-  const linuxAddons = Object.fromEntries(await Promise.all(["x64", "arm64"].map(async (arch) => [
-    arch,
-    await readFile(path.join(lockPackage, "prebuilds", `linux-${arch}`, addonName), "base64"),
+  const nativeTargets = ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"];
+  const nativeAddons = Object.fromEntries(await Promise.all(nativeTargets.map(async (target) => [
+    target,
+    await readFile(path.join(lockPackage, "prebuilds", target, addonName), "base64"),
   ])));
+  const officialSkills = await readOfficialSkills();
   return {
     entryPoints: [path.join(root, "cli/sigma-main.ts")],
     outfile: path.join(root, "dist-cli/sigma.cjs"),
@@ -39,6 +54,7 @@ export async function sigmaCliBuildOptions(printArchive = null) {
     },
     define: {
       __SIGMA_CLI_SKILL__: JSON.stringify(await readFile(path.join(root, "cli/skill/SKILL.md"), "utf8")),
+      __SIGMA_CLI_OFFICIAL_SKILLS__: JSON.stringify(officialSkills),
       __SIGMA_CLI_COLLABORATION_URL__: JSON.stringify(process.env.SIGMA_COLLABORATION_URL?.trim() || null),
       __SIGMA_CLI_SERVER_REVISION__: JSON.stringify(process.env.SIGMA_COLLABORATION_REVISION?.trim() || null),
       __SIGMA_CLI_PLAYWRIGHT_VERSION__: JSON.stringify(playwrightVersion),
@@ -53,8 +69,8 @@ export async function sigmaCliBuildOptions(printArchive = null) {
       name: "sigma-cli-native-lock",
       setup(builder) {
         builder.onLoad({ filter: /[\\/]fs-native-extensions[\\/]binding\.js$/ }, () => ({
-          // Use the same N-API binding as the desktop store. Linux needs the file
-          // during dlopen; the private temporary directory can go away immediately after.
+          // Use the same N-API binding as the desktop store on both Linux and macOS.
+          // The OS needs the file during dlopen; the private temporary directory can go away immediately after.
           contents: `
 const { mkdtempSync, rmSync, writeFileSync } = require("node:fs");
 const { createRequire } = require("node:module");
@@ -62,9 +78,10 @@ const { tmpdir } = require("node:os");
 const { dirname, join } = require("node:path");
 const runtimeRequire = createRequire(__filename);
 
-if (process.platform === "linux") {
-  const addon = ${JSON.stringify(linuxAddons)}[process.arch];
-  if (!addon) throw new Error("SIGMA CLI supports Linux on x64 and arm64");
+const nativeAddons = ${JSON.stringify(nativeAddons)};
+const targetKey = process.platform + "-" + process.arch;
+const addon = nativeAddons[targetKey];
+if (addon) {
   const directory = mkdtempSync(join(tmpdir(), "sigma-cli-native-"));
   try {
     const file = join(directory, ${JSON.stringify(addonName)});
@@ -73,6 +90,8 @@ if (process.platform === "linux") {
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+} else if (process.platform === "linux" || process.platform === "darwin") {
+  throw new Error("SIGMA CLI supports Linux and macOS on x64 and arm64");
 } else {
   const lockPackage = dirname(runtimeRequire.resolve("fs-native-extensions/package"));
   module.exports = runtimeRequire(join(lockPackage, "binding.js"));

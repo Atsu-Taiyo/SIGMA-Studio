@@ -38,6 +38,10 @@ const VIEWER_CAPABILITIES = Object.fromEntries([
   "read", "editDocument", "createChildren", "rename", "move", "deleteDescendants",
   "invite", "manageEditorViewer", "appointAdmin", "stopRootShare", "deleteRootShare", "restoreDocument", "startHierarchyShare",
 ].map(key => [key, key === "read"]));
+const EDITOR_CAPABILITIES = Object.fromEntries([
+  "read", "editDocument", "createChildren", "rename", "move", "deleteDescendants",
+  "invite", "manageEditorViewer", "appointAdmin", "stopRootShare", "deleteRootShare", "restoreDocument", "startHierarchyShare",
+].map(key => [key, ["read", "editDocument"].includes(key)]));
 
 const outputProfiles: SigmaDocument["outputProfiles"] = {
   student: { showSolutions: false }, teacher: { showSolutions: true }, answerBook: { showSolutions: true, onlySolutions: true },
@@ -46,11 +50,13 @@ const outputProfiles: SigmaDocument["outputProfiles"] = {
 /** An image as the server keeps it: its bytes, and the Content-Type it was uploaded with (if any). */
 type StoredAsset = { bytes: Buffer; type?: string };
 type SharedMaterial = { fileId: string; title: string; document: SharedDocument; assets: Map<string, StoredAsset> };
-type CliOutput = { ok: boolean; message?: string; data?: Record<string, unknown>; error?: Record<string, unknown> };
+type CliOutput = { ok: boolean; message?: string; data?: Record<string, unknown>; error?: Record<string, unknown>; [key: string]: unknown };
 
 /** A fake sharing server with the requests `sigma pdf` sends: whoami, catalog, snapshot and images. */
 class SharingServer {
   readonly materials = new Map<string, SharedMaterial>();
+  access: "read" | "write" = "read";
+  approveRequests = 0;
   refuseSnapshot: { status: number; error: string } | undefined;
   private readonly server = createServer((request, response) => {
     void this.handle(request, response).catch(() => this.json(response, { error: "TEST_FIXTURE_FAILED" }, 500));
@@ -104,22 +110,28 @@ class SharingServer {
     const nodeId = (material: SharedMaterial) => `node-${material.fileId}`;
     if (request.url === "/agent/whoami") {
       return this.json(response, {
-        userId: "fixture-user", tokenId: "fixture-token", label: "PDF fixture", access: "read",
+        userId: "fixture-user", tokenId: "fixture-token", label: "PDF fixture", access: this.access,
         nodeIds: nodes.map(nodeId), expiresAt: "2099-01-01T00:00:00Z", serverRevision: REVISION,
       });
     }
     if (request.url === "/catalog/delta") {
+      const capabilities = this.access === "write" ? EDITOR_CAPABILITIES : VIEWER_CAPABILITIES;
+      const role = this.access === "write" ? "editor" : "viewer";
       return this.json(response, { revision: 1, tombstones: [], nodes: nodes.map(material => ({
         id: nodeId(material), kind: "document", parentId: null, isShareRoot: true, ownerId: "fixture-user", createdBy: "fixture-user",
-        name: material.title, sharedDocumentId: material.fileId, state: "active", role: "viewer",
-        capabilities: VIEWER_CAPABILITIES, titleVersion: 1, revision: 1,
+        name: material.title, sharedDocumentId: material.fileId, state: "active", role,
+        capabilities, titleVersion: 1, revision: 1,
       })) });
     }
     const [, fileId, rest] = /^\/documents\/([^/]+)\/(.*)$/u.exec(request.url ?? "") ?? [];
     const material = this.materials.get(fileId ?? "");
     if (material && rest === "snapshot") {
       if (this.refuseSnapshot) return this.json(response, { error: this.refuseSnapshot.error }, this.refuseSnapshot.status);
-      return this.json(response, { state: toBase64(material.document.snapshot()), role: "viewer", epoch: 1, protocol: 1 });
+      return this.json(response, { state: toBase64(material.document.snapshot()), role: this.access === "write" ? "editor" : "viewer", epoch: 1, protocol: 1 });
+    }
+    if (material && rest === "approve" && request.method === "POST") {
+      this.approveRequests += 1;
+      return this.json(response, { error: "AGENT_TOKEN_FORBIDDEN" }, 403);
     }
     const asset = material && rest?.startsWith("assets/") ? material.assets.get(rest.slice("assets/".length)) : undefined;
     if (asset) return response.writeHead(200, asset.type ? { "Content-Type": asset.type } : {}).end(asset.bytes);
@@ -357,4 +369,88 @@ test("a material outside the token's scope and a refused snapshot keep their rea
     code: "AGENT_TOKEN_FORBIDDEN", retryable: false, details: { status: 403, request: "snapshot" },
   } } });
   expect(existsSync(output)).toBe(false);
+});
+
+test("doctor and preflight verify real Chromium, bundled fonts, skills, and permissions on the built CLI", async () => {
+  server.share(b4TwoColumnMaterial());
+  const doctor = await runCli(["doctor", "--verify-chromium"], env);
+  expect(doctor.exitCode, JSON.stringify(doctor.output)).toBe(0);
+  expect(doctor.output).toMatchObject({
+    ok: true,
+    chromium: { available: true, verified: { ok: true } },
+    pdfAssets: { available: true, fonts: { japaneseBundled: true, mathBundled: true } },
+  });
+
+  // Read-only token fails juku-math preflight with PERMISSION_DENIED.
+  const denied = await runCli(["preflight", "--state-dir", path.join(directory, "state"), "--profile", "juku-math", "--json", "--non-interactive"], env);
+  expect(denied.exitCode).toBe(1);
+  expect(denied.output).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+
+  // Write token passes juku-math preflight with real bundled fonts and real Chromium.
+  server.access = "write";
+  const passed = await runCli(["preflight", "--state-dir", path.join(directory, "state"), "--profile", "juku-math", "--json", "--non-interactive"], env);
+  expect(passed.exitCode, JSON.stringify(passed.output)).toBe(0);
+  expect(passed.output).toMatchObject({
+    ok: true,
+    profile: "juku-math",
+    checks: {
+      pdfRenderer: { ok: true, japaneseFontsReady: true, mathFontsReady: true },
+      auth: { ok: true, canWrite: true, accessibleDocumentCount: 1 },
+    },
+  });
+});
+
+test("call --dry-run --draft-out and preview render PDF and PNGs with the real renderer without changing the shared revision", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  server.access = "write";
+  const fileId = server.share(worksheet(1));
+  const profileDir = path.join(directory, "profile");
+
+  const readBefore = await runCli(["--profile", profileDir, "read", fileId], env);
+  expect(readBefore.exitCode).toBe(0);
+  const revisionBefore = (readBefore.output.data as { file: { revision: number } }).file.revision;
+
+  const draftPath = path.join(directory, "draft.json");
+  const editInput = JSON.stringify({
+    fileId,
+    expectedRevision: revisionBefore,
+    targetId: "END_OF_DOCUMENT",
+    content: { format: "markdown", markdown: "下書きプレビュー検品用の追加段落 $x^2 + 1$" },
+  });
+  const dryRun = await runCli(["--profile", profileDir, "call", "insert_content", "--input", editInput, "--dry-run", "--draft-out", draftPath], env);
+  expect(dryRun.exitCode, JSON.stringify(dryRun.output)).toBe(0);
+  expect(dryRun.output).toMatchObject({ ok: true, draftFile: draftPath });
+
+  const previewPdf = testInfo.outputPath("draft-preview.pdf");
+  const pngDir = path.join(directory, "preview-pngs");
+  const preview = await runCli(["--profile", profileDir, "preview", draftPath, "--pdf", previewPdf, "--png-dir", pngDir], env);
+  expect(preview.exitCode, JSON.stringify(preview.output)).toBe(0);
+  expect(preview.output).toMatchObject({
+    ok: true,
+    previewGenerated: true,
+    unchangedSharedRevision: true,
+    fileId,
+    baseRevision: revisionBefore,
+    currentRevision: revisionBefore,
+    revisionMatches: true,
+    pageCount: 1,
+    pdf: previewPdf,
+    pngDir,
+    pngFiles: [path.join(pngDir, "page-1.png")],
+  });
+
+  // Verify the rendered PDF contains the new draft text, and the PNG is valid.
+  const pdfBytes = readFileSync(previewPdf);
+  expect(pdfBytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+  const inspected = await inspectPdf(pdfBytes, { renderPageIndices: [] });
+  expect(inspected.pageCount).toBe(1);
+  expect(inspected.pages[0]?.fullText).toContain("下書きプレビュー検品用の追加段落");
+
+  const pngBytes = readFileSync(path.join(pngDir, "page-1.png"));
+  expect(pngBytes.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+
+  // Shared revision on the server must remain completely unchanged.
+  expect(server.approveRequests).toBe(0);
+  const readAfter = await runCli(["--profile", profileDir, "read", fileId], env);
+  expect((readAfter.output.data as { file: { revision: number } }).file.revision).toBe(revisionBefore);
 });

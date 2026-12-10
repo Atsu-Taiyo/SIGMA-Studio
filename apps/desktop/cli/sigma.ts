@@ -7,30 +7,156 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import { AiEditSessionDraftSchema } from "@/lib/ai/sigma-doc-edit-schema";
 import { setAppLocale } from "@/lib/i18n";
 import { isWriteCapableMcpToolName } from "../electron/ai-edit-shared";
 import { resolveDesktopPromptLocale } from "../electron/desktop-settings";
 import { buildSigmaStudioMcpContextEnv, SIGMA_STUDIO_EXTERNAL_AGENT_ENV } from "../electron/sigma-studio-mcp-launch";
 import { createSigmaDocMcpServer } from "../mcp/sigma-doc-mcp-server-core";
 import desktopPackage from "../package.json";
-import { AgentClient, loadAgentToken, readAgentTokenFromStdin, saveAgentToken, type AgentSecretRedactor } from "./agent-client";
+import {
+  AgentCliError,
+  AgentClient,
+  loadAgentToken,
+  readAgentTokenFromStdin,
+  saveAgentToken,
+  type AgentSecretRedactor,
+} from "./agent-client";
+import { installChromium } from "./chromium";
+import { applyCliDraftToDocument, loadCliDraftFile, saveCliDraftFile, SIGMA_CLI_DRAFT_FORMAT } from "./draft";
+import { renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
+import {
+  isKnownPreflightProfile,
+  looksLikeStateDirectory,
+  PREFLIGHT_PROFILES,
+  runDoctor,
+  runPreflight,
+} from "./preflight";
+import { describeFailure } from "./server-failure";
 import { SharedLibrary } from "./shared-library";
 import { sharedPdfExport, sharedTools } from "./shared-tools";
-import { exportSkill, readSkill } from "./skill";
+import { exportAllSkills, exportNamedSkill, exportSkill, listBundledSkills, readBundledSkill, readSkill } from "./skill";
 
 const commands = [
+  "doctor [--chromium-only] [--verify-chromium]",
+  "setup-chromium [--without-deps] [--force] [--dry-run] [--verify]",
+  "preflight [--profile <name> | --task-profile <name>] [--json] [--non-interactive] [--skill-dir <dir>] [--skills-read <ids>] [--require-skill <ids>] [--strict-skills-read] [--require-write] [--offline]",
+  "skill list",
+  "skill show <id> [--json]",
+  "skill print",
+  "skill export <directory> [--skill <id> | --all]",
   "login < token-from-stdin",
   "status",
   "list [--workspace <id>]",
   "search <query>",
   "read <fileId> [--full]",
   "tools [name]",
-  "call <tool> [--input <json> | --input-file <path>] [--dry-run] [--yes]",
-  "pdf <fileId> <output.pdf>",
-  "skill print",
-  "skill export <directory>",
+  "call <tool> [--input <json> | --input-file <path>] [--dry-run] [--draft-out <file>] [--yes]",
+  "preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale]",
+  "pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook]",
   "mcp [--yes]",
 ];
+
+interface CommandHelpEntry {
+  usage: string;
+  summary: string;
+  examples: string[];
+}
+
+const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
+  doctor: {
+    usage: "node sigma.cjs doctor [--chromium-only] [--verify-chromium]",
+    summary: "Node.js 24、Chromium、PDF 表示部品、同梱フォント、同梱スキル、認証設定の有無をローカルで確認します。",
+    examples: ["node sigma.cjs doctor", "node sigma.cjs doctor --chromium-only", "node sigma.cjs doctor --verify-chromium"],
+  },
+  "setup-chromium": {
+    usage: "node sigma.cjs setup-chromium [--without-deps] [--force] [--dry-run] [--verify]",
+    summary: "PDF 書き出しに使う Playwright の Chromium ヘッドレスシェルを導入・確認します（進捗ログは stderr、結果は stdout に JSON）。",
+    examples: ["node sigma.cjs setup-chromium", "node sigma.cjs setup-chromium --dry-run", "node sigma.cjs setup-chromium --without-deps"],
+  },
+  preflight: {
+    usage: "node sigma.cjs preflight [--profile <name> | --task-profile <name>] [--json] [--non-interactive] [--skill-dir <dir>] [--skills-read <ids>] [--require-skill <ids>] [--strict-skills-read] [--require-write] [--offline]",
+    summary: `書き込み前にスキル・権限・PDF レンダラー・同梱日本語フォントを非対話で構造化確認します。プロファイル: ${Object.keys(PREFLIGHT_PROFILES).join(", ")}。`,
+    examples: [
+      "node sigma.cjs preflight --profile juku-math --json --non-interactive",
+      "node sigma.cjs preflight --task-profile math --offline --json --non-interactive",
+      "node sigma.cjs preflight --profile juku-math --skills-read sigma,sigma-hs-math-answers --json --non-interactive",
+    ],
+  },
+  skill: {
+    usage: "node sigma.cjs skill <list | show <id> [--json] | print | export <directory> [--skill <id> | --all]>",
+    summary: "CLI 同梱の公式スキル一覧・本文表示・書き出しを行います。トークン不要でオフライン実行できます。",
+    examples: [
+      "node sigma.cjs skill list",
+      "node sigma.cjs skill show sigma-table-editing",
+      "node sigma.cjs skill show sigma-hs-math-answers --json",
+      "node sigma.cjs skill export ./skills --all",
+    ],
+  },
+  login: {
+    usage: "node sigma.cjs login < token-from-stdin",
+    summary: "標準入力からエージェント用トークンを受け取り、接続確認のうえ所有者専用の権限で保存します。",
+    examples: ["printf '%s' \"$SIGMA_AGENT_TOKEN\" | node sigma.cjs login"],
+  },
+  status: {
+    usage: "node sigma.cjs status",
+    summary: "接続先サーバー、トークンのラベル・権限・共有範囲・有効期限・サーバー revision を確認します。",
+    examples: ["node sigma.cjs status"],
+  },
+  list: {
+    usage: "node sigma.cjs list [--workspace <id>]",
+    summary: "トークンの共有範囲にあるワークスペース・フォルダ・教材を一覧します。",
+    examples: ["node sigma.cjs list"],
+  },
+  search: {
+    usage: "node sigma.cjs search <query>",
+    summary: "共有教材の本文を横断検索します。",
+    examples: ['node sigma.cjs search "二次関数"'],
+  },
+  read: {
+    usage: "node sigma.cjs read <fileId> [--full]",
+    summary: "共有教材の最新 revision と概要（--full で完全な SigmaDoc JSON）を読みます。",
+    examples: ["node sigma.cjs read <fileId>", "node sigma.cjs read <fileId> --full"],
+  },
+  tools: {
+    usage: "node sigma.cjs tools [name]",
+    summary: "利用できる MCP ツールの一覧、または指定ツールの説明と inputSchema を返します。",
+    examples: ["node sigma.cjs tools", "node sigma.cjs tools insert_table"],
+  },
+  call: {
+    usage: "node sigma.cjs call <tool> [--input <json> | --input-file <path>] [--dry-run] [--draft-out <file>] [--yes]",
+    summary: "MCP ツールを実行します。--dry-run --draft-out <file> で共有先に書き込まずプレビュー用下書きを保存できます。",
+    examples: [
+      "node sigma.cjs call get_document_outline --input '{\"fileId\":\"...\"}'",
+      "node sigma.cjs call insert_table --input-file table.json --dry-run --draft-out draft.json",
+    ],
+  },
+  preview: {
+    usage: "node sigma.cjs preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale]",
+    summary: "call --dry-run --draft-out で保存した下書きを、共有先へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG に出力します。",
+    examples: [
+      "node sigma.cjs preview draft.json --pdf preview.pdf --png-dir ./pages",
+    ],
+  },
+  pdf: {
+    usage: "node sigma.cjs pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook]",
+    summary: "共有教材をアプリの「PDF を書き出し」と同じ紙面で PDF ファイルへ書き出します。",
+    examples: ["node sigma.cjs pdf <fileId> ./教材.pdf"],
+  },
+  mcp: {
+    usage: "node sigma.cjs mcp [--yes]",
+    summary: "共有教材ツールを stdio MCP サーバーとして提供します（stdout は JSON-RPC 専用）。",
+    examples: ["node sigma.cjs mcp"],
+  },
+};
+
+const ENV_VARS = {
+  SIGMA_AGENT_TOKEN: "エージェント用トークン（ファイル保存より優先。引数やログには書かない）",
+  SIGMA_COLLABORATION_URL: "共同編集サーバーの HTTPS オリジン（ビルド時設定を上書き）",
+  SIGMA_COLLABORATION_REVISION: "互換性を確認したサーバー revision（ビルド時設定を上書き）",
+  SIGMA_CHROMIUM: "PDF 書き出しに使う Chromium / Chrome 実行ファイルの明示パス",
+  PLAYWRIGHT_BROWSERS_PATH: "Playwright の Chromium キャッシュ保存先",
+};
 
 interface CliResult {
   output: unknown;
@@ -41,8 +167,42 @@ function ok(data: Record<string, unknown>): CliResult {
   return { output: { ok: true, ...data } };
 }
 
-function failed(code: string, message: string, data?: Record<string, unknown>): CliResult {
-  return { exitCode: 1, output: { ok: false, error: { code, message }, ...(data ? { data } : {}) } };
+function failed(
+  code: string,
+  message: string,
+  options?: {
+    retryable?: boolean;
+    nextAction?: string;
+    details?: Record<string, unknown>;
+    data?: Record<string, unknown>;
+  },
+): CliResult {
+  const base = describeFailure(new AgentCliError(code, message));
+  return {
+    exitCode: 1,
+    output: {
+      ok: false,
+      error: {
+        code,
+        message,
+        retryable: options?.retryable ?? base.retryable,
+        nextAction: options?.nextAction ?? base.nextAction,
+        ...(options?.details ? { details: options.details } : {}),
+      },
+      ...(options?.data ? { data: options.data } : {}),
+    },
+  };
+}
+
+function splitCsvValues(values: readonly string[] | undefined): string[] {
+  if (!values?.length) return [];
+  return values.flatMap((entry) => entry.split(",")).map((item) => item.trim()).filter(Boolean);
+}
+
+function parseOutputProfile(value: string | undefined): PrintOutputProfile | null {
+  if (value === undefined) return "teacher";
+  if (value === "teacher" || value === "student" || value === "answerBook") return value;
+  return null;
 }
 
 async function listTools(client: Client): Promise<Tool[]> {
@@ -70,40 +230,236 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
   };
 }
 
-export async function runSigma(argv: string[], setOutputRedactor?: (redact: AgentSecretRedactor) => void): Promise<CliResult | undefined> {
-  const { values, positionals } = parseArgs({
-    args: argv[0] === "--" ? argv.slice(1) : argv,
-    allowPositionals: true,
-    options: {
-      help: { type: "boolean", short: "h" },
-      version: { type: "boolean", short: "v" },
-      profile: { type: "string" },
-      workspace: { type: "string" },
-      full: { type: "boolean" },
-      input: { type: "string" },
-      "input-file": { type: "string" },
-      yes: { type: "boolean" },
-      "dry-run": { type: "boolean" },
-    },
+function helpResponse(version: string, topic?: string): CliResult {
+  if (topic) {
+    const entry = COMMAND_HELP[topic];
+    if (!entry) {
+      return failed("NOT_FOUND", `不明なコマンドです: ${topic}`, {
+        nextAction: "`node sigma.cjs --help` で利用できるコマンド一覧を確認してください。",
+      });
+    }
+    return ok({ version, command: topic, ...entry, env: ENV_VARS });
+  }
+  return ok({
+    version,
+    usage: "node sigma.cjs [--profile <stateDir> | --state-dir <dir>] <command>",
+    commands,
+    preflightProfiles: Object.fromEntries(
+      Object.entries(PREFLIGHT_PROFILES).map(([name, def]) => [name, def.description]),
+    ),
+    env: ENV_VARS,
+    tip: "`node sigma.cjs help <command>` でコマンド別の詳細と実行例を確認できます。",
   });
+}
+
+export async function runSigma(argv: string[], setOutputRedactor?: (redact: AgentSecretRedactor) => void): Promise<CliResult | undefined> {
+  let values: {
+    help?: boolean;
+    version?: boolean;
+    profile?: string;
+    "state-dir"?: string;
+    "task-profile"?: string;
+    workspace?: string;
+    full?: boolean;
+    input?: string;
+    "input-file"?: string;
+    yes?: boolean;
+    "dry-run"?: boolean;
+    "draft-out"?: string;
+    pdf?: string;
+    "png-dir"?: string;
+    "output-profile"?: string;
+    "allow-stale"?: boolean;
+    json?: boolean;
+    "non-interactive"?: boolean;
+    "chromium-only"?: boolean;
+    "verify-chromium"?: boolean;
+    verify?: boolean;
+    "without-deps"?: boolean;
+    force?: boolean;
+    "skill-dir"?: string[];
+    "skills-read"?: string[];
+    "require-skill"?: string[];
+    "strict-skills-read"?: boolean;
+    "require-write"?: boolean;
+    offline?: boolean;
+    skill?: string;
+    all?: boolean;
+  };
+  let positionals: string[];
+  try {
+    const parsed = parseArgs({
+      args: argv[0] === "--" ? argv.slice(1) : argv,
+      allowPositionals: true,
+      options: {
+        help: { type: "boolean", short: "h" },
+        version: { type: "boolean", short: "v" },
+        profile: { type: "string" },
+        "state-dir": { type: "string" },
+        "task-profile": { type: "string" },
+        workspace: { type: "string" },
+        full: { type: "boolean" },
+        input: { type: "string" },
+        "input-file": { type: "string" },
+        yes: { type: "boolean" },
+        "dry-run": { type: "boolean" },
+        "draft-out": { type: "string" },
+        pdf: { type: "string" },
+        "png-dir": { type: "string" },
+        "output-profile": { type: "string" },
+        "allow-stale": { type: "boolean" },
+        json: { type: "boolean" },
+        "non-interactive": { type: "boolean" },
+        "chromium-only": { type: "boolean" },
+        "verify-chromium": { type: "boolean" },
+        verify: { type: "boolean" },
+        "without-deps": { type: "boolean" },
+        force: { type: "boolean" },
+        "skill-dir": { type: "string", multiple: true },
+        "skills-read": { type: "string", multiple: true },
+        "require-skill": { type: "string", multiple: true },
+        "strict-skills-read": { type: "boolean" },
+        "require-write": { type: "boolean" },
+        offline: { type: "boolean" },
+        skill: { type: "string" },
+        all: { type: "boolean" },
+      },
+    });
+    values = parsed.values;
+    positionals = parsed.positionals;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return failed("INVALID_INPUT", `引数が正しくありません: ${detail}`, {
+      nextAction: "`node sigma.cjs --help` または `node sigma.cjs help <command>` で正しいオプションを確認してください。",
+    });
+  }
+
   const [command, argument, detail] = positionals;
   const version = desktopPackage.version;
   if (values.version) return ok({ version });
-  if (values.help || command === "help" || !command) {
-    return ok({ version, usage: "node sigma.cjs [--profile <stateDir>] <command>", commands });
-  }
-  const usage = (syntax: string) => failed("INVALID_INPUT", `使い方: node sigma.cjs ${syntax}`);
-  if (values.profile !== undefined && !values.profile.trim()) return failed("INVALID_INPUT", "--profile に保存先を指定してください。");
+  if (command === "help") return helpResponse(version, argument);
+  if (values.help || !command) return helpResponse(version, command);
 
-  if (command === "skill" && positionals.length <= 3) {
-    if (argument === "print" && !detail) return { output: await readSkill() };
-    if (argument === "export" && detail) return ok({ file: await exportSkill(detail) });
-    return usage("skill print | export <directory>");
+  const usage = (syntax: string, topic?: string) => failed("INVALID_INPUT", `使い方: node sigma.cjs ${syntax}`, {
+    nextAction: topic
+      ? `\`node sigma.cjs help ${topic}\` で実行例とオプションを確認してください。`
+      : "`node sigma.cjs --help` で利用できるコマンド一覧を確認してください。",
+  });
+
+  if (values.profile !== undefined && !values.profile.trim()) {
+    return failed("INVALID_INPUT", "--profile に値を指定してください。");
+  }
+  if (values["state-dir"] !== undefined && !values["state-dir"].trim()) {
+    return failed("INVALID_INPUT", "--state-dir に保存先を指定してください。");
   }
 
-  if (!["login", "status", "list", "search", "read", "tools", "call", "pdf", "mcp"].includes(command)) return usage("--help");
+  // Offline-capable local commands (no token required).
+  if (command === "skill") {
+    if (argument === "list" && positionals.length === 2) {
+      const skills = await listBundledSkills(version);
+      return ok({ version, count: skills.length, skills });
+    }
+    if (argument === "show" && detail && positionals.length === 3) {
+      const found = await readBundledSkill(detail, version);
+      if (!found) {
+        return failed("NOT_FOUND", `公式スキルが見つかりません: ${detail}`, {
+          nextAction: "`node sigma.cjs skill list` で利用できるスキル ID・名前を確認してください。",
+        });
+      }
+      if (values.json) return ok({ skill: found });
+      return { output: found.content };
+    }
+    if (argument === "print" && !detail && positionals.length === 2) {
+      return { output: await readSkill() };
+    }
+    if (argument === "export" && detail && positionals.length === 3) {
+      if (values.all && values.skill) {
+        return usage("skill export <directory> [--skill <id> | --all]", "skill");
+      }
+      if (values.all) {
+        return ok({ files: await exportAllSkills(detail, version) });
+      }
+      if (values.skill) {
+        const exported = await exportNamedSkill(values.skill, detail, version);
+        if (!exported) {
+          return failed("NOT_FOUND", `公式スキルが見つかりません: ${values.skill}`, {
+            nextAction: "`node sigma.cjs skill list` で利用できるスキル ID・名前を確認してください。",
+          });
+        }
+        return ok(exported);
+      }
+      return ok({ file: await exportSkill(detail) });
+    }
+    return usage("skill list | show <id> [--json] | print | export <directory> [--skill <id> | --all]", "skill");
+  }
+
+  if (command === "doctor") {
+    if (positionals.length !== 1) return usage("doctor [--chromium-only] [--verify-chromium]", "doctor");
+    const { result, exitCode } = await runDoctor({
+      version,
+      chromiumOnly: values["chromium-only"] === true,
+      verifyChromium: values["verify-chromium"] === true,
+    });
+    return { output: result, exitCode };
+  }
+
+  if (command === "setup-chromium") {
+    if (positionals.length !== 1) return usage("setup-chromium [--without-deps] [--force] [--dry-run] [--verify]", "setup-chromium");
+    const result = await installChromium({
+      force: values.force === true,
+      withoutDeps: values["without-deps"] === true,
+      dryRun: values["dry-run"] === true,
+      verify: values.verify === true,
+    });
+    return ok({ ...result });
+  }
+
+  const defaultStateDir = path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"), "sigma");
+
+  if (command === "preflight") {
+    if (positionals.length !== 1) return usage("preflight [--profile <name> | --task-profile <name>] [--json] [--non-interactive]", "preflight");
+    let preflightProfile = values["task-profile"]?.trim();
+    let stateDir = values["state-dir"]?.trim();
+    if (!preflightProfile && values.profile) {
+      if (isKnownPreflightProfile(values.profile)) {
+        preflightProfile = values.profile;
+      } else if (await looksLikeStateDirectory(values.profile)) {
+        stateDir = stateDir ?? values.profile;
+        preflightProfile = "default";
+      } else {
+        return failed(
+          "INVALID_INPUT",
+          `不明な preflight プロファイルです: ${values.profile}。利用できる値: ${Object.keys(PREFLIGHT_PROFILES).join(", ")}`,
+          {
+            nextAction: "有効なプロファイル名を指定するか、状態ディレクトリの指定には `--state-dir <dir>` を使ってください。",
+          },
+        );
+      }
+    } else if (values.profile && !stateDir) {
+      stateDir = values.profile;
+    }
+    const { result, exitCode } = await runPreflight({
+      version,
+      profileName: preflightProfile || "default",
+      stateDir: path.resolve(stateDir || defaultStateDir),
+      skillDirs: values["skill-dir"],
+      skillsRead: splitCsvValues(values["skills-read"]),
+      extraRequiredSkills: splitCsvValues(values["require-skill"]),
+      strictSkillsRead: values["strict-skills-read"] === true,
+      requireWrite: values["require-write"] === true,
+      offline: values.offline === true,
+      verifyChromium: values["verify-chromium"] === true,
+      setOutputRedactor,
+    });
+    return { output: result, exitCode };
+  }
+
+  if (!["login", "status", "list", "search", "read", "tools", "call", "preview", "pdf", "mcp"].includes(command)) {
+    return usage("--help");
+  }
+
   const login = command === "login";
-  if (login && positionals.length !== 1) return usage("login < token-from-stdin");
+  if (login && positionals.length !== 1) return usage("login < token-from-stdin", "login");
   const token = await (login ? readAgentTokenFromStdin() : loadAgentToken());
   const agent = new AgentClient(token);
   setOutputRedactor?.(agent.redactSecrets);
@@ -113,7 +469,8 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     return ok({ label: identity.label, access: identity.access, expiresAt: identity.expiresAt });
   }
   if (command === "status" && positionals.length === 1) return ok({ version, server: agent.origin, ...identity });
-  const state = values.profile ?? path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"), "sigma");
+
+  const state = values["state-dir"] ?? values.profile ?? defaultStateDir;
   // The server's token ID stays stable when a credential broker changes its surrogate value.
   const namespace = createHash("sha256").update(JSON.stringify([agent.origin, identity.userId, identity.tokenId])).digest("hex");
   const userDataDir = path.resolve(state, namespace);
@@ -132,6 +489,58 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
   delete process.env[SIGMA_STUDIO_EXTERNAL_AGENT_ENV];
 
   const library = new SharedLibrary(userDataDir, agent);
+
+  if (command === "preview") {
+    if (!argument || positionals.length !== 2) {
+      return usage("preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale]", "preview");
+    }
+    const outputProfile = parseOutputProfile(values["output-profile"]);
+    if (!outputProfile) {
+      return failed("INVALID_INPUT", `--output-profile には teacher / student / answerBook を指定してください（指定値: ${values["output-profile"]}）。`);
+    }
+    if (!values.pdf && !values["png-dir"]) {
+      return failed("INVALID_INPUT", "preview には --pdf <output.pdf> または --png-dir <dir> の少なくとも一方を指定してください。", {
+        nextAction: "`node sigma.cjs preview draft.json --pdf preview.pdf --png-dir ./pages` のように出力先を指定してください。",
+      });
+    }
+    const draftRecord = await loadCliDraftFile(argument);
+    let currentRevision = 0;
+    let revisionMatches = false;
+    const rendered = await library.run(async () => {
+      const snapshot = await library.snapshot(draftRecord.fileId);
+      currentRevision = snapshot.revision;
+      revisionMatches = snapshot.revision === draftRecord.baseRevision;
+      if (!revisionMatches && !values["allow-stale"]) {
+        throw new AgentCliError(
+          "REVISION_MISMATCH",
+          `下書きの基準 revision（${draftRecord.baseRevision}）と現在の共有教材 revision（${snapshot.revision}）が一致しません。`,
+        );
+      }
+      const nextDocument = applyCliDraftToDocument(snapshot.document, draftRecord.draft);
+      return renderDocumentPreview({
+        pdfPath: values.pdf,
+        pngDir: values["png-dir"],
+        locale,
+        profile: outputProfile,
+        load: async () => ({
+          document: nextDocument,
+          readImage: (source) => library.readImageSource(draftRecord.fileId, source),
+        }),
+      });
+    });
+    return ok({
+      previewGenerated: true,
+      unchangedSharedRevision: true,
+      fileId: draftRecord.fileId,
+      tool: draftRecord.tool,
+      baseRevision: draftRecord.baseRevision,
+      currentRevision,
+      revisionMatches,
+      outputProfile,
+      ...rendered,
+    });
+  }
+
   const confirmDestructiveTools = () => values.yes === true || (command === "call" && values["dry-run"] === true);
   const server = createSigmaDocMcpServer({
     store: library.store,
@@ -161,12 +570,47 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     if (command === "search" && argument && positionals.length === 2) return await call(client, "search_library", { query: argument });
     if (command === "read" && argument && positionals.length === 2) return await call(client, "read_local_document", { fileId: argument, detail: values.full ? "full" : "summary" });
     if (command === "pdf") {
-      if (!argument || !detail || positionals.length !== 3) return usage("pdf <fileId> <output.pdf>");
-      return await call(client, "export_pdf", { fileId: argument, outputPath: detail });
+      if (!argument || !detail || positionals.length !== 3) return usage("pdf <fileId> <output.pdf>", "pdf");
+      const outputProfile = parseOutputProfile(values["output-profile"]);
+      if (!outputProfile) {
+        return failed("INVALID_INPUT", `--output-profile には teacher / student / answerBook を指定してください（指定値: ${values["output-profile"]}）。`);
+      }
+      if (outputProfile === "teacher") {
+        return await call(client, "export_pdf", { fileId: argument, outputPath: detail });
+      }
+      let exportedRevision = 0;
+      const result = await library.run(async () => renderDocumentPreview({
+        pdfPath: detail,
+        locale,
+        profile: outputProfile,
+        load: async () => {
+          const snapshot = await library.snapshot(argument);
+          exportedRevision = snapshot.revision;
+          return { document: snapshot.document, readImage: (source) => library.readImageSource(argument, source) };
+        },
+      }));
+      return ok({
+        message: `PDF を書き出しました（${result.pageCount}ページ）。`,
+        data: {
+          fileId: argument,
+          revision: exportedRevision,
+          outputProfile,
+          file: result.pdf,
+          pageCount: result.pageCount,
+          pageWidthMm: result.pageWidthMm,
+          pageHeightMm: result.pageHeightMm,
+          bytes: result.bytes,
+        },
+      });
     }
     if (command === "call" && argument && positionals.length === 2) {
       if (values.input !== undefined && values["input-file"] !== undefined) {
-        return usage("call <tool> [--input <json> | --input-file <path>]");
+        return usage("call <tool> [--input <json> | --input-file <path>]", "call");
+      }
+      if (values["draft-out"] !== undefined && !values["dry-run"]) {
+        return failed("INVALID_INPUT", "--draft-out は --dry-run と一緒に指定してください。", {
+          nextAction: "`node sigma.cjs call <tool> --input-file input.json --dry-run --draft-out draft.json` の形式で実行してください。",
+        });
       }
       const input = values["input-file"] === undefined ? values.input ?? "{}" : await readFile(values["input-file"], "utf8");
       let parsed: unknown;
@@ -181,7 +625,30 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
       if (values["dry-run"] && !isWriteCapableMcpToolName(argument)) {
         return failed("INVALID_INPUT", "--dry-run は教材編集ツールに指定してください。");
       }
-      return await call(client, argument, { ...parsed, ...(values["dry-run"] ? { writeMode: "dryRun" } : {}) });
+      const inputRecord = parsed as Record<string, unknown>;
+      const result = await call(client, argument, { ...inputRecord, ...(values["dry-run"] ? { writeMode: "dryRun" } : {}) });
+      if (values["draft-out"] && (result.exitCode ?? 0) === 0 && result.output && typeof result.output === "object") {
+        const payload = result.output as { ok?: boolean; data?: { file?: { fileId?: string; revision?: number }; draft?: unknown } };
+        const validatedDraft = AiEditSessionDraftSchema.safeParse(payload.data?.draft);
+        const targetFileId = payload.data?.file?.fileId ?? (typeof inputRecord.fileId === "string" ? inputRecord.fileId : undefined);
+        const baseRevision = payload.data?.file?.revision ?? (typeof inputRecord.expectedRevision === "number" ? inputRecord.expectedRevision : undefined);
+        if (payload.ok && validatedDraft.success && targetFileId && typeof baseRevision === "number" && baseRevision > 0) {
+          const draftFile = await saveCliDraftFile(values["draft-out"], {
+            format: SIGMA_CLI_DRAFT_FORMAT,
+            fileId: targetFileId,
+            baseRevision,
+            tool: argument,
+            input: inputRecord,
+            draft: validatedDraft.data,
+            createdAt: new Date().toISOString(),
+          });
+          return {
+            ...result,
+            output: { ...payload, draftFile },
+          };
+        }
+      }
+      return result;
     }
     return usage("--help");
   } finally {
