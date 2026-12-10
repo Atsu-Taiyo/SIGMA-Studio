@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { buildCliChildEnv } from "../electron/cli-child-env";
-import { AgentCliError, redactAgentSecrets, type AgentSecretRedactor } from "./agent-client";
+import { AgentCliError, redactAgentSecrets, redactUrlCredentials, type AgentSecretRedactor } from "./agent-client";
 
 declare const __SIGMA_CLI_PLAYWRIGHT_VERSION__: string | undefined;
 
@@ -73,6 +73,8 @@ export interface ChromiumInstallResult {
   withDeps: boolean;
   installDepsCommand?: string;
   verified?: { product: string; userAgent: string };
+  /** `--with-deps` found the Chromium in place unable to start, installed the OS libraries (`command`) and launched it again. */
+  depsInstalled?: boolean;
   warnings?: string[];
 }
 
@@ -158,12 +160,14 @@ const CHROMIUM_ENV_KEYS = [
   "FONTCONFIG_FILE", "FONTCONFIG_PATH", "FONTCONFIG_SYSROOT",
 ] as const;
 const WINDOWS_CHROMIUM_ENV_KEYS = ["APPDATA", "LOCALAPPDATA", "SystemRoot", "USERPROFILE", "WINDIR"] as const;
-// Playwright installer needs browser cache, proxy, and npm cache settings, never CLI or provider secrets.
+// Playwright installer needs browser cache, mirror, proxy, and npm cache settings, never CLI or provider secrets.
+// The Playwright variables are the ones https://playwright.dev/docs/browsers lists for Chromium; `ALL_PROXY`
+// is the fallback proxy Playwright's `getProxyForUrl` (proxy-from-env) reads after `HTTPS_PROXY`.
 const CHROMIUM_INSTALLER_ENV_KEYS = [
   ...CHROMIUM_ENV_KEYS,
-  "PLAYWRIGHT_BROWSERS_PATH", "PLAYWRIGHT_DOWNLOAD_HOST", "PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT",
-  "PLAYWRIGHT_SKIP_BROWSER_GC", "NO_COLOR", "CI",
-  "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+  "PLAYWRIGHT_BROWSERS_PATH", "PLAYWRIGHT_DOWNLOAD_HOST", "PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST",
+  "PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT", "PLAYWRIGHT_SKIP_BROWSER_GC", "NO_COLOR", "CI",
+  "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy",
   "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "npm_config_cache", "npm_config_registry",
 ] as const;
 
@@ -192,11 +196,12 @@ function buildAllowedInstallerEnv(sourceEnv: Environment): NodeJS.ProcessEnv {
   return allowed as NodeJS.ProcessEnv;
 }
 
+/** The installer's output names mirror and proxy URLs, credentials included; those never leave the CLI. */
 function createEnvSecretRedactor(env: Environment): AgentSecretRedactor {
   const token = env.SIGMA_AGENT_TOKEN?.trim();
   return (text: string) => {
     const masked = token ? text.replaceAll(token, "[SIGMA_AGENT_TOKEN]") : text;
-    return redactAgentSecrets(masked);
+    return redactUrlCredentials(redactAgentSecrets(masked));
   };
 }
 
@@ -421,6 +426,8 @@ export async function verifyChromiumExecutable(file: string): Promise<{ product:
  * - When already running as root (uid 0, e.g. container), `--with-deps` is used by default unless `--without-deps` is passed.
  * - When NOT running as root, never escalate with `sudo` automatically: install `--only-shell` only and guide the user
  *   to the 1-line `install-deps` command. `--with-deps` is passed for non-root only when explicitly requested by the user.
+ * - An explicit `--with-deps` also repairs a Chromium that is already in place but cannot start: it installs the OS
+ *   libraries (`install-deps`) and launches the browser again. Without it, a failed launch only names the command.
  */
 export async function installChromium(options: ChromiumInstallOptions = {}): Promise<ChromiumInstallResult> {
   if (options.withDeps && options.withoutDeps) {
@@ -439,19 +446,55 @@ export async function installChromium(options: ChromiumInstallOptions = {}): Pro
   const existing = inspectChromium(env, searchOptions);
   const warnings: string[] = [];
 
+  const childEnv = buildAllowedInstallerEnv(env);
+  const redact = createEnvSecretRedactor(env);
+  const run = options.runInstaller ?? ((cmd: string, cmdArgs: string[], cmdEnv: Environment) => {
+    const result = spawnSync(cmd, cmdArgs, {
+      env: cmdEnv as NodeJS.ProcessEnv,
+      // Keep stdout clean for JSON callers; Playwright progress goes to stderr with secrets redacted.
+      stdio: ["ignore", "pipe", "pipe"],
+      encoding: "utf8",
+      timeout: 600_000,
+    });
+    const safeStdout = result.stdout ? redact(result.stdout) : "";
+    const safeStderr = result.stderr ? redact(result.stderr) : "";
+    if (safeStdout) process.stderr.write(safeStdout);
+    if (safeStderr) process.stderr.write(safeStderr);
+    return { status: result.status, stderr: safeStderr || safeStdout, error: result.error };
+  });
+  const runPlaywright = (args: string[], command: string, action: string): void => {
+    const outcome = run(process.platform === "win32" ? "npx.cmd" : "npx", args, childEnv);
+    if (outcome.error || outcome.status !== 0) {
+      const rawDetail = outcome.error?.message || outcome.stderr?.trim().split("\n").slice(-5).join(" / ") || `exit ${outcome.status ?? "unknown"}`;
+      throw new AgentCliError("CHROMIUM_INSTALL_FAILED", `${action}に失敗しました（${command}）: ${redact(rawDetail)}`);
+    }
+  };
+
   if (existing.available && existing.executable && !options.force) {
-    const verified = options.verify ? await verifyChromiumExecutable(existing.executable) : undefined;
-    return {
+    const inPlace = {
       installed: false,
       alreadyInstalled: true,
       executable: existing.executable,
       source: existing.source,
-      command: existing.installCommand,
       platform,
       arch,
-      withDeps: false,
-      ...(verified ? { verified } : {}),
     };
+    const repairDeps = platform === "linux" && options.withDeps === true;
+    if (!options.verify && !repairDeps) return { ...inPlace, command: existing.installCommand, withDeps: false };
+    let verified: { product: string; userAgent: string };
+    try {
+      verified = await verifyChromiumExecutable(existing.executable);
+    } catch (error) {
+      if (!repairDeps) throw error;
+      if (options.dryRun) return { ...inPlace, dryRun: true, command: CHROMIUM_INSTALL_DEPS_COMMAND, withDeps: true };
+      runPlaywright(["-y", `playwright@${PLAYWRIGHT_VERSION}`, "install-deps", "chromium"], CHROMIUM_INSTALL_DEPS_COMMAND, "OS の共有ライブラリの導入");
+      verified = await verifyChromiumExecutable(existing.executable).catch((retryError: unknown) => {
+        const detail = retryError instanceof Error ? retryError.message : String(retryError);
+        throw new AgentCliError("CHROMIUM_LAUNCH_FAILED", `OS の共有ライブラリを導入した後も Chromium を起動できませんでした（${CHROMIUM_INSTALL_DEPS_COMMAND}）。${detail}`);
+      });
+      return { ...inPlace, command: CHROMIUM_INSTALL_DEPS_COMMAND, withDeps: true, depsInstalled: true, verified };
+    }
+    return { ...inPlace, command: existing.installCommand, withDeps: false, verified };
   }
 
   let withDeps = false;
@@ -489,31 +532,7 @@ export async function installChromium(options: ChromiumInstallOptions = {}): Pro
     };
   }
 
-  const childEnv = buildAllowedInstallerEnv(env);
-  const redact = createEnvSecretRedactor(env);
-  const run = options.runInstaller ?? ((cmd: string, cmdArgs: string[], cmdEnv: Environment) => {
-    const result = spawnSync(cmd, cmdArgs, {
-      env: cmdEnv as NodeJS.ProcessEnv,
-      // Keep stdout clean for JSON callers; Playwright progress goes to stderr with secrets redacted.
-      stdio: ["ignore", "pipe", "pipe"],
-      encoding: "utf8",
-      timeout: 600_000,
-    });
-    const safeStdout = result.stdout ? redact(result.stdout) : "";
-    const safeStderr = result.stderr ? redact(result.stderr) : "";
-    if (safeStdout) process.stderr.write(safeStdout);
-    if (safeStderr) process.stderr.write(safeStderr);
-    return { status: result.status, stderr: safeStderr || safeStdout, error: result.error };
-  });
-
-  const outcome = run(process.platform === "win32" ? "npx.cmd" : "npx", args, childEnv);
-  if (outcome.error || outcome.status !== 0) {
-    const rawDetail = outcome.error?.message || outcome.stderr?.trim().split("\n").slice(-5).join(" / ") || `exit ${outcome.status ?? "unknown"}`;
-    throw new AgentCliError(
-      "CHROMIUM_INSTALL_FAILED",
-      `Chromium の導入に失敗しました（${command}）: ${redact(rawDetail)}`,
-    );
-  }
+  runPlaywright(args, command, "Chromium の導入");
 
   const after = inspectChromium(env, searchOptions);
   if (!after.available || !after.executable) {

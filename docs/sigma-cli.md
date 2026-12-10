@@ -38,7 +38,7 @@ node sigma.cjs tools read_local_document
 | `read <fileId> [--full]` | 最新の文書 revision と教材の概要を読む。`--full` で SigmaDoc JSON を読む |
 | `tools [name]` | 利用できるツールの一覧、または指定ツールの説明と `inputSchema` を返す |
 | `call <tool> [--input <json> \| --input-file <path>] [--dry-run] [--draft-out <file>] [--yes]` | 公開ツールを呼ぶ。`--dry-run --draft-out <file>` で適用前プレビュー用の下書き JSON を保存する |
-| `preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook]` | `--dry-run --draft-out` の下書きを共有教材へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG として出力する（`--png-dir` は空または新規フォルダのみ許可、欠けた画像は PDF と同じく `PDF_IMAGE_UNAVAILABLE` で失敗） |
+| `preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook]` | `--dry-run --draft-out` の下書きを共有教材へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG として出力する（`--png-dir` は空または新規フォルダのみ許可。ページ画像はそのフォルダの中の一時フォルダに作ってから置くので、同じフォルダへ同時に書き出しても片方だけが成功し、ページは混ざらない。欠けた画像は PDF と同じく `PDF_IMAGE_UNAVAILABLE` で失敗） |
 | `pdf <fileId> <output.pdf> [--output-profile teacher\|student\|answerBook]` | 教材を PDF に書き出す。既定はアプリの「PDFを書き出し」（解答つき）と同じ紙面になる（[PDF に書き出す](#pdf-に書き出す)） |
 | `mcp [--yes]` | 同じ共有教材ツールを stdio MCP で提供する（stdout は JSON-RPC のみ） |
 
@@ -79,6 +79,9 @@ node sigma.cjs pdf <fileId> ./教材.pdf
 - **macOS**: `npx -y playwright@<版> install --only-shell chromium` を実行します。
 - **Linux（root 実行、コンテナ等）**: 既定で `npx -y playwright@<版> install --with-deps --only-shell chromium` を実行し、OS の共有ライブラリも含めて導入します（省く場合は `--without-deps`）。
 - **Linux（非 root 実行）**: 断りなく `sudo` で権限昇格して OS を変更しないよう、既定では `sudo` を使わず `npx -y playwright@<版> install --only-shell chromium` だけを実行し、OS の共有ライブラリが必要な場合向けの 1 行コマンド（`npx -y playwright@<版> install-deps chromium`）を案内します。`sudo` を使って OS ライブラリまで導入する場合は、利用者が明示的に `node sigma.cjs setup-chromium --with-deps` または `install-sigma.sh --with-deps` を指定してください。
+- **起動できない Chromium がすでにあるとき（Linux）**: `--with-deps` を明示すると、配置済みの Chromium を起動して確かめ、起動できなければ OS の共有ライブラリを導入（`npx -y playwright@<版> install-deps chromium`）してから、もう一度起動を確かめます（`install-sigma.sh --with-deps` も同じ）。明示しないときは導入せず、`CHROMIUM_LAUNCH_FAILED` と導入コマンドの案内だけを返します。
+
+`setup-chromium` が導入コマンドに渡す環境変数は、ブラウザの保存先・ダウンロード元・プロキシ・証明書・npm の設定だけです（`PLAYWRIGHT_BROWSERS_PATH`、`PLAYWRIGHT_DOWNLOAD_HOST`、`PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST`、`PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT`、`PLAYWRIGHT_SKIP_BROWSER_GC`、`HTTPS_PROXY`・`HTTP_PROXY`・`ALL_PROXY`・`NO_PROXY`（小文字も）、`NODE_EXTRA_CA_CERTS`・`SSL_CERT_FILE`・`SSL_CERT_DIR`、`npm_config_cache`・`npm_config_registry` と、ロケール・ホームなど）。`SIGMA_AGENT_TOKEN` やほかの鍵は渡しません。ミラーやプロキシの URL に書いた資格情報（`https://user:pass@...`）は、転送する導入ログと失敗の JSON（`message`・`details`・`nextAction`）で `[REDACTED]` に伏せます。
 
 Chrome for Testing のヘッドレスシェル（展開後およそ 200MB）を入れ、Linux x64・arm64 と macOS で動作を確認できます。
 
@@ -91,7 +94,7 @@ Chrome for Testing のヘッドレスシェル（展開後およそ 200MB）を�
 | `error.code` | 意味 |
 | --- | --- |
 | `CHROMIUM_NOT_FOUND` | Chromium が見つからない。`error.nextAction` のコマンドで入れるか、`SIGMA_CHROMIUM` を指定する |
-| `CHROMIUM_LAUNCH_FAILED` | Chromium を起動できない。OS のライブラリが足りないことが多い（`--with-deps` を付けて入れ直す） |
+| `CHROMIUM_LAUNCH_FAILED` | Chromium を起動できない。OS のライブラリが足りないことが多い（`setup-chromium --with-deps` で OS のライブラリを入れて確かめ直す） |
 | `PDF_LAYOUT_FAILED` | 紙面の準備が期限内に終わらない、または途中でページ割りが変わった。1回だけ再試行する |
 | `PDF_IMAGE_UNAVAILABLE` | 教材の画像を読めない。画像を欠いた PDF は作らない |
 | `INVALID_ASSET_RESPONSE` | サーバーが返した画像が、教材が名指しした中身（ハッシュ）と違う。PDF は作らない |

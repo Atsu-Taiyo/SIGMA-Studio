@@ -71,7 +71,7 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
   },
   "setup-chromium": {
     usage: "node sigma.cjs setup-chromium [--with-deps | --without-deps] [--force] [--dry-run] [--verify]",
-    summary: "PDF 書き出しに使う Playwright の Chromium ヘッドレスシェルを導入・確認します。Linux では root 実行時または --with-deps 明示時のみ OS ライブラリも導入し、非 root の既定では sudo を使いません（進捗ログは stderr、結果は stdout に JSON）。",
+    summary: "PDF 書き出しに使う Playwright の Chromium ヘッドレスシェルを導入・確認します。Linux では root 実行時または --with-deps 明示時のみ OS ライブラリも導入し、非 root の既定では sudo を使いません。配置済みの Chromium が起動できないときは、--with-deps 明示時のみ OS ライブラリを入れて起動を確かめ直します（進捗ログは stderr、結果は stdout に JSON）。",
     examples: [
       "node sigma.cjs setup-chromium",
       "node sigma.cjs setup-chromium --with-deps",

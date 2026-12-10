@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -461,6 +461,43 @@ test("call --dry-run --draft-out and preview render PDF and PNGs with the real r
   // Reusing a non-empty --png-dir is refused so stale page PNGs from an earlier preview cannot mix in.
   const reusePngDir = await runCli(["--profile", profileDir, "preview", draftPath, "--png-dir", pngDir], env);
   expect(reusePngDir).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "INVALID_OUTPUT" } } });
+});
+
+test("two previews into the same new PNG folder at once: one succeeds, and the folder holds only its pages", async () => {
+  test.setTimeout(240_000);
+  server.access = "write";
+  const profileDir = path.join(directory, "profile");
+  const drafts: string[] = [];
+  for (const pages of [2, 1]) {
+    const fileId = server.share(worksheet(pages));
+    const read = await runCli(["--profile", profileDir, "read", fileId], env);
+    expect(read.exitCode).toBe(0);
+    const draftPath = path.join(directory, `draft-${pages}-pages.json`);
+    const dryRun = await runCli(["--profile", profileDir, "call", "insert_content", "--input", JSON.stringify({
+      fileId,
+      expectedRevision: (read.output.data as { file: { revision: number } }).file.revision,
+      targetId: "END_OF_DOCUMENT",
+      content: { format: "markdown", markdown: `${pages}ページの下書き` },
+    }), "--dry-run", "--draft-out", draftPath], env);
+    expect(dryRun.exitCode, JSON.stringify(dryRun.output)).toBe(0);
+    drafts.push(draftPath);
+  }
+
+  const pngDir = path.join(directory, "shared-pngs");
+  const results = await Promise.all(drafts.map((draftPath) => runCli(["--profile", profileDir, "preview", draftPath, "--png-dir", pngDir], env)));
+  const succeeded = results.filter((result) => result.exitCode === 0);
+  expect(succeeded, JSON.stringify(results.map((result) => result.output))).toHaveLength(1);
+  expect(results.find((result) => result.exitCode !== 0)).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "INVALID_OUTPUT" } } });
+  const winner = succeeded[0]!.output as unknown as { pageCount: number; pngFiles: string[] };
+  expect(winner.pngFiles).toHaveLength(winner.pageCount);
+  expect(readdirSync(pngDir).sort()).toEqual(winner.pngFiles.map((file) => path.basename(file)).sort());
+
+  // A PDF asked for inside the (empty) PNG folder is written after the pages, not counted as another export's file.
+  const together = path.join(directory, "together");
+  mkdirSync(together);
+  const both = await runCli(["--profile", profileDir, "preview", drafts[1]!, "--pdf", path.join(together, "preview.pdf"), "--png-dir", together], env);
+  expect(both.exitCode, JSON.stringify(both.output)).toBe(0);
+  expect(readdirSync(together).sort()).toEqual(["page-1.png", "preview.pdf"]);
 });
 
 test("PNG-only preview refuses a material with an unavailable image just like PDF does", async () => {

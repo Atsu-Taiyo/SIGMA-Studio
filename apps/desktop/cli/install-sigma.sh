@@ -107,7 +107,9 @@ if [ "$skip_chromium" = "1" ]; then
 fi
 
 if ! node "$destination" doctor --chromium-only --verify-chromium >/dev/null 2>&1; then
-    echo "利用可能な Chromium が見つからないため、PDF 書き出し用のヘッドレス Chromium を導入します..." >&2
+    # A Chromium that is in place but cannot start goes to setup-chromium too: with --with-deps it installs the OS
+    # libraries and launches it again; without, it stops with CHROMIUM_LAUNCH_FAILED and names the command.
+    echo "起動できる Chromium が見つからないため、PDF 書き出し用のヘッドレス Chromium を導入・確認します..." >&2
     setup_status=0
     if [ "$with_deps" = "1" ]; then
         node "$destination" setup-chromium --with-deps --verify >"$setup_out" || setup_status=$?

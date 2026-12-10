@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { copyFile, link, mkdir, mkdtemp, readdir, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { SigmaDocument } from "@/features/document";
@@ -118,9 +119,8 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
     await source.navigate(`${ORIGIN}/print.html?renderId=${RENDER_ID}&profile=${encodeURIComponent(profile)}`);
     const expectation = await waitForSettledSurface(source);
 
-    let pdfBytes: number | undefined;
-    if (output) {
-      const pdf = await renderPdfOutputSession(source.target(browser, assets), expectation).catch((error: unknown) => {
+    const pdf = output
+      ? await renderPdfOutputSession(source.target(browser, assets), expectation).catch((error: unknown) => {
         if (error instanceof AgentCliError) throw error;
         const message = error instanceof Error ? error.message : String(error);
         if (message.includes("PDF_IMAGE_UNAVAILABLE")) {
@@ -128,7 +128,17 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
         }
         // The output session stops when the pages are re-cut while printing or a printed page is not the expected one.
         throw new AgentCliError("PDF_LAYOUT_FAILED", message);
-      });
+      })
+      : undefined;
+
+    // The page images go out before the PDF is written: a PDF asked for inside the PNG folder must not
+    // count as another export's file when the pages are published there.
+    let pngFiles: string[] | undefined;
+    if (pngDirectory) {
+      pngFiles = await captureSettledPagePngs(source, expectation, pngDirectory);
+    }
+
+    if (output && pdf) {
       const temporary = `${output}.${process.pid}.tmp`;
       try {
         await writeFile(temporary, pdf, { mode: 0o644 });
@@ -137,25 +147,34 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
         await rm(temporary, { force: true });
         throw new AgentCliError("INVALID_OUTPUT", `PDF を書き込めませんでした: ${output}（${(error as NodeJS.ErrnoException).code ?? "UNKNOWN"}）`);
       }
-      pdfBytes = pdf.length;
-    }
-
-    let pngFiles: string[] | undefined;
-    if (pngDirectory) {
-      pngFiles = await captureSettledPagePngs(source, expectation, pngDirectory);
     }
 
     return {
       pageCount: expectation.pageCount,
       pageWidthMm: expectation.pageWidthMm,
       pageHeightMm: expectation.pageHeightMm,
-      ...(output ? { pdf: output, bytes: pdfBytes } : {}),
+      ...(output && pdf ? { pdf: output, bytes: pdf.length } : {}),
       ...(pngDirectory ? { pngDir: pngDirectory, pngFiles } : {}),
     };
   } finally {
     await browser?.close();
     await rm(userDataDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
+}
+
+/** Each preview builds its pages in a folder named like this inside the PNG folder, then publishes them. */
+const PNG_STAGING_PREFIX = ".sigma-png-";
+
+/** What a PNG folder holds, apart from the staging folders of previews still building their pages in it. */
+async function publishedPngEntries(directory: string): Promise<string[]> {
+  return (await readdir(directory)).filter((name) => !name.startsWith(PNG_STAGING_PREFIX));
+}
+
+function pngDirectoryNotEmpty(directory: string): AgentCliError {
+  return new AgentCliError(
+    "INVALID_OUTPUT",
+    `PNG 出力先フォルダが空ではありません（前回の画像や、同じフォルダへ同時に書き出した別の画像が混ざるのを防ぐため、空のフォルダまたは新しいフォルダを指定してください）: ${directory}`,
+  );
 }
 
 export async function preparePngDirectory(directory: string): Promise<string> {
@@ -165,16 +184,59 @@ export async function preparePngDirectory(directory: string): Promise<string> {
     if (!existing.isDirectory()) {
       throw new AgentCliError("INVALID_OUTPUT", `PNG 出力先がフォルダではありません: ${resolved}`);
     }
-    const entries = await readdir(resolved);
-    if (entries.length > 0) {
-      throw new AgentCliError(
-        "INVALID_OUTPUT",
-        `PNG 出力先フォルダが空ではありません（前回の画像などが混ざるのを防ぐため、空のフォルダまたは新しいフォルダを指定してください）: ${resolved}`,
-      );
-    }
-    return resolved;
+    if ((await publishedPngEntries(resolved)).length > 0) throw pngDirectoryNotEmpty(resolved);
   }
   return resolved;
+}
+
+/**
+ * Writes `count` page images to `directory` (checked by `preparePngDirectory`) as `page-1.png`, … all
+ * or nothing. The pages are built in a staging folder inside `directory`, on the same filesystem, and
+ * published only once all of them are written and the folder still holds nothing else. Each page is
+ * linked in without replacing a file of the same name, and every set starts with `page-1.png`, so of
+ * two exports to the same empty folder at once one publishes its pages and the other stops with
+ * INVALID_OUTPUT before publishing any. A failed export takes back what it published and the folder
+ * it created.
+ */
+export async function writePngPages(directory: string, count: number, capture: (index: number) => Promise<Buffer>): Promise<string[]> {
+  // A filesystem error is the output's; a page that could not be captured keeps its own error.
+  const failure = (error: unknown) => !(error instanceof AgentCliError) && typeof (error as NodeJS.ErrnoException | null)?.code === "string"
+    ? new AgentCliError("INVALID_OUTPUT", `PNG を書き込めませんでした: ${directory}（${(error as NodeJS.ErrnoException).code}）`)
+    : error;
+  const created = await mkdir(directory, { recursive: true }).catch((error: unknown) => { throw failure(error); });
+  const published: string[] = [];
+  let staging: string | undefined;
+  try {
+    staging = await mkdtemp(path.join(directory, PNG_STAGING_PREFIX));
+    const names: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const name = `page-${index + 1}.png`;
+      await writeFile(path.join(staging, name), await capture(index), { mode: 0o644 });
+      names.push(name);
+    }
+    if ((await publishedPngEntries(directory)).length > 0) throw pngDirectoryNotEmpty(directory);
+    for (const name of names) {
+      const source = path.join(staging, name);
+      const target = path.join(directory, name);
+      await link(source, target).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "EEXIST") throw pngDirectoryNotEmpty(directory);
+        // A filesystem without hard links (FAT, some network shares): an exclusive copy refuses an existing name too.
+        return copyFile(source, target, constants.COPYFILE_EXCL).catch((copyError: NodeJS.ErrnoException) => {
+          throw copyError.code === "EEXIST" ? pngDirectoryNotEmpty(directory) : copyError;
+        });
+      });
+      published.push(target);
+    }
+    return published;
+  } catch (error) {
+    await Promise.all(published.map((file) => rm(file, { force: true })));
+    published.length = 0;
+    throw failure(error);
+  } finally {
+    if (staging) await rm(staging, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    // Only an empty folder goes: another export may be publishing into the one this export created.
+    if (created && !published.length) await rmdir(directory).catch(() => undefined);
+  }
 }
 
 interface PageClipRect {
@@ -250,23 +312,7 @@ async function captureSettledPagePngs(
   if (rects.length !== expectation.pageCount || rects.some((rect) => rect.width <= 0 || rect.height <= 0)) {
     throw new AgentCliError("PDF_LAYOUT_FAILED", `ページ画像を取得できませんでした（検出 ${rects.length} / 期待 ${expectation.pageCount}）。`);
   }
-  await mkdir(pngDirectory, { recursive: true });
-  const files: string[] = [];
-  for (let index = 0; index < rects.length; index += 1) {
-    const rect = rects[index]!;
-    const png = await page.capturePng(rect);
-    const target = path.join(pngDirectory, `page-${index + 1}.png`);
-    const temporary = `${target}.${process.pid}.tmp`;
-    try {
-      await writeFile(temporary, png, { mode: 0o644 });
-      await rename(temporary, target);
-    } catch (error) {
-      await rm(temporary, { force: true });
-      throw new AgentCliError("INVALID_OUTPUT", `PNG を書き込めませんでした: ${target}（${(error as NodeJS.ErrnoException).code ?? "UNKNOWN"}）`);
-    }
-    files.push(target);
-  }
-  return files;
+  return writePngPages(pngDirectory, rects.length, (index) => page.capturePng(rects[index]!));
 }
 
 async function outputPath(file: string): Promise<string> {

@@ -1036,4 +1036,58 @@ describe("the bundled sigma.cjs", () => {
       await rm(isolated, { recursive: true, force: true });
     }
   }, 120_000);
+
+  it("keeps mirror and proxy credentials out of setup-chromium's log and failure JSON", async () => {
+    const work = await mkdtemp(path.join(os.tmpdir(), "sigma-cli-mirror-"));
+    try {
+      const fakeBin = path.join(work, "bin");
+      const empty = path.join(work, "empty");
+      const envDump = path.join(work, "npx-env.txt");
+      await mkdir(fakeBin, { recursive: true });
+      const mirror = "https://mirror-user:mirror-pass@mirror.example/cft";
+      const proxy = "http://proxy-user:proxy-p@ss@proxy.example:8080";
+      const zip = `${mirror}/builds/cft/148.0.7778.5/linux64/chrome-headless-shell-linux64.zip`;
+      // Playwright prints the URL it failed on, credentials included (playwright-core `oopDownloadBrowserMain`).
+      await writeFile(path.join(fakeBin, "npx"), [
+        "#!/bin/sh",
+        `/usr/bin/env > ${JSON.stringify(envDump)}`,
+        `echo "Downloading Chrome Headless Shell from ${zip}"`,
+        `echo "using proxy ${proxy}" >&2`,
+        `echo "Error: Download failed: server returned code 404 body 'Not Found'. URL: ${zip}" >&2`,
+        "exit 1",
+      ].join("\n") + "\n");
+      await chmod(path.join(fakeBin, "npx"), 0o755);
+      const run = (args: string[]) => new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
+        execFile(process.execPath, [bundle, ...args], {
+          env: {
+            NODE_ENV: "test", PATH: fakeBin, HOME: empty, XDG_CACHE_HOME: empty, PLAYWRIGHT_BROWSERS_PATH: empty, PUPPETEER_CACHE_DIR: empty,
+            SIGMA_CHROMIUM_DISABLE_SYSTEM_SEARCH: "1", PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST: mirror, HTTPS_PROXY: proxy,
+          },
+        }, (error, stdout, stderr) => resolve({ code: typeof error?.code === "number" ? error.code : 0, stdout, stderr }));
+      });
+
+      const setup = await run(["setup-chromium"]);
+      expect(setup.code).toBe(1);
+      expect(JSON.parse(setup.stdout)).toMatchObject({
+        ok: false,
+        error: { code: "CHROMIUM_INSTALL_FAILED", message: expect.stringContaining("URL: https://[REDACTED]@mirror.example/cft/"), nextAction: expect.any(String) },
+      });
+      expect(setup.stderr).toContain("from https://[REDACTED]@mirror.example/cft/");
+      // The failure JSON as a whole (message, details, nextAction) goes through the same mask: here a URL the command line named.
+      const unknown = await run(["help", proxy]);
+      expect(unknown.code).toBe(1);
+      expect(JSON.parse(unknown.stdout)).toMatchObject({ ok: false, error: { message: expect.stringContaining("http://[REDACTED]@proxy.example:8080") } });
+      for (const secret of ["mirror-user", "mirror-pass", "proxy-user", "proxy-p@ss"]) {
+        expect(setup.stdout, secret).not.toContain(secret);
+        expect(setup.stderr, secret).not.toContain(secret);
+        expect(unknown.stdout, secret).not.toContain(secret);
+      }
+      // The installer itself is given the Chromium mirror and the proxy as they are.
+      const childEnv = await readFile(envDump, "utf8");
+      expect(childEnv).toContain(`PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST=${mirror}`);
+      expect(childEnv).toContain(`HTTPS_PROXY=${proxy}`);
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

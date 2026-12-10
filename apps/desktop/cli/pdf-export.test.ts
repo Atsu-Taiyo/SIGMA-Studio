@@ -1,6 +1,6 @@
 import { execFile, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer as createHttpsServer } from "node:https";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
@@ -17,8 +17,9 @@ import {
   findChromium,
   inspectChromium,
   installChromium,
+  PLAYWRIGHT_VERSION,
 } from "./chromium";
-import { inlineStoredImages, preparePngDirectory } from "./pdf-export";
+import { inlineStoredImages, preparePngDirectory, writePngPages } from "./pdf-export";
 import { readEmbeddedArchive, unpackPrintAssets } from "./print-assets";
 
 type PackedFile = { path: string; bytes: Buffer };
@@ -409,12 +410,218 @@ it("strips tokens and provider secrets from Chromium launch and setup-chromium s
   expect(capturedStderr).toContain("[SIGMA_AGENT_TOKEN]");
 });
 
+it("hides mirror and proxy credentials from the installer's log and error, and gives the installer the Chromium mirror", async () => {
+  const mirror = "https://mirror-user:mirror-pass@mirror.example/playwright";
+  const chromiumMirror = "https://chromium-user:chromium-pass@chromium-mirror.example/cft";
+  const proxy = "http://proxy-user:proxy-p@ss@proxy.example:8080";
+  const secrets = ["mirror-user", "mirror-pass", "chromium-user", "chromium-pass", "proxy-user", "proxy-p@ss"];
+  const fakeBin = path.join(directory, "mirror-bin");
+  const npxEnvDump = path.join(directory, "mirror-npx-env.txt");
+  const empty = path.join(directory, "mirror-empty");
+  mkdirSync(fakeBin, { recursive: true });
+  // What Playwright prints when a mirror refuses the download (playwright-core `downloadBrowserWithProgressBar`
+  // and `oopDownloadBrowserMain`): the URL it tried, credentials included.
+  const zip = `${chromiumMirror}/builds/cft/148.0.7778.5/linux64/chrome-headless-shell-linux64.zip`;
+  writeFileSync(path.join(fakeBin, "npx"), [
+    "#!/bin/sh",
+    `/usr/bin/env > ${JSON.stringify(npxEnvDump)}`,
+    `echo "Downloading Chrome Headless Shell 148.0.7778.5 (playwright chromium-headless-shell v1255) from ${zip}"`,
+    `echo "using proxy ${proxy}" >&2`,
+    `echo "Error: Download failed: server returned code 404 body 'Not Found'. URL: ${zip}" >&2`,
+    "exit 1",
+  ].join("\n") + "\n");
+  chmodSync(path.join(fakeBin, "npx"), 0o755);
+  const stderrChunks: string[] = [];
+  vi.spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array) => {
+    stderrChunks.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
+    return true;
+  });
+
+  const failure = await installChromium({
+    env: {
+      PATH: fakeBin, HOME: empty, XDG_CACHE_HOME: empty, PLAYWRIGHT_BROWSERS_PATH: empty, PUPPETEER_CACHE_DIR: empty,
+      SIGMA_CHROMIUM_DISABLE_SYSTEM_SEARCH: "1",
+      PLAYWRIGHT_DOWNLOAD_HOST: mirror,
+      PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST: chromiumMirror,
+      HTTPS_PROXY: proxy,
+      ALL_PROXY: proxy,
+    },
+    platform: "linux",
+    arch: "x64",
+    getUid: () => 1000,
+  }).then(() => { throw new Error("the install should fail"); }, (error: unknown) => error as { code: string; message: string });
+  expect(failure).toMatchObject({ code: "CHROMIUM_INSTALL_FAILED", message: expect.stringContaining("URL: https://[REDACTED]@chromium-mirror.example/cft/") });
+  const log = stderrChunks.join("");
+  expect(log).toContain("from https://[REDACTED]@chromium-mirror.example/cft/");
+  expect(log).toContain("using proxy http://[REDACTED]@proxy.example:8080");
+  for (const secret of secrets) {
+    expect(failure.message, secret).not.toContain(secret);
+    expect(log, secret).not.toContain(secret);
+  }
+
+  // The installer itself gets the mirrors and proxies as given: Playwright reads the Chromium mirror first.
+  const npxEnv = readFileSync(npxEnvDump, "utf8");
+  expect(npxEnv).toContain(`PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST=${chromiumMirror}`);
+  expect(npxEnv).toContain(`PLAYWRIGHT_DOWNLOAD_HOST=${mirror}`);
+  expect(npxEnv).toContain(`ALL_PROXY=${proxy}`);
+});
+
+/**
+ * A Chromium in place that cannot start until `install-deps` has run (a missing OS library), then speaks
+ * just enough CDP over `--remote-debugging-pipe` for `verifyChromiumExecutable`.
+ */
+function chromiumNeedingDeps(): { executable: string; installDeps: () => void; removeDeps: () => void } {
+  const marker = path.join(directory, "os-deps-installed");
+  const cdp = path.join(directory, "fake-cdp.cjs");
+  writeFileSync(cdp, `const net = require("node:net");
+const input = new net.Socket({ fd: 3, readable: true, writable: false });
+const output = new net.Socket({ fd: 4, readable: false, writable: true });
+let buffer = "";
+input.setEncoding("utf8");
+input.on("data", (chunk) => {
+  buffer += chunk;
+  let end;
+  while ((end = buffer.indexOf("\\0")) !== -1) {
+    const message = JSON.parse(buffer.slice(0, end));
+    buffer = buffer.slice(end + 1);
+    const result = message.method === "Browser.getVersion" ? { product: "FakeChromium/1", userAgent: "FakeChromium" } : {};
+    output.write(JSON.stringify({ id: message.id, result }) + "\\0");
+    if (message.method === "Browser.close") output.end(() => process.exit(0));
+  }
+});
+input.on("end", () => process.exit(0));
+`);
+  const executable = fakeExecutable("deps-chromium", "chrome-headless-shell");
+  writeFileSync(executable, [
+    "#!/bin/sh",
+    `if [ ! -f ${JSON.stringify(marker)} ]; then`,
+    '  echo "chrome-headless-shell: error while loading shared libraries: libnss3.so: cannot open shared object file" >&2',
+    "  exit 127",
+    "fi",
+    `exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cdp)} "$@"`,
+  ].join("\n") + "\n");
+  return {
+    executable,
+    installDeps: () => writeFileSync(marker, ""),
+    removeDeps: () => rmSync(marker, { force: true }),
+  };
+}
+
+it("repairs a Chromium in place that cannot start only when --with-deps is given: installs the OS libraries and launches it again", async () => {
+  const chromium = chromiumNeedingDeps();
+  const empty = path.join(directory, "deps-empty");
+  const env = {
+    HOME: empty, PATH: empty, XDG_CACHE_HOME: empty, PLAYWRIGHT_BROWSERS_PATH: empty, PUPPETEER_CACHE_DIR: empty,
+    SIGMA_CHROMIUM: chromium.executable, SIGMA_CHROMIUM_DISABLE_SYSTEM_SEARCH: "1",
+  };
+  const linux = { env, platform: "linux" as const, arch: "x64", getUid: () => 1000 };
+  const calls: string[][] = [];
+  const runInstaller = (_command: string, args: string[]) => {
+    calls.push(args);
+    if (args.includes("install-deps")) chromium.installDeps();
+    return { status: 0 };
+  };
+
+  // Without --with-deps, nothing is installed: a plain run keeps the browser as found, --verify stops at the launch.
+  expect(await installChromium({ ...linux, runInstaller })).toMatchObject({ installed: false, alreadyInstalled: true, withDeps: false });
+  await expect(installChromium({ ...linux, verify: true, runInstaller })).rejects.toMatchObject({ code: "CHROMIUM_LAUNCH_FAILED" });
+  // A dry run says what --with-deps would run.
+  expect(await installChromium({ ...linux, withDeps: true, dryRun: true, runInstaller })).toMatchObject({
+    dryRun: true, alreadyInstalled: true, withDeps: true, command: CHROMIUM_INSTALL_DEPS_COMMAND,
+  });
+  expect(calls).toEqual([]);
+
+  // With --with-deps (install-sigma.sh --with-deps passes it on with --verify), install-deps runs and the launch is checked again.
+  for (const verify of [false, true]) {
+    chromium.removeDeps();
+    calls.length = 0;
+    expect(await installChromium({ ...linux, withDeps: true, verify, runInstaller })).toMatchObject({
+      installed: false,
+      alreadyInstalled: true,
+      executable: chromium.executable,
+      withDeps: true,
+      depsInstalled: true,
+      command: CHROMIUM_INSTALL_DEPS_COMMAND,
+      verified: { product: "FakeChromium/1" },
+    });
+    expect(calls).toEqual([["-y", `playwright@${PLAYWRIGHT_VERSION}`, "install-deps", "chromium"]]);
+  }
+
+  // A browser that starts is only checked; nothing is installed.
+  calls.length = 0;
+  const working = await installChromium({ ...linux, withDeps: true, runInstaller });
+  expect(working).toMatchObject({ alreadyInstalled: true, withDeps: false, verified: { product: "FakeChromium/1" } });
+  expect(working.depsInstalled).toBeUndefined();
+  expect(calls).toEqual([]);
+
+  // install-deps failing, or the browser still not starting after it, ends with the command that was run.
+  chromium.removeDeps();
+  await expect(installChromium({ ...linux, withDeps: true, runInstaller: () => ({ status: 1, stderr: "sudo: a password is required" }) })).rejects.toMatchObject({
+    code: "CHROMIUM_INSTALL_FAILED",
+    message: expect.stringMatching(/install-deps chromium[\s\S]*sudo: a password is required/u),
+  });
+  await expect(installChromium({ ...linux, withDeps: true, runInstaller: () => ({ status: 0 }) })).rejects.toMatchObject({
+    code: "CHROMIUM_LAUNCH_FAILED",
+    message: expect.stringContaining(CHROMIUM_INSTALL_DEPS_COMMAND),
+  });
+}, 60_000);
+
+it("publishes only one of two PNG exports to the same new folder at once, and never a mix of their pages", async () => {
+  for (let round = 0; round < 12; round += 1) {
+    const folder = path.join(directory, `concurrent-${round}`);
+    // Both exports finish capturing before either publishes, so they race for the folder itself.
+    let captured = 0;
+    let release!: () => void;
+    const bothCaptured = new Promise<void>((resolve) => { release = resolve; });
+    const exportPages = (label: string, count: number) => writePngPages(folder, count, async (index) => {
+      await new Promise((resolve) => setTimeout(resolve, Math.random() * 5));
+      if (index === count - 1 && ++captured === 2) release();
+      if (index === count - 1) await bothCaptured;
+      return Buffer.from(`${label}-${index + 1}`);
+    });
+    const [twoPages, onePage] = await Promise.allSettled([exportPages("two", 2), exportPages("one", 1)]);
+    const fulfilled = [twoPages, onePage].filter((outcome) => outcome.status === "fulfilled");
+    const rejected = [twoPages, onePage].filter((outcome) => outcome.status === "rejected");
+    expect(fulfilled, `round ${round}`).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toMatchObject({ code: "INVALID_OUTPUT" });
+    const winner = twoPages.status === "fulfilled" ? { label: "two", files: twoPages.value } : { label: "one", files: (onePage as PromiseFulfilledResult<string[]>).value };
+    // The folder holds the winner's pages and nothing else: no page of the other, no staging folder.
+    expect(readdirSync(folder).sort(), `round ${round}`).toEqual(winner.files.map((file) => path.basename(file)).sort());
+    for (const [index, file] of winner.files.entries()) {
+      expect(readFileSync(file, "utf8")).toBe(`${winner.label}-${index + 1}`);
+    }
+  }
+});
+
+it("leaves no page, staging folder or created folder behind when a PNG export fails", async () => {
+  const failing = (index: number) => index === 1 ? Promise.reject(new Error("capture failed")) : Promise.resolve(Buffer.from("page"));
+  const fresh = path.join(directory, "failed-fresh");
+  await expect(writePngPages(fresh, 3, failing)).rejects.toThrow("capture failed");
+  expect(existsSync(fresh)).toBe(false);
+
+  const existing = path.join(directory, "failed-existing");
+  mkdirSync(existing);
+  await expect(writePngPages(existing, 3, failing)).rejects.toThrow("capture failed");
+  expect(readdirSync(existing)).toEqual([]);
+
+  // A file that arrives while the pages are captured stops the export before it publishes anything.
+  await expect(writePngPages(existing, 2, async (index) => {
+    if (index === 1) writeFileSync(path.join(existing, "notes.txt"), "someone else's");
+    return Buffer.from("page");
+  })).rejects.toMatchObject({ code: "INVALID_OUTPUT" });
+  expect(readdirSync(existing)).toEqual(["notes.txt"]);
+});
+
 it("preparePngDirectory rejects non-empty directories so stale preview pages cannot mix with new output", async () => {
   const freshDir = path.join(directory, "fresh-pngs");
   expect(await preparePngDirectory(freshDir)).toBe(freshDir);
 
   const emptyDir = path.join(directory, "empty-pngs");
   mkdirSync(emptyDir, { recursive: true });
+  expect(await preparePngDirectory(emptyDir)).toBe(emptyDir);
+
+  // Another export still building its pages here has not published anything yet.
+  mkdirSync(path.join(emptyDir, ".sigma-png-AbC123"));
   expect(await preparePngDirectory(emptyDir)).toBe(emptyDir);
 
   writeFileSync(path.join(emptyDir, "page-2.png"), "stale");
