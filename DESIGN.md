@@ -643,7 +643,7 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 - 印刷 (`window.print()`) で紙面をアプリの位置に流す面 (埋め込みの印刷プレビュー) は `portal={false}` で、body へ移さず置いた場所に描く。body の末尾へ移すと、紙面がホストのページの要素 (アプリが占める高さを含む) の後ろに出て、先頭に白紙が入る。背面の隔離は、面から body までの各段で面を含まない兄弟を対象にする
 - 見出しは 18px / 650、説明は 12px の `text-muted`。ヘッダーの内側は `xl` (24px) で、下に `border-subtle` の線を引く
 - 閉じる操作は右上の `X`。`Esc` でも閉じ、閉じたら開いた元へ焦点を戻す。開いている間は背面を `inert` で隔離し、フォーカスをダイアログの中で循環させる
-- 重なりの順は `layer` と共通トークンに任せ、画面側で `z-index` を上書きしない。`layer="nested"` の面は、後から開いた `base` の面 (書き出しの完了など) より手前に残り、焦点と `Esc` を持ち続ける。`base` の面は、手前の面を閉じてから操作できる
+- 重なりの順は `layer` と共通トークンに任せ、画面側で `z-index` を上書きしない。`layer="nested"` の面は、後から開いた `base` の面 (書き出しの完了など) より手前に残り、焦点と `Esc` を持ち続ける。`base` の面は、手前の面を閉じてから操作できる。同じ段の面どうしは DOM で後ろにある面が手前に描かれ、焦点と `Esc` もその面が持つ。body へ移したダイアログ (設定など) は、後からアプリの中に開いた面 (印刷プレビュー) より手前に残り、閉じると焦点はその面へ移る
 - `window.alert`・`window.confirm`・`window.prompt` と、メインプロセスの `dialog.showMessageBox`・`dialog.showErrorBox` は使わない。ESLint (`no-alert`、`no-restricted-properties`) で止めている。メインプロセス起点の確認や通知は `menu:action` などでレンダラーへ転送し、アプリ内のUIで表示する
 - `data:text/html` を読み込む即席の `BrowserWindow` を、ダイアログ代わりに作らない
 - 教材一覧の作成・削除・確認のダイアログなどには、`ModalFrame` より前の独自実装 (角丸 16px、幅 420px) が残っている。これは `design-system/use-modal-frame` の記録済みの違反で、置き換える PR で `ModalFrame` へ移す

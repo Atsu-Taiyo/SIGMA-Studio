@@ -13,6 +13,8 @@ import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
  * プレビューより手前に出て、プレビューは本文の上に浮かぶ表のツールバー (z-index 190) を覆う。
  * プレビューは body へ移さず `.app-shell` の中に置く (埋め込みの印刷で、紙面がアプリの位置に流れる)。
  * 重なり順は CSS と同じで、入れ子の段 (閉じるときの保存) は、後から開いた基本の段 (書き出しの完了) より手前にある。
+ * 同じ段では DOM で後ろにある面が手前に描かれるので、body のダイアログを開いたままアプリの中のプレビューが開いても、
+ * ダイアログが手前で操作の対象のまま残る。
  */
 
 type ProbeWindow = Window & {
@@ -20,6 +22,7 @@ type ProbeWindow = Window & {
   __failSave?: boolean;
   __closeCalls?: string[];
   __finishExport?: () => void;
+  __menuAction?: (action: string) => void;
 };
 
 async function openEditor(page: Page, document: SigmaDocument = sampleDocument): Promise<void> {
@@ -34,8 +37,14 @@ async function openEditor(page: Page, document: SigmaDocument = sampleDocument):
         cancelCloseRequest: () => Promise<boolean>;
       };
       storage: { saveDocument: (...args: unknown[]) => Promise<unknown> };
+      onMenuAction: (handler: (action: string) => void) => () => void;
     };
     probe.__closeCalls = [];
+    // デスクトップのメニュー (File → PDF Preview… など) は、レンダラへ menu:action で届く。
+    api.onMenuAction = (handler) => {
+      probe.__menuAction = handler;
+      return () => undefined;
+    };
     api.app.onCloseRequested = (callback) => {
       probe.__requestClose = callback;
       return () => undefined;
@@ -411,3 +420,94 @@ function tableDocument(): SigmaDocument {
   } as SigmaDocument["pageLayout"];
   return document;
 }
+
+test.describe("dialogs and the print preview opened in either order", () => {
+  async function runMenuAction(page: Page, action: string): Promise<void> {
+    await expect.poll(() => page.evaluate(() => typeof (window as ProbeWindow).__menuAction)).toBe("function");
+    await page.evaluate((name) => (window as ProbeWindow).__menuAction!(name), action);
+  }
+
+  const DIALOGS = [
+    {
+      name: "設定",
+      open: (page: Page) => runMenuAction(page, "open-settings"),
+    },
+    {
+      name: "ショートカット設定",
+      open: async (page: Page) => {
+        await page.getByRole("button", { name: "設定", exact: true }).click();
+        // 項目名の後ろにショートカットの表記が付くので、名前は部分一致で探す。
+        await page.getByRole("menuitem", { name: "ショートカット設定" }).click();
+      },
+    },
+    {
+      name: "ページ設定",
+      open: async (page: Page) => {
+        await page.getByRole("button", { name: "設定", exact: true }).click();
+        await page.getByRole("menuitem", { name: "ページ設定", exact: true }).click();
+      },
+    },
+  ] as const;
+
+  for (const { name, open } of DIALOGS) {
+    test(`keeps ${name} in front and in charge when the menu opens the preview behind it`, async ({ page }) => {
+      await openEditor(page);
+      await focusBody(page);
+      await open(page);
+      const dialog = page.getByRole("dialog", { name, exact: true });
+      await expect(dialog).toBeVisible();
+
+      // 開いたまま、デスクトップのメニュー File → PDF Preview… を選ぶ。
+      await runMenuAction(page, "print-document");
+      const previewSurface = page.locator(".preview-drawer");
+      await expect(previewSurface).toBeAttached();
+      await expect(previewSurface).toHaveAttribute("aria-modal", "false");
+      expect(await previewSurface.evaluate((element) => element.closest("[inert]") !== null)).toBe(true);
+      await expect(dialog).toHaveAttribute("aria-modal", "true");
+      expect(await dialog.evaluate((element) => element.closest("[inert]") === null && element.contains(document.activeElement))).toBe(true);
+      const closeButton = dialog.getByRole("button", { name: "閉じる", exact: true });
+      expect(await isTopmostAt(page, closeButton, dialog)).toBe(true);
+
+      if (name === "設定") {
+        // 手前の設定のボタンが効く。既定のフォントの一覧を開き、選ばれている項目を選び直して閉じる (値は変えない)。
+        await dialog.getByRole("combobox", { name: "既定のフォント" }).click();
+        const fonts = page.getByRole("listbox");
+        await expect(fonts).toBeVisible();
+        await fonts.locator('[role="option"][aria-selected="true"]').click();
+        await expect(fonts).toHaveCount(0);
+        await expect(dialog).toHaveAttribute("aria-modal", "true");
+      }
+
+      // 最初の Esc は手前のダイアログだけを閉じ、焦点はプレビューへ移る。
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      const preview = page.getByRole("dialog", { name: "PDFプレビュー", exact: true });
+      await expect(preview).toHaveAttribute("aria-modal", "true");
+      expect(await preview.evaluate((element) => element.closest("[inert]") === null)).toBe(true);
+      await expect(preview.getByRole("button", { name: "閉じる", exact: true })).toBeFocused();
+      expect(new Set(await bodyIsolated(page))).toEqual(new Set([true]));
+    });
+  }
+
+  test("puts settings opened from the menu over the preview and returns focus to the preview", async ({ page }) => {
+    await openEditor(page);
+    await focusBody(page);
+    const preview = await openPreview(page);
+    const previewClose = preview.getByRole("button", { name: "閉じる", exact: true });
+    await expect(previewClose).toBeFocused();
+
+    await runMenuAction(page, "open-settings");
+    const settings = page.getByRole("dialog", { name: "設定", exact: true });
+    await expect(settings).toHaveAttribute("aria-modal", "true");
+    expect(await settings.evaluate((element) => element.closest("[inert]") === null && element.contains(document.activeElement))).toBe(true);
+    const previewSurface = page.locator(".preview-drawer");
+    await expect(previewSurface).toHaveAttribute("aria-modal", "false");
+    expect(await previewSurface.evaluate((element) => element.closest("[inert]") !== null)).toBe(true);
+    expect(await isTopmostAt(page, settings.getByRole("button", { name: "閉じる", exact: true }), settings)).toBe(true);
+
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+    await expect(preview).toHaveAttribute("aria-modal", "true");
+    await expect(previewClose).toBeFocused();
+  });
+});

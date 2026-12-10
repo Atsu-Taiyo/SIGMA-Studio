@@ -304,3 +304,115 @@ describe("ModalFrame layer precedence", () => {
     expect(document.activeElement).toBe(firstAction);
   });
 });
+
+describe("ModalFrame paint order across placements", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  const closeSettings = vi.fn();
+  const closePreview = vi.fn();
+
+  // 設定は body へ移すダイアログ、プレビューはアプリの中に置く全画面の面 (印刷プレビューと同じ置き方)。
+  // どちらも同じ段 (base) なので、見た目では DOM で後ろにある body の設定が手前になる。
+  function renderApp({ settings, preview }: { settings: boolean; preview: boolean }) {
+    act(() => root.render(<>
+      <div className="app">
+        <main><button type="button" id="modal-trigger">本文</button></main>
+        <ModalFrame open={preview} portal={false} size="fullscreen" ariaLabel="PDFプレビュー" onDismiss={closePreview}>
+          <button type="button" data-modal-initial-focus>プレビューを閉じる</button>
+        </ModalFrame>
+      </div>
+      <ModalFrame open={settings} ariaLabel="設定" onDismiss={closeSettings}>
+        <button type="button" data-modal-initial-focus>設定の最初の操作</button>
+        <button type="button">設定の次の操作</button>
+      </ModalFrame>
+    </>));
+    act(() => vi.advanceTimersToNextFrame());
+  }
+
+  function dialog(name: string) {
+    return document.querySelector<HTMLElement>(`[role="dialog"][aria-label="${name}"]`)!;
+  }
+
+  function state(name: string) {
+    const element = dialog(name);
+    return { ariaModal: element.getAttribute("aria-modal"), isolated: element.closest("[inert]") !== null };
+  }
+
+  function pressEscape() {
+    act(() => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList);
+    closeSettings.mockReset();
+    closePreview.mockReset();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    renderApp({ settings: false, preview: false });
+    container.querySelector<HTMLButtonElement>("#modal-trigger")!.focus();
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("keeps a body dialog in front when an in-place surface opens behind it later", () => {
+    const trigger = document.activeElement;
+    renderApp({ settings: true, preview: false });
+    const settingsAction = dialog("設定").querySelectorAll("button")[1];
+    settingsAction.focus();
+
+    // 設定を開いたまま、メニューなどからプレビューを開く。
+    renderApp({ settings: true, preview: true });
+    expect({ settings: state("設定"), preview: state("PDFプレビュー"), focused: document.activeElement?.textContent }).toEqual({
+      settings: { ariaModal: "true", isolated: false },
+      preview: { ariaModal: "false", isolated: true },
+      focused: "設定の次の操作",
+    });
+
+    // 最初の Esc は手前の設定だけを閉じる。
+    pressEscape();
+    expect({ settings: closeSettings.mock.calls.length, preview: closePreview.mock.calls.length }).toEqual({ settings: 1, preview: 0 });
+    renderApp({ settings: false, preview: true });
+    expect(state("PDFプレビュー")).toEqual({ ariaModal: "true", isolated: false });
+    expect(container.querySelector("main")!.hasAttribute("inert")).toBe(true);
+    expect(document.activeElement?.textContent).toBe("プレビューを閉じる");
+
+    pressEscape();
+    expect(closePreview).toHaveBeenCalledTimes(1);
+    renderApp({ settings: false, preview: false });
+    expect(container.querySelector("main")!.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("puts a body dialog opened from an in-place surface in front and returns focus to the surface", () => {
+    const trigger = document.activeElement;
+    renderApp({ settings: false, preview: true });
+    expect(document.activeElement?.textContent).toBe("プレビューを閉じる");
+
+    renderApp({ settings: true, preview: true });
+    expect({ settings: state("設定"), preview: state("PDFプレビュー"), focused: document.activeElement?.textContent }).toEqual({
+      settings: { ariaModal: "true", isolated: false },
+      preview: { ariaModal: "false", isolated: true },
+      focused: "設定の最初の操作",
+    });
+
+    pressEscape();
+    expect({ settings: closeSettings.mock.calls.length, preview: closePreview.mock.calls.length }).toEqual({ settings: 1, preview: 0 });
+    renderApp({ settings: false, preview: true });
+    expect(state("PDFプレビュー")).toEqual({ ariaModal: "true", isolated: false });
+    expect(document.activeElement?.textContent).toBe("プレビューを閉じる");
+
+    pressEscape();
+    expect(closePreview).toHaveBeenCalledTimes(1);
+    renderApp({ settings: false, preview: false });
+    expect(document.activeElement).toBe(trigger);
+  });
+});

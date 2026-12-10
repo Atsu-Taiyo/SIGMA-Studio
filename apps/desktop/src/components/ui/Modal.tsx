@@ -72,6 +72,26 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
     .filter((element) => element.tabIndex >= 0 && isAvailableFocusTarget(element));
 }
 
+/**
+ * 面を、同じ段 (`layer`) の中で見た目の下から上の順に積む。同じ段の面は z-index が同じなので、DOM で後ろにある面が
+ * 手前に描かれる。body へ移す面は開いた順に body の末尾へ足されるが、置いた場所に描く面 (印刷プレビュー) はアプリの
+ * 中にあるので、先に開いた body の面より下に描かれる。開いた順に積むと、見た目で手前の面が隔離されて焦点も `Esc` も
+ * 届かなくなる。DOM での位置は開いたあと変わらないので、開いたときに一度だけ比べればよい。
+ */
+function insertInPaintOrder(entry: OpenModalEntry): void {
+  const layer = entry.backdrop.dataset.layer;
+  const above = openModalStack.findIndex((other) => (
+    other.backdrop.dataset.layer === layer
+    && other.backdrop.isConnected
+    && (entry.backdrop.compareDocumentPosition(other.backdrop) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+  ));
+  if (above < 0) {
+    openModalStack.push(entry);
+  } else {
+    openModalStack.splice(above, 0, entry);
+  }
+}
+
 function getTopModal(includeDisconnected = false): OpenModalEntry | undefined {
   let latestBase: OpenModalEntry | undefined;
   for (let index = openModalStack.length - 1; index >= 0; index -= 1) {
@@ -80,6 +100,7 @@ function getTopModal(includeDisconnected = false): OpenModalEntry | undefined {
       continue;
     }
     // Match Modal.module.css: nested is above base regardless of opening order.
+    // Within a layer the stack is in paint order (insertInPaintOrder), so the last entry is the one drawn on top.
     if (entry.backdrop.dataset.layer === "nested") {
       return entry;
     }
@@ -338,7 +359,7 @@ function OpenModalFrame({
       backdrop,
       previouslyFocused: document.activeElement instanceof HTMLElement ? document.activeElement : null,
     };
-    openModalStack.push(entry);
+    insertInPaintOrder(entry);
     const topModal = getTopModal();
     if (topModal && topModal !== entry) {
       // A dialog opened behind the current one should return focus past it when both close.
