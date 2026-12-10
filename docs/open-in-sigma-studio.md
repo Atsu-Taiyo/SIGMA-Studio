@@ -80,7 +80,7 @@ const openLink = `sigma-studio://open?url=${encodeURIComponent(fileUrl)}`;
 ### ボタン
 
 - リンクは `<a href="sigma-studio://open?url=…">` で置き、利用者が押したときに開くようにします。ページを開いただけで自動で遷移させると、ブラウザが止めることがあります。
-- `target="_blank"` は付けません。新しいタブを開くと、空のタブが残ります。
+- `target="_blank"` は付けません。新しいタブを開くと、空のタブが残ることがあります。
 - 押すと、ブラウザが「Sigma Studio を開きますか？」と確かめることがあります。ボタンの近くにそう書いておくと迷いません。
 
 ### アプリが入っていないとき

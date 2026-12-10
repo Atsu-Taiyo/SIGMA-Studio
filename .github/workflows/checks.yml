@@ -439,7 +439,7 @@ jobs:
               tests/electron/ai-svg-conversion.spec.ts \
               tests/electron/svg-to-sigma-double-arrows.spec.ts \
               tests/electron/svg-small-circles.spec.ts tests/electron/svg-to-sigma-crop-arrows.spec.ts \
-              tests/electron/open-document.spec.ts tests/electron/ipc-sender-security.spec.ts \
+              tests/electron/open-document.spec.ts tests/electron/material-link.spec.ts tests/electron/ipc-sender-security.spec.ts \
               tests/electron/file-names.spec.ts tests/electron/ai-inline-approval.spec.ts tests/electron/ai-proposal-controls-above-shapes.spec.ts \
               tests/electron/ai-approval-keeps-edits.spec.ts \
               tests/electron/replacement-keeps-typing.spec.ts \
