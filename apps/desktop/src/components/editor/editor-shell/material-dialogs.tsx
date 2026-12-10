@@ -216,6 +216,8 @@ interface MaterialActionMenuProps {
   material: MaterialItem;
   x: number;
   y: number;
+  /** メニューを開いた「…」。閉じたら焦点をここへ戻す。 */
+  opener?: HTMLElement | null;
   onInsert: (material: MaterialItem) => void;
   onRename: (material: MaterialItem) => void;
   onDelete: (material: MaterialItem) => void | Promise<void>;
@@ -223,13 +225,16 @@ interface MaterialActionMenuProps {
 }
 
 /** 素材の「…」から開くメニュー。位置は「…」の右下に揃えて controller が決める (幅は CSS の 188px)。 */
-export function MaterialActionMenu({ material, x, y, onInsert, onRename, onDelete, onClose }: MaterialActionMenuProps) {
+export function MaterialActionMenu({ material, x, y, opener, onInsert, onRename, onDelete, onClose }: MaterialActionMenuProps) {
   const t = useT("workspace");
 
   const readOnly = isOfficialMaterial(material);
   return (
     <ContextMenu
       point={{ x, y }}
+      // 窓の下端の「…」は、別の素材でも同じ座標に開く。素材で見分けて開き直し、開いた「…」へ戻す。
+      targetKey={material.id}
+      returnFocusTo={opener}
       onClose={onClose}
       className="material-action-menu"
       aria-label={t("action.itemMenu", { replace: { name: material.name } })}

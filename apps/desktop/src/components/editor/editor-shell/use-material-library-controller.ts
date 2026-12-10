@@ -96,7 +96,8 @@ export function useMaterialLibraryController({
   const [materialAddContent, setMaterialAddContent] = useState<MaterialContent | null>(null);
   const [materialAddName, setMaterialAddName] = useState("");
   const [materialAddDraft, setMaterialAddDraft] = useState<MaterialMetadataDraft>(() => createEmptyMaterialMetadataDraft());
-  const [materialActionMenu, setMaterialActionMenu] = useState<{ materialId: string; x: number; y: number } | null>(null);
+  // opener: メニューを開いた「…」。閉じたとき (項目が開いた編集を閉じたときも) の焦点の戻り先。
+  const [materialActionMenu, setMaterialActionMenu] = useState<{ materialId: string; x: number; y: number; opener: HTMLElement } | null>(null);
   const updateMaterialEditingContent = useCallback((content: MaterialContent | null) => {
     if (content && !materialEditingOpenRef.current) {
       return;
@@ -344,7 +345,8 @@ export function useMaterialLibraryController({
   const openMaterialActionMenu = useCallback((event: MouseEvent<HTMLButtonElement>, material: MaterialItem) => {
     event.preventDefault();
     event.stopPropagation();
-    const rect = event.currentTarget.getBoundingClientRect();
+    const opener = event.currentTarget;
+    const rect = opener.getBoundingClientRect();
     const menuWidth = 188;
     const menuHeight = 124;
     const maxX = Math.max(12, window.innerWidth - menuWidth - 12);
@@ -353,6 +355,7 @@ export function useMaterialLibraryController({
       materialId: material.id,
       x: Math.min(Math.max(rect.right - menuWidth, 12), maxX),
       y: Math.min(rect.bottom + 6, maxY),
+      opener,
     });
   }, []);
 

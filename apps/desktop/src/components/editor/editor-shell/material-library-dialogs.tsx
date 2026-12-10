@@ -155,6 +155,7 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
           material={materialActionMenuItem}
           x={materialActionMenu.x}
           y={materialActionMenu.y}
+          opener={materialActionMenu.opener}
           onInsert={insertMaterialFromDialog}
           onRename={startEditingMaterial}
           onDelete={deleteMaterial}

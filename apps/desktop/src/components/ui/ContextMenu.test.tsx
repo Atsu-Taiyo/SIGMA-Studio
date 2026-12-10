@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act, useState, type ReactNode } from "react";
+import { act, useState, type MouseEvent, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -257,6 +257,50 @@ describe("ContextMenu", () => {
     });
     expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
     expect(document.querySelector<HTMLElement>("[data-context-menu-anchor]")!.style.top).toBe("160px");
+
+    await press(document.activeElement!, "Escape");
+    await settleFocusReturn();
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(rowB);
+  });
+
+  it("reopens for another target at the same point, keeps focus in the new menu, and gives focus back to the button that opened it", async () => {
+    // 窓の下端の素材の「…」と同じ形: 別の行の「…」が、同じ座標にメニューを開く。開いたボタンを渡す。
+    function SamePointHarness() {
+      const [menuFor, setMenuFor] = useState<{ id: string; opener: HTMLElement } | null>(null);
+      const open = (event: MouseEvent<HTMLButtonElement>, id: string) => {
+        const opener = event.currentTarget;
+        setMenuFor({ id, opener });
+      };
+      return (
+        <div>
+          <button type="button" id="row-a" onClick={(event) => open(event, "a")}>A の操作</button>
+          <button type="button" id="row-b" onClick={(event) => open(event, "b")}>B の操作</button>
+          {menuFor && (
+            <ContextMenu aria-label="本文操作" point={{ x: 40, y: 160 }} targetKey={menuFor.id} returnFocusTo={menuFor.opener} onClose={() => setMenuFor(null)}>
+              <ContextMenuItem onSelect={() => onSelect(menuFor.id)}>{`${menuFor.id} を複製`}</ContextMenuItem>
+            </ContextMenu>
+          )}
+        </div>
+      );
+    }
+    render(<SamePointHarness />);
+    const rowA = document.querySelector<HTMLButtonElement>("#row-a")!;
+    const rowB = document.querySelector<HTMLButtonElement>("#row-b")!;
+    rowA.focus();
+    act(() => rowA.click());
+    const firstMenu = menu()!;
+    expect(firstMenu.contains(document.activeElement)).toBe(true);
+
+    // B を押す。click() は焦点を動かさないので、戻り先は焦点ではなく渡したボタンで決まる。
+    act(() => rowB.click());
+    await settleFocusReturn();
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+    expect(menu()).not.toBe(firstMenu);
+    expect(document.querySelector<HTMLElement>("[data-context-menu-anchor]")!.style.top).toBe("160px");
+    expect(item("b を複製")).toBeTruthy();
+    // 消えた古いメニューの後始末は、焦点を A へ戻さない。
+    expect(menu()!.contains(document.activeElement)).toBe(true);
 
     await press(document.activeElement!, "Escape");
     await settleFocusReturn();

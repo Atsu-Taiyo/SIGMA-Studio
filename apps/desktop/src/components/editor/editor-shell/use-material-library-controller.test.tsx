@@ -372,7 +372,7 @@ describe("mounted material library controller", () => {
       act(() => controller.openMaterialActionMenu(mouse, saved));
       expect(mouse.preventDefault).toHaveBeenCalledOnce();
       expect(mouse.stopPropagation).toHaveBeenCalledOnce();
-      expect(controller.materialActionMenu).toEqual({ materialId: saved.id, x: 112, y: 106 });
+      expect(controller.materialActionMenu).toEqual({ materialId: saved.id, x: 112, y: 106, opener: mouse.currentTarget });
       act(() => window.dispatchEvent(event));
       expect(controller.materialActionMenu).toBeNull();
     }

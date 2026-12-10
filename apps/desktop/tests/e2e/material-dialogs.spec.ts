@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import {
   cancelCompositionWithEscape,
@@ -69,6 +69,23 @@ async function storedMaterials(page: Page): Promise<MaterialItem[]> {
 
 async function storedDocument(page: Page): Promise<string> {
   return page.evaluate(() => window.localStorage.getItem("sigma-studio:e2e-document") ?? "");
+}
+
+/** 本文の短い自作の素材 (`自作01` から)。一覧のカードが低くなり、同じ列の2つの「…」が窓の下端に並ぶ。 */
+function shortMaterial(index: number): MaterialItem {
+  const id = String(index).padStart(2, "0");
+  return {
+    version: 1, id: `material_short_${id}`, name: `自作${id}`,
+    content: { blocks: [paragraph(`material_short_${id}_p`, "短い本文")], overlaySnapshot: { version: 1, shapes: [], assets: {} } },
+    createdAt: NOW, updatedAt: NOW,
+  };
+}
+
+/** 開き直したメニューに焦点があり、消えた古いメニューの後始末 (次の拍の焦点の戻し) でも動かない。 */
+async function expectFocusStaysInReopenedMenu(page: Page, menu: Locator) {
+  await expect.poll(() => menu.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+  expect(await menu.evaluate((element) => element.contains(document.activeElement))).toBe(true);
 }
 
 async function focusBodyText(page: Page) {
@@ -193,6 +210,7 @@ test("「…」のメニューを開いたまま別の素材の「…」を押�
   await secondButton.click();
   await expect(secondMenu).toBeVisible();
   await expect(firstMenu).toBeHidden();
+  await expectFocusStaysInReopenedMenu(page, secondMenu);
 
   await secondMenu.getByRole("menuitem", { name: "編集" }).click();
   const edit = page.getByRole("dialog", { name: "素材を編集" });
@@ -206,6 +224,67 @@ test("「…」のメニューを開いたまま別の素材の「…」を押�
   await page.keyboard.press("Enter");
   await expect(secondMenu).toBeVisible();
   await expect(firstMenu).toBeHidden();
+});
+
+test("別の素材の「…」が同じ座標にメニューを開いても、開き直したメニューから開いた編集を閉じるとその素材の「…」へ戻る", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openEditor(page, Array.from({ length: 60 }, (_, index) => shortMaterial(index + 1)));
+  await page.setViewportSize({ width: 1400, height: 840 });
+  await page.locator('button[aria-label="素材"]').first().click();
+  const library = page.getByRole("dialog", { name: "素材" });
+  await library.getByLabel("素材を検索").fill("自作");
+  await expect(library.locator(".material-library-item")).toHaveCount(60);
+
+  // 一覧のカードは潰れて (main からの不具合)、「…」がカードの外にはみ出して隠れることがある。押すときに
+  // 見える所へ寄せると、その scroll でメニューが閉じるので、先に寄せておく (scroll は次の描画で届く)。
+  await library.evaluate(async (dialog) => {
+    for (const button of dialog.querySelectorAll<HTMLButtonElement>('.material-library-item button[aria-label$=" の操作"]')) {
+      button.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+
+  // メニューは「…」の下に開き、窓の下端では押し上げる (controller の 124px の高さと 12px の余白)。同じ列で
+  // 下端の近くに見えている2つの「…」は、同じ座標にメニューを開く。
+  const [lowerName, upperName] = await library.evaluate((dialog) => {
+    const lowestTop = window.innerHeight - 124 - 12;
+    const columns = new Map<number, string[]>();
+    for (const button of dialog.querySelectorAll<HTMLButtonElement>('.material-library-item button[aria-label$=" の操作"]')) {
+      const rect = button.getBoundingClientRect();
+      const visible = button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+      if (!visible || rect.bottom + 6 < lowestTop) continue;
+      const column = Math.round(rect.right);
+      columns.set(column, [...(columns.get(column) ?? []), button.getAttribute("aria-label")!]);
+    }
+    const pair = [...columns.values()].find((names) => names.length >= 2) ?? [];
+    return [pair[1] ?? "", pair[0] ?? ""];
+  });
+  expect(lowerName && upperName, "窓の下端に、同じ座標にメニューを開く2つの「…」がある").toBeTruthy();
+  const lowerButton = library.getByRole("button", { name: lowerName, exact: true });
+  const upperButton = library.getByRole("button", { name: upperName, exact: true });
+  const lowerMenu = page.getByRole("menu", { name: lowerName, exact: true });
+  const upperMenu = page.getByRole("menu", { name: upperName, exact: true });
+  const anchorPoint = () => page.locator("[data-context-menu-anchor]").evaluate((element: HTMLElement) => [element.style.left, element.style.top]);
+
+  await lowerButton.click();
+  await expect(lowerMenu).toBeVisible();
+  const lowerPoint = await anchorPoint();
+  await upperButton.click();
+  await expect(upperMenu).toBeVisible();
+  await expect(lowerMenu).toBeHidden();
+  expect(await anchorPoint()).toEqual(lowerPoint);
+  await expectFocusStaysInReopenedMenu(page, upperMenu);
+
+  await upperMenu.getByRole("menuitem", { name: "編集" }).click();
+  const edit = page.getByRole("dialog", { name: "素材を編集" });
+  await expect(edit.getByLabel("素材名")).toHaveValue(upperName.replace(/ の操作$/u, ""));
+  await edit.getByRole("button", { name: "閉じる" }).click();
+  await expect(edit).toBeHidden();
+  await expect(upperButton).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await expect(upperMenu).toBeVisible();
+  await expect(lowerMenu).toBeHidden();
 });
 
 test("図の編集面で押した Esc は、図形を選んでいても図形の道具を選んだ後でも、素材の編集を閉じない", async ({ page }) => {
