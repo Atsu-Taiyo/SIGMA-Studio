@@ -222,6 +222,7 @@ it("never calls sudo on non-root Linux even when passwordless sudo exists, unles
   const targetShell = path.join(browsers, "chromium_headless_shell-1255", "chrome-headless-shell-linux64", "chrome-headless-shell");
   writeFileSync(fakeNpx, [
     "#!/bin/sh",
+    'PATH="/usr/bin:/bin:$PATH"',
     `echo "$@" >> ${JSON.stringify(npxLog)}`,
     'for arg in "$@"; do',
     '  if [ "$arg" = "--with-deps" ]; then',
@@ -235,9 +236,10 @@ it("never calls sudo on non-root Linux even when passwordless sudo exists, unles
   ].join("\n") + "\n");
   chmodSync(fakeNpx, 0o755);
 
+  // Keep PATH restricted to fakeBin so host /usr/bin/chromium on Linux runners is not discovered as already installed.
   const env = {
     HOME: empty,
-    PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
+    PATH: fakeBin,
     XDG_CACHE_HOME: empty,
     PLAYWRIGHT_BROWSERS_PATH: browsers,
     PUPPETEER_CACHE_DIR: empty,
@@ -365,7 +367,7 @@ it("strips tokens and provider secrets from Chromium launch and setup-chromium s
   const empty = path.join(directory, "empty-cache");
   mkdirSync(fakeBin, { recursive: true });
   const fakeNpx = path.join(fakeBin, "npx");
-  writeFileSync(fakeNpx, `#!/bin/sh\nenv > ${JSON.stringify(npxEnvDump)}\necho "stdout ${secretToken} ${surrogateToken}"\necho "stderr ${secretToken} ${surrogateToken}" >&2\nexit 1\n`);
+  writeFileSync(fakeNpx, `#!/bin/sh\n/usr/bin/env > ${JSON.stringify(npxEnvDump)}\necho "stdout ${secretToken} ${surrogateToken}"\necho "stderr ${secretToken} ${surrogateToken}" >&2\nexit 1\n`);
   chmodSync(fakeNpx, 0o755);
 
   const stderrChunks: string[] = [];
@@ -376,7 +378,7 @@ it("strips tokens and provider secrets from Chromium launch and setup-chromium s
 
   await expect(installChromium({
     env: {
-      PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
+      PATH: fakeBin,
       HOME: empty,
       XDG_CACHE_HOME: empty,
       PLAYWRIGHT_BROWSERS_PATH: empty,
