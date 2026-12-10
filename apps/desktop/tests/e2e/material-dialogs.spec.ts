@@ -71,7 +71,7 @@ async function storedDocument(page: Page): Promise<string> {
   return page.evaluate(() => window.localStorage.getItem("sigma-studio:e2e-document") ?? "");
 }
 
-/** 本文の短い自作の素材 (`自作01` から)。一覧のカードが低くなり、同じ列の2つの「…」が窓の下端に並ぶ。 */
+/** 本文の短い自作の素材 (`自作01` から)。一覧を複数行で試すために使う。 */
 function shortMaterial(index: number): MaterialItem {
   const id = String(index).padStart(2, "0");
   return {
@@ -226,65 +226,48 @@ test("「…」のメニューを開いたまま別の素材の「…」を押�
   await expect(firstMenu).toBeHidden();
 });
 
-test("別の素材の「…」が同じ座標にメニューを開いても、開き直したメニューから開いた編集を閉じるとその素材の「…」へ戻る", async ({ page }) => {
+test("小さい窓でも素材一覧はプレビューの高さを保ち、末尾の素材を開いて名前を変更できる", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await openEditor(page, Array.from({ length: 60 }, (_, index) => shortMaterial(index + 1)));
-  await page.setViewportSize({ width: 1400, height: 840 });
+  await openEditor(page, Array.from({ length: 24 }, (_, index) => shortMaterial(index + 1)));
+  await page.setViewportSize({ width: 900, height: 570 });
   await page.locator('button[aria-label="素材"]').first().click();
   const library = page.getByRole("dialog", { name: "素材" });
-  await library.getByLabel("素材を検索").fill("自作");
-  await expect(library.locator(".material-library-item")).toHaveCount(60);
+  const search = library.getByLabel("素材を検索");
+  await search.fill("自作");
+  const list = library.locator(".material-library-list");
+  const firstPreview = library.getByRole("button", { name: "自作01 を挿入" });
+  const firstAction = library.getByRole("button", { name: "自作01 の操作" });
+  const lastAction = library.getByRole("button", { name: "自作24 の操作" });
+  await expect(firstPreview).toHaveCSS("height", "140px");
+  await expect(lastAction).not.toBeInViewport();
 
-  // 一覧のカードは潰れて (main からの不具合)、「…」がカードの外にはみ出して隠れることがある。押すときに
-  // 見える所へ寄せると、その scroll でメニューが閉じるので、先に寄せておく (scroll は次の描画で届く)。
-  await library.evaluate(async (dialog) => {
-    for (const button of dialog.querySelectorAll<HTMLButtonElement>('.material-library-item button[aria-label$=" の操作"]')) {
-      button.scrollIntoView({ block: "nearest", inline: "nearest" });
-    }
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  });
+  await firstAction.click();
+  const firstMenu = page.getByRole("menu", { name: "自作01 の操作" });
+  await expect(firstMenu).toBeVisible();
+  await list.hover({ position: { x: 8, y: 80 } });
+  await page.mouse.wheel(0, 2400);
+  await expect(firstMenu).toBeHidden();
+  await expect(lastAction).toBeInViewport({ ratio: 1 });
+  await expect(search).toBeInViewport({ ratio: 1 });
 
-  // メニューは「…」の下に開き、窓の下端では押し上げる (controller の 124px の高さと 12px の余白)。同じ列で
-  // 下端の近くに見えている2つの「…」は、同じ座標にメニューを開く。
-  const [lowerName, upperName] = await library.evaluate((dialog) => {
-    const lowestTop = window.innerHeight - 124 - 12;
-    const columns = new Map<number, string[]>();
-    for (const button of dialog.querySelectorAll<HTMLButtonElement>('.material-library-item button[aria-label$=" の操作"]')) {
-      const rect = button.getBoundingClientRect();
-      const visible = button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
-      if (!visible || rect.bottom + 6 < lowestTop) continue;
-      const column = Math.round(rect.right);
-      columns.set(column, [...(columns.get(column) ?? []), button.getAttribute("aria-label")!]);
-    }
-    const pair = [...columns.values()].find((names) => names.length >= 2) ?? [];
-    return [pair[1] ?? "", pair[0] ?? ""];
-  });
-  expect(lowerName && upperName, "窓の下端に、同じ座標にメニューを開く2つの「…」がある").toBeTruthy();
-  const lowerButton = library.getByRole("button", { name: lowerName, exact: true });
-  const upperButton = library.getByRole("button", { name: upperName, exact: true });
-  const lowerMenu = page.getByRole("menu", { name: lowerName, exact: true });
-  const upperMenu = page.getByRole("menu", { name: upperName, exact: true });
-  const anchorPoint = () => page.locator("[data-context-menu-anchor]").evaluate((element: HTMLElement) => [element.style.left, element.style.top]);
-
-  await lowerButton.click();
-  await expect(lowerMenu).toBeVisible();
-  const lowerPoint = await anchorPoint();
-  await upperButton.click();
-  await expect(upperMenu).toBeVisible();
-  await expect(lowerMenu).toBeHidden();
-  expect(await anchorPoint()).toEqual(lowerPoint);
-  await expectFocusStaysInReopenedMenu(page, upperMenu);
-
-  await upperMenu.getByRole("menuitem", { name: "編集" }).click();
+  await lastAction.click();
+  const lastMenu = page.getByRole("menu", { name: "自作24 の操作" });
+  await expect(lastMenu).toBeVisible();
+  await lastMenu.getByRole("menuitem", { name: "編集" }).click();
   const edit = page.getByRole("dialog", { name: "素材を編集" });
-  await expect(edit.getByLabel("素材名")).toHaveValue(upperName.replace(/ の操作$/u, ""));
-  await edit.getByRole("button", { name: "閉じる" }).click();
-  await expect(edit).toBeHidden();
-  await expect(upperButton).toBeFocused();
+  const name = edit.getByRole("textbox", { name: "素材名" });
+  await expect(name).toBeFocused();
+  await expect(name).toBeInViewport({ ratio: 1 });
+  await expect(name).toHaveValue("自作24");
+  const aliases = edit.getByRole("textbox", { name: "素材の別名" });
+  await aliases.focus();
+  await expect(aliases).toBeInViewport({ ratio: 1 });
 
-  await page.keyboard.press("Enter");
-  await expect(upperMenu).toBeVisible();
-  await expect(lowerMenu).toBeHidden();
+  await name.fill("自作24 更新済み");
+  await edit.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(edit).toBeHidden();
+  await expect(library.getByRole("button", { name: "自作24 更新済み の操作" })).toBeFocused();
+  expect((await storedMaterials(page)).find(material => material.id === "material_short_24")?.name).toBe("自作24 更新済み");
 });
 
 test("図の編集面で押した Esc は、図形を選んでいても図形の道具を選んだ後でも、素材の編集を閉じない", async ({ page }) => {
