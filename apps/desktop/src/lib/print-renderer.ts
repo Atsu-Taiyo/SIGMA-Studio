@@ -4,16 +4,14 @@ import {
   isWhiteboardPageLayout,
   MM_TO_PX,
   normalizeOverlaySnapshot,
+  PROBLEM_AREA_ORDER,
   type OverlayAsset,
   type OverlayShape,
-  type BoxBlockChildBlock,
   type SigmaBlock,
   type SigmaDocument,
-  type LayoutSectionChildBlock,
   type OutputProfile,
   type OutputProfileName,
   type PageLayout,
-  type RichBlock,
   type ProblemNode,
   WHITEBOARD_BASE_CELL_PX,
 } from "@/features/document";
@@ -70,7 +68,7 @@ export function getPrintableDocument(
     content,
     pageLayout: filterPageLayoutOverlay(
       sourceDocument.pageLayout,
-      display ? new Set(collectBlocksById(content).keys()) : collectVisibleBlockIds(content),
+      collectVisibleBlockIds(content),
       problemAreaBlockLocations,
       display ? { content: sourceDocument.content, filter: display } : undefined,
     ),
@@ -329,46 +327,26 @@ function filterVisibleOverlayShapes(
   return shapes.filter((shape) => isVisibleShape(shape));
 }
 
-function collectVisibleBlockIds(content: SigmaBlock[]): Set<string> {
+function collectVisibleBlockIds(content: readonly SigmaBlock[]): Set<string> {
   const ids = new Set<string>();
-  const visitTextFlowBlock = (block: RichBlock | LayoutSectionChildBlock | BoxBlockChildBlock) => {
+  const visit = (block: SigmaBlock) => {
     ids.add(block.id);
-    if (block.type === "layoutSection") {
-      block.children.forEach(visitTextFlowBlock);
-      return;
-    }
-    if (block.type === "boxBlock") {
-      block.blocks.forEach(visitTextFlowBlock);
-      return;
-    }
-    if (block.type === "list") {
+    if (block.type === "problem") {
+      PROBLEM_AREA_ORDER.forEach(area => block[area].forEach(visit));
+    } else if (block.type === "layoutSection") {
+      block.children.forEach(visit);
+    } else if (block.type === "boxBlock" || block.type === "quote") {
+      block.blocks.forEach(visit);
+    } else if (block.type === "list") {
       for (const item of block.items) {
         ids.add(item.id);
-        item.continuations?.forEach(visitTextFlowBlock);
-        item.nested?.forEach(visitTextFlowBlock);
+        item.continuations?.forEach(visit);
+        item.nested?.forEach(visit);
       }
     }
   };
 
-  for (const block of content) {
-    ids.add(block.id);
-    if (block.type === "list") {
-      visitTextFlowBlock(block);
-    }
-    if (block.type === "layoutSection") {
-      block.children.forEach(visitTextFlowBlock);
-    }
-    if (block.type === "boxBlock") {
-      block.blocks.forEach(visitTextFlowBlock);
-    }
-    if (block.type === "problem") {
-      block.lead.forEach(visitTextFlowBlock);
-      block.prompt.forEach(visitTextFlowBlock);
-      block.solution.forEach(visitTextFlowBlock);
-      block.hints.forEach(visitTextFlowBlock);
-    }
-  }
-
+  content.forEach(visit);
   return ids;
 }
 

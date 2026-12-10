@@ -21,9 +21,10 @@ import {
   type SigmaDocument,
   type OutputProfileName,
 } from "@/features/document";
-import type { ProblemDisplayFilter } from "@/features/rendering/core";
+import { isProblemDisplayFiltered, type ProblemDisplayFilter } from "@/features/rendering/core";
 import { getPrintableDocument } from "@/lib/print-renderer";
 import { PRINT_PREPARATION_TIMEOUT_MS } from "@/lib/print-preparation";
+import { getProblemNumberMap } from "@/lib/problem-numbering";
 import { useCustomFonts } from "@/lib/use-custom-fonts";
 import { measurePerformance } from "@/lib/performance";
 
@@ -80,6 +81,10 @@ export function PagedRenderSurface({
   const printable = useMemo(
     () => getPrintableDocument(sourceDocument, profile, t, problemDisplay),
     [sourceDocument, profile, t, problemDisplay],
+  );
+  const problemNumbers = useMemo(
+    () => problemDisplay && isProblemDisplayFiltered(problemDisplay) ? getProblemNumberMap(sourceDocument.content) : undefined,
+    [sourceDocument.content, problemDisplay],
   );
   // 図形の参照 (グラフの参照元の表) は、出力の設定で絞る前の文書から引く。生徒用で隠す解答の表も参照できる。
   const referenceScope = useMemo(() => getDocumentOverlayReferenceScope(sourceDocument), [sourceDocument]);
@@ -343,6 +348,7 @@ export function PagedRenderSurface({
           presentation="paged"
           document={printable}
           problemDisplay={problemDisplay}
+          problemNumbers={problemNumbers}
           selectedId={null}
           selectedInlineMath={null}
           commentThreads={[]}
