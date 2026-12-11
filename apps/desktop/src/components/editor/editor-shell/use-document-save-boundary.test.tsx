@@ -231,6 +231,88 @@ describe("ordinary autosave without a document session or embedded host", () => 
     expect(fixture.isCurrentDocumentDirty()).toBe(false);
   });
 
+  it("keeps a newer edit unsaved until its own autosave succeeds", async () => {
+    const bodyA = documentWithBody("本文A");
+    const bodyB = documentWithBody("本文B");
+    const fixture = setup(bodyA, documentWithBody("保存済み"));
+    const { ports } = fixture;
+    type SaveResult = Awaited<ReturnType<typeof storage.saveDocumentRecord>>;
+    const firstSave = Promise.withResolvers<SaveResult>();
+    const secondSave = Promise.withResolvers<SaveResult>();
+    const save = vi.mocked(storage.saveDocumentRecord);
+    save.mockImplementationOnce(() => firstSave.promise)
+      .mockImplementationOnce(() => secondSave.promise);
+
+    await advanceTime(450);
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      document: expect.objectContaining({ content: bodyA.content }),
+      observedRevision: 1,
+    }));
+    fixture.commit(bodyB);
+    ports.autosave.document = bodyB;
+    fixture.rerender();
+    await advanceTime(450);
+    expect(save).toHaveBeenCalledTimes(1);
+
+    await act(async () => { firstSave.resolve({ ok: true, revision: 7 }); });
+    expect(ports.lastSavedDirtyRevisionRef.current).toBe(1);
+    expect(ports.lastSavedDocumentRef.current?.content).toEqual(bodyA.content);
+    expect(fixture.isCurrentDocumentDirty()).toBe(true);
+    expect(ports.setSaveState).not.toHaveBeenCalledWith("saved");
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      fileId: FILE_ID,
+      document: expect.objectContaining({ content: bodyB.content }),
+      observedRevision: 7,
+    }));
+
+    await act(async () => { secondSave.resolve({ ok: true, revision: 11 }); });
+    expect(ports.lastSavedDirtyRevisionRef.current).toBe(2);
+    expect(ports.documentObservedRevisionRef.current).toBe(11);
+    expect(ports.lastSavedDocumentRef.current?.content).toEqual(bodyB.content);
+    expect(fixture.isCurrentDocumentDirty()).toBe(false);
+    expect(ports.setSaveState).toHaveBeenLastCalledWith("saved");
+  });
+
+  it("waits for a replacement in-flight save before taking the autosave snapshot", async () => {
+    const bodyA = documentWithBody("本文A");
+    const bodyB = documentWithBody("本文B");
+    const fixture = setup(bodyA, documentWithBody("保存済み"));
+    const { ports } = fixture;
+    const firstSave = Promise.withResolvers<void>();
+    const replacementSave = Promise.withResolvers<void>();
+    const firstWait = vi.spyOn(firstSave.promise, "catch");
+    const replacementWait = vi.spyOn(replacementSave.promise, "catch");
+    const save = vi.mocked(storage.saveDocumentRecord);
+    ports.inFlightSavePromiseRef.current = firstSave.promise;
+
+    await advanceTime(450);
+    expect(firstWait).toHaveBeenCalledOnce();
+    expect(save).not.toHaveBeenCalled();
+
+    // A separate save takes ownership while the autosave is waiting on the first one.
+    // Commit updates the document and edit revision together before React renders them.
+    ports.inFlightSavePromiseRef.current = replacementSave.promise;
+    fixture.commit(bodyB);
+    await act(async () => { firstSave.resolve(); });
+    expect(replacementWait).toHaveBeenCalledOnce();
+    expect(save).not.toHaveBeenCalled();
+
+    // The preceding save publishes its storage revision before releasing its slot.
+    await act(async () => {
+      ports.documentObservedRevisionRef.current = 7;
+      ports.inFlightSavePromiseRef.current = null;
+      replacementSave.resolve();
+    });
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      fileId: FILE_ID,
+      document: expect.objectContaining({ content: bodyB.content }),
+      observedRevision: 7,
+    }));
+    expect(ports.lastSavedDirtyRevisionRef.current).toBe(2);
+    expect(fixture.isCurrentDocumentDirty()).toBe(false);
+  });
+
   it.each([
     { id: "A009-02", condition: "clean", dirty: false, workspaceReady: true, blocked: false, openFailed: false },
     { id: "A009-03", condition: "workspace not ready", dirty: true, workspaceReady: false, blocked: false, openFailed: false },
