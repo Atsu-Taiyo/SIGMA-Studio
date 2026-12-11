@@ -150,8 +150,8 @@ importers:
         specifier: ^5.2.9
         version: 5.3.0
       '@fontsource/noto-sans-symbols':
-        specifier: ^5.3.0
-        version: 5.3.0
+        specifier: ^5.3.1
+        version: 5.3.1
       '@fontsource/noto-serif-jp':
         specifier: ^5.3.1
         version: 5.3.1
@@ -858,8 +858,8 @@ packages:
   '@fontsource/m-plus-1p@5.3.0':
     resolution: {integrity: sha512-CunM07SjKhNp0nhIlp8x4QqeBqQx9bsR7Xrmm7A9riVt5TxFuKmFwDPT6Co9nnirguvsD9Ng+4pHM2uE7WbXmQ==}
 
-  '@fontsource/noto-sans-symbols@5.3.0':
-    resolution: {integrity: sha512-Al5jMC2ivI5JkBP3RpcEhkY3zel9CyS199TfKC/B1SAFVj8BJghUNX0tMif0CuhVLpVwZMacM/lHJx3wxdJZBQ==}
+  '@fontsource/noto-sans-symbols@5.3.1':
+    resolution: {integrity: sha512-8DUlLqSr3R8yu1O9g5CUzA5scckjAsFkejYJnAFDdzFlsY+IIHgfBTCTFzP529yJ4/6EkeN3+76BxNbx5uZCWg==}
 
   '@fontsource/noto-serif-jp@5.3.1':
     resolution: {integrity: sha512-ewMVFXmG1Ip5u1Po1E1M3qqm8hsFqja0/26vkoaNylPXW9pnmEcBREqXxp+Fs03wpmhICE6qyYBN2bbfNtsR9Q==}
@@ -6809,7 +6809,7 @@ snapshots:
 
   '@fontsource/m-plus-1p@5.3.0': {}
 
-  '@fontsource/noto-sans-symbols@5.3.0': {}
+  '@fontsource/noto-sans-symbols@5.3.1': {}
 
   '@fontsource/noto-serif-jp@5.3.1': {}
 
