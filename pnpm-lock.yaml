@@ -153,8 +153,8 @@ importers:
         specifier: ^5.3.0
         version: 5.3.0
       '@fontsource/noto-serif-jp':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^5.3.2
+        version: 5.3.2
       '@fontsource/stix-two-math':
         specifier: ^5.3.0
         version: 5.3.0
@@ -861,8 +861,8 @@ packages:
   '@fontsource/noto-sans-symbols@5.3.0':
     resolution: {integrity: sha512-Al5jMC2ivI5JkBP3RpcEhkY3zel9CyS199TfKC/B1SAFVj8BJghUNX0tMif0CuhVLpVwZMacM/lHJx3wxdJZBQ==}
 
-  '@fontsource/noto-serif-jp@5.3.1':
-    resolution: {integrity: sha512-ewMVFXmG1Ip5u1Po1E1M3qqm8hsFqja0/26vkoaNylPXW9pnmEcBREqXxp+Fs03wpmhICE6qyYBN2bbfNtsR9Q==}
+  '@fontsource/noto-serif-jp@5.3.2':
+    resolution: {integrity: sha512-vlykINRu2R4UgPfbf/Mh5KtgV+QWsAy6C0hMnLweIJdBAk05N5kim/MWG25R4TJRMbIDW03wQ+kKl/OyiX2L4Q==}
 
   '@fontsource/stix-two-math@5.3.0':
     resolution: {integrity: sha512-negoeozw6VSXjZMozwKRSm/dhCQT62csZcuea9I8KYqPaZq/8KbbBBrA02ZHF7AyuR5mVML/p+q0bwFuSIf2GQ==}
@@ -6811,7 +6811,7 @@ snapshots:
 
   '@fontsource/noto-sans-symbols@5.3.0': {}
 
-  '@fontsource/noto-serif-jp@5.3.1': {}
+  '@fontsource/noto-serif-jp@5.3.2': {}
 
   '@fontsource/stix-two-math@5.3.0': {}
 
