@@ -992,6 +992,31 @@ test("a Chromium that crashes while the page loads fails the PDF at once as PDF_
   expect(existsSync(output)).toBe(false);
 });
 
+test("a local preview can reuse the same PNG folder after SIGKILL before its first page", async () => {
+  const lesson = path.join(directory, "lesson.sigma");
+  writeFileSync(lesson, JSON.stringify(worksheet(1)));
+  const pages = path.join(directory, "kill-pages");
+  const lock = path.join(pages, ".sigma-pending-publish.lock");
+  const args = ["local", "preview", lesson, "--png-dir", pages];
+  // The folder does not exist at preflight. Its first listing is the final check under the lock.
+  const run = startCli(args, { hold: String.raw`readdir /kill-pages$`, env: { TMPDIR: directory } });
+  try {
+    await run.held;
+    expect(existsSync(lock)).toBe(true);
+    expect(existsSync(path.join(pages, "page-1.png"))).toBe(false);
+    const busy = await runCli(args, env);
+    expect(busy).toMatchObject({ exitCode: 1, output: { error: { code: "INVALID_OUTPUT", nextAction: expect.stringContaining("--png-dir") } } });
+  } finally {
+    run.child.kill("SIGKILL");
+    expect(await run.ended).toMatchObject({ signal: "SIGKILL" });
+  }
+  expect(existsSync(lock)).toBe(true);
+  const retried = await runCli(args, env);
+  expect(retried.exitCode, JSON.stringify(retried.output)).toBe(0);
+  expect(retried.output.data?.pngFiles).toEqual([path.join(pages, "page-1.png")]);
+  expect(existsSync(path.join(pages, "page-1.png"))).toBe(true);
+});
+
 test("a preview stopped after writing its PDF or after placing its pages leaves nothing behind, and the same command runs again", async () => {
   test.setTimeout(300_000);
   server.access = "write";

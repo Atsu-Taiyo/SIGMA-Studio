@@ -2329,7 +2329,7 @@ function decodeStrictBase64(encoded: string): Uint8Array | null {
   return bytes;
 }
 
-function readRasterImageDimensions(
+export function readRasterImageDimensions(
   mimeSubtype: string,
   bytes: Uint8Array,
 ): { width: number; height: number } | null {

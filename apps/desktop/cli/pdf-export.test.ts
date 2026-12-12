@@ -17,10 +17,12 @@ import {
   findChromium,
   inspectChromium,
   installChromium,
+  pdfLoadTimeoutMs,
   PLAYWRIGHT_VERSION,
 } from "./chromium";
 import { AgentCliError } from "./agent-client";
-import { inlineStoredImages, preparePngDirectory, writePngPages } from "./pdf-export";
+import * as locks from "../electron/file-lock-native";
+import { inlineStoredImages, navigatePrintPage, preparePngDirectory, writePngPages } from "./pdf-export";
 import { describeFailure } from "./server-failure";
 import { readEmbeddedArchive, unpackPrintAssets } from "./print-assets";
 
@@ -33,6 +35,51 @@ const printAssetScripts = () => import(pathToFileURL(path.resolve(__dirname, "..
 }>;
 
 let directory: string;
+
+it("allows a slow Chromium startup but keeps navigation bounded", () => {
+  vi.stubEnv("SIGMA_PDF_LOAD_TIMEOUT_MS", undefined);
+  expect(pdfLoadTimeoutMs()).toBe(180_000);
+  expect(describeFailure(new AgentCliError("CHROMIUM_LAUNCH_TIMEOUT", "slow"))).toMatchObject({
+    retryable: true, nextAction: expect.stringContaining("SIGMA_PDF_LOAD_TIMEOUT_MS"),
+  });
+  vi.stubEnv("SIGMA_PDF_LOAD_TIMEOUT_MS", "300000");
+  expect(pdfLoadTimeoutMs()).toBe(300_000);
+  for (const value of ["", "60001.5", "900001", "Infinity", "-1"]) {
+    vi.stubEnv("SIGMA_PDF_LOAD_TIMEOUT_MS", value);
+    expect(() => pdfLoadTimeoutMs()).toThrow(AgentCliError);
+  }
+});
+
+it("waits for a slow first load, ignores other sessions and removes listeners on timeout", async () => {
+  vi.stubEnv("SIGMA_PDF_LOAD_TIMEOUT_MS", undefined);
+  vi.useFakeTimers();
+  try {
+    let loaded: Parameters<Chromium["on"]>[1] | undefined;
+    const remove = vi.fn();
+    const send = vi.fn(async () => ({}));
+    const browser: Pick<Chromium, "send" | "on" | "onExit"> = {
+      send, on: (_, listener) => { loaded = listener; return remove; }, onExit: () => remove,
+    };
+    const first = navigatePrintPage(browser, "print", "about:blank");
+    expect(send).toHaveBeenCalledWith("Page.navigate", { url: "about:blank" }, "print", 180_000);
+    loaded?.({}, "another");
+    await vi.advanceTimersByTimeAsync(65_000);
+    expect(remove).not.toHaveBeenCalled();
+    loaded?.({}, "print");
+    await first;
+    expect(remove).toHaveBeenCalledTimes(2);
+    vi.stubEnv("SIGMA_PDF_LOAD_TIMEOUT_MS", "60000");
+    const timeout = expect(navigatePrintPage(browser, "print", "about:blank")).rejects.toMatchObject({
+      code: "PDF_LAYOUT_FAILED", nextAction: expect.stringContaining("SIGMA_PDF_LOAD_TIMEOUT_MS"),
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await timeout;
+    expect(remove).toHaveBeenCalledTimes(4);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 beforeEach(() => {
   directory = mkdtempSync(path.join(os.tmpdir(), "sigma-pdf-export-"));
@@ -698,6 +745,13 @@ it("repairs a Chromium in place that cannot start only when --with-deps is given
   });
 }, 60_000);
 
+it("keeps page numbers when only changed PNGs are published", async () => {
+  const folder = path.join(directory, "changes");
+  const files = await writePngPages(folder, 4, async index => index === 2 ? Buffer.from("changed") : undefined);
+  expect(files).toEqual([path.join(folder, "page-3.png")]);
+  expect(readdirSync(folder)).toEqual(["page-3.png"]);
+});
+
 it("publishes only one of two PNG exports to the same new folder at once, and never a mix of their pages", async () => {
   for (let round = 0; round < 12; round += 1) {
     const folder = path.join(directory, `concurrent-${round}`);
@@ -723,6 +777,65 @@ it("publishes only one of two PNG exports to the same new folder at once, and ne
       expect(readFileSync(file, "utf8")).toBe(`${winner.label}-${index + 1}`);
     }
   }
+});
+
+it("reuses an unlocked PNG publication file left by a stopped writer", async () => {
+  writeFileSync(path.join(directory, ".sigma-pending-publish.lock"), "");
+  const folder = await preparePngDirectory(directory);
+  const files = await writePngPages(folder, 1, async () => Buffer.from("retry"));
+  expect(readFileSync(files[0], "utf8")).toBe("retry");
+  expect(readdirSync(folder)).toEqual(["page-1.png"]);
+});
+
+it("does not publish or remove a replacement when the opened lock has been unlinked", async () => {
+  const file = path.join(directory, ".sigma-pending-publish.lock");
+  const tryLock = locks.tryLockFileDescriptor;
+  vi.spyOn(locks, "tryLockFileDescriptor").mockImplementationOnce(fd => {
+    // A previous owner removes its file after we open it. A new writer creates another.
+    rmSync(file);
+    writeFileSync(file, "");
+    return tryLock(fd);
+  });
+  await expect(writePngPages(directory, 1, async () => Buffer.from("stale"))).rejects.toMatchObject({ code: "INVALID_OUTPUT" });
+  expect(readdirSync(directory)).toEqual([path.basename(file)]);
+});
+
+it("never mixes concurrent comparisons that changed disjoint pages", async () => {
+  for (let round = 0; round < 12; round++) {
+    const folder = path.join(directory, `compare-${round}`);
+    mkdirSync(folder);
+    const ready = Promise.withResolvers<void>();
+    let waiting = 0;
+    const compare = (changed: number) => writePngPages(folder, 2, async index => {
+      if (index !== changed) return;
+      if (++waiting === 2) ready.resolve();
+      await ready.promise;
+      return Buffer.from(`material-${changed}`);
+    });
+    const results = await Promise.allSettled([compare(0), compare(1)]);
+    const winner = results.findIndex(result => result.status === "fulfilled");
+    expect(winner).toBeGreaterThanOrEqual(0);
+    expect(results[1 - winner]).toMatchObject({ status: "rejected", reason: { code: "INVALID_OUTPUT" } });
+    const page = `page-${winner + 1}.png`;
+    expect(readdirSync(folder)).toEqual([page]);
+    expect(readFileSync(path.join(folder, page), "utf8")).toBe(`material-${winner}`);
+  }
+});
+
+it("refuses to publish PNGs on a volume without locking and suggests another destination", async () => {
+  const folder = path.join(directory, "no-lock");
+  mkdirSync(folder);
+  const lock = vi.spyOn(locks, "tryLockFileDescriptor").mockImplementationOnce(() => {
+    throw Object.assign(new Error("unavailable"), { code: "ENOTSUP" });
+  });
+  try {
+    await expect(writePngPages(folder, 1, async () => Buffer.from("png"))).rejects.toMatchObject({
+      code: "INVALID_OUTPUT", nextAction: expect.stringContaining("--png-dir"),
+    });
+    // A writer that never acquired the lock cannot safely unlink it.
+    expect(readdirSync(folder)).toEqual([".sigma-pending-publish.lock"]);
+    expect(await preparePngDirectory(folder)).toBe(folder);
+  } finally { lock.mockRestore(); }
 });
 
 it("leaves no page, staging folder or created folder behind when a PNG export fails", async () => {

@@ -97,6 +97,7 @@ import {
   createTableSpecFromAiToolArgs,
   mergeAiTableStyle,
   normalizeAiShapeGeometryPatch,
+  recomputeBlockAnchorForMovedOrigin,
   resolveGraph3DInsertPreviewTarget,
   resolveGraph3DUpdatePreviewTarget,
   createSigmaDocAgentSession,
@@ -105,6 +106,7 @@ import {
   getSigmaDocAgentSessionDraft,
   getShapeToolTextBox,
   stripAbolishedPaginationInputKeys,
+  SpaceAfterInputSchema,
   summarizeSessionDraftForToolResult,
   summarizeSigmaDocMutationOps,
   summarizeToolBlock,
@@ -223,7 +225,7 @@ const PaginationInputSchema = z.preprocess(stripAbolishedPaginationInputKeys, z.
   break: z.boolean().optional().describe("このブロックから次のページへ送ります。段組み内では次の段へ送ります。"),
 }).strict());
 const RichInputSchema = z.union([z.string(), JsonRecordSchema]).describe(
-  '短い文章は文字列、構造化する場合は {type:"paragraph"|"heading"|"list"|"boxBlock", text?, runs?, pagination?:{break?}, ...}。boxBlockの例: {type:"boxBlock", styleId:"fancybox", title:"タイトル", blocks:[...]}。利用可能なstyleId: fancybox|itembox|tcolorbox|tcolorbox-note|doublebox|shadebox|leftbar|dashedbox|ruledbox|screenbox|ovalbox|cornerbox。文章と数式を混ぜる例: {type:"paragraph",runs:["式 ",{type:"math",tex:"x^2"},"を考える。"]}。新しく作るブロック・数式のIDはアプリが付けます(idを書いても使われません)。既存の文を書き換えるとき、元からあった数式は同じ式ならIDが残ります。',
+  '短い文章は文字列、構造化する場合は {type:"paragraph"|"heading"|"list"|"boxBlock", text?, runs?, spaceAfterPx?, pagination?:{break?}, ...}。図表の置き場は段落のspaceAfterPx（下余白、最大400px）で確保します。boxBlockはinsert_contentで問題の外の本文にだけ追加できます。boxBlockの例: {type:"boxBlock", styleId:"fancybox", title:"タイトル", blocks:[...]}。タイトルなしの囲みはframe:{titleVisible:false}を指定します。2欄の帯の副題はsubtitleに文字列で指定します。利用可能なstyleId: fancybox|itembox|tcolorbox|tcolorbox-note|doublebox|shadebox|leftbar|dashedbox|ruledbox|screenbox|ovalbox|cornerbox。文章と数式を混ぜる例: {type:"paragraph",runs:["式 ",{type:"math",tex:"x^2"},"を考える。"]}。新しく作るブロック・数式のIDはアプリが付けます(idを書いても使われません)。既存の文を書き換えるとき、元からあった数式は同じ式ならIDが残ります。',
 ).meta({ id: "RichInput" });
 const InlineFormatBoxInputSchema = z.object({
   enabled: z.boolean().describe("trueで囲みを追加、falseで囲みとその設定を削除します。"),
@@ -4273,6 +4275,7 @@ registerBodyImplementation(
   {
     fileId: z.string().min(1),
     blockId: z.string().min(1),
+    spaceAfterPx: SpaceAfterInputSchema.optional().describe("段落・見出しの下余白を px で指定します。図表の場所を空けるときに使います。0 で解除します。"),
     text: z.string().optional(),
     runs: z.array(z.union([z.string(), JsonRecordSchema])).min(1).optional(),
     pagination: PaginationInputSchema.nullable().optional(),
@@ -4281,7 +4284,7 @@ registerBodyImplementation(
     runId: WriteRunIdSchema,
     sourceReferences: SourceReferencesInputSchema.optional(),
   },
-  async ({ fileId, blockId, text, runs, pagination, writeMode, expectedRevision, runId, sourceReferences }) => withToolErrorHandling(async () =>
+  async ({ fileId, blockId, text, runs, pagination, spaceAfterPx, writeMode, expectedRevision, runId, sourceReferences }) => withToolErrorHandling(async () =>
     runDraftTool({
       fileId,
       targetId: blockId,
@@ -4290,6 +4293,7 @@ registerBodyImplementation(
       runId,
       toolName: "draft_update_rich_content",
       toolArgs: {
+        ...(spaceAfterPx === undefined ? {} : { spaceAfterPx }),
         ...(text === undefined ? {} : { text }),
         ...(runs === undefined ? {} : { runs }),
         ...(pagination === undefined ? {} : { pagination }),
@@ -4305,6 +4309,10 @@ registerBodyImplementation(
     id: z.string().min(1).optional().describe(NEW_ITEM_ID_DESCRIPTION),
     tags: z.array(z.string()).optional(),
     lead: LeadRichInputListSchema.optional(),
+    frame: z.object({
+      enabled: z.boolean(),
+      styleId: z.enum(["fancybox", "doublebox", "cornerbox"]).optional(),
+    }).strict().optional().describe("問題文の枠です。枠で囲むには {enabled:true} を指定します。"),
     prompt: RichInputListSchema,
     answerText: z.string().optional(),
     answerTex: z.string().optional(),
@@ -4326,6 +4334,7 @@ registerBodyImplementation(
         ...(args.id ? { id: args.id } : {}),
         ...(args.tags ? { tags: args.tags } : {}),
         ...(args.lead ? { lead: args.lead } : {}),
+        ...(args.frame ? { frame: args.frame } : {}),
         prompt: args.prompt,
         ...(args.answerText ? { answerText: args.answerText } : {}),
         ...(args.answerTex ? { answerTex: args.answerTex } : {}),
@@ -4483,7 +4492,7 @@ registerTool(
   {
     title: "段組みを変更",
     description:
-      "教材全体または連続した本文ブロックの段組みを変更します。scope:documentはページ全体(expectedRevision完全一致)、scope:blocksは指定ブロックを新しいlayoutSectionで囲み、scope:sectionは既存layoutSectionを部分更新します。scope:blocksは問題のsolutionエリアやboxBlock内の段落も対象にでき、問題内エリアの局所段組みに対応します。boxBlock内の複数段layoutSectionでは子のpagination.breakが改段になります。箱・引用・問題エリアの中のブロックのpagination.breakはその位置で改ページ(段組みのページでは改段)し、箱や引用はそこで分割されて次のページへ続きます。ローカル段組みの解除はscope:section + unwrap:trueだけを指定します(columnCount:1は1段のsectionとして保持)。実行前にget_document_outlineで現在の段組みとIDを確認してください。",
+      "教材全体または連続した本文ブロックの段組みを変更します。scope:documentはページ全体(expectedRevision完全一致)、scope:blocksは指定ブロックを新しいlayoutSectionで囲み、scope:sectionは既存layoutSectionを部分更新します。scope:blocksは問題のsolutionエリアやboxBlock内の段落も対象にでき、問題内エリアの局所段組みに対応します。独立した複数段のlayoutSectionではlayout.columnStartIdsが各段の先頭を決めます。保存後に確認し、必要ならedit_textのreplace_structureで段組み全体を読み直して変更してください。箱・引用・問題エリアの中のブロックのpagination.breakはその位置で改ページ(段組みのページでは改段)し、箱や引用はそこで分割されて次のページへ続きます。ローカル段組みの解除はscope:section + unwrap:trueだけを指定します(columnCount:1は1段のsectionとして保持)。実行前にget_document_outlineで現在の段組みとIDを確認してください。",
     inputSchema: UpdateColumnLayoutInputShape,
   },
   async (rawArgs) => withToolErrorHandling(async () => {
@@ -4781,8 +4790,8 @@ registerTool(
     inputSchema: {
       fileId: z.string().min(1),
       shapeId: z.string().min(1).describe("更新対象の図形ID。"),
-      x: z.number().optional().describe("図形の基準点を置き直すページ左上基準の絶対x座標です。今の位置からの移動量ではなく、図形全体が平行移動します。ただし本文のブロックに固定した図形(outlineにanchorBlockIdがあるもの)は表示位置をブロックからの距離で決めるので、x/yだけではoutlineの座標が変わっても見た目は動かないことがあります。基準点はget_document_outlineのoverlayShapesのx/yと同じ点で、四角形などの図形・画像・text・calloutは左上(circle/arc/sectorは円全体の外接枠の左上)、線・矢印は点の位置の起点です。insert_shapeで作った線は先頭点、矢印は始点が起点ですが、SVGから変換した線や端点を手で動かした線・矢印では一致するとは限らないので、端点の位置を決めるときはpoints/start/endを渡します。"),
-      y: z.number().optional().describe("図形の基準点を置き直すページ左上基準の絶対y座標。基準点と、本文のブロックに固定した図形の注意はxと同じです。"),
+      x: z.number().optional().describe("図形の基準点を置き直すページ左上基準の絶対x座標です。今の位置からの移動量ではなく、図形全体が平行移動します。本文に固定した図形は、指定した位置に合わせて固定先からの距離も更新します。基準点はget_document_outlineのoverlayShapesのx/yと同じ点で、四角形などの図形・画像・text・calloutは左上(circle/arc/sectorは円全体の外接枠の左上)、線・矢印は点の位置の起点です。insert_shapeで作った線は先頭点、矢印は始点が起点ですが、SVGから変換した線や端点を手で動かした線・矢印では一致するとは限らないので、端点の位置を決めるときはpoints/start/endを渡します。"),
+      y: z.number().optional().describe("図形の基準点を置き直すページ左上基準の絶対y座標。基準点はxと同じです。"),
       rotationDeg: z.number().optional().describe("時計回りの回転角(度)。"),
       opacity: z.number().min(0).max(1).optional(),
       stackLayer: ShapeToolInputSchema.stackLayer,
@@ -4915,9 +4924,11 @@ registerTool(
         const geometry = (hasLineGeometry || hasArrowGeometry)
           ? normalizeAiShapeGeometryPatch(shape, { points, closed, start, end })
           : { props: {} as Record<string, unknown> };
-        let nextAnchor = geometry.anchor;
+        let nextAnchor = geometry.anchor ?? (x !== undefined || y !== undefined
+          ? recomputeBlockAnchorForMovedOrigin(shape, { x: x ?? shape.x, y: y ?? shape.y })
+          : undefined);
         if (reserveSpace !== undefined) {
-          const anchor = geometry.anchor ?? shape.anchor;
+          const anchor = nextAnchor ?? shape.anchor;
           if (anchor?.type !== "block") {
             throw new Error("reserveSpaceは本文blockにanchorされた図形にのみ指定できます。");
           }
