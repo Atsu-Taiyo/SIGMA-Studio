@@ -45,6 +45,7 @@ const desktopAPI = {
   sharedCatalog: {
     searchOverview: () => ipcRenderer.invoke("shared-catalog:search-overview"),
     openLink: (target: unknown) => ipcRenderer.invoke("shared-catalog:open-link", target),
+    retryTitle: (nodeId: string) => ipcRenderer.invoke("shared-catalog:retry-title", nodeId),
     billing: (action: string) => ipcRenderer.invoke("shared-catalog:billing", action),
     lockedDocumentCount: () => ipcRenderer.invoke("shared-catalog:locked-document-count"),
     recoverLocked: () => ipcRenderer.invoke("shared-catalog:recover-locked"),
@@ -100,6 +101,7 @@ const desktopAPI = {
     asset: (fileId: string, assetId: string, source?: string) => ipcRenderer.invoke("collaboration:asset", fileId, assetId, source),
     replaceMissingImages: (fileId: string) => ipcRenderer.invoke("collaboration:replace-missing-images", fileId),
     keepCopyAndFollowServer: (fileId: string, copyTitle: string) => ipcRenderer.invoke("collaboration:keep-copy-follow-server", fileId, copyTitle),
+    titleEditing: (fileId: string, visit: string, editing: boolean) => ipcRenderer.invoke("collaboration:title-editing", fileId, visit, editing),
     inputPaused: (fileId: string, pauseId: string, saved: boolean) => ipcRenderer.invoke("collaboration:input-paused", fileId, pauseId, saved),
     profile: () => ipcRenderer.invoke("collaboration:profile"),
     updateProfile: (input: { displayName: string | null }) => ipcRenderer.invoke("collaboration:update-profile", input),

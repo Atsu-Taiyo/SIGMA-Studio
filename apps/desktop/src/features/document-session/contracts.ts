@@ -76,6 +76,11 @@ export interface DocumentSession {
    */
   subscribeApprovals?(listener: (proposalIds: readonly string[]) => void): () => void;
   subscribe(listener: () => void): () => void;
+  /**
+   * The user entered a title field. A host that lists the document by its title elsewhere takes the title once the
+   * returned function says the field was left, not each letter on the way.
+   */
+  editTitle?(): () => void;
   flush(): Promise<void>;
   exportDocument?(): Promise<SigmaDocument>;
   setSelection?(selection: SessionSelection | null): void;

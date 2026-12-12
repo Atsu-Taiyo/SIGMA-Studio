@@ -215,6 +215,12 @@ export class RendererDocumentSession implements DocumentSession {
     await this.pending.catch(() => {});
     return !this.writeFailed && this.pendingWrites.length === 0;
   }
+  editTitle(): () => void {
+    const visit = crypto.randomUUID();
+    const report = (editing: boolean) => void this.bridge.titleEditing?.(this.info.binding.localFileId, visit, editing).catch(() => {});
+    report(true);
+    return () => void this.writesSaved().then(() => report(false));
+  }
   project(): SigmaDocument {
     if (this.projectedVersion !== this.projectionVersion || !this.projection) {
       this.projection = measurePerformance("DocumentSession.project", () => shareProjection(

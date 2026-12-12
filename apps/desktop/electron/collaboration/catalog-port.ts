@@ -5,7 +5,8 @@ import type { CollaborationSessions } from "./sessions";
 export function catalogSessionsPort(sessions: CollaborationSessions): CatalogSessionsPort {
   return {
     actorId: () => sessions.actorId(),
-    request: (route, body) => sessions.request(route, body),
+    accountCheck: actorId => sessions.accountCheck(actorId),
+    request: (route, body, check) => sessions.request(route, body, check),
     bindings: () => sessions.bindings(),
     has: id => sessions.has(id),
     open: (id, sharedId) => sessions.openCatalogDocument(id, sharedId),
@@ -18,6 +19,9 @@ export function catalogSessionsPort(sessions: CollaborationSessions): CatalogSes
     activate: ids => sessions.activateCatalogDocuments(ids),
     start: (id, document) => sessions.start(id, document),
     flush: id => sessions.flush(id, true),
+    title: id => sessions.title(id),
+    retitle: (id, from, to, check) => sessions.retitle(id, from, to, check),
+    onTitleChange: listener => { sessions.onTitleChange = listener; },
     recoverLocked: () => sessions.recoverLocked(),
     retainLocal: id => sessions.retainLocal(id),
     restrict: allowed => sessions.restrictCatalog(allowed),
