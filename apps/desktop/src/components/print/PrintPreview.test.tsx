@@ -7,7 +7,6 @@ import {
   paginateMeasuredPrintBlocks,
   PrintPreview,
   PrintPreviewPageNavigator,
-  translateNestedMeasuredBlock,
   type PrintContentUnit,
 } from "@/components/print/PrintPreview";
 import { PrintBoxBlock, PrintLayoutSectionFragment } from "@/components/print/print-static-blocks";
@@ -466,6 +465,73 @@ describe("PrintPreview layout modes", () => {
   });
 });
 
+describe("PrintPreview page overlays", () => {
+  /** 2 ページの教材に、1 ページ目と 2 ページ目にまたがる矢印を置く。 */
+  function twoPageDocumentWithArrow(): SigmaDocument {
+    const pageHeightPx = 100 * MM_TO_PX;
+    return {
+      ...document,
+      content: [
+        { type: "paragraph", id: "first_page", children: [{ type: "text", text: "1 ページ目" }] },
+        { type: "paragraph", id: "second_page", pagination: { break: true }, children: [{ type: "text", text: "2 ページ目" }] },
+      ],
+      pageLayout: {
+        preset: "custom",
+        orientation: "portrait",
+        pageSize: { widthMm: 100, heightMm: 100 },
+        marginsMm: { top: 10, right: 10, bottom: 10, left: 10 },
+        flow: { type: "columns", columnCount: 1, columnGapMm: 0 },
+        overlay: {
+          overlaySnapshot: {
+            version: 1,
+            assets: {},
+            shapes: [{
+              id: "shape_arrow",
+              type: "line",
+              x: 50,
+              y: pageHeightPx - 40,
+              rotation: 0,
+              props: {
+                kind: "polyline",
+                points: [{ x: 0, y: 0 }, { x: 0, y: 200 }],
+                closed: false,
+                arrowheadEnd: "triangle",
+                color: "#123456",
+                dash: "solid",
+                size: "m",
+              },
+            }],
+          },
+        },
+      },
+    } as unknown as SigmaDocument;
+  }
+
+  const html = renderToStaticMarkup(<PrintPreview document={twoPageDocumentWithArrow()} profile="student" />);
+  const overlays = [...html.matchAll(/<div class="print-page-overlay-layer foreground">(.*?)<\/svg>/g)].map((match) => match[1]);
+
+  it("moves the shapes to each page instead of shifting the viewBox, which WebKit ignores inside foreignObject", () => {
+    expect(overlays).toHaveLength(2);
+    const startY = overlays.map((svg) => {
+      expect(svg).toMatch(/<svg [^>]*viewBox="0 0 /);
+      return Number(svg.match(/<polyline points="50,(-?[\d.]+) /)?.[1]);
+    });
+    expect(startY[0]).toBeCloseTo(100 * MM_TO_PX - 40, 3);
+    // 2 ページ目では、同じ矢印がページの上端より上から始まる。
+    expect(startY[1]).toBeLessThan(0);
+  });
+
+  it("gives the shapes different ids on each page, so a reference never points into another drawing", () => {
+    const ids = overlays.map((svg) => svg.match(/<marker id="([^"]+)"/)?.[1]);
+    const references = overlays.map((svg) => svg.match(/marker-end="url\(#([^)]+)\)"/)?.[1]);
+    expect(ids[0]).toBeTruthy();
+    expect(ids[0]).not.toBe(ids[1]);
+    expect(references).toEqual(ids);
+    // 流す形の HTML は前置きなしの id を使うので、それとも重ならない。
+    expect(ids[0]).not.toMatch(/^[a-zA-Z]+-shape_arrow-end$/);
+  });
+});
+
 describe("PrintPreview page number start", () => {
   const footerLayout = (pageNumberStart?: number, region: Record<string, unknown> = {}): NonNullable<SigmaDocument["pageLayout"]> => ({
     preset: "A4",
@@ -610,11 +676,9 @@ describe("PrintPreview print pagination", () => {
     const heights = units.map((unit, index) => (
       index === 0 ? 100 : estimatePrintContentUnitHeight(unit, contentHeightPx)
     ));
-    const flowHeights = [...heights];
     const pages = paginateMeasuredPrintBlocks(
       units,
       heights,
-      flowHeights,
       1,
       contentHeightPx,
       0,
@@ -693,8 +757,7 @@ describe("PrintPreview print pagination", () => {
     const heights = units.map((unit, index) => (
       index < 6 ? 40 : estimatePrintContentUnitHeight(unit, contentHeightPx)
     ));
-    const flowHeights = [...heights];
-    const pages = paginateMeasuredPrintBlocks(units, heights, flowHeights, 1, contentHeightPx, 0, new Map(), 0);
+    const pages = paginateMeasuredPrintBlocks(units, heights, 1, contentHeightPx, 0, new Map(), 0);
     const areaPage = (area: "prompt" | "solution") => pages.findIndex((page) => (
       page.columns[0].blocks.some((unit) => (
         (unit.type === "problemArea" || unit.type === "problemAreaFragment") && unit.area === area
@@ -1119,18 +1182,21 @@ describe("PrintPreview print pagination", () => {
     expect(previewHtml.match(/data-sigma-doc-id="problem_two_column_flow"/g) ?? []).toHaveLength(1);
   });
 
-  it("does not restart fragment roles after pixel-sliced problem content", () => {
+  it.each([
+    { numbered: false, roles: ["last"], slicesInsideArea: 0 },
+    { numbered: true, roles: ["first", "middle", "last"], slicesInsideArea: 2 },
+  ])("does not restart fragment roles after pixel-sliced problem content (numbered: $numbered)", ({ numbered, roles, slicesInsideArea }) => {
     const html = renderToStaticMarkup(
       <PrintPreview
         document={documentWithColumns(2, [
           {
             type: "problem",
-            id: "problem_over_tall_numbered_lead",
+            id: "problem_over_tall_lead",
             tags: [],
-            numbering: { enabled: true },
+            numbering: { enabled: numbered },
             lead: [
-              richParagraph("over_tall_numbered_lead", "長".repeat(500)),
-              richParagraph("after_over_tall_numbered_lead", "長いブロックの続き"),
+              richParagraph("over_tall_lead", "長".repeat(500)),
+              richParagraph("after_over_tall_lead", "長いブロックの続き"),
             ],
             prompt: [],
             solution: [],
@@ -1142,35 +1208,11 @@ describe("PrintPreview print pagination", () => {
     );
     const previewHtml = renderedPreviewHtml(html);
 
-    expect(previewHtml).toContain('data-block-source-id="over_tall_numbered_lead"');
-    expect(previewHtml).toContain('data-problem-area-fragment="last"');
-    expect(previewHtml).not.toContain('data-problem-area-fragment="first"');
-    expect(previewHtml).not.toContain('data-problem-area-fragment="single"');
-    expect(previewHtml).not.toContain('class="print-problem-number"');
-  });
-
-  it("rebases nested block and line left coordinates from a fragment origin", () => {
-    const translated = translateNestedMeasuredBlock(
-      {
-        id: "nested_fragment_block",
-        top: 12,
-        left: 44,
-        width: 120,
-        height: 30,
-        lines: [
-          { index: 0, top: 14, left: 50, width: 80, height: 12 },
-          { index: 1, top: 28, width: 70, height: 12 },
-        ],
-      },
-      100,
-      200,
-      40,
-    );
-
-    expect(translated).toMatchObject({ top: 112, left: 204 });
-    expect(translated.lines?.[0]).toMatchObject({ top: 114, left: 210 });
-    expect(translated.lines?.[1]).toMatchObject({ top: 128 });
-    expect(translated.lines?.[1]?.left).toBeUndefined();
+    expect(previewHtml.match(/data-block-source-id="over_tall_lead"/g)).toHaveLength(2);
+    expect([...previewHtml.matchAll(/data-problem-area-fragment="([^"]+)"/g)].map((match) => match[1])).toEqual(roles);
+    // 番号は先頭の断片に 1 回だけ出し、続きの断片はどれも番号の列を空けて、同じ幅で組む。
+    expect(previewHtml.match(/class="print-problem-number"/g) ?? []).toHaveLength(numbered ? 1 : 0);
+    expect(previewHtml.match(/class="print-problem-number is-continued"/g) ?? []).toHaveLength(slicesInsideArea);
   });
 
   it("renders a fitting framed problem as one fragment", () => {
@@ -1567,7 +1609,7 @@ describe("PrintPreview print pagination", () => {
     const previewHtml = renderedPreviewHtml(html);
 
     expect(previewHtml).toContain("print-independent-columns");
-    expect(previewHtml).toContain("grid-template-columns:minmax(0, 5000fr) minmax(0, 5000fr)");
+    expect(previewHtml).toContain("grid-template-columns:calc((100% - 1 * 4mm) * 0.5) calc((100% - 1 * 4mm) * 0.5)");
     expect(previewHtml).toContain("column-gap:4mm");
     expect(previewHtml.match(/class="print-layout-section-column"/g)).toHaveLength(2);
     expect(previewHtml).not.toContain("data-box-fragment=");
@@ -1898,7 +1940,7 @@ describe("paginateMeasuredPrintBlocks keeps a block whose only overflow is its s
   }
 
   function paginate(units: PrintContentUnit[], heights: number[]) {
-    return paginateMeasuredPrintBlocks(units, heights, heights, 1, 1000, 0, new Map(), 8);
+    return paginateMeasuredPrintBlocks(units, heights, 1, 1000, 0, new Map(), 8);
   }
 
   it("leaves the block on its page and sends the next one over", () => {
@@ -1925,6 +1967,215 @@ describe("paginateMeasuredPrintBlocks keeps a block whose only overflow is its s
     expect(pages.map((page) => page.blocks.map((block) => block.id))).toEqual([["a"], ["b", "c"]]);
   });
 
+});
+
+describe("paginateMeasuredPrintBlocks counts the space around measured blocks", () => {
+  /**
+   * 測った高さ (`getBoundingClientRect`) は margin を含まない。高さだけを足すと、段にまだ入ると数え違え、
+   * あふれた行がページの下で切れて見えなくなる。どの入れ物でも、高さ 40 のブロックが 2 つで 80、間や端の余白が
+   * 12 ずつ。ページの高さは、余白を数えないと 1 ページに収まり、数えると収まらない値にする。
+   */
+  const child = (id: string) => richParagraph(id, id);
+  const heights = new Map([["first", 40], ["second", 40]]);
+  interface Spacing {
+    marginTop: number;
+    marginBottom: number;
+    innerMarginTop: number;
+    innerMarginBottom: number;
+    insetTop?: number;
+    insetBottom?: number;
+  }
+  const spacing = new Map<string, Spacing>([
+    ["first", { marginTop: 12, marginBottom: 12, innerMarginTop: 0, innerMarginBottom: 0 }],
+    ["second", { marginTop: 12, marginBottom: 12, innerMarginTop: 0, innerMarginBottom: 0 }],
+  ]);
+
+  function paginate(
+    units: PrintContentUnit[],
+    unitHeights: number[],
+    contentHeightPx: number,
+    measuredSpacing: typeof spacing = spacing,
+  ) {
+    return paginateMeasuredPrintBlocks(
+      units,
+      unitHeights,
+      1,
+      contentHeightPx,
+      0,
+      heights,
+      8,
+      undefined,
+      undefined,
+      measuredSpacing,
+    );
+  }
+
+  function area(
+    options: Partial<Extract<PrintContentUnit, { type: "problemArea" }>> = {},
+  ): Extract<PrintContentUnit, { type: "problemArea" }> {
+    return {
+      type: "problemArea",
+      id: "area",
+      problemId: "problem",
+      area: "solution",
+      blocks: [child("first"), child("second")],
+      numberFontSize: 12,
+      hasFrame: false,
+      isFirstProblemArea: true,
+      isLastProblemArea: true,
+      isFirstProblemFrameArea: false,
+      isLastProblemFrameArea: false,
+      ...options,
+    };
+  }
+
+  const blockUnit = (id: string): PrintContentUnit => ({ type: "block", id, block: child(id) });
+
+  it("counts the top margin that does not collapse at the head of a column", () => {
+    const units = [blockUnit("first"), blockUnit("second")];
+
+    // 12 (頭の余白) + 40 + 12 (間) + 40 = 104
+    expect(paginate(units, [40, 40], 104)).toHaveLength(1);
+    expect(paginate(units, [40, 40], 100)).toHaveLength(2);
+  });
+
+  it("counts the gap between the blocks of a problem area", () => {
+    expect(paginate([area()], [92], 104)).toHaveLength(1);
+    expect(paginate([area()], [92], 91)).toHaveLength(2);
+  });
+
+  it("counts the space below an area for the unit that follows it", () => {
+    const units = [area({ blocks: [child("first")] }), blockUnit("second")];
+
+    expect(paginate(units, [40, 40], 104)).toHaveLength(1);
+    expect(paginate(units, [40, 40], 100)).toHaveLength(2);
+  });
+
+  it("keeps the outer margins of its blocks inside a framed area", () => {
+    const units = [area({ hasFrame: true, isFirstProblemFrameArea: true, isLastProblemFrameArea: true })];
+    // 12 + 40 + 12 + 40 + 12 = 116 と、枠線と内側の余白
+    const height = 116 + getPrintProblemFrameFragmentChromeHeightMm(undefined, "single") * MM_TO_PX;
+
+    expect(paginate(units, [height], height)).toHaveLength(1);
+    expect(paginate(units, [height], height - 8)).toHaveLength(2);
+  });
+
+  it("counts the space below each block in the columns of a layout section", () => {
+    const section: PrintContentUnit = {
+      type: "block",
+      id: "section",
+      block: {
+        type: "layoutSection",
+        id: "section",
+        layout: { columnCount: 1 },
+        children: [child("first"), child("second")],
+      } as SigmaBlock,
+    };
+
+    expect(paginate([section], [116], 95)).toHaveLength(2);
+    expect(paginate([section], [116], 95, new Map())).toHaveLength(1);
+  });
+
+  it.each([1, 2])("counts the space above a solution that starts with a heading below a framed prompt (%i columns)", (columnCount) => {
+    // 枠の中の余白は枠の中に残り、枠の外には出ない。枠の下には、解答の見出しの上の余白 16 がそのまま残る。
+    const chrome = getPrintProblemFrameFragmentChromeHeightMm("doublebox", "single") * MM_TO_PX;
+    const frame = area({ id: "prompt", area: "prompt", blocks: [child("first")], hasFrame: true, frameStyleId: "doublebox" });
+    const solution = area({ id: "solution", blocks: [child("heading")] });
+    const run = (contentHeightPx: number) => paginateMeasuredPrintBlocks(
+      [frame, solution],
+      [64 + chrome, 24],
+      columnCount,
+      contentHeightPx,
+      0,
+      new Map([...heights, ["heading", 24]]),
+      8,
+      undefined,
+      undefined,
+      new Map([...spacing, ["heading", { marginTop: 16, marginBottom: 4, innerMarginTop: 0, innerMarginBottom: 0 }]]),
+    ).flatMap((page) => page.columns.map((column) => column.blocks.length)).filter(Boolean);
+
+    // 枠 (12 + 40 + 12 + 縁) + 16 + 見出し 24
+    expect(run(64 + chrome + 40)).toEqual([2]);
+    expect(run(64 + chrome + 40 - 2)).toEqual([1, 1]);
+  });
+
+  it("collapses the space of the blocks that meet after a section is split into columns", () => {
+    // 測ったときは first の下に second があるが、2 列に分けると、どちらの余白も列の頭と末尾に残る。
+    const section = {
+      type: "layoutSection",
+      id: "section",
+      layout: { columnCount: 2, columnStartIds: ["first", "second"] },
+      children: [child("first"), { ...child("second"), pagination: { break: true } }],
+    } as SigmaBlock;
+    const [page] = paginate([{ type: "block", id: "section", block: section }], [104], 200);
+    const fragment = page.columns[0].blocks[0] as Extract<PrintContentUnit, { type: "layoutSectionFragment" }>;
+
+    expect(fragment.columns.map((column) => column.estimatedContentHeightPx)).toEqual([52, 52]);
+    expect(fragment.columns.map((column) => column.marginBelowPx)).toEqual([12, 12]);
+    expect(fragment.estimatedHeightPx).toBe(64);
+  });
+
+  it("sends a block to the next page when only a page-wide area stands in its way", () => {
+    // ページ幅の領域 (12 + 40 + 12) は、どの段も同じ高さまで埋める。隣の段に送っても入らない。
+    const wide = area({ columnSpan: "full", blocks: [child("first")] });
+    const pages = paginateMeasuredPrintBlocks(
+      [wide, blockUnit("second")],
+      [40, 40],
+      2,
+      100,
+      0,
+      heights,
+      8,
+      undefined,
+      undefined,
+      new Map([...spacing, ["area", spacing.get("first")!]]),
+    );
+
+    expect(pages.map((page) => page.columns.map((column) => column.blocks.map((block) => block.id)))).toEqual([
+      [["area"], []],
+      [["second"], []],
+    ]);
+  });
+
+  it("uses the measured edges of a box, including its title", () => {
+    const box = { ...createBoxBlock("fancybox", "", { id: "box", bodyId: "first" }), blocks: [child("first"), child("second")] } as SigmaBlock;
+    const run = (insetTop: number) => paginate(
+      [{ type: "block", id: "box", block: box }],
+      [insetTop + 92 + 8],
+      120,
+      new Map<string, Spacing>([...spacing, ["box", { marginTop: 0, marginBottom: 0, innerMarginTop: 0, innerMarginBottom: 0, insetTop, insetBottom: 8 }]]),
+    ).map((page) => page.columns[0].estimatedContentHeightPx);
+
+    expect(run(20)).toEqual([120]);
+    // 見出しが折り返して縁が高くなれば、2 つ目の段落は次のページへ送る。
+    expect(run(50)).toEqual([98, expect.any(Number)]);
+  });
+});
+
+describe("PrintPreview framed problems that continue on the next page", () => {
+  it.each(["fancybox", "doublebox", "cornerbox"])("draws no inner space above the continued lines (%s)", (styleId) => {
+    const html = renderToStaticMarkup(
+      <PrintPreview
+        document={documentWithColumns(1, [{
+          type: "problem",
+          id: "problem_framed",
+          tags: [],
+          lead: [],
+          prompt: Array.from({ length: 80 }, (_, index) => richParagraph(`framed_${index}`, `枠の中の行 ${index}`)),
+          solution: [],
+          hints: [],
+          frame: { enabled: true, styleId },
+        } as SigmaBlock])}
+        profile="teacher"
+      />,
+    );
+    const continued = [...renderedPreviewHtml(html).matchAll(/<section [^>]*data-problem-area-fragment="(?:middle|last)"[^>]*>/g)]
+      .map(([section]) => section.match(/ style="([^"]*)"/)?.[1]);
+
+    // ページ割り (`getPrintProblemFrameFragmentChromeHeightMm`) は、続きの断片の上の内側の余白を 0 と数える。
+    expect(continued.length).toBeGreaterThan(0);
+    expect(continued).toEqual(continued.map(() => "padding-top:0"));
+  });
 });
 
 describe("paginateMeasuredPrintBlocks problem-area reservations and nested sections", () => {
@@ -1963,7 +2214,6 @@ describe("paginateMeasuredPrintBlocks problem-area reservations and nested secti
   ) {
     const run = () => paginateMeasuredPrintBlocks(
       units,
-      heights,
       heights,
       columnCount,
       100,
@@ -2004,12 +2254,18 @@ describe("paginateMeasuredPrintBlocks problem-area reservations and nested secti
     const unit = { ...problemArea("margins", "prompt", [
       richParagraph("margin_1", "first"), richParagraph("margin_2", "middle"), richParagraph("margin_3", "last"),
     ]), areaLayout: { marginTopPx: 24, marginBottomPx: 32 } };
-    const pages = paginateTwice([unit], [176], measured({ margin_1: 40, margin_2: 40, margin_3: 40 }));
+    const after = paragraph("after_margins", "after");
+    const pages = paginateTwice(
+      [unit, { type: "block", id: after.id, block: after }],
+      [236, 20],
+      measured({ margin_1: 60, margin_2: 60, margin_3: 60 }),
+    );
     const fragments = pages.flatMap(page => page.columns.flatMap(column => column.blocks))
       .filter((block): block is Extract<PrintContentUnit, { type: "problemAreaFragment" }> => block.type === "problemAreaFragment");
     expect(fragments.map(fragment => fragment.fragmentRole)).toEqual(["first", "middle", "last"]);
-    expect(fragments.map(fragment => fragment.estimatedHeightPx)).toEqual([64, 40, 72]);
-    expect(pages.every(page => page.columns.every(column => column.estimatedContentHeightPx <= 100))).toBe(true);
+    expect(fragments.map(fragment => fragment.estimatedHeightPx)).toEqual([60, 60, 60]);
+    // 上の余白は最初の断片だけ。下の余白は段の末尾では空きのまま消え、続くブロックとの間 (60 + 32 + 20 > 100) では数える。
+    expect(pages.map(page => page.columns[0].estimatedContentHeightPx)).toEqual([84, 60, 60, 20]);
   });
 
   it("budgets explicit padding for unframed problem fragments and splits over-tall children", () => {
@@ -2061,7 +2317,6 @@ describe("paginateMeasuredPrintBlocks problem-area reservations and nested secti
     const run = () => paginateMeasuredPrintBlocks(
       [problemArea("single_tall_framed_area", "prompt", [child], { hasFrame: true })],
       [240],
-      [240],
       1,
       100,
       0,
@@ -2095,7 +2350,6 @@ describe("paginateMeasuredPrintBlocks problem-area reservations and nested secti
     const pages = paginateMeasuredPrintBlocks(
       [problemArea("chrome_boundary_area", "prompt", [child], { hasFrame: true })],
       [110],
-      [110],
       1,
       100,
       0,
@@ -2117,7 +2371,6 @@ describe("paginateMeasuredPrintBlocks problem-area reservations and nested secti
     const child = richParagraph("budgeted_tall_child", "bounded remainder");
     const pages = paginateMeasuredPrintBlocks(
       [problemArea("budgeted_tall_area", "prompt", [child], { hasFrame: true })],
-      [1_000_010],
       [1_000_010],
       1,
       100,
@@ -2220,7 +2473,6 @@ describe("paginateMeasuredPrintBlocks problem-area reservations and nested secti
     const run = () => paginateMeasuredPrintBlocks(
       [{ type: "block", id: section.id, block: section }],
       [150],
-      [150],
       1,
       100,
       0,
@@ -2267,7 +2519,6 @@ describe("paginateMeasuredPrintBlocks problem-area reservations and nested secti
     const breakOffsets = new Map([[tall.id, [40, 80, 120]]]);
     const run = () => paginateMeasuredPrintBlocks(
       [problemArea("solution_nested_area", "solution", [section])],
-      [150],
       [150],
       1,
       100,
@@ -2319,7 +2570,6 @@ describe("paginateMeasuredPrintBlocks problem-area reservations and nested secti
     };
     const run = () => paginateMeasuredPrintBlocks(
       [{ type: "block", id: section.id, block: section }],
-      [159],
       [159],
       1,
       100,
@@ -2461,7 +2711,6 @@ describe("paginateMeasuredPrintBlocks problem-area reservations and nested secti
   it("does not loop when a positive reservation has no column capacity", () => {
     const run = () => paginateMeasuredPrintBlocks(
       [problemArea("zero_capacity_reservation", "solution", [], { minHeightMm: 10 })],
-      [40],
       [40],
       1,
       0,

@@ -1,6 +1,6 @@
 import { ColumnRuleLines } from "@/features/rendering/adapters/react";
 import { createColumnRuleStyle } from "@/features/rendering/adapters";
-import { Fragment, type CSSProperties } from "react";
+import { createContext, Fragment, useContext, type CSSProperties, type ReactNode } from "react";
 
 import { PrintableRichBlock } from "@/components/print/PrintableRichBlock";
 import { DecoratedStaticBlock } from "@/components/print/static-block-decoration";
@@ -28,7 +28,7 @@ import {
 } from "@/features/document";
 import { renderInlineContent } from "@/features/rendering/adapters/react";
 import { getProblemNumberFontSize, getLayoutSectionColumns, getLayoutSectionColumnWidths, migrateLegacyLayoutColumns } from "@/features/text-editing/model";
-import { createIndependentColumnLayout, isProblemLeadFolded } from "@/features/rendering/core";
+import { createFixedColumnTracks, createIndependentColumnLayout, isProblemLeadFolded } from "@/features/rendering/core";
 import {
   boxBlockSubtitleText,
   boxBlockTitleText,
@@ -142,6 +142,8 @@ export interface PrintPaginatedColumn {
   number: number;
   blocks: PrintContentUnit[];
   estimatedContentHeightPx: number;
+  /** 最後に置いたものの下の余白。次に置くものの上の余白と相殺するので、高さには入れない。 */
+  marginBelowPx: number;
   oversizedBlockIds: string[];
 }
 
@@ -315,6 +317,22 @@ export function PrintBlock({
   }
 }
 
+const FixedSectionColumnsContext = createContext(false);
+
+/** 測ってからページに割る紙面では、本文の段組の段も、どこに置いても同じ幅になる式で組む。 */
+export function FixedSectionColumnsProvider({ children }: { children: ReactNode }) {
+  return <FixedSectionColumnsContext.Provider value={true}>{children}</FixedSectionColumnsContext.Provider>;
+}
+
+function useSectionColumnLayout(section: Extract<SigmaBlock, { type: "layoutSection" }>, columnCount: number, columnGapMm: number) {
+  const widths = getLayoutSectionColumnWidths(section, columnCount);
+  const gap = `${columnGapMm}mm`;
+  const layout = createIndependentColumnLayout(widths, gap);
+  return useContext(FixedSectionColumnsContext)
+    ? { ...layout, gridTemplateColumns: createFixedColumnTracks(widths, gap) }
+    : layout;
+}
+
 function PrintLayoutSection({
   block,
   columnGapMm,
@@ -326,7 +344,7 @@ function PrintLayoutSection({
 }) {
   const columns = getLayoutSectionColumns(migrateLegacyLayoutColumns(block));
   const layoutColumnGapMm = block.layout.columnGapMm ?? columnGapMm;
-  const presentation = createIndependentColumnLayout(getLayoutSectionColumnWidths(block, columns.length), `${layoutColumnGapMm}mm`);
+  const presentation = useSectionColumnLayout(block, columns.length, layoutColumnGapMm);
   return (
     <section
       data-sigma-doc-id={block.id}
@@ -380,7 +398,7 @@ export function PrintLayoutSectionFragment({
   mathFractionSizing?: SigmaDocument["metadata"]["mathFractionSizing"];
 }) {
   const columnCount = unit.columns.length;
-  const presentation = createIndependentColumnLayout(getLayoutSectionColumnWidths(unit.block, columnCount), `${unit.columnGapMm}mm`);
+  const presentation = useSectionColumnLayout(unit.block, columnCount, unit.columnGapMm);
   const style = {
     ...createColumnRuleStyle(unit.block.layout.columnRule),
     position: "relative",
@@ -568,10 +586,11 @@ export function PrintProblemArea({
   const isFirstFragment = !fragmentRole || fragmentRole === "single" || fragmentRole === "first";
   const isLastFragment = !fragmentRole || fragmentRole === "single" || fragmentRole === "last";
   // 番号は問題の先頭の領域に付く。ふだんは導入文だが、導入文の行を出さない設定では問題文が持つ。
-  const showNumber = isFirstProblemArea && typeof problemNumber === "number" && isFirstFragment;
+  const hasNumberColumn = isFirstProblemArea && typeof problemNumber === "number";
+  const showNumber = hasNumberColumn && isFirstFragment;
   if (blocks.length === 0 && !layoutSectionFragment && !blockSlice && !minHeightMm && !showNumber) return null;
 
-  const showEmptyLeadPlaceholder = showNumber && blocks.length === 0;
+  const showEmptyLeadPlaceholder = showNumber && blocks.length === 0 && !layoutSectionFragment && !blockSlice;
   const frameClasses = hasFrame ? problemFrameClassName("print-problem-area with-frame", frameStyleId) : "print-problem-area";
   const fragmentClasses = fragmentRole ? ` print-problem-area-fragment print-problem-area-fragment-${fragmentRole}` : "";
   const baseFrameStyle: CSSProperties | undefined = hasFrame && frameCustom
@@ -583,7 +602,8 @@ export function PrintProblemArea({
     ...getProblemFrameLayoutStyle(hasFrame ? frame : undefined),
     ...getProblemNumberLayoutStyle(numbering),
     ...getProblemFontStyle(fontFamily),
-    ...(areaLayout?.paddingPx && !isFirstFragment ? { paddingTop: 0 } : {}),
+    // 続きの断片は上の縁が無く、上の内側の余白も持たない (`getPrintProblemFrameFragmentChromeHeightMm` と同じ約束)。
+    ...(!isFirstFragment ? { paddingTop: 0 } : {}),
     ...(areaLayout?.marginTopPx !== undefined && !isFirstFragment ? { marginTop: 0 } : {}),
     ...(areaLayout?.marginBottomPx !== undefined && !isLastFragment ? { marginBottom: 0 } : {}),
   } as CSSProperties;
@@ -602,8 +622,16 @@ export function PrintProblemArea({
       data-problem-padding={areaLayout?.paddingPx ? "explicit" : undefined}
       style={printFrameStyle}
     >
-      <div className={`print-problem-area-content ${showNumber ? "with-number" : ""}`}>
-        {showNumber && <span className="print-problem-number" style={{ fontSize: `${numberFontSize}pt` }}>{formatProblemNumberLabel(problemNumber, numbering)}</span>}
+      <div className={`print-problem-area-content ${hasNumberColumn ? "with-number" : ""}`}>
+        {hasNumberColumn && (
+          // 続きの断片も番号の列を空けて、本文を番号の横と同じ幅で組む。
+          <span
+            className={showNumber ? "print-problem-number" : "print-problem-number is-continued"}
+            style={{ fontSize: `${numberFontSize}pt` }}
+          >
+            {formatProblemNumberLabel(problemNumber, numbering)}
+          </span>
+        )}
         <div className={`print-problem-area-body ${showEmptyLeadPlaceholder ? "empty-lead-placeholder" : ""}`}>
           {showEmptyLeadPlaceholder ? (
             <div className="print-empty-lead-shell" aria-hidden="true" />
@@ -634,10 +662,6 @@ export function PrintProblemArea({
       </div>
     </section>
   );
-}
-
-export function getPrintLayoutSectionColumnCount(columnCount: number): number {
-  return Number.isInteger(columnCount) ? Math.min(4, Math.max(1, columnCount)) : 2;
 }
 
 function isFullSpanPrintUnit(unit: PrintContentUnit): boolean {

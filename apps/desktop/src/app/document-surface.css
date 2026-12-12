@@ -464,7 +464,8 @@
   width: 100%;
 }
 
-.print-block-slice-inner > * {
+.print-block-slice > .print-block-slice-inner > *,
+.print-block-slice > .print-block-slice-inner > .print-list > li:first-child > [data-sigma-doc-list-item-text] {
   margin-top: 0;
 }
 
@@ -1358,9 +1359,9 @@ u:has(.math-preview) * {
 .print-page-content-layer {
   position: absolute;
   top: var(--print-margin-top);
-  right: calc(var(--print-margin-right) + 1px);
+  right: calc(var(--print-margin-right) + var(--print-content-side-inset, 1px));
   bottom: var(--print-margin-bottom);
-  left: calc(var(--print-margin-left) + 1px);
+  left: calc(var(--print-margin-left) + var(--print-content-side-inset, 1px));
   z-index: 1;
   display: flex;
   flex-direction: column;
@@ -1372,7 +1373,7 @@ u:has(.math-preview) * {
 
 .print-page-columns {
   display: grid;
-  grid-template-columns: repeat(var(--print-column-count, 1), minmax(0, 1fr));
+  grid-template-columns: repeat(var(--print-column-count, 1), var(--print-column-width));
   column-gap: var(--print-column-gap, 0mm);
   flex: 1;
   min-height: 0;
@@ -1383,10 +1384,12 @@ u:has(.math-preview) * {
   overflow: hidden;
 }
 
+/* ページと同じ幅の箱。中をページの本文の層と同じだけ引っ込め、段も同じ式 (`--print-column-width`) で組む。 */
 .print-measure-layer {
   position: absolute;
   top: 0;
   left: -100000px;
+  width: var(--print-page-width);
   z-index: -1;
   visibility: hidden;
   color: var(--text-primary);
@@ -1401,8 +1404,18 @@ u:has(.math-preview) * {
   pointer-events: none;
 }
 
-.print-measure-column {
-  width: var(--print-measure-column-width);
+.print-measure-content {
+  position: absolute;
+  right: calc(var(--print-margin-right) + var(--print-content-side-inset, 1px));
+  left: calc(var(--print-margin-left) + var(--print-content-side-inset, 1px));
+}
+
+.print-measure-unit {
+  width: var(--print-column-width);
+}
+
+.print-measure-unit.is-full-span {
+  width: 100%;
 }
 
 .print-page-overlay-layer {
@@ -1795,20 +1808,6 @@ li[data-list-marker-typography]::marker {
   column-gap: var(--problem-number-gap, var(--doc-problem-number-gap));
 }
 
-.print-problem-area-fragment .print-problem-area-content.with-number {
-  display: block;
-}
-
-.print-problem-area-fragment .print-problem-number {
-  position: absolute;
-  z-index: 2;
-}
-
-.print-problem-area-fragment .print-problem-area-content.with-number .print-problem-area-body > :first-child {
-  box-sizing: border-box;
-  padding-left: calc(var(--problem-number-width, var(--doc-problem-number-width)) + var(--problem-number-gap, var(--doc-problem-number-gap)));
-}
-
 .print-problem-number {
   display: inline-flex;
   align-items: center;
@@ -1839,6 +1838,12 @@ li[data-list-marker-typography]::marker {
   padding-top: calc(max(0px, calc(var(--problem-number-text-offset-y, 0px) * 2)));
   /* eslint-disable-next-line design-system/spacing-token -- 問題番号の文字の位置 (要素ごとの教材の設定) から余白を max() で求める (教材の中身) */
   padding-bottom: calc(max(0px, calc(var(--problem-number-text-offset-y, 0px) * -2)));
+}
+
+/* ページをまたいだ続きの断片。番号は見せず、本文の幅を決める列だけを残す。 */
+.print-problem-number.is-continued {
+  height: 0;
+  visibility: hidden;
 }
 
 .print-problem-area-body {
@@ -2507,6 +2512,16 @@ u:has(.math-preview) .inline-math-node {
   max-width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
+}
+
+/* 縦を隠すので、数式の箱から少し出る字 (根号の先・分母) が段落の端で欠ける。箱の外に、下線の上と同じ余白を
+   取って行の高さに入れる。下線・囲みの中の数式では、その線の外に取る。 */
+.sigma-doc-flow :is(.inline-math-node, .sigma-underline-run:has(.math-preview), .boxed-text:has(.math-preview)) {
+  margin-block: var(--doc-underline-math-padding-bottom);
+}
+
+.sigma-doc-flow :is(.sigma-underline-run, .boxed-text) :is(.inline-math-node, .boxed-text) {
+  margin-block: 0;
 }
 
 /* 書き込み用の空き (問題の最小の高さ) は紙に書くためのもの。画面で読む流す形では取らない。 */
