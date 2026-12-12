@@ -27,6 +27,7 @@ describe("print namespace resolution", () => {
       const broken = KEYS.filter((key) => {
         const value = t(key as never, {
           count: 2,
+          message: "Figure",
           number: 2,
           page: 1,
           path: "/tmp/material.pdf",
