@@ -312,6 +312,8 @@ export const chrome = {
   },
   title: {
     input: "教材タイトル",
+    sharedRenameFailed: "教材名の共有に失敗",
+    sharedRenameFailedDetail: "「{{title}}」への変更が共有の一覧に届いていません。接続を確認して、もう一度お試しください。",
   },
   tabs: {
     region: "開いている教材",

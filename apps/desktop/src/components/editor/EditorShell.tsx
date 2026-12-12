@@ -17,6 +17,7 @@ import { EditorPrintPreview } from "./editor-shell/editor-print-preview";
 import { tAi,tEditor,tShape,tWorkspace } from "./editor-shell/editor-translations";
 import { statusAfterTabRecord } from "./editor-shell/tab-record-status";
 import { sessionReadOnlyExtensions } from "./editor-shell/session-read-only-extensions";
+import { confirmSharedTitle,sendSharedTitle } from "./editor-shell/shared-title-rename";
 import { useAiInlineGeometry } from "./editor-shell/use-ai-inline-geometry";
 import { useAiSurfaceController } from "./editor-shell/use-ai-surface-controller";
 import { useCommandSettingsController } from "./editor-shell/use-command-settings-controller";
@@ -4028,29 +4029,27 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     const file = documentMetadatas.find((item) => item.fileId === fileId);
     const edit = titleEditRef.current;
     titleEditRef.current = null;
-    let catalogTitle: string | undefined;
-    if (file && current.metadata.title !== file.title && isDocumentTitleExplicit(current.metadata.title)) {
-      const title = availableDocumentTitle(current.metadata.title, documentMetadatas, { ...file, excludeFileId: fileId });
-      if (title !== current.metadata.title) updateMetadata({ ...current.metadata, title });
-      // A blur without a title edit must not copy a stale document title over a catalog rename.
+    let renamesShared = false;
+    if (file && isDocumentTitleExplicit(current.metadata.title)) {
+      let { title } = current.metadata;
+      if (title !== file.title) {
+        title = availableDocumentTitle(title, documentMetadatas, { ...file, excludeFileId: fileId });
+        if (title !== current.metadata.title) updateMetadata({ ...current.metadata, title });
+      }
+      // A blur without a title edit must not copy a stale document title over a catalog rename. An edit back to
+      // the listed name still counts: the list does not know about a rename that is on its way.
       if (file.sharing?.capabilities.rename && edit?.fileId === fileId && edit.title === current.metadata.title) {
-        catalogTitle = title;
+        confirmSharedTitle(fileId, title);
+        renamesShared = true;
       }
     }
     // Renaming is a completed user action. Persist it, including any in-flight
     // autosave, before a workspace refresh can display the previous ledger title.
-    if (!workspaceReady || !(await saveCurrentDocumentBeforeReplacement())) return;
-    const storage = getDesktopBridge()?.storage;
-    if (file && catalogTitle !== undefined && storage?.renameDocument) {
-      // The shared catalog owns names shown in the library and inactive tabs.
-      try {
-        const result = await storage.renameDocument(file.workspaceId, file.fileId, catalogTitle);
-        if (result.state !== "ready") throw new Error("CATALOG_RENAME_FAILED");
-      } catch {
-        if (activeFileIdRef.current === fileId) setStatusMessage(tWorkspace("error.renameMaterialFailed"));
-      }
-    }
-    await refreshDocumentMetadatas();
+    const saved = workspaceReady && await saveCurrentDocumentBeforeReplacement();
+    // The catalog has its own request, failure and retry. A save that is refused or overtaken by typing shows its
+    // own error and must not drop the rename.
+    if (renamesShared) await sendSharedTitle(fileId);
+    if (saved) await refreshDocumentMetadatas();
   };
 
   const updatePageLayoutAndMetadata = (pageLayout: PageLayout, metadata: SigmaDocument["metadata"]) => {

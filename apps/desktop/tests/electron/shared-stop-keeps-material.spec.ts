@@ -27,15 +27,19 @@ const capabilities: SharedCapabilities = {
  * MISS R28: a material made inside a workspace I share has no row in this PC's library, so stopping its share
  * removed it from my own list too. The real main, preload, catalog, sessions and journals run against a
  * loopback sharing server: the open material stays, keeps taking edits as a private one, and survives a restart.
+ *
+ * Before that the material is renamed from its title field (#548): the catalog, which names it in the library and
+ * inactive tabs, ends on the last confirmed name, also when an earlier rename is slow or a rename fails.
  */
 test("keeps a renamed shared material on this PC after its share is stopped", async ({}, testInfo) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   const root = path.resolve(__dirname, "../..");
   const profile = await mkdtemp(path.join(tmpdir(), "sigma-shared-stop-"));
   const directory = path.join(profile, "collaboration-v1");
   const actorId = randomUUID();
   let revision = 3;
-  let renameRequests = 0;
+  const renames: string[] = [];
+  let answerRename = async () => true;
   const base = { ownerId: actorId, createdBy: actorId, role: "owner" as const, titleVersion: 1, revision, capabilities, state: "active" as const };
   const home: CatalogNode = { ...base, id: randomUUID() as CatalogNodeId, kind: "workspace", parentId: null, name: "共同のワークスペース", sharedDocumentId: null, isShareRoot: true };
   const sharedDocumentId = randomUUID() as SharedDocumentId;
@@ -58,7 +62,8 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
     if (url === "/catalog/capabilities") return json({ hierarchySharingEnabled: true, canStartDocumentShare: true, documentShareSource: "entitlement", canStartHierarchyShare: true, hierarchyShareSource: "entitlement" });
     if (url === "/catalog/delta") return json({ revision, nodes: [...nodes.values()], tombstones: (body.knownIds as string[] ?? []).filter((id) => !nodes.has(id)).map((id) => ({ id, deleted: true, revision })) });
     if (url === `/catalog/nodes/${material.id}/rename`) {
-      renameRequests++;
+      renames.push(body.name);
+      if (!await answerRename()) return json({ error: "INTERNAL_ERROR" }, 500);
       const previous = nodes.get(material.id)!;
       nodes.set(material.id, { ...previous, name: body.name, titleVersion: previous.titleVersion + 1, revision: ++revision });
       return json({ ok: true });
@@ -134,19 +139,54 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
     const titleInput = page.getByRole("textbox", { name: "教材タイトル" });
     await titleInput.focus();
     await titleInput.blur();
-    await titleInput.fill("名前を変えた教材");
-    await titleInput.blur();
-    await expect.poll(() => nodes.get(material.id)?.name).toBe("名前を変えた教材");
-    await expect.poll(async () => (await page.evaluate(() => window.desktopAPI!.storage.listFiles()))
-      .find((file) => file.fileId === fileId)?.title).toBe("名前を変えた教材");
-    expect(renameRequests).toBe(1);
+    const rename = async (title: string) => { await titleInput.fill(title); await titleInput.blur(); };
+    const catalogName = () => nodes.get(material.id)?.name;
+    const bodyTitle = () => (shared.project().metadata as { title?: string }).title;
+    const listedName = () => page.evaluate(async (id) => (await window.desktopAPI!.storage.listFiles()).find((file) => file.fileId === id)?.title, fileId);
+    await rename("最初の名前");
+    await expect.poll(catalogName).toBe("最初の名前");
+    await expect.poll(listedName).toBe("最初の名前");
+    expect(renames).toEqual(["最初の名前"]);
+
+    // The name goes back before the first rename answers. The list still shows the old name then, so comparing
+    // with it would leave the material on one name and the catalog on the other.
+    const answer = Promise.withResolvers<void>();
+    answerRename = async () => { await answer.promise; return true; };
+    await rename("途中の名前");
+    await expect.poll(() => renames.at(-1)).toBe("途中の名前");
+    await rename("最初の名前");
+    await expect.poll(bodyTitle).toBe("最初の名前");
+    expect(renames).toEqual(["最初の名前", "途中の名前"]);
+    answer.resolve();
+    await expect.poll(() => renames).toEqual(["最初の名前", "途中の名前", "最初の名前"]);
+    await expect.poll(listedName).toBe("最初の名前");
+    expect(catalogName()).toBe("最初の名前");
+    expect(bodyTitle()).toBe("最初の名前");
+
+    // Only the rename fails: the material is saved, and the name that did not arrive is shown until a retry takes it.
+    answerRename = async () => false;
+    await rename("名前を変えた教材");
+    const renameFailure = page.getByRole("status").filter({ hasText: "教材名の共有に失敗" });
+    await expect(renameFailure).toBeVisible();
+    await expect(renameFailure).toHaveAttribute("title", /「名前を変えた教材」/);
+    await expect(page.getByRole("status", { name: "クラウド保存済み" })).toBeVisible({ timeout: 30_000 });
+    expect(bodyTitle()).toBe("名前を変えた教材");
+    expect(catalogName()).toBe("最初の名前");
+    await page.screenshot({ path: testInfo.outputPath("00-rename-failed.png") });
+    await renameFailure.getByRole("button", { name: "再試行" }).click();
+    await expect.poll(() => renames.slice(3)).toEqual(["名前を変えた教材", "名前を変えた教材"]);
+    await expect(renameFailure.getByRole("button", { name: "再試行" })).toBeEnabled();
+    answerRename = async () => true;
+    await renameFailure.getByRole("button", { name: "再試行" }).click();
+    await expect(renameFailure).toBeHidden();
+    expect(catalogName()).toBe("名前を変えた教材");
+    await expect.poll(listedName).toBe("名前を変えた教材");
 
     await app!.close(); app = undefined;
     page = await launch();
     await expect(body()).toContainText("共有中の本文", { timeout: 60_000 });
     await expect(page.getByRole("textbox", { name: "教材タイトル" })).toHaveValue("名前を変えた教材");
-    expect((await page.evaluate(() => window.desktopAPI!.storage.listFiles()))
-      .find((file) => file.fileId === fileId)?.title).toBe("名前を変えた教材");
+    expect(await listedName()).toBe("名前を変えた教材");
 
     await page.evaluate((target) => window.desktopAPI!.sharedCatalog!.end(target, "stop"), { kind: "document" as const, catalogNodeId: material.id, sharedDocumentId });
 
