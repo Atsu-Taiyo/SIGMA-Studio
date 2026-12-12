@@ -142,6 +142,8 @@ export interface PrintPaginatedColumn {
   number: number;
   blocks: PrintContentUnit[];
   estimatedContentHeightPx: number;
+  /** 最後に置いたものの下の余白。次に置くものの上の余白と相殺するので、高さには入れない。 */
+  marginBelowPx: number;
   oversizedBlockIds: string[];
 }
 
@@ -583,7 +585,8 @@ export function PrintProblemArea({
     ...getProblemFrameLayoutStyle(hasFrame ? frame : undefined),
     ...getProblemNumberLayoutStyle(numbering),
     ...getProblemFontStyle(fontFamily),
-    ...(areaLayout?.paddingPx && !isFirstFragment ? { paddingTop: 0 } : {}),
+    // 続きの断片は上の縁が無く、上の内側の余白も持たない (`getPrintProblemFrameFragmentChromeHeightMm` と同じ約束)。
+    ...(!isFirstFragment ? { paddingTop: 0 } : {}),
     ...(areaLayout?.marginTopPx !== undefined && !isFirstFragment ? { marginTop: 0 } : {}),
     ...(areaLayout?.marginBottomPx !== undefined && !isLastFragment ? { marginBottom: 0 } : {}),
   } as CSSProperties;

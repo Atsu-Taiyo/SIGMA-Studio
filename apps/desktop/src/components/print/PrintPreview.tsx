@@ -28,7 +28,6 @@ import {
   getPageMetrics,
   MM_TO_PX,
   PAGE_GAP_PX,
-  type BoxBlockChildBlock,
   type SigmaBlock,
   type SigmaDocument,
   type OutputProfileName,
@@ -94,25 +93,41 @@ interface PrintPaginatedPage {
   oversizedBlockIds: string[];
 }
 
+/** 測った高さ (`getBoundingClientRect`) に入っていない、ブロックの余白 (px)。 */
+interface PrintBlockSpacing {
+  /** 外の余白。隣と相殺する前の値で、並べて残る量は `stackFlowBoxes` だけが決める。 */
+  marginTop: number;
+  marginBottom: number;
+  /** そのうち、自分の余白を 0 にしても残る、中の余白 (箇条書きの項目の余白)。 */
+  innerMarginTop: number;
+  innerMarginBottom: number;
+  /** 囲み枠だけ: 枠の縁から最初の中身まで (枠線・内側の余白・見出し) と、最後の中身から下の縁まで。 */
+  insetTop?: number;
+  insetBottom?: number;
+}
+
 /**
- * ブロックの高さに入っていない、ブロックの外の余白 (px)。`getBoundingClientRect` の高さは margin を含まないので、
- * 高さだけを足すとページに入る量を多く見積もり、行がページの下で切れる。
+ * 縦に積むもの 1 つの寸法 (px)。段・問題の領域・囲み枠・段組の列のどこに置くときも、収まるかの判定と置いた後の高さを、
+ * この箱を `stackFlowBoxes` で積んだ同じ値から出す。
  */
-interface PrintBlockMargins {
-  /** 同じ入れ物の次のブロックとの間 (相殺した後の余白)。最後のブロックは 0。 */
-  gapAfter: number;
-  /** 相殺する相手がいない所 (段・段組の列・枠の頭と末尾) に置いたときの上と下の余白。 */
-  top: number;
-  bottom: number;
+interface PrintFlowBox {
+  marginTop: number;
+  /** 枠線と内側の余白を含む高さ (border box)。 */
+  height: number;
+  marginBottom: number;
+  /** 先頭と末尾の余白を 0 にする入れ物 (囲み枠など) に入れても、中に残る余白。 */
+  innerMarginTop: number;
+  innerMarginBottom: number;
+  /** `height` の末尾にある、段の下にはみ出しても字の切れない空き。収まるかの判定から除く。 */
+  blankBelow: number;
 }
 
 interface PrintContentMeasurement {
   height: number;
-  flowHeight: number;
-  descendantRects: MeasuredBlock[];
-  /** この単位と、その中のブロックの余白。 */
-  margins: Map<string, PrintBlockMargins>;
-  breakOffsets: number[];
+  /** 以下は、この単位とその中のブロックを id で引く。 */
+  descendantHeights: Map<string, number>;
+  spacing: Map<string, PrintBlockSpacing>;
+  breakOffsets: Map<string, number[]>;
 }
 
 interface PrintMeasurementState {
@@ -300,7 +315,6 @@ export function SigmaDocPrintSurface({
     () => paginateMeasuredPrintBlocks(
       printContent,
       estimatedPrintContentHeights,
-      estimatedPrintContentHeights,
       metrics.flow.columnCount,
       metrics.content.heightPx,
       0,
@@ -343,8 +357,10 @@ export function SigmaDocPrintSurface({
     "--print-margin-left": `${metrics.margins.leftPx}px`,
     "--print-column-count": String(metrics.flow.columnCount),
     "--print-column-gap": `${metrics.flow.columnGapMm}mm`,
-    "--print-measure-column-width": `${metrics.flow.columnWidthPx}px`,
-    "--print-measure-content-width": `${metrics.content.widthPx}px`,
+    "--print-content-side-inset": `${PRINT_CONTENT_SIDE_INSET_PX}px`,
+    // 描く段と同じ幅で測る。広く測ると、描いたときに折り返しが増えて行がページの下で切れる。
+    "--print-measure-column-width": `${metrics.flow.columnWidthPx - (2 * PRINT_CONTENT_SIDE_INSET_PX) / Math.max(1, metrics.flow.columnCount)}px`,
+    "--print-measure-content-width": `${metrics.content.widthPx - 2 * PRINT_CONTENT_SIDE_INSET_PX}px`,
   } as CSSProperties;
 
   useLayoutEffect(() => {
@@ -403,24 +419,12 @@ export function SigmaDocPrintSurface({
 
     const measurements = measurePrintContentUnits(measureRoot, printContent);
     const heights = measurements.map((measurement) => measurement.height);
-    const flowHeights = measurements.map((measurement) => measurement.flowHeight);
-    const nestedRects = measurements.map((measurement) => measurement.descendantRects);
-    const measuredDescendantHeights = getMeasuredDescendantHeightMap(nestedRects);
-    const measuredMargins = new Map(measurements.flatMap((measurement) => [...measurement.margins]));
-    const measuredBlockBreakOffsets = new Map<string, number[]>();
-    printContent.forEach((unit, index) => {
-      const measurement = measurements[index];
-      measuredBlockBreakOffsets.set(unit.id, measurement?.breakOffsets ?? []);
-      for (const descendant of measurement?.descendantRects ?? []) {
-        const offsets = getMeasuredLineBreakOffsets(descendant.lines ?? [], descendant.top)
-          .filter((offset) => offset > 0.5 && offset < (descendant.height ?? 0) - 0.5);
-        measuredBlockBreakOffsets.set(descendant.id, offsets);
-      }
-    });
+    const measuredDescendantHeights = new Map(measurements.flatMap((measurement) => [...measurement.descendantHeights]));
+    const measuredSpacing = new Map(measurements.flatMap((measurement) => [...measurement.spacing]));
+    const measuredBlockBreakOffsets = new Map(measurements.flatMap((measurement) => [...measurement.breakOffsets]));
     const nextPages = paginateMeasuredPrintBlocks(
       printContent,
       heights,
-      flowHeights,
       metrics.flow.columnCount,
       metrics.content.heightPx,
       0,
@@ -428,7 +432,7 @@ export function SigmaDocPrintSurface({
       metrics.flow.columnGapMm,
       measuredBlockBreakOffsets,
       undefined,
-      measuredMargins,
+      measuredSpacing,
     );
 
     setMeasurement((current) => (
@@ -656,7 +660,6 @@ export function estimatePrintContentUnitHeight(unit: PrintContentUnit, contentHe
 export function paginateMeasuredPrintBlocks(
   blocks: PrintContentUnit[],
   heights: number[],
-  flowHeights: number[],
   columnCount: number,
   contentHeightPx: number,
   firstPageHeaderHeightPx: number,
@@ -664,9 +667,18 @@ export function paginateMeasuredPrintBlocks(
   defaultColumnGapMm: number,
   measuredBlockBreakOffsets: Map<string, number[]> = new Map(),
   sharedFragmentBudget?: PrintFragmentBudget,
-  measuredMargins: ReadonlyMap<string, PrintBlockMargins> = new Map(),
+  measuredSpacing: ReadonlyMap<string, PrintBlockSpacing> = new Map(),
 ): PrintPaginatedPage[] {
-  const marginsOf = (id: string) => measuredMargins.get(id) ?? NO_PRINT_BLOCK_MARGINS;
+  const spacingOf = (id: string) => measuredSpacing.get(id) ?? NO_PRINT_BLOCK_SPACING;
+  const measuredFlowBox = (id: string, height: number, blankBelow: number): PrintFlowBox => {
+    const { marginTop, marginBottom, innerMarginTop, innerMarginBottom } = spacingOf(id);
+    return { marginTop, height, marginBottom, innerMarginTop, innerMarginBottom, blankBelow };
+  };
+  const childFlowBox = (child: SigmaBlock | RichBlock) => measuredFlowBox(
+    child.id,
+    getMeasuredOrEstimatedBlockHeight(child, measuredDescendantHeights),
+    blockSpaceAfterPx(child),
+  );
   const fragmentBudget = sharedFragmentBudget ?? { remainingSlices: MAX_PRINT_SLICES_PER_PAGINATION };
   const pages: PrintPaginatedPage[] = [];
   let pageNumber = 1;
@@ -734,27 +746,60 @@ export function paginateMeasuredPrintBlocks(
       && candidate.problemId === unit.problemId
     ));
   };
-  const currentColumnRemainingHeight = () => Math.max(0, currentColumnHeight() - currentColumn().estimatedContentHeightPx);
-  const placeFlowUnit = (unit: PrintContentUnit, height: number, flowHeight = height) => {
-    const column = currentColumn();
-    // 段の頭では上の余白が相殺されない。断片は自分の高さに含めている。
-    if ((unit.type === "block" || unit.type === "problemArea") && !columnHasFlowContent(column)) {
-      column.estimatedContentHeightPx += marginsOf(unit.id).top;
+  const stackOnColumn = (column: PrintPaginatedColumn, box: PrintFlowBox) => stackFlowBoxes({
+    ...EMPTY_FLOW_BOX,
+    height: column.estimatedContentHeightPx,
+    marginBottom: column.marginBelowPx,
+  }, box);
+  /** 今の段の続きに置いて、字も枠も段の下で切れないか。 */
+  const fitsColumn = (column: PrintPaginatedColumn, box: PrintFlowBox) => (
+    flowBoxInkHeight(stackOnColumn(column, box)) <= currentColumnHeight() + 0.5
+  );
+  const fitsCurrentColumn = (box: PrintFlowBox) => fitsColumn(currentColumn(), box);
+  /** 空の段なら切れないか。1 ページ目だけ低い段 (段組の続き) とは比べない。 */
+  const fitsEmptyColumn = (box: PrintFlowBox) => box.marginTop + flowBoxInkHeight(box) <= contentHeightPx + 0.5;
+  /** 今の段の続きに、上の余白が `marginTop` のものを置ける高さ。 */
+  const currentColumnRemainingHeight = (marginTop = 0) => Math.max(
+    0,
+    currentColumnHeight() - stackOnColumn(currentColumn(), { ...EMPTY_FLOW_BOX, marginTop }).height,
+  );
+  /** 今の段の続きに置けない間、次の段へ進む。ページ幅の領域しか無い段では、ほかの段にも空きが無いので次のページへ進む。 */
+  const advanceWhile = (isBlocked: () => boolean) => {
+    while (!pageBudgetExhausted && currentColumn().estimatedContentHeightPx > 0.5 && isBlocked()) {
+      if (columnHasFlowContent(currentColumn())) {
+        advanceColumn();
+      } else {
+        flushPage();
+      }
     }
+  };
+  const advanceColumnFlow = (column: PrintPaginatedColumn, box: PrintFlowBox) => {
+    const stacked = stackOnColumn(column, box);
+    column.estimatedContentHeightPx = stacked.height;
+    column.marginBelowPx = stacked.marginBottom;
+  };
+  const placeFlowUnit = (unit: PrintContentUnit, box: PrintFlowBox) => {
+    const column = currentColumn();
     column.blocks.push(unit);
-    column.estimatedContentHeightPx += Math.max(height, flowHeight);
-    if (height > currentColumnHeight()) {
+    advanceColumnFlow(column, box);
+    if (box.height > currentColumnHeight()) {
       column.oversizedBlockIds.push(unit.id);
     }
   };
-  const addColumnSpace = (space: number, isFullSpan: boolean) => {
-    for (const column of isFullSpan ? columns : [currentColumn()]) {
-      column.estimatedContentHeightPx += space;
-    }
+  /**
+   * True when a box has a single child too tall to ever fit a full column, so it
+   * cannot be split cleanly at child boundaries — the whole box must be split
+   * visually (pixel-sliced) instead.
+   */
+  const boxHasOverTallChild = (boxBlock: Extract<SigmaBlock, { type: "boxBlock" }>) => {
+    const insets = getPrintBoxInsets(boxBlock, spacingOf(boxBlock.id));
+    return boxBlock.blocks.some((child) => (
+      insets.top + trimFlowBox(childFlowBox(child)).height + insets.bottom > contentHeightPx + 0.5
+    ));
   };
   const placeBreakableBox = (
     unit: Extract<PrintContentUnit, { type: "block" }>,
-    totalHeight: number,
+    unitBox: PrintFlowBox,
   ): boolean => {
     const boxBlock = unit.block;
     // Break the box whenever it does not fit the space remaining in the current
@@ -765,72 +810,53 @@ export function paginateMeasuredPrintBlocks(
       return false;
     }
 
-    if (totalHeight <= currentColumnRemainingHeight() + 0.5) {
+    if (fitsCurrentColumn(unitBox)) {
       return false;
     }
 
     const fragments: Array<Extract<PrintContentUnit, { type: "boxFragment" }>> = [];
-    const fragmentChromeHeight = estimatePrintBoxFragmentChromeHeight(boxBlock);
-    const childHeights = boxBlock.blocks.map((child) => getMeasuredOrEstimatedBlockHeight(child, measuredDescendantHeights));
-    // 箱の枠と内側の余白があるので、先頭と末尾の余白は外へ相殺されず箱の中に残る。
-    const childMargins = boxBlock.blocks.map((child) => marginsOf(child.id));
+    const insets = getPrintBoxInsets(boxBlock, spacingOf(boxBlock.id));
+    const childBoxes = boxBlock.blocks.map((child) => childFlowBox(child));
+    // 断片は外の余白を持たず、中身の先頭と末尾の余白も 0 になる (`.print-box-fragment`・`.print-box-body`)。
+    const fragmentBox = (content: PrintFlowBox, isFirstFragment: boolean): PrintFlowBox => ({
+      ...EMPTY_FLOW_BOX,
+      height: (isFirstFragment ? insets.top : insets.openTop) + trimFlowBox(content).height + insets.bottom,
+    });
     let childIndex = 0;
-    let fragmentIndex = 0;
 
     while (childIndex < boxBlock.blocks.length) {
-      if (columnHasFlowContent(currentColumn()) && currentColumnRemainingHeight() < Math.min(72, currentColumnHeight() * 0.22)) {
-        advanceColumn();
-      }
-      const nextChildHeight = (childMargins[childIndex]?.top ?? 0) + (childHeights[childIndex] ?? 0);
-      if (
-        columnHasFlowContent(currentColumn()) &&
-        fragmentChromeHeight + nextChildHeight > currentColumnRemainingHeight() + 0.5 &&
-        fragmentChromeHeight + nextChildHeight <= currentColumnHeight() + 0.5
-      ) {
-        advanceColumn();
-      }
+      const isFirstFragment = fragments.length === 0;
+      advanceWhile(() => currentColumnRemainingHeight() < Math.min(72, currentColumnHeight() * 0.22));
+      const firstChildBox = fragmentBox(childBoxes[childIndex], isFirstFragment);
+      advanceWhile(() => !fitsCurrentColumn(firstChildBox) && firstChildBox.height <= currentColumnHeight() + 0.5);
 
-      const fragmentBlocks: BoxBlockChildBlock[] = [];
-      let fragmentHeight = fragmentChromeHeight + (childMargins[childIndex]?.top ?? 0);
-
+      const firstChildIndex = childIndex;
+      let content = childBoxes[childIndex];
+      childIndex += 1;
       while (childIndex < boxBlock.blocks.length) {
-        const childHeight = childHeights[childIndex] ?? 0;
-        const wouldFit = fragmentBlocks.length === 0 ||
-          fragmentHeight + childHeight <= Math.max(fragmentChromeHeight + childHeight, currentColumnRemainingHeight() + 0.5);
-        if (!wouldFit) {
+        const extended = stackFlowBoxes(content, childBoxes[childIndex]);
+        if (!fitsCurrentColumn(fragmentBox(extended, isFirstFragment))) {
           break;
         }
-
-        fragmentBlocks.push(boxBlock.blocks[childIndex]);
-        fragmentHeight += childHeight + containedSpaceBelow(childMargins[childIndex]);
-        childIndex += 1;
-
-        if (fragmentHeight >= currentColumnRemainingHeight() - 0.5) {
-          break;
-        }
-      }
-
-      if (fragmentBlocks.length === 0) {
-        fragmentBlocks.push(boxBlock.blocks[childIndex]);
-        fragmentHeight += childHeights[childIndex] ?? 0;
+        content = extended;
         childIndex += 1;
       }
 
+      const placedBox = fragmentBox(content, isFirstFragment);
       const fragment: Extract<PrintContentUnit, { type: "boxFragment" }> = {
         type: "boxFragment",
-        id: `${boxBlock.id}:fragment:${fragmentIndex}`,
+        id: `${boxBlock.id}:fragment:${fragments.length}`,
         sourceId: boxBlock.id,
         block: boxBlock,
-        blocks: fragmentBlocks,
+        blocks: boxBlock.blocks.slice(firstChildIndex, childIndex),
         fragmentRole: "middle",
-        estimatedHeightPx: fragmentHeight,
-        totalHeight,
-        includeTitle: fragmentIndex === 0,
-        pagination: fragmentIndex === 0 ? unit.pagination : undefined,
+        estimatedHeightPx: placedBox.height,
+        totalHeight: unitBox.height,
+        includeTitle: isFirstFragment,
+        pagination: isFirstFragment ? unit.pagination : undefined,
       };
       fragments.push(fragment);
-      placeFlowUnit(fragment, fragmentHeight);
-      fragmentIndex += 1;
+      placeFlowUnit(fragment, placedBox);
 
       if (childIndex < boxBlock.blocks.length) {
         advanceColumn();
@@ -851,8 +877,9 @@ export function paginateMeasuredPrintBlocks(
   };
   const placeOverTallBlock = (
     unit: Extract<PrintContentUnit, { type: "block" }>,
-    totalHeight: number,
+    unitBox: PrintFlowBox,
   ): void => {
+    const totalHeight = unitBox.height;
     const breakOffsets = getBlockSliceBreakOffsets(
       unit.block,
       totalHeight,
@@ -864,15 +891,13 @@ export function paginateMeasuredPrintBlocks(
     let sliceIndex = 0;
     const sliceBudget = Math.min(MAX_PRINT_SLICES_PER_BLOCK, fragmentBudget.remainingSlices);
     if (sliceBudget <= 0) {
-      placeFlowUnit(unit, totalHeight);
+      placeFlowUnit(unit, unitBox);
       return;
     }
 
     for (let guard = 0; sliceTop < totalHeight - 0.5 && guard < sliceBudget - 1; guard += 1) {
       // Don't start a slice on the last sliver of a column — continue on the next one.
-      if (columnHasFlowContent(currentColumn()) && currentColumnRemainingHeight() < Math.min(48, currentColumnHeight() * 0.2)) {
-        advanceColumn();
-      }
+      advanceWhile(() => currentColumnRemainingHeight() < Math.min(48, currentColumnHeight() * 0.2));
       const available = Math.max(1, currentColumnRemainingHeight());
       const remaining = totalHeight - sliceTop;
       const step = resolveFlowFragmentStep({
@@ -901,7 +926,7 @@ export function paginateMeasuredPrintBlocks(
       };
       slices.push(slice);
       fragmentBudget.remainingSlices -= 1;
-      placeFlowUnit(slice, sliceHeight);
+      placeFlowUnit(slice, { ...EMPTY_FLOW_BOX, height: sliceHeight });
       sliceTop += sliceHeight;
       sliceIndex += 1;
 
@@ -925,7 +950,7 @@ export function paginateMeasuredPrintBlocks(
       };
       slices.push(slice);
       fragmentBudget.remainingSlices -= 1;
-      placeFlowUnit(slice, sliceHeight);
+      placeFlowUnit(slice, { ...EMPTY_FLOW_BOX, height: sliceHeight });
     }
 
     slices.forEach((slice, index) => {
@@ -941,15 +966,14 @@ export function paginateMeasuredPrintBlocks(
   };
   const createLayoutSectionFragments = (
     layoutSection: Extract<SigmaBlock, { type: "layoutSection" }>,
-    totalHeight: number,
+    fitsWhole: boolean,
     pagination?: SigmaBlock["pagination"],
     availableFirstHeightPx = currentColumnRemainingHeight(),
     fragmentChromeHeightPx = 0,
   ): Array<Extract<PrintContentUnit, { type: "layoutSectionFragment" }>> | null => {
     const containsBoxBlock = layoutSection.children.some((child) => child.type === "boxBlock");
     const childBreak = hasManualBreakInside(layoutSection.children);
-    const fullSectionContentHeightPx = Math.max(1, currentColumnHeight() - fragmentChromeHeightPx);
-    if (!containsBoxBlock && !childBreak && totalHeight <= fullSectionContentHeightPx + 0.5) {
+    if (!containsBoxBlock && !childBreak && fitsWhole) {
       return null;
     }
 
@@ -964,10 +988,6 @@ export function paginateMeasuredPrintBlocks(
     const sectionHeights = layoutSection.children.map((child) => (
       getMeasuredOrEstimatedBlockHeight(child, measuredDescendantHeights, Math.max(12, Math.floor(54 / sectionColumnCount)))
     ));
-    // 段組の列は余白を外へ相殺しないので、列の最後のブロックの下の余白も列の高さに入る。
-    const sectionFlowHeights = layoutSection.children.map((child, index) => (
-      sectionHeights[index] + containedSpaceBelow(marginsOf(child.id))
-    ));
     const sectionSegmentHeightPx = Math.max(1, contentHeightPx - fragmentChromeHeightPx);
     const availableSectionSegmentHeightPx = Math.max(
       0,
@@ -979,7 +999,6 @@ export function paginateMeasuredPrintBlocks(
     const sectionPages = paginateMeasuredPrintBlocks(
       sectionUnits,
       sectionHeights,
-      sectionFlowHeights,
       sectionColumnCount,
       sectionSegmentHeightPx,
       sectionSegmentHeightPx - firstSectionSegmentHeightPx,
@@ -987,7 +1006,7 @@ export function paginateMeasuredPrintBlocks(
       layoutColumnGapMm,
       measuredBlockBreakOffsets,
       fragmentBudget,
-      measuredMargins,
+      measuredSpacing,
     );
     const fragments = sectionPages.map((sectionPage, fragmentIndex): Extract<PrintContentUnit, { type: "layoutSectionFragment" }> => ({
       type: "layoutSectionFragment",
@@ -998,7 +1017,7 @@ export function paginateMeasuredPrintBlocks(
       fragmentRole: "middle",
       estimatedHeightPx: Math.max(
         32,
-        ...sectionPage.columns.map((column) => column.estimatedContentHeightPx),
+        ...sectionPage.columns.map((column) => column.estimatedContentHeightPx + column.marginBelowPx),
       ),
       columnGapMm: layoutColumnGapMm,
       pagination: fragmentIndex === 0 ? pagination : undefined,
@@ -1033,55 +1052,74 @@ export function paginateMeasuredPrintBlocks(
       }
     };
 
-    const marginHeightPxForRole = (role: ProblemFrameFragmentRole) =>
-      ((role === "single" || role === "first") ? unit.areaLayout?.marginTopPx ?? 0 : 0)
-      + ((role === "single" || role === "last") ? unit.areaLayout?.marginBottomPx ?? 0 : 0);
-    const fragmentSpacingPxForRole = (role: ProblemFrameFragmentRole) =>
-      (unit.hasFrame
-        ? getPrintProblemFrameFragmentChromeHeightMm(unit.frameStyleId, role, unit.frameCustom, unit.areaLayout, unit.frame) * MM_TO_PX
-        : ((role === "single" || role === "first") ? unit.areaLayout?.paddingPx?.top ?? 0 : 0)
-          + (unit.areaLayout?.paddingPx?.bottom ?? 0)) + marginHeightPxForRole(role);
+    const fragments: Array<Extract<PrintContentUnit, { type: "problemAreaFragment" }>> = [];
+    const fragmentColumns: PrintPaginatedColumn[] = [];
+    let emittedSliceContentBeforeFirstFragment = false;
+    const insetPxForRole = (role: ProblemFrameFragmentRole) => (unit.hasFrame
+      ? getPrintProblemFrameFragmentChromeHeightMm(unit.frameStyleId, role, unit.frameCustom, unit.areaLayout, unit.frame) * MM_TO_PX
+      : (opensFragment(role) ? unit.areaLayout?.paddingPx?.top ?? 0 : 0) + (unit.areaLayout?.paddingPx?.bottom ?? 0));
+    const ownSpacing = spacingOf(unit.id);
+    const numberHeight = unit.isFirstProblemArea && unit.problemNumber !== undefined
+      ? (unit.numbering?.heightPx ?? unit.numberFontSize * (96 / 72) * 1.9) + (unit.numbering?.offsetYPx ?? 0)
+      : 0;
+    /** 中身 (積んだ `content`) を領域の断片 1 つに入れた箱。断片を置けるかの判定も、置いた後の高さも、ここから出す。 */
+    const areaFragmentBox = (content: PrintFlowBox, role: ProblemFrameFragmentRole): PrintFlowBox => {
+      // 教材で内側の余白を決めた領域は先頭と末尾の余白が 0 (`[data-problem-padding="explicit"]`)、枠の中では中に残り、
+      // どちらも無い領域では領域の余白と相殺して外に出る。
+      const inner = unit.areaLayout?.paddingPx
+        ? { ...trimFlowBox(content), blankBelow: 0 }
+        : unit.hasFrame
+          ? { ...containFlowBox(content), blankBelow: 0 }
+          : content;
+      const contentHeight = Math.max(inner.height, opensFragment(role) ? numberHeight : 0);
+      return {
+        ...EMPTY_FLOW_BOX,
+        marginTop: Math.max(
+          inner.marginTop,
+          opensFragment(role) ? Math.max(ownSpacing.marginTop, unit.areaLayout?.marginTopPx ?? 0) : 0,
+        ),
+        height: contentHeight + insetPxForRole(role),
+        marginBottom: Math.max(
+          inner.marginBottom,
+          closesFragment(role) ? Math.max(ownSpacing.marginBottom, unit.areaLayout?.marginBottomPx ?? 0) : 0,
+        ),
+        blankBelow: Math.max(0, inner.blankBelow - (contentHeight - inner.height)),
+      };
+    };
+    const nextRole = (isLast: boolean): ProblemFrameFragmentRole => (
+      fragments.length === 0 && !emittedSliceContentBeforeFirstFragment
+        ? (isLast ? "single" : "first")
+        : (isLast ? "last" : "middle")
+    );
+    /** 今の段の続きに次の断片を置くとき、その中身に使える高さ。 */
+    const fragmentCapacityPx = (role: ProblemFrameFragmentRole) => (
+      currentColumnRemainingHeight(areaFragmentBox(EMPTY_FLOW_BOX, role).marginTop) - insetPxForRole(role)
+    );
     if (
       unit.isFirstProblemArea
-      &&
-      safeMinHeightPx > currentColumnRemainingHeight() + 0.5
+      && safeMinHeightPx > 0.5
       && safeMinHeightPx <= contentHeightPx + 0.5
+      && currentColumn().estimatedContentHeightPx > 0.5
+      && !fitsCurrentColumn({ ...areaFragmentBox(EMPTY_FLOW_BOX, "single"), height: safeMinHeightPx })
     ) {
       advanceAreaFlow();
     }
 
-    // 枠か内側の余白のある領域では、先頭と末尾のブロックの余白が領域の外へ相殺されず中に残る。
-    const containsMargins = unit.hasFrame || unit.areaLayout?.paddingPx !== undefined;
-    const marginAbove = (child: ProblemAreaBlock) => (
-      containsMargins || isFullSpanFlow || !columnHasFlowContent(currentColumn()) ? marginsOf(child.id).top : 0
-    );
-    const spaceBelow = (child: ProblemAreaBlock) => (
-      containsMargins ? containedSpaceBelow(marginsOf(child.id)) : marginsOf(child.id).gapAfter
-    );
-
-    const fragments: Array<Extract<PrintContentUnit, { type: "problemAreaFragment" }>> = [];
-    const fragmentColumns: PrintPaginatedColumn[] = [];
     let runBlocks: ProblemAreaBlock[] = [];
-    let runContentHeight = 0;
-    let emittedSliceContentBeforeFirstFragment = false;
+    let runContent: PrintFlowBox = EMPTY_FLOW_BOX;
     let lastPlacedContentIsAreaFragment = false;
     let occupiedAreaHeightPx = 0;
 
     const placeFragment = (
       fragmentBlocks: ProblemAreaBlock[],
-      fragmentContentHeight: number,
+      content: PrintFlowBox,
       isLastFragment: boolean,
       layoutSectionFragment?: Extract<PrintContentUnit, { type: "layoutSectionFragment" }>,
       blockSlice?: Extract<PrintContentUnit, { type: "blockSlice" }>,
     ) => {
       const fragmentIndex = fragments.length;
-      const fragmentRole: ProblemFrameFragmentRole = fragmentIndex === 0
-        ? isLastFragment ? "single" : "first"
-        : isLastFragment ? "last" : "middle";
-      const numberHeight = fragmentIndex === 0 && unit.isFirstProblemArea && unit.problemNumber !== undefined
-        ? (unit.numbering?.heightPx ?? unit.numberFontSize * (96 / 72) * 1.9) + (unit.numbering?.offsetYPx ?? 0)
-        : 0;
-      const fragmentHeight = Math.max(fragmentContentHeight, numberHeight) + fragmentSpacingPxForRole(fragmentRole);
+      const fragmentRole = nextRole(isLastFragment);
+      const box = areaFragmentBox(content, fragmentRole);
       const fragment: Extract<PrintContentUnit, { type: "problemAreaFragment" }> = {
         type: "problemAreaFragment",
         id: `${unit.id}:area-fragment:${fragmentIndex}`,
@@ -1092,7 +1130,7 @@ export function paginateMeasuredPrintBlocks(
         layoutSectionFragment,
         blockSlice,
         fragmentRole,
-        estimatedHeightPx: fragmentHeight,
+        estimatedHeightPx: box.height,
         minHeightMm: undefined,
         problemNumber: unit.problemNumber,
         numberFontSize: unit.numberFontSize,
@@ -1114,41 +1152,40 @@ export function paginateMeasuredPrintBlocks(
         if (pageHasColumnContent() && !pageContainsOnlyMatchingLead(unit)) {
           flushPage();
         }
-        if (pageHasContent() && currentColumn().estimatedContentHeightPx + fragmentHeight > currentColumnHeight() + 0.5) {
+        if (pageHasContent() && !columns.every((column) => fitsColumn(column, box))) {
           flushPage();
         }
+      }
+      const heightBefore = currentColumn().estimatedContentHeightPx;
+      if (isFullSpanFlow) {
         columns[0].blocks.push(fragment);
-        for (const column of columns) {
-          column.estimatedContentHeightPx += fragmentHeight;
-        }
+        columns.forEach((column) => advanceColumnFlow(column, containFlowBox(box)));
         fragmentColumns.push(columns[0]);
       } else {
         fragmentColumns.push(currentColumn());
-        placeFlowUnit(fragment, fragmentHeight);
+        placeFlowUnit(fragment, box);
       }
-      occupiedAreaHeightPx += fragmentHeight - marginHeightPxForRole(fragmentRole);
-    };
-    /** 断片ごとに置いたブロック (段組・縦に切ったもの) の、次のブロックとの間の余白。 */
-    const placeSpaceBelow = (child: ProblemAreaBlock) => {
-      const space = spaceBelow(child);
-      addColumnSpace(space, isFullSpanFlow);
-      occupiedAreaHeightPx += space;
+      // 確保する高さは領域の中の高さなので、最初の断片の上の余白は入れず、断片どうしの間の余白は入れる。
+      occupiedAreaHeightPx += fragmentIndex === 0
+        ? box.height
+        : currentColumn().estimatedContentHeightPx - heightBefore;
     };
     const flushRun = (isLastFragment = false) => {
       if (runBlocks.length === 0) {
         return;
       }
 
-      placeFragment(runBlocks, runContentHeight, isLastFragment);
+      placeFragment(runBlocks, runContent, isLastFragment);
       runBlocks = [];
-      runContentHeight = 0;
+      runContent = EMPTY_FLOW_BOX;
     };
 
     const placeFramedOverTallChild = (
       child: ProblemAreaBlock,
-      childHeight: number,
+      childBox: PrintFlowBox,
       isLastAreaChild: boolean,
     ) => {
+      const childHeight = childBox.height;
       const breakOffsets = getBlockSliceBreakOffsets(
         child,
         childHeight,
@@ -1159,29 +1196,19 @@ export function paginateMeasuredPrintBlocks(
       let sliceIndex = 0;
       const sliceBudget = Math.min(MAX_PRINT_SLICES_PER_BLOCK, fragmentBudget.remainingSlices);
       if (sliceBudget <= 0) {
-        placeFragment([child], childHeight, isLastAreaChild);
+        placeFragment([child], childBox, isLastAreaChild);
         return;
       }
       for (let guard = 0; sliceTop < childHeight - 0.5 && guard < sliceBudget - 1; guard += 1) {
-        if (
-          columnHasFlowContent(currentColumn())
-          && currentColumnRemainingHeight() < Math.min(48, currentColumnHeight() * 0.2)
-        ) {
-          advanceAreaFlow();
-        }
+        advanceWhile(() => currentColumnRemainingHeight() < Math.min(48, currentColumnHeight() * 0.2));
         const remaining = childHeight - sliceTop;
-        const finalRole: ProblemFrameFragmentRole = fragments.length === 0 ? "single" : "last";
-        const fitsAsLast = isLastAreaChild
-          && remaining + fragmentSpacingPxForRole(finalRole) <= currentColumnRemainingHeight() + 0.5;
-        const role: ProblemFrameFragmentRole = fitsAsLast
-          ? finalRole
-          : fragments.length === 0 ? "first" : "middle";
-        const frameChromeHeightPx = fragmentSpacingPxForRole(role);
-        const available = Math.max(1, currentColumnRemainingHeight() - frameChromeHeightPx);
+        // 最後の子では、残りを全部置けた断片が下の縁を持つ。縁のぶんを先に除いておく。
+        const role = nextRole(isLastAreaChild);
+        const available = Math.max(1, fragmentCapacityPx(role));
         const step = resolveFlowFragmentStep({
           available,
           breakOffsets,
-          fullSegmentHeight: Math.max(1, currentColumnHeight() - frameChromeHeightPx),
+          fullSegmentHeight: Math.max(1, currentColumnHeight() - insetPxForRole(role)),
           remaining,
           sourceOffsetY: sliceTop,
         });
@@ -1200,8 +1227,8 @@ export function paginateMeasuredPrintBlocks(
           fragmentRole: "middle",
           pagination: sliceIndex === 0 ? child.pagination : undefined,
         };
-        const sliceIsLastFragment = fitsAsLast && step.height >= remaining - 0.5;
-        placeFragment([], step.height, sliceIsLastFragment, undefined, slice);
+        const sliceIsLastFragment = isLastAreaChild && step.height >= remaining - 0.5;
+        placeFragment([], { ...EMPTY_FLOW_BOX, height: step.height }, sliceIsLastFragment, undefined, slice);
         fragmentBudget.remainingSlices -= 1;
         sliceTop += step.height;
         sliceIndex += 1;
@@ -1222,7 +1249,7 @@ export function paginateMeasuredPrintBlocks(
           fragmentRole: "middle",
           pagination: sliceIndex === 0 ? child.pagination : undefined,
         };
-        placeFragment([], sliceHeight, isLastAreaChild, undefined, slice);
+        placeFragment([], { ...EMPTY_FLOW_BOX, height: sliceHeight }, isLastAreaChild, undefined, slice);
         fragmentBudget.remainingSlices -= 1;
       }
     };
@@ -1245,67 +1272,44 @@ export function paginateMeasuredPrintBlocks(
         }
       }
 
-      const childHeight = getMeasuredOrEstimatedBlockHeight(child, measuredDescendantHeights);
-      const childFitHeight = Math.max(0, childHeight - blockSpaceAfterPx(child));
+      const childBox = childFlowBox(child);
       const isLastAreaChild = childIndex === unit.blocks.length - 1;
       if (child.type === "layoutSection") {
         flushRun();
-        const prospectiveRole: ProblemFrameFragmentRole = fragments.length === 0
-          ? isLastAreaChild ? "single" : "first"
-          : isLastAreaChild ? "last" : "middle";
-        const frameChromeHeightPx = fragmentSpacingPxForRole(prospectiveRole);
         if (currentColumnRemainingHeight() <= 0.5) {
           advanceAreaFlow();
         }
+        const role = nextRole(isLastAreaChild);
         const sectionFragments = createLayoutSectionFragments(
           child,
-          childHeight,
+          fitsEmptyColumn(areaFragmentBox(childBox, role)),
           child.pagination,
-          currentColumnRemainingHeight(),
-          frameChromeHeightPx,
+          currentColumnRemainingHeight(areaFragmentBox(EMPTY_FLOW_BOX, role).marginTop),
+          insetPxForRole(role),
         );
         if (sectionFragments) {
           sectionFragments.forEach((sectionFragment, sectionFragmentIndex) => {
             const isLastSectionFragment = isLastAreaChild && sectionFragmentIndex === sectionFragments.length - 1;
-            const role: ProblemFrameFragmentRole = fragments.length === 0
-              ? isLastSectionFragment ? "single" : "first"
-              : isLastSectionFragment ? "last" : "middle";
-            const sectionFragmentHeight = sectionFragment.estimatedHeightPx + fragmentSpacingPxForRole(role);
-            if (
-              columnHasFlowContent(currentColumn()) &&
-              sectionFragmentHeight > currentColumnRemainingHeight() + 0.5
-            ) {
-              advanceAreaFlow();
-            }
-            placeFragment([], sectionFragment.estimatedHeightPx, isLastSectionFragment, sectionFragment);
+            const sectionBox = layoutSectionFragmentFlowBox(sectionFragment);
+            advanceWhile(() => !fitsCurrentColumn(areaFragmentBox(sectionBox, nextRole(isLastSectionFragment))));
+            placeFragment([], sectionBox, isLastSectionFragment, sectionFragment);
             if (sectionFragmentIndex < sectionFragments.length - 1) {
               advanceAreaFlow();
             }
           });
         } else {
-          const sectionFragmentHeight = childHeight + frameChromeHeightPx;
-          if (
-            sectionFragmentHeight > currentColumnRemainingHeight() + 0.5 &&
-            sectionFragmentHeight <= contentHeightPx + 0.5
-          ) {
-            advanceAreaFlow();
-          }
-          placeFragment([child], childHeight, isLastAreaChild);
+          const sectionBox = areaFragmentBox(childBox, role);
+          advanceWhile(() => !fitsCurrentColumn(sectionBox) && fitsEmptyColumn(sectionBox));
+          placeFragment([child], childBox, isLastAreaChild);
         }
-        placeSpaceBelow(child);
         continue;
       }
 
-      const prospectiveRole: ProblemFrameFragmentRole = fragments.length === 0
-        ? isLastAreaChild ? "single" : "first"
-        : isLastAreaChild ? "last" : "middle";
-      const frameChromeHeightPx = fragmentSpacingPxForRole(prospectiveRole);
-      const childExceedsFragmentCapacity = childHeight + frameChromeHeightPx > contentHeightPx + 0.5;
-      if (childExceedsFragmentCapacity) {
+      if (!fitsEmptyColumn(areaFragmentBox(childBox, nextRole(isLastAreaChild)))) {
         flushRun();
-        if (unit.hasFrame || fragmentSpacingPxForRole("single") > 0) {
-          placeFramedOverTallChild(child, childHeight, isLastAreaChild);
-        } else if (childHeight > contentHeightPx + 0.5) {
+        if (unit.hasFrame || isFullSpanFlow || insetPxForRole("single") > 0) {
+          placeFramedOverTallChild(child, childBox, isLastAreaChild);
+        } else {
           if (fragments.length === 0) {
             emittedSliceContentBeforeFirstFragment = true;
           }
@@ -1314,39 +1318,24 @@ export function paginateMeasuredPrintBlocks(
             id: child.id,
             block: child,
             pagination: child.pagination,
-          }, childHeight);
-          occupiedAreaHeightPx += childHeight;
+          }, childBox);
+          occupiedAreaHeightPx += childBox.height;
           lastPlacedContentIsAreaFragment = false;
-        } else {
-          placeFragment([child], childHeight, isLastAreaChild);
         }
-        placeSpaceBelow(child);
         continue;
       }
 
-      const runRole: ProblemFrameFragmentRole = fragments.length === 0
-        ? isLastAreaChild ? "single" : "first"
-        : isLastAreaChild ? "last" : "middle";
-      const runChromeHeightPx = fragmentSpacingPxForRole(runRole);
-      const remainingAfterRun = Math.max(0, currentColumnRemainingHeight() - runContentHeight - runChromeHeightPx);
-      const fitHeight = (runBlocks.length === 0 ? marginAbove(child) : 0)
-        + childFitHeight
-        + (containsMargins ? marginsOf(child.id).bottom : 0);
-      if (
-        (columnHasFlowContent(currentColumn()) || runBlocks.length > 0) &&
-        fitHeight > remainingAfterRun + 0.5 &&
-        childHeight + runChromeHeightPx <= contentHeightPx + 0.5
-      ) {
+      const extendedRun = runBlocks.length > 0 ? stackFlowBoxes(runContent, childBox) : childBox;
+      if (runBlocks.length > 0 && !fitsCurrentColumn(areaFragmentBox(extendedRun, nextRole(isLastAreaChild)))) {
         flushRun();
         advanceAreaFlow();
       }
-
       if (runBlocks.length === 0) {
-        runContentHeight += marginAbove(child);
+        advanceWhile(() => !fitsCurrentColumn(areaFragmentBox(childBox, nextRole(isLastAreaChild))));
       }
-      runBlocks.push(child);
-      runContentHeight += childHeight + spaceBelow(child);
 
+      runContent = runBlocks.length > 0 ? extendedRun : childBox;
+      runBlocks.push(child);
     }
 
     flushRun(true);
@@ -1357,20 +1346,23 @@ export function paginateMeasuredPrintBlocks(
     let trailingReservationPx = contentHeightPx > 0.5
       ? Math.max(0, safeMinHeightPx - occupiedAreaHeightPx)
       : 0;
+    const extendsLastFragment = () => lastPlacedContentIsAreaFragment && fragmentColumns.at(-1) === currentColumn();
+    const reservationRoomPx = () => (extendsLastFragment()
+      ? Math.max(0, currentColumnHeight() - currentColumn().estimatedContentHeightPx)
+      : currentColumnRemainingHeight(areaFragmentBox(EMPTY_FLOW_BOX, nextRole(false)).marginTop));
     while (trailingReservationPx > 0.5) {
       const previousTrailingReservationPx = trailingReservationPx;
-      if (currentColumnRemainingHeight() <= 0.5) {
+      if (reservationRoomPx() <= 0.5) {
         advanceAreaFlow();
-        if (currentColumnRemainingHeight() <= 0.5) {
+        if (reservationRoomPx() <= 0.5) {
           break;
         }
       }
-      const reservationChunk = Math.min(trailingReservationPx, currentColumnRemainingHeight());
+      const reservationChunk = Math.min(trailingReservationPx, reservationRoomPx());
       const lastFragment = fragments.at(-1);
-      const lastFragmentColumn = fragmentColumns.at(-1);
-      if (lastPlacedContentIsAreaFragment && lastFragment && lastFragmentColumn === currentColumn()) {
+      if (lastFragment && extendsLastFragment()) {
         lastFragment.estimatedHeightPx += reservationChunk;
-        lastFragment.minHeightMm = (lastFragment.estimatedHeightPx - marginHeightPxForRole(lastFragment.fragmentRole)) / MM_TO_PX;
+        lastFragment.minHeightMm = lastFragment.estimatedHeightPx / MM_TO_PX;
         if (isFullSpanFlow) {
           for (const column of columns) {
             column.estimatedContentHeightPx += reservationChunk;
@@ -1380,17 +1372,11 @@ export function paginateMeasuredPrintBlocks(
         }
       } else {
         const isLastReservationFragment = trailingReservationPx <= reservationChunk + 0.5;
-        const reservationRole: ProblemFrameFragmentRole = fragments.length === 0
-          ? isLastReservationFragment ? "single" : "first"
-          : isLastReservationFragment ? "last" : "middle";
-        const reservationContentHeight = Math.max(
-          0,
-          reservationChunk - fragmentSpacingPxForRole(reservationRole),
-        );
-        placeFragment([], reservationContentHeight, isLastReservationFragment);
+        const reservationHeight = Math.max(0, reservationChunk - insetPxForRole(nextRole(isLastReservationFragment)));
+        placeFragment([], { ...EMPTY_FLOW_BOX, height: reservationHeight }, isLastReservationFragment);
         const reservationFragment = fragments.at(-1);
         if (reservationFragment) {
-          reservationFragment.minHeightMm = (reservationFragment.estimatedHeightPx - marginHeightPxForRole(reservationFragment.fragmentRole)) / MM_TO_PX;
+          reservationFragment.minHeightMm = reservationFragment.estimatedHeightPx / MM_TO_PX;
         }
       }
       trailingReservationPx -= reservationChunk;
@@ -1402,18 +1388,11 @@ export function paginateMeasuredPrintBlocks(
       }
     }
 
+    // 領域の外に切り出した中身 (`placeOverTallBlock`) が前後にあれば、その側の断片は領域を開いても閉じてもいない。
     fragments.forEach((fragment, index) => {
-      fragment.fragmentRole = emittedSliceContentBeforeFirstFragment
-        ? index === fragments.length - 1
-          ? "last"
-          : "middle"
-        : fragments.length === 1
-          ? "single"
-          : index === 0
-            ? "first"
-            : index === fragments.length - 1
-              ? "last"
-              : "middle";
+      const opens = index === 0 && !emittedSliceContentBeforeFirstFragment;
+      const closes = index === fragments.length - 1 && lastPlacedContentIsAreaFragment;
+      fragment.fragmentRole = opens ? (closes ? "single" : "first") : (closes ? "last" : "middle");
       if (fragment.blockSlice) {
         fragment.blockSlice.fragmentRole = fragment.fragmentRole;
       }
@@ -1423,7 +1402,7 @@ export function paginateMeasuredPrintBlocks(
   };
   const placeBreakableLayoutSection = (
     unit: Extract<PrintContentUnit, { type: "block" }>,
-    totalHeight: number,
+    unitBox: PrintFlowBox,
   ): boolean => {
     const layoutSection = unit.block;
     if (layoutSection.type !== "layoutSection" || layoutSection.children.length === 0) {
@@ -1432,7 +1411,7 @@ export function paginateMeasuredPrintBlocks(
 
     const fragments = createLayoutSectionFragments(
       layoutSection,
-      totalHeight,
+      fitsEmptyColumn(unitBox),
       unit.pagination,
       currentColumnRemainingHeight(),
     );
@@ -1440,14 +1419,10 @@ export function paginateMeasuredPrintBlocks(
       return false;
     }
     fragments.forEach((fragment, index) => {
-      if (
-        columnHasFlowContent(currentColumn()) &&
-        currentColumn().estimatedContentHeightPx + fragment.estimatedHeightPx > currentColumnHeight() + 0.5
-      ) {
-        advanceColumn();
-      }
+      const fragmentBox = layoutSectionFragmentFlowBox(fragment);
+      advanceWhile(() => !fitsCurrentColumn(fragmentBox));
 
-      placeFlowUnit(fragment, fragment.estimatedHeightPx);
+      placeFlowUnit(fragment, fragmentBox);
       if (index < fragments.length - 1) {
         advanceColumn();
       }
@@ -1458,24 +1433,11 @@ export function paginateMeasuredPrintBlocks(
 
   blocks.forEach((block, index) => {
     const blockHeight = heights[index] || 0;
-    const blockFlowHeight = flowHeights[index] ?? blockHeight;
     // 実測 (と推定) の高さにはブロック下余白 (padding) が入っている。**収まり判定からは除き、
     // カーソル前進には含める** — 本文フローの `PaginationItem.trailingSpacePx` と同じ規約。
     // ここを揃えないと、同じ文書でエディタ/PDF は 1 ページ目に残すブロックを、印刷プレビューと
     // 埋め込みビューアだけ次ページへ送る。
-    const blockFitHeight = Math.max(
-      0,
-      blockHeight - (block.type === "block" ? blockSpaceAfterPx(block.block) : 0),
-    );
-    // 断片に分けて置く単位の、次の単位との間の余白。分けない単位は `blockFlowHeight` に入っている。
-    // 教材で決めた領域の上下の余白は、断片の高さ (`marginHeightPxForRole`) が数えるので除く。
-    const nextUnit = blocks[index + 1];
-    const spaceAfterFragments = Math.max(
-      0,
-      blockFlowHeight - blockHeight
-        - (block.type === "problemArea" ? block.areaLayout?.marginBottomPx ?? 0 : 0)
-        - (nextUnit?.type === "problemArea" ? nextUnit.areaLayout?.marginTopPx ?? 0 : 0),
-    );
+    const unitBox = measuredFlowBox(block.id, blockHeight, block.type === "block" ? blockSpaceAfterPx(block.block) : 0);
     if (pageHasContent() && block.pagination?.break === true) {
       advanceForExplicitBreak();
     }
@@ -1486,7 +1448,6 @@ export function paginateMeasuredPrintBlocks(
     // height across all columns for those). Only an ATOMIC full-span area falls
     // through to the whole-unit full-span placement below.
     if (block.type === "problemArea" && placeFlowableProblemArea(block, blockHeight)) {
-      addColumnSpace(spaceAfterFragments, block.columnSpan === "full");
       return;
     }
 
@@ -1498,13 +1459,15 @@ export function paginateMeasuredPrintBlocks(
         flushPage();
       }
 
-      if (pageHasContent() && currentColumn().estimatedContentHeightPx + blockFitHeight > currentColumnHeight()) {
+      // ページ幅の領域は flex の子 (`.print-page-full-span-block`) に入るので、上下の余白が中に残る。
+      const fullSpanBox = containFlowBox(unitBox);
+      if (pageHasContent() && !columns.every((column) => fitsColumn(column, fullSpanBox))) {
         flushPage();
       }
 
       columns[0].blocks.push(block);
       for (const column of columns) {
-        column.estimatedContentHeightPx += marginsOf(block.id).top + Math.max(blockHeight, blockFlowHeight);
+        advanceColumnFlow(column, fullSpanBox);
         if (blockHeight > currentColumnHeight()) {
           column.oversizedBlockIds.push(block.id);
         }
@@ -1524,8 +1487,8 @@ export function paginateMeasuredPrintBlocks(
     // block that fits a full column is moved, not sliced.
     const mustSlice = block.type === "block" && (
       block.block.type === "boxBlock"
-        ? boxHasOverTallChild(block.block, contentHeightPx, measuredDescendantHeights)
-        : block.block.type !== "layoutSection" && blockFitHeight > contentHeightPx + 0.5
+        ? boxHasOverTallChild(block.block)
+        : block.block.type !== "layoutSection" && !fitsEmptyColumn(unitBox)
     );
 
     if (isBreakableBox || mustSlice) {
@@ -1533,36 +1496,25 @@ export function paginateMeasuredPrintBlocks(
       // continues, open-edged, on the next. The placer advances columns itself, so
       // we must NOT push the whole block to a fresh page/column here — that would
       // waste the rest of this page.
-    } else if (blockFitHeight > currentColumnHeight() + 0.5 && pageHasContent()) {
+    } else if (flowBoxInkHeight(unitBox) > currentColumnHeight() + 0.5 && pageHasContent()) {
       flushPage();
-    } else if (
-      columnHasFlowContent(currentColumn()) &&
-      currentColumn().estimatedContentHeightPx + blockFitHeight > currentColumnHeight()
-    ) {
-      advanceColumn();
-    } else if (
-      !columnHasFlowContent(currentColumn()) &&
-      currentColumn().estimatedContentHeightPx > 0.5 &&
-      currentColumn().estimatedContentHeightPx + blockFitHeight > currentColumnHeight()
-    ) {
-      flushPage();
+    } else {
+      advanceWhile(() => !fitsCurrentColumn(unitBox));
     }
 
     if (mustSlice && block.type === "block") {
-      placeOverTallBlock(block, blockHeight);
-      addColumnSpace(spaceAfterFragments, false);
+      placeOverTallBlock(block, unitBox);
       return;
     }
 
     if (
       block.type === "block"
-      && (placeBreakableBox(block, blockHeight) || placeBreakableLayoutSection(block, blockHeight))
+      && (placeBreakableBox(block, unitBox) || placeBreakableLayoutSection(block, unitBox))
     ) {
-      addColumnSpace(spaceAfterFragments, false);
       return;
     }
 
-    placeFlowUnit(block, blockHeight, blockFlowHeight);
+    placeFlowUnit(block, unitBox);
 
   });
 
@@ -1581,40 +1533,84 @@ export function paginateMeasuredPrintBlocks(
   return pages.length > 0 ? pages : [createEmptyPrintPage(1, columnCount)];
 }
 
-const NO_PRINT_BLOCK_MARGINS: PrintBlockMargins = { gapAfter: 0, top: 0, bottom: 0 };
+/** 本文の層 (`.print-page-content-layer`) を、余白の内側からさらに左右へ引っ込める幅。 */
+const PRINT_CONTENT_SIDE_INSET_PX = 1;
+const NO_PRINT_BLOCK_SPACING: PrintBlockSpacing = {
+  marginTop: 0, marginBottom: 0, innerMarginTop: 0, innerMarginBottom: 0,
+};
+const EMPTY_FLOW_BOX: PrintFlowBox = {
+  marginTop: 0, height: 0, marginBottom: 0, innerMarginTop: 0, innerMarginBottom: 0, blankBelow: 0,
+};
 
-/** 余白が外へ相殺されない入れ物の中で、ブロックの下に残る余白 (次のブロックとの間か、末尾の余白)。 */
-function containedSpaceBelow(margins: PrintBlockMargins): number {
-  return Math.max(margins.gapAfter, margins.bottom);
+/** 箱を下に積む。間には、CSS の余白の相殺と同じく、向かい合う余白の大きいほうだけが残る。 */
+function stackFlowBoxes(above: PrintFlowBox, below: PrintFlowBox): PrintFlowBox {
+  return {
+    marginTop: above.marginTop,
+    height: above.height + Math.max(above.marginBottom, below.marginTop) + below.height,
+    marginBottom: below.marginBottom,
+    innerMarginTop: above.innerMarginTop,
+    innerMarginBottom: below.innerMarginBottom,
+    blankBelow: below.blankBelow,
+  };
 }
 
-function estimatePrintBoxFragmentChromeHeight(block: Extract<SigmaBlock, { type: "boxBlock" }>): number {
-  const inset = boxFrameChromeInsetPx(resolveBoxFrame(block));
-  const titleHeight = boxBlockHasHeader(block) ? 24 : 0;
-  return inset.top + inset.bottom + titleHeight;
+/** 余白を外へ相殺しない入れ物 (枠・段組の列・ページ幅の領域) に入れた箱。上下の余白は中に残る。 */
+function containFlowBox(content: PrintFlowBox): PrintFlowBox {
+  return {
+    ...EMPTY_FLOW_BOX,
+    height: content.marginTop + content.height + content.marginBottom,
+    blankBelow: content.marginBottom + content.blankBelow,
+  };
 }
 
-/**
- * True when a box has a single child too tall to ever fit a full column, so it
- * cannot be split cleanly at child boundaries — the whole box must be split
- * visually (pixel-sliced) instead.
- */
-function boxHasOverTallChild(
+/** 先頭と末尾のブロックの余白を 0 にする入れ物 (囲み枠・内側の余白を決めた領域) に入れた箱。 */
+function trimFlowBox(content: PrintFlowBox): PrintFlowBox {
+  return containFlowBox({
+    ...content,
+    marginTop: content.innerMarginTop,
+    marginBottom: content.innerMarginBottom,
+  });
+}
+
+/** 段の中に収めなければ字や枠が切れる高さ。 */
+function flowBoxInkHeight(box: PrintFlowBox): number {
+  return box.height - box.blankBelow;
+}
+
+/** 段組の断片は grid で、列の頭と末尾の余白は列の中に残る (`estimatedHeightPx` に入っている)。 */
+function layoutSectionFragmentFlowBox(
+  fragment: Extract<PrintContentUnit, { type: "layoutSectionFragment" }>,
+): PrintFlowBox {
+  const inkHeight = Math.max(0, ...fragment.columns.map((column) => column.estimatedContentHeightPx));
+  return {
+    ...EMPTY_FLOW_BOX,
+    height: fragment.estimatedHeightPx,
+    blankBelow: Math.max(0, fragment.estimatedHeightPx - inkHeight),
+  };
+}
+
+const opensFragment = (role: ProblemFrameFragmentRole) => role === "single" || role === "first";
+const closesFragment = (role: ProblemFrameFragmentRole) => role === "single" || role === "last";
+
+/** 囲み枠の断片の、枠の縁から中身まで。見出しは最初の断片にだけ付く。 */
+function getPrintBoxInsets(
   block: Extract<SigmaBlock, { type: "boxBlock" }>,
-  columnHeightPx: number,
-  measuredDescendantHeights: Map<string, number>,
-): boolean {
-  const chrome = estimatePrintBoxFragmentChromeHeight(block);
-  return block.blocks.some(
-    (child) => chrome + getMeasuredOrEstimatedBlockHeight(child, measuredDescendantHeights) > columnHeightPx + 0.5,
-  );
+  spacing: PrintBlockSpacing,
+): { top: number; openTop: number; bottom: number } {
+  const inset = boxFrameChromeInsetPx(resolveBoxFrame(block));
+  return {
+    top: spacing.insetTop ?? inset.top + (boxBlockHasHeader(block) ? 24 : 0),
+    openTop: inset.top,
+    bottom: spacing.insetBottom ?? inset.bottom,
+  };
 }
 
 /**
  * Break offsets (px from the block top) at which a visual slice can end without
- * cutting through structured content. Child-block bottoms remain valid box
- * boundaries; measured visual-line boundaries additionally cover one very long
- * child. This uses the same line-safe contract as the page canvas.
+ * cutting through structured content. Measured visual-line boundaries already
+ * include the margins between a box's children, so the child-block bottoms added
+ * up from bare heights are only a fallback for an unmeasured box.
+ * This uses the same line-safe contract as the page canvas.
  */
 function getBlockSliceBreakOffsets(
   block: SigmaBlock,
@@ -1622,7 +1618,7 @@ function getBlockSliceBreakOffsets(
   measuredDescendantHeights: Map<string, number>,
   measuredBreakOffsets?: number[],
 ): number[] {
-  if (block.type !== "boxBlock") {
+  if (block.type !== "boxBlock" || measuredBreakOffsets?.length) {
     return measuredBreakOffsets ?? [];
   }
   let cursor = boxFrameChromeInsetPx(resolveBoxFrame(block)).top + (boxBlockHasHeader(block) ? 24 : 0);
@@ -1633,9 +1629,7 @@ function getBlockSliceBreakOffsets(
       offsets.push(Math.round(cursor));
     }
   }
-  return Array.from(new Set([...offsets, ...(measuredBreakOffsets ?? [])]))
-    .filter((offset) => offset > 0.5 && offset < totalHeight - 0.5)
-    .sort((left, right) => left - right);
+  return offsets;
 }
 
 function getMeasuredOrEstimatedBlockHeight(
@@ -1646,54 +1640,17 @@ function getMeasuredOrEstimatedBlockHeight(
   return measuredDescendantHeights.get(block.id) ?? estimateBlockHeightPx(block, charsPerLine);
 }
 
-function getMeasuredDescendantHeightMap(nestedRects: MeasuredBlock[][]): Map<string, number> {
-  const heights = new Map<string, number>();
-  nestedRects.forEach((rects) => {
-    rects.forEach((rect) => {
-      heights.set(rect.id, rect.height ?? 0);
-    });
-  });
-  return heights;
-}
-
 function measurePrintContentUnits(
   measureRoot: HTMLElement,
   units: PrintContentUnit[],
 ): PrintContentMeasurement[] {
-  const entries = units.map((unit, index) => {
+  return units.map((unit, index) => {
     const element = measureRoot.querySelector<HTMLElement>(`[data-print-measure-index="${index}"]`);
     if (!element) {
-      return null;
+      return { height: 0, descendantHeights: new Map(), spacing: new Map(), breakOffsets: new Map() };
     }
 
-    const rect = element.getBoundingClientRect();
-    return {
-      element,
-      height: rect.height,
-      top: rect.top,
-      ...measurePrintDescendants(element, unit.id),
-      breakOffsets: getMeasuredPrintUnitBreakOffsets(element, unit),
-    };
-  });
-
-  return entries.map((entry, index) => {
-    if (!entry) {
-      return { height: 0, flowHeight: 0, descendantRects: [], margins: new Map(), breakOffsets: [] };
-    }
-
-    const nextEntry = entries.slice(index + 1).find(
-      (candidate): candidate is NonNullable<(typeof entries)[number]> => candidate !== null,
-    );
-    const flowHeight = nextEntry
-      ? Math.max(entry.height, nextEntry.top - entry.top)
-      : measureLastPrintUnitFlowHeight(entry.element, entry.height);
-    return {
-      height: entry.height,
-      flowHeight,
-      descendantRects: entry.descendantRects,
-      margins: entry.margins,
-      breakOffsets: entry.breakOffsets,
-    };
+    return { height: element.getBoundingClientRect().height, ...measurePrintBlocks(element, unit.id) };
   });
 }
 
@@ -1702,38 +1659,27 @@ function measurePrintContentUnits(
  * each rendered line, including wrapped lines, from the same measurement DOM used
  * for total height so print slices cannot cut through glyphs.
  */
-function getMeasuredPrintUnitBreakOffsets(root: HTMLElement, unit: PrintContentUnit): number[] {
-  if (unit.type !== "block") {
-    return [];
-  }
-  const element = root.querySelector<HTMLElement>(
-    `[data-sigma-doc-id="${CSS.escape(unit.block.id)}"]`,
-  );
-  if (!element) {
-    return [];
-  }
-  const rect = element.getBoundingClientRect();
-  const measuredElements = unit.block.type === "boxBlock"
-    ? getLeafPrintBoxBlockElements(element)
-    : [element];
+function measureBlockBreakOffsets(element: HTMLElement, rect: DOMRect): number[] {
   return getMeasuredLineBreakOffsets(
-    measuredElements.flatMap((candidate) => measureElementLineBoxes(candidate, rect, 1, 1)),
+    getPrintTextElements(element).flatMap((candidate) => measureElementLineBoxes(candidate, rect, 1, 1)),
   )
     .filter((offset) => offset > 0.5 && offset < rect.height - 0.5);
 }
 
-function getLeafPrintBoxBlockElements(box: HTMLElement): HTMLElement[] {
-  const descendants = Array.from(box.querySelectorAll<HTMLElement>(
-    ":scope > .print-box-body [data-sigma-doc-id]",
+/** 行を測る要素。囲み枠と箇条書きは、丸ごと測ると中の入れ物の矩形が混ざって全体が 1 行に見えるので、中の本文に分ける。 */
+function getPrintTextElements(element: HTMLElement): HTMLElement[] {
+  const container = element.matches(".print-list")
+    ? element
+    : element.querySelector<HTMLElement>(":scope > .print-box-body");
+  if (!container) {
+    return [element];
+  }
+  const descendants = Array.from(container.querySelectorAll<HTMLElement>(
+    "[data-sigma-doc-id], [data-sigma-doc-list-item-text]",
   ));
   return descendants.filter((candidate) =>
     !descendants.some((other) => other !== candidate && candidate.contains(other)),
   );
-}
-
-function measureLastPrintUnitFlowHeight(element: HTMLElement, height: number): number {
-  const marginBottom = parseCssPixelValue(getComputedStyle(element).marginBottom);
-  return height + marginBottom;
 }
 
 function parseCssPixelValue(value: string): number {
@@ -1753,47 +1699,56 @@ function getColumnFlowBlocks(column: PrintPaginatedColumn): PrintContentUnit[] {
   return column.blocks.filter((unit) => !isFullSpanPrintUnit(unit));
 }
 
-function measurePrintDescendants(
-  root: HTMLElement,
-  topLevelBlockId: string,
-): Pick<PrintContentMeasurement, "descendantRects" | "margins"> {
-  const rootRect = root.getBoundingClientRect();
-  const seen = new Set<string>([topLevelBlockId]);
-  const descendantRects: MeasuredBlock[] = [];
-  const margins = new Map([[topLevelBlockId, measurePrintBlockMargins(root, rootRect)]]);
+function measurePrintBlocks(root: HTMLElement, unitId: string): Omit<PrintContentMeasurement, "height"> {
+  const descendantHeights = new Map<string, number>();
+  const spacing = new Map([[unitId, measurePrintBlockSpacing(root)]]);
+  const breakOffsets = new Map<string, number[]>();
 
   root.querySelectorAll<HTMLElement>("[data-sigma-doc-id]").forEach((element) => {
     const id = element.getAttribute("data-sigma-doc-id");
-    if (!id || seen.has(id)) {
+    if (!id || descendantHeights.has(id)) {
       return;
     }
-    seen.add(id);
     const rect = element.getBoundingClientRect();
-    margins.set(id, measurePrintBlockMargins(element, rect));
-    descendantRects.push({
-      id,
-      top: rect.top - rootRect.top,
-      left: rect.left - rootRect.left,
-      width: rect.width,
-      height: rect.height,
-      lines: measureElementLineBoxes(element, rootRect, 1, 1),
-    });
+    descendantHeights.set(id, rect.height);
+    breakOffsets.set(id, measureBlockBreakOffsets(element, rect));
+    if (id !== unitId) {
+      spacing.set(id, measurePrintBlockSpacing(element));
+    }
   });
 
-  return { descendantRects, margins };
+  return { descendantHeights, spacing, breakOffsets };
 }
 
-function measurePrintBlockMargins(element: HTMLElement, rect: DOMRect): PrintBlockMargins {
-  const next = element.nextElementSibling;
+function measurePrintBlockSpacing(element: HTMLElement): PrintBlockSpacing {
   return {
-    gapAfter: next ? Math.max(0, next.getBoundingClientRect().top - rect.bottom) : 0,
-    top: getCollapsedOuterMarginPx(element, "Top"),
-    bottom: getCollapsedOuterMarginPx(element, "Bottom"),
+    marginTop: getCollapsedMarginPx(element, "Top"),
+    marginBottom: getCollapsedMarginPx(element, "Bottom"),
+    innerMarginTop: getCollapsedMarginPx(element, "Top", false),
+    innerMarginBottom: getCollapsedMarginPx(element, "Bottom", false),
+    ...measurePrintBoxInsets(element),
+  };
+}
+
+function measurePrintBoxInsets(element: HTMLElement): Pick<PrintBlockSpacing, "insetTop" | "insetBottom"> {
+  const box = element.matches(".print-box-block")
+    ? element
+    : element.querySelector<HTMLElement>(":scope > .print-box-block");
+  const content = box ? Array.from(box.querySelectorAll<HTMLElement>(":scope > .print-box-body > *")) : [];
+  const first = content[0];
+  const last = content.at(-1);
+  if (!box || !first || !last) {
+    return {};
+  }
+  const boxRect = box.getBoundingClientRect();
+  return {
+    insetTop: first.getBoundingClientRect().top - getCollapsedMarginPx(first, "Top") - boxRect.top,
+    insetBottom: boxRect.bottom - last.getBoundingClientRect().bottom - getCollapsedMarginPx(last, "Bottom"),
   };
 }
 
 /** 外側の余白と、枠や内側の余白に隔てられず相殺する先頭 (末尾) の子孫の余白のうち、大きいもの。 */
-function getCollapsedOuterMarginPx(element: HTMLElement, side: "Top" | "Bottom"): number {
+function getCollapsedMarginPx(element: HTMLElement, side: "Top" | "Bottom", includesOwn = true): number {
   let margin = 0;
   let current: Element | null = element;
   while (current) {
@@ -1801,7 +1756,9 @@ function getCollapsedOuterMarginPx(element: HTMLElement, side: "Top" | "Bottom")
     if (style.display.startsWith("inline")) {
       break;
     }
-    margin = Math.max(margin, parseCssPixelValue(style[`margin${side}`]));
+    if (includesOwn || current !== element) {
+      margin = Math.max(margin, parseCssPixelValue(style[`margin${side}`]));
+    }
     if (
       (style.display !== "block" && style.display !== "list-item")
       || style.overflowY !== "visible"
@@ -1908,6 +1865,7 @@ function createEmptyPrintPage(number: number, columnCount: number): PrintPaginat
       number: index + 1,
       blocks: [],
       estimatedContentHeightPx: 0,
+      marginBelowPx: 0,
       oversizedBlockIds: [],
     })),
     estimatedContentHeightPx: 0,

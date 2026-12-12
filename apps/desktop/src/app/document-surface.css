@@ -464,7 +464,8 @@
   width: 100%;
 }
 
-.print-block-slice-inner > * {
+.print-block-slice > .print-block-slice-inner > *,
+.print-block-slice > .print-block-slice-inner > .print-list > li:first-child > [data-sigma-doc-list-item-text] {
   margin-top: 0;
 }
 
@@ -1358,9 +1359,9 @@ u:has(.math-preview) * {
 .print-page-content-layer {
   position: absolute;
   top: var(--print-margin-top);
-  right: calc(var(--print-margin-right) + 1px);
+  right: calc(var(--print-margin-right) + var(--print-content-side-inset, 1px));
   bottom: var(--print-margin-bottom);
-  left: calc(var(--print-margin-left) + 1px);
+  left: calc(var(--print-margin-left) + var(--print-content-side-inset, 1px));
   z-index: 1;
   display: flex;
   flex-direction: column;
