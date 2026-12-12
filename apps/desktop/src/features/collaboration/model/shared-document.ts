@@ -49,6 +49,25 @@ export const LOCAL_ORIGIN = Symbol("collaboration.local");
  */
 export const REPAIR_RESERVE_BYTES = 64 * 1024;
 
+/**
+ * Whether taking back a step's value of a key would leave the key with none. The value it replaced is put back before
+ * this is asked, except when another writer set the key at the same time and lost: that value lies between the two, and
+ * Yjs puts nothing back over it. Without a title, say, the document could no longer be read or saved.
+ */
+function replacedValueIsLost(item: Y.Item, steps: readonly StackItem[]): boolean {
+  if (item.deleted || item.parentSub === null) return false;
+  // An earlier undo or redo put the value back as a new item, and the step knows only the one it wrote itself.
+  const written = [item.id];
+  for (let earlier = item.left; earlier; earlier = earlier.left) {
+    const { id, redone } = earlier;
+    if (redone && written.some((later) => Y.compareIDs(later, redone))) written.push(id);
+  }
+  const step = steps.findLast(({ insertions }) => written.some((id) => Y.isDeleted(insertions, id)));
+  for (let earlier = item.left; step && earlier; earlier = earlier.left)
+    if (Y.isDeleted(step.deletions, earlier.id) && !Y.isDeleted(step.insertions, earlier.id)) return true;
+  return false;
+}
+
 /** One CRDT history. JSON is only an adapter projection, never a second editable store. */
 export class SharedDocument {
   readonly doc: Y.Doc;
@@ -134,6 +153,13 @@ export class SharedDocument {
   }
   destroy(): void {
     this.doc.destroy();
+  }
+
+  /** `metadata.title`, without projecting the document. */
+  title(): string {
+    const metadata = this.root.get("metadata");
+    const title = metadata instanceof Y.Map ? metadata.get("title") : undefined;
+    return typeof title === "string" ? title : "";
   }
 
   /** `limit`: the JSON's largest size, the server's document limit unless a room is kept under it. */
@@ -428,10 +454,6 @@ export class SharedDocument {
    * entity also leaves the list that shows it now (`unplace`).
    */
   private undoMayDelete(item: Y.Item, pass: UndoPass): boolean {
-    let step: StackItem | undefined;
-    for (let index = pass.steps.length - 1; index >= 0 && !step; index--)
-      if (Y.isDeleted(pass.steps[index].insertions, item.id)) step = pass.steps[index];
-    if (!step) return true;
     if (
       item.content instanceof Y.ContentAny &&
       item.content
@@ -443,7 +465,9 @@ export class SharedDocument {
         )
     )
       return true;
-    const insertions = step.insertions;
+    if (replacedValueIsLost(item, pass.steps)) return false;
+    const insertions = pass.steps.findLast((step) => Y.isDeleted(step.insertions, item.id))?.insertions;
+    if (!insertions) return true;
     let type: unknown =
       item.content instanceof Y.ContentType ? item.content.type : item.parent;
     while (

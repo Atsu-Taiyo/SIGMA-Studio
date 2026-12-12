@@ -430,6 +430,45 @@ describe("shared document CRDT", () => {
       { type: "text", text: "B日本語の問題" },
     ]);
   });
+  it("does not leave a key without a value when an edit made together with another writer's is undone", () => {
+    const [a, b] = replicas();
+    const histories = [a, b].map((doc) => doc.createUndoManager());
+    const setTitle = (doc: SharedDocument, title: string) => edit(doc, (value) => { value.metadata = { title }; });
+    setTitle(a, "A");
+    setTitle(b, "B");
+    merge(a, b);
+    // Which of the two stays is up to Yjs. Only its writer has something to undo.
+    const kept = a.title();
+    histories.forEach((history) => history.undo());
+    merge(a, b);
+    expect(a.title()).toBe(kept);
+
+    const [doc, history] = kept === "A" ? [a, histories[0]] : [b, histories[1]];
+    history.stopCapturing();
+    setTitle(doc, "C");
+    history.undo();
+    expect(doc.title()).toBe(kept);
+    history.redo();
+    expect(doc.title()).toBe("C");
+  });
+  it("does not leave a key without a value when the edit being undone was put back by an earlier undo", () => {
+    const [a, b] = replicas();
+    const histories = [a, b].map((doc) => doc.createUndoManager());
+    const setTitle = (doc: SharedDocument, title: string) => edit(doc, (value) => { value.metadata = { title }; });
+    setTitle(a, "A");
+    setTitle(b, "B");
+    merge(a, b);
+    const kept = a.title();
+    const [doc, history] = kept === "A" ? [a, histories[0]] : [b, histories[1]];
+    history.stopCapturing();
+    setTitle(doc, "C");
+    for (const expected of [kept, kept]) {
+      history.undo();
+      expect(doc.title()).toBe(expected);
+    }
+    history.redo();
+    expect(doc.title()).toBe("C");
+  });
   it("rejects an invalid update without poisoning the authoritative replica", () => {
     const [a, b] = replicas();
     b.doc.getMap("header").set("epoch", 99);
