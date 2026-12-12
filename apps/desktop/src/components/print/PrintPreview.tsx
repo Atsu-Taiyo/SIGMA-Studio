@@ -37,6 +37,7 @@ import {
 } from "@/features/document";
 import {
   getShapeBounds,
+  moveShape,
   resolveShapesPosition,
   type MeasuredBlock,
 } from "@/features/drawing";
@@ -61,6 +62,7 @@ import {
 import { useCustomFonts } from "@/lib/use-custom-fonts";
 import {
   useCallback,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -272,6 +274,8 @@ export function SigmaDocPrintSurface({
     () => getHeadingNumberMap(printable.content, printable.metadata.headingNumbering),
     [printable.content, printable.metadata.headingNumbering],
   );
+  // 図の SVG の id を、この紙面の外 (同じ教材の流す形など) やほかのページの同じ図形と分ける。
+  const surfaceId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const stackRef = useRef<HTMLElement | null>(null);
   const measureRef = useRef<HTMLDivElement | null>(null);
   const estimatedPrintContentHeights = useMemo(
@@ -465,19 +469,26 @@ export function SigmaDocPrintSurface({
         <style>{`@media print { @page { size: ${metrics.page.widthMm}mm ${metrics.page.heightMm}mm; margin: 0; } }`}</style>
       ) : null}
       {renderedPages.map((page) => {
-        const backgroundSvg = resolvedOverlay?.overlaySnapshot
-          ? exportOverlaySvg(resolvedOverlay.overlaySnapshot.shapes, resolvedOverlay.overlaySnapshot.assets, {
-              width: metrics.page.widthPx,
-              height: metrics.page.heightPx,
-              offsetY: (page.number - 1) * pageStride,
-            }, { mathEnvironment, stackLayer: "background", viewportPaddingPx: 0, referenceScope })
+        // ページは viewBox をずらして切り出さず、図形のほうをページの左上が原点になるように動かす。WebKit (Safari) は
+        // foreignObject の中の層 (グラフ・文字・数式) に viewBox のずらしを当てず、2 ページ目からの図がページの外に
+        // 描かれて消える (WebKit Bug 23113。流す形の `flow-figures.ts` と同じ)。
+        const pageTopPx = (page.number - 1) * pageStride;
+        const pageOverlay = resolvedOverlay?.overlaySnapshot ? {
+          shapes: resolvedOverlay.overlaySnapshot.shapes.map((shape) => moveShape(shape, 0, -pageTopPx)),
+          assets: resolvedOverlay.overlaySnapshot.assets,
+        } : undefined;
+        const pageSize = { width: metrics.page.widthPx, height: metrics.page.heightPx };
+        const pageSvgOptions = {
+          mathEnvironment,
+          viewportPaddingPx: 0,
+          referenceScope,
+          idPrefix: `${surfaceId}-page-${page.number}-`,
+        };
+        const backgroundSvg = pageOverlay
+          ? exportOverlaySvg(pageOverlay.shapes, pageOverlay.assets, pageSize, { ...pageSvgOptions, stackLayer: "background" })
           : undefined;
-        const foregroundSvg = resolvedOverlay?.overlaySnapshot
-          ? exportOverlaySvg(resolvedOverlay.overlaySnapshot.shapes, resolvedOverlay.overlaySnapshot.assets, {
-              width: metrics.page.widthPx,
-              height: metrics.page.heightPx,
-              offsetY: (page.number - 1) * pageStride,
-            }, { mathEnvironment, stackLayer: "foreground", viewportPaddingPx: 0, referenceScope })
+        const foregroundSvg = pageOverlay
+          ? exportOverlaySvg(pageOverlay.shapes, pageOverlay.assets, pageSize, { ...pageSvgOptions, stackLayer: "foreground" })
           : undefined;
 
         const pageNode = (

@@ -126,6 +126,53 @@ describe("headless overlay SVG serializer", () => {
     );
   });
 
+  it("separates the ids of the same shapes drawn twice on one page, definitions and references alike", () => {
+    const line = (id: string, props: object): OverlayShape => ({
+      id, type: "line", x: 0, y: 0, props: { kind: "polyline", closed: false, color: "#123456", dash: "solid", size: "m", ...props },
+    } as unknown as OverlayShape);
+    const arrow = line("shape_line", { points: [{ x: 0, y: 0 }, { x: 40, y: 0 }], arrowheadEnd: "arrow" });
+    const patterned = line("shape_patterned", {
+      points: [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 20, y: 30 }], closed: true, fill: "solid", fillPattern: "dots",
+    });
+    const image: OverlayShape = {
+      id: "shape_image", type: "image", x: 0, y: 0, props: { w: 40, h: 30, assetId: "asset_image" },
+    } as unknown as OverlayShape;
+    const assets = {
+      asset_image: {
+        id: "asset_image",
+        type: "image" as const,
+        props: { w: 40, h: 30, name: "a.png", isAnimated: false, mimeType: "image/png", src: "data:image/png;base64,AA==", fileSize: 1 },
+      },
+    };
+    const graph: OverlayShape = {
+      id: "shape_graph", type: "graph2dShape", x: 0, y: 0, props: {
+        boundsMode: "plot", w: 100, h: 80, spec: {
+          kind: "cartesian", title: "", width: 100, height: 80,
+          viewBox: { xMin: "-1", xMax: "1", yMin: "-1", yMax: "1" }, axes: { grid: false, showX: true, showY: true }, curves: [],
+        },
+      },
+    } as unknown as OverlayShape;
+    const draw = (idPrefix?: string) => serializeOverlaySvg(
+      [arrow, patterned, image, graph],
+      assets,
+      { width: 200, height: 120 },
+      renderers,
+      { idPrefix },
+    ) ?? "";
+    const idsOf = (svg: string) => [...svg.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]);
+    const referencesOf = (svg: string) => [...svg.matchAll(/url\(#([^)]+)\)/g)].map((match) => match[1]);
+
+    const plain = draw();
+    const prefixed = draw("page-2-");
+    // 矢じり・塗りの模様・切り抜きの 3 つ。
+    expect(idsOf(plain)).toHaveLength(3);
+    expect(new Set(referencesOf(plain))).toEqual(new Set(idsOf(plain)));
+    expect(new Set(referencesOf(prefixed))).toEqual(new Set(idsOf(prefixed)));
+    expect(idsOf(prefixed).filter((id) => idsOf(plain).includes(id))).toEqual([]);
+    expect(plain).toContain('data-graph="shape_graph"');
+    expect(prefixed).toContain('data-graph="page-2-shape_graph"');
+  });
+
   it("paints text-box decoration behind glyphs with unchanged text bounds", () => {
     const shape: OverlayShape = { id: "box-text", type: "text", x: 20, y: 30, props: {
       w: 180, h: 40, blocks: [], color: "#111111", size: "m",

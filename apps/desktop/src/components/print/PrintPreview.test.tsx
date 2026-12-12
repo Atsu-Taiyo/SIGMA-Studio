@@ -466,6 +466,73 @@ describe("PrintPreview layout modes", () => {
   });
 });
 
+describe("PrintPreview page overlays", () => {
+  /** 2 ページの教材に、1 ページ目と 2 ページ目にまたがる矢印を置く。 */
+  function twoPageDocumentWithArrow(): SigmaDocument {
+    const pageHeightPx = 100 * MM_TO_PX;
+    return {
+      ...document,
+      content: [
+        { type: "paragraph", id: "first_page", children: [{ type: "text", text: "1 ページ目" }] },
+        { type: "paragraph", id: "second_page", pagination: { break: true }, children: [{ type: "text", text: "2 ページ目" }] },
+      ],
+      pageLayout: {
+        preset: "custom",
+        orientation: "portrait",
+        pageSize: { widthMm: 100, heightMm: 100 },
+        marginsMm: { top: 10, right: 10, bottom: 10, left: 10 },
+        flow: { type: "columns", columnCount: 1, columnGapMm: 0 },
+        overlay: {
+          overlaySnapshot: {
+            version: 1,
+            assets: {},
+            shapes: [{
+              id: "shape_arrow",
+              type: "line",
+              x: 50,
+              y: pageHeightPx - 40,
+              rotation: 0,
+              props: {
+                kind: "polyline",
+                points: [{ x: 0, y: 0 }, { x: 0, y: 200 }],
+                closed: false,
+                arrowheadEnd: "triangle",
+                color: "#123456",
+                dash: "solid",
+                size: "m",
+              },
+            }],
+          },
+        },
+      },
+    } as unknown as SigmaDocument;
+  }
+
+  const html = renderToStaticMarkup(<PrintPreview document={twoPageDocumentWithArrow()} profile="student" />);
+  const overlays = [...html.matchAll(/<div class="print-page-overlay-layer foreground">(.*?)<\/svg>/g)].map((match) => match[1]);
+
+  it("moves the shapes to each page instead of shifting the viewBox, which WebKit ignores inside foreignObject", () => {
+    expect(overlays).toHaveLength(2);
+    const startY = overlays.map((svg) => {
+      expect(svg).toMatch(/<svg [^>]*viewBox="0 0 /);
+      return Number(svg.match(/<polyline points="50,(-?[\d.]+) /)?.[1]);
+    });
+    expect(startY[0]).toBeCloseTo(100 * MM_TO_PX - 40, 3);
+    // 2 ページ目では、同じ矢印がページの上端より上から始まる。
+    expect(startY[1]).toBeLessThan(0);
+  });
+
+  it("gives the shapes different ids on each page, so a reference never points into another drawing", () => {
+    const ids = overlays.map((svg) => svg.match(/<marker id="([^"]+)"/)?.[1]);
+    const references = overlays.map((svg) => svg.match(/marker-end="url\(#([^)]+)\)"/)?.[1]);
+    expect(ids[0]).toBeTruthy();
+    expect(ids[0]).not.toBe(ids[1]);
+    expect(references).toEqual(ids);
+    // 流す形の HTML は前置きなしの id を使うので、それとも重ならない。
+    expect(ids[0]).not.toMatch(/^[a-zA-Z]+-shape_arrow-end$/);
+  });
+});
+
 describe("PrintPreview page number start", () => {
   const footerLayout = (pageNumberStart?: number, region: Record<string, unknown> = {}): NonNullable<SigmaDocument["pageLayout"]> => ({
     preset: "A4",
