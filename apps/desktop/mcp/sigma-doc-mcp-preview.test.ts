@@ -10,6 +10,7 @@ import {
   createDefaultRenderVisualPreviewDeps,
   appendSvgPreviewBadge,
   pngImageContent,
+  renderDocumentPage,
   renderDocumentPreview,
   renderVisualPreview,
   resolveRenderBridgeTargetId,
@@ -515,6 +516,31 @@ describe("renderVisualPreview: app bridge", () => {
 
     expect(result.source).toBe("app-bridge");
     expect(receivedTargetId).toBeNull();
+  });
+
+  it("passes on the figures the app could not draw as authored", async () => {
+    await bridgeStore.write({ version: 1, url: "http://127.0.0.1:9999", token: TOKEN, pid: process.pid, createdAt: new Date().toISOString() });
+    const warnings = ["3D図は前に保存した絵のままです。"];
+    const deps: RenderVisualPreviewDeps = {
+      env: { [SIGMA_STUDIO_RENDER_BRIDGE_FILE_ENV]: bridgeStore.getBridgeFilePath() },
+      fetchImpl: (async () => new Response(JSON.stringify({
+        ok: true,
+        pngBase64: Buffer.from(PNG_MAGIC_BYTES).toString("base64"),
+        width: 1,
+        height: 1,
+        capture: { pageIndex: 0, cropRect: { x: 0, y: 0, w: 1, h: 1 } },
+        anchorBlockFound: false,
+        pageNumber: 1,
+        totalPages: 1,
+        blockIds: [],
+        splitBlockIds: [],
+        warnings,
+      }), { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch,
+      loadResvg: disabledResvgLoader(),
+    };
+
+    expect(await renderDocumentPage(deps, { document: sampleDocument, profile: "teacher", pageNumber: 1 })).toMatchObject({ source: "app-bridge", warnings });
+    expect(await renderVisualPreview(deps, session([geoShapeOp()]))).toMatchObject({ source: "app-bridge", warnings });
   });
 
   it("falls back when the bridge is not configured, without a bridge-failure warning (state:none is expected)", async () => {

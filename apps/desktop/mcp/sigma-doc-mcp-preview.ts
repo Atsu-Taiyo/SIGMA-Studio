@@ -487,7 +487,7 @@ export async function renderDocumentPage(
     totalPages: result.totalPages,
     blockIds: result.blockIds,
     splitBlockIds: result.splitBlockIds,
-    warnings: [],
+    warnings: result.warnings ?? [],
   };
 }
 
@@ -575,7 +575,7 @@ async function renderViaAppBridge(
       height: result.height,
       capture: result.capture,
       anchorBlockFound: result.anchorBlockFound,
-      warnings: [],
+      warnings: result.warnings ?? [],
     },
   };
 }

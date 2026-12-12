@@ -1,6 +1,7 @@
 "use client";
 
 import { suggestedPdfFileName } from "@/components/editor/editor-shell/formatting-icons";
+import { type ExportedFile } from "@/components/print/PdfExportSuccessDialog";
 import { type PagedRenderStateSnapshot } from "@/components/print/paged-render/PagedRenderSurface";
 import { type SigmaDocument } from "@/features/document";
 import { getAppRouteHref } from "@/lib/app-navigation";
@@ -32,7 +33,7 @@ export function useDocumentPrintController({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [format, setFormat] = useState<"pdf" | "tex">("pdf");
   const [pdfExporting, setPdfExporting] = useState(false);
-  const [exportedPdfPath, setExportedPdfPath] = useState<string | null>(null);
+  const [exportedFile, setExportedFile] = useState<ExportedFile | null>(null);
   // The reason the last export from the preview drawer produced no file. The status badge is under
   // the drawer, so the drawer shows this itself (#549).
   const [pdfExportError, setPdfExportError] = useState<string | null>(null);
@@ -43,6 +44,7 @@ export function useDocumentPrintController({
     pageCount: 0,
     pageWidthMm: 0,
     pageHeightMm: 0,
+    problems: [],
   });
   const reportUnavailableDocument = (skippedReason?: "document-open-failed") => {
     if (skippedReason !== "document-open-failed" && !hasDocumentOpenFailed()) return false;
@@ -147,7 +149,7 @@ export function useDocumentPrintController({
       if (result) {
         setSaveState("saved");
         setStatusMessage(tEditor(format === "tex" ? "status.texExported" : "status.pdfExported", { path: result.filePath }));
-        setExportedPdfPath(result.filePath);
+        setExportedFile({ filePath: result.filePath, problems: printPreviewRenderState.problems });
       } else {
         setSaveState("saved");
         setStatusMessage(tEditor(format === "tex" ? "status.texExportCancelled" : "status.pdfExportCancelled"));
@@ -187,5 +189,5 @@ export function useDocumentPrintController({
     );
   };
 
-  return { format, previewOpen, setPreviewOpen, pdfExporting, exportedPdfPath, setExportedPdfPath, pdfExportError, dismissPdfExportError: () => setPdfExportError(null), printPreviewRenderState, setPrintPreviewRenderState, openPrintPreview, exportPdf, openPrintWindow };
+  return { format, previewOpen, setPreviewOpen, pdfExporting, exportedFile, setExportedFile, pdfExportError, dismissPdfExportError: () => setPdfExportError(null), printPreviewRenderState, setPrintPreviewRenderState, openPrintPreview, exportPdf, openPrintWindow };
 }

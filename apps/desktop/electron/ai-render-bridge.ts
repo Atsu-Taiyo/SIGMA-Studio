@@ -239,6 +239,8 @@ export interface RenderPageContextSuccess {
   totalPages?: number;
   blockIds?: string[];
   splitBlockIds?: string[];
+  /** Figures on the captured page that are not drawn as authored. The image itself does not say so. */
+  warnings?: string[];
 }
 
 export interface RenderPageContextFailure {

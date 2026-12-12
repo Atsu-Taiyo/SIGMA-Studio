@@ -675,6 +675,7 @@ interface RenderPageContextDomMeasurement {
   anchorPageIndex: number | null;
   pageRects: RenderDomRect[];
   pageBlockIds: string[][];
+  pageFigureProblems: string[][];
 }
 
 function renderRectsIntersect(a: RenderRect, b: RenderRect): boolean {
@@ -1090,6 +1091,7 @@ async function renderAiPageContextPng(request: RenderPageContextRequest): Promis
       totalPages: measurement.pageRects.length,
       blockIds,
       splitBlockIds,
+      warnings: measurement.pageFigureProblems[capturePageIndex] ?? [],
     };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : te("electron.preview.renderFailed") };
@@ -1150,6 +1152,9 @@ async function measureRenderPageContextDom(
         });
         return Array.from(ids);
       }
+      const figureProblems = JSON.parse(
+        document.querySelector(".paged-surface")?.getAttribute("data-paged-surface-problems") ?? "[]",
+      );
       const scrollToPageIndex = ${JSON.stringify(scrollToPageIndex)};
       if (scrollToPageIndex !== null) {
         const pageEls0 = Array.from(document.querySelectorAll(".paged-surface-page"));
@@ -1172,6 +1177,9 @@ async function measureRenderPageContextDom(
         anchorPageIndex: anchorPageEl ? pageEls.indexOf(anchorPageEl) : null,
         pageRects: pageEls.map(rectOf),
         pageBlockIds: pageEls.map(blockIdsOf),
+        pageFigureProblems: pageEls.map((_, index) => figureProblems
+          .filter(({ page, lastPage }) => page <= index + 1 && index + 1 <= lastPage)
+          .map(({ text }) => text)),
       };
     })();
   `, true);
