@@ -568,6 +568,14 @@ export const shape = {
     planeRequired: "平面が指定されていません",
     sceneBuildFailed: "3D形状を計算できませんでした",
   },
+  graph3dStill: {
+    part: "「{{name}}」", separator: "・", andMore: "{{parts}}ほか{{count}}個",
+    oldPicture: "前に保存した絵のままです", blank: "空欄になっています",
+    tooDense: "3D図は、細かすぎて描けないため、{{outcome}}。編集画面でその図を選ぶと、描き直した絵に替わります。",
+    failed: "3D図は、描けなかったため、{{outcome}}。編集画面でその図を選ぶと、描き直した絵に替わります。",
+    rough: "3D図の{{parts}}は、形が正しく描けていません。編集画面でその図を選ぶと、描き直した絵に替わります。",
+    missing: "3D図の{{parts}}は、計算できないため描かれていません（{{reason}}）。",
+  },
   graph3d: {
     menuSettings: "3D教材の設定…", previewFileName: "3D教材プレビュー.png", animationFileName: "3D教材アニメーション.png",
     animationExportName: "3Dアニメーション.{{extension}}", previewWaiting: "プレビュー更新待ち", aria: "3D教材",

@@ -90,6 +90,7 @@ import { documentMeasurementScript } from "./plugins/document-measurement";
 import { registerPluginIpc } from "./ipc/plugins";
 import { ExternalDocumentOpenQueue, forwardedLaunchRequests, launchRequestsFromArgv } from "./external-document-open";
 import { createLinkedMaterialFile, downloadMaterial, MaterialLinkReceiver } from "./material-link";
+import { FIGURE_PROBLEMS_ATTRIBUTE } from "@/lib/figure-problems";
 import { materialLinkOrigins } from "@/lib/material-link";
 import { registerMaterialsIpc } from "./ipc/materials";
 import { registerStorageIpc } from "./ipc/storage";
@@ -674,6 +675,7 @@ interface RenderPageContextDomMeasurement {
   anchorPageIndex: number | null;
   pageRects: RenderDomRect[];
   pageBlockIds: string[][];
+  pageFigureProblems: string[][];
 }
 
 function renderRectsIntersect(a: RenderRect, b: RenderRect): boolean {
@@ -1113,6 +1115,7 @@ async function renderAiPageContextPng(request: RenderPageContextRequest): Promis
       totalPages: measurement.pageRects.length,
       blockIds,
       splitBlockIds,
+      warnings: measurement.pageFigureProblems[capturePageIndex] ?? [],
     };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : te("electron.preview.renderFailed") };
@@ -1173,6 +1176,10 @@ async function measureRenderPageContextDom(
         });
         return Array.from(ids);
       }
+      function figureProblemsOf(pageEl) {
+        return Array.from(pageEl.querySelectorAll("[${FIGURE_PROBLEMS_ATTRIBUTE}]"))
+          .flatMap((element) => JSON.parse(element.getAttribute("${FIGURE_PROBLEMS_ATTRIBUTE}")));
+      }
       const scrollToPageIndex = ${JSON.stringify(scrollToPageIndex)};
       if (scrollToPageIndex !== null) {
         const pageEls0 = Array.from(document.querySelectorAll(".paged-surface-page"));
@@ -1195,6 +1202,7 @@ async function measureRenderPageContextDom(
         anchorPageIndex: anchorPageEl ? pageEls.indexOf(anchorPageEl) : null,
         pageRects: pageEls.map(rectOf),
         pageBlockIds: pageEls.map(blockIdsOf),
+        pageFigureProblems: pageEls.map(figureProblemsOf),
       };
     })();
   `, true);

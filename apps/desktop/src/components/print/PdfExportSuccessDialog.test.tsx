@@ -34,10 +34,10 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-async function renderDialog(format?: "pdf" | "tex") {
+async function renderDialog(format?: "pdf" | "tex", problems: string[] = []) {
   const onClose = vi.fn();
   await act(async () => {
-    root.render(<PdfExportSuccessDialog format={format} filePath="/Users/test/Downloads/教材.pdf" onClose={onClose} />);
+    root.render(<PdfExportSuccessDialog format={format} file={{ filePath: "/Users/test/Downloads/教材.pdf", problems }} onClose={onClose} />);
   });
   await act(async () => {
     await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
@@ -63,6 +63,15 @@ describe("PdfExportSuccessDialog", () => {
     expect(surface.querySelector("code")?.getAttribute("title")).toBe("/Users/test/Downloads/教材.pdf");
     expect(surface.querySelectorAll('[aria-label="閉じる"]')).toHaveLength(1);
     expect(surface.querySelector("footer")).toBeNull();
+  });
+
+  it("says which figures are not in the file as authored, and nothing when all are", async () => {
+    await renderDialog();
+    expect(dialog()?.querySelector('[data-testid="saved-figure-problems"]')).toBeNull();
+
+    await renderDialog("pdf", ["1ページ: あ", "2ページ: い", "3ページ: う", "4ページ: え", "5ページ: お"]);
+    const items = Array.from(dialog()!.querySelectorAll('[data-testid="saved-figure-problems"] li'), (item) => item.textContent);
+    expect(items).toEqual(["1ページ: あ", "2ページ: い", "3ページ: う", "ほか2件"]);
   });
 
   it("names the TeX export when the TeX file was written", async () => {

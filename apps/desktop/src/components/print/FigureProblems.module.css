@@ -1,0 +1,32 @@
+.message {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  white-space: normal;
+}
+
+.title {
+  margin: 0;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  font-weight: 400;
+  list-style: none;
+}
+
+/* 保存の完了ダイアログの中。面と文字は保存先のパスの欄に合わせる。 */
+.panel {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.icon {
+  flex: none;
+  color: var(--warning);
+}

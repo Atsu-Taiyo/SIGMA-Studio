@@ -3,9 +3,15 @@ import { useContext, useMemo } from "react";
 import type { OverlayAsset, OverlayGraph3DShape } from "@/features/document";
 import { getGraph3DPreviewSourceHash } from "@/features/drawing";
 import { Graph3DStaticLabelOverlay } from "@/features/rendering/adapters/react";
-import { createGraph3DSceneSvg } from "@/features/rendering/adapters/svg/graph3d-scene-svg";
+import {
+  drawGraph3DStill,
+  findGraph3DMissingParts,
+  type Graph3DStillDrawing,
+} from "@/features/rendering/adapters/svg/graph3d-still-drawing";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
+import { FIGURE_PROBLEMS_ATTRIBUTE } from "@/lib/figure-problems";
 
+import { describeGraph3DStillProblems } from "./graph3d-still-problems";
 import { PrintedSurfaceContext } from "./printed-surface-context";
 
 const tShape = createCurrentLocaleTranslator("shape");
@@ -13,9 +19,15 @@ const tShape = createCurrentLocaleTranslator("shape");
 /** Line widths are fixed in px, so the drawing is made at the density of the pictures AI tools store. */
 const PRINTED_SCENE_SCALE = 2;
 
-/** The figure was changed after its stored picture was made. */
+/** Earlier versions could store a picture taken of a figure already out of the page: 3px wide. */
+const MIN_PICTURE_SIDE = 8;
+
+/** The figure was changed after its stored picture was made, or the picture shows nothing of it. */
 export function isGraph3DPictureStale(shape: OverlayGraph3DShape, picture: OverlayAsset | undefined): boolean {
-  return Boolean(picture && shape.props.previewSourceHash !== getGraph3DPreviewSourceHash(shape.props.spec));
+  return Boolean(picture && (
+    Math.min(picture.props.w, picture.props.h) < MIN_PICTURE_SIDE
+    || shape.props.previewSourceHash !== getGraph3DPreviewSourceHash(shape.props.spec)
+  ));
 }
 
 /** A 3D figure where no live view draws it: its stored picture, or the canvas's note that one is due. */
@@ -27,14 +39,19 @@ export function Graph3DStill({ shape, picture }: {
   const { spec, w, h } = shape.props;
   const stale = isGraph3DPictureStale(shape, picture);
   // Paper cannot wait for the live view, so the figure itself is drawn instead of the note.
-  const drawn = useMemo(
-    () => printed && (!picture || stale) ? drawScene(spec, w, h) : null,
+  const printing = useMemo(
+    () => printed ? printFigure(spec, w, h, !picture || stale) : null,
     [h, picture, printed, spec, stale, w],
   );
-  const src = drawn ?? picture?.props.src;
+  const src = printing?.src ?? picture?.props.src;
+  const problems = printing ? describeGraph3DStillProblems(printing.problems, { oldPicture: Boolean(picture) }, tShape) : [];
+  // Never shown: `PagedRenderSurface` reads it off the page and reports it outside the paper.
+  const report = problems.length > 0 && (
+    <span hidden data-figure-id={shape.id} {...{ [FIGURE_PROBLEMS_ATTRIBUTE]: JSON.stringify(problems) }} />
+  );
 
   if (!src) {
-    return printed ? null : (
+    return printed ? report : (
       <div className="overlay-graph3d-placeholder" aria-label={tShape("graph3d.aria")}>
         <span aria-hidden="true">3D</span>
       </div>
@@ -42,6 +59,7 @@ export function Graph3DStill({ shape, picture }: {
   }
   return (
     <>
+      {report}
       {/* Derived data URLs are already canonical local assets; Next image optimization cannot improve them. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
@@ -56,8 +74,14 @@ export function Graph3DStill({ shape, picture }: {
   );
 }
 
-/** Null when the figure is too large to draw without a GPU; the caller then prints what it has. */
-function drawScene(spec: OverlayGraph3DShape["props"]["spec"], w: number, h: number): string | null {
-  const svg = createGraph3DSceneSvg(spec, { width: w * PRINTED_SCENE_SCALE, height: h * PRINTED_SCENE_SCALE })?.svg;
-  return svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` : null;
+/** Without a drawing (`src` null) the figure is printed as it was stored, or not at all. */
+function printFigure(
+  spec: OverlayGraph3DShape["props"]["spec"],
+  w: number,
+  h: number,
+  redraw: boolean,
+): { src: string | null; problems: Graph3DStillDrawing["problems"] } {
+  if (!redraw) return { src: null, problems: findGraph3DMissingParts(spec) };
+  const { svg, problems } = drawGraph3DStill(spec, { width: w * PRINTED_SCENE_SCALE, height: h * PRINTED_SCENE_SCALE });
+  return { src: svg && `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, problems };
 }

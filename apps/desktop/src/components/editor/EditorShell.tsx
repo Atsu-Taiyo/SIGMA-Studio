@@ -3184,7 +3184,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // Automatic re-anchor after a deletion: coalesce into the deletion's undo entry.
   const reanchorOverlay = (overlay: PageOverlay) => writeOverlay(overlay, { history: "coalesce" });
 
-  const { format: printFormat, previewOpen, setPreviewOpen, pdfExporting, exportedPdfPath, setExportedPdfPath, pdfExportError, dismissPdfExportError, printPreviewRenderState, setPrintPreviewRenderState, openPrintPreview, exportPdf, openPrintWindow } = useDocumentPrintController({
+  const { format: printFormat, previewOpen, setPreviewOpen, pdfExporting, exportedFile, setExportedFile, pdfExportError, dismissPdfExportError, printPreviewRenderState, setPrintPreviewRenderState, openPrintPreview, exportPdf, openPrintWindow } = useDocumentPrintController({
     isDesktopApp,
     isEmbedded,
     getDocument: getCurrentSessionDocument,
@@ -3201,7 +3201,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     isEmbedded,
     selection: overlaySelection,
     getDocument: getCurrentSessionDocument,
-    onExported: setExportedPdfPath,
+    onExported: setExportedFile,
   });
 
   const getActiveTextTarget = (): "document" | "overlay" | "comment" => {
@@ -5704,7 +5704,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       <EditorPrintPreview format={printFormat} previewOpen={previewOpen} document={document} problemDisplay={problemDisplayActive ? problemDisplay : undefined} renderState={printPreviewRenderState} pdfExporting={pdfExporting} exportError={pdfExportError} onDismissExportError={dismissPdfExportError} isDesktopApp={isDesktopApp} isEmbedded={isEmbedded} onRenderStateChange={setPrintPreviewRenderState} onExport={() => void exportPdf()} onOpenExternal={() => void openPrintWindow()} onClose={() => setPreviewOpen(false)} tE={tE} />
 
       {selectionPdfExport}
-      {exportedPdfPath && <PdfExportSuccessDialog format={printFormat} filePath={exportedPdfPath} onClose={() => setExportedPdfPath(null)} />}
+      {exportedFile && <PdfExportSuccessDialog format={printFormat} file={exportedFile} onClose={() => setExportedFile(null)} />}
 
       <NewMaterialCreatedDialog notice={createdMaterialNotice} onClose={() => setCreatedMaterialNotice(null)} />
       <MaterialLinkFailureDialog failure={materialLinkFailure} onClose={() => setMaterialLinkFailure(null)} />

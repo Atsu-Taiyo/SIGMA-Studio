@@ -7,9 +7,7 @@ import {
 // 深いパスで引くのは意図的。`@/features/rendering/adapters/svg` の index は
 // react-static-renderers を再輸出しており、index 経由にすると MCP プロセスへ
 // react-dom/server が入る (features/rendering/architecture.test.ts の publicEntrypoints 参照)。
-import {
-  createGraph3DSceneSvg,
-} from "@/features/rendering/adapters/svg/graph3d-scene-svg";
+import { drawGraph3DStill } from "@/features/rendering/adapters/svg/graph3d-still-drawing";
 import type { Graph3DSpec } from "@/features/document";
 
 import { loadAiRenderBridgeInfo, type RenderSvgResult } from "../electron/ai-render-bridge";
@@ -69,13 +67,18 @@ export async function renderGraph3DPreviewPng(
       continue;
     }
 
-    const drawing = createGraph3DSceneSvg(spec, { width, height });
-    if (!drawing) {
-      warnings.push("3D図版を描画できませんでした。specのカメラとサイズを確認してください。");
+    const drawing = drawGraph3DStill(spec, { width, height });
+    if (drawing.svg === null) {
+      warnings.push(drawing.problems.some(({ kind }) => kind === "tooDense")
+        ? "3D図版の面数が多すぎるため静止画を作成しませんでした。要素を減らしてください。"
+        : "3D図版を描画できませんでした。specのカメラとサイズを確認してください。");
       return { source: "none", warnings };
     }
-    if (drawing.svg === null) {
-      warnings.push("3D図版の面数が多すぎるため静止画を作成しませんでした。resolutionを下げてください。");
+    // Stored, the picture would count as the current one everywhere, the printed page included. Parts
+    // that cannot be computed are in the tool result already (`sceneIssues`), and no picture has them.
+    const rough = drawing.problems.flatMap((problem) => problem.kind === "rough" ? [problem.part] : []);
+    if (rough.length > 0) {
+      warnings.push(`3D図版の要素(${rough.join("、")})の形を保って描ける細かさにならないため静止画を作成しませんでした。要素を減らすか、薄い部分を厚くしてください。`);
       return { source: "none", warnings };
     }
 

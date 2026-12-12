@@ -59,6 +59,12 @@ formulas/ がある場合は、標準の組版に移せなかった式 (Web専�
     savedTitle: "PDFを保存しました",
     savedBody: "PDFをこのPCに保存しました。",
   },
+  figureProblems: {
+    title: "正しく出ない図があります",
+    onPage: "{{page}}ページ: {{message}}",
+    more: "ほか{{count}}件",
+    close: "知らせを閉じる",
+  },
   pagination: {
     page: "ページ {{page}} / {{total}}",
     preview: "ページプレビュー",

@@ -23,6 +23,7 @@ import {
   type OutputProfileName,
 } from "@/features/document";
 import { isProblemDisplayFiltered, type ProblemDisplayFilter } from "@/features/rendering/core";
+import { readFigureProblems, type FigureProblem } from "@/lib/figure-problems";
 import { getPrintableDocument } from "@/lib/print-renderer";
 import { PRINT_PREPARATION_TIMEOUT_MS } from "@/lib/print-preparation";
 import { getProblemNumberMap } from "@/lib/problem-numbering";
@@ -46,7 +47,11 @@ export interface PagedRenderStateSnapshot {
   pageWidthMm: number;
   pageHeightMm: number;
   state: PagedRenderState;
+  /** Figures that do not print as authored. The paper does not say so, so whoever exports it must. */
+  problems: readonly string[];
 }
+
+const NO_PROBLEMS: readonly FigureProblem[] = [];
 
 export interface PagedRenderSurfaceProps {
   document: SigmaDocument;
@@ -98,6 +103,7 @@ export function PagedRenderSurface({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const pagesRef = useRef<HTMLDivElement | null>(null);
   const [pageCount, setPageCount] = useState(0);
+  const [figureProblems, setFigureProblems] = useState(NO_PROBLEMS);
   const [preparationStage, setPreparationStage] = useState<"assets" | "layout" | "pages">("assets");
   const [state, setState] = useState<PagedRenderState>("pending");
   const [renderedDocument, setRenderedDocument] = useState<SigmaDocument | null>(null);
@@ -170,6 +176,8 @@ export function PagedRenderSurface({
       window.clearTimeout(deadlineTimer);
       cutSignature = signature;
       setPageCount(written);
+      const problems = measurementOnly ? NO_PROBLEMS : readFigureProblems(pages.querySelectorAll(".paged-surface-page"));
+      setFigureProblems(problems.length > 0 ? problems : NO_PROBLEMS);
       setRevision((current) => current + 1);
       setRenderedDocument(printable);
       setState("ready");
@@ -292,6 +300,11 @@ export function PagedRenderSurface({
   }, [printable, retryRevision, measurementOnly]);
 
   const displayState = renderedDocument === printable ? state : "pending";
+  const problems = useMemo(
+    () => (displayState === "ready" ? figureProblems : NO_PROBLEMS)
+      .map(({ page, message }) => t("figureProblems.onPage", { page, message })),
+    [displayState, figureProblems, t],
+  );
 
   const retryPagination = () => {
     setPageCount(0);
@@ -307,8 +320,9 @@ export function PagedRenderSurface({
       pageCount: displayState === "ready" ? pageCount : 0,
       pageWidthMm: paper.widthMm,
       pageHeightMm: paper.heightMm,
+      problems,
     });
-  }, [displayState, onRenderStateChange, pageCount, paper.heightMm, paper.widthMm, revision, surfaceId]);
+  }, [displayState, onRenderStateChange, pageCount, paper.heightMm, paper.widthMm, problems, revision, surfaceId]);
 
   return (
     <div
@@ -320,6 +334,7 @@ export function PagedRenderSurface({
       data-paged-surface-revision={revision}
       data-paged-surface-page-width-mm={paper.widthMm}
       data-paged-surface-page-height-mm={paper.heightMm}
+      data-paged-surface-problems={problems.length > 0 ? JSON.stringify(problems) : undefined}
     >
       <style>{`@media print { @page { size: ${paper.widthMm}mm ${paper.heightMm}mm; margin: 0; } }`}</style>
       {displayState === "pending" && (

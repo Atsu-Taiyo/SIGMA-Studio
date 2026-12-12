@@ -617,6 +617,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
           pageWidthMm: result.pageWidthMm,
           pageHeightMm: result.pageHeightMm,
           bytes: result.bytes,
+          ...(result.warnings ? { warnings: result.warnings } : {}),
         },
       });
     }

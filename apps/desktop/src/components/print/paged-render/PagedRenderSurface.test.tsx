@@ -207,6 +207,28 @@ describe("PagedRenderSurface", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("tells whoever exports the pages which figures do not print as authored", async () => {
+    const messages = ["3D図は前に保存した絵のままです。"];
+    vi.mocked(readCanvasLayoutSignature).mockReturnValue("settled");
+    vi.mocked(readPagedCanvasMetrics).mockReturnValue({ pageCount: 2, pageWidthPx: 700, pageHeightPx: 970, pageStridePx: 1006 });
+    vi.mocked(buildPageWindows).mockImplementation(({ container: pages }) => {
+      pages.innerHTML = '<div class="paged-surface-page"></div><div class="paged-surface-page"><span hidden></span></div>';
+      const report = pages.querySelector("span")!;
+      report.setAttribute("data-figure-id", "figure");
+      report.setAttribute("data-figure-problems", JSON.stringify(messages));
+      return 2;
+    });
+    const onRenderStateChange = vi.fn();
+    const value = { pageLayout: { paperSize: "a4", orientation: "portrait" }, outputProfiles: {} } as unknown as SigmaDocument;
+    await act(async () => root.render(<PagedRenderSurface document={value} profile="teacher" onRenderStateChange={onRenderStateChange} />));
+    expect(onRenderStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ state: "pending", problems: [] }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+
+    const problems = ["2ページ: 3D図は前に保存した絵のままです。"];
+    expect(onRenderStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ state: "ready", problems }));
+    expect(JSON.parse(container.querySelector(".paged-surface")!.getAttribute("data-paged-surface-problems")!)).toEqual(problems);
+  });
+
   it("invalidates a ready revision on late mutations and bounds the new settling attempt", async () => {
     vi.mocked(readCanvasLayoutSignature).mockReturnValue("settled");
     vi.mocked(readPagedCanvasMetrics).mockReturnValue({ pageCount: 1, pageWidthPx: 700, pageHeightPx: 970, pageStridePx: 1006 });

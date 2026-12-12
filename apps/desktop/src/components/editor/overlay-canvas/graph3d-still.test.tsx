@@ -1,12 +1,16 @@
+// @vitest-environment happy-dom
+
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import type { OverlayAsset, OverlayGraph3DShape } from "@/features/document";
 import { createGraph3DSpecPreset, getGraph3DPreviewSourceHash } from "@/features/drawing";
+import { FIGURE_PROBLEMS_ATTRIBUTE } from "@/lib/figure-problems";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createTranslator } from "@/lib/i18n";
 
-import { Graph3DStill } from "./graph3d-still";
+import { denseGraph3DSpec } from "../../../../tests/electron/pdf-dense-graph3d.fixture";
+import { Graph3DStill, isGraph3DPictureStale } from "./graph3d-still";
 import { PrintedSurfaceContext } from "./printed-surface-context";
 
 const spec = createGraph3DSpecPreset("revolution", buildGraph3DPresetNames(createTranslator("ja", "shape")));
@@ -56,7 +60,58 @@ describe("Graph3DStill", () => {
     expect(render(true, current, stored)).toBe(render(false, current, stored));
   });
 
-  it("leaves the place empty when the figure cannot be drawn at all", () => {
-    expect(render(true, { ...shape, props: { ...shape.props, w: 0 } })).toBe("");
+  it("does not print a picture that shows nothing of the figure", () => {
+    const current = {
+      ...shape,
+      props: { ...shape.props, previewAssetId: "picture", previewSourceHash: getGraph3DPreviewSourceHash(spec) },
+    };
+    const speck = { ...stored, props: { ...stored.props, w: 3, h: 3 } } as OverlayAsset;
+    expect(isGraph3DPictureStale(current, stored)).toBe(false);
+    expect(isGraph3DPictureStale(current, speck)).toBe(true);
+    expect(render(true, current, speck)).toContain("data:image/svg+xml");
+  });
+
+  describe("a figure too dense to draw as it is authored", () => {
+    const dense = denseGraph3DSpec();
+    const tooDense = denseGraph3DSpec(60);
+    const figure = (current: typeof dense, hash?: string): OverlayGraph3DShape => ({
+      ...shape, props: { ...shape.props, spec: current, ...(hash ? { previewAssetId: "picture", previewSourceHash: hash } : {}) },
+    });
+    const problems = (markup: string) => {
+      const value = new DOMParser().parseFromString(markup, "text/html").querySelector(`[${FIGURE_PROBLEMS_ATTRIBUTE}]`);
+      return value ? JSON.parse(value.getAttribute(FIGURE_PROBLEMS_ATTRIBUTE)!) as string[] : [];
+    };
+
+    it("is printed as it is now, whether an older picture was stored or none", () => {
+      for (const printed of [render(true, figure(dense, "older"), stored), render(true, figure(dense))]) {
+        expect(printed).toContain("data:image/svg+xml");
+        expect(printed).not.toContain(STORED_SRC);
+        expect(problems(printed)).toEqual([]);
+      }
+    });
+
+    it("is reported when no density fits, with what is printed instead", () => {
+      const old = render(true, figure(tooDense, "older"), stored);
+      expect(old).toContain(STORED_SRC);
+      expect(problems(old)).toEqual([expect.stringContaining("前に保存した絵")]);
+
+      const blank = render(true, figure(tooDense));
+      expect(blank).not.toContain("<img");
+      expect(problems(blank)).toEqual([expect.stringContaining("空欄")]);
+    });
+
+    it("is not reported on the canvas, where the figure carries its own note", () => {
+      expect(problems(render(false, figure(tooDense, "older"), stored))).toEqual([]);
+    });
+  });
+
+  it("reports a part that no picture has, though the stored one is up to date", () => {
+    const broken = { ...spec, objects: [...spec.objects, { ...denseGraph3DSpec().objects[0]!, id: "broken", name: "壊れた立体", inequalities: ["x^2+"] }] } as typeof spec;
+    const printed = render(true, {
+      ...shape,
+      props: { ...shape.props, spec: broken, previewAssetId: "picture", previewSourceHash: getGraph3DPreviewSourceHash(broken) },
+    }, stored);
+    expect(printed).toContain(STORED_SRC);
+    expect(printed).toContain("壊れた立体");
   });
 });

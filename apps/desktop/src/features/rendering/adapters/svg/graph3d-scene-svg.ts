@@ -72,6 +72,12 @@ export interface Graph3DSceneSvgResult {
   truncated: boolean;
 }
 
+/** What one sampled figure came to: its picture, or how far it has to be thinned out to have one. */
+export type Graph3DScenePainting =
+  | { svg: string; scene: Graph3DSceneGeometry }
+  /** `fit` multiplies the figure's density (below 1) to bring it near the budget it broke. */
+  | { svg: null; fit: number };
+
 export interface Graph3DSceneSvgOptions {
   width: number;
   height: number;
@@ -155,12 +161,26 @@ export function createGraph3DSceneSvg(
   // The ceiling is put on the authored density first and the quality factor applied to what is
   // left: capping afterwards would let an authored 128 arrive as a proportional 83 and march a
   // single solid past the whole picture's triangle budget on its own.
-  const renderSpec = createGraph3DRenderSpec(
-    clampGraph3DHeadlessResolution(spec),
-    options.quality ?? "balanced",
+  const painting = paintGraph3DScene(
+    createGraph3DRenderSpec(clampGraph3DHeadlessResolution(spec), options.quality ?? "balanced"),
+    { width, height },
   );
-  if (estimateGraph3DSampleCells(renderSpec) > MAX_GRAPH3D_HEADLESS_SAMPLE_CELLS) {
-    return { svg: null, width, height, truncated: true };
+  return painting && { svg: painting.svg, width, height, truncated: painting.svg === null };
+}
+
+/**
+ * Paints a figure at exactly the density it carries. Null when the scene cannot be computed.
+ *
+ * Sampling cost is cubic in a marched solid's resolution and its faces are quadratic, which is what
+ * `fit` inverts. A surface costs less than that, so one step may not be enough.
+ */
+export function paintGraph3DScene(
+  renderSpec: Graph3DSpec,
+  { width, height }: { width: number; height: number },
+): Graph3DScenePainting | null {
+  const cells = estimateGraph3DSampleCells(renderSpec);
+  if (cells > MAX_GRAPH3D_HEADLESS_SAMPLE_CELLS) {
+    return { svg: null, fit: Math.cbrt(MAX_GRAPH3D_HEADLESS_SAMPLE_CELLS / cells) };
   }
 
   let scene: Graph3DSceneGeometry;
@@ -170,8 +190,9 @@ export function createGraph3DSceneSvg(
     return null;
   }
 
-  if (countScenePrimitives(scene) > MAX_GRAPH3D_SVG_PRIMITIVES) {
-    return { svg: null, width, height, truncated: true };
+  const primitives = countScenePrimitives(scene);
+  if (primitives > MAX_GRAPH3D_SVG_PRIMITIVES) {
+    return { svg: null, fit: Math.sqrt(MAX_GRAPH3D_SVG_PRIMITIVES / primitives) };
   }
 
   const view = renderSpec.view;
@@ -201,7 +222,7 @@ export function createGraph3DSceneSvg(
     "</svg>",
   ].join("");
 
-  return { svg, width, height, truncated: false };
+  return { svg, scene };
 }
 
 /**

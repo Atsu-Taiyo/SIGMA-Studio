@@ -53,6 +53,8 @@ export interface PdfExportResult {
   pageWidthMm: number;
   pageHeightMm: number;
   bytes: number;
+  /** Figures that are not in the pages as authored; absent when every one is. */
+  warnings?: string[];
 }
 
 export interface DocumentPreviewRequest {
@@ -71,6 +73,8 @@ export interface DocumentPreviewResult {
   bytes?: number;
   pngDir?: string;
   pngFiles?: string[];
+  /** Figures that are not in the pages as authored; absent when every one is. */
+  warnings?: string[];
 }
 
 /**
@@ -91,6 +95,7 @@ export async function exportPdf(request: PdfExportRequest): Promise<PdfExportRes
     pageWidthMm: result.pageWidthMm,
     pageHeightMm: result.pageHeightMm,
     bytes: result.bytes!,
+    ...(result.warnings ? { warnings: result.warnings } : {}),
   };
 }
 
@@ -124,7 +129,7 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
       const source = await ChromiumPage.open(browser, assets, SOURCE_VIEWPORT, documentJson);
       await source.addInitScript(renderBridgeScript(request.locale));
       await source.navigate(`${ORIGIN}/print.html?renderId=${RENDER_ID}&profile=${encodeURIComponent(profile)}`);
-      const expectation = await waitForSettledSurface(source);
+      const { problems, ...expectation } = await waitForSettledSurface(source);
 
       const pdf = output
         ? await renderPdfOutputSession(source.target(browser, assets), expectation).catch((error: unknown) => {
@@ -161,6 +166,7 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
           pageHeightMm: expectation.pageHeightMm,
           ...(output && pdf ? { pdf: output, bytes: pdf.length } : {}),
           ...(pngDirectory ? { pngDir: pngDirectory, pngFiles } : {}),
+          ...(problems.length > 0 ? { warnings: problems } : {}),
         };
       } finally {
         await pdfStage?.discard();
@@ -424,16 +430,17 @@ interface SurfaceState extends PdfOutputSessionExpectation {
   state: string | null;
   stage: string | null;
   message: string | null;
+  problems: string[];
 }
 
 /** Waits like the app's export button does: a ready surface whose revision no longer changes. */
-async function waitForSettledSurface(page: ChromiumPage): Promise<PdfOutputSessionExpectation> {
+async function waitForSettledSurface(page: ChromiumPage): Promise<PdfOutputSessionExpectation & { problems: string[] }> {
   const deadline = Date.now() + PRINT_PREVIEW_TIMEOUT_MS;
   let stable: { revision: number; since: number } | undefined;
   for (;;) {
     const surface = await page.evaluate<SurfaceState | null>(`(() => {
       const failed = document.querySelector('[data-print-load-state="error"]');
-      if (failed) return { state: "error", stage: null, message: failed.textContent, surfaceId: "", revision: 0, pageCount: 0, pageWidthMm: 0, pageHeightMm: 0 };
+      if (failed) return { state: "error", stage: null, message: failed.textContent, surfaceId: "", revision: 0, pageCount: 0, pageWidthMm: 0, pageHeightMm: 0, problems: [] };
       const surface = document.querySelector(".paged-surface");
       if (!surface) return null;
       const number = (name) => Number(surface.getAttribute(name) ?? "0");
@@ -447,6 +454,7 @@ async function waitForSettledSurface(page: ChromiumPage): Promise<PdfOutputSessi
         pageCount: number("data-paged-surface-page-count"),
         pageWidthMm: number("data-paged-surface-page-width-mm"),
         pageHeightMm: number("data-paged-surface-page-height-mm"),
+        problems: JSON.parse(surface.getAttribute("data-paged-surface-problems") ?? "[]"),
       };
     })()`);
     if (surface?.state === "error") {
@@ -459,8 +467,8 @@ async function waitForSettledSurface(page: ChromiumPage): Promise<PdfOutputSessi
     if (surface?.state === "ready" && surface.pageCount > 0) {
       if (stable?.revision !== surface.revision) stable = { revision: surface.revision, since: now };
       else if (now - stable.since >= STABLE_REVISION_MS) {
-        const { surfaceId, revision, pageCount, pageWidthMm, pageHeightMm } = surface;
-        return { surfaceId, revision, pageCount, pageWidthMm, pageHeightMm };
+        const { surfaceId, revision, pageCount, pageWidthMm, pageHeightMm, problems } = surface;
+        return { surfaceId, revision, pageCount, pageWidthMm, pageHeightMm, problems };
       }
     } else {
       stable = undefined;

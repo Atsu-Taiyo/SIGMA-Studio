@@ -62,6 +62,12 @@ If formulas/ is present, it holds expressions requiring a native replacement (we
     savedTitle: "PDF saved",
     savedBody: "The PDF was saved to this computer.",
   },
+  figureProblems: {
+    title: "Some figures will not come out right",
+    onPage: "Page {{page}}: {{message}}",
+    more: "{{count}} more",
+    close: "Dismiss notice",
+  },
   pagination: {
     page: "Page {{page}} of {{total}}",
     preview: "Page preview",

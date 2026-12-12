@@ -13,6 +13,7 @@ import type { ObjectValue } from "@/features/collaboration/model/value";
 import type { InlineNode, ParagraphNode, SigmaDocument } from "@/features/document";
 import { editingGuidesMaterial, EMPTY_TITLES_SPAN_PX, emptyTitlesSpan, FIGURE_LABELS, GUIDE_WORDS } from "../electron/pdf-editing-guides.fixture";
 import { b4TwoColumnMaterial } from "../electron/pdf-output-regression.fixture";
+import { denseGraph3DSpec, graph3DMaterial } from "../electron/pdf-dense-graph3d.fixture";
 import { comparePageImages, comparePageTextPositions, evaluatePageParity, inspectPdf } from "../electron/pdf-parity-metrics";
 import { BUNDLED_FONT, PT_PER_MM } from "../helpers/pdf-file";
 import { CLI_PARITY_MATERIALS, licensedSvg, parityProbeMaterial, readReference, type CliParityMaterial, type ProbeDefect } from "./pdf-parity-reference";
@@ -288,6 +289,21 @@ test("empty titles, formulas and figures print without the editor's guides", asy
   for (const label of Object.values(FIGURE_LABELS)) expect(printed).toContain(label);
   expect(printed.split("□").length - 1, "only the □ the author wrote").toBe(1);
   expect(Math.abs(emptyTitlesSpan(pages[0]!.textItems) - EMPTY_TITLES_SPAN_PX), "height of the empty titles, as in the app").toBeLessThan(2);
+});
+
+test("a 3D figure too dense to draw is named in the command's result, and one that can be drawn is not", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  const drawn = await pdf(server.share(graph3DMaterial("描ける図", denseGraph3DSpec(8), "older")), testInfo.outputPath("drawn.pdf"));
+  expect(drawn.output, JSON.stringify(drawn.output)).toMatchObject({ ok: true, data: { pageCount: 1 } });
+  expect(drawn.output.data).not.toHaveProperty("warnings");
+
+  const tooDense = server.share(graph3DMaterial("描けない図", denseGraph3DSpec(60), "older"));
+  const warnings = [expect.stringMatching(/^1ページ: .*細かすぎて描けない.*前に保存した絵/u)];
+  const refused = await pdf(tooDense, testInfo.outputPath("too-dense.pdf"));
+  expect(refused.output, JSON.stringify(refused.output)).toMatchObject({ ok: true, data: { pageCount: 1, warnings } });
+  // Another output profile is printed by another path in the CLI.
+  const student = await runCli(["--profile", path.join(directory, "profile"), "pdf", tooDense, testInfo.outputPath("student.pdf"), "--output-profile", "student"], env);
+  expect(student.output, JSON.stringify(student.output)).toMatchObject({ ok: true, data: { pageCount: 1, warnings } });
 });
 
 test("an image added in the app after sharing began (named by a UUID) is in the CLI's PDF", async ({}, testInfo) => {

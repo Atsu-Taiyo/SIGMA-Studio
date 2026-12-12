@@ -49,7 +49,7 @@ describe("renderGraph3DPreviewPng", () => {
     let rasterizerLoaded = false;
     const heavy: Graph3DSpec = {
       ...specOf("blank"),
-      objects: Array.from({ length: 8 }, (_, index) => ({
+      objects: Array.from({ length: 60 }, (_, index) => ({
         id: `solid_${index}`,
         kind: "boundedSolid" as const,
         inequalities: ["x^2 + y^2 + z^2 <= 1"],
@@ -70,6 +70,24 @@ describe("renderGraph3DPreviewPng", () => {
 
     expect(result.source).toBe("none");
     expect(rasterizerLoaded).toBe(false);
+  }, 60_000);
+
+  it("stores no picture of a figure that lost its shape to the budget, and says which part", async () => {
+    const bowl = {
+      kind: "boundedSolid" as const,
+      inequalities: ["x^2 + y^2 + z^2 <= 4", "x^2 + y^2 + z^2 >= 3.4", "z <= 0.5"],
+      bounds: { x: { min: "-2", max: "2" }, y: { min: "-2", max: "2" }, z: { min: "-2", max: "2" } },
+      resolution: 128,
+    };
+    const figure: Graph3DSpec = {
+      ...specOf("blank"),
+      objects: Array.from({ length: 8 }, (_, index) => ({ id: `bowl_${index}`, name: `器${index}`, ...bowl })),
+    };
+
+    const result = await renderGraph3DPreviewPng(depsWithout(), figure, SIZE);
+
+    expect(result.source).toBe("none");
+    expect(result.warnings.join()).toContain("器0");
   }, 60_000);
 
   it("refuses a canvas larger than the overlay asset pixel budget", async () => {
