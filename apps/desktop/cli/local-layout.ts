@@ -52,9 +52,9 @@ export async function inspectDocument(document: SigmaDocument, profile: PrintOut
   }
   // A figure entirely outside the page never produces a visible DOM box.
   // Respect the same solution/hint filtering as the print renderer.
+  const printable = getPrintableDocument(document, profile);
   if (snapshot?.shapes.length) {
-    const printable = getPrintableDocument(document, profile).pageLayout?.overlay?.overlaySnapshot;
-    for (const shape of printable?.shapes ?? []) {
+    for (const shape of printable.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []) {
       if (shape.hidden || shape.parentId || pages.has(shape.id) ||
           !["tableShape", "graph2dShape", "graph3dShape", "image"].includes(shape.type)) continue;
       const otherId = shape.anchor?.type === "block" ? shape.anchor.blockId : undefined;
@@ -68,8 +68,8 @@ export async function inspectDocument(document: SigmaDocument, profile: PrintOut
     return s?.anchor?.type === "shape" ? s.anchor.shapeId : s?.parentId ?? id;
   };
   const visible = issues.filter(issue => issue.code !== "overlap" || owner(issue.id) !== owner(issue.otherId ?? null));
-  const skipped = new Set([...reservedBlocks(document), ...visible.filter(issue => issue.code === "blank").map(issue => issue.id)]);
-  for (const block of walkDocumentBlocks(document)) {
+  const skipped = new Set([...reservedBlocks(printable), ...visible.filter(issue => issue.code === "blank").map(issue => issue.id)]);
+  for (const block of walkDocumentBlocks(printable)) {
     const page = pages.get(block.id);
     if (block.type === "paragraph" && !skipped.has(block.id) && isEmptyTopLevelTextFlowBlock(block)) {
       visible.push({ code: "blank", id: block.id, page: page ?? null });

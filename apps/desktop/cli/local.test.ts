@@ -79,6 +79,25 @@ it("warns without blocking on plain text equations, including styled runs and li
   ] } } });
 });
 
+it("only checks blank paragraphs in solutions included in the output profile", async () => {
+  await local("call", file, "edit_problem", "--input", JSON.stringify({ expectedRevision: revision,
+    edit: { action: "create", targetId: "END_OF_DOCUMENT", prompt: ["問題"], solution: ["解説"] } }));
+  const doc = JSON.parse(await readFile(file, "utf8"));
+  doc.content[1].solution.push({ id: "trailing", type: "paragraph", children: [{ type: "text", text: "" }] });
+  await writeFile(file, JSON.stringify(doc));
+  const mock = vi.spyOn(preview, "renderDocumentPreview").mockResolvedValue({
+    pageCount: 1, pageWidthMm: 210, pageHeightMm: 297, inspection: { issues: [], blocks: [], shapes: [] },
+  });
+  try {
+    expect(await local("check", file, "--paper", "--output-profile", "teacher")).toMatchObject({
+      exitCode: 1, output: { data: { issues: [{ code: "blank", id: "trailing" }] } },
+    });
+    expect(await local("check", file, "--paper", "--output-profile", "student")).toMatchObject({
+      output: { ok: true, data: { issues: [] } },
+    });
+  } finally { mock.mockRestore(); }
+});
+
 it("reloads a two-column solution with a graph and variation table anchored to its paragraphs", async () => {
   const edit = async (name: string, args: object) => {
     const result = await local("call", file, name, "--input", JSON.stringify({ expectedRevision: revision, ...args }));

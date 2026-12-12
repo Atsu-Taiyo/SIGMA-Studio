@@ -189,6 +189,7 @@ it("uses the Muse suggestion as the issued token's name", async () => {
   await click(button("Muse"));
   await click(button("トークンを発行"));
   expect(bridge.create).toHaveBeenCalledExactlyOnceWith("actor", { label: "Muse", access: "write", nodeIds: null, expiresInDays: 90 });
+  expect(dialog().querySelector('[role="alert"]')).toBeNull();
   await click(button("閉じる"));
   expect(dialog().querySelector("li")?.textContent).toContain("Muse");
 });
@@ -204,8 +205,21 @@ it("only grants creation on explicit opt-in and identifies it in the list", asyn
   await click(choice);
   await click(button("トークンを発行"));
   expect(bridge.create).toHaveBeenCalledWith("actor", expect.objectContaining({ access: "write", canCreate: true }));
+  expect(dialog().querySelector('[role="alert"]')).toBeNull();
   await click(button("閉じる"));
   expect(dialog().textContent).toContain("読み取り・編集・新規作成");
+});
+
+it.each([undefined, false])("warns alongside the secret when requested creation permission is %s", async canCreate => {
+  const bridge = fixture();
+  bridge.create.mockResolvedValue({ token: { ...token, access: "write", canCreate }, secret });
+  await mount(bridge);
+  await click(button("トークンを発行"));
+  await click(button("Muse"));
+  await click(dialog().querySelector<HTMLInputElement>('input[name="canCreate"]')!);
+  await click(button("トークンを発行"));
+  expect(dialog().querySelector<HTMLInputElement>('[aria-label="トークン"]')?.value).toBe(secret);
+  expect(dialog().querySelector('[role="alert"]')?.textContent).toContain("このトークンでは共有教材を作れません。サーバーの更新が必要です。");
 });
 
 it("shows service and account states without treating an error as an empty list", async () => {

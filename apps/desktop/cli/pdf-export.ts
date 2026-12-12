@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { copyFile, link, mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
+import { copyFile, link, mkdir, mkdtemp, open, readFile, readdir, rename, rm, rmdir, stat, writeFile, type FileHandle } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { SigmaDocument } from "@/features/document";
@@ -15,6 +15,7 @@ import {
   type PdfPrintPage,
 } from "../electron/pdf-output-session";
 import { storageAssetIds } from "../electron/collaboration/shared-assets";
+import { tryLockFileDescriptor } from "../electron/file-lock-native";
 import { AgentCliError } from "./agent-client";
 import { Chromium, findChromium, pdfLoadTimeoutMs } from "./chromium";
 import { interruptible } from "./interruption";
@@ -267,9 +268,9 @@ export async function preparePngDirectory(directory: string): Promise<string> {
  * Writes `count` page images to `directory` (checked by `preparePngDirectory`) as `page-1.png`, … all
  * or nothing. The pages are built in a staging folder inside `directory`, on the same filesystem, and
  * published only once all of them are written and the folder still holds nothing else. Each page is
- * linked in without replacing a file of the same name, and every set starts with `page-1.png`, so of
- * two exports to the same empty folder at once one publishes its pages and the other stops with
- * INVALID_OUTPUT before publishing any. `commit` finishes the rest of the export once the pages are out
+ * linked in without replacing a file of the same name. Comparisons can have no page names in common,
+ * so lock the folder from the final check through commit or rollback.
+ * `commit` finishes the rest of the export once the pages are out
  * (the PDF's rename). A failed export, `commit` included, takes back what it published and the folder it
  * created, so the same command can run again.
  */
@@ -285,6 +286,8 @@ export async function writePngPages(
     : error;
   const created = await mkdir(directory, { recursive: true }).catch((error: unknown) => { throw failure(error); });
   const published: string[] = [];
+  const lockPath = path.join(directory, PENDING_OUTPUT_PREFIX + "publish.lock");
+  let lock: FileHandle | undefined;
   let staging: string | undefined;
   try {
     staging = await mkdtemp(path.join(directory, PENDING_OUTPUT_PREFIX));
@@ -295,6 +298,14 @@ export async function writePngPages(
       if (!png) continue;
       await writeFile(path.join(staging, name), png, { mode: 0o644 });
       names.push(name);
+    }
+    // Only remove a pending file we created. An interrupted writer's file must never be taken over.
+    try {
+      lock = await open(lockPath, "wx", 0o600);
+      if (!tryLockFileDescriptor(lock.fd)) throw new Error("busy");
+    } catch {
+      throw new AgentCliError("INVALID_OUTPUT", `PNG 出力先を確保できませんでした: ${directory}`,
+        "ほかの書き出しが終わるのを待つか、ロックを使える保存先の新しいフォルダを --png-dir に指定してください。");
     }
     if ((await publishedPngEntries(directory)).length > 0) throw await pngDirectoryNotEmpty(directory);
     for (const name of names) {
@@ -316,6 +327,10 @@ export async function writePngPages(
     published.length = 0;
     throw failure(error);
   } finally {
+    if (lock) {
+      await lock.close();
+      await rm(lockPath, { force: true });
+    }
     if (staging) await rm(staging, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
     // Only an empty folder goes: another export may be publishing into the one this export created.
     if (created && !published.length) await rmdir(directory).catch(() => undefined);

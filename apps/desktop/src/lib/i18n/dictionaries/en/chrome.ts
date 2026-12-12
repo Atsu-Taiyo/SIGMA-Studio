@@ -34,6 +34,7 @@ export const chrome = {
       write: "Read and edit",
       writeHint: "Bot edits go live in shared materials immediately. Materials you can only view stay read-only.",
       canCreate: "Allow creating materials and folders",
+      creationUnavailable: "This token cannot create shared materials. The server needs to be updated.",
       writeCreate: "Read, edit and create",
       scope: "Scope",
       all: "All shared items",

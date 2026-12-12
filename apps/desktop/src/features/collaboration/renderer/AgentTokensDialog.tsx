@@ -240,7 +240,8 @@ function IssueAgentTokenDialog({ targets, retryTargets, create, onCreated, onClo
   const [days, setDays] = useState(String(AGENT_TOKEN_DEFAULT_DAYS));
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ReturnType<typeof errorKey>>();
-  const [secret, setSecret] = useState<string>();
+  const [issued, setIssued] = useState<CreatedAgentToken>();
+  const secret = issued?.secret;
   const [copy, setCopy] = useState<"ready" | "copied" | "error">("ready");
   const copyButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -265,6 +266,9 @@ function IssueAgentTokenDialog({ targets, retryTargets, create, onCreated, onClo
       <ModalBody>
         {secret ? (
           <Stack gap="md">
+            {canCreate && !issued.token.canCreate && (
+              <p role="alert" className={sharingStyles.error}>{t("collaboration.agentTokens.creationUnavailable")}</p>
+            )}
             <p className={styles.note}>{t("collaboration.agentTokens.secretHint")}</p>
             <Inline gap="sm">
               <input type="text" readOnly aria-label={t("collaboration.agentTokens.secretLabel")}
@@ -288,7 +292,7 @@ function IssueAgentTokenDialog({ targets, retryTargets, create, onCreated, onClo
             setBusy(true);
             void create({ label: name.trim(), access, ...(access === "write" && canCreate ? { canCreate: true } : {}),
               nodeIds: scope === "all" ? null : nodeIds, expiresInDays }).then(
-              result => { onCreated(result.token); setSecret(result.secret); },
+              result => { onCreated(result.token); setIssued(result); },
               error => setFailure(errorKey(error, "createError")),
             ).finally(() => setBusy(false));
           }}>

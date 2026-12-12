@@ -21,6 +21,7 @@ import {
   PLAYWRIGHT_VERSION,
 } from "./chromium";
 import { AgentCliError } from "./agent-client";
+import * as locks from "../electron/file-lock-native";
 import { inlineStoredImages, navigatePrintPage, preparePngDirectory, writePngPages } from "./pdf-export";
 import { describeFailure } from "./server-failure";
 import { readEmbeddedArchive, unpackPrintAssets } from "./print-assets";
@@ -776,6 +777,42 @@ it("publishes only one of two PNG exports to the same new folder at once, and ne
       expect(readFileSync(file, "utf8")).toBe(`${winner.label}-${index + 1}`);
     }
   }
+});
+
+it("never mixes concurrent comparisons that changed disjoint pages", async () => {
+  for (let round = 0; round < 12; round++) {
+    const folder = path.join(directory, `compare-${round}`);
+    mkdirSync(folder);
+    const ready = Promise.withResolvers<void>();
+    let waiting = 0;
+    const compare = (changed: number) => writePngPages(folder, 2, async index => {
+      if (index !== changed) return;
+      if (++waiting === 2) ready.resolve();
+      await ready.promise;
+      return Buffer.from(`material-${changed}`);
+    });
+    const results = await Promise.allSettled([compare(0), compare(1)]);
+    const winner = results.findIndex(result => result.status === "fulfilled");
+    expect(winner).toBeGreaterThanOrEqual(0);
+    expect(results[1 - winner]).toMatchObject({ status: "rejected", reason: { code: "INVALID_OUTPUT" } });
+    const page = `page-${winner + 1}.png`;
+    expect(readdirSync(folder)).toEqual([page]);
+    expect(readFileSync(path.join(folder, page), "utf8")).toBe(`material-${winner}`);
+  }
+});
+
+it("refuses to publish PNGs on a volume without locking and suggests another destination", async () => {
+  const folder = path.join(directory, "no-lock");
+  mkdirSync(folder);
+  const lock = vi.spyOn(locks, "tryLockFileDescriptor").mockImplementationOnce(() => {
+    throw Object.assign(new Error("unavailable"), { code: "ENOTSUP" });
+  });
+  try {
+    await expect(writePngPages(folder, 1, async () => Buffer.from("png"))).rejects.toMatchObject({
+      code: "INVALID_OUTPUT", nextAction: expect.stringContaining("--png-dir"),
+    });
+    expect(readdirSync(folder)).toEqual([]);
+  } finally { lock.mockRestore(); }
 });
 
 it("leaves no page, staging folder or created folder behind when a PNG export fails", async () => {
