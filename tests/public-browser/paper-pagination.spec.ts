@@ -133,8 +133,7 @@ for (const [name, blocks] of Object.entries(MATERIALS)) {
 // numbered-columns: 番号付きの問題の段組が、短い英数字の語より狭い。語の右端が段の端で切れていた。
 for (const name of ["split-list-1", "split-list-2", "numbered-columns-1", "numbered-columns-2"]) {
   test(`every character is on paper once: ${name}.sigma`, async ({ page }) => {
-    const material = JSON.parse(readFileSync(join(__dirname, "materials", `${name}.sigma`), "utf8")) as SigmaDocument;
-    await mountViewer(page, "paper", material);
+    await mountViewer(page, "paper", readMaterial(name));
 
     const result = await inspectPaper(page);
     expect(result.pageCount).toBeGreaterThan(4);
@@ -255,6 +254,32 @@ test("the title plate on a box's top edge is whole when the box is split", async
   expect(problems).toEqual([]);
 });
 
+// 途中で折り返せない長い数式は、段の右端で切れて、隣の段の字に重ならない。数式を隠しても段の外の画素が変わらないことで確かめる。
+test("a formula wider than its column does not cover the next column", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await mountViewer(page, "paper", readMaterial("long-formula"));
+  const formula = page.locator(".print-page-column .inline-math-node");
+  const formulaBox = (await formula.boundingBox())!;
+  const columnBox = (await page.locator(".print-page-column").first().boundingBox())!;
+  const neighborBox = (await page.locator(".print-page-column").nth(1).locator(".print-paragraph").boundingBox())!;
+  // 切らなければ、右の段の先頭の文に届く長さと高さ。
+  expect(formulaBox.x + formulaBox.width).toBeGreaterThan(neighborBox.x + 16);
+  expect(formulaBox.y).toBeLessThan(neighborBox.y + neighborBox.height);
+
+  const columnEnd = Math.ceil(columnBox.x + columnBox.width) + 1;
+  const capture = (left: number, right: number) => page.screenshot({
+    clip: { x: left, y: formulaBox.y - 8, width: right - left, height: formulaBox.height + 16 },
+  });
+  const captureBoth = async () => [await capture(columnBox.x, columnEnd), await capture(columnEnd, neighborBox.x + neighborBox.width)] as const;
+  const [columnWithFormula, neighborWithFormula] = await captureBoth();
+  await formula.evaluate((element) => {
+    element.style.visibility = "hidden";
+  });
+  const [columnWithout, neighborWithout] = await captureBoth();
+  expect(columnWithFormula.equals(columnWithout)).toBe(false);
+  expect(neighborWithFormula.equals(neighborWithout)).toBe(true);
+});
+
 // 測った後に中身が伸びても、段はページの本文の高さのままで、あふれた行をページの下に出さない。
 test("a column keeps the height of the page when its content grows", async ({ page }) => {
   await mountViewer(page, "paper", createDocument([paragraph("text", "本文")], { heightMm: 130, columnCount: 2 }));
@@ -368,6 +393,10 @@ async function readWrapWidth(page: Page) {
 function fillText(length: number, offset: number) {
   const characters = "漢字仮名交文章組版折返確認用例行幅段紙面測定描画同一値検査";
   return Array.from({ length }, (_, index) => characters[(index * 7 + length + offset) % characters.length]).join("");
+}
+
+function readMaterial(name: string) {
+  return JSON.parse(readFileSync(join(__dirname, "materials", `${name}.sigma`), "utf8")) as SigmaDocument;
 }
 
 function createDocument(

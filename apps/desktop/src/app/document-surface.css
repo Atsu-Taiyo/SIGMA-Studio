@@ -1391,13 +1391,18 @@ u:has(.math-preview) * {
   overflow: visible clip;
 }
 
+/* 長い数式は隣の段に重なるので、段の右端で切る。1px は枠の線のゆとり。 */
+.print-page-column:has(.inline-math-node) {
+  clip-path: inset(-1px -1px -1px -100vw);
+}
+
 /* 段に入りきらない語の折り返し。測る層と描く層で同じにする。 */
 .print-page-content-layer,
 .print-measure-layer {
   overflow-wrap: anywhere;
 }
 
-/* ページと同じ幅の箱。中をページの本文の層と同じだけ引っ込め、段も同じ式 (`--print-column-width`) で組む。 */
+/* ページと同じ幅の箱。中はページの本文の層と同じ位置で、段も同じ幅の式で組む。 */
 .print-measure-layer {
   position: absolute;
   top: 0;
@@ -1853,7 +1858,7 @@ li[data-list-marker-typography]::marker {
   padding-bottom: calc(max(0px, calc(var(--problem-number-text-offset-y, 0px) * -2)));
 }
 
-/* ページをまたいだ続きの断片。番号は見せず、本文の幅を決める列だけを残す。 */
+/* 続きの断片。番号は見せず、列の幅だけを残す。 */
 .print-problem-number.is-continued {
   height: 0;
   visibility: hidden;
