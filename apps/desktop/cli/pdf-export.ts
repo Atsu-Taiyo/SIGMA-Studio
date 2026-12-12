@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { copyFile, link, mkdir, mkdtemp, open, readFile, readdir, rename, rm, rmdir, stat, writeFile, type FileHandle } from "node:fs/promises";
+import { copyFile, link, lstat, mkdir, mkdtemp, open, readFile, readdir, rename, rm, rmdir, stat, writeFile, type FileHandle } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { SigmaDocument } from "@/features/document";
@@ -210,6 +210,12 @@ async function publishedPngEntries(directory: string): Promise<string[]> {
   return (await readdir(directory)).filter((name) => !name.startsWith(PENDING_OUTPUT_PREFIX));
 }
 
+async function currentPngLock(lock: FileHandle, file: string) {
+  const opened = await lock.stat({ bigint: true });
+  const current = await lstat(file, { bigint: true });
+  return opened.isFile() && opened.dev === current.dev && opened.ino === current.ino;
+}
+
 function pdfNotWritten(output: string, error: unknown): AgentCliError {
   return new AgentCliError("INVALID_OUTPUT", `PDF を書き込めませんでした: ${output}（${(error as NodeJS.ErrnoException).code ?? "UNKNOWN"}）`);
 }
@@ -288,6 +294,7 @@ export async function writePngPages(
   const published: string[] = [];
   const lockPath = path.join(directory, PENDING_OUTPUT_PREFIX + "publish.lock");
   let lock: FileHandle | undefined;
+  let ownsLock = false;
   let staging: string | undefined;
   try {
     staging = await mkdtemp(path.join(directory, PENDING_OUTPUT_PREFIX));
@@ -299,10 +306,12 @@ export async function writePngPages(
       await writeFile(path.join(staging, name), png, { mode: 0o644 });
       names.push(name);
     }
-    // Only remove a pending file we created. An interrupted writer's file must never be taken over.
+    // A killed writer leaves the file but loses its OS lock. A previous owner may
+    // also have unlinked our open file before we locked it, so check its identity.
     try {
-      lock = await open(lockPath, "wx", 0o600);
-      if (!tryLockFileDescriptor(lock.fd)) throw new Error("busy");
+      lock = await open(lockPath, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
+      ownsLock = tryLockFileDescriptor(lock.fd) && await currentPngLock(lock, lockPath);
+      if (!ownsLock) throw new Error("busy");
     } catch {
       throw new AgentCliError("INVALID_OUTPUT", `PNG 出力先を確保できませんでした: ${directory}`,
         "ほかの書き出しが終わるのを待つか、ロックを使える保存先の新しいフォルダを --png-dir に指定してください。");
@@ -328,8 +337,12 @@ export async function writePngPages(
     throw failure(error);
   } finally {
     if (lock) {
-      await lock.close();
-      await rm(lockPath, { force: true });
+      // Unlink while still holding the lock. A contender must never unlink the owner's file.
+      try {
+        if (ownsLock && await currentPngLock(lock, lockPath)) await rm(lockPath, { force: true });
+      } finally {
+        await lock.close();
+      }
     }
     if (staging) await rm(staging, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
     // Only an empty folder goes: another export may be publishing into the one this export created.

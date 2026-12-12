@@ -779,6 +779,27 @@ it("publishes only one of two PNG exports to the same new folder at once, and ne
   }
 });
 
+it("reuses an unlocked PNG publication file left by a stopped writer", async () => {
+  writeFileSync(path.join(directory, ".sigma-pending-publish.lock"), "");
+  const folder = await preparePngDirectory(directory);
+  const files = await writePngPages(folder, 1, async () => Buffer.from("retry"));
+  expect(readFileSync(files[0], "utf8")).toBe("retry");
+  expect(readdirSync(folder)).toEqual(["page-1.png"]);
+});
+
+it("does not publish or remove a replacement when the opened lock has been unlinked", async () => {
+  const file = path.join(directory, ".sigma-pending-publish.lock");
+  const tryLock = locks.tryLockFileDescriptor;
+  vi.spyOn(locks, "tryLockFileDescriptor").mockImplementationOnce(fd => {
+    // A previous owner removes its file after we open it. A new writer creates another.
+    rmSync(file);
+    writeFileSync(file, "");
+    return tryLock(fd);
+  });
+  await expect(writePngPages(directory, 1, async () => Buffer.from("stale"))).rejects.toMatchObject({ code: "INVALID_OUTPUT" });
+  expect(readdirSync(directory)).toEqual([path.basename(file)]);
+});
+
 it("never mixes concurrent comparisons that changed disjoint pages", async () => {
   for (let round = 0; round < 12; round++) {
     const folder = path.join(directory, `compare-${round}`);
@@ -811,7 +832,9 @@ it("refuses to publish PNGs on a volume without locking and suggests another des
     await expect(writePngPages(folder, 1, async () => Buffer.from("png"))).rejects.toMatchObject({
       code: "INVALID_OUTPUT", nextAction: expect.stringContaining("--png-dir"),
     });
-    expect(readdirSync(folder)).toEqual([]);
+    // A writer that never acquired the lock cannot safely unlink it.
+    expect(readdirSync(folder)).toEqual([".sigma-pending-publish.lock"]);
+    expect(await preparePngDirectory(folder)).toBe(folder);
   } finally { lock.mockRestore(); }
 });
 
