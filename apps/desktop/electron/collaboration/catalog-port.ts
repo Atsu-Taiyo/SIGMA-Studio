@@ -18,6 +18,8 @@ export function catalogSessionsPort(sessions: CollaborationSessions): CatalogSes
     activate: ids => sessions.activateCatalogDocuments(ids),
     start: (id, document) => sessions.start(id, document),
     flush: id => sessions.flush(id, true),
+    recordedTitle: id => sessions.recordedTitle(id),
+    retitle: (id, from, to) => sessions.retitle(id, from, to),
     recoverLocked: () => sessions.recoverLocked(),
     retainLocal: id => sessions.retainLocal(id),
     restrict: allowed => sessions.restrictCatalog(allowed),

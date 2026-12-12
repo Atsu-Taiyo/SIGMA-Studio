@@ -2,7 +2,7 @@ import { handleSessionPrompts } from "./session-prompts";
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -29,7 +29,8 @@ const capabilities: SharedCapabilities = {
  * loopback sharing server: the open material stays, keeps taking edits as a private one, and survives a restart.
  *
  * Before that the material is renamed from its title field (#548): the catalog, which names it in the library and
- * inactive tabs, ends on the last confirmed name, also when an earlier rename is slow or a rename fails.
+ * inactive tabs, ends on the name the material has on this PC, also when an earlier rename is slow, a rename or its
+ * answer is lost, another material took the name first, or the material itself could not be saved.
  */
 test("keeps a renamed shared material on this PC after its share is stopped", async ({}, testInfo) => {
   test.setTimeout(180_000);
@@ -39,7 +40,9 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
   const actorId = randomUUID();
   let revision = 3;
   const renames: string[] = [];
-  let answerRename = async () => true;
+  /** `lost`: the server takes the name, but the answer does not arrive and the catalog cannot be read for a while. */
+  let answerRename = async (): Promise<"taken" | "refused" | "lost"> => "taken";
+  let catalogDown = false;
   const base = { ownerId: actorId, createdBy: actorId, role: "owner" as const, titleVersion: 1, revision, capabilities, state: "active" as const };
   const home: CatalogNode = { ...base, id: randomUUID() as CatalogNodeId, kind: "workspace", parentId: null, name: "共同のワークスペース", sharedDocumentId: null, isShareRoot: true };
   const sharedDocumentId = randomUUID() as SharedDocumentId;
@@ -60,12 +63,15 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
     const body = text ? JSON.parse(text) : {};
     const url = request.url ?? "";
     if (url === "/catalog/capabilities") return json({ hierarchySharingEnabled: true, canStartDocumentShare: true, documentShareSource: "entitlement", canStartHierarchyShare: true, hierarchyShareSource: "entitlement" });
+    if (url === "/catalog/delta" && catalogDown) return json({ error: "UNAVAILABLE" }, 503);
     if (url === "/catalog/delta") return json({ revision, nodes: [...nodes.values()], tombstones: (body.knownIds as string[] ?? []).filter((id) => !nodes.has(id)).map((id) => ({ id, deleted: true, revision })) });
     if (url === `/catalog/nodes/${material.id}/rename`) {
       renames.push(body.name);
-      if (!await answerRename()) return json({ error: "INTERNAL_ERROR" }, 500);
+      const answer = await answerRename();
+      if (answer === "refused") return json({ error: "INTERNAL_ERROR" }, 500);
       const previous = nodes.get(material.id)!;
       nodes.set(material.id, { ...previous, name: body.name, titleVersion: previous.titleVersion + 1, revision: ++revision });
+      if (answer === "lost") { catalogDown = true; response.destroy(); return; }
       return json({ ok: true });
     }
     if (url === `/catalog/nodes/${material.id}/stop`) { nodes.delete(material.id); revision++; return json({ ok: true }); }
@@ -110,12 +116,13 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
   try {
     let page = await launch();
     await expect(page.locator(".page-flow .ProseMirror").first()).toBeVisible();
-    const workspaceId = await page.evaluate(async () => {
+    const { workspaceId, privateFileId } = await page.evaluate(async () => {
       localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true }));
       await window.desktopAPI!.settings!.setUiLocale!("ja");
       const overview = await window.desktopAPI!.storage.getWorkspaceOverview();
       if (overview.state !== "ready") throw new Error("NO_LIBRARY");
-      return overview.overview.activeWorkspaceId;
+      const workspaceId = overview.overview.activeWorkspaceId;
+      return { workspaceId, privateFileId: (await window.desktopAPI!.storage.createDocument({ title: "自分だけの教材", workspaceId })).file.fileId };
     });
     const encrypted = await app!.evaluate(({ safeStorage }, tokens) => {
       if (!safeStorage.isEncryptionAvailable()) throw new Error("SECURE_STORAGE_REQUIRED");
@@ -127,7 +134,7 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
     const cache = await CatalogCache.open(directory, actorId);
     cache.data.mappings[home.id] = { nodeId: home.id, local: { kind: "workspace", workspaceId }, workspaceId, bodyCached: false };
     cache.data.mappings[material.id] = { nodeId: material.id, local: { kind: "document", fileId }, bodyCached: false };
-    cache.data.workspaceState = { openFileIds: [fileId], activeFileId: fileId };
+    cache.data.workspaceState = { openFileIds: [fileId, privateFileId], activeFileId: fileId };
     await cache.save();
 
     page = await launch();
@@ -151,7 +158,7 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
     // The name goes back before the first rename answers. The list still shows the old name then, so comparing
     // with it would leave the material on one name and the catalog on the other.
     const answer = Promise.withResolvers<void>();
-    answerRename = async () => { await answer.promise; return true; };
+    answerRename = async () => { await answer.promise; return "taken"; };
     await rename("途中の名前");
     await expect.poll(() => renames.at(-1)).toBe("途中の名前");
     await rename("最初の名前");
@@ -164,7 +171,7 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
     expect(bodyTitle()).toBe("最初の名前");
 
     // Only the rename fails: the material is saved, and the name that did not arrive is shown until a retry takes it.
-    answerRename = async () => false;
+    answerRename = async () => "refused";
     await rename("名前を変えた教材");
     const renameFailure = page.getByRole("status").filter({ hasText: "教材名の共有に失敗" });
     await expect(renameFailure).toBeVisible();
@@ -176,22 +183,91 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
     await renameFailure.getByRole("button", { name: "再試行" }).click();
     await expect.poll(() => renames.slice(3)).toEqual(["名前を変えた教材", "名前を変えた教材"]);
     await expect(renameFailure.getByRole("button", { name: "再試行" })).toBeEnabled();
-    answerRename = async () => true;
+    answerRename = async () => "taken";
     await renameFailure.getByRole("button", { name: "再試行" }).click();
     await expect(renameFailure).toBeHidden();
     expect(catalogName()).toBe("名前を変えた教材");
     await expect.poll(listedName).toBe("名前を変えた教材");
 
-    await app!.close(); app = undefined;
+    // The server has the name, but neither the answer nor the catalog can be read. Back on the old name, this PC still
+    // lists that one: a retry goes by what the server has, not by the list.
+    renames.length = 0;
+    answerRename = async () => "lost";
+    await rename("届いたか分からない名前");
+    await expect(renameFailure).toHaveAttribute("title", /「届いたか分からない名前」/);
+    await rename("名前を変えた教材");
+    await expect(renameFailure).toHaveAttribute("title", /「名前を変えた教材」/);
+    expect(await listedName()).toBe("名前を変えた教材");
+    answerRename = async () => "taken";
+    catalogDown = false;
+    await renameFailure.getByRole("button", { name: "再試行" }).click();
+    await expect(renameFailure).toBeHidden();
+    expect(renames).toEqual(["届いたか分からない名前", "名前を変えた教材"]);
+    expect(catalogName()).toBe("名前を変えた教材");
+
+    // Names confirmed while a rename is on its way become one request, and its failure waits for the user: also with
+    // another tab open, where the tab of the material shows the catalog's name.
+    const tab = (id: string) => page.locator(`[data-tab-id="document:${id}"]`);
+    renames.length = 0;
+    const slow = Promise.withResolvers<void>();
+    answerRename = async () => { await slow.promise; answerRename = async () => "refused"; return "taken"; };
+    await rename("二番目の名前");
+    await expect.poll(() => renames).toEqual(["二番目の名前"]);
+    await rename("三番目の名前");
+    await rename("四番目の名前");
+    await expect.poll(bodyTitle).toBe("四番目の名前");
+    await tab(privateFileId).locator(".document-tab-main").click();
+    await expect(tab(privateFileId)).toHaveClass(/\bactive\b/);
+    slow.resolve();
+    await expect(renameFailure).toHaveAttribute("title", /「四番目の名前」/);
+    await page.waitForTimeout(1_000);
+    expect(renames).toEqual(["二番目の名前", "四番目の名前"]);
+    await expect(renameFailure).toBeVisible();
+    await expect(tab(fileId).locator(".document-tab-title")).toHaveText("二番目の名前");
+    answerRename = async () => "taken";
+    await renameFailure.getByRole("button", { name: "再試行" }).click();
+    await expect(renameFailure).toBeHidden();
+    expect(catalogName()).toBe("四番目の名前");
+    await expect(tab(fileId).locator(".document-tab-title")).toHaveText("四番目の名前");
+    await tab(fileId).locator(".document-tab-main").click();
+    await expect(titleInput).toHaveValue("四番目の名前");
+
+    // Another device adds a material under the name after this editor read the list: both places get the free name.
+    const sibling: CatalogNode = { ...material, id: randomUUID() as CatalogNodeId, sharedDocumentId: randomUUID() as SharedDocumentId, name: "同じ名前", revision: ++revision };
+    nodes.set(sibling.id, sibling);
+    await rename("同じ名前");
+    await expect.poll(catalogName).toBe("同じ名前-2");
+    await expect.poll(bodyTitle).toBe("同じ名前-2");
+    await expect(titleInput).toHaveValue("同じ名前-2");
+    await expect.poll(listedName).toBe("同じ名前-2");
+    await expect(page.getByRole("status", { name: "クラウド保存済み" })).toBeVisible({ timeout: 30_000 });
+    await page.screenshot({ path: testInfo.outputPath("00-name-taken.png") });
+
+    // The journal cannot be written: the material keeps its old name on this PC, and so does the catalog.
+    renames.length = 0;
+    const documents = path.join(directory, "documents");
+    const journals = (await readdir(documents, { recursive: true })).filter((name) => path.basename(name) === "updates.jsonl").map((name) => path.join(documents, name));
+    expect(journals).not.toHaveLength(0);
+    for (const journal of journals) await chmod(journal, 0o444);
+    await rename("保存できない名前");
+    await expect(page.getByRole("status", { name: "保存に失敗しました" })).toBeVisible();
+    await page.waitForTimeout(1_000);
+    await page.screenshot({ path: testInfo.outputPath("00-not-saved.png") });
+    expect(renames).toEqual([]);
+    expect(await listedName()).toBe("同じ名前-2");
+
+    await app!.evaluate(({ app: running }) => running.exit(0)).catch(() => {}); app = undefined;
+    for (const journal of journals) await chmod(journal, 0o644);
     page = await launch();
     await expect(body()).toContainText("共有中の本文", { timeout: 60_000 });
-    await expect(page.getByRole("textbox", { name: "教材タイトル" })).toHaveValue("名前を変えた教材");
-    expect(await listedName()).toBe("名前を変えた教材");
+    await expect(page.getByRole("textbox", { name: "教材タイトル" })).toHaveValue("同じ名前-2");
+    expect(await listedName()).toBe("同じ名前-2");
+    expect(catalogName()).toBe("同じ名前-2");
 
     await page.evaluate((target) => window.desktopAPI!.sharedCatalog!.end(target, "stop"), { kind: "document" as const, catalogNodeId: material.id, sharedDocumentId });
 
     const listed = (await page.evaluate(() => window.desktopAPI!.storage.listFiles())).find((file) => file.fileId === fileId);
-    expect(listed?.title).toBe("名前を変えた教材");
+    expect(listed?.title).toBe("同じ名前-2");
     expect(listed?.sharing).toBeUndefined();
     expect(listed?.workspaceId).not.toBe(workspaceId);
     await expect(body()).toContainText("共有中の本文");
@@ -219,7 +295,8 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
     await expect.poll(imageShown, { timeout: 30_000 }).toBe(true);
     await page.screenshot({ path: testInfo.outputPath("02-after-restart.png") });
   } finally {
-    await app?.close().catch(() => {});
+    // Not `close`: a material left unsaved by a failed check would ask before letting the app go.
+    await app?.evaluate(({ app: running }) => running.exit(0)).catch(() => {});
     for (const client of sockets.clients) client.terminate();
     await new Promise<void>((resolve) => sockets.close(() => resolve()));
     server.closeAllConnections();

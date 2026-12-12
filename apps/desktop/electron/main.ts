@@ -273,6 +273,7 @@ const collaborationSessions = new CollaborationSessions(USER_DATA_PATH, localSig
       : event;
     window.webContents.send("collaboration:event", delivered);
   }
+  if (event.type === "update") sharedCatalog.titles.recorded(event.fileId);
 }, app.getVersion());
 const sharedCatalog = new DesktopSharedCatalog(collaborationSessions.directory, localSigmaDocStore, catalogSessionsPort(collaborationSessions), status => {
   noteLibraryChanged();

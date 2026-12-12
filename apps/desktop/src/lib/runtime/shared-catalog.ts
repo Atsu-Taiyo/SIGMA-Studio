@@ -44,7 +44,16 @@ export interface CatalogSharingDetails {
   sharing: LibrarySharingMetadata;
   members: CatalogMember[];
 }
+/**
+ * What became of a name confirmed in the editor. `shared`: the server has it, or there is nothing left to rename.
+ * `failed`: the server did not take the name the material has (`title`). `replaced`: a later name has its own answer.
+ */
+export type SharedTitleResult = { state: "shared" | "replaced" } | { state: "failed"; title: string };
 export interface SharedCatalogBridge {
+  /** Gives the catalog the name confirmed in the title field, once the material itself has it on this device. */
+  shareTitle?(fileId: string, title: string): Promise<SharedTitleResult>;
+  /** Sends the name the material has now, after a `failed`. */
+  retryTitle?(fileId: string): Promise<SharedTitleResult>;
   searchOverview?(): Promise<import("./types").WorkspaceOverview>;
   openLink?(target: SharedTargetRef): ReturnType<SharedCatalogBridge["join"]>;
   billing(action: "checkout" | "portal"): Promise<void>;

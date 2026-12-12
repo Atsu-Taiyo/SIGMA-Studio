@@ -15,6 +15,7 @@ import { SHARED_ITEMS_WORKSPACE_ID } from "@/lib/runtime/shared-catalog";
 import { createBlankDocument } from "@/lib/blank-document";
 import type { WorkspaceOverview } from "@/lib/runtime/types";
 import type { LibraryAuthority, LocalSigmaDocStore, LocalWorkspaceOverviewResult } from "../local-sigma-doc-store";
+import { SharedTitles } from "./shared-titles";
 import { CatalogCache, localTargetKey, type PendingHierarchyShare, type ShareSourceItem, type PendingCatalogCreate } from "./catalog-cache";
 
 /** Entitlements change on billing events, not every five seconds; polls reuse them briefly. */
@@ -48,6 +49,10 @@ export interface CatalogSessionsPort {
   activate(fileIds: string[]): Promise<void>;
   start(fileId: string, document: SigmaDocument): Promise<unknown>;
   flush(fileId: string): Promise<void>;
+  /** The title the journal has. */
+  recordedTitle(fileId: string): string | undefined;
+  /** Writes `to` over the title `from` in the journal. False, and nothing written, when the title is another by now. */
+  retitle(fileId: string, from: string, to: string): Promise<boolean>;
   retainLocal(fileId: string): Promise<void>;
   recoverLocked(): Promise<{ saved: number; failed: number }>;
   restrict(allowed: Map<string, MemberRole>): void;
@@ -64,6 +69,11 @@ export class DesktopSharedCatalog {
   private workspaceRecordTail: Promise<unknown> = Promise.resolve();
   /** 読み込み中のアカウントのキャッシュ。同じアカウントを並べて求めても、この 1 つを待つ。 */
   private accountLoad?: { actor: string; generation: number; done: Promise<void> };
+  /** Names confirmed in the editor on their way to the server. */
+  readonly titles = new SharedTitles({
+    recordedTitle: fileId => this.sessions.recordedTitle(fileId),
+    send: (fileId, title) => this.sendTitle(fileId, title),
+  });
   private visible = false;
   private visibilityGeneration = 0;
   private timer?: ReturnType<typeof setTimeout>;
@@ -219,8 +229,8 @@ export class DesktopSharedCatalog {
     this.publish();
     return { ...this.current };
   }
-  private async online(): Promise<CatalogCache> {
-    await this.refresh();
+  private async online(force = false): Promise<CatalogCache> {
+    await this.refresh({ force });
     if (!this.cache || !this.actor) throw new Error("AUTH_REQUIRED");
     if (this.current.state !== "ready") throw new Error("CATALOG_OFFLINE");
     return this.cache;
@@ -236,11 +246,12 @@ export class DesktopSharedCatalog {
       .filter(node => node.state === "active" && node.capabilities.read)
       .map(({ id, name, kind, parentId }) => ({ id, name, kind, parentId }));
   }
-  private async mutate<T>(run: (cache: CatalogCache) => Promise<T>): Promise<T> {
+  /** `fresh`: `run` sees the catalog as it is after every earlier request, not the answer to a poll already under way. */
+  private async mutate<T>(run: (cache: CatalogCache) => Promise<T>, fresh = false): Promise<T> {
     const actor = this.sessions.actorId();
     const next = this.operationTail.then(async () => {
       if (actor !== this.sessions.actorId()) throw new Error("ACCOUNT_CHANGED");
-      const cache = await this.online();
+      const cache = await this.online(fresh);
       const result = await run(cache);
       this.checkAccount(cache);
       await this.refresh({ force: true });
@@ -634,9 +645,28 @@ export class DesktopSharedCatalog {
     await this.mutate(async cache => {
       const node = this.find(id);
       if (!node) throw new Error("TARGET_UNAVAILABLE");
-      const assignedName = node.kind === "document" ? this.availableName(cache, node.parentId, name, node.id) : name;
+      const assignedName = node.kind === "document" ? await this.availableRename(cache, node, name) : name;
       await this.sessions.request(`/catalog/nodes/${node.id}/rename`, { name: assignedName });
     });
+  }
+  /**
+   * Brings the server's name of a material to the title its journal has (`SharedTitles`). What the server has is read
+   * first: the cache misses a rename whose answer was lost, and a material another device just added. When such a
+   * material took the name, the free one is decided here and goes into the journal before it goes to the server.
+   */
+  private async sendTitle(fileId: string, title: string): Promise<boolean> {
+    await this.account();
+    if (!this.cache) return true;
+    return this.mutate(async cache => {
+      this.assertHierarchyMutable(fileId);
+      const node = this.find(fileId, "document");
+      // Nothing is left to rename once the material is gone, private again or no longer mine to rename.
+      if (!node?.capabilities.rename) return true;
+      const name = node.name === title ? title : await this.availableRename(cache, node, title);
+      if (!await this.sessions.retitle(fileId, title, name)) return false;
+      if (node.name !== name) await this.sessions.request(`/catalog/nodes/${node.id}/rename`, { name });
+      return true;
+    }, true);
   }
   private async remove(id: string): Promise<void> {
     await this.mutate(async () => { const node = this.find(id); if (!node) throw new Error("TARGET_UNAVAILABLE"); await this.sessions.request(`/catalog/nodes/${node.id}/${node.isShareRoot && node.role === "owner" ? "stop" : "delete"}`, node.isShareRoot && node.role === "owner" ? { delete: true } : {}); });
@@ -882,6 +912,15 @@ export class DesktopSharedCatalog {
       }
     }
     return availableDocumentTitle(name, siblings, { workspaceId: "siblings", excludeFileId: excludeId });
+  }
+
+  private async availableRename(cache: CatalogCache, node: CatalogNode, name: string): Promise<string> {
+    if (node.parentId) return this.availableName(cache, node.parentId, name, node.id);
+    // Shared on its own, a material has no siblings in the catalog. It sits where the library shows it, next to
+    // private materials and others shared on their own.
+    const files = await this.listFiles();
+    const file = files.find(item => item.fileId === cache.navigationId(node));
+    return file ? availableDocumentTitle(name, files, { ...file, excludeFileId: file.fileId }) : name;
   }
 
   private async createNode(cache: CatalogCache, parent: CatalogNode, kind: "folder" | "document", name: string, document?: SigmaDocument, duplicateOf?: CatalogNodeId): Promise<PendingCatalogCreate> {

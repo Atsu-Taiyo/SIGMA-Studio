@@ -1150,6 +1150,32 @@ export class CollaborationSessions {
       }
     });
   }
+  /** The title this device's journal has, if the document is open here. */
+  recordedTitle(fileId: string): string | undefined {
+    return this.sessions.has(fileId) ? this.project(fileId)?.metadata.title : undefined;
+  }
+  /**
+   * Writes `to` over the title `from`, as an edit of this device that open editors take like a peer's. False, and
+   * nothing written, when the title is another by now.
+   */
+  async retitle(fileId: string, from: string, to: string): Promise<boolean> {
+    const session = await this.session(fileId);
+    await session.tail;
+    if (this.recordedTitle(fileId) !== from) return false;
+    if (to === from) return true;
+    const writer = new SharedDocument(session.journal.document.snapshot());
+    let update: Uint8Array;
+    try {
+      const before = writer.project();
+      const vector = writer.vector();
+      writer.change(before, { ...before, metadata: { ...(before.metadata as ObjectValue), title: to } });
+      update = writer.difference(vector);
+    } finally {
+      writer.destroy();
+    }
+    await this.update(fileId, toBase64(update), randomUUID(), "manual", session.journal.binding.epoch);
+    return true;
+  }
   /**
    * Keeps a window's repair of entities lost with their container (`CollaborationBridge.repair`,
    * MISS.md R34) until the edits before it are taken. One the session cannot send is dropped.

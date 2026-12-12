@@ -45,6 +45,8 @@ const desktopAPI = {
   sharedCatalog: {
     searchOverview: () => ipcRenderer.invoke("shared-catalog:search-overview"),
     openLink: (target: unknown) => ipcRenderer.invoke("shared-catalog:open-link", target),
+    shareTitle: (fileId: string, title: string) => ipcRenderer.invoke("shared-catalog:share-title", fileId, title),
+    retryTitle: (fileId: string) => ipcRenderer.invoke("shared-catalog:retry-title", fileId),
     billing: (action: string) => ipcRenderer.invoke("shared-catalog:billing", action),
     lockedDocumentCount: () => ipcRenderer.invoke("shared-catalog:locked-document-count"),
     recoverLocked: () => ipcRenderer.invoke("shared-catalog:recover-locked"),

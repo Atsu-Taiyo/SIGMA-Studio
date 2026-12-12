@@ -3,14 +3,13 @@
 import { useSyncExternalStore } from "react";
 
 import { getDesktopBridge } from "@/lib/desktop-bridge";
-import { listSavedDocuments } from "@/lib/storage";
+import type { SharedTitleResult } from "@/lib/runtime/shared-catalog";
 
 /**
- * The shared catalog owns the names shown in the library and inactive tabs. It is written by its own request,
- * so a rename can be slower than the next one, or fail while the material itself is saved.
+ * Names of shared materials the server did not take. Main decides what is sent and when
+ * (`electron/collaboration/shared-titles.ts`); this only keeps its answers for the window.
  *
- * This state is per window, not per editor: the tab or pane that confirmed a name may be gone when the
- * response arrives.
+ * It is per window, not per editor: the tab or pane that confirmed a name may be gone when the answer arrives.
  */
 export interface SharedTitleFailure {
   readonly fileId: string;
@@ -18,74 +17,37 @@ export interface SharedTitleFailure {
   readonly retrying: boolean;
 }
 
-/** The name last confirmed for each material, until the catalog has it. */
-const confirmed = new Map<string, { title: string }>();
-/** The last rename queued for each material. */
-const queued = new Map<string, Promise<void>>();
-/** The last name sent for each material, whether or not its response arrived. */
-const sent = new Map<string, string>();
-
 let failures: readonly SharedTitleFailure[] = [];
 const listeners = new Set<() => void>();
 
-function setFailures(next: readonly SharedTitleFailure[]): void {
-  failures = next;
+function setFailure(fileId: string, failure: SharedTitleFailure | null): void {
+  const others = failures.filter((item) => item.fileId !== fileId);
+  if (!failure && others.length === failures.length) return;
+  failures = failure ? [...others, failure] : others;
   listeners.forEach((listener) => listener());
 }
 
-function clearFailure(fileId: string): void {
-  if (failures.some((failure) => failure.fileId === fileId)) {
-    setFailures(failures.filter((failure) => failure.fileId !== fileId));
-  }
+/**
+ * Shares the name the user confirmed. A failure reported before stays until the server has a name: the new one may
+ * never reach the material, and then the old one is still what the server lacks.
+ */
+export async function shareTitle(fileId: string, title: string): Promise<void> {
+  const answer = getDesktopBridge()?.sharedCatalog?.shareTitle?.(fileId, title);
+  if (answer) take(fileId, await answer.catch(() => ({ state: "failed" as const, title })));
 }
 
-/** Call when the user confirms a name, before anything is awaited: an earlier rename then no longer counts. */
-export function confirmSharedTitle(fileId: string, title: string): void {
-  confirmed.set(fileId, { title });
-  clearFailure(fileId);
+/** Sends the name the material has now, which is not always the one that failed. */
+export async function retrySharedTitle(fileId: string): Promise<void> {
+  const failure = failures.find((item) => item.fileId === fileId);
+  const answer = getDesktopBridge()?.sharedCatalog?.retryTitle?.(fileId);
+  if (!failure || !answer) return;
+  setFailure(fileId, { ...failure, retrying: true });
+  take(fileId, await answer.catch(() => ({ state: "failed" as const, title: failure.title })));
 }
 
-/** Sends the last confirmed name after the renames already on their way. Failures are reported, not thrown. */
-export function sendSharedTitle(fileId: string): Promise<void> {
-  const next = (queued.get(fileId) ?? Promise.resolve()).then(() => sendLatest(fileId)).finally(() => {
-    if (queued.get(fileId) === next) queued.delete(fileId);
-  });
-  queued.set(fileId, next);
-  return next;
-}
-
-export function retrySharedTitle(fileId: string): Promise<void> {
-  setFailures(failures.map((failure) => failure.fileId === fileId ? { ...failure, retrying: true } : failure));
-  return sendSharedTitle(fileId);
-}
-
-async function sendLatest(fileId: string): Promise<void> {
-  const latest = confirmed.get(fileId);
-  if (!latest) return;
-  const { title } = latest;
-  let failed = false;
-  try {
-    const storage = getDesktopBridge()?.storage;
-    const file = (await listSavedDocuments()).find((item) => item.fileId === fileId);
-    // The list misses a rename whose response or following refresh was lost, so it only counts
-    // when it agrees with the last name sent.
-    const upToDate = file?.title === title && (sent.get(fileId) ?? title) === title;
-    // Nothing is left to rename once the material is gone, private again or no longer mine to rename.
-    if (storage?.renameDocument && file?.sharing?.capabilities.rename && !upToDate) {
-      sent.set(fileId, title);
-      failed = (await storage.renameDocument(file.workspaceId, fileId, title)).state !== "ready";
-    }
-  } catch {
-    failed = true;
-  }
-  // A name confirmed in the meantime has its own turn, and its own result.
-  if (confirmed.get(fileId) !== latest) return;
-  if (failed) {
-    setFailures([...failures.filter((failure) => failure.fileId !== fileId), { fileId, title, retrying: false }]);
-  } else {
-    confirmed.delete(fileId);
-    clearFailure(fileId);
-  }
+function take(fileId: string, result: SharedTitleResult): void {
+  if (result.state === "failed") setFailure(fileId, { fileId, title: result.title, retrying: false });
+  if (result.state === "shared") setFailure(fileId, null);
 }
 
 function subscribe(listener: () => void): () => void {
@@ -95,7 +57,7 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** The most recent rename the catalog did not take. */
+/** The most recent name the server did not take. */
 export function getSharedTitleFailure(): SharedTitleFailure | null {
   return failures.at(-1) ?? null;
 }
