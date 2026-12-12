@@ -66,11 +66,24 @@ test("large vector measurement and normal PDF preview recover after delayed Font
     }, value);
     expect(measurement.pageCount).toBe(51);
     expect(Date.now() - started).toBeGreaterThanOrEqual(16_000);
-    await page.evaluate(delayFonts);
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send("menu:action", "print-document"));
+    const releasePreviewFonts = await page.evaluateHandle(() => {
+      const ready = document.fonts.ready;
+      let release!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      const delayed = Promise.all([ready, held]).then(() => document.fonts);
+      Object.defineProperty(document.fonts, "ready", { configurable: true, get: () => delayed });
+      return release;
+    });
+    await (await app.browserWindow(page)).evaluate(window => window.webContents.send("menu:action", "print-document"));
+    // A session invitation can cover the dialog and run a locator handler. Observe
+    // the render state independently, and keep font readiness blocked until we see it.
+    await expect.poll(() => page.evaluate(() => (
+      document.querySelector(".preview-drawer .paged-surface")?.getAttribute("data-paged-surface-state")
+    ))).toBe("pending");
+    await releasePreviewFonts.evaluate(release => release());
+    await releasePreviewFonts.dispose();
     const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
     const surface = preview.locator(".paged-surface");
-    await expect(surface).toHaveAttribute("data-paged-surface-state", "pending");
     await expect(surface).toHaveAttribute("data-paged-surface-state", "ready", { timeout: 65_000 });
     await expect(surface).toHaveAttribute("data-paged-surface-page-count", "51");
     await expect(preview.locator(".paged-surface-page")).toHaveCount(51);
