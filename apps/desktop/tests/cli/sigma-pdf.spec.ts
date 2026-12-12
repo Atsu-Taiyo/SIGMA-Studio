@@ -11,6 +11,7 @@ import { toBase64 } from "@/features/collaboration/model/protocol";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import type { InlineNode, ParagraphNode, SigmaDocument } from "@/features/document";
+import { editingGuidesMaterial, EMPTY_TITLES_SPAN_PX, emptyTitlesSpan, FIGURE_LABELS, GUIDE_WORDS } from "../electron/pdf-editing-guides.fixture";
 import { b4TwoColumnMaterial } from "../electron/pdf-output-regression.fixture";
 import { comparePageImages, comparePageTextPositions, evaluatePageParity, inspectPdf } from "../electron/pdf-parity-metrics";
 import { BUNDLED_FONT, PT_PER_MM } from "../helpers/pdf-file";
@@ -274,6 +275,20 @@ for (const { defect, caughtBy } of DEFECTS) {
     expect(failures.join("\n")).toMatch(caughtBy);
   });
 }
+
+test("empty titles, formulas and figures print without the editor's guides", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  const output = testInfo.outputPath("guides.pdf");
+  const result = await pdf(server.share(editingGuidesMaterial()), output);
+  expect(result.output, JSON.stringify(result.output)).toMatchObject({ ok: true, data: { pageCount: 3 } });
+  const { pages } = await inspectPdf(readFileSync(output));
+  pages.forEach((page, index) => writeFileSync(testInfo.outputPath(`guides-${index + 1}.png`), page.image!.png));
+  const printed = pages.map(page => page.fullText).join("\n");
+  expect(GUIDE_WORDS.filter(word => printed.includes(word))).toEqual([]);
+  for (const label of Object.values(FIGURE_LABELS)) expect(printed).toContain(label);
+  expect(printed.split("□").length - 1, "only the □ the author wrote").toBe(1);
+  expect(Math.abs(emptyTitlesSpan(pages[0]!.textItems) - EMPTY_TITLES_SPAN_PX), "height of the empty titles, as in the app").toBeLessThan(2);
+});
 
 test("an image added in the app after sharing began (named by a UUID) is in the CLI's PDF", async ({}, testInfo) => {
   test.setTimeout(240_000);

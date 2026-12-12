@@ -213,12 +213,19 @@ export function createMathMacroSet(preamble = ""): MathMacroSet {
 export const DEFAULT_MATH_MACRO_SET = createMathMacroSet();
 
 /**
+ * 数式の雛形の、まだ何も入れていない欄 (`\placeholder{}`) の印。編集画面では □ を見せ、紙面
+ * (`.paged-render`) では隠す。教材の中身である `\square` や `\boxed{}` には付けない。
+ */
+export const MATH_EMPTY_SLOT_CLASS = "sigma-math-empty-slot";
+
+/**
  * Sigma 自前の装飾マクロと数式レイアウト補正だけが出すクラス。数式 markup の中にしか現れないので、
  * CSS 衝突の門番 (`math-class-collision.test.ts`) はこれを数式コンテナとして扱う。
  */
 export const TRUSTED_SIGMA_MATH_CLASSES: ReadonlySet<string> = new Set([
   KYOUTSUU_CHOICE_CLASS,
   "sigma-math-box-layout",
+  MATH_EMPTY_SLOT_CLASS,
   "sigma-doubleboxed",
   "sigma-thickboxed",
   "sigma-outerthick-doubleboxed",
