@@ -21,7 +21,7 @@ export const localMaterial = (document: SigmaDocument) => ({ document, readImage
 async function measure(document: SigmaDocument, profile: PrintOutputProfile) {
   const preview = await renderDocumentPreview({ inspect: true, profile, locale: "ja", load: async () => localMaterial(document) });
   if (!preview.inspection) throw new AgentCliError("PDF_LAYOUT_FAILED", "紙面を測定できませんでした。");
-  return { ...preview.inspection, pageCount: preview.pageCount };
+  return { ...preview.inspection, pageCount: preview.pageCount, warnings: preview.warnings ?? [] };
 }
 
 export function formulaWarnings(document: SigmaDocument, pages?: Map<string, number>) {
@@ -33,7 +33,7 @@ export function formulaWarnings(document: SigmaDocument, pages?: Map<string, num
 }
 
 export async function inspectDocument(document: SigmaDocument, profile: PrintOutputProfile) {
-  const { issues, blocks, shapes, pageCount } = await measure(document, profile);
+  const { issues, blocks, shapes, pageCount, warnings } = await measure(document, profile);
   const pages = new Map([...blocks, ...shapes].map(item => [item.id, item.page]));
   const snapshot = document.pageLayout?.overlay?.overlaySnapshot;
   const byId = new Map(snapshot?.shapes.map(shape => [shape.id, shape]));
@@ -83,7 +83,7 @@ export async function inspectDocument(document: SigmaDocument, profile: PrintOut
     issues.map(message => ({ code: "math", id, page: pages.get(id) ?? null, message } satisfies SurfaceIssue)));
   const schema = collectStructureIssues(document).map(message =>
     ({ code: "schema", page: null, id: null, message } satisfies SurfaceIssue));
-  return { pageCount, issues: [...visible, ...math, ...schema], warnings: formulaWarnings(document, pages) };
+  return { pageCount, issues: [...visible, ...math, ...schema], warnings: [...formulaWarnings(document, pages), ...warnings] };
 }
 
 /** The editor has already resolved block, line and shape anchors. Its absolute CSS origin

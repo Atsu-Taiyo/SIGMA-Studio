@@ -20,6 +20,7 @@ import { AgentCliError } from "./agent-client";
 import { Chromium, findChromium, pdfLoadTimeoutMs } from "./chromium";
 import { interruptible } from "./interruption";
 import { loadPrintAssets, type PrintAssets } from "./print-assets";
+import { inspectPrintFonts, printDocument, type FontReport, type FontWarning } from "./print-fonts";
 
 /**
  * The origin the bundled renderer is served from. Requests to it are answered from the CLI's own
@@ -50,6 +51,7 @@ export interface PdfExportRequest {
 }
 
 export interface PdfExportResult {
+  warnings?: FontWarning[];
   file: string;
   pageCount: number;
   pageWidthMm: number;
@@ -70,6 +72,7 @@ export interface DocumentPreviewRequest {
 }
 
 export interface DocumentPreviewResult {
+  warnings?: FontWarning[];
   timingsMs?: { setup: number; launch: number; load: number; layout: number; output: number };
   inspection?: SurfaceInspection;
   removedPages?: number[];
@@ -96,6 +99,7 @@ export async function exportPdf(request: PdfExportRequest): Promise<PdfExportRes
   });
   return {
     file: result.pdf!,
+    ...(result.warnings ? { warnings: result.warnings } : {}),
     pageCount: result.pageCount,
     pageWidthMm: result.pageWidthMm,
     pageHeightMm: result.pageHeightMm,
@@ -132,19 +136,24 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
       const launch = performance.now();
       browser = await Chromium.launch(executable, userDataDir, signal);
       signal.throwIfAborted();
-      const documentJson = Buffer.from(JSON.stringify(document));
       const slots = reservedBlocks(document);
       if (request.flowWidth && pngDirectory) {
-        return await captureFlow(browser, assets, documentJson, request.flowWidth, pngDirectory, slots, signal);
+        return await captureFlow(browser, assets, Buffer.from(JSON.stringify(document)), request.flowWidth, pngDirectory, slots, signal);
       }
-      const source = await ChromiumPage.open(browser, assets, SOURCE_VIEWPORT, documentJson);
+      const { bytes, choices } = printDocument(document);
+      const source = await ChromiumPage.open(browser, assets, SOURCE_VIEWPORT, bytes);
       await source.addInitScript(renderBridgeScript(request.locale));
       const load = performance.now();
       await source.navigate(`${ORIGIN}/print.html?renderId=${RENDER_ID}&profile=${encodeURIComponent(profile)}`);
       const layout = performance.now();
-      const expectation = await waitForSettledSurface(source);
+      const { expectation, fonts } = await waitForSettledSurface(source, choices);
       const settled = performance.now();
       const inspection = request.inspect ? await readSurface(source, ".paged-surface", slots) : undefined;
+      if (inspection) inspection.issues.push(...fonts.issues);
+      if (output && fonts.issues.length) {
+        throw new AgentCliError("DOCUMENT_INVALID", "表示できない文字があるため、PDF を書き出せませんでした。",
+          "missingGlyph の文字を別の文字に替えるか、対応するフォントを用意してください。", fonts);
+      }
 
       const pdf = output
         ? await renderPdfOutputSession(source.target(browser, assets), expectation).catch((error: unknown) => {
@@ -182,6 +191,7 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
             layout: Math.round(settled - layout), output: Math.round(performance.now() - settled),
           } } : {}),
           ...(inspection ? { inspection } : {}),
+          ...(fonts.warnings.length ? { warnings: fonts.warnings } : {}),
           ...(previous ? { removedPages: [...previous.keys()].filter(n => n > expectation.pageCount).sort((a, b) => a - b) } : {}),
           pageWidthMm: expectation.pageWidthMm,
           pageHeightMm: expectation.pageHeightMm,
@@ -541,9 +551,9 @@ interface SurfaceState extends PdfOutputSessionExpectation {
 }
 
 /** Waits like the app's export button does: a ready surface whose revision no longer changes. */
-async function waitForSettledSurface(page: ChromiumPage): Promise<PdfOutputSessionExpectation> {
+async function waitForSettledSurface(page: ChromiumPage, choices: ReturnType<typeof printDocument>["choices"]) {
   const deadline = Date.now() + PRINT_PREVIEW_TIMEOUT_MS;
-  let stable: { revision: number; since: number } | undefined;
+  let stable: { revision: number; since: number; fonts: FontReport } | undefined;
   for (;;) {
     const surface = await page.evaluate<SurfaceState | null>(`(() => {
       const failed = document.querySelector('[data-print-load-state="error"]');
@@ -571,10 +581,14 @@ async function waitForSettledSurface(page: ChromiumPage): Promise<PdfOutputSessi
     }
     const now = Date.now();
     if (surface?.state === "ready" && surface.pageCount > 0) {
-      if (stable?.revision !== surface.revision) stable = { revision: surface.revision, since: now };
-      else if (now - stable.since >= STABLE_REVISION_MS) {
+      if (stable?.revision !== surface.revision) {
+        // A glyph probe may load another font weight. Only use its findings if the same
+        // revision stays ready through the normal settling interval.
+        const fonts = await page.evaluate<FontReport>(`(${inspectPrintFonts.toString()})(${JSON.stringify(choices)})`);
+        stable = { revision: surface.revision, since: Date.now(), fonts };
+      } else if (now - stable.since >= STABLE_REVISION_MS) {
         const { surfaceId, revision, pageCount, pageWidthMm, pageHeightMm } = surface;
-        return { surfaceId, revision, pageCount, pageWidthMm, pageHeightMm };
+        return { expectation: { surfaceId, revision, pageCount, pageWidthMm, pageHeightMm }, fonts: stable.fonts };
       }
     } else {
       stable = undefined;

@@ -27,7 +27,7 @@ import { isPublicDocumentTool } from "./shared-tools";
 
 export const localHelp = {
   usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> | local tools [name]",
-  summary: "手元の .sigma を開きます。ログインは不要です。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補です。警告だけなら終了コードは 0 です。",
+  summary: "手元の .sigma を開きます。ログインは不要です。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補や書体の代替です。警告だけなら終了コードは 0 です。",
   examples: [
     "node sigma.cjs local create a.sigma --title 二次関数",
     "node sigma.cjs local create b.sigma --input-file document.json",
@@ -158,9 +158,11 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     const tableIds = new Set(document.pageLayout?.overlay?.overlaySnapshot?.shapes
       .filter(shape => shape.type === "tableShape").map(shape => shape.id));
     const action = result.issues.some(issue => issue.code === "overlap")
-      ? `data.issues の id と otherId を確認してください。図表と本文が重なるときは、固定先の段落に edit_text で下余白 spaceAfterPx を設け、local fit <file.sigma> --revision ${info.revision} で位置を合わせてください。編集後は新しい revision を使います。`
+      ? `data.issues の id と otherId を確認してください。図表と本文が重なるときは、固定先の段落に edit_text で下余白 spaceAfterPx を設けてください。additionalSpacePx は足す量の目安です。local fit <file.sigma> --revision ${info.revision} で位置を合わせてください。編集後は新しい revision を使います。`
       : result.issues.some(issue => issue.code === "clip" && issue.id && tableIds.has(issue.id))
       ? "local preview で表の位置とセル内の数式を確認してください。行見出しや式が切れる場合は update_table で列幅・行の高さ・文字サイズを調整してください。"
+      : result.issues.some(issue => issue.code === "missingGlyph")
+      ? "missingGlyph の文字を別の文字に替えるか、対応するフォントを用意してください。"
       : result.issues.some(issue => issue.code === "blank")
       ? "local read <file.sigma> --full で該当 ID の本文を確認してください。空の囲みタイトルには文字を入れるか、frame.titleVisible を false にしてください。空段落で図の場所を取るときは図の targetId にその段落の ID を指定してください。"
       : undefined;
@@ -187,7 +189,15 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     if (flowWidth !== undefined && (!pngDir || pdfPath || compareDir || profile !== "teacher" ||
         !Number.isInteger(flowWidth) || flowWidth < 240 || flowWidth > 4096)) return invalid();
     const start = performance.now();
-    const { inspection, ...result } = await renderDocumentPreview({ timings: true, pdfPath, pngDir, locale: "ja", profile, compareDir, flowWidth, load: async () => localMaterial(document) });
+    const rendered = await renderDocumentPreview({ timings: true, pdfPath, pngDir, locale: "ja", profile, compareDir, flowWidth, load: async () => localMaterial(document) })
+      .catch((error: unknown) => {
+        if (error instanceof AgentCliError && Array.isArray(error.details?.issues)) {
+          return issueResult(error.details.issues, { file: info, ...error.details }, error.nextAction);
+        }
+        throw error;
+      });
+    if ("output" in rendered) return rendered;
+    const { inspection, ...result } = rendered;
     const data = { file: info, outputProfile: profile, ...result, flowWidth, elapsedMs: Math.round(performance.now() - start) };
     if (inspection?.issues.length) return issueResult(inspection.issues, data);
     return { output: { ok: true, data } };
@@ -237,7 +247,12 @@ async function withLocalServer(runClient: RunClient, options: Options, verb: str
       confirmDestructiveTools: () => options.yes === true || options["dry-run"] === true,
       exportPdf: async ({ fileId, outputPath }) => {
         const { document, info } = current(fileId);
-        const result = await exportPdf({ output: outputPath, locale: "ja", load: async () => localMaterial(document) });
+        const result = await exportPdf({ output: outputPath, locale: "ja", load: async () => localMaterial(document) })
+          .catch((error: unknown) => {
+            if (error instanceof AgentCliError) return toolFailure(describeFailure(error));
+            throw error;
+          });
+        if ("content" in result) return result;
         return withToolErrorHandling(async () => ({ ok: true, message: "PDF を書き出しました。", fileId, revision: info.revision, ...result }));
       },
       tools: {

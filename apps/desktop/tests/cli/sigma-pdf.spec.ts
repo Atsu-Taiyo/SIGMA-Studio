@@ -329,6 +329,40 @@ function worksheet(pages: number): SigmaDocument {
   };
 }
 
+test("local paper and PDF substitute bundled Japanese fonts and stop on missing glyphs", async () => {
+  const file = path.join(directory, "font.sigma");
+  const output = path.join(directory, "font.pdf");
+  const doc = worksheet(1);
+  doc.content = [
+    paragraph("mincho", [{ type: "text", text: "直線と放物線の交点", fontFamily: "serif" }]),
+    paragraph("gothic", [{ type: "text", text: "日本語", fontFamily: '"Absent Font", sans-serif' }]),
+    paragraph("plain", [text("本文と数字 ①② 123")]),
+  ];
+  writeFileSync(file, JSON.stringify(doc));
+  const warnings = [
+    { code: "FONT_FALLBACK", page: 1, id: "mincho", font: "serif", fallback: "Noto Serif JP" },
+    { code: "FONT_FALLBACK", page: 1, id: "gothic", font: "Absent Font", fallback: "M PLUS 1p" },
+  ];
+  for (const args of [["check", file, "--paper"], ["pdf", file, output]]) {
+    const result = await runCli(["local", ...args], env);
+    expect.soft(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true, data: { warnings } } });
+  }
+  const original = readFileSync(output);
+  const fonts = (await inspectPdf(original)).pages[0].fonts.map(font => font.name);
+  expect.soft(fonts).toContainEqual(expect.stringMatching(/^NotoSerifJP/));
+  expect.soft(fonts).toContainEqual(expect.stringMatching(/^MPLUS1p-/));
+
+  doc.content.push(paragraph("unprintable", [text("字形なし\u{10FFFF}")], { pagination: { break: true } }));
+  writeFileSync(file, JSON.stringify(doc));
+  for (const args of [["check", file, "--paper"], ["pdf", file, output]]) {
+    const result = await runCli(["local", ...args], env);
+    expect.soft(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 1, output: { ok: false, data: { warnings,
+      issues: [{ code: "missingGlyph", page: 2, id: "unprintable", character: "\u{10FFFF}", codePoint: "U+10FFFF" }],
+    } } });
+  }
+  expect(readFileSync(output).equals(original)).toBe(true);
+});
+
 for (const pages of [10, 40]) {
   test(`speed: a ${pages}-page material prints in one command`, async ({}, testInfo) => {
     test.setTimeout(300_000);

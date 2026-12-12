@@ -680,6 +680,7 @@ async function runClient(
           pageWidthMm: result.pageWidthMm,
           pageHeightMm: result.pageHeightMm,
           bytes: result.bytes,
+          ...(result.warnings ? { warnings: result.warnings } : {}),
         },
       });
     }
