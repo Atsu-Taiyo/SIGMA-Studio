@@ -89,6 +89,17 @@ async function exportFigure(solids: number, picture: "older" | "none", outputPat
   }
 }
 
+/** The text lies over the figure, so it is picked as any figure under text is: with the modifier held. */
+async function selectFigure(page: Page): Promise<{ x: number; y: number }> {
+  const box = (await page.locator('.editor-canvas [data-overlay-shape-id="figure"]').first().boundingBox())!;
+  const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const modifier = process.platform === "darwin" ? "Meta" : "Control";
+  await page.keyboard.down(modifier);
+  await page.mouse.click(centre.x, centre.y);
+  await page.keyboard.up(modifier);
+  return centre;
+}
+
 for (const picture of ["older", "none"] as const) {
   test(`a 3D figure past the drawing budget is printed as it is now (${picture} picture stored)`, async ({}, testInfo) => {
     const result = await exportFigure(8, picture, (name) => testInfo.outputPath(name));
@@ -139,15 +150,11 @@ test("selecting a figure on the canvas stores its picture at the figure's size",
     }, title);
     expect((await readPicture()).isOld).toBe(true);
 
-    const figure = (await page.locator('.editor-canvas [data-overlay-shape-id="figure"]').first().boundingBox())!;
-    // The text lies over the figure, so it is picked as any figure under text is: with the modifier held.
-    const modifier = process.platform === "darwin" ? "Meta" : "Control";
-    await page.keyboard.down(modifier);
-    await page.mouse.click(figure.x + figure.width / 2, figure.y + figure.height / 2);
-    await page.keyboard.up(modifier);
+    await selectFigure(page);
     await expect.poll(async () => (await readPicture()).isOld, { timeout: 120_000 }).toBe(false);
     // Leave the figure, so that its live view is gone and the picture is the last one taken.
-    await page.locator('.page-flow [data-sigma-doc-id="last"]').first().click();
+    const last = (await page.locator('.page-flow [data-sigma-doc-id="last"]').first().boundingBox())!;
+    await page.mouse.click(last.x + 20, last.y + last.height / 2);
     await expect(page.locator(".editor-canvas canvas.graph3d-preview-canvas")).toHaveCount(0);
     await page.waitForTimeout(1_500);
     const picture = await readPicture();
@@ -164,6 +171,38 @@ test("selecting a figure on the canvas stores its picture at the figure's size",
       expect.soft(ink.solid).toBeGreaterThan(700);
     }
     await expect(page.locator(NOTICE)).toHaveCount(0);
+  } finally {
+    await session.close();
+  }
+});
+
+test("a figure with a part that cannot be computed is reported by a shapes-only PDF and by the page image AI reads", async ({}, testInfo) => {
+  const spec = denseGraph3DSpec(2);
+  const unfinished = { ...spec, objects: spec.objects.map((solid, index) => index === 1 ? { ...solid, inequalities: ["x^2+sin( <= 1"] } : solid) } as typeof spec;
+  const material = graph3DMaterial("書きかけの図", unfinished, "older");
+  const session = await openForParity(material, "intro");
+  try {
+    const { app, page } = session;
+    const userData = await app.evaluate(({ app: electronApp }) => electronApp.getPath("userData"));
+    const bridge = JSON.parse(readFileSync(path.join(userData, "data/ai-run-context/render-bridge.json"), "utf8")) as { url: string; token: string };
+    const response = await fetch(`${bridge.url}/render-page-context`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${bridge.token}` },
+      body: JSON.stringify({
+        document: material, targetId: null, captureMode: "page", profile: "teacher",
+        focus: { pageIndex: 0, overlayRect: { x: 0, y: 0, w: 794, h: 1123 } },
+      }),
+    });
+    expect.soft(await response.json()).toMatchObject({ ok: true, warnings: [expect.stringContaining("立体2")] });
+
+    const centre = await selectFigure(page);
+    await expect(page.locator(".editor-canvas canvas.graph3d-preview-canvas")).toBeVisible({ timeout: 60_000 });
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+    }, testInfo.outputPath("shape.pdf"));
+    await page.mouse.click(centre.x, centre.y, { button: "right" });
+    await page.getByRole("menuitem", { name: "PDFを書き出し", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "PDFを保存しました" })).toContainText("立体2", { timeout: 60_000 });
   } finally {
     await session.close();
   }
