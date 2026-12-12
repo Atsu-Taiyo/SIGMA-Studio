@@ -4,7 +4,7 @@ import { act, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { COMPACT_CHROME_MAX_WIDTH, useCompactChrome } from "./use-compact-chrome";
+import { COMPACT_CHROME_MAX_WIDTH, NOTICE_CHROME_MAX_WIDTH, useCompactChrome } from "./use-compact-chrome";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -55,22 +55,27 @@ afterEach(() => {
 });
 
 describe("useCompactChrome", () => {
-  it("marks the shell only while the title bar's column is narrower than the threshold", () => {
+  it.each([
+    ["chromeCompact", COMPACT_CHROME_MAX_WIDTH],
+    ["chromeNoticeCompact", NOTICE_CHROME_MAX_WIDTH],
+  ])("sets %s only while the title bar's column is narrower than its threshold", (mark, threshold) => {
+    headerWidth = threshold;
     act(() => root.render(<Shell />));
-    expect(shell().dataset.chromeCompact).toBeUndefined();
-    resizeHeader(COMPACT_CHROME_MAX_WIDTH - 1);
-    expect(shell().dataset.chromeCompact).toBe("true");
-    resizeHeader(COMPACT_CHROME_MAX_WIDTH);
-    expect(shell().dataset.chromeCompact).toBeUndefined();
+    expect(shell().dataset[mark]).toBeUndefined();
+    resizeHeader(threshold - 1);
+    expect(shell().dataset[mark]).toBe("true");
+    resizeHeader(threshold);
+    expect(shell().dataset[mark]).toBeUndefined();
   });
 
   it("starts out marked when the column is already narrow, and clears the mark on unmount", () => {
     headerWidth = 600;
     act(() => root.render(<Shell />));
     const element = shell();
-    expect(element.dataset.chromeCompact).toBe("true");
+    expect(element.dataset).toMatchObject({ chromeCompact: "true", chromeNoticeCompact: "true" });
     act(() => root.unmount());
     expect(element.dataset.chromeCompact).toBeUndefined();
+    expect(element.dataset.chromeNoticeCompact).toBeUndefined();
     root = createRoot(container);
   });
 });

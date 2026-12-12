@@ -946,7 +946,8 @@ button.workspace-breadcrumb-item:focus-visible {
   font-size: 12px;
 }
 
-.watcher-degraded-status {
+.watcher-degraded-status,
+.shared-title-status {
   display: inline-flex;
   flex: 0 1 230px;
   align-items: center;
@@ -957,11 +958,22 @@ button.workspace-breadcrumb-item:focus-visible {
   font-weight: 600;
 }
 
-.watcher-degraded-status svg {
+/* 文言と再試行のボタンが切れない幅。 */
+.shared-title-status {
+  flex-basis: auto;
+}
+
+.menubar-row:has(.shared-title-status) {
+  --save-state-width: 250px;
+}
+
+.watcher-degraded-status svg,
+.shared-title-status > svg {
   flex: 0 0 auto;
 }
 
-.watcher-degraded-status span {
+.watcher-degraded-status span,
+.shared-title-status > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

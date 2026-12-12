@@ -37,6 +37,7 @@ export function registerCatalogIpc(catalog: DesktopSharedCatalog, local: LocalSi
     // let it reread the private one. Earlier change events of this file were held back by its session.
     if (retained) documentChanged(retained);
   });
+  handle("retry-title", nodeId => catalog.retryTitle(z.string().uuid().parse(nodeId)));
   handle("rename-document", async (workspaceId, fileId, name) => {
     const workspace = id.parse(workspaceId), file = id.parse(fileId), title = z.string().trim().min(1).max(240).parse(name);
     const result = await catalog.renameDocument(workspace, file, title);

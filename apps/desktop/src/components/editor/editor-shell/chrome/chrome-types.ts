@@ -372,7 +372,7 @@ export interface EditorChromeAppMenu {
   titleUpdateButtonDisabled: boolean;
   toggleCommentsPanel: () => void;
   uiLayoutPreference: UiLayoutPreference;
-  updateMetadata: (metadata: SigmaDocument["metadata"]) => void;
+  updateDocumentTitle: (title: string) => void;
   updateUiLayoutPreference: (patch: Partial<UiLayoutPreference>) => void;
   /**
    * 分割ペインを扱う教材タブ列。組み上がった element を受け取り、クロームは

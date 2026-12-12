@@ -176,6 +176,11 @@ export interface CollaborationBridge {
    * reached main before it stopped. The switch waits for it, and is given up when one was not saved.
    */
   inputPaused?(fileId: string, pauseId: string, saved: boolean): Promise<void>;
+  /**
+   * The user entered (`editing`) or left a title field; `visit` is this one visit. The shared catalog gets no title
+   * that is still being typed.
+   */
+  titleEditing?(fileId: string, visit: string, editing: boolean): Promise<void>;
   flush(fileId: string, online?: boolean): Promise<void>;
   approve(fileId: string, approval: SharedApproval): Promise<void>;
   members(

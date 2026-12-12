@@ -9,6 +9,7 @@ import { SHARED_ITEMS_WORKSPACE_ID } from "@/lib/runtime/shared-catalog";
 import type { SigmaDocument } from "@/features/document";
 import type { DocumentMetadata, WorkspaceOverview } from "@/lib/runtime/types";
 import { durableWrite } from "./journal";
+import type { SharedTitleRecord } from "./shared-titles";
 
 export interface CatalogMapping {
   nodeId: CatalogNodeId;
@@ -65,6 +66,8 @@ interface CatalogData {
   operations: Record<string, PendingHierarchyShare>;
   creates: Record<string, PendingCatalogCreate>;
   moves: Record<string, PendingCatalogMove>;
+  /** The titles of shared materials the server does not have yet, by node (`SharedTitles`). */
+  titles: Record<string, SharedTitleRecord>;
 }
 export class CatalogCache {
   private tail: Promise<void> = Promise.resolve();
@@ -80,11 +83,12 @@ export class CatalogCache {
       onDisk = JSON.stringify(data);
       data.creates ??= {};
       data.moves ??= {};
+      data.titles ??= {};
       if (data.version !== 1 || data.actorId !== actorId || !data.nodes || !data.mappings || !data.operations)
         throw new Error("INVALID_CATALOG_CACHE");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      data = { version: 1, actorId, revision: 0, nodes: {}, mappings: {}, operations: {}, creates: {}, moves: {} };
+      data = { version: 1, actorId, revision: 0, nodes: {}, mappings: {}, operations: {}, creates: {}, moves: {}, titles: {} };
     }
     const cache = new CatalogCache(file, data);
     // Remember what is already on disk so an unchanged poll does not rewrite it.
