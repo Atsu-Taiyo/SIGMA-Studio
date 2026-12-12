@@ -1,0 +1,31 @@
+// @vitest-environment happy-dom
+import { expect, it } from "vitest";
+import { inspectSurface } from "./inspect-surface";
+
+it("locates overflow, clipped and overlapping drawings, math errors and unreserved blanks on their actual page", () => {
+  const surface = document.createElement("div");
+  surface.innerHTML = `<div class="paged-surface-pages">
+    <div class="paged-surface-page-slot"><div class="paged-surface-page"></div></div>
+    <div class="paged-surface-page-slot"><div class="paged-surface-page">
+      <p data-sigma-doc-id="blank"></p>
+      <p data-sigma-doc-id="slot"></p>
+      <p data-sigma-doc-id="formula"><span class="ML__latex ML__error"></span></p>
+      <div class="overlay-shape overlay-shape-image" data-overlay-shape-id="photo" style="left:85px;top:10px"></div>
+    </div></div></div>`;
+  for (const node of surface.querySelectorAll("*")) {
+    node.getBoundingClientRect = () => node.matches(".paged-surface-page") ? new DOMRect(0, 0, 100, 100)
+      : node.matches(".overlay-shape") ? new DOMRect(85, 10, 30, 20)
+      : node.matches(".ML__latex") ? new DOMRect(50, 10, 45, 15)
+      : new DOMRect(0, 10, 70, 15);
+  }
+  const { issues, shapes } = inspectSurface(surface, ["slot"]);
+  expect(issues).toEqual(expect.arrayContaining([
+    { page: 2, code: "blank", id: "blank" },
+    { page: 2, code: "clip", id: "photo" },
+    { page: 2, code: "math", id: "formula" },
+    { page: 2, code: "overflow", id: "formula" },
+    { page: 2, code: "overlap", id: "formula", otherId: "photo" },
+  ]));
+  expect(issues.some(issue => issue.id === "slot")).toBe(false);
+  expect(shapes).toEqual([{ page: 2, id: "photo", x: 85, y: 10 }]);
+});

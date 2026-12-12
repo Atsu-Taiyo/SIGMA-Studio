@@ -34,6 +34,8 @@ export const chrome = {
       access: "権限",
       read: "読み取りのみ",
       write: "読み取りと編集",
+      canCreate: "新しい教材とフォルダの作成を許可する",
+      writeCreate: "読み取り・編集・新規作成",
       writeHint: "ボットの編集はそのまま共有教材に反映されます。閲覧権限の教材は読み取りのみです。",
       scope: "範囲",
       all: "共有中のすべて",

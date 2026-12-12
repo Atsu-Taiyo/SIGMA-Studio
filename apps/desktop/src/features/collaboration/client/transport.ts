@@ -70,6 +70,7 @@ export interface AssetRefusalDetails {
  * `INVALID_REQUEST`) does not say which check failed, and the server keeps few of its own logs.
  */
 export interface RefusalDetails extends AssetRefusalDetails {
+  retryAt?: string | null;
   /**
    * Which check refused the request (e.g. `custom@content.#.children`), rebuilt by `readRefusalReason` from
    * the codes and field names this app knows: never the server's text as it came. It comes with
@@ -101,6 +102,8 @@ export async function responseError(response: Response, route?: string): Promise
   const value = await readResponseJson<unknown>(response, 64 * 1024).catch(() => null);
   const body = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const code = body.error;
+  const retryAt = typeof body.retryAt === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(body.retryAt)
+    && Number.isFinite(Date.parse(body.retryAt)) ? body.retryAt : body.retryAt === null ? null : undefined;
   const missingAssetIds = boundedIds(body.missingAssetIds, ASSET_ID);
   const invalidAssetReferences = boundedIds(body.invalidAssetReferences, /^[^\0]{0,200}$/);
   const operationId = typeof body.operationId === "string" && /^[0-9a-f-]{36}$/i.test(body.operationId) ? body.operationId : undefined;
@@ -112,7 +115,7 @@ export async function responseError(response: Response, route?: string): Promise
     response.status, retryAfterMilliseconds(response.headers.get("retry-after")),
     {
       ...(missingAssetIds ? { missingAssetIds } : {}), ...(invalidAssetReferences ? { invalidAssetReferences } : {}), ...(operationId ? { operationId } : {}),
-      ...(reason ? { reason } : {}), ...(action ? { action } : {}),
+      ...(reason ? { reason } : {}), ...(action ? { action } : {}), ...(retryAt !== undefined ? { retryAt } : {}),
     },
   );
 }

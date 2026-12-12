@@ -21,11 +21,12 @@ const uuid = z.string().uuid();
 const presenceId = z.string().min(1).max(200);
 const agentTokenId = z.string().refine(isRemoteId);
 const createAgentTokenInput = z.object({
+  canCreate: z.boolean().optional(),
   label: z.string().trim().refine(isAgentTokenLabel),
   access: z.enum(["read", "write"]),
   nodeIds: z.array(agentTokenId).max(AGENT_TOKEN_MAX_NODES).nullable().optional(),
   expiresInDays: z.number().refine(isAgentTokenLifetime).optional(),
-});
+}).refine(input => !input.canCreate || input.access === "write");
 export function registerCollaborationIpc(
   sessions: CollaborationSessions,
   catalog?: import("./catalog").DesktopSharedCatalog,

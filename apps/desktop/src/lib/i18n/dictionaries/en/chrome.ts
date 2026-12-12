@@ -33,6 +33,8 @@ export const chrome = {
       read: "Read only",
       write: "Read and edit",
       writeHint: "Bot edits go live in shared materials immediately. Materials you can only view stay read-only.",
+      canCreate: "Allow creating materials and folders",
+      writeCreate: "Read, edit and create",
       scope: "Scope",
       all: "All shared items",
       allHint: "Includes shared items you gain access to later.",

@@ -26,6 +26,7 @@ import { installChromium } from "./chromium";
 import { applyCliDraftToDocument, loadCliDraftFile, saveCliDraftFile, SIGMA_CLI_DRAFT_FORMAT } from "./draft";
 import { endProcessAfterInterruptedRuns } from "./interruption";
 import { localHelp, runLocal } from "./local";
+import { assertCreationAllowed, createShared, registerCreationTools } from "./create-shared";
 import { renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
 import {
   isKnownPreflightProfile,
@@ -40,6 +41,8 @@ import { sharedPdfExport, sharedTools } from "./shared-tools";
 import { exportAllSkills, exportNamedSkill, exportSkill, listBundledSkills, readBundledSkill, readSkill } from "./skill";
 
 const commands = [
+  "create <title> [--parent <nodeId>] [--from <file.sigma>] [--operation-id <uuid>]",
+  "create-folder <title> --parent <nodeId> [--operation-id <uuid>]",
   localHelp.usage,
   "doctor [--chromium-only] [--verify-chromium]",
   "setup-chromium [--with-deps | --without-deps] [--force] [--dry-run] [--verify]",
@@ -67,6 +70,15 @@ interface CommandHelpEntry {
 }
 
 const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
+  create: {
+    usage: commands[0],
+    summary: "新規作成を許可したトークンで共有教材を作ります。同じ引数で再開できます。同名の別の教材には新しい --operation-id を指定してください。",
+    examples: ["node sigma.cjs create 二次関数", "node sigma.cjs create 二次関数 --parent <nodeId> --from lesson.sigma"],
+  },
+  "create-folder": {
+    usage: commands[1], summary: "共有フォルダかワークスペースの中にフォルダを作ります。",
+    examples: ["node sigma.cjs create-folder 数学 --parent <nodeId>"],
+  },
   local: localHelp,
   doctor: {
     usage: "node sigma.cjs doctor [--chromium-only] [--verify-chromium]",
@@ -261,7 +273,14 @@ function helpResponse(version: string, topic?: string): CliResult {
 }
 
 const SIGMA_CLI_OPTIONS = {
+  revision: { type: "string" },
+  paper: { type: "boolean" },
+  "compare-dir": { type: "string" },
+  "flow-width": { type: "string" },
   title: { type: "string" },
+  parent: { type: "string" },
+  from: { type: "string" },
+  "operation-id": { type: "string" },
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "v" },
   profile: { type: "string" },
@@ -481,7 +500,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
       runClient(server, verb, args, values, () => usage(localHelp.usage, "local"), undefined, "ja", fileId));
   }
 
-  if (!["login", "status", "list", "search", "read", "tools", "call", "preview", "pdf", "mcp"].includes(command)) {
+  if (!["login", "status", "list", "search", "read", "tools", "call", "preview", "pdf", "mcp", "create", "create-folder"].includes(command)) {
     return usage("--help");
   }
 
@@ -516,6 +535,21 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
   delete process.env[SIGMA_STUDIO_EXTERNAL_AGENT_ENV];
 
   const library = new SharedLibrary(userDataDir, agent);
+  if (command === "call" && ["create_shared_document", "create_shared_folder"].includes(argument)) assertCreationAllowed(identity);
+  if (command === "create" || command === "create-folder") {
+    const folder = command === "create-folder";
+    if (!argument || positionals.length !== 2 || values["dry-run"] || values.input !== undefined || values["input-file"] !== undefined ||
+        (folder && (values.from !== undefined || !values.parent))) return usage(COMMAND_HELP[command].usage, command);
+    assertCreationAllowed(identity);
+    let document: unknown;
+    if (values.from !== undefined) {
+      try { document = JSON.parse(await readFile(values.from, "utf8")); }
+      catch { return failed("INVALID_INPUT", "元の教材を読めません。", { nextAction: "local check で .sigma を確認してください。" }); }
+    }
+    return ok({ data: await createShared(agent, identity, userDataDir, folder ? "folder" : "document", {
+      title: argument, parentId: values.parent, operationId: values["operation-id"], ...(document !== undefined ? { document } : {}),
+    }) });
+  }
 
   if (command === "preview") {
     if (!argument || positionals.length !== 2) {
@@ -578,6 +612,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     warmProposalIndex: command === "mcp",
     exportPdf: sharedPdfExport(library, locale),
   });
+  registerCreationTools(server, agent, identity, userDataDir);
   if (command === "mcp" && positionals.length === 1) {
     // A signal ends the server as before; an export in progress first takes back what it wrote.
     endProcessAfterInterruptedRuns();

@@ -7,6 +7,7 @@ import { stdin } from "node:process";
 import { z } from "zod";
 import { CollaborationHttpError, readResponseJson, responseError } from "@/features/collaboration/client/transport";
 import { durableWrite } from "../electron/collaboration/journal";
+import type { parseSharedImage } from "../electron/collaboration/shared-assets";
 
 declare const __SIGMA_CLI_COLLABORATION_URL__: string | null;
 declare const __SIGMA_CLI_SERVER_REVISION__: string | null;
@@ -17,6 +18,7 @@ const IdentitySchema = z.object({
   tokenId: z.string().min(1).max(180),
   label: z.string().min(1).max(64),
   access: z.enum(["read", "write"]),
+  canCreate: z.boolean().optional(),
   nodeIds: z.array(z.string().min(1).max(180)).nullable(),
   expiresAt: z.iso.datetime({ offset: true }),
   serverRevision: ServerRevisionSchema,
@@ -212,6 +214,13 @@ export class AgentClient {
     // The route lets a refusal of the approval be told apart from one of an earlier sync.
     if (!response.ok) throw await responseError(response, url.pathname);
     return response;
+  }
+
+  async uploadAsset(fileId: string, assetId: string, image: ReturnType<typeof parseSharedImage>): Promise<void> {
+    const response = await this.request(`/documents/${encodeURIComponent(fileId)}/assets/${assetId}`, {
+      method: "PUT", headers: { "Content-Type": image.type }, body: image.bytes,
+    });
+    await response.body?.cancel();
   }
 
   async json<T>(route: string, limit: number, body?: unknown): Promise<T> {

@@ -698,6 +698,13 @@ it("repairs a Chromium in place that cannot start only when --with-deps is given
   });
 }, 60_000);
 
+it("keeps page numbers when only changed PNGs are published", async () => {
+  const folder = path.join(directory, "changes");
+  const files = await writePngPages(folder, 4, async index => index === 2 ? Buffer.from("changed") : undefined);
+  expect(files).toEqual([path.join(folder, "page-3.png")]);
+  expect(readdirSync(folder)).toEqual(["page-3.png"]);
+});
+
 it("publishes only one of two PNG exports to the same new folder at once, and never a mix of their pages", async () => {
   for (let round = 0; round < 12; round += 1) {
     const folder = path.join(directory, `concurrent-${round}`);

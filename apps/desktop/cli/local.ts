@@ -5,6 +5,7 @@ import path from "node:path";
 import { z } from "zod";
 import type { SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
+import { fitDocument, inspectDocument, insertImage, localMaterial } from "./local-layout";
 import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
 import { AiEditSessionDraftSchema } from "@/lib/ai/sigma-doc-edit-schema";
 import { describeSigmaDocumentSchemaFailures, getDocumentIssues, getWriteIssues, parseSigmaDocument } from "@/lib/sigma-doc-schema";
@@ -21,7 +22,7 @@ import { describeFailure } from "./server-failure";
 import { isPublicDocumentTool } from "./shared-tools";
 
 export const localHelp = {
-  usage: "local create|read|call|check|pdf|preview <file.sigma> | local tools [name]",
+  usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> | local tools [name]",
   summary: "手元の .sigma を開きます。ログインは不要です。編集には read の revision を expectedRevision に指定します。",
   examples: [
     "node sigma.cjs local create a.sigma --title 二次関数",
@@ -29,13 +30,24 @@ export const localHelp = {
     "node sigma.cjs local read a.sigma --full",
     "node sigma.cjs local tools insert_content",
     "node sigma.cjs local call a.sigma insert_content --input-file input.json --dry-run",
-    "node sigma.cjs local check a.sigma",
+    "node sigma.cjs local image a.sigma photo.png --revision 123 --input '{\"targetId\":\"p1\",\"w\":160}'",
+    "node sigma.cjs local fit a.sigma --revision 123",
+    "node sigma.cjs local check a.sigma --paper",
+    "node sigma.cjs local preview a.sigma --png-dir next --compare-dir pages",
+    "node sigma.cjs local preview a.sigma --png-dir mobile --flow-width 360",
     "node sigma.cjs local pdf a.sigma a.pdf",
     "node sigma.cjs local preview a.sigma --png-dir pages --output-profile student",
   ],
 };
 
 interface Options {
+  from?: string;
+  parent?: string;
+  "operation-id"?: string;
+  revision?: string;
+  paper?: boolean;
+  "flow-width"?: string;
+  "compare-dir"?: string;
   input?: string;
   "input-file"?: string;
   title?: string;
@@ -50,9 +62,9 @@ type RunClient = (server: ReturnType<typeof createSigmaDocMcpServer>, verb: stri
 
 const help = "node sigma.cjs help local で使い方を確認してください。";
 const reread = "教材を開いたウィンドウを閉じ、local read で最新の revision と本文を読み直してください。";
-const issueResult = (issues: unknown[]): Result => ({
+const issueResult = (issues: unknown[], context: object = {}): Result => ({
   exitCode: 1, output: { ok: false, error: describeFailure(new AgentCliError("DOCUMENT_INVALID",
-    "教材に問題があります。", "data.issues を直し、local check で確かめてください。")), data: { issueCount: issues.length, issues } },
+    "教材に問題があります。", "data.issues の箇所を確認し、修正後に同じ検査を実行してください。")), data: { ...context, issueCount: issues.length, issues } },
 });
 
 function metadata(file: string, document: SigmaDocument): LocalDocumentMetadata {
@@ -84,11 +96,16 @@ async function save(file: string, document: SigmaDocument, previous?: Buffer) {
 export async function runLocal([verb, name, detail, ...rest]: string[], options: Options, profile: PrintOutputProfile, runClient: RunClient): Promise<Result> {
   const invalid = () => { throw new AgentCliError("INVALID_INPUT", localHelp.usage, help); };
   if (rest.length || options["draft-out"] !== undefined || (verb !== "call" && options["dry-run"]) ||
+      options.from !== undefined || options.parent !== undefined || options["operation-id"] !== undefined ||
+      (verb !== "preview" && (options.pdf !== undefined || options["png-dir"] !== undefined)) ||
+      (!["fit", "image"].includes(verb) && options.revision !== undefined) ||
+      (verb === "image" && options["input-file"] !== undefined) ||
       (verb !== "create" && options.title !== undefined) ||
-      (!["call", "create"].includes(verb) && (options.input !== undefined || options["input-file"] !== undefined))) return invalid();
+      (verb !== "check" && options.paper) || (verb !== "preview" && (options["flow-width"] || options["compare-dir"])) ||
+      (!["call", "create", "image"].includes(verb) && (options.input !== undefined || options["input-file"] !== undefined))) return invalid();
   if (verb === "tools" && !detail) return withLocalServer(runClient, options, verb, name ? [name] : []);
-  if (!name || !/\.sigma$/i.test(name) || !["read", "call", "create", "pdf", "preview", "check"].includes(verb)
-      || Boolean(detail) !== ["call", "pdf"].includes(verb)) return invalid();
+  if (!name || !/\.sigma$/i.test(name) || !["read", "call", "create", "pdf", "preview", "check", "fit", "image"].includes(verb)
+      || Boolean(detail) !== ["call", "pdf", "image"].includes(verb)) return invalid();
   const file = path.resolve(name);
   const create = verb === "create";
   let bytes: Buffer | undefined;
@@ -112,6 +129,19 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     throw new AgentCliError("INVALID_INPUT", "教材を読み込めませんでした。", "ファイル名と読み取り権限を確認してください。");
   }
   const info = metadata(file, document);
+  if (verb === "fit" || verb === "image") {
+    if (String(info.revision) !== options.revision) throw new AgentCliError("REVISION_MISMATCH", "--revision に直前の版を指定してください。", reread);
+    const next = verb === "image" ? await insertImage(document, detail, options.input) : await fitDocument(document);
+    const checked = parseSigmaDocument(next);
+    const { issues } = getWriteIssues(checked, [document]);
+    if (issues.length) return issueResult(issues);
+    const saved = metadata(file, checked).revision === info.revision ? info : await save(file, { ...checked, updatedAt: new Date().toISOString() }, bytes);
+    return { output: { ok: true, data: { file: saved, changed: saved.revision !== info.revision } } };
+  }
+  if (verb === "check" && options.paper) {
+    const result = await inspectDocument(document, profile);
+    return result.issues.length ? issueResult(result.issues, { file: info, pageCount: result.pageCount }) : { output: { ok: true, data: { file: info, ...result } } };
+  }
   if (create || verb === "check") {
     const issues = getDocumentIssues(document);
     if (issues.length) return issueResult(issues);
@@ -121,13 +151,19 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     const pdfPath = verb === "pdf" ? detail : options.pdf;
     const pngDir = options["png-dir"];
     if (!pdfPath && !pngDir) return invalid();
-    const result = await renderDocumentPreview({ pdfPath, pngDir, locale: "ja", profile, load: async () => localMaterial(document) });
-    return { output: { ok: true, data: { file: info, outputProfile: profile, ...result } } };
+    const compareDir = options["compare-dir"];
+    const flowWidth = options["flow-width"] === undefined ? undefined : Number(options["flow-width"]);
+    if (compareDir && !pngDir) return invalid();
+    if (flowWidth !== undefined && (!pngDir || pdfPath || compareDir || profile !== "teacher" ||
+        !Number.isInteger(flowWidth) || flowWidth < 240 || flowWidth > 4096)) return invalid();
+    const start = performance.now();
+    const { inspection, ...result } = await renderDocumentPreview({ pdfPath, pngDir, locale: "ja", profile, compareDir, flowWidth, load: async () => localMaterial(document) });
+    const data = { file: info, outputProfile: profile, ...result, flowWidth, elapsedMs: Math.round(performance.now() - start) };
+    if (inspection?.issues.length) return issueResult(inspection.issues, data);
+    return { output: { ok: true, data } };
   }
   return withLocalServer(runClient, options, verb, [detail ?? info.fileId], { file, info, document, bytes: bytes! });
 }
-
-const localMaterial = (document: SigmaDocument) => ({ document, readImage: async () => undefined });
 
 async function withLocalServer(runClient: RunClient, options: Options, verb: string, args: string[],
   snapshot?: { file: string; info: LocalDocumentMetadata; document: SigmaDocument; bytes: Buffer }): Promise<Result> {
@@ -200,7 +236,18 @@ async function withLocalServer(runClient: RunClient, options: Options, verb: str
         },
       },
     });
-    return await runClient(server, verb, args, snapshot?.info.fileId);
+    const response = await runClient(server, verb, args, snapshot?.info.fileId);
+    if (verb === "tools" && response.output && typeof response.output === "object") {
+      const output = response.output as { tool?: { inputSchema?: { required?: string[]; properties?: Record<string, { description?: string }> } } };
+      const schema = output.tool?.inputSchema;
+      if (schema?.required) schema.required = schema.required.filter(key => key !== "fileId");
+      const fields = schema?.properties;
+      if (fields?.fileId) fields.fileId.description = "省略すると指定した .sigma の ID を使います。";
+      if (fields?.writeMode) fields.writeMode.description = "既定は検証後に .sigma へ保存します。dryRun は保存しません。";
+      if (fields?.runId) fields.runId.description = "手元のファイルでは指定不要です。";
+      if (!response.exitCode) Object.assign(output, { nextAction: "local call <file.sigma> <tool> --input-file input.json で実行します。fileId は省略できます。編集は local read の revision を expectedRevision に指定し、--dry-run で確かめてください。" });
+    }
+    return response;
   } finally {
     assign(before);
     await rm(directory, { recursive: true, force: true });
