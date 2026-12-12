@@ -49,6 +49,7 @@ import { getProblemNumberMap } from "@/lib/problem-numbering";
 import { getHeadingNumberMap } from "@/lib/heading-numbering";
 import { getPrintableDocument } from "@/lib/print-renderer";
 import { useT } from "@/lib/i18n/react";
+import { createId } from "@/lib/id";
 import {
   boxBlockHasHeader,
   boxFrameChromeInsetPx,
@@ -67,6 +68,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
@@ -303,8 +305,7 @@ export function SigmaDocPrintSurface({
     () => getHeadingNumberMap(printable.content, printable.metadata.headingNumbering),
     [printable.content, printable.metadata.headingNumbering],
   );
-  // 図の SVG の id を、この紙面の外 (同じ教材の流す形など) やほかのページの同じ図形と分ける。
-  const surfaceId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const surfaceId = useSurfaceId();
   const stackRef = useRef<HTMLElement | null>(null);
   const measureRef = useRef<HTMLDivElement | null>(null);
   const estimatedPrintContentHeights = useMemo(
@@ -595,6 +596,24 @@ export function SigmaDocPrintSurface({
     </ProblemNumberingProvider>
     </MathEnvironmentValueProvider>
   );
+}
+
+const subscribeToNothing = () => () => undefined;
+const getServerInstanceId = () => "";
+
+/**
+ * 図の SVG の id に付ける、この紙面だけの接頭辞。SVG の `url(#…)` はページで最初の同じ id を指すので、同じ
+ * ページのほかの紙面と重なると、その矢じりや切り抜きで描かれる。
+ *
+ * `useId` が重ならないのは、1 つの React が描く 1 つの根の中だけである (React ごと束ねた script を 2 つ
+ * 読み込んだページや、別々にハイドレーションした根では重なる)。そこで紙面ごとの乱数を足す。サーバーの HTML と
+ * ハイドレーションの最初の描画は `useId` だけで揃え、乱数はその後に足す。
+ */
+function useSurfaceId(): string {
+  const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const [createdId] = useState(() => `-${createId("surface")}`);
+  const instanceId = useSyncExternalStore(subscribeToNothing, () => createdId, getServerInstanceId);
+  return `${reactId}${instanceId}`;
 }
 
 export function buildPrintContent(content: SigmaBlock[]): PrintContentUnit[] {
