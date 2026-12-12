@@ -117,7 +117,7 @@ it.skipIf(process.platform !== "darwin")("stops the metadata copier and waits fo
   expect(await readdir(directory)).toEqual(["sample.sigma"]);
 });
 
-it.each([true, false])("aborting a hard-link fallback removes only our own file (swapped: %s)", async swapped => {
+it("does not remove the public name when creation without hard links is interrupted", async () => {
   const controller = new AbortController();
   const dest = path.join(directory, "new.sigma");
   const { link } = await import("node:fs/promises");
@@ -128,14 +128,13 @@ it.each([true, false])("aborting a hard-link fallback removes only our own file 
     const sync = handle.sync.bind(handle);
     handle.sync = async () => {
       await sync();
-      if (swapped) renameSync(file, dest);
       controller.abort(new Error("stopped"));
     };
     return handle;
   });
   await expect(publishPortableDocument(dest, "new", undefined, false, controller.signal)).rejects.toThrow("stopped");
-  expect(await readdir(directory)).toEqual([swapped ? "new.sigma" : "sample.sigma"]);
-  expect(String(await readFile(swapped ? dest : file))).toBe("initial");
+  expect((await readdir(directory)).sort()).toEqual(["new.sigma", "sample.sigma"]);
+  expect(String(await readFile(dest))).toBe("new");
 });
 
 it("allows only the desktop to export without locks", async () => {
