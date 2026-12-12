@@ -11,15 +11,16 @@ import {
 import { PageRunningRegionView } from "@/components/editor/PageRunningRegionView";
 import {
   buildProblemAreaPrintUnits,
-  getPrintLayoutSectionColumnCount,
+  FixedSectionColumnsProvider,
   PrintBlock,
   type PrintContentUnit,
   type PrintPaginatedColumn,
 } from "@/components/print/print-static-blocks";
+import { getLayoutSectionColumns } from "@/features/text-editing/model";
 import {
   HeadingNumberingProvider,
 } from "@/components/editor/text-flow/HeadingNumberingContext";
-import { getSafeProblemAreaMinHeightPx, resolveFlowFragmentStep } from "@/features/rendering/core";
+import { createFixedColumnWidth, getSafeProblemAreaMinHeightPx, resolveFlowFragmentStep } from "@/features/rendering/core";
 import {
   blockSpaceAfterPx,
   getDocumentOverlayReferenceScope,
@@ -359,9 +360,8 @@ export function SigmaDocPrintSurface({
     "--print-column-count": String(metrics.flow.columnCount),
     "--print-column-gap": `${metrics.flow.columnGapMm}mm`,
     "--print-content-side-inset": `${PRINT_CONTENT_SIDE_INSET_PX}px`,
-    // 描く段と同じ幅で測る。広く測ると、描いたときに折り返しが増えて行がページの下で切れる。
-    "--print-measure-column-width": `${metrics.flow.columnWidthPx - (2 * PRINT_CONTENT_SIDE_INSET_PX) / Math.max(1, metrics.flow.columnCount)}px`,
-    "--print-measure-content-width": `${metrics.content.widthPx - 2 * PRINT_CONTENT_SIDE_INSET_PX}px`,
+    // 本文が折り返す幅。測る層も、ページのどの段も、この式で組む。
+    "--print-column-width": createFixedColumnWidth(1 / metrics.flow.columnCount, metrics.flow.columnCount, `${metrics.flow.columnGapMm}mm`),
   } as CSSProperties;
 
   useLayoutEffect(() => {
@@ -478,6 +478,7 @@ export function SigmaDocPrintSurface({
     <MathEnvironmentValueProvider environment={mathEnvironment}>
     <ProblemNumberingProvider numbers={problemNumbers}>
     <HeadingNumberingProvider numbers={headingNumbers}>
+    <FixedSectionColumnsProvider>
     <article
       ref={stackRef}
       className={["print-page-stack", `layout-${displayMode}`, stackClassName].filter(Boolean).join(" ")}
@@ -579,12 +580,12 @@ export function SigmaDocPrintSurface({
           : pageNode;
       })}
       <div className="print-measure-layer" ref={measureRef} style={pageStyle} aria-hidden="true">
-        <div className="print-measure-column">
+        <div className="print-measure-content">
           {printContent.map((unit, index) => (
             <div
+              className={isFullSpanPrintUnit(unit) ? "print-measure-unit is-full-span" : "print-measure-unit"}
               data-print-measure-index={index}
               key={`${unit.id}-${index}`}
-              style={isFullSpanPrintUnit(unit) ? { width: "var(--print-measure-content-width)" } : undefined}
             >
               <PrintBlock unit={unit} columnGapMm={metrics.flow.columnGapMm} mathFractionSizing={mathFractionSizing} />
             </div>
@@ -592,6 +593,7 @@ export function SigmaDocPrintSurface({
         </div>
       </div>
     </article>
+    </FixedSectionColumnsProvider>
     </HeadingNumberingProvider>
     </ProblemNumberingProvider>
     </MathEnvironmentValueProvider>
@@ -996,7 +998,7 @@ export function paginateMeasuredPrintBlocks(
       return null;
     }
 
-    const sectionColumnCount = getPrintLayoutSectionColumnCount(layoutSection.layout.columnCount);
+    const sectionColumnCount = getLayoutSectionColumns(layoutSection).length;
     const layoutColumnGapMm = layoutSection.layout.columnGapMm ?? defaultColumnGapMm;
     const sectionUnits = layoutSection.children.map((child): PrintContentUnit => ({
       type: "block",

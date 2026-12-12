@@ -1606,7 +1606,7 @@ describe("PrintPreview print pagination", () => {
     const previewHtml = renderedPreviewHtml(html);
 
     expect(previewHtml).toContain("print-independent-columns");
-    expect(previewHtml).toContain("grid-template-columns:minmax(0, 5000fr) minmax(0, 5000fr)");
+    expect(previewHtml).toContain("grid-template-columns:calc((100% - 1 * 4mm) * 0.5) calc((100% - 1 * 4mm) * 0.5)");
     expect(previewHtml).toContain("column-gap:4mm");
     expect(previewHtml.match(/class="print-layout-section-column"/g)).toHaveLength(2);
     expect(previewHtml).not.toContain("data-box-fragment=");

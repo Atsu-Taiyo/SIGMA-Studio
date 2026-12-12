@@ -1,6 +1,6 @@
 import { ColumnRuleLines } from "@/features/rendering/adapters/react";
 import { createColumnRuleStyle } from "@/features/rendering/adapters";
-import { Fragment, type CSSProperties } from "react";
+import { createContext, Fragment, useContext, type CSSProperties, type ReactNode } from "react";
 
 import { PrintableRichBlock } from "@/components/print/PrintableRichBlock";
 import { DecoratedStaticBlock } from "@/components/print/static-block-decoration";
@@ -28,7 +28,7 @@ import {
 } from "@/features/document";
 import { renderInlineContent } from "@/features/rendering/adapters/react";
 import { getProblemNumberFontSize, getLayoutSectionColumns, getLayoutSectionColumnWidths, migrateLegacyLayoutColumns } from "@/features/text-editing/model";
-import { createIndependentColumnLayout, isProblemLeadFolded } from "@/features/rendering/core";
+import { createFixedColumnTracks, createIndependentColumnLayout, isProblemLeadFolded } from "@/features/rendering/core";
 import {
   boxBlockSubtitleText,
   boxBlockTitleText,
@@ -317,6 +317,22 @@ export function PrintBlock({
   }
 }
 
+const FixedSectionColumnsContext = createContext(false);
+
+/** 測ってからページに割る紙面では、本文の段組の段も、どこに置いても同じ幅になる式で組む。 */
+export function FixedSectionColumnsProvider({ children }: { children: ReactNode }) {
+  return <FixedSectionColumnsContext.Provider value={true}>{children}</FixedSectionColumnsContext.Provider>;
+}
+
+function useSectionColumnLayout(section: Extract<SigmaBlock, { type: "layoutSection" }>, columnCount: number, columnGapMm: number) {
+  const widths = getLayoutSectionColumnWidths(section, columnCount);
+  const gap = `${columnGapMm}mm`;
+  const layout = createIndependentColumnLayout(widths, gap);
+  return useContext(FixedSectionColumnsContext)
+    ? { ...layout, gridTemplateColumns: createFixedColumnTracks(widths, gap) }
+    : layout;
+}
+
 function PrintLayoutSection({
   block,
   columnGapMm,
@@ -328,7 +344,7 @@ function PrintLayoutSection({
 }) {
   const columns = getLayoutSectionColumns(migrateLegacyLayoutColumns(block));
   const layoutColumnGapMm = block.layout.columnGapMm ?? columnGapMm;
-  const presentation = createIndependentColumnLayout(getLayoutSectionColumnWidths(block, columns.length), `${layoutColumnGapMm}mm`);
+  const presentation = useSectionColumnLayout(block, columns.length, layoutColumnGapMm);
   return (
     <section
       data-sigma-doc-id={block.id}
@@ -382,7 +398,7 @@ export function PrintLayoutSectionFragment({
   mathFractionSizing?: SigmaDocument["metadata"]["mathFractionSizing"];
 }) {
   const columnCount = unit.columns.length;
-  const presentation = createIndependentColumnLayout(getLayoutSectionColumnWidths(unit.block, columnCount), `${unit.columnGapMm}mm`);
+  const presentation = useSectionColumnLayout(unit.block, columnCount, unit.columnGapMm);
   const style = {
     ...createColumnRuleStyle(unit.block.layout.columnRule),
     position: "relative",
@@ -637,10 +653,6 @@ export function PrintProblemArea({
       </div>
     </section>
   );
-}
-
-export function getPrintLayoutSectionColumnCount(columnCount: number): number {
-  return Number.isInteger(columnCount) ? Math.min(4, Math.max(1, columnCount)) : 2;
 }
 
 function isFullSpanPrintUnit(unit: PrintContentUnit): boolean {

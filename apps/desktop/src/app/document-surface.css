@@ -1373,7 +1373,7 @@ u:has(.math-preview) * {
 
 .print-page-columns {
   display: grid;
-  grid-template-columns: repeat(var(--print-column-count, 1), minmax(0, 1fr));
+  grid-template-columns: repeat(var(--print-column-count, 1), var(--print-column-width));
   column-gap: var(--print-column-gap, 0mm);
   flex: 1;
   min-height: 0;
@@ -1384,10 +1384,12 @@ u:has(.math-preview) * {
   overflow: hidden;
 }
 
+/* ページと同じ幅の箱。中をページの本文の層と同じだけ引っ込め、段も同じ式 (`--print-column-width`) で組む。 */
 .print-measure-layer {
   position: absolute;
   top: 0;
   left: -100000px;
+  width: var(--print-page-width);
   z-index: -1;
   visibility: hidden;
   color: var(--text-primary);
@@ -1402,8 +1404,18 @@ u:has(.math-preview) * {
   pointer-events: none;
 }
 
-.print-measure-column {
-  width: var(--print-measure-column-width);
+.print-measure-content {
+  position: absolute;
+  right: calc(var(--print-margin-right) + var(--print-content-side-inset, 1px));
+  left: calc(var(--print-margin-left) + var(--print-content-side-inset, 1px));
+}
+
+.print-measure-unit {
+  width: var(--print-column-width);
+}
+
+.print-measure-unit.is-full-span {
+  width: 100%;
 }
 
 .print-page-overlay-layer {
