@@ -1,6 +1,5 @@
-// The upstream package has no TypeScript declarations. Keep this boundary limited
-// to the descriptor-owned advisory locking API used by the desktop store.
+// Only expose the descriptor-owned advisory locking API used by the store and portable documents.
 declare module "fs-native-extensions" {
-  export function tryLock(fd: number): boolean;
+  export function tryLock(fd: number, offset?: number, length?: number, options?: { shared?: boolean }): boolean;
   export function unlock(fd: number): void;
 }

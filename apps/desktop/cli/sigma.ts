@@ -25,6 +25,7 @@ import {
 import { installChromium } from "./chromium";
 import { applyCliDraftToDocument, loadCliDraftFile, saveCliDraftFile, SIGMA_CLI_DRAFT_FORMAT } from "./draft";
 import { endProcessAfterInterruptedRuns } from "./interruption";
+import { localHelp, runLocal } from "./local";
 import { renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
 import {
   isKnownPreflightProfile,
@@ -39,6 +40,7 @@ import { sharedPdfExport, sharedTools } from "./shared-tools";
 import { exportAllSkills, exportNamedSkill, exportSkill, listBundledSkills, readBundledSkill, readSkill } from "./skill";
 
 const commands = [
+  localHelp.usage,
   "doctor [--chromium-only] [--verify-chromium]",
   "setup-chromium [--with-deps | --without-deps] [--force] [--dry-run] [--verify]",
   "preflight [--profile <name> | --task-profile <name>] [--document <fileId>] [--json] [--non-interactive] [--skill-dir <dir>] [--skills-read <ids>] [--require-skill <ids>] [--strict-skills-read] [--require-write] [--offline]",
@@ -65,6 +67,7 @@ interface CommandHelpEntry {
 }
 
 const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
+  local: localHelp,
   doctor: {
     usage: "node sigma.cjs doctor [--chromium-only] [--verify-chromium]",
     summary: "Node.js 24、Chromium、PDF 表示部品、同梱フォント、同梱スキル、認証設定の有無をローカルで確認します。",
@@ -258,6 +261,7 @@ function helpResponse(version: string, topic?: string): CliResult {
 }
 
 const SIGMA_CLI_OPTIONS = {
+  title: { type: "string" },
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "v" },
   profile: { type: "string" },
@@ -469,6 +473,14 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     return { output: result, exitCode };
   }
 
+  if (command === "local") {
+    if (!argument || argument === "help") return helpResponse(version, "local");
+    const profile = parseOutputProfile(values["output-profile"]);
+    if (!profile) return usage(localHelp.usage, "local");
+    return runLocal(positionals.slice(1), values, profile, (server, verb, args, fileId) =>
+      runClient(server, verb, args, values, () => usage(localHelp.usage, "local"), undefined, "ja", fileId));
+  }
+
   if (!["login", "status", "list", "search", "read", "tools", "call", "preview", "pdf", "mcp"].includes(command)) {
     return usage("--help");
   }
@@ -572,6 +584,18 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     await server.connect(new StdioServerTransport());
     return;
   }
+  return runClient(server, command, positionals.slice(1), values, usage, library, locale);
+}
+
+async function runClient(
+  server: ReturnType<typeof createSigmaDocMcpServer>, command: string, args: string[],
+  values: ReturnType<typeof parseArgs<{ options: typeof SIGMA_CLI_OPTIONS; allowPositionals: true }>>["values"],
+  usage: (syntax: string, topic?: string) => CliResult,
+  library?: SharedLibrary, locale: Parameters<typeof setAppLocale>[0] = "ja", localFileId?: string,
+) {
+  const [argument, detail] = args;
+  const positionals = [command, ...args];
+  const version = desktopPackage.version;
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "sigma-cli", version });
   await server.connect(serverTransport);
@@ -586,7 +610,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     if (command === "list" && positionals.length === 1) return await call(client, "list_local_documents", values.workspace ? { workspaceId: values.workspace } : {});
     if (command === "search" && argument && positionals.length === 2) return await call(client, "search_library", { query: argument });
     if (command === "read" && argument && positionals.length === 2) return await call(client, "read_local_document", { fileId: argument, detail: values.full ? "full" : "summary" });
-    if (command === "pdf") {
+    if (command === "pdf" && library) {
       if (!argument || !detail || positionals.length !== 3) return usage("pdf <fileId> <output.pdf>", "pdf");
       const outputProfile = parseOutputProfile(values["output-profile"]);
       if (!outputProfile) {
@@ -642,7 +666,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
       if (values["dry-run"] && !isWriteCapableMcpToolName(argument)) {
         return failed("INVALID_INPUT", "--dry-run は教材編集ツールに指定してください。");
       }
-      const inputRecord = parsed as Record<string, unknown>;
+      const inputRecord: Record<string, unknown> = { ...(localFileId ? { fileId: localFileId } : {}), ...parsed };
       const result = await call(client, argument, { ...inputRecord, ...(values["dry-run"] ? { writeMode: "dryRun" } : {}) });
       if (values["draft-out"] && (result.exitCode ?? 0) === 0 && result.output && typeof result.output === "object") {
         const payload = result.output as { ok?: boolean; data?: { file?: { fileId?: string; revision?: number }; draft?: unknown } };

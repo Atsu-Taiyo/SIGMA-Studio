@@ -1,3 +1,4 @@
+import { ImportSources } from "../portable-document";
 import { createTexProject } from "../tex-project";
 import { PdfExportProfile } from "../pdf-export-profile";
 import { ensurePdfFilePath } from "../pdf-file-path";
@@ -117,11 +118,22 @@ export interface RegisterFileIpcDeps {
 }
 
 export function registerFileIpc(deps: RegisterFileIpcDeps): void {
+  const imports = new WeakMap<WebContents, ImportSources>();
+  function readSource(sender: WebContents, file: string) {
+    let sources = imports.get(sender);
+    if (!sources) {
+      sources = new ImportSources();
+      imports.set(sender, sources);
+      const retained = sources;
+      sender.once("destroyed", () => { void retained.close().catch(console.warn); });
+    }
+    return sources.read(file);
+  }
   const { getMainWindow } = deps;
 
   ipcMain.handle("file:get-pending-open-document", (event) => {
     if (event.sender !== getMainWindow()?.webContents) return null;
-    return deps.externalDocumentOpenQueue?.readNext() ?? null;
+    return deps.externalDocumentOpenQueue?.readNext(file => readSource(event.sender, file)) ?? null;
   });
   ipcMain.handle("file:acknowledge-open-document", (event, id: number) => {
     if (event.sender !== getMainWindow()?.webContents) return;
@@ -181,7 +193,7 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
     return { filePath: outputFilePath, pageCount: outputSession.pageCount };
   }
 
-  ipcMain.handle("file:open-sigma-doc", async () => {
+  ipcMain.handle("file:open-sigma-doc", async (event) => {
     const result = await dialog.showOpenDialog({
       title: te("electron.file.openSigmaDoc"),
       filters: [
@@ -193,11 +205,11 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
       return null;
     }
     const filePath = result.filePaths[0];
-    const data = await fs.readFile(filePath, "utf8");
+    const data = (await readSource(event.sender, filePath)).toString("utf8");
     return { filePath, data };
   });
 
-  ipcMain.handle("file:open-import-document", async () => {
+  ipcMain.handle("file:open-import-document", async (event) => {
     const result = await dialog.showOpenDialog({
       title: te("electron.file.importDocument"),
       filters: [
@@ -211,7 +223,7 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
       return null;
     }
     const filePath = result.filePaths[0];
-    const dataBase64 = (await fs.readFile(filePath)).toString("base64");
+    const dataBase64 = (await readSource(event.sender, filePath)).toString("base64");
     return { filePath, dataBase64 };
   });
 
