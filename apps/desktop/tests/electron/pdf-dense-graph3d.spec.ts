@@ -22,14 +22,22 @@ test.beforeEach(() => {
 });
 
 interface FigureInk {
-  /** Pixels of the blue solids, whatever their shading, and of the thin z axis. */
+  /** Pixels of the blue solids, whatever their shading, and the size of the box round them. */
   solid: number;
+  width: number;
+  height: number;
   /** Pixels of the older picture's flat colour. */
   old: number;
 }
 
+/**
+ * Blue this wide in a row is a solid. Narrower blue is the z axis, its letter, or the edge of any other
+ * letter, which Windows draws in colour on the screen.
+ */
+const SOLID_RUN_PX = 7;
+
 async function readInk(page: Page, png: Buffer): Promise<FigureInk> {
-  return page.evaluate(async ({ source, oldColor }) => {
+  return page.evaluate(async ({ source, oldColor, solidRun }) => {
     const image = new Image();
     image.src = source;
     await image.decode();
@@ -38,15 +46,26 @@ async function readInk(page: Page, png: Buffer): Promise<FigureInk> {
     canvas.height = image.naturalHeight;
     const context = canvas.getContext("2d")!;
     context.drawImage(image, 0, 0);
-    const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-    const ink = { solid: 0, old: 0 };
-    for (let at = 0; at < data.length; at += 4) {
-      const [r, g, b] = [data[at]!, data[at + 1]!, data[at + 2]!];
-      if (b - r > 60 && b - g > 30 && g > r) ink.solid += 1;
-      if (Math.abs(r - oldColor.r) + Math.abs(g - oldColor.g) + Math.abs(b - oldColor.b) < 40) ink.old += 1;
+    const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
+    const ink = { solid: 0, width: 0, height: 0, old: 0 };
+    let [left, right, top, bottom] = [width, -1, height, -1];
+    for (let y = 0; y < height; y += 1) {
+      let run = 0;
+      for (let x = 0; x < width; x += 1) {
+        const at = (y * width + x) * 4;
+        const [r, g, b] = [data[at]!, data[at + 1]!, data[at + 2]!];
+        if (Math.abs(r - oldColor.r) + Math.abs(g - oldColor.g) + Math.abs(b - oldColor.b) < 40) ink.old += 1;
+        run = b - r > 60 && b - g > 30 && g > r ? run + 1 : 0;
+        if (run < solidRun) continue;
+        ink.solid += run === solidRun ? solidRun : 1;
+        left = Math.min(left, x - run + 1);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = y;
+      }
     }
-    return ink;
-  }, { source: `data:image/png;base64,${png.toString("base64")}`, oldColor: OLD_PICTURE_COLOR });
+    return right < 0 ? ink : { ...ink, width: right - left + 1, height: bottom - top + 1 };
+  }, { source: `data:image/png;base64,${png.toString("base64")}`, oldColor: OLD_PICTURE_COLOR, solidRun: SOLID_RUN_PX });
 }
 
 async function exportFigure(solids: number, picture: "older" | "none", outputPath: (name: string) => string) {
@@ -108,7 +127,10 @@ for (const picture of ["older", "none"] as const) {
       expect.soft(ink.old, "nothing of the older picture").toBe(0);
       expect.soft(ink.solid, "the solids are drawn").toBeGreaterThan(700);
     }
-    expect.soft(Math.abs(result.pdf.solid / result.preview.solid - 1), "the PDF shows what the preview does").toBeLessThan(0.15);
+    // Not by area: how faint the edge of so small a ball is differs between the screen and the PDF.
+    for (const side of ["width", "height"] as const) {
+      expect.soft(Math.abs(result.pdf[side] - result.preview[side]), `the PDF shows what the preview does (${side})`).toBeLessThanOrEqual(2);
+    }
     expect.soft(result.notice, "nothing to report").toEqual([]);
     expect.soft(result.spec?.objects.map((solid) => "resolution" in solid && solid.resolution), "the material keeps its settings")
       .toEqual(Array.from({ length: 8 }, () => 128));
