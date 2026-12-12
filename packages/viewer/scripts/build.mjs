@@ -1,13 +1,13 @@
 import { writeFile, mkdir } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
 import postcss from "postcss";
 
 import { createBuildOptions, runtimeAliases } from "./build-options.mjs";
 
-if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+if (import.meta.main) {
   await build(createBuildOptions());
   for (const file of await buildViewerStyles()) {
     await mkdir(dirname(file.path), { recursive: true });
@@ -16,7 +16,6 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
 }
 
 export async function buildViewerStyles() {
-
   const stylesOutputPath = fileURLToPath(new URL("../dist/styles.css", import.meta.url));
   const { outputFiles } = await build({
     write: false,
