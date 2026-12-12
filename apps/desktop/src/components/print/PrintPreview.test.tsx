@@ -2175,8 +2175,8 @@ describe("paginateMeasuredPrintBlocks counts the space around measured blocks", 
       expect(fragments.map((fragment) => fragment.marginTopPx)).toEqual([10, 0]);
       // 札 10 + 縁と見出し 20 + 段落 40 + 下の縁 8。
       expect(pages[0].columns[0].estimatedContentHeightPx).toBe(78);
-      expect(renderToStaticMarkup(<PrintBlock unit={fragments[0]!} />)).toContain("margin-top:10px");
-      expect(renderToStaticMarkup(<PrintBlock unit={fragments[1]!} />)).not.toContain("margin-top");
+      expect(renderToStaticMarkup(<PrintBlock unit={fragments[0]!} columnGapMm={8} />)).toContain("margin-top:10px");
+      expect(renderToStaticMarkup(<PrintBlock unit={fragments[1]!} columnGapMm={8} />)).not.toContain("margin-top");
     });
 
     it("starts the first slice of a box with an over-tall child at the plate", () => {
