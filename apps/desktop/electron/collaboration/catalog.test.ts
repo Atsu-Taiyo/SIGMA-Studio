@@ -37,7 +37,8 @@ async function fixture() {
   });
   const open = vi.fn(async () => document);
   const sessions: CatalogSessionsPort = {
-    recoverLocked: vi.fn(async () => ({ saved: 0, failed: 0 })), actorId: () => actor, request: request as CatalogSessionsPort["request"], bindings: () => [], has: () => false, open, export: open, initialize: vi.fn(), activate: vi.fn(), start: vi.fn(), flush: vi.fn(), retainLocal: vi.fn(), title: async () => ({ title: "", name: "" }), retitle: vi.fn(async () => true), onTitleChange: () => {}, restrict: vi.fn() };
+    recoverLocked: vi.fn(async () => ({ saved: 0, failed: 0 })), actorId: () => actor, request: request as CatalogSessionsPort["request"], bindings: () => [], has: () => false, open, export: open, initialize: vi.fn(), activate: vi.fn(), start: vi.fn(), flush: vi.fn(), retainLocal: vi.fn(), title: async () => ({ title: "", name: "" }), retitle: vi.fn(async () => true), onTitleChange: () => {}, restrict: vi.fn(),
+    accountCheck: (actorId = actor!) => () => { if (actor !== actorId) throw new Error("ACCOUNT_CHANGED"); } };
   const emit = vi.fn();
   const catalog = new DesktopSharedCatalog(directory, local, sessions, emit);
   local.setLibraryAuthority(catalog.authority());

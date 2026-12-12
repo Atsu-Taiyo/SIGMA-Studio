@@ -1171,11 +1171,12 @@ export class CollaborationSessions {
   }
   /**
    * Writes `to` over the title `from`, as an edit of this device that open editors take like a peer's. False, and
-   * nothing written, when the title is another by now.
+   * nothing written, when the title is another by now. `check` throws when it is not to be written any more.
    */
-  async retitle(fileId: string, from: string, to: string): Promise<boolean> {
+  async retitle(fileId: string, from: string, to: string, check: () => void): Promise<boolean> {
     const session = await this.session(fileId);
     await session.tail;
+    check();
     if (session.journal.document.title() !== from) return false;
     if (to === from) return true;
     const writer = new SharedDocument(session.journal.document.snapshot());
@@ -1287,7 +1288,8 @@ export class CollaborationSessions {
       await this.changeEntry(fileId, entry, { initialized: true });
     }
     if (session.viewing && !entry.staged) await this.connect(fileId);
-    const result = await this.request<{ update: string; role: MemberRole }>(
+    const result = await this.ownRequest<{ update: string; role: MemberRole }>(
+      fileId,
       `${prefix}/sync`,
       {
         protocol: 1,
@@ -1337,9 +1339,9 @@ export class CollaborationSessions {
       // previous batch is in flight, after the initial cache scan has finished.
       if ((session.pendingAssetRevision ?? 0) !== (session.uploadedAssetRevision ?? 0))
         await this.uploadCachedAssets(fileId);
-      const result = await this.request<{
+      const result = await this.ownRequest<{
         acks: { operationId: string; seq: number }[];
-      }>(`${prefix}/updates`, {
+      }>(fileId, `${prefix}/updates`, {
         protocol: 1,
         epoch: session.journal.binding.epoch,
         operations: pending.map((item) => ({
@@ -1377,7 +1379,7 @@ export class CollaborationSessions {
     }
     const identity: OperationIdentity = { operationId: repair.operationId, actorId: this.registry.files[fileId].actorId, kind: "manual" };
     try {
-      const result = await this.request<{ acks: { operationId: string; seq: number }[] }>(`${prefix}/updates`, {
+      const result = await this.ownRequest<{ acks: { operationId: string; seq: number }[] }>(fileId, `${prefix}/updates`, {
         protocol: 1,
         epoch: session.journal.binding.epoch,
         operations: [{ ...identity, update: repair.update }],
@@ -2545,7 +2547,7 @@ export class CollaborationSessions {
     const merged = this.mergedOutbox(session);
     if (!merged) throw new CollaborationHttpError("PAYLOAD_LIMIT", 413);
     const operationId = mergedOperationId(merged.operationIds);
-    const result = await this.request<{ acks: { operationId: string; seq: number }[] }>(`${prefix}/updates`, {
+    const result = await this.ownRequest<{ acks: { operationId: string; seq: number }[] }>(fileId, `${prefix}/updates`, {
       protocol: 1,
       epoch: session.journal.binding.epoch,
       operations: [{ operationId, actorId: this.registry.files[fileId].actorId, kind: "manual", update: toBase64(merged.update) }],
@@ -2571,7 +2573,7 @@ export class CollaborationSessions {
     let merged = false;
     for (;;) {
       try {
-        await this.request(`${prefix}/initialize`, { operationId: entry.operationId, state });
+        await this.ownRequest(fileId, `${prefix}/initialize`, { operationId: entry.operationId, state });
         session.recovery = undefined;
         session.unresolvedAssets = undefined;
         return;
@@ -2820,15 +2822,26 @@ export class CollaborationSessions {
       if (current && sameRecord(current, entry)) draft.files[fileId] = { ...current, ...change };
     });
   }
+  /**
+   * For work with waits in it. What this returns throws once the account signed out or another one signed in, also when
+   * the first is back by then: asked after a wait, it keeps the work from going on with other credentials.
+   */
+  accountCheck(actorId: string | null = this.actorId()): () => void {
+    const signedIn = this.auth?.accountSignal();
+    return () => { if (signedIn?.aborted || actorId !== this.actorId()) throw new Error("ACCOUNT_CHANGED"); };
+  }
+  /** `check` throws when the request is not to go out any more. It is asked last, after every wait. */
   private async requestRaw(
     route: string,
     options: RequestInit = {},
+    check: () => void = () => {},
   ): Promise<Response> {
     if (!this.auth) throw new Error("COLLABORATION_NOT_CONFIGURED");
     const actor = this.auth.user()?.id;
     const accountSignal = this.auth.accountSignal();
     const authorization = await this.auth.authorization();
     if (accountSignal.aborted || actor !== this.auth.user()?.id) throw new Error("ACCOUNT_CHANGED");
+    check();
     const headers = new Headers(options.headers);
     headers.set("Authorization", authorization);
     const response = await fetch(new URL(route, this.auth.config.apiUrl), {
@@ -2864,7 +2877,7 @@ export class CollaborationSessions {
   async revokeAllAgentTokens() {
     return readAgentTokenRevocations(await this.request("/agent-tokens/revoke-all", {}));
   }
-  async request<T>(route: string, body?: unknown): Promise<T> {
+  async request<T>(route: string, body?: unknown, check?: () => void): Promise<T> {
     const actor = this.auth?.user()?.id;
     const accountSignal = this.auth?.accountSignal();
     const response = await this.requestRaw(
@@ -2876,6 +2889,7 @@ export class CollaborationSessions {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
           },
+      check,
     );
     const value = await readResponseJson<T>(response, Math.ceil(MAX_DOCUMENT_BYTES * 4 / 3) + 1024 * 1024, error => {
       if (this.lifetime.signal.aborted) throw error;
@@ -2886,6 +2900,10 @@ export class CollaborationSessions {
     });
     if (accountSignal?.aborted || actor !== this.auth?.user()?.id) throw new Error("ACCOUNT_CHANGED");
     return value;
+  }
+  /** A material's body, title included, goes with the credentials of its own account only. */
+  private ownRequest<T>(fileId: string, route: string, body: unknown): Promise<T> {
+    return this.request<T>(route, body, this.accountCheck(this.registry.files[fileId]?.actorId ?? null));
   }
   async close(): Promise<void> {
     this.lifetime.abort();

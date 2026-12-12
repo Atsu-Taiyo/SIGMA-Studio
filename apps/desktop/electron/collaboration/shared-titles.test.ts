@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { openMaterial, OWNER, type Answer, type Material } from "../../tests/helpers/shared-title-material";
+import { openMaterial, OTHER, OWNER, type Answer, type Material } from "../../tests/helpers/shared-title-material";
 
 vi.mock("electron", () => ({ safeStorage: {}, shell: {} }));
 
@@ -80,12 +80,12 @@ describe("a title the shared catalog does not have", () => {
 
   it("belongs to the account that has the material", async () => {
     const material = await refusedRename();
-    await material.setActor(null);
+    await material.signOut();
     expect(material.unshared()).toBeNull();
-    await material.setActor("another");
+    await material.signIn(OTHER);
     await material.retry(material.nodeId);
     expect([material.unshared(), names(material)]).toEqual([null, ["B"]]);
-    await material.setActor(OWNER);
+    await material.signIn(OWNER);
     expect(material.unshared()).toEqual(failed(material.nodeId, "B"));
   });
 
@@ -149,7 +149,7 @@ describe("what changes the title of a shared material", () => {
     const held = Promise.withResolvers<void>();
     material.server.holdEdits = held.promise;
     material.rename("B");
-    await vi.waitFor(() => expect(material.app.sessions.request).toHaveBeenCalledWith(expect.stringMatching(/updates$/), expect.anything()));
+    await vi.waitFor(() => expect(material.server.asked.map(({ route }) => route)).toContain(`/documents/${material.bodyId}/updates`));
     // Asked for now, the name would be written into the server's body next to this device's own edit.
     await new Promise((resolve) => setTimeout(resolve, 50));
     held.resolve();
@@ -388,10 +388,10 @@ describe("the name a title gets", () => {
     const material = await open();
     const held = Promise.withResolvers<void>();
     material.server.holdReading = held.promise;
-    const { request } = material.app.sessions;
-    vi.mocked(request).mockClear();
+    const { asked } = material.server;
+    const before = asked.length;
     const reading = material.app.catalog.refresh();
-    await vi.waitFor(() => expect(request).toHaveBeenCalledWith("/catalog/delta", expect.anything()));
+    await vi.waitFor(() => expect(asked.slice(before).map(({ route }) => route)).toContain("/catalog/delta"));
     material.addSibling("B");
     material.rename("B");
     await material.save();

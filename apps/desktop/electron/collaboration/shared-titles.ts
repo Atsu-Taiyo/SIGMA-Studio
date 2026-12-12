@@ -48,9 +48,15 @@ interface Work {
  */
 export class SharedTitles {
   private readonly work = new Map<string, Work>();
-  constructor(private readonly records: Record<string, SharedTitleRecord>, private readonly port: SharedTitlesPort) {
-    // The app ended before the answer. Reading the catalog tells whether the server has the title.
-    for (const record of Object.values(records)) if (record.state === "sending") record.state = "failed";
+  constructor(private readonly records: Record<string, SharedTitleRecord>, private readonly port: SharedTitlesPort) {}
+
+  /**
+   * The account is in the app, for the first time or again. What was on its way ended with the app or with the account's
+   * last signing in, without an answer. Reading the catalog tells whether the server has the title.
+   */
+  open(): void {
+    this.work.clear();
+    for (const record of Object.values(this.records)) if (record.state === "sending") record.state = "failed";
   }
 
   list(): UnsharedTitle[] {
@@ -120,6 +126,8 @@ export class SharedTitles {
     while (work.due && !this.port.typing(nodeId)) {
       work.due = false;
       const result = await this.port.deliver(nodeId, Boolean(this.records[nodeId].exact));
+      // Of an earlier signing in (`open`).
+      if (this.work.get(nodeId) !== work) return;
       if (result.state === "typing") work.due = true;
       // This answer says nothing about a title written meanwhile: that one is next.
       if (!work.due) this.settle(nodeId, result);

@@ -38,7 +38,10 @@ async function forEachLimit<T>(items: readonly T[], limit: number, run: (item: T
 
 export interface CatalogSessionsPort {
   actorId(): string | null;
-  request<T>(route: string, body?: unknown): Promise<T>;
+  /** What to ask after a wait: it throws once `actorId`, or whoever is signed in now, signed out or another account signed in. */
+  accountCheck(actorId?: string): () => void;
+  /** `check` throws when the request is not to go out any more. It is asked right before that. */
+  request<T>(route: string, body?: unknown, check?: () => void): Promise<T>;
   bindings(): { fileId: string; sharedDocumentId: string; actorId: string; docId?: string }[];
   has(fileId: string): boolean;
   open(fileId: string, sharedDocumentId: string): Promise<SigmaDocument>;
@@ -51,8 +54,8 @@ export interface CatalogSessionsPort {
   flush(fileId: string): Promise<void>;
   /** The title the journal has, and the name it goes by in a list. */
   title(fileId: string): Promise<{ title: string; name: string }>;
-  /** Writes `to` over the title `from` in the journal. False, and nothing written, when the title is another by now. */
-  retitle(fileId: string, from: string, to: string): Promise<boolean>;
+  /** Writes `to` over the title `from` in the journal. False, and nothing written, when the title is another by now. `check` as for `request`. */
+  retitle(fileId: string, from: string, to: string, check: () => void): Promise<boolean>;
   /** Called when this device gave a material another title, before that edit is answered. `retitle` is not one. */
   onTitleChange(listener: (fileId: string, change: TitleChange) => Promise<void>): void;
   retainLocal(fileId: string): Promise<void>;
@@ -61,9 +64,23 @@ export interface CatalogSessionsPort {
 }
 /** Whether a node the cache has is one the account can use now. */
 const isListed = (node: CatalogNode | undefined) => node?.state === "active" || node?.state === "initializing";
+/**
+ * What this app has of one account's catalog. It stays when the account leaves: a title written or sent by then still
+ * finds its record, for when the account is back.
+ */
+interface AccountCatalog {
+  cache: CatalogCache;
+  /** The titles the server's catalog does not have yet. */
+  titles: SharedTitles;
+  /** Title changes of materials the catalog does not list yet (being shared), by shared document. */
+  unlistedTitles: Map<string, TitleChange>;
+}
 /** Metadata authority. Document journals/assets are owned by CollaborationSessions. */
 export class DesktopSharedCatalog {
-  private cache?: CatalogCache;
+  private readonly accounts = new Map<string, Promise<AccountCatalog>>();
+  /** That of the account signed in, once read. */
+  private loaded?: AccountCatalog;
+  private get cache(): CatalogCache | undefined { return this.loaded?.cache; }
   private generation = 0;
   private actor: string | null = null;
   private refreshTail: Promise<unknown> = Promise.resolve();
@@ -73,10 +90,6 @@ export class DesktopSharedCatalog {
   private workspaceRecordTail: Promise<unknown> = Promise.resolve();
   /** 読み込み中のアカウントのキャッシュ。同じアカウントを並べて求めても、この 1 つを待つ。 */
   private accountLoad?: { actor: string; generation: number; done: Promise<void> };
-  /** The titles the server's catalog does not have yet, of the account whose cache is loaded. */
-  private titles?: SharedTitles;
-  /** Title changes of materials the catalog does not list yet (being shared), by shared document. */
-  private readonly unlistedTitles = new Map<string, TitleChange>();
   /** The title fields being typed in: one entry for each visit to a field, by its id. */
   private readonly titleFields = new Map<string, { window: number; fileId: string }>();
   private visible = false;
@@ -94,8 +107,8 @@ export class DesktopSharedCatalog {
     this.emit(status);
   }
   private currentStatus(): SharedCatalogStatus {
-    const { cache, titles } = this;
-    if (!cache || !titles) return { ...this.current };
+    if (!this.loaded) return { ...this.current };
+    const { cache, titles } = this.loaded;
     // A material out of reach keeps its record, and shows it once it is listed again.
     const unsharedTitles = titles.list().filter(({ nodeId }) => isListed(cache.data.nodes[nodeId]));
     return { ...this.current, ...(unsharedTitles.length ? { unsharedTitles } : {}) };
@@ -103,6 +116,15 @@ export class DesktopSharedCatalog {
   private current: SharedCatalogStatus = { state: "signed-out", actorId: null, revision: 0 };
   constructor(private readonly directory: string, private readonly local: LocalSigmaDocStore, private readonly sessions: CatalogSessionsPort, private readonly emit: (status: SharedCatalogStatus) => void) {
     sessions.onTitleChange((fileId, change) => this.titleChanged(fileId, change));
+  }
+  private accountCatalog(actorId: string): Promise<AccountCatalog> {
+    const known = this.accounts.get(actorId);
+    if (known) return known;
+    const read = CatalogCache.open(this.directory, actorId).then(cache => ({ cache, titles: this.titlesOf(cache), unlistedTitles: new Map<string, TitleChange>() }));
+    this.accounts.set(actorId, read);
+    // Read again by the next one to ask.
+    read.catch(() => this.accounts.delete(actorId));
+    return read;
   }
   private async account(): Promise<void> {
     const actor = this.sessions.actorId();
@@ -119,17 +141,16 @@ export class DesktopSharedCatalog {
     this.pollDelay = 5000;
     this.pollFailures = 0;
     const generation = ++this.generation;
-    this.cache = undefined;
-    this.titles = undefined;
+    this.loaded = undefined;
     this.accountLoad = undefined;
     this.current = { state: actor ? "loading" : "signed-out", actorId: actor, revision: 0 };
     this.publish();
     if (actor) {
-      const done: Promise<void> = CatalogCache.open(this.directory, actor).then(cache => {
+      const done: Promise<void> = this.accountCatalog(actor).then(loaded => {
         if (generation !== this.generation || actor !== this.sessions.actorId()) return;
-        this.cache = cache;
-        this.titles = this.titlesOf(cache);
-        this.current = { ...this.current, revision: cache.data.revision };
+        loaded.titles.open();
+        this.loaded = loaded;
+        this.current = { ...this.current, revision: loaded.cache.data.revision };
       }).finally(() => { if (this.accountLoad?.done === done) this.accountLoad = undefined; });
       this.accountLoad = { actor, generation, done };
       await done;
@@ -197,8 +218,8 @@ export class DesktopSharedCatalog {
   }
   private async refreshNow(force = false): Promise<SharedCatalogStatus> {
     await this.account();
-    const cache = this.cache;
-    if (!cache) return this.status();
+    if (!this.loaded) return this.status();
+    const { cache, titles, unlistedTitles } = this.loaded;
     const generation = this.generation;
     try {
       const previousRevision = cache.data.revision;
@@ -229,13 +250,13 @@ export class DesktopSharedCatalog {
         cache.data.mappings[node.id] = { ...prior, nodeId: node.id, local: { kind: "document", fileId: binding.fileId }, bodyCached: true, docId: binding.docId, ...(node.ownerId === cache.data.actorId && localFile && !prior?.workspaceId ? { workspaceId: localFile.workspaceId, folderId: localFile.folderId } : {}) };
       }
       cache.ensureOwnerLocations(localOverview);
-      for (const [sharedDocumentId, change] of this.unlistedTitles) {
+      for (const [sharedDocumentId, change] of unlistedTitles) {
         const node = nodeByDocument.get(sharedDocumentId);
         if (!node) continue;
-        this.unlistedTitles.delete(sharedDocumentId);
-        void this.titles?.change(node.id, change);
+        unlistedTitles.delete(sharedDocumentId);
+        void titles.change(node.id, change);
       }
-      await this.titles?.reconcile();
+      await titles.reconcile();
       await cache.save();
       if (generation !== this.generation || cache.data.actorId !== this.sessions.actorId()) { await this.account(); return this.status(); }
       const allowed = new Map(Object.values(cache.data.nodes).filter(n => n.sharedDocumentId && isListed(n)).map(n => [n.sharedDocumentId!, n.role]));
@@ -659,18 +680,23 @@ export class DesktopSharedCatalog {
     await cache.save();
   }
   async renameDocument(workspaceId: string, fileId: string, name: string): Promise<LocalWorkspaceOverviewResult | undefined> {
+    const sameAccount = this.sessions.accountCheck();
     await this.account();
     this.assertHierarchyMutable(fileId);
     if (!this.find(fileId, "document")) { if (this.sessions.has(fileId)) throw new Error("TARGET_UNAVAILABLE"); return undefined; }
-    await this.rename(fileId, name);
+    await this.rename(fileId, name, sameAccount);
     return this.overview(workspaceId);
   }
-  private async rename(id: string, name: string): Promise<void> {
+  /** `sameAccount`: the `accountCheck` from when the user gave the name. */
+  private async rename(id: string, name: string, sameAccount: () => void): Promise<void> {
     await this.mutate(async cache => {
       const node = this.find(id);
       if (!node) throw new Error("TARGET_UNAVAILABLE");
       const assignedName = node.kind === "document" ? await this.availableRename(cache, node, name) : name;
-      await this.sessions.request(`/catalog/nodes/${node.id}/rename`, { name: assignedName });
+      await this.sessions.request(`/catalog/nodes/${node.id}/rename`, { name: assignedName }, () => {
+        sameAccount();
+        if (!cache.data.nodes[node.id]) throw new Error("TARGET_UNAVAILABLE");
+      });
     });
   }
   private titlesOf(cache: CatalogCache): SharedTitles {
@@ -682,52 +708,60 @@ export class DesktopSharedCatalog {
       compare: nodeId => this.compareTitle(cache, nodeId),
       deliver: (nodeId, exact) => this.deliverTitle(cache, nodeId, exact),
       changed: async () => {
-        // Another account's by now: what is on disk says enough when it comes back.
-        if (cache !== this.cache) return;
-        this.publish();
+        if (cache === this.cache) this.publish();
         await cache.save().catch(error => console.error("[shared-catalog] titles not kept", error));
       },
     });
   }
   private async titleChanged(fileId: string, change: TitleChange): Promise<void> {
-    await this.account();
-    const binding = this.sessions.bindings().find(item => item.fileId === fileId && item.actorId === this.cache?.data.actorId);
+    const binding = this.sessions.bindings().find(item => item.fileId === fileId);
     if (!binding) return;
-    const node = Object.values(this.cache!.data.nodes).find(item => item.sharedDocumentId === binding.sharedDocumentId);
-    if (node) return this.titles!.change(node.id, change);
-    const from = this.unlistedTitles.get(binding.sharedDocumentId)?.from ?? change.from;
-    this.unlistedTitles.set(binding.sharedDocumentId, { ...change, from });
+    // The material's account, which may have left while the title was written.
+    const { cache, titles, unlistedTitles } = await this.accountCatalog(binding.actorId);
+    const node = Object.values(cache.data.nodes).find(item => item.sharedDocumentId === binding.sharedDocumentId);
+    if (node) return titles.change(node.id, change);
+    const from = unlistedTitles.get(binding.sharedDocumentId)?.from ?? change.from;
+    unlistedTitles.set(binding.sharedDocumentId, { ...change, from });
   }
   /** The user entered or left a title field. Its titles go to the catalog once no field of the material is typed in. */
   titleEditing(window: number, fileId: string, visit: string, editing: boolean): void {
     if (editing) this.titleFields.set(visit, { window, fileId });
-    else if (this.titleFields.delete(visit)) this.titles?.resume();
+    else if (this.titleFields.delete(visit)) this.loaded?.titles.resume();
   }
   /** The window's page is gone, and its title fields with it. */
   windowGone(window: number): void {
     for (const [visit, field] of this.titleFields) if (field.window === window) this.titleFields.delete(visit);
-    this.titles?.resume();
+    this.loaded?.titles.resume();
   }
   private typesTitle(fileId: string): boolean {
     return [...this.titleFields.values()].some(field => field.fileId === fileId);
   }
   /** The user asks to send a title the server did not take. */
   async retryTitle(nodeId: string): Promise<void> {
+    const sameAccount = this.sessions.accountCheck();
     await this.account();
-    this.titles?.retry(nodeId);
+    sameAccount();
+    this.loaded?.titles.retry(nodeId);
   }
-  /** The title a node still has to get, or why it needs none. By the catalog as last read. */
-  private async owedTitle(cache: CatalogCache, nodeId: string): Promise<{ node: CatalogNode; fileId: string; title: string; name: string } | "delivered" | "ended" | "away"> {
+  /** The material a node is the share of on this device, or why there is none. By the catalog as last read. */
+  private sharedAs(cache: CatalogCache, nodeId: string): { node: CatalogNode; fileId: string } | "ended" | "away" {
     const local = cache.data.mappings[nodeId]?.local;
     const binding = local?.kind === "document" && this.sessions.bindings().find(item => item.fileId === local.fileId && item.actorId === cache.data.actorId);
     if (!binding) return "ended";
     const node = cache.data.nodes[nodeId];
     // Not listed while its journal is still kept here: access can come back to the same share.
     if (!isListed(node)) return "away";
-    if (node.sharedDocumentId !== binding.sharedDocumentId) return "ended";
-    const { title, name } = await this.sessions.title(binding.fileId);
+    return node.sharedDocumentId === binding.sharedDocumentId ? { node, fileId: binding.fileId } : "ended";
+  }
+  /** The title a node still has to get, or why it needs none. */
+  private async owedTitle(cache: CatalogCache, nodeId: string): Promise<{ node: CatalogNode; fileId: string; title: string; name: string } | "delivered" | "ended" | "away"> {
+    const before = this.sharedAs(cache, nodeId);
+    if (typeof before === "string") return before;
+    const { title, name } = await this.sessions.title(before.fileId);
+    const shared = this.sharedAs(cache, nodeId);
+    if (typeof shared === "string") return shared;
     // A long title with a number is longer than any other name.
-    return node.name === name || node.name === title ? "delivered" : { node, fileId: binding.fileId, title, name };
+    return shared.node.name === name || shared.node.name === title ? "delivered" : { ...shared, title, name };
   }
   private async compareTitle(cache: CatalogCache, nodeId: string): Promise<TitleDelivery> {
     const owed = await this.owedTitle(cache, nodeId);
@@ -740,22 +774,31 @@ export class DesktopSharedCatalog {
    * that names the node after it leaves nothing to rename. Then what the server has is read: the cache misses a rename
    * whose answer was lost, and a material another device just added. When such a material took the name, the free one is
    * decided here and goes into the journal before it goes to the server.
+   *
+   * All of it is for the account signed in now and for the share the node is. Either can end at any wait, so both are
+   * looked at again right before something is written or sent. The title stays on record then.
    */
   private async deliverTitle(cache: CatalogCache, nodeId: string, exact: boolean): Promise<TitleDelivery> {
+    const sameAccount = this.sessions.accountCheck(cache.data.actorId);
+    const check = () => {
+      sameAccount();
+      if (typeof this.sharedAs(cache, nodeId) === "string") throw new Error("TARGET_UNAVAILABLE");
+    };
     try {
       const before = await this.owedTitle(cache, nodeId);
       if (typeof before === "object") await this.sessions.flush(before.fileId).catch(() => {});
+      sameAccount();
       const typing = await this.mutate(async () => {
         for (;;) {
-          this.checkAccount(cache);
+          sameAccount();
           const owed = await this.owedTitle(cache, nodeId);
           if (typeof owed === "string" || !owed.node.capabilities.rename) return false;
           const { node, fileId, title, name } = owed;
           if (this.typesTitle(fileId)) return true;
           this.assertHierarchyMutable(fileId);
           const free = exact || !title.trim() ? name : await this.availableRename(cache, node, name);
-          if (free !== name && !await this.sessions.retitle(fileId, title, free)) continue;
-          await this.sessions.request(`/catalog/nodes/${node.id}/rename`, { name: free });
+          if (free !== name && !await this.sessions.retitle(fileId, title, free, check)) continue;
+          await this.sessions.request(`/catalog/nodes/${node.id}/rename`, { name: free }, check);
           return false;
         }
       }, true);
@@ -763,6 +806,7 @@ export class DesktopSharedCatalog {
     } catch {
       // The catalog as last read may be behind the server, so it settles nothing here.
       const owed = await this.owedTitle(cache, nodeId).catch(() => undefined);
+      if (owed === "ended") return { state: "ended" };
       return { state: "failed", ...(typeof owed === "object" ? { title: owed.name } : {}) };
     }
   }
@@ -850,7 +894,7 @@ export class DesktopSharedCatalog {
       },
       listFiles: () => this.listFiles(),
       getWorkspaceOverview: id => this.overview(id),
-      renameWorkspace: async (id, name) => { await this.account(); this.assertHierarchyMutable(id); if (!this.find(id)) return undefined; await this.rename(id, name); return this.overview(id); },
+      renameWorkspace: async (id, name) => { const sameAccount = this.sessions.accountCheck(); await this.account(); this.assertHierarchyMutable(id); if (!this.find(id)) return undefined; await this.rename(id, name, sameAccount); return this.overview(id); },
       deleteWorkspace: async id => { await this.account(); this.assertHierarchyMutable(id); if (!this.find(id)) return undefined; await this.remove(id); return this.overview(); },
       deleteFile: async id => { await this.account(); this.assertHierarchyMutable(id); if (!this.find(id)) { if (this.sessions.has(id)) throw new Error("TARGET_UNAVAILABLE"); return undefined; } await this.remove(id); return { ok: true }; },
       deleteFolder: async (workspaceId, id) => {
@@ -886,9 +930,10 @@ export class DesktopSharedCatalog {
         return this.overview(workspaceId);
       },
       updateFolder: async (workspaceId, id, patch) => {
+        const sameAccount = this.sessions.accountCheck();
         await this.account(); this.assertHierarchyMutable(id); if (!this.find(id)) { this.rejectVirtual(workspaceId, id); return undefined; }
         if (patch.parentFolderId !== undefined) await this.move(id, workspaceId, patch.parentFolderId);
-        if (patch.name !== undefined) await this.rename(id, patch.name);
+        if (patch.name !== undefined) await this.rename(id, patch.name, sameAccount);
         return this.overview(workspaceId);
       },
       moveFileToFolder: (workspaceId, fileId, folderId) => this.move(fileId, workspaceId, folderId),

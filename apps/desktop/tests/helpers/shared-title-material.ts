@@ -14,6 +14,8 @@ import type { SharedCatalogStatus } from "@/lib/runtime/shared-catalog";
 import { LocalSigmaDocStore } from "../../electron/local-sigma-doc-store";
 import { DesktopSharedCatalog } from "../../electron/collaboration/catalog";
 import { catalogSessionsPort } from "../../electron/collaboration/catalog-port";
+import { CatalogCache } from "../../electron/collaboration/catalog-cache";
+import { SharedDocumentJournal } from "../../electron/collaboration/journal";
 import { CollaborationSessions } from "../../electron/collaboration/sessions";
 import { CollaborationHttpError } from "../../electron/collaboration/transport";
 
@@ -21,6 +23,8 @@ import { CollaborationHttpError } from "../../electron/collaboration/transport";
 
 export type Answer = "taken" | "refused" | "lost";
 export const OWNER = "owner";
+/** Another account of the same device. It may do with the materials what `OWNER` may. */
+export const OTHER = "other";
 const CAPABILITIES = { read: true, editDocument: true, createChildren: true, rename: true, move: true, deleteDescendants: true, invite: true, manageEditorViewer: true, appointAdmin: true, stopRootShare: true, deleteRootShare: true, restoreDocument: true, startHierarchyShare: true };
 
 export class SharingServer {
@@ -29,6 +33,8 @@ export class SharingServer {
   bodies = new Map<string, { document: SharedDocument; epoch: number }>();
   /** The names asked for, in order, and the node each was for. */
   renames: { nodeId: string; name: string }[] = [];
+  /** What the app sent, in order, and the account whose credentials it came with. */
+  asked: { account: string; route: string; body: unknown }[] = [];
   running = 0;
   mostAtOnce = 0;
   /** Nothing answers: no connection. */
@@ -90,7 +96,22 @@ export class SharingServer {
     const title = this.bodies.get(id)!.document.title();
     if (node && title && node.name !== title) this.change(node.id, { name: title });
   }
-  async request(route: string, body?: unknown): Promise<unknown> {
+  /** A request as `CollaborationSessions` gives it to `fetch`. What it returns has the server deal with it, unless it is cut off by then. */
+  sent(url: URL, { headers, body: text, signal }: RequestInit): () => Promise<Response> {
+    const route = url.pathname;
+    const body: unknown = typeof text === "string" ? JSON.parse(text) : undefined;
+    this.asked.push({ account: new Headers(headers).get("Authorization")!.slice("Bearer ".length), route, body });
+    return async () => {
+      signal?.throwIfAborted();
+      const cut = new Promise<never>((_resolve, reject) => { signal?.addEventListener("abort", () => reject(signal.reason)); });
+      const answer = this.request(route, body).then((value) => Response.json(value), (error: unknown) => {
+        if (error instanceof CollaborationHttpError) return Response.json({ error: error.message }, { status: error.status });
+        throw error;
+      });
+      return Promise.race([answer, cut]);
+    };
+  }
+  private async request(route: string, body: unknown): Promise<unknown> {
     if (this.offline) throw new TypeError("fetch failed");
     if (route === "/catalog/capabilities") return { hierarchySharingEnabled: true, canStartDocumentShare: true, documentShareSource: "entitlement", canStartHierarchyShare: true, hierarchyShareSource: "entitlement" };
     if (route === "/catalog/delta") {
@@ -108,7 +129,7 @@ export class SharingServer {
     const [, scope, id, action] = route.split("/");
     if (scope === "catalog") {
       const [, , , nodeId, change] = route.split("/");
-      if (change === "stop") { this.remove(nodeId); return { ok: true }; }
+      if (change === "stop" || change === "delete") { this.remove(nodeId); return { ok: true }; }
       if (change === "members") return [];
       if (change === "rename") return this.rename(nodeId, (body as { name: string }).name);
     }
@@ -161,8 +182,8 @@ export class SharingServer {
   }
 }
 
-/** The material named A, in a shared folder unless `alone` (shared on its own), open in a window of a running app. */
-export async function openMaterial(cleanups: (() => Promise<void>)[], { alone = false, linked = false } = {}) {
+/** The material named A, in a shared folder unless `alone` (shared on its own, next to the private one named `beside`), open in a window of a running app. */
+export async function openMaterial(cleanups: (() => Promise<void>)[], { alone = false, linked = false, beside = "ローカルの教材" } = {}) {
   vi.stubEnv("SIGMA_COLLABORATION_URL", "");
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "sigma-shared-titles-"));
   cleanups.push(() => fs.rm(directory, { recursive: true, force: true, maxRetries: 5 }));
@@ -178,7 +199,36 @@ export async function openMaterial(cleanups: (() => Promise<void>)[], { alone = 
   let nodeId: string = server.add({ kind: "document", name: "A", parentId: alone ? null : folder.id, sharedDocumentId: bodyId as SharedDocumentId }).id;
   cleanups.push(async () => server.bodies.forEach(({ document }) => document.destroy()));
 
+  /** Told before and after everything a title waits for on its way into the catalog, and waited for itself. */
+  let pause: ((point: string) => Promise<void> | void) | undefined;
+  let waiting = 0;
+  const waits = async <T>(point: string, run: () => Promise<T>): Promise<T> => {
+    waiting++;
+    try {
+      if (pause) await pause(point);
+      const result = await run();
+      if (pause) await pause(`${point}, done`);
+      return result;
+    } finally { waiting--; }
+  };
+  /** Reports `object[method]` to `pause`. */
+  const watch = (object: object, method: string, point: string) => {
+    const original = (object as Record<string, (...args: unknown[]) => Promise<unknown>>)[method];
+    vi.spyOn(object as Record<string, () => Promise<unknown>>, method).mockImplementation(function (this: unknown, ...args: unknown[]) {
+      return waits(point, () => original.apply(this, args));
+    } as never);
+  };
+  watch(SharedDocumentJournal, "open", "journal opened");
+  watch(SharedDocumentJournal.prototype, "append", "journal written");
+  watch(CatalogCache, "open", "records read");
+  watch(CatalogCache.prototype, "save", "records written");
+  vi.stubGlobal("fetch", (input: URL, init: RequestInit) => {
+    const ask = server.sent(input, init);
+    return waits(`${input.pathname.split("/").at(-1)} answered`, ask);
+  });
+  cleanups.push(async () => { vi.unstubAllGlobals(); });
   let actor: string | null = OWNER;
+  let signedIn = new AbortController();
   let windows = 0;
   let app = await launch();
   cleanups.push(() => app.close());
@@ -189,25 +239,22 @@ export async function openMaterial(cleanups: (() => Promise<void>)[], { alone = 
     const open = { editors: new Set<RendererDocumentSession>(), listeners: new Set<(status: SharedCatalogStatus) => void>() };
     const local = new LocalSigmaDocStore(directory);
     const sessions = new CollaborationSessions(directory, local, (event: CollaborationEvent) => open.editors.forEach((editor) => editor.receive(event)));
+    // As `CollaborationAuth`: whoever is signed in by the time it is asked for, and a signal for each signing in.
     Object.defineProperty(sessions, "auth", { value: {
-      initialize: async () => {}, cancelSignIn: () => {}, user: () => actor ? { id: actor } : undefined,
-      config: { apiUrl: "https://sync.example.test" }, authorization: async () => "Bearer fixture", accountSignal: () => new AbortController().signal,
+      initialize: async () => {}, cancelSignIn: () => {}, signOut: async () => { signIn(null); }, user: () => actor ? { id: actor } : null,
+      config: { apiUrl: "https://sync.example.test" }, accountSignal: () => signedIn.signal,
+      authorization: () => waits("credentials", async () => { if (!actor) throw new Error("AUTH_REQUIRED"); return `Bearer ${actor}`; }),
     } });
+    watch(local, "getLocalLibrarySnapshot", "library read");
+    watch(sessions, "title", "title read");
     let closed = false;
-    vi.spyOn(sessions, "request").mockImplementation((async (route: string, body?: unknown) => {
-      if (closed) throw new Error("CLOSED");
-      const asked = actor;
-      const answer = await server.request(route, body);
-      if (asked !== actor) throw new Error("ACCOUNT_CHANGED");
-      return answer;
-    }) as never);
     vi.spyOn(sessions as unknown as { connect(fileId: string): Promise<void> }, "connect").mockResolvedValue();
     vi.spyOn(sessions as unknown as { needsRetry(): boolean }, "needsRetry").mockReturnValue(false);
     const catalog = new DesktopSharedCatalog(sessions.directory, local, catalogSessionsPort(sessions), (status) => open.listeners.forEach((listener) => listener(status)));
     local.setLibraryAuthority(catalog.authority());
     local.setDocumentAuthority({ read: (id) => catalog.read(id), save: async () => undefined });
     await sessions.initialize();
-    await local.initializeWorkspace({ initialDocument: createBlankDocument("ローカルの教材") });
+    await local.initializeWorkspace({ initialDocument: createBlankDocument(beside) });
     await catalog.refresh();
     return { local, sessions, catalog, open, close: async () => {
       if (closed) return;
@@ -248,18 +295,44 @@ export async function openMaterial(cleanups: (() => Promise<void>)[], { alone = 
     } };
   }
 
+  function signIn(value: string | null) {
+    if (value === actor) return;
+    actor = value;
+    signedIn.abort();
+    signedIn = new AbortController();
+  }
+
   const type = (title: string) => {
     const before = window.editor.project();
     window.editor.change(before, { ...before, metadata: { ...before.metadata, title } });
   };
-  const work = () => [...(app.catalog as unknown as { titles?: { work: Map<string, { running: boolean }> } }).titles?.work.values() ?? []];
+  const internals = () => app as unknown as {
+    sessions: { sessions: Map<string, { tail: Promise<unknown>; syncing?: Promise<unknown> }> };
+    catalog: { operationTail: Promise<unknown>; refreshTail: Promise<unknown>; accounts: Map<string, Promise<{ titles: { work: Map<string, { running: boolean }> } }>> };
+  };
+  /** Whether a title is on its way, of any account. */
+  const sending = async () => (await Promise.all(internals().catalog.accounts.values())).some(({ titles }) => [...titles.work.values()].some(({ running }) => running));
+  /** Waits until nothing at all is on its way. */
+  async function quiet() {
+    const { sessions, catalog } = internals();
+    const tails = () => [catalog.operationTail, catalog.refreshTail, ...[...sessions.sessions.values()].flatMap(({ tail, syncing }) => [tail, syncing])];
+    for (let still = 0; still < 3; still++) {
+      const before = tails();
+      await Promise.allSettled(before);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      if (waiting || await sending() || tails().some((tail, index) => tail !== before[index])) still = -1;
+    }
+  }
   const world = {
     server, fileId, bodyId, type,
     get app() { return app; },
     get nodeId() { return nodeId; },
     get editor() { return window.editor; },
     setWrite: (value: typeof write) => { write = value; },
-    setActor: async (value: string | null) => { actor = value; await app.catalog.refresh(); },
+    setPause: (value: typeof pause) => { pause = value; },
+    /** The account changes at once; the catalog is told as `ipc.ts` tells it. */
+    signIn: async (value: string) => { signIn(value); await app.catalog.refresh(); await app.catalog.recoverPending(); },
+    signOut: async () => { const pending = app.sessions.signOut(); await app.catalog.status(); await pending; },
     /** Enters the title field. The result leaves it. */
     enter: () => window.editor.editTitle(),
     /** Enters the title field, types the name letter by letter and leaves. */
@@ -271,24 +344,32 @@ export async function openMaterial(cleanups: (() => Promise<void>)[], { alone = 
     /** One undo step for each `rename`, as after a pause in typing. */
     step: () => (window.editor as unknown as { undo: { stopCapturing(): void } }).undo.stopCapturing(),
     save: () => window.editor.flush(),
-    /** Waits until nothing is on its way. */
+    quiet,
+    /** What the windows of the account signed in are told. */
+    shown: async () => (await app.catalog.status()).unsharedTitles ?? [],
+    /** The titles on record for an account, as the next start of the app finds them. */
+    records: async (account: string) => (await CatalogCache.open(app.sessions.directory, account)).data.titles,
+    /** Waits until what the window has is saved and no title is on its way. */
     settled: async () => {
       await window.editor.flush().catch(() => {});
       await new Promise((resolve) => setTimeout(resolve, 2));
-      await vi.waitFor(() => { if (work().some(({ running }) => running)) throw new Error("SENDING"); }, { timeout: 10_000, interval: 2 });
+      await vi.waitFor(async () => { if (await sending()) throw new Error("SENDING"); }, { timeout: 10_000, interval: 2 });
     },
     refresh: () => app.catalog.refresh({ force: true }),
     retry: async (id = window.unshared()?.nodeId) => { if (id) await app.catalog.retryTitle(id); },
     reopenWindow: async () => { window.close(); window = await openWindow(); },
-    restartApp: async () => { window.close(); await app.close(); app = await launch(); window = await openWindow(); },
+    restartApp: async ({ closed = false } = {}) => { window.close(); await app.close(); app = await launch(); if (!closed) window = await openWindow(); },
     /** Stops sharing, gives the now private material another title and shares it again, on its own. */
-    shareAnew: async (title: string, whileShared?: () => Promise<void>) => {
+    shareAnew: async (title: string, whileShared?: () => Promise<void>, answered?: Promise<void>) => {
       const node = server.nodes.get(nodeId)!;
       await app.catalog.end({ kind: "document", catalogNodeId: node.id, sharedDocumentId: node.sharedDocumentId! }, "stop");
       const document = (await app.local.loadDocument(fileId))!;
       const { revision } = (await app.local.listFiles()).find((file) => file.fileId === fileId)!;
       await app.local.saveDocument(fileId, { ...document, metadata: { ...document.metadata, title } }, { expectedRevision: revision });
+      if (answered) pause = (point) => point === "initialize answered, done" ? answered : undefined;
       const shared = app.catalog.start({ kind: "document", fileId });
+      // Waited for below. It may fail before that.
+      shared.catch(() => {});
       window.close();
       if (whileShared) {
         await vi.waitFor(() => { if (!app.sessions.has(fileId)) throw new Error("NOT_STARTED"); });
