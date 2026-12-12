@@ -1,5 +1,5 @@
 import { handleSessionPrompts } from "./session-prompts";
-import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { chmod, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
@@ -30,10 +30,11 @@ const capabilities: SharedCapabilities = {
  *
  * Before that the material is renamed from its title field (#548): the catalog, which names it in the library and
  * inactive tabs, ends on the name the material has on this PC, also when an earlier rename is slow, a rename or its
- * answer is lost, another material took the name first, or the material itself could not be saved.
+ * answer is lost, another material took the name first, or the material itself could not be saved. A name the catalog
+ * does not have stays on show through a closed window and a restart, and goes with its share.
  */
 test("keeps a renamed shared material on this PC after its share is stopped", async ({}, testInfo) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   const root = path.resolve(__dirname, "../..");
   const profile = await mkdtemp(path.join(tmpdir(), "sigma-shared-stop-"));
   const directory = path.join(profile, "collaboration-v1");
@@ -48,7 +49,9 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
   const sharedDocumentId = randomUUID() as SharedDocumentId;
   const material: CatalogNode = { ...base, id: randomUUID() as CatalogNodeId, kind: "document", parentId: home.id, name: "共有カタログの教材", sharedDocumentId, isShareRoot: false };
   const nodes = new Map<string, CatalogNode>([[home.id, home], [material.id, material]]);
+  const changeNode = (id: string, change: Partial<CatalogNode>) => { nodes.set(id, { ...nodes.get(id)!, ...change, revision: ++revision }); };
   const shared = new SharedDocument();
+  const bodies = new Map<string, SharedDocument>([[sharedDocumentId, shared]]);
   const pageLayout = getDefaultPageLayout();
   pageLayout.overlay = { overlaySnapshot: { version: 1,
     shapes: [{ id: "figure", type: "image", x: 120, y: 160, props: { assetId: "asset_figure", w: 160, h: 120 } }],
@@ -60,36 +63,50 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
     const json = (value: unknown, status = 200) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
     let text = "";
     for await (const chunk of request) text += chunk;
-    const body = text ? JSON.parse(text) : {};
+    const body = request.headers["content-type"]?.startsWith("application/json") ? JSON.parse(text) : {};
     const url = request.url ?? "";
     if (url === "/catalog/capabilities") return json({ hierarchySharingEnabled: true, canStartDocumentShare: true, documentShareSource: "entitlement", canStartHierarchyShare: true, hierarchyShareSource: "entitlement" });
     if (url === "/catalog/delta" && catalogDown) return json({ error: "UNAVAILABLE" }, 503);
     if (url === "/catalog/delta") return json({ revision, nodes: [...nodes.values()], tombstones: (body.knownIds as string[] ?? []).filter((id) => !nodes.has(id)).map((id) => ({ id, deleted: true, revision })) });
-    if (url === `/catalog/nodes/${material.id}/rename`) {
+    const [, scope, id, action, nodeAction] = url.split("/");
+    if (scope === "catalog" && nodeAction === "rename") {
       renames.push(body.name);
       const answer = await answerRename();
       if (answer === "refused") return json({ error: "INTERNAL_ERROR" }, 500);
-      const previous = nodes.get(material.id)!;
-      nodes.set(material.id, { ...previous, name: body.name, titleVersion: previous.titleVersion + 1, revision: ++revision });
+      changeNode(action, { name: body.name, titleVersion: nodes.get(action)!.titleVersion + 1 });
       if (answer === "lost") { catalogDown = true; response.destroy(); return; }
       return json({ ok: true });
     }
-    if (url === `/catalog/nodes/${material.id}/stop`) { nodes.delete(material.id); revision++; return json({ ok: true }); }
+    if (scope === "catalog" && nodeAction === "stop") { nodes.delete(action); revision++; return json({ ok: true }); }
+    if (scope === "catalog" && nodeAction === "members") return json([]);
+    if (url === "/documents") {
+      const created = randomUUID() as SharedDocumentId;
+      const node: CatalogNode = { ...material, id: randomUUID() as CatalogNodeId, parentId: null, isShareRoot: true, sharedDocumentId: created, name: "", revision: ++revision };
+      nodes.set(node.id, node);
+      return json({ id: created, epoch: 1 });
+    }
     // A stopped document refuses everything, as the real server does.
-    if (!url.startsWith(`/documents/${sharedDocumentId}/`) || !nodes.has(material.id)) return json({ error: "DOCUMENT_UNAVAILABLE" }, 403);
-    const action = url.split("/")[3];
-    if (action === "assets") { response.writeHead(200, { "Content-Type": "image/png" }).end(PNG); return; }
-    if (action === "snapshot") return json({ state: toBase64(shared.snapshot()), role: "owner", epoch: 1 });
-    if (action === "sync") return json({ update: toBase64(shared.difference(fromBase64(body.vector))), role: "owner", epoch: 1, protocol: 1 });
+    const node = [...nodes.values()].find((item) => item.sharedDocumentId === id);
+    if (scope !== "documents" || !node) return json({ error: "DOCUMENT_UNAVAILABLE" }, 403);
+    if (action === "assets") { if (request.method === "PUT") response.writeHead(204).end(); else response.writeHead(200, { "Content-Type": "image/png" }).end(PNG); return; }
+    if (action === "initialize") {
+      const started = new SharedDocument(fromBase64(body.state));
+      bodies.set(id, started);
+      changeNode(node.id, { name: started.title() });
+      return json({ seq: 0 });
+    }
+    const document = bodies.get(id)!;
+    if (action === "snapshot") return json({ state: toBase64(document.snapshot()), role: "owner", epoch: 1 });
+    if (action === "sync") return json({ update: toBase64(document.difference(fromBase64(body.vector))), role: "owner", epoch: 1, protocol: 1 });
     if (action === "updates") return json({ acks: (body.operations as { operationId: string; update: string }[]).map((operation, index) => {
-      shared.applyUpdate(fromBase64(operation.update));
+      document.applyUpdate(fromBase64(operation.update));
       return { operationId: operation.operationId, seq: index + 1 };
     }) });
     return json({ error: "NOT_FOUND" }, 404);
   });
   const sockets = new WebSocketServer({ noServer: true });
   server.on("upgrade", (request, socket, head) => {
-    if (!nodes.has(material.id)) { socket.destroy(); return; }
+    if (![...nodes.values()].some((node) => node.sharedDocumentId && request.url?.includes(node.sharedDocumentId))) { socket.destroy(); return; }
     sockets.handleUpgrade(request, socket, head, (client) => sockets.emit("connection", client, request));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -104,14 +121,30 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.SIGMA_STUDIO_DEV_SERVER_URL;
   let app: ElectronApplication | undefined;
-  const launch = async () => {
-    const nativeKeyring = process.platform === "linux" ? { executablePath: createRequire(path.join(root, "package.json"))("electron") as string } : {};
-    app = await electron.launch({ ...nativeKeyring, args: [root], cwd: root, env });
-    const page = await app.firstWindow();
+  const ready = async (page: Page) => {
     await handleSessionPrompts(page);
     await page.waitForFunction(() => Boolean(window.desktopAPI?.sharedCatalog));
     await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
     return page;
+  };
+  const launch = async () => {
+    const nativeKeyring = process.platform === "linux" ? { executablePath: createRequire(path.join(root, "package.json"))("electron") as string } : {};
+    app = await electron.launch({ ...nativeKeyring, args: [root], cwd: root, env });
+    return ready(await app.firstWindow());
+  };
+  /** Closes the window and opens another one of the same app, which goes on without a window as on macOS. */
+  const reopenWindow = async () => {
+    const opened = app!.waitForEvent("window");
+    await app!.evaluate(({ app: running, BrowserWindow }) => {
+      const quit = running.listeners("window-all-closed") as (() => void)[];
+      running.removeAllListeners("window-all-closed");
+      running.once("window-all-closed", () => {
+        quit.forEach((listener) => running.on("window-all-closed", listener));
+        running.emit("activate");
+      });
+      BrowserWindow.getAllWindows()[0].close();
+    });
+    return ready(await opened);
   };
   try {
     let page = await launch();
@@ -143,7 +176,7 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
     const body = () => page.locator('.text-flow-editor [data-sigma-doc-id="p_body"]').first();
     await expect(body()).toContainText("共有中の本文", { timeout: 60_000 });
 
-    const titleInput = page.getByRole("textbox", { name: "教材タイトル" });
+    let titleInput = page.getByRole("textbox", { name: "教材タイトル" });
     await titleInput.focus();
     await titleInput.blur();
     const rename = async (title: string) => { await titleInput.fill(title); await titleInput.blur(); };
@@ -173,7 +206,7 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
     // Only the rename fails: the material is saved, and the name that did not arrive is shown until a retry takes it.
     answerRename = async () => "refused";
     await rename("名前を変えた教材");
-    const renameFailure = page.getByRole("status").filter({ hasText: "教材名の共有に失敗" });
+    let renameFailure = page.getByRole("status").filter({ hasText: "教材名の共有に失敗" });
     await expect(renameFailure).toBeVisible();
     await expect(renameFailure).toHaveAttribute("title", /「名前を変えた教材」/);
     await expect(page.getByRole("status", { name: "クラウド保存済み" })).toBeVisible({ timeout: 30_000 });
@@ -187,6 +220,58 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
     await renameFailure.getByRole("button", { name: "再試行" }).click();
     await expect(renameFailure).toBeHidden();
     expect(catalogName()).toBe("名前を変えた教材");
+    await expect.poll(listedName).toBe("名前を変えた教材");
+
+    // Undo and redo are renames too. Without the pause both names would be one step.
+    const undo = page.getByRole("button", { name: "元に戻す", exact: true }), redo = page.getByRole("button", { name: "やり直す", exact: true });
+    await page.waitForTimeout(600);
+    await rename("元に戻す名前");
+    await expect.poll(catalogName).toBe("元に戻す名前");
+    for (const [button, name] of [[undo, "名前を変えた教材"], [redo, "元に戻す名前"]] as const) {
+      await button.click();
+      await expect(titleInput).toHaveValue(name);
+      await expect.poll(catalogName).toBe(name);
+      await expect.poll(bodyTitle).toBe(name);
+      await expect.poll(listedName).toBe(name);
+    }
+    await expect(renameFailure).toBeHidden();
+
+    // A name that did not arrive outlives the window that gave it, and the app. Nothing sends it but the user.
+    const takePage = (next: Page) => {
+      page = next;
+      titleInput = page.getByRole("textbox", { name: "教材タイトル" });
+      renameFailure = page.getByRole("status").filter({ hasText: "教材名の共有に失敗" });
+    };
+    for (const [name, again] of [["閉じた窓の名前", reopenWindow], ["終了したアプリの名前", async () => { await app!.close(); return launch(); }]] as const) {
+      renames.length = 0;
+      answerRename = async () => "refused";
+      await rename(name);
+      await expect(renameFailure).toHaveAttribute("title", new RegExp(`「${name}」`));
+      await expect.poll(bodyTitle).toBe(name);
+      takePage(await again());
+      await expect(titleInput).toHaveValue(name, { timeout: 60_000 });
+      await expect(renameFailure).toHaveAttribute("title", new RegExp(`「${name}」`));
+      await page.screenshot({ path: testInfo.outputPath(`00-${again === reopenWindow ? "window-reopened" : "restarted"}.png`) });
+      expect(renames).toEqual([name]);
+
+      // Not allowed to rename the material, the retry sends nothing, and the window says so.
+      changeNode(material.id, { capabilities: { ...capabilities, rename: false } });
+      await renameFailure.getByRole("button", { name: "再試行" }).click();
+      const denied = page.getByRole("status").filter({ hasText: "権限がなく共有できません" });
+      await expect(denied).toHaveAttribute("title", new RegExp(`「${name}」`));
+      expect(await denied.locator("span").first().evaluate((text) => text.scrollWidth - text.clientWidth)).toBe(0);
+      await page.screenshot({ path: testInfo.outputPath("00-rename-denied.png") });
+      expect(renames).toEqual([name]);
+      changeNode(material.id, { capabilities });
+      answerRename = async () => "taken";
+      await denied.getByRole("button", { name: "再試行" }).click();
+      await expect(denied).toBeHidden();
+      await expect(renameFailure).toBeHidden();
+      expect(renames).toEqual([name, name]);
+      expect(catalogName()).toBe(name);
+    }
+    await rename("名前を変えた教材");
+    await expect.poll(catalogName).toBe("名前を変えた教材");
     await expect.poll(listedName).toBe("名前を変えた教材");
 
     // The server has the name, but neither the answer nor the catalog can be read. Back on the old name, this PC still
@@ -264,10 +349,39 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
     expect(await listedName()).toBe("同じ名前-2");
     expect(catalogName()).toBe("同じ名前-2");
 
-    await page.evaluate((target) => window.desktopAPI!.sharedCatalog!.end(target, "stop"), { kind: "document" as const, catalogNodeId: material.id, sharedDocumentId });
+    // What its share did not get ends with it: the material shared anew keeps the name the library gives it, though the
+    // window that showed the failure is still open.
+    const stop = (target: { kind: "document"; catalogNodeId: CatalogNodeId; sharedDocumentId: SharedDocumentId }) => page.evaluate((ended) => window.desktopAPI!.sharedCatalog!.end(ended, "stop"), target);
+    const editor = page.locator(".page-flow .ProseMirror").first();
+    takePage(page);
+    renames.length = 0;
+    answerRename = async () => "refused";
+    await rename("届かなかった名前");
+    await expect(renameFailure).toHaveAttribute("title", /「届かなかった名前」/);
+    await stop({ kind: "document", catalogNodeId: material.id, sharedDocumentId });
+    await expect(renameFailure).toBeHidden();
+    await expect(editor).toHaveAttribute("contenteditable", "true", { timeout: 15_000 });
+    await rename("停止中の名前");
+    await expect.poll(listedName).toBe("停止中の名前");
+    const again = (await page.evaluate((id) => window.desktopAPI!.sharedCatalog!.start({ kind: "document", fileId: id }), fileId)).target as { kind: "document"; catalogNodeId: CatalogNodeId; sharedDocumentId: SharedDocumentId };
+    expect(again.catalogNodeId).not.toBe(material.id);
+    expect(nodes.get(again.catalogNodeId)?.name).toBe("停止中の名前");
+    changeNode(again.catalogNodeId, { name: "一覧で付けた名前" });
+    await page.evaluate(() => window.desktopAPI!.sharedCatalog!.refresh());
+    answerRename = async () => "taken";
+    await page.evaluate((id) => window.desktopAPI!.sharedCatalog!.retryTitle!(id), material.id as string);
+    await titleInput.focus();
+    await titleInput.blur();
+    await page.waitForTimeout(1_000);
+    await expect(renameFailure).toBeHidden();
+    await page.screenshot({ path: testInfo.outputPath("00-shared-anew.png") });
+    expect(renames).toEqual(["届かなかった名前"]);
+    expect(nodes.get(again.catalogNodeId)?.name).toBe("一覧で付けた名前");
+    expect((bodies.get(again.sharedDocumentId)!.project().metadata as { title?: string }).title).toBe("停止中の名前");
+    await stop(again);
 
     const listed = (await page.evaluate(() => window.desktopAPI!.storage.listFiles())).find((file) => file.fileId === fileId);
-    expect(listed?.title).toBe("同じ名前-2");
+    expect(listed?.title).toBe("停止中の名前");
     expect(listed?.sharing).toBeUndefined();
     expect(listed?.workspaceId).not.toBe(workspaceId);
     await expect(body()).toContainText("共有中の本文");
@@ -275,7 +389,6 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
     await page.screenshot({ path: testInfo.outputPath("01-after-stop.png") });
 
     // The open tab goes on as a private material.
-    const editor = page.locator(".page-flow .ProseMirror").first();
     await expect(editor).toHaveAttribute("contenteditable", "true", { timeout: 15_000 });
     const guide = page.getByRole("dialog", { name: "使い方を見てみませんか？" });
     if (await guide.waitFor({ timeout: 10_000 }).then(() => true, () => false)) await guide.getByRole("button", { name: "閉じる" }).click();
@@ -284,7 +397,7 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
     await page.keyboard.insertText("（停止後の追記）");
     await expect(body()).toContainText("停止後の追記");
     await expect.poll(() => page.evaluate(async (id) => JSON.stringify(await window.desktopAPI!.storage.loadDocument(id)), fileId), { timeout: 30_000 }).toContain("停止後の追記");
-    expect(JSON.stringify(shared.project())).not.toContain("停止後の追記");
+    for (const document of bodies.values()) expect(JSON.stringify(document.project())).not.toContain("停止後の追記");
     // The private material carries the image itself, not a reference only the ended share could answer.
     expect(await page.evaluate(async (id) => JSON.stringify(await window.desktopAPI!.storage.loadDocument(id)), fileId)).not.toContain("sigma-doc-storage://");
 
@@ -301,7 +414,7 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
     await new Promise<void>((resolve) => sockets.close(() => resolve()));
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    shared.destroy();
+    bodies.forEach((document) => document.destroy());
     await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
   }
 });

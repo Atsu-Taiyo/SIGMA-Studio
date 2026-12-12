@@ -17,7 +17,6 @@ import { EditorPrintPreview } from "./editor-shell/editor-print-preview";
 import { tAi,tEditor,tShape,tWorkspace } from "./editor-shell/editor-translations";
 import { statusAfterTabRecord } from "./editor-shell/tab-record-status";
 import { sessionReadOnlyExtensions } from "./editor-shell/session-read-only-extensions";
-import { shareTitle } from "./editor-shell/shared-title-rename";
 import { useAiInlineGeometry } from "./editor-shell/use-ai-inline-geometry";
 import { useAiSurfaceController } from "./editor-shell/use-ai-surface-controller";
 import { useCommandSettingsController } from "./editor-shell/use-command-settings-controller";
@@ -4012,7 +4011,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     switchAwayFromDeletedFile,
   ]);
 
-  const titleEditRef = useRef<{ fileId: string; title: string } | null>(null);
+  const titleBeforeEditRef = useRef<{ fileId: string; title: string } | null>(null);
   const updateMetadata = (metadata: SigmaDocument["metadata"]) => {
     commitDocumentChange((current) => ({
       ...current,
@@ -4022,28 +4021,24 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   };
 
   const updateDocumentTitle = (title: string) => {
-    titleEditRef.current = { fileId: activeFileIdRef.current, title };
-    updateMetadata({ ...documentRef.current.metadata, title });
+    const fileId = activeFileIdRef.current;
+    const { metadata } = documentRef.current;
+    if (titleBeforeEditRef.current?.fileId !== fileId) titleBeforeEditRef.current = { fileId, title: metadata.title };
+    updateMetadata({ ...metadata, title });
   };
 
   const commitDocumentTitle = async () => {
     const fileId = activeFileIdRef.current;
     const current = documentRef.current;
     const file = documentMetadatas.find((item) => item.fileId === fileId);
-    const edit = titleEditRef.current;
-    titleEditRef.current = null;
-    if (file && isDocumentTitleExplicit(current.metadata.title)) {
-      let { title } = current.metadata;
-      if (title !== file.title) {
-        title = availableDocumentTitle(title, documentMetadatas, { ...file, excludeFileId: fileId });
-        if (title !== current.metadata.title) updateMetadata({ ...current.metadata, title });
-      }
-      // A blur without a title edit must not copy a stale document title over a catalog rename. An edit back to
-      // the listed name still counts: the list does not know about a rename that is on its way.
-      if (file.sharing?.capabilities.rename && edit?.fileId === fileId && edit.title === current.metadata.title) {
-        // The catalog has its own request, failure and retry. It takes the name once the save below has recorded it.
-        void shareTitle(fileId, title);
-      }
+    const before = titleBeforeEditRef.current;
+    titleBeforeEditRef.current = null;
+    const renamed = before?.fileId === fileId && before.title !== current.metadata.title;
+    // Renamed in the library, a shared material is listed under another name than its title. Leaving the field with
+    // the title as it was must not number it: the catalog takes every change of the title as a rename.
+    if (file && (renamed || !file.sharing) && current.metadata.title !== file.title && isDocumentTitleExplicit(current.metadata.title)) {
+      const title = availableDocumentTitle(current.metadata.title, documentMetadatas, { ...file, excludeFileId: fileId });
+      if (title !== current.metadata.title) updateMetadata({ ...current.metadata, title });
     }
     // Renaming is a completed user action. Persist it, including any in-flight
     // autosave, before a workspace refresh can display the previous ledger title.
@@ -4456,6 +4451,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     clock: DOCUMENT_BLOCK_OPERATION_PORTS, tRender: tE, tEditor,
   });
   const [titleInputFocused, setTitleInputFocused] = useState(false);
+  // A field disabled while it has the focus is left without a blur event.
+  const titleSession = titleInputFocused && !documentWriteBlocked ? documentSession : undefined;
+  useEffect(() => titleSession?.editTitle?.(), [titleSession]);
   const titleInputValue = titleInputFocused ? documentTitleInputValue(document.metadata.title) : documentTitleInputValue(document.metadata.title) || resolvedDocumentTitle;
   // 数式を含むタイトルは、非フォーカス時だけリッチ表示を入力欄に重ねる。この state は JSX でしか
   // 読まない — effect の依存に入力まわりの state を置くと「1 文字しか打てない」事故を再発させる。

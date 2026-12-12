@@ -13,7 +13,7 @@
 import { SigmaMark } from "@/components/branding/SigmaMark";
 import { OrganizationMembershipBadge } from "@/components/editor/plugins/OrganizationMembershipBadge";
 import { ColorPalette } from "@/components/editor/ColorPalette";
-import { DocumentTabSaveDot, SaveStatusBadge, SharedTitleFailureStatus } from "@/components/editor/editor-shell/SaveStatusIndicators";
+import { DocumentTabSaveDot, SaveStatusBadge, UnsharedTitleStatus } from "@/components/editor/editor-shell/SaveStatusIndicators";
 import { InlineMathDetails } from "@/components/editor/EditorSettings";
 import { EDITOR_TOOLBAR_CARET_SIZE, EDITOR_TOOLBAR_ICON_SIZE, EDITOR_TOOLBAR_TEXT_ICON_SIZE, EditorToolbarColorButton, EditorToolbarGroup, EditorToolbarIconButton, EditorToolbarMenuButton, EditorToolbarSelect, EditorToolbarSeparator } from "@/components/editor/EditorToolbar";
 import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
@@ -556,7 +556,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       {/* 保存状態と状況メッセージは **この葉だけが購読する** (`SaveStatusIndicators`)。
           リボンや EditorShell 本体で受け取ると、打鍵のたびに動く値で画面全体が再描画される。 */}
       <SaveStatusBadge errorsOnly={chrome.shared.hasDocumentSession} />
-      <SharedTitleFailureStatus />
+      <UnsharedTitleStatus />
     </div>
   );
 

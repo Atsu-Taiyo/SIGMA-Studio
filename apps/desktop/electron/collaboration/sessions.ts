@@ -6,6 +6,7 @@ import WebSocket from "ws";
 import type { SigmaDocument } from "@/features/document";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { createId } from "@/lib/id";
+import { normalizeDocumentTitleText, resolveDocumentTitle } from "@/lib/document-title";
 import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
 import type { LocalSigmaDocStore } from "../local-sigma-doc-store";
 import { REPAIR_RESERVE_BYTES, SharedDocument } from "../../src/features/collaboration/model/shared-document";
@@ -53,6 +54,7 @@ import type { CreateAgentToken } from "@/features/collaboration/model/agent-toke
 
 import { isNetworkUnavailable, transportFailure } from "../network-unavailable";
 import { SharedVersionCache } from "./version-cache";
+import type { TitleChange } from "./shared-titles";
 
 /** `info()` が自分のプロフィールの初回の取得を待つ上限。 */
 const PROFILE_INFO_WAIT_MS = 1500;
@@ -250,6 +252,8 @@ export class CollaborationSessions {
   private visibleFileIds = new Set<string>();
   private readonly approverWindow = new AsyncLocalStorage<number>();
   private readonly approvalWindows = new Map<string, number>();
+  /** Where a title this device gave a material goes next: the catalog names the material too. */
+  onTitleChange: (fileId: string, change: TitleChange) => Promise<void> = async () => {};
   private serverRevisionRead?: { value: string | null; at: number };
   /** Windows that may write to the shared sessions (`addWriter`). */
   private readonly writers = new Set<number>();
@@ -1097,9 +1101,11 @@ export class CollaborationSessions {
     kind: "manual" | "undo" | "redo",
     epoch: number,
     journal?: string,
+    /** False for a title that comes from the catalog's side (`retitle`). */
+    reportTitle = true,
   ): Promise<void> {
     const session = this.sessions.get(fileId);
-    if (!session) return this.session(fileId).then(() => this.update(fileId, encoded, operationId, kind, epoch, journal));
+    if (!session) return this.session(fileId).then(() => this.update(fileId, encoded, operationId, kind, epoch, journal, reportTitle));
     // An edit of the record this one replaced by following the server's version: its window had not
     // taken the new record yet. It is kept in that record and its copy, in that record's order.
     const from = session.followedFrom;
@@ -1137,7 +1143,9 @@ export class CollaborationSessions {
           actorId: this.registry.files[fileId].actorId,
           kind,
         };
+        const title = session.journal.document.title();
         await session.journal.append(update, identity, true);
+        if (reportTitle) await this.titleChanged(fileId, title, kind !== "manual");
         this.emit({ type: "update", fileId, epoch: session.journal.binding.epoch, update: encoded, identity });
         // Refused edits keep saying so (and where to look) until they are tried again.
         this.status(fileId, session.refusal ? "sync-rejected" : "local-saved");
@@ -1150,9 +1158,16 @@ export class CollaborationSessions {
       }
     });
   }
-  /** The title this device's journal has, if the document is open here. */
-  recordedTitle(fileId: string): string | undefined {
-    return this.sessions.has(fileId) ? this.project(fileId)?.metadata.title : undefined;
+  /** Reports the title the journal has now, if it is not the one from before this device's edit. */
+  private async titleChanged(fileId: string, from: string, exact: boolean): Promise<void> {
+    const to = this.require(fileId).journal.document.title();
+    if (to === from) return;
+    // The edit itself is saved, whatever becomes of the report.
+    await this.onTitleChange(fileId, { from, to, exact }).catch(error => console.error("[collaboration] title not reported", error));
+  }
+  async title(fileId: string): Promise<{ title: string; name: string }> {
+    const title = (await this.session(fileId)).journal.document.title();
+    return { title, name: normalizeDocumentTitleText(title, { preserveSpaces: true }) ?? resolveDocumentTitle(this.project(fileId)!) };
   }
   /**
    * Writes `to` over the title `from`, as an edit of this device that open editors take like a peer's. False, and
@@ -1161,7 +1176,7 @@ export class CollaborationSessions {
   async retitle(fileId: string, from: string, to: string): Promise<boolean> {
     const session = await this.session(fileId);
     await session.tail;
-    if (this.recordedTitle(fileId) !== from) return false;
+    if (session.journal.document.title() !== from) return false;
     if (to === from) return true;
     const writer = new SharedDocument(session.journal.document.snapshot());
     let update: Uint8Array;
@@ -1173,7 +1188,7 @@ export class CollaborationSessions {
     } finally {
       writer.destroy();
     }
-    await this.update(fileId, toBase64(update), randomUUID(), "manual", session.journal.binding.epoch);
+    await this.update(fileId, toBase64(update), randomUUID(), "manual", session.journal.binding.epoch, undefined, false);
     return true;
   }
   /**
@@ -1671,7 +1686,12 @@ export class CollaborationSessions {
       await durableWrite(intent, JSON.stringify({ operationId }));
     }
     await this.action(fileId, "restore", { backupId, operationId });
-    await this.reload(fileId);
+    const title = session.journal.document.title();
+    try {
+      await this.reload(fileId);
+    } finally {
+      await this.titleChanged(fileId, title, true);
+    }
   }
   async reload(fileId: string): Promise<void> {
     const previous = await this.session(fileId);
@@ -1925,6 +1945,7 @@ export class CollaborationSessions {
       journal.document.destroy();
       throw new Error("SHARED_DOCUMENT_CHANGED");
     }
+    await this.titleChanged(fileId, previous.journal.document.title(), true);
     await fs.rm(intentPath, { force: true });
     // Done only once the record syncs with the server. A failure (the version changed again meanwhile, or
     // the server cannot be reached) is the caller's to show; the copy and the switch stay as they are.

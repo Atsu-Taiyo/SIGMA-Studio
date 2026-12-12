@@ -963,6 +963,10 @@ button.workspace-breadcrumb-item:focus-visible {
   flex-basis: auto;
 }
 
+.menubar-row:has(.shared-title-status) {
+  --save-state-width: 250px;
+}
+
 .watcher-degraded-status svg,
 .shared-title-status > svg {
   flex: 0 0 auto;

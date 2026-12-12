@@ -309,6 +309,8 @@ export const chrome = {
     input: "Material title",
     sharedRenameFailed: "Couldn’t share the name",
     sharedRenameFailedDetail: "The shared library did not get the new name “{{title}}”. Check your connection and try again.",
+    sharedRenameDenied: "No permission to rename",
+    sharedRenameDeniedDetail: "You can’t rename this material, so the shared library did not get the new name “{{title}}”.",
   },
   tabs: {
     region: "Open materials",

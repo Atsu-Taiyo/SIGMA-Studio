@@ -4,10 +4,11 @@ import { AlertTriangle } from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
 import { useEditorStore } from "@/features/editor-state";
+import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { useT } from "@/lib/i18n/react";
 import { countPerformanceEvent } from "@/lib/performance";
 
-import { retrySharedTitle, useSharedTitleFailure } from "./shared-title-rename";
+import { useUnsharedTitle } from "./use-unshared-title";
 
 /**
  * 保存状態はエディタ画面の中でも一番よく変わる値 (打鍵のたびに idle→dirty→saving→saved と動く)
@@ -54,16 +55,18 @@ export function SaveStatusBadge({ errorsOnly = false }: { errorsOnly?: boolean }
  * 共有カタログに届いていない教材名。本文の保存とは別の通信なので、本文が「クラウド保存済み」でも出す。
  * 名前を確定した直後に別のタブへ移っても気づけるよう、どの教材を開いていても出し、名前は補足に書く。
  */
-export function SharedTitleFailureStatus() {
+export function UnsharedTitleStatus() {
   const t = useT("chrome");
   const common = useT("common");
-  const failure = useSharedTitleFailure();
-  if (!failure) return null;
+  const unshared = useUnsharedTitle();
+  if (!unshared) return null;
+  const { nodeId, title, retrying } = unshared;
+  const denied = unshared.state === "denied";
   return (
-    <div className="shared-title-status" role="status" title={t("title.sharedRenameFailedDetail", { title: failure.title })}>
+    <div className="shared-title-status" role="status" title={denied ? t("title.sharedRenameDeniedDetail", { title }) : t("title.sharedRenameFailedDetail", { title })}>
       <AlertTriangle size={14} aria-hidden="true" />
-      <span>{t("title.sharedRenameFailed")}</span>
-      <Button size="sm" disabled={failure.retrying} onClick={() => void retrySharedTitle(failure.fileId)}>
+      <span>{denied ? t("title.sharedRenameDenied") : t("title.sharedRenameFailed")}</span>
+      <Button size="sm" disabled={retrying} onClick={() => void getDesktopBridge()?.sharedCatalog?.retryTitle?.(nodeId).catch(() => {})}>
         {common("actions.retry")}
       </Button>
     </div>
