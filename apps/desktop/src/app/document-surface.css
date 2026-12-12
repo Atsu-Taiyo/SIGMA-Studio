@@ -2510,6 +2510,16 @@ u:has(.math-preview) .inline-math-node {
   overflow-y: hidden;
 }
 
+/* 縦を隠すので、数式の箱から少し出る字 (根号の先・分母) が段落の端で欠ける。箱の外に、下線の上と同じ余白を
+   取って行の高さに入れる。下線・囲みの中の数式では、その線の外に取る。 */
+.sigma-doc-flow :is(.inline-math-node, .sigma-underline-run:has(.math-preview), .boxed-text:has(.math-preview)) {
+  margin-block: var(--doc-underline-math-padding-bottom);
+}
+
+.sigma-doc-flow :is(.sigma-underline-run, .boxed-text) :is(.inline-math-node, .boxed-text) {
+  margin-block: 0;
+}
+
 /* 書き込み用の空き (問題の最小の高さ) は紙に書くためのもの。画面で読む流す形では取らない。 */
 .sigma-doc-flow .print-problem-area {
   min-height: 0 !important;
