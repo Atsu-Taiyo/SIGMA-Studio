@@ -31,7 +31,8 @@ const ball = solid(["x^2+y^2+z^2 <= 1"], 1, 128);
 /** A wall of 0.16 in a box of 4: whole at 44 cells, full of holes at 16. */
 const bowl = (resolution: number) => solid(["x^2+y^2+z^2 <= 4", "x^2+y^2+z^2 >= 3.4", "z <= 0.5"], 2, resolution);
 
-describe("drawGraph3DStill", () => {
+// A figure over the budget takes about a second to sample, and many times that on a busy machine.
+describe("drawGraph3DStill", { timeout: 60_000 }, () => {
   it.each(["revolution", "surface", "tricylinder", "sphereTetrahedron", "blank"] as const)(
     "draws the %s preset exactly as every headless still",
     (preset) => {

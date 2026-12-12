@@ -71,7 +71,7 @@ describe("Graph3DStill", () => {
     expect(render(true, current, speck)).toContain("data:image/svg+xml");
   });
 
-  describe("a figure too dense to draw as it is authored", () => {
+  describe("a figure too dense to draw as it is authored", { timeout: 60_000 }, () => {
     const dense = denseGraph3DSpec();
     const tooDense = denseGraph3DSpec(60);
     const figure = (current: typeof dense, hash?: string): OverlayGraph3DShape => ({
