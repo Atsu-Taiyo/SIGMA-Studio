@@ -1,4 +1,5 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile, mkdir } from "node:fs/promises";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
@@ -6,52 +7,63 @@ import postcss from "postcss";
 
 import { createBuildOptions, runtimeAliases } from "./build-options.mjs";
 
-await build(createBuildOptions());
+if (import.meta.main) {
+  await build(createBuildOptions());
+  for (const file of await buildViewerStyles()) {
+    await mkdir(dirname(file.path), { recursive: true });
+    await writeFile(file.path, file.contents);
+  }
+}
 
-const stylesOutputPath = fileURLToPath(new URL("../dist/styles.css", import.meta.url));
-await build({
-  entryPoints: { styles: fileURLToPath(new URL("../src/styles.css", import.meta.url)) },
-  outdir: fileURLToPath(new URL("../dist", import.meta.url)),
-  alias: runtimeAliases,
-  assetNames: "assets/[name]-[hash]",
-  bundle: true,
-  entryNames: "[name]",
-  logLevel: "info",
-  minify: true,
-  loader: {
-    ".eot": "file",
-    ".ttf": "file",
-    ".woff": "file",
-    ".woff2": "file",
-  },
-});
+export async function buildViewerStyles() {
+  const stylesOutputPath = fileURLToPath(new URL("../dist/styles.css", import.meta.url));
+  const { outputFiles } = await build({
+    write: false,
+    entryPoints: { styles: fileURLToPath(new URL("../src/styles.css", import.meta.url)) },
+    outdir: fileURLToPath(new URL("../dist", import.meta.url)),
+    alias: runtimeAliases,
+    assetNames: "assets/[name]-[hash]",
+    bundle: true,
+    entryNames: "[name]",
+    logLevel: "info",
+    minify: true,
+    loader: {
+      ".eot": "file",
+      ".ttf": "file",
+      ".woff": "file",
+      ".woff2": "file",
+    },
+  });
 
-const bundledCss = await readFile(stylesOutputPath, "utf8");
-const scopedCss = await postcss([{
-  postcssPlugin: "sigma-viewer-css-scope",
-  Rule(rule) {
+  const css = outputFiles.find(file => file.path === stylesOutputPath);
+  const bundledCss = css.text;
+  const scopedCss = await postcss([{
+    postcssPlugin: "sigma-viewer-css-scope",
+    Rule(rule) {
+      if (isInsideKeyframes(rule)) {
+        return;
+      }
+      rule.selectors = rule.selectors.map(scopeSelector);
+    },
+  }]).process(bundledCss, { from: stylesOutputPath, map: false });
+
+  const unscopedSelectors = [];
+  scopedCss.root.walkRules((rule) => {
     if (isInsideKeyframes(rule)) {
       return;
     }
-    rule.selectors = rule.selectors.map(scopeSelector);
-  },
-}]).process(bundledCss, { from: stylesOutputPath, map: false });
-
-const unscopedSelectors = [];
-scopedCss.root.walkRules((rule) => {
-  if (isInsideKeyframes(rule)) {
-    return;
-  }
-  for (const selector of rule.selectors) {
-    if (!isViewerScopedSelector(selector)) {
-      unscopedSelectors.push(selector);
+    for (const selector of rule.selectors) {
+      if (!isViewerScopedSelector(selector)) {
+        unscopedSelectors.push(selector);
+      }
     }
+  });
+  if (unscopedSelectors.length > 0) {
+    throw new Error(`Viewer CSS contains unscoped selectors: ${unscopedSelectors.join(", ")}`);
   }
-});
-if (unscopedSelectors.length > 0) {
-  throw new Error(`Viewer CSS contains unscoped selectors: ${unscopedSelectors.join(", ")}`);
+  css.contents = Buffer.from(scopedCss.css);
+  return outputFiles;
 }
-await writeFile(stylesOutputPath, scopedCss.css);
 
 function scopeSelector(selector) {
   const trimmed = selector.trim();

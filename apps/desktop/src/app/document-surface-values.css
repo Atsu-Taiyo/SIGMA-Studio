@@ -70,15 +70,9 @@
   --doc-problem-frame-bracket-padding: 3.2mm 4.2mm;
   --doc-problem-frame-bracket-guide: #b4b8bf;
   --doc-problem-number-gap: 8px;
-  --doc-problem-number-width: 1.9em;
   --doc-problem-number-radius: 2px;
 
-  /* 図・画像・グラフ */
-  --doc-figure-margin: 12px auto;
-  --doc-figure-caption-gap: 5px;
-  --doc-figure-caption: #555555;
-  --doc-image-missing-border: #bbbbbb;
-  --doc-image-missing-text: #777777;
+  /* グラフ */
   --doc-graph-grid: #e9edf3;
   --doc-graph-axis: #30343b;
   --doc-graph-tick: #50555f;

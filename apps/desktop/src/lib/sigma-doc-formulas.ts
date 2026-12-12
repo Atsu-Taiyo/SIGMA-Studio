@@ -165,7 +165,7 @@ interface UndrawableFormula extends DocumentFormula {
 }
 
 /** 文書の描けない式。文書の前文マクロを重ねて、画面と同じ判定で調べる。 */
-function findUndrawableFormulas(document: SigmaDocument): UndrawableFormula[] {
+export function findUndrawableFormulas(document: SigmaDocument): UndrawableFormula[] {
   const macroSet = getDocumentMathMacroSet(document);
   return collectDocumentFormulas(document).flatMap((formula) => {
     const validation = validateTex(formula.tex, macroSet);

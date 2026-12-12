@@ -32,7 +32,7 @@ description: "見出し・段落・箇条書き・数式・囲み枠・コード
   - リスト `{"type":"list","listType":"ordered","markerStyle":"paren","items":["…","…"]}`（`markerStyle` は decimal・paren `(1)`・parenLowerAlpha `(a)`・parenLowerRoman `(i)` など。入れ子は項目の `nested`、項目内の続きは `continuations`）
   - 囲み枠 `{"type":"boxBlock","styleId":"itembox","title":"ポイント","blocks":[…]}`
   - コード `{"type":"codeBlock","language":"python","text":"…"}`
-  - 改ページ `pagination:{"break":true}`（段組みでは改段）
+  - 改ページ `pagination:{"break":true}`（文書全体の段組みでは改段。独立した複数段の layoutSection は sigma-page-layout を参照）
 - 囲み枠の `styleId`: `fancybox` `itembox` `tcolorbox` `tcolorbox-note` `doublebox` `shadebox` `leftbar` `dashedbox` `ruledbox` `screenbox` `ovalbox` `cornerbox`。定義・公式・注意には `itembox` か `tcolorbox-note`、強調の帯には `leftbar` などが素直。単純な枠付き本文を図形で作らない。
 
 ## 数式
@@ -51,7 +51,7 @@ description: "見出し・段落・箇条書き・数式・囲み枠・コード
   元のフォント・ptサイズ・太字・色・囲みと、範囲外の内容は保たれる。
 - 書式だけの変更は同じ patch の中で `format_inline`（`style` に `fontFamilyToken` の body / sans / mincho / m-plus-1p、`fontSizePt`、`boxed`）。文字サイズは **pt** で、pxへ換算しない。`activeSelection` は本文の選択を優先し、無ければ選択中の text / callout 図形へ適用される。
 - 段落のrun構造やページ指定を組み替えるなら `edit.action` を update。ID・type・見出しlevel・指定しない項目は保たれる。
-- ブロックの種類そのものを変えるとき（段落→箱など）だけ `replace_structure`。先に `get_blocks` か `get_edit_context` で完全な現在値を読み、同じ id / type と変えない項目を保って渡す。これは patch ではない。
+- 専用の操作で扱えない構造変更（複数段の先頭 ID の変更など）に限り `replace_structure`。先に `get_blocks` か `get_edit_context` で完全な現在値を読み、同じ id / type と変えない項目を保って渡す。これは patch ではない。
 
 ## 並べ替え・削除（organize_blocks）
 
