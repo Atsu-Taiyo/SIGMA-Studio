@@ -84,6 +84,7 @@ const agentToken = z.object({
   id: agentTokenId,
   label: z.string().catch("").transform(label => Array.from(label).slice(0, AGENT_TOKEN_LABEL_MAX_LENGTH).join("")),
   access: z.enum(["read", "write"]),
+  canCreate: z.boolean().optional(),
   nodeIds: z.array(agentTokenId).nullable(),
   createdAt: agentTokenTimestamp,
   expiresAt: agentTokenTimestamp,

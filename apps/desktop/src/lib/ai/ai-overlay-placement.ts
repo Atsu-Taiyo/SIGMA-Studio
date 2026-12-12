@@ -31,7 +31,7 @@ export const AI_OVERLAY_DEFAULT_ANCHOR_DY = 24;
 export const AI_OVERLAY_MIN_CANVAS_MARGIN_PX = 8;
 
 /** `below` / `rightOf` でブロック端から空ける既定の余白。 */
-const AI_OVERLAY_DEFAULT_EDGE_GAP_PX = 8;
+export const AI_OVERLAY_DEFAULT_EDGE_GAP_PX = 8;
 /** `above` / `leftOf` は図形サイズが不明なので、はみ出し分を見込んだ目安値。 */
 const AI_OVERLAY_DEFAULT_ABOVE_OFFSET_Y = 120;
 const AI_OVERLAY_DEFAULT_SIDE_OFFSET_X = 200;

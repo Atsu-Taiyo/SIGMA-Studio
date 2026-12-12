@@ -35,9 +35,56 @@ node sigma.cjs local pdf lesson.sigma student.pdf --output-profile student
 
 配布版で `insert_graph3d` と `update_graph3d` を保存するときは、紙面用の静止画を作るために Chromium が必要です。`--dry-run` では静止画を作りません。
 
+### 図を置き、紙面を確かめる
+
+問題は `edit_problem` の作成時に `edit.frame.enabled` を true にします。小問は `prompt` に `listType:"ordered"`、`markerStyle:"paren"` のリストを置き、解答は `solution` の先頭に見出しを入れます。編集画面の区分名は印刷されません。`node sigma.cjs skill print` の冒頭に入力例があります。
+
+式を含む段落の例は `{"type":"paragraph","runs":["方程式 ",{"type":"math","tex":"x+2=5"}," を解け。"]}` です。`local check` は通常の文字で書かれた式の候補を `data.warnings` に返します。警告だけなら終了コードは 0 です。`id` は本文ブロック、`offset` はブロック内の UTF-16 単位の位置（先頭は 0、数式は 1 文字分）、`text` は該当箇所です。`--paper` では判明したページ番号も付きます。記号を含む識別子や単位も候補になることがあります。文脈を見て判断してください。
+
+図表の余白は見出しや段落に `spaceAfterPx` で指定できます（最大 400 px）。図表の `targetId` にその段落 ID を指定し、座標は省略します。余白は `edit_text` で `edit:{"action":"update","blockId":"段落ID","spaceAfterPx":220}` のように調整できます。手元の段組みは `local tools update_column_layout` で入力を確認し、`scope:"blocks"` で解説の連続した段落を指定します。
+
+図の置き場にする段落の ID は `local read lesson.sigma --full` で調べます。`local tools` で `insert_graph`、`insert_graph3d`、`insert_table`、`insert_svg_image` の入力を確認し、本文に固定してから位置を測ります。画像ファイルには PNG、JPEG、WebP を使えます。`local fit` は下余白のある見出しや段落に既定の位置で置いた図表を、文字や軸ラベルと重ならないように移動します。手動で位置を調整した図表は固定先からの距離を保ちます。
+
+```sh
+node sigma.cjs local image lesson.sigma figure.png --revision 123 --input '{"targetId":"p1","w":160}'
+# 直前の操作が返した版に置き換えます。
+node sigma.cjs local fit lesson.sigma --revision 456
+node sigma.cjs local check lesson.sigma --paper
+node sigma.cjs local preview lesson.sigma --png-dir before
+# 本文を直した後、変化したページだけを別のフォルダに保存します。
+node sigma.cjs local preview lesson.sigma --png-dir changed --compare-dir before
+node sigma.cjs local preview lesson.sigma --flow-width 1280 --png-dir wide
+node sigma.cjs local preview lesson.sigma --flow-width 360 --png-dir narrow
+```
+
+`fit` は教員用の確定紙面から本文に固定した図の座標を読み、連動する図の位置と一緒に保存します。本文に固定していない図の配置や、必要な余白は自動で決まりません。
+
+`check --paper` は確定紙面を測り、問題があれば終了コード 1 と `data.issues` を返します。`code` は形式・数式・空欄・切れ・はみ出し・重なり・画像・参照切れの種類、`page` は 1 から始まるページ番号、`id` は対象の ID、`otherId` は相手の ID です。描画前の形式エラーなど場所が分からない場合があります。検査は文字列や図の矩形に基づくため、意図した重なりや空行も指摘することがあります。図の内部の線や文字がすべて読めるかは PNG で確認してください。
+
+`--compare-dir` は同じ出力条件で撮った全ページのフォルダを指定します。全ページを描画して PNG の内容を照合し、変わったページだけ元の番号で保存します。`data.elapsedMs` に処理時間が入ります。`--flow-width` は viewer の流し表示を 240〜4096 px 幅で撮ります。サイトのヘッダーや独自の CSS は含みません。出力先には空か新しいフォルダを指定します。
+
+紙面の `local preview` と `local pdf` は `data.timingsMs` に準備（setup）、Chromium 起動と初期設定（launch）、最初の表示部品の読み込み（load）、紙面の確定（layout）、PDF と画像の出力（output）の時間を返します。Chromium の起動と各表示画面の読み込み期限はそれぞれ既定で 180 秒です。低速な環境では `SIGMA_PDF_LOAD_TIMEOUT_MS` に 60000〜900000 の整数をミリ秒で設定できます。全処理の合計時間や、組版が確定しない場合の期限は別です。
+
 ## 共有教材を扱う
 
 `sigma.cjs` は Sigma Studio で共有した教材を共同編集サーバー経由で扱います。Mac や Linux VM から、教材の読み書き・適用前プレビュー・PDF 出力を行えます。編集はサーバーに反映され、利用者のアプリに同期されます。変更を戻すときはアプリの「過去の版」を使います。
+
+### 共有先に新しく作る
+
+対応サーバーに接続し、アプリで「読み取りと編集」と「新しい教材とフォルダの作成を許可する」を選んで発行したトークンを使います。既存の編集トークンは作成権限を持ちません。`status` で `canCreate` を確認します。未対応のサーバーでは `AGENT_CREATION_UNSUPPORTED` が返ります。
+
+```sh
+node sigma.cjs create 二次関数 --parent <共有フォルダまたはワークスペースのノードID>
+node sigma.cjs create 解説 --from lesson.sigma --parent <共有先のノードID>
+node sigma.cjs create-folder 数学 --parent <共有先のノードID>
+node sigma.cjs read <返されたfileId>
+```
+
+範囲を限定していないトークンでは、教材の `--parent` を省いて本人の直下に作れます。フォルダには共有先が必要です。題名は前後の空白を除いて 1〜240 字です。画像を埋め込んだ教材は画像を先に送り、題名を合わせてから本文を確定します。画像は 1 件 20 MiB、本文は JSON と Yjs それぞれ 16 MiB までです。`mcp` では `create_shared_document` と `create_shared_folder` を使います。入力は `title`、`parentId`、任意の `operationId` で、教材の内容は `document` に SigmaDoc JSON で渡せます。
+
+途中で切れた場合は同じトークン、状態ディレクトリ、入力で再実行してください。最初の送信前に操作 ID を保存し、確定済みなら同じ教材の ID を返します。予約の有効期間は 1 時間です。期限切れをサーバーが明示した場合だけ、新しい ID で一度やり直します。同じ内容の別教材が必要なときだけ、新しい UUID を `--operation-id` に指定します。別の端末でも同じ操作を再開するには、初回から同じ状態ディレクトリを保持してください。
+
+作成上限は本人の合計で UTC の各分 10 件、各日 100 件です。再送は件数に含みません。作成上限や予約中の無料枠で待つ必要がある場合は `error.details.retryAt` が再開時刻です。確定済みの教材で無料枠が埋まった場合は `retryable` が false になるため、`nextAction` を確認してください。
 
 ## 環境の準備
 
