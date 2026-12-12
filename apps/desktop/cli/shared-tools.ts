@@ -61,6 +61,12 @@ async function loadIntent(file: string): Promise<Intent | null> {
   }
 }
 
+export function isPublicDocumentTool(name: string, writable: boolean) {
+  return READ_TOOLS.has(name) || LOCAL_OUTPUT_TOOLS.has(name) || (
+    writable && isWriteCapableMcpToolName(name) && !DESKTOP_EDIT_TOOLS.has(name)
+  );
+}
+
 export function sharedTools(
   library: SharedLibrary,
   identity: AgentIdentity,
@@ -70,9 +76,7 @@ export function sharedTools(
   const proposals = new LocalMcpEditProposalStore(library.profile);
   const translate = createCurrentLocaleTranslator("error");
   return {
-    isToolAvailable: (name) => READ_TOOLS.has(name) || LOCAL_OUTPUT_TOOLS.has(name) || (
-      identity.access === "write" && isWriteCapableMcpToolName(name) && !DESKTOP_EDIT_TOOLS.has(name)
-    ),
+    isToolAvailable: (name) => isPublicDocumentTool(name, identity.access === "write"),
     runTool: async (name, args, execute) => {
       const result = await trackServerFailures(async (lastFailure) => withServerFailure(
         await library.run(async () => READ_TOOLS.has(name) || LOCAL_OUTPUT_TOOLS.has(name) ? execute() : writeTool(name, args, execute))

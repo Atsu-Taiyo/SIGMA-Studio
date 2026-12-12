@@ -10,7 +10,7 @@ import {
 import { drawGraph3DStill } from "@/features/rendering/adapters/svg/graph3d-still-drawing";
 import type { Graph3DSpec } from "@/features/document";
 
-import { loadAiRenderBridgeInfo, type RenderSvgResult } from "../electron/ai-render-bridge";
+import { loadAiRenderBridgeInfo, type RenderSvgRequest, type RenderSvgResult } from "../electron/ai-render-bridge";
 import type { RenderVisualPreviewDeps } from "./sigma-doc-mcp-preview";
 
 /**
@@ -27,14 +27,19 @@ import type { RenderVisualPreviewDeps } from "./sigma-doc-mcp-preview";
  */
 export type Graph3DPreviewPngResult =
   | {
-      source: "app-bridge" | "resvg";
+      source: "app-bridge" | "resvg" | "chromium";
       /** Always `data:image/png;base64,…` — the only asset source AI writes may carry. */
       dataUrl: string;
       width: number;
       height: number;
       warnings: string[];
     }
-  | { source: "none"; warnings: string[] };
+  | {
+      source: "none";
+      warnings: string[];
+      /** Only a part that shows nothing stands in the way. Paper draws the rest and says so, which is no reason to refuse the figure. */
+      unseen?: true;
+    };
 
 /**
  * How much finer than the document box the picture is drawn.
@@ -43,11 +48,13 @@ export type Graph3DPreviewPngResult =
  * or the page is printed. Dropped to 1× when 2× does not fit the asset budget.
  */
 export const GRAPH3D_PREVIEW_SUPERSAMPLE_STEPS = [2, 1] as const;
+export type SvgRasterizer = (request: RenderSvgRequest) => Promise<Buffer>;
 
 export async function renderGraph3DPreviewPng(
   deps: RenderVisualPreviewDeps,
   spec: Graph3DSpec,
   size: { width: number; height: number },
+  fallback?: SvgRasterizer,
 ): Promise<Graph3DPreviewPngResult> {
   const warnings: string[] = [];
   // The app renderer is asked at most once. A refusal from it is about the figure or the app's
@@ -84,10 +91,10 @@ export async function renderGraph3DPreviewPng(
     const unseen = drawing.problems.flatMap((problem) => problem.kind === "unseen" ? [problem.part] : []);
     if (unseen.length > 0) {
       warnings.push(`3D図版の要素(${unseen.join("、")})が何も写らないため静止画を作成しませんでした。式に合う点が範囲の中に無いか、範囲に対して小さすぎる可能性があります。式と範囲(bounds)、解像度(resolution)を確認してください。`);
-      return { source: "none", warnings };
+      return { source: "none", warnings, unseen: true };
     }
 
-    const rasterized = await rasterize(deps, drawing.svg, width, height, warnings, appBridgeAvailable);
+    const rasterized = await rasterize(deps, drawing.svg, width, height, warnings, appBridgeAvailable, fallback);
     if (!rasterized) {
       appBridgeAvailable = false;
       continue;
@@ -122,7 +129,7 @@ export async function renderGraph3DPreviewPng(
 }
 
 interface RasterizedPreview {
-  source: "app-bridge" | "resvg";
+  source: "app-bridge" | "resvg" | "chromium";
   png: Buffer;
 }
 
@@ -134,6 +141,7 @@ async function rasterize(
   warnings: string[],
   /** False once the app renderer has already refused this figure — see the caller. */
   allowAppBridge: boolean,
+  fallback?: SvgRasterizer,
 ): Promise<RasterizedPreview | null> {
   const viaBridge = allowAppBridge
     ? await rasterizeViaAppBridge(deps, svg, width, height, warnings)
@@ -144,7 +152,7 @@ async function rasterize(
 
   const resvg = await deps.loadResvg();
   if (!resvg) {
-    return null;
+    return fallback ? { source: "chromium", png: await fallback({ svg, width, height }) } : null;
   }
   try {
     return { source: "resvg", png: resvg.render(svg) };

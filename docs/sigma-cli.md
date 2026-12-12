@@ -1,4 +1,41 @@
-# 共有教材を CLI（macOS / Linux）から操作する
+# 手元の教材と共有教材を CLI（macOS / Linux）から操作する
+
+## 手元の .sigma を作る
+
+`local` は指定したファイルだけを扱います。ログイン、トークン、接続先の設定、アプリの起動は不要です。紙面を出すときは表示部品を同梱した CLI とインストール済みの Chromium を使います。
+
+| 作業 | 利用する機能 | 手元での操作 |
+| --- | --- | --- |
+| 段落、数式、リスト、段組、帯、枠を組む | アプリの新規作成と SigmaDoc、公開編集ツール | `local create`、`local call` |
+| 図や増減表を置く | MCP のグラフ、立体、図形、表、SVG | `local tools insert_table` などで入力を確認 |
+| 本文の一覧と部分の読み書き | 共有教材と同じ MCP と下書き検証 | `local read`、`get_document_outline`、`get_blocks`、`edit_text`、`organize_blocks` |
+| 紙面を撮り、ファイルに残す | 確定した PageCanvas と PDF 出力セッション | `local pdf`、`local preview` |
+| 形式や数式を調べる | アプリのスキーマ、ID、数式の検査 | `local check` で問題があれば終了コード 1 |
+
+```sh
+node sigma.cjs local create lesson.sigma --title 二次関数
+node sigma.cjs local read lesson.sigma --full
+node sigma.cjs local tools insert_content
+# 123 の部分を直前の data.file.revision に置き換えます。
+node sigma.cjs local call lesson.sigma insert_content --input '{"expectedRevision":123,"targetId":"END_OF_DOCUMENT","content":{"format":"markdown","markdown":"関数 $y=x^2$ を考える。"}}'
+node sigma.cjs local check lesson.sigma
+node sigma.cjs local preview lesson.sigma --png-dir pages --pdf lesson.pdf
+node sigma.cjs local pdf lesson.sigma student.pdf --output-profile student
+```
+
+既存の SigmaDoc JSON から始める場合は `local create lesson.sigma --input-file source.json` を使います。新規作成は同名ファイルがあれば止まります。教材に使う画像はファイル内に埋め込みます。外部の保管先からは取得しません。
+
+`local call <file.sigma> <tool> --input-file input.json` は共有教材の公開ツールと同じ入力を受け取ります。fileId を省くとパスから補います。編集は検証した下書きをその場で保存します。`--dry-run` なら下書きを返すだけです。削除には利用者の許可と `--yes` が必要です。revision はパスと内容で決まり、連番ではありません。競合したら `local read` で読み直してください。
+
+既存のファイルは同じディレクトリに書き終えてから入れ替えます。リンクは編集できません。元の所有者、グループ、アクセス権、拡張属性を引き継げない場合や、排他ロックが使えない場所では、CLI は編集を保存しません。アプリはロック非対応の場所でも、元のファイルの内容と実体を照合し、属性を引き継いでから置き換えます。
+
+`local call` で編集している間に SIGHUP・SIGINT・SIGTERM を受けると、置き換え前なら元の教材を残して中断します。ハードリンクを作れない USB メモリなどでも新規作成はできます。中断すると指定した名前で空のファイルや作成途中の教材が残ることがあります。保存先のファイルは自動で削除しません。開いて内容を確かめ、不要な場合だけ削除してください。
+
+この版のアプリは取り込み後すぐに元ファイルを閉じ、取り込んだウィンドウを閉じるまで一時フォルダに使用中の印を残します。CLI は同じ一時フォルダに印があれば保存を止めます。アプリの「SigmaDocファイルを保存」と CLI は同じ排他ロックを使います。印やロックを使えない環境、旧版や他のエディタとは同時に編集しないでください。アプリの「過去の版」は手元のファイルには適用されません。
+
+配布版で `insert_graph3d` と `update_graph3d` を保存するときは、紙面用の静止画を作るために Chromium が必要です。`--dry-run` では静止画を作りません。式に合う点が範囲に無いなどで何も写らない部分があれば、静止画を残さずに図を保存し、`warnings` で知らせます。
+
+## 共有教材を扱う
 
 `sigma.cjs` は Sigma Studio で共有した教材を共同編集サーバー経由で扱います。Mac や Linux VM から、教材の読み書き・適用前プレビュー・PDF 出力を行えます。編集はサーバーに反映され、利用者のアプリに同期されます。変更を戻すときはアプリの「過去の版」を使います。
 
