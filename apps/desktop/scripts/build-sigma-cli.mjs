@@ -5,8 +5,6 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { collectPrintAssets, packPrintAssets, PRINT_ARCHIVE_PREFIX, PRINT_ARCHIVE_SUFFIX } from "./sigma-print-assets.mjs";
-import { createBuildOptions } from "../../../packages/viewer/scripts/build-options.mjs";
-import { buildViewerStyles } from "../../../packages/viewer/scripts/build.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(import.meta.url);
@@ -106,9 +104,10 @@ if (addon) {
   };
 }
 
-// `import.meta.main` (Node 24.2+): a path comparison misses a script run through a symbolic link, since
-// import.meta.url resolves the link while process.argv[1] keeps it.
 async function flowAssets() {
+  // The CLI build options and the missing-print-assets check work without a viewer checkout.
+  const { createBuildOptions } = await import("../../../packages/viewer/scripts/build-options.mjs");
+  const { buildViewerStyles } = await import("../../../packages/viewer/scripts/build.mjs");
   const options = createBuildOptions();
   const { outputFiles } = await build({
     ...options, entryPoints: { flow: options.entryPoints.server }, external: [], write: false,
@@ -119,6 +118,8 @@ async function flowAssets() {
     .map(file => ({ path: "flow/" + path.relative(options.outdir, file.path).split(path.sep).join("/"), bytes: Buffer.from(file.contents) }));
 }
 
+// `import.meta.main` (Node 24.2+): a path comparison misses a script run through a symbolic link, since
+// import.meta.url resolves the link while process.argv[1] keeps it.
 if (import.meta.main) {
   // `--require-pdf` (CI and anything distributed): fail instead of building a CLI that cannot print.
   const requirePdf = process.argv.includes("--require-pdf");

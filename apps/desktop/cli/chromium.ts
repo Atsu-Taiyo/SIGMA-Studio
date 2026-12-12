@@ -24,6 +24,21 @@ type Environment = Readonly<Record<string, string | undefined>>;
 /** Explicit path to a Chromium or Chrome executable. Checked first. */
 export const CHROMIUM_ENV = "SIGMA_CHROMIUM";
 
+/** Slow hosts may spend most of the first export in the browser handshake or
+ * loading scripts. Give each stage the same bounded, interruptible wait. */
+export function pdfLoadTimeoutMs() {
+  const configured = process.env.SIGMA_PDF_LOAD_TIMEOUT_MS;
+  if (configured === undefined) return 180_000;
+  const ms = Number(configured);
+  if (!Number.isSafeInteger(ms) || ms < 60_000 || ms > 900_000) {
+    throw new AgentCliError("INVALID_INPUT", "PDF 表示部品の読み込み時間の指定が正しくありません。",
+      "SIGMA_PDF_LOAD_TIMEOUT_MS に 60000〜900000 の整数をミリ秒で指定するか、設定を外してください。");
+  }
+  return ms;
+}
+
+class CdpTimeout extends Error {}
+
 export type ChromiumSource = "env" | "playwright" | "puppeteer" | "path" | "system";
 
 export interface ChromiumSearchOptions {
@@ -706,6 +721,7 @@ export class Chromium {
    */
   static async launch(file: string, userDataDir: string, signal?: AbortSignal): Promise<Chromium> {
     signal?.throwIfAborted();
+    const timeoutMs = pdfLoadTimeoutMs();
     const supervised = Boolean(signal) && (process.platform === "darwin" || process.platform === "linux");
     const args = chromiumArguments(userDataDir);
     const env = buildCliChildEnv(CHROMIUM_ENV_KEYS, WINDOWS_CHROMIUM_ENV_KEYS, []);
@@ -718,13 +734,16 @@ export class Chromium {
     const stop = () => void browser.terminate();
     signal?.addEventListener("abort", stop, { once: true });
     try {
-      await browser.send("Browser.getVersion", {}, undefined, 30_000);
+      await browser.send("Browser.getVersion", {}, undefined, timeoutMs);
     } catch (error) {
       if (signal?.aborted) {
         await browser.terminate();
         throw signal.reason;
       }
       await browser.close();
+      if (error instanceof CdpTimeout) {
+        throw new AgentCliError("CHROMIUM_LAUNCH_TIMEOUT", error.message);
+      }
       throw new AgentCliError("CHROMIUM_LAUNCH_FAILED", `Chromium を起動できませんでした: ${file}。${error instanceof Error ? error.message : String(error)}`);
     } finally {
       signal?.removeEventListener("abort", stop);
@@ -739,7 +758,7 @@ export class Chromium {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`Chromium が ${method} に ${Math.round(timeoutMs / 1000)} 秒以内に応答しませんでした。`));
+        reject(new CdpTimeout(`Chromium が ${method} に ${Math.round(timeoutMs / 1000)} 秒以内に応答しませんでした。`));
       }, timeoutMs);
       this.pending.set(id, {
         resolve: (value) => { clearTimeout(timer); resolve(value); },

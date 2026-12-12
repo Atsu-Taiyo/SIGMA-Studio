@@ -7,9 +7,12 @@ import { getShapeBounds } from "@/features/drawing/shape-bounds";
 import { resolveShapeAnchorPositions } from "@/features/drawing/anchor-position";
 import { findBlock, isEmptyTopLevelTextFlowBlock, walkDocumentBlocks } from "@/lib/document-tree";
 import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool } from "@/lib/ai/sigma-doc-agent-tools";
+import { AI_OVERLAY_DEFAULT_ANCHOR_DX, AI_OVERLAY_DEFAULT_ANCHOR_DY, AI_OVERLAY_DEFAULT_EDGE_GAP_PX } from "@/lib/ai/ai-overlay-placement";
 import { isAllowedAiOverlayAssetSource, readRasterImageDimensions } from "@/lib/ai/sigma-doc-edit-schema";
 import { collectStructureIssues } from "@/lib/sigma-doc-schema";
 import { findUndrawableFormulas } from "@/lib/sigma-doc-formulas";
+import { findPlainTextFormulas } from "@/lib/plain-text-formulas";
+import { getPrintableDocument } from "@/lib/print-renderer";
 import { AgentCliError } from "./agent-client";
 import { renderDocumentPreview, reservedBlocks, type PrintOutputProfile } from "./pdf-export";
 
@@ -19,6 +22,14 @@ async function measure(document: SigmaDocument, profile: PrintOutputProfile) {
   const preview = await renderDocumentPreview({ inspect: true, profile, locale: "ja", load: async () => localMaterial(document) });
   if (!preview.inspection) throw new AgentCliError("PDF_LAYOUT_FAILED", "紙面を測定できませんでした。");
   return { ...preview.inspection, pageCount: preview.pageCount };
+}
+
+export function formulaWarnings(document: SigmaDocument, pages?: Map<string, number>) {
+  return findPlainTextFormulas(document).map(match => ({
+    code: "PLAIN_TEXT_MATH", ...match, page: pages?.get(match.id) ?? null,
+    message: "式が通常の文字で書かれている可能性があります。",
+    nextAction: '数式なら runs の {"type":"math","tex":"…"} に直してください。記号や識別子ならそのままで構いません。',
+  }));
 }
 
 export async function inspectDocument(document: SigmaDocument, profile: PrintOutputProfile) {
@@ -37,6 +48,18 @@ export async function inspectDocument(document: SigmaDocument, profile: PrintOut
     }
     if (shape.type === "image" && !snapshot?.assets[shape.props.assetId]?.props.src.startsWith("data:image/")) {
       issues.push({ code: "image", page, id, otherId: shape.props.assetId });
+    }
+  }
+  // A figure entirely outside the page never produces a visible DOM box.
+  // Respect the same solution/hint filtering as the print renderer.
+  if (snapshot?.shapes.length) {
+    const printable = getPrintableDocument(document, profile).pageLayout?.overlay?.overlaySnapshot;
+    for (const shape of printable?.shapes ?? []) {
+      if (shape.hidden || shape.parentId || pages.has(shape.id) ||
+          !["tableShape", "graph2dShape", "graph3dShape", "image"].includes(shape.type)) continue;
+      const otherId = shape.anchor?.type === "block" ? shape.anchor.blockId : undefined;
+      issues.push({ code: "clip", id: shape.id, otherId, page: otherId ? pages.get(otherId) ?? null : null,
+        message: "図表が紙面に表示されません。固定先と座標を確認してください。" });
     }
   }
   // A graph's own labels and intentionally grouped parts occupy its rectangle.
@@ -60,7 +83,7 @@ export async function inspectDocument(document: SigmaDocument, profile: PrintOut
     issues.map(message => ({ code: "math", id, page: pages.get(id) ?? null, message } satisfies SurfaceIssue)));
   const schema = collectStructureIssues(document).map(message =>
     ({ code: "schema", page: null, id: null, message } satisfies SurfaceIssue));
-  return { pageCount, issues: [...visible, ...math, ...schema] };
+  return { pageCount, issues: [...visible, ...math, ...schema], warnings: formulaWarnings(document, pages) };
 }
 
 /** The editor has already resolved block, line and shape anchors. Its absolute CSS origin
@@ -70,15 +93,46 @@ export async function fitDocument(document: SigmaDocument): Promise<SigmaDocumen
   if (!snapshot) return document;
   const { shapes, blocks } = await measure(document, "teacher");
   const measured = new Map(shapes.map(shape => [shape.id, shape]));
-  const blockIds = new Set(blocks.map(block => block.id));
+  const captions = new Map(blocks.map(block => [block.id, block]));
+  const labels = new Map<string, typeof shapes>();
+  for (const shape of snapshot.shapes) {
+    if (shape.anchor?.type !== "shape") continue;
+    const box = measured.get(shape.id);
+    if (!box) continue;
+    const group = labels.get(shape.anchor.shapeId) ?? [];
+    group.push(box);
+    labels.set(shape.anchor.shapeId, group);
+  }
   const updated = snapshot.shapes.map(shape => {
     if (shape.anchor?.type !== "block") return shape;
     const position = measured.get(shape.id);
-    if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y) || !blockIds.has(shape.anchor.blockId)) {
-      throw new AgentCliError("TARGET_REQUIRED", `図の位置を測れませんでした: ${shape.id}`, "local check --paper で図の固定先と表示範囲を確認してください。");
+    const caption = captions.get(shape.anchor.blockId);
+    if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y) || !caption) {
+      throw new AgentCliError("TARGET_REQUIRED", `図 ${shape.id} と固定先 ${shape.anchor.blockId} の位置を測れませんでした。`,
+        "local read <file.sigma> --full で固定先を、local preview で図の位置を確認してください。本文の段落に置く図表は targetId にその段落 ID を指定し、area、x、y を省きます。");
     }
     const bounds = getShapeBounds(shape);
-    return { ...shape, x: position.x + (shape.x - bounds.x), y: position.y + (shape.y - bounds.y) };
+    // CSS serializes e.g. 91.234375px as 91.2344px. Do not rewrite a file for rounding noise.
+    const placed = { ...shape,
+      x: Math.abs(position.x - bounds.x) < 0.01 ? shape.x : position.x + (shape.x - bounds.x),
+      y: Math.abs(position.y - bounds.y) < 0.01 ? shape.y : position.y + (shape.y - bounds.y),
+    };
+    // Only an explicitly reserved caption and the tool's default offsets opt in.
+    // Preserve handwritten coordinates, blank slots, and annotations over text.
+    const anchor = shape.anchor;
+    if (anchor.dx !== AI_OVERLAY_DEFAULT_ANCHOR_DX || anchor.dy !== AI_OVERLAY_DEFAULT_ANCHOR_DY ||
+        caption.textBottom === undefined || caption.page !== position.page ||
+        !["tableShape", "graph2dShape", "graph3dShape", "image"].includes(shape.type)) return placed;
+    const block = findBlock(document, anchor.blockId);
+    if (!block || !("spaceAfterPx" in block) || !block.spaceAfterPx) return placed;
+    const group = [position, ...(labels.get(shape.id) ?? []).filter(label => label.page === position.page)];
+    const top = Math.min(...group.map(box => box.top));
+    const left = Math.min(...group.map(box => box.left));
+    const right = Math.max(...group.map(box => box.right));
+    const dx = Math.max(0, Math.min(caption.left - left, caption.left + caption.width - right));
+    const dy = Math.max(0, Math.ceil(caption.textBottom + AI_OVERLAY_DEFAULT_EDGE_GAP_PX - top));
+    return { ...placed, x: placed.x + dx, y: placed.y + dy,
+      anchor: { ...anchor, dx: anchor.dx + dx, dy: anchor.dy + dy } };
   });
   const next = structuredClone(document);
   next.pageLayout!.overlay!.overlaySnapshot!.shapes = resolveShapeAnchorPositions(updated);

@@ -35,7 +35,13 @@ node sigma.cjs local pdf lesson.sigma student.pdf --output-profile student
 
 ### 図を置き、紙面を確かめる
 
-図の置き場にする段落の ID は `local read lesson.sigma --full` で調べます。`local tools` で `insert_graph`、`insert_graph3d`、`insert_table`、`insert_svg_image` の入力を確認し、本文に固定してから位置を測ります。画像ファイルには PNG、JPEG、WebP を使えます。
+問題は `edit_problem` の作成時に `edit.frame.enabled` を true にします。小問は `prompt` に `listType:"ordered"`、`markerStyle:"paren"` のリストを置き、解答は `solution` の先頭に見出しを入れます。編集画面の区分名は印刷されません。`node sigma.cjs skill print` の冒頭に入力例があります。
+
+式を含む段落の例は `{"type":"paragraph","runs":["方程式 ",{"type":"math","tex":"x+2=5"}," を解け。"]}` です。`local check` は通常の文字で書かれた式の候補を `data.warnings` に返します。警告だけなら終了コードは 0 です。`id` は本文ブロック、`offset` はブロック内の UTF-16 単位の位置（先頭は 0、数式は 1 文字分）、`text` は該当箇所です。`--paper` では判明したページ番号も付きます。記号を含む識別子や単位も候補になることがあります。文脈を見て判断してください。
+
+図表の余白は見出しや段落に `spaceAfterPx` で指定できます（最大 400 px）。図表の `targetId` にその段落 ID を指定し、座標は省略します。余白は `edit_text` で `edit:{"action":"update","blockId":"段落ID","spaceAfterPx":220}` のように調整できます。手元の段組みは `local tools update_column_layout` で入力を確認し、`scope:"blocks"` で解説の連続した段落を指定します。
+
+図の置き場にする段落の ID は `local read lesson.sigma --full` で調べます。`local tools` で `insert_graph`、`insert_graph3d`、`insert_table`、`insert_svg_image` の入力を確認し、本文に固定してから位置を測ります。画像ファイルには PNG、JPEG、WebP を使えます。`local fit` は下余白のある見出しや段落に既定の位置で置いた図表を、文字や軸ラベルと重ならないように移動します。手動で位置を調整した図表は固定先からの距離を保ちます。
 
 ```sh
 node sigma.cjs local image lesson.sigma figure.png --revision 123 --input '{"targetId":"p1","w":160}'
@@ -54,6 +60,8 @@ node sigma.cjs local preview lesson.sigma --flow-width 360 --png-dir narrow
 `check --paper` は確定紙面を測り、問題があれば終了コード 1 と `data.issues` を返します。`code` は形式・数式・空欄・切れ・はみ出し・重なり・画像・参照切れの種類、`page` は 1 から始まるページ番号、`id` は対象の ID、`otherId` は相手の ID です。描画前の形式エラーなど場所が分からない場合があります。検査は文字列や図の矩形に基づくため、意図した重なりや空行も指摘することがあります。図の内部の線や文字がすべて読めるかは PNG で確認してください。
 
 `--compare-dir` は同じ出力条件で撮った全ページのフォルダを指定します。全ページを描画して PNG の内容を照合し、変わったページだけ元の番号で保存します。`data.elapsedMs` に処理時間が入ります。`--flow-width` は viewer の流し表示を 240〜4096 px 幅で撮ります。サイトのヘッダーや独自の CSS は含みません。出力先には空か新しいフォルダを指定します。
+
+紙面の `local preview` と `local pdf` は `data.timingsMs` に準備（setup）、Chromium 起動と初期設定（launch）、最初の表示部品の読み込み（load）、紙面の確定（layout）、PDF と画像の出力（output）の時間を返します。Chromium の起動と各表示画面の読み込み期限はそれぞれ既定で 180 秒です。低速な環境では `SIGMA_PDF_LOAD_TIMEOUT_MS` に 60000〜900000 の整数をミリ秒で設定できます。全処理の合計時間や、組版が確定しない場合の期限は別です。
 
 ## 共有教材を扱う
 

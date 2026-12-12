@@ -8,8 +8,8 @@ export interface SurfaceIssue {
 
 export interface SurfaceInspection {
   issues: SurfaceIssue[];
-  blocks: Array<{ id: string; page: number; width: number }>;
-  shapes: Array<{ id: string; page: number; x: number; y: number }>;
+  blocks: Array<{ id: string; page: number; left: number; width: number; textBottom?: number }>;
+  shapes: Array<{ id: string; page: number; x: number; y: number; left: number; right: number; top: number }>;
 }
 
 /** Read the actual page windows after settlement. This function also runs in an isolated print
@@ -41,7 +41,8 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
       const r = node.getBoundingClientRect();
       if (!visible(r)) continue;
       const id = node.dataset.sigmaDocId!;
-      result.blocks.push({ id, page: number, width: r.width });
+      const measured: SurfaceInspection["blocks"][number] = { id, page: number, left: r.left - sheet.left, width: r.width };
+      result.blocks.push(measured);
       if (node.matches("p") && !slots.has(id) && !(node.textContent ?? "").replace(/[\s\u200B\uFEFF]/gu, "") &&
           !node.querySelector("img,svg,math-field,.ML__latex,figure")) issue("blank", id);
       if (node.closest(shape) || node.querySelector(block)) continue;
@@ -67,6 +68,7 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
       }
       for (const line of lineRects) {
         if (!visible(line)) continue;
+        measured.textBottom = Math.max(measured.textBottom ?? 0, line.bottom - sheet.top);
         if (!inside(line, r)) issue("overflow", id);
         if (!inside(line, sheet) || line.top < sheet.top - 1 || line.bottom > sheet.bottom + 1) issue("clip", id);
         boxes.push({ id, r: line });
@@ -76,11 +78,31 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
       const r = node.getBoundingClientRect();
       if (!visible(r)) continue;
       const id = node.dataset.overlayShapeId ?? node.dataset.sigmaDocFlowFigure ?? idOf(node) ?? node.id;
-      if (!flow) result.shapes.push({ id, page: number, x: parseFloat(node.style.left), y: parseFloat(node.style.top) });
+      if (!flow) result.shapes.push({
+        id, page: number, x: parseFloat(node.style.left), y: parseFloat(node.style.top),
+        top: r.top - sheet.top, left: r.left - sheet.left, right: r.right - sheet.left,
+      });
       if (!inside(r, sheet) || r.top < sheet.top - 1 || r.bottom > sheet.bottom + 1) issue("clip", id);
+      // The table has two overflow:hidden layers. Its own bounds can be fully
+      // on the sheet while a wide formula in the row heading is cut off.
+      for (const cell of node.querySelectorAll("td")) {
+        const bounds = cell.getBoundingClientRect();
+        for (const formula of cell.querySelectorAll(".ML__latex,.katex,math-field")) {
+          const math = formula.getBoundingClientRect();
+          if (visible(math) && (!inside(math, bounds) || math.top < bounds.top - 1 || math.bottom > bounds.bottom + 1)) {
+            issue("clip", id);
+          }
+        }
+      }
       if (flow && node.parentElement && !inside(r, node.parentElement.getBoundingClientRect())) issue("overflow", id);
       if (flow || node.matches(".overlay-shape-image,.overlay-shape-graph2dShape,.overlay-shape-graph3dShape,.overlay-shape-tableShape,.overlay-shape-text")) {
         boxes.push({ id, r });
+      }
+    }
+    for (const title of page.querySelectorAll(".sigma-doc-box-title[data-placeholder]")) {
+      if (!title.textContent?.trim() && visible(title.getBoundingClientRect()) &&
+          getComputedStyle(title, "::before").content.includes(title.getAttribute("data-placeholder")!)) {
+        issue("blank", idOf(title));
       }
     }
     for (const node of page.querySelectorAll(".ML__error,.katex-error")) {

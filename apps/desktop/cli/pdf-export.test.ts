@@ -17,10 +17,11 @@ import {
   findChromium,
   inspectChromium,
   installChromium,
+  pdfLoadTimeoutMs,
   PLAYWRIGHT_VERSION,
 } from "./chromium";
 import { AgentCliError } from "./agent-client";
-import { inlineStoredImages, preparePngDirectory, writePngPages } from "./pdf-export";
+import { inlineStoredImages, navigatePrintPage, preparePngDirectory, writePngPages } from "./pdf-export";
 import { describeFailure } from "./server-failure";
 import { readEmbeddedArchive, unpackPrintAssets } from "./print-assets";
 
@@ -33,6 +34,51 @@ const printAssetScripts = () => import(pathToFileURL(path.resolve(__dirname, "..
 }>;
 
 let directory: string;
+
+it("allows a slow Chromium startup but keeps navigation bounded", () => {
+  vi.stubEnv("SIGMA_PDF_LOAD_TIMEOUT_MS", undefined);
+  expect(pdfLoadTimeoutMs()).toBe(180_000);
+  expect(describeFailure(new AgentCliError("CHROMIUM_LAUNCH_TIMEOUT", "slow"))).toMatchObject({
+    retryable: true, nextAction: expect.stringContaining("SIGMA_PDF_LOAD_TIMEOUT_MS"),
+  });
+  vi.stubEnv("SIGMA_PDF_LOAD_TIMEOUT_MS", "300000");
+  expect(pdfLoadTimeoutMs()).toBe(300_000);
+  for (const value of ["", "60001.5", "900001", "Infinity", "-1"]) {
+    vi.stubEnv("SIGMA_PDF_LOAD_TIMEOUT_MS", value);
+    expect(() => pdfLoadTimeoutMs()).toThrow(AgentCliError);
+  }
+});
+
+it("waits for a slow first load, ignores other sessions and removes listeners on timeout", async () => {
+  vi.stubEnv("SIGMA_PDF_LOAD_TIMEOUT_MS", undefined);
+  vi.useFakeTimers();
+  try {
+    let loaded: Parameters<Chromium["on"]>[1] | undefined;
+    const remove = vi.fn();
+    const send = vi.fn(async () => ({}));
+    const browser: Pick<Chromium, "send" | "on" | "onExit"> = {
+      send, on: (_, listener) => { loaded = listener; return remove; }, onExit: () => remove,
+    };
+    const first = navigatePrintPage(browser, "print", "about:blank");
+    expect(send).toHaveBeenCalledWith("Page.navigate", { url: "about:blank" }, "print", 180_000);
+    loaded?.({}, "another");
+    await vi.advanceTimersByTimeAsync(65_000);
+    expect(remove).not.toHaveBeenCalled();
+    loaded?.({}, "print");
+    await first;
+    expect(remove).toHaveBeenCalledTimes(2);
+    vi.stubEnv("SIGMA_PDF_LOAD_TIMEOUT_MS", "60000");
+    const timeout = expect(navigatePrintPage(browser, "print", "about:blank")).rejects.toMatchObject({
+      code: "PDF_LAYOUT_FAILED", nextAction: expect.stringContaining("SIGMA_PDF_LOAD_TIMEOUT_MS"),
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await timeout;
+    expect(remove).toHaveBeenCalledTimes(4);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 beforeEach(() => {
   directory = mkdtempSync(path.join(os.tmpdir(), "sigma-pdf-export-"));

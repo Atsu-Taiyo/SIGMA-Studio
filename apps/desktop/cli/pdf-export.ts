@@ -16,7 +16,7 @@ import {
 } from "../electron/pdf-output-session";
 import { storageAssetIds } from "../electron/collaboration/shared-assets";
 import { AgentCliError } from "./agent-client";
-import { Chromium, findChromium } from "./chromium";
+import { Chromium, findChromium, pdfLoadTimeoutMs } from "./chromium";
 import { interruptible } from "./interruption";
 import { loadPrintAssets, type PrintAssets } from "./print-assets";
 
@@ -57,6 +57,7 @@ export interface PdfExportResult {
 }
 
 export interface DocumentPreviewRequest {
+  timings?: boolean;
   inspect?: boolean;
   compareDir?: string;
   flowWidth?: number;
@@ -68,6 +69,7 @@ export interface DocumentPreviewRequest {
 }
 
 export interface DocumentPreviewResult {
+  timingsMs?: { setup: number; launch: number; load: number; layout: number; output: number };
   inspection?: SurfaceInspection;
   removedPages?: number[];
   pageCount: number;
@@ -106,6 +108,7 @@ export async function exportPdf(request: PdfExportRequest): Promise<PdfExportRes
  * per-page PNG images for visual inspection.
  */
 export async function renderDocumentPreview(request: DocumentPreviewRequest): Promise<DocumentPreviewResult> {
+  const started = performance.now();
   if (!request.pdfPath && !request.pngDir && !request.inspect) {
     throw new AgentCliError("INVALID_OUTPUT", "--pdf または --png-dir の少なくとも一方を指定してください。");
   }
@@ -125,6 +128,7 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
     const stopBrowser = () => void browser?.close();
     signal.addEventListener("abort", stopBrowser, { once: true });
     try {
+      const launch = performance.now();
       browser = await Chromium.launch(executable, userDataDir, signal);
       signal.throwIfAborted();
       const documentJson = Buffer.from(JSON.stringify(document));
@@ -134,8 +138,11 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
       }
       const source = await ChromiumPage.open(browser, assets, SOURCE_VIEWPORT, documentJson);
       await source.addInitScript(renderBridgeScript(request.locale));
+      const load = performance.now();
       await source.navigate(`${ORIGIN}/print.html?renderId=${RENDER_ID}&profile=${encodeURIComponent(profile)}`);
+      const layout = performance.now();
       const expectation = await waitForSettledSurface(source);
+      const settled = performance.now();
       const inspection = request.inspect ? await readSurface(source, ".paged-surface", slots) : undefined;
 
       const pdf = output
@@ -169,6 +176,10 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
         }
         return {
           pageCount: expectation.pageCount,
+          ...(request.timings ? { timingsMs: {
+            setup: Math.round(launch - started), launch: Math.round(load - launch), load: Math.round(layout - load),
+            layout: Math.round(settled - layout), output: Math.round(performance.now() - settled),
+          } } : {}),
           ...(inspection ? { inspection } : {}),
           ...(previous ? { removedPages: [...previous.keys()].filter(n => n > expectation.pageCount).sort((a, b) => a - b) } : {}),
           pageWidthMm: expectation.pageWidthMm,
@@ -547,6 +558,34 @@ async function waitForSettledSurface(page: ChromiumPage): Promise<PdfOutputSessi
   }
 }
 
+export async function navigatePrintPage(browser: Pick<Chromium, "send" | "on" | "onExit">, sessionId: string, url: string) {
+  const timeoutMs = pdfLoadTimeoutMs();
+  let timer: NodeJS.Timeout | undefined;
+  const stops: (() => void)[] = [];
+  const loaded = new Promise<void>((resolve, reject) => {
+    timer = setTimeout(() => reject(new AgentCliError("PDF_LAYOUT_FAILED",
+      `PDF 用の表示部品を ${timeoutMs} ミリ秒以内に読み込めませんでした。`,
+      "実行環境の負荷を確認してください。必要なら SIGMA_PDF_LOAD_TIMEOUT_MS を最大 900000 まで増やして再試行してください。")), timeoutMs);
+    stops.push(browser.on("Page.loadEventFired", (_params, session) => {
+      if (session === sessionId) resolve();
+    }));
+    // A Chromium that ends (or is stopped) sends no load event: the wait ends with it, as a request would,
+    // and fails as a load that did not finish does. A stop by a signal ends the run as INTERRUPTED instead.
+    stops.push(browser.onExit((error) => reject(new AgentCliError("PDF_LAYOUT_FAILED", `PDF 用の表示部品を読み込めませんでした。${error.message}`))));
+  });
+  try {
+    await Promise.all([
+      loaded,
+      browser.send("Page.navigate", { url }, sessionId, timeoutMs).then(result => {
+        if (result.errorText) throw new AgentCliError("PDF_LAYOUT_FAILED", `PDF 用の表示部品を読み込めませんでした（${result.errorText}）。`);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    for (const stop of stops) stop();
+  }
+}
+
 /** One page target of the CLI's Chromium, serving only the bundled renderer. */
 class ChromiumPage implements PdfPrintPage {
   private closed = false;
@@ -591,26 +630,7 @@ class ChromiumPage implements PdfPrintPage {
   }
 
   async navigate(url: string): Promise<void> {
-    let timer: NodeJS.Timeout | undefined;
-    const stops: (() => void)[] = [];
-    const loaded = new Promise<void>((resolve, reject) => {
-      timer = setTimeout(() => reject(new AgentCliError("PDF_LAYOUT_FAILED", "PDF 用の表示部品を読み込めませんでした。")), 60_000);
-      stops.push(this.browser.on("Page.loadEventFired", (_params, session) => {
-        if (session === this.sessionId) resolve();
-      }));
-      // A Chromium that ends (or is stopped) sends no load event: the wait ends with it, as a request would,
-      // and fails as a load that did not finish does. A stop by a signal ends the run as INTERRUPTED instead.
-      stops.push(this.browser.onExit((error) => reject(new AgentCliError("PDF_LAYOUT_FAILED", `PDF 用の表示部品を読み込めませんでした。${error.message}`))));
-    });
-    loaded.catch(() => undefined);
-    try {
-      const result = await this.send("Page.navigate", { url }) as { errorText?: string };
-      if (result.errorText) throw new AgentCliError("PDF_LAYOUT_FAILED", `PDF 用の表示部品を読み込めませんでした（${result.errorText}）。`);
-      await loaded;
-    } finally {
-      clearTimeout(timer);
-      for (const stop of stops) stop();
-    }
+    await navigatePrintPage(this.browser, this.sessionId, url);
     this.url = url;
   }
 

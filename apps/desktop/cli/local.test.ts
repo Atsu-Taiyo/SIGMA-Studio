@@ -6,6 +6,7 @@ import { ImportSources, publishPortableDocument } from "../electron/portable-doc
 import { runSigma } from "./sigma";
 import { readSkill } from "./skill";
 import { reservedBlocks } from "./pdf-export";
+import * as preview from "./pdf-export";
 
 let directory: string;
 let file: string;
@@ -43,11 +44,128 @@ it("accepts the bundled skill's first problem on a new document", async () => {
   const result = await local("call", ...args("call"));
   expect(result).toMatchObject({ output: { ok: true } });
   const saved = await readFile(path.join(directory, "lesson.sigma"), "utf8");
-  expect(saved).toContain("両辺から 2");
   const doc = JSON.parse(saved);
+  expect(doc.content[1]).toMatchObject({
+    type: "problem", frame: { enabled: true },
+    prompt: [{ type: "list", listType: "ordered", markerStyle: "paren", items: [
+      { children: expect.arrayContaining([expect.objectContaining({ type: "mathInline", tex: "x+2=5" })]) },
+      { children: expect.arrayContaining([expect.objectContaining({ type: "mathInline", tex: "x^2" })]) },
+    ] }],
+    solution: [{ type: "heading", children: [{ text: "解法" }] }, { type: "list", listType: "ordered" },
+      { type: "paragraph", children: expect.arrayContaining([expect.objectContaining({ text: "答" })]) }],
+  });
   doc.content.push({ id: "p_extra", type: "paragraph", children: [{ type: "text", text: "" }] });
   expect(reservedBlocks(doc)).toEqual([doc.content[0].id, doc.content[2].id]);
+  expect(await local("check", path.join(directory, "lesson.sigma"))).toMatchObject({ output: { ok: true, data: { warnings: [] } } });
 });
+
+it("warns without blocking on plain text equations, including styled runs and list items", async () => {
+  const doc = JSON.parse(await readFile(file, "utf8"));
+  const t = (text: string) => ({ type: "text", text });
+  doc.content = [
+    { id: "question", type: "paragraph", children: [t("式 x+"), { ...t("2=5"), marks: ["bold"] }, t(" を解く。")] },
+    { id: "list", type: "list", listType: "ordered", items: [{ id: "part", type: "listItem", children: [t("x^2 を求める。")] }] },
+    { id: "prose", type: "paragraph", children: [t("A4 2024-04-01 C++ abc=123 3×4 https://example.com/?x=3")] },
+    { id: "code", type: "codeBlock", children: [t("x=3")] },
+    { id: "ambiguous", type: "paragraph", children: [t("ファイル名には x=3 と書く。")] },
+  ];
+  await writeFile(file, JSON.stringify(doc));
+  const result = await local("check", file);
+  expect(result?.exitCode ?? 0).toBe(0);
+  expect(result).toMatchObject({ output: { ok: true, data: { issues: [], warnings: [
+    { code: "PLAIN_TEXT_MATH", id: "question", offset: 2, text: "x+2=5" },
+    { code: "PLAIN_TEXT_MATH", id: "part", offset: 0, text: "x^2" },
+    { code: "PLAIN_TEXT_MATH", id: "ambiguous", text: "x=3" },
+  ] } } });
+});
+
+it("reloads a two-column solution with a graph and variation table anchored to its paragraphs", async () => {
+  const edit = async (name: string, args: object) => {
+    const result = await local("call", file, name, "--input", JSON.stringify({ expectedRevision: revision, ...args }));
+    expect(result, JSON.stringify(result?.output)).toMatchObject({ output: { ok: true } });
+    revision = (result!.output as { data: { revision: number } }).data.revision;
+    return JSON.parse(await readFile(file, "utf8"));
+  };
+  const doc = await edit("edit_problem", { edit: { action: "create", targetId: "END_OF_DOCUMENT",
+    prompt: ["関数の増減を調べよ。"], frame: { enabled: true }, solution: [
+      { type: "heading", level: 2, text: "解法" },
+      { type: "paragraph", text: "増減表", spaceAfterPx: 140 },
+      { type: "paragraph", text: "グラフ", spaceAfterPx: 200, pagination: { break: true } },
+    ] } });
+  const [, table, graph] = doc.content[1].solution;
+  const columns = await edit("update_column_layout", { scope: "blocks", blockIds: [table.id, graph.id], columnCount: 2 });
+  expect(columns.content[1].solution[1]).toMatchObject({ type: "layoutSection" });
+  const badGraph = await local("call", file, "insert_graph", "--input", JSON.stringify({
+    expectedRevision: revision, targetId: graph.id, kind: "cartesian", curves: [{ expr: "x^2" }],
+  }));
+  expect(badGraph).toMatchObject({ exitCode: 1, output: { error: { code: "INVALID_INPUT", nextAction: expect.stringContaining("local tools insert_graph") } } });
+  await edit("insert_table", { targetId: table.id, kind: "variation", criticalPoints: ["0"], intervalSigns: ["-", "+"],
+    trends: ["down", "up"], criticalValues: ["0"], w: 260, h: 100 });
+  const result = await edit("insert_graph", { targetId: graph.id, kind: "cartesian", w: 225, h: 155,
+    viewBox: { xMin: "-2", xMax: "2", yMin: "-1", yMax: "4" }, curves: [{ id: "curve1", expr: "x^2", mode: "yOfX" }] });
+  expect(result.pageLayout.overlay.overlaySnapshot.shapes).toEqual(expect.arrayContaining([
+    expect.objectContaining({ type: "tableShape", anchor: expect.objectContaining({ blockId: table.id }) }),
+    expect.objectContaining({ type: "graph2dShape", anchor: expect.objectContaining({ blockId: graph.id }) }),
+  ]));
+  const [tableShape, graphShape, label] = result.pageLayout.overlay.overlaySnapshot.shapes;
+  const mock = vi.spyOn(preview, "renderDocumentPreview").mockResolvedValueOnce({
+    pageCount: 1, pageWidthMm: 210, pageHeightMm: 297, inspection: {
+      issues: [], blocks: [
+        { id: table.id, page: 1, left: 60, width: 300, textBottom: 130 },
+        { id: graph.id, page: 1, left: 380, width: 300, textBottom: 130 },
+      ], shapes: [
+        { id: tableShape.id, page: 1, x: 60, y: 124, left: 60, right: 320, top: 124 },
+        { id: graphShape.id, page: 1, x: 380, y: 124, left: 380, right: 605, top: 124 },
+        { id: label.id, page: 1, x: 370, y: 120, left: 370, right: 385, top: 120 },
+      ],
+    },
+  });
+  try {
+    expect(await local("fit", file, "--revision", String(revision))).toMatchObject({ output: { ok: true } });
+    const updated = JSON.parse(await readFile(file, "utf8")).pageLayout.overlay.overlaySnapshot.shapes;
+    expect(updated[0].anchor).toMatchObject({ dy: 38, dx: 0 });
+    expect(updated[1].anchor).toMatchObject({ dy: 42, dx: 10 });
+    const missing = () => mock.mockResolvedValueOnce({
+      pageCount: 1, pageWidthMm: 210, pageHeightMm: 297, inspection: {
+        issues: [], blocks: [{ id: graph.id, page: 1, left: 380, width: 300 }], shapes: [],
+      },
+    });
+    missing();
+    expect(await local("check", file, "--paper")).toMatchObject({ output: { data: {
+      issues: expect.arrayContaining([expect.objectContaining({ code: "clip", page: 1, id: graphShape.id, otherId: graph.id })]),
+    } } });
+    missing();
+    expect(await local("check", file, "--paper", "--output-profile", "student")).toMatchObject({ output: { data: {
+      issues: expect.not.arrayContaining([expect.objectContaining({ code: "clip" })]),
+    } } });
+  } finally {
+    mock.mockRestore();
+  }
+}, 30000);
+
+it("guides a local problem author away from nested boxes and places SVG in reserved space", async () => {
+  const help = JSON.stringify((await local("tools", "edit_problem"))?.output);
+  expect(help).not.toContain("Pass expectedRevision and your runId");
+  expect(help).toContain("boxBlock");
+  const targetId = "END_OF_DOCUMENT";
+  const rejected = await local("call", file, "edit_problem", "--input", JSON.stringify({
+    expectedRevision: revision, edit: { action: "create", targetId, prompt: ["問題"],
+      solution: [{ type: "boxBlock", styleId: "fancybox", blocks: ["解法"] }] },
+  }));
+  expect(rejected).toMatchObject({ exitCode: 1, output: { error: { nextAction: expect.stringContaining("heading") } } });
+  const created = await local("call", file, "edit_problem", "--input", JSON.stringify({
+    expectedRevision: revision, edit: { action: "create", targetId, prompt: ["問題"],
+      solution: [{ type: "heading", level: 2, text: "解法" }, { type: "paragraph", text: "図1", spaceAfterPx: 150 }] },
+  }));
+  const block = JSON.parse(await readFile(file, "utf8")).content[1].solution[1];
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 80"><rect x="5" y="5" width="30" height="20"/></svg>';
+  const added = await local("call", file, "insert_svg_image", "--input", JSON.stringify({
+    expectedRevision: (created!.output as { data: { revision: number } }).data.revision, targetId: block.id, w: 100, svg,
+  }));
+  expect(added?.output).toMatchObject({ ok: true });
+  const [image] = JSON.parse(await readFile(file, "utf8")).pageLayout.overlay.overlaySnapshot.shapes;
+  expect(image.anchor).toMatchObject({ blockId: block.id, dx: 0, dy: 24 });
+}, 30000);
 
 it("runs the public MCP tools offline, writes once, reloads and refuses stale edits", async () => {
   expect(await local("tools", "insert_graph3d")).toMatchObject({ output: { tool: { name: "insert_graph3d" } } });

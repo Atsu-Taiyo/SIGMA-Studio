@@ -175,6 +175,7 @@ const ENV_VARS = {
   SIGMA_COLLABORATION_URL: "共同編集サーバーの HTTPS オリジン（ビルド時設定を上書き）",
   SIGMA_COLLABORATION_REVISION: "互換性を確認したサーバー revision（ビルド時設定を上書き）",
   SIGMA_CHROMIUM: "PDF 書き出しに使う Chromium / Chrome 実行ファイルの明示パス",
+  SIGMA_PDF_LOAD_TIMEOUT_MS: "Chromium の起動と PDF の表示部品の読み込みにそれぞれ適用する期限。既定は 180000 ミリ秒、指定範囲は 60000〜900000。",
   PLAYWRIGHT_BROWSERS_PATH: "Playwright の Chromium キャッシュ保存先",
 };
 

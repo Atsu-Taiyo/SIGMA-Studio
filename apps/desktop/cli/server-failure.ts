@@ -480,6 +480,10 @@ const CLIENT_NEXT_ACTIONS: Record<string, { retryable: boolean; nextAction: stri
     retryable: false,
     nextAction: `node sigma.cjs setup-chromium（非 root Linux では sudo を使わずヘッドレスシェルのみ導入。OS ライブラリも一緒に入れる場合は --with-deps または ${CHROMIUM_INSTALL_COMMAND}、OS ライブラリ単体は ${CHROMIUM_INSTALL_DEPS_COMMAND}）で Chromium を入れるか、${CHROMIUM_ENV} に Chromium の実行ファイルを指定してから再試行してください。`,
   },
+  CHROMIUM_LAUNCH_TIMEOUT: {
+    retryable: true,
+    nextAction: "実行環境の負荷を確認してください。必要なら SIGMA_PDF_LOAD_TIMEOUT_MS を最大 900000 まで増やして再試行してください。",
+  },
   CHROMIUM_LAUNCH_FAILED: {
     retryable: false,
     nextAction: `必要な OS の共有ライブラリが足りないときは管理者権限で ${CHROMIUM_INSTALL_DEPS_COMMAND} を実行するか、明示的に node sigma.cjs setup-chromium --with-deps（または ${CHROMIUM_INSTALL_COMMAND}）で入れ直してから再試行してください。`,
