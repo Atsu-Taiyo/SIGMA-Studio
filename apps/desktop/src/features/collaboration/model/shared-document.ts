@@ -33,6 +33,8 @@ interface UndoPass {
   others: Map<Y.AbstractType<unknown>, boolean>;
   /** The lists that entities lost with their container go back to (`lostEntries`). */
   lostLists: ReadonlySet<object>;
+  /** Ends the undo or redo with this step. Yjs goes on to the next one when a step changes nothing. */
+  stop(): void;
 }
 type Stored = Value | Y.Map<Stored> | Y.Array<Stored> | Y.XmlFragment;
 export const INITIALIZE_ORIGIN = Symbol("collaboration.initialize");
@@ -394,7 +396,7 @@ export class SharedDocument {
   createUndoManager(
     origins: Set<unknown> = new Set([LOCAL_ORIGIN]),
   ): Y.UndoManager {
-    const idle = (): UndoPass => ({ steps: [], others: new Map(), lostLists: new Set() });
+    const idle = (): UndoPass => ({ steps: [], others: new Map(), lostLists: new Set(), stop: () => {} });
     let pass = idle();
     const manager = new Y.UndoManager(
       [
@@ -418,13 +420,18 @@ export class SharedDocument {
         // A list this step created stays while another writer's entity that lost its place goes back
         // to it. The step's own entities are left out: it takes them away (MISS.md R34).
         const lost = this.lostEntries(this.insertedBy(stack[stack.length - 1]));
-        pass = { steps: [...stack], others: new Map(), lostLists: new Set(lost.map(({ target }) => target)) };
+        const rest: StackItem[] = [];
+        pass = {
+          steps: [...stack], others: new Map(), lostLists: new Set(lost.map(({ target }) => target)),
+          stop: () => { rest.unshift(...stack.splice(0)); },
+        };
         const clock = Y.getState(this.doc.store, this.doc.clientID);
         let result: ReturnType<typeof run>;
         try {
           result = run();
         } finally {
           pass = idle();
+          stack.unshift(...rest);
         }
         // After the step, `offerRepair` shows again those entities, and what the step brought back if
         // it lost its list in the meantime (a first shape whose figure layer did not stay). A step that
@@ -465,7 +472,11 @@ export class SharedDocument {
         )
     )
       return true;
-    if (replacedValueIsLost(item, pass.steps)) return false;
+    if (replacedValueIsLost(item, pass.steps)) {
+      // Kept, this may have been all the step did: the one before it is for the next undo.
+      pass.stop();
+      return false;
+    }
     const insertions = pass.steps.findLast((step) => Y.isDeleted(step.insertions, item.id))?.insertions;
     if (!insertions) return true;
     let type: unknown =

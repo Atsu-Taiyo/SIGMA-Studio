@@ -469,6 +469,108 @@ describe("shared document CRDT", () => {
     history.redo();
     expect(doc.title()).toBe("C");
   });
+  describe("one undo or redo, when the value it would take back has to stay", () => {
+    const FIELDS = {
+      "the title": { set: (value: ObjectValue, next: string) => { value.metadata = { title: next }; }, of: (value: ObjectValue) => (value.metadata as ObjectValue).title },
+      "a shape's colour": { set: (value: ObjectValue, next: string) => { (shapes(value)[0].props as ObjectValue).color = next; }, of: (value: ObjectValue) => (shapes(value)[0].props as ObjectValue).color },
+      "a shape's place": { set: (value: ObjectValue, next: string) => { shapes(value)[0].x = next.length; }, of: (value: ObjectValue) => shapes(value)[0].x },
+    };
+    type Field = keyof typeof FIELDS;
+    const fields = Object.keys(FIELDS) as Field[];
+    const body = (doc: SharedDocument) => (paragraph(doc.project(), 1).children as ObjectValue[])[0].text;
+    /** `self`'s value is the one that stays when both give a key one at the same time. */
+    function pair() {
+      const [other, self] = [...replicas()].sort((a, b) => a.doc.clientID - b.doc.clientID);
+      const history = self.createUndoManager();
+      /** One step of `self`. */
+      const step = (change: (value: ObjectValue) => void) => { history.stopCapturing(); edit(self, change); };
+      const steps = () => [history.undoStack.length, history.redoStack.length];
+      return { other, self, history, step, steps };
+    }
+
+    it.each(fields)("leaves the step before it alone: %s", (name) => {
+      const { other, self, history, step, steps } = pair();
+      const { set, of } = FIELDS[name];
+      edit(other, (value) => setText(value, "相手の本文"));
+      step((value) => setText(value, "自分の本文", 1));
+      step((value) => set(value, "自分"));
+      edit(other, (value) => set(value, "相手の値"));
+      merge(other, self);
+      const before = self.project();
+      const kept = of(before);
+
+      expect(history.undo()).toBeNull();
+      expect(self.project()).toEqual(before);
+      expect(steps()).toEqual([1, 0]);
+
+      history.undo();
+      expect([body(self), of(self.project()), steps()]).toEqual(["解説", kept, [0, 1]]);
+      history.redo();
+      expect([body(self), of(self.project()), steps()]).toEqual(["自分の本文", kept, [1, 0]]);
+      merge(other, self);
+      expect(paragraph(self.project()).children).toEqual([{ type: "text", text: "相手の本文" }]);
+    });
+
+    it.each(fields)("leaves the step after it alone when redone: %s", (name) => {
+      const { other, self, history, step, steps } = pair();
+      const { set, of } = FIELDS[name];
+      step((value) => set(value, "自分"));
+      step((value) => setText(value, "自分の本文", 1));
+      merge(other, self);
+      history.undo();
+      history.undo();
+      // Undone here, and given another value there, at the same time.
+      edit(other, (value) => set(value, "相手の値"));
+      merge(other, self);
+      const before = self.project();
+      expect([body(self), steps()]).toEqual(["解説", [0, 2]]);
+
+      expect(history.redo()).toBeNull();
+      expect(self.project()).toEqual(before);
+      expect(steps()).toEqual([0, 1]);
+
+      history.redo();
+      expect([body(self), of(self.project()), steps()]).toEqual(["自分の本文", of(before), [1, 0]]);
+      merge(other, self);
+    });
+
+    it("stops at each of several such steps in a row", () => {
+      const { other, self, history, step, steps } = pair();
+      step((value) => setText(value, "自分の本文", 1));
+      for (const name of fields) {
+        step((value) => FIELDS[name].set(value, "自分"));
+        edit(other, (value) => FIELDS[name].set(value, "相手の値"));
+      }
+      merge(other, self);
+      const before = self.project();
+      for (let left = fields.length; left > 0; left--) {
+        expect(steps()).toEqual([left + 1, 0]);
+        history.undo();
+        expect(self.project()).toEqual(before);
+      }
+      history.undo();
+      expect([body(self), steps()]).toEqual(["解説", [0, 1]]);
+      // Nothing is left to take back.
+      history.undo();
+      expect([body(self), steps()]).toEqual(["解説", [0, 1]]);
+      history.redo();
+      expect(self.project()).toEqual(before);
+      merge(other, self);
+    });
+
+    it("takes back the rest of the step, and only that step", () => {
+      const { other, self, history, step, steps } = pair();
+      step((value) => { (shapes(value)[0].props as ObjectValue).h = 70; });
+      step((value) => { value.metadata = { title: "自分" }; setText(value, "自分の本文", 1); });
+      edit(other, (value) => { value.metadata = { title: "相手" }; });
+      merge(other, self);
+      history.undo();
+      expect([self.title(), body(self), (shapes(self.project())[0].props as ObjectValue).h, steps()]).toEqual(["自分", "解説", 70, [1, 1]]);
+      history.redo();
+      expect([self.title(), body(self), steps()]).toEqual(["自分", "自分の本文", [2, 0]]);
+      merge(other, self);
+    });
+  });
   it("rejects an invalid update without poisoning the authoritative replica", () => {
     const [a, b] = replicas();
     b.doc.getMap("header").set("epoch", 99);
