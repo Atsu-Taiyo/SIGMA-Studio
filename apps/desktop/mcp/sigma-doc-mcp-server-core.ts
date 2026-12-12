@@ -28,7 +28,6 @@ import {
   findConflictingBlockIds,
   findProposalFreshnessConflictIds,
   parseMcpProposalProvider,
-  proposalPlan,
   replayMergeableProposal,
   resolveProposalAttribution,
   type AiSourceReference,
@@ -37,6 +36,7 @@ import {
   type LocalMcpEditProposalRequestSelection,
   type McpEditProposalProvider,
 } from "../electron/local-sigma-doc-proposal-store";
+import { proposalPlan } from "../electron/proposals/contracts";
 import { adjustRoomDraftToDocument, type DroppedRoomChange } from "../electron/proposals/room-adjustment";
 import { collectConflictSensitiveBlockIds } from "../electron/proposals/freshness";
 import { mergeWriteWithReadState } from "./sigma-doc-mcp-read-merge";

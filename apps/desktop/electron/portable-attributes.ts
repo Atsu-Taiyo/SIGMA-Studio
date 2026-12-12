@@ -1,13 +1,26 @@
 import { getAttr, listAttrs, removeAttr, setAttr } from "fs-native-extensions";
-import { execFile } from "node:child_process";
 import { constants, type BigIntStats } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 import { buildCliChildEnv } from "./cli-child-env";
+import { spawnCliProcess } from "./cli-spawn";
 
-const execute = promisify(execFile);
 export class PortableAttributeError extends Error {}
+
+function execute(bin: string, args: string[], options: { env: NodeJS.ProcessEnv; windowsHide?: boolean }) {
+  return new Promise<{ stdout: string }>((resolve, reject) => {
+    const child = spawnCliProcess(bin, args, { ...options, stdio: "pipe" });
+    let stdout = "";
+    child.once("error", reject);
+    child.once("close", code => {
+      if (code !== 0) reject(new Error(`${bin} exited with code ${code}`));
+      else resolve({ stdout });
+    });
+    child.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
+    child.stderr.resume();
+    child.stdin.end();
+  });
+}
 
 async function macAcl(file: string) {
   // -b escapes newlines in the filename, -n prints ACL principals as UUIDs.
