@@ -66,22 +66,35 @@ test("large vector measurement and normal PDF preview recover after delayed Font
     }, value);
     expect(measurement.pageCount).toBe(51);
     expect(Date.now() - started).toBeGreaterThanOrEqual(16_000);
-    const releasePreviewFonts = await page.evaluateHandle(() => {
+    // The preview's fonts finish only when this test says so, and every state it publishes until then is kept.
+    const previewFonts = await page.evaluateHandle(() => {
       const ready = document.fonts.ready;
       let release!: () => void;
       const held = new Promise<void>(resolve => { release = resolve; });
       const delayed = Promise.all([ready, held]).then(() => document.fonts);
       Object.defineProperty(document.fonts, "ready", { configurable: true, get: () => delayed });
-      return release;
+      const states = new Set<string>();
+      new MutationObserver(() => {
+        const surface = document.querySelector(".preview-drawer .paged-surface");
+        if (surface) states.add(`${surface.getAttribute("data-paged-surface-state")}/${surface.getAttribute("data-paged-surface-stage")}`);
+      }).observe(document.body, {
+        attributeFilter: ["data-paged-surface-state", "data-paged-surface-stage"], childList: true, subtree: true,
+      });
+      return { release, states };
     });
     await (await app.browserWindow(page)).evaluate(window => window.webContents.send("menu:action", "print-document"));
-    // A session invitation can cover the dialog and run a locator handler. Observe
-    // the render state independently, and keep font readiness blocked until we see it.
+    // Everything the layout needs apart from the fonts. A session invitation can cover the dialog and run a
+    // locator handler, whose time counts against a locator assertion, so read the page itself until the release.
     await expect.poll(() => page.evaluate(() => (
-      document.querySelector(".preview-drawer .paged-surface")?.getAttribute("data-paged-surface-state")
-    ))).toBe("pending");
-    await releasePreviewFonts.evaluate(release => release());
-    await releasePreviewFonts.dispose();
+      document.querySelector(".preview-drawer .paged-surface-stage [data-page-count]")?.getAttribute("data-page-count")
+    )), { timeout: 30_000 }).toBe("51");
+    // Settling takes 0.6 s once it may start. With the fonts held it must not start, however long they take.
+    expect(await previewFonts.evaluate(async ({ states }) => {
+      await new Promise(resolve => setTimeout(resolve, 3_000));
+      return [...states];
+    })).toEqual(["pending/assets"]);
+    await previewFonts.evaluate(({ release }) => release());
+    await previewFonts.dispose();
     const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
     const surface = preview.locator(".paged-surface");
     await expect(surface).toHaveAttribute("data-paged-surface-state", "ready", { timeout: 65_000 });
