@@ -148,6 +148,8 @@ describe("a title on its way into the catalog", () => {
     // Not on record before the account was back, the title is the second signing in's to send.
     if (!wait.startsWith("journal written") || !event.endsWith("again")) expect(renames(material)).toHaveLength(at.renames);
     expect(renames(material).length).toBeLessThanOrEqual(1);
+    // The number is written into the body only by a signing in that can send it.
+    if (!renames(material).length && RENAME.indexOf(wait) < RENAME.indexOf("journal written 2")) expect(material.body()).toBe("B");
     await expectOnlyOwn(material);
     await expectKeptForOwner(material);
   });
@@ -188,9 +190,43 @@ describe("a title on its way into the catalog", () => {
     await expectKeptForOwner(material);
   });
 
-  it("is there for its account after the app ended with another one signed in", async () => {
+  it("cut off by a sign-out says nothing about the same one sent after signing in again", async () => {
     const material = await open();
-    await interrupt(material, () => give(material), "library read, done 2", ACCOUNT_EVENTS["another account signs in"]);
+    const cut = Promise.withResolvers<void>();
+    const reached = new Promise<void>((resolve) => {
+      material.setPause(numbered((wait) => { if (wait !== "library read, done 2") return; resolve(); return cut.promise; }));
+    });
+    give(material);
+    await reached;
+    material.setPause(undefined);
+    const back = Promise.all([material.signOut(), material.signIn(OWNER)]);
+    await vi.waitFor(async () => expect(await material.shown()).toMatchObject([{ title: "B", retrying: false }]));
+    const answer = Promise.withResolvers<void>();
+    material.server.hold = answer.promise;
+    await material.app.catalog.retryTitle(material.nodeId);
+    cut.resolve();
+    await vi.waitFor(() => expect(renames(material)).toHaveLength(1));
+    expect(await material.shown()).toMatchObject([{ retrying: true }]);
+    answer.resolve();
+    await back;
+    await material.quiet();
+    expect([renames(material).length, material.listed(), material.body(), await material.shown()]).toEqual([1, "B-2", "B-2", []]);
+  });
+
+  it("is compared with the catalog as it is once the title is read", async () => {
+    const material = await open();
+    material.server.allowRename(material.nodeId, false);
+    // What it came to: this account may not rename the material. Meanwhile its owner gives it the same name.
+    await interrupt(material, () => give(material), "title read 3", async () => {
+      material.server.renameListed(material.nodeId, "B");
+      await material.refresh();
+    });
+    expect([renames(material), material.body(), await material.shown()]).toEqual([[], "B", []]);
+  });
+
+  it.each(["journal written 1", "library read, done 2"])("is there for its account after another one signed in at `%s` and the app ended", async (wait) => {
+    const material = await open();
+    await interrupt(material, () => give(material), wait, ACCOUNT_EVENTS["another account signs in"]);
     await material.restartApp({ closed: true });
     expect(await material.shown()).toEqual([]);
     await expectKeptForOwner(material);

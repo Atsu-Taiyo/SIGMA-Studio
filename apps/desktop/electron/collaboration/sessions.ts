@@ -2903,7 +2903,8 @@ export class CollaborationSessions {
   }
   /** A material's body, title included, goes with the credentials of its own account only. */
   private ownRequest<T>(fileId: string, route: string, body: unknown): Promise<T> {
-    return this.request<T>(route, body, this.accountCheck(this.registry.files[fileId]?.actorId ?? null));
+    const owner = this.registry.files[fileId]?.actorId;
+    return this.request<T>(route, body, () => { if (owner !== this.actorId()) throw new Error("ACCOUNT_CHANGED"); });
   }
   async close(): Promise<void> {
     this.lifetime.abort();

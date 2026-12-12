@@ -738,9 +738,7 @@ export class DesktopSharedCatalog {
   }
   /** The user asks to send a title the server did not take. */
   async retryTitle(nodeId: string): Promise<void> {
-    const sameAccount = this.sessions.accountCheck();
-    await this.account();
-    sameAccount();
+    // Without a wait: the user means the account whose titles are shown.
     this.loaded?.titles.retry(nodeId);
   }
   /** The material a node is the share of on this device, or why there is none. By the catalog as last read. */
@@ -787,10 +785,8 @@ export class DesktopSharedCatalog {
     try {
       const before = await this.owedTitle(cache, nodeId);
       if (typeof before === "object") await this.sessions.flush(before.fileId).catch(() => {});
-      sameAccount();
       const typing = await this.mutate(async () => {
         for (;;) {
-          sameAccount();
           const owed = await this.owedTitle(cache, nodeId);
           if (typeof owed === "string" || !owed.node.capabilities.rename) return false;
           const { node, fileId, title, name } = owed;
@@ -806,7 +802,6 @@ export class DesktopSharedCatalog {
     } catch {
       // The catalog as last read may be behind the server, so it settles nothing here.
       const owed = await this.owedTitle(cache, nodeId).catch(() => undefined);
-      if (owed === "ended") return { state: "ended" };
       return { state: "failed", ...(typeof owed === "object" ? { title: owed.name } : {}) };
     }
   }
