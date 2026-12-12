@@ -81,6 +81,11 @@ export async function renderGraph3DPreviewPng(
       warnings.push(`3D図版の要素(${rough.join("、")})の形を保って描ける細かさにならないため静止画を作成しませんでした。要素を減らすか、薄い部分を厚くしてください。`);
       return { source: "none", warnings };
     }
+    const unseen = drawing.problems.flatMap((problem) => problem.kind === "unseen" ? [problem.part] : []);
+    if (unseen.length > 0) {
+      warnings.push(`3D図版の要素(${unseen.join("、")})が何も写らないため静止画を作成しませんでした。式に合う点が範囲の中に無いか、範囲に対して小さすぎる可能性があります。式と範囲(bounds)、解像度(resolution)を確認してください。`);
+      return { source: "none", warnings };
+    }
 
     const rasterized = await rasterize(deps, drawing.svg, width, height, warnings, appBridgeAvailable);
     if (!rasterized) {

@@ -2,6 +2,9 @@ import type { Graph3DSpec } from "@/features/document";
 import {
   buildGraph3DSceneGeometry,
   createGraph3DSampledSpec,
+  getGraph3DIntersectionMesh,
+  graph3DBoundedSolidResolution,
+  MAX_SCALAR_FIELD_RESOLUTION,
   type Graph3DMeshGeometry,
   type Graph3DModelErrorCode,
   type Graph3DSceneBuildIssue,
@@ -11,6 +14,7 @@ import {
 import {
   clampGraph3DHeadlessResolution,
   paintGraph3DScene,
+  paintGraph3DSceneGeometry,
   type Graph3DScenePainting,
 } from "./graph3d-scene-svg";
 import { measureGraph3DShapeDrift } from "./graph3d-shape-drift";
@@ -33,6 +37,8 @@ export type Graph3DStillProblem =
   | { kind: "failed" }
   /** Drawn more coarsely than authored, this part no longer has its shape. */
   | { kind: "rough"; part: string }
+  /** Nothing of this part is in the picture. It may be too small for the grid, or its formula may hold nowhere. */
+  | { kind: "unseen"; part: string }
   /** This part cannot be computed, so the figure is drawn without it. */
   | { kind: "missing"; part: string; code?: Graph3DModelErrorCode; params?: Record<string, string> };
 
@@ -63,6 +69,8 @@ const DENSITY_STEP = 1.3;
  * it, and one that reads right is below it.
  */
 const MAX_DRIFT = 0.02;
+/** Grid points worth sampling to look for the parts a thinned grid missed: about a second. */
+const MAX_SEARCH_CELLS = 2 * MAX_SCALAR_FIELD_RESOLUTION ** 3;
 
 /**
  * Draws the figure as every headless still is drawn, and when that does not fit or loses a shape, as
@@ -78,22 +86,86 @@ export function drawGraph3DStill(spec: Graph3DSpec, box: Size): Graph3DStillDraw
   const usual = paintGraph3DScene(sampleUsual(USUAL_DENSITY), size);
   if (!usual) return { svg: null, problems: [{ kind: "failed" }] };
   if (usual.svg !== null) {
-    if (findRoughParts(usual.scene, sampleUsual, USUAL_DENSITY, size).length === 0) {
-      return { svg: usual.svg, problems: findMissingParts(spec, usual.scene.issues) };
-    }
+    if (findRoughParts(usual.scene, sampleUsual, USUAL_DENSITY, size).length === 0) return finishDrawing(spec, usual, [], size);
   }
 
   const densest = paintDensest(spec, size);
   if (!densest) return { svg: null, problems: [{ kind: "tooDense" }] };
-  const { density, painting: { svg, scene } } = densest;
-  const rough = density === 1 ? [] : findRoughParts(scene, (other) => thinOut(spec, other), density, size);
+  const { density, painting } = densest;
+  const rough = density === 1 ? [] : findRoughParts(painting.scene, (other) => thinOut(spec, other), density, size);
+  return finishDrawing(spec, painting, rough, size);
+}
+
+/** Puts back the parts the grid missed, and names whatever is still not as authored. */
+function finishDrawing(spec: Graph3DSpec, painting: Painted, rough: readonly PartRef[], size: Size): Graph3DStillDrawing {
+  const { svg, unseen } = restoreLostParts(spec, painting, size);
   return {
     svg,
     problems: [
-      ...findMissingParts(spec, scene.issues),
+      ...findMissingParts(spec, painting.scene.issues),
       ...rough.map(({ scope, id }) => ({ kind: "rough" as const, part: partName(spec, scope, id) })),
+      ...unseen.map(({ scope, id }) => ({ kind: "unseen" as const, part: partName(spec, scope, id) })),
     ],
   };
+}
+
+/**
+ * A solid smaller than the cells of a grid can fall between its points and leave nothing behind, and be
+ * missed by every other thinned grid as well. So a part with nothing to show is computed as it was
+ * authored, which is what the live view shows, and drawn from that.
+ */
+function restoreLostParts(spec: Graph3DSpec, painting: Painted, size: Size): { svg: string; unseen: PartRef[] } {
+  const lost = listEmptyParts(painting.scene);
+  if (lost.length === 0) return { svg: painting.svg, unseen: [] };
+
+  let cells = MAX_SEARCH_CELLS;
+  const searched = new Set<string>();
+  for (const { id } of lost) {
+    const cost = authoredCells(spec, id);
+    if (cost > cells) continue;
+    cells -= cost;
+    searched.add(id);
+  }
+  const hideOthers = <Part extends { id: string }>(part: Part): Part => searched.has(part.id) ? part : { ...part, visible: false };
+  const authored = buildGraph3DSceneGeometry({
+    ...spec,
+    objects: spec.objects.map(hideOthers),
+    regions: spec.regions.map(hideOthers),
+    annotations: [],
+  });
+
+  const empty = new Set(listEmptyParts(authored).map(({ id }) => id));
+  const computed = [...authored.objects.map(({ objectId }) => objectId), ...authored.intersections.map(({ regionId }) => regionId)];
+  const found = new Set(computed.filter((id) => !empty.has(id)));
+  const restored = found.size > 0 ? paintGraph3DSceneGeometry(spec, {
+    ...painting.scene,
+    objects: painting.scene.objects.map((part) => authored.objects.find(({ objectId }) => objectId === part.objectId) ?? part),
+    intersections: painting.scene.intersections.map((part) => authored.intersections.find(({ regionId }) => regionId === part.regionId) ?? part),
+  }, size).svg : null;
+  return {
+    svg: restored ?? painting.svg,
+    unseen: lost.filter(({ scope, id }) => {
+      if (found.has(id)) return restored === null;
+      // Solids that share nothing are an ordinary figure. A formula that holds nowhere is not.
+      return !(scope === "region" && empty.has(id));
+    }),
+  };
+}
+
+/** The parts of a computed scene that have nothing to draw. */
+function listEmptyParts(scene: Graph3DSceneGeometry): PartRef[] {
+  const isEmpty = (mesh: Graph3DMeshGeometry | null) => !mesh || mesh.positions.length === 0;
+  return [
+    ...scene.objects.filter(({ geometry }) => isEmpty(geometry)).map(({ objectId }) => ({ scope: "object" as const, id: objectId })),
+    ...scene.intersections.filter(({ geometry }) => isEmpty(getGraph3DIntersectionMesh(geometry))).map(({ regionId }) => ({ scope: "region" as const, id: regionId })),
+  ];
+}
+
+function authoredCells(spec: Graph3DSpec, id: string): number {
+  const part = spec.objects.find((object) => object.id === id) ?? spec.regions.find((region) => region.id === id);
+  const resolution = part?.kind === "boundedSolid" ? graph3DBoundedSolidResolution(part)
+    : part && "resolution" in part ? part.resolution ?? 0 : 0;
+  return Math.min(resolution, MAX_SCALAR_FIELD_RESOLUTION) ** 3;
 }
 
 /**
@@ -108,11 +180,10 @@ export function findGraph3DMissingParts(spec: Graph3DSpec): Graph3DStillProblem[
   return findMissingParts(spec, buildGraph3DSceneGeometry(usual).issues);
 }
 
+type Painted = Extract<Graph3DScenePainting, { scene: Graph3DSceneGeometry }>;
+
 /** Null when even the coarsest drawing is over the budget of one picture. */
-function paintDensest(spec: Graph3DSpec, size: Size): {
-  density: number;
-  painting: Extract<Graph3DScenePainting, { scene: Graph3DSceneGeometry }>;
-} | null {
+function paintDensest(spec: Graph3DSpec, size: Size): { density: number; painting: Painted } | null {
   let density = 1;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
     const painting = paintGraph3DScene(thinOut(spec, density), size);
@@ -150,13 +221,19 @@ interface PartRef {
   id: string;
 }
 
-/** The parts of a drawn scene whose shape `density` is too coarse for. */
+/** The parts of a drawn scene whose shape `density` is too coarse for. `restoreLostParts` settles the empty ones. */
 function findRoughParts(
-  drawn: Graph3DSceneGeometry,
+  scene: Graph3DSceneGeometry,
   sample: (density: number) => Graph3DSpec,
   density: number,
   size: Size,
 ): PartRef[] {
+  const empty = new Set(listEmptyParts(scene).map(({ id }) => id));
+  const drawn = {
+    ...scene,
+    objects: scene.objects.filter(({ objectId }) => !empty.has(objectId)),
+    intersections: scene.intersections.filter(({ regionId }) => !empty.has(regionId)),
+  };
   // A coarser grid costs a fifth of a denser one, and a part that looks the same on it is resolved. Only
   // a part that differs there, or that has no coarser grid left, is computed again on the denser one.
   const coarser = sample(density / DENSITY_STEP);

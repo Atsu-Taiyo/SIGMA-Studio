@@ -47,7 +47,7 @@ export function Graph3DStill({ shape, picture }: {
   const problems = printing ? describeGraph3DStillProblems(printing.problems, { oldPicture: Boolean(picture) }, tShape) : [];
   // Never shown: `PagedRenderSurface` reads it off the page and reports it outside the paper.
   const report = problems.length > 0 && (
-    <span hidden data-figure-id={shape.id} {...{ [FIGURE_PROBLEMS_ATTRIBUTE]: JSON.stringify(problems) }} />
+    <span hidden {...{ [FIGURE_PROBLEMS_ATTRIBUTE]: JSON.stringify(problems) }} />
   );
 
   if (!src) {

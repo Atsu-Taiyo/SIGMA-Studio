@@ -8,12 +8,15 @@ import { PRINT_PREPARATION_TIMEOUT_MS } from "@/lib/print-preparation";
 import type { SigmaDocument } from "@/features/document";
 import { buildPageWindows, readCanvasLayoutSignature, readPagedCanvasMetrics } from "./page-windows";
 
-const canvasMockState = vi.hoisted(() => ({ showPendingImage: false }));
+const canvasMockState = vi.hoisted(() => ({ showPendingImage: false, problems: "" }));
 
 vi.mock("@/components/editor/PageCanvasEditor", () => ({
   PageCanvasEditor: () => (
     <div className="page-mode">
       <div className="page-canvas">
+        {canvasMockState.problems && (
+          <div className="overlay-shape overlay-shape-graph3dShape"><span hidden data-figure-problems={canvasMockState.problems} /></div>
+        )}
         {canvasMockState.showPendingImage && (
           // eslint-disable-next-line @next/next/no-img-element -- This test needs a native image that never settles.
           <img
@@ -56,6 +59,7 @@ beforeEach(() => {
   vi.mocked(readCanvasLayoutSignature).mockReturnValue("");
   vi.mocked(readPagedCanvasMetrics).mockReturnValue(null);
   canvasMockState.showPendingImage = false;
+  canvasMockState.problems = "";
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -208,25 +212,20 @@ describe("PagedRenderSurface", () => {
   });
 
   it("tells whoever exports the pages which figures do not print as authored", async () => {
-    const messages = ["3D図は前に保存した絵のままです。"];
+    canvasMockState.problems = JSON.stringify(["前に保存した絵のままです。"]);
     vi.mocked(readCanvasLayoutSignature).mockReturnValue("settled");
     vi.mocked(readPagedCanvasMetrics).mockReturnValue({ pageCount: 2, pageWidthPx: 700, pageHeightPx: 970, pageStridePx: 1006 });
-    vi.mocked(buildPageWindows).mockImplementation(({ container: pages }) => {
-      pages.innerHTML = '<div class="paged-surface-page"></div><div class="paged-surface-page"><span hidden></span></div>';
-      const report = pages.querySelector("span")!;
-      report.setAttribute("data-figure-id", "figure");
-      report.setAttribute("data-figure-problems", JSON.stringify(messages));
-      return 2;
-    });
+    vi.mocked(buildPageWindows).mockReturnValue(2);
     const onRenderStateChange = vi.fn();
     const value = { pageLayout: { paperSize: "a4", orientation: "portrait" }, outputProfiles: {} } as unknown as SigmaDocument;
     await act(async () => root.render(<PagedRenderSurface document={value} profile="teacher" onRenderStateChange={onRenderStateChange} />));
     expect(onRenderStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ state: "pending", problems: [] }));
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
 
-    const problems = ["2ページ: 3D図は前に保存した絵のままです。"];
+    const problems = ["1ページの3D図: 前に保存した絵のままです。"];
     expect(onRenderStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ state: "ready", problems }));
-    expect(JSON.parse(container.querySelector(".paged-surface")!.getAttribute("data-paged-surface-problems")!)).toEqual(problems);
+    expect(JSON.parse(container.querySelector(".paged-surface")!.getAttribute("data-paged-surface-problems")!))
+      .toEqual([{ page: 1, lastPage: 1, text: problems[0] }]);
   });
 
   it("invalidates a ready revision on late mutations and bounds the new settling attempt", async () => {

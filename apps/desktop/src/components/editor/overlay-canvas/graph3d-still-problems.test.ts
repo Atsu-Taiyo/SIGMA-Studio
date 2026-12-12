@@ -29,11 +29,22 @@ describe("describeGraph3DStillProblems", () => {
     expect(sentences[2]).not.toContain("{{");
   });
 
+  it("does not call a part nothing is seen of impossible to draw", () => {
+    const [sentence, ...others] = describeGraph3DStillProblems([
+      { kind: "unseen", part: "球" },
+      { kind: "unseen", part: "曲面" },
+    ], { oldPicture: false }, ja);
+    expect(others).toEqual([]);
+    expect(sentence).toContain("「球」・「曲面」は、何も写っていません");
+    expect(sentence).toContain("式に合う点が範囲の中に無いか、小さすぎて");
+  });
+
   it("is translated", () => {
     expect(describeGraph3DStillProblems([
       { kind: "rough", part: "Ball" },
       { kind: "rough", part: "Cone" },
       { kind: "missing", part: "Line" },
+      { kind: "unseen", part: "Speck" },
       { kind: "failed" },
     ], { oldPicture: false }, en).join(" ")).not.toMatch(/graph3d|\{\{|[ぁ-ん]/);
   });

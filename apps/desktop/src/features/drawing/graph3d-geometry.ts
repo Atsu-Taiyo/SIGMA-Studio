@@ -917,20 +917,18 @@ export function marchGraph3DScalarField(
   value: (point: Graph3DPoint3) => number,
 ): Graph3DMeshGeometry {
   const resolution = Math.min(MAX_SCALAR_FIELD_RESOLUTION, Math.max(4, Math.round(resolutionValue)));
-  const gridPoints: Graph3DPoint3[] = [];
-  const gridValues: number[] = [];
   const side = resolution + 1;
   const gridIndex = (x: number, y: number, z: number) => x * side * side + y * side + z;
+  const gridPoint = (x: number, y: number, z: number): Graph3DPoint3 => ({
+    x: interpolate(min.x, max.x, x / resolution),
+    y: interpolate(min.y, max.y, y / resolution),
+    z: interpolate(min.z, max.z, z / resolution),
+  });
+  const gridValues = new Float64Array(side ** 3);
   for (let x = 0; x <= resolution; x += 1) {
     for (let y = 0; y <= resolution; y += 1) {
       for (let z = 0; z <= resolution; z += 1) {
-        const point = {
-          x: interpolate(min.x, max.x, x / resolution),
-          y: interpolate(min.y, max.y, y / resolution),
-          z: interpolate(min.z, max.z, z / resolution),
-        };
-        gridPoints.push(point);
-        gridValues.push(value(point));
+        gridValues[gridIndex(x, y, z)] = value(gridPoint(x, y, z));
       }
     }
   }
@@ -943,16 +941,20 @@ export function marchGraph3DScalarField(
   for (let x = 0; x < resolution; x += 1) {
     for (let y = 0; y < resolution; y += 1) {
       for (let z = 0; z < resolution; z += 1) {
-        const corners = [
-          gridIndex(x, y, z), gridIndex(x + 1, y, z),
-          gridIndex(x, y + 1, z), gridIndex(x + 1, y + 1, z),
-          gridIndex(x, y, z + 1), gridIndex(x + 1, y, z + 1),
-          gridIndex(x, y + 1, z + 1), gridIndex(x + 1, y + 1, z + 1),
-        ];
+        // Nearly every cell lies wholly on one side, and the surface passes only through the others.
+        let inside = 0;
+        for (let corner = 0; corner < 8; corner += 1) {
+          if (gridValues[gridIndex(x + (corner & 1), y + ((corner >> 1) & 1), z + (corner >> 2))]! <= 0) inside += 1;
+        }
+        if (inside === 0 || inside === 8) continue;
+        const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((corner) => {
+          const [cornerX, cornerY, cornerZ] = [x + (corner & 1), y + ((corner >> 1) & 1), z + (corner >> 2)];
+          return { point: gridPoint(cornerX, cornerY, cornerZ), value: gridValues[gridIndex(cornerX, cornerY, cornerZ)]! };
+        });
         for (const tetrahedron of tetrahedra) {
           marchTetrahedron(
-            tetrahedron.map((corner) => gridPoints[corners[corner]]) as [Graph3DPoint3, Graph3DPoint3, Graph3DPoint3, Graph3DPoint3],
-            tetrahedron.map((corner) => gridValues[corners[corner]]) as [number, number, number, number],
+            tetrahedron.map((corner) => corners[corner]!.point) as [Graph3DPoint3, Graph3DPoint3, Graph3DPoint3, Graph3DPoint3],
+            tetrahedron.map((corner) => corners[corner]!.value) as [number, number, number, number],
             positions,
             triangles,
           );

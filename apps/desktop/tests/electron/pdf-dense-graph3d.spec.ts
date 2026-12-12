@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
-import { denseGraph3DSpec, graph3DMaterial, OLD_PICTURE_COLOR } from "./pdf-dense-graph3d.fixture";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Graph3DSpec } from "@/features/document";
+import { crowdedGraph3DMaterial, denseGraph3DSpec, graph3DMaterial, OLD_PICTURE_COLOR, speckGraph3DSpec } from "./pdf-dense-graph3d.fixture";
 import { inspectPdf } from "./pdf-parity-metrics";
 import { openForParity, openPreviewAndExportTwice } from "./pdf-parity-session";
 
@@ -68,9 +69,9 @@ async function readInk(page: Page, png: Buffer): Promise<FigureInk> {
   }, { source: `data:image/png;base64,${png.toString("base64")}`, oldColor: OLD_PICTURE_COLOR, solidRun: SOLID_RUN_PX });
 }
 
-async function exportFigure(solids: number, picture: "older" | "none", outputPath: (name: string) => string) {
-  const title = `密な図 ${solids} ${picture}`;
-  const session = await openForParity(graph3DMaterial(title, denseGraph3DSpec(solids), picture), "intro");
+async function exportFigure(spec: Graph3DSpec, picture: "older" | "none", outputPath: (name: string) => string) {
+  const title = `密な図 ${picture}`;
+  const session = await openForParity(graph3DMaterial(title, spec, picture), "intro");
   try {
     const { app, page } = session;
     const output = outputPath("figure.pdf");
@@ -86,7 +87,7 @@ async function exportFigure(solids: number, picture: "older" | "none", outputPat
     await expect(saved).toBeVisible({ timeout: 120_000 });
     await page.screenshot({ path: outputPath("saved.png") });
 
-    const spec = await page.evaluate(async (name) => {
+    const stored = await page.evaluate(async (name) => {
       const { storage } = window.desktopAPI!;
       const file = (await storage.listFiles()).find((candidate) => candidate.title === name);
       const document = file && await storage.loadDocument(file.fileId);
@@ -100,7 +101,7 @@ async function exportFigure(solids: number, picture: "older" | "none", outputPat
       sheetText: await page.locator(SHEET).first().innerText(),
       notice: await page.locator(NOTICE).allInnerTexts(),
       savedText: await saved.innerText(),
-      spec,
+      spec: stored,
       timings,
     };
   } finally {
@@ -121,7 +122,7 @@ async function selectFigure(page: Page): Promise<{ x: number; y: number }> {
 
 for (const picture of ["older", "none"] as const) {
   test(`a 3D figure past the drawing budget is printed as it is now (${picture} picture stored)`, async ({}, testInfo) => {
-    const result = await exportFigure(8, picture, (name) => testInfo.outputPath(name));
+    const result = await exportFigure(denseGraph3DSpec(), picture, (name) => testInfo.outputPath(name));
 
     for (const ink of [result.preview, result.pdf]) {
       expect.soft(ink.old, "nothing of the older picture").toBe(0);
@@ -137,9 +138,58 @@ for (const picture of ["older", "none"] as const) {
   });
 }
 
+test("a solid too small for the grid of a still is printed as the author sees it", async ({}, testInfo) => {
+  const result = await exportFigure(speckGraph3DSpec(), "none", (name) => testInfo.outputPath(name));
+
+  for (const ink of [result.preview, result.pdf]) expect.soft(ink.solid, "the solid is drawn").toBeGreaterThan(200);
+  expect.soft(result.notice, "nothing to report").toEqual([]);
+});
+
+test("every figure to check can be read off the list, and found on its page", async ({}, testInfo) => {
+  const session = await openForParity(crowdedGraph3DMaterial("知らせの多い教材"), "intro");
+  try {
+    const { app, page } = session;
+    await openPreviewAndExportTwice(app, page, testInfo.outputPath("figure.pdf"), testInfo.outputPath("figure-again.pdf"));
+    const read = async (list: Locator, name: string) => {
+      await expect(list.getByRole("listitem")).toHaveCount(3);
+      await page.screenshot({ path: testInfo.outputPath(`${name}-folded.png`) });
+      await list.getByRole("button", { name: "6件すべてを見る" }).click();
+      const items = await list.getByRole("listitem").allInnerTexts();
+      await page.screenshot({ path: testInfo.outputPath(`${name}-open.png`) });
+      return items;
+    };
+
+    const items = await read(page.locator(NOTICE), "preview");
+    expect(items.map((item) => item.split(": ")[0])).toEqual([
+      "1ページの3D図1（左上）", "1ページの3D図3（左）", "1ページの3D図4（右）",
+      "1ページの3D図5（左）", "1ページの3D図6（右）", "2ページの3D図",
+    ]);
+    expect.soft(items[0]).toContain("前に保存した絵");
+    expect.soft(items[1]).toContain("空欄");
+    expect.soft(items[2]).toContain("「書きかけの立体」は、計算できない");
+    expect.soft(items[3]).toContain("「解のない立体」は、何も写っていません。式に合う点が範囲の中に無いか");
+
+    // In a low window the list scrolls, and what closes it stays within reach.
+    const window = await app.browserWindow(page);
+    await window.evaluate((win) => win.setContentSize(1400, 600));
+    const list = page.locator(NOTICE).getByRole("list");
+    await expect.poll(() => list.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+    await expect(page.locator(NOTICE).getByRole("button", { name: "折りたたむ" })).toBeInViewport({ ratio: 1 });
+    await expect(page.locator(NOTICE).getByRole("button", { name: "知らせを閉じる" })).toBeInViewport({ ratio: 1 });
+    await window.evaluate((win) => win.setContentSize(1400, 1000));
+
+    await page.getByRole("button", { name: "PDF保存", exact: true }).click();
+    const saved = page.getByRole("dialog", { name: "PDFを保存しました" });
+    await expect(saved).toBeVisible({ timeout: 120_000 });
+    expect(await read(saved.getByTestId("saved-figure-problems"), "saved")).toEqual(items);
+  } finally {
+    await session.close();
+  }
+});
+
 test("a 3D figure that cannot be drawn is reported outside the paper, before and after saving", async ({}, testInfo) => {
   for (const [picture, printed] of [["older", "前に保存した絵"], ["none", "空欄"]] as const) {
-    const result = await exportFigure(60, picture, (name) => testInfo.outputPath(`${picture}-${name}`));
+    const result = await exportFigure(denseGraph3DSpec(60), picture, (name) => testInfo.outputPath(`${picture}-${name}`));
 
     expect.soft(result.notice).toHaveLength(1);
     for (const text of [result.notice[0] ?? "", result.savedText]) {

@@ -1,25 +1,31 @@
 "use client";
 
 import { AlertTriangle, X } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
-import { IconButton } from "@/components/ui/Button";
+import { Button, IconButton } from "@/components/ui/Button";
 import { useT } from "@/lib/i18n/react";
 
 import styles from "./FigureProblems.module.css";
 
-/** A material of broken figures must not push the pages, or the dialog's close button, off the screen. */
-const MAX_LISTED = 3;
+/** Listed before the rest is asked for: a material of broken figures must not cover its own pages. */
+const MAX_FOLDED = 3;
 
-function FigureProblemList({ problems }: { problems: readonly string[] }) {
+function FigureProblemList({ problems, className }: { problems: readonly string[]; className?: string }) {
   const t = useT("print");
+  const listId = useId();
+  const [open, setOpen] = useState(false);
   return (
     <div className={styles.message}>
       <p className={styles.title}>{t("figureProblems.title")}</p>
-      <ul className={styles.list}>
-        {problems.slice(0, MAX_LISTED).map((problem) => <li key={problem}>{problem}</li>)}
-        {problems.length > MAX_LISTED && <li>{t("figureProblems.more", { count: problems.length - MAX_LISTED })}</li>}
+      <ul id={listId} className={[styles.list, className].filter(Boolean).join(" ")}>
+        {(open ? problems : problems.slice(0, MAX_FOLDED)).map((problem) => <li key={problem}>{problem}</li>)}
       </ul>
+      {problems.length > MAX_FOLDED && (
+        <Button className={styles.toggle} size="sm" aria-controls={listId} aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? t("figureProblems.showFewer") : t("figureProblems.showAll", { count: problems.length })}
+        </Button>
+      )}
     </div>
   );
 }
@@ -37,7 +43,7 @@ export function FigureProblemsToast({ problems }: { problems: readonly string[] 
   return (
     <div className="print-status-toast is-error" role="alert" data-testid="figure-problems">
       <AlertTriangle size={16} aria-hidden="true" />
-      <FigureProblemList problems={problems} />
+      <FigureProblemList problems={problems} className={styles.scroll} />
       <IconButton
         className="print-status-toast-close"
         label={t("figureProblems.close")}

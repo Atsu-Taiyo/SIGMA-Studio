@@ -17,11 +17,14 @@ export function describeGraph3DStillProblems(
   };
 
   const rough: string[] = [];
+  const unseen: string[] = [];
   const missing = new Map<string, string[]>();
   const sentences: string[] = [];
   for (const problem of problems) {
     if (problem.kind === "rough") {
       rough.push(problem.part);
+    } else if (problem.kind === "unseen") {
+      unseen.push(problem.part);
     } else if (problem.kind === "missing") {
       const reason = describeReason(problem, t);
       missing.set(reason, [...missing.get(reason) ?? [], problem.part]);
@@ -31,6 +34,7 @@ export function describeGraph3DStillProblems(
     }
   }
   if (rough.length > 0) sentences.push(t("graph3dStill.rough", { parts: parts(rough) }));
+  if (unseen.length > 0) sentences.push(t("graph3dStill.unseen", { parts: parts(unseen) }));
   for (const [reason, names] of missing) sentences.push(t("graph3dStill.missing", { parts: parts(names), reason }));
   return sentences;
 }

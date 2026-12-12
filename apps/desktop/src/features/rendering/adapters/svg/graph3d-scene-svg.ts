@@ -176,7 +176,7 @@ export function createGraph3DSceneSvg(
  */
 export function paintGraph3DScene(
   renderSpec: Graph3DSpec,
-  { width, height }: { width: number; height: number },
+  size: { width: number; height: number },
 ): Graph3DScenePainting | null {
   const cells = estimateGraph3DSampleCells(renderSpec);
   if (cells > MAX_GRAPH3D_HEADLESS_SAMPLE_CELLS) {
@@ -189,7 +189,15 @@ export function paintGraph3DScene(
   } catch {
     return null;
   }
+  return paintGraph3DSceneGeometry(renderSpec, scene, size);
+}
 
+/** Paints meshes already at hand, on the axes, grid and background of `renderSpec`. */
+export function paintGraph3DSceneGeometry(
+  renderSpec: Graph3DSpec,
+  scene: Graph3DSceneGeometry,
+  { width, height }: { width: number; height: number },
+): Graph3DScenePainting {
   const primitives = countScenePrimitives(scene);
   if (primitives > MAX_GRAPH3D_SVG_PRIMITIVES) {
     return { svg: null, fit: Math.sqrt(MAX_GRAPH3D_SVG_PRIMITIVES / primitives) };

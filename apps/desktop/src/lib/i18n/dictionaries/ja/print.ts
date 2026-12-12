@@ -60,9 +60,17 @@ formulas/ がある場合は、標準の組版に移せなかった式 (Web専�
     savedBody: "PDFをこのPCに保存しました。",
   },
   figureProblems: {
-    title: "正しく出ない図があります",
-    onPage: "{{page}}ページ: {{message}}",
-    more: "ほか{{count}}件",
+    title: "確認が必要な図があります",
+    onPage: "{{page}}ページの{{figure}}: {{message}}",
+    only: "3D図",
+    numbered: "3D図{{number}}（{{area}}）",
+    area: {
+      topLeft: "左上", top: "上", topRight: "右上",
+      left: "左", center: "中央", right: "右",
+      bottomLeft: "左下", bottom: "下", bottomRight: "右下",
+    },
+    showAll: "{{count}}件すべてを見る",
+    showFewer: "折りたたむ",
     close: "知らせを閉じる",
   },
   pagination: {

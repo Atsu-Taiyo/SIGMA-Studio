@@ -58,3 +58,51 @@ export function graph3DMaterial(title: string, spec: Graph3DSpec, picture: "olde
     },
   };
 }
+
+/**
+ * A ball of radius 0.021 in a box of 2, seen from close by. Authored at 80 cells it has 72 faces; the
+ * grids of 24, 31 and 41 cells that paper draws and checks an ordinary figure on all pass it by.
+ */
+export function speckGraph3DSpec(): Graph3DSpec {
+  const spec = denseGraph3DSpec(1);
+  return {
+    ...spec,
+    camera: { ...spec.camera, target: { x: 0.01, y: 0.053, z: 0.082 }, position: { x: 0.15, y: -0.12, z: 0.19 } },
+    objects: spec.objects.map((solid) => (
+      { ...solid, name: "小さい球", inequalities: ["(x-0.01)^2+(y-0.053)^2+(z-0.082)^2 <= 0.000441"], resolution: 80 } as typeof solid
+    )),
+  };
+}
+
+/** Seven figures on two pages, all but the second with something to check. */
+export function crowdedGraph3DMaterial(title: string): SigmaDocument {
+  const material = graph3DMaterial(title, denseGraph3DSpec(60), "older");
+  const overlay = material.pageLayout!.overlay!.overlaySnapshot!;
+  const figure = overlay.shapes[0] as OverlayGraph3DShape;
+  const withInequality = (inequality: string, name: string): Graph3DSpec => {
+    const spec = denseGraph3DSpec(2);
+    return { ...spec, objects: spec.objects.map((solid, index) => (
+      index === 1 ? { ...solid, name, inequalities: [inequality], resolution: 44 } as typeof solid : { ...solid, resolution: 44 } as typeof solid
+    )) };
+  };
+  const at = (id: string, dx: number, dy: number, props: Partial<OverlayGraph3DShape["props"]>, blockId = "intro"): OverlayGraph3DShape => ({
+    ...figure, id, anchor: { type: "block", blockId, dx, dy }, props: { w: 160, h: 120, spec: figure.props.spec, ...props },
+  });
+  overlay.shapes = [
+    at("second_page", 40, 40, {}, "last"),
+    at("old_picture", 40, 60, { ...figure.props }),
+    at("fine", 440, 52, { spec: denseGraph3DSpec(1) }),
+    at("blank", 40, 300, {}),
+    at("unfinished", 440, 300, { spec: withInequality("x^2+sin( <= 1", "書きかけの立体") }),
+    at("nothing", 40, 560, { spec: withInequality("x^2+y^2+z^2 <= -1", "解のない立体") }),
+    at("also_blank", 440, 560, {}),
+  ];
+  return {
+    ...material,
+    content: [
+      material.content[0]!,
+      ...Array.from({ length: 48 }, (_, index) => ({ type: "paragraph" as const, id: `line_${index}`, children: [{ type: "text" as const, text: "　" }] })),
+      material.content.at(-1)!,
+    ],
+  };
+}

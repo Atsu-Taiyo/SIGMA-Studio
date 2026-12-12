@@ -571,10 +571,11 @@ export const shape = {
   graph3dStill: {
     part: "「{{name}}」", separator: "・", andMore: "{{parts}}ほか{{count}}個",
     oldPicture: "前に保存した絵のままです", blank: "空欄になっています",
-    tooDense: "3D図は、細かすぎて描けないため、{{outcome}}。編集画面でその図を選ぶと、描き直した絵に替わります。",
-    failed: "3D図は、描けなかったため、{{outcome}}。編集画面でその図を選ぶと、描き直した絵に替わります。",
-    rough: "3D図の{{parts}}は、形が正しく描けていません。編集画面でその図を選ぶと、描き直した絵に替わります。",
-    missing: "3D図の{{parts}}は、計算できないため描かれていません（{{reason}}）。",
+    tooDense: "細かすぎて描けないため、{{outcome}}。編集画面でその図を選ぶと、描き直した絵に替わります。",
+    failed: "描けなかったため、{{outcome}}。編集画面でその図を選ぶと、描き直した絵に替わります。",
+    rough: "{{parts}}の形が正しく描けていません。編集画面でその図を選ぶと、描き直した絵に替わります。",
+    unseen: "{{parts}}は、何も写っていません。式に合う点が範囲の中に無いか、小さすぎて描けなかった可能性があります。編集画面でその図を選んで確かめてください。",
+    missing: "{{parts}}は、計算できないため描かれていません（{{reason}}）。",
   },
   graph3d: {
     menuSettings: "3D教材の設定…", previewFileName: "3D教材プレビュー.png", animationFileName: "3D教材アニメーション.png",

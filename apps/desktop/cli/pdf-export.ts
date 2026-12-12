@@ -454,7 +454,7 @@ async function waitForSettledSurface(page: ChromiumPage): Promise<PdfOutputSessi
         pageCount: number("data-paged-surface-page-count"),
         pageWidthMm: number("data-paged-surface-page-width-mm"),
         pageHeightMm: number("data-paged-surface-page-height-mm"),
-        problems: JSON.parse(surface.getAttribute("data-paged-surface-problems") ?? "[]"),
+        problems: JSON.parse(surface.getAttribute("data-paged-surface-problems") ?? "[]").map(({ text }) => text),
       };
     })()`);
     if (surface?.state === "error") {

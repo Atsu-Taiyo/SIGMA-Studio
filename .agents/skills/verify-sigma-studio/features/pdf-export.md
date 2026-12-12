@@ -32,7 +32,7 @@ Preconditions:
 - **追加フォント (`added-font`)。** 「PDFプレビュー」を閉じる。`sv click --role button --name 設定 --exact`、`sv click --role menuitem --name 拡張機能`。フォントのファイルを選ばせる: `sv dialog --open "$(node -p 'require("path").join(require("path").dirname(require.resolve("katex/package.json",{paths:["apps/desktop"]})),"dist/fonts/KaTeX_Main-Regular.ttf")')"`。`sv click --role button --name フォントを追加`。一覧「追加済みフォント」に「KaTeX Main Regular」、状態「フォントを追加しました。」。ダイアログを閉じ、本文の文字を選んでツールバーのフォントのメニューから追加したフォントを選び、上の「プレビュー」「保存」「PDF を読む」を繰り返す。`fonts` に追加したフォントが `embedded: true` で入る。
 - **無いフォント (`missing-font`)。** 別の run で、別の PC で作られた教材を開いて起動する: `sv launch --run pdf-missing --fresh --open .agents/skills/verify-sigma-studio/fixtures/missing-application-font.sigma`。ファイル名がそのまま教材名になるので、タブ「missing-application-font」が開き、本文に「試験開始の鐘がなるまで」が出る。上と同じ手順で PDF を保存し (`--run pdf-missing`)、`sv pdf` で `pageCount` が 1、用紙が 182×257 (B5)、`text` に「試験開始の鐘がなるまで」、`fonts` は代わりの書体だけ (2026-12-07 の macOS では `AAAAAA+HiraKakuProN-W3` の Type3)。
 - **案内が出ない (`no-guides`)。** 枠を挿入して題を空にした教材でプレビューを開き、`sv screenshot` に「タイトルを入力」も入力欄の枠も写らないこと、枠にマウスを乗せても「…」が出ないことを見る。保存した PDF の `pages[].text` に「入力」が無い。
-- **正しく出ない図の知らせ (`figure-problems`)。** 細かすぎて描けない3D図がある教材では、プレビューの上に「正しく出ない図があります」(`data-testid=figure-problems`) がページと理由つきで出て、保存後の「PDFを保存しました」にも同じ知らせが出る。紙面と `pages[].text` には出ない。編集画面でその図を選んで絵が描き直されると、次のプレビューでは知らせが消える。
+- **確認が必要な図の知らせ (`figure-problems`)。** 細かすぎて描けない3D図がある教材では、プレビューの上に「確認が必要な図があります」(`data-testid=figure-problems`) が、ページ・どの図か (「1ページの3D図2（右上）」)・理由つきで出て、4件以上なら「N件すべてを見る」で全部開き、保存後の「PDFを保存しました」にも同じ知らせが出る。紙面と `pages[].text` には出ない。編集画面でその図を選んで絵が描き直されると、次のプレビューでは知らせが消える。
 - **証拠。** `tmp/verify/pdf/evidence/pdf/` に PDF・ページ画像・プレビューのスクリーンショットと snapshot、`commands.log` に操作の順番が残る。
 
 ## Gotchas

@@ -90,6 +90,21 @@ describe("renderGraph3DPreviewPng", () => {
     expect(result.warnings.join()).toContain("器0");
   }, 60_000);
 
+  it("stores no picture that lacks a part, and leaves open why nothing of it is seen", async () => {
+    const figure: Graph3DSpec = {
+      ...specOf("blank"),
+      objects: [{
+        id: "ball", name: "球", kind: "boundedSolid", inequalities: ["x^2 + y^2 + z^2 <= -1"],
+        bounds: { x: { min: "-1", max: "1" }, y: { min: "-1", max: "1" }, z: { min: "-1", max: "1" } },
+      }],
+    };
+
+    const result = await renderGraph3DPreviewPng(depsWithout(), figure, SIZE);
+
+    expect(result.source).toBe("none");
+    expect(result.warnings).toEqual([expect.stringMatching(/球.*範囲の中に無いか.*可能性/u)]);
+  });
+
   it("refuses a canvas larger than the overlay asset pixel budget", async () => {
     const result = await renderGraph3DPreviewPng(depsWithout(), specOf("blank"), { width: 9000, height: 9000 });
 

@@ -90,7 +90,6 @@ import { documentMeasurementScript } from "./plugins/document-measurement";
 import { registerPluginIpc } from "./ipc/plugins";
 import { ExternalDocumentOpenQueue, forwardedLaunchRequests, launchRequestsFromArgv } from "./external-document-open";
 import { createLinkedMaterialFile, downloadMaterial, MaterialLinkReceiver } from "./material-link";
-import { FIGURE_PROBLEMS_ATTRIBUTE } from "@/lib/figure-problems";
 import { materialLinkOrigins } from "@/lib/material-link";
 import { registerMaterialsIpc } from "./ipc/materials";
 import { registerStorageIpc } from "./ipc/storage";
@@ -1176,10 +1175,9 @@ async function measureRenderPageContextDom(
         });
         return Array.from(ids);
       }
-      function figureProblemsOf(pageEl) {
-        return Array.from(pageEl.querySelectorAll("[${FIGURE_PROBLEMS_ATTRIBUTE}]"))
-          .flatMap((element) => JSON.parse(element.getAttribute("${FIGURE_PROBLEMS_ATTRIBUTE}")));
-      }
+      const figureProblems = JSON.parse(
+        document.querySelector(".paged-surface")?.getAttribute("data-paged-surface-problems") ?? "[]",
+      );
       const scrollToPageIndex = ${JSON.stringify(scrollToPageIndex)};
       if (scrollToPageIndex !== null) {
         const pageEls0 = Array.from(document.querySelectorAll(".paged-surface-page"));
@@ -1202,7 +1200,9 @@ async function measureRenderPageContextDom(
         anchorPageIndex: anchorPageEl ? pageEls.indexOf(anchorPageEl) : null,
         pageRects: pageEls.map(rectOf),
         pageBlockIds: pageEls.map(blockIdsOf),
-        pageFigureProblems: pageEls.map(figureProblemsOf),
+        pageFigureProblems: pageEls.map((_, index) => figureProblems
+          .filter(({ page, lastPage }) => page <= index + 1 && index + 1 <= lastPage)
+          .map(({ text }) => text)),
       };
     })();
   `, true);

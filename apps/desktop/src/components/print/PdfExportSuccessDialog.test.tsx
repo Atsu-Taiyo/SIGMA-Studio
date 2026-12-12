@@ -69,9 +69,10 @@ describe("PdfExportSuccessDialog", () => {
     await renderDialog();
     expect(dialog()?.querySelector('[data-testid="saved-figure-problems"]')).toBeNull();
 
-    await renderDialog("pdf", ["1ページ: あ", "2ページ: い", "3ページ: う", "4ページ: え", "5ページ: お"]);
+    const problems = ["1ページの3D図: あ", "2ページの3D図: い", "3ページの3D図: う"];
+    await renderDialog("pdf", problems);
     const items = Array.from(dialog()!.querySelectorAll('[data-testid="saved-figure-problems"] li'), (item) => item.textContent);
-    expect(items).toEqual(["1ページ: あ", "2ページ: い", "3ページ: う", "ほか2件"]);
+    expect(items).toEqual(problems);
   });
 
   it("names the TeX export when the TeX file was written", async () => {

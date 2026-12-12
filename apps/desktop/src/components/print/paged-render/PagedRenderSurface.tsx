@@ -23,7 +23,7 @@ import {
   type OutputProfileName,
 } from "@/features/document";
 import { isProblemDisplayFiltered, type ProblemDisplayFilter } from "@/features/rendering/core";
-import { readFigureProblems, type FigureProblem } from "@/lib/figure-problems";
+import { readFigureProblems, type FigureProblem, type ReportedFigureProblem } from "@/lib/figure-problems";
 import { getPrintableDocument } from "@/lib/print-renderer";
 import { PRINT_PREPARATION_TIMEOUT_MS } from "@/lib/print-preparation";
 import { getProblemNumberMap } from "@/lib/problem-numbering";
@@ -176,7 +176,7 @@ export function PagedRenderSurface({
       window.clearTimeout(deadlineTimer);
       cutSignature = signature;
       setPageCount(written);
-      const problems = measurementOnly ? NO_PROBLEMS : readFigureProblems(pages.querySelectorAll(".paged-surface-page"));
+      const problems = measurementOnly ? NO_PROBLEMS : readFigureProblems(canvas, metrics);
       setFigureProblems(problems.length > 0 ? problems : NO_PROBLEMS);
       setRevision((current) => current + 1);
       setRenderedDocument(printable);
@@ -300,11 +300,16 @@ export function PagedRenderSurface({
   }, [printable, retryRevision, measurementOnly]);
 
   const displayState = renderedDocument === printable ? state : "pending";
-  const problems = useMemo(
-    () => (displayState === "ready" ? figureProblems : NO_PROBLEMS)
-      .map(({ page, message }) => t("figureProblems.onPage", { page, message })),
+  const reported = useMemo(
+    () => (displayState === "ready" ? figureProblems : NO_PROBLEMS).map(({ page, lastPage, place, message }): ReportedFigureProblem => {
+      const figure = place
+        ? t("figureProblems.numbered", { number: place.number, area: t(`figureProblems.area.${place.area}`) })
+        : t("figureProblems.only");
+      return { page, lastPage, text: t("figureProblems.onPage", { page, figure, message }) };
+    }),
     [displayState, figureProblems, t],
   );
+  const problems = useMemo(() => reported.map(({ text }) => text), [reported]);
 
   const retryPagination = () => {
     setPageCount(0);
@@ -334,7 +339,7 @@ export function PagedRenderSurface({
       data-paged-surface-revision={revision}
       data-paged-surface-page-width-mm={paper.widthMm}
       data-paged-surface-page-height-mm={paper.heightMm}
-      data-paged-surface-problems={problems.length > 0 ? JSON.stringify(problems) : undefined}
+      data-paged-surface-problems={reported.length > 0 ? JSON.stringify(reported) : undefined}
     >
       <style>{`@media print { @page { size: ${paper.widthMm}mm ${paper.heightMm}mm; margin: 0; } }`}</style>
       {displayState === "pending" && (

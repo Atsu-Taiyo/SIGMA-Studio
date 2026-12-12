@@ -299,7 +299,7 @@ test("a 3D figure too dense to draw is named in the command's result, and one th
 
   const tooDense = server.share(graph3DMaterial("描けない図", denseGraph3DSpec(60), "older"));
   const japanese = { LC_ALL: "ja_JP.UTF-8" };
-  const warnings = [expect.stringMatching(/^1ページ: .*細かすぎて描けない.*前に保存した絵/u)];
+  const warnings = [expect.stringMatching(/^1ページの3D図: 細かすぎて描けない.*前に保存した絵/u)];
   const refused = await pdf(tooDense, testInfo.outputPath("too-dense.pdf"), japanese);
   expect(refused.output, JSON.stringify(refused.output)).toMatchObject({ ok: true, data: { pageCount: 1, warnings } });
   // Another output profile is printed by another path in the CLI.
