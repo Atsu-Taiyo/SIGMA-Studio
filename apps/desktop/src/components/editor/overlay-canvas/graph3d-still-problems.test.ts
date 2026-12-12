@@ -9,10 +9,12 @@ const en = createTranslator("en", "shape");
 
 describe("describeGraph3DStillProblems", () => {
   it("says what is printed in place of a figure that cannot be drawn", () => {
-    const [blank] = describeGraph3DStillProblems([{ kind: "tooDense" }], { oldPicture: false }, ja);
-    const [old] = describeGraph3DStillProblems([{ kind: "tooDense" }], { oldPicture: true }, ja);
+    const [blank] = describeGraph3DStillProblems([{ kind: "tooDense" }], { keptPicture: null }, ja);
+    const [older] = describeGraph3DStillProblems([{ kind: "tooDense" }], { keptPicture: "older" }, ja);
     expect(blank).toContain("空欄");
-    expect(old).toContain("前に保存した絵");
+    expect(older).toContain("前に保存した絵を使っています");
+    // It is known not to be the figure, so a picture taken anew is what the author wants.
+    expect(older).toContain("図を選ぶと");
   });
 
   it("names a few parts and counts the rest, in one sentence for each reason", () => {
@@ -20,7 +22,7 @@ describe("describeGraph3DStillProblems", () => {
       { kind: "missing", part: "直線", code: "directionVectorZero" },
       ...["球", "円柱", "円錐", "曲面", "平面"].map((part) => ({ kind: "rough" as const, part })),
       { kind: "missing", part: "共通部分", code: "commonPartObjectHasNoSurfaceOrInterior" },
-    ], { oldPicture: false }, ja);
+    ], { keptPicture: null }, ja);
 
     expect(sentences).toHaveLength(3);
     expect(sentences[0]).toContain("「球」・「円柱」・「円錐」ほか2個");
@@ -33,31 +35,38 @@ describe("describeGraph3DStillProblems", () => {
     const [sentence, ...others] = describeGraph3DStillProblems([
       { kind: "unseen", part: "球" },
       { kind: "unseen", part: "曲面" },
-    ], { oldPicture: false }, ja);
+    ], { keptPicture: null }, ja);
     expect(others).toEqual([]);
     expect(sentence).toContain("「球」・「曲面」は、何も写っていません");
     expect(sentence).toContain("式に合う点が範囲の中に無いか、小さすぎて");
   });
 
-  it("does not say a part is left out of an earlier picture, which may well show it", () => {
-    const sentences = describeGraph3DStillProblems([
-      { kind: "missing", part: "球", code: "directionVectorZero" },
-      { kind: "unseen", part: "曲面" },
-    ], { oldPicture: true }, ja);
-    expect(sentences).toHaveLength(2);
-    for (const sentence of sentences) {
-      expect(sentence).toContain("前に保存した絵のままです");
-      expect(sentence).not.toMatch(/描かれていません|写っていません/);
+  // Selecting the figure replaces its picture for good, and the new one lacks the part the old one may show.
+  it("neither sends the author to a figure whose picture may be the right one, nor says a part is left out of it", () => {
+    const problems = [
+      { kind: "tooDense" }, { kind: "failed" },
+      { kind: "missing", part: "球", code: "directionVectorZero" }, { kind: "unseen", part: "曲面" },
+    ] as const;
+    const japanese = describeGraph3DStillProblems(problems, { keptPicture: "undated" }, ja);
+    const english = describeGraph3DStillProblems(problems, { keptPicture: "undated" }, en);
+    expect([japanese, english]).toEqual([expect.objectContaining({ length: 4 }), expect.objectContaining({ length: 4 })]);
+    for (const sentence of japanese) {
+      expect(sentence).toContain("前に保存した絵を使っています");
+      expect(sentence).not.toMatch(/選[ぶん]|描かれていません|写っていません/);
+    }
+    for (const sentence of english) {
+      expect(sentence).toContain("it still shows an earlier picture");
+      expect(sentence).not.toMatch(/select|editor|missing/i);
     }
   });
 
-  it.each([false, true])("is translated (an earlier picture shown: %s)", (oldPicture) => {
+  it.each([null, "older", "undated"] as const)("is translated (picture kept: %s)", (keptPicture) => {
     expect(describeGraph3DStillProblems([
       { kind: "rough", part: "Ball" },
       { kind: "rough", part: "Cone" },
       { kind: "missing", part: "Line" },
       { kind: "unseen", part: "Speck" },
       { kind: "failed" },
-    ], { oldPicture }, en).join(" ")).not.toMatch(/graph3d|\{\{|[ぁ-ん]/);
+    ], { keptPicture }, en).join(" ")).not.toMatch(/graph3d|\{\{|[ぁ-ん]/);
   });
 });

@@ -94,7 +94,7 @@ describe("Graph3DStill", () => {
     it("is reported when no density fits, with what is printed instead", () => {
       const old = render(true, figure(tooDense, "older"), stored);
       expect(old).toContain(STORED_SRC);
-      expect(problems(old)).toEqual([expect.stringContaining("前に保存した絵")]);
+      expect(problems(old)).toEqual([expect.stringMatching(/前に保存した絵.*図を選ぶと/u)]);
 
       const blank = render(true, figure(tooDense));
       expect(blank).not.toContain("<img");
@@ -131,7 +131,8 @@ describe("Graph3DStill", () => {
       expect(printed).toContain(STORED_SRC);
       expect(printed).not.toContain("data:image/svg+xml");
       expect(problems(printed)).toEqual([expect.stringMatching(reason)]);
-      expect(problems(printed)[0]).toContain("前に保存した絵のままです");
+      expect(problems(printed)[0]).toContain("前に保存した絵を使っています");
+      expect(problems(printed)[0]).not.toMatch(/選[ぶん]/u);
     });
 
     it.each([

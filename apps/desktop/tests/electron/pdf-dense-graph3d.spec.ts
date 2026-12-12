@@ -117,6 +117,9 @@ async function selectFigure(page: Page): Promise<{ x: number; y: number }> {
   await page.keyboard.down(modifier);
   await page.mouse.click(centre.x, centre.y);
   await page.keyboard.up(modifier);
+  // The figure's live view is drawn before it is selected, and selecting it moves the focus, which closes
+  // a menu opened in between.
+  await expect(page.locator(".overlay-selection-box .overlay-resize-handle").first()).toBeVisible({ timeout: 60_000 });
   return centre;
 }
 
@@ -268,7 +271,6 @@ test("a figure with a part that cannot be computed is reported by a shapes-only 
     expect.soft(await response.json()).toMatchObject({ ok: true, warnings: [expect.stringContaining("立体2")] });
 
     const centre = await selectFigure(page);
-    await expect(page.locator(".editor-canvas canvas.graph3d-preview-canvas")).toBeVisible({ timeout: 60_000 });
     await app.evaluate(({ dialog }, filePath) => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath });
     }, testInfo.outputPath("shape.pdf"));
