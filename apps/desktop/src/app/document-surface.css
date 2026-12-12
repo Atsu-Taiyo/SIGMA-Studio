@@ -1570,6 +1570,7 @@ ol[data-list-marker="parenUpperRoman"] { --sigma-doc-list-default-indent: 2.25em
      するため、子の li では var(--…, inherit) が fallback 側へ落ちる。 */
   /* 字下げも同じ: 入れ子のリストが親の値を継がず、自分の値か既定に落ちる。 */
   --sigma-doc-list-indent: initial;
+  --sigma-doc-list-marker-overhang: initial;
   --sigma-doc-list-marker-font-family: initial;
   --sigma-doc-list-marker-font-size: initial;
   --sigma-doc-list-marker-color: initial;
@@ -2516,6 +2517,14 @@ u:has(.math-preview) .inline-math-node {
 
 .sigma-doc-flow .print-problem-area-reservation-only {
   display: none;
+}
+
+/* 字下げからはみ出す番号 (`10.`・`(viii)`) を切らないよう、横に送る箱だけをその分左へ広げる。
+   項目の中を送る箱にすると、WebKit が番号ごと隠す (Bug 314626)。 */
+.sigma-doc-flow .print-list {
+  max-width: none;
+  margin-inline-start: calc(-1 * var(--sigma-doc-list-marker-overhang, 0px));
+  padding-inline-start: calc(var(--sigma-doc-list-marker-overhang, 0px) + var(--sigma-doc-list-indent, var(--sigma-doc-list-default-indent)));
 }
 
 .sigma-doc-flow-area-label {

@@ -1,4 +1,4 @@
-import type { ListNode } from "@/features/document";
+import { defaultListIndentEm, orderedListMarkerText, type ListNode } from "@/features/document";
 import {
   resolveListMarkerTypographies,
   type ListMarkerTypography,
@@ -91,4 +91,86 @@ export function listMarkerTypographyDomSpecs(list: ListNode): Map<string, ListMa
     }
   }
   return specs;
+}
+
+/** 番号が字下げから左へはみ出す幅。横に送る箱を持つ面 (流す形) が、番号を切らないために読む。 */
+export const LIST_MARKER_OVERHANG_VARIABLE = "--sigma-doc-list-marker-overhang";
+
+/**
+ * 番号の 1 字の幅 (em)。ヒラギノ・游書体・Times・Arial の標準の太さで測った値のうち広いもの。
+ * 載っていない字 (数字とほかの小文字) は {@link DEFAULT_MARKER_GLYPH_WIDTH_EM}。
+ */
+const MARKER_GLYPH_WIDTHS_EM: ReadonlyArray<readonly [glyphs: string, widthEm: number]> = [
+  [".", 0.27],
+  ["ijl", 0.3],
+  [" ", 0.33],
+  ["I()", 0.39],
+  ["cvx", 0.57],
+  ["mwMW", 1.03],
+  ["ABCDEFGHJKLNOPQRSTUVXYZ", 0.84],
+];
+const DEFAULT_MARKER_GLYPH_WIDTH_EM = 0.68;
+const BOLD_MARKER_WIDTH_RATIO = 1.12;
+const BULLET_WIDTH_EM = 1;
+/** 先頭の字の左の余白。ここには何も描かれない。 */
+const MARKER_LEFT_BEARING_EM = 0.05;
+
+/** `em` はリストの字の大きさ、`pt` は番号が自分の大きさを持つときの分。 */
+interface MarkerOverhang {
+  em: number;
+  pt: number;
+}
+
+/**
+ * 番号が字下げからはみ出すリスト (入れ子を含む) ごとの、はみ出す幅の CSS の値。リストの id で引く。
+ *
+ * 2 桁の番号・`(viii)`・字下げを狭めたリストの番号は、文字の始まる線から左へぶら下がったまま本文の左へ
+ * 出る (`defaultListIndentEm`)。番号の実際の幅は描くまで分からないので、字ごとの幅から見積もる。
+ * 入れ子のリストの番号は外側の箱の中にも収まらないと切れるので、外側の幅にも数える。
+ */
+export function listMarkerOverhangs(list: ListNode): Map<string, string> {
+  const typographies = resolveListMarkerTypographies(list);
+  const overhangs = new Map<string, string>();
+  const visit = (current: ListNode): MarkerOverhang[] => {
+    const indentEm = current.indentEm ?? defaultListIndentEm(current.listType, current.markerStyle);
+    const reaches = current.items.flatMap((item, index): MarkerOverhang[] => {
+      const { bold, fontSizePt } = typographies.get(item.id) ?? {};
+      const width = markerWidthEm(current, index) * (bold ? BOLD_MARKER_WIDTH_RATIO : 1);
+      return [fontSizePt ? { em: 0, pt: width * fontSizePt } : { em: width, pt: 0 }, ...(item.nested ?? []).flatMap(visit)];
+    });
+    const own = widestOverhangs(reaches.map(({ em, pt }) => ({ em: em - indentEm, pt })));
+    if (own.length > 0) {
+      overhangs.set(current.id, `max(0px, ${own.map(overhangCssLength).join(", ")})`);
+    }
+    return own;
+  };
+  visit(list);
+  return overhangs;
+}
+
+function markerWidthEm(list: ListNode, index: number): number {
+  if (list.listType !== "ordered") {
+    return BULLET_WIDTH_EM;
+  }
+  // 番号と文字の間の空きも、番号の一部として描かれる。
+  const marker = `${orderedListMarkerText(list.markerStyle, (list.start ?? 1) + index)} `;
+  return Array.from(marker).reduce((width, glyph) => (
+    width + (MARKER_GLYPH_WIDTHS_EM.find(([glyphs]) => glyphs.includes(glyph))?.[1] ?? DEFAULT_MARKER_GLYPH_WIDTH_EM)
+  ), -MARKER_LEFT_BEARING_EM);
+}
+
+/** はみ出しうるものだけを残す。`em` も `pt` もほかより小さいものは、いちばん広くはならない。 */
+function widestOverhangs(overhangs: MarkerOverhang[]): MarkerOverhang[] {
+  return overhangs.filter((overhang, index) => (
+    (overhang.pt > 0 || overhang.em > 0.005)
+    && !overhangs.some((other, otherIndex) => (
+      other.em >= overhang.em && other.pt >= overhang.pt
+      && (other.em > overhang.em || other.pt > overhang.pt || otherIndex < index)
+    ))
+  ));
+}
+
+function overhangCssLength({ em, pt }: MarkerOverhang): string {
+  const round = (value: number) => Math.round(value * 100) / 100;
+  return pt > 0 ? `${round(pt)}pt + ${round(em)}em` : `${round(em)}em`;
 }

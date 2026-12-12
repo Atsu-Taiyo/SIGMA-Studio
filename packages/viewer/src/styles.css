@@ -184,14 +184,6 @@
   -webkit-user-select: none;
 }
 
-/* リストのぶら下げ幅はビューア独自 (初出コミットからの値で、globals.css には対応宣言が無い)。
-   デスクトップの紙面は UA 既定の 40px なので、ここは既知の viewer↔PDF パリティ差。
-   揃えるかどうかは別途判断する — 落とすと viewer のリスト行頭が 13.6px 動く。 */
-.sigma-viewer .print-list,
-.sigma-viewer .page-running-region :is(ul, ol) {
-  padding-inline-start: 1.65em;
-}
-
 /* エディタ側は running region の文字色を別レイヤで与えている。 */
 .sigma-viewer .page-running-region {
   color: #333333;

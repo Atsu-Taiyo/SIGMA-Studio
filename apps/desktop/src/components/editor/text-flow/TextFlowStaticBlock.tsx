@@ -21,6 +21,8 @@ import {
 import {
   codeHighlightRanges,
   inlineNodesTextBlockTypographyVars,
+  LIST_MARKER_OVERHANG_VARIABLE,
+  listMarkerOverhangs,
   listMarkerTypographyDomSpecs,
   normalizeCodeLanguage,
   type ListMarkerTypographyDomSpec,
@@ -473,17 +475,20 @@ function TextFlowStaticList({
   block,
   shared,
   markerTypographies,
+  markerOverhangs,
 }: {
   block: Extract<RichBlock, { type: "list" }>;
   shared: TextFlowStaticSharedProps;
   /** Decided once for the outermost list: an empty item reads the text before it, across levels. */
   markerTypographies?: ReadonlyMap<string, ListMarkerTypographyDomSpec>;
+  markerOverhangs?: ReadonlyMap<string, string>;
 }) {
   const { classNames, omitBlockIds, styles } = shared;
   const ownMarkerTypographies = useMemo(
     () => markerTypographies ?? listMarkerTypographyDomSpecs(block),
     [block, markerTypographies],
   );
+  const ownMarkerOverhangs = useMemo(() => markerOverhangs ?? listMarkerOverhangs(block), [block, markerOverhangs]);
   const items = block.items.map((item) => {
     // The marker inherits the `li` font, so the typography of the item's first run has to be
     // handed to `::marker` from here — the run's own span is inside the `li` and cannot reach it.
@@ -515,11 +520,21 @@ function TextFlowStaticList({
           />
         ))}
         {(item.nested ?? []).map((nested) => (
-          <TextFlowStaticList key={nested.id} block={nested} shared={shared} markerTypographies={ownMarkerTypographies} />
+          <TextFlowStaticList key={nested.id} block={nested} shared={shared} markerTypographies={ownMarkerTypographies} markerOverhangs={ownMarkerOverhangs} />
         ))}
       </li>
     );
   });
+
+  const markerOverhang = shared.selfContained ? undefined : ownMarkerOverhangs.get(block.id);
+  const listStyle = {
+    ...blockSpaceAfterStyleVars(block),
+    ...listIndentStyleVars(block.indentEm),
+    ...(markerOverhang ? { [LIST_MARKER_OVERHANG_VARIABLE]: markerOverhang } : {}),
+    ...selfContainedSpaceAfterStyle(block, shared.selfContained),
+    ...styles.list,
+    ...selfContainedListIndentStyle(block, shared.selfContained),
+  } as CSSProperties;
 
   return block.listType === "ordered"
     ? (
@@ -530,7 +545,7 @@ function TextFlowStaticList({
         data-list-marker={orderedListMarkerDataAttr(block.markerStyle)}
         className={classNames.list}
         start={block.start}
-        style={{ ...blockSpaceAfterStyleVars(block), ...listIndentStyleVars(block.indentEm), ...selfContainedSpaceAfterStyle(block, shared.selfContained), ...styles.list, ...selfContainedListIndentStyle(block, shared.selfContained) } as CSSProperties}
+        style={listStyle}
       >
         {items}
       </ol>
@@ -539,7 +554,7 @@ function TextFlowStaticList({
       <ul
         data-sigma-doc-id={blockIdAttr(block.id, omitBlockIds)}
         className={classNames.list}
-        style={{ ...blockSpaceAfterStyleVars(block), ...listIndentStyleVars(block.indentEm), ...selfContainedSpaceAfterStyle(block, shared.selfContained), ...styles.list, ...selfContainedListIndentStyle(block, shared.selfContained) } as CSSProperties}
+        style={listStyle}
       >
         {items}
       </ul>
