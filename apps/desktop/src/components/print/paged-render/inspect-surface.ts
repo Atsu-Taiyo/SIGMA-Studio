@@ -1,5 +1,5 @@
 export interface SurfaceIssue {
-  code: "math" | "blank" | "clip" | "overflow" | "overlap" | "image" | "reference" | "schema" | "missingGlyph";
+  code: "math" | "blank" | "clip" | "overflow" | "overlap" | "image" | "reference" | "schema";
   additionalSpacePx?: number;
   page: number | null;
   id: string | null;

@@ -27,7 +27,7 @@ export type AgentIdentity = z.infer<typeof IdentitySchema>;
 
 export class AgentCliError extends Error {
   /** `nextAction`: what to do for this failure in particular, in place of the code's usual advice. */
-  constructor(readonly code: string, message: string, readonly nextAction?: string, readonly details?: Record<string, unknown>) {
+  constructor(readonly code: string, message: string, readonly nextAction?: string) {
     super(message);
   }
 }

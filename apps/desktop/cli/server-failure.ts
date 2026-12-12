@@ -518,7 +518,6 @@ export function describeFailure(error: unknown): CliFailure {
       message: error.message,
       ...(CLIENT_NEXT_ACTIONS[error.code] ?? { retryable: false, nextAction: "メッセージを利用者に伝え、指示を待ってください。" }),
       ...(error.nextAction ? { nextAction: error.nextAction } : {}),
-      ...(error.details ? { details: error.details } : {}),
     };
   }
   return {
