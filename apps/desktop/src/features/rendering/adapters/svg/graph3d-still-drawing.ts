@@ -77,10 +77,8 @@ const MAX_SEARCH_CELLS = 2 * MAX_SCALAR_FIELD_RESOLUTION ** 3;
  * densely as one picture can hold. Only the drawing is thinned out; the authored spec never changes.
  */
 export function drawGraph3DStill(spec: Graph3DSpec, box: Size): Graph3DStillDrawing {
-  const size = { width: Math.round(box.width), height: Math.round(box.height) };
-  if (!(size.width > 0 && size.height > 0 && Number.isFinite(size.width * size.height))) {
-    return { svg: null, problems: [{ kind: "failed" }] };
-  }
+  const size = roundSize(box);
+  if (!size) return { svg: null, problems: [{ kind: "failed" }] };
   const capped = clampGraph3DHeadlessResolution(spec);
   const sampleUsual = (density: number) => createGraph3DSampledSpec(capped, density);
   const usual = paintGraph3DScene(sampleUsual(USUAL_DENSITY), size);
@@ -94,6 +92,24 @@ export function drawGraph3DStill(spec: Graph3DSpec, box: Size): Graph3DStillDraw
   const { density, painting } = densest;
   const rough = density === 1 ? [] : findRoughParts(painting.scene, (other) => thinOut(spec, other), density, size);
   return finishDrawing(spec, painting, rough, size);
+}
+
+/**
+ * Draws the figure as densely as it was authored, or not at all: for a page that has a picture of its own,
+ * possibly the right one, which a coarser drawing could replace with less.
+ */
+export function drawGraph3DStillAsAuthored(spec: Graph3DSpec, box: Size): Graph3DStillDrawing {
+  const size = roundSize(box);
+  const painting = size && paintGraph3DScene(spec, size);
+  if (!painting) return { svg: null, problems: [{ kind: "failed" }] };
+  if (painting.svg === null) return { svg: null, problems: [{ kind: "tooDense" }] };
+  return finishDrawing(spec, painting, [], size);
+}
+
+/** Null for a figure with no area to draw on. */
+function roundSize(box: Size): Size | null {
+  const size = { width: Math.round(box.width), height: Math.round(box.height) };
+  return size.width > 0 && size.height > 0 && Number.isFinite(size.width * size.height) ? size : null;
 }
 
 /** Puts back the parts the grid missed, and names whatever is still not as authored. */

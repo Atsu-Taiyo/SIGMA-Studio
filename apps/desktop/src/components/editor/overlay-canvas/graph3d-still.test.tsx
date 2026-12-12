@@ -31,6 +31,11 @@ function render(printed: boolean, figure: OverlayGraph3DShape, picture?: Overlay
   );
 }
 
+const problems = (markup: string) => {
+  const value = new DOMParser().parseFromString(markup, "text/html").querySelector(`[${FIGURE_PROBLEMS_ATTRIBUTE}]`);
+  return value ? JSON.parse(value.getAttribute(FIGURE_PROBLEMS_ATTRIBUTE)!) as string[] : [];
+};
+
 describe("Graph3DStill", () => {
   it("prints the figure itself when no picture was stored, and notes it on the canvas", () => {
     expect(render(false, shape)).toContain("overlay-graph3d-placeholder");
@@ -77,10 +82,6 @@ describe("Graph3DStill", () => {
     const figure = (current: typeof dense, hash?: string): OverlayGraph3DShape => ({
       ...shape, props: { ...shape.props, spec: current, ...(hash ? { previewAssetId: "picture", previewSourceHash: hash } : {}) },
     });
-    const problems = (markup: string) => {
-      const value = new DOMParser().parseFromString(markup, "text/html").querySelector(`[${FIGURE_PROBLEMS_ATTRIBUTE}]`);
-      return value ? JSON.parse(value.getAttribute(FIGURE_PROBLEMS_ATTRIBUTE)!) as string[] : [];
-    };
 
     it("is printed as it is now, whether an older picture was stored or none", () => {
       for (const printed of [render(true, figure(dense, "older"), stored), render(true, figure(dense))]) {
@@ -102,6 +103,33 @@ describe("Graph3DStill", () => {
 
     it("is not reported on the canvas, where the figure carries its own note", () => {
       expect(problems(render(false, figure(tooDense, "older"), stored))).toEqual([]);
+    });
+  });
+
+  describe("a stored picture that does not say which figure it shows", { timeout: 60_000 }, () => {
+    const ball = "(x+0.5)^2+y^2+z^2-0.09";
+    const speck = "(x-0.01)^2+(y-0.053)^2+(z-0.082)^2-0.000441";
+    const undated = (resolution: number): OverlayGraph3DShape => ({
+      ...shape,
+      props: {
+        ...shape.props, previewAssetId: "picture",
+        spec: { ...spec, regions: [], annotations: [], objects: [{ ...denseGraph3DSpec().objects[0]!, inequalities: [`(${ball})*(${speck}) <= 0`], resolution }] } as typeof spec,
+      },
+    });
+
+    it("is kept, and reported, when the figure can only be drawn more coarsely than authored", () => {
+      const printed = render(true, undated(80), stored);
+      expect(printed).toContain(STORED_SRC);
+      expect(problems(printed)).toEqual([expect.stringContaining("前に保存した絵")]);
+    });
+
+    it("is replaced when the figure can be drawn as authored", () => {
+      const printed = render(true, undated(40), stored);
+      expect(printed).toContain("data:image/svg+xml");
+      expect(printed).not.toContain(STORED_SRC);
+      expect(problems(printed)).toEqual([]);
+      const ordinary = { ...shape, props: { ...shape.props, previewAssetId: "picture" } };
+      expect(render(true, ordinary, stored)).toContain("data:image/svg+xml");
     });
   });
 

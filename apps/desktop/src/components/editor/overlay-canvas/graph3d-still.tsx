@@ -5,6 +5,7 @@ import { getGraph3DPreviewSourceHash } from "@/features/drawing";
 import { Graph3DStaticLabelOverlay } from "@/features/rendering/adapters/react";
 import {
   drawGraph3DStill,
+  drawGraph3DStillAsAuthored,
   findGraph3DMissingParts,
   type Graph3DStillDrawing,
 } from "@/features/rendering/adapters/svg/graph3d-still-drawing";
@@ -22,12 +23,21 @@ const PRINTED_SCENE_SCALE = 2;
 /** Earlier versions could store a picture taken of a figure already out of the page: 3px wide. */
 const MIN_PICTURE_SIDE = 8;
 
+const showsNothing = (picture: OverlayAsset) => Math.min(picture.props.w, picture.props.h) < MIN_PICTURE_SIDE;
+
 /** The figure was changed after its stored picture was made, or the picture shows nothing of it. */
 export function isGraph3DPictureStale(shape: OverlayGraph3DShape, picture: OverlayAsset | undefined): boolean {
   return Boolean(picture && (
-    Math.min(picture.props.w, picture.props.h) < MIN_PICTURE_SIDE
-    || shape.props.previewSourceHash !== getGraph3DPreviewSourceHash(shape.props.spec)
+    showsNothing(picture) || shape.props.previewSourceHash !== getGraph3DPreviewSourceHash(shape.props.spec)
   ));
+}
+
+/** How paper draws the figure instead of showing its picture, or null to show the picture. */
+function choosePrintedDrawing(shape: OverlayGraph3DShape, picture: OverlayAsset | undefined): typeof drawGraph3DStill | null {
+  if (picture && !isGraph3DPictureStale(shape, picture)) return null;
+  // Without a hash, the older format, nothing says whether the picture is still the figure.
+  const undated = picture && !showsNothing(picture) && shape.props.previewSourceHash === undefined;
+  return undated ? drawGraph3DStillAsAuthored : drawGraph3DStill;
 }
 
 /** A 3D figure where no live view draws it: its stored picture, or the canvas's note that one is due. */
@@ -39,9 +49,10 @@ export function Graph3DStill({ shape, picture }: {
   const { spec, w, h } = shape.props;
   const stale = isGraph3DPictureStale(shape, picture);
   // Paper cannot wait for the live view, so the figure itself is drawn instead of the note.
+  const draw = choosePrintedDrawing(shape, picture);
   const printing = useMemo(
-    () => printed ? printFigure(spec, w, h, !picture || stale) : null,
-    [h, picture, printed, spec, stale, w],
+    () => printed ? printFigure(spec, w, h, draw) : null,
+    [draw, h, printed, spec, w],
   );
   const src = printing?.src ?? picture?.props.src;
   const problems = printing ? describeGraph3DStillProblems(printing.problems, { oldPicture: Boolean(picture) }, tShape) : [];
@@ -79,9 +90,9 @@ function printFigure(
   spec: OverlayGraph3DShape["props"]["spec"],
   w: number,
   h: number,
-  redraw: boolean,
+  draw: typeof drawGraph3DStill | null,
 ): { src: string | null; problems: Graph3DStillDrawing["problems"] } {
-  if (!redraw) return { src: null, problems: findGraph3DMissingParts(spec) };
-  const { svg, problems } = drawGraph3DStill(spec, { width: w * PRINTED_SCENE_SCALE, height: h * PRINTED_SCENE_SCALE });
+  if (!draw) return { src: null, problems: findGraph3DMissingParts(spec) };
+  const { svg, problems } = draw(spec, { width: w * PRINTED_SCENE_SCALE, height: h * PRINTED_SCENE_SCALE });
   return { src: svg && `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, problems };
 }

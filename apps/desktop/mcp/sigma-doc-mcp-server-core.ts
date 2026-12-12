@@ -3123,7 +3123,7 @@ function beginGraph3DPreview(
         width: target.width,
         height: target.height,
       }, savedDraftRenderer);
-      if (preview.source === "none" && savedDraftRenderer && !preview.unseen) throw new Error(preview.warnings.join("\n"));
+      if (preview.source === "none" && savedDraftRenderer && !preview.inexact) throw new Error(preview.warnings.join("\n"));
       outcome = { source: preview.source, warnings: preview.warnings };
       return preview.source === "none"
         ? {}

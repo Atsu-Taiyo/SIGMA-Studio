@@ -72,7 +72,7 @@ describe("renderGraph3DPreviewPng", () => {
     expect(rasterizerLoaded).toBe(false);
   }, 60_000);
 
-  it("stores no picture of a figure that lost its shape to the budget, and says which part", async () => {
+  it("stores no picture of a figure that lost its shape to the budget, and gives every reason", async () => {
     const bowl = {
       kind: "boundedSolid" as const,
       inequalities: ["x^2 + y^2 + z^2 <= 4", "x^2 + y^2 + z^2 >= 3.4", "z <= 0.5"],
@@ -81,13 +81,16 @@ describe("renderGraph3DPreviewPng", () => {
     };
     const figure: Graph3DSpec = {
       ...specOf("blank"),
-      objects: Array.from({ length: 8 }, (_, index) => ({ id: `bowl_${index}`, name: `器${index}`, ...bowl })),
+      objects: [
+        ...Array.from({ length: 8 }, (_, index) => ({ id: `bowl_${index}`, name: `器${index}`, ...bowl })),
+        { id: "none", name: "空の式", ...bowl, inequalities: ["x^2 + y^2 + z^2 <= -1"], resolution: 24 },
+      ],
     };
 
     const result = await renderGraph3DPreviewPng(depsWithout(), figure, SIZE);
 
     expect(result.source).toBe("none");
-    expect(result.warnings.join()).toContain("器0");
+    expect(result.warnings).toEqual([expect.stringContaining("器0"), expect.stringContaining("空の式")]);
   }, 60_000);
 
   it("stores no picture that lacks a part, and leaves open why nothing of it is seen", async () => {
