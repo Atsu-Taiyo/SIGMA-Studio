@@ -17,7 +17,7 @@ import { bundleViewer, mountViewer, openViewerHost } from "./viewer-page";
  *   行で分ける、1 ページより長いリストで比べる。
  * - ページの最後の行を、PDF は字が収まれば置き、紙面は行間まで収まれば置く。その差に入る行の無い下の余白にしてある。
  */
-const MARGINS_MM = { top: 45, right: 20.5, bottom: 46, left: 20 };
+const MARGINS_MM = { top: 45, right: 20.5, bottom: 46.8, left: 20 };
 const COLUMN_GAP_MM = 10.5;
 const STORAGE_KEY = "sigma-sdk-answer-share-document-v2";
 /** どの字もちょうど 1em。かなと句読点は書体が詰めるので、端数が出ないように漢字だけにする。 */
