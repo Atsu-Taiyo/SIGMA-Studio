@@ -129,8 +129,9 @@ for (const [name, blocks] of Object.entries(MATERIALS)) {
   }
 }
 
-// 枠付きの問題の段組の箇条書きが、段とページをまたぐ教材。WebKit で、切れ目の項目が消えるか 2 度出ていた。
-for (const name of ["split-list-1", "split-list-2"]) {
+// split-list: 枠付きの問題の段組の箇条書きが、段とページをまたぐ。WebKit で、切れ目の項目が消えるか 2 度出ていた。
+// numbered-columns: 番号付きの問題の段組が、短い英数字の語より狭い。語の右端が段の端で切れていた。
+for (const name of ["split-list-1", "split-list-2", "numbered-columns-1", "numbered-columns-2"]) {
   test(`every character is on paper once: ${name}.sigma`, async ({ page }) => {
     const material = JSON.parse(readFileSync(join(__dirname, "materials", `${name}.sigma`), "utf8")) as SigmaDocument;
     await mountViewer(page, "paper", material);
@@ -199,9 +200,76 @@ for (const [placeName, place] of Object.entries(FITTED_PLACES)) {
   });
 }
 
+/** 段に入りきらない語。途中で折り返し、1 字も入らないほど狭い段では、切らずに段の横へ出す。 */
+const LONG_WORDS = ["SM-1", "Electroencephalographically", "ABCDEFGHIJ0123456789", "https://example.com/long/path?q=1234567890"];
+const wordsFrom = (start: number) => [0, 1, 2].map((index) => `${LONG_WORDS[(start + index) % LONG_WORDS.length]}は長い語`).join(" ");
+const LONG_WORD_BLOCKS: Record<string, (id: string) => Block[]> = {
+  "paragraphs and headings": (id) => LONG_WORDS.flatMap((word, index) => [
+    heading(`${id}_h${index}`, `${id} ${word}`, (index % 3) + 1),
+    paragraph(`${id}_p${index}`, `${id} ${wordsFrom(index)}`),
+  ]),
+  "a list": (id) => [list(id, LONG_WORDS.map((_, index) => `${id}-${index}:${wordsFrom(index)}`))],
+  "a quote": (id) => [{ type: "quote", id, blocks: [0, 1].map((index) => paragraph(`${id}_${index}`, `${id} ${wordsFrom(index)}`)) }],
+  code: (id) => [{ type: "codeBlock", id, language: "text", children: [{ type: "text", text: `${id}=${LONG_WORDS.join("")}` }] }],
+  "a box": (id) => [box(id, `${id} ${LONG_WORDS[1]} ${LONG_WORDS[2]}`, [
+    paragraph(`${id}_text`, `${id} ${wordsFrom(0)}`),
+    list(`${id}_list`, LONG_WORDS.map((_, index) => `${id}-${index}:${wordsFrom(index)}`)),
+  ])],
+};
+
+for (const [placeName, place] of Object.entries(FITTED_PLACES)) {
+  test(`every character is on paper once when words do not fit a column: ${placeName}`, async ({ page }) => {
+    const problems: string[] = [];
+    for (const [pageColumns, sectionColumns] of [[1, 3], [3, 1], [3, 2], [3, 3]] as const) {
+      for (const [blocksName, createBlocks] of Object.entries(LONG_WORD_BLOCKS)) {
+        const columns = Array.from({ length: sectionColumns }, (_, column) => createBlocks("abc"[column]!));
+        await mountViewer(page, "paper", createDocument(
+          place(sectionColumns === 1 ? columns[0]! : [section(columns)]),
+          { heightMm: 130, columnCount: pageColumns },
+        ));
+        const result = await inspectPaper(page);
+        problems.push(...result.problems.map((found) => `${pageColumns} columns, ${sectionColumns} in the section, ${blocksName}: ${found}`));
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+}
+
+// 見出しの札が枠の上の縁にまたがる囲み枠。枠を切って描くと、札の上が切れていた。
+test("the title plate on a box's top edge is whole when the box is split", async ({ page }) => {
+  const problems: string[] = [];
+  let splitCount = 0;
+  for (const [place, fillers] of [["in the body", 0], ["in the body", 5], ["inside a frame", 0], ["inside a frame", 5]] as const) {
+    for (const blocks of [[paragraph("tall", fillText(1_600, 0))], Array.from({ length: 9 }, (_, index) => paragraph(`part_${index}`, fillText(150 + index, index)))]) {
+      const content = [
+        ...Array.from({ length: fillers }, (_, index) => paragraph(`filler_${index}`, `前置きの行 ${index}`)),
+        { ...box("plate", "定理", blocks), styleId: "itembox" },
+      ];
+      await mountViewer(page, "paper", createDocument(FITTED_PLACES[place]!(content), { heightMm: 130, columnCount: 1 }));
+      const result = await inspectPaper(page);
+      splitCount += result.pageCount > 1 ? 1 : 0;
+      problems.push(...result.problems.map((found) => `${place}, ${fillers} fillers, ${blocks.length} blocks: ${found}`));
+    }
+  }
+  expect(splitCount).toBe(8);
+  expect(problems).toEqual([]);
+});
+
+// 測った後に中身が伸びても、段はページの本文の高さのままで、あふれた行をページの下に出さない。
+test("a column keeps the height of the page when its content grows", async ({ page }) => {
+  await mountViewer(page, "paper", createDocument([paragraph("text", "本文")], { heightMm: 130, columnCount: 2 }));
+  const heights = await page.locator(".print-page-column").first().evaluate((column) => {
+    const before = column.getBoundingClientRect().height;
+    (column.firstElementChild as HTMLElement).style.height = "3000px";
+    return { before, after: column.getBoundingClientRect().height };
+  });
+  expect(heights.before).toBeGreaterThan(300);
+  expect(heights.after).toBe(heights.before);
+});
+
 /**
  * 描いた紙面の文章を、測る層の文章と突き合わせる。返す問題は、切れずに見える回数が測る層にある回数と違う字、
- * 一部だけが見える字、測ったときと違う幅で折り返している文章。
+ * 縦か横の一部だけが見える字、測ったときと違う幅で折り返している文章。
  */
 async function inspectPaper(page: Page) {
   return page.evaluate(() => {
@@ -212,7 +280,7 @@ async function inspectPaper(page: Page) {
         const node = walker.currentNode as Text;
         // 続きの断片の、見せない問題番号は数えない。
         if (node.data.trim() && !node.parentElement!.closest(".is-continued")) {
-          const block = node.parentElement!.closest("[data-sigma-doc-list-item-text], .print-paragraph, .print-heading, .print-box-title");
+          const block = node.parentElement!.closest("[data-sigma-doc-list-item-text], .print-paragraph, .print-heading, .print-code, .print-box-title");
           read(node, (block ?? node.parentElement!).getBoundingClientRect().width);
         }
       }
@@ -232,12 +300,23 @@ async function inspectPaper(page: Page) {
         const text = texts.get(node.data)!;
         text.drawnWidths.add(wrapWidth);
         let top = -Infinity;
+        let right = Infinity;
         let bottom = Infinity;
-        for (let element = node.parentElement; element && !element.matches(".print-a4-page"); element = element.parentElement) {
-          if (getComputedStyle(element).overflowY !== "visible") {
-            const clip = element.getBoundingClientRect();
+        let left = -Infinity;
+        // 紙の外に出た字も見えない。縦だけを切る箱 (`overflow: visible clip`) があるので、向きごとに見る。
+        for (let element = node.parentElement!; element.parentElement; element = element.parentElement) {
+          const { overflowX, overflowY } = getComputedStyle(element);
+          const clip = element.getBoundingClientRect();
+          if (overflowY !== "visible") {
             top = Math.max(top, clip.top);
             bottom = Math.min(bottom, clip.bottom);
+          }
+          if (overflowX !== "visible") {
+            left = Math.max(left, clip.left);
+            right = Math.min(right, clip.right);
+          }
+          if (element.matches(".print-a4-page")) {
+            break;
           }
         }
         for (let index = 0; index < node.data.length; index += 1) {
@@ -249,8 +328,9 @@ async function inspectPaper(page: Page) {
             continue;
           }
           const visibleHeight = Math.min(rect.bottom, bottom) - Math.max(rect.top, top);
-          // 1.5px までは、行の箱の上下の、字の無いところ。
-          if (visibleHeight >= rect.height - 1.5) {
+          const visibleWidth = Math.min(rect.right, right) - Math.max(rect.left, left);
+          // 縦の 1.5px までは、行の箱の上下の、字の無いところ。
+          if (visibleHeight >= rect.height - 1.5 && visibleWidth >= rect.width - 0.5) {
             text.whole[index]! += 1;
           } else if (visibleHeight > 1.5) {
             text.cut[index]! += 1;

@@ -9,7 +9,7 @@ import {
   PrintPreviewPageNavigator,
   type PrintContentUnit,
 } from "@/components/print/PrintPreview";
-import { PrintBoxBlock, PrintLayoutSectionFragment } from "@/components/print/print-static-blocks";
+import { PrintBlock, PrintBoxBlock, PrintLayoutSectionFragment } from "@/components/print/print-static-blocks";
 import { renderMathHtml } from "@/features/rendering/adapters";
 import { MM_TO_PX } from "@/features/document";
 import { createBoxBlock, setBoxCustomFrame } from "@/lib/box-blocks";
@@ -1984,6 +1984,7 @@ describe("paginateMeasuredPrintBlocks counts the space around measured blocks", 
     innerMarginBottom: number;
     insetTop?: number;
     insetBottom?: number;
+    overhangTop?: number;
   }
   const spacing = new Map<string, Spacing>([
     ["first", { marginTop: 12, marginBottom: 12, innerMarginTop: 0, innerMarginBottom: 0 }],
@@ -2149,6 +2150,53 @@ describe("paginateMeasuredPrintBlocks counts the space around measured blocks", 
     expect(run(20)).toEqual([120]);
     // 見出しが折り返して縁が高くなれば、2 つ目の段落は次のページへ送る。
     expect(run(50)).toEqual([98, expect.any(Number)]);
+  });
+
+  describe("a box whose title plate sticks out above its top edge", () => {
+    const boxSpacing = new Map<string, Spacing>([...spacing, ["box", {
+      marginTop: 12,
+      marginBottom: 12,
+      innerMarginTop: 0,
+      innerMarginBottom: 0,
+      insetTop: 20,
+      insetBottom: 8,
+      overhangTop: 10,
+    }]]);
+    const boxOf = (ids: string[]) => ({
+      ...createBoxBlock("itembox", "題", { id: "box", bodyId: "first" }),
+      blocks: ids.map(child),
+    }) as SigmaBlock;
+
+    it("keeps room for the plate above the first fragment only", () => {
+      const pages = paginate([{ type: "block", id: "box", block: boxOf(["first", "second"]) }], [120], 100, boxSpacing);
+      const fragments = pages.flatMap((page) => page.columns[0].blocks)
+        .filter((unit): unit is Extract<PrintContentUnit, { type: "boxFragment" }> => unit.type === "boxFragment");
+
+      expect(fragments.map((fragment) => fragment.marginTopPx)).toEqual([10, 0]);
+      // 札 10 + 縁と見出し 20 + 段落 40 + 下の縁 8。
+      expect(pages[0].columns[0].estimatedContentHeightPx).toBe(78);
+      expect(renderToStaticMarkup(<PrintBlock unit={fragments[0]!} />)).toContain("margin-top:10px");
+      expect(renderToStaticMarkup(<PrintBlock unit={fragments[1]!} />)).not.toContain("margin-top");
+    });
+
+    it("starts the first slice of a box with an over-tall child at the plate", () => {
+      const pages = paginateMeasuredPrintBlocks(
+        [{ type: "block", id: "box", block: boxOf(["tall"]) }],
+        [148],
+        1,
+        100,
+        0,
+        new Map([["tall", 120]]),
+        8,
+        new Map([["box", [20, 60, 100, 140]]]),
+        undefined,
+        boxSpacing,
+      );
+      const slices = pages.flatMap((page) => page.columns[0].blocks)
+        .filter((unit): unit is Extract<PrintContentUnit, { type: "blockSlice" }> => unit.type === "blockSlice");
+
+      expect(slices.map((slice) => [slice.sliceTop, slice.sliceHeight])).toEqual([[-10, 70], [60, 88]]);
+    });
   });
 });
 

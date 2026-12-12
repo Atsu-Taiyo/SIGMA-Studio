@@ -107,6 +107,8 @@ interface PrintBlockSpacing {
   /** 囲み枠だけ: 枠の縁から最初の中身まで (枠線・内側の余白・見出し) と、最後の中身から下の縁まで。 */
   insetTop?: number;
   insetBottom?: number;
+  /** 囲み枠だけ: 見出しの札が、枠の上の縁より上に出ている高さ。枠を切って描くときも、この分から見せる。 */
+  overhangTop?: number;
 }
 
 /**
@@ -813,9 +815,10 @@ export function paginateMeasuredPrintBlocks(
    * visually (pixel-sliced) instead.
    */
   const boxHasOverTallChild = (boxBlock: Extract<SigmaBlock, { type: "boxBlock" }>) => {
-    const insets = getPrintBoxInsets(boxBlock, spacingOf(boxBlock.id));
+    const spacing = spacingOf(boxBlock.id);
+    const insets = getPrintBoxInsets(boxBlock, spacing);
     return boxBlock.blocks.some((child) => (
-      insets.top + trimFlowBox(childFlowBox(child)).height + insets.bottom > contentHeightPx + 0.5
+      (spacing.overhangTop ?? 0) + insets.top + trimFlowBox(childFlowBox(child)).height + insets.bottom > contentHeightPx + 0.5
     ));
   };
   const placeBreakableBox = (
@@ -836,11 +839,13 @@ export function paginateMeasuredPrintBlocks(
     }
 
     const fragments: Array<Extract<PrintContentUnit, { type: "boxFragment" }>> = [];
-    const insets = getPrintBoxInsets(boxBlock, spacingOf(boxBlock.id));
+    const spacing = spacingOf(boxBlock.id);
+    const insets = getPrintBoxInsets(boxBlock, spacing);
     const childBoxes = boxBlock.blocks.map((child) => childFlowBox(child));
-    // 断片は外の余白を持たず、中身の先頭と末尾の余白も 0 になる (`.print-box-fragment`・`.print-box-body`)。
+    // 断片の外の余白は、上に出た見出しの札の分だけ。中身の先頭と末尾の余白も 0 になる (`.print-box-fragment`・`.print-box-body`)。
     const fragmentBox = (content: PrintFlowBox, isFirstFragment: boolean): PrintFlowBox => ({
       ...EMPTY_FLOW_BOX,
+      marginTop: isFirstFragment ? spacing.overhangTop ?? 0 : 0,
       height: (isFirstFragment ? insets.top : insets.openTop) + trimFlowBox(content).height + insets.bottom,
     });
     let childIndex = 0;
@@ -874,6 +879,7 @@ export function paginateMeasuredPrintBlocks(
         estimatedHeightPx: placedBox.height,
         totalHeight: unitBox.height,
         includeTitle: isFirstFragment,
+        marginTopPx: placedBox.marginTop,
         pagination: isFirstFragment ? unit.pagination : undefined,
       };
       fragments.push(fragment);
@@ -908,7 +914,7 @@ export function paginateMeasuredPrintBlocks(
       measuredBlockBreakOffsets.get(unit.id),
     );
     const slices: Array<Extract<PrintContentUnit, { type: "blockSlice" }>> = [];
-    let sliceTop = 0;
+    let sliceTop = 0 - (spacingOf(unit.id).overhangTop ?? 0);
     let sliceIndex = 0;
     const sliceBudget = Math.min(MAX_PRINT_SLICES_PER_BLOCK, fragmentBudget.remainingSlices);
     if (sliceBudget <= 0) {
@@ -1214,7 +1220,7 @@ export function paginateMeasuredPrintBlocks(
         measuredDescendantHeights,
         measuredBlockBreakOffsets.get(child.id),
       );
-      let sliceTop = 0;
+      let sliceTop = 0 - (spacingOf(child.id).overhangTop ?? 0);
       let sliceIndex = 0;
       const sliceBudget = Math.min(MAX_PRINT_SLICES_PER_BLOCK, fragmentBudget.remainingSlices);
       if (sliceBudget <= 0) {
@@ -1688,7 +1694,7 @@ function measureBlockBreakOffsets(element: HTMLElement, rect: DOMRect): number[]
     .filter((offset) => offset > 0.5 && offset < rect.height - 0.5);
 }
 
-/** 行を測る要素。囲み枠と箇条書きは、丸ごと測ると中の入れ物の矩形が混ざって全体が 1 行に見えるので、中の本文に分ける。 */
+/** 行を測る要素。囲み枠と箇条書きは、丸ごと測ると中の入れ物の矩形が混ざって全体が 1 行に見えるので、見出しと中の本文に分ける。 */
 function getPrintTextElements(element: HTMLElement): HTMLElement[] {
   const container = element.matches(".print-list")
     ? element
@@ -1699,9 +1705,13 @@ function getPrintTextElements(element: HTMLElement): HTMLElement[] {
   const descendants = Array.from(container.querySelectorAll<HTMLElement>(
     "[data-sigma-doc-id], [data-sigma-doc-list-item-text]",
   ));
-  return descendants.filter((candidate) =>
+  // 見出しが本文の横に並ぶ枠では、見出しの行の切れ目が本文の行の途中に来るので数えない。
+  const containerTop = container.getBoundingClientRect().top;
+  const titles = Array.from(element.querySelectorAll<HTMLElement>(":scope > .print-box-title"))
+    .filter((title) => title.getBoundingClientRect().bottom <= containerTop + 0.5);
+  return [...titles, ...descendants.filter((candidate) =>
     !descendants.some((other) => other !== candidate && candidate.contains(other)),
-  );
+  )];
 }
 
 function parseCssPixelValue(value: string): number {
@@ -1752,7 +1762,7 @@ function measurePrintBlockSpacing(element: HTMLElement): PrintBlockSpacing {
   };
 }
 
-function measurePrintBoxInsets(element: HTMLElement): Pick<PrintBlockSpacing, "insetTop" | "insetBottom"> {
+function measurePrintBoxInsets(element: HTMLElement): Pick<PrintBlockSpacing, "insetTop" | "insetBottom" | "overhangTop"> {
   const box = element.matches(".print-box-block")
     ? element
     : element.querySelector<HTMLElement>(":scope > .print-box-block");
@@ -1763,7 +1773,9 @@ function measurePrintBoxInsets(element: HTMLElement): Pick<PrintBlockSpacing, "i
     return {};
   }
   const boxRect = box.getBoundingClientRect();
+  const title = box.querySelector(":scope > .print-box-title");
   return {
+    overhangTop: title ? Math.max(0, boxRect.top - title.getBoundingClientRect().top) : 0,
     insetTop: first.getBoundingClientRect().top - getCollapsedMarginPx(first, "Top") - boxRect.top,
     insetBottom: boxRect.bottom - last.getBoundingClientRect().bottom - getCollapsedMarginPx(last, "Bottom"),
   };

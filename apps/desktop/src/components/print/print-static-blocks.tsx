@@ -63,6 +63,7 @@ export type PrintContentUnit =
       estimatedHeightPx: number;
       totalHeight: number;
       includeTitle: boolean;
+      marginTopPx: number;
       pagination?: PaginationHints;
     }
   | {
@@ -260,6 +261,7 @@ export function PrintBlock({
         fragmentBlocks={unit.blocks}
         fragmentRole={unit.fragmentRole}
         includeTitle={unit.includeTitle}
+        marginTopPx={unit.marginTopPx}
         cornerReferenceHeightPx={unit.totalHeight}
         mathFractionSizing={mathFractionSizing}
       />
@@ -276,7 +278,7 @@ export function PrintBlock({
         className={`print-block-slice print-block-slice-${unit.fragmentRole}`}
         data-block-slice={unit.fragmentRole}
         data-block-source-id={unit.sourceId}
-        style={{ height: `${Math.round(unit.sliceHeight * 100) / 100}px`, overflow: "hidden" }}
+        style={{ height: `${Math.round(unit.sliceHeight * 100) / 100}px` }}
       >
         <div className="print-block-slice-inner" style={{ marginTop: `${-Math.round(unit.sliceTop * 100) / 100}px` }}>
           <PrintBlock
@@ -441,6 +443,7 @@ export function PrintBoxBlock({
   fragmentBlocks,
   fragmentRole,
   includeTitle = true,
+  marginTopPx,
   cornerReferenceHeightPx,
 }: {
   block: Extract<SigmaBlock, { type: "boxBlock" }>;
@@ -449,6 +452,7 @@ export function PrintBoxBlock({
   fragmentBlocks?: BoxBlockChildBlock[];
   fragmentRole?: Extract<PrintContentUnit, { type: "boxFragment" }>["fragmentRole"];
   includeTitle?: boolean;
+  marginTopPx?: number;
   cornerReferenceHeightPx?: number;
 }) {
   const frame = resolveBoxFrame(block);
@@ -461,6 +465,7 @@ export function PrintBoxBlock({
   const style = {
     ...boxFrameStyleVars(frame),
     ...cornerBoxReferenceHeightStyleVars(cornerReferenceHeightPx),
+    ...(marginTopPx ? { marginTop: `${marginTopPx}px` } : {}),
   } as CSSProperties;
   return (
     <section

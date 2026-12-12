@@ -1,0 +1,297 @@
+{
+  "version": "2.0",
+  "docId": "pad-sect-3",
+  "metadata": {
+    "title": "m"
+  },
+  "content": [
+    {
+      "type": "problem",
+      "id": "pr",
+      "tags": [],
+      "lead": [
+        {
+          "type": "paragraph",
+          "id": "a",
+          "children": [
+            {
+              "type": "text",
+              "text": "a:とても長い行の文章を続けて折り返させるための文章である"
+            }
+          ]
+        },
+        {
+          "type": "layoutSection",
+          "id": "S",
+          "layout": {
+            "columnCount": 2,
+            "columnStartIds": [
+              "s1",
+              "s2"
+            ]
+          },
+          "children": [
+            {
+              "type": "paragraph",
+              "id": "s1",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "s1:とても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章である"
+                }
+              ]
+            },
+            {
+              "type": "list",
+              "id": "SL",
+              "listType": "ordered",
+              "items": [
+                {
+                  "type": "listItem",
+                  "id": "SL_0",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "SL-0:とても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章である"
+                    }
+                  ]
+                },
+                {
+                  "type": "listItem",
+                  "id": "SL_1",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "SL-1:とても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章である"
+                    }
+                  ]
+                },
+                {
+                  "type": "listItem",
+                  "id": "SL_2",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "SL-2:とても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章である"
+                    }
+                  ]
+                },
+                {
+                  "type": "listItem",
+                  "id": "SL_3",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "SL-3:とても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章である"
+                    }
+                  ]
+                },
+                {
+                  "type": "listItem",
+                  "id": "SL_4",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "SL-4:とても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章である"
+                    }
+                  ]
+                },
+                {
+                  "type": "listItem",
+                  "id": "SL_5",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "SL-5:とても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章である"
+                    }
+                  ]
+                },
+                {
+                  "type": "listItem",
+                  "id": "SL_6",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "SL-6:とても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章である"
+                    }
+                  ]
+                },
+                {
+                  "type": "listItem",
+                  "id": "SL_7",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "SL-7:とても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章である"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "id": "s2",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "s2:とても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章である"
+                }
+              ]
+            },
+            {
+              "type": "list",
+              "id": "SM",
+              "listType": "ordered",
+              "items": [
+                {
+                  "type": "listItem",
+                  "id": "SM_0",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "SM-0:とても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章である"
+                    }
+                  ]
+                },
+                {
+                  "type": "listItem",
+                  "id": "SM_1",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "SM-1:とても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章である"
+                    }
+                  ]
+                },
+                {
+                  "type": "listItem",
+                  "id": "SM_2",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "SM-2:とても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章である"
+                    }
+                  ]
+                },
+                {
+                  "type": "listItem",
+                  "id": "SM_3",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "SM-3:とても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章である"
+                    }
+                  ]
+                },
+                {
+                  "type": "listItem",
+                  "id": "SM_4",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "SM-4:とても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章である"
+                    }
+                  ]
+                },
+                {
+                  "type": "listItem",
+                  "id": "SM_5",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "SM-5:とても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章である"
+                    }
+                  ]
+                },
+                {
+                  "type": "listItem",
+                  "id": "SM_6",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "SM-6:とても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章である"
+                    }
+                  ]
+                },
+                {
+                  "type": "listItem",
+                  "id": "SM_7",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "SM-7:とても長い行の文章を続けて折り返させるための文章であるとても長い行の文章を続けて折り返させるための文章である"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "id": "z",
+          "children": [
+            {
+              "type": "text",
+              "text": "z:とても長い行の文章を続けて折り返させるための文章である"
+            }
+          ]
+        }
+      ],
+      "prompt": [],
+      "hints": [],
+      "solution": [],
+      "numbering": {
+        "enabled": true
+      },
+      "areaLayout": {
+        "lead": {
+          "paddingPx": {
+            "top": 8,
+            "right": 10,
+            "bottom": 8,
+            "left": 10
+          }
+        }
+      }
+    },
+    {
+      "type": "paragraph",
+      "id": "last",
+      "children": [
+        {
+          "type": "text",
+          "text": "last:とても長い行の文章を続けて折り返させるための文章である"
+        }
+      ]
+    }
+  ],
+  "outputProfiles": {
+    "student": {},
+    "teacher": {
+      "showSolutions": true,
+      "showHints": true,
+      "includeAnswers": true
+    },
+    "answerBook": {}
+  },
+  "pageLayout": {
+    "preset": "custom",
+    "orientation": "portrait",
+    "pageSize": {
+      "widthMm": 180,
+      "heightMm": 130
+    },
+    "marginsMm": {
+      "top": 12,
+      "right": 12,
+      "bottom": 12,
+      "left": 12
+    },
+    "flow": {
+      "type": "columns",
+      "columnCount": 3,
+      "columnGapMm": 8
+    }
+  }
+}

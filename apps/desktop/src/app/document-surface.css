@@ -454,12 +454,13 @@
 }
 
 /* A pixel-clipped slice of an over-tall block: the outer box fixes the slice
-   height and clips (overflow:hidden, set inline), while the inner wrapper renders
-   the full block and is shifted up by a negative margin (also inline) so each
-   slice shows the next vertical window of the same content. */
+   height (set inline) and clips, while the inner wrapper renders the full block
+   and is shifted up by a negative margin (also inline) so each slice shows the
+   next vertical window of the same content. */
 
 .print-block-slice {
   position: relative;
+  display: flow-root;
   box-sizing: border-box;
   width: 100%;
 }
@@ -1365,7 +1366,6 @@ u:has(.math-preview) * {
   z-index: 1;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
   color: var(--text-primary);
   font-size: var(--editor-font-size, var(--doc-font-size));
   line-height: 1.78;
@@ -1381,7 +1381,22 @@ u:has(.math-preview) * {
 
 .print-page-column {
   min-width: 0;
+  min-height: 0;
+}
+
+/* 行はページの縦でだけ切る。段が 1 字より狭いときの字や、長い数式は、編集画面 (`.page-flow`) と同じく横にはみ出して
+   見せる。片側だけを切れないブラウザ (Safari 15 まで) では、横も切る。 */
+.print-page-content-layer,
+.print-page-column,
+.print-block-slice {
   overflow: hidden;
+  overflow: visible clip;
+}
+
+/* 段に入りきらない語は、編集画面 (`.text-flow-editor`) と同じく途中で折り返す。測る層にも同じ規則が要る。 */
+.print-page-content-layer,
+.print-measure-layer {
+  overflow-wrap: anywhere;
 }
 
 /* ページと同じ幅の箱。中をページの本文の層と同じだけ引っ込め、段も同じ式 (`--print-column-width`) で組む。 */
