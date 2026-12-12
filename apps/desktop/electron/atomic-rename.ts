@@ -6,8 +6,10 @@ export async function atomicRename(
   source: string,
   target: string,
   platform: NodeJS.Platform = process.platform,
+  signal?: AbortSignal,
 ): Promise<void> {
   for (let attempt = 0; ; attempt += 1) {
+    signal?.throwIfAborted();
     try {
       await fs.rename(source, target);
       return;

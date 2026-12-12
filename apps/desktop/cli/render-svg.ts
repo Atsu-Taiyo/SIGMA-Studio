@@ -30,6 +30,7 @@ export async function renderSvgPng(request: RenderSvgRequest): Promise<Buffer> {
       signal.removeEventListener("abort", stop);
       await browser?.close();
       await rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+      signal.throwIfAborted();
     }
   });
 }

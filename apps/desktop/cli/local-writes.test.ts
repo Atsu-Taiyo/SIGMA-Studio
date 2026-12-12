@@ -5,6 +5,9 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { isWriteCapableMcpToolName } from "../electron/ai-edit-shared";
 import { runSigma } from "./sigma";
+import * as chromium from "./chromium";
+import * as graphPreview from "../mcp/sigma-doc-mcp-graph3d-preview";
+import { interruptedExitCode } from "./interruption";
 
 let directory: string;
 let file: string;
@@ -36,6 +39,7 @@ beforeEach(async () => {
   revision = (result!.output as { data: { file: { revision: number } } }).data.file.revision;
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   await rm(directory, { recursive: true, force: true });
 });
@@ -115,6 +119,31 @@ it("embeds the still only on actual graph3d saves", async () => {
   const updated = await write("update_graph3d", { shapeId, camera: { position: { x: 5, y: 5, z: 5 } } });
   expect(JSON.stringify(updated).includes("data:image/png")).toBe(true);
 }, 60000);
+
+it("honors SIGTERM during Chromium cleanup after a graph3d PNG was returned", async () => {
+  const before = new Set(process.listeners("SIGTERM"));
+  const initial = await readFile(file);
+  const render = graphPreview.renderGraph3DPreviewPng;
+  vi.spyOn(graphPreview, "renderGraph3DPreviewPng").mockImplementation((deps, spec, size, fallback) =>
+    render({ ...deps, loadResvg: async () => null }, spec, size, fallback));
+  vi.spyOn(chromium, "findChromium").mockReturnValue("fake-chromium");
+  const close = vi.fn(async () => {
+    // Deliver to the CLI listener only, as in interruption.test.ts.
+    process.listeners("SIGTERM").find(listener => !before.has(listener))!("SIGTERM");
+  });
+  const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+  vi.spyOn(chromium.Chromium, "launch").mockResolvedValue({
+    send: async () => ({ targetId: "target", sessionId: "session", result: { value: png } }),
+    close,
+  } as unknown as chromium.Chromium);
+  const result = await local("call", file, "insert_graph3d", "--input", JSON.stringify({
+    expectedRevision: revision, targetId: (await read()).content[0].id, preset: "sphereTetrahedron",
+  }));
+  expect(close).toHaveBeenCalledOnce();
+  expect.soft(result).toMatchObject({ output: { ok: false, error: { code: "INTERRUPTED" } } });
+  expect.soft(interruptedExitCode()).toBe(143);
+  expect((await readFile(file)).equals(initial)).toBe(true);
+});
 
 it("exercises every public write tool", async () => {
   const tools = (await local("tools"))!.output as { tools: { name: string }[] };
