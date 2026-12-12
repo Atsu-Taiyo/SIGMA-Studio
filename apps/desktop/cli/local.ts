@@ -17,6 +17,7 @@ import { createSigmaDocMcpServer } from "../mcp/sigma-doc-mcp-server-core";
 import { toolFailure, withToolErrorHandling } from "../mcp/sigma-doc-mcp-response";
 import { AgentCliError } from "./agent-client";
 import { applyCliDraftToDocument } from "./draft";
+import { interruptible } from "./interruption";
 import { renderSvgPng } from "./render-svg";
 import { exportPdf, renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
 import { describeFailure } from "./server-failure";
@@ -68,17 +69,20 @@ function metadata(file: string, document: SigmaDocument): LocalDocumentMetadata 
   };
 }
 
-async function save(file: string, document: SigmaDocument, previous?: Buffer) {
+async function save(file: string, document: SigmaDocument, signal: AbortSignal, previous?: Buffer) {
   try {
-    await publishPortableDocument(file, JSON.stringify(document, null, 2) + "\n", previous);
+    await publishPortableDocument(file, JSON.stringify(document, null, 2) + "\n", previous, false, signal);
   } catch (error) {
+    signal.throwIfAborted();
     if (error instanceof PortableAttributeError) {
       throw new AgentCliError("INVALID_OUTPUT", "元の所有者、アクセス権、拡張属性を引き継げないため、保存を中止しました。", "元のファイルの権限と保存先の属性の対応状況を確認してください。");
     }
     if (error instanceof PortableDocumentConflict) {
       const message = error.message === "busy" ? "アプリまたは別の処理が教材を開いています。"
         : error.message === "linked" ? "通常のファイルを指定してください。リンクは編集できません。" : "読み取った後で教材が変わりました。";
-      throw new AgentCliError("LOCAL_CONFLICT", message, reread);
+      throw new AgentCliError("LOCAL_CONFLICT", message, error.message === "busy"
+        ? reread + " 異常終了後も使用中と表示される場合は、別名の .sigma にコピーして編集し、元の教材は残してください。"
+        : reread);
     }
     if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new AgentCliError("ALREADY_EXISTS", "同名のファイルがあります。", "別のファイル名を指定してください。");
     throw new AgentCliError("INVALID_OUTPUT", "教材を保存できませんでした。", "保存先と書き込み権限を確認してください。");
@@ -120,7 +124,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
   if (create || verb === "check") {
     const issues = getDocumentIssues(document);
     if (issues.length) return issueResult(issues);
-    return { output: { ok: true, data: { file: create ? await save(file, document) : info, issues } } };
+    return { output: { ok: true, data: { file: create ? await interruptible(signal => save(file, document, signal)) : info, issues } } };
   }
   if (verb === "pdf" || verb === "preview") {
     const pdfPath = verb === "pdf" ? detail : options.pdf;
@@ -187,21 +191,24 @@ async function withLocalServer(runClient: RunClient, options: Options, verb: str
             if (!isWriteCapableMcpToolName(name)) return await execute();
             const { file, info, document, bytes } = current(String(input.fileId));
             if (input.expectedRevision !== info.revision) throw new AgentCliError("REVISION_MISMATCH", "教材の revision が一致しません。", reread);
-            saving = input.writeMode !== "dryRun";
-            const result = await execute({ ...input, runId: undefined, writeMode: "dryRun" });
-            if (result.isError || !saving) return result;
-            if (name === "organize_blocks" && (input.edit as { action?: string })?.action === "delete" && !options.yes) {
-              throw new AgentCliError("INVALID_INPUT", "本文の削除には利用者の許可と --yes が必要です。", "許可を確認して --yes を付けてください。");
-            }
-            const data = result.structuredContent?.data as { draft?: unknown; documentSummary?: { changedIds?: string[] } };
-            const draft = AiEditSessionDraftSchema.parse(data.draft);
-            const next = parseSigmaDocument({ ...applyCliDraftToDocument(document, draft), updatedAt: new Date().toISOString() });
-            const { issues } = getWriteIssues(next, [document]);
-            if (issues.length) throw new AgentCliError("DOCUMENT_INVALID", issues.join("\n"), "入力を直し、--dry-run で確かめてください。");
-            const saved = await save(file, next, bytes);
-            return withToolErrorHandling(async () => ({
-              ok: true, message: "教材を保存しました。", file: saved, revision: saved.revision, changedIds: data.documentSummary?.changedIds,
-            }));
+            return await interruptible(async signal => {
+              saving = input.writeMode !== "dryRun";
+              const result = await execute({ ...input, runId: undefined, writeMode: "dryRun" });
+              signal.throwIfAborted();
+              if (result.isError || !saving) return result;
+              if (name === "organize_blocks" && (input.edit as { action?: string })?.action === "delete" && !options.yes) {
+                throw new AgentCliError("INVALID_INPUT", "本文の削除には利用者の許可と --yes が必要です。", "許可を確認して --yes を付けてください。");
+              }
+              const data = result.structuredContent?.data as { draft?: unknown; documentSummary?: { changedIds?: string[] } };
+              const draft = AiEditSessionDraftSchema.parse(data.draft);
+              const next = parseSigmaDocument({ ...applyCliDraftToDocument(document, draft), updatedAt: new Date().toISOString() });
+              const { issues } = getWriteIssues(next, [document]);
+              if (issues.length) throw new AgentCliError("DOCUMENT_INVALID", issues.join("\n"), "入力を直し、--dry-run で確かめてください。");
+              const saved = await save(file, next, signal, bytes);
+              return withToolErrorHandling(async () => ({
+                ok: true, message: "教材を保存しました。", file: saved, revision: saved.revision, changedIds: data.documentSummary?.changedIds,
+              }));
+            });
           } catch (error) {
             if (error instanceof AgentCliError) return toolFailure(describeFailure(error));
             return withToolErrorHandling(async () => { throw error; });

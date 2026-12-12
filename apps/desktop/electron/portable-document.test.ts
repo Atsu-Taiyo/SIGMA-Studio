@@ -1,8 +1,10 @@
+import { renameSync } from "node:fs";
 import { mkdtemp, open, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as locks from "./file-lock-native";
+import * as cliSpawn from "./cli-spawn";
 import { exportPortableDocument, ImportSources, publishPortableDocument } from "./portable-document";
 import * as attributes from "fs-native-extensions";
 vi.mock("fs-native-extensions", { spy: true });
@@ -65,6 +67,75 @@ it("creates without replacing an existing file when hard links are unavailable",
   await expect(publishPortableDocument(file, "collision")).rejects.toMatchObject({ code: "EEXIST" });
   expect(String(await readFile(file))).toBe("initial");
   expect(await readdir(directory)).toHaveLength(2);
+});
+
+it("rejects an identical replacement during desktop export without locks", async () => {
+  const replacement = path.join(directory, "sync.sigma");
+  await writeFile(replacement, "initial");
+  vi.spyOn(locks, "tryLockFileDescriptor").mockImplementationOnce(unsupported);
+  const real = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  vi.mocked(open).mockImplementationOnce(async (...args) => {
+    const handle = await real.open(...args);
+    // Replace after the writer checked the original's link count.
+    const info = await handle.stat({ bigint: true });
+    vi.spyOn(handle, "stat").mockImplementationOnce(async () => {
+      renameSync(replacement, file);
+      return info;
+    });
+    return handle;
+  });
+  await expect(exportPortableDocument(file, "must not be written")).rejects.toThrow();
+  expect(String(await readFile(file))).toBe("initial");
+  expect(await readdir(directory)).toEqual(["sample.sigma"]);
+});
+
+it("checks interruption immediately before replacing an existing document", async () => {
+  const controller = new AbortController();
+  vi.mocked(attributes.listAttrs).mockImplementationOnce(async () => {
+    controller.abort(new Error("stopped"));
+    return [];
+  });
+  await expect(publishPortableDocument(file, "new", Buffer.from("initial"), false, controller.signal)).rejects.toThrow("stopped");
+  expect(String(await readFile(file))).toBe("initial");
+  expect(await readdir(directory)).toEqual(["sample.sigma"]);
+});
+
+it.skipIf(process.platform !== "darwin")("stops the metadata copier and waits for it to close", async () => {
+  const controller = new AbortController();
+  const launch = cliSpawn.spawnCliProcess;
+  let closed = false;
+  vi.spyOn(cliSpawn, "spawnCliProcess").mockImplementationOnce((bin, _args, options) => {
+    expect(bin).toBe("/bin/cp");
+    const child = launch("/bin/sleep", ["10"], options);
+    child.once("close", () => { closed = true; });
+    child.once("spawn", () => controller.abort(new Error("stopped")));
+    return child;
+  });
+  await expect(publishPortableDocument(file, "new", Buffer.from("initial"), false, controller.signal)).rejects.toThrow("stopped");
+  expect(closed).toBe(true);
+  expect(String(await readFile(file))).toBe("initial");
+  expect(await readdir(directory)).toEqual(["sample.sigma"]);
+});
+
+it.each([true, false])("aborting a hard-link fallback removes only our own file (swapped: %s)", async swapped => {
+  const controller = new AbortController();
+  const dest = path.join(directory, "new.sigma");
+  const { link } = await import("node:fs/promises");
+  const real = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  vi.mocked(link).mockImplementationOnce(unsupported);
+  vi.mocked(open).mockImplementationOnce(async (...args) => {
+    const handle = await real.open(...args);
+    const sync = handle.sync.bind(handle);
+    handle.sync = async () => {
+      await sync();
+      if (swapped) renameSync(file, dest);
+      controller.abort(new Error("stopped"));
+    };
+    return handle;
+  });
+  await expect(publishPortableDocument(dest, "new", undefined, false, controller.signal)).rejects.toThrow("stopped");
+  expect(await readdir(directory)).toEqual([swapped ? "new.sigma" : "sample.sigma"]);
+  expect(String(await readFile(swapped ? dest : file))).toBe("initial");
 });
 
 it("allows only the desktop to export without locks", async () => {

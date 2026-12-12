@@ -1,7 +1,7 @@
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { randomUUID } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
-import { copyFile, link, lstat, mkdir, mkdtemp, open, readFile, readdir, rm, writeFile, type FileHandle } from "node:fs/promises";
+import { link, lstat, mkdir, mkdtemp, open, readFile, readdir, rm, unlink, writeFile, type FileHandle } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { atomicRename } from "./atomic-rename";
@@ -92,48 +92,63 @@ export class ImportSources {
   }
 }
 
-async function publishNew(staged: string, file: string, data: string) {
-  await writeFile(staged, data, { flag: "wx", mode: 0o600, flush: true });
+async function publishNew(staged: string, file: string, data: string, signal?: AbortSignal) {
+  await writeFile(staged, data, { flag: "wx", mode: 0o600, flush: true, signal });
+  signal?.throwIfAborted();
   try {
     await link(staged, file);
   } catch (error) {
     if (!unsupported(error) && !["EPERM", "EXDEV", "EMLINK"].includes(code(error))) throw error;
-    // exFAT has no hard links. The exclusive flag still rules out overwrites.
-    await copyFile(staged, file, constants.COPYFILE_EXCL);
+    // exFAT has no hard links. Keep the exclusive handle until cleanup so an
+    // interrupted writer never unlinks another writer's replacement.
+    signal?.throwIfAborted();
+    const created = await open(file, "wx", 0o600);
+    try {
+      await created.writeFile(data, { signal });
+      await created.sync();
+      signal?.throwIfAborted();
+    } catch (failure) {
+      const ours = await created.stat({ bigint: true });
+      const current = await lstat(file, { bigint: true }).catch(() => undefined);
+      if (ours.ino !== BigInt(0) && ours.dev === current?.dev && ours.ino === current.ino) await unlink(file);
+      throw failure;
+    } finally {
+      await created.close();
+    }
   }
 }
 
 /** Stage next to the destination, and hold the original inode lock through replacement. */
-export async function publishPortableDocument(file: string, data: string, previous?: Buffer, desktop = false): Promise<void> {
+export async function publishPortableDocument(file: string, data: string, previous?: Buffer, desktop = false, signal?: AbortSignal): Promise<void> {
   let original: FileHandle | undefined;
   let directory: string | undefined;
   try {
+    signal?.throwIfAborted();
     if (previous) {
       original = await open(file, constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-      const locked = lock(original, false, desktop);
+      // A desktop export can proceed on volumes without locks. It still needs
+      // the same handle comparison, pathname check and attribute-preserving replacement.
+      lock(original, false, desktop);
       const info = await original.stat({ bigint: true });
       if (!info.isFile() || info.nlink !== BigInt(1)) throw new PortableDocumentConflict("linked");
       if (!desktop) await checkImports(info);
-      if (!locked) {
-        // The desktop can still export to volumes that do not support advisory locks.
-        if (!(await readFile(file)).equals(previous)) throw new PortableDocumentConflict("changed");
-        await original.truncate(0);
-        await original.writeFile(data);
-        return;
-      }
       directory = await mkdtemp(path.join(path.dirname(file), ".sigma-pending-"));
       const staged = path.join(directory, "document");
-      await stageReplacement(file, staged, data, original, info);
+      await stageReplacement(file, staged, data, original, info, signal);
       const bytes = await original.readFile();
       const current = await lstat(file, { bigint: true });
       if (!bytes.equals(previous) || current.ino !== info.ino || current.dev !== info.dev || current.ctimeNs !== info.ctimeNs) {
         throw new PortableDocumentConflict("changed");
       }
-      await atomicRename(staged, file);
+      signal?.throwIfAborted();
+      await atomicRename(staged, file, process.platform, signal);
     } else {
       directory = await mkdtemp(path.join(path.dirname(file), ".sigma-pending-"));
-      await publishNew(path.join(directory, "document"), file, data);
+      await publishNew(path.join(directory, "document"), file, data, signal);
     }
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw error;
   } finally {
     await original?.close();
     if (directory) await rm(directory, { recursive: true, force: true });
