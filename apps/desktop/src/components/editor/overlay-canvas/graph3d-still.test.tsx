@@ -106,30 +106,42 @@ describe("Graph3DStill", () => {
     });
   });
 
+  // One rule: such a picture gives way only to a drawing with nothing to report.
   describe("a stored picture that does not say which figure it shows", { timeout: 60_000 }, () => {
-    const ball = "(x+0.5)^2+y^2+z^2-0.09";
-    const speck = "(x-0.01)^2+(y-0.053)^2+(z-0.082)^2-0.000441";
-    const undated = (resolution: number): OverlayGraph3DShape => ({
+    const figure = (...objects: object[]): OverlayGraph3DShape => ({
       ...shape,
       props: {
         ...shape.props, previewAssetId: "picture",
-        spec: { ...spec, regions: [], annotations: [], objects: [{ ...denseGraph3DSpec().objects[0]!, inequalities: [`(${ball})*(${speck}) <= 0`], resolution }] } as typeof spec,
+        spec: {
+          ...spec, regions: [], annotations: [],
+          objects: objects.map((object, index) => ({ ...denseGraph3DSpec().objects[0]!, id: `part_${index}`, name: `立体${index}`, resolution: 48, ...object })),
+        } as typeof spec,
       },
     });
+    const ball = { inequalities: ["x^2+y^2+z^2 <= 1"], resolution: 24 };
+    const uncomputable = { inequalities: ["x^2+y^2+z^2+0/(x-0.125) <= 1"] };
 
-    it("is kept, and reported, when the figure can only be drawn more coarsely than authored", () => {
-      const printed = render(true, undated(80), stored);
+    it.each([
+      ["cannot be computed", figure(uncomputable), /「立体0」を計算できないため/u],
+      ["has no solution", figure({ inequalities: ["x^2+y^2+z^2 <= -1"] }), /「立体0」.*何も写らないため/u],
+      ["has to be drawn more coarsely than authored", figure({ ...ball, resolution: 80 }), /細かすぎて描けないため/u],
+      ["has one part that cannot be drawn", figure(ball, uncomputable), /「立体1」を計算できないため/u],
+    ])("is kept, and the reason reported, when the figure %s", (_, undated, reason) => {
+      const printed = render(true, undated, stored);
       expect(printed).toContain(STORED_SRC);
-      expect(problems(printed)).toEqual([expect.stringContaining("前に保存した絵")]);
+      expect(printed).not.toContain("data:image/svg+xml");
+      expect(problems(printed)).toEqual([expect.stringMatching(reason)]);
+      expect(problems(printed)[0]).toContain("前に保存した絵のままです");
     });
 
-    it("is replaced when the figure can be drawn as authored", () => {
-      const printed = render(true, undated(40), stored);
+    it.each([
+      ["a solid", figure(ball)],
+      ["an ordinary figure", { ...shape, props: { ...shape.props, previewAssetId: "picture" } }],
+    ])("is replaced without a word by %s that is drawn as authored", (_, undated) => {
+      const printed = render(true, undated, stored);
       expect(printed).toContain("data:image/svg+xml");
       expect(printed).not.toContain(STORED_SRC);
       expect(problems(printed)).toEqual([]);
-      const ordinary = { ...shape, props: { ...shape.props, previewAssetId: "picture" } };
-      expect(render(true, ordinary, stored)).toContain("data:image/svg+xml");
     });
   });
 
@@ -140,6 +152,6 @@ describe("Graph3DStill", () => {
       props: { ...shape.props, spec: broken, previewAssetId: "picture", previewSourceHash: getGraph3DPreviewSourceHash(broken) },
     }, stored);
     expect(printed).toContain(STORED_SRC);
-    expect(printed).toContain("壊れた立体");
+    expect(problems(printed)).toEqual([expect.stringMatching(/「壊れた立体」は、計算できないため描かれていません/u)]);
   });
 });

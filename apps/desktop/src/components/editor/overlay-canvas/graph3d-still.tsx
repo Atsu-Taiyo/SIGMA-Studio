@@ -55,7 +55,9 @@ export function Graph3DStill({ shape, picture }: {
     [draw, h, printed, spec, w],
   );
   const src = printing?.src ?? picture?.props.src;
-  const problems = printing ? describeGraph3DStillProblems(printing.problems, { oldPicture: Boolean(picture) }, tShape) : [];
+  // An up-to-date picture can lack a part as well, but it is not an earlier one.
+  const oldPicture = stale && !printing?.src;
+  const problems = printing ? describeGraph3DStillProblems(printing.problems, { oldPicture }, tShape) : [];
   // Never shown: `PagedRenderSurface` reads it off the page and reports it outside the paper.
   const report = problems.length > 0 && (
     <span hidden {...{ [FIGURE_PROBLEMS_ATTRIBUTE]: JSON.stringify(problems) }} />

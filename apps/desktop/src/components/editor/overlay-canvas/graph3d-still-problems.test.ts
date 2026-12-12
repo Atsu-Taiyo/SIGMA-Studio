@@ -39,13 +39,25 @@ describe("describeGraph3DStillProblems", () => {
     expect(sentence).toContain("式に合う点が範囲の中に無いか、小さすぎて");
   });
 
-  it("is translated", () => {
+  it("does not say a part is left out of an earlier picture, which may well show it", () => {
+    const sentences = describeGraph3DStillProblems([
+      { kind: "missing", part: "球", code: "directionVectorZero" },
+      { kind: "unseen", part: "曲面" },
+    ], { oldPicture: true }, ja);
+    expect(sentences).toHaveLength(2);
+    for (const sentence of sentences) {
+      expect(sentence).toContain("前に保存した絵のままです");
+      expect(sentence).not.toMatch(/描かれていません|写っていません/);
+    }
+  });
+
+  it.each([false, true])("is translated (an earlier picture shown: %s)", (oldPicture) => {
     expect(describeGraph3DStillProblems([
       { kind: "rough", part: "Ball" },
       { kind: "rough", part: "Cone" },
       { kind: "missing", part: "Line" },
       { kind: "unseen", part: "Speck" },
       { kind: "failed" },
-    ], { oldPicture: false }, en).join(" ")).not.toMatch(/graph3d|\{\{|[ぁ-ん]/);
+    ], { oldPicture }, en).join(" ")).not.toMatch(/graph3d|\{\{|[ぁ-ん]/);
   });
 });

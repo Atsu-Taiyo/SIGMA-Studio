@@ -95,15 +95,16 @@ export function drawGraph3DStill(spec: Graph3DSpec, box: Size): Graph3DStillDraw
 }
 
 /**
- * Draws the figure as densely as it was authored, or not at all: for a page that has a picture of its own,
- * possibly the right one, which a coarser drawing could replace with less.
+ * Draws the figure as densely as it was authored and with nothing to report, or not at all: for a page
+ * that has a picture of its own, possibly the right one, which any lesser drawing could replace with less.
  */
 export function drawGraph3DStillAsAuthored(spec: Graph3DSpec, box: Size): Graph3DStillDrawing {
   const size = roundSize(box);
   const painting = size && paintGraph3DScene(spec, size);
   if (!painting) return { svg: null, problems: [{ kind: "failed" }] };
   if (painting.svg === null) return { svg: null, problems: [{ kind: "tooDense" }] };
-  return finishDrawing(spec, painting, [], size);
+  const { svg, problems } = finishDrawing(spec, painting, [], size);
+  return { svg: problems.length === 0 ? svg : null, problems };
 }
 
 /** Null for a figure with no area to draw on. */

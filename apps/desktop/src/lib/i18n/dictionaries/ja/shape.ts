@@ -575,7 +575,9 @@ export const shape = {
     failed: "描けなかったため、{{outcome}}。編集画面でその図を選ぶと、描き直した絵に替わります。",
     rough: "{{parts}}の形が正しく描けていません。編集画面でその図を選ぶと、描き直した絵に替わります。",
     unseen: "{{parts}}は、何も写っていません。式に合う点が範囲の中に無いか、小さすぎて描けなかった可能性があります。編集画面でその図を選んで確かめてください。",
+    unseenKept: "{{parts}}は、描き直しても何も写らないため、{{outcome}}。式に合う点が範囲の中に無いか、小さすぎて描けなかった可能性があります。編集画面でその図を選んで確かめてください。",
     missing: "{{parts}}は、計算できないため描かれていません（{{reason}}）。",
+    missingKept: "{{parts}}を計算できないため、{{outcome}}（{{reason}}）。",
   },
   graph3d: {
     menuSettings: "3D教材の設定…", previewFileName: "3D教材プレビュー.png", animationFileName: "3D教材アニメーション.png",

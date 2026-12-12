@@ -514,7 +514,9 @@ export const shape = {
     failed: "it could not be drawn, so {{outcome}}. Select the figure in the editor to redraw its picture.",
     rough: "{{parts}} did not keep its shape. Select the figure in the editor to redraw its picture.",
     unseen: "nothing of {{parts}} can be seen. Its formula may hold nowhere in the range, or it may be too small to draw. Select the figure in the editor to check.",
+    unseenKept: "nothing of {{parts}} can be seen when the figure is redrawn, so {{outcome}}. Its formula may hold nowhere in the range, or it may be too small to draw. Select the figure in the editor to check.",
     missing: "{{parts}} is missing because it cannot be calculated: {{reason}}",
+    missingKept: "{{parts}} cannot be calculated, so {{outcome}}: {{reason}}",
   },
   graph3d: {
     menuSettings: "3D figure settings…", previewFileName: "3D figure preview.png", animationFileName: "3D figure animation.png",
