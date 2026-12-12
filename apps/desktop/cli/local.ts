@@ -170,7 +170,11 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     const issues = getDocumentIssues(document);
     const warnings = create ? {} : { warnings: formulaWarnings(document) };
     if (issues.length) return issueResult(issues, warnings);
-    const saved = create ? await interruptible(signal => save(file, document, signal)) : info;
+    const saved = create ? await interruptible(signal => save(file, document, signal)).catch((error: unknown) => {
+      if (!(error instanceof AgentCliError && error.code === "INTERRUPTED")) throw error;
+      throw new AgentCliError("INTERRUPTED", `作成を中断しました。${file} に作成途中のファイルが残っていることがあります。開いて内容を確かめてから、不要な場合だけ削除してください。`,
+        "保存先のファイルを開いて内容を確認してください。別の教材なら残し、別のファイル名で作成してください。");
+    }) : info;
     return { output: { ok: true, data: { file: saved, issues, ...warnings } } };
   }
   if (verb === "pdf" || verb === "preview") {

@@ -1,7 +1,7 @@
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { randomUUID } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
-import { link, lstat, mkdir, mkdtemp, open, readFile, readdir, rm, unlink, writeFile, type FileHandle } from "node:fs/promises";
+import { link, lstat, mkdir, mkdtemp, open, readFile, readdir, rm, writeFile, type FileHandle } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { atomicRename } from "./atomic-rename";
@@ -99,19 +99,14 @@ async function publishNew(staged: string, file: string, data: string, signal?: A
     await link(staged, file);
   } catch (error) {
     if (!unsupported(error) && !["EPERM", "EXDEV", "EMLINK"].includes(code(error))) throw error;
-    // exFAT has no hard links. Keep the exclusive handle until cleanup so an
-    // interrupted writer never unlinks another writer's replacement.
+    // exFAT has no hard links. Never unlink the public name on failure:
+    // a concurrent export could already have replaced it.
     signal?.throwIfAborted();
     const created = await open(file, "wx", 0o600);
     try {
       await created.writeFile(data, { signal });
       await created.sync();
       signal?.throwIfAborted();
-    } catch (failure) {
-      const ours = await created.stat({ bigint: true });
-      const current = await lstat(file, { bigint: true }).catch(() => undefined);
-      if (ours.ino !== BigInt(0) && ours.dev === current?.dev && ours.ino === current.ino) await unlink(file);
-      throw failure;
     } finally {
       await created.close();
     }
