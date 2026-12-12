@@ -1,9 +1,20 @@
 ---
 name: sigma
-description: sigma、シグマ、SIGMA Studio、教材について頼まれたときに使う。SIGMA Studio の共有教材を探す、読む、編集する、PDF や適用前プレビューを作る。
+description: sigma、シグマ、SIGMA Studio、教材について頼まれたときに使う。手元の .sigma と共有教材を読み、編集・検査して PDF とページ画像を作る。
 ---
 
 # SIGMA Studio の教材を扱う
+
+## 手元の .sigma
+
+パスが対象なら `node sigma.cjs help local` を使う。ログイン・status・共有サーバー・アプリ起動は不要。以下の例では `node sigma.cjs` を省略する。
+
+1. 新規は `local create a.sigma --title 教材名`。完成した SigmaDoc JSON を使うなら `local create a.sigma --input-file document.json`。既存ファイルは置き換えない。
+2. `local read a.sigma --full` と `local tools insert_content` で本文と入力形式を読む。共有用と同じ公開ツールに、直前の data.file.revision を expectedRevision として渡す。fileId は省略できる。図表の公式スキルは下の一覧を参照する。
+3. `local call a.sigma insert_content --input-file input.json --dry-run` で変更を確かめ、反映するときだけ --dry-run を外す。削除には利用者の許可と --yes が必要。競合時は再読込して編集内容から見直す。
+4. `local check a.sigma` で形式と数式を調べ、`local preview a.sigma --pdf a.pdf --png-dir pages` で紙面を実見する。画像の出力先は空か新規のフォルダを使う。
+
+## 共有教材
 
 1. macOS または Linux（x64 / arm64）にユーザーが指定した `sigma.cjs` を配置し、Node.js 24 を使う。`install-sigma.sh` は SHA-256 検証のあとに Chromium の有無も確かめ、不足していればヘッドレスシェルを導入する（Linux では root 実行時のみ `--with-deps` で OS ライブラリも入れ、非 root では `sudo` を使わずヘッドレスシェルのみ入れて不足時用の `install-deps` コマンドを案内する。非 root で `sudo` を使って OS ライブラリまで入れたい場合は `--with-deps` を明示する）。エージェント用トークンは secret から `SIGMA_AGENT_TOKEN` に設定する。会話やコマンドの引数には書かない。まず `node sigma.cjs status` で権限、対象範囲、有効期限を確認する。`AGENT_TOKENS_UNSUPPORTED` が返ったら、接続先のサーバーがまだエージェント用トークンに対応していないと利用者に伝えて止める。
 2. 書き込みや無人処理を始める前に、`node sigma.cjs doctor`（ローカルの Node.js 24・Chromium・PDF 表示部品・同梱フォント確認）または `preflight --profile juku-math --document <fileId> --json --non-interactive`（必須スキル・対象教材の編集権限・PDF レンダラーの事前確認。`--document` 省略時はトークン権限のみ確認）を実行する。Chromium が無ければ、利用者の確認を取ってから `setup-chromium`（ヘッドレスシェル、約 200MB。非 root Linux では `sudo` を使わない。OS ライブラリまで入れるときは利用者の確認の上で `setup-chromium --with-deps` または `install-deps` を実行する）または `error.nextAction` のコマンドで導入する。

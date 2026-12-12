@@ -204,7 +204,7 @@ export const error = {
       texWriteFailed: "TeXのZIPファイルを保存先に書き込めませんでした（{{code}}）。ファイルを閉じるか、別の名前や場所を選んで、もう一度お試しください。",
       exportTex: "TeXを書き出し",
       exportPdf: "PDFを書き出し",
-      openSigmaDoc: "SigmaDocファイルを開く",
+      sourceBusy: "教材を保存中です。もう一度開いてください。", sourceChanged: "教材が更新されました。もう一度開いてください。", openSigmaDoc: "SigmaDocファイルを開く",
       importDocument: "教材ファイルをインポート",
       documentFiles: "教材ファイル",
       importOtherDocument: "他の形式の教材ファイルをインポート",
