@@ -124,7 +124,7 @@ export class ExternalDocumentOpenQueue {
     return entry.created as Promise<T>;
   }
 
-  async readNext(): Promise<DesktopExternalDocument | null> {
+  async readNext(readSource?: (file: string) => Promise<Buffer>): Promise<DesktopExternalDocument | null> {
     const entry = this.pending[0];
     if (!entry) return null;
     if (entry.received) {
@@ -137,7 +137,7 @@ export class ExternalDocumentOpenQueue {
     try {
       // Avoid reading directories, pipes or devices delivered by a file activation.
       if (!(await fs.stat(entry.filePath)).isFile()) throw new Error("Not a regular file");
-      const data = await fs.readFile(entry.filePath, "utf8");
+      const data = readSource ? (await readSource(entry.filePath)).toString("utf8") : await fs.readFile(entry.filePath, "utf8");
       return { ...entry, data };
     } catch (error) {
       return { ...entry, error: error instanceof Error ? error.message : String(error) };

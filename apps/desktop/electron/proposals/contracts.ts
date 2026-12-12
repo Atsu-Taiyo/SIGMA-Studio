@@ -21,6 +21,11 @@ export type LocalMcpEditProposalStatus = "pending" | "approved" | "rejected" | "
 // に同じ union をミラーした DesktopMcpEditProposalProvider を宣言している (2箇所が上限)。
 export type McpEditProposalProvider = "claude" | "chatgpt" | "antigravity" | "sigma" | "external";
 
+// 表示用の plan を返さない操作にも、提案の保存前に要約を補う。
+export function proposalPlan(plan: string[], summary: string): string[] {
+  return plan.length > 0 ? plan : [summary];
+}
+
 // electron側でこのunionを検証する唯一のバリデータ。sigma-studio-mcp-launch.ts と
 // mcp/sigma-doc-mcp-server-core.ts の両方がこれを使う (重複した if/switch ガードを避けるため)。
 export function parseMcpProposalProvider(value: unknown): McpEditProposalProvider | null {

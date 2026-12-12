@@ -36,6 +36,7 @@ import {
   type LocalMcpEditProposalRequestSelection,
   type McpEditProposalProvider,
 } from "../electron/local-sigma-doc-proposal-store";
+import { proposalPlan } from "../electron/proposals/contracts";
 import { adjustRoomDraftToDocument, type DroppedRoomChange } from "../electron/proposals/room-adjustment";
 import { collectConflictSensitiveBlockIds } from "../electron/proposals/freshness";
 import { mergeWriteWithReadState } from "./sigma-doc-mcp-read-merge";
@@ -162,7 +163,7 @@ import {
   type RenderVisualPreviewDeps,
   type RenderVisualPreviewResult,
 } from "./sigma-doc-mcp-preview";
-import { renderGraph3DPreviewPng } from "./sigma-doc-mcp-graph3d-preview";
+import { renderGraph3DPreviewPng, type SvgRasterizer } from "./sigma-doc-mcp-graph3d-preview";
 import { getFileMetadata, loadDocumentForFile, pruneDocumentLoadCache } from "./sigma-doc-mcp-store";
 import { hasSharedBinding, readSharedDocument, libraryBridgeAuthority } from "../electron/collaboration/local-bridge";
 import { writeRunContextPreviewFile } from "./sigma-doc-mcp-files";
@@ -2791,7 +2792,7 @@ async function runSessionTool(
   const toolResult = prepared.run(session);
   const draft = getSigmaDocAgentSessionDraft(session, {
     summary: toolResult.message,
-    plan: session.toolEvents.map((event) => event.message),
+    plan: proposalPlan(session.toolEvents.map((event) => event.message), toolResult.message),
     changedIds: toolResult.changedIds,
     warnings: toolResult.ok ? [] : [toolResult.message],
   });
@@ -3104,8 +3105,9 @@ function beginGraph3DPreview(
   deps: RenderVisualPreviewDeps,
   writeMode: "proposal" | "dryRun" | undefined,
   resolveTarget: (document: SigmaDocument) => Graph3DPreviewRenderTarget | null,
+  savedDraftRenderer?: SvgRasterizer,
 ): Graph3DPreviewAttempt {
-  if (writeMode === "dryRun") {
+  if (writeMode === "dryRun" && !savedDraftRenderer) {
     // 何も保存しない実行のために、WebGL無しの描画とラスタライズの時間を払わない。
     return { describe: (result) => result };
   }
@@ -3120,7 +3122,8 @@ function beginGraph3DPreview(
       const preview = await renderGraph3DPreviewPng(deps, target.spec, {
         width: target.width,
         height: target.height,
-      });
+      }, savedDraftRenderer);
+      if (preview.source === "none" && savedDraftRenderer) throw new Error(preview.warnings.join("\n"));
       outcome = { source: preview.source, warnings: preview.warnings };
       return preview.source === "none"
         ? {}
@@ -3266,6 +3269,8 @@ async function runMutationTool(
 export const SIGMA_DOC_MCP_SERVER_INSTRUCTIONS = "Sigma Studio のローカル教材を読み書きするMCPサーバーです。SigmaDoc JSONが正本で、Tiptap JSON・HTML・LaTeX全文・overlay編集スナップショットは正本ではありません。書き込みツールは教材を直接保存せず、アプリで承認する提案を作ります。進め方とツールの使い分けは、アプリが渡すプロンプトと各ツールの説明に従ってください。";
 
 export interface CreateSigmaDocMcpServerOptions {
+  /** A local CLI save consumes the draft directly without storing an MCP proposal. */
+  savedDraftRenderer?: () => SvgRasterizer | undefined;
   renderVisualPreviewDeps?: RenderVisualPreviewDeps;
   confirmDestructiveTools?: () => boolean;
   warmProposalIndex?: boolean;
@@ -5256,6 +5261,7 @@ registerTool(
       renderVisualPreviewDeps,
       args.writeMode,
       (document) => resolveGraph3DUpdatePreviewTarget(document, toolArgs),
+      options.savedDraftRenderer?.(),
     );
     const result = await runDraftTool({
       fileId: args.fileId,
@@ -6089,6 +6095,7 @@ registerTool(
       args.writeMode,
       // 挿入する図は引数だけで決まる (土台はpreset)。文書は要らないので受け取らない。
       () => resolveGraph3DInsertPreviewTarget(toolArgs),
+      options.savedDraftRenderer?.(),
     );
     const result = await runDraftTool({
       fileId: args.fileId,

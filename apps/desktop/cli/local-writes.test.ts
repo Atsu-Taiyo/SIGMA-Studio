@@ -1,0 +1,155 @@
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { isWriteCapableMcpToolName } from "../electron/ai-edit-shared";
+import { runSigma } from "./sigma";
+import * as chromium from "./chromium";
+import * as graphPreview from "../mcp/sigma-doc-mcp-graph3d-preview";
+import { interruptedExitCode } from "./interruption";
+
+let directory: string;
+let file: string;
+let revision: number;
+const local = (...args: string[]) => runSigma(["local", ...args]);
+const used = new Set<string>();
+const read = async () => JSON.parse(await readFile(file, "utf8"));
+async function write(name: string, input: object) {
+  const args = ["call", file, name, "--input", JSON.stringify({ expectedRevision: revision, ...input })];
+  const initial = await readFile(file);
+  expect((await local(...args, "--dry-run"))?.output, name).toMatchObject({ ok: true, data: { draft: { plan: expect.arrayContaining([expect.any(String)]) } } });
+  expect(await readFile(file)).toEqual(initial);
+  const result = await local(...args, "--yes");
+  expect(result?.output, name + " " + JSON.stringify(result?.output).slice(0, 400)).toMatchObject({ ok: true, data: { revision: expect.any(Number) } });
+  const next = (result!.output as { data: { revision: number } }).data.revision;
+  expect(next, name).not.toBe(revision);
+  revision = next;
+  expect((await local("read", file, "--full"))?.output, name).toMatchObject({ ok: true, data: { file: { revision } } });
+  used.add(name);
+  return read();
+}
+
+beforeEach(async () => {
+  vi.stubEnv("SIGMA_AGENT_TOKEN", undefined);
+  vi.stubEnv("SIGMA_COLLABORATION_URL", "invalid");
+  directory = await mkdtemp(path.join(os.tmpdir(), "sigma-writes-"));
+  file = path.join(directory, "教材.sigma");
+  const result = await local("create", file);
+  revision = (result!.output as { data: { file: { revision: number } } }).data.file.revision;
+});
+afterEach(async () => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  await rm(directory, { recursive: true, force: true });
+});
+
+const insert = () => write("insert_content", { targetId: "END_OF_DOCUMENT", content: { format: "markdown", markdown: "追記" } });
+
+it.skipIf(process.platform !== "darwin")("keeps Finder attributes, ACL and owner on replacement", async () => {
+  execFileSync("xattr", ["-w", "org.example.review", "persist", file]);
+  execFileSync("chmod", ["+a", os.userInfo().username + " allow readattr", file]);
+  const acl = () => execFileSync("ls", ["-le", file], { encoding: "utf8" }).split("\n").slice(1);
+  const before = acl();
+  const { uid, gid, mode } = await stat(file);
+  await insert();
+  expect.soft(acl()).toEqual(before);
+  expect(await stat(file)).toMatchObject({ uid, gid, mode });
+  expect(execFileSync("xattr", ["-p", "org.example.review", file], { encoding: "utf8" }).trim()).toBe("persist");
+});
+
+it.each(["move", "delete"])("saves organize_blocks %s", async action => {
+  const { content: [first, second] } = await insert();
+  const edit = { action, blockIds: [second.id], ...(action === "move" ? { targetId: first.id, position: "before" } : {}) };
+  const { content } = await write("organize_blocks", { edit });
+  expect(content.map((block: { id: string }) => block.id)).toEqual(action === "move" ? [second.id, first.id] : [first.id]);
+});
+
+it("edits text, problems and layouts", async () => {
+  const blockId = (await read()).content[0].id;
+  await write("edit_text", { edit: { action: "update", blockId, pagination: { break: true } } });
+  await write("edit_problem", { edit: { action: "create", targetId: blockId, prompt: ["問"], solution: ["解"] } });
+  await write("update_page_layout", { orientation: "landscape" });
+  await write("update_column_layout", { scope: "document", columnCount: 2, columnGapMm: 6 });
+});
+
+it("deletes a shape", async () => {
+  const targetId = (await read()).content[0].id;
+  const inserted = await write("insert_shape", { targetId, kind: "text", text: "注記", x: 100, y: 100 });
+  const id = inserted.pageLayout.overlay.overlaySnapshot.shapes[0].id;
+  const doc = await write("delete_shapes", { shapeIds: [id] });
+  expect(doc.pageLayout.overlay.overlaySnapshot.shapes).toHaveLength(0);
+});
+
+it("updates and aligns shapes", async () => {
+  const targetId = (await read()).content[0].id;
+  for (const x of [100, 200]) await write("insert_shape", { targetId, kind: "text", text: "注記", x, y: 100 });
+  const [a, b] = (await read()).pageLayout.overlay.overlaySnapshot.shapes;
+  await write("update_shape", { shapeId: a.id, color: "#ff0000" });
+  await write("align_shapes", { shapeIds: [a.id, b.id], mode: "left" });
+});
+
+it("updates a table and graph", async () => {
+  const targetId = (await read()).content[0].id;
+  const table = await write("insert_table", { targetId, kind: "plain", cells: [["a", "b"], ["1", "2"]] });
+  await write("update_table", { shapeId: table.pageLayout.overlay.overlaySnapshot.shapes[0].id, cellPatches: [{ row: 1, col: 1, content: "3" }] });
+  const graph = await write("insert_graph", { targetId, curves: [{ id: "c_1", expr: "x" }] });
+  const shapeId = graph.pageLayout.overlay.overlaySnapshot.shapes.find((shape: { type: string }) => shape.type === "graph2dShape").id;
+  await write("update_graph", { shapeId, curves: [{ id: "c_1", expr: "x^2" }] });
+});
+
+it("updates and converts an SVG", async () => {
+  const targetId = (await read()).content[0].id;
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 80"><rect x="5" y="5" width="30" height="20" fill="#ff0000"/></svg>';
+  const doc = await write("insert_svg_image", { targetId, svg, w: 200 });
+  const shapeId = doc.pageLayout.overlay.overlaySnapshot.shapes[0].id;
+  await write("update_svg_image", { shapeId, svg: svg.replace("#ff0000", "#0000ff") });
+  await write("convert_svg_image", { shapeId });
+});
+
+it("embeds the still only on actual graph3d saves", async () => {
+  const targetId = (await read()).content[0].id;
+  const input = { targetId, preset: "sphereTetrahedron" };
+  const dry = await local("call", file, "insert_graph3d", "--input", JSON.stringify({ expectedRevision: revision, ...input }), "--dry-run");
+  expect(dry?.output).toMatchObject({ ok: true });
+  expect(JSON.stringify(dry)).not.toContain("data:image/png");
+  const doc = await write("insert_graph3d", input);
+  const shapeId = doc.pageLayout.overlay.overlaySnapshot.shapes[0].id;
+  expect.soft(JSON.stringify(doc).includes("data:image/png")).toBe(true);
+  const updated = await write("update_graph3d", { shapeId, camera: { position: { x: 5, y: 5, z: 5 } } });
+  expect(JSON.stringify(updated).includes("data:image/png")).toBe(true);
+}, 60000);
+
+it("honors SIGTERM during Chromium cleanup after a graph3d PNG was returned", async () => {
+  const before = new Set(process.listeners("SIGTERM"));
+  const initial = await readFile(file);
+  const render = graphPreview.renderGraph3DPreviewPng;
+  vi.spyOn(graphPreview, "renderGraph3DPreviewPng").mockImplementation((deps, spec, size, fallback) =>
+    render({ ...deps, loadResvg: async () => null }, spec, size, fallback));
+  vi.spyOn(chromium, "findChromium").mockReturnValue("fake-chromium");
+  const close = vi.fn(async () => {
+    // Deliver to the CLI listener only, as in interruption.test.ts.
+    process.listeners("SIGTERM").find(listener => !before.has(listener))!("SIGTERM");
+  });
+  const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+  vi.spyOn(chromium.Chromium, "launch").mockResolvedValue({
+    send: async () => ({ targetId: "target", sessionId: "session", result: { value: png } }),
+    close,
+  } as unknown as chromium.Chromium);
+  const result = await local("call", file, "insert_graph3d", "--input", JSON.stringify({
+    expectedRevision: revision, targetId: (await read()).content[0].id, preset: "sphereTetrahedron",
+  }));
+  expect(close).toHaveBeenCalledOnce();
+  expect.soft(result).toMatchObject({ output: { ok: false, error: { code: "INTERRUPTED" } } });
+  expect.soft(interruptedExitCode()).toBe(143);
+  expect((await readFile(file)).equals(initial)).toBe(true);
+});
+
+it("exercises every public write tool", async () => {
+  const tools = (await local("tools"))!.output as { tools: { name: string }[] };
+  expect(used).toEqual(new Set(tools.tools.map(tool => tool.name).filter(isWriteCapableMcpToolName)));
+});
+
+it("does not accept --title on shared reads", async () => {
+  expect(await runSigma(["list", "--title", "題"])).toMatchObject({ output: { error: { code: "INVALID_INPUT" } } });
+});

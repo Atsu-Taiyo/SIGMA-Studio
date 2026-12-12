@@ -63,6 +63,7 @@ import {
   type RevertPlanResult,
   type SelectiveRevertBatchDraft,
   type RestoreProposalResult,
+  proposalPlan,
   selectGroupRepresentatives,
 } from "./proposals/contracts";
 import {
@@ -2748,9 +2749,7 @@ function parseProposalDraftAtCreation(input: Pick<LocalMcpEditProposalCreateInpu
   // 通しつつ、空planだけは同じ入力のsummaryから正規化して永続化する。
   return parseAiEditSessionDraft({
     ...input.draft,
-    plan: input.draft.plan.length > 0
-      ? input.draft.plan
-      : [input.summary || input.draft.summary || "AI編集提案"],
+    plan: proposalPlan(input.draft.plan, input.summary || input.draft.summary || "AI編集提案"),
   });
 }
 
