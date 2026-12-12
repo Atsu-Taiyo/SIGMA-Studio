@@ -163,7 +163,8 @@ export function AgentTokensDialog({ actorId, bridge, onClose }: {
                               </Button>}
                             </Inline>
                             <dl className={styles.details}>
-                              <TokenDetail label={t("collaboration.agentTokens.access")} value={t(`collaboration.agentTokens.${token.access}`)} />
+                              <TokenDetail label={t("collaboration.agentTokens.access")} value={token.access === "write" && token.canCreate
+                                ? t("collaboration.agentTokens.writeCreate") : t(`collaboration.agentTokens.${token.access}`)} />
                               <TokenDetail label={t("collaboration.agentTokens.scope")} value={token.nodeIds === null
                                 ? t("collaboration.agentTokens.all")
                                 : targets && "value" in targets
@@ -232,6 +233,7 @@ function IssueAgentTokenDialog({ targets, retryTargets, create, onCreated, onClo
   const fieldId = useId();
   const [name, setName] = useState("");
   const [access, setAccess] = useState<AgentTokenAccess>("write");
+  const [canCreate, setCanCreate] = useState(false);
   const [scope, setScope] = useState<"all" | "selected">("all");
   const [checked, setChecked] = useState<string[]>([]);
   const [search, setSearch] = useState("");
@@ -284,7 +286,8 @@ function IssueAgentTokenDialog({ targets, retryTargets, create, onCreated, onClo
             event.preventDefault();
             if (!valid || busy || failure) return;
             setBusy(true);
-            void create({ label: name.trim(), access, nodeIds: scope === "all" ? null : nodeIds, expiresInDays }).then(
+            void create({ label: name.trim(), access, ...(access === "write" && canCreate ? { canCreate: true } : {}),
+              nodeIds: scope === "all" ? null : nodeIds, expiresInDays }).then(
               result => { onCreated(result.token); setSecret(result.secret); },
               error => setFailure(errorKey(error, "createError")),
             ).finally(() => setBusy(false));
@@ -306,11 +309,15 @@ function IssueAgentTokenDialog({ targets, retryTargets, create, onCreated, onClo
                 <legend>{t("collaboration.agentTokens.access")}</legend>
                 <Inline wrap>
                   {(["read", "write"] as const).map(value => <label key={value}>
-                    <input type="radio" name={`${fieldId}-access`} checked={access === value} onChange={() => setAccess(value)} />
+                    <input type="radio" name={`${fieldId}-access`} checked={access === value} onChange={() => { setAccess(value); setCanCreate(false); }} />
                     {t(`collaboration.agentTokens.${value}`)}
                   </label>)}
                 </Inline>
                 {access === "write" && <p className={styles.note}>{t("collaboration.agentTokens.writeHint")}</p>}
+                {access === "write" && <label>
+                  <input type="checkbox" name="canCreate" checked={canCreate} onChange={event => setCanCreate(event.currentTarget.checked)} />
+                  {t("collaboration.agentTokens.canCreate")}
+                </label>}
               </fieldset>
               <fieldset className={styles.fieldset} disabled={busy}>
                 <legend>{t("collaboration.agentTokens.scope")}</legend>

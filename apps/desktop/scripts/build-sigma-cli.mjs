@@ -5,6 +5,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { collectPrintAssets, packPrintAssets, PRINT_ARCHIVE_PREFIX, PRINT_ARCHIVE_SUFFIX } from "./sigma-print-assets.mjs";
+import { createBuildOptions } from "../../../packages/viewer/scripts/build-options.mjs";
+import { buildViewerStyles } from "../../../packages/viewer/scripts/build.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(import.meta.url);
@@ -106,6 +108,17 @@ if (addon) {
 
 // `import.meta.main` (Node 24.2+): a path comparison misses a script run through a symbolic link, since
 // import.meta.url resolves the link while process.argv[1] keeps it.
+async function flowAssets() {
+  const options = createBuildOptions();
+  const { outputFiles } = await build({
+    ...options, entryPoints: { flow: options.entryPoints.server }, external: [], write: false,
+    format: "iife", globalName: "SigmaFlow", splitting: false,
+  });
+  const styles = await buildViewerStyles();
+  return [...outputFiles, ...styles].filter(file => !/\.(woff|ttf|eot)$/.test(file.path))
+    .map(file => ({ path: "flow/" + path.relative(options.outdir, file.path).split(path.sep).join("/"), bytes: Buffer.from(file.contents) }));
+}
+
 if (import.meta.main) {
   // `--require-pdf` (CI and anything distributed): fail instead of building a CLI that cannot print.
   const requirePdf = process.argv.includes("--require-pdf");
@@ -115,6 +128,7 @@ if (import.meta.main) {
     console.error("out/print.html がありません。先に NEXT_PUBLIC_TARGET=desktop で next build を実行してください。");
     process.exit(1);
   }
+  if (printFiles) printFiles.push(...await flowAssets());
   const printArchive = printFiles && packPrintAssets(printFiles).toString("base64");
   if (printArchive) {
     const raw = printFiles.reduce((total, file) => total + file.bytes.length, 0);

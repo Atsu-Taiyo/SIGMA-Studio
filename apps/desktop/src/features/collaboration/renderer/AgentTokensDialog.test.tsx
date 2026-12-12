@@ -155,7 +155,7 @@ it("caps a selection at 100 shared items and re-enables choices on deselection",
   await click(button("トークンを発行"));
   await click(button("Grok Bot"));
   await click(dialog().querySelectorAll<HTMLInputElement>('input[type="radio"]')[3]);
-  const choices = Array.from(dialog().querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+  const choices = Array.from(dialog().querySelectorAll<HTMLInputElement>('input[type="checkbox"]:not([name="canCreate"])'));
   await act(async () => choices.slice(0, 100).forEach(choice => choice.click()));
   expect(choices[100].disabled).toBe(true);
   expect(dialog().querySelector('[role="status"]')?.textContent).toContain("100件まで");
@@ -191,6 +191,21 @@ it("uses the Muse suggestion as the issued token's name", async () => {
   expect(bridge.create).toHaveBeenCalledExactlyOnceWith("actor", { label: "Muse", access: "write", nodeIds: null, expiresInDays: 90 });
   await click(button("閉じる"));
   expect(dialog().querySelector("li")?.textContent).toContain("Muse");
+});
+
+it("only grants creation on explicit opt-in and identifies it in the list", async () => {
+  const bridge = fixture();
+  bridge.create.mockResolvedValue({ token: { ...token, access: "write", canCreate: true }, secret });
+  await mount(bridge);
+  await click(button("トークンを発行"));
+  await click(button("Muse"));
+  const choice = dialog().querySelector<HTMLInputElement>('input[name="canCreate"]')!;
+  expect(choice.checked).toBe(false);
+  await click(choice);
+  await click(button("トークンを発行"));
+  expect(bridge.create).toHaveBeenCalledWith("actor", expect.objectContaining({ access: "write", canCreate: true }));
+  await click(button("閉じる"));
+  expect(dialog().textContent).toContain("読み取り・編集・新規作成");
 });
 
 it("shows service and account states without treating an error as an empty list", async () => {

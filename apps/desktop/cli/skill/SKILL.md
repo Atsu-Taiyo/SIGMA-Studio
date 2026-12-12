@@ -5,6 +5,20 @@ description: sigma、シグマ、SIGMA Studio、教材について頼まれた�
 
 # SIGMA Studio の教材を扱う
 
+## まず 1 問と解答を PDF にする
+
+Linux / macOS に Node.js 24 と配布用の `sigma.cjs` を用意する。紙面には Chromium が必要。`node sigma.cjs doctor --chromium-only` で確認する。不足時は利用者の許可を得て `node sigma.cjs setup-chromium` で導入する。
+
+1. 手元なら `node sigma.cjs local create lesson.sigma --title 方程式` で始める。ログインは不要。共有先に作る場合だけ、作成を許可したトークンを SIGMA_AGENT_TOKEN に設定するか `node sigma.cjs login < token-file` で保存し、`node sigma.cjs create 方程式 --parent <共有フォルダのID>` で作る。返った data.fileId を使い `node sigma.cjs read <fileId>` で読む。
+2. 作成または読み取りの data.file.revision を下の 123 に入れて input.json に保存する。共有の場合だけ最上位に `"fileId":"取得したID"` も入れる。
+
+```json
+{"expectedRevision":123,"edit":{"action":"create","targetId":"END_OF_DOCUMENT","prompt":["方程式 x+2=5 を解け。"],"answerTex":"x=3","solution":["両辺から 2 を引くと x=3 となる。"]}}
+```
+
+3. 手元は `node sigma.cjs local call lesson.sigma edit_problem --input-file input.json`、共有は `node sigma.cjs call edit_problem --input-file input.json` で保存する。手元は `node sigma.cjs local check lesson.sigma --paper`、共有は `node sigma.cjs call validate_local_document --input '{"fileId":"取得したID"}'` で検査する。
+4. 手元は `node sigma.cjs local preview lesson.sigma --pdf lesson.pdf --png-dir pages`、共有は `node sigma.cjs pdf <fileId> lesson.pdf` で出力する。PDF の問題と解答を確かめる。手元で仕上げてから共有する場合は `node sigma.cjs create 方程式 --from lesson.sigma --parent <共有フォルダのID>` を使う。応答を失ったら引数・トークン・状態ディレクトリを変えずに再実行する。
+
 ## 手元の .sigma
 
 パスが対象なら `node sigma.cjs help local` を使う。ログイン・status・共有サーバー・アプリ起動は不要。以下の例では `node sigma.cjs` を省略する。
@@ -12,7 +26,8 @@ description: sigma、シグマ、SIGMA Studio、教材について頼まれた�
 1. 新規は `local create a.sigma --title 教材名`。完成した SigmaDoc JSON を使うなら `local create a.sigma --input-file document.json`。既存ファイルは置き換えない。
 2. `local read a.sigma --full` と `local tools insert_content` で本文と入力形式を読む。共有用と同じ公開ツールに、直前の data.file.revision を expectedRevision として渡す。fileId は省略できる。図表の公式スキルは下の一覧を参照する。
 3. `local call a.sigma insert_content --input-file input.json --dry-run` で変更を確かめ、反映するときだけ --dry-run を外す。削除には利用者の許可と --yes が必要。競合時は再読込して編集内容から見直す。
-4. `local check a.sigma` で形式と数式を調べ、`local preview a.sigma --pdf a.pdf --png-dir pages` で紙面を実見する。画像の出力先は空か新規のフォルダを使う。
+4. 図は段落を固定先にして `local fit a.sigma --revision 123` で紙面の位置を保存する。画像は `local image a.sigma photo.png --revision 123 --input '{"targetId":"段落ID","w":160}'` を使う。123 は直前の版に置き換える。
+5. `local check a.sigma --paper` で形式・数式と紙面を調べ、`local preview a.sigma --pdf a.pdf --png-dir pages` で紙面を実見する。修正後は `local preview a.sigma --compare-dir pages --png-dir changed` が変化したページだけを保存する。流し表示には `local preview a.sigma --flow-width 360 --png-dir mobile` を使う。出力先は空か新規のフォルダを使う。
 
 ## 共有教材
 

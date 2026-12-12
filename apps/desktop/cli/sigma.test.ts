@@ -530,8 +530,9 @@ it("stops a write token when the shared document is only viewable", async () => 
   expect(approvals).toHaveLength(0);
 });
 
-it("executes each command example in the VM skill against the fake service", async () => {
-  const body = await readSkill();
+it("executes the VM skill's existing-material examples against the fake service", async () => {
+  // The quick start also includes installation, login and new files. Run it in the isolated creation tests.
+  const body = (await readSkill()).split("## 手元の .sigma")[1];
   // Fake print assets and Chromium executable so `doctor` passes in unit tests; real PDF rendering is tested in tests/cli/sigma-pdf.spec.ts.
   const fakePrintDir = path.join(directory, "fake-print-out");
   await mkdir(path.join(fakePrintDir, "_next", "static", "css"), { recursive: true });

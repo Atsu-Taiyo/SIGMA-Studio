@@ -97,6 +97,22 @@ const IMAGE_NOT_SENT = "利用者に、画像を入れた端末のアプリで�
  * status decides only for a code that is not listed (`statusMeaning`).
  */
 const REFUSALS: Record<RefusalReasonCode | DatabaseCode, ReasonEntry> = {
+  AGENT_CREATION_LIMIT: {
+    message: "教材の作成回数が上限に達しました。", retryable: true,
+    nextAction: "error.details.retryAt 以降に、同じ引数で作成を再開してください。",
+  },
+  CREATION_EXPIRED: {
+    message: "教材の作成を再開できる期限を過ぎました。", retryable: true,
+    nextAction: "同じコマンドで再試行してください。期限切れの予約だけを取り直します。",
+  },
+  FREE_DOCUMENT_LIMIT: {
+    message: "無料で作れる共有教材の上限に達しました。", retryable: false,
+    nextAction: "利用者に既存の共有教材と契約を確認してもらってください。",
+  },
+  PARTICIPANT_LIMIT: {
+    message: "共有先の参加人数が上限に達しました。", retryable: false,
+    nextAction: "所有者に共有先の参加者と契約を確認してもらってください。",
+  },
   // The token, and the server's check of it.
   AGENT_TOKEN_INVALID: TOKEN_REJECTED,
   AUTH_REQUIRED: {
@@ -335,7 +351,10 @@ const REFUSALS: Record<RefusalReasonCode | DatabaseCode, ReasonEntry> = {
   INVALID_WEBHOOK_SIGNATURE: notSent("課金の通知の受け取り"),
   FORBIDDEN: notSent("個人データとワークスペースの保存"),
   INVALID_KEY: notSent("個人データとワークスペースの保存"),
-  PRO_REQUIRED: notSent("個人データとワークスペースの保存"),
+  PRO_REQUIRED: {
+    message: "この操作には所有者の Pro 契約が必要です。", retryable: false,
+    nextAction: "共有先の所有者に契約を確認してもらってください。",
+  },
   REVISION_MISMATCH: notSent("個人データとワークスペースの保存"),
   VOUCHER_MISMATCH: notSent("個人データとワークスペースの保存"),
   INVALID_DISPLAY_NAME: notSent("プロフィール"),
@@ -403,7 +422,10 @@ function refusal(error: CollaborationHttpError): CliFailure {
   const request = failedRequest(error) ?? error.details.action;
   // A check the server throws as a plain error is answered INVALID_REQUEST, with its code as the reason.
   const named = code === "INVALID_REQUEST" && reason && Object.hasOwn(REFUSALS, reason) ? reason : code;
-  const meaning = refusalMeaning(named, failedRequest(error)) ?? statusMeaning(error.status);
+  const retryAt = error.details.retryAt;
+  const meaning = named === "FREE_DOCUMENT_LIMIT" && retryAt
+    ? { message: "作成途中の教材で無料枠が埋まっています。", retryable: true, nextAction: "error.details.retryAt 以降に同じ引数で再試行してください。" }
+    : refusalMeaning(named, failedRequest(error)) ?? statusMeaning(error.status);
   const { missingAssetIds, invalidAssetReferences } = error.details;
   return {
     code,
@@ -412,6 +434,7 @@ function refusal(error: CollaborationHttpError): CliFailure {
     nextAction: meaning.nextAction,
     details: {
       status: error.status,
+      ...(retryAt !== undefined ? { retryAt } : {}),
       ...(reason && reason !== code ? { reason } : {}),
       ...(request ? { request } : {}),
       ...(error.retryAfterMs > 0 ? { retryAfterSeconds: Math.ceil(error.retryAfterMs / 1000) } : {}),

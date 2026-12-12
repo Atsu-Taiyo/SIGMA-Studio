@@ -1390,7 +1390,7 @@ export function getWriteIssues(document: SigmaDocument, before: readonly SigmaDo
 }
 
 /** ID・コメントのアンカーなど、式の外の問題。 */
-function collectStructureIssues(document: SigmaDocument): string[] {
+export function collectStructureIssues(document: SigmaDocument): string[] {
   const issues: string[] = [];
   if (isWhiteboardPageLayout(document.pageLayout) && document.content.length > 0) {
     issues.push(te("schemaRecovery.whiteboardContent"));
