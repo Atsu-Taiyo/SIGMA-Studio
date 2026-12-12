@@ -1,5 +1,5 @@
 import { handleSessionPrompts } from "./session-prompts";
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from "@playwright/test";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { chmod, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
@@ -236,6 +236,13 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
     }
     await expect(renameFailure).toBeHidden();
 
+    // The notice is not cut off, down to the narrowest window the app allows.
+    const expectReadable = async (notice: Locator) => {
+      for (const width of [900, 1400]) {
+        await page.setViewportSize({ width, height: 800 });
+        await expect.poll(() => notice.locator("span").first().evaluate((text) => text.scrollWidth - text.clientWidth), { message: `cut off at ${width}px` }).toBe(0);
+      }
+    };
     // A name that did not arrive outlives the window that gave it, and the app. Nothing sends it but the user.
     const takePage = (next: Page) => {
       page = next;
@@ -253,13 +260,14 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
       await expect(renameFailure).toHaveAttribute("title", new RegExp(`「${name}」`));
       await page.screenshot({ path: testInfo.outputPath(`00-${again === reopenWindow ? "window-reopened" : "restarted"}.png`) });
       expect(renames).toEqual([name]);
+      await expectReadable(renameFailure);
 
       // Not allowed to rename the material, the retry sends nothing, and the window says so.
       changeNode(material.id, { capabilities: { ...capabilities, rename: false } });
       await renameFailure.getByRole("button", { name: "再試行" }).click();
       const denied = page.getByRole("status").filter({ hasText: "権限がなく共有できません" });
       await expect(denied).toHaveAttribute("title", new RegExp(`「${name}」`));
-      expect(await denied.locator("span").first().evaluate((text) => text.scrollWidth - text.clientWidth)).toBe(0);
+      await expectReadable(denied);
       await page.screenshot({ path: testInfo.outputPath("00-rename-denied.png") });
       expect(renames).toEqual([name]);
       changeNode(material.id, { capabilities });

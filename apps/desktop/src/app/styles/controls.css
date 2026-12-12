@@ -845,6 +845,15 @@ button:disabled {
    タイトル行の補助アクションは文字を省いてアイコンだけにし、列の間隔も詰める。名前は title と aria-label に残る。
    サイドバーを開いていない狭い画面 (≤820px) は従来の並びのままにする。 */
 @media (min-width: 821px) {
+  /* 名前を共有できない知らせが出ている間も同じにする。文言が切れると、何が起きたか読めない。 */
+  .app-shell[data-chrome-notice-compact="true"] .menubar-row:has(.shared-title-status) :is(.workspace-open-button, .version-history-button, .report-issue-button) > span {
+    display: none;
+  }
+
+  .app-shell[data-chrome-notice-compact="true"] .menubar-row:has(.shared-title-status) {
+    column-gap: var(--space-xs);
+  }
+
   .app-shell[data-right-dock-open="true"][data-chrome-compact="true"] :is(.workspace-open-button, .version-history-button, .report-issue-button) > span {
     display: none;
   }
