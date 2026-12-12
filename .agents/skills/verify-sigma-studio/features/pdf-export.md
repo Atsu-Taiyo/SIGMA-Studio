@@ -9,6 +9,7 @@
 - `added-font` 「拡張機能」で追加したフォントを使う教材の PDF に、そのフォントが埋め込まれる。
 - `missing-font` この PC に無いアプリ内フォントを使う教材でも、代わりの書体で PDF ができる (#528)。
 - `focus-return` 保存ダイアログを閉じたときにウィンドウへフォーカスが戻っても、保存が止まらない (#549, #550)。
+- `no-guides` 「タイトルを入力」などの入力の案内と「…」ボタンは、プレビューにも PDF にも出ない。
 - `failure-notice` 保存できなかったときは、プレビューの上に理由と「再試行」が出る。
 
 ## How to get to it (user POV)
@@ -30,6 +31,7 @@ Preconditions:
 - **フォーカスが戻る保存 (`focus-return`)。** 追加フォントがある状態で (次の項目)、`sv dialog --save evidence:pdf/focus.pdf --focus-return` にしてから「PDF保存」。「PDFを保存しました」が出て、プレビューの上に `role=alert` が出ない (`sv assert --selector 'role=dialog[name="PDFプレビュー"] >> role=alert' --count 0`)。
 - **追加フォント (`added-font`)。** 「PDFプレビュー」を閉じる。`sv click --role button --name 設定 --exact`、`sv click --role menuitem --name 拡張機能`。フォントのファイルを選ばせる: `sv dialog --open "$(node -p 'require("path").join(require("path").dirname(require.resolve("katex/package.json",{paths:["apps/desktop"]})),"dist/fonts/KaTeX_Main-Regular.ttf")')"`。`sv click --role button --name フォントを追加`。一覧「追加済みフォント」に「KaTeX Main Regular」、状態「フォントを追加しました。」。ダイアログを閉じ、本文の文字を選んでツールバーのフォントのメニューから追加したフォントを選び、上の「プレビュー」「保存」「PDF を読む」を繰り返す。`fonts` に追加したフォントが `embedded: true` で入る。
 - **無いフォント (`missing-font`)。** 別の run で、別の PC で作られた教材を開いて起動する: `sv launch --run pdf-missing --fresh --open .agents/skills/verify-sigma-studio/fixtures/missing-application-font.sigma`。ファイル名がそのまま教材名になるので、タブ「missing-application-font」が開き、本文に「試験開始の鐘がなるまで」が出る。上と同じ手順で PDF を保存し (`--run pdf-missing`)、`sv pdf` で `pageCount` が 1、用紙が 182×257 (B5)、`text` に「試験開始の鐘がなるまで」、`fonts` は代わりの書体だけ (2026-12-07 の macOS では `AAAAAA+HiraKakuProN-W3` の Type3)。
+- **案内が出ない (`no-guides`)。** 枠を挿入して題を空にした教材でプレビューを開き、`sv screenshot` に「タイトルを入力」も入力欄の枠も写らないこと、枠にマウスを乗せても「…」が出ないことを見る。保存した PDF の `pages[].text` に「入力」が無い。
 - **証拠。** `tmp/verify/pdf/evidence/pdf/` に PDF・ページ画像・プレビューのスクリーンショットと snapshot、`commands.log` に操作の順番が残る。
 
 ## Gotchas
@@ -39,4 +41,4 @@ Preconditions:
 - Chromium が作る PDF では、和文の書体が Type3 (字形を PDF の中に描いたもの) になることがある。`sv pdf` は Type3 を `embedded: true` と数える。フォント名は Type3 の場合、PDF に書かれた名前 (例: `AAAAAA+HiraMinProN-W3`) をそのまま出す。
 - `--render` の画像は pdf.js で描いたもの。アプリのプレビューとは描画の仕組みが違うので、1 画素単位の一致は求めない。文字の有無・改ページ・図の位置を見る。
 - `.sigma` を開いて取り込んだ教材の名前は、ファイルの中の題名ではなくファイル名になる。
-- 自動化された回帰の検査: `tests/electron/pdf-export-save-dialog-focus.spec.ts` (#549)、`tests/electron/pdf-export-failure-notice.spec.ts`、`tests/electron/pdf-missing-application-font.spec.ts` (#528)、`tests/electron/pdf-math-fonts.spec.ts`、`tests/electron/pdf-b4-columns.spec.ts`、`tests/electron/print-asset-ready.spec.ts`。
+- 自動化された回帰の検査: `tests/electron/pdf-export-save-dialog-focus.spec.ts` (#549)、`tests/electron/pdf-export-failure-notice.spec.ts`、`tests/electron/pdf-missing-application-font.spec.ts` (#528)、`tests/electron/pdf-math-fonts.spec.ts`、`tests/electron/pdf-b4-columns.spec.ts`、`tests/electron/print-asset-ready.spec.ts`、`tests/electron/pdf-editing-guides.spec.ts` (入力の案内)。

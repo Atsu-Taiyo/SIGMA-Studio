@@ -91,6 +91,12 @@ TeXに移すのは、LuaLaTeXで組めると確かめた形だけでできた式
 9. **確定しないレイアウトを出力しないこと。** タイムアウト時に暫定DOMを切り出さず、`stalled`としてfail-closedにすること。
 10. **標準本文フォントをOSへ委ねないこと。** 標準ゴシックは同梱した`M PLUS 1p`、標準明朝は同梱した`Noto Serif JP`を編集面・プレビュー・PDFで共有し、丸数字・ローマ数字・数学記号などの不足グリフも同梱した`Noto Sans Symbols`と`STIX Two Math`で補うこと。旧SigmaDocが持つ`Yu Mincho`・`Hiragino Mincho ProN`・`MS PMincho`の標準明朝フォールバックは、描画時に`Noto Serif JP`へ解決する。利用者がOS固有フォントを明示的に選んだ箇所だけを例外とする。
 11. **入力UIをレイアウトエンジンにしないこと。** 行内数式は編集中も`renderMathHtml`由来の静的DOMをレイアウト箱として残し、MathLiveはその上に絶対配置する。入力中のTeXも静的DOMへ同期し、行高・折返し・改ページは静的DOMだけで決める。MathLiveのShadow DOM、キャレット層、選択層の寸法を文書レイアウトへ混ぜないこと。これは`\kyoutsuuchoice`だけでなく、分数・前文マクロ・今後追加する数式コマンドにも適用する。
+12. **紙面に出すのは教材の中身だけで、編集のための案内は出さないこと。** 用紙窓は編集画面の複製なので、編集画面に描いた案内は何もしなければ紙面にも出る。次の約束で、プレビュー・サムネイル・PDF・CLIのPDFからまとめて消す（`app/styles/task-and-command-overlays.css` の「Paged render」）。
+    - 入力の案内（「タイトルを入力」など）は、必ず要素の `data-placeholder` を擬似要素の `content: attr(data-placeholder)` で描く。紙面では `.paged-render [data-placeholder]::before / ::after` の1つの規則が消すので、案内を足しても規則を足さなくてよい。`content` に文字を直に書くと `src/app/editing-guides.test.ts` が失敗する。
+    - 消し方は `visibility: hidden`。案内が行の高さに効いている欄（2欄の見出し）があり、箱ごと消すと下の本文と図が編集画面からずれる。同じ理由で、高さに効く案内の文字は画面の言語で変えない（英語で動くCLIのPDFとアプリのPDFの高さが変わる）。
+    - 操作のための `button` は紙面ではすべて隠す。教材の中身を `button` で描かないこと。
+    - 数式の雛形の、まだ何も入れていない欄（`\placeholder{}`）と空の数式の □ は案内なので隠す。作者が書いた `\square`・`\boxed{}`・名前付きの `\placeholder[id]{}` は中身なので出す。
+    - 絵の無い（または古い）3Dグラフは、編集画面では「3D」「プレビュー更新待ち」と出す。紙面はあとから描き直せないので、`PrintedSurfaceContext` を見て図そのものをSVGで描く（`overlay-canvas/graph3d-still.tsx`）。描けないときは空けておく。
 
 ## OutputSession
 
@@ -211,6 +217,8 @@ CLI の PDF の比較は、下の「パリティテスト」の `pdf-editor-pari
 画像は表示倍率1で作るので、macOSの手元、CIのmacOS・Windowsで同じになります。見た目を意図して変えたときは、CI artifact の `-actual.png` を確かめてから基準画像を置き換えます。
 
 `tests/electron/pdf-editor-parity.spec.ts` は、同じOS別jobで実際の編集画面（96 DPI・100%ズーム）の各ページ画像・DOM文字位置と、保存したPDFの96 DPIページ画像・PDF文字位置を直接比較します。対象は短い混在教材、図・2Dグラフ・3D立体・表・ヘッダー/フッター・追加フォントを含む教材、数式密度の高い2段組教材の3種で、非AA画素差・文字位置差 (`dx`/`dy`)・全フォント埋め込み・初回/2回目の所要時間を検証します。100ページ級を含む速度ベンチマークは `SIGMA_PDF_BENCH=1` で `tests/electron/pdf-speed-benchmark.spec.ts` を実行します。
+
+`tests/electron/pdf-editing-guides.spec.ts` は、同じOS別jobで、枠の題・問題の欄・数式・表・図をすべて空にした教材を開き、編集画面には案内が出ること、プレビューとPDFには1つも出ないこと（枠にマウスを乗せても）、作者が書いた空欄は残ること、ページ数・ブロック・図・文字の位置が編集画面と同じことを確かめます。CLIのPDFは `tests/cli/sigma-pdf.spec.ts` が同じ教材で確かめます。
 
 レイアウトに触る変更をしたら、このテストが唯一のゲートです。落ちたらPDFがズレています。
 

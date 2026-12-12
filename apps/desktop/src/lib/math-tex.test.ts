@@ -9,6 +9,7 @@ import {
   toMathLivePreviewTex,
   validateMathTex,
 } from "@/lib/math-tex";
+import { renderMathHtml } from "@/features/rendering/adapters/math-html";
 import { createMathMacroSet } from "@/lib/math-macros";
 import { createMathRenderEnvironment, DEFAULT_MATH_RENDER_ENVIRONMENT } from "@/lib/math-environment";
 
@@ -49,16 +50,29 @@ describe("math template TeX helpers", () => {
 
   it("normalizes Japanese runs before MathLive preview placeholder rendering", () => {
     expect(toMathLivePreviewTex("x=高さ")).toBe(String.raw`x=\text{高さ}`);
-    expect(toMathLivePreviewTex("\\placeholder{}")).toBe("\\class{ML__prompt-atom}{▢}");
+    expect(toMathLivePreviewTex("\\placeholder{}")).toBe("\\class{ML__prompt-atom sigma-math-empty-slot}{▢}");
+  });
+
+  // The paged surface hides `sigma-math-empty-slot`, so the mark decides what is missing from paper.
+  it("marks only the slots nobody filled in, and keeps the mark through sanitizing", () => {
+    const marked = (tex: string) => renderMathHtml(tex, DEFAULT_MATH_RENDER_ENVIRONMENT).includes("sigma-math-empty-slot");
+    expect(marked(String.raw`\frac{\placeholder{}}{34}`)).toBe(true);
+    // `\dots` is the command only KaTeX draws.
+    const fallback = renderMathHtml(String.raw`\dots\placeholder{}`, DEFAULT_MATH_RENDER_ENVIRONMENT);
+    expect(fallback).toContain("katex");
+    expect(fallback).toContain("sigma-math-empty-slot");
+    for (const authored of [String.raw`\square+3`, String.raw`\boxed{\quad}`, "▢", String.raw`\placeholder[a]{}`, String.raw`\placeholder{x}`]) {
+      expect(marked(authored), authored).toBe(false);
+    }
   });
 
   it("keeps anonymous slots unframed and preserves explicit named prompts", () => {
     expect(toMathLivePreviewTex(String.raw`\frac{\placeholder{ }}{34}`))
-      .toBe(String.raw`\frac{\class{ML__prompt-atom}{▢}}{34}`);
+      .toBe(String.raw`\frac{\class{ML__prompt-atom sigma-math-empty-slot}{▢}}{34}`);
     expect(toMathLivePreviewTex(String.raw`\placeholder[answer]{}`))
       .toBe(String.raw`\placeholder[answer]{\square}`);
     const html = convertLatexToMarkupCached(String.raw`\frac{\placeholder{}}{34}`, DEFAULT_MATH_RENDER_ENVIRONMENT);
-    expect(html).toContain('class="ML__prompt-atom"');
+    expect(html).toContain('class="ML__prompt-atom sigma-math-empty-slot"');
     expect(html).toContain("▢");
     expect(html).not.toContain("ML__editablePromptBox");
   });
@@ -174,6 +188,6 @@ describe("math template TeX helpers", () => {
     expect(validateMathTex(tableTex)).toEqual([]);
     expect(validateMathTex(String.raw`\placeholder{}`)).toEqual([]);
     expect(validateMathTex(String.raw`\unknown{x}`)).not.toEqual([]);
-    expect(toKatexPreviewTex(String.raw`\placeholder{}`)).toBe(String.raw`\square`);
+    expect(toKatexPreviewTex(String.raw`\placeholder{}`)).toBe(String.raw`\htmlClass{sigma-math-empty-slot}{\square}`);
   });
 });

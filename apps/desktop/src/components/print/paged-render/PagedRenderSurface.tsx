@@ -4,6 +4,7 @@ import { AlertTriangle, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { EMPTY_OVERLAY_SELECTION, BASE_EDITOR_FONT_SIZE } from "@/components/editor/editor-shell/constants";
+import { PrintedSurfaceContext } from "@/components/editor/overlay-canvas/printed-surface-context";
 import { PageCanvasEditor } from "@/components/editor/PageCanvasEditor";
 import { OverlayReferenceScopeContext } from "@/components/editor/page-canvas/overlay-reference-scope-context";
 import { PrintPaperShimmer } from "@/components/print/PrintPaperShimmer";
@@ -343,6 +344,7 @@ export function PagedRenderSurface({
       {/* Rendered last so that clones resolve their own `url(#…)` references
         * before the staged copy's identical definitions. */}
       <div className="paged-surface-stage" ref={stageRef} aria-hidden="true">
+        <PrintedSurfaceContext.Provider value>
         <OverlayReferenceScopeContext.Provider value={referenceScope}>
         <PageCanvasEditor
           presentation="paged"
@@ -379,6 +381,7 @@ export function PagedRenderSurface({
           onOverlayActionHandled={noop}
         />
         </OverlayReferenceScopeContext.Provider>
+        </PrintedSurfaceContext.Provider>
       </div>
     </div>
   );
