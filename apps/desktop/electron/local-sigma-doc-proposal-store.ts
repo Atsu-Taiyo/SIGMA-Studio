@@ -63,6 +63,7 @@ import {
   type RevertPlanResult,
   type SelectiveRevertBatchDraft,
   type RestoreProposalResult,
+  proposalPlan,
   selectGroupRepresentatives,
 } from "./proposals/contracts";
 import {
@@ -2743,16 +2744,12 @@ function parsePersistedProposalDraft(value: unknown): {
   }
 }
 
-export function proposalPlan(plan: string[], summary: string): string[] {
-  return plan.length > 0 ? plan : [summary || "AI編集提案"];
-}
-
 function parseProposalDraftAtCreation(input: Pick<LocalMcpEditProposalCreateInput, "draft" | "summary">): AiEditSessionDraft {
   // 一部の内部toolは表示用planを別フィールドにだけ持つ。新規提案は保存前に必ずschemaへ
   // 通しつつ、空planだけは同じ入力のsummaryから正規化して永続化する。
   return parseAiEditSessionDraft({
     ...input.draft,
-    plan: proposalPlan(input.draft.plan, input.summary || input.draft.summary),
+    plan: proposalPlan(input.draft.plan, input.summary || input.draft.summary || "AI編集提案"),
   });
 }
 
