@@ -124,7 +124,8 @@ export function establishedBodyFontFamily(content: readonly unknown[]): string |
   return established;
 }
 
-function fontFamilyKey(value: string): string {
+/** 引用符・空白・大文字小文字の違いを除いた並び。書体ごとの名前は `,` で分かれる。 */
+export function fontFamilyKey(value: string): string {
   return value
     .replace(/["']/g, "")
     .split(",")

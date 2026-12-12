@@ -132,6 +132,23 @@ describe("listMarkerOverhangs", () => {
       .toMatch(/^max\(0px, [\d.]+pt \+ -1\.25em\)$/);
   });
 
+  it("等幅の書体では、どの字も後ろの空きも同じ幅で、太字でも変わらない", () => {
+    const fontFamily = "Menlo, Monaco, Consolas, monospace";
+    expect(overhangEm(orderedList("one", 1, {}, { fontFamily }))).toBeCloseTo(3 * 0.62 - 1.25, 5);
+    expect(overhangEm(orderedList("iii", 3, { markerStyle: "parenLowerRoman" }, { fontFamily }))).toBeCloseTo(6 * 0.62 - 2, 5);
+    expect(overhangEm(orderedList("bold", 1, {}, { fontFamily, marks: ["bold"] }))).toBeCloseTo(3 * 0.62 - 1.25, 5);
+    expect(overhangEm(orderedList("bullet", 1, { listType: "bullet" }, { fontFamily }))).toBeCloseTo(2 * 0.62 - 1, 5);
+  });
+
+  it("等幅か分からない書体も、等幅として数える", () => {
+    expect(overhangEm(orderedList("unknown", 1, {}, { fontFamily: '"Some Unknown Face"' }))).toBeCloseTo(3 * 0.62 - 1.25, 5);
+  });
+
+  it("文字に書体が無い番号は、囲む問題や枠の書体で数える", () => {
+    expect(listMarkerOverhangs(orderedList("inherited", 1), true).get("inherited")).toBe("max(0px, 0.61em)");
+    expect(listMarkerOverhangs(orderedList("own", 1, {}, { fontFamily: "serif" }), true).size).toBe(0);
+  });
+
   it("入れ子のリストの番号は、外側の字下げを越えた分だけ外側にも数える", () => {
     const inner = orderedList("inner", 10, { indentEm: 0 });
     const outer = orderedList("outer", 1);

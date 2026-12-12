@@ -33,6 +33,7 @@ import {
   useBoxedInlineRunAlignment,
 } from "@/features/rendering/adapters/react/static";
 import { stripWrappingMarkdownCodeFence } from "@/features/rendering/core";
+import { useFixedPitchContainer } from "./ContainerFontContext";
 import { capInlineNodesForEditorLayout } from "./editor-layout-cap";
 import { useHeadingNumber } from "./HeadingNumberingContext";
 
@@ -488,7 +489,11 @@ function TextFlowStaticList({
     () => markerTypographies ?? listMarkerTypographyDomSpecs(block),
     [block, markerTypographies],
   );
-  const ownMarkerOverhangs = useMemo(() => markerOverhangs ?? listMarkerOverhangs(block), [block, markerOverhangs]);
+  const inheritsFixedPitch = useFixedPitchContainer();
+  const ownMarkerOverhangs = useMemo(
+    () => markerOverhangs ?? listMarkerOverhangs(block, inheritsFixedPitch),
+    [block, inheritsFixedPitch, markerOverhangs],
+  );
   const items = block.items.map((item) => {
     // The marker inherits the `li` font, so the typography of the item's first run has to be
     // handed to `::marker` from here — the run's own span is inside the `li` and cannot reach it.

@@ -99,6 +99,27 @@ const COLUMNS: Block = {
 /** 紙面では何ページにもまたがり、行の切れ目で切った断片として描かれる。 */
 const LONG_LIST = list("long", { count: 60 });
 
+const FIXED_PITCH_FONT = "Menlo, Monaco, Consolas, monospace";
+/** 等幅の書体では `.` も空白も数字と同じ幅を取り、`1.` や `•` から字下げをはみ出す。番号に書体が届く道ごとに 1 組ずつ。 */
+const FIXED_PITCH_MATERIAL: Block[] = [
+  ...fixedPitchLists("run", { fontFamily: FIXED_PITCH_FONT }),
+  ...fixedPitchLists("bold", { fontFamily: FIXED_PITCH_FONT, marks: ["bold"] }),
+  problem("problem", { prompt: fixedPitchLists("problem"), fontFamily: FIXED_PITCH_FONT }),
+  { type: "boxBlock", id: "box", styleId: "simple", frame: { bodyFontFamily: FIXED_PITCH_FONT }, blocks: fixedPitchLists("box") },
+];
+
+function fixedPitchLists(name: string, run?: Block): Block[] {
+  return [
+    paragraph(`${name}_p`),
+    list(`${name}_decimal`, { count: 10, run }),
+    list(`${name}_paren`, { markerStyle: "paren", run }),
+    list(`${name}_roman`, { markerStyle: "parenLowerRoman", count: 8, run }),
+    list(`${name}_upper`, { markerStyle: "parenUpperRoman", count: 8, run }),
+    { ...list(`${name}_bullet`, { run }), listType: "bullet" },
+    list(`${name}_outer`, { run, nested: list(`${name}_inner`, { markerStyle: "parenUpperAlpha", run }) }),
+  ];
+}
+
 for (const width of FLOW_WIDTHS) {
   test(`flow HTML draws every list marker whole at ${width}px`, async ({ page }) => {
     const { renderSigmaDocHtml } = await import("@sigma-studio/viewer/server");
@@ -108,6 +129,19 @@ for (const width of FLOW_WIDTHS) {
 
     await expectWholeMarkers(page, "[data-sigma-doc-flow]");
     // 番号のために左へ広げた分で、ページが横に送れるようにはならない。
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  });
+}
+
+for (const width of FLOW_WIDTHS) {
+  test(`flow HTML draws every list marker whole in a fixed-pitch font at ${width}px`, async ({ page }) => {
+    const { renderSigmaDocHtml } = await import("@sigma-studio/viewer/server");
+    const { html, errors } = renderSigmaDocHtml(createDocument(FIXED_PITCH_MATERIAL));
+    expect(errors).toEqual([]);
+    // 等幅の `(viii)` は、スマホのページの余白より左へ出る。ここでは画面の端で切れない余白を取る。
+    await openHost(page, width, html, 48);
+
+    await expectWholeMarkers(page, "[data-sigma-doc-flow]");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
@@ -293,7 +327,7 @@ async function placeReferenceMarkers(page: Page, rootSelector: string) {
       const paper = item.closest<HTMLElement>(".print-a4-page");
       const scale = paper ? paper.getBoundingClientRect().width / paper.offsetWidth : 1;
 
-      const sample = document.createElement("ol");
+      const sample = document.createElement(ownList.tagName) as HTMLOListElement;
       sample.start = ownList.start + Array.from(ownList.children).indexOf(item);
       if (ownList.dataset.listMarker) {
         sample.dataset.listMarker = ownList.dataset.listMarker;
@@ -309,7 +343,7 @@ async function placeReferenceMarkers(page: Page, rootSelector: string) {
       }
       reference.append(sample);
       return [{
-        label: `${item.dataset.sigmaDocId} (${ownList.dataset.listMarker ?? "decimal"} ${sample.start})`,
+        label: `${item.dataset.sigmaDocId} (${ownList.dataset.listMarker ?? ownList.tagName} ${sample.start})`,
         scale,
         marker: bandBefore(rect, fontSize * scale),
         sample,
@@ -352,10 +386,10 @@ async function measureMarkerInk(page: Page, bands: Band[]): Promise<({ width: nu
   }, { source: `data:image/png;base64,${png.toString("base64")}`, bands });
 }
 
-/** 左右の余白はスマホのページでよくある 16px。`reference` は、切られない番号の見本を置く所。 */
-async function openHost(page: Page, width: number, material: string) {
+/** 左右の余白の既定は、スマホのページでよくある 16px。`reference` は、切られない番号の見本を置く所。 */
+async function openHost(page: Page, width: number, material: string, margin = 16) {
   await page.setViewportSize({ width, height: 900 });
-  await openViewerHost(page, `<style>body{padding:16px}li::marker{color:${MARKER_COLOR} !important}#reference{display:grid;grid-template-columns:repeat(auto-fill,150px)}</style><main id="material">${material}</main><div id="reference" class="sigma-viewer"></div>`);
+  await openViewerHost(page, `<style>body{padding:${margin}px}li::marker{color:${MARKER_COLOR} !important}#reference{display:grid;grid-template-columns:repeat(auto-fill,150px)}</style><main id="material">${material}</main><div id="reference" class="sigma-viewer"></div>`);
 }
 
 function createDocument(content: Block[], columnCount = 1): SigmaDocument {

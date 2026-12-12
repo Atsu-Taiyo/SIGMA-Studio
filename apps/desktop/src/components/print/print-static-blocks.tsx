@@ -4,6 +4,7 @@ import { createContext, Fragment, useContext, type CSSProperties, type ReactNode
 
 import { PrintableRichBlock } from "@/components/print/PrintableRichBlock";
 import { DecoratedStaticBlock } from "@/components/print/static-block-decoration";
+import { ContainerFontProvider } from "@/components/editor/text-flow/ContainerFontContext";
 import { useProblemNumbers } from "@/components/editor/text-flow/ProblemNumberingContext";
 import { useHeadingNumber } from "@/components/editor/text-flow/HeadingNumberingContext";
 import {
@@ -493,14 +494,16 @@ export function PrintBoxBlock({
         </div>
       )}
       <div className="print-box-body">
-        {blocks.map((child) => (
-          <PrintBoxBlockChild
-            key={child.id}
-            block={child}
-            columnGapMm={columnGapMm}
-            mathFractionSizing={mathFractionSizing}
-          />
-        ))}
+        <ContainerFontProvider fontFamily={frame.bodyFontFamily}>
+          {blocks.map((child) => (
+            <PrintBoxBlockChild
+              key={child.id}
+              block={child}
+              columnGapMm={columnGapMm}
+              mathFractionSizing={mathFractionSizing}
+            />
+          ))}
+        </ContainerFontProvider>
       </div>
     </section>
   );
@@ -638,31 +641,33 @@ export function PrintProblemArea({
           </span>
         )}
         <div className={`print-problem-area-body ${showEmptyLeadPlaceholder ? "empty-lead-placeholder" : ""}`}>
-          {showEmptyLeadPlaceholder ? (
-            <div className="print-empty-lead-shell" aria-hidden="true" />
-          ) : (
-            blockSlice ? (
-              <PrintBlock
-                unit={blockSlice}
-                columnGapMm={columnGapMm}
-                mathFractionSizing={mathFractionSizing}
-              />
-            ) : layoutSectionFragment ? (
-              <PrintLayoutSectionFragment
-                unit={layoutSectionFragment}
-                mathFractionSizing={mathFractionSizing}
-              />
-            ) : blocks.map((child) => child.type === "layoutSection" || child.type === "boxBlock" ? (
-              <PrintBlock
-                key={child.id}
-                unit={{ type: "block", id: child.id, block: child, pagination: child.pagination }}
-                columnGapMm={columnGapMm}
-                mathFractionSizing={mathFractionSizing}
-              />
+          <ContainerFontProvider fontFamily={fontFamily}>
+            {showEmptyLeadPlaceholder ? (
+              <div className="print-empty-lead-shell" aria-hidden="true" />
             ) : (
-              <PrintableRichBlock key={child.id} block={child} mathFractionSizing={mathFractionSizing} />
-            ))
-          )}
+              blockSlice ? (
+                <PrintBlock
+                  unit={blockSlice}
+                  columnGapMm={columnGapMm}
+                  mathFractionSizing={mathFractionSizing}
+                />
+              ) : layoutSectionFragment ? (
+                <PrintLayoutSectionFragment
+                  unit={layoutSectionFragment}
+                  mathFractionSizing={mathFractionSizing}
+                />
+              ) : blocks.map((child) => child.type === "layoutSection" || child.type === "boxBlock" ? (
+                <PrintBlock
+                  key={child.id}
+                  unit={{ type: "block", id: child.id, block: child, pagination: child.pagination }}
+                  columnGapMm={columnGapMm}
+                  mathFractionSizing={mathFractionSizing}
+                />
+              ) : (
+                <PrintableRichBlock key={child.id} block={child} mathFractionSizing={mathFractionSizing} />
+              ))
+            )}
+          </ContainerFontProvider>
         </div>
       </div>
     </section>
