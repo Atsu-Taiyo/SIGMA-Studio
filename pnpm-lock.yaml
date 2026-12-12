@@ -50,8 +50,8 @@ importers:
         specifier: 5.5.0
         version: 5.5.0
       tar:
-        specifier: 8.1.4
-        version: 8.1.4
+        specifier: 8.1.5
+        version: 8.1.5
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -5743,8 +5743,8 @@ packages:
     resolution: {integrity: sha512-0QsCa04wk0hddEWM4hSNMtgewhgvFTW+KzMKJzsSIGO2/snEWyaD9s72p9Is8SXHvbd6sxjInzzT39/yxOWTTw==}
     engines: {node: '>=22'}
 
-  tar@8.1.4:
-    resolution: {integrity: sha512-ECla8hXoVFtWxeDk4vZe7841EcAwLBP+W6YqKHZ95O+GEiyw5xI94UF6fKe4jTg+fa+njyf2iaBLtpn3zzPx/g==}
+  tar@8.1.5:
+    resolution: {integrity: sha512-59kJNNa8gqGzB/R+qFijxZx6HY0ItDoEutkEG9BY00b4vbJ9F3QdP4jLg9LkP6sG0fPSBL9wVSCrEhFRHEbjaA==}
     engines: {node: '>=22'}
 
   teex@1.0.1:
@@ -12024,7 +12024,7 @@ snapshots:
 
   tar@8.1.0: {}
 
-  tar@8.1.4: {}
+  tar@8.1.5: {}
 
   teex@1.0.1:
     dependencies:
