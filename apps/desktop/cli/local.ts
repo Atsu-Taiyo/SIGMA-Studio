@@ -3,7 +3,7 @@ import { lstat, mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
-import type { SigmaDocument } from "@/features/document";
+import { pruneUnusedDocumentOverlayAssets, type SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { fitDocument, formulaWarnings, inspectDocument, insertImage, localMaterial } from "./local-layout";
 import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
@@ -256,14 +256,15 @@ async function withLocalServer(runClient: RunClient, options: Options, verb: str
               if (name === "organize_blocks" && (input.edit as { action?: string })?.action === "delete" && !options.yes) {
                 throw new AgentCliError("INVALID_INPUT", "本文の削除には利用者の許可と --yes が必要です。", "許可を確認して --yes を付けてください。");
               }
-              const data = result.structuredContent?.data as { draft?: unknown; documentSummary?: { changedIds?: string[] } };
+              const data = result.structuredContent?.data as { draft?: unknown; documentSummary?: { changedIds?: string[] }; verification?: { preview3d?: { warnings: string[] } } };
               const draft = AiEditSessionDraftSchema.parse(data.draft);
-              const next = parseSigmaDocument({ ...applyCliDraftToDocument(document, draft), updatedAt: new Date().toISOString() });
+              const next = parseSigmaDocument({ ...pruneUnusedDocumentOverlayAssets(applyCliDraftToDocument(document, draft)), updatedAt: new Date().toISOString() });
               const { issues } = getWriteIssues(next, [document]);
               if (issues.length) throw new AgentCliError("DOCUMENT_INVALID", issues.join("\n"), "入力を直し、--dry-run で確かめてください。");
               const saved = await save(file, next, signal, bytes);
               return withToolErrorHandling(async () => ({
                 ok: true, message: "教材を保存しました。", file: saved, revision: saved.revision, changedIds: data.documentSummary?.changedIds,
+                ...(data.verification?.preview3d?.warnings.length ? { warnings: data.verification.preview3d.warnings } : {}),
               }));
             });
           } catch (error) {

@@ -530,11 +530,23 @@
   box-shadow: none;
 }
 
-/* Formatting marks and the empty-body placeholder are editing aids: the PDF drops
- * them through `@media print`, and the on-screen preview (and the thumbnails cut from
- * it) must match the PDF. Both are zero-size decorations, so hiding them moves nothing. */
-.paged-render .text-formatting-mark,
-.paged-render .ProseMirror p.is-editor-empty:first-child::before {
+/* Paper shows what the author put in the material, never what the editor says about it.
+ *
+ * Input guides: every guide is drawn from `data-placeholder` by a pseudo-element, so these two
+ * lines cover the guides there are and the ones added later. `editing-guides.test.ts` fails when a
+ * stylesheet draws words in any other way. */
+.paged-render [data-placeholder]::before,
+.paged-render [data-placeholder]::after,
+/* An empty box title is a floating input field (border, white ground) that the frame does not have.
+ * In a two-cell heading the empty cell is the frame's own band and stays; only its guide goes. */
+.paged-render .sigma-doc-box-title:is(:empty, :has(> br.ProseMirror-trailingBreak:only-child)):not(:is(.box-frame--title-split, .box-frame--title-split > .sigma-doc-box-content) > *),
+/* The slots of a formula template nobody filled in, and a formula with nothing in it. A blank the
+ * author wrote (`\square`, `\boxed{}`, a named prompt) carries neither mark and is printed. */
+.paged-render .sigma-math-empty-slot,
+.paged-render .math-preview[data-empty="true"],
+/* Controls. No content is ever drawn as a button, and some of these appear on hover. */
+.paged-render button,
+.paged-render .text-formatting-mark {
   visibility: hidden;
 }
 

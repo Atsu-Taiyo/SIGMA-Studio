@@ -26,6 +26,7 @@ import {
   type SigmaTableTrackSize,
   type SigmaTableTrendDirection,
   type OverlayAsset,
+  type OverlayGraph3DShape,
   type OverlayGraphShape,
   type OverlayShape,
   type OverlayShapeId,
@@ -1008,7 +1009,17 @@ export function computeUpdatedOverlayShapes(
     type: shape.type,
   } as OverlayShapePatch;
 
-  return patchShape(shapes, patch);
+  const props = op.patch.props as Record<string, unknown> | undefined;
+  const losesPicture = shape.type === "graph3dShape" && props?.spec !== undefined && props.previewAssetId === undefined;
+  return patchShape(losesPicture ? shapes.map((item) => item === shape ? withoutGraph3DPicture(shape) : item) : shapes, patch);
+}
+
+/** The stored picture is of the spec it was made from, so it goes with that spec unless the update brings its own. */
+function withoutGraph3DPicture(shape: OverlayGraph3DShape): OverlayGraph3DShape {
+  const props = { ...shape.props };
+  delete props.previewAssetId;
+  delete props.previewSourceHash;
+  return { ...shape, props };
 }
 
 function applyUpdateOverlayShape(

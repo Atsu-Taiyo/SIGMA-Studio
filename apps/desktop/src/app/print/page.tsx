@@ -9,7 +9,8 @@ import {
 } from "@/components/print/paged-render/PagedRenderSurface";
 import { PrintPaperShimmer } from "@/components/print/PrintPaperShimmer";
 import { PrintPreviewToolbar } from "@/components/print/PrintPreviewToolbar";
-import { PdfExportSuccessDialog } from "@/components/print/PdfExportSuccessDialog";
+import { FigureProblemsToast } from "@/components/print/FigureProblems";
+import { PdfExportSuccessDialog, type ExportedFile } from "@/components/print/PdfExportSuccessDialog";
 import { Button, IconButton } from "@/components/ui/Button";
 import { navigateToAppRoute } from "@/lib/app-navigation";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
@@ -37,7 +38,7 @@ export default function PrintPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
   const [exportNotice, setExportNotice] = useState<ExportNotice | null>(null);
-  const [exportedPdfPath, setExportedPdfPath] = useState<string | null>(null);
+  const [exportedFile, setExportedFile] = useState<ExportedFile | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportAvailability, setExportAvailability] = useState<PdfExportAvailability>({
     available: false,
@@ -45,6 +46,7 @@ export default function PrintPage() {
   });
   const [profile, setProfile] = useState<OutputProfileName>("teacher");
   const [measurementOnly, setMeasurementOnly] = useState(false);
+  const [renderedForTool, setRenderedForTool] = useState(false);
   const [renderState, setRenderState] = useState<PagedRenderStateSnapshot>({
     state: "pending",
     surfaceId: "",
@@ -52,6 +54,7 @@ export default function PrintPage() {
     pageCount: 0,
     pageWidthMm: 0,
     pageHeightMm: 0,
+    problems: [],
   });
 
   useEffect(() => {
@@ -61,6 +64,7 @@ export default function PrintPage() {
         const params = new URLSearchParams(window.location.search);
         const requestedFileId = params.get("fileId");
         const renderId = params.get("renderId");
+        setRenderedForTool(Boolean(renderId));
         setMeasurementOnly(Boolean(renderId) && params.get("task") === "document-measure");
         setProfile(toOutputProfileName(params.get("profile")));
 
@@ -190,7 +194,7 @@ export default function PrintPage() {
       setExportNotice(result
         ? { kind: "success", message: DEFAULT_PRINT_TRANSLATE("export.exported", { path: result.filePath }) }
         : { kind: "cancelled", message: DEFAULT_PRINT_TRANSLATE("export.cancelled") });
-      setExportedPdfPath(result?.filePath ?? null);
+      setExportedFile(result && { filePath: result.filePath, problems: renderState.problems });
     } catch (error) {
       setExportNotice({
         kind: "error",
@@ -276,7 +280,9 @@ export default function PrintPage() {
           </>
         )}
       </div>
-      {exportedPdfPath && <PdfExportSuccessDialog filePath={exportedPdfPath} onClose={() => setExportedPdfPath(null)} />}
+      {/* A hidden window (AI page images, the CLI) photographs these pages and reads the problems itself. */}
+      {!exportNotice && !renderedForTool && <FigureProblemsToast problems={renderState.problems} />}
+      {exportedFile && <PdfExportSuccessDialog file={exportedFile} onClose={() => setExportedFile(null)} />}
     </main>
     </MathEnvironmentProvider>
   );
