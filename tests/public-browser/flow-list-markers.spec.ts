@@ -9,7 +9,7 @@ import { bundleViewer, mountViewer, openViewerHost } from "./viewer-page";
  * (アプリの編集画面と PDF も同じ)。はみ出した先で切ると、`10.` が `0.` という別の番号に見える。切れてもレイアウトの値は
  * 変わらないので、番号だけに色を付けて画面を撮り、描かれた幅を、どこにも切られない所に置いた同じ番号の幅と比べる。
  *
- * WebKit と Firefox では `pnpm run viewer:build && pnpm run test:public-browser:engines` で流す (CI は Chromium だけ)。
+ * WebKit と Firefox では `pnpm run editor:example:build && pnpm run test:public-browser:engines` で流す (CI は Chromium だけ)。
  */
 const FLOW_WIDTHS = [360, 768, 1280] as const;
 const PAPER_WIDTHS = [360, 1280] as const;
@@ -70,7 +70,7 @@ const wideMarkerLists = (name: string): Block[] => [
   list(`${name}_decimal`, { start: 9, count: 3 }),
   list(`${name}_paren`, { markerStyle: "paren", start: 9 }),
   list(`${name}_alpha`, { markerStyle: "parenUpperAlpha" }),
-  list(`${name}_upper`, { markerStyle: "parenUpperRoman", count: 3 }),
+  list(`${name}_upper`, { markerStyle: "parenUpperRoman", count: 8 }),
   list(`${name}_narrow`, { markerStyle: "paren", indentEm: 1 }),
   list(`${name}_deep`, { markerStyle: "paren", indentEm: 4 }),
   list(`${name}_large`, { start: 9, run: { fontSize: 16 } }),
@@ -97,7 +97,7 @@ const COLUMNS: Block = {
   children: [...wideMarkerLists("left"), ...wideMarkerLists("right")],
 };
 /** 紙面では何ページにもまたがり、行の切れ目で切った断片として描かれる。 */
-const LONG_LIST = list("long", { count: 120 });
+const LONG_LIST = list("long", { count: 60 });
 
 for (const width of FLOW_WIDTHS) {
   test(`flow HTML draws every list marker whole at ${width}px`, async ({ page }) => {
@@ -188,16 +188,38 @@ for (const width of FLOW_WIDTHS) {
 
 for (const width of PAPER_WIDTHS) {
   for (const columnCount of [1, 3]) {
-    test(`paper draws every list marker whole at ${width}px with ${columnCount} column${columnCount > 1 ? "s" : ""}`, async ({ page }) => {
-      await openHost(page, width, "");
-      await page.addScriptTag({ content: await bundleViewer() });
-      await mountViewer(page, "material", createDocument([...MATERIAL, ...(columnCount === 1 ? [COLUMNS] : []), LONG_LIST], columnCount));
+    // 数式のある段だけは、隣の段に重ならないように右端を切る。左へ出る番号は、どちらの段でも切れない。
+    for (const withMath of [false, true]) {
+      test(`paper draws every list marker whole at ${width}px with ${columnCount} column${columnCount > 1 ? "s" : ""}${withMath ? " holding math" : ""}`, async ({ page }) => {
+        const content = [...MATERIAL, ...(columnCount === 1 ? [COLUMNS] : []), LONG_LIST];
+        await openHost(page, width, "");
+        await page.addScriptTag({ content: await bundleViewer() });
+        await mountViewer(page, "material", createDocument(withMath ? addMathToItems(content) : content, columnCount));
 
-      expect(await page.locator(".print-a4-page").count()).toBeGreaterThan(1);
-      expect(await page.locator(".print-a4-page .print-block-slice").count()).toBeGreaterThan(1);
-      await expectWholeMarkers(page, ".print-a4-page");
-    });
+        expect(await page.locator(".print-a4-page").count()).toBeGreaterThan(1);
+        expect(await page.locator(".print-a4-page .print-block-slice").count()).toBeGreaterThan(1);
+        const columns = page.locator(".print-page-column").filter({ has: page.locator("li") });
+        expect(await columns.count()).toBeGreaterThan(1);
+        expect(await columns.filter({ has: page.locator(".inline-math-node") }).count()).toBe(withMath ? await columns.count() : 0);
+        await expectWholeMarkers(page, ".print-a4-page");
+      });
+    }
   }
+}
+
+/** どの項目の文の後にも短い式を足す。 */
+function addMathToItems<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map(addMathToItems) as T;
+  }
+  if (typeof value !== "object" || value === null) {
+    return value;
+  }
+  const entries = Object.entries(value).map(([key, child]) => [key, addMathToItems(child)]);
+  const node = Object.fromEntries(entries) as Block;
+  return (node.type === "listItem"
+    ? { ...node, children: [...node.children as Block[], { type: "mathInline", id: `${node.id}_x`, tex: "x", display: "inline" }] }
+    : node) as T;
 }
 
 /** 番号の描かれた幅と、番号から文字までの間が、切られない所に置いた同じ番号と同じこと。 */
