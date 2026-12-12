@@ -1182,18 +1182,21 @@ describe("PrintPreview print pagination", () => {
     expect(previewHtml.match(/data-sigma-doc-id="problem_two_column_flow"/g) ?? []).toHaveLength(1);
   });
 
-  it("does not restart fragment roles after pixel-sliced problem content", () => {
+  it.each([
+    { numbered: false, roles: ["last"], slicesInsideArea: 0 },
+    { numbered: true, roles: ["first", "middle", "last"], slicesInsideArea: 2 },
+  ])("does not restart fragment roles after pixel-sliced problem content (numbered: $numbered)", ({ numbered, roles, slicesInsideArea }) => {
     const html = renderToStaticMarkup(
       <PrintPreview
         document={documentWithColumns(2, [
           {
             type: "problem",
-            id: "problem_over_tall_numbered_lead",
+            id: "problem_over_tall_lead",
             tags: [],
-            numbering: { enabled: true },
+            numbering: { enabled: numbered },
             lead: [
-              richParagraph("over_tall_numbered_lead", "長".repeat(500)),
-              richParagraph("after_over_tall_numbered_lead", "長いブロックの続き"),
+              richParagraph("over_tall_lead", "長".repeat(500)),
+              richParagraph("after_over_tall_lead", "長いブロックの続き"),
             ],
             prompt: [],
             solution: [],
@@ -1205,11 +1208,11 @@ describe("PrintPreview print pagination", () => {
     );
     const previewHtml = renderedPreviewHtml(html);
 
-    expect(previewHtml).toContain('data-block-source-id="over_tall_numbered_lead"');
-    expect(previewHtml).toContain('data-problem-area-fragment="last"');
-    expect(previewHtml).not.toContain('data-problem-area-fragment="first"');
-    expect(previewHtml).not.toContain('data-problem-area-fragment="single"');
-    expect(previewHtml).not.toContain('class="print-problem-number"');
+    expect(previewHtml.match(/data-block-source-id="over_tall_lead"/g)).toHaveLength(2);
+    expect([...previewHtml.matchAll(/data-problem-area-fragment="([^"]+)"/g)].map((match) => match[1])).toEqual(roles);
+    // 番号は先頭の断片に 1 回だけ出し、続きの断片はどれも番号の列を空けて、同じ幅で組む。
+    expect(previewHtml.match(/class="print-problem-number"/g) ?? []).toHaveLength(numbered ? 1 : 0);
+    expect(previewHtml.match(/class="print-problem-number is-continued"/g) ?? []).toHaveLength(slicesInsideArea);
   });
 
   it("renders a fitting framed problem as one fragment", () => {

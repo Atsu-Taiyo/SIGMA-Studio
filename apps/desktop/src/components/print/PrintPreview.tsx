@@ -1080,16 +1080,17 @@ export function paginateMeasuredPrintBlocks(
       ? getPrintProblemFrameFragmentChromeHeightMm(unit.frameStyleId, role, unit.frameCustom, unit.areaLayout, unit.frame) * MM_TO_PX
       : (opensFragment(role) ? unit.areaLayout?.paddingPx?.top ?? 0 : 0) + (unit.areaLayout?.paddingPx?.bottom ?? 0));
     const ownSpacing = spacingOf(unit.id);
-    const numberHeight = unit.isFirstProblemArea && unit.problemNumber !== undefined
+    const hasNumberColumn = unit.isFirstProblemArea && unit.problemNumber !== undefined;
+    const numberHeight = hasNumberColumn
       ? (unit.numbering?.heightPx ?? unit.numberFontSize * (96 / 72) * 1.9) + (unit.numbering?.offsetYPx ?? 0)
       : 0;
     /** 中身 (積んだ `content`) を領域の断片 1 つに入れた箱。断片を置けるかの判定も、置いた後の高さも、ここから出す。 */
     const areaFragmentBox = (content: PrintFlowBox, role: ProblemFrameFragmentRole): PrintFlowBox => {
-      // 教材で内側の余白を決めた領域は先頭と末尾の余白が 0 (`[data-problem-padding="explicit"]`)、枠の中では中に残り、
-      // どちらも無い領域では領域の余白と相殺して外に出る。
+      // 教材で内側の余白を決めた領域は先頭と末尾の余白が 0 (`[data-problem-padding="explicit"]`)、枠の中と番号の横では
+      // 中に残り、どれでもない領域では領域の余白と相殺して外に出る。
       const inner = unit.areaLayout?.paddingPx
         ? { ...trimFlowBox(content), blankBelow: 0 }
-        : unit.hasFrame
+        : unit.hasFrame || hasNumberColumn
           ? { ...containFlowBox(content), blankBelow: 0 }
           : content;
       const contentHeight = Math.max(inner.height, opensFragment(role) ? numberHeight : 0);
@@ -1328,7 +1329,7 @@ export function paginateMeasuredPrintBlocks(
 
       if (!fitsEmptyColumn(areaFragmentBox(childBox, nextRole(isLastAreaChild)))) {
         flushRun();
-        if (unit.hasFrame || isFullSpanFlow || insetPxForRole("single") > 0) {
+        if (unit.hasFrame || hasNumberColumn || isFullSpanFlow || insetPxForRole("single") > 0) {
           placeFramedOverTallChild(child, childBox, isLastAreaChild);
         } else {
           if (fragments.length === 0) {

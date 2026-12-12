@@ -1808,20 +1808,6 @@ li[data-list-marker-typography]::marker {
   column-gap: var(--problem-number-gap, var(--doc-problem-number-gap));
 }
 
-.print-problem-area-fragment .print-problem-area-content.with-number {
-  display: block;
-}
-
-.print-problem-area-fragment .print-problem-number {
-  position: absolute;
-  z-index: 2;
-}
-
-.print-problem-area-fragment .print-problem-area-content.with-number .print-problem-area-body > :first-child {
-  box-sizing: border-box;
-  padding-left: calc(var(--problem-number-width, var(--doc-problem-number-width)) + var(--problem-number-gap, var(--doc-problem-number-gap)));
-}
-
 .print-problem-number {
   display: inline-flex;
   align-items: center;
@@ -1852,6 +1838,12 @@ li[data-list-marker-typography]::marker {
   padding-top: calc(max(0px, calc(var(--problem-number-text-offset-y, 0px) * 2)));
   /* eslint-disable-next-line design-system/spacing-token -- 問題番号の文字の位置 (要素ごとの教材の設定) から余白を max() で求める (教材の中身) */
   padding-bottom: calc(max(0px, calc(var(--problem-number-text-offset-y, 0px) * -2)));
+}
+
+/* ページをまたいだ続きの断片。番号は見せず、本文の幅を決める列だけを残す。 */
+.print-problem-number.is-continued {
+  height: 0;
+  visibility: hidden;
 }
 
 .print-problem-area-body {

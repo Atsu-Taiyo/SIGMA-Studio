@@ -52,7 +52,6 @@
     "--doc-problem-frame-bracket-padding": "3.2mm 4.2mm",
     "--doc-problem-frame-bracket-guide": "#b4b8bf",
     "--doc-problem-number-gap": "8px",
-    "--doc-problem-number-width": "1.9em",
     "--doc-problem-number-radius": "2px",
     "--doc-figure-margin": "12px auto",
     "--doc-figure-caption-gap": "5px",

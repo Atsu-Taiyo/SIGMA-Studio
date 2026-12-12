@@ -586,10 +586,11 @@ export function PrintProblemArea({
   const isFirstFragment = !fragmentRole || fragmentRole === "single" || fragmentRole === "first";
   const isLastFragment = !fragmentRole || fragmentRole === "single" || fragmentRole === "last";
   // 番号は問題の先頭の領域に付く。ふだんは導入文だが、導入文の行を出さない設定では問題文が持つ。
-  const showNumber = isFirstProblemArea && typeof problemNumber === "number" && isFirstFragment;
+  const hasNumberColumn = isFirstProblemArea && typeof problemNumber === "number";
+  const showNumber = hasNumberColumn && isFirstFragment;
   if (blocks.length === 0 && !layoutSectionFragment && !blockSlice && !minHeightMm && !showNumber) return null;
 
-  const showEmptyLeadPlaceholder = showNumber && blocks.length === 0;
+  const showEmptyLeadPlaceholder = showNumber && blocks.length === 0 && !layoutSectionFragment && !blockSlice;
   const frameClasses = hasFrame ? problemFrameClassName("print-problem-area with-frame", frameStyleId) : "print-problem-area";
   const fragmentClasses = fragmentRole ? ` print-problem-area-fragment print-problem-area-fragment-${fragmentRole}` : "";
   const baseFrameStyle: CSSProperties | undefined = hasFrame && frameCustom
@@ -621,8 +622,16 @@ export function PrintProblemArea({
       data-problem-padding={areaLayout?.paddingPx ? "explicit" : undefined}
       style={printFrameStyle}
     >
-      <div className={`print-problem-area-content ${showNumber ? "with-number" : ""}`}>
-        {showNumber && <span className="print-problem-number" style={{ fontSize: `${numberFontSize}pt` }}>{formatProblemNumberLabel(problemNumber, numbering)}</span>}
+      <div className={`print-problem-area-content ${hasNumberColumn ? "with-number" : ""}`}>
+        {hasNumberColumn && (
+          // 続きの断片も番号の列を空けて、本文を番号の横と同じ幅で組む。
+          <span
+            className={showNumber ? "print-problem-number" : "print-problem-number is-continued"}
+            style={{ fontSize: `${numberFontSize}pt` }}
+          >
+            {formatProblemNumberLabel(problemNumber, numbering)}
+          </span>
+        )}
         <div className={`print-problem-area-body ${showEmptyLeadPlaceholder ? "empty-lead-placeholder" : ""}`}>
           {showEmptyLeadPlaceholder ? (
             <div className="print-empty-lead-shell" aria-hidden="true" />
