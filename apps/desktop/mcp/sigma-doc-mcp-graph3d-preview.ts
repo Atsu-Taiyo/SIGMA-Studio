@@ -12,7 +12,7 @@ import {
 } from "@/features/rendering/adapters/svg/graph3d-scene-svg";
 import type { Graph3DSpec } from "@/features/document";
 
-import { loadAiRenderBridgeInfo, type RenderSvgResult } from "../electron/ai-render-bridge";
+import { loadAiRenderBridgeInfo, type RenderSvgRequest, type RenderSvgResult } from "../electron/ai-render-bridge";
 import type { RenderVisualPreviewDeps } from "./sigma-doc-mcp-preview";
 
 /**
@@ -29,7 +29,7 @@ import type { RenderVisualPreviewDeps } from "./sigma-doc-mcp-preview";
  */
 export type Graph3DPreviewPngResult =
   | {
-      source: "app-bridge" | "resvg";
+      source: "app-bridge" | "resvg" | "chromium";
       /** Always `data:image/png;base64,…` — the only asset source AI writes may carry. */
       dataUrl: string;
       width: number;
@@ -45,11 +45,13 @@ export type Graph3DPreviewPngResult =
  * or the page is printed. Dropped to 1× when 2× does not fit the asset budget.
  */
 export const GRAPH3D_PREVIEW_SUPERSAMPLE_STEPS = [2, 1] as const;
+export type SvgRasterizer = (request: RenderSvgRequest) => Promise<Buffer>;
 
 export async function renderGraph3DPreviewPng(
   deps: RenderVisualPreviewDeps,
   spec: Graph3DSpec,
   size: { width: number; height: number },
+  fallback?: SvgRasterizer,
 ): Promise<Graph3DPreviewPngResult> {
   const warnings: string[] = [];
   // The app renderer is asked at most once. A refusal from it is about the figure or the app's
@@ -79,7 +81,7 @@ export async function renderGraph3DPreviewPng(
       return { source: "none", warnings };
     }
 
-    const rasterized = await rasterize(deps, drawing.svg, width, height, warnings, appBridgeAvailable);
+    const rasterized = await rasterize(deps, drawing.svg, width, height, warnings, appBridgeAvailable, fallback);
     if (!rasterized) {
       appBridgeAvailable = false;
       continue;
@@ -114,7 +116,7 @@ export async function renderGraph3DPreviewPng(
 }
 
 interface RasterizedPreview {
-  source: "app-bridge" | "resvg";
+  source: "app-bridge" | "resvg" | "chromium";
   png: Buffer;
 }
 
@@ -126,6 +128,7 @@ async function rasterize(
   warnings: string[],
   /** False once the app renderer has already refused this figure — see the caller. */
   allowAppBridge: boolean,
+  fallback?: SvgRasterizer,
 ): Promise<RasterizedPreview | null> {
   const viaBridge = allowAppBridge
     ? await rasterizeViaAppBridge(deps, svg, width, height, warnings)
@@ -136,7 +139,7 @@ async function rasterize(
 
   const resvg = await deps.loadResvg();
   if (!resvg) {
-    return null;
+    return fallback ? { source: "chromium", png: await fallback({ svg, width, height }) } : null;
   }
   try {
     return { source: "resvg", png: resvg.render(svg) };

@@ -12,11 +12,13 @@ import { describeSigmaDocumentSchemaFailures, getDocumentIssues, getWriteIssues,
 import { isWriteCapableMcpToolName } from "../electron/ai-edit-shared";
 import { LocalSigmaDocStore, type LocalDocumentMetadata } from "../electron/local-sigma-doc-store";
 import { PortableDocumentConflict, publishPortableDocument } from "../electron/portable-document";
+import { PortableAttributeError } from "../electron/portable-attributes";
 import { buildSigmaStudioMcpContextEnv, SIGMA_STUDIO_EXTERNAL_AGENT_ENV } from "../electron/sigma-studio-mcp-launch";
 import { createSigmaDocMcpServer } from "../mcp/sigma-doc-mcp-server-core";
 import { toolFailure, withToolErrorHandling } from "../mcp/sigma-doc-mcp-response";
 import { AgentCliError } from "./agent-client";
 import { applyCliDraftToDocument } from "./draft";
+import { renderSvgPng } from "./render-svg";
 import { exportPdf, renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
 import { describeFailure } from "./server-failure";
 import { isPublicDocumentTool } from "./shared-tools";
@@ -82,6 +84,9 @@ async function save(file: string, document: SigmaDocument, previous?: Buffer) {
   try {
     await publishPortableDocument(file, JSON.stringify(document, null, 2) + "\n", previous);
   } catch (error) {
+    if (error instanceof PortableAttributeError) {
+      throw new AgentCliError("INVALID_OUTPUT", "元の所有者、アクセス権、拡張属性を引き継げないため、保存を中止しました。", "元のファイルの権限と保存先の属性の対応状況を確認してください。");
+    }
     if (error instanceof PortableDocumentConflict) {
       const message = error.message === "busy" ? "アプリまたは別の処理が教材を開いています。"
         : error.message === "linked" ? "通常のファイルを指定してください。リンクは編集できません。" : "読み取った後で教材が変わりました。";
@@ -199,8 +204,11 @@ async function withLocalServer(runClient: RunClient, options: Options, verb: str
       readWithMetadata: async id => ({ file: current(id).info, document: current(id).document }),
       save: async () => ({ ok: false, error: "LOCAL_DRAFT_REQUIRED" }),
     });
+    // This server handles exactly one local command. MCP returns a draft in both cases.
+    let saving = false;
     const server = createSigmaDocMcpServer({
       store, warmProposalIndex: false,
+      savedDraftRenderer: () => saving ? renderSvgPng : undefined,
       confirmDestructiveTools: () => options.yes === true || options["dry-run"] === true,
       exportPdf: async ({ fileId, outputPath }) => {
         const { document, info } = current(fileId);
@@ -215,8 +223,9 @@ async function withLocalServer(runClient: RunClient, options: Options, verb: str
             if (!isWriteCapableMcpToolName(name)) return await execute();
             const { file, info, document, bytes } = current(String(input.fileId));
             if (input.expectedRevision !== info.revision) throw new AgentCliError("REVISION_MISMATCH", "教材の revision が一致しません。", reread);
+            saving = input.writeMode !== "dryRun";
             const result = await execute({ ...input, runId: undefined, writeMode: "dryRun" });
-            if (result.isError || input.writeMode === "dryRun") return result;
+            if (result.isError || !saving) return result;
             if (name === "organize_blocks" && (input.edit as { action?: string })?.action === "delete" && !options.yes) {
               throw new AgentCliError("INVALID_INPUT", "本文の削除には利用者の許可と --yes が必要です。", "許可を確認して --yes を付けてください。");
             }

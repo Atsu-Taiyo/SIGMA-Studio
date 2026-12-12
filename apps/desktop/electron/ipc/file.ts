@@ -1,4 +1,4 @@
-import { ImportSources } from "../portable-document";
+import { exportPortableDocument, ImportSources } from "../portable-document";
 import { createTexProject } from "../tex-project";
 import { PdfExportProfile } from "../pdf-export-profile";
 import { ensurePdfFilePath } from "../pdf-file-path";
@@ -283,7 +283,7 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
     if (result.canceled || !result.filePath) {
       return null;
     }
-    await fs.writeFile(result.filePath, payload.data, "utf8");
+    await exportPortableDocument(result.filePath, payload.data);
     return { filePath: result.filePath };
   });
 
