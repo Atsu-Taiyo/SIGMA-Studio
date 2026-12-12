@@ -346,6 +346,9 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
   }
 
   const [command, argument, detail] = positionals;
+  if (values.title !== undefined && !(command === "local" && argument === "create")) {
+    return failed("INVALID_INPUT", "--title は local create で指定してください。");
+  }
   const version = desktopPackage.version;
   if (values.version) return ok({ version });
   if (command === "help") return helpResponse(version, argument);

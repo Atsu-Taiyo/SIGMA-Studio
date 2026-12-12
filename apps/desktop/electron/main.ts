@@ -27,6 +27,7 @@ import {
   type RenderRect,
   type ConvertSvgImageRequest,
   type ConvertSvgImageResult,
+  renderSvgScript,
   type RenderSvgRequest,
   type RenderSvgResult,
 } from "./ai-render-bridge";
@@ -802,35 +803,11 @@ async function renderAiSvgPng(request: RenderSvgRequest): Promise<RenderSvgResul
     });
     renderWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     await renderWindow.loadURL("data:text/html;charset=utf-8,%3C!doctype%20html%3E%3Chtml%3E%3Cbody%3E%3C/body%3E%3C/html%3E");
-    const svgBase64 = Buffer.from(request.svg, "utf8").toString("base64");
-    const canvasUnavailable = te("electron.preview.canvasUnavailable");
     const svgLoadFailed = te("electron.preview.svgLoadFailed");
     // The promise below only settles from the image's own events; without this race a decode that
     // never reports either way would leave the window (and its canvas) alive for the app's life.
     const result = await Promise.race([
-      renderWindow.webContents.executeJavaScript(`
-      new Promise((resolve, reject) => {
-        const source = new Image();
-        source.onload = () => {
-          try {
-            const canvas = document.createElement("canvas");
-            canvas.width = ${JSON.stringify(request.width)};
-            canvas.height = ${JSON.stringify(request.height)};
-            const context = canvas.getContext("2d");
-            if (!context) {
-              reject(new Error(${JSON.stringify(canvasUnavailable)}));
-              return;
-            }
-            context.drawImage(source, 0, 0, canvas.width, canvas.height);
-            resolve(canvas.toDataURL("image/png"));
-          } catch (error) {
-            reject(error);
-          }
-        };
-        source.onerror = () => reject(new Error(${JSON.stringify(svgLoadFailed)}));
-        source.src = "data:image/svg+xml;base64," + ${JSON.stringify(svgBase64)};
-      })
-    `, true),
+      renderWindow.webContents.executeJavaScript(renderSvgScript(request), true),
       new Promise<null>((resolve) => { setTimeout(() => resolve(null), RENDER_SVG_TIMEOUT_MS); }),
     ]);
     const prefix = "data:image/png;base64,";
