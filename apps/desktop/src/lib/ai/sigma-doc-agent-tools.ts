@@ -70,6 +70,8 @@ import {
   type OverlayShapeId,
   type OverlayTableShape,
   type OverlayTextSize,
+  MAX_BLOCK_SPACE_AFTER_PX,
+  normalizeBlockSpaceAfterPx,
   normalizeLineHeight,
   OVERLAY_ARROWHEADS,
   type SigmaBlock,
@@ -271,7 +273,7 @@ export const NULLABLE_SIGMA_DOC_AGENT_DRAFT_TOOL_ARGUMENT_KEYS: Partial<Record<S
   draft_insert_body_content: ["targetId", "area"],
   draft_format_inline: ["targetId"],
   draft_replace_inline_text: ["targetId"],
-  draft_update_rich_content: ["targetId", "text", "runs"],
+  draft_update_rich_content: ["targetId", "text", "runs", "spaceAfterPx"],
   draft_replace_block: ["targetId"],
   draft_create_problem_content: [
     "targetId",
@@ -526,14 +528,17 @@ export const DraftInsertBodyContentArgsSchema = z.object({
   blocks: z.array(AiRichBlockInputSchema).min(1),
 });
 
+export const SpaceAfterInputSchema = z.number().min(0).max(MAX_BLOCK_SPACE_AFTER_PX);
+
 export const DraftUpdateRichContentArgsSchema = z.object({
   targetId: z.string().min(1).optional(),
+  spaceAfterPx: SpaceAfterInputSchema.optional(),
   text: z.string().optional(),
   runs: z.array(z.union([z.string(), LooseRecordSchema])).min(1).optional(),
   pagination: PaginationInputSchema.nullable().optional(),
 }).refine((value) => !(value.text !== undefined && value.runs !== undefined), {
   error: () => tv("tools.updateRichContent1"),
-}).refine((value) => value.text !== undefined || value.runs !== undefined || value.pagination !== undefined, {
+}).refine((value) => value.text !== undefined || value.runs !== undefined || value.pagination !== undefined || value.spaceAfterPx !== undefined, {
   error: () => tv("tools.updateRichContent2"),
 });
 
@@ -1576,6 +1581,11 @@ function draftUpdateRichContent(session: SigmaDocAgentSession, rawArgs: Record<s
       delete replacementBlockInput.pagination;
     }
   }
+  if (args.spaceAfterPx !== undefined) {
+    const spacing = normalizeBlockSpaceAfterPx(args.spaceAfterPx);
+    if (spacing) replacementBlockInput.spaceAfterPx = spacing;
+    else delete replacementBlockInput.spaceAfterPx;
+  }
   const replacementBlock = normalizeRichBlockMath(replacementBlockInput);
   assertTypedMathRunsPreserved(args.runs, replacementBlock.children);
 
@@ -1875,7 +1885,7 @@ export interface AiShapeGeometryPatch {
   props: Record<string, unknown>;
 }
 
-// When update_shape moves a line/arrow's origin, recompute the BLOCK anchor by DELTA from the
+// When update_shape moves a shape's origin, recompute the BLOCK anchor by DELTA from the
 // shape's OLD position, preserving the render invariant (resolveShapeY = blockTop + anchor.dy,
 // resolveX = blockLeft + anchor.dx; see features/drawing/anchor-position.ts). In a saved doc anchor.dy =
 // shape.y - blockTop (NOT the absolute y), so overwriting dy with the absolute origin.y would
@@ -1888,7 +1898,7 @@ export interface AiShapeGeometryPatch {
 // dx is optional on a block anchor; when absent, resolveX falls back to shape.x, so we leave it
 // absent (setting it would reintroduce the blockLeft offset). Only block anchors carry an origin
 // offset; page/shape anchors (and non-block) are left untouched.
-function recomputeBlockAnchorForMovedOrigin(
+export function recomputeBlockAnchorForMovedOrigin(
   shape: Pick<OverlayShape, "x" | "y" | "anchor">,
   newOrigin: OverlayPoint,
 ): OverlayAnchor | undefined {
@@ -2819,12 +2829,16 @@ function draftAttachImageAsset(
     },
   };
   const canvasDefault = target.targetId === "CANVAS" ? { x: 320, y: 240 } : {};
+  // The estimated block height includes spaceAfterPx. "below" would put the
+  // image past the reserved space, on top of the following paragraph.
+  const caption = generatedImage && target.targetId !== "CANVAS" ? findBlock(session.draftDocument, target.targetId) : undefined;
+  const reserved = caption && "spaceAfterPx" in caption && caption.spaceAfterPx;
   const placed = resolveAiOverlayPlacement({
     document: session.draftDocument,
     anchorBlockId: target.targetId,
     x: args.x ?? canvasDefault.x,
     y: args.y ?? canvasDefault.y,
-    ...(generatedImage && target.targetId !== "CANVAS" && args.x === undefined && args.y === undefined
+    ...(generatedImage && !reserved && target.targetId !== "CANVAS" && args.x === undefined && args.y === undefined
       ? { placement: { anchorBlockId: target.targetId, position: "below" as const } }
       : {}),
   });
@@ -3303,11 +3317,13 @@ function normalizeAiRichBlockInput(
       normalizeAiRichBlockInput(block, `${idPrefix}_box_${index + 1}`, blockIndex)
     );
     const titleText = typeof source.title === "string" ? source.title : "";
+    const subtitleText = typeof source.subtitle === "string" ? source.subtitle : "";
     return {
       type: "boxBlock",
       id: nonEmptyStringOr(source.id, createId(`${idPrefix}_box_${index + 1}`)),
       styleId: style.id,
       ...(titleText ? { title: inlineTitleFromText(titleText) } : {}),
+      ...(subtitleText ? { subtitle: inlineTitleFromText(subtitleText) } : {}),
       blocks: normalizedBlocks,
       ...(isRecord(source.frame) ? { frame: source.frame as BoxFrameSpec } : {}),
       ...(pagination ? { pagination } : {}),
@@ -3343,6 +3359,7 @@ function normalizeAiRichBlockInput(
   const id = nonEmptyStringOr(source.id, createId(`${idPrefix}_${index + 1}`));
   const align = normalizeTextAlign(source.align);
   const lineHeight = normalizeLineHeight(source.lineHeight);
+  const spaceAfterPx = normalizeBlockSpaceAfterPx(SpaceAfterInputSchema.optional().parse(source.spaceAfterPx));
 
   if (source.type === "heading" || Number.isFinite(source.level)) {
     return {
@@ -3350,6 +3367,7 @@ function normalizeAiRichBlockInput(
       id,
       level: normalizeHeadingLevel(source.level),
       children,
+      ...(spaceAfterPx ? { spaceAfterPx } : {}),
       ...(align ? { align } : {}),
       ...(lineHeight ? { lineHeight } : {}),
       ...(pagination ? { pagination } : {}),
@@ -3360,6 +3378,7 @@ function normalizeAiRichBlockInput(
     type: "paragraph",
     id,
     children,
+    ...(spaceAfterPx ? { spaceAfterPx } : {}),
     ...(align ? { align } : {}),
     ...(lineHeight ? { lineHeight } : {}),
     ...(pagination ? { pagination } : {}),

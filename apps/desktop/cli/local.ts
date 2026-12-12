@@ -5,6 +5,7 @@ import path from "node:path";
 import { z } from "zod";
 import type { SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
+import { fitDocument, formulaWarnings, inspectDocument, insertImage, localMaterial } from "./local-layout";
 import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
 import { AiEditSessionDraftSchema } from "@/lib/ai/sigma-doc-edit-schema";
 import { describeSigmaDocumentSchemaFailures, getDocumentIssues, getWriteIssues, parseSigmaDocument } from "@/lib/sigma-doc-schema";
@@ -14,6 +15,7 @@ import { PortableDocumentConflict, publishPortableDocument } from "../electron/p
 import { PortableAttributeError } from "../electron/portable-attributes";
 import { buildSigmaStudioMcpContextEnv, SIGMA_STUDIO_EXTERNAL_AGENT_ENV } from "../electron/sigma-studio-mcp-launch";
 import { createSigmaDocMcpServer } from "../mcp/sigma-doc-mcp-server-core";
+import { PROPOSAL_GUIDANCE } from "../mcp/sigma-doc-mcp-app-tools";
 import { toolFailure, withToolErrorHandling } from "../mcp/sigma-doc-mcp-response";
 import { AgentCliError } from "./agent-client";
 import { applyCliDraftToDocument } from "./draft";
@@ -24,21 +26,32 @@ import { describeFailure } from "./server-failure";
 import { isPublicDocumentTool } from "./shared-tools";
 
 export const localHelp = {
-  usage: "local create|read|call|check|pdf|preview <file.sigma> | local tools [name]",
-  summary: "手元の .sigma を開きます。ログインは不要です。編集には read の revision を expectedRevision に指定します。",
+  usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> | local tools [name]",
+  summary: "手元の .sigma を開きます。ログインは不要です。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補です。警告だけなら終了コードは 0 です。",
   examples: [
     "node sigma.cjs local create a.sigma --title 二次関数",
     "node sigma.cjs local create b.sigma --input-file document.json",
     "node sigma.cjs local read a.sigma --full",
     "node sigma.cjs local tools insert_content",
     "node sigma.cjs local call a.sigma insert_content --input-file input.json --dry-run",
-    "node sigma.cjs local check a.sigma",
+    "node sigma.cjs local image a.sigma photo.png --revision 123 --input '{\"targetId\":\"p1\",\"w\":160}'",
+    "node sigma.cjs local fit a.sigma --revision 123",
+    "node sigma.cjs local check a.sigma --paper",
+    "node sigma.cjs local preview a.sigma --png-dir next --compare-dir pages",
+    "node sigma.cjs local preview a.sigma --png-dir mobile --flow-width 360",
     "node sigma.cjs local pdf a.sigma a.pdf",
     "node sigma.cjs local preview a.sigma --png-dir pages --output-profile student",
   ],
 };
 
 interface Options {
+  from?: string;
+  parent?: string;
+  "operation-id"?: string;
+  revision?: string;
+  paper?: boolean;
+  "flow-width"?: string;
+  "compare-dir"?: string;
   input?: string;
   "input-file"?: string;
   title?: string;
@@ -53,9 +66,9 @@ type RunClient = (server: ReturnType<typeof createSigmaDocMcpServer>, verb: stri
 
 const help = "node sigma.cjs help local で使い方を確認してください。";
 const reread = "教材を開いたウィンドウを閉じ、local read で最新の revision と本文を読み直してください。";
-const issueResult = (issues: unknown[]): Result => ({
+const issueResult = (issues: unknown[], context: object = {}, nextAction = "data.issues の箇所を確認し、修正後に同じ検査を実行してください。"): Result => ({
   exitCode: 1, output: { ok: false, error: describeFailure(new AgentCliError("DOCUMENT_INVALID",
-    "教材に問題があります。", "data.issues を直し、local check で確かめてください。")), data: { issueCount: issues.length, issues } },
+    "教材に問題があります。", nextAction)), data: { ...context, issueCount: issues.length, issues } },
 });
 
 function metadata(file: string, document: SigmaDocument): LocalDocumentMetadata {
@@ -93,11 +106,16 @@ async function save(file: string, document: SigmaDocument, signal: AbortSignal, 
 export async function runLocal([verb, name, detail, ...rest]: string[], options: Options, profile: PrintOutputProfile, runClient: RunClient): Promise<Result> {
   const invalid = () => { throw new AgentCliError("INVALID_INPUT", localHelp.usage, help); };
   if (rest.length || options["draft-out"] !== undefined || (verb !== "call" && options["dry-run"]) ||
+      options.from !== undefined || options.parent !== undefined || options["operation-id"] !== undefined ||
+      (verb !== "preview" && (options.pdf !== undefined || options["png-dir"] !== undefined)) ||
+      (!["fit", "image"].includes(verb) && options.revision !== undefined) ||
+      (verb === "image" && options["input-file"] !== undefined) ||
       (verb !== "create" && options.title !== undefined) ||
-      (!["call", "create"].includes(verb) && (options.input !== undefined || options["input-file"] !== undefined))) return invalid();
+      (verb !== "check" && options.paper) || (verb !== "preview" && (options["flow-width"] || options["compare-dir"])) ||
+      (!["call", "create", "image"].includes(verb) && (options.input !== undefined || options["input-file"] !== undefined))) return invalid();
   if (verb === "tools" && !detail) return withLocalServer(runClient, options, verb, name ? [name] : []);
-  if (!name || !/\.sigma$/i.test(name) || !["read", "call", "create", "pdf", "preview", "check"].includes(verb)
-      || Boolean(detail) !== ["call", "pdf"].includes(verb)) return invalid();
+  if (!name || !/\.sigma$/i.test(name) || !["read", "call", "create", "pdf", "preview", "check", "fit", "image"].includes(verb)
+      || Boolean(detail) !== ["call", "pdf", "image"].includes(verb)) return invalid();
   const file = path.resolve(name);
   const create = verb === "create";
   let bytes: Buffer | undefined;
@@ -121,27 +139,61 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     throw new AgentCliError("INVALID_INPUT", "教材を読み込めませんでした。", "ファイル名と読み取り権限を確認してください。");
   }
   const info = metadata(file, document);
+  if (verb === "fit" || verb === "image") {
+    if (String(info.revision) !== options.revision) throw new AgentCliError("REVISION_MISMATCH", "--revision に直前の版を指定してください。", reread);
+    return interruptible(async signal => {
+      const next = verb === "image" ? await insertImage(document, detail, options.input) : await fitDocument(document);
+      signal.throwIfAborted();
+      const checked = parseSigmaDocument(next);
+      const { issues } = getWriteIssues(checked, [document]);
+      if (issues.length) return issueResult(issues);
+      const saved = metadata(file, checked).revision === info.revision ? info
+        : await save(file, { ...checked, updatedAt: new Date().toISOString() }, signal, bytes);
+      return { output: { ok: true, data: { file: saved, changed: saved.revision !== info.revision } } };
+    });
+  }
+  if (verb === "check" && options.paper) {
+    const result = await inspectDocument(document, profile);
+    const data = { file: info, ...result };
+    const tableIds = new Set(document.pageLayout?.overlay?.overlaySnapshot?.shapes
+      .filter(shape => shape.type === "tableShape").map(shape => shape.id));
+    const action = result.issues.some(issue => issue.code === "overlap")
+      ? `data.issues の id と otherId を確認してください。図表と本文が重なるときは、固定先の段落に edit_text で下余白 spaceAfterPx を設け、local fit <file.sigma> --revision ${info.revision} で位置を合わせてください。編集後は新しい revision を使います。`
+      : result.issues.some(issue => issue.code === "clip" && issue.id && tableIds.has(issue.id))
+      ? "local preview で表の位置とセル内の数式を確認してください。行見出しや式が切れる場合は update_table で列幅・行の高さ・文字サイズを調整してください。"
+      : result.issues.some(issue => issue.code === "blank")
+      ? "local read <file.sigma> --full で該当 ID の本文を確認してください。空の囲みタイトルには文字を入れるか、frame.titleVisible を false にしてください。空段落で図の場所を取るときは図の targetId にその段落の ID を指定してください。"
+      : undefined;
+    return result.issues.length ? issueResult(result.issues, data, action) : { output: { ok: true, data } };
+  }
   if (create || verb === "check") {
     const issues = getDocumentIssues(document);
-    if (issues.length) return issueResult(issues);
+    const warnings = create ? {} : { warnings: formulaWarnings(document) };
+    if (issues.length) return issueResult(issues, warnings);
     const saved = create ? await interruptible(signal => save(file, document, signal)).catch((error: unknown) => {
       if (!(error instanceof AgentCliError && error.code === "INTERRUPTED")) throw error;
       throw new AgentCliError("INTERRUPTED", `作成を中断しました。${file} に作成途中のファイルが残っていることがあります。開いて内容を確かめてから、不要な場合だけ削除してください。`,
         "保存先のファイルを開いて内容を確認してください。別の教材なら残し、別のファイル名で作成してください。");
     }) : info;
-    return { output: { ok: true, data: { file: saved, issues } } };
+    return { output: { ok: true, data: { file: saved, issues, ...warnings } } };
   }
   if (verb === "pdf" || verb === "preview") {
     const pdfPath = verb === "pdf" ? detail : options.pdf;
     const pngDir = options["png-dir"];
     if (!pdfPath && !pngDir) return invalid();
-    const result = await renderDocumentPreview({ pdfPath, pngDir, locale: "ja", profile, load: async () => localMaterial(document) });
-    return { output: { ok: true, data: { file: info, outputProfile: profile, ...result } } };
+    const compareDir = options["compare-dir"];
+    const flowWidth = options["flow-width"] === undefined ? undefined : Number(options["flow-width"]);
+    if (compareDir && !pngDir) return invalid();
+    if (flowWidth !== undefined && (!pngDir || pdfPath || compareDir || profile !== "teacher" ||
+        !Number.isInteger(flowWidth) || flowWidth < 240 || flowWidth > 4096)) return invalid();
+    const start = performance.now();
+    const { inspection, ...result } = await renderDocumentPreview({ timings: true, pdfPath, pngDir, locale: "ja", profile, compareDir, flowWidth, load: async () => localMaterial(document) });
+    const data = { file: info, outputProfile: profile, ...result, flowWidth, elapsedMs: Math.round(performance.now() - start) };
+    if (inspection?.issues.length) return issueResult(inspection.issues, data);
+    return { output: { ok: true, data } };
   }
   return withLocalServer(runClient, options, verb, [detail ?? info.fileId], { file, info, document, bytes: bytes! });
 }
-
-const localMaterial = (document: SigmaDocument) => ({ document, readImage: async () => undefined });
 
 async function withLocalServer(runClient: RunClient, options: Options, verb: string, args: string[],
   snapshot?: { file: string; info: LocalDocumentMetadata; document: SigmaDocument; bytes: Buffer }): Promise<Result> {
@@ -221,7 +273,39 @@ async function withLocalServer(runClient: RunClient, options: Options, verb: str
         },
       },
     });
-    return await runClient(server, verb, args, snapshot?.info.fileId);
+    const response = await runClient(server, verb, args, snapshot?.info.fileId);
+    if (verb === "call" && response.exitCode && response.output && typeof response.output === "object" &&
+        !("error" in response.output) && "content" in response.output && Array.isArray(response.output.content)) {
+      // The MCP SDK rejects malformed arguments before the tool's error handler can run.
+      const reason = response.output.content.find(item => item?.type === "text")?.text;
+      const schema = typeof reason === "string" && reason.includes("-32602");
+      const action = args[0] === "insert_graph" && schema
+        ? "local tools insert_graph で入力を確認してください。curves の各要素には id と expr が必要です。"
+        : `local tools ${args[0]} でツール名と入力を確認してください。`;
+      Object.assign(response.output, { error: describeFailure(new AgentCliError(schema ? "INVALID_INPUT" : "TOOL_FAILED",
+        typeof reason === "string" ? reason : "ツールを実行できませんでした。", action)) });
+    }
+    if (verb === "call" && args[0] === "edit_problem" && response.exitCode) {
+      const { error } = response.output as { error?: { message?: string; nextAction?: string } };
+      if (error?.message?.includes("boxBlock")) {
+        error.nextAction = "問題内の帯は heading に変更してください。段組みは保存後に update_column_layout、本文の囲みは insert_content で追加します。";
+      }
+    }
+    if (verb === "tools" && response.output && typeof response.output === "object") {
+      const output = response.output as { tool?: { description?: string; inputSchema?: { required?: string[]; properties?: Record<string, { description?: string }> } } };
+      if (output.tool?.description) output.tool.description = output.tool.description.replace(PROPOSAL_GUIDANCE, "").trim();
+      const schema = output.tool?.inputSchema;
+      if (schema?.required) schema.required = schema.required.filter(key => key !== "fileId");
+      const fields = schema?.properties;
+      if (fields?.fileId) fields.fileId.description = "省略すると指定した .sigma の ID を使います。";
+      if (fields?.writeMode) fields.writeMode.description = "既定は検証後に .sigma へ保存します。dryRun は保存しません。";
+      if (fields?.runId) fields.runId.description = "手元のファイルでは指定不要です。";
+      if (fields?.targetId && ["insert_table", "insert_graph", "insert_graph3d", "insert_svg_image"].includes(args[0])) {
+        fields.targetId.description = "本文に置くときは、図表用の下余白 spaceAfterPx を設けた段落の ID を指定します。area、x、y を省いて挿入し、local fit で位置を合わせます。" + (fields.targetId.description ?? "");
+      }
+      if (!response.exitCode) Object.assign(output, { nextAction: "local call <file.sigma> <tool> --input-file input.json で実行します。fileId は省略できます。編集は local read の revision を expectedRevision に指定し、--dry-run で確かめてください。" });
+    }
+    return response;
   } finally {
     assign(before);
     await rm(directory, { recursive: true, force: true });

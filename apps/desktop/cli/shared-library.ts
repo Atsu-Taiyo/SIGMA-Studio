@@ -161,14 +161,7 @@ export class SharedLibrary {
       approve: async (_id, approval) => {
         await this.client.whoami();
         const route = `/documents/${encodeURIComponent(fileId)}`;
-        const prepared = await prepareSharedAssets(approval, async (assetId, image) => {
-          const response = await this.client.request(`${route}/assets/${assetId}`, {
-            method: "PUT",
-            headers: { "Content-Type": image.type },
-            body: image.bytes,
-          });
-          await response.body?.cancel();
-        });
+        const prepared = await prepareSharedAssets(approval, (assetId, image) => this.client.uploadAsset(fileId, assetId, image));
         const receipt = await this.client.json<{ update: string; operationId: string; seq: number }>(
           `${route}/approve`, MAX_DOCUMENT_BYTES * 2, { ...prepared, protocol: 1, epoch },
         );

@@ -130,7 +130,8 @@ describe("MCP body tools", () => {
     expect(result).toMatchObject({ proposalCreated: true, verification: { validation: { ok: true } } });
     const boxed = await call(client, "insert_content", {
       targetId: "END_OF_DOCUMENT",
-      content: { format: "blocks", blocks: [{ type: "boxBlock", styleId: "doublebox", blocks: ["Box content"] }] },
+      content: { format: "blocks", blocks: [{ type: "boxBlock", styleId: "doublebox", title: "Method",
+        subtitle: "Area", frame: { decorations: [{ type: "titleSplit" }] }, blocks: ["Box content"] }] },
     });
     const [boxId] = createdIds(boxed);
     const proposal = await pending();
@@ -141,7 +142,8 @@ describe("MCP body tools", () => {
     expect(body).toMatchObject({ children: expect.arrayContaining([expect.objectContaining({ type: "mathInline", tex: "x^2", display: "inline" })]) });
     expect(body?.type === "paragraph" ? inlineNodesToPlainText(body.children) : "").toContain("$5");
     expect(proposal.nextDocument.content.some((block) => block.type === "list")).toBe(true);
-    expect(findBlock(proposal.nextDocument, boxId!)).toMatchObject({ type: "boxBlock", styleId: "doublebox" });
+    expect(findBlock(proposal.nextDocument, boxId!)).toMatchObject({ type: "boxBlock", styleId: "doublebox",
+      title: [{ text: "Method" }], subtitle: [{ text: "Area" }] });
     expect(await store.loadDocument(fileId)).toEqual(savedBefore);
   });
 
@@ -165,12 +167,25 @@ describe("MCP body tools", () => {
     expect(await proposals.listProposals({ status: "pending" })).toHaveLength(1);
   });
 
+  it("reserves a figure slot and resizes it without replacing its anchor or text", async () => {
+    const client = await connect();
+    const created = await call(client, "edit_problem", { edit: { action: "create", targetId: "p_1", prompt: ["Solve."],
+      solution: [{ type: "paragraph", text: "Figure 1", spaceAfterPx: 200 }] } });
+    const problem = (await pending()).nextDocument.content.find(block => createdIds(created).includes(block.id));
+    if (problem?.type !== "problem") throw new Error("Expected a problem");
+    const slot = problem.solution[0];
+    expect(slot).toMatchObject({ spaceAfterPx: 200 });
+    await call(client, "edit_text", { edit: { action: "update", blockId: slot.id, spaceAfterPx: 250 } });
+    expect(findBlock((await pending()).nextDocument, slot.id)).toMatchObject({ spaceAfterPx: 250, children: [{ text: "Figure 1" }] });
+  });
+
   it("creates and partially updates problems, then moves and deletes body blocks", async () => {
     const client = await connect();
-    const created = await call(client, "edit_problem", { edit: { action: "create", targetId: "p_1", prompt: ["Solve."], solution: ["Keep this solution."] } });
+    const created = await call(client, "edit_problem", { edit: { action: "create", targetId: "p_1", frame: { enabled: true }, prompt: ["Solve."], solution: ["Keep this solution."] } });
     const problemId = (await pending()).nextDocument.content.find((block) => block.type === "problem" && createdIds(created).includes(block.id))!.id;
     await call(client, "edit_problem", { edit: { action: "update", targetId: problemId, prompt: ["Solve again."] } });
     const beforeMove = findBlock((await pending()).nextDocument, problemId);
+    expect(beforeMove).toMatchObject({ frame: { enabled: true } });
     expect(JSON.stringify(beforeMove)).toContain("Keep this solution.");
     expect(JSON.stringify(beforeMove)).toContain("Solve again.");
     await call(client, "organize_blocks", { edit: { action: "move", blockIds: ["p_2"], targetId: "p_1", position: "before" } });

@@ -33,11 +33,11 @@ description: "教材の用紙サイズ・向き・余白・段組み（文書全
 - `blocks`: 連続した本文ブロック（`blockIds`）を、新しい段組みのまとまり（`layoutSection`）で囲む。「この部分だけ2段」に使う。問題の解答エリアや囲み枠の中の段落にも使える。
 - `section`: 既存の `layoutSection`（`sectionId`）の段数・段間を変える。解除は `unwrap:true` だけを指定する（`columnCount:1` は「1段のまとまり」として残るだけで、解除ではない）。
 
-段組みの中の `pagination:{break:true}` は改ページではなく**改段**になる。段間は未指定なら文書全体の設定に揃う。
+段間は未指定なら文書全体の設定に揃う。独立した複数段の `layoutSection` では `layout.columnStartIds` が各段の先頭を決める。保存した段組みを読み直し、段の始まりが意図した位置か確認する。直すには `edit_text` の `replace_structure` で、取得した同じ ID・種類の段組み全体を、各段の先頭にする子ブロック ID を左から順に指定して返す。子ブロックの内容と順序は保つ。ここでは `pagination.break` で段の所属は変わらない。
 
 ## 改ページ・改段
 
-- 改ページを入れたいブロックに `pagination:{break:true}` を付ける（`insert_content` の blocks、`edit_text` の update、`edit_problem`）。その位置で次のページ（段組みでは次の段）へ送られる。解除は `pagination:null`。
+- 改ページを入れたいブロックに `pagination:{break:true}` を付ける（`insert_content` の blocks、`edit_text` の update、`edit_problem`）。その位置で次のページ（文書全体の段組みでは次の段）へ送られる。解除は `pagination:null`。
 - ページや段の先頭にあるブロックの指定は何も起こさない。文書の先頭に付けない。
 - 箱・引用・問題エリアの中のブロックにも効き、その位置で箱が分割されて次のページへ続く。
 - 自動の改ページは、収まらない行だけが次のページへ送られる。ブロックごと送りたいときだけ手動の `break` を使う。

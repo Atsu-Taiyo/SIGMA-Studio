@@ -8,6 +8,7 @@ export const AGENT_TOKEN_MAX_NODES = 100;
 export type AgentTokenAccess = "read" | "write";
 
 export interface AgentToken {
+  canCreate?: boolean;
   id: string;
   label: string;
   access: AgentTokenAccess;
@@ -19,6 +20,7 @@ export interface AgentToken {
 }
 
 export interface CreateAgentToken {
+  canCreate?: boolean;
   label: string;
   access: AgentTokenAccess;
   nodeIds?: string[] | null;
