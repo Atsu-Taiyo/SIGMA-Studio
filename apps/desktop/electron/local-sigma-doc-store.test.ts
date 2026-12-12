@@ -1901,6 +1901,88 @@ describe("LocalSigmaDocStore write durability (#B4)", () => {
     expect((await fs.readdir(documentsDir)).some((name) => name.includes(".tmp"))).toBe(false);
   });
 
+  it.each(["validation", "write", "open", "sync", "stat", "close"] as const)(
+    "preserves the saved document and allows a retry after a %s failure",
+    async (stage) => {
+      const created = await store.createFileFromDocument({ document: sampleDocument });
+      const { fileId, revision, documentPath } = created.file;
+      const dataDir = path.join(userDataDir, "data");
+      const bodyPath = path.join(dataDir, documentPath!);
+      const bodyDir = path.dirname(bodyPath);
+      const originalBytes = await fs.readFile(bodyPath);
+      const originalEntries = (await fs.readdir(bodyDir)).sort();
+      const originalRow = (await readLibrary(userDataDir)).files.find((file) => file.fileId === fileId);
+      const originalDocument = await store.loadDocument(fileId);
+      expect(originalDocument).not.toBeNull();
+      expect(originalRow?.revision).toBe(revision);
+
+      const edited = {
+        ...created.document,
+        metadata: { ...created.document.metadata, title: "更新後の教材" },
+      };
+      const attempt = stage === "validation"
+        ? { ...edited, content: null } as unknown as SigmaDocument
+        : edited;
+      const error = new Error(`simulated ${stage} failure`);
+      const realOpen = fs.open;
+      let handle: Awaited<ReturnType<typeof realOpen>> | undefined;
+      const isBodyTemporaryFile = (filePath: unknown) =>
+        typeof filePath === "string" && filePath.startsWith(`${bodyPath}.`) && filePath.endsWith(".tmp");
+
+      const write = vi.spyOn(fs, "writeFile").mockImplementation(async (...args) => {
+        if (stage === "write" && isBodyTemporaryFile(args[0])) {
+          await realFsWriteFile(args[0], "{", "utf8");
+          throw error;
+        }
+        await realFsWriteFile(...args);
+      });
+      const open = vi.spyOn(fs, "open").mockImplementation(async (...args) => {
+        if (!isBodyTemporaryFile(args[0])) return realOpen(...args);
+        if (stage === "open") throw error;
+
+        handle = await realOpen(...args);
+        if (stage === "sync") vi.spyOn(handle, "sync").mockRejectedValueOnce(error);
+        if (stage === "stat") vi.spyOn(handle, "stat").mockRejectedValueOnce(error);
+        if (stage === "close") {
+          const close = handle.close.bind(handle);
+          vi.spyOn(handle, "close").mockImplementationOnce(async () => {
+            await close();
+            throw error;
+          });
+        }
+        return handle;
+      });
+
+      try {
+        const result = await store.saveDocument(fileId, attempt, { expectedRevision: revision });
+        expect(result.ok).toBe(false);
+        if (stage === "validation") {
+          expect(write.mock.calls.some(([filePath]) => isBodyTemporaryFile(filePath))).toBe(false);
+        } else {
+          expect(result.error).toContain(error.message);
+        }
+        if (stage === "sync" || stage === "stat" || stage === "close") {
+          expect(handle?.fd).toBe(-1);
+        }
+      } finally {
+        open.mockRestore();
+        write.mockRestore();
+        if (handle && handle.fd !== -1) await handle.close();
+      }
+
+      await expect(fs.readFile(bodyPath)).resolves.toEqual(originalBytes);
+      expect((await fs.readdir(bodyDir)).sort()).toEqual(originalEntries);
+      expect((await readLibrary(userDataDir)).files.find((file) => file.fileId === fileId)).toEqual(originalRow);
+
+      const reopened = new LocalSigmaDocStore(userDataDir);
+      await expect(reopened.loadDocument(fileId)).resolves.toEqual(originalDocument);
+      const retry = await reopened.saveDocument(fileId, edited, { expectedRevision: revision });
+      expect(retry).toMatchObject({ ok: true, metadata: { revision: revision + 1 } });
+      const restored = await new LocalSigmaDocStore(userDataDir).loadDocument(fileId);
+      expect(restored?.metadata.title).toBe(edited.metadata.title);
+    },
+  );
+
   it("a create whose body write fails leaves a visible ledger row, not an invisible orphan", async () => {
     // 先に1件正常に作っておき、ensureLibraryのサンプル教材自動生成分岐を通り過ぎて
     // おく — このテストはcreateFileFromDocument自身の行優先順序だけを見たいため。
