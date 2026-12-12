@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { EventEmitter } from "node:events";
 import { ipcMain } from "electron";
 import { registerCollaborationIpc } from "./ipc";
 import type { CollaborationSessions } from "./sessions";
@@ -67,6 +68,21 @@ it("passes a window's repair on to main, checked like an edit", () => {
   expect(repair).not.toHaveBeenCalled();
   void handler("repair")("file", "AAAA", operationId, 1, "journal-1");
   expect(repair).toHaveBeenCalledExactlyOnceWith("file", "AAAA", operationId, 1, "journal-1");
+});
+
+it("takes a window's title fields with its page: closed, reloaded or crashed", () => {
+  const titleEditing = vi.fn(), windowGone = vi.fn();
+  registerCollaborationIpc({ auth: {}, addWriter: vi.fn(), removeWriter: vi.fn() } as unknown as CollaborationSessions,
+    { titleEditing, windowGone } as unknown as DesktopSharedCatalog);
+  const callback = vi.mocked(ipcMain.handle).mock.calls.find(([channel]) => channel === "collaboration:title-editing")![1];
+  const frame = {};
+  const sender = Object.assign(new EventEmitter(), { id: 7, mainFrame: frame });
+  const visit = "11111111-1111-4111-8111-111111111111";
+  void callback({ senderFrame: frame, sender } as unknown as Parameters<typeof callback>[0], "file", visit, true);
+  void callback({ senderFrame: frame, sender } as unknown as Parameters<typeof callback>[0], "file", visit, false);
+  expect(titleEditing.mock.calls).toEqual([[7, "file", visit, true], [7, "file", visit, false]]);
+  for (const event of ["did-navigate", "render-process-gone", "destroyed"]) sender.emit(event);
+  expect(windowGone.mock.calls).toEqual([[7], [7], [7]]);
 });
 
 // These tests isolate handler behavior; sender authorization is tested in trusted-ipc.test.ts.

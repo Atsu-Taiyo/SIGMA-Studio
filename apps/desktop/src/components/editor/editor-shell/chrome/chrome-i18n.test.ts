@@ -20,6 +20,7 @@ const desktopRoot = fileURLToPath(new URL("../../../../../", import.meta.url));
 const CHROME_SOURCES = [
   "src/components/editor/editor-shell/chrome/editor-chrome.tsx",
   "src/components/editor/editor-shell/chrome/chrome-composition.tsx",
+  "src/components/editor/editor-shell/SaveStatusIndicators.tsx",
   "src/components/editor/editor-shell/formatting-icons.tsx",
   "src/components/editor/overlay-line-style-menus.tsx",
   "src/components/editor/EditorShell.tsx",

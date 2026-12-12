@@ -1722,6 +1722,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setDocumentMetadatas((current) => sameDocumentMetadatas(current, metadatas) ? current : metadatas);
   }, []);
 
+  // Inactive tabs show the shared catalog's names, which change after a rename, its retry, or someone else's edit.
+  useEffect(() => getDesktopBridge()?.sharedCatalog?.onChange?.(() => { void refreshDocumentMetadatas(); }), [refreshDocumentMetadatas]);
+
   // 承認/却下IPCが成功した proposalId の楽観的確定集合。IPC成功後も、watcher経由で遅れて届く
   // 再取得が (書き込み完了前に読んだ) 「まだ pending」のリストを返すことがあり、確定済みの
   // 提案カードが一瞬 pending に戻って見えるレースがあった。ここに載っているIDはプレビュー
@@ -4008,6 +4011,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     switchAwayFromDeletedFile,
   ]);
 
+  const titleBeforeEditRef = useRef<{ fileId: string; title: string } | null>(null);
   const updateMetadata = (metadata: SigmaDocument["metadata"]) => {
     commitDocumentChange((current) => ({
       ...current,
@@ -4016,11 +4020,23 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     }));
   };
 
+  const updateDocumentTitle = (title: string) => {
+    const fileId = activeFileIdRef.current;
+    const { metadata } = documentRef.current;
+    if (titleBeforeEditRef.current?.fileId !== fileId) titleBeforeEditRef.current = { fileId, title: metadata.title };
+    updateMetadata({ ...metadata, title });
+  };
+
   const commitDocumentTitle = async () => {
     const fileId = activeFileIdRef.current;
     const current = documentRef.current;
     const file = documentMetadatas.find((item) => item.fileId === fileId);
-    if (file && current.metadata.title !== file.title && isDocumentTitleExplicit(current.metadata.title)) {
+    const before = titleBeforeEditRef.current;
+    titleBeforeEditRef.current = null;
+    const renamed = before?.fileId === fileId && before.title !== current.metadata.title;
+    // Renamed in the library, a shared material is listed under another name than its title. Leaving the field with
+    // the title as it was must not number it: the catalog takes every change of the title as a rename.
+    if (file && (renamed || !file.sharing) && current.metadata.title !== file.title && isDocumentTitleExplicit(current.metadata.title)) {
       const title = availableDocumentTitle(current.metadata.title, documentMetadatas, { ...file, excludeFileId: fileId });
       if (title !== current.metadata.title) updateMetadata({ ...current.metadata, title });
     }
@@ -4435,6 +4451,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     clock: DOCUMENT_BLOCK_OPERATION_PORTS, tRender: tE, tEditor,
   });
   const [titleInputFocused, setTitleInputFocused] = useState(false);
+  // A field disabled while it has the focus is left without a blur event.
+  const titleSession = titleInputFocused && !documentWriteBlocked ? documentSession : undefined;
+  useEffect(() => titleSession?.editTitle?.(), [titleSession]);
   const titleInputValue = titleInputFocused ? documentTitleInputValue(document.metadata.title) : documentTitleInputValue(document.metadata.title) || resolvedDocumentTitle;
   // 数式を含むタイトルは、非フォーカス時だけリッチ表示を入力欄に重ねる。この state は JSX でしか
   // 読まない — effect の依存に入力まわりの state を置くと「1 文字しか打てない」事故を再発させる。
@@ -4992,7 +5011,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       setTexCommandReferenceOpen, setTexEnvironmentSettingsOpen, setTitleInputFocused,
       settingsMenuButtonRef, showRichTitle,
       showTitleUpdateButton, titleInputValue, titleRichNodes, workspaceTabsRow,
-      titleUpdateButtonDisabled, toggleCommentsPanel, uiLayoutPreference, updateMetadata,
+      titleUpdateButtonDisabled, toggleCommentsPanel, uiLayoutPreference, updateDocumentTitle,
       updateUiLayoutPreference, versionHistoryOpen,
     },
     ribbon: {

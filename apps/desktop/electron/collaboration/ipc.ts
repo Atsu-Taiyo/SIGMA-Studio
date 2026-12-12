@@ -44,7 +44,11 @@ export function registerCollaborationIpc(
         event.sender.once("destroyed", () => {
           windows.delete(window);
           sessions.removeWriter(window);
+          catalog?.windowGone(window);
         });
+        // Reloaded or crashed, the page takes its title fields along without leaving them.
+        event.sender.on("did-navigate", () => catalog?.windowGone(window));
+        event.sender.on("render-process-gone", () => catalog?.windowGone(window));
       }
       return fn(window, ...args);
     });
@@ -117,6 +121,9 @@ export function registerCollaborationIpc(
       fileId.optional().parse(journal),
     ),
   );
+  handleFrom("title-editing", (window, id, visit, editing) => {
+    if (window !== undefined) catalog?.titleEditing(window, fileId.parse(id), uuid.parse(visit), z.boolean().parse(editing));
+  });
   handle("repair", (id, update, operationId, epoch, journal) =>
     sessions.repair(
       fileId.parse(id),
