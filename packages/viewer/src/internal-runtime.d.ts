@@ -11,7 +11,6 @@ declare module "@sigma-studio/viewer-internal/print-surface" {
     referenceDocument: import("./types.js").SigmaDocument;
     displayMode?: "vertical" | "spread" | "grid";
     includePrintPageStyle?: boolean;
-    maxPages?: number;
     stackClassName?: string;
     renderPageFrame?: (args: {
       page: { id: string; number: number };

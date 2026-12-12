@@ -7,7 +7,6 @@ import {
   paginateMeasuredPrintBlocks,
   PrintPreview,
   PrintPreviewPageNavigator,
-  translateNestedMeasuredBlock,
   type PrintContentUnit,
 } from "@/components/print/PrintPreview";
 import { PrintBoxBlock, PrintLayoutSectionFragment } from "@/components/print/print-static-blocks";
@@ -1216,30 +1215,6 @@ describe("PrintPreview print pagination", () => {
     expect(previewHtml).not.toContain('class="print-problem-number"');
   });
 
-  it("rebases nested block and line left coordinates from a fragment origin", () => {
-    const translated = translateNestedMeasuredBlock(
-      {
-        id: "nested_fragment_block",
-        top: 12,
-        left: 44,
-        width: 120,
-        height: 30,
-        lines: [
-          { index: 0, top: 14, left: 50, width: 80, height: 12 },
-          { index: 1, top: 28, width: 70, height: 12 },
-        ],
-      },
-      100,
-      200,
-      40,
-    );
-
-    expect(translated).toMatchObject({ top: 112, left: 204 });
-    expect(translated.lines?.[0]).toMatchObject({ top: 114, left: 210 });
-    expect(translated.lines?.[1]).toMatchObject({ top: 128 });
-    expect(translated.lines?.[1]?.left).toBeUndefined();
-  });
-
   it("renders a fitting framed problem as one fragment", () => {
     const html = renderToStaticMarkup(
       <PrintPreview
@@ -1992,6 +1967,108 @@ describe("paginateMeasuredPrintBlocks keeps a block whose only overflow is its s
     expect(pages.map((page) => page.blocks.map((block) => block.id))).toEqual([["a"], ["b", "c"]]);
   });
 
+});
+
+describe("paginateMeasuredPrintBlocks counts the space around measured blocks", () => {
+  /**
+   * 測った高さ (`getBoundingClientRect`) は margin を含まない。高さだけを足すと、段にまだ入ると数え違え、
+   * あふれた行がページの下で切れて見えなくなる。どの入れ物でも、高さ 40 のブロックが 2 つで 80、間や端の余白が
+   * 12 ずつ。ページの高さは、余白を数えないと 1 ページに収まり、数えると収まらない値にする。
+   */
+  const child = (id: string) => richParagraph(id, id);
+  const heights = new Map([["first", 40], ["second", 40]]);
+  const margins = new Map([
+    ["first", { gapAfter: 12, top: 12, bottom: 12 }],
+    ["second", { gapAfter: 0, top: 12, bottom: 12 }],
+  ]);
+
+  function paginate(
+    units: PrintContentUnit[],
+    unitHeights: number[],
+    contentHeightPx: number,
+    options: { flowHeights?: number[]; margins?: typeof margins } = {},
+  ) {
+    return paginateMeasuredPrintBlocks(
+      units,
+      unitHeights,
+      options.flowHeights ?? unitHeights,
+      1,
+      contentHeightPx,
+      0,
+      heights,
+      8,
+      undefined,
+      undefined,
+      options.margins ?? margins,
+    );
+  }
+
+  function area(
+    options: Partial<Extract<PrintContentUnit, { type: "problemArea" }>> = {},
+  ): Extract<PrintContentUnit, { type: "problemArea" }> {
+    return {
+      type: "problemArea",
+      id: "area",
+      problemId: "problem",
+      area: "solution",
+      blocks: [child("first"), child("second")],
+      numberFontSize: 12,
+      hasFrame: false,
+      isFirstProblemArea: true,
+      isLastProblemArea: true,
+      isFirstProblemFrameArea: false,
+      isLastProblemFrameArea: false,
+      ...options,
+    };
+  }
+
+  const blockUnit = (id: string): PrintContentUnit => ({ type: "block", id, block: child(id) });
+
+  it("counts the top margin that does not collapse at the head of a column", () => {
+    const units = [blockUnit("first"), blockUnit("second")];
+
+    // 12 (頭の余白) + 40 + 12 (間) + 40 = 104
+    expect(paginate(units, [40, 40], 104, { flowHeights: [52, 40] })).toHaveLength(1);
+    expect(paginate(units, [40, 40], 100, { flowHeights: [52, 40] })).toHaveLength(2);
+  });
+
+  it("counts the gap between the blocks of a problem area", () => {
+    expect(paginate([area()], [92], 104)).toHaveLength(1);
+    expect(paginate([area()], [92], 91)).toHaveLength(2);
+  });
+
+  it("counts the space below an area for the unit that follows it", () => {
+    const units = [area({ blocks: [child("first")] }), blockUnit("second")];
+    // 領域の末尾のブロックなので、次のブロックとの間は領域の後の余白 (flowHeights) だけが持つ。
+    const options = { flowHeights: [52, 40], margins: new Map([["first", { gapAfter: 0, top: 12, bottom: 12 }]]) };
+
+    expect(paginate(units, [40, 40], 104, options)).toHaveLength(1);
+    expect(paginate(units, [40, 40], 100, options)).toHaveLength(2);
+  });
+
+  it("keeps the outer margins inside an area with its own padding", () => {
+    const units = [area({ areaLayout: { paddingPx: { top: 1, right: 1, bottom: 1, left: 1 } } })];
+
+    // 1 + 12 + 40 + 12 + 40 + 12 + 1 = 118
+    expect(paginate(units, [118], 118)).toHaveLength(1);
+    expect(paginate(units, [118], 110)).toHaveLength(2);
+  });
+
+  it("counts the space below each block in the columns of a layout section", () => {
+    const section: PrintContentUnit = {
+      type: "block",
+      id: "section",
+      block: {
+        type: "layoutSection",
+        id: "section",
+        layout: { columnCount: 1 },
+        children: [child("first"), child("second")],
+      } as SigmaBlock,
+    };
+
+    expect(paginate([section], [116], 95)).toHaveLength(2);
+    expect(paginate([section], [116], 95, { margins: new Map() })).toHaveLength(1);
+  });
 });
 
 describe("paginateMeasuredPrintBlocks problem-area reservations and nested sections", () => {

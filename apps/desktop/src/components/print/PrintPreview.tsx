@@ -5,6 +5,7 @@ import { ProblemNumberingProvider } from "@/components/editor/text-flow/ProblemN
 
 import {
   getMeasuredLineBreakOffsets,
+  measureBlockTops,
   measureElementLineBoxes,
 } from "@/components/editor/overlay-canvas/anchor";
 import { PageRunningRegionView } from "@/components/editor/PageRunningRegionView";
@@ -93,17 +94,35 @@ interface PrintPaginatedPage {
   oversizedBlockIds: string[];
 }
 
+/**
+ * ブロックの高さに入っていない、ブロックの外の余白 (px)。`getBoundingClientRect` の高さは margin を含まないので、
+ * 高さだけを足すとページに入る量を多く見積もり、行がページの下で切れる。
+ */
+interface PrintBlockMargins {
+  /** 同じ入れ物の次のブロックとの間 (相殺した後の余白)。最後のブロックは 0。 */
+  gapAfter: number;
+  /** 相殺する相手がいない所 (段・段組の列・枠の頭と末尾) に置いたときの上と下の余白。 */
+  top: number;
+  bottom: number;
+}
+
 interface PrintContentMeasurement {
   height: number;
   flowHeight: number;
   descendantRects: MeasuredBlock[];
+  /** この単位と、その中のブロックの余白。 */
+  margins: Map<string, PrintBlockMargins>;
   breakOffsets: number[];
 }
 
 interface PrintMeasurementState {
   key: string;
   pages: PrintPaginatedPage[];
-  blockRects: Map<string, MeasuredBlock>;
+}
+
+interface PrintBlockRectsState {
+  key: string;
+  rects: Map<string, MeasuredBlock>;
 }
 
 interface PrintPreviewProps {
@@ -130,7 +149,6 @@ interface PrintPreviewPageFrameArgs {
 }
 
 interface PrintPreviewSurfaceProps extends PrintPreviewProps {
-  maxPages?: number;
   stackClassName?: string;
   renderPageFrame?: (args: PrintPreviewPageFrameArgs) => ReactNode;
 }
@@ -144,7 +162,6 @@ export interface SigmaDocPrintSurfaceProps {
   referenceDocument: SigmaDocument;
   displayMode?: PrintPreviewDisplayMode;
   includePrintPageStyle?: boolean;
-  maxPages?: number;
   stackClassName?: string;
   renderPageFrame?: (args: PrintPreviewPageFrameArgs) => ReactNode;
 }
@@ -225,7 +242,6 @@ function PrintPreviewSurface({
   document,
   profile,
   displayMode = "vertical",
-  maxPages,
   stackClassName,
   renderPageFrame,
 }: PrintPreviewSurfaceProps) {
@@ -236,7 +252,6 @@ function PrintPreviewSurface({
       document={printable}
       referenceDocument={document}
       displayMode={displayMode}
-      maxPages={maxPages}
       stackClassName={stackClassName}
       renderPageFrame={renderPageFrame}
     />
@@ -253,7 +268,6 @@ export function SigmaDocPrintSurface({
   referenceDocument,
   displayMode = "vertical",
   includePrintPageStyle = true,
-  maxPages,
   stackClassName,
   renderPageFrame,
 }: SigmaDocPrintSurfaceProps) {
@@ -303,7 +317,8 @@ export function SigmaDocPrintSurface({
   const [measurementRevision, setMeasurementRevision] = useState(0);
   const activeMeasurement = measurement?.key === measurementKey ? measurement : null;
   const contentPages = activeMeasurement?.pages ?? fallbackContentPages;
-  const measuredBlockRects = activeMeasurement?.blockRects ?? emptyBlockRects;
+  const [blockRects, setBlockRects] = useState<PrintBlockRectsState | null>(null);
+  const measuredBlockRects = blockRects?.key === measurementKey ? blockRects.rects : emptyBlockRects;
   const resolvedOverlay = useMemo(
     () => resolvePrintOverlay(layout.overlay, measuredBlockRects),
     [layout.overlay, measuredBlockRects],
@@ -319,9 +334,6 @@ export function SigmaDocPrintSurface({
     ),
     [contentPages, metrics.flow.columnCount, metrics.page.heightPx, pageStride, resolvedOverlay],
   );
-  const renderedPages = typeof maxPages === "number"
-    ? pages.slice(0, Math.max(1, maxPages))
-    : pages;
   const pageStyle = {
     "--print-page-width": `${metrics.page.widthMm}mm`,
     "--print-page-height": `${metrics.page.heightMm}mm`,
@@ -394,6 +406,7 @@ export function SigmaDocPrintSurface({
     const flowHeights = measurements.map((measurement) => measurement.flowHeight);
     const nestedRects = measurements.map((measurement) => measurement.descendantRects);
     const measuredDescendantHeights = getMeasuredDescendantHeightMap(nestedRects);
+    const measuredMargins = new Map(measurements.flatMap((measurement) => [...measurement.margins]));
     const measuredBlockBreakOffsets = new Map<string, number[]>();
     printContent.forEach((unit, index) => {
       const measurement = measurements[index];
@@ -414,28 +427,14 @@ export function SigmaDocPrintSurface({
       measuredDescendantHeights,
       metrics.flow.columnGapMm,
       measuredBlockBreakOffsets,
-    );
-    const nextBlockRects = getMeasuredPrintBlockRects(
-      nextPages,
-      printContent,
-      heights,
-      flowHeights,
-      metrics.margins.topPx,
-      metrics.margins.leftPx,
-      metrics.flow.columnWidthPx,
-      metrics.flow.columnGapPx,
-      pageStride,
-      0,
-      nestedRects,
-      measuredDescendantHeights,
+      undefined,
+      measuredMargins,
     );
 
     setMeasurement((current) => (
-      current?.key === measurementKey &&
-      sameBlockRectMap(current.blockRects, nextBlockRects) &&
-      samePrintPagination(current.pages, nextPages)
+      current?.key === measurementKey && samePrintPagination(current.pages, nextPages)
         ? current
-        : { key: measurementKey, pages: nextPages, blockRects: nextBlockRects }
+        : { key: measurementKey, pages: nextPages }
     ));
   }, [
     contentKey,
@@ -444,13 +443,30 @@ export function SigmaDocPrintSurface({
     measurementRevision,
     metrics.content.heightPx,
     metrics.flow.columnCount,
-    metrics.flow.columnGapPx,
     metrics.flow.columnGapMm,
-    metrics.flow.columnWidthPx,
-    metrics.margins.leftPx,
-    metrics.margins.topPx,
-    pageStride,
     printContent,
+  ]);
+
+  // 図形の固定先は、描いたページの本文から読む。図形は本文の配置に影響しないので、ページ割りには戻らない。
+  const hasOverlayShapes = (layout.overlay?.overlaySnapshot?.shapes.length ?? 0) > 0;
+  useLayoutEffect(() => {
+    const stackRoot = stackRef.current;
+    if (!stackRoot || !activeMeasurement || !hasOverlayShapes) {
+      return;
+    }
+
+    const rects = measureRenderedPageBlocks(stackRoot, metrics.page.widthPx, metrics.page.heightPx, pageStride);
+    setBlockRects((current) => (
+      current?.key === measurementKey && sameBlockRectMap(current.rects, rects) ? current : { key: measurementKey, rects }
+    ));
+  }, [
+    activeMeasurement,
+    hasOverlayShapes,
+    measurementKey,
+    measurementRevision,
+    metrics.page.heightPx,
+    metrics.page.widthPx,
+    pageStride,
   ]);
 
   return (
@@ -461,14 +477,13 @@ export function SigmaDocPrintSurface({
       ref={stackRef}
       className={["print-page-stack", `layout-${displayMode}`, stackClassName].filter(Boolean).join(" ")}
       data-print-preview-layout={displayMode}
-      data-print-preview-max-pages={typeof maxPages === "number" ? String(maxPages) : undefined}
       data-print-preview-page-count={String(pages.length)}
       style={pageStyle}
     >
       {includePrintPageStyle ? (
         <style>{`@media print { @page { size: ${metrics.page.widthMm}mm ${metrics.page.heightMm}mm; margin: 0; } }`}</style>
       ) : null}
-      {renderedPages.map((page) => {
+      {pages.map((page) => {
         // ページは viewBox をずらして切り出さず、図形のほうをページの左上が原点になるように動かす。WebKit (Safari) は
         // foreignObject の中の層 (グラフ・文字・数式) に viewBox のずらしを当てず、2 ページ目からの図がページの外に
         // 描かれて消える (WebKit Bug 23113。流す形の `flow-figures.ts` と同じ)。
@@ -649,7 +664,9 @@ export function paginateMeasuredPrintBlocks(
   defaultColumnGapMm: number,
   measuredBlockBreakOffsets: Map<string, number[]> = new Map(),
   sharedFragmentBudget?: PrintFragmentBudget,
+  measuredMargins: ReadonlyMap<string, PrintBlockMargins> = new Map(),
 ): PrintPaginatedPage[] {
+  const marginsOf = (id: string) => measuredMargins.get(id) ?? NO_PRINT_BLOCK_MARGINS;
   const fragmentBudget = sharedFragmentBudget ?? { remainingSlices: MAX_PRINT_SLICES_PER_PAGINATION };
   const pages: PrintPaginatedPage[] = [];
   let pageNumber = 1;
@@ -720,10 +737,19 @@ export function paginateMeasuredPrintBlocks(
   const currentColumnRemainingHeight = () => Math.max(0, currentColumnHeight() - currentColumn().estimatedContentHeightPx);
   const placeFlowUnit = (unit: PrintContentUnit, height: number, flowHeight = height) => {
     const column = currentColumn();
+    // 段の頭では上の余白が相殺されない。断片は自分の高さに含めている。
+    if ((unit.type === "block" || unit.type === "problemArea") && !columnHasFlowContent(column)) {
+      column.estimatedContentHeightPx += marginsOf(unit.id).top;
+    }
     column.blocks.push(unit);
     column.estimatedContentHeightPx += Math.max(height, flowHeight);
     if (height > currentColumnHeight()) {
       column.oversizedBlockIds.push(unit.id);
+    }
+  };
+  const addColumnSpace = (space: number, isFullSpan: boolean) => {
+    for (const column of isFullSpan ? columns : [currentColumn()]) {
+      column.estimatedContentHeightPx += space;
     }
   };
   const placeBreakableBox = (
@@ -746,6 +772,8 @@ export function paginateMeasuredPrintBlocks(
     const fragments: Array<Extract<PrintContentUnit, { type: "boxFragment" }>> = [];
     const fragmentChromeHeight = estimatePrintBoxFragmentChromeHeight(boxBlock);
     const childHeights = boxBlock.blocks.map((child) => getMeasuredOrEstimatedBlockHeight(child, measuredDescendantHeights));
+    // 箱の枠と内側の余白があるので、先頭と末尾の余白は外へ相殺されず箱の中に残る。
+    const childMargins = boxBlock.blocks.map((child) => marginsOf(child.id));
     let childIndex = 0;
     let fragmentIndex = 0;
 
@@ -753,7 +781,7 @@ export function paginateMeasuredPrintBlocks(
       if (columnHasFlowContent(currentColumn()) && currentColumnRemainingHeight() < Math.min(72, currentColumnHeight() * 0.22)) {
         advanceColumn();
       }
-      const nextChildHeight = childHeights[childIndex] ?? 0;
+      const nextChildHeight = (childMargins[childIndex]?.top ?? 0) + (childHeights[childIndex] ?? 0);
       if (
         columnHasFlowContent(currentColumn()) &&
         fragmentChromeHeight + nextChildHeight > currentColumnRemainingHeight() + 0.5 &&
@@ -763,7 +791,7 @@ export function paginateMeasuredPrintBlocks(
       }
 
       const fragmentBlocks: BoxBlockChildBlock[] = [];
-      let fragmentHeight = fragmentChromeHeight;
+      let fragmentHeight = fragmentChromeHeight + (childMargins[childIndex]?.top ?? 0);
 
       while (childIndex < boxBlock.blocks.length) {
         const childHeight = childHeights[childIndex] ?? 0;
@@ -774,7 +802,7 @@ export function paginateMeasuredPrintBlocks(
         }
 
         fragmentBlocks.push(boxBlock.blocks[childIndex]);
-        fragmentHeight += childHeight;
+        fragmentHeight += childHeight + containedSpaceBelow(childMargins[childIndex]);
         childIndex += 1;
 
         if (fragmentHeight >= currentColumnRemainingHeight() - 0.5) {
@@ -936,6 +964,10 @@ export function paginateMeasuredPrintBlocks(
     const sectionHeights = layoutSection.children.map((child) => (
       getMeasuredOrEstimatedBlockHeight(child, measuredDescendantHeights, Math.max(12, Math.floor(54 / sectionColumnCount)))
     ));
+    // 段組の列は余白を外へ相殺しないので、列の最後のブロックの下の余白も列の高さに入る。
+    const sectionFlowHeights = layoutSection.children.map((child, index) => (
+      sectionHeights[index] + containedSpaceBelow(marginsOf(child.id))
+    ));
     const sectionSegmentHeightPx = Math.max(1, contentHeightPx - fragmentChromeHeightPx);
     const availableSectionSegmentHeightPx = Math.max(
       0,
@@ -947,7 +979,7 @@ export function paginateMeasuredPrintBlocks(
     const sectionPages = paginateMeasuredPrintBlocks(
       sectionUnits,
       sectionHeights,
-      sectionHeights,
+      sectionFlowHeights,
       sectionColumnCount,
       sectionSegmentHeightPx,
       sectionSegmentHeightPx - firstSectionSegmentHeightPx,
@@ -955,6 +987,7 @@ export function paginateMeasuredPrintBlocks(
       layoutColumnGapMm,
       measuredBlockBreakOffsets,
       fragmentBudget,
+      measuredMargins,
     );
     const fragments = sectionPages.map((sectionPage, fragmentIndex): Extract<PrintContentUnit, { type: "layoutSectionFragment" }> => ({
       type: "layoutSectionFragment",
@@ -1016,6 +1049,15 @@ export function paginateMeasuredPrintBlocks(
     ) {
       advanceAreaFlow();
     }
+
+    // 枠か内側の余白のある領域では、先頭と末尾のブロックの余白が領域の外へ相殺されず中に残る。
+    const containsMargins = unit.hasFrame || unit.areaLayout?.paddingPx !== undefined;
+    const marginAbove = (child: ProblemAreaBlock) => (
+      containsMargins || isFullSpanFlow || !columnHasFlowContent(currentColumn()) ? marginsOf(child.id).top : 0
+    );
+    const spaceBelow = (child: ProblemAreaBlock) => (
+      containsMargins ? containedSpaceBelow(marginsOf(child.id)) : marginsOf(child.id).gapAfter
+    );
 
     const fragments: Array<Extract<PrintContentUnit, { type: "problemAreaFragment" }>> = [];
     const fragmentColumns: PrintPaginatedColumn[] = [];
@@ -1085,6 +1127,12 @@ export function paginateMeasuredPrintBlocks(
         placeFlowUnit(fragment, fragmentHeight);
       }
       occupiedAreaHeightPx += fragmentHeight - marginHeightPxForRole(fragmentRole);
+    };
+    /** 断片ごとに置いたブロック (段組・縦に切ったもの) の、次のブロックとの間の余白。 */
+    const placeSpaceBelow = (child: ProblemAreaBlock) => {
+      const space = spaceBelow(child);
+      addColumnSpace(space, isFullSpanFlow);
+      occupiedAreaHeightPx += space;
     };
     const flushRun = (isLastFragment = false) => {
       if (runBlocks.length === 0) {
@@ -1244,6 +1292,7 @@ export function paginateMeasuredPrintBlocks(
           }
           placeFragment([child], childHeight, isLastAreaChild);
         }
+        placeSpaceBelow(child);
         continue;
       }
 
@@ -1271,6 +1320,7 @@ export function paginateMeasuredPrintBlocks(
         } else {
           placeFragment([child], childHeight, isLastAreaChild);
         }
+        placeSpaceBelow(child);
         continue;
       }
 
@@ -1279,17 +1329,23 @@ export function paginateMeasuredPrintBlocks(
         : isLastAreaChild ? "last" : "middle";
       const runChromeHeightPx = fragmentSpacingPxForRole(runRole);
       const remainingAfterRun = Math.max(0, currentColumnRemainingHeight() - runContentHeight - runChromeHeightPx);
+      const fitHeight = (runBlocks.length === 0 ? marginAbove(child) : 0)
+        + childFitHeight
+        + (containsMargins ? marginsOf(child.id).bottom : 0);
       if (
         (columnHasFlowContent(currentColumn()) || runBlocks.length > 0) &&
-        childFitHeight > remainingAfterRun + 0.5 &&
+        fitHeight > remainingAfterRun + 0.5 &&
         childHeight + runChromeHeightPx <= contentHeightPx + 0.5
       ) {
         flushRun();
         advanceAreaFlow();
       }
 
+      if (runBlocks.length === 0) {
+        runContentHeight += marginAbove(child);
+      }
       runBlocks.push(child);
-      runContentHeight += childHeight;
+      runContentHeight += childHeight + spaceBelow(child);
 
     }
 
@@ -1411,6 +1467,15 @@ export function paginateMeasuredPrintBlocks(
       0,
       blockHeight - (block.type === "block" ? blockSpaceAfterPx(block.block) : 0),
     );
+    // 断片に分けて置く単位の、次の単位との間の余白。分けない単位は `blockFlowHeight` に入っている。
+    // 教材で決めた領域の上下の余白は、断片の高さ (`marginHeightPxForRole`) が数えるので除く。
+    const nextUnit = blocks[index + 1];
+    const spaceAfterFragments = Math.max(
+      0,
+      blockFlowHeight - blockHeight
+        - (block.type === "problemArea" ? block.areaLayout?.marginBottomPx ?? 0 : 0)
+        - (nextUnit?.type === "problemArea" ? nextUnit.areaLayout?.marginTopPx ?? 0 : 0),
+    );
     if (pageHasContent() && block.pagination?.break === true) {
       advanceForExplicitBreak();
     }
@@ -1421,6 +1486,7 @@ export function paginateMeasuredPrintBlocks(
     // height across all columns for those). Only an ATOMIC full-span area falls
     // through to the whole-unit full-span placement below.
     if (block.type === "problemArea" && placeFlowableProblemArea(block, blockHeight)) {
+      addColumnSpace(spaceAfterFragments, block.columnSpan === "full");
       return;
     }
 
@@ -1438,7 +1504,7 @@ export function paginateMeasuredPrintBlocks(
 
       columns[0].blocks.push(block);
       for (const column of columns) {
-        column.estimatedContentHeightPx += Math.max(blockHeight, blockFlowHeight);
+        column.estimatedContentHeightPx += marginsOf(block.id).top + Math.max(blockHeight, blockFlowHeight);
         if (blockHeight > currentColumnHeight()) {
           column.oversizedBlockIds.push(block.id);
         }
@@ -1484,14 +1550,15 @@ export function paginateMeasuredPrintBlocks(
 
     if (mustSlice && block.type === "block") {
       placeOverTallBlock(block, blockHeight);
+      addColumnSpace(spaceAfterFragments, false);
       return;
     }
 
-    if (block.type === "block" && placeBreakableBox(block, blockHeight)) {
-      return;
-    }
-
-    if (block.type === "block" && placeBreakableLayoutSection(block, blockHeight)) {
+    if (
+      block.type === "block"
+      && (placeBreakableBox(block, blockHeight) || placeBreakableLayoutSection(block, blockHeight))
+    ) {
+      addColumnSpace(spaceAfterFragments, false);
       return;
     }
 
@@ -1512,6 +1579,13 @@ export function paginateMeasuredPrintBlocks(
     }
   }
   return pages.length > 0 ? pages : [createEmptyPrintPage(1, columnCount)];
+}
+
+const NO_PRINT_BLOCK_MARGINS: PrintBlockMargins = { gapAfter: 0, top: 0, bottom: 0 };
+
+/** 余白が外へ相殺されない入れ物の中で、ブロックの下に残る余白 (次のブロックとの間か、末尾の余白)。 */
+function containedSpaceBelow(margins: PrintBlockMargins): number {
+  return Math.max(margins.gapAfter, margins.bottom);
 }
 
 function estimatePrintBoxFragmentChromeHeight(block: Extract<SigmaBlock, { type: "boxBlock" }>): number {
@@ -1582,212 +1656,6 @@ function getMeasuredDescendantHeightMap(nestedRects: MeasuredBlock[][]): Map<str
   return heights;
 }
 
-function getMeasuredPrintBlockRects(
-  pages: PrintPaginatedPage[],
-  blocks: PrintContentUnit[],
-  heights: number[],
-  flowHeights: number[],
-  marginTopPx: number,
-  marginLeftPx: number,
-  columnWidthPx: number,
-  columnGapPx: number,
-  pageStridePx: number,
-  firstPageHeaderHeightPx: number,
-  nestedRects: MeasuredBlock[][],
-  measuredDescendantHeights: Map<string, number>,
-): Map<string, MeasuredBlock> {
-  const heightById = new Map(blocks.map((block, index) => [block.id, heights[index] || 0]));
-  const flowHeightById = new Map(blocks.map((block, index) => [block.id, flowHeights[index] ?? heights[index] ?? 0]));
-  const nestedRectsById = new Map(blocks.map((block, index) => [block.id, nestedRects[index] ?? []]));
-  const rects = new Map<string, MeasuredBlock>();
-
-  for (const page of pages) {
-    const pageTop = (page.number - 1) * pageStridePx;
-    const headerOffset = page.number === 1 ? firstPageHeaderHeightPx : 0;
-    let fullSpanCursorY = headerOffset;
-    for (const block of getPageFullSpanBlocks(page)) {
-      const height = getPrintContentUnitHeight(block, heightById, measuredDescendantHeights);
-      const blockRect = {
-        id: block.id,
-        top: pageTop + marginTopPx + fullSpanCursorY,
-        left: marginLeftPx,
-        width: columnWidthPx * Math.max(1, page.columns.length) + columnGapPx * Math.max(0, page.columns.length - 1),
-        height,
-      };
-      rects.set(block.id, blockRect);
-
-      for (const nested of nestedRectsById.get(block.id) ?? []) {
-        rects.set(nested.id, translateNestedMeasuredBlock(nested, blockRect.top, blockRect.left));
-      }
-      fullSpanCursorY += getPrintContentUnitFlowHeight(block, heightById, flowHeightById, measuredDescendantHeights);
-    }
-
-    for (const column of page.columns) {
-      const left = marginLeftPx + (column.number - 1) * (columnWidthPx + columnGapPx);
-      let cursorY = fullSpanCursorY;
-      for (const block of getColumnFlowBlocks(column)) {
-        const height = getPrintContentUnitHeight(block, heightById, measuredDescendantHeights);
-        const blockRect = {
-          id: block.id,
-          top: pageTop + marginTopPx + cursorY,
-          left,
-          width: columnWidthPx,
-          height,
-        };
-        rects.set(block.id, blockRect);
-        // Anchor the source block (e.g. for overlays) to the top of its first slice.
-        if (block.type === "blockSlice" && (block.fragmentRole === "first" || block.fragmentRole === "single")) {
-          rects.set(block.sourceId, { ...blockRect, id: block.sourceId, height: block.totalHeight });
-        }
-        if (block.type === "problemAreaFragment") {
-          const sourceNestedRects = nestedRectsById.get(block.sourceId) ?? [];
-          if (block.fragmentRole === "first" || block.fragmentRole === "single") {
-            const sourceHeight = heightById.get(block.sourceId) ?? blockRect.height;
-            rects.set(block.sourceId, {
-              ...blockRect,
-              id: block.sourceId,
-              height: sourceHeight,
-            });
-            if (block.isFirstProblemArea) {
-              const measuredProblemAnchor = sourceNestedRects.find((nested) => nested.id === block.problemId);
-              rects.set(block.problemId, {
-                ...blockRect,
-                id: block.problemId,
-                height: measuredProblemAnchor?.height ?? sourceHeight,
-              });
-            }
-          }
-
-          const fragmentBlockIds = collectProblemAreaBlockSubtreeIds(block.blocks);
-          const firstBlockRect = sourceNestedRects.find((nested) => nested.id === block.blocks[0]?.id);
-          const firstBlockTop = firstBlockRect?.top ?? 0;
-          const showsProblemNumber = block.isFirstProblemArea &&
-            typeof block.problemNumber === "number" &&
-            (block.fragmentRole === "first" || block.fragmentRole === "single");
-          const sourceLeftOrigin = showsProblemNumber ? 0 : firstBlockRect?.left ?? 0;
-          for (const nested of sourceNestedRects) {
-            if (!fragmentBlockIds.has(nested.id)) {
-              continue;
-            }
-            rects.set(
-              nested.id,
-              translateNestedMeasuredBlock(
-                nested,
-                blockRect.top - firstBlockTop,
-                blockRect.left,
-                sourceLeftOrigin,
-              ),
-            );
-          }
-        } else {
-          for (const nested of nestedRectsById.get(block.id) ?? []) {
-            rects.set(nested.id, translateNestedMeasuredBlock(nested, blockRect.top, blockRect.left));
-          }
-        }
-        cursorY += getPrintContentUnitFlowHeight(block, heightById, flowHeightById, measuredDescendantHeights);
-      }
-    }
-  }
-
-  return rects;
-}
-
-export function translateNestedMeasuredBlock(
-  rect: MeasuredBlock,
-  topOffset: number,
-  leftOffset: number,
-  sourceLeftOrigin = 0,
-): MeasuredBlock {
-  return {
-    ...rect,
-    top: topOffset + rect.top,
-    left: leftOffset + (rect.left ?? 0) - sourceLeftOrigin,
-    lines: rect.lines?.map((line) => ({
-      ...line,
-      top: topOffset + line.top,
-      left: typeof line.left === "number"
-        ? leftOffset + line.left - sourceLeftOrigin
-        : line.left,
-    })),
-  };
-}
-
-function collectProblemAreaBlockSubtreeIds(blocks: ProblemAreaBlock[]): Set<string> {
-  const ids = new Set<string>();
-
-  const visitBlock = (block: SigmaBlock) => {
-    ids.add(block.id);
-    if (block.type === "list") {
-      for (const item of block.items) {
-        ids.add(item.id);
-        item.nested?.forEach(visitBlock);
-      }
-      return;
-    }
-
-    if (block.type === "layoutSection") {
-      block.children.forEach(visitBlock);
-      return;
-    }
-
-    if (block.type === "boxBlock") {
-      block.blocks.forEach(visitBlock);
-      return;
-    }
-
-    if (block.type === "problem") {
-      block.lead.forEach(visitBlock);
-      block.prompt.forEach(visitBlock);
-      block.hints.forEach(visitBlock);
-      block.solution.forEach(visitBlock);
-    }
-  };
-
-  blocks.forEach(visitBlock);
-  return ids;
-}
-
-function getPrintContentUnitHeight(
-  unit: PrintContentUnit,
-  heightById: Map<string, number>,
-  measuredDescendantHeights: Map<string, number>,
-): number {
-  if (
-    unit.type === "boxFragment" ||
-    unit.type === "layoutSectionFragment" ||
-    unit.type === "problemAreaFragment"
-  ) {
-    return unit.estimatedHeightPx;
-  }
-
-  if (unit.type === "blockSlice") {
-    return unit.sliceHeight;
-  }
-
-  return heightById.get(unit.id) ?? measuredDescendantHeights.get(unit.id) ?? 0;
-}
-
-function getPrintContentUnitFlowHeight(
-  unit: PrintContentUnit,
-  heightById: Map<string, number>,
-  flowHeightById: Map<string, number>,
-  measuredDescendantHeights: Map<string, number>,
-): number {
-  if (
-    unit.type === "boxFragment" ||
-    unit.type === "layoutSectionFragment" ||
-    unit.type === "blockSlice" ||
-    unit.type === "problemAreaFragment"
-  ) {
-    return getPrintContentUnitHeight(unit, heightById, measuredDescendantHeights);
-  }
-
-  return Math.max(
-    getPrintContentUnitHeight(unit, heightById, measuredDescendantHeights),
-    flowHeightById.get(unit.id) ?? 0,
-  );
-}
-
 function measurePrintContentUnits(
   measureRoot: HTMLElement,
   units: PrintContentUnit[],
@@ -1803,14 +1671,14 @@ function measurePrintContentUnits(
       element,
       height: rect.height,
       top: rect.top,
-      descendantRects: getMeasuredPrintDescendantRects(element, unit.id),
+      ...measurePrintDescendants(element, unit.id),
       breakOffsets: getMeasuredPrintUnitBreakOffsets(element, unit),
     };
   });
 
   return entries.map((entry, index) => {
     if (!entry) {
-      return { height: 0, flowHeight: 0, descendantRects: [], breakOffsets: [] };
+      return { height: 0, flowHeight: 0, descendantRects: [], margins: new Map(), breakOffsets: [] };
     }
 
     const nextEntry = entries.slice(index + 1).find(
@@ -1823,6 +1691,7 @@ function measurePrintContentUnits(
       height: entry.height,
       flowHeight,
       descendantRects: entry.descendantRects,
+      margins: entry.margins,
       breakOffsets: entry.breakOffsets,
     };
   });
@@ -1884,10 +1753,14 @@ function getColumnFlowBlocks(column: PrintPaginatedColumn): PrintContentUnit[] {
   return column.blocks.filter((unit) => !isFullSpanPrintUnit(unit));
 }
 
-function getMeasuredPrintDescendantRects(root: HTMLElement, topLevelBlockId: string): MeasuredBlock[] {
+function measurePrintDescendants(
+  root: HTMLElement,
+  topLevelBlockId: string,
+): Pick<PrintContentMeasurement, "descendantRects" | "margins"> {
   const rootRect = root.getBoundingClientRect();
   const seen = new Set<string>([topLevelBlockId]);
-  const rects: MeasuredBlock[] = [];
+  const descendantRects: MeasuredBlock[] = [];
+  const margins = new Map([[topLevelBlockId, measurePrintBlockMargins(root, rootRect)]]);
 
   root.querySelectorAll<HTMLElement>("[data-sigma-doc-id]").forEach((element) => {
     const id = element.getAttribute("data-sigma-doc-id");
@@ -1896,7 +1769,8 @@ function getMeasuredPrintDescendantRects(root: HTMLElement, topLevelBlockId: str
     }
     seen.add(id);
     const rect = element.getBoundingClientRect();
-    rects.push({
+    margins.set(id, measurePrintBlockMargins(element, rect));
+    descendantRects.push({
       id,
       top: rect.top - rootRect.top,
       left: rect.left - rootRect.left,
@@ -1906,7 +1780,66 @@ function getMeasuredPrintDescendantRects(root: HTMLElement, topLevelBlockId: str
     });
   });
 
-  return rects;
+  return { descendantRects, margins };
+}
+
+function measurePrintBlockMargins(element: HTMLElement, rect: DOMRect): PrintBlockMargins {
+  const next = element.nextElementSibling;
+  return {
+    gapAfter: next ? Math.max(0, next.getBoundingClientRect().top - rect.bottom) : 0,
+    top: getCollapsedOuterMarginPx(element, "Top"),
+    bottom: getCollapsedOuterMarginPx(element, "Bottom"),
+  };
+}
+
+/** 外側の余白と、枠や内側の余白に隔てられず相殺する先頭 (末尾) の子孫の余白のうち、大きいもの。 */
+function getCollapsedOuterMarginPx(element: HTMLElement, side: "Top" | "Bottom"): number {
+  let margin = 0;
+  let current: Element | null = element;
+  while (current) {
+    const style = getComputedStyle(current);
+    if (style.display.startsWith("inline")) {
+      break;
+    }
+    margin = Math.max(margin, parseCssPixelValue(style[`margin${side}`]));
+    if (
+      (style.display !== "block" && style.display !== "list-item")
+      || style.overflowY !== "visible"
+      || parseCssPixelValue(style[`padding${side}`]) > 0
+      || parseCssPixelValue(style[`border${side}Width`]) > 0
+    ) {
+      break;
+    }
+    current = side === "Top" ? current.firstElementChild : current.lastElementChild;
+  }
+  return margin;
+}
+
+/** 描いたページの本文の位置 (図形の座標系)。ページをまたぐブロックは最初の断片の位置。 */
+function measureRenderedPageBlocks(
+  stackRoot: HTMLElement,
+  pageWidthPx: number,
+  pageHeightPx: number,
+  pageStridePx: number,
+): Map<string, MeasuredBlock> {
+  const blocks = new Map<string, MeasuredBlock>();
+  stackRoot.querySelectorAll<HTMLElement>(".print-a4-page").forEach((page, index) => {
+    const content = page.querySelector(".print-page-content-layer");
+    if (!content) {
+      return;
+    }
+    const pageTopPx = index * pageStridePx;
+    for (const [id, block] of measureBlockTops(page, content, pageHeightPx, pageWidthPx).rects) {
+      if (!blocks.has(id)) {
+        blocks.set(id, {
+          ...block,
+          top: block.top + pageTopPx,
+          lines: block.lines?.map((line) => ({ ...line, top: line.top + pageTopPx })),
+        });
+      }
+    }
+  });
+  return blocks;
 }
 
 function resolvePrintOverlay(
