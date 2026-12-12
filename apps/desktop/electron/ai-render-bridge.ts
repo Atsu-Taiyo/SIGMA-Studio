@@ -313,6 +313,36 @@ export const RenderSvgRequestSchema = z.object({
 
 export type RenderSvgRequest = z.infer<typeof RenderSvgRequestSchema>;
 
+export function renderSvgScript(request: RenderSvgRequest): string {
+  const te = createCurrentLocaleTranslator("error");
+  const svgBase64 = Buffer.from(request.svg, "utf8").toString("base64");
+  const canvasUnavailable = te("electron.preview.canvasUnavailable");
+  const svgLoadFailed = te("electron.preview.svgLoadFailed");
+  return `
+      new Promise((resolve, reject) => {
+        const source = new Image();
+        source.onload = () => {
+          try {
+            const canvas = document.createElement("canvas");
+            canvas.width = ${JSON.stringify(request.width)};
+            canvas.height = ${JSON.stringify(request.height)};
+            const context = canvas.getContext("2d");
+            if (!context) {
+              reject(new Error(${JSON.stringify(canvasUnavailable)}));
+              return;
+            }
+            context.drawImage(source, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL("image/png"));
+          } catch (error) {
+            reject(error);
+          }
+        };
+        source.onerror = () => reject(new Error(${JSON.stringify(svgLoadFailed)}));
+        source.src = "data:image/svg+xml;base64," + ${JSON.stringify(svgBase64)};
+      })
+    `;
+}
+
 export interface RenderSvgSuccess {
   ok: true;
   pngBase64: string;
