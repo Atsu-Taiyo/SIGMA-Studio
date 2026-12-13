@@ -17,6 +17,7 @@ import desktopPackage from "../package.json";
 import {
   AgentCliError,
   AgentClient,
+  checkServer,
   loadAgentToken,
   readAgentTokenFromStdin,
   saveAgentToken,
@@ -52,6 +53,7 @@ const commands = [
   "skill print",
   "skill export <directory> [--skill <id> | --all]",
   "login < token-from-stdin",
+  "check-server",
   "status",
   "list [--workspace <id>]",
   "search <query>",
@@ -118,6 +120,11 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
     summary: "標準入力からエージェント用トークンを受け取り、接続確認のうえ所有者専用の権限で保存します。",
     examples: ["printf '%s' \"$SIGMA_AGENT_TOKEN\" | node sigma.cjs login"],
   },
+  "check-server": {
+    usage: "node sigma.cjs check-server",
+    summary: "この CLI と接続先サーバーに互換があるかを、公開の /health と /contract を読むだけで確かめます。トークンは不要で、送りません。",
+    examples: ["node sigma.cjs check-server"],
+  },
   status: {
     usage: "node sigma.cjs status",
     summary: "接続先サーバー、トークンのラベル・権限・共有範囲・有効期限・サーバー revision を確認します。",
@@ -173,7 +180,7 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
 const ENV_VARS = {
   SIGMA_AGENT_TOKEN: "エージェント用トークン（ファイル保存より優先。引数やログには書かない）",
   SIGMA_COLLABORATION_URL: "共同編集サーバーの HTTPS オリジン（ビルド時設定を上書き）",
-  SIGMA_COLLABORATION_REVISION: "互換性を確認したサーバー revision（ビルド時設定を上書き）",
+  SIGMA_COLLABORATION_REVISION: "開発と検査用。指定すると、サーバーの revision との一致だけで互換を判断する（サーバーの配備ごとに変わるので、ふだんは指定しない）",
   SIGMA_CHROMIUM: "PDF 書き出しに使う Chromium / Chrome 実行ファイルの明示パス",
   SIGMA_PDF_LOAD_TIMEOUT_MS: "Chromium の起動と PDF の表示部品の読み込みにそれぞれ適用する期限。既定は 180000 ミリ秒、指定範囲は 60000〜900000。",
   PLAYWRIGHT_BROWSERS_PATH: "Playwright の Chromium キャッシュ保存先",
@@ -438,6 +445,11 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
       verifyChromium: values["verify-chromium"] === true,
     });
     return { output: result, exitCode };
+  }
+
+  if (command === "check-server") {
+    if (positionals.length !== 1) return usage("check-server", "check-server");
+    return ok({ version, ...await checkServer() });
   }
 
   if (command === "setup-chromium") {

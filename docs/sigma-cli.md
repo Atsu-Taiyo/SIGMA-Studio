@@ -88,14 +88,15 @@ node sigma.cjs read <返されたfileId>
 
 ## 環境の準備
 
-macOS（arm64 / x64）または Linux（x64 / arm64）と Node.js 24 が必要です。配布元が用意した `sigma.cjs` を配置するか、`install-sigma.sh` で配置します（`install-sigma.sh` は SHA-256 を検証して `sigma.cjs` を配置し、Chromium が無ければヘッドレスシェルも自動で導入します）。ソースから作る場合は、デスクトップと同じ `SIGMA_COLLABORATION_URL` と、組み合わせを検証したサーバーのデプロイ SHA を `SIGMA_COLLABORATION_REVISION` に設定して、リポジトリルートで `pnpm run sigma:build` を実行します。成果物は `apps/desktop/dist-cli/sigma.cjs` です。
+macOS（arm64 / x64）または Linux（x64 / arm64）と Node.js 24 が必要です。配布元が用意した `sigma.cjs` を配置するか、`install-sigma.sh` で配置します（`install-sigma.sh` は SHA-256 を検証して `sigma.cjs` を配置し、Chromium が無ければヘッドレスシェルも自動で導入します）。ソースから作る場合は、デスクトップと同じ `SIGMA_COLLABORATION_URL` を設定して、リポジトリルートで `pnpm run sigma:build` を実行します。成果物は `apps/desktop/dist-cli/sigma.cjs` です。サーバーの revision は要りません。作ったときのファイルの内容が自動で入り、それで互換を確かめます（[サーバーとの互換](#サーバーとの互換)）。
 
-導入直後に `node sigma.cjs doctor` で Node.js 24・Chromium・PDF 表示部品・同梱フォント・同梱スキルを確認できます。Chromium が見つからない場合は `node sigma.cjs setup-chromium` で導入できます。
+導入直後に `node sigma.cjs doctor` で Node.js 24・Chromium・PDF 表示部品・同梱フォント・同梱スキルを、`node sigma.cjs check-server` で接続先のサーバーとの互換を、どちらもトークンなしで確認できます。Chromium が見つからない場合は `node sigma.cjs setup-chromium` で導入できます。
 
 VM の secret に、アプリで発行したエージェント用トークンを `SIGMA_AGENT_TOKEN` として設定します。端末で設定する場合は `node sigma.cjs login` の標準入力へトークンを渡す方法もあります。接続を確認してから `$XDG_CONFIG_HOME/sigma/agent-token`（未設定なら `~/.config/sigma/agent-token`）に所有者専用の権限で保存します。環境変数がある場合は環境変数が優先されます。
 
 ```sh
 node sigma.cjs doctor
+node sigma.cjs check-server
 node sigma.cjs status
 node sigma.cjs skill list
 node sigma.cjs preflight --profile juku-math --json --non-interactive
@@ -103,7 +104,45 @@ node sigma.cjs list
 node sigma.cjs tools read_local_document
 ```
 
-ビルド時の接続先と revision は、同名の環境変数で上書きできます。revision を上書きする開発環境では、CLI の下書きスキーマと一致することを確認したサーバーを指定します。`status` はサーバーが返す revision と一致しないと失敗します。エージェント用トークンに対応する前のサーバーにつなぐと、サーバーと通信するコマンドは `AGENT_TOKENS_UNSUPPORTED`（接続先がまだ対応していない）で終了し、教材やトークンの保存には進みません。接続先には HTTPS のオリジンを指定します。HTTP はローカルテスト用のループバックで使えます。
+ビルド時の接続先は、同名の環境変数で上書きできます。エージェント用トークンに対応する前のサーバーにつなぐと、サーバーと通信するコマンドは `AGENT_TOKENS_UNSUPPORTED`（接続先がまだ対応していない）で終了し、教材やトークンの保存には進みません。接続先には HTTPS のオリジンを指定します。HTTP はローカルテスト用のループバックで使えます。
+
+## サーバーとの互換
+
+共有サーバーは、アプリの文書モデルの写しで編集を検査し、教材に当てます。この写しが CLI より古いと、CLI が書いた新しい項目を知らず、保存は成功したのにその項目だけが消えることがあります。これを防ぐため、CLI は接続したときと、教材を書き換える直前に、サーバーの公開の応答 `GET /contract` を読んで互換を確かめます。互換が無ければ、書き込みを1つも送らずに止まります（接続したときに分かれば、教材の一覧も本文も読みません）。トークンはこの要求には付けません。
+
+比べるのはファイルの内容で、サーバーの revision（コミット）ではありません。サーバーを別のコミットで配備し直しても、内容の互換があれば配布済みの CLI はそのままつながります。revision は `status` に表示するだけです。
+
+```json
+{
+  "publicCommit": "f7047c03064b62a76232a6138d74bf0c7e1eed87",
+  "protocol": 1,
+  "files": { "src/lib/sigma-doc-schema.ts": "<今の内容のハッシュ>", "src/lib/added.ts": "<今の内容のハッシュ>" },
+  "accepts": { "src/lib/sigma-doc-schema.ts": ["<前の内容のハッシュ>"], "src/lib/added.ts": [null] }
+}
+```
+
+| 項目 | 意味 |
+| --- | --- |
+| `files` | サーバーが実行しているアプリのファイルと、今の内容のハッシュ（git の blob ハッシュ、40桁の小文字の16進数）。パスは `apps/desktop` から。1件以上が必須で、アプリの Release も同じ一覧を配布するコミットと比べる |
+| `accepts` | 任意。サーバーが今も編集を受け付ける過去の内容のハッシュを、ファイルごとに並べる。`null` は「そのファイルがまだ無かった CLI」も受け付けること。見るのは `files` にあるファイルの分だけで、無いファイルは今の内容だけを受け付ける |
+| `protocol` | 任意。共同編集のプロトコルの版。あれば CLI の版（1）と一致することを確かめる |
+| `publicCommit` | 任意。写しの元の公開コミット。表示だけに使う |
+
+CLI は作られたときのアプリのファイルの内容ハッシュを持っています。`files` のすべてのファイルについて、CLI の内容が今の内容と同じか、`accepts` に入っていれば互換です。`accepts` を返さないサーバーには、すべてのファイルの一致を求めます。`accepts` や `protocol` があるのに形が違うときは、返していないものとして扱わず、止まります。
+
+サーバー側で `accepts` に入れてよいのは、その内容で作られた CLI の編集を、今のサーバーが欠けなく受け付けるものだけです。ファイルが前の内容に戻ったときは、間にあった新しい内容を外します。互換を切るときは、その内容を外します。
+
+| `error.code` | 意味 |
+| --- | --- |
+| `SERVER_CONTRACT_MISMATCH` | 互換が無い。どちらが古いか分かるときは `error.details.olderSide` が `cli` か `server`、分からないときは `unknown`。違っていたファイルは `error.details.differingFiles`（最大10件）。`error.nextAction` に従い、新しい `sigma.cjs` に替える |
+| `SERVER_CONTRACT_UNAVAILABLE` | 通信の失敗や 5xx などで、まだ確かめられていない。互換が無いという意味ではなく、同じ引数で再試行できる（`retryable` は true） |
+| `SERVER_CONTRACT_UNREADABLE` | `/contract` が無い、または応答の形が違う。再試行しても通らない |
+| `CLI_CONTRACT_MISSING` | `sigma:build` を通さずに動かした CLI なので、比べる記録が無い |
+| `DOCUMENT_UNSUPPORTED` | 互換はあるが、教材に、この CLI が読めない新しい種類の内容がある。新しい `sigma.cjs` に替える |
+
+サーバーが CLI より新しいとき、CLI が知らない項目は読み取り結果に出ません。その項目を含む段落などを書き換えようとすると、サーバーが `PROPOSAL_CONFLICT` で断り、教材は変わりません。
+
+開発と検査では、`SIGMA_COLLABORATION_REVISION` に確かめたサーバーの revision を指定できます。指定すると `/contract` を読まず、revision の一致だけで判断し、違えば `SERVER_REVISION_MISMATCH` で止まります。サーバーを配備するたびに変わる値なので、配布先では指定しません。
 
 ## コマンド
 
@@ -116,6 +155,7 @@ node sigma.cjs tools read_local_document
 | `skill list` / `skill show <id> [--json]` | リリースと同版の同梱公式スキル一覧と本文をオフラインで参照する |
 | `skill print` / `skill export <directory> [--skill <id> \| --all]` | CLI 用 `SKILL.md` または公式スキルを表示・書き出す |
 | `login` | 標準入力からトークンを受け取り、接続を確認して保存する |
+| `check-server` | 接続先のサーバーとこの CLI に互換があるかを、公開の `/health` と `/contract` を読むだけで確かめる（トークン不要） |
 | `status` | 接続先、ラベル、権限、共有範囲、期限、サーバー revision を返す |
 | `list [--workspace <id>]` | トークンの範囲にある共有教材とフォルダを一覧する |
 | `search <query>` | 共有教材の本文を横断検索する |
@@ -231,6 +271,18 @@ pnpm run sigma:build --require-pdf
 Muse の実 VM での Node.js の標準搭載、カスタムコネクタへの資格情報の受け渡しと差し替え、CLI の実行、リモート MCP の利用は未確認です。
 
 ## 配布方法
+
+配布する `sigma.cjs` は、Release が済んだコミットから作ります。接続先だけを渡し、サーバーの revision は渡しません（渡しても使いません）。作ったら、配る前に今の本番との互換を確かめます。読むのは公開の `/health` と `/contract` だけで、トークンは使いません。
+
+```sh
+cd apps/desktop
+NEXT_PUBLIC_TARGET=desktop pnpm exec next build
+SIGMA_COLLABORATION_URL="<本番の共有サーバーの HTTPS オリジン>" node scripts/build-sigma-cli.mjs --require-pdf
+# 手元の環境変数に頼らず、作ったファイルだけで確かめる
+env -u SIGMA_COLLABORATION_URL -u SIGMA_COLLABORATION_REVISION node dist-cli/sigma.cjs check-server
+```
+
+`ok` が true で、`server` と `revision` が今の本番のものなら配れます。`SERVER_CONTRACT_MISMATCH` なら、作ったコミットがサーバーの写しとずれています。サーバーを配備し直した後も、配布済みの `sigma.cjs` で同じ確認をすると、つながらなくなっていないかが分かります。
 
 配布先を決めたら、成果物の HTTPS URL と SHA-256 を添えて案内します。リポジトリの `apps/desktop/cli/install-sigma.sh` は、macOS / Linux のどちらでも検証済みの `sigma.cjs` を配置し、Chromium が無ければ `setup-chromium` でヘッドレスシェルまで整えます（Chromium 導入を省く場合は `--skip-chromium`、Linux 非 root で `sudo` を使って OS パッケージまで導入したい場合は `--with-deps`、root コンテナ等で OS パッケージ導入を省く場合は `--without-deps`）。
 

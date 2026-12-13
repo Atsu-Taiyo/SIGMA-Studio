@@ -111,7 +111,8 @@ export function registerCreationTools(server: McpServer, client: AgentClient, id
   if (identity.access !== "write" || !identity.canCreate) return;
   const run = async (kind: "document" | "folder", input: unknown) => {
     try {
-      const result = await createShared(client, identity, profile, kind, input);
+      // The session may outlive the deployment it started on.
+      const result = await createShared(client, await client.whoami(), profile, kind, input);
       return withToolErrorHandling(async () => ({ ok: true, message: "共有先に作成しました。", ...result }));
     } catch (error) { return toolFailure(describeFailure(error)); }
   };

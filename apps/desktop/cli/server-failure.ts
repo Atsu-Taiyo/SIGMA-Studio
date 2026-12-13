@@ -208,7 +208,7 @@ const REFUSALS: Record<RefusalReasonCode | DatabaseCode, ReasonEntry> = {
   PROPOSAL_CONFLICT: {
     message: "読んだ後に、編集が前提にした部分（読んだブロックや、挿入する要素の ID）が変わりました。",
     retryable: true,
-    nextAction: "教材を読み直し、変わった内容を確かめてから編集を作り直してください。",
+    nextAction: "教材を読み直し、変わった内容を確かめてから編集を作り直してください。だれも編集していないのに続く場合は、この CLI が知らない新しい項目がその部分にある可能性があるので、新しい sigma.cjs に替えてください。",
   },
   MISSING_PRECONDITION: {
     message: "編集が変える既存のブロック（またはページ設定）を読んだ記録が、承認に入っていませんでした。",
@@ -469,13 +469,26 @@ const CLIENT_NEXT_ACTIONS: Record<string, { retryable: boolean; nextAction: stri
     retryable: false,
     nextAction: "SIGMA_COLLABORATION_URL にパスやクエリを含まない HTTPS オリジンを指定してください（ローカルテストのみ http://127.0.0.1 可）。",
   },
-  SERVER_REVISION_REQUIRED: {
+  SERVER_REVISION_INVALID: {
     retryable: false,
-    nextAction: "互換性を確認したサーバー revision を SIGMA_COLLABORATION_REVISION に指定するか、配布元の sigma.cjs を使ってください。",
+    nextAction: "SIGMA_COLLABORATION_REVISION の指定を外してください。指定が無ければ、CLI がサーバーとの互換を内容で確かめます。",
   },
   SERVER_UNAVAILABLE: { retryable: true, nextAction: "接続を確かめ、同じ引数で再試行してください。" },
   AGENT_TOKENS_UNSUPPORTED: { retryable: false, nextAction: "接続先のサーバーが対応するまで使えないことを利用者に伝えてください。" },
-  SERVER_REVISION_MISMATCH: { retryable: false, nextAction: "接続先のサーバーと互換のある sigma.cjs を利用者に用意してもらってください。" },
+  SERVER_REVISION_MISMATCH: {
+    retryable: false,
+    nextAction: "SIGMA_COLLABORATION_REVISION の指定を外してください。指定が無ければ、CLI がサーバーとの互換を内容で確かめます。",
+  },
+  SERVER_CONTRACT_UNAVAILABLE: { retryable: true, nextAction: "少し待ってから、同じ引数で再試行してください。続く場合は利用者に伝えてください。" },
+  SERVER_CONTRACT_UNREADABLE: {
+    retryable: false,
+    nextAction: "再試行しても通りません。SIGMA_COLLABORATION_URL を指定しているなら接続先が正しいか確かめ、正しければサーバー側の問題として利用者に伝えてください。",
+  },
+  CLI_CONTRACT_MISSING: { retryable: false, nextAction: "`pnpm run sigma:build` で作った sigma.cjs か、配布されている sigma.cjs を使ってください。" },
+  DOCUMENT_UNSUPPORTED: {
+    retryable: false,
+    nextAction: "新しい sigma.cjs に替えて読み直してください。すでに最新なら、error.code と error.details を利用者に伝えてください。",
+  },
   CHROMIUM_NOT_FOUND: {
     retryable: false,
     nextAction: `node sigma.cjs setup-chromium（非 root Linux では sudo を使わずヘッドレスシェルのみ導入。OS ライブラリも一緒に入れる場合は --with-deps または ${CHROMIUM_INSTALL_COMMAND}、OS ライブラリ単体は ${CHROMIUM_INSTALL_DEPS_COMMAND}）で Chromium を入れるか、${CHROMIUM_ENV} に Chromium の実行ファイルを指定してから再試行してください。`,
@@ -518,6 +531,7 @@ export function describeFailure(error: unknown): CliFailure {
       message: error.message,
       ...(CLIENT_NEXT_ACTIONS[error.code] ?? { retryable: false, nextAction: "メッセージを利用者に伝え、指示を待ってください。" }),
       ...(error.nextAction ? { nextAction: error.nextAction } : {}),
+      ...(error.details ? { details: { ...error.details } } : {}),
     };
   }
   return {

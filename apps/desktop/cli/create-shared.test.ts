@@ -127,6 +127,19 @@ it("exposes creation to MCP and supports folders under an existing parent", asyn
     .toMatchObject({ output: { ok: true, data: { nodeId } } });
 });
 
+it("checks the server again before creating from a session that outlived a deployment", async () => {
+  handle = () => { throw new Error("nothing may be created"); };
+  const connected = fetch;
+  let checks = 0;
+  vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
+    if (input.pathname === "/agent/whoami" && ++checks > 1) return reply({ ...owner, serverRevision: "deployed-later" });
+    return connected(input, init);
+  });
+  expect(await runSigma(["--state-dir", directory, "call", "create_shared_folder", "--input", JSON.stringify({ title: "数学", parentId })]))
+    .toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "SERVER_REVISION_MISMATCH" } } });
+  expect(checks).toBe(2);
+});
+
 it.each([["FREE_DOCUMENT_LIMIT", null, false], ["FREE_DOCUMENT_LIMIT", "2030-01-01T00:00:00Z", true],
   ["AGENT_CREATION_LIMIT", "2030-01-01T00:00:00Z", true]] as const)("explains %s and retryAt %s", async (error, retryAt, retryable) => {
   const failure = await responseError(reply({ error, retryAt }, error === "FREE_DOCUMENT_LIMIT" ? 409 : 429));

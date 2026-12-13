@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { once } from "node:events";
@@ -73,6 +73,10 @@ let refusal: { request: ServerRequest; status: number; error: string; reason?: s
 let beforeAgentTokens: boolean;
 let acceptedToken: string;
 let receivedAuthorizations: (string | undefined)[];
+/** The path of every request, in order. */
+let requests: string[];
+/** How the server answers `GET /contract`. */
+let replyContract: (response: ServerResponse) => void;
 let applySeq: number;
 let receipt: { operationId: string; update: string; seq: number } | undefined;
 let role: "editor" | "viewer";
@@ -84,6 +88,12 @@ async function readBody(request: IncomingMessage): Promise<Buffer> {
 }
 
 async function handle(request: IncomingMessage, response: ServerResponse) {
+  requests.push(request.url ?? "");
+  // Answered to anyone, but not to an agent token (Internal `worker.ts`).
+  if (request.url === "/contract" || request.url === "/health") {
+    if (request.headers.authorization) return json(response, { error: "AGENT_TOKEN_FORBIDDEN" }, 403);
+    return request.url === "/health" ? json(response, { protocol: 1, revision: status.serverRevision }) : replyContract(response);
+  }
   receivedAuthorizations.push(request.headers.authorization);
   // A server deployed before agent tokens (Internal #40) routes /agent/whoami nowhere.
   if (beforeAgentTokens && request.url === "/agent/whoami") return json(response, { error: "NOT_FOUND" }, 404);
@@ -135,7 +145,11 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     return json(response, { error: "PROPOSAL_CONFLICT" }, 409);
   }
   const before = document.project();
-  await assertReadPreconditions(before, approval.preconditions);
+  try {
+    await assertReadPreconditions(before, approval.preconditions);
+  } catch (error) {
+    return json(response, { error: (error as Error).message }, 409);
+  }
   let next = parseSigmaDocument(before);
   for (const draft of approval.drafts ?? (approval.draft ? [approval.draft] : [])) {
     next = createAiEditSessionDocumentDraft(next, null, AiEditSessionDraftSchema.parse(draft)).nextDocument;
@@ -161,6 +175,8 @@ beforeEach(async () => {
   beforeAgentTokens = false;
   acceptedToken = token;
   receivedAuthorizations = [];
+  requests = [];
+  replyContract = (response) => json(response, { error: "NOT_FOUND" }, 404);
   applySeq = 0;
   receipt = undefined;
   approvals = [];
@@ -310,12 +326,176 @@ it("uploads image contents by SHA-256 and sends an asset reference in the approv
   }))).toMatchObject({ output: { ok: true, data: { draft: { mutationOperations: expect.any(Array) } } } });
 });
 
-it("rejects an incompatible revision and remote 401 without exposing credentials", async () => {
+it("rejects a revision other than the pinned one and remote 401 without exposing credentials", async () => {
+  expect(await sigma("status")).toMatchObject({ output: { ok: true } });
   status = { ...auth, serverRevision: "different" };
   await expect(sigma("status")).rejects.toMatchObject({ code: "SERVER_REVISION_MISMATCH" });
+  // A pinned revision decides alone: fixtures and development servers need no contract.
+  expect(requests).not.toContain("/contract");
+  vi.stubEnv("SIGMA_COLLABORATION_REVISION", "not a revision");
+  await expect(sigma("status")).rejects.toMatchObject({ code: "SERVER_REVISION_INVALID" });
+  vi.stubEnv("SIGMA_COLLABORATION_REVISION", revision);
   vi.stubEnv("SIGMA_AGENT_TOKEN", "unknown.muse-surrogate");
   await expect(sigma("status")).rejects.toMatchObject({ status: 401, message: "AGENT_TOKEN_INVALID" });
   expect(receivedAuthorizations.at(-1)).toBe("Bearer unknown.muse-surrogate");
+});
+
+describe("a server judged by its contract, not by its revision", () => {
+  const hash = (digit: string) => digit.repeat(40);
+  const SCHEMA = "src/lib/sigma-doc-schema.ts";
+  const ADDED = "src/lib/added-later.ts";
+  const files = { [SCHEMA]: hash("a"), "src/lib/id.ts": hash("b") };
+  /** The server's next reply to `GET /contract`. */
+  const serve = (contract: unknown) => { replyContract = (response) => json(response, contract); };
+  const insert = async () => sigma("call", "insert_content", "--input", edit(await readRevision()));
+  const stopped = async () => describeFailure(await sigma("status").then(() => undefined, (error: unknown) => error));
+
+  beforeEach(() => {
+    vi.stubEnv("SIGMA_COLLABORATION_REVISION", undefined);
+    vi.stubGlobal("__SIGMA_CLI_CONTRACT_FILES__", { ...files, "src/lib/not-run-by-the-server.ts": hash("c") });
+    status = { ...auth, serverRevision: "deployed-after-this-cli" };
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("edits on another deployment that runs the same files", async () => {
+    serve({ publicCommit: hash("d"), files });
+    expect(await sigma("status")).toMatchObject({ output: { ok: true, serverRevision: "deployed-after-this-cli" } });
+    expect(await insert()).toMatchObject({ output: { ok: true } });
+    expect(applySeq).toBe(1);
+    expect(await sigma("check-server")).toMatchObject({ output: {
+      ok: true, protocol: 1, revision: "deployed-after-this-cli", contract: { compatible: true, files: 2, updatedFiles: 0, publicCommit: hash("d") },
+    } });
+  });
+
+  it("edits on a server that has moved on and still accepts this CLI's files", async () => {
+    serve({
+      protocol: 1, files: { ...files, [SCHEMA]: hash("e"), [ADDED]: hash("f") },
+      accepts: { [SCHEMA]: [hash("9"), hash("a")], [ADDED]: [null] },
+    });
+    expect(await insert()).toMatchObject({ output: { ok: true } });
+    expect(await sigma("check-server")).toMatchObject({ output: { contract: { files: 3, updatedFiles: 2 } } });
+  });
+
+  it.each([
+    { name: "other contents from a server that declares none", contract: { files: { ...files, [SCHEMA]: hash("e") } }, older: "unknown" },
+    { name: "a file this CLI does not have", contract: { files: { ...files, [ADDED]: hash("f") }, accepts: {} }, older: "unknown" },
+    {
+      name: "contents the server no longer accepts", older: "unknown",
+      contract: { files: { ...files, [SCHEMA]: hash("e") }, accepts: { [SCHEMA]: [hash("9")] } },
+    },
+    {
+      name: "contents the server only partly accepts", older: "cli",
+      contract: { files: { [SCHEMA]: hash("e"), "src/lib/id.ts": hash("f") }, accepts: { [SCHEMA]: [hash("a")] } },
+    },
+    { name: "a newer protocol", contract: { protocol: 2, files }, older: "cli" },
+  ])("stops before any request for materials on $name", async ({ contract, older }) => {
+    serve(contract);
+    const failure = await stopped();
+    expect(failure).toMatchObject({
+      code: "SERVER_CONTRACT_MISMATCH", retryable: false,
+      message: expect.stringContaining(older === "cli" ? "CLI のほうが古い" : "決められません"),
+      nextAction: expect.stringContaining("sigma.cjs に替えて"),
+      details: { olderSide: older, cliVersion: expect.any(String) },
+    });
+    await expect(sigma("call", "insert_content", "--input", edit(1))).rejects.toMatchObject({ code: "SERVER_CONTRACT_MISMATCH" });
+    await expect(sigma("check-server")).rejects.toMatchObject({ code: "SERVER_CONTRACT_MISMATCH" });
+    expect(new Set(requests)).toEqual(new Set(["/agent/whoami", "/contract", "/health"]));
+    expect(approvals).toHaveLength(0);
+  });
+
+  it.each([
+    { name: "404", reply: (response: ServerResponse) => json(response, { error: "NOT_FOUND" }, 404), code: "SERVER_CONTRACT_UNREADABLE" },
+    { name: "a 500", reply: (response: ServerResponse) => json(response, { error: "HTTP_500" }, 500), code: "SERVER_CONTRACT_UNAVAILABLE" },
+    { name: "a 503", reply: (response: ServerResponse) => json(response, {}, 503), code: "SERVER_CONTRACT_UNAVAILABLE" },
+    { name: "no answer", reply: (response: ServerResponse) => { response.destroy(); }, code: "SERVER_CONTRACT_UNAVAILABLE" },
+    {
+      name: "an answer cut short", code: "SERVER_CONTRACT_UNAVAILABLE",
+      reply: (response: ServerResponse) => {
+        response.writeHead(200, { "Content-Type": "application/json", "Content-Length": "100" });
+        response.write('{"files"', () => response.destroy());
+      },
+    },
+    {
+      name: "broken JSON", code: "SERVER_CONTRACT_UNREADABLE",
+      reply: (response: ServerResponse) => { response.writeHead(200, { "Content-Type": "application/json" }).end('{"files":'); },
+    },
+    {
+      name: "a web page", code: "SERVER_CONTRACT_UNREADABLE",
+      reply: (response: ServerResponse) => { response.writeHead(200, { "Content-Type": "text/html" }).end("<!doctype html>"); },
+    },
+    ...[
+      {}, { files: {} }, { files: { [SCHEMA]: "not a hash" } }, { files: [hash("a")] },
+      { files, accepts: null }, { files, accepts: [hash("a")] }, { files, accepts: { [SCHEMA]: hash("a") } },
+      { files, accepts: { [SCHEMA]: ["not a hash"] } }, { files, protocol: "1" },
+    ].map((contract) => ({
+      name: JSON.stringify(contract).replaceAll(/(.)\1{39}/gu, "$1…"), code: "SERVER_CONTRACT_UNREADABLE",
+      reply: (response: ServerResponse) => json(response, contract),
+    })),
+  ])("stops, and says whether to try again, when /contract is $name", async ({ reply, code }) => {
+    replyContract = reply;
+    const failure = await stopped();
+    const retryable = code === "SERVER_CONTRACT_UNAVAILABLE";
+    expect(failure).toMatchObject({ code, retryable, nextAction: expect.stringContaining(retryable ? "同じ引数で再試行" : "再試行しても通りません") });
+    if (retryable) expect(failure.message).toContain("互換が無いという意味ではありません");
+    await expect(sigma("call", "insert_content", "--input", edit(1))).rejects.toMatchObject({ code });
+    expect(new Set(requests)).toEqual(new Set(["/agent/whoami", "/contract"]));
+  });
+
+  it("stops before sending an image or an approval when the server changes after the CLI connected", async () => {
+    serve({ files });
+    const input = svgInput(await readRevision());
+    const connected = replyContract;
+    let checks = 0;
+    replyContract = (response) => {
+      checks += 1;
+      if (checks === 1) return connected(response);
+      json(response, { files: { ...files, [SCHEMA]: hash("e") } });
+    };
+    expect(await sigma("call", "insert_svg_image", "--input", input)).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+      code: "SERVER_CONTRACT_MISMATCH", retryable: false, details: { olderSide: "unknown", differingFiles: [SCHEMA], differingFileCount: 1 },
+    } } });
+    expect(checks).toBe(2);
+    expect(storedAssets.size).toBe(0);
+    expect(approvals).toHaveLength(0);
+    // The same call goes through once the server and the CLI agree again.
+    serve({ files });
+    expect(await sigma("call", "insert_svg_image", "--input", input)).toMatchObject({ output: { ok: true } });
+    expect(applySeq).toBe(1);
+  });
+
+  it("stops a CLI run from source, which has no record of its files", async () => {
+    vi.unstubAllGlobals();
+    serve({ files });
+    expect(await stopped()).toMatchObject({ code: "CLI_CONTRACT_MISSING", nextAction: expect.stringContaining("sigma:build") });
+  });
+});
+
+// A server newer than the CLI may hold fields the CLI's schema drops while reading.
+it("never overwrites a block that holds a field this CLI does not know", async () => {
+  const before = document.project();
+  const [known] = before.content as ObjectValue[];
+  document.change(before, { ...before, content: [{ ...known, addedLater: "keep" }, paragraph("p_plain", "ふつうの段落")] });
+  const replace = async (blockId: string) => sigma("call", "edit_text", "--input", JSON.stringify({
+    fileId, expectedRevision: await readRevision(),
+    edit: { action: "replace_structure", blockId, block: paragraph(blockId, "書き換え") },
+  }));
+  expect(await replace("p_fixture")).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    code: "PROPOSAL_CONFLICT", nextAction: expect.stringContaining("新しい sigma.cjs"),
+  } } });
+  expect(applySeq).toBe(0);
+  expect((document.project().content as ObjectValue[])[0]).toEqual({ ...known, addedLater: "keep" });
+  approvals = [];
+  expect(await replace("p_plain")).toMatchObject({ output: { ok: true } });
+  expect(JSON.stringify(approvals)).not.toContain("p_fixture");
+});
+
+it("asks for a newer CLI when the material holds a block this CLI cannot read", async () => {
+  const before = document.project();
+  document.change(before, { ...before, content: [...before.content as ObjectValue[], { id: "new_1", type: "blockAddedLater" }] });
+  expect(await sigma("read", fileId)).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    code: "DOCUMENT_UNSUPPORTED", retryable: false, nextAction: expect.stringContaining("新しい sigma.cjs"),
+    details: { problems: [expect.stringContaining("content.1.type")] },
+  } } });
 });
 
 it("says when the server does not support agent tokens yet, before saving anything", async () => {
@@ -925,6 +1105,20 @@ describe("the bundled sigma.cjs", () => {
       expect(await insert(tex), tex).toMatchObject({ ok: true, data: { proposalCreated: false } });
     }
     expect(approvals).toHaveLength(0);
+  }, 120_000);
+
+  it("recognizes a server that runs the files it was built from, and only that one", async () => {
+    vi.stubEnv("SIGMA_COLLABORATION_REVISION", undefined);
+    const names = ["electron/proposals/freshness.ts", "src/features/collaboration/model/shared-document.ts", "src/lib/sigma-doc-schema.ts"];
+    const hashes = execFileSync("git", ["hash-object", "--", ...names], { cwd: desktopRoot, encoding: "utf8" }).trim().split("\n");
+    const files = Object.fromEntries(names.map((name, index) => [name, hashes[index]]));
+    replyContract = (response) => json(response, { files });
+    expect(await runBundle("check-server")).toMatchObject({ ok: true, protocol: 1, contract: { compatible: true, files: 3, updatedFiles: 0 } });
+    expect(await runBundle("status")).toMatchObject({ ok: true });
+    replyContract = (response) => json(response, { files: { ...files, "src/lib/sigma-doc-schema.ts": "0".repeat(40) } });
+    expect(await runBundle("status")).toMatchObject({ ok: false, error: {
+      code: "SERVER_CONTRACT_MISMATCH", details: { differingFiles: ["src/lib/sigma-doc-schema.ts"] },
+    } });
   }, 120_000);
 
   const EXISTING = String.raw`x=1\tag{1}`;
