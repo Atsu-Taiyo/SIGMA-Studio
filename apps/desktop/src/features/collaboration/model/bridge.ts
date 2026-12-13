@@ -127,6 +127,8 @@ export type CollaborationEvent =
       fileId: string;
       epoch: number;
       update: string;
+      /** The marks this device gave its own references because of `update`, to be applied after it (MISS.md R37). */
+      marks?: string;
       identity: OperationIdentity;
       approvalIds?: string[];
     }

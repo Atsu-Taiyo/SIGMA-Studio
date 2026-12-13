@@ -1,5 +1,5 @@
 import * as Y from "yjs";
-import { markReferenceId } from "@/lib/document-reference";
+import { markReferenceId, referenceTargetId } from "@/lib/document-reference";
 import { LOCAL_ORIGIN, type SharedDocument } from "./shared-document";
 import { isObject, sameValue, type ObjectValue, type Value } from "./value";
 
@@ -91,8 +91,12 @@ export function createCountedMarks(): () => string {
  * A document that repeats one cannot be read (`isRepeatedIdError`). Two people who move one reference to different
  * places at once leave it in both, and an undo can bring back a mark that another reference has got since. The mark
  * names the first character of the run, so the devices that see the same text write the same marks.
+ *
+ * `isOthers` tells the text of the other writer by the first character of a run. It keeps the id, and the text of this
+ * device gets the mark: the other writer may be moving theirs once more at this moment, and a format written on text
+ * that is gone by then tells nothing apart, and falls on what they write in its place.
  */
-export function separateMergedReferences(shared: SharedDocument): Uint8Array | undefined {
+export function separateMergedReferences(shared: SharedDocument, isOthers: (firstCharacter: Y.ID) => boolean = () => true): Uint8Array | undefined {
   const runs = listSharedRuns(shared);
   const repeated = listRepeated(runs);
   if (repeated.length === 0) return undefined;
@@ -100,16 +104,58 @@ export function separateMergedReferences(shared: SharedDocument): Uint8Array | u
   const vector = shared.vector();
   shared.doc.transact(() => {
     for (const group of repeated) {
-      for (const { text, offset, length, reference, id } of group.slice(1)) {
-        const first = Y.createRelativePositionFromTypeIndex(text, offset).item;
+      const keeper = group.find((run) => {
+        const first = readFirstCharacter(run);
+        return first && isOthers(first);
+      }) ?? group[0];
+      for (const run of group) {
+        if (run === keeper) continue;
+        const { text, offset, id, piece, next } = run;
+        const first = readFirstCharacter(run);
         let separated = first ? markReferenceId(id, `${first.client.toString(36)}-${first.clock.toString(36)}`) : id;
         while (used.has(separated)) separated = markReferenceId(id, createMark());
         used.add(separated);
-        text.format(offset, length, { reference: { ...reference, id: separated } });
+        // Written over the piece after it as well, and taken off there: the mark then ends by itself. It would
+        // otherwise end where the run's own format does, and cover that piece once an undo takes the run away.
+        piece.reference = { ...run.reference, id: separated };
+        text.format(offset, piece.length + (next?.length ?? 0), { reference: piece.reference });
+        if (next) text.format(offset + piece.length, next.length, { reference: next.reference });
       }
     }
   }, LOCAL_ORIGIN);
   return shared.difference(vector);
+}
+
+/**
+ * Applies `marks`, which `separateMergedReferences` made without the later edits `shared` has. They are written over
+ * what those edits did to the references there: one that was taken off or exchanged since would come back. Returns the
+ * edit that puts those as they were, undefined when there are none.
+ */
+export function applyMarks(shared: SharedDocument, marks: Uint8Array): Uint8Array | undefined {
+  const before = listTexts(shared).map((text) => ({ text, pieces: listPieces(text) }));
+  shared.applyUpdate(marks);
+  const vector = shared.vector();
+  const overwritten = before.flatMap(({ text, pieces }) => {
+    const ends = (list: Piece[]) => list.reduce<number[]>((all, { length }) => [...all, (all.at(-1) ?? 0) + length], []);
+    const at = (list: Piece[], offset: number) => list[ends(list).findIndex((end) => offset < end)]!.reference;
+    const after = listPieces(text);
+    const cuts = [...new Set([0, ...ends(pieces), ...ends(after)])].sort((a, b) => a - b);
+    return cuts.slice(0, -1).flatMap((offset, index) => {
+      const reference = at(pieces, offset);
+      return readTarget(reference) === readTarget(at(after, offset)) ? [] : [{ text, offset, length: cuts[index + 1] - offset, reference }];
+    });
+  });
+  if (overwritten.length === 0) return undefined;
+  shared.doc.transact(() => {
+    for (const { text, offset, length, reference } of overwritten) text.format(offset, length, { reference });
+  }, LOCAL_ORIGIN);
+  return shared.difference(vector);
+}
+
+/** Whether a character was written after the state `vector` stands for. */
+export function isWrittenAfter(vector: Uint8Array): (character: Y.ID) => boolean {
+  const clocks = Y.decodeStateVector(vector);
+  return ({ client, clock }) => clock >= (clocks.get(client) ?? 0);
 }
 
 /** What a document that repeats an id is refused with: here, and by the server as its reason. */
@@ -119,26 +165,47 @@ export function isRepeatedIdError(error: unknown): boolean {
   return error instanceof Error && error.message === REPEATED_ID;
 }
 
-interface SharedRun { text: Y.XmlText; offset: number; length: number; reference: ObjectValue; id: string }
+/** A stretch of a text that is formatted alike. */
+interface Piece { length: number; reference: Value }
+interface SharedRun { text: Y.XmlText; offset: number; piece: Piece; next?: Piece; reference: ObjectValue; id: string }
 
-function listSharedRuns(shared: SharedDocument): SharedRun[] {
+const readFirstCharacter = ({ text, offset }: SharedRun) => Y.createRelativePositionFromTypeIndex(text, offset).item;
+
+/** What a reference points to, whatever its mark. */
+function readTarget(value: Value): string {
+  const reference = readReference(value);
+  return reference ? `${String(reference.kind)}:${referenceTargetId(reference.id)}` : "";
+}
+
+function listPieces(text: Y.XmlText): Piece[] {
+  return (text.toDelta() as { insert: unknown; attributes?: ObjectValue }[]).map(({ insert, attributes }) => (
+    { length: typeof insert === "string" ? insert.length : 1, reference: attributes?.reference ?? null }
+  ));
+}
+
+function listTexts(shared: SharedDocument): Y.XmlText[] {
   const deleted = shared.doc.getMap<boolean>("deleted");
-  const runs: SharedRun[] = [];
+  const texts: Y.XmlText[] = [];
   const visit = (value: unknown): void => {
-    if (value instanceof Y.XmlText) {
-      let offset = 0;
-      for (const { insert, attributes } of value.toDelta() as { insert: unknown; attributes?: ObjectValue }[]) {
-        const length = typeof insert === "string" ? insert.length : 1;
-        const reference = readReference(attributes?.reference);
-        if (reference) runs.push({ text: value, offset, length, reference, id: reference.id });
-        offset += length;
-      }
-    } else if (value instanceof Y.XmlFragment || value instanceof Y.Array) value.toArray().forEach(visit);
+    if (value instanceof Y.XmlText) texts.push(value);
+    else if (value instanceof Y.XmlFragment || value instanceof Y.Array) value.toArray().forEach(visit);
     else if (value instanceof Y.Map) [...value.keys()].sort().forEach((key) => visit(value.get(key)));
   };
   visit(shared.doc.getMap("document"));
   // The order of a map's keys is not the same on every device.
   const entities = shared.doc.getMap("entities");
   for (const id of [...entities.keys()].sort()) if (!deleted.get(id)) visit(entities.get(id));
-  return runs;
+  return texts;
+}
+
+function listSharedRuns(shared: SharedDocument): SharedRun[] {
+  return listTexts(shared).flatMap((text) => {
+    let offset = 0;
+    return listPieces(text).flatMap((piece, index, pieces): SharedRun[] => {
+      const reference = readReference(piece.reference);
+      const run = reference && { text, offset, piece, next: pieces[index + 1], reference, id: reference.id };
+      offset += piece.length;
+      return run ? [run] : [];
+    });
+  });
 }

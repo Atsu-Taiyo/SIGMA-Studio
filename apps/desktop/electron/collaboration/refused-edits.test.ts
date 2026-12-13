@@ -7,7 +7,9 @@ import path from "node:path";
 import { createBlankDocument } from "@/lib/blank-document";
 import { SharedDocument } from "../../src/features/collaboration/model/shared-document";
 import { fromBase64, MAX_UPDATE_BYTES, toBase64, type MemberRole } from "../../src/features/collaboration/model/protocol";
-import type { CollaborationEvent } from "../../src/features/collaboration/model/bridge";
+import type { CollaborationBridge, CollaborationEvent, SharedVersion } from "../../src/features/collaboration/model/bridge";
+import { RendererDocumentSession } from "../../src/features/collaboration/renderer/session";
+import type { SigmaDocument } from "@/features/document";
 import type { ObjectValue } from "../../src/features/collaboration/model/value";
 import { LocalSigmaDocStore } from "../local-sigma-doc-store";
 import { mergeOperationUpdates } from "./asset-repair";
@@ -35,6 +37,8 @@ afterEach(async () => {
 class FixtureServer {
   remote = new SharedDocument();
   readonly receipts = new Map<string, { hash: string; seq: number }>();
+  /** The saved versions, by their ids. */
+  readonly versions = new Map<string, SharedVersion>();
   readonly requests: string[] = [];
   /** What `/health` names as the deployment (none: an older server, or none at all). */
   revision: string | undefined;
@@ -47,6 +51,8 @@ class FixtureServer {
   role: MemberRole = "editor";
   /** The document's epoch: a restore starts the next one, and a request of another epoch is refused. */
   epoch = 1;
+  /** Runs when a snapshot is asked for, before it is made. */
+  beforeSnapshot?: () => void;
   /** Runs once a snapshot was answered (what happens on the server right after). */
   afterSnapshot?: () => void;
   /** Checks a batch as one document first, and one by one when that is refused, as the deployed server does since. */
@@ -88,8 +94,13 @@ class FixtureServer {
       if ((action === "sync" || action === "updates") && body.epoch !== this.epoch) return json({ error: "EPOCH_CHANGED" }, 409);
       if (action === "sync")
         return json({ update: toBase64(this.remote.difference(fromBase64(String(body.vector)))), role: this.role, epoch: this.epoch, protocol: 1 });
+      if (action.startsWith("backups/")) {
+        const version = this.versions.get(action.slice("backups/".length));
+        return version ? json(version) : json({ error: "NOT_FOUND" }, 404);
+      }
       if (action === "snapshot") {
         if (this.failNextSnapshot) { this.failNextSnapshot = false; return json({ error: "UNAVAILABLE" }, 503); }
+        this.beforeSnapshot?.();
         json({ state: toBase64(this.remote.snapshot()), role: this.role, epoch: this.epoch, protocol: 1 });
         this.afterSnapshot?.();
         return;
@@ -872,7 +883,9 @@ describe("a reference two people moved to different places at once", () => {
     // The window hears of the mark its edit got.
     const [echo] = app.events.filter((event) => event.type === "update").slice(given);
     const window = new SharedDocument(server.remote.snapshot());
-    window.applyUpdate(fromBase64(echo.type === "update" ? echo.update : ""));
+    const { update, marks = "" } = echo as Extract<typeof echo, { type: "update" }>;
+    window.applyUpdate(fromBase64(update));
+    window.applyUpdate(fromBase64(marks));
     expect(window.project()).toEqual(app.sessions.project("file"));
     window.destroy();
     await app.sessions.flush("file", true);
@@ -930,8 +943,9 @@ describe("a reference two people moved to different places at once", () => {
       await app.sessions.flush("file", true);
       expectSaved(app, server);
       expect(server.text()).toContain("先に書いた本文");
-      expect(server.text()).toContain("⇒鉄則1の");
-      expect(references(server.remote.project()).length).toBeGreaterThanOrEqual(2);
+      const typed = (server.remote.project().content as ObjectValue[]).find(({ id }) => id === "p_mine")!.children as ObjectValue[];
+      expect(typed.map(({ text }) => text).join("")).toBe("⇒鉄則1の");
+      expect(typed.every(({ reference }) => Boolean(reference))).toBe(true);
     });
 
     it.each([0, 1, 2])("is saved once after the answer to request %i with edits was lost, also by the next start", async (lost) => {
@@ -987,6 +1001,253 @@ describe("a reference two people moved to different places at once", () => {
       expectSaved(app, server);
     });
 
+    // Review of #669: the marks were made on the server's document as it was a moment ago. The other person moved the
+    // reference once more before they arrived, and nothing was sent again, not even when their move reached this device.
+    const take = (server: FixtureServer, update: Uint8Array) => {
+      server.remote.prepareUpdate(update, () => {}).destroy();
+      server.remote.applyUpdate(update);
+    };
+    /** The other person moves the reference, then moves it on each time `next` is called. */
+    const keepsMoving = (server: FixtureServer) => {
+      const other = replica(server.remote.snapshot());
+      let moves = 0;
+      const next = () => take(server, other((document) => {
+        withoutParagraph(document, `p_theirs_${moves}`);
+        move(`p_theirs_${moves += 1}`)(document);
+      }));
+      next();
+      return { next, other };
+    };
+
+    it.each([false, true])("is saved at once when the other person moves it again before the marks arrive (moved away here later: %s)", async (removed) => {
+      const server = withReference();
+      const app = await start(server, { pending: writeOffline(server, move("p_mine"), large("p_a"), large("p_b"),
+        ...(removed ? [(document: ObjectValue) => withoutParagraph(document, "p_mine")] : [])) });
+      const theirs = keepsMoving(server);
+      server.afterSnapshot = () => { server.afterSnapshot = undefined; theirs.next(); };
+      await app.sessions.flush("file", true);
+      expect(server.afterSnapshot).toBeUndefined();
+      // The other person's last move is read with the next sync.
+      await app.sessions.flush("file", true);
+      expectSaved(app, server);
+      expect(references(server.remote.project())).toHaveLength(removed ? 1 : 2);
+      expect(server.text()).toContain("p_theirs_2");
+      expect(server.text().includes("p_mine")).toBe(!removed);
+      // The marks are on this device's text, so it does not matter where the other person moves theirs.
+      expect((await app.ledger()).filter(({ event }) => event === "shared-document-edit-separated")).toEqual([expect.objectContaining({ attempt: 1 })]);
+    });
+
+    /** A text on the server that this device makes a reference while the other person formats it, one character a time. */
+    const keepsFormatting = () => {
+      const server = withReference();
+      const letters = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほ";
+      server.remote.applyUpdate(replica(server.remote.snapshot())((document) => withParagraph(document, "p_text", letters)));
+      const write = (children: ObjectValue[]) => (document: ObjectValue) => { (document.content as ObjectValue[]).find(({ id }) => id === "p_text")!.children = children; };
+      const refer = write([{ type: "text", text: letters, reference: { kind: "document", id: "catalog_99999999-9999-4999-8999-999999999999#r2" } }]);
+      const bold = (index: number) => index % 2 === 1 && index < 2 * formatted;
+      let formatted = 0;
+      const edit = replica(server.remote.snapshot()), other = replica(server.remote.snapshot());
+      const next = () => {
+        formatted += 1;
+        take(server, other(write([...letters].map((text, index) => ({ type: "text", text, ...(bold(index) ? { marks: ["bold"] } : {}) })))));
+      };
+      const expectText = (document: unknown, referred: boolean) => {
+        const runs = ((document as ObjectValue).content as ObjectValue[]).find(({ id }) => id === "p_text")!.children as ObjectValue[];
+        expect(runs.map(({ text }) => text).join("")).toBe(letters);
+        expect(runs.filter(({ marks }) => marks).map(({ text }) => text).join("")).toBe([...letters].filter((_, index) => bold(index)).join(""));
+        expect(runs.every(({ reference }) => Boolean(reference) === referred)).toBe(true);
+      };
+      return { server, edit, refer, plain: write([{ type: "text", text: letters }]), next, expectText };
+    };
+
+    it("is saved at once when the other person formats more of the text before the marks arrive", async () => {
+      const { server, edit, refer, next, expectText } = keepsFormatting();
+      const app = await start(server, { pending: [edit(refer)] });
+      server.beforeUpdates = () => { server.beforeUpdates = undefined; next(); };
+      server.afterSnapshot = () => { server.afterSnapshot = undefined; next(); };
+      await app.sessions.flush("file", true);
+      expect(server.afterSnapshot).toBeUndefined();
+      await app.sessions.flush("file", true);
+      expectSaved(app, server);
+      expectText(server.remote.project(), true);
+      expect((await app.ledger()).filter(({ event }) => event === "shared-document-edit-separated")).toEqual([expect.objectContaining({ attempt: 2 })]);
+    });
+
+    it.each([[false, false], [false, true], [true, false], [true, true]])("stops while they keep formatting it, and is saved without the user once they rest (taken off here later: %s; after a restart: %s)", async (removed, restart) => {
+      const { server, edit, refer, plain, next, expectText } = keepsFormatting();
+      const app = await start(server, { pending: [refer, large("p_a"), large("p_b"), ...(removed ? [plain] : [])].map(edit) });
+      next();
+      server.afterSnapshot = next;
+      await expect(app.sessions.flush("file", true)).rejects.toThrow("INVALID_REQUEST");
+      expect(server.updateCount()).toBe(4);
+      expect(app.lastStatus()).toMatchObject({ status: "sync-rejected", detail: { refusal: { reason: "DUPLICATE_ID", position: 1 } } });
+      server.afterSnapshot = undefined;
+      if (restart) await app.close();
+      const current = restart ? await start(server, { directory: app.directory }) : app;
+      await current.sessions.flush("file", true);
+      expectSaved(current, server);
+      expectText(server.remote.project(), !removed);
+      for (const id of ["p_a", "p_b"]) expect(server.text()).toContain(id);
+    });
+
+    it("is saved without the user when small edits met the same, also in the one update they are sent as then", async () => {
+      const { server, edit, refer, next, expectText } = keepsFormatting();
+      server.checksTogether = false;
+      const app = await start(server, { pending: [refer, (document: ObjectValue) => withParagraph(document, "p_a", "続き")].map(edit) });
+      next();
+      server.afterSnapshot = next;
+      await expect(app.sessions.flush("file", true)).rejects.toThrow("INVALID_REQUEST");
+      // One by one, then all of them as one update, each with the marks made three times.
+      expect(server.updateCount()).toBe(8);
+      const rest = (hook: "afterSnapshot" | "beforeUpdates") => { server[hook] = () => { server[hook] = undefined; next(); }; };
+      rest("afterSnapshot");
+      rest("beforeUpdates");
+      await app.sessions.flush("file", true);
+      expect(server.afterSnapshot).toBeUndefined();
+      await app.sessions.flush("file", true);
+      expectSaved(app, server);
+      expectText(server.remote.project(), true);
+      expect(server.text()).toContain("続き");
+    });
+
+    it("is saved when the other person took the reference away before the marks were made", async () => {
+      const server = withReference();
+      const app = await start(server, { pending: writeOffline(server, move("p_mine"), large("p_a"), large("p_b")) });
+      const theirs = keepsMoving(server);
+      const away = theirs.other((document) => withoutParagraph(document, "p_theirs_1"));
+      server.beforeSnapshot = () => { server.beforeSnapshot = undefined; take(server, away); };
+      await app.sessions.flush("file", true);
+      expect(server.beforeSnapshot).toBeUndefined();
+      await app.sessions.flush("file", true);
+      expectSaved(app, server);
+      expect(references(server.remote.project())).toHaveLength(1);
+    });
+
+    it.each(["before the marks are sent", "before the answer is kept", "after the answer is kept"])("is saved after a stop %s", async (point) => {
+      const server = withReference();
+      const theirs = replica(server.remote.snapshot())(move("p_theirs"));
+      const app = await start(server, { pending: writeOffline(server, move("p_mine"), large("p_a"), large("p_b")) });
+      server.remote.applyUpdate(theirs);
+      const fail = new Error("fixture interrupted");
+      if (point === "before the marks are sent") server.failNextSnapshot = true;
+      else {
+        const journal = app.internal.sessions.get("file")!.journal;
+        const acknowledge = journal.acknowledge.bind(journal);
+        vi.spyOn(journal, "acknowledge").mockImplementationOnce(async (id) => {
+          expect(id).toBe(app.pendingIds[0]);
+          expectBoth(server.remote.project());
+          if (point === "after the answer is kept") await acknowledge(id);
+          throw fail;
+        });
+      }
+      await expect(app.sessions.flush("file", true)).rejects.toThrow(point === "before the marks are sent" ? "HTTP_503" : "fixture interrupted");
+      expect(unsent(app).some(({ identity }) => identity.operationId === app.pendingIds[0])).toBe(point !== "after the answer is kept");
+      await app.close();
+      const restarted = await start(server, { directory: app.directory });
+      await restarted.sessions.flush("file", true);
+      expectSaved(restarted, server);
+      expectBoth(server.remote.project());
+      expect(app.pendingIds.slice(1).every((id) => server.receipts.has(id))).toBe(true);
+      expect(server.text()).toContain("p_a");
+      expect(server.text()).toContain("p_b");
+    });
+
+    it.each([false, true])("waits for the user when an equation's id repeats, however the others write on (a reference repeats too: %s)", async (repeatReference) => {
+      const server = withReference();
+      const equation = (owner: string) => (document: ObjectValue) => {
+        if (repeatReference) move(owner)(document);
+        else withParagraph(document, owner, "数式");
+        const paragraph = (document.content as ObjectValue[]).find(({ id }) => id === owner)!;
+        (paragraph.children as ObjectValue[]).push({ type: "mathInline", id: "same_equation", tex: "x", display: "inline" });
+      };
+      const other = replica(server.remote.snapshot());
+      const theirs = other(equation("p_theirs"));
+      // Taken away at the end, so this device can read what the two made.
+      const app = await start(server, { pending: writeOffline(server, equation("p_mine"), large("p_a"), large("p_b"), (document) => withoutParagraph(document, "p_mine")) });
+      server.beforeUpdates = () => {
+        server.beforeUpdates = undefined;
+        server.remote.applyUpdate(theirs);
+      };
+      await expect(app.sessions.flush("file", true)).rejects.toThrow("INVALID_REQUEST");
+      expect(app.lastStatus()).toMatchObject({ status: "sync-rejected", detail: { refusal: { reason: "DUPLICATE_ID" } } });
+      expect(server.receipts.size).toBe(0);
+      expect(server.text()).not.toContain("p_mine");
+      const updates = repeatReference ? 2 : 1;
+      expect(server.updateCount()).toBe(updates);
+      for (const text of ["書き足し", "さらに書き足し"]) {
+        server.remote.applyUpdate(other((document) => withParagraph(document, "p_other", text)));
+        await expect(app.sessions.flush("file", true)).rejects.toThrow("INVALID_REQUEST");
+        expect(JSON.stringify(app.sessions.project("file"))).toContain(text);
+      }
+      await app.close();
+      const restarted = await start(server, { directory: app.directory });
+      await expect(restarted.sessions.flush("file", true)).rejects.toThrow("INVALID_REQUEST");
+      expect(server.updateCount()).toBe(updates);
+    });
+
+    it("leaves undo, the other person's app and the saved versions as they were", async () => {
+      const server = withReference();
+      const base = server.remote.project();
+      const baseline = { document: base, epoch: 1, id: randomUUID(), created_at: new Date().toISOString() };
+      server.versions.set(baseline.id, baseline);
+      const theirs = replica(server.remote.snapshot())(move("p_theirs"));
+      const written: Uint8Array[] = [];
+      const main: { app?: Awaited<ReturnType<typeof start>> } = {};
+      const renderer = new RendererDocumentSession({
+        binding: { sharedDocumentId: server.sharedId, epoch: 1, protocol: 1, localFileId: "file", docId: base.docId as string },
+        state: toBase64(server.remote.snapshot()), role: "editor", status: "saved", actorId: actor, assets: {},
+      }, { update: async (...args: Parameters<CollaborationBridge["update"]>) => {
+        if (main.app) await main.app.sessions.update(...args);
+        else written.push(fromBase64(args[1]));
+      } } as CollaborationBridge);
+      cleanups.push(() => renderer.destroy());
+      const before = renderer.project();
+      const after = structuredClone(before) as SigmaDocument;
+      move("p_mine")(after as unknown as ObjectValue);
+      renderer.change(before, after);
+      expect(await renderer.writesSaved()).toBe(true);
+      expect(written).toHaveLength(1);
+      const later = replica(server.remote.snapshot());
+      const pending = [...written, ...["p_a", "p_b"].map((id) => later(large(id)))];
+      const app = await start(server, { pending, onEvent: (event) => renderer.receive(event) });
+      for (const update of pending.slice(1)) renderer.shared.applyUpdate(update);
+      const peer = await start(server);
+      server.remote.applyUpdate(theirs);
+      await app.sessions.flush("file", true);
+      await peer.sessions.flush("file", true);
+      expectSaved(app, server);
+      expect(app.pendingIds.map((id) => server.receipts.has(id))).toEqual([false, true, true]);
+      expect(renderer.project()).toEqual(app.sessions.project("file"));
+      expect(peer.sessions.project("file")).toEqual(app.sessions.project("file"));
+      const combined = { ...baseline, id: randomUUID(), document: server.remote.project() };
+      server.versions.set(combined.id, combined);
+
+      main.app = app;
+      const undone = renderer.restore("undo");
+      expect(undone).toBeTruthy();
+      expect(JSON.stringify(undone)).not.toContain("p_mine");
+      expect(await renderer.writesSaved()).toBe(true);
+      await app.sessions.flush("file", true);
+      await peer.sessions.flush("file", true);
+      expectSaved(app, server);
+      expect(peer.sessions.project("file")).toEqual(app.sessions.project("file"));
+      expect(references(server.remote.project())).toHaveLength(2);
+      const restored = (server.remote.project().content as ObjectValue[]).find(({ id }) => id === "p_shared")!;
+      expect(references(restored)).toHaveLength(1);
+      for (const id of ["p_a", "p_b", "p_theirs"]) expect(server.text()).toContain(id);
+      expect(server.text()).not.toContain("p_mine");
+      expect(await app.sessions.version("file", baseline.id)).toMatchObject(baseline);
+      expect(await peer.sessions.version("file", combined.id)).toMatchObject(combined);
+
+      expect(renderer.restore("redo")).toBeTruthy();
+      expect(await renderer.writesSaved()).toBe(true);
+      await app.sessions.flush("file", true);
+      await peer.sessions.flush("file", true);
+      expectSaved(app, server);
+      expectBoth(server.remote.project());
+      expect(peer.sessions.project("file")).toEqual(app.sessions.project("file"));
+    });
+
     it("says which edit the server refuses for another rule, after the move got through", async () => {
       const server = withReference();
       const theirs = replica(server.remote.snapshot())(move("p_theirs"));
@@ -1020,6 +1281,24 @@ describe("a reference two people moved to different places at once", () => {
       await app.sessions.flush("file", true);
       expectSaved(app, server);
       expectBoth(server.remote.project());
+    });
+
+    it.each([false, true])("is saved without the user when the two do not fit in one update and the other person takes theirs away (after a restart: %s)", async (restart) => {
+      const server = withReference();
+      const app = await start(server, { pending: [moveLeaving(server, 50)] });
+      const theirs = keepsMoving(server);
+      await expect(app.sessions.flush("file", true)).rejects.toThrow("INVALID_REQUEST");
+      const updates = server.updateCount();
+      await expect(app.sessions.flush("file", true)).rejects.toThrow("INVALID_REQUEST");
+      expect(server.updateCount()).toBe(updates);
+      if (restart) await app.close();
+      const current = restart ? await start(server, { directory: app.directory }) : app;
+      take(server, theirs.other((document) => withoutParagraph(document, "p_theirs_1")));
+      await current.sessions.flush("file", true);
+      await current.sessions.flush("file", true);
+      expectSaved(current, server);
+      expect(references(server.remote.project())).toHaveLength(1);
+      expect(server.text()).toContain("p_mine");
     });
 
     it("keeps every edit and tells the user when the move and its marks do not fit in one update", async () => {

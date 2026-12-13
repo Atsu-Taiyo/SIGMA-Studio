@@ -72,6 +72,34 @@ it("formatting a part of a reference, and undoing it, keeps a document that can 
   expect(session.restore("redo")!.content).toEqual(formatted.content);
 });
 
+it("text put at the start of a formatted part of a reference can be read and sent, also typed on and undone", () => {
+  const { server, join } = share(paragraph("p", text("前"), link("背景四五", "r1"), text("後")));
+  const { session, edit, written } = join();
+  const runs = () => (session.project().content[0] as ReturnType<typeof paragraph>).children as TextRun[];
+  const readText = (list: TextRun[]) => list.map((run) => run.text).join("");
+  edit((document) => write(document, "p", text("前"), link("背景四", "r1"), link("五", "r1", { marks: ["bold"] }), text("後")));
+  // Plain text inside the first part: where that part goes on, its reference is written once more.
+  const parted = edit((document) => write(document, "p", text("前"), link("背景", "r1"), text("と"), link("四", "r1"), runs()[2], text("後")));
+  expect(readText(runs())).toBe("前背景と四五後");
+  session["undo"].stopCapturing();
+  const sent = written.length;
+  for (const typed of ["の", "本"]) {
+    edit((document) => {
+      const children = (document.content[0] as ReturnType<typeof paragraph>).children as TextRun[];
+      const at = children.findIndex((run) => run.text.endsWith("五"));
+      write(document, "p", ...children.slice(0, at), { ...children[at], text: `${typed}${children[at].text}` }, ...children.slice(at + 1));
+    });
+    const ids = readReferences(session.project());
+    expectSeparate(session.project(), ids.length);
+  }
+  expect(readText(runs())).toBe("前背景と四の本五後");
+  expect(readText(runs().filter((run) => run.marks))).toBe("の本五");
+  expect(written.length).toBeLessThanOrEqual(sent + 2);
+  server.applyUpdate(session.shared.difference(server.vector()));
+  expect(server.project()).toEqual(session.project());
+  expect(session.restore("undo")!.content).toEqual(parted.content);
+});
+
 it("a paragraph split inside a reference, and copied paragraphs, boxes and problems keep their references", () => {
   const { join } = share(paragraph("p", text("これは"), link("鉄則1", "r1"), text("を使う")));
   const { edit } = join();
@@ -151,6 +179,86 @@ it("a reference two people moved to different places at once keeps both places, 
   const undone = a.session.restore("undo")!;
   expect(undone.content[1]).toEqual(paragraph("q", text("次")));
   expectSeparate(undone, 2);
+});
+
+it.each(["a", "z"])("undoing a move two people made at once changes no text around it, and the move can be done again (the other place comes %s in the order)", (place) => {
+  const second = text("鉄則2", { reference: { kind: "document", id: `${TARGET}#s1` } });
+  const { server, join } = share(paragraph("a", text("頭")), paragraph("p", link("鉄則1", "r1"), second), paragraph("q", text("次の後")), paragraph("z", text("末")));
+  const [a, b] = [join(), join()];
+  a.edit((document) => { write(document, "p"); write(document, "q", text("次"), link("鉄則1", "r1"), second, text("の後")); });
+  b.edit((document) => { write(document, "p"); write(document, place, second, link("鉄則1", "r1"), text("の先")); });
+  a.receive(b.session.shared);
+  const merged = a.session.project();
+  expectSeparate(merged, 4);
+  // The other person's text is as they wrote it: the marks are on this device's.
+  expect(merged.content.find(({ id }) => id === place)).toEqual(paragraph(place, second, link("鉄則1", "r1"), text("の先")));
+  const undone = a.session.restore("undo")!;
+  expectSeparate(undone, 4);
+  const back = (undone.content.find(({ id }) => id === "q") as ReturnType<typeof paragraph>).children as TextRun[];
+  expect(back.map((run) => run.text).join("")).toBe("次の後");
+  expect(back.filter((run) => run.reference)).toEqual([]);
+  expect(undone.content.find(({ id }) => id === place)).toEqual(paragraph(place, second, link("鉄則1", "r1"), text("の先")));
+  expect(a.session.restore("redo")!.content).toEqual(merged.content);
+  b.receive(a.session.shared);
+  expect(b.session.project()).toEqual(a.session.project());
+  server.applyUpdate(a.session.shared.difference(server.vector()));
+  expect(server.project()).toEqual(a.session.project());
+});
+
+it("undoing a reference takes it off the parts that got marks of their own, and off no other text", () => {
+  const { join } = share(paragraph("p", link("鉄則1", "r1")), paragraph("q", text("これを使う")), paragraph("r", text("末尾の文")), paragraph("s", text("後")));
+  const [a, b] = [join(), join()];
+  const read = (document: SigmaDocument, id: string) => (document.content.find((block) => block.id === id) as ReturnType<typeof paragraph>).children as TextRun[];
+  const readAll = (document: SigmaDocument, id: string) => read(document, id).map((run) => run.text).join("");
+  // A text gets a reference while the other person formats a part of it.
+  a.edit((document) => write(document, "q", link("これを使う", "r2")));
+  b.edit((document) => write(document, "q", text("これ"), text("を", { marks: ["bold"] }), text("使う")));
+  a.receive(b.session.shared);
+  expectSeparate(a.session.project(), 4);
+  a.session["undo"].stopCapturing();
+  // Both move a reference, and this device's takes the place of a text.
+  a.edit((document) => { write(document, "p"); write(document, "r", text("末尾"), link("鉄則1", "r1")); });
+  b.edit((document) => { write(document, "p"); write(document, "s", text("後"), link("鉄則1", "r1")); });
+  a.receive(b.session.shared);
+  const both = a.session.project();
+  expectSeparate(both, 5);
+  const unmoved = a.session.restore("undo")!;
+  expectSeparate(unmoved, 5);
+  expect(readAll(unmoved, "r")).toBe("末尾の文");
+  expect(read(unmoved, "r").filter((run) => run.reference)).toEqual([]);
+  expect(read(unmoved, "s")).toEqual([text("後"), link("鉄則1", "r1")]);
+  const unlinked = a.session.restore("undo")!;
+  expectSeparate(unlinked, 2);
+  expect(readAll(unlinked, "q")).toBe("これを使う");
+  expect(read(unlinked, "q").filter((run) => run.reference)).toEqual([]);
+  expect(read(unlinked, "q").filter((run) => run.marks).map((run) => run.text)).toEqual(["を"]);
+  a.session.restore("redo");
+  expect(a.session.restore("redo")!.content).toEqual(both.content);
+  b.receive(a.session.shared);
+  expect(b.session.project()).toEqual(a.session.project());
+});
+
+it("marks stay with the reference they are on when a later step put another one before it", () => {
+  const other = text("背景2", { reference: { kind: "document", id: `${TARGET}#s1` } });
+  const { join } = share(paragraph("p", link("鉄則1", "r1")), paragraph("q", text("次の後")), paragraph("z", text("末")));
+  const [a, b] = [join(), join()];
+  a.edit((document) => { write(document, "p"); write(document, "q", text("次"), link("鉄則1", "r1"), text("の後")); });
+  const moved = a.session.project();
+  a.session["undo"].stopCapturing();
+  a.edit((document) => write(document, "q", text("次"), other, link("鉄則1", "r1"), text("の後")));
+  b.edit((document) => { write(document, "p"); write(document, "z", link("鉄則1", "r1")); });
+  a.receive(b.session.shared);
+  const merged = a.session.project();
+  expectSeparate(merged, 3);
+  const mark = readReferences(merged.content[1])[1];
+  expect(a.session["undo"].undoStack).toHaveLength(2);
+  const undone = a.session.restore("undo")!;
+  expect(undone.content[1]).toEqual(paragraph("q", ...(moved.content[1] as ReturnType<typeof paragraph>).children.map((run) => run.type === "text" && run.reference ? { ...run, reference: { ...run.reference, id: mark } } : run)));
+  const back = (a.session.restore("undo")!.content[1] as ReturnType<typeof paragraph>).children as TextRun[];
+  expect(back.map((run) => run.text).join("")).toBe("次の後");
+  expect(back.filter((run) => run.reference)).toEqual([]);
+  a.session.restore("redo");
+  expect(a.session.restore("redo")!.content).toEqual(merged.content);
 });
 
 it("an undo that brings back a mark another reference has got since gives it a new one, and can be redone", () => {
