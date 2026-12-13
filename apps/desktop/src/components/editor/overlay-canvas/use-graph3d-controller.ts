@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 
 import {
   SELECT_OVERLAY_GRAPH3D_EVENT,
@@ -13,13 +13,25 @@ import type {
   Graph3DExpressionVector3,
   Graph3DObject,
   OverlayAsset,
+  OverlayExtensions,
   OverlayGraph3DShape,
   OverlayShape,
   OverlayShapeId,
+  OverlaySnapshot,
 } from "@/features/document";
 import { getGraph3DPreviewSourceHash, getShapeBounds } from "@/features/drawing";
+import type { Translate } from "@/lib/i18n";
 
 import type { OverlayChangeOptions } from "../page-overlay-types";
+import {
+  createGraph3DPictureAsset,
+  isGraph3DPictureWanted,
+  judgeGraph3DCapture,
+  putGraph3DPicture,
+  readGraph3DPicture,
+  requestMovingGraph3DPicture,
+  type Graph3DPictureRequests,
+} from "./graph3d-picture";
 import { normalizeOverlayGroups } from "./grouping";
 import { createOverlayAssetId, createOverlayShapeId } from "./ids";
 import type { OverlayInteractionAction } from "./interaction-mode";
@@ -27,8 +39,14 @@ import type { OverlayInteractionAction } from "./interaction-mode";
 interface Graph3DControllerDependencies {
   shapes: OverlayShape[];
   selectedIds: OverlayShapeId[];
+  /** The shape open for direct editing, if any. */
+  editingShapeId: OverlayShapeId | null;
+  pictureRequests: Graph3DPictureRequests;
+  /** What the canvas last took in or wrote (`OverlayChangeOptions.base`). */
+  overlayBaseRef: RefObject<OverlaySnapshot>;
   shapesRef: RefObject<OverlayShape[]>;
   assetsRef: RefObject<Record<string, OverlayAsset>>;
+  extensionsRef: RefObject<OverlayExtensions | undefined>;
   setShapes: Dispatch<SetStateAction<OverlayShape[]>>;
   setAssets: Dispatch<SetStateAction<Record<string, OverlayAsset>>>;
   explicitlySavedShapeStatesRef: RefObject<WeakSet<OverlayShape[]>>;
@@ -36,17 +54,26 @@ interface Graph3DControllerDependencies {
   canvasHeightRef: RefObject<number>;
   imageInsertGap: number;
   queueOverlaySave: (options?: OverlayChangeOptions) => void;
+  commitOverlayChangeNow: (options?: OverlayChangeOptions) => void;
+  hasUnsavedOverlayChange: () => boolean;
   setSelectedShapeIds: (ids: OverlayShapeId[]) => void;
   transitionMode: (action: OverlayInteractionAction) => void;
-  tShape: (key: "graph3d.animationFileName" | "graph3d.previewFileName") => string;
+  tShape: Translate<"shape">;
 }
+
+/** How long a picture waits, again and again, for an edit of the canvas to be written. */
+const UNSAVED_CHANGE_RETRY_MS = 250;
 
 /** 3D 教材の編集、派生画像の保存、配置と設定パネル通知を canvas の状態へ接続する。 */
 export function useOverlayGraph3DController({
   shapes,
   selectedIds,
+  editingShapeId,
+  pictureRequests,
+  overlayBaseRef,
   shapesRef,
   assetsRef,
+  extensionsRef,
   setShapes,
   setAssets,
   explicitlySavedShapeStatesRef,
@@ -54,6 +81,8 @@ export function useOverlayGraph3DController({
   canvasHeightRef,
   imageInsertGap: IMAGE_INSERT_GAP,
   queueOverlaySave,
+  commitOverlayChangeNow,
+  hasUnsavedOverlayChange,
   setSelectedShapeIds,
   transitionMode,
   tShape,
@@ -115,71 +144,68 @@ export function useOverlayGraph3DController({
     });
   }, [handleGraph3DSpecChange, shapesRef]);
 
+  // Opened for editing, not merely selected.
+  useEffect(() => {
+    const shape = shapesRef.current.find(({ id }) => id === editingShapeId);
+    if (shape?.type === "graph3dShape") requestMovingGraph3DPicture(shape, assetsRef.current, pictureRequests);
+  }, [assetsRef, editingShapeId, pictureRequests, shapesRef]);
+
+  // A picture can still come out of the encoder once the canvas is gone, when a change it belongs to may
+  // be undone already. `Graph3DPictureFinisher` takes another one of what is then in the document.
+  const goneRef = useRef(false);
+  useEffect(() => {
+    goneRef.current = false;
+    return () => { goneRef.current = true; };
+  }, []);
+
+  const isGraph3DPictureWantedNow = useCallback((shapeId: OverlayShapeId): boolean => {
+    const shape = shapesRef.current.find(({ id }) => id === shapeId);
+    return !goneRef.current && shape?.type === "graph3dShape"
+      && isGraph3DPictureWanted(shape, assetsRef.current, overlayBaseRef.current, pictureRequests);
+  }, [assetsRef, overlayBaseRef, pictureRequests, shapesRef]);
+
   const handleGraph3DPreviewReady = useCallback((
     shapeId: OverlayShapeId,
     dataUrl: string,
     size: { width: number; height: number },
     renderedSourceHash: string,
-    options: { animated: boolean },
+    options: { animated: boolean; complete: boolean },
   ) => {
-    const currentShape = shapesRef.current.find((shape): shape is OverlayGraph3DShape => (
-      shape.id === shapeId && shape.type === "graph3dShape"
-    ));
-    if (!currentShape) return;
-    const previewSourceHash = getGraph3DPreviewSourceHash(currentShape.props.spec);
-    // Encoding finishes after the WebGL frame was drawn. A newer edit may already be current;
-    // never label an older bitmap with the newer spec's hash.
-    if (renderedSourceHash !== previewSourceHash) return;
-    const assetId = currentShape.props.previewAssetId ?? `asset_graph3d_preview_${shapeId}`;
-    const currentAsset = assetsRef.current[assetId];
-    if (
-      currentAsset?.props.src === dataUrl &&
-      currentShape.props.previewSourceHash === previewSourceHash
-    ) return;
-    const fileSize = Math.max(0, Math.floor((dataUrl.split(",")[1]?.length ?? 0) * 0.75));
-    const asset: OverlayAsset = {
-      id: assetId,
-      type: "image",
-      props: {
-        // The capture is supersampled above the shape's document size so it stays sharp when the
-        // document is zoomed in or printed; the asset records what was actually rendered.
-        w: Math.max(1, Math.round(size.width)),
-        h: Math.max(1, Math.round(size.height)),
-        name: options.animated ? tShape("graph3d.animationFileName") : tShape("graph3d.previewFileName"),
-        // An animated PNG: the page and the viewer play it, print and the SVG export read the
-        // still frame it also carries.
-        isAnimated: options.animated,
-        mimeType: "image/png",
-        src: dataUrl,
-        fileSize,
-      },
+    const store = () => {
+      const currentShape = shapesRef.current.find((shape): shape is OverlayGraph3DShape => (
+        shape.id === shapeId && shape.type === "graph3dShape"
+      ));
+      if (!currentShape || !isGraph3DPictureWantedNow(shapeId)) return;
+      // Encoding finishes after the WebGL frame was drawn. A newer edit may already be current;
+      // never label an older bitmap with the newer spec's hash.
+      if (renderedSourceHash !== getGraph3DPreviewSourceHash(currentShape.props.spec)) return;
+      const capture = { ...size, ...options };
+      const verdict = judgeGraph3DCapture(currentShape, readGraph3DPicture(currentShape, assetsRef.current), capture);
+      if (verdict === "retake") return;
+      // Written together with an edit, it would be taken back with that one.
+      if (hasUnsavedOverlayChange()) {
+        window.setTimeout(store, UNSAVED_CHANGE_RETRY_MS);
+        return;
+      }
+      // Answered either way: a picture that lacks a part would lack it the next time as well.
+      pictureRequests.delete(shapeId);
+      if (verdict === "keep") return;
+      const next = putGraph3DPicture(
+        { version: 1, shapes: shapesRef.current, assets: assetsRef.current, extensions: extensionsRef.current },
+        currentShape,
+        createGraph3DPictureAsset(dataUrl, capture, tShape),
+      );
+      shapesRef.current = next.shapes;
+      assetsRef.current = next.assets;
+      explicitlySavedShapeStatesRef.current.add(next.shapes);
+      setShapes(next.shapes);
+      setAssets(next.assets);
+      // The picture is derived from the spec, not something the user did: it folds into the edit that
+      // changed the spec or the box instead of becoming its own undo step.
+      commitOverlayChangeNow({ history: "coalesce" });
     };
-    setAssets((current) => {
-      const next = { ...current, [assetId]: asset };
-      assetsRef.current = next;
-      return next;
-    });
-    setShapes((current) => {
-      const next = current.map((shape) => shape.id === shapeId && shape.type === "graph3dShape"
-        ? {
-            ...shape,
-            props: {
-              ...shape.props,
-              previewAssetId: assetId,
-              previewSourceHash,
-            },
-          }
-        : shape);
-      shapesRef.current = next;
-      explicitlySavedShapeStatesRef.current.add(next);
-      return next;
-    });
-    // The PNG is derived from the spec, not something the user did: it folds into the edit that
-    // changed the spec instead of becoming its own undo step. Recording it would also make undo
-    // unusable — restoring a state whose PNG is one edit behind puts the live window back on
-    // screen, which captures again, records again, and drops the redo branch every time.
-    queueOverlaySave({ history: "coalesce" });
-  }, [assetsRef, explicitlySavedShapeStatesRef, queueOverlaySave, setAssets, setShapes, shapesRef, tShape]);
+    store();
+  }, [assetsRef, commitOverlayChangeNow, explicitlySavedShapeStatesRef, extensionsRef, hasUnsavedOverlayChange, isGraph3DPictureWantedNow, pictureRequests, setAssets, setShapes, shapesRef, tShape]);
 
   /**
    * Puts something derived from a 3D material onto the page next to the material it came from.
@@ -343,5 +369,6 @@ export function useOverlayGraph3DController({
     handleGraph3DObjectRotationChange,
     handleGraph3DObjectTransformChange,
     handleGraph3DPreviewReady,
+    isGraph3DPictureWanted: isGraph3DPictureWantedNow,
   };
 }

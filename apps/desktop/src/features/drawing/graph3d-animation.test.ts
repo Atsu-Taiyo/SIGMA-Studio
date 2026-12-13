@@ -4,6 +4,7 @@ import type { Graph3DParameter, Graph3DSpec } from "@/features/document";
 
 import {
   buildGraph3DAnimationTimeline,
+  findGraph3DAnimationStart,
   graph3DAnimationCycleMs,
   graph3DAnimationMaxFrames,
   graph3DAnimationSupersample,
@@ -146,6 +147,21 @@ describe("buildGraph3DAnimationTimeline", () => {
 
     expect(buildGraph3DAnimationTimeline(moving)?.frames).toHaveLength(24);
     expect(buildGraph3DAnimationTimeline(moving, { maxFrames: 6 })?.frames).toHaveLength(6);
+  });
+});
+
+describe("findGraph3DAnimationStart", () => {
+  const moving = spec([
+    parameter({ value: 7, animation: { durationMs: 1_000, loop: "repeat", playOnPage: true } }),
+    parameter({ id: "still", name: "t", value: 3 }),
+  ]);
+  const timeline = { loopMs: 1_000, frames: [0, 2, 4, 6, 8, 10].map((s) => ({ delayMs: 100, overrides: { s } })) };
+
+  it("is the first frame, or the one nearest the authored values when the first lacks a part", () => {
+    expect(findGraph3DAnimationStart(moving, timeline, [0, 1, 2, 3, 4, 5])).toBe(0);
+    expect(findGraph3DAnimationStart(moving, timeline, [1, 2, 3, 5])).toBe(3);
+    expect(findGraph3DAnimationStart(moving, timeline, [1, 2])).toBe(2);
+    expect(findGraph3DAnimationStart(moving, timeline, [])).toBeNull();
   });
 });
 

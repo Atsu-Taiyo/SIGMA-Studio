@@ -1,4 +1,4 @@
-import { memo, useCallback, useContext, useMemo, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useContext, useMemo, useState } from "react";
 import type {
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
@@ -47,13 +47,14 @@ import {
 } from "@/features/drawing";
 import type { GraphSpecChangeMeta } from "@/lib/graph2d";
 import { countPerformanceEvent } from "@/lib/performance";
-import { useDocumentSession } from "../document-session-context";
+import { useAssetSource } from "../document-session-context";
 
 import type { OriginPickPreview } from "./shape-editors";
 import { getImageCropCss } from "./image-crop";
 import { OverlayImagePreviewContext } from "./image-preview-context";
 import type { OverlayShapeDecoration } from "./editor-extension";
-import { Graph3DStill, isGraph3DPictureStale } from "./graph3d-still";
+import { isGraph3DPictureDue, readGraph3DPictureState } from "./graph3d-picture";
+import { Graph3DStill } from "./graph3d-still";
 import { getAxisAlignedRotatedBounds } from "./math";
 import {
   dashToStrokeDasharray,
@@ -266,6 +267,7 @@ export const OverlayShapeView = memo(function OverlayShapeView({
   externalRevision,
   selected,
   editing,
+  resizing = false,
   disableGraphCrop,
   hideGraphAxes,
   originPickPreview,
@@ -293,6 +295,8 @@ export const OverlayShapeView = memo(function OverlayShapeView({
   externalRevision: number;
   selected: boolean;
   editing: boolean;
+  /** A drag of its handles is still under way. */
+  resizing?: boolean;
   /** Omitted by every read-only surface; see `OverlayShapeEditorRenderers`. */
   editorRenderers?: OverlayShapeEditorRenderers;
   /** Height report for persisted write-back or read-only local derived geometry. */
@@ -381,6 +385,7 @@ export const OverlayShapeView = memo(function OverlayShapeView({
         chartSourceTable={chartSourceTable}
         externalRevision={externalRevision}
         editing={editing}
+        resizing={resizing}
         disableGraphCrop={disableGraphCrop}
         hideGraphAxes={hideGraphAxes}
         originPickPreview={originPickPreview}
@@ -490,6 +495,7 @@ export function ShapeBody({
   chartSourceTable,
   externalRevision,
   editing,
+  resizing = false,
   disableGraphCrop,
   hideGraphAxes,
   originPickPreview,
@@ -505,6 +511,8 @@ export function ShapeBody({
   chartSourceTable?: SigmaTableSpec | null;
   externalRevision: number;
   editing: boolean;
+  /** See {@link OverlayShapeView}. */
+  resizing?: boolean;
   /** Omitted by every read-only surface; see `OverlayShapeEditorRenderers`. */
   editorRenderers?: OverlayShapeEditorRenderers;
   /** Height report for persisted write-back or read-only local derived geometry. */
@@ -832,14 +840,17 @@ export function ShapeBody({
     const previewAsset = shape.props.previewAssetId
       ? assets[shape.props.previewAssetId]
       : undefined;
-    const previewStale = isGraph3DPictureStale(shape, previewAsset);
+    const pictureState = readGraph3DPictureState(shape, previewAsset);
+    // Starting to draw the figure can stall a drag for longer than the canvas waits before it saves, and
+    // the drag was then two undo steps.
+    const awaitsBox = resizing && pictureState === "reshaped";
     return (
       <div
         className="graph3d-shape overlay-graph3d-shape"
         data-testid="overlay-graph3d"
         style={{ width: shape.props.w, height: shape.props.h }}
       >
-        {editorRenderers && (editing || previewStale || !previewAsset) ? (
+        {editorRenderers && (editing || (isGraph3DPictureDue(pictureState, shape.props.spec) && !awaitsBox)) ? (
           editorRenderers.renderGraph3DEditor({ interactive: editing, shape })
         ) : (
           <Graph3DStill shape={shape} picture={previewAsset} />
@@ -1125,13 +1136,7 @@ export function OverlayImageBody({
   asset: OverlayAsset;
   editing: boolean;
 }) {
-  const session = useDocumentSession();
-  useSyncExternalStore(
-    (listener) => session?.subscribeAssets?.(listener) ?? (() => {}),
-    () => session?.assetSourceVersion?.() ?? 0,
-    () => 0,
-  );
-  const source = session?.resolveAssetSource?.(asset.props.src) ?? asset.props.src;
+  const source = useAssetSource(asset.props.src);
   const cropStyle = getImageCropCss(shape, asset);
   return (
     <div className={`overlay-image-frame ${editing ? "cropping" : ""}`}>

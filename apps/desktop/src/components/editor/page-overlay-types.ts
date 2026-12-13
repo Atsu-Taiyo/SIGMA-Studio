@@ -8,6 +8,12 @@ import type { OverlayArrowhead, OverlayAsset, OverlayDash, OverlayPoint, Overlay
 export const FLUSH_OVERLAY_CHANGES_EVENT = "sigma-studio:flush-overlay-changes";
 
 /**
+ * Follows `FLUSH_OVERLAY_CHANGES_EVENT` when the document may be closed or replaced next: whatever is still
+ * being made for its figures (`Graph3DPictureFinisher`) is settled now, as there may be no later.
+ */
+export const LEAVE_OVERLAY_EVENT = "sigma-studio:leave-overlay";
+
+/**
  * A style shown but not persisted, for controls that follow a drag.
  *
  * A window event rather than an overlay action: an action is shell state, so a slider would update

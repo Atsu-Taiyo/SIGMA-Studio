@@ -89,6 +89,8 @@ interface Dependencies {
   /** 点の下にある、編集に入れる文章の図形のうち一番手前のもの (一番手前が別の図形でも拾う)。 */
   getEditableTextShapeAtPoint: (point: OverlayPoint) => OverlayShape | undefined;
   setContextMenu: Dispatch<SetStateAction<OverlayContextMenuState | null>>;
+  /** 頼まれてまだ済んでいない選択があれば、先に済ませる。 */
+  settleSelectPointRequest: () => void;
   focusOverlayCanvas: () => void;
 }
 
@@ -120,6 +122,7 @@ export function useOverlayContextInteraction({
   getOpenStrokeShapeAtPoint,
   getEditableTextShapeAtPoint,
   setContextMenu,
+  settleSelectPointRequest,
   focusOverlayCanvas,
 }: Dependencies) {
 
@@ -327,6 +330,10 @@ export function useOverlayContextInteraction({
       return;
     }
 
+    // The click that selected the figure may still be waiting. Done later it would take the focus from
+    // the menu, which closes it.
+    settleSelectPointRequest();
+
     const point = pagePointFromClient(event.clientX, event.clientY);
     const shape = getShapeAtPoint(point, 8) ?? getOpenStrokeShapeAtPoint(point);
     if (!shape) {
@@ -359,7 +366,7 @@ export function useOverlayContextInteraction({
       y: clamp(event.clientY, 8, Math.max(8, window.innerHeight - 360)),
       shapeId: shapeSelectionIds[0] ?? shape.id,
     });
-  }, [focusOverlayCanvas, focusedGroupIdRef, getOpenStrokeShapeAtPoint, getShapeAtPoint, pagePointFromClient, selectedIdsRef, setContextMenu, setFocusedGroupId, setSelectedShapeIds, shapesRef, transitionMode]);
+  }, [focusOverlayCanvas, focusedGroupIdRef, getOpenStrokeShapeAtPoint, getShapeAtPoint, pagePointFromClient, selectedIdsRef, setContextMenu, setFocusedGroupId, setSelectedShapeIds, settleSelectPointRequest, shapesRef, transitionMode]);
 
   const runContextMenuAction = useCallback((action: () => void) => {
     action();

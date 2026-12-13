@@ -144,7 +144,7 @@ drawingからrendering coreへの依存は公開入口の純粋なhelperに限�
   drag listenerは文書切替・unmount時に無効化し、純粋modelやPDF用の別ページ割りを作りません。
 
 - overlayのread-only shape rendererとinteractive shape editorは別moduleにします。`shape-renderer.tsx`、`text-shape-editor.tsx`、`table-shape-editor.tsx`から`OverlayCanvasEditorClient.tsx`への逆importは禁止し、canvas controllerだけが各Viewを組み立てます。
-- 3D spec・cameraの更新、preview hashの検査、配置更新、設定パネルへの選択通知の発行と終了時クリアは`overlay-canvas/use-graph3d-controller.ts`が所有します。canvasから最新snapshotのrefと保存・履歴callbackを受け、camera操作と派生previewを同じUndo区間に保ちます。
+- 3D spec・cameraの更新、preview hashの検査、配置更新、設定パネルへの選択通知の発行と終了時クリアは`overlay-canvas/use-graph3d-controller.ts`が所有します。canvasから最新snapshotのrefと保存・履歴callbackを受け、camera操作と派生previewを同じUndo区間に保ちます。いつ絵を撮るか、保存済みの絵を撮った絵に替えてよいかは`overlay-canvas/graph3d-picture.ts`だけで決めます。canvasが消えた後に残った撮影は、`PageCanvasEditor`が持つ`overlay-canvas/graph3d-picture-finisher.tsx`が画面の外で終え、`editor-shell/graph3d-picture-document.ts`がdocumentへ入れます（`docs/pdf-parity-architecture.md`の「3D図の静止画」）。
 - `EditorShell.tsx`はcomposition rootとして残し、素材取得、toolbar正規化、page navigation、workspace request、ブロックスタイル変換など単独で検証できるapplication logicは`components/editor/editor-shell/`へ切り出します。
 - コメントCRUDのUI協調は`editor-shell/use-comment-actions.ts`、AI宛コメントのprovider実行は`features/ai-edit/application/use-comment-ai-run.ts`が担当します。コメントの純粋な変更は`features/document`に残し、hostのcommitを通して履歴・保存へ反映します。
 - AI提案の適用・拒否・復元・取消とfeedbackは`features/ai-edit/application/use-ai-proposal-actions.ts`に置きます。保存待ち、busy区間、render時の対象一覧と実行時の最新ref、部分成功後の復旧順を保持し、文書採用・Undo・revision更新はEditorShellのcallbackへ委ねます。公開Editorでは同じexportをAI無効adapterに差し替えます。
@@ -648,7 +648,7 @@ remote asset参照の例:
 
 Three.jsは `features/rendering/adapters/three` と `adapters/react/Graph3DPreview.tsx` に限定した描画adapterです。OrbitControlsによる回転・pan・zoom、perspective/orthographic camera、lighting、grid、GPU resourceのdisposeを担当します。Three.jsの `Scene`、`Mesh`、camera stateをSigmaDocの正本にしてはいけません。
 
-ページ上、PDF、静的ViewerではWebGLを常時起動しません。設定パネルのlive viewportからPNG previewを生成し、`previewAssetId`で通常のoverlay image assetとして参照します。`previewSourceHash`がspecと一致しない間は古い画像であることを表示します。コピー時はpreview assetも複製し、Viewerでは通常画像と同じdata URL安全検証を通します。previewは派生キャッシュなので、数学的内容の復元には使いません。
+ページ上、PDF、静的ViewerではWebGLを常時起動しません。設定パネルのlive viewportからPNG previewを生成し、`previewAssetId`で通常のoverlay image assetとして参照します。`previewSourceHash`がspecと一致しない間は変更前の絵であることを表示します。コピー時はpreview assetも複製し、Viewerでは通常画像と同じdata URL安全検証を通します。previewは派生キャッシュなので、数学的内容の復元には使いません。
 
 ## PDF And Print Quality
 

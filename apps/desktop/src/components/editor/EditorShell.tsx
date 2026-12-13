@@ -165,6 +165,7 @@ import type { ShapeTypeChangeCommand } from "@/components/editor/overlay-canvas/
 import type { OverlayPoint,OverlayTool } from "@/components/editor/overlay-canvas/types";
 import {
 FLUSH_OVERLAY_CHANGES_EVENT,
+LEAVE_OVERLAY_EVENT,
 type OverlayActionRequest,
 type OverlayActionRequestInput,
 type OverlayArrangeAction,
@@ -227,6 +228,8 @@ repairDuplicateTopLevelIds,
 type BoxedVariant,
 type CommentMutationPorts,
 type InlineNode,
+type OverlayAsset,
+type OverlayGraph3DShape,
 type OverlayShape,
 type PageLayout,
 type PageOverlay,
@@ -382,6 +385,7 @@ scheduleEditorTabViewRestore,
 type EditorTabViewState,
 type ResolvedEditorTabViewState,
 } from "@/components/editor/editor-shell/editor-tab-view-state";
+import { followGraph3DPictures, storeGraph3DPicture } from "@/components/editor/editor-shell/graph3d-picture-document";
 import { handleHeadingCommandAutoNumbering } from "@/components/editor/editor-shell/heading-command";
 import {
 convertOverlayToWhiteboard,
@@ -979,6 +983,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const flushOverlayChanges = useCallback(() => {
     window.dispatchEvent(new CustomEvent(FLUSH_OVERLAY_CHANGES_EVENT));
   }, []);
+  // The same before this document may be closed or replaced.
+  const settleOverlayChanges = useCallback(() => {
+    flushOverlayChanges();
+    window.dispatchEvent(new CustomEvent(LEAVE_OVERLAY_EVENT));
+  }, [flushOverlayChanges]);
   // 断った入力の案内。AI の承認・取り消しは AI の文、ほかは差し替えの理由ごとの文 (MISS.md R36)。
   const replacementInputRefusedMessage = useCallback((reason: DocumentReplacementReason) => {
     if (reason === "aiEdit") return aiDocumentWriteInputRefusedMessage();
@@ -995,7 +1004,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // 変更口 (commitDocumentChange) は state ではなく `documentReplacementGate.lockReason()` を読む。
   const { gate: documentReplacementGate, lockReason: documentReplacementLock } = useDocumentReplacementGate({
     isComposing: isImeCompositionActive,
-    flushPendingEdits: flushOverlayChanges,
+    flushPendingEdits: settleOverlayChanges,
     announceRefusedInput: (reason) => {
       setSaveState("warning");
       setStatusMessage(replacementInputRefusedMessage(reason));
@@ -1792,7 +1801,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     externalChangeFileIdsRef,
     mcpPreviewBusyRef,
     isCurrentDocumentDirty,
-    flushPendingEdits: flushOverlayChanges,
+    flushPendingEdits: settleOverlayChanges,
     isEmbedded,
     setSaveState,
     setStatusMessage,
@@ -2283,10 +2292,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     // `coalesce` folds derived overlay geometry into the preceding user edit.
     // This keeps automatic re-anchors and text auto-size corrections in the
     // same undo step as the deletion or text edit that caused them.
+    const followPictures = options?.coalesce ? followGraph3DPictures(current, next) : null;
     if (session) {
       // The session decides what the document becomes; it may not be what the surface wrote.
       documentWriteReport.markUnsettled();
-      next = session.change(current, next);
+      next = session.change(current, next, { derived: followPictures !== null });
     }
     if (!session && !options?.coalesce) {
       const pendingTextSelection = pendingTextHistorySelectionRef.current;
@@ -2301,6 +2311,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         metadata: { origin: "user" },
       }, options?.historyGroup ? { coalescingKey: options.historyGroup } : undefined);
     }
+    if (!session && followPictures) documentHistory.amend(followPictures);
     pendingTextHistorySelectionRef.current = undefined;
     const initialDraft = untouchedNewDocumentsRef.current.get(activeFileIdRef.current);
     if (initialDraft && !isUntouchedNewDocument(initialDraft, next)) {
@@ -3184,6 +3195,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   };
 
   const updateOverlay = (overlay: PageOverlay, options?: OverlayChangeOptions) => writeOverlay(overlay, options);
+  const updateGraph3DPicture = useCallback((figure: OverlayGraph3DShape, picture: OverlayAsset | null): boolean => {
+    const next = storeGraph3DPicture(documentRef.current, figure, picture);
+    if (next === documentRef.current) return true;
+    // Nobody entered anything, so there is no refused input to tell of.
+    if (documentReplacementGate.lockReason()) return false;
+    return commitDocumentChange({ ...next, updatedAt: new Date().toISOString() }, { coalesce: true });
+  }, [commitDocumentChange, documentReplacementGate]);
   // Automatic re-anchor after a deletion: coalesce into the deletion's undo entry.
   const reanchorOverlay = (overlay: PageOverlay) => writeOverlay(overlay, { history: "coalesce" });
 
@@ -5423,6 +5441,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             onReplaceTextFlow={replaceTextFlow}
             onPageLayoutChange={updatePageLayout}
             onOverlayChange={updateOverlay}
+            onGraph3DPicture={documentReplacementLock ? undefined : updateGraph3DPicture}
             onOverlayImagesRequest={requestOverlayImages}
             materials={materials}
             onMaterialInsert={handleCanvasMaterialInsert}

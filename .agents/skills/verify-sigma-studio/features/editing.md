@@ -46,4 +46,4 @@ Preconditions:
 - 図形の描画は、ツールを選んだあとに出る `.overlay-canvas-editor.inserting` の上でドラッグする。`.page-canvas` の上では描けない。
 - 数式の入力欄は MathLive の欄で、名前は毎回変わる (`math input field: <mark …>`)。名前では指さず、開いたら `sv type` で打つ。
 - OS のメニューバーの項目は Playwright で押せない。⌘Z などのキーがメニューに奪われず本文に届くかは `tests/electron/undo-menu.spec.ts` が見ている。
-- 自動化された回帰の検査: `tests/electron/clipboard-routing.spec.ts` (#328 itembox の中のコピー)、`tests/e2e/boxed-math-clipboard.spec.ts`、`tests/e2e/text-and-shapes-clipboard.spec.ts`、`tests/e2e/overlay-canvas.spec.ts`、`tests/electron/math-*.spec.ts`。
+- 自動化された回帰の検査: `tests/electron/clipboard-routing.spec.ts` (#328 itembox の中のコピー)、`tests/e2e/boxed-math-clipboard.spec.ts`、`tests/e2e/text-and-shapes-clipboard.spec.ts`、`tests/e2e/overlay-canvas.spec.ts`、`tests/electron/math-*.spec.ts`、`tests/electron/graph3d-keep-picture.spec.ts` (3D図を選んでも保存済みの絵が替わらない、式や枠を変えたとき・すぐ本文へ離れたときの撮り直しと取り消し、動く図の紙面、選んだ直後の右クリック)。

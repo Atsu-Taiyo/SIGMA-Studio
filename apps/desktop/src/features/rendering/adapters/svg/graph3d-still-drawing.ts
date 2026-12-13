@@ -2,8 +2,8 @@ import type { Graph3DSpec } from "@/features/document";
 import {
   buildGraph3DSceneGeometry,
   createGraph3DSampledSpec,
-  getGraph3DIntersectionMesh,
   graph3DBoundedSolidResolution,
+  listEmptyGraph3DParts,
   MAX_SCALAR_FIELD_RESOLUTION,
   type Graph3DMeshGeometry,
   type Graph3DModelErrorCode,
@@ -132,7 +132,7 @@ function finishDrawing(spec: Graph3DSpec, painting: Painted, rough: readonly Par
  * authored, which is what the live view shows, and drawn from that.
  */
 function restoreLostParts(spec: Graph3DSpec, painting: Painted, size: Size): { svg: string; unseen: PartRef[] } {
-  const lost = listEmptyParts(painting.scene);
+  const lost = listEmptyGraph3DParts(painting.scene);
   if (lost.length === 0) return { svg: painting.svg, unseen: [] };
 
   let cells = MAX_SEARCH_CELLS;
@@ -151,7 +151,7 @@ function restoreLostParts(spec: Graph3DSpec, painting: Painted, size: Size): { s
     annotations: [],
   });
 
-  const empty = new Set(listEmptyParts(authored).map(({ id }) => id));
+  const empty = new Set(listEmptyGraph3DParts(authored).map(({ id }) => id));
   const computed = [...authored.objects.map(({ objectId }) => objectId), ...authored.intersections.map(({ regionId }) => regionId)];
   const found = new Set(computed.filter((id) => !empty.has(id)));
   const restored = found.size > 0 ? paintGraph3DSceneGeometry(spec, {
@@ -167,15 +167,6 @@ function restoreLostParts(spec: Graph3DSpec, painting: Painted, size: Size): { s
       return !(scope === "region" && empty.has(id));
     }),
   };
-}
-
-/** The parts of a computed scene that have nothing to draw. */
-function listEmptyParts(scene: Graph3DSceneGeometry): PartRef[] {
-  const isEmpty = (mesh: Graph3DMeshGeometry | null) => !mesh || mesh.positions.length === 0;
-  return [
-    ...scene.objects.filter(({ geometry }) => isEmpty(geometry)).map(({ objectId }) => ({ scope: "object" as const, id: objectId })),
-    ...scene.intersections.filter(({ geometry }) => isEmpty(getGraph3DIntersectionMesh(geometry))).map(({ regionId }) => ({ scope: "region" as const, id: regionId })),
-  ];
 }
 
 function authoredCells(spec: Graph3DSpec, id: string): number {
@@ -245,7 +236,7 @@ function findRoughParts(
   density: number,
   size: Size,
 ): PartRef[] {
-  const empty = new Set(listEmptyParts(scene).map(({ id }) => id));
+  const empty = new Set(listEmptyGraph3DParts(scene).map(({ id }) => id));
   const drawn = {
     ...scene,
     objects: scene.objects.filter(({ objectId }) => !empty.has(objectId)),

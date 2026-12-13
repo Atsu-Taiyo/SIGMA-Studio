@@ -1,7 +1,6 @@
 import { useContext, useMemo } from "react";
 
 import type { OverlayAsset, OverlayGraph3DShape } from "@/features/document";
-import { getGraph3DPreviewSourceHash } from "@/features/drawing";
 import { Graph3DStaticLabelOverlay } from "@/features/rendering/adapters/react";
 import {
   drawGraph3DStill,
@@ -12,6 +11,13 @@ import {
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { FIGURE_PROBLEMS_ATTRIBUTE } from "@/lib/figure-problems";
 
+import { useAssetSource } from "../document-session-context";
+import {
+  isGraph3DPictureDue,
+  placeGraph3DPicture,
+  readGraph3DPictureState,
+  type Graph3DPictureState,
+} from "./graph3d-picture";
 import { describeGraph3DStillProblems } from "./graph3d-still-problems";
 import { PrintedSurfaceContext } from "./printed-surface-context";
 
@@ -20,44 +26,41 @@ const tShape = createCurrentLocaleTranslator("shape");
 /** Line widths are fixed in px, so the drawing is made at the density of the pictures AI tools store. */
 const PRINTED_SCENE_SCALE = 2;
 
-/** Earlier versions could store a picture taken of a figure already out of the page: 3px wide. */
-const MIN_PICTURE_SIDE = 8;
-
-const showsNothing = (picture: OverlayAsset) => Math.min(picture.props.w, picture.props.h) < MIN_PICTURE_SIDE;
-
-/** The figure was changed after its stored picture was made, or the picture shows nothing of it. */
-export function isGraph3DPictureStale(shape: OverlayGraph3DShape, picture: OverlayAsset | undefined): boolean {
-  return Boolean(picture && (
-    showsNothing(picture) || shape.props.previewSourceHash !== getGraph3DPreviewSourceHash(shape.props.spec)
-  ));
-}
-
 /** How paper draws the figure instead of showing its picture, or null to show the picture. */
-function choosePrintedDrawing(shape: OverlayGraph3DShape, picture: OverlayAsset | undefined): typeof drawGraph3DStill | null {
-  if (picture && !isGraph3DPictureStale(shape, picture)) return null;
-  // Without a hash, the older format, nothing says whether the picture is still the figure.
-  const undated = picture && !showsNothing(picture) && shape.props.previewSourceHash === undefined;
-  return undated ? drawGraph3DStillAsAuthored : drawGraph3DStill;
-}
+const PRINTED_DRAWING: Record<Graph3DPictureState, typeof drawGraph3DStill | null> = {
+  none: drawGraph3DStill,
+  undated: drawGraph3DStillAsAuthored,
+  older: drawGraph3DStill,
+  reshaped: drawGraph3DStillAsAuthored,
+  current: null,
+};
 
 /** A 3D figure where no live view draws it: its stored picture, or the canvas's note that one is due. */
-export function Graph3DStill({ shape, picture }: {
+export function Graph3DStill({ shape, picture: stored }: {
   shape: OverlayGraph3DShape;
   picture: OverlayAsset | undefined;
 }) {
   const printed = useContext(PrintedSurfaceContext);
   const { spec, w, h } = shape.props;
-  const stale = isGraph3DPictureStale(shape, picture);
+  const state = readGraph3DPictureState(shape, stored);
+  const picture = state === "none" ? undefined : stored;
   // Paper cannot wait for the live view, so the figure itself is drawn instead of the note.
-  const draw = choosePrintedDrawing(shape, picture);
+  const draw = PRINTED_DRAWING[state];
   const printing = useMemo(
     () => printed ? printFigure(spec, w, h, draw) : null,
     [draw, h, printed, spec, w],
   );
-  const src = printing?.src ?? picture?.props.src;
+  const pictureSource = useAssetSource(picture?.props.src);
+  // The PDF output puts in the images itself, by the address the document has for them.
+  const src = printing ? printing.src ?? picture?.props.src : pictureSource;
   // An up-to-date picture can lack a part as well, but it is not an earlier one.
-  const keptPicture = !stale || printing?.src ? null : draw === drawGraph3DStillAsAuthored ? "undated" : "older";
-  const problems = printing ? describeGraph3DStillProblems(printing.problems, { keptPicture }, tShape) : [];
+  const keptPicture = printing?.src || state === "none" || state === "current" ? null : state === "older" ? "older" : "undated";
+  // `judgeGraph3DCapture`: a picture does not give way to one that lacks a part.
+  const lacksPart = printing?.problems.some(({ kind }) => kind === "missing" || kind === "unseen");
+  const redrawnBy = !isGraph3DPictureDue(state, spec) || (picture && lacksPart) ? null : picture ? "changing" : "selecting";
+  const problems = printing
+    ? describeGraph3DStillProblems(printing.problems, { keptPicture, redrawnBy }, tShape)
+    : [];
   // Never shown: `PagedRenderSurface` reads it off the page and reports it outside the paper.
   const report = problems.length > 0 && (
     <span hidden {...{ [FIGURE_PROBLEMS_ATTRIBUTE]: JSON.stringify(problems) }} />
@@ -70,9 +73,10 @@ export function Graph3DStill({ shape, picture }: {
       </div>
     );
   }
-  return (
+  // A drawing is made for the box; a stored picture may be of the box before it was reshaped.
+  const place = !printing?.src && picture ? placeGraph3DPicture(shape.props, picture.props) : null;
+  const drawn = (
     <>
-      {report}
       {/* Derived data URLs are already canonical local assets; Next image optimization cannot improve them. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
@@ -81,8 +85,16 @@ export function Graph3DStill({ shape, picture }: {
         src={src}
         style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }}
       />
-      <Graph3DStaticLabelOverlay spec={spec} width={w} height={h} />
-      {stale && !printed && <span className="overlay-graph3d-stale">{tShape("graph3d.previewWaiting")}</span>}
+      <Graph3DStaticLabelOverlay spec={spec} width={place?.w ?? w} height={place?.h ?? h} />
+    </>
+  );
+  return (
+    <>
+      {report}
+      {place ? (
+        <div style={{ position: "absolute", left: place.x, top: place.y, width: place.w, height: place.h }}>{drawn}</div>
+      ) : drawn}
+      {state === "older" && !printed && <span className="overlay-graph3d-stale">{tShape("graph3d.earlierPicture")}</span>}
     </>
   );
 }

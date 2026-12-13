@@ -4,6 +4,7 @@ import {
   syncChartDataSnapshots,
   type PageOverlay
 } from "@/features/document";
+import { areStructurallyEqual } from "@/lib/structural-equality";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import {
   useCallback
@@ -17,6 +18,7 @@ import {
 import type { PendingOverlaySave } from "./pending-save";
 import { mergePendingOverlaySave } from "./pending-save";
 import type { MeasuredBlock } from "./anchor";
+import { requestGraph3DPictures, type Graph3DPictureRequests } from "./graph3d-picture";
 import { keepPreservedShapes } from "./reanchor-model";
 import { reanchorShapesAgainstCanvas } from "./snapshot-anchors";
 import type {
@@ -47,6 +49,7 @@ export interface Dependencies {
   saveTimeoutRef: RefObject<number | undefined>;
   pendingOverlayHistoryRef: RefObject<PendingOverlaySave | null>;
   pendingOverlaySaveHistoryGroupRef: RefObject<string | null>;
+  graph3DPictureRequests: Graph3DPictureRequests;
 }
 
 export function useOverlaySaveController({
@@ -69,6 +72,7 @@ export function useOverlaySaveController({
   saveTimeoutRef,
   pendingOverlayHistoryRef,
   pendingOverlaySaveHistoryGroupRef,
+  graph3DPictureRequests,
 }: Dependencies) {
 
   const emitOverlayChange = useCallback((options: OverlayChangeOptions = {}) => {
@@ -87,7 +91,8 @@ export function useOverlaySaveController({
     // each path that can change or delete a table. Copy-on-write: an unchanged document keeps its
     // array identity and no save is queued. A preserved shape keeps its saved chart data like its
     // anchor (a derived rewrite of a hidden shape gets the whole save refused).
-    const synced = keepPreservedShapes(reanchored, syncChartDataSnapshots(reanchored), getPreservedShapeIds());
+    const charted = keepPreservedShapes(reanchored, syncChartDataSnapshots(reanchored), getPreservedShapeIds());
+    const synced = requestGraph3DPictures(overlayBaseRef.current, charted, assetsRef.current, graph3DPictureRequests);
     if (synced !== shapesRef.current) {
       shapesRef.current = synced;
       suppressNextSaveRef.current = true;
@@ -100,6 +105,12 @@ export function useOverlaySaveController({
       assets: assetsRef.current,
       ...(extensionsRef.current ? { extensions: extensionsRef.current } : {}),
     };
+    // A save can come due with nothing in it: a shared document gives an image back under another address,
+    // and taking that in may queue one. Written, it would be a step of undo that changes nothing.
+    if (areStructurallyEqual(overlayBaseRef.current, snapshot)) {
+      imageCropDirtyRef.current = false;
+      return;
+    }
     lastEmittedSnapshotRef.current = snapshot;
     // The writer applies only what this layer changed from `base` (MISS.md R33). From now on the
     // layer's copy is this write, so its next write carries only what changes after it.
@@ -119,7 +130,7 @@ export function useOverlaySaveController({
       },
     );
     imageCropDirtyRef.current = false;
-  }, [assetsRef, canvasHeightRef, canvasRef, canvasWidthRef, extensionsRef, getBlockAnchorScope, getLastDrawnBlockRects, getPreservedShapeIds, imageCropDirtyRef, lastEmittedSnapshotRef, onChangeRef, overlayBaseRef, setShapes, shapesRef, suppressNextSaveRef, syncBlockAnchors]);
+  }, [assetsRef, canvasHeightRef, canvasRef, canvasWidthRef, extensionsRef, getBlockAnchorScope, getLastDrawnBlockRects, getPreservedShapeIds, graph3DPictureRequests, imageCropDirtyRef, lastEmittedSnapshotRef, onChangeRef, overlayBaseRef, setShapes, shapesRef, suppressNextSaveRef, syncBlockAnchors]);
 
   const clearQueuedOverlaySave = useCallback(() => {
     if (saveTimeoutRef.current) {
@@ -130,11 +141,16 @@ export function useOverlaySaveController({
     pendingOverlaySaveHistoryGroupRef.current = null;
   }, [pendingOverlayHistoryRef, pendingOverlaySaveHistoryGroupRef, saveTimeoutRef]);
 
+  const hasUnsavedOverlayChange = useCallback(
+    () => saveTimeoutRef.current !== undefined || imageCropDirtyRef.current,
+    [imageCropDirtyRef, saveTimeoutRef],
+  );
+
   const flushOverlayChange = useCallback(() => {
     // Nothing queued means the document already holds this overlay. Emitting anyway would stamp a
     // fresh `updatedAt` onto an unchanged snapshot, which the shell cannot tell from a real edit:
     // it would record an undo step and mark the document dirty for a flush that changed nothing.
-    if (saveTimeoutRef.current === undefined && !imageCropDirtyRef.current) {
+    if (!hasUnsavedOverlayChange()) {
       return;
     }
     const pending = pendingOverlayHistoryRef.current;
@@ -143,7 +159,7 @@ export function useOverlaySaveController({
       history: pending?.history ?? "record",
       ...(pending?.historyGroup ? { historyGroup: pending.historyGroup } : {}),
     });
-  }, [clearQueuedOverlaySave, emitOverlayChange, imageCropDirtyRef, pendingOverlayHistoryRef, saveTimeoutRef]);
+  }, [clearQueuedOverlaySave, emitOverlayChange, hasUnsavedOverlayChange, pendingOverlayHistoryRef]);
 
   const commitOverlayChangeNow = useCallback((options: OverlayChangeOptions = {}) => {
     const merged = mergePendingOverlaySave(pendingOverlayHistoryRef.current, options);
@@ -176,5 +192,5 @@ export function useOverlaySaveController({
       queueOverlaySave();
     }
   }, [imageCropDirtyRef, queueOverlaySave]);
-  return { queueOverlaySave, clearQueuedOverlaySave, commitOverlayChangeNow, flushOverlayChange, queueDirtyImageCropSave };
+  return { queueOverlaySave, clearQueuedOverlaySave, commitOverlayChangeNow, hasUnsavedOverlayChange, flushOverlayChange, queueDirtyImageCropSave };
 }

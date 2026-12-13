@@ -3397,6 +3397,14 @@ body.page-block-dragging * {
   touch-action: none;
 }
 
+/* 編集面を離れた後に、残った絵を撮る間だけ置く (graph3d-picture-finisher.tsx)。display: none では大きさが無く描けない。 */
+.overlay-graph3d-unseen {
+  position: fixed;
+  top: 0;
+  left: -100000px;
+  pointer-events: none;
+}
+
 .overlay-graph3d-stale {
   position: absolute;
   right: 6px;
