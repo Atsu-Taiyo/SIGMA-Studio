@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 
 import {
   SELECT_OVERLAY_GRAPH3D_EVENT,
@@ -16,11 +16,20 @@ import type {
   OverlayGraph3DShape,
   OverlayShape,
   OverlayShapeId,
+  OverlaySnapshot,
 } from "@/features/document";
-import { getGraph3DPreviewSourceHash, getShapeBounds, recordGraph3DPictureAsEarlier } from "@/features/drawing";
+import { getGraph3DPreviewSourceHash, getShapeBounds } from "@/features/drawing";
+import type { Translate } from "@/lib/i18n";
 
 import type { OverlayChangeOptions } from "../page-overlay-types";
-import { createGraph3DPictureLog, mayReplaceGraph3DPicture } from "./graph3d-picture";
+import {
+  createGraph3DPictureAsset,
+  isGraph3DPictureWanted,
+  judgeGraph3DCapture,
+  readGraph3DPicture,
+  requestMovingGraph3DPicture,
+  type Graph3DPictureRequests,
+} from "./graph3d-picture";
 import { normalizeOverlayGroups } from "./grouping";
 import { createOverlayAssetId, createOverlayShapeId } from "./ids";
 import type { OverlayInteractionAction } from "./interaction-mode";
@@ -28,6 +37,11 @@ import type { OverlayInteractionAction } from "./interaction-mode";
 interface Graph3DControllerDependencies {
   shapes: OverlayShape[];
   selectedIds: OverlayShapeId[];
+  /** The shape open for direct editing, if any. */
+  editingShapeId: OverlayShapeId | null;
+  pictureRequests: Graph3DPictureRequests;
+  /** What the canvas last took in or wrote (`OverlayChangeOptions.base`). */
+  overlayBaseRef: RefObject<OverlaySnapshot>;
   shapesRef: RefObject<OverlayShape[]>;
   assetsRef: RefObject<Record<string, OverlayAsset>>;
   setShapes: Dispatch<SetStateAction<OverlayShape[]>>;
@@ -39,16 +53,16 @@ interface Graph3DControllerDependencies {
   queueOverlaySave: (options?: OverlayChangeOptions) => void;
   setSelectedShapeIds: (ids: OverlayShapeId[]) => void;
   transitionMode: (action: OverlayInteractionAction) => void;
-  tShape: (key: "graph3d.animationFileName" | "graph3d.previewFileName") => string;
+  tShape: Translate<"shape">;
 }
-
-/** Pictures replaced one after another are one undo step: selecting a figure can draw several again. */
-const PICTURE_HISTORY_GROUP = "graph3d-picture";
 
 /** 3D 教材の編集、派生画像の保存、配置と設定パネル通知を canvas の状態へ接続する。 */
 export function useOverlayGraph3DController({
   shapes,
   selectedIds,
+  editingShapeId,
+  pictureRequests,
+  overlayBaseRef,
   shapesRef,
   assetsRef,
   setShapes,
@@ -62,9 +76,6 @@ export function useOverlayGraph3DController({
   transitionMode,
   tShape,
 }: Graph3DControllerDependencies) {
-  const [pictureLog] = useState(createGraph3DPictureLog);
-  useEffect(() => pictureLog.follow(shapes, assetsRef.current), [assetsRef, pictureLog, shapes]);
-
   const handleGraph3DSpecChange = useCallback((
     shapeId: OverlayShapeId,
     nextSpec: OverlayGraph3DShape["props"]["spec"],
@@ -72,7 +83,7 @@ export function useOverlayGraph3DController({
   ) => {
     setShapes((current) => {
       const next = current.map((shape) => shape.id === shapeId && shape.type === "graph3dShape"
-        ? recordGraph3DPictureAsEarlier(shape, { ...shape, props: { ...shape.props, spec: nextSpec } })
+        ? { ...shape, props: { ...shape.props, spec: nextSpec } }
         : shape);
       shapesRef.current = next;
       return next;
@@ -122,6 +133,26 @@ export function useOverlayGraph3DController({
     });
   }, [handleGraph3DSpecChange, shapesRef]);
 
+  // Opened for editing, not merely selected.
+  useEffect(() => {
+    const shape = shapesRef.current.find(({ id }) => id === editingShapeId);
+    if (shape?.type === "graph3dShape") requestMovingGraph3DPicture(shape, assetsRef.current, pictureRequests);
+  }, [assetsRef, editingShapeId, pictureRequests, shapesRef]);
+
+  // A picture can still come out of the encoder once the canvas is gone, when a change it belongs to may
+  // be undone already. `Graph3DPictureFinisher` takes another one of what is then in the document.
+  const goneRef = useRef(false);
+  useEffect(() => {
+    goneRef.current = false;
+    return () => { goneRef.current = true; };
+  }, []);
+
+  const isGraph3DPictureWantedNow = useCallback((shapeId: OverlayShapeId): boolean => {
+    const shape = shapesRef.current.find(({ id }) => id === shapeId);
+    return !goneRef.current && shape?.type === "graph3dShape"
+      && isGraph3DPictureWanted(shape, assetsRef.current, overlayBaseRef.current, pictureRequests);
+  }, [assetsRef, overlayBaseRef, pictureRequests, shapesRef]);
+
   const handleGraph3DPreviewReady = useCallback((
     shapeId: OverlayShapeId,
     dataUrl: string,
@@ -132,33 +163,19 @@ export function useOverlayGraph3DController({
     const currentShape = shapesRef.current.find((shape): shape is OverlayGraph3DShape => (
       shape.id === shapeId && shape.type === "graph3dShape"
     ));
-    if (!currentShape) return;
+    if (!currentShape || !isGraph3DPictureWantedNow(shapeId)) return;
     const previewSourceHash = getGraph3DPreviewSourceHash(currentShape.props.spec);
     // Encoding finishes after the WebGL frame was drawn. A newer edit may already be current;
     // never label an older bitmap with the newer spec's hash.
     if (renderedSourceHash !== previewSourceHash) return;
-    const assetId = currentShape.props.previewAssetId ?? `asset_graph3d_preview_${shapeId}`;
-    const stored = currentShape.props.previewAssetId ? assetsRef.current[assetId] : undefined;
-    if (!mayReplaceGraph3DPicture(currentShape, stored, { ...size, ...options })) return;
-    const { ownStep } = pictureLog.replace(currentShape, stored);
-    const fileSize = Math.max(0, Math.floor((dataUrl.split(",")[1]?.length ?? 0) * 0.75));
-    const asset: OverlayAsset = {
-      id: assetId,
-      type: "image",
-      props: {
-        // The capture is supersampled above the shape's document size so it stays sharp when the
-        // document is zoomed in or printed; the asset records what was actually rendered.
-        w: Math.max(1, Math.round(size.width)),
-        h: Math.max(1, Math.round(size.height)),
-        name: options.animated ? tShape("graph3d.animationFileName") : tShape("graph3d.previewFileName"),
-        // An animated PNG: the page and the viewer play it, print and the SVG export read the
-        // still frame it also carries.
-        isAnimated: options.animated,
-        mimeType: "image/png",
-        src: dataUrl,
-        fileSize,
-      },
-    };
+    const capture = { ...size, ...options };
+    const verdict = judgeGraph3DCapture(currentShape, readGraph3DPicture(currentShape, assetsRef.current), capture);
+    if (verdict === "retake") return;
+    // Answered either way: a picture that lacks a part would lack it the next time as well.
+    pictureRequests.delete(shapeId);
+    if (verdict === "keep") return;
+    const asset = createGraph3DPictureAsset(currentShape, dataUrl, capture, tShape);
+    const assetId = asset.id;
     setAssets((current) => {
       const next = { ...current, [assetId]: asset };
       assetsRef.current = next;
@@ -180,9 +197,9 @@ export function useOverlayGraph3DController({
       return next;
     });
     // The picture is derived from the spec, not something the user did: it folds into the edit that
-    // changed the spec or the box instead of becoming its own undo step, unless `pictureLog` knows of none.
-    queueOverlaySave(ownStep ? { historyGroup: PICTURE_HISTORY_GROUP } : { history: "coalesce" });
-  }, [assetsRef, explicitlySavedShapeStatesRef, pictureLog, queueOverlaySave, setAssets, setShapes, shapesRef, tShape]);
+    // changed the spec or the box instead of becoming its own undo step.
+    queueOverlaySave({ history: "coalesce" });
+  }, [assetsRef, explicitlySavedShapeStatesRef, isGraph3DPictureWantedNow, pictureRequests, queueOverlaySave, setAssets, setShapes, shapesRef, tShape]);
 
   /**
    * Puts something derived from a 3D material onto the page next to the material it came from.
@@ -346,5 +363,6 @@ export function useOverlayGraph3DController({
     handleGraph3DObjectRotationChange,
     handleGraph3DObjectTransformChange,
     handleGraph3DPreviewReady,
+    isGraph3DPictureWanted: isGraph3DPictureWantedNow,
   };
 }

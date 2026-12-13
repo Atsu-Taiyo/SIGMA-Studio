@@ -12,10 +12,13 @@ import { GRAPH3D_ANIMATION_PREVIEW_EVENT } from "@/components/editor/graph3d-ani
 import type { Graph3DSpec, OverlayAsset, OverlayGraph3DShape, OverlayShape } from "@/features/document";
 import { getGraph3DPreviewSourceHash } from "@/features/drawing";
 
+import type { Translate } from "@/lib/i18n";
+
+import { requestGraph3DPictures, type Graph3DPictureRequests } from "./graph3d-picture";
 import { useOverlayGraph3DController } from "./use-graph3d-controller";
 
 const cleanups: Array<() => void | Promise<void>> = [];
-const tShape = (key: "graph3d.animationFileName" | "graph3d.previewFileName") => `${key}.png`;
+const tShape = ((key: string) => `${key}.png`) as unknown as Translate<"shape">;
 
 beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -61,7 +64,9 @@ function listen<T>(name: string): T[] {
   return details;
 }
 
-async function mount(source: OverlayGraph3DShape, options: { width?: number; height?: number; assets?: Record<string, OverlayAsset> } = {}) {
+async function mount(source: OverlayGraph3DShape, options: {
+  width?: number; height?: number; assets?: Record<string, OverlayAsset>; pictureRequests?: Graph3DPictureRequests;
+} = {}) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -80,7 +85,14 @@ async function mount(source: OverlayGraph3DShape, options: { width?: number; hei
   const explicitlySavedShapeStatesRef = { current: new WeakSet<OverlayShape[]>() };
   const canvasWidthRef = { current: options.width ?? 800 };
   const canvasHeightRef = { current: options.height ?? 1000 };
-  const queueOverlaySave = vi.fn();
+  const pictureRequests: Graph3DPictureRequests = options.pictureRequests ?? new Map();
+  const overlayBaseRef = { current: { version: 1 as const, shapes: initialShapes as OverlayShape[], assets: initialAssets } };
+  /** As the canvas writes: at once here, and as no edit when it only takes something in. */
+  const takeIn = () => { overlayBaseRef.current = { version: 1, shapes: shapesRef.current, assets: assetsRef.current }; };
+  const queueOverlaySave = vi.fn(() => {
+    shapesRef.current = requestGraph3DPictures(overlayBaseRef.current, shapesRef.current, assetsRef.current, pictureRequests);
+    takeIn();
+  });
   const transitionMode = vi.fn();
   let rendered: {
     controller: ReturnType<typeof useOverlayGraph3DController>;
@@ -88,19 +100,21 @@ async function mount(source: OverlayGraph3DShape, options: { width?: number; hei
     assets: Record<string, OverlayAsset>;
     selectedIds: string[];
     select: (ids: string[]) => void;
+    edit: (id: string | null) => void;
     replaceShapes: (shapes: OverlayShape[]) => void;
   };
   function Harness() {
     const [shapes, setShapes] = useState<OverlayShape[]>(initialShapes);
     const [assets, setAssets] = useState(initialAssets);
     const [selectedIds, setSelectedShapeIds] = useState([source.id]);
+    const [editingShapeId, edit] = useState<string | null>(null);
     const controller = useOverlayGraph3DController({
-      shapes, selectedIds, shapesRef, assetsRef, setShapes, setAssets,
+      shapes, selectedIds, editingShapeId, pictureRequests, overlayBaseRef, shapesRef, assetsRef, setShapes, setAssets,
       explicitlySavedShapeStatesRef, canvasWidthRef, canvasHeightRef, imageInsertGap: 16,
       queueOverlaySave, setSelectedShapeIds, transitionMode, tShape,
     });
     rendered = {
-      controller, shapes, assets, selectedIds, select: setSelectedShapeIds,
+      controller, shapes, assets, selectedIds, select: setSelectedShapeIds, edit,
       replaceShapes: (next) => { shapesRef.current = next; setShapes(next); },
     };
     return null;
@@ -109,7 +123,7 @@ async function mount(source: OverlayGraph3DShape, options: { width?: number; hei
   return {
     read: () => rendered,
     currentGraph: () => shapesRef.current.find((shape): shape is OverlayGraph3DShape => shape.id === source.id && shape.type === "graph3dShape")!,
-    shapesRef, assetsRef, explicitlySavedShapeStatesRef, queueOverlaySave, transitionMode, unmount,
+    shapesRef, assetsRef, pictureRequests, takeIn, explicitlySavedShapeStatesRef, queueOverlaySave, transitionMode, unmount,
   };
 }
 
@@ -195,11 +209,9 @@ describe("Graph3D canvas controller", () => {
   describe("a figure that has a picture", () => {
     const STORED = "data:image/png;base64,QUFB";
     const DRAWN = "data:image/png;base64,QkJC";
-    const size = { width: 720, height: 600 };
-    let figures = 0;
-    /** Another figure every time: what was undone is remembered by the figure, not by the canvas. */
+    const CURRENT = getGraph3DPreviewSourceHash(graph().props.spec);
     const pictured = (previewSourceHash?: string) => {
-      const source = graph({ id: `figure_${figures += 1}` });
+      const source = graph();
       source.props = { ...source.props, previewAssetId: "picture", ...(previewSourceHash === undefined ? {} : { previewSourceHash }) };
       return source;
     };
@@ -207,121 +219,147 @@ describe("Graph3D canvas controller", () => {
       id: "picture", type: "image",
       props: { w: 480, h: 400, name: "図", src: STORED, isAnimated: false, mimeType: "image/png", fileSize: 3 },
     };
-    const mountPictured = (source: OverlayGraph3DShape) => mount(source, { assets: { picture } });
+    const mountPictured = (source: OverlayGraph3DShape, pictureRequests?: Graph3DPictureRequests) => mount(source, { assets: { picture }, pictureRequests });
     type Harness = Awaited<ReturnType<typeof mount>>;
-    const deliver = (harness: Harness, complete = true, animated = false) => act(async () => (
+    const isWanted = (harness: Harness) => harness.read().controller.isGraph3DPictureWanted("graph");
+    const deliver = (harness: Harness, { complete = true, animated = false, width = 720 } = {}) => act(async () => (
       harness.read().controller.handleGraph3DPreviewReady(
-        harness.currentGraph().id, DRAWN, size, getGraph3DPreviewSourceHash(harness.currentGraph().props.spec), { animated, complete },
+        "graph", DRAWN, { width, height: 600 }, getGraph3DPreviewSourceHash(harness.currentGraph().props.spec), { animated, complete },
       )
     ));
     const storedSrc = (harness: Harness) => harness.assetsRef.current.picture!.props.src;
-    /** What an undo hands the canvas: the figure and the picture as they were. */
-    const undo = (harness: Harness, source: OverlayGraph3DShape) => act(async () => {
-      harness.assetsRef.current = { picture };
+    /** What an undo, a redo or someone else hands the canvas. */
+    const receive = (harness: Harness, source: OverlayGraph3DShape, asset = picture) => act(async () => {
+      harness.assetsRef.current = { picture: asset };
       harness.read().replaceShapes([source]);
+      harness.takeIn();
     });
-    const showGrid = (harness: Harness, value: boolean) => {
+    const showGrid = async (harness: Harness, details: Array<SelectedOverlayGraph3D | null>, value: boolean) => {
       const { spec } = harness.currentGraph().props;
-      return { ...spec, view: { ...spec.view, showGrid: value } };
+      await act(async () => selected(details).onSpecChange({ ...spec, view: { ...spec.view, showGrid: value } }));
     };
 
     it.each([
-      ["that does not say which figure it shows", pictured(), true],
-      ["of an earlier figure, when the new one lacks a part", pictured("older"), false],
-      ["that is up to date", pictured(getGraph3DPreviewSourceHash(graph().props.spec)), true],
-    ])("keeps the picture %s", async (_, source, complete) => {
-      const harness = await mountPictured(source);
+      ["that does not say which figure it shows", undefined],
+      ["of an earlier figure", "older"],
+      ["that is up to date", CURRENT],
+    ])("keeps the picture %s when it is only selected", async (_, hash) => {
+      const harness = await mountPictured(pictured(hash));
       const before = harness.read();
-      await deliver(harness, complete);
+      expect(isWanted(harness)).toBe(false);
+      await deliver(harness);
+      await deliver(harness, { animated: true });
       expect(harness.read().shapes).toBe(before.shapes);
       expect(harness.read().assets).toBe(before.assets);
       expect(harness.queueOverlaySave).not.toHaveBeenCalled();
     });
 
-    it("replaces a picture of an earlier figure in an undo step of its own, and never again once undone", async () => {
-      const source = pictured("older");
-      const harness = await mountPictured(source);
-      await deliver(harness);
-      expect(storedSrc(harness)).toBe(DRAWN);
-      expect(harness.currentGraph().props.previewSourceHash).toBe(getGraph3DPreviewSourceHash(source.props.spec));
-      expect(harness.queueOverlaySave.mock.calls).toEqual([[{ historyGroup: "graph3d-picture" }]]);
-
-      await undo(harness, source);
-      await deliver(harness);
-      expect(storedSrc(harness)).toBe(STORED);
-      expect(harness.queueOverlaySave).toHaveBeenCalledTimes(1);
-    });
-
-    it("keeps an older picture an undo brought back while no canvas was there", async () => {
-      const source = pictured("older");
-      const first = await mountPictured(source);
-      await deliver(first);
-      expect(storedSrc(first)).toBe(DRAWN);
-      await first.unmount();
-
-      const second = await mountPictured(source);
-      await deliver(second);
-      expect(storedSrc(second)).toBe(STORED);
-      expect(second.queueOverlaySave).not.toHaveBeenCalled();
-    });
-
-    it("keeps the older picture of a figure whose change was undone before it was drawn", async () => {
+    it("folds the picture of a change into that change, and takes none once it is undone", async () => {
       const details = listen<SelectedOverlayGraph3D | null>(SELECT_OVERLAY_GRAPH3D_EVENT);
-      const source = pictured("older");
-      const harness = await mountPictured(source);
-      await act(async () => selected(details).onSpecChange(showGrid(harness, false)));
-      await undo(harness, source);
-      await deliver(harness);
-      expect(storedSrc(harness)).toBe(STORED);
-      expect(harness.queueOverlaySave.mock.calls).toEqual([[]]);
-    });
-
-    it("folds the picture of a change made here into that change, even after an undo brought the old one back", async () => {
-      const details = listen<SelectedOverlayGraph3D | null>(SELECT_OVERLAY_GRAPH3D_EVENT);
-      const source = pictured();
-      const harness = await mountPictured(source);
-      for (const round of [1, 2]) {
-        await act(async () => selected(details).onSpecChange(showGrid(harness, false)));
-        expect(harness.currentGraph().props).toMatchObject({ previewAssetId: "picture", previewSourceHash: expect.any(String) });
+      for (const hash of [undefined, "older", CURRENT]) {
+        const source = pictured(hash);
+        const harness = await mountPictured(source);
+        await showGrid(harness, details, false);
+        expect(isWanted(harness)).toBe(true);
         await deliver(harness);
         expect(storedSrc(harness)).toBe(DRAWN);
-        expect(harness.queueOverlaySave.mock.calls.slice(-2)).toEqual([[], [{ history: "coalesce" }]]);
-        expect(harness.queueOverlaySave).toHaveBeenCalledTimes(round * 2);
+        expect(harness.queueOverlaySave.mock.calls).toEqual([[], [{ history: "coalesce" }]]);
+        expect(harness.pictureRequests.size).toBe(0);
 
-        await undo(harness, source);
+        await receive(harness, source);
         await deliver(harness);
         expect(storedSrc(harness)).toBe(STORED);
         expect(harness.currentGraph()).toEqual(source);
-        expect(harness.queueOverlaySave).toHaveBeenCalledTimes(round * 2);
+        expect(harness.queueOverlaySave).toHaveBeenCalledTimes(2);
+        await harness.unmount();
       }
     });
 
-    it("fits the picture to a resized figure within the resize, every time it is resized", async () => {
-      const source = pictured(getGraph3DPreviewSourceHash(graph().props.spec));
+    it("takes the picture of a change that was undone before there was one only when it is redone", async () => {
+      const details = listen<SelectedOverlayGraph3D | null>(SELECT_OVERLAY_GRAPH3D_EVENT);
+      const source = pictured("older");
       const harness = await mountPictured(source);
-      const resized = { ...source, props: { ...source.props, w: 360, h: 200 } };
+      await showGrid(harness, details, false);
+      const changed = harness.currentGraph();
+      await receive(harness, source);
+      await deliver(harness);
+      expect(storedSrc(harness)).toBe(STORED);
+
+      await receive(harness, changed);
+      await deliver(harness);
+      expect(storedSrc(harness)).toBe(DRAWN);
+    });
+
+    // An undo is remembered nowhere, so neither another document with the same figure nor the figure's way back is taken for one.
+    it("takes the picture of a figure typed back to what an undo had brought back", async () => {
+      const details = listen<SelectedOverlayGraph3D | null>(SELECT_OVERLAY_GRAPH3D_EVENT);
+      const source = pictured("older");
+      const harness = await mountPictured(source);
+      await showGrid(harness, details, false);
+      await deliver(harness);
+      await receive(harness, source);
+
+      await showGrid(harness, details, false);
+      await deliver(harness, { complete: false });
+      expect(storedSrc(harness)).toBe(STORED);
+      await showGrid(harness, details, true);
+      await deliver(harness);
+      expect(storedSrc(harness)).toBe(DRAWN);
+      expect(harness.currentGraph().props.previewSourceHash).toBe(CURRENT);
+    });
+
+    it("fits the picture to a resized figure within the resize, every time it is resized", async () => {
+      const source = pictured(CURRENT);
+      const harness = await mountPictured(source);
+      const resized = { ...source, props: { ...source.props, w: 360 } };
       for (const round of [1, 2]) {
         await act(async () => harness.read().replaceShapes([resized]));
-        await act(async () => harness.read().controller.handleGraph3DPreviewReady(
-          source.id, DRAWN, { width: 1080, height: 600 }, source.props.previewSourceHash!, { animated: false, complete: true },
-        ));
+        // One taken on the way to that box is not of it.
+        await deliver(harness, { width: 800 });
+        expect(storedSrc(harness)).toBe(STORED);
+        await deliver(harness, { width: 1080 });
         expect(storedSrc(harness)).toBe(DRAWN);
         expect(harness.queueOverlaySave.mock.calls).toEqual(Array.from({ length: round }, () => [{ history: "coalesce" }]));
-        await undo(harness, source);
+        await receive(harness, source);
       }
     });
 
     it("keeps the earlier picture, as an earlier one, when a change leaves a part that cannot be drawn", async () => {
       const details = listen<SelectedOverlayGraph3D | null>(SELECT_OVERLAY_GRAPH3D_EVENT);
       const harness = await mountPictured(pictured());
-      await act(async () => selected(details).onSpecChange(showGrid(harness, false)));
-      await deliver(harness, false);
+      await showGrid(harness, details, false);
+      await deliver(harness, { complete: false });
       expect(storedSrc(harness)).toBe(STORED);
       expect(harness.currentGraph().props.previewSourceHash).not.toBe(getGraph3DPreviewSourceHash(harness.currentGraph().props.spec));
+      // Nor is it drawn over and over.
+      expect(isWanted(harness)).toBe(false);
+    });
 
-      await act(async () => selected(details).onSpecChange(showGrid(harness, true)));
-      await deliver(harness);
+    it("leaves the picture of a change to whoever draws the figure next when the canvas is gone first", async () => {
+      const details = listen<SelectedOverlayGraph3D | null>(SELECT_OVERLAY_GRAPH3D_EVENT);
+      const first = await mountPictured(pictured());
+      await showGrid(first, details, false);
+      const left = first.currentGraph();
+      await first.unmount();
+      await deliver(first);
+      expect(storedSrc(first)).toBe(STORED);
+
+      const second = await mountPictured(left, first.pictureRequests);
+      await deliver(second);
+      expect(storedSrc(second)).toBe(DRAWN);
+    });
+
+    it("gives a figure that moves a picture that does, once it is opened for editing", async () => {
+      const source = pictured();
+      source.props.spec = { ...source.props.spec, parameters: [{ id: "t", name: "t", value: 0, min: 0, max: 1, animation: { durationMs: 1_000, loop: "repeat", playOnPage: true } }] };
+      source.props.previewSourceHash = getGraph3DPreviewSourceHash(source.props.spec);
+      const harness = await mountPictured(source);
+      expect(isWanted(harness)).toBe(false);
+      await act(async () => harness.read().edit("graph"));
+      expect(isWanted(harness)).toBe(true);
+      await deliver(harness, { animated: true });
       expect(storedSrc(harness)).toBe(DRAWN);
+      expect(isWanted(harness)).toBe(false);
     });
   });
 

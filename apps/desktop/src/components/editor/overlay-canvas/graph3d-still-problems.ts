@@ -8,12 +8,12 @@ const MAX_NAMED_PARTS = 3;
  * What is wrong with a printed 3D figure, one sentence for each thing the reader can act on.
  *
  * `keptPicture` is the stored picture the page shows instead of the drawing these problems are about:
- * `older` than the figure, or `undated`, when it may be the right one. `selectingRedraws` is whether
- * selecting the figure gives it a new picture: no sentence may suggest it when that would change nothing.
+ * `older` than the figure, or `undated`, when it may be the right one. `redrawnBy` is what its author can
+ * do in the editor to give the figure a new picture: no sentence may suggest what would change nothing.
  */
 export function describeGraph3DStillProblems(
   problems: readonly Graph3DStillProblem[],
-  { keptPicture, selectingRedraws }: { keptPicture: "older" | "undated" | null; selectingRedraws: boolean },
+  { keptPicture, redrawnBy }: { keptPicture: "older" | "undated" | null; redrawnBy: "selecting" | "changing" | null },
   t: Translate<"shape">,
 ): string[] {
   const parts = (names: string[]) => {
@@ -23,7 +23,10 @@ export function describeGraph3DStillProblems(
   };
 
   const outcome = t(keptPicture ? "graph3dStill.oldPicture" : "graph3dStill.blank");
-  const remedy = keptPicture === "undated" ? t("graph3dStill.compare") : selectingRedraws ? t("graph3dStill.redraw") : "";
+  const remedy = keptPicture === "undated" ? t("graph3dStill.compare")
+    : redrawnBy === "selecting" ? t("graph3dStill.redraw")
+    : redrawnBy === "changing" ? t("graph3dStill.redrawChanged")
+    : "";
   const rough: string[] = [];
   const unseen: string[] = [];
   const missing = new Map<string, string[]>();

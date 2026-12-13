@@ -231,7 +231,7 @@ export class RendererDocumentSession implements DocumentSession {
     }
     return this.projection;
   }
-  change(before: SigmaDocument, after: SigmaDocument): SigmaDocument {
+  change(before: SigmaDocument, after: SigmaDocument, { derived = false }: { derived?: boolean } = {}): SigmaDocument {
     if (!this.writable) throw new Error("READ_ONLY");
     const next = JSON.parse(JSON.stringify(after)) as ObjectValue;
     const assets: (() => Promise<unknown>)[] = [];
@@ -294,7 +294,9 @@ export class RendererDocumentSession implements DocumentSession {
       // The editing surface reported its caret under the id it still holds.
       this.selection = { anchor: this.currentTextPoint(this.selection.anchor), head: this.currentTextPoint(this.selection.head) };
     }
-    this.shared.change(JSON.parse(JSON.stringify(before)) as ObjectValue, next);
+    const write = () => this.shared.change(JSON.parse(JSON.stringify(before)) as ObjectValue, next);
+    if (derived) this.writeInLastStep(write);
+    else write();
     this.offerRepair();
     if (addedAssetIds.length) {
       // The update listener above appends bridge.update after the durable asset
@@ -310,6 +312,19 @@ export class RendererDocumentSession implements DocumentSession {
       });
     }
     return this.project();
+  }
+  /** An approval is a step that can be taken back by itself (`restoreOperations`): nothing is added to one. */
+  private writeInLastStep(write: () => void): void {
+    const { lastChange, redoStack, undoStack } = this.undo;
+    // The undo manager adds to its last step what comes within `captureTimeout` of it, and drops every redo.
+    this.undo.lastChange = undoStack.at(-1)?.meta.has("approvalIds") ? 0 : Date.now();
+    this.undo.redoStack = [];
+    try {
+      write();
+    } finally {
+      this.undo.redoStack = redoStack;
+      this.undo.lastChange = lastChange;
+    }
   }
   restore(direction: "undo" | "redo"): SigmaDocument | null {
     if (!this.writable) return null;

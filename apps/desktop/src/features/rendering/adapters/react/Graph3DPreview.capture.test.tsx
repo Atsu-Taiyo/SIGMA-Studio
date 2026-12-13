@@ -5,20 +5,23 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Vector2 } from "three";
 
-import { createGraph3DSpecPreset, getGraph3DPreviewSourceHash } from "@/features/drawing";
+import { createGraph3DSpecPreset } from "@/features/drawing";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createTranslator } from "@/lib/i18n";
 
 import { Graph3DPreview } from "./Graph3DPreview";
 
 const context = vi.hoisted(() => ({ lost: false }));
-/** The frames of every animated picture written, each by the number it was taken as. */
+/** The frames of every animated picture written, each by how many were taken before it. */
 const written = vi.hoisted((): number[][] => []);
 
 vi.mock("@/features/rendering/core", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/features/rendering/core")>(),
   encodeApng: async ({ frames }: { frames: Array<{ data: Uint8Array }> }) => {
-    written.push(frames.map(({ data }) => data[0]!));
+    const taken = frames.map(({ data }) => data[0]! * 256 + data[1]!);
+    // A still may have been taken before: only the order within the loop is of interest.
+    const first = Math.min(...taken);
+    written.push(taken.map((number) => number - first));
     return new Uint8Array([1]);
   },
 }));
@@ -69,8 +72,7 @@ function mount(props: Props) {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   act(() => root.render(<Graph3DPreview {...props} />));
-  const render = (next: Props) => act(() => root.render(<Graph3DPreview {...next} />));
-  return { host, render, unmount: () => { act(() => root.unmount()); host.remove(); } };
+  return { host, unmount: () => { act(() => root.unmount()); host.remove(); } };
 }
 
 it("stores the picture owed on unmount at the figure's size", () => {
@@ -95,14 +97,14 @@ it.each([
   expect(new Set(reported)).toEqual(new Set([complete]));
 });
 
-it("takes the picture again for a figure of another size, or one whose stored picture is of an earlier one", () => {
+it("takes the picture again for a figure of another size, and none that nobody wants", () => {
   vi.useFakeTimers();
   try {
     const sizes: string[] = [];
-    const props: Props = {
-      spec, storedSourceHash: getGraph3DPreviewSourceHash(spec), onPreviewReady: (_, { width, height }) => { sizes.push(`${width}x${height}`); },
-    };
-    const { render, unmount } = mount(props);
+    let wanted = true;
+    const { unmount } = mount({
+      spec, isPictureWanted: () => wanted, onPreviewReady: (_, { width, height }) => { sizes.push(`${width}x${height}`); },
+    });
     const settle = () => { act(() => { vi.advanceTimersByTime(1_000); }); return sizes.splice(0); };
     settle();
 
@@ -112,11 +114,15 @@ it("takes the picture again for a figure of another size, or one whose stored pi
     act(() => { window.dispatchEvent(new Event("resize")); });
     expect(settle()).toEqual(["780x360"]);
 
-    render({ ...props, storedSourceHash: "earlier" });
-    expect(settle()).toEqual(["780x360"]);
-    render(props);
+    wanted = false;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(160);
+    act(() => { window.dispatchEvent(new Event("resize")); });
     expect(settle()).toEqual([]);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(260);
+    act(() => { window.dispatchEvent(new Event("resize")); });
+    // Leaving with that one still owed takes none either.
     unmount();
+    expect(settle()).toEqual([]);
   } finally {
     vi.useRealTimers();
   }
@@ -132,7 +138,11 @@ describe("the picture of a figure that moves on the page", () => {
   async function take(figure: typeof spec) {
     let taken = 0;
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation((() => ({
-      drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray([taken++]) }),
+      drawImage() {}, getImageData: () => {
+        const data = new Uint8ClampedArray([taken >> 8, taken & 255]);
+        taken += 1;
+        return { data };
+      },
     })) as never);
     const reported: Array<{ animated: boolean; complete: boolean }> = [];
     const { unmount } = mount({ spec: figure, onPreviewReady: (_src, _size, _hash, options) => { reported.push(options); } });

@@ -15,6 +15,7 @@ import {
   getShapeToolTextBox,
   getSigmaDocAgentSessionDraft,
   normalizeAiShapeGeometryPatch,
+  resolveGraph3DUpdatePreviewTarget,
   summarizeSessionDraftForToolResult,
   summarizeSigmaDocMutationOps,
 } from "@/lib/ai/sigma-doc-agent-tools";
@@ -3640,23 +3641,46 @@ describe("draft_insert_graph3d / draft_update_graph3d", () => {
     expect(after.props.spec.parameters).toEqual(before.props.spec.parameters);
   });
 
-  it("keeps the picture when an update only resizes, as one of the box before if that had other proportions", () => {
+  it("leaves the preview hash alone when an update only resizes", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
     expect(insertRevolution(session, {
       previewPng: { dataUrl: `data:image/png;base64,${PNG_1X1_BASE64}`, w: 1, h: 1 },
     }).ok).toBe(true);
     const before = findGraph3DShapes(session)[0];
-    const resize = (size: { w: number; h?: number }) => {
-      const result = executeSigmaDocAgentDraftTool(session, "draft_update_graph3d", { shapeId: before.id, ...size });
-      expect(result.ok).toBe(true);
-      expect((result.data as { preview: { source: string } }).preview.source).toBe("unchanged");
-      return findGraph3DShapes(session)[0].props;
+
+    const result = executeSigmaDocAgentDraftTool(session, "draft_update_graph3d", {
+      shapeId: before.id,
+      w: 500,
+    });
+
+    expect(result.ok).toBe(true);
+    const after = findGraph3DShapes(session)[0];
+    expect(after.props.spec).toBe(before.props.spec);
+    // 内容が変わっていないのだから、プレビューが「変更前の絵」に化けてはいけない。
+    expect(after.props.previewSourceHash).toBe(getGraph3DPreviewSourceHash(after.props.spec));
+    expect((result.data as { preview: { source: string } }).preview.source).toBe("unchanged");
+  });
+
+  it("has the picture of a figure that only gets another box drawn again for it", () => {
+    const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+    expect(insertRevolution(session, {
+      w: 400, h: 300, previewPng: { dataUrl: `data:image/png;base64,${PNG_1X1_BASE64}`, w: 1, h: 1 },
+    }).ok).toBe(true);
+    const { id, props: { spec } } = findGraph3DShapes(session)[0];
+    const target = (props: object, args: object) => {
+      const document = structuredClone(session.draftDocument);
+      const shape = document.pageLayout!.overlay!.overlaySnapshot!.shapes.find((item) => item.id === id)!;
+      Object.assign(shape.props, props);
+      return resolveGraph3DUpdatePreviewTarget(document, { shapeId: id, ...args });
     };
 
-    const size = { w: before.props.w / 2, h: before.props.h / 2 };
-    expect(resize(size)).toEqual({ ...before.props, ...size });
-    // 図は変わっていないので、`before-change` (「更新待ち」) ではない。
-    expect(resize({ w: 500 })).toEqual({ ...before.props, ...size, w: 500, previewSourceHash: "before-reshape" });
+    expect(target({}, { w: 500 })).toEqual({ spec, width: 500, height: 300 });
+    expect(target({}, { w: 400, h: 300 })).toBeNull();
+    // どの図の絵か分からない絵・変更前の絵・動く絵は、静止画に替えない。
+    expect(target({ previewSourceHash: undefined }, { w: 500 })).toBeNull();
+    expect(target({ previewSourceHash: "older" }, { w: 500 })).toBeNull();
+    const moving = { ...spec, parameters: [{ id: "t", name: "t", value: 0, min: 0, max: 1, animation: { durationMs: 1_000, loop: "repeat" as const, playOnPage: true } }] };
+    expect(target({ spec: moving, previewSourceHash: getGraph3DPreviewSourceHash(moving) }, { w: 500 })).toBeNull();
   });
 
   it("never echoes the preview png bytes back in the tool result", () => {

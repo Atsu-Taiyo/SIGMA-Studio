@@ -443,6 +443,53 @@ it("selectively reverts a named AI transaction while retaining newer local and p
   expect(update).toHaveBeenCalled();
   shared.destroy();
 });
+it("puts a derived change in the step before it, keeps what can be redone, and adds nothing to an approval", () => {
+  const document = createBlankDocument();
+  const paragraph = (id: string, text: string) => ({ id, type: "paragraph" as const, children: [{ type: "text" as const, text }] });
+  document.content = [paragraph("p1", "本文"), paragraph("p2", "最初の値")];
+  const shared = new SharedDocument();
+  shared.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+  const session = new RendererDocumentSession(
+    { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(shared.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
+    { update: vi.fn(async () => {}), presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+  );
+  sessions.push(session);
+  const edit = (title: string) => {
+    const before = session.project();
+    session.change(before, { ...before, metadata: { ...before.metadata, title } });
+    // As when the next change comes long after this one.
+    session["undo"].stopCapturing();
+  };
+  const derive = (text: string) => {
+    const before = session.project();
+    session.change(before, { ...before, content: [before.content[0]!, paragraph("p2", text)] }, { derived: true });
+  };
+  const read = () => { const { metadata, content } = session.project(); return [metadata.title, (content[1] as ReturnType<typeof paragraph>).children[0]!.text]; };
+  const initial = read();
+
+  edit("変更");
+  edit("別の変更");
+  session.restore("undo");
+  derive("後から届いた値");
+  session.restore("redo");
+  expect(read()).toEqual(["別の変更", "後から届いた値"]);
+  session.restore("undo");
+  expect(read()).toEqual(["変更", "後から届いた値"]);
+  session.restore("undo");
+  expect(read()).toEqual(initial);
+
+  const before = shared.project();
+  const after = structuredClone(before);
+  (after.content as ObjectValue[])[0].children = [{ type: "text", text: "AI" }];
+  const vector = shared.vector();
+  shared.change(before, after);
+  session.receive({ type: "update", fileId: "file", epoch: 1, update: toBase64(shared.difference(vector)), identity: { actorId: "self", operationId: "approval", kind: "ai" }, approvalIds: ["proposal"] });
+  derive("承認の後");
+  session.restore("undo");
+  expect(read()).toEqual(initial);
+  expect(JSON.stringify(session.project().content)).toContain("AI");
+  shared.destroy();
+});
 it("tells approval listeners which proposals it applied once the approved change is in the document", () => {
   const document = createBlankDocument();
   document.content = [{ id: "p1", type: "paragraph", children: [{ type: "text", text: "本文" }] }];

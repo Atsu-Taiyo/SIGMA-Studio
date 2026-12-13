@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverlayChangeOptions, OverlaySelectionStylePatch } from "../page-overlay-types";
 import { FLUSH_OVERLAY_CHANGES_EVENT } from "../page-overlay-types";
 import { createInitialOverlayInteractionMode, overlayInteractionModeReducer, type OverlayInteractionAction } from "./interaction-mode";
+import type { Graph3DPictureRequests } from "./graph3d-picture";
 import type { OverlayShape } from "./types";
 import { useDocumentSnapshotSync } from "./use-document-snapshot-sync";
 import { useOverlayMutations } from "./use-overlay-mutations";
@@ -23,11 +24,12 @@ const shape: OverlayShape = { id: "text", type: "text", x: 10, y: 20, props: { w
 function overlay(shapes: OverlayShape[]): PageOverlay { return { overlaySnapshot: { version: 1, shapes, assets: {} } }; }
 function harness(preservedShapeIds?: ReadonlySet<string>, blocks: MeasuredBlock[] = []) {
   let api!: ReturnType<typeof useOverlaySnapshotState> & ReturnType<typeof useOverlaySaveController> & ReturnType<typeof useOverlayMutations> & { transitionMode(action: OverlayInteractionAction): void };
+  const requests: Graph3DPictureRequests = new Map();
   const host = document.createElement("div"); const root = createRoot(host); const changed = vi.fn<(overlay: PageOverlay, options?: OverlayChangeOptions) => void>();
   function Harness({ source, revision = 0 }: { source: PageOverlay; revision?: number }) {
     const state = useOverlaySnapshotState({ overlay: source, canvasWidth: 800, canvasHeight: 600, documentId: "doc", externalRevision: revision, onChange: changed });
     const canvasRef = useRef<HTMLDivElement | null>(null);
-    const save = useOverlaySaveController({ ...state, canvasRef, syncBlockAnchors: false, getBlockAnchorScope: useCallback(() => null, []), getLastDrawnBlockRects: useCallback(() => null, []), getPreservedShapeIds: useCallback(() => preservedShapeIds, []) });
+    const save = useOverlaySaveController({ ...state, graph3DPictureRequests: requests, canvasRef, syncBlockAnchors: false, getBlockAnchorScope: useCallback(() => null, []), getLastDrawnBlockRects: useCallback(() => null, []), getPreservedShapeIds: useCallback(() => preservedShapeIds, []) });
     const [mode, setMode] = useState(createInitialOverlayInteractionMode); const modeRef = useRef(mode);
     const transitionMode = useCallback((action: OverlayInteractionAction) => { modeRef.current = overlayInteractionModeReducer(modeRef.current, action); setMode(modeRef.current); }, []);
     const [selectedIds, setSelectedIds] = useState<string[]>([]); const selectedIdsRef = useRef(selectedIds);
@@ -40,7 +42,7 @@ function harness(preservedShapeIds?: ReadonlySet<string>, blocks: MeasuredBlock[
     api = { ...state, ...save, ...mutations, transitionMode };
     return <div data-shapes={JSON.stringify(state.shapes)} />;
   }
-  return { root, host, changed, current: () => api, render: async (source: PageOverlay, revision = 0, key = "mounted") => { await act(async () => root.render(<Harness key={key} source={source} revision={revision} />)); } };
+  return { root, host, changed, requests, current: () => api, render: async (source: PageOverlay, revision = 0, key = "mounted") => { await act(async () => root.render(<Harness key={key} source={source} revision={revision} />)); } };
 }
 /** The save options without `base` (what the layer's copy was made from; checked on its own). */
 function historyOptions(options: OverlayChangeOptions | undefined) { const rest = { ...options }; delete rest.base; return rest; }
@@ -74,7 +76,7 @@ describe("the picture of a 3D figure", () => {
     id: "figure", type: "graph3dShape", x: 0, y: 0, props: { w, h, previewAssetId: "picture", spec },
   }) as OverlayShape;
 
-  it("is recorded as made before the resize that is saved, and an undo is no resize", async () => {
+  it("is asked for by the edit that is written, whatever wrote it, and by no undo", async () => {
     const source = (shapes: OverlayShape[]) => ({ overlaySnapshot: { version: 1, shapes, assets: { picture } } }) as PageOverlay;
     const h = harness(); await h.render(source([figure(160, 120)]));
     const resize = async (w: number, height: number) => {
@@ -84,17 +86,18 @@ describe("the picture of a 3D figure", () => {
         h.current().setShapes(next);
       });
       await act(async () => vi.advanceTimersByTime(500));
-      return h.changed.mock.calls.at(-1)![0].overlaySnapshot!.shapes[0]!.props as { previewSourceHash?: string };
+      return h.requests.get("figure");
     };
-    expect((await resize(320, 240)).previewSourceHash).toBeUndefined();
-    expect((await resize(400, 240)).previewSourceHash).toBe("before-reshape");
+    expect(await resize(320, 240)).toBeUndefined();
+    expect(await resize(400, 240)).toEqual(figure(400, 240));
     // The rest of a drag that was saved on its way.
-    expect((await resize(500, 240)).previewSourceHash).toBe("before-reshape");
+    expect(await resize(500, 240)).toEqual(figure(500, 240));
     expect(h.changed).toHaveBeenCalledTimes(3);
 
-    await h.render(source([figure(160, 120)]), 1);
+    h.requests.clear();
+    await h.render(source([figure(400, 240)]), 1);
     await act(async () => vi.advanceTimersByTime(500));
-    expect(h.current().shapes[0]!.props).not.toHaveProperty("previewSourceHash");
+    expect(h.requests.size).toBe(0);
     expect(h.changed).toHaveBeenCalledTimes(3);
     await act(async () => h.root.unmount());
   });

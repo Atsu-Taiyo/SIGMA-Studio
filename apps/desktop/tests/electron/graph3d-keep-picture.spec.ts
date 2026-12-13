@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type ElectronApplication, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { Graph3DSpec, OverlayGraph3DShape, SigmaDocument } from "@/features/document";
+import { openMaterials } from "./open-material";
 import { denseGraph3DSpec, graph3DMaterial } from "./pdf-dense-graph3d.fixture";
 import { readInk } from "./pdf-dense-graph3d.ink";
 import { inspectPdf } from "./pdf-parity-metrics";
@@ -11,6 +12,7 @@ import { handleSessionPrompts } from "./session-prompts";
 /**
  * A 3D figure is kept with a picture of it, which may be the only good one: selecting any figure used to
  * take the pictures of all of them again, for good, and of a figure that cannot be drawn took an empty one.
+ * A picture is taken only of a figure that has none, and of one its author changed.
  */
 
 const APP_ROOT = path.resolve(__dirname, "../..");
@@ -93,7 +95,7 @@ async function press(page: Page, shortcut: string): Promise<void> {
 }
 
 /** Each figure of the saved file, with its picture. */
-const readSaved = (page: Page) => page.evaluate(async (title) => {
+const readSaved = (page: Page, title = TITLE) => page.evaluate(async (title) => {
   const { storage } = window.desktopAPI!;
   const file = (await storage.listFiles()).find((candidate) => candidate.title === title)!;
   const { shapes, assets } = (await storage.loadDocument(file.fileId))!.pageLayout!.overlay!.overlaySnapshot!;
@@ -106,7 +108,17 @@ const readSaved = (page: Page) => page.evaluate(async (title) => {
       w: picture?.w, h: picture?.h, src: picture?.src, moves: picture?.isAnimated,
     }]];
   }));
-}, TITLE);
+}, title);
+
+/** Adds a copy of the open material to the library. Returns the files of both, the open one first. */
+async function addCopy(page: Page, material: SigmaDocument, title: string): Promise<[string, string]> {
+  const copy: SigmaDocument = { ...material, docId: "copy", metadata: { ...material.metadata, title } };
+  return page.evaluate(async ({ document, openTitle }) => {
+    const { storage } = window.desktopAPI!;
+    const open = (await storage.listFiles()).find((candidate) => candidate.title === openTitle)!;
+    return [open.fileId, (await storage.createFileFromDocument({ document })).file.fileId];
+  }, { document: copy, openTitle: TITLE });
+}
 
 const figureOf = (page: Page, id: string) => page.locator(`.editor-canvas [data-overlay-shape-id="${id}"]`).first();
 const selection = (page: Page) => page.locator(".overlay-selection-box .overlay-resize-handle").first();
@@ -155,71 +167,113 @@ async function exportPage(app: ElectronApplication, page: Page, testInfo: TestIn
   return image;
 }
 
-async function returnToText(page: Page): Promise<void> {
+/** Opens the settings of the selected figure. */
+async function openSettings(page: Page, id: string): Promise<Locator> {
+  await figureOf(page, id).dblclick();
+  const panel = page.getByRole("dialog", { name: "3D教材の設定" });
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/** Shows or hides the grid, as any change of how a figure looks. */
+async function changeFigure(page: Page, id: string): Promise<void> {
+  await selectFigure(page, id);
+  const panel = await openSettings(page, id);
+  await panel.getByRole("checkbox", { name: "グリッド", exact: true }).click();
+  await panel.getByRole("button", { name: "閉じる" }).click();
+}
+
+async function typeInequality(page: Page, panel: Locator, tex: string): Promise<void> {
+  const details = page.getByRole("dialog", { name: "立体1 の詳細設定" });
+  if (!(await details.isVisible())) {
+    const trigger = panel.getByRole("button", { name: "立体1 の詳細設定" });
+    // Pointing at the card may open them by itself, and then they lie over the button.
+    await trigger.locator("xpath=ancestor::*[contains(@class, 'graph-curve-editor')][1]").hover();
+    if (!(await details.isVisible())) await trigger.click();
+    await expect(details).toBeVisible();
+  }
+  await details.getByTestId("graph3d-inequality-1").click();
+  const field = page.getByTestId("graph3d-inequality-1-field").last();
+  await expect(field).toBeVisible();
+  await field.evaluate((element, value) => {
+    (element as HTMLElement & { value: string }).value = value;
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  }, tex);
+  await field.press("Enter");
+  await expect(field).toHaveCount(0);
+}
+
+/** Straight to the text, whatever is still being drawn. */
+async function leaveForText(page: Page): Promise<void> {
   const last = await boxInView(page, page.locator('.page-flow [data-sigma-doc-id="last"]').first());
   await page.mouse.click(last.x + 20, last.y + last.height / 2);
   await expect(selection(page)).toHaveCount(0);
+}
+
+async function returnToText(page: Page): Promise<void> {
+  await leaveForText(page);
   await expect(page.locator(".editor-canvas canvas.graph3d-preview-canvas")).toHaveCount(0);
+  await page.waitForTimeout(SETTLED_MS);
+}
+
+/** Waits until a figure has another picture than `before`, which then is of it as it is. */
+async function expectNewPicture(page: Page, id: string, before: string | undefined, title = TITLE): Promise<void> {
+  await expect.poll(async () => {
+    const { src, hash } = (await readSaved(page, title))[id]!;
+    return src !== undefined && src !== before && /^v2:/.test(hash ?? "") && hash !== OLDER;
+  }, { timeout: 120_000 }).toBe(true);
   await page.waitForTimeout(SETTLED_MS);
 }
 
 async function reopen(page: Page): Promise<void> {
   await page.reload();
+  await untilStarted(page);
+}
+
+async function untilStarted(page: Page): Promise<void> {
   await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
   await expect(page.locator('.page-flow [data-sigma-doc-id="last"]').first()).toBeVisible({ timeout: 60_000 });
 }
 
-test("selecting a figure changes no picture that may be the right one, nor one that could not be drawn better", async ({}, testInfo) => {
-  const kept = {
+test("selecting a figure changes no picture, not even one of an earlier figure, and gives one that has none its first", async ({}, testInfo) => {
+  const material = pictured({
     undated_ordinary: { spec: ORDINARY, picture: "undated" },
     undated_uncomputable: { spec: UNCOMPUTABLE, picture: "undated" },
     undated_no_solution: { spec: NO_SOLUTION, picture: "undated" },
+    older_ordinary: { spec: ORDINARY, picture: "older" },
     older_uncomputable: { spec: UNCOMPUTABLE, picture: "older" },
-    older_no_solution: { spec: NO_SOLUTION, picture: "older" },
-  } as const;
-  const session = await open(pictured({ ...kept, older_ordinary: { spec: ORDINARY, picture: "older" } }));
+    bare: { spec: ORDINARY, picture: "undated" },
+  });
+  const { assets, shapes } = material.pageLayout!.overlay!.overlaySnapshot!;
+  delete assets.picture_bare;
+  delete (shapes.at(-1) as OverlayGraph3DShape).props.previewAssetId;
+  const session = await open(material);
   try {
     const { page } = session;
     const original = await readSaved(page);
     const flatColour = original.undated_ordinary!.src!;
-    const keptPictures = async () => {
-      const { older_ordinary: replaced, ...rest } = await readSaved(page);
-      return { rest, replaced: replaced! };
-    };
-    const { rest: originalKept } = await keptPictures();
 
     await selectFigure(page, "undated_ordinary");
-    // The one that is known to be of an earlier figure, and can be drawn: pictures have been taken by then.
-    await expect.poll(async () => (await keptPictures()).replaced.hash, { timeout: 120_000 }).not.toBe(OLDER);
-    await page.waitForTimeout(SETTLED_MS);
+    // The one without a picture: pictures have been taken by then.
+    await expectNewPicture(page, "bare", undefined);
     await page.screenshot({ path: testInfo.outputPath("selected.png") });
-    expect((await keptPictures()).rest).toEqual(originalKept);
-    expect((await keptPictures()).replaced.w).toBeGreaterThan(400);
-
-    for (const id of ["undated_uncomputable", "undated_no_solution", "older_uncomputable"]) {
+    const { bare } = await readSaved(page);
+    expect(bare!.w).toBeGreaterThan(400);
+    for (const id of Object.keys(original)) {
       await returnToText(page);
       await selectFigure(page, id);
       await page.waitForTimeout(SETTLED_MS);
     }
     await returnToText(page);
-    const left = await keptPictures();
-    expect(left.rest).toEqual(originalKept);
+    expect(await readSaved(page)).toEqual({ ...original, bare });
 
-    // The replaced picture is one step to undo, and stays as it was: it is not taken again at once.
-    await selectFigure(page, "older_ordinary");
-    await press(page, "ControlOrMeta+z");
-    await expect.poll(async () => (await keptPictures()).replaced.hash).toBe(OLDER);
-    await page.waitForTimeout(SETTLED_MS);
-    expect(await readSaved(page)).toEqual(original);
-    await press(page, "ControlOrMeta+Shift+z");
-    await expect.poll(async () => (await keptPictures()).replaced).toEqual(left.replaced);
-
-    await returnToText(page);
     await reopen(page);
     await page.screenshot({ path: testInfo.outputPath("reopened.png") });
-    expect(await readSaved(page)).toEqual({ ...original, older_ordinary: left.replaced });
-    for (const id of Object.keys(kept)) await expect(figureOf(page, id).locator("img")).toHaveAttribute("src", flatColour);
-    await expect(figureOf(page, "older_ordinary").locator("img")).toHaveAttribute("src", left.replaced.src!);
+    expect(await readSaved(page)).toEqual({ ...original, bare });
+    for (const id of Object.keys(original)) {
+      await expect(figureOf(page, id).locator("img")).toHaveAttribute("src", id === "bare" ? bare!.src! : flatColour);
+    }
+    await expect(page.locator(".editor-canvas").getByText("変更前の絵")).toHaveCount(2);
   } finally {
     await session.close();
   }
@@ -257,9 +311,7 @@ test("changing a figure takes its picture again, and one undo brings back both",
     const { page } = session;
     const original = await readSaved(page);
     await selectFigure(page, "figure");
-    await figureOf(page, "figure").dblclick();
-    const panel = page.getByRole("dialog", { name: "3D教材の設定" });
-    await expect(panel).toBeVisible();
+    const panel = await openSettings(page, "figure");
     await page.waitForTimeout(SETTLED_MS);
     expect(await readSaved(page), "opening the settings changes nothing").toEqual(original);
 
@@ -285,16 +337,17 @@ test("changing a figure takes its picture again, and one undo brings back both",
   }
 });
 
-test("an older picture an undo brought back from the text stays, whichever figure is selected next", async () => {
-  const session = await open(pictured({
+test("an older picture an undo brought back stays, whichever figure is selected next, until its figure is typed anew", async () => {
+  const material = pictured({
     undated: { spec: ORDINARY, picture: "undated" },
     older: { spec: ORDINARY, picture: "older" },
-  }));
+  });
+  const session = await open(material);
   try {
     const { page } = session;
     const original = await readSaved(page);
-    await selectFigure(page, "undated");
-    await expect.poll(async () => (await readSaved(page)).older!.hash, { timeout: 120_000 }).not.toBe(OLDER);
+    await changeFigure(page, "older");
+    await expectNewPicture(page, "older", original.older!.src);
     await returnToText(page);
     const replaced = await readSaved(page);
 
@@ -309,6 +362,120 @@ test("an older picture an undo brought back from the text stays, whichever figur
     }
     await press(page, "ControlOrMeta+Shift+z");
     await expect.poll(() => readSaved(page)).toEqual(replaced);
+    await press(page, "ControlOrMeta+z");
+    await expect.poll(() => readSaved(page)).toEqual(original);
+
+    // Through a formula that holds nowhere and back, here and in a copy of the material: both figures have the same id.
+    const copyTitle = `${TITLE}のコピー`;
+    const [, copy] = await addCopy(page, material, copyTitle);
+    for (const title of [TITLE, copyTitle]) {
+      if (title === copyTitle) {
+        await openMaterials(page, [copy]);
+        await untilStarted(page);
+      }
+      await selectFigure(page, "older");
+      const panel = await openSettings(page, "older");
+      await typeInequality(page, panel, "x^2+y^2+z^2 \\leqq -1");
+      await page.waitForTimeout(SETTLED_MS);
+      expect((await readSaved(page, title)).older!.src, "nothing of it can be seen").toBe(original.older!.src);
+      await typeInequality(page, panel, "x^2+y^2+z^2 \\leqq 1");
+      await expectNewPicture(page, "older", original.older!.src, title);
+    }
+  } finally {
+    await session.close();
+  }
+});
+
+test("a figure left for the text right after it was changed still gets its picture, within that change", async ({}, testInfo) => {
+  const session = await open(pictured({
+    still: { spec: ORDINARY, picture: "older" },
+    moves: { spec: moving(ORDINARY, 0), picture: "older" },
+    box: { spec: ORDINARY, picture: "undated" },
+  }));
+  try {
+    const { page } = session;
+    let before = await readSaved(page);
+    for (const [id, change] of [
+      ["still", () => changeFigure(page, "still")],
+      ["moves", () => changeFigure(page, "moves")],
+      ["box", async () => { await selectFigure(page, "box"); await widen(page, "box"); }],
+    ] as const) {
+      await change();
+      await leaveForText(page);
+      await page.keyboard.type("Z");
+      await expectNewPicture(page, id, before[id]!.src);
+      await expect(page.getByTestId("overlay-graph3d-unseen")).toHaveCount(0);
+      const changed = await readSaved(page);
+      expect(changed[id]!.w! / changed[id]!.h!).toBeCloseTo((changed[id]!.box.w - 2) / (changed[id]!.box.h - 2), 1);
+      expect(changed[id]!.moves).toBe(id === "moves");
+      await expect(figureOf(page, id).locator("img")).toHaveAttribute("src", changed[id]!.src!);
+
+      const text = page.locator('.page-flow [data-sigma-doc-id="last"]').first();
+      await press(page, "ControlOrMeta+z");
+      await expect(text).not.toContainText("Z");
+      await page.waitForTimeout(SETTLED_MS);
+      expect(await readSaved(page), "the picture is no part of what was typed").toEqual(changed);
+      await press(page, "ControlOrMeta+z");
+      await expect.poll(() => readSaved(page)).toEqual(before);
+      await page.waitForTimeout(SETTLED_MS);
+      expect(await readSaved(page)).toEqual(before);
+      await press(page, "ControlOrMeta+Shift+z");
+      await expect.poll(() => readSaved(page)).toEqual(changed);
+      before = changed;
+    }
+    await page.screenshot({ path: testInfo.outputPath("left.png") });
+  } finally {
+    await session.close();
+  }
+});
+
+test("a change undone before there is a picture of it leaves none behind", async () => {
+  const session = await open(pictured({ moves: { spec: moving(ORDINARY, 0), picture: "older" } }));
+  try {
+    const { page } = session;
+    const original = await readSaved(page);
+    await changeFigure(page, "moves");
+    await leaveForText(page);
+    await expect(page.getByTestId("overlay-graph3d-unseen")).toHaveCount(1);
+    await press(page, "ControlOrMeta+z");
+    await expect(page.getByTestId("overlay-graph3d-unseen")).toHaveCount(0);
+    await page.waitForTimeout(2 * SETTLED_MS);
+    expect(await readSaved(page)).toEqual(original);
+
+    await press(page, "ControlOrMeta+Shift+z");
+    await expectNewPicture(page, "moves", original.moves!.src);
+  } finally {
+    await session.close();
+  }
+});
+
+test("a material closed right after a change does not keep the picture from before it", async () => {
+  const material = pictured({ moves: { spec: moving(ORDINARY, 0), picture: "older" } });
+  const session = await open(material);
+  try {
+    const { page } = session;
+    const original = await readSaved(page);
+    const fileIds = await addCopy(page, material, "別の教材");
+    await openMaterials(page, fileIds);
+    await untilStarted(page);
+    const tab = (fileId: string) => page.locator(`.workspace-tab[data-tab-id="document:${fileId}"]`).filter({ visible: true });
+
+    await changeFigure(page, "moves");
+    await tab(fileIds[1]).click();
+    await expect(page.locator(`.workspace-tab.active[data-tab-id="document:${fileIds[1]}"]`)).toBeVisible();
+    await page.waitForTimeout(SETTLED_MS);
+    const left = (await readSaved(page)).moves!;
+    expect(left.grid).toBe(!original.moves!.grid);
+    expect(left.src).not.toBe(original.moves!.src);
+
+    // The two are alike but for the mark on the picture of the copy, which is still the earlier one.
+    const earlierPicture = page.locator(".editor-canvas .overlay-graph3d-stale");
+    await expect(earlierPicture).toHaveCount(1);
+    await tab(fileIds[0]).click();
+    await expect(earlierPicture).toHaveCount(0);
+    await expect(page.locator('.page-flow [data-sigma-doc-id="last"]').first()).toBeVisible();
+    await selectFigure(page, "moves");
+    await expectNewPicture(page, "moves", original.moves!.src);
   } finally {
     await session.close();
   }
@@ -321,11 +488,12 @@ test("a moving figure that starts with nothing to see is still there on paper", 
   }));
   try {
     const { app, page } = session;
-    await selectFigure(page, "grows");
+    const original = await readSaved(page);
     for (const id of ["grows", "flashes"]) {
-      await expect.poll(async () => (await readSaved(page))[id]!.hash, { timeout: 120_000 }).not.toBe(OLDER);
+      await changeFigure(page, id);
+      await expectNewPicture(page, id, original[id]!.src);
+      await returnToText(page);
     }
-    await returnToText(page);
 
     const { png, width } = await exportPage(app, page, testInfo);
     // The two stand 300 of the page's 794 px apart.
@@ -341,7 +509,7 @@ test("a figure given another shape of box gets a picture for it, or shows all of
   const session = await open(pictured({
     undated: { spec: ORDINARY, picture: "undated" },
     uncomputable: { spec: UNCOMPUTABLE, picture: "undated" },
-    current: { spec: ORDINARY, picture: "older" },
+    rested: { spec: ORDINARY, picture: "undated" },
   }));
   try {
     const { app, page } = session;
@@ -352,11 +520,8 @@ test("a figure given another shape of box gets a picture for it, or shows all of
     };
 
     await selectFigure(page, "undated");
-    await expect.poll(async () => (await readSaved(page)).current!.hash, { timeout: 120_000 }).not.toBe(OLDER);
-    const selected = await readSaved(page);
     await widen(page, "undated");
-    await expect.poll(async () => (await readSaved(page)).undated!.src, { timeout: 60_000 }).not.toBe(original.undated!.src);
-    await page.waitForTimeout(SETTLED_MS);
+    await expectNewPicture(page, "undated", original.undated!.src);
     await page.screenshot({ path: testInfo.outputPath("widened.png") });
     const widened = await readSaved(page);
     expect(widened.undated!.box.w).toBeGreaterThan(220);
@@ -364,19 +529,19 @@ test("a figure given another shape of box gets a picture for it, or shows all of
 
     // The box and its picture are one step, for as long as the author likes to go back and forth.
     await press(page, "ControlOrMeta+z");
-    await expect.poll(() => readSaved(page)).toEqual(selected);
+    await expect.poll(() => readSaved(page)).toEqual(original);
     await page.waitForTimeout(SETTLED_MS);
-    expect(await readSaved(page)).toEqual(selected);
+    expect(await readSaved(page)).toEqual(original);
     await press(page, "ControlOrMeta+Shift+z");
     await expect.poll(() => readSaved(page)).toEqual(widened);
 
     // A drag that rests on its way has the picture taken, and then needs yet another.
     await returnToText(page);
-    await selectFigure(page, "current");
-    await widen(page, "current", { rest: true });
+    await selectFigure(page, "rested");
+    await widen(page, "rested", { rest: true });
     await page.waitForTimeout(SETTLED_MS);
-    expect((await readSaved(page)).current!.src).not.toBe(selected.current!.src);
-    expect(Math.abs((await proportions("current")).picture / (await proportions("current")).box - 1)).toBeLessThan(0.03);
+    expect((await readSaved(page)).rested!.src).not.toBe(original.rested!.src);
+    expect(Math.abs((await proportions("rested")).picture / (await proportions("rested")).box - 1)).toBeLessThan(0.03);
 
     await returnToText(page);
     await selectFigure(page, "uncomputable");

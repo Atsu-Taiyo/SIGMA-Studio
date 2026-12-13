@@ -330,6 +330,47 @@ test("switching the 3D grid keeps the other device's edits, and undo takes back 
   });
 });
 
+test("a 3D figure left right after its change gets its picture for everyone, and one undo takes back both", async () => {
+  await withTwoDevices(async (a, b, relay) => {
+    await draw(a, "3D教材");
+    const settings = a.getByRole("dialog", { name: "3D教材の設定" });
+    await expect(settings).toBeVisible();
+    const read = () => {
+      const { spec, previewSourceHash } = graph3D(relay)!.props;
+      return { grid: spec.view.showGrid, picture: previewSourceHash };
+    };
+    await expect.poll(() => graph3D(relay) && read().picture, { timeout: 60_000 }).toBeTruthy();
+    await a.waitForTimeout(3_000);
+    const before = read();
+    const { id } = graph3D(relay)!;
+    // Sharing renames the parts of the figure, which must not turn its picture into one from before a change.
+    await expect(b.locator(`[data-overlay-shape-id="${id}"] img`).first()).toBeVisible();
+    await expect(b.locator(".overlay-graph3d-stale")).toHaveCount(0);
+
+    await settings.getByRole("checkbox", { name: "グリッド", exact: true }).click();
+    await settings.getByRole("button", { name: "閉じる" }).click();
+    // The drawing canvas lies over the text, and goes away when the click on it hits text.
+    const text = (await a.locator('.text-flow-editor [data-sigma-doc-id="p_body"]').first().boundingBox())!;
+    await a.mouse.click(text.x + 10, text.y + text.height / 2);
+    await expect(a.locator(".overlay-selection-box .overlay-resize-handle")).toHaveCount(0);
+    await expect.poll(() => read().picture, { timeout: 60_000 }).not.toBe(before.picture);
+    const changed = read();
+    expect(changed.grid).toBe(!before.grid);
+    for (const device of [a, b]) {
+      await expect(device.locator(`[data-overlay-shape-id="${id}"] img`).first()).toBeVisible();
+      await expect(device.locator(".overlay-graph3d-stale")).toHaveCount(0);
+    }
+
+    await a.waitForTimeout(3_000);
+    await a.keyboard.press(UNDO);
+    await expect.poll(read).toEqual(before);
+    await a.waitForTimeout(3_000);
+    expect(read()).toEqual(before);
+    await a.keyboard.press(process.platform === "darwin" ? "Meta+Shift+z" : "Control+Shift+z");
+    await expect.poll(read).toEqual(changed);
+  });
+});
+
 // MISS.md R21 (7), review of #574: keeping this device's version as a copy stops input in every window and
 // waits until each says the edits it took were saved. A shape moved just before waited 250ms for the figure
 // layer's save, which no window waited for: the copy was made without the move, and the switch replaced the

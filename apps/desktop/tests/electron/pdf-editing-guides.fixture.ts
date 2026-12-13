@@ -43,7 +43,7 @@ export const UNTITLED_BOXES: readonly SigmaBlock[] = [
 ];
 
 /** Words and marks the editor puts in empty parts of {@link editingGuidesMaterial}. No PDF may hold one. */
-export const GUIDE_WORDS = ["入力", "サブタイトル", "▢", "3D", "更新待ち", "表示範囲", "↵", "⋯"] as const;
+export const GUIDE_WORDS = ["入力", "サブタイトル", "▢", "3D", "変更前の絵", "表示範囲", "↵", "⋯"] as const;
 
 /** Blanks an author writes on purpose. They are part of the material and have to be printed. */
 export const AUTHORED_BLANKS = { square: "math_square", boxed: "math_boxed" } as const;

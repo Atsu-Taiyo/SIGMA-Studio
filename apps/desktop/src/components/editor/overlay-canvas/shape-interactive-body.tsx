@@ -44,6 +44,7 @@ interface OverlayShapeEditorHandlers {
     sourceHash: string,
     options: { animated: boolean; complete: boolean },
   ) => void;
+  isGraph3DPictureWanted: (shapeId: OverlayShapeId) => boolean;
   onCreateChartFromTable: (shapeId: OverlayShapeId) => void;
   onTableChange: (shapeId: OverlayShapeId, table: SigmaTableSpec) => void;
   onTableFirstCellReady?: (editor: TiptapEditor, shapeId: OverlayShapeId) => void;
@@ -62,6 +63,7 @@ function Graph3DInteractivePreview({
   onObjectRotationChange,
   onObjectTransformChange,
   onPreviewReady,
+  isPictureWanted,
 }: {
   shape: OverlayGraph3DShape;
   interactive: boolean;
@@ -69,6 +71,7 @@ function Graph3DInteractivePreview({
   onObjectRotationChange: OverlayShapeEditorHandlers["onGraph3DObjectRotationChange"];
   onObjectTransformChange: OverlayShapeEditorHandlers["onGraph3DObjectTransformChange"];
   onPreviewReady: OverlayShapeEditorHandlers["onGraph3DPreviewReady"];
+  isPictureWanted: OverlayShapeEditorHandlers["isGraph3DPictureWanted"];
 }) {
   const [animationPreview, setAnimationPreview] = useState<Graph3DAnimationPreviewDetail | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -106,7 +109,7 @@ function Graph3DInteractivePreview({
       parameterOverrides={activeAnimationPreview?.overrides}
       animationPlaying={activeAnimationPreview?.playing === true}
       deferAnimationCapture={settingsOpen}
-      storedSourceHash={shape.props.previewSourceHash}
+      isPictureWanted={() => isPictureWanted(shape.id)}
       onCameraChange={(camera) => onCameraChange(shape.id, camera)}
       onObjectRotationChange={(objectId, rotation) => onObjectRotationChange(shape.id, objectId, rotation)}
       onObjectTransformChange={(objectId, transform) => onObjectTransformChange(shape.id, objectId, transform)}
@@ -132,6 +135,7 @@ export function useOverlayShapeEditorRenderers(
     onGraph3DObjectRotationChange,
     onGraph3DObjectTransformChange,
     onGraph3DPreviewReady,
+    isGraph3DPictureWanted,
     onCreateChartFromTable,
     onTableChange,
     onTableEditorFocus,
@@ -161,6 +165,7 @@ export function useOverlayShapeEditorRenderers(
           onObjectRotationChange={onGraph3DObjectRotationChange}
           onObjectTransformChange={onGraph3DObjectTransformChange}
           onPreviewReady={onGraph3DPreviewReady}
+          isPictureWanted={isGraph3DPictureWanted}
         />
       </div>
     ),
@@ -192,6 +197,7 @@ export function useOverlayShapeEditorRenderers(
     onGraph3DObjectRotationChange,
     onGraph3DObjectTransformChange,
     onGraph3DPreviewReady,
+    isGraph3DPictureWanted,
     onTableChange,
     onTableEditorFocus,
     onTableFirstCellReady,

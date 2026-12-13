@@ -17,7 +17,7 @@ import {
 import type { PendingOverlaySave } from "./pending-save";
 import { mergePendingOverlaySave } from "./pending-save";
 import type { MeasuredBlock } from "./anchor";
-import { outdateReshapedGraph3DPictures } from "./graph3d-picture";
+import { requestGraph3DPictures, type Graph3DPictureRequests } from "./graph3d-picture";
 import { keepPreservedShapes } from "./reanchor-model";
 import { reanchorShapesAgainstCanvas } from "./snapshot-anchors";
 import type {
@@ -48,6 +48,7 @@ export interface Dependencies {
   saveTimeoutRef: RefObject<number | undefined>;
   pendingOverlayHistoryRef: RefObject<PendingOverlaySave | null>;
   pendingOverlaySaveHistoryGroupRef: RefObject<string | null>;
+  graph3DPictureRequests: Graph3DPictureRequests;
 }
 
 export function useOverlaySaveController({
@@ -70,6 +71,7 @@ export function useOverlaySaveController({
   saveTimeoutRef,
   pendingOverlayHistoryRef,
   pendingOverlaySaveHistoryGroupRef,
+  graph3DPictureRequests,
 }: Dependencies) {
 
   const emitOverlayChange = useCallback((options: OverlayChangeOptions = {}) => {
@@ -89,8 +91,7 @@ export function useOverlaySaveController({
     // array identity and no save is queued. A preserved shape keeps its saved chart data like its
     // anchor (a derived rewrite of a hidden shape gets the whole save refused).
     const charted = keepPreservedShapes(reanchored, syncChartDataSnapshots(reanchored), getPreservedShapeIds());
-    // The same point sees every resize, and only once its drag has come to rest.
-    const synced = outdateReshapedGraph3DPictures(overlayBaseRef.current, charted, assetsRef.current);
+    const synced = requestGraph3DPictures(overlayBaseRef.current, charted, assetsRef.current, graph3DPictureRequests);
     if (synced !== shapesRef.current) {
       shapesRef.current = synced;
       suppressNextSaveRef.current = true;
@@ -122,7 +123,7 @@ export function useOverlaySaveController({
       },
     );
     imageCropDirtyRef.current = false;
-  }, [assetsRef, canvasHeightRef, canvasRef, canvasWidthRef, extensionsRef, getBlockAnchorScope, getLastDrawnBlockRects, getPreservedShapeIds, imageCropDirtyRef, lastEmittedSnapshotRef, onChangeRef, overlayBaseRef, setShapes, shapesRef, suppressNextSaveRef, syncBlockAnchors]);
+  }, [assetsRef, canvasHeightRef, canvasRef, canvasWidthRef, extensionsRef, getBlockAnchorScope, getLastDrawnBlockRects, getPreservedShapeIds, graph3DPictureRequests, imageCropDirtyRef, lastEmittedSnapshotRef, onChangeRef, overlayBaseRef, setShapes, shapesRef, suppressNextSaveRef, syncBlockAnchors]);
 
   const clearQueuedOverlaySave = useCallback(() => {
     if (saveTimeoutRef.current) {

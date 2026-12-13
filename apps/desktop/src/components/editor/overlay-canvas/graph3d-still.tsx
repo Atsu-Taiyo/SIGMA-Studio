@@ -13,7 +13,6 @@ import { FIGURE_PROBLEMS_ATTRIBUTE } from "@/lib/figure-problems";
 
 import {
   isGraph3DPictureDue,
-  isGraph3DPictureBroughtBack,
   placeGraph3DPicture,
   readGraph3DPictureState,
   type Graph3DPictureState,
@@ -53,12 +52,11 @@ export function Graph3DStill({ shape, picture: stored }: {
   const src = printing?.src ?? picture?.props.src;
   // An up-to-date picture can lack a part as well, but it is not an earlier one.
   const keptPicture = printing?.src || state === "none" || state === "current" ? null : state === "older" ? "older" : "undated";
-  // `mayReplaceGraph3DPicture`: a picture does not give way to one that lacks a part, nor twice.
-  const selectingRedraws = isGraph3DPictureDue(state, spec) && !(picture && (
-    isGraph3DPictureBroughtBack(shape) || printing?.problems.some(({ kind }) => kind === "missing" || kind === "unseen")
-  ));
+  // `judgeGraph3DCapture`: a picture does not give way to one that lacks a part.
+  const lacksPart = printing?.problems.some(({ kind }) => kind === "missing" || kind === "unseen");
+  const redrawnBy = !isGraph3DPictureDue(state, spec) || (picture && lacksPart) ? null : picture ? "changing" : "selecting";
   const problems = printing
-    ? describeGraph3DStillProblems(printing.problems, { keptPicture, selectingRedraws }, tShape)
+    ? describeGraph3DStillProblems(printing.problems, { keptPicture, redrawnBy }, tShape)
     : [];
   // Never shown: `PagedRenderSurface` reads it off the page and reports it outside the paper.
   const report = problems.length > 0 && (
@@ -93,7 +91,7 @@ export function Graph3DStill({ shape, picture: stored }: {
       {place ? (
         <div style={{ position: "absolute", left: place.x, top: place.y, width: place.w, height: place.h }}>{drawn}</div>
       ) : drawn}
-      {state === "older" && !printed && <span className="overlay-graph3d-stale">{tShape("graph3d.previewWaiting")}</span>}
+      {state === "older" && !printed && <span className="overlay-graph3d-stale">{tShape("graph3d.earlierPicture")}</span>}
     </>
   );
 }

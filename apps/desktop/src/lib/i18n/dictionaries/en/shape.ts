@@ -510,7 +510,7 @@ export const shape = {
   graph3dStill: {
     part: "“{{name}}”", separator: ", ", andMore: "{{parts}} and {{count}} more",
     oldPicture: "it still shows an earlier picture", blank: "its place is left blank",
-    redraw: "Select the figure in the editor to redraw its picture.", compare: "Check that it matches the figure as it is now.",
+    redraw: "Select the figure in the editor to redraw its picture.", redrawChanged: "Change the figure in the editor to redraw its picture.", compare: "Check that it matches the figure as it is now.",
     tooDense: "it is too detailed to draw, so {{outcome}}. {{remedy}}",
     failed: "it could not be drawn, so {{outcome}}. {{remedy}}",
     rough: "{{parts}} did not keep its shape. {{remedy}}",
@@ -521,7 +521,7 @@ export const shape = {
   },
   graph3d: {
     menuSettings: "3D figure settings…", previewFileName: "3D figure preview.png", animationFileName: "3D figure animation.png",
-    animationExportName: "3D animation.{{extension}}", previewWaiting: "Waiting for preview update", aria: "3D figure",
+    animationExportName: "3D animation.{{extension}}", earlierPicture: "From before the change", aria: "3D figure",
     previewAria: "3D figure preview",
     interactiveAria: "3D figure. Select a solid to show the transform controls. Drag an arc to rotate, an axis line to move, or the diamond at an axis end to scale. Hold Shift to rotate in 15-degree increments.",
     interactionHelp: "Select a solid: controls · Arc: rotate (Shift for 15°) · Axis: move · ◆: scale · Background: view",

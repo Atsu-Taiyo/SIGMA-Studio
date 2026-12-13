@@ -19,6 +19,7 @@ import {
   getGraph3DPreviewSourceHash,
   getGraphPlotSize,
   getOverlayTextBlocksLineCount,
+  graph3DHasPageAnimation,
   GRAPH3D_DEFAULT_CAMERA,
   normalizeCalloutCornerRadius,
   TEXT_ASCENT_EM,
@@ -2291,7 +2292,7 @@ export function resolveGraph3DInsertPreviewTarget(rawArgs: Record<string, unknow
 interface Graph3DUpdatePlan {
   shape: OverlayGraph3DShape;
   spec: Graph3DSpec;
-  /** 図の中身が変わるか。偽なら w/h だけの更新で、既存の絵はそのまま正しい。 */
+  /** 図の中身が変わるか。偽なら w/h だけの更新。 */
   changesSpec: boolean;
 }
 
@@ -2322,7 +2323,7 @@ function planGraph3DUpdate(
     : shape.props.spec;
   // spec に触らない更新 (w/h だけ) で組み直さないのが重要。`getGraph3DPreviewSourceHash` は
   // `JSON.stringify` なのでキー順まで見る — 内容が同じでも組み直せばハッシュが変わり、
-  // 最新のプレビューが「更新待ち」に化ける。
+  // 最新のプレビューが「変更前の絵」に化ける。
   return {
     shape,
     changesSpec,
@@ -2346,14 +2347,16 @@ export function resolveGraph3DUpdatePreviewTarget(
   try {
     const args = DraftUpdateGraph3DArgsSchema.parse(rawArgs);
     const plan = planGraph3DUpdate(document, args);
+    const { w, h, previewSourceHash } = plan.shape.props;
+    const size = { width: args.w ?? w, height: args.h ?? h };
     if (!plan.changesSpec) {
-      return null;
+      // 絵は箱の縦横比で描いてあるので、箱だけ変えても描き直す。図と合っているか分からない絵は、正しい
+      // ほうの絵かもしれないので残す。動く絵も、ここで作れる静止画には替えない。
+      const resizes = size.width !== w || size.height !== h;
+      const isCurrent = previewSourceHash === getGraph3DPreviewSourceHash(plan.spec);
+      if (!resizes || !isCurrent || graph3DHasPageAnimation(plan.spec)) return null;
     }
-    return {
-      spec: plan.spec,
-      width: args.w ?? plan.shape.props.w,
-      height: args.h ?? plan.shape.props.h,
-    };
+    return { spec: plan.spec, ...size };
   } catch {
     return null;
   }
@@ -2374,8 +2377,7 @@ function draftInsertGraph3D(session: SigmaDocAgentSession, rawArgs: Record<strin
       props: {
         ...placedShape.props,
         previewAssetId: previewAsset.id,
-        // ハッシュを省くと、エディタを持たない公開ビューアに「プレビュー更新待ち」バッジが
-        // 恒久的に出る (`shape-renderer.tsx` の previewStale 判定)。
+        // ハッシュを省くと、どの図の絵か分からない絵として扱われる (`graph3d-picture.ts`)。
         previewSourceHash: getGraph3DPreviewSourceHash(spec),
       },
     }

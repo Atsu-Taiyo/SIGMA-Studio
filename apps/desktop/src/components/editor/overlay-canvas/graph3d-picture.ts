@@ -9,18 +9,18 @@ import type {
 import {
   estimateGraph3DSampleCells,
   getGraph3DPreviewSourceHash,
-  GRAPH3D_PICTURE_BEFORE_RESHAPE,
+  graph3DHasPageAnimation,
   MAX_SCALAR_FIELD_RESOLUTION,
-  recordGraph3DPictureAsEarlier,
 } from "@/features/drawing";
+import type { Translate } from "@/lib/i18n";
 
 /**
  * What the picture stored with a 3D figure is worth, decided here for every surface: what the canvas
  * shows, what the page prints (`graph3d-still.tsx`), and what a picture just taken may replace.
  *
- * A stored picture may be the only good one of its figure, so it gives way only when its author is known
- * to have changed the figure or its box since, only to a picture that lacks nothing, and only once: an
- * author who undoes that keeps it.
+ * A stored picture may be the only good one of its figure, and replacing it cannot be told from an edit
+ * by whoever undoes next. So a picture is taken only of a figure that has none, and of one whose author
+ * just changed it (`Graph3DPictureRequests`). Neither selecting a figure nor undoing a change asks for one.
  */
 export type Graph3DPictureState =
   /** There is no picture, or it shows nothing of the figure. */
@@ -29,7 +29,7 @@ export type Graph3DPictureState =
   | "undated"
   /** It was made before the figure was changed. */
   | "older"
-  /** It is of the figure as far as is known, but was made before its box got other proportions. */
+  /** It is of the figure as far as is known, but of a box with other proportions. */
   | "reshaped"
   /** It shows the figure as it is. */
   | "current";
@@ -37,11 +37,15 @@ export type Graph3DPictureState =
 /** Earlier versions could store a picture taken of a figure already out of the page: 3px wide. */
 const MIN_PICTURE_SIDE = 8;
 
+/** Recorded for a picture that did not say which figure it shows, once its figure is changed. No figure has this hash. */
+const BEFORE_A_CHANGE = "before-change";
+
 export function readGraph3DPictureState({ props }: OverlayGraph3DShape, picture: OverlayAsset | undefined): Graph3DPictureState {
   if (!picture || Math.min(picture.props.w, picture.props.h) < MIN_PICTURE_SIDE) return "none";
-  if (props.previewSourceHash === undefined) return "undated";
-  if (props.previewSourceHash === GRAPH3D_PICTURE_BEFORE_RESHAPE) return fitsBox(props, picture.props) ? "undated" : "reshaped";
-  return props.previewSourceHash === getGraph3DPreviewSourceHash(props.spec) ? "current" : "older";
+  const dated = props.previewSourceHash !== undefined;
+  if (dated && props.previewSourceHash !== getGraph3DPreviewSourceHash(props.spec)) return "older";
+  if (!fitsBox(props, picture.props)) return "reshaped";
+  return dated ? "current" : "undated";
 }
 
 /**
@@ -50,12 +54,12 @@ export function readGraph3DPictureState({ props }: OverlayGraph3DShape, picture:
  */
 const MAX_UNASKED_SAMPLE_CELLS = 16 * MAX_SCALAR_FIELD_RESOLUTION ** 3;
 
+export const isGraph3DTooDenseToDrawUnasked = (spec: Graph3DSpec) => estimateGraph3DSampleCells(spec) > MAX_UNASKED_SAMPLE_CELLS;
+
 /** Whether the canvas draws the figure itself, for lack of a picture that can stand for it. */
 export function isGraph3DPictureDue(state: Graph3DPictureState, spec: Graph3DSpec): boolean {
-  return state === "none" || (isPictureOutdated(state) && estimateGraph3DSampleCells(spec) <= MAX_UNASKED_SAMPLE_CELLS);
+  return state === "none" || ((state === "older" || state === "reshaped") && !isGraph3DTooDenseToDrawUnasked(spec));
 }
-
-const isPictureOutdated = (state: Graph3DPictureState) => state === "older" || state === "reshaped";
 
 /** A picture just taken of the figure on the canvas. */
 export interface Graph3DCapture {
@@ -66,37 +70,66 @@ export interface Graph3DCapture {
   complete: boolean;
 }
 
-/** Whether a picture just taken of the figure may take the place of the one stored with it. */
-export function mayReplaceGraph3DPicture(
+/**
+ * What to do with a picture taken of the figure, because it has none or its author asked for one
+ * (`isGraph3DPictureWanted`): `store` it, or `keep` the one it has. One that lacks a part never replaces
+ * another. `retake` is for one taken while the figure was being resized, which is not of the box it has now.
+ */
+export function judgeGraph3DCapture(
   shape: OverlayGraph3DShape,
   picture: OverlayAsset | undefined,
   capture: Graph3DCapture,
-): boolean {
+): "store" | "keep" | "retake" {
   const state = readGraph3DPictureState(shape, picture);
-  if (state === "none") return true;
-  // A picture taken while the figure was being resized is not of the box it ended up with.
-  if (state === "undated" || !capture.complete || !fitsBox(shape.props, { w: capture.width, h: capture.height })) return false;
-  if (isPictureOutdated(state)) return !isGraph3DPictureBroughtBack(shape);
-  return (capture.animated && !picture!.props.isAnimated)
-    || !fitsBox(shape.props, picture!.props)
-    || (picture!.props.w < capture.width && picture!.props.w < shape.props.w);
+  if (state === "none") return "store";
+  if (!fitsBox(shape.props, { w: capture.width, h: capture.height })) return "retake";
+  const adds = state !== "current" || !isSharpEnough(shape, picture!) || (capture.animated && !picture!.props.isAnimated);
+  return capture.complete && adds ? "store" : "keep";
+}
+
+export function createGraph3DPictureAsset(
+  shape: OverlayGraph3DShape,
+  dataUrl: string,
+  { width, height, animated }: Graph3DCapture,
+  tShape: Translate<"shape">,
+): OverlayAsset {
+  return {
+    id: shape.props.previewAssetId ?? `asset_graph3d_preview_${shape.id}`,
+    type: "image",
+    props: {
+      // The capture is supersampled above the shape's document size so it stays sharp when the
+      // document is zoomed in or printed; the asset records what was actually rendered.
+      w: Math.max(1, Math.round(width)),
+      h: Math.max(1, Math.round(height)),
+      name: tShape(animated ? "graph3d.animationFileName" : "graph3d.previewFileName"),
+      // An animated PNG: the page and the viewer play it, print and the SVG export read the
+      // still frame it also carries.
+      isAnimated: animated,
+      mimeType: "image/png",
+      src: dataUrl,
+      fileSize: Math.max(0, Math.floor((dataUrl.split(",")[1]?.length ?? 0) * 0.75)),
+    },
+  };
 }
 
 type Size = { w: number; h: number };
 
 /** `.overlay-graph3d-shape` has a border of 1px, and the picture is of what is inside it. */
-const BORDER_PX = 2;
+export const GRAPH3D_BORDER_PX = 2;
 /** What rounding a picture to whole pixels, or drawing one for the box with its border, can cut off. */
 const UNSEEN_CUT_PX = 4;
 
 /** Whether a picture fills the figure's box without being cut. */
 function fitsBox({ w, h }: Size, picture: Size): boolean {
-  const box = { w: Math.max(1, w - BORDER_PX), h: Math.max(1, h - BORDER_PX) };
+  const box = { w: Math.max(1, w - GRAPH3D_BORDER_PX), h: Math.max(1, h - GRAPH3D_BORDER_PX) };
   const scale = Math.max(box.w / picture.w, box.h / picture.h);
   return isUnseen(picture.w * scale, box.w) && isUnseen(picture.h * scale, box.h);
 }
 
 const isUnseen = (drawn: number, box: number) => drawn - box <= Math.max(UNSEEN_CUT_PX, box * 0.02);
+
+/** Whether the picture has at least a pixel for each one of the figure's box. */
+const isSharpEnough = (shape: OverlayGraph3DShape, picture: OverlayAsset) => picture.props.w >= shape.props.w - UNSEEN_CUT_PX;
 
 /** Where in the figure's box a picture made for another box is whole, or null when it fills the box. */
 export function placeGraph3DPicture({ w, h }: Size, picture: Size): Size & { x: number; y: number } | null {
@@ -107,89 +140,102 @@ export function placeGraph3DPicture({ w, h }: Size, picture: Size): Size & { x: 
 }
 
 /**
- * The shapes about to be written over `base`, with the pictures that an author's resize has outdated recorded
- * as such. Every edit of the canvas is written through here, and nothing else is: an undo is not an edit.
+ * The figures of one document whose author changed them and that still wait for a picture of it, as they
+ * were left. Whoever draws such a figure first answers the request: the canvas, or, once the author has
+ * gone back to the text, `Graph3DPictureFinisher`. A figure that was changed again or undone is another
+ * one (`isSameGraph3DFigure`), so nothing is stored with it.
  */
-export function outdateReshapedGraph3DPictures(
+export type Graph3DPictureRequests = Map<OverlayShapeId, OverlayGraph3DShape>;
+
+/** Whether both are the same figure in the same box, wherever on the page. */
+export function isSameGraph3DFigure(one: OverlayGraph3DShape, other: OverlayGraph3DShape): boolean {
+  return one.id === other.id && one.props.w === other.props.w && one.props.h === other.props.h && hasSameSpec(one, other);
+}
+
+const hasSameSpec = (one: OverlayGraph3DShape, other: OverlayGraph3DShape) => (
+  one.props.spec === other.props.spec || describeSpec(one) === describeSpec(other)
+);
+
+/** A shared document puts the figure's id before those of its parts (`separateInsertedIds`), which changes nothing that is drawn. */
+const describeSpec = ({ id, props }: OverlayGraph3DShape) => JSON.stringify(props.spec).replaceAll(`"${id}_`, '"');
+
+/** Whether a picture taken of the figure on the canvas now has a use. `base` is what the canvas last took in or wrote. */
+export function isGraph3DPictureWanted(
+  shape: OverlayGraph3DShape,
+  assets: Record<string, OverlayAsset>,
+  base: OverlaySnapshot,
+  requests: Graph3DPictureRequests,
+): boolean {
+  const picture = readGraph3DPicture(shape, assets);
+  if (readGraph3DPictureState(shape, picture) === "none") return true;
+  const requested = requests.get(shape.id);
+  // What differs from `base` is an edit of this canvas that it has yet to write.
+  return Boolean(requested && isSameGraph3DFigure(requested, shape)) || leavesWithoutPicture(findFigure(base, shape.id), shape, picture);
+}
+
+/**
+ * The shapes a canvas writes over `base`, with a request for each figure that its author changed and that
+ * has no picture of it yet. Every edit of the canvas is written through here and nothing else is: neither
+ * an undo, nor what someone else changed, asks for a picture.
+ */
+export function requestGraph3DPictures(
   base: OverlaySnapshot,
   shapes: OverlayShape[],
   assets: Record<string, OverlayAsset>,
+  requests: Graph3DPictureRequests,
 ): OverlayShape[] {
-  let changed = false;
+  let recorded = false;
   const next = shapes.map((shape) => {
     if (shape.type !== "graph3dShape") return shape;
-    const before = base.shapes.find(({ id }) => id === shape.id);
-    if (before === shape || before?.type !== "graph3dShape") return shape;
-    const picture = readPicture(shape, assets);
-    const pictureBefore = readPicture(before, base.assets);
-    // Taken again in the new box, or put back into the box it was made for.
-    if (!picture || picture.props.src !== pictureBefore?.props.src || fitsBox(shape.props, picture.props)) return shape;
-    // A drag that went on after it was written works from the figure as it was when the drag began.
-    const losesRecord = isPictureOutdated(readGraph3DPictureState(before, pictureBefore))
-      && !isPictureOutdated(readGraph3DPictureState(shape, picture));
-    const outdated = losesRecord
-      ? { ...shape, props: { ...shape.props, previewSourceHash: before.props.previewSourceHash } }
-      : recordGraph3DPictureAsEarlier(before, shape);
-    changed ||= outdated !== shape;
-    return outdated;
+    const before = findFigure(base, shape.id);
+    if (!leavesWithoutPicture(before, shape, readGraph3DPicture(shape, assets))) return shape;
+    const changed = before ? recordPictureAsEarlier(before, shape) : shape;
+    recorded ||= changed !== shape;
+    requests.set(shape.id, changed);
+    return changed;
   });
-  return changed ? next : shapes;
+  return recorded ? next : shapes;
 }
 
-const readPicture = ({ props }: OverlayGraph3DShape, assets: Record<string, OverlayAsset>): OverlayAsset | undefined => (
+/** Opening a figure to edit it gives one that moves on the page a picture that moves: AI tools can only store a still one. */
+export function requestMovingGraph3DPicture(
+  shape: OverlayGraph3DShape,
+  assets: Record<string, OverlayAsset>,
+  requests: Graph3DPictureRequests,
+): void {
+  const picture = readGraph3DPicture(shape, assets);
+  if (graph3DHasPageAnimation(shape.props.spec) && readGraph3DPictureState(shape, picture) === "current" && !picture!.props.isAnimated) {
+    requests.set(shape.id, shape);
+  }
+}
+
+/** Whether the author who made `shape` of `before` left it without a picture of it. */
+function leavesWithoutPicture(
+  before: OverlayGraph3DShape | undefined,
+  shape: OverlayGraph3DShape,
+  picture: OverlayAsset | undefined,
+): boolean {
+  const state = readGraph3DPictureState(shape, picture);
+  if (state === "none") return true;
+  // Pasted with the picture of the one it is a copy of.
+  if (!before) return state === "older" || state === "reshaped";
+  if (isSameGraph3DFigure(before, shape)) return false;
+  const stands = state === "current" || (state === "undated" && hasSameSpec(before, shape));
+  return !stands || !isSharpEnough(shape, picture!);
+}
+
+/** `after` is `before` as its author changed it, still with a picture that does not tell it is of the one before. */
+function recordPictureAsEarlier(before: OverlayGraph3DShape, after: OverlayGraph3DShape): OverlayGraph3DShape {
+  if (after.props.previewAssetId === undefined || after.props.previewSourceHash !== undefined) return after;
+  if (hasSameSpec(before, after)) return after;
+  return { ...after, props: { ...after.props, previewSourceHash: BEFORE_A_CHANGE } };
+}
+
+const findFigure = ({ shapes }: OverlaySnapshot, id: OverlayShapeId): OverlayGraph3DShape | undefined => {
+  const shape = shapes.find((candidate) => candidate.id === id);
+  return shape?.type === "graph3dShape" ? shape : undefined;
+};
+
+export const readGraph3DPicture = ({ props }: OverlayGraph3DShape, assets: Record<string, OverlayAsset>): OverlayAsset | undefined => (
   assets[props.previewAssetId ?? ""]
 );
-
-/**
- * Figures, as they were with an outdated picture, that only an undo can bring back: `found` before a change
- * of the author, or with a picture that was then `replaced`. That picture stays with them, or the undo
- * would be undone. Kept for as long as the app runs, like the undo steps of its materials: the canvas
- * itself is gone whenever the author is in the text.
- */
-const broughtBack = new Map<string, "found" | "replaced">();
-
-const keyOf = ({ id, props }: OverlayGraph3DShape) => (
-  [id, props.w, props.h, props.previewSourceHash, getGraph3DPreviewSourceHash(props.spec)].join(" ")
-);
-
-/** Whether the outdated picture of the figure is one its author went back to. */
-export function isGraph3DPictureBroughtBack(shape: OverlayGraph3DShape): boolean {
-  return broughtBack.has(keyOf(shape));
-}
-
-/** Follows the figures of one canvas, to tell which of their outdated pictures an undo step holds. */
-export function createGraph3DPictureLog() {
-  const held = new Set<string>();
-  const seen = new Map<OverlayShapeId, { shape: OverlayGraph3DShape; source: string | undefined }>();
-  return {
-    /** To be called with the shapes of the canvas every time they change. */
-    follow(shapes: readonly OverlayShape[], assets: Record<string, OverlayAsset>): void {
-      for (const shape of shapes) {
-        if (shape.type !== "graph3dShape") continue;
-        const before = seen.get(shape.id);
-        if (before?.shape === shape) continue;
-        const source = readPicture(shape, assets)?.props.src;
-        seen.set(shape.id, { shape, source });
-        // Another picture, or only moved: nothing about the figure changed under the picture.
-        if (!before || before.source !== source || before.shape.props === shape.props) continue;
-        const [from, to] = [keyOf(before.shape), keyOf(shape)];
-        if (from === to) continue;
-        if (!held.has(from)) broughtBack.set(from, "found");
-        if (broughtBack.get(to) === "found") continue;
-        broughtBack.delete(to);
-        held.add(to);
-      }
-    },
-    /**
-     * Records that `picture` gives way to a new one, and tells whether that has to be an undo step of its own:
-     * no step holds an outdated picture, unless the change that outdated it was made on this canvas. The new
-     * one is then part of that change.
-     */
-    replace(shape: OverlayGraph3DShape, picture: OverlayAsset | undefined): { ownStep: boolean } {
-      if (!isPictureOutdated(readGraph3DPictureState(shape, picture))) return { ownStep: false };
-      const key = keyOf(shape);
-      broughtBack.set(key, "replaced");
-      return { ownStep: !held.has(key) };
-    },
-  };
-}

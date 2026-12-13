@@ -52,7 +52,6 @@ import {
   type TextAlign,
 } from "@/features/document";
 import { settleAnchorHolders } from "@/features/document/model/id-references";
-import { recordGraph3DPictureAsEarlier } from "@/features/drawing";
 import { areStructurallyEqual } from "@/lib/structural-equality";
 
 import {
@@ -1012,10 +1011,7 @@ export function computeUpdatedOverlayShapes(
 
   const props = op.patch.props as Record<string, unknown> | undefined;
   const losesPicture = shape.type === "graph3dShape" && props?.spec !== undefined && props.previewAssetId === undefined;
-  const updated = patchShape(losesPicture ? shapes.map((item) => item === shape ? withoutGraph3DPicture(shape) : item) : shapes, patch);
-  if (shape.type !== "graph3dShape" || props?.previewAssetId !== undefined) return updated;
-  // A new box keeps the picture, which is then known to be of the figure before.
-  return updated.map((item) => item.id === shape.id && item.type === "graph3dShape" ? recordGraph3DPictureAsEarlier(shape, item) : item);
+  return patchShape(losesPicture ? shapes.map((item) => item === shape ? withoutGraph3DPicture(shape) : item) : shapes, patch);
 }
 
 /** The stored picture is of the spec it was made from, so it goes with that spec unless the update brings its own. */

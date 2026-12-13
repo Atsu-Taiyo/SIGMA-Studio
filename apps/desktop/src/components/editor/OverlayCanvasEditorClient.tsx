@@ -18,6 +18,7 @@ import { useDocumentSnapshotSync } from "./overlay-canvas/use-document-snapshot-
 import { useOverlayExternalRequests } from "./overlay-canvas/use-external-requests";
 import { useOverlayGraphLabelController } from "./overlay-canvas/use-graph-label-controller";
 import { useOverlayGraphPicking } from "./overlay-canvas/use-graph-picking";
+import { useGraph3DPictureRequests } from "./overlay-canvas/graph3d-picture-requests";
 import { useOverlayGraph3DController } from "./overlay-canvas/use-graph3d-controller";
 import { useOverlayImageController } from "./overlay-canvas/use-image-controller";
 import { useOverlayImageImport } from "./overlay-canvas/use-image-import";
@@ -708,6 +709,7 @@ export default function OverlayCanvasEditorClient({
   // 最後の固定先の計測 (本文側の実測か自前の計測)。畳んだブロックが最後に描かれていた場所の出どころ。
   const getLastDrawnBlockRects = useCallback(() => anchorMeasurementsRef.current.rects, []);
   const getPreservedShapeIds = useCallback(() => editPolicyPreservedShapeIdsRef.current, []);
+  const graph3DPictureRequests = useGraph3DPictureRequests();
   const { queueOverlaySave, clearQueuedOverlaySave, commitOverlayChangeNow, flushOverlayChange, queueDirtyImageCropSave } = useOverlaySaveController({
     syncBlockAnchors,
     shapesRef,
@@ -727,7 +729,8 @@ export default function OverlayCanvasEditorClient({
     imageCropDirtyRef,
     saveTimeoutRef,
     pendingOverlayHistoryRef,
-    pendingOverlaySaveHistoryGroupRef
+    pendingOverlaySaveHistoryGroupRef,
+    graph3DPictureRequests
   });
 
   const syncAnchoredShapesToRects = useCallback((
@@ -1299,9 +1302,13 @@ export default function OverlayCanvasEditorClient({
     handleGraph3DObjectRotationChange,
     handleGraph3DObjectTransformChange,
     handleGraph3DPreviewReady,
+    isGraph3DPictureWanted,
   } = useOverlayGraph3DController({
     shapes,
     selectedIds,
+    editingShapeId,
+    pictureRequests: graph3DPictureRequests,
+    overlayBaseRef,
     shapesRef,
     assetsRef,
     setShapes,
@@ -1727,6 +1734,7 @@ export default function OverlayCanvasEditorClient({
     onGraph3DObjectRotationChange: handleGraph3DObjectRotationChange,
     onGraph3DObjectTransformChange: handleGraph3DObjectTransformChange,
     onGraph3DPreviewReady: handleGraph3DPreviewReady,
+    isGraph3DPictureWanted,
     onTableChange: handleTableChange,
     onTableEditorFocus: handleTableEditorFocus,
     onTableFirstCellReady: handleTableFirstCellReady,

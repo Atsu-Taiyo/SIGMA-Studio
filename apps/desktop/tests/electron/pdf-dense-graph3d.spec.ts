@@ -156,7 +156,7 @@ test("a 3D figure that cannot be drawn is reported outside the paper, before and
     for (const text of [result.paperText, result.sheetText]) {
       expect.soft(text).toContain("図のあと");
       expect.soft(text).not.toContain("細かすぎて");
-      expect.soft(text).not.toContain("更新待ち");
+      expect.soft(text).not.toContain("変更前の絵");
     }
   }
 });
@@ -165,7 +165,7 @@ test("selecting a figure on the canvas stores its picture at the figure's size",
   // What the report tells the author to do. The picture used to be taken again after the figure had
   // left the page, 3px wide, and was printed as the figure's current one.
   const title = "選び直す図";
-  const session = await openForParity(graph3DMaterial(title, denseGraph3DSpec(1), "older"), "intro");
+  const session = await openForParity(graph3DMaterial(title, denseGraph3DSpec(1), "none"), "intro");
   try {
     const { app, page } = session;
     const readPicture = () => page.evaluate(async (name) => {
@@ -174,12 +174,12 @@ test("selecting a figure on the canvas stores its picture at the figure's size",
       const snapshot = (await storage.loadDocument(file!.fileId))!.pageLayout!.overlay!.overlaySnapshot!;
       const shape = snapshot.shapes.find(({ id }) => id === "figure");
       const picture = shape?.type === "graph3dShape" ? snapshot.assets[shape.props.previewAssetId ?? ""] : undefined;
-      return { w: picture?.props.w, h: picture?.props.h, isOld: shape?.type === "graph3dShape" && shape.props.previewSourceHash === "v2:fnv1a32:00000000" };
+      return { w: picture?.props.w, h: picture?.props.h };
     }, title);
-    expect((await readPicture()).isOld).toBe(true);
+    expect((await readPicture()).w).toBeUndefined();
 
     await selectFigure(page);
-    await expect.poll(async () => (await readPicture()).isOld, { timeout: 120_000 }).toBe(false);
+    await expect.poll(async () => (await readPicture()).w, { timeout: 120_000 }).toBeGreaterThan(0);
     // Leave the figure, so that its live view is gone and the picture is the last one taken.
     const last = (await page.locator('.page-flow [data-sigma-doc-id="last"]').first().boundingBox())!;
     await page.mouse.click(last.x + 20, last.y + last.height / 2);

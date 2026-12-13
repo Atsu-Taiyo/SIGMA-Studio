@@ -9,6 +9,8 @@ import {
   type TextFlowReplaceOptions,
 } from "@/components/editor/TextFlowEditor";
 import {
+  type OverlayAsset,
+  type OverlayGraph3DShape,
   type PageLayout,
   type PageOverlay,
   type ProblemAreaBlock,
@@ -132,6 +134,11 @@ export interface PageCanvasEditorProps {
   ) => void;
   onPageLayoutChange: (layout: PageLayout, options?: PageLayoutChangeOptions) => void;
   onOverlayChange: (overlay: PageOverlay, options?: OverlayChangeOptions) => void;
+  /**
+   * Writes the picture taken of a 3D figure after its canvas was left, or drops the outdated one for null,
+   * if the document still has the figure as it was drawn. Absent, nothing is drawn for a canvas once it is left.
+   */
+  onGraph3DPicture?: (figure: OverlayGraph3DShape, picture: OverlayAsset | null) => boolean;
   onOverlayImagesRequest: (files: File[], point?: OverlayPoint) => void;
   materials?: MaterialItem[];
   onMaterialInsert?: (request: TextFlowMaterialInsertRequest & { origin: OverlayPoint }) => void;

@@ -24,6 +24,7 @@ describe("Graph3D controller boundary", () => {
       "@/components/editor/overlay-canvas/interaction-mode",
       "@/features/document",
       "@/features/drawing",
+      "@/lib/i18n",
     ]);
     expect(dependencies("use-graph3d-controller.ts").filter(({ specifier }) => specifier === null || !allowed.has(specifier))).toEqual([]);
     expect(dependencies("../OverlayCanvasEditorClient.tsx")).toContainEqual(expect.objectContaining({

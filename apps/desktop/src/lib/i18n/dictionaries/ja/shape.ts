@@ -571,7 +571,7 @@ export const shape = {
   graph3dStill: {
     part: "「{{name}}」", separator: "・", andMore: "{{parts}}ほか{{count}}個",
     oldPicture: "前に保存した絵を使っています", blank: "空欄になっています",
-    redraw: "編集画面でその図を選ぶと、描き直した絵に替わります。", compare: "今の図と合っているか確かめてください。",
+    redraw: "編集画面でその図を選ぶと、描き直した絵に替わります。", redrawChanged: "編集画面でその図を変えると、描き直した絵に替わります。", compare: "今の図と合っているか確かめてください。",
     tooDense: "細かすぎて描けないため、{{outcome}}。{{remedy}}",
     failed: "描けなかったため、{{outcome}}。{{remedy}}",
     rough: "{{parts}}の形が正しく描けていません。{{remedy}}",
@@ -582,7 +582,7 @@ export const shape = {
   },
   graph3d: {
     menuSettings: "3D教材の設定…", previewFileName: "3D教材プレビュー.png", animationFileName: "3D教材アニメーション.png",
-    animationExportName: "3Dアニメーション.{{extension}}", previewWaiting: "プレビュー更新待ち", aria: "3D教材",
+    animationExportName: "3Dアニメーション.{{extension}}", earlierPicture: "変更前の絵", aria: "3D教材",
     previewAria: "3D教材のプレビュー",
     interactiveAria: "3D教材。立体をクリックすると操作軸が表示されます。円弧で回転、軸線のどこを掴んでも移動、軸端の◆で拡大縮小できます。Shiftを押しながら回転すると15度刻みになります",
     interactionHelp: "立体をクリック: 操作軸 · 円弧: 回転（Shiftで15°） · 軸線: 移動 · ◆: 拡縮 · 余白: 視点",

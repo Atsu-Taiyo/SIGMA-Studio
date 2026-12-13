@@ -46,9 +46,9 @@ describe("Graph3DStill", () => {
     expect(printed).toMatch(/%3C(polygon|path)%20/);
   });
 
-  it("prints the current figure when its picture is out of date, without the waiting note", () => {
+  it("prints the current figure when its picture is of an earlier one, which the canvas says it is", () => {
     const stale = { ...shape, props: { ...shape.props, previewAssetId: "picture", previewSourceHash: "older" } };
-    expect(render(false, stale, stored)).toContain("overlay-graph3d-stale");
+    expect(render(false, stale, stored)).toContain("変更前の絵");
     expect(render(false, stale, stored)).toContain(STORED_SRC);
 
     const printed = render(true, stale, stored);
@@ -106,11 +106,11 @@ describe("Graph3DStill", () => {
       expect(problems(blank)).toEqual([expect.stringContaining("空欄")]);
     });
 
-    it("is not said to be redrawn on selection when it also lacks a part, which keeps the older picture", () => {
+    it("is not said to be redrawn once it is changed when it also lacks a part, which keeps the older picture", () => {
       const broken = { ...denseGraph3DSpec().objects[0]!, id: "broken", name: "壊れた立体", inequalities: ["x^2+"] };
       const thinShell = { ...broken, id: "shell", name: "薄い殻", resolution: 64, inequalities: ["x^2+y^2+z^2 <= 1", "x^2+y^2+z^2 >= 0.98"] };
       const printed = (...objects: object[]) => problems(render(true, figure({ ...dense, objects } as typeof dense, "older"), stored));
-      expect(printed(thinShell)).toEqual([expect.stringMatching(/「薄い殻」の形.*図を選ぶと/u)]);
+      expect(printed(thinShell)).toEqual([expect.stringMatching(/「薄い殻」の形.*図を変えると/u)]);
       expect(printed(thinShell, broken)).toEqual([
         expect.stringMatching(/「薄い殻」の形が正しく描けていません。$/u),
         expect.stringContaining("「壊れた立体」"),
@@ -175,16 +175,16 @@ describe("Graph3DStill", () => {
 
     it("shows all of the one it has, on paper as on the canvas, when no better one can be drawn", () => {
       for (const printed of [true, false]) {
-        const markup = render(printed, wide("before-reshape", uncomputable), stored);
+        const markup = render(printed, wide(undefined, uncomputable), stored);
         expect(markup).toContain(STORED_SRC);
         expect(frameOf(markup)).toEqual({ left: "50px", top: "0px", width: "160px", height: "120px" });
         expect(markup).not.toContain("overlay-graph3d-stale");
       }
-      expect(problems(render(true, wide("before-reshape", uncomputable), stored))).toEqual([expect.stringContaining("前に保存した絵を使っています")]);
+      expect(problems(render(true, wide(undefined, uncomputable), stored))).toEqual([expect.stringContaining("前に保存した絵を使っています")]);
     });
 
     it("is printed for that box when it can be drawn", () => {
-      const printed = render(true, wide("before-reshape", spec), stored);
+      const printed = render(true, wide(getGraph3DPreviewSourceHash(spec), spec), stored);
       expect(printed).toContain("data:image/svg+xml");
       expect(printed).not.toContain(STORED_SRC);
       expect(frameOf(printed).width).toBe("");
