@@ -177,6 +177,7 @@ async function countRed(png: Buffer): Promise<number> {
 /**
  * 問題の中に `\\phantom` で隠して置いた値。紙面に見えない値は、書き出した PDF から文字としても取り出せない。
  * MathLive が描けない命令が1つでもあると式全体が KaTeX で描かれるので、両方の形を置く。
+ * 段落は2行に収める。Windows の CI は画面が低く、紙面の下の方の文字は .tex ではなく図版に入る。
  */
 const PHANTOM_VALUE = "7319042";
 const PHANTOM_PREAMBLE = String.raw`\newcommand{\reviewphantom}{7319042}`;
@@ -185,13 +186,12 @@ const PHANTOM_FORMULAS = [
   String.raw`x=\hphantom{\reviewphantom}\vphantom{\reviewphantom}`,
   String.raw`1,2,\dots,\phantom{\reviewphantom}`,
   String.raw`\fbox{x}=\hphantom{\reviewphantom}\vphantom{\reviewphantom}`,
-  String.raw`x=\fbox{\phantom{\reviewphantom}}`,
+  String.raw`x=\textcolor{transparent}{\reviewphantom}`,
+  String.raw`\fbox{x}=\textcolor{transparent}{\reviewphantom}`,
+  String.raw`\fbox{\textcolor{transparent}{1}\phantom{\reviewphantom}}+\fbox{\textcolor{transparent}{2}\textcolor{Transparent}{3}}`,
   String.raw`{\rm P}=\phantom{\frac{\reviewphantom}{\sqrt{\reviewphantom}}}`,
   String.raw`\pmb{a}=\boxed{\phantom{\textcolor{red}{\reviewphantom}}}`,
   String.raw`\verb|x|=\phantom{\begin{pmatrix}1\\\reviewphantom\end{pmatrix}}`,
-  String.raw`x=\textcolor{transparent}{\reviewphantom}`,
-  String.raw`\fbox{x}=\textcolor{transparent}{\frac{1}{\reviewphantom}}`,
-  String.raw`\fbox{\textcolor{transparent}{1}\phantom{\reviewphantom}}+\fbox{\textcolor{transparent}{2}\textcolor{Transparent}{3}}`,
 ];
 
 const inlineMath = (id: string, tex: string) => ({ type: "mathInline" as const, id, display: "inline" as const, tex });
