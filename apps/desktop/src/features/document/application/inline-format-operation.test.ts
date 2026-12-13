@@ -70,6 +70,11 @@ describe("formatInlineNodeRange", () => {
     expect(() => formatInlineNodeRange([{ type: "text", text: "本文" }], 0, 2, {
       fontFamily: "serif;}html{display:none",
     })).toThrow(expect.objectContaining({ code: "unsafeFontFamily" }));
+    // The names the CLI puts ahead of a list in the copy it draws (`cli/print-fonts.ts`) count like any other.
+    for (const fontFamily of ["_f999999,".repeat(4) + "Arial,".padEnd(200, "Z"), "_f0_0," + "Arial,".padEnd(200, "Z")]) {
+      expect(() => formatInlineNodeRange([{ type: "text", text: "本文" }], 0, 2, { fontFamily }))
+        .toThrow(expect.objectContaining({ code: "unsafeFontFamily" }));
+    }
   });
 });
 

@@ -10,7 +10,7 @@ const face = (family: string, weight: number, file: string, range = "") =>
 const css = [
   face('"M PLUS 1p"', 400, "kanji", "U+65B9-65BF,U+91DD"), face('"M PLUS 1p"', 700, "kanji-bold", "U+65B9-65BF,U+91DD"),
   face('"M PLUS 1p"', 400, "latin", "U+??,U+131"), face('"Noto Serif JP"', 400, "serif"), face('"Noto Sans Symbols"', 400, "symbols"),
-  "p{color:red}",
+  "p{color:red;font-family:var(--problem-font-family,inherit)}",
 ].join("");
 const assets: PrintAssets = new Map([
   [sheet, { type: "text/css", bytes: Buffer.from(css) }], ["print.html", { type: "text/html", bytes: Buffer.from("") }],
@@ -36,12 +36,12 @@ it("puts copies of the bundled faces, holding only the missing characters, ahead
   const missing = [glyph("方"), glyph("①"), glyph("\uF0B7"), glyph("針", "Arial, sans-serif")];
   const { fill, report } = await fillMissing(doc, missing, assets, draw(["方針", "方針", "①"]));
 
-  expect(familiesOf(fill!.bytes)).toEqual(["_f00,_f01,serif", "_f10,Arial, sans-serif", "Georgia"]);
+  expect(familiesOf(fill!.bytes)).toEqual(["_f0_0,_f0_1,serif", "_f1_0,Arial, sans-serif", "Georgia"]);
   expect(added(fill!.assets)).toEqual([
-    expect.stringMatching(/kanji\.woff2.*;font-family:_f10;unicode-range:U\+91DD\}$/u),
-    expect.stringMatching(/kanji-bold\.woff2.*;font-family:_f10;unicode-range:U\+91DD\}$/u),
-    expect.stringMatching(/serif\.woff2.*;font-family:_f00;unicode-range:U\+65B9\}$/u),
-    expect.stringMatching(/symbols\.woff2.*;font-family:_f01;unicode-range:U\+2460\}$/u),
+    expect.stringMatching(/kanji\.woff2.*;font-family:_f1_0;unicode-range:U\+91DD\}$/u),
+    expect.stringMatching(/kanji-bold\.woff2.*;font-family:_f1_0;unicode-range:U\+91DD\}$/u),
+    expect.stringMatching(/serif\.woff2.*;font-family:_f0_0;unicode-range:U\+65B9\}$/u),
+    expect.stringMatching(/symbols\.woff2.*;font-family:_f0_1;unicode-range:U\+2460\}$/u),
   ]);
   expect(JSON.stringify(doc)).toBe(before);
   expect(assets.get(sheet)!.bytes.toString()).toBe(css);
@@ -51,10 +51,10 @@ it("puts copies of the bundled faces, holding only the missing characters, ahead
     { font: "serif", fallback: "Noto Sans Symbols", page: 1, id: "title" },
     { font: "Arial", fallback: "M PLUS 1p", page: 1, id: "title" },
   ];
-  expect(report([glyph("\uF0B7", "_f00, _f01, serif")]))
+  expect(report([glyph("\uF0B7", "_f0_0, _f0_1, serif")]))
     .toEqual({ missingGlyphs: [{ character: "\uF0B7", codePoint: "U+F0B7", page: 1, id: "title", count: 1 }], fontFallbacks });
   // Still missing on the second surface: reported as missing, not as drawn with a fallback.
-  expect(report([glyph("方", "_f00, _f01, serif")]))
+  expect(report([glyph("方", "_f0_0, _f0_1, serif")]))
     .toEqual({ missingGlyphs: [{ character: "方", codePoint: "U+65B9", page: 1, id: "title", count: 1 }], fontFallbacks: fontFallbacks.slice(1) });
 });
 
@@ -85,7 +85,7 @@ it("moves every character of the faces Chromium skipped, and reports only the mi
 it("leaves a □ the document's own font draws to that font, and fills one it lacks", async () => {
   const own = await fillMissing(sample("serif"), [glyph("□"), glyph("方")], assets, draw(["", "□方"], ["□"]));
   expect(added(own.fill!.assets)).toEqual([expect.stringMatching(/serif\.woff2.*;unicode-range:U\+65B9\}$/u)]);
-  expect(own.report([glyph("□", "_f00, serif")])).toEqual({ fontFallbacks: [{ font: "serif", fallback: "Noto Serif JP", page: 1, id: "title" }] });
+  expect(own.report([glyph("□", "_f0_0, serif")])).toEqual({ fontFallbacks: [{ font: "serif", fallback: "Noto Serif JP", page: 1, id: "title" }] });
 
   const alone = await fillMissing(sample("serif"), [glyph("□")], assets, draw(["", "□"], ["□"]));
   expect(alone.fill).toBeUndefined();
@@ -95,12 +95,21 @@ it("leaves a □ the document's own font draws to that font, and fills one it la
   expect(added(lacking.fill!.assets)[0]).toMatch(/unicode-range:U\+25A1\}$/u);
 });
 
-it("keeps every font of the longest list a material can store", async () => {
+it("draws the longest list a material can store whole, without writing a longer one into the document", async () => {
   const family = 'Arial,"' + "F".repeat(176) + '","STIX Two Math"';
   expect(family).toHaveLength(200);
-  const { fill } = await fillMissing(sample(family), [glyph("方", family)], assets, draw(["方"]));
-  expect(familiesOf(fill!.bytes)).toEqual(["_f00," + family]);
-  expect(isSafeCssFontFamily(familiesOf(fill!.bytes)[0])).toBe(true);
+  const { fill, report } = await fillMissing(sample(family, "Georgia", "F".repeat(200)), [glyph("方", family), glyph("方", "Georgia"), glyph("方", "F".repeat(200))], assets, draw(["方"]));
+  const drawn = familiesOf(fill!.bytes);
+  expect(drawn).toEqual(['_f0_0,Arial,"' + "F".repeat(176) + '"', "_f1_0,Georgia", "_f2_0"]);
+  expect(drawn.every(isSafeCssFontFamily)).toBe(true);
+  const rules = added(fill!.assets).join("\n");
+  for (const property of ["font-family", "--problem-font-family"]) {
+    expect(rules).toContain(`[style*=" ${property}: _f0_0"],`);
+    expect(rules).toContain(`{${property}:_f0_0,${family}\n!important}`);
+    expect(rules).toContain(`{${property}:_f2_0,${"F".repeat(200)}\n!important}`);
+  }
+  expect(rules, "a list that fits needs none").not.toContain("Georgia");
+  expect(report([glyph("方", "_f0_0, " + family)]).missingGlyphs, "the list as the page computes it").toHaveLength(1);
 });
 
 it("counts how many times a block shows a character on a page", async () => {

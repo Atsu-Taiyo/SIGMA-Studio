@@ -44,11 +44,6 @@ const CSS_UNSAFE_TOKEN = /(?:url\s*\(|(?:-webkit-)?image-set\s*\(|element\s*\(|@
 const SAFE_COLOR_FUNCTION = /^(?:rgb|rgba|hsl|hsla)\(\s*[-+.\d%\s,/]+\)$/iu;
 const SAFE_COLOR_HEX = /^#[\da-f]{3,8}$/iu;
 const SAFE_COLOR_KEYWORD = /^[a-z]+$/iu;
-/**
- * The names `sigma.cjs` puts ahead of a list in the copy it draws (`cli/print-fonts.ts`). The limit is for
- * the list a material stores, so they do not count toward it: the copy keeps every name of that list.
- */
-const DRAWING_COPY_NAMES = /^(?:_f\d{1,6},){1,4}/u;
 const SAFE_FONT_FAMILY = /^[\p{L}\p{N}\s,"'_.-]+$/u;
 
 /**
@@ -85,7 +80,7 @@ export function isSafeCssFontFamily(value: unknown): value is string {
     return false;
   }
   const trimmed = value.trim();
-  return trimmed.replace(DRAWING_COPY_NAMES, "").length <= MAX_FONT_FAMILY_LENGTH && SAFE_FONT_FAMILY.test(trimmed);
+  return trimmed.length <= MAX_FONT_FAMILY_LENGTH && SAFE_FONT_FAMILY.test(trimmed);
 }
 
 /**

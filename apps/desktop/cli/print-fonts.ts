@@ -45,8 +45,25 @@ export function withAbsentGlyph(assets: PrintAssets): PrintAssets {
     : asset]));
 }
 
-/** Adds `@font-face` copies of bundled faces, under another name and only for some characters, to the renderer's stylesheets. */
-function withCopies(assets: PrintAssets, copies: { name: string; face: string; characters: string[] }[]): PrintAssets {
+/**
+ * The renderer does not draw a list longer than a material can store. Where the copies' names make one longer,
+ * the document holds the names that fit, and these rules give the elements that show them the whole list.
+ */
+function wholeList(assets: PrintAssets, { stack, copies: [{ name }] }: { stack: string; copies: { name: string }[] }): string {
+  const properties = new Set(["font-family", "--sigma-math-text-font-family"]);
+  for (const [file, { bytes }] of assets) {
+    if (file.endsWith(".css")) for (const [, property] of bytes.toString("utf8").matchAll(/var\((--[\w-]*font-family)/gu)) properties.add(property);
+  }
+  // `font-family` is also the end of the others' names, so a property has to start the attribute or follow a separator.
+  return [...properties].map((property) => {
+    const selectors = [": ", ":"].flatMap((colon) => ['^="', '*=" ', '*=";'].map((before) => `[style${before}${property}${colon}${name}"]`));
+    // The line break keeps a quote the list leaves open from swallowing the next rule.
+    return `${selectors.join()}{${property}:${stack}\n!important}`;
+  }).join("\n");
+}
+
+/** Adds `@font-face` copies of bundled faces, under another name and only for some characters, and `rules` to the renderer's stylesheets. */
+function withCopies(assets: PrintAssets, copies: { name: string; face: string; characters: string[] }[], rules: string[] = []): PrintAssets {
   const copied = new Map(assets);
   for (const [sheet, { type, bytes }] of assets) {
     if (!sheet.startsWith("_next/") || !sheet.endsWith(".css")) continue;
@@ -66,7 +83,7 @@ function withCopies(assets: PrintAssets, copies: { name: string; face: string; c
         css.push(`@font-face{${rule};font-family:${name};unicode-range:${held.map(codePoint).join()}}`);
       }
     }
-    if (css.length) copied.set(sheet, { type, bytes: Buffer.concat([bytes, Buffer.from("\n" + css.join("\n"))]) });
+    if (css.length) copied.set(sheet, { type, bytes: Buffer.concat([bytes, Buffer.from("\n" + [...css, ...rules].join("\n"))]) });
   }
   return copied;
 }
@@ -85,7 +102,8 @@ export async function fillMissing(
   assets: PrintAssets,
   draw: (assets: PrintAssets, page: string, script: string) => Promise<CopyInspection>,
 ): Promise<{ fill?: { bytes: Buffer; assets: PrintAssets }; report: (remaining: Glyph[]) => FontReport }> {
-  type Family = { stack: string; font: string; glyphs: Glyph[]; own: Set<string>; copies: { name: string; face: string; characters: string[] }[] };
+  /** `stack`: the list as drawn; `fits`: as much of it as a document can hold. */
+  type Family = { stack: string; fits: string; font: string; glyphs: Glyph[]; own: Set<string>; copies: { name: string; face: string; characters: string[] }[] };
   const families = new Map<string, Family>();
   /** `remaining`: what the surface that is printed cannot draw. */
   const report = (remaining: Glyph[]): FontReport => {
@@ -118,7 +136,7 @@ export async function fillMissing(
   });
   mapFamilies((family) => {
     const found = families.has(key(family)) ? [] : glyphs.filter((glyph) => key(glyph.family) === key(family));
-    if (found.length) families.set(key(family), { stack: family, font: "", glyphs: found, own: new Set(), copies: [] });
+    if (found.length) families.set(key(family), { stack: family, fits: family, font: "", glyphs: found, own: new Set(), copies: [] });
     return undefined;
   });
   if (!families.size) return { report };
@@ -145,19 +163,23 @@ export async function fillMissing(
       const characters = [...left].filter((character) => drawable.get(face)!.has(character));
       if (!characters.length) continue;
       for (const character of characters) left.delete(character);
-      family.copies.push({ name: `_f${index}${family.copies.length}`, face, characters });
+      family.copies.push({ name: `_f${index}_${family.copies.length}`, face, characters });
     }
-    family.font = family.stack.split(/,(?=(?:[^"']*["'][^"']*["'])*[^"']*$)/u)[0].trim().replace(/["']/g, "");
+    const names = family.stack.split(/,(?=(?:[^"']*["'][^"']*["'])*[^"']*$)/u);
+    family.font = names[0].trim().replace(/["']/g, "");
     const fills = family.copies.some((copy) => family.glyphs.some(({ character, drawn }) => !drawn && copy.characters.includes(character)));
     if (!fills) family.copies = [];
-    // The CSS safety limit does not count these names (`css-safety.ts`), so the list stays whole.
-    family.stack = [...family.copies.map(({ name }) => name), family.stack].join();
+    names.unshift(...family.copies.map(({ name }) => name));
+    family.stack = names.join();
+    while (!isSafeCssFontFamily(names.join())) names.pop();
+    family.fits = names.join();
   }
   const filled = [...families.values()].filter(({ copies }) => copies.length);
   return filled.length ? {
     fill: {
-      bytes: Buffer.from(mapFamilies((family) => families.get(key(family))?.stack)),
-      assets: withCopies(assets, filled.flatMap(({ copies }) => copies)),
+      bytes: Buffer.from(mapFamilies((family) => families.get(key(family))?.fits)),
+      assets: withCopies(assets, filled.flatMap(({ copies }) => copies),
+        filled.filter(({ stack, fits }) => fits !== stack).map((family) => wholeList(assets, family))),
     },
     report,
   } : { report };

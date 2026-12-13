@@ -481,18 +481,30 @@ test("filling a character leaves the rest to the material's own fonts: a □ tha
   }).toArrayBuffer()));
   const bare = bareLinux();
   const square = "'Sigma Test Square'";
-  const long = `Arial,"${"Unknown ".padEnd(200 - 'Arial,"",'.length - square.length, "Z")}",${square}`;
-  expect(long).toHaveLength(200);
+  const longest = (first: string) => `${first},"${"Unknown ".padEnd(200 - `${first},"",`.length - square.length, "Z")}",${square}`;
+  const long = longest("Arial");
+  const numbers = longest('"Courier New"');
+  for (const list of [long, numbers]) expect(list).toHaveLength(200);
   const styled = (value: string, fontFamily: string): InlineNode => ({ type: "text", text: value, fontFamily });
   const draw = async (second: string) => {
     const name = `own-${second.length}`;
     const doc = worksheet(1);
     doc.content = [
       paragraph("square", [styled("A□AAA", square)]), paragraph("tail", [styled("A\uE123A", long)]),
-      // A problem's own list has to pass the 200-character limit to be drawn.
-      { type: "problem", id: "problem", tags: [], hints: [], solution: [], lead: [], prompt: [paragraph("prompt", [text("A\uE123A")])], fontFamily: long, numbering: { enabled: false } },
-      paragraph("second", [styled(second, square), styled(second, long)], { pagination: { break: true } }),
+      // The renderer does not draw a longer list than these on a problem, its number or a figure.
+      { type: "problem", id: "problem", tags: [], hints: [], solution: [], lead: [], prompt: [paragraph("prompt", [text("A\uE123A")])], fontFamily: long, numbering: { enabled: true, fontFamily: numbers } },
+      paragraph("figures", [styled("A", square)]),
+      paragraph("second", [styled(second, square), styled(second, long), styled(second, numbers)], { pagination: { break: true } }),
     ];
+    const cell = (index: number, children: InlineNode[]) => ({ id: `cell_${index}`, rowId: "row", columnId: `column_${index}`, content: [paragraph(`cell_text_${index}`, children)] });
+    doc.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [{
+      id: "table", type: "tableShape", x: 0, y: 0, anchor: { type: "block", blockId: "figures", dx: 0, dy: 40 },
+      props: { w: 240, h: 40, table: {
+        version: 1, kind: "plain", columns: [0, 1].map(index => ({ id: `column_${index}`, width: { mode: "fixed", value: 120 } })),
+        rows: [{ id: "row", height: { mode: "fixed", value: 40 } }], cells: [cell(0, [text("A\uE123A")]), cell(1, [styled("A\uE123A", long)])],
+        grid: { borderColor: "#334155", borderWidth: 1 }, defaultCellStyle: { fontSize: 12, fontFamily: long },
+      } },
+    }] } };
     const file = path.join(directory, `${name}.sigma`);
     const images = path.join(directory, name);
     writeFileSync(file, JSON.stringify(doc));
@@ -507,9 +519,11 @@ test("filling a character leaves the rest to the material's own fonts: a □ tha
   expect(readable.data).not.toHaveProperty("fontFallbacks");
   expect(filled.data.fontFallbacks).toEqual([
     { font: "Sigma Test Square", fallback: "M PLUS 1p", page: 2, id: "second" }, { font: "Arial", fallback: "M PLUS 1p", page: 2, id: "second" },
+    { font: "Courier New", fallback: "M PLUS 1p", page: 2, id: "second" },
   ]);
   for (const { data } of [readable, filled]) expect(data).not.toHaveProperty("missingGlyphs");
-  expect(filled.text).toEqual(["A□AAA" + "A\uE123A".repeat(2), "A日本語AA日本語A"]);
+  expect(filled.text[0]!.split("A\uE123A"), "body, problem and two cells").toHaveLength(5);
+  expect(filled.text[1]).toBe("A日本語A".repeat(3));
   expect(filled.fonts).toEqual(readable.fonts);
   expect(filled.image.equals(readable.image), "the first page, pixel for pixel").toBe(true);
 });
