@@ -1,16 +1,25 @@
+import { execFileSync } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { namedColors } from "@csstools/color-helpers";
 import katex from "katex";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readTexCharacters } from "./tex-project";
-import { FONT_SWITCHES, MATH_CHARACTERS, createNativeTexMath as createMath, TEX_MATH_COMMANDS, texColor,
+import { DRAWN_COMMANDS, FONT_SWITCHES, MATH_CHARACTERS, createNativeTexMath as createMath, TEX_MATH_COMMANDS, texColor,
   type TexCharacters } from "./tex-project-math";
 import { CHARACTER_KINDS, TEX_MATH_PREAMBLE, TEX_MATH_SAMPLES } from "../tests/helpers/tex-math-samples";
 import { prepareTexProjectFonts } from "../tests/helpers/tex-project-fonts";
+import { createMathRenderEnvironment } from "@/lib/math-environment";
+import { convertLatexToMarkupCached } from "@/lib/math-tex";
 
 const raw = String.raw;
 let fonts: string;
 let characters: TexCharacters;
+/** The engine in node-tikzjax lacks the small sizes of the bold math fonts, and main.tex defines \vv. */
+const TEX_PREAMBLE = raw`\newcommand{\vv}[1]{\overrightarrow{#1}}\DeclareFontShape{OML}{cmm}{b}{it}{<->cmmib10}{}\DeclareFontShape{OMS}{cmsy}{b}{n}{<->cmbsy10}{}`;
+/** What TeX typesets, from a process of its own: a formula that keeps the engine busy forever ends with the limit. */
+const tex2svg = (source: string) => execFileSync(process.execPath, ["-e", `require("node-tikzjax").default(require("fs").readFileSync(0, "utf8"), ${
+  JSON.stringify({ texPackages: { amsmath: "", amssymb: "" }, addToPreamble: TEX_PREAMBLE })}).then(svg => process.stdout.write(svg))`],
+{ input: source, encoding: "utf8", cwd: import.meta.dirname, timeout: 30_000, killSignal: "SIGKILL", maxBuffer: 2 ** 24 }).replace(/ id="[^"]*"/g, "");
 const createNativeTexMath = (preamble: string) => createMath(preamble, characters);
 
 beforeAll(async () => {
@@ -203,26 +212,120 @@ describe("executable math in an editable TeX project", () => {
     expect(math.formula(raw`\pair 12`)).toBe(raw`\SigmaUserpair 12`);
   });
 
-  it("declares for a set of formulas every macro their TeX calls, and no macro they do not reach", () => {
-    const preamble = TEX_MATH_PREAMBLE + [
-      raw`\newcommand{\inner}[1]{\vectorbold{#1}}`, raw`\newcommand{\outer}[1]{\inner{#1}+\inner{y}}`, raw`\newcommand{\unused}{\outer{8675309}}`,
-      raw`\newcommand{\ping}{\pong}`, raw`\newcommand{\pong}{\ping}`,
-    ].join("\n");
-    const math = createNativeTexMath(preamble);
-    const names = (tex: string) => Array.from(tex.matchAll(/\\newcommand\{\\SigmaUser([a-zA-Z]+)\}/g), match => match[1]);
-    const all = math.declarations.split("\n");
-    for (const sample of [...TEX_MATH_SAMPLES, raw`\outer x`, raw`\frac{\outer{\inner 1}}2`]) {
-      const declarations = math.declarationsFor([sample]);
-      const tex = [math.formula(sample) ?? "", declarations].join("\n");
-      for (const [, name] of tex.matchAll(/\\SigmaUser([a-zA-Z]+)/g)) expect(names(declarations), sample).toContain(name);
-      // The same lines, in the same order, as the whole material declares.
-      expect(all.filter(line => declarations.split("\n").includes(line)).join("\n"), sample).toBe(declarations);
-      expect(declarations, sample).not.toContain("8675309");
+  it("leaves a comment and \\verb to the original appearance, also where expanding a macro would drop the sign of one", () => {
+    const math = createNativeTexMath([
+      raw`\newcommand{\answer}{8675309}`, raw`\newcommand{\first}[2]{#1}`,
+      "\\newcommand{\\noted}{\\first{x}% \\answer\n{y}}", raw`\newcommand{\literal}{\first{x}{\verb|}\answer{|}}`,
+    ].join("\n"));
+    for (const value of [
+      raw`x=1 % \answer`, "x % \\answer\n+1", "\\begin{aligned}a\\\\% \\answer\n\\end{aligned}", raw`\verb|\answer|`, raw`\verb\TAG\% \answer`,
+      // Read as commands and braces, the text of these would leave \answer to typeset.
+      "\\first{x}% \\answer\n{y}", "\\first{x}{y % } \\answer {\n}", raw`\noted`,
+      raw`\first{x}{\verb|}\answer{|}`, raw`\first{x}{\verb*|}\answer{|}`, raw`\literal`,
+    ]) expect(math.formula(value), value).toBeNull();
+    // `\%` starts no comment.
+    expect(math.formula(raw`\first{5\%}{y}`)).toBe(raw`\SigmaUserfirst{5\%}{y}`);
+  });
+
+  describe("with its document macros expanded", () => {
+    const MACROS: Readonly<Record<string, [args: number, def: string]>> = {
+      two: [0, "12"], va: [0, raw`\boldsymbol{a}`], vel: [0, raw`\vec{v}`], half: [0, raw`\frac12`], R: [0, raw`\mathbb{R}`], k: [0, "k"],
+      plus: [0, "+"], dx: [0, raw`\,dx`], sumk: [0, raw`\sum_{k=1}^{n}`], limn: [0, raw`\lim_{n\to\infty}`], op: [0, raw`\sum`],
+      sq: [1, "#1^2"], size: [1, raw`\left|#1\right|`], pair: [2, raw`\frac{#1}{#2}`], first: [2, "#1"], blankbox: [1, raw`\boxed{\quad}`],
+      red: [0, raw`\color{red}`], paint: [1, raw`\color{red}#1`], small: [0, raw`\scriptstyle`], unbraced: [0, raw`\frac\two3`],
+      id: [1, "#1"], three: [3, "#1#2"], nil: [0, ""], over: [2, raw`\overset{#1}{#2}`], nest: [0, raw`\blankbox\id\two`], twice: [1, raw`\blankbox{#1}\three{#1} {\two}{#1}`],
+    };
+    const preamble = Object.entries(MACROS).map(([name, [args, def]]) => `\\newcommand{\\${name}}[${args}]{${def}}`).join("\n");
+
+    it("writes the expansion only where it reads as the call does, and keeps the original appearance elsewhere", () => {
+      const math = createNativeTexMath(preamble);
+      const expanded = (source: string) => math.formula(source, { expand: true });
+      for (const [source, tex] of Object.entries({
+        [raw`\hat{\va}+\frac1{\two}`]: raw`\hat{\boldsymbol{a}}+\frac1{12}`, [raw`a\plus\R^2`]: raw`a+\mathbb{R}^2`, [raw`x^\k\sumk\va`]: raw`x^k\sum_{k=1}^{n}\boldsymbol{a}`,
+        [raw`\sqrt{2}\half\dx`]: raw`\sqrt{2}\frac12\,dx`, [raw`\phantom{42}`]: raw`\phantom{42}`, [raw`\phantom{42}\two`]: raw`\phantom{42}12`,
+      })) expect(expanded(source), source).toBe(tex);
+      for (const source of [
+        // The command would take the start of the text, not all of it. LaTeX stops at the first two.
+        raw`\hat\va`, raw`\frac1\va`, raw`\frac\two3`, raw`\sqrt[3]\two`, raw`x^\two`, raw`x_\half`, raw`\phantom\two`, raw`\unbraced`,
+        // The color, the size and the limits would differ from the editor's.
+        raw`\red x`, raw`\paint{x}+y`, raw`\small x`, raw`\displaystyle\op_{k}^{n}`,
+        // Invisible, so the text would be the only place that states it.
+        raw`\phantom{\two}`, raw`\hphantom{\two}`, raw`\vphantom{x\two}`, raw`\phantom{1}\phantom{\two}`,
+        // The editor drops \two with the argument it belongs to there, and TeX typesets it.
+        raw`\blankbox\id\two`, raw`\blankbox\sqrt{\two}`, raw`\first{x}^{\two}`, raw`\three{a} {\two} {c}`, raw`\first{h}\id{\two}`, raw`\nest`, raw`\twice{x}`,
+        raw`\blankbox{}{\two}`, raw`\first{x}{}\two`, raw`\first{\three{a}{}{c}}{y}\two`,
+        // Not all of these leak, but every call has the one form both read alike.
+        raw`\blankbox\two`, raw`\blankbox {\two}`, raw`\first x{\two}`,
+        // The editor draws nothing of \two here.
+        raw`x+\overset{\two}{}`, raw`\underset{\two}{ }`, raw`\overset{\two}{\nil}`, raw`\over{\two}{\,}`, raw`\overset{\two}{\boxed{\color{red}}}`, raw`\overset{\vv{}}{\two}`,
+        raw`\overset{\overset{x}{\not}}{\two}`,
+        raw`\operatorname{}^{\two}`, raw`\operatorname*{\nil}_{\two}`, raw`\cfrac[\k]{1}{2}`, raw`\smash[\k]{x}`, raw`\begin{array}{|}\two\end{array}`,
+        raw`\substack{x}\underbrace{x}_{\two}^{y}`, raw`\underbrace{x}_{\two}'`,
+      ]) expect(expanded(source), source).toBeNull();
+      for (const source of [
+        raw`\blankbox{\two}`, raw`\first{x}{\two}`, raw`\three{a}{\two}{c}`, raw`\over{\two}{\va}`, raw`\overset{\two}{=}`, raw`\underset{\two}{\sum}`, raw`\overset{\frown}{\mathrm{AB}}+\two`,
+        raw`\underset{x\to0}{\lim}\two`, raw`\overset{f}{\rightarrow}\va`, raw`\overset{(1)}{\iff}\two`, raw`\underset{x}{\max}\two`, raw`\overset{(1)}{\leq}\two`, raw`\overset{(1)}{\not=}\two`,
+        raw`\operatorname{ab}^{\two}`, raw`\operatorname*{ab}_{\two}`, raw`\cfrac{1}{\two}`, raw`\smash{\two}`, raw`\underbrace{x}_{\two}`, raw`\begin{array}{|c|}\two\end{array}`, raw`\vv{\two}`,
+      ]) expect(expanded(source), source).not.toBeNull();
+      for (const sample of TEX_MATH_SAMPLES) expect(expanded(sample), sample).toBe(math.formula(sample));
+    });
+
+    /** Formulas of calls, commands and characters, the same ones for a seed. */
+    function* randomFormulas(seed: number, characters: readonly string[], argument: (nested: () => string, pick: (values: readonly string[]) => string) => string) {
+      const pick = (values: readonly string[]) => values[(seed = (seed * 48271) % 2147483647) % values.length];
+      const args: Record<string, number> = { ...Object.fromEntries(Object.entries(MACROS).map(([name, [count]]) => [name, count])),
+        frac: 2, binom: 2, overset: 2, underset: 2, sqrt: 1, hat: 1, overline: 1, boxed: 1, mathbf: 1, underbrace: 1, operatorname: 1, vv: 1 };
+      const formula = (depth: number): string => {
+        const kind = pick(["character", "macro", "command"]);
+        if (kind === "character") return pick(characters);
+        const name = pick(Object.keys(args).filter(name => Object.hasOwn(MACROS, name) === (kind === "macro")));
+        return `\\${name}${Array.from({ length: args[name] }, () => argument(() => depth ? formula(depth - 1) : pick(characters), pick)).join("") || " "}`;
+      };
+      while (true) yield formula(2) + formula(2);
     }
-    expect(names(math.declarationsFor([raw`\outer{x}`]))).toEqual(["vectorbold", "inner", "outer"]);
-    expect(names(math.declarationsFor([raw`\ping`]))).toEqual(["ping", "pong"]);
-    expect(math.declarationsFor([raw`x+\outers+\sin\\outer`, "outer"])).toBe("");
-    expect(math.declarationsFor(names(math.declarations).map(name => `\\${name}`))).toBe(math.declarations);
+
+    it("typesets random formulas in TeX exactly as with the calls", () => {
+      const math = createNativeTexMath(preamble);
+      const formulas: { call: string; text: string }[] = [];
+      let pictures = 0;
+      for (const source of randomFormulas(11, ["x", "2", "+", "=", raw`\alpha `, raw`\cdot `, "f(x)"],
+        (nested, pick) => pick(["", "", "1"]) ? " " + pick(["3", "n", raw`\two`, raw`\va`, raw`\k`, raw`\R`]) : `{${nested()}}`)) {
+        const call = math.formula(source);
+        const text = math.formula(source, { expand: true });
+        if (call === null || call === text) continue;
+        if (text === null) pictures++;
+        else if (formulas.push({ call, text }) === 80) break;
+      }
+      const typeset = (form: "call" | "text") => tex2svg([
+        raw`\begin{document}\begin{tikzpicture}`, ...(form === "call" ? math.declarations.split("\n") : []),
+        ...formulas.map((formula, row) => raw`\node at (0,${row}) {$\displaystyle ${formula[form]}$};`), raw`\end{tikzpicture}\end{document}`,
+      ].join("\n"));
+      expect(typeset("text")).toBe(typeset("call"));
+      expect(pictures).toBeGreaterThan(20);
+    }, 90_000);
+
+    it("writes no value the editor does not draw, however the arguments of a random formula are written", () => {
+      const value = "8675309";
+      const answer = raw`\newcommand{\answer}{${value}}`;
+      const math = createNativeTexMath(`${preamble}\n${answer}`);
+      const environment = createMathRenderEnvironment(`${preamble}\n${answer}`);
+      const count = (text: string) => text.split(value).length - 1;
+      const drawn = (source: string) => count(convertLatexToMarkupCached(source, environment).replace(/<[^>]*>/g, ""));
+      for (const name of DRAWN_COMMANDS) for (const source of [`\\overset{\\answer}{\\${name}}`, `\\underset{\\answer}{\\${name}}`, `\\overset{x}{\\${name}}\\answer`]) {
+        expect([count(math.formula(source, { expand: true }) ?? ""), drawn(source)], source).toEqual([1, 1]);
+      }
+      let tried = 0;
+      let stated = 0;
+      for (const source of randomFormulas(23, ["x", "+", raw`\answer `, raw`\answer `, raw`\nil `, raw`\, `, "^2"], (nested, pick) =>
+        pick([`{${nested()}}`, `{${nested()}}`, `{${nested()}}`, `{${nested()}}`, ` {${nested()}}`, nested(), "{}", "{ }"]))) {
+        if (++tried > 6000) break;
+        const tex = math.formula(source, { expand: true });
+        if (!tex?.includes(value)) continue;
+        stated++;
+        expect(drawn(source), `${source} as ${tex}`).toBeGreaterThanOrEqual(count(tex));
+      }
+      expect(stated).toBeGreaterThan(300);
+    });
   });
 
   it("maps each symbol to a listed command KaTeX draws identically", () => {
