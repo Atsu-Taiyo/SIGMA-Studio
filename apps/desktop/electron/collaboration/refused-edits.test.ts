@@ -790,3 +790,66 @@ describe("following the server's version while the material is in use (review of
     for (const text of PRIVATE) expect(rewritten).not.toContain(text);
   });
 });
+
+// Two references to one target differ in a mark (`repeated-references.ts`). Two people who move one reference to
+// different places at once give it to both, a document the server refuses and no app can read.
+describe("a reference two people moved to different places at once", () => {
+  const run = () => ({ type: "text", text: "鉄則1", reference: { kind: "document", id: "catalog_99999999-9999-4999-8999-999999999999#r1" } });
+  const move = (id: string) => (document: ObjectValue) => {
+    withParagraph(document, "p_shared", "共有教材の本文");
+    (document.content as ObjectValue[]).push({ type: "paragraph", id, children: [run()] });
+  };
+  const withReference = () => {
+    const server = sharedServer();
+    const written = replica(server.remote.snapshot())((document) => { (document.content as ObjectValue[]).find(({ id }) => id === "p_shared")!.children = [run()]; });
+    server.remote.applyUpdate(written);
+    return server;
+  };
+  const references = (document: unknown) => [...JSON.stringify(document).matchAll(/"id":"(catalog_[^"]+)"/g)].map(([, id]) => id);
+  const expectBoth = (document: unknown) => {
+    const ids = references(document);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
+    expect(JSON.stringify(document)).toContain("p_mine");
+    expect(JSON.stringify(document)).toContain("p_theirs");
+  };
+
+  it("reaches the server from an edit that waited on this device, and the journal can be read back", async () => {
+    const server = withReference();
+    const mine = replica(server.remote.snapshot())(move("p_mine"));
+    const theirs = replica(server.remote.snapshot())(move("p_theirs"));
+    const app = await start(server, { pending: [mine] });
+    server.remote.applyUpdate(theirs);
+    await app.sessions.flush("file", true);
+    expectBoth(server.remote.project());
+    expectBoth(app.sessions.project("file"));
+    expect(app.internal.sessions.get("file")!.journal.outbox()).toEqual([]);
+    expect(app.lastStatus()).toMatchObject({ status: "saved", detail: { pendingOperations: 0 } });
+    await app.close();
+    const restarted = await start(server, { directory: app.directory });
+    await restarted.sessions.flush("file", true);
+    expectBoth(restarted.sessions.project("file"));
+    expect(restarted.sessions.project("file")).toEqual(server.remote.project());
+  });
+
+  it("is saved when the window made its edit before it heard of the other one", async () => {
+    const server = withReference();
+    const edit = replica(server.remote.snapshot());
+    const theirs = replica(server.remote.snapshot())(move("p_theirs"));
+    const app = await start(server);
+    server.remote.applyUpdate(theirs);
+    await app.sessions.flush("file", true);
+    const given = app.events.filter((event) => event.type === "update").length;
+    await app.sessions.update("file", toBase64(edit(move("p_mine"))), randomUUID(), "manual", 1);
+    expectBoth(app.sessions.project("file"));
+    // The window hears of the mark its edit got.
+    const [echo] = app.events.filter((event) => event.type === "update").slice(given);
+    const window = new SharedDocument(server.remote.snapshot());
+    window.applyUpdate(fromBase64(echo.type === "update" ? echo.update : ""));
+    expect(window.project()).toEqual(app.sessions.project("file"));
+    window.destroy();
+    await app.sessions.flush("file", true);
+    expect(server.remote.project()).toEqual(app.sessions.project("file"));
+    expect(app.lastStatus()).toMatchObject({ status: "saved" });
+  });
+});

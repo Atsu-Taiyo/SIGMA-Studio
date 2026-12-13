@@ -8,7 +8,17 @@ import type { TranslationsOf } from "../types";
  * **訳語ではなく英語話者が実際に打つ語**を独自に並べてある。
  */
 export const editor = {
-  reference: {"choose": "Reference a document or material", "document": "Document", "material": "Material", "empty": "No matches", "unavailable": "The referenced material is unavailable"},
+  reference: {"choose": "Reference a document or material", "document": "Document", "material": "Material", "empty": "No matches",
+    failedTitle: "Could not open the reference",
+    failure: {
+      signInRequired: "The reference points to a shared document. Sign in, then open it again.",
+      noAccess: "This account cannot open the shared document. It is not shared with you, is no longer shared, or was deleted.",
+      offline: "The shared document cannot be opened because the sharing server cannot be reached. Check your connection, then open it again.",
+      documentMissing: "The document is not on this device. It was deleted, or it is only on another device. Reference a shared document instead to open it on other devices.",
+      materialMissing: "The material is not on this device. It was deleted, or it is only on another device.",
+      failed: "The document could not be loaded. Wait a moment, then open it again.",
+    },
+  },
   problemLibrary: {
     provenance: "Source: Juken Math / {{url}}",
     categories: { integers: "Integers", algebra: "Algebra", geometry: "Geometry", complex: "Complex plane", calculus: "Calculus", probability: "Probability", sequences: "Sequences" },

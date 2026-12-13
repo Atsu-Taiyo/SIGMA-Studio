@@ -10,6 +10,7 @@ import { normalizeDocumentTitleText, resolveDocumentTitle } from "@/lib/document
 import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
 import type { LocalSigmaDocStore } from "../local-sigma-doc-store";
 import { REPAIR_RESERVE_BYTES, SharedDocument } from "../../src/features/collaboration/model/shared-document";
+import { isRepeatedIdError, separateMergedReferences } from "../../src/features/collaboration/model/repeated-references";
 import { repairIdsForSharing } from "../../src/features/collaboration/model/shareable-ids";
 import {
   fromBase64,
@@ -1129,14 +1130,20 @@ export class CollaborationSessions {
         throw new Error("READ_ONLY");
       this.status(fileId, "local-saving");
       try {
-        const update = fromBase64(encoded);
-        const candidate = session.journal.document.prepareUpdate(
-          update,
+        const check = (content: Uint8Array) => session.journal.document.prepareUpdate(
+          content,
           (document) => {
             parseSigmaDocument(document);
           },
-        );
-        candidate.destroy();
+        ).destroy();
+        let update = fromBase64(encoded);
+        try {
+          check(update);
+        } catch (error) {
+          if (!isRepeatedIdError(error)) throw error;
+          update = withSeparateReferences(session.journal.document, update);
+          check(update);
+        }
         await this.adoptForeignAssets(fileId, updateAssetReferences([update]));
         const identity: OperationIdentity = {
           operationId,
@@ -1146,7 +1153,7 @@ export class CollaborationSessions {
         const title = session.journal.document.title();
         await session.journal.append(update, identity, true);
         if (reportTitle) await this.titleChanged(fileId, title, kind !== "manual");
-        this.emit({ type: "update", fileId, epoch: session.journal.binding.epoch, update: encoded, identity });
+        this.emit({ type: "update", fileId, epoch: session.journal.binding.epoch, update: toBase64(update), identity });
         // Refused edits keep saying so (and where to look) until they are tried again.
         this.status(fileId, session.refusal ? "sync-rejected" : "local-saved");
         void this.backgroundFlush(fileId);
@@ -1405,19 +1412,32 @@ export class CollaborationSessions {
       const update = fromBase64(encoded, MAX_DOCUMENT_BYTES);
       // Snapshots/differences may be larger than a single outbound edit.
       const candidate = new SharedDocument(session.journal.document.snapshot());
+      let separated: Uint8Array | undefined;
       try {
         candidate.applyUpdate(update);
-        parseSigmaDocument(candidate.project());
+        try {
+          parseSigmaDocument(candidate.project());
+        } catch (error) {
+          // The server's own document never repeats a reference: an edit waiting on this device does.
+          if (!isRepeatedIdError(error) || session.role === "viewer") throw error;
+          separated = separateMergedReferences(candidate);
+          parseSigmaDocument(candidate.project());
+        }
       } finally {
         candidate.destroy();
       }
       if (update.length <= 2) return;
+      // This device's own edit, sent after the ones it follows from. Kept first: without `update` it changes
+      // nothing yet, while `update` without it could not be read back after a stop between the two.
+      if (separated) await session.journal.append(separated, { operationId: randomUUID(), actorId: this.registry.files[fileId].actorId, kind: "manual" }, true);
       await session.journal.append(update, identity, false);
       let approvalIds: string[] | undefined;
       if (identity.kind === "ai" && identity.actorId === this.registry.files[fileId].actorId && /^[0-9a-f-]{36}$/i.test(identity.operationId)) {
         try { approvalIds = JSON.parse(await fs.readFile(path.join(session.journal.directory, `approval-${identity.operationId}.json`), "utf8")) as string[]; } catch { /* A different local window may not own this private proposal. */ }
       }
-      this.emit({ type: "update", fileId, epoch: session.journal.binding.epoch, update: encoded, identity, approvalIds }, this.approvalWindows.get(identity.operationId));
+      const shown = separated ? toBase64(mergeOperationUpdates([update, separated])) : encoded;
+      this.emit({ type: "update", fileId, epoch: session.journal.binding.epoch, update: shown, identity, approvalIds }, this.approvalWindows.get(identity.operationId));
+      if (separated) void this.backgroundFlush(fileId);
     });
   }
   private async connect(fileId: string): Promise<void> {
@@ -2920,6 +2940,17 @@ export class CollaborationSessions {
   }
 }
 
+/** `update`, with marks of their own for the references it repeats with edits its window had not received. */
+function withSeparateReferences(document: SharedDocument, update: Uint8Array): Uint8Array {
+  const candidate = new SharedDocument(document.snapshot());
+  try {
+    candidate.applyUpdate(update);
+    const separated = separateMergedReferences(candidate);
+    return separated ? mergeOperationUpdates([update, separated]) : update;
+  } finally {
+    candidate.destroy();
+  }
+}
 /**
  * The first shared state of a local document. A document imported from the problem library repeats
  * IDs, which the shared model refuses (`DUPLICATE_ID`), so those are made unique here; every later

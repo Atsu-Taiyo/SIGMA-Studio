@@ -43,6 +43,7 @@ import {
 import { shareProjection } from "./projection";
 import { textBlockComesFirst } from "./text-block-order";
 import { deletedEntityIds, reassignDeletedEntityIds } from "../model/reinserted-ids";
+import { isRepeatedIdError, separateMergedReferences, separateReferences } from "../model/repeated-references";
 import { createId } from "@/lib/id";
 import { collaborationAvatarSource } from "../model/profile-avatar";
 import { countPerformanceEvent, measurePerformance } from "@/lib/performance";
@@ -308,6 +309,7 @@ export class RendererDocumentSession implements DocumentSession {
       // The editing surface reported its caret under the id it still holds.
       this.selection = { anchor: this.currentTextPoint(this.selection.anchor), head: this.currentTextPoint(this.selection.head) };
     }
+    separateReferences(before as unknown as ObjectValue, next);
     const figures = listChangedFigures(before, after);
     const write = () => this.shared.change(JSON.parse(JSON.stringify(before)) as ObjectValue, next);
     if (derived) {
@@ -364,6 +366,15 @@ export class RendererDocumentSession implements DocumentSession {
       if (written) keep(written);
     }
   }
+  /** Gives the references that a merge or an undo made one their own marks again. `keep` gets what it wrote. */
+  private separateMergedReferences(keep: (written: Step) => void = () => {}): void {
+    if (!this.writable) return;
+    try {
+      this.project();
+    } catch (error) {
+      if (isRepeatedIdError(error)) this.writeApart(() => separateMergedReferences(this.shared), keep);
+    }
+  }
   restore(direction: "undo" | "redo"): SigmaDocument | null {
     if (!this.writable) return null;
     this.kind = direction;
@@ -376,7 +387,10 @@ export class RendererDocumentSession implements DocumentSession {
       followSelection();
       // What takes this step back takes these images away again.
       const reverse = (direction === "undo" ? this.undo.redoStack : this.undo.undoStack).at(-1);
-      if (item && reverse) this.writeApart(() => putBackImages(this.shared, this.project()), (written) => joinStep(reverse, written));
+      if (item && reverse) {
+        this.separateMergedReferences((written) => joinStep(reverse, written));
+        this.writeApart(() => putBackImages(this.shared, this.project()), (written) => joinStep(reverse, written));
+      }
       if (item) this.offerRepair();
       const ids = this.activeApprovalIds;
       const storage = getDesktopBridge()?.storage;
@@ -442,6 +456,7 @@ export class RendererDocumentSession implements DocumentSession {
     followSelection();
     this.activeApprovalIds = undefined;
     if (ownApproval) this.undo.stopCapturing();
+    if (version !== this.projectionVersion) this.separateMergedReferences();
     if (beforeApproval) this.noteStepFigures(listChangedFigures(beforeApproval, this.project()));
     // Main persistence and the server both echo local updates. Yjs already
     // deduplicates them; do not re-project or synchronously render that echo.

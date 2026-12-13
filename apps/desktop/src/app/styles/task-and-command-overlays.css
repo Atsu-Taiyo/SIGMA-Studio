@@ -550,6 +550,13 @@
   visibility: hidden;
 }
 
+/* A reference is drawn as a link for the click that opens it. Paper has nothing to click: the text is
+ * printed in its own colour, with the underline its author gave it and no other. */
+.paged-render .document-reference {
+  color: inherit;
+  text-decoration: none;
+}
+
 /* No layout override on `.page-stack`: the staged canvas must lay out under exactly the
  * same CSS as the editor, or its measurements are not the editor's measurements. The
  * page windows compensate for the stack's padding and centring by measuring where the
