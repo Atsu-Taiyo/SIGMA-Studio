@@ -4,7 +4,7 @@ import { namedColors } from "@csstools/color-helpers";
 import katex from "katex";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readTexCharacters } from "./tex-project";
-import { FONT_SWITCHES, MATH_CHARACTERS, createNativeTexMath as createMath, TEX_MATH_COMMANDS, texColor,
+import { DRAWN_COMMANDS, FONT_SWITCHES, MATH_CHARACTERS, createNativeTexMath as createMath, TEX_MATH_COMMANDS, texColor,
   type TexCharacters } from "./tex-project-math";
 import { CHARACTER_KINDS, TEX_MATH_PREAMBLE, TEX_MATH_SAMPLES } from "../tests/helpers/tex-math-samples";
 import { prepareTexProjectFonts } from "../tests/helpers/tex-project-fonts";
@@ -258,11 +258,13 @@ describe("executable math in an editable TeX project", () => {
         raw`\blankbox\two`, raw`\blankbox {\two}`, raw`\first x{\two}`,
         // The editor draws nothing of \two here.
         raw`x+\overset{\two}{}`, raw`\underset{\two}{ }`, raw`\overset{\two}{\nil}`, raw`\over{\two}{\,}`, raw`\overset{\two}{\boxed{\color{red}}}`, raw`\overset{\vv{}}{\two}`,
+        raw`\overset{\overset{x}{\not}}{\two}`,
         raw`\operatorname{}^{\two}`, raw`\operatorname*{\nil}_{\two}`, raw`\cfrac[\k]{1}{2}`, raw`\smash[\k]{x}`, raw`\begin{array}{|}\two\end{array}`,
         raw`\substack{x}\underbrace{x}_{\two}^{y}`, raw`\underbrace{x}_{\two}'`,
       ]) expect(expanded(source), source).toBeNull();
       for (const source of [
         raw`\blankbox{\two}`, raw`\first{x}{\two}`, raw`\three{a}{\two}{c}`, raw`\over{\two}{\va}`, raw`\overset{\two}{=}`, raw`\underset{\two}{\sum}`, raw`\overset{\frown}{\mathrm{AB}}+\two`,
+        raw`\underset{x\to0}{\lim}\two`, raw`\overset{f}{\rightarrow}\va`, raw`\overset{(1)}{\iff}\two`, raw`\underset{x}{\max}\two`, raw`\overset{(1)}{\leq}\two`, raw`\overset{(1)}{\not=}\two`,
         raw`\operatorname{ab}^{\two}`, raw`\operatorname*{ab}_{\two}`, raw`\cfrac{1}{\two}`, raw`\smash{\two}`, raw`\underbrace{x}_{\two}`, raw`\begin{array}{|c|}\two\end{array}`, raw`\vv{\two}`,
       ]) expect(expanded(source), source).not.toBeNull();
       for (const sample of TEX_MATH_SAMPLES) expect(expanded(sample), sample).toBe(math.formula(sample));
@@ -308,6 +310,10 @@ describe("executable math in an editable TeX project", () => {
       const math = createNativeTexMath(`${preamble}\n${answer}`);
       const environment = createMathRenderEnvironment(`${preamble}\n${answer}`);
       const count = (text: string) => text.split(value).length - 1;
+      const drawn = (source: string) => count(convertLatexToMarkupCached(source, environment).replace(/<[^>]*>/g, ""));
+      for (const name of DRAWN_COMMANDS) for (const source of [`\\overset{\\answer}{\\${name}}`, `\\underset{\\answer}{\\${name}}`, `\\overset{x}{\\${name}}\\answer`]) {
+        expect([count(math.formula(source, { expand: true }) ?? ""), drawn(source)], source).toEqual([1, 1]);
+      }
       let tried = 0;
       let stated = 0;
       for (const source of randomFormulas(23, ["x", "+", raw`\answer `, raw`\answer `, raw`\nil `, raw`\, `, "^2"], (nested, pick) =>
@@ -316,8 +322,7 @@ describe("executable math in an editable TeX project", () => {
         const tex = math.formula(source, { expand: true });
         if (!tex?.includes(value)) continue;
         stated++;
-        const drawn = convertLatexToMarkupCached(source, environment).replace(/<[^>]*>/g, "");
-        expect(count(drawn), `${source} as ${tex}`).toBeGreaterThanOrEqual(count(tex));
+        expect(drawn(source), `${source} as ${tex}`).toBeGreaterThanOrEqual(count(tex));
       }
       expect(stated).toBeGreaterThan(300);
     });

@@ -283,8 +283,14 @@ function plainCall(tokens: readonly Token[], index: number, args: number): boole
   return true;
 }
 
-/** Commands that draw a character by themselves. */
-const DRAWN_COMMANDS = new Set(Object.values(MATH_CHARACTERS).map(command => command.slice(1)));
+/** Commands that draw something by themselves. Not `\not`: with it in a label, the editor draws nothing of the formula. */
+export const DRAWN_COMMANDS: ReadonlySet<string> = new Set([...Object.values(MATH_CHARACTERS).map(command => command.slice(1)).filter(Boolean), ...`
+  imath jmath emptyset varnothing backprime triangle nexists bigtriangleup bigtriangledown
+  sin cos tan sec csc cot arcsin arccos arctan sinh cosh tanh exp ln log lg lim liminf limsup
+  max min sup inf det dim ker deg gcd arg Pr bmod star dagger ddagger amalg diamond triangleleft triangleright
+  neq leq geq models parallel shortmid leftarrow rightarrow iff implies
+  lbrace rbrace lbrack rbrack vert Vert lvert rvert lVert rVert dots colon
+`.trim().split(/\s+/)]);
 
 /** Whether an argument certainly draws something: a character that is not in the name of a color. */
 function draws(argument: { tokens: readonly Token[] } | null): boolean {
