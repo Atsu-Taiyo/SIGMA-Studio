@@ -5,6 +5,7 @@ import {
 import { convertLatexToMarkupCached } from "@/lib/math-tex";
 
 import { sanitizeMathMarkup } from "./math-markup";
+import { hideTransparentMathText } from "./math-transparent-text";
 import { escapeHtml } from "./rich-text-html";
 import { measurePerformance } from "@/lib/performance";
 
@@ -81,7 +82,7 @@ function buildSanitizedMathHtml(
     const markup = convertLatexToMarkupCached(tex, environment);
     const sanitized = sanitizeMathMarkup(markup);
     if (sanitized.safe) {
-      return sanitized.html;
+      return hideTransparentMathText(sanitized.html);
     }
   } catch {
     // 下のフォールバックへ落ちる。
