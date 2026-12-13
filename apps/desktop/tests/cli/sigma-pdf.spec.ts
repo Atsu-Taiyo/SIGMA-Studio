@@ -1,4 +1,4 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -358,6 +358,79 @@ test("readable text keeps its typeface and missing glyphs only warn on paper and
     } } });
   }
   expect((await inspectPdf(readFileSync(output))).pages).toHaveLength(2);
+});
+
+const fontMaterial = (name: string) => JSON.parse(readFileSync(path.join(__dirname, "font-materials", `${name}.sigma`), "utf8")) as SigmaDocument;
+const pdfText = (pages: { textItems: { str: string }[] }[]) => pages.flatMap(page => page.textItems).map(item => item.str).join("").replace(/\s/gu, "");
+const spoken = (blocks: SigmaDocument["content"]) => blocks
+  .flatMap(block => block.type === "paragraph" || block.type === "heading" ? block.children : [])
+  .map(node => node.type === "text" ? node.text : "").join("").replace(/\s/gu, "");
+
+test("a Linux without a Japanese font draws every character a bundled face has, and reports the rest", async () => {
+  test.skip(process.platform !== "linux", "hides the host's fonts with fontconfig");
+  const fonts = execFileSync("fc-list", [":family=Liberation Sans", "file"], { encoding: "utf8" }).split(":")[0];
+  expect(fonts, "fonts-liberation, which Chromium's dependencies install").toContain("Liberation");
+  const config = path.join(directory, "fonts.conf");
+  writeFileSync(config, `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><dir>${path.dirname(fonts)}</dir><cachedir>${path.join(directory, "fontcache")}</cachedir></fontconfig>`);
+  const file = path.join(directory, "arial.sigma");
+  const output = path.join(directory, "arial.pdf");
+  const doc = fontMaterial("linux-arial");
+  const draw = async () => {
+    writeFileSync(file, JSON.stringify(doc));
+    const result = await runCli(["local", "pdf", file, output], { ...env, FONTCONFIG_FILE: config });
+    expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true } });
+    expect(readFileSync(file, "utf8")).toBe(JSON.stringify(doc));
+    const { pages } = await inspectPdf(readFileSync(output));
+    return { warnings: result.output.data?.warnings ?? [], text: pdfText(pages), fonts: [...new Set(pages.flatMap(page => page.fonts.map(font => font.name)))] };
+  };
+  // A .notdef has no text in the PDF: a character that was drawn as one is missing from it.
+  const arial = await draw();
+  expect(arial.text).toBe(spoken(doc.content));
+  expect(arial.warnings).toEqual([{ code: "FONT_FALLBACK", font: "Arial", fallback: "M PLUS 1p", id: "h", page: 1 }]);
+  expect(arial.fonts.sort()).toEqual([expect.stringMatching(/^LiberationSans/u), expect.stringMatching(/^LiberationSans/u), expect.stringMatching(/^MPLUS1p-/u), expect.stringMatching(/^MPLUS1p-/u)]);
+
+  const sentence = "次の二次関数のグラフと最大値・最小値を調べよ。点Pが放物線y=x²上を動く。";
+  const styled = (id: string, value: string, fontFamily?: string) => paragraph(id, [{ type: "text", text: value, ...(fontFamily ? { fontFamily } : {}) }]);
+  doc.content = [
+    styled("named", sentence, 'Arial, sans-serif, "M PLUS 1p"'),
+    styled("courier", sentence, '"Courier New", Courier, monospace'),
+    styled("mincho", "①②③の条件と≦≧を用いる。", '"Yu Mincho", serif'),
+    styled("bullet", "\uF0B7項目", '"Helvetica Neue", Helvetica, Arial, sans-serif'),
+    styled("default", "最小値\u4E10"),
+  ];
+  const mixed = await draw();
+  expect(mixed.text).toBe(spoken(doc.content).replace(/[\uF0B7\u4E10]/gu, ""));
+  expect(mixed.warnings).toEqual([
+    { code: "missingGlyph", id: "bullet", page: 1, character: "\uF0B7", codePoint: "U+F0B7" },
+    { code: "missingGlyph", id: "default", page: 1, character: "\u4E10", codePoint: "U+4E10" },
+    { code: "FONT_FALLBACK", font: "Arial", fallback: "M PLUS 1p", id: "named", page: 1 },
+    { code: "FONT_FALLBACK", font: "Courier New", fallback: "M PLUS 1p", id: "courier", page: 1 },
+    { code: "FONT_FALLBACK", font: "Yu Mincho", fallback: "Noto Serif JP", id: "mincho", page: 1 },
+    { code: "FONT_FALLBACK", font: "Yu Mincho", fallback: "Noto Sans Symbols", id: "mincho", page: 1 },
+    { code: "FONT_FALLBACK", font: "Yu Mincho", fallback: "STIX Two Math", id: "mincho", page: 1 },
+    { code: "FONT_FALLBACK", font: "Helvetica Neue", fallback: "M PLUS 1p", id: "bullet", page: 1 },
+  ]);
+});
+
+test("one character no face has changes neither the typeface nor the lines and pages of the rest", async () => {
+  const file = path.join(directory, "one-missing.sigma");
+  const output = path.join(directory, "one-missing.pdf");
+  const draw = async (doc: SigmaDocument) => {
+    writeFileSync(file, JSON.stringify(doc));
+    const result = await runCli(["local", "pdf", file, output], env);
+    expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true } });
+    const { pages } = await inspectPdf(readFileSync(output), { renderPageIndices: [] });
+    const items = pages.map(page => page.textItems.filter(item => item.str.trim()));
+    // The last line holds the character itself.
+    const lastLine = Math.max(...items.at(-1)!.map(item => item.baselineY));
+    return { warnings: result.output.data?.warnings ?? [], pages: items.map((page, index) => index < items.length - 1 ? page : page.filter(item => item.baselineY !== lastLine)) };
+  };
+  const doc = fontMaterial("mac-one-missing");
+  const missing = await draw(doc);
+  const readable = await draw(JSON.parse(JSON.stringify(doc).replaceAll("\uF0B7", "")) as SigmaDocument);
+  expect(missing.pages).toEqual(readable.pages);
+  expect(missing.warnings).toContainEqual({ code: "missingGlyph", id: "bad", page: missing.pages.length, character: "\uF0B7", codePoint: "U+F0B7" });
+  expect(missing.warnings).toHaveLength(1 + (readable.warnings as unknown[]).length);
 });
 
 for (const pages of [10, 40]) {

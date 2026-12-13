@@ -20,7 +20,7 @@ import { AgentCliError } from "./agent-client";
 import { Chromium, findChromium, pdfLoadTimeoutMs } from "./chromium";
 import { interruptible } from "./interruption";
 import { loadPrintAssets, type PrintAssets } from "./print-assets";
-import { inspectPrintFonts, missingWarnings, withFallbacks, type FontWarning } from "./print-fonts";
+import { fillMissing, inspectPrintFonts, missingWarnings, withAbsentGlyph, type FontWarning } from "./print-fonts";
 
 /**
  * The origin the bundled renderer is served from. Requests to it are answered from the CLI's own
@@ -123,7 +123,7 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
   const material = await request.load();
   const document = await inlineStoredImages(material.document, material.readImage);
   const executable = findChromium();
-  const assets = loadPrintAssets();
+  const assets = withAbsentGlyph(loadPrintAssets());
   const profile = request.profile ?? "teacher";
   // Nothing is written before this point. From here a signal lets the export take back what it wrote.
   return interruptible(async (signal) => {
@@ -141,30 +141,37 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
         return await captureFlow(browser, assets, Buffer.from(JSON.stringify(document)), request.flowWidth, pngDirectory, slots, signal);
       }
       const url = `${ORIGIN}/print.html?renderId=${RENDER_ID}&profile=${encodeURIComponent(profile)}`;
-      const open = async (browser: Chromium, bytes: Buffer) => {
+      const open = async (browser: Chromium, assets: PrintAssets, bytes: Buffer) => {
         const page = await ChromiumPage.open(browser, assets, SOURCE_VIEWPORT, bytes);
         await page.addInitScript(renderBridgeScript(request.locale));
         return page;
       };
-      let source = await open(browser, Buffer.from(JSON.stringify(document)));
+      let source = await open(browser, assets, Buffer.from(JSON.stringify(document)));
       const load = performance.now();
       await source.navigate(url);
       const layout = performance.now();
       let { expectation, missing } = await waitForSettledSurface(source);
-      const retry = withFallbacks(document, missing);
-      if (retry) {
+      const fill = missing.length ? await fillMissing(document, missing, assets, async (assets, file, script) => {
+        signal.throwIfAborted();
+        const page = await ChromiumPage.open(browser!, assets, SOURCE_VIEWPORT);
+        await page.navigate(`${ORIGIN}/${file}`);
+        const result = await page.evaluate<string[]>(script);
+        await page.close();
+        return result;
+      }) : undefined;
+      if (fill) {
         await source.close();
         signal.throwIfAborted();
-        source = await open(browser, retry.bytes);
+        source = await open(browser, fill.assets, fill.bytes);
         await source.navigate(url);
         ({ expectation, missing } = await waitForSettledSurface(source));
       }
-      const warnings = retry ? retry.warnings(missing) : missingWarnings(missing);
+      const warnings = fill ? fill.warnings(missing) : missingWarnings(missing);
       const settled = performance.now();
       const inspection = request.inspect ? await readSurface(source, ".paged-surface", slots) : undefined;
 
       const pdf = output
-        ? await renderPdfOutputSession({ ...source.target(browser, assets), preloadFonts: retry?.preloads }, expectation).catch((error: unknown) => {
+        ? await renderPdfOutputSession(source.target(browser, assets), expectation).catch((error: unknown) => {
           if (error instanceof AgentCliError) throw error;
           const message = error instanceof Error ? error.message : String(error);
           if (message.includes("PDF_IMAGE_UNAVAILABLE")) {

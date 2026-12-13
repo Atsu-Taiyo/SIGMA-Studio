@@ -30,8 +30,6 @@ export interface PdfOutputSessionExpectation {
  * what a PDF page contains stays in this file, so the two cannot drift apart.
  */
 export interface PdfOutputTarget {
-  /** Fallback faces needed before Chromium first shapes the printed text. */
-  preloadFonts?: { font: string; text: string }[];
   /** The URL of the page that shows the surface. The print document is resolved next to it. */
   url(): string;
   /** Evaluates a script expression in that page and resolves with its (awaited) value. */
@@ -203,7 +201,7 @@ async function renderSession(
     // Initialize CSS and @font-face shell ONCE per worker window.
     await Promise.all(
       readyWorkers.map((worker, workerIndex) =>
-        profile.measure("prepare-ipc", () => initWorkerShell(worker, shellHtml, target.preloadFonts), workerIndex),
+        profile.measure("prepare-ipc", () => initWorkerShell(worker, shellHtml), workerIndex),
       ),
     );
 
@@ -242,7 +240,7 @@ async function renderSession(
           // Fail-closed fallback: print each page of this chunk individually in a usable window.
           if (!isWorkerUsable(worker)) worker = await spawnAndLoadWorker();
           const singleCss = `${captured.cssText}\n${buildHiddenPageCss(expectation, false)}`;
-          await initWorkerShell(worker, buildShellHtml(captured, singleCss), target.preloadFonts);
+          await initWorkerShell(worker, buildShellHtml(captured, singleCss));
         }
 
         // One page at a time: a one-page document, a TeX export, or the fallback above.
@@ -405,7 +403,7 @@ function buildShellHtml(envelope: Pick<CapturedPdfBatch, "htmlLang" | "htmlClass
 }
 
 /** Writes the CSS & FontFace shell ONCE per worker window. */
-async function initWorkerShell(page: PdfPrintPage, shellHtml: string, fonts?: PdfOutputTarget["preloadFonts"]): Promise<void> {
+async function initWorkerShell(page: PdfPrintPage, shellHtml: string): Promise<void> {
   if (page.isClosed()) {
     throw new Error(te("electron.pdf.previewChanged"));
   }
@@ -415,10 +413,6 @@ async function initWorkerShell(page: PdfPrintPage, shellHtml: string, fonts?: Pd
       document.open();
       document.write(html);
       document.close();
-      ${fonts?.length ? `for (const { font, text } of ${JSON.stringify(fonts)}) {
-        document.fonts.load(font, text).catch(() => {});
-      }
-      return (${SETTLE_DOCUMENT_FONTS_SOURCE})(document, ${SETTLE_DOCUMENT_FONTS_MAX_ROUNDS}, ${SETTLE_DOCUMENT_FONTS_TIMEOUT_MS}, ${JSON.stringify(te("electron.pdf.fontsNotReady"))}).then(() => true);` : ""}
       return true;
     })()`,
   );
