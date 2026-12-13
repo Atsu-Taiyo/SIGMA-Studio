@@ -217,6 +217,20 @@ it("never writes back a material that holds a field this CLI does not know", asy
   expect(await local("check", file)).toMatchObject({ output: { ok: true } });
 });
 
+it.each([
+  ["in place of", {}],
+  ["beside", { overlaySnapshot: { version: 1, shapes: [], assets: {} } }],
+])("edits and copies a material of before 2026-08, with a drawing %s the figures", async (_, figures) => {
+  const doc = JSON.parse(await readFile(file, "utf8"));
+  doc.pageLayout.overlay = { ...figures, previewSvg: "<svg/>", updatedAt: "2026-07-01T00:00:00.000Z" };
+  await writeFile(file, JSON.stringify(doc));
+  const copy = path.join(directory, "写し.sigma");
+  expect(await local("create", copy, "--input-file", file)).toMatchObject({ output: { ok: true } });
+  revision = Number(/"revision":(\d+)/.exec(JSON.stringify((await local("read", file))!.output))![1]);
+  expect(await insert()).toMatchObject({ output: { ok: true } });
+  for (const name of [file, copy]) expect(await readFile(name, "utf8")).not.toContain("previewSvg");
+});
+
 it("refuses replacement, changed bytes and symbolic links and cleans its stage", async () => {
   const before = await readFile(file);
   await expect(local("create", file)).rejects.toMatchObject({ code: "ALREADY_EXISTS" });

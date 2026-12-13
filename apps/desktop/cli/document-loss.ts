@@ -1,81 +1,240 @@
-import { isObject } from "@/features/collaboration/model/value";
-import type { SigmaDocument } from "@/features/document";
+import { isObject, sameValue } from "@/features/collaboration/model/value";
+import {
+  isWhiteboardPageLayout,
+  normalizeBlockSpaceAfterPx,
+  normalizeBoxedRoundness,
+  normalizeColumnRule,
+  normalizeLineHeight,
+  normalizeListIndentEm,
+  normalizeOrderedListMarkerStyle,
+  normalizePageLayout,
+  prepareOverlaySnapshotForValidation,
+  type OverlaySnapshot,
+  type SigmaDocument,
+} from "@/features/document";
+import { normalizeOverlayAssetSource } from "@/features/document/asset-source";
+import { FONT_SIZE_UNIT_PT, pxToPt } from "@/lib/font-size-units";
 import { AgentCliError } from "./agent-client";
 
 /**
  * Reading a material drops what the schema of this CLI does not know, without saying so. That is right for
  * showing it, and loses the field for good once the CLI writes what it read. So every write that starts
  * from a file or from JSON handed in compares the two first.
+ *
+ * Reading also drops, renames and merges what older versions of the app wrote. Each of those is named in
+ * `REWRITES`, at the one place where reading does it, and what is decided by several fields together is put back
+ * by the `...AsWritten` functions. The same name anywhere else is a field this CLI does not know.
  */
 
-type Path = readonly (string | number)[];
+type Json = Readonly<Record<string, unknown>>;
 
-/** What tells an item of a list from its neighbours: reading may reorder figures and pages, and drop repeated ones. */
-function identity(item: unknown): unknown {
-  if (isObject(item)) return item.id ?? item.page;
-  return Array.isArray(item) ? undefined : item;
+/**
+ * What each place holds. Text is built of the same parts on the page, in a header or footer and in a figure, and
+ * each is read by rules of its own, so a part is named with the text it belongs to: `body block`, `running run`.
+ */
+const INSIDE: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  document: { chapters: "chapter", content: "body", metadata: "metadata", pageLayout: "page" },
+  chapter: { content: "body" },
+  metadata: { styleUnits: "units" },
+  page: { flow: "flow", footer: "region", header: "region", overlay: "overlay" },
+  flow: { columnRule: "column rule", pageColumnRules: "page's column rule" },
+  "page's column rule": { rule: "column rule" },
+  region: { blocks: "running", overlay: "overlay", pageContents: "page's content" },
+  "page's content": { blocks: "running" },
+  overlay: { overlaySnapshot: "figures" },
+  figures: { assets: "images", shapes: "shape" },
+  images: { "*": "image" },
+  image: { props: "image props" },
+  shape: { props: "shape props" },
+  "shape props": { blocks: "figure" },
+  block: {
+    blocks: "part", children: "part", hints: "part", items: "part", lead: "part", numbering: "numbering", pagination: "pagination",
+    prompt: "part", solution: "part", subtitle: "part", title: "part",
+  },
+  item: { children: "part", continuations: "part", nested: "part" },
+};
+const TEXTS: readonly string[] = ["body", "running", "figure"];
+
+function placeInside(place: string, key: string, value: unknown): string {
+  const text = TEXTS.find((name) => place.startsWith(`${name} `));
+  const inside = text ? INSIDE[place.slice(text.length + 1)]?.[key] : INSIDE[place]?.[key] ?? INSIDE[place]?.["*"];
+  if (!inside) return "";
+  if (inside !== "part" && !TEXTS.includes(inside)) return text ? `${text} ${inside}` : inside;
+  const type = isObject(value) ? value.type : undefined;
+  return `${inside === "part" ? text : inside} ${type === "text" || type === "mathInline" ? "run" : type === "listItem" ? "item" : "block"}`;
 }
 
+interface Rewrite {
+  /** What holds the field, and its `type` when not every kind has it. */
+  in: string | readonly string[];
+  of?: readonly string[];
+  key: string;
+  /** Whether the material still says the same. `owner` held the field, and `after` is what reading made of it. */
+  same(before: unknown, after: unknown, owner: Json): boolean;
+}
+
+const isEmpty = (value: unknown) => Array.isArray(value) ? !value.length : isObject(value) && !Object.keys(value).length;
+const isText = (value: unknown) => typeof value === "string";
+const isNumber = (value: unknown) => typeof value === "number";
+const isOneOf = (...values: readonly unknown[]) => (value: unknown) => values.includes(value);
+const list = (value: unknown): readonly unknown[] => Array.isArray(value) ? value : [];
+/** The same value in the form it is kept in now. */
+const keptAs = (normalize: (value: unknown) => unknown) => (before: unknown, after: unknown) => after !== undefined && after === normalize(before);
+/** Pages after the first are listed when they differ from the rest, so only one of the two lists is ever in use. */
+const pagesInUse = (region: Json) => region.showOnLaterPages === false ? "shownPages" : "hiddenPages";
+const pageList = (key: string): Rewrite => ({
+  in: "region", key, same: (before, after, region) => pagesInUse(region) !== key
+    || sameValue(list(after), [...new Set(list(before) as number[])].filter((page) => page > 1).sort((a, b) => a - b)),
+});
+
+/** Every field that reading leaves out or rewrites on purpose. */
+export const REWRITES: readonly Rewrite[] = [
+  // Sizes are kept in pt. The sizes themselves are converted wherever they are (`lostFields`).
+  { in: "units", key: "fontSize", same: (before) => before === "px" },
+
+  // Abolished in 2026-09: pages break without them.
+  { in: ["body pagination", "running pagination"], key: "keepTogether", same: (before) => typeof before === "boolean" },
+  { in: ["body pagination", "running pagination"], key: "keepWithNext", same: (before) => typeof before === "boolean" },
+  // Of the format before 2.0, in 2026-05.
+  { in: "body block", of: ["problem"], key: "kind", same: isOneOf("practice", "example", "checkpoint") },
+  { in: "body block", of: ["problem"], key: "difficulty", same: isOneOf(1, 2, 3, 4, 5) },
+  { in: "body block", of: ["problem"], key: "points", same: isNumber },
+  // One value became a format and a switch.
+  { in: "body numbering", key: "format", same: (before, after) => before === "fullwidthSingleDigit" && after === "fullwidth" },
+  { in: "body numbering", key: "fullwidthSingleDigit", same: (_, after, numbering) => numbering.format === "fullwidthSingleDigit" && after === true },
+  // Whole px up to a limit, and none is not written down.
+  {
+    in: ["body block", "body item", "running block", "running item", "figure block", "figure item"], key: "spaceAfterPx",
+    same: (before, after) => isNumber(before) && after === normalizeBlockSpaceAfterPx(before),
+  },
+  { in: ["body block", "running block"], of: ["section", "heading", "paragraph"], key: "lineHeight", same: keptAs(normalizeLineHeight) },
+  { in: ["body block", "running block"], of: ["list"], key: "indentEm", same: keptAs(normalizeListIndentEm) },
+
+  // The text of a header or footer is written out anew, without what says nothing there.
+  { in: "running run", key: "marks", same: (before, after) => Array.isArray(before) && sameValue(list(after), [...new Set(before)]) },
+  { in: "running run", key: "boxedRoundness", same: keptAs(normalizeBoxedRoundness) },
+  { in: "running run", of: ["mathInline"], key: "boxedPaddingY", same: (before, _, run) => isNumber(before) && !list(run.marks).includes("boxed") },
+  { in: "running item", key: "continuations", same: isEmpty },
+  { in: "running item", key: "nested", same: isEmpty },
+  {
+    in: "running block", of: ["list"], key: "markerStyle",
+    same: (before, _, block) => block.listType === "bullet" && normalizeOrderedListMarkerStyle(before) === before,
+  },
+
+  // The defaults of a page, a header and a footer are not written down.
+  { in: "page", key: "pageNumberStart", same: (before) => before === 1 },
+  { in: "region", key: "showOnLaterPages", same: (before) => before === true },
+  { in: "region", key: "pageContents", same: isEmpty },
+  pageList("hiddenPages"),
+  pageList("shownPages"),
+  // Page 1 in the list in use stands for this.
+  { in: "region", key: "showOnFirstPage", same: (_, after, region) => list(region[pagesInUse(region)]).includes(1) && after === (region.showOnLaterPages === false) },
+  // Both lines of a double rule have to show.
+  { in: "column rule", key: "widthPx", same: (_, after, rule) => after !== undefined && after === normalizeColumnRule(rule)?.widthPx },
+
+  // Abolished in 2026-08: a drawing of the figures, kept beside them or instead of them, and then its date.
+  { in: "overlay", key: "previewSvg", same: isText },
+  { in: "overlay", key: "updatedAt", same: (before, _, overlay) => isText(before) && overlay.overlaySnapshot === undefined },
+  { in: "figures", key: "extensions", same: isEmpty },
+  // Notes of a figure or an image have moved (`figuresAsWritten`), unless there were none.
+  { in: ["shape", "image"], key: "meta", same: isEmpty },
+  { in: "image props", key: "src", same: keptAs(normalizeOverlayAssetSource) },
+];
+
+/** Left out when they hold nothing, so what they held decides. */
+const LEFT_OUT_WHEN_EMPTY: readonly string[] = ["body pagination", "running pagination", "overlay"];
+
+/**
+ * Reading figures takes two steps: each is read by itself, and then groups and the frames of old graphs are put in
+ * the form they have now. The second step knows every field it touches, so the first is what to compare with.
+ */
+function figuresAsWritten(overlay: unknown, read: unknown): unknown {
+  if (!isObject(overlay) || overlay.overlaySnapshot === undefined || !isObject(read)) return read;
+  const { assets, shapes, ...figures } = prepareOverlaySnapshotForValidation(overlay.overlaySnapshot) as OverlaySnapshot;
+  const notes = figures.extensions?.["sigma.legacy.metadata"] as Record<"assets" | "shapes", Json | undefined> | undefined;
+  const remaining = list((read.overlaySnapshot as unknown as OverlaySnapshot).shapes).map((shape) => (shape as Json).id);
+  return {
+    ...read,
+    overlaySnapshot: {
+      ...figures,
+      // A group of one figure or none is taken apart. Any other figure that is gone is lost.
+      shapes: shapes.map((shape) => {
+        const index = remaining.indexOf(shape.id);
+        if (index < 0 && shape.type !== "group") return undefined;
+        if (index >= 0) remaining.splice(index, 1);
+        return { ...shape, meta: notes?.shapes?.[shape.id] };
+      }),
+      assets: Object.fromEntries(Object.entries(assets).map(([id, image]) => [id, { ...image, meta: notes?.assets?.[id] }])),
+    },
+  };
+}
+
+/**
+ * A paper sets the size, an enabled header makes room for itself, and a whiteboard has neither header nor columns.
+ * These settings lose to others, so compare with what they are read as on a page of any size.
+ */
+function pageAsWritten(page: unknown, read: SigmaDocument["pageLayout"]): unknown {
+  if (!isObject(page) || !read) return read;
+  const written = normalizePageLayout({ ...page, overlay: undefined, preset: "custom" } as Parameters<typeof normalizePageLayout>[0]);
+  const kept = isWhiteboardPageLayout(read) ? { ...written, ...read, flow: written.flow } : read;
+  const region = (key: "footer" | "header") => {
+    const source = page[key];
+    return { ...kept[key], overlay: figuresAsWritten(isObject(source) ? source.overlay : undefined, kept[key]?.overlay) };
+  };
+  return {
+    ...kept, pageSize: written.pageSize, marginsMm: written.marginsMm,
+    overlay: figuresAsWritten(page.overlay, read.overlay), header: region("header"), footer: region("footer"),
+  };
+}
+
+/** Short-lived in 2026-06, chapters are read as one body: its blocks, back where they came from. */
+function chaptersAsWritten(source: Json, document: SigmaDocument): unknown {
+  if (Array.isArray(source.content) || !Array.isArray(source.chapters)) return undefined;
+  let next = 0;
+  return source.chapters.map((chapter: unknown) => isObject(chapter) && Array.isArray(chapter.content)
+    ? { id: chapter.id, content: chapter.content.map(() => document.content[next++]) } : undefined);
+}
+
+/** Reading sorts what is set for single pages, and takes the last when a page is there twice. */
 function counterpart(items: readonly unknown[], item: unknown, index: number): unknown {
-  const id = identity(item);
-  return id === undefined || identity(items[index]) === id ? items[index] : items.find((other) => identity(other) === id);
+  const id = isObject(item) ? item.id ?? item.page : undefined;
+  const isSame = (other: unknown) => isObject(other) && (other.id ?? other.page) === id;
+  return id === undefined || isSame(items[index]) ? items[index] : items.find(isSame);
 }
-
-/** What reading rewrites or leaves out although the CLI knows it, and the material says the same without it. */
-function isSameWithout(before: unknown, after: unknown, path: Path): boolean {
-  const [parent, key] = path.slice(-2);
-  // A group of one figure or none is taken apart.
-  if (parent === "shapes" && after === undefined) return isObject(before) && before.type === "group";
-  switch (key) {
-    // Abolished in 2026-09: pages break without them.
-    case "keepTogether": case "keepWithNext": return parent === "pagination";
-    // The values that stand for "not set".
-    case "spaceAfterPx": return typeof before === "number" && before < 0.5;
-    case "pageNumberStart": return before === 1;
-    case "showOnLaterPages": return before === true;
-    case "marks": case "continuations": case "nested": case "pageContents": return Array.isArray(before) && before.length === 0;
-    // The lists are sorted, only the one in use is kept, and page 1 in it becomes `showOnFirstPage`.
-    case "hiddenPages": case "shownPages": return true;
-    case "showOnFirstPage": return typeof after === "boolean";
-    // The same value written another way.
-    case "lineHeight": return typeof after === "string" && Number(before) === Number(after);
-    case "src": return typeof before === "string" && before.trim() === after;
-    case "format": return before === "fullwidthSingleDigit" && after === "fullwidth";
-    case "fontSize": return parent === "styleUnits" && before === "px";
-    // Moved: notes of a figure or an image to `extensions`, the old group marks to a group's `parentId`.
-    case "meta": return path.at(-4) === "overlaySnapshot";
-    case "groupId": case "parentId": return path.at(-3) === "shapes";
-    default: return false;
-  }
-}
+const isReplaced = (items: readonly unknown[], item: unknown, index: number, place: string) =>
+  ["page's content", "page's column rule"].includes(place) && isObject(item)
+  && items.slice(index + 1).some((later) => isObject(later) && later.page === item.page);
 
 /** The fields of `source` that `document`, read from it, no longer holds: `content[0].children[2].color`. */
-export function lostFields(source: Readonly<Record<string, unknown>>, document: SigmaDocument): string[] {
+export function lostFields(source: Json, document: SigmaDocument): string[] {
   const lost: string[] = [];
-  const visit = (before: unknown, after: unknown, path: Path): void => {
-    if (before === after || isSameWithout(before, after, path)) return;
-    // Another number is the same one converted or rounded: px to pt, margins that make room for a header.
-    if (typeof before === "number" && typeof after === "number") return;
+  const units = isObject(source.metadata) && isObject(source.metadata.styleUnits) ? source.metadata.styleUnits.fontSize : undefined;
+  const isConverted = (key: string, before: unknown, after: unknown) =>
+    key === "fontSize" && units !== FONT_SIZE_UNIT_PT && typeof before === "number" && after === pxToPt(before);
+
+  const visit = (before: unknown, after: unknown, placeOf: (value: unknown) => string, path: string): void => {
+    if (before === after || before === undefined) return;
+    const place = placeOf(before);
     if (Array.isArray(before) && Array.isArray(after)) {
-      before.forEach((item, index) => visit(item, counterpart(after, item, index), [...path, index]));
-    } else if (isObject(before) && (isObject(after) || ["pagination", "overlay"].includes(String(path.at(-1))))) {
-      // These two are left out when they hold nothing, so what they held decides.
+      before.forEach((item, index) => {
+        if (!isReplaced(before, item, index, placeOf(item))) visit(item, counterpart(after, item, index), placeOf, `${path}[${index}]`);
+      });
+    } else if (isObject(before) && (isObject(after) || (after === undefined && LEFT_OUT_WHEN_EMPTY.includes(place)))) {
       for (const [key, value] of Object.entries(before)) {
-        visit(value, isObject(after) && Object.hasOwn(after, key) ? after[key] : undefined, [...path, key]);
+        const read = isObject(after) && Object.hasOwn(after, key) ? after[key] : undefined;
+        const isRewritten = REWRITES.some((field) => field.key === key && [field.in].flat().includes(place)
+          && (!field.of || field.of.includes(String(before.type))) && field.same(value, read, before));
+        if (!isRewritten && !isConverted(key, value, read)) {
+          visit(value, read, (inside) => placeInside(place, key, inside), path ? `${path}.${key}` : key);
+        }
       }
     } else {
-      lost.push(path.reduce<string>((text, part) => typeof part === "number" ? `${text}[${part}]` : text ? `${text}.${part}` : part, ""));
+      lost.push(path);
     }
   };
-  if (Array.isArray(source.chapters) && !Array.isArray(source.content)) {
-    // The short-lived chapters are read as one body. Put its blocks back where they came from.
-    let next = 0;
-    const chapters = source.chapters.map((chapter: unknown) => isObject(chapter) && Array.isArray(chapter.content)
-      ? { id: chapter.id, content: chapter.content.map(() => document.content[next++]) } : undefined);
-    visit(source, { ...document, chapters }, []);
-  } else {
-    visit(source, document, []);
-  }
+  visit(source, {
+    ...document, chapters: chaptersAsWritten(source, document), pageLayout: pageAsWritten(source.pageLayout, document.pageLayout),
+  }, () => "document", "");
   return lost;
 }
 

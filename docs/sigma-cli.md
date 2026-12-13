@@ -142,7 +142,9 @@ CLI は作られたときのアプリのファイルの内容ハッシュを持�
 
 サーバーが CLI より新しいとき、CLI が知らない項目は読み取り結果に出ません。その項目を含む段落などを書き換えようとすると、サーバーが `PROPOSAL_CONFLICT` で断り、教材は変わりません。
 
-手元の `.sigma` や SigmaDoc JSON に CLI が知らない項目や値があるときは、`create --from` と `create_shared_document` は共有先に予約する前に、`local` の作成と編集はファイルを書く前に、`DOCUMENT_UNSUPPORTED` で止まります。`--dry-run` でも同じです。読むだけの `local read`、`local check`、`local preview`、`local pdf` は止まりません。既定値の補い、px から pt への変換、丸めなど、内容が変わらない書き直しでは止まりません。
+手元の `.sigma` や SigmaDoc JSON に CLI が知らない項目や値があるときは、`create --from` と `create_shared_document` は共有先に予約する前に、`local` の作成と編集はファイルを書く前に、`DOCUMENT_UNSUPPORTED` で止まります。`--dry-run` でも同じです。読むだけの `local read`、`local check`、`local preview`、`local pdf` は止まりません。既定値の補い、px から pt への変換、丸めなど、内容が変わらない書き直しでは止まりません。以前の版が書き、今は読み込むときに捨てたり名前を変えたりする項目（`keepTogether`、図の代わりの `previewSvg` など）でも、その項目があった場所なら止まりません。同じ名前でも別の場所にあれば、知らない項目として止まります。
+
+教材の項目を廃止する、名前を変える、まとめるときは、その場所を `apps/desktop/cli/document-loss.ts` の `REWRITES` に足し、以前の形の見本を `cli/document-loss.test.ts` の `FORMER` に足します。足し忘れると、スキーマの項目の一覧と、移行の検査の入力をそのまま流す `cli/document-loss.former-formats.test.ts` が失敗します。
 
 開発と検査では、`SIGMA_COLLABORATION_REVISION` に確かめたサーバーの revision を指定できます。指定すると `/contract` と `/health` を読まず、revision の一致だけで判断し、違えば `SERVER_REVISION_MISMATCH` で止まります。サーバーを配備するたびに変わる値なので、配布先では指定しません。
 

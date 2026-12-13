@@ -259,6 +259,7 @@ describe("a material written by a newer app", () => {
       document: withContent({ type: "problem", id: "q_1", tags: [], prompt: [{ type: "boxBlock", id: "b_1", styleId: "plain", blocks: [paragraph], frame: { addedLater: 1 } }], solution: [], hints: [] }),
       problem: "content[0].prompt[0].frame.addedLater",
     },
+    { name: "a page list that is not of a header", document: withContent({ ...paragraph, hiddenPages: [2] }), problem: "content[0].hiddenPages" },
     { name: "a page break setting", document: withContent({ ...paragraph, pagination: { addedLater: true } }), problem: "content[0].pagination.addedLater" },
     { name: "a list marker", document: withContent({ type: "list", id: "l_1", listType: "ordered", markerStyle: "addedLater", items: [{ type: "listItem", id: "i_1", children: [text] }] }), problem: "content[0].markerStyle" },
     { name: "a spacing that is not a number", document: withContent({ ...paragraph, spaceAfterPx: { em: 1 } }), problem: "content[0].spaceAfterPx" },
@@ -296,6 +297,10 @@ describe("a material written by a newer app", () => {
           { page: 4, blocks: [{ ...paragraph, id: "h_4" }] }, { page: 2, blocks: [{ ...paragraph, id: "h_2", children: [{ ...text, marks: [] }] }] },
         ] } } as SigmaDocument["pageLayout"];
       }),
+    },
+    {
+      name: "a drawing kept in place of the figures",
+      document: source((document) => { document.pageLayout = { ...document.pageLayout!, overlay: { previewSvg: "<svg/>", updatedAt: "2026-07-01T00:00:00.000Z" } } as SigmaDocument["pageLayout"]; }),
     },
     {
       name: "a numbering format with a new name",
