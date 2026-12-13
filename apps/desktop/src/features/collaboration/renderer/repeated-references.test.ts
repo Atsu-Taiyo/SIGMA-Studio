@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { InlineNode, SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { referenceTargetId } from "@/lib/document-reference";
+import { applyMarks } from "../model/repeated-references";
 import { SharedDocument } from "../model/shared-document";
 import { repairIdsForSharing } from "../model/shareable-ids";
 import { fromBase64, toBase64 } from "../model/protocol";
@@ -300,3 +301,22 @@ it("an undo that brings back a mark another reference has got since gives it a n
   b.receive(a.session.shared);
   expect(b.session.project()).toEqual(a.session.project());
 });
+
+// A sync waits for this, and the time it took grew with the cube of the pieces: these 4,000 took more than a minute.
+it("marks go in at once, however many pieces of text the material is in", () => {
+  const pieces = Array.from({ length: 4_000 }, (_, index) => text("あ", index % 2 ? { marks: ["bold"] } : {}));
+  const { server } = share(paragraph("marked", link("鉄則", "a")), paragraph("long", ...pieces, link("解説", "b"), text("の続き")));
+  const marking = new SharedDocument(server.snapshot()), vector = marking.vector(), before = marking.project();
+  const marked = structuredClone(before) as unknown as SigmaDocument;
+  write(marked, "marked", link("鉄則", "a2"));
+  write(marked, "long", ...pieces, link("解説", "b2"), text("の続き"));
+  marking.change(before, marked as unknown as ObjectValue);
+  cleanups.push(() => marking.destroy());
+
+  // Meanwhile the second reference was taken off here: the mark must not bring it back.
+  const current = server.project(), edited = structuredClone(current) as unknown as SigmaDocument;
+  write(edited, "long", ...pieces, text("解説の続き"));
+  server.change(current, edited as unknown as ObjectValue);
+  expect(applyMarks(server, marking.difference(vector))).toBeDefined();
+  expect(readReferences(server.project())).toEqual([`${TARGET}#a2`]);
+}, 20_000);

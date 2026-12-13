@@ -42,7 +42,11 @@ function listRuns(value: Value, holderId: string, runs: Run[]): Run[] {
 
 function listRepeated<T extends { id: string }>(runs: readonly T[]): T[][] {
   const byId = new Map<string, T[]>();
-  for (const run of runs) byId.set(run.id, [...byId.get(run.id) ?? [], run]);
+  for (const run of runs) {
+    const group = byId.get(run.id);
+    if (group) group.push(run);
+    else byId.set(run.id, [run]);
+  }
   return [...byId.values()].filter(({ length }) => length > 1);
 }
 
@@ -135,21 +139,31 @@ export function applyMarks(shared: SharedDocument, marks: Uint8Array): Uint8Arra
   const before = listTexts(shared).map((text) => ({ text, pieces: listPieces(text) }));
   shared.applyUpdate(marks);
   const vector = shared.vector();
-  const overwritten = before.flatMap(({ text, pieces }) => {
-    const ends = (list: Piece[]) => list.reduce<number[]>((all, { length }) => [...all, (all.at(-1) ?? 0) + length], []);
-    const at = (list: Piece[], offset: number) => list[ends(list).findIndex((end) => offset < end)]!.reference;
-    const after = listPieces(text);
-    const cuts = [...new Set([0, ...ends(pieces), ...ends(after)])].sort((a, b) => a - b);
-    return cuts.slice(0, -1).flatMap((offset, index) => {
-      const reference = at(pieces, offset);
-      return readTarget(reference) === readTarget(at(after, offset)) ? [] : [{ text, offset, length: cuts[index + 1] - offset, reference }];
-    });
-  });
+  const overwritten = before.flatMap(({ text, pieces }) => listOverwritten(pieces, listPieces(text)).map((piece) => ({ text, ...piece })));
   if (overwritten.length === 0) return undefined;
   shared.doc.transact(() => {
     for (const { text, offset, length, reference } of overwritten) text.format(offset, length, { reference });
   }, LOCAL_ORIGIN);
   return shared.difference(vector);
+}
+
+/**
+ * Where the same text leads somewhere else in `after`, with what `before` had there. Goes through both lists once:
+ * a sync waits for it, and a text can be in a thousand pieces.
+ */
+function listOverwritten(before: readonly Piece[], after: readonly Piece[]): (Piece & { offset: number })[] {
+  const overwritten: (Piece & { offset: number })[] = [];
+  let offset = 0;
+  let [beforeEnd, afterEnd] = [before[0]?.length ?? 0, after[0]?.length ?? 0];
+  for (let [b, a] = [0, 0]; b < before.length && a < after.length;) {
+    const end = Math.min(beforeEnd, afterEnd);
+    const { reference } = before[b];
+    if (readTarget(reference) !== readTarget(after[a].reference)) overwritten.push({ offset, length: end - offset, reference });
+    offset = end;
+    if (beforeEnd === end) beforeEnd += before[b += 1]?.length ?? 0;
+    if (afterEnd === end) afterEnd += after[a += 1]?.length ?? 0;
+  }
+  return overwritten;
 }
 
 /** Whether a character was written after the state `vector` stands for. */
