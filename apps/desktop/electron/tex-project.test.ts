@@ -20,6 +20,7 @@ const PREAMBLE = [
   // \webonly has no TeX form, so a formula that calls it keeps its picture, with \inpicture's value in it.
   raw`\newcommand{\inpicture}{\sqrt{5}}`,
   raw`\newcommand{\webonly}{\htmlStyle{color:red}{\inpicture}}`,
+  raw`\newcommand{\first}[2]{#1}`,
 ].join("\n");
 
 const run = (source: string): TexPageRun => ({ kind: "math", source, x: 40, baseline: 70, width: 100, fontSize: 16,
@@ -48,9 +49,18 @@ describe("the document macros an editable TeX project declares", () => {
     expect(declared(answers.get("main.tex")!)).toEqual(["answer", "answerparts"]);
   });
 
+  it("gives a macro only a comment names no value anywhere, and keeps the author's comment", async () => {
+    const sources = [raw`x=1 % teacher note: \answer`, "\\first{x}% \\answer\n{y}"];
+    const files = await project([sources], { usedMacrosOnly: true });
+    for (const [name, text] of files) expect.soft(text, name).not.toContain("8675309");
+    expect(declared(files.get("main.tex")!)).toEqual(["first"]);
+    expect(files.get("formulas/page-1-formula-1.tex")).toContain(raw`% x=1 % teacher note: \answer`);
+    expect(files.get("formulas/page-1-formula-2.tex")).toContain("% \\first{x}% \\answer\n% {y}");
+  });
+
   it("declares every macro when the whole material is exported, used or not", async () => {
     const files = await project([[raw`v=\speed{3}{m}`]]);
-    expect(declared(files.get("main.tex")!)).toEqual(["answer", "answerparts", "unit", "speed", "inpicture"]);
+    expect(declared(files.get("main.tex")!)).toEqual(["answer", "answerparts", "unit", "speed", "inpicture", "first"]);
     expect(files.get("main.tex")).toContain(raw`\newcommand{\SigmaUseranswer}[0]{8675309}`);
     // Hiding part of the material changes the declarations, and the checksum of main.tex, and nothing else.
     const used = await project([[raw`v=\speed{3}{m}`]], { usedMacrosOnly: true });

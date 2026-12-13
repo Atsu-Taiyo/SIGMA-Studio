@@ -2,6 +2,7 @@ import { namedColors } from "@csstools/color-helpers";
 import katex from "katex";
 import { SIGMA_KATEX_MACROS, trustSigmaKatexMacro } from "@/lib/math-macros";
 import { normalizePhysicsTex } from "@/lib/physics-tex";
+import { stripTexComments } from "@/lib/tex-import/scanner";
 import { parseTexPreamble, type TexMacroDefinition } from "@/lib/tex-preamble";
 
 /**
@@ -211,11 +212,12 @@ const MAX_EXPANDED_TOKENS = 20_000;
 /**
  * `source` with every call of `macros` replaced by its definition, the arguments put in as TeX reads
  * them, or null when that cannot be done the same way TeX does it: a missing argument, an argument TeX
- * would read as one token (`\begin` without its name), a parameter the definition does not have, or
- * a recursion.
+ * would read as one token (`\begin` without its name), a parameter the definition does not have,
+ * a comment (its text would be read as arguments or calls), or a recursion.
  */
 function expandMacros(source: string, macros: Macros): string | null {
   const tokens = tokenize(source);
+  if (tokens.some(token => token.raw === "%")) return null;
   let expansions = 0;
   for (let index = 0; index < tokens.length;) {
     const token = tokens[index];
@@ -250,6 +252,7 @@ function expandMacros(source: string, macros: Macros): string | null {
     }
     const body: Token[] = [];
     for (const part of tokenize(macro.def)) {
+      if (part.raw === "%") return null;
       if (!part.parameter) body.push(part);
       else if (Number(part.parameter) <= macro.args) body.push(...args[Number(part.parameter) - 1]);
       else return null;
@@ -498,13 +501,14 @@ export function createNativeTexMath(preamble: string, characters: TexCharacters)
     /**
      * Only the declarations `sources` reach: the document macros they name and, through those definitions,
      * every one the definitions name. The TeX calls a macro only where its source or a definition names it
-     * (no accepted command builds a name), so a call in the TeX never loses its declaration.
+     * (no accepted command builds a name), so a call in the TeX never loses its declaration. A macro only
+     * a comment names does not count: its definition may state a hidden answer.
      */
     declarationsFor: (sources: readonly string[]) => {
       const used = new Set<string>();
       const pending = [...sources];
       for (let source = pending.pop(); source !== undefined; source = pending.pop()) {
-        for (const { word } of tokenize(source)) {
+        for (const { word } of tokenize(stripTexComments(source))) {
           if (!word || !names.has(word) || used.has(word)) continue;
           used.add(word);
           pending.push(definitions[word].def);

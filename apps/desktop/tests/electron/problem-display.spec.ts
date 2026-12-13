@@ -319,6 +319,8 @@ test("問題だけで書き出した TeX は、本文・図版・見本の PDF �
   source.content.forEach((item) => {
     if (item.type !== "problem" || item.id !== "q1") return;
     item.prompt.push(formula("q1_prompt_formula", raw`\reviewprompt`));
+    // 著者のコメントはそのまま残るが、そこに名前があるだけのマクロは定義しない。
+    item.prompt.push(formula("q1_prompt_comment", raw`x=1 % teacher note: \reviewsolution`));
     item.solution.push(formula("q1_solution_formula", raw`\reviewsolution`));
   });
   const { app, page, close } = await openForParity(source, "q1_prompt");
@@ -363,7 +365,7 @@ test("問題だけで書き出した TeX は、本文・図版・見本の PDF �
     await expect(chip(page)).toContainText("問題だけを表示中");
 
     const filtered = await exportTex("problem-only.zip");
-    const hiddenContent = /DELTA|FOXTROT|INDIA|CHARLIE|NESTEDPROBLEM|HIDDENFIG|8675309|reviewsolution/;
+    const hiddenContent = /DELTA|FOXTROT|INDIA|CHARLIE|NESTEDPROBLEM|HIDDENFIG|8675309|SigmaUserreviewsolution/;
     for (const text of [filtered.previewText, filtered.tex, ...filtered.reference.pages, ...filtered.artwork.pages]) {
       expect.soft(text).not.toMatch(hiddenContent);
     }

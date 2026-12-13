@@ -225,6 +225,27 @@ describe("executable math in an editable TeX project", () => {
     expect(math.declarationsFor(names(math.declarations).map(name => `\\${name}`))).toBe(math.declarations);
   });
 
+  it("reads no macro out of a comment, in a formula or a definition", () => {
+    const math = createNativeTexMath([
+      raw`\newcommand{\answer}{8675309}`, raw`\newcommand{\unit}[1]{\mathrm{#1}}`, raw`\newcommand{\first}[2]{#1}`,
+      "\\newcommand{\\noted}{\\unit{m} % \\answer\n}", "\\newcommand{\\firstnoted}{\\first{x}% \\answer\n{y}}",
+    ].join("\n"));
+    const names = (source: string) =>
+      Array.from(math.declarationsFor([source]).matchAll(/\\newcommand\{\\SigmaUser([a-zA-Z]+)\}/g), match => match[1]);
+    expect(names(raw`x=1 % \answer`)).toEqual([]);
+    expect(names(raw`\noted`)).toEqual(["unit"]);
+    // A comment ends with its line, even after a backslash. `\%` starts none, but a percent sign after `\\` does.
+    expect(names("x % \\answer \\\n+\\unit{m}")).toEqual(["unit"]);
+    expect(names(raw`5\%+\answer`)).toEqual(["answer"]);
+    expect(names("\\begin{aligned}a\\\\% \\answer\n\\unit{m}\\end{aligned}")).toEqual(["unit"]);
+    // Read as arguments, these comments would leave \answer to typeset.
+    for (const value of ["\\first{x}% \\answer\n{y}", "\\first{x}{y % } \\answer {\n}", raw`\firstnoted`]) {
+      expect(math.formula(value), value).toBeNull();
+      expect(names(value), value).toEqual(["first"]);
+    }
+    expect(math.formula(raw`\first{5\%}{y}`)).toBe(raw`\SigmaUserfirst{5\%}{y}`);
+  });
+
   it("maps each symbol to a listed command KaTeX draws identically", () => {
     const html = (tex: string) => katex.renderToString(tex, { output: "html", strict: "ignore", throwOnError: true });
     for (const [char, command] of Object.entries(MATH_CHARACTERS)) {
