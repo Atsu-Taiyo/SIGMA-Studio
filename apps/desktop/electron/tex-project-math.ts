@@ -201,6 +201,9 @@ function tokenize(source: string): Token[] {
 
 /** A comment or `\verb`: in the text after it TeX reads no commands and no braces, but `tokenize` does. */
 const startsLiteralText = (token: Token) => token.raw === "%" || token.word === "verb";
+/** Comments as KaTeX and TeX read them, alone and with `\verb`. The last alternative steps over `\%`, which starts none. */
+const COMMENT = /%[^\n]*\n?|\\[\s\S]/g;
+const COMMENT_OR_VERB = /\\verb(?:\*([\s\S])|([^*a-zA-Z])).*?\1\2|%[^\n]*\n?|\\[\s\S]/g;
 
 /** Tokens as source again. A control word keeps a space, which TeX skips, before a letter that follows it. */
 function untokenize(tokens: readonly Token[]): string {
@@ -228,11 +231,12 @@ function readArgument(tokens: readonly Token[], index: number): { tokens: Token[
  * `source` with every call of `macros` replaced by its definition, the arguments put in as TeX reads
  * them, or null when that cannot be done the same way TeX does it: a missing argument, an argument TeX
  * would read as one token (`\begin` without its name), a parameter the definition does not have,
- * a comment or `\verb`, or a recursion. `plain` also refuses a call that is not a `plainCall`.
+ * a comment or `\verb`, or a recursion. `plain` also refuses a call that is not a `plainCall`, and
+ * `literalText` reads a comment or `\verb` as the tokens it is written with.
  */
-function expandMacros(source: string, macros: Macros, plain = false): string | null {
+function expandMacros(source: string, macros: Macros, { plain = false, literalText = false } = {}): string | null {
   const tokens = tokenize(source);
-  if (tokens.some(startsLiteralText)) return null;
+  if (!literalText && tokens.some(startsLiteralText)) return null;
   let expansions = 0;
   for (let index = 0; index < tokens.length;) {
     const token = tokens[index];
@@ -257,7 +261,7 @@ function expandMacros(source: string, macros: Macros, plain = false): string | n
     }
     const body: Token[] = [];
     for (const part of tokenize(macro.def)) {
-      if (startsLiteralText(part)) return null;
+      if (!literalText && startsLiteralText(part)) return null;
       if (!part.parameter) body.push(part);
       else if (Number(part.parameter) <= macro.args) body.push(...args[Number(part.parameter) - 1]);
       else return null;
@@ -266,6 +270,22 @@ function expandMacros(source: string, macros: Macros, plain = false): string | n
     if (tokens.length > MAX_EXPANDED_TOKENS) return null;
   }
   return expansions ? untokenize(tokens) : source;
+}
+
+/**
+ * `expandMacros` for a formula with comments or `\verb`, or null unless each is whole inside an argument that
+ * a macro drops. The editor reads a comment as TeX, which KaTeX and LaTeX do not, and there a comment sign is
+ * an argument and a brace in the text ends one. So the expansion must be the same with the text as without
+ * it, and every call one that the editor reads as TeX does.
+ */
+function expandAroundLiteralText(source: string, macros: Macros): string | null {
+  const without = (pattern: RegExp, literalText: boolean) => {
+    const takeOut = (tex: string) => tex.replace(pattern, text => /^\\(?!verb[^a-zA-Z])/.test(text) ? text : " ");
+    const rewritten = Object.fromEntries(Object.entries(macros).map(([name, macro]) => [name, { ...macro, def: takeOut(macro.def) }]));
+    return expandMacros(takeOut(source), rewritten, { plain: true, literalText });
+  };
+  const expanded = without(COMMENT_OR_VERB, false);
+  return expanded === expandMacros(source, macros, { plain: true, literalText: true }) && expanded === without(COMMENT, true) ? expanded : null;
 }
 
 /**
@@ -588,7 +608,7 @@ export function createNativeTexMath(preamble: string, characters: TexCharacters)
      * macro), and where it would state what the editor does not show (a phantom, `plainCall`, `drawnInFull`).
      */
     formula: (source: string, { expand = false } = {}) => {
-      const expanded = expandMacros(source, definitions, expand);
+      const expanded = expandMacros(source, definitions, { plain: expand }) ?? (expand ? null : expandAroundLiteralText(source, definitions));
       const checked = expanded === null ? null : nativeMath(expanded, new Set(), characters);
       if (checked === null || !complete(normalizePhysicsTex(source, names), macros)) return null;
       if (expanded === source) return checked;

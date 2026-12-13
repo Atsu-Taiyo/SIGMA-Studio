@@ -227,6 +227,33 @@ describe("executable math in an editable TeX project", () => {
     expect(math.formula(raw`\first{5\%}{y}`)).toBe(raw`\SigmaUserfirst{5\%}{y}`);
   });
 
+  it("writes a formula whose comment or \\verb a macro drops whole, and leaves one where it moves the end of an argument", () => {
+    const math = createNativeTexMath([
+      raw`\newcommand{\answer}{8675309}`, raw`\newcommand{\first}[2]{#1}`, raw`\newcommand{\blankbox}[1]{\boxed{\quad}}`, raw`\newcommand{\hidden}[1]{\phantom{#1}}`,
+      "\\newcommand{\\memo}{\\first{z}{% \\answer\n y}}",
+    ].join("\n"));
+    for (const [source, tex] of Object.entries({
+      "\\blankbox{% メモ\n\\answer}": raw`\boxed{\quad}`, [raw`\blankbox{\verb|x|\answer}`]: raw`\boxed{\quad}`, [raw`\blankbox{\verb*+a b+}`]: raw`\boxed{\quad}`,
+      "\\first{a}{% memo\nb}": "a", "\\first{x}{% a\nb}+\\answer": "x+8675309", "\\first{x}{y % a\r\n}^2": "x^2", "\\first{5\\%}{% a\n}": raw`5\%`, [raw`\memo+1`]: "z+1",
+      "\\frac{\\first{1}{% a\n}}{2}": raw`\frac{1}{2}`,
+    })) {
+      expect(math.formula(source), source).toBe(tex);
+      // An export that hides part of the material keeps the original appearance wherever there is one.
+      expect(math.formula(source, { expand: true }), source).toBeNull();
+    }
+    for (const source of [
+      // The comment sign would be the argument, and the text after it would be typeset.
+      "\\first{a}% memo\n{b}", "\\first{x}% \\answer\n{y}", "\\blankbox% memo\n{a}", "\\first% memo\n{a}{b}", "\\first% {a}{b}\n{c}{d}",
+      // The argument would end at a brace inside the text, or go on past one.
+      "\\blankbox{% }{ \n\\answer}", "\\blankbox{% {\n}\\answer}", "\\first{x}{% {\n}}", raw`\first{x}{\verb|}\answer{|}`, raw`\first{x}{\verb|{|}}`, raw`\blankbox{\verb|%|\answer}`,
+      raw`\blankbox\verb|x|`, raw`\first{x}\verb|a|`, raw`\first{x}\verb|a|{b}`, raw`\blankbox{\verb}`, raw`\blankbox{\verb|x}`, "\\blankbox{\\verb|a\nb|}", "\\first{x}{y % a}",
+      // The editor takes the space, or what follows the empty group, for the argument (`plainCall`).
+      "\\first{x} {% a\n}", "\\first{}{% a\n}", "\\blankbox {% a\n}",
+      // Not dropped.
+      "\\first{a % memo\n}{b}", "\\hidden{a % memo\n}", raw`\first{\verb|a|}{b}`, "\\first{x}{% a\nb} % c", "\\first{x}{% a\nb}\\verb|c|",
+    ]) expect(math.formula(source), source).toBeNull();
+  });
+
   describe("with its document macros expanded", () => {
     const MACROS: Readonly<Record<string, [args: number, def: string]>> = {
       two: [0, "12"], va: [0, raw`\boldsymbol{a}`], vel: [0, raw`\vec{v}`], half: [0, raw`\frac12`], R: [0, raw`\mathbb{R}`], k: [0, "k"],

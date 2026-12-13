@@ -45,7 +45,7 @@ describe("the document macros in an editable TeX project", () => {
     const pictures = [
       raw`\phantom{\answer}`, raw`\hphantom{\answer}x`, raw`\vphantom{\frac{\answer}{2}}x`, raw`\hole{\answer}`,
       raw`x=1 % teacher note: \answer`, "\\first{x}% \\answer\n{y}", raw`\verb|\answer|`, raw`\verb*|\answer|`, raw`\verb\TAG\% note \answer`,
-      raw`\first{x}{\verb|}\answer{|}`,
+      raw`\first{x}{\verb|}\answer{|}`, "\\blankbox{% \\answer\n}", raw`\first{x}{\verb|\answer|}`,
       // The editor takes \answer for part of an argument it drops, or draws no label without a base.
       raw`\blankbox\sqrt{\answer}`, raw`\first{x}^{\answer}`, raw`\first{x} {y}\answer`, raw`\blankbox{}{\answer}`, raw`x+\overset{\answer}{}`,
     ];
@@ -64,6 +64,12 @@ describe("the document macros in an editable TeX project", () => {
     expect(declared(files.get("main.tex")!)).toEqual(["answer", "unit", "speed", "blankbox", "first", "nested", "hole"]);
     expect(files.get("main.tex")).toContain(raw`\newcommand{\SigmaUseranswer}[0]{8675309}`);
     expect(files.get("pages/page-001.tex")).toContain(raw`{\(\displaystyle v=\SigmaUserspeed{3}{m}\)}`);
+  });
+
+  it("writes a formula with a comment in an argument its macro drops when the whole material is exported, and no comment that reads otherwise", async () => {
+    const files = await project([["\\blankbox{% memo\n\\answer}+1", "\\first{a}% memo\n{b}"]]);
+    expect(files.get("pages/page-001.tex")).toContain(raw`{\(\displaystyle \boxed{\quad}+1\)}`);
+    expect([...files.keys()].filter(name => name.startsWith("formulas/"))).toEqual(["formulas/page-1-formula-2.tex"]);
   });
 
   it("keeps the style a cell has in the editor, which does not reach into a macro", async () => {
