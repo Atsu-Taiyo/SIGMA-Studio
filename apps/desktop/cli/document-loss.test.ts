@@ -1,3 +1,6 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { expect, it } from "vitest";
 import { sameValue } from "@/features/collaboration/model/value";
 import { createBlankDocument } from "@/lib/blank-document";
@@ -46,6 +49,11 @@ const FORMER: readonly [place: string, material: Json][] = [
   ["content[0].pagination", withContent({ ...paragraph, pagination: {} })],
   ["content[0].pagination.keepTogether", withContent({ ...paragraph, pagination: { break: true, keepTogether: true } })],
   ["content[0].pagination.keepWithNext", withContent({ ...paragraph, pagination: { keepWithNext: true } })],
+  ["content[0].pageBreak", withContent({ ...paragraph, pageBreak: {} })],
+  ["content[0].pageBreak.avoidInside", withContent({ ...paragraph, pageBreak: { avoidInside: true } })],
+  ["content[0].pageBreak.keepWithNext", withContent({ ...paragraph, pageBreak: { keepWithNext: true } })],
+  ["content[0].pageBreak.breakBefore", withContent({ ...paragraph, pageBreak: { breakBefore: "always" } })],
+  ["content[0].pageBreak.breakAfter", withContent({ ...paragraph, pageBreak: { breakAfter: "auto" } })],
   ["content[0].spaceAfterPx", withContent({ ...paragraph, spaceAfterPx: 0 })],
   ["content[0].spaceAfterPx", withContent({ ...paragraph, spaceAfterPx: 12.4 })],
   ["content[0].lineHeight", withContent({ ...paragraph, lineHeight: "1.50" })],
@@ -117,18 +125,40 @@ it.each<[string, Json]>([
   ["content[0].kind", withContent({ ...problem, kind: "addedLater" })],
   ["content[0].difficulty", withContent({ ...problem, difficulty: "3" })],
   ["content[0].pagination.keepTogether", withContent({ ...paragraph, pagination: { keepTogether: "column" } })],
+  ["content[0].pagination.breakBefore", withContent({ ...paragraph, pagination: { breakBefore: "always" } })],
+  ["content[0].pageBreak.breakBefore", withContent({ ...paragraph, pageBreak: { breakBefore: "addedLater" } })],
+  ["content[0].pageBreak.addedLater", withContent({ ...paragraph, pageBreak: { addedLater: true } })],
+  ["pageLayout.header.blocks[0].pageBreak", withHeader({ blocks: [{ ...paragraph, pageBreak: { breakBefore: "always" } }] })],
+  ["content[0].language", withContent({ id: "cb_1", type: "codeBlock", language: "text", children: [text] })],
   ["content[0].spaceAfterPx", withContent({ ...paragraph, spaceAfterPx: "12" })],
   ["content[0].indentEm", withContent({ ...list, indentEm: "1em" })],
   ["pageLayout.pageNumberStart", withPage({ pageNumberStart: 10_000 })],
   ["pageLayout.pageSize.addedLater", withPage({ preset: "A4", pageSize: { widthMm: 100, heightMm: 100, addedLater: 1 } })],
   ["pageLayout.header.blocks[0].markerStyle", withHeader({ blocks: [{ ...list, markerStyle: "addedLater" }] })],
   ["pageLayout.header.blocks[0].addedLater", material({ content: [], pageLayout: { preset: "whiteboard", header: { enabled: true, blocks: [{ ...paragraph, addedLater: 1 }] } } })],
+  // The last setting of a page counts, and the ones before it are no less a part of the material.
+  ["pageLayout.header.pageContents[0].blocks[0].addedLater", withHeader({ pageContents: [{ page: 2, blocks: [{ ...paragraph, addedLater: 1 }] }, { page: 2, blocks: [paragraph] }] })],
+  ["pageLayout.header.pageContents[1].addedLater", withHeader({ pageContents: [{ page: 2, blocks: [] }, { page: 1, blocks: [], addedLater: 1 }, { page: 1, blocks: [] }] })],
+  ["pageLayout.footer.pageContents[0].blocks[0].children[0].addedLater", withPage({ footer: { pageContents: [{ page: 2, blocks: [{ ...paragraph, children: [{ ...text, addedLater: 1 }] }] }, { page: 2, blocks: [] }] } })],
+  ["pageLayout.flow.pageColumnRules[0].rule.addedLater", withPage({ flow: { type: "columns", columnCount: 2, columnGapMm: 8, pageColumnRules: [{ page: 2, rule: { ...rule, addedLater: 1 } }, { page: 2, rule }] } })],
+  ["pageLayout.flow.pageColumnRules[0].addedLater", withPage({ flow: { type: "columns", columnCount: 2, columnGapMm: 8, pageColumnRules: [{ page: 2, rule, addedLater: 1 }, { page: 2, rule }] } })],
   ["pageLayout.overlay.previewSvg", withPage({ overlay: { previewSvg: { addedLater: svg } } })],
   ["pageLayout.overlay.addedLater", withPage({ overlay: { previewSvg: svg, addedLater: 1 } })],
   [`${figures}.shapes[0].props.addedLater`, withFigures({ shapes: [{ id: "g_1", type: "group", x: 0, y: 0, props: { w: 20, h: 20, addedLater: 1 } }, { ...box, parentId: "g_1" }] })],
   [`${figures}.shapes[1]`, withFigures({ shapes: [box, { ...box, x: 40 }] })],
 ])("finds %s lost, as no former version wrote it", (place, source) => {
   expect(new Set(lostFields(source, parseSigmaDocument(source)).map((lost) => lost.slice(0, place.length)))).toEqual(new Set([place]));
+});
+
+// People copy and edit these, and a field in them that no app has read would stop the CLI from writing the copy.
+it("can write back every material of this repository", () => {
+  const root = path.resolve(__dirname, "../../..");
+  const files = execFileSync("git", ["ls-files", "-z", "*.sigma", "*.sigmadoc.json", "*sample-document.json"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean);
+  expect(files.length).toBeGreaterThan(10);
+  expect(Object.fromEntries(files.map((file) => {
+    const source = JSON.parse(readFileSync(path.join(root, file), "utf8")) as Json;
+    return [file, lostFields(source, parseSigmaDocument(source))];
+  }))).toEqual(Object.fromEntries(files.map((file) => [file, []])));
 });
 
 const running = { ...blank.pageLayout.header, enabled: true, showOnLaterPages: false, shownPages: [3], blocks: [paragraph, list, { ...paragraph, type: "heading", level: 1 }], pageContents: [{ page: 2, blocks: [] }],
@@ -147,7 +177,7 @@ const everything = {
   }),
   metadata: { ...blank.metadata, source: { format: "pptx" }, headingNumbering: { enabled: true } },
   content: [
-    { ...paragraph, pagination: { break: true } }, { ...paragraph, id: "h_1", type: "heading", level: 1 }, { id: "s_1", type: "section", title: "章" }, { ...list, items: [{ ...item, continuations: [paragraph], nested: [list] }] },
+    { ...paragraph, pagination: { break: true } }, { ...paragraph, id: "h_1", type: "heading", level: 1, pageBreak: { breakBefore: "auto" } }, { id: "s_1", type: "section", title: "章" }, { ...list, items: [{ ...item, continuations: [paragraph], nested: [list] }] },
     { id: "cb_1", type: "codeBlock", children: [text] }, { id: "d_1", type: "divider" }, { id: "qb_1", type: "quote", blocks: [paragraph] },
     { ...problem, prompt: [paragraph], numbering: { enabled: true }, frame: { enabled: true }, areaLayout: { prompt: { minHeightMm: 10 } } },
     { id: "b_1", type: "boxBlock", styleId: "plain", title: [text], blocks: [paragraph], frame: { titleVisible: true, decorations: [{ type: "leftBar", widthPx: 1, color: "#000000" }] } },
@@ -193,7 +223,11 @@ it("lets a field go only in the places where reading rewrites it", () => {
     fontSize: ["metadata.styleUnits"],
     pagination: [...everyBlock, ...blocks("header", "heading", "list", "paragraph")],
     keepTogether: ["content.pagination"],
-    keepWithNext: ["content.pagination"],
+    keepWithNext: ["content.pageBreak", "content.pagination"],
+    pageBreak: everyBlock,
+    avoidInside: ["content.pageBreak"],
+    breakBefore: ["content.pageBreak"],
+    breakAfter: ["content.pageBreak"],
     spaceAfterPx: [...everyBlock, "body listItem", ...blocks("header", "heading", "list", "listItem", "paragraph"), ...blocks("figure", "list", "listItem", "paragraph")].sort(),
     lineHeight: [...blocks("body", "heading", "paragraph", "section"), ...blocks("header", "heading", "paragraph")],
     indentEm: ["body list", "header list"],

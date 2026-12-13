@@ -278,7 +278,7 @@ describe("a material written by a newer app", () => {
     handle = () => { throw new Error("nothing may be created"); };
     await expect(create(document)).rejects.toMatchObject({ code: "DOCUMENT_UNSUPPORTED", details: { problems: [problem], problemCount: 1 } });
     expect(await runSigma(["--state-dir", directory, "call", "create_shared_document", "--input", JSON.stringify({ title: "演習", document })]))
-      .toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "DOCUMENT_UNSUPPORTED", retryable: false, nextAction: expect.stringContaining("新しい sigma.cjs") } } });
+      .toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "DOCUMENT_UNSUPPORTED", retryable: false, nextAction: expect.not.stringContaining("--allow-loss") } } });
     expect(new Set(routes)).toEqual(new Set(["/agent/whoami"]));
   });
 

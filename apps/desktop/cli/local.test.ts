@@ -217,6 +217,49 @@ it("never writes back a material that holds a field this CLI does not know", asy
   expect(await local("check", file)).toMatchObject({ output: { ok: true } });
 });
 
+it("writes it without the field only when told to, and says where the field was", async () => {
+  const doc = JSON.parse(await readFile(file, "utf8"));
+  doc.content = [{ id: "p_1", type: "paragraph", children: [{ type: "text", text: "本文" }], addedLater: "keep" }];
+  const bytes = JSON.stringify(doc);
+  await writeFile(file, bytes);
+  const read = JSON.stringify((await local("read", file))!.output);
+  revision = Number(/"revision":(\d+)/.exec(read)![1]);
+  expect(await insert()).toMatchObject({ output: { error: { nextAction: expect.stringMatching(/新しい版[\s\S]+--allow-loss/) } } });
+  const lost = { ok: true, data: { lostFields: ["content[0].addedLater"], warnings: [expect.stringContaining("data.lostFields")] } };
+
+  expect(await insert("--dry-run", "--allow-loss")).toMatchObject({ output: { ...lost, data: { ...lost.data, draft: expect.any(Object) } } });
+  const fitted = await local("fit", file, "--revision", String(revision), "--allow-loss");
+  expect(fitted).toMatchObject({ output: { ok: true, data: { changed: false } } });
+  expect(JSON.stringify(fitted)).not.toContain("lostFields");
+  expect(await readFile(file, "utf8")).toBe(bytes);
+
+  const copy = path.join(directory, "写し.sigma");
+  expect(await local("create", copy, "--input-file", file, "--allow-loss")).toMatchObject({ output: lost });
+  const png = path.join(directory, "image.png");
+  await writeFile(png, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+KDvprgAAAABJRU5ErkJggg==", "base64"));
+  expect(await local("image", file, png, "--revision", String(revision), "--input", '{"targetId":"p_1","w":80,"h":80}', "--allow-loss")).toMatchObject({ output: lost });
+  await writeFile(file, bytes);
+  expect(await insert("--allow-loss")).toMatchObject({ output: lost });
+  for (const name of [file, copy]) {
+    const saved = await readFile(name, "utf8");
+    expect(saved).toContain("本文");
+    expect(saved).not.toContain("addedLater");
+  }
+  revision = Number(/"revision":(\d+)/.exec(JSON.stringify((await local("read", file))!.output))![1]);
+  const again = await insert("--allow-loss");
+  expect(again).toMatchObject({ output: { ok: true } });
+  expect(JSON.stringify(again)).not.toContain("lostFields");
+});
+
+it("takes --allow-loss only where a material of this computer is written", async () => {
+  for (const args of [["read", file], ["check", file], ["tools"], ["pdf", file, "a.pdf"], ["preview", file, "--png-dir", "pages"]]) {
+    await expect(local(...args, "--allow-loss"), args[0]).rejects.toMatchObject({ code: "INVALID_INPUT" });
+  }
+  for (const args of [["create", "演習", "--from", file], ["call", "create_shared_document", "--input", "{}"], ["call", "edit_text"], ["mcp"]]) {
+    expect(await runSigma([...args, "--allow-loss"]), args[0]).toMatchObject({ exitCode: 1, output: { error: { code: "INVALID_INPUT", message: expect.stringContaining("共有教材") } } });
+  }
+});
+
 it.each([
   ["in place of", {}],
   ["beside", { overlaySnapshot: { version: 1, shapes: [], assets: {} } }],

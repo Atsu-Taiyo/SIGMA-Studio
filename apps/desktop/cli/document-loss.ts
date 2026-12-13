@@ -48,8 +48,8 @@ const INSIDE: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   shape: { props: "shape props" },
   "shape props": { blocks: "figure" },
   block: {
-    blocks: "part", children: "part", hints: "part", items: "part", lead: "part", numbering: "numbering", pagination: "pagination",
-    prompt: "part", solution: "part", subtitle: "part", title: "part",
+    blocks: "part", children: "part", hints: "part", items: "part", lead: "part", numbering: "numbering", pageBreak: "page break",
+    pagination: "pagination", prompt: "part", solution: "part", subtitle: "part", title: "part",
   },
   item: { children: "part", continuations: "part", nested: "part" },
 };
@@ -94,7 +94,12 @@ export const REWRITES: readonly Rewrite[] = [
 
   // Abolished in 2026-09: pages break without them.
   { in: ["body pagination", "running pagination"], key: "keepTogether", same: (before) => typeof before === "boolean" },
-  { in: ["body pagination", "running pagination"], key: "keepWithNext", same: (before) => typeof before === "boolean" },
+  { in: ["body pagination", "running pagination", "body page break"], key: "keepWithNext", same: (before) => typeof before === "boolean" },
+  // Until 2026-08-01 `pagination` was `pageBreak`, and its fields had other names. No app has read it since, so its
+  // breaks have had no effect since either. Inside `pagination` no app wrote these names.
+  { in: "body page break", key: "avoidInside", same: (before) => typeof before === "boolean" },
+  { in: "body page break", key: "breakBefore", same: isOneOf("auto", "always") },
+  { in: "body page break", key: "breakAfter", same: isOneOf("auto", "always") },
   // Of the format before 2.0, in 2026-05.
   { in: "body block", of: ["problem"], key: "kind", same: isOneOf("practice", "example", "checkpoint") },
   { in: "body block", of: ["problem"], key: "difficulty", same: isOneOf(1, 2, 3, 4, 5) },
@@ -124,7 +129,6 @@ export const REWRITES: readonly Rewrite[] = [
   // The defaults of a page, a header and a footer are not written down.
   { in: "page", key: "pageNumberStart", same: (before) => before === 1 },
   { in: "region", key: "showOnLaterPages", same: (before) => before === true },
-  { in: "region", key: "pageContents", same: isEmpty },
   pageList("hiddenPages"),
   pageList("shownPages"),
   // Page 1 in the list in use stands for this.
@@ -142,7 +146,7 @@ export const REWRITES: readonly Rewrite[] = [
 ];
 
 /** Left out when they hold nothing, so what they held decides. */
-const LEFT_OUT_WHEN_EMPTY: readonly string[] = ["body pagination", "running pagination", "overlay"];
+const LEFT_OUT_WHEN_EMPTY: readonly string[] = ["body pagination", "running pagination", "body page break", "overlay"];
 
 /**
  * Reading figures takes two steps: each is read by itself, and then groups and the frames of old graphs are put in
@@ -170,19 +174,35 @@ function figuresAsWritten(overlay: unknown, read: unknown): unknown {
 }
 
 /**
+ * Reading sorts what is set for single pages, and keeps the last when a page is there twice. The ones that lost have
+ * no effect, but are a part of the material, so each is compared with what it is read as by itself.
+ */
+function pagesAsWritten(settings: unknown, read: readonly { page: number }[] | undefined, readAlone: (setting: unknown) => unknown): unknown {
+  if (!Array.isArray(settings)) return read;
+  const pages = settings.map((setting: unknown) => isObject(setting) ? setting.page : undefined);
+  return settings.map((setting, index) => pages.includes(pages[index], index + 1) ? readAlone(setting) : read?.find(({ page }) => page === pages[index]));
+}
+
+/**
  * A paper sets the size, an enabled header makes room for itself, and a whiteboard has neither header nor columns.
  * These settings lose to others, so compare with what they are read as on a page of any size.
  */
 function pageAsWritten(page: unknown, read: SigmaDocument["pageLayout"]): unknown {
   if (!isObject(page) || !read) return read;
-  const written = normalizePageLayout({ ...page, overlay: undefined, preset: "custom" } as Parameters<typeof normalizePageLayout>[0]);
+  const readPage = (settings: Json) => normalizePageLayout({ ...settings, preset: "custom" } as Parameters<typeof normalizePageLayout>[0]);
+  const written = readPage({ ...page, overlay: undefined });
   const kept = isWhiteboardPageLayout(read) ? { ...written, ...read, flow: written.flow } : read;
   const region = (key: "footer" | "header") => {
-    const source = page[key];
-    return { ...kept[key], overlay: figuresAsWritten(isObject(source) ? source.overlay : undefined, kept[key]?.overlay) };
+    const source = isObject(page[key]) ? page[key] : {};
+    return {
+      ...kept[key], overlay: figuresAsWritten(source.overlay, kept[key]?.overlay),
+      pageContents: pagesAsWritten(source.pageContents, kept[key]?.pageContents, (setting) => readPage({ header: { pageContents: [setting] } }).header?.pageContents?.[0]),
+    };
   };
+  const pageColumnRules = pagesAsWritten(isObject(page.flow) ? page.flow.pageColumnRules : undefined, kept.flow.pageColumnRules,
+    (setting) => readPage({ flow: { pageColumnRules: [setting] } }).flow.pageColumnRules?.[0]);
   return {
-    ...kept, pageSize: written.pageSize, marginsMm: written.marginsMm,
+    ...kept, pageSize: written.pageSize, marginsMm: written.marginsMm, flow: { ...kept.flow, pageColumnRules },
     overlay: figuresAsWritten(page.overlay, read.overlay), header: region("header"), footer: region("footer"),
   };
 }
@@ -195,18 +215,9 @@ function chaptersAsWritten(source: Json, document: SigmaDocument): unknown {
     ? { id: chapter.id, content: chapter.content.map(() => document.content[next++]) } : undefined);
 }
 
-/** Reading sorts what is set for single pages, and takes the last when a page is there twice. */
-function counterpart(items: readonly unknown[], item: unknown, index: number): unknown {
-  const id = isObject(item) ? item.id ?? item.page : undefined;
-  const isSame = (other: unknown) => isObject(other) && (other.id ?? other.page) === id;
-  return id === undefined || isSame(items[index]) ? items[index] : items.find(isSame);
-}
-const isReplaced = (items: readonly unknown[], item: unknown, index: number, place: string) =>
-  ["page's content", "page's column rule"].includes(place) && isObject(item)
-  && items.slice(index + 1).some((later) => isObject(later) && later.page === item.page);
-
 /** The fields of `source` that `document`, read from it, no longer holds: `content[0].children[2].color`. */
-export function lostFields(source: Json, document: SigmaDocument): string[] {
+export function lostFields(source: unknown, document: SigmaDocument): string[] {
+  if (!isObject(source)) return [];
   const lost: string[] = [];
   const units = isObject(source.metadata) && isObject(source.metadata.styleUnits) ? source.metadata.styleUnits.fontSize : undefined;
   const isConverted = (key: string, before: unknown, after: unknown) =>
@@ -216,9 +227,7 @@ export function lostFields(source: Json, document: SigmaDocument): string[] {
     if (before === after || before === undefined) return;
     const place = placeOf(before);
     if (Array.isArray(before) && Array.isArray(after)) {
-      before.forEach((item, index) => {
-        if (!isReplaced(before, item, index, placeOf(item))) visit(item, counterpart(after, item, index), placeOf, `${path}[${index}]`);
-      });
+      before.forEach((item, index) => visit(item, after[index], placeOf, `${path}[${index}]`));
     } else if (isObject(before) && (isObject(after) || (after === undefined && LEFT_OUT_WHEN_EMPTY.includes(place)))) {
       for (const [key, value] of Object.entries(before)) {
         const read = isObject(after) && Object.hasOwn(after, key) ? after[key] : undefined;
@@ -238,12 +247,18 @@ export function lostFields(source: Json, document: SigmaDocument): string[] {
   return lost;
 }
 
-/** Stops before writing `document` when reading it from `source` left something out. */
-export function assertNothingLost(source: unknown, document: SigmaDocument): void {
-  const problems = isObject(source) ? lostFields(source, document) : [];
+/** What to try first, whatever else the caller offers. */
+const USE_NEWER_CLI = "新しい版の sigma.cjs に替えると、その項目を残して書き込めることがあります。替えて、同じ引数で実行し直してください。";
+const CHECK_FIELDS = "すでに最新か、自分で書いた JSON なら、error.details.problems の項目の名前と値を確かめてください。";
+
+/**
+ * Stops before writing `document` when reading it from `source` left something out. There is no way around this for
+ * what others share. A caller that has one, for a file of the user's own, says so in `otherwise`.
+ */
+export function assertNothingLost(source: unknown, document: SigmaDocument, otherwise = CHECK_FIELDS): void {
+  const problems = lostFields(source, document);
   if (!problems.length) return;
   throw new AgentCliError("DOCUMENT_UNSUPPORTED",
     "教材に、この CLI が扱えない項目があります。このまま書き込むとその項目が失われるので、書き込みの前に止めました。CLI が古い可能性があります。",
-    "新しい sigma.cjs に替えて、同じ引数で実行し直してください。すでに最新か、自分で書いた JSON なら、error.details.problems の項目の名前と値を確かめてください。",
-    { problems: problems.slice(0, 10), problemCount: problems.length });
+    USE_NEWER_CLI + otherwise, { problems: problems.slice(0, 10), problemCount: problems.length });
 }

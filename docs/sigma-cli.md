@@ -138,11 +138,19 @@ CLI は作られたときのアプリのファイルの内容ハッシュを持�
 | `SERVER_CONTRACT_UNAVAILABLE` | 通信の失敗や 5xx などで、まだ確かめられていない。互換が無いという意味ではなく、同じ引数で再試行できる（`retryable` は true） |
 | `SERVER_CONTRACT_UNREADABLE` | `/contract` か `/health` が無い、または応答の形が違う。再試行しても通らない |
 | `CLI_CONTRACT_MISSING` | `sigma:build` を通さずに動かした CLI なので、比べる記録が無い |
-| `DOCUMENT_UNSUPPORTED` | 互換はあるが、教材に、この CLI が読めない新しい種類の内容や、書き込むと失われる項目がある。場所は `error.details.problems`（最大10件）。新しい `sigma.cjs` に替える |
+| `DOCUMENT_UNSUPPORTED` | 互換はあるが、教材に、この CLI が読めない新しい種類の内容や、書き込むと失われる項目がある。場所は `error.details.problems`（最大10件）。新しい `sigma.cjs` に替える。手元の `.sigma` なら、下の `--allow-loss` でも進められる |
 
 サーバーが CLI より新しいとき、CLI が知らない項目は読み取り結果に出ません。その項目を含む段落などを書き換えようとすると、サーバーが `PROPOSAL_CONFLICT` で断り、教材は変わりません。
 
-手元の `.sigma` や SigmaDoc JSON に CLI が知らない項目や値があるときは、`create --from` と `create_shared_document` は共有先に予約する前に、`local` の作成と編集はファイルを書く前に、`DOCUMENT_UNSUPPORTED` で止まります。`--dry-run` でも同じです。読むだけの `local read`、`local check`、`local preview`、`local pdf` は止まりません。既定値の補い、px から pt への変換、丸めなど、内容が変わらない書き直しでは止まりません。以前の版が書き、今は読み込むときに捨てたり名前を変えたりする項目（`keepTogether`、図の代わりの `previewSvg` など）でも、その項目があった場所なら止まりません。同じ名前でも別の場所にあれば、知らない項目として止まります。
+手元の `.sigma` や SigmaDoc JSON に CLI が知らない項目や値があるときは、`create --from` と `create_shared_document` は共有先に予約する前に、`local` の作成と編集はファイルを書く前に、`DOCUMENT_UNSUPPORTED` で止まります。`--dry-run` でも同じです。読むだけの `local read`、`local check`、`local preview`、`local pdf` は止まりません。既定値の補い、px から pt への変換、丸めなど、内容が変わらない書き直しでは止まりません。以前の版が書き、今は読み込むときに捨てたり名前を変えたりする項目（`keepTogether`、`pageBreak`、図の代わりの `previewSvg` など）でも、その項目があった場所なら止まりません。同じ名前でも別の場所にあれば、知らない項目として止まります。
+
+止まったら、まず新しい版の CLI に替えます。項目を残したまま書き込めることがあります。最新でも止まる教材は、`error.details.problems` の項目が無くなってよいか利用者に確かめてから、`--allow-loss` を付けて進められます。
+
+```sh
+node sigma.cjs local call lesson.sigma edit_text --input-file input.json --dry-run --allow-loss
+```
+
+使えるのは、手元のファイルに書く `local create`、`local call`、`local image`、`local fit` だけです。書き込むと、その項目はファイルから無くなります。無くなる場所は `data.lostFields` にすべて並び、`data.warnings` にも知らせが入ります。共有教材の作成と編集には使えず、付けると `INVALID_INPUT` で止まります。
 
 教材の項目を廃止する、名前を変える、まとめるときは、その場所を `apps/desktop/cli/document-loss.ts` の `REWRITES` に足し、以前の形の見本を `cli/document-loss.test.ts` の `FORMER` に足します。足し忘れると、スキーマの項目の一覧と、移行の検査の入力をそのまま流す `cli/document-loss.former-formats.test.ts` が失敗します。
 
