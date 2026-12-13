@@ -496,32 +496,36 @@ export function createNativeTexMath(preamble: string, characters: TexCharacters)
   } while (previousSize !== declared.size);
   const declarations: Macros = Object.fromEntries([...declared].map(name => [`SigmaUser${name}`,
     { args: definitions[name].args, def: nativeMath(definitions[name].def, declared, characters, definitions[name].args)! }]));
-  const declaring = (written: Macros) =>
-    Object.entries(written).map(([name, macro]) => `\\newcommand{\\${name}}[${macro.args}]{${macro.def}}`).join("\n");
+  /** What KaTeX draws when each definition is `rewrite`n. */
+  const drawnWith = (rewrite: (def: string) => string) => {
+    const rewritten = Object.fromEntries(Object.entries(definitions).map(([name, macro]) => [name, { ...macro, def: rewrite(macro.def) }]));
+    return (source: string) => structure(normalizePhysicsTex(expandMacros(source, rewritten) ?? "", names));
+  };
+  const grouped = drawnWith(def => `{${def}}`);
+  // An empty group before the text: a command that takes a call as its argument takes the group instead.
+  const apart = drawnWith(def => {
+    const [first, second] = tokenize(def.trim());
+    return second || first?.parameter ? `{}${def}` : def;
+  });
+  const blank = drawnWith(() => "");
+  const phantoms = (drawn: string | null) => /<mphantom>[\s\S]*<\/mphantom>/.exec(drawn ?? "")?.[0];
   return {
-    declarations: declaring(declarations),
+    declarations: Object.entries(declarations).map(([name, macro]) => `\\newcommand{\\${name}}[${macro.args}]{${macro.def}}`).join("\n"),
     /**
-     * Only the declarations that `written`, TeX from `formula`, calls, directly or through other
-     * declarations. It takes that TeX and not the sources, which also name macros in comments and `\verb`,
-     * where no call is made and the definition may state a hidden answer.
+     * The TeX of a formula, or null to keep its original appearance. `expand` writes the text of its macros
+     * instead of the calls, for an export that declares none. That is null where the text alone typesets
+     * otherwise than the call the editor draws as one unit (`\hat\va`, `x^\two`, a color that reaches past the
+     * macro), and where a phantom hides it.
      */
-    declarationsFor: (written: readonly string[]) => {
-      const used = new Set<string>();
-      const pending = [...written];
-      for (let tex = pending.pop(); tex !== undefined; tex = pending.pop()) {
-        for (const { word } of tokenize(tex)) {
-          if (!word || !Object.hasOwn(declarations, word) || used.has(word)) continue;
-          used.add(word);
-          pending.push(declarations[word].def);
-        }
-      }
-      return declaring(Object.fromEntries(Object.entries(declarations).filter(([name]) => used.has(name))));
-    },
-    formula: (source: string) => {
+    formula: (source: string, { expand = false } = {}) => {
       const expanded = expandMacros(source, definitions);
       const checked = expanded === null ? null : nativeMath(expanded, new Set(), characters);
       if (checked === null || !complete(normalizePhysicsTex(source, names), macros)) return null;
       if (expanded === source) return checked;
+      if (expand) {
+        const drawn = apart(source);
+        return drawn !== null && drawn === grouped(source) && phantoms(drawn) === phantoms(blank(source)) ? checked : null;
+      }
       // The calls stay where LaTeX expands them to exactly the TeX checked above. Elsewhere (an argument
       // the definition puts in text, say) the TeX is the expansion itself.
       const written = nativeMath(source, declared, characters);
@@ -529,6 +533,16 @@ export function createNativeTexMath(preamble: string, characters: TexCharacters)
       return typeset !== null && untokenize(tokenize(typeset)) === untokenize(tokenize(checked)) ? written : checked;
     },
   };
+}
+
+/** What KaTeX draws for `tex`, without its groups and the spacing they change, or null for TeX it cannot read. */
+function structure(tex: string): string | null {
+  try {
+    return katex.renderToString(tex, { output: "mathml", macros: { ...SIGMA_KATEX_MACROS }, strict: "ignore", throwOnError: true, trust: trustSigmaKatexMacro })
+      .split("<annotation")[0].replace(/<\/?mrow>|<mtext><\/mtext>| [lr]space="[^"]*"/g, "");
+  } catch {
+    return null;
+  }
 }
 
 /**

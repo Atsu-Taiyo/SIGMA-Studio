@@ -1,6 +1,7 @@
 import { rm } from "node:fs/promises";
 import { namedColors } from "@csstools/color-helpers";
 import katex from "katex";
+import tex2svg from "node-tikzjax";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readTexCharacters } from "./tex-project";
 import { FONT_SWITCHES, MATH_CHARACTERS, createNativeTexMath as createMath, TEX_MATH_COMMANDS, texColor,
@@ -11,6 +12,8 @@ import { prepareTexProjectFonts } from "../tests/helpers/tex-project-fonts";
 const raw = String.raw;
 let fonts: string;
 let characters: TexCharacters;
+/** The engine in node-tikzjax lacks the small sizes of the bold math fonts. */
+const BOLD_MATH = raw`\DeclareFontShape{OML}{cmm}{b}{it}{<->cmmib10}{}\DeclareFontShape{OMS}{cmsy}{b}{n}{<->cmbsy10}{}`;
 const createNativeTexMath = (preamble: string) => createMath(preamble, characters);
 
 beforeAll(async () => {
@@ -203,29 +206,6 @@ describe("executable math in an editable TeX project", () => {
     expect(math.formula(raw`\pair 12`)).toBe(raw`\SigmaUserpair 12`);
   });
 
-  it("declares for a set of formulas every macro their TeX calls, and no macro they do not reach", () => {
-    const preamble = TEX_MATH_PREAMBLE + [
-      raw`\newcommand{\inner}[1]{\vectorbold{#1}}`, raw`\newcommand{\outer}[1]{\inner{#1}+\inner{y}}`, raw`\newcommand{\unused}{\outer{8675309}}`,
-      raw`\newcommand{\ping}{\pong}`, raw`\newcommand{\pong}{\ping}`,
-    ].join("\n");
-    const math = createNativeTexMath(preamble);
-    const names = (tex: string) => Array.from(tex.matchAll(/\\newcommand\{\\SigmaUser([a-zA-Z]+)\}/g), match => match[1]);
-    const all = math.declarations.split("\n");
-    for (const sample of [...TEX_MATH_SAMPLES, raw`\outer x`, raw`\frac{\outer{\inner 1}}2`]) {
-      const formula = math.formula(sample) ?? "";
-      const declarations = math.declarationsFor([formula]);
-      const tex = [formula, declarations].join("\n");
-      for (const [, name] of tex.matchAll(/\\SigmaUser([a-zA-Z]+)/g)) expect(names(declarations), sample).toContain(name);
-      // The same lines, in the same order, as the whole material declares.
-      expect(all.filter(line => declarations.split("\n").includes(line)).join("\n"), sample).toBe(declarations);
-      expect(declarations, sample).not.toContain("8675309");
-    }
-    expect(names(math.declarationsFor([raw`\SigmaUserouter{x}`]))).toEqual(["vectorbold", "inner", "outer"]);
-    expect(names(math.declarationsFor([raw`\SigmaUserping`]))).toEqual(["ping", "pong"]);
-    expect(math.declarationsFor([raw`x+\SigmaUserouters+\outer\\SigmaUserouter`, "SigmaUserouter"])).toBe("");
-    expect(math.declarationsFor(names(math.declarations).map(name => `\\SigmaUser${name}`))).toBe(math.declarations);
-  });
-
   it("leaves a comment and \\verb to the original appearance, also where expanding a macro would drop the sign of one", () => {
     const math = createNativeTexMath([
       raw`\newcommand{\answer}{8675309}`, raw`\newcommand{\first}[2]{#1}`,
@@ -239,6 +219,65 @@ describe("executable math in an editable TeX project", () => {
     ]) expect(math.formula(value), value).toBeNull();
     // `\%` starts no comment.
     expect(math.formula(raw`\first{5\%}{y}`)).toBe(raw`\SigmaUserfirst{5\%}{y}`);
+  });
+
+  describe("with its document macros expanded", () => {
+    const MACROS: Readonly<Record<string, [args: number, def: string]>> = {
+      two: [0, "12"], va: [0, raw`\boldsymbol{a}`], vel: [0, raw`\vec{v}`], half: [0, raw`\frac12`], R: [0, raw`\mathbb{R}`], k: [0, "k"],
+      plus: [0, "+"], dx: [0, raw`\,dx`], sumk: [0, raw`\sum_{k=1}^{n}`], limn: [0, raw`\lim_{n\to\infty}`], op: [0, raw`\sum`],
+      sq: [1, "#1^2"], size: [1, raw`\left|#1\right|`], pair: [2, raw`\frac{#1}{#2}`], first: [2, "#1"], blankbox: [1, raw`\boxed{\quad}`],
+      red: [0, raw`\color{red}`], paint: [1, raw`\color{red}#1`], small: [0, raw`\scriptstyle`], unbraced: [0, raw`\frac\two3`],
+    };
+    const preamble = Object.entries(MACROS).map(([name, [args, def]]) => `\\newcommand{\\${name}}[${args}]{${def}}`).join("\n");
+
+    it("writes the expansion only where it reads as the call does, and keeps the original appearance elsewhere", () => {
+      const math = createNativeTexMath(preamble);
+      const expanded = (source: string) => math.formula(source, { expand: true });
+      for (const [source, tex] of Object.entries({
+        [raw`\hat{\va}+\frac1{\two}`]: raw`\hat{\boldsymbol{a}}+\frac1{12}`, [raw`a\plus\R^2`]: raw`a+\mathbb{R}^2`, [raw`x^\k\sumk\va`]: raw`x^k\sum_{k=1}^{n}\boldsymbol{a}`,
+        [raw`\sqrt{2}\half\dx`]: raw`\sqrt{2}\frac12\,dx`, [raw`\phantom{42}`]: raw`\phantom{42}`, [raw`\phantom{42}\two`]: raw`\phantom{42}12`,
+      })) expect(expanded(source), source).toBe(tex);
+      for (const source of [
+        // The command would take the start of the text, not all of it. LaTeX stops at the first two.
+        raw`\hat\va`, raw`\frac1\va`, raw`\frac\two3`, raw`\sqrt[3]\two`, raw`x^\two`, raw`x_\half`, raw`\phantom\two`, raw`\unbraced`,
+        // The color, the size and the limits would differ from the editor's.
+        raw`\red x`, raw`\paint{x}+y`, raw`\small x`, raw`\displaystyle\op_{k}^{n}`,
+        // Invisible, so the text would be the only place that states it.
+        raw`\phantom{\two}`, raw`\hphantom{\two}`, raw`\vphantom{x\two}`, raw`\phantom{1}\phantom{\two}`,
+      ]) expect(expanded(source), source).toBeNull();
+      for (const sample of TEX_MATH_SAMPLES) expect(expanded(sample), sample).toBe(math.formula(sample));
+    });
+
+    it("typesets random formulas in TeX exactly as with the calls", async () => {
+      const math = createNativeTexMath(preamble);
+      let seed = 11;
+      const below = (count: number) => (seed = (seed * 48271) % 2147483647) % count;
+      const pick = (values: readonly string[]) => values[below(values.length)];
+      const braced = (depth: number) => depth && below(3) ? `{${random(depth - 1)}}` : " " + pick(["3", "n", raw`\two`, raw`\va`, raw`\k`, raw`\R`]);
+      const random = (depth: number): string => {
+        const kind = below(3);
+        if (kind === 0) return pick(["x", "2", "+", "=", raw`\alpha `, raw`\cdot `, "f(x)"]);
+        const name = kind === 1 ? pick(Object.keys(MACROS)) : pick(["frac", "binom", "sqrt", "hat", "overline", "boxed", "mathbf"]);
+        const args = kind === 1 ? MACROS[name][0] : name === "frac" || name === "binom" ? 2 : 1;
+        return `\\${name}${Array.from({ length: args }, () => braced(depth)).join("")} `;
+      };
+      const formulas: { call: string; text: string }[] = [];
+      let pictures = 0;
+      while (formulas.length < 80) {
+        const source = random(2) + random(2);
+        const call = math.formula(source);
+        const text = math.formula(source, { expand: true });
+        if (call === null || call === text) continue;
+        if (text === null) pictures++;
+        else formulas.push({ call, text });
+      }
+      const typeset = async (form: "call" | "text") => (await tex2svg([
+        raw`\begin{document}\begin{tikzpicture}`, ...(form === "call" ? math.declarations.split("\n") : []),
+        ...formulas.map((formula, row) => raw`\node at (0,${row}) {$\displaystyle ${formula[form]}$};`), raw`\end{tikzpicture}\end{document}`,
+      ].join("\n"), { texPackages: { amsmath: "", amssymb: "" }, addToPreamble: BOLD_MATH })).replace(/ id="[^"]*"/g, "");
+      expect(await typeset("text")).toBe(await typeset("call"));
+      expect(pictures).toBeGreaterThan(20);
+    }, 30_000);
   });
 
   it("maps each symbol to a listed command KaTeX draws identically", () => {
