@@ -11,6 +11,7 @@ import {
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { FIGURE_PROBLEMS_ATTRIBUTE } from "@/lib/figure-problems";
 
+import { useAssetSource } from "../document-session-context";
 import {
   isGraph3DPictureDue,
   placeGraph3DPicture,
@@ -49,7 +50,9 @@ export function Graph3DStill({ shape, picture: stored }: {
     () => printed ? printFigure(spec, w, h, draw) : null,
     [draw, h, printed, spec, w],
   );
-  const src = printing?.src ?? picture?.props.src;
+  const pictureSource = useAssetSource(picture?.props.src);
+  // The PDF output puts in the images itself, by the address the document has for them.
+  const src = printing ? printing.src ?? picture?.props.src : pictureSource;
   // An up-to-date picture can lack a part as well, but it is not an earlier one.
   const keptPicture = printing?.src || state === "none" || state === "current" ? null : state === "older" ? "older" : "undated";
   // `judgeGraph3DCapture`: a picture does not give way to one that lacks a part.

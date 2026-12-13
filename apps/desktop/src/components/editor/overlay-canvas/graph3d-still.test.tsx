@@ -1,15 +1,19 @@
 // @vitest-environment happy-dom
 
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { OverlayAsset, OverlayGraph3DShape } from "@/features/document";
+import type { DocumentSession } from "@/features/document-session/contracts";
 import { createGraph3DSpecPreset, getGraph3DPreviewSourceHash } from "@/features/drawing";
 import { FIGURE_PROBLEMS_ATTRIBUTE } from "@/lib/figure-problems";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createTranslator } from "@/lib/i18n";
 
 import { denseGraph3DSpec } from "../../../../tests/electron/pdf-dense-graph3d.fixture";
+import { DocumentSessionContext } from "../document-session-context";
 import { Graph3DStill } from "./graph3d-still";
 import { PrintedSurfaceContext } from "./printed-surface-context";
 import { noopGraphCropEnd, noopGraphSpecChange, ShapeBody } from "./shape-renderer";
@@ -61,6 +65,38 @@ describe("Graph3DStill", () => {
     const shown = render(false, { ...shape, props: { ...shape.props, previewAssetId: "picture" } }, stored);
     expect(shown).toContain(STORED_SRC);
     expect(shown).not.toContain("overlay-graph3d-stale");
+  });
+
+  it("shows a picture just added to a shared material from this window until it can be read there, and prints its address", () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const ADDRESS = "sigma-doc-storage://picture";
+    const [figure, picture] = [
+      { ...shape, props: { ...shape.props, previewAssetId: "picture", previewSourceHash: getGraph3DPreviewSourceHash(spec) } },
+      { ...stored, props: { ...stored.props, src: ADDRESS } } as OverlayAsset,
+    ];
+    let [reached, version, changed] = [false, 0, () => {}];
+    const session = {
+      resolveAssetSource: (source) => reached ? source : STORED_SRC,
+      assetSourceVersion: () => version,
+      subscribeAssets: (listener) => { changed = listener; return () => {}; },
+    } as Partial<DocumentSession> as DocumentSession;
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    const sources = (printed: boolean) => {
+      act(() => root.render(
+        <DocumentSessionContext.Provider value={session}>
+          <PrintedSurfaceContext.Provider value={printed}>
+            <Graph3DStill shape={figure} picture={picture} />
+          </PrintedSurfaceContext.Provider>
+        </DocumentSessionContext.Provider>,
+      ));
+      return host.querySelector("img")!.getAttribute("src");
+    };
+    expect([sources(false), sources(true), sources(false)]).toEqual([STORED_SRC, ADDRESS, STORED_SRC]);
+    act(() => { reached = true; version += 1; changed(); });
+    expect(host.querySelector("img")!.getAttribute("src")).toBe(ADDRESS);
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
   });
 
   it("prints the stored picture while it is up to date", () => {

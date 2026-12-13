@@ -1,9 +1,22 @@
 "use client";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
 import type { DocumentSession } from "@/features/document-session/contracts";
 
 export const DocumentSessionContext = createContext<DocumentSession | undefined>(undefined);
 export const useDocumentSession = (): DocumentSession | undefined => useContext(DocumentSessionContext);
+/**
+ * Where an `<img>` takes an image of the document from. One just added to a shared material has its address
+ * there before it can be read from it, and is shown from this window until then.
+ */
+export function useAssetSource<Source extends string | undefined>(source: Source): Source | string {
+  const session = useDocumentSession();
+  useSyncExternalStore(
+    (listener) => session?.subscribeAssets?.(listener) ?? (() => {}),
+    () => session?.assetSourceVersion?.() ?? 0,
+    () => 0,
+  );
+  return source === undefined ? source : session?.resolveAssetSource?.(source) ?? source;
+}
 
 /** Editing authority is separate from session presence (for example after logout). */
 export const DocumentWritableContext = createContext(true);

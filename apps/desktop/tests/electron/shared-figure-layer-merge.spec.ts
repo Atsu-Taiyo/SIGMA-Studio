@@ -244,6 +244,12 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
   await page.mouse.up();
 }
 
+/** The picture of the figure was read: an image that could not be is visible as well, by its name. */
+async function expectPictureShown(page: Page, id: string) {
+  const picture = page.locator(`[data-overlay-shape-id="${id}"] img`).first();
+  await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+}
+
 /** A draws a new figure with a toolbar button and stays in its editing mode. */
 async function draw(page: Page, button: string) {
   await page.getByRole("button", { name: button, exact: true }).click();
@@ -372,7 +378,7 @@ test("a 3D figure left right after its change gets its picture for everyone, and
     const changed = read();
     expect(changed.grid).toBe(!before.grid);
     for (const device of [a, b]) {
-      await expect(device.locator(`[data-overlay-shape-id="${id}"] img`).first()).toBeVisible();
+      await expectPictureShown(device, id);
       await expect(device.locator(".overlay-graph3d-stale")).toHaveCount(0);
     }
 
@@ -503,9 +509,8 @@ test("two 3D figures that had one picture each go back to it, whichever new pict
       expect(read()).toEqual(expected);
       // The other device shows the pictures: this one has the figures open, and draws them instead.
       for (const id of ["a", "b"] as const) {
-        const image = b.locator(`[data-overlay-shape-id="${id}"] img`).first();
-        await expect(image).toHaveAttribute("src", expected[id].picture!);
-        await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
+        await expect(b.locator(`[data-overlay-shape-id="${id}"] img`).first()).toHaveAttribute("src", expected[id].picture!);
+        await expectPictureShown(b, id);
       }
     }
   }, { version: 1, shapes, assets });

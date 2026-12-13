@@ -1,4 +1,4 @@
-import { memo, useCallback, useContext, useMemo, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useContext, useMemo, useState } from "react";
 import type {
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
@@ -47,7 +47,7 @@ import {
 } from "@/features/drawing";
 import type { GraphSpecChangeMeta } from "@/lib/graph2d";
 import { countPerformanceEvent } from "@/lib/performance";
-import { useDocumentSession } from "../document-session-context";
+import { useAssetSource } from "../document-session-context";
 
 import type { OriginPickPreview } from "./shape-editors";
 import { getImageCropCss } from "./image-crop";
@@ -1136,13 +1136,7 @@ export function OverlayImageBody({
   asset: OverlayAsset;
   editing: boolean;
 }) {
-  const session = useDocumentSession();
-  useSyncExternalStore(
-    (listener) => session?.subscribeAssets?.(listener) ?? (() => {}),
-    () => session?.assetSourceVersion?.() ?? 0,
-    () => 0,
-  );
-  const source = session?.resolveAssetSource?.(asset.props.src) ?? asset.props.src;
+  const source = useAssetSource(asset.props.src);
   const cropStyle = getImageCropCss(shape, asset);
   return (
     <div className={`overlay-image-frame ${editing ? "cropping" : ""}`}>
