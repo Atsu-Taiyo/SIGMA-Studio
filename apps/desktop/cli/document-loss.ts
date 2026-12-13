@@ -252,13 +252,14 @@ const USE_NEWER_CLI = "新しい版の sigma.cjs に替えると、その項目�
 const CHECK_FIELDS = "すでに最新か、自分で書いた JSON なら、error.details.problems の項目の名前と値を確かめてください。";
 
 /**
- * Stops before writing `document` when reading it from `source` left something out. There is no way around this for
- * what others share. A caller that has one, for a file of the user's own, says so in `otherwise`.
+ * Stops before writing `document` when reading it from `source` left something out, and names all of it: the user
+ * decides by this list what may go. There is no way around this for what others share. A caller that has one, for a
+ * file of the user's own, says so in `otherwise`.
  */
 export function assertNothingLost(source: unknown, document: SigmaDocument, otherwise = CHECK_FIELDS): void {
   const problems = lostFields(source, document);
   if (!problems.length) return;
   throw new AgentCliError("DOCUMENT_UNSUPPORTED",
-    "教材に、この CLI が扱えない項目があります。このまま書き込むとその項目が失われるので、書き込みの前に止めました。CLI が古い可能性があります。",
-    USE_NEWER_CLI + otherwise, { problems: problems.slice(0, 10), problemCount: problems.length });
+    `教材に、この CLI が扱えない項目が${problems.length}件あります（${problems.slice(0, 3).join("、")}${problems.length > 3 ? " ほか" : ""}）。このまま書き込むとその項目が失われるので、書き込みの前に止めました。CLI が古い可能性があります。`,
+    USE_NEWER_CLI + otherwise, { problems, problemCount: problems.length });
 }

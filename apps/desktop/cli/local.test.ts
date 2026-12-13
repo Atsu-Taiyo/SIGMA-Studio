@@ -251,6 +251,25 @@ it("writes it without the field only when told to, and says where the field was"
   expect(JSON.stringify(again)).not.toContain("lostFields");
 });
 
+it("names every field before any of them is given up", async () => {
+  const doc = JSON.parse(await readFile(file, "utf8"));
+  doc.content = Array.from({ length: 13 }, (_, index) => ({ id: `p_${index}`, type: "paragraph", children: [{ type: "text", text: "本文" }], addedLater: index }));
+  const bytes = JSON.stringify(doc);
+  await writeFile(file, bytes);
+  revision = Number(/"revision":(\d+)/.exec(JSON.stringify((await local("read", file))!.output))![1]);
+  const problems = Array.from({ length: 13 }, (_, index) => `content[${index}].addedLater`);
+  const unsupported = {
+    code: "DOCUMENT_UNSUPPORTED", message: expect.stringContaining("13件"), nextAction: expect.stringMatching(/error\.details\.problems[\s\S]+すべて[\s\S]+--allow-loss/),
+    details: { problems, problemCount: 13 },
+  };
+  for (const flags of [[], ["--dry-run"]]) expect(await insert(...flags)).toMatchObject({ exitCode: 1, output: { error: unsupported } });
+  await expect(local("fit", file, "--revision", String(revision))).rejects.toMatchObject(unsupported);
+  await expect(local("image", file, "figure.png", "--revision", String(revision), "--input", '{"targetId":"p_1"}')).rejects.toMatchObject(unsupported);
+  await expect(local("create", path.join(directory, "写し.sigma"), "--input-file", file)).rejects.toMatchObject(unsupported);
+  expect(await readFile(file, "utf8")).toBe(bytes);
+  expect(await insert("--allow-loss")).toMatchObject({ output: { ok: true, data: { lostFields: problems } } });
+});
+
 it("takes --allow-loss only where a material of this computer is written", async () => {
   for (const args of [["read", file], ["check", file], ["tools"], ["pdf", file, "a.pdf"], ["preview", file, "--png-dir", "pages"]]) {
     await expect(local(...args, "--allow-loss"), args[0]).rejects.toMatchObject({ code: "INVALID_INPUT" });

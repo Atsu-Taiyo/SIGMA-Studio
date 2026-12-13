@@ -68,7 +68,7 @@ type RunClient = (server: ReturnType<typeof createSigmaDocMcpServer>, verb: stri
 
 const help = "node sigma.cjs help local で使い方を確認してください。";
 const reread = "教材を開いたウィンドウを閉じ、local read で最新の revision と本文を読み直してください。";
-const allowLoss = "すでに最新なら、error.details.problems の項目が無くなってよいか利用者に確かめ、よければ --allow-loss を付けて実行し直してください。";
+const allowLoss = "すでに最新なら、error.details.problems に並ぶ項目がすべて無くなってよいか利用者に確かめ、よければ --allow-loss を付けて実行し直してください。";
 const issueResult = (issues: unknown[], context: object = {}, nextAction = "data.issues の箇所を確認し、修正後に同じ検査を実行してください。"): Result => ({
   exitCode: 1, output: { ok: false, error: describeFailure(new AgentCliError("DOCUMENT_INVALID",
     "教材に問題があります。", nextAction)), data: { ...context, issueCount: issues.length, issues } },
