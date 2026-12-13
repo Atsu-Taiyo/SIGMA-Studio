@@ -83,7 +83,7 @@ describe("Graph3DPictureFinisher", () => {
     expect(document.querySelectorAll(".overlay-graph3d-unseen")).toHaveLength(1);
     expect(drawing()!.spec).toBe(spec);
     act(() => take(drawing()!));
-    expect(onStore.mock.calls).toEqual([[first, expect.objectContaining({ id: "picture", props: expect.objectContaining({ src: DRAWN }) })]]);
+    expect(onStore.mock.calls).toEqual([[first, expect.objectContaining({ id: expect.not.stringMatching(/^picture$/), props: expect.objectContaining({ src: DRAWN }) })]]);
 
     expect(drawing()!.spec).toBe(other);
     act(() => take(drawing()!));

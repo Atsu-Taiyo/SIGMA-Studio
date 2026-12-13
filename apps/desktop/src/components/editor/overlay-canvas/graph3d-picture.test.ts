@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Graph3DSpec, OverlayAsset, OverlayGraph3DShape, OverlayShape, OverlaySnapshot } from "@/features/document";
+import { separateInsertedIds } from "@/features/collaboration/model/inserted-ids";
 import { createGraph3DSpecPreset, getGraph3DPreviewSourceHash } from "@/features/drawing";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createTranslator } from "@/lib/i18n";
@@ -9,6 +10,7 @@ import { denseGraph3DSpec } from "../../../../tests/electron/pdf-dense-graph3d.f
 import {
   isGraph3DPictureDue,
   isGraph3DPictureWanted,
+  isSameGraph3DFigure,
   judgeGraph3DCapture,
   placeGraph3DPicture,
   readGraph3DPictureState,
@@ -42,9 +44,9 @@ const capture = (props: Partial<Graph3DCapture> = {}): Graph3DCapture => (
 const changed: Graph3DSpec = { ...spec, view: { ...spec.view, showGrid: !spec.view.showGrid } };
 /** The same figure once a shared document has given its parts ids of their own. */
 const renamed = (source: Graph3DSpec): Graph3DSpec => {
-  const next = JSON.parse(JSON.stringify(source, (key, value) => key === "id" ? `figure_${value}` : value)) as Graph3DSpec;
-  next.regions.forEach((region) => { if ("objectIds" in region) region.objectIds = region.objectIds.map((id) => `figure_${id}`); });
-  return next;
+  const shape = { id: "figure", type: "graph3dShape", x: 0, y: 0, props: { spec: source } };
+  const written = separateInsertedIds({ shapes: [] }, JSON.parse(JSON.stringify({ shapes: [shape] })), () => false, new Map());
+  return (written as unknown as { shapes: OverlayGraph3DShape[] }).shapes[0]!.props.spec;
 };
 const withSpec = (shape: OverlayGraph3DShape, next: Graph3DSpec): OverlayGraph3DShape => ({ ...shape, props: { ...shape.props, spec: next } });
 const withBox = (shape: OverlayGraph3DShape, w: number, h: number): OverlayGraph3DShape => ({ ...shape, props: { ...shape.props, w, h } });
@@ -65,6 +67,65 @@ describe("the state of a picture stored with a 3D figure", () => {
   ] as const)("is %s when %s", (state, _, shape, stored) => {
     expect(readGraph3DPictureState(shape, stored)).toBe(state);
     expect(isGraph3DPictureDue(state, shape.props.spec)).toBe(state === "none" || state === "older" || state === "reshaped");
+  });
+
+  describe("once sharing put the figure's id before those of its parts", () => {
+    const [solid] = spec.objects;
+    /** A part of every kind that others refer to, and every kind of reference. */
+    const connected: Graph3DSpec = {
+      ...spec,
+      parameters: [{ id: "s", name: "s", value: 1, min: 0, max: 2, step: 0.1 } as Graph3DSpec["parameters"][number]],
+      objects: [
+        { ...solid!, id: "solid", name: "立体", style: { color: "#336699" } },
+        { id: "curve", kind: "parametricCurve", name: "solid", x: "x^2", y: "t", z: "0", parameter: "t", range: { min: "0", max: "1" } } as Graph3DSpec["objects"][number],
+      ],
+      cuts: [{
+        id: "cut", label: "断面", targetObjectIds: ["solid"], plane: { kind: "equation", expression: "z = s" },
+        section: { lineColor: "#cc0000" }, trail: { parameterId: "s", samples: 4, color: "#00cc00" },
+      }],
+      regions: [
+        { id: "section", kind: "section", cutId: "cut", fill: { color: "#ffcc00" } as never },
+        { id: "common", kind: "objectIntersection", label: "共通部分", objectIds: ["solid", "curve"], fill: { color: "#ffcc00" } as never },
+      ],
+      annotations: [{ id: "label", kind: "label", position: { x: "1", y: "0", z: "0" }, labelTex: "x^2" }],
+    };
+    const shared = renamed(connected);
+    const REFERENCES = ["id", "parameterId", "targetObjectIds", "cutId", "objectIds"];
+
+    /** Every text in `value` that is neither an id nor a reference, with `value` as it is once that text begins like the id of a part. */
+    function listWithPrefixedText<T>(value: T): [path: string, changed: T][] {
+      if (typeof value === "string") return [["", `figure_${value}` as T]];
+      if (value === null || typeof value !== "object") return [];
+      return Object.entries(value).filter(([key]) => !REFERENCES.includes(key)).flatMap(([key, child]) => (
+        listWithPrefixedText(child).map(([path, changed]): [string, T] => (
+          [`${key}.${path}`, (Array.isArray(value) ? value.with(Number(key), changed) : { ...value, [key]: changed }) as T]
+        ))
+      ));
+    }
+
+    it("is as good as it was", () => {
+      // Seven parts, and five references to them.
+      expect(JSON.stringify(shared).match(/"figure_/g)).toHaveLength(12);
+      expect(readGraph3DPictureState(withSpec(figure(getGraph3DPreviewSourceHash(connected)), shared), picture())).toBe("current");
+      expect(isSameGraph3DFigure(withSpec(figure(), connected), withSpec(figure(), shared))).toBe(true);
+    });
+
+    it("is of an earlier figure when what changed is a text that begins like such an id", () => {
+      const before = withSpec(figure(getGraph3DPreviewSourceHash(connected)), connected);
+      const texts = listWithPrefixedText(connected);
+      const paths = texts.map(([path]) => path);
+      for (const path of ["objects.1.x.", "objects.1.name.", "objects.1.parameter.", "objects.0.style.color.", "cuts.0.label.", "cuts.0.plane.expression.", "annotations.0.labelTex."]) {
+        expect(paths).toContain(path);
+      }
+      for (const [path, changed] of texts) {
+        for (const after of [changed, renamed(changed)]) {
+          const shape = withSpec(before, after);
+          expect(readGraph3DPictureState(shape, picture()), path).toBe("older");
+          expect(isSameGraph3DFigure(before, shape), path).toBe(false);
+          expect(isSameGraph3DFigure(withSpec(before, shared), shape), path).toBe(false);
+        }
+      }
+    });
   });
 
   it("is enough to show a figure by when the canvas could not draw it", () => {

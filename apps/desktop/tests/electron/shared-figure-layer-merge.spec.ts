@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 import { createBlankDocument } from "@/lib/blank-document";
-import { getDefaultPageLayout, type OverlayShape, type SigmaDocument } from "@/features/document";
+import { getDefaultPageLayout, type OverlayGraph3DShape, type OverlayShape, type OverlaySnapshot, type SigmaDocument } from "@/features/document";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import { fromBase64, toBase64 } from "@/features/collaboration/model/protocol";
 import type { ObjectValue } from "@/features/collaboration/model/value";
@@ -14,6 +14,7 @@ import { SharedDocumentJournal } from "../../electron/collaboration/journal";
 import { CatalogCache } from "../../electron/collaboration/catalog-cache";
 import { grabShapeFromBody } from "../e2e/body-overlay-entry";
 import { holdGraph3DPictures } from "./graph3d-held-pictures";
+import { denseGraph3DSpec, graph3DMaterial } from "./pdf-dense-graph3d.fixture";
 import { handleSessionPrompts } from "./session-prompts";
 
 /**
@@ -43,6 +44,8 @@ const REDO = process.platform === "darwin" ? "Meta+Shift+z" : "Control+Shift+z";
 interface Relay {
   endpoint: string;
   remote: SharedDocument;
+  /** The images uploaded to the material, by their id. */
+  assets: Map<string, { type: string; bytes: Buffer }>;
   /** Open sockets, one per device. */
   connected(): number;
   close(): Promise<void>;
@@ -51,7 +54,7 @@ interface Relay {
 function startRelay(): Promise<Relay> {
   const remote = new SharedDocument();
   let sequence = 0;
-  const assets = new Map<string, { type: string; bytes: Buffer }>();
+  const assets: Relay["assets"] = new Map();
   const owners = new Map<WebSocket, string | undefined>();
   const server = createServer(async (request, response) => {
     const prefix = `/documents/${SHARED_ID}`;
@@ -110,6 +113,7 @@ function startRelay(): Promise<Relay> {
     resolve({
       endpoint: `http://127.0.0.1:${address.port}`,
       remote,
+      assets,
       connected: () => [...owners.keys()].filter((client) => client.readyState === WebSocket.OPEN).length,
       close: async () => {
         sockets.close();
@@ -199,8 +203,8 @@ async function bind(device: Device, seeded: Awaited<ReturnType<typeof seed>>, re
   await cache.save();
 }
 
-/** Two devices with the shared material open and connected. */
-async function withTwoDevices(run: (a: Page, b: Page, relay: Relay) => Promise<void>) {
+/** Two devices with the shared material open and connected. `figures` is what it has on the page. */
+async function withTwoDevices(run: (a: Page, b: Page, relay: Relay) => Promise<void>, figures?: OverlaySnapshot) {
   test.setTimeout(300_000);
   const relay = await startRelay();
   const devices: Device[] = await Promise.all(ACTORS.map(async (actorId) => ({
@@ -208,7 +212,15 @@ async function withTwoDevices(run: (a: Page, b: Page, relay: Relay) => Promise<v
   })));
   try {
     const seeded = await Promise.all(devices.map((device) => seed(device, relay.endpoint)));
-    relay.remote.initialize(JSON.parse(JSON.stringify(seeded[0].document)) as ObjectValue, { sharedDocumentId: SHARED_ID, epoch: 1 });
+    const { document } = seeded[0];
+    if (figures) document.pageLayout!.overlay = { overlaySnapshot: figures };
+    for (const asset of Object.values(figures?.assets ?? {})) {
+      // As sharing a material uploads its images.
+      const id = crypto.randomUUID();
+      relay.assets.set(id, { type: asset.props.mimeType!, bytes: Buffer.from(asset.props.src.split(",")[1]!, "base64") });
+      asset.props.src = `sigma-doc-storage://${id}`;
+    }
+    relay.remote.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: SHARED_ID, epoch: 1 });
     await Promise.all(devices.map((device, index) => bind(device, seeded[index], relay.remote)));
     const [a, b] = await Promise.all(devices.map((device) => launch(device, relay.endpoint)));
     for (const page of [a, b]) {
@@ -438,6 +450,57 @@ test("the picture of a changed 3D figure goes back with that change, not with wh
       });
     }
   });
+});
+
+test("two 3D figures that had one picture each go back to it, whichever new picture comes first", async () => {
+  const { shapes: [figure], assets } = graph3DMaterial("", denseGraph3DSpec(1), "older").pageLayout!.overlay!.overlaySnapshot!;
+  const shapes = ["a", "b"].map((id, index) => {
+    const shape = { ...figure } as OverlayGraph3DShape;
+    delete shape.anchor;
+    const spec = JSON.parse(JSON.stringify(shape.props.spec, (key, value) => key === "id" ? `${id}_${value}` : value));
+    return { ...shape, id, x: 100 + index * 240, y: 300, props: { ...shape.props, spec } };
+  });
+  await withTwoDevices(async (a, b, relay) => {
+    const settings = a.getByRole("dialog", { name: "3D教材の設定" });
+    const read = () => {
+      const { shapes, assets } = (relay.remote.project() as unknown as SigmaDocument).pageLayout!.overlay!.overlaySnapshot!;
+      return {
+        images: Object.keys(assets).length,
+        ...Object.fromEntries((shapes as OverlayGraph3DShape[]).map(({ id, props }) => (
+          [id, { grid: props.spec.view.showGrid, hash: props.previewSourceHash, picture: assets[props.previewAssetId ?? ""]?.props.src }]
+        ))),
+      } as { images: number } & Record<"a" | "b", { grid: boolean; hash: string; picture: string | undefined }>;
+    };
+    const before = read();
+    const release = await holdGraph3DPictures(a);
+    for (const id of ["b", "a"] as const) {
+      await a.locator(`[data-overlay-shape-id="${id}"]`).first().dblclick();
+      await expect(settings).toBeVisible();
+      await settings.getByRole("checkbox", { name: "グリッド", exact: true }).click();
+      await settings.getByRole("button", { name: "閉じる" }).click();
+      await expect.poll(() => read()[id].grid).toBe(!before[id].grid);
+      // The picture of each is taken while it can still be told from the other one's.
+      await a.waitForTimeout(3_000);
+    }
+    expect([read().a.picture, read().b.picture], "the pictures come last").toEqual([before.a.picture, before.b.picture]);
+    await release("lastFirst");
+    for (const id of ["a", "b"] as const) await expect.poll(() => read()[id].picture, { timeout: 60_000 }).not.toBe(before[id].picture);
+    await a.waitForTimeout(3_000);
+    const changed = read();
+    expect(changed.images, "nothing shows the old picture any more").toBe(2);
+    expect(changed.a.picture).not.toBe(changed.b.picture);
+
+    const between = { ...changed, a: before.a };
+    for (const [shortcut, expected] of [[UNDO, between], [UNDO, before], [REDO, between], [REDO, changed]] as const) {
+      await a.keyboard.press(shortcut);
+      await expect.poll(read).toEqual(expected);
+      await a.waitForTimeout(2_000);
+      expect(read()).toEqual(expected);
+      for (const device of [a, b]) for (const id of ["a", "b"] as const) {
+        await expect(device.locator(`[data-overlay-shape-id="${id}"] img`).first()).toHaveAttribute("src", expected[id].picture!);
+      }
+    }
+  }, { version: 1, shapes, assets });
 });
 
 // MISS.md R21 (7), review of #574: keeping this device's version as a copy stops input in every window and

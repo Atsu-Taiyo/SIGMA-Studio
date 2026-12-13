@@ -476,6 +476,48 @@ test("a picture that comes after another figure was moved stays when the move is
   }
 });
 
+test("two figures that had one picture each go back to it, whichever new picture comes first", async () => {
+  const material = pictured({ a: { spec: ORDINARY, picture: "older" }, b: { spec: ORDINARY, picture: "older" } });
+  const overlay = material.pageLayout!.overlay!.overlaySnapshot!;
+  (overlay.shapes[1] as OverlayGraph3DShape).props.previewAssetId = "picture_a";
+  delete overlay.assets.picture_b;
+  const session = await open(material);
+  try {
+    const { page } = session;
+    const countImages = () => page.evaluate(async (title) => {
+      const { storage } = window.desktopAPI!;
+      const file = (await storage.listFiles()).find((candidate) => candidate.title === title)!;
+      return Object.keys((await storage.loadDocument(file.fileId))!.pageLayout!.overlay!.overlaySnapshot!.assets).length;
+    }, TITLE);
+    const original = await readSaved(page);
+    const release = await holdGraph3DPictures(page);
+    for (const id of ["b", "a"]) {
+      await changeFigure(page, id);
+      await expect.poll(async () => (await readSaved(page))[id]!.grid).toBe(!original[id]!.grid);
+      // The picture of each is taken while it can still be told from the other one's.
+      await page.waitForTimeout(SETTLED_MS);
+    }
+    expect((await readSaved(page)).a!.src, "the pictures come last").toBe(original.a!.src);
+    await release("lastFirst");
+    for (const id of ["a", "b"]) await expectNewPicture(page, id, original[id]!.src);
+    const changed = await readSaved(page);
+    await expect.poll(countImages, "nothing shows the old picture any more").toBe(2);
+
+    for (const [shortcut, saved, images] of [
+      ["ControlOrMeta+z", { a: original.a, b: changed.b }, 2], ["ControlOrMeta+z", original, 1],
+      ["ControlOrMeta+Shift+z", { a: original.a, b: changed.b }, 2], ["ControlOrMeta+Shift+z", changed, 2],
+    ] as const) {
+      await press(page, shortcut);
+      await expect.poll(() => readSaved(page)).toEqual(saved);
+      await page.waitForTimeout(SETTLED_MS);
+      expect(await readSaved(page)).toEqual(saved);
+      expect(await countImages()).toBe(images);
+    }
+  } finally {
+    await session.close();
+  }
+});
+
 test("a change undone before there is a picture of it leaves none behind", async () => {
   const session = await open(pictured({ moves: { spec: moving(ORDINARY, 0), picture: "older" } }));
   try {

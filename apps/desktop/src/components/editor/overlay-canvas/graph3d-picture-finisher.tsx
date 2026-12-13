@@ -64,7 +64,7 @@ export function Graph3DPictureFinisher({ requests, snapshots, onStore }: {
         if (sourceHash !== getGraph3DPreviewSourceHash(figure.props.spec)) return;
         const capture = { ...size, ...options };
         const verdict = judgeGraph3DCapture(figure, picture, capture);
-        if (verdict !== "retake") answer(verdict === "store" ? createGraph3DPictureAsset(figure, dataUrl, capture, tShape) : undefined);
+        if (verdict !== "retake") answer(verdict === "store" ? createGraph3DPictureAsset(dataUrl, capture, tShape) : undefined);
       }}
       onTimeout={() => answer(canDraw(figure) ? null : undefined)}
     />,

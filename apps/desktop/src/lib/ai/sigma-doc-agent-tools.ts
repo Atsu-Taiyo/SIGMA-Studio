@@ -2163,9 +2163,8 @@ function createGraph3DShapeFromSpec(
 
 /**
  * ヘッドレスに描かれた派生 PNG を overlay asset にする。
- * asset id を図形 id から決め打ちにするのは、アプリ側の WebGL キャプチャ
- * (`OverlayCanvasEditorClient` の `handleGraph3DPreviewReady`) と同じ規約に乗せて、
- * 上書きのたびに孤児 asset が増えないようにするため。
+ * asset id を図形 id から決め打ちにするのは、上書きのたびに孤児 asset が増えないようにするため。
+ * アプリが撮る絵は、毎回別の id を持つ (`graph3d-picture.ts` の `putGraph3DPicture`)。
  */
 const GRAPH3D_PREVIEW_PNG_DATA_URL_PREFIX = "data:image/png;base64,";
 

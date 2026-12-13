@@ -34,7 +34,8 @@ import {
   type RichBlock,
   type SectionNode,
 } from "@/features/document";
-import { getGraph3DPreviewSourceHash, isGraph3DPreviewOfFigure } from "@/features/drawing";
+import { getGraph3DPreviewSourceHash } from "@/features/drawing";
+import { isGraph3DPreviewOfFigure } from "@/lib/graph3d-figure";
 
 export const EDITOR_CLIPBOARD_MIME = "application/x-sigma-studio";
 export const EDITOR_TEXT_SLICE_MIME = "application/x-sigma-studio-text-slice";

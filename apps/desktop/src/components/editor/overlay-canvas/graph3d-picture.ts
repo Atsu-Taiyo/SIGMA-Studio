@@ -8,13 +8,12 @@ import {
   type OverlaySnapshot,
 } from "@/features/document";
 import {
-  describeGraph3DFigure,
   estimateGraph3DSampleCells,
   getGraph3DPreviewSourceHash,
   graph3DHasPageAnimation,
-  isGraph3DPreviewOfFigure,
   MAX_SCALAR_FIELD_RESOLUTION,
 } from "@/features/drawing";
+import { isGraph3DPreviewOfFigure, readGraph3DFigureSpec } from "@/lib/graph3d-figure";
 import type { Translate } from "@/lib/i18n";
 
 import { createOverlayAssetId } from "./ids";
@@ -94,13 +93,12 @@ export function judgeGraph3DCapture(
 }
 
 export function createGraph3DPictureAsset(
-  shape: OverlayGraph3DShape,
   dataUrl: string,
   { width, height, animated }: Graph3DCapture,
   tShape: Translate<"shape">,
 ): OverlayAsset {
   return {
-    id: shape.props.previewAssetId ?? `asset_graph3d_preview_${shape.id}`,
+    id: createOverlayAssetId(),
     type: "image",
     props: {
       // The capture is supersampled above the shape's document size so it stays sharp when the
@@ -119,31 +117,27 @@ export function createGraph3DPictureAsset(
 }
 
 /**
- * The figure layer with `picture` stored with `figure`, or, for null, without the one it has. An image on
- * the page can show the same data as the picture: it keeps it, and the new picture gets an id of its own.
+ * The figure layer with `picture` stored with `figure`, or, for null, without the one it has. It never takes
+ * the id of another image, which another figure or an undo may go back to. The image it replaces goes unless
+ * something else on the layer shows it: another figure, or an image on the page.
  */
 export function putGraph3DPicture(
   snapshot: OverlaySnapshot,
   figure: OverlayGraph3DShape,
   picture: OverlayAsset | null,
 ): OverlaySnapshot {
-  const withProps = (props: OverlayGraph3DShape["props"]) => (
-    snapshot.shapes.map((shape): OverlayShape => shape.id === figure.id ? { ...figure, props } : shape)
-  );
-  const { previewAssetId: replacedId, ...props } = figure.props;
+  const props = { ...figure.props };
+  delete props.previewAssetId;
   delete props.previewSourceHash;
-  const bare = { ...snapshot, shapes: withProps(props) };
-  const usedElsewhere = pruneUnusedOverlayAssets(bare).assets;
   const assets = { ...snapshot.assets };
-  if (replacedId !== undefined && !(replacedId in usedElsewhere)) delete assets[replacedId];
-  if (!picture) return { ...bare, assets };
-  const id = picture.id in usedElsewhere ? createOverlayAssetId() : picture.id;
-  assets[id] = { ...picture, id };
-  return {
-    ...snapshot,
-    shapes: withProps({ ...props, previewAssetId: id, previewSourceHash: getGraph3DPreviewSourceHash(props.spec) }),
-    assets,
-  };
+  if (picture) {
+    const id = picture.id in assets ? createOverlayAssetId() : picture.id;
+    assets[id] = { ...picture, id };
+    props.previewAssetId = id;
+    props.previewSourceHash = getGraph3DPreviewSourceHash(props.spec);
+  }
+  const shapes = snapshot.shapes.map((shape): OverlayShape => shape.id === figure.id ? { ...figure, props } : shape);
+  return pruneUnusedOverlayAssets({ ...snapshot, shapes, assets });
 }
 
 type Size = { w: number; h: number };
@@ -187,7 +181,8 @@ export function isSameGraph3DFigure(one: OverlayGraph3DShape, other: OverlayGrap
 }
 
 const hasSameSpec = (one: OverlayGraph3DShape, other: OverlayGraph3DShape) => (
-  one.props.spec === other.props.spec || describeGraph3DFigure(one) === describeGraph3DFigure(other)
+  one.props.spec === other.props.spec
+  || JSON.stringify(readGraph3DFigureSpec(one)) === JSON.stringify(readGraph3DFigureSpec(other))
 );
 
 /** Whether a picture taken of the figure on the canvas now has a use. `base` is what the canvas last took in or wrote. */

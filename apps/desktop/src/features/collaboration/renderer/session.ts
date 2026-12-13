@@ -32,6 +32,7 @@ import type {
 } from "../model/bridge";
 import { isObject, type ObjectValue } from "../model/value";
 import { listChangedFigures } from "./changed-figures";
+import { putBackImages } from "./returned-images";
 import { richText } from "../model/rich-text";
 import type { PresenceState } from "../model/bridge";
 import {
@@ -50,7 +51,13 @@ const EMPTY_ROSTER: PresenceParticipant[] = [];
 
 /** Where an undo step keeps the 3D figures it changed, for `writeInStepOf`. */
 const STEP_FIGURES = "figures";
-const readStepFigures = (step: Y.UndoManager["undoStack"][number] | null | undefined) => (step?.meta.get(STEP_FIGURES) ?? []) as string[];
+type Step = Y.UndoManager["undoStack"][number];
+const readStepFigures = (step: Step | null | undefined) => (step?.meta.get(STEP_FIGURES) ?? []) as string[];
+/** Makes what `written` did a part of `step`. */
+function joinStep(step: Step, written: Step): void {
+  step.insertions = Y.mergeDeleteSets([step.insertions, written.insertions]);
+  step.deletions = Y.mergeDeleteSets([step.deletions, written.deletions]);
+}
 
 /**
  * What the shared document's "a deleted entity never comes back" rule did to this replica's own
@@ -334,6 +341,16 @@ export class RendererDocumentSession implements DocumentSession {
    * was done since, and leaves what can be redone. When no step did, it is nobody's to undo.
    */
   private writeInStepOf(figures: string[], write: () => void): void {
+    this.writeApart(write, (written) => {
+      const findStep = (steps: Step[]) => steps.findLast((step) => readStepFigures(step).some((id) => figures.includes(id)));
+      const [done, undone] = [findStep(this.undo.undoStack), findStep(this.undo.redoStack)];
+      if (done) joinStep(done, written);
+      // Doing that step again takes this away: Yjs does not write over what it does not know of.
+      if (undone) undone.insertions = Y.mergeDeleteSets([undone.insertions, written.insertions]);
+    });
+  }
+  /** Runs `write` without a step of its own, and leaves what can be undone and redone. `keep` gets what it wrote. */
+  private writeApart(write: () => void, keep: (written: Step) => void): void {
     const { lastChange, redoStack, undoStack } = this.undo;
     this.undo.undoStack = [];
     this.undo.redoStack = [];
@@ -341,17 +358,10 @@ export class RendererDocumentSession implements DocumentSession {
       write();
     } finally {
       const [written] = this.undo.undoStack;
-      const findStep = (steps: typeof undoStack) => steps.findLast((step) => readStepFigures(step).some((id) => figures.includes(id)));
-      const [done, undone] = [findStep(undoStack), findStep(redoStack)];
-      if (written && done) {
-        done.insertions = Y.mergeDeleteSets([done.insertions, written.insertions]);
-        done.deletions = Y.mergeDeleteSets([done.deletions, written.deletions]);
-      }
-      // Doing that step again takes this away: Yjs does not write over what it does not know of.
-      if (written && undone) undone.insertions = Y.mergeDeleteSets([undone.insertions, written.insertions]);
       this.undo.undoStack = undoStack;
       this.undo.redoStack = redoStack;
       this.undo.lastChange = lastChange;
+      if (written) keep(written);
     }
   }
   restore(direction: "undo" | "redo"): SigmaDocument | null {
@@ -364,6 +374,9 @@ export class RendererDocumentSession implements DocumentSession {
       const followSelection = this.followSelectionThroughUpdate();
       const item = direction === "undo" ? this.undo.undo() : this.undo.redo();
       followSelection();
+      // What takes this step back takes these images away again.
+      const reverse = (direction === "undo" ? this.undo.redoStack : this.undo.undoStack).at(-1);
+      if (item && reverse) this.writeApart(() => putBackImages(this.shared, this.project()), (written) => joinStep(reverse, written));
       if (item) this.offerRepair();
       const ids = this.activeApprovalIds;
       const storage = getDesktopBridge()?.storage;

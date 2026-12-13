@@ -184,9 +184,9 @@ describe("Graph3D canvas controller", () => {
     await act(async () => previewReady(source.id, "data:image/png;base64,AAAA", { width: 719.7, height: 600.2 }, hash, { animated: true, complete: true }));
     const current = harness.currentGraph();
     const asset = harness.assetsRef.current[current.props.previewAssetId!];
-    expect(current.props).toMatchObject({ w: 240, h: 200, spec: nextSpec, previewAssetId: "asset_graph3d_preview_graph", previewSourceHash: hash });
+    expect(current.props).toMatchObject({ w: 240, h: 200, spec: nextSpec, previewSourceHash: hash });
     expect(asset).toEqual({
-      id: "asset_graph3d_preview_graph", type: "image",
+      id: current.props.previewAssetId, type: "image",
       props: { w: 720, h: 600, name: "graph3d.animationFileName.png", isAnimated: true, mimeType: "image/png", src: "data:image/png;base64,AAAA", fileSize: 3 },
     });
     expect(harness.explicitlySavedShapeStatesRef.current.has(harness.read().shapes)).toBe(true);
@@ -197,15 +197,16 @@ describe("Graph3D canvas controller", () => {
     expect(harness.queueOverlaySave).toHaveBeenCalledTimes(1);
   });
 
-  it("reuses an existing preview asset without changing its shape's document dimensions", async () => {
+  it("takes the place of a picture that shows nothing without changing its shape's document dimensions", async () => {
     const source = graph();
-    source.props.previewAssetId = "existing-preview";
+    source.props.previewAssetId = "speck";
     const harness = await mount(source);
     await act(async () => harness.read().controller.handleGraph3DPreviewReady(
       source.id, "data:image/png;base64,AA", { width: 0.4, height: 0 }, getGraph3DPreviewSourceHash(source.props.spec), { animated: false, complete: true },
     ));
-    expect(Object.keys(harness.read().assets)).toEqual(["existing-preview"]);
-    expect(harness.read().assets["existing-preview"].props).toMatchObject({ w: 1, h: 1, name: "graph3d.previewFileName.png", isAnimated: false });
+    const [asset, ...others] = Object.values(harness.read().assets);
+    expect([asset.id, others]).toEqual([harness.currentGraph().props.previewAssetId, []]);
+    expect(asset.props).toMatchObject({ w: 1, h: 1, name: "graph3d.previewFileName.png", isAnimated: false });
     expect(harness.currentGraph().props).toMatchObject({ w: 240, h: 200 });
   });
 
@@ -230,7 +231,7 @@ describe("Graph3D canvas controller", () => {
         "graph", DRAWN, { width, height: 600 }, getGraph3DPreviewSourceHash(harness.currentGraph().props.spec), { animated, complete },
       )
     ));
-    const storedSrc = (harness: Harness) => harness.assetsRef.current.picture!.props.src;
+    const storedSrc = (harness: Harness) => harness.assetsRef.current[harness.currentGraph().props.previewAssetId!]!.props.src;
     /** What an undo, a redo or someone else hands the canvas. */
     const receive = (harness: Harness, source: OverlayGraph3DShape, asset = picture) => act(async () => {
       harness.assetsRef.current = { picture: asset };
@@ -390,7 +391,7 @@ describe("Graph3D canvas controller", () => {
       "graph", "data:image/png;base64,AAAA", { width: 720, height: 600 },
       getGraph3DPreviewSourceHash(harness.currentGraph().props.spec), { animated: false, complete: false },
     ));
-    expect(harness.currentGraph().props.previewAssetId).toBe("asset_graph3d_preview_graph");
+    expect(Object.keys(harness.read().assets)).toEqual([harness.currentGraph().props.previewAssetId]);
     expect(harness.queueOverlaySave.mock.calls).toEqual([[{ history: "coalesce" }]]);
   });
 

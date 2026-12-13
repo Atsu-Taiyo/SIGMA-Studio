@@ -193,7 +193,7 @@ export function useOverlayGraph3DController({
       const next = putGraph3DPicture(
         { version: 1, shapes: shapesRef.current, assets: assetsRef.current, extensions: extensionsRef.current },
         currentShape,
-        createGraph3DPictureAsset(currentShape, dataUrl, capture, tShape),
+        createGraph3DPictureAsset(dataUrl, capture, tShape),
       );
       shapesRef.current = next.shapes;
       assetsRef.current = next.assets;
