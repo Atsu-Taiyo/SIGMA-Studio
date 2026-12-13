@@ -140,7 +140,7 @@ export function useDocumentPrintController({
 
       const result = await exportFile({
         suggestedName: suggestedPdfFileName(resolveDocumentTitle(getDocument()), format === "tex" ? "zip" : "pdf"),
-        ...(format === "tex" ? { texPreamble: getDocument().metadata.texPreamble, texUsedMacrosOnly: problemDisplayFiltered } : {}),
+        ...(format === "tex" ? { texPreamble: getDocument().metadata.texPreamble, texExpandMacros: problemDisplayFiltered } : {}),
         surfaceId: printPreviewRenderState.surfaceId,
         revision: printPreviewRenderState.revision,
         pageCount: printPreviewRenderState.pageCount,

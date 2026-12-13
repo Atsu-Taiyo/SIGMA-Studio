@@ -23,7 +23,7 @@ const te = createCurrentLocaleTranslator("error");
 interface ExportPdfPayload {
   suggestedName?: unknown;
   texPreamble?: unknown;
-  texUsedMacrosOnly?: unknown;
+  texExpandMacros?: unknown;
   surfaceId?: unknown;
   revision?: unknown;
   pageCount?: unknown;
@@ -177,7 +177,7 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
     const output = await (format === "tex"
       ? renderTexOutputSession(target, outputSession, deps.resolveSessionImage).then(pages =>
         createTexProject(pages, outputSession, typeof payload.texPreamble === "string" ? payload.texPreamble : "",
-          { usedMacrosOnly: payload.texUsedMacrosOnly === true }))
+          { expandMacros: payload.texExpandMacros === true }))
       : renderPdfOutputSession(target, outputSession, deps.resolveSessionImage)).catch((error: unknown) => {
       if (error instanceof Error && error.message.includes("PDF_IMAGE_UNAVAILABLE")) {
         throw new Error(te("electron.pdf.imageUnavailable"));

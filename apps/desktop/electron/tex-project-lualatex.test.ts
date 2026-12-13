@@ -18,13 +18,16 @@ const CHARACTERS_PER_RUN = 40;
 /** The bundled Gothic and Mincho faces of a run, which carry the body text's fallback fonts. */
 const FACES = ["M PLUS 1p", "Noto Serif JP"];
 
-const laidOut = (pages: { kind: TexPageRun["kind"]; source: string; family: string }[][]): TexPageRun[][] => pages.map(runs => runs.map((run, row) => ({
+type Run = { kind: TexPageRun["kind"]; source: string; family: string };
+const paged = (runs: Run[]): Run[][] =>
+  Array.from({ length: Math.ceil(runs.length / RUNS_PER_PAGE) }, (_, page) => runs.slice(page * RUNS_PER_PAGE, (page + 1) * RUNS_PER_PAGE));
+const laidOut = (pages: Run[][]): TexPageRun[][] => pages.map(runs => runs.map((run, row) => ({
   ...run, x: 40, baseline: 70 + row * 44, width: 700, fontSize: 16,
   weight: 400, italic: false, color: "rgb(0, 0, 0)", top: 48 + row * 44, bottom: 80 + row * 44,
 })));
 
 /** Exports `pages`, typesets all of them again with LuaLaTeX, and fails on an error or a dropped character. */
-async function compile(project: string, pages: TexPageRun[][], preamble: string, options: { fontDirectory: string; usedMacrosOnly?: boolean }) {
+async function compile(project: string, pages: TexPageRun[][], preamble: string, options: { fontDirectory: string; expandMacros?: boolean }) {
   const blank = await PDFDocument.create();
   pages.forEach(() => blank.addPage([595.28, 841.89]));
   const pdf = Buffer.from(await blank.save());
@@ -54,19 +57,20 @@ async function compile(project: string, pages: TexPageRun[][], preamble: string,
 }
 
 describe("formulas the TeX export writes as TeX", () => {
-  it.skipIf(!compiler)("LuaLaTeX typesets a project that declares only the macros its pages use", async () => {
+  it.skipIf(!compiler)("LuaLaTeX typesets the samples with their document macros expanded and none declared", async () => {
     const fonts = await prepareTexProjectFonts();
     const directory = await mkdtemp(path.join(os.tmpdir(), "sigma-tex-macros-"));
     try {
       const raw = String.raw;
-      const main = await compile(path.join(directory, "project"), laidOut([
-        [raw`v=\speed{3}{m}`, raw`\wraptextsf{Ab}+\wraptextsf{合計}`, raw`\webonly+1`].map(source => ({ kind: "math", source, family: FACES[0] })),
-        [{ kind: "math", source: raw`\frac{\speed 1s}{2}`, family: FACES[1] }],
-      ]), [
+      const main = await compile(path.join(directory, "project"), laidOut(paged([
+        ...TEX_MATH_SAMPLES, raw`v=\speed{3}{m}`, raw`\frac{\speed{1}{s}}{2}`, raw`\hat{\va}+\va^2`, raw`\first{x}{\answer}`,
+        // LaTeX stops at the expansion of these, which keep their original appearance.
+        raw`\hat\va`, raw`\frac1\va`, raw`\verb|%|+\answer`, "x % \\answer\n+\\answer",
+      ].map(source => ({ kind: "math", source, family: FACES[0] })))), [
         TEX_MATH_PREAMBLE, raw`\newcommand{\unit}[1]{\mathrm{#1}}`, raw`\newcommand{\speed}[2]{#1\,\unit{#2}}`,
-        raw`\newcommand{\webonly}{\htmlStyle{color:red}{\unit{x}}}`, raw`\newcommand{\answer}{8675309}`,
-      ].join("\n"), { fontDirectory: fonts, usedMacrosOnly: true });
-      expect(main.match(/(?<=\\newcommand\{\\SigmaUser)\w+/g)).toEqual(["wraptextsf", "unit", "speed"]);
+        raw`\newcommand{\va}{\boldsymbol{a}}`, raw`\newcommand{\first}[2]{#1}`, raw`\newcommand{\answer}{8675309}`,
+      ].join("\n"), { fontDirectory: fonts, expandMacros: true });
+      expect(main).not.toContain("SigmaUser");
     } finally {
       await rm(directory, { recursive: true, force: true });
       await rm(fonts, { recursive: true, force: true });
@@ -104,16 +108,14 @@ describe("formulas the TeX export writes as TeX", () => {
       const switched = [...switches].flatMap(([family, name]) =>
         lines(typeset(characters[family]).filter(char => math.formula(`\\${name}{${char}}`) !== null)).map(chunk => `\\${name}{${chunk}}`));
       for (const source of switched) expect(math.formula(source), source).not.toBeNull();
-      const runs = [
+      const runs: Run[] = [
         ...FACES.flatMap(family => [
           ...accepted.map(source => ({ kind: "math" as const, source, family })),
           ...body.map(source => ({ kind: "text" as const, source, family })),
         ]),
         ...switched.map(source => ({ kind: "math" as const, source, family: FACES[0] })),
       ];
-      const pages: (typeof runs)[] = [];
-      for (let start = 0; start < runs.length; start += RUNS_PER_PAGE) pages.push(runs.slice(start, start + RUNS_PER_PAGE));
-      await compile(path.join(directory, "project"), laidOut(pages), TEX_MATH_PREAMBLE, { fontDirectory: fonts });
+      await compile(path.join(directory, "project"), laidOut(paged(runs)), TEX_MATH_PREAMBLE, { fontDirectory: fonts });
       expect(accepted.length).toBeGreaterThan(TEX_MATH_SAMPLES.length * 0.9);
       // Both forms reached LuaLaTeX: macro calls, and the expansion where a call would typeset differently.
       const wrapped = accepted.filter(sample => sample.startsWith("\\wrap"));

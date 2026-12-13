@@ -314,11 +314,20 @@ test("問題だけで書き出した TeX は、本文・図版・見本の PDF �
   const raw = String.raw;
   source.metadata.texPreamble = [
     raw`\newcommand{\reviewsolution}{8675309}`, raw`\newcommand{\reviewinner}[1]{\sqrt{#1}}`, raw`\newcommand{\reviewprompt}{\reviewinner{n}}`,
+    raw`\newcommand{\reviewblank}[1]{\boxed{\quad}}`,
   ].join("\n");
   const formula = (id: string, tex: string) => ({ type: "paragraph" as const, id, children: [{ type: "mathInline" as const, id: `${id}_math`, display: "inline" as const, tex }] });
   source.content.forEach((item) => {
     if (item.type !== "problem" || item.id !== "q1") return;
     item.prompt.push(formula("q1_prompt_formula", raw`\reviewprompt`));
+    // どれも紙面に答えが出ない式。著者の式はそのまま残るが、マクロの値はどこにも書かない。
+    item.prompt.push(formula("q1_prompt_blank", raw`\reviewblank{\reviewsolution}`));
+    item.prompt.push(formula("q1_prompt_unbraced", raw`\reviewblank\reviewinner{\reviewsolution}`));
+    item.prompt.push(formula("q1_prompt_empty", raw`\reviewblank{}{\reviewsolution}`));
+    item.prompt.push(formula("q1_prompt_base", raw`x+\overset{\reviewsolution}{}`));
+    item.prompt.push(formula("q1_prompt_phantom", raw`x\phantom{\reviewsolution}`));
+    item.prompt.push(formula("q1_prompt_comment", raw`x=1 % teacher note: \reviewsolution`));
+    item.prompt.push(formula("q1_prompt_verb", raw`\verb\TAG\% teacher note: \reviewsolution`));
     item.solution.push(formula("q1_solution_formula", raw`\reviewsolution`));
   });
   const { app, page, close } = await openForParity(source, "q1_prompt");
@@ -354,7 +363,7 @@ test("問題だけで書き出した TeX は、本文・図版・見本の PDF �
     for (const text of [all.previewText, all.reference.pages.join("\n")]) expect(text).toMatch(/解答DELTA[^]*解答FOXTROT/);
     expect(all.tex).toContain("解答DELTA");
     expect([all.reference.red, all.artwork.red]).toEqual([true, true]);
-    expect(all.macros).toEqual(["reviewsolution", "reviewinner", "reviewprompt"]);
+    expect(all.macros).toEqual(["reviewsolution", "reviewinner", "reviewprompt", "reviewblank"]);
 
     const menu = await openDisplayMenu(page);
     await menu.solution.click();
@@ -363,14 +372,17 @@ test("問題だけで書き出した TeX は、本文・図版・見本の PDF �
     await expect(chip(page)).toContainText("問題だけを表示中");
 
     const filtered = await exportTex("problem-only.zip");
-    const hiddenContent = /DELTA|FOXTROT|INDIA|CHARLIE|NESTEDPROBLEM|HIDDENFIG|8675309|reviewsolution/;
-    for (const text of [filtered.previewText, filtered.tex, ...filtered.reference.pages, ...filtered.artwork.pages]) {
+    const hiddenContent = /DELTA|FOXTROT|INDIA|CHARLIE|NESTEDPROBLEM|HIDDENFIG|8675309/;
+    // `\phantom` の中身は、画面のプレビューには見えない文字として残る。ZIP のファイルには残らない。
+    const preview = filtered.previewText.replace("x8675309", "x");
+    for (const text of [preview, filtered.tex, ...filtered.reference.pages, ...filtered.artwork.pages]) {
       expect.soft(text).not.toMatch(hiddenContent);
     }
     expect.soft([filtered.reference.red, filtered.artwork.red]).toEqual([false, false]);
-    // 問題の式が使うマクロは、別のマクロを通して使うものも含めて定義する。
-    expect(filtered.tex).toContain(raw`\SigmaUserreviewprompt`);
-    expect(filtered.macros).toEqual(["reviewinner", "reviewprompt"]);
+    // 問題の式が使うマクロは、別のマクロを通して使うものも含めて展開し、定義は書かない。
+    expect(filtered.tex).toContain(raw`\sqrt{n}`);
+    expect(filtered.tex).toContain(raw`\boxed{\quad}`);
+    expect(filtered.tex).not.toContain("SigmaUser");
     for (const text of [filtered.previewText, filtered.tex, filtered.reference.pages.join("\n")]) {
       for (const kept of ["問題文BRAVO", "NESTEDLIST", "問題文ECHO", "箱の問題文HOTEL"]) expect(text).toContain(kept);
     }
@@ -385,8 +397,8 @@ test("問題だけで書き出した TeX は、本文・図版・見本の PDF �
     await answerMenu.problem.click();
     await closeMenu(page);
     const answers = await exportTex("solution-only.zip");
-    expect(answers.macros).toEqual(["reviewsolution"]);
-    expect(answers.tex).not.toMatch(/問題文BRAVO|reviewinner|reviewprompt/);
+    expect(answers.tex).toContain("8675309");
+    expect(answers.tex).not.toMatch(/問題文BRAVO|SigmaUser|reviewinner|reviewprompt/);
   } finally {
     await close();
   }
