@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type ElectronApplication, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { Graph3DSpec, OverlayGraph3DShape, SigmaDocument } from "@/features/document";
+import { holdGraph3DPictures } from "./graph3d-held-pictures";
 import { openMaterials } from "./open-material";
 import { denseGraph3DSpec, graph3DMaterial } from "./pdf-dense-graph3d.fixture";
 import { readInk } from "./pdf-dense-graph3d.ink";
@@ -404,9 +405,14 @@ test("a figure left for the text right after it was changed still gets its pictu
       ["moves", () => changeFigure(page, "moves")],
       ["box", async () => { await selectFigure(page, "box"); await widen(page, "box"); }],
     ] as const) {
+      const release = await holdGraph3DPictures(page);
       await change();
       await leaveForText(page);
       await page.keyboard.type("Z");
+      const text = page.locator('.page-flow [data-sigma-doc-id="last"]').first();
+      await expect(text).toContainText("Z");
+      expect((await readSaved(page))[id]!.src, "the picture comes last").toBe(before[id]!.src);
+      await release();
       await expectNewPicture(page, id, before[id]!.src);
       await expect(page.getByTestId("overlay-graph3d-unseen")).toHaveCount(0);
       const changed = await readSaved(page);
@@ -414,7 +420,6 @@ test("a figure left for the text right after it was changed still gets its pictu
       expect(changed[id]!.moves).toBe(id === "moves");
       await expect(figureOf(page, id).locator("img")).toHaveAttribute("src", changed[id]!.src!);
 
-      const text = page.locator('.page-flow [data-sigma-doc-id="last"]').first();
       await press(page, "ControlOrMeta+z");
       await expect(text).not.toContainText("Z");
       await page.waitForTimeout(SETTLED_MS);
@@ -425,9 +430,47 @@ test("a figure left for the text right after it was changed still gets its pictu
       expect(await readSaved(page)).toEqual(before);
       await press(page, "ControlOrMeta+Shift+z");
       await expect.poll(() => readSaved(page)).toEqual(changed);
+      await expect(text).not.toContainText("Z");
+      await press(page, "ControlOrMeta+Shift+z");
+      await expect(text).toContainText("Z");
+      expect(await readSaved(page)).toEqual(changed);
+      await press(page, "ControlOrMeta+z");
+      await expect(text).not.toContainText("Z");
       before = changed;
     }
     await page.screenshot({ path: testInfo.outputPath("left.png") });
+  } finally {
+    await session.close();
+  }
+});
+
+test("a picture that comes after another figure was moved stays when the move is undone", async () => {
+  const session = await open(pictured({ still: { spec: ORDINARY, picture: "older" }, other: { spec: ORDINARY, picture: "older" } }));
+  try {
+    const { page } = session;
+    const original = await readSaved(page);
+    const place = async () => Math.round((await figureOf(page, "other").boundingBox())!.x);
+    const release = await holdGraph3DPictures(page);
+    await changeFigure(page, "still");
+    await expect.poll(async () => (await readSaved(page)).still!.grid).toBe(!original.still!.grid);
+    await selectFigure(page, "other");
+    const start = await place();
+    await page.keyboard.press("Shift+ArrowRight");
+    await release();
+    await expectNewPicture(page, "still", original.still!.src);
+    const moved = await place();
+    expect(moved).toBeGreaterThan(start);
+    const changed = await readSaved(page);
+
+    for (const [shortcut, x, saved] of [
+      ["ControlOrMeta+z", start, changed], ["ControlOrMeta+z", start, original],
+      ["ControlOrMeta+Shift+z", start, changed], ["ControlOrMeta+Shift+z", moved, changed],
+    ] as const) {
+      await press(page, shortcut);
+      await expect.poll(async () => [await place(), await readSaved(page)]).toEqual([x, saved]);
+      await page.waitForTimeout(SETTLED_MS);
+      expect([await place(), await readSaved(page)]).toEqual([x, saved]);
+    }
   } finally {
     await session.close();
   }
@@ -455,10 +498,19 @@ test("a change undone before there is a picture of it leaves none behind", async
 
 test("a material closed right after a change does not keep the picture from before it", async () => {
   const material = pictured({ moves: { spec: moving(ORDINARY, 0), picture: "older" } });
+  // The author also put an image on the page that shows the same data as the picture.
+  material.pageLayout!.overlay!.overlaySnapshot!.shapes.push({ id: "photo", type: "image", x: 450, y: 500, props: { w: 160, h: 120, assetId: "picture_moves" } });
   const session = await open(material);
   try {
     const { page } = session;
     const original = await readSaved(page);
+    const photo = page.locator('.editor-canvas [data-overlay-shape-id="photo"] img').first();
+    const readPhoto = () => page.evaluate(async (title) => {
+      const { storage } = window.desktopAPI!;
+      const file = (await storage.listFiles()).find((candidate) => candidate.title === title)!;
+      return (await storage.loadDocument(file.fileId))!.pageLayout!.overlay!.overlaySnapshot!.assets.picture_moves?.props.src;
+    }, TITLE);
+    expect(await readPhoto()).toBe(original.moves!.src);
     const fileIds = await addCopy(page, material, "別の教材");
     await openMaterials(page, fileIds);
     await untilStarted(page);
@@ -471,6 +523,7 @@ test("a material closed right after a change does not keep the picture from befo
     const left = (await readSaved(page)).moves!;
     expect(left.grid).toBe(!original.moves!.grid);
     expect(left.src).not.toBe(original.moves!.src);
+    expect(await readPhoto(), "the image keeps its data").toBe(original.moves!.src);
 
     // The two are alike but for the mark on the picture of the copy, which is still the earlier one.
     const earlierPicture = page.locator(".editor-canvas .overlay-graph3d-stale");
@@ -480,6 +533,16 @@ test("a material closed right after a change does not keep the picture from befo
     await expect(page.locator('.page-flow [data-sigma-doc-id="last"]').first()).toBeVisible();
     await selectFigure(page, "moves");
     await expectNewPicture(page, "moves", original.moves!.src);
+    expect(await readPhoto()).toBe(original.moves!.src);
+
+    // Nor does a picture taken while the material stays open go over it.
+    await returnToText(page);
+    const { src } = (await readSaved(page)).moves!;
+    await changeFigure(page, "moves");
+    await expectNewPicture(page, "moves", src);
+    expect(await readPhoto()).toBe(original.moves!.src);
+    await expect(photo).toHaveJSProperty("complete", true);
+    expect(await photo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   } finally {
     await session.close();
   }

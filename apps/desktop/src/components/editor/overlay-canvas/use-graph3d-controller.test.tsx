@@ -89,6 +89,9 @@ async function mount(source: OverlayGraph3DShape, options: {
   const overlayBaseRef = { current: { version: 1 as const, shapes: initialShapes as OverlayShape[], assets: initialAssets } };
   /** As the canvas writes: at once here, and as no edit when it only takes something in. */
   const takeIn = () => { overlayBaseRef.current = { version: 1, shapes: shapesRef.current, assets: assetsRef.current }; };
+  const unsaved = { current: false };
+  const hasUnsavedOverlayChange = () => unsaved.current;
+  const extensionsRef = { current: undefined };
   const queueOverlaySave = vi.fn(() => {
     shapesRef.current = requestGraph3DPictures(overlayBaseRef.current, shapesRef.current, assetsRef.current, pictureRequests);
     takeIn();
@@ -110,8 +113,8 @@ async function mount(source: OverlayGraph3DShape, options: {
     const [editingShapeId, edit] = useState<string | null>(null);
     const controller = useOverlayGraph3DController({
       shapes, selectedIds, editingShapeId, pictureRequests, overlayBaseRef, shapesRef, assetsRef, setShapes, setAssets,
-      explicitlySavedShapeStatesRef, canvasWidthRef, canvasHeightRef, imageInsertGap: 16,
-      queueOverlaySave, setSelectedShapeIds, transitionMode, tShape,
+      explicitlySavedShapeStatesRef, canvasWidthRef, canvasHeightRef, imageInsertGap: 16, extensionsRef,
+      queueOverlaySave, commitOverlayChangeNow: queueOverlaySave, hasUnsavedOverlayChange, setSelectedShapeIds, transitionMode, tShape,
     });
     rendered = {
       controller, shapes, assets, selectedIds, select: setSelectedShapeIds, edit,
@@ -123,7 +126,7 @@ async function mount(source: OverlayGraph3DShape, options: {
   return {
     read: () => rendered,
     currentGraph: () => shapesRef.current.find((shape): shape is OverlayGraph3DShape => shape.id === source.id && shape.type === "graph3dShape")!,
-    shapesRef, assetsRef, pictureRequests, takeIn, explicitlySavedShapeStatesRef, queueOverlaySave, transitionMode, unmount,
+    shapesRef, assetsRef, pictureRequests, unsaved, takeIn, explicitlySavedShapeStatesRef, queueOverlaySave, transitionMode, unmount,
   };
 }
 
@@ -273,6 +276,24 @@ describe("Graph3D canvas controller", () => {
         expect(harness.queueOverlaySave).toHaveBeenCalledTimes(2);
         await harness.unmount();
       }
+    });
+
+    it("is not written together with another edit of the canvas, but once that one is", async () => {
+      vi.useFakeTimers();
+      cleanups.push(() => { vi.useRealTimers(); });
+      const details = listen<SelectedOverlayGraph3D | null>(SELECT_OVERLAY_GRAPH3D_EVENT);
+      const harness = await mountPictured(pictured(CURRENT));
+      await showGrid(harness, details, false);
+      harness.unsaved.current = true;
+      await deliver(harness);
+      await act(async () => vi.advanceTimersByTime(1_000));
+      expect(storedSrc(harness)).toBe(STORED);
+      expect(harness.queueOverlaySave.mock.calls).toEqual([[]]);
+
+      harness.unsaved.current = false;
+      await act(async () => vi.advanceTimersByTime(1_000));
+      expect(storedSrc(harness)).toBe(DRAWN);
+      expect(harness.queueOverlaySave.mock.calls).toEqual([[], [{ history: "coalesce" }]]);
     });
 
     it("takes the picture of a change that was undone before there was one only when it is redone", async () => {

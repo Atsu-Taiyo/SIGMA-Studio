@@ -1,7 +1,6 @@
 import type { OverlayAsset, OverlayGraph3DShape, OverlaySnapshot, SigmaDocument } from "@/features/document";
-import { getGraph3DPreviewSourceHash } from "@/features/drawing";
 
-import { isSameGraph3DFigure, readGraph3DPicture, readGraph3DPictureState } from "../overlay-canvas/graph3d-picture";
+import { isSameGraph3DFigure, putGraph3DPicture, readGraph3DPicture, readGraph3DPictureState } from "../overlay-canvas/graph3d-picture";
 
 /**
  * `document` with `picture` stored with `figure`, or, for null, without the outdated picture it has. The
@@ -66,24 +65,13 @@ function mapFigures(
   for (const region of REGIONS) {
     const snapshot = readSnapshot(document, region);
     if (!snapshot) continue;
-    const assets = { ...snapshot.assets };
-    let changed = false;
-    const shapes = snapshot.shapes.map((shape) => {
-      if (shape.type !== "graph3dShape") return shape;
-      const picture = choose(shape, readGraph3DPicture(shape, snapshot.assets));
-      if (picture === undefined) return shape;
-      changed = true;
-      const props = { ...shape.props };
-      if (props.previewAssetId) delete assets[props.previewAssetId];
-      delete props.previewAssetId;
-      delete props.previewSourceHash;
-      if (!picture) return { ...shape, props };
-      assets[picture.id] = picture;
-      return { ...shape, props: { ...props, previewAssetId: picture.id, previewSourceHash: getGraph3DPreviewSourceHash(props.spec) } };
-    });
-    if (!changed) continue;
+    const overlaySnapshot = snapshot.shapes.reduce((layer, shape) => {
+      const picture = shape.type === "graph3dShape" ? choose(shape, readGraph3DPicture(shape, snapshot.assets)) : undefined;
+      return picture === undefined ? layer : putGraph3DPicture(layer, shape as OverlayGraph3DShape, picture);
+    }, snapshot);
+    if (overlaySnapshot === snapshot) continue;
     const layout = next.pageLayout!;
-    const overlay = { ...(region === "body" ? layout.overlay : layout[region]!.overlay), overlaySnapshot: { ...snapshot, shapes, assets } };
+    const overlay = { ...(region === "body" ? layout.overlay : layout[region]!.overlay), overlaySnapshot };
     next = {
       ...next,
       pageLayout: region === "body" ? { ...layout, overlay } : { ...layout, [region]: { ...layout[region]!, overlay } },

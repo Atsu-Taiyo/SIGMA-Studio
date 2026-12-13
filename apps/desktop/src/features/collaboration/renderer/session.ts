@@ -31,6 +31,7 @@ import type {
   SyncDetail,
 } from "../model/bridge";
 import { isObject, type ObjectValue } from "../model/value";
+import { listChangedFigures } from "./changed-figures";
 import { richText } from "../model/rich-text";
 import type { PresenceState } from "../model/bridge";
 import {
@@ -46,6 +47,10 @@ import { collaborationAvatarSource } from "../model/profile-avatar";
 import { countPerformanceEvent, measurePerformance } from "@/lib/performance";
 
 const EMPTY_ROSTER: PresenceParticipant[] = [];
+
+/** Where an undo step keeps the 3D figures it changed, for `writeInStepOf`. */
+const STEP_FIGURES = "figures";
+const readStepFigures = (step: Y.UndoManager["undoStack"][number] | null | undefined) => (step?.meta.get(STEP_FIGURES) ?? []) as string[];
 
 /**
  * What the shared document's "a deleted entity never comes back" rule did to this replica's own
@@ -177,6 +182,8 @@ export class RendererDocumentSession implements DocumentSession {
     );
     this.undo.on("stack-item-added", ({ stackItem }) => {
       if (this.activeApprovalIds?.length) stackItem.meta.set("approvalIds", this.activeApprovalIds);
+      // What takes back a step, or does it again, changes the same figures.
+      stackItem.meta.set(STEP_FIGURES, readStepFigures(this.undo.currStackItem));
     });
     this.shared.doc.on("update", (update: Uint8Array, origin: unknown) => {
       this.projectionVersion += 1;
@@ -294,9 +301,14 @@ export class RendererDocumentSession implements DocumentSession {
       // The editing surface reported its caret under the id it still holds.
       this.selection = { anchor: this.currentTextPoint(this.selection.anchor), head: this.currentTextPoint(this.selection.head) };
     }
+    const figures = listChangedFigures(before, after);
     const write = () => this.shared.change(JSON.parse(JSON.stringify(before)) as ObjectValue, next);
-    if (derived) this.writeInLastStep(write);
-    else write();
+    if (derived) {
+      this.writeInStepOf(figures, write);
+    } else {
+      write();
+      this.noteStepFigures(figures);
+    }
     this.offerRepair();
     if (addedAssetIds.length) {
       // The update listener above appends bridge.update after the durable asset
@@ -313,15 +325,31 @@ export class RendererDocumentSession implements DocumentSession {
     }
     return this.project();
   }
-  /** An approval is a step that can be taken back by itself (`restoreOperations`): nothing is added to one. */
-  private writeInLastStep(write: () => void): void {
+  private noteStepFigures(figures: string[]): void {
+    const step = this.undo.undoStack.at(-1);
+    if (step && figures.length > 0) step.meta.set(STEP_FIGURES, [...new Set([...readStepFigures(step), ...figures])]);
+  }
+  /**
+   * Writes what follows from a change of the figures into the last step that changed one of them, whatever
+   * was done since, and leaves what can be redone. When no step did, it is nobody's to undo.
+   */
+  private writeInStepOf(figures: string[], write: () => void): void {
     const { lastChange, redoStack, undoStack } = this.undo;
-    // The undo manager adds to its last step what comes within `captureTimeout` of it, and drops every redo.
-    this.undo.lastChange = undoStack.at(-1)?.meta.has("approvalIds") ? 0 : Date.now();
+    this.undo.undoStack = [];
     this.undo.redoStack = [];
     try {
       write();
     } finally {
+      const [written] = this.undo.undoStack;
+      const findStep = (steps: typeof undoStack) => steps.findLast((step) => readStepFigures(step).some((id) => figures.includes(id)));
+      const [done, undone] = [findStep(undoStack), findStep(redoStack)];
+      if (written && done) {
+        done.insertions = Y.mergeDeleteSets([done.insertions, written.insertions]);
+        done.deletions = Y.mergeDeleteSets([done.deletions, written.deletions]);
+      }
+      // Doing that step again takes this away: Yjs does not write over what it does not know of.
+      if (written && undone) undone.insertions = Y.mergeDeleteSets([undone.insertions, written.insertions]);
+      this.undo.undoStack = undoStack;
       this.undo.redoStack = redoStack;
       this.undo.lastChange = lastChange;
     }
@@ -392,6 +420,7 @@ export class RendererDocumentSession implements DocumentSession {
     if (ownApproval) this.undo.stopCapturing();
     this.activeApprovalIds = ownApproval ? event.approvalIds : undefined;
     const version = this.projectionVersion;
+    const beforeApproval = ownApproval ? this.project() : null;
     const followSelection = this.followSelectionThroughUpdate();
     this.shared.applyUpdate(
       fromBase64(event.update, MAX_DOCUMENT_BYTES),
@@ -400,6 +429,7 @@ export class RendererDocumentSession implements DocumentSession {
     followSelection();
     this.activeApprovalIds = undefined;
     if (ownApproval) this.undo.stopCapturing();
+    if (beforeApproval) this.noteStepFigures(listChangedFigures(beforeApproval, this.project()));
     // Main persistence and the server both echo local updates. Yjs already
     // deduplicates them; do not re-project or synchronously render that echo.
     if (version === this.projectionVersion) {

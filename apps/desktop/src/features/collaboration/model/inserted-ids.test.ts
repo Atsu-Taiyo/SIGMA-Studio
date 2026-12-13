@@ -3,9 +3,9 @@ import { createBlankDocument } from "@/lib/blank-document";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool, type SigmaDocAgentDraftToolName } from "@/lib/ai/sigma-doc-agent-tools";
 import { cloneOverlayShapesForPaste, createOverlayClipboardPayload } from "@/lib/editor-clipboard";
-import { deriveChartData, normalizeOverlaySnapshot, type Graph3DSpec, type OverlayShape, type SigmaDocument } from "@/features/document";
+import { deriveChartData, normalizeOverlaySnapshot, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { buildInsertShape } from "@/components/editor/overlay-canvas/shapes/create-shape";
-import { getGraph3DPreviewSourceHash, type InsertTool } from "@/features/drawing";
+import type { InsertTool } from "@/features/drawing";
 import { createId } from "@/lib/id";
 import { repairIdsForSharing } from "./shareable-ids";
 import { collectIds, SharedDocument } from "./shared-document";
@@ -47,28 +47,6 @@ describe("inserting into a shared document", () => {
     const second = write(shared, (document) => insertWithAi(document, tool, args));
     expect(shapes(second)).toHaveLength(shapes(first).length * 2);
     expect(shapes(second).slice(0, shapes(first).length)).toEqual(shapes(first));
-  });
-
-  it.each([
-    ["of the figure as it is", (spec: Graph3DSpec) => getGraph3DPreviewSourceHash(spec), (spec: Graph3DSpec) => getGraph3DPreviewSourceHash(spec)],
-    ["from before a change", () => "v2:fnv1a32:00000000", () => "v2:fnv1a32:00000000"],
-    ["with no date", () => undefined, () => undefined],
-  ])("a 3D figure's picture %s is still that once its parts are renamed", (_, written, expected) => {
-    const shared = share(createBlankDocument("共有"));
-    const result = write(shared, (document) => {
-      const next = insertWithAi(document, "draft_insert_graph3d", { preset: "revolution" });
-      const overlay = next.pageLayout!.overlay!;
-      const snapshot = normalizeOverlaySnapshot(overlay.overlaySnapshot);
-      return { ...next, pageLayout: { ...next.pageLayout!, overlay: { ...overlay, overlaySnapshot: {
-        ...snapshot, shapes: snapshot.shapes.map((shape) => shape.type === "graph3dShape"
-          ? { ...shape, props: { ...shape.props, previewSourceHash: written(shape.props.spec) } }
-          : shape),
-      } } } };
-    });
-    const [figure] = shapes(result);
-    if (figure?.type !== "graph3dShape") throw new Error("no 3D figure");
-    expect(figure.props.spec.objects[0].id).toBe(`${figure.id}_solid_revolution`);
-    expect(figure.props.previewSourceHash).toBe(expected(figure.props.spec));
   });
 
   it.each([

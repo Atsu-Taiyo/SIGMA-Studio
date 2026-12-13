@@ -134,11 +134,16 @@ export function useOverlaySaveController({
     pendingOverlaySaveHistoryGroupRef.current = null;
   }, [pendingOverlayHistoryRef, pendingOverlaySaveHistoryGroupRef, saveTimeoutRef]);
 
+  const hasUnsavedOverlayChange = useCallback(
+    () => saveTimeoutRef.current !== undefined || imageCropDirtyRef.current,
+    [imageCropDirtyRef, saveTimeoutRef],
+  );
+
   const flushOverlayChange = useCallback(() => {
     // Nothing queued means the document already holds this overlay. Emitting anyway would stamp a
     // fresh `updatedAt` onto an unchanged snapshot, which the shell cannot tell from a real edit:
     // it would record an undo step and mark the document dirty for a flush that changed nothing.
-    if (saveTimeoutRef.current === undefined && !imageCropDirtyRef.current) {
+    if (!hasUnsavedOverlayChange()) {
       return;
     }
     const pending = pendingOverlayHistoryRef.current;
@@ -147,7 +152,7 @@ export function useOverlaySaveController({
       history: pending?.history ?? "record",
       ...(pending?.historyGroup ? { historyGroup: pending.historyGroup } : {}),
     });
-  }, [clearQueuedOverlaySave, emitOverlayChange, imageCropDirtyRef, pendingOverlayHistoryRef, saveTimeoutRef]);
+  }, [clearQueuedOverlaySave, emitOverlayChange, hasUnsavedOverlayChange, pendingOverlayHistoryRef]);
 
   const commitOverlayChangeNow = useCallback((options: OverlayChangeOptions = {}) => {
     const merged = mergePendingOverlaySave(pendingOverlayHistoryRef.current, options);
@@ -180,5 +185,5 @@ export function useOverlaySaveController({
       queueOverlaySave();
     }
   }, [imageCropDirtyRef, queueOverlaySave]);
-  return { queueOverlaySave, clearQueuedOverlaySave, commitOverlayChangeNow, flushOverlayChange, queueDirtyImageCropSave };
+  return { queueOverlaySave, clearQueuedOverlaySave, commitOverlayChangeNow, hasUnsavedOverlayChange, flushOverlayChange, queueDirtyImageCropSave };
 }

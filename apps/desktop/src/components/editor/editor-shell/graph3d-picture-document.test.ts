@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DocumentHistoryController, type OverlayAsset, type OverlayGraph3DShape, type SigmaDocument } from "@/features/document";
+import { DocumentHistoryController, type OverlayAsset, type OverlayGraph3DShape, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { createGraph3DSpecPreset, getGraph3DPreviewSourceHash } from "@/features/drawing";
 import { createBlankDocument } from "@/lib/blank-document";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
@@ -20,9 +20,11 @@ const figure = (props: Partial<OverlayGraph3DShape["props"]> = {}, id = "figure"
   props: { w: 160, h: 120, spec, previewAssetId: "picture", previewSourceHash: getGraph3DPreviewSourceHash(spec), ...props },
 });
 const changed = figure({ spec: changedSpec });
+/** An image the author put on the page, which shows the same data as the picture of the figure. */
+const photo: OverlayShape = { id: "photo", type: "image", x: 200, y: 0, props: { w: 160, h: 120, assetId: "picture" } };
 
 type Region = "body" | "header" | "footer";
-function withLayer(shapes: OverlayGraph3DShape[], region: Region = "body", title = "", assets: OverlayAsset[] = [OLD, image("unrelated", "data:image/png;base64,Q0ND")]): SigmaDocument {
+function withLayer(shapes: OverlayShape[], region: Region = "body", title = "", assets: OverlayAsset[] = [OLD, image("unrelated", "data:image/png;base64,Q0ND")]): SigmaDocument {
   const document = createBlankDocument(title);
   const overlay = { overlaySnapshot: { version: 1 as const, shapes, assets: Object.fromEntries(assets.map((asset) => [asset.id, asset])) } };
   return {
@@ -37,7 +39,7 @@ function readLayer(document: SigmaDocument, region: Region = "body") {
   const overlay = region === "body" ? document.pageLayout!.overlay : document.pageLayout![region]!.overlay;
   const { shapes, assets } = overlay!.overlaySnapshot!;
   const { props } = shapes[0] as OverlayGraph3DShape;
-  return { props, src: assets[props.previewAssetId ?? ""]?.props.src, assetIds: Object.keys(assets) };
+  return { props, src: assets[props.previewAssetId ?? ""]?.props.src, assetIds: Object.keys(assets), photoSrc: assets.picture?.props.src };
 }
 
 describe("storing the picture of a figure the canvas has left", () => {
@@ -73,6 +75,15 @@ describe("storing the picture of a figure the canvas has left", () => {
     const current = withLayer([figure()]);
     expect(storeGraph3DPicture(current, figure(), null)).toBe(current);
   });
+
+  it.each(["body", "header", "footer"] as const)("keeps the data of a picture that an image in the %s shows as well", (region) => {
+    const document = withLayer([changed, photo], region);
+    const dropped = readLayer(storeGraph3DPicture(document, changed, null), region);
+    expect([dropped.src, dropped.photoSrc]).toEqual([undefined, OLD.props.src]);
+    const replaced = readLayer(storeGraph3DPicture(document, changed, NEW), region);
+    expect([replaced.src, replaced.photoSrc]).toEqual([NEW.props.src, OLD.props.src]);
+    expect(replaced.assetIds).toHaveLength(3);
+  });
 });
 
 describe("a picture that comes after its change", () => {
@@ -99,6 +110,13 @@ describe("a picture that comes after its change", () => {
     const redoChange = history.redo({ document: undoChange, selection: null })!.document;
     expect([redoChange.metadata.title, readLayer(redoChange).src]).toEqual(["left", src]);
     expect(history.redo({ document: redoChange, selection: null })!.document).toBe(now);
+  });
+
+  it.each([["taken", NEW, NEW.props.src], ["dropped", null, undefined]])("keeps the image that had the same data in the states between when it is %s", (_, picture, src) => {
+    // The image was deleted after the figure was changed, so the data is free now but not then.
+    const withPhoto = withLayer([changed, photo]);
+    const undone = followGraph3DPictures(typed, storeGraph3DPicture(typed, changed, picture))!(withPhoto);
+    expect([readLayer(undone).src, readLayer(undone).photoSrc]).toEqual([src, OLD.props.src]);
   });
 
   it("is none of a change of the figure itself, nor of a figure with another picture", () => {

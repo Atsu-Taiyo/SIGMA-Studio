@@ -66,7 +66,7 @@ export interface DocumentSessionVersionHistory {
 export interface DocumentSession {
   readonly writable: boolean;
   project(): SigmaDocument;
-  /** `derived`: it follows from the last step and is no step of its own, so one undo takes both back and a redo stays. */
+  /** `derived`: the picture of a 3D figure. It belongs to the step that last changed the figure, whatever was done since, and a redo stays. */
   change(before: SigmaDocument, after: SigmaDocument, options?: { derived?: boolean }): SigmaDocument;
   restore(direction: "undo" | "redo"): SigmaDocument | null;
   restoreOperations?(operationIds: string[]): Promise<boolean>;

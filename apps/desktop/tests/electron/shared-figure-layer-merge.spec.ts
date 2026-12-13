@@ -13,6 +13,7 @@ import type { ObjectValue } from "@/features/collaboration/model/value";
 import { SharedDocumentJournal } from "../../electron/collaboration/journal";
 import { CatalogCache } from "../../electron/collaboration/catalog-cache";
 import { grabShapeFromBody } from "../e2e/body-overlay-entry";
+import { holdGraph3DPictures } from "./graph3d-held-pictures";
 import { handleSessionPrompts } from "./session-prompts";
 
 /**
@@ -37,6 +38,7 @@ const DOCUMENT: SigmaDocument = {
   pageLayout: { ...getDefaultPageLayout(), overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [RECT] } } },
 };
 const UNDO = process.platform === "darwin" ? "Meta+z" : "Control+z";
+const REDO = process.platform === "darwin" ? "Meta+Shift+z" : "Control+Shift+z";
 
 interface Relay {
   endpoint: string;
@@ -366,8 +368,75 @@ test("a 3D figure left right after its change gets its picture for everyone, and
     await expect.poll(read).toEqual(before);
     await a.waitForTimeout(3_000);
     expect(read()).toEqual(before);
-    await a.keyboard.press(process.platform === "darwin" ? "Meta+Shift+z" : "Control+Shift+z");
+    await a.keyboard.press(REDO);
     await expect.poll(read).toEqual(changed);
+  });
+});
+
+test("the picture of a changed 3D figure goes back with that change, not with what was done before it came", async () => {
+  await withTwoDevices(async (a, b, relay) => {
+    await draw(a, "3D教材");
+    const settings = a.getByRole("dialog", { name: "3D教材の設定" });
+    await expect(settings).toBeVisible();
+    const read = () => {
+      const { content, pageLayout } = relay.remote.project() as unknown as SigmaDocument;
+      const { shapes, assets } = pageLayout!.overlay!.overlaySnapshot!;
+      const figure = graph3D(relay);
+      return {
+        grid: figure?.props.spec.view.showGrid, hash: figure?.props.previewSourceHash, picture: assets[figure?.props.previewAssetId ?? ""]?.props.src,
+        rect: shapes.find((shape) => shape.id === RECT.id)!.x, text: JSON.stringify(content),
+      };
+    };
+    await expect.poll(() => read().picture, { timeout: 60_000 }).toBeTruthy();
+    const { id } = graph3D(relay)!;
+    const figure = a.locator(`[data-overlay-shape-id="${id}"]`).first();
+
+    for (const [what, doSomethingElse] of [
+      ["a shape is moved", async () => {
+        const rect = (await a.locator(`.overlay-shape[data-overlay-shape-id="${RECT.id}"]`).first().boundingBox())!;
+        await a.mouse.click(rect.x + rect.width / 2, rect.y + 1);
+        await expect(a.locator(`.overlay-canvas-editor .overlay-shape.selected[data-overlay-shape-id="${RECT.id}"]`)).toBeVisible();
+        await a.keyboard.press("Shift+ArrowRight");
+      }],
+      ["text is typed", async () => {
+        const text = (await a.locator('.text-flow-editor [data-sigma-doc-id="p_body"]').first().boundingBox())!;
+        await a.mouse.click(text.x + 10, text.y + text.height / 2);
+        await expect(a.locator(".overlay-selection-box .overlay-resize-handle")).toHaveCount(0);
+        await a.keyboard.type("Z");
+      }],
+    ] as const) {
+      await test.step(what, async () => {
+        if (!(await settings.isVisible())) {
+          await figure.dblclick();
+          await expect(settings).toBeVisible();
+        }
+        await a.waitForTimeout(3_000);
+        const before = read();
+        const release = await holdGraph3DPictures(a);
+        await settings.getByRole("checkbox", { name: "グリッド", exact: true }).click();
+        await settings.getByRole("button", { name: "閉じる" }).click();
+        await expect.poll(() => read().grid).toBe(!before.grid);
+        // What is done within half a second of it is one undo step with it.
+        await a.waitForTimeout(1_000);
+        await doSomethingElse();
+        if (what === "text is typed") await expect.poll(() => read().text).not.toBe(before.text);
+        expect(read().picture, "the picture comes last").toBe(before.picture);
+        await release();
+        await expect.poll(() => read().picture, { timeout: 60_000 }).not.toBe(before.picture);
+        await a.waitForTimeout(3_000);
+        const after = read();
+        expect({ ...after, rect: before.rect, text: before.text }).not.toEqual(after);
+        const changed = { ...after, rect: before.rect, text: before.text };
+
+        for (const [shortcut, expected] of [[UNDO, changed], [UNDO, before], [REDO, changed], [REDO, after]] as const) {
+          await a.keyboard.press(shortcut);
+          await expect.poll(read).toEqual(expected);
+          await a.waitForTimeout(2_000);
+          expect(read()).toEqual(expected);
+        }
+        for (const device of [a, b]) await expect(device.locator(".overlay-graph3d-stale")).toHaveCount(0);
+      });
+    }
   });
 });
 

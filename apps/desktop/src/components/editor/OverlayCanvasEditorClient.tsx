@@ -710,7 +710,7 @@ export default function OverlayCanvasEditorClient({
   const getLastDrawnBlockRects = useCallback(() => anchorMeasurementsRef.current.rects, []);
   const getPreservedShapeIds = useCallback(() => editPolicyPreservedShapeIdsRef.current, []);
   const graph3DPictureRequests = useGraph3DPictureRequests();
-  const { queueOverlaySave, clearQueuedOverlaySave, commitOverlayChangeNow, flushOverlayChange, queueDirtyImageCropSave } = useOverlaySaveController({
+  const { queueOverlaySave, clearQueuedOverlaySave, commitOverlayChangeNow, hasUnsavedOverlayChange, flushOverlayChange, queueDirtyImageCropSave } = useOverlaySaveController({
     syncBlockAnchors,
     shapesRef,
     canvasRef,
@@ -1311,6 +1311,7 @@ export default function OverlayCanvasEditorClient({
     overlayBaseRef,
     shapesRef,
     assetsRef,
+    extensionsRef,
     setShapes,
     setAssets,
     explicitlySavedShapeStatesRef,
@@ -1318,6 +1319,8 @@ export default function OverlayCanvasEditorClient({
     canvasHeightRef,
     imageInsertGap: IMAGE_INSERT_GAP,
     queueOverlaySave,
+    commitOverlayChangeNow,
+    hasUnsavedOverlayChange,
     setSelectedShapeIds,
     transitionMode,
     tShape,

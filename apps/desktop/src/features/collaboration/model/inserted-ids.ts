@@ -1,6 +1,3 @@
-import type { Graph3DSpec } from "@/features/document";
-import { getGraph3DPreviewSourceHash } from "@/features/drawing";
-
 import { reassignDeletedEntityIds } from "./reinserted-ids";
 import { isObject, type ObjectValue, type Value } from "./value";
 
@@ -83,11 +80,7 @@ export function separateInsertedIds(
       renamed.set(id, replacement);
     }
     if (renamed.size === 0) continue;
-    // The hash that says which 3D figure a picture shows takes in the ids of the parts.
-    const hashSpec = () => getGraph3DPreviewSourceHash(props.spec as unknown as Graph3DSpec);
-    const hasCurrentPicture = props.previewSourceHash !== undefined && props.previewSourceHash === hashSpec();
     renameInsideShape(props, renamed);
-    if (hasCurrentPicture) props.previewSourceHash = hashSpec();
     // A chart names its series after the rows or columns of its table, and keys their colours on them.
     const colors = isObject(props.spec) ? props.spec.seriesColors : undefined;
     if (isObject(colors)) for (const [id, replacement] of renamed) if (id in colors) colors[replacement] = colors[id];

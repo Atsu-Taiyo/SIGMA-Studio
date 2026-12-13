@@ -40,6 +40,12 @@ const capture = (props: Partial<Graph3DCapture> = {}): Graph3DCapture => (
 );
 
 const changed: Graph3DSpec = { ...spec, view: { ...spec.view, showGrid: !spec.view.showGrid } };
+/** The same figure once a shared document has given its parts ids of their own. */
+const renamed = (source: Graph3DSpec): Graph3DSpec => {
+  const next = JSON.parse(JSON.stringify(source, (key, value) => key === "id" ? `figure_${value}` : value)) as Graph3DSpec;
+  next.regions.forEach((region) => { if ("objectIds" in region) region.objectIds = region.objectIds.map((id) => `figure_${id}`); });
+  return next;
+};
 const withSpec = (shape: OverlayGraph3DShape, next: Graph3DSpec): OverlayGraph3DShape => ({ ...shape, props: { ...shape.props, spec: next } });
 const withBox = (shape: OverlayGraph3DShape, w: number, h: number): OverlayGraph3DShape => ({ ...shape, props: { ...shape.props, w, h } });
 
@@ -53,6 +59,9 @@ describe("the state of a picture stored with a 3D figure", () => {
     ["reshaped", "the figure got a box of other proportions after it", withBox(figure(CURRENT), 258, 120), picture()],
     ["reshaped", "so did one it may not be of", withBox(figure(), 258, 120), picture()],
     ["current", "it shows the figure as it is", figure(CURRENT), picture()],
+    ["current", "sharing renamed the parts of the figure after it", withSpec(figure(CURRENT), renamed(spec)), picture()],
+    ["current", "sharing renamed them before it", withSpec(figure(getGraph3DPreviewSourceHash(renamed(spec))), renamed(spec)), picture()],
+    ["older", "the figure was changed and shared after it", withSpec(figure(CURRENT), renamed(changed)), picture()],
   ] as const)("is %s when %s", (state, _, shape, stored) => {
     expect(readGraph3DPictureState(shape, stored)).toBe(state);
     expect(isGraph3DPictureDue(state, shape.props.spec)).toBe(state === "none" || state === "older" || state === "reshaped");
@@ -135,9 +144,7 @@ describe("who asks for a picture", () => {
 
   it("is still the author once a shared document has renamed the parts of the figure", () => {
     const { requests } = write(figure("older"), withSpec(figure("older"), changed));
-    const renamed = JSON.parse(JSON.stringify(changed, (key, value) => key === "id" ? `figure_${value}` : value)) as Graph3DSpec;
-    renamed.regions.forEach((region) => { if ("objectIds" in region) region.objectIds = region.objectIds.map((id) => `figure_${id}`); });
-    const shape = withSpec(figure("older"), renamed);
+    const shape = withSpec(figure("older"), renamed(changed));
     expect(isGraph3DPictureWanted(shape, assets, snapshot(shape), requests)).toBe(true);
     expect(write(withSpec(figure("older"), changed), shape).wanted).toBe(false);
   });
