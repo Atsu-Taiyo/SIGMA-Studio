@@ -71,6 +71,15 @@ describe("css safety primitives", () => {
       expect(isSafeCssFontFamily("'Hiragino Kaku Gothic ProN', Meiryo, sans-serif")).toBe(true);
       expect(isSafeCssFontFamily("游明朝, YuMincho, serif")).toBe(true);
     });
+
+    it("limits a stored list to 200 characters, without counting the names the CLI draws its copy with", () => {
+      const stored = "Arial,".padEnd(200, "Z");
+      expect(isSafeCssFontFamily(stored)).toBe(true);
+      expect(isSafeCssFontFamily(stored + "Z")).toBe(false);
+      expect(isSafeCssFontFamily("_f00,_f01,_f02,_f03," + stored)).toBe(true);
+      expect(isSafeCssFontFamily("_f00,_f01,_f02,_f03," + stored + "Z")).toBe(false);
+      expect(isSafeCssFontFamily("_f00,".repeat(5) + stored)).toBe(false);
+    });
   });
 
   describe("isSafeCssDeclarationValue", () => {

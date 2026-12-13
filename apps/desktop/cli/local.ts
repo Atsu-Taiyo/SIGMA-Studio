@@ -27,7 +27,7 @@ import { isPublicDocumentTool } from "./shared-tools";
 
 export const localHelp = {
   usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> | local tools [name]",
-  summary: "手元の .sigma を開きます。ログインは不要です。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補、教材のとおりに出ていない図、書体の代替や欠字の疑いです。警告だけなら終了コードは 0 です。",
+  summary: "手元の .sigma を開きます。ログインは不要です。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補、check --paper の missingGlyphs は□のまま残った文字です。これらだけなら終了コードは 0 です。",
   examples: [
     "node sigma.cjs local create a.sigma --title 二次関数",
     "node sigma.cjs local create b.sigma --input-file document.json",

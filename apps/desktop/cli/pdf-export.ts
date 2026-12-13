@@ -20,7 +20,7 @@ import { AgentCliError } from "./agent-client";
 import { Chromium, findChromium, pdfLoadTimeoutMs } from "./chromium";
 import { interruptible } from "./interruption";
 import { loadPrintAssets, type PrintAssets } from "./print-assets";
-import { fillMissing, inspectPrintFonts, missingWarnings, withAbsentGlyph, type FontWarning } from "./print-fonts";
+import { fillMissing, inspectPrintFonts, withAbsentGlyph, type CopyInspection, type FontReport } from "./print-fonts";
 
 /**
  * The origin the bundled renderer is served from. Requests to it are answered from the CLI's own
@@ -50,14 +50,14 @@ export interface PdfExportRequest {
   }>;
 }
 
-export interface PdfExportResult {
+export interface PdfExportResult extends FontReport {
   file: string;
   pageCount: number;
   pageWidthMm: number;
   pageHeightMm: number;
   bytes: number;
-  /** Figures (sentences) and characters (`FontWarning`) that are not in the pages as authored; absent when every one is. */
-  warnings?: (string | FontWarning)[];
+  /** Figures that are not in the pages as authored; absent when every one is. */
+  warnings?: string[];
 }
 
 export interface DocumentPreviewRequest {
@@ -72,7 +72,7 @@ export interface DocumentPreviewRequest {
   load: PdfExportRequest["load"];
 }
 
-export interface DocumentPreviewResult {
+export interface DocumentPreviewResult extends FontReport {
   timingsMs?: { setup: number; launch: number; load: number; layout: number; output: number };
   inspection?: SurfaceInspection;
   removedPages?: number[];
@@ -83,8 +83,13 @@ export interface DocumentPreviewResult {
   bytes?: number;
   pngDir?: string;
   pngFiles?: string[];
-  /** Figures (sentences) and characters (`FontWarning`) that are not in the pages as authored; absent when every one is. */
-  warnings?: (string | FontWarning)[];
+  /** Figures that are not in the pages as authored; absent when every one is. */
+  warnings?: string[];
+}
+
+/** What is not in the pages as authored, as a command returns it: only the lists that have something in them. */
+export function drawingReport({ warnings, missingGlyphs, fontFallbacks }: FontReport & { warnings?: string[] }): FontReport & { warnings?: string[] } {
+  return { ...(warnings ? { warnings } : {}), ...(missingGlyphs ? { missingGlyphs } : {}), ...(fontFallbacks ? { fontFallbacks } : {}) };
 }
 
 /**
@@ -105,7 +110,7 @@ export async function exportPdf(request: PdfExportRequest): Promise<PdfExportRes
     pageWidthMm: result.pageWidthMm,
     pageHeightMm: result.pageHeightMm,
     bytes: result.bytes!,
-    ...(result.warnings ? { warnings: result.warnings } : {}),
+    ...drawingReport(result),
   };
 }
 
@@ -153,14 +158,14 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
       await source.navigate(url);
       const layout = performance.now();
       let { expectation, missing, problems } = await waitForSettledSurface(source);
-      const fill = missing.length ? await fillMissing(document, missing, assets, async (assets, file, script) => {
+      const { fill, report } = await fillMissing(document, missing, assets, async (assets, file, script) => {
         signal.throwIfAborted();
         const page = await ChromiumPage.open(browser!, assets, SOURCE_VIEWPORT);
         await page.navigate(`${ORIGIN}/${file}`);
-        const result = await page.evaluate<string[]>(script);
+        const result = await page.evaluate<CopyInspection>(script);
         await page.close();
         return result;
-      }) : undefined;
+      });
       if (fill) {
         await source.close();
         signal.throwIfAborted();
@@ -168,7 +173,6 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
         await source.navigate(url);
         ({ expectation, missing, problems } = await waitForSettledSurface(source));
       }
-      const warnings = [...problems, ...(fill ? fill.warnings(missing) : missingWarnings(missing))];
       const settled = performance.now();
       const inspection = request.inspect ? await readSurface(source, ".paged-surface", slots) : undefined;
 
@@ -208,7 +212,8 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
             layout: Math.round(settled - layout), output: Math.round(performance.now() - settled),
           } } : {}),
           ...(inspection ? { inspection } : {}),
-          ...(warnings.length ? { warnings } : {}),
+          ...(problems.length ? { warnings: problems } : {}),
+          ...report(missing),
           ...(previous ? { removedPages: [...previous.keys()].filter(n => n > expectation.pageCount).sort((a, b) => a - b) } : {}),
           pageWidthMm: expectation.pageWidthMm,
           pageHeightMm: expectation.pageHeightMm,

@@ -42,6 +42,7 @@ node sigma.cjs local preview lesson.sigma --pdf lesson.pdf --png-dir pages
 ```
 
 **必ず全ページの画像を自分の目で見る。** 問題枠・小問番号・解法の見出し・数式・図表の切れや重なりを確かめる。重なりの `additionalSpacePx` は下余白に足す量の目安。修正後に最新の版で `local fit` → `local check --paper` → 再出力して見直す。
+PDF と画像を出したときの `data.warnings` は、教材のとおりに出ていない図を文章で知らせる。`data.missingGlyphs` は□のまま残った文字で、`page` と `id` の場所に `count` 個ある。別の文字か画像に替えて出し直す。`data.fontFallbacks` は同梱の書体で補えた書体なので、直さなくてよい。
 
 共有する場合は作成を許可したトークンを SIGMA_AGENT_TOKEN に設定するか `node sigma.cjs login < token-file` で保存し、`node sigma.cjs create 方程式 --parent <共有フォルダのID>` で作る。手元の教材を共有する場合は `--from lesson.sigma` を足す。応答を失ったら引数・トークン・状態ディレクトリを変えずに再実行する。返った data.fileId で `node sigma.cjs read <fileId>` → `call edit_problem --input-file input.json`（入力に fileId と expectedRevision を含める）→ `call validate_local_document --input '{"fileId":"取得したID"}'` → `pdf <fileId> lesson.pdf` と進め、PDFも画像にして見る。
 

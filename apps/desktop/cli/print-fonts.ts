@@ -6,13 +6,21 @@ type Location = { id: string | null; page: number };
 type Glyph = Location & {
   character: string;
   family: string;
+  /** How many times it is on this page in this block. */
+  count: number;
+  /** Its list has it, but Chromium skipped the face in this sentence (`inspectPrintFonts`). */
+  skipped?: true;
   /** Not missing itself, but to be drawn with the family's missing characters (`inspectPrintFonts`). */
   drawn?: true;
 };
-export type FontWarning = Location & (
-  | { code: "FONT_FALLBACK"; font: string; fallback: string }
-  | { code: "missingGlyph"; character: string; codePoint: string }
-);
+/** A character the pages show as a `.notdef`, and how many times that block shows it on that page. */
+export type MissingGlyph = Location & { character: string; codePoint: string; count: number };
+/** A font of the material whose missing characters a bundled face draws, and where the first one is. */
+export type FontFallback = Location & { font: string; fallback: string };
+/** What `inspectCopies` finds: the characters each copy holds, and those each list draws itself after all. */
+export type CopyInspection = { held: string[][]; own: string[][] };
+/** Both absent when there are none. */
+export type FontReport = { missingGlyphs?: MissingGlyph[]; fontFallbacks?: FontFallback[] };
 
 const GOTHIC = "M PLUS 1p";
 const MINCHO = "Noto Serif JP";
@@ -25,11 +33,6 @@ const ABSENT = "￿";
 // CSSOM normalizes quotes, spaces and case in computed family lists.
 const key = (family: string) => family.replace(/["'\s]/gu, "").toLowerCase();
 const codePoint = (character: string) => "U+" + character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0");
-
-export function missingWarnings(glyphs: Glyph[]): FontWarning[] {
-  return glyphs.filter(({ drawn }) => !drawn).map(({ character, id, page }) =>
-    ({ id, page, code: "missingGlyph", character, codePoint: codePoint(character) }));
-}
 
 /**
  * M PLUS 1p is declared in slices, so no text shows its `.notdef` but a character it lacks. Its Latin slice,
@@ -69,10 +72,10 @@ function withCopies(assets: PrintAssets, copies: { name: string; face: string; c
 }
 
 /**
- * What to lay out again so the characters the first surface could not draw come from a bundled face:
- * copies of the bundled faces that hold those characters alone, named ahead of the document's own list.
+ * What to lay out again (`fill`) so the characters the first surface could not draw come from a bundled
+ * face: copies of the bundled faces that hold those characters alone, named ahead of the document's own list.
  * Every other character is outside the copies' range and keeps the face, and the width, it had.
- * Returns undefined when no bundled face has any of them: the first surface is then the result.
+ * No `fill` when no bundled face has any of them: the first surface is then the result.
  *
  * `draw` opens `page` with these assets and evaluates `script` there.
  */
@@ -80,10 +83,34 @@ export async function fillMissing(
   document: SigmaDocument,
   glyphs: Glyph[],
   assets: PrintAssets,
-  draw: (assets: PrintAssets, page: string, script: string) => Promise<string[]>,
-) {
-  if (glyphs.every(({ drawn }) => drawn)) return;
-  const families = new Map<string, { stack: string; font: string; glyphs: Glyph[]; copies: { name: string; face: string; characters: string[] }[] }>();
+  draw: (assets: PrintAssets, page: string, script: string) => Promise<CopyInspection>,
+): Promise<{ fill?: { bytes: Buffer; assets: PrintAssets }; report: (remaining: Glyph[]) => FontReport }> {
+  type Family = { stack: string; font: string; glyphs: Glyph[]; own: Set<string>; copies: { name: string; face: string; characters: string[] }[] };
+  const families = new Map<string, Family>();
+  /** `remaining`: what the surface that is printed cannot draw. */
+  const report = (remaining: Glyph[]): FontReport => {
+    const missing = new Map<string, MissingGlyph>();
+    const left = new Set<string>();
+    for (const { character, family, id, page, count, skipped, drawn } of remaining) {
+      const own = [...families.values()].find(({ stack }) => key(stack) === key(family))?.own;
+      // Nobody asked a bundled list, which the material does not name, whether a "□" is its own.
+      if (drawn || (!skipped && (own ? own.has(character) : character === "□"))) continue;
+      left.add(key(family) + "\n" + character);
+      const at = [page, id, character].join("\n");
+      const known = missing.get(at);
+      if (known) known.count += count;
+      else missing.set(at, { character, codePoint: codePoint(character), page, id, count });
+    }
+    const fontFallbacks = [...families.values()].flatMap(({ stack, font, glyphs, own, copies }) => copies.flatMap(({ face, characters }) => {
+      const fixed = glyphs.find(({ character, drawn }) => !drawn && !own.has(character) && characters.includes(character) && !left.has(key(stack) + "\n" + character));
+      return fixed ? [{ font, fallback: face, page: fixed.page, id: fixed.id }] : [];
+    }));
+    return {
+      ...(missing.size ? { missingGlyphs: [...missing.values()] } : {}),
+      ...(fontFallbacks.length ? { fontFallbacks } : {}),
+    };
+  };
+  if (glyphs.every(({ drawn }) => drawn)) return { report };
   const mapFamilies = (change: (family: string) => string | undefined) => JSON.stringify(document, (field, value: unknown) => {
     if (!/^(?:fontFamily|bodyFontFamily|titleFontFamily)$/.test(field) || !isSafeCssFontFamily(value)) return value;
     const family = resolveDocumentFontFamily(value)!;
@@ -91,10 +118,10 @@ export async function fillMissing(
   });
   mapFamilies((family) => {
     const found = families.has(key(family)) ? [] : glyphs.filter((glyph) => key(glyph.family) === key(family));
-    if (found.length) families.set(key(family), { stack: family, font: "", glyphs: found, copies: [] });
+    if (found.length) families.set(key(family), { stack: family, font: "", glyphs: found, own: new Set(), copies: [] });
     return undefined;
   });
-  if (!families.size) return;
+  if (!families.size) return { report };
 
   // A slice's `unicode-range` lists characters its font does not have, so draw them.
   const wanted = [...new Set([...families.values()].flatMap((family) => family.glyphs.map(({ character }) => character)))];
@@ -102,62 +129,72 @@ export async function fillMissing(
   const probeAssets = withCopies(assets, probes);
   const sheets = [...probeAssets].filter(([file, asset]) => asset !== assets.get(file)).map(([file]) => `<link rel="stylesheet" href="/${file}">`);
   probeAssets.set("glyphs.html", { type: "text/html; charset=utf-8", bytes: Buffer.from(`<!doctype html><meta charset="utf-8">${sheets.join("")}`) });
-  const drawable = new Map((await draw(probeAssets, "glyphs.html", `(${inspectCopies})(${JSON.stringify(probes.map(({ name }) => name))},${JSON.stringify(wanted)})`))
-    .map((characters, index) => [BUNDLED[index], new Set(characters)]));
+  const lists = [...families.values()].map(({ stack, glyphs }) => {
+    const listed = new Set(glyphs.filter(({ skipped, drawn }) => skipped || drawn).map(({ character }) => character));
+    return { stack, characters: [...new Set(glyphs.map(({ character }) => character))].filter((character) => !listed.has(character)) };
+  });
+  const { held, own } = await draw(probeAssets, "glyphs.html",
+    `(${inspectCopies})(${[probes.map(({ name }) => name), wanted, lists].map((value) => JSON.stringify(value)).join()})`);
+  const drawable = new Map(held.map((characters, index) => [BUNDLED[index], new Set(characters)]));
 
   for (const [index, family] of [...families.values()].entries()) {
     const serif = /(?:^|,)\s*(?:ui-)?serif\s*$|mincho|明朝|Noto Serif/iu.test(family.stack);
-    const left = new Set(family.glyphs.map(({ character }) => character));
+    family.own = new Set(own[index]);
+    const left = new Set(family.glyphs.map(({ character }) => character).filter((character) => !family.own.has(character)));
     for (const face of serif ? [MINCHO, ...SYMBOLS, GOTHIC] : [GOTHIC, ...SYMBOLS, MINCHO]) {
       const characters = [...left].filter((character) => drawable.get(face)!.has(character));
       if (!characters.length) continue;
       for (const character of characters) left.delete(character);
       family.copies.push({ name: `_f${index}${family.copies.length}`, face, characters });
     }
-    const names = family.stack.split(/,(?=(?:[^"']*["'][^"']*["'])*[^"']*$)/u).map((name) => name.trim());
-    family.font = names[0].replace(/["']/g, "");
-    const list = () => [...family.copies.map(({ name }) => name), ...names].join();
-    // Stay inside the document's CSS safety limit. Never drop the primary face.
-    while (!isSafeCssFontFamily(list()) && names.length > 1) names.pop();
+    family.font = family.stack.split(/,(?=(?:[^"']*["'][^"']*["'])*[^"']*$)/u)[0].trim().replace(/["']/g, "");
     const fills = family.copies.some((copy) => family.glyphs.some(({ character, drawn }) => !drawn && copy.characters.includes(character)));
-    if (!fills || !isSafeCssFontFamily(list())) family.copies = [];
-    if (family.copies.length) family.stack = list();
+    if (!fills) family.copies = [];
+    // The CSS safety limit does not count these names (`css-safety.ts`), so the list stays whole.
+    family.stack = [...family.copies.map(({ name }) => name), family.stack].join();
   }
   const filled = [...families.values()].filter(({ copies }) => copies.length);
-  if (!filled.length) return;
-  return {
-    bytes: Buffer.from(mapFamilies((family) => families.get(key(family))?.stack)),
-    assets: withCopies(assets, filled.flatMap(({ copies }) => copies)),
-    /** `remaining`: what the surface laid out with these still cannot draw. */
-    warnings(remaining: Glyph[]) {
-      const warnings = missingWarnings(remaining);
-      const missing = new Set(remaining.filter(({ drawn }) => !drawn).map((glyph) => key(glyph.family) + "\n" + glyph.character));
-      for (const { stack, font, glyphs, copies } of filled) {
-        for (const { face, characters } of copies) {
-          const fixed = glyphs.find(({ character, drawn }) => !drawn && characters.includes(character) && !missing.has(key(stack) + "\n" + character));
-          if (fixed) warnings.push({ code: "FONT_FALLBACK", id: fixed.id, page: fixed.page, font, fallback: face });
-        }
-      }
-      return warnings;
+  return filled.length ? {
+    fill: {
+      bytes: Buffer.from(mapFamilies((family) => families.get(key(family))?.stack)),
+      assets: withCopies(assets, filled.flatMap(({ copies }) => copies)),
     },
-  };
+    report,
+  } : { report };
 }
 
-/** Runs inside Chromium: the characters each copy has a glyph for. The system's own fonts have none of them. */
-async function inspectCopies(copies: string[], characters: string[]): Promise<string[]> {
+/**
+ * Runs inside Chromium. A copy holds the characters it has a glyph for. A real "□" can be identical to
+ * `.notdef`, but a copy behind a list only changes what that list does not draw.
+ */
+async function inspectCopies(copies: string[], characters: string[], lists: { stack: string; characters: string[] }[]): Promise<CopyInspection> {
   const ctx = new OffscreenCanvas(48, 48).getContext("2d", { willReadFrequently: true })!;
   const ink = (character: string) => {
     ctx.clearRect(0, 0, 48, 48);
     ctx.fillText(character, 6, 34);
     return ctx.getImageData(0, 0, 48, 48).data.join();
   };
-  return Promise.all(copies.map(async (copy) => {
+  const held = await Promise.all(copies.map(async (copy) => {
     const font = "28px " + copy;
     await document.fonts.load(font, characters.join("") + "￿");
     ctx.font = font;
-    const absent = ink("￿");
-    return characters.filter((character) => ink(character) !== absent).join("");
+    // A character in none of M PLUS 1p's slices shows the system's .notdef, as U+FFFE does.
+    const absent = [ink("￿"), ink("\uFFFE")];
+    return characters.filter((character) => !absent.includes(ink(character)));
   }));
+  const own: string[][] = [];
+  for (const { stack, characters } of lists) {
+    await document.fonts.load("28px " + stack, characters.join(""));
+    const look = (list: string, character: string) => {
+      ctx.font = "28px " + list;
+      return ctx.measureText(character).width + ":" + ink(character);
+    };
+    own.push(characters.filter((character) => {
+      const copy = copies.find((_, index) => held[index].includes(character));
+      return copy && look(stack, character) === look(stack + "," + copy, character);
+    }));
+  }
+  return { held, own };
 }
 
 // Runs inside Chromium. Group text before probing, then request geometry only for suspected
@@ -226,7 +263,7 @@ export function inspectPrintFonts(): Glyph[] {
   const range = document.createRange();
   const glyphs: Glyph[] = [];
   // Where no font has an ideographic space Chromium leaves it blank, but draws its .notdef once a copy,
-  // which holds no space, comes first.
+  // which holds no space, comes first. One of another width is a font's own.
   const spaceless = [...groups.values()].some(({ characters }) => characters.has("\u3000")) && undrawn("28px sans-serif", ["の"]).size > 0;
   for (const { style, family, characters, runs } of groups.values()) {
     const missing = undrawn(style + family, [...characters]);
@@ -239,8 +276,6 @@ export function inspectPrintFonts(): Glyph[] {
     const reached = names.filter((name, i) => i < system || !declared.has(key(name)));
     const relying: Set<string> = system < 0 || reached.length === names.length ? new Set<string>()
       : undrawn(style + reached.join(), [...characters].filter((character) => !missing.has(character)));
-    // A real white square can be identical to `.notdef`, even in a custom font: never report it.
-    const square = [missing, relying].some((set) => set.delete("□"));
     if (!missing.size && !relying.size) continue;
     ctx.font = style + family;
     const box = ctx.measureText("x");
@@ -250,28 +285,34 @@ export function inspectPrintFonts(): Glyph[] {
     let skipped = false;
     for (const { node, page, sheet } of runs) {
       let offset = 0;
-      const found = new Set<string>();
+      const found = new Map<string, Glyph>();
       for (const character of node.textContent!) {
         const start = offset;
         offset += character.length;
-        if (!(missing.has(character) || fullWidth.has(character)) || found.has(character)) continue;
+        if (!missing.has(character) && !fullWidth.has(character)) continue;
         range.setStart(node, start);
         range.setEnd(node, offset);
         const r = range.getBoundingClientRect();
         if (!r.height || r.bottom <= sheet.top || r.top >= sheet.bottom) continue;
-        if (!missing.has(character)) {
-          if (r.width > 0.85 * r.height / lineHeight) continue;
-          skipped = true;
+        const inSentence = !missing.has(character);
+        if (inSentence && r.width > 0.85 * r.height / lineHeight) continue;
+        skipped ||= inSentence;
+        const known = found.get(character);
+        if (known) {
+          known.count++;
+          continue;
         }
         const el = node.parentElement!;
         const id = el.closest("[data-overlay-shape-id]")?.getAttribute("data-overlay-shape-id")
           ?? el.closest("[data-sigma-doc-id]")?.getAttribute("data-sigma-doc-id") ?? null;
-        glyphs.push({ family, id, page, character });
-        found.add(character);
+        const glyph: Glyph = { family, id, page, character, count: 1, ...(inSentence ? { skipped: true } : {}) };
+        glyphs.push(glyph);
+        found.set(character, glyph);
       }
     }
     // Which slices are skipped depends on the sentence, so a copy has to hold all of these.
-    for (const character of [...(skipped ? relying : []), ...(square ? "□" : ""), ...(spaceless ? "\u3000" : "")]) glyphs.push({ family, id: null, page: 0, character, drawn: true });
+    const space = spaceless && ctx.measureText("\u3000").width === 28 ? ["\u3000"] : [];
+    for (const character of [...(skipped ? relying : []), ...space]) glyphs.push({ family, id: null, page: 0, character, count: 0, drawn: true });
   }
   return glyphs;
 }

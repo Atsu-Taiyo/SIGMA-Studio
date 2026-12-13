@@ -7,6 +7,8 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+// @ts-expect-error -- opentype.js ships no types.
+import * as opentype from "opentype.js";
 import { toBase64 } from "@/features/collaboration/model/protocol";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
@@ -297,14 +299,19 @@ test("a 3D figure too dense to draw is named in the command's result, and one th
   expect(drawn.output, JSON.stringify(drawn.output)).toMatchObject({ ok: true, data: { pageCount: 1 } });
   expect(drawn.output.data).not.toHaveProperty("warnings");
 
-  const tooDense = server.share(graph3DMaterial("描けない図", denseGraph3DSpec(60), "older"));
+  const doc = graph3DMaterial("描けない図", denseGraph3DSpec(60), "older");
+  doc.content.push(paragraph("unprintable", [text("\u{10FFFF}")]));
+  const tooDense = server.share(doc);
   const japanese = { LC_ALL: "ja_JP.UTF-8" };
-  const warnings = [expect.stringMatching(/^1ページの3D図: 細かすぎて描けない.*前に保存した絵/u)];
+  const data = {
+    pageCount: 1, warnings: [expect.stringMatching(/^1ページの3D図: 細かすぎて描けない.*前に保存した絵/u)],
+    missingGlyphs: [{ character: "\u{10FFFF}", codePoint: "U+10FFFF", page: 1, id: "unprintable", count: 1 }],
+  };
   const refused = await pdf(tooDense, testInfo.outputPath("too-dense.pdf"), japanese);
-  expect(refused.output, JSON.stringify(refused.output)).toMatchObject({ ok: true, data: { pageCount: 1, warnings } });
+  expect(refused.output, JSON.stringify(refused.output)).toMatchObject({ ok: true, data });
   // Another output profile is printed by another path in the CLI.
   const student = await runCli(["--profile", path.join(directory, "profile"), "pdf", tooDense, testInfo.outputPath("student.pdf"), "--output-profile", "student"], { ...env, ...japanese });
-  expect(student.output, JSON.stringify(student.output)).toMatchObject({ ok: true, data: { pageCount: 1, warnings } });
+  expect(student.output, JSON.stringify(student.output)).toMatchObject({ ok: true, data });
 });
 
 test("an image added in the app after sharing began (named by a UUID) is in the CLI's PDF", async ({}, testInfo) => {
@@ -378,16 +385,17 @@ test("readable text keeps its typeface and missing glyphs only warn on paper and
   for (const args of commands) {
     const result = await runCli(["local", ...args], env);
     expect.soft(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true } });
-    expect.soft(result.output.data?.warnings ?? []).toEqual([]);
+    for (const list of ["missingGlyphs", "fontFallbacks"]) expect.soft(result.output.data).not.toHaveProperty(list);
   }
 
-  doc.content.push(paragraph("unprintable", [text("字形なし\u{10FFFF}")], { pagination: { break: true } }));
+  doc.content.push(paragraph("unprintable", [text("字形なし\u{10FFFF}と\u{10FFFF}"), { type: "text", text: "\u{10FFFF}", marks: ["bold"] }], { pagination: { break: true } }));
   writeFileSync(file, JSON.stringify(doc));
   for (const args of commands) {
     const result = await runCli(["local", ...args], env);
     expect.soft(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true, data: {
-      warnings: [{ code: "missingGlyph", page: 2, id: "unprintable", character: "\u{10FFFF}", codePoint: "U+10FFFF" }],
+      missingGlyphs: [{ character: "\u{10FFFF}", codePoint: "U+10FFFF", page: 2, id: "unprintable", count: 3 }],
     } } });
+    expect(result.output.data?.warnings ?? []).toEqual([]);
   }
   expect((await inspectPdf(readFileSync(output))).pages).toHaveLength(2);
 });
@@ -398,27 +406,37 @@ const spoken = (blocks: SigmaDocument["content"]) => blocks
   .flatMap(block => block.type === "paragraph" || block.type === "heading" ? block.children : [])
   .map(node => node.type === "text" ? node.text : "").join("").replace(/\s/gu, "");
 
-test("a Linux without a Japanese font draws every character a bundled face has, and reports the rest", async () => {
-  test.skip(process.platform !== "linux", "hides the host's fonts with fontconfig");
+/** The environment of a Linux that has only Liberation and the fonts in the test's own folder. */
+function bareLinux() {
   const fonts = execFileSync("fc-list", [":family=Liberation Sans", "file"], { encoding: "utf8" }).split(":")[0];
   expect(fonts, "fonts-liberation, which Chromium's dependencies install").toContain("Liberation");
   const config = path.join(directory, "fonts.conf");
-  writeFileSync(config, `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><include ignore_missing="yes">/etc/fonts/conf.d</include><dir>${path.dirname(fonts)}</dir><cachedir>${path.join(directory, "fontcache")}</cachedir></fontconfig>`);
+  const folders = [path.dirname(fonts), directory].map(folder => `<dir>${folder}</dir>`).join("");
+  writeFileSync(config, `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><include ignore_missing="yes">/etc/fonts/conf.d</include>${folders}<cachedir>${path.join(directory, "fontcache")}</cachedir></fontconfig>`);
+  return { ...env, FONTCONFIG_FILE: config };
+}
+
+test("a Linux without a Japanese font draws every character a bundled face has, and reports the rest", async () => {
+  test.skip(process.platform !== "linux", "hides the host's fonts with fontconfig");
+  const bare = bareLinux();
   const file = path.join(directory, "arial.sigma");
   const output = path.join(directory, "arial.pdf");
   const doc = fontMaterial("linux-arial");
   const draw = async () => {
     writeFileSync(file, JSON.stringify(doc));
-    const result = await runCli(["local", "pdf", file, output], { ...env, FONTCONFIG_FILE: config });
+    const result = await runCli(["local", "pdf", file, output], bare);
     expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true } });
     expect(readFileSync(file, "utf8")).toBe(JSON.stringify(doc));
     const { pages } = await inspectPdf(readFileSync(output));
-    return { warnings: result.output.data?.warnings ?? [], text: pdfText(pages), fonts: [...new Set(pages.flatMap(page => page.fonts.map(font => font.name)))] };
+    expect(result.output.data).not.toHaveProperty("warnings");
+    const { missingGlyphs, fontFallbacks } = result.output.data!;
+    return { missingGlyphs, fontFallbacks, text: pdfText(pages), fonts: [...new Set(pages.flatMap(page => page.fonts.map(font => font.name)))] };
   };
   // A character drawn as a .notdef is U+0000 in the PDF's text.
   const arial = await draw();
   expect(arial.text).toBe(spoken(doc.content));
-  expect(arial.warnings).toEqual([{ code: "FONT_FALLBACK", font: "Arial", fallback: "M PLUS 1p", id: "h", page: 1 }]);
+  expect(arial.missingGlyphs).toBeUndefined();
+  expect(arial.fontFallbacks).toEqual([{ font: "Arial", fallback: "M PLUS 1p", id: "h", page: 1 }]);
   expect([...new Set(arial.fonts.map(name => name.split("-")[0]))].sort()).toEqual(["LiberationSans", "MPLUS1p"]);
 
   const sentence = "次の二次関数のグラフと最大値・最小値を調べよ。点Pが放物線y=x²上を動く。";
@@ -432,16 +450,68 @@ test("a Linux without a Japanese font draws every character a bundled face has, 
   ];
   const mixed = await draw();
   expect(mixed.text).toBe(spoken(doc.content).replace(/[\uF0B7\u4E10]/gu, "\0"));
-  expect(mixed.warnings).toEqual([
-    { code: "missingGlyph", id: "bullet", page: 1, character: "\uF0B7", codePoint: "U+F0B7" },
-    { code: "missingGlyph", id: "default", page: 1, character: "\u4E10", codePoint: "U+4E10" },
-    { code: "FONT_FALLBACK", font: "Arial", fallback: "M PLUS 1p", id: "named", page: 1 },
-    { code: "FONT_FALLBACK", font: "Courier New", fallback: "M PLUS 1p", id: "courier", page: 1 },
-    { code: "FONT_FALLBACK", font: "Yu Mincho", fallback: "Noto Serif JP", id: "mincho", page: 1 },
-    { code: "FONT_FALLBACK", font: "Yu Mincho", fallback: "Noto Sans Symbols", id: "mincho", page: 1 },
-    { code: "FONT_FALLBACK", font: "Yu Mincho", fallback: "STIX Two Math", id: "mincho", page: 1 },
-    { code: "FONT_FALLBACK", font: "Helvetica Neue", fallback: "M PLUS 1p", id: "bullet", page: 1 },
+  expect(mixed.missingGlyphs).toEqual([
+    { id: "bullet", page: 1, character: "\uF0B7", codePoint: "U+F0B7", count: 1 },
+    { id: "default", page: 1, character: "\u4E10", codePoint: "U+4E10", count: 1 },
   ]);
+  expect(mixed.fontFallbacks).toEqual([
+    { font: "Arial", fallback: "M PLUS 1p", id: "named", page: 1 },
+    { font: "Courier New", fallback: "M PLUS 1p", id: "courier", page: 1 },
+    { font: "Yu Mincho", fallback: "Noto Serif JP", id: "mincho", page: 1 },
+    { font: "Yu Mincho", fallback: "Noto Sans Symbols", id: "mincho", page: 1 },
+    { font: "Yu Mincho", fallback: "STIX Two Math", id: "mincho", page: 1 },
+    { font: "Helvetica Neue", fallback: "M PLUS 1p", id: "bullet", page: 1 },
+  ]);
+});
+
+test("filling a character leaves the rest to the material's own fonts: a □ that looks like a missing glyph, and the end of a long list", async () => {
+  test.skip(process.platform !== "linux", "installs a font with fontconfig");
+  // A font that draws □ exactly as its .notdef, and the only one with U+E123.
+  const glyph = (name: string, unicode: number | undefined, ...points: [number, number][]) => {
+    const path = new opentype.Path();
+    points.forEach(([x, y], index) => index ? path.lineTo(x, y) : path.moveTo(x, y));
+    if (points.length) path.close();
+    return new opentype.Glyph({ name, unicode, advanceWidth: 750, path });
+  };
+  const box: [number, number][] = [[80, 0], [80, 700], [670, 700], [670, 0]];
+  writeFileSync(path.join(directory, "square.otf"), Buffer.from(new opentype.Font({
+    familyName: "Sigma Test Square", styleName: "Regular", unitsPerEm: 1000, ascender: 880, descender: -120,
+    glyphs: [glyph(".notdef", undefined, ...box), glyph("space", 0x20), glyph("A", 0x41, [60, 0], [375, 720], [690, 0]),
+      glyph("square", 0x25A1, ...box), glyph("private", 0xE123, [60, 0], [60, 720], [690, 360])],
+  }).toArrayBuffer()));
+  const bare = bareLinux();
+  const square = "'Sigma Test Square'";
+  const long = `Arial,"${"Unknown ".padEnd(200 - 'Arial,"",'.length - square.length, "Z")}",${square}`;
+  expect(long).toHaveLength(200);
+  const styled = (value: string, fontFamily: string): InlineNode => ({ type: "text", text: value, fontFamily });
+  const draw = async (second: string) => {
+    const name = `own-${second.length}`;
+    const doc = worksheet(1);
+    doc.content = [
+      paragraph("square", [styled("A□AAA", square)]), paragraph("tail", [styled("A\uE123A", long)]),
+      // A problem's own list has to pass the 200-character limit to be drawn.
+      { type: "problem", id: "problem", tags: [], hints: [], solution: [], lead: [], prompt: [paragraph("prompt", [text("A\uE123A")])], fontFamily: long, numbering: { enabled: false } },
+      paragraph("second", [styled(second, square), styled(second, long)], { pagination: { break: true } }),
+    ];
+    const file = path.join(directory, `${name}.sigma`);
+    const images = path.join(directory, name);
+    writeFileSync(file, JSON.stringify(doc));
+    const result = await runCli(["local", "preview", file, "--pdf", `${images}.pdf`, "--png-dir", images], bare);
+    expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true } });
+    const { pages } = await inspectPdf(readFileSync(`${images}.pdf`), { renderPageIndices: [] });
+    expect(pages).toHaveLength(2);
+    return { data: result.output.data!, text: pages.map(page => pdfText([page])), fonts: pages[0]!.fonts.map(font => font.name).sort(), image: readFileSync((result.output.data!.pngFiles as string[])[0]!) };
+  };
+  const readable = await draw("A");
+  const filled = await draw("A日本語A");
+  expect(readable.data).not.toHaveProperty("fontFallbacks");
+  expect(filled.data.fontFallbacks).toEqual([
+    { font: "Sigma Test Square", fallback: "M PLUS 1p", page: 2, id: "second" }, { font: "Arial", fallback: "M PLUS 1p", page: 2, id: "second" },
+  ]);
+  for (const { data } of [readable, filled]) expect(data).not.toHaveProperty("missingGlyphs");
+  expect(filled.text).toEqual(["A□AAA" + "A\uE123A".repeat(2), "A日本語AA日本語A"]);
+  expect(filled.fonts).toEqual(readable.fonts);
+  expect(filled.image.equals(readable.image), "the first page, pixel for pixel").toBe(true);
 });
 
 test("one character no face has changes neither the typeface nor the lines and pages of the rest", async () => {
@@ -456,15 +526,17 @@ test("one character no face has changes neither the typeface nor the lines and p
       .map(({ str, x, baselineY, width }) => ({ str, x, baselineY, width })));
     // The last line holds the character itself.
     const lastLine = Math.max(...items.at(-1)!.map(item => item.baselineY));
-    return { warnings: result.output.data?.warnings ?? [], fonts: new Set(pages.flatMap(page => page.fonts.map(font => font.name))), pages: items.map((page, index) => index < items.length - 1 ? page : page.filter(item => item.baselineY !== lastLine)) };
+    const { missingGlyphs, fontFallbacks } = result.output.data!;
+    return { missingGlyphs, fontFallbacks, fonts: new Set(pages.flatMap(page => page.fonts.map(font => font.name))), pages: items.map((page, index) => index < items.length - 1 ? page : page.filter(item => item.baselineY !== lastLine)) };
   };
   const doc = fontMaterial("mac-one-missing");
   const missing = await draw(doc);
   const readable = await draw(JSON.parse(JSON.stringify(doc).replaceAll("\uF0B7", "")) as SigmaDocument);
   expect(missing.pages).toEqual(readable.pages);
   expect(missing.fonts).toEqual(readable.fonts);
-  expect(missing.warnings).toContainEqual({ code: "missingGlyph", id: "bad", page: missing.pages.length, character: "\uF0B7", codePoint: "U+F0B7" });
-  expect(missing.warnings).toHaveLength(1 + (readable.warnings as unknown[]).length);
+  expect(readable.missingGlyphs).toBeUndefined();
+  expect(missing.missingGlyphs).toEqual([{ id: "bad", page: missing.pages.length, character: "\uF0B7", codePoint: "U+F0B7", count: 1 }]);
+  expect(missing.fontFallbacks).toEqual(readable.fontFallbacks);
 });
 
 for (const pages of [10, 40]) {
