@@ -163,3 +163,31 @@ export function emptyBodyMaterial(): SigmaDocument {
     pageLayout: { ...editingGuidesMaterial().pageLayout!, header: undefined, footer: undefined, overlay: undefined },
   };
 }
+
+/**
+ * `@` references in the body, a box and a problem (text boxes and tables hold none), among the author's own
+ * colour, underline and highlight. Without them, the same words: on paper the two are one picture.
+ */
+export function referencesMaterial(withReferences: boolean): SigmaDocument {
+  let count = 0;
+  const link = (value: string, format: Partial<Extract<InlineNode, { type: "text" }>> = {}): InlineNode => ({
+    type: "text", text: value, ...format,
+    ...(withReferences ? { reference: { kind: "document", id: `catalog_3f2a7c10-1b2c-4d5e-8f90-a1b2c3d4e5f6#r${++count}` } } : {}),
+  });
+  const box = createBoxBlock("splitbox", "鉄則", { id: "box", bodyId: "box_body", bodyText: "" });
+  return {
+    ...editingGuidesMaterial(),
+    docId: "references",
+    metadata: { title: "参照の見本", styleUnits: { fontSize: "pt" } },
+    content: [
+      paragraph("intro", [text("これは"), link("鉄則1"), text("を使う。"), link("太字の参照", { marks: ["bold"] }), text("と"), link("枠の参照", { marks: ["boxed"] })]),
+      paragraph("authored", [
+        text("作者の書式: "), link("赤", { color: "#c02020" }), text("、"), link("下線", { marks: ["underline"] }), text("、"),
+        link("波線", { marks: ["underline"], underlineStyle: "wavy" }), text("、"), link("蛍光ペン", { backgroundColor: "#fff2a8" }),
+      ]),
+      { ...box, blocks: [paragraph("box_body", [text("枠の中の"), link("解説2")])] } as SigmaBlock,
+      { type: "problem", id: "problem", tags: [], lead: [], prompt: [paragraph("prompt", [link("解説3"), text("を読んで答えよ。")])], solution: [], hints: [] },
+    ],
+    pageLayout: { ...editingGuidesMaterial().pageLayout!, header: undefined, footer: undefined, overlay: undefined },
+  };
+}

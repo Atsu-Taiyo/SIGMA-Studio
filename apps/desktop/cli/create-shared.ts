@@ -5,6 +5,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { CollaborationHttpError } from "@/features/collaboration/client/transport";
 import { MAX_DOCUMENT_BYTES } from "@/features/collaboration/model/protocol";
+import { createCountedMarks, separateReferences } from "@/features/collaboration/model/repeated-references";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import { stableValue, type ObjectValue } from "@/features/collaboration/model/value";
 import { createBlankDocument } from "@/lib/blank-document";
@@ -81,6 +82,8 @@ export async function createShared(client: AgentClient, identity: AgentIdentity,
     const images = new Map<string, ReturnType<typeof parseSharedImage>>();
     const document = await prepareSharedAssets(doc ?? parseSigmaDocument(intent.blank), async (id, image) => { images.set(id, image); })
       .catch(() => { throw invalid("教材に埋め込んだ画像の形式と容量を確認してください。"); });
+    // Every attempt sends the same marks: the server takes one content per operation.
+    separateReferences({}, document as unknown as ObjectValue, createCountedMarks());
     const json = JSON.stringify(document);
     if (Buffer.byteLength(json) > MAX_DOCUMENT_BYTES) throw invalid("教材が 16 MiB を超えています。");
     const replica = new SharedDocument();

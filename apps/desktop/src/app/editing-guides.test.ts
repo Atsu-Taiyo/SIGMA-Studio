@@ -65,4 +65,17 @@ describe("editing guides stay off paper", () => {
     // `visibility` だけ。案内が行の高さに効いている欄があるので、箱ごと消すと編集画面と位置がずれる。
     expect(declarations.trim()).toBe("visibility: hidden;");
   });
+
+  it("prints a reference as the text it is, and leaves the public viewer's look alone", () => {
+    const rules = stylesheets().flatMap(({ file, css }) => css.split("}")
+      .map((rule) => rule.split("{").map((part) => part.trim()))
+      .filter(([selector]) => selector?.endsWith(".document-reference"))
+      .map(([selector, declarations]) => ({ file, selector, declarations })));
+    expect(rules.map(({ file, selector }) => [file, selector])).toEqual([
+      // The only one of the two that the viewer packages import.
+      ["app/document-surface.css", ".document-reference"],
+      ["app/styles/task-and-command-overlays.css", ".paged-render .document-reference"],
+    ]);
+    expect(rules[1]!.declarations!.split(/;\s*/).filter(Boolean)).toEqual(["color: inherit", "text-decoration: none"]);
+  });
 });

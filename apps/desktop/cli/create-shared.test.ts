@@ -94,6 +94,26 @@ it("accepts the shared quick start and returns the activated material's fileId",
     .toMatchObject({ output: { ok: true, data: { fileId: sharedDocumentId } } });
 });
 
+it("creates a material that refers to one shared material twice, and sends the same content again after a lost reply", async () => {
+  const reference = { kind: "document" as const, id: `catalog_${nodeId}` };
+  const document: SigmaDocument = { ...createBlankDocument("参照"), content: [{ type: "paragraph", id: "p", children: [
+    { type: "text", text: "鉄則1", reference }, { type: "text", text: "と" }, { type: "text", text: "鉄則1", reference },
+  ] }] };
+  const sent: unknown[] = [];
+  handle = (route, body) => {
+    if (route === "/documents") return reply({ nodeId, sharedDocumentId, state: "initializing" });
+    sent.push(body);
+    return sent.length === 1 ? reply({ error: "UNAVAILABLE" }, 503) : reply({ seq: 0 });
+  };
+  const create = () => createShared(new AgentClient(token), owner, directory, "document", { title: "参照", document });
+  await expect(create()).rejects.toThrow();
+  expect(await create()).toMatchObject({ nodeId });
+  expect(sent[1]).toEqual(sent[0]);
+  expect((sent[0] as { document: SigmaDocument }).document.content).toEqual([{ type: "paragraph", id: "p", children: [
+    { type: "text", text: "鉄則1", reference }, { type: "text", text: "と" }, { type: "text", text: "鉄則1", reference: { ...reference, id: `${reference.id}#2` } },
+  ] }]);
+});
+
 it("uploads embedded images before initialization and preserves their references", async () => {
   const file = path.join(directory, "source.sigma");
   const doc = createBlankDocument("原本");

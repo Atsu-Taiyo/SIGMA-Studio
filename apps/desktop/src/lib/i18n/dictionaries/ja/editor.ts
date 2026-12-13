@@ -6,7 +6,17 @@
  * i18next のキー解決が途中で打ち切られて生キーが画面に出る (WI-4 で実測)。
  */
 export const editor = {
-  reference: {"choose": "教材・素材を参照", "document": "教材", "material": "素材", "empty": "見つかりません", "unavailable": "参照先の素材が見つかりません"},
+  reference: {"choose": "教材・素材を参照", "document": "教材", "material": "素材", "empty": "見つかりません",
+    failedTitle: "参照先を開けませんでした",
+    failure: {
+      signInRequired: "参照先は共有教材です。開くにはサインインが必要です。サインインしてから、もう一度開いてください。",
+      noAccess: "このアカウントでは、参照先の共有教材を開けません。共有されていないか、共有が終わっているか、削除されています。",
+      offline: "共有サーバーに接続できないため、参照先の共有教材を開けません。接続を確認して、もう一度開いてください。",
+      documentMissing: "参照先の教材が、この端末に見つかりません。削除されたか、ほかの端末だけにある教材です。共有した教材を選んで参照し直すと、ほかの端末でも開けます。",
+      materialMissing: "参照先の素材が、この端末に見つかりません。削除されたか、ほかの端末だけにある素材です。",
+      failed: "参照先の教材を読み込めませんでした。時間をおいて、もう一度開いてください。",
+    },
+  },
   problemLibrary: {
     provenance: "出典：りずりーの受験数学研究所 / {{url}}",
     categories: { integers: "整数", algebra: "数と式", geometry: "図形", complex: "複素数平面", calculus: "微積分", probability: "確率", sequences: "数列" },

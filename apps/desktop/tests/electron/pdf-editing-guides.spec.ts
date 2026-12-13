@@ -10,6 +10,7 @@ import {
   emptyTitlesSpan,
   FIGURE_LABELS,
   GUIDE_WORDS,
+  referencesMaterial,
 } from "./pdf-editing-guides.fixture";
 import {
   captureEditorPages,
@@ -197,4 +198,44 @@ test("a material nobody has typed in prints as an empty page", async ({}, testIn
   } finally {
     await session.close();
   }
+});
+
+test("a reference looks like a link in the editor and like its words on paper", async ({}, testInfo) => {
+  const printed: { image: Buffer; text: string }[] = [];
+  for (const withReferences of [true, false]) {
+    const name = withReferences ? "references" : "plain";
+    const session = await openForParity(referencesMaterial(withReferences), "intro");
+    try {
+      const { app, page } = session;
+      await waitForEditorSettled(page);
+      const looks = (root: string) => page.locator(`${root} .document-reference`).evaluateAll((elements) => elements.map((element) => {
+        const { color, textDecorationLine } = getComputedStyle(element);
+        return { words: element.textContent, line: textDecorationLine, ownColor: color !== getComputedStyle(element.parentElement!).color };
+      }));
+      const inEditor = await looks(EDITOR_CANVAS);
+      expect([...new Set(inEditor.map(({ words }) => words))].sort()).toEqual(withReferences ? ["鉄則1", "太字の参照", "枠の参照", "赤", "下線", "波線", "蛍光ペン", "解説2", "解説3"].sort() : []);
+      expect(inEditor.filter(({ line, ownColor }) => line !== "underline" || !ownColor)).toEqual([]);
+
+      const output = testInfo.outputPath(`${name}.pdf`);
+      await openPreviewAndExportTwice(app, page, output, testInfo.outputPath(`${name}-again.pdf`));
+      await page.locator(PREVIEW_PAGES).first().screenshot({ path: testInfo.outputPath(`${name}-preview.png`) });
+      const onPaper = await looks(PREVIEW_PAGES);
+      expect(onPaper).toHaveLength(inEditor.length);
+      expect(onPaper.filter(({ line, ownColor }) => line !== "none" || ownColor)).toEqual([]);
+
+      const pdf = await inspectPdf(readFileSync(output));
+      expect(pdf.pageCount).toBe(1);
+      writeFileSync(testInfo.outputPath(`${name}-pdf.png`), pdf.pages[0]!.image!.png);
+      printed.push({ image: Buffer.from(pdf.pages[0]!.image!.rgba), text: pdf.pages[0]!.fullText });
+    } finally {
+      await session.close();
+    }
+  }
+  const [references, plain] = printed;
+  expect(references!.text).toContain("これは鉄則1を使う。");
+  expect(references!.text).toBe(plain!.text);
+  // A reference's edge splits a run of words, which may shade the rim of a letter differently; a colour or a line
+  // differs by far more.
+  expect(references!.image).toHaveLength(plain!.image.length);
+  expect(references!.image.reduce((most, value, index) => Math.max(most, Math.abs(value - plain!.image[index]!)), 0)).toBeLessThan(24);
 });
