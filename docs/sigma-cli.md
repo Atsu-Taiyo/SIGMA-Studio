@@ -108,7 +108,7 @@ node sigma.cjs tools read_local_document
 
 ## サーバーとの互換
 
-共有サーバーは、アプリの文書モデルの写しで編集を検査し、教材に当てます。この写しが CLI より古いと、CLI が書いた新しい項目を知らず、保存は成功したのにその項目だけが消えることがあります。これを防ぐため、CLI は接続したときと、教材を書き換える直前に、サーバーの公開の応答 `GET /contract` を読んで互換を確かめます。互換が無ければ、書き込みを1つも送らずに止まります（接続したときに分かれば、教材の一覧も本文も読みません）。トークンはこの要求には付けません。
+共有サーバーは、アプリの文書モデルの写しで編集を検査し、教材に当てます。この写しが CLI より古いと、CLI が書いた新しい項目を知らず、保存は成功したのにその項目だけが消えることがあります。これを防ぐため、CLI は接続したときと、教材やフォルダを作る直前、書き換える直前に、サーバーの公開の応答 `GET /contract` と `GET /health` を読んで互換を確かめます。ほかの作成が終わるのを待った後、画像を送り終えた後、作成の予約をやり直す前にも確かめ直します。互換が無ければそこで止まり、教材の本文や編集は送りません（接続したときに分かれば、教材の一覧も本文も読みません）。作成の途中で止まったときは、互換が戻ってから同じ引数で実行すると続きから作ります。トークンはこの2つの要求には付けません。
 
 比べるのはファイルの内容で、サーバーの revision（コミット）ではありません。サーバーを別のコミットで配備し直しても、内容の互換があれば配布済みの CLI はそのままつながります。revision は `status` に表示するだけです。
 
@@ -125,7 +125,7 @@ node sigma.cjs tools read_local_document
 | --- | --- |
 | `files` | サーバーが実行しているアプリのファイルと、今の内容のハッシュ（git の blob ハッシュ、40桁の小文字の16進数）。パスは `apps/desktop` から。1件以上が必須で、アプリの Release も同じ一覧を配布するコミットと比べる |
 | `accepts` | 任意。サーバーが今も編集を受け付ける過去の内容のハッシュを、ファイルごとに並べる。`null` は「そのファイルがまだ無かった CLI」も受け付けること。見るのは `files` にあるファイルの分だけで、無いファイルは今の内容だけを受け付ける |
-| `protocol` | 任意。共同編集のプロトコルの版。あれば CLI の版（1）と一致することを確かめる |
+| `protocol` | 任意。共同編集のプロトコルの版。`/health` の `protocol` は必ず、ここにもあれば両方が、CLI の版（1）と一致することを確かめる |
 | `publicCommit` | 任意。写しの元の公開コミット。表示だけに使う |
 
 CLI は作られたときのアプリのファイルの内容ハッシュを持っています。`files` のすべてのファイルについて、CLI の内容が今の内容と同じか、`accepts` に入っていれば互換です。`accepts` を返さないサーバーには、すべてのファイルの一致を求めます。`accepts` や `protocol` があるのに形が違うときは、返していないものとして扱わず、止まります。
@@ -136,13 +136,15 @@ CLI は作られたときのアプリのファイルの内容ハッシュを持�
 | --- | --- |
 | `SERVER_CONTRACT_MISMATCH` | 互換が無い。どちらが古いか分かるときは `error.details.olderSide` が `cli` か `server`、分からないときは `unknown`。違っていたファイルは `error.details.differingFiles`（最大10件）。`error.nextAction` に従い、新しい `sigma.cjs` に替える |
 | `SERVER_CONTRACT_UNAVAILABLE` | 通信の失敗や 5xx などで、まだ確かめられていない。互換が無いという意味ではなく、同じ引数で再試行できる（`retryable` は true） |
-| `SERVER_CONTRACT_UNREADABLE` | `/contract` が無い、または応答の形が違う。再試行しても通らない |
+| `SERVER_CONTRACT_UNREADABLE` | `/contract` か `/health` が無い、または応答の形が違う。再試行しても通らない |
 | `CLI_CONTRACT_MISSING` | `sigma:build` を通さずに動かした CLI なので、比べる記録が無い |
-| `DOCUMENT_UNSUPPORTED` | 互換はあるが、教材に、この CLI が読めない新しい種類の内容がある。新しい `sigma.cjs` に替える |
+| `DOCUMENT_UNSUPPORTED` | 互換はあるが、教材に、この CLI が読めない新しい種類の内容や、書き込むと失われる項目がある。場所は `error.details.problems`（最大10件）。新しい `sigma.cjs` に替える |
 
 サーバーが CLI より新しいとき、CLI が知らない項目は読み取り結果に出ません。その項目を含む段落などを書き換えようとすると、サーバーが `PROPOSAL_CONFLICT` で断り、教材は変わりません。
 
-開発と検査では、`SIGMA_COLLABORATION_REVISION` に確かめたサーバーの revision を指定できます。指定すると `/contract` を読まず、revision の一致だけで判断し、違えば `SERVER_REVISION_MISMATCH` で止まります。サーバーを配備するたびに変わる値なので、配布先では指定しません。
+手元の `.sigma` や SigmaDoc JSON に CLI が知らない項目や値があるときは、`create --from` と `create_shared_document` は共有先に予約する前に、`local` の作成と編集はファイルを書く前に、`DOCUMENT_UNSUPPORTED` で止まります。`--dry-run` でも同じです。読むだけの `local read`、`local check`、`local preview`、`local pdf` は止まりません。既定値の補い、px から pt への変換、丸めなど、内容が変わらない書き直しでは止まりません。
+
+開発と検査では、`SIGMA_COLLABORATION_REVISION` に確かめたサーバーの revision を指定できます。指定すると `/contract` と `/health` を読まず、revision の一致だけで判断し、違えば `SERVER_REVISION_MISMATCH` で止まります。サーバーを配備するたびに変わる値なので、配布先では指定しません。
 
 ## コマンド
 

@@ -15,6 +15,7 @@ import { type parseSharedImage, prepareSharedAssets, storageAssetIds } from "../
 import { acquireFileLock } from "../electron/file-lock";
 import { toolFailure, withToolErrorHandling } from "../mcp/sigma-doc-mcp-response";
 import { AgentCliError, type AgentClient, type AgentIdentity } from "./agent-client";
+import { assertNothingLost } from "./document-loss";
 import { describeFailure } from "./server-failure";
 
 const title = z.string().trim().min(1).refine(value => Array.from(value).length <= 240);
@@ -45,6 +46,7 @@ export async function createShared(client: AgentClient, identity: AgentIdentity,
     catch { throw invalid("教材を読み込めません。local check で形式を確認してください。"); }
   })();
   if (doc) {
+    assertNothingLost(source, doc);
     doc.metadata.title = title;
     const issues = getDocumentIssues(doc);
     if (issues.length) throw invalid(issues.join("\n"));
@@ -54,6 +56,9 @@ export async function createShared(client: AgentClient, identity: AgentIdentity,
   const directory = path.join(profile, "creation");
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const file = path.join(directory, (operationId ?? request) + ".json");
+  // Waiting for the lock, for a reply and for the images to be sent takes time, in which the server can be
+  // deployed again or the grant withdrawn. So this runs right before each reservation, and again before the material.
+  const confirm = async () => assertCreationAllowed(await client.whoami());
   const lock = await acquireFileLock(file + ".lock", { op: "agent-create" });
   try {
     const raw = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
@@ -67,6 +72,7 @@ export async function createShared(client: AgentClient, identity: AgentIdentity,
     if (intent.request !== request) throw invalid("この操作 ID は別の作成に使われています。前回の内容を確認してください。");
     if (raw === null) await durableWrite(file, JSON.stringify(intent));
     if (kind === "folder") {
+      await confirm();
       const value = await client.json("/catalog/nodes", 65536, { operationId: intent.operationId, parentId, kind, name: title });
       const result = receipt.extend({ sharedDocumentId: z.null(), state: z.literal("active") }).parse(value);
       return { ...result, operationId: intent.operationId };
@@ -86,11 +92,13 @@ export async function createShared(client: AgentClient, identity: AgentIdentity,
     for (let attempt = 0; ; attempt++) {
       try {
         const id = intent.operationId;
+        await confirm();
         const reserved = receipt.parse(await client.json("/documents", 65536, { operationId: id, title, parentId }));
         const fileId = reserved.sharedDocumentId;
         if (reserved.state === "initializing") {
           const route = `/documents/${fileId}`;
           for (const [assetId, image] of images) await client.uploadAsset(fileId, assetId, image);
+          await confirm();
           z.object({ seq: z.literal(0) }).parse(await client.json(`${route}/initialize`, 65536, { operationId: id, document }));
         }
         return { nodeId: reserved.nodeId, fileId, sharedDocumentId: fileId, state: "active", operationId: id };
@@ -111,8 +119,7 @@ export function registerCreationTools(server: McpServer, client: AgentClient, id
   if (identity.access !== "write" || !identity.canCreate) return;
   const run = async (kind: "document" | "folder", input: unknown) => {
     try {
-      // The session may outlive the deployment it started on.
-      const result = await createShared(client, await client.whoami(), profile, kind, input);
+      const result = await createShared(client, identity, profile, kind, input);
       return withToolErrorHandling(async () => ({ ok: true, message: "共有先に作成しました。", ...result }));
     } catch (error) { return toolFailure(describeFailure(error)); }
   };

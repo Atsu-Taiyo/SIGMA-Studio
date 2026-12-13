@@ -77,6 +77,8 @@ let receivedAuthorizations: (string | undefined)[];
 let requests: string[];
 /** How the server answers `GET /contract`. */
 let replyContract: (response: ServerResponse) => void;
+/** The server's reply to `GET /health`. */
+let replyHealth: (response: ServerResponse) => void;
 let applySeq: number;
 let receipt: { operationId: string; update: string; seq: number } | undefined;
 let role: "editor" | "viewer";
@@ -92,7 +94,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   // Answered to anyone, but not to an agent token (Internal `worker.ts`).
   if (request.url === "/contract" || request.url === "/health") {
     if (request.headers.authorization) return json(response, { error: "AGENT_TOKEN_FORBIDDEN" }, 403);
-    return request.url === "/health" ? json(response, { protocol: 1, revision: status.serverRevision }) : replyContract(response);
+    return (request.url === "/health" ? replyHealth : replyContract)(response);
   }
   receivedAuthorizations.push(request.headers.authorization);
   // A server deployed before agent tokens (Internal #40) routes /agent/whoami nowhere.
@@ -177,6 +179,7 @@ beforeEach(async () => {
   receivedAuthorizations = [];
   requests = [];
   replyContract = (response) => json(response, { error: "NOT_FOUND" }, 404);
+  replyHealth = (response) => json(response, { protocol: 1, revision: status.serverRevision });
   applySeq = 0;
   receipt = undefined;
   approvals = [];
@@ -388,8 +391,11 @@ describe("a server judged by its contract, not by its revision", () => {
       contract: { files: { [SCHEMA]: hash("e"), "src/lib/id.ts": hash("f") }, accepts: { [SCHEMA]: [hash("a")] } },
     },
     { name: "a newer protocol", contract: { protocol: 2, files }, older: "cli" },
-  ])("stops before any request for materials on $name", async ({ contract, older }) => {
+    { name: "a newer protocol that only /health tells", contract: { files }, health: 2, older: "cli" },
+    { name: "a newer protocol in /health than in /contract", contract: { protocol: 1, files }, health: 2, older: "cli" },
+  ])("stops before any request for materials on $name", async ({ contract, health, older }: { contract: object; health?: number; older: string }) => {
     serve(contract);
+    if (health) replyHealth = (response) => json(response, { protocol: health, revision: "deployed-after-this-cli" });
     const failure = await stopped();
     expect(failure).toMatchObject({
       code: "SERVER_CONTRACT_MISMATCH", retryable: false,
@@ -438,7 +444,20 @@ describe("a server judged by its contract, not by its revision", () => {
     expect(failure).toMatchObject({ code, retryable, nextAction: expect.stringContaining(retryable ? "同じ引数で再試行" : "再試行しても通りません") });
     if (retryable) expect(failure.message).toContain("互換が無いという意味ではありません");
     await expect(sigma("call", "insert_content", "--input", edit(1))).rejects.toMatchObject({ code });
-    expect(new Set(requests)).toEqual(new Set(["/agent/whoami", "/contract"]));
+    await expect(sigma("check-server")).rejects.toMatchObject({ code });
+    expect(new Set(requests)).toEqual(new Set(["/agent/whoami", "/contract", "/health"]));
+  });
+
+  it.each([
+    { name: "a 503", reply: (response: ServerResponse) => json(response, {}, 503), code: "SERVER_CONTRACT_UNAVAILABLE" },
+    { name: "a 404", reply: (response: ServerResponse) => json(response, {}, 404), code: "SERVER_CONTRACT_UNREADABLE" },
+    { name: "without a protocol", reply: (response: ServerResponse) => json(response, { revision: "r" }), code: "SERVER_CONTRACT_UNREADABLE" },
+  ])("stops every command alike when /health is $name", async ({ reply, code }) => {
+    serve({ files });
+    replyHealth = reply;
+    expect(await stopped()).toMatchObject({ code, message: expect.stringContaining("/health") });
+    await expect(sigma("call", "insert_content", "--input", edit(1))).rejects.toMatchObject({ code });
+    await expect(sigma("check-server")).rejects.toMatchObject({ code });
   });
 
   it("stops before sending an image or an approval when the server changes after the CLI connected", async () => {
@@ -461,6 +480,18 @@ describe("a server judged by its contract, not by its revision", () => {
     serve({ files });
     expect(await sigma("call", "insert_svg_image", "--input", input)).toMatchObject({ output: { ok: true } });
     expect(applySeq).toBe(1);
+  });
+
+  it("stops before an approval when the server changes while its image is being sent", async () => {
+    serve({ files });
+    const input = svgInput(await readRevision());
+    const current = replyContract;
+    replyContract = (response) => storedAssets.size ? json(response, { files: { ...files, [SCHEMA]: hash("e") } }) : current(response);
+    expect(await sigma("call", "insert_svg_image", "--input", input)).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+      code: "SERVER_CONTRACT_MISMATCH", retryable: false,
+    } } });
+    expect(storedAssets.size).toBe(1);
+    expect(approvals).toHaveLength(0);
   });
 
   it("stops a CLI run from source, which has no record of its files", async () => {

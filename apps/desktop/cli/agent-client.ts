@@ -234,27 +234,33 @@ function contractMismatch(result: Extract<ContractComparison, { compatible: fals
     });
 }
 
-/** `protocol`: the one `/health` names, for a server whose contract does not carry it. */
-async function checkServerContract(origin: string, protocol?: number) {
+const HealthSchema = z.object({ protocol: z.number().int().positive(), revision: ServerRevisionSchema });
+
+/**
+ * The one judgement of whether this CLI may use the server at `origin`: connecting, every write and
+ * `sigma check-server` all ask here. It reads both public routes, because a server deployed on 2026-12-13 or
+ * earlier names its protocol only at `/health`. Where both name one, the one this CLI does not speak counts.
+ */
+async function checkServerContract(origin: string) {
   const own = cliContractFiles();
   if (!own) {
     throw new AgentCliError("CLI_CONTRACT_MISSING", "この CLI には、サーバーとの互換を確かめるための記録が入っていません。");
   }
-  const server = await readPublicRoute(origin, "/contract", ServerContractSchema);
-  const result = compareServerContract({ ...server, protocol: server.protocol ?? protocol }, own);
-  if (!result.compatible) throw contractMismatch(result, server);
-  return { ...result, publicCommit: server.publicCommit };
+  const [contract, health] = await Promise.all([
+    readPublicRoute(origin, "/contract", ServerContractSchema), readPublicRoute(origin, "/health", HealthSchema),
+  ]);
+  const protocol = [contract.protocol, health.protocol].find((named) => named !== undefined && named !== COLLABORATION_PROTOCOL);
+  const result = compareServerContract({ ...contract, protocol }, own);
+  if (!result.compatible) throw contractMismatch(result, contract);
+  return { ...health, ...result, publicCommit: contract.publicCommit };
 }
-
-const HealthSchema = z.object({ protocol: z.number().int().positive(), revision: ServerRevisionSchema });
 
 /** What `sigma check-server` reports, from the two routes the server answers to anyone. It needs no token. */
 export async function checkServer() {
   const server = agentServerOrigin();
-  const health = await readPublicRoute(server, "/health", HealthSchema);
-  const { files, updated, publicCommit } = await checkServerContract(server, health.protocol);
+  const { protocol, revision, files, updated, publicCommit } = await checkServerContract(server);
   return {
-    server, protocol: health.protocol, revision: health.revision,
+    server, protocol, revision,
     contract: { compatible: true, files, updatedFiles: updated, ...(publicCommit ? { publicCommit } : {}) },
   };
 }

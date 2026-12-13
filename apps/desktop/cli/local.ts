@@ -18,6 +18,7 @@ import { createSigmaDocMcpServer } from "../mcp/sigma-doc-mcp-server-core";
 import { PROPOSAL_GUIDANCE } from "../mcp/sigma-doc-mcp-app-tools";
 import { toolFailure, withToolErrorHandling } from "../mcp/sigma-doc-mcp-response";
 import { AgentCliError } from "./agent-client";
+import { assertNothingLost } from "./document-loss";
 import { applyCliDraftToDocument } from "./draft";
 import { interruptible } from "./interruption";
 import { renderSvgPng } from "./render-svg";
@@ -138,6 +139,8 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     if (error instanceof AgentCliError) throw error;
     throw new AgentCliError("INVALID_INPUT", "教材を読み込めませんでした。", "ファイル名と読み取り権限を確認してください。");
   }
+  // Writing back what this CLI could not read would strip the file, and `create --from` could not tell afterwards.
+  if (create || verb === "fit" || verb === "image") assertNothingLost(candidate, document);
   const info = metadata(file, document);
   if (verb === "fit" || verb === "image") {
     if (String(info.revision) !== options.revision) throw new AgentCliError("REVISION_MISMATCH", "--revision に直前の版を指定してください。", reread);
@@ -192,11 +195,11 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     if (inspection?.issues.length) return issueResult(inspection.issues, data);
     return { output: { ok: true, data } };
   }
-  return withLocalServer(runClient, options, verb, [detail ?? info.fileId], { file, info, document, bytes: bytes! });
+  return withLocalServer(runClient, options, verb, [detail ?? info.fileId], { file, info, source: candidate, document, bytes: bytes! });
 }
 
 async function withLocalServer(runClient: RunClient, options: Options, verb: string, args: string[],
-  snapshot?: { file: string; info: LocalDocumentMetadata; document: SigmaDocument; bytes: Buffer }): Promise<Result> {
+  snapshot?: { file: string; info: LocalDocumentMetadata; source: unknown; document: SigmaDocument; bytes: Buffer }): Promise<Result> {
   const directory = await mkdtemp(path.join(os.tmpdir(), "sigma-local-"));
   const env: Record<string, string | undefined> = {
     ...buildSigmaStudioMcpContextEnv({ userDataDir: directory, provider: "external", uiLocale: "ja", renderBridgeFile: "", runContextFile: "" }),
@@ -246,8 +249,9 @@ async function withLocalServer(runClient: RunClient, options: Options, verb: str
           try {
             if (typeof input.fileId === "string") current(input.fileId);
             if (!isWriteCapableMcpToolName(name)) return await execute();
-            const { file, info, document, bytes } = current(String(input.fileId));
+            const { file, info, source, document, bytes } = current(String(input.fileId));
             if (input.expectedRevision !== info.revision) throw new AgentCliError("REVISION_MISMATCH", "教材の revision が一致しません。", reread);
+            assertNothingLost(source, document);
             return await interruptible(async signal => {
               saving = input.writeMode !== "dryRun";
               const result = await execute({ ...input, runId: undefined, writeMode: "dryRun" });

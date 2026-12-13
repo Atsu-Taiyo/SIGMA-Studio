@@ -196,6 +196,27 @@ it("runs the public MCP tools offline, writes once, reloads and refuses stale ed
   expect(await readFile(file, "utf8")).toBe(saved);
 });
 
+// A file this CLI stripped would pass `create --from` without a trace of what it held.
+it("never writes back a material that holds a field this CLI does not know", async () => {
+  const doc = JSON.parse(await readFile(file, "utf8"));
+  doc.content = [{ id: "p_1", type: "paragraph", spaceAfterPx: 200, children: [{ type: "text", text: "本文" }], addedLater: "keep" }];
+  const bytes = JSON.stringify(doc);
+  await writeFile(file, bytes);
+  const read = await local("read", file);
+  expect(read).toMatchObject({ output: { ok: true } });
+  revision = Number(/"revision":(\d+)/.exec(JSON.stringify(read!.output))![1]);
+  const unsupported = { code: "DOCUMENT_UNSUPPORTED", details: { problems: ["content[0].addedLater"], problemCount: 1 } };
+  expect(await insert()).toMatchObject({ exitCode: 1, output: { ok: false, error: unsupported } });
+  expect(await insert("--dry-run")).toMatchObject({ exitCode: 1, output: { ok: false, error: unsupported } });
+  await expect(local("fit", file, "--revision", String(revision))).rejects.toMatchObject(unsupported);
+  await expect(local("image", file, "figure.png", "--revision", String(revision), "--input", '{"targetId":"p_1"}')).rejects.toMatchObject(unsupported);
+  const copy = path.join(directory, "写し.sigma");
+  await expect(local("create", copy, "--input-file", file)).rejects.toMatchObject(unsupported);
+  expect(await readFile(file, "utf8")).toBe(bytes);
+  expect(await readdir(directory)).toEqual([path.basename(file)]);
+  expect(await local("check", file)).toMatchObject({ output: { ok: true } });
+});
+
 it("refuses replacement, changed bytes and symbolic links and cleans its stage", async () => {
   const before = await readFile(file);
   await expect(local("create", file)).rejects.toMatchObject({ code: "ALREADY_EXISTS" });
