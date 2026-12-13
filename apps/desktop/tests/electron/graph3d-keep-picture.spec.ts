@@ -135,7 +135,25 @@ async function selectFigure(page: Page, id: string): Promise<void> {
   await expect(selection(page)).toBeVisible({ timeout: 120_000 });
 }
 
-/** Drags the right edge of the selected figure, from 160 wide to 258. */
+/** When the pointer moved and the canvas saved from here on, for a drag that turns out to be more than one undo step. */
+async function logDrags(page: Page): Promise<() => Promise<string>> {
+  const log = await page.evaluateHandle(() => {
+    const lines: string[] = [];
+    const note = (what: string) => lines.push(`${Math.round(performance.now())}ms ${what}`);
+    for (const type of ["pointerdown", "pointermove", "pointerup"]) window.addEventListener(type, () => note(type), true);
+    const wait = window.setTimeout;
+    window.setTimeout = ((run: () => void, delay?: number, ...rest: unknown[]) => (
+      wait(delay === 250 ? () => { note("save"); run(); } : run, delay, ...rest)
+    )) as typeof window.setTimeout;
+    return lines;
+  });
+  return () => log.evaluate((lines) => `The drag: ${lines.join(", ")}`);
+}
+
+/**
+ * Drags the right edge of the selected figure, from 160 wide to 258. In one movement unless it is to rest on its
+ * way: the canvas saves once 250 ms go by without one, and each save is an undo step.
+ */
 async function widen(page: Page, id: string, { rest = false } = {}): Promise<void> {
   const { box: { w: before }, src } = (await readSaved(page))[id]!;
   const handle = await boxInView(page, page.locator(".overlay-selection-box .overlay-resize-handle.e").first());
@@ -143,13 +161,13 @@ async function widen(page: Page, id: string, { rest = false } = {}): Promise<voi
   const zoom = (await figureOf(page, id).boundingBox())!.width / before;
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x + 50 * zoom, y, { steps: 5 });
   if (rest) {
+    await page.mouse.move(x + 50 * zoom, y, { steps: 5 });
     await page.waitForTimeout(SETTLED_MS);
     // To draw it stalls the drag, which on a slow machine was then two undo steps.
     await expect(figureOf(page, id).locator("img"), "the figure is not drawn before the drag ends").toHaveAttribute("src", src!);
   }
-  await page.mouse.move(x + 98 * zoom, y, { steps: 5 });
+  await page.mouse.move(x + 98 * zoom, y, { steps: rest ? 5 : 1 });
   await page.mouse.up();
   await expect.poll(async () => (await readSaved(page))[id]!.box.w).toBeGreaterThan(before + 60);
 }
@@ -638,6 +656,7 @@ test("a figure given another shape of box gets a picture for it, or shows all of
     };
 
     await selectFigure(page, "undated");
+    const readDrag = await logDrags(page);
     await widen(page, "undated");
     await expectNewPicture(page, "undated", original.undated!.src);
     await page.screenshot({ path: testInfo.outputPath("widened.png") });
@@ -646,8 +665,9 @@ test("a figure given another shape of box gets a picture for it, or shows all of
     expect(Math.abs((await proportions("undated")).picture / (await proportions("undated")).box - 1)).toBeLessThan(0.03);
 
     // The box and its picture are one step, for as long as the author likes to go back and forth.
+    const drag = await readDrag();
     await press(page, "ControlOrMeta+z");
-    await expect.poll(() => readSaved(page)).toEqual(original);
+    await expect.poll(() => readSaved(page), drag).toEqual(original);
     await page.waitForTimeout(SETTLED_MS);
     expect(await readSaved(page)).toEqual(original);
     await press(page, "ControlOrMeta+Shift+z");
