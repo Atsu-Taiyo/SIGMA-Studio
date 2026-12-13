@@ -48,7 +48,9 @@ export type LedgerEvent =
   // 画像以外の理由で断られた未同期の編集 (MISS R21)。1つにまとめて送り直して通ったもの (merged)、
   // それでも断られて送り直しを止めたもの (held)、この端末の版をコピーに残してサーバーの版に戻したもの
   // (followed-server)、戻した後に古い記録あてに届いた編集をコピーに入れたもの (followed-edit-kept)。
+  // edit-separated は、相手の編集と合わせて同じ参照が 2 つになった編集を、分ける印と一緒に送ったもの (R37)。
   // MISS R3: 通常の同期ではどれも出ない。
+  | "shared-document-edit-separated"
   | "shared-document-edits-merged"
   | "shared-document-edits-held"
   | "shared-document-followed-server"

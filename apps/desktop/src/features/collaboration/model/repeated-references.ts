@@ -112,8 +112,11 @@ export function separateMergedReferences(shared: SharedDocument): Uint8Array | u
   return shared.difference(vector);
 }
 
+/** What a document that repeats an id is refused with: here, and by the server as its reason. */
+export const REPEATED_ID = "DUPLICATE_ID";
+
 export function isRepeatedIdError(error: unknown): boolean {
-  return error instanceof Error && error.message === "DUPLICATE_ID";
+  return error instanceof Error && error.message === REPEATED_ID;
 }
 
 interface SharedRun { text: Y.XmlText; offset: number; length: number; reference: ObjectValue; id: string }

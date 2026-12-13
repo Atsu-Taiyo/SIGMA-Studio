@@ -225,12 +225,17 @@ class Device {
     await expect.poll(() => this.block(id).evaluate((element) => element.contains(window.getSelection()!.anchorNode))).toBe(true);
     await this.page.waitForTimeout(300);
   }
+  /** Moves the caret with a key. The editor hears of it with the next frame, later than the next key on a busy machine. */
+  async move(key: string): Promise<void> {
+    await this.page.keyboard.press(key);
+    await this.page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
+  }
   /** Selects characters of a block with the keyboard. */
   async select(id: string, from: number, to = from): Promise<void> {
     await this.clickEnd(id);
-    await this.page.keyboard.press(LINE_START);
-    for (let index = 0; index < from; index++) await this.page.keyboard.press("ArrowRight");
-    for (let index = from; index < to; index++) await this.page.keyboard.press("Shift+ArrowRight");
+    await this.move(LINE_START);
+    for (let index = 0; index < from; index++) await this.move("ArrowRight");
+    for (let index = from; index < to; index++) await this.move("Shift+ArrowRight");
     if (to > from) await expect.poll(() => this.page.evaluate(() => window.getSelection()!.toString().length)).toBe(to - from);
   }
 }
@@ -358,7 +363,7 @@ test("a reference in a shared material survives editing, undo, copying and two p
     await page.getByRole("button", { name: "太字", exact: true }).first().click();
     await expect.poll(() => shape(now(), "p_body"), { timeout: 30_000 }).toBe("これは[**解説**][1]を読む");
     expectEachNamed(now(), 2, answer);
-    await page.keyboard.press(LINE_END);
+    await first.move(LINE_END);
     const ime = await page.context().newCDPSession(page);
     for (const steps of [["こ", "こと"], ["だ"]]) {
       for (const value of steps) await ime.send("Input.imeSetComposition", { text: value, selectionStart: value.length, selectionEnd: value.length });
@@ -391,7 +396,7 @@ test("a reference in a shared material survives editing, undo, copying and two p
     };
     await copy(first, "p_body", "c");
     await first.select("p_last", 0);
-    await page.keyboard.press(LINE_END);
+    await first.move(LINE_END);
     await page.keyboard.press("ControlOrMeta+v");
     await expect.poll(() => referenceIds(now()).length, { timeout: 30_000 }).toBe(4);
     expectEachNamed(now(), 4, answer);
@@ -407,7 +412,7 @@ test("a reference in a shared material survives editing, undo, copying and two p
 
     // `@` offers the shared material, writes its number, and the other person's click opens it.
     await first.select("p_next", 0);
-    await page.keyboard.press(LINE_END);
+    await first.move(LINE_END);
     await page.keyboard.type("@解説1の");
     await expect(page.getByRole("option", { name: new RegExp(ANSWER) })).toBeVisible();
     await page.keyboard.press("Enter");
@@ -423,7 +428,7 @@ test("a reference in a shared material survives editing, undo, copying and two p
     for (const [device, place] of [[first, LINE_START], [second, LINE_END]] as const) {
       await copy(device, "p_next", "x");
       await device.select("p_body", 0);
-      await device.page.keyboard.press(place);
+      await device.move(place);
       await device.page.keyboard.press("ControlOrMeta+v");
       await expect(device.block("p_body")).toContainText(`@${ANSWER}`);
     }

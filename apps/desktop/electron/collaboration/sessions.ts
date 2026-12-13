@@ -10,7 +10,7 @@ import { normalizeDocumentTitleText, resolveDocumentTitle } from "@/lib/document
 import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
 import type { LocalSigmaDocStore } from "../local-sigma-doc-store";
 import { REPAIR_RESERVE_BYTES, SharedDocument } from "../../src/features/collaboration/model/shared-document";
-import { isRepeatedIdError, separateMergedReferences } from "../../src/features/collaboration/model/repeated-references";
+import { isRepeatedIdError, REPEATED_ID, separateMergedReferences } from "../../src/features/collaboration/model/repeated-references";
 import { repairIdsForSharing } from "../../src/features/collaboration/model/shareable-ids";
 import {
   fromBase64,
@@ -918,16 +918,15 @@ export class CollaborationSessions {
       const snapshot = await this.request<{ state: string; epoch: number }>(`/documents/${sharedDocumentId}/snapshot`);
       validateSnapshot(snapshot, sharedDocumentId, false);
       refreshLocal();
-      let shared = new SharedDocument(fromBase64(snapshot.state, MAX_DOCUMENT_BYTES));
+      const shared = new SharedDocument(fromBase64(snapshot.state, MAX_DOCUMENT_BYTES));
       useLocal = canUseLocal && (session?.journal.binding ?? dormant)!.epoch === snapshot.epoch;
       try {
         // Combine the fresh remote state with pending local edits in an isolated
         // CRDT. Never let an idle local journal hide newer remote content.
         if (useLocal && session) for (const pending of session.journal.outbox()) {
-          const merged = shared.prepareUpdate(fromBase64(pending.update, MAX_UPDATE_BYTES), parseSigmaDocument);
-          shared.destroy(); shared = merged;
+          shared.applyUpdate(fromBase64(pending.update, MAX_UPDATE_BYTES));
         }
-        document = parseSigmaDocument(shared.project());
+        document = parseMergedDocument(shared);
       } finally { shared.destroy(); }
     } catch (error) {
       // Offline access keeps the same account's already-opened document available.
@@ -1329,7 +1328,7 @@ export class CollaborationSessions {
       session.journal.outbox().length ? "local-saved" : "saved",
     );
   }
-  /** Sends the unsent edits in order, in batches. */
+  /** Sends the unsent edits in order, in batches. One the server refuses for a repeated reference goes separated. */
   private async sendBatches(fileId: string, prefix: string): Promise<void> {
     const session = this.require(fileId);
     while (session.journal.outbox().length) {
@@ -1346,22 +1345,72 @@ export class CollaborationSessions {
       // previous batch is in flight, after the initial cache scan has finished.
       if ((session.pendingAssetRevision ?? 0) !== (session.uploadedAssetRevision ?? 0))
         await this.uploadCachedAssets(fileId);
-      const result = await this.ownRequest<{
-        acks: { operationId: string; seq: number }[];
-      }>(fileId, `${prefix}/updates`, {
-        protocol: 1,
-        epoch: session.journal.binding.epoch,
-        operations: pending.map((item) => ({
-          ...item.identity,
-          update: item.update,
-        })),
-      });
+      let result: { acks: { operationId: string; seq: number }[] };
+      try {
+        result = await this.ownRequest(fileId, `${prefix}/updates`, {
+          protocol: 1,
+          epoch: session.journal.binding.epoch,
+          operations: pending.map((item) => ({
+            ...item.identity,
+            update: item.update,
+          })),
+        });
+      } catch (error) {
+        if (await this.sendSeparated(fileId, prefix, error)) continue;
+        throw error;
+      }
       validateAcknowledgements(result, pending.map(item => item.identity.operationId));
       for (let index = 0; index < pending.length; index++) {
         const ack = result.acks[index];
         await session.journal.acknowledge(ack.operationId);
       }
     }
+  }
+  /**
+   * Sends the edit that `refusal` names, when the server refused it because it repeats a reference with another
+   * writer's edit (MISS.md R37), as one update with the marks that tell the two apart. The marks `receive` wrote wait
+   * after every other unsent edit, so a server that checks edit by edit meets the repeat first, and all of them may be
+   * too large for one update. False, and nothing sent, for any other refusal, or when the two do not fit together.
+   *
+   * The marks are made on the server's document up to this edit, so they need no later edit. Both go under an id of
+   * their own: the edit's own id keeps naming the edit alone. If the answer is lost, the edit is sent again under its
+   * own id, which the server, having it, accepts as nothing.
+   */
+  private async sendSeparated(fileId: string, prefix: string, refusal: unknown): Promise<boolean> {
+    const session = this.require(fileId);
+    if (!isEditRefusal(refusal) || refusal.details.reason !== REPEATED_ID) return false;
+    const edit = session.journal.outbox().find((item) => item.identity.operationId === refusal.details.operationId);
+    if (!edit) return false;
+    const snapshot = await this.action<{ state: string; role: MemberRole; epoch: number }>(fileId, "snapshot");
+    validateSnapshot(snapshot, session.journal.binding.sharedDocumentId);
+    const document = new SharedDocument(fromBase64(snapshot.state, MAX_DOCUMENT_BYTES));
+    let marks: Uint8Array | undefined;
+    try {
+      document.applyUpdate(fromBase64(edit.update));
+      marks = separateMergedReferences(document);
+    } finally {
+      document.destroy();
+    }
+    if (!marks) return false;
+    const update = mergeOperationUpdates([fromBase64(edit.update), marks]);
+    if (update.byteLength > MAX_UPDATE_BYTES) return false;
+    const identity: OperationIdentity = { ...edit.identity, operationId: randomUUID() };
+    try {
+      const result = await this.ownRequest<{ acks: { operationId: string; seq: number }[] }>(fileId, `${prefix}/updates`, {
+        protocol: 1,
+        epoch: session.journal.binding.epoch,
+        operations: [{ ...identity, update: toBase64(update) }],
+      });
+      validateAcknowledgements(result, [identity.operationId]);
+    } catch (error) {
+      // Refused for something else: the user is told which of the unsent edits it is.
+      if (!(error instanceof CollaborationHttpError) || error.details.operationId !== identity.operationId) throw error;
+      throw new CollaborationHttpError(error.message, error.status, error.retryAfterMs, { ...error.details, operationId: edit.identity.operationId });
+    }
+    this.logRefusal("shared-document-edit-separated", fileId, refusalCause(refusal), { pending: session.journal.pendingCount() });
+    await session.journal.acknowledge(edit.identity.operationId);
+    await this.receive(fileId, toBase64(marks), identity);
+    return true;
   }
   /**
    * Sends the window's repair (`Session.repair`) alone. Once the server takes it, it is kept and given
@@ -2548,7 +2597,7 @@ export class CollaborationSessions {
     return value;
   }
   /** Codes and identifiers only (never the material), like every refusal (MISS.md R3, R21). */
-  private logRefusal(event: "shared-document-edits-merged" | "shared-document-edits-held", fileId: string, cause: Pick<EditRefusal, "code" | "status" | "reason"> | undefined, fields: Record<string, unknown>): void {
+  private logRefusal(event: "shared-document-edit-separated" | "shared-document-edits-merged" | "shared-document-edits-held", fileId: string, cause: Pick<EditRefusal, "code" | "status" | "reason"> | undefined, fields: Record<string, unknown>): void {
     logLedgerEvent(path.join(path.dirname(this.directory), "data"), event, {
       fileId,
       ...fields,
@@ -2940,6 +2989,16 @@ export class CollaborationSessions {
   }
 }
 
+/** The document two writers made together, with the references it repeats told apart in `shared`. */
+function parseMergedDocument(shared: SharedDocument): SigmaDocument {
+  try {
+    return parseSigmaDocument(shared.project());
+  } catch (error) {
+    if (!isRepeatedIdError(error)) throw error;
+    separateMergedReferences(shared);
+    return parseSigmaDocument(shared.project());
+  }
+}
 /** `update`, with marks of their own for the references it repeats with edits its window had not received. */
 function withSeparateReferences(document: SharedDocument, update: Uint8Array): Uint8Array {
   const candidate = new SharedDocument(document.snapshot());
