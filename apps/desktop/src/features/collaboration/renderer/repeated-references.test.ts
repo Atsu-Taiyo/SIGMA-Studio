@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { InlineNode, SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { referenceTargetId } from "@/lib/document-reference";
+import { applyMarks } from "../model/repeated-references";
 import { SharedDocument } from "../model/shared-document";
 import { repairIdsForSharing } from "../model/shareable-ids";
 import { fromBase64, toBase64 } from "../model/protocol";
@@ -56,6 +57,21 @@ const expectSeparate = (document: unknown, count: number) => {
   expect(new Set(ids).size).toBe(count);
   expect(new Set(ids.map(referenceTargetId))).toEqual(new Set([TARGET]));
 };
+
+it("restores only overwritten references when a mark update changes where formatting runs split", () => {
+  const { server } = share(paragraph("p", text("a"), link("bc", "r1"), text("d", { marks: ["bold"] }), text("e")));
+  const peer = new SharedDocument(server.snapshot());
+  cleanups.push(() => peer.destroy());
+  const before = peer.project();
+  const after = structuredClone(before) as unknown as SigmaDocument;
+  write(after, "p", text("ab"), link("c", "r2"), link("d", "r3", { marks: ["bold"] }), text("e"));
+  peer.change(before, after as unknown as ObjectValue);
+
+  expect(applyMarks(server, peer.difference(server.vector()))).toBeDefined();
+  expect(server.project().content).toEqual([
+    paragraph("p", text("a"), link("b", "r1"), link("c", "r2"), text("d", { marks: ["bold"] }), text("e")),
+  ]);
+});
 
 it("formatting a part of a reference, and undoing it, keeps a document that can be read and sent", () => {
   const { server, join } = share(paragraph("p", text("これは"), link("鉄則1", "r1"), text("を使う")));

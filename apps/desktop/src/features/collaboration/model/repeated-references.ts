@@ -135,16 +135,32 @@ export function applyMarks(shared: SharedDocument, marks: Uint8Array): Uint8Arra
   const before = listTexts(shared).map((text) => ({ text, pieces: listPieces(text) }));
   shared.applyUpdate(marks);
   const vector = shared.vector();
-  const overwritten = before.flatMap(({ text, pieces }) => {
-    const ends = (list: Piece[]) => list.reduce<number[]>((all, { length }) => [...all, (all.at(-1) ?? 0) + length], []);
-    const at = (list: Piece[], offset: number) => list[ends(list).findIndex((end) => offset < end)]!.reference;
+  const overwritten: { text: Y.XmlText; offset: number; length: number; reference: Value }[] = [];
+  for (const { text, pieces } of before) {
     const after = listPieces(text);
-    const cuts = [...new Set([0, ...ends(pieces), ...ends(after)])].sort((a, b) => a - b);
-    return cuts.slice(0, -1).flatMap((offset, index) => {
-      const reference = at(pieces, offset);
-      return readTarget(reference) === readTarget(at(after, offset)) ? [] : [{ text, offset, length: cuts[index + 1] - offset, reference }];
-    });
-  });
+    let beforeIndex = 0;
+    let afterIndex = 0;
+    let beforeEnd = pieces[0]?.length ?? 0;
+    let afterEnd = after[0]?.length ?? 0;
+    let offset = 0;
+    // The update only formats text, so both lists cover the same characters with different boundaries.
+    while (beforeIndex < pieces.length && afterIndex < after.length) {
+      const end = Math.min(beforeEnd, afterEnd);
+      const reference = pieces[beforeIndex].reference;
+      if (readTarget(reference) !== readTarget(after[afterIndex].reference)) {
+        overwritten.push({ text, offset, length: end - offset, reference });
+      }
+      offset = end;
+      if (end === beforeEnd) {
+        beforeIndex++;
+        beforeEnd += pieces[beforeIndex]?.length ?? 0;
+      }
+      if (end === afterEnd) {
+        afterIndex++;
+        afterEnd += after[afterIndex]?.length ?? 0;
+      }
+    }
+  }
   if (overwritten.length === 0) return undefined;
   shared.doc.transact(() => {
     for (const { text, offset, length, reference } of overwritten) text.format(offset, length, { reference });
