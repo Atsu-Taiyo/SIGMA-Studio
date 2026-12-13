@@ -244,10 +244,15 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
   await page.mouse.up();
 }
 
-/** The picture of the figure was read: an image that could not be is visible as well, by its name. */
-async function expectPictureShown(page: Page, id: string) {
-  const picture = page.locator(`[data-overlay-shape-id="${id}"] img`).first();
-  await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+/**
+ * The figure shows the picture the server holds for it, and the picture was read: one that could not be is visible as
+ * well, by its name. A picture that came after the material opened has the count of its arrivals after its id.
+ */
+async function expectPictureShown(page: Page, figureId: string, picture: string) {
+  const image = page.locator(`[data-overlay-shape-id="${figureId}"] img`).first();
+  await expect.poll(() => image.evaluate((element: HTMLImageElement) => ({
+    picture: element.getAttribute("src")?.replace(/\?ready=\d+$/, ""), read: element.complete && element.naturalWidth > 0,
+  }))).toEqual({ picture, read: true });
 }
 
 /** A draws a new figure with a toolbar button and stays in its editing mode. */
@@ -360,12 +365,16 @@ test("a 3D figure left right after its change gets its picture for everyone, and
       const { spec, previewSourceHash } = graph3D(relay)!.props;
       return { grid: spec.view.showGrid, picture: previewSourceHash };
     };
+    const serverPicture = () => {
+      const { assets } = (relay.remote.project() as unknown as SigmaDocument).pageLayout!.overlay!.overlaySnapshot!;
+      return assets[graph3D(relay)!.props.previewAssetId!].props.src;
+    };
     await expect.poll(() => graph3D(relay) && read().picture, { timeout: 60_000 }).toBeTruthy();
     await a.waitForTimeout(3_000);
     const before = read();
     const { id } = graph3D(relay)!;
     // Sharing renames the parts of the figure, which must not turn its picture into one from before a change.
-    await expect(b.locator(`[data-overlay-shape-id="${id}"] img`).first()).toBeVisible();
+    await expectPictureShown(b, id, serverPicture());
     await expect(b.locator(".overlay-graph3d-stale")).toHaveCount(0);
 
     await settings.getByRole("checkbox", { name: "グリッド", exact: true }).click();
@@ -378,7 +387,7 @@ test("a 3D figure left right after its change gets its picture for everyone, and
     const changed = read();
     expect(changed.grid).toBe(!before.grid);
     for (const device of [a, b]) {
-      await expectPictureShown(device, id);
+      await expectPictureShown(device, id, serverPicture());
       await expect(device.locator(".overlay-graph3d-stale")).toHaveCount(0);
     }
 
@@ -508,10 +517,7 @@ test("two 3D figures that had one picture each go back to it, whichever new pict
       await a.waitForTimeout(2_000);
       expect(read()).toEqual(expected);
       // The other device shows the pictures: this one has the figures open, and draws them instead.
-      for (const id of ["a", "b"] as const) {
-        await expect(b.locator(`[data-overlay-shape-id="${id}"] img`).first()).toHaveAttribute("src", expected[id].picture!);
-        await expectPictureShown(b, id);
-      }
+      for (const id of ["a", "b"] as const) await expectPictureShown(b, id, expected[id].picture!);
     }
   }, { version: 1, shapes, assets });
 });
