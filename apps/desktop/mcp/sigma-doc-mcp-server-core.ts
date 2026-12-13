@@ -3780,7 +3780,7 @@ if (options.exportPdf) {
     "export_pdf",
     {
       title: "教材をPDFに書き出す",
-      description: "fileIdの教材を、アプリの「PDFを書き出し」と同じ紙面(教師用、解答を含む)でPDFにし、outputPathに保存します。outputPathは.pdfで終わる、書き込めるフォルダ内のパスです。同じ名前のファイルがあれば置き換えます。教材は変更しません。成功時はfile・pageCount・用紙寸法(mm)・bytesを返します。",
+      description: "fileIdの教材を、アプリの「PDFを書き出し」と同じ紙面(教師用、解答を含む)でPDFにし、outputPathに保存します。outputPathは.pdfで終わる、書き込めるフォルダ内のパスです。同じ名前のファイルがあれば置き換えます。教材は変更しません。成功時はfile・pageCount・用紙寸法(mm)・bytesを返します。教材のとおりに出ていない図があればwarnings(文章の配列)、□のまま残った文字があればmissingGlyphs(文字・ページ・対象ID・個数)、同梱の書体で補った文字があればfontFallbacksも返します。",
       inputSchema: {
         fileId: z.string().min(1),
         outputPath: z.string().min(1).describe("保存先の.pdfファイル。相対パスはサーバーを起動したディレクトリから解決します。"),

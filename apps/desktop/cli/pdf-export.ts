@@ -20,6 +20,7 @@ import { AgentCliError } from "./agent-client";
 import { Chromium, findChromium, pdfLoadTimeoutMs } from "./chromium";
 import { interruptible } from "./interruption";
 import { loadPrintAssets, type PrintAssets } from "./print-assets";
+import { fillMissing, inspectPrintFonts, withAbsentGlyph, type CopyInspection, type FontReport } from "./print-fonts";
 
 /**
  * The origin the bundled renderer is served from. Requests to it are answered from the CLI's own
@@ -49,7 +50,7 @@ export interface PdfExportRequest {
   }>;
 }
 
-export interface PdfExportResult {
+export interface PdfExportResult extends FontReport {
   file: string;
   pageCount: number;
   pageWidthMm: number;
@@ -71,7 +72,7 @@ export interface DocumentPreviewRequest {
   load: PdfExportRequest["load"];
 }
 
-export interface DocumentPreviewResult {
+export interface DocumentPreviewResult extends FontReport {
   timingsMs?: { setup: number; launch: number; load: number; layout: number; output: number };
   inspection?: SurfaceInspection;
   removedPages?: number[];
@@ -84,6 +85,11 @@ export interface DocumentPreviewResult {
   pngFiles?: string[];
   /** Figures that are not in the pages as authored; absent when every one is. */
   warnings?: string[];
+}
+
+/** What is not in the pages as authored, as a command returns it: only the lists that have something in them. */
+export function drawingReport({ warnings, missingGlyphs, fontFallbacks }: FontReport & { warnings?: string[] }): FontReport & { warnings?: string[] } {
+  return { ...(warnings ? { warnings } : {}), ...(missingGlyphs ? { missingGlyphs } : {}), ...(fontFallbacks ? { fontFallbacks } : {}) };
 }
 
 /**
@@ -104,7 +110,7 @@ export async function exportPdf(request: PdfExportRequest): Promise<PdfExportRes
     pageWidthMm: result.pageWidthMm,
     pageHeightMm: result.pageHeightMm,
     bytes: result.bytes!,
-    ...(result.warnings ? { warnings: result.warnings } : {}),
+    ...drawingReport(result),
   };
 }
 
@@ -124,7 +130,7 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
   const material = await request.load();
   const document = await inlineStoredImages(material.document, material.readImage);
   const executable = findChromium();
-  const assets = loadPrintAssets();
+  const assets = withAbsentGlyph(loadPrintAssets());
   const profile = request.profile ?? "teacher";
   // Nothing is written before this point. From here a signal lets the export take back what it wrote.
   return interruptible(async (signal) => {
@@ -137,17 +143,36 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
       const launch = performance.now();
       browser = await Chromium.launch(executable, userDataDir, signal);
       signal.throwIfAborted();
-      const documentJson = Buffer.from(JSON.stringify(document));
       const slots = reservedBlocks(document);
       if (request.flowWidth && pngDirectory) {
-        return await captureFlow(browser, assets, documentJson, request.flowWidth, pngDirectory, slots, signal);
+        return await captureFlow(browser, assets, Buffer.from(JSON.stringify(document)), request.flowWidth, pngDirectory, slots, signal);
       }
-      const source = await ChromiumPage.open(browser, assets, SOURCE_VIEWPORT, documentJson);
-      await source.addInitScript(renderBridgeScript(request.locale));
+      const url = `${ORIGIN}/print.html?renderId=${RENDER_ID}&profile=${encodeURIComponent(profile)}`;
+      const open = async (browser: Chromium, assets: PrintAssets, bytes: Buffer) => {
+        const page = await ChromiumPage.open(browser, assets, SOURCE_VIEWPORT, bytes);
+        await page.addInitScript(renderBridgeScript(request.locale));
+        return page;
+      };
+      let source = await open(browser, assets, Buffer.from(JSON.stringify(document)));
       const load = performance.now();
-      await source.navigate(`${ORIGIN}/print.html?renderId=${RENDER_ID}&profile=${encodeURIComponent(profile)}`);
+      await source.navigate(url);
       const layout = performance.now();
-      const { problems, ...expectation } = await waitForSettledSurface(source);
+      let { expectation, missing, problems } = await waitForSettledSurface(source);
+      const { fill, report } = await fillMissing(document, missing, assets, async (assets, file, script) => {
+        signal.throwIfAborted();
+        const page = await ChromiumPage.open(browser!, assets, SOURCE_VIEWPORT);
+        await page.navigate(`${ORIGIN}/${file}`);
+        const result = await page.evaluate<CopyInspection>(script);
+        await page.close();
+        return result;
+      });
+      if (fill) {
+        await source.close();
+        signal.throwIfAborted();
+        source = await open(browser, fill.assets, fill.bytes);
+        await source.navigate(url);
+        ({ expectation, missing, problems } = await waitForSettledSurface(source));
+      }
       const settled = performance.now();
       const inspection = request.inspect ? await readSurface(source, ".paged-surface", slots) : undefined;
 
@@ -187,12 +212,13 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
             layout: Math.round(settled - layout), output: Math.round(performance.now() - settled),
           } } : {}),
           ...(inspection ? { inspection } : {}),
+          ...(problems.length ? { warnings: problems } : {}),
+          ...report(missing),
           ...(previous ? { removedPages: [...previous.keys()].filter(n => n > expectation.pageCount).sort((a, b) => a - b) } : {}),
           pageWidthMm: expectation.pageWidthMm,
           pageHeightMm: expectation.pageHeightMm,
           ...(output && pdf ? { pdf: output, bytes: pdf.length } : {}),
           ...(pngDirectory ? { pngDir: pngDirectory, pngFiles } : {}),
-          ...(problems.length > 0 ? { warnings: problems } : {}),
         };
       } finally {
         await pdfStage?.discard();
@@ -544,17 +570,18 @@ interface SurfaceState extends PdfOutputSessionExpectation {
   state: string | null;
   stage: string | null;
   message: string | null;
+  fontsLoading: boolean;
   problems: string[];
 }
 
 /** Waits like the app's export button does: a ready surface whose revision no longer changes. */
-async function waitForSettledSurface(page: ChromiumPage): Promise<PdfOutputSessionExpectation & { problems: string[] }> {
+async function waitForSettledSurface(page: ChromiumPage) {
   const deadline = Date.now() + PRINT_PREVIEW_TIMEOUT_MS;
-  let stable: { revision: number; since: number } | undefined;
+  let stable: { revision: number; since: number; missing: ReturnType<typeof inspectPrintFonts> } | undefined;
   for (;;) {
     const surface = await page.evaluate<SurfaceState | null>(`(() => {
       const failed = document.querySelector('[data-print-load-state="error"]');
-      if (failed) return { state: "error", stage: null, message: failed.textContent, surfaceId: "", revision: 0, pageCount: 0, pageWidthMm: 0, pageHeightMm: 0, problems: [] };
+      if (failed) return { state: "error", stage: null, message: failed.textContent, surfaceId: "", revision: 0, pageCount: 0, pageWidthMm: 0, pageHeightMm: 0, fontsLoading: false, problems: [] };
       const surface = document.querySelector(".paged-surface");
       if (!surface) return null;
       const number = (name) => Number(surface.getAttribute(name) ?? "0");
@@ -568,6 +595,7 @@ async function waitForSettledSurface(page: ChromiumPage): Promise<PdfOutputSessi
         pageCount: number("data-paged-surface-page-count"),
         pageWidthMm: number("data-paged-surface-page-width-mm"),
         pageHeightMm: number("data-paged-surface-page-height-mm"),
+        fontsLoading: document.fonts.status === "loading",
         problems: JSON.parse(surface.getAttribute("data-paged-surface-problems") ?? "[]").map(({ text }) => text),
       };
     })()`);
@@ -579,10 +607,16 @@ async function waitForSettledSurface(page: ChromiumPage): Promise<PdfOutputSessi
     }
     const now = Date.now();
     if (surface?.state === "ready" && surface.pageCount > 0) {
-      if (stable?.revision !== surface.revision) stable = { revision: surface.revision, since: now };
-      else if (now - stable.since >= STABLE_REVISION_MS) {
+      if (stable?.revision !== surface.revision) {
+        // A glyph probe may load another face. Only use its findings if the same revision
+        // stays ready through the normal settling interval, counted from when no face is loading.
+        const missing = await page.evaluate<ReturnType<typeof inspectPrintFonts>>(`(${inspectPrintFonts.toString()})()`);
+        stable = { revision: surface.revision, since: now, missing };
+      } else if (surface.fontsLoading) {
+        stable.since = now;
+      } else if (now - stable.since >= STABLE_REVISION_MS) {
         const { surfaceId, revision, pageCount, pageWidthMm, pageHeightMm, problems } = surface;
-        return { surfaceId, revision, pageCount, pageWidthMm, pageHeightMm, problems };
+        return { expectation: { surfaceId, revision, pageCount, pageWidthMm, pageHeightMm }, missing: stable.missing, problems };
       }
     } else {
       stable = undefined;
