@@ -28,7 +28,9 @@ const draw = (has: string[], own: string[] = []) => vi.fn(async (...args: [Print
   held: [0, 1, 2, 3].map(index => [...has[index] ?? ""]), own: own.map(characters => [...characters]), args,
 }));
 const familiesOf = (bytes: Buffer) => (JSON.parse(bytes.toString()).content as { children: { fontFamily: string }[] }[]).map(block => block.children[0].fontFamily);
-const added = (filled: PrintAssets) => filled.get(sheet)!.bytes.toString().slice(css.length).trim().split("\n");
+/** The copies' names without the part that differs from material to material. */
+const short = (value: string) => value.replace(/_[0-9a-f]{12}(?=[fp]\d)/gu, "_");
+const added = (filled: PrintAssets) => short(filled.get(sheet)!.bytes.toString().slice(css.length)).trim().split("\n");
 
 it("puts copies of the bundled faces, holding only the missing characters, ahead of the document's list", async () => {
   const doc = sample("serif", "Arial, sans-serif", "Georgia");
@@ -36,7 +38,8 @@ it("puts copies of the bundled faces, holding only the missing characters, ahead
   const missing = [glyph("方"), glyph("①"), glyph("\uF0B7"), glyph("針", "Arial, sans-serif")];
   const { fill, report } = await fillMissing(doc, missing, assets, draw(["方針", "方針", "①"]));
 
-  expect(familiesOf(fill!.bytes)).toEqual(["_f0_0,_f0_1,serif", "_f1_0,Arial, sans-serif", "Georgia"]);
+  const [serif] = familiesOf(fill!.bytes);
+  expect(familiesOf(fill!.bytes).map(short)).toEqual(["_f0_0,_f0_1,serif", "_f1_0,Arial, sans-serif", "Georgia"]);
   expect(added(fill!.assets)).toEqual([
     expect.stringMatching(/kanji\.woff2.*;font-family:_f1_0;unicode-range:U\+91DD\}$/u),
     expect.stringMatching(/kanji-bold\.woff2.*;font-family:_f1_0;unicode-range:U\+91DD\}$/u),
@@ -51,10 +54,10 @@ it("puts copies of the bundled faces, holding only the missing characters, ahead
     { font: "serif", fallback: "Noto Sans Symbols", page: 1, id: "title" },
     { font: "Arial", fallback: "M PLUS 1p", page: 1, id: "title" },
   ];
-  expect(report([glyph("\uF0B7", "_f0_0, _f0_1, serif")]))
+  expect(report([glyph("\uF0B7", serif)]))
     .toEqual({ missingGlyphs: [{ character: "\uF0B7", codePoint: "U+F0B7", page: 1, id: "title", count: 1 }], fontFallbacks });
   // Still missing on the second surface: reported as missing, not as drawn with a fallback.
-  expect(report([glyph("方", "_f0_0, _f0_1, serif")]))
+  expect(report([glyph("方", serif)]))
     .toEqual({ missingGlyphs: [{ character: "方", codePoint: "U+65B9", page: 1, id: "title", count: 1 }], fontFallbacks: fontFallbacks.slice(1) });
 });
 
@@ -85,7 +88,7 @@ it("moves every character of the faces Chromium skipped, and reports only the mi
 it("leaves a □ the document's own font draws to that font, and fills one it lacks", async () => {
   const own = await fillMissing(sample("serif"), [glyph("□"), glyph("方")], assets, draw(["", "□方"], ["□"]));
   expect(added(own.fill!.assets)).toEqual([expect.stringMatching(/serif\.woff2.*;unicode-range:U\+65B9\}$/u)]);
-  expect(own.report([glyph("□", "_f0_0, serif")])).toEqual({ fontFallbacks: [{ font: "serif", fallback: "Noto Serif JP", page: 1, id: "title" }] });
+  expect(own.report([glyph("□", familiesOf(own.fill!.bytes)[0])])).toEqual({ fontFallbacks: [{ font: "serif", fallback: "Noto Serif JP", page: 1, id: "title" }] });
 
   const alone = await fillMissing(sample("serif"), [glyph("□")], assets, draw(["", "□"], ["□"]));
   expect(alone.fill).toBeUndefined();
@@ -100,7 +103,7 @@ it("draws the longest list a material can store whole, without writing a longer 
   expect(family).toHaveLength(200);
   const { fill, report } = await fillMissing(sample(family, "Georgia", "F".repeat(200)), [glyph("方", family), glyph("方", "Georgia"), glyph("方", "F".repeat(200))], assets, draw(["方"]));
   const drawn = familiesOf(fill!.bytes);
-  expect(drawn).toEqual(['_f0_0,Arial,"' + "F".repeat(176) + '"', "_f1_0,Georgia", "_f2_0"]);
+  expect(drawn.map(short)).toEqual(["_f0_0,Arial", "_f1_0,Georgia", "_f2_0"]);
   expect(drawn.every(isSafeCssFontFamily)).toBe(true);
   const rules = added(fill!.assets).join("\n");
   for (const property of ["font-family", "--problem-font-family"]) {
@@ -109,7 +112,27 @@ it("draws the longest list a material can store whole, without writing a longer 
     expect(rules).toContain(`{${property}:_f2_0,${"F".repeat(200)}\n!important}`);
   }
   expect(rules, "a list that fits needs none").not.toContain("Georgia");
-  expect(report([glyph("方", "_f0_0, " + family)]).missingGlyphs, "the list as the page computes it").toHaveLength(1);
+  expect(report([glyph("方", drawn[0].split(",")[0] + ", " + family)]).missingGlyphs, "the list as the page computes it").toHaveLength(1);
+});
+
+it("gives the whole list only to what it rewrote, whatever font names the material uses", async () => {
+  const family = "Arial," + "F".repeat(194);
+  const fillFor = async (doc: ReturnType<typeof sample>) => (await fillMissing(doc, [glyph("方", family)], assets, draw(["方"]))).fill!;
+  const doc = sample(family);
+  const first = await fillFor(doc);
+  const [name] = familiesOf(first.bytes)[0].split(",");
+  // The name these copies had before the material used it, alone and as the start of another.
+  const others = [name, name + "Extra", `"${name}"`, "_f0_0", "_f0_0Extra"].map(font => font + ", monospace");
+  doc.content = sample(family, ...others).content;
+  const second = await fillFor(doc);
+  expect(familiesOf(second.bytes).slice(1)).toEqual(others);
+  const selectors = [...second.assets.get(sheet)!.bytes.toString().matchAll(/\[style([*^])="([^"]*)"\]/gu)];
+  const selected = (style: string) => selectors.some(([, operator, value]) => operator === "^" ? style.startsWith(value) : style.includes(value));
+  expect(familiesOf(second.bytes).map(font => selected(`color: red; font-family: ${font};`))).toEqual([true, ...others.map(() => false)]);
+  for (const font of others) expect(second.assets.get(sheet)!.bytes.toString()).not.toContain(`font-family:${font.split(",")[0]};`);
+  // The same material is always drawn from the same files.
+  const again = await fillFor(structuredClone(doc));
+  expect(again.bytes.equals(second.bytes) && again.assets.get(sheet)!.bytes.equals(second.assets.get(sheet)!.bytes)).toBe(true);
 });
 
 it("counts how many times a block shows a character on a page", async () => {
