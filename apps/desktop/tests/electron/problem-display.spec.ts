@@ -322,6 +322,9 @@ test("問題だけで書き出した TeX は、本文・図版・見本の PDF �
     item.prompt.push(formula("q1_prompt_formula", raw`\reviewprompt`));
     // どれも紙面に答えが出ない式。著者の式はそのまま残るが、マクロの値はどこにも書かない。
     item.prompt.push(formula("q1_prompt_blank", raw`\reviewblank{\reviewsolution}`));
+    item.prompt.push(formula("q1_prompt_unbraced", raw`\reviewblank\reviewinner{\reviewsolution}`));
+    item.prompt.push(formula("q1_prompt_empty", raw`\reviewblank{}{\reviewsolution}`));
+    item.prompt.push(formula("q1_prompt_base", raw`x+\overset{\reviewsolution}{}`));
     item.prompt.push(formula("q1_prompt_phantom", raw`x\phantom{\reviewsolution}`));
     item.prompt.push(formula("q1_prompt_comment", raw`x=1 % teacher note: \reviewsolution`));
     item.prompt.push(formula("q1_prompt_verb", raw`\verb\TAG\% teacher note: \reviewsolution`));

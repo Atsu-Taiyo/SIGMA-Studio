@@ -1,19 +1,25 @@
+import { execFileSync } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { namedColors } from "@csstools/color-helpers";
 import katex from "katex";
-import tex2svg from "node-tikzjax";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readTexCharacters } from "./tex-project";
 import { FONT_SWITCHES, MATH_CHARACTERS, createNativeTexMath as createMath, TEX_MATH_COMMANDS, texColor,
   type TexCharacters } from "./tex-project-math";
 import { CHARACTER_KINDS, TEX_MATH_PREAMBLE, TEX_MATH_SAMPLES } from "../tests/helpers/tex-math-samples";
 import { prepareTexProjectFonts } from "../tests/helpers/tex-project-fonts";
+import { createMathRenderEnvironment } from "@/lib/math-environment";
+import { convertLatexToMarkupCached } from "@/lib/math-tex";
 
 const raw = String.raw;
 let fonts: string;
 let characters: TexCharacters;
-/** The engine in node-tikzjax lacks the small sizes of the bold math fonts. */
-const BOLD_MATH = raw`\DeclareFontShape{OML}{cmm}{b}{it}{<->cmmib10}{}\DeclareFontShape{OMS}{cmsy}{b}{n}{<->cmbsy10}{}`;
+/** The engine in node-tikzjax lacks the small sizes of the bold math fonts, and main.tex defines \vv. */
+const TEX_PREAMBLE = raw`\newcommand{\vv}[1]{\overrightarrow{#1}}\DeclareFontShape{OML}{cmm}{b}{it}{<->cmmib10}{}\DeclareFontShape{OMS}{cmsy}{b}{n}{<->cmbsy10}{}`;
+/** What TeX typesets, from a process of its own: a formula that keeps the engine busy forever ends with the limit. */
+const tex2svg = (source: string) => execFileSync(process.execPath, ["-e", `require("node-tikzjax").default(require("fs").readFileSync(0, "utf8"), ${
+  JSON.stringify({ texPackages: { amsmath: "", amssymb: "" }, addToPreamble: TEX_PREAMBLE })}).then(svg => process.stdout.write(svg))`],
+{ input: source, encoding: "utf8", cwd: import.meta.dirname, timeout: 30_000, killSignal: "SIGKILL", maxBuffer: 2 ** 24 }).replace(/ id="[^"]*"/g, "");
 const createNativeTexMath = (preamble: string) => createMath(preamble, characters);
 
 beforeAll(async () => {
@@ -227,6 +233,7 @@ describe("executable math in an editable TeX project", () => {
       plus: [0, "+"], dx: [0, raw`\,dx`], sumk: [0, raw`\sum_{k=1}^{n}`], limn: [0, raw`\lim_{n\to\infty}`], op: [0, raw`\sum`],
       sq: [1, "#1^2"], size: [1, raw`\left|#1\right|`], pair: [2, raw`\frac{#1}{#2}`], first: [2, "#1"], blankbox: [1, raw`\boxed{\quad}`],
       red: [0, raw`\color{red}`], paint: [1, raw`\color{red}#1`], small: [0, raw`\scriptstyle`], unbraced: [0, raw`\frac\two3`],
+      id: [1, "#1"], three: [3, "#1#2"], nil: [0, ""], over: [2, raw`\overset{#1}{#2}`], nest: [0, raw`\blankbox\id\two`], twice: [1, raw`\blankbox{#1}\three{#1} {\two}{#1}`],
     };
     const preamble = Object.entries(MACROS).map(([name, [args, def]]) => `\\newcommand{\\${name}}[${args}]{${def}}`).join("\n");
 
@@ -244,40 +251,76 @@ describe("executable math in an editable TeX project", () => {
         raw`\red x`, raw`\paint{x}+y`, raw`\small x`, raw`\displaystyle\op_{k}^{n}`,
         // Invisible, so the text would be the only place that states it.
         raw`\phantom{\two}`, raw`\hphantom{\two}`, raw`\vphantom{x\two}`, raw`\phantom{1}\phantom{\two}`,
+        // The editor drops \two with the argument it belongs to there, and TeX typesets it.
+        raw`\blankbox\id\two`, raw`\blankbox\sqrt{\two}`, raw`\first{x}^{\two}`, raw`\three{a} {\two} {c}`, raw`\first{h}\id{\two}`, raw`\nest`, raw`\twice{x}`,
+        raw`\blankbox{}{\two}`, raw`\first{x}{}\two`, raw`\first{\three{a}{}{c}}{y}\two`,
+        // Not all of these leak, but every call has the one form both read alike.
+        raw`\blankbox\two`, raw`\blankbox {\two}`, raw`\first x{\two}`,
+        // The editor draws nothing of \two here.
+        raw`x+\overset{\two}{}`, raw`\underset{\two}{ }`, raw`\overset{\two}{\nil}`, raw`\over{\two}{\,}`, raw`\overset{\two}{\boxed{\color{red}}}`, raw`\overset{\vv{}}{\two}`,
+        raw`\operatorname{}^{\two}`, raw`\operatorname*{\nil}_{\two}`, raw`\cfrac[\k]{1}{2}`, raw`\smash[\k]{x}`, raw`\begin{array}{|}\two\end{array}`,
+        raw`\substack{x}\underbrace{x}_{\two}^{y}`, raw`\underbrace{x}_{\two}'`,
       ]) expect(expanded(source), source).toBeNull();
+      for (const source of [
+        raw`\blankbox{\two}`, raw`\first{x}{\two}`, raw`\three{a}{\two}{c}`, raw`\over{\two}{\va}`, raw`\overset{\two}{=}`, raw`\underset{\two}{\sum}`, raw`\overset{\frown}{\mathrm{AB}}+\two`,
+        raw`\operatorname{ab}^{\two}`, raw`\operatorname*{ab}_{\two}`, raw`\cfrac{1}{\two}`, raw`\smash{\two}`, raw`\underbrace{x}_{\two}`, raw`\begin{array}{|c|}\two\end{array}`, raw`\vv{\two}`,
+      ]) expect(expanded(source), source).not.toBeNull();
       for (const sample of TEX_MATH_SAMPLES) expect(expanded(sample), sample).toBe(math.formula(sample));
     });
 
-    it("typesets random formulas in TeX exactly as with the calls", async () => {
-      const math = createNativeTexMath(preamble);
-      let seed = 11;
-      const below = (count: number) => (seed = (seed * 48271) % 2147483647) % count;
-      const pick = (values: readonly string[]) => values[below(values.length)];
-      const braced = (depth: number) => depth && below(3) ? `{${random(depth - 1)}}` : " " + pick(["3", "n", raw`\two`, raw`\va`, raw`\k`, raw`\R`]);
-      const random = (depth: number): string => {
-        const kind = below(3);
-        if (kind === 0) return pick(["x", "2", "+", "=", raw`\alpha `, raw`\cdot `, "f(x)"]);
-        const name = kind === 1 ? pick(Object.keys(MACROS)) : pick(["frac", "binom", "sqrt", "hat", "overline", "boxed", "mathbf"]);
-        const args = kind === 1 ? MACROS[name][0] : name === "frac" || name === "binom" ? 2 : 1;
-        return `\\${name}${Array.from({ length: args }, () => braced(depth)).join("")} `;
+    /** Formulas of calls, commands and characters, the same ones for a seed. */
+    function* randomFormulas(seed: number, characters: readonly string[], argument: (nested: () => string, pick: (values: readonly string[]) => string) => string) {
+      const pick = (values: readonly string[]) => values[(seed = (seed * 48271) % 2147483647) % values.length];
+      const args: Record<string, number> = { ...Object.fromEntries(Object.entries(MACROS).map(([name, [count]]) => [name, count])),
+        frac: 2, binom: 2, overset: 2, underset: 2, sqrt: 1, hat: 1, overline: 1, boxed: 1, mathbf: 1, underbrace: 1, operatorname: 1, vv: 1 };
+      const formula = (depth: number): string => {
+        const kind = pick(["character", "macro", "command"]);
+        if (kind === "character") return pick(characters);
+        const name = pick(Object.keys(args).filter(name => Object.hasOwn(MACROS, name) === (kind === "macro")));
+        return `\\${name}${Array.from({ length: args[name] }, () => argument(() => depth ? formula(depth - 1) : pick(characters), pick)).join("") || " "}`;
       };
+      while (true) yield formula(2) + formula(2);
+    }
+
+    it("typesets random formulas in TeX exactly as with the calls", () => {
+      const math = createNativeTexMath(preamble);
       const formulas: { call: string; text: string }[] = [];
       let pictures = 0;
-      while (formulas.length < 80) {
-        const source = random(2) + random(2);
+      for (const source of randomFormulas(11, ["x", "2", "+", "=", raw`\alpha `, raw`\cdot `, "f(x)"],
+        (nested, pick) => pick(["", "", "1"]) ? " " + pick(["3", "n", raw`\two`, raw`\va`, raw`\k`, raw`\R`]) : `{${nested()}}`)) {
         const call = math.formula(source);
         const text = math.formula(source, { expand: true });
         if (call === null || call === text) continue;
         if (text === null) pictures++;
-        else formulas.push({ call, text });
+        else if (formulas.push({ call, text }) === 80) break;
       }
-      const typeset = async (form: "call" | "text") => (await tex2svg([
+      const typeset = (form: "call" | "text") => tex2svg([
         raw`\begin{document}\begin{tikzpicture}`, ...(form === "call" ? math.declarations.split("\n") : []),
         ...formulas.map((formula, row) => raw`\node at (0,${row}) {$\displaystyle ${formula[form]}$};`), raw`\end{tikzpicture}\end{document}`,
-      ].join("\n"), { texPackages: { amsmath: "", amssymb: "" }, addToPreamble: BOLD_MATH })).replace(/ id="[^"]*"/g, "");
-      expect(await typeset("text")).toBe(await typeset("call"));
+      ].join("\n"));
+      expect(typeset("text")).toBe(typeset("call"));
       expect(pictures).toBeGreaterThan(20);
-    }, 30_000);
+    }, 90_000);
+
+    it("writes no value the editor does not draw, however the arguments of a random formula are written", () => {
+      const value = "8675309";
+      const answer = raw`\newcommand{\answer}{${value}}`;
+      const math = createNativeTexMath(`${preamble}\n${answer}`);
+      const environment = createMathRenderEnvironment(`${preamble}\n${answer}`);
+      const count = (text: string) => text.split(value).length - 1;
+      let tried = 0;
+      let stated = 0;
+      for (const source of randomFormulas(23, ["x", "+", raw`\answer `, raw`\answer `, raw`\nil `, raw`\, `, "^2"], (nested, pick) =>
+        pick([`{${nested()}}`, `{${nested()}}`, `{${nested()}}`, `{${nested()}}`, ` {${nested()}}`, nested(), "{}", "{ }"]))) {
+        if (++tried > 6000) break;
+        const tex = math.formula(source, { expand: true });
+        if (!tex?.includes(value)) continue;
+        stated++;
+        const drawn = convertLatexToMarkupCached(source, environment).replace(/<[^>]*>/g, "");
+        expect(count(drawn), `${source} as ${tex}`).toBeGreaterThanOrEqual(count(tex));
+      }
+      expect(stated).toBeGreaterThan(300);
+    });
   });
 
   it("maps each symbol to a listed command KaTeX draws identically", () => {

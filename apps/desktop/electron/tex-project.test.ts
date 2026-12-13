@@ -46,6 +46,8 @@ describe("the document macros in an editable TeX project", () => {
       raw`\phantom{\answer}`, raw`\hphantom{\answer}x`, raw`\vphantom{\frac{\answer}{2}}x`, raw`\hole{\answer}`,
       raw`x=1 % teacher note: \answer`, "\\first{x}% \\answer\n{y}", raw`\verb|\answer|`, raw`\verb*|\answer|`, raw`\verb\TAG\% note \answer`,
       raw`\first{x}{\verb|}\answer{|}`,
+      // The editor takes \answer for part of an argument it drops, or draws no label without a base.
+      raw`\blankbox\sqrt{\answer}`, raw`\first{x}^{\answer}`, raw`\first{x} {y}\answer`, raw`\blankbox{}{\answer}`, raw`x+\overset{\answer}{}`,
     ];
     const files = await project([Object.keys(written), pictures], { expandMacros: true });
     for (const [name, text] of files) expect.soft(text, name).not.toContain("8675309");

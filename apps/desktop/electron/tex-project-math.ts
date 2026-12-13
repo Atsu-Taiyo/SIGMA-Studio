@@ -1,6 +1,6 @@
 import { namedColors } from "@csstools/color-helpers";
 import katex from "katex";
-import { SIGMA_KATEX_MACROS, trustSigmaKatexMacro } from "@/lib/math-macros";
+import { SIGMA_KATEX_MACROS, SIGMA_MATHLIVE_MACROS, trustSigmaKatexMacro } from "@/lib/math-macros";
 import { normalizePhysicsTex } from "@/lib/physics-tex";
 import { parseTexPreamble, type TexMacroDefinition } from "@/lib/tex-preamble";
 
@@ -211,13 +211,26 @@ function untokenize(tokens: readonly Token[]): string {
 const MAX_EXPANSIONS = 1000;
 const MAX_EXPANDED_TOKENS = 20_000;
 
+/** The argument TeX reads at `index`, after any spaces, or null when there is none. */
+function readArgument(tokens: readonly Token[], index: number): { tokens: Token[]; end: number } | null {
+  while (tokens[index]?.space) index++;
+  const first = tokens[index];
+  if (!first || first.raw === "}" || first.begin || first.end || first.parameter) return null;
+  if (first.raw !== "{") return { tokens: [first], end: index + 1 };
+  for (let close = index, depth = 0; close < tokens.length; close++) {
+    if (tokens[close].raw === "{") depth++;
+    else if (tokens[close].raw === "}" && --depth === 0) return { tokens: tokens.slice(index + 1, close), end: close + 1 };
+  }
+  return null;
+}
+
 /**
  * `source` with every call of `macros` replaced by its definition, the arguments put in as TeX reads
  * them, or null when that cannot be done the same way TeX does it: a missing argument, an argument TeX
  * would read as one token (`\begin` without its name), a parameter the definition does not have,
- * a comment or `\verb`, or a recursion.
+ * a comment or `\verb`, or a recursion. `plain` also refuses a call that is not a `plainCall`.
  */
-function expandMacros(source: string, macros: Macros): string | null {
+function expandMacros(source: string, macros: Macros, plain = false): string | null {
   const tokens = tokenize(source);
   if (tokens.some(startsLiteralText)) return null;
   let expansions = 0;
@@ -235,22 +248,12 @@ function expandMacros(source: string, macros: Macros): string | null {
     let end = index + 1;
     // TeX skips spaces after a control word and before each argument.
     while (tokens[end]?.space) end++;
+    if (plain && !plainCall(tokens, index, macro.args)) return null;
     while (args.length < macro.args) {
-      while (tokens[end]?.space) end++;
-      const first = tokens[end];
-      if (!first || first.raw === "}" || first.begin || first.end || first.parameter) return null;
-      let close = end;
-      if (first.raw === "{") {
-        for (let depth = 0; close < tokens.length; close++) {
-          if (tokens[close].raw === "{") depth++;
-          else if (tokens[close].raw === "}" && --depth === 0) break;
-        }
-        if (close === tokens.length) return null;
-        args.push(tokens.slice(end + 1, close));
-      } else {
-        args.push([first]);
-      }
-      end = close + 1;
+      const argument = readArgument(tokens, end);
+      if (!argument) return null;
+      args.push(argument.tokens);
+      end = argument.end;
     }
     const body: Token[] = [];
     for (const part of tokenize(macro.def)) {
@@ -263,6 +266,67 @@ function expandMacros(source: string, macros: Macros): string | null {
     if (tokens.length > MAX_EXPANDED_TOKENS) return null;
   }
   return expansions ? untokenize(tokens) : source;
+}
+
+/**
+ * Whether the arguments of the call at `index` are all in braces, not empty and with nothing between them.
+ * The editor (MathLive's `scanMacro`) takes a whole expression for an argument without braces
+ * (`\blankbox\sqrt{x}`), a space for an argument, and the next expression for an empty one. TeX does not, and
+ * would typeset what the editor drops.
+ */
+function plainCall(tokens: readonly Token[], index: number, args: number): boolean {
+  for (let end = index + 1; args > 0; args--) {
+    const argument = tokens[end]?.raw === "{" ? readArgument(tokens, end) : null;
+    if (!argument?.tokens.length) return false;
+    end = argument.end;
+  }
+  return true;
+}
+
+/** Commands that draw a character by themselves. */
+const DRAWN_COMMANDS = new Set(Object.values(MATH_CHARACTERS).map(command => command.slice(1)));
+
+/** Whether an argument certainly draws something: a character that is not in the name of a color. */
+function draws(argument: { tokens: readonly Token[] } | null): boolean {
+  const tokens = argument?.tokens ?? [];
+  for (let index = 0; index < tokens.length; index++) {
+    const { raw, word, symbol, space, begin, end } = tokens[index];
+    if (word === "color" || word === "textcolor") index = (readArgument(tokens, index + 1)?.end ?? tokens.length) - 1;
+    else if (word ? DRAWN_COMMANDS.has(word) : symbol === undefined && !space && !begin && !end && !/[{}&^_~]/.test(raw)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether the editor draws all that TeX typesets for `tex`, a formula without document macros. The cases
+ * come from comparing the two for every entry of TEX_MATH_COMMANDS.
+ */
+function drawnInFull(tex: string): boolean {
+  const tokens = tokenize(tex);
+  return tokens.every(({ word, begin }, index) => {
+    const first = word || begin === "array" ? readArgument(tokens, index + 1) : null;
+    // Without a base the label is not drawn.
+    if (word === "overset" || word === "underset") return !!first && draws(readArgument(tokens, first.end));
+    // Without a name the formula is shown as its source.
+    if (word === "operatorname") return draws(first?.tokens[0]?.raw === "*" ? readArgument(tokens, first.end) : first);
+    // The option is read, not drawn.
+    if (word === "cfrac" || word === "smash") return first?.tokens[0]?.raw !== "[";
+    if (word === "underbrace") {
+      // With both scripts, KaTeX, which draws what MathLive cannot, leaves out the subscript.
+      const scripts = new Set<string>();
+      for (let end = first?.end ?? tokens.length; end < tokens.length;) {
+        const { raw, space } = tokens[end];
+        if (!space && !/^[_^']$/.test(raw)) break;
+        if (!space) scripts.add(raw);
+        end = raw === "_" || raw === "^" ? readArgument(tokens, end + 1)?.end ?? tokens.length : end + 1;
+      }
+      return scripts.size < 2;
+    }
+    // Macros of the editor too, which reads their argument as it does for a document macro.
+    if (word && Object.hasOwn(SIGMA_MATHLIVE_MACROS, word)) return plainCall(tokens, index, 1);
+    // An array without columns has no cells.
+    return begin !== "array" || !!first?.tokens.some(({ raw }) => /^[lcr]$/.test(raw));
+  });
 }
 
 /**
@@ -515,16 +579,16 @@ export function createNativeTexMath(preamble: string, characters: TexCharacters)
      * The TeX of a formula, or null to keep its original appearance. `expand` writes the text of its macros
      * instead of the calls, for an export that declares none. That is null where the text alone typesets
      * otherwise than the call the editor draws as one unit (`\hat\va`, `x^\two`, a color that reaches past the
-     * macro), and where a phantom hides it.
+     * macro), and where it would state what the editor does not show (a phantom, `plainCall`, `drawnInFull`).
      */
     formula: (source: string, { expand = false } = {}) => {
-      const expanded = expandMacros(source, definitions);
+      const expanded = expandMacros(source, definitions, expand);
       const checked = expanded === null ? null : nativeMath(expanded, new Set(), characters);
       if (checked === null || !complete(normalizePhysicsTex(source, names), macros)) return null;
       if (expanded === source) return checked;
       if (expand) {
         const drawn = apart(source);
-        return drawn !== null && drawn === grouped(source) && phantoms(drawn) === phantoms(blank(source)) ? checked : null;
+        return drawnInFull(expanded!) && drawn !== null && drawn === grouped(source) && phantoms(drawn) === phantoms(blank(source)) ? checked : null;
       }
       // The calls stay where LaTeX expands them to exactly the TeX checked above. Elsewhere (an argument
       // the definition puts in text, say) the TeX is the expansion itself.

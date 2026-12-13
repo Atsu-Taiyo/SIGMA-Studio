@@ -63,7 +63,7 @@ describe("formulas the TeX export writes as TeX", () => {
     try {
       const raw = String.raw;
       const main = await compile(path.join(directory, "project"), laidOut(paged([
-        ...TEX_MATH_SAMPLES, raw`v=\speed{3}{m}`, raw`\frac{\speed 1s}{2}`, raw`\hat{\va}+\va^2`, raw`\first{x}{\answer}`,
+        ...TEX_MATH_SAMPLES, raw`v=\speed{3}{m}`, raw`\frac{\speed{1}{s}}{2}`, raw`\hat{\va}+\va^2`, raw`\first{x}{\answer}`,
         // LaTeX stops at the expansion of these, which keep their original appearance.
         raw`\hat\va`, raw`\frac1\va`, raw`\verb|%|+\answer`, "x % \\answer\n+\\answer",
       ].map(source => ({ kind: "math", source, family: FACES[0] })))), [
