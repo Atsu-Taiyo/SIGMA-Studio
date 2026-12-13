@@ -493,6 +493,8 @@ test("filling a character leaves the rest to the material's own fonts: a □ tha
       paragraph("square", [styled("A□AAA", square)]), paragraph("tail", [styled("A\uE123A", long)]),
       // The renderer does not draw a longer list than these on a problem, its number or a figure.
       { type: "problem", id: "problem", tags: [], hints: [], solution: [], lead: [], prompt: [paragraph("prompt", [text("A\uE123A")])], fontFamily: long, numbering: { enabled: true, fontFamily: numbers } },
+      // Fonts named like the copies: the one ahead of `long` was `_f1_0`.
+      ...["_f1_0Extra", "_f1_0"].map(font => paragraph(font, [styled("iiiiWWWW1234", `${font}, monospace`)])),
       paragraph("figures", [styled("A", square)]),
       paragraph("second", [styled(second, square), styled(second, long), styled(second, numbers)], { pagination: { break: true } }),
     ];

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { DEFAULT_BODY_FONT_FAMILY, DEFAULT_SERIF_BODY_FONT_FAMILY, TEX_BODY_FONT_FAMILY, resolveDocumentFontFamily, type SigmaDocument } from "@/features/document";
 import { isSafeCssFontFamily } from "@/features/document/css-safety";
 import type { PrintAssets } from "./print-assets";
@@ -54,6 +55,7 @@ function wholeList(assets: PrintAssets, { stack, copies: [{ name }] }: { stack: 
   for (const [file, { bytes }] of assets) {
     if (file.endsWith(".css")) for (const [, property] of bytes.toString("utf8").matchAll(/var\((--[\w-]*font-family)/gu)) properties.add(property);
   }
+  // No font name in the material starts like `name` (`copyName`), so only the lists `fillMissing` wrote match.
   // `font-family` is also the end of the others' names, so a property has to start the attribute or follow a separator.
   return [...properties].map((property) => {
     const selectors = [": ", ":"].flatMap((colon) => ['^="', '*=" ', '*=";'].map((before) => `[style${before}${property}${colon}${name}"]`));
@@ -141,9 +143,11 @@ export async function fillMissing(
   });
   if (!families.size) return { report };
 
+  // A name the material cannot refer to: writing it there would change it. The same material gets the same one.
+  const copyName = "_" + createHash("sha256").update(JSON.stringify(document)).digest("hex").slice(0, 12);
   // A slice's `unicode-range` lists characters its font does not have, so draw them.
   const wanted = [...new Set([...families.values()].flatMap((family) => family.glyphs.map(({ character }) => character)))];
-  const probes = BUNDLED.map((face, index) => ({ name: `_p${index}`, face, characters: [...wanted, ABSENT] }));
+  const probes = BUNDLED.map((face, index) => ({ name: `${copyName}p${index}`, face, characters: [...wanted, ABSENT] }));
   const probeAssets = withCopies(assets, probes);
   const sheets = [...probeAssets].filter(([file, asset]) => asset !== assets.get(file)).map(([file]) => `<link rel="stylesheet" href="/${file}">`);
   probeAssets.set("glyphs.html", { type: "text/html; charset=utf-8", bytes: Buffer.from(`<!doctype html><meta charset="utf-8">${sheets.join("")}`) });
@@ -163,7 +167,7 @@ export async function fillMissing(
       const characters = [...left].filter((character) => drawable.get(face)!.has(character));
       if (!characters.length) continue;
       for (const character of characters) left.delete(character);
-      family.copies.push({ name: `_f${index}_${family.copies.length}`, face, characters });
+      family.copies.push({ name: `${copyName}f${index}_${family.copies.length}`, face, characters });
     }
     const names = family.stack.split(/,(?=(?:[^"']*["'][^"']*["'])*[^"']*$)/u);
     family.font = names[0].trim().replace(/["']/g, "");
