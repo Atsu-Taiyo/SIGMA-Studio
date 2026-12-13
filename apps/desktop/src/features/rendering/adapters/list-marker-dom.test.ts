@@ -4,7 +4,6 @@ import type { InlineNode, ListNode } from "@/features/document";
 
 import {
   LIST_MARKER_TYPOGRAPHY_ATTRIBUTE,
-  listMarkerOverhangs,
   listMarkerTypographyDomSpecs,
   listMarkerTypographyVars,
 } from "./list-marker-dom";
@@ -89,74 +88,5 @@ describe("listMarkerTypographyDomSpecs", () => {
     const specs = listMarkerTypographyDomSpecs(list([["li_1", [{ type: "text", text: "いち", fontSize: 18 }]], ["li_2", []]]));
 
     expect(specs.get("li_2")).toEqual(specs.get("li_1"));
-  });
-});
-
-describe("listMarkerOverhangs", () => {
-  const orderedList = (id: string, count: number, rest: Partial<ListNode> = {}, run: Partial<InlineNode> = {}): ListNode => ({
-    type: "list",
-    id,
-    listType: "ordered",
-    items: Array.from({ length: count }, (_, index) => ({
-      type: "listItem" as const,
-      id: `${id}_${index}`,
-      children: [{ type: "text", text: "項目", ...run } as InlineNode],
-    })),
-    ...rest,
-  });
-  const overhangEm = (list: ListNode, id = list.id) => Number(/^max\(0px, ([\d.]+)em\)$/.exec(listMarkerOverhangs(list).get(id) ?? "")?.[1] ?? 0);
-
-  it("既定の字下げに収まる番号は何も出さない", () => {
-    expect(listMarkerOverhangs(orderedList("decimal", 9)).size).toBe(0);
-    expect(listMarkerOverhangs(orderedList("paren", 9, { markerStyle: "paren" })).size).toBe(0);
-    expect(listMarkerOverhangs(orderedList("roman", 2, { markerStyle: "parenLowerRoman" })).size).toBe(0);
-    expect(listMarkerOverhangs({ ...orderedList("bullet", 3), listType: "bullet" }).size).toBe(0);
-  });
-
-  it("桁や字の多い番号ほど広い", () => {
-    expect(overhangEm(orderedList("ten", 10))).toBeGreaterThan(0.4);
-    expect(overhangEm(orderedList("hundred", 100))).toBeGreaterThan(overhangEm(orderedList("ten", 10)) + 0.5);
-    expect(overhangEm(orderedList("viii", 8, { markerStyle: "parenLowerRoman" })))
-      .toBeGreaterThan(overhangEm(orderedList("iii", 3, { markerStyle: "parenLowerRoman" })) + 0.3);
-  });
-
-  it("始まりの番号と、教材が決めた字下げを数える", () => {
-    expect(overhangEm(orderedList("start", 1, { start: 10 }))).toBe(overhangEm(orderedList("ten", 10)));
-    expect(overhangEm(orderedList("narrow", 10, { indentEm: 0 }))).toBeCloseTo(overhangEm(orderedList("ten", 10)) + 1.25, 5);
-    expect(listMarkerOverhangs(orderedList("wide", 10, { indentEm: 4 })).size).toBe(0);
-  });
-
-  it("太字は広く、自分の大きさを持つ番号はその大きさで数える", () => {
-    expect(overhangEm(orderedList("bold", 10, {}, { marks: ["bold"] }))).toBeGreaterThan(overhangEm(orderedList("ten", 10)));
-    expect(listMarkerOverhangs(orderedList("sized", 1, { start: 10 }, { fontSize: 20 })).get("sized"))
-      .toMatch(/^max\(0px, [\d.]+pt \+ -1\.25em\)$/);
-  });
-
-  it("等幅の書体では、どの字も後ろの空きも同じ幅で、太字でも変わらない", () => {
-    const fontFamily = "Menlo, Monaco, Consolas, monospace";
-    expect(overhangEm(orderedList("one", 1, {}, { fontFamily }))).toBeCloseTo(3 * 0.62 - 1.25, 5);
-    expect(overhangEm(orderedList("iii", 3, { markerStyle: "parenLowerRoman" }, { fontFamily }))).toBeCloseTo(6 * 0.62 - 2, 5);
-    expect(overhangEm(orderedList("bold", 1, {}, { fontFamily, marks: ["bold"] }))).toBeCloseTo(3 * 0.62 - 1.25, 5);
-    expect(overhangEm(orderedList("bullet", 1, { listType: "bullet" }, { fontFamily }))).toBeCloseTo(2 * 0.62 - 1, 5);
-  });
-
-  it("等幅か分からない書体も、等幅として数える", () => {
-    expect(overhangEm(orderedList("unknown", 1, {}, { fontFamily: '"Some Unknown Face"' }))).toBeCloseTo(3 * 0.62 - 1.25, 5);
-  });
-
-  it("文字に書体が無い番号は、囲む問題や枠の書体で数える", () => {
-    expect(listMarkerOverhangs(orderedList("inherited", 1), true).get("inherited")).toBe("max(0px, 0.61em)");
-    expect(listMarkerOverhangs(orderedList("own", 1, {}, { fontFamily: "serif" }), true).size).toBe(0);
-  });
-
-  it("入れ子のリストの番号は、外側の字下げを越えた分だけ外側にも数える", () => {
-    const inner = orderedList("inner", 10, { indentEm: 0 });
-    const outer = orderedList("outer", 1);
-    outer.items[0].nested = [inner];
-    expect(overhangEm(outer)).toBeCloseTo(overhangEm(outer, "inner") - 1.25, 5);
-
-    const shallow = orderedList("outer", 1);
-    shallow.items[0].nested = [orderedList("inner", 10)];
-    expect([...listMarkerOverhangs(shallow).keys()]).toEqual(["inner"]);
   });
 });

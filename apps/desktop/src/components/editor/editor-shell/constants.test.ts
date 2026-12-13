@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mayBeFixedPitchFont, resolveDocumentFontFamily } from "@/features/document";
+import { resolveDocumentFontFamily } from "@/features/document";
 import { createTranslator } from "@/lib/i18n";
 
 import {
@@ -64,23 +64,6 @@ describe("font family catalog", () => {
     for (const value of Object.values(SHORTCUT_FONT_FAMILIES).filter(Boolean)) {
       expect(resolveDocumentFontFamily(value)).toBe(value);
     }
-  });
-
-  it("tells every menu font whose letters are all one width from the rest", () => {
-    // 流す形の番号の幅は、この区別で見積もる (`listMarkerOverhangs`)。新しい書体がここで落ちたら、英数字の幅が字ごとに
-    // 違うと確かめてから `font-pitch.ts` に足すか、下の並びに足す。
-    const fixedPitch = FONT_FAMILY_GROUPS.flatMap((group) => group.options)
-      .filter((option) => mayBeFixedPitchFont(option.value))
-      .map((option) => option.label);
-    expect(fixedPitch).toEqual([
-      // NP-R が無ければ等幅の N-R で描く。
-      "UD デジタル 教科書体",
-      // Windows の書体で、字幅を確かめていない。
-      "HG創英角ポップ体",
-      "HG丸ゴシックM-PRO",
-      "HG正楷書体PRO",
-      ...FONT_FAMILY_GROUPS.find((group) => group.id === "monospace")!.options.map((option) => option.label),
-    ]);
   });
 
   it("filters the expanded catalog by its visible labels without duplicate candidates", () => {

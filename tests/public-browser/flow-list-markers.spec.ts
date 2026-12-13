@@ -39,8 +39,8 @@ interface ListOptions {
   indentEm?: number;
   /** 項目の文字の書式。番号も同じ書体・大きさになる。 */
   run?: Block;
-  /** 最初の項目の前に置く、1 行に収まらない式。 */
-  longMath?: boolean;
+  /** 最初の項目に置く、1 行に収まらない式。文字の後か、項目の先頭。 */
+  longMath?: "after" | "first";
   /** 最初の項目に入れ子にするリスト。 */
   nested?: Block;
 }
@@ -56,13 +56,14 @@ const list = (id: string, { markerStyle, start, count = 2, indentEm, run, longMa
   items: Array.from({ length: count }, (_, index) => ({
     type: "listItem",
     id: `${id}_${index}`,
-    children: [
-      { type: "text", text: "項目", ...run },
-      ...(longMath && index === 0 ? [{ type: "mathInline", id: `${id}_math`, tex: LONG_TEX, display: "inline" }] : []),
-    ],
+    children: withLongMath(`${id}_math`, { type: "text", text: "項目", ...run }, index === 0 ? longMath : undefined),
     ...(nested && index === 0 ? { nested: [nested] } : {}),
   })),
 });
+function withLongMath(id: string, text: Block, place: ListOptions["longMath"]): Block[] {
+  const math = { type: "mathInline", id, tex: LONG_TEX, display: "inline" };
+  return place === undefined ? [text] : place === "first" ? [math, text] : [text, math];
+}
 /** 幅の広い番号と、教材が字下げを決めたリスト。 */
 const wideMarkerLists = (name: string): Block[] => [
   paragraph(`${name}_p`),
@@ -90,6 +91,11 @@ const MATERIAL: Block[] = [
   problem("numbered", { lead: wideMarkerLists("numbered"), numbering: { enabled: true, value: 1, fontSize: 12 } }),
   { type: "boxBlock", id: "box", styleId: "simple", blocks: wideMarkerLists("box") },
 ];
+/** 流す形で横に送る長い式と、その番号。 */
+const LONG_MATH_LISTS: Block[] = [
+  list("math", { markerStyle: "parenLowerRoman", start: 8, longMath: "after", nested: list("math_inner", { start: 10, longMath: "first" }) }),
+  list("math_first", { start: 10, longMath: "first" }),
+];
 const COLUMNS: Block = {
   type: "layoutSection",
   id: "section",
@@ -99,22 +105,27 @@ const COLUMNS: Block = {
 /** 紙面では何ページにもまたがり、行の切れ目で切った断片として描かれる。 */
 const LONG_LIST = list("long", { count: 60 });
 
-const FIXED_PITCH_FONT = "Menlo, Monaco, Consolas, monospace";
-/** 等幅の書体では `.` も空白も数字と同じ幅を取り、`1.` や `•` から字下げをはみ出す。番号に書体が届く道ごとに 1 組ずつ。 */
-const FIXED_PITCH_MATERIAL: Block[] = [
-  ...fixedPitchLists("run", { fontFamily: FIXED_PITCH_FONT }),
-  ...fixedPitchLists("bold", { fontFamily: FIXED_PITCH_FONT, marks: ["bold"] }),
-  problem("problem", { prompt: fixedPitchLists("problem"), fontFamily: FIXED_PITCH_FONT }),
-  { type: "boxBlock", id: "box", styleId: "simple", frame: { bodyFontFamily: FIXED_PITCH_FONT }, blocks: fixedPitchLists("box") },
+/** 番号が字下げをはみ出しやすい書体。等幅では `.` も空白も数字と同じ幅を取り、`1.` や `•` からはみ出す。 */
+const WIDE_FONTS: Record<string, { fontFamily: string; marks?: string[] }> = {
+  "a fixed-pitch font": { fontFamily: "Menlo, Monaco, Consolas, monospace" },
+  "Verdana": { fontFamily: "Verdana, sans-serif" },
+  "bold Futura": { fontFamily: 'Futura, "Trebuchet MS", sans-serif', marks: ["bold"] },
+};
+/** 番号に書体が届く道 (項目の文字・問題・囲み) ごとに 1 組ずつ。 */
+const wideFontMaterial = (run: { fontFamily: string }): Block[] => [
+  ...wideFontLists("run", run),
+  ...wideFontLists("bold", { ...run, marks: ["bold"] }),
+  problem("problem", { prompt: wideFontLists("problem"), fontFamily: run.fontFamily }),
+  { type: "boxBlock", id: "box", styleId: "simple", frame: { bodyFontFamily: run.fontFamily }, blocks: wideFontLists("box") },
 ];
 
-function fixedPitchLists(name: string, run?: Block): Block[] {
+function wideFontLists(name: string, run?: Block): Block[] {
   return [
     paragraph(`${name}_p`),
     list(`${name}_decimal`, { count: 10, run }),
     list(`${name}_paren`, { markerStyle: "paren", run }),
-    list(`${name}_roman`, { markerStyle: "parenLowerRoman", count: 8, run }),
-    list(`${name}_upper`, { markerStyle: "parenUpperRoman", count: 8, run }),
+    list(`${name}_roman`, { markerStyle: "parenLowerRoman", count: 8, run, longMath: "after" }),
+    list(`${name}_upper`, { markerStyle: "parenUpperRoman", count: 8, run, longMath: "first" }),
     { ...list(`${name}_bullet`, { run }), listType: "bullet" },
     list(`${name}_outer`, { run, nested: list(`${name}_inner`, { markerStyle: "parenUpperAlpha", run }) }),
   ];
@@ -123,101 +134,121 @@ function fixedPitchLists(name: string, run?: Block): Block[] {
 for (const width of FLOW_WIDTHS) {
   test(`flow HTML draws every list marker whole at ${width}px`, async ({ page }) => {
     const { renderSigmaDocHtml } = await import("@sigma-studio/viewer/server");
-    const { html, errors } = renderSigmaDocHtml(createDocument([...MATERIAL, COLUMNS]));
+    const { html, errors } = renderSigmaDocHtml(createDocument([...MATERIAL, ...LONG_MATH_LISTS, COLUMNS]));
     expect(errors).toEqual([]);
     await openHost(page, width, html);
 
     await expectWholeMarkers(page, "[data-sigma-doc-flow]");
-    // 番号のために左へ広げた分で、ページが横に送れるようにはならない。
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
 
-for (const width of FLOW_WIDTHS) {
-  test(`flow HTML draws every list marker whole in a fixed-pitch font at ${width}px`, async ({ page }) => {
-    const { renderSigmaDocHtml } = await import("@sigma-studio/viewer/server");
-    const { html, errors } = renderSigmaDocHtml(createDocument(FIXED_PITCH_MATERIAL));
-    expect(errors).toEqual([]);
-    // 等幅の `(viii)` は、スマホのページの余白より左へ出る。ここでは画面の端で切れない余白を取る。
-    await openHost(page, width, html, 48);
+for (const [name, run] of Object.entries(WIDE_FONTS)) {
+  for (const width of FLOW_WIDTHS) {
+    test(`flow HTML draws every list marker whole in ${name} at ${width}px`, async ({ page }) => {
+      const { renderSigmaDocHtml } = await import("@sigma-studio/viewer/server");
+      const { html, errors } = renderSigmaDocHtml(createDocument(wideFontMaterial(run)));
+      expect(errors).toEqual([]);
+      // これらの書体の `(viii)` は、スマホのページの余白より左へ出る。ここでは画面の端で切れない余白を取る。
+      await openHost(page, width, html, 48);
 
-    await expectWholeMarkers(page, "[data-sigma-doc-flow]");
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-  });
+      await expectWholeMarkers(page, "[data-sigma-doc-flow]");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    });
+  }
 }
 
 /**
- * 番号のために左へ広げた箱の後始末。広げすぎると、長い式を横に送ったときに中身が枠の線の外へ出て、隣の段では文字に
- * 重なり、クリックや選択も取ってしまう。送っても見える範囲は箱の端で決まるので、箱の端を枠や隣の段と比べる。
+ * 横に送る箱が、枠や段の外へ出ないこと。外へ出ると、送った式が枠の線の外に描かれ、隣の段では文字に重なって、
+ * クリックや選択も取ってしまう。番号が切れないように箱を左へ広げる作りでは、幅の広い書体でこうなる。
+ * 送っても見える範囲は箱の端で決まるので、箱の端を枠や段の端と比べる。
  */
-for (const width of FLOW_WIDTHS) {
-  test(`a scrollable list with wide markers stays inside its frame and column at ${width}px`, async ({ page }) => {
-    const scrollable = (id: string, options: ListOptions = {}) => list(id, {
-      start: 9,
-      longMath: true,
-      nested: list(`${id}_nested`, { markerStyle: "parenLowerRoman", start: 7, longMath: true }),
-      ...options,
-    });
-    const { renderSigmaDocHtml } = await import("@sigma-studio/viewer/server");
-    const { html } = renderSigmaDocHtml(createDocument([
-      problem("framed", { prompt: [paragraph("framed_p"), scrollable("framed_list")], frame: { enabled: true, styleId: "simple" } }),
-      { type: "boxBlock", id: "box", styleId: "simple", blocks: [paragraph("box_p"), scrollable("box_list", { markerStyle: "paren" })] },
-      {
-        type: "layoutSection",
-        id: "section",
-        layout: { columnCount: 2, columnGapMm: 8, columnStartIds: ["left_p", "right_list"] },
-        children: [paragraph("left_p", "左の段の文を右の端まで書いておく。".repeat(40)), scrollable("right_list")],
-      },
-    ]));
-    await openHost(page, width, html);
-
-    const layout = await page.evaluate(() => {
-      const byId = (id: string) => document.querySelector<HTMLElement>(`[data-sigma-doc-id="${id}"]`)!;
-      const rectOf = (element: Element) => element.getBoundingClientRect();
-      const left = rectOf(byId("left_p"));
-      const right = rectOf(byId("right_list"));
-      const sideBySide = left.right <= right.left + 40 && left.top < right.bottom && right.top < left.bottom;
-      // 左の段の右端の帯を上から順に押して、左の段以外に当たるところ。
-      const stolen = sideBySide
-        ? Array.from({ length: Math.floor((Math.min(left.bottom, right.bottom) - left.top - 8) / 6) }, (_, index) => left.top + 4 + index * 6)
-          .filter((y) => y < window.innerHeight)
-          .map((y) => document.elementFromPoint(left.right - 3, y)?.closest("[data-sigma-doc-id]")?.getAttribute("data-sigma-doc-id"))
-          .filter((id) => id !== "left_p")
-        : [];
-      // 外側の項目の文字と番号は、入れ子のリストの箱に覆われていない。
-      const covered = ["framed_list_0", "framed_list_1", "box_list_0", "box_list_1"].filter((id) => {
-        const text = rectOf(byId(id).querySelector("[data-sigma-doc-list-item-text]")!);
-        return [text.left + 4, text.left - 12].some((x) => (
-          document.elementFromPoint(x, text.top + 10)?.closest("li")?.dataset.sigmaDocId !== id
-        ));
+for (const [name, run] of Object.entries<(typeof WIDE_FONTS)[string] | undefined>({ "the body font": undefined, ...WIDE_FONTS })) {
+  for (const width of FLOW_WIDTHS) {
+    test(`long math in a list scrolls inside its frame and column in ${name} at ${width}px`, async ({ page }) => {
+      const scrollable = (id: string): Block => list(id, {
+        markerStyle: "parenLowerRoman",
+        start: 8,
+        run,
+        longMath: "after",
+        nested: list(`${id}_nested`, { start: 9, run, longMath: "first" }),
       });
-      const scrolled = Array.from(document.querySelectorAll<HTMLElement>(".print-list")).map((element) => {
-        element.scrollLeft = 1000;
-        return element.scrollLeft > 0;
-      });
-      return {
-        sideBySide,
-        stolen,
-        covered,
-        scrolled: scrolled.filter(Boolean).length,
-        overflow: [
-          ["framed_list", rectOf(byId("framed_list").closest(".print-problem-area")!).left],
-          ["box_list", rectOf(byId("box")).left],
-          ["right_list", sideBySide ? left.right : 0],
-        ].flatMap(([id, edge]) => {
-          const start = rectOf(byId(id as string)).left;
-          return start < (edge as number) ? [`${id}: ${start} < ${edge}`] : [];
-        }),
-        pageScrollWidth: document.documentElement.scrollWidth,
-      };
-    });
+      const { renderSigmaDocHtml } = await import("@sigma-studio/viewer/server");
+      const { html } = renderSigmaDocHtml(createDocument([
+        problem("framed", { prompt: [paragraph("framed_p"), scrollable("framed_list")], frame: { enabled: true, styleId: "simple" } }),
+        {
+          type: "boxBlock",
+          id: "box",
+          styleId: "simple",
+          ...(run ? { frame: { bodyFontFamily: run.fontFamily } } : {}),
+          blocks: [paragraph("box_p"), scrollable("box_list")],
+        },
+        {
+          type: "layoutSection",
+          id: "section",
+          // 等幅の `(viii)` は字下げから 36px 出て、番号そのものが隣の段にかかる。箱だけを見たいので間を空ける。
+          layout: { columnCount: 2, columnGapMm: name === "a fixed-pitch font" ? 12 : 4, columnStartIds: ["left_p", "right_list"] },
+          children: [paragraph("left_p", "左の段の文を右の端まで書いておく。".repeat(40)), scrollable("right_list")],
+        },
+      ]));
+      await openHost(page, width, html, 64);
 
-    expect(layout.sideBySide).toBe(width > 560);
-    // 横に送れるリストが無ければ何も確かめていない。
-    expect(layout.scrolled).toBeGreaterThan(0);
-    expect(layout).toMatchObject({ stolen: [], covered: [], overflow: [] });
-    expect(layout.pageScrollWidth).toBeLessThanOrEqual(width);
-  });
+      const layout = await page.evaluate(() => {
+        const byId = (id: string) => document.querySelector<HTMLElement>(`[data-sigma-doc-id="${id}"]`)!;
+        const rectOf = (element: Element) => element.getBoundingClientRect();
+        const left = rectOf(byId("left_p"));
+        const right = rectOf(byId("right_list"));
+        const sideBySide = left.top < right.bottom && right.top < left.bottom;
+        // 左の段の右端の帯を上から順に押して、左の段以外に当たるところ。
+        byId("section").scrollIntoView();
+        const visible = rectOf(byId("left_p"));
+        const stolen = sideBySide
+          ? Array.from({ length: Math.floor((visible.height - 8) / 6) }, (_, index) => visible.top + 4 + index * 6)
+            .filter((y) => y > 0 && y < window.innerHeight)
+            .map((y) => document.elementFromPoint(visible.right - 3, y)?.closest("[data-sigma-doc-id]")?.getAttribute("data-sigma-doc-id"))
+            .filter((id) => id !== "left_p")
+          : [];
+        window.scrollTo(0, 0);
+        // 外側の項目の文字と番号は、入れ子のリストの箱に覆われていない。
+        const covered = ["framed_list_0", "framed_list_1", "box_list_0", "box_list_1"].filter((id) => {
+          const item = byId(id);
+          item.scrollIntoView();
+          const text = rectOf(item.querySelector("[data-sigma-doc-list-item-text]")!);
+          return [text.left + 4, text.left - 12].some((x) => (
+            document.elementFromPoint(x, text.top + 10)?.closest("li")?.dataset.sigmaDocId !== id
+          ));
+        });
+        const frames: [string, DOMRect][] = [
+          ["framed_list", rectOf(byId("framed_list").closest(".print-problem-area")!)],
+          ["box_list", rectOf(byId("box"))],
+          ["right_list", rectOf(byId("right_list").parentElement!)],
+        ];
+        const scrollers = frames.flatMap(([id, frame]) => {
+          const list = byId(id);
+          return [list, ...list.querySelectorAll<HTMLElement>("*")]
+            .filter((element) => ["auto", "scroll"].includes(getComputedStyle(element).overflowX))
+            .map((element) => {
+              const box = rectOf(element);
+              return { name: `${id} ${element.className}`, scrolls: element.scrollWidth > element.clientWidth, box: [box.left, box.right], frame: [frame.left, frame.right] };
+            });
+        });
+        return {
+          sideBySide,
+          stolen,
+          covered,
+          scrolling: scrollers.filter(({ scrolls }) => scrolls).length,
+          outside: scrollers.filter(({ box, frame }) => box[0]! < frame[0]! || box[1]! > frame[1]!),
+          pageScrollWidth: document.documentElement.scrollWidth,
+        };
+      });
+
+      expect(layout.sideBySide).toBe(width > 560);
+      // 横に送れる式が無ければ何も確かめていない。右の段の 2 つは、どの幅でも 1 行に収まらない。
+      expect(layout.scrolling).toBeGreaterThanOrEqual(2);
+      expect(layout).toMatchObject({ stolen: [], covered: [], outside: [] });
+      expect(layout.pageScrollWidth).toBeLessThanOrEqual(width);
+    });
+  }
 }
 
 for (const width of PAPER_WIDTHS) {
@@ -300,13 +331,7 @@ async function placeReferenceMarkers(page: Page, rootSelector: string) {
       }
       return true;
     };
-    const textStart = (item: Element) => {
-      const text = document.createTreeWalker(item.querySelector("[data-sigma-doc-list-item-text]")!, NodeFilter.SHOW_TEXT).nextNode()!;
-      const range = document.createRange();
-      range.setStart(text, 0);
-      range.setEnd(text, 1);
-      return range.getBoundingClientRect();
-    };
+    const textStart = (item: Element) => item.querySelector("[data-sigma-doc-list-item-text]")!.getBoundingClientRect();
     /** 番号は文字の始まる線の左、字の大きさの 5 倍まで。 */
     const bandBefore = (rect: DOMRect, fontSize: number) => ({
       left: rect.left + window.scrollX - fontSize * 5,

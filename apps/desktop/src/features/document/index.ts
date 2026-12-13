@@ -7,7 +7,6 @@ export {
   LEGACY_STANDARD_SERIF_FONT_FAMILY,
   resolveDocumentFontFamily,
 } from "./body-font";
-export { mayBeFixedPitchFont } from "./font-pitch";
 export * from "./application";
 export * from "./chart-data";
 export * from "./graph-fill-style";

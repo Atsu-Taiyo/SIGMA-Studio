@@ -4,7 +4,7 @@ import type { SigmaDocument } from "@sigma-studio/viewer";
 
 /**
  * `@sigma-studio/viewer/server` の流す形の HTML を、公開している `styles.css` と一緒にスマホ幅で開く。
- * 1 行に収まらない式は段落の中で横に送り、ページは横に伸びない。数式に添える元の TeX (見えない文字) も
+ * 1 行に収まらない式は段落の中 (リストでは式の中) で横に送り、ページは横に伸びない。数式に添える元の TeX (見えない文字) も
  * ページの幅を超えない。
  */
 const PHONE_WIDTH = 360;
@@ -25,10 +25,13 @@ test("flow HTML keeps long math and its hidden TeX inside a 360px page", async (
   const layout = await page.evaluate(() => {
     const root = document.documentElement;
     const longParagraph = document.querySelector<HTMLElement>('[data-sigma-doc-id="p_long"]');
+    const listMath = document.querySelector<HTMLElement>('[data-sigma-doc-id="li_long"] .math-preview');
     return {
       pageScrollWidth: root.scrollWidth,
       pageClientWidth: root.clientWidth,
       longParagraphScrolls: longParagraph ? longParagraph.scrollWidth > longParagraph.clientWidth : false,
+      listMathScrolls: listMath ? listMath.scrollWidth > listMath.clientWidth && getComputedStyle(listMath).overflowX === "auto" : false,
+      listWordOverflow: Array.from(document.querySelectorAll('[data-sigma-doc-id="li_word"] [data-sigma-doc-list-item-text]'), (text) => text.scrollWidth - text.clientWidth),
       sources: Array.from(document.querySelectorAll<HTMLElement>("[data-sigma-math-source]")).map((source) => {
         const rect = source.getBoundingClientRect();
         return {
@@ -42,10 +45,14 @@ test("flow HTML keeps long math and its hidden TeX inside a 360px page", async (
     };
   });
 
-  // この検査が見たい状況 (段落からはみ出す長い式) になっていること。
+  // この検査が見たい状況 (段落からはみ出す長い式) になっていること。リストでは式だけを送る。
   expect(layout.longParagraphScrolls).toBe(true);
+  expect(layout.listMathScrolls).toBe(true);
   expect(layout.pageClientWidth).toBe(PHONE_WIDTH);
   expect(layout.pageScrollWidth).toBeLessThanOrEqual(layout.pageClientWidth);
+
+  // リストごとは送らないので、区切りのない長い語は折り返す。
+  expect(layout.listWordOverflow).toEqual([0]);
 
   expect(layout.sources.map((source) => source.text)).toEqual([
     `\\(${LONG_TEX}\\)`,
@@ -82,6 +89,10 @@ function createLongMathDocument(): SigmaDocument {
           type: "listItem",
           id: "li_long",
           children: [{ type: "mathInline", id: "m_list", tex: LONG_TEX, display: "inline" }],
+        }, {
+          type: "listItem",
+          id: "li_word",
+          children: [{ type: "text", text: "https://example.com/".padEnd(90, "w") }],
         }],
       },
       {
