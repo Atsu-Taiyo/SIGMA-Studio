@@ -7,9 +7,7 @@ import {
 // 深いパスで引くのは意図的。`@/features/rendering/adapters/svg` の index は
 // react-static-renderers を再輸出しており、index 経由にすると MCP プロセスへ
 // react-dom/server が入る (features/rendering/architecture.test.ts の publicEntrypoints 参照)。
-import {
-  createGraph3DSceneSvg,
-} from "@/features/rendering/adapters/svg/graph3d-scene-svg";
+import { drawGraph3DStill } from "@/features/rendering/adapters/svg/graph3d-still-drawing";
 import type { Graph3DSpec } from "@/features/document";
 
 import { loadAiRenderBridgeInfo, type RenderSvgRequest, type RenderSvgResult } from "../electron/ai-render-bridge";
@@ -36,7 +34,12 @@ export type Graph3DPreviewPngResult =
       height: number;
       warnings: string[];
     }
-  | { source: "none"; warnings: string[] };
+  | {
+      source: "none";
+      warnings: string[];
+      /** The figure can be drawn, but not as authored. Paper draws it and says so, which is no reason to refuse the figure. */
+      inexact?: true;
+    };
 
 /**
  * How much finer than the document box the picture is drawn.
@@ -71,15 +74,24 @@ export async function renderGraph3DPreviewPng(
       continue;
     }
 
-    const drawing = createGraph3DSceneSvg(spec, { width, height });
-    if (!drawing) {
-      warnings.push("3D図版を描画できませんでした。specのカメラとサイズを確認してください。");
-      return { source: "none", warnings };
-    }
+    const drawing = drawGraph3DStill(spec, { width, height });
     if (drawing.svg === null) {
-      warnings.push("3D図版の面数が多すぎるため静止画を作成しませんでした。resolutionを下げてください。");
+      warnings.push(drawing.problems.some(({ kind }) => kind === "tooDense")
+        ? "3D図版の面数が多すぎるため静止画を作成しませんでした。要素を減らしてください。"
+        : "3D図版を描画できませんでした。specのカメラとサイズを確認してください。");
       return { source: "none", warnings };
     }
+    // Stored, the picture would count as the current one everywhere, the printed page included. Parts
+    // that cannot be computed are in the tool result already (`sceneIssues`), and no picture has them.
+    const rough = drawing.problems.flatMap((problem) => problem.kind === "rough" ? [problem.part] : []);
+    const unseen = drawing.problems.flatMap((problem) => problem.kind === "unseen" ? [problem.part] : []);
+    if (rough.length > 0) {
+      warnings.push(`3D図版の要素(${rough.join("、")})の形を保って描ける細かさにならないため静止画を作成しませんでした。要素を減らすか、薄い部分を厚くしてください。`);
+    }
+    if (unseen.length > 0) {
+      warnings.push(`3D図版の要素(${unseen.join("、")})が何も写らないため静止画を作成しませんでした。式に合う点が範囲の中に無いか、範囲に対して小さすぎる可能性があります。式と範囲(bounds)、解像度(resolution)を確認してください。`);
+    }
+    if (rough.length > 0 || unseen.length > 0) return { source: "none", warnings, inexact: true };
 
     const rasterized = await rasterize(deps, drawing.svg, width, height, warnings, appBridgeAvailable, fallback);
     if (!rasterized) {

@@ -149,16 +149,21 @@ ${pageLayout}
 `;
 }
 
+/**
+ * `expandMacros` writes the text of the document macros in the formulas and declares none. An export that hides
+ * part of the material sets it: the definitions may state the hidden answers.
+ */
 export async function createTexProject(
   output: Awaited<ReturnType<typeof renderTexOutputSession>>,
   size: Pick<PdfOutputSessionExpectation, "pageWidthMm" | "pageHeightMm">,
   preamble: string,
-  fontDirectory = path.join(__dirname, "tex-fonts"),
+  { expandMacros = false, fontDirectory = path.join(__dirname, "tex-fonts") }: { expandMacros?: boolean; fontDirectory?: string } = {},
 ): Promise<Buffer> {
   const zip = new JSZip();
   const characters = await readTexCharacters(fontDirectory);
   const math = createNativeTexMath(preamble, characters);
-  const main = mainSource(size, math.declarations);
+  const main = mainSource(size, expandMacros ? "" : math.declarations);
+  const styled = (source: string) => applyMathTypesetStyle(source, resolveMathTypesetStyle());
   const list = [tex`\SigmaCheckFile{\jobname.tex}{${md5(main)}}`];
   const paperHeight = size.pageHeightMm * 96 / 25.4;
   for (const [index, runs] of output.pages.entries()) {
@@ -166,10 +171,9 @@ export async function createTexProject(
     list.push("\\begingroup");
     const lines = runs.map((run, runIndex) => {
       if (run.kind === "text") return renderRun(run, textLiteral(run.source, characters.text));
-      const native = math.formula(run.source);
-      if (native !== null) {
-        return renderRun(run, tex`\(${applyMathTypesetStyle(native, resolveMathTypesetStyle())}\)`);
-      }
+      // The editor styles a formula before its macros expand, so a matrix inside a macro keeps its own style.
+      const native = expandMacros ? math.formula(styled(run.source), { expand: true }) : math.formula(run.source);
+      if (native !== null) return renderRun(run, tex`\(${expandMacros ? native : styled(native)}\)`);
       const replacement = `formulas/page-${index + 1}-formula-${runIndex + 1}.tex`;
       const comment = run.source.replace(/\^\^/g, "^ ^").split(/[\r\n\u2028\u2029]/).map(line => "% " + line).join("\n");
       const template = "% Replace the square with a native LaTeX expression. Original source:\n" + comment + "\n" + tex`\(\square\)` + "\n";

@@ -372,18 +372,28 @@ const hides = (declaration) =>
   (declaration.property === "display" && csstree.generate(declaration.value).trim().toLowerCase() === "none") ||
   (declaration.property === "visibility" && csstree.generate(declaration.value).trim().toLowerCase() === "hidden");
 
-/** セレクタの最後の複合セレクタ (対象の要素) にあるクラス。 */
+/** CSS の宣言が入力の案内を描くか。印刷・PDF では `.paged-render [data-placeholder]::before` がまとめて隠す。 */
+const drawsGuide = (declaration) => declaration.property === "content" && /\battr\(\s*data-placeholder\b/.test(csstree.generate(declaration.value));
+
+/** 中身が空の要素だけに当たるセレクタの部分。`br.ProseMirror-trailingBreak` は ProseMirror が空の欄に置く改行。 */
+const EMPTY_ONLY = /^\[data-empty=|:empty\b|\.ProseMirror-trailingBreak:only-child/;
+
+/**
+ * セレクタの最後の複合セレクタ (対象の要素) にあるクラス。空のときだけ当たるものは、中身があれば印刷される教材の部品
+ * (枠のタイトル・数式など) なので、編集画面だけの印や案内には数えない。
+ */
 function subjectClasses(selector) {
   let last = [];
   selector.children.forEach((node) => {
     last = node.type === "Combinator" ? [] : [...last, node];
   });
+  if (last.some((node) => EMPTY_ONLY.test(csstree.generate(node)))) return [];
   return last.filter(({ type }) => type === "ClassSelector").map(({ name }) => name);
 }
 
 /**
  * 印刷で隠すクラス。編集画面の CSS (共有の紙面の CSS と値の定義のファイルを除く src の CSS) で、`.paged-render …`
- * (印刷・PDF の描画) か `@media print` の中で display: none・visibility: hidden にするルールの、対象の要素のクラス。
+ * (印刷・PDF の描画) か `@media print` の中で display: none・visibility: hidden にするルールと、入力の案内を描くルールの、対象の要素のクラス。
  * 印刷・PDF は編集画面と同じ PageCanvasEditor で紙面を描くので、編集画面だけの印や案内はここで隠している。
  */
 function printHiddenClasses() {
@@ -395,10 +405,11 @@ function printHiddenClasses() {
     csstree.walk(csstree.parse(readDesktop(file)), {
       visit: "Rule",
       enter(rule) {
-        if (rule.prelude.type !== "SelectorList" || !rule.block.children.some(hides)) return;
+        const guide = rule.block.children.some(drawsGuide);
+        if (rule.prelude.type !== "SelectorList" || !(guide || rule.block.children.some(hides))) return;
         const print = this.atrule?.name === "media" && /\bprint\b/i.test(csstree.generate(this.atrule.prelude ?? { type: "Raw", value: "" }));
         rule.prelude.children.forEach((selector) => {
-          if (print || /^\.paged-render\s/.test(csstree.generate(selector))) for (const name of subjectClasses(selector)) hidden.add(name);
+          if (guide || print || /^\.paged-render\s/.test(csstree.generate(selector))) for (const name of subjectClasses(selector)) hidden.add(name);
         });
       },
     });
@@ -424,6 +435,8 @@ test("the shared document surface CSS styles no class that print hides as an edi
   const hidden = printHiddenClasses();
   // 見つけ方そのものの確かめ: 編集記号、空の段落の案内、改ページの印、グラフの表示範囲外の案内は、印刷で隠している。
   for (const name of ["text-formatting-mark", "is-editor-empty", "page-break-marker", "graph2d-visibility-warning"]) assert.ok(hidden.has(name), name);
+  // 枠のタイトルと数式は、空のときだけ隠す教材の部品。見た目は共有の紙面の CSS に置く。
+  for (const name of ["sigma-doc-box-title", "math-preview"]) assert.ok(!hidden.has(name), name);
   const surface = readDesktop(SURFACE_FILE);
   assert.deepEqual(printHiddenClassesStyledIn(surface, hidden), [], `${SURFACE_FILE} に編集画面だけの見た目がある。エディタの CSS に移してトークンで書く`);
   assert.deepEqual(printHiddenClassesStyledIn(`${surface}\n.ProseMirror p .text-formatting-mark::after { color: var(--doc-ink); }\n`, hidden), ["text-formatting-mark"]);

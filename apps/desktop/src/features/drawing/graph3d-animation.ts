@@ -88,6 +88,24 @@ export function buildGraph3DAnimationTimeline(
   return { loopMs, frames };
 }
 
+/**
+ * Which frame the stored loop starts with: the first, unless it lacks a part of the figure, which a still
+ * view of the loop would then lack as well. The next choice is the one nearest the authored values among
+ * `whole`, the indexes of the frames that have every part. Null when there is none.
+ */
+export function findGraph3DAnimationStart(
+  spec: Graph3DSpec,
+  { frames }: Graph3DAnimationTimeline,
+  whole: readonly number[],
+): number | null {
+  if (whole.length === 0) return null;
+  if (whole.includes(0)) return 0;
+  const distance = (index: number) => graph3DPageAnimationParameters(spec).reduce((total, { name, value, min, max }) => (
+    total + Math.abs(frames[index]!.overrides[name]! - value) / Math.max(max - min, Number.EPSILON)
+  ), 0);
+  return whole.reduce((nearest, index) => distance(index) < distance(nearest) ? index : nearest);
+}
+
 /** Frames a material of this size may spend before the pixel budget is used up. */
 export function graph3DAnimationMaxFrames(width: number, height: number): number {
   const perFrame = Math.max(1, Math.round(width) * Math.round(height));

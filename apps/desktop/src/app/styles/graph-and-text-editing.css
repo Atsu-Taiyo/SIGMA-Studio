@@ -1171,10 +1171,6 @@
   line-height: inherit;
 }
 
-:is(.box-frame--title-split, .box-frame--title-split > .sigma-doc-box-content) > .sigma-doc-box-subtitle:is(:empty, :has(> br.ProseMirror-trailingBreak:only-child))::before {
-  content: "サブタイトル";
-}
-
 /* 見出しの境界つまみ。中身は tiptap の widget (`box-split-handle.ts`)。欄の幅の比をドラッグで変える。 */
 .sigma-doc-box-split-handle {
   position: absolute;

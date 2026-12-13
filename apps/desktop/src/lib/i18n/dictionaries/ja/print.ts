@@ -2,7 +2,7 @@ export const print = {
   texProject: {
     instructions: String.raw`SIGMA Studio 編集用TeX
 
-ZIPを展開し、pages/page-001.tex などを編集してください。各行の最後の引数が本文または数式です。教材独自のマクロは main.tex に SigmaUser で始まる名前で収録しています。
+ZIPを展開し、pages/page-001.tex などを編集してください。各行の最後の引数が本文または数式です。教材独自のマクロは main.tex に SigmaUser で始まる名前で収録しています。問題・解答・コメントのどれかを隠して書き出したときは、マクロを展開して書き、定義は収録しません。
 main.tex のあるフォルダーで次のコマンドを実行すると main.pdf ができます。
 
   lualatex -halt-on-error main.tex
@@ -17,7 +17,7 @@ Debian・Ubuntu では apt install texlive-luatex texlive-latex-recommended で�
 
 各行・式は元の開始位置と幅に収めます。行を増やす場合は SigmaPlace を追加し、座標を調整してください。図・罫線は artwork.pdf にあります。未編集ページは reference.pdf の紙面を等倍で使用し、ページの TeX を編集するとそのページを組み直します。main.tex を編集すると全ページを組み直します。常に再組版するには main.tex の \SigmaReuseLayouttrue を \SigmaReuseLayoutfalse に変更します。
 
-formulas/ がある場合は、標準の組版に移せなかった式 (Web専用の書き方、書きかけの式、LuaLaTeXにない色や表の形、同梱の書体にない文字など) を収録しています。ファイル先頭のコメントが原式です。末尾の数式を書き換えると、元の描画を新しい式で置き換えられます。`,
+formulas/ がある場合は、標準の組版に移せなかった式 (Web専用の書き方、書きかけの式、マクロを展開すると形が変わる式、LuaLaTeXにない色や表の形、同梱の書体にない文字など) を収録しています。ファイル先頭のコメントが原式です。末尾の数式を書き換えると、元の描画を新しい式で置き換えられます。`,
   },
   toolbar: {
     title: "PDFプレビュー",
@@ -58,6 +58,20 @@ formulas/ がある場合は、標準の組版に移せなかった式 (Web専�
     texSavedBody: "ZIPを展開し、pages 内の本文・数式を編集し、main.tex を LuaLaTeX でコンパイルしてください。",
     savedTitle: "PDFを保存しました",
     savedBody: "PDFをこのPCに保存しました。",
+  },
+  figureProblems: {
+    title: "確認が必要な図があります",
+    onPage: "{{page}}ページの{{figure}}: {{message}}",
+    only: "3D図",
+    numbered: "3D図{{number}}（{{area}}）",
+    area: {
+      topLeft: "左上", top: "上", topRight: "右上",
+      left: "左", center: "中央", right: "右",
+      bottomLeft: "左下", bottom: "下", bottomRight: "右下",
+    },
+    showAll: "{{count}}件すべてを見る",
+    showFewer: "折りたたむ",
+    close: "知らせを閉じる",
   },
   pagination: {
     page: "ページ {{page}} / {{total}}",

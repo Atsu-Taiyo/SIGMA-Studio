@@ -194,7 +194,9 @@ import {
   getTopmostBodyModeOverlayHit,
   materializeEmptyProblemAreaOverlayAnchors,
 } from "./page-canvas/overlay-anchor-materialization";
-import { OverlayCanvasEditor } from "./page-canvas/overlay-editor-surface";
+import { Graph3DPictureFinisher, OverlayCanvasEditor } from "./page-canvas/overlay-editor-surface";
+import type { Graph3DPictureRequests } from "./overlay-canvas/graph3d-picture";
+import { Graph3DPictureRequestsContext } from "./overlay-canvas/graph3d-picture-requests";
 import { BlockCommentBackground,OverlayPreview } from "./page-canvas/overlay-preview";
 import { ColumnGuides,getBodyVerticalSnapGuides,PageBreakMarker } from "./page-canvas/page-chrome";
 import {
@@ -370,6 +372,7 @@ function PageCanvasEditorImpl({
   onReplaceTextFlow,
   onPageLayoutChange,
   onOverlayChange,
+  onGraph3DPicture,
   onOverlayImagesRequest,
   materials = [],
   onMaterialInsert,
@@ -727,6 +730,19 @@ const {
   const pageOverlayEditing = isWhiteboard || overlayEditing || (hasOverlayRequest && !runningRegionEditKind);
   const activeRunningRegionOverlayEditing = runningRegionOverlayEditing && !!runningRegionEditKind;
   const isOverlayEditing = pageOverlayEditing || activeRunningRegionOverlayEditing;
+  const [graph3DPictureRequests] = useState<Graph3DPictureRequests>(() => new Map());
+  const [canvasWasOpened, setCanvasWasOpened] = useState(false);
+  if (isOverlayEditing && !canvasWasOpened) setCanvasWasOpened(true);
+  // The figure layers no canvas has open: an open one takes the pictures of its figures itself.
+  const closedOverlaySnapshots = [
+    pageOverlayEditing ? undefined : layout.overlay?.overlaySnapshot,
+    ...(["header", "footer"] as const).map((kind) => (
+      activeRunningRegionOverlayEditing && runningRegionEditKind === kind ? undefined : layout[kind]?.overlay?.overlaySnapshot
+    )),
+  ];
+  const graph3DPictureFinisher = onGraph3DPicture && canvasWasOpened && (
+    <Graph3DPictureFinisher requests={graph3DPictureRequests} snapshots={closedOverlaySnapshots} onStore={onGraph3DPicture} />
+  );
   const handleBodyOverlayModeStatusChange = useCallback((status: OverlayModeStatus) => {
     setBodyOverlayModeStatus(status);
     onOverlayModeStatusChange?.(status);
@@ -3079,6 +3095,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
 
   if (isWhiteboard) {
     return (
+      <Graph3DPictureRequestsContext.Provider value={graph3DPictureRequests}>
+      {graph3DPictureFinisher}
       <section className="page-mode whiteboard-mode" style={pageStyle}>
         <EmbeddedDocumentFonts snapshot={document.pageLayout?.overlay?.overlaySnapshot} resolveFonts={resolveApplicationFonts} />
         <div className="page-stack whiteboard-page-stack">
@@ -3219,6 +3237,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           />
         )}
       </section>
+      </Graph3DPictureRequestsContext.Provider>
     );
   }
 
@@ -3226,6 +3245,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     <ProblemNumberingProvider numbers={problemNumbers}>
     <ProblemDisplayProvider display={problemDisplay}>
     <EditorExtensionProvider value={editorExtensions}>
+    <Graph3DPictureRequestsContext.Provider value={graph3DPictureRequests}>
+      {graph3DPictureFinisher}
       <EmbeddedDocumentFonts snapshot={document.pageLayout?.overlay?.overlaySnapshot} resolveFonts={resolveApplicationFonts} />
       <TextRunSelectionOverlay />
       <section
@@ -4173,6 +4194,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
         </ContextMenu>
       )}
       </section>
+    </Graph3DPictureRequestsContext.Provider>
     </EditorExtensionProvider>
     </ProblemDisplayProvider>
     </ProblemNumberingProvider>

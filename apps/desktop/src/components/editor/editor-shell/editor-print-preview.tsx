@@ -1,9 +1,10 @@
 "use client";
 
+import { FigureProblemsToast } from "@/components/print/FigureProblems";
 import { PdfExportErrorToast } from "@/components/print/PdfExportErrorToast";
 import { ModalFrame } from "@/components/ui/Modal";
 import { PrintPreviewToolbar,resolveDrawerExportUnavailableReason,shouldOfferExternalPrintWindow } from "@/components/print/PrintPreviewToolbar";
-import { PagedRenderSurface } from "@/components/print/paged-render/PagedRenderSurface";
+import { PagedRenderSurface, type PagedRenderStateSnapshot } from "@/components/print/paged-render/PagedRenderSurface";
 import { type SigmaDocument } from "@/features/document";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { type Translate } from "@/lib/i18n";
@@ -14,7 +15,7 @@ interface EditorPrintPreviewProps {
   previewOpen: boolean;
   document: SigmaDocument;
   problemDisplay?: ComponentProps<typeof PagedRenderSurface>["problemDisplay"];
-  renderState: { state: ComponentProps<typeof PrintPreviewToolbar>["renderState"]; pageCount: number };
+  renderState: Pick<PagedRenderStateSnapshot, "state" | "pageCount" | "problems">;
   pdfExporting: boolean;
   exportError: string | null;
   onDismissExportError: () => void;
@@ -65,18 +66,18 @@ export function EditorPrintPreview({ format, previewOpen, document, problemDispl
         <PagedRenderSurface
           document={document}
           profile="teacher"
-          problemDisplay={isDesktopApp && !isEmbedded && format === "pdf" ? problemDisplay : undefined}
+          problemDisplay={isDesktopApp && !isEmbedded ? problemDisplay : undefined}
           onRenderStateChange={onRenderStateChange}
         />
       </div>
-      {exportError && !pdfExporting && (
+      {exportError && !pdfExporting ? (
         <PdfExportErrorToast
           message={exportError}
           retryDisabled={renderState.state !== "ready"}
           onRetry={onExport}
           onClose={onDismissExportError}
         />
-      )}
+      ) : <FigureProblemsToast problems={renderState.problems} />}
     </ModalFrame>
   );
 }

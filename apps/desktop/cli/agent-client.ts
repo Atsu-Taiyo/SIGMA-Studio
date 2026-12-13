@@ -6,11 +6,13 @@ import path from "node:path";
 import { stdin } from "node:process";
 import { z } from "zod";
 import { CollaborationHttpError, readResponseJson, responseError } from "@/features/collaboration/client/transport";
+import { COLLABORATION_PROTOCOL } from "@/features/collaboration/model/protocol";
 import { durableWrite } from "../electron/collaboration/journal";
 import type { parseSharedImage } from "../electron/collaboration/shared-assets";
+import desktopPackage from "../package.json";
+import { cliContractFiles, compareServerContract, ServerContractSchema, type ContractComparison, type ServerContract } from "./server-contract";
 
 declare const __SIGMA_CLI_COLLABORATION_URL__: string | null;
-declare const __SIGMA_CLI_SERVER_REVISION__: string | null;
 
 const ServerRevisionSchema = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/u);
 const IdentitySchema = z.object({
@@ -27,7 +29,9 @@ export type AgentIdentity = z.infer<typeof IdentitySchema>;
 
 export class AgentCliError extends Error {
   /** `nextAction`: what to do for this failure in particular, in place of the code's usual advice. */
-  constructor(readonly code: string, message: string, readonly nextAction?: string) {
+  constructor(
+    readonly code: string, message: string, readonly nextAction?: string, readonly details?: Readonly<Record<string, unknown>>,
+  ) {
     super(message);
   }
 }
@@ -73,7 +77,8 @@ export function trackServerFailures<T>(callback: (lastFailure: () => ServerFailu
   return lastServerFailure.run(slot, () => callback(() => slot.failure));
 }
 
-async function tracked<T>(request: () => Promise<T>): Promise<T> {
+/** Runs one request to the server, and whatever the CLI must check of its answer, so `trackServerFailures` sees how it ended. */
+export async function tracked<T>(request: () => Promise<T>): Promise<T> {
   const slot = lastServerFailure.getStore();
   try {
     const result = await request();
@@ -170,14 +175,94 @@ function agentServerOrigin(): string {
   }
 }
 
-function configuredServerRevision(): string {
-  const configured = process.env.SIGMA_COLLABORATION_REVISION
-    ?? (typeof __SIGMA_CLI_SERVER_REVISION__ === "string" ? __SIGMA_CLI_SERVER_REVISION__ : null);
-  const revision = ServerRevisionSchema.safeParse(configured);
+/**
+ * The one deployment a developer or a test has checked by hand. With it, the revision alone decides and
+ * the server's contract is not read. A distributed `sigma.cjs` has none: every deployment changes it.
+ */
+function pinnedServerRevision(): string | undefined {
+  const pinned = process.env.SIGMA_COLLABORATION_REVISION?.trim();
+  if (!pinned) return undefined;
+  const revision = ServerRevisionSchema.safeParse(pinned);
   if (!revision.success) {
-    throw new AgentCliError("SERVER_REVISION_REQUIRED", "この CLI と互換性を確認したサーバーの revision を SIGMA_COLLABORATION_REVISION に指定してください。");
+    throw new AgentCliError("SERVER_REVISION_INVALID", "SIGMA_COLLABORATION_REVISION の値がサーバーの revision の形ではありません。");
   }
   return revision.data;
+}
+
+/**
+ * Reads what the server tells anyone. The agent token stays out: the server refuses it on these routes.
+ * No answer is told apart from an unusable one, because only the first is worth trying again.
+ */
+async function readPublicRoute<T>(origin: string, route: "/contract" | "/health", schema: z.ZodType<T>): Promise<T> {
+  const unavailable = (reason: string) => new AgentCliError("SERVER_CONTRACT_UNAVAILABLE",
+    `接続先のサーバーと互換があるかを、まだ確かめられていません（${route} の応答を得られませんでした: ${reason}）。互換が無いという意味ではありません。書き込みの前に止めました。`);
+  const unreadable = (reason: string) => new AgentCliError("SERVER_CONTRACT_UNREADABLE",
+    `接続先のサーバーと互換があるかを確かめられません（${route} の応答を使えません: ${reason}）。書き込みの前に止めました。`);
+  const response = await fetch(new URL(route, origin), { redirect: "error", signal: AbortSignal.timeout(30_000) })
+    .catch(() => { throw unavailable("通信できません"); });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw ([408, 429].includes(response.status) || response.status >= 500 ? unavailable : unreadable)(`HTTP ${response.status}`);
+  }
+  const body = await readResponseJson<unknown>(response, 1024 * 1024, () => { throw unavailable("通信が途中で切れました"); })
+    .catch((error: unknown) => { throw error instanceof AgentCliError ? error : unreadable("JSON として読めません"); });
+  const result = schema.safeParse(body);
+  if (!result.success) throw unreadable("形が違います");
+  return result.data;
+}
+
+const REPLACE_CLI = "新しい sigma.cjs に替えてから、同じ引数で実行し直してください。";
+const SERVER_BEHIND = "サーバーの更新がまだの可能性があるので、利用者に伝えてください。";
+
+function contractMismatch(result: Extract<ContractComparison, { compatible: false }>, server: ServerContract): AgentCliError {
+  const what = "protocol" in result
+    ? `共同編集のプロトコルの版が CLI は ${COLLABORATION_PROTOCOL}、サーバーは ${result.protocol} です`
+    : `サーバーが教材を扱うファイルのうち ${result.differing.length} 件が、この CLI の内容と違い、サーバーが受け付ける内容にも入っていません`;
+  const older = result.older === "cli" ? "CLI のほうが古いと考えられます。"
+    : result.older === "server" ? "サーバーのほうが古いと考えられます。"
+      : "CLI とサーバーのどちらが古いかは、この情報だけでは決められません。";
+  return new AgentCliError("SERVER_CONTRACT_MISMATCH",
+    `この CLI (${desktopPackage.version}) は、接続先のサーバーと互換がありません。${what}。${older}このまま編集すると内容の一部が失われるおそれがあるので、書き込みの前に止めました。`,
+    result.older === "cli" ? REPLACE_CLI
+      : result.older === "server" ? SERVER_BEHIND
+        : `配布されている最新の sigma.cjs に替えてください。すでに最新なら、${SERVER_BEHIND}`,
+    {
+      cliVersion: desktopPackage.version,
+      olderSide: result.older ?? "unknown",
+      ...(server.publicCommit ? { serverPublicCommit: server.publicCommit } : {}),
+      ...("differing" in result ? { differingFiles: result.differing.slice(0, 10), differingFileCount: result.differing.length } : {}),
+    });
+}
+
+const HealthSchema = z.object({ protocol: z.number().int().positive(), revision: ServerRevisionSchema });
+
+/**
+ * The one judgement of whether this CLI may use the server at `origin`: connecting, every write and
+ * `sigma check-server` all ask here. It reads both public routes, because a server deployed on 2026-12-13 or
+ * earlier names its protocol only at `/health`. Where both name one, the one this CLI does not speak counts.
+ */
+async function checkServerContract(origin: string) {
+  const own = cliContractFiles();
+  if (!own) {
+    throw new AgentCliError("CLI_CONTRACT_MISSING", "この CLI には、サーバーとの互換を確かめるための記録が入っていません。");
+  }
+  const [contract, health] = await Promise.all([
+    readPublicRoute(origin, "/contract", ServerContractSchema), readPublicRoute(origin, "/health", HealthSchema),
+  ]);
+  const protocol = [contract.protocol, health.protocol].find((named) => named !== undefined && named !== COLLABORATION_PROTOCOL);
+  const result = compareServerContract({ ...contract, protocol }, own);
+  if (!result.compatible) throw contractMismatch(result, contract);
+  return { ...health, ...result, publicCommit: contract.publicCommit };
+}
+
+/** What `sigma check-server` reports, from the two routes the server answers to anyone. It needs no token. */
+export async function checkServer() {
+  const server = agentServerOrigin();
+  const { protocol, revision, files, updated, publicCommit } = await checkServerContract(server);
+  return {
+    server, protocol, revision,
+    contract: { compatible: true, files, updatedFiles: updated, ...(publicCommit ? { publicCommit } : {}) },
+  };
 }
 
 export class AgentClient {
@@ -230,12 +315,13 @@ export class AgentClient {
     return readResponseJson<T>(await this.request(route, init), limit);
   }
 
+  /** Who the token speaks for, once the server is known to be compatible. Every write asks again right before it. */
   whoami(): Promise<AgentIdentity> {
     return tracked(() => this.#whoami());
   }
 
   async #whoami(): Promise<AgentIdentity> {
-    const expected = configuredServerRevision();
+    const pinned = pinnedServerRevision();
     const response = await this.json<unknown>("/agent/whoami", 64 * 1024).catch((error: unknown) => {
       // A server deployed before agent tokens (Internal #40) has no such route and answers 404.
       if (error instanceof CollaborationHttpError && error.status === 404 && ["NOT_FOUND", "HTTP_404"].includes(error.message)) {
@@ -245,8 +331,11 @@ export class AgentClient {
     });
     const result = IdentitySchema.safeParse(response);
     if (!result.success) throw new AgentCliError("INVALID_AGENT_RESPONSE", "共同編集サーバーの認証応答が不正です。");
-    if (result.data.serverRevision !== expected) {
-      throw new AgentCliError("SERVER_REVISION_MISMATCH", `この CLI が使うサーバー revision は ${expected} です。接続先は ${result.data.serverRevision} です。互換のある CLI を使ってください。`);
+    if (pinned === undefined) {
+      // Asked each time: a server deployed since the last check may run other files.
+      await checkServerContract(this.origin);
+    } else if (result.data.serverRevision !== pinned) {
+      throw new AgentCliError("SERVER_REVISION_MISMATCH", `SIGMA_COLLABORATION_REVISION で指定したサーバー revision は ${pinned} ですが、接続先は ${result.data.serverRevision} です。`);
     }
     return result.data;
   }

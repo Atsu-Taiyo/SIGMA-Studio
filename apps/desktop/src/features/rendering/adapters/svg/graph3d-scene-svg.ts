@@ -11,8 +11,7 @@ import {
 import {
   buildGraph3DSceneGeometry,
   createGraph3DRenderSpec,
-  graph3DBoundedSolidResolution,
-  graph3DPrimitiveRingSamples,
+  estimateGraph3DSampleCells,
   type Graph3DMeshGeometry,
   type Graph3DPoint3,
   type Graph3DRenderQuality,
@@ -72,6 +71,12 @@ export interface Graph3DSceneSvgResult {
   truncated: boolean;
 }
 
+/** What one sampled figure came to: its picture, or how far it has to be thinned out to have one. */
+export type Graph3DScenePainting =
+  | { svg: string; scene: Graph3DSceneGeometry }
+  /** `fit` multiplies the figure's density (below 1) to bring it near the budget it broke. */
+  | { svg: null; fit: number };
+
 export interface Graph3DSceneSvgOptions {
   width: number;
   height: number;
@@ -117,11 +122,6 @@ export const MAX_GRAPH3D_HEADLESS_SAMPLES = 48;
  */
 export const MAX_GRAPH3D_HEADLESS_SAMPLE_CELLS = 400_000;
 
-/** The samplers' own fallbacks, used only to estimate the cost of an unstated density. */
-const DEFAULT_ESTIMATED_RESOLUTION = 22;
-const DEFAULT_ESTIMATED_SAMPLES = 36;
-const BOX_PRIMITIVE_TRIANGLES = 12;
-
 /** Screen radius of a bare vertex, in px. */
 const POINT_RADIUS_PX = 2;
 const LINE_WIDTH_PX = 1;
@@ -155,12 +155,26 @@ export function createGraph3DSceneSvg(
   // The ceiling is put on the authored density first and the quality factor applied to what is
   // left: capping afterwards would let an authored 128 arrive as a proportional 83 and march a
   // single solid past the whole picture's triangle budget on its own.
-  const renderSpec = createGraph3DRenderSpec(
-    clampGraph3DHeadlessResolution(spec),
-    options.quality ?? "balanced",
+  const painting = paintGraph3DScene(
+    createGraph3DRenderSpec(clampGraph3DHeadlessResolution(spec), options.quality ?? "balanced"),
+    { width, height },
   );
-  if (estimateGraph3DSampleCells(renderSpec) > MAX_GRAPH3D_HEADLESS_SAMPLE_CELLS) {
-    return { svg: null, width, height, truncated: true };
+  return painting && { svg: painting.svg, width, height, truncated: painting.svg === null };
+}
+
+/**
+ * Paints a figure at exactly the density it carries. Null when the scene cannot be computed.
+ *
+ * Sampling cost is cubic in a marched solid's resolution and its faces are quadratic, which is what
+ * `fit` inverts. A surface costs less than that, so one step may not be enough.
+ */
+export function paintGraph3DScene(
+  renderSpec: Graph3DSpec,
+  size: { width: number; height: number },
+): Graph3DScenePainting | null {
+  const cells = estimateGraph3DSampleCells(renderSpec);
+  if (cells > MAX_GRAPH3D_HEADLESS_SAMPLE_CELLS) {
+    return { svg: null, fit: Math.cbrt(MAX_GRAPH3D_HEADLESS_SAMPLE_CELLS / cells) };
   }
 
   let scene: Graph3DSceneGeometry;
@@ -169,9 +183,18 @@ export function createGraph3DSceneSvg(
   } catch {
     return null;
   }
+  return paintGraph3DSceneGeometry(renderSpec, scene, size);
+}
 
-  if (countScenePrimitives(scene) > MAX_GRAPH3D_SVG_PRIMITIVES) {
-    return { svg: null, width, height, truncated: true };
+/** Paints meshes already at hand, on the axes, grid and background of `renderSpec`. */
+export function paintGraph3DSceneGeometry(
+  renderSpec: Graph3DSpec,
+  scene: Graph3DSceneGeometry,
+  { width, height }: { width: number; height: number },
+): Graph3DScenePainting {
+  const primitives = countScenePrimitives(scene);
+  if (primitives > MAX_GRAPH3D_SVG_PRIMITIVES) {
+    return { svg: null, fit: Math.sqrt(MAX_GRAPH3D_SVG_PRIMITIVES / primitives) };
   }
 
   const view = renderSpec.view;
@@ -201,7 +224,7 @@ export function createGraph3DSceneSvg(
     "</svg>",
   ].join("");
 
-  return { svg, width, height, truncated: false };
+  return { svg, scene };
 }
 
 /**
@@ -251,47 +274,6 @@ export function clampGraph3DHeadlessResolution(spec: Graph3DSpec): Graph3DSpec {
       region.kind === "objectIntersection" ? capResolution(region) : region
     )),
   };
-}
-
-/**
- * Roughly how many grid points the figure will evaluate, in the units each sampler works in.
- *
- * An upper bound, not a measurement: the point is to refuse an unreasonable figure before paying
- * for it, and every unstated density falls back to the sampler's own modest default so an
- * ordinary spec is never rejected by a pessimistic guess.
- */
-function estimateGraph3DSampleCells(spec: Graph3DSpec): number {
-  const samplesOf = (range: Graph3DExpressionRange | undefined) => range?.samples ?? DEFAULT_ESTIMATED_SAMPLES;
-  const objects = spec.objects.reduce((total, object) => {
-    switch (object.kind) {
-      case "implicitSurface":
-        return total + (object.resolution ?? DEFAULT_ESTIMATED_RESOLUTION) ** 3;
-      case "boundedSolid":
-        return total + graph3DBoundedSolidResolution(object) ** 3;
-      case "parametricSurface":
-        return total + samplesOf(object.u) * samplesOf(object.v);
-      case "parametricCurve":
-        return total + samplesOf(object.range);
-      case "solidOfRevolution":
-        return total + samplesOf(object.axisRange) * samplesOf(object.angleRange);
-      case "primitive":
-        // A box is 12 triangles whatever the resolution says; a curved one derives its ring from
-        // its own radius when nothing was authored, so an ordinary solid is charged what it costs.
-        return object.primitive === "box"
-          ? total + BOX_PRIMITIVE_TRIANGLES
-          : total + graph3DPrimitiveRingSamples(1, object.resolution) ** 2;
-      case "polyhedron":
-        return total + object.vertices.length + object.faces.length;
-      default:
-        return total + 1;
-    }
-  }, 0);
-  const regions = spec.regions.reduce((total, region) => (
-    region.kind === "objectIntersection"
-      ? total + (region.resolution ?? DEFAULT_ESTIMATED_RESOLUTION) ** 3
-      : total
-  ), 0);
-  return objects + regions;
 }
 
 /** How many elements the drawing would emit, counted the same way the emitters below do. */

@@ -67,6 +67,8 @@ import {
   type EditableBlock,
 } from "@/lib/document-tree";
 import type { MaterialContent } from "@/types/material";
+import { requestGraph3DPictures, type Graph3DPictureRequests } from "@/components/editor/overlay-canvas/graph3d-picture";
+import { Graph3DPictureRequestsContext } from "@/components/editor/overlay-canvas/graph3d-picture-requests";
 import type { OverlayPoint, OverlayShape, OverlayTool } from "@/components/editor/overlay-canvas/types";
 import { useT } from "@/lib/i18n/react";
 import type { Translate } from "@/lib/i18n/translator";
@@ -158,6 +160,8 @@ export function MaterialEditSurface({
   const [overlayImageRequest, setOverlayImageRequest] = useState<OverlayImageRequest | null>(null);
   const [overlayActionRequest, setOverlayActionRequest] = useState<OverlayActionRequest | null>(null);
   const [selectPointRequest, setSelectPointRequest] = useState<OverlaySelectPointRequest | null>(null);
+  // The side panel edits a figure past its canvas, which still has to take the picture.
+  const [graph3DPictureRequests] = useState<Graph3DPictureRequests>(() => new Map());
   const overlayRequestIdRef = useRef(0);
   const contentLayerRef = useRef<HTMLDivElement | null>(null);
   const [contentLayerSize, setContentLayerSize] = useState({ width: DEFAULT_MATERIAL_CANVAS_WIDTH, height: 0 });
@@ -257,9 +261,11 @@ export function MaterialEditSurface({
   }, [content, onContentChange]);
 
   const updateShape = useCallback((shapeId: string, updater: (shape: OverlayShape) => OverlayShape) => {
-    onContentChange(updateMaterialContentShape(content, shapeId, updater));
+    const { overlaySnapshot, ...next } = updateMaterialContentShape(content, shapeId, updater);
+    const shapes = requestGraph3DPictures(content.overlaySnapshot, overlaySnapshot.shapes, overlaySnapshot.assets, graph3DPictureRequests);
+    onContentChange({ ...next, overlaySnapshot: { ...overlaySnapshot, shapes } });
     setOverlayExternalRevision((current) => current + 1);
-  }, [content, onContentChange]);
+  }, [content, graph3DPictureRequests, onContentChange]);
 
   const deleteShape = useCallback((shapeId: string) => {
     onContentChange({
@@ -386,6 +392,7 @@ export function MaterialEditSurface({
                 }}
                 aria-label={tShape("material.surfaceAria", { replace: { status: tShape(`mode.${overlayModeStatus?.labelId ?? DEFAULT_OVERLAY_MODE_STATUS_LABEL_ID}`) } })}
               >
+                <Graph3DPictureRequestsContext.Provider value={graph3DPictureRequests}>
                 <OverlayCanvasEditor
                   externalRevision={overlayExternalRevision}
                   overlay={overlay}
@@ -425,6 +432,7 @@ export function MaterialEditSurface({
                   syncBlockAnchors={false}
                   onChange={updateOverlay}
                 />
+                </Graph3DPictureRequestsContext.Provider>
               </div>
             </div>
           </div>

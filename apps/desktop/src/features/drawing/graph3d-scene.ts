@@ -14,6 +14,7 @@ import {
   MAX_SCALAR_FIELD_RESOLUTION,
   buildGraph3DObjectGeometry,
   graph3DBoundedSolidResolution,
+  graph3DPrimitiveRingSamples,
   type Graph3DMeshGeometry,
   type Graph3DMeshSection,
 } from "./graph3d-geometry";
@@ -23,6 +24,7 @@ import {
 } from "./graph3d-plane";
 import {
   getGraph3DIntersectionGeometry,
+  getGraph3DIntersectionMesh,
   type Graph3DIntersectionGeometry,
 } from "./graph3d-solid";
 import type { MathExpressionVariables } from "./math-expression";
@@ -101,6 +103,23 @@ export interface Graph3DSceneGeometry {
   issues: Graph3DSceneBuildIssue[];
 }
 
+/** The parts of a computed scene that have nothing to draw. */
+export function listEmptyGraph3DParts(scene: Graph3DSceneGeometry): Array<{ scope: "object" | "region"; id: string }> {
+  const isEmpty = (mesh: Graph3DMeshGeometry | null) => !mesh || mesh.positions.length === 0;
+  return [
+    ...scene.objects.filter(({ geometry }) => isEmpty(geometry)).map(({ objectId }) => ({ scope: "object" as const, id: objectId })),
+    ...scene.intersections.filter(({ geometry }) => isEmpty(getGraph3DIntersectionMesh(geometry))).map(({ regionId }) => ({ scope: "region" as const, id: regionId })),
+  ];
+}
+
+/**
+ * Whether a scene computed as it was authored has every part of the figure. Solids that share nothing are
+ * an ordinary figure; a formula that cannot be computed, or holds nowhere, is not.
+ */
+export function isGraph3DSceneComplete(scene: Graph3DSceneGeometry): boolean {
+  return scene.issues.length === 0 && listEmptyGraph3DParts(scene).every(({ scope }) => scope === "region");
+}
+
 export type Graph3DRenderQuality = "full" | "balanced" | "lightweight";
 
 const DEFAULT_SURFACE_SAMPLES = 36;
@@ -175,6 +194,52 @@ export function createGraph3DSampledSpec(spec: Graph3DSpec, factor: number): Gra
   return { ...spec, objects, regions };
 }
 
+/** The samplers' own fallbacks, used only to estimate the cost of an unstated density. */
+const DEFAULT_ESTIMATED_RESOLUTION = 22;
+const DEFAULT_ESTIMATED_SAMPLES = 36;
+const BOX_PRIMITIVE_TRIANGLES = 12;
+
+/**
+ * Roughly how many grid points the figure will evaluate, in the units each sampler works in.
+ *
+ * An upper bound, not a measurement: the point is to refuse an unreasonable figure before paying
+ * for it, and every unstated density falls back to the sampler's own modest default so an
+ * ordinary spec is never rejected by a pessimistic guess.
+ */
+export function estimateGraph3DSampleCells(spec: Graph3DSpec): number {
+  const samplesOf = (range: Graph3DExpressionRange | undefined) => range?.samples ?? DEFAULT_ESTIMATED_SAMPLES;
+  const objects = spec.objects.reduce((total, object) => {
+    switch (object.kind) {
+      case "implicitSurface":
+        return total + (object.resolution ?? DEFAULT_ESTIMATED_RESOLUTION) ** 3;
+      case "boundedSolid":
+        return total + graph3DBoundedSolidResolution(object) ** 3;
+      case "parametricSurface":
+        return total + samplesOf(object.u) * samplesOf(object.v);
+      case "parametricCurve":
+        return total + samplesOf(object.range);
+      case "solidOfRevolution":
+        return total + samplesOf(object.axisRange) * samplesOf(object.angleRange);
+      case "primitive":
+        // A box is 12 triangles whatever the resolution says; a curved one derives its ring from
+        // its own radius when nothing was authored, so an ordinary solid is charged what it costs.
+        return object.primitive === "box"
+          ? total + BOX_PRIMITIVE_TRIANGLES
+          : total + graph3DPrimitiveRingSamples(1, object.resolution) ** 2;
+      case "polyhedron":
+        return total + object.vertices.length + object.faces.length;
+      default:
+        return total + 1;
+    }
+  }, 0);
+  const regions = spec.regions.reduce((total, region) => (
+    region.kind === "objectIntersection"
+      ? total + (region.resolution ?? DEFAULT_ESTIMATED_RESOLUTION) ** 3
+      : total
+  ), 0);
+  return objects + regions;
+}
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
@@ -206,14 +271,41 @@ function getParameterOverrideKey(parameterOverrides: MathExpressionVariables): s
   return names.sort().map((name) => `${name}=${parameterOverrides[name]}`).join(",");
 }
 
+function resolveParameters(spec: Graph3DSpec, overrides: MathExpressionVariables): MathExpressionVariables {
+  return Object.fromEntries(spec.parameters.map((parameter) => [
+    parameter.name,
+    overrides[parameter.name] ?? parameter.value,
+  ]));
+}
+
+/**
+ * The figure's labels and dimensions alone. Placing them needs no mesh, and building one at the
+ * authored density takes most of a minute for a figure of a few dense solids.
+ */
+export function resolveGraph3DSceneAnnotations(spec: Graph3DSpec): Graph3DSceneAnnotation[] {
+  return computeAnnotations(spec, resolveParameters(spec, {}), []);
+}
+
+function computeAnnotations(
+  spec: Graph3DSpec,
+  parameters: MathExpressionVariables,
+  issues: Graph3DSceneBuildIssue[],
+): Graph3DSceneAnnotation[] {
+  return spec.annotations.flatMap((annotation) => {
+    try {
+      return [resolveAnnotation(annotation, parameters)];
+    } catch (error) {
+      issues.push({ scope: "annotation", id: annotation.id, ...getErrorIssue(error) });
+      return [];
+    }
+  });
+}
+
 function computeGraph3DSceneGeometry(
   spec: Graph3DSpec,
   parameterOverrides: MathExpressionVariables,
 ): Graph3DSceneGeometry {
-  const parameters = Object.fromEntries(spec.parameters.map((parameter) => [
-    parameter.name,
-    parameterOverrides[parameter.name] ?? parameter.value,
-  ]));
+  const parameters = resolveParameters(spec, parameterOverrides);
   const issues: Graph3DSceneBuildIssue[] = [];
   const objects = spec.objects.flatMap((object) => {
     if (object.visible === false) return [];
@@ -249,14 +341,7 @@ function computeGraph3DSceneGeometry(
     }
   });
 
-  const annotations = spec.annotations.flatMap((annotation) => {
-    try {
-      return [resolveAnnotation(annotation, parameters)];
-    } catch (error) {
-      issues.push({ scope: "annotation", id: annotation.id, ...getErrorIssue(error) });
-      return [];
-    }
-  });
+  const annotations = computeAnnotations(spec, parameters, issues);
 
   return { parameters, objects, cuts, intersections, annotations, issues };
 }

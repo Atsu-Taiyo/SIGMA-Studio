@@ -65,9 +65,9 @@ describe("print/export owner", () => {
     const exportPdf = vi.fn(async () => ({ filePath: "/output.pdf" }));
     vi.spyOn(bridge, "getDesktopBridge").mockReturnValue({ file: { exportPdf } } as unknown as DesktopAPI);
     const getDocument = () => createEmptyEditorDocument(); const getActiveFileId = () => fileId;
-    function Probe() { current = useDocumentPrintController({ isDesktopApp: true, isEmbedded: false, getDocument, getActiveFileId, hasDocumentOpenFailed: () => false, flushOverlayChanges: vi.fn(), saveCurrentDocumentRecord: save, setSaveState: vi.fn(), setStatusMessage: vi.fn() }); return null; }
+    function Probe() { current = useDocumentPrintController({ isDesktopApp: true, isEmbedded: false, problemDisplayFiltered: false, getDocument, getActiveFileId, hasDocumentOpenFailed: () => false, flushOverlayChanges: vi.fn(), saveCurrentDocumentRecord: save, setSaveState: vi.fn(), setStatusMessage: vi.fn() }); return null; }
     act(() => root.render(<Probe />));
-    act(() => current.setPrintPreviewRenderState({ state: "ready", surfaceId: "surface", revision: 2, pageCount: 1, pageWidthMm: 210, pageHeightMm: 297 }));
+    act(() => current.setPrintPreviewRenderState({ state: "ready", surfaceId: "surface", revision: 2, pageCount: 1, pageWidthMm: 210, pageHeightMm: 297, problems: ["1ページ: 図"] }));
     return { exportPdf, switchFile: () => { fileId = "two"; } };
   }
   it("does not export after disposal while the save boundary is awaiting", async () => {
@@ -87,13 +87,13 @@ describe("print/export owner", () => {
     f.exportPdf.mockImplementation(async () => { order.push("export"); return { filePath: "/output.pdf" }; });
     await act(async () => current.exportPdf());
     expect(order).toEqual(["save", "export"]); expect(f.exportPdf).toHaveBeenCalledWith(expect.objectContaining({ surfaceId: "surface", revision: 2, pageCount: 1 }));
-    expect(current.exportedPdfPath).toBe("/output.pdf");
+    expect(current.exportedFile).toEqual({ filePath: "/output.pdf", problems: ["1ページ: 図"] });
   });
   it("does not export when saving the document was skipped", async () => {
     const f = fixture(async () => ({ ok: true, skippedReason: "document-open-failed" }));
     await act(async () => current.exportPdf());
     expect(f.exportPdf).not.toHaveBeenCalled();
-    expect(current.exportedPdfPath).toBeNull();
+    expect(current.exportedFile).toBeNull();
     expect(current.pdfExporting).toBe(false);
     // #549: the preview drawer covers the status badge, so the drawer is given the reason itself.
     expect(current.pdfExportError).toBeTruthy();
@@ -103,9 +103,9 @@ describe("print/export owner", () => {
     f.exportPdf.mockRejectedValueOnce(new Error("Error invoking remote method 'file:export-pdf': Error: PDFプレビューが更新されたため、書き出しを中止しました。もう一度お試しください。"));
     await act(async () => current.exportPdf());
     expect(current.pdfExportError).toBe("PDFプレビューが更新されたため、書き出しを中止しました。もう一度お試しください。");
-    expect(current.exportedPdfPath).toBeNull(); expect(current.pdfExporting).toBe(false);
+    expect(current.exportedFile).toBeNull(); expect(current.pdfExporting).toBe(false);
     await act(async () => current.exportPdf());
-    expect(current.pdfExportError).toBeNull(); expect(current.exportedPdfPath).toBe("/output.pdf");
+    expect(current.pdfExportError).toBeNull(); expect(current.exportedFile).toEqual({ filePath: "/output.pdf", problems: ["1ページ: 図"] });
   });
   it("gives the preview the reason when the save before the export fails", async () => {
     const f = fixture(async () => ({ ok: false, error: "保存できませんでした" }));

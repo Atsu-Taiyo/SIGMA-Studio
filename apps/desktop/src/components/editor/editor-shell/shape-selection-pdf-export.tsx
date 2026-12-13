@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 
 import { suggestedPdfFileName } from "@/components/editor/editor-shell/formatting-icons";
 import type { OverlaySelectionSummary } from "@/components/editor/page-overlay-types";
+import type { ExportedFile } from "@/components/print/PdfExportSuccessDialog";
 import { PagedRenderSurface, type PagedRenderStateSnapshot } from "@/components/print/paged-render/PagedRenderSurface";
 import type { SigmaDocument } from "@/features/document";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
@@ -22,7 +23,7 @@ interface Ports {
   isEmbedded: boolean;
   selection: OverlaySelectionSummary;
   getDocument: () => SigmaDocument;
-  onExported: (filePath: string) => void;
+  onExported: (file: ExportedFile) => void;
 }
 
 /**
@@ -60,10 +61,10 @@ export function useShapeSelectionPdfExport({ isDesktopApp, isEmbedded, selection
     setSource((current) => current ?? next);
   }, []);
 
-  const finish = useCallback((result: { filePath?: string; error?: string }) => {
+  const finish = useCallback((result: { file?: ExportedFile; error?: string }) => {
     setSource(null);
     if (result.error) setError(result.error);
-    if (result.filePath) onExported(result.filePath);
+    if (result.file) onExported(result.file);
   }, [onExported]);
 
   const message = source ? tEditor("status.pdfExporting") : error;
@@ -81,7 +82,7 @@ export function useShapeSelectionPdfExport({ isDesktopApp, isEmbedded, selection
 
 function ShapeSelectionPdfSurface({ document, onFinish }: {
   document: SigmaDocument;
-  onFinish: (result: { filePath?: string; error?: string }) => void;
+  onFinish: (result: { file?: ExportedFile; error?: string }) => void;
 }) {
   const timerRef = useRef(0);
   const startedRef = useRef(false);
@@ -106,7 +107,7 @@ function ShapeSelectionPdfSurface({ document, onFinish }: {
           pageWidthMm: snapshot.pageWidthMm,
           pageHeightMm: snapshot.pageHeightMm,
         });
-        onFinish({ filePath: result?.filePath });
+        onFinish({ file: result ? { filePath: result.filePath, problems: snapshot.problems } : undefined });
       } catch (error) {
         onFinish({ error: ipcFailureReason(error) || tEditor("status.pdfExportFailed") });
       }

@@ -68,6 +68,16 @@ export class DocumentHistoryController<TDocument, TSelection> {
     this.#activeCoalescingKey = null;
   }
 
+  /** Rewrites the recorded states, for a derived value that came after they were recorded. No undo step is added. */
+  amend(update: (document: TDocument) => TDocument): void {
+    for (const stack of [this.#undo, this.#redo]) {
+      stack.update((entry) => {
+        const document = update(entry.document);
+        return document === entry.document ? entry : { ...entry, document };
+      });
+    }
+  }
+
   /**
    * The entry a matching `undo()`/`redo()` would restore, without consuming it,
    * so a caller can decide to refuse the restore before either stack moves.
@@ -132,6 +142,13 @@ class BoundedStack<T> {
 
     this.#entries[this.#start] = entry;
     this.#start = (this.#start + 1) % this.#maxEntries;
+  }
+
+  update(change: (entry: T) => T): void {
+    for (let offset = 0; offset < this.#size; offset += 1) {
+      const index = (this.#start + offset) % this.#maxEntries;
+      this.#entries[index] = change(this.#entries[index] as T);
+    }
   }
 
   peek(): T | null {

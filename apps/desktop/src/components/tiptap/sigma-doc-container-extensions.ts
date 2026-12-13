@@ -93,6 +93,12 @@ export const BoxBlockExtension = TiptapNodeExtension.create<NestedProblemOptions
   },
 });
 
+/**
+ * 空のサブタイトル欄の案内。狭い欄では折り返して見出しの高さを決めるので、画面の言語で変えない。
+ * 変えると、同じ教材の紙面が日本語のアプリと英語のアプリ・CLI で違う高さになる。
+ */
+const SUBTITLE_GUIDE = createTranslator("ja", "settings")("box.subtitleSection");
+
 interface BoxBlockTitleOptions {
   readOnly: boolean;
 }
@@ -120,6 +126,7 @@ export const BoxBlockSubtitleExtension = TiptapNodeExtension.create<BoxBlockTitl
       {
         class: "sigma-doc-box-title sigma-doc-box-subtitle",
         "data-box-subtitle-region": "true",
+        "data-placeholder": SUBTITLE_GUIDE,
         ...(this.options.readOnly ? {
           contenteditable: "false",
           "aria-readonly": "true",

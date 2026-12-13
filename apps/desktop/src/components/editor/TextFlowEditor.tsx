@@ -692,7 +692,6 @@ export function createColumnFlowLayoutDecorations(
         `--text-flow-box-fragment-visible-height:${fragmentSource.visibleHeight}px`,
         `--text-flow-box-fragment-hidden-bottom:${hiddenBottom}px`,
         ...styleVarsToInlineCss(cornerBoxReferenceHeightStyleVars(fragmentSource.totalHeight)),
-        `clip-path:inset(0 0 ${hiddenBottom}px 0)`,
       );
       attributes["data-box-fragment-source-id"] = blockId;
     }

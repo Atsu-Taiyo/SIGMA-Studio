@@ -18,7 +18,65 @@ const CHARACTERS_PER_RUN = 40;
 /** The bundled Gothic and Mincho faces of a run, which carry the body text's fallback fonts. */
 const FACES = ["M PLUS 1p", "Noto Serif JP"];
 
+type Run = { kind: TexPageRun["kind"]; source: string; family: string };
+const paged = (runs: Run[]): Run[][] =>
+  Array.from({ length: Math.ceil(runs.length / RUNS_PER_PAGE) }, (_, page) => runs.slice(page * RUNS_PER_PAGE, (page + 1) * RUNS_PER_PAGE));
+const laidOut = (pages: Run[][]): TexPageRun[][] => pages.map(runs => runs.map((run, row) => ({
+  ...run, x: 40, baseline: 70 + row * 44, width: 700, fontSize: 16,
+  weight: 400, italic: false, color: "rgb(0, 0, 0)", top: 48 + row * 44, bottom: 80 + row * 44,
+})));
+
+/** Exports `pages`, typesets all of them again with LuaLaTeX, and fails on an error or a dropped character. */
+async function compile(project: string, pages: TexPageRun[][], preamble: string, options: { fontDirectory: string; expandMacros?: boolean }) {
+  const blank = await PDFDocument.create();
+  pages.forEach(() => blank.addPage([595.28, 841.89]));
+  const pdf = Buffer.from(await blank.save());
+  const zip = await JSZip.loadAsync(await createTexProject(
+    { reference: pdf, artwork: pdf, pages }, { pageWidthMm: 210, pageHeightMm: 297 }, preamble, options));
+  for (const [name, file] of Object.entries(zip.files)) {
+    if (file.dir) continue;
+    await mkdir(path.dirname(path.join(project, name)), { recursive: true });
+    await writeFile(path.join(project, name), await file.async("nodebuffer"));
+  }
+  const main = path.join(project, "main.tex");
+  const source = await readFile(main, "utf8");
+  await writeFile(main, source.replace(/\\SigmaReuseLayouttrue/, "\\SigmaReuseLayoutfalse"));
+  try {
+    execFileSync(compiler!, ["-interaction=nonstopmode", "main.tex"], { cwd: project, stdio: "pipe", timeout: 240_000 });
+  } catch {
+    // The log below names every error; the exit status only says there was one.
+  }
+  const log = (await readFile(path.join(project, "main.log"), "utf8")).split("\n");
+  const errors = log.flatMap((line, index) => line.startsWith("!")
+    ? [[line, ...log.slice(index + 1, index + 8).filter(context => /^l\.\d+/.test(context))].join(" ")] : []);
+  expect(errors, "LuaLaTeX errors").toEqual([]);
+  expect(log.filter(line => line.includes("Missing character")), "characters LuaLaTeX dropped").toEqual([]);
+  const output = await PDFDocument.load(await readFile(path.join(project, "main.pdf")));
+  expect(output.getPageCount()).toBe(pages.length);
+  return source;
+}
+
 describe("formulas the TeX export writes as TeX", () => {
+  it.skipIf(!compiler)("LuaLaTeX typesets the samples with their document macros expanded and none declared", async () => {
+    const fonts = await prepareTexProjectFonts();
+    const directory = await mkdtemp(path.join(os.tmpdir(), "sigma-tex-macros-"));
+    try {
+      const raw = String.raw;
+      const main = await compile(path.join(directory, "project"), laidOut(paged([
+        ...TEX_MATH_SAMPLES, raw`v=\speed{3}{m}`, raw`\frac{\speed{1}{s}}{2}`, raw`\hat{\va}+\va^2`, raw`\first{x}{\answer}`,
+        // LaTeX stops at the expansion of these, which keep their original appearance.
+        raw`\hat\va`, raw`\frac1\va`, raw`\verb|%|+\answer`, "x % \\answer\n+\\answer",
+      ].map(source => ({ kind: "math", source, family: FACES[0] })))), [
+        TEX_MATH_PREAMBLE, raw`\newcommand{\unit}[1]{\mathrm{#1}}`, raw`\newcommand{\speed}[2]{#1\,\unit{#2}}`,
+        raw`\newcommand{\va}{\boldsymbol{a}}`, raw`\newcommand{\first}[2]{#1}`, raw`\newcommand{\answer}{8675309}`,
+      ].join("\n"), { fontDirectory: fonts, expandMacros: true });
+      expect(main).not.toContain("SigmaUser");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+      await rm(fonts, { recursive: true, force: true });
+    }
+  }, 300_000);
+
   it.skipIf(!compiler)("LuaLaTeX typesets every accepted sample and every listed character, without an error or a dropped character", async () => {
     const fonts = await prepareTexProjectFonts();
     const directory = await mkdtemp(path.join(os.tmpdir(), "sigma-tex-math-"));
@@ -50,46 +108,14 @@ describe("formulas the TeX export writes as TeX", () => {
       const switched = [...switches].flatMap(([family, name]) =>
         lines(typeset(characters[family]).filter(char => math.formula(`\\${name}{${char}}`) !== null)).map(chunk => `\\${name}{${chunk}}`));
       for (const source of switched) expect(math.formula(source), source).not.toBeNull();
-      const runs = [
+      const runs: Run[] = [
         ...FACES.flatMap(family => [
           ...accepted.map(source => ({ kind: "math" as const, source, family })),
           ...body.map(source => ({ kind: "text" as const, source, family })),
         ]),
         ...switched.map(source => ({ kind: "math" as const, source, family: FACES[0] })),
       ];
-      const pages: TexPageRun[][] = [];
-      for (let start = 0; start < runs.length; start += RUNS_PER_PAGE) {
-        pages.push(runs.slice(start, start + RUNS_PER_PAGE).map((run, row) => ({
-          ...run, x: 40, baseline: 70 + row * 44, width: 700, fontSize: 16,
-          weight: 400, italic: false, color: "rgb(0, 0, 0)", top: 48 + row * 44, bottom: 80 + row * 44,
-        })));
-      }
-      const blank = await PDFDocument.create();
-      pages.forEach(() => blank.addPage([595.28, 841.89]));
-      const pdf = Buffer.from(await blank.save());
-
-      const project = path.join(directory, "project");
-      const zip = await JSZip.loadAsync(await createTexProject(
-        { reference: pdf, artwork: pdf, pages }, { pageWidthMm: 210, pageHeightMm: 297 }, TEX_MATH_PREAMBLE, fonts));
-      for (const [name, file] of Object.entries(zip.files)) {
-        if (file.dir) continue;
-        await mkdir(path.dirname(path.join(project, name)), { recursive: true });
-        await writeFile(path.join(project, name), await file.async("nodebuffer"));
-      }
-      const main = path.join(project, "main.tex");
-      await writeFile(main, (await readFile(main, "utf8")).replace(/\\SigmaReuseLayouttrue/, "\\SigmaReuseLayoutfalse"));
-      try {
-        execFileSync(compiler!, ["-interaction=nonstopmode", "main.tex"], { cwd: project, stdio: "pipe", timeout: 240_000 });
-      } catch {
-        // The log below names every error; the exit status only says there was one.
-      }
-      const log = (await readFile(path.join(project, "main.log"), "utf8")).split("\n");
-      const errors = log.flatMap((line, index) => line.startsWith("!")
-        ? [[line, ...log.slice(index + 1, index + 8).filter(context => /^l\.\d+/.test(context))].join(" ")] : []);
-      expect(errors, "LuaLaTeX errors").toEqual([]);
-      expect(log.filter(line => line.includes("Missing character")), "characters LuaLaTeX dropped").toEqual([]);
-      const output = await PDFDocument.load(await readFile(path.join(project, "main.pdf")));
-      expect(output.getPageCount()).toBe(pages.length);
+      await compile(path.join(directory, "project"), laidOut(paged(runs)), TEX_MATH_PREAMBLE, { fontDirectory: fonts });
       expect(accepted.length).toBeGreaterThan(TEX_MATH_SAMPLES.length * 0.9);
       // Both forms reached LuaLaTeX: macro calls, and the expansion where a call would typeset differently.
       const wrapped = accepted.filter(sample => sample.startsWith("\\wrap"));

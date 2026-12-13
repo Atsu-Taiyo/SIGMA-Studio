@@ -1,5 +1,5 @@
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
-import { isOverlayShape, overlayTextBlocksToInlineNodes } from "@/features/document";
+import { isOverlayShape, normalizeOverlaySnapshot, overlayTextBlocksToInlineNodes } from "@/features/document";
 import { createGraph3DSpecPreset, DEFAULT_TEXT_SHAPE_WIDTH, getGraph3DPreviewSourceHash } from "@/features/drawing";
 import { describe, expect, it } from "vitest";
 
@@ -15,9 +15,11 @@ import {
   getShapeToolTextBox,
   getSigmaDocAgentSessionDraft,
   normalizeAiShapeGeometryPatch,
+  resolveGraph3DUpdatePreviewTarget,
   summarizeSessionDraftForToolResult,
   summarizeSigmaDocMutationOps,
 } from "@/lib/ai/sigma-doc-agent-tools";
+import { applySigmaDocMutationOp } from "@/lib/ai/sigma-doc-edit-schema";
 import { estimateBlockRects, getDefaultPageLayout, OVERLAY_ARROWHEADS } from "@/features/document";
 import { findBlock } from "@/lib/document-tree";
 import { resolveShapePosition } from "@/features/drawing";
@@ -3654,9 +3656,31 @@ describe("draft_insert_graph3d / draft_update_graph3d", () => {
     expect(result.ok).toBe(true);
     const after = findGraph3DShapes(session)[0];
     expect(after.props.spec).toBe(before.props.spec);
-    // 内容が変わっていないのだから、プレビューが「更新待ち」に化けてはいけない。
+    // 内容が変わっていないのだから、プレビューが「変更前の絵」に化けてはいけない。
     expect(after.props.previewSourceHash).toBe(getGraph3DPreviewSourceHash(after.props.spec));
     expect((result.data as { preview: { source: string } }).preview.source).toBe("unchanged");
+  });
+
+  it("has the picture of a figure that only gets another box drawn again for it", () => {
+    const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+    expect(insertRevolution(session, {
+      w: 400, h: 300, previewPng: { dataUrl: `data:image/png;base64,${PNG_1X1_BASE64}`, w: 1, h: 1 },
+    }).ok).toBe(true);
+    const { id, props: { spec } } = findGraph3DShapes(session)[0];
+    const target = (props: object, args: object) => {
+      const document = structuredClone(session.draftDocument);
+      const shape = document.pageLayout!.overlay!.overlaySnapshot!.shapes.find((item) => item.id === id)!;
+      Object.assign(shape.props, props);
+      return resolveGraph3DUpdatePreviewTarget(document, { shapeId: id, ...args });
+    };
+
+    expect(target({}, { w: 500 })).toEqual({ spec, width: 500, height: 300 });
+    expect(target({}, { w: 400, h: 300 })).toBeNull();
+    // どの図の絵か分からない絵・変更前の絵・動く絵は、静止画に替えない。
+    expect(target({ previewSourceHash: undefined }, { w: 500 })).toBeNull();
+    expect(target({ previewSourceHash: "older" }, { w: 500 })).toBeNull();
+    const moving = { ...spec, parameters: [{ id: "t", name: "t", value: 0, min: 0, max: 1, animation: { durationMs: 1_000, loop: "repeat" as const, playOnPage: true } }] };
+    expect(target({ spec: moving, previewSourceHash: getGraph3DPreviewSourceHash(moving) }, { w: 500 })).toBeNull();
   });
 
   it("never echoes the preview png bytes back in the tool result", () => {
@@ -3723,6 +3747,30 @@ describe("draft_insert_graph3d / draft_update_graph3d", () => {
     // 同じidへ上書きするので、更新のたびに孤児assetが増えない。
     expect(Object.keys(assets)).toEqual([`asset_graph3d_preview_${after.id}`]);
     expect((result.data as { preview: { source: string } }).preview.source).toBe("provided");
+  });
+
+  it("takes the picture of the previous figure off when an update changes the spec without a new one", () => {
+    const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+    expect(insertRevolution(session, {
+      previewPng: { dataUrl: `data:image/png;base64,${PNG_1X1_BASE64}`, w: 1, h: 1 },
+    }).ok).toBe(true);
+    const before = session.draftDocument;
+    const shapeId = findGraph3DShapes(session)[0].id;
+
+    const result = executeSigmaDocAgentDraftTool(session, "draft_update_graph3d", {
+      shapeId,
+      camera: { position: { x: 4, y: 4, z: 4 } },
+    });
+
+    expect((result.data as { preview: { source: string } }).preview.source).toBe("none");
+    // A proposal is stored as JSON, so what it removes has to survive that.
+    const stored = JSON.parse(JSON.stringify(session.mutationOperations.at(-1)));
+    for (const document of [session.draftDocument, applySigmaDocMutationOp(before, stored).nextDocument]) {
+      const shape = normalizeOverlaySnapshot(document.pageLayout?.overlay?.overlaySnapshot).shapes.find((item) => item.id === shapeId)!;
+      expect(shape.props).toMatchObject({ spec: { camera: { position: { x: 4, y: 4, z: 4 } } } });
+      expect(shape.props).not.toHaveProperty("previewAssetId");
+      expect(shape.props).not.toHaveProperty("previewSourceHash");
+    }
   });
 
   it("refuses an update whose preview png the AI overlay asset gate rejects", () => {

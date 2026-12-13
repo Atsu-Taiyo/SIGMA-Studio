@@ -6,3 +6,8 @@ export const OverlayCanvasEditor = dynamic(() => import("../OverlayCanvasEditorC
   loading: () => <div className="overlay-canvas-loading" aria-hidden="true" />,
 });
 
+/** Draws with WebGL, so it is loaded like the canvas whose work it finishes. */
+export const Graph3DPictureFinisher = dynamic(
+  () => import("../overlay-canvas/graph3d-picture-finisher").then((module) => module.Graph3DPictureFinisher),
+  { ssr: false },
+);

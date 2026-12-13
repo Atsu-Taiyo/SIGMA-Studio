@@ -26,7 +26,10 @@ describe("print namespace resolution", () => {
       const t = createTranslator(locale, "print");
       const broken = KEYS.filter((key) => {
         const value = t(key as never, {
+          area: "top",
           count: 2,
+          figure: "3D figure",
+          message: "Figure",
           number: 2,
           page: 1,
           path: "/tmp/material.pdf",
