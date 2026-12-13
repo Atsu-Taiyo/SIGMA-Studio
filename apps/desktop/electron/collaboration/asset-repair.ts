@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import * as Y from "yjs";
+import type { SharedDocument } from "../../src/features/collaboration/model/shared-document";
 import { isObject } from "../../src/features/collaboration/model/value";
 import { STORAGE_SOURCE } from "./shared-assets";
 
@@ -75,6 +76,11 @@ export function documentImageReferences(document: unknown): DocumentImageReferen
  */
 export function mergeOperationUpdates(updates: Uint8Array[]): Uint8Array {
   return Y.mergeUpdates(updates);
+}
+
+/** Names what a document holds: the same for two copies that took the same edits, however they are stored. */
+export function documentVersion(document: SharedDocument): string {
+  return createHash("sha256").update(Y.encodeSnapshot(Y.snapshot(document.doc))).digest("hex");
 }
 
 /**

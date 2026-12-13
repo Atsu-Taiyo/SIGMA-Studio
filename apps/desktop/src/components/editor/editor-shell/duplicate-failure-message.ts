@@ -3,7 +3,8 @@ import { ipcFailureReason } from "@/lib/ipc-failure-reason";
 
 export { ipcFailureReason };
 
-const OFFLINE = /^(?:CATALOG_OFFLINE|NETWORK_UNAVAILABLE|HTTP_5\d\d|HTTP_429|RATE_LIMITED)$|fetch failed|network|timed? ?out|aborted|ECONN|ENOTFOUND|EAI_AGAIN/iu;
+/** A failure's reason that means the sharing server could not be reached. */
+export const OFFLINE_REASON = /^(?:CATALOG_OFFLINE|NETWORK_UNAVAILABLE|HTTP_5\d\d|HTTP_429|RATE_LIMITED)$|fetch failed|network|timed? ?out|aborted|ECONN|ENOTFOUND|EAI_AGAIN/iu;
 
 /**
  * 教材の複製に失敗した理由を、利用者が次に何をすればよいか分かる文にする (#250)。
@@ -18,7 +19,7 @@ export function duplicateFailureMessage(error: unknown, t: Translate<"editor">):
   if (reason === "HIERARCHY_SHARE_IN_PROGRESS") return t("status.duplicateShareInProgress");
   if (/^(?:AUTH_REQUIRED|AUTH_EXPIRED|ACCOUNT_CHANGED)$/u.test(reason)) return t("status.duplicateSignInRequired");
   if (/^(?:MISSING_ASSET|INVALID_ASSET|ASSET_SOURCE_UNAVAILABLE)$/u.test(reason)) return t("status.duplicateImagesUnavailable");
-  if (OFFLINE.test(reason)) return t("status.duplicateOffline");
+  if (OFFLINE_REASON.test(reason)) return t("status.duplicateOffline");
   // ASCII だけの文はコードか英語の内部メッセージ。理由の手がかりとしてコードだけ添える。
   if (/^[A-Z][A-Z0-9_]{1,99}$/u.test(reason)) return t("status.duplicateFailedWithCode", { code: reason });
   if (reason && /[^\x20-\x7E]/u.test(reason)) return reason;

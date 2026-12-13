@@ -65,6 +65,8 @@ import { useNewMaterialTargets } from "./editor-shell/use-new-material-targets";
 import type { CreatedMaterialNotice } from "./editor-shell/new-material-destination";
 import { NewMaterialCreatedDialog } from "./NewMaterialCreatedDialog";
 import { MaterialLinkFailureDialog } from "./MaterialLinkFailureDialog";
+import { ReferenceFailureDialog } from "./ReferenceFailureDialog";
+import { useDocumentReferences } from "./editor-shell/use-document-references";
 import type { MaterialLinkFailureNotice } from "./editor-shell/use-document-file-commands";
 export type { EmbeddedEditorHost } from "./editor-shell/document-lifecycle-types";
 
@@ -319,7 +321,6 @@ import type { LedgerSchemaFailure } from "@/lib/library-schema";
 import { buildOutlineNavigation } from "@/lib/outline-navigation";
 import { getSupportedOverlayImageFiles } from "@/lib/overlay-image-files";
 import { countPerformanceEvent,measurePerformance } from "@/lib/performance";
-import { DOCUMENT_REFERENCE_CANDIDATES_EVENT, referenceAt, type ReferenceCandidatesRequest } from "@/lib/document-reference";
 import { OPEN_LINK_REQUEST_EVENT, readOpenLinkRequest } from "@/lib/link-open-request";
 import { generateQrPngFile } from "@/lib/qr-code";
 import type { SigmaDocumentRecoveryIssue } from "@/lib/sigma-doc-schema";
@@ -1925,7 +1926,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const restoreWorkspaceTextSelection = useCallback((selection: TextFlowSelectionBookmark) => { textSelectionBookmarkRef.current = selection; }, []);
   const openDocumentInWorkspace = useWorkspaceDocumentNavigation({ openFileIds, workspaceReady, getActiveFileId: getActiveWorkspaceFileId, setLoadingFileId, runDocumentReplacement, rememberLeavingEditorTabViewState, loadWorkspaceDocument, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState, prepareIncomingEditorTabViewState, restoreTextSelection: restoreWorkspaceTextSelection, setOpenFileIds, setActiveFileId, saveWorkspaceState, refreshDocumentMetadatas, setSaveState, setStatusMessage });
 
-  const openSourceReferenceDocument = useCallback(async (params: { fileId: string; blockId?: string }) => {
+  /** False when the document could not be read. */
+  const openSourceReferenceDocument = useCallback(async (params: { fileId: string; blockId?: string }): Promise<boolean> => {
     const { fileId, blockId } = params;
 
     const revealReferencedLocation = (doc: SigmaDocument) => {
@@ -1942,10 +1944,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     if (fileId === activeFileIdRef.current) {
       revealReferencedLocation(documentRef.current);
       setStatusMessage(blockId?.trim() ? tEditor("status.showingSourceSpot") : tEditor("status.showingSourceDoc"));
-      return;
+      return true;
     }
 
     const nextOpenFileIds = uniqueStringIds([...openFileIds, fileId]);
+    let readable = true;
     setLoadingFileId(fileId);
     try {
       await runDocumentReplacement("open", async ({ save, replace }) => {
@@ -1964,6 +1967,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             await enterDocumentOpenFailureState(failure, nextOpenFileIds);
             return;
           }
+          readable = false;
           setSaveState("error");
           setStatusMessage(tEditor("status.openSourceFailed"));
           await refreshDocumentMetadatas();
@@ -1989,6 +1993,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         setStatusMessage(statusAfterTabRecord(recorded, blockId?.trim() ? tEditor("status.openedSourceSpot") : tEditor("status.openedSourceDoc"), tEditor));
         revealReferencedLocation(migrated);
       });
+      return readable;
     } finally {
       setLoadingFileId(null);
     }
@@ -2368,41 +2373,14 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     insertMaterialAt,
   } = materialLibrary;
 
-  useEffect(() => {
-    if (!editorCanvasElement) return;
-    const candidates = (event: Event) => {
-      if (!(event instanceof CustomEvent) || !(event.target instanceof Node) || !editorCanvasElement.contains(event.target)) return;
-      const request = event.detail as ReferenceCandidatesRequest;
-      request.candidates = [
-        ...documentMetadatas.filter(item => item.fileId !== activeFileId).map(item => ({ label: item.title, reference: { kind: "document" as const, id: item.fileId } })),
-        ...materials.map(item => ({ label: item.name, reference: { kind: "material" as const, id: item.id } })),
-      ];
-    };
-    const open = (event: Event) => {
-      if (event instanceof KeyboardEvent && event.key !== "Enter" && event.key !== " ") return;
-      if (!(event.target instanceof Element) || !editorCanvasElement.contains(event.target)) return;
-      const element = event.target.closest("[data-document-reference-id]");
-      const reference = element && referenceAt(element);
-      if (!reference) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (reference.kind === "document") void openSourceReferenceDocument({ fileId: reference.id });
-      else {
-        const material = materials.find(item => item.id === reference.id);
-        if (!material) { setStatusMessage(tEditor("reference.unavailable")); return; }
-        setMaterialSearch(material.name);
-        setMaterialLibraryOpen(true);
-      }
-    };
-    editorCanvasElement.addEventListener(DOCUMENT_REFERENCE_CANDIDATES_EVENT, candidates);
-    editorCanvasElement.addEventListener("click", open, true);
-    editorCanvasElement.addEventListener("keydown", open, true);
-    return () => {
-      editorCanvasElement.removeEventListener(DOCUMENT_REFERENCE_CANDIDATES_EVENT, candidates);
-      editorCanvasElement.removeEventListener("click", open, true);
-      editorCanvasElement.removeEventListener("keydown", open, true);
-    };
-  }, [editorCanvasElement, documentMetadatas, activeFileId, materials, openSourceReferenceDocument, setMaterialSearch, setMaterialLibraryOpen, setStatusMessage]);
+  const openReferencedMaterial = useCallback((name: string) => {
+    setMaterialSearch(name);
+    setMaterialLibraryOpen(true);
+  }, [setMaterialSearch, setMaterialLibraryOpen]);
+  const { referenceFailure, dismissReferenceFailure } = useDocumentReferences({
+    canvas: editorCanvasElement, documents: documentMetadatas, activeFileId, materials,
+    openDocument: openSourceReferenceDocument, openMaterial: openReferencedMaterial, refreshDocuments: refreshDocumentMetadatas,
+  });
 
   useLayoutEffect(() => { materialMenuCloseRef.current = () => setMaterialActionMenu(null); }, [setMaterialActionMenu]);
   const restoreDocumentVersion = async (version: VersionHistorySelection): Promise<DocumentVersionRestoreResult> => {
@@ -3632,6 +3610,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     || versionHistoryPreviewActive
     || createdMaterialNotice !== null
     || materialLinkFailure !== null
+    || referenceFailure !== null
     || windowCloseSaveDialog !== null;
 
   useEffect(() => {
@@ -5747,6 +5726,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
       <NewMaterialCreatedDialog notice={createdMaterialNotice} onClose={() => setCreatedMaterialNotice(null)} />
       <MaterialLinkFailureDialog failure={materialLinkFailure} onClose={() => setMaterialLinkFailure(null)} />
+      <ReferenceFailureDialog failure={referenceFailure} onClose={dismissReferenceFailure} />
 
       <DocumentLibraryDialog
         open={documentListOpen}
