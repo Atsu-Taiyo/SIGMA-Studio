@@ -39,12 +39,6 @@ const INTENTIONAL_OVERRIDES: Record<string, string> = {
   ".page-running-overlay-preview": "同上 (ヘッダー/フッターの図形プレビュー)",
   ".print-page-overlay-layer svg": "同上",
   ".page-running-region": "ビューアにはエディタ側の文字色コンテキストが無いので既定色を与える",
-  ".print-list":
-    "ビューア独自のぶら下げ幅。既知の viewer↔PDF パリティ差 (デスクトップ側は UA 既定の 40px) で、"
-    + "揃えるかどうかは別途判断する。ここで外すと viewer のリストが 13.6px ずれる",
-  ".page-running-region :is(ul, ol)":
-    "同上。ヘッダー/フッターの本文が本文レンダラに統合され `.print-list` が付かなくなったので、"
-    + "同じぶら下げ幅を region スコープでも与える (viewer 内で本文とヘッダーが食い違わないように)",
 };
 
 function parse(css: string): Root {

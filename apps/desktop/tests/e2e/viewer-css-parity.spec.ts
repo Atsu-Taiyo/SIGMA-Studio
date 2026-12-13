@@ -258,10 +258,8 @@ function viewerCssDocument(): unknown {
         heightMm: 14,
         offsetMm: 5,
         showOnFirstPage: true,
-        // The list is here because one of the viewer's registered overrides
-        // (`.page-running-region :is(ul, ol)`) exists only for running-region lists: they stopped
-        // getting `.print-list` when the header body moved onto the body renderer. Without a list
-        // in a running region, that override has nothing to act on and could rot unnoticed.
+        // Running-region lists come from the body renderer without `.print-list`, so their indent has
+        // to reach them through the shared `ol` / `ul` rules alone.
         blocks: [
           paragraph("header_line", [text("ヘッダーの本文")]),
           {
@@ -917,18 +915,6 @@ const INTENTIONAL_OVERRIDE_PROBES: ReadonlyArray<{
     expected: "rgb(51, 51, 51)",
     why: "ビューアにはエディタ側の文字色コンテキストが無いので既定色を与える",
   },
-  {
-    selector: ".print-list",
-    property: "paddingInlineStart",
-    expected: "1.65em",
-    why: "ビューア独自のぶら下げ幅 (既知の viewer↔PDF 差)。共有側は margin/line-height/font-size だけ",
-  },
-  {
-    selector: ".page-running-region :is(ul, ol)",
-    property: "paddingInlineStart",
-    expected: "1.65em",
-    why: "同上。running region のリストは .print-list が付かないので region スコープで同じ幅を与える",
-  },
 ];
 
 /**
@@ -1092,18 +1078,8 @@ test("every registered intentional override still changes what the browser appli
 
   const results = await page.evaluate((probes) => probes.map((probe) => {
     const elements = Array.from(document.querySelectorAll<HTMLElement>(`.sigma-viewer ${probe.selector}`));
-    const emRatio = probe.expected.endsWith("em") ? Number.parseFloat(probe.expected) : null;
-    const actual = elements.map((element) => {
-      const style = getComputedStyle(element);
-      const value = style[probe.property as keyof CSSStyleDeclaration] as string;
-      if (emRatio === null) {
-        return value;
-      }
-      // `padding-inline-start: 1.65em` computes against the element's own font size, which the
-      // snapshot already pins; expressing the expectation as a ratio keeps the two independent.
-      const ratio = Number.parseFloat(value) / Number.parseFloat(style.fontSize);
-      return `${(Math.round(ratio * 1000) / 1000).toFixed(2)}em`;
-    });
+    const actual = elements.map((element) =>
+      getComputedStyle(element)[probe.property as keyof CSSStyleDeclaration] as string);
     return { selector: probe.selector, count: elements.length, actual: [...new Set(actual)] };
   }), INTENTIONAL_OVERRIDE_PROBES as unknown as Array<{ selector: string; property: string; expected: string }>);
 
