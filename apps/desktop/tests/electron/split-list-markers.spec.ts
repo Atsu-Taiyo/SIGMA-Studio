@@ -236,8 +236,6 @@ test("an AI proposal split across pages keeps its list numbers whole", async ({}
     });
     const source = material("分かれた提案の番号", [paragraph("first", "はじめの文"), paragraph("last", "終わりの文")], 1);
     const { file } = await page.evaluate((input) => window.desktopAPI!.storage.createFileFromDocument({ document: input }), source);
-    await openMaterials(page, [file.fileId]);
-    await (await app.browserWindow(page)).evaluate((win) => win.setContentSize(1400, 1000));
     await client.connect(new StdioClientTransport({
       command: await app.evaluate(() => process.execPath),
       args: [path.join(ROOT, "dist-electron/sigma-doc-mcp-server.cjs")],
@@ -251,6 +249,10 @@ test("an AI proposal split across pages keeps its list numbers whole", async ({}
       content: { format: "markdown", markdown: labels.map((label) => `${label} 提案の文`).join("\n") },
     } });
     expect(inserted.isError, JSON.stringify(inserted)).not.toBe(true);
+    // 提案を入れてから開く。開いたままの教材へは OS のファイル監視の通知で届き、Mac では数秒遅れることも、届かないこともある。
+    await openMaterials(page, [file.fileId]);
+    await (await app.browserWindow(page)).evaluate((win) => win.setContentSize(1400, 1000));
+    await expect(page.locator(".startup-splash")).toBeHidden();
     await expect(page.locator(".page-flow-extension-fragment").first()).toBeAttached();
     const pageCount = await waitForEditorSettled(page);
     const { images } = await captureEditorPages(page, Array.from({ length: pageCount }, (_, index) => index));
