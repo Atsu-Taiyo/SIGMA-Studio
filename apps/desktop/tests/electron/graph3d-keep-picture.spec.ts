@@ -9,6 +9,7 @@ import { readInk } from "./pdf-dense-graph3d.ink";
 import { inspectPdf } from "./pdf-parity-metrics";
 import { openForParity, openPreviewAndExportTwice } from "./pdf-parity-session";
 import { handleSessionPrompts } from "./session-prompts";
+import { expectTextTakesKeys } from "./text-focus";
 
 /**
  * A 3D figure is kept with a picture of it, which may be the only good one: selecting any figure used to
@@ -183,6 +184,10 @@ async function openSettings(page: Page, id: string): Promise<Locator> {
 /** Shows or hides the grid, as any change of how a figure looks. */
 async function changeFigure(page: Page, id: string): Promise<void> {
   await selectFigure(page, id);
+  await switchGrid(page, id);
+}
+
+async function switchGrid(page: Page, id: string): Promise<void> {
   const panel = await openSettings(page, id);
   await panel.getByRole("checkbox", { name: "グリッド", exact: true }).click();
   await panel.getByRole("button", { name: "閉じる" }).click();
@@ -408,6 +413,7 @@ test("a figure left for the text right after it was changed still gets its pictu
       const release = await holdGraph3DPictures(page);
       await change();
       await leaveForText(page);
+      await expectTextTakesKeys(page, "last");
       await page.keyboard.type("Z");
       const text = page.locator('.page-flow [data-sigma-doc-id="last"]').first();
       await expect(text).toContainText("Z");
@@ -477,7 +483,8 @@ test("a picture that comes after another figure was moved stays when the move is
 });
 
 test("two figures that had one picture each go back to it, whichever new picture comes first", async () => {
-  const material = pictured({ a: { spec: ORDINARY, picture: "older" }, b: { spec: ORDINARY, picture: "older" } });
+  const green = { ...ORDINARY, objects: ORDINARY.objects.map((object) => ({ ...object, style: { ...object.style, color: "#16a34a" } })) };
+  const material = pictured({ a: { spec: ORDINARY, picture: "older" }, b: { spec: green, picture: "older" } });
   const overlay = material.pageLayout!.overlay!.overlaySnapshot!;
   (overlay.shapes[1] as OverlayGraph3DShape).props.previewAssetId = "picture_a";
   delete overlay.assets.picture_b;
@@ -491,8 +498,9 @@ test("two figures that had one picture each go back to it, whichever new picture
     }, TITLE);
     const original = await readSaved(page);
     const release = await holdGraph3DPictures(page);
+    await selectFigure(page, "b");
     for (const id of ["b", "a"]) {
-      await changeFigure(page, id);
+      await switchGrid(page, id);
       await expect.poll(async () => (await readSaved(page))[id]!.grid).toBe(!original[id]!.grid);
       // The picture of each is taken while it can still be told from the other one's.
       await page.waitForTimeout(SETTLED_MS);
@@ -501,6 +509,7 @@ test("two figures that had one picture each go back to it, whichever new picture
     await release("lastFirst");
     for (const id of ["a", "b"]) await expectNewPicture(page, id, original[id]!.src);
     const changed = await readSaved(page);
+    expect(changed.a!.src).not.toBe(changed.b!.src);
     await expect.poll(countImages, "nothing shows the old picture any more").toBe(2);
 
     for (const [shortcut, saved, images] of [

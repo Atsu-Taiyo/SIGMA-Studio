@@ -248,6 +248,29 @@ describe("overlay derived session and single save boundary", () => {
     expect(merged.shapes[0].x).toBe(40);
     await act(async () => h.root.unmount());
   });
+  it("writes an image it added only once when a shared document gives it back under another address", async () => {
+    const h = harness(); await h.render(overlay([shape]));
+    await act(async () => h.current().transitionMode({ type: "editText", shapeId: shape.id }));
+    const image = (src: string) => ({ picture: { id: "picture", type: "image" as const, props: { w: 32, h: 24, name: "図", src, isAnimated: false, mimeType: "image/png", fileSize: 3 } } });
+    const changed = [{ ...shape, x: 40 }];
+    await act(async () => {
+      const { assetsRef, commitOverlayChangeNow, explicitlySavedShapeStatesRef, setAssets, setShapes, shapesRef } = h.current();
+      const added = image("data:image/png;base64,AAAA");
+      shapesRef.current = changed;
+      assetsRef.current = added;
+      explicitlySavedShapeStatesRef.current.add(changed);
+      setShapes(changed);
+      setAssets(added);
+      commitOverlayChangeNow();
+      await h.render({ overlaySnapshot: { version: 1, shapes: changed, assets: image("sigma-doc-storage://image") } });
+    });
+    await act(async () => vi.advanceTimersByTime(500));
+    expect(h.current().assets.picture!.props.src).toBe("sigma-doc-storage://image");
+    expect(h.changed).toHaveBeenCalledOnce();
+    await act(async () => h.current().updateShape({ id: shape.id, type: "text", x: 50 }, { commit: true }));
+    expect(h.changed).toHaveBeenCalledTimes(2);
+    await act(async () => h.root.unmount());
+  });
   it("flushes a queued edit once on unmount and removes its flush event listener", async () => {
     const h = harness(); await h.render(overlay([shape]));
     await act(async () => h.current().updateShape({ id: shape.id, type: "text", x: 50 }));

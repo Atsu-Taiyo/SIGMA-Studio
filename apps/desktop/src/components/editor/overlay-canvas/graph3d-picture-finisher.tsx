@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useReducer, useRef, type ComponentProps } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import type { OverlayAsset, OverlayGraph3DShape, OverlaySnapshot } from "@/features/document";
@@ -57,19 +57,36 @@ export function Graph3DPictureFinisher({ requests, snapshots, onStore }: {
     answered();
   };
   return createPortal(
-    <UnseenGraph3DFigure
-      key={`${figure.id} ${figure.props.w} ${figure.props.h} ${getGraph3DPreviewSourceHash(figure.props.spec)}`}
-      figure={figure}
-      onPicture={(dataUrl, size, sourceHash, options) => {
-        if (sourceHash !== getGraph3DPreviewSourceHash(figure.props.spec)) return;
-        const capture = { ...size, ...options };
-        const verdict = judgeGraph3DCapture(figure, picture, capture);
-        if (verdict !== "retake") answer(verdict === "store" ? createGraph3DPictureAsset(dataUrl, capture, tShape) : undefined);
-      }}
-      onTimeout={() => answer(canDraw(figure) ? null : undefined)}
-    />,
+    <AfterTextFocus key={`${figure.id} ${figure.props.w} ${figure.props.h} ${getGraph3DPreviewSourceHash(figure.props.spec)}`}>
+      <UnseenGraph3DFigure
+        figure={figure}
+        onPicture={(dataUrl, size, sourceHash, options) => {
+          if (sourceHash !== getGraph3DPreviewSourceHash(figure.props.spec)) return;
+          const capture = { ...size, ...options };
+          const verdict = judgeGraph3DCapture(figure, picture, capture);
+          if (verdict !== "retake") answer(verdict === "store" ? createGraph3DPictureAsset(dataUrl, capture, tShape) : undefined);
+        }}
+        onTimeout={() => answer(canDraw(figure) ? null : undefined)}
+      />
+    </AfterTextFocus>,
     document.body,
   );
+}
+
+/**
+ * Drawing a figure holds up the page, and the click that left the canvas gives the text its focus only two
+ * frames later (`focusUnderlyingEditorAtPoint`). What is typed before that is lost, so the drawing must not
+ * make it longer. These frames are asked for after those, and so come after them.
+ */
+function AfterTextFocus({ children }: { children: ReactNode }) {
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setFocused(true));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return focused ? children : null;
 }
 
 function UnseenGraph3DFigure({ figure, onPicture, onTimeout }: {

@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 import { createBlankDocument } from "@/lib/blank-document";
-import { getDefaultPageLayout, type OverlayGraph3DShape, type OverlayShape, type OverlaySnapshot, type SigmaDocument } from "@/features/document";
+import { getDefaultPageLayout, type Graph3DSpec, type OverlayGraph3DShape, type OverlayShape, type OverlaySnapshot, type SigmaDocument } from "@/features/document";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import { fromBase64, toBase64 } from "@/features/collaboration/model/protocol";
 import type { ObjectValue } from "@/features/collaboration/model/value";
@@ -16,6 +16,7 @@ import { grabShapeFromBody } from "../e2e/body-overlay-entry";
 import { holdGraph3DPictures } from "./graph3d-held-pictures";
 import { denseGraph3DSpec, graph3DMaterial } from "./pdf-dense-graph3d.fixture";
 import { handleSessionPrompts } from "./session-prompts";
+import { expectTextTakesKeys } from "./text-focus";
 
 /**
  * 2 台で同じ共有教材を開き、片方 (A) が図形を 1 つ編集している途中に、もう片方 (B) が図形を
@@ -414,6 +415,7 @@ test("the picture of a changed 3D figure goes back with that change, not with wh
         const text = (await a.locator('.text-flow-editor [data-sigma-doc-id="p_body"]').first().boundingBox())!;
         await a.mouse.click(text.x + 10, text.y + text.height / 2);
         await expect(a.locator(".overlay-selection-box .overlay-resize-handle")).toHaveCount(0);
+        await expectTextTakesKeys(a, "p_body");
         await a.keyboard.type("Z");
       }],
     ] as const) {
@@ -457,7 +459,9 @@ test("two 3D figures that had one picture each go back to it, whichever new pict
   const shapes = ["a", "b"].map((id, index) => {
     const shape = { ...figure } as OverlayGraph3DShape;
     delete shape.anchor;
-    const spec = JSON.parse(JSON.stringify(shape.props.spec, (key, value) => key === "id" ? `${id}_${value}` : value));
+    const spec = JSON.parse(JSON.stringify(shape.props.spec, (key, value) => key === "id" ? `${id}_${value}` : value)) as Graph3DSpec;
+    // Pictures that look the same are one image to everyone who shares them.
+    if (id === "b") spec.objects = spec.objects.map((object) => ({ ...object, style: { ...object.style, color: "#16a34a" } }));
     return { ...shape, id, x: 100 + index * 240, y: 300, props: { ...shape.props, spec } };
   });
   await withTwoDevices(async (a, b, relay) => {
@@ -473,6 +477,7 @@ test("two 3D figures that had one picture each go back to it, whichever new pict
     };
     const before = read();
     const release = await holdGraph3DPictures(a);
+    await grabShapeFromBody(a, a.locator('.overlay-shape[data-overlay-shape-id="b"]').first());
     for (const id of ["b", "a"] as const) {
       await a.locator(`[data-overlay-shape-id="${id}"]`).first().dblclick();
       await expect(settings).toBeVisible();
@@ -496,8 +501,11 @@ test("two 3D figures that had one picture each go back to it, whichever new pict
       await expect.poll(read).toEqual(expected);
       await a.waitForTimeout(2_000);
       expect(read()).toEqual(expected);
-      for (const device of [a, b]) for (const id of ["a", "b"] as const) {
-        await expect(device.locator(`[data-overlay-shape-id="${id}"] img`).first()).toHaveAttribute("src", expected[id].picture!);
+      // The other device shows the pictures: this one has the figures open, and draws them instead.
+      for (const id of ["a", "b"] as const) {
+        const image = b.locator(`[data-overlay-shape-id="${id}"] img`).first();
+        await expect(image).toHaveAttribute("src", expected[id].picture!);
+        await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
       }
     }
   }, { version: 1, shapes, assets });

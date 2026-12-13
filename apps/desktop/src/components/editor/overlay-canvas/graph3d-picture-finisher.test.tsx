@@ -11,11 +11,13 @@ import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createTranslator } from "@/lib/i18n";
 
 import { denseGraph3DSpec } from "../../../../tests/electron/pdf-dense-graph3d.fixture";
+import { focusUnderlyingEditorAtPoint } from "../page-canvas/caret-focus";
 import { LEAVE_OVERLAY_EVENT } from "../page-overlay-types";
 import type { Graph3DPictureRequests } from "./graph3d-picture";
 import { Graph3DPictureFinisher } from "./graph3d-picture-finisher";
 
 type PreviewProps = ComponentProps<typeof Graph3DPreview>;
+type Snapshots = ComponentProps<typeof Graph3DPictureFinisher>["snapshots"];
 /** The figure being drawn out of sight. There is no WebGL here: a test says when its picture is taken. */
 const drawn = vi.hoisted((): { current: unknown } => ({ current: null }));
 
@@ -34,6 +36,8 @@ vi.mock("@/features/rendering/adapters/react", async () => {
 });
 
 const drawing = () => drawn.current as PreviewProps | null;
+/** Until the text has its focus, when the next figure is drawn. */
+const passFocus = () => act(() => { vi.advanceTimersToNextFrame(); vi.advanceTimersToNextFrame(); });
 function take({ spec, onPreviewReady }: PreviewProps, { complete = true, animated = false, width = 474 } = {}) {
   onPreviewReady!(DRAWN, { width, height: 354 }, getGraph3DPreviewSourceHash(spec), { complete, animated });
 }
@@ -64,14 +68,36 @@ function mount(shapes: OverlayGraph3DShape[], takesEdits = true) {
   const requests: Graph3DPictureRequests = new Map(shapes.map((shape) => [shape.id, shape]));
   const onStore = vi.fn<(figure: OverlayGraph3DShape, picture: OverlayAsset | null) => boolean>(() => takesEdits);
   const root = createRoot(document.createElement("div"));
-  const render = (...snapshots: ComponentProps<typeof Graph3DPictureFinisher>["snapshots"]) => act(() => (
+  const show = (...snapshots: Snapshots) => act(() => (
     root.render(<Graph3DPictureFinisher requests={requests} snapshots={snapshots} onStore={onStore} />)
   ));
+  const render = (...snapshots: Snapshots) => { show(...snapshots); passFocus(); };
   unmount = () => act(() => root.unmount());
-  return { requests, onStore, render };
+  return { requests, onStore, show, render };
 }
 
 describe("Graph3DPictureFinisher", () => {
+  it("draws nothing until the text that was clicked has its focus", () => {
+    const { show } = mount([figure()]);
+    const text = document.body.appendChild(document.createElement("textarea"));
+    const elementFromPoint = vi.spyOn(document, "elementFromPoint").mockReturnValue(text);
+    const drawnAtFocus = vi.fn<(drawing: PreviewProps | null) => void>();
+    text.addEventListener("focus", () => drawnAtFocus(drawing()));
+    try {
+      focusUnderlyingEditorAtPoint({ x: 0, y: 0 });
+      show(layer(figure()));
+      act(() => { vi.advanceTimersToNextFrame(); });
+      expect([document.activeElement === text, drawing()]).toEqual([false, null]);
+      act(() => { vi.advanceTimersToNextFrame(); });
+      expect(document.activeElement).toBe(text);
+      expect(drawnAtFocus.mock.calls).toEqual([[null]]);
+      expect(drawing()!.spec).toBe(spec);
+    } finally {
+      elementFromPoint.mockRestore();
+      text.remove();
+    }
+  });
+
   it("draws what the canvas left out of sight, one figure at a time, and stores its picture", () => {
     const [first, second] = [figure(), figure(other, "second")];
     const { requests, onStore, render } = mount([first, second]);
@@ -85,6 +111,7 @@ describe("Graph3DPictureFinisher", () => {
     act(() => take(drawing()!));
     expect(onStore.mock.calls).toEqual([[first, expect.objectContaining({ id: expect.not.stringMatching(/^picture$/), props: expect.objectContaining({ src: DRAWN }) })]]);
 
+    passFocus();
     expect(drawing()!.spec).toBe(other);
     act(() => take(drawing()!));
     expect(onStore).toHaveBeenCalledTimes(2);
@@ -127,6 +154,7 @@ describe("Graph3DPictureFinisher", () => {
     expect(onStore).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(1_000); });
     expect(onStore.mock.calls).toEqual([[drawable, null]]);
+    passFocus();
     expect(drawing()!.spec).toBe(broken);
     act(() => { vi.advanceTimersByTime(15_000); });
     expect(onStore).toHaveBeenCalledTimes(1);

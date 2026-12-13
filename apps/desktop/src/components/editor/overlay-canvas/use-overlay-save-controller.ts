@@ -4,6 +4,7 @@ import {
   syncChartDataSnapshots,
   type PageOverlay
 } from "@/features/document";
+import { areStructurallyEqual } from "@/lib/structural-equality";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import {
   useCallback
@@ -104,6 +105,12 @@ export function useOverlaySaveController({
       assets: assetsRef.current,
       ...(extensionsRef.current ? { extensions: extensionsRef.current } : {}),
     };
+    // A save can come due with nothing in it: a shared document gives an image back under another address,
+    // and taking that in may queue one. Written, it would be a step of undo that changes nothing.
+    if (areStructurallyEqual(overlayBaseRef.current, snapshot)) {
+      imageCropDirtyRef.current = false;
+      return;
+    }
     lastEmittedSnapshotRef.current = snapshot;
     // The writer applies only what this layer changed from `base` (MISS.md R33). From now on the
     // layer's copy is this write, so its next write carries only what changes after it.
