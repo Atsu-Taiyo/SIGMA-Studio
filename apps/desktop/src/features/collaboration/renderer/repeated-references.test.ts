@@ -238,6 +238,27 @@ it("undoing a reference takes it off the parts that got marks of their own, and 
   expect(b.session.project()).toEqual(a.session.project());
 });
 
+it("the text after a reference does not become one when its writer undoes it, with marks of the other person on it", () => {
+  const { join } = share(paragraph("q", text("次の後")));
+  const [a, b] = [join(), join()];
+  b.edit((document) => write(document, "q", text("次"), text("鉄則1"), text("の後")));
+  b.session["undo"].stopCapturing();
+  a.receive(b.session.shared);
+  // One makes the text a reference while the other formats a part of it, and the marks arrive with that edit.
+  b.edit((document) => write(document, "q", text("次"), link("鉄則1", "r1"), text("の後")));
+  a.edit((document) => write(document, "q", text("次鉄"), text("則", { marks: ["bold"] }), text("1の後")));
+  a.receive(b.session.shared);
+  b.receive(a.session.shared);
+  expectSeparate(b.session.project(), 3);
+  const read = () => (b.session.project().content[0] as ReturnType<typeof paragraph>).children as TextRun[];
+  expect(read().at(-1)).toEqual(text("の後"));
+  b.session.restore("undo");
+  expect(read().at(-1)).toEqual(text("の後"));
+  expect(b.session.restore("undo")!.content).toEqual([paragraph("q", text("次"), text("の後"))]);
+  a.receive(b.session.shared);
+  expect(a.session.project()).toEqual(b.session.project());
+});
+
 it("marks stay with the reference they are on when a later step put another one before it", () => {
   const other = text("背景2", { reference: { kind: "document", id: `${TARGET}#s1` } });
   const { join } = share(paragraph("p", link("鉄則1", "r1")), paragraph("q", text("次の後")), paragraph("z", text("末")));

@@ -52,13 +52,15 @@ class FixtureServer {
   /** The document's epoch: a restore starts the next one, and a request of another epoch is refused. */
   epoch = 1;
   /** Runs when a snapshot is asked for, before it is made. */
-  beforeSnapshot?: () => void;
+  beforeSnapshot?: () => void | Promise<void>;
   /** Runs once a snapshot was answered (what happens on the server right after). */
   afterSnapshot?: () => void;
   /** Checks a batch as one document first, and one by one when that is refused, as the deployed server does since. */
   checksTogether = false;
   /** Runs when a request with edits arrives, before they are read (what another device sent just before). */
   beforeUpdates?: () => void;
+  /** Edits it says repeat an id, whatever they hold. */
+  findsRepeat?: (operationId: string) => boolean;
   /** Drops the connection instead of answering, once it has taken the edits of this many requests and one more. */
   loseAnswerIn: number | undefined;
   seq = 0;
@@ -100,7 +102,7 @@ class FixtureServer {
       }
       if (action === "snapshot") {
         if (this.failNextSnapshot) { this.failNextSnapshot = false; return json({ error: "UNAVAILABLE" }, 503); }
-        this.beforeSnapshot?.();
+        await this.beforeSnapshot?.();
         json({ state: toBase64(this.remote.snapshot()), role: this.role, epoch: this.epoch, protocol: 1 });
         this.afterSnapshot?.();
         return;
@@ -133,6 +135,7 @@ class FixtureServer {
             continue;
           }
           // The operations before a refused one stay applied, as on the deployed server.
+          if (this.findsRepeat?.(operationId)) return json({ error: this.code, reason: "DUPLICATE_ID", operationId }, 400);
           try {
             if (!together) this.remote.prepareUpdate(update, validate).destroy();
           } catch (error) {
@@ -1040,15 +1043,21 @@ describe("a reference two people moved to different places at once", () => {
     /** A text on the server that this device makes a reference while the other person formats it, one character a time. */
     const keepsFormatting = () => {
       const server = withReference();
-      const letters = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほ";
+      const letters = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほ".repeat(2);
       server.remote.applyUpdate(replica(server.remote.snapshot())((document) => withParagraph(document, "p_text", letters)));
       const write = (children: ObjectValue[]) => (document: ObjectValue) => { (document.content as ObjectValue[]).find(({ id }) => id === "p_text")!.children = children; };
-      const refer = write([{ type: "text", text: letters, reference: { kind: "document", id: "catalog_99999999-9999-4999-8999-999999999999#r2" } }]);
-      const bold = (index: number) => index % 2 === 1 && index < 2 * formatted;
-      let formatted = 0;
+      const link = (text: string, mark: number) => ({ type: "text", text, reference: { kind: "document", id: `catalog_99999999-9999-4999-8999-999999999999#r${mark}` } });
+      const refer = write([link(letters, 2)]);
+      /** The text in `count` parts, the first `linked` of them references. */
+      const referPart = (linked: number, count: number) => write(Array.from({ length: count }, (_, index) => {
+        const text = letters.slice(index * letters.length / count, (index + 1) * letters.length / count);
+        return index < linked ? link(text, index + 2) : { type: "text", text };
+      }));
+      const formatted = new Set<number>();
+      const bold = (index: number) => formatted.has(index);
       const edit = replica(server.remote.snapshot()), other = replica(server.remote.snapshot());
-      const next = () => {
-        formatted += 1;
+      const next = (index = 2 * formatted.size + 1) => {
+        formatted.add(index);
         take(server, other(write([...letters].map((text, index) => ({ type: "text", text, ...(bold(index) ? { marks: ["bold"] } : {}) })))));
       };
       const expectText = (document: unknown, referred: boolean) => {
@@ -1057,7 +1066,7 @@ describe("a reference two people moved to different places at once", () => {
         expect(runs.filter(({ marks }) => marks).map(({ text }) => text).join("")).toBe([...letters].filter((_, index) => bold(index)).join(""));
         expect(runs.every(({ reference }) => Boolean(reference) === referred)).toBe(true);
       };
-      return { server, edit, refer, plain: write([{ type: "text", text: letters }]), next, expectText };
+      return { server, edit, refer, referPart, plain: write([{ type: "text", text: letters }]), next, expectText };
     };
 
     it("is saved at once when the other person formats more of the text before the marks arrive", async () => {
@@ -1077,7 +1086,7 @@ describe("a reference two people moved to different places at once", () => {
       const { server, edit, refer, plain, next, expectText } = keepsFormatting();
       const app = await start(server, { pending: [refer, large("p_a"), large("p_b"), ...(removed ? [plain] : [])].map(edit) });
       next();
-      server.afterSnapshot = next;
+      server.afterSnapshot = () => next();
       await expect(app.sessions.flush("file", true)).rejects.toThrow("INVALID_REQUEST");
       expect(server.updateCount()).toBe(4);
       expect(app.lastStatus()).toMatchObject({ status: "sync-rejected", detail: { refusal: { reason: "DUPLICATE_ID", position: 1 } } });
@@ -1095,10 +1104,17 @@ describe("a reference two people moved to different places at once", () => {
       server.checksTogether = false;
       const app = await start(server, { pending: [refer, (document: ObjectValue) => withParagraph(document, "p_a", "続き")].map(edit) });
       next();
-      server.afterSnapshot = next;
-      await expect(app.sessions.flush("file", true)).rejects.toThrow("INVALID_REQUEST");
-      // One by one, then all of them as one update, each with the marks made three times.
-      expect(server.updateCount()).toBe(8);
+      const makesMarks = vi.fn(() => next());
+      server.afterSnapshot = makesMarks;
+      // The marks are made three times in one sync. The edits are sent one by one first, as one update the next time.
+      for (const sync of [1, 2]) {
+        server.beforeUpdates = () => { server.beforeUpdates = undefined; next(); };
+        await expect(app.sessions.flush("file", true)).rejects.toThrow("INVALID_REQUEST");
+        expect(makesMarks).toHaveBeenCalledTimes(3 * sync);
+        expect(server.updateCount()).toBe(4 * sync);
+        expect(unsent(app).map(({ identity }) => identity.operationId)).toEqual(expect.arrayContaining(app.pendingIds));
+      }
+      expect((await app.ledger()).filter(({ event }) => event === "shared-document-edits-held").map(({ merged }) => merged)).toEqual([false, true]);
       const rest = (hook: "afterSnapshot" | "beforeUpdates") => { server[hook] = () => { server[hook] = undefined; next(); }; };
       rest("afterSnapshot");
       rest("beforeUpdates");
@@ -1108,6 +1124,45 @@ describe("a reference two people moved to different places at once", () => {
       expectSaved(app, server);
       expectText(server.remote.project(), true);
       expect(server.text()).toContain("続き");
+    });
+
+    it("has the marks refused three times in one sync, and no more, when several edits need them", async () => {
+      const { server, edit, referPart, next, expectText } = keepsFormatting();
+      server.checksTogether = false;
+      const app = await start(server, { pending: [1, 2, 3, 4].map((linked) => edit(referPart(linked, 4))) });
+      const formatOtherParts = (letter: number) => {
+        for (const part of [0, 1, 2, 3]) if (!server.text().includes(`#r${part + 2}"`)) next(part * 15 + letter);
+      };
+      formatOtherParts(1);
+      let made = 0;
+      // The other person formats more of the text each time, and rests while the marks are made once more.
+      server.afterSnapshot = () => { if ((made += 1) % 2 === 1) formatOtherParts(made + 2); };
+      await expect(app.sessions.flush("file", true)).rejects.toThrow("INVALID_REQUEST");
+      // Two edits are saved with their second marks, and the third refusal is the last: three requests with the edits
+      // as they are, and five with marks.
+      expect(made).toBe(5);
+      expect(server.updateCount()).toBe(8);
+      expect(app.lastStatus()).toMatchObject({ status: "sync-rejected", detail: { refusal: { reason: "DUPLICATE_ID" } } });
+      await app.sessions.flush("file", true);
+      await app.sessions.flush("file", true);
+      expectSaved(app, server);
+      expectText(server.remote.project(), true);
+    });
+
+    it("ends the sync when every edit needs marks and the next one follows at once", async () => {
+      const server = withReference();
+      const edit = replica(server.remote.snapshot());
+      const write = (count: number) => edit((document) => withParagraph(document, "p_a", "続き".repeat(count)));
+      const app = await start(server, { pending: [write(1)] });
+      server.findsRepeat = (operationId) => unsent(app).some(({ identity }) => identity.operationId === operationId);
+      let made = 0;
+      server.beforeSnapshot = () => app.sessions.update("file", toBase64(write(1 + (made += 1))), randomUUID(), "manual", 1);
+      await expect(app.sessions.flush("file", true)).rejects.toThrow("INVALID_REQUEST");
+      // Twice as many as there were edits to send, and the edit that came last waits.
+      expect(made).toBe(2);
+      expect(server.updateCount()).toBe(5);
+      expect(unsent(app)).toHaveLength(1);
+      expect(JSON.stringify(app.sessions.project("file"))).toContain("続き".repeat(3));
     });
 
     it("is saved when the other person took the reference away before the marks were made", async () => {

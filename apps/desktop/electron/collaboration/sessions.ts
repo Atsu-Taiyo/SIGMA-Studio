@@ -102,6 +102,8 @@ interface Session {
   refusal?: EditRefusal;
   /** The user asked to sync (the retry button): refused edits are sent once more. */
   retryRefused?: boolean;
+  /** How often this sync had marks refused because another writer had moved on (`SEPARATION_ATTEMPTS`). */
+  refusedMarks?: number;
   /** Input is stopped for this record while it is switched (`pauseInput`). */
   inputPause?: InputPause;
   /**
@@ -170,7 +172,10 @@ class RepeatedReferenceRefusal extends CollaborationHttpError {
     super(refusal.message, refusal.status, refusal.retryAfterMs, refusal.details);
   }
 }
-/** How often edits are separated anew in one sync, when other writers keep moving the reference meanwhile. */
+/**
+ * How many times one sync, whichever edits it sends and however, gets marks refused by writers who keep moving the
+ * reference. The edits then wait for what those writers did.
+ */
 const SEPARATION_ATTEMPTS = 3;
 /** A refusal's code, status and reason as they are kept and logged: the reason rebuilt from known words only. */
 function refusalCause(error: CollaborationHttpError): Pick<EditRefusal, "code" | "status" | "reason"> {
@@ -1284,6 +1289,7 @@ export class CollaborationSessions {
     if (!this.auth?.user() || this.auth.user()!.id !== entry.actorId)
       throw new Error("AUTH_REQUIRED");
     const prefix = `/documents/${entry.sharedDocumentId}`;
+    session.refusedMarks = 0;
     // Edits waiting for the user's repair keep saying so while remote changes are pulled (#251).
     if ((session.status !== "saved" || session.journal.pendingCount()) && !session.recovery && !session.refusal)
       this.status(fileId, "syncing");
@@ -1397,7 +1403,8 @@ export class CollaborationSessions {
    * for one update. `covers`: the unsent edits `update` holds. Throws the refusal when `update` cannot be sent so.
    *
    * The marks are made on the server's document with `update` alone, so they need no later edit. Another writer can
-   * move the reference again before they arrive: they are then made anew, each time on a document that has moved on.
+   * move the reference again before they arrive: they are then made anew, each time on a document that has moved on,
+   * until the sync has had `SEPARATION_ATTEMPTS` of them refused.
    * Both go under an id of their own: `identity` keeps naming `update` alone. If the answer is lost, the edits are
    * sent again under their own ids, which the server, having them, accepts as nothing.
    */
@@ -1426,7 +1433,8 @@ export class CollaborationSessions {
         // The user is told which of the unsent edits it is.
         cause = new CollaborationHttpError(error.message, error.status, error.retryAfterMs, { ...error.details, operationId: identity.operationId });
         if (!isRepeatedIdRefusal(cause) || !made.readable) throw cause;
-        if (attempt === SEPARATION_ATTEMPTS) throw new RepeatedReferenceRefusal(cause, document);
+        session.refusedMarks = (session.refusedMarks ?? 0) + 1;
+        if (session.refusedMarks >= SEPARATION_ATTEMPTS) throw new RepeatedReferenceRefusal(cause, document);
         continue;
       }
       validateAcknowledgements(result, [sent.operationId]);
@@ -2576,7 +2584,9 @@ export class CollaborationSessions {
         }
         if (!isEditRefusal(error)) throw error;
         refused ??= error;
-        if (!merged && session.journal.pendingCount() > 1 && this.mergedOutbox(session)) {
+        // Out of tries with marks, they wait for what the other writers did.
+        const mayTry = (session.refusedMarks ?? 0) < SEPARATION_ATTEMPTS;
+        if (!merged && mayTry && session.journal.pendingCount() > 1 && this.mergedOutbox(session)) {
           merged = "refusal";
           continue;
         }
