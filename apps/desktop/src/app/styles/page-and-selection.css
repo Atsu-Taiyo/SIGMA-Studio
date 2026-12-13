@@ -955,6 +955,15 @@ code {
   margin-block: 0;
 }
 
+/*
+ * 分かれた箱は影を描かない。影は帯の上下と右で切れるので、左を切らない帯 (リストのある箱) では左だけに残る。
+ * 箱の中の箱は分かれていないので、影を残す。
+ */
+.sigma-doc-box-block.text-flow-box-fragment-source,
+.text-flow-fragment-content > .text-flow-editor > .sigma-doc-box-block {
+  box-shadow: none;
+}
+
 /* リスト先頭の段落余白はリスト外へ相殺されるため、原点合わせに含める。 */
 .text-flow-fragment-content > .text-flow-editor > :is(ol, ul) > li:first-child > :first-child {
   margin-top: 0;

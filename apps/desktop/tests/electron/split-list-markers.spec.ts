@@ -19,6 +19,7 @@ import { openForParity, openPreviewAndExportTwice } from "./pdf-parity-session";
  * 分かれたブロックは、上下を隠した帯を 1 ページに 1 つずつ見せる。その帯が左も箱の端で切っていて、字下げより
  * 長い番号 (`10.`・`(viii)`) の左が消え、`10.` が `0.` と読めた。PDF の文字を取り出すと番号は正しいままなので、
  * 描かれた画素を見る。番号の左端が、文字の幅から決まる位置に来ていることを確かめる。
+ * 左を切らないのは番号のためなので、箱の影など、ほかの物が左にだけ残らないことも見る。
  */
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -216,6 +217,39 @@ test("a list split across columns shows its numbers, and nothing else, outside i
         expect(leftmostInk(image, gapStart, gapStart + 8 * px, 10 * px, 60 * px), `${surface} ${index + 1}ページの段の間`).toBeNull();
         expect(leftmostInk(image, 4, image.width - 4, 62 * px, 69 * px), `${surface} ${index + 1}ページの下の余白`).toBeNull();
       });
+    }
+  } finally {
+    await opened.close();
+  }
+});
+
+test("a split box with a list drops its shadow, and a whole box keeps it", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  // 影は枠の左へ 14px。分かれた箱では、左を切らない帯の左にだけ残っていた。
+  const shadowBox = (id: string, count: number) => {
+    const box = createBoxBlock("fancybox", "", { id, bodyId: `${id}_body` });
+    box.frame = { ...box.frame, titleVisible: false, decorations: [{ type: "shadow", offsetXPx: -14, offsetYPx: 0, color: "#666666" }] };
+    box.blocks = [numberedList(`${id}_list`, count)];
+    return box;
+  };
+  const opened = await openForParity(material("分かれた箱の影", [
+    paragraph("first", "はじめの文"),
+    shadowBox("split", 14),
+    { ...shadowBox("whole", 2), pagination: { break: true } },
+  ], 1), "first");
+  try {
+    const { editor, pdf } = await capture(opened, (name) => testInfo.outputPath(name));
+    const px = 96 / 25.4;
+    for (const [surface, images] of [["編集画面", editor], ["PDF", pdf]] as const) {
+      // 左の余白のうち、影の届く所。ページごとに、最も左の濃い画素の、本文の左端からの位置。
+      const shadows = Array.from({ length: images.size }, (_, page) => {
+        const left = leftmostInk(images.get(page)!, 20 * px - 20, 20 * px - 2, 10 * px, 60 * px);
+        return left === null ? null : Math.round(20 * px - left);
+      });
+      const whole = shadows.pop();
+      expect(shadows.length, `${surface}: 箱が分かれていない`).toBeGreaterThan(1);
+      expect(shadows.filter((shadow) => shadow !== null), `${surface}: 分かれた箱に影が出ている`).toEqual([]);
+      expect(Math.abs(whole! - 14), `${surface}: 分かれない箱の影が無い`).toBeLessThanOrEqual(2);
     }
   } finally {
     await opened.close();
