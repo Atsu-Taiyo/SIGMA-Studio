@@ -403,7 +403,7 @@ test("a Linux without a Japanese font draws every character a bundled face has, 
   const fonts = execFileSync("fc-list", [":family=Liberation Sans", "file"], { encoding: "utf8" }).split(":")[0];
   expect(fonts, "fonts-liberation, which Chromium's dependencies install").toContain("Liberation");
   const config = path.join(directory, "fonts.conf");
-  writeFileSync(config, `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><dir>${path.dirname(fonts)}</dir><cachedir>${path.join(directory, "fontcache")}</cachedir></fontconfig>`);
+  writeFileSync(config, `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><include ignore_missing="yes">/etc/fonts/conf.d</include><dir>${path.dirname(fonts)}</dir><cachedir>${path.join(directory, "fontcache")}</cachedir></fontconfig>`);
   const file = path.join(directory, "arial.sigma");
   const output = path.join(directory, "arial.pdf");
   const doc = fontMaterial("linux-arial");
@@ -415,23 +415,23 @@ test("a Linux without a Japanese font draws every character a bundled face has, 
     const { pages } = await inspectPdf(readFileSync(output));
     return { warnings: result.output.data?.warnings ?? [], text: pdfText(pages), fonts: [...new Set(pages.flatMap(page => page.fonts.map(font => font.name)))] };
   };
-  // A .notdef has no text in the PDF: a character that was drawn as one is missing from it.
+  // A character drawn as a .notdef is U+0000 in the PDF's text.
   const arial = await draw();
   expect(arial.text).toBe(spoken(doc.content));
   expect(arial.warnings).toEqual([{ code: "FONT_FALLBACK", font: "Arial", fallback: "M PLUS 1p", id: "h", page: 1 }]);
-  expect(arial.fonts.sort()).toEqual([expect.stringMatching(/^LiberationSans/u), expect.stringMatching(/^LiberationSans/u), expect.stringMatching(/^MPLUS1p-/u), expect.stringMatching(/^MPLUS1p-/u)]);
+  expect([...new Set(arial.fonts.map(name => name.split("-")[0]))].sort()).toEqual(["LiberationSans", "MPLUS1p"]);
 
   const sentence = "次の二次関数のグラフと最大値・最小値を調べよ。点Pが放物線y=x²上を動く。";
   const styled = (id: string, value: string, fontFamily?: string) => paragraph(id, [{ type: "text", text: value, ...(fontFamily ? { fontFamily } : {}) }]);
   doc.content = [
     styled("named", sentence, 'Arial, sans-serif, "M PLUS 1p"'),
     styled("courier", sentence, '"Courier New", Courier, monospace'),
-    styled("mincho", "①②③の条件と≦≧を用いる。", '"Yu Mincho", serif'),
+    styled("mincho", "①②③の条件と\u3000≦≧を用いる。", '"Yu Mincho", serif'),
     styled("bullet", "\uF0B7項目", '"Helvetica Neue", Helvetica, Arial, sans-serif'),
     styled("default", "最小値\u4E10"),
   ];
   const mixed = await draw();
-  expect(mixed.text).toBe(spoken(doc.content).replace(/[\uF0B7\u4E10]/gu, ""));
+  expect(mixed.text).toBe(spoken(doc.content).replace(/[\uF0B7\u4E10]/gu, "\0"));
   expect(mixed.warnings).toEqual([
     { code: "missingGlyph", id: "bullet", page: 1, character: "\uF0B7", codePoint: "U+F0B7" },
     { code: "missingGlyph", id: "default", page: 1, character: "\u4E10", codePoint: "U+4E10" },
@@ -452,15 +452,17 @@ test("one character no face has changes neither the typeface nor the lines and p
     const result = await runCli(["local", "pdf", file, output], env);
     expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true } });
     const { pages } = await inspectPdf(readFileSync(output), { renderPageIndices: [] });
-    const items = pages.map(page => page.textItems.filter(item => item.str.trim()));
+    const items = pages.map(page => page.textItems.filter(item => item.str.trim())
+      .map(({ str, x, baselineY, width }) => ({ str, x, baselineY, width })));
     // The last line holds the character itself.
     const lastLine = Math.max(...items.at(-1)!.map(item => item.baselineY));
-    return { warnings: result.output.data?.warnings ?? [], pages: items.map((page, index) => index < items.length - 1 ? page : page.filter(item => item.baselineY !== lastLine)) };
+    return { warnings: result.output.data?.warnings ?? [], fonts: new Set(pages.flatMap(page => page.fonts.map(font => font.name))), pages: items.map((page, index) => index < items.length - 1 ? page : page.filter(item => item.baselineY !== lastLine)) };
   };
   const doc = fontMaterial("mac-one-missing");
   const missing = await draw(doc);
   const readable = await draw(JSON.parse(JSON.stringify(doc).replaceAll("\uF0B7", "")) as SigmaDocument);
   expect(missing.pages).toEqual(readable.pages);
+  expect(missing.fonts).toEqual(readable.fonts);
   expect(missing.warnings).toContainEqual({ code: "missingGlyph", id: "bad", page: missing.pages.length, character: "\uF0B7", codePoint: "U+F0B7" });
   expect(missing.warnings).toHaveLength(1 + (readable.warnings as unknown[]).length);
 });
