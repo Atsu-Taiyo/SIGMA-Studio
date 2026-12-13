@@ -5,7 +5,11 @@ import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { _electron as electron, expect, test, type Page } from "@playwright/test";
 import JSZip from "jszip";
 import { sampleDocument } from "@/lib/sample-document";
-import { ensurePageLayout, type OverlayShape, type SigmaDocument } from "@/features/document";
+import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
+import { createTranslator } from "@/lib/i18n";
+import { ensurePageLayout, type Graph3DSpec, type OverlayShape, type SigmaDocument } from "@/features/document";
+import { getGraph3DPreviewSourceHash } from "@/features/drawing/graph3d-preview";
+import { createGraph3DSpecPreset } from "@/features/drawing/graph3d-presets";
 import { grabShapeFromBody } from "../e2e/body-overlay-entry";
 import { waitForPagedSurfaceSettled } from "../e2e/paged-surface";
 import { readPdf } from "../helpers/pdf-file";
@@ -170,6 +174,68 @@ async function countRed(png: Buffer): Promise<number> {
   return count;
 }
 
+/**
+ * 問題の中に `\\phantom` で隠して置いた値。紙面に見えない値は、書き出した PDF から文字としても取り出せない。
+ * MathLive が描けない命令が1つでもあると式全体が KaTeX で描かれるので、両方の形を置く。
+ */
+const PHANTOM_VALUE = "7319042";
+const PHANTOM_PREAMBLE = String.raw`\newcommand{\reviewphantom}{7319042}`;
+const PHANTOM_FORMULAS = [
+  String.raw`x=\phantom{\reviewphantom}`,
+  String.raw`x=\hphantom{\reviewphantom}\vphantom{\reviewphantom}`,
+  String.raw`1,2,\dots,\phantom{\reviewphantom}`,
+  String.raw`\fbox{x}=\hphantom{\reviewphantom}\vphantom{\reviewphantom}`,
+  String.raw`x=\fbox{\phantom{\reviewphantom}}`,
+  String.raw`{\rm P}=\phantom{\frac{\reviewphantom}{\sqrt{\reviewphantom}}}`,
+  String.raw`\pmb{a}=\boxed{\phantom{\textcolor{red}{\reviewphantom}}}`,
+  String.raw`\verb|x|=\phantom{\begin{pmatrix}1\\\reviewphantom\end{pmatrix}}`,
+];
+
+const inlineMath = (id: string, tex: string) => ({ type: "mathInline" as const, id, display: "inline" as const, tex });
+
+function addPhantoms(source: SigmaDocument): void {
+  source.metadata.texPreamble = PHANTOM_PREAMBLE;
+  const hidden = String.raw`\fbox{x}=\phantom{\reviewphantom}`;
+  source.content.unshift({ type: "heading", id: "phantom_heading", level: 2, children: [{ type: "text", text: "見出しKILO " }, inlineMath("phantom_heading_math", hidden)] });
+  const problem = source.content.find((item): item is SavedProblem => item.type === "problem" && item.id === "q1")!;
+  problem.prompt.push({
+    type: "paragraph", id: "phantom_formulas",
+    children: PHANTOM_FORMULAS.flatMap((tex, index) => [inlineMath(`phantom_math_${index}`, tex), { type: "text" as const, text: "、" }]),
+  });
+  const snapshot = source.pageLayout!.overlay!.overlaySnapshot!;
+  const solid: Graph3DSpec = {
+    ...createGraph3DSpecPreset("surface", buildGraph3DPresetNames(createTranslator("ja", "shape"))),
+    annotations: [{ id: "phantom_solid_label", kind: "label", position: { x: "0", y: "0", z: "0" }, labelTex: String.raw`\text{SOLIDNOVEMBER}${hidden}` }],
+  };
+  const picture = createCanvas(480, 360).toDataURL("image/png");
+  snapshot.assets.phantom_solid_picture = { id: "phantom_solid_picture", type: "image", props: {
+    src: picture, w: 480, h: 360, mimeType: "image/png", name: "3D preview.png", fileSize: picture.length, isAnimated: false,
+  } };
+  const anchor = (dy: number) => ({ type: "block" as const, blockId: "phantom_formulas", dy });
+  const cell = (id: string, index: number, children: unknown[]) => ({
+    id, rowId: "phantom_row", columnId: `phantom_column_${index}`, content: [{ type: "paragraph", id: `${id}_text`, children }],
+  });
+  snapshot.shapes.push(
+    {
+      id: "phantom_text", type: "text", x: 330, y: 0, anchor: anchor(70),
+      props: { w: 180, h: 40, color: "#111111", size: "m", fontSize: 10.5, blocks: [{ type: "paragraph", id: "phantom_text_body", children: [{ type: "text", text: "図LIMA " }, inlineMath("phantom_text_math", hidden)] }] },
+    },
+    {
+      id: "phantom_table", type: "tableShape", x: 330, y: 0, anchor: anchor(120),
+      props: { w: 240, h: 30, table: {
+        version: 1, kind: "plain", grid: { borderColor: "#334155", borderWidth: 1 }, defaultCellStyle: { fontSize: 10 },
+        columns: [0, 1].map((index) => ({ id: `phantom_column_${index}`, width: { mode: "fixed", value: 120 } })),
+        rows: [{ id: "phantom_row", height: { mode: "fixed", value: 30 } }],
+        cells: [cell("phantom_cell_0", 0, [{ type: "text", text: "表MIKE" }]), cell("phantom_cell_1", 1, [inlineMath("phantom_cell_math", hidden)])],
+      } },
+    } as OverlayShape,
+    {
+      id: "phantom_solid", type: "graph3dShape", x: 330, y: 0, anchor: anchor(160),
+      props: { w: 240, h: 180, spec: solid, previewAssetId: "phantom_solid_picture", previewSourceHash: getGraph3DPreviewSourceHash(solid) },
+    },
+  );
+}
+
 /** 書き出しの検証用の教材。2 ページ目に 2 問目を置き、解答には枠の中の問題と図を、問題文には入れ子のリストとその図を足す。 */
 function exportDocument(): SigmaDocument {
   const source = sourceDocument("HIDDENFIG");
@@ -201,6 +267,7 @@ function exportDocument(): SigmaDocument {
   const { shapes } = source.pageLayout!.overlay!.overlaySnapshot!;
   shapes.push(block("nested_list_shape", "nested_list", "NESTEDFIG"));
   shapes.forEach(shape => { shape.x = 350; });
+  addPhantoms(source);
   return source;
 }
 
@@ -277,6 +344,8 @@ test("問題だけで開いた PDF プレビューと保存先の各ページは
     expect(pages[1]).toContain("問題文ECHO");
     expect(pages[1]).toContain("箱の問題文HOTEL");
     expect.soft(pages.join("\n")).not.toMatch(hiddenContent);
+    for (const kept of ["見出しKILO", "図LIMA", "表MIKE", "SOLIDNOVEMBER"]) expect.soft(pages[0]).toContain(kept);
+    expect.soft(pages.join("\n")).not.toContain(PHANTOM_VALUE);
     expect.soft(pages[1].match(/\d+/g)?.sort()).toEqual(["3", "4"]);
     await preview.getByRole("button", { name: "閉じる", exact: true }).click();
     await expect(chip(page)).toContainText("問題だけを表示中");
@@ -313,6 +382,7 @@ test("問題だけで書き出した TeX は、本文・図版・見本の PDF �
   // マクロは教材に1つの前文で定義するので、解答だけが使うマクロの定義にも答えが入る。
   const raw = String.raw;
   source.metadata.texPreamble = [
+    PHANTOM_PREAMBLE,
     raw`\newcommand{\reviewsolution}{8675309}`, raw`\newcommand{\reviewinner}[1]{\sqrt{#1}}`, raw`\newcommand{\reviewprompt}{\reviewinner{n}}`,
     raw`\newcommand{\reviewblank}[1]{\boxed{\quad}}`,
   ].join("\n");
@@ -363,7 +433,7 @@ test("問題だけで書き出した TeX は、本文・図版・見本の PDF �
     for (const text of [all.previewText, all.reference.pages.join("\n")]) expect(text).toMatch(/解答DELTA[^]*解答FOXTROT/);
     expect(all.tex).toContain("解答DELTA");
     expect([all.reference.red, all.artwork.red]).toEqual([true, true]);
-    expect(all.macros).toEqual(["reviewsolution", "reviewinner", "reviewprompt", "reviewblank"]);
+    expect(all.macros).toEqual(["reviewphantom", "reviewsolution", "reviewinner", "reviewprompt", "reviewblank"]);
 
     const menu = await openDisplayMenu(page);
     await menu.solution.click();
@@ -378,6 +448,7 @@ test("問題だけで書き出した TeX は、本文・図版・見本の PDF �
     for (const text of [preview, filtered.tex, ...filtered.reference.pages, ...filtered.artwork.pages]) {
       expect.soft(text).not.toMatch(hiddenContent);
     }
+    for (const text of [filtered.tex, ...filtered.reference.pages, ...filtered.artwork.pages]) expect.soft(text).not.toContain(PHANTOM_VALUE);
     expect.soft([filtered.reference.red, filtered.artwork.red]).toEqual([false, false]);
     // 問題の式が使うマクロは、別のマクロを通して使うものも含めて展開し、定義は書かない。
     expect(filtered.tex).toContain(raw`\sqrt{n}`);

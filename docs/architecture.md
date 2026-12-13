@@ -485,6 +485,8 @@ MathLiveを使います。
 
 表示はKaTeXを使います。MathLiveは入力とTeX検証に使い、KaTeXは表示に使います。
 
+`\phantom`・`\hphantom`・`\vphantom` の中の文字は、MathLiveでもKaTeXでも `opacity:0` で出します。KaTeXのもとの出力は透明な色の文字で、紙面には見えなくてもPDFには文字として書かれ、隠した解答を選択や検索で取り出せるためです (`features/rendering/adapters/math-phantom.ts`)。著者が `\textcolor{transparent}` や白で書いた文字は変えません。HTMLの中には、どちらで描いても文字が残ります。
+
 数式の入力欄のキー入力は、本文と図形内テキストで同じ入力欄 (`components/tiptap/inline-math-extension.tsx`) を通ります。次の3つはMathLiveの既定とは違う動きなので、各ファイルが持ちます。
 - 分数のテンプレート (`\frac{#?}{#?}`・`\dfrac`・`\tfrac`・`\cfrac`) は、数式の中のCtrl+/・本文から押したCtrl+/・数式パレット・`/frac`の入力のどれでも、入れた直後に分母の空欄が選ばれます (`lib/math-keyboard-shortcuts.ts` の `focusMathFractionDenominator`。入口ごとに分けず挿入の1か所で揃える)。分子へはMathLiveの↑で移ります。選んだ範囲を包むテンプレート (`wrapsSelection`) と、分数ではない二項係数 (`\binom`) は最初の空欄のままです。
 - 上付きと下付きの両方を持つ原子 (`\int_a^b`・`\sum`・`x_1^2`) では、上付きの中で↓、下付きの中で↑を押すと反対側の枠の末尾へ移ります。いちばん内側の枠で決め、分数・配列・片側だけの原子はMathLiveの動きのままです (`lib/mathlive-script-navigation.ts`)。MathLiveの内部 `_mathfield.model` はこのadapter、`mathlive-open-fence.ts`、`mathlive-vv.ts` に限定し、ほかのファイルから読まないことを `lib/mathlive-internals-boundary.test.ts` が見張ります。`mathlive-vv.ts` は組み込みベクトルの編集用atomだけに直列化・矢印・caretの補正を適用し、共通prototypeを変更しません。caretはマクロの端と、矢印の下の見えない枠 (`\phantom` の中まで) に止めず中身へ移します。静的な形状・寸法・markupは `vv-vector.ts` が所有し、MathLive内部を参照しません。実MathLiveの入力契約 (`mathlive-vv-real.test.ts`。原子の木の位置の数え方・書き戻し・矢印・caret) と `tests/electron/math-vv-vectors.spec.ts` で、組み込みベクトルの編集後も別教材の独自マクロが変わらず、保存・全終了後の再起動でも同じTeXを保持することを確かめます。

@@ -5,6 +5,7 @@ import {
 import { convertLatexToMarkupCached } from "@/lib/math-tex";
 
 import { sanitizeMathMarkup } from "./math-markup";
+import { drawMathWithHiddenPhantoms } from "./math-phantom";
 import { escapeHtml } from "./rich-text-html";
 import { measurePerformance } from "@/lib/performance";
 
@@ -78,7 +79,7 @@ function buildSanitizedMathHtml(
   environment: MathRenderEnvironment,
 ): string {
   try {
-    const markup = convertLatexToMarkupCached(tex, environment);
+    const markup = drawMathWithHiddenPhantoms(tex, environment, convertLatexToMarkupCached);
     const sanitized = sanitizeMathMarkup(markup);
     if (sanitized.safe) {
       return sanitized.html;
