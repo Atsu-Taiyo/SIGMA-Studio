@@ -8,8 +8,9 @@ import type { OverlayArrowhead, OverlayAsset, OverlayDash, OverlayPoint, Overlay
 export const FLUSH_OVERLAY_CHANGES_EVENT = "sigma-studio:flush-overlay-changes";
 
 /**
- * Follows `FLUSH_OVERLAY_CHANGES_EVENT` when the document may be closed or replaced next: whatever is still
- * being made for its figures (`Graph3DPictureFinisher`) is settled now, as there may be no later.
+ * Follows `FLUSH_OVERLAY_CHANGES_EVENT` when the document may be closed or replaced next, or its editing
+ * surface taken away: whatever is still being made for its figures (`Graph3DPictureFinisher`) is settled
+ * now, as there may be no later.
  */
 export const LEAVE_OVERLAY_EVENT = "sigma-studio:leave-overlay";
 

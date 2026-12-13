@@ -983,7 +983,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const flushOverlayChanges = useCallback(() => {
     window.dispatchEvent(new CustomEvent(FLUSH_OVERLAY_CHANGES_EVENT));
   }, []);
-  // The same before this document may be closed or replaced.
+  // The same before this document may be closed or replaced, or its editing surface taken away.
   const settleOverlayChanges = useCallback(() => {
     flushOverlayChanges();
     window.dispatchEvent(new CustomEvent(LEAVE_OVERLAY_EVENT));
@@ -4172,12 +4172,14 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   };
 
   const handleVersionHistoryPreviewChange = useCallback((version: VersionHistorySelection | null) => {
+    // 版を見ている間は編集面を外す。教材を離れるときと同じく、待っている図形の編集と 3D 図の絵を先に片付ける。
+    if (version) settleOverlayChanges();
     setVersionHistoryRestoreError(null);
     setVersionHistoryConfirmingSharedRestore(false);
     setVersionHistoryPreviewState(version
       ? { fileId: activeFileIdRef.current, version }
       : null);
-  }, [setVersionHistoryRestoreError, setVersionHistoryPreviewState]);
+  }, [setVersionHistoryRestoreError, setVersionHistoryPreviewState, settleOverlayChanges]);
 
   // R2: clicking an in-body AI run-anchor widget for a background room should
   // bring that room's log into view — promote to the docked sidebar (works

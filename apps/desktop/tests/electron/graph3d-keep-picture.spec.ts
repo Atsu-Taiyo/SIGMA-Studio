@@ -550,11 +550,13 @@ test("a change undone before there is a picture of it leaves none behind", async
   try {
     const { page } = session;
     const original = await readSaved(page);
+    const release = await holdGraph3DPictures(page);
     await changeFigure(page, "moves");
     await leaveForText(page);
     await expect(page.getByTestId("overlay-graph3d-unseen")).toHaveCount(1);
     await press(page, "ControlOrMeta+z");
     await expect(page.getByTestId("overlay-graph3d-unseen")).toHaveCount(0);
+    await release();
     await page.waitForTimeout(2 * SETTLED_MS);
     expect(await readSaved(page)).toEqual(original);
 
@@ -612,6 +614,47 @@ test("a material closed right after a change does not keep the picture from befo
     expect(await readPhoto()).toBe(original.moves!.src);
     await expect(photo).toHaveJSProperty("complete", true);
     expect(await photo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  } finally {
+    await session.close();
+  }
+});
+
+test("a past version shown right after a change does not keep the picture from before it", async () => {
+  const session = await open(pictured({ moves: { spec: moving(ORDINARY, 0), picture: "older" } }));
+  try {
+    const { page } = session;
+    await page.evaluate(async (title) => {
+      const { storage } = window.desktopAPI!;
+      const file = (await storage.listFiles()).find((candidate) => candidate.title === title)!;
+      const document = (await storage.loadDocument(file.fileId))!;
+      await storage.captureDocumentVersion!(file.fileId, document, { expectedRevision: file.revision, origin: "tab-switch" });
+    }, TITLE);
+    await page.getByRole("button", { name: "過去の版", exact: true }).click();
+    const versions = page.getByRole("complementary", { name: "過去の版" });
+    const earlierPicture = page.locator(".editor-canvas .overlay-graph3d-stale");
+    await expect(earlierPicture).toHaveCount(1);
+
+    // With the author back in the text, and with the figure still selected.
+    for (const backInText of [true, false]) {
+      const before = (await readSaved(page)).moves!;
+      const release = await holdGraph3DPictures(page);
+      await changeFigure(page, "moves");
+      if (backInText) await leaveForText(page);
+      await versions.locator(".version-history-row:not(.version-history-current-row)").first().click();
+      await expect(page.locator("[data-version-history-preview]")).toBeVisible();
+      await release();
+      await page.waitForTimeout(SETTLED_MS);
+      await page.getByRole("button", { name: "現在の版に戻る", exact: true }).click();
+      await expect(figureOf(page, "moves")).toBeVisible();
+      await expect(earlierPicture).toHaveCount(0);
+      const returned = (await readSaved(page)).moves!;
+      expect(returned.grid).toBe(!before.grid);
+      expect(returned.src).not.toBe(before.src);
+
+      await selectFigure(page, "moves");
+      await expectNewPicture(page, "moves", before.src);
+      await returnToText(page);
+    }
   } finally {
     await session.close();
   }
