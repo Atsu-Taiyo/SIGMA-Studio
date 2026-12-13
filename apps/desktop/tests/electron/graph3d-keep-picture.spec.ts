@@ -135,14 +135,18 @@ async function selectFigure(page: Page, id: string): Promise<void> {
 
 /** Drags the right edge of the selected figure, from 160 wide to 258. */
 async function widen(page: Page, id: string, { rest = false } = {}): Promise<void> {
-  const before = (await readSaved(page))[id]!.box.w;
+  const { box: { w: before }, src } = (await readSaved(page))[id]!;
   const handle = await boxInView(page, page.locator(".overlay-selection-box .overlay-resize-handle.e").first());
   const [x, y] = [handle.x + handle.width / 2, handle.y + handle.height / 2];
   const zoom = (await figureOf(page, id).boundingBox())!.width / before;
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 50 * zoom, y, { steps: 5 });
-  if (rest) await page.waitForTimeout(SETTLED_MS);
+  if (rest) {
+    await page.waitForTimeout(SETTLED_MS);
+    // To draw it stalls the drag, which on a slow machine was then two undo steps.
+    await expect(figureOf(page, id).locator("img"), "the figure is not drawn before the drag ends").toHaveAttribute("src", src!);
+  }
   await page.mouse.move(x + 98 * zoom, y, { steps: 5 });
   await page.mouse.up();
   await expect.poll(async () => (await readSaved(page))[id]!.box.w).toBeGreaterThan(before + 60);
@@ -535,7 +539,7 @@ test("a figure given another shape of box gets a picture for it, or shows all of
     await press(page, "ControlOrMeta+Shift+z");
     await expect.poll(() => readSaved(page)).toEqual(widened);
 
-    // A drag that rests on its way has the picture taken, and then needs yet another.
+    // A drag that rests on its way gets the picture of where it ended.
     await returnToText(page);
     await selectFigure(page, "rested");
     await widen(page, "rested", { rest: true });

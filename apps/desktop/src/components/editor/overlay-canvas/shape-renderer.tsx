@@ -267,6 +267,7 @@ export const OverlayShapeView = memo(function OverlayShapeView({
   externalRevision,
   selected,
   editing,
+  resizing = false,
   disableGraphCrop,
   hideGraphAxes,
   originPickPreview,
@@ -294,6 +295,8 @@ export const OverlayShapeView = memo(function OverlayShapeView({
   externalRevision: number;
   selected: boolean;
   editing: boolean;
+  /** A drag of its handles is still under way. */
+  resizing?: boolean;
   /** Omitted by every read-only surface; see `OverlayShapeEditorRenderers`. */
   editorRenderers?: OverlayShapeEditorRenderers;
   /** Height report for persisted write-back or read-only local derived geometry. */
@@ -382,6 +385,7 @@ export const OverlayShapeView = memo(function OverlayShapeView({
         chartSourceTable={chartSourceTable}
         externalRevision={externalRevision}
         editing={editing}
+        resizing={resizing}
         disableGraphCrop={disableGraphCrop}
         hideGraphAxes={hideGraphAxes}
         originPickPreview={originPickPreview}
@@ -491,6 +495,7 @@ export function ShapeBody({
   chartSourceTable,
   externalRevision,
   editing,
+  resizing = false,
   disableGraphCrop,
   hideGraphAxes,
   originPickPreview,
@@ -506,6 +511,8 @@ export function ShapeBody({
   chartSourceTable?: SigmaTableSpec | null;
   externalRevision: number;
   editing: boolean;
+  /** See {@link OverlayShapeView}. */
+  resizing?: boolean;
   /** Omitted by every read-only surface; see `OverlayShapeEditorRenderers`. */
   editorRenderers?: OverlayShapeEditorRenderers;
   /** Height report for persisted write-back or read-only local derived geometry. */
@@ -833,13 +840,17 @@ export function ShapeBody({
     const previewAsset = shape.props.previewAssetId
       ? assets[shape.props.previewAssetId]
       : undefined;
+    const pictureState = readGraph3DPictureState(shape, previewAsset);
+    // Starting to draw the figure can stall a drag for longer than the canvas waits before it saves, and
+    // the drag was then two undo steps.
+    const awaitsBox = resizing && pictureState === "reshaped";
     return (
       <div
         className="graph3d-shape overlay-graph3d-shape"
         data-testid="overlay-graph3d"
         style={{ width: shape.props.w, height: shape.props.h }}
       >
-        {editorRenderers && (editing || isGraph3DPictureDue(readGraph3DPictureState(shape, previewAsset), shape.props.spec)) ? (
+        {editorRenderers && (editing || (isGraph3DPictureDue(pictureState, shape.props.spec) && !awaitsBox)) ? (
           editorRenderers.renderGraph3DEditor({ interactive: editing, shape })
         ) : (
           <Graph3DStill shape={shape} picture={previewAsset} />

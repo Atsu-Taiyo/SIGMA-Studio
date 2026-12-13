@@ -12,6 +12,7 @@ import { createTranslator } from "@/lib/i18n";
 import { denseGraph3DSpec } from "../../../../tests/electron/pdf-dense-graph3d.fixture";
 import { Graph3DStill } from "./graph3d-still";
 import { PrintedSurfaceContext } from "./printed-surface-context";
+import { noopGraphCropEnd, noopGraphSpecChange, ShapeBody } from "./shape-renderer";
 
 const spec = createGraph3DSpecPreset("revolution", buildGraph3DPresetNames(createTranslator("ja", "shape")));
 const shape: OverlayGraph3DShape = {
@@ -193,6 +194,30 @@ describe("Graph3DStill", () => {
     it("has its picture fill the box it was made for", () => {
       expect(frameOf(render(false, { ...shape, props: { ...shape.props, previewAssetId: "picture" } }, stored)).width).toBe("");
     });
+  });
+
+  it("stays in the place of the live view on the canvas while the figure is being resized", () => {
+    const wide: OverlayGraph3DShape = { ...shape, props: { ...shape.props, w: 320, previewAssetId: "picture" } };
+    const renderOnCanvas = (resizing: boolean, figure: OverlayGraph3DShape) => renderToStaticMarkup(
+      <ShapeBody
+        shape={figure}
+        assets={{ picture: stored }}
+        bounds={{ x: 0, y: 0, w: figure.props.w, h: figure.props.h }}
+        externalRevision={0}
+        editing={false}
+        resizing={resizing}
+        disableGraphCrop
+        hideGraphAxes={false}
+        originPickPreview={null}
+        onGraphSpecChange={noopGraphSpecChange}
+        onGraphCropEnd={noopGraphCropEnd}
+        editorRenderers={{ renderGraph3DEditor: () => "live", renderTableEditor: () => null, renderTextEditor: () => null }}
+      />,
+    );
+    expect(renderOnCanvas(true, wide)).toContain(STORED_SRC);
+    expect(renderOnCanvas(false, wide)).toContain("live");
+    // One that was live already stays so.
+    expect(renderOnCanvas(true, { ...wide, props: { ...wide.props, previewSourceHash: "older" } })).toContain("live");
   });
 
   it("reports a part that no picture has, though the stored one is up to date", () => {

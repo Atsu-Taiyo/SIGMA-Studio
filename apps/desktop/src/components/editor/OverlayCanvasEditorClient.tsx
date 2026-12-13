@@ -1832,6 +1832,7 @@ export default function OverlayCanvasEditorClient({
             externalRevision={appliedSnapshotRevision}
             selected={selectedIdSet.has(shape.id)}
             editing={editingShapeId === shape.id}
+            resizing={mode.id === "overlay.resize" && selectedIdSet.has(shape.id)}
             disableGraphCrop={Boolean(graphFillPickShapeId)}
             hideGraphAxes={initialOriginPickShapeId === shape.id}
             originPickPreview={visibleOriginPickPreview?.shapeId === shape.id ? visibleOriginPickPreview : null}
