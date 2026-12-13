@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { z } from "zod";
 import { validateApproval, validateCatalogDelta, validateSnapshot } from "@/features/collaboration/client/response-validation";
 import { readResponseBytes } from "@/features/collaboration/client/transport";
 import type { CatalogDelta, CatalogNode } from "@/features/collaboration/model/catalog";
@@ -10,10 +11,11 @@ import type { MemberRole } from "@/features/collaboration/model/protocol";
 import type { SigmaDocument } from "@/features/document";
 import { SHARED_ITEMS_WORKSPACE_ID } from "@/lib/runtime/shared-catalog";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { formatValidationError } from "@/lib/validation-text";
 import { isSharedAssetContent, prepareSharedAssets, sharedImageSource, STORAGE_SOURCE } from "../electron/collaboration/shared-assets";
 import type { SharedProposalSessions } from "../electron/collaboration/proposal-approval";
 import { LocalSigmaDocStore, type LocalDocumentMetadata, type LocalWorkspaceOverview } from "../electron/local-sigma-doc-store";
-import { AgentCliError, type AgentClient } from "./agent-client";
+import { AgentCliError, tracked, type AgentClient } from "./agent-client";
 
 interface SharedSnapshot {
   document: SigmaDocument;
@@ -59,6 +61,19 @@ function fileMetadata(library: ToolLibrary, node: CatalogNode, snapshot?: Shared
     revision: snapshot?.revision ?? 0,
     ...times(node),
   };
+}
+
+/** The server keeps only materials its own schema takes, so one this CLI cannot read is usually newer than the CLI. */
+function readableDocument(value: unknown): SigmaDocument {
+  try {
+    return parseSigmaDocument(value);
+  } catch (error) {
+    const problems = error instanceof z.ZodError
+      ? error.issues.slice(0, 10).map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+      : [formatValidationError(error)];
+    throw new AgentCliError("DOCUMENT_UNSUPPORTED",
+      "この教材には、この CLI が読めない内容があります。CLI が古い可能性があります。", undefined, { problems });
+  }
 }
 
 export class SharedLibrary {
@@ -161,7 +176,13 @@ export class SharedLibrary {
       approve: async (_id, approval) => {
         await this.client.whoami();
         const route = `/documents/${encodeURIComponent(fileId)}`;
-        const prepared = await prepareSharedAssets(approval, (assetId, image) => this.client.uploadAsset(fileId, assetId, image));
+        let sentImages = false;
+        const prepared = await prepareSharedAssets(approval, async (assetId, image) => {
+          await this.client.uploadAsset(fileId, assetId, image);
+          sentImages = true;
+        });
+        // Sending images takes time, in which the server can be deployed again.
+        if (sentImages) await this.client.whoami();
         const receipt = await this.client.json<{ update: string; operationId: string; seq: number }>(
           `${route}/approve`, MAX_DOCUMENT_BYTES * 2, { ...prepared, protocol: 1, epoch },
         );
@@ -217,6 +238,10 @@ export class SharedLibrary {
 
   private async fetchSnapshot(fileId: string): Promise<SharedSnapshot> {
     await this.node(fileId);
+    return tracked(() => this.readSnapshot(fileId));
+  }
+
+  private async readSnapshot(fileId: string): Promise<SharedSnapshot> {
     const payload = await this.client.json<{ state: string; epoch: number; role: MemberRole }>(
       `/documents/${encodeURIComponent(fileId)}/snapshot`, MAX_DOCUMENT_BYTES * 2,
     );
@@ -224,7 +249,7 @@ export class SharedLibrary {
     const state = fromBase64(payload.state, MAX_DOCUMENT_BYTES);
     const shared = new SharedDocument(state);
     try {
-      const document = parseSigmaDocument(shared.project());
+      const document = readableDocument(shared.project());
       // /snapshot has no sequence number. Expose a positive safe integer
       // derived from the exact Yjs state as the tool's optimistic revision.
       const revision = Number.parseInt(createHash("sha256").update(state).digest("hex").slice(0, 13), 16) || 1;

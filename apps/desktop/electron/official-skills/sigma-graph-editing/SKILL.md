@@ -25,6 +25,7 @@ description: "Sigma Studio教材で関数グラフ、座標平面、数直線、
    - `implicit`: F(x,y)=0 の形。`expr` に左辺−右辺（`x^2 - 4*x + y^2 - 22`）、`label` に元の等式
    曲線の一部だけを描くときは `domain:{min,max}`。閉領域の境界は、必要な区間ごとに曲線を分け、IDを付ける。
 5. **点・注釈・塗り**: 特別な座標は `points`（`x` `y` は文字列、`label`、必要なら `labelPlacement` を n/ne/e/se/s/sw/w/nw から）。文字の説明は `annotations`。閉領域は `fills`。fill の `x` / `y` は**境界上ではなく領域の内部の点**にし、境界を曲線IDで並べない。解決できないときは境界曲線の `domain`・`viewBox`・`xOfY`/`yOfX` の向きを見直す。
+   例として `y=abs(x)` の上を塗るとき、左右の半直線が描画範囲の端まで届かないと、端の隙間から反対側にも色が広がる。不要な `domain` を外して線を端まで延ばし、画像で塗りの範囲を見る。
 6. **ラベルはグラフ所有**: 軸名・原点・点ラベル・注釈・曲線式ラベルは、tool が動かせる text として作る。別の `insert_shape` に分解しない。ラベル用 text の `w` / `h` も指定しない（自動採寸）。式ラベルは、複数曲線を区別する必要があるときだけ `showFormulaLabels:true`。
 7. **配色**: 白黒基調。主曲線は `#0d0d0d` の実線（`strokeWidth` 2.2〜2.4）、補助線・第2曲線は `#6b7280` か `dash` の dashed / dotted で区別する。塗りは `#d1d5db`、`opacity` 0.45〜0.6。色は、ユーザーが求めたときだけ使う。
 8. **IDと重複**: curve・point・fill のIDは既存と重ならないよう `ai_curve_1` `ai_point_1` `ai_fill_1` のように付ける。

@@ -523,7 +523,6 @@ export function hydratePagedCodeFragment(clonedCanvas: Element, pageIndex: numbe
     clone.removeAttribute("id");
     clone.removeAttribute("data-sigma-doc-id");
     clone.classList.remove("text-flow-box-fragment-source");
-    clone.style.removeProperty("clip-path");
     clone.style.removeProperty("--text-flow-box-fragment-visible-height");
     clone.style.removeProperty("--text-flow-box-fragment-hidden-bottom");
     target.replaceChildren(clone);

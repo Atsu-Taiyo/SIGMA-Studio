@@ -2460,15 +2460,40 @@ u:has(.math-preview) .inline-math-node {
   line-height: 1.78;
 }
 
-/* 1 行に収まらない式は、ページではなくその段落の中で横に送る (スマホ幅でも本文ははみ出さない)。 */
-.sigma-doc-flow :is(.print-paragraph, .print-heading, .print-list) {
+/* 1 行に収まらない式は、ページではなく段落の中で横に送る。 */
+.sigma-doc-flow :is(.print-paragraph, .print-heading) {
   max-width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: auto hidden;
 }
 
-/* 縦を隠すので、数式の箱から少し出る字 (根号の先・分母) が段落の端で欠ける。箱の外に、下線の上と同じ余白を
-   取って行の高さに入れる。下線・囲みの中の数式では、その線の外に取る。 */
+/* リストは式だけを送る (リストごと送ると左の番号が切れる)。 */
+.sigma-doc-flow .print-list {
+  contain: layout;
+  overflow-wrap: anywhere;
+}
+
+.sigma-doc-flow .print-list .inline-math-node {
+  display: inline-flex;
+  min-width: 0;
+}
+
+.sigma-doc-flow .print-list :is(.inline-math-node, .boxed-text, .sigma-underline-run) {
+  max-width: calc(100% - 0.6em);
+}
+
+.sigma-doc-flow .print-list :is(.boxed-text, .sigma-underline-run) :is(.inline-math-node, .boxed-text) {
+  max-width: 100%;
+}
+
+.sigma-doc-flow .print-list .math-preview {
+  --math-ink-room: 0.3em;
+  overflow: auto hidden;
+  margin: calc(-1 * var(--math-ink-room));
+  padding: var(--math-ink-room);
+}
+
+/* 縦を隠すと、数式の箱から少し出る字 (根号の先・分母) が欠けるので、箱の外に余白を取る。下線・囲みの中の
+   数式では、その線の外に取る。 */
 .sigma-doc-flow :is(.inline-math-node, .sigma-underline-run:has(.math-preview), .boxed-text:has(.math-preview)) {
   margin-block: var(--doc-underline-math-padding-bottom);
 }

@@ -42,3 +42,18 @@ it("locates overflow, clipped and overlapping drawings, math errors and unreserv
   expect(shapes).toEqual([{ page: 2, id: "photo", x: 85, y: 10, left: 85, right: 115, top: 10 }]);
   expect(blocks.find(b => b.id === "formula")).toMatchObject({ page: 2, left: 0, width: 70, textBottom: 25 });
 });
+
+it("estimates the extra space below a drawing for the following line", () => {
+  const surface = document.createElement("div");
+  surface.innerHTML = `<div class="paged-surface-pages"><div class="paged-surface-page-slot"><div class="paged-surface-page">
+    <p data-sigma-doc-id="next"><span class="katex"></span></p>
+    <div class="overlay-shape overlay-shape-image" data-overlay-shape-id="figure"></div>
+  </div></div></div>`;
+  for (const node of surface.querySelectorAll("*")) {
+    node.getBoundingClientRect = () => node.matches(".paged-surface-page") ? new DOMRect(0, 0, 300, 400)
+      : node.matches(".overlay-shape") ? new DOMRect(15, 20, 100, 100.25) : new DOMRect(0, 95, 250, 20);
+  }
+  expect(inspectSurface(surface, []).issues).toContainEqual({
+    page: 1, code: "overlap", id: "figure", otherId: "next", additionalSpacePx: 26,
+  });
+});

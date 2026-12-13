@@ -66,7 +66,7 @@ export function EditorPrintPreview({ format, previewOpen, document, problemDispl
         <PagedRenderSurface
           document={document}
           profile="teacher"
-          problemDisplay={isDesktopApp && !isEmbedded && format === "pdf" ? problemDisplay : undefined}
+          problemDisplay={isDesktopApp && !isEmbedded ? problemDisplay : undefined}
           onRenderStateChange={onRenderStateChange}
         />
       </div>

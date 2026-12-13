@@ -65,7 +65,7 @@ describe("print/export owner", () => {
     const exportPdf = vi.fn(async () => ({ filePath: "/output.pdf" }));
     vi.spyOn(bridge, "getDesktopBridge").mockReturnValue({ file: { exportPdf } } as unknown as DesktopAPI);
     const getDocument = () => createEmptyEditorDocument(); const getActiveFileId = () => fileId;
-    function Probe() { current = useDocumentPrintController({ isDesktopApp: true, isEmbedded: false, getDocument, getActiveFileId, hasDocumentOpenFailed: () => false, flushOverlayChanges: vi.fn(), saveCurrentDocumentRecord: save, setSaveState: vi.fn(), setStatusMessage: vi.fn() }); return null; }
+    function Probe() { current = useDocumentPrintController({ isDesktopApp: true, isEmbedded: false, problemDisplayFiltered: false, getDocument, getActiveFileId, hasDocumentOpenFailed: () => false, flushOverlayChanges: vi.fn(), saveCurrentDocumentRecord: save, setSaveState: vi.fn(), setStatusMessage: vi.fn() }); return null; }
     act(() => root.render(<Probe />));
     act(() => current.setPrintPreviewRenderState({ state: "ready", surfaceId: "surface", revision: 2, pageCount: 1, pageWidthMm: 210, pageHeightMm: 297, problems: ["1ページ: 図"] }));
     return { exportPdf, switchFile: () => { fileId = "two"; } };

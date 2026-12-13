@@ -839,7 +839,17 @@ code {
  * 帯はページ境界に留まる (落ち着いた状態では両者は同じ値)。
  */
 .text-flow-editor .text-flow-box-fragment-source {
-  clip-path: inset(0 0 max(0px, 100% - var(--text-flow-box-fragment-visible-height, 100%)) 0);
+  clip-path: inset(0 0 max(0px, 100% - var(--text-flow-box-fragment-visible-height, 100%)) var(--fragment-clip-left, 0px));
+}
+
+/*
+ * 帯の左端。ふだんは箱の端で切る。リストの番号は字下げに右寄せで描かれ、字下げより長い番号
+ * (`10.`・`(viii)`) は箱の左へ出るので、リストのある帯だけは左を切らない。切ると `10.` が `0.` と
+ * 読める。番号が左へ出る長さは CSS から読めないので、見積もらずに用紙の幅まで開ける。
+ */
+.text-flow-box-fragment-source:is(ul, ol, :has(ul, ol)),
+.page-flow-extension-node:has(ul, ol) {
+  --fragment-clip-left: calc(var(--page-width) * -1);
 }
 
 .page-box-fragment-layer {
@@ -863,6 +873,27 @@ code {
 }
 
 /*
+ * リストのある続きの帯も、左を切らない (理由は上の `--fragment-clip-left`)。上下は帯が切り、横は中身の箱が
+ * 切る。中身の箱は左へだけ用紙の幅ぶん広げるので、文字の位置と右の切れ目は変わらない。`clip-path` で
+ * 右を切ると、段より長い数式の幅が横スクロールに残る。広げた所は隣の段に重なるので、クリックを受けない
+ * (受けるのは中の `.text-flow-shell`)。
+ * `:has` は当てる要素に直接付ける。`帯:has(…) > 中身` と書くと、打鍵のたびに続きの帯の中を全部計算し直す。
+ */
+.editor-box-fragment-viewport:has(ul, ol),
+.page-flow-extension-fragment:has(ul, ol) {
+  overflow-x: visible;
+}
+
+.editor-box-fragment-editor:has(ul, ol),
+.page-flow-extension-fragment-content:has(ul, ol) {
+  box-sizing: content-box;
+  overflow-x: clip;
+  margin-left: calc(var(--page-width) * -1);
+  padding-left: var(--page-width);
+  pointer-events: none;
+}
+
+/*
  * フロー内の拡張ノード (本文ブロックの後ろの差し込み)。段の幅の自然フローに置かれ、本文と同じく
  * 行としてページ割りされる。中身は段の幅を越えない (越えると隣の段・余白に描かれ、測った行と
  * 見えている行がずれる)。
@@ -874,7 +905,7 @@ code {
 
 /* ページ・段の境目で切れた拡張ノードの正本。box fragment と同じく、見せる帯を上端からの高さで決める。 */
 .page-flow-extension-node[data-flow-extension-fragment-source] {
-  clip-path: inset(0 0 max(0px, 100% - var(--flow-extension-visible-height, 100%)) 0);
+  clip-path: inset(0 0 max(0px, 100% - var(--flow-extension-visible-height, 100%)) var(--fragment-clip-left, 0px));
 }
 
 /*
@@ -909,6 +940,7 @@ code {
 .editor-box-fragment-editor > .text-flow-shell {
   margin: 0;
   padding: 0;
+  pointer-events: auto;
 }
 
 .editor-box-fragment-editor > .text-flow-shell > .text-flow-side-selection-gutter {
@@ -921,6 +953,15 @@ code {
 .text-flow-fragment-content > .text-flow-editor > *,
 .editor-box-fragment-editor > .print-code {
   margin-block: 0;
+}
+
+/*
+ * 分かれた箱は影を描かない。影は帯の上下と右で切れるので、左を切らない帯 (リストのある箱) では左だけに残る。
+ * 箱の中の箱は分かれていないので、影を残す。
+ */
+.sigma-doc-box-block.text-flow-box-fragment-source,
+.text-flow-fragment-content > .text-flow-editor > .sigma-doc-box-block {
+  box-shadow: none;
 }
 
 /* リスト先頭の段落余白はリスト外へ相殺されるため、原点合わせに含める。 */

@@ -491,8 +491,28 @@ export function createNativeTexMath(preamble: string, characters: TexCharacters)
   } while (previousSize !== declared.size);
   const declarations: Macros = Object.fromEntries([...declared].map(name => [`SigmaUser${name}`,
     { args: definitions[name].args, def: nativeMath(definitions[name].def, declared, characters, definitions[name].args)! }]));
+  const declaring = (written: Macros) =>
+    Object.entries(written).map(([name, macro]) => `\\newcommand{\\${name}}[${macro.args}]{${macro.def}}`).join("\n");
   return {
-    declarations: Object.entries(declarations).map(([name, macro]) => `\\newcommand{\\${name}}[${macro.args}]{${macro.def}}`).join("\n"),
+    declarations: declaring(declarations),
+    /**
+     * Only the declarations `sources` reach: the document macros they name and, through those definitions,
+     * every one the definitions name. The TeX calls a macro only where its source or a definition names it
+     * (no accepted command builds a name), so a call in the TeX never loses its declaration.
+     */
+    declarationsFor: (sources: readonly string[]) => {
+      const used = new Set<string>();
+      const pending = [...sources];
+      for (let source = pending.pop(); source !== undefined; source = pending.pop()) {
+        for (const { word } of tokenize(source)) {
+          if (!word || !names.has(word) || used.has(word)) continue;
+          used.add(word);
+          pending.push(definitions[word].def);
+        }
+      }
+      return declaring(Object.fromEntries([...declared].filter(name => used.has(name))
+        .map(name => [`SigmaUser${name}`, declarations[`SigmaUser${name}`]])));
+    },
     formula: (source: string) => {
       const expanded = expandMacros(source, definitions);
       const checked = expanded === null ? null : nativeMath(expanded, new Set(), characters);

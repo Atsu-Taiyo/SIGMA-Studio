@@ -18,6 +18,7 @@ import { createSigmaDocMcpServer } from "../mcp/sigma-doc-mcp-server-core";
 import { PROPOSAL_GUIDANCE } from "../mcp/sigma-doc-mcp-app-tools";
 import { toolFailure, withToolErrorHandling } from "../mcp/sigma-doc-mcp-response";
 import { AgentCliError } from "./agent-client";
+import { assertNothingLost, lostFields } from "./document-loss";
 import { applyCliDraftToDocument } from "./draft";
 import { interruptible } from "./interruption";
 import { renderSvgPng } from "./render-svg";
@@ -26,8 +27,8 @@ import { describeFailure } from "./server-failure";
 import { isPublicDocumentTool } from "./shared-tools";
 
 export const localHelp = {
-  usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> | local tools [name]",
-  summary: "手元の .sigma を開きます。ログインは不要です。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補です。警告だけなら終了コードは 0 です。",
+  usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local tools [name]",
+  summary: "手元の .sigma を開きます。ログインは不要です。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補、check --paper の missingGlyphs は□のまま残った文字です。これらだけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
   examples: [
     "node sigma.cjs local create a.sigma --title 二次関数",
     "node sigma.cjs local create b.sigma --input-file document.json",
@@ -56,6 +57,7 @@ interface Options {
   "input-file"?: string;
   title?: string;
   yes?: boolean;
+  "allow-loss"?: boolean;
   "dry-run"?: boolean;
   "draft-out"?: string;
   pdf?: string;
@@ -66,6 +68,7 @@ type RunClient = (server: ReturnType<typeof createSigmaDocMcpServer>, verb: stri
 
 const help = "node sigma.cjs help local で使い方を確認してください。";
 const reread = "教材を開いたウィンドウを閉じ、local read で最新の revision と本文を読み直してください。";
+const allowLoss = "すでに最新なら、error.details.problems に並ぶ項目がすべて無くなってよいか利用者に確かめ、よければ --allow-loss を付けて実行し直してください。";
 const issueResult = (issues: unknown[], context: object = {}, nextAction = "data.issues の箇所を確認し、修正後に同じ検査を実行してください。"): Result => ({
   exitCode: 1, output: { ok: false, error: describeFailure(new AgentCliError("DOCUMENT_INVALID",
     "教材に問題があります。", nextAction)), data: { ...context, issueCount: issues.length, issues } },
@@ -111,6 +114,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       (!["fit", "image"].includes(verb) && options.revision !== undefined) ||
       (verb === "image" && options["input-file"] !== undefined) ||
       (verb !== "create" && options.title !== undefined) ||
+      (options["allow-loss"] && !["create", "call", "fit", "image"].includes(verb)) ||
       (verb !== "check" && options.paper) || (verb !== "preview" && (options["flow-width"] || options["compare-dir"])) ||
       (!["call", "create", "image"].includes(verb) && (options.input !== undefined || options["input-file"] !== undefined))) return invalid();
   if (verb === "tools" && !detail) return withLocalServer(runClient, options, verb, name ? [name] : []);
@@ -138,6 +142,18 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     if (error instanceof AgentCliError) throw error;
     throw new AgentCliError("INVALID_INPUT", "教材を読み込めませんでした。", "ファイル名と読み取り権限を確認してください。");
   }
+  // Writing back what this CLI could not read would strip the file, and `create --from` could not tell afterwards.
+  // The app opens and saves such a material all the same, so the user may choose that here too, knowing what goes.
+  let lost: string[] = [];
+  const checkLoss = () => {
+    if (options["allow-loss"]) lost = lostFields(candidate, document);
+    else assertNothingLost(candidate, document, allowLoss);
+  };
+  const withLoss = (data: object) => !lost.length ? data : {
+    ...data, lostFields: lost,
+    warnings: [..."warnings" in data ? data.warnings as unknown[] : [], "この CLI が扱えない項目は、書き込むと教材から無くなります。場所は data.lostFields にあります。"],
+  };
+  if (create || verb === "fit" || verb === "image") checkLoss();
   const info = metadata(file, document);
   if (verb === "fit" || verb === "image") {
     if (String(info.revision) !== options.revision) throw new AgentCliError("REVISION_MISMATCH", "--revision に直前の版を指定してください。", reread);
@@ -147,9 +163,9 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       const checked = parseSigmaDocument(next);
       const { issues } = getWriteIssues(checked, [document]);
       if (issues.length) return issueResult(issues);
-      const saved = metadata(file, checked).revision === info.revision ? info
-        : await save(file, { ...checked, updatedAt: new Date().toISOString() }, signal, bytes);
-      return { output: { ok: true, data: { file: saved, changed: saved.revision !== info.revision } } };
+      if (metadata(file, checked).revision === info.revision) return { output: { ok: true, data: { file: info, changed: false } } };
+      const saved = await save(file, { ...checked, updatedAt: new Date().toISOString() }, signal, bytes);
+      return { output: { ok: true, data: withLoss({ file: saved, changed: true }) } };
     });
   }
   if (verb === "check" && options.paper) {
@@ -158,7 +174,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     const tableIds = new Set(document.pageLayout?.overlay?.overlaySnapshot?.shapes
       .filter(shape => shape.type === "tableShape").map(shape => shape.id));
     const action = result.issues.some(issue => issue.code === "overlap")
-      ? `data.issues の id と otherId を確認してください。図表と本文が重なるときは、固定先の段落に edit_text で下余白 spaceAfterPx を設け、local fit <file.sigma> --revision ${info.revision} で位置を合わせてください。編集後は新しい revision を使います。`
+      ? `data.issues の id と otherId を確認してください。図表と本文が重なるときは、固定先の段落に edit_text で下余白 spaceAfterPx を設けてください。additionalSpacePx は足す量の目安です。local fit <file.sigma> --revision ${info.revision} で位置を合わせてください。編集後は新しい revision を使います。`
       : result.issues.some(issue => issue.code === "clip" && issue.id && tableIds.has(issue.id))
       ? "local preview で表の位置とセル内の数式を確認してください。行見出しや式が切れる場合は update_table で列幅・行の高さ・文字サイズを調整してください。"
       : result.issues.some(issue => issue.code === "blank")
@@ -175,7 +191,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       throw new AgentCliError("INTERRUPTED", `作成を中断しました。${file} に作成途中のファイルが残っていることがあります。開いて内容を確かめてから、不要な場合だけ削除してください。`,
         "保存先のファイルを開いて内容を確認してください。別の教材なら残し、別のファイル名で作成してください。");
     }) : info;
-    return { output: { ok: true, data: { file: saved, issues, ...warnings } } };
+    return { output: { ok: true, data: withLoss({ file: saved, issues, ...warnings }) } };
   }
   if (verb === "pdf" || verb === "preview") {
     const pdfPath = verb === "pdf" ? detail : options.pdf;
@@ -192,11 +208,13 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     if (inspection?.issues.length) return issueResult(inspection.issues, data);
     return { output: { ok: true, data } };
   }
-  return withLocalServer(runClient, options, verb, [detail ?? info.fileId], { file, info, document, bytes: bytes! });
+  const response = await withLocalServer(runClient, options, verb, [detail ?? info.fileId], { file, info, document, bytes: bytes!, checkLoss });
+  const output = response.output as { ok?: boolean; data?: object };
+  return lost.length && output.ok && output.data ? { ...response, output: { ...output, data: withLoss(output.data) } } : response;
 }
 
 async function withLocalServer(runClient: RunClient, options: Options, verb: string, args: string[],
-  snapshot?: { file: string; info: LocalDocumentMetadata; document: SigmaDocument; bytes: Buffer }): Promise<Result> {
+  snapshot?: { file: string; info: LocalDocumentMetadata; document: SigmaDocument; bytes: Buffer; checkLoss(): void }): Promise<Result> {
   const directory = await mkdtemp(path.join(os.tmpdir(), "sigma-local-"));
   const env: Record<string, string | undefined> = {
     ...buildSigmaStudioMcpContextEnv({ userDataDir: directory, provider: "external", uiLocale: "ja", renderBridgeFile: "", runContextFile: "" }),
@@ -246,8 +264,9 @@ async function withLocalServer(runClient: RunClient, options: Options, verb: str
           try {
             if (typeof input.fileId === "string") current(input.fileId);
             if (!isWriteCapableMcpToolName(name)) return await execute();
-            const { file, info, document, bytes } = current(String(input.fileId));
+            const { file, info, document, bytes, checkLoss } = current(String(input.fileId));
             if (input.expectedRevision !== info.revision) throw new AgentCliError("REVISION_MISMATCH", "教材の revision が一致しません。", reread);
+            checkLoss();
             return await interruptible(async signal => {
               saving = input.writeMode !== "dryRun";
               const result = await execute({ ...input, runId: undefined, writeMode: "dryRun" });
