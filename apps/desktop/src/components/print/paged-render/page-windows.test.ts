@@ -179,7 +179,7 @@ describe("buildPageWindows", () => {
     canvas.className = "page-canvas";
     canvas.innerHTML = `
       <pre class="print-code text-flow-box-fragment-source" data-sigma-doc-id="large_code"
-        style="clip-path:inset(0 0 100px 0);--text-flow-box-fragment-hidden-bottom:100px"><button data-code-block-action-button="true">⋯</button><span class="hljs-keyword">line 1</span><br><span style="color: red">line 2</span></pre>
+        style="--text-flow-box-fragment-visible-height:100px;--text-flow-box-fragment-hidden-bottom:100px"><button data-code-block-action-button="true">⋯</button><span class="hljs-keyword">line 1</span><br><span style="color: red">line 2</span></pre>
       <div class="editor-box-fragment-viewport" data-paged-code-fragment
         data-fragment-page-index="1" data-box-source-id="large_code">
         <div class="editor-box-fragment-editor"></div>
@@ -206,7 +206,7 @@ describe("buildPageWindows", () => {
     expect(continuation?.querySelector<HTMLElement>("span[style]")?.style.color).toBe("red");
     expect(continuation?.querySelector("[data-code-block-action-button]")).toBeNull();
     expect(continuation?.classList.contains("text-flow-box-fragment-source")).toBe(false);
-    expect(continuation?.style.clipPath).toBe("");
+    expect(continuation?.style.getPropertyValue("--text-flow-box-fragment-visible-height")).toBe("");
     expect(continuation?.hasAttribute("data-sigma-doc-id")).toBe(false);
   });
 
