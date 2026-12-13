@@ -31,10 +31,9 @@ import { DEFAULT_MATH_RENDER_ENVIRONMENT } from "@/lib/math-environment";
 import {
   clearMaterializedGraphLabelTexts,
   formatInlineNodeRange,
-  compareInlinePresentation,
   inlineNodesReferenceLength,
   isGraph3DSpec,
-  listInlineReferences,
+  listDroppedPresentation,
   isValidOverlaySnapshot,
   isWhiteboardPageLayout,
   migrateLegacyGraphShapeToPlotBounds,
@@ -98,7 +97,9 @@ import {
   type GraphPoint,
   type GraphPointLabelPlacement,
   type GraphViewBox,
+  type InlineBlock,
   type InlineNode,
+  type InlineTextFields,
   type MathInlineNode,
   type TextInlineNode,
   type WrittenInlineNode,
@@ -1058,6 +1059,7 @@ export function executeSigmaDocAgentDraftTool(
   const args = parseToolArgs(name, rawArgs);
 
   try {
+    assertNoFormulaReference(args);
     const result = runDraftTool(session, name, args);
     session.toolEvents.push({
       toolName: name,
@@ -3532,6 +3534,34 @@ function writtenTextWithDelimitedMath(text: string, source: Record<string, unkno
   ));
 }
 
+/** A formula holds no reference: one written on it, or on text with a formula in it, would be gone without a word. */
+function assertNoFormulaReference(value: unknown): void {
+  const formulas = listFormulasWithReference(value);
+  if (formulas.length > 0) throw new Error(tv("tools.formulaReference1", { p0: quoteTexts(formulas.map((tex) => `$${tex}$`)) }));
+}
+
+function listFormulasWithReference(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(listFormulasWithReference);
+  if (!isRecord(value)) return [];
+  const inside = Object.values(value).flatMap(listFormulasWithReference);
+  if (!isRecord(value.reference)) return inside;
+  if (value.type === "math" || value.type === "mathInline" || typeof value.tex === "string") return [String(value.tex), ...inside];
+  if (typeof value.text !== "string") return inside;
+  return [...splitDelimitedInlineMathText(value.text).flatMap((segment) => segment.type === "math" ? [segment.tex] : []), ...inside];
+}
+
+/** `schema` for content whose formulas it would strip of a reference: says so instead. */
+export function withoutFormulaReference<Schema extends z.ZodType>(schema: Schema) {
+  return z.preprocess((value, context) => {
+    try {
+      assertNoFormulaReference(value);
+    } catch (error) {
+      context.addIssue({ code: "custom", message: formatToolError(error) });
+    }
+    return value;
+  }, schema);
+}
+
 function createMathInline(tex: string, id: unknown, source: Record<string, unknown> = {}): InlineNode {
   return settleInlineNode(writtenMath(tex, id, source));
 }
@@ -3570,8 +3600,10 @@ const TEXT_FIELD_READERS: FieldReaders<TextInlineNode> = {
   baselineShiftPx: finiteNumberOrUndefined,
   reference: (value) => DocumentReferenceInputSchema.parse(value),
 };
-const MATH_FIELD_READERS: FieldReaders<MathInlineNode> = {
+const MATH_FIELD_READERS: FieldReaders<MathInlineNode> & { reference: () => undefined } = {
   ...COMMON_FIELD_READERS,
+  // Only `null` gets this far (`assertNoFormulaReference`): the formula goes in the place of a reference's text.
+  reference: () => undefined,
   marks: (value) => {
     if (!Array.isArray(value)) return undefined;
     const marks = normalizeTextMarks(value).filter((mark): mark is "underline" | "boxed" => mark === "underline" || mark === "boxed");
@@ -4009,62 +4041,34 @@ function rewriteInlineRange(
   written: WrittenInlineNode[],
 ): InlineNode[] {
   const rewrite = rewriteInlineNodeRange(children, from, to, written, ids.rewrite);
-  assertReferencesKept(rewrite.lostReferences);
-  if (rewrite.undecided.includes("reference")) throw new Error(tv("tools.rewriteInlineRange1"));
-  if (rewrite.undecided.length > 0) throw new Error(tv("tools.rewriteInlineRange2", { p0: rewrite.undecided.join(", ") }));
+  if (rewrite.lostReferences.length > 0) throw new Error(tv("tools.rewriteInlineRange1", { p0: quoteTexts(rewrite.lostReferences) }));
+  if (rewrite.undecided.length > 0) throw new Error(tv("tools.rewriteInlineRange2", { p0: describeTextFields(rewrite.undecided) }));
   return rewrite.children;
 }
 
-function assertReferencesKept(lost: readonly string[]): void {
-  if (lost.length > 0) throw new Error(tv("tools.assertReferencesKept1", { p0: quoteTexts(lost) }));
-}
-
-const quoteTexts = (texts: readonly string[]) => texts.map((text) => `「${text}」`).join("");
-
-interface Paragraph { id: string | undefined; children: InlineNode[] }
+const quoteTexts = (texts: readonly string[]) => texts.map((text) => `「${text.length > 40 ? `${text.slice(0, 40)}…` : text}」`).join("");
+const describeTextFields = (parts: readonly InlineTextFields[]) => parts.slice(0, 8).map(({ text, fields }) => `${quoteTexts([text])} (${fields.join(", ")})`).join(" ");
 
 /** Whatever holds inline nodes in `value`: paragraphs, headings, list items. */
-function listParagraphs(value: unknown): Paragraph[] {
-  if (Array.isArray(value)) return value.flatMap(listParagraphs);
+function listInlineBlocks(value: unknown): InlineBlock[] {
+  if (Array.isArray(value)) return value.flatMap(listInlineBlocks);
   if (!isRecord(value)) return [];
   const children = value.children;
   const own = Array.isArray(children) && children.some((child) => isRecord(child) && (child.type === "text" || child.type === "mathInline"))
     ? [{ id: typeof value.id === "string" ? value.id : undefined, children: children as InlineNode[] }] : [];
-  return [...own, ...Object.values(value).flatMap(listParagraphs)];
+  return [...own, ...Object.values(value).flatMap(listInlineBlocks)];
 }
 
 /**
  * Stops a write that would take a block's references, or the formatting of text it keeps, without saying so: what is
- * written in place of a block states all of it, and the AI may not have read that they were there. A paragraph is
- * compared with the one written under its id, or else with the one that keeps most of its text.
+ * written in place of a block states all of it, and the AI may not have read that they were there.
  */
 function assertNothingDropped(written: unknown, replaced: unknown): void {
-  const before = listParagraphs(replaced);
-  const after = listParagraphs(written);
-  const remaining = after.flatMap(({ children }) => listInlineReferences(children).map(({ target }) => target));
-  const references = before.flatMap(({ children }) => listInlineReferences(children)).filter(({ target }) => {
-    const index = remaining.indexOf(target);
-    if (index >= 0) remaining.splice(index, 1);
-    return index < 0;
-  });
-  const free = new Set(after);
-  const pairOf = ({ id, children }: Paragraph) => {
-    const named = [...free].filter((paragraph) => id !== undefined && paragraph.id === id);
-    const [closest] = (named.length > 0 ? named : [...free])
-      .map((paragraph) => ({ paragraph, ...compareInlinePresentation(children, paragraph.children) }))
-      .sort((a, b) => b.kept - a.kept || a.dropped.length - b.dropped.length);
-    return closest && (named.length > 0 || closest.kept * 2 >= inlineNodesReferenceLength(children)) ? closest : undefined;
-  };
-  const dropped = before.flatMap((paragraph) => {
-    const pair = pairOf(paragraph);
-    if (!pair) return [];
-    free.delete(pair.paragraph);
-    return pair.dropped;
-  });
-  if (references.length === 0 && dropped.length === 0) return;
+  const { references, formatting } = listDroppedPresentation(listInlineBlocks(replaced), listInlineBlocks(written));
+  if (references.length === 0 && formatting.length === 0) return;
   throw new Error(tv("tools.assertNothingDropped1", { p0: [
-    ...(references.length > 0 ? [tv("tools.assertNothingDropped2", { p0: quoteTexts(references.map(({ text }) => text)) })] : []),
-    ...dropped.slice(0, 8).map(({ text, fields }) => tv("tools.assertNothingDropped3", { p0: quoteTexts([text.length > 40 ? `${text.slice(0, 40)}…` : text]), p1: fields.join(", ") })),
+    ...(references.length > 0 ? [tv("tools.assertNothingDropped2", { p0: quoteTexts(references) })] : []),
+    ...(formatting.length > 0 ? [tv("tools.assertNothingDropped3", { p0: describeTextFields(formatting) })] : []),
   ].join(" / ") }));
 }
 

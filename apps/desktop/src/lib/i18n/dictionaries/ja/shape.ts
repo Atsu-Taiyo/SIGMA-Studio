@@ -20,7 +20,7 @@ export const shape = {
   validation: {
     inlineFormatRange: "書式を変更する範囲が不正です。",
     inlineReplaceRange: "本文を置き換える範囲が不正です。",
-    inlineMathPartialRange: "数式の一部だけを置き換えることはできません。",
+    inlineMathPartialRange: "数式の途中は指定できません。数式全体を含む範囲か、数式の前か後ろを指定してください。",
     inlineReferenceMath: "数式には参照を付けられません。数式を含まない文字の範囲を指定してください。",
     unsafeFontFamily: "このフォント指定は使用できません。",
     fontSizeRange: "文字サイズは0より大きい512pt以下で指定してください。",

@@ -12,6 +12,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { assertReadPreconditions, type SharedApproval } from "@/features/collaboration/model/approval";
 import { toBase64 } from "@/features/collaboration/model/protocol";
 import { REFUSAL_ERROR_CODES, REFUSAL_REASON_CODES } from "@/features/collaboration/model/refusal-reason";
+import { separateReferences } from "@/features/collaboration/model/repeated-references";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool } from "@/lib/ai/sigma-doc-agent-tools";
@@ -26,6 +27,7 @@ import { describeFailure, KNOWN_REFUSALS, refusalMeaning, statusMeaning } from "
 import { isMcpCommand, runSigma } from "./sigma";
 import { readSkill } from "./skill";
 import { DRAWABLE_TEX, UNDRAWABLE_TEX } from "../tests/helpers/math-tex-drawability";
+import { makeRandomRewrite, REFERENCES, writeWithEveryTool } from "../tests/helpers/random-rewrites";
 
 const fileId = "3aa351ec-5d36-4c04-ad6c-902154b7011b";
 const token = "sga_" + "a".repeat(43);
@@ -286,6 +288,26 @@ describe("references to other shared materials", () => {
     expect(await patch(format("関数", null))).toMatchObject({ output: { ok: true } });
     expect(runs()).toEqual([{ type: "text", text: "二次関数の" }, second]);
   });
+
+  it("keeps the references and the formatting of every word that stays in random rewrites, or names what would go and sends nothing", async () => {
+    const targets = REFERENCES.map(({ id }, index) => ({ ...catalog.nodes[0], id: id.replace("catalog_", ""), name: `参照先${index}`, sharedDocumentId: id.replace("catalog_", "").replace("-4", "-5") }));
+    catalog.nodes.push(...targets);
+    const problems: string[] = [];
+    for (const seed of [0, 5, 8]) {
+      for (const rewrite of writeWithEveryTool(makeRandomRewrite(seed))) {
+        const current = document.project();
+        const next = structuredClone({ ...current, content: [...current.content as ObjectValue[], JSON.parse(JSON.stringify(rewrite.block)) as ObjectValue] });
+        separateReferences(current, next);
+        document.change(current, next);
+        const before = document.project();
+        const { output } = await callTool(rewrite.tool.name, rewrite.tool.args) as { output: { ok: boolean; message?: string; error?: { message: string } } };
+        const message = (output.ok ? output.message : output.error?.message) ?? "";
+        problems.push(...rewrite.check({ ok: output.ok, message }, before as never, document.project() as never).map((problem) => `${rewrite.name}: ${problem}`));
+      }
+    }
+    catalog.nodes.splice(-targets.length);
+    expect(problems).toEqual([]);
+  }, 60_000);
 
   it("says that nothing was changed, or what stopped the edit, and sends nothing", async () => {
     expect(await patch(format("関数", reference()))).toMatchObject({ output: { ok: true } });

@@ -8,6 +8,7 @@ export * from "./document-search-text";
 export * from "./document-block-operations";
 export * from "./document-history";
 export * from "./inline-format-operation";
+export { segmentWords } from "./inline-text-match";
 export * from "./line-height";
 export * from "./new-document-page-setup";
 export * from "./page-layout";

@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  compareInlinePresentation,
   formatInlineNodeRange,
   inlineNodesReferenceLength,
+  listDroppedPresentation,
   listInlineReferences,
   rewriteInlineNodeRange,
+  type InlineBlock,
   type WrittenInlineNode,
 } from "./inline-format-operation";
 import type { DocumentReference, InlineNode, TextInlineNode } from "../model";
@@ -138,7 +139,11 @@ describe("rewriteInlineNodeRange", () => {
     const children = [text("本文", { fontSize: 16 })];
     expect(rewrite(children, 1, 1, write("追記")).children).toEqual([text("本追記文", { fontSize: 16 })]);
     expect(rewrite(children, 0, 2).children).toEqual([text("")]);
-    expect(() => rewrite([text("式"), formula("x^2")], 2, 3, write("x"))).toThrow(expect.objectContaining({ code: "inlineMathPartialRange" }));
+    const around = [text("A"), formula("x^2"), text("B")];
+    for (const [from, to] of [[2, 3], [3, 3], [0, 2], [4, 7]] as const) {
+      expect(() => rewrite(around, from, to, write("x"))).toThrow(expect.objectContaining({ code: "inlineMathPartialRange" }));
+    }
+    for (const at of [1, 6]) expect(rewrite(around, at, at, write("x")).children).toContainEqual(around[1]);
   });
 
   it("gives text added to the rewritten text its presentation, not that of the text beside it", () => {
@@ -183,22 +188,135 @@ describe("rewriteInlineNodeRange", () => {
 
   it("does not decide which of the new text has what the replaced text had in a part", () => {
     const children = [text("重要な", { marks: ["bold"] }), text("点は", { color: "#ff0000" }), text("ここ")];
-    expect(rewriteAll(children, write("大事なのはそこ")).undecided).toEqual(["marks", "color"]);
-    expect(rewriteAll(children, write("大事なのは", { marks: ["bold"], color: null }), write("そこ"))).toEqual(settled([
+    expect(rewriteAll(children, write("大事なのはそこ")).undecided).toEqual([{ text: "大事なのはそ", fields: ["color", "marks"] }]);
+    expect(rewriteAll(children, write("大事なのは", { marks: ["bold"], color: null }), write("そこ", { color: null }))).toEqual(settled([
       text("大事なのは", { marks: ["bold"] }), text("そこ"),
     ]));
     const linked = [text("鉄則1", { reference: link("a") }), text("による")];
     expect(rewriteAll(linked, write("鉄則一による")).undecided).toEqual([]);
-    expect(rewriteAll(linked, write("鉄則一に従う")).undecided).toEqual(["reference"]);
+    expect(rewriteAll(linked, write("鉄則一に従う")).undecided).toEqual([{ text: "一に従う", fields: ["reference"] }]);
+    expect(rewriteAll(linked, write("法則に従う")).undecided).toEqual([{ text: "法則に従う", fields: ["reference"] }]);
+  });
+
+  it("keeps the text in the middle when both ends are rewritten", () => {
+    const children = [text("前へ"), text("最重要", { underlineStyle: "wavy", letterSpacingPx: 2 }), text("で終わり")];
+    expect(rewriteAll(children, write("まず最重要を復習"))).toEqual(settled([text("まず"), children[1], text("を復習")]));
+    const formulas = [text("式"), formula("x", { marks: ["boxed"] }), text("と", { marks: ["bold"] }), formula("y"), text("の値")];
+    expect(rewriteAll(formulas, write("ここで"), formula("x", { id: "m_1" }), write("と"), formula("y", { id: "m_2" }), write("をみる")))
+      .toEqual(settled([text("ここで"), ...formulas.slice(1, 4), text("をみる")]));
+  });
+
+  it("tells a repeated word apart by the words around it, and leaves it to the writer where they do not", () => {
+    const cat = { reference: link("a"), letterSpacingPx: 2 };
+    const children = [text("猫", cat), text("は速い。猫は白い。")];
+    const deleted = rewriteAll(children, write("猫は白い。"));
+    expect(deleted.lostReferences.length + deleted.undecided.length).toBeGreaterThan(0);
+    expect(rewriteAll([text("猫", { letterSpacingPx: 2 }), children[1]!], write("猫は白い。")).undecided).toEqual([{ text: "猫", fields: ["letterSpacingPx"] }]);
+    // The same words more than once, but only one place they can be from.
+    const apart = [text("猫", { letterSpacingPx: 2 }), text("は速い。あの猫は白い。")];
+    expect(rewriteAll(apart, write("あの猫は白い。"))).toEqual(settled([text("あの猫は白い。")]));
+    expect(rewriteAll(apart, write("猫は速い。"))).toEqual(settled([text("猫", { letterSpacingPx: 2 }), text("は速い。")]));
+    // A range says which one it is.
+    expect(rewrite(children, 1, 7)).toEqual(settled([text("猫", cat), text("白い。")]));
+    expect(rewriteAll([text("猫", { letterSpacingPx: 2 }), children[1]!], write("猫", { letterSpacingPx: null }), write("は白い。"))).toEqual(settled([text("猫は白い。")]));
+    // Where all of it is presented alike, it does not matter which one stayed.
+    expect(rewriteAll([text("猫は速い。猫は白い。", { marks: ["bold"] })], write("猫は白い。"))).toEqual(settled([text("猫は白い。", { marks: ["bold"] })]));
+  });
+
+  it("reads a particle or a full stop with the word it follows", () => {
+    const bold = { marks: ["bold" as const] };
+    const children = [text("犬は白いです。"), text("猫は速いです。", bold), text("鳥は青いです。")];
+    expect(rewriteAll(children, write("犬は白いです。鳥は青いです。"))).toEqual(settled([text("犬は白いです。鳥は青いです。")]));
+    expect(rewriteAll(children, write("猫は速いです。鳥は青いです。"))).toEqual(settled(children.slice(1)));
+    expect(rewriteAll(children, write("犬は白いです。猫は速いです。"))).toEqual(settled(children.slice(0, 2)));
+    expect(rewriteAll(children, write("犬は白いです。猫は速いです。魚は赤いです。鳥は青いです。")).children).toEqual([...children.slice(0, 2), text("魚は赤いです。鳥は青いです。")]);
+    const start = [text("これ", bold), text("は速い。これは白い。")];
+    expect(rewriteAll(start, write("これは白い。")).undecided).toEqual([{ text: "これ", fields: ["marks"] }]);
+    expect(rewriteAll([text("たぶん", bold), text("猫は白い")], write("猫はたぶん白い")).undecided).toEqual([{ text: "猫は", fields: ["marks"] }]);
+    expect(rewriteAll([text("たぶん", bold), text("猫は白い")], write("猫は白い、たぶん")).undecided).toEqual([{ text: "たぶん", fields: ["marks"] }]);
+  });
+
+  it("does not give a word that moved the presentation of its new place", () => {
+    const children = [text("大きな犬", { marks: ["bold"] }), text("と猫")];
+    expect(rewriteAll(children, write("猫と大きな犬")).undecided).toEqual([{ text: "猫", fields: ["marks"] }]);
+    expect(rewriteAll(children, write("猫と", { marks: [] }), write("大きな犬"))).toEqual(settled([text("猫と"), children[0]]));
+  });
+
+  it("takes a run's word only for the text in whose place it stands", () => {
+    const children = [text("鉄則", { reference: link("a") }), text("を参照")];
+    const beside = [formula("x"), write("を検討", { reference: null }), write("する")];
+    expect(rewriteAll(children, ...beside).lostReferences).toEqual(["鉄則"]);
+    expect(rewriteAll(children, formula("x", { reference: null }), write("による", { reference: null }))).toEqual(settled([formula("x"), text("による")]));
+    const lines = [text("波線", { underlineStyle: "wavy" }), text("点線", { underlineStyle: "dotted" })];
+    expect(rewriteAll(lines, write("新しい", { underlineStyle: "wavy" }), write("文")).undecided).toEqual([{ text: "文", fields: ["underlineStyle"] }]);
+    expect(rewriteAll(lines, write("新しい", { underlineStyle: "wavy" }), write("文", { underlineStyle: "dotted" }), write("章")))
+      .toEqual(settled([text("新しい", { underlineStyle: "wavy" }), text("文", { underlineStyle: "dotted" }), text("章")]));
+  });
+
+  it("reads a long paragraph around what changed, and decides nothing where too much of it did", () => {
+    const long = (name: string) => Array.from({ length: 900 }, (_, index) => `${name}${index}を読む。`).join("");
+    const words = long("第");
+    const children = [text(words.slice(0, 4000), { marks: ["bold"] }), text(words.slice(4000))];
+    const at = words.indexOf("第300を");
+    expect(rewriteAll(children, write(`${words.slice(0, at)}別の話。${words.slice(at)}`)))
+      .toEqual(settled([text(`${words.slice(0, at)}別の話。${words.slice(at, 4000)}`, { marks: ["bold"] }), children[1]!]));
+    expect(rewriteAll(children, write(long("章"))).undecided).not.toEqual([]);
+    expect(rewriteAll([text(words, { marks: ["bold"] })], write(long("章")))).toEqual(settled([text(long("章"), { marks: ["bold"] })]));
+  });
+
+  it("does not take a part of a word written with letters for a word that stayed", () => {
+    const children = [text("theorem", { marks: ["bold"] }), text(" applies")];
+    expect(rewriteAll(children, write("in general")).undecided).toEqual([{ text: "in general", fields: ["marks"] }]);
+    expect(rewriteAll(children, write("this theorem holds"))).toEqual(settled([text("this theorem", { marks: ["bold"] }), text(" holds")]));
   });
 });
 
-describe("compareInlinePresentation", () => {
+describe("listDroppedPresentation", () => {
+  const block = (id: string | undefined, ...children: InlineNode[]): InlineBlock => ({ id, children });
+  const formattingOf = (before: InlineBlock[], after: InlineBlock[]) => listDroppedPresentation(before, after).formatting;
+  const wavy = { underlineStyle: "wavy" } as const;
+
   it("names the kept text that lost formatting, not what got another value or went with its text", () => {
-    const before = [text("前の", { marks: ["bold", "italic"], fontSize: 14 }), text("文"), text("と後", { color: "#123456" })];
-    expect(compareInlinePresentation(before, before)).toEqual({ kept: 5, dropped: [] });
-    expect(compareInlinePresentation(before, [text("前の", { marks: ["bold"], fontSize: 18 }), text("章と後", { color: "#654321" })]))
-      .toEqual({ kept: 4, dropped: [{ text: "前の", fields: ["marks"] }] });
-    expect(compareInlinePresentation(before, [text("まったく別")])).toEqual({ kept: 0, dropped: [] });
+    const before = block("p", text("前の", { marks: ["bold", "italic"], fontSize: 14 }), text("文"), text("と後", { color: "#123456" }));
+    expect(formattingOf([before], [before])).toEqual([]);
+    expect(formattingOf([before], [block("p", text("前の", { marks: ["bold"], fontSize: 18 }), text("章と後", { color: "#654321" }))]))
+      .toEqual([{ text: "前の", fields: ["marks"] }]);
+    expect(formattingOf([before], [block("p", text("まったく別"))])).toEqual([]);
+    expect(formattingOf([before], [])).toEqual([]);
+  });
+
+  it("finds the words that stayed in the middle, with and without an id, and in another place", () => {
+    const before = block("p", text("前へ"), text("最重要", wavy), text("で終わり"));
+    const lost = [{ text: "最重要", fields: ["underlineStyle"] }];
+    for (const id of ["p", undefined]) {
+      expect(formattingOf([before], [block(id, text("まず最重要を復習"))])).toEqual(lost);
+      expect(formattingOf([before], [block(id, text("まず")), block(undefined, text("次の話")), block(undefined, text("最重要"))])).toEqual(lost);
+      expect(formattingOf([before], [block(id, text("まず"), text("最重要", wavy), text("を復習"))])).toEqual([]);
+      expect(formattingOf([before], [block(id, text("短い話で終わり"))])).toEqual([]);
+    }
+  });
+
+  it("tells words that stayed from characters that happen to be in both", () => {
+    const before = [block(undefined, text("大きな猫の方針", wavy), text("を、次の節で"), text("グラフ", wavy), text("から確かめる。"))];
+    for (const coincidence of ["方程式を解くには、", "重い値の表を作る。"]) expect(formattingOf(before, [block(undefined, text(coincidence))])).toEqual([]);
+    for (const word of ["猫", "方針", "グラフ"]) {
+      expect(formattingOf(before, [block(undefined, text(`この本には${word}が出てくる。`))])).toEqual([{ text: word, fields: ["underlineStyle"] }]);
+    }
+  });
+
+  it("reads each block with the one it was written as", () => {
+    const before = [block(undefined, text("鉄則", wavy)), block(undefined, text("鉄則を使う。")), block(undefined, text("答えは3。"))];
+    expect(formattingOf(before, [before[1]!, before[2]!])).toEqual([]);
+    expect(formattingOf(before, [before[1]!, before[0]!, before[2]!])).toEqual([]);
+    expect(formattingOf(before, [block(undefined, text("鉄則")), before[1]!])).toEqual([{ text: "鉄則", fields: ["underlineStyle"] }]);
+    // Which of two that read the same stayed is not known.
+    const cats = [block("p", text("猫", wavy), text("は速い。猫は白い。"))];
+    expect(formattingOf(cats, [block("p", text("猫は白い。"))])).toEqual([{ text: "猫", fields: ["underlineStyle"] }]);
+    expect(formattingOf(cats, [block("p", text("猫", wavy), text("は速い。猫は白い。猫は丸い。"))])).toEqual([]);
+  });
+
+  it("names the references that are fewer than before", () => {
+    const before = [block("p", text("鉄則1", { reference: link("a#m1") }), text("と"), text("鉄則2", { reference: link("b") }))];
+    expect(listDroppedPresentation(before, [block("q", text("法則", { reference: link("a") }))])).toEqual({ references: ["鉄則2"], formatting: [] });
   });
 });

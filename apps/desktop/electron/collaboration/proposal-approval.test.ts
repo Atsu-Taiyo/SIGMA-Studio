@@ -5,11 +5,12 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { assertReadPreconditions, PAGE_LAYOUT_TARGET, type SharedApproval } from "@/features/collaboration/model/approval";
+import { separateReferences } from "@/features/collaboration/model/repeated-references";
 import { collectIds, SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import type { SigmaDocument } from "@/features/document";
 import { isProposalMergeQuiet } from "@/lib/ai/proposal-merge-basis";
-import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool, getSigmaDocAgentSessionDraft } from "@/lib/ai/sigma-doc-agent-tools";
+import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool, getSigmaDocAgentSessionDraft, type SigmaDocAgentDraftToolName } from "@/lib/ai/sigma-doc-agent-tools";
 import { createAiEditSessionDocumentDraft, type AiEditSessionDraft, type SigmaDocMutationOp } from "@/lib/ai/sigma-doc-edit-schema";
 import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
 import { deleteBlocksFromDocument, findBlock, updateBlockInDocument } from "@/lib/document-tree";
@@ -17,6 +18,7 @@ import { createCurrentLocaleTranslator, createTranslator } from "@/lib/i18n";
 import { referenceTargetId } from "@/lib/document-reference";
 import { computeDocumentBlockHashes } from "@/lib/sigma-doc-block-hash";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { makeRandomRewrite, writeWithEveryTool } from "../../tests/helpers/random-rewrites";
 import { LocalMcpEditProposalStore } from "../local-sigma-doc-proposal-store";
 import { LocalSigmaDocStore } from "../local-sigma-doc-store";
 import type { LocalMcpEditProposal } from "../proposals/contracts";
@@ -662,6 +664,26 @@ describe("shared proposal approval", () => {
       expect(runsOf("p_3")).toEqual([link("鉄"), { ...link("則1", { marks: ["bold"] }), reference: { kind: "document", id: expect.stringMatching(/#[0-9a-f]{8}$/) } }]);
       expect(runsOf("p_new").map(({ text }) => text)).toEqual(["これ", "と", "あれ"]);
     });
+
+    // MISS.md R38, through the tools that make the AI's proposals and up to the document everyone has.
+    it("approves random AI rewrites with the references and the formatting of every word that stays", async () => {
+      const problems: string[] = [];
+      for (let seed = 100; seed < 106; seed += 1) {
+        for (const rewrite of writeWithEveryTool(makeRandomRewrite(seed))) {
+          fixture.editByAnotherParticipant((document) => {
+            const next = structuredClone({ ...document, content: [...document.content, rewrite.block] });
+            separateReferences(document as never, next as never);
+            return next;
+          });
+          const before = fixture.server();
+          const session = createSigmaDocAgentSession({ document: before, selectedId: null });
+          const written = executeSigmaDocAgentDraftTool(session, rewrite.draftTool.name as SigmaDocAgentDraftToolName, rewrite.draftTool.args);
+          if (written.ok) expect(await fixture.approve(await fixture.createProposal(getSigmaDocAgentSessionDraft(session, {}).draft)), rewrite.name).toMatchObject({ ok: true });
+          problems.push(...rewrite.check(written, before, written.ok ? fixture.server() : session.draftDocument).map((problem) => `${rewrite.name}: ${problem}`));
+        }
+      }
+      expect(problems).toEqual([]);
+    }, 60_000);
 
     it("sends the same marks when the approval is tried again, and leaves the proposal as it was", async () => {
       linkOnServer("p_3");

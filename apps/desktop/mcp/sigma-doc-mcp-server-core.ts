@@ -114,6 +114,7 @@ import {
   type SigmaDocAgentDraftToolName,
   type SigmaDocAgentSession,
   type SigmaDocAgentToolResult,
+  withoutFormulaReference,
   type Graph3DPreviewRenderTarget,
   type SigmaDocOperationSummary,
 } from "@/lib/ai/sigma-doc-agent-tools";
@@ -2932,6 +2933,8 @@ async function runSessionTool(
   if (!validation.ok) {
     return {
       ok: false,
+      // The tool's own message says that the change was made.
+      error: `この指定の結果は教材として正しくないため、変更を作っていません。${validation.issues.join(" / ")}`,
       file,
       toolResult,
       changeSummary,
@@ -4417,7 +4420,7 @@ registerBodyImplementation(
   {
     fileId: z.string().min(1).describe("ローカルアプリの教材 fileId。"),
     blockId: z.string().min(1).describe("更新対象のブロックID。get_document_outline / search_document / get_block / get_blocks で確認してください。"),
-    block: EditableBlockSchema.describe("置き換え後の完全なSigmaDoc/RichBlock。idとtypeは既存ブロックと一致させてください。"),
+    block: withoutFormulaReference(EditableBlockSchema).describe("置き換え後の完全なSigmaDoc/RichBlock。idとtypeは既存ブロックと一致させてください。"),
     discardFormatting: DiscardFormattingInputSchema,
     writeMode: WriteModeSchema,
     expectedRevision: ExpectedRevisionSchema,

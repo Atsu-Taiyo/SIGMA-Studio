@@ -614,7 +614,7 @@ describe("Sigma WebMCP desktop-parity tools", () => {
 
   it("updates rich content with typed runs including inline math", async () => {
     const harness = createHarness();
-    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", runs: [{ type: "text", text: "答えは ", marks: [] }, { type: "math", id: "math_answer", tex: "x=2" }, " です。"] });
+    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", runs: [{ type: "text", text: "答えは ", marks: [] }, { type: "math", id: "math_answer", tex: "x=2" }, { type: "text", text: " です。", marks: [] }] });
     harness.apply();
     expect(findBlock(harness.getDocument(), "p_existing")).toMatchObject({ id: "p_existing", type: "paragraph", children: [{ text: "答えは " }, { type: "mathInline", tex: "x=2" }, { text: " です。" }] });
   });

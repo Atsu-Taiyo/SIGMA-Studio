@@ -12,7 +12,7 @@ export const shape = {
   validation: {
     inlineFormatRange: "That formatting range is not valid.",
     inlineReplaceRange: "That replacement range is not valid.",
-    inlineMathPartialRange: "Part of a formula cannot be replaced on its own.",
+    inlineMathPartialRange: "A range cannot start or end inside a formula. Give one that holds the whole formula, or a place before or after it.",
     inlineReferenceMath: "A formula cannot hold a reference. Choose a range of text without a formula.",
     unsafeFontFamily: "That font cannot be used.",
     fontSizeRange: "Font size must be greater than 0 and at most 512 pt.",
