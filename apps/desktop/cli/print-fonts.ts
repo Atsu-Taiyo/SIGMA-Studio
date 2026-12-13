@@ -169,26 +169,22 @@ export async function fillMissing(
  */
 async function inspectCopies(copies: string[], characters: string[], lists: { stack: string; characters: string[] }[]): Promise<CopyInspection> {
   const ctx = new OffscreenCanvas(48, 48).getContext("2d", { willReadFrequently: true })!;
-  const ink = (character: string) => {
+  // The width too: a blank .notdef looks like an ideographic space.
+  const look = (family: string, character: string) => {
+    ctx.font = "28px " + family;
     ctx.clearRect(0, 0, 48, 48);
     ctx.fillText(character, 6, 34);
-    return ctx.getImageData(0, 0, 48, 48).data.join();
+    return ctx.measureText(character).width + ":" + ctx.getImageData(0, 0, 48, 48).data.join();
   };
   const held = await Promise.all(copies.map(async (copy) => {
-    const font = "28px " + copy;
-    await document.fonts.load(font, characters.join("") + "￿");
-    ctx.font = font;
+    await document.fonts.load("28px " + copy, characters.join("") + "\uFFFF");
     // A character in none of M PLUS 1p's slices shows the system's .notdef, as U+FFFE does.
-    const absent = [ink("￿"), ink("\uFFFE")];
-    return characters.filter((character) => !absent.includes(ink(character)));
+    const absent = ["\uFFFF", "\uFFFE"].map((character) => look(copy, character));
+    return characters.filter((character) => !absent.includes(look(copy, character)));
   }));
   const own: string[][] = [];
   for (const { stack, characters } of lists) {
     await document.fonts.load("28px " + stack, characters.join(""));
-    const look = (list: string, character: string) => {
-      ctx.font = "28px " + list;
-      return ctx.measureText(character).width + ":" + ink(character);
-    };
     own.push(characters.filter((character) => {
       const copy = copies.find((_, index) => held[index].includes(character));
       return copy && look(stack, character) === look(stack + "," + copy, character);
