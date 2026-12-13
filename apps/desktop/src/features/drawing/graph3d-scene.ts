@@ -206,14 +206,41 @@ function getParameterOverrideKey(parameterOverrides: MathExpressionVariables): s
   return names.sort().map((name) => `${name}=${parameterOverrides[name]}`).join(",");
 }
 
+function resolveParameters(spec: Graph3DSpec, overrides: MathExpressionVariables): MathExpressionVariables {
+  return Object.fromEntries(spec.parameters.map((parameter) => [
+    parameter.name,
+    overrides[parameter.name] ?? parameter.value,
+  ]));
+}
+
+/**
+ * The figure's labels and dimensions alone. Placing them needs no mesh, and building one at the
+ * authored density takes most of a minute for a figure of a few dense solids.
+ */
+export function resolveGraph3DSceneAnnotations(spec: Graph3DSpec): Graph3DSceneAnnotation[] {
+  return computeAnnotations(spec, resolveParameters(spec, {}), []);
+}
+
+function computeAnnotations(
+  spec: Graph3DSpec,
+  parameters: MathExpressionVariables,
+  issues: Graph3DSceneBuildIssue[],
+): Graph3DSceneAnnotation[] {
+  return spec.annotations.flatMap((annotation) => {
+    try {
+      return [resolveAnnotation(annotation, parameters)];
+    } catch (error) {
+      issues.push({ scope: "annotation", id: annotation.id, ...getErrorIssue(error) });
+      return [];
+    }
+  });
+}
+
 function computeGraph3DSceneGeometry(
   spec: Graph3DSpec,
   parameterOverrides: MathExpressionVariables,
 ): Graph3DSceneGeometry {
-  const parameters = Object.fromEntries(spec.parameters.map((parameter) => [
-    parameter.name,
-    parameterOverrides[parameter.name] ?? parameter.value,
-  ]));
+  const parameters = resolveParameters(spec, parameterOverrides);
   const issues: Graph3DSceneBuildIssue[] = [];
   const objects = spec.objects.flatMap((object) => {
     if (object.visible === false) return [];
@@ -249,14 +276,7 @@ function computeGraph3DSceneGeometry(
     }
   });
 
-  const annotations = spec.annotations.flatMap((annotation) => {
-    try {
-      return [resolveAnnotation(annotation, parameters)];
-    } catch (error) {
-      issues.push({ scope: "annotation", id: annotation.id, ...getErrorIssue(error) });
-      return [];
-    }
-  });
+  const annotations = computeAnnotations(spec, parameters, issues);
 
   return { parameters, objects, cuts, intersections, annotations, issues };
 }

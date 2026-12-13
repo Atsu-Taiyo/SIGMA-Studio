@@ -2411,7 +2411,8 @@ function draftUpdateGraph3D(session: SigmaDocAgentSession, rawArgs: Record<strin
         ...(args.w === undefined ? {} : { w: args.w }),
         ...(args.h === undefined ? {} : { h: args.h }),
         // 描き直した図には描き直した絵を同じ操作で添える。別operationに分けると、片方だけが
-        // 適用された瞬間に「新しいspecに古い絵」が文書へ残る。
+        // 適用された瞬間に「新しいspecに古い絵」が文書へ残る。絵を添えないと、前の絵は外れる
+        // (`computeUpdatedOverlayShapes`)。
         ...(previewAsset
           ? { previewAssetId: previewAsset.id, previewSourceHash: getGraph3DPreviewSourceHash(spec) }
           : {}),
@@ -2423,7 +2424,7 @@ function draftUpdateGraph3D(session: SigmaDocAgentSession, rawArgs: Record<strin
     preview: {
       source: previewAsset
         ? "provided"
-        : shape.props.previewAssetId === undefined ? "none" : "unchanged",
+        : changesSpec || shape.props.previewAssetId === undefined ? "none" : "unchanged",
     },
   });
 }

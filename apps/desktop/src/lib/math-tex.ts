@@ -9,7 +9,7 @@ import { seatVectorAbsoluteBars, type MathBoxEm } from "@/lib/vector-absolute-ba
 
 import { applyMathTypesetStyle } from "@/features/rendering/core";
 import { mathRenderEnvironmentCacheKey, type MathRenderEnvironment } from "@/lib/math-environment";
-import { DEFAULT_MATH_MACRO_SET, trustSigmaKatexMacro, type MathMacroSet } from "@/lib/math-macros";
+import { DEFAULT_MATH_MACRO_SET, MATH_EMPTY_SLOT_CLASS, trustSigmaKatexMacro, type MathMacroSet } from "@/lib/math-macros";
 
 const MULTILINE_ENVIRONMENT_PATTERN = /\\begin\{(aligned|alignedat|array|cases|dcases|rcases|displaylines|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|smallmatrix)\}([\s\S]*?)\\end\{\1\}/g;
 const TEX_ROW_SEPARATOR = "\\\\";
@@ -217,7 +217,7 @@ export function toMathLivePreviewTex(tex: string, macroSet: MathMacroSet = DEFAU
       // metrics. Adding a prompt frame here enlarges incomplete fractions and
       // moves their denominator when the live field is closed. Keep the class
       // used to locate the clicked slot without introducing that frame.
-      if (!id) return "\\class{ML__prompt-atom}{▢}";
+      if (!id) return `\\class{ML__prompt-atom ${MATH_EMPTY_SLOT_CLASS}}{▢}`;
       return `\\placeholder[${id || "?"}]{\\square}`;
     })
     .replace(/\\placeholder\{([^{}]+)\}/g, (_match, body: string) => {
@@ -228,8 +228,9 @@ export function toMathLivePreviewTex(tex: string, macroSet: MathMacroSet = DEFAU
 export function toKatexPreviewTex(tex: string, macroSet: MathMacroSet = DEFAULT_MATH_MACRO_SET): string {
   tex = normalizePhysicsTex(tex, macroSet.physicsOverrides);
   return normalizeMathTextRuns(normalizeMathLiveLineBreakTex(tex))
-    .replace(/\\placeholder(?:\[[^\]]*\])?\{([^{}]*)\}/g, (_match, body: string) => {
-      return body.trim() ? `{${body}}` : "\\square";
+    .replace(/\\placeholder(?:\[([^\]]*)\])?\{([^{}]*)\}/g, (_match, id: string | undefined, body: string) => {
+      if (body.trim()) return `{${body}}`;
+      return id ? "\\square" : `\\htmlClass{${MATH_EMPTY_SLOT_CLASS}}{\\square}`;
     });
 }
 

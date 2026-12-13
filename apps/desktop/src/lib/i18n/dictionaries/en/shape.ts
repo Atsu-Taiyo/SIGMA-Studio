@@ -507,6 +507,18 @@ export const shape = {
     planeRequired: "No plane was specified.",
     sceneBuildFailed: "Unable to calculate the 3D shape.",
   },
+  graph3dStill: {
+    part: "“{{name}}”", separator: ", ", andMore: "{{parts}} and {{count}} more",
+    oldPicture: "it still shows an earlier picture", blank: "its place is left blank",
+    redraw: "Select the figure in the editor to redraw its picture.", compare: "Check that it matches the figure as it is now.",
+    tooDense: "it is too detailed to draw, so {{outcome}}. {{remedy}}",
+    failed: "it could not be drawn, so {{outcome}}. {{remedy}}",
+    rough: "{{parts}} did not keep its shape. {{remedy}}",
+    unseen: "nothing of {{parts}} can be seen. Its formula may hold nowhere in the range, or it may be too small to draw. Select the figure in the editor to check.",
+    unseenKept: "nothing of {{parts}} can be seen when the figure is redrawn, so {{outcome}}. Its formula may hold nowhere in the range, or it may be too small to draw. Check its formula and range.",
+    missing: "{{parts}} is missing because it cannot be calculated: {{reason}}",
+    missingKept: "{{parts}} cannot be calculated, so {{outcome}}. Check its formula: {{reason}}",
+  },
   graph3d: {
     menuSettings: "3D figure settings…", previewFileName: "3D figure preview.png", animationFileName: "3D figure animation.png",
     animationExportName: "3D animation.{{extension}}", previewWaiting: "Waiting for preview update", aria: "3D figure",

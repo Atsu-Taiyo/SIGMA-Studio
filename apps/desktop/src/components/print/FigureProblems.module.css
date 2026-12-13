@@ -1,0 +1,44 @@
+.message {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  white-space: normal;
+}
+
+.title {
+  margin: 0;
+}
+
+.list {
+  display: grid;
+  gap: var(--space-sm);
+  margin: var(--space-xs) 0 0;
+  padding: 0;
+  font-weight: 400;
+  list-style: none;
+}
+
+/* トーストは紙面に重なる。全部開いても、画面の上半分の紙面と閉じるボタンが残る高さで止めて、中を送る。 */
+.scroll {
+  max-height: 45vh;
+  overflow-y: auto;
+}
+
+.toggle {
+  margin-top: var(--space-sm);
+}
+
+/* 保存の完了ダイアログの中。面と文字は保存先のパスの欄に合わせる。 */
+.panel {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.icon {
+  flex: none;
+  color: var(--warning);
+}

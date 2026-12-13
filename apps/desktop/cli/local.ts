@@ -3,7 +3,7 @@ import { lstat, mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
-import type { SigmaDocument } from "@/features/document";
+import { pruneUnusedDocumentOverlayAssets, type SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { fitDocument, formulaWarnings, inspectDocument, insertImage, localMaterial } from "./local-layout";
 import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
@@ -27,7 +27,7 @@ import { isPublicDocumentTool } from "./shared-tools";
 
 export const localHelp = {
   usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> | local tools [name]",
-  summary: "手元の .sigma を開きます。ログインは不要です。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補、書体の代替や欠字の疑いです。警告だけなら終了コードは 0 です。",
+  summary: "手元の .sigma を開きます。ログインは不要です。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補、教材のとおりに出ていない図、書体の代替や欠字の疑いです。警告だけなら終了コードは 0 です。",
   examples: [
     "node sigma.cjs local create a.sigma --title 二次関数",
     "node sigma.cjs local create b.sigma --input-file document.json",
@@ -256,14 +256,15 @@ async function withLocalServer(runClient: RunClient, options: Options, verb: str
               if (name === "organize_blocks" && (input.edit as { action?: string })?.action === "delete" && !options.yes) {
                 throw new AgentCliError("INVALID_INPUT", "本文の削除には利用者の許可と --yes が必要です。", "許可を確認して --yes を付けてください。");
               }
-              const data = result.structuredContent?.data as { draft?: unknown; documentSummary?: { changedIds?: string[] } };
+              const data = result.structuredContent?.data as { draft?: unknown; documentSummary?: { changedIds?: string[] }; verification?: { preview3d?: { warnings: string[] } } };
               const draft = AiEditSessionDraftSchema.parse(data.draft);
-              const next = parseSigmaDocument({ ...applyCliDraftToDocument(document, draft), updatedAt: new Date().toISOString() });
+              const next = parseSigmaDocument({ ...pruneUnusedDocumentOverlayAssets(applyCliDraftToDocument(document, draft)), updatedAt: new Date().toISOString() });
               const { issues } = getWriteIssues(next, [document]);
               if (issues.length) throw new AgentCliError("DOCUMENT_INVALID", issues.join("\n"), "入力を直し、--dry-run で確かめてください。");
               const saved = await save(file, next, signal, bytes);
               return withToolErrorHandling(async () => ({
                 ok: true, message: "教材を保存しました。", file: saved, revision: saved.revision, changedIds: data.documentSummary?.changedIds,
+                ...(data.verification?.preview3d?.warnings.length ? { warnings: data.verification.preview3d.warnings } : {}),
               }));
             });
           } catch (error) {

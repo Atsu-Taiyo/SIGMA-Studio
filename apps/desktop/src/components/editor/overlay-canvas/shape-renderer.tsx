@@ -9,7 +9,6 @@ import { OverlayTextBlocksView } from "@/components/editor/text-flow/OverlayText
 import { getTextBoxDecoration, overlayTextScale } from "@/features/rendering/core";
 import {
   Graph2DPreview,
-  Graph3DStaticLabelOverlay,
   OverlayChartStaticView,
   OverlayTableStaticView,
 } from "@/features/rendering/adapters/react";
@@ -33,7 +32,6 @@ import {
   getShapeBounds,
   getCalloutGeometry,
   getCalloutTextRect,
-  getGraph3DPreviewSourceHash,
   getShapeDimensionBounds,
   getShapeLabelPlacement,
   getShapeRotation,
@@ -49,13 +47,13 @@ import {
 } from "@/features/drawing";
 import type { GraphSpecChangeMeta } from "@/lib/graph2d";
 import { countPerformanceEvent } from "@/lib/performance";
-import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { useDocumentSession } from "../document-session-context";
 
 import type { OriginPickPreview } from "./shape-editors";
 import { getImageCropCss } from "./image-crop";
 import { OverlayImagePreviewContext } from "./image-preview-context";
 import type { OverlayShapeDecoration } from "./editor-extension";
+import { Graph3DStill, isGraph3DPictureStale } from "./graph3d-still";
 import { getAxisAlignedRotatedBounds } from "./math";
 import {
   dashToStrokeDasharray,
@@ -96,7 +94,6 @@ export type OverlayTextMeasuredHeightHandler = (
 ) => void;
 
 const ORIGIN_PICK_MARKER_RADIUS = 14;
-const tShape = createCurrentLocaleTranslator("shape");
 
 /**
  * The `transform-origin` for a div laid out on the reference box.
@@ -835,10 +832,7 @@ export function ShapeBody({
     const previewAsset = shape.props.previewAssetId
       ? assets[shape.props.previewAssetId]
       : undefined;
-    const previewStale = Boolean(
-      previewAsset &&
-      shape.props.previewSourceHash !== getGraph3DPreviewSourceHash(shape.props.spec),
-    );
+    const previewStale = isGraph3DPictureStale(shape, previewAsset);
     return (
       <div
         className="graph3d-shape overlay-graph3d-shape"
@@ -847,27 +841,8 @@ export function ShapeBody({
       >
         {editorRenderers && (editing || previewStale || !previewAsset) ? (
           editorRenderers.renderGraph3DEditor({ interactive: editing, shape })
-        ) : previewAsset ? (
-          <>
-            {/* Derived data URLs are already canonical local assets; Next image optimization cannot improve them. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              alt={previewAsset.props.name}
-              draggable={false}
-              src={previewAsset.props.src}
-              style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }}
-            />
-            <Graph3DStaticLabelOverlay
-              spec={shape.props.spec}
-              width={shape.props.w}
-              height={shape.props.h}
-            />
-            {previewStale && <span className="overlay-graph3d-stale">{tShape("graph3d.previewWaiting")}</span>}
-          </>
         ) : (
-          <div className="overlay-graph3d-placeholder" aria-label={tShape("graph3d.aria")}>
-            <span aria-hidden="true">3D</span>
-          </div>
+          <Graph3DStill shape={shape} picture={previewAsset} />
         )}
       </div>
     );

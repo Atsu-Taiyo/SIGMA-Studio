@@ -120,6 +120,53 @@ it("embeds the still only on actual graph3d saves", async () => {
   expect(JSON.stringify(updated).includes("data:image/png")).toBe(true);
 }, 60000);
 
+it("saves a graph3d of which a part shows nothing, and leaves the picture to the page that reports it", async () => {
+  const bounds = { min: "-1", max: "1" };
+  const result = await local("call", file, "insert_graph3d", "--input", JSON.stringify({
+    expectedRevision: revision,
+    targetId: (await read()).content[0].id,
+    objects: [{ id: "none", name: "空の式", kind: "boundedSolid", inequalities: ["x^2+y^2+z^2 <= -1"], bounds: { x: bounds, y: bounds, z: bounds } }],
+  }));
+  expect(result?.output).toMatchObject({ ok: true, data: { warnings: [expect.stringContaining("空の式")] } });
+  const doc = await read();
+  expect(doc.pageLayout.overlay.overlaySnapshot.shapes).toHaveLength(1);
+  expect(JSON.stringify(doc)).not.toContain("data:image/png");
+}, 60000);
+
+it("saves a graph3d that has several things no still can show, and names each of them", async () => {
+  const bounds = { min: "-1", max: "1" };
+  const solid = (name: string, inequalities: string[]) => ({
+    id: name, name, kind: "boundedSolid", inequalities, resolution: 128, bounds: { x: bounds, y: bounds, z: bounds },
+  });
+  const result = await local("call", file, "insert_graph3d", "--input", JSON.stringify({
+    expectedRevision: revision,
+    targetId: (await read()).content[0].id,
+    objects: [solid("球殻", ["x^2+y^2+z^2 >= 0.96", "x^2+y^2+z^2 <= 1", "z <= 0.4"]), solid("空の式", ["x^2+y^2+z^2 <= -1"])],
+  }));
+  expect(result?.output).toMatchObject({
+    ok: true, data: { warnings: [expect.stringContaining("球殻"), expect.stringContaining("空の式")] },
+  });
+  const doc = await read();
+  expect(doc.pageLayout.overlay.overlaySnapshot.shapes).toHaveLength(1);
+  expect(JSON.stringify(doc)).not.toContain("data:image/png");
+}, 60000);
+
+it("takes the old still out of the file when an update brings no new one", async () => {
+  const inserted = await write("insert_graph3d", { targetId: (await read()).content[0].id, preset: "sphereTetrahedron" });
+  const shapeId = inserted.pageLayout.overlay.overlaySnapshot.shapes[0].id;
+  expect(JSON.stringify(inserted)).toContain("data:image/png");
+  const bounds = { min: "-1", max: "1" };
+  const updated = await write("update_graph3d", {
+    shapeId, regions: [], annotations: [],
+    objects: [{ id: "none", name: "空の式", kind: "boundedSolid", inequalities: ["x^2+y^2+z^2 <= -1"], bounds: { x: bounds, y: bounds, z: bounds } }],
+  });
+  const { shapes, assets } = updated.pageLayout.overlay.overlaySnapshot;
+  expect(shapes[0].props.spec.objects).toHaveLength(1);
+  expect(shapes[0].props).not.toHaveProperty("previewAssetId");
+  expect(shapes[0].props).not.toHaveProperty("previewSourceHash");
+  expect(assets).toEqual({});
+}, 60000);
+
 it("honors SIGTERM during Chromium cleanup after a graph3d PNG was returned", async () => {
   const before = new Set(process.listeners("SIGTERM"));
   const initial = await readFile(file);

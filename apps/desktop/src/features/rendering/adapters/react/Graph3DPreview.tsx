@@ -46,6 +46,7 @@ import {
   graph3DRotationExpression,
   graph3DVectorExpression,
   getGraph3DPreviewSourceHash,
+  resolveGraph3DSceneAnnotations,
   snapGraph3DRotationAngle,
   type Graph3DPoint3,
   type Graph3DSceneGeometry,
@@ -323,10 +324,12 @@ export function Graph3DPreview({
     let captureGeneration = 0;
     let disposed = false;
     const captureStill = (generation: number) => {
+      // Not the viewport's size: the capture owed on unmount is taken after React has put the viewport
+      // out of the page, where it measures 0 and a 3px picture would replace the good one.
+      const { x: width, y: height } = renderer.getSize(new Vector2());
+      if (width <= 1 || height <= 1) return;
       const gizmo = runtimeRef.current?.gizmoGroup;
       if (gizmo) gizmo.visible = false;
-      const width = Math.max(1, viewport.clientWidth);
-      const height = Math.max(1, viewport.clientHeight);
       // The capture is deliberately taken above the display density: it is what an unselected
       // shape shows at any zoom and on paper, long after this canvas is gone.
       const supersample = graph3DCaptureSupersample(width, height);
@@ -751,10 +754,10 @@ export function Graph3DStaticLabelOverlay({
   width: number;
   height: number;
 }) {
-  const annotations = useMemo(() => {
-    const geometry = buildGraph3DSceneGeometry(spec);
-    return createGraph3DDisplayAnnotations(spec, geometry.annotations, getGraph3DAxisColors(spec.view));
-  }, [spec]);
+  const annotations = useMemo(
+    () => createGraph3DDisplayAnnotations(spec, resolveGraph3DSceneAnnotations(spec), getGraph3DAxisColors(spec.view)),
+    [spec],
+  );
   const projected = useMemo(() => annotations.flatMap((annotation) => {
     const point = projectGraph3DLabel(annotation.position, spec.camera, width, height);
     return point ? [{ annotation, ...point }] : [];
