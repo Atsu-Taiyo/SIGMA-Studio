@@ -189,6 +189,9 @@ const PHANTOM_FORMULAS = [
   String.raw`{\rm P}=\phantom{\frac{\reviewphantom}{\sqrt{\reviewphantom}}}`,
   String.raw`\pmb{a}=\boxed{\phantom{\textcolor{red}{\reviewphantom}}}`,
   String.raw`\verb|x|=\phantom{\begin{pmatrix}1\\\reviewphantom\end{pmatrix}}`,
+  String.raw`x=\textcolor{transparent}{\reviewphantom}`,
+  String.raw`\fbox{x}=\textcolor{transparent}{\frac{1}{\reviewphantom}}`,
+  String.raw`\fbox{\textcolor{transparent}{1}\phantom{\reviewphantom}}+\fbox{\textcolor{transparent}{2}\textcolor{Transparent}{3}}`,
 ];
 
 const inlineMath = (id: string, tex: string) => ({ type: "mathInline" as const, id, display: "inline" as const, tex });

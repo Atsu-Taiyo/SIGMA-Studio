@@ -485,7 +485,7 @@ MathLiveを使います。
 
 表示はKaTeXを使います。MathLiveは入力とTeX検証に使い、KaTeXは表示に使います。
 
-`\phantom`・`\hphantom`・`\vphantom` の中の文字は、MathLiveでもKaTeXでも `opacity:0` で出します。KaTeXのもとの出力は透明な色の文字で、紙面には見えなくてもPDFには文字として書かれ、隠した解答を選択や検索で取り出せるためです (`features/rendering/adapters/math-phantom.ts`)。著者が `\textcolor{transparent}` や白で書いた文字は変えません。HTMLの中には、どちらで描いても文字が残ります。
+透明な色の文字は、MathLiveでもKaTeXでも `opacity:0` の要素で包んで出します。透明な色の文字は紙面に見えなくてもPDFには文字として書かれ、`\phantom` (KaTeXは中身を透明な色で出す) や `\textcolor{transparent}` で隠した解答を、選択や検索で取り出せるためです (`features/rendering/adapters/math-transparent-text.ts`)。著者の指定と `\phantom` は区別しません。白など、ほかの色の文字は変えません。HTMLの中には文字が残ります。
 
 数式の入力欄のキー入力は、本文と図形内テキストで同じ入力欄 (`components/tiptap/inline-math-extension.tsx`) を通ります。次の3つはMathLiveの既定とは違う動きなので、各ファイルが持ちます。
 - 分数のテンプレート (`\frac{#?}{#?}`・`\dfrac`・`\tfrac`・`\cfrac`) は、数式の中のCtrl+/・本文から押したCtrl+/・数式パレット・`/frac`の入力のどれでも、入れた直後に分母の空欄が選ばれます (`lib/math-keyboard-shortcuts.ts` の `focusMathFractionDenominator`。入口ごとに分けず挿入の1か所で揃える)。分子へはMathLiveの↑で移ります。選んだ範囲を包むテンプレート (`wrapsSelection`) と、分数ではない二項係数 (`\binom`) は最初の空欄のままです。
