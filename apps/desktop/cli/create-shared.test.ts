@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { AgentClient, type AgentIdentity } from "./agent-client";
 import { responseError } from "@/features/collaboration/client/transport";
@@ -109,9 +110,10 @@ it("uploads embedded images before initialization and preserves their references
     return reply({ seq: 0 });
   };
   expect(await runSigma(["--state-dir", directory, "create", "演習", "--from", file])).toMatchObject({ output: { ok: true } });
-  expect(routes[2]).toMatch(/\/assets\/[a-f0-9]{64}$/);
-  expect(routes[3]).toMatch(/\/initialize$/);
-  expect(initialized).toContain("sigma-doc-storage://" + routes[2].split("/").pop());
+  const [, asset, initialize] = routes.filter((route) => route !== "/agent/whoami");
+  expect(asset).toMatch(/\/assets\/[a-f0-9]{64}$/);
+  expect(initialize).toMatch(/\/initialize$/);
+  expect(initialized).toContain("sigma-doc-storage://" + asset.split("/").pop());
   expect(initialized).not.toContain("data:image");
 });
 
@@ -125,6 +127,209 @@ it("exposes creation to MCP and supports folders under an existing parent", asyn
   expect(await command("tools", "create_shared_document")).toMatchObject({ output: { ok: true } });
   expect(await command("call", "create_shared_folder", "--input", JSON.stringify({ title: "数学", parentId })))
     .toMatchObject({ output: { ok: true, data: { nodeId } } });
+});
+
+describe("a server that changes while a creation is on its way", () => {
+  const files = { "src/lib/sigma-doc-schema.ts": "a".repeat(40) };
+  const deployed = { files: { "src/lib/sigma-doc-schema.ts": "b".repeat(40) } };
+  const created = { output: { ok: true, data: { fileId: sharedDocumentId } } };
+  const writes = () => routes.filter((route) => !["/agent/whoami", "/contract", "/health"].includes(route));
+  const sigma = (...args: string[]) => runSigma(["--state-dir", directory, ...args]);
+  const call = (tool: string, input: object) => sigma("call", tool, "--input", JSON.stringify(input));
+  /** The outcome, whether the command fails as a whole or answers as a tool. */
+  const outcome = (command: Promise<unknown>) => command.then((result) => {
+    const { error } = (result as { output: { error?: { code: string } } }).output;
+    return error?.code ?? "created";
+  }, (error: { code?: string }) => error.code);
+  let contract: object;
+  let contractReads: number;
+
+  beforeEach(() => {
+    vi.stubEnv("SIGMA_COLLABORATION_REVISION", undefined);
+    vi.stubGlobal("__SIGMA_CLI_CONTRACT_FILES__", files);
+    contract = { files };
+    contractReads = 0;
+    const connected = fetch;
+    vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
+      if (input.pathname === "/contract") {
+        routes.push(input.pathname);
+        contractReads += 1;
+        return reply(contract);
+      }
+      if (input.pathname === "/health") {
+        routes.push(input.pathname);
+        return reply({ protocol: 1, revision: "fixture" });
+      }
+      return connected(input, init);
+    });
+    handle = (route) => route === "/documents" ? reply({ nodeId, sharedDocumentId, state: "initializing" })
+      : route === "/catalog/nodes" ? reply({ nodeId, sharedDocumentId: null, state: "active" }) : reply({ seq: 0 });
+  });
+
+  it.each([
+    { name: "create", command: () => sigma("create", "問題") },
+    { name: "create --from", command: () => sigma("create", "問題", "--from", path.join(directory, "source.sigma")) },
+    { name: "create-folder", command: () => sigma("create-folder", "数学", "--parent", parentId) },
+    { name: "create_shared_document", command: () => call("create_shared_document", { title: "問題" }) },
+    { name: "create_shared_folder", command: () => call("create_shared_folder", { title: "数学", parentId }) },
+  ])("sends nothing to create when it changed after $name connected", async ({ command }) => {
+    await writeFile(path.join(directory, "source.sigma"), JSON.stringify(createBlankDocument("原本")));
+    const connected = fetch;
+    vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
+      const response = await connected(input, init);
+      if (input.pathname === "/contract") contract = deployed;
+      return response;
+    });
+    expect(await outcome(command())).toBe("SERVER_CONTRACT_MISMATCH");
+    expect(writes()).toEqual([]);
+    // Nothing is lost: the same command creates it once the two agree again.
+    contract = { files };
+    vi.stubGlobal("fetch", connected);
+    expect(await outcome(command())).toBe("created");
+  });
+
+  it("checks again after waiting for the same creation in another process", async () => {
+    let release = () => {};
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    const connected = fetch;
+    vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
+      const response = await connected(input, init);
+      if (input.pathname === "/documents") await released;
+      return response;
+    });
+    const first = outcome(sigma("create", "問題"));
+    await vi.waitFor(() => expect(writes()).toEqual(["/documents"]));
+    const before = contractReads;
+    const second = outcome(sigma("create", "問題"));
+    await vi.waitFor(() => expect(contractReads).toBeGreaterThan(before));
+    contract = deployed;
+    release();
+    expect(await Promise.all([first, second])).toEqual(["SERVER_CONTRACT_MISMATCH", "SERVER_CONTRACT_MISMATCH"]);
+    // The first had already reserved its place. Neither sent a material.
+    expect(writes()).toEqual(["/documents"]);
+    contract = { files };
+    expect(await sigma("create", "問題")).toMatchObject(created);
+    expect(writes()).toEqual(["/documents", "/documents", `/documents/${sharedDocumentId}/initialize`]);
+  });
+
+  it("checks again before it reserves a second time", async () => {
+    handle = (route) => {
+      expect(route).toBe("/documents");
+      contract = deployed;
+      return reply({ error: "CREATION_EXPIRED" }, 410);
+    };
+    expect(await outcome(sigma("create", "問題"))).toBe("SERVER_CONTRACT_MISMATCH");
+    expect(writes()).toEqual(["/documents"]);
+  });
+
+  it("does not create on a server whose protocol only /health tells", async () => {
+    const connected = fetch;
+    vi.stubGlobal("fetch", async (input: URL, init: RequestInit) =>
+      input.pathname === "/health" ? reply({ protocol: 2, revision: "fixture" }) : connected(input, init));
+    expect(await outcome(sigma("create", "問題"))).toBe("SERVER_CONTRACT_MISMATCH");
+    expect(writes()).toEqual([]);
+  });
+});
+
+describe("a material written by a newer app", () => {
+  const text = { type: "text", text: "本文" };
+  const paragraph = { type: "paragraph", id: "p_1", children: [text] };
+  const source = (change: (document: SigmaDocument) => object | void) => {
+    const document = createBlankDocument("原本");
+    return change(document) ?? document;
+  };
+  const withContent = (...content: object[]) => source((document) => { document.content = content as SigmaDocument["content"]; });
+  const withOverlay = (overlaySnapshot: object) => source((document) => {
+    document.pageLayout!.overlay = { overlaySnapshot } as NonNullable<SigmaDocument["pageLayout"]>["overlay"];
+  });
+  const box = { id: "box_1", type: "geo", x: 0, y: 0, props: {
+    w: 20, h: 20, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m",
+  } };
+  const create = async (document: object) => {
+    const file = path.join(directory, "source.sigma");
+    await writeFile(file, JSON.stringify(document));
+    return runSigma(["--state-dir", directory, "create", "演習", "--from", file]);
+  };
+
+  it.each([
+    { name: "a field of a block", document: withContent({ ...paragraph, addedLater: "keep" }), problem: "content[0].addedLater" },
+    { name: "a field of a run of text", document: withContent({ ...paragraph, children: [{ ...text, addedLater: true }] }), problem: "content[0].children[0].addedLater" },
+    {
+      name: "a field inside a problem's box",
+      document: withContent({ type: "problem", id: "q_1", tags: [], prompt: [{ type: "boxBlock", id: "b_1", styleId: "plain", blocks: [paragraph], frame: { addedLater: 1 } }], solution: [], hints: [] }),
+      problem: "content[0].prompt[0].frame.addedLater",
+    },
+    { name: "a page list that is not of a header", document: withContent({ ...paragraph, hiddenPages: [2] }), problem: "content[0].hiddenPages" },
+    { name: "a page break setting", document: withContent({ ...paragraph, pagination: { addedLater: true } }), problem: "content[0].pagination.addedLater" },
+    { name: "a list marker", document: withContent({ type: "list", id: "l_1", listType: "ordered", markerStyle: "addedLater", items: [{ type: "listItem", id: "i_1", children: [text] }] }), problem: "content[0].markerStyle" },
+    { name: "a spacing that is not a number", document: withContent({ ...paragraph, spaceAfterPx: { em: 1 } }), problem: "content[0].spaceAfterPx" },
+    { name: "a field of the document", document: source((document) => ({ ...document, addedLater: [] })), problem: "addedLater" },
+    { name: "a field of the metadata", document: source((document) => ({ ...document, metadata: { ...document.metadata, addedLater: "x" } })), problem: "metadata.addedLater" },
+    { name: "a field of the page", document: source((document) => { document.pageLayout = { ...document.pageLayout!, addedLater: 1 } as SigmaDocument["pageLayout"]; }), problem: "pageLayout.addedLater" },
+    { name: "another way to number pages", document: source((document) => { document.pageLayout = { ...document.pageLayout!, pageNumberStart: "i" } as unknown as SigmaDocument["pageLayout"]; }), problem: "pageLayout.pageNumberStart" },
+    { name: "a field of a figure", document: withOverlay({ version: 1, shapes: [{ ...box, props: { ...box.props, addedLater: 1 } }], assets: {} }), problem: "pageLayout.overlay.overlaySnapshot.shapes[0].props.addedLater" },
+    { name: "a colour only a newer app reads", document: withOverlay({ version: 1, shapes: [{ ...box, props: { ...box.props, color: "oklch(0.7 0.1 200)" } }], assets: {} }), problem: "pageLayout.overlay.overlaySnapshot.shapes[0].props.color" },
+    {
+      name: "an image from a place this CLI does not read",
+      document: withOverlay({ version: 1, shapes: [], assets: { a: { id: "a", type: "image", props: { w: 1, h: 1, mimeType: "image/png", name: "figure", fileSize: 68, isAnimated: false, src: "https://example.invalid/a.png" } } } }),
+      problem: "pageLayout.overlay.overlaySnapshot.assets.a",
+    },
+  ])("is not created without $name", async ({ document, problem }) => {
+    handle = () => { throw new Error("nothing may be created"); };
+    await expect(create(document)).rejects.toMatchObject({ code: "DOCUMENT_UNSUPPORTED", details: { problems: [problem], problemCount: 1 } });
+    expect(await runSigma(["--state-dir", directory, "call", "create_shared_document", "--input", JSON.stringify({ title: "演習", document })]))
+      .toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "DOCUMENT_UNSUPPORTED", retryable: false, nextAction: expect.not.stringContaining("--allow-loss") } } });
+    expect(new Set(routes)).toEqual(new Set(["/agent/whoami"]));
+  });
+
+  it.each([
+    { name: "defaults left out", document: source(({ docId, version, outputProfiles }) => ({ docId, version, outputProfiles, metadata: { title: "原本" }, content: [paragraph] })) },
+    { name: "sizes in px", document: source((document) => ({ ...document, metadata: { title: "原本" }, content: [{ ...paragraph, children: [{ ...text, fontSize: 16 }] }] })) },
+    { name: "chapters", document: source((document) => ({ ...document, content: undefined, chapters: [{ id: "c_1", content: [paragraph] }, { id: "c_2", content: [{ ...paragraph, id: "p_2" }] }] })) },
+    { name: "settings that say nothing", document: withContent({ ...paragraph, pagination: {}, spaceAfterPx: 0, lineHeight: "1.50" }) },
+    { name: "rounded spacing", document: withContent({ ...paragraph, spaceAfterPx: 12.4 }) },
+    { name: "page breaks the app no longer has", document: withContent({ ...paragraph, pagination: { break: true, keepTogether: true, keepWithNext: true } }) },
+    {
+      name: "the first page number and page lists written out",
+      document: source((document) => {
+        const { header } = document.pageLayout!;
+        document.pageLayout = { ...document.pageLayout!, pageNumberStart: 1, header: { ...header!, showOnLaterPages: true, hiddenPages: [3, 1, 3], shownPages: [2], pageContents: [
+          { page: 4, blocks: [{ ...paragraph, id: "h_4" }] }, { page: 2, blocks: [{ ...paragraph, id: "h_2", children: [{ ...text, marks: [] }] }] },
+        ] } } as SigmaDocument["pageLayout"];
+      }),
+    },
+    {
+      name: "a drawing kept in place of the figures",
+      document: source((document) => { document.pageLayout = { ...document.pageLayout!, overlay: { previewSvg: "<svg/>", updatedAt: "2026-07-01T00:00:00.000Z" } } as SigmaDocument["pageLayout"]; }),
+    },
+    {
+      name: "a numbering format with a new name",
+      document: withContent({ type: "problem", id: "q_1", tags: [], prompt: [paragraph], solution: [], hints: [], numbering: { format: "fullwidthSingleDigit" } }),
+    },
+    {
+      name: "old figure notes and groups",
+      document: withOverlay({ version: 1, shapes: [
+        { ...box, meta: { source: "pptx" }, groupId: "g_1" }, { ...box, id: "box_2", x: 40, meta: {}, groupId: "g_1" }, { ...box, id: "box_3", parentId: "gone" },
+      ], assets: {} }),
+    },
+  ])("is created when reading it only rewrites $name", async ({ document }) => {
+    handle = (route) => route === "/documents" ? reply({ nodeId, sharedDocumentId, state: "initializing" }) : reply({ seq: 0 });
+    const created = await create(document).catch((error: { details?: unknown }) => error.details);
+    expect(created).toMatchObject({ output: { ok: true, data: { fileId: sharedDocumentId } } });
+  });
+});
+
+it("asks again whether it may create before it does", async () => {
+  handle = () => { throw new Error("nothing may be created"); };
+  const connected = fetch;
+  let checks = 0;
+  vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
+    if (input.pathname === "/agent/whoami" && ++checks > 1) return reply({ ...owner, canCreate: false });
+    return connected(input, init);
+  });
+  expect(await runSigma(["--state-dir", directory, "call", "create_shared_folder", "--input", JSON.stringify({ title: "数学", parentId })]))
+    .toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "AGENT_CREATION_FORBIDDEN" } } });
+  expect(checks).toBe(2);
 });
 
 it.each([["FREE_DOCUMENT_LIMIT", null, false], ["FREE_DOCUMENT_LIMIT", "2030-01-01T00:00:00Z", true],
