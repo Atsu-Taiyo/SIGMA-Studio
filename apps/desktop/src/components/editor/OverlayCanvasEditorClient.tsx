@@ -1236,7 +1236,7 @@ export default function OverlayCanvasEditorClient({
     y: clamp(point.y, 8, Math.max(8, window.innerHeight - 360)),
     shapeId,
   }), [setContextMenu]);
-  useOverlayExternalRequests({
+  const { settleSelectPointRequest } = useOverlayExternalRequests({
     handledActionRequestIdRef,
     duplicateSelectedShapes,
     deleteSelectedShapes,
@@ -1691,6 +1691,7 @@ export default function OverlayCanvasEditorClient({
     getOpenStrokeShapeAtPoint,
     getEditableTextShapeAtPoint,
     setContextMenu,
+    settleSelectPointRequest,
     focusOverlayCanvas
   });
   const {

@@ -364,4 +364,14 @@ export function useOverlayExternalRequests({
       return () => window.clearTimeout(timeoutId);
     }
   }, [handleSelectPointRequest, selectPointRequest]);
+
+  /**
+   * Carries out a selection this canvas has been asked for and not got to yet. It moves the focus to the
+   * canvas, so whatever the author does next with a focus of its own has to come after it, as it did for them.
+   */
+  const settleSelectPointRequest = useCallback(() => {
+    if (selectPointRequest) handleSelectPointRequest(selectPointRequest);
+  }, [handleSelectPointRequest, selectPointRequest]);
+
+  return { settleSelectPointRequest };
 }
