@@ -1,4 +1,4 @@
-import type { InlineNode, MathInlineNode, TextInlineNode } from "@/features/document";
+import { referenceTargetId, type DocumentReference, type InlineNode, type MathInlineNode, type TextInlineNode } from "@/features/document";
 
 /**
  * GitHub風の単語単位インライン差分エンジン。React/DOMに依存しない純粋関数だけを置く
@@ -9,33 +9,10 @@ import type { InlineNode, MathInlineNode, TextInlineNode } from "@/features/docu
  * 変化した単語/数式だけを強調できるようにする。
  */
 
-// text/mathInline共通の「見た目に影響する非content属性」。これが変われば同じ単語/数式でも
-// 別トークン扱いにする(装飾だけの変更もGitHub風差分では「変更」として拾いたいため)。
-interface InlineTokenTextProps {
-  marks?: TextInlineNode["marks"];
-  color?: string;
-  backgroundColor?: string;
-  fontFamily?: string;
-  fontSize?: number;
-  boxedPaddingY?: number;
-  boxedVariant?: TextInlineNode["boxedVariant"];
-  boxedTone?: TextInlineNode["boxedTone"];
-  boxedRoundness?: number;
-}
-
-interface InlineTokenMathProps {
-  marks?: MathInlineNode["marks"];
-  color?: string;
-  backgroundColor?: string;
-  fontFamily?: string;
-  fontSize?: number;
-  boxedPaddingY?: number;
-  boxedVariant?: MathInlineNode["boxedVariant"];
-  boxedTone?: MathInlineNode["boxedTone"];
-  boxedRoundness?: number;
-  semanticRole?: MathInlineNode["semanticRole"];
-  altText?: string;
-}
+// 中身以外の全部の属性。これが変われば同じ単語/数式でも別トークン扱いにする
+// (装飾や参照だけの変更もGitHub風差分では「変更」として拾いたいため)。
+type InlineTokenTextProps = Omit<TextInlineNode, "type" | "text">;
+type InlineTokenMathProps = Omit<MathInlineNode, "type" | "id" | "tex" | "display">;
 
 export interface InlineDiffTextToken {
   kind: "text" | "newline";
@@ -87,39 +64,26 @@ function stablePropsKey(props: Record<string, unknown>): string {
       if (Array.isArray(value)) {
         return [`${key}=${[...value].sort().join(",")}`];
       }
+      if (key === "reference") {
+        // 参照は開く相手で比べる。共有中に付く印 (`#…`) は相手を変えない。
+        const { kind, id } = value as DocumentReference;
+        return [`${key}=${kind}:${referenceTargetId(id)}`];
+      }
       return [`${key}=${String(value)}`];
     })
     .join("|");
 }
 
 function extractTextProps(node: TextInlineNode): InlineTokenTextProps {
-  return {
-    marks: node.marks,
-    color: node.color,
-    backgroundColor: node.backgroundColor,
-    fontFamily: node.fontFamily,
-    fontSize: node.fontSize,
-    boxedPaddingY: node.boxedPaddingY,
-    boxedVariant: node.boxedVariant,
-    boxedTone: node.boxedTone,
-    boxedRoundness: node.boxedRoundness,
-  };
+  const { type: _type, text: _text, ...props } = node;
+  void [_type, _text];
+  return props;
 }
 
 function extractMathProps(node: MathInlineNode): InlineTokenMathProps {
-  return {
-    marks: node.marks,
-    color: node.color,
-    backgroundColor: node.backgroundColor,
-    fontFamily: node.fontFamily,
-    fontSize: node.fontSize,
-    boxedPaddingY: node.boxedPaddingY,
-    boxedVariant: node.boxedVariant,
-    boxedTone: node.boxedTone,
-    boxedRoundness: node.boxedRoundness,
-    semanticRole: node.semanticRole,
-    altText: node.altText,
-  };
+  const { type: _type, id: _id, tex: _tex, display: _display, ...props } = node;
+  void [_type, _id, _tex, _display];
+  return props;
 }
 
 /**

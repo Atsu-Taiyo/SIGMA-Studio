@@ -13,6 +13,7 @@ export * from "./new-document-page-setup";
 export * from "./page-layout";
 export * from "./page-layout-resize";
 export * from "./page-setup-edit";
+export * from "./reference-target";
 export * from "./running-region-fields";
 export * from "./running-region-page-content";
 export * from "./running-region-visibility";

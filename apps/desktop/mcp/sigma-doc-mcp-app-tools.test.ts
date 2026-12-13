@@ -167,6 +167,116 @@ describe("MCP body tools", () => {
     expect(await proposals.listProposals({ status: "pending" })).toHaveLength(1);
   });
 
+  describe("references to other materials", () => {
+    const NODE = "99999999-9999-4999-8999-999999999999";
+    const styled = (text: string, extra: Record<string, unknown> = {}) => ({ type: "text", text, marks: ["bold"], fontSize: 14, ...extra });
+    const link = (id: string) => ({ reference: { kind: "document", id } });
+    const format = (text: string, reference: unknown, occurrence = 1) => ({ edit: { action: "patch", operations: [{ op: "format_inline", target: { type: "text", blockId: "p_1", text, occurrence }, style: { reference } }] } });
+    const childrenOf = async (id = "p_1") => (findBlock((await pending()).nextDocument, id) as { children: unknown[] }).children;
+    async function refuse(client: Client, name: string, args: Record<string, unknown>): Promise<string> {
+      const before = await proposals.listProposals({ status: "pending" });
+      const result = await client.callTool({ name, arguments: { ...context(), ...args } });
+      expect((result.structuredContent as { ok: boolean } | undefined)?.ok, JSON.stringify(result)).not.toBe(true);
+      const after = await proposals.listProposals({ status: "pending" });
+      expect(after.map(({ updatedAt }) => updatedAt)).toEqual(before.map(({ updatedAt }) => updatedAt));
+      return JSON.stringify(result);
+    }
+    /** Another material of this device, and one the shared catalog knows by `NODE`. */
+    async function addMaterials() {
+      const other = await store.createDocument({ document: { ...structuredClone(initialDocument), docId: "doc_other" }, title: "鉄則" } as never);
+      const listFiles = LocalSigmaDocStore.prototype.listFiles;
+      vi.spyOn(LocalSigmaDocStore.prototype, "listFiles").mockImplementation(async function (this: LocalSigmaDocStore) {
+        const files = await listFiles.call(this);
+        return [...files, { ...files[0]!, fileId: "file_shared", title: "共有の鉄則", nodeId: NODE }];
+      });
+      return (other as { file: { fileId: string } }).file.fileId;
+    }
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it("puts one on part of a paragraph, and takes it off, with the text and its other formatting as they were", async () => {
+      const client = await connect();
+      const other = await addMaterials();
+      await call(client, "edit_text", format("text", { kind: "document", id: other }));
+      expect(await childrenOf()).toEqual([styled("Before "), styled("text", link(other))]);
+      await call(client, "edit_text", format("ext", { kind: "document", id: "file_shared" }));
+      // A shared material is named by the number that is the same on every device.
+      expect(await childrenOf()).toEqual([styled("Before "), styled("t", link(other)), styled("ext", link(`catalog_${NODE}`))]);
+      await call(client, "edit_text", { edit: { action: "patch", operations: [{ op: "replace_text", target: { type: "text", blockId: "p_1", text: "Before" }, replacement: "After" }] } });
+      await call(client, "edit_text", format("t", null, 2));
+      expect(await childrenOf()).toEqual([styled("After t"), styled("ext", link(`catalog_${NODE}`))]);
+      await call(client, "edit_text", { edit: { action: "patch", operations: [{ op: "format_inline", target: { type: "block", blockId: "p_1" }, style: { reference: null } }] } });
+      expect(await childrenOf()).toEqual([styled("After text")]);
+      expect((await pending()).nextDocument.content[1]).toEqual(initialDocument.content[1]);
+    });
+
+    it("refuses a material that is not there, and a number given in another form", async () => {
+      const client = await connect();
+      await addMaterials();
+      for (const id of ["file_gone", "catalog_88888888-8888-4888-8888-888888888888"]) {
+        expect(await refuse(client, "edit_text", format("text", { kind: "document", id }))).toContain("参照先の教材が見つかりません");
+      }
+      expect(await refuse(client, "edit_text", format("text", { kind: "material", id: "material_gone" }))).toContain("参照先の素材が見つかりません");
+      await refuse(client, "edit_text", format("text", "file_shared"));
+      await refuse(client, "insert_content", { targetId: "p_1", content: { format: "blocks", blocks: [{ type: "paragraph", runs: [{ type: "text", text: "鉄則", ...link("file_gone") }] }] } });
+    });
+
+    it("writes them in new text and in a problem", async () => {
+      const client = await connect();
+      await addMaterials();
+      const runs = ["これは", { type: "text", text: "鉄則1", ...link("file_shared") }, "を使う"];
+      const expected = [{ type: "text", text: "これは" }, { type: "text", text: "鉄則1", ...link(`catalog_${NODE}`) }, { type: "text", text: "を使う" }];
+      const [paragraph] = createdIds(await call(client, "insert_content", { targetId: "p_1", content: { format: "blocks", blocks: [{ type: "paragraph", runs }] } }));
+      expect(await childrenOf(paragraph)).toEqual(expected);
+      await call(client, "edit_problem", { edit: { action: "create", targetId: "p_1", prompt: ["Solve."], solution: [{ type: "paragraph", runs }] } });
+      const problem = (await pending()).nextDocument.content.find((block) => block.type === "problem");
+      expect(problem).toMatchObject({ solution: [{ children: expected }] });
+    });
+
+    it("does not say that an edit was made when nothing changes, and counts the operations that change nothing", async () => {
+      const client = await connect();
+      await addMaterials();
+      expect(await refuse(client, "edit_text", format("text", null))).toContain("この指定では変わるところがありません");
+      expect(await proposals.listProposals({ status: "pending" })).toHaveLength(0);
+      const data = await call(client, "edit_text", { edit: { action: "patch", operations: [
+        ...format("text", { kind: "document", id: "file_shared" }).edit.operations,
+        ...format("Before", null).edit.operations,
+      ] } });
+      expect(data.toolResult).toMatchObject({ message: expect.stringContaining("1件の変更を作りました。1件は、今の教材がすでに指定どおりのため変わりません。") });
+    });
+
+    it("stops a rewrite that would take off a reference or formatting, names them, and goes on when it is told to", async () => {
+      const client = await connect();
+      await addMaterials();
+      await call(client, "edit_text", format("text", { kind: "document", id: "file_shared" }));
+      const read = async () => findBlock((await pending()).nextDocument, "p_1")!;
+      const replace = { type: "text", blockId: "p_1", text: "text" };
+      expect(await refuse(client, "edit_text", { edit: { action: "patch", operations: [{ op: "replace_text", target: { ...replace, text: "Before text" }, replacement: "All of it" }] } })).toContain("参照の付いた文字と付いていない文字が混ざっています");
+      expect(await refuse(client, "edit_text", { edit: { action: "update", blockId: "p_1", text: "" } })).toContain("「text」");
+      const plain = { type: "paragraph", id: "p_1", children: [{ type: "text", text: "Before text" }] };
+      const refused = await refuse(client, "edit_text", { edit: { action: "replace_structure", blockId: "p_1", block: plain } });
+      for (const named of ["参照: 「text」", "marks", "discardFormatting:true"]) expect(refused).toContain(named);
+      // Text around the reference, and the reference's own, can be rewritten without naming it.
+      await call(client, "edit_text", { edit: { action: "update", blockId: "p_1", text: "Now text" } });
+      expect(await childrenOf()).toEqual([styled("Now "), styled("text", link(`catalog_${NODE}`))]);
+      await call(client, "edit_text", { edit: { action: "replace_structure", blockId: "p_1", block: { ...await read(), align: "center" } } });
+      await call(client, "edit_text", { edit: { action: "replace_structure", blockId: "p_1", block: plain, discardFormatting: true } });
+      expect(await childrenOf()).toEqual(plain.children);
+    });
+
+    it("stops a rewrite of a problem's solution that would take off the references in it", async () => {
+      const client = await connect();
+      await addMaterials();
+      const solution = [{ type: "paragraph", runs: [{ type: "text", text: "鉄則1", ...link("file_shared") }, "を使う。"] }];
+      await call(client, "edit_problem", { edit: { action: "create", targetId: "p_1", prompt: ["Solve."], solution } });
+      const targetId = (await pending()).nextDocument.content.find((block) => block.type === "problem")!.id;
+      const rewrite = (value: unknown, more: Record<string, unknown> = {}) => ({ edit: { action: "update", targetId, solution: value, ...more } });
+      expect(await refuse(client, "edit_problem", rewrite(["鉄則1を使って解く。"]))).toContain("参照: 「鉄則1」");
+      await call(client, "edit_problem", rewrite([...solution, "答えは3。"]));
+      await call(client, "edit_problem", rewrite(["鉄則1を使って解く。"], { discardFormatting: true }));
+      expect(findBlock((await pending()).nextDocument, targetId)).toMatchObject({ solution: [{ children: [{ type: "text", text: "鉄則1を使って解く。" }] }] });
+    });
+  });
+
   it("reserves a figure slot and resizes it without replacing its anchor or text", async () => {
     const client = await connect();
     const created = await call(client, "edit_problem", { edit: { action: "create", targetId: "p_1", prompt: ["Solve."],

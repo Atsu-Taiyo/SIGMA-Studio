@@ -21,6 +21,7 @@ export const shape = {
     inlineFormatRange: "書式を変更する範囲が不正です。",
     inlineReplaceRange: "本文を置き換える範囲が不正です。",
     inlineMathPartialRange: "数式の一部だけを置き換えることはできません。",
+    inlineReferenceMath: "数式には参照を付けられません。数式を含まない文字の範囲を指定してください。",
     unsafeFontFamily: "このフォント指定は使用できません。",
     fontSizeRange: "文字サイズは0より大きい512pt以下で指定してください。",
     boxedPaddingRange: "囲みの上下余白は0以上100以下で指定してください。",

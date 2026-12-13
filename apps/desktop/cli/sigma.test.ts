@@ -262,6 +262,51 @@ it("previews a draft then applies it through the approval path after a competing
   expect(approvals).toHaveLength(2);
 });
 
+describe("references to other shared materials", () => {
+  const nodeId = "99999999-9999-4999-8999-999999999999", targetFileId = "77777777-7777-4777-8777-777777777777";
+  const reference = (mark = "") => ({ kind: "document", id: `catalog_${nodeId}${mark}` });
+  beforeEach(() => { catalog.nodes.push({ ...catalog.nodes[0], id: nodeId, name: "鉄則", sharedDocumentId: targetFileId }); });
+  afterEach(() => { catalog.nodes.pop(); });
+
+  const callTool = async (name: string, args: Record<string, unknown>) =>
+    (await sigma("call", name, "--input", JSON.stringify({ fileId, expectedRevision: await readRevision(), ...args })))!;
+  const patch = (...operations: Record<string, unknown>[]) => callTool("edit_text", { edit: { action: "patch", operations } });
+  const format = (text: string, value: unknown) => ({ op: "format_inline", target: { type: "text", blockId: "p_fixture", text }, style: { reference: value } });
+  const runs = () => ((document.project().content as ObjectValue[]).find(({ id }) => id === "p_fixture")!).children;
+
+  it("puts one on part of a paragraph and takes it off, in the document the server holds", async () => {
+    // The material is named by the number that is the same for everyone, whichever of its ids is given.
+    expect(await patch(format("関数", { kind: "document", id: targetFileId }))).toMatchObject({ output: { ok: true, message: "共有教材に変更を反映しました。", data: { operationId: expect.any(String) } } });
+    expect(runs()).toEqual([{ type: "text", text: "二次" }, { type: "text", text: "関数", reference: reference() }, { type: "text", text: "のグラフ" }]);
+    expect(await patch(format("グラフ", reference()))).toMatchObject({ output: { ok: true } });
+    const [, , , second] = runs() as ObjectValue[];
+    // The same material twice: the server takes an id once, and both open it.
+    expect(second).toEqual({ type: "text", text: "グラフ", reference: reference(`#${String((second.reference as ObjectValue).id).split("#")[1]}`) });
+    expect(String((second.reference as ObjectValue).id)).toMatch(/#[0-9a-f]{8}$/);
+    expect(await patch(format("関数", null))).toMatchObject({ output: { ok: true } });
+    expect(runs()).toEqual([{ type: "text", text: "二次関数の" }, second]);
+  });
+
+  it("says that nothing was changed, or what stopped the edit, and sends nothing", async () => {
+    expect(await patch(format("関数", reference()))).toMatchObject({ output: { ok: true } });
+    const before = document.project(), sent = approvals.length;
+    const refusals: [string, Promise<unknown>][] = [
+      ["この指定では変わるところがありません", patch(format("関数", reference()))],
+      ["この指定では変わるところがありません", patch(format("グラフ", null))],
+      ["参照先の教材が見つかりません", patch(format("グラフ", { kind: "document", id: "66666666-6666-4666-8666-666666666666" }))],
+      ["「関数」", patch({ op: "replace_text", target: { type: "text", blockId: "p_fixture", text: "関数のグラフ" }, replacement: "式" })],
+      ["「関数」", callTool("edit_text", { edit: { action: "replace_structure", blockId: "p_fixture", block: paragraph("p_fixture", "二次関数のグラフ") } })],
+    ];
+    for (const [message, result] of refusals) {
+      expect(await result).toMatchObject({ exitCode: 1, output: { ok: false } });
+      expect(JSON.stringify(await result)).toContain(message);
+      expect(JSON.stringify(await result)).not.toContain("反映しました");
+    }
+    expect(approvals).toHaveLength(sent);
+    expect(document.project()).toEqual(before);
+  });
+});
+
 it("retries an ambiguous approval with the exact same operation ID and body", async () => {
   const input = edit(await readRevision());
   loseReceipt = true;

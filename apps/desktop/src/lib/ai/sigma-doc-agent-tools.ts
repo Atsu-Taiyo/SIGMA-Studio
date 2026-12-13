@@ -31,8 +31,10 @@ import { DEFAULT_MATH_RENDER_ENVIRONMENT } from "@/lib/math-environment";
 import {
   clearMaterializedGraphLabelTexts,
   formatInlineNodeRange,
-  inlineNodeReplacementPatch,
+  compareInlinePresentation,
+  inlineNodesReferenceLength,
   isGraph3DSpec,
+  listInlineReferences,
   isValidOverlaySnapshot,
   isWhiteboardPageLayout,
   migrateLegacyGraphShapeToPlotBounds,
@@ -41,8 +43,8 @@ import {
   normalizeOverlaySnapshot,
   overlayTextSizeToPx,
   PROBLEM_AREA_ORDER,
-  replaceInlineNodeRange,
-  sliceInlineNodeRange,
+  rewriteInlineNodeRange,
+  settleInlineNode,
   type SigmaTableBorderStyle,
   type SigmaTableCell,
   type SigmaTableCellContent,
@@ -97,6 +99,9 @@ import {
   type GraphPointLabelPlacement,
   type GraphViewBox,
   type InlineNode,
+  type MathInlineNode,
+  type TextInlineNode,
+  type WrittenInlineNode,
   type LayoutSectionChildBlock,
   type LayoutSectionNode,
   type SectionNode,
@@ -109,6 +114,7 @@ import {
   type TextAlign,
   type TextMark,
 } from "@/features/document";
+import { readDocumentReference, referenceTargetId } from "@/lib/document-reference";
 import { resolveDocumentTitle } from "@/lib/document-title";
 
 import {
@@ -550,6 +556,13 @@ const InlineFormatBoxSchema = z.object({
   tone: z.enum(["gray", "blue", "green", "red", "yellow"]).optional(),
 }).strict();
 
+export const DocumentReferenceInputSchema = z.object({
+  kind: z.enum(["document", "material"]),
+  id: z.string(),
+}).strict().refine((reference) => readDocumentReference(reference) !== undefined, {
+  error: () => tv("tools.documentReference1"),
+});
+
 export const DraftFormatInlineArgsSchema = z.object({
   targetId: z.string().min(1).optional(),
   from: z.number().int().nonnegative(),
@@ -559,8 +572,9 @@ export const DraftFormatInlineArgsSchema = z.object({
     fontFamily: z.string().nullable().optional(),
     fontSize: z.number().positive().max(512).nullable().optional(),
     boxed: InlineFormatBoxSchema.optional(),
+    reference: DocumentReferenceInputSchema.nullable().optional(),
   }).strict().refine((style) => (
-    style.fontFamily !== undefined || style.fontSize !== undefined || style.boxed !== undefined
+    style.fontFamily !== undefined || style.fontSize !== undefined || style.boxed !== undefined || style.reference !== undefined
   ), { error: () => tv("tools.formatInline1") }),
 }).strict();
 
@@ -577,9 +591,13 @@ export const DraftReplaceInlineTextArgsSchema = z.object({
   error: () => tv("tools.replaceInlineText1"),
 });
 
+/** Says that a rewrite may take off the references and the formatting it would otherwise stop for (`assertNothingDropped`). */
+const DiscardFormattingSchema = z.boolean().optional();
+
 export const DraftUpdateBlockArgsSchema = z.object({
   targetId: z.string().min(1).optional(),
   block: EditableBlockSchema,
+  discardFormatting: DiscardFormattingSchema,
 });
 
 export const DraftCreateProblemContentArgsSchema = z.object({
@@ -610,6 +628,7 @@ export const DraftUpdateProblemSolutionArgsSchema = z.object({
   solution: AiUpdateRichBlockListSchema.optional(),
   hints: AiUpdateRichBlockListSchema.optional(),
   pagination: PaginationInputSchema.nullable().optional(),
+  discardFormatting: DiscardFormattingSchema,
 }).refine((value) => (
   value.lead !== undefined ||
   value.prompt !== undefined ||
@@ -846,6 +865,7 @@ const DraftUpdateProblemAnswerArgsSchema = z.object({
   answer: AnswerDefinitionSchema.optional(),
   solution: z.array(RichBlockSchema).optional(),
   hints: z.array(RichBlockSchema).optional(),
+  discardFormatting: DiscardFormattingSchema,
 }).refine((value) => value.answer !== undefined || value.solution !== undefined || value.hints !== undefined, {
   error: () => tv("tools.updateProblemAnswer1"),
 });
@@ -1301,8 +1321,8 @@ function draftReplaceInlineText(session: SigmaDocAgentSession, rawArgs: Record<s
     throw new Error(tv("tools.draftReplaceInlineText3"));
   }
   const replacementChildren = typeof args.replacement === "string"
-    ? createTextInlinesWithDelimitedMath(args.replacement, {})
-    : normalizeAiInlineNodes(args.replacement);
+    ? writtenTextWithDelimitedMath(args.replacement, {})
+    : writtenInlineNodes(args.replacement);
   const replacementBlock = normalizeRichBlockMath({
     ...current,
     children: rewriteInlineRange(createIdAssignment(session, args), current.children, args.from, args.to, replacementChildren),
@@ -1554,24 +1574,13 @@ function draftUpdateRichContent(session: SigmaDocAgentSession, rawArgs: Record<s
     throw new Error(tv("tools.draftUpdateRichContent2"));
   }
 
-  const hasContentUpdate = args.text !== undefined || args.runs !== undefined;
-  const normalized = hasContentUpdate
-    ? normalizeAiRichBlockInput({
-        type: current.type,
-        id: current.id,
-        ...(args.text === undefined ? {} : { text: args.text }),
-        ...(args.runs === undefined ? {} : { runs: args.runs }),
-      }, "ai_update", 0)
-    : current;
-  if (normalized.type !== current.type) {
-    throw new Error(tv("tools.draftUpdateRichContent3"));
-  }
-  // Only the range the new text changes is written; the text around it stays as it was.
-  const patch = hasContentUpdate ? inlineNodeReplacementPatch(current.children, normalized.children) : null;
+  const written = args.runs !== undefined
+    ? writtenInlineNodes(args.runs)
+    : args.text !== undefined ? writtenTextWithDelimitedMath(args.text, {}) : null;
   const replacementBlockInput = {
     ...current,
-    children: patch
-      ? rewriteInlineRange(createIdAssignment(session, args), current.children, patch.from, patch.to, patch.replacement)
+    children: written
+      ? rewriteInlineRange(createIdAssignment(session, args), current.children, 0, inlineNodesReferenceLength(current.children), written)
       : current.children,
   };
   if (args.pagination !== undefined) {
@@ -1656,6 +1665,7 @@ function draftUpdateBlock(session: SigmaDocAgentSession, rawArgs: Record<string,
   if (!current) {
     throw new Error(tv("tools.draftUpdateBlock1", { p0: targetId }));
   }
+  if (!args.discardFormatting) assertNothingDropped(args.block, current);
 
   return commitOperation(session, {
     operation: "replace",
@@ -1693,7 +1703,7 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
 
   const answerWasSpecified = args.answer !== undefined || args.answerText !== undefined || args.answerTex !== undefined;
   const answer = normalizeAnswerDefinition(args.answer, args.answerText, args.answerTex);
-  const replacementSource = rewriteProblemAreas(createIdAssignment(session, args), problem, {
+  const replacementSource = rewriteProblemAreas(createIdAssignment(session, args), problem, args.discardFormatting, {
     ...(args.lead === undefined ? {} : { lead: normalizeAiRichBlockList(args.lead, "ai_lead").slice(0, 1) }),
     ...(args.prompt === undefined ? {} : { prompt: normalizeAiRichBlockList(args.prompt, "ai_prompt") }),
     ...(args.solution === undefined ? {} : { solution: normalizeAiRichBlockList(args.solution, "ai_solution") }),
@@ -2504,7 +2514,7 @@ function draftUpdateProblemAnswer(session: SigmaDocAgentSession, rawArgs: Record
   }
 
   const replacementBlock: ProblemNode = normalizeProblemMath({
-    ...rewriteProblemAreas(createIdAssignment(session, args), problem, {
+    ...rewriteProblemAreas(createIdAssignment(session, args), problem, args.discardFormatting, {
       ...(args.solution === undefined ? {} : { solution: args.solution }),
       ...(args.hints === undefined ? {} : { hints: args.hints }),
     }),
@@ -3470,7 +3480,7 @@ function normalizeAiInlineContent(source: Record<string, unknown>): InlineNode[]
 
   const children: InlineNode[] = [];
   if (typeof source.text === "string") {
-    children.push(...createTextInlinesWithDelimitedMath(source.text, source));
+    children.push(...writtenTextWithDelimitedMath(source.text, source).map(settleInlineNode));
   }
   if (typeof source.tex === "string") {
     children.push(createMathInline(source.tex, source.id, source));
@@ -3480,15 +3490,20 @@ function normalizeAiInlineContent(source: Record<string, unknown>): InlineNode[]
 }
 
 function normalizeAiInlineNodes(input: unknown[], source: Record<string, unknown> = {}): InlineNode[] {
+  return writtenInlineNodes(input, source).map(settleInlineNode);
+}
+
+/** The runs as the AI states them: a field it wrote as `null` is kept, for what the runs are written over. */
+function writtenInlineNodes(input: unknown[], source: Record<string, unknown> = {}): WrittenInlineNode[] {
   // AI-friendly blocks may carry typography for all their runs. Store it on the canonical
   // inline nodes, where rendering and saving actually read it; explicit run values win.
   const typography = {
     ...(typeof source.fontFamily === "string" ? { fontFamily: source.fontFamily } : {}),
     ...(source.fontSize !== undefined ? { fontSize: source.fontSize } : {}),
   };
-  const children = input.flatMap((node): InlineNode[] => {
+  const children = input.flatMap((node): WrittenInlineNode[] => {
     if (typeof node === "string") {
-      return createTextInlinesWithDelimitedMath(node, typography);
+      return writtenTextWithDelimitedMath(node, typography);
     }
 
     if (!isRecord(node)) {
@@ -3496,11 +3511,11 @@ function normalizeAiInlineNodes(input: unknown[], source: Record<string, unknown
     }
 
     if (node.type === "math" || node.type === "mathInline" || typeof node.tex === "string") {
-      return [createMathInline(typeof node.tex === "string" ? node.tex : "", node.id, { ...typography, ...node })];
+      return [writtenMath(typeof node.tex === "string" ? node.tex : "", node.id, { ...typography, ...node })];
     }
 
     if (node.type === "text" || typeof node.text === "string") {
-      return createTextInlinesWithDelimitedMath(typeof node.text === "string" ? node.text : "", { ...typography, ...node });
+      return writtenTextWithDelimitedMath(typeof node.text === "string" ? node.text : "", { ...typography, ...node });
     }
 
     return [];
@@ -3509,54 +3524,71 @@ function normalizeAiInlineNodes(input: unknown[], source: Record<string, unknown
   return children.length > 0 ? children : [{ type: "text", text: "" }];
 }
 
-function createTextInlinesWithDelimitedMath(text: string, source: Record<string, unknown>): InlineNode[] {
+function writtenTextWithDelimitedMath(text: string, source: Record<string, unknown>): WrittenInlineNode[] {
   return splitDelimitedInlineMathText(text).map((segment) => (
     segment.type === "math"
-      ? createMathInline(segment.tex, undefined, source)
-      : createTextInline(segment.text, source)
+      ? writtenMath(segment.tex, undefined, source)
+      : { type: "text", text: segment.text, ...statedFields(TEXT_FIELD_READERS, source) } as WrittenInlineNode
   ));
 }
 
-function createTextInline(text: string, source: Record<string, unknown>): InlineNode {
-  const marks = normalizeTextMarks(source.marks);
-  const boxedVariant = normalizeInlineBoxedVariant(source.boxedVariant);
-  const boxedTone = normalizeInlineBoxedTone(source.boxedTone);
-  return {
-    type: "text",
-    text,
-    ...(marks.length > 0 ? { marks } : {}),
-    ...(typeof source.color === "string" ? { color: source.color } : {}),
-    ...(typeof source.backgroundColor === "string" ? { backgroundColor: source.backgroundColor } : {}),
-    ...(typeof source.fontFamily === "string" ? { fontFamily: source.fontFamily } : {}),
-    ...(positiveNumberOrUndefined(source.fontSize) ? { fontSize: positiveNumberOrUndefined(source.fontSize) } : {}),
-    ...(positiveNumberOrUndefined(source.boxedPaddingY) ? { boxedPaddingY: positiveNumberOrUndefined(source.boxedPaddingY) } : {}),
-    ...(boxedVariant ? { boxedVariant } : {}),
-    ...(boxedTone ? { boxedTone } : {}),
-    ...(normalizeBoxedRoundness(source.boxedRoundness) !== undefined ? { boxedRoundness: normalizeBoxedRoundness(source.boxedRoundness) } : {}),
-  };
+function createMathInline(tex: string, id: unknown, source: Record<string, unknown> = {}): InlineNode {
+  return settleInlineNode(writtenMath(tex, id, source));
 }
 
-function createMathInline(tex: string, id: unknown, source: Record<string, unknown> = {}): InlineNode {
-  const marks = normalizeTextMarks(source.marks).filter(
-    (mark): mark is "underline" | "boxed" => mark === "underline" || mark === "boxed",
-  );
-  const boxedVariant = normalizeInlineBoxedVariant(source.boxedVariant);
-  const boxedTone = normalizeInlineBoxedTone(source.boxedTone);
+function writtenMath(tex: string, id: unknown, source: Record<string, unknown>): WrittenInlineNode {
   return {
     type: "mathInline",
     id: nonEmptyStringOr(id, createId("ai_math")),
     tex: normalizeLikelyAiMathNewlines(tex),
     display: "inline",
-    ...(marks.length > 0 ? { marks } : {}),
-    ...(typeof source.color === "string" ? { color: source.color } : {}),
-    ...(typeof source.backgroundColor === "string" ? { backgroundColor: source.backgroundColor } : {}),
-    ...(typeof source.fontFamily === "string" ? { fontFamily: source.fontFamily } : {}),
-    ...(positiveNumberOrUndefined(source.fontSize) ? { fontSize: positiveNumberOrUndefined(source.fontSize) } : {}),
-    ...(positiveNumberOrUndefined(source.boxedPaddingY) ? { boxedPaddingY: positiveNumberOrUndefined(source.boxedPaddingY) } : {}),
-    ...(boxedVariant ? { boxedVariant } : {}),
-    ...(boxedTone ? { boxedTone } : {}),
-    ...(normalizeBoxedRoundness(source.boxedRoundness) !== undefined ? { boxedRoundness: normalizeBoxedRoundness(source.boxedRoundness) } : {}),
-  };
+    ...statedFields(MATH_FIELD_READERS, source),
+  } as WrittenInlineNode;
+}
+
+/** How each field of a run is read from what the AI wrote. `undefined`: not a value of the field, as if unwritten. */
+type FieldReaders<Node> = { [Field in Exclude<keyof Node, "type" | "text" | "mentionUserId" | "id" | "tex" | "display">]-?: (value: unknown) => Node[Field] | undefined };
+const stringOrUndefined = (value: unknown) => typeof value === "string" ? value : undefined;
+const finiteNumberOrUndefined = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : undefined;
+const oneOf = <const Value extends string>(...values: Value[]) => (value: unknown) => values.find((item) => item === value);
+const COMMON_FIELD_READERS = {
+  underlineStyle: oneOf("solid", "wavy", "dotted", "double"),
+  color: stringOrUndefined,
+  backgroundColor: stringOrUndefined,
+  fontFamily: stringOrUndefined,
+  fontSize: positiveNumberOrUndefined,
+  boxedPaddingY: positiveNumberOrUndefined,
+  boxedVariant: normalizeInlineBoxedVariant,
+  boxedTone: normalizeInlineBoxedTone,
+  boxedRoundness: normalizeBoxedRoundness,
+};
+const TEXT_FIELD_READERS: FieldReaders<TextInlineNode> = {
+  ...COMMON_FIELD_READERS,
+  marks: (value) => Array.isArray(value) ? normalizeTextMarks(value) : undefined,
+  letterSpacingPx: finiteNumberOrUndefined,
+  fontKerning: oneOf("auto", "normal", "none"),
+  baselineShiftPx: finiteNumberOrUndefined,
+  reference: (value) => DocumentReferenceInputSchema.parse(value),
+};
+const MATH_FIELD_READERS: FieldReaders<MathInlineNode> = {
+  ...COMMON_FIELD_READERS,
+  marks: (value) => {
+    if (!Array.isArray(value)) return undefined;
+    const marks = normalizeTextMarks(value).filter((mark): mark is "underline" | "boxed" => mark === "underline" || mark === "boxed");
+    // Only bold or italic says nothing of a formula.
+    return marks.length > 0 || value.length === 0 ? marks : undefined;
+  },
+  semanticRole: oneOf("expression", "equation", "variable"),
+  altText: stringOrUndefined,
+};
+
+/** What `source` states of the fields in `readers`; `null` takes a field off. */
+function statedFields(readers: Readonly<Record<string, (value: unknown) => unknown>>, source: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(readers).flatMap(([field, read]) => {
+    if (source[field] === undefined) return [];
+    const value = source[field] === null ? null : read(source[field]);
+    return value === undefined ? [] : [[field, value]];
+  }));
 }
 
 function normalizeInlineBoxedVariant(value: unknown): "frame" | "thick" | "double" | "oval" | "shade" | "compact" | undefined {
@@ -3714,13 +3746,16 @@ function collectDocumentOwnedIds(document: SigmaDocument): Set<string> {
 
 type IdentifiedValue = Record<string, unknown> & { id: string };
 
-/** Every object with a string `id` in `value`, parents before their children. */
+/**
+ * Every object with a string `id` in `value`, parents before their children. A text's `reference` is none: its `id`
+ * names the material it opens, not the reference, and goes wherever the text goes.
+ */
 function visitIdentifiedValues(value: unknown, visit: (value: IdentifiedValue) => void): void {
   if (Array.isArray(value)) {
     value.forEach((child) => visitIdentifiedValues(child, visit));
   } else if (isRecord(value)) {
     if (typeof value.id === "string") visit(value as IdentifiedValue);
-    Object.values(value).forEach((child) => visitIdentifiedValues(child, visit));
+    for (const [key, child] of Object.entries(value)) if (key !== "reference") visitIdentifiedValues(child, visit);
   }
 }
 
@@ -3765,6 +3800,7 @@ function contentOf(item: IdentifiedValue): string {
   const byPlace = followIdReferences(item, (id) => (inside.includes(id) ? `#${inside.indexOf(id)}` : id));
   return JSON.stringify(byPlace, (key, value: unknown) => {
     if (key === "id") return undefined;
+    if (key === "reference" && isRecord(value)) return `${String(value.kind)}:${referenceTargetId(String(value.id))}`;
     return isRecord(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : value;
   });
 }
@@ -3800,7 +3836,7 @@ function placeIdentifiedItems(value: unknown): { items: PlacedItem[]; text: stri
       : node.type === "mathInline" && typeof node.tex === "string" ? `$${node.tex}$` : "";
     length += text.length;
     for (const [key, child] of Object.entries(node)) {
-      text += placed ? read(child, placed, key) : read(child, parent, `${area}/${key}`);
+      if (key !== "reference") text += placed ? read(child, placed, key) : read(child, parent, `${area}/${key}`);
     }
     if (placed) placed.end = length;
     return text;
@@ -3961,17 +3997,75 @@ function nameWrittenItems<T>(written: T, replaced: unknown, mint: (prefix: strin
 }
 
 /**
- * A block's inline nodes with `from`–`to` replaced. Only the range is written, in place of what it
- * held; the nodes around it stay as they were, with their ids (`IdAssignment` step 1).
+ * A block's inline nodes with `written` in place of `from`–`to`. Only what the two do not have in common is written,
+ * in place of what it held; the nodes around it stay as they were, with their ids (`IdAssignment` step 1). Writing
+ * over formatting or a reference the runs say nothing about stops here: the AI may not know it is there.
  */
 function rewriteInlineRange(
   ids: IdAssignment,
   children: InlineNode[],
   from: number,
   to: number,
-  replacement: InlineNode[],
+  written: WrittenInlineNode[],
 ): InlineNode[] {
-  return replaceInlineNodeRange(children, from, to, ids.rewrite(replacement, sliceInlineNodeRange(children, from, to)));
+  const rewrite = rewriteInlineNodeRange(children, from, to, written, ids.rewrite);
+  assertReferencesKept(rewrite.lostReferences);
+  if (rewrite.undecided.includes("reference")) throw new Error(tv("tools.rewriteInlineRange1"));
+  if (rewrite.undecided.length > 0) throw new Error(tv("tools.rewriteInlineRange2", { p0: rewrite.undecided.join(", ") }));
+  return rewrite.children;
+}
+
+function assertReferencesKept(lost: readonly string[]): void {
+  if (lost.length > 0) throw new Error(tv("tools.assertReferencesKept1", { p0: quoteTexts(lost) }));
+}
+
+const quoteTexts = (texts: readonly string[]) => texts.map((text) => `「${text}」`).join("");
+
+interface Paragraph { id: string | undefined; children: InlineNode[] }
+
+/** Whatever holds inline nodes in `value`: paragraphs, headings, list items. */
+function listParagraphs(value: unknown): Paragraph[] {
+  if (Array.isArray(value)) return value.flatMap(listParagraphs);
+  if (!isRecord(value)) return [];
+  const children = value.children;
+  const own = Array.isArray(children) && children.some((child) => isRecord(child) && (child.type === "text" || child.type === "mathInline"))
+    ? [{ id: typeof value.id === "string" ? value.id : undefined, children: children as InlineNode[] }] : [];
+  return [...own, ...Object.values(value).flatMap(listParagraphs)];
+}
+
+/**
+ * Stops a write that would take a block's references, or the formatting of text it keeps, without saying so: what is
+ * written in place of a block states all of it, and the AI may not have read that they were there. A paragraph is
+ * compared with the one written under its id, or else with the one that keeps most of its text.
+ */
+function assertNothingDropped(written: unknown, replaced: unknown): void {
+  const before = listParagraphs(replaced);
+  const after = listParagraphs(written);
+  const remaining = after.flatMap(({ children }) => listInlineReferences(children).map(({ target }) => target));
+  const references = before.flatMap(({ children }) => listInlineReferences(children)).filter(({ target }) => {
+    const index = remaining.indexOf(target);
+    if (index >= 0) remaining.splice(index, 1);
+    return index < 0;
+  });
+  const free = new Set(after);
+  const pairOf = ({ id, children }: Paragraph) => {
+    const named = [...free].filter((paragraph) => id !== undefined && paragraph.id === id);
+    const [closest] = (named.length > 0 ? named : [...free])
+      .map((paragraph) => ({ paragraph, ...compareInlinePresentation(children, paragraph.children) }))
+      .sort((a, b) => b.kept - a.kept || a.dropped.length - b.dropped.length);
+    return closest && (named.length > 0 || closest.kept * 2 >= inlineNodesReferenceLength(children)) ? closest : undefined;
+  };
+  const dropped = before.flatMap((paragraph) => {
+    const pair = pairOf(paragraph);
+    if (!pair) return [];
+    free.delete(pair.paragraph);
+    return pair.dropped;
+  });
+  if (references.length === 0 && dropped.length === 0) return;
+  throw new Error(tv("tools.assertNothingDropped1", { p0: [
+    ...(references.length > 0 ? [tv("tools.assertNothingDropped2", { p0: quoteTexts(references.map(({ text }) => text)) })] : []),
+    ...dropped.slice(0, 8).map(({ text, fields }) => tv("tools.assertNothingDropped3", { p0: quoteTexts([text.length > 40 ? `${text.slice(0, 40)}…` : text]), p1: fields.join(", ") })),
+  ].join(" / ") }));
 }
 
 /**
@@ -3981,11 +4075,14 @@ function rewriteInlineRange(
 function rewriteProblemAreas(
   ids: IdAssignment,
   problem: ProblemNode,
+  discardFormatting: boolean | undefined,
   areas: Partial<Record<ProblemAreaKind, ProblemAreaBlock[]>>,
 ): ProblemNode {
   const named = PROBLEM_AREA_ORDER.filter((area) => areas[area] !== undefined);
   const written = Object.fromEntries(named.map((area) => [area, areas[area]]));
-  return { ...problem, ...ids.rewrite(written, Object.fromEntries(named.map((area) => [area, problem[area]]))) };
+  const replaced = Object.fromEntries(named.map((area) => [area, problem[area]]));
+  if (!discardFormatting) assertNothingDropped(written, replaced);
+  return { ...problem, ...ids.rewrite(written, replaced) };
 }
 
 function createTableSpecFromToolArgs(args: z.infer<typeof DraftInsertTableArgsSchema>, baseTable?: SigmaTableSpec): SigmaTableSpec {

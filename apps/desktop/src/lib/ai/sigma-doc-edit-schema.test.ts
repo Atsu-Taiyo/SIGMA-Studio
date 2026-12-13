@@ -30,6 +30,27 @@ describe("AI SigmaDoc edit draft validation", () => {
     expect(normalizeAiEditReasoningEffort(undefined)).toBe(DEFAULT_AI_EDIT_REASONING_EFFORT);
   });
 
+  // MISS.md R38: the sync server writes what this returns, so a field left out here is gone from the shared document.
+  it("keeps every field of the runs it writes, also where a formula is taken out of the text", () => {
+    const format = {
+      marks: ["bold" as const, "underline" as const], underlineStyle: "wavy" as const, color: "#112233", backgroundColor: "#ffeedd", fontFamily: "serif",
+      fontSize: 13, letterSpacingPx: 1.5, fontKerning: "none" as const, baselineShiftPx: -2, boxedPaddingY: 3, boxedVariant: "double" as const,
+      boxedTone: "blue" as const, boxedRoundness: 0.5, reference: { kind: "document" as const, id: "catalog_99999999-9999-4999-8999-999999999999#r1" },
+    };
+    const { reference: _reference, letterSpacingPx: _spacing, fontKerning: _kerning, baselineShiftPx: _shift, marks: _marks, ...shared } = format;
+    void [_reference, _spacing, _kerning, _shift, _marks];
+    const formula = { type: "mathInline" as const, id: "m_1", tex: "x^2", display: "inline" as const, ...shared, marks: ["underline" as const], altText: "xの2乗", semanticRole: "equation" as const };
+    const write = (children: unknown[]) => {
+      const draft = { summary: "置換", targetId: "p_1", replacementBlock: { type: "paragraph", id: "p_1", children } } as AiEditDraft;
+      const { nextDocument } = createAiEditDocumentDraft(createDocument([{ type: "paragraph", id: "p_1", children: [{ type: "text", text: "元" }] }]), "p_1", draft);
+      return (nextDocument.content[0] as { children: unknown[] }).children;
+    };
+    expect(write([{ type: "text", text: "鉄則1", ...format }, formula])).toEqual([{ type: "text", text: "鉄則1", ...format }, formula]);
+    const [before, taken, after] = write([{ type: "text", text: "式$y$の鉄則", ...format }]);
+    expect([before, after]).toEqual([{ type: "text", text: "式", ...format }, { type: "text", text: "の鉄則", ...format }]);
+    expect(taken).toMatchObject({ type: "mathInline", tex: "y" });
+  });
+
   it("applies a valid paragraph replacement without changing other blocks", () => {
     const document = createDocument([
       {

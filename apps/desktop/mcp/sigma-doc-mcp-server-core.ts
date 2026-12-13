@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { CodexGeneratedImageStore, prepareGeneratedImage, MAX_GENERATED_IMAGE_BYTES } from "../electron/codex-generated-images";
 import { parseAttachedFileDataUrl } from "../electron/ai-edit-image";
 import { validateAiSvg } from "@/lib/ai/svg-image";
-import { DraftConvertSvgImageArgsSchema, DraftInsertGeneratedImageArgsSchema, DraftUpdateGeneratedImageArgsSchema, DraftInsertSvgImageArgsSchema, DraftUpdateSvgImageArgsSchema } from "@/lib/ai/sigma-doc-agent-tools";
+import { DocumentReferenceInputSchema, DraftConvertSvgImageArgsSchema, DraftInsertGeneratedImageArgsSchema, DraftUpdateGeneratedImageArgsSchema, DraftInsertSvgImageArgsSchema, DraftUpdateSvgImageArgsSchema } from "@/lib/ai/sigma-doc-agent-tools";
 import { convertSvgImageViaAppBridge, type SvgConversionSource } from "./sigma-doc-mcp-svg-conversion";
 import fs from "node:fs";
 import path from "node:path";
@@ -117,6 +117,7 @@ import {
   type Graph3DPreviewRenderTarget,
   type SigmaDocOperationSummary,
 } from "@/lib/ai/sigma-doc-agent-tools";
+import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
 import {
   areStructurallyEqual,
 } from "@/lib/structural-equality";
@@ -173,6 +174,7 @@ import { createToolActivityLogger } from "./tool-activity";
 import { hasSelfIntersection, inspectShapeBasics, type VisualInspectionIssue } from "./visual-inspection";
 import { createTranslator, DEFAULT_LOCALE } from "@/lib/i18n";
 
+import { resolveReferenceTargets } from "./sigma-doc-mcp-references";
 import { createMcpToolRegistrar } from "./sigma-doc-mcp-tool-registrar";
 import { registerMcpSchemaDefinitions } from "./sigma-doc-mcp-schema-definitions";
 import {
@@ -225,7 +227,7 @@ const PaginationInputSchema = z.preprocess(stripAbolishedPaginationInputKeys, z.
   break: z.boolean().optional().describe("このブロックから次のページへ送ります。段組み内では次の段へ送ります。"),
 }).strict());
 const RichInputSchema = z.union([z.string(), JsonRecordSchema]).describe(
-  '短い文章は文字列、構造化する場合は {type:"paragraph"|"heading"|"list"|"boxBlock", text?, runs?, spaceAfterPx?, pagination?:{break?}, ...}。図表の置き場は段落のspaceAfterPx（下余白、最大400px）で確保します。boxBlockはinsert_contentで問題の外の本文にだけ追加できます。boxBlockの例: {type:"boxBlock", styleId:"fancybox", title:"タイトル", blocks:[...]}。タイトルなしの囲みはframe:{titleVisible:false}を指定します。2欄の帯の副題はsubtitleに文字列で指定します。利用可能なstyleId: fancybox|itembox|tcolorbox|tcolorbox-note|doublebox|shadebox|leftbar|dashedbox|ruledbox|screenbox|ovalbox|cornerbox。文章と数式を混ぜる例: {type:"paragraph",runs:["式 ",{type:"math",tex:"x^2"},"を考える。"]}。新しく作るブロック・数式のIDはアプリが付けます(idを書いても使われません)。既存の文を書き換えるとき、元からあった数式は同じ式ならIDが残ります。',
+  '短い文章は文字列、構造化する場合は {type:"paragraph"|"heading"|"list"|"boxBlock", text?, runs?, spaceAfterPx?, pagination?:{break?}, ...}。図表の置き場は段落のspaceAfterPx（下余白、最大400px）で確保します。boxBlockはinsert_contentで問題の外の本文にだけ追加できます。boxBlockの例: {type:"boxBlock", styleId:"fancybox", title:"タイトル", blocks:[...]}。タイトルなしの囲みはframe:{titleVisible:false}を指定します。2欄の帯の副題はsubtitleに文字列で指定します。利用可能なstyleId: fancybox|itembox|tcolorbox|tcolorbox-note|doublebox|shadebox|leftbar|dashedbox|ruledbox|screenbox|ovalbox|cornerbox。文章と数式を混ぜる例: {type:"paragraph",runs:["式 ",{type:"math",tex:"x^2"},"を考える。"]}。文字のrunは {type:"text",text,marks?,color?,fontSize?,reference?,...}。referenceは別の教材・素材へのリンクで、教材は{kind:"document",id:教材のfileId}です。新しく作るブロック・数式のIDはアプリが付けます(idを書いても使われません)。既存の文を書き換えるとき、元からあった数式は同じ式ならIDが残ります。',
 ).meta({ id: "RichInput" });
 const InlineFormatBoxInputSchema = z.object({
   enabled: z.boolean().describe("trueで囲みを追加、falseで囲みとその設定を削除します。"),
@@ -241,6 +243,8 @@ const InlineFormatStyleInputSchema = z.object({
   fontSizePt: z.number().positive().max(512).nullable().optional()
     .describe("文字サイズ(pt)。nullで明示指定を解除します。"),
   boxed: InlineFormatBoxInputSchema.optional(),
+  reference: DocumentReferenceInputSchema.nullable().optional()
+    .describe('文字に付ける参照(別の教材・素材へのリンク)。教材は{kind:"document",id:list_local_documentsのfileId}、素材は{kind:"material",id:list_materialsのid}。nullで外します。文字とほかの書式は変わりません。数式と図形の中の文字には付けられません。'),
 }).strict().superRefine((style, context) => {
   if (style.fontFamilyToken !== undefined && style.fontFamily !== undefined) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: "fontFamilyTokenとfontFamilyは同時に指定できません。" });
@@ -250,6 +254,7 @@ const InlineFormatStyleInputSchema = z.object({
     && style.fontFamily === undefined
     && style.fontSizePt === undefined
     && style.boxed === undefined
+    && style.reference === undefined
   ) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: "変更する書式を1つ以上指定してください。" });
   }
@@ -311,6 +316,8 @@ const RichInputListSchema = z.union([RichInputSchema, z.array(RichInputSchema).m
 const LeadRichInputListSchema = z.union([RichInputSchema, z.array(RichInputSchema).min(1).max(1)]);
 const UpdateRichInputListSchema = z.union([RichInputSchema, z.array(RichInputSchema)]);
 const UpdateLeadRichInputListSchema = z.union([RichInputSchema, z.array(RichInputSchema).max(1)]);
+const DiscardFormattingInputSchema = z.boolean().optional()
+  .describe("今ある参照や書式が外れる書き換えは、外れるものを示して止まります。外してよいときだけtrueにします。");
 const ProblemAnswerInputSchema = z.object({
   type: z.enum(["math", "text"]),
   expected: z.string(),
@@ -1263,11 +1270,7 @@ interface ResolvedBodyInlineFormatOperation {
   from: number;
   to: number;
   quote: string;
-  style: {
-    fontFamily?: string | null;
-    fontSize?: number | null;
-    boxed?: z.infer<typeof InlineFormatBoxInputSchema>;
-  };
+  style: InlineFormatPatch;
 }
 
 interface ResolvedOverlayInlineFormatOperation {
@@ -1340,11 +1343,13 @@ function resolveApplyEditOperations(
       if (shapeIds.length === 0) {
         throw new Error("選択範囲を解決できません。本文を選択するか、text/callout図形を選択してください。");
       }
+      assertNoOverlayReference(style);
       return shapeIds.map((shapeId) => ({ op: "format_inline" as const, targetType: "overlay" as const, shapeId, style }));
     }
 
     if (operation.target.type === "shape") {
       assertOverlayRichTextShape(document, operation.target.shapeId);
+      assertNoOverlayReference(style);
       return [{ op: "format_inline", targetType: "overlay", shapeId: operation.target.shapeId, style }];
     }
 
@@ -1513,6 +1518,11 @@ function resolveSelectedOverlayRichTextShapeIds(
     .map((shape) => shape.id);
 }
 
+/** The text of a shape keeps no reference (`overlay-snapshot.ts`): it would be gone without a word. */
+function assertNoOverlayReference(style: InlineFormatPatch): void {
+  if (style.reference !== undefined) throw new Error("図形の中の文字には参照を付けられません。本文の文字を指定してください。");
+}
+
 function assertOverlayRichTextShape(document: SigmaDocument, shapeId: string): void {
   const shape = normalizeOverlaySnapshot(document.pageLayout?.overlay?.overlaySnapshot).shapes
     .find((item) => item.id === shapeId);
@@ -1572,6 +1582,7 @@ function resolveInlineFormatStyle(
         : {}),
     ...(style.fontSizePt !== undefined ? { fontSize: style.fontSizePt } : {}),
     ...(style.boxed !== undefined ? { boxed: style.boxed } : {}),
+    ...(style.reference !== undefined ? { reference: style.reference } : {}),
   };
 }
 
@@ -2805,6 +2816,16 @@ async function runSessionTool(
       ok: false,
       file,
       toolResult,
+      changeSummary,
+    };
+  }
+
+  // 変えたと答えるのに何も変わっていないなら、できたとは返さない。AIは変わったものとして利用者に伝えてしまう。
+  if (toolResult.changedIds.length > 0 && areSigmaDocumentsEquivalent(parseSigmaDocument(draft.nextDocument), parseSigmaDocument(workingDocument))) {
+    return {
+      ok: false,
+      error: "この指定では変わるところがありません。教材は変えていません。今の内容を読み直し、対象と指定を確かめてください。",
+      file,
       changeSummary,
     };
   }
@@ -4218,7 +4239,9 @@ registerBodyImplementation(
           toolArgsForProposal: { operations },
           run: (session) => {
             let lastResult: SigmaDocAgentToolResult | null = null;
+            let unchanged = 0;
             for (const operation of resolvedOperations) {
+              const before = session.draftDocument;
               if (operation.op === "replace_text") {
                 lastResult = executeSigmaDocAgentDraftTool(session, "draft_replace_inline_text", {
                   targetId: operation.targetId,
@@ -4253,13 +4276,17 @@ registerBodyImplementation(
                 });
               }
               if (!lastResult.ok) return lastResult;
+              if (areSigmaDocumentsEquivalent(before, session.draftDocument)) unchanged += 1;
             }
             if (!lastResult) {
               throw new Error("更新操作が生成されませんでした。");
             }
             return {
               ...lastResult,
-              message: `${resolvedOperations.length}件の選択対象へ書式を適用しました。`,
+              message: [
+                `${resolvedOperations.length - unchanged}件の変更を作りました。`,
+                unchanged > 0 ? `${unchanged}件は、今の教材がすでに指定どおりのため変わりません。` : "",
+              ].join(""),
               changedIds: Array.from(new Set(resolvedOperations.map((operation) => (
                 operation.targetType === "body" ? operation.targetId : operation.shapeId
               )))),
@@ -4358,6 +4385,7 @@ registerBodyImplementation(
     solution: UpdateRichInputListSchema.optional(),
     hints: UpdateRichInputListSchema.optional(),
     pagination: PaginationInputSchema.nullable().optional(),
+    discardFormatting: DiscardFormattingInputSchema,
     sourceReferences: SourceReferencesInputSchema.optional(),
   },
   async (args) => withToolErrorHandling(async () =>
@@ -4378,6 +4406,7 @@ registerBodyImplementation(
         ...(args.solution === undefined ? {} : { solution: args.solution }),
         ...(args.hints === undefined ? {} : { hints: args.hints }),
         ...(args.pagination === undefined ? {} : { pagination: args.pagination }),
+        ...(args.discardFormatting ? { discardFormatting: args.discardFormatting } : {}),
       },
       sourceReferences: args.sourceReferences,
     }, renderVisualPreviewDeps, storeContext.store)),
@@ -4389,12 +4418,13 @@ registerBodyImplementation(
     fileId: z.string().min(1).describe("ローカルアプリの教材 fileId。"),
     blockId: z.string().min(1).describe("更新対象のブロックID。get_document_outline / search_document / get_block / get_blocks で確認してください。"),
     block: EditableBlockSchema.describe("置き換え後の完全なSigmaDoc/RichBlock。idとtypeは既存ブロックと一致させてください。"),
+    discardFormatting: DiscardFormattingInputSchema,
     writeMode: WriteModeSchema,
     expectedRevision: ExpectedRevisionSchema,
     runId: WriteRunIdSchema,
     sourceReferences: SourceReferencesInputSchema.optional(),
   },
-  async ({ fileId, blockId, block, writeMode, expectedRevision, runId, sourceReferences }) => withToolErrorHandling(async () =>
+  async ({ fileId, blockId, block, discardFormatting, writeMode, expectedRevision, runId, sourceReferences }) => withToolErrorHandling(async () =>
     runDraftTool({
       fileId,
       targetId: blockId,
@@ -4402,7 +4432,7 @@ registerBodyImplementation(
       expectedRevision,
       runId,
       toolName: "draft_replace_block",
-      toolArgs: { block },
+      toolArgs: { block, ...(discardFormatting ? { discardFormatting } : {}) },
       sourceReferences,
     }, renderVisualPreviewDeps, storeContext.store)),
 );
@@ -6358,7 +6388,7 @@ for (const tool of APP_CONTEXT_TOOL_TABLE) {
   for (const tool of createAppBodyTools(bodyImplementations)) {
     registerTool(tool.name, tool.config, async (args, extra) => {
       try {
-        return await tool.handler(args, extra);
+        return await tool.handler(await resolveReferenceTargets(storeContext.store, args, () => createMaterialStore().listMaterials()), extra);
       } catch (error) {
         return toolErrorResult(error);
       }

@@ -1,13 +1,17 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createRequire } from "node:module";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import { createBlankDocument } from "@/lib/blank-document";
+import { updateBlockInDocument } from "@/lib/document-tree";
 import { getDefaultPageLayout, type SigmaDocument } from "@/features/document";
+import { assertReadPreconditions } from "@/features/collaboration/model/approval";
 import type { CatalogNode, CatalogNodeId, SharedDocumentId } from "@/features/collaboration/model/catalog";
 import { fromBase64, toBase64 } from "@/features/collaboration/model/protocol";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
@@ -129,14 +133,32 @@ class SharingServer {
             return;
           }
         }
-        document.applyUpdate(bytes);
-        for (const [socket, room] of this.rooms) if (room === id && socket.readyState === 1) {
-          socket.send(JSON.stringify({ type: "update", update, seq: this.sequence + 1, identity: { actorId: account, operationId, kind: "manual" } }));
-        }
-        this.sequence++;
+        this.accept(id, update, { actorId: account, operationId, kind: "manual" });
       }
       json({ acks: operations.map(({ operationId }) => ({ operationId, seq: this.sequence })) });
+    } else if (action === "approve") {
+      // As the real one: it writes the drafts into its own document, and refuses what repeats an `id`.
+      const next = new SharedDocument(document.snapshot());
+      try {
+        const before = next.project();
+        await assertReadPreconditions(before, body.preconditions);
+        const operations = (body.drafts as { operations: { operation: string; targetId: string; replacementBlock: SigmaDocument["content"][number] }[] }[]).flatMap((draft) => draft.operations);
+        if (operations.some(({ operation }) => operation !== "replace")) throw new Error("FIXTURE_UNEXPECTED_OPERATION");
+        const after = operations.reduce((current, { targetId, replacementBlock }) => updateBlockInDocument(current, targetId, () => replacementBlock as never), structuredClone(before) as unknown as SigmaDocument);
+        next.change(before, JSON.parse(JSON.stringify(after)) as ObjectValue);
+        const update = toBase64(next.difference(document.vector()));
+        this.accept(id, update, { actorId: account, operationId: body.operationId, kind: "ai" });
+        json({ update, operationId: body.operationId, seq: this.sequence });
+      } catch (error) {
+        this.refused.push(String(error));
+        json({ error: "INVALID_REQUEST", reason: "DUPLICATE_ID", operationId: body.operationId }, 400);
+      } finally { next.destroy(); }
     } else json({ error: "NOT_FOUND" }, 404);
+  }
+  private accept(id: string, update: string, identity: { actorId: string; operationId: string; kind: string }): void {
+    this.documents.get(id)!.applyUpdate(fromBase64(update));
+    this.sequence++;
+    for (const [socket, room] of this.rooms) if (room === id && socket.readyState === 1) socket.send(JSON.stringify({ type: "update", update, seq: this.sequence, identity }));
   }
 }
 
@@ -197,6 +219,17 @@ class Device {
     cache.data.workspaceState = { openFileIds: [fileId], activeFileId: fileId };
     await cache.save();
     await this.launch();
+  }
+  /** An AI of this person's, on the app's own MCP server. */
+  async connectAi(): Promise<Client> {
+    const client = new Client({ name: "shared-references", version: "1" });
+    await client.connect(new StdioClientTransport({
+      command: await this.app!.evaluate(() => process.execPath),
+      args: [path.join(ROOT, "dist-electron/sigma-doc-mcp-server.cjs")],
+      env: { PATH: process.env.PATH ?? "", HOME: homedir(), ELECTRON_RUN_AS_NODE: "1", SIGMA_STUDIO_USER_DATA_DIR: this.profile },
+      stderr: "pipe",
+    }));
+    return client;
   }
   async restart(): Promise<void> { await this.quit(); await this.launch(); }
   async quit(): Promise<void> { const app = this.app; this.app = undefined; await app?.close().catch(() => {}); }
@@ -460,6 +493,68 @@ test("a reference in a shared material survives editing, undo, copying and two p
     }
     expect([...first.errors, ...second.errors, ...server.refused]).toEqual([]);
   } finally {
+    await first.remove();
+    await second.remove();
+    await server.close();
+  }
+});
+
+test("an AI links part of a paragraph to a shared material, and takes no other link off without saying so", async ({}, testInfo) => {
+  test.setTimeout(300_000);
+  const server = new SharingServer();
+  await server.listen();
+  const first = new Device(server, "first"), second = new Device(server, "second");
+  let ai: Client | undefined;
+  try {
+    const proof = server.add(PROOF, []), answer = server.add(ANSWER, []);
+    server.fill(proof, [
+      { type: "paragraph", id: "p_body", children: [text("まず"), { ...text("解説1と背景"), marks: ["bold"] }, text("を読む")] },
+      { type: "paragraph", id: "p_next", children: [text("前からある"), link("解説1", `catalog_${answer.id}`), text("です")] },
+    ] as SigmaDocument["content"]);
+    server.fill(answer, [{ type: "paragraph", id: "p_answer", children: [text("解説の本文")] }] as SigmaDocument["content"]);
+    for (const node of [proof, answer]) server.share(node, first.account, second.account);
+    for (const device of [first, second]) {
+      await device.launch();
+      await device.openOwn("手元の教材", [{ type: "paragraph", id: "p_own", children: [text("本文")] }] as SigmaDocument["content"]);
+      await device.signIn(proof);
+      await expect(device.block("p_body")).toContainText("まず解説1と背景を読む", { timeout: 60_000 });
+      await device.saved();
+    }
+    // Listed on this device under numbers of its own, and never opened here: the second material has no text yet.
+    const files = await first.page.evaluate(() => window.desktopAPI!.storage.listFiles());
+    const fileOf = (title: string) => files.find((file) => file.title === title)!.fileId;
+    ai = await first.connectAi();
+    const edit = async (action: Record<string, unknown>) => {
+      const revision = (await first.page.evaluate((fileId) => window.desktopAPI!.storage.listFiles().then((items) => items.find((file) => file.fileId === fileId)!.revision), fileOf(PROOF)));
+      const result = await ai!.callTool({ name: "edit_text", arguments: { fileId: fileOf(PROOF), expectedRevision: revision, edit: action } });
+      return { refused: result.isError === true || (result.structuredContent as { ok?: boolean } | undefined)?.ok === false, said: JSON.stringify(result.content) };
+    };
+
+    // A rewrite that says nothing of the link that is there stops, and proposes nothing.
+    const rewrite = await edit({ action: "update", blockId: "p_next", text: "書き直した文です" });
+    expect(rewrite.refused, rewrite.said).toBe(true);
+    expect(rewrite.said).toContain("「解説1」");
+
+    const linked = await edit({ action: "patch", operations: [{ op: "format_inline", target: { type: "text", blockId: "p_body", text: "解説1" }, style: { reference: { kind: "document", id: fileOf(ANSWER) } } }] });
+    expect(linked.refused, linked.said).toBe(false);
+    const apply = first.page.getByRole("button", { name: "適用", exact: true }).first();
+    await expect(apply).toBeVisible({ timeout: 30_000 });
+    await first.page.screenshot({ path: testInfo.outputPath("01-proposal.png") });
+    await apply.click();
+
+    // The text and its other formatting stay, and the link is the number that is the same for everybody.
+    await expect.poll(() => shape(server.project(proof), "p_body"), { timeout: 30_000 }).toBe("まず[**解説1**]**と背景**を読む");
+    expect(shape(server.project(proof), "p_next")).toBe("前からある[解説1]です");
+    expectEachNamed(server.project(proof), 2, answer);
+    await expect(second.block("p_body").locator(".document-reference")).toHaveText("解説1", { timeout: 30_000 });
+    await second.block("p_body").locator(".document-reference").click();
+    await expect(second.block("p_answer")).toHaveText("解説の本文", { timeout: 30_000 });
+    await first.saved();
+    await first.block("p_body").locator(".document-reference").click();
+    await expect(first.block("p_answer")).toHaveText("解説の本文", { timeout: 30_000 });
+    expect([...first.errors, ...second.errors, ...server.refused]).toEqual([]);
+  } finally {
+    await ai?.close().catch(() => {});
     await first.remove();
     await second.remove();
     await server.close();

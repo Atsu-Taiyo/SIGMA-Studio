@@ -50,6 +50,8 @@ description: "見出し・段落・箇条書き・数式・囲み枠・コード
   - `{"type":"activeSelection"}`（選択範囲）／`{"type":"block","blockId"}`（段落全体）
   元のフォント・ptサイズ・太字・色・囲みと、範囲外の内容は保たれる。
 - 書式だけの変更は同じ patch の中で `format_inline`（`style` に `fontFamilyToken` の body / sans / mincho / m-plus-1p、`fontSizePt`、`boxed`）。文字サイズは **pt** で、pxへ換算しない。`activeSelection` は本文の選択を優先し、無ければ選択中の text / callout 図形へ適用される。
+- 文字から別の教材へリンクするときも `format_inline`。`{"op":"format_inline","target":{"type":"text","blockId","text":"鉄則1"},"style":{"reference":{"kind":"document","id":"教材のfileId"}}}` で、指定した文字だけに付く。外すときは `"reference":null`。文字とほかの書式は変わらない。
+- 参照や書式が外れる書き換えは、外れるものを示して止まる。残すものを `runs` に書いて送り直す。
 - 段落のrun構造やページ指定を組み替えるなら `edit.action` を update。ID・type・見出しlevel・指定しない項目は保たれる。
 - 専用の操作で扱えない構造変更（複数段の先頭 ID の変更など）に限り `replace_structure`。先に `get_blocks` か `get_edit_context` で完全な現在値を読み、同じ id / type と変えない項目を保って渡す。これは patch ではない。
 

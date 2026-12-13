@@ -116,6 +116,9 @@ function parseResult(result: unknown): Record<string, unknown> {
   return result as Record<string, unknown>;
 }
 
+/** What replaces p_existing, which is bold in a part: the writer says whether the new text is. */
+const AGENT_EDIT = { type: "text", text: "Agent edit", marks: [] };
+
 /** p_existing ("Original text") with a human's addition at the end, away from where the agent edits. */
 function humanEditedExisting(): SigmaDocument["content"][number] {
   return { type: "paragraph", id: "p_existing", children: [{ type: "text", text: "Original ", marks: ["bold"] }, { type: "text", text: "text by a human" }] };
@@ -611,7 +614,7 @@ describe("Sigma WebMCP desktop-parity tools", () => {
 
   it("updates rich content with typed runs including inline math", async () => {
     const harness = createHarness();
-    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", runs: ["答えは ", { type: "math", id: "math_answer", tex: "x=2" }, " です。"] });
+    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", runs: [{ type: "text", text: "答えは ", marks: [] }, { type: "math", id: "math_answer", tex: "x=2" }, " です。"] });
     harness.apply();
     expect(findBlock(harness.getDocument(), "p_existing")).toMatchObject({ id: "p_existing", type: "paragraph", children: [{ text: "答えは " }, { type: "mathInline", tex: "x=2" }, { text: " です。" }] });
   });
@@ -832,9 +835,29 @@ describe("Sigma WebMCP desktop-parity tools", () => {
     expect(harness.getProposal()).toBeNull(); expect(findBlock(harness.getDocument(), "p_added")).toBeNull();
   });
 
+  it("puts a reference on part of a paragraph and takes it off, and stops what would drop it or change nothing", async () => {
+    const harness = createHarness();
+    const reference = { kind: "document", id: "catalog_99999999-9999-4999-8999-999999999999" };
+    const format = (text: string, value: unknown) => ({ expectedRevision: 0, operations: [{ op: "format_inline", target: { type: "text", blockId: "p_existing", text }, style: { reference: value } }] });
+    const children = () => (findBlock(harness.getProposal()!.apply(harness.getDocument()).document, "p_existing") as { children: unknown[] }).children;
+    const before = (findBlock(harness.getDocument(), "p_existing") as { children: unknown[] }).children;
+    expect(() => harness.tool("apply_edits").execute(format("text", null))).toThrow("NO_CHANGE");
+    expect(harness.getProposal()).toBeNull();
+    await harness.tool("apply_edits").execute(format("text", reference));
+    expect(children()).toEqual([{ type: "text", text: "Original ", marks: ["bold"] }, { type: "text", text: "text", reference }]);
+    const current = { type: "paragraph", id: "p_existing", children: children() };
+    const rewrite = { expectedRevision: 0, blockId: "p_existing", expectedBlock: current, block: { ...current, children: [{ type: "text", text: "Original text" }] } };
+    expect(() => harness.tool("replace_block").execute(rewrite)).toThrow("discardFormatting");
+    expect(children()).toEqual(current.children);
+    await harness.tool("apply_edits").execute(format("text", null));
+    expect(children()).toEqual(before);
+    await harness.tool("replace_block").execute({ ...rewrite, expectedBlock: { ...current, children: before }, discardFormatting: true });
+    expect(children()).toEqual([{ type: "text", text: "Original text" }]);
+  });
+
   it("rebases an update and a following operation over an unrelated human block edit (acceptance 1)", async () => {
     const harness = createHarness();
-    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", text: "Agent edit" });
+    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", runs: [AGENT_EDIT] });
     harness.humanEdit({
       ...harness.getDocument(),
       content: [harness.getDocument().content[0]!, { type: "paragraph", id: "p_second", children: [{ type: "text", text: "Human edit B" }] }],
@@ -925,7 +948,7 @@ describe("Sigma WebMCP desktop-parity tools", () => {
 
   it("accepts comments and updatedAt-only drift (acceptance 8)", async () => {
     const harness = createHarness();
-    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", text: "Agent edit" });
+    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", runs: [AGENT_EDIT] });
     harness.humanEdit({
       ...harness.getDocument(),
       updatedAt: "2026-08-30T01:00:00.000Z",
@@ -938,7 +961,7 @@ describe("Sigma WebMCP desktop-parity tools", () => {
 
   it("accepts revision-only drift when the structure is equal (acceptance 9)", async () => {
     const harness = createHarness();
-    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", text: "Agent edit" });
+    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", runs: [AGENT_EDIT] });
     harness.humanEdit(structuredClone(harness.getDocument()));
     harness.apply();
     expect(blockToReferenceText(findBlock(harness.getDocument(), "p_existing")!)).toBe("Agent edit");
@@ -1190,7 +1213,7 @@ describe("Sigma WebMCP desktop-parity tools", () => {
 
   it("applies no part of a multi-operation draft when one target conflicts (acceptance 11)", async () => {
     const harness = createHarness();
-    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", text: "AI A" });
+    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", runs: [{ ...AGENT_EDIT, text: "AI A" }] });
     await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_second", expectedContent: "Second paragraph", text: "AI B" });
     const pending = harness.getProposal()!;
     // The human deleted the block the agent rewrites: the merge has nothing to keep the edit in.
@@ -1202,7 +1225,7 @@ describe("Sigma WebMCP desktop-parity tools", () => {
 
   it("regenerates the preview over the latest human document (acceptance 12)", async () => {
     const harness = createHarness();
-    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", text: "AI A" });
+    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", runs: [{ ...AGENT_EDIT, text: "AI A" }] });
     harness.humanEdit({ ...harness.getDocument(), content: [harness.getDocument().content[0]!, { type: "paragraph", id: "p_second", children: [{ type: "text", text: "Human B" }] }] });
     const added = addedBlockId(await harness.tool("insert_body_content").execute({ expectedRevision: 0, targetId: END_OF_DOCUMENT_TARGET, blocks: [{ text: "AI end" }] }));
     const proposal = harness.getProposal()!;
@@ -1228,7 +1251,7 @@ describe("Sigma WebMCP desktop-parity tools", () => {
 
   it("keeps the latest human document as the single Undo boundary (acceptance 13)", async () => {
     const harness = createHarness();
-    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", text: "AI A" });
+    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", runs: [{ ...AGENT_EDIT, text: "AI A" }] });
     harness.humanEdit({ ...harness.getDocument(), content: [harness.getDocument().content[0]!, { type: "paragraph", id: "p_second", children: [{ type: "text", text: "Human B" }] }] });
     const latestBeforeApply = structuredClone(harness.getDocument());
     harness.apply();
@@ -1238,7 +1261,7 @@ describe("Sigma WebMCP desktop-parity tools", () => {
 
   it("returns the live document and structured conflict details after approval fails", async () => {
     const harness = createHarness();
-    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", text: "AI edit" });
+    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", runs: [{ ...AGENT_EDIT, text: "AI edit" }] });
     const pending = harness.getProposal()!;
     harness.humanEdit({
       ...harness.getDocument(),
@@ -1265,13 +1288,13 @@ describe("Sigma WebMCP desktop-parity tools", () => {
       ],
     })).toThrow("Editable paragraph or heading not found");
     expect(parseResult(await harness.tool("get_pending_proposal").execute({}))).toMatchObject({ pending: false });
-    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", text: "Clean retry" });
+    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", runs: [{ ...AGENT_EDIT, text: "Clean retry" }] });
     expect(harness.getProposal()).toMatchObject({ operationCount: 1 });
   });
 
   it("keeps each published proposal bound to its reviewed immutable document snapshot", async () => {
     const harness = createHarness();
-    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", text: "First draft" });
+    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", runs: [{ ...AGENT_EDIT, text: "First draft" }] });
     const firstProposal = harness.getProposal()!;
     await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_second", expectedContent: "Second paragraph", text: "Second draft" });
     const firstDocument = firstProposal.apply(harness.getDocument()).document;
@@ -1368,7 +1391,7 @@ describe("Sigma WebMCP desktop-parity tools", () => {
 
   it("lets an agent comment while its own edit draft is pending, and carries the comment through approval", async () => {
     const harness = createHarness();
-    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", text: "Agent edit" });
+    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", runs: [AGENT_EDIT] });
 
     await harness.tool("add_comment").execute({
       author: { name: "ChatGPT", vendor: "openai" },
@@ -1387,7 +1410,7 @@ describe("Sigma WebMCP desktop-parity tools", () => {
 
   it("keeps a human comment made while a draft is pending", async () => {
     const harness = createHarness();
-    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", text: "Agent edit" });
+    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", runs: [AGENT_EDIT] });
     const pending = harness.getProposal()!;
     harness.humanEdit({
       ...harness.getDocument(),
@@ -1554,7 +1577,7 @@ describe("WebMCP draft merged with the human's edits", () => {
     const harness = createHarness();
     const second = findBlock(harness.getDocument(), "p_second");
     await harness.tool("delete_blocks").execute({ expectedRevision: 0, blockIds: ["p_second"], expectedBlocks: [second] });
-    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", text: "Agent edit" });
+    await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", runs: [AGENT_EDIT] });
     harness.humanEdit({ ...harness.getDocument(), content: [harness.getDocument().content[0]!] });
     harness.apply();
 

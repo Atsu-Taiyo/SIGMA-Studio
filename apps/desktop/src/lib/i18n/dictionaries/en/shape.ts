@@ -13,6 +13,7 @@ export const shape = {
     inlineFormatRange: "That formatting range is not valid.",
     inlineReplaceRange: "That replacement range is not valid.",
     inlineMathPartialRange: "Part of a formula cannot be replaced on its own.",
+    inlineReferenceMath: "A formula cannot hold a reference. Choose a range of text without a formula.",
     unsafeFontFamily: "That font cannot be used.",
     fontSizeRange: "Font size must be greater than 0 and at most 512 pt.",
     boxedPaddingRange: "Vertical padding of a frame must be between 0 and 100.",

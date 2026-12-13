@@ -47,6 +47,7 @@ import {
   type SigmaCommentThread,
   type SigmaDocument,
 } from "@/features/document";
+import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
 import { collectOutline } from "@/lib/document-tree";
 import { SigmaDocumentSchema } from "@/lib/sigma-doc-schema";
 import { areStructurallyEqual } from "@/lib/structural-equality";
@@ -288,9 +289,17 @@ const INLINE_STYLE_SCHEMA = {
       required: ["enabled"],
       additionalProperties: false,
     },
+    reference: {
+      oneOf: [
+        { type: "object", properties: { kind: { type: "string", enum: ["document", "material"] }, id: { type: "string" } }, required: ["kind", "id"], additionalProperties: false },
+        { type: "null" },
+      ],
+      description: "The material the text opens when clicked; null takes it off. The text and its other formatting stay. Formulas and the text of shapes hold none.",
+    },
   },
   additionalProperties: false,
 } as const;
+const DISCARD_FORMATTING_PROPERTY = { type: "boolean", description: "A rewrite that would take off references or formatting that are there now stops and names them. true lets them go." } as const;
 const SHAPE_PROPERTIES = {
   targetId: { type: "string", description: `Anchor block ID, ${END_OF_DOCUMENT_TARGET} is not valid for overlays. Use "CANVAS" on a whiteboard document together with absolute x/y.` },
   area: { type: "string", enum: ["lead", "prompt", "solution", "hints"] },
@@ -1736,6 +1745,7 @@ export function createSigmaWebMcpTools(
             if (operation.op !== "format_inline") throw new Error("Shape targets support format_inline only.");
             const shapeId = requiredString(target.shapeId, "target.shapeId"); const shape = findShape(trialSession.draftDocument, shapeId);
             if (shape.type !== "text" && shape.type !== "callout") throw new Error(`Shape ${shapeId} is not text or callout.`);
+            if (objectInput(operation.style).reference !== undefined) throw new Error("The text of a shape holds no reference. Use a text target in the body.");
             result = commitSigmaDocMutation(trialSession, { operation: "updateOverlayShape", summary: "Format shape text", shapeId, patch: { props: { blocks: formatOverlayTextBlocksRange(shape.props.blocks, objectInput(operation.style) as InlineFormatPatch) } } });
           } else {
             const resolved = resolveTextTarget(trialSession.draftDocument, operation.target);
@@ -1745,6 +1755,7 @@ export function createSigmaWebMcpTools(
           recordNewOperationOrder(trialSession, beforeOperations, beforeMutations, trialOperationOrder);
         }
         if (!result) throw new Error("No edit operation was generated.");
+        if (areSigmaDocumentsEquivalent(trialSession.draftDocument, current.draftDocument)) throw new Error("NO_CHANGE: The document already is as these operations ask. Nothing was changed. Read the target again.");
         session = trialSession;
         operationOrder = trialOperationOrder;
         return publish(result);
@@ -1762,7 +1773,7 @@ export function createSigmaWebMcpTools(
       type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, targetId: { type: "string" }, id: NEW_ITEM_ID_PROPERTY, tags: { type: "array", items: { type: "string" } }, lead: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, prompt: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", minItems: 1, items: RICH_BLOCK_SCHEMA }] }, answer: { type: "object", additionalProperties: true }, answerText: { type: "string" }, answerTex: { type: "string" }, solution: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, hints: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, pagination: PAGINATION_SCHEMA }, required: ["expectedRevision", "prompt"], additionalProperties: false,
     }, (input) => { assertNotWhiteboard("create_problem_content"); const args = objectInput(input); return runDraft("draft_create_problem_content", args, stripControlArgs(args)); }),
     makeWriteTool("update_problem_content", "Partially update lead, prompt, answer, solution, hints, or pagination while preserving the problem ID and all unspecified areas.", {
-      type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, targetId: { type: "string" }, expectedProblem: { type: "object", additionalProperties: true }, lead: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, prompt: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, answer: { oneOf: [{ type: "object", additionalProperties: true }, { type: "null" }] }, answerText: { type: "string" }, answerTex: { type: "string" }, solution: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, hints: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, pagination: { oneOf: [PAGINATION_SCHEMA, { type: "null" }] } }, required: ["expectedRevision", "targetId", "expectedProblem"], additionalProperties: false,
+      type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, targetId: { type: "string" }, expectedProblem: { type: "object", additionalProperties: true }, lead: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, prompt: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, answer: { oneOf: [{ type: "object", additionalProperties: true }, { type: "null" }] }, answerText: { type: "string" }, answerTex: { type: "string" }, solution: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, hints: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] }, pagination: { oneOf: [PAGINATION_SCHEMA, { type: "null" }] }, discardFormatting: DISCARD_FORMATTING_PROPERTY }, required: ["expectedRevision", "targetId", "expectedProblem"], additionalProperties: false,
     }, (input) => {
       assertNotWhiteboard("update_problem_content");
       const args = objectInput(input); const targetId = requiredString(args.targetId, "targetId"); const block = findBlock(activeDocument(), targetId);
@@ -1771,8 +1782,8 @@ export function createSigmaWebMcpTools(
       return runDraft("draft_update_problem_content", args, stripControlArgs(args, ["expectedProblem"]));
     }),
     makeWriteTool("replace_block", "Fallback for structural changes not expressible with granular tools. Supply the complete current block and a complete replacement with the same ID and type.", {
-      type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, blockId: { type: "string" }, expectedBlock: { type: "object", additionalProperties: true }, block: { type: "object", additionalProperties: true } }, required: ["expectedRevision", "blockId", "expectedBlock", "block"], additionalProperties: false,
-    }, (input) => { const args = objectInput(input); const blockId = requiredString(args.blockId, "blockId"); if (!sameValue(findBlock(activeDocument(), blockId), args.expectedBlock)) throw new Error(`STALE_TARGET: Block ${blockId} changed.`); return runDraft("draft_replace_block", args, { targetId: blockId, block: args.block }); }),
+      type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, blockId: { type: "string" }, expectedBlock: { type: "object", additionalProperties: true }, block: { type: "object", additionalProperties: true }, discardFormatting: DISCARD_FORMATTING_PROPERTY }, required: ["expectedRevision", "blockId", "expectedBlock", "block"], additionalProperties: false,
+    }, (input) => { const args = objectInput(input); const blockId = requiredString(args.blockId, "blockId"); if (!sameValue(findBlock(activeDocument(), blockId), args.expectedBlock)) throw new Error(`STALE_TARGET: Block ${blockId} changed.`); return runDraft("draft_replace_block", args, { targetId: blockId, block: args.block, ...(args.discardFormatting === undefined ? {} : { discardFormatting: args.discardFormatting }) }); }),
     makeWriteTool("delete_blocks", "Delete body blocks only. Tables, graphs, and shapes must use delete_shapes.", {
       type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, blockIds: { type: "array", minItems: 1, items: { type: "string" } }, expectedBlocks: { type: "array", minItems: 1, items: { type: "object", additionalProperties: true } } }, required: ["expectedRevision", "blockIds", "expectedBlocks"], additionalProperties: false,
     }, (input) => { assertNotWhiteboard("delete_blocks"); const args = objectInput(input); const ids = requiredStringArray(args.blockIds, "blockIds"); if (!Array.isArray(args.expectedBlocks) || ids.some((id, index) => !sameValue(findBlock(activeDocument(), id), (args.expectedBlocks as unknown[])[index]))) throw new Error("STALE_TARGET: One or more blocks changed."); return runMutation(args, { operation: "deleteBlocks", summary: `Delete ${ids.length} block(s)`, blockIds: ids }); }),
@@ -2170,6 +2181,7 @@ export function createSigmaWebMcpTools(
         solution: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] },
         hints: { oneOf: [RICH_BLOCK_SCHEMA, { type: "array", items: RICH_BLOCK_SCHEMA }] },
         pagination: { oneOf: [PAGINATION_SCHEMA, { type: "null" }] },
+        discardFormatting: DISCARD_FORMATTING_PROPERTY,
       },
       required: ["expectedRevision", "action", "targetId"],
       additionalProperties: false,
