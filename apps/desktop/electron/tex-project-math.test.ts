@@ -246,6 +246,8 @@ describe("executable math in an editable TeX project", () => {
       "\\first{a}% memo\n{b}", "\\first{x}% \\answer\n{y}", "\\blankbox% memo\n{a}", "\\first% memo\n{a}{b}", "\\first% {a}{b}\n{c}{d}",
       // The argument would end at a brace inside the text, or go on past one.
       "\\blankbox{% }{ \n\\answer}", "\\blankbox{% {\n}\\answer}", "\\first{x}{% {\n}}", raw`\first{x}{\verb|}\answer{|}`, raw`\first{x}{\verb|{|}}`, raw`\blankbox{\verb|%|\answer}`,
+      // To the editor the first line has no comment, and the second one has.
+      "\\blankbox{\\\\% {\n% }\n}",
       raw`\blankbox\verb|x|`, raw`\first{x}\verb|a|`, raw`\first{x}\verb|a|{b}`, raw`\blankbox{\verb}`, raw`\blankbox{\verb|x}`, "\\blankbox{\\verb|a\nb|}", "\\first{x}{y % a}",
       // The editor takes the space, or what follows the empty group, for the argument (`plainCall`).
       "\\first{x} {% a\n}", "\\first{}{% a\n}", "\\blankbox {% a\n}",

@@ -201,9 +201,11 @@ function tokenize(source: string): Token[] {
 
 /** A comment or `\verb`: in the text after it TeX reads no commands and no braces, but `tokenize` does. */
 const startsLiteralText = (token: Token) => token.raw === "%" || token.word === "verb";
-/** Comments as KaTeX and TeX read them, alone and with `\verb`. The last alternative steps over `\%`, which starts none. */
-const COMMENT = /%[^\n]*\n?|\\[\s\S]/g;
-const COMMENT_OR_VERB = /\\verb(?:\*([\s\S])|([^*a-zA-Z])).*?\1\2|%[^\n]*\n?|\\[\s\S]/g;
+/** TeX without its comments, as the editor takes them out (MathLive's `tokenize`): in `\\%` it reads `\%`, and it knows no `\verb`. */
+const withoutComments = (tex: string) => tex.split("\n").map(line => /^(?:\\%|[^%])*/.exec(line)![0]).join("\n");
+/** TeX without its comments and `\verb`, as KaTeX and TeX read them. The last alternative steps over `\%` and `\\`. */
+const withoutLiteralText = (tex: string) => tex.replace(/\\verb(?:\*([\s\S])|([^*a-zA-Z])).*?\1\2|%[^\n]*\n?|\\[\s\S]/g,
+  text => /^\\(?!verb[^a-zA-Z])/.test(text) ? text : " ");
 
 /** Tokens as source again. A control word keeps a space, which TeX skips, before a letter that follows it. */
 function untokenize(tokens: readonly Token[]): string {
@@ -273,19 +275,16 @@ function expandMacros(source: string, macros: Macros, { plain = false, literalTe
 }
 
 /**
- * `expandMacros` for a formula with comments or `\verb`, or null unless each is whole inside an argument that
- * a macro drops. The editor reads a comment as TeX, which KaTeX and LaTeX do not, and there a comment sign is
- * an argument and a brace in the text ends one. So the expansion must be the same with the text as without
- * it, and every call one that the editor reads as TeX does.
+ * `expandMacros` for a formula with comments or `\verb`, or null unless macros drop all of them. A comment
+ * sign or a brace in such text moves where an argument ends, and the editor, KaTeX and `tokenize` each see
+ * other text as such. So the expansion must be the same in the three readings, and every call one that the
+ * editor reads as TeX does.
  */
 function expandAroundLiteralText(source: string, macros: Macros): string | null {
-  const without = (pattern: RegExp, literalText: boolean) => {
-    const takeOut = (tex: string) => tex.replace(pattern, text => /^\\(?!verb[^a-zA-Z])/.test(text) ? text : " ");
-    const rewritten = Object.fromEntries(Object.entries(macros).map(([name, macro]) => [name, { ...macro, def: takeOut(macro.def) }]));
-    return expandMacros(takeOut(source), rewritten, { plain: true, literalText });
-  };
-  const expanded = without(COMMENT_OR_VERB, false);
-  return expanded === expandMacros(source, macros, { plain: true, literalText: true }) && expanded === without(COMMENT, true) ? expanded : null;
+  const read = (as: (tex: string) => string, literalText = true) => expandMacros(as(source),
+    Object.fromEntries(Object.entries(macros).map(([name, macro]) => [name, { ...macro, def: as(macro.def) }])), { plain: true, literalText });
+  const expanded = read(withoutLiteralText, false);
+  return expanded === read(withoutComments) && expanded === read(tex => tex) ? expanded : null;
 }
 
 /**
