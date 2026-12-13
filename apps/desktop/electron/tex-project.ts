@@ -150,7 +150,7 @@ ${pageLayout}
 }
 
 /**
- * `usedMacrosOnly` leaves out the document macros no formula on these pages uses. An export that hides part
+ * `usedMacrosOnly` leaves out the document macros the TeX of these pages does not call. An export that hides part
  * of the material sets it: a macro only the hidden answers use would state the answer in `main.tex`.
  */
 export async function createTexProject(
@@ -162,8 +162,9 @@ export async function createTexProject(
   const zip = new JSZip();
   const characters = await readTexCharacters(fontDirectory);
   const math = createNativeTexMath(preamble, characters);
+  const formulas = output.pages.map(runs => runs.map(run => run.kind === "math" ? math.formula(run.source) : null));
   const main = mainSource(size, usedMacrosOnly
-    ? math.declarationsFor(output.pages.flat().flatMap(run => run.kind === "math" ? [run.source] : []))
+    ? math.declarationsFor(formulas.flat().filter(tex => tex !== null))
     : math.declarations);
   const list = [tex`\SigmaCheckFile{\jobname.tex}{${md5(main)}}`];
   const paperHeight = size.pageHeightMm * 96 / 25.4;
@@ -172,7 +173,7 @@ export async function createTexProject(
     list.push("\\begingroup");
     const lines = runs.map((run, runIndex) => {
       if (run.kind === "text") return renderRun(run, textLiteral(run.source, characters.text));
-      const native = math.formula(run.source);
+      const native = formulas[index][runIndex];
       if (native !== null) {
         return renderRun(run, tex`\(${applyMathTypesetStyle(native, resolveMathTypesetStyle())}\)`);
       }

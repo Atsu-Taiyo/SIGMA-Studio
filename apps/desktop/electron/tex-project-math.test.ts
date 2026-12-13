@@ -212,37 +212,32 @@ describe("executable math in an editable TeX project", () => {
     const names = (tex: string) => Array.from(tex.matchAll(/\\newcommand\{\\SigmaUser([a-zA-Z]+)\}/g), match => match[1]);
     const all = math.declarations.split("\n");
     for (const sample of [...TEX_MATH_SAMPLES, raw`\outer x`, raw`\frac{\outer{\inner 1}}2`]) {
-      const declarations = math.declarationsFor([sample]);
-      const tex = [math.formula(sample) ?? "", declarations].join("\n");
+      const formula = math.formula(sample) ?? "";
+      const declarations = math.declarationsFor([formula]);
+      const tex = [formula, declarations].join("\n");
       for (const [, name] of tex.matchAll(/\\SigmaUser([a-zA-Z]+)/g)) expect(names(declarations), sample).toContain(name);
       // The same lines, in the same order, as the whole material declares.
       expect(all.filter(line => declarations.split("\n").includes(line)).join("\n"), sample).toBe(declarations);
       expect(declarations, sample).not.toContain("8675309");
     }
-    expect(names(math.declarationsFor([raw`\outer{x}`]))).toEqual(["vectorbold", "inner", "outer"]);
-    expect(names(math.declarationsFor([raw`\ping`]))).toEqual(["ping", "pong"]);
-    expect(math.declarationsFor([raw`x+\outers+\sin\\outer`, "outer"])).toBe("");
-    expect(math.declarationsFor(names(math.declarations).map(name => `\\${name}`))).toBe(math.declarations);
+    expect(names(math.declarationsFor([raw`\SigmaUserouter{x}`]))).toEqual(["vectorbold", "inner", "outer"]);
+    expect(names(math.declarationsFor([raw`\SigmaUserping`]))).toEqual(["ping", "pong"]);
+    expect(math.declarationsFor([raw`x+\SigmaUserouters+\outer\\SigmaUserouter`, "SigmaUserouter"])).toBe("");
+    expect(math.declarationsFor(names(math.declarations).map(name => `\\SigmaUser${name}`))).toBe(math.declarations);
   });
 
-  it("reads no macro out of a comment, in a formula or a definition", () => {
+  it("leaves a comment and \\verb to the original appearance, also where expanding a macro would drop the sign of one", () => {
     const math = createNativeTexMath([
-      raw`\newcommand{\answer}{8675309}`, raw`\newcommand{\unit}[1]{\mathrm{#1}}`, raw`\newcommand{\first}[2]{#1}`,
-      "\\newcommand{\\noted}{\\unit{m} % \\answer\n}", "\\newcommand{\\firstnoted}{\\first{x}% \\answer\n{y}}",
+      raw`\newcommand{\answer}{8675309}`, raw`\newcommand{\first}[2]{#1}`,
+      "\\newcommand{\\noted}{\\first{x}% \\answer\n{y}}", raw`\newcommand{\literal}{\first{x}{\verb|}\answer{|}}`,
     ].join("\n"));
-    const names = (source: string) =>
-      Array.from(math.declarationsFor([source]).matchAll(/\\newcommand\{\\SigmaUser([a-zA-Z]+)\}/g), match => match[1]);
-    expect(names(raw`x=1 % \answer`)).toEqual([]);
-    expect(names(raw`\noted`)).toEqual(["unit"]);
-    // A comment ends with its line, even after a backslash. `\%` starts none, but a percent sign after `\\` does.
-    expect(names("x % \\answer \\\n+\\unit{m}")).toEqual(["unit"]);
-    expect(names(raw`5\%+\answer`)).toEqual(["answer"]);
-    expect(names("\\begin{aligned}a\\\\% \\answer\n\\unit{m}\\end{aligned}")).toEqual(["unit"]);
-    // Read as arguments, these comments would leave \answer to typeset.
-    for (const value of ["\\first{x}% \\answer\n{y}", "\\first{x}{y % } \\answer {\n}", raw`\firstnoted`]) {
-      expect(math.formula(value), value).toBeNull();
-      expect(names(value), value).toEqual(["first"]);
-    }
+    for (const value of [
+      raw`x=1 % \answer`, "x % \\answer\n+1", "\\begin{aligned}a\\\\% \\answer\n\\end{aligned}", raw`\verb|\answer|`, raw`\verb\TAG\% \answer`,
+      // Read as commands and braces, the text of these would leave \answer to typeset.
+      "\\first{x}% \\answer\n{y}", "\\first{x}{y % } \\answer {\n}", raw`\noted`,
+      raw`\first{x}{\verb|}\answer{|}`, raw`\first{x}{\verb*|}\answer{|}`, raw`\literal`,
+    ]) expect(math.formula(value), value).toBeNull();
+    // `\%` starts no comment.
     expect(math.formula(raw`\first{5\%}{y}`)).toBe(raw`\SigmaUserfirst{5\%}{y}`);
   });
 

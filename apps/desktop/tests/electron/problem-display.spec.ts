@@ -319,8 +319,9 @@ test("問題だけで書き出した TeX は、本文・図版・見本の PDF �
   source.content.forEach((item) => {
     if (item.type !== "problem" || item.id !== "q1") return;
     item.prompt.push(formula("q1_prompt_formula", raw`\reviewprompt`));
-    // 著者のコメントはそのまま残るが、そこに名前があるだけのマクロは定義しない。
+    // 著者の式はコメントも含めてそのまま残るが、そこに名前があるだけのマクロは定義しない。
     item.prompt.push(formula("q1_prompt_comment", raw`x=1 % teacher note: \reviewsolution`));
+    item.prompt.push(formula("q1_prompt_verb", raw`\verb\TAG\% teacher note: \reviewsolution`));
     item.solution.push(formula("q1_solution_formula", raw`\reviewsolution`));
   });
   const { app, page, close } = await openForParity(source, "q1_prompt");

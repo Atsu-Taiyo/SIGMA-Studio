@@ -2,7 +2,6 @@ import { namedColors } from "@csstools/color-helpers";
 import katex from "katex";
 import { SIGMA_KATEX_MACROS, trustSigmaKatexMacro } from "@/lib/math-macros";
 import { normalizePhysicsTex } from "@/lib/physics-tex";
-import { stripTexComments } from "@/lib/tex-import/scanner";
 import { parseTexPreamble, type TexMacroDefinition } from "@/lib/tex-preamble";
 
 /**
@@ -200,6 +199,9 @@ function tokenize(source: string): Token[] {
     ({ raw, begin, end, word, symbol, parameter, space }));
 }
 
+/** A comment or `\verb`: in the text after it TeX reads no commands and no braces, but `tokenize` does. */
+const startsLiteralText = (token: Token) => token.raw === "%" || token.word === "verb";
+
 /** Tokens as source again. A control word keeps a space, which TeX skips, before a letter that follows it. */
 function untokenize(tokens: readonly Token[]): string {
   return tokens.map((token, index) => token.word && /^\p{L}/u.test(tokens[index + 1]?.raw ?? "") ? token.raw + " " : token.raw).join("");
@@ -213,11 +215,11 @@ const MAX_EXPANDED_TOKENS = 20_000;
  * `source` with every call of `macros` replaced by its definition, the arguments put in as TeX reads
  * them, or null when that cannot be done the same way TeX does it: a missing argument, an argument TeX
  * would read as one token (`\begin` without its name), a parameter the definition does not have,
- * a comment (its text would be read as arguments or calls), or a recursion.
+ * a comment or `\verb`, or a recursion.
  */
 function expandMacros(source: string, macros: Macros): string | null {
   const tokens = tokenize(source);
-  if (tokens.some(token => token.raw === "%")) return null;
+  if (tokens.some(startsLiteralText)) return null;
   let expansions = 0;
   for (let index = 0; index < tokens.length;) {
     const token = tokens[index];
@@ -252,7 +254,7 @@ function expandMacros(source: string, macros: Macros): string | null {
     }
     const body: Token[] = [];
     for (const part of tokenize(macro.def)) {
-      if (part.raw === "%") return null;
+      if (startsLiteralText(part)) return null;
       if (!part.parameter) body.push(part);
       else if (Number(part.parameter) <= macro.args) body.push(...args[Number(part.parameter) - 1]);
       else return null;
@@ -499,23 +501,21 @@ export function createNativeTexMath(preamble: string, characters: TexCharacters)
   return {
     declarations: declaring(declarations),
     /**
-     * Only the declarations `sources` reach: the document macros they name and, through those definitions,
-     * every one the definitions name. The TeX calls a macro only where its source or a definition names it
-     * (no accepted command builds a name), so a call in the TeX never loses its declaration. A macro only
-     * a comment names does not count: its definition may state a hidden answer.
+     * Only the declarations that `written`, TeX from `formula`, calls, directly or through other
+     * declarations. It takes that TeX and not the sources, which also name macros in comments and `\verb`,
+     * where no call is made and the definition may state a hidden answer.
      */
-    declarationsFor: (sources: readonly string[]) => {
+    declarationsFor: (written: readonly string[]) => {
       const used = new Set<string>();
-      const pending = [...sources];
-      for (let source = pending.pop(); source !== undefined; source = pending.pop()) {
-        for (const { word } of tokenize(stripTexComments(source))) {
-          if (!word || !names.has(word) || used.has(word)) continue;
+      const pending = [...written];
+      for (let tex = pending.pop(); tex !== undefined; tex = pending.pop()) {
+        for (const { word } of tokenize(tex)) {
+          if (!word || !Object.hasOwn(declarations, word) || used.has(word)) continue;
           used.add(word);
-          pending.push(definitions[word].def);
+          pending.push(declarations[word].def);
         }
       }
-      return declaring(Object.fromEntries([...declared].filter(name => used.has(name))
-        .map(name => [`SigmaUser${name}`, declarations[`SigmaUser${name}`]])));
+      return declaring(Object.fromEntries(Object.entries(declarations).filter(([name]) => used.has(name))));
     },
     formula: (source: string) => {
       const expanded = expandMacros(source, definitions);

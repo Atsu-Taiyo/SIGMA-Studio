@@ -60,7 +60,9 @@ describe("formulas the TeX export writes as TeX", () => {
     try {
       const raw = String.raw;
       const main = await compile(path.join(directory, "project"), laidOut([
-        [raw`v=\speed{3}{m}`, raw`\wraptextsf{Ab}+\wraptextsf{合計}`, raw`\webonly+1`].map(source => ({ kind: "math", source, family: FACES[0] })),
+        [raw`v=\speed{3}{m}`, raw`\wraptextsf{Ab}+\wraptextsf{合計}`, raw`\webonly+1`,
+          // Pictures: the macros these name are not declared, and the project typesets without them.
+          raw`\verb|%|+\answer`, "x % \\answer\n+\\answer", raw`\verb|\answer|`].map(source => ({ kind: "math", source, family: FACES[0] })),
         [{ kind: "math", source: raw`\frac{\speed 1s}{2}`, family: FACES[1] }],
       ]), [
         TEX_MATH_PREAMBLE, raw`\newcommand{\unit}[1]{\mathrm{#1}}`, raw`\newcommand{\speed}[2]{#1\,\unit{#2}}`,
