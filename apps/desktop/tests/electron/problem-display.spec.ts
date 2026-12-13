@@ -310,6 +310,17 @@ test("問題だけで書き出した TeX は、本文・図版・見本の PDF �
     src: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`,
   } };
   snapshot.shapes.push({ id: "image_in_solution", type: "image", x: 500, y: 200, anchor: { type: "block", blockId: "q1_solution", dy: 6 }, props: { assetId: "hidden_image", w: 60, h: 30 } });
+  // マクロは教材に1つの前文で定義するので、解答だけが使うマクロの定義にも答えが入る。
+  const raw = String.raw;
+  source.metadata.texPreamble = [
+    raw`\newcommand{\reviewsolution}{8675309}`, raw`\newcommand{\reviewinner}[1]{\sqrt{#1}}`, raw`\newcommand{\reviewprompt}{\reviewinner{n}}`,
+  ].join("\n");
+  const formula = (id: string, tex: string) => ({ type: "paragraph" as const, id, children: [{ type: "mathInline" as const, id: `${id}_math`, display: "inline" as const, tex }] });
+  source.content.forEach((item) => {
+    if (item.type !== "problem" || item.id !== "q1") return;
+    item.prompt.push(formula("q1_prompt_formula", raw`\reviewprompt`));
+    item.solution.push(formula("q1_solution_formula", raw`\reviewsolution`));
+  });
   const { app, page, close } = await openForParity(source, "q1_prompt");
   try {
     const exportTex = async (fileName: string) => {
@@ -335,13 +346,15 @@ test("問題だけで書き出した TeX は、本文・図版・見本の PDF �
         images.forEach((bytes, index) => writeFileSync(testInfo.outputPath(`${fileName}-${name}-p${index + 1}.png`), bytes));
         return { pages: pages.map(({ text }) => text), red: (await Promise.all(images.map(countRed))).some((count) => count > 0) };
       }));
-      return { previewText, tex, reference: pdfs[0]!, artwork: pdfs[1]! };
+      const macros = Array.from(tex.matchAll(/\\newcommand\{\\SigmaUser(\w+)\}/g), (match) => match[1]);
+      return { previewText, tex, macros, reference: pdfs[0]!, artwork: pdfs[1]! };
     };
 
     const all = await exportTex("all.zip");
     for (const text of [all.previewText, all.reference.pages.join("\n")]) expect(text).toMatch(/解答DELTA[^]*解答FOXTROT/);
     expect(all.tex).toContain("解答DELTA");
     expect([all.reference.red, all.artwork.red]).toEqual([true, true]);
+    expect(all.macros).toEqual(["reviewsolution", "reviewinner", "reviewprompt"]);
 
     const menu = await openDisplayMenu(page);
     await menu.solution.click();
@@ -350,11 +363,14 @@ test("問題だけで書き出した TeX は、本文・図版・見本の PDF �
     await expect(chip(page)).toContainText("問題だけを表示中");
 
     const filtered = await exportTex("problem-only.zip");
-    const hiddenContent = /DELTA|FOXTROT|INDIA|CHARLIE|NESTEDPROBLEM|HIDDENFIG/;
+    const hiddenContent = /DELTA|FOXTROT|INDIA|CHARLIE|NESTEDPROBLEM|HIDDENFIG|8675309|reviewsolution/;
     for (const text of [filtered.previewText, filtered.tex, ...filtered.reference.pages, ...filtered.artwork.pages]) {
       expect.soft(text).not.toMatch(hiddenContent);
     }
     expect.soft([filtered.reference.red, filtered.artwork.red]).toEqual([false, false]);
+    // 問題の式が使うマクロは、別のマクロを通して使うものも含めて定義する。
+    expect(filtered.tex).toContain(raw`\SigmaUserreviewprompt`);
+    expect(filtered.macros).toEqual(["reviewinner", "reviewprompt"]);
     for (const text of [filtered.previewText, filtered.tex, filtered.reference.pages.join("\n")]) {
       for (const kept of ["問題文BRAVO", "NESTEDLIST", "問題文ECHO", "箱の問題文HOTEL"]) expect(text).toContain(kept);
     }
@@ -363,6 +379,14 @@ test("問題だけで書き出した TeX は、本文・図版・見本の PDF �
     // 番号は編集画面と同じで、隠した解答の中の問題も数える。
     expect(filtered.reference.pages[1]!.match(/\d+/g)?.sort()).toEqual(["3", "4"]);
     await expect(chip(page)).toContainText("問題だけを表示中");
+
+    const answerMenu = await openDisplayMenu(page);
+    await answerMenu.solution.click();
+    await answerMenu.problem.click();
+    await closeMenu(page);
+    const answers = await exportTex("solution-only.zip");
+    expect(answers.macros).toEqual(["reviewsolution"]);
+    expect(answers.tex).not.toMatch(/問題文BRAVO|reviewinner|reviewprompt/);
   } finally {
     await close();
   }

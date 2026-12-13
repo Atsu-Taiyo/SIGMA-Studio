@@ -149,16 +149,22 @@ ${pageLayout}
 `;
 }
 
+/**
+ * `usedMacrosOnly` leaves out the document macros no formula on these pages uses. An export that hides part
+ * of the material sets it: a macro only the hidden answers use would state the answer in `main.tex`.
+ */
 export async function createTexProject(
   output: Awaited<ReturnType<typeof renderTexOutputSession>>,
   size: Pick<PdfOutputSessionExpectation, "pageWidthMm" | "pageHeightMm">,
   preamble: string,
-  fontDirectory = path.join(__dirname, "tex-fonts"),
+  { usedMacrosOnly = false, fontDirectory = path.join(__dirname, "tex-fonts") }: { usedMacrosOnly?: boolean; fontDirectory?: string } = {},
 ): Promise<Buffer> {
   const zip = new JSZip();
   const characters = await readTexCharacters(fontDirectory);
   const math = createNativeTexMath(preamble, characters);
-  const main = mainSource(size, math.declarations);
+  const main = mainSource(size, usedMacrosOnly
+    ? math.declarationsFor(output.pages.flat().flatMap(run => run.kind === "math" ? [run.source] : []))
+    : math.declarations);
   const list = [tex`\SigmaCheckFile{\jobname.tex}{${md5(main)}}`];
   const paperHeight = size.pageHeightMm * 96 / 25.4;
   for (const [index, runs] of output.pages.entries()) {
