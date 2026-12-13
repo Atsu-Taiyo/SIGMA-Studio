@@ -320,6 +320,8 @@ export type DesktopExternalDocument =
 
 export interface DesktopPageExportPayload {
   texPreamble?: string;
+  /** TeXに、見えている式が使うマクロの定義だけを書く。問題の一部を隠して書き出すときに渡す。 */
+  texUsedMacrosOnly?: boolean;
   suggestedName?: string;
   surfaceId: string;
   revision: number;

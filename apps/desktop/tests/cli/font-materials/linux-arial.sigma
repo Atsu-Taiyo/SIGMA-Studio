@@ -1,0 +1,96 @@
+{
+ "version": "2.0",
+ "docId": "one-arial",
+ "metadata": {
+  "title": "one-arial"
+ },
+ "content": [
+  {
+   "type": "heading",
+   "id": "h",
+   "level": 2,
+   "children": [
+    {
+     "type": "text",
+     "text": "二次関数の最大・最小",
+     "fontFamily": "Arial, sans-serif"
+    }
+   ]
+  },
+  {
+   "type": "paragraph",
+   "id": "a",
+   "children": [
+    {
+     "type": "text",
+     "text": "次の二次関数のグラフと最大値・最小値を調べよ。定義域を確かめ、頂点と両端の値を比較する。方針：平方完成して軸を求め、軸と定義域の位置で場合を分ける。 ",
+     "fontFamily": "Arial, sans-serif"
+    },
+    {
+     "type": "text",
+     "text": "太字の帯",
+     "fontFamily": "Arial, sans-serif",
+     "marks": [
+      "bold"
+     ]
+    }
+   ]
+  },
+  {
+   "type": "paragraph",
+   "id": "b",
+   "children": [
+    {
+     "type": "text",
+     "text": "次の二次関数のグラフと最大値・最小値を調べよ。定義域を確かめ、頂点と両端の値を比較する。方針：平方完成して軸を求め、軸と定義域の位置で場合を分ける。次の二次関数のグラフと最大値・最小値を調べよ。定義域を確かめ、頂点と両端の値を比較する。方針：平方完成して軸を求め、軸と定義域の位置で場合を分ける。次の二次関数のグラフと最大値・最小値を調べよ。定義域を確かめ、頂点と両端の値を比較する。方針：平方完成して軸を求め、軸と定義域の位置で場合を分ける。",
+     "fontFamily": "Arial, sans-serif"
+    }
+   ]
+  },
+  {
+   "type": "paragraph",
+   "id": "c",
+   "children": [
+    {
+     "type": "text",
+     "text": "点Pが放物線 y=x² 上を動くとき、線分の長さの最小値を求めよ。",
+     "fontFamily": "Arial, sans-serif",
+     "marks": [
+      "italic"
+     ]
+    }
+   ]
+  }
+ ],
+ "outputProfiles": {
+  "student": {
+   "showSolutions": false
+  },
+  "teacher": {
+   "showSolutions": true
+  },
+  "answerBook": {
+   "showSolutions": true,
+   "onlySolutions": true
+  }
+ },
+ "pageLayout": {
+  "preset": "A4",
+  "orientation": "portrait",
+  "pageSize": {
+   "widthMm": 210,
+   "heightMm": 297
+  },
+  "marginsMm": {
+   "top": 18,
+   "right": 18,
+   "bottom": 18,
+   "left": 18
+  },
+  "flow": {
+   "type": "columns",
+   "columnCount": 1,
+   "columnGapMm": 8
+  }
+ }
+}

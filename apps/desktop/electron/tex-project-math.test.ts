@@ -203,6 +203,28 @@ describe("executable math in an editable TeX project", () => {
     expect(math.formula(raw`\pair 12`)).toBe(raw`\SigmaUserpair 12`);
   });
 
+  it("declares for a set of formulas every macro their TeX calls, and no macro they do not reach", () => {
+    const preamble = TEX_MATH_PREAMBLE + [
+      raw`\newcommand{\inner}[1]{\vectorbold{#1}}`, raw`\newcommand{\outer}[1]{\inner{#1}+\inner{y}}`, raw`\newcommand{\unused}{\outer{8675309}}`,
+      raw`\newcommand{\ping}{\pong}`, raw`\newcommand{\pong}{\ping}`,
+    ].join("\n");
+    const math = createNativeTexMath(preamble);
+    const names = (tex: string) => Array.from(tex.matchAll(/\\newcommand\{\\SigmaUser([a-zA-Z]+)\}/g), match => match[1]);
+    const all = math.declarations.split("\n");
+    for (const sample of [...TEX_MATH_SAMPLES, raw`\outer x`, raw`\frac{\outer{\inner 1}}2`]) {
+      const declarations = math.declarationsFor([sample]);
+      const tex = [math.formula(sample) ?? "", declarations].join("\n");
+      for (const [, name] of tex.matchAll(/\\SigmaUser([a-zA-Z]+)/g)) expect(names(declarations), sample).toContain(name);
+      // The same lines, in the same order, as the whole material declares.
+      expect(all.filter(line => declarations.split("\n").includes(line)).join("\n"), sample).toBe(declarations);
+      expect(declarations, sample).not.toContain("8675309");
+    }
+    expect(names(math.declarationsFor([raw`\outer{x}`]))).toEqual(["vectorbold", "inner", "outer"]);
+    expect(names(math.declarationsFor([raw`\ping`]))).toEqual(["ping", "pong"]);
+    expect(math.declarationsFor([raw`x+\outers+\sin\\outer`, "outer"])).toBe("");
+    expect(math.declarationsFor(names(math.declarations).map(name => `\\${name}`))).toBe(math.declarations);
+  });
+
   it("maps each symbol to a listed command KaTeX draws identically", () => {
     const html = (tex: string) => katex.renderToString(tex, { output: "html", strict: "ignore", throwOnError: true });
     for (const [char, command] of Object.entries(MATH_CHARACTERS)) {

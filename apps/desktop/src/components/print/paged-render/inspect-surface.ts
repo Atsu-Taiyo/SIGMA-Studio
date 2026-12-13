@@ -1,5 +1,6 @@
 export interface SurfaceIssue {
   code: "math" | "blank" | "clip" | "overflow" | "overlap" | "image" | "reference" | "schema";
+  additionalSpacePx?: number;
   page: number | null;
   id: string | null;
   otherId?: string;
@@ -28,13 +29,13 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
     const number = index + 1;
     const visible = (r: DOMRect) => r.width > 0 && r.height > 0 && r.bottom > sheet.top && r.top < sheet.bottom;
     const inside = (r: DOMRect, box: DOMRect) => r.left >= box.left - 1 && r.right <= box.right + 1;
-    function issue(code: SurfaceIssue["code"], id: string | null, otherId?: string) {
+    function issue(code: SurfaceIssue["code"], id: string | null, otherId?: string, additionalSpacePx?: number) {
       const key = JSON.stringify([number, code, id, otherId]);
       if (reported.has(key)) return;
       reported.add(key);
-      result.issues.push({ code, id, page: number, ...(otherId ? { otherId } : {}) });
+      result.issues.push({ code, id, page: number, ...(otherId ? { otherId } : {}), ...(additionalSpacePx ? { additionalSpacePx } : {}) });
     }
-    type Box = { id: string; r: DOMRect };
+    type Box = { id: string; r: DOMRect; drawing?: boolean };
     const boxes: Box[] = [];
     const idOf = (node: Element) => node.closest<HTMLElement>(shape)?.dataset.overlayShapeId ?? node.closest<HTMLElement>(block)?.dataset.sigmaDocId ?? null;
     for (const node of page.querySelectorAll<HTMLElement>(block)) {
@@ -96,7 +97,7 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
       }
       if (flow && node.parentElement && !inside(r, node.parentElement.getBoundingClientRect())) issue("overflow", id);
       if (flow || node.matches(".overlay-shape-image,.overlay-shape-graph2dShape,.overlay-shape-graph3dShape,.overlay-shape-tableShape,.overlay-shape-text")) {
-        boxes.push({ id, r });
+        boxes.push({ id, r, drawing: true });
       }
     }
     for (const title of page.querySelectorAll(".sigma-doc-box-title[data-placeholder]")) {
@@ -117,7 +118,7 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
         const b = boxes[j];
         if (b.r.top >= a.r.bottom - 2) break;
         if (a.id === b.id || Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left) <= 2) continue;
-        issue("overlap", a.id, b.id);
+        issue("overlap", a.id, b.id, a.drawing && !b.drawing ? Math.ceil(a.r.bottom - b.r.top) : undefined);
       }
     }
   }

@@ -27,7 +27,7 @@ import { isPublicDocumentTool } from "./shared-tools";
 
 export const localHelp = {
   usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> | local tools [name]",
-  summary: "手元の .sigma を開きます。ログインは不要です。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補です。警告だけなら終了コードは 0 です。",
+  summary: "手元の .sigma を開きます。ログインは不要です。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補、check --paper の missingGlyphs は□のまま残った文字です。これらだけなら終了コードは 0 です。",
   examples: [
     "node sigma.cjs local create a.sigma --title 二次関数",
     "node sigma.cjs local create b.sigma --input-file document.json",
@@ -158,7 +158,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     const tableIds = new Set(document.pageLayout?.overlay?.overlaySnapshot?.shapes
       .filter(shape => shape.type === "tableShape").map(shape => shape.id));
     const action = result.issues.some(issue => issue.code === "overlap")
-      ? `data.issues の id と otherId を確認してください。図表と本文が重なるときは、固定先の段落に edit_text で下余白 spaceAfterPx を設け、local fit <file.sigma> --revision ${info.revision} で位置を合わせてください。編集後は新しい revision を使います。`
+      ? `data.issues の id と otherId を確認してください。図表と本文が重なるときは、固定先の段落に edit_text で下余白 spaceAfterPx を設けてください。additionalSpacePx は足す量の目安です。local fit <file.sigma> --revision ${info.revision} で位置を合わせてください。編集後は新しい revision を使います。`
       : result.issues.some(issue => issue.code === "clip" && issue.id && tableIds.has(issue.id))
       ? "local preview で表の位置とセル内の数式を確認してください。行見出しや式が切れる場合は update_table で列幅・行の高さ・文字サイズを調整してください。"
       : result.issues.some(issue => issue.code === "blank")

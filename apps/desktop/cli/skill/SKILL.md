@@ -7,48 +7,57 @@ description: sigma、シグマ、SIGMA Studio、教材について頼まれた�
 
 ## まず 1 問と解答を PDF にする
 
-Linux / macOS に Node.js 24 と配布用の `sigma.cjs` を用意する。紙面には Chromium が必要。`node sigma.cjs doctor --chromium-only` で確認する。不足時は利用者の許可を得て `node sigma.cjs setup-chromium` で導入する。
+Linux / macOS で Node.js 24 と配布版 `sigma.cjs` を使う。`node sigma.cjs doctor --chromium-only` で確認し、Chromium が無ければ利用者の許可を得て `node sigma.cjs setup-chromium` を実行する。
 
-1. 手元なら `node sigma.cjs local create lesson.sigma --title 方程式` で始める。ログインは不要。共有先に作る場合だけ、作成を許可したトークンを SIGMA_AGENT_TOKEN に設定するか `node sigma.cjs login < token-file` で保存し、`node sigma.cjs create 方程式 --parent <共有フォルダのID>` で作る。返った data.fileId を使い `node sigma.cjs read <fileId>` で読む。
-2. 作問前に `node sigma.cjs skill show sigma-problem-authoring`、高校数学なら `skill show sigma-hs-math-answers` も読む。以下、`skill show` の前は同じ。作成または読み取りの data.file.revision を下の 123 に入れて input.json に保存する。共有の場合だけ最上位に `"fileId":"取得したID"` も入れる。
+**作問前に** `node sigma.cjs skill show sigma-problem-authoring`、高校数学なら `sigma-hs-math-answers` も読む。問題は `edit_problem` の枠に入れ、小問は番号つきリスト、式は文中でも `runs` の `math` にする。解答は「解法」などの見出しで分ける。段組みは `sigma-page-layout` を読んで `update_column_layout` を使う。
 
-**紙面の決まり**　問題は `edit_problem` の枠つきの prompt に入れる。小問は番号つきリストにする。式は文中でも `{"type":"math","tex":"x+2=5"}` を runs に入れる。解答を載せるときは solution を「解法」などの見出しで始める。編集画面の区分名は印刷されない。
+**必要な図表を入れる。** 関数は `sigma-graph-editing` → `insert_graph`、表は `sigma-table-editing` → `insert_table`、模式図は `sigma-svg-figure` → `insert_svg_image`。図表の `targetId` は直前の段落の ID にする。問題 ID や `area`、`x`、`y` は指定しない。その段落の下に `spaceAfterPx` で図表とラベルの高さ分を空ける（最大400px）。空行で調整しない。`local fit` → `local check --paper` を実行し、全ページの画像を見る。
 
-```json
-{"expectedRevision":123,"edit":{
-  "action":"create","targetId":"END_OF_DOCUMENT","frame":{"enabled":true},
-  "lead":"一次方程式",
+手元で作る例（ログイン不要）。空の作業先で sh スクリプトとして実行する。
+
+```sh
+set -e
+node sigma.cjs local create lesson.sigma --title 方程式
+node <<'JS'
+const run = (verb,...args) => JSON.parse(require('node:child_process').execFileSync(process.execPath,['sigma.cjs','local',verb,'lesson.sigma',...args],{encoding:'utf8'})).data
+const read = () => run('read','--full')
+const call = (tool,args) => run('call',tool,'--input',JSON.stringify({expectedRevision:read().file.revision,...args}))
+call('edit_problem',{"edit":{
+  "action":"create","targetId":"END_OF_DOCUMENT","frame":{"enabled":true},"lead":"一次方程式",
   "prompt":[{"type":"list","listType":"ordered","markerStyle":"paren","items":[
     {"runs":["方程式 ",{"type":"math","tex":"x+2=5"}," を解け。"]},
-    {"runs":["その解について ",{"type":"math","tex":"x^2"}," を求めよ。"]}
-  ]}],
+    {"runs":["その解について ",{"type":"math","tex":"x^2"}," を求めよ。"]}]}],
   "solution":[{"type":"heading","level":2,"text":"解法"},
     {"type":"list","listType":"ordered","markerStyle":"paren","items":[
       {"runs":["両辺から ",{"type":"math","tex":"2"}," を引くと，",{"type":"math","tex":"x=5-2=3"},"。"]},
-      {"runs":["得られた値を代入すると，",{"type":"math","tex":"x^2=3^2=9"},"。"]}
-    ]},
-    {"type":"paragraph","runs":[{"type":"text","text":"答","marks":["bold"]},"　(1) ",{"type":"math","tex":"x=3"},"　(2) ",{"type":"math","tex":"9"}]}]
-}}
+      {"runs":["得られた値を代入すると，",{"type":"math","tex":"x^2=3^2=9"},"。"]}]},
+    {"type":"paragraph","text":"答のまとめ"}]}})
+const targetId = read().document.content.find(b=>b.type==='problem').solution.at(-1).id
+call('insert_table',{targetId,kind:'plain',w:200,h:64,cells:[[{tex:'x'},{tex:'x^2'}],[{tex:'3'},{tex:'9'}]]})
+call('edit_text',{edit:{action:'update',blockId:targetId,spaceAfterPx:84}})
+run('fit','--revision',String(read().file.revision))
+JS
+node sigma.cjs local check lesson.sigma --paper
+node sigma.cjs local preview lesson.sigma --pdf lesson.pdf --png-dir pages
 ```
 
-3. 手元は `node sigma.cjs local call lesson.sigma edit_problem --input-file input.json`、共有は `node sigma.cjs call edit_problem --input-file input.json` で保存する。次の編集では直前の revision を使う。
-4. 段組みは `sigma-page-layout` を読んでから `update_column_layout` を使う。図や表が必要な問題には必ず入れる。関数なら `sigma-graph-editing` を読んで `insert_graph`、増減表は `sigma-table-editing` を読んで `insert_table` の kind を variation、模式図は `sigma-svg-figure` を読んで `insert_svg_image` を使う。入力は `local tools <ツール名>` で調べる。
-5. 手元は `node sigma.cjs local check lesson.sigma --paper` で issues と warnings を確認し、`node sigma.cjs local preview lesson.sigma --pdf lesson.pdf --png-dir pages` で出力する。共有は `node sigma.cjs call validate_local_document --input '{"fileId":"取得したID"}'` で検査し、`node sigma.cjs pdf <fileId> lesson.pdf` で出力する。
-6. **渡す前に必ず全ページの画像を自分の目で見る。** 共有は PDF を画像にして見る。問題枠・小問番号・解法の見出し・数式・図表の切れと重なりを確認し、直したら再出力して見直す。手元で仕上げて共有するには `node sigma.cjs create 方程式 --from lesson.sigma --parent <共有フォルダのID>` を使う。応答を失ったら引数・トークン・状態ディレクトリを変えずに再実行する。
+**必ず全ページの画像を自分の目で見る。** 問題枠・小問番号・解法の見出し・数式・図表の切れや重なりを確かめる。重なりの `additionalSpacePx` は下余白に足す量の目安。修正後に最新の版で `local fit` → `local check --paper` → 再出力して見直す。
+PDF と画像を出したときの `data.warnings` は、教材のとおりに出ていない図を文章で知らせる。`data.missingGlyphs` は□のまま残った文字で、`page` と `id` の場所に `count` 個ある。別の文字か画像に替えて出し直す。`data.fontFallbacks` は同梱の書体で補えた書体なので、直さなくてよい。
+
+共有する場合は作成を許可したトークンを SIGMA_AGENT_TOKEN に設定するか `node sigma.cjs login < token-file` で保存し、`node sigma.cjs create 方程式 --parent <共有フォルダのID>` で作る。手元の教材を共有する場合は `--from lesson.sigma` を足す。応答を失ったら引数・トークン・状態ディレクトリを変えずに再実行する。返った data.fileId で `node sigma.cjs read <fileId>` → `call edit_problem --input-file input.json`（入力に fileId と expectedRevision を含める）→ `call validate_local_document --input '{"fileId":"取得したID"}'` → `pdf <fileId> lesson.pdf` と進め、PDFも画像にして見る。
 
 ## 手元の .sigma
 
-パスが対象なら `node sigma.cjs help local` を使う。ログイン・status・共有サーバー・アプリ起動は不要。以下の例では `node sigma.cjs` を省略する。
+`node sigma.cjs help local` で使い方を見る。以下は `node sigma.cjs` を省略する。
 
 1. 新規は `local create a.sigma --title 教材名`。完成した SigmaDoc JSON を使うなら `local create a.sigma --input-file document.json`。既存ファイルは置き換えない。
-2. `local read a.sigma --full`（入力の runs は保存後に children になる）と `local tools insert_content` で本文と入力形式を読む。共有用と同じ公開ツールに、直前の data.file.revision を expectedRevision として渡す。fileId は省略できる。図表の公式スキルは下の一覧を参照する。
+2. `local read a.sigma --full`（入力の runs は保存後に children になる）と `local tools insert_content` で本文と入力形式を読む。共有用と同じ公開ツールに、直前の data.file.revision を expectedRevision として渡す。fileId は省略できる。本文を足すときは `insert_content` に `"content":{"format":"blocks","blocks":[…]}` を渡す。
 3. `local call a.sigma insert_content --input-file input.json --dry-run` で変更を確かめ、反映するときだけ --dry-run を外す。削除には利用者の許可と --yes が必要。競合時は再読込して編集内容から見直す。
-4. 図表の場所は `{"type":"paragraph","text":"図1　関数のグラフ","spaceAfterPx":230}` のように短い見出しの下を空ける。余白は図表の高さと軸ラベルの分を含める（最大 400 px）。`local read a.sigma --full` で得たその段落 ID を図表の targetId に指定し、area、x、y は省く。画像は `local image a.sigma photo.png --revision 123 --input '{"targetId":"段落ID","w":160}'` を使う。
-   図表を置いたら `local fit a.sigma --revision 123` で見出しとラベルの位置を測って合わせる。123 は直前の版。下の行と重なるときは `edit_text` に `edit:{"action":"update","blockId":"段落ID","spaceAfterPx":260}` を渡して下余白を増やし、新しい版でもう一度 fit する。
-   増減表は行見出しまで読めるか確認する。A4 全幅で 8 列なら `"w":502,"defaultCellStyle":{"fontSize":12,"paddingX":3}` を目安にする。狭い段に収まらなければ表を段の外に置く。
-5. `local check a.sigma --paper` で形式・数式と紙面を調べ、`local preview a.sigma --pdf a.pdf --png-dir pages` で紙面を実見する。修正後は `local preview a.sigma --compare-dir pages --png-dir changed` が変化したページだけを保存する。流し表示には `local preview a.sigma --flow-width 360 --png-dir mobile` を使う。出力先は空か新規のフォルダを使う。
+4. 画像は `local image a.sigma photo.png --revision 123 --input '{"targetId":"段落ID","w":160}'` を使う。
+   増減表は行見出しも確認する。A4 全幅で 8 列なら `"w":502,"defaultCellStyle":{"fontSize":12,"paddingX":3}` を目安にする。狭い段に収まらなければ表を段の外に置く。
+5. 修正後は `local preview a.sigma --compare-dir pages --png-dir changed` が変化したページだけを保存する。流し表示には `local preview a.sigma --flow-width 360 --png-dir mobile` を使う。出力先は空か新規のフォルダを使う。
 
-全幅の帯の下だけを 2 段にするには、帯の次から連続する本文の ID を `update_column_layout` の `scope:"blocks"`、`columnCount:2`、`blockIds` に渡す。保存後は `local read --full` で `layout.columnStartIds` が左右の先頭 ID になったか確かめる。直すときは `sigma-page-layout` を読む。問題の中には `boxBlock` を置けない。解答を隠す必要があるときは、通常本文に分けず `solution` の中で見出しと段組みを使う。
+新規作成時の先頭の空段落も 1 行分の高さがある。左右を揃えるには先頭の段落を使うか、段組みの範囲から外す。全幅の帯の下だけを 2 段にするには、帯の次から連続する本文の ID を `update_column_layout` の `scope:"blocks"`、`columnCount:2`、`blockIds` に渡す。保存後は `local read --full` で `layout.columnStartIds` が左右の先頭 ID になったか確かめる。直すときは `sigma-page-layout` を読む。問題の中には `boxBlock` を置けない。解答を隠す必要があるときは、通常本文に分けず `solution` の中で見出しと段組みを使う。
 
 本文の囲みは `insert_content` の `boxBlock` で作る。タイトルなしの囲みは `"frame":{"titleVisible":false}` を指定し、紙面に「タイトルを入力」が残っていないか見る。
 

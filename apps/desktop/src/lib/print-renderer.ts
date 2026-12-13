@@ -42,7 +42,7 @@ export function getPrintableDocument(
     return cropWhiteboardDocumentForPrint(sourceDocument);
   }
   const display = problemDisplay && isProblemDisplayFiltered(problemDisplay) ? problemDisplay : undefined;
-  // デスクトップのPDFでは、表示を絞ったときはチェックした問題領域をその順に出す。
+  // デスクトップの編集画面から書き出すPDFとTeXでは、表示を絞ったときはチェックした問題領域をその順に出す。
   // ふだんの全表示では、教材が持つ出力プロファイルを使う。
   const profile: OutputProfile = display
     ? { showSolutions: display.solution, includeAnswers: display.solution, showHints: display.hints }

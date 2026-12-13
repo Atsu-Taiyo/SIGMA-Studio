@@ -3190,6 +3190,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const { format: printFormat, previewOpen, setPreviewOpen, pdfExporting, exportedFile, setExportedFile, pdfExportError, dismissPdfExportError, printPreviewRenderState, setPrintPreviewRenderState, openPrintPreview, exportPdf, openPrintWindow } = useDocumentPrintController({
     isDesktopApp,
     isEmbedded,
+    problemDisplayFiltered: problemDisplayActive,
     getDocument: getCurrentSessionDocument,
     getActiveFileId: getActiveWorkspaceFileId,
     hasDocumentOpenFailed: () => documentOpenFailureRef.current?.fileId === activeFileIdRef.current,

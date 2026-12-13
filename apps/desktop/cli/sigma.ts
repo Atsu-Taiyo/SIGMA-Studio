@@ -27,7 +27,7 @@ import { applyCliDraftToDocument, loadCliDraftFile, saveCliDraftFile, SIGMA_CLI_
 import { endProcessAfterInterruptedRuns } from "./interruption";
 import { localHelp, runLocal } from "./local";
 import { assertCreationAllowed, createShared, registerCreationTools } from "./create-shared";
-import { renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
+import { drawingReport, renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
 import {
   isKnownPreflightProfile,
   looksLikeStateDirectory,
@@ -680,7 +680,7 @@ async function runClient(
           pageWidthMm: result.pageWidthMm,
           pageHeightMm: result.pageHeightMm,
           bytes: result.bytes,
-          ...(result.warnings ? { warnings: result.warnings } : {}),
+          ...drawingReport(result),
         },
       });
     }

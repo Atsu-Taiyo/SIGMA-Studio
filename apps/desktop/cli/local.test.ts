@@ -35,15 +35,11 @@ afterEach(async () => {
 
 it("accepts the bundled skill's first problem on a new document", async () => {
   const start = (await readSkill()).split("## 手元の .sigma")[0];
-  const args = (command: string) => start.split("node sigma.cjs local " + command + " ")[1].split("`")[0]
-    .split(" ").map(value => /^(lesson.sigma|input.json)$/.test(value) ? path.join(directory, value) : value);
-  const created = await local("create", ...args("create"));
-  const expectedRevision = (created!.output as { data: { file: { revision: number } } }).data.file.revision;
-  const input = JSON.parse(start.split("```json")[1].split("```")[0]);
-  await writeFile(path.join(directory, "input.json"), JSON.stringify({ ...input, expectedRevision }));
-  const result = await local("call", ...args("call"));
+  expect(start.split("\n").slice(0, 45).join("\n")).toMatch(/targetId[\s\S]+spaceAfterPx[\s\S]+local fit[\s\S]+local check[\s\S]+画像/);
+  const input = JSON.parse(start.split("call('edit_problem',")[1].split(")\n")[0]);
+  const result = await local("call", file, "edit_problem", "--input", JSON.stringify({ ...input, expectedRevision: revision }));
   expect(result).toMatchObject({ output: { ok: true } });
-  const saved = await readFile(path.join(directory, "lesson.sigma"), "utf8");
+  const saved = await readFile(file, "utf8");
   const doc = JSON.parse(saved);
   expect(doc.content[1]).toMatchObject({
     type: "problem", frame: { enabled: true },
@@ -52,11 +48,11 @@ it("accepts the bundled skill's first problem on a new document", async () => {
       { children: expect.arrayContaining([expect.objectContaining({ type: "mathInline", tex: "x^2" })]) },
     ] }],
     solution: [{ type: "heading", children: [{ text: "解法" }] }, { type: "list", listType: "ordered" },
-      { type: "paragraph", children: expect.arrayContaining([expect.objectContaining({ text: "答" })]) }],
+      { type: "paragraph", children: [{ text: "答のまとめ" }] }],
   });
   doc.content.push({ id: "p_extra", type: "paragraph", children: [{ type: "text", text: "" }] });
   expect(reservedBlocks(doc)).toEqual([doc.content[0].id, doc.content[2].id]);
-  expect(await local("check", path.join(directory, "lesson.sigma"))).toMatchObject({ output: { ok: true, data: { warnings: [] } } });
+  expect(await local("check", file)).toMatchObject({ output: { ok: true, data: { warnings: [] } } });
 });
 
 it("warns without blocking on plain text equations, including styled runs and list items", async () => {
