@@ -1,0 +1,223 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import type { Graph3DSpec, OverlayGraph3DShape, SigmaDocument } from "@/features/document";
+import { denseGraph3DSpec, graph3DMaterial } from "./pdf-dense-graph3d.fixture";
+import { openForParity } from "./pdf-parity-session";
+
+/**
+ * A 3D figure is kept with a picture of it, which may be the only good one: selecting any figure used to
+ * take the pictures of all of them again, for good, and of a figure that cannot be drawn took an empty one.
+ */
+
+const APP_ROOT = path.resolve(__dirname, "../..");
+const TITLE = "絵のある図";
+const OLDER = "v2:fnv1a32:00000000";
+/** Longer than a picture takes to be taken, encoded and saved once its figure is drawn. */
+const SETTLED_MS = 3_000;
+
+test.use({ trace: "off", screenshot: "off" });
+test.beforeEach(() => {
+  test.setTimeout(300_000);
+  test.skip(!existsSync(path.join(APP_ROOT, "dist-electron/main.cjs")), "Build Electron first");
+  test.skip(!process.env.SIGMA_STUDIO_E2E_BASE_URL && !existsSync(path.join(APP_ROOT, "out/index.html")), "Build the renderer first");
+});
+
+const solid = (inequality: string): Graph3DSpec => {
+  const spec = denseGraph3DSpec(1);
+  return { ...spec, objects: spec.objects.map((object) => ({ ...object, inequalities: [inequality], resolution: 44 }) as typeof object) };
+};
+const ORDINARY = solid("x^2+y^2+z^2 <= 1");
+const UNCOMPUTABLE = solid("x^2+sin( <= 1");
+const NO_SOLUTION = solid("x^2+y^2+z^2 <= -1");
+
+/** The figures two abreast, each with a picture of one flat colour that no drawing of it uses. */
+function pictured(figures: Record<string, { spec: Graph3DSpec; picture: "undated" | "older" }>): SigmaDocument {
+  const material = graph3DMaterial(TITLE, ORDINARY, "older");
+  const overlay = material.pageLayout!.overlay!.overlaySnapshot!;
+  const { older_picture: picture } = overlay.assets;
+  overlay.assets = {};
+  overlay.shapes = Object.entries(figures).map(([id, { spec, picture: age }], index): OverlayGraph3DShape => {
+    overlay.assets[`picture_${id}`] = { ...picture!, id: `picture_${id}` };
+    return {
+      id, type: "graph3dShape", x: 0, y: 0,
+      anchor: { type: "block", blockId: "intro", dx: 40 + (index % 2) * 300, dy: 60 + Math.floor(index / 2) * 150 },
+      props: { w: 160, h: 120, spec, previewAssetId: `picture_${id}`, ...(age === "older" ? { previewSourceHash: OLDER } : {}) },
+    };
+  });
+  return material;
+}
+
+/** Each figure of the saved file, with its picture. */
+const readSaved = (page: Page) => page.evaluate(async (title) => {
+  const { storage } = window.desktopAPI!;
+  const file = (await storage.listFiles()).find((candidate) => candidate.title === title)!;
+  const { shapes, assets } = (await storage.loadDocument(file.fileId))!.pageLayout!.overlay!.overlaySnapshot!;
+  return Object.fromEntries(shapes.flatMap((shape) => {
+    if (shape.type !== "graph3dShape") return [];
+    const { spec, previewAssetId, previewSourceHash } = shape.props;
+    const picture = assets[previewAssetId ?? ""]?.props;
+    return [[shape.id, { grid: spec.view.showGrid, hash: previewSourceHash ?? null, w: picture?.w, src: picture?.src }]];
+  }));
+}, TITLE);
+
+const figureOf = (page: Page, id: string) => page.locator(`.editor-canvas [data-overlay-shape-id="${id}"]`).first();
+const selection = (page: Page) => page.locator(".overlay-selection-box .overlay-resize-handle").first();
+
+/** The text lies over the figure, so it is picked as any figure under text is: with the modifier held. */
+async function selectFigure(page: Page, id: string): Promise<void> {
+  const box = (await figureOf(page, id).boundingBox())!;
+  const modifier = process.platform === "darwin" ? "Meta" : "Control";
+  await page.keyboard.down(modifier);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.keyboard.up(modifier);
+  await expect(selection(page)).toBeVisible({ timeout: 120_000 });
+}
+
+async function returnToText(page: Page): Promise<void> {
+  const last = (await page.locator('.page-flow [data-sigma-doc-id="last"]').first().boundingBox())!;
+  await page.mouse.click(last.x + 20, last.y + last.height / 2);
+  await expect(selection(page)).toHaveCount(0);
+  await expect(page.locator(".editor-canvas canvas.graph3d-preview-canvas")).toHaveCount(0);
+  await page.waitForTimeout(SETTLED_MS);
+}
+
+async function reopen(page: Page): Promise<void> {
+  await page.reload();
+  await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
+  await expect(page.locator('.page-flow [data-sigma-doc-id="last"]').first()).toBeVisible({ timeout: 60_000 });
+}
+
+test("selecting a figure changes no picture that may be the right one, nor one that could not be drawn better", async ({}, testInfo) => {
+  const kept = {
+    undated_ordinary: { spec: ORDINARY, picture: "undated" },
+    undated_uncomputable: { spec: UNCOMPUTABLE, picture: "undated" },
+    undated_no_solution: { spec: NO_SOLUTION, picture: "undated" },
+    older_uncomputable: { spec: UNCOMPUTABLE, picture: "older" },
+    older_no_solution: { spec: NO_SOLUTION, picture: "older" },
+  } as const;
+  const session = await openForParity(pictured({ ...kept, older_ordinary: { spec: ORDINARY, picture: "older" } }), "intro");
+  try {
+    const { page } = session;
+    const original = await readSaved(page);
+    const flatColour = original.undated_ordinary!.src!;
+    const keptPictures = async () => {
+      const { older_ordinary: replaced, ...rest } = await readSaved(page);
+      return { rest, replaced: replaced! };
+    };
+    const { rest: originalKept } = await keptPictures();
+
+    await selectFigure(page, "undated_ordinary");
+    // The one that is known to be of an earlier figure, and can be drawn: pictures have been taken by then.
+    await expect.poll(async () => (await keptPictures()).replaced.hash, { timeout: 120_000 }).not.toBe(OLDER);
+    await page.waitForTimeout(SETTLED_MS);
+    await page.screenshot({ path: testInfo.outputPath("selected.png") });
+    expect((await keptPictures()).rest).toEqual(originalKept);
+    expect((await keptPictures()).replaced.w).toBeGreaterThan(400);
+
+    for (const id of ["undated_uncomputable", "undated_no_solution", "older_uncomputable"]) {
+      await returnToText(page);
+      await selectFigure(page, id);
+      await page.waitForTimeout(SETTLED_MS);
+    }
+    await returnToText(page);
+    const left = await keptPictures();
+    expect(left.rest).toEqual(originalKept);
+
+    // The replaced picture is one step to undo, and stays as it was: it is not taken again at once.
+    await selectFigure(page, "older_ordinary");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(async () => (await keptPictures()).replaced.hash).toBe(OLDER);
+    await page.waitForTimeout(SETTLED_MS);
+    expect(await readSaved(page)).toEqual(original);
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect.poll(async () => (await keptPictures()).replaced).toEqual(left.replaced);
+
+    await returnToText(page);
+    await reopen(page);
+    await page.screenshot({ path: testInfo.outputPath("reopened.png") });
+    expect(await readSaved(page)).toEqual({ ...original, older_ordinary: left.replaced });
+    for (const id of Object.keys(kept)) await expect(figureOf(page, id).locator("img")).toHaveAttribute("src", flatColour);
+    await expect(figureOf(page, "older_ordinary").locator("img")).toHaveAttribute("src", left.replaced.src!);
+  } finally {
+    await session.close();
+  }
+});
+
+test("selecting a figure too detailed to draw leaves its picture, and the app, as they are", async () => {
+  const session = await openForParity(pictured({ undated_dense: { spec: denseGraph3DSpec(60), picture: "undated" } }), "intro");
+  try {
+    const { page } = session;
+    const original = await readSaved(page);
+    await selectFigure(page, "undated_dense");
+    await page.waitForTimeout(SETTLED_MS);
+    await returnToText(page);
+    await reopen(page);
+    expect(await readSaved(page)).toEqual(original);
+    await expect(figureOf(page, "undated_dense").locator("img")).toHaveAttribute("src", original.undated_dense!.src!);
+  } finally {
+    await session.close();
+  }
+});
+
+test("changing a figure takes its picture again, and one undo brings back both", async ({}, testInfo) => {
+  const session = await openForParity(pictured({ figure: { spec: ORDINARY, picture: "undated" } }), "intro");
+  try {
+    const { page } = session;
+    const original = await readSaved(page);
+    await selectFigure(page, "figure");
+    await figureOf(page, "figure").dblclick();
+    const panel = page.getByRole("dialog", { name: "3D教材の設定" });
+    await expect(panel).toBeVisible();
+    await page.waitForTimeout(SETTLED_MS);
+    expect(await readSaved(page), "opening the settings changes nothing").toEqual(original);
+
+    await panel.getByRole("checkbox", { name: "グリッド", exact: true }).click();
+    await expect.poll(async () => (await readSaved(page)).figure, { timeout: 120_000 }).toMatchObject({
+      grid: !original.figure!.grid, hash: expect.stringMatching(/^v2:/), w: expect.any(Number),
+    });
+    await page.waitForTimeout(SETTLED_MS);
+    await page.screenshot({ path: testInfo.outputPath("changed.png") });
+    const changed = await readSaved(page);
+    expect(changed.figure!.w).toBeGreaterThan(400);
+
+    await panel.getByRole("button", { name: "閉じる" }).click();
+    await returnToText(page);
+    expect(await readSaved(page), "leaving the figure takes no other picture of it").toEqual(changed);
+
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(async () => (await readSaved(page)).figure!.grid).toBe(original.figure!.grid);
+    await page.waitForTimeout(SETTLED_MS);
+    expect(await readSaved(page)).toEqual(original);
+  } finally {
+    await session.close();
+  }
+});
+
+test("a right click that comes before its figure is selected opens a menu that stays", async () => {
+  const session = await openForParity(pictured({ figure: { spec: ORDINARY, picture: "older" } }), "intro");
+  try {
+    const { page } = session;
+    // The click on the figure opens the drawing canvas, which selects the figure in a later task. A right
+    // click made while the app was busy arrives in between, so it is sent as soon as the canvas is there.
+    await page.evaluate(() => {
+      const observer = new MutationObserver(() => {
+        const canvas = document.querySelector(".overlay-canvas-bleed-surface:not(.background)");
+        const figure = canvas?.querySelector('[data-overlay-shape-id="figure"]')?.getBoundingClientRect();
+        if (!canvas || !figure) return;
+        observer.disconnect();
+        document.documentElement.dataset.selectedFirst = String(document.querySelector(".overlay-selection-box") !== null);
+        canvas.dispatchEvent(new MouseEvent("contextmenu", {
+          bubbles: true, cancelable: true, button: 2, clientX: figure.x + figure.width / 2, clientY: figure.y + figure.height / 2,
+        }));
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    });
+    await selectFigure(page, "figure");
+    await page.waitForTimeout(SETTLED_MS);
+    expect(await page.evaluate(() => document.documentElement.dataset.selectedFirst)).toBe("false");
+    await expect(page.getByRole("menuitem", { name: "PDFを書き出し", exact: true })).toBeVisible();
+  } finally {
+    await session.close();
+  }
+});

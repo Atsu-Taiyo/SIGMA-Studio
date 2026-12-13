@@ -10,7 +10,7 @@ import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createTranslator } from "@/lib/i18n";
 
 import { denseGraph3DSpec } from "../../../../tests/electron/pdf-dense-graph3d.fixture";
-import { Graph3DStill, isGraph3DPictureStale } from "./graph3d-still";
+import { Graph3DStill } from "./graph3d-still";
 import { PrintedSurfaceContext } from "./printed-surface-context";
 
 const spec = createGraph3DSpecPreset("revolution", buildGraph3DPresetNames(createTranslator("ja", "shape")));
@@ -56,6 +56,12 @@ describe("Graph3DStill", () => {
     expect(printed).toContain("data:image/svg+xml");
   });
 
+  it("shows a picture that does not say which figure it shows without calling it out of date", () => {
+    const shown = render(false, { ...shape, props: { ...shape.props, previewAssetId: "picture" } }, stored);
+    expect(shown).toContain(STORED_SRC);
+    expect(shown).not.toContain("overlay-graph3d-stale");
+  });
+
   it("prints the stored picture while it is up to date", () => {
     const current = {
       ...shape,
@@ -71,8 +77,6 @@ describe("Graph3DStill", () => {
       props: { ...shape.props, previewAssetId: "picture", previewSourceHash: getGraph3DPreviewSourceHash(spec) },
     };
     const speck = { ...stored, props: { ...stored.props, w: 3, h: 3 } } as OverlayAsset;
-    expect(isGraph3DPictureStale(current, stored)).toBe(false);
-    expect(isGraph3DPictureStale(current, speck)).toBe(true);
     expect(render(true, current, speck)).toContain("data:image/svg+xml");
   });
 
@@ -99,6 +103,17 @@ describe("Graph3DStill", () => {
       const blank = render(true, figure(tooDense));
       expect(blank).not.toContain("<img");
       expect(problems(blank)).toEqual([expect.stringContaining("空欄")]);
+    });
+
+    it("is not said to be redrawn on selection when it also lacks a part, which keeps the older picture", () => {
+      const broken = { ...denseGraph3DSpec().objects[0]!, id: "broken", name: "壊れた立体", inequalities: ["x^2+"] };
+      const thinShell = { ...broken, id: "shell", name: "薄い殻", resolution: 64, inequalities: ["x^2+y^2+z^2 <= 1", "x^2+y^2+z^2 >= 0.98"] };
+      const printed = (...objects: object[]) => problems(render(true, figure({ ...dense, objects } as typeof dense, "older"), stored));
+      expect(printed(thinShell)).toEqual([expect.stringMatching(/「薄い殻」の形.*図を選ぶと/u)]);
+      expect(printed(thinShell, broken)).toEqual([
+        expect.stringMatching(/「薄い殻」の形が正しく描けていません。$/u),
+        expect.stringContaining("「壊れた立体」"),
+      ]);
     });
 
     it("is not reported on the canvas, where the figure carries its own note", () => {

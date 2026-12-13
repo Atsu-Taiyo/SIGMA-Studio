@@ -42,7 +42,7 @@ interface OverlayShapeEditorHandlers {
     dataUrl: string,
     size: { width: number; height: number },
     sourceHash: string,
-    options: { animated: boolean },
+    options: { animated: boolean; complete: boolean },
   ) => void;
   onCreateChartFromTable: (shapeId: OverlayShapeId) => void;
   onTableChange: (shapeId: OverlayShapeId, table: SigmaTableSpec) => void;

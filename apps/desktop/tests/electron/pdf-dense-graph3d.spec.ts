@@ -117,8 +117,7 @@ async function selectFigure(page: Page): Promise<{ x: number; y: number }> {
   await page.keyboard.down(modifier);
   await page.mouse.click(centre.x, centre.y);
   await page.keyboard.up(modifier);
-  // The figure's live view is drawn before it is selected, and selecting it moves the focus, which closes
-  // a menu opened in between.
+  // The figure is selected only once its live view is drawn.
   await expect(page.locator(".overlay-selection-box .overlay-resize-handle").first()).toBeVisible({ timeout: 60_000 });
   return centre;
 }

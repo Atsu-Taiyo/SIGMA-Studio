@@ -8,12 +8,12 @@ const MAX_NAMED_PARTS = 3;
  * What is wrong with a printed 3D figure, one sentence for each thing the reader can act on.
  *
  * `keptPicture` is the stored picture the page shows instead of the drawing these problems are about:
- * `older` than the figure, or `undated`, when it may be the right one. Selecting a figure replaces its
- * picture for good, so no sentence may suggest that for an undated one.
+ * `older` than the figure, or `undated`, when it may be the right one. `selectingRedraws` is whether
+ * selecting the figure gives it a new picture: no sentence may suggest it when that would change nothing.
  */
 export function describeGraph3DStillProblems(
   problems: readonly Graph3DStillProblem[],
-  { keptPicture }: { keptPicture: "older" | "undated" | null },
+  { keptPicture, selectingRedraws }: { keptPicture: "older" | "undated" | null; selectingRedraws: boolean },
   t: Translate<"shape">,
 ): string[] {
   const parts = (names: string[]) => {
@@ -23,7 +23,7 @@ export function describeGraph3DStillProblems(
   };
 
   const outcome = t(keptPicture ? "graph3dStill.oldPicture" : "graph3dStill.blank");
-  const remedy = t(keptPicture === "undated" ? "graph3dStill.compare" : "graph3dStill.redraw");
+  const remedy = keptPicture === "undated" ? t("graph3dStill.compare") : selectingRedraws ? t("graph3dStill.redraw") : "";
   const rough: string[] = [];
   const unseen: string[] = [];
   const missing = new Map<string, string[]>();
@@ -45,7 +45,7 @@ export function describeGraph3DStillProblems(
   for (const [reason, names] of missing) {
     sentences.push(t(keptPicture ? "graph3dStill.missingKept" : "graph3dStill.missing", { parts: parts(names), reason, outcome }));
   }
-  return sentences;
+  return sentences.map((sentence) => sentence.trimEnd());
 }
 
 function describeReason({ code, params }: Extract<Graph3DStillProblem, { kind: "missing" }>, t: Translate<"shape">): string {

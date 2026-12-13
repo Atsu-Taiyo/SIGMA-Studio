@@ -144,7 +144,7 @@ drawingからrendering coreへの依存は公開入口の純粋なhelperに限�
   drag listenerは文書切替・unmount時に無効化し、純粋modelやPDF用の別ページ割りを作りません。
 
 - overlayのread-only shape rendererとinteractive shape editorは別moduleにします。`shape-renderer.tsx`、`text-shape-editor.tsx`、`table-shape-editor.tsx`から`OverlayCanvasEditorClient.tsx`への逆importは禁止し、canvas controllerだけが各Viewを組み立てます。
-- 3D spec・cameraの更新、preview hashの検査、配置更新、設定パネルへの選択通知の発行と終了時クリアは`overlay-canvas/use-graph3d-controller.ts`が所有します。canvasから最新snapshotのrefと保存・履歴callbackを受け、camera操作と派生previewを同じUndo区間に保ちます。
+- 3D spec・cameraの更新、preview hashの検査、配置更新、設定パネルへの選択通知の発行と終了時クリアは`overlay-canvas/use-graph3d-controller.ts`が所有します。canvasから最新snapshotのrefと保存・履歴callbackを受け、camera操作と派生previewを同じUndo区間に保ちます。保存済みの絵を撮った絵に替えてよいかは`overlay-canvas/graph3d-picture.ts`だけで決めます。
 - `EditorShell.tsx`はcomposition rootとして残し、素材取得、toolbar正規化、page navigation、workspace request、ブロックスタイル変換など単独で検証できるapplication logicは`components/editor/editor-shell/`へ切り出します。
 - コメントCRUDのUI協調は`editor-shell/use-comment-actions.ts`、AI宛コメントのprovider実行は`features/ai-edit/application/use-comment-ai-run.ts`が担当します。コメントの純粋な変更は`features/document`に残し、hostのcommitを通して履歴・保存へ反映します。
 - AI提案の適用・拒否・復元・取消とfeedbackは`features/ai-edit/application/use-ai-proposal-actions.ts`に置きます。保存待ち、busy区間、render時の対象一覧と実行時の最新ref、部分成功後の復旧順を保持し、文書採用・Undo・revision更新はEditorShellのcallbackへ委ねます。公開Editorでは同じexportをAI無効adapterに差し替えます。

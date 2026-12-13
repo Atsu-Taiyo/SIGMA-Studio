@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 
 import {
   SELECT_OVERLAY_GRAPH3D_EVENT,
@@ -20,6 +20,7 @@ import type {
 import { getGraph3DPreviewSourceHash, getShapeBounds } from "@/features/drawing";
 
 import type { OverlayChangeOptions } from "../page-overlay-types";
+import { changeGraph3DSpec, mayReplaceGraph3DPicture, readGraph3DPictureState } from "./graph3d-picture";
 import { normalizeOverlayGroups } from "./grouping";
 import { createOverlayAssetId, createOverlayShapeId } from "./ids";
 import type { OverlayInteractionAction } from "./interaction-mode";
@@ -41,6 +42,9 @@ interface Graph3DControllerDependencies {
   tShape: (key: "graph3d.animationFileName" | "graph3d.previewFileName") => string;
 }
 
+/** Pictures replaced one after another are one undo step: selecting a figure can draw several again. */
+const PICTURE_HISTORY_GROUP = "graph3d-picture";
+
 /** 3D 教材の編集、派生画像の保存、配置と設定パネル通知を canvas の状態へ接続する。 */
 export function useOverlayGraph3DController({
   shapes,
@@ -58,14 +62,35 @@ export function useOverlayGraph3DController({
   transitionMode,
   tShape,
 }: Graph3DControllerDependencies) {
+  /** What each figure was last changed to here: the step of that change holds the picture it had before. */
+  const changedToRef = useRef(new Map<OverlayShapeId, string>());
+  /** What each figure was when it had a picture of itself here. */
+  const picturedAsRef = useRef(new Map<OverlayShapeId, Set<string>>());
+  const readShapesRef = useRef(new WeakSet<OverlayShape>());
+
+  useEffect(() => {
+    for (const shape of shapes) {
+      if (shape.type !== "graph3dShape" || readShapesRef.current.has(shape)) continue;
+      readShapesRef.current.add(shape);
+      const picture = assetsRef.current[shape.props.previewAssetId ?? ""];
+      if (readGraph3DPictureState(shape, picture) !== "current") continue;
+      const hashes = picturedAsRef.current.get(shape.id) ?? new Set();
+      picturedAsRef.current.set(shape.id, hashes.add(getGraph3DPreviewSourceHash(shape.props.spec)));
+    }
+  }, [assetsRef, shapes]);
+
   const handleGraph3DSpecChange = useCallback((
     shapeId: OverlayShapeId,
     nextSpec: OverlayGraph3DShape["props"]["spec"],
     options?: { save?: boolean },
   ) => {
+    const sourceHash = getGraph3DPreviewSourceHash(nextSpec);
+    changedToRef.current.set(shapeId, sourceHash);
+    // The author's change asks for a new picture, whatever an undo brought back before it.
+    picturedAsRef.current.get(shapeId)?.delete(sourceHash);
     setShapes((current) => {
       const next = current.map((shape) => shape.id === shapeId && shape.type === "graph3dShape"
-        ? { ...shape, props: { ...shape.props, spec: nextSpec } }
+        ? changeGraph3DSpec(shape, nextSpec)
         : shape);
       shapesRef.current = next;
       return next;
@@ -120,7 +145,7 @@ export function useOverlayGraph3DController({
     dataUrl: string,
     size: { width: number; height: number },
     renderedSourceHash: string,
-    options: { animated: boolean },
+    options: { animated: boolean; complete: boolean },
   ) => {
     const currentShape = shapesRef.current.find((shape): shape is OverlayGraph3DShape => (
       shape.id === shapeId && shape.type === "graph3dShape"
@@ -131,11 +156,12 @@ export function useOverlayGraph3DController({
     // never label an older bitmap with the newer spec's hash.
     if (renderedSourceHash !== previewSourceHash) return;
     const assetId = currentShape.props.previewAssetId ?? `asset_graph3d_preview_${shapeId}`;
-    const currentAsset = assetsRef.current[assetId];
-    if (
-      currentAsset?.props.src === dataUrl &&
-      currentShape.props.previewSourceHash === previewSourceHash
-    ) return;
+    const stored = currentShape.props.previewAssetId ? assetsRef.current[assetId] : undefined;
+    if (!mayReplaceGraph3DPicture(currentShape, stored, { ...size, ...options })) return;
+    const replacesOlder = stored !== undefined && readGraph3DPictureState(currentShape, stored) === "older";
+    // This very figure had its picture here, so an undo brought the older one back. Replacing it again would
+    // leave no way to keep it, and drop the redo branch every time.
+    if (replacesOlder && picturedAsRef.current.get(shapeId)?.has(previewSourceHash)) return;
     const fileSize = Math.max(0, Math.floor((dataUrl.split(",")[1]?.length ?? 0) * 0.75));
     const asset: OverlayAsset = {
       id: assetId,
@@ -174,11 +200,12 @@ export function useOverlayGraph3DController({
       explicitlySavedShapeStatesRef.current.add(next);
       return next;
     });
-    // The PNG is derived from the spec, not something the user did: it folds into the edit that
-    // changed the spec instead of becoming its own undo step. Recording it would also make undo
-    // unusable — restoring a state whose PNG is one edit behind puts the live window back on
-    // screen, which captures again, records again, and drops the redo branch every time.
-    queueOverlaySave({ history: "coalesce" });
+    // The picture is derived from the spec, not something the user did: it folds into the edit that
+    // changed the spec instead of becoming its own undo step, and that step holds the picture it
+    // replaces. Without such an edit no step holds an older picture, so replacing it is one of its own.
+    queueOverlaySave(replacesOlder && changedToRef.current.get(shapeId) !== previewSourceHash
+      ? { historyGroup: PICTURE_HISTORY_GROUP }
+      : { history: "coalesce" });
   }, [assetsRef, explicitlySavedShapeStatesRef, queueOverlaySave, setAssets, setShapes, shapesRef, tShape]);
 
   /**

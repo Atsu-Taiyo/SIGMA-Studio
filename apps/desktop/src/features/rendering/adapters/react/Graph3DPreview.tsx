@@ -46,6 +46,7 @@ import {
   graph3DRotationExpression,
   graph3DVectorExpression,
   getGraph3DPreviewSourceHash,
+  isGraph3DSceneComplete,
   resolveGraph3DSceneAnnotations,
   snapGraph3DRotationAngle,
   type Graph3DPoint3,
@@ -56,6 +57,7 @@ import {
 import {
   createGraph3DDisplayAnnotations,
   encodeApng,
+  GRAPH3D_DEFAULT_FOV_DEGREES,
   projectGraph3DLabel,
   type ApngAnimationFrame,
   type Graph3DDisplayAnnotation,
@@ -171,7 +173,8 @@ export interface Graph3DPreviewProps {
     dataUrl: string,
     size: { width: number; height: number },
     sourceHash: string,
-    options: { animated: boolean },
+    /** `complete`: every part of the figure is in the picture. */
+    options: { animated: boolean; complete: boolean },
   ) => void;
 }
 
@@ -323,11 +326,13 @@ export function Graph3DPreview({
 
     let captureGeneration = 0;
     let disposed = false;
+    /** A browser keeps a limited number of contexts alive, and a lost one gives an empty picture. */
+    const isContextLost = () => renderer.getContext().isContextLost();
     const captureStill = (generation: number) => {
       // Not the viewport's size: the capture owed on unmount is taken after React has put the viewport
       // out of the page, where it measures 0 and a 3px picture would replace the good one.
       const { x: width, y: height } = renderer.getSize(new Vector2());
-      if (width <= 1 || height <= 1) return;
+      if (width <= 1 || height <= 1 || isContextLost()) return;
       const gizmo = runtimeRef.current?.gizmoGroup;
       if (gizmo) gizmo.visible = false;
       // The capture is deliberately taken above the display density: it is what an unselected
@@ -343,7 +348,8 @@ export function Graph3DPreview({
         }
         // Labels remain a TeX DOM layer in both interactive and static views. Baking a plain-text
         // fallback into the PNG made an unselected shape lose fractions, roots, and superscripts.
-        const renderedParameters = runtimeRef.current?.geometry.parameters ?? {};
+        const renderedScene = runtimeRef.current?.geometry;
+        const renderedParameters = renderedScene?.parameters ?? {};
         const renderedSpec: Graph3DSpec = {
           ...specRef.current,
           parameters: specRef.current.parameters.map((parameter) => ({
@@ -353,9 +359,10 @@ export function Graph3DPreview({
         };
         const size = { width: renderer.domElement.width, height: renderer.domElement.height };
         const sourceHash = getGraph3DPreviewSourceHash(renderedSpec);
+        const complete = renderedScene !== undefined && isGraph3DSceneComplete(renderedScene);
         const deliver = (dataUrl: string) => {
           if (generation !== captureGeneration) return;
-          callbacksRef.current.onPreviewReady?.(dataUrl, size, sourceHash, { animated: false });
+          callbacksRef.current.onPreviewReady?.(dataUrl, size, sourceHash, { animated: false, complete });
         };
         // PNG encoding is expensive at the supersampled size. `toBlob` lets the browser encode
         // asynchronously, leaving pointer and animation frames responsive.
@@ -440,7 +447,7 @@ export function Graph3DPreview({
           // Hand the main thread back between frames so typing and pointer work stay responsive.
           await new Promise((resolve) => { setTimeout(resolve, 0); });
         }
-        if (disposed || generation !== captureGeneration) return true;
+        if (disposed || generation !== captureGeneration || isContextLost()) return true;
         const bytes = await encodeApng({ width: pixelWidth, height: pixelHeight, frames });
         if (disposed || generation !== captureGeneration) return true;
         const dataUrl = await blobToDataUrl(new Blob([bytes], { type: "image/png" }));
@@ -449,7 +456,7 @@ export function Graph3DPreview({
           dataUrl,
           { width: pixelWidth, height: pixelHeight },
           sourceHash,
-          { animated: true },
+          { animated: true, complete: isGraph3DSceneComplete(authoredGeometry) },
         );
         return true;
       } catch {
@@ -565,7 +572,9 @@ export function Graph3DPreview({
     const handleInteractionEnd = () => {
       cameraInteractingRef.current = false;
       callbacksRef.current.onInteractionChange?.(false);
-      callbacksRef.current.onCameraChange?.(readThreeGraph3DCamera(camera, controls, cameraSpecRef.current));
+      // A click that only picks a solid ends here too, with the camera where it was.
+      const nextCamera = readThreeGraph3DCamera(camera, controls, cameraSpecRef.current);
+      if (!isThreeGraph3DCameraAt(nextCamera, cameraSpecRef.current)) callbacksRef.current.onCameraChange?.(nextCamera);
       render();
       scheduleCapture();
     };
@@ -669,7 +678,7 @@ export function Graph3DPreview({
     // While OrbitControls owns the camera, unrelated spec writes (adding/removing an object or an
     // animation tick being saved) may echo the last persisted camera. Applying that stale value
     // mid-drag makes the viewpoint jump. A semantically unchanged echo is skipped after the drag.
-    if (cameraInteractingRef.current || graph3DCamerasApproximatelyEqual(
+    if (cameraInteractingRef.current || isThreeGraph3DCameraAt(
       readThreeGraph3DCamera(runtime.camera, runtime.controls, spec.camera),
       spec.camera,
     )) return;
@@ -677,7 +686,7 @@ export function Graph3DPreview({
     runtime.camera.up.set(spec.camera.up.x, spec.camera.up.y, spec.camera.up.z);
     runtime.controls.target.set(spec.camera.target.x, spec.camera.target.y, spec.camera.target.z);
     if (runtime.camera instanceof PerspectiveCamera) {
-      runtime.camera.fov = spec.camera.fov ?? 45;
+      runtime.camera.fov = spec.camera.fov ?? GRAPH3D_DEFAULT_FOV_DEGREES;
       runtime.camera.updateProjectionMatrix();
     } else if (runtime.camera instanceof OrthographicCamera) {
       runtime.camera.zoom = spec.camera.zoom ?? 1;
@@ -795,17 +804,18 @@ function readThreeGraph3DCamera(
   };
 }
 
-function graph3DCamerasApproximatelyEqual(left: Graph3DCamera, right: Graph3DCamera): boolean {
-  const close = (a: number | undefined, b: number | undefined) => Math.abs((a ?? 0) - (b ?? 0)) <= 1e-7;
+/** Whether the camera read off the live view is the authored one, whose `fov` and `zoom` may be left out. */
+function isThreeGraph3DCameraAt(live: Graph3DCamera, authored: Graph3DCamera): boolean {
+  const close = (a: number, b: number) => Math.abs(a - b) <= 1e-7;
   const vectorClose = (a: Graph3DCamera["position"], b: Graph3DCamera["position"]) => (
     close(a.x, b.x) && close(a.y, b.y) && close(a.z, b.z)
   );
-  return left.projection === right.projection
-    && vectorClose(left.position, right.position)
-    && vectorClose(left.target, right.target)
-    && vectorClose(left.up, right.up)
-    && close(left.fov, right.fov)
-    && close(left.zoom, right.zoom);
+  return live.projection === authored.projection
+    && vectorClose(live.position, authored.position)
+    && vectorClose(live.target, authored.target)
+    && vectorClose(live.up, authored.up)
+    && (live.fov === undefined || close(live.fov, authored.fov ?? GRAPH3D_DEFAULT_FOV_DEGREES))
+    && (live.zoom === undefined || close(live.zoom, authored.zoom ?? 1));
 }
 
 function syncGraph3DObjectGizmo(

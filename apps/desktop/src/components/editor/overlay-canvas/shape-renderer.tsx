@@ -53,7 +53,8 @@ import type { OriginPickPreview } from "./shape-editors";
 import { getImageCropCss } from "./image-crop";
 import { OverlayImagePreviewContext } from "./image-preview-context";
 import type { OverlayShapeDecoration } from "./editor-extension";
-import { Graph3DStill, isGraph3DPictureStale } from "./graph3d-still";
+import { isGraph3DPictureDue, readGraph3DPictureState } from "./graph3d-picture";
+import { Graph3DStill } from "./graph3d-still";
 import { getAxisAlignedRotatedBounds } from "./math";
 import {
   dashToStrokeDasharray,
@@ -832,14 +833,13 @@ export function ShapeBody({
     const previewAsset = shape.props.previewAssetId
       ? assets[shape.props.previewAssetId]
       : undefined;
-    const previewStale = isGraph3DPictureStale(shape, previewAsset);
     return (
       <div
         className="graph3d-shape overlay-graph3d-shape"
         data-testid="overlay-graph3d"
         style={{ width: shape.props.w, height: shape.props.h }}
       >
-        {editorRenderers && (editing || previewStale || !previewAsset) ? (
+        {editorRenderers && (editing || isGraph3DPictureDue(readGraph3DPictureState(shape, previewAsset))) ? (
           editorRenderers.renderGraph3DEditor({ interactive: editing, shape })
         ) : (
           <Graph3DStill shape={shape} picture={previewAsset} />

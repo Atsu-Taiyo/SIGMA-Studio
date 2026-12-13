@@ -23,6 +23,7 @@ import {
 } from "./graph3d-plane";
 import {
   getGraph3DIntersectionGeometry,
+  getGraph3DIntersectionMesh,
   type Graph3DIntersectionGeometry,
 } from "./graph3d-solid";
 import type { MathExpressionVariables } from "./math-expression";
@@ -99,6 +100,23 @@ export interface Graph3DSceneGeometry {
   intersections: Graph3DSceneIntersection[];
   annotations: Graph3DSceneAnnotation[];
   issues: Graph3DSceneBuildIssue[];
+}
+
+/** The parts of a computed scene that have nothing to draw. */
+export function listEmptyGraph3DParts(scene: Graph3DSceneGeometry): Array<{ scope: "object" | "region"; id: string }> {
+  const isEmpty = (mesh: Graph3DMeshGeometry | null) => !mesh || mesh.positions.length === 0;
+  return [
+    ...scene.objects.filter(({ geometry }) => isEmpty(geometry)).map(({ objectId }) => ({ scope: "object" as const, id: objectId })),
+    ...scene.intersections.filter(({ geometry }) => isEmpty(getGraph3DIntersectionMesh(geometry))).map(({ regionId }) => ({ scope: "region" as const, id: regionId })),
+  ];
+}
+
+/**
+ * Whether a scene computed as it was authored has every part of the figure. Solids that share nothing are
+ * an ordinary figure; a formula that cannot be computed, or holds nowhere, is not.
+ */
+export function isGraph3DSceneComplete(scene: Graph3DSceneGeometry): boolean {
+  return scene.issues.length === 0 && listEmptyGraph3DParts(scene).every(({ scope }) => scope === "region");
 }
 
 export type Graph3DRenderQuality = "full" | "balanced" | "lightweight";

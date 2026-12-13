@@ -25,7 +25,6 @@ import {
   getBlockArrowPolygonPoints,
   getCalloutPath,
   getCalloutTextRect,
-  buildGraph3DSceneGeometry,
   getCroppedImageLayout,
   getGraphRenderLayout,
   getImageCoverCrop,
@@ -47,6 +46,7 @@ import {
   normalizeLineKind,
   normalizePositiveAngle,
   normalizeRegularPolygonSides,
+  resolveGraph3DSceneAnnotations,
   resolveShapeAnchorPositions,
   TEXT_SHAPE_LINE_HEIGHT,
   trimPolylinePoints,
@@ -496,10 +496,9 @@ function graph3DLabelsToSvg(
   shape: Extract<OverlayShape, { type: "graph3dShape" }>,
   renderers: OverlaySvgRenderers,
 ): string {
-  const geometry = buildGraph3DSceneGeometry(shape.props.spec);
   const annotations = createGraph3DDisplayAnnotations(
     shape.props.spec,
-    geometry.annotations,
+    resolveGraph3DSceneAnnotations(shape.props.spec),
     getGraph3DAxisColors(shape.props.spec.view),
   );
   const labelWidth = 112;

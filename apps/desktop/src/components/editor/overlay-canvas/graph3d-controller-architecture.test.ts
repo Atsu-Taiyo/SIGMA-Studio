@@ -18,6 +18,7 @@ describe("Graph3D controller boundary", () => {
       "@/components/editor/Graph3DSettingsPanel",
       "@/components/editor/graph3d-animation-preview",
       "@/components/editor/page-overlay-types",
+      "@/components/editor/overlay-canvas/graph3d-picture",
       "@/components/editor/overlay-canvas/grouping",
       "@/components/editor/overlay-canvas/ids",
       "@/components/editor/overlay-canvas/interaction-mode",

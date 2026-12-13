@@ -34,6 +34,7 @@ import {
   type RichBlock,
   type SectionNode,
 } from "@/features/document";
+import { getGraph3DPreviewSourceHash } from "@/features/drawing";
 
 export const EDITOR_CLIPBOARD_MIME = "application/x-sigma-studio";
 export const EDITOR_TEXT_SLICE_MIME = "application/x-sigma-studio-text-slice";
@@ -761,7 +762,12 @@ function cloneOverlayShapeForPaste(
   if (next.type === "image") {
     next.props.assetId = assetIdMap.get(next.props.assetId) ?? next.props.assetId;
   } else if (next.type === "graph3dShape") {
-    next.props.spec = cloneGraph3DSpecForPaste(next.props.spec);
+    const spec = cloneGraph3DSpecForPaste(next.props.spec);
+    // Only ids changed, so a picture of the copied figure is one of the copy as well.
+    if (next.props.previewSourceHash === getGraph3DPreviewSourceHash(next.props.spec)) {
+      next.props.previewSourceHash = getGraph3DPreviewSourceHash(spec);
+    }
+    next.props.spec = spec;
     if (next.props.previewAssetId) {
       next.props.previewAssetId = assetIdMap.get(next.props.previewAssetId) ?? next.props.previewAssetId;
     }
