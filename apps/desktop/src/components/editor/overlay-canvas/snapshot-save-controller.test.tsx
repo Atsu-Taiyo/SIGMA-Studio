@@ -2,6 +2,9 @@
 import type { MeasuredBlock } from "./anchor";
 import { createResolvedOverlayView } from "./view-cache";
 import { mergeOverlaySnapshot, type PageOverlay } from "@/features/document";
+import { createGraph3DSpecPreset } from "@/features/drawing";
+import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
+import { createTranslator } from "@/lib/i18n";
 import type { Editor } from "@tiptap/core";
 import { act, useCallback, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -63,6 +66,39 @@ const chartShape = {
   id: "chart", type: "chartShape", x: 0, y: 200,
   props: { w: 200, h: 130, spec: { version: 1, kind: "bar", orientation: "columns", headerRow: true, labelColumn: true, legend: true, seriesColors: {} }, sourceTableShapeId: "table", dataSnapshot: STALE_CHART_DATA },
 } as unknown as OverlayShape;
+
+describe("the picture of a 3D figure", () => {
+  const picture = { id: "picture", type: "image", props: { w: 320, h: 240, name: "図", src: "data:image/png;base64,AAAA", isAnimated: false, mimeType: "image/png", fileSize: 3 } };
+  const spec = createGraph3DSpecPreset("revolution", buildGraph3DPresetNames(createTranslator("ja", "shape")));
+  const figure = (w: number, h: number) => ({
+    id: "figure", type: "graph3dShape", x: 0, y: 0, props: { w, h, previewAssetId: "picture", spec },
+  }) as OverlayShape;
+
+  it("is recorded as made before the resize that is saved, and an undo is no resize", async () => {
+    const source = (shapes: OverlayShape[]) => ({ overlaySnapshot: { version: 1, shapes, assets: { picture } } }) as PageOverlay;
+    const h = harness(); await h.render(source([figure(160, 120)]));
+    const resize = async (w: number, height: number) => {
+      await act(async () => {
+        const next = [figure(w, height)];
+        h.current().shapesRef.current = next;
+        h.current().setShapes(next);
+      });
+      await act(async () => vi.advanceTimersByTime(500));
+      return h.changed.mock.calls.at(-1)![0].overlaySnapshot!.shapes[0]!.props as { previewSourceHash?: string };
+    };
+    expect((await resize(320, 240)).previewSourceHash).toBeUndefined();
+    expect((await resize(400, 240)).previewSourceHash).toBe("before-reshape");
+    // The rest of a drag that was saved on its way.
+    expect((await resize(500, 240)).previewSourceHash).toBe("before-reshape");
+    expect(h.changed).toHaveBeenCalledTimes(3);
+
+    await h.render(source([figure(160, 120)]), 1);
+    await act(async () => vi.advanceTimersByTime(500));
+    expect(h.current().shapes[0]!.props).not.toHaveProperty("previewSourceHash");
+    expect(h.changed).toHaveBeenCalledTimes(3);
+    await act(async () => h.root.unmount());
+  });
+});
 
 describe("a shape a feature preserves", () => {
   it("keeps its chart data as saved when the visible source table is edited (the save is not refused)", async () => {

@@ -38,6 +38,7 @@ import {
   graph3DPointerRotationStep,
   buildGraph3DSceneGeometry,
   createGraph3DRenderSpec,
+  findGraph3DAnimationStart,
   evaluateGraph3DObjectRotation,
   evaluateGraph3DObjectScale,
   evaluateGraph3DObjectTranslation,
@@ -162,6 +163,11 @@ export interface Graph3DPreviewProps {
    * until the panel closes, which is also what keeps this window mounted until then.
    */
   deferAnimationCapture?: boolean;
+  /**
+   * What the stored picture says it is of. A change of it can outdate the picture with the spec as it was,
+   * so it asks for another.
+   */
+  storedSourceHash?: string;
   onCameraChange?: (camera: Graph3DCamera) => void;
   onObjectRotationChange?: (objectId: string, rotation: Graph3DExpressionVector3) => void;
   onObjectTransformChange?: (
@@ -185,6 +191,7 @@ export function Graph3DPreview({
   parameterOverrides,
   animationPlaying = false,
   deferAnimationCapture = false,
+  storedSourceHash,
   onCameraChange,
   onObjectRotationChange,
   onObjectTransformChange,
@@ -393,6 +400,9 @@ export function Graph3DPreview({
     /**
      * Writes the material as an animated PNG: one frame per sampled instant of the authored
      * animation, the first of which doubles as the plain picture print and the SVG export read.
+     * The loop has no beginning to the eye, so it is written from a frame that has the whole figure:
+     * a parameter may start where there is nothing of it yet. When only the authored values have all of
+     * it, the still of those is taken instead.
      *
      * The scene itself is stepped through the animation to take the frames — the live canvas plays
      * the loop once while it is captured — and is put back on the authored geometry afterwards.
@@ -440,14 +450,20 @@ export function Graph3DPreview({
           return new Uint8Array(pixels.buffer as ArrayBuffer, pixels.byteOffset, pixels.byteLength);
         };
         const frames: ApngAnimationFrame[] = [];
+        const whole: number[] = [];
         for (const frame of timeline.frames) {
           if (disposed || generation !== captureGeneration) return true;
-          paint(buildGraph3DSceneGeometry(captureSpec, frame.overrides));
+          const geometry = buildGraph3DSceneGeometry(captureSpec, frame.overrides);
+          paint(geometry);
+          if (isGraph3DSceneComplete(geometry)) whole.push(frames.length);
           frames.push({ data: readFrame(), delayMs: frame.delayMs });
           // Hand the main thread back between frames so typing and pointer work stay responsive.
           await new Promise((resolve) => { setTimeout(resolve, 0); });
         }
         if (disposed || generation !== captureGeneration || isContextLost()) return true;
+        const start = findGraph3DAnimationStart(captureSpec, timeline, whole);
+        if (start === null && isGraph3DSceneComplete(authoredGeometry)) return false;
+        if (start) frames.push(...frames.splice(0, start));
         const bytes = await encodeApng({ width: pixelWidth, height: pixelHeight, frames });
         if (disposed || generation !== captureGeneration) return true;
         const dataUrl = await blobToDataUrl(new Blob([bytes], { type: "image/png" }));
@@ -456,7 +472,7 @@ export function Graph3DPreview({
           dataUrl,
           { width: pixelWidth, height: pixelHeight },
           sourceHash,
-          { animated: true, complete: isGraph3DSceneComplete(authoredGeometry) },
+          { animated: true, complete: start !== null },
         );
         return true;
       } catch {
@@ -561,9 +577,11 @@ export function Graph3DPreview({
         readPaintedScale(viewport),
       );
       if (renderer.getPixelRatio() !== pixelRatio) renderer.setPixelRatio(pixelRatio);
+      const previous = renderer.getSize(new Vector2());
       renderer.setSize(width, height, false);
       updateThreeGraph3DCameraAspect(camera, width / height);
       render();
+      if (previous.x !== width || previous.y !== height) scheduleCapture();
     };
     const handleInteractionStart = () => {
       cameraInteractingRef.current = true;
@@ -651,6 +669,11 @@ export function Graph3DPreview({
     if (animationPlaying) runtime.cancelCapture();
     else runtime.scheduleCapture();
   }, [animationPlaying]);
+
+  useEffect(() => {
+    const runtime = runtimeRef.current;
+    if (runtime && storedSourceHash !== getGraph3DPreviewSourceHash(specRef.current)) runtime.scheduleCapture();
+  }, [storedSourceHash]);
 
   useEffect(() => {
     if (deferAnimationCapture) return;

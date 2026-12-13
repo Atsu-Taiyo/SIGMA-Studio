@@ -98,7 +98,8 @@ describe("Graph3DStill", () => {
     it("is reported when no density fits, with what is printed instead", () => {
       const old = render(true, figure(tooDense, "older"), stored);
       expect(old).toContain(STORED_SRC);
-      expect(problems(old)).toEqual([expect.stringMatching(/前に保存した絵.*図を選ぶと/u)]);
+      // Nor can the canvas draw it, so nobody is sent there.
+      expect(problems(old)).toEqual([expect.stringMatching(/前に保存した絵を使っています。$/u)]);
 
       const blank = render(true, figure(tooDense));
       expect(blank).not.toContain("<img");
@@ -158,6 +159,39 @@ describe("Graph3DStill", () => {
       expect(printed).toContain("data:image/svg+xml");
       expect(printed).not.toContain(STORED_SRC);
       expect(problems(printed)).toEqual([]);
+    });
+  });
+
+  describe("a figure given a box of other proportions than its picture", () => {
+    const wide = (hash: string | undefined, current: typeof spec): OverlayGraph3DShape => ({
+      ...shape, props: { w: 260, h: 120, spec: current, previewAssetId: "picture", ...(hash ? { previewSourceHash: hash } : {}) },
+    });
+    const uncomputable = { ...spec, regions: [], annotations: [], objects: [{ ...denseGraph3DSpec().objects[0]!, inequalities: ["x^2+"] }] } as typeof spec;
+    const frameOf = (markup: string) => {
+      const image = new DOMParser().parseFromString(markup, "text/html").querySelector<HTMLElement>("img")!;
+      const { left, top, width, height } = image.parentElement!.style;
+      return { left, top, width, height };
+    };
+
+    it("shows all of the one it has, on paper as on the canvas, when no better one can be drawn", () => {
+      for (const printed of [true, false]) {
+        const markup = render(printed, wide("before-reshape", uncomputable), stored);
+        expect(markup).toContain(STORED_SRC);
+        expect(frameOf(markup)).toEqual({ left: "50px", top: "0px", width: "160px", height: "120px" });
+        expect(markup).not.toContain("overlay-graph3d-stale");
+      }
+      expect(problems(render(true, wide("before-reshape", uncomputable), stored))).toEqual([expect.stringContaining("前に保存した絵を使っています")]);
+    });
+
+    it("is printed for that box when it can be drawn", () => {
+      const printed = render(true, wide("before-reshape", spec), stored);
+      expect(printed).toContain("data:image/svg+xml");
+      expect(printed).not.toContain(STORED_SRC);
+      expect(frameOf(printed).width).toBe("");
+    });
+
+    it("has its picture fill the box it was made for", () => {
+      expect(frameOf(render(false, { ...shape, props: { ...shape.props, previewAssetId: "picture" } }, stored)).width).toBe("");
     });
   });
 

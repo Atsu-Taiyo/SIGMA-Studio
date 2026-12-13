@@ -17,6 +17,7 @@ import {
 import type { PendingOverlaySave } from "./pending-save";
 import { mergePendingOverlaySave } from "./pending-save";
 import type { MeasuredBlock } from "./anchor";
+import { outdateReshapedGraph3DPictures } from "./graph3d-picture";
 import { keepPreservedShapes } from "./reanchor-model";
 import { reanchorShapesAgainstCanvas } from "./snapshot-anchors";
 import type {
@@ -87,7 +88,9 @@ export function useOverlaySaveController({
     // each path that can change or delete a table. Copy-on-write: an unchanged document keeps its
     // array identity and no save is queued. A preserved shape keeps its saved chart data like its
     // anchor (a derived rewrite of a hidden shape gets the whole save refused).
-    const synced = keepPreservedShapes(reanchored, syncChartDataSnapshots(reanchored), getPreservedShapeIds());
+    const charted = keepPreservedShapes(reanchored, syncChartDataSnapshots(reanchored), getPreservedShapeIds());
+    // The same point sees every resize, and only once its drag has come to rest.
+    const synced = outdateReshapedGraph3DPictures(overlayBaseRef.current, charted, assetsRef.current);
     if (synced !== shapesRef.current) {
       shapesRef.current = synced;
       suppressNextSaveRef.current = true;

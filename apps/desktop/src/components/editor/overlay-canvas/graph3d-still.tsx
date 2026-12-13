@@ -11,7 +11,13 @@ import {
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { FIGURE_PROBLEMS_ATTRIBUTE } from "@/lib/figure-problems";
 
-import { isGraph3DPictureDue, readGraph3DPictureState, type Graph3DPictureState } from "./graph3d-picture";
+import {
+  isGraph3DPictureDue,
+  isGraph3DPictureBroughtBack,
+  placeGraph3DPicture,
+  readGraph3DPictureState,
+  type Graph3DPictureState,
+} from "./graph3d-picture";
 import { describeGraph3DStillProblems } from "./graph3d-still-problems";
 import { PrintedSurfaceContext } from "./printed-surface-context";
 
@@ -25,6 +31,7 @@ const PRINTED_DRAWING: Record<Graph3DPictureState, typeof drawGraph3DStill | nul
   none: drawGraph3DStill,
   undated: drawGraph3DStillAsAuthored,
   older: drawGraph3DStill,
+  reshaped: drawGraph3DStillAsAuthored,
   current: null,
 };
 
@@ -45,10 +52,11 @@ export function Graph3DStill({ shape, picture: stored }: {
   );
   const src = printing?.src ?? picture?.props.src;
   // An up-to-date picture can lack a part as well, but it is not an earlier one.
-  const keptPicture = !printing?.src && (state === "undated" || state === "older") ? state : null;
-  // `mayReplaceGraph3DPicture`: an older picture does not give way to one that lacks a part.
-  const selectingRedraws = isGraph3DPictureDue(state)
-    && !(state === "older" && printing?.problems.some(({ kind }) => kind === "missing" || kind === "unseen"));
+  const keptPicture = printing?.src || state === "none" || state === "current" ? null : state === "older" ? "older" : "undated";
+  // `mayReplaceGraph3DPicture`: a picture does not give way to one that lacks a part, nor twice.
+  const selectingRedraws = isGraph3DPictureDue(state, spec) && !(picture && (
+    isGraph3DPictureBroughtBack(shape) || printing?.problems.some(({ kind }) => kind === "missing" || kind === "unseen")
+  ));
   const problems = printing
     ? describeGraph3DStillProblems(printing.problems, { keptPicture, selectingRedraws }, tShape)
     : [];
@@ -64,9 +72,10 @@ export function Graph3DStill({ shape, picture: stored }: {
       </div>
     );
   }
-  return (
+  // A drawing is made for the box; a stored picture may be of the box before it was reshaped.
+  const place = !printing?.src && picture ? placeGraph3DPicture(shape.props, picture.props) : null;
+  const drawn = (
     <>
-      {report}
       {/* Derived data URLs are already canonical local assets; Next image optimization cannot improve them. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
@@ -75,7 +84,15 @@ export function Graph3DStill({ shape, picture: stored }: {
         src={src}
         style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }}
       />
-      <Graph3DStaticLabelOverlay spec={spec} width={w} height={h} />
+      <Graph3DStaticLabelOverlay spec={spec} width={place?.w ?? w} height={place?.h ?? h} />
+    </>
+  );
+  return (
+    <>
+      {report}
+      {place ? (
+        <div style={{ position: "absolute", left: place.x, top: place.y, width: place.w, height: place.h }}>{drawn}</div>
+      ) : drawn}
       {state === "older" && !printed && <span className="overlay-graph3d-stale">{tShape("graph3d.previewWaiting")}</span>}
     </>
   );

@@ -1,9 +1,11 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { Graph3DSpec, OverlayGraph3DShape, SigmaDocument } from "@/features/document";
 import { denseGraph3DSpec, graph3DMaterial } from "./pdf-dense-graph3d.fixture";
-import { openForParity } from "./pdf-parity-session";
+import { readInk } from "./pdf-dense-graph3d.ink";
+import { inspectPdf } from "./pdf-parity-metrics";
+import { openForParity, openPreviewAndExportTwice } from "./pdf-parity-session";
 import { handleSessionPrompts } from "./session-prompts";
 
 /**
@@ -31,6 +33,20 @@ const solid = (inequality: string): Graph3DSpec => {
 const ORDINARY = solid("x^2+y^2+z^2 <= 1");
 const UNCOMPUTABLE = solid("x^2+sin( <= 1");
 const NO_SOLUTION = solid("x^2+y^2+z^2 <= -1");
+
+/** On the page its `t` runs from -1 to 1 and back. */
+const moving = (spec: Graph3DSpec, value: number): Graph3DSpec => ({
+  ...spec,
+  parameters: [{ id: "t", name: "t", value, min: -1, max: 1, animation: { durationMs: 1_000, loop: "pingPong", playOnPage: true } }],
+});
+/** Cannot be computed until half way. */
+const GROWS = moving({
+  ...ORDINARY,
+  objects: ORDINARY.objects.map((object) => object.kind === "boundedSolid"
+    ? { ...object, bounds: { ...object.bounds, x: { min: "-sqrt(t)", max: "sqrt(t)" } } } : object),
+}, 0.75);
+/** Holds nowhere but at the very value it was authored with. */
+const FLASHES = moving(solid("x^2+y^2+z^2 <= 1-1000000*(t-0.4321)^2"), 0.4321);
 
 /** The figures two abreast, each with a picture of one flat colour that no drawing of it uses. */
 function pictured(figures: Record<string, { spec: Graph3DSpec; picture: "undated" | "older" }>): SigmaDocument {
@@ -83,9 +99,12 @@ const readSaved = (page: Page) => page.evaluate(async (title) => {
   const { shapes, assets } = (await storage.loadDocument(file.fileId))!.pageLayout!.overlay!.overlaySnapshot!;
   return Object.fromEntries(shapes.flatMap((shape) => {
     if (shape.type !== "graph3dShape") return [];
-    const { spec, previewAssetId, previewSourceHash } = shape.props;
+    const { w, h, spec, previewAssetId, previewSourceHash } = shape.props;
     const picture = assets[previewAssetId ?? ""]?.props;
-    return [[shape.id, { grid: spec.view.showGrid, hash: previewSourceHash ?? null, w: picture?.w, src: picture?.src }]];
+    return [[shape.id, {
+      box: { w: Math.round(w), h: Math.round(h) }, grid: spec.view.showGrid, hash: previewSourceHash ?? null,
+      w: picture?.w, h: picture?.h, src: picture?.src, moves: picture?.isAnimated,
+    }]];
   }));
 }, TITLE);
 
@@ -100,6 +119,40 @@ async function selectFigure(page: Page, id: string): Promise<void> {
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await page.keyboard.up(modifier);
   await expect(selection(page)).toBeVisible({ timeout: 120_000 });
+}
+
+/** Drags the right edge of the selected figure, from 160 wide to 258. */
+async function widen(page: Page, id: string, { rest = false } = {}): Promise<void> {
+  const before = (await readSaved(page))[id]!.box.w;
+  const handle = await boxInView(page, page.locator(".overlay-selection-box .overlay-resize-handle.e").first());
+  const [x, y] = [handle.x + handle.width / 2, handle.y + handle.height / 2];
+  const zoom = (await figureOf(page, id).boundingBox())!.width / before;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 50 * zoom, y, { steps: 5 });
+  if (rest) await page.waitForTimeout(SETTLED_MS);
+  await page.mouse.move(x + 98 * zoom, y, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await readSaved(page))[id]!.box.w).toBeGreaterThan(before + 60);
+}
+
+/** All of the stored picture is shown, in the proportions it has, inside the figure's box. */
+async function expectWholePicture(page: Page, id: string): Promise<void> {
+  const { w, h } = (await readSaved(page))[id]!;
+  const box = (await figureOf(page, id).boundingBox())!;
+  const picture = (await figureOf(page, id).locator("img").boundingBox())!;
+  expect(picture.width / picture.height).toBeCloseTo(w! / h!, 1);
+  expect(picture.width).toBeLessThanOrEqual(box.width);
+  expect(picture.height).toBeLessThanOrEqual(box.height);
+}
+
+/** The page as the PDF has it. */
+async function exportPage(app: ElectronApplication, page: Page, testInfo: TestInfo) {
+  const output = testInfo.outputPath("page.pdf");
+  await openPreviewAndExportTwice(app, page, output, testInfo.outputPath("page-again.pdf"));
+  const image = (await inspectPdf(readFileSync(output))).pages[0]!.image!;
+  writeFileSync(testInfo.outputPath("page.png"), image.png);
+  return image;
 }
 
 async function returnToText(page: Page): Promise<void> {
@@ -172,17 +225,27 @@ test("selecting a figure changes no picture that may be the right one, nor one t
   }
 });
 
-test("selecting a figure too detailed to draw leaves its picture, and the app, as they are", async () => {
-  const session = await open(pictured({ undated_dense: { spec: denseGraph3DSpec(60), picture: "undated" } }));
+test("selecting or widening a figure too detailed to draw leaves its picture, and the app, as they are", async () => {
+  const dense = denseGraph3DSpec(60);
+  const session = await open(pictured({ undated: { spec: dense, picture: "undated" }, older: { spec: dense, picture: "older" } }));
   try {
     const { page } = session;
     const original = await readSaved(page);
-    await selectFigure(page, "undated_dense");
+    await selectFigure(page, "undated");
     await page.waitForTimeout(SETTLED_MS);
     await returnToText(page);
     await reopen(page);
     expect(await readSaved(page)).toEqual(original);
-    await expect(figureOf(page, "undated_dense").locator("img")).toHaveAttribute("src", original.undated_dense!.src!);
+
+    await selectFigure(page, "undated");
+    await widen(page, "undated");
+    await returnToText(page);
+    await reopen(page);
+    const { undated, older } = await readSaved(page);
+    expect(older).toEqual(original.older);
+    expect(undated!.src).toBe(original.undated!.src);
+    expect(undated!.box.w).toBeGreaterThan(220);
+    await expectWholePicture(page, "undated");
   } finally {
     await session.close();
   }
@@ -217,6 +280,120 @@ test("changing a figure takes its picture again, and one undo brings back both",
     await expect.poll(async () => (await readSaved(page)).figure!.grid).toBe(original.figure!.grid);
     await page.waitForTimeout(SETTLED_MS);
     expect(await readSaved(page)).toEqual(original);
+  } finally {
+    await session.close();
+  }
+});
+
+test("an older picture an undo brought back from the text stays, whichever figure is selected next", async () => {
+  const session = await open(pictured({
+    undated: { spec: ORDINARY, picture: "undated" },
+    older: { spec: ORDINARY, picture: "older" },
+  }));
+  try {
+    const { page } = session;
+    const original = await readSaved(page);
+    await selectFigure(page, "undated");
+    await expect.poll(async () => (await readSaved(page)).older!.hash, { timeout: 120_000 }).not.toBe(OLDER);
+    await returnToText(page);
+    const replaced = await readSaved(page);
+
+    // The canvas that replaced the picture is gone by now, and every selection opens another.
+    await press(page, "ControlOrMeta+z");
+    await expect.poll(() => readSaved(page)).toEqual(original);
+    for (const id of ["undated", "older"]) {
+      await selectFigure(page, id);
+      await page.waitForTimeout(SETTLED_MS);
+      await returnToText(page);
+      expect(await readSaved(page), `after selecting ${id}`).toEqual(original);
+    }
+    await press(page, "ControlOrMeta+Shift+z");
+    await expect.poll(() => readSaved(page)).toEqual(replaced);
+  } finally {
+    await session.close();
+  }
+});
+
+test("a moving figure that starts with nothing to see is still there on paper", async ({}, testInfo) => {
+  const session = await open(pictured({
+    grows: { spec: GROWS, picture: "older" },
+    flashes: { spec: FLASHES, picture: "older" },
+  }));
+  try {
+    const { app, page } = session;
+    await selectFigure(page, "grows");
+    for (const id of ["grows", "flashes"]) {
+      await expect.poll(async () => (await readSaved(page))[id]!.hash, { timeout: 120_000 }).not.toBe(OLDER);
+    }
+    await returnToText(page);
+
+    const { png, width } = await exportPage(app, page, testInfo);
+    // The two stand 300 of the page's 794 px apart.
+    expect((await readInk(page, png)).width / width).toBeGreaterThan(0.38);
+    const { grows, flashes } = await readSaved(page);
+    expect({ grows: grows!.moves, flashes: flashes!.moves }).toEqual({ grows: true, flashes: false });
+  } finally {
+    await session.close();
+  }
+});
+
+test("a figure given another shape of box gets a picture for it, or shows all of the one it has", async ({}, testInfo) => {
+  const session = await open(pictured({
+    undated: { spec: ORDINARY, picture: "undated" },
+    uncomputable: { spec: UNCOMPUTABLE, picture: "undated" },
+    current: { spec: ORDINARY, picture: "older" },
+  }));
+  try {
+    const { app, page } = session;
+    const original = await readSaved(page);
+    const proportions = async (id: string) => {
+      const { box, w, h } = (await readSaved(page))[id]!;
+      return { box: box.w / box.h, picture: w! / h! };
+    };
+
+    await selectFigure(page, "undated");
+    await expect.poll(async () => (await readSaved(page)).current!.hash, { timeout: 120_000 }).not.toBe(OLDER);
+    const selected = await readSaved(page);
+    await widen(page, "undated");
+    await expect.poll(async () => (await readSaved(page)).undated!.src, { timeout: 60_000 }).not.toBe(original.undated!.src);
+    await page.waitForTimeout(SETTLED_MS);
+    await page.screenshot({ path: testInfo.outputPath("widened.png") });
+    const widened = await readSaved(page);
+    expect(widened.undated!.box.w).toBeGreaterThan(220);
+    expect(Math.abs((await proportions("undated")).picture / (await proportions("undated")).box - 1)).toBeLessThan(0.03);
+
+    // The box and its picture are one step, for as long as the author likes to go back and forth.
+    await press(page, "ControlOrMeta+z");
+    await expect.poll(() => readSaved(page)).toEqual(selected);
+    await page.waitForTimeout(SETTLED_MS);
+    expect(await readSaved(page)).toEqual(selected);
+    await press(page, "ControlOrMeta+Shift+z");
+    await expect.poll(() => readSaved(page)).toEqual(widened);
+
+    // A drag that rests on its way has the picture taken, and then needs yet another.
+    await returnToText(page);
+    await selectFigure(page, "current");
+    await widen(page, "current", { rest: true });
+    await page.waitForTimeout(SETTLED_MS);
+    expect((await readSaved(page)).current!.src).not.toBe(selected.current!.src);
+    expect(Math.abs((await proportions("current")).picture / (await proportions("current")).box - 1)).toBeLessThan(0.03);
+
+    await returnToText(page);
+    await selectFigure(page, "uncomputable");
+    await widen(page, "uncomputable");
+    await page.waitForTimeout(SETTLED_MS);
+    await returnToText(page);
+    await page.screenshot({ path: testInfo.outputPath("returned.png") });
+    const { uncomputable } = await readSaved(page);
+    expect(uncomputable!.box.w).toBeGreaterThan(220);
+    expect(uncomputable!.src).toBe(original.uncomputable!.src);
+    await expectWholePicture(page, "uncomputable");
+
+    const { png, width } = await exportPage(app, page, testInfo);
+    // 160 x 120 of the page's 794 px, less what its labels cover. Filling the box it would be 258 wide.
+    const share = (await readInk(page, png)).old / (160 * 120 * (width / 794) ** 2);
+    expect(share, "the picture is on paper").toBeGreaterThan(0.6);
+    expect(share, "and no wider than it was").toBeLessThan(1.1);
   } finally {
     await session.close();
   }

@@ -646,7 +646,7 @@ remote asset参照の例:
 
 Three.jsは `features/rendering/adapters/three` と `adapters/react/Graph3DPreview.tsx` に限定した描画adapterです。OrbitControlsによる回転・pan・zoom、perspective/orthographic camera、lighting、grid、GPU resourceのdisposeを担当します。Three.jsの `Scene`、`Mesh`、camera stateをSigmaDocの正本にしてはいけません。
 
-ページ上、PDF、静的ViewerではWebGLを常時起動しません。設定パネルのlive viewportからPNG previewを生成し、`previewAssetId`で通常のoverlay image assetとして参照します。`previewSourceHash`がspecと一致しない間は古い画像であることを表示します。コピー時はpreview assetも複製し、Viewerでは通常画像と同じdata URL安全検証を通します。previewは派生キャッシュなので、数学的内容の復元には使いません。
+ページ上、PDF、静的ViewerではWebGLを常時起動しません。設定パネルのlive viewportからPNG previewを生成し、`previewAssetId`で通常のoverlay image assetとして参照します。`previewSourceHash`がspecと一致しない間は古い画像であることを表示します（枠の縦横比だけを変えた図の絵は`before-reshape`と記録し、古いとは表示しません）。コピー時はpreview assetも複製し、Viewerでは通常画像と同じdata URL安全検証を通します。previewは派生キャッシュなので、数学的内容の復元には使いません。
 
 ## PDF And Print Quality
 

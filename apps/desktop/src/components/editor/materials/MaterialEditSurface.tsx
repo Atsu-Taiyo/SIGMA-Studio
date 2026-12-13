@@ -53,7 +53,7 @@ import {
   type PageOverlay,
   type RichBlock,
 } from "@/features/document";
-import { canBoxResize, getShapeBounds, resizeBoxShape } from "@/features/drawing";
+import { canBoxResize, getShapeBounds, recordGraph3DPictureAsEarlier, resizeBoxShape } from "@/features/drawing";
 import { getShapesSelectionBounds } from "@/features/drawing";
 import { TextFlowEditor, type TextFlowBlock } from "@/components/editor/TextFlowEditor";
 import {
@@ -257,7 +257,10 @@ export function MaterialEditSurface({
   }, [content, onContentChange]);
 
   const updateShape = useCallback((shapeId: string, updater: (shape: OverlayShape) => OverlayShape) => {
-    onContentChange(updateMaterialContentShape(content, shapeId, updater));
+    onContentChange(updateMaterialContentShape(content, shapeId, (shape) => {
+      const next = updater(shape);
+      return shape.type === "graph3dShape" && next.type === "graph3dShape" ? recordGraph3DPictureAsEarlier(shape, next) : next;
+    }));
     setOverlayExternalRevision((current) => current + 1);
   }, [content, onContentChange]);
 

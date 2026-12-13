@@ -106,6 +106,7 @@ function Graph3DInteractivePreview({
       parameterOverrides={activeAnimationPreview?.overrides}
       animationPlaying={activeAnimationPreview?.playing === true}
       deferAnimationCapture={settingsOpen}
+      storedSourceHash={shape.props.previewSourceHash}
       onCameraChange={(camera) => onCameraChange(shape.id, camera)}
       onObjectRotationChange={(objectId, rotation) => onObjectRotationChange(shape.id, objectId, rotation)}
       onObjectTransformChange={(objectId, transform) => onObjectTransformChange(shape.id, objectId, transform)}

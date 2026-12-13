@@ -196,8 +196,10 @@ describe("Graph3D canvas controller", () => {
     const STORED = "data:image/png;base64,QUFB";
     const DRAWN = "data:image/png;base64,QkJC";
     const size = { width: 720, height: 600 };
+    let figures = 0;
+    /** Another figure every time: what was undone is remembered by the figure, not by the canvas. */
     const pictured = (previewSourceHash?: string) => {
-      const source = graph();
+      const source = graph({ id: `figure_${figures += 1}` });
       source.props = { ...source.props, previewAssetId: "picture", ...(previewSourceHash === undefined ? {} : { previewSourceHash }) };
       return source;
     };
@@ -209,7 +211,7 @@ describe("Graph3D canvas controller", () => {
     type Harness = Awaited<ReturnType<typeof mount>>;
     const deliver = (harness: Harness, complete = true, animated = false) => act(async () => (
       harness.read().controller.handleGraph3DPreviewReady(
-        "graph", DRAWN, size, getGraph3DPreviewSourceHash(harness.currentGraph().props.spec), { animated, complete },
+        harness.currentGraph().id, DRAWN, size, getGraph3DPreviewSourceHash(harness.currentGraph().props.spec), { animated, complete },
       )
     ));
     const storedSrc = (harness: Harness) => harness.assetsRef.current.picture!.props.src;
@@ -250,24 +252,28 @@ describe("Graph3D canvas controller", () => {
       expect(harness.queueOverlaySave).toHaveBeenCalledTimes(1);
     });
 
-    it("keeps an older picture an undo brings back, though another canvas had replaced it", async () => {
+    it("keeps an older picture an undo brought back while no canvas was there", async () => {
       const source = pictured("older");
-      const harness = await mountPictured(pictured(getGraph3DPreviewSourceHash(source.props.spec)));
-      await undo(harness, source);
-      await deliver(harness);
-      expect(storedSrc(harness)).toBe(STORED);
-      expect(harness.queueOverlaySave).not.toHaveBeenCalled();
+      const first = await mountPictured(source);
+      await deliver(first);
+      expect(storedSrc(first)).toBe(DRAWN);
+      await first.unmount();
+
+      const second = await mountPictured(source);
+      await deliver(second);
+      expect(storedSrc(second)).toBe(STORED);
+      expect(second.queueOverlaySave).not.toHaveBeenCalled();
     });
 
-    it("does not hide in a change of the figure a picture replaced after that change was undone", async () => {
+    it("keeps the older picture of a figure whose change was undone before it was drawn", async () => {
       const details = listen<SelectedOverlayGraph3D | null>(SELECT_OVERLAY_GRAPH3D_EVENT);
       const source = pictured("older");
       const harness = await mountPictured(source);
       await act(async () => selected(details).onSpecChange(showGrid(harness, false)));
       await undo(harness, source);
       await deliver(harness);
-      expect(storedSrc(harness)).toBe(DRAWN);
-      expect(harness.queueOverlaySave.mock.calls).toEqual([[], [{ historyGroup: "graph3d-picture" }]]);
+      expect(storedSrc(harness)).toBe(STORED);
+      expect(harness.queueOverlaySave.mock.calls).toEqual([[]]);
     });
 
     it("folds the picture of a change made here into that change, even after an undo brought the old one back", async () => {
@@ -297,7 +303,7 @@ describe("Graph3D canvas controller", () => {
       for (const round of [1, 2]) {
         await act(async () => harness.read().replaceShapes([resized]));
         await act(async () => harness.read().controller.handleGraph3DPreviewReady(
-          "graph", DRAWN, { width: 1080, height: 600 }, source.props.previewSourceHash!, { animated: false, complete: true },
+          source.id, DRAWN, { width: 1080, height: 600 }, source.props.previewSourceHash!, { animated: false, complete: true },
         ));
         expect(storedSrc(harness)).toBe(DRAWN);
         expect(harness.queueOverlaySave.mock.calls).toEqual(Array.from({ length: round }, () => [{ history: "coalesce" }]));

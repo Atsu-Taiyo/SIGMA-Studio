@@ -839,7 +839,7 @@ export function ShapeBody({
         data-testid="overlay-graph3d"
         style={{ width: shape.props.w, height: shape.props.h }}
       >
-        {editorRenderers && (editing || isGraph3DPictureDue(readGraph3DPictureState(shape, previewAsset))) ? (
+        {editorRenderers && (editing || isGraph3DPictureDue(readGraph3DPictureState(shape, previewAsset), shape.props.spec)) ? (
           editorRenderers.renderGraph3DEditor({ interactive: editing, shape })
         ) : (
           <Graph3DStill shape={shape} picture={previewAsset} />

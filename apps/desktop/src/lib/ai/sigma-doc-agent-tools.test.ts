@@ -3640,24 +3640,23 @@ describe("draft_insert_graph3d / draft_update_graph3d", () => {
     expect(after.props.spec.parameters).toEqual(before.props.spec.parameters);
   });
 
-  it("leaves the preview hash alone when an update only resizes", () => {
+  it("keeps the picture when an update only resizes, as one of the box before if that had other proportions", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
     expect(insertRevolution(session, {
       previewPng: { dataUrl: `data:image/png;base64,${PNG_1X1_BASE64}`, w: 1, h: 1 },
     }).ok).toBe(true);
     const before = findGraph3DShapes(session)[0];
+    const resize = (size: { w: number; h?: number }) => {
+      const result = executeSigmaDocAgentDraftTool(session, "draft_update_graph3d", { shapeId: before.id, ...size });
+      expect(result.ok).toBe(true);
+      expect((result.data as { preview: { source: string } }).preview.source).toBe("unchanged");
+      return findGraph3DShapes(session)[0].props;
+    };
 
-    const result = executeSigmaDocAgentDraftTool(session, "draft_update_graph3d", {
-      shapeId: before.id,
-      w: 500,
-    });
-
-    expect(result.ok).toBe(true);
-    const after = findGraph3DShapes(session)[0];
-    expect(after.props.spec).toBe(before.props.spec);
-    // 内容が変わっていないのだから、プレビューが「更新待ち」に化けてはいけない。
-    expect(after.props.previewSourceHash).toBe(getGraph3DPreviewSourceHash(after.props.spec));
-    expect((result.data as { preview: { source: string } }).preview.source).toBe("unchanged");
+    const size = { w: before.props.w / 2, h: before.props.h / 2 };
+    expect(resize(size)).toEqual({ ...before.props, ...size });
+    // 図は変わっていないので、`before-change` (「更新待ち」) ではない。
+    expect(resize({ w: 500 })).toEqual({ ...before.props, ...size, w: 500, previewSourceHash: "before-reshape" });
   });
 
   it("never echoes the preview png bytes back in the tool result", () => {

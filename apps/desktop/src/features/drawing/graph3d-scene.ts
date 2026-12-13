@@ -14,6 +14,7 @@ import {
   MAX_SCALAR_FIELD_RESOLUTION,
   buildGraph3DObjectGeometry,
   graph3DBoundedSolidResolution,
+  graph3DPrimitiveRingSamples,
   type Graph3DMeshGeometry,
   type Graph3DMeshSection,
 } from "./graph3d-geometry";
@@ -191,6 +192,52 @@ export function createGraph3DSampledSpec(spec: Graph3DSpec, factor: number): Gra
     ? { ...region, resolution: scaleResolution(region.resolution ?? 22) }
     : region);
   return { ...spec, objects, regions };
+}
+
+/** The samplers' own fallbacks, used only to estimate the cost of an unstated density. */
+const DEFAULT_ESTIMATED_RESOLUTION = 22;
+const DEFAULT_ESTIMATED_SAMPLES = 36;
+const BOX_PRIMITIVE_TRIANGLES = 12;
+
+/**
+ * Roughly how many grid points the figure will evaluate, in the units each sampler works in.
+ *
+ * An upper bound, not a measurement: the point is to refuse an unreasonable figure before paying
+ * for it, and every unstated density falls back to the sampler's own modest default so an
+ * ordinary spec is never rejected by a pessimistic guess.
+ */
+export function estimateGraph3DSampleCells(spec: Graph3DSpec): number {
+  const samplesOf = (range: Graph3DExpressionRange | undefined) => range?.samples ?? DEFAULT_ESTIMATED_SAMPLES;
+  const objects = spec.objects.reduce((total, object) => {
+    switch (object.kind) {
+      case "implicitSurface":
+        return total + (object.resolution ?? DEFAULT_ESTIMATED_RESOLUTION) ** 3;
+      case "boundedSolid":
+        return total + graph3DBoundedSolidResolution(object) ** 3;
+      case "parametricSurface":
+        return total + samplesOf(object.u) * samplesOf(object.v);
+      case "parametricCurve":
+        return total + samplesOf(object.range);
+      case "solidOfRevolution":
+        return total + samplesOf(object.axisRange) * samplesOf(object.angleRange);
+      case "primitive":
+        // A box is 12 triangles whatever the resolution says; a curved one derives its ring from
+        // its own radius when nothing was authored, so an ordinary solid is charged what it costs.
+        return object.primitive === "box"
+          ? total + BOX_PRIMITIVE_TRIANGLES
+          : total + graph3DPrimitiveRingSamples(1, object.resolution) ** 2;
+      case "polyhedron":
+        return total + object.vertices.length + object.faces.length;
+      default:
+        return total + 1;
+    }
+  }, 0);
+  const regions = spec.regions.reduce((total, region) => (
+    region.kind === "objectIntersection"
+      ? total + (region.resolution ?? DEFAULT_ESTIMATED_RESOLUTION) ** 3
+      : total
+  ), 0);
+  return objects + regions;
 }
 
 function clamp(value: number, min: number, max: number): number {
