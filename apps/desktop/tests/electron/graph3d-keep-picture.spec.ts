@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { Graph3DSpec, OverlayGraph3DShape, SigmaDocument } from "@/features/document";
 import { denseGraph3DSpec, graph3DMaterial } from "./pdf-dense-graph3d.fixture";
 import { openForParity } from "./pdf-parity-session";
+import { handleSessionPrompts } from "./session-prompts";
 
 /**
  * A 3D figure is kept with a picture of it, which may be the only good one: selecting any figure used to
@@ -48,6 +49,33 @@ function pictured(figures: Record<string, { spec: Graph3DSpec; picture: "undated
   return material;
 }
 
+async function open(material: SigmaDocument) {
+  const session = await openForParity(material, "intro");
+  await handleSessionPrompts(session.page);
+  return session;
+}
+
+/**
+ * Before input sent to the page as it is. A minute after its start the app puts up an invitation once ten
+ * seconds pass without input, and the invitation would take the click or the key instead.
+ */
+async function claimInput(page: Page): Promise<void> {
+  await page.keyboard.press("Shift");
+  await expect(page.locator("[data-modal-backdrop]")).toHaveCount(0);
+}
+
+/** Where to click: the window is as small as the screen it runs on, and a click outside it is lost. */
+async function boxInView(page: Page, target: Locator) {
+  await claimInput(page);
+  await target.scrollIntoViewIfNeeded();
+  return (await target.boundingBox())!;
+}
+
+async function press(page: Page, shortcut: string): Promise<void> {
+  await claimInput(page);
+  await page.keyboard.press(shortcut);
+}
+
 /** Each figure of the saved file, with its picture. */
 const readSaved = (page: Page) => page.evaluate(async (title) => {
   const { storage } = window.desktopAPI!;
@@ -66,7 +94,7 @@ const selection = (page: Page) => page.locator(".overlay-selection-box .overlay-
 
 /** The text lies over the figure, so it is picked as any figure under text is: with the modifier held. */
 async function selectFigure(page: Page, id: string): Promise<void> {
-  const box = (await figureOf(page, id).boundingBox())!;
+  const box = await boxInView(page, figureOf(page, id));
   const modifier = process.platform === "darwin" ? "Meta" : "Control";
   await page.keyboard.down(modifier);
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
@@ -75,7 +103,7 @@ async function selectFigure(page: Page, id: string): Promise<void> {
 }
 
 async function returnToText(page: Page): Promise<void> {
-  const last = (await page.locator('.page-flow [data-sigma-doc-id="last"]').first().boundingBox())!;
+  const last = await boxInView(page, page.locator('.page-flow [data-sigma-doc-id="last"]').first());
   await page.mouse.click(last.x + 20, last.y + last.height / 2);
   await expect(selection(page)).toHaveCount(0);
   await expect(page.locator(".editor-canvas canvas.graph3d-preview-canvas")).toHaveCount(0);
@@ -96,7 +124,7 @@ test("selecting a figure changes no picture that may be the right one, nor one t
     older_uncomputable: { spec: UNCOMPUTABLE, picture: "older" },
     older_no_solution: { spec: NO_SOLUTION, picture: "older" },
   } as const;
-  const session = await openForParity(pictured({ ...kept, older_ordinary: { spec: ORDINARY, picture: "older" } }), "intro");
+  const session = await open(pictured({ ...kept, older_ordinary: { spec: ORDINARY, picture: "older" } }));
   try {
     const { page } = session;
     const original = await readSaved(page);
@@ -126,11 +154,11 @@ test("selecting a figure changes no picture that may be the right one, nor one t
 
     // The replaced picture is one step to undo, and stays as it was: it is not taken again at once.
     await selectFigure(page, "older_ordinary");
-    await page.keyboard.press("ControlOrMeta+z");
+    await press(page, "ControlOrMeta+z");
     await expect.poll(async () => (await keptPictures()).replaced.hash).toBe(OLDER);
     await page.waitForTimeout(SETTLED_MS);
     expect(await readSaved(page)).toEqual(original);
-    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await press(page, "ControlOrMeta+Shift+z");
     await expect.poll(async () => (await keptPictures()).replaced).toEqual(left.replaced);
 
     await returnToText(page);
@@ -145,7 +173,7 @@ test("selecting a figure changes no picture that may be the right one, nor one t
 });
 
 test("selecting a figure too detailed to draw leaves its picture, and the app, as they are", async () => {
-  const session = await openForParity(pictured({ undated_dense: { spec: denseGraph3DSpec(60), picture: "undated" } }), "intro");
+  const session = await open(pictured({ undated_dense: { spec: denseGraph3DSpec(60), picture: "undated" } }));
   try {
     const { page } = session;
     const original = await readSaved(page);
@@ -161,7 +189,7 @@ test("selecting a figure too detailed to draw leaves its picture, and the app, a
 });
 
 test("changing a figure takes its picture again, and one undo brings back both", async ({}, testInfo) => {
-  const session = await openForParity(pictured({ figure: { spec: ORDINARY, picture: "undated" } }), "intro");
+  const session = await open(pictured({ figure: { spec: ORDINARY, picture: "undated" } }));
   try {
     const { page } = session;
     const original = await readSaved(page);
@@ -185,7 +213,7 @@ test("changing a figure takes its picture again, and one undo brings back both",
     await returnToText(page);
     expect(await readSaved(page), "leaving the figure takes no other picture of it").toEqual(changed);
 
-    await page.keyboard.press("ControlOrMeta+z");
+    await press(page, "ControlOrMeta+z");
     await expect.poll(async () => (await readSaved(page)).figure!.grid).toBe(original.figure!.grid);
     await page.waitForTimeout(SETTLED_MS);
     expect(await readSaved(page)).toEqual(original);
@@ -195,7 +223,7 @@ test("changing a figure takes its picture again, and one undo brings back both",
 });
 
 test("a right click that comes before its figure is selected opens a menu that stays", async () => {
-  const session = await openForParity(pictured({ figure: { spec: ORDINARY, picture: "older" } }), "intro");
+  const session = await open(pictured({ figure: { spec: ORDINARY, picture: "older" } }));
   try {
     const { page } = session;
     // The click on the figure opens the drawing canvas, which selects the figure in a later task. A right
