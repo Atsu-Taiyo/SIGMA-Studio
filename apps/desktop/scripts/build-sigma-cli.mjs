@@ -23,6 +23,27 @@ async function readOfficialSkills() {
   return Object.fromEntries(pairs);
 }
 
+/** git がファイルに付ける内容ハッシュ。共有サーバーの `GET /contract` もこの形で返す。 */
+export function gitBlobHash(content) {
+  return createHash("sha1").update(`blob ${content.length}\0`).update(content).digest("hex");
+}
+
+/**
+ * この CLI を作ったアプリのファイルの内容ハッシュ (`apps/desktop` からのパスごと)。CLI は、サーバーが実行している
+ * ファイルをこれと比べて互換を確かめる (`cli/server-contract.ts`)。どのファイルを比べるかはサーバーが決めるので、
+ * サーバーが写しを取るフォルダ (非公開リポの `sync-public-worker-sources.mjs`) のソースをすべて入れる。
+ */
+export async function contractFiles(desktopRoot = root) {
+  const files = (await Promise.all(["src", "electron/proposals"].map(async (folder) =>
+    (await readdir(path.join(desktopRoot, folder), { recursive: true, withFileTypes: true }))
+      .filter((entry) => entry.isFile() && /\.(?:ts|tsx|json)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name))
+      .map((entry) => path.relative(desktopRoot, path.join(entry.parentPath, entry.name)).split(path.sep).join("/")),
+  ))).flat().sort();
+  const hashes = {};
+  for (const file of files) hashes[file] = gitBlobHash(await readFile(path.join(desktopRoot, file)));
+  return hashes;
+}
+
 /**
  * `dist-cli/sigma.cjs` を束ねる esbuild の設定。テスト (`cli/sigma.test.ts`) も同じ設定で束ね、
  * vitest の外で動く CLI の検査を確かめる。`printArchive` は PDF の表示部品を詰めたもの (無ければ null) で、
@@ -56,7 +77,7 @@ export async function sigmaCliBuildOptions(printArchive = null) {
       __SIGMA_CLI_SKILL__: JSON.stringify(await readFile(path.join(root, "cli/skill/SKILL.md"), "utf8")),
       __SIGMA_CLI_OFFICIAL_SKILLS__: JSON.stringify(officialSkills),
       __SIGMA_CLI_COLLABORATION_URL__: JSON.stringify(process.env.SIGMA_COLLABORATION_URL?.trim() || null),
-      __SIGMA_CLI_SERVER_REVISION__: JSON.stringify(process.env.SIGMA_COLLABORATION_REVISION?.trim() || null),
+      __SIGMA_CLI_CONTRACT_FILES__: JSON.stringify(await contractFiles()),
       __SIGMA_CLI_PLAYWRIGHT_VERSION__: JSON.stringify(playwrightVersion),
       __SIGMA_CLI_PRINT_ARCHIVE__: JSON.stringify(printArchive ? {
         length: printArchive.length,
