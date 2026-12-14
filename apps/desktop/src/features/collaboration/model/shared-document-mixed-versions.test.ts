@@ -277,7 +277,7 @@ describe("server check for newly lost figures", () => {
     for (const doc of [server, old, other, before, after, next]) doc.destroy();
   });
 
-  it("uses the active token, ignoring a normal move and an explicit deletion", () => {
+  it("allows a normal move, explicit deletion and missing tokens in a surviving list", () => {
     const before = new SharedDocument();
     before.initialize(initialDocument(), { sharedDocumentId: "shared", epoch: 1 });
     addShape(before, "one", 10);
@@ -288,12 +288,13 @@ describe("server check for newly lost figures", () => {
     const removed = new SharedDocument(moved.snapshot());
     edit(removed, value => { delete (value.pageLayout as ObjectValue).overlay; });
     expect(removed.hasNewlyLostOverlayShapes(moved)).toBe(false);
-    // Stale entries for the same id in a surviving list do not count.
+    // A missing token in an existing list belongs to the R34 repair path.
     const broken = new SharedDocument(moved.snapshot());
     const placements = broken.doc.getMap<{ id: string; token: string; list: string }>("placements");
     placements.set("two", { ...placements.get("two")!, token: "missing" });
-    expect(broken.hasNewlyLostOverlayShapes(moved)).toBe(true);
-    expect([...broken.lostOverlayShapeIds()]).toEqual(["two"]);
+    expect(shapeIds(broken)).toEqual(["one"]);
+    expect(broken.hasNewlyLostOverlayShapes(moved)).toBe(false);
+    expect([...broken.lostOverlayShapeIds()]).toEqual([]);
     for (const doc of [before, moved, removed, broken]) doc.destroy();
   });
 });

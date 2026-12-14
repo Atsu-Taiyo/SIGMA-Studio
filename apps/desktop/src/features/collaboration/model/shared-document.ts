@@ -24,8 +24,8 @@ const TRANSFORM = "$sigma:transform";
 const TRANSFORM_FIELDS = ["x", "y", "rotation"] as const;
 const DIMENSION_FIELDS = ["w", "h", "r", "rx", "ry"];
 const OVERLAY_REGIONS = ["body", "header", "footer"] as const;
-const SHAPE_LISTS = new Set(OVERLAY_REGIONS.map(region =>
-  `document/pageLayout/${region === "body" ? "" : region + "/"}overlay/overlaySnapshot/shapes`));
+const SHAPE_LISTS = OVERLAY_REGIONS.map(region =>
+  `document/pageLayout/${region === "body" ? "" : region + "/"}overlay/overlaySnapshot/shapes`);
 type Entry = { id: string; token: string };
 type Placement = Entry & { list: string };
 type StackItem = Y.UndoManager["undoStack"][number];
@@ -317,7 +317,7 @@ export class SharedDocument {
    * of a second document, reusing that baseline through text edits.
    *
    * A legacy undo can arrive first: the other writer's entity and placement then arrive
-   * already missing their entry. Compare losses by id, not visible counts or update kinds.
+   * without a destination list. Compare losses by id, regardless of the order of arrival.
    */
   hasNewlyLostOverlayShapes(before: SharedDocument | ReadonlySet<string>): boolean {
     const lost = this.lostOverlayShapeIds();
@@ -327,19 +327,23 @@ export class SharedDocument {
     return false;
   }
 
-  /** Unlike repair, detection includes missing lists and writers of every version. */
+  /**
+   * Only a missing list blocks a write. When two writers create the first layer at once,
+   * one list survives and offerRepair needs both writes accepted first (MISS.md R34).
+   * A replacement layer at the same path also counts as present, even when a late
+   * insertion into the previous layer is ineligible for repair.
+   */
   lostOverlayShapeIds(): ReadonlySet<string> {
-    const placements = this.effectivePlacements();
+    const missing = new Set(SHAPE_LISTS.filter(path => !this.listAt(path)));
     const lost = new Set<string>();
-    for (const [id, placement] of placements) {
+    if (!missing.size) return lost;
+    // Rooted overlay paths cannot participate in a reparenting cycle, and a missing
+    // list cannot supply a fallback entry. No need to resolve or sort all placements.
+    for (const [id, placement] of this.placements) {
       if (
-        SHAPE_LISTS.has(placement.list) && typeof placement.token === "string" &&
+        missing.has(placement.list) && typeof placement.token === "string" &&
         this.entities.has(id) && !this.deleted.get(id)
       ) lost.add(id);
-    }
-    for (const path of SHAPE_LISTS) {
-      const list = this.listAt(path);
-      if (list) for (const { id } of this.activeEntries(list, path, placements)) lost.delete(id);
     }
     return lost;
   }
@@ -779,11 +783,8 @@ export class SharedDocument {
     );
   }
 
-  private activeEntries(
-    array: Y.Array<Stored>,
-    path: string,
-    placements = this.projectingPlacements ?? this.effectivePlacements(),
-  ): Entry[] {
+  private activeEntries(array: Y.Array<Stored>, path: string): Entry[] {
+    const placements = this.projectingPlacements ?? this.effectivePlacements();
     return array.toArray().filter((value): value is Entry => {
       if (
         !isObject(value) ||
