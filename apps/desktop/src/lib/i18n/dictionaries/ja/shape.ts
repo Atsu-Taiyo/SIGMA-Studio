@@ -205,6 +205,7 @@ export const shape = {
     "functions": "関数",
     "sigma-limit": "シグマ・極限 ほか",
     "combinatorics": "順列・組合せ",
+    "chemistry": "化学反応式",
     "arrows": "矢印",
     "scripts": "上付き・下付き ほか添え字",
     "fractions-roots": "分数・ルート",

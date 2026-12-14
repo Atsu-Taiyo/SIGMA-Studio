@@ -1,4 +1,5 @@
 import katex from "katex";
+import "katex/contrib/mhchem";
 import { convertLatexToMarkup, validateLatex } from "mathlive";
 import { normalizeVvMarkup } from "@/lib/vv-vector";
 import { normalizeMathLiveBoxMarkup } from "@/lib/mathlive-box-layout";
@@ -145,7 +146,13 @@ export function validateMathTex(
   tex: string,
   macroSet: MathMacroSet = DEFAULT_MATH_MACRO_SET,
 ): ReturnType<typeof validateLatex> {
-  const mathLiveIssues = validateLatex(normalizePhysicsTex(tex, macroSet.physicsOverrides));
+  let mathLiveIssues: ReturnType<typeof validateLatex>;
+  try {
+    mathLiveIssues = validateLatex(normalizePhysicsTex(tex, macroSet.physicsOverrides));
+  } catch {
+    // MathLive's mhchem parser throws for some incomplete or unknown bonds.
+    return [{ code: "invalid-command", latex: tex }];
+  }
   if (mathLiveIssues.length === 0) {
     return [];
   }

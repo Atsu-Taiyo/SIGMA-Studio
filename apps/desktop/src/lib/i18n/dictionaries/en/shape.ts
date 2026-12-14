@@ -169,6 +169,7 @@ export const shape = {
     "functions": "Functions",
     "sigma-limit": "Sums, limits and more",
     "combinatorics": "Permutations and combinations",
+    "chemistry": "Chemical reaction",
     "arrows": "Arrows",
     "scripts": "Superscripts, subscripts and other marks",
     "fractions-roots": "Fractions and roots",

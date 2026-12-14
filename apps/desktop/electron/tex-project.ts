@@ -163,9 +163,10 @@ export async function createTexProject(
   const zip = new JSZip();
   const characters = await readTexCharacters(fontDirectory);
   const math = createNativeTexMath(preamble, characters);
-  const main = mainSource(size, expandMacros ? "" : math.declarations);
+  const declarations = expandMacros ? "" : math.declarations;
+  let usesChemistry = declarations.includes("\\ce{");
   const style = (source: string) => applyMathTypesetStyle(source, resolveMathTypesetStyle());
-  const list = [tex`\SigmaCheckFile{\jobname.tex}{${md5(main)}}`];
+  const list: string[] = [];
   const paperHeight = size.pageHeightMm * 96 / 25.4;
   for (const [index, runs] of output.pages.entries()) {
     const pageFile = `pages/page-${String(index + 1).padStart(3, "0")}.tex`;
@@ -173,7 +174,10 @@ export async function createTexProject(
     const lines = runs.map((run, runIndex) => {
       if (run.kind === "text") return renderRun(run, textLiteral(run.source, characters.text));
       const native = math.formula(run.source, { expand: expandMacros, style });
-      if (native !== null) return renderRun(run, tex`\(${native}\)`);
+      if (native !== null) {
+        if (native.includes("\\ce{")) usesChemistry = true;
+        return renderRun(run, tex`\(${native}\)`);
+      }
       const replacement = `formulas/page-${index + 1}-formula-${runIndex + 1}.tex`;
       const original = expandMacros
         ? " The original source is left out, as it may state what the pages do not show."
@@ -189,6 +193,8 @@ export async function createTexProject(
     zip.file(pageFile, source);
     list.push(tex`\SigmaPage{${index + 1}}{${pageFile}}{${md5(source)}}`, "\\endgroup");
   }
+  const main = mainSource(size, usesChemistry ? `\\usepackage[version=4]{mhchem}\n${declarations}` : declarations);
+  list.unshift(tex`\SigmaCheckFile{\jobname.tex}{${md5(main)}}`);
   zip.file("main.tex", main);
   zip.file("page-list.tex", list.join("\n") + "\n");
   zip.file("reference.pdf", output.reference);

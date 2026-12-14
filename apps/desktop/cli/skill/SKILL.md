@@ -9,7 +9,7 @@ description: sigma、シグマ、SIGMA Studio、教材について頼まれた�
 
 Linux / macOS で Node.js 24 と配布版 `sigma.cjs` を使う。`node sigma.cjs doctor --chromium-only` で確認し、Chromium が無ければ利用者の許可を得て `node sigma.cjs setup-chromium` を実行する。
 
-**作問前に** `node sigma.cjs skill show sigma-problem-authoring`、高校数学なら `sigma-hs-math-answers` も読む。問題は `edit_problem` の枠に入れ、小問は番号つきリスト、式は文中でも `runs` の `math` にする。解答は「解法」などの見出しで分ける。段組みは `sigma-page-layout` を読んで `update_column_layout` を使う。
+**作問前に** `node sigma.cjs skill show sigma-problem-authoring`、高校数学なら `sigma-hs-math-answers` も読む。問題は `edit_problem` の枠に入れ、小問は番号つきリスト、式は文中でも `runs` の `math` にする。化学式や反応式は `{"type":"math","tex":"\\ce{2H2 + O2 -> 2H2O}"}` のように書く。解答は「解法」などの見出しで分ける。段組みは `sigma-page-layout` を読んで `update_column_layout` を使う。
 
 **必要な図表を入れる。** 関数は `sigma-graph-editing` → `insert_graph`、表は `sigma-table-editing` → `insert_table`、模式図は `sigma-svg-figure` → `insert_svg_image`。図表の `targetId` は直前の段落の ID にする。問題 ID や `area`、`x`、`y` は指定しない。その段落の下に `spaceAfterPx` で図表とラベルの高さ分を空ける（最大400px）。空行で調整しない。`local fit` → `local check --paper` を実行し、全ページの画像を見る。
 

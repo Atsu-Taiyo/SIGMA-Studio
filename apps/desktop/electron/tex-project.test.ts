@@ -8,6 +8,7 @@ import { getPrintableDocument, hidesContent } from "@/lib/print-renderer";
 import { parseTexPreamble } from "@/lib/tex-preamble";
 import { MATH_TYPESET_COMMANDS } from "@/features/rendering/core/math-typeset-style";
 import { officialFormulas, SCHOOL_FORMULAS, SCHOOL_PREAMBLE } from "../tests/helpers/school-formulas";
+import { CHEMISTRY } from "../tests/helpers/chemistry";
 import { prepareTexProjectFonts } from "../tests/helpers/tex-project-fonts";
 
 const raw = String.raw;
@@ -40,6 +41,16 @@ async function project(pages: string[][], options: { expandMacros?: boolean } = 
     .map(async file => [file.name, await file.async("string")] as const)));
 }
 const declared = (main: string) => Array.from(main.matchAll(/\\newcommand\{\\SigmaUser([a-zA-Z@]+)\}/g), match => match[1]);
+
+it("writes editable reactions without exposing a hidden answer or loading mhchem for ordinary math", async () => {
+  const hidden = ["\\ce{H\\phantom{8675309}}", "\\ce{H\\answer}", "\\ce{H\\unknown{8675309}}",
+    "\\ce{H\\first{2}{8675309}O}", "\\ce{H2O% 8675309\n}", "\\ce{H2 ->[\\hole{\\answer}] H2}"];
+  const files = await project([[...CHEMISTRY, ...hidden]], { expandMacros: true });
+  expect(files.get("main.tex")).toContain("\\usepackage[version=4]{mhchem}");
+  for (const tex of CHEMISTRY) expect(files.get("pages/page-001.tex")).toContain(tex.replace("加熱", "\\text{加熱}"));
+  expect([...files.values()].join("\n")).not.toMatch(/8675309|\\answer|\\phantom|\\unknown/);
+  expect((await project([["x^2"]])).get("main.tex")).not.toContain("mhchem");
+});
 
 describe("the document macros in an editable TeX project", () => {
   it("expands them and declares none when part of the material is hidden, so that no file states a value the pages do not show", async () => {

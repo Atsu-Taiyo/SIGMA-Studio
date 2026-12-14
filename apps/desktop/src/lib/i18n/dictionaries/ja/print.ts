@@ -9,9 +9,9 @@ main.tex のあるフォルダーで次のコマンドを実行すると main.pd
 
 TeX Live の追加パッケージは次のコマンドで導入できます。
 
-  tlmgr install fontspec mathtools amsfonts graphics xcolor eso-pic pdftexcmds esvect geometry
+  tlmgr install fontspec mathtools amsfonts graphics xcolor eso-pic pdftexcmds esvect geometry mhchem
 
-Debian・Ubuntu では apt install texlive-luatex texlive-latex-recommended で組めます。esvect が無い場合、\vv の矢印は \overrightarrow で組みます (esvect は texlive-fonts-extra に含まれます)。
+Debian・Ubuntu では apt install texlive-luatex texlive-latex-recommended で組めます。化学式（\ce）を含む場合は texlive-science（mhchem）も必要です。esvect が無い場合、\vv の矢印は \overrightarrow で組みます (esvect は texlive-fonts-extra に含まれます)。
 
 エンジンは LuaLaTeX、クラスは article です。本文は同梱の M PLUS 1p・Noto Serif JP、補助記号は Noto Sans Symbols・STIX Two Math、数式は標準の Computer Modern 系を使います。個別指定の書体はコンパイル環境にあれば使用します。ライセンスは fonts/ にあります。
 
