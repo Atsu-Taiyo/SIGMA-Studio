@@ -37,6 +37,8 @@ async function captureCatalogue(page: Page, grid: Locator, output: string) {
 }
 
 async function drag(page: Page, target: Locator, dx: number, dy: number) {
+  // Wait for a stable target that actually receives pointer events.
+  await target.hover();
   const rect = (await target.boundingBox())!;
   const x = rect.x + rect.width / 2;
   const y = rect.y + rect.height / 2;
@@ -44,6 +46,14 @@ async function drag(page: Page, target: Locator, dx: number, dy: number) {
   await page.mouse.down();
   await page.mouse.move(x + dx, y + dy, { steps: 10 });
   await page.mouse.up();
+}
+
+function diagramMetrics(diagram: Locator) {
+  return diagram.evaluate(el => {
+    const label = el.querySelector("text")!.getBoundingClientRect();
+    const bond = el.querySelector("line")!.getBoundingClientRect();
+    return { label: label.height, bond: Math.hypot(bond.width, bond.height) };
+  });
 }
 
 test("chemistry picker release gate, insertion and whole-diagram editing", async ({}, info) => {
@@ -85,17 +95,24 @@ test("chemistry picker release gate, insertion and whole-diagram editing", async
     const start = (await diagrams.boundingBox())!;
     await drag(page, diagrams, 80, 40);
     await expect.poll(async () => (await diagrams.boundingBox())!.x).toBeGreaterThan(start.x + 30);
-    const handle = page.locator(".overlay-resize-handle.se");
-    await expect(handle).toBeVisible();
-    await drag(page, handle, 48, 62);
+    // The selection toolbar opens below and right of the move's release
+    // point, covering the lower-right handle on this small diagram.
+    const before = await diagramMetrics(diagrams);
+    await drag(page, page.locator(".overlay-resize-handle.ne"), 48, -62);
     await expect.poll(async () => (await diagrams.boundingBox())!.width).toBeGreaterThan(start.width + 15);
+    const after = await diagramMetrics(diagrams);
+    expect(after.label).toBeGreaterThan(before.label * 1.1);
+    expect(after.bond).toBeGreaterThan(before.bond * 1.1);
+    expect(after.label / before.label).toBeCloseTo(after.bond / before.bond, 1);
     const context = page.locator(".overlay-shape-context-menu");
     await diagrams.click({ button: "right" });
     await context.getByRole("menuitem", { name: "複製", exact: true }).click();
     await expect(diagrams).toHaveCount(2);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-studio:flush-overlay-changes")));
     await page.locator(".overlay-shape.selected").click({ button: "right" });
     await context.getByRole("menuitem", { name: "削除", exact: true }).click();
     await expect(diagrams).toHaveCount(1);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-studio:flush-overlay-changes")));
     await page.keyboard.press("ControlOrMeta+z");
     await expect(diagrams).toHaveCount(2);
   } finally {

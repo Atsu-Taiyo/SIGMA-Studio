@@ -6,6 +6,14 @@
  * 生キーが画面に出る (WI-4 で実測)。
  */
 export const shape = {
+  chemistry: {
+    add: "入れる",
+    search: "物質名・別名・分子式で検索",
+    placeholder: "物質名・別名・分子式で検索（例：フェノール）",
+    templates: "ひな形から選ぶ",
+    results: "候補から選ぶ",
+    empty: "該当する構造式がありません。別の名前や分子式で検索してください。",
+  },
   whiteboardBackground: {
     aria: "キャンバスの背景",
     grid: "方眼",

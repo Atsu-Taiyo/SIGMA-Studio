@@ -131,7 +131,7 @@ import { type WorkspacePaneHandoff,type WorkspacePaneView } from "@/components/e
 import { WorkspaceTabStrip } from "@/components/editor/WorkspaceTabStrip";
 import { OverlayImagePreviewContext } from "./overlay-canvas/image-preview-context";
 import { useTikzEditor } from "./tikz/use-tikz-editor";
-import { chemicalInsertionEnabled, chemicalPayload } from "./chemistry/insertion";
+import { chemicalPayload } from "./chemistry/insertion";
 
 import { HeldBodySelectionOverlay } from "@/components/editor/editor-shell/HeldBodySelectionOverlay";
 import { useChromeHeldBodySelection } from "@/components/editor/editor-shell/use-chrome-held-body-selection";
@@ -612,6 +612,7 @@ function canScrollWithin(
 }
 
 function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, renderSelectionActions, accountAction, commentIdentity, loadCommentMentionCandidates, loadCommentPeople, editorStore }: EditorShellProps & { editorStore: EditorStore }) {
+  const { assistance, chemicalInsertionEnabled = false } = useEditorHost();
   const {
     EMPTY_AI_LOCKED_TARGETS,
     AiEditPanel,
@@ -662,7 +663,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     resolveAiSurface,
     toggleSurface,
     runAiEditViaDesktopRuntime
-  } = useEditorHost().assistance;
+  } = assistance;
   const persistent = usePersistentWorkspacePane();
   const paneFocused = !persistent || persistent.workspace.isFocused(persistent.pane.id);
   const ownsWorkspaceInput = useCallback(() => !persistent || persistent.workspace.isFocused(persistent.pane.id), [persistent]);
@@ -4945,7 +4946,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       hasDocumentSession: Boolean(documentSession),
       activeMenu, aiDocumentWriteInProgress: documentWriteBlocked, colorStylePanel, document, getActiveTextTarget,
       imageInputRef, insertInlineMath, isDesktopApp, isEmbedded, runEditCommand, runOverlayCommand,
-      openChemicalStructure: chemicalInsertionEnabled() ? () => setChemicalFileId(activeFileId) : undefined,
+      openChemicalStructure: chemicalInsertionEnabled ? () => setChemicalFileId(activeFileId) : undefined,
       // `saveState` / `statusMessage` は渡さない。打鍵のたびに動く値なので、
       // 購読は葉 (`SaveStatusIndicators`) に閉じ込めてある。
       setStatusMessage, shapeGallerySections, lineToolItems, t, toggleMenu,
@@ -5802,7 +5803,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         <TexCommandReferenceDialog onClose={() => setTexCommandReferenceOpen(false)} />
       )}
       {tikzEditor.dialog}
-      {chemicalFileId === activeFileId && chemicalInsertionEnabled() && !documentWriteBlocked && (
+      {chemicalFileId === activeFileId && chemicalInsertionEnabled && !documentWriteBlocked && (
         <Suspense fallback={null}>
           <ChemicalStructureDialog
             shared={activeFileShared || Boolean(documentSession)}

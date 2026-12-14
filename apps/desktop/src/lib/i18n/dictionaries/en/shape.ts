@@ -3,6 +3,14 @@ import type { TranslationsOf } from "../types";
 
 /** 対応する日本語 namespace と同時に埋める。詳細は `../ja/shape.ts` を参照。 */
 export const shape = {
+  chemistry: {
+    add: "Insert",
+    search: "Search by name, alias or formula",
+    placeholder: "Search by name, alias or formula (e.g. phenol)",
+    templates: "Choose a template",
+    results: "Matching structures",
+    empty: "No matches. Try another name or formula.",
+  },
   whiteboardBackground: {
     aria: "Canvas background",
     grid: "Grid",

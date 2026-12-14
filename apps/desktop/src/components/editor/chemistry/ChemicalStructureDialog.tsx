@@ -17,6 +17,7 @@ interface Props {
 
 export default function ChemicalStructureDialog({ shared, onInsert, onClose }: Props) {
   const t = useT("chrome");
+  const tShape = useT("shape");
   const locale = useAppLocale();
   const [query, setQuery] = useState("");
   const results = shared ? [] : searchChemicalTemplates(query);
@@ -35,8 +36,8 @@ export default function ChemicalStructureDialog({ shared, onInsert, onClose }: P
           <Inset className={styles.search}>
             <SearchField
               data-modal-initial-focus=""
-              aria-label={t("insert.chemistry.search")}
-              placeholder={t("insert.chemistry.placeholder")}
+              aria-label={tShape("chemistry.search")}
+              placeholder={tShape("chemistry.placeholder")}
               value={query}
               onChange={setQuery}
               onKeyDown={event => {
@@ -48,12 +49,12 @@ export default function ChemicalStructureDialog({ shared, onInsert, onClose }: P
               }}
             />
             <Button tone="primary" disabled={!choice} onClick={() => choice && onInsert(choice.spec)}>
-              {t("insert.chemistry.add")}
+              {tShape("chemistry.add")}
             </Button>
           </Inset>
           <ModalBody padding="lg" key={query}>
             <div className={styles.label} role="status">
-              {query.trim() ? results.length ? t("insert.chemistry.results") : t("insert.chemistry.empty") : t("insert.chemistry.templates")}
+              {query.trim() ? results.length ? tShape("chemistry.results") : tShape("chemistry.empty") : tShape("chemistry.templates")}
             </div>
             <div className={styles.grid} data-chemical-templates="" data-single={choice ? "true" : undefined}>
               {results.map(item => {

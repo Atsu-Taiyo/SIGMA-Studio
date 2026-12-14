@@ -17,6 +17,8 @@ import { DEFAULT_CLAUDE_AI_EDIT_MODEL, DEFAULT_GEMINI_AI_EDIT_MODEL } from "@/li
 
 /** Desktop-only composition; this module is absent from the public Editor graph. */
 export const DESKTOP_EDITOR_HOST: EditorHostServices = {
+  // Read support must ship first. Only the desktop CI preview opts in.
+  chemicalInsertionEnabled: process.env.NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW === "1",
   assistance: {
     EMPTY_AI_LOCKED_TARGETS,
     AiEditPanel,

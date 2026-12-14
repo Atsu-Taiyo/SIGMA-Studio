@@ -1,25 +1,16 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { chemicalTemplates, searchChemicalTemplates } from "@/features/chemistry/catalog";
 import { setAppLocale } from "@/lib/i18n/react";
 import { createBlankDocument } from "@/lib/blank-document";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { prepareOverlayShapesForPaste } from "../overlay-canvas/paste-shapes";
 import ChemicalStructureDialog from "./ChemicalStructureDialog";
-import { chemicalInsertionEnabled, chemicalPayload } from "./insertion";
+import { chemicalPayload } from "./insertion";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-afterEach(() => vi.unstubAllEnvs());
-
-it("keeps the entry closed by default and opens it only in the preview build", () => {
-  vi.stubEnv("NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW", undefined);
-  expect(chemicalInsertionEnabled()).toBe(false);
-  vi.stubEnv("NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW", "1");
-  expect(chemicalInsertionEnabled()).toBe(true);
-});
 
 it("isolates inserted diagrams from the template and from one another", () => {
   const { spec } = searchChemicalTemplates("フェノール")[0];
