@@ -21,7 +21,7 @@ import { collectProblemDisplayHiddenShapeIds, isProblemDisplayFiltered, type Pro
 import { collectBlocksById, collectProblemAreaBlockLocations, isEmptyTopLevelTextFlowBlock, type ProblemAreaBlockLocation } from "@/lib/document-tree";
 import { resolveDocumentTitle } from "@/lib/document-title";
 import { createCurrentLocaleTranslator, type Translate } from "@/lib/i18n";
-import { parseTexPreamble } from "@/lib/tex-preamble";
+import { callsTexMacro, parseTexPreamble } from "@/lib/tex-preamble";
 
 const DEFAULT_PRINT_TRANSLATE = createCurrentLocaleTranslator("print");
 
@@ -95,7 +95,7 @@ export function hidesContent(
   for (const block of collectBlocksById(source.content).values()) {
     // 項目の中身は、その箇条書きで数える。
     if (!shownBlockIds.has(block.id) && block.type !== "listItem" && !isEmptyTopLevelTextFlowBlock(block)) return true;
-    if (block.type === "problem" && Array.from(block.answer?.expected.matchAll(/\\([a-zA-Z]+)/g) ?? []).some(([, name]) => Object.hasOwn(macros, name!))) return true;
+    if (block.type === "problem" && callsTexMacro(block.answer?.expected ?? "", macros)) return true;
   }
   const shapes = source.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
   const shapeById = new Map(shapes.map((shape) => [shape.id, shape]));

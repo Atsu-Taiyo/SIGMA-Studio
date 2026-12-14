@@ -79,7 +79,7 @@ describe("print renderer profile filtering", () => {
     const hides = (change: (document: SigmaDocument) => void = () => {}, display?: Parameters<typeof hidesContent>[2]) => {
       const source = structuredClone(profileFilteringDocument);
       source.outputProfiles = createEmptyEditorDocument().outputProfiles;
-      source.metadata.texPreamble = String.raw`\newcommand{\value}{42}`;
+      source.metadata.texPreamble = String.raw`\newcommand{\value}{42}\newcommand{\answer@key}{42}`;
       source.pageLayout = { ...getDefaultPageLayout("A4"), overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [overlayRectangle("rectangle")] } } };
       change(source);
       return hidesContent(source, getPrintableDocument(source, "teacher", undefined, display), display);
@@ -93,6 +93,7 @@ describe("print renderer profile filtering", () => {
     expect(hides(teacher({ showSolutions: true, showHints: true, includeAnswers: true }))).toBe(false);
     expect(hides((document) => { problem(document).answer!.expected = String.raw`\values+\frac{1}{2}`; })).toBe(false);
     expect(hides((document) => { problem(document).answer!.expected = String.raw`x=\value`; })).toBe(true);
+    expect(hides((document) => { problem(document).answer!.expected = String.raw`\answer@key`; })).toBe(true);
 
     expect(hides(undefined, { problem: true, solution: true, hints: true })).toBe(false);
     expect(hides(undefined, { problem: true, solution: false, hints: true })).toBe(true);

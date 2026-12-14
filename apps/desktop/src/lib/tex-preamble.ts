@@ -149,6 +149,18 @@ export function parseTexPreamble(
   return { issues, macros };
 }
 
+/**
+ * Whether `source` calls one of the preamble's `macros`. A name may have an `@` in it, as the preamble and KaTeX
+ * read it, or end before the `@`, as MathLive does: either reading counts.
+ */
+export function callsTexMacro(source: string, macros: Readonly<Record<string, TexMacroDefinition>>): boolean {
+  for (let start = source.indexOf("\\"); start >= 0; start = source.indexOf("\\", start + 1)) {
+    const name = readControlSequence(source, start)?.name ?? "";
+    if (Object.hasOwn(macros, name) || Object.hasOwn(macros, name.split("@")[0])) return true;
+  }
+  return false;
+}
+
 function skipTrivia(source: string, start: number): number {
   let cursor = start;
   while (cursor < source.length) {

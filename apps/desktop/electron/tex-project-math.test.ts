@@ -2,17 +2,14 @@ import { execFileSync } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { namedColors } from "@csstools/color-helpers";
 import katex from "katex";
-import { convertLatexToMarkup } from "mathlive";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readTexCharacters } from "./tex-project";
 import { DRAWN_COMMANDS, FONT_SWITCHES, MATH_CHARACTERS, createNativeTexMath as createMath, TEX_MATH_COMMANDS, texColor,
   type TexCharacters } from "./tex-project-math";
 import { CHARACTER_KINDS, TEX_MATH_PREAMBLE, TEX_MATH_SAMPLES } from "../tests/helpers/tex-math-samples";
 import { prepareTexProjectFonts } from "../tests/helpers/tex-project-fonts";
-import { applyMathTypesetStyle } from "@/features/rendering/core";
 import { createMathRenderEnvironment } from "@/lib/math-environment";
 import { convertLatexToMarkupCached } from "@/lib/math-tex";
-import { normalizeMathLiveBoxMarkup } from "@/lib/mathlive-box-layout";
 
 const raw = String.raw;
 let fonts: string;
@@ -230,90 +227,6 @@ describe("executable math in an editable TeX project", () => {
     expect(math.formula(raw`\first{5\%}{y}`)).toBe(raw`\SigmaUserfirst{5\%}{y}`);
   });
 
-  it("writes a formula whose comment or \\verb a macro drops whole, and leaves one where it moves the end of an argument", () => {
-    const math = createNativeTexMath([
-      raw`\newcommand{\answer}{8675309}`, raw`\newcommand{\first}[2]{#1}`, raw`\newcommand{\blankbox}[1]{\boxed{\quad}}`, raw`\newcommand{\hidden}[1]{\phantom{#1}}`,
-      "\\newcommand{\\memo}{\\first{z}{% \\answer\n y}}",
-    ].join("\n"));
-    for (const [source, tex] of Object.entries({
-      "\\blankbox{% メモ\n\\answer}": raw`\boxed{\quad}`, [raw`\blankbox{\verb|x|\answer}`]: raw`\boxed{\quad}`, [raw`\blankbox{\verb*+a b+}`]: raw`\boxed{\quad}`,
-      "\\first{a}{% memo\nb}": "a", "\\first{x}{% a\nb}+\\answer": "x+8675309", "\\first{x}{y % a\r\n}^2": "x^2", "\\first{5\\%}{% a\n}": raw`5\%`,
-      "\\frac{\\first{1}{% a\n}}{2}": raw`\frac{1}{2}`,
-    })) {
-      expect(math.formula(source), source).toBe(tex);
-      // An export that hides part of the material keeps the original appearance wherever there is one.
-      expect(math.formula(source, { expand: true }), source).toBeNull();
-    }
-    for (const source of [
-      // The comment sign would be the argument, and the text after it would be typeset.
-      "\\first{a}% memo\n{b}", "\\first{x}% \\answer\n{y}", "\\blankbox% memo\n{a}", "\\first% memo\n{a}{b}", "\\first% {a}{b}\n{c}{d}",
-      // The argument would end at a brace inside the text, or go on past one.
-      "\\blankbox{% }{ \n\\answer}", "\\blankbox{% {\n}\\answer}", "\\first{x}{% {\n}}", raw`\first{x}{\verb|}\answer{|}`, raw`\first{x}{\verb|{|}}`, raw`\blankbox{\verb|%|\answer}`,
-      // To the editor the first line has no comment, and the second one has.
-      "\\blankbox{\\\\% {\n% }\n}",
-      raw`\blankbox\verb|x|`, raw`\first{x}\verb|a|`, raw`\first{x}\verb|a|{b}`, raw`\blankbox{\verb}`, raw`\blankbox{\verb|x}`, "\\blankbox{\\verb|a\nb|}", "\\first{x}{y % a}",
-      // The editor takes the space, or what follows the empty group, for the argument (`plainCall`).
-      "\\first{x} {% a\n}", "\\first{}{% a\n}", "\\blankbox {% a\n}",
-      // Not dropped.
-      "\\first{a % memo\n}{b}", "\\hidden{a % memo\n}", raw`\first{\verb|a|}{b}`, "\\first{x}{% a\nb} % c", "\\first{x}{% a\nb}\\verb|c|",
-      // The definition has the comment.
-      raw`\memo+1`,
-    ]) expect(math.formula(source), source).toBeNull();
-  });
-
-  it("puts a formula with a comment or \\verb together as the editor does, or keeps the original appearance", () => {
-    const MACROS: Readonly<Record<string, [args: number, def: string]>> = {
-      drop: [1, "12"], one: [1, "2"], first: [2, "#1"], plus: [1, "+"], power: [1, "x^2"], half: [1, raw`\frac12`], blankbox: [1, raw`\boxed{\quad}`], nil: [1, ""],
-      shrink: [1, raw`\scriptstyle`], gap: [1, raw`\,dx`], cells: [0, raw`\begin{matrix}\frac12\end{matrix}`], vel: [0, raw`\vec{v}`],
-    };
-    const preamble = (def: (text: string) => string) => Object.entries(MACROS).map(([name, [args, text]]) => `\\newcommand{\\${name}}[${args}]{${def(text)}}`).join("\n");
-    const math = createNativeTexMath(preamble(text => text));
-    const environment = createMathRenderEnvironment(preamble(text => text));
-    const styled = (source: string) => applyMathTypesetStyle(source, "displaystyle");
-    /** The editor's drawing, whichever way its text is divided and the spaces next to each other are ordered. */
-    const drawing = (html: string) => {
-      for (let last = ""; last !== html;) html = (last = html).replace(/(<span class="([^"]*)">[^<]*)<\/span><span class="\2">(?=[^<]*<\/span>)/, "$1");
-      return html.replace(/(?:<span (?:style="display:inline-block;width:[^"]*"|class="ML__thinspace")><\/span>)+/g, spaces => spaces.match(/<span[^>]*><\/span>/g)!.sort().join(""));
-    };
-    /** KaTeX's reading, in which a macro with its text in braces is one unit, as in the editor. */
-    const reading = (source: string) => katex.renderToString(source, { output: "mathml", strict: "ignore", throwOnError: true })
-      .split("<annotation")[0].replace(/<\/?mrow>|<mtext><\/mtext>| [lr]space="[^"]*"/g, "").replaceAll("</mn><mn>", "");
-    const formula = (source: string) => {
-      const tex = math.formula(styled(source));
-      if (tex === null) return null;
-      expect(drawing(normalizeMathLiveBoxMarkup(convertLatexToMarkup(tex, { defaultMode: "math" }))), source).toBe(drawing(convertLatexToMarkupCached(source, environment)));
-      expect(reading(tex), source).toBe(reading(preamble(text => `{${text}}`) + styled(source)));
-      return tex;
-    };
-    for (const source of [
-      // The exponent, the numerator and so on would end inside the text of the macro.
-      "x^\\drop{% memo\n a}", raw`x^\drop{\verb|memo|}`, "x_\\drop{% memo\n a}", "\\frac\\drop{% memo\n a}{3}", "\\sqrt\\drop{% memo\n a}", "\\hat\\drop{% memo\n a}",
-      // It would be what follows the macro.
-      "x^\\nil{% memo\n}\\power{a}", "\\vec\\nil{% memo\n}\\first{a}{b}", "\\overline\\shrink{% memo\n}x",
-    ]) expect(formula(source), source).toBeNull();
-    for (const [source, tex] of Object.entries({
-      "x^{\\drop{% memo\n a}}": "x^{12}", "\\frac{\\drop{% memo\n a}}{3}": raw`\frac{12}{3}`, [raw`\drop{\verb|memo|}^2`]: "12^2", "\\cells+\\drop{% memo\n}": raw`\begin{matrix}\frac12\end{matrix}+12`,
-      // With a comment in the formula, the editor leaves these brackets as they are.
-      "\\left[x\\right]_0^1\\nil{% memo\n}": raw`\left[x\right]_0^1`,
-    })) expect(formula(source), source).toBe(raw`\displaystyle ${tex}`);
-
-    let seed = 7;
-    const pick = (values: readonly string[]) => values[(seed = (seed * 48271) % 2147483647) % values.length];
-    const atom = () => {
-      const name = pick([...Object.keys(MACROS), "x", "3", "="]);
-      if (!Object.hasOwn(MACROS, name)) return name;
-      return `\\${name}${Array.from({ length: MACROS[name][0] }, (_, index) => `{${index ? pick(["% memo\n", "% }\n", raw`\verb|x|`, raw`\verb*+a b+`]) : pick(["", "", "% memo\n"])}${pick(["a", ""])}}`).join("") || " "}`;
-    };
-    const frame = () => pick(["x^@", "x_@", raw`\frac@{3}`, raw`\frac{@}{@}`, raw`\sqrt@`, raw`\hat@`, raw`\hat{@}`, raw`\overset@{=}`, "@^2", "@_@", "x^{@}", "@@", raw`\left(@\right)^2`, raw`\begin{matrix}@&\frac12\end{matrix}`,
-      raw`\left[x\right]_0^1@`]).replace(/@/g, atom);
-    let written = 0;
-    for (let tried = 0; tried < 6000; tried++) {
-      const source = frame() + frame();
-      if (/%|\\verb/.test(source) && formula(source) !== null) written++;
-    }
-    expect(written).toBeGreaterThan(200);
-  });
-
   describe("with its document macros expanded", () => {
     const MACROS: Readonly<Record<string, [args: number, def: string]>> = {
       two: [0, "12"], va: [0, raw`\boldsymbol{a}`], vel: [0, raw`\vec{v}`], half: [0, raw`\frac12`], R: [0, raw`\mathbb{R}`], k: [0, "k"],
@@ -329,15 +242,15 @@ describe("executable math in an editable TeX project", () => {
       const expanded = (source: string) => math.formula(source, { expand: true });
       for (const [source, tex] of Object.entries({
         [raw`\hat{\va}+\frac1{\two}`]: raw`\hat{\boldsymbol{a}}+\frac1{12}`, [raw`a\plus\R^2`]: raw`a+\mathbb{R}^2`, [raw`x^\k\sumk\va`]: raw`x^k\sum_{k=1}^{n}\boldsymbol{a}`,
-        [raw`\sqrt{2}\half\dx`]: raw`\sqrt{2}\frac12\,dx`, [raw`\phantom{42}`]: raw`\phantom{42}`, [raw`\phantom{42}\two`]: raw`\phantom{42}12`,
+        [raw`\sqrt{2}\half\dx`]: raw`\sqrt{2}\frac12\,dx`,
       })) expect(expanded(source), source).toBe(tex);
       for (const source of [
         // The command would take the start of the text, not all of it. LaTeX stops at the first two.
         raw`\hat\va`, raw`\frac1\va`, raw`\frac\two3`, raw`\sqrt[3]\two`, raw`x^\two`, raw`x_\half`, raw`\phantom\two`, raw`\unbraced`,
         // The color, the size and the limits would differ from the editor's.
         raw`\red x`, raw`\paint{x}+y`, raw`\small x`, raw`\displaystyle\op_{k}^{n}`,
-        // Invisible, so the text would be the only place that states it.
-        raw`\phantom{\two}`, raw`\hphantom{\two}`, raw`\vphantom{x\two}`, raw`\phantom{1}\phantom{\two}`,
+        // Invisible, so the text would be the only place that states it, also where the formula has no macro.
+        raw`\phantom{42}`, raw`x+\hphantom{42}`, raw`\vphantom{42}\two`, raw`x+\overset{42}{}`, raw`\overset{\not}{42}`, raw`\mathbb{\longrightarrow}42`, raw`\phantom{\two}`, raw`\hphantom{\two}`, raw`\vphantom{x\two}`, raw`\phantom{1}\phantom{\two}`,
         // The editor drops \two with the argument it belongs to there, and TeX typesets it.
         raw`\blankbox\id\two`, raw`\blankbox\sqrt{\two}`, raw`\first{x}^{\two}`, raw`\three{a} {\two} {c}`, raw`\first{h}\id{\two}`, raw`\nest`, raw`\twice{x}`,
         raw`\blankbox{}{\two}`, raw`\first{x}{}\two`, raw`\first{\three{a}{}{c}}{y}\two`,
@@ -354,7 +267,7 @@ describe("executable math in an editable TeX project", () => {
         raw`\underset{x\to0}{\lim}\two`, raw`\overset{f}{\rightarrow}\va`, raw`\overset{(1)}{\iff}\two`, raw`\underset{x}{\max}\two`, raw`\overset{(1)}{\leq}\two`, raw`\overset{(1)}{\not=}\two`,
         raw`\operatorname{ab}^{\two}`, raw`\operatorname*{ab}_{\two}`, raw`\cfrac{1}{\two}`, raw`\smash{\two}`, raw`\underbrace{x}_{\two}`, raw`\begin{array}{|c|}\two\end{array}`, raw`\vv{\two}`,
       ]) expect(expanded(source), source).not.toBeNull();
-      for (const sample of TEX_MATH_SAMPLES) expect(expanded(sample), sample).toBe(math.formula(sample));
+      for (const sample of TEX_MATH_SAMPLES) expect(expanded(sample), sample).toBe(sample.includes("phantom{") ? null : math.formula(sample));
     });
 
     /** Formulas of calls, commands and characters, the same ones for a seed. */
@@ -390,6 +303,31 @@ describe("executable math in an editable TeX project", () => {
       expect(typeset("text")).toBe(typeset("call"));
       expect(pictures).toBeGreaterThan(20);
     }, 90_000);
+
+    it("writes no character the editor does not draw, whichever command it is next to", () => {
+      const math = createNativeTexMath("");
+      const environment = createMathRenderEnvironment("");
+      const count = (text: string) => text.split("7").length - 1;
+      const drawn = (source: string) => {
+        try {
+          return count(convertLatexToMarkupCached(source, environment).replace(/<[^>]*>/g, ""));
+        } catch {
+          return 0;
+        }
+      };
+      let stated = 0;
+      for (const name of TEX_MATH_COMMANDS) for (const form of [
+        "□{7}", "□{x}{7}", "□{7}{x}", "□{7}{}", "□{}{7}", "□[7]{x}", "□{x}_{7}^{y}", "□{x}_{y}^{7}", "□{ }_{7}", "□{red}{7}", "□ x7", "x^{□}7", raw`\overset{□}{7}`, raw`\overset{7}{□}`,
+        raw`\underset{x□ x}{7}`, raw`\overset{\boxed{□}}{7}`, raw`\mathbb{□}7`, raw`\hat{□}7`, raw`\sqrt{□}7`, raw`\underbrace{□}_{7}`, raw`\begin{matrix}□&7\end{matrix}`, raw`\left(□\right)7`,
+      ]) {
+        const source = form.replace("□", `\\${name}`);
+        const written = count(math.formula(source, { expand: true }) ?? "");
+        if (!written) continue;
+        stated++;
+        expect(drawn(source), source).toBeGreaterThanOrEqual(written);
+      }
+      expect(stated).toBeGreaterThan(3000);
+    });
 
     it("writes no value the editor does not draw, however the arguments of a random formula are written", () => {
       const value = "8675309";

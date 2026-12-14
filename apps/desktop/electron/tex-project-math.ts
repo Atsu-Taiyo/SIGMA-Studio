@@ -201,11 +201,6 @@ function tokenize(source: string): Token[] {
 
 /** A comment or `\verb`: in the text after it TeX reads no commands and no braces, but `tokenize` does. */
 const startsLiteralText = (token: Token) => token.raw === "%" || token.word === "verb";
-/** TeX without its comments, as the editor takes them out (MathLive's `tokenize`): in `\\%` it reads `\%`, and it knows no `\verb`. */
-const withoutComments = (tex: string) => tex.split("\n").map(line => /^(?:\\%|[^%])*/.exec(line)![0]).join("\n");
-/** TeX without its comments and `\verb`, as KaTeX and TeX read them. The last alternative steps over `\%` and `\\`. */
-const withoutLiteralText = (tex: string) => tex.replace(/\\verb(?:\*([\s\S])|([^*a-zA-Z])).*?\1\2|%[^\n]*\n?|\\[\s\S]/g,
-  text => /^\\(?!verb[^a-zA-Z])/.test(text) ? text : " ");
 
 /** Tokens as source again. A control word keeps a space, which TeX skips, before a letter that follows it. */
 function untokenize(tokens: readonly Token[]): string {
@@ -233,12 +228,11 @@ function readArgument(tokens: readonly Token[], index: number): { tokens: Token[
  * `source` with every call of `macros` replaced by its definition, the arguments put in as TeX reads
  * them, or null when that cannot be done the same way TeX does it: a missing argument, an argument TeX
  * would read as one token (`\begin` without its name), a parameter the definition does not have,
- * a comment or `\verb`, or a recursion. `plain` also refuses a call that is not a `plainCall`, and
- * `literalText` reads a comment or `\verb` as the tokens it is written with.
+ * a comment or `\verb`, or a recursion. `plain` also refuses a call that is not a `plainCall`.
  */
-function expandMacros(source: string, macros: Macros, { plain = false, literalText = false } = {}): string | null {
+function expandMacros(source: string, macros: Macros, plain = false): string | null {
   const tokens = tokenize(source);
-  if (!literalText && tokens.some(startsLiteralText)) return null;
+  if (tokens.some(startsLiteralText)) return null;
   let expansions = 0;
   for (let index = 0; index < tokens.length;) {
     const token = tokens[index];
@@ -263,7 +257,7 @@ function expandMacros(source: string, macros: Macros, { plain = false, literalTe
     }
     const body: Token[] = [];
     for (const part of tokenize(macro.def)) {
-      if (!literalText && startsLiteralText(part)) return null;
+      if (startsLiteralText(part)) return null;
       if (!part.parameter) body.push(part);
       else if (Number(part.parameter) <= macro.args) body.push(...args[Number(part.parameter) - 1]);
       else return null;
@@ -272,17 +266,6 @@ function expandMacros(source: string, macros: Macros, { plain = false, literalTe
     if (tokens.length > MAX_EXPANDED_TOKENS) return null;
   }
   return expansions ? untokenize(tokens) : source;
-}
-
-/**
- * Whether the macros of a formula with comments or `\verb` certainly drop all of them. A comment sign or a
- * brace in such text moves where an argument ends, and the editor, KaTeX and `tokenize` each see other text as
- * such. So the expansion must be the same in the three readings, and every call one that the editor reads as
- * TeX does.
- */
-function dropsLiteralText(source: string, macros: Macros): boolean {
-  const expanded = expandMacros(withoutLiteralText(source), macros, { plain: true });
-  return expanded !== null && [withoutComments(source), source].every(read => expandMacros(read, macros, { plain: true, literalText: true }) === expanded);
 }
 
 /**
@@ -300,7 +283,7 @@ function plainCall(tokens: readonly Token[], index: number, args: number): boole
   return true;
 }
 
-/** Commands that draw something by themselves. Not `\not`: with it in a label, the editor draws nothing of the formula. */
+/** Commands that draw something by themselves. Not `\not`, which is drawn over what follows it. */
 export const DRAWN_COMMANDS: ReadonlySet<string> = new Set([...Object.values(MATH_CHARACTERS).map(command => command.slice(1)).filter(Boolean), ...`
   imath jmath emptyset varnothing backprime triangle nexists bigtriangleup bigtriangledown
   sin cos tan sec csc cot arcsin arccos arctan sinh cosh tanh exp ln log lg lim liminf limsup
@@ -320,16 +303,24 @@ function draws(argument: { tokens: readonly Token[] } | null): boolean {
   return false;
 }
 
+/** With one of these in the label of an `\overset`, or in a `\mathbb`, the editor draws nothing of the formula. */
+const UNDRAWN_IN_LABELS: ReadonlySet<string> = new Set(["not", "longleftarrow", "longrightarrow", "longleftrightarrow"]);
+
 /**
- * Whether the editor draws all that TeX typesets for `tex`, a formula without document macros. The cases
+ * Whether the editor draws all that TeX states for `tex`, a formula without document macros. The cases
  * come from comparing the two for every entry of TEX_MATH_COMMANDS.
  */
 function drawnInFull(tex: string): boolean {
   const tokens = tokenize(tex);
   return tokens.every(({ word, begin }, index) => {
     const first = word || begin === "array" ? readArgument(tokens, index + 1) : null;
+    if ((word === "overset" || word === "underset" || word === "mathbb") && first?.tokens.some(token => UNDRAWN_IN_LABELS.has(token.word ?? ""))) return false;
     // Without a base the label is not drawn.
     if (word === "overset" || word === "underset") return !!first && draws(readArgument(tokens, first.end));
+    // These leave the room of their argument.
+    if (word === "phantom" || word === "hphantom" || word === "vphantom") return false;
+    // The editor cannot draw one without a base that has a script.
+    if (word === "mathop") return draws(first);
     // Without a name the formula is shown as its source.
     if (word === "operatorname") return draws(first?.tokens[0]?.raw === "*" ? readArgument(tokens, first.end) : first);
     // The option is read, not drawn.
@@ -594,36 +585,24 @@ export function createNativeTexMath(preamble: string, characters: TexCharacters)
     const [first, second] = tokenize(def.trim());
     return second || first?.parameter ? `{}${def}` : def;
   });
-  const alone = drawnWith(def => `{}${def}`);
-  const spliced = drawnWith(def => def);
-  // KaTeX draws neighboring digits as one number, which a group divides.
-  const digits = (drawn: string | null) => drawn?.replaceAll("</mn><mn>", "") ?? null;
-  const blank = drawnWith(() => "");
-  const phantoms = (drawn: string | null) => /<mphantom>[\s\S]*<\/mphantom>/.exec(drawn ?? "")?.[0];
-  const readable = (source: string) => complete(normalizePhysicsTex(source, names), macros);
   return {
     declarations: Object.entries(declarations).map(([name, macro]) => `\\newcommand{\\${name}}[${macro.args}]{${macro.def}}`).join("\n"),
     /**
      * The TeX of a formula, or null to keep its original appearance. `expand` writes the text of its macros
-     * instead of the calls, for an export that declares none. That is null where the text alone typesets
-     * otherwise than the call the editor draws as one unit (`\hat\va`, `x^\two`, a color that reaches past the
-     * macro), and where it would state what the editor does not show (a phantom, `plainCall`, `drawnInFull`).
-     * A comment or `\verb` that macros drop cannot stay in a call, so that formula is such a text too, if no
-     * command takes a call for its argument without braces: in `x^\drop{% memo}` that would end at the comment.
+     * instead of the calls, for an export that hides part of the material and declares none. That is null where
+     * the text alone typesets otherwise than the call the editor draws as one unit (`\hat\va`, `x^\two`, a color
+     * that reaches past the macro), and for every formula, with macros or not, whose TeX would state what the
+     * editor does not show (`plainCall`, `drawnInFull`).
      */
-    formula: function formula(source: string, { expand = false } = {}): string | null {
-      const expanded = expandMacros(source, definitions, { plain: expand });
-      if (expanded === null && !expand && dropsLiteralText(source, definitions)) {
-        const text = withoutLiteralText(source);
-        const unit = digits(grouped(text));
-        return readable(source) && digits(alone(text)) === unit && digits(spliced(text)) === unit ? formula(text, { expand: true }) : null;
-      }
+    formula: (source: string, { expand = false } = {}) => {
+      const expanded = expandMacros(source, definitions, expand);
       const checked = expanded === null ? null : nativeMath(expanded, new Set(), characters);
-      if (checked === null || !readable(source)) return null;
+      if (checked === null || !complete(normalizePhysicsTex(source, names), macros)) return null;
+      if (expand && !drawnInFull(expanded!)) return null;
       if (expanded === source) return checked;
       if (expand) {
         const drawn = apart(source);
-        return drawnInFull(expanded!) && drawn !== null && drawn === grouped(source) && phantoms(drawn) === phantoms(blank(source)) ? checked : null;
+        return drawn !== null && drawn === grouped(source) ? checked : null;
       }
       // The calls stay where LaTeX expands them to exactly the TeX checked above. Elsewhere (an argument
       // the definition puts in text, say) the TeX is the expansion itself.

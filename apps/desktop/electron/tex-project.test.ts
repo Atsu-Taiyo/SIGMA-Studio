@@ -10,10 +10,10 @@ let fonts: string;
 beforeAll(async () => { fonts = await prepareTexProjectFonts(); });
 afterAll(() => rm(fonts, { recursive: true, force: true }));
 
-/** `\answer` is used only where the material is hidden. */
+/** `\answer` and `\answer@key` are used only where the material is hidden. */
 const PREAMBLE = [
   raw`% answer: 8675309`,
-  raw`\newcommand{\answer}{8675309}`,
+  raw`\newcommand{\answer}{8675309}`, raw`\newcommand{\answer@key}{8675309}`,
   raw`\newcommand{\unit}[1]{\mathrm{#1}}`,
   raw`\newcommand{\speed}[2]{#1\,\unit{#2}}`,
   // These drop their argument, which then shows nowhere.
@@ -34,56 +34,47 @@ async function project(pages: string[][], options: { expandMacros?: boolean } = 
   return new Map(await Promise.all(Object.values(zip.files).filter(file => !file.dir && !file.name.startsWith("fonts/"))
     .map(async file => [file.name, await file.async("string")] as const)));
 }
-const declared = (main: string) => Array.from(main.matchAll(/\\newcommand\{\\SigmaUser([a-zA-Z]+)\}/g), match => match[1]);
+const declared = (main: string) => Array.from(main.matchAll(/\\newcommand\{\\SigmaUser([a-zA-Z@]+)\}/g), match => match[1]);
 
 describe("the document macros in an editable TeX project", () => {
   it("expands them and declares none when part of the material is hidden, so that no file states a value the pages do not show", async () => {
     const written: Record<string, string> = {
       [raw`\blankbox{\answer}`]: raw`\boxed{\quad}`, [raw`\first{x}{\answer}`]: "x", [raw`\nested`]: "w+2",
-      [raw`5\%+\speed{3}{m}`]: raw`5\%+3\,\mathrm{m}`, [raw`\phantom{42}+\unit{m}`]: raw`\phantom{42}+\mathrm{m}`,
+      [raw`5\%+\speed{3}{m}`]: raw`5\%+3\,\mathrm{m}`,
+      [raw`\blankbox{8675309}`]: raw`\boxed{\quad}`, [raw`\first{x}{8675309}`]: "x",
     };
     const pictures = [
       raw`\phantom{\answer}`, raw`\hphantom{\answer}x`, raw`\vphantom{\frac{\answer}{2}}x`, raw`\hole{\answer}`,
       raw`x=1 % teacher note: \answer`, "\\first{x}% \\answer\n{y}", raw`\verb|\answer|`, raw`\verb*|\answer|`, raw`\verb\TAG\% note \answer`,
-      raw`\first{x}{\verb|}\answer{|}`, "\\blankbox{% \\answer\n}", raw`\first{x}{\verb|\answer|}`,
+      raw`\first{x}{\verb|}\answer{|}`,
       // The editor takes \answer for part of an argument it drops, or draws no label without a base.
       raw`\blankbox\sqrt{\answer}`, raw`\first{x}^{\answer}`, raw`\first{x} {y}\answer`, raw`\blankbox{}{\answer}`, raw`x+\overset{\answer}{}`,
+      // The value itself, where the pages do not show it.
+      "x=1 % 8675309", "\\blankbox{% 8675309\n}+1", raw`\blankbox{\verb|8675309|}`, raw`\phantom{8675309}`, raw`\hphantom{8675309}+\unit{m}`, raw`\hole{8675309}`, raw`x+\overset{8675309}{}`,
     ];
     const files = await project([Object.keys(written), pictures], { expandMacros: true });
     for (const [name, text] of files) expect.soft(text, name).not.toContain("8675309");
     expect(declared(files.get("main.tex")!)).toEqual([]);
     for (const [source, tex] of Object.entries(written)) expect.soft(files.get("pages/page-001.tex"), source).toContain(raw`{\(\displaystyle ${tex}\)}`);
-    // The author's formula stays as written, as a comment in the file that may replace its picture.
+    // The file that may replace a picture says nothing of the formula.
     for (const [index, source] of pictures.entries()) {
-      expect.soft(files.get(`formulas/page-2-formula-${index + 1}.tex`), source).toContain("\n% " + source.replace("\n", "\n% ") + "\n");
+      expect.soft(files.get(`formulas/page-2-formula-${index + 1}.tex`), source).toBe([
+        "% Replace the square with a native LaTeX expression. The original source is left out, as it may state what the pages do not show.", raw`\(\square\)`, "",
+      ].join("\n"));
     }
   });
 
   it("declares every macro when the whole material is exported, used or not, and keeps the calls", async () => {
-    const files = await project([[raw`v=\speed{3}{m}`]]);
-    expect(declared(files.get("main.tex")!)).toEqual(["answer", "unit", "speed", "blankbox", "first", "nested", "hole"]);
+    const files = await project([[raw`v=\speed{3}{m}`, "\\blankbox{% memo\n\\answer}"]]);
+    expect(declared(files.get("main.tex")!)).toEqual(["answer", "answer@key", "unit", "speed", "blankbox", "first", "nested", "hole"]);
     expect(files.get("main.tex")).toContain(raw`\newcommand{\SigmaUseranswer}[0]{8675309}`);
     expect(files.get("pages/page-001.tex")).toContain(raw`{\(\displaystyle v=\SigmaUserspeed{3}{m}\)}`);
-  });
-
-  it("writes a formula with a comment in an argument its macro drops when the whole material is exported, and no comment that reads otherwise", async () => {
-    const files = await project([["\\blankbox{% memo\n\\answer}+1", "\\first{a}% memo\n{b}"]]);
-    expect(files.get("pages/page-001.tex")).toContain(raw`{\(\displaystyle \boxed{\quad}+1\)}`);
-    expect([...files.keys()].filter(name => name.startsWith("formulas/"))).toEqual(["formulas/page-1-formula-2.tex"]);
+    expect(files.get("formulas/page-1-formula-2.tex")).toContain("Original source:\n% \\blankbox{% memo\n% \\answer}\n");
   });
 
   it("keeps the style a cell has in the editor, which does not reach into a macro", async () => {
-    const preamble = [raw`\newcommand{\cells}{\begin{matrix}\frac12\end{matrix}}`, raw`\newcommand{\dropped}[1]{}`].join("\n");
-    const source = raw`\cells+\begin{matrix}\frac12\end{matrix}`;
-    const expanded = raw`\displaystyle \begin{matrix}\frac12\end{matrix}+\begin{matrix}\displaystyle \frac12\end{matrix}`;
-    expect((await project([[source]], { expandMacros: true }, preamble)).get("pages/page-001.tex")).toContain(expanded);
-    const whole = (await project([[source, source + "\\dropped{% memo\n}"]], {}, preamble)).get("pages/page-001.tex");
-    expect(whole).toContain(raw`\displaystyle \SigmaUsercells+\begin{matrix}\displaystyle \frac12\end{matrix}`);
-    expect(whole).toContain(expanded);
-  });
-
-  it("writes a material without macros the same, whether or not part of it is hidden", async () => {
-    const pages = [[raw`\frac{x+1}{2}`, raw`\begin{matrix}\frac12\end{matrix}`, raw`\left.x\right|_0^1`, "x=1 % memo", raw`\verb|x|`, raw`x+\overset{2}{}`]];
-    expect(await project(pages, { expandMacros: true }, "")).toEqual(await project(pages, {}, ""));
+    const preamble = raw`\newcommand{\cells}{\begin{matrix}\frac12\end{matrix}}`;
+    const files = await project([[raw`\cells+\begin{matrix}\frac12\end{matrix}`]], { expandMacros: true }, preamble);
+    expect(files.get("pages/page-001.tex")).toContain(raw`\displaystyle \begin{matrix}\frac12\end{matrix}+\begin{matrix}\displaystyle \frac12\end{matrix}`);
   });
 });

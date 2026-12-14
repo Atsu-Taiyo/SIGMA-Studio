@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createTranslator } from "@/lib/i18n";
-import { parseTexPreamble } from "@/lib/tex-preamble";
+import { callsTexMacro, parseTexPreamble } from "@/lib/tex-preamble";
 
 describe("parseTexPreamble", () => {
   it("parses multiline file-scoped macro declarations", () => {
@@ -60,5 +60,15 @@ describe("parseTexPreamble", () => {
       line: 2,
       message: "The amsmath package isn't supported yet. Only \\usepackage[d]{esvect} can be loaded.",
     }]);
+  });
+});
+
+describe("callsTexMacro", () => {
+  it("finds a call by the names the preamble accepts, an @ in them included", () => {
+    const { macros } = parseTexPreamble(String.raw`\newcommand{\answer@key}{42}\newcommand{\value}{7}`);
+    for (const source of [String.raw`x=\answer@key`, String.raw`\value`, String.raw`1+\value 2`]) expect(callsTexMacro(source, macros), source).toBe(true);
+    for (const source of ["", "answer@key", String.raw`\answer`, String.raw`\values`, String.raw`\frac{1}{2}`, String.raw`\toString`]) expect(callsTexMacro(source, macros), source).toBe(false);
+    // The editor reads this one as \value and "@key".
+    expect(callsTexMacro(String.raw`\value@key`, macros)).toBe(true);
   });
 });
