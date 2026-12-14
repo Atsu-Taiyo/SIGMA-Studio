@@ -480,7 +480,7 @@ export class RendererDocumentSession implements DocumentSession {
   }
   restore(direction: "undo" | "redo"): SigmaDocument | null {
     if (!this.writable) return null;
-    this.beforeUpdateListeners.forEach((listener) => listener());
+    this.announceUpdate();
     this.kind = direction;
     this.undo.stopCapturing();
     const stack = direction === "undo" ? this.undo.undoStack : this.undo.redoStack;
@@ -551,7 +551,7 @@ export class RendererDocumentSession implements DocumentSession {
       this.queued.push(event);
       return;
     }
-    this.beforeUpdateListeners.forEach((listener) => listener());
+    this.announceUpdate();
     const ownApproval =
       event.identity.actorId === this.info.actorId &&
       event.identity.kind === "ai" && Boolean(event.approvalIds?.length);
@@ -624,6 +624,16 @@ export class RendererDocumentSession implements DocumentSession {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+  private announceUpdate(): void {
+    this.beforeUpdateListeners.forEach((listener) => {
+      try {
+        listener();
+      } catch (error) {
+        // A surface that cannot tell its selection must not stop the update. The error is still reported.
+        queueMicrotask(() => { throw error; });
+      }
+    });
   }
   subscribeBeforeUpdate(listener: () => void): () => void {
     this.beforeUpdateListeners.add(listener);
