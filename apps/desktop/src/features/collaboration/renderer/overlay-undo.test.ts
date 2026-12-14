@@ -4,7 +4,8 @@ import { createBlankDocument } from "@/lib/blank-document";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { serializeDocumentText } from "@/lib/document-text-transfer";
 import { getPrintableDocument } from "@/lib/print-renderer";
-import type { SigmaDocument } from "@/features/document";
+import { pruneUnusedDocumentOverlayAssets, type SigmaDocument } from "@/features/document";
+import { getOverlayPreviewSvg } from "@/features/rendering/adapters/svg";
 import type { CollaborationBridge } from "../model/bridge";
 import { fromBase64, MAX_DOCUMENT_BYTES, toBase64 } from "../model/protocol";
 import { SharedDocument } from "../model/shared-document";
@@ -158,20 +159,28 @@ it("keeps an empty image layer across normalization, write and reload without ex
       expect(server.doc.getMap(key).has("pic")).toBe(false);
     }
     const before = server.project();
-    const saved = json(parseSigmaDocument(before));
+    const saved = json(pruneUnusedDocumentOverlayAssets(parseSigmaDocument(before)));
     server.change(before, saved);
     const reopened = new SharedDocument(server.snapshot());
     try {
       const doc = parseSigmaDocument(reopened.project());
       expect(snapshot(doc)).toEqual(snapshot(undone));
+      expect(getOverlayPreviewSvg(doc.pageLayout?.overlay)).toBeUndefined();
       expect(serializeDocumentText(doc)).toBe(serializeDocumentText(blank));
       expect(getPrintableDocument(doc, "teacher")).toEqual(getPrintableDocument(blank, "teacher"));
+      expect(snapshot(doc)).toEqual(snapshot(undone));
     } finally {
       reopened.destroy();
     }
     a.session.restore("redo");
     commit(await a.take());
     expect(ids(parseSigmaDocument(server.project()))).toEqual(["picture"]);
+    a.session.restore("undo");
+    commit(await a.take());
+    expect(snapshot(parseSigmaDocument(server.project()))).toEqual(snapshot(undone));
+    a.add(square);
+    commit(await a.take());
+    expect(ids(parseSigmaDocument(server.project()))).toEqual(["square"]);
   } finally {
     destroy();
   }
