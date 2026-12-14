@@ -192,6 +192,55 @@ describe("a material shared between 0.547.0 and this version (MISS.md R34)", () 
   });
 });
 
+describe("server check for newly lost figures", () => {
+  it.each(["undo first", "add first"])("detects the second write with an old queued undo (%s)", order => {
+    const server = new SharedDocument();
+    server.initialize(initialDocument(), { sharedDocumentId: "shared", epoch: 1 });
+    const old = new SharedDocument0547(server.snapshot());
+    const history = old.createUndoManager();
+    addShape(old, "first", 10);
+    server.applyUpdate(old.difference(server.vector()));
+    const other = new SharedDocument(server.snapshot());
+    addShape(other, "second", 100);
+    history.undo();
+    const undo = old.difference(server.vector());
+    const add = other.difference(server.vector());
+    const [first, second] = order === "undo first" ? [undo, add] : [add, undo];
+    const before = server.prepareUpdate(first, () => {});
+    expect(before.hasNewlyLostOverlayShapes(server)).toBe(false);
+    const after = before.prepareUpdate(second, () => {});
+    const unchanged = after.snapshot();
+    expect(after.hasNewlyLostOverlayShapes(before)).toBe(true);
+    expect(after.hasNewlyLostOverlayShapes(before.lostOverlayShapeIds())).toBe(true);
+    expect([...after.lostOverlayShapeIds()]).toEqual(["second"]);
+    expect(after.snapshot()).toEqual(unchanged);
+    const next = new SharedDocument(unchanged);
+    edit(next, value => setText(value, "p_new", "次の編集"));
+    expect(next.hasNewlyLostOverlayShapes(after)).toBe(false);
+    for (const doc of [server, old, other, before, after, next]) doc.destroy();
+  });
+
+  it("uses the active token, ignoring a normal move and an explicit deletion", () => {
+    const before = new SharedDocument();
+    before.initialize(initialDocument(), { sharedDocumentId: "shared", epoch: 1 });
+    addShape(before, "one", 10);
+    addShape(before, "two", 100);
+    const moved = new SharedDocument(before.snapshot());
+    edit(moved, value => { shapes(value).reverse(); });
+    expect(moved.hasNewlyLostOverlayShapes(before)).toBe(false);
+    const removed = new SharedDocument(moved.snapshot());
+    edit(removed, value => { delete (value.pageLayout as ObjectValue).overlay; });
+    expect(removed.hasNewlyLostOverlayShapes(moved)).toBe(false);
+    // Stale entries for the same id in a surviving list do not count.
+    const broken = new SharedDocument(moved.snapshot());
+    const placements = broken.doc.getMap<{ id: string; token: string; list: string }>("placements");
+    placements.set("two", { ...placements.get("two")!, token: "missing" });
+    expect(broken.hasNewlyLostOverlayShapes(moved)).toBe(true);
+    expect([...broken.lostOverlayShapeIds()]).toEqual(["two"]);
+    for (const doc of [before, moved, removed, broken]) doc.destroy();
+  });
+});
+
 describe("the record of the clients that repair (MISS.md R34)", () => {
   const recorded = (replica: Replica) => replica.doc.getMap("repairingClients").toJSON();
   function materialWithShape(filler = ""): ObjectValue {

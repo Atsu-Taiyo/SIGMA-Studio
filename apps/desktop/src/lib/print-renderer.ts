@@ -22,6 +22,7 @@ import { collectBlocksById, collectProblemAreaBlockLocations, isEmptyTopLevelTex
 import { resolveDocumentTitle } from "@/lib/document-title";
 import { createCurrentLocaleTranslator, type Translate } from "@/lib/i18n";
 import { callsTexMacro, parseTexPreamble } from "@/lib/tex-preamble";
+import { omitEmptyOutputOverlays } from "./output-overlays";
 
 const DEFAULT_PRINT_TRANSLATE = createCurrentLocaleTranslator("print");
 
@@ -38,7 +39,7 @@ export function getPrintableDocument(
   t: Translate<"print"> = DEFAULT_PRINT_TRANSLATE,
   problemDisplay?: ProblemDisplayFilter,
 ): SigmaDocument {
-  const sourceDocument = ensurePageLayout(document);
+  const sourceDocument = omitEmptyOutputOverlays(ensurePageLayout(document));
   if (isWhiteboardPageLayout(sourceDocument.pageLayout)) {
     return cropWhiteboardDocumentForPrint(sourceDocument);
   }

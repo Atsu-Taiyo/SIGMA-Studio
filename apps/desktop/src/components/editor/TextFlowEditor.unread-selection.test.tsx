@@ -139,12 +139,52 @@ it("undo and redo leave it", async () => {
   }
 });
 
+it("undoing the first figure keeps the unread selection and a peer's delayed figure", async () => {
+  const square = (id: string, x: number) => ({
+    id, type: "geo", x, y: 10, rotation: 0,
+    props: { w: 40, h: 40, geo: "rectangle", fill: "none", color: "#111111", labelColor: "#111111", dash: "solid", size: "s" },
+  } as const);
+  const before = session.project();
+  const first = square("own", 10);
+  session.change(before, { ...before, pageLayout: { ...before.pageLayout!,
+    overlay: { overlaySnapshot: { version: 1, shapes: [first], assets: {} } },
+  } });
+  peer.applyUpdate(session.shared.difference(peer.vector()));
+  const old = peer.project();
+  const next = structuredClone(old);
+  const overlay = (next.pageLayout as ObjectValue).overlay as ObjectValue;
+  ((overlay.overlaySnapshot as ObjectValue).shapes as ObjectValue[]).push(square("other", 100));
+  peer.change(old, next);
+  const delayed = toBase64(peer.difference(session.shared.vector()));
+
+  const editor = await selectLess();
+  const check = (expected: string[]) => {
+    expect(selectedText(editor)).toBe("この文");
+    expect(window.getSelection()!.toString()).toBe("この文");
+    expect(session.project().pageLayout?.overlay?.overlaySnapshot?.shapes.map(shape => shape.id).sort()).toEqual(expected);
+  };
+  await act(async () => restore("undo"));
+  check([]);
+  await act(async () => session.receive({ type: "update", fileId: "file", epoch: 1, update: delayed,
+    identity: { actorId: "peer", operationId: "add", kind: "manual" } }));
+  check(["other"]);
+  await act(async () => restore("redo"));
+  check(["other", "own"]);
+  await act(async () => restore("undo"));
+  check(["other"]);
+});
+
 it("text that is still being converted is not read", async () => {
   const editor = await selectLess();
   await act(async () => { editor.view.dom.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
   const { domObserver } = editor.view as unknown as { domObserver: { flush(): void } };
+  expect(editor.view.composing).toBe(true);
+  const dispatch = vi.spyOn(editor.view, "dispatch");
   const read = vi.spyOn(domObserver, "flush");
-  await act(async () => showHeadingNumber("2"));
+  // Measure only the heading refresh. Yielding to timers here can also count the
+  // independent flush ProseMirror's DOMObserver.stop schedules after 20 ms.
+  act(() => showHeadingNumber("2"));
+  expect(dispatch).toHaveBeenCalled();
   expect(read).not.toHaveBeenCalled();
 });
 
