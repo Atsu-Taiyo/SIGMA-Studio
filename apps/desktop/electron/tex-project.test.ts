@@ -3,6 +3,7 @@ import JSZip from "jszip";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { TexPageRun } from "./tex-page-runs";
 import { createTexProject } from "./tex-project";
+import { officialFormulas, SCHOOL_FORMULAS, SCHOOL_PREAMBLE } from "../tests/helpers/school-formulas";
 import { prepareTexProjectFonts } from "../tests/helpers/tex-project-fonts";
 
 const raw = String.raw;
@@ -64,6 +65,25 @@ describe("the document macros in an editable TeX project", () => {
         "% Replace the square with a native LaTeX expression. The original source is left out, as it may state what the pages do not show.", raw`\(\square\)`, "",
       ].join("\n"));
     }
+  });
+
+  it("keeps the formulas of a school material as TeX when part of it is hidden, the same as when all of it is shown", async () => {
+    const official = officialFormulas();
+    const pages = [...Object.values(SCHOOL_FORMULAS).map(formulas => [...formulas]), official];
+    const shown = await project(pages, {}, SCHOOL_PREAMBLE);
+    const hidden = await project(pages, { expandMacros: true }, SCHOOL_PREAMBLE);
+    const pictures = (files: Map<string, string>) => [...files.keys()].flatMap(name => {
+      const [, page, formula] = /^formulas\/page-(\d+)-formula-(\d+)\.tex$/.exec(name) ?? [];
+      return page ? [pages[Number(page) - 1][Number(formula) - 1]] : [];
+    });
+    expect(pictures(hidden)).toEqual(pictures(shown));
+    expect(pictures(hidden).filter(source => !official.includes(source))).toEqual([]);
+    for (const [name, text] of shown) {
+      if (!name.startsWith("pages/")) continue;
+      const written = hidden.get(name)!.split("\n");
+      for (const [index, line] of text.split("\n").entries()) if (!/\\SigmaUser|\\SigmaReplaceable/.test(line)) expect.soft(written[index]).toBe(line);
+    }
+    expect(hidden.get("pages/page-001.tex")).toContain(raw`\left[ \vphantom{\int}F(x)\right]_0^1`);
   });
 
   it("declares every macro when the whole material is exported, used or not, and keeps the calls", async () => {

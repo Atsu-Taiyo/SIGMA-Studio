@@ -294,13 +294,13 @@ export const DRAWN_COMMANDS: ReadonlySet<string> = new Set([...Object.values(MAT
   lbrace rbrace lbrack rbrack vert Vert lvert rvert lVert rVert dots colon
 `.trim().split(/\s+/)]);
 
-/** Whether an argument certainly draws something: a character that is not in the name of a color. */
+/** Whether an argument certainly draws something, if only a space: a character that is not in the name of a color. */
 function draws(argument: { tokens: readonly Token[] } | null): boolean {
   const tokens = argument?.tokens ?? [];
   for (let index = 0; index < tokens.length; index++) {
     const { raw, word, symbol, space, begin, end } = tokens[index];
     if (word === "color" || word === "textcolor") index = (readArgument(tokens, index + 1)?.end ?? tokens.length) - 1;
-    else if (word ? DRAWN_COMMANDS.has(word) : symbol === undefined && !space && !begin && !end && !/[{}&^_~]/.test(raw)) return true;
+    else if (word ? DRAWN_COMMANDS.has(word) || word === "quad" || word === "qquad" : symbol === " " || symbol === undefined && !space && !begin && !end && !/[{}&^_~]/.test(raw)) return true;
   }
   return false;
 }
@@ -338,8 +338,9 @@ function drawnInFull(tex: string): boolean {
       }
       return scripts.size < 2;
     }
-    // Macros of the editor too, which reads their argument as it does for a document macro.
-    if (word && Object.hasOwn(SIGMA_MATHLIVE_MACROS, word)) return plainCall(tokens, index, 1);
+    // For an empty argument of its own macros too the editor takes what comes next: `=` in `\doubleboxed{}=x`, and
+    // the end of the group in `\frac{\doubleboxed{}}{2}`, after which it loses parts of the formula.
+    if (word && Object.hasOwn(SIGMA_MATHLIVE_MACROS, word)) return !!first && (first.tokens.length > 0 || tokens.slice(first.end).every(({ raw, space }) => space || raw === "}"));
     // An array without columns has no cells.
     return begin !== "array" || !!first?.tokens.some(({ raw }) => /^[lcr]$/.test(raw));
   });
@@ -590,27 +591,34 @@ export function createNativeTexMath(preamble: string, characters: TexCharacters)
   return {
     declarations: Object.entries(declarations).map(([name, macro]) => `\\newcommand{\\${name}}[${macro.args}]{${macro.def}}`).join("\n"),
     /**
-     * The TeX of a formula, or null to keep its original appearance. `expand` writes the text of its macros
-     * instead of the calls, for an export that hides part of the material and declares none. That is null where
-     * the text alone typesets otherwise than the call the editor draws as one unit (`\hat\va`, `x^\two`, a color
-     * that reaches past the macro), and for every formula, with macros or not, whose TeX would state what the
-     * editor does not show (`plainCall`, `drawnInFull`).
+     * The TeX of a formula, or null to keep its original appearance. `style` is the editor's typesetting of it.
+     * `expand` writes the text of its macros instead of the calls, for an export that hides part of the material
+     * and declares none. That is null where the text alone typesets otherwise than the call the editor draws as
+     * one unit (`\hat\va`, `x^\two`, a color that reaches past the macro), and for every formula, with macros or
+     * not, whose TeX would state what the editor does not show (`plainCall`, `drawnInFull`).
      */
-    formula: (source: string, { expand = false } = {}) => {
+    formula: (authored: string, { expand = false, style = (tex: string) => tex } = {}) => {
+      if (expand) {
+        // Read as the author wrote it: the style puts room of its own in a formula (`\vphantom{\int}` in `[x]_0^1`).
+        const stated = expandMacros(authored, definitions, true);
+        if (stated === null || !drawnInFull(stated)) return null;
+      }
+      // The editor styles a formula before its macros expand, so a matrix inside a macro keeps its own style.
+      const source = expand ? style(authored) : authored;
       const expanded = expandMacros(source, definitions, expand);
       const checked = expanded === null ? null : nativeMath(expanded, new Set(), characters);
       if (checked === null || !complete(normalizePhysicsTex(source, names), macros)) return null;
-      if (expand && !drawnInFull(expanded!)) return null;
-      if (expanded === source) return checked;
       if (expand) {
+        if (expanded === source) return checked;
         const drawn = apart(source);
         return drawn !== null && drawn === grouped(source) ? checked : null;
       }
+      if (expanded === source) return style(checked);
       // The calls stay where LaTeX expands them to exactly the TeX checked above. Elsewhere (an argument
       // the definition puts in text, say) the TeX is the expansion itself.
       const written = nativeMath(source, declared, characters);
       const typeset = written === null ? null : expandMacros(written, declarations);
-      return typeset !== null && untokenize(tokenize(typeset)) === untokenize(tokenize(checked)) ? written : checked;
+      return style(typeset !== null && untokenize(tokenize(typeset)) === untokenize(tokenize(checked)) ? written! : checked);
     },
   };
 }

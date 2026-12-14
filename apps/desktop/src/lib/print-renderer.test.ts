@@ -92,6 +92,7 @@ describe("print renderer profile filtering", () => {
     expect(hides()).toBe(false);
     expect(hides(teacher({ showSolutions: true, showHints: true, includeAnswers: true }))).toBe(false);
     expect(hides((document) => { problem(document).answer!.expected = String.raw`\values+\frac{1}{2}`; })).toBe(false);
+    expect(hides((document) => { problem(document).answer!.expected = String.raw`\begin{pmatrix}1\\value\end{pmatrix}`; })).toBe(false);
     expect(hides((document) => { problem(document).answer!.expected = String.raw`x=\value`; })).toBe(true);
     expect(hides((document) => { problem(document).answer!.expected = String.raw`\answer@key`; })).toBe(true);
 

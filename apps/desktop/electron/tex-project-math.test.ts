@@ -8,6 +8,7 @@ import { DRAWN_COMMANDS, FONT_SWITCHES, MATH_CHARACTERS, createNativeTexMath as 
   type TexCharacters } from "./tex-project-math";
 import { CHARACTER_KINDS, TEX_MATH_PREAMBLE, TEX_MATH_SAMPLES } from "../tests/helpers/tex-math-samples";
 import { prepareTexProjectFonts } from "../tests/helpers/tex-project-fonts";
+import { applyMathTypesetStyle, resolveMathTypesetStyle } from "@/features/rendering/core/math-typeset-style";
 import { createMathRenderEnvironment } from "@/lib/math-environment";
 import { convertLatexToMarkupCached } from "@/lib/math-tex";
 
@@ -260,11 +261,14 @@ describe("executable math in an editable TeX project", () => {
         raw`x+\overset{\two}{}`, raw`\underset{\two}{ }`, raw`\overset{\two}{\nil}`, raw`\over{\two}{\,}`, raw`\overset{\two}{\boxed{\color{red}}}`, raw`\overset{\vv{}}{\two}`,
         raw`\overset{\overset{x}{\not}}{\two}`,
         raw`\operatorname{}^{\two}`, raw`\operatorname*{\nil}_{\two}`, raw`\cfrac[\k]{1}{2}`, raw`\smash[\k]{x}`, raw`\begin{array}{|}\two\end{array}`,
+        // It takes what follows for the empty argument of its own frames, and may lose the rest.
+        raw`\doubleboxed{}=\two`, raw`\frac{\kyoutsuuchoice{}}{\two}`, raw`^{\kyoutsuuchoice{}}\vv{\two\doubleboxed{}}`,
         raw`\substack{x}\underbrace{x}_{\two}^{y}`, raw`\underbrace{x}_{\two}'`,
       ]) expect(expanded(source), source).toBeNull();
       for (const source of [
         raw`\blankbox{\two}`, raw`\first{x}{\two}`, raw`\three{a}{\two}{c}`, raw`\over{\two}{\va}`, raw`\overset{\two}{=}`, raw`\underset{\two}{\sum}`, raw`\overset{\frown}{\mathrm{AB}}+\two`,
         raw`\underset{x\to0}{\lim}\two`, raw`\overset{f}{\rightarrow}\va`, raw`\overset{(1)}{\iff}\two`, raw`\underset{x}{\max}\two`, raw`\overset{(1)}{\leq}\two`, raw`\overset{(1)}{\not=}\two`,
+        raw`\underset{\two}{\boxed{\quad}}`, raw`\two\doubleboxed{}`, raw`\vv {\two}`,
         raw`\operatorname{ab}^{\two}`, raw`\operatorname*{ab}_{\two}`, raw`\cfrac{1}{\two}`, raw`\smash{\two}`, raw`\underbrace{x}_{\two}`, raw`\begin{array}{|c|}\two\end{array}`, raw`\vv{\two}`,
       ]) expect(expanded(source), source).not.toBeNull();
       for (const sample of TEX_MATH_SAMPLES) expect(expanded(sample), sample).toBe(sample.includes("phantom{") ? null : math.formula(sample));
@@ -315,16 +319,18 @@ describe("executable math in an editable TeX project", () => {
           return 0;
         }
       };
+      const style = (tex: string) => applyMathTypesetStyle(tex, resolveMathTypesetStyle());
       let stated = 0;
       for (const name of TEX_MATH_COMMANDS) for (const form of [
         "□{7}", "□{x}{7}", "□{7}{x}", "□{7}{}", "□{}{7}", "□[7]{x}", "□{x}_{7}^{y}", "□{x}_{y}^{7}", "□{ }_{7}", "□{red}{7}", "□ x7", "x^{□}7", raw`\overset{□}{7}`, raw`\overset{7}{□}`,
         raw`\underset{x□ x}{7}`, raw`\overset{\boxed{□}}{7}`, raw`\mathbb{□}7`, raw`\hat{□}7`, raw`\sqrt{□}7`, raw`\underbrace{□}_{7}`, raw`\begin{matrix}□&7\end{matrix}`, raw`\left(□\right)7`,
+        "[□7]_0^1", "[x]_{□}^{7}", raw`\overset{[x]_0^1}{□}7`, raw`\frac{□{}}{7}`, raw`^{\kyoutsuuchoice{}}□{7}`, raw`\overset{7}{□{\quad}}`,
       ]) {
         const source = form.replace("□", `\\${name}`);
-        const written = count(math.formula(source, { expand: true }) ?? "");
+        const written = count(math.formula(source, { expand: true, style }) ?? "");
         if (!written) continue;
         stated++;
-        expect(drawn(source), source).toBeGreaterThanOrEqual(written);
+        expect(drawn(style(source)), source).toBeGreaterThanOrEqual(written);
       }
       expect(stated).toBeGreaterThan(3000);
     });

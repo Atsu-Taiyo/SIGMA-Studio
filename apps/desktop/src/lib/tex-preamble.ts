@@ -154,9 +154,11 @@ export function parseTexPreamble(
  * read it, or end before the `@`, as MathLive does: either reading counts.
  */
 export function callsTexMacro(source: string, macros: Readonly<Record<string, TexMacroDefinition>>): boolean {
-  for (let start = source.indexOf("\\"); start >= 0; start = source.indexOf("\\", start + 1)) {
-    const name = readControlSequence(source, start)?.name ?? "";
-    if (Object.hasOwn(macros, name) || Object.hasOwn(macros, name.split("@")[0])) return true;
+  for (let start = source.indexOf("\\"); start >= 0;) {
+    const command = readControlSequence(source, start);
+    if (command && (Object.hasOwn(macros, command.name) || Object.hasOwn(macros, command.name.split("@")[0]))) return true;
+    // Without a name it is a control symbol (`\\`, `\{`): that character starts no other command.
+    start = source.indexOf("\\", command?.end ?? start + 2);
   }
   return false;
 }

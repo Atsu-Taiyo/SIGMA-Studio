@@ -71,4 +71,14 @@ describe("callsTexMacro", () => {
     // The editor reads this one as \value and "@key".
     expect(callsTexMacro(String.raw`\value@key`, macros)).toBe(true);
   });
+
+  it("does not take the second backslash of a line break for the start of a call", () => {
+    const { macros } = parseTexPreamble(String.raw`\newcommand{\R}{\mathbb{R}}`);
+    for (const source of [
+      String.raw`\begin{pmatrix}1\\R\end{pmatrix}`, String.raw`\begin{cases}x\\[2pt]R\end{cases}`, String.raw`1\\R`, String.raw`\\\\R`, String.raw`\{R\}`, String.raw`5\%R`, String.raw`\,R`,
+    ]) expect(callsTexMacro(source, macros), source).toBe(false);
+    for (const source of [
+      String.raw`\begin{pmatrix}1\\\R\end{pmatrix}`, String.raw`1\\ \R`, String.raw`\\\\\R`, String.raw`\{\R\}`, String.raw`\,\R`,
+    ]) expect(callsTexMacro(source, macros), source).toBe(true);
+  });
 });

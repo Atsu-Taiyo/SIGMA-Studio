@@ -164,7 +164,7 @@ export async function createTexProject(
   const characters = await readTexCharacters(fontDirectory);
   const math = createNativeTexMath(preamble, characters);
   const main = mainSource(size, expandMacros ? "" : math.declarations);
-  const styled = (source: string) => applyMathTypesetStyle(source, resolveMathTypesetStyle());
+  const style = (source: string) => applyMathTypesetStyle(source, resolveMathTypesetStyle());
   const list = [tex`\SigmaCheckFile{\jobname.tex}{${md5(main)}}`];
   const paperHeight = size.pageHeightMm * 96 / 25.4;
   for (const [index, runs] of output.pages.entries()) {
@@ -172,9 +172,8 @@ export async function createTexProject(
     list.push("\\begingroup");
     const lines = runs.map((run, runIndex) => {
       if (run.kind === "text") return renderRun(run, textLiteral(run.source, characters.text));
-      // The editor styles a formula before its macros expand, so a matrix inside a macro keeps its own style.
-      const native = expandMacros ? math.formula(styled(run.source), { expand: true }) : math.formula(run.source);
-      if (native !== null) return renderRun(run, tex`\(${expandMacros ? native : styled(native)}\)`);
+      const native = math.formula(run.source, { expand: expandMacros, style });
+      if (native !== null) return renderRun(run, tex`\(${native}\)`);
       const replacement = `formulas/page-${index + 1}-formula-${runIndex + 1}.tex`;
       const original = expandMacros
         ? " The original source is left out, as it may state what the pages do not show."
