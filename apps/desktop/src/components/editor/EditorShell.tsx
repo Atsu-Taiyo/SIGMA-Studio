@@ -3,7 +3,7 @@
 import { Inline, Inset } from "@/components/ui/layout";
 
 import { PersistentWorkspaceEditors, PersistentWorkspaceCanvas, usePersistentWorkspacePane, usePersistentPaneLifecycle, workspacePersistenceState } from "./editor-shell/persistent-workspace";
-import { EditorInputContext } from "./editor-input-context";
+import { EditorInputContext, OwnSurfacesContext } from "./editor-input-context";
 import { isTextPointerSelectionClick } from "@/components/editor/text-pointer-selection";
 import type { DocumentSessionHost } from "@/features/document-session/contracts";
 import { isDocumentWritable } from "@/features/document-session/writable";
@@ -179,6 +179,7 @@ type OverlayModeStatus,
 type OverlaySelectionStylePatch,
 type OverlaySelectionSummary,
 type PageLayoutChangeOptions,
+settleOwnSurfaces
 } from "@/components/editor/page-overlay-types";
 import {
 BODY_SELECTION_SHAPES_REQUEST_EVENT,
@@ -984,11 +985,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const flushOverlayChanges = useCallback(() => {
     window.dispatchEvent(new CustomEvent(FLUSH_OVERLAY_CHANGES_EVENT));
   }, []);
+  const [ownSurfaces] = useState(() => new EventTarget());
   // The same before this document may be closed or replaced.
   const settleOverlayChanges = useCallback(() => {
     flushOverlayChanges();
-    window.dispatchEvent(new CustomEvent(LEAVE_OVERLAY_EVENT));
-  }, [flushOverlayChanges]);
+    ownSurfaces.dispatchEvent(new CustomEvent(LEAVE_OVERLAY_EVENT));
+  }, [flushOverlayChanges, ownSurfaces]);
   // 断った入力の案内。AI の承認・取り消しは AI の文、ほかは差し替えの理由ごとの文 (MISS.md R36)。
   const replacementInputRefusedMessage = useCallback((reason: DocumentReplacementReason) => {
     if (reason === "aiEdit") return aiDocumentWriteInputRefusedMessage();
@@ -4151,12 +4153,15 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   };
 
   const handleVersionHistoryPreviewChange = useCallback((version: VersionHistorySelection | null) => {
+    // 版を見ている間は編集面を外す。教材を離れるときと同じく、待っている図形の編集と 3D 図の絵を先に片付ける。
+    // 隣に並ぶ教材は編集が続いているので、この教材の紙面だけに知らせる。
+    if (version) settleOwnSurfaces(ownSurfaces);
     setVersionHistoryRestoreError(null);
     setVersionHistoryConfirmingSharedRestore(false);
     setVersionHistoryPreviewState(version
       ? { fileId: activeFileIdRef.current, version }
       : null);
-  }, [setVersionHistoryRestoreError, setVersionHistoryPreviewState]);
+  }, [ownSurfaces, setVersionHistoryRestoreError, setVersionHistoryPreviewState]);
 
   // R2: clicking an in-body AI run-anchor widget for a background room should
   // bring that room's log into view — promote to the docked sidebar (works
@@ -5083,6 +5088,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
   return (
     <EditorInputContext.Provider value={ownsWorkspaceInput}>
+    <OwnSurfacesContext.Provider value={ownSurfaces}>
     <PreferredFontContext.Provider value={preferredFont}>
     <DocumentSessionContext.Provider value={documentSession}>
     <DocumentWritableContext.Provider value={sessionWritable}>
@@ -5801,6 +5807,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     </DocumentWritableContext.Provider>
     </DocumentSessionContext.Provider>
     </PreferredFontContext.Provider>
+    </OwnSurfacesContext.Provider>
     </EditorInputContext.Provider>
   );
 }
