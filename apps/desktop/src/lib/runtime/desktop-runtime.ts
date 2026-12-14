@@ -267,8 +267,9 @@ function createInitialDocument(): SigmaDocument {
   };
 }
 
-function normalizeFileRecord(record: { file: DocumentMetadata; document: SigmaDocument }): DocumentFileRecord {
+function normalizeFileRecord(record: { file: DocumentMetadata; document: SigmaDocument; readOnlyReason?: "unsupported-figures" }): DocumentFileRecord {
   return {
+    ...(record.readOnlyReason ? { readOnlyReason: record.readOnlyReason } : {}),
     fileId: record.file.fileId,
     metadata: record.file,
     document: ensurePageLayout(record.document),

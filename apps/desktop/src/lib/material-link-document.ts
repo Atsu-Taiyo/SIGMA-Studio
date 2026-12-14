@@ -10,11 +10,13 @@ import {
   type SigmaDocument,
 } from "@/features/document";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
+import { classifyFigureIssues } from "@/lib/figure-compatibility";
 import { recoverSigmaDocument, type SigmaDocumentRecoveryIssue } from "@/lib/sigma-doc-schema";
 
 const te = createCurrentLocaleTranslator("error");
 
 export interface LinkedMaterial {
+  unsupportedSource?: string;
   document: SigmaDocument;
   /** 直して読んだ所と、外した画像。開いた後に、ほかの教材を開いたときと同じ形で知らせる。 */
   recoveryIssues: SigmaDocumentRecoveryIssue[];
@@ -97,6 +99,7 @@ export function prepareLinkedMaterial(
   const recovered = recoverSigmaDocument(value);
   if (!recovered.ok) return null;
   const { document, issues } = withoutSharedStorageImages(recovered.document);
+  const diagnosis = classifyFigureIssues(recovered.issues);
   const fileTitle = options.fileName.replace(/\.sigma$/i, "").trim();
   return {
     document: repairDuplicateTopLevelIds(ensurePageLayout({
@@ -105,6 +108,7 @@ export function prepareLinkedMaterial(
       metadata: { ...document.metadata, title: document.metadata.title.trim() || fileTitle || "material" },
       updatedAt: options.ports.now(),
     }), options.ports),
-    recoveryIssues: [...recovered.issues, ...issues],
+    ...(diagnosis.readOnlyReason ? { unsupportedSource: JSON.stringify(withoutSharedStorageImages(value as SigmaDocument).document) } : {}),
+    recoveryIssues: [...diagnosis.recoveryIssues, ...issues],
   };
 }

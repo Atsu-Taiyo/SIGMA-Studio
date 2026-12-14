@@ -18,6 +18,7 @@ import { useCallback,useEffect,useRef,useState } from "react";
 import type { DocumentStorageChangeEvent,EmbeddedEditorHost } from "./document-lifecycle-types";
 
 interface Dependencies {
+  isUnsupportedFile?: (fileId: string) => boolean;
   autosave: {
     activeFileId: string;
     document: SigmaDocument;
@@ -63,6 +64,7 @@ interface Dependencies {
 }
 
 export function useDocumentSaveBoundary({
+  isUnsupportedFile,
   documentSessionRef,
   setVersionHistoryWarnings,
   t,
@@ -145,6 +147,7 @@ export function useDocumentSaveBoundary({
     if (documentOpenFailureRef.current?.fileId === activeFileIdRef.current) {
       return { ok: true, skipped: true, skippedReason: "document-open-failed" } as const;
     }
+    if (isUnsupportedFile?.(activeFileIdRef.current)) return { ok: true, skipped: true } as const;
     const saveRevision = documentDirtyRevisionRef.current;
     const session = documentSessionRef?.current;
     if (session) {
@@ -210,7 +213,7 @@ export function useDocumentSaveBoundary({
       }
       return result;
     })());
-  }, [activeFileIdRef, documentDirtyRevisionRef, documentObservedRevisionRef, documentOpenFailureRef, documentRef, documentSessionRef, embeddedHostRef, inFlightSavePromiseRef, lastSavedDirtyRevisionRef, lastSavedDocumentRef, lastSyncedDocumentRef, successfulDocumentSavesRef, tEditor, updateVersionHistoryCaptureStatus]);
+  }, [isUnsupportedFile, activeFileIdRef, documentDirtyRevisionRef, documentObservedRevisionRef, documentOpenFailureRef, documentRef, documentSessionRef, embeddedHostRef, inFlightSavePromiseRef, lastSavedDirtyRevisionRef, lastSavedDocumentRef, lastSyncedDocumentRef, successfulDocumentSavesRef, tEditor, updateVersionHistoryCaptureStatus]);
 
 
   const saveCurrentDocumentBoundary = useCallback(async (
@@ -223,6 +226,7 @@ export function useDocumentSaveBoundary({
     skippedReason?: DocumentBoundarySkipReason;
   }> => {
     const boundaryFileId = activeFileIdRef.current;
+    if (isUnsupportedFile?.(boundaryFileId)) return { ok: true, skipped: true };
     // 図形の編集 (ドラッグ・測り直した高さなど) は短い遅延の後にまとめて文書へ入るので、
     // 境界の保存はまずそれを取り込む。取り込まないと、保存の途中で入った変更が保存し終えても
     // 未保存のまま残り、閉じるときに「保存できませんでした」が出る (終了直前の図形の操作で起きた)。
@@ -244,7 +248,7 @@ export function useDocumentSaveBoundary({
     // 先の保存を待つ間に溜まった分も、内容を読む直前にもう一度取り込む。
     flushPendingEdits();
     const fileId = activeFileIdRef.current;
-    if (fileId !== boundaryFileId) return { ok: true, skipped: true };
+    if (fileId !== boundaryFileId || isUnsupportedFile?.(fileId)) return { ok: true, skipped: true };
     const skipReasonAfterWait = boundarySkipReason();
     if (skipReasonAfterWait) return { ok: true, skipped: true, skippedReason: skipReasonAfterWait };
     const observedRevision = documentObservedRevisionRef.current;
@@ -266,7 +270,7 @@ export function useDocumentSaveBoundary({
       }));
     }
     return { ok: true };
-  }, [activeFileIdRef, documentObservedRevisionRef, documentOpenFailureRef, documentRef, documentSessionRef, externalChangeFileIdsRef, flushPendingEdits, inFlightSavePromiseRef, isCurrentDocumentDirty, isEmbedded, mcpPreviewBusyRef, saveCurrentDocumentRecord, setVersionHistoryWarnings, t, workspaceReadyRef]);
+  }, [isUnsupportedFile, activeFileIdRef, documentObservedRevisionRef, documentOpenFailureRef, documentRef, documentSessionRef, externalChangeFileIdsRef, flushPendingEdits, inFlightSavePromiseRef, isCurrentDocumentDirty, isEmbedded, mcpPreviewBusyRef, saveCurrentDocumentRecord, setVersionHistoryWarnings, t, workspaceReadyRef]);
 
 
   const saveCurrentDocumentBeforeReplacement = useCallback(async (): Promise<boolean> => {
@@ -295,7 +299,7 @@ export function useDocumentSaveBoundary({
     return saveCurrentDocumentBoundary(origin);
   }, [saveCurrentDocumentBoundary]);
   useEffect(() => {
-    if (!workspaceReady || ledgerFailure) {
+    if (!workspaceReady || ledgerFailure || isUnsupportedFile?.(activeFileId)) {
       return;
     }
     if (documentSession) {
@@ -393,7 +397,7 @@ export function useDocumentSaveBoundary({
       // 明示save（AI提案承認前のflush/save等）がこのtimerより先に同revisionを保存した
       // 場合、古いdocument snapshotで後から上書きしない。timer作成時の判定だけでは、
       // 承認IPC中に450msを跨いだときstale autosaveがAI適用結果の後へ並ぶraceが残る。
-      if (saveRevision <= lastSavedDirtyRevisionRef.current) {
+      if (isUnsupportedFile?.(activeFileId) || saveRevision <= lastSavedDirtyRevisionRef.current) {
         return;
       }
       if (
@@ -508,7 +512,7 @@ export function useDocumentSaveBoundary({
         cancelPendingAutosaveRef.current = () => undefined;
       }
     };
-  }, [activeFileId, documentSession, autosaveRetry, dispatchDocumentStorageChange, document, isDesktopApp, isEmbedded, ledgerFailure, openFileIds, refreshDocumentMetadatas, scheduleAutosaveRetry, saveWorkspaceState, setSaveState, setStatusMessage, t, updateVersionHistoryCaptureStatus, workspaceReady, documentOpenFailureRef, documentDirtyRevisionRef, lastSavedDirtyRevisionRef, activeFileIdRef, lastSavedDocumentRef, embeddedHostRef, lastSyncedDocumentRef, tEditor, externalChangeFileIdsRef, mcpPreviewBusyRef, inFlightSavePromiseRef, documentRef, documentObservedRevisionRef, successfulDocumentSavesRef, setOpenFileIds]);
+  }, [isUnsupportedFile, activeFileId, documentSession, autosaveRetry, dispatchDocumentStorageChange, document, isDesktopApp, isEmbedded, ledgerFailure, openFileIds, refreshDocumentMetadatas, scheduleAutosaveRetry, saveWorkspaceState, setSaveState, setStatusMessage, t, updateVersionHistoryCaptureStatus, workspaceReady, documentOpenFailureRef, documentDirtyRevisionRef, lastSavedDirtyRevisionRef, activeFileIdRef, lastSavedDocumentRef, embeddedHostRef, lastSyncedDocumentRef, tEditor, externalChangeFileIdsRef, mcpPreviewBusyRef, inFlightSavePromiseRef, documentRef, documentObservedRevisionRef, successfulDocumentSavesRef, setOpenFileIds]);
 
   return { cancelPendingAutosaveRef, scheduleAutosaveRetry, updateVersionHistoryCaptureStatus, saveCurrentDocumentRecord, saveCurrentDocumentBeforeReplacement, attemptBoundarySave };
 }

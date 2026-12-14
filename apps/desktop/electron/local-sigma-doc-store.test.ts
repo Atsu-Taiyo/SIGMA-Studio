@@ -794,6 +794,24 @@ describe("LocalSigmaDocStore", () => {
     expect(await fs.readFile(documentPath, "utf8")).toBe(raw);
   });
 
+  it("preserves a future import privately and still backs up genuine corruption alongside it", async () => {
+    const source = futureFigureDocument();
+    source.pageLayout.overlay.overlaySnapshot.shapes.push({ ...source.pageLayout.overlay.overlaySnapshot.shapes[0], type: "callout", id: "broken" });
+    const { file, document } = await store.createFileFromDocument({
+      document: createBlankDocument("原本"),
+      unsupportedSource: JSON.stringify(source),
+    });
+    const reopened = await store.loadDocumentWithRecovery(file.fileId);
+    if (!reopened.ok) throw new Error(reopened.error);
+    expect(reopened.document.docId).toBe(document.docId);
+    expect(reopened.readOnlyReason).toBe("unsupported-figures");
+    expect(reopened.recoveryIssues).toMatchObject([{ kind: "overlayShape", id: "broken" }]);
+    expect(await fs.readFile(reopened.recoveryBackupPath!, "utf8")).toContain("futureDiagram");
+    const copy = await store.duplicateFile(file.fileId);
+    expect(await store.saveDocument(copy.file.fileId, copy.document, { expectedRevision: copy.file.revision })).toMatchObject({ ok: true });
+    expect(await store.loadDocumentWithRecovery(file.fileId)).toMatchObject({ readOnlyReason: "unsupported-figures" });
+  });
+
   it("loads the valid portion of a document and deduplicates an exact recovery backup", async () => {
     await store.initializeWorkspace({ initialDocument: sampleDocument });
     const [file] = await store.listFiles();
