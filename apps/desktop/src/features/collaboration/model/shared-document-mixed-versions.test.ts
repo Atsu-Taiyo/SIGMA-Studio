@@ -193,6 +193,63 @@ describe("a material shared between 0.547.0 and this version (MISS.md R34)", () 
 });
 
 describe("server check for newly lost figures", () => {
+  const concurrent = (["both current", "old winner", "old loser"] as const).flatMap(versions =>
+    (["winner first", "loser first"] as const).map(order => [versions, order] as const));
+
+  it.each(concurrent)("allows simultaneous first figures (R34, %s, %s)", (versions, order) => {
+    const seed = new SharedDocument();
+    seed.initialize(initialDocument(), { sharedDocumentId: "shared", epoch: 1 });
+    const state = seed.snapshot();
+    const winner = versions === "old winner" ? new SharedDocument0547(state) : new SharedDocument(state);
+    const loser = versions === "old loser" ? new SharedDocument0547(state) : new SharedDocument(state);
+    // The higher client id's map wins regardless of which update arrives first.
+    winner.doc.clientID = 0xfffffffe;
+    loser.doc.clientID = 1;
+    addShape(winner, "winner", 10);
+    addShape(loser, "loser", 200);
+    const [first, second] = order === "winner first" ? [winner, loser] : [loser, winner];
+    const before = seed.prepareUpdate(first.difference(seed.vector()), () => {});
+    const after = before.prepareUpdate(second.difference(seed.vector()), () => {});
+    expect(before.hasNewlyLostOverlayShapes(seed)).toBe(false);
+    expect(shapeIds(after)).toEqual(["winner"]);
+    expect(after.hasNewlyLostOverlayShapes(before)).toBe(false);
+    expect(after.hasNewlyLostOverlayShapes(before.lostOverlayShapeIds())).toBe(false);
+    expect([...after.lostOverlayShapeIds()]).toEqual([]);
+
+    for (const device of [winner, loser]) device.applyUpdate(after.difference(device.vector()));
+    const current = winner instanceof SharedDocument ? winner : loser;
+    // R34 deliberately leaves a 0.547.0 insertion alone: that writer cannot undo a repair.
+    expect(offer([after, winner, loser], current)).toBe(versions !== "old loser");
+    for (const doc of [winner, loser, after])
+      expect(shapeIds(doc)).toEqual(versions === "old loser" ? ["winner"] : ["loser", "winner"]);
+    for (const doc of [seed, before, after, winner, loser]) doc.destroy();
+  });
+
+  it("leaves a late insert into an undone layer to the existing repair policy when another layer replaced it", () => {
+    const server = new SharedDocument();
+    server.initialize(initialDocument(), { sharedDocumentId: "shared", epoch: 1 });
+    const old = new SharedDocument0547(server.snapshot());
+    const history = old.createUndoManager();
+    addShape(old, "first", 10);
+    server.applyUpdate(old.difference(server.vector()));
+    const late = new SharedDocument(server.snapshot());
+    addShape(late, "late", 100);
+    history.undo();
+    server.applyUpdate(old.difference(server.vector()));
+    expect((server.project().pageLayout as ObjectValue).overlay).toBeUndefined();
+    const third = new SharedDocument(server.snapshot());
+    addShape(third, "replacement", 200);
+    server.applyUpdate(third.difference(server.vector()));
+    const after = server.prepareUpdate(late.difference(server.vector()), () => {});
+    expect(shapeIds(after)).toEqual(["replacement"]);
+    expect(after.doc.getMap("entities").has("late")).toBe(true);
+    expect(after.doc.getMap("placements").has("late")).toBe(true);
+    // The late writer inserted into an existing list, so it did not register for repair.
+    expect(after.offerRepair()).toBeUndefined();
+    expect(after.hasNewlyLostOverlayShapes(server)).toBe(false);
+    for (const doc of [server, old, late, third, after]) doc.destroy();
+  });
+
   it.each(["undo first", "add first"])("detects the second write with an old queued undo (%s)", order => {
     const server = new SharedDocument();
     server.initialize(initialDocument(), { sharedDocumentId: "shared", epoch: 1 });
@@ -220,7 +277,7 @@ describe("server check for newly lost figures", () => {
     for (const doc of [server, old, other, before, after, next]) doc.destroy();
   });
 
-  it("uses the active token, ignoring a normal move and an explicit deletion", () => {
+  it("allows a normal move, explicit deletion and missing tokens in a surviving list", () => {
     const before = new SharedDocument();
     before.initialize(initialDocument(), { sharedDocumentId: "shared", epoch: 1 });
     addShape(before, "one", 10);
@@ -231,12 +288,13 @@ describe("server check for newly lost figures", () => {
     const removed = new SharedDocument(moved.snapshot());
     edit(removed, value => { delete (value.pageLayout as ObjectValue).overlay; });
     expect(removed.hasNewlyLostOverlayShapes(moved)).toBe(false);
-    // Stale entries for the same id in a surviving list do not count.
+    // A missing token in an existing list belongs to the R34 repair path.
     const broken = new SharedDocument(moved.snapshot());
     const placements = broken.doc.getMap<{ id: string; token: string; list: string }>("placements");
     placements.set("two", { ...placements.get("two")!, token: "missing" });
-    expect(broken.hasNewlyLostOverlayShapes(moved)).toBe(true);
-    expect([...broken.lostOverlayShapeIds()]).toEqual(["two"]);
+    expect(shapeIds(broken)).toEqual(["one"]);
+    expect(broken.hasNewlyLostOverlayShapes(moved)).toBe(false);
+    expect([...broken.lostOverlayShapeIds()]).toEqual([]);
     for (const doc of [before, moved, removed, broken]) doc.destroy();
   });
 });
