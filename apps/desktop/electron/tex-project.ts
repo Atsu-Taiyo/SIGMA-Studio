@@ -150,8 +150,9 @@ ${pageLayout}
 }
 
 /**
- * `expandMacros` writes the text of the document macros in the formulas and declares none. An export that hides
- * part of the material sets it: the definitions may state the hidden answers.
+ * `expandMacros` writes the text of the document macros in the formulas and declares none, and no source of a
+ * formula that keeps its picture. An export that hides part of the material sets it: a definition, or what a
+ * formula has that the pages do not show (a comment, an argument its macro drops), may state the hidden answers.
  */
 export async function createTexProject(
   output: Awaited<ReturnType<typeof renderTexOutputSession>>,
@@ -163,7 +164,7 @@ export async function createTexProject(
   const characters = await readTexCharacters(fontDirectory);
   const math = createNativeTexMath(preamble, characters);
   const main = mainSource(size, expandMacros ? "" : math.declarations);
-  const styled = (source: string) => applyMathTypesetStyle(source, resolveMathTypesetStyle());
+  const style = (source: string) => applyMathTypesetStyle(source, resolveMathTypesetStyle());
   const list = [tex`\SigmaCheckFile{\jobname.tex}{${md5(main)}}`];
   const paperHeight = size.pageHeightMm * 96 / 25.4;
   for (const [index, runs] of output.pages.entries()) {
@@ -171,12 +172,13 @@ export async function createTexProject(
     list.push("\\begingroup");
     const lines = runs.map((run, runIndex) => {
       if (run.kind === "text") return renderRun(run, textLiteral(run.source, characters.text));
-      // The editor styles a formula before its macros expand, so a matrix inside a macro keeps its own style.
-      const native = expandMacros ? math.formula(styled(run.source), { expand: true }) : math.formula(run.source);
-      if (native !== null) return renderRun(run, tex`\(${expandMacros ? native : styled(native)}\)`);
+      const native = math.formula(run.source, { expand: expandMacros, style });
+      if (native !== null) return renderRun(run, tex`\(${native}\)`);
       const replacement = `formulas/page-${index + 1}-formula-${runIndex + 1}.tex`;
-      const comment = run.source.replace(/\^\^/g, "^ ^").split(/[\r\n\u2028\u2029]/).map(line => "% " + line).join("\n");
-      const template = "% Replace the square with a native LaTeX expression. Original source:\n" + comment + "\n" + tex`\(\square\)` + "\n";
+      const original = expandMacros
+        ? " The original source is left out, as it may state what the pages do not show."
+        : " Original source:\n" + run.source.replace(/\^\^/g, "^ ^").split(/[\r\n\u2028\u2029]/).map(line => "% " + line).join("\n");
+      const template = "% Replace the square with a native LaTeX expression." + original + "\n" + tex`\(\square\)` + "\n";
       zip.file(replacement, template);
       list.push(tex`\SigmaCheckFile{${replacement}}{${md5(template)}}`);
       const crop = [run.x, paperHeight - run.bottom, run.x + run.width, paperHeight - run.top].map(bp).join(" ");

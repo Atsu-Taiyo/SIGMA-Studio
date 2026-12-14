@@ -5,7 +5,7 @@ export const print = {
   texProject: {
     instructions: String.raw`SIGMA Studio editable TeX
 
-Extract the ZIP and edit pages/page-001.tex, etc. The last argument of each line is editable text or math. Document macros are in main.tex with the prefix SigmaUser. When problems, solutions or comments were hidden for the export, the macros are expanded in the formulas and not defined.
+Extract the ZIP and edit pages/page-001.tex, etc. The last argument of each line is editable text or math. Document macros are in main.tex with the prefix SigmaUser. When the material holds content that these pages do not show (hidden solutions, comments or shapes, for example), the macros are expanded in the formulas and not defined.
 Run the following in the directory containing main.tex to build main.pdf.
 
   lualatex -halt-on-error main.tex
@@ -20,7 +20,7 @@ The engine is LuaLaTeX and the class is article. Bundled text faces are M PLUS 1
 
 Each run fits its original position and width. To add lines, add SigmaPlace entries and adjust their coordinates. Artwork and rules are in artwork.pdf. Untouched pages use reference.pdf at native size. Editing a page typesets that page again. Editing main.tex typesets all pages. To always typeset every page, change \SigmaReuseLayouttrue to \SigmaReuseLayoutfalse in main.tex.
 
-If formulas/ is present, it holds expressions requiring a native replacement (web-only or unfinished input, formulas that expanding a macro would change, colors and table shapes LuaLaTeX lacks, or characters the bundled fonts lack). The original source is in the comment. Edit the final formula to replace the original appearance.`,
+If formulas/ is present, it holds expressions requiring a native replacement (web-only or unfinished input, formulas that expanding a macro would change, colors and table shapes LuaLaTeX lacks, or characters the bundled fonts lack). The original source is in the comment, unless the material holds content that these pages do not show. Edit the final formula to replace the original appearance.`,
   },
   toolbar: {
     title: "PDF preview",

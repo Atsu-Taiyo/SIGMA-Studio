@@ -17,8 +17,6 @@ import { useEditorOwnerLifetime } from "./use-editor-owner-lifetime";
 interface PrintPorts {
   isDesktopApp: boolean;
   isEmbedded: boolean;
-  /** 「設定 > 表示」で問題の一部を隠しているか。隠した領域だけが使うマクロの定義も、TeXに書かない。 */
-  problemDisplayFiltered: boolean;
   getDocument: () => SigmaDocument;
   getActiveFileId: () => string;
   hasDocumentOpenFailed: () => boolean;
@@ -28,7 +26,7 @@ interface PrintPorts {
   setStatusMessage: (message: string) => void;
 }
 export function useDocumentPrintController({
-  isDesktopApp, isEmbedded, problemDisplayFiltered, getDocument, getActiveFileId, hasDocumentOpenFailed,
+  isDesktopApp, isEmbedded, getDocument, getActiveFileId, hasDocumentOpenFailed,
   flushOverlayChanges, saveCurrentDocumentRecord, setSaveState, setStatusMessage,
 }: PrintPorts) {
   const captureLifetime = useEditorOwnerLifetime();
@@ -47,6 +45,7 @@ export function useDocumentPrintController({
     pageWidthMm: 0,
     pageHeightMm: 0,
     problems: [],
+    hidesContent: false,
   });
   const reportUnavailableDocument = (skippedReason?: "document-open-failed") => {
     if (skippedReason !== "document-open-failed" && !hasDocumentOpenFailed()) return false;
@@ -140,7 +139,8 @@ export function useDocumentPrintController({
 
       const result = await exportFile({
         suggestedName: suggestedPdfFileName(resolveDocumentTitle(getDocument()), format === "tex" ? "zip" : "pdf"),
-        ...(format === "tex" ? { texPreamble: getDocument().metadata.texPreamble, texExpandMacros: problemDisplayFiltered } : {}),
+        // プレビューに出していない内容があるなら、そこだけが使うマクロの定義も TeX に書かない。
+        ...(format === "tex" ? { texPreamble: getDocument().metadata.texPreamble, texExpandMacros: printPreviewRenderState.hidesContent } : {}),
         surfaceId: printPreviewRenderState.surfaceId,
         revision: printPreviewRenderState.revision,
         pageCount: printPreviewRenderState.pageCount,
