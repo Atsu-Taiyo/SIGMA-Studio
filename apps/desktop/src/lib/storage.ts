@@ -128,7 +128,11 @@ export async function createNewDocument(title = tWorkspace("untitledMaterial"), 
   return getRuntimeLibrary().createDocument({ title, ...location });
 }
 
-export async function createDocumentFromSigmaDocument(document: SigmaDocument, location: Pick<DocumentMetadata, "workspaceId" | "folderId"> | undefined = undefined): Promise<DocumentFileRecord> {
+export async function createDocumentFromSigmaDocument(document: SigmaDocument, location?: {
+  workspaceId?: string;
+  folderId?: string | null;
+  unsupportedSource?: string;
+}): Promise<DocumentFileRecord> {
   return getRuntimeLibrary().createFileFromDocument({ document, ...location });
 }
 

@@ -37,6 +37,7 @@ export const schemaRecovery = {
 };
 
 export const error = {
+  unsupportedFigures: "This material is read-only because this version cannot display some figure types. Update Sigma Studio to edit it.",
   download: { fileReadFailed: "Unable to read the file." },
   schemaRecovery,
   runtime: {

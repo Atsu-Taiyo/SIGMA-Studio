@@ -38,6 +38,7 @@ export const schemaRecovery = {
 };
 
 export const error = {
+  unsupportedFigures: "この版では表示できない種類の図があるため、読み取り専用です。編集するには Sigma Studio を更新してください。",
   download: { fileReadFailed: "ファイルを読み取れませんでした" },
   schemaRecovery,
   runtime: {

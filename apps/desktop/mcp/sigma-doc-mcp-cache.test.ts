@@ -10,6 +10,7 @@ import { LocalAiRenderBridgeStore, SIGMA_STUDIO_RENDER_BRIDGE_FILE_ENV } from ".
 import { LocalSigmaDocStore } from "../electron/local-sigma-doc-store";
 import type { OverlayGeoShape } from "@/features/document";
 import type { AiEditDraft } from "@/lib/ai/sigma-doc-edit-schema";
+import { futureFigureDocument } from "../tests/helpers/future-figure";
 import { sampleDocument } from "@/lib/sample-document";
 import { createSigmaDocMcpServer } from "./sigma-doc-mcp-server-core";
 import {
@@ -137,6 +138,27 @@ describe("MCP document and preview caches", () => {
       process.env.SIGMA_STUDIO_USER_DATA_DIR = originalUserDataDir;
     }
     await fs.rm(userDataDir, { recursive: true, force: true });
+  });
+
+  it("warns on every partial read and blocks AI tools before a proposal or file change", async () => {
+    const { file } = await store.createFileFromDocument({
+      document: sampleDocument, unsupportedSource: JSON.stringify(futureFigureDocument()),
+    });
+    const target = { fileId: file.fileId };
+    for (const name of ["read_local_document", "get_document_outline", "get_edit_context"]) {
+      const result = await client.callTool({ name, arguments: target });
+      expect(extractPayload(result)).toMatchObject({ ok: true, warnings: [expect.stringContaining("図")] });
+      expect(JSON.parse((result.content as { text: string }[])[0].text)).toEqual(result.structuredContent);
+    }
+    for (const [name, args] of [
+      ["insert_content", { targetId: "END_OF_DOCUMENT", content: { format: "markdown", markdown: "new" } }],
+      ["update_local_document", { title: "renamed" }],
+      ["delete_local_document", {}],
+    ] as const) {
+      const result = await client.callTool({ name, arguments: { ...target, expectedRevision: file.revision, ...args } });
+      expect(extractPayload(result), name).toMatchObject({ ok: false, error: { code: "UNSUPPORTED_FIGURES", retryable: false } });
+    }
+    expect(await store.loadDocumentWithRecovery(file.fileId)).toMatchObject({ revision: file.revision, readOnlyReason: "unsupported-figures" });
   });
 
   it("reduces three same-revision read tools from three logical disk loads to one", async () => {
@@ -445,6 +467,18 @@ describe("MCP document and preview caches", () => {
       await secondClient?.close();
       await fs.rm(copyRoot, { recursive: true, force: true });
     }
+  });
+
+  it("stops using a cached editable view if the body changes before the revision advances", async () => {
+    const file = (await store.listFiles()).find(item => item.fileId === fileId)!;
+    const read = () => client.callTool({ name: "read_local_document", arguments: { fileId } });
+    await read();
+    await fs.writeFile(store.documentBodyPath(file), JSON.stringify(futureFigureDocument()));
+    expect(extractPayload(await read())).toMatchObject({ ok: true, warnings: [expect.stringContaining("図")] });
+    const write = await client.callTool({
+      name: "update_local_document", arguments: { fileId, title: "rename", expectedRevision: file.revision },
+    });
+    expect(extractPayload(write)).toMatchObject({ ok: false, error: { code: "UNSUPPORTED_FIGURES" } });
   });
 
   it("does not cache a body newer than the library index", async () => {

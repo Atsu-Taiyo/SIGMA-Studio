@@ -26,6 +26,7 @@ import { useDesktopUpdateController } from "./editor-shell/use-desktop-update-co
 import { useDocumentBodyCommands } from "./editor-shell/use-document-body-commands";
 import { useDocumentPrintController } from "./editor-shell/use-document-print-controller";
 import { useShapeSelectionPdfExport } from "./editor-shell/shape-selection-pdf-export";
+import { useFigureCompatibility } from "./editor-shell/use-figure-compatibility";
 import { useDocumentRecovery } from "./editor-shell/use-document-recovery";
 import { useDocumentSearchCommands,useDocumentSearchState } from "./editor-shell/use-document-search";
 import { useProblemDisplayEditing } from "./editor-shell/use-problem-display-editing";
@@ -798,6 +799,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     [activeFileId, documentMetadatas, sessionHost],
   );
   const awaitingSharedSession = activeFileShared && !documentSession;
+  const { warning: figureWarning, recordUnsupportedFile, isUnsupportedFile, confirmIncompleteCopy, notice: figureNotice, confirming: confirmingCopy } = useFigureCompatibility(activeFileId);
   const sessionWritable = useSyncExternalStore(
     listener => {
       const unsubscribeSession = documentSession?.subscribe(listener) ?? (() => {});
@@ -806,7 +808,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     },
     () => isDocumentWritable(sessionHost, activeFileId, activeFileShared),
     () => isDocumentWritable(sessionHost, activeFileId, activeFileShared),
-  );
+  ) && !figureWarning;
   useEffect(() => {
     if (!awaitingSharedSession || !workspaceReady) return;
     void sessionHost?.attachSession?.(activeFileId, true);
@@ -893,7 +895,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     : null;
   const versionHistoryPreviewActive = versionHistoryPreview !== null;
   // 共有教材の版を戻せるのは編集者以上 (見るのは全員)。ローカル教材の版はいつでも戻せる。
-  const versionHistoryCanRestore = !versionHistoryPreview?.shared || Boolean(documentSession?.versionHistory?.canRestore());
+  const versionHistoryCanRestore = !figureWarning && (!versionHistoryPreview?.shared || Boolean(documentSession?.versionHistory?.canRestore()));
   const versionHistoryPreviewDate = versionHistoryPreview
     ? new Intl.DateTimeFormat(getAppLocale(), { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
       .format(new Date(versionHistoryPreview.capturedAt))
@@ -1042,7 +1044,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   }, []);
   const documentWriteBlocked = documentReplacementLock !== null || !sessionWritable;
   const sessionEditExtensions = useMemo(() => sessionWritable ? undefined
-    : sessionReadOnlyExtensions(t(awaitingSharedSession ? "collaboration.sessionOpening" : "collaboration.readOnlyDocument")), [awaitingSharedSession, sessionWritable, t]);
+    : sessionReadOnlyExtensions(figureWarning ?? t(awaitingSharedSession ? "collaboration.sessionOpening" : "collaboration.readOnlyDocument")), [figureWarning, awaitingSharedSession, sessionWritable, t]);
   const replacementLockExtensions = useDocumentReplacementLockExtensions(
     documentReplacementLock,
     replacementInputRefusedMessage,
@@ -1767,7 +1769,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   }, [refreshDocumentMetadatas, resetEditorDocument, saveWorkspaceState, setSaveState, setStatusMessage]);
 
   const rememberPristineDraft = useCallback((fileId: string, initial: SigmaDocument) => { untouchedNewDocumentsRef.current.set(fileId, initial); }, []);
-  const { documentOpenFailure, documentOpenFailureRef, applyDocumentOpenFailure, takeRecordedDocumentOpenFailure, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState, loadWorkspaceDocument: loadRecoveredWorkspaceDocument } = useDocumentRecovery({ announceRecovery, rememberPristineDraft, activateFailedDocument });
+  const { documentOpenFailure, documentOpenFailureRef, applyDocumentOpenFailure, takeRecordedDocumentOpenFailure, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState, loadWorkspaceDocument: loadRecoveredWorkspaceDocument } = useDocumentRecovery({ recordUnsupportedFile, announceRecovery, rememberPristineDraft, activateFailedDocument });
   // Opening a shared file makes main announce its session. Show the file only once that
   // session is attached, so its edits go to the session (journaled locally, sent when the
   // sync gets through) and never to a JSON copy that main rejects; the editor never flashes
@@ -1792,6 +1794,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     saveCurrentDocumentBeforeReplacement,
     attemptBoundarySave,
   } = useDocumentSaveBoundary({
+    isUnsupportedFile,
     documentSessionRef,
     setVersionHistoryWarnings,
     t,
@@ -1863,7 +1866,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     const candidates = Array.from(untouchedNewDocumentsRef.current.entries());
     for (const [fileId, initialDraft] of candidates) {
       const loaded = await loadDocumentByFileIdWithRecovery(fileId);
-      if (!loaded.ok || !isUntouchedNewDocument(initialDraft, loaded.document)) continue;
+      if (!loaded.ok || loaded.readOnlyReason || !isUntouchedNewDocument(initialDraft, loaded.document)) continue;
       if (fileId === activeFileIdRef.current && !isUntouchedNewDocument(initialDraft, documentRef.current)) continue;
 
       const metadata = (await listSavedDocuments()).find((item) => item.fileId === fileId);
@@ -2404,6 +2407,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
   useLayoutEffect(() => { materialMenuCloseRef.current = () => setMaterialActionMenu(null); }, [setMaterialActionMenu]);
   const restoreDocumentVersion = async (version: VersionHistorySelection): Promise<DocumentVersionRestoreResult> => {
+    if (figureWarning) return { ok: false, error: figureWarning };
     if (version.shared) {
       // 共有教材の版は共有サーバーが戻す。戻した教材は新しい世代のセッションで届き、編集面はそれを読み直す。
       const history = documentSessionRef.current?.versionHistory;
@@ -2507,6 +2511,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   });
 
   const restoreDocumentHistory = useCallback((direction: "undo" | "redo") => {
+    if (!sessionWritableRef.current) return;
     const session = documentSessionRef.current;
     if (session) {
       // 共有セッションの巻き戻しは結果を先に覗けない。人が見えないもの (「適用後だけ」で隠した変更前) を
@@ -3204,6 +3209,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const reanchorOverlay = (overlay: PageOverlay) => writeOverlay(overlay, { history: "coalesce" });
 
   const { format: printFormat, previewOpen, setPreviewOpen, pdfExporting, exportedFile, setExportedFile, pdfExportError, dismissPdfExportError, printPreviewRenderState, setPrintPreviewRenderState, openPrintPreview, exportPdf, openPrintWindow } = useDocumentPrintController({
+    figureWarning: figureWarning ? tEditor("figureCopy.exportWarning") : null,
     isDesktopApp,
     isEmbedded,
     getDocument: getCurrentSessionDocument,
@@ -3627,6 +3633,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     || ribbonBackstageOpen
     || commandPaletteOpen
     || versionHistoryPreviewActive
+    || confirmingCopy
     || createdMaterialNotice !== null
     || materialLinkFailure !== null
     || referenceFailure !== null
@@ -3878,6 +3885,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     deleteDocumentFromList,
     deleteActiveDocument
   } = useWorkspaceDocumentCommands({
+    recordUnsupportedFile,
+    confirmDuplicate: async fileId => {
+      if (isUnsupportedFile(fileId)) return confirmIncompleteCopy();
+      if (fileId === activeFileIdRef.current) return true;
+      const loaded = await loadDocumentByFileIdWithRecovery(fileId);
+      return loaded.ok && loaded.readOnlyReason ? confirmIncompleteCopy() : true;
+    },
     deleteAiDataForDocument,
     openFileIds,
     activeFileId,
@@ -3940,6 +3954,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     openImportDialog,
     openOtherImportDialog,
   } = useDocumentFileCommands({
+    recordUnsupportedFile,
+    confirmIncompleteCopy: figureWarning ? confirmIncompleteCopy : undefined,
     documentRef,
     exportDocument: async () => documentSessionRef.current?.exportDocument?.() ?? documentRef.current,
     embeddedHostRef,
@@ -5134,6 +5150,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       <WebMcpBridge
         ref={webMcpBridgeRef}
         enabled={webMcpEnabled}
+        figureWarning={figureWarning}
         instructionScopeId={document.docId}
         getDocument={getWebMcpDocument}
         getRevision={getWebMcpRevision}
@@ -5499,7 +5516,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
                   <span className="version-history-preview-meta">
                     <span>{versionHistoryPreview.label}</span>
                     <span>{t("versionHistory.readOnly")}</span>
-                    {!versionHistoryCanRestore && <span className="version-history-preview-note">{t("versionHistory.sharedRestoreNotAllowed")}</span>}
+                    {!versionHistoryCanRestore && <span className="version-history-preview-note">{figureWarning ?? t("versionHistory.sharedRestoreNotAllowed")}</span>}
                   </span>
                 </div>
                 <div className="version-history-preview-actions">
@@ -5732,6 +5749,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       {extensionImportBusy && !folderProgress && <ExtensionImportLoading />}
       {(folderProgress || folderResult) && <FolderImportDialog progress={folderProgress} result={folderResult} onClose={() => setFolderResult(null)} />}
 
+      {figureNotice}
       {!extensionImportBusy && importNotice !== null && (
         <ImportResultNotice issues={importNotice} onClose={() => setImportNotice(null)} />
       )}

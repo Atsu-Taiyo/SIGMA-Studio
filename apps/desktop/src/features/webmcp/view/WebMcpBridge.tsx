@@ -49,6 +49,7 @@ async function waitForWebMcpModelContext(signal: AbortSignal): Promise<WebMcpMod
 }
 
 export interface WebMcpBridgeProps {
+  figureWarning?: string | null;
   enabled: boolean;
   instructionScopeId: string;
   /** `origin: "ai-approval"`: applying an approved proposal, not a human edit (a display toggle does not stop it). */
@@ -122,7 +123,7 @@ export const WebMcpBridge = forwardRef<WebMcpBridgeHandle, WebMcpBridgeProps>(fu
   const [registration, setRegistration] = useState<{ state: WebMcpRegistrationState; toolCount: number; failedToolNames: string[] }>({ state: "loading", toolCount: 0, failedToolNames: [] });
   const [history, setHistory] = useState<WebMcpHistoryEntry[]>([]);
   const historyEntrySequenceRef = useRef(0);
-  const { enabled, instructionScopeId, commitDocumentChange, getDocument, getRevision, getSelectedBlockId, getSelection, navigateToTarget, onPreviewGroupsChange, onHistoryChange } = props;
+  const { enabled, figureWarning, instructionScopeId, commitDocumentChange, getDocument, getRevision, getSelectedBlockId, getSelection, navigateToTarget, onPreviewGroupsChange, onHistoryChange } = props;
   // previewDraft は人の編集とすでに合成してある (webmcp-tools の再生)。プレビューはそれをそのまま当て、
   // 「現在の編集内容に合わせて提案を調整しました。」は合成の報告の単位に添える (`ownerMergedHumanEditedUnits`)。
   const previewGroups = useMemo<AiEditPreviewState[]>(() => proposal ? [{ targetId: proposal.previewDraft.operations[0]?.targetId ?? proposal.targetId, draft: proposal.previewDraft, createdAt: proposal.createdAt, proposalIds: [proposal.id], baseRevision: proposal.baseRevision, providers: ["chatgpt"], sessionLabel: "WebMCP", lockTargets: false, ...(proposal.mergeReport.humanEditedUnits.length > 0 ? { ownerMergedHumanEditedUnits: proposal.mergeReport.humanEditedUnits } : {}) }] : [], [proposal]);
@@ -141,7 +142,7 @@ export const WebMcpBridge = forwardRef<WebMcpBridgeHandle, WebMcpBridgeProps>(fu
   useEffect(() => { onPreviewGroupsChange(previewGroups); return () => onPreviewGroupsChange([]); }, [onPreviewGroupsChange, previewGroups]);
   useEffect(() => { onHistoryChange(history); return () => onHistoryChange([]); }, [history, onHistoryChange]);
   useEffect(() => { publishStatus({ state: registration.state, registeredToolCount: registration.toolCount, failedToolNames: registration.failedToolNames, operationCount: proposal?.operationCount ?? 0, changedIds: [...(proposal?.targetIds ?? [])], conflictTargetIds: [...(proposal?.conflictTargetIds ?? [])], conflictTargets }); }, [conflictTargets, proposal, registration]);
-  useEffect(() => { setProposal(null); }, [instructionScopeId]);
+  useEffect(() => { setProposal(null); }, [instructionScopeId, figureWarning]);
   useEffect(() => {
     setProposal((current) => {
       if (!current) return null;
@@ -193,7 +194,7 @@ export const WebMcpBridge = forwardRef<WebMcpBridgeHandle, WebMcpBridgeProps>(fu
       }
       const storageKey = getWebMcpAgentInstructionsStorageKey(instructionScopeId);
       const getAgentInstructions = () => window.localStorage.getItem(storageKey) ?? "";
-      const tools = createSigmaWebMcpTools({ getDocument, getRevision, getSelectedBlockId, getSelection, getAgentInstructions, proposeDocumentChange, withdrawDocumentChange, commitComments });
+      const tools = createSigmaWebMcpTools({ figureWarning, getDocument, getRevision, getSelectedBlockId, getSelection, getAgentInstructions, proposeDocumentChange, withdrawDocumentChange, commitComments });
       const results = await Promise.allSettled(tools.map(async (tool) => {
         // Keep this explicit: WebMCP clients and challenge review inspect the browser API directly.
         await modelContext.registerTool(tool, { signal: controller.signal });
@@ -217,7 +218,7 @@ export const WebMcpBridge = forwardRef<WebMcpBridgeHandle, WebMcpBridgeProps>(fu
       }
     });
     return () => { controller.abort(); };
-  }, [commitComments, enabled, getDocument, getRevision, getSelectedBlockId, getSelection, instructionScopeId, proposeDocumentChange, withdrawDocumentChange]);
+  }, [commitComments, enabled, figureWarning, getDocument, getRevision, getSelectedBlockId, getSelection, instructionScopeId, proposeDocumentChange, withdrawDocumentChange]);
 
   const applyProposalIds = useCallback(async (ids: string[]): Promise<AiProposalApplyOutcome | null> => {
     if (!proposal || !ids.includes(proposal.id)) return null;

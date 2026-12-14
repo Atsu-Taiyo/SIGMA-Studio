@@ -17,6 +17,8 @@ import { type parseSharedImage, prepareSharedAssets, storageAssetIds } from "../
 import { acquireFileLock } from "../electron/file-lock";
 import { toolFailure, withToolErrorHandling } from "../mcp/sigma-doc-mcp-response";
 import { AgentCliError, type AgentClient, type AgentIdentity } from "./agent-client";
+import { hasUnknownFigures } from "@/lib/figure-compatibility";
+import { createTranslator } from "@/lib/i18n";
 import { assertNothingLost } from "./document-loss";
 import { describeFailure } from "./server-failure";
 
@@ -44,6 +46,7 @@ export async function createShared(client: AgentClient, identity: AgentIdentity,
   if (!parentId && identity.nodeIds !== null) throw invalid("アクセス範囲内の共有フォルダかワークスペースの ID を指定してください。");
   const source = "document" in parsed.data ? parsed.data.document : undefined;
   const doc = source === undefined ? undefined : (() => {
+    if (hasUnknownFigures(source)) throw new AgentCliError("UNSUPPORTED_FIGURES", createTranslator("ja", "error")("unsupportedFigures"));
     try { return parseSigmaDocument(source); }
     catch { throw invalid("教材を読み込めません。local check で形式を確認してください。"); }
   })();

@@ -157,6 +157,7 @@ export interface SigmaWebMcpSelection {
 }
 
 export interface SigmaWebMcpPorts {
+  figureWarning?: string | null;
   getDocument(): SigmaDocument;
   getRevision(): number;
   getSelectedBlockId(): string | null;
@@ -2080,8 +2081,20 @@ export function createSigmaWebMcpTools(
     }),
   ];
 
+  const protect = (tools: WebMcpToolDefinition[]) => {
+    const warning = ports.figureWarning;
+    if (!warning) return tools;
+    return tools.map(tool => ({
+      ...tool,
+      async execute(input: unknown) {
+        if (!tool.annotations.readOnlyHint) throw new Error(warning);
+        const data = objectInput(await tool.execute(input));
+        return { ...data, warnings: [...Array.isArray(data.warnings) ? data.warnings : [], warning] };
+      },
+    }));
+  };
   if (options.catalog === "implementation") {
-    return implementationTools;
+    return protect(implementationTools);
   }
 
   const implementationTool = (name: string): WebMcpToolDefinition => {
@@ -2321,5 +2334,5 @@ export function createSigmaWebMcpTools(
   if (publicTools.map((tool) => tool.name).join("|") !== SIGMA_WEB_MCP_TOOL_NAMES.join("|")) {
     throw new Error("WebMCP tool registry and public tool-name contract are out of sync.");
   }
-  return publicTools;
+  return protect(publicTools);
 }

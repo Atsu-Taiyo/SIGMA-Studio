@@ -33,6 +33,8 @@ import { createMaterialFromTemplate } from "./create-material-from-template";
 import type { TemplateItem } from "@/types/template";
 
 export interface WorkspaceDocumentCommandOptions {
+  recordUnsupportedFile?(fileId: string, unsupported: boolean): void;
+  confirmDuplicate?(fileId: string): Promise<boolean>;
   deleteAiDataForDocument(fileId: string): Promise<void>;
   openFileIds: string[];
   activeFileId: string;
@@ -74,6 +76,7 @@ export interface WorkspaceDocumentCommandOptions {
 
 /** 文書コマンドの配送。保存・切替・履歴の所有者は呼び出し元の境界に残す。 */
 export function useWorkspaceDocumentCommands({
+  recordUnsupportedFile, confirmDuplicate,
   deleteAiDataForDocument,
   openFileIds, activeFileId, documentMetadatas, workspaceReady, embeddedHostRef,
   documentRef, activeFileIdRef, openFileIdsRef, untouchedNewDocumentsRef,
@@ -137,6 +140,7 @@ export function useWorkspaceDocumentCommands({
     status: string,
     replace: DocumentReplacementSteps<SigmaDocument>["replace"],
   ) => {
+    recordUnsupportedFile?.(record.fileId, Boolean(record.readOnlyReason));
     const nextOpenFileIds = uniqueStringIds([...openFileIds, record.fileId]);
     rememberLeavingEditorTabViewState(activeFileIdRef.current, record.fileId);
     const restoredView = prepareIncomingEditorTabViewState(record.document, record.fileId);
@@ -238,12 +242,15 @@ export function useWorkspaceDocumentCommands({
    */
   const duplicateAndOpen = async (resolveFileId: () => string, beforeOpen?: () => void) => {
     try {
+      const requestedId = resolveFileId();
+      if (confirmDuplicate && !(await confirmDuplicate(requestedId))) return;
       const duplicating: { source?: DocumentMetadata } = {};
       const duplicated = await openCreatedDocument({
         saveFirst: true,
         status: tEditor("status.duplicated"),
         create: async () => {
           const fileId = resolveFileId();
+          if (confirmDuplicate && requestedId !== fileId) throw new Error(tEditor("status.duplicateFailed"));
           duplicating.source = documentMetadatas.find((item) => item.fileId === fileId);
           const record = await duplicateDocument(fileId);
           beforeOpen?.();
