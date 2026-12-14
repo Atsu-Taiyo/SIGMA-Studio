@@ -5149,6 +5149,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       <WebMcpBridge
         ref={webMcpBridgeRef}
         enabled={webMcpEnabled}
+        figureWarning={figureWarning}
         instructionScopeId={document.docId}
         getDocument={getWebMcpDocument}
         getRevision={getWebMcpRevision}

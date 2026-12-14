@@ -3623,6 +3623,8 @@ registerTool(
         throw new Error(`revisionが一致しません。現在: ${file.revision}, expectedRevision: ${expectedRevision}`);
       }
 
+      // Moving a file also writes to its library record. Apply the same read-only gate as edits.
+      await loadDocumentForFile(store, fileId, file);
       if (folderId !== undefined) {
         const overview = requireReadyOverview(await store.getWorkspaceOverview(file.workspaceId));
         if (folderId !== null && !overview.overview.folders.some((item) => item.id === folderId)) {
@@ -3689,6 +3691,7 @@ registerTool(
       if (file.revision !== expectedRevision) {
         throw new Error(`revisionが一致しません。現在: ${file.revision}, expectedRevision: ${expectedRevision}`);
       }
+      await loadDocumentForFile(store, fileId, file);
       const result = await store.deleteFile(fileId);
       if (!result.ok) {
         throw new Error(result.error ?? "教材を削除できませんでした。");
