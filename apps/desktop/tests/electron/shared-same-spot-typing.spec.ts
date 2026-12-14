@@ -29,7 +29,15 @@ import { handleSessionPrompts } from "./session-prompts";
  *
  * 段落をまたいで選んでいるときも同じで、選択の始まりの境目に相手の字が入ると、その字が選択の中に
  * 入っていた。そのまま上から打つと、相手の字まで消えていた。
+ *
+ * 選び直した直後に相手の編集やカーソルが届くと、選択が 1 つ前に戻り、続けて打った字が、選んでいない文まで
+ * 消していた。ブラウザは選択をすぐ動かすのに、ProseMirror は 1 フレーム後に知る。その間に届くかどうかは
+ * 毎回違うので、1 つ選ぶたびに相手の 1 手を重ね、何度も繰り返す。
  */
+const SELECTION_ROUNDS = 40;
+/** 選択と重なる相手の 1 手: 字を打つ、カーソルだけ動かす、改ページの位置が動くほど文を伸び縮みさせる。 */
+const PEER_MOVES = ["字", "カーソル", "改ページ"] as const;
+
 test("two people typing at the same spot at the same time keep their own characters together", async () => {
   test.setTimeout(240_000);
   const root = path.resolve(__dirname, "../..");
@@ -105,6 +113,8 @@ test("two people typing at the same spot at the same time keep their own charact
       content: [
         { type: "paragraph", id: "p_body", children: [{ type: "text", text: "［］" }] },
         { type: "paragraph", id: "p_next", children: [{ type: "text", text: "次の行です" }] },
+        // 2 ページ目まで続ける。
+        ...Array.from({ length: 40 }, (_, index) => ({ type: "paragraph" as const, id: `p_rest_${index}`, children: [{ type: "text" as const, text: `続きの段落 ${index}` }] })),
       ],
       pageLayout: getDefaultPageLayout(),
     };
@@ -157,19 +167,26 @@ test("two people typing at the same spot at the same time keep their own charact
     const peer = new SharedDocument(remote.snapshot());
     peer.doc.clientID = 0xffffffff;
     let peerCaret = Y.createRelativePositionFromTypeIndex(richText(peer.getRichFragment("p_body", "children")!), 1, -1);
-    const peerTypes = (character: string) => {
-      const text = richText(peer.getRichFragment("p_body", "children")!);
+    const peerId = "55555555-5555-4555-8555-555555555555";
+    const broadcast = (message: unknown) => { for (const client of sockets.clients) client.send(JSON.stringify(message)); };
+    const peerText = (blockId: string) => richText(peer.getRichFragment(blockId, "children")!);
+    const peerEdits = (edit: () => void) => {
       const vector = peer.vector();
-      const index = Y.createAbsolutePositionFromRelativePosition(peerCaret, peer.doc)!.index;
-      peer.doc.transact(() => text.insert(index, character));
-      peerCaret = Y.createRelativePositionFromTypeIndex(text, index + character.length, -1);
+      peer.doc.transact(edit);
       const update = peer.difference(vector);
       remote.applyUpdate(update);
-      for (const client of sockets.clients) client.send(JSON.stringify({
-        type: "update", update: toBase64(update), identity: { actorId: "55555555-5555-4555-8555-555555555555", operationId: crypto.randomUUID(), kind: "manual" },
-      }));
+      broadcast({ type: "update", update: toBase64(update), identity: { actorId: peerId, operationId: crypto.randomUUID(), kind: "manual" } });
+    };
+    const peerTypes = (character: string) => {
+      const text = peerText("p_body");
+      const index = Y.createAbsolutePositionFromRelativePosition(peerCaret, peer.doc)!.index;
+      peerEdits(() => text.insert(index, character));
+      peerCaret = Y.createRelativePositionFromTypeIndex(text, index + character.length, -1);
     };
     const remoteText = () => JSON.stringify(remote.project()).match(/"text":"([^"]*)"/)?.[1];
+    // 段落がつながると、元の段落ごとの文字のまとまりが別々に残るので、段落の文字を全部つなげて比べる。
+    const remoteParagraphs = () => (remote.project().content as Array<{ id: string; children?: Array<{ text?: string }> }>)
+      .map((block) => `${block.id}:${(block.children ?? []).map((child) => child.text ?? "").join("")}`);
 
     const lineEnd = process.platform === "darwin" ? "Meta+ArrowRight" : "End";
     await body.click();
@@ -207,36 +224,100 @@ test("two people typing at the same spot at the same time keep their own charact
     await expect.poll(remoteText, { timeout: 30_000 }).toBe("［オーナ編集者］同時12");
     await expect(body).toHaveText("［オーナ編集者］同時12");
 
+    const selected = () => page.evaluate(() => window.getSelection()?.toString().replace(/\s+/g, "|"));
+    const next = page.locator('.text-flow-editor [data-sigma-doc-id="p_next"]').first();
+    const rest = page.locator('.text-flow-editor [data-sigma-doc-id="p_rest_0"]').first();
+    const line = "［オーナ編集者］同時12", start = line.length - 2;
+    /** 相手の編集が全部出て、画面が共有サーバーと同じになるまで待つ。 */
+    const showsAll = async () => {
+      for (const [block, shown] of [[body, 0], [next, 1], [rest, 2]] as const) await expect(block).toHaveText(remoteParagraphs()[shown]!.replace(/^\w+:/, ""), { timeout: 30_000 });
+    };
+    // ここまでの自分の字を 1 手に区切る (取り消した後の字は、前の字とまとまらない)。
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(body).not.toHaveText(line);
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect(body).toHaveText(line);
+    await expect.poll(remoteText, { timeout: 30_000 }).toBe(line);
+
+    for (let round = 0; round < SELECTION_ROUNDS; round += 1) {
+      const move = PEER_MOVES[round % PEER_MOVES.length]!;
+      const label = `${round + 1} 回目 (相手: ${move})`;
+      let moves = 0;
+      const peerMoves = () => {
+        moves += 1;
+        if (move === "字") peerEdits(() => peerText("p_body").insert(start + moves - 1, "★"));
+        else if (move === "改ページ") peerEdits(() => {
+          const text = peerText("p_rest_0");
+          if (moves % 2) text.insert(text.length, "相手が書き足した長い文です。".repeat(12));
+          else text.delete("続きの段落 0".length, text.length - "続きの段落 0".length);
+        });
+        else {
+          const caret = toBase64(Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(peerText("p_next"), 3 + moves % 2, -1)));
+          broadcast({ type: "roster", ownClientId: "66666666-6666-4666-8666-666666666666", participants: [{
+            clientId: "88888888-8888-4888-8888-888888888888", actorId: peerId, role: "editor", profile: { actorId: peerId, displayName: "相手" },
+            state: { blockId: "p_next", selection: { anchor: caret, head: caret, anchorBlockId: "p_next", headBlockId: "p_next" } },
+          }] });
+        }
+      };
+      const select = async (key: string, times: number) => {
+        for (let step = 0; step < times; step += 1) {
+          const pressed = page.keyboard.press(key);
+          peerMoves();
+          await pressed;
+        }
+        // もう 1 字が届いて出るまで待つ。選択はその間も変わらない。
+        peerEdits(() => peerText("p_next").insert(peerText("p_next").length, "☆"));
+        await showsAll();
+      };
+      peer.applyUpdate(remote.difference(peer.vector()));
+      await body.click();
+      await page.keyboard.press(lineEnd);
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("ArrowLeft");
+      await select("Shift+ArrowRight", 5);
+      expect(await selected(), `${label} 選択を広げる`).toBe("12|次の");
+      await select("Shift+ArrowLeft", 4);
+      expect(await selected(), `${label} 選択を縮める`).toBe("1");
+
+      // 続けて打つと、選んだ「1」だけが置き換わる。
+      const before = remoteParagraphs();
+      await page.keyboard.type("壱");
+      await expect.poll(remoteParagraphs, { message: `${label} 打った字`, timeout: 30_000 }).toEqual([before[0]!.replace(/12$/, "壱2"), ...before.slice(1)]);
+      await showsAll();
+      // 選んだ直後に元に戻しても、選択はそのまま。
+      await page.keyboard.press("Shift+ArrowRight");
+      await page.keyboard.press("ControlOrMeta+z");
+      await expect.poll(remoteParagraphs, { message: `${label} 元に戻す`, timeout: 30_000 }).toEqual(before);
+      await showsAll();
+      expect(await selected(), `${label} 元に戻した後`).toBe("2");
+
+      // 相手が、はじめの文に戻す。
+      peer.applyUpdate(remote.difference(peer.vector()));
+      peerEdits(() => {
+        if (peerText("p_body").length > line.length) peerText("p_body").delete(start, peerText("p_body").length - line.length);
+        for (const [id, text] of [["p_next", "次の行です"], ["p_rest_0", "続きの段落 0"]] as const) if (peerText(id).length > text.length) peerText(id).delete(text.length, peerText(id).length - text.length);
+      });
+      await showsAll();
+      await expect(body).toHaveText(line);
+    }
+
     // 段落をまたぐ選択: 「同時|12」から「次の|行です」まで選んでいる間に、相手が選択の始まりに★、
     // 終わりに☆を打つ。どちらも選択の外に出るので、上から打っても消えない。
     await page.keyboard.press(lineEnd);
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("ArrowLeft");
     for (let step = 0; step < 5; step += 1) await page.keyboard.press("Shift+ArrowRight");
-    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString().replace(/\s+/g, "|"))).toBe("12|次の");
-    {
-      const vector = peer.vector();
-      peer.doc.transact(() => {
-        richText(peer.getRichFragment("p_body", "children")!).insert("［オーナ編集者］同時".length, "★");
-        richText(peer.getRichFragment("p_next", "children")!).insert("次の".length, "☆");
-      });
-      const update = peer.difference(vector);
-      remote.applyUpdate(update);
-      for (const client of sockets.clients) client.send(JSON.stringify({
-        type: "update", update: toBase64(update), identity: { actorId: "55555555-5555-4555-8555-555555555555", operationId: crypto.randomUUID(), kind: "manual" },
-      }));
-    }
-    await expect(body).toContainText("★", { timeout: 30_000 });
-    await expect(page.locator('.text-flow-editor [data-sigma-doc-id="p_next"]').first()).toContainText("☆", { timeout: 30_000 });
-    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString().replace(/\s+/g, "|"))).toBe("12|次の");
+    peerEdits(() => {
+      peerText("p_body").insert(start, "★");
+      peerText("p_next").insert("次の".length, "☆");
+    });
+    await showsAll();
+    expect(await selected()).toBe("12|次の");
     await page.keyboard.type("置");
     const merged = "［オーナ編集者］同時★置☆行です";
     await expect(body).toHaveText(merged, { timeout: 30_000 });
     await expect(page.getByRole("status", { name: "クラウド保存済み" })).toBeVisible({ timeout: 30_000 });
-    // 段落がつながると、元の段落ごとの文字のまとまりが別々に残るので、段落の文字を全部つなげて比べる。
-    const remoteParagraphs = () => (remote.project().content as Array<{ id: string; children?: Array<{ text?: string }> }>)
-      .map((block) => `${block.id}:${(block.children ?? []).map((child) => child.text ?? "").join("")}`);
-    await expect.poll(remoteParagraphs, { timeout: 30_000 }).toEqual([`p_body:${merged}`]);
+    await expect.poll(remoteParagraphs, { timeout: 30_000 }).toEqual([`p_body:${merged}`, ...Array.from({ length: 40 }, (_, index) => `p_rest_${index}:続きの段落 ${index}`)]);
 
     await app!.close(); app = undefined;
     page = await launch();

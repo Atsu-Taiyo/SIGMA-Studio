@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { Editor } from "@tiptap/core";
-import { act, useState } from "react";
+import { act, useLayoutEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as Y from "yjs";
@@ -61,9 +61,11 @@ afterEach(() => {
 function Body() {
   const [current, setCurrent] = useState(() => session.project());
   const [number, setNumber] = useState("1");
-  showHeadingNumber = setNumber;
-  restore = (direction) => setCurrent(session.restore(direction)!);
-  useState(() => session.subscribe(() => setCurrent(session.project())));
+  useLayoutEffect(() => {
+    showHeadingNumber = setNumber;
+    restore = (direction) => setCurrent(session.restore(direction)!);
+    return session.subscribe(() => setCurrent(session.project()));
+  }, []);
   return <DocumentSessionContext.Provider value={session}><TextFlowEditor
     blocks={current.content as TextFlowBlock[]} selectedId={null} historyRevision={0} onSelect={() => {}}
     headingNumbers={{ h: number }} textRunGroupId="body" textRunUnitId="unit" textRunScopeId="document" textRunOrder={0}
