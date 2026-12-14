@@ -12,6 +12,7 @@ import {
 } from "./local-sigma-doc-store";
 import { readBlockHashRevisions } from "./block-hash-sidecar";
 import { createBlankDocument } from "@/lib/blank-document";
+import { futureFigureDocument } from "../tests/helpers/future-figure";
 import { methanol } from "../tests/helpers/chemistry";
 import { sampleDocument } from "@/lib/sample-document";
 import { ensurePageLayout } from "@/features/document";
@@ -775,6 +776,22 @@ describe("LocalSigmaDocStore", () => {
     expect(await store.saveDocument(file.fileId, opened.document, { expectedRevision: opened.revision })).toMatchObject({ ok: true });
     const saved = JSON.parse(await fs.readFile(documentPath, "utf8"));
     expect(saved.pageLayout.overlay.overlaySnapshot.shapes).toEqual([methanol]);
+  });
+
+  it("opens unknown figures read-only, even for direct saves and history after a restart", async () => {
+    const { file } = await store.createDocument({ title: "将来の図" });
+    const documentPath = path.join(userDataDir, "data", file.documentPath!);
+    const raw = JSON.stringify(futureFigureDocument());
+    await fs.writeFile(documentPath, raw);
+    const opened = await store.loadDocumentWithRecovery(file.fileId);
+    expect.soft(opened).toMatchObject({ ok: true, readOnlyReason: "unsupported-figures", recoveryIssues: [] });
+    if (!opened.ok) throw new Error(opened.error);
+    const restarted = new LocalSigmaDocStore(userDataDir);
+    const options = { expectedRevision: opened.revision, origin: "app-close" } as const;
+    expect.soft(await restarted.captureDocumentVersion(file.fileId, opened.document, options)).toMatchObject({ ok: false });
+    expect.soft(await restarted.saveDocument(file.fileId, opened.document, options)).toMatchObject({ ok: false, error: expect.stringContaining("図") });
+    expect.soft(await restarted.listDocumentVersions(file.fileId)).toEqual([]);
+    expect(await fs.readFile(documentPath, "utf8")).toBe(raw);
   });
 
   it("loads the valid portion of a document and deduplicates an exact recovery backup", async () => {

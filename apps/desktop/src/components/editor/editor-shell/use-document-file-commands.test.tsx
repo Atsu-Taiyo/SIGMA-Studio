@@ -97,6 +97,20 @@ function fixture() {
 }
 
 describe("document file commands", () => {
+  it("asks before exporting a copy without unknown figures and respects cancellation", async () => {
+    const { options } = fixture();
+    const confirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    options.confirmIncompleteCopy = confirm;
+    vi.spyOn(desktop, "getDesktopBridge").mockReturnValue(null);
+    const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    render(options);
+    await act(async () => { await actions.exportJson(); });
+    expect.soft(confirm).toHaveBeenCalledOnce();
+    expect.soft(download).not.toHaveBeenCalled();
+    await act(async () => { await actions.exportJson(); });
+    expect(download).toHaveBeenCalledOnce();
+  });
+
   it("keeps a browser export readable after the click, then releases its URL", async () => {
     vi.useFakeTimers();
     const f = fixture();

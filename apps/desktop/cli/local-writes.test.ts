@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { futureFigureDocument } from "../tests/helpers/future-figure";
 import { isWriteCapableMcpToolName } from "../electron/ai-edit-shared";
 import { runSigma } from "./sigma";
 import * as chromium from "./chromium";
@@ -42,6 +43,19 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   await rm(directory, { recursive: true, force: true });
+});
+
+it("warns on reading unknown figures and refuses edits even with --allow-loss", async () => {
+  const raw = JSON.stringify(futureFigureDocument());
+  await writeFile(file, raw);
+  const opened = (await local("read", file, "--full"))!.output;
+  expect.soft(opened).toMatchObject({ ok: true, data: { warnings: [expect.stringContaining("図")] } });
+  const expectedRevision = (opened as { data?: { file?: { revision: number } } }).data?.file?.revision ?? revision;
+  const input = { expectedRevision, targetId: "END_OF_DOCUMENT", content: { format: "markdown", markdown: "書き込み" } };
+  for (const args of [["call", file, "insert_content", "--input", JSON.stringify(input)], ["fit", file, "--revision", String(expectedRevision)]]) {
+    expect.soft((await local(...args, "--allow-loss"))?.output).toMatchObject({ ok: false, error: { code: "UNSUPPORTED_FIGURES" } });
+    expect(await readFile(file, "utf8")).toBe(raw);
+  }
 });
 
 const insert = () => write("insert_content", { targetId: "END_OF_DOCUMENT", content: { format: "markdown", markdown: "追記" } });
