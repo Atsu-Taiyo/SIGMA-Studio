@@ -787,6 +787,33 @@ describe("lists whose container two replicas created at once", () => {
     expect(shapeIds(doc)).toEqual(["only"]);
   });
 
+  it.each(["body", "header", "footer"])("keeps only the %s layer's ancestors and allows explicit deletion", region => {
+    const doc = new SharedDocument();
+    const blank = blankPage();
+    delete blank.pageLayout;
+    doc.initialize(blank, { sharedDocumentId: "shared-1", epoch: 1 });
+    const history = doc.createUndoManager();
+    const empty = { overlaySnapshot: { version: 1, shapes: [], assets: {} } };
+    const layout = (overlay: ObjectValue) => region === "body" ? { overlay } : { [region]: { overlay } };
+    edit(doc, value => {
+      value.pageLayout = { preset: "A3", ...layout({
+        updatedAt: "now", overlaySnapshot: { version: 1, shapes: shapes(initial()), assets: {} },
+      }) };
+    });
+    history.undo();
+    expect(doc.project().pageLayout).toEqual(layout(empty));
+    history.redo();
+    expect(doc.project().pageLayout).toMatchObject({ preset: "A3" });
+    history.stopCapturing();
+    edit(doc, value => { value.pageLayout = { preset: "A4" }; });
+    expect(doc.project().pageLayout).toEqual({ preset: "A4" });
+    history.undo();
+    expect(doc.project().pageLayout).toMatchObject({ preset: "A3", ...layout({ overlaySnapshot: { shapes: shapes(initial()) } }) });
+    history.redo();
+    expect(doc.project().pageLayout).toEqual({ preset: "A4" });
+    doc.destroy();
+  });
+
   const UNDO_CASES = (["winner", "loser"] as const).flatMap((side) =>
     (["before any repair", "after the other replica's edit repaired", "after its own edit repaired"] as const)
       .map((when) => [side, when] as const));

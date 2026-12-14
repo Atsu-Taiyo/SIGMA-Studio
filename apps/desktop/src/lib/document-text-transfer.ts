@@ -1,4 +1,5 @@
 import { pruneUnusedDocumentOverlayAssets, type SigmaDocument } from "@/features/document";
+import { omitEmptyOutputOverlays } from "./output-overlays";
 
 /**
  * 教材をテキストとして受け渡すための橋渡し。
@@ -25,7 +26,7 @@ export type PastedDocumentText =
 
 /** 教材 1 件をテキストにする。書き出し経路 (ファイル保存・テキストコピー) の唯一の出典。 */
 export function serializeDocumentText(document: SigmaDocument): string {
-  return JSON.stringify(pruneUnusedDocumentOverlayAssets(document), null, 2);
+  return JSON.stringify(omitEmptyOutputOverlays(pruneUnusedDocumentOverlayAssets(document)), null, 2);
 }
 
 /**

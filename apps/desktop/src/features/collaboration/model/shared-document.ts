@@ -23,6 +23,7 @@ const REF = "$sigma:ref";
 const TRANSFORM = "$sigma:transform";
 const TRANSFORM_FIELDS = ["x", "y", "rotation"] as const;
 const DIMENSION_FIELDS = ["w", "h", "r", "rx", "ry"];
+const OVERLAY_REGIONS = ["body", "header", "footer"] as const;
 type Entry = { id: string; token: string };
 type Placement = Entry & { list: string };
 type StackItem = Y.UndoManager["undoStack"][number];
@@ -30,6 +31,7 @@ type LostEntry = { id: string; list: string; target: Y.Array<Stored> };
 /** One undo or redo: the stack it pops from, and what its filter has worked out so far. */
 interface UndoPass {
   steps: StackItem[];
+  overlayItems?: ReadonlySet<Y.Item>;
   others: Map<Y.AbstractType<unknown>, boolean>;
   /** The lists that entities lost with their container go back to (`lostEntries`). */
   lostLists: ReadonlySet<object>;
@@ -423,6 +425,7 @@ export class SharedDocument {
         const rest: StackItem[] = [];
         pass = {
           steps: [...stack], others: new Map(), lostLists: new Set(lost.map(({ target }) => target)),
+          overlayItems: direction === "undo" ? this.overlayItemsToKeep() : undefined,
           stop: () => { rest.unshift(...stack.splice(0)); },
         };
         const clock = Y.getState(this.doc.store, this.doc.clientID);
@@ -444,6 +447,35 @@ export class SharedDocument {
     return manager;
   }
 
+  /**
+   * A peer may already be inserting into the first shape's list and assets map, even if we
+   * haven't seen its update yet. Retain the original Yjs items, including their parents.
+   * Collect them before Yjs takes out the list entries. Only protect layers that have held
+   * figures, and only on undo: redoing an explicit deletion must still remove the layer.
+   */
+  private overlayItemsToKeep(): Set<Y.Item> {
+    const keep = new Set<Y.Item>();
+    const layout = this.root.get("pageLayout");
+    if (!(layout instanceof Y.Map)) return keep;
+    for (const region of OVERLAY_REGIONS) {
+      const parent = region === "body" ? layout : layout.get(region);
+      if (!(parent instanceof Y.Map)) continue;
+      const overlay = parent.get("overlay");
+      if (!(overlay instanceof Y.Map)) continue;
+      const snapshot = overlay.get("overlaySnapshot");
+      if (!(snapshot instanceof Y.Map)) continue;
+      const shapes = snapshot.get("shapes");
+      if (!(shapes instanceof Y.Array) || !shapes._start) continue;
+      for (const type of [layout, parent, overlay, snapshot, shapes])
+        if (type._item) keep.add(type._item);
+      for (const key of ["version", "assets"]) {
+        const item = snapshot._map.get(key);
+        if (item) keep.add(item);
+      }
+    }
+    return keep;
+  }
+
   /** The entities `step` inserted that are still there: taking the step back takes them away. */
   private insertedBy(step: StackItem | undefined): Set<string> {
     const ids = new Set<string>();
@@ -461,6 +493,7 @@ export class SharedDocument {
    * entity also leaves the list that shows it now (`unplace`).
    */
   private undoMayDelete(item: Y.Item, pass: UndoPass): boolean {
+    if (pass.overlayItems?.has(item)) return false;
     if (
       item.content instanceof Y.ContentAny &&
       item.content

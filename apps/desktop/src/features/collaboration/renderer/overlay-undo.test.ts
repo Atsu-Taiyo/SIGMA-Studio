@@ -58,16 +58,15 @@ function room() {
       session, asset, repair,
       add(figure: typeof figures[number]) {
         const before = session.project();
-        const after = structuredClone(before);
-        const layer = after.pageLayout!.overlay ??= { overlaySnapshot: { version: 1, shapes: [], assets: {} } };
+        const layer = snapshot(before) ?? { version: 1, shapes: [], assets: {} };
         const assets = figure.type === "image" ? { pic: { type: "image", id: "pic", props: {
           src: png, name: "plot.png", w: 80, h: 64, isAnimated: false, mimeType: "image/png", fileSize: 68,
         } } } : {};
-        session.change(before, parseSigmaDocument(json({
-          ...after, pageLayout: { ...after.pageLayout!, overlay: { overlaySnapshot: {
-            ...layer.overlaySnapshot!, shapes: [...layer.overlaySnapshot!.shapes, figure], assets: { ...layer.overlaySnapshot!.assets, ...assets },
+        session.change(before, parseSigmaDocument({
+          ...before, pageLayout: { ...before.pageLayout, overlay: { overlaySnapshot: {
+            ...layer, shapes: [...layer.shapes, figure], assets: { ...layer.assets, ...assets },
           } } },
-        } as SigmaDocument)));
+        }));
       },
       async take() {
         expect(await session.writesSaved()).toBe(true);
