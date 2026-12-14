@@ -1972,28 +1972,20 @@ function normalizeListItemMathTex(item: ListItemNode): ListItemNode {
 }
 
 function normalizeInlineMathTex(children: InlineNode[]): InlineNode[] {
-  return children.flatMap((child) => {
+  return children.flatMap((child): InlineNode[] => {
     if (child.type === "mathInline") {
       return [{
-        type: "mathInline",
-        id: child.id,
+        ...child,
         tex: normalizeLikelyAiMathNewlines(child.tex),
         display: "inline",
-        ...(child.marks !== undefined ? { marks: child.marks } : {}),
-        ...(child.color !== undefined ? { color: child.color } : {}),
-        ...(child.backgroundColor !== undefined ? { backgroundColor: child.backgroundColor } : {}),
-        ...(child.fontFamily !== undefined ? { fontFamily: child.fontFamily } : {}),
-        ...(child.fontSize !== undefined ? { fontSize: child.fontSize } : {}),
-        ...(child.boxedPaddingY !== undefined ? { boxedPaddingY: child.boxedPaddingY } : {}),
-        ...(child.boxedVariant !== undefined ? { boxedVariant: child.boxedVariant } : {}),
-        ...(child.boxedTone !== undefined ? { boxedTone: child.boxedTone } : {}),
-        ...(child.boxedRoundness !== undefined ? { boxedRoundness: child.boxedRoundness } : {}),
-        ...(child.altText !== undefined ? { altText: child.altText } : {}),
         semanticRole: normalizeMathInlineSemanticRole(child.semanticRole),
       }];
     }
 
-    return createTextInlinesWithDelimitedMath(child.text, child);
+    // Every field of the run goes on with its text: the sync server writes what this returns.
+    return splitDelimitedInlineMathText(child.text).map((segment) => (
+      segment.type === "math" ? createDelimitedMathInline(segment.tex) : { ...child, text: segment.text }
+    ));
   });
 }
 

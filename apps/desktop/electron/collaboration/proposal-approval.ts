@@ -31,6 +31,7 @@ import {
   type ReadPrecondition,
   type SharedApproval,
 } from "../../src/features/collaboration/model/approval";
+import { REPEATED_ID, separateWrittenReferences } from "../../src/features/collaboration/model/repeated-references";
 import { stableValue, type ObjectValue } from "../../src/features/collaboration/model/value";
 
 /** What the approval uses of the shared session. */
@@ -133,8 +134,7 @@ export function createSharedProposalApprover(
                 attempt < MAX_MERGED_APPROVAL_ATTEMPTS
                 && records.some(hasMergeBasis)
                 && error instanceof ServerStepError
-                && isServerRejection(error.reason)
-                && String(error.reason).includes("PROPOSAL_CONFLICT")
+                && isNewerEditRefusal(error.reason)
               ) continue;
               throw error;
             }
@@ -219,6 +219,13 @@ async function readSharedProposalOrRebuild(userData: string, proposal: LocalMcpE
     };
   }
 }
+
+/** Whether the server refused the approval for an edit it got after the merge read the document. */
+const isNewerEditRefusal = (error: unknown): boolean =>
+  isServerRejection(error)
+  && (String(error).includes("PROPOSAL_CONFLICT")
+    // The edit brought an id the proposal writes as well, such as a reference to the same material.
+    || (error instanceof CollaborationHttpError && readRefusalReason(error.details.reason) === REPEATED_ID));
 
 /** What the approval was doing when the server answered: the sync before it, or the approval request. */
 type ServerStep = "sync" | "approve";
@@ -374,9 +381,9 @@ async function prepareMergedApproval(
     .map((proposal) => (proposal.invalidReason ? { ...proposal, mergeBasis: undefined } : proposal));
   const merged = mergeProposalDraftsIntoDocument(current, ordered, { onMergeFailure: "throw" });
   if (merged.failed.length > 0) throw new Error("PROPOSAL_CONFLICT");
-  const drafts = merged.drafts
+  const drafts = withSeparateReferences(current, envelopes, merged.drafts
     .map(({ draft }) => draft)
-    .filter((draft) => draft.operations.length > 0 || (draft.mutationOperations?.length ?? 0) > 0);
+    .filter((draft) => draft.operations.length > 0 || (draft.mutationOperations?.length ?? 0) > 0));
   const preconditions = rebuildPreconditions(current, ordered, envelopes, drafts);
   await assertReadPreconditions(current as unknown as ObjectValue, preconditions);
   const recorded = recordedApproval(envelopes);
@@ -399,6 +406,22 @@ async function prepareMergedApproval(
     reports: merged.reports,
     resolutionOrder: merged.drafts.map(({ proposalId }) => proposalId),
   };
+}
+
+/**
+ * A proposal can link the same material twice, or format a part of a reference. The server refuses a document that
+ * repeats a reference's id, so the repeated ones are sent with a mark. The marks come out the same for the same merge.
+ */
+function withSeparateReferences(current: SigmaDocument, envelopes: SharedApproval[], merged: AiEditSessionDraft[]): AiEditSessionDraft[] {
+  const drafts = structuredClone(merged);
+  const seed = envelopes.map(({ operationId }) => operationId).join("\0");
+  let count = 0;
+  separateWrittenReferences(
+    current as unknown as ObjectValue,
+    drafts.flatMap(({ operations }) => operations) as unknown as ObjectValue[],
+    () => sha256(`${seed}\0${count += 1}`).slice(0, 8),
+  );
+  return drafts;
 }
 
 function rebuildPreconditions(

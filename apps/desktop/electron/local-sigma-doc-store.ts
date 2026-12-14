@@ -117,6 +117,8 @@ const LEDGER_MUTEX_KEY = "\u0000ledger-transaction-mutex";
 export interface LocalDocumentMetadata {
   sharingPending?: boolean;
   sharing?: import("@/lib/runtime/shared-catalog").LibrarySharingMetadata;
+  /** The material's number in the shared catalog, as the Sigma CLI lists it; the app has it in `sharing`. */
+  nodeId?: string;
   fileId: string;
   workspaceId: string;
   folderId: string | null;
