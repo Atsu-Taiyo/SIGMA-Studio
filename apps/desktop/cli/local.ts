@@ -1,3 +1,4 @@
+import { chemicalInsertionEnabled } from "@/features/chemistry/preview";
 import { createHash } from "node:crypto";
 import { lstat, mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
@@ -34,6 +35,10 @@ export const localHelp = {
     "node sigma.cjs local create b.sigma --input-file document.json",
     "node sigma.cjs local read a.sigma --full",
     "node sigma.cjs local tools insert_content",
+    ...(chemicalInsertionEnabled() ? [
+      "node sigma.cjs local tools insert_chemical_structure",
+      "node sigma.cjs local call a.sigma search_chemical_structures --input '{\"query\":\"石炭酸\"}'",
+    ] : []),
     "node sigma.cjs local call a.sigma insert_content --input-file input.json --dry-run",
     "node sigma.cjs local image a.sigma photo.png --revision 123 --input '{\"targetId\":\"p1\",\"w\":160}'",
     "node sigma.cjs local fit a.sigma --revision 123",
@@ -320,7 +325,7 @@ async function withLocalServer(runClient: RunClient, options: Options, verb: str
       if (fields?.fileId) fields.fileId.description = "省略すると指定した .sigma の ID を使います。";
       if (fields?.writeMode) fields.writeMode.description = "既定は検証後に .sigma へ保存します。dryRun は保存しません。";
       if (fields?.runId) fields.runId.description = "手元のファイルでは指定不要です。";
-      if (fields?.targetId && ["insert_table", "insert_graph", "insert_graph3d", "insert_svg_image"].includes(args[0])) {
+      if (fields?.targetId && ["insert_table", "insert_graph", "insert_graph3d", "insert_svg_image", "insert_chemical_structure"].includes(args[0])) {
         fields.targetId.description = "本文に置くときは、図表用の下余白 spaceAfterPx を設けた段落の ID を指定します。area、x、y を省いて挿入し、local fit で位置を合わせます。" + (fields.targetId.description ?? "");
       }
       if (!response.exitCode) Object.assign(output, { nextAction: "local call <file.sigma> <tool> --input-file input.json で実行します。fileId は省略できます。編集は local read の revision を expectedRevision に指定し、--dry-run で確かめてください。" });

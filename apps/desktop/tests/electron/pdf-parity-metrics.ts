@@ -1594,3 +1594,21 @@ export function comparePageTextPositions(
     worstSamples,
   };
 }
+
+export async function chemistryComparison(editorImage: PageImage, pdfImage: PageImage, caption = "PDF") {
+  const [editor, pdf] = await Promise.all([loadImage(editorImage.png), loadImage(pdfImage.png)]);
+  const boxes = (editorImage.regions ?? []).filter(region => region.kind === "math");
+  const width = boxes.length ? Math.min(editor.width, Math.ceil(Math.max(...boxes.map(box => box.x + box.w))) + 48) : editor.width;
+  const height = boxes.length ? Math.min(editor.height, Math.ceil(Math.max(...boxes.map(box => box.y + box.h))) + 48) : editor.height;
+  const canvas = createCanvas(width * 2, height + 36);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#edf1f5";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#22334a";
+  ctx.font = "bold 18px sans-serif";
+  ctx.fillText("SIGMA Studio", 52, 24);
+  ctx.fillText(caption, width + 52, 24);
+  ctx.drawImage(editor, 0, 0, width, height, 0, 36, width, height);
+  ctx.drawImage(pdf, 0, 0, width, height, width, 36, width, height);
+  return canvas.toBuffer("image/png");
+}

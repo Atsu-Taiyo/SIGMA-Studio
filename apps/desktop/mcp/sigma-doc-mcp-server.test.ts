@@ -56,6 +56,7 @@ import type { DesktopMcpEditProposalSummary } from "@/types/desktop";
 import type { SigmaBlock, SigmaDocument } from "@/types/sigma-doc";
 
 const ENV_KEYS = [
+  "NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW",
   "SIGMA_STUDIO_DATA_DIR",
   "SIGMA_STUDIO_USER_DATA_DIR",
   "SIGMA_STUDIO_RUN_CONTEXT_FILE",
@@ -1109,6 +1110,46 @@ describe("sigma-doc-mcp-server integration", () => {
     expect(result.ok).toBe(true);
     const verified = await proposalStore.findLatestPendingProposalForFile(fileId);
     expect(verified?.verification).toEqual({ validationOk: true, previewSource: "app-bridge" });
+  });
+
+  it.each(["external", "chatgpt"] as const)("reads and revises a chemical structure on the same pending proposal (%s)", async provider => {
+    expect((await client.listTools()).tools.some(t => t.name.includes("chemical_structure"))).toBe(false);
+    await client.close();
+    process.env.NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW = "1";
+    process.env.SIGMA_STUDIO_MCP_PROVIDER = provider;
+    const fileId = await getFileId();
+    const runId = "run_chemistry";
+    if (provider === "chatgpt") {
+      process.env.SIGMA_STUDIO_RUN_CONTEXT_FILE = new LocalAiEditRunContextStore(userDataDir, provider).getRunContextFilePath();
+      await new LocalAiEditRunContextStore(userDataDir, provider, { runId }).write({
+        version: 1, runId, createdAt: new Date().toISOString(), provider, fileId, fileRevision: 1,
+        selectedId: null, references: [], attachments: [], mentionedDocuments: [],
+        roomId: "room_chemistry", turnId: "turn_chemistry",
+      });
+    }
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    client = new Client({ name: "chemistry-client", version: "0.0.0" });
+    await Promise.all([client.connect(a), createSigmaDocMcpServer().connect(b)]);
+    const call = async (name: string, input: object) => extractPayload(await client.callTool({
+      name, arguments: { fileId, runId, expectedRevision: 1, ...input },
+    }));
+    const targetId = "problem_complex_square_product_range";
+    expect(await call("insert_chemical_structure", { targetId, query: "C2H6O" })).toMatchObject({ ok: false, candidates: expect.any(Array) });
+    const inserted = await call("insert_chemical_structure", { targetId, query: "石炭酸" });
+    expect(inserted.ok, String(inserted.error)).toBe(true);
+    const [shapeId] = createdIds(inserted);
+    const read = () => call("get_chemical_structure", { shapeId });
+    expect(await read()).toMatchObject({ ok: true, shapeId, spec: { nodes: expect.arrayContaining([expect.objectContaining({ label: "OH" })]) } });
+    expect(await call("update_chemical_structure", { shapeId, templateId: "oxygen" })).toMatchObject({ ok: true });
+    expect(await read()).toMatchObject({ ok: true, shapeId, spec: { bonds: [expect.objectContaining({ order: 2 })] } });
+    const proposals = new LocalMcpEditProposalStore(userDataDir);
+    expect(await proposals.listProposals({ status: "pending" })).toHaveLength(1);
+    const dir = path.join(userDataDir, "collaboration-v1");
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, "registry.json"), JSON.stringify({ version: 1, files: { [fileId]: {} } }));
+    for (const tool of ["insert_chemical_structure", "update_chemical_structure"]) {
+      expect(await call(tool, { shapeId, targetId, query: "水" })).toMatchObject({ ok: false, error: expect.stringContaining("共有サーバー") });
+    }
   });
 
   it("updates an unapproved inserted shape through the same room aggregate without exposing proposalId", async () => {

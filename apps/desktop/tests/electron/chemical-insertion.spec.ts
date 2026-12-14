@@ -1,9 +1,12 @@
-import { writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { chemicalTemplates } from "@/features/chemistry/catalog";
 import { chemistryParityMaterial } from "./pdf-parity-fixtures";
 import { openForParity } from "./pdf-parity-session";
+import { captureEditorPages, chemistryComparison, comparePageImages, comparePageTextPositions, evaluatePageParity, inspectPdf, PAGE_PARITY_THRESHOLDS, waitForEditorSettled } from "./pdf-parity-metrics";
 
 // Stitch actual rows from the scrollable picker, including the real fonts,
 // captions and previews. No second rendering of the catalogue for review.
@@ -117,5 +120,60 @@ test("chemistry picker release gate, insertion and whole-diagram editing", async
     await expect(diagrams).toHaveCount(2);
   } finally {
     await close();
+  }
+});
+
+test("a CLI-created material prints the chemical diagrams shown in the editor", async ({}, info) => {
+  test.skip(process.platform !== "darwin" || process.env.NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW !== "1", "Preview CLI on macOS");
+  test.setTimeout(180_000);
+  const cli = path.resolve(__dirname, "../../dist-cli/sigma.cjs");
+  const file = info.outputPath("chemistry-cli.sigma");
+  const output = info.outputPath("chemistry-cli.pdf");
+  const run = (...args: string[]) => {
+    const stdout = execFileSync(process.execPath, [cli, "local", ...args], {
+      encoding: "utf8", env: { ...process.env, NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW: undefined },
+      timeout: 90_000, maxBuffer: 8 * 1024 * 1024,
+    });
+    const response = JSON.parse(stdout);
+    expect(response.ok, stdout).toBe(true);
+    return response.data;
+  };
+  const seed = chemistryParityMaterial();
+  seed.metadata.title = "構造式と電子式";
+  seed.content = [{ id: "molecules", type: "paragraph", children: [{ type: "text", text: "フェノール・アンモニウムイオン・水の電子式・臭素" }] }];
+  const source = info.outputPath("seed.json");
+  writeFileSync(source, JSON.stringify(seed));
+  let expectedRevision = run("create", file, "--input-file", source).file.revision;
+  const inputs = [
+    { query: "石炭酸", x: 120, y: 160 }, { templateId: "ammonium", x: 420, y: 160 },
+    { templateId: "waterDots", x: 120, y: 420 },
+    { formula: "Br2", x: 420, y: 420, spec: {
+      version: 1, width: 150, height: 60,
+      nodes: [{ key: "a", label: "Br", x: 30, y: 30 }, { key: "b", label: "Br", x: 120, y: 30 }],
+      bonds: [{ key: "ab", from: "a", to: "b", order: 1 }],
+    } },
+  ];
+  for (const input of inputs) {
+    expectedRevision = run("call", file, "insert_chemical_structure", "--input",
+      JSON.stringify({ ...input, targetId: "molecules", expectedRevision })).revision;
+  }
+  run("pdf", file, output);
+  const pdf = await inspectPdf(readFileSync(output));
+  expect(pdf.pageCount).toBe(1);
+  const session = await openForParity(JSON.parse(readFileSync(file, "utf8")), "molecules");
+  try {
+    expect(await waitForEditorSettled(session.page)).toBe(1);
+    await expect(session.page.locator(".editor-canvas .page-canvas .chemical-structure-svg")).toHaveCount(inputs.length);
+    const capture = await captureEditorPages(session.page, [0], { captureImages: true });
+    const screen = capture.images.get(0)!;
+    const printed = pdf.pages[0];
+    const diff = comparePageImages(screen, printed.image!);
+    const text = comparePageTextPositions(0, capture.textRuns.get(0) ?? [], printed.textItems);
+    writeFileSync(info.outputPath("chemistry-cli-editor-pdf.png"), await chemistryComparison(screen, printed.image!, "Sigma CLI PDF"));
+    writeFileSync(info.outputPath("chemistry-cli-diff.png"), diff.diffPng);
+    expect(printed.fullText.replace(/\s/gu, "")).toContain("Br");
+    expect(evaluatePageParity(diff, text, PAGE_PARITY_THRESHOLDS).failures).toEqual([]);
+  } finally {
+    await session.close();
   }
 });
