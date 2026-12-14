@@ -12,9 +12,9 @@ Run the following in the directory containing main.tex to build main.pdf.
 
 To install the packages in TeX Live, run:
 
-  tlmgr install fontspec mathtools amsfonts graphics xcolor eso-pic pdftexcmds esvect geometry
+  tlmgr install fontspec mathtools amsfonts graphics xcolor eso-pic pdftexcmds esvect geometry mhchem
 
-On Debian and Ubuntu, apt install texlive-luatex texlive-latex-recommended is enough. Without esvect, the arrow of \vv is typeset with \overrightarrow (esvect is in texlive-fonts-extra).
+On Debian and Ubuntu, apt install texlive-luatex texlive-latex-recommended provides the base packages. For chemical equations (\ce), also install texlive-science (mhchem). Without esvect, the arrow of \vv is typeset with \overrightarrow (esvect is in texlive-fonts-extra).
 
 The engine is LuaLaTeX and the class is article. Bundled text faces are M PLUS 1p and Noto Serif JP, with Noto Sans Symbols and STIX Two Math for fallback glyphs. Formulas use the default Computer Modern family. Custom fonts are used when installed. Font licenses are in fonts/.
 
