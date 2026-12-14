@@ -12,7 +12,8 @@ import { countPerformanceEvent } from "@/lib/performance";
  * on `selectionchange`. It has no public name; Tiptap calls it the same way.
  */
 export function readBrowserSelection(view: EditorView): void {
-  if (view.isDestroyed || view.composing || !view.hasFocus()) return;
+  // A read-only view takes no focus, but ProseMirror writes its selection back all the same.
+  if (view.isDestroyed || view.composing || (view.editable && !view.hasFocus())) return;
   (view as EditorView & { domObserver: { flush(): void } }).domObserver.flush();
 }
 

@@ -14,7 +14,7 @@ import { RendererDocumentSession } from "@/features/collaboration/renderer/sessi
 import type { TextFlowBlock } from "@/features/text-editing";
 import { createBlankDocument } from "@/lib/blank-document";
 import { setAppLocale } from "@/lib/i18n/react";
-import { DocumentSessionContext } from "./document-session-context";
+import { DocumentSessionContext, DocumentWritableContext } from "./document-session-context";
 import { clearTextRunSpan, getTextRunEditors } from "./text-flow/text-run-span";
 import { TextFlowEditor } from "./TextFlowEditor";
 
@@ -58,7 +58,7 @@ afterEach(() => {
   peer.destroy();
 });
 
-function Body() {
+function Body({ writable = true }: { writable?: boolean }) {
   const [current, setCurrent] = useState(() => session.project());
   const [number, setNumber] = useState("1");
   useLayoutEffect(() => {
@@ -66,11 +66,11 @@ function Body() {
     restore = (direction) => setCurrent(session.restore(direction)!);
     return session.subscribe(() => setCurrent(session.project()));
   }, []);
-  return <DocumentSessionContext.Provider value={session}><TextFlowEditor
+  return <DocumentWritableContext.Provider value={writable}><DocumentSessionContext.Provider value={session}><TextFlowEditor
     blocks={current.content as TextFlowBlock[]} selectedId={null} historyRevision={0} onSelect={() => {}}
     headingNumbers={{ h: number }} textRunGroupId="body" textRunUnitId="unit" textRunScopeId="document" textRunOrder={0}
     onChange={(_ids, content) => setCurrent(session.change(session.project(), { ...session.project(), content }))}
-  /></DocumentSessionContext.Provider>;
+  /></DocumentSessionContext.Provider></DocumentWritableContext.Provider>;
 }
 /** The whole sentence is selected, and ProseMirror knows. Then the user selects only `この文`, and it does not know yet. */
 async function selectLess(): Promise<Editor> {
@@ -80,10 +80,13 @@ async function selectLess(): Promise<Editor> {
   await act(async () => { editor.view.focus(); editor.commands.setTextSelection({ from: start, to: start + 7 }); });
   expect(selectedText(editor)).toBe("この文を選ぶ。");
   window.addEventListener("selectionchange", holdBack, true);
-  const node = [...editor.view.dom.querySelector('[data-sigma-doc-id="p"]')!.childNodes].find((child) => child.nodeType === Node.TEXT_NODE)!;
-  window.getSelection()!.setBaseAndExtent(node, 0, node, 3);
+  selectInBrowser(editor, 3);
   expect(selectedText(editor)).toBe("この文を選ぶ。");
   return editor;
+}
+function selectInBrowser(editor: Editor, length: number): void {
+  const node = [...editor.view.dom.querySelector('[data-sigma-doc-id="p"]')!.childNodes].find((child) => child.nodeType === Node.TEXT_NODE)!;
+  window.getSelection()!.setBaseAndExtent(node, 0, node, length);
 }
 const selectedText = ({ state }: Editor) => state.doc.textBetween(state.selection.from, state.selection.to, "|");
 function peerEdits(edit: () => void): void {
@@ -143,4 +146,21 @@ it("text that is still being converted is not read", async () => {
   const read = vi.spyOn(domObserver, "flush");
   await act(async () => showHeadingNumber("2"));
   expect(read).not.toHaveBeenCalled();
+});
+
+it("who may only read keeps the selection to copy, though the text never has the focus", async () => {
+  await act(async () => root.render(<Body writable={false} />));
+  const [{ editor }] = getTextRunEditors("body");
+  // A caret that another test asked for goes to the next editor that opens, with the focus. A browser gives it none.
+  editor.view.dom.blur();
+  await act(async () => { selectInBrowser(editor, 7); document.dispatchEvent(new Event("selectionchange")); });
+  expect(editor.view.hasFocus()).toBe(false);
+  expect(selectedText(editor)).toBe("この文を選ぶ。");
+
+  window.addEventListener("selectionchange", holdBack, true);
+  selectInBrowser(editor, 3);
+  await act(async () => peerEdits(() => { text("p").insert(0, "★"); }));
+  expect(editor.state.doc.textContent).toBe("見出し★この文を選ぶ。");
+  expect(window.getSelection()!.toString()).toBe("この文");
+  expect(selectedText(editor)).toBe("この文");
 });
