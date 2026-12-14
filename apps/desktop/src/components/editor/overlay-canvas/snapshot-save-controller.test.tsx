@@ -10,6 +10,7 @@ import { act, useCallback, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverlayChangeOptions, OverlaySelectionStylePatch } from "../page-overlay-types";
+import { DocumentWriteReport, DocumentWriteReportContext } from "../document-session-context";
 import { OwnSurfacesContext } from "../editor-input-context";
 import { FLUSH_OVERLAY_CHANGES_EVENT, settleOwnSurfaces } from "../page-overlay-types";
 import { createInitialOverlayInteractionMode, overlayInteractionModeReducer, type OverlayInteractionAction } from "./interaction-mode";
@@ -23,7 +24,7 @@ import { useOverlaySnapshotState } from "./use-snapshot-state";
 
 const shape: OverlayShape = { id: "text", type: "text", x: 10, y: 20, props: { w: 220, h: 16, color: "black", size: "m", blocks: [{ id: "paragraph", type: "paragraph", children: [{ type: "text", text: "A" }] }] } };
 function overlay(shapes: OverlayShape[]): PageOverlay { return { overlaySnapshot: { version: 1, shapes, assets: {} } }; }
-function harness(preservedShapeIds?: ReadonlySet<string>, blocks: MeasuredBlock[] = []) {
+function harness(preservedShapeIds?: ReadonlySet<string>, blocks: MeasuredBlock[] = [], report = new DocumentWriteReport()) {
   let api!: ReturnType<typeof useOverlaySnapshotState> & ReturnType<typeof useOverlaySaveController> & ReturnType<typeof useOverlayMutations> & { transitionMode(action: OverlayInteractionAction): void };
   const requests: Graph3DPictureRequests = new Map(); const ownSurfaces = new EventTarget();
   const host = document.createElement("div"); const root = createRoot(host); const changed = vi.fn<(overlay: PageOverlay, options?: OverlayChangeOptions) => void>();
@@ -43,7 +44,7 @@ function harness(preservedShapeIds?: ReadonlySet<string>, blocks: MeasuredBlock[
     api = { ...state, ...save, ...mutations, transitionMode };
     return <div data-shapes={JSON.stringify(state.shapes)} />;
   }
-  return { root, host, changed, requests, ownSurfaces, current: () => api, render: async (source: PageOverlay, revision = 0, key = "mounted") => { await act(async () => root.render(<OwnSurfacesContext.Provider value={ownSurfaces}><Harness key={key} source={source} revision={revision} /></OwnSurfacesContext.Provider>)); } };
+  return { root, host, changed, requests, ownSurfaces, current: () => api, render: async (source: PageOverlay, revision = 0, key = "mounted") => { await act(async () => root.render(<DocumentWriteReportContext.Provider value={report}><OwnSurfacesContext.Provider value={ownSurfaces}><Harness key={key} source={source} revision={revision} /></OwnSurfacesContext.Provider></DocumentWriteReportContext.Provider>)); } };
 }
 /** The save options without `base` (what the layer's copy was made from; checked on its own). */
 function historyOptions(options: OverlayChangeOptions | undefined) { const rest = { ...options }; delete rest.base; return rest; }
@@ -295,5 +296,93 @@ describe("overlay derived session and single save boundary", () => {
     expect(h.changed).not.toHaveBeenCalled(); await act(async () => h.root.unmount()); expect(h.changed).toHaveBeenCalledOnce();
     window.dispatchEvent(new Event(FLUSH_OVERLAY_CHANGES_EVENT)); await act(async () => vi.advanceTimersByTime(500)); expect(h.changed).toHaveBeenCalledOnce();
     expect(h.changed.mock.calls[0][0].overlaySnapshot!.shapes[0].x).toBe(50);
+  });
+});
+
+describe("a write that the shared material could not take (MISS R39)", () => {
+  const moved: OverlayShape = { ...shape, x: 90 };
+  const other: OverlayShape = { ...shape, id: "other", x: 300 };
+  /** A layer whose writes fail while `fails` is set. */
+  async function open(source: PageOverlay) {
+    const report = new DocumentWriteReport();
+    const h = harness(undefined, [], report);
+    const state = { fails: true };
+    h.changed.mockImplementation(() => { if (state.fails) report.markFailed(); });
+    await h.render(source);
+    const set = (...shapes: OverlayShape[]) => act(async () => { h.current().shapesRef.current = shapes; h.current().setShapes(shapes); });
+    const save = () => act(async () => vi.advanceTimersByTime(250));
+    const lastWrite = () => {
+      const [written, options] = h.changed.mock.calls.at(-1)!;
+      return { shapes: written.overlaySnapshot!.shapes, base: options!.base!.shapes };
+    };
+    return { ...h, state, set, save, lastWrite };
+  }
+
+  it("takes the layer back to the material, and writes the next edit without it", async () => {
+    const h = await open(overlay([shape]));
+    await h.set(moved);
+    await h.save();
+    expect(h.changed).toHaveBeenCalledTimes(1);
+    expect(h.current().shapes).toEqual([shape]);
+    // Going back is no edit.
+    await h.save();
+    expect(h.changed).toHaveBeenCalledTimes(1);
+
+    h.state.fails = false;
+    await h.set(shape, other);
+    await h.save();
+    expect(h.lastWrite()).toEqual({ shapes: [shape, other], base: [shape] });
+    expect(h.current().shapes).toEqual([shape, other]);
+    await act(async () => h.root.unmount());
+  });
+
+  it("takes back the first figure of a page", async () => {
+    const h = await open({});
+    await h.set(shape);
+    await h.save();
+    expect(h.changed).toHaveBeenCalledTimes(1);
+    expect(h.current().shapes).toEqual([]);
+    await act(async () => h.root.unmount());
+  });
+
+  it("leaves a shape whose text is being edited, and writes it again with the next letter", async () => {
+    const h = await open(overlay([shape]));
+    await act(async () => h.current().transitionMode({ type: "editText", shapeId: "text" }));
+    await h.set(moved);
+    await h.save();
+    expect(h.current().shapes).toEqual([moved]);
+
+    h.state.fails = false;
+    const further = { ...moved, y: 50 };
+    await h.set(further);
+    await h.save();
+    expect(h.lastWrite()).toEqual({ shapes: [further], base: [shape] });
+
+    // What is there when the editing ends is what the material has.
+    h.state.fails = true;
+    await h.render(overlay([further]));
+    await h.set({ ...further, y: 60 });
+    await h.save();
+    expect(h.current().shapes).toEqual([{ ...further, y: 60 }]);
+    await act(async () => h.current().transitionMode({ type: "select" }));
+    expect(h.current().shapes).toEqual([further]);
+    await act(async () => h.root.unmount());
+  });
+
+  it("keeps what the layer derived by itself, which it would derive again", async () => {
+    const h = await open(overlay([shape]));
+    await act(async () => h.current().updateShape({ id: "text", type: "text", props: { h: 40 } }, { history: "coalesce" }));
+    await h.save();
+    expect(h.changed).toHaveBeenCalledTimes(1);
+    expect(h.current().shapes[0].props).toMatchObject({ h: 40 });
+    await h.save();
+    expect(h.changed).toHaveBeenCalledTimes(1);
+
+    h.state.fails = false;
+    const [derived] = h.current().shapes;
+    await h.set(derived, other);
+    await h.save();
+    expect(h.lastWrite()).toEqual({ shapes: [derived, other], base: [shape] });
+    await act(async () => h.root.unmount());
   });
 });

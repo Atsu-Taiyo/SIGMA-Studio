@@ -5,7 +5,7 @@ import { Inline, Inset } from "@/components/ui/layout";
 import { PersistentWorkspaceEditors, PersistentWorkspaceCanvas, usePersistentWorkspacePane, usePersistentPaneLifecycle, workspacePersistenceState } from "./editor-shell/persistent-workspace";
 import { EditorInputContext, OwnSurfacesContext } from "./editor-input-context";
 import { isTextPointerSelectionClick } from "@/components/editor/text-pointer-selection";
-import { DocumentChangeRefused, type DocumentSessionHost } from "@/features/document-session/contracts";
+import type { DocumentSessionHost } from "@/features/document-session/contracts";
 import { isDocumentWritable } from "@/features/document-session/writable";
 import { DocumentSessionContext,DocumentWritableContext,DocumentWriteReport,DocumentWriteReportContext } from "./document-session-context";
 import { DOCUMENT_BLOCK_OPERATION_PORTS } from "./editor-shell/document-operation-ports";
@@ -15,6 +15,7 @@ import { useEditorHost } from "./editor-shell/editor-host";
 import type { AiEditAttachment,AiEditPreviewState,AiEditReference,AiEditShapeOnlyPreview,AiProposalApplyOutcome } from "./editor-shell/editor-host-contracts";
 import { EditorPrintPreview } from "./editor-shell/editor-print-preview";
 import { tAi,tEditor,tShape,tWorkspace } from "./editor-shell/editor-translations";
+import { writeToSession } from "./editor-shell/write-to-session";
 import { statusAfterTabRecord } from "./editor-shell/tab-record-status";
 import { sessionReadOnlyExtensions } from "./editor-shell/session-read-only-extensions";
 import { useAiInlineGeometry } from "./editor-shell/use-ai-inline-geometry";
@@ -2307,18 +2308,20 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     // same undo step as the deletion or text edit that caused them.
     const followPictures = options?.coalesce ? followGraph3DPictures(current, next) : null;
     if (session) {
-      // The session decides what the document becomes; it may not be what the surface wrote.
-      documentWriteReport.markUnsettled();
-      try {
-        next = session.change(current, next, { derived: followPictures !== null });
-      } catch (error) {
-        if (!(error instanceof DocumentChangeRefused)) throw error;
-        // Discard any optimistic canvas state and reload the unchanged document.
+      const written = writeToSession(session, current, next, {
+        derived: followPictures !== null,
+        report: documentWriteReport,
+        // What follows from an edit by itself (`coalesce`) is nothing that the user entered.
+        announce: options?.coalesce ? undefined : (message) => {
+          setSaveState("warning");
+          setStatusMessage(message);
+        },
+      });
+      if (!written) {
         pendingTextHistorySelectionRef.current = undefined;
-        setHistoryRevision(revision => revision + 1);
-        setStatusMessage(error.message);
         return false;
       }
+      next = written;
     }
     if (!session && !options?.coalesce) {
       const pendingTextSelection = pendingTextHistorySelectionRef.current;
@@ -2361,7 +2364,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       setPendingDeletion({ revision: deletionSeqRef.current, deletedIds });
     }
     return true;
-  }), [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, replacementInputRefusedMessage, setStatusMessage, t]);
+  }), [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, replacementInputRefusedMessage, setSaveState, setStatusMessage, t]);
 
   const materialLibrary = useMaterialLibraryController({
     documentRef,

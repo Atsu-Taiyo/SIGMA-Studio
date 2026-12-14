@@ -265,14 +265,29 @@ export class RendererDocumentSession implements DocumentSession {
     }
     return this.projection;
   }
+  /** Writes all of the change, or throws and leaves the document, what is sent and the undo steps as they were (MISS.md R39). */
   change(before: SigmaDocument, after: SigmaDocument, { derived = false }: { derived?: boolean } = {}): SigmaDocument {
     if (!this.writable) throw new Error("READ_ONLY");
     if (hasUnsupportedFigures(after)) {
       throw new DocumentChangeRefused(createCurrentLocaleTranslator("chrome")("collaboration.chemicalStructureUnsupported"));
     }
+    const { selection } = this;
+    const addedAssetIds: string[] = [];
+    try {
+      return this.writeChange(before, after, derived, addedAssetIds);
+    } catch (error) {
+      // An image that stays known here passes for one the others can get, and is not sent the next time.
+      for (const assetId of addedAssetIds) {
+        delete this.info.assets[assetId];
+        this.pendingAssetPreviews.delete(assetId);
+      }
+      this.selection = selection;
+      throw error;
+    }
+  }
+  private writeChange(before: SigmaDocument, after: SigmaDocument, derived: boolean, addedAssetIds: string[]): SigmaDocument {
     const next = JSON.parse(JSON.stringify(after)) as ObjectValue;
     const assets: (() => Promise<unknown>)[] = [];
-    const addedAssetIds: string[] = [];
     const visit = (value: unknown): void => {
       if (Array.isArray(value)) {
         value.forEach(visit);
@@ -317,7 +332,6 @@ export class RendererDocumentSession implements DocumentSession {
       Object.values(value).forEach(visit);
     };
     visit(next);
-    assets.forEach((write) => this.enqueueWrite(write));
     // The shared document drops whatever is written under a deleted id. An entity this change adds
     // must not vanish for reusing one (a derived id, a pasted block): give it a fresh id first.
     const deletedWrites = reassignDeletedEntityIds(before as unknown as ObjectValue, after as unknown as ObjectValue, next, {
@@ -334,16 +348,17 @@ export class RendererDocumentSession implements DocumentSession {
     separateReferences(before as unknown as ObjectValue, next);
     const figures = listChangedFigures(before, after);
     const write = () => this.shared.change(JSON.parse(JSON.stringify(before)) as ObjectValue, next);
-    const isWritten = isWrittenAfter(this.shared.vector());
-    this.sendTogether(() => {
-      if (derived) {
-        this.writeInStepOf(figures, write);
-      } else {
-        write();
-        this.noteStepFigures(figures);
-      }
+    const vector = this.shared.vector();
+    const isWritten = isWrittenAfter(vector);
+    this.writeWhole(vector, () => {
+      if (derived) this.writeInStepOf(figures, write);
+      else write();
       // Text put at the start of a formatted part of a reference stays a run of its own, with the same reference.
       this.separateMergedReferences((character) => !isWritten(character), this.keepInStep);
+      this.project();
+      if (!derived) this.noteStepFigures(figures);
+      // The change names these images: they go first.
+      assets.forEach((send) => this.enqueueWrite(send));
     });
     this.offerRepair();
     if (addedAssetIds.length) {
@@ -417,14 +432,50 @@ export class RendererDocumentSession implements DocumentSession {
    * Sends all that `write` changes as one edit: main gives marks of its own to an edit that comes without them, and
    * those may not go with the step.
    */
-  private sendTogether<Result>(write: () => Result): Result {
+  private sendTogether<Result>(write: (updates: Uint8Array[]) => Result): Result {
     const updates: Uint8Array[] = this.together = [];
     try {
-      return write();
+      return write(updates);
     } finally {
       this.together = undefined;
       if (updates.length) this.send(Y.mergeUpdates(updates));
     }
+  }
+  /**
+   * Sends what `write` changes, when the material can be read with it. When it throws, what it had written by then is
+   * taken back first: Yjs keeps the part of a transaction that was done. `vector` is the state before it.
+   */
+  private writeWhole(vector: Uint8Array, write: () => void): void {
+    const { lastChange, redoStack, undoStack } = this.undo;
+    const { length } = undoStack;
+    const last = undoStack.at(-1);
+    const [insertions, deletions] = [last?.insertions, last?.deletions];
+    this.sendTogether((updates) => {
+      try {
+        write();
+      } catch (error) {
+        if (updates.length) {
+          this.takeBack(vector, updates);
+          undoStack.length = length;
+          if (last) Object.assign(last, { insertions, deletions });
+          Object.assign(this.undo, { lastChange, redoStack, undoStack });
+          // The others need the place of what was written, for what is written after it. Its content is gone.
+          updates.splice(0, updates.length, this.shared.difference(vector));
+        }
+        throw error;
+      }
+    });
+  }
+  /** Undoes `updates`, all that this device wrote since `vector`, and keeps nothing of it for a redo. */
+  private takeBack(vector: Uint8Array, updates: Uint8Array[]): void {
+    const { clientID, store } = this.shared.doc;
+    const clock = Y.decodeStateVector(vector).get(clientID) ?? 0;
+    const insertions = Y.createDeleteSet();
+    insertions.clients.set(clientID, [{ clock, len: Y.getState(store, clientID) - clock }]);
+    const undo = new Y.UndoManager(this.shared.doc, { captureTransaction: () => false });
+    undo.undoStack = [{ insertions, deletions: Y.decodeUpdate(Y.mergeUpdates(updates)).ds, meta: new Map() }];
+    undo.undo();
+    undo.destroy();
   }
   restore(direction: "undo" | "redo"): SigmaDocument | null {
     if (!this.writable) return null;
