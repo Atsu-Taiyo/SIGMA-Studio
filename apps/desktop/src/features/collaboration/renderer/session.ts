@@ -122,6 +122,7 @@ export class RendererDocumentSession implements DocumentSession {
   readonly shared: SharedDocument;
   private readonly undo: Y.UndoManager;
   private listeners = new Set<() => void>();
+  private beforeUpdateListeners = new Set<() => void>();
   private approvalListeners = new Set<(proposalIds: readonly string[]) => void>();
   private pending: Promise<unknown> = Promise.resolve();
   private readonly pendingWrites: (() => Promise<unknown>)[] = [];
@@ -479,6 +480,7 @@ export class RendererDocumentSession implements DocumentSession {
   }
   restore(direction: "undo" | "redo"): SigmaDocument | null {
     if (!this.writable) return null;
+    this.announceUpdate();
     this.kind = direction;
     this.undo.stopCapturing();
     const stack = direction === "undo" ? this.undo.undoStack : this.undo.redoStack;
@@ -549,6 +551,7 @@ export class RendererDocumentSession implements DocumentSession {
       this.queued.push(event);
       return;
     }
+    this.announceUpdate();
     const ownApproval =
       event.identity.actorId === this.info.actorId &&
       event.identity.kind === "ai" && Boolean(event.approvalIds?.length);
@@ -620,6 +623,22 @@ export class RendererDocumentSession implements DocumentSession {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  }
+  private announceUpdate(): void {
+    this.beforeUpdateListeners.forEach((listener) => {
+      try {
+        listener();
+      } catch (error) {
+        // A surface that cannot tell its selection must not stop the update. The error is still reported.
+        queueMicrotask(() => { throw error; });
+      }
+    });
+  }
+  subscribeBeforeUpdate(listener: () => void): () => void {
+    this.beforeUpdateListeners.add(listener);
+    return () => {
+      this.beforeUpdateListeners.delete(listener);
     };
   }
   subscribeApprovals(listener: (proposalIds: readonly string[]) => void): () => void {
@@ -941,6 +960,7 @@ export class RendererDocumentSession implements DocumentSession {
     this.undo.destroy();
     this.shared.destroy();
     this.listeners.clear();
+    this.beforeUpdateListeners.clear();
     this.approvalListeners.clear();
     this.statusListeners.clear();
     this.presenceListeners.clear();
