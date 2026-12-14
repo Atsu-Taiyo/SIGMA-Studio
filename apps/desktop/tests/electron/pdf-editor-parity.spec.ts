@@ -2,9 +2,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
-import { mathHeavyParityMaterial, richParityMaterial, shortParityMaterial } from "./pdf-parity-fixtures";
+import { chemistryParityMaterial, mathHeavyParityMaterial, richParityMaterial, shortParityMaterial } from "./pdf-parity-fixtures";
 import {
   captureEditorPages,
   comparePageImages,
@@ -62,6 +63,12 @@ const PARITY_CASES: ParityCase[] = [
     readyBlockId: "rich_heading",
     addedFont: true,
     expectedFonts: [/^MPLUS1p-Regular$/, /^KaTeX_Typewriter-Regular$/, /^KaTeX_Main-Regular$/],
+    ...PAGE_PARITY_THRESHOLDS,
+  },
+  {
+    name: "chemistry",
+    material: chemistryParityMaterial,
+    readyBlockId: "reaction_0",
     ...PAGE_PARITY_THRESHOLDS,
   },
   {
@@ -124,6 +131,29 @@ for (const item of PARITY_CASES) {
       writeFileSync(testInfo.outputPath(`${item.name}-page-${pageIndex + 1}-editor.png`), editorImage.png);
       writeFileSync(testInfo.outputPath(`${item.name}-page-${pageIndex + 1}-pdf.png`), pdfPage.image!.png);
       writeFileSync(testInfo.outputPath(`${item.name}-page-${pageIndex + 1}-diff.png`), imageDiff.diffPng);
+
+      if (item.name === "chemistry") {
+        // Only the paper, with no desktop chrome, source file names or profile information.
+        const [editor, pdf] = await Promise.all([loadImage(editorImage.png), loadImage(pdfPage.image!.png)]);
+        const boxes = editorImage.regions!.filter(region => region.kind === "math");
+        const width = Math.min(editor.width, Math.ceil(Math.max(...boxes.map(box => box.x + box.w))) + 48);
+        const height = Math.min(editor.height, Math.ceil(Math.max(...boxes.map(box => box.y + box.h))) + 48);
+        const canvas = createCanvas(width * 2, height + 36);
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#edf1f5";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#22334a";
+        ctx.font = "bold 18px sans-serif";
+        ctx.fillText("SIGMA Studio", 52, 24);
+        ctx.fillText("PDF", width + 52, 24);
+        ctx.drawImage(editor, 0, 0, width, height, 0, 36, width, height);
+        ctx.drawImage(pdf, 0, 0, width, height, width, 36, width, height);
+        writeFileSync(testInfo.outputPath("chemistry-editor-pdf.png"), canvas.toBuffer("image/png"));
+        const catalyst = pdfPage.textItems.find(item => item.str.includes("M"));
+        const heat = pdfPage.textItems.find(item => item.str.includes("加"));
+        expect(catalyst!.baselineY).toBeLessThan(heat!.baselineY);
+        expect(pdfPage.fullText).not.toContain("\\ce");
+      }
 
       pageReports.push({
         page: pageIndex + 1,

@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { CHEMISTRY_CASES, visibleFormulaText } from "../../../apps/desktop/tests/helpers/chemistry";
 import {
   SigmaDocViewer,
   parseSigmaDocument,
@@ -75,6 +76,21 @@ describe("SigmaDocViewer", () => {
     const { container } = await renderViewer(<SigmaDocViewer document={document} />);
     expect(container.querySelector('[data-id="normal_math"] .ML__large-op')).not.toBeNull();
     expect(container.querySelector('[data-id="small_math"] .ML__small-op')).not.toBeNull();
+    expect(document).toEqual(before);
+  });
+
+  it("shows reaction arrows, conditions, ions and states without changing the shared source", async () => {
+    const document = createDocument({ bodyText: "CHEMISTRY" });
+    document.content = [{ type: "paragraph", id: "chemistry", children: CHEMISTRY_CASES.map(({ tex }, i) => ({
+      type: "mathInline" as const, id: "chem_" + i, tex, display: "inline" as const,
+    })) }];
+    const before = structuredClone(document);
+    const { container } = await renderViewer(<SigmaDocViewer document={document} />);
+    CHEMISTRY_CASES.forEach(({ text, arrows }, i) => {
+      const math = container.querySelector('[data-id="chem_' + i + '"] .ML__latex')!;
+      expect(visibleFormulaText(math)).toBe(text);
+      expect(math.querySelectorAll("svg")).toHaveLength(arrows);
+    });
     expect(document).toEqual(before);
   });
 

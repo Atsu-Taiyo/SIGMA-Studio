@@ -536,7 +536,7 @@ jobs:
       - name: Install LuaLaTeX with the packages the exported README names for Debian and Ubuntu
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends texlive-luatex texlive-latex-recommended gnome-keyring
+          sudo apt-get install --yes --no-install-recommends texlive-luatex texlive-latex-recommended texlive-science gnome-keyring
           lualatex --version
       - name: Compile every formula sample the export writes as TeX in one LuaLaTeX run
         env:

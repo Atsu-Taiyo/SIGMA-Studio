@@ -1,5 +1,6 @@
 import { namedColors } from "@csstools/color-helpers";
 import katex from "katex";
+import "katex/contrib/mhchem";
 import { SIGMA_KATEX_MACROS, SIGMA_MATHLIVE_MACROS, trustSigmaKatexMacro } from "@/lib/math-macros";
 import { normalizePhysicsTex } from "@/lib/physics-tex";
 import { parseTexPreamble, type TexMacroDefinition } from "@/lib/tex-preamble";
@@ -44,7 +45,7 @@ export const TEX_MATH_COMMANDS: ReadonlySet<string> = new Set(`
   displaystyle textstyle scriptstyle scriptscriptstyle
   mathop mathrel mathord mathbin mathpunct mathinner mathopen mathclose
   phantom hphantom vphantom smash boxed doubleboxed thickboxed outerthickdoubleboxed
-  hline color textcolor kyoutsuuchoice
+  hline color textcolor kyoutsuuchoice ce
   text textbf textit textrm textsf texttt textnormal
 `.trim().split(/\s+/));
 
@@ -348,6 +349,26 @@ function drawnInFull(tex: string): boolean {
 }
 
 /**
+ * mhchem reads its argument as a separate language. Pass only literal chemistry,
+ * numeric scripts and plain labels to LuaLaTeX. In particular, no user macros,
+ * TeX comments, phantom arguments or embedded math can slip through this group.
+ */
+function chemistryBody(body: string, characters: TexCharacters): string | null {
+  if (BLANK_LINE.test(body)) return null;
+  const normalized = body.replace(/\s+/g, " ").trim()
+    .replace(/\[([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+)\]/gu, "[\\text{$1}]");
+  for (const char of normalized) if (char.codePointAt(0)! > 127 && !characters.text.has(char)) return null;
+
+  // Remove only complete, supported labels and scripts before checking the literal alphabet.
+  const literal = normalized
+    .replace(/\[(?:\\Delta|\\text\{[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+\})\]/gu, "")
+    .replace(/[_^]\{\d+[+-]?\}|\^(?:\d+[+-]?|[+-]|(?= |$))/g, "");
+  if (!literal || /[^a-zA-Z0-9.+*()=<>[\] -]/.test(literal)) return null;
+  if (/\[|\]/.test(literal.replace(/\[[^[\]]+\]/g, ""))) return null;
+  return normalized;
+}
+
+/**
  * Only shapes LuaLaTeX is known to typeset become runnable TeX; anything else returns null and keeps
  * the original appearance. The editor can display imported, unfinished, or web-only expressions.
  */
@@ -472,6 +493,16 @@ function nativeMath(source: string, custom: ReadonlySet<string>, characters: Tex
         continue;
       }
       if (!TEX_MATH_COMMANDS.has(token.word) || !drawn(token.word)) return null;
+      if (token.word === "ce") {
+        skipSpaces();
+        const arg = readArgument(tokens, index);
+        if (!arg || tokens[index]?.raw !== "{") return null;
+        const body = chemistryBody(untokenize(arg.tokens), characters);
+        if (body === null) return null;
+        result += "\\ce{" + body + "}";
+        index = arg.end;
+        continue;
+      }
       if (token.word === "color" || token.word === "textcolor") {
         const color = literal();
         const hex = color === null ? null : texColor(color);
@@ -605,6 +636,8 @@ export function createNativeTexMath(preamble: string, characters: TexCharacters)
         // Read as the author wrote it: the style puts room of its own in a formula (`\vphantom{\int}` in `[x]_0^1`).
         const stated = expandMacros(authored, definitions, true);
         if (stated === null || !drawnInFull(stated)) return null;
+        // A chemistry atom reads literal tokens before document macros expand.
+        if (stated !== authored && (/\\ce\b/.test(authored) || /\\ce\b/.test(stated))) return null;
       }
       // The editor styles a formula before its macros expand, so a matrix inside a macro keeps its own style.
       const source = expand ? style(authored) : authored;

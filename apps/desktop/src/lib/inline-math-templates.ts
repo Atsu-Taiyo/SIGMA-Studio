@@ -21,6 +21,7 @@ export type MathTemplateGroupId =
   | "sigma-limit"
   | "combinatorics"
   | "arrows"
+  | "chemistry"
   | "scripts"
   | "fractions-roots"
   | "brackets"
@@ -93,6 +94,12 @@ export const INLINE_MATH_TEMPLATE_GROUPS: MathTemplateGroup[] = [
       { id: "implies", label: "implies", tex: "\\Rightarrow" },
       { id: "iff", label: "iff", tex: "\\Leftrightarrow" },
       { id: "tex-iff", label: "iff command", tex: "\\iff" },
+    ],
+  },
+  {
+    id: "chemistry",
+    templates: [
+      { id: "reaction", label: "2H₂ + O₂ → 2H₂O", tex: "\\ce{2H2 + O2 -> 2H2O}" },
     ],
   },
   {
