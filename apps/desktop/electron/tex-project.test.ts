@@ -73,8 +73,17 @@ describe("the document macros in an editable TeX project", () => {
   });
 
   it("keeps the style a cell has in the editor, which does not reach into a macro", async () => {
-    const preamble = raw`\newcommand{\cells}{\begin{matrix}\frac12\end{matrix}}`;
-    const files = await project([[raw`\cells+\begin{matrix}\frac12\end{matrix}`]], { expandMacros: true }, preamble);
-    expect(files.get("pages/page-001.tex")).toContain(raw`\displaystyle \begin{matrix}\frac12\end{matrix}+\begin{matrix}\displaystyle \frac12\end{matrix}`);
+    const preamble = [raw`\newcommand{\cells}{\begin{matrix}\frac12\end{matrix}}`, raw`\newcommand{\dropped}[1]{}`].join("\n");
+    const source = raw`\cells+\begin{matrix}\frac12\end{matrix}`;
+    const expanded = raw`\displaystyle \begin{matrix}\frac12\end{matrix}+\begin{matrix}\displaystyle \frac12\end{matrix}`;
+    expect((await project([[source]], { expandMacros: true }, preamble)).get("pages/page-001.tex")).toContain(expanded);
+    const whole = (await project([[source, source + "\\dropped{% memo\n}"]], {}, preamble)).get("pages/page-001.tex");
+    expect(whole).toContain(raw`\displaystyle \SigmaUsercells+\begin{matrix}\displaystyle \frac12\end{matrix}`);
+    expect(whole).toContain(expanded);
+  });
+
+  it("writes a material without macros the same, whether or not part of it is hidden", async () => {
+    const pages = [[raw`\frac{x+1}{2}`, raw`\begin{matrix}\frac12\end{matrix}`, raw`\left.x\right|_0^1`, "x=1 % memo", raw`\verb|x|`, raw`x+\overset{2}{}`]];
+    expect(await project(pages, { expandMacros: true }, "")).toEqual(await project(pages, {}, ""));
   });
 });

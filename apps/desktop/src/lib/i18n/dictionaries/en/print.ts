@@ -5,7 +5,7 @@ export const print = {
   texProject: {
     instructions: String.raw`SIGMA Studio editable TeX
 
-Extract the ZIP and edit pages/page-001.tex, etc. The last argument of each line is editable text or math. Document macros are in main.tex with the prefix SigmaUser. When problems, solutions or comments were hidden for the export, the macros are expanded in the formulas and not defined.
+Extract the ZIP and edit pages/page-001.tex, etc. The last argument of each line is editable text or math. Document macros are in main.tex with the prefix SigmaUser. When the material holds content that these pages do not show (hidden solutions, comments or shapes, for example), the macros are expanded in the formulas and not defined.
 Run the following in the directory containing main.tex to build main.pdf.
 
   lualatex -halt-on-error main.tex

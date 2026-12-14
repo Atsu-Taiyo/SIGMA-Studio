@@ -2,7 +2,7 @@ export const print = {
   texProject: {
     instructions: String.raw`SIGMA Studio 編集用TeX
 
-ZIPを展開し、pages/page-001.tex などを編集してください。各行の最後の引数が本文または数式です。教材独自のマクロは main.tex に SigmaUser で始まる名前で収録しています。問題・解答・コメントのどれかを隠して書き出したときは、マクロを展開して書き、定義は収録しません。
+ZIPを展開し、pages/page-001.tex などを編集してください。各行の最後の引数が本文または数式です。教材独自のマクロは main.tex に SigmaUser で始まる名前で収録しています。紙面に出ていない内容が教材にあるとき (解答・コメント・図形を隠したときなど) は、マクロを展開して書き、定義は収録しません。
 main.tex のあるフォルダーで次のコマンドを実行すると main.pdf ができます。
 
   lualatex -halt-on-error main.tex

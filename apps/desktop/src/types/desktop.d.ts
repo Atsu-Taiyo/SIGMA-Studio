@@ -320,7 +320,7 @@ export type DesktopExternalDocument =
 
 export interface DesktopPageExportPayload {
   texPreamble?: string;
-  /** TeXの式を、教材のマクロを展開して書き、定義は書かない。問題の一部を隠して書き出すときに渡す。 */
+  /** TeXの式を、教材のマクロを展開して書き、定義は書かない。紙面に出ていない内容が教材に残るとき (`hidesContent`) に渡す。 */
   texExpandMacros?: boolean;
   suggestedName?: string;
   surfaceId: string;

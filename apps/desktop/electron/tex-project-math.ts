@@ -275,16 +275,14 @@ function expandMacros(source: string, macros: Macros, { plain = false, literalTe
 }
 
 /**
- * `expandMacros` for a formula with comments or `\verb`, or null unless macros drop all of them. A comment
- * sign or a brace in such text moves where an argument ends, and the editor, KaTeX and `tokenize` each see
- * other text as such. So the expansion must be the same in the three readings, and every call one that the
- * editor reads as TeX does.
+ * Whether the macros of a formula with comments or `\verb` certainly drop all of them. A comment sign or a
+ * brace in such text moves where an argument ends, and the editor, KaTeX and `tokenize` each see other text as
+ * such. So the expansion must be the same in the three readings, and every call one that the editor reads as
+ * TeX does.
  */
-function expandAroundLiteralText(source: string, macros: Macros): string | null {
-  const read = (as: (tex: string) => string, literalText = true) => expandMacros(as(source),
-    Object.fromEntries(Object.entries(macros).map(([name, macro]) => [name, { ...macro, def: as(macro.def) }])), { plain: true, literalText });
-  const expanded = read(withoutLiteralText, false);
-  return expanded === read(withoutComments) && expanded === read(tex => tex) ? expanded : null;
+function dropsLiteralText(source: string, macros: Macros): boolean {
+  const expanded = expandMacros(withoutLiteralText(source), macros, { plain: true });
+  return expanded !== null && [withoutComments(source), source].every(read => expandMacros(read, macros, { plain: true, literalText: true }) === expanded);
 }
 
 /**
@@ -596,8 +594,13 @@ export function createNativeTexMath(preamble: string, characters: TexCharacters)
     const [first, second] = tokenize(def.trim());
     return second || first?.parameter ? `{}${def}` : def;
   });
+  const alone = drawnWith(def => `{}${def}`);
+  const spliced = drawnWith(def => def);
+  // KaTeX draws neighboring digits as one number, which a group divides.
+  const digits = (drawn: string | null) => drawn?.replaceAll("</mn><mn>", "") ?? null;
   const blank = drawnWith(() => "");
   const phantoms = (drawn: string | null) => /<mphantom>[\s\S]*<\/mphantom>/.exec(drawn ?? "")?.[0];
+  const readable = (source: string) => complete(normalizePhysicsTex(source, names), macros);
   return {
     declarations: Object.entries(declarations).map(([name, macro]) => `\\newcommand{\\${name}}[${macro.args}]{${macro.def}}`).join("\n"),
     /**
@@ -605,11 +608,18 @@ export function createNativeTexMath(preamble: string, characters: TexCharacters)
      * instead of the calls, for an export that declares none. That is null where the text alone typesets
      * otherwise than the call the editor draws as one unit (`\hat\va`, `x^\two`, a color that reaches past the
      * macro), and where it would state what the editor does not show (a phantom, `plainCall`, `drawnInFull`).
+     * A comment or `\verb` that macros drop cannot stay in a call, so that formula is such a text too, if no
+     * command takes a call for its argument without braces: in `x^\drop{% memo}` that would end at the comment.
      */
-    formula: (source: string, { expand = false } = {}) => {
-      const expanded = expandMacros(source, definitions, { plain: expand }) ?? (expand ? null : expandAroundLiteralText(source, definitions));
+    formula: function formula(source: string, { expand = false } = {}): string | null {
+      const expanded = expandMacros(source, definitions, { plain: expand });
+      if (expanded === null && !expand && dropsLiteralText(source, definitions)) {
+        const text = withoutLiteralText(source);
+        const unit = digits(grouped(text));
+        return readable(source) && digits(alone(text)) === unit && digits(spliced(text)) === unit ? formula(text, { expand: true }) : null;
+      }
       const checked = expanded === null ? null : nativeMath(expanded, new Set(), characters);
-      if (checked === null || !complete(normalizePhysicsTex(source, names), macros)) return null;
+      if (checked === null || !readable(source)) return null;
       if (expanded === source) return checked;
       if (expand) {
         const drawn = apart(source);

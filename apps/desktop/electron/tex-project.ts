@@ -172,8 +172,8 @@ export async function createTexProject(
     const lines = runs.map((run, runIndex) => {
       if (run.kind === "text") return renderRun(run, textLiteral(run.source, characters.text));
       // The editor styles a formula before its macros expand, so a matrix inside a macro keeps its own style.
-      const native = expandMacros ? math.formula(styled(run.source), { expand: true }) : math.formula(run.source);
-      if (native !== null) return renderRun(run, tex`\(${expandMacros ? native : styled(native)}\)`);
+      const native = math.formula(styled(run.source), { expand: expandMacros });
+      if (native !== null) return renderRun(run, tex`\(${native}\)`);
       const replacement = `formulas/page-${index + 1}-formula-${runIndex + 1}.tex`;
       const comment = run.source.replace(/\^\^/g, "^ ^").split(/[\r\n\u2028\u2029]/).map(line => "% " + line).join("\n");
       const template = "% Replace the square with a native LaTeX expression. Original source:\n" + comment + "\n" + tex`\(\square\)` + "\n";
