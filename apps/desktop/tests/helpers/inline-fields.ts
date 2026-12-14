@@ -1,7 +1,7 @@
 import type { InlineNode, OverlayShape, SigmaCommentThread, SigmaDocument, SigmaTableCellContent } from "@/features/document";
 
 /**
- * An example for every property of the model that holds runs, by the type that has it. `formatted-text.test.ts` holds
+ * An example for every property of the model that holds runs, by the type that has it. `inline-rewrite.test.ts` holds
  * the list against the types, so a property that is added later has to be added here, and is then written over by
  * every test that goes through them.
  */

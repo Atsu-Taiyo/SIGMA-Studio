@@ -1,4 +1,4 @@
-import { referenceTargetId, segmentWords, type DocumentReference, type InlineNode, type MathInlineNode, type TextInlineNode } from "@/features/document";
+import { referenceTargetId, type DocumentReference, type InlineNode, type MathInlineNode, type TextInlineNode } from "@/features/document";
 
 /**
  * GitHub風の単語単位インライン差分エンジン。React/DOMに依存しない純粋関数だけを置く
@@ -84,6 +84,36 @@ function extractMathProps(node: MathInlineNode): InlineTokenMathProps {
   const { type: _type, id: _id, tex: _tex, display: _display, ...props } = node;
   void [_type, _id, _tex, _display];
   return props;
+}
+
+/**
+ * 日本語の分かち書きにIntl.Segmenter(word粒度)を使う。未対応の実行環境向けに、
+ * 空白の連続/英数字の連続/それ以外の1文字ずつへ分ける簡易フォールバックを用意する。
+ */
+function segmentWords(text: string): string[] {
+  if (text.length === 0) {
+    return [];
+  }
+  const segmenterCtor = (Intl as { Segmenter?: new (
+    locale: string,
+    options: { granularity: string },
+  ) => { segment(input: string): Iterable<{ segment: string }> } }).Segmenter;
+  if (typeof segmenterCtor === "function") {
+    try {
+      const segmenter = new segmenterCtor("ja", { granularity: "word" });
+      return Array.from(segmenter.segment(text), (entry) => entry.segment).filter((segment) => segment.length > 0);
+    } catch {
+      // ロケール未対応などで構築に失敗した場合はフォールバックへ。
+    }
+  }
+  return fallbackSegmentWords(text);
+}
+
+function fallbackSegmentWords(text: string): string[] {
+  // 呼び出し元(tokenizeText)は改行で行ごとに分割してから渡すので、この時点でtextに
+  // 改行は含まれない — dotAll(s)フラグ(ES2018+)を使わなくても`.`だけで1文字ずつ拾える。
+  const matches = text.match(/\s+|[A-Za-z0-9_]+|./gu);
+  return matches ? matches.filter((segment) => segment.length > 0) : [];
 }
 
 function tokenizeText(node: TextInlineNode): InlineDiffToken[] {

@@ -302,6 +302,14 @@ describe("references to other shared materials", () => {
     expect(runs()).toEqual([{ type: "text", text: "二次のグラフ" }]);
   });
 
+  it("says which references and which formatting went with a block it deletes", async () => {
+    expect(await patch({ ...format("関数", reference()), style: { reference: reference(), fontSizePt: 18 } })).toMatchObject({ output: { ok: true } });
+    const message = expect.stringMatching(/^共有教材に変更を反映しました。 (消えた参照: 「関数」。 消えた書式: 文字サイズの「関数」。|References that went: 「関数」\. Formatting that went: 「関数」 \(size\)\.)$/);
+    const input = JSON.stringify({ fileId, expectedRevision: await readRevision(), edit: { action: "delete", blockIds: ["p_fixture"] } });
+    const deleted = await sigma("call", "organize_blocks", "--input", input, "--yes");
+    expect(deleted, JSON.stringify(deleted)).toMatchObject({ output: { ok: true, message } });
+  });
+
   it("keeps the references and the formatting of every word that stays in random rewrites, or names what would go and sends nothing", async () => {
     const targets = REFERENCES.map(({ id }, index) => ({ ...catalog.nodes[0], id: id.replace("catalog_", ""), name: `参照先${index}`, sharedDocumentId: id.replace("catalog_", "").replace("-4", "-5") }));
     catalog.nodes.push(...targets);
@@ -330,7 +338,7 @@ describe("references to other shared materials", () => {
       ["この指定では変わるところがありません", patch(format("グラフ", null))],
       ["参照先の教材が見つかりません", patch(format("グラフ", { kind: "document", id: "66666666-6666-4666-8666-666666666666" }))],
       ["「関数」", patch({ op: "replace_text", target: { type: "text", blockId: "p_fixture", text: "関数のグラフ" }, replacement: "式" })],
-      ["「関数」", callTool("edit_text", { edit: { action: "replace_structure", blockId: "p_fixture", block: paragraph("p_fixture", "二次関数のグラフ") } })],
+      ["「関数」", callTool("edit_text", { edit: { action: "replace_structure", blockId: "p_fixture", block: paragraph("p_fixture", "一次式のグラフ") } })],
     ];
     for (const [message, result] of refusals) {
       expect(await result).toMatchObject({ exitCode: 1, output: { ok: false } });

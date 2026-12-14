@@ -1,86 +1,60 @@
 import { expect, it } from "vitest";
-import { cutInTwo, findLosses, isToldIn, makeRandomRewrite, type RandomRewrite, type RewriteWriter } from "../../../../tests/helpers/random-rewrites";
+import { asWritten, findWrongText, judgeRewrite, makeRandomRewrite, nodesOf, type Verdict } from "../../../../tests/helpers/random-rewrites";
 import type { InlineNode } from "../model";
-import { findLossOfRewrite } from "./formatted-text";
-import { inlineNodesReferenceLength, rewriteInlineNodeRange } from "./inline-format-operation";
+import { inlineNodesReferenceLength } from "./inline-format-operation";
 import type { WrittenInlineNode } from "./inline-presentation";
+import { listLostText, rewriteContent, rewriteInlineNodeRange, type LostText } from "./inline-rewrite";
 
-const SEEDS = Array.from({ length: 1500 }, (_, seed) => seed);
+const REWRITES = Array.from({ length: 3000 }, (_, seed) => makeRandomRewrite(seed));
+const textOf = (letters: readonly { key: string }[]) => letters.map(({ key }) => key).join("");
 
-const nodesOf = ({ written }: RandomRewrite, writer: RewriteWriter) => written.map(({ atom, stated }) => ({
-  ...(atom.tex === undefined ? { type: "text", text: atom.text } : { type: "mathInline", id: "m_written", tex: atom.tex, display: "inline" }),
-  ...(writer === "runs" ? stated : {}),
-}) as WrittenInlineNode);
+/** What is wrong with what was found to be lost. */
+function findWrongLoss({ stops, told }: Verdict, lost: readonly LostText[]): string[] {
+  const references = lost.filter(({ reference }) => reference).map(({ text }) => text);
+  const formats: Record<string, string> = {};
+  for (const part of lost) for (const name of part.formats ?? []) formats[name] = `${formats[name] ?? ""}${part.text}`;
+  return [
+    ...(references.join("|") === stops.join("|") ? [] : [`stops for ${JSON.stringify(references)}, not ${JSON.stringify(stops)}`]),
+    ...(stops.length > 0 || JSON.stringify(Object.entries(formats).sort()) === JSON.stringify(Object.entries(told).sort()) ? [] : [`tells ${JSON.stringify(formats)}, not ${JSON.stringify(told)}`]),
+  ];
+}
 
-// A word that stayed has its references and its formatting, and a reference has something in its place, or the rewrite
-// stops and says which text it cannot decide on or would drop. Formatting that went with its text is told. What changes
-// evenly formatted text only, text beside it, or a letter of a word is not stopped, nor is text without a reference of
-// which no word is written elsewhere.
-it.each(["text", "runs"] as const)("writes %s over a formatted paragraph without losing anything silently", (writer) => {
-  const problems = SEEDS.map(makeRandomRewrite).flatMap((rewrite) => {
-    const { before, seed, hasToPass, statesNothing } = rewrite;
-    const { children, undecided, dropped, gone } = rewriteInlineNodeRange(before, 0, inlineNodesReferenceLength(before), nodesOf(rewrite, writer));
-    if (undecided.length + dropped.length === 0) return findLosses(rewrite, children, writer, isToldIn(gone)).map((loss) => `${seed}: ${loss}`);
-    return hasToPass.text && (writer === "text" || statesNothing) ? [`${seed}: stopped for ${JSON.stringify([undecided, dropped])}`] : [];
-  });
-  expect(problems).toEqual([]);
-});
-
-const textOf = (nodes: readonly InlineNode[]) => nodes.map((node) => node.type === "text" ? node.text : `$${node.tex}$`).join("");
-const versionsOf = (rewrite: RandomRewrite, plain: InlineNode[]) => [
-  { name: "plain", children: plain, passes: rewrite.hasToPass.plain },
-  { name: "whole", children: rewrite.whole, passes: rewrite.hasToPass.whole },
-  { name: "added", children: rewrite.added, passes: rewrite.hasToPass.whole },
-  { name: "relocated", children: rewrite.relocated, passes: false },
-];
-
-// Also when as much text leads to the same material as before, and is formatted alike, but elsewhere. Who writes new
-// text in a paragraph may format it as they like, but not take references off it.
-it.each([
-  ["restated", false], ["replaced", false], ["restated", true], ["replaced", true],
-] as const)("finds what a paragraph %s in place of a formatted one has lost (may format new text as it likes: %s)", (writer, mayReformat) => {
-  const problems = SEEDS.map(makeRandomRewrite).flatMap((rewrite) => versionsOf(rewrite, nodesOf(rewrite, writer) as InlineNode[]).flatMap(({ name, children, passes }) => {
-    if (!children) return [];
-    const { dropped, gone } = findLossOfRewrite({ id: "p", children: rewrite.before }, { id: writer === "restated" ? "p" : "p_new", children }, mayReformat);
-    if (dropped.length === 0) return findLosses(rewrite, children, writer, isToldIn(gone), mayReformat && !rewrite.sameText).map((loss) => `${rewrite.seed} ${name}: ${loss}`);
-    return passes || (mayReformat && rewrite.hasToPass.reformat) ? [`${rewrite.seed} ${name}: stopped for ${JSON.stringify(dropped)}`] : [];
-  }));
-  expect(problems).toEqual([]);
-});
-
-// A paragraph that is cut in two goes on in a new one, before or behind it, and one that two became has the text of both.
-it.each([false, true])("finds what went when a formatted paragraph was cut in two, or two became one (may format new text as it likes: %s)", (mayReformat) => {
-  const paragraphs = (parts: readonly InlineNode[][], ids: readonly string[]) => parts.map((children, index) => ({ type: "paragraph", id: ids[index], children }));
-  const problems = SEEDS.map(makeRandomRewrite).flatMap((rewrite) => versionsOf(rewrite, nodesOf(rewrite, "restated") as InlineNode[]).flatMap(({ name, children, passes }) => {
-    if (!children) return [];
-    const { before, cuts, seed } = rewrite;
-    const asBefore = [{ type: "paragraph", id: "p", children: before }];
-    const cut = cutInTwo(children, cuts.after);
-    return [
-      { how: "goes on behind", old: asBefore, next: paragraphs(cut, ["p", "p_new"]) },
-      { how: "begins before", old: asBefore, next: paragraphs(cut, ["p_new", "p"]) },
-      ...(cuts.before === undefined ? [] : ["p", "q"].map((id) => (
-        { how: `is in ${id}`, old: paragraphs(cutInTwo(before, cuts.before!), ["p", "q"]), next: paragraphs([children], [id]) }
-      ))),
-    ].flatMap(({ how, old, next }) => {
-      const { dropped, gone } = findLossOfRewrite(old, next, mayReformat);
-      if (dropped.length === 0) return findLosses(rewrite, children, "replaced", isToldIn(gone), mayReformat).map((loss) => `${seed} ${name} ${how}: ${loss}`);
-      // A paragraph that reads as it did is not one that two became.
-      const isAsItWas = next.some(({ id, children: nodes }) => old.some((other) => other.id === id && textOf(other.children) === textOf(nodes)));
-      return passes && !isAsItWas ? [`${seed} ${name} ${how}: stopped for ${JSON.stringify(dropped)}`] : [];
+it("writes over a paragraph, or a part of it, by the rule", () => {
+  expect(REWRITES.flatMap(({ seed, before, plain, whole, mixed, range }) => {
+    const letters = before.flat();
+    const children = nodesOf(letters, "m");
+    return [plain, whole, mixed].map((written) => ({ from: 0, to: letters.length, written: written.flat() })).concat(range).flatMap(({ from, to, written }, index) => {
+      const [start, end] = [from, to].map((at) => textOf(letters.slice(0, at)).length) as [number, number];
+      const rewrite = rewriteInlineNodeRange(children, start, end, nodesOf(asWritten(written), "w") as WrittenInlineNode[]);
+      const verdict = judgeRewrite([letters], [written], { from, to });
+      const text = [[...letters.slice(0, from), ...written, ...letters.slice(to)]];
+      return [...findWrongText(verdict, text, [rewrite.children]), ...findWrongLoss(verdict, rewrite.lost)].map((problem) => `${seed} ${index}: ${problem}`);
     });
-  }));
-  expect(problems).toEqual([]);
+  })).toEqual([]);
 });
 
-it("asks often enough for what must pass and for what must stop", () => {
-  const rewrites = SEEDS.map(makeRandomRewrite);
-  const count = (matches: (rewrite: RandomRewrite) => unknown) => rewrites.filter(matches).length;
-  const isFormatted = ({ before }: RandomRewrite) => before.some((node) => Object.keys(node).some((field) => !["type", "text", "id", "tex", "display"].includes(field)));
-  expect(count((rewrite) => isFormatted(rewrite) && rewrite.hasToPass.text)).toBeGreaterThan(150);
-  expect(count((rewrite) => isFormatted(rewrite) && rewrite.hasToPass.whole)).toBeGreaterThan(40);
-  expect(count((rewrite) => isFormatted(rewrite) && rewrite.hasToPass.plain)).toBeGreaterThan(15);
-  expect(count((rewrite) => isFormatted(rewrite) && rewrite.hasToPass.reformat)).toBeGreaterThan(150);
-  expect(count((rewrite) => findLosses(rewrite, rewrite.relocated ?? rewrite.whole, "restated").length > 0)).toBeGreaterThan(400);
-  expect(count((rewrite) => findLosses(rewrite, rewrite.whole, "restated").length > 0)).toBeGreaterThan(80);
+it("writes over several paragraphs by the rule, however they are divided", () => {
+  expect(REWRITES.flatMap(({ seed, before, plain, whole, mixed }) => [plain, whole, mixed].flatMap((written, index) => {
+    const paragraphs = (fields: InlineNode[][]) => fields.map((children, at) => ({ type: "paragraph", id: `p${at}`, children }));
+    const { content, lost } = rewriteContent(paragraphs(before.map((letters) => nodesOf(letters, "m"))), paragraphs(written.map((letters) => nodesOf(asWritten(letters), "w"))));
+    const verdict = judgeRewrite(before, written);
+    return [...findWrongText(verdict, written, content.map(({ children }) => children)), ...findWrongLoss(verdict, lost)].map((problem) => `${seed} ${index}: ${problem}`);
+  }))).toEqual([]);
+});
+
+it("tells of all that a deleted text had", () => {
+  for (const { before } of REWRITES.slice(0, 300)) {
+    const verdict = judgeRewrite([...before, []], []);
+    expect(findWrongLoss(verdict, listLostText(before.map((letters) => ({ children: nodesOf(letters, "m") }))))).toEqual([]);
+  }
+});
+
+it("asks often enough for what stops and for what does not", () => {
+  const verdicts = REWRITES.map(({ before, plain, whole }) => ({ plain: judgeRewrite(before, plain), whole: judgeRewrite(before, whole) }));
+  const count = (matches: (verdict: typeof verdicts[number]) => unknown) => verdicts.filter(matches).length;
+  expect(count(({ plain }) => plain.stops.length > 0)).toBeGreaterThan(300);
+  expect(count(({ plain, whole }) => plain.stops.length > 0 && whole.stops.length === 0)).toBeGreaterThan(100);
+  expect(count(({ plain }) => Object.keys(plain.told).length > 0)).toBeGreaterThan(300);
+  expect(count(({ plain }) => plain.stops.length === 0 && plain.formats.some((format) => format.reference))).toBeGreaterThan(100);
+  expect(REWRITES.filter(({ before }) => inlineNodesReferenceLength(before.flatMap((letters) => nodesOf(letters, "m"))) > 30).length).toBeGreaterThan(300);
 });

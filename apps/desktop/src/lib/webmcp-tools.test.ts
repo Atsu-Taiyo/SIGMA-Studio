@@ -846,18 +846,18 @@ describe("Sigma WebMCP desktop-parity tools", () => {
     await harness.tool("apply_edits").execute(format("text", reference));
     expect(children()).toEqual([{ type: "text", text: "Original ", marks: ["bold"] }, { type: "text", text: "text", reference }]);
     const current = { type: "paragraph", id: "p_existing", children: children() };
-    const rewrite = { expectedRevision: 0, blockId: "p_existing", expectedBlock: current, block: { ...current, children: [{ type: "text", text: "Original text" }] } };
+    const rewrite = { expectedRevision: 0, blockId: "p_existing", expectedBlock: current, block: { ...current, children: [{ type: "text", text: "Original" }] } };
     expect(() => harness.tool("replace_block").execute(rewrite)).toThrow("discardFormatting");
     expect(children()).toEqual(current.children);
     await harness.tool("apply_edits").execute(format("text", null));
     expect(children()).toEqual(before);
     await harness.tool("replace_block").execute({ ...rewrite, expectedBlock: { ...current, children: before }, discardFormatting: true });
-    expect(children()).toEqual([{ type: "text", text: "Original text" }]);
+    expect(children()).toEqual([{ type: "text", text: "Original" }]);
   });
 
-  it("lets formatting go with its text and says so once, and stops what would take it off text that stays", async () => {
+  it("lets formatting go with its text and says so once", async () => {
     const harness = createHarness();
-    const note = "消えた書式: 太字の「Original 」。";
+    const note = "消えた書式: 太字の「Original」。";
     const removed = await harness.tool("apply_edits").execute({ expectedRevision: 0, operations: [{ op: "replace_text", target: { type: "text", blockId: "p_existing", text: "Original" }, replacement: "" }] });
     expect((removed as { message: string }).message).toContain(note);
     const next = await harness.tool("apply_edits").execute({ expectedRevision: 0, operations: [{ op: "replace_text", target: { type: "text", blockId: "p_existing", text: "text" }, replacement: "text." }] });
@@ -870,10 +870,19 @@ describe("Sigma WebMCP desktop-parity tools", () => {
       props: { w: 200, h: 60, color: "#111111", size: "m", blocks: [{ type: "paragraph", id: "shape_1_p", children: [{ type: "text", text: "大事", marks: ["bold"] }, { type: "text", text: "な点" }] }] },
     };
     const figures = createHarness({ ...harness.getDocument(), pageLayout: { ...harness.getDocument().pageLayout!, overlay: { overlaySnapshot: { version: 1, shapes: [shape], assets: {} } } } } as never);
-    const update = (text: string, more: Record<string, unknown> = {}) => figures.tool("update_shape").execute({ expectedRevision: 0, shapeId: "shape_1", expectedShape: shape, text, ...more });
-    await update("とても大事な点");
-    const [written] = figures.getProposal()!.apply(figures.getDocument()).document.pageLayout!.overlay!.overlaySnapshot!.shapes;
-    expect(written).toMatchObject({ props: { blocks: [{ children: [{ text: "とても大事", marks: ["bold"] }, { text: "な点" }] }] } });
+    const shapes = () => figures.getProposal()!.apply(figures.getDocument()).document.pageLayout!.overlay!.overlaySnapshot!.shapes;
+    await figures.tool("update_shape").execute({ expectedRevision: 0, shapeId: "shape_1", expectedShape: shape, text: "大事な点\u2029と例" });
+    expect(shapes()).toMatchObject([{ props: { blocks: [{ children: [{ text: "大事", marks: ["bold"] }, { text: "な点\u2029と例" }] }] } }]);
+    const deleted = await figures.tool("delete_shapes").execute({ expectedRevision: 0, shapeIds: ["shape_1"], expectedShapes: shapes() });
+    expect((deleted as { message: string }).message).toContain("消えた書式: 太字の「大事」。");
+  });
+
+  it("says which references and which formatting went with the blocks it deletes", async () => {
+    const reference = { kind: "document", id: "catalog_99999999-9999-4999-8999-999999999999" };
+    const block = { type: "paragraph", id: "p_existing", children: [{ type: "text", text: "鉄則", marks: ["bold"], reference }, { type: "text", text: "を参照" }] };
+    const harness = createHarness({ ...createHarness().getDocument(), content: [block, { type: "paragraph", id: "p_second", children: [{ type: "text", text: "次" }] }] } as never);
+    const deleted = await harness.tool("delete_blocks").execute({ expectedRevision: 0, blockIds: ["p_existing"], expectedBlocks: [block] });
+    expect((deleted as { message: string }).message).toContain("消えた参照: 「鉄則」。 消えた書式: 太字の「鉄則」。");
   });
 
   it("rebases an update and a following operation over an unrelated human block edit (acceptance 1)", async () => {

@@ -20,6 +20,7 @@ import {
   summarizeSigmaDocMutationOps,
   summarizeSessionDraftForToolResult,
   summarizeToolBlock,
+  tellLostGraphLabels,
   writeInPlaceOf,
   type SigmaDocAgentDraftToolName,
   type SigmaDocAgentSession,
@@ -300,7 +301,7 @@ const INLINE_STYLE_SCHEMA = {
   },
   additionalProperties: false,
 } as const;
-const DISCARD_FORMATTING_PROPERTY = { type: "boolean", description: "A rewrite that would take off references, or formatting of text that is still there, stops and names them. true lets them go. The formatting of text you remove goes with it." } as const;
+const DISCARD_FORMATTING_PROPERTY = { type: "boolean", description: "What the old and the new text have in common from the start and from the end keeps its references and formatting unless you state them. A reference on any other text stops the rewrite and is named, unless the new text states reference. true saves the text exactly as written and lets references go." } as const;
 const SHAPE_PROPERTIES = {
   targetId: { type: "string", description: `Anchor block ID, ${END_OF_DOCUMENT_TARGET} is not valid for overlays. Use "CANVAS" on a whiteboard document together with absolute x/y.` },
   area: { type: "string", enum: ["lead", "prompt", "solution", "hints"] },
@@ -1756,7 +1757,7 @@ export function createSigmaWebMcpTools(
           recordNewOperationOrder(trialSession, beforeOperations, beforeMutations, trialOperationOrder);
         }
         if (!result) throw new Error("No edit operation was generated.");
-        if (areSigmaDocumentsEquivalent(trialSession.draftDocument, current.draftDocument)) throw new Error("NO_CHANGE: The document already is as these operations ask. Nothing was changed. Read the target again.");
+        if (areSigmaDocumentsEquivalent(trialSession.draftDocument, current.draftDocument)) throw new Error("NO_CHANGE: The document already is as these operations ask. Nothing was changed. Read the target again. References and formatting you do not state stay: state null (for marks, []) in the runs to take one off.");
         session = trialSession;
         operationOrder = trialOperationOrder;
         return publish(result, trialSession.formattingNotes.slice(current.formattingNotes.length));
@@ -1875,7 +1876,7 @@ export function createSigmaWebMcpTools(
       const discardFormatting = args.discardFormatting === true; const tableArgs = stripControlArgs(args, ["cellPatches", "discardFormatting"]); const contentKeys = ["cells", "rows", "columns", "variableLabel", "derivativeLabel", "functionLabel", "leftEndpoint", "rightEndpoint", "endpointValues", "criticalPoints", "intervalSigns", "trends", "criticalValues", "derivativeSigns", "functionValues"];
       const hasContent = contentKeys.some((key) => tableArgs[key] !== undefined); const hasStyle = tableArgs.grid !== undefined || tableArgs.defaultCellStyle !== undefined || tableArgs.kind !== undefined;
       let table = current.props.table;
-      if (hasContent) table = createTableSpecFromAiToolArgs(tableArgs, current.props.table);
+      if (hasContent) table = createTableSpecFromAiToolArgs(tableArgs, current.props.table, discardFormatting);
       else if (hasStyle) table = mergeAiTableStyle(current.props.table, { grid: tableArgs.grid as never, defaultCellStyle: tableArgs.defaultCellStyle as never, kind: tableArgs.kind as never });
       if (Array.isArray(args.cellPatches) && args.cellPatches.length > 0) table = applyAiTableCellPatches(table, args.cellPatches as never, discardFormatting);
       return runMutation(args, { operation: "updateOverlayShape", summary: "Update table", shapeId, patch: { props: { table, ...(args.w === undefined ? {} : { w: args.w }), ...(args.h === undefined ? {} : { h: args.h }) } } }, discardFormatting);
@@ -1912,10 +1913,11 @@ export function createSigmaWebMcpTools(
         ...(current.props.labelTextShapeIds ?? []),
       ])].filter((id) => shapes(activeDocument()).some((shape) => shape.id === id));
       const sessionForUpdate = ensureSession(expectedRevision(args));
+      const beforeUpdate = sessionForUpdate.draftDocument; const beforeNotes = sessionForUpdate.formattingNotes.length;
       let result: SigmaDocAgentToolResult | null = null;
       if (oldLabelIds.length > 0) {
         const beforeOperations = sessionForUpdate.operations.length; const beforeMutations = sessionForUpdate.mutationOperations.length;
-        result = commitSigmaDocMutation(sessionForUpdate, { operation: "deleteOverlayShapes", summary: "Remove old graph labels", shapeIds: oldLabelIds });
+        result = commitSigmaDocMutation(sessionForUpdate, { operation: "deleteOverlayShapes", summary: "Remove old graph labels", shapeIds: oldLabelIds }, undefined, true);
         if (!result.ok) throw new Error(result.message);
         recordNewOperationOrder(sessionForUpdate, beforeOperations, beforeMutations);
       }
@@ -1946,7 +1948,8 @@ export function createSigmaWebMcpTools(
         },
       });
       if (result.ok) recordNewOperationOrder(sessionForUpdate, beforeOperations, beforeMutations);
-      return publish(result);
+      tellLostGraphLabels(sessionForUpdate, shapeId, beforeUpdate);
+      return publish(result, sessionForUpdate.formattingNotes.slice(beforeNotes));
     }),
     makeWriteTool("insert_graph3d", "Insert a 3D figure (graph3dShape) from a preset and typed Graph3D fields. Coordinates are z-up (zUp) right-handed; object rotation is in radians (pi/2 = 90 degrees) while camera.fov is in degrees, and w/h are px. Expressions are evaluation expressions, not TeX. Use insert_graph for 2D function graphs, coordinate planes and number lines.", {
       type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, ...GRAPH3D_PROPERTIES }, required: ["expectedRevision"], additionalProperties: false,

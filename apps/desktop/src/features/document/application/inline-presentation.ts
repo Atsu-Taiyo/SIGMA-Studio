@@ -44,3 +44,8 @@ export function isPresentedAlike(left: InlineNode, right: InlineNode): boolean {
     presentationKey(ofLeft[field]) === presentationKey(ofRight[field])
   ));
 }
+
+/** Whether two neighbouring texts are one run. */
+export function isSameRun(left: TextInlineNode, right: TextInlineNode): boolean {
+  return left.mentionUserId === right.mentionUserId && isPresentedAlike(left, right);
+}

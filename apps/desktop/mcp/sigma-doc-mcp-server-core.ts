@@ -115,6 +115,7 @@ import {
   type SigmaDocAgentSession,
   type SigmaDocAgentToolResult,
   withoutFormulaReference,
+  tellLostGraphLabels,
   writeInPlaceOf,
   type Graph3DPreviewRenderTarget,
   type SigmaDocOperationSummary,
@@ -303,7 +304,7 @@ const InlineReplacementInputSchema = z.union([
   z.array(z.union([z.string(), JsonRecordSchema])).min(1),
 ]);
 const DiscardFormattingInputSchema = z.boolean().optional()
-  .describe("今ある参照が外れるか、残る文字の書式が外れる書き換えは、外れるものを示して止まります。外してよいときだけtrueにします。消す文字の書式は、付けなくても一緒に消えます。");
+  .describe("書き換えの前と後で、先頭から同じ文字と末尾から同じ文字の参照と書式は、書かなければそのまま残ります。それ以外の文字にあった参照は、新しい文字のrunにreferenceを書かなければ、それを示して止まります。外してよいときだけtrueにします。trueでは、書いたとおりに保存します。");
 const ApplyEditOperationInputSchema = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("format_inline"),
@@ -2835,7 +2836,7 @@ async function runSessionTool(
   if (toolResult.changedIds.length > 0 && areSigmaDocumentsEquivalent(parseSigmaDocument(draft.nextDocument), parseSigmaDocument(workingDocument))) {
     return {
       ok: false,
-      error: "この指定では変わるところがありません。教材は変えていません。今の内容を読み直し、対象と指定を確かめてください。",
+      error: "この指定では変わるところがありません。教材は変えていません。今の内容を読み直し、対象と指定を確かめてください。書かなかった参照と書式はそのまま残ります。外すときは、runsでその項目にnull (marksは[]) を書くか、discardFormatting:trueを付けてください。",
       file,
       changeSummary,
     };
@@ -5074,7 +5075,7 @@ registerTool(
         // 最後にcellPatchesがあればセル単位の上書きを適用する。
         let table = shape.props.table;
         if (hasContentDefinition) {
-          table = createTableSpecFromAiToolArgs(tableArgs, shape.props.table);
+          table = createTableSpecFromAiToolArgs(tableArgs, shape.props.table, discardFormatting);
         } else if (hasStyleDefinition) {
           table = mergeAiTableStyle(shape.props.table, {
             grid: tableArgs.grid,
@@ -5277,6 +5278,7 @@ registerTool(
           selectedId: null,
           toolArgsForProposal,
           run: (session: SigmaDocAgentSession) => {
+            const before = session.draftDocument;
             let result: SigmaDocAgentToolResult | null = null;
             for (const labelShape of labelShapes) {
               result = executeSigmaDocAgentDraftTool(session, "draft_insert_overlay_shape", {
@@ -5289,11 +5291,12 @@ registerTool(
               }
             }
             for (const operation of mutationOperations) {
-              result = commitSigmaDocMutation(session, operation);
+              result = commitSigmaDocMutation(session, operation, undefined, true);
               if (!result.ok) {
                 return result;
               }
             }
+            tellLostGraphLabels(session, shapeId, before);
             return {
               ...result!,
               changedIds: [...session.changedIds],

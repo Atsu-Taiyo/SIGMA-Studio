@@ -244,21 +244,26 @@ describe("MCP body tools", () => {
       expect(data.toolResult).toMatchObject({ message: expect.stringContaining("1件の変更を作りました。1件は、今の教材がすでに指定どおりのため変わりません。") });
     });
 
-    it("stops a rewrite that would take off a reference or formatting, names them, and goes on when it is told to", async () => {
+    it("stops a rewrite that would take off a reference, names it, and goes on when its writer says what is to be with it", async () => {
       const client = await connect();
       await addMaterials();
       await call(client, "edit_text", format("text", { kind: "document", id: "file_shared" }));
-      const read = async () => findBlock((await pending()).nextDocument, "p_1")!;
-      const replace = { type: "text", blockId: "p_1", text: "text" };
-      expect(await refuse(client, "edit_text", { edit: { action: "patch", operations: [{ op: "replace_text", target: { ...replace, text: "Before text" }, replacement: "All of it" }] } })).toContain("次の文字の参照を決められません");
-      expect(await refuse(client, "edit_text", { edit: { action: "update", blockId: "p_1", text: "" } })).toContain("「text」");
-      const plain = { type: "paragraph", id: "p_1", children: [{ type: "text", text: "Before text" }] };
-      const refused = await refuse(client, "edit_text", { edit: { action: "replace_structure", blockId: "p_1", block: plain } });
-      for (const named of ["「Before 」 (fontSize, marks bold)", "「text」 (fontSize, marks bold, reference)", "discardFormatting:true"]) expect(refused).toContain(named);
-      // Text around the reference, and the reference's own, can be rewritten without naming it.
+      const reference = link(`catalog_${NODE}`);
+      const replaceText = (replacement: string) => ({ edit: { action: "patch", operations: [{ op: "replace_text", target: { type: "text", blockId: "p_1", text: "Before text" }, replacement }] } });
+      const refused = await refuse(client, "edit_text", replaceText("Nothing"));
+      for (const named of ["「text」", `catalog_${NODE}`, "runにreferenceを書く", "replace_textで変える範囲だけを指定する", "discardFormatting:true"]) expect(refused).toContain(named);
+      for (const text of ["", "Before words"]) expect(await refuse(client, "edit_text", { edit: { action: "update", blockId: "p_1", text } })).toContain("決められません: 「te");
+      // Text beside the reference can be rewritten without naming it.
       await call(client, "edit_text", { edit: { action: "update", blockId: "p_1", text: "Now text" } });
-      expect(await childrenOf()).toEqual([styled("Now "), styled("text", link(`catalog_${NODE}`))]);
-      await call(client, "edit_text", { edit: { action: "replace_structure", blockId: "p_1", block: { ...await read(), align: "center" } } });
+      expect(await childrenOf()).toEqual([styled("Now "), styled("text", reference)]);
+      await call(client, "edit_text", { edit: { action: "update", blockId: "p_1", runs: ["See ", { type: "text", text: "this", ...reference }] } });
+      expect(await childrenOf()).toEqual([styled("See "), styled("this", reference)]);
+      // What is written alike and states nothing changes nothing.
+      const plain = { type: "paragraph", id: "p_1", children: [{ type: "text", text: "See this" }] };
+      const same = await refuse(client, "edit_text", { edit: { action: "replace_structure", blockId: "p_1", block: plain } });
+      for (const named of ["この指定では変わるところがありません", "null"]) expect(same).toContain(named);
+      await call(client, "edit_text", { edit: { action: "replace_structure", blockId: "p_1", block: { ...plain, align: "center" } } });
+      expect(await childrenOf()).toEqual([styled("See "), styled("this", reference)]);
       await call(client, "edit_text", { edit: { action: "replace_structure", blockId: "p_1", block: plain, discardFormatting: true } });
       expect(await childrenOf()).toEqual(plain.children);
     });
@@ -272,149 +277,81 @@ describe("MCP body tools", () => {
       const update = (value: string | unknown[]) => ({ edit: { action: "update", blockId: "p_1", ...(typeof value === "string" ? { text: value } : { runs: value }) } });
       const restate = (...children: unknown[]) => ({ edit: { action: "replace_structure", blockId: "p_1", block: { type: "paragraph", id: "p_1", children } } });
 
-      it("tells a repeated word by the text around it, and stops where that does not tell where a reference is", async () => {
+      it.each(["update", "replace_text", "replace_structure", "edit_problem"])("does not take a word for the one that went, with %s", async (tool) => {
+        const SENTENCES = ["赤猫は速い。", "青猫は遅い。", "白猫は強い。"];
+        const whole = SENTENCES.join("");
+        const formatted = (extra: Record<string, unknown>) => [text("赤"), text("猫", extra), text(whole.slice(2))];
         const client = await connect();
         await addMaterials();
-        const cat = text("猫", { ...shared, letterSpacingPx: 2 });
-        await write(client, cat, text("は速い。猫は白い。"));
-        expect(await refuse(client, "edit_text", update("猫は白い。"))).toContain("次の文字の参照を決められません: 「猫」 (reference)");
-        await call(client, "edit_text", update([text("猫", { reference: null, letterSpacingPx: null }), "は白い。"]));
-        expect(await childrenOf()).toEqual([text("猫は白い。")]);
-        await write(client, cat, text("は速い。猫は白い。"));
-        await call(client, "edit_text", update("猫は速い。"));
-        expect(await childrenOf()).toEqual([cat, text("は速い。")]);
-        await write(client, text("猫", { letterSpacingPx: 2 }), text("と犬と猫"));
-        await call(client, "edit_text", update("猫"));
-        expect(await childrenOf()).toEqual([text("猫", { letterSpacingPx: 2 })]);
-      });
-
-      describe("takes formatting away with its text", () => {
-        const SENTENCE = ["最初に", "最重要", "の公式を覚える。次に例題を解く。"] as const;
-        const whole = SENTENCE.join("");
-        const formatted = (extra: Record<string, unknown>) => SENTENCE.map((part) => text(part, part === "最重要" ? extra : {}));
-        const bold = { marks: ["bold"] };
-        async function open(tool: string) {
-          const client = await connect();
-          await addMaterials();
-          if (tool !== "edit_problem") {
-            const prepare = (extra: Record<string, unknown>) => write(client, ...formatted(extra));
-            const rewrite = (now: string): [Client, string, Record<string, unknown>] => [client, "edit_text", tool === "update" ? update(now) : tool === "replace_structure" ? restate(text(now)) : {
-              edit: { action: "patch", operations: [{ op: "replace_text", target: { type: "text", blockId: "p_1", text: whole }, replacement: now }] },
-            }];
-            return { prepare, rewrite, read: childrenOf };
-          }
-          await call(client, "edit_problem", { edit: { action: "create", targetId: "p_2", prompt: ["Solve."], solution: ["解"] } });
-          const targetId = (await pending()).nextDocument.content.find((block) => block.type === "problem")!.id;
-          const solution = (runs: unknown[], more: Record<string, unknown> = {}) => ({ edit: { action: "update", targetId, solution: [{ type: "paragraph", runs }], ...more } });
-          return {
-            prepare: (extra: Record<string, unknown>) => call(client, "edit_problem", solution(formatted(extra), { discardFormatting: true })),
-            rewrite: (now: string): [Client, string, Record<string, unknown>] => [client, "edit_problem", solution([now])],
-            read: async () => (findBlock((await pending()).nextDocument, targetId) as unknown as { solution: { children: unknown[] }[] }).solution[0]!.children,
-          };
+        await call(client, "edit_problem", { edit: { action: "create", targetId: "p_2", prompt: ["Solve."], solution: ["解"] } });
+        const targetId = (await pending()).nextDocument.content.find((block) => block.type === "problem")!.id;
+        const solve = (runs: unknown[], more: Record<string, unknown> = {}) => ({ edit: { action: "update", targetId, solution: [{ type: "paragraph", runs }], ...more } });
+        const prepare = (extra: Record<string, unknown>) => tool === "edit_problem" ? call(client, "edit_problem", solve(formatted(extra), { discardFormatting: true })) : write(client, ...formatted(extra));
+        const read = async () => tool !== "edit_problem" ? childrenOf()
+          : (findBlock((await pending()).nextDocument, targetId) as unknown as { solution: { children: unknown[] }[] }).solution[0]!.children;
+        const rewrite = (now: string): [Client, string, Record<string, unknown>] => tool === "edit_problem" ? [client, "edit_problem", solve([now])]
+          : [client, "edit_text", tool === "update" ? update(now) : tool === "replace_structure" ? restate(text(now)) : {
+            edit: { action: "patch", operations: [{ op: "replace_text", target: { type: "text", blockId: "p_1", text: whole }, replacement: now }] },
+          }];
+        const [red, blue, white] = SENTENCES;
+        const bold = { marks: ["bold"], underlineStyle: "wavy" };
+        for (const now of [`${white}${blue}${red}`, `${blue}${white}`, `${white}${blue}`, "図を描いてみよう。"]) {
+          await prepare(shared);
+          expect(await refuse(...rewrite(now)), now).toContain("決められません: 「猫」");
+          expect(await read(), now).toEqual(formatted(shared));
+          await prepare(bold);
+          const { toolResult, formattingNote } = await call(...rewrite(now));
+          expect(formattingNote, now).toBe("消えた書式: 太字・下線の種類の「猫」。");
+          expect((toolResult as { message: string }).message, now).toContain(formattingNote);
+          expect(await read(), now).toEqual([text(now)]);
         }
-
-        it.each(["update", "replace_text", "replace_structure", "edit_problem"])("and says so, with %s, but stops for a reference", async (tool) => {
-          const { prepare, rewrite, read } = await open(tool);
-          const rewrites = {
-            "the sentence goes": "次に例題を解く。",
-            "the sentence is made shorter": "最初に公式を覚える。次に例題を解く。",
-            "the word is another": "最初に基本の公式を覚える。次に例題を解く。",
-            "the paragraph is written anew": "問題文をよく読み、図を描いてみよう。",
-          };
-          for (const [name, now] of Object.entries(rewrites)) {
-            await prepare({ ...bold, underlineStyle: "wavy" });
-            const { toolResult, formattingNote } = await call(...rewrite(now));
-            // Over the text alone, a word in the place of another one has what that had.
-            const isInPlace = name === "the word is another" && (tool === "update" || tool === "replace_text");
-            const take = (extra: Record<string, unknown>) => isInPlace ? [text("最初に"), text("基本", extra), text(SENTENCE[2])] : [text(now)];
-            expect(await read(), name).toEqual(take({ ...bold, underlineStyle: "wavy" }));
-            expect(formattingNote, name).toBe(isInPlace ? undefined : "消えた書式: 太字・下線の種類の「最重要」。");
-            if (!isInPlace) expect((toolResult as { message: string }).message).toContain(formattingNote);
-
-            await prepare({ ...bold, ...shared });
-            if (isInPlace) await call(...rewrite(now));
-            else expect(await refuse(...rewrite(now)), name).toMatch(/「最重要」 \(reference\)|次の文字の参照を決められません/);
-            expect(await read(), name).toEqual(isInPlace ? take({ ...bold, ...shared }) : formatted({ ...bold, ...shared }));
-          }
-        });
-
-        const shorter = "最初に最重要の公式を覚える。";
-        const refused = "外れます: 「最重要」 (marks bold)";
-
-        it("but stops where the text of a solution stays", async () => {
-          const { prepare, rewrite } = await open("edit_problem");
-          await prepare(bold);
-          for (const now of [shorter, whole]) expect(await refuse(...rewrite(now))).toContain(refused);
-        });
-
-        it("but stops where a paragraph is written anew with the text it had", async () => {
-          const { prepare, rewrite } = await open("replace_structure");
-          await prepare(bold);
-          expect(await refuse(...rewrite(whole))).toContain(refused);
-          expect((await call(...rewrite(shorter))).formattingNote).toBe("消えた書式: 太字の「最重要」。");
-        });
-
-        it("and has nothing to say where the word stays with it", async () => {
-          const { prepare, rewrite, read } = await open("update");
-          await prepare(bold);
-          expect((await call(...rewrite(shorter))).formattingNote).toBeUndefined();
-          expect(await read()).toEqual([text("最初に"), text("最重要", bold), text("の公式を覚える。")]);
-        });
+        // Another word in its place is for the writer to lead there, and looks as that did.
+        await prepare({ ...bold, ...shared });
+        await refuse(...rewrite(whole.replace("猫", "犬")));
+        await prepare(bold);
+        expect((await call(...rewrite(whole.replace("猫", "犬")))).formattingNote).toBeUndefined();
+        expect(await read()).toEqual([text("赤"), text("犬", bold), text(whole.slice(2))]);
+        // From the start it is the same, up to the end of its sentence.
+        await prepare({ ...bold, ...shared });
+        expect((await call(...rewrite(`${red}${blue}`))).formattingNote).toBeUndefined();
+        expect(await read()).toEqual([text("赤"), text("猫", { ...bold, ...shared }), text("は速い。青猫は遅い。")]);
       });
 
       it("takes a field off only where it is stated to go", async () => {
         const client = await connect();
         await addMaterials();
+        const word = { ...shared, marks: ["bold"], letterSpacingPx: 2 };
+        const gone = { reference: null, marks: [], letterSpacingPx: null };
+        await write(client, text("鉄則", word), text("を参照"));
+        await call(client, "edit_text", update([text("鉄則", { ...gone, marks: undefined }), "を参照"]));
+        expect(await childrenOf()).toEqual([text("鉄則", { marks: ["bold"] }), text("を参照")]);
+        await write(client, text("鉄則", word), text("を参照"));
+        await call(client, "edit_text", restate(text("鉄則", { marks: [] }), text("を参照")));
+        expect(await childrenOf()).toEqual([text("鉄則", { ...shared, letterSpacingPx: 2 }), text("を参照")]);
+        await call(client, "edit_problem", { edit: { action: "create", targetId: "p_2", prompt: ["Solve."], solution: [{ type: "paragraph", runs: [text("鉄則", word), "を参照"] }] } });
+        const problem = (await pending()).nextDocument.content.find((block) => block.type === "problem")!;
+        await call(client, "edit_problem", { edit: { action: "update", targetId: problem.id, solution: [{ type: "paragraph", runs: [text("鉄則", gone), "を参照する"] }] } });
+        expect(findBlock((await pending()).nextDocument, problem.id)).toMatchObject({ solution: [{ children: [text("鉄則"), text("を参照する")] }] });
+
+        // Of new text, all of it has to say so.
         await write(client, text("鉄則", shared), text("を参照"));
         const formula = { type: "math", tex: "x" };
-        expect(await refuse(client, "edit_text", update([formula, text("を検討", { reference: null }), "する"]))).toContain("外れます: 「鉄則」");
-        await call(client, "edit_text", update([{ ...formula, reference: null }, text("を検討", { reference: null }), text("する", { reference: null })]));
+        expect(await refuse(client, "edit_text", update([formula, text("を検討", { reference: null }), "する"]))).toContain("「鉄則」");
+        await call(client, "edit_text", update([{ ...formula, reference: null }, text("を検討する", { reference: null })]));
         expect(inlineNodesToPlainText(await childrenOf() as InlineNode[])).toBe("$x$を検討する");
-        await write(client, text("波線", { underlineStyle: "wavy" }), text("点線", { underlineStyle: "dotted" }));
-        await call(client, "edit_text", update([text("二重", { underlineStyle: "wavy" }), text("下線", { underlineStyle: "dotted" })]));
-        expect(await childrenOf()).toEqual([text("二重", { underlineStyle: "wavy" }), text("下線", { underlineStyle: "dotted" })]);
-      });
-
-      it("keeps, or names, the formatting of a word in the middle when both ends are written anew", async () => {
-        const client = await connect();
-        const word = text("最重要", { underlineStyle: "wavy", letterSpacingPx: 2 });
-        await write(client, text("前へ"), word, text("で終わり"));
-        const named = "外れます: 「最重要」 (letterSpacingPx, underlineStyle)";
-        expect(await refuse(client, "edit_text", restate(text("前へ最重要で終わり")))).toContain(named);
-        await call(client, "edit_text", restate(text("まず"), word, text("を復習")));
-        await call(client, "edit_text", update("では最重要だけ"));
-        expect(await childrenOf()).toEqual([text("では"), word, text("だけ")]);
-
-        const solution = [{ type: "paragraph", runs: ["前へ", word, "で終わり"] }];
-        await call(client, "edit_problem", { edit: { action: "create", targetId: "p_2", prompt: ["Solve."], solution } });
-        const targetId = (await pending()).nextDocument.content.find((block) => block.type === "problem")!.id;
-        const rewrite = (value: unknown) => ({ edit: { action: "update", targetId, solution: value } });
-        expect(await refuse(client, "edit_problem", rewrite(["まず最重要を復習"]))).toContain(named);
-        await call(client, "edit_problem", rewrite([{ type: "paragraph", runs: ["まず", word, "を復習"] }]));
       });
 
       it("does not take a reference added to the same material for the one that goes", async () => {
         const client = await connect();
         await addMaterials();
-        const before = [text("鉄則", shared), text("を読む。ヒントも見る。")];
-        await write(client, ...before);
-        const lost = "外れます: 「鉄則」 (reference)";
-        expect(await refuse(client, "edit_text", update([text("ヒント", shared), "も見る。"]))).toContain(lost);
-        expect(await refuse(client, "edit_text", restate(text("ヒント", shared), text("も見る。")))).toContain(lost);
-        await call(client, "edit_text", { edit: { action: "update", blockId: "p_1", runs: [text("ヒント", shared), "も見る。"], discardFormatting: true } });
-        expect(await childrenOf()).toEqual([text("ヒント", shared), text("も見る。")]);
-
-        // The text as it was, and the reference on another word of it.
+        await write(client, text("鉄則", shared), text("を読み、"), text("公式", shared), text("を読む。ヒントも見る。"));
+        expect(await refuse(client, "edit_text", update([text("ヒント", shared), "も見る。"]))).toContain("「鉄則」");
+        // The text as it was, and the reference on another word of it: the one it had stays too.
         await write(client, text("鉄則", shared), text("とヒント"));
-        const moved = [text("鉄則と"), text("ヒント", shared)];
-        expect(await refuse(client, "edit_text", restate(...moved))).toContain(lost);
-        const solution = [{ type: "paragraph", runs: [text("鉄則", shared), "とヒント"] }];
-        await call(client, "edit_problem", { edit: { action: "create", targetId: "p_2", prompt: ["Solve."], solution } });
-        const targetId = (await pending()).nextDocument.content.find((block) => block.type === "problem")!.id;
-        const rewrite = (more: Record<string, unknown> = {}) => ({ edit: { action: "update", targetId, solution: [{ type: "paragraph", runs: moved }], ...more } });
-        expect(await refuse(client, "edit_problem", rewrite())).toContain(lost);
-        await call(client, "edit_problem", rewrite({ discardFormatting: true }));
-        expect(findBlock((await pending()).nextDocument, targetId)).toMatchObject({ solution: [{ children: moved }] });
+        await call(client, "edit_text", restate(text("鉄則と"), text("ヒント", shared)));
+        expect(await childrenOf()).toEqual([text("鉄則", shared), text("と"), text("ヒント", shared)]);
+        await call(client, "edit_text", update([text("鉄則と", { reference: null }), "ヒント"]));
+        expect(await childrenOf()).toEqual([text("鉄則と"), text("ヒント", shared)]);
       });
 
       it("takes the references on the two sides of a formula for two", async () => {
@@ -426,12 +363,12 @@ describe("MCP body tools", () => {
         const replace = (word: string, replacement: string, more: Record<string, unknown> = {}) => (
           { edit: { action: "patch", operations: [{ op: "replace_text", target: { type: "text", blockId: "p_1", text: word }, replacement, ...more }] } }
         );
-        expect(await refuse(client, "edit_text", replace("鉄則", ""))).toContain("「鉄則");
+        expect(await refuse(client, "edit_text", replace("鉄則 ", ""))).toContain("「鉄則 」");
         expect(await childrenOf()).toMatchObject([sides[0], { tex: "x^2" }, sides[2]]);
-        await call(client, "edit_text", replace("鉄則", "公式"));
-        expect(await childrenOf()).toMatchObject([text("公式 ", link(`catalog_${NODE}#r1`)), { tex: "x^2" }, sides[2]!]);
-        await call(client, "edit_text", replace("公式", "", { discardFormatting: true }));
-        expect(inlineNodesToPlainText(await childrenOf() as InlineNode[])).toBe(" $x^2$ ヒント");
+        await call(client, "edit_text", replace("則", "則の"));
+        expect(await childrenOf()).toMatchObject([text("鉄則の ", link(`catalog_${NODE}#r1`)), { tex: "x^2" }, sides[2]!]);
+        await call(client, "edit_text", replace("鉄則の ", "", { discardFormatting: true }));
+        expect(inlineNodesToPlainText(await childrenOf() as InlineNode[])).toBe("$x^2$ ヒント");
       });
 
       it("finds what the title of a box loses", async () => {
@@ -443,11 +380,9 @@ describe("MCP body tools", () => {
         const formatted = [text("鉄則", shared), text("と"), text("要点", { underlineStyle: "wavy", letterSpacingPx: 2 })];
         const replace = (block: unknown, more: Record<string, unknown> = {}) => ({ edit: { action: "replace_structure", blockId, block, ...more } });
         await call(client, "edit_text", replace(box(...formatted), { discardFormatting: true }));
-        const refused = await refuse(client, "edit_text", replace(box(text("鉄則と要点"))));
-        for (const named of ["「鉄則」 (reference)", "「要点」 (letterSpacingPx, underlineStyle)"]) expect(refused).toContain(named);
-        await call(client, "edit_text", replace(box(text("この"), ...formatted)));
-        await call(client, "edit_text", replace(box(text("鉄則と要点")), { discardFormatting: true }));
-        expect(findBlock((await pending()).nextDocument, blockId!)).toMatchObject({ title: [text("鉄則と要点")] });
+        expect(await refuse(client, "edit_text", replace(box(text("まとめ"))))).toContain("決められません: 「鉄則」");
+        expect((await call(client, "edit_text", replace(box(text("鉄則のまとめ"))))).formattingNote).toBe("消えた書式: 字間・下線の種類の「要点」。");
+        expect(findBlock((await pending()).nextDocument, blockId!)).toMatchObject({ title: [text("鉄則", shared), text("のまとめ")] });
       });
 
       it("refuses a range inside a formula and a reference on one, and says why", async () => {
@@ -473,18 +408,44 @@ describe("MCP body tools", () => {
       });
     });
 
-    it("stops a rewrite of a problem's solution that would take off the references in it", async () => {
+    it("says which references and which formatting went with the blocks and the figures it deletes", async () => {
       const client = await connect();
       await addMaterials();
-      const solution = [{ type: "paragraph", runs: [{ type: "text", text: "鉄則1", ...link("file_shared") }, "を使う。"] }];
-      await call(client, "edit_problem", { edit: { action: "create", targetId: "p_1", prompt: ["Solve."], solution } });
-      const targetId = (await pending()).nextDocument.content.find((block) => block.type === "problem")!.id;
-      const rewrite = (value: unknown, more: Record<string, unknown> = {}) => ({ edit: { action: "update", targetId, solution: value, ...more } });
-      expect(await refuse(client, "edit_problem", rewrite(["鉄則1を使って解く。"]))).toContain("外れます: 「鉄則1」 (reference)");
-      await call(client, "edit_problem", rewrite([...solution, "答えは3。"]));
-      await call(client, "edit_problem", rewrite(["鉄則1を使って解く。"], { discardFormatting: true }));
-      expect(findBlock((await pending()).nextDocument, targetId)).toMatchObject({ solution: [{ children: [{ type: "text", text: "鉄則1を使って解く。" }] }] });
+      await call(client, "edit_text", format("text", { kind: "document", id: "file_shared" }));
+      const deleted = await call(client, "organize_blocks", { edit: { action: "delete", blockIds: ["p_1"] } });
+      expect(deleted.formattingNote).toBe("消えた参照: 「text」。 消えた書式: 太字・文字サイズの「Before text」。");
+      expect((deleted.toolResult as { message: string }).message).toContain(deleted.formattingNote);
+      expect(findBlock((await pending()).nextDocument, "p_1")).toBeNull();
+      const plain = await call(client, "insert_content", { targetId: "p_2", content: { format: "blocks", blocks: [{ type: "paragraph", text: "ただの文" }] } });
+      expect((await call(client, "organize_blocks", { edit: { action: "delete", blockIds: createdIds(plain) } })).formattingNote).toBeUndefined();
+
+      const [shapeId] = createdIds(await call(client, "insert_shape", { kind: "text", targetId: "p_2", markdown: "**大事**な点" }));
+      // A character that other programs take for the end of a paragraph is text like any other.
+      await call(client, "update_shape", { shapeId, text: "大事な点\u2029と例" });
+      const shape = (await pending()).nextDocument.pageLayout!.overlay!.overlaySnapshot!.shapes.find(({ id }) => id === shapeId);
+      expect(shape).toMatchObject({ props: { blocks: [{ children: [{ text: "大事", marks: ["bold"] }, { text: "な点\u2029と例" }] }] } });
+      expect((await call(client, "delete_shapes", { shapeIds: [shapeId] })).formattingNote).toBe("消えた書式: 太字の「大事」。");
     });
+  });
+
+  it("tells of the formatting of a graph's label only when the label is another, though it makes them all anew", async () => {
+    const client = await connect();
+    const points = (label: string) => [{ id: "a", x: "1", y: "1", label }];
+    await call(client, "insert_graph", { targetId: "p_1", curves: [{ id: "c", expr: "x^2" }], points: points("A") });
+    const shapes = async () => (await pending()).nextDocument.pageLayout!.overlay!.overlaySnapshot!.shapes;
+    const graph = (await shapes()).find(({ type }) => type === "graph2dShape")!;
+    const findLabel = async () => {
+      const all = await shapes();
+      const current = all.find(({ id }) => id === graph.id);
+      return all.find(({ id }) => current?.type === "graph2dShape" && id === current.props.pointLabelTextShapeIdsByPointId?.a)!;
+    };
+    const label = await findLabel();
+    await call(client, "edit_text", { edit: { action: "patch", operations: [{ op: "format_inline", target: { type: "shape", shapeId: label.id }, style: { fontSizePt: 18 } }] } });
+    expect((await call(client, "update_graph", { shapeId: graph.id, w: 300 })).formattingNote).toBeUndefined();
+    const kept = await findLabel();
+    expect(kept.id).not.toBe(label.id);
+    expect(kept).toMatchObject({ props: { blocks: [{ children: [{ tex: "A", fontSize: 18 }] }] } });
+    expect((await call(client, "update_graph", { shapeId: graph.id, points: points("B") })).formattingNote).toBe("消えた書式: 文字サイズの「$A$」。");
   });
 
   it("reserves a figure slot and resizes it without replacing its anchor or text", async () => {

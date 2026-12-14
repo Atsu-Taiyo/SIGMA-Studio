@@ -70,7 +70,7 @@ AIの権限が「読み取りのみ」(`aiReadOnlyMode`) の間は、読み取�
 - `discard_visual_edit_session` - scratch sessionを破棄します。
 - `insert_material` - 保存済み素材を exact clone として挿入します。問題内へ置く場合は `area`、図形素材の配置調整には `x` / `y` / `scaleX` / `scaleY` を指定できます。追加回転の`rotationDeg`は度で指定します。
 - `insert_content` - 本文、小見出し、リスト、枠を基準ブロックの直後へ挿入します。教材末尾は `targetId:"END_OF_DOCUMENT"` です。ホワイトボードには本文がないため使用できません。本文は `content:{format:"markdown",markdown:"..."}` (段落・見出し・入れ子リスト・fenced code・太字・斜体・`$...$` / `$$...$$` 数式。通常のドル記号は `\$`) か、型付きブロックの `content:{format:"blocks",blocks:[...]}` で渡します。囲み枠・明示的な書式・ページ指定は `blocks` を使い、各blockに `pagination: { break? }` (改ページ。段組み内では改段) を指定できます。problem内の既存段落直後へ入れる場合はその段落IDを`targetId`にして`area`を省略し、problemの特定領域へ末尾追加する場合だけ`area`を指定します。枠(boxBlock)を作成する場合は `{type: "boxBlock", styleId: "...", title?: "...", blocks: [...]}` の形式を使用します。styleIdは以下から選択: `fancybox`/`itembox`/`tcolorbox`/`tcolorbox-note`/`doublebox`/`shadebox`/`leftbar`/`dashedbox`/`ruledbox`/`screenbox`/`ovalbox`/`cornerbox`。`blocks` 内には段落、見出し、リスト、入れ子の枠を指定できます。枠は問題エリア内には挿入できません。
-- `edit_text` - 既存の本文・見出しを `edit.action` で編集します。`"patch"` は1〜20件の型付き編集を1回のpending proposalへまとめます。`replace_text`は既存SigmaDocを土台に本文の指定範囲だけをcopy-with置換し、元のフォント・ptサイズ・太字・色・囲みと範囲外内容を保持します。厳密な差分指定は`target:{type:"range",blockId,from,to,quote}`、完全一致文字列は`target:{type:"text",blockId,text,occurrence?}`、選択範囲は`target:{type:"activeSelection"}`、段落全体は`target:{type:"block",blockId}`を使います。`format_inline`は内容を変えず、paragraph/headingおよびtext/callout図形内テキストの書式だけを変更します。`style.reference`は指定した文字だけに別の教材・素材への参照を付け、`null`で外します(本文の文字だけ。数式と図形の中の文字には付きません)。教材の`id`には`list_local_documents`の`fileId`を渡せば、共有教材はどの端末でも同じ番号(`catalog_…`)で保存します。見つからない`id`は断ります。組み込みフォントは`fontFamilyToken:"body"|"sans"|"mincho"|"m-plus-1p"`です。`"update"` は既存paragraph/headingの文章を `text` または型付き `runs` で更新し、`pagination` だけの更新もできます。`pagination: null` でページ指定を解除します。ID・type・heading levelなどはサーバー側で保持します。変えない文字の書式と参照は、書かなくても残ります。`"replace_structure"` は他の操作で表せない構造変更のfallbackです。`pagination` を含む既存ブロックを完全な型付きブロック定義で置換し、IDとtypeは変更できません。
+- `edit_text` - 既存の本文・見出しを `edit.action` で編集します。`"patch"` は1〜20件の型付き編集を1回のpending proposalへまとめます。`replace_text`は既存SigmaDocを土台に本文の指定範囲だけをcopy-with置換し、元のフォント・ptサイズ・太字・色・囲みと範囲外内容を保持します。厳密な差分指定は`target:{type:"range",blockId,from,to,quote}`、完全一致文字列は`target:{type:"text",blockId,text,occurrence?}`、選択範囲は`target:{type:"activeSelection"}`、段落全体は`target:{type:"block",blockId}`を使います。`format_inline`は内容を変えず、paragraph/headingおよびtext/callout図形内テキストの書式だけを変更します。`style.reference`は指定した文字だけに別の教材・素材への参照を付け、`null`で外します(本文の文字だけ。数式と図形の中の文字には付きません)。教材の`id`には`list_local_documents`の`fileId`を渡せば、共有教材はどの端末でも同じ番号(`catalog_…`)で保存します。見つからない`id`は断ります。組み込みフォントは`fontFamilyToken:"body"|"sans"|"mincho"|"m-plus-1p"`です。`"update"` は既存paragraph/headingの文章を `text` または型付き `runs` で更新し、`pagination` だけの更新もできます。`pagination: null` でページ指定を解除します。ID・type・heading levelなどはサーバー側で保持します。前の文と先頭・末尾から同じ文字の書式と参照は、書かなくても残ります。`"replace_structure"` は他の操作で表せない構造変更のfallbackです。`pagination` を含む既存ブロックを完全な型付きブロック定義で置換し、IDとtypeは変更できません。
 - `edit_problem` - `edit.action:"create"` で問題を作成し、`"update"` で既存problemの `lead` / `prompt` / `answer` / `solution` / `hints` / `pagination` のうち指定した項目だけを更新します。`lead` / `solution` / `hints` は空配列、`answer` と `pagination` は `null` で消去できます。ホワイトボードには本文がないため使用できません。
 - `organize_blocks` - 本文ブロック(トップレベル、および問題のlead/prompt/hints/solution内のブロック)を、`edit.action:"move"` で指定した対象ブロックの前後へ移動し、`"delete"` でIDを指定して削除します。表・グラフ・図形はoverlay図形なのでここでは削除できません(`delete_shapes` を使ってください)。
 - `update_page_layout` - SigmaDocのページ設定を部分更新します。`preset` (`A4`/`A3`/`B5`/`B4`/`custom`)、`orientation` (`portrait`/`landscape`)、`customSizeMm`、`marginsMm` のうち指定したfieldだけを変更し、未指定field、段組み、ヘッダー、フッター、ページ番号の開始(`pageNumberStart`)は保持します。用紙サイズと余白の単位はmmです。`customSizeMm`は`preset:"custom"`と同時に指定します。変更前に`read_local_document`または`get_document_outline`で現在の`pageLayout`とrevisionを確認し、成功後はverificationのページpreviewを確認してください。
@@ -285,15 +285,19 @@ SVGは、AIが教材へ入れられる絵の既定の形式です。部品ごと
 
 選択ブロックは編集位置の手掛かりであり、編集範囲の上限ではありません。意味やレイアウト上必要なら、同じrun/room内で `edit_text` / `edit_problem` の `update` と `insert_content` / `organize_blocks` を組み合わせ、1件の作業案としてブロックを分割・追加・削除・移動します。独立した説明文を配置目的だけで数式の `\text{...}` や `aligned` の1行に残さず、説明paragraphへ分離します。たとえば数式中の「よって，両辺を…」を左端へ出す場合は、元の数式paragraphを前半だけに更新し、その直後へ `align:"left"` の説明paragraphと後半の数式paragraphを順に挿入します。
 
-すでにある参照 (別の教材へのリンク) と書式は、黙って外しません。どの書き換えでも、書式の付いた文字が1か所ずつ、同じ場所に同じ書式で残っているか、その場所に書いた文字に別の指定があるかを見ます。どちらでもない所は、次のように扱います。
+すでにある参照 (別の教材へのリンク) は、黙って外しません。書き換えでは、前の文と新しい文の、**先頭から同じ所と末尾から同じ所だけ**を、残った文字と見ます。間に同じ語があっても、残ったとは見ません。先頭から同じ所と末尾から同じ所が重なるとき (「ああ」を「あ」にしたときなど) は、重なる文字のどれが残ったか決められないので、残った文字に数えません。
 
-| 書き換え | 参照 | 太字・色・波線・字間などの書式 |
+| 前の文字 | 参照 | 太字・色・波線・字間などの書式 |
 | --- | --- | --- |
-| 文字ごと消える (文を消す・短くする・別の語に替える) | 止まって示す | 通す。返事の `message` と `formattingNote` に「消えた書式: 太字の「…」。」と出す |
-| 文字は残り、書式だけが外れる | 止まって示す | 止まって示す。`replace_structure` で文も変えた段落だけは、通して返事に出す |
-| 文字を別の場所へ移す | 移した先に同じ参照を書けば通る。無ければ止まる | 移した先に同じ書式を書けば通る。無ければ止まる。1文字の語や、前の文に何度も出る語は、移したのかどうか分からないので、通して返事に出す |
+| 残った文字 | 書かなければそのまま。別の値か `null` を書けば、そのとおりにする | 書かなければそのまま。別の値か `null` (`marks` は `[]`) を書けば、そのとおりにする |
+| 間の文字 (決められない所も含む) | 新しい文字の `runs` に `reference` を書いていなければ、その文字を示して止まる | 止まらない。返事の `message` と `formattingNote` に「消えた書式: 太字の「…」。」と出す |
+| ブロックや図形ごと消した文字 (`organize_blocks` の `delete`、`delete_shapes`) | 止まらない。返事に「消えた参照: 「…」。」と出す | 止まらない。同じように返事に出す |
 
-同じ教材への参照をほかの文字に足しても、元の参照が残ったことにはなりません。数式の前と後ろに付いた参照は、相手が同じでも別の2つです。囲みのタイトル・表・図形の中の文字も同じに扱います。`replace_text` と `update` では、書いていない書式は前の文字から引き継ぎます。引き継ぐ参照を1つに決められないとき (変える範囲の参照がそろっていない、同じ語が前にもあってどれが残るか分からない) も止まります。書式がそろっていない範囲を新しい文にしたときは、そろっていた書式だけを引き継ぎます。`runs` に書いた `null` や別の値は、その文字のあった所にだけ効きます。外してよいときは、どの道具でも `discardFormatting:true` を付けて送り直します。止まったとき、教材は変わりません。数式には参照を付けられず、付けようとすると断ります。指定どおりにしても変わるところが無い編集は、できたとは返さず `ok:false` で返します。
+- `reference` を書いたと見るのは、間にあった参照と同じ相手への参照が、新しい文字に同じ数だけあるときと、間の新しい文字のすべてに `reference` (値か `null`) があるときです。数式の前と後ろに付いた参照は、相手が同じでも2つと数えます。
+- 間に書いた新しい文字は、間の前の文字のすべてにそろっている書式を引き継ぎます。参照は引き継ぎません。何も消さずに書き足した文字は、両隣にそろっている書式と参照を引き継ぎます。段落の先頭と末尾では、段落のすべてにそろっている書式だけを引き継ぎます。
+- `replace_text` では、指定した範囲の外は必ず残ります。ほかの書き換えは、問題の解答、囲みのタイトル、表のセルなど、項目ごとに前の文と比べます。
+- 止まったときは、示された文字に `reference` を書く、`replace_text` で範囲を絞る、外してよいなら `discardFormatting:true` を付ける、のどれかで送り直します。`discardFormatting:true` では、書いたとおりに保存し、外れたものは示しません。止まったとき、教材は変わりません。
+- 数式には参照を付けられず、付けようとすると断ります。指定どおりにしても変わるところが無い編集は、できたとは返さず `ok:false` で返します。
 
 本文とoverlayの操作対象は分けます。
 
