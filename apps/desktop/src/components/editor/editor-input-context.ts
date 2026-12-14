@@ -7,6 +7,6 @@ export function useOwnsEditorInput() { return useContext(EditorInputContext); }
 
 /**
  * Where a document's owner tells its own editing surfaces what is not meant for the other documents on
- * screen, as a window event would be (`LEAVE_OVERLAY_EVENT`). Null where no owner provides one.
+ * screen, as a window event would be (`settleOwnSurfaces`). Null where no owner provides one.
  */
 export const OwnSurfacesContext = createContext<EventTarget | null>(null);

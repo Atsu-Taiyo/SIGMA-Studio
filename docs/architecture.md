@@ -857,7 +857,7 @@ border を引く、running region のリストは region スコープ、静的�
   フォーカスしたownerだけが共通のchrome、windowショートカット、clipboard、終了要求を受ける。
   終了要求は全ownerの保存結果とdirtyを集約し、非表示になったownerも保存成功後にのみ解放する。
   `EditorInputContext` は表示中の複数の紙面からwindow入力の所有者を同期的に判定する。
-  ownerが自分の紙面だけに知らせること (教材を離れる合図) は、windowではなく `OwnSurfacesContext` へ送る。
+  ownerが自分の紙面だけに知らせること (教材を離れる合図と、過去の版を見る前の書き込み) は、windowではなく `OwnSurfacesContext` へ送る。
   復旧読込は `use-document-recovery.ts`、埋め込みhostの反響判定は `use-embedded-document-sync.ts`、
   終了時の保存と再試行は `use-window-close-boundary.ts` が所有する。遅延読込、timer、close要求の
   世代を各ownerが管理し、unmountや後続のキャンセル後に古い完了通知を採用しない。

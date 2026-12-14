@@ -179,6 +179,7 @@ type OverlayModeStatus,
 type OverlaySelectionStylePatch,
 type OverlaySelectionSummary,
 type PageLayoutChangeOptions,
+settleOwnSurfaces
 } from "@/components/editor/page-overlay-types";
 import {
 BODY_SELECTION_SHAPES_REQUEST_EVENT,
@@ -985,7 +986,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     window.dispatchEvent(new CustomEvent(FLUSH_OVERLAY_CHANGES_EVENT));
   }, []);
   const [ownSurfaces] = useState(() => new EventTarget());
-  // The same before this document may be closed or replaced, or its editing surface taken away.
+  // The same before this document may be closed or replaced.
   const settleOverlayChanges = useCallback(() => {
     flushOverlayChanges();
     ownSurfaces.dispatchEvent(new CustomEvent(LEAVE_OVERLAY_EVENT));
@@ -4153,13 +4154,14 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
   const handleVersionHistoryPreviewChange = useCallback((version: VersionHistorySelection | null) => {
     // 版を見ている間は編集面を外す。教材を離れるときと同じく、待っている図形の編集と 3D 図の絵を先に片付ける。
-    if (version) settleOverlayChanges();
+    // 隣に並ぶ教材は編集が続いているので、この教材の紙面だけに知らせる。
+    if (version) settleOwnSurfaces(ownSurfaces);
     setVersionHistoryRestoreError(null);
     setVersionHistoryConfirmingSharedRestore(false);
     setVersionHistoryPreviewState(version
       ? { fileId: activeFileIdRef.current, version }
       : null);
-  }, [setVersionHistoryRestoreError, setVersionHistoryPreviewState, settleOverlayChanges]);
+  }, [ownSurfaces, setVersionHistoryRestoreError, setVersionHistoryPreviewState]);
 
   // R2: clicking an in-body AI run-anchor widget for a background room should
   // bring that room's log into view — promote to the docked sidebar (works

@@ -6,8 +6,9 @@ import type { ShapeTypeChangeCommand } from "./overlay-canvas/shape-type-change"
 import type { OverlayArrowhead, OverlayAsset, OverlayDash, OverlayPoint, OverlayShape, OverlaySnapshot, OverlayTextSize } from "./overlay-canvas/types";
 
 /**
- * Sent to the window, and so to the canvases of every document on screen. That is safe, as one writes only
- * what it was about to: with nothing unsaved, it writes nothing.
+ * A canvas writes the change it still holds back now. Sent to the window, and so to the canvases of every
+ * document on screen, where all must be written. A change that its author is still making is cut in two by
+ * it, for undo as well, so what concerns one document is sent to its surfaces alone (`settleOwnSurfaces`).
  */
 export const FLUSH_OVERLAY_CHANGES_EVENT = "sigma-studio:flush-overlay-changes";
 
@@ -18,6 +19,12 @@ export const FLUSH_OVERLAY_CHANGES_EVENT = "sigma-studio:flush-overlay-changes";
  * beside it in a split stays, and would lose a picture that is still to be replaced.
  */
 export const LEAVE_OVERLAY_EVENT = "sigma-studio:leave-overlay";
+
+/** Before the editing surface of an open document is taken away. Those beside it notice nothing. */
+export function settleOwnSurfaces(ownSurfaces: EventTarget): void {
+  ownSurfaces.dispatchEvent(new CustomEvent(FLUSH_OVERLAY_CHANGES_EVENT));
+  ownSurfaces.dispatchEvent(new CustomEvent(LEAVE_OVERLAY_EVENT));
+}
 
 /**
  * A style shown but not persisted, for controls that follow a drag.
