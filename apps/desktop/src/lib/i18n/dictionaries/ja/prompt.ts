@@ -457,6 +457,7 @@ export const prompt = {
       documentReference1: "参照は {kind:\"document\" か \"material\", id:\"…\"} の形で指定してください。",
       lostReference1: "この書き換えでは、いまある参照 (別の教材へのリンク) が外れるか、残ったかどうかを決められません: {{p0}}。次のどれかで送り直してください。残すときは、その文字のrunにreferenceを書く。参照のない所だけを変えるときは、replace_textで変える範囲だけを指定する。外してよいときは、discardFormatting:trueを付ける。教材は変えていません。",
       goneReference1: "消えた参照: {{p0}}。",
+      relinked1: "リンクを付け替えました: {{p0}}。",
       goneFormatting1: "消えた書式: {{p0}}。",
       goneFormatting2: "{{p0}}の{{p1}}",
       goneFormatting3: "・",

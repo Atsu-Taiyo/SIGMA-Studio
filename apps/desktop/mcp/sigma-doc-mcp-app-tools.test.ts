@@ -354,6 +354,30 @@ describe("MCP body tools", () => {
         expect(await childrenOf()).toEqual([text("鉄則と"), text("ヒント", shared)]);
       });
 
+      it("says that a reference is on another word, so that one that is added hides none that went", async () => {
+        const client = await connect();
+        await addMaterials();
+        const before = [text("鉄則", shared), text("を読む。ヒントも見る。")];
+        const [gone, moved] = [[text("ヒント", shared), text("も見る。")], [text("例題を解く。"), text("ヒント", shared), text("を見る。")]];
+        await call(client, "edit_problem", { edit: { action: "create", targetId: "p_2", prompt: ["Solve."], solution: [{ type: "paragraph", runs: before }] } });
+        const targetId = (await pending()).nextDocument.content.find((block) => block.type === "problem")!.id;
+        const ways: [string, (runs: unknown[]) => Record<string, unknown>][] = [
+          ["edit_text", update], ["edit_text", (runs) => restate(...runs)],
+          ["edit_text", (runs) => ({ edit: { action: "patch", operations: [{ op: "replace_text", target: { type: "block", blockId: "p_1" }, replacement: runs }] } })],
+          ["edit_problem", (runs) => ({ edit: { action: "update", targetId, solution: [{ type: "paragraph", runs }] } })],
+        ];
+        for (const [tool, rewrite] of ways) {
+          await write(client, ...before);
+          // Where it went and nothing is in its place, it is not there to stand for it.
+          expect(await refuse(client, tool, rewrite(gone))).toContain("「鉄則」");
+          const { toolResult, formattingNote } = await call(client, tool, rewrite(moved));
+          expect(formattingNote).toBe("リンクを付け替えました: 「鉄則」→「ヒント」。");
+          expect((toolResult as { message: string }).message).toContain(formattingNote);
+        }
+        expect(await childrenOf()).toEqual(before);
+        expect(findBlock((await pending()).nextDocument, targetId)).toMatchObject({ solution: [{ children: moved }] });
+      });
+
       it("takes the references on the two sides of a formula for two", async () => {
         const client = await connect();
         await addMaterials();

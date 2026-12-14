@@ -431,6 +431,7 @@ export const prompt = {
       documentReference1: "Give a reference as {kind:\"document\" or \"material\", id:\"…\"}.",
       lostReference1: "This rewrite would take references (links to another material) off, or it cannot be told whether they stayed: {{p0}}. Send it again in one of these ways. To keep one, state reference on the run of that text. To change only text without a reference, use replace_text on just that range. If it may go, add discardFormatting:true. The material was not changed.",
       goneReference1: "References that went: {{p0}}.",
+      relinked1: "Links that are on other text now: {{p0}}.",
       goneFormatting1: "Formatting that went: {{p0}}.",
       goneFormatting2: "{{p1}} ({{p0}})",
       goneFormatting3: ", ",

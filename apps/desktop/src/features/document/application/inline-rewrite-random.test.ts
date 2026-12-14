@@ -9,12 +9,14 @@ const REWRITES = Array.from({ length: 3000 }, (_, seed) => makeRandomRewrite(see
 const textOf = (letters: readonly { key: string }[]) => letters.map(({ key }) => key).join("");
 
 /** What is wrong with what was found to be lost. */
-function findWrongLoss({ stops, told }: Verdict, lost: readonly LostText[]): string[] {
-  const references = lost.filter(({ reference }) => reference).map(({ text }) => text);
+function findWrongLoss({ stops, told, relinked }: Verdict, lost: readonly LostText[]): string[] {
+  const references = lost.flatMap(({ text, reference }) => reference ? [text] : []);
+  const changed = JSON.stringify(lost.flatMap((each) => each.relinked ?? []));
   const formats: Record<string, string> = {};
   for (const part of lost) for (const name of part.formats ?? []) formats[name] = `${formats[name] ?? ""}${part.text}`;
   return [
     ...(references.join("|") === stops.join("|") ? [] : [`stops for ${JSON.stringify(references)}, not ${JSON.stringify(stops)}`]),
+    ...(stops.length > 0 || changed === JSON.stringify(relinked) ? [] : [`says ${changed} is on other text, not ${JSON.stringify(relinked)}`]),
     ...(stops.length > 0 || JSON.stringify(Object.entries(formats).sort()) === JSON.stringify(Object.entries(told).sort()) ? [] : [`tells ${JSON.stringify(formats)}, not ${JSON.stringify(told)}`]),
   ];
 }
@@ -50,10 +52,11 @@ it("tells of all that a deleted text had", () => {
 });
 
 it("asks often enough for what stops and for what does not", () => {
-  const verdicts = REWRITES.map(({ before, plain, whole }) => ({ plain: judgeRewrite(before, plain), whole: judgeRewrite(before, whole) }));
+  const verdicts = REWRITES.map(({ before, plain, whole, mixed }) => ({ plain: judgeRewrite(before, plain), whole: judgeRewrite(before, whole), mixed: judgeRewrite(before, mixed) }));
   const count = (matches: (verdict: typeof verdicts[number]) => unknown) => verdicts.filter(matches).length;
   expect(count(({ plain }) => plain.stops.length > 0)).toBeGreaterThan(300);
   expect(count(({ plain, whole }) => plain.stops.length > 0 && whole.stops.length === 0)).toBeGreaterThan(100);
+  expect(count(({ whole, mixed }) => whole.relinked.length + mixed.relinked.length > 0)).toBeGreaterThan(50);
   expect(count(({ plain }) => Object.keys(plain.told).length > 0)).toBeGreaterThan(300);
   expect(count(({ plain }) => plain.stops.length === 0 && plain.formats.some((format) => format.reference))).toBeGreaterThan(100);
   expect(REWRITES.filter(({ before }) => inlineNodesReferenceLength(before.flatMap((letters) => nodesOf(letters, "m"))) > 30).length).toBeGreaterThan(300);

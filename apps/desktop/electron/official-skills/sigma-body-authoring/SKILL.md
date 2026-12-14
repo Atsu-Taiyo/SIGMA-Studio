@@ -51,7 +51,7 @@ description: "見出し・段落・箇条書き・数式・囲み枠・コード
   元のフォント・ptサイズ・太字・色・囲みと、範囲外の内容は保たれる。
 - 書式だけの変更は同じ patch の中で `format_inline`（`style` に `fontFamilyToken` の body / sans / mincho / m-plus-1p、`fontSizePt`、`boxed`）。文字サイズは **pt** で、pxへ換算しない。`activeSelection` は本文の選択を優先し、無ければ選択中の text / callout 図形へ適用される。
 - 文字から別の教材へリンクするときも `format_inline`。`{"op":"format_inline","target":{"type":"text","blockId","text":"鉄則1"},"style":{"reference":{"kind":"document","id":"教材のfileId"}}}` で、指定した文字だけに付く。外すときは `"reference":null`。文字とほかの書式は変わらない。
-- 前の文と先頭から同じ文字、末尾から同じ文字の参照と書式は、書かなくても残る。その間の文字にあった参照は、新しい文字の `runs` に `reference` を書かなければ、示して止まる。残すなら書き、参照のない所だけを直すなら `replace_text` で範囲を絞り、外してよいなら `discardFormatting:true` を付けて送り直す。間の文字の書式では止まらず、返事の「消えた書式」に出る。残すはずだったものがあれば付け直す。
+- 前の文と先頭から同じ文字、末尾から同じ文字の参照と書式は、書かなくても残る。その間の文字にあった参照は、新しい文字の `runs` に `reference` を書かなければ、示して止まる。残すなら書き、参照のない所だけを直すなら `replace_text` で範囲を絞り、外してよいなら `discardFormatting:true` を付けて送り直す。間の文字の書式では止まらず、返事の「消えた書式」に出る。同じ教材への参照を別の文字に付け替えたときは、「リンクを付け替えました」と出る。違っていれば付け直す。
 - 段落のrun構造やページ指定を組み替えるなら `edit.action` を update。ID・type・見出しlevel・指定しない項目は保たれる。
 - 専用の操作で扱えない構造変更（複数段の先頭 ID の変更など）に限り `replace_structure`。先に `get_blocks` か `get_edit_context` で完全な現在値を読み、同じ id / type と変えない項目を保って渡す。これは patch ではない。
 

@@ -155,15 +155,31 @@ describe("rewriteInlineNodeRange", () => {
     expect(rewrite(children, 5, 6, write("2"))).toEqual({ children: [text("これは"), text("鉄則", toA), text("2を使う")], lost: [{ text: "1", reference: link("a") }] });
     expect(rewriteAll(children, write("別の文", { reference: null })).lost).toEqual([]);
     expect(rewriteAll(children, write("別の", { reference: null }), write("鉄則2", { reference: link("b") })).lost).toEqual([]);
-    expect(rewriteAll(children, write("別の"), write("鉄則2", toA)).lost).toEqual([]);
     expect(rewriteAll(children, write("別の"), write("鉄則2", { reference: link("b") })).lost).toEqual(lost);
     // It is enough to state it again on what is left of its text.
-    expect(rewriteAll(children, write("これは"), write("鉄則", toA), write("を使う"))).toEqual(kept([children[0]!, text("鉄則", toA), children[2]!]));
+    expect(rewriteAll(children, write("これは"), write("鉄則", toA), write("を使う"))).toEqual({
+      children: [children[0]!, text("鉄則", toA), children[2]!], lost: [{ relinked: { from: ["鉄則1"], to: ["鉄則"] } }],
+    });
     expect(rewriteAll(children, write("これは鉄則を使う")).lost).toEqual([{ text: "1", reference: link("a") }]);
     // Two that lead to one place are two, also with a formula between them.
     const two = [text("鉄則", toA), formula("x"), text("公式", toA), text("を読む")];
     expect(rewriteAll(two, write("定理", toA), write("を見る")).lost.map(({ text }) => text)).toEqual(["鉄則", "公式"]);
-    expect(rewriteAll(two, write("定理", toA), formula("y"), write("原則", toA), write("を見る")).lost).toEqual([]);
+    expect(rewriteAll(two, write("定理", toA), formula("y"), write("原則", toA), write("を見る")).lost).toEqual([{ relinked: { from: ["鉄則", "公式"], to: ["定理", "原則"] } }]);
+  });
+
+  it("tells of a reference that is on other text now, so that one that is added hides none that went", () => {
+    const children = [text("鉄則", toA), text("を読む。ヒントも見る。")];
+    const relinked = (from: string[], to: string[]) => [{ relinked: { from, to } }];
+    expect(rewriteAll(children, write("例題を解く。"), write("ヒント", toA), write("を見る。")).lost).toEqual(relinked(["鉄則"], ["ヒント"]));
+    expect(rewriteAll(children, write("例題を解く。"), write("ヒント", toA), write("と"), write("答え", toA), write("を見る。")).lost).toEqual(relinked(["鉄則"], ["ヒント", "答え"]));
+    // On what is left of its text, or on more of it, too.
+    expect(rewriteAll(children, write("鉄", toA), write("を読む。ヒントも見る。")).lost).toEqual(relinked(["鉄則"], ["鉄"]));
+    expect(rewriteAll(children, write("鉄板", toA), write("を読む。ヒントも見る。")).lost).toEqual(relinked(["鉄則"], ["鉄板"]));
+    // Nothing when the same text has it at another place, or when it is on one more.
+    expect(rewriteAll(children, write("まず"), write("鉄則", toA), write("を見る。")).lost).toEqual([]);
+    expect(rewriteAll(children, write("まず"), write("鉄則", toA), write("と"), write("ヒント", toA), write("を見る。")).lost).toEqual([]);
+    // Without new text in the place of the one that went it is not there to stand for it.
+    expect(rewriteAll(children, write("ヒント", toA), write("も見る。")).lost).toEqual([{ text: "鉄則", reference: link("a") }]);
   });
 
   it("goes on with a reference only inside of its text", () => {

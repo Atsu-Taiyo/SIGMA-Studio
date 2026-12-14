@@ -4135,13 +4135,15 @@ type FormatName = TextMark | Exclude<keyof TextInlineNode, ContentField | "marks
 /** What went with its text, for its writer: 「消えた参照: 「鉄則」。」「消えた書式: 太字の「鉄則」。」 */
 function describeLostText(lost: readonly LostText[]): string[] {
   const separator = tv("tools.goneFormatting4");
-  const references = lost.filter(({ reference }) => reference).map(({ text }) => quoteText(text));
+  const references = lost.flatMap(({ text, reference }) => reference ? [quoteText(text)] : []);
+  const relinked = lost.flatMap(({ relinked: texts }) => texts ? [`${listTexts(texts.from.map(quoteText), "")}→${listTexts(texts.to.map(quoteText), "")}`] : []);
   const formats = lost.flatMap(({ text, formats: names }) => names ? [tv("tools.goneFormatting2", {
     p0: names.map((name) => tv(`tools.formatNames.${name as FormatName}`)).join(tv("tools.goneFormatting3")),
     p1: quoteText(text),
   })] : []);
   return [
     ...(references.length > 0 ? [tv("tools.goneReference1", { p0: listTexts(references, separator) })] : []),
+    ...(relinked.length > 0 ? [tv("tools.relinked1", { p0: listTexts(relinked, separator) })] : []),
     ...(formats.length > 0 ? [tv("tools.goneFormatting1", { p0: listTexts(formats, separator) })] : []),
   ];
 }

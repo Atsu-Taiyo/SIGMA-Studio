@@ -289,6 +289,13 @@ describe("references to other shared materials", () => {
     expect(runs()).toEqual([{ type: "text", text: "二次関数の" }, second]);
   });
 
+  it("says that a reference is on another word", async () => {
+    expect(await patch(format("関数", reference()))).toMatchObject({ output: { ok: true } });
+    const runs = ["一次の", { type: "text", text: "直線", reference: reference() }, "と", "グラフ"];
+    const message = expect.stringMatching(/^共有教材に変更を反映しました。 (リンクを付け替えました: 「関数」→「直線」。|Links that are on other text now: 「関数」→「直線」\.)$/);
+    expect(await callTool("edit_text", { edit: { action: "update", blockId: "p_fixture", runs } })).toMatchObject({ output: { ok: true, message } });
+  });
+
   it("says what formatting went with the text, also when the same request is sent again", async () => {
     const remove = { op: "replace_text", target: { type: "text", blockId: "p_fixture", text: "関数" }, replacement: "" };
     expect(await patch({ op: "format_inline", target: remove.target, style: { fontSizePt: 18 } })).toMatchObject({ output: { ok: true, message: "共有教材に変更を反映しました。" } });

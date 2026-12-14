@@ -130,6 +130,8 @@ export interface Verdict {
   formats: Record<string, string>[];
   /** Letters that went with their formatting: by its name, all of them. */
   told: Record<string, string>;
+  /** References that are on other text than before, to the same material: the texts they were on, and are on. */
+  relinked: { from: string[]; to: string[] }[];
   /** The material is as it was. */
   isSame: boolean;
 }
@@ -188,6 +190,36 @@ export function judgeRewrite(before: readonly (readonly Letter[])[], written: re
       if (stretches(inPlace, name, value) < stretches(wentFormats, name, value) && !isSaidOfAll) lost.set(`${name} ${value}`, { name, text: [] });
     }
   });
+  const linksTo = (target: string, cells: readonly Cell<{ key: string; format: Record<string, string> }>[], from: number, to: number) => {
+    const links: { text: string; from: number; to: number }[] = [];
+    cells.forEach((cell, index) => {
+      if (cell?.format.reference !== target) return;
+      const last = links[links.length - 1];
+      if (last?.to === index) Object.assign(last, { text: last.text + cell.key, to: index + 1 });
+      else links.push({ text: cell.key, from: index, to: index + 1 });
+    });
+    return links.filter((link) => link.from < to && link.to > from).map(({ text }) => text);
+  };
+  const cellsBefore = whole.map((cell) => cell && { key: cell.key, format: readFormat(cell.format) });
+  let letter = 0;
+  const text = range ? [...whole.slice(0, range.from), ...next, ...whole.slice(range.to)] : next;
+  const cellsAfter = text.map((cell) => { if (!cell) return undefined; letter += 1; return { key: cell.key, format: formats[letter - 1]! }; });
+  const relinked: Verdict["relinked"] = [];
+  for (const target of new Set(wentFormats.flatMap((format) => format?.reference ?? []))) {
+    if (lost.has(`reference ${target}`)) continue;
+    // A reference that its writer states again beside what went is one that came, too.
+    const isAgain = (cell: Cell<Letter>, index: number, one: Cell<Letter>) => cell !== undefined && one !== undefined
+      && readFormat(cell.format).reference === target && readFormat(one.format).reference === target && now[index]![0]!.reference === target && next[index]!.stated.reference !== undefined;
+    const first = start > 0 && isAgain(old[start - 1], start - 1, went[0]) ? at - 1 : at;
+    const after = at + came.length;
+    const last = end > 0 && isAgain(old[old.length - end], next.length - end, went[went.length - 1]) ? after + 1 : after;
+    const [from, to] = [linksTo(target, cellsBefore, at, at + went.length), linksTo(target, cellsAfter, first, last)];
+    const count = (texts: string[], text: string) => texts.filter((other) => other === text).length;
+    const without = (texts: string[], others: string[]) => texts.filter((text, index) => count(texts.slice(0, index + 1), text) > count(others, text));
+    const change = { from: without(from, to), to: without(to, from) };
+    if (change.from.length > 0 && change.to.length > 0) relinked.push(change);
+  }
+
   const told: Record<string, string> = {};
   const stops: string[] = [];
   wentFormats.forEach((format, index) => {
@@ -199,7 +231,7 @@ export function judgeRewrite(before: readonly (readonly Letter[])[], written: re
     }
   });
   const isSame = isAlike(old, next) && old.length === next.length && isDeepStrictEqual(formats, whole.flatMap((cell) => keep(cell)));
-  return { stops, formats, told: stops.length > 0 ? {} : told, isSame };
+  return { stops, formats, told: stops.length > 0 ? {} : told, relinked: stops.length > 0 ? [] : relinked, isSame };
 }
 
 const lettersOf = (nodes: readonly InlineNode[]): Letter[] => nodes.flatMap((node) => {
@@ -270,7 +302,9 @@ function checkWith(
     const text = range ? [[...old[0]!.slice(0, range.from), ...written[0]!, ...old[0]!.slice(range.to)]] : written;
     // Of many texts the answer names the first, and of a long one the start.
     const isTold = /…/.test(message) ? Object.keys(verdict.told).length > 0 : isDeepStrictEqual(readTold(message), verdict.told);
-    return [...findWrongText(verdict, text, read(after)), ...(isTold ? [] : [`says ${JSON.stringify(readTold(message))}, not ${JSON.stringify(verdict.told)}`])];
+    const relinked = verdict.relinked.map(({ from, to }) => `${from.map((each) => `「${each}」`).join("")}→${to.map((each) => `「${each}」`).join("")}`).join("、");
+    const isRelinkTold = /…/.test(message) || (/(?:リンクを付け替えました|Links that are on other text now): ([^]*?」)(?=[。.])/u.exec(message)?.[1] ?? "").replaceAll("」, 「", "」、「") === relinked;
+    return [...findWrongText(verdict, text, read(after)), ...(isRelinkTold ? [] : [`does not say ${relinked}: ${message}`]), ...(isTold ? [] : [`says ${JSON.stringify(readTold(message))}, not ${JSON.stringify(verdict.told)}`])];
   };
 }
 

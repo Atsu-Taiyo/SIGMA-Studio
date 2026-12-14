@@ -144,8 +144,14 @@ function presentTokens(
   });
 }
 
-/** Text that went with what it had, or is there without it: with the reference it held, or with formatting, by the name of the mark or of the field. */
-export type LostText = { text: string } & ({ reference: DocumentReference; formats?: undefined } | { formats: string[]; reference?: undefined });
+/**
+ * Text that went with what it had, or is there without it: with the reference it held, or with formatting, by the name
+ * of the mark or of the field. `relinked`: a reference is not lost, but is on other text now than the text it was on.
+ */
+export type LostText =
+  | { text: string; reference: DocumentReference; formats?: undefined; relinked?: undefined }
+  | { text: string; formats: string[]; reference?: undefined; relinked?: undefined }
+  | { relinked: { from: string[]; to: string[] }; text?: undefined; reference?: undefined; formats?: undefined };
 
 /** Every way in which a node presents its text, by name, the marks one by one. */
 function aspectsOf(node: WrittenInlineNode): Map<string, { field: string; value: string }> {
@@ -159,7 +165,8 @@ function aspectsOf(node: WrittenInlineNode): Map<string, { field: string; value:
  * What the old text had and `now` has not, where no one says so:
  * - text that stayed, and is without it;
  * - text between, unless the new text there has as many stretches with the same, or states that field all over. Of a
- *   stretch that goes on in text that stayed, it is enough to state it there again.
+ *   stretch that goes on in text that stayed, it is enough to state it there again. A reference that is on other text
+ *   there is told as `relinked`: one that is added must not hide one that went.
  * `written` is what the writer states; without it, `now` is all there is to go by.
  */
 function listLost(
@@ -181,17 +188,42 @@ function listLost(
     tokens.filter((token, index) => has(token, name, value) && !has(tokens[index - 1], name, value)).length
   );
 
+  /** The text of every stretch with a part in from–to, all of it. */
+  const readStretches = (tokens: readonly Token<InlineNode>[], name: string, value: string, from: number, to: number) => {
+    const texts: string[] = [];
+    let start = from;
+    while (has(tokens[start - 1], name, value) && has(tokens[start], name, value)) start -= 1;
+    for (let index = start; index < to || (has(tokens[index - 1], name, value) && has(tokens[index], name, value)); index += 1) {
+      if (!has(tokens[index], name, value)) continue;
+      if (index > start && has(tokens[index - 1], name, value)) texts[texts.length - 1] += tokens[index]!.key!;
+      else texts.push(tokens[index]!.key!);
+    }
+    return texts;
+  };
+
   const between = old.slice(head, oldEnd);
+  const relinked: LostText[] = [];
   const lostBetween = new Map<string, boolean>();
   const isLostBetween = (name: string, field: string, value: string) => {
     const id = `${name} ${value}`;
     if (!lostBetween.has(id)) {
       const goesOn = (index: number, beside: number, at: number) => has(old[index], name, value) && has(old[beside], name, value)
         && written !== undefined && states(at, name, field) && has(now[at], name, value);
-      const there = [goesOn(head, head - 1, head - 1) ? now[head - 1] : undefined, ...now.slice(head, end), goesOn(oldEnd - 1, oldEnd, end) ? now[end] : undefined];
+      const [goesOnBefore, goesOnAfter] = [goesOn(head, head - 1, head - 1), goesOn(oldEnd - 1, oldEnd, end)];
+      const there = [goesOnBefore ? now[head - 1] : undefined, ...now.slice(head, end), goesOnAfter ? now[end] : undefined];
       const indexes = now.slice(head, end).flatMap(({ node }, index) => node ? [head + index] : []);
-      lostBetween.set(id, countStretches(there, name, value) < countStretches(between, name, value)
-        && !(indexes.length > 0 && indexes.every((index) => states(index, name, field))));
+      const isLost = countStretches(there, name, value) < countStretches(between, name, value)
+        && !(indexes.length > 0 && indexes.every((index) => states(index, name, field)));
+      lostBetween.set(id, isLost);
+      if (!isLost && name === "reference") {
+        const to = readStretches(now, name, value, goesOnBefore ? head - 1 : head, goesOnAfter ? end + 1 : end);
+        const from = readStretches(old, name, value, head, oldEnd).filter((text) => {
+          const same = to.indexOf(text);
+          if (same >= 0) to.splice(same, 1);
+          return same < 0;
+        });
+        if (from.length > 0 && to.length > 0) relinked.push({ relinked: { from, to } });
+      }
     }
     return lostBetween.get(id)!;
   };
@@ -222,6 +254,7 @@ function listLost(
       const { kind, id } = presentationOf(node).reference as DocumentReference;
       return { text, reference: { kind, id: referenceTargetId(id) } };
     }),
+    ...relinked,
     ...join((names) => names.filter(isFormat).join()).map(({ text, names }) => ({ text, formats: names.filter(isFormat) })),
   ];
 }
