@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { findLosses, makeRandomRewrite, type RandomRewrite, type RewriteWriter } from "../../../../tests/helpers/random-rewrites";
+import { cutInTwo, findLosses, makeRandomRewrite, type RandomRewrite, type RewriteWriter } from "../../../../tests/helpers/random-rewrites";
 import type { InlineNode } from "../model";
 import { listDroppedByRewrite } from "./formatted-text";
 import { inlineNodesReferenceLength, rewriteInlineNodeRange } from "./inline-format-operation";
@@ -37,6 +37,33 @@ it.each(["restated", "replaced"] as const)("finds what a paragraph %s in place o
     const dropped = listDroppedByRewrite({ id: "p", children: rewrite.before }, { id: writer === "restated" ? "p" : "p_new", children });
     if (dropped.length === 0) return findLosses(rewrite, children, writer).map((loss) => `${rewrite.seed} ${name}: ${loss}`);
     return passes ? [`${rewrite.seed} ${name}: stopped for ${JSON.stringify(dropped)}`] : [];
+  }));
+  expect(problems).toEqual([]);
+});
+
+// A paragraph that is cut in two goes on in a new one, before or behind it, and one that two became has the text of both.
+it("finds what went when a formatted paragraph was cut in two, or two became one", () => {
+  const paragraphs = (parts: readonly InlineNode[][], ids: readonly string[]) => parts.map((children, index) => ({ type: "paragraph", id: ids[index], children }));
+  const problems = SEEDS.map(makeRandomRewrite).flatMap((rewrite) => [
+    { name: "whole", children: rewrite.whole, passes: rewrite.hasToPass.whole },
+    { name: "added", children: rewrite.added, passes: rewrite.hasToPass.whole },
+    { name: "relocated", children: rewrite.relocated, passes: false },
+  ].flatMap(({ name, children, passes }) => {
+    if (!children) return [];
+    const { before, cuts, seed } = rewrite;
+    const asBefore = [{ type: "paragraph", id: "p", children: before }];
+    const cut = cutInTwo(children, cuts.after);
+    return [
+      { how: "goes on behind", old: asBefore, next: paragraphs(cut, ["p", "p_new"]) },
+      { how: "begins before", old: asBefore, next: paragraphs(cut, ["p_new", "p"]) },
+      ...(cuts.before === undefined ? [] : ["p", "q"].map((id) => (
+        { how: `is in ${id}`, old: paragraphs(cutInTwo(before, cuts.before!), ["p", "q"]), next: paragraphs([children], [id]) }
+      ))),
+    ].flatMap(({ how, old, next }) => {
+      const dropped = listDroppedByRewrite(old, next);
+      if (dropped.length === 0) return findLosses(rewrite, children, "replaced").map((loss) => `${seed} ${name} ${how}: ${loss}`);
+      return passes ? [`${seed} ${name} ${how}: stopped for ${JSON.stringify(dropped)}`] : [];
+    });
   }));
   expect(problems).toEqual([]);
 });

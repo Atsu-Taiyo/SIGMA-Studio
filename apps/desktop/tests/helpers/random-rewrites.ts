@@ -42,6 +42,8 @@ export interface RandomRewrite {
    * something in the place of all that was formatted, and can be read in one way. `plain`: there is nothing to lose.
    */
   hasToPass: { text: boolean; whole: boolean; plain: boolean };
+  /** Between which characters the new text may be cut into two paragraphs, and the old one where no format goes on. */
+  cuts: { before?: number; after: number };
   /** The stretches of old words with one format in common, a formula between two references ending the first. */
   spans: Span[];
   /** Where each old word was. */
@@ -205,6 +207,8 @@ export function makeRandomRewrite(seed: number): RandomRewrite {
   const isClear = !moves && !copies && !atoms.some(isInNewText) && !written.some(areOneWord) && atoms.every((atom) => (
     !(atom.repeated && (atom.word || isWord(atom))) && atoms.every((other) => !nameOf(other).includes(nameOf(atom)) || isDeepStrictEqual(other.format, atom.format))
   ));
+  const lengthOf = (items: readonly Atom[]) => items.reduce((length, atom) => length + (atom.tex === undefined ? [...atom.text!].length : 1), 0);
+  const ends = atoms.flatMap((_, index) => index === 0 || spans.some(({ atoms: held }) => held.has(atoms[index - 1]!) && held.has(atoms[index]!)) ? [] : [lengthOf(atoms.slice(0, index))]);
   return {
     seed,
     before: mergeText(atoms.map((atom) => nodeOf(atom, atom.format))),
@@ -224,6 +228,7 @@ export function makeRandomRewrite(seed: number): RandomRewrite {
       whole: isClear && spans.every(isKept) && stretches.every(({ old, now }) => !old.some(isFormatted) || now.every((item) => item.stayed)),
       plain: !atoms.some(isFormatted),
     },
+    cuts: { ...(ends.length > 0 ? { before: random.pick(ends) } : {}), after: lengthOf(written.slice(0, random.below(written.length + 1)).map(({ atom }) => atom)) },
     spans,
     order: new Map(atoms.map((atom, index) => [atom, index])),
   };
@@ -310,6 +315,12 @@ export type RewriteWriter = "text" | "runs" | "restated" | "replaced";
 const charactersOf = (nodes: readonly InlineNode[]) => nodes.flatMap((node): { key: string; node: InlineNode }[] => (
   node.type === "mathInline" ? [{ key: `$${node.tex}$`, node }] : [...node.text].map((key) => ({ key, node }))
 ));
+
+/** `nodes` as two paragraphs, cut behind as many characters as `at`. */
+export function cutInTwo(nodes: readonly InlineNode[], at: number): [InlineNode[], InlineNode[]] {
+  const characters = charactersOf(nodes).map(({ key, node }): InlineNode => node.type === "text" ? { ...node, text: key } : node);
+  return [mergeText(characters.slice(0, at)), mergeText(characters.slice(at))];
+}
 
 /** What is wrong with `after`, the runs that an accepted rewrite left. */
 export function findLosses(rewrite: RandomRewrite, after: readonly InlineNode[], writer: RewriteWriter): string[] {

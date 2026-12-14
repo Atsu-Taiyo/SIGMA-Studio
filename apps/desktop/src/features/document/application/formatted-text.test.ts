@@ -141,4 +141,21 @@ describe("listDroppedByRewrite", () => {
     expect(listDroppedByRewrite(named, [named[1], named[2]])).toEqual([{ text: "鉄則", fields: ["underlineStyle"] }]);
     expect(listDroppedByRewrite(named, [paragraph("a", text("鉄則")), paragraph("b", text("鉄則", wavy)), named[2]])).toEqual([{ text: "鉄則", fields: ["underlineStyle"] }]);
   });
+
+  it("goes on in the paragraph beside, when one is cut in two or two become one", () => {
+    const named = (after: unknown, before: unknown) => listDroppedByRewrite(before, after).map((dropped) => dropped.text);
+    const whole = [paragraph("a", text("公式", toA), text("を使う。次に"), text("鉄則", wavy), text("を読む。")), paragraph("b", text("答えは3。"))];
+    const [first, second] = [[text("公式", toA), text("を使う。")], [text("次に"), text("鉄則", wavy), text("を読む。")]];
+    for (const ids of [["a", "new"], ["new", "a"], ["new", "other"]]) {
+      const cut = [paragraph(ids[0], ...first), paragraph(ids[1], ...second), whole[1]];
+      expect(named(cut, whole)).toEqual([]);
+      expect(named(whole, cut)).toEqual([]);
+      expect(named([paragraph(ids[0], text("公式を使う。")), ...cut.slice(1)], whole)).toEqual(["公式"]);
+      expect(named([cut[0], paragraph(ids[1], text("次に鉄則を読む。")), whole[1]], whole)).toEqual(["鉄則"]);
+    }
+    // The same word in the paragraph beside is another one.
+    const word = paragraph("a", text("鉄則", toA));
+    expect(named([paragraph("a", text("鉄則")), paragraph("new", text("鉄則", toA))], [word])).toEqual(["鉄則"]);
+    expect(named([paragraph("b", text("鉄則", toA), text("を読む。"))], [word, paragraph("b", text("鉄則", toA), text("を読む。"))])).toEqual(["鉄則"]);
+  });
 });

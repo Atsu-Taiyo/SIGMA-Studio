@@ -18,9 +18,11 @@ export interface InlineField {
 
 const INLINE_CONTENT: Readonly<Record<InlineNode["type"], string>> = { text: "text", mathInline: "tex" };
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-const isInlineNode = (value: unknown): value is InlineNode => (
-  isRecord(value) && Object.hasOwn(INLINE_CONTENT, String(value.type)) && typeof value[INLINE_CONTENT[value.type as InlineNode["type"]]] === "string"
-);
+const isInlineNode = (value: unknown): value is InlineNode => {
+  const content: unknown = isRecord(value) ? INLINE_CONTENT[value.type as InlineNode["type"]] : undefined;
+  return typeof content === "string" && typeof (value as Record<string, unknown>)[content] === "string";
+};
+const lastOf = <Item>(items: readonly Item[]): Item | undefined => items[items.length - 1];
 
 /**
  * The properties of `value`, and of everything in it, that hold runs, in the order of the material. It knows them by
@@ -205,7 +207,7 @@ export function listDroppedText(
         stayed.push(...answered.filter(speaks).map((after) => ({ before: index, after, isFirst: kept && after - startNow === index - start })));
         left.isSettled ||= !answered.some(speaks);
       } else if (pieceAt[index]!.kept) left.lost.push(index);
-      else if (gone.at(-1)?.to === index) gone.at(-1)!.to = index + 1;
+      else if (lastOf(gone)?.to === index) lastOf(gone)!.to = index + 1;
       else gone.push({ from: index, to: index + 1 });
     }
     left.stayed = joinStayed(before, stayed);
@@ -252,7 +254,7 @@ export function listDroppedText(
 function joinRanges(indexes: readonly number[]): Range[] {
   const ranges: Range[] = [];
   for (const index of indexes) {
-    if (ranges.at(-1)?.to === index) ranges.at(-1)!.to = index + 1;
+    if (lastOf(ranges)?.to === index) lastOf(ranges)!.to = index + 1;
     else ranges.push({ from: index, to: index + 1 });
   }
   return ranges;
@@ -280,7 +282,7 @@ function wordsOf(tokens: readonly InlineToken<InlineNode>[], { from, to }: Range
   const words: InlineToken<InlineNode>[][] = [[]];
   for (const token of tokens.slice(from, to)) {
     if (isFiller(token)) words.push([]);
-    else words.at(-1)!.push(token);
+    else lastOf(words)!.push(token);
   }
   return words.filter((word) => word.length > 0);
 }
@@ -370,7 +372,7 @@ function createPlaceFinder(before: readonly InlineToken<unknown>[], now: readonl
     if (!known.has(piece)) {
       for (let at = piece.after; at < piece.afterEnd; at += 1) {
         if (isFieldEnd(now[at]!)) lines.push([]);
-        else lines.at(-1)!.push(at);
+        else lastOf(lines)!.push(at);
       }
       known.set(piece, lines);
     }
@@ -381,7 +383,7 @@ function createPlaceFinder(before: readonly InlineToken<unknown>[], now: readonl
     const line = fieldAt[index]! - fieldAt[piece.before]!;
     const last = fieldAt[piece.beforeEnd]! - fieldAt[piece.before]!;
     if (last === lines.length - 1) return lines[line]!;
-    return [...(line === 0 ? lines[0]! : []), ...(line === last ? lines.at(-1)! : [])];
+    return [...(line === 0 ? lines[0]! : []), ...(line === last ? lastOf(lines)! : [])];
   };
 }
 
@@ -389,7 +391,7 @@ function createPlaceFinder(before: readonly InlineToken<unknown>[], now: readonl
 export function joinFields<Node extends WrittenInlineNode>(fields: readonly (readonly Node[])[]): Node[] {
   return fields.flatMap((nodes, index) => {
     if (index === 0) return [...nodes];
-    const beside = [fields[index - 1]!.at(-1), nodes[0]].map((node) => node ? presentationOf(node) : {});
+    const beside = [lastOf(fields[index - 1]!), nodes[0]].map((node) => node ? presentationOf(node) : {});
     const shared = Object.entries(beside[0]!).filter(([field, value]) => presentationKey(value) === presentationKey(beside[1]![field]));
     return [{ ...Object.fromEntries(shared), type: "text", text: FIELD_END } as Node, ...nodes];
   });
@@ -400,12 +402,12 @@ export function splitFields(nodes: readonly InlineNode[]): InlineNode[][] {
   const fields: InlineNode[][] = [[]];
   for (const node of nodes) {
     if (node.type !== "text") {
-      fields.at(-1)!.push(node);
+      lastOf(fields)!.push(node);
       continue;
     }
     node.text.split(FIELD_END).forEach((text, index) => {
       if (index > 0) fields.push([]);
-      if (text.length > 0) fields.at(-1)!.push({ ...node, text });
+      if (text.length > 0) lastOf(fields)!.push({ ...node, text });
     });
   }
   return fields;
@@ -419,7 +421,12 @@ export function listDroppedByRewrite(before: unknown, after: unknown): InlineTex
   ));
 }
 
-/** A field is compared with the one of the same entity, and one whose entity went with those now between its neighbours. */
+interface FieldPair {
+  old: number;
+  next: number;
+}
+
+/** A field is compared with the one of the same entity, and with those beside it that are new or went. */
 function compareFields(old: readonly InlineField[], next: readonly InlineField[]): InlineTextFields[] {
   const nextById = new Map(next.map((field, index) => [field.ownerId, index]));
   const pairs = old.flatMap(({ ownerId }, index) => {
@@ -427,19 +434,35 @@ function compareFields(old: readonly InlineField[], next: readonly InlineField[]
     return other === undefined ? [] : [{ old: index, next: other }];
   });
   const isPaired = { old: new Set(pairs.map((pair) => pair.old)), next: new Set(pairs.map((pair) => pair.next)) };
-  const dropped: { at: number; texts: InlineTextFields[] }[] = pairs.map((pair) => ({ at: pair.old, texts: compareText([old[pair.old]!], [next[pair.next]!]) }));
-  let last = { old: -1, next: -1 };
-  for (const pair of [...longestInOrder(pairs), { old: old.length, next: next.length }]) {
-    const went = old.slice(last.old + 1, pair.old).filter((_, index) => !isPaired.old.has(last.old + 1 + index));
-    const came = next.slice(last.next + 1, pair.next).filter((_, index) => !isPaired.next.has(last.next + 1 + index));
-    if (went.length > 0) dropped.push({ at: last.old + 1, texts: compareText(went, came) });
+  const inOrder = longestInOrder(pairs);
+
+  const groups = pairs.filter((pair) => !inOrder.includes(pair)).map((pair) => ({ old: [pair.old], next: [pair.next], pairs: [{ old: 0, next: 0 }] }));
+  let group: typeof groups[number] = { old: [], next: [], pairs: [] };
+  let last: FieldPair = { old: -1, next: -1 };
+  for (const pair of [...inOrder, { old: old.length, next: next.length }]) {
+    const went = old.flatMap((_, index) => index > last.old && index < pair.old && !isPaired.old.has(index) ? [index] : []);
+    const came = next.flatMap((_, index) => index > last.next && index < pair.next && !isPaired.next.has(index) ? [index] : []);
+    if (went.length + came.length === 0) {
+      groups.push(group);
+      group = { old: [], next: [], pairs: [] };
+    }
+    group.old.push(...went);
+    group.next.push(...came);
+    if (pair.old < old.length) {
+      group.pairs.push({ old: group.old.length, next: group.next.length });
+      group.old.push(pair.old);
+      group.next.push(pair.next);
+    }
     last = pair;
   }
-  return dropped.sort((a, b) => a.at - b.at).flatMap(({ texts }) => texts);
+  groups.push(group);
+  return groups.filter((each) => each.old.length > 0).sort((one, other) => one.old[0]! - other.old[0]!).flatMap((each) => (
+    compareText(each.old.map((index) => old[index]!), each.next.map((index) => next[index]!), each.pairs)
+  ));
 }
 
 /** The most pairs that stand in the same order on both sides. */
-function longestInOrder(pairs: readonly { old: number; next: number }[]): { old: number; next: number }[] {
+function longestInOrder(pairs: readonly FieldPair[]): FieldPair[] {
   // `ends[length]`: the pair with the earliest end of a run of that many more than one.
   const ends: number[] = [];
   const previous: number[] = [];
@@ -454,16 +477,60 @@ function longestInOrder(pairs: readonly { old: number; next: number }[]): { old:
     previous[index] = low > 0 ? ends[low - 1]! : -1;
     ends[low] = index;
   });
-  const longest: { old: number; next: number }[] = [];
-  for (let index = ends.at(-1) ?? -1; index >= 0; index = previous[index]!) longest.unshift(pairs[index]!);
+  const longest: FieldPair[] = [];
+  for (let index = lastOf(ends) ?? -1; index >= 0; index = previous[index]!) longest.unshift(pairs[index]!);
   return longest;
 }
 
-function compareText(old: readonly InlineField[], next: readonly InlineField[]): InlineTextFields[] {
+function compareText(old: readonly InlineField[], next: readonly InlineField[], pairs: readonly FieldPair[]): InlineTextFields[] {
   if (!old.some(({ nodes }) => nodes.some((node) => readAspects(node).size > 0))) return [];
-  const match = matchInlineText(joinFields(old.map(({ nodes }) => nodes)), joinFields(next.map(({ nodes }) => nodes)));
   const read = createAspectReader();
-  // Another value is the writer's word. A mark has none, and what is not there is not said.
-  return listDroppedText(match, match.after, (index, _field, aspect) => read(match.after[index]!.node).has(aspect));
+  for (const match of matchFields(old.map(({ nodes }) => nodes), next.map(({ nodes }) => nodes), pairs)) {
+    // Another value is the writer's word. A mark has none, and what is not there is not said.
+    const dropped = listDroppedText(match, match.after, (index, _field, aspect) => read(match.after[index]!.node).has(aspect));
+    if (dropped.length > 0) return dropped;
+  }
+  return [];
 }
 
+type FieldMatch = InlineTextMatch<InlineNode, InlineNode>;
+
+/**
+ * What stayed of the text of several fields, of which `pairs` are the same ones. Each of those is read by itself first,
+ * and what is not found there is looked for in the fields beside it: a paragraph that is cut in two goes on under a new
+ * id. Or all are read as one text, where that finds more; both where they find as much, as either may be what was meant.
+ */
+function matchFields(old: readonly (readonly InlineNode[])[], next: readonly (readonly InlineNode[])[], pairs: readonly FieldPair[]): FieldMatch[] {
+  const asOne = matchInlineText(joinFields(old), joinFields(next));
+  if (pairs.length === 0 || (old.length === 1 && next.length === 1)) return [asOne];
+  const { before, after } = asOne;
+  const startsOf = (tokens: readonly InlineToken<InlineNode>[]) => [0, ...tokens.flatMap((token, index) => isFieldEnd(token) ? [index + 1] : [])];
+  const starts = { old: startsOf(before), next: startsOf(after) };
+  const found = pairs.map((pair) => ({ match: matchInlineText(old[pair.old]!, next[pair.next]!), before: starts.old[pair.old]!, after: starts.next[pair.next]! }));
+  const countWords = (kept: FieldMatch["kept"]) => kept.reduce((count, piece) => (
+    count + before.slice(piece.before, piece.before + piece.length).filter((token) => !isFiller(token)).length
+  ), 0);
+  const keptIn = (part: typeof found[number]) => part.match.kept.map((piece) => ({ ...piece, before: part.before + piece.before, after: part.after + piece.after }));
+  // A full stop alone does not say where a text was cut.
+  const kept = found.flatMap(keptIn).filter((piece) => countWords([piece]) > 0);
+
+  const nodesOf = (tokens: readonly InlineToken<InlineNode>[]) => tokens.map(({ key, node }): InlineNode => node.type === "text" ? { ...node, text: key } : node);
+  let from = { before: 0, after: 0 };
+  for (const piece of [...kept, { before: before.length, after: after.length, length: 0 }]) {
+    if (piece.before > from.before && piece.after > from.after) {
+      const part = { ...from, match: matchInlineText(nodesOf(before.slice(from.before, piece.before)), nodesOf(after.slice(from.after, piece.after))) };
+      found.push(part);
+      kept.push(...keptIn(part));
+    }
+    from = { before: piece.before + piece.length, after: piece.after + piece.length };
+  }
+  const byField: FieldMatch = {
+    before,
+    after,
+    kept: kept.sort((one, other) => one.before - other.before),
+    complete: found.every(({ match }) => match.complete),
+    eachReading: (visit) => { for (const part of found) part.match.eachReading((index, other) => { visit(part.before + index, part.after + other); }); },
+  };
+  const more = asOne.complete ? countWords(asOne.kept) - countWords(byField.kept) : -1;
+  return [...(more <= 0 ? [byField] : []), ...(more >= 0 ? [asOne] : [])];
+}
