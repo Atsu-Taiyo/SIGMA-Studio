@@ -768,14 +768,17 @@ describe("lists whose container two replicas created at once", () => {
     expect(shapeIds(loser)).toEqual(["from_a", "from_b"]);
   });
 
-  it("still removes the figure layer an undone first shape made when nothing else is in it", () => {
+  it("retains the first shape's empty layer for unseen concurrent inserts", () => {
     const doc = new SharedDocument();
     doc.initialize(blankPage(), { sharedDocumentId: "shared-1", epoch: 1 });
     const before = doc.project();
     const history = doc.createUndoManager();
     addShape(doc, "only", 10);
     step(doc, history, "undo");
-    expect(doc.project()).toEqual(before);
+    // An empty list here may already have entries on another replica. Keep the very same Y.Array.
+    expect(doc.project()).toEqual({ ...before, pageLayout: { overlay: { overlaySnapshot: { shapes: [], assets: {} } } } });
+    expect(doc.doc.getMap("placements").has("only")).toBe(false);
+    expect(doc.doc.getMap("entities").has("only")).toBe(false);
     // An ordinary undo marks nothing deleted: the same shape can come back as it was. The record
     // that this client repairs (MISS.md R34) is not part of the undone step.
     expect(doc.doc.getMap("deleted").toJSON()).toEqual({});
