@@ -81,7 +81,9 @@ function room() {
   }
   const a = device("a"), b = device("b");
   function commit(bytes: Uint8Array) {
-    server.prepareUpdate(bytes, parseSigmaDocument).destroy();
+    const candidate = server.prepareUpdate(bytes, parseSigmaDocument);
+    expect(candidate.hasNewlyLostOverlayShapes(server)).toBe(false);
+    candidate.destroy();
     server.applyUpdate(bytes);
   }
   function check(expected: string[]) {

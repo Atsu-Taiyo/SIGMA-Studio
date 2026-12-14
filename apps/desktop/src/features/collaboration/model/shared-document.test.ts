@@ -794,7 +794,7 @@ describe("lists whose container two replicas created at once", () => {
     doc.initialize(blank, { sharedDocumentId: "shared-1", epoch: 1 });
     const history = doc.createUndoManager();
     const empty = { overlaySnapshot: { version: 1, shapes: [], assets: {} } };
-    const layout = (overlay: ObjectValue) => region === "body" ? { overlay } : { [region]: { overlay } };
+    const layout = (overlay: ObjectValue): ObjectValue => region === "body" ? { overlay } : { [region]: { overlay } };
     edit(doc, value => {
       value.pageLayout = { preset: "A3", ...layout({
         updatedAt: "now", overlaySnapshot: { version: 1, shapes: shapes(initial()), assets: {} },

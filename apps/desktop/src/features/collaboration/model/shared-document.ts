@@ -24,6 +24,8 @@ const TRANSFORM = "$sigma:transform";
 const TRANSFORM_FIELDS = ["x", "y", "rotation"] as const;
 const DIMENSION_FIELDS = ["w", "h", "r", "rx", "ry"];
 const OVERLAY_REGIONS = ["body", "header", "footer"] as const;
+const SHAPE_LISTS = new Set(OVERLAY_REGIONS.map(region =>
+  `document/pageLayout/${region === "body" ? "" : region + "/"}overlay/overlaySnapshot/shapes`));
 type Entry = { id: string; token: string };
 type Placement = Entry & { list: string };
 type StackItem = Y.UndoManager["undoStack"][number];
@@ -307,6 +309,39 @@ export class SharedDocument {
     } finally {
       replica?.destroy();
     }
+  }
+
+  /**
+   * Check a candidate before committing it. Skip this check for proven body-text-only writes.
+   * For in-place updates the caller can retain the last accepted lostOverlayShapeIds() instead
+   * of a second document, reusing that baseline through text edits.
+   *
+   * A legacy undo can arrive first: the other writer's entity and placement then arrive
+   * already missing their entry. Compare losses by id, not visible counts or update kinds.
+   */
+  hasNewlyLostOverlayShapes(before: SharedDocument | ReadonlySet<string>): boolean {
+    const lost = this.lostOverlayShapeIds();
+    if (!lost.size) return false;
+    const previous = before instanceof SharedDocument ? before.lostOverlayShapeIds() : before;
+    for (const id of lost) if (!previous.has(id)) return true;
+    return false;
+  }
+
+  /** Unlike repair, detection includes missing lists and writers of every version. */
+  lostOverlayShapeIds(): ReadonlySet<string> {
+    const placements = this.effectivePlacements();
+    const lost = new Set<string>();
+    for (const [id, placement] of placements) {
+      if (
+        SHAPE_LISTS.has(placement.list) && typeof placement.token === "string" &&
+        this.entities.has(id) && !this.deleted.get(id)
+      ) lost.add(id);
+    }
+    for (const path of SHAPE_LISTS) {
+      const list = this.listAt(path);
+      if (list) for (const { id } of this.activeEntries(list, path, placements)) lost.delete(id);
+    }
+    return lost;
   }
 
   /** The entities lost with their container that are listed again, with the list each goes to. */
@@ -744,8 +779,11 @@ export class SharedDocument {
     );
   }
 
-  private activeEntries(array: Y.Array<Stored>, path: string): Entry[] {
-    const placements = this.projectingPlacements ?? this.effectivePlacements();
+  private activeEntries(
+    array: Y.Array<Stored>,
+    path: string,
+    placements = this.projectingPlacements ?? this.effectivePlacements(),
+  ): Entry[] {
     return array.toArray().filter((value): value is Entry => {
       if (
         !isObject(value) ||
