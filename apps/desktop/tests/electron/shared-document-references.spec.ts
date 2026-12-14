@@ -44,12 +44,15 @@ class SharingServer {
   readonly refused: string[] = [];
   /** Answers nothing useful and drops the connections, as a network that went away. */
   down = false;
+  /** The next edits wait until this many people have sent theirs, so that nobody's app knows of another's. */
+  meeting = 0;
   endpoint = "";
   private revision = 1;
   private sequence = 0;
   private readonly server = createServer((request, response) => void this.answer(request, response));
   private readonly sockets = new WebSocketServer({ noServer: true });
   private readonly rooms = new Map<WebSocket, string>();
+  private readonly waiting = new Map<string, () => void>();
 
   add(name: string, content: SigmaDocument["content"]): CatalogNode {
     const node = {
@@ -120,6 +123,12 @@ class SharingServer {
     else if (action === "sync") json({ update: toBase64(document.difference(fromBase64(body.vector))), role: "editor", epoch: 1, protocol: 1 });
     else if (action === "members" || action === "backups") json([]);
     else if (action === "updates") {
+      if (this.meeting > 0) await new Promise<void>((resolve) => {
+        this.waiting.set(account, resolve);
+        if (this.waiting.size < this.meeting) return;
+        this.meeting = 0;
+        this.waiting.forEach((goOn) => goOn());
+      });
       const operations = (body.operations as { operationId: string; update: string; kind: string }[]).map((operation) => ({ ...operation, bytes: fromBase64(operation.update) }));
       // As the real one: the batch counts by what it ends with, and only then operation by operation.
       const whole = new SharedDocument(document.snapshot());
@@ -466,6 +475,8 @@ test("a reference in a shared material survives editing, undo, copying and two p
       await expect(device.block("p_body")).toContainText(`@${ANSWER}`);
     }
     expect(referenceIds(now())).toHaveLength(before);
+    expect(server.refused).toEqual([]);
+    server.meeting = 2;
     server.down = false;
     for (const device of [first, second]) await device.page.evaluate(() => window.dispatchEvent(new Event("online")));
     await expect.poll(() => referenceIds(now()).length, { timeout: 90_000 }).toBe(before + 1);
@@ -476,6 +487,8 @@ test("a reference in a shared material survives editing, undo, copying and two p
       await expect(device.block("p_body")).toHaveText(body, { timeout: 60_000 });
       await device.saved();
     }
+    // The server takes one of the two, and the other once its app has told the references apart (MISS.md R37).
+    expect(server.refused.splice(0)).toEqual(["Error: DUPLICATE_ID"]);
     await second.page.screenshot({ path: testInfo.outputPath("03-two-people.png") });
 
     // Started again, both devices show the same material, and every reference in it opens.
