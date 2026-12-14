@@ -73,7 +73,9 @@ export function chemicalStructureLayout(spec: ChemicalStructureSpec) {
     const { box, labels: runs } = atomLabel(node);
     labels.push(...runs);
     nodes.set(node.key, { node, box: node.label ? box : undefined });
-    if (node.charge) label(chargeText(node.charge), box.right + 2, node.y - 10);
+    // Keep the superscript tucked against the last glyph. Only a pair on the
+    // right puts an upper dot in that space. A single dot is on the midline.
+    if (node.charge) label(chargeText(node.charge), box.right, node.y - (node.electrons?.right === 2 ? 10 : 5));
     if (!node.electrons) continue;
     const cx = (box.left + box.right) / 2;
     for (const side of ["left", "right", "top", "bottom"] as const) {

@@ -73,6 +73,18 @@ it("centres ordinary doubles and shortens only the inside stroke of a ring", () 
   }
 });
 
+it("keeps an atomic charge close unless the upper right dot needs clearance", () => {
+  for (const right of [0, 1, 2] as const) {
+    const { labels: [atom, charge], dots } = layout.chemicalStructureLayout({
+      ...spec, nodes: [{ key: "ion", label: "Ca", x: 30, y: 30, charge: 2, electrons: { top: 2, right } }], bonds: [],
+    });
+    expect(charge.text).toBe("2+");
+    expect(charge.x).toBeCloseTo(atom.x + atom.width);
+    expect(charge.y).toBe(right === 2 ? 20 : 25);
+    for (const dot of dots.filter(dot => dot.x > charge.x)) expect(charge.y).toBeLessThan(dot.y - dot.r);
+  }
+});
+
 it("fits edge charges, paired and single dots, and treats reaction conditions as text", () => {
   const sample: ChemicalStructureSpec = {
     ...spec, nodes: [{ key: "a", label: "O", x: 0, y: 0, charge: -2,
