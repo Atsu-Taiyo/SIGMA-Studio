@@ -827,6 +827,7 @@ export const editor = {
     },
   },
   figureCopy: {
+    exportWarning: "この版で表示できない図は書き出されません。すべての図を書き出すには Sigma Studio を更新してください。",
     title: "一部の図を除いてコピーしますか？",
     warning: "この版で表示できない図はコピーに含まれません。コピーは編集できます。元の教材にはすべての図が残ります。",
     confirm: "図を除いてコピー",

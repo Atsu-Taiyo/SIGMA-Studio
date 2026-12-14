@@ -3209,6 +3209,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const reanchorOverlay = (overlay: PageOverlay) => writeOverlay(overlay, { history: "coalesce" });
 
   const { format: printFormat, previewOpen, setPreviewOpen, pdfExporting, exportedFile, setExportedFile, pdfExportError, dismissPdfExportError, printPreviewRenderState, setPrintPreviewRenderState, openPrintPreview, exportPdf, openPrintWindow } = useDocumentPrintController({
+    figureWarning: figureWarning ? tEditor("figureCopy.exportWarning") : null,
     isDesktopApp,
     isEmbedded,
     getDocument: getCurrentSessionDocument,

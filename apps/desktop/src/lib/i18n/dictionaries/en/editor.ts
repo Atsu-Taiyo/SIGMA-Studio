@@ -763,6 +763,7 @@ export const editor = {
     },
   },
   figureCopy: {
+    exportWarning: "The export omits figures this version cannot display. Update Sigma Studio to include all figures.",
     title: "Create a copy without some figures?",
     warning: "The editable copy will omit figures this version cannot display. The original will keep all its figures.",
     confirm: "Copy without these figures",

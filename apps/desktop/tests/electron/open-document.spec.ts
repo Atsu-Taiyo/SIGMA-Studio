@@ -169,6 +169,19 @@ test("keeps an unknown figure read-only through quit and only edits a confirmed 
     await page.keyboard.type("ORIGINAL_EDIT");
     await page.keyboard.press("ControlOrMeta+s");
     await expect(body).not.toContainText("ORIGINAL_EDIT");
+    const pdf = testInfo.outputPath("preview.pdf");
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+    }, pdf);
+    await menu.click();
+    await page.getByRole("menuitem", { name: "エクスポート" }).hover();
+    await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+    const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
+    await expect(preview.getByTestId("figure-problems")).toContainText("図は書き出されません");
+    await preview.getByRole("button", { name: "PDF保存", exact: true }).click({ timeout: 60_000 });
+    const saved = page.getByRole("dialog", { name: "PDFを保存しました" });
+    await expect(saved.getByTestId("saved-figure-problems")).toContainText("図は書き出されません", { timeout: 60_000 });
+    expect(readFileSync(pdf).subarray(0, 5).toString()).toBe("%PDF-");
     await app.close();
     app = undefined;
     expect(readFileSync(managed, "utf8")).toBe(before);
@@ -189,7 +202,7 @@ test("keeps an unknown figure read-only through quit and only edits a confirmed 
     await exportCopy();
     const confirmation = reopened.getByRole("dialog", { name: "一部の図を除いてコピーしますか？" });
     await expect(confirmation).toContainText("コピーに含まれません");
-    await reopened.screenshot({ path: testInfo.outputPath("confirm-copy.png") });
+    await reopened.screenshot({ path: testInfo.outputPath("confirm-copy.png"), animations: "disabled" });
     await confirmation.getByRole("button", { name: "キャンセル" }).click();
     await expect(confirmation).toHaveCount(0);
     expect(existsSync(exported)).toBe(false);
