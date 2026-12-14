@@ -178,8 +178,13 @@ it("text that is still being converted is not read", async () => {
   const editor = await selectLess();
   await act(async () => { editor.view.dom.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
   const { domObserver } = editor.view as unknown as { domObserver: { flush(): void } };
+  expect(editor.view.composing).toBe(true);
+  const dispatch = vi.spyOn(editor.view, "dispatch");
   const read = vi.spyOn(domObserver, "flush");
-  await act(async () => showHeadingNumber("2"));
+  // Measure only the heading refresh. Yielding to timers here can also count the
+  // independent flush ProseMirror's DOMObserver.stop schedules after 20 ms.
+  act(() => showHeadingNumber("2"));
+  expect(dispatch).toHaveBeenCalled();
   expect(read).not.toHaveBeenCalled();
 });
 
