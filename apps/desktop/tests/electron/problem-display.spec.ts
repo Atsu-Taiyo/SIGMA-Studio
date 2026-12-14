@@ -497,7 +497,10 @@ const SECRETS = {
 } as const;
 const placesOf = (text: string) => Object.entries(SECRETS).flatMap(([place, value]) => text.includes(value) ? [place] : []);
 
-/** 見える問題文の式と、隠す内容 (解答とコメント欄、または非表示の図形) のあちこちに値を置いた教材。 */
+/**
+ * 見える問題文の式と、隠す内容 (解答とコメント欄、または非表示の図形) のあちこちに値を置いた教材。
+ * 短い答えがマクロを使うと、それだけで「隠れている」になる。ほかの隠し方を確かめる教材では、値をそのまま書く。
+ */
 function secretDocument(hidden: "areas" | "shape" | "none"): SigmaDocument {
   const raw = String.raw;
   const math = (id: string, tex: string) => ({ type: "mathInline" as const, id: `${id}_math`, display: "inline" as const, tex });
@@ -514,7 +517,7 @@ function secretDocument(hidden: "areas" | "shape" | "none"): SigmaDocument {
       raw`\newcommand{\answer}{${SECRETS.マクロの定義}}`, raw`\newcommand{\answer@key}{${SECRETS["@ を含む名前の定義"]}}`, raw`\newcommand{\blankbox}[1]{\boxed{\quad}}`,
     ].join("\n") },
     content: [{
-      type: "problem", id: "q1", tags: [], lead: [], answer: { type: "math", expected: raw`\answer@key=${SECRETS.短い答え}` },
+      type: "problem", id: "q1", tags: [], lead: [], answer: { type: "math", expected: hidden === "none" ? raw`\answer@key=${SECRETS.短い答え}` : SECRETS.短い答え },
       prompt: [
         paragraph("q1_prompt", "問題文BRAVO"),
         formula("comment", `x=1 % ${SECRETS.式のコメント}`), formula("dropped_comment", `\\blankbox{% ${SECRETS.捨てる引数のコメント}\n}+1`),
