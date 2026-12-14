@@ -1,0 +1,144 @@
+// @vitest-environment happy-dom
+import type { Editor } from "@tiptap/core";
+import { act, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import * as Y from "yjs";
+
+import { SharedDocument } from "@/features/collaboration/model/shared-document";
+import { toBase64 } from "@/features/collaboration/model/protocol";
+import { richText } from "@/features/collaboration/model/rich-text";
+import type { ObjectValue } from "@/features/collaboration/model/value";
+import type { CollaborationBridge, PresenceParticipant } from "@/features/collaboration/model/bridge";
+import { RendererDocumentSession } from "@/features/collaboration/renderer/session";
+import type { TextFlowBlock } from "@/features/text-editing";
+import { createBlankDocument } from "@/lib/blank-document";
+import { setAppLocale } from "@/lib/i18n/react";
+import { DocumentSessionContext } from "./document-session-context";
+import { clearTextRunSpan, getTextRunEditors } from "./text-flow/text-run-span";
+import { TextFlowEditor } from "./TextFlowEditor";
+
+/**
+ * The browser moves the selection at once and tells ProseMirror a frame later. What a peer did in between put the old
+ * selection back, and the next key deleted text that was no longer selected (0.552.0 and before). Here the browser
+ * never tells (`selectionchange` is held back), so every path has to read the selection by itself.
+ */
+let root: Root;
+let container: HTMLDivElement;
+let peer: SharedDocument;
+let session: RendererDocumentSession;
+let showHeadingNumber: (number: string) => void;
+let restore: (direction: "undo" | "redo") => void;
+const holdBack = (event: Event) => event.stopImmediatePropagation();
+const text = (id: string) => richText(peer.getRichFragment(id, "children")!);
+
+beforeEach(() => {
+  setAppLocale("ja");
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  peer = new SharedDocument();
+  peer.initialize(JSON.parse(JSON.stringify({ ...createBlankDocument(), content: [
+    { type: "heading", id: "h", level: 1, children: [{ type: "text", text: "見出し" }] },
+    { type: "paragraph", id: "p", children: [{ type: "text", text: "この文を選ぶ。" }] },
+  ] })) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+  session = new RendererDocumentSession(
+    { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: peer.project().docId as string, localFileId: "file" }, state: toBase64(peer.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
+    { update: vi.fn(async () => {}), presence: vi.fn(async () => {}), flush: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+  );
+  session.setActive(true);
+});
+afterEach(() => {
+  window.removeEventListener("selectionchange", holdBack, true);
+  clearTextRunSpan();
+  act(() => root.unmount());
+  container.remove();
+  session.destroy();
+  peer.destroy();
+});
+
+function Body() {
+  const [current, setCurrent] = useState(() => session.project());
+  const [number, setNumber] = useState("1");
+  showHeadingNumber = setNumber;
+  restore = (direction) => setCurrent(session.restore(direction)!);
+  useState(() => session.subscribe(() => setCurrent(session.project())));
+  return <DocumentSessionContext.Provider value={session}><TextFlowEditor
+    blocks={current.content as TextFlowBlock[]} selectedId={null} historyRevision={0} onSelect={() => {}}
+    headingNumbers={{ h: number }} textRunGroupId="body" textRunUnitId="unit" textRunScopeId="document" textRunOrder={0}
+    onChange={(_ids, content) => setCurrent(session.change(session.project(), { ...session.project(), content }))}
+  /></DocumentSessionContext.Provider>;
+}
+/** The whole sentence is selected, and ProseMirror knows. Then the user selects only `この文`, and it does not know yet. */
+async function selectLess(): Promise<Editor> {
+  await act(async () => root.render(<Body />));
+  const [{ editor }] = getTextRunEditors("body");
+  const start = editor.state.doc.firstChild!.nodeSize + 1;
+  await act(async () => { editor.view.focus(); editor.commands.setTextSelection({ from: start, to: start + 7 }); });
+  expect(selectedText(editor)).toBe("この文を選ぶ。");
+  window.addEventListener("selectionchange", holdBack, true);
+  const node = [...editor.view.dom.querySelector('[data-sigma-doc-id="p"]')!.childNodes].find((child) => child.nodeType === Node.TEXT_NODE)!;
+  window.getSelection()!.setBaseAndExtent(node, 0, node, 3);
+  expect(selectedText(editor)).toBe("この文を選ぶ。");
+  return editor;
+}
+const selectedText = ({ state }: Editor) => state.doc.textBetween(state.selection.from, state.selection.to, "|");
+function peerEdits(edit: () => void): void {
+  const vector = peer.vector();
+  peer.doc.transact(edit);
+  session.receive({ type: "update", fileId: "file", epoch: 1, update: toBase64(peer.difference(vector)), identity: { actorId: "peer", operationId: "edit", kind: "manual" } });
+}
+
+it("a peer's edit leaves the selection the user has just made, and typing replaces only that", async () => {
+  const editor = await selectLess();
+  await act(async () => peerEdits(() => { text("h").insert(0, "新しい"); text("p").insert(0, "★"); }));
+  expect(selectedText(editor)).toBe("この文");
+  expect(window.getSelection()!.toString()).toBe("この文");
+  expect(session.getSelection()).toEqual({ anchor: expect.objectContaining({ blockId: "p", offset: 1 }), head: expect.objectContaining({ blockId: "p", offset: 4 }) });
+
+  await act(async () => { editor.commands.insertContent("これ"); });
+  expect(editor.state.doc.textContent).toBe("新しい見出し★これを選ぶ。");
+});
+
+it("a peer's caret leaves it", async () => {
+  const editor = await selectLess();
+  const caret = toBase64(Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(text("p"), 5, -1)));
+  await act(async () => session.receive({ type: "roster", fileId: "file", ownClientId: "own", participants: [
+    { clientId: "other", actorId: "peer", role: "editor", profile: { actorId: "peer" }, state: { blockId: "p", selection: { anchor: caret, head: caret, anchorBlockId: "p", headBlockId: "p" } } } as unknown as PresenceParticipant,
+  ] }));
+  expect(container.querySelector(".session-peer-caret")).not.toBeNull();
+  expect(selectedText(editor)).toBe("この文");
+  expect(window.getSelection()!.toString()).toBe("この文");
+});
+
+it("what is drawn again later for the text, such as a number or a page break, leaves it", async () => {
+  const editor = await selectLess();
+  await act(async () => showHeadingNumber("2"));
+  expect(selectedText(editor)).toBe("この文");
+  expect(window.getSelection()!.toString()).toBe("この文");
+});
+
+it("undo and redo leave it", async () => {
+  await act(async () => root.render(<Body />));
+  const [{ editor }] = getTextRunEditors("body");
+  await act(async () => { editor.view.focus(); editor.commands.insertContentAt(1, "自分の"); });
+  expect(editor.state.doc.firstChild!.textContent).toBe("自分の見出し");
+  for (const [direction, heading] of [["undo", "見出し"], ["redo", "自分の見出し"]] as const) {
+    window.removeEventListener("selectionchange", holdBack, true);
+    await selectLess();
+    await act(async () => restore(direction));
+    expect(editor.state.doc.firstChild!.textContent).toBe(heading);
+    expect(selectedText(editor)).toBe("この文");
+    expect(window.getSelection()!.toString()).toBe("この文");
+  }
+});
+
+it("text that is still being converted is not read", async () => {
+  const editor = await selectLess();
+  await act(async () => { editor.view.dom.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+  const { domObserver } = editor.view as unknown as { domObserver: { flush(): void } };
+  const read = vi.spyOn(domObserver, "flush");
+  await act(async () => showHeadingNumber("2"));
+  expect(read).not.toHaveBeenCalled();
+});
