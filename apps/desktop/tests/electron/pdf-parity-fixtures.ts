@@ -1,4 +1,5 @@
 import { CHEMISTRY } from "../helpers/chemistry";
+import { structureSamples } from "./chemical-structure-fixtures";
 import { createCanvas } from "@napi-rs/canvas";
 import { createGraph3DSpecPreset, createSolidEdgeDash, getGraph3DPreviewSourceHash, GRAPH_BOUNDS_MODE } from "@/features/drawing";
 import type { InlineNode, OverlayAsset, OverlayShape, ParagraphNode, SigmaDocument } from "@/features/document";
@@ -345,6 +346,15 @@ export function chemistryParityMaterial(): SigmaDocument {
       flow: { type: "columns", columnCount: 1, columnGapMm: 8 },
     },
   };
+}
+
+export function structureParityMaterial(): SigmaDocument {
+  const doc = chemistryParityMaterial();
+  doc.docId = "pdf_parity_structures";
+  doc.metadata.title = "構造式と電子式";
+  doc.content = [paragraph("structures", [text("構造式と電子式", { fontSize: 15, marks: ["bold"] })])];
+  doc.pageLayout!.overlay = { overlaySnapshot: { version: 1, shapes: structureSamples(), assets: {} } };
+  return doc;
 }
 
 export { BENCHMARK_TIKZ, pdfBenchmarkFixture };

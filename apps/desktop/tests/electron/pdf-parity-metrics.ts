@@ -516,7 +516,15 @@ export async function captureEditorPages(
         if (rects.length === 1) {
           const first = matchingRects[0];
           const top = first.top - pageTop;
-          const baselineY = top + first.height * ascentRatio;
+          // Structure labels are single-baseline SVG text, scaled by the diagram's
+          // viewBox. Read that baseline directly instead of estimating it from an
+          // HTML line box that mixes KaTeX and Japanese fallback font metrics.
+          const svgText = parent instanceof SVGTextElement && parent.closest(".chemical-structure-svg") ? parent : null;
+          const transform = svgText?.getScreenCTM();
+          const svgBaseline = svgText && transform && svgText.getNumberOfChars()
+            ? svgText.getStartPositionOfChar(0).matrixTransform(transform).y - pageTop
+            : undefined;
+          const baselineY = svgBaseline ?? top + first.height * ascentRatio;
           const chars: Array<{ ch: string; x: number; width: number; baselineY: number }> = [];
           const visibleCodepoints = Array.from(trimmed.replace(/[\s\u200b\u3000]+/g, ""));
           if (visibleCodepoints.length === 1) {
@@ -544,7 +552,7 @@ export async function captureEditorPages(
                 ch,
                 x: chRect.left - pageLeft,
                 width: chRect.width,
-                baselineY: (chRect.top - pageTop) + chRect.height * ascentRatio,
+                baselineY: svgBaseline ?? (chRect.top - pageTop) + chRect.height * ascentRatio,
               });
             }
           }
