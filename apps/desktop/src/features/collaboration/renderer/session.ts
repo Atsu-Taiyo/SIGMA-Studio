@@ -1,4 +1,7 @@
 import { getDesktopBridge } from "@/lib/desktop-bridge";
+import { createCurrentLocaleTranslator } from "@/lib/i18n";
+import { DocumentChangeRefused } from "@/features/document-session/contracts";
+import { hasUnsupportedFigures } from "../model/unsupported-figures";
 import * as Y from "yjs";
 import type { SigmaDocument } from "@/features/document";
 import type {
@@ -265,6 +268,9 @@ export class RendererDocumentSession implements DocumentSession {
   /** Writes all of the change, or throws and leaves the document, what is sent and the undo steps as they were (MISS.md R39). */
   change(before: SigmaDocument, after: SigmaDocument, { derived = false }: { derived?: boolean } = {}): SigmaDocument {
     if (!this.writable) throw new Error("READ_ONLY");
+    if (hasUnsupportedFigures(after)) {
+      throw new DocumentChangeRefused(createCurrentLocaleTranslator("chrome")("collaboration.chemicalStructureUnsupported"));
+    }
     const { selection } = this;
     const addedAssetIds: string[] = [];
     try {

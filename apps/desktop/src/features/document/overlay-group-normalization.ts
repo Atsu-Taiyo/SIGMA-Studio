@@ -290,6 +290,7 @@ function getShapeSelectionBounds(shape: OverlayShape): OverlayBounds {
     shape.type === "image" ||
     shape.type === "callout" ||
     shape.type === "tableShape" ||
+    shape.type === "chemicalStructureShape" ||
     shape.type === "chartShape"
   ) {
     return { x: shape.x, y: shape.y, w: shape.props.w, h: shape.props.h };

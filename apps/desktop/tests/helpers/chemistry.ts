@@ -1,3 +1,14 @@
+import type { OverlayChemicalStructureShape } from "@/features/document";
+
+export const methanol: OverlayChemicalStructureShape = {
+  id: "source_chemistry", type: "chemicalStructureShape", x: 20, y: 30,
+  props: { w: 120, h: 60, spec: {
+    version: 1, width: 120, height: 60,
+    nodes: [{ key: "a", x: 25, y: 30, label: "H3C", attachment: "last" }, { key: "b", x: 90, y: 30, label: "OH" }],
+    bonds: [{ key: "ab", from: "a", to: "b", order: 1 }],
+  } },
+};
+
 /** Shared by editor, viewer, saved PDF and LuaLaTeX checks. SVG arrows have no text. */
 export const CHEMISTRY_CASES = [
   ["H2O", "H2O"],

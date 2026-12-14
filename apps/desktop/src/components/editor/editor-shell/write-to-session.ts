@@ -1,6 +1,6 @@
 import { quoteNames } from "@/components/editor/overlay-canvas/graph3d-still-problems";
 import { normalizeOverlaySnapshot, listNewText, type SigmaDocument } from "@/features/document";
-import type { DocumentSession } from "@/features/document-session/contracts";
+import { DocumentChangeRefused, type DocumentSession } from "@/features/document-session/contracts";
 import { collectOverlayShapeOutline } from "@/lib/document-tree";
 import { countPerformanceEvent } from "@/lib/performance";
 import { areStructurallyEqual } from "@/lib/structural-equality";
@@ -30,7 +30,7 @@ export function writeToSession(
     countPerformanceEvent(SESSION_WRITE_FAILED_COUNTER);
     console.error("Failed to write a change to the shared material.", error);
     // After the command that made the change, which says at its end that it is done.
-    if (announce) queueMicrotask(() => announce(describeFailedWrite(current, next)));
+    if (announce) queueMicrotask(() => announce(error instanceof DocumentChangeRefused ? error.message : describeFailedWrite(current, next)));
     return undefined;
   }
 }

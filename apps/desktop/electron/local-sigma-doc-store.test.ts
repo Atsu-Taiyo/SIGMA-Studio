@@ -12,6 +12,7 @@ import {
 } from "./local-sigma-doc-store";
 import { readBlockHashRevisions } from "./block-hash-sidecar";
 import { createBlankDocument } from "@/lib/blank-document";
+import { methanol } from "../tests/helpers/chemistry";
 import { sampleDocument } from "@/lib/sample-document";
 import { ensurePageLayout } from "@/features/document";
 import { createTableShapeProps } from "@/components/editor/overlay-canvas/shapes/table";
@@ -758,6 +759,22 @@ describe("LocalSigmaDocStore", () => {
     expect(workspace.layout.groups).toHaveLength(1);
     expect(workspace.layout.groups[0].tabs).toEqual([{ id: `document:${first.fileId}`, kind: "document", fileId: first.fileId }]);
     expect(workspace.layout.root).toEqual({ kind: "group", groupId: "group-1" });
+  });
+
+  it("keeps chemical structures on disk when only the title is edited after opening", async () => {
+    const document = createBlankDocument("化学");
+    await store.initializeWorkspace({ initialDocument: document });
+    const [file] = await store.listFiles();
+    const documentPath = path.join(userDataDir, "data", file.documentPath!);
+    document.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [methanol] } };
+    await fs.writeFile(documentPath, JSON.stringify(document));
+    const opened = await store.loadDocumentWithRecovery(file.fileId);
+    if (!opened.ok) throw new Error(opened.error);
+    expect(opened.recoveryIssues).toEqual([]);
+    opened.document.metadata.title = "メタノール";
+    expect(await store.saveDocument(file.fileId, opened.document, { expectedRevision: opened.revision })).toMatchObject({ ok: true });
+    const saved = JSON.parse(await fs.readFile(documentPath, "utf8"));
+    expect(saved.pageLayout.overlay.overlaySnapshot.shapes).toEqual([methanol]);
   });
 
   it("loads the valid portion of a document and deduplicates an exact recovery backup", async () => {

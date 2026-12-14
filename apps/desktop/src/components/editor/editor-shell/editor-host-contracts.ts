@@ -60,6 +60,7 @@ export interface EditorAssistanceServices {
 }
 
 export interface EditorHostServices {
+  chemicalInsertionEnabled?: boolean;
   assistance: EditorAssistanceServices;
 }
 export type { AiEditPreviewState } from "@/features/ai-edit";

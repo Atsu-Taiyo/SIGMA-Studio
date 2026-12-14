@@ -12,6 +12,8 @@ import { SharedDocument as SharedDocument0547 } from "../../../../tests/fixtures
 import type { CollaborationBridge } from "../model/bridge";
 import { fitPresenceStateToWireBudget, RendererDocumentSession } from "./session";
 import { MAX_PRESENCE_MESSAGE_BYTES } from "../model/presence";
+import { methanol } from "../../../../tests/helpers/chemistry";
+import { DocumentChangeRefused } from "@/features/document-session/contracts";
 
 const sessions: RendererDocumentSession[] = [];
 afterEach(() => {
@@ -19,6 +21,28 @@ afterEach(() => {
   vi.useRealTimers();
 });
 const imageSource = "data:image/png;base64,iVBORw0KGgo=";
+
+it.each(["body", "header", "footer"])("refuses a pasted chemical structure in the %s before changing local state", async region => {
+  const document = createBlankDocument();
+  const peer = new SharedDocument();
+  peer.initialize(JSON.parse(JSON.stringify(document)), { sharedDocumentId: "shared", epoch: 1 });
+  const update = vi.fn();
+  const session = new RendererDocumentSession(
+    { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(peer.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
+    { update, presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+  );
+  sessions.push(session);
+  peer.destroy();
+  const before = session.project();
+  const after = structuredClone(before);
+  const layout = after.pageLayout!;
+  const target = region === "body" ? layout : region === "header" ? layout.header! : layout.footer!;
+  target.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [methanol] } };
+  expect(() => session.change(before, after)).toThrow(DocumentChangeRefused);
+  await Promise.resolve();
+  expect(session.project()).toEqual(before);
+  expect(update).not.toHaveBeenCalled();
+});
 
 it("follows local forward/reverse selections through peer edits, queued composition and echoes", () => {
   const document = createBlankDocument();

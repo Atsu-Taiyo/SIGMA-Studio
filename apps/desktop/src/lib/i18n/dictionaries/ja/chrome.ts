@@ -16,6 +16,7 @@ export const chrome = {
     cancel: "キャンセル", open: "確認して開く", openExternal: "確認して外部アプリで開く",
   },
   collaboration: {
+    chemicalStructureUnsupported: "共有サーバーがまだ化学構造式に対応していないため、操作を取り消しました。",
     agentTokens: {
       title: "エージェント用トークン",
       description: "ボットが共有教材へアクセスするためのトークンを管理します。",
@@ -578,6 +579,10 @@ export const chrome = {
     graph3d: {
       label: "3D教材",
       tooltip: "3D教材を挿入",
+    },
+    chemistry: {
+      label: "構造式",
+      title: "化学構造式を挿入",
     },
     table: {
       label: "表",

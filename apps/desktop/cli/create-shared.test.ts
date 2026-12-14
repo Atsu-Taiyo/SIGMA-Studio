@@ -11,6 +11,7 @@ import { describeFailure } from "./server-failure";
 import { createShared } from "./create-shared";
 import { runSigma } from "./sigma";
 import { readSkill } from "./skill";
+import { methanol } from "../tests/helpers/chemistry";
 
 const owner: AgentIdentity = { access: "write", tokenId: randomUUID(), userId: randomUUID(), label: "test",
   canCreate: true, expiresAt: "2030-01-01T00:00:00Z", nodeIds: null, serverRevision: "fixture" };
@@ -43,6 +44,14 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   await rm(directory, { force: true, recursive: true });
+});
+
+it("refuses chemical structures before reserving a shared material", async () => {
+  const document = createBlankDocument();
+  document.pageLayout!.overlay = { overlaySnapshot: { version: 1, shapes: [methanol], assets: {} } };
+  await expect(createShared(new AgentClient(token), owner, directory, "document", { title: "化学", document }))
+    .rejects.toMatchObject({ code: "CHEMICAL_STRUCTURE_SHARING_UNSUPPORTED" });
+  expect(routes).toEqual([]);
 });
 
 it("requires an explicit creation grant and distinguishes a legacy server", async () => {
