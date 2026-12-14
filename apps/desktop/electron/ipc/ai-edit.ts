@@ -10,6 +10,7 @@ import { setValidationLocale } from "@/lib/ai/validation-locale";
 import { createTranslator } from "@/lib/i18n";
 import { resolveDesktopPromptLocale } from "../desktop-settings";
 import { runAiEditForIpc } from "../ai-edit";
+import { withFigureReadOnlyWarning } from "../ai-edit-shared";
 import { LocalAiEditChatRoomStore } from "../ai-edit-chat-room-store";
 import { resolveAiEditProvider, type AiEditProvider } from "../ai-edit-provider";
 import { clearVisualSessionStateFiles, LocalAiEditRunContextStore, prepareAiEditRunContext } from "../ai-edit-run-context";
@@ -271,7 +272,7 @@ export function registerAiEditIpc(deps: RegisterAiEditIpcDeps): void {
         locale,
         visibleFileIds: new Set((await localSigmaDocStore.listFiles()).filter(file => file.workspaceId === workspaceIdForAiResources && !file.sharing && !file.sharingPending).map(file => file.fileId)),
       }) : baseResources;
-      const result = provider === "claude"
+      const runResult = provider === "claude"
         ? await (async () => {
             // Claude is 1-turn-per-spawn and takes its MCP config as a
             // `--mcp-config` CLI arg per turn (not a shared static file), so
@@ -403,10 +404,7 @@ export function registerAiEditIpc(deps: RegisterAiEditIpcDeps): void {
             },
             runAiEditForIpc,
           );
-      if (figureWarning && result.status !== "cancelled") {
-        if (result.status === "draft") throw new Error(figureWarning);
-        result.draft.summary = `${figureWarning}\n\n${result.draft.summary}`;
-      }
+      const result = figureWarning ? withFigureReadOnlyWarning(runResult, figureWarning) : runResult;
       if (proposalSnapshotId) {
         if (result.status === "cancelled") {
           await localMcpProposalStore.rollbackProposalRunSnapshot(proposalSnapshotId);
