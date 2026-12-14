@@ -762,6 +762,11 @@ export const editor = {
       shell: "Shell",
     },
   },
+  figureCopy: {
+    title: "Create a copy without some figures?",
+    warning: "The editable copy will omit figures this version cannot display. The original will keep all its figures.",
+    confirm: "Copy without these figures",
+  },
   importNotice: {
     title: "Import result",
     editableElements: "If text, formulas, tables, and shapes were imported as editable elements using the original page positions, select them with Ctrl-click (⌘-click on Mac), then double-click text or formulas to edit.",

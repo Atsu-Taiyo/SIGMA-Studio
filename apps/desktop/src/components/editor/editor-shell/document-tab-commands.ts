@@ -88,7 +88,7 @@ export async function closeWorkspaceDocumentTab(
     const removeIfUntouched = async (save: () => Promise<boolean>): Promise<boolean> => {
       if (!(await save())) return true;
       const loaded = await loadDocumentByFileIdWithRecovery(fileId);
-      if (!(untouchedNewDocumentsRef.current.has(fileId) && loaded.ok
+      if (!(untouchedNewDocumentsRef.current.has(fileId) && loaded.ok && !loaded.readOnlyReason
         && isUntouchedNewDocument(initialDraft, loaded.document)
         && (fileId !== activeFileIdRef.current || isUntouchedNewDocument(initialDraft, documentRef.current))
         && (!canCleanupUntouchedDocument || await canCleanupUntouchedDocument(fileId)))) {
