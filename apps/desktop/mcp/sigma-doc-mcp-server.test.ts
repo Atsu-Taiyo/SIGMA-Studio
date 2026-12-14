@@ -2411,6 +2411,7 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
       fileId,
       blockId: "p_source_note",
       block: { type: "paragraph", id: "p_source_note", children: [{ type: "text", text: "更新済みの出典" }] },
+      discardFormatting: true,
       expectedRevision: 1,
     })));
     expect(result.ok).toBe(true);
@@ -2534,6 +2535,7 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
       fileId,
       blockId: "p_source_note",
       block: { type: "paragraph", id: "p_source_note", children: [{ type: "text", text: "更新済みの出典" }] },
+      discardFormatting: true,
       expectedRevision: saved.revision,
     })));
 
@@ -2841,6 +2843,7 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
       fileId,
       targetId: "problem_complex_square_product_range",
       prompt: [{ id: "ai_prompt_updated", text: "更新後の問題文" }],
+      discardFormatting: true,
       expectedRevision: 1,
     })));
     expect(result.ok).toBe(true);

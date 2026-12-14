@@ -33,7 +33,8 @@ import {
   formatInlineNodeRange,
   inlineNodesReferenceLength,
   isGraph3DSpec,
-  listDroppedPresentation,
+  listDroppedByRewrite,
+  listInlineFields,
   isValidOverlaySnapshot,
   isWhiteboardPageLayout,
   migrateLegacyGraphShapeToPlotBounds,
@@ -42,6 +43,7 @@ import {
   normalizeOverlaySnapshot,
   overlayTextSizeToPx,
   PROBLEM_AREA_ORDER,
+  rewriteInlineFields,
   rewriteInlineNodeRange,
   settleInlineNode,
   type SigmaTableBorderStyle,
@@ -97,8 +99,8 @@ import {
   type GraphPoint,
   type GraphPointLabelPlacement,
   type GraphViewBox,
-  type InlineBlock,
   type InlineNode,
+  type InlineRewrite,
   type InlineTextFields,
   type MathInlineNode,
   type TextInlineNode,
@@ -538,12 +540,16 @@ export const DraftInsertBodyContentArgsSchema = z.object({
 
 export const SpaceAfterInputSchema = z.number().min(0).max(MAX_BLOCK_SPACE_AFTER_PX);
 
+/** Says that a rewrite may take off the references and the formatting it would otherwise stop for (`describeDropped`). */
+const DiscardFormattingSchema = z.boolean().optional();
+
 export const DraftUpdateRichContentArgsSchema = z.object({
   targetId: z.string().min(1).optional(),
   spaceAfterPx: SpaceAfterInputSchema.optional(),
   text: z.string().optional(),
   runs: z.array(z.union([z.string(), LooseRecordSchema])).min(1).optional(),
   pagination: PaginationInputSchema.nullable().optional(),
+  discardFormatting: DiscardFormattingSchema,
 }).refine((value) => !(value.text !== undefined && value.runs !== undefined), {
   error: () => tv("tools.updateRichContent1"),
 }).refine((value) => value.text !== undefined || value.runs !== undefined || value.pagination !== undefined || value.spaceAfterPx !== undefined, {
@@ -588,12 +594,10 @@ export const DraftReplaceInlineTextArgsSchema = z.object({
     z.string(),
     z.array(z.union([z.string(), LooseRecordSchema])).min(1),
   ]),
+  discardFormatting: DiscardFormattingSchema,
 }).strict().refine((value) => value.to >= value.from, {
   error: () => tv("tools.replaceInlineText1"),
 });
-
-/** Says that a rewrite may take off the references and the formatting it would otherwise stop for (`assertNothingDropped`). */
-const DiscardFormattingSchema = z.boolean().optional();
 
 export const DraftUpdateBlockArgsSchema = z.object({
   targetId: z.string().min(1).optional(),
@@ -1304,7 +1308,7 @@ function draftFormatInline(session: SigmaDocAgentSession, rawArgs: Record<string
     summary: tv("tools.draftFormatInline4"),
     targetId,
     replacementBlock,
-  }, [targetId]);
+  }, [targetId], true);
 }
 
 function draftReplaceInlineText(session: SigmaDocAgentSession, rawArgs: Record<string, unknown>): SigmaDocAgentToolResult {
@@ -1327,7 +1331,7 @@ function draftReplaceInlineText(session: SigmaDocAgentSession, rawArgs: Record<s
     : writtenInlineNodes(args.replacement);
   const replacementBlock = normalizeRichBlockMath({
     ...current,
-    children: rewriteInlineRange(createIdAssignment(session, args), current.children, args.from, args.to, replacementChildren),
+    children: rewriteInlineRange(createIdAssignment(session, args), current.children, args.from, args.to, replacementChildren, args.discardFormatting),
   });
   assertTypedMathRunsPreserved(
     typeof args.replacement === "string" ? undefined : args.replacement,
@@ -1339,7 +1343,7 @@ function draftReplaceInlineText(session: SigmaDocAgentSession, rawArgs: Record<s
     summary: tv("tools.draftReplaceInlineText4"),
     targetId,
     replacementBlock,
-  }, [targetId]);
+  }, [targetId], true);
 }
 
 function getSelectedBlock(session: SigmaDocAgentSession, args: Record<string, unknown>): SigmaDocAgentToolResult {
@@ -1582,7 +1586,7 @@ function draftUpdateRichContent(session: SigmaDocAgentSession, rawArgs: Record<s
   const replacementBlockInput = {
     ...current,
     children: written
-      ? rewriteInlineRange(createIdAssignment(session, args), current.children, 0, inlineNodesReferenceLength(current.children), written)
+      ? rewriteInlineRange(createIdAssignment(session, args), current.children, 0, inlineNodesReferenceLength(current.children), written, args.discardFormatting)
       : current.children,
   };
   if (args.pagination !== undefined) {
@@ -1606,7 +1610,7 @@ function draftUpdateRichContent(session: SigmaDocAgentSession, rawArgs: Record<s
     summary: current.type === "heading" ? tv("tools.draftUpdateRichContent4") : tv("tools.draftUpdateRichContent5"),
     targetId,
     replacementBlock,
-  }, [targetId]);
+  }, [targetId], true);
 }
 
 /**
@@ -1667,7 +1671,6 @@ function draftUpdateBlock(session: SigmaDocAgentSession, rawArgs: Record<string,
   if (!current) {
     throw new Error(tv("tools.draftUpdateBlock1", { p0: targetId }));
   }
-  if (!args.discardFormatting) assertNothingDropped(args.block, current);
 
   return commitOperation(session, {
     operation: "replace",
@@ -1675,7 +1678,7 @@ function draftUpdateBlock(session: SigmaDocAgentSession, rawArgs: Record<string,
     targetId,
     // The whole block is written in place of the whole block.
     replacementBlock: createIdAssignment(session, args).rewrite(args.block, current),
-  }, [targetId]);
+  }, [targetId], args.discardFormatting);
 }
 
 function draftCreateProblemContent(session: SigmaDocAgentSession, rawArgs: Record<string, unknown>): SigmaDocAgentToolResult {
@@ -1705,7 +1708,7 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
 
   const answerWasSpecified = args.answer !== undefined || args.answerText !== undefined || args.answerTex !== undefined;
   const answer = normalizeAnswerDefinition(args.answer, args.answerText, args.answerTex);
-  const replacementSource = rewriteProblemAreas(createIdAssignment(session, args), problem, args.discardFormatting, {
+  const replacementSource = rewriteProblemAreas(createIdAssignment(session, args), problem, {
     ...(args.lead === undefined ? {} : { lead: normalizeAiRichBlockList(args.lead, "ai_lead").slice(0, 1) }),
     ...(args.prompt === undefined ? {} : { prompt: normalizeAiRichBlockList(args.prompt, "ai_prompt") }),
     ...(args.solution === undefined ? {} : { solution: normalizeAiRichBlockList(args.solution, "ai_solution") }),
@@ -1734,7 +1737,7 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
     summary: tv("tools.draftUpdateProblemSolution2"),
     targetId: problem.id,
     replacementBlock,
-  }, [problem.id]);
+  }, [problem.id], args.discardFormatting);
 }
 
 function draftInsertTable(session: SigmaDocAgentSession, rawArgs: Record<string, unknown>): SigmaDocAgentToolResult {
@@ -1827,7 +1830,7 @@ export interface AiTableCellPatch {
  * with zero risk (no rebuild happens at all). Cells are matched by rowId/columnId at the given
  * row/col index; an out-of-range row/col throws a Japanese error.
  */
-export function applyAiTableCellPatches(table: SigmaTableSpec, patches: AiTableCellPatch[]): SigmaTableSpec {
+export function applyAiTableCellPatches(table: SigmaTableSpec, patches: AiTableCellPatch[], discardFormatting?: boolean): SigmaTableSpec {
   let cells = table.cells;
   for (const patch of patches) {
     // undefined content would normalize to an empty paragraph = silent wipe. Require the caller
@@ -1850,7 +1853,7 @@ export function applyAiTableCellPatches(table: SigmaTableSpec, patches: AiTableC
       // row/colは範囲内なのにセルが無い = 別セルのrowSpan/colSpanに覆われた位置。個別更新はできない。
       throw new Error(tv("tools.applyAiTableCellPatches3", { p0: patch.row, p1: patch.col }));
     }
-    const content = createTableCellContentFromAiInput(patch.content, table.kind);
+    const content = writeInPlaceOf(cells[cellIndex]!.content, createTableCellContentFromAiInput(patch.content, table.kind), discardFormatting);
     cells = cells.map((cell, index) => (index === cellIndex ? { ...cell, content } : cell));
   }
   return { ...table, cells };
@@ -2516,7 +2519,7 @@ function draftUpdateProblemAnswer(session: SigmaDocAgentSession, rawArgs: Record
   }
 
   const replacementBlock: ProblemNode = normalizeProblemMath({
-    ...rewriteProblemAreas(createIdAssignment(session, args), problem, args.discardFormatting, {
+    ...rewriteProblemAreas(createIdAssignment(session, args), problem, {
       ...(args.solution === undefined ? {} : { solution: args.solution }),
       ...(args.hints === undefined ? {} : { hints: args.hints }),
     }),
@@ -2529,7 +2532,7 @@ function draftUpdateProblemAnswer(session: SigmaDocAgentSession, rawArgs: Record
     summary: tv("tools.draftUpdateProblemAnswer2"),
     targetId: problem.id,
     replacementBlock,
-  }, [problem.id]);
+  }, [problem.id], args.discardFormatting);
 }
 
 function draftInsertOverlayShape(session: SigmaDocAgentSession, rawArgs: Record<string, unknown>): SigmaDocAgentToolResult {
@@ -2895,8 +2898,45 @@ function commitOperation(
   session: SigmaDocAgentSession,
   operation: AiEditDraft,
   changedIds: string[],
+  formattingIsSettled?: boolean,
 ): SigmaDocAgentToolResult {
-  return commitOperations(session, [operation], changedIds, operation.summary);
+  return commitOperations(session, [operation], changedIds, operation.summary, undefined, formattingIsSettled);
+}
+
+/** The content an operation writes over, as it was and as it is. Nothing where it writes no text, or names what goes. */
+function readRewritten(operation: AiEditDraft | SigmaDocMutationOp, before: SigmaDocument, after: SigmaDocument): [before: unknown, after: unknown] | undefined {
+  const readShape = ({ pageLayout }: SigmaDocument, id: string) => normalizeOverlaySnapshot(pageLayout?.overlay?.overlaySnapshot).shapes.find((shape) => shape.id === id);
+  switch (operation.operation) {
+    case undefined:
+    case "replace":
+      return [findBlock(before, operation.targetId), findBlock(after, operation.replacementBlock.id)];
+    case "updateOverlayShape":
+    case "replaceOverlayShape":
+      return [readShape(before, operation.shapeId), readShape(after, operation.shapeId)];
+    case "insertAfter":
+    case "insertTableShape":
+    case "insertOverlayShape":
+    case "deleteBlocks":
+    case "moveBlocks":
+    case "alignOverlayShapes":
+    case "deleteOverlayShapes":
+    case "updatePageLayout":
+    case "setDocumentColumns":
+    case "wrapBlocksInColumns":
+    case "updateLayoutSection":
+      return undefined;
+    default:
+      return operation satisfies never;
+  }
+}
+
+/** Stops an operation that would drop formatted text without its writer saying so: the AI may not have read that it was there. */
+function assertFormattingKept(operations: readonly (AiEditDraft | SigmaDocMutationOp)[], before: SigmaDocument, after: SigmaDocument): void {
+  const dropped = operations.flatMap((operation) => {
+    const rewritten = readRewritten(operation, before, after);
+    return rewritten ? listDroppedByRewrite(...rewritten) : [];
+  });
+  if (dropped.length > 0) throw new Error(describeDropped(dropped));
 }
 
 /**
@@ -2942,6 +2982,8 @@ function commitOperations(
   message: string,
   /** ツール固有の結果 (検証 issue やカウント) を `data` へ合流させる。 */
   extraData?: Record<string, unknown>,
+  /** The tool judged itself what its write does to formatted text, or the writer lets that go: nothing here to stop. */
+  formattingIsSettled = false,
 ): SigmaDocAgentToolResult {
   const result = createAiEditSessionDocumentDraft(session.draftDocument, operations[0].targetId, {
     summary: message,
@@ -2949,6 +2991,7 @@ function commitOperations(
     operations,
     warnings: [],
   });
+  if (!formattingIsSettled) assertFormattingKept(operations, session.draftDocument, result.nextDocument);
   validateDocumentMath(result.nextDocument, session.baseDocument);
   session.draftDocument = result.nextDocument;
   session.operations.push(...result.draft.operations);
@@ -2972,6 +3015,8 @@ export function commitSigmaDocMutation(
   input: unknown,
   /** ツール固有の結果 (検証 issue やカウント) を `data` へ合流させる。 */
   extraData?: Record<string, unknown>,
+  /** The tool judged itself what its write does to formatted text, or the writer lets that go: nothing here to stop. */
+  formattingIsSettled = false,
 ): SigmaDocAgentToolResult {
   try {
     // Applied as every other write is, so what points at an id settles the same way (MISS R29).
@@ -2980,6 +3025,7 @@ export function commitSigmaDocMutation(
     });
     const op = applied.draft.mutationOperations![0]!;
     const nextDocument = applied.nextDocument;
+    if (!formattingIsSettled) assertFormattingKept([op], session.draftDocument, nextDocument);
     validateDocumentMath(nextDocument, session.baseDocument);
     const changedIds = collectSigmaDocMutationChangedIds(op);
     session.draftDocument = nextDocument;
@@ -4039,37 +4085,43 @@ function rewriteInlineRange(
   from: number,
   to: number,
   written: WrittenInlineNode[],
+  discardFormatting: boolean | undefined,
 ): InlineNode[] {
   const rewrite = rewriteInlineNodeRange(children, from, to, written, ids.rewrite);
-  if (rewrite.lostReferences.length > 0) throw new Error(tv("tools.rewriteInlineRange1", { p0: quoteTexts(rewrite.lostReferences) }));
-  if (rewrite.undecided.length > 0) throw new Error(tv("tools.rewriteInlineRange2", { p0: describeTextFields(rewrite.undecided) }));
+  if (!discardFormatting) assertRewriteDecided(rewrite);
   return rewrite.children;
 }
 
-const quoteTexts = (texts: readonly string[]) => texts.map((text) => `「${text.length > 40 ? `${text.slice(0, 40)}…` : text}」`).join("");
-const describeTextFields = (parts: readonly InlineTextFields[]) => parts.slice(0, 8).map(({ text, fields }) => `${quoteTexts([text])} (${fields.join(", ")})`).join(" ");
-
-/** Whatever holds inline nodes in `value`: paragraphs, headings, list items. */
-function listInlineBlocks(value: unknown): InlineBlock[] {
-  if (Array.isArray(value)) return value.flatMap(listInlineBlocks);
-  if (!isRecord(value)) return [];
-  const children = value.children;
-  const own = Array.isArray(children) && children.some((child) => isRecord(child) && (child.type === "text" || child.type === "mathInline"))
-    ? [{ id: typeof value.id === "string" ? value.id : undefined, children: children as InlineNode[] }] : [];
-  return [...own, ...Object.values(value).flatMap(listInlineBlocks)];
+/**
+ * `written`, the paragraphs of a shape or of a table's cell, with the presentation of `replaced`, the ones it is
+ * written in place of, wherever it says nothing of its own. It stops as `rewriteInlineRange` does. Their writer has no
+ * way to take formatting off but `discardFormatting`, so with it they hold what is written and no more.
+ */
+export function writeInPlaceOf<Content>(replaced: unknown, written: Content, discardFormatting: boolean | undefined): Content {
+  if (discardFormatting) return written;
+  const fields = listInlineFields(written);
+  const rewrite = rewriteInlineFields(listInlineFields(replaced).map(({ nodes }) => nodes), fields.map(({ nodes }) => nodes));
+  assertRewriteDecided(rewrite);
+  const nodesOf = new Map<unknown, InlineNode[]>(fields.map(({ nodes }, index) => [nodes, rewrite.fields[index]!]));
+  const write = (value: unknown): unknown => {
+    if (Array.isArray(value)) return nodesOf.get(value) ?? value.map(write);
+    return isRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, held]) => [key, write(held)])) : value;
+  };
+  return write(written) as Content;
 }
 
-/**
- * Stops a write that would take a block's references, or the formatting of text it keeps, without saying so: what is
- * written in place of a block states all of it, and the AI may not have read that they were there.
- */
-function assertNothingDropped(written: unknown, replaced: unknown): void {
-  const { references, formatting } = listDroppedPresentation(listInlineBlocks(replaced), listInlineBlocks(written));
-  if (references.length === 0 && formatting.length === 0) return;
-  throw new Error(tv("tools.assertNothingDropped1", { p0: [
-    ...(references.length > 0 ? [tv("tools.assertNothingDropped2", { p0: quoteTexts(references) })] : []),
-    ...(formatting.length > 0 ? [tv("tools.assertNothingDropped3", { p0: describeTextFields(formatting) })] : []),
-  ].join(" / ") }));
+const quoteTexts = (texts: readonly string[]) => texts.map((text) => `「${text.length > 40 ? `${text.slice(0, 40)}…` : text}」`).join("");
+const describeTextFields = (parts: readonly InlineTextFields[]) => [
+  ...parts.slice(0, 8).map(({ text, fields }) => `${quoteTexts([text])} (${fields.join(", ")})`), ...(parts.length > 8 ? ["…"] : []),
+].join(" ");
+const describeDropped = (dropped: readonly InlineTextFields[]) => tv("tools.droppedFormatting1", { p0: describeTextFields(dropped) });
+
+function assertRewriteDecided({ dropped, undecided }: Pick<InlineRewrite, "dropped" | "undecided">): void {
+  const problems = [
+    ...(dropped.length > 0 ? [describeDropped(dropped)] : []),
+    ...(undecided.length > 0 ? [tv("tools.undecidedFormatting1", { p0: describeTextFields(undecided) })] : []),
+  ];
+  if (problems.length > 0) throw new Error(problems.join(" "));
 }
 
 /**
@@ -4079,13 +4131,11 @@ function assertNothingDropped(written: unknown, replaced: unknown): void {
 function rewriteProblemAreas(
   ids: IdAssignment,
   problem: ProblemNode,
-  discardFormatting: boolean | undefined,
   areas: Partial<Record<ProblemAreaKind, ProblemAreaBlock[]>>,
 ): ProblemNode {
   const named = PROBLEM_AREA_ORDER.filter((area) => areas[area] !== undefined);
   const written = Object.fromEntries(named.map((area) => [area, areas[area]]));
   const replaced = Object.fromEntries(named.map((area) => [area, problem[area]]));
-  if (!discardFormatting) assertNothingDropped(written, replaced);
   return { ...problem, ...ids.rewrite(written, replaced) };
 }
 

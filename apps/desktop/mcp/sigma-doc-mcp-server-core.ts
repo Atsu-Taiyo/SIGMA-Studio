@@ -115,6 +115,7 @@ import {
   type SigmaDocAgentSession,
   type SigmaDocAgentToolResult,
   withoutFormulaReference,
+  writeInPlaceOf,
   type Graph3DPreviewRenderTarget,
   type SigmaDocOperationSummary,
 } from "@/lib/ai/sigma-doc-agent-tools";
@@ -301,6 +302,8 @@ const InlineReplacementInputSchema = z.union([
   z.string(),
   z.array(z.union([z.string(), JsonRecordSchema])).min(1),
 ]);
+const DiscardFormattingInputSchema = z.boolean().optional()
+  .describe("今ある参照や書式が外れる書き換えは、外れるものを示して止まります。外してよいときだけtrueにします。");
 const ApplyEditOperationInputSchema = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("format_inline"),
@@ -311,14 +314,13 @@ const ApplyEditOperationInputSchema = z.discriminatedUnion("op", [
     op: z.literal("replace_text"),
     target: InlineReplaceTargetInputSchema,
     replacement: InlineReplacementInputSchema,
+    discardFormatting: DiscardFormattingInputSchema,
   }).strict(),
 ]);
 const RichInputListSchema = z.union([RichInputSchema, z.array(RichInputSchema).min(1)]);
 const LeadRichInputListSchema = z.union([RichInputSchema, z.array(RichInputSchema).min(1).max(1)]);
 const UpdateRichInputListSchema = z.union([RichInputSchema, z.array(RichInputSchema)]);
 const UpdateLeadRichInputListSchema = z.union([RichInputSchema, z.array(RichInputSchema).max(1)]);
-const DiscardFormattingInputSchema = z.boolean().optional()
-  .describe("今ある参照や書式が外れる書き換えは、外れるものを示して止まります。外してよいときだけtrueにします。");
 const ProblemAnswerInputSchema = z.object({
   type: z.enum(["math", "text"]),
   expected: z.string(),
@@ -1289,6 +1291,7 @@ interface ResolvedInlineTextReplacementOperation {
   to: number;
   quote: string;
   replacement: z.infer<typeof InlineReplacementInputSchema>;
+  discardFormatting: boolean | undefined;
 }
 
 type ResolvedApplyEditOperation =
@@ -1428,6 +1431,7 @@ function resolveInlineTextReplacementOperation(
       to: span.to,
       quote: text.slice(span.from, span.to),
       replacement: operation.replacement,
+      discardFormatting: operation.discardFormatting,
     }];
   }
 
@@ -1446,6 +1450,7 @@ function resolveInlineTextReplacementOperation(
       to: text.length,
       quote: text,
       replacement: operation.replacement,
+      discardFormatting: operation.discardFormatting,
     }];
   }
 
@@ -1461,6 +1466,7 @@ function resolveInlineTextReplacementOperation(
       to: operation.target.to,
       quote: operation.target.quote,
       replacement: operation.replacement,
+      discardFormatting: operation.discardFormatting,
     }];
   }
 
@@ -1483,6 +1489,7 @@ function resolveInlineTextReplacementOperation(
     to: from + operation.target.text.length,
     quote: operation.target.text,
     replacement: operation.replacement,
+    discardFormatting: operation.discardFormatting,
   }];
 }
 
@@ -1854,6 +1861,7 @@ function degreesToRadians(degrees: number): number {
 function createTextShapeUpdateProps(
   shape: Extract<OverlayShape, { type: "text" }>,
   changes: Record<string, unknown>,
+  discardFormatting: boolean | undefined,
 ): JsonObject {
   const {
     text,
@@ -1900,11 +1908,10 @@ function createTextShapeUpdateProps(
       ...(typeof label === "string" ? { label } : {}),
     })
     : null;
-  const contentBlocks = typeof markdown === "string"
+  const writtenBlocks = typeof markdown === "string"
     ? createShapeToolMarkdownBlocks(markdown)
-    : inlineContent
-      ? inlineNodesToOverlayTextBlocks(inlineContent)
-      : shape.props.blocks;
+    : inlineContent ? inlineNodesToOverlayTextBlocks(inlineContent) : undefined;
+  const contentBlocks = writtenBlocks ? writeInPlaceOf(shape.props.blocks, writtenBlocks, discardFormatting) : shape.props.blocks;
   const blocks = typeof fontSize === "number"
     ? formatOverlayTextBlocks(contentBlocks, { fontSize })
     : contentBlocks;
@@ -1939,6 +1946,7 @@ function createTextShapeUpdateProps(
 function createCalloutShapeUpdateProps(
   shape: Extract<OverlayShape, { type: "callout" }>,
   changes: Record<string, unknown>,
+  discardFormatting: boolean | undefined,
 ): JsonObject {
   const {
     text,
@@ -1965,7 +1973,9 @@ function createCalloutShapeUpdateProps(
       })
     : null;
 
-  const contentBlocks = inlineContent ? inlineNodesToOverlayTextBlocks(inlineContent) : shape.props.blocks;
+  const contentBlocks = inlineContent
+    ? writeInPlaceOf(shape.props.blocks, inlineNodesToOverlayTextBlocks(inlineContent), discardFormatting)
+    : shape.props.blocks;
   const blocks = typeof fontSize === "number"
     ? formatOverlayTextBlocks(contentBlocks, { fontSize })
     : contentBlocks;
@@ -3235,6 +3245,7 @@ interface MutationRunRequest {
   sourceReferences?: AiSourceReference[];
   toolName: string;
   requireExactRevision?: boolean;
+  discardFormatting?: boolean;
   /** Builds the SigmaDocMutationOp input (as a plain object; validated by commitSigmaDocMutation)
    * given the freshly-loaded document — e.g. to resolve an END_OF_DOCUMENT targetId. */
   buildOp?: (document: SigmaDocument) => JsonObject;
@@ -3266,7 +3277,7 @@ async function runMutationTool(
         run: (session) => {
           let result: SigmaDocAgentToolResult | null = null;
           for (const op of ops) {
-            result = commitSigmaDocMutation(session, op);
+            result = commitSigmaDocMutation(session, op, undefined, request.discardFormatting);
             if (!result.ok) {
               return result;
             }
@@ -4252,6 +4263,7 @@ registerBodyImplementation(
                   to: operation.to,
                   quote: operation.quote,
                   replacement: operation.replacement,
+                  discardFormatting: operation.discardFormatting,
                 });
               } else if (operation.targetType === "body") {
                 lastResult = executeSigmaDocAgentDraftTool(session, "draft_format_inline", {
@@ -4276,7 +4288,7 @@ registerBodyImplementation(
                       blocks: formatOverlayTextBlocks(shape.props.blocks, operation.style),
                     },
                   },
-                });
+                }, undefined, true);
               }
               if (!lastResult.ok) return lastResult;
               if (areSigmaDocumentsEquivalent(before, session.draftDocument)) unchanged += 1;
@@ -4309,12 +4321,13 @@ registerBodyImplementation(
     text: z.string().optional(),
     runs: z.array(z.union([z.string(), JsonRecordSchema])).min(1).optional(),
     pagination: PaginationInputSchema.nullable().optional(),
+    discardFormatting: DiscardFormattingInputSchema,
     writeMode: WriteModeSchema,
     expectedRevision: ExpectedRevisionSchema,
     runId: WriteRunIdSchema,
     sourceReferences: SourceReferencesInputSchema.optional(),
   },
-  async ({ fileId, blockId, text, runs, pagination, spaceAfterPx, writeMode, expectedRevision, runId, sourceReferences }) => withToolErrorHandling(async () =>
+  async ({ fileId, blockId, text, runs, pagination, spaceAfterPx, discardFormatting, writeMode, expectedRevision, runId, sourceReferences }) => withToolErrorHandling(async () =>
     runDraftTool({
       fileId,
       targetId: blockId,
@@ -4327,6 +4340,7 @@ registerBodyImplementation(
         ...(text === undefined ? {} : { text }),
         ...(runs === undefined ? {} : { runs }),
         ...(pagination === undefined ? {} : { pagination }),
+        ...(discardFormatting ? { discardFormatting } : {}),
       },
       sourceReferences,
     }, renderVisualPreviewDeps, storeContext.store)),
@@ -4855,18 +4869,20 @@ registerTool(
       start: OverlayPointInputSchema.optional().describe("arrow(矢印)の始点。insert_shapeと同じ絶対座標(ページ左上基準)です。startだけ/endだけの指定も可能で、省略した側は現在値を維持します。arrow以外の図形に指定するとエラーになります。"),
       end: OverlayPointInputSchema.optional().describe("arrow(矢印)の終点。insert_shapeと同じ絶対座標(ページ左上基準)です。"),
       closed: z.boolean().optional().describe("line(折れ線)を閉じるかどうか。closedだけを指定した場合は位置・座標を変更しません。line以外の図形に指定するとエラーになります。"),
+      discardFormatting: DiscardFormattingInputSchema,
       writeMode: WriteModeSchema,
       expectedRevision: ExpectedRevisionSchema,
       runId: WriteRunIdSchema,
     },
   },
-  async ({ fileId, shapeId, writeMode, expectedRevision, runId, ...changes }) => withToolErrorHandling(async () =>
+  async ({ fileId, shapeId, writeMode, expectedRevision, runId, discardFormatting, ...changes }) => withToolErrorHandling(async () =>
     runMutationTool({
       fileId,
       writeMode,
       expectedRevision,
       runId,
       toolName: "update_shape",
+      discardFormatting,
       buildOp: (document) => {
         const shape = normalizeOverlaySnapshot(document.pageLayout?.overlay?.overlaySnapshot).shapes.find((item) => item.id === shapeId);
         if (!shape) {
@@ -4902,9 +4918,9 @@ registerTool(
           Object.entries(props).filter(([, value]) => value !== undefined),
         );
         if (shape.type === "text") {
-          definedProps = createTextShapeUpdateProps(shape, props);
+          definedProps = createTextShapeUpdateProps(shape, props, discardFormatting);
         } else if (shape.type === "callout") {
-          definedProps = createCalloutShapeUpdateProps(shape, props);
+          definedProps = createCalloutShapeUpdateProps(shape, props, discardFormatting);
           if (cornerRadius !== undefined) {
             const width = typeof props.w === "number" ? props.w : shape.props.w;
             const height = typeof props.h === "number" ? props.h : shape.props.h;
@@ -5000,19 +5016,20 @@ registerTool(
   "update_table",
   {
     title: "既存表を更新",
-    description: "既存tableShapeを部分更新します。1セルだけの書き換えはcellPatchesを使ってください(他のセルと書式は変わりません)。cells/rows/columns等で内容を再構成すると全セルを作り直すため、利用者がセルごとに付けた書式は渡した内容に置き換わります。列幅(width)・行高さ(height)・grid・defaultCellStyleのうち明示しなかったものは既存表の値を引き継ぎます。位置・anchor・shapeIdは常に保持します。w/hだけを指定した場合はサイズだけを変更します。",
+    description: "既存tableShapeを部分更新します。1セルだけの書き換えはcellPatchesを使ってください(他のセルと書式は変わりません)。cells/rows/columns等で内容を再構成すると全セルを作り直すため、利用者がセルごとに付けた塗り・揃えなどは渡した内容に置き換わります。列幅(width)・行高さ(height)・grid・defaultCellStyleのうち明示しなかったものは既存表の値を引き継ぎます。位置・anchor・shapeIdは常に保持します。w/hだけを指定した場合はサイズだけを変更します。",
     inputSchema: {
       fileId: z.string().min(1),
       shapeId: z.string().min(1),
       ...TableContentToolInputSchema,
       cellPatches: TableCellPatchesInputSchema.optional(),
+      discardFormatting: DiscardFormattingInputSchema,
       writeMode: WriteModeSchema,
       expectedRevision: ExpectedRevisionSchema,
       runId: WriteRunIdSchema,
       sourceReferences: SourceReferencesInputSchema.optional(),
     },
   },
-  async ({ fileId, shapeId, writeMode, expectedRevision, runId, sourceReferences, cellPatches, ...tableArgs }) => withToolErrorHandling(async () => {
+  async ({ fileId, shapeId, writeMode, expectedRevision, runId, sourceReferences, cellPatches, discardFormatting, ...tableArgs }) => withToolErrorHandling(async () => {
     validateTableToolArgs(tableArgs);
     // 「内容」= cells/rows/columns または増減表のsemantic args。これらが1つでもあれば表全体を
     // 再構成する。grid/defaultCellStyle/kind だけ(=style)の場合に再構成すると、空マトリクスから
@@ -5036,6 +5053,7 @@ registerTool(
       runId,
       sourceReferences,
       toolName: "update_table",
+      discardFormatting,
       buildOp: (document) => {
         const shape = normalizeOverlaySnapshot(document.pageLayout?.overlay?.overlaySnapshot).shapes.find((item) => item.id === shapeId);
         if (!shape) {
@@ -5062,7 +5080,7 @@ registerTool(
           });
         }
         if (hasCellPatches) {
-          table = applyAiTableCellPatches(table, cellPatches);
+          table = applyAiTableCellPatches(table, cellPatches, discardFormatting);
         }
         const changedContent = hasContentDefinition || hasStyleDefinition;
         return {

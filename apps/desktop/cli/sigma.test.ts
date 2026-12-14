@@ -296,7 +296,7 @@ describe("references to other shared materials", () => {
     for (const seed of [0, 5, 8]) {
       for (const rewrite of writeWithEveryTool(makeRandomRewrite(seed))) {
         const current = document.project();
-        const next = structuredClone({ ...current, content: [...current.content as ObjectValue[], JSON.parse(JSON.stringify(rewrite.block)) as ObjectValue] });
+        const next = structuredClone({ ...current, content: [...current.content as ObjectValue[], JSON.parse(JSON.stringify(rewrite.holder)) as ObjectValue] });
         separateReferences(current, next);
         document.change(current, next);
         const before = document.project();

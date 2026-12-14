@@ -671,7 +671,7 @@ describe("shared proposal approval", () => {
       for (let seed = 100; seed < 106; seed += 1) {
         for (const rewrite of writeWithEveryTool(makeRandomRewrite(seed))) {
           fixture.editByAnotherParticipant((document) => {
-            const next = structuredClone({ ...document, content: [...document.content, rewrite.block] });
+            const next = structuredClone({ ...document, content: [...document.content, rewrite.holder] });
             separateReferences(document as never, next as never);
             return next;
           });

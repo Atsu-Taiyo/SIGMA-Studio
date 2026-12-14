@@ -3,12 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   formatInlineNodeRange,
   inlineNodesReferenceLength,
-  listDroppedPresentation,
-  listInlineReferences,
   rewriteInlineNodeRange,
-  type InlineBlock,
-  type WrittenInlineNode,
 } from "./inline-format-operation";
+import type { WrittenInlineNode } from "./inline-presentation";
 import type { DocumentReference, InlineNode, TextInlineNode } from "../model";
 
 const link = (id: string): DocumentReference => ({ kind: "document", id: `catalog_${id}` });
@@ -116,7 +113,7 @@ describe("formatInlineNodeRange", () => {
 describe("rewriteInlineNodeRange", () => {
   const rewrite = (children: InlineNode[], from: number, to: number, ...written: WrittenInlineNode[]) => rewriteInlineNodeRange(children, from, to, written);
   const rewriteAll = (children: InlineNode[], ...written: WrittenInlineNode[]) => rewrite(children, 0, inlineNodesReferenceLength(children), ...written);
-  const settled = (children: InlineNode[]) => ({ children, undecided: [], lostReferences: [] });
+  const settled = (children: InlineNode[]) => ({ children, undecided: [], dropped: [] });
 
   it("replaces only the requested text and gives it the presentation it had", () => {
     const children = [text("前半", { marks: ["bold"] }), text("変更前", { fontFamily: "serif", fontSize: 14, color: "#123456" }), text("後半", { marks: ["underline"] })];
@@ -168,22 +165,23 @@ describe("rewriteInlineNodeRange", () => {
     expect(rewrite(children, 3, 6, write("鉄則その1"))).toEqual(settled([children[0], text("鉄則その1", { reference: link("a#m1"), marks: ["bold"] }), children[2]]));
     expect(rewrite(children, 5, 5, write("の")).children[1]).toEqual(text("鉄則の1", { reference: link("a#m1"), marks: ["bold"] }));
     for (const at of [3, 6]) {
-      expect(listInlineReferences(rewrite(children, at, at, write("「")).children)).toEqual([{ target: "document:catalog_a", text: "鉄則1" }]);
+      expect(rewrite(children, at, at, write("「")).children.filter((node) => node.type === "text" && node.reference)).toEqual([expect.objectContaining({ text: "鉄則1" })]);
     }
     // So does a run that names the same target without the mark, and text written anew on one side of it.
     expect(rewriteAll(children, write("それは鉄則1を使う"))).toEqual(settled([text("それは"), children[1], children[2]]));
     expect(rewriteAll(children, write("これは"), write("鉄則1", { reference: link("a") }), write("を使う"))).toEqual(settled(children));
   });
 
-  it("names the references an edit takes with it, unless the writer says so", () => {
+  it("names the formatted text an edit takes with it, unless the writer says so", () => {
     const children = [text("これは"), text("鉄則1", { reference: link("a") }), text("を使う")];
-    expect(rewrite(children, 2, 7, write("、")).lostReferences).toEqual(["鉄則1"]);
-    expect(rewrite(children, 3, 6).lostReferences).toEqual(["鉄則1"]);
-    expect(rewriteAll(children, write("別の文")).lostReferences).toEqual(["鉄則1"]);
-    expect(rewriteAll(children, write("別の文", { reference: null })).lostReferences).toEqual([]);
+    const dropped = [{ text: "鉄則1", fields: ["reference"] }];
+    expect(rewrite(children, 2, 7, write("、")).dropped).toEqual(dropped);
+    expect(rewrite(children, 3, 6).dropped).toEqual(dropped);
+    expect(rewriteAll(children, write("別の文")).dropped).toEqual(dropped);
+    expect(rewriteAll(children, write("別の文", { reference: null })).dropped).toEqual([]);
     // Another target in its place is the writer's word too, and one that only moved is not lost.
-    expect(rewriteAll(children, write("別の"), write("鉄則2", { reference: link("b") })).lostReferences).toEqual([]);
-    expect(rewriteAll(children, write("鉄則1", { reference: link("a") }), write("が要る", { reference: null })).lostReferences).toEqual([]);
+    expect(rewriteAll(children, write("別の"), write("鉄則2", { reference: link("b") })).dropped).toEqual([]);
+    expect(rewriteAll(children, write("鉄則1", { reference: link("a") }), write("が要る", { reference: null })).dropped).toEqual([]);
   });
 
   it("does not decide which of the new text has what the replaced text had in a part", () => {
@@ -210,11 +208,11 @@ describe("rewriteInlineNodeRange", () => {
     const cat = { reference: link("a"), letterSpacingPx: 2 };
     const children = [text("猫", cat), text("は速い。猫は白い。")];
     const deleted = rewriteAll(children, write("猫は白い。"));
-    expect(deleted.lostReferences.length + deleted.undecided.length).toBeGreaterThan(0);
+    expect(deleted.dropped.length + deleted.undecided.length).toBeGreaterThan(0);
     expect(rewriteAll([text("猫", { letterSpacingPx: 2 }), children[1]!], write("猫は白い。")).undecided).toEqual([{ text: "猫", fields: ["letterSpacingPx"] }]);
     // The same words more than once, but only one place they can be from.
     const apart = [text("猫", { letterSpacingPx: 2 }), text("は速い。あの猫は白い。")];
-    expect(rewriteAll(apart, write("あの猫は白い。"))).toEqual(settled([text("あの猫は白い。")]));
+    expect(rewriteAll(apart, write("あの猫は白い。"))).toEqual({ ...settled([text("あの猫は白い。")]), dropped: [{ text: "猫", fields: ["letterSpacingPx"] }] });
     expect(rewriteAll(apart, write("猫は速い。"))).toEqual(settled([text("猫", { letterSpacingPx: 2 }), text("は速い。")]));
     // A range says which one it is.
     expect(rewrite(children, 1, 7)).toEqual(settled([text("猫", cat), text("白い。")]));
@@ -226,7 +224,7 @@ describe("rewriteInlineNodeRange", () => {
   it("reads a particle or a full stop with the word it follows", () => {
     const bold = { marks: ["bold" as const] };
     const children = [text("犬は白いです。"), text("猫は速いです。", bold), text("鳥は青いです。")];
-    expect(rewriteAll(children, write("犬は白いです。鳥は青いです。"))).toEqual(settled([text("犬は白いです。鳥は青いです。")]));
+    expect(rewriteAll(children, write("犬は白いです。鳥は青いです。"))).toEqual({ ...settled([text("犬は白いです。鳥は青いです。")]), dropped: [{ text: "猫は速いです。", fields: ["marks"] }] });
     expect(rewriteAll(children, write("猫は速いです。鳥は青いです。"))).toEqual(settled(children.slice(1)));
     expect(rewriteAll(children, write("犬は白いです。猫は速いです。"))).toEqual(settled(children.slice(0, 2)));
     expect(rewriteAll(children, write("犬は白いです。猫は速いです。魚は赤いです。鳥は青いです。")).children).toEqual([...children.slice(0, 2), text("魚は赤いです。鳥は青いです。")]);
@@ -245,7 +243,7 @@ describe("rewriteInlineNodeRange", () => {
   it("takes a run's word only for the text in whose place it stands", () => {
     const children = [text("鉄則", { reference: link("a") }), text("を参照")];
     const beside = [formula("x"), write("を検討", { reference: null }), write("する")];
-    expect(rewriteAll(children, ...beside).lostReferences).toEqual(["鉄則"]);
+    expect(rewriteAll(children, ...beside).dropped).toEqual([{ text: "鉄則", fields: ["reference"] }]);
     expect(rewriteAll(children, formula("x", { reference: null }), write("による", { reference: null }))).toEqual(settled([formula("x"), text("による")]));
     const lines = [text("波線", { underlineStyle: "wavy" }), text("点線", { underlineStyle: "dotted" })];
     expect(rewriteAll(lines, write("新しい", { underlineStyle: "wavy" }), write("文")).undecided).toEqual([{ text: "文", fields: ["underlineStyle"] }]);
@@ -268,55 +266,5 @@ describe("rewriteInlineNodeRange", () => {
     const children = [text("theorem", { marks: ["bold"] }), text(" applies")];
     expect(rewriteAll(children, write("in general")).undecided).toEqual([{ text: "in general", fields: ["marks"] }]);
     expect(rewriteAll(children, write("this theorem holds"))).toEqual(settled([text("this theorem", { marks: ["bold"] }), text(" holds")]));
-  });
-});
-
-describe("listDroppedPresentation", () => {
-  const block = (id: string | undefined, ...children: InlineNode[]): InlineBlock => ({ id, children });
-  const formattingOf = (before: InlineBlock[], after: InlineBlock[]) => listDroppedPresentation(before, after).formatting;
-  const wavy = { underlineStyle: "wavy" } as const;
-
-  it("names the kept text that lost formatting, not what got another value or went with its text", () => {
-    const before = block("p", text("前の", { marks: ["bold", "italic"], fontSize: 14 }), text("文"), text("と後", { color: "#123456" }));
-    expect(formattingOf([before], [before])).toEqual([]);
-    expect(formattingOf([before], [block("p", text("前の", { marks: ["bold"], fontSize: 18 }), text("章と後", { color: "#654321" }))]))
-      .toEqual([{ text: "前の", fields: ["marks"] }]);
-    expect(formattingOf([before], [block("p", text("まったく別"))])).toEqual([]);
-    expect(formattingOf([before], [])).toEqual([]);
-  });
-
-  it("finds the words that stayed in the middle, with and without an id, and in another place", () => {
-    const before = block("p", text("前へ"), text("最重要", wavy), text("で終わり"));
-    const lost = [{ text: "最重要", fields: ["underlineStyle"] }];
-    for (const id of ["p", undefined]) {
-      expect(formattingOf([before], [block(id, text("まず最重要を復習"))])).toEqual(lost);
-      expect(formattingOf([before], [block(id, text("まず")), block(undefined, text("次の話")), block(undefined, text("最重要"))])).toEqual(lost);
-      expect(formattingOf([before], [block(id, text("まず"), text("最重要", wavy), text("を復習"))])).toEqual([]);
-      expect(formattingOf([before], [block(id, text("短い話で終わり"))])).toEqual([]);
-    }
-  });
-
-  it("tells words that stayed from characters that happen to be in both", () => {
-    const before = [block(undefined, text("大きな猫の方針", wavy), text("を、次の節で"), text("グラフ", wavy), text("から確かめる。"))];
-    for (const coincidence of ["方程式を解くには、", "重い値の表を作る。"]) expect(formattingOf(before, [block(undefined, text(coincidence))])).toEqual([]);
-    for (const word of ["猫", "方針", "グラフ"]) {
-      expect(formattingOf(before, [block(undefined, text(`この本には${word}が出てくる。`))])).toEqual([{ text: word, fields: ["underlineStyle"] }]);
-    }
-  });
-
-  it("reads each block with the one it was written as", () => {
-    const before = [block(undefined, text("鉄則", wavy)), block(undefined, text("鉄則を使う。")), block(undefined, text("答えは3。"))];
-    expect(formattingOf(before, [before[1]!, before[2]!])).toEqual([]);
-    expect(formattingOf(before, [before[1]!, before[0]!, before[2]!])).toEqual([]);
-    expect(formattingOf(before, [block(undefined, text("鉄則")), before[1]!])).toEqual([{ text: "鉄則", fields: ["underlineStyle"] }]);
-    // Which of two that read the same stayed is not known.
-    const cats = [block("p", text("猫", wavy), text("は速い。猫は白い。"))];
-    expect(formattingOf(cats, [block("p", text("猫は白い。"))])).toEqual([{ text: "猫", fields: ["underlineStyle"] }]);
-    expect(formattingOf(cats, [block("p", text("猫", wavy), text("は速い。猫は白い。猫は丸い。"))])).toEqual([]);
-  });
-
-  it("names the references that are fewer than before", () => {
-    const before = [block("p", text("鉄則1", { reference: link("a#m1") }), text("と"), text("鉄則2", { reference: link("b") }))];
-    expect(listDroppedPresentation(before, [block("q", text("法則", { reference: link("a") }))])).toEqual({ references: ["鉄則2"], formatting: [] });
   });
 });

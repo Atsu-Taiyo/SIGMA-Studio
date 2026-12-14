@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LocalMcpEditProposalStore } from "../electron/local-sigma-doc-proposal-store";
 import { LocalSigmaDocStore } from "../electron/local-sigma-doc-store";
-import { makeRandomRewrite, writeWithEveryTool } from "../tests/helpers/random-rewrites";
+import { makeRandomRewrite, writeWithEveryTool, writeWithFigureTools } from "../tests/helpers/random-rewrites";
 import { createSigmaDocMcpServer } from "./sigma-doc-mcp-server-core";
 
 describe("random rewrites of a formatted paragraph through the MCP tools", () => {
@@ -36,14 +36,20 @@ describe("random rewrites of a formatted paragraph through the MCP tools", () =>
     const proposals = new LocalMcpEditProposalStore(userDataDir);
     const problems: string[] = [];
     for (let seed = 0; seed < 20; seed += 1) {
-      const rewrites = writeWithEveryTool(makeRandomRewrite(seed));
+      const rewrite = makeRandomRewrite(seed);
+      const overBody = writeWithEveryTool(rewrite);
+      const overFigures = writeWithFigureTools(rewrite);
       const created = await store.createDocument({ title: `${seed}` });
       const { fileId } = created.file;
-      await store.saveDocument(fileId, { ...created.document, content: rewrites.map(({ block }) => block) }, { expectedRevision: created.file.revision });
+      const saved = await store.saveDocument(fileId, {
+        ...created.document, content: overBody.map(({ holder }) => holder),
+        pageLayout: { ...created.document.pageLayout!, overlay: { ...created.document.pageLayout?.overlay, overlaySnapshot: { version: 1, shapes: overFigures.map(({ holder }) => holder), assets: {} } } },
+      }, { expectedRevision: created.file.revision });
+      expect(saved).toMatchObject({ ok: true });
       const document = (await store.loadDocument(fileId))!;
       const expectedRevision = (await store.listFiles()).find((file) => file.fileId === fileId)!.revision;
       let current = document;
-      for (const rewrite of rewrites) {
+      for (const rewrite of [...overBody, ...overFigures]) {
         const result = await client.callTool({ name: rewrite.tool.name, arguments: { fileId, expectedRevision, ...rewrite.tool.args } });
         const answer = result.structuredContent as { ok: boolean; message?: string; error?: { message: string } } | undefined ?? JSON.parse((result.content as { text: string }[])[0]!.text);
         const pending = (await proposals.listProposals({ status: "pending" })).find((proposal) => proposal.fileId === fileId);

@@ -50,8 +50,6 @@ const WORD_LETTER = /[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}]/
 const FILLER = /^[\p{Script=Hiragana}ー\p{P}\p{S}\p{Z}\s]$/u;
 const PUNCTUATION = /^[\p{P}\p{S}\p{Z}\s]$/u;
 const OPENING = /^[\p{Ps}\p{Pi}]$/u;
-/** A number, and a formula of one letter or number, are in many texts that are not about the same. */
-const SAYS_LITTLE = /^(?:\p{N}|\$\w\$)$/u;
 /** Tokens of both texts multiplied. The two tables take two bytes each for every one. */
 const MAX_CELLS = 9_000_000;
 /** Of longer texts, only what is between their common start and end is read, with this many tokens of those on each side. */
@@ -88,9 +86,7 @@ export function readInlineTokens<Node extends MatchedNode>(nodes: readonly Node[
 }
 
 const isWordLetter = ({ key, node }: InlineToken<MatchedNode>) => node.type === "text" && WORD_LETTER.test(key);
-const isFiller = ({ key, node }: InlineToken<MatchedNode>) => node.type === "text" && FILLER.test(key);
-/** Of a word written with letters, its first stands for all of it. */
-const carriesMeaning = (token: InlineToken<MatchedNode>) => !isFiller(token) && (!isWordLetter(token) || token.wordKey.endsWith("#0"));
+export const isFiller = ({ key, node }: InlineToken<MatchedNode>) => node.type === "text" && FILLER.test(key);
 
 export function matchInlineText<Before extends MatchedNode, After extends MatchedNode>(
   beforeNodes: readonly Before[],
@@ -272,48 +268,6 @@ export function eachTokenAgain<Before extends MatchedNode, After extends Matched
     for (const other of found.get(nameOf(after, word)) ?? []) {
       for (let index = 0; index < word.to - word.from; index += 1) visit(other + index, word.from + index);
     }
-  }
-}
-
-/**
- * Finds text of `run`, neighbouring tokens `from`–`to` of `before`, that stands somewhere in `after`, and calls `visit`
- * for every token of it. It is the same wording, and not a coincidence, when it has two of the run's characters that
- * carry meaning, or all there are (of a run without any, more than half), or is a word by itself in both texts.
- */
-export function eachMovedToken(
-  before: readonly InlineToken<MatchedNode>[],
-  run: { from: number; to: number },
-  gone: { from: number; to: number },
-  after: readonly InlineToken<MatchedNode>[],
-  added: { from: number; to: number },
-  visit: (before: number, after: number) => void,
-): void {
-  const runTokens = before.slice(run.from, run.to);
-  const meaning = runTokens.filter(carriesMeaning).length;
-  const isSameWording = (start: number, end: number, shift: number) => {
-    const piece = before.slice(start, end);
-    if (meaning === 0) return piece.length * 2 > runTokens.length;
-    if (piece.filter(carriesMeaning).length >= Math.min(2, meaning)) return true;
-    const wordEnds = readWordEnds(after);
-    return piece.some((token, index) => {
-      const to = readWordEnds(before).get(start + index);
-      return to !== undefined && to <= end && wordEnds.get(start + index + shift) === to + shift
-        && before.slice(start + index, to).some((letter) => carriesMeaning(letter) && !SAYS_LITTLE.test(letter.key));
-    });
-  };
-  // The longest pieces the two share, wherever they stand.
-  let above = new Int32Array(added.to - added.from + 1);
-  for (let i = gone.from; i < gone.to; i += 1) {
-    const here = new Int32Array(above.length);
-    for (let j = added.from; j < added.to; j += 1) {
-      if (before[i]!.wordKey !== after[j]!.wordKey) continue;
-      const length = above[j - added.from]! + 1;
-      here[j - added.from + 1] = length;
-      const goesOn = i + 1 < gone.to && j + 1 < added.to && before[i + 1]!.wordKey === after[j + 1]!.wordKey;
-      if (goesOn || !isSameWording(i + 1 - length, i + 1, j - i)) continue;
-      for (let index = 0; index < length; index += 1) visit(i - index, j - index);
-    }
-    above = here;
   }
 }
 

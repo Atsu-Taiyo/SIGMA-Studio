@@ -1,7 +1,9 @@
 import { expect, it } from "vitest";
 import { findLosses, makeRandomRewrite, type RandomRewrite, type RewriteWriter } from "../../../../tests/helpers/random-rewrites";
 import type { InlineNode } from "../model";
-import { inlineNodesReferenceLength, listDroppedPresentation, rewriteInlineNodeRange, type WrittenInlineNode } from "./inline-format-operation";
+import { listDroppedByRewrite } from "./formatted-text";
+import { inlineNodesReferenceLength, rewriteInlineNodeRange } from "./inline-format-operation";
+import type { WrittenInlineNode } from "./inline-presentation";
 
 const SEEDS = Array.from({ length: 1500 }, (_, seed) => seed);
 
@@ -10,26 +12,41 @@ const nodesOf = ({ written }: RandomRewrite, writer: RewriteWriter) => written.m
   ...(writer === "runs" ? stated : {}),
 }) as WrittenInlineNode);
 
-// A word that stayed has its references and its formatting, or the rewrite stops and says which text it cannot decide
-// on or would take the reference off. What changes evenly formatted text only is not stopped.
+// A word that stayed has its references and its formatting, and what was formatted has something in its place, or the
+// rewrite stops and says which text it cannot decide on or would drop. What changes evenly formatted text only, text
+// beside it, or a letter of a word is not stopped.
 it.each(["text", "runs"] as const)("writes %s over a formatted paragraph without losing anything silently", (writer) => {
   const problems = SEEDS.map(makeRandomRewrite).flatMap((rewrite) => {
     const { before, seed, hasToPass, statesNothing } = rewrite;
-    const { children, undecided, lostReferences } = rewriteInlineNodeRange(before, 0, inlineNodesReferenceLength(before), nodesOf(rewrite, writer));
-    if (undecided.length + lostReferences.length === 0) return findLosses(rewrite, children, writer).map((loss) => `${seed}: ${loss}`);
-    return hasToPass.text && (writer === "text" || statesNothing) ? [`${seed}: stopped for ${JSON.stringify([undecided, lostReferences])}`] : [];
+    const { children, undecided, dropped } = rewriteInlineNodeRange(before, 0, inlineNodesReferenceLength(before), nodesOf(rewrite, writer));
+    if (undecided.length + dropped.length === 0) return findLosses(rewrite, children, writer).map((loss) => `${seed}: ${loss}`);
+    return hasToPass.text && (writer === "text" || statesNothing) ? [`${seed}: stopped for ${JSON.stringify([undecided, dropped])}`] : [];
   });
   expect(problems).toEqual([]);
 });
 
+// Also when as much text leads to the same material as before, and is formatted alike, but elsewhere.
 it.each(["restated", "replaced"] as const)("finds what a paragraph %s in place of a formatted one has lost", (writer) => {
   const problems = SEEDS.map(makeRandomRewrite).flatMap((rewrite) => [
-    { children: nodesOf(rewrite, writer) as InlineNode[], passes: rewrite.hasToPass.plain },
-    { children: rewrite.whole, passes: rewrite.hasToPass.whole },
-  ].flatMap(({ children, passes }) => {
-    const { references, formatting } = listDroppedPresentation([{ id: "p", children: rewrite.before }], [{ id: writer === "restated" ? "p" : "p_new", children }]);
-    if (references.length + formatting.length === 0) return findLosses(rewrite, children, writer).map((loss) => `${rewrite.seed}: ${loss}`);
-    return passes ? [`${rewrite.seed}: stopped for ${JSON.stringify([references, formatting])}`] : [];
+    { name: "plain", children: nodesOf(rewrite, writer) as InlineNode[], passes: rewrite.hasToPass.plain },
+    { name: "whole", children: rewrite.whole, passes: rewrite.hasToPass.whole },
+    { name: "added", children: rewrite.added, passes: rewrite.hasToPass.whole },
+    { name: "relocated", children: rewrite.relocated, passes: false },
+  ].flatMap(({ name, children, passes }) => {
+    if (!children) return [];
+    const dropped = listDroppedByRewrite({ id: "p", children: rewrite.before }, { id: writer === "restated" ? "p" : "p_new", children });
+    if (dropped.length === 0) return findLosses(rewrite, children, writer).map((loss) => `${rewrite.seed} ${name}: ${loss}`);
+    return passes ? [`${rewrite.seed} ${name}: stopped for ${JSON.stringify(dropped)}`] : [];
   }));
   expect(problems).toEqual([]);
+});
+
+it("asks often enough for what must pass and for what must stop", () => {
+  const rewrites = SEEDS.map(makeRandomRewrite);
+  const count = (matches: (rewrite: RandomRewrite) => unknown) => rewrites.filter(matches).length;
+  const isFormatted = ({ hasToPass }: RandomRewrite) => !hasToPass.plain;
+  expect(count((rewrite) => isFormatted(rewrite) && rewrite.hasToPass.text)).toBeGreaterThan(150);
+  expect(count((rewrite) => isFormatted(rewrite) && rewrite.hasToPass.whole)).toBeGreaterThan(40);
+  expect(count((rewrite) => findLosses(rewrite, rewrite.relocated ?? rewrite.whole, "restated").length > 0)).toBeGreaterThan(400);
+  expect(count((rewrite) => findLosses(rewrite, rewrite.whole, "restated").length > 0)).toBeGreaterThan(80);
 });

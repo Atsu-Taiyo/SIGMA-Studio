@@ -20,6 +20,7 @@ import {
   summarizeSigmaDocMutationOps,
   summarizeSessionDraftForToolResult,
   summarizeToolBlock,
+  writeInPlaceOf,
   type SigmaDocAgentDraftToolName,
   type SigmaDocAgentSession,
   type SigmaDocAgentToolResult,
@@ -1589,13 +1590,13 @@ export function createSigmaWebMcpTools(
     if (!result.ok && !hadSession && current.operations.length === 0 && current.mutationOperations.length === 0) clearDraft();
     return publish(result);
   };
-  const runMutation = (input: Record<string, unknown>, operation: Record<string, unknown>): Record<string, unknown> => {
+  const runMutation = (input: Record<string, unknown>, operation: Record<string, unknown>, formattingIsSettled?: boolean): Record<string, unknown> => {
     const hadSession = session !== null;
     const current = ensureSession(expectedRevision(input));
     const beforeDocument = structuredClone(current.draftDocument);
     const beforeOperations = current.operations.length; const beforeMutations = current.mutationOperations.length;
     recordMovePlacement(current, operation, input);
-    const result = commitSigmaDocMutation(current, operation);
+    const result = commitSigmaDocMutation(current, operation, undefined, formattingIsSettled);
     if (result.ok) {
       recordNewOperationOrder(current, beforeOperations, beforeMutations);
       recordReplayCheckpoint(beforeDocument, current.draftDocument, beforeOperations, current.operations.length);
@@ -1716,15 +1717,15 @@ export function createSigmaWebMcpTools(
       return runDraft("draft_insert_body_content", args, { targetId: args.targetId === END_OF_DOCUMENT_TARGET ? activeDocument().content.at(-1)?.id : args.targetId, area: args.area, blocks });
     }),
     makeWriteTool("update_rich_content", "Partially update one paragraph or heading using text or typed runs while preserving its ID, type, heading level, and unspecified pagination.", {
-      type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, blockId: { type: "string" }, expectedContent: { type: "string", description: "Exact current plain text freshness guard." }, text: { type: "string" }, runs: { type: "array", minItems: 1, items: TYPED_RUN_SCHEMA }, pagination: { oneOf: [PAGINATION_SCHEMA, { type: "null" }] } }, required: ["expectedRevision", "blockId", "expectedContent"], additionalProperties: false,
+      type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, blockId: { type: "string" }, expectedContent: { type: "string", description: "Exact current plain text freshness guard." }, text: { type: "string" }, runs: { type: "array", minItems: 1, items: TYPED_RUN_SCHEMA }, pagination: { oneOf: [PAGINATION_SCHEMA, { type: "null" }] }, discardFormatting: DISCARD_FORMATTING_PROPERTY }, required: ["expectedRevision", "blockId", "expectedContent"], additionalProperties: false,
     }, (input) => {
       assertNotWhiteboard("update_rich_content");
       const args = objectInput(input); const blockId = requiredString(args.blockId, "blockId"); const block = findBlock(activeDocument(), blockId);
       if (!block || blockToReferenceText(block) !== args.expectedContent) throw new Error(`STALE_TARGET: Block ${blockId} no longer matches expectedContent. Read it again.`);
-      return runDraft("draft_update_rich_content", args, { targetId: blockId, ...(args.text === undefined ? {} : { text: args.text }), ...(args.runs === undefined ? {} : { runs: args.runs }), ...(args.pagination === undefined ? {} : { pagination: args.pagination }) });
+      return runDraft("draft_update_rich_content", args, { targetId: blockId, ...(args.text === undefined ? {} : { text: args.text }), ...(args.runs === undefined ? {} : { runs: args.runs }), ...(args.pagination === undefined ? {} : { pagination: args.pagination }), ...(args.discardFormatting === undefined ? {} : { discardFormatting: args.discardFormatting }) });
     }),
     makeWriteTool("apply_edits", "Append 1-20 granular replace_text or format_inline edits. Range edits require an exact quote; text targets reject ambiguous matches.", {
-      type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, operations: { type: "array", minItems: 1, maxItems: 20, items: { type: "object", properties: { op: { type: "string", enum: ["replace_text", "format_inline"] }, target: { type: "object", additionalProperties: true }, replacement: { oneOf: [{ type: "string" }, { type: "array", minItems: 1, items: TYPED_RUN_SCHEMA }] }, style: INLINE_STYLE_SCHEMA }, required: ["op", "target"], additionalProperties: false } } }, required: ["expectedRevision", "operations"], additionalProperties: false,
+      type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, operations: { type: "array", minItems: 1, maxItems: 20, items: { type: "object", properties: { op: { type: "string", enum: ["replace_text", "format_inline"] }, target: { type: "object", additionalProperties: true }, replacement: { oneOf: [{ type: "string" }, { type: "array", minItems: 1, items: TYPED_RUN_SCHEMA }] }, discardFormatting: DISCARD_FORMATTING_PROPERTY, style: INLINE_STYLE_SCHEMA }, required: ["op", "target"], additionalProperties: false } } }, required: ["expectedRevision", "operations"], additionalProperties: false,
     }, (input) => {
       const args = objectInput(input);
       if (!Array.isArray(args.operations)) throw new Error("operations must be an array.");
@@ -1746,10 +1747,10 @@ export function createSigmaWebMcpTools(
             const shapeId = requiredString(target.shapeId, "target.shapeId"); const shape = findShape(trialSession.draftDocument, shapeId);
             if (shape.type !== "text" && shape.type !== "callout") throw new Error(`Shape ${shapeId} is not text or callout.`);
             if (objectInput(operation.style).reference !== undefined) throw new Error("The text of a shape holds no reference. Use a text target in the body.");
-            result = commitSigmaDocMutation(trialSession, { operation: "updateOverlayShape", summary: "Format shape text", shapeId, patch: { props: { blocks: formatOverlayTextBlocksRange(shape.props.blocks, objectInput(operation.style) as InlineFormatPatch) } } });
+            result = commitSigmaDocMutation(trialSession, { operation: "updateOverlayShape", summary: "Format shape text", shapeId, patch: { props: { blocks: formatOverlayTextBlocksRange(shape.props.blocks, objectInput(operation.style) as InlineFormatPatch) } } }, undefined, true);
           } else {
             const resolved = resolveTextTarget(trialSession.draftDocument, operation.target);
-            result = executeSigmaDocAgentDraftTool(trialSession, operation.op === "replace_text" ? "draft_replace_inline_text" : "draft_format_inline", operation.op === "replace_text" ? { ...resolved, replacement: operation.replacement } : { ...resolved, style: operation.style });
+            result = executeSigmaDocAgentDraftTool(trialSession, operation.op === "replace_text" ? "draft_replace_inline_text" : "draft_format_inline", operation.op === "replace_text" ? { ...resolved, replacement: operation.replacement, discardFormatting: operation.discardFormatting } : { ...resolved, style: operation.style });
           }
           if (!result.ok) throw new Error(result.message);
           recordNewOperationOrder(trialSession, beforeOperations, beforeMutations, trialOperationOrder);
@@ -1800,14 +1801,15 @@ export function createSigmaWebMcpTools(
       type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, ...SHAPE_PROPERTIES }, required: ["expectedRevision", "kind"], additionalProperties: false,
     }, (input) => { const args = objectInput(input); return runDraft("draft_insert_shape", args, convertShapeArgs(args)); }),
     makeWriteTool("update_shape", "Partially update a standard shape in place. Unspecified geometry, style, anchor, and endpoint fields are preserved. Use dedicated table/graph tools for those types.", {
-      type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, shapeId: { type: "string" }, expectedShape: COMPLETE_SHAPE_SCHEMA, ...SHAPE_PROPERTIES, locked: { type: "boolean" }, hidden: { type: "boolean" } }, required: ["expectedRevision", "shapeId", "expectedShape"], additionalProperties: false,
+      type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, shapeId: { type: "string" }, expectedShape: COMPLETE_SHAPE_SCHEMA, ...SHAPE_PROPERTIES, locked: { type: "boolean" }, hidden: { type: "boolean" }, discardFormatting: DISCARD_FORMATTING_PROPERTY }, required: ["expectedRevision", "shapeId", "expectedShape"], additionalProperties: false,
     }, (input) => {
       const args = objectInput(input); const shapeId = requiredString(args.shapeId, "shapeId"); const current = assertExpectedShape(activeDocument(), args.expectedShape, shapeId);
       if (current.type === "tableShape" || current.type === "graph2dShape" || current.type === "graph3dShape") {
         const tool = current.type === "tableShape" ? "update_table" : current.type === "graph2dShape" ? "update_graph" : "update_graph3d";
         throw new Error(`Use ${tool} for ${shapeId}.`);
       }
-      const raw = convertShapeArgs(stripControlArgs(args, ["targetId", "area", "id", "kind", "placement", "startAngleDeg", "endAngleDeg", "r", "rx", "ry"]));
+      const discardFormatting = args.discardFormatting === true;
+      const raw = convertShapeArgs(stripControlArgs(args, ["discardFormatting", "targetId", "area", "id", "kind", "placement", "startAngleDeg", "endAngleDeg", "r", "rx", "ry"]));
       assertShapeToolMarkdownArgs(raw, current.type);
       const { x, y, rotation, opacity, stackLayer, locked, hidden, reserveSpace, points, start, end, closed, tailBaseStart, tailBaseEnd, tailTip, cornerRadius, ...rawProps } = raw;
       const geometry = points !== undefined || start !== undefined || end !== undefined || closed !== undefined ? normalizeAiShapeGeometryPatch(current, { points: points as never, start: start as never, end: end as never, closed: closed as never }) : { props: {} as Record<string, unknown> };
@@ -1816,11 +1818,12 @@ export function createSigmaWebMcpTools(
         const { text, tex, label, markdown, w, h, fontSize, size, ...otherProps } = rawProps;
         if (h !== undefined) throw new Error("Text-shape h follows the content and cannot be set. Use w for the wrapping width.");
         const contentChanged = markdown !== undefined || text !== undefined || tex !== undefined || label !== undefined;
-        const nextBlocks = typeof markdown === "string"
+        const writtenBlocks = typeof markdown === "string"
           ? createShapeToolMarkdownBlocks(markdown)
           : contentChanged
             ? inlineNodesToOverlayTextBlocks(createShapeToolInlineContent({ text: text as string | undefined, tex: tex as string | undefined, label: label as string | undefined }))
-            : current.props.blocks;
+            : undefined;
+        const nextBlocks = writtenBlocks ? writeInPlaceOf(current.props.blocks, writtenBlocks, discardFormatting) : current.props.blocks;
         const nextSize = size === "xs" || size === "s" || size === "m" || size === "l" || size === "xl" ? size : current.props.size;
         const nextFontSize = typeof fontSize === "number" ? fontSize : current.props.fontSize;
         const nextWidth = typeof w === "number" ? w : current.props.w;
@@ -1841,7 +1844,7 @@ export function createSigmaWebMcpTools(
         const children = contentChanged ? createShapeToolInlineContent({ text: text as string | undefined, tex: tex as string | undefined, label: label as string | undefined }) : null;
         props = {
           ...otherProps,
-          ...(children ? { blocks: inlineNodesToOverlayTextBlocks(children) } : {}),
+          ...(children ? { blocks: writeInPlaceOf(current.props.blocks, inlineNodesToOverlayTextBlocks(children), discardFormatting) } : {}),
           ...(typeof w === "number" ? { w } : {}),
           ...(typeof h === "number" ? { h } : {}),
           ...(typeof fontSize === "number" ? { fontSize } : {}),
@@ -1853,7 +1856,7 @@ export function createSigmaWebMcpTools(
         throw new Error(`Text/markdown properties are not supported for shape type ${current.type}.`);
       }
       const mergedProps = { ...props, ...geometry.props };
-      return runMutation(args, { operation: "updateOverlayShape", summary: "Update shape", shapeId, patch: { ...(geometry.x ?? x) === undefined ? {} : { x: geometry.x ?? x }, ...(geometry.y ?? y) === undefined ? {} : { y: geometry.y ?? y }, ...(rotation === undefined ? {} : { rotation }), ...(opacity === undefined ? {} : { opacity }), ...(stackLayer === undefined ? {} : { stackLayer }), ...(locked === undefined ? {} : { locked }), ...(hidden === undefined ? {} : { hidden }), ...(geometry.anchor === undefined ? {} : { anchor: geometry.anchor }), ...(Object.keys(mergedProps).length === 0 ? {} : { props: mergedProps }), ...(reserveSpace === undefined ? {} : { anchor: current.anchor?.type === "block" ? { ...current.anchor, reserveSpace } : current.anchor }) } });
+      return runMutation(args, { operation: "updateOverlayShape", summary: "Update shape", shapeId, patch: { ...(geometry.x ?? x) === undefined ? {} : { x: geometry.x ?? x }, ...(geometry.y ?? y) === undefined ? {} : { y: geometry.y ?? y }, ...(rotation === undefined ? {} : { rotation }), ...(opacity === undefined ? {} : { opacity }), ...(stackLayer === undefined ? {} : { stackLayer }), ...(locked === undefined ? {} : { locked }), ...(hidden === undefined ? {} : { hidden }), ...(geometry.anchor === undefined ? {} : { anchor: geometry.anchor }), ...(Object.keys(mergedProps).length === 0 ? {} : { props: mergedProps }), ...(reserveSpace === undefined ? {} : { anchor: current.anchor?.type === "block" ? { ...current.anchor, reserveSpace } : current.anchor }) } }, discardFormatting);
     }),
     makeWriteTool("align_shapes", "Align or distribute two or more overlay shapes without rebuilding them.", {
       type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, shapeIds: { type: "array", minItems: 2, items: { type: "string" } }, expectedShapes: { type: "array", minItems: 2, items: COMPLETE_SHAPE_SCHEMA }, mode: { type: "string", enum: ["left", "right", "top", "bottom", "centerX", "centerY", "distributeX", "distributeY"] } }, required: ["expectedRevision", "shapeIds", "expectedShapes", "mode"], additionalProperties: false,
@@ -1865,17 +1868,17 @@ export function createSigmaWebMcpTools(
       type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, ...TABLE_PROPERTIES }, required: ["expectedRevision"], additionalProperties: false,
     }, (input) => { const args = objectInput(input); return runDraft("draft_insert_table", args, stripControlArgs(args)); }),
     makeWriteTool("update_table", "Update a table in place. cellPatches replaces only named cells and preserves column widths, row heights, grid, defaultCellStyle, every other cell, position, anchor, and shape ID.", {
-      type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, shapeId: { type: "string" }, expectedShape: COMPLETE_SHAPE_SCHEMA, ...TABLE_PROPERTIES, cellPatches: { type: "array", minItems: 1, items: { type: "object", properties: { row: { type: "integer", minimum: 0 }, col: { type: "integer", minimum: 0 }, content: {} }, required: ["row", "col", "content"], additionalProperties: false } } }, required: ["expectedRevision", "shapeId", "expectedShape"], additionalProperties: false,
+      type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, shapeId: { type: "string" }, expectedShape: COMPLETE_SHAPE_SCHEMA, ...TABLE_PROPERTIES, cellPatches: { type: "array", minItems: 1, items: { type: "object", properties: { row: { type: "integer", minimum: 0 }, col: { type: "integer", minimum: 0 }, content: {} }, required: ["row", "col", "content"], additionalProperties: false } }, discardFormatting: DISCARD_FORMATTING_PROPERTY }, required: ["expectedRevision", "shapeId", "expectedShape"], additionalProperties: false,
     }, (input) => {
       const args = objectInput(input); const shapeId = requiredString(args.shapeId, "shapeId"); const current = assertExpectedShape(activeDocument(), args.expectedShape, shapeId);
       if (current.type !== "tableShape") throw new Error(`update_table target is ${current.type}, not tableShape.`);
-      const tableArgs = stripControlArgs(args, ["cellPatches"]); const contentKeys = ["cells", "rows", "columns", "variableLabel", "derivativeLabel", "functionLabel", "leftEndpoint", "rightEndpoint", "endpointValues", "criticalPoints", "intervalSigns", "trends", "criticalValues", "derivativeSigns", "functionValues"];
+      const discardFormatting = args.discardFormatting === true; const tableArgs = stripControlArgs(args, ["cellPatches", "discardFormatting"]); const contentKeys = ["cells", "rows", "columns", "variableLabel", "derivativeLabel", "functionLabel", "leftEndpoint", "rightEndpoint", "endpointValues", "criticalPoints", "intervalSigns", "trends", "criticalValues", "derivativeSigns", "functionValues"];
       const hasContent = contentKeys.some((key) => tableArgs[key] !== undefined); const hasStyle = tableArgs.grid !== undefined || tableArgs.defaultCellStyle !== undefined || tableArgs.kind !== undefined;
       let table = current.props.table;
       if (hasContent) table = createTableSpecFromAiToolArgs(tableArgs, current.props.table);
       else if (hasStyle) table = mergeAiTableStyle(current.props.table, { grid: tableArgs.grid as never, defaultCellStyle: tableArgs.defaultCellStyle as never, kind: tableArgs.kind as never });
-      if (Array.isArray(args.cellPatches) && args.cellPatches.length > 0) table = applyAiTableCellPatches(table, args.cellPatches as never);
-      return runMutation(args, { operation: "updateOverlayShape", summary: "Update table", shapeId, patch: { props: { table, ...(args.w === undefined ? {} : { w: args.w }), ...(args.h === undefined ? {} : { h: args.h }) } } });
+      if (Array.isArray(args.cellPatches) && args.cellPatches.length > 0) table = applyAiTableCellPatches(table, args.cellPatches as never, discardFormatting);
+      return runMutation(args, { operation: "updateOverlayShape", summary: "Update table", shapeId, patch: { props: { table, ...(args.w === undefined ? {} : { w: args.w }), ...(args.h === undefined ? {} : { h: args.h }) } } }, discardFormatting);
     }),
     makeWriteTool("insert_graph", "Insert a graph2dShape using evaluation expressions (not TeX), typed axes, curves, points, annotations, fills, and view boxes.", {
       type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, ...GRAPH_PROPERTIES }, required: ["expectedRevision"], additionalProperties: false,
@@ -2161,7 +2164,7 @@ export function createSigmaWebMcpTools(
       type: "object",
       properties: {
         ...EXPECTED_REVISION_PROPERTY,
-        operations: { type: "array", minItems: 1, maxItems: 20, items: { type: "object", properties: { op: { type: "string", enum: ["replace_text", "format_inline"] }, target: { type: "object", additionalProperties: true }, replacement: { oneOf: [{ type: "string" }, { type: "array", minItems: 1, items: TYPED_RUN_SCHEMA }] }, style: INLINE_STYLE_SCHEMA }, required: ["op", "target"], additionalProperties: false } },
+        operations: { type: "array", minItems: 1, maxItems: 20, items: { type: "object", properties: { op: { type: "string", enum: ["replace_text", "format_inline"] }, target: { type: "object", additionalProperties: true }, replacement: { oneOf: [{ type: "string" }, { type: "array", minItems: 1, items: TYPED_RUN_SCHEMA }] }, discardFormatting: DISCARD_FORMATTING_PROPERTY, style: INLINE_STYLE_SCHEMA }, required: ["op", "target"], additionalProperties: false } },
       },
       required: ["expectedRevision", "operations"],
       additionalProperties: false,
@@ -2274,6 +2277,7 @@ export function createSigmaWebMcpTools(
         shapeId: { type: "string" }, expectedShape: COMPLETE_SHAPE_SCHEMA,
         ...SHAPE_PROPERTIES,
         autoSize: { type: "boolean" }, locked: { type: "boolean" }, hidden: { type: "boolean" },
+        discardFormatting: DISCARD_FORMATTING_PROPERTY,
       },
       required: ["expectedRevision", "shapeId", "expectedShape"],
       additionalProperties: false,

@@ -855,6 +855,26 @@ describe("Sigma WebMCP desktop-parity tools", () => {
     expect(children()).toEqual([{ type: "text", text: "Original text" }]);
   });
 
+  it("stops what would take formatted text away without a word of it, in a paragraph and in a figure", async () => {
+    const harness = createHarness();
+    const replace = (more: Record<string, unknown> = {}) => ({ expectedRevision: 0, operations: [{ op: "replace_text", target: { type: "text", blockId: "p_existing", text: "Original" }, replacement: "", ...more }] });
+    expect(() => harness.tool("apply_edits").execute(replace())).toThrow("「Original 」 (marks)");
+    await harness.tool("apply_edits").execute(replace({ discardFormatting: true }));
+    const { document } = harness.getProposal()!.apply(harness.getDocument());
+    expect(findBlock(document, "p_existing")).toMatchObject({ children: [{ type: "text", text: " ", marks: ["bold"] }, { type: "text", text: "text" }] });
+
+    const shape = {
+      id: "shape_1", type: "text", x: 0, y: 0, rotation: 0,
+      props: { w: 200, h: 60, color: "#111111", size: "m", blocks: [{ type: "paragraph", id: "shape_1_p", children: [{ type: "text", text: "大事", marks: ["bold"] }, { type: "text", text: "な点" }] }] },
+    };
+    const figures = createHarness({ ...harness.getDocument(), pageLayout: { ...harness.getDocument().pageLayout!, overlay: { overlaySnapshot: { version: 1, shapes: [shape], assets: {} } } } } as never);
+    const update = (text: string, more: Record<string, unknown> = {}) => figures.tool("update_shape").execute({ expectedRevision: 0, shapeId: "shape_1", expectedShape: shape, text, ...more });
+    expect(() => update("な点")).toThrow("「大事」 (marks)");
+    await update("とても大事な点");
+    const [written] = figures.getProposal()!.apply(figures.getDocument()).document.pageLayout!.overlay!.overlaySnapshot!.shapes;
+    expect(written).toMatchObject({ props: { blocks: [{ children: [{ text: "とても大事", marks: ["bold"] }, { text: "な点" }] }] } });
+  });
+
   it("rebases an update and a following operation over an unrelated human block edit (acceptance 1)", async () => {
     const harness = createHarness();
     await harness.tool("update_rich_content").execute({ expectedRevision: 0, blockId: "p_existing", expectedContent: "Original text", runs: [AGENT_EDIT] });

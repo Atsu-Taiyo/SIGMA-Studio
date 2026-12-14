@@ -1,8 +1,9 @@
 import { isSafeCssFontFamily } from "../css-safety";
-import type { BoxedTone, BoxedVariant, DocumentReference, InlineNode, MathInlineNode, TextInlineNode, TextMark } from "../model";
+import type { BoxedTone, BoxedVariant, DocumentReference, InlineNode, TextInlineNode, TextMark } from "../model";
 import { SigmaValidationError } from "../validation-error";
-import { eachMovedToken, eachTokenAgain, matchInlineText, readInlineTokens, type InlineTextMatch, type InlineToken } from "./inline-text-match";
-import { referenceTargetId } from "./reference-target";
+import { joinFields, joinTokenFields, listDroppedText, listPieces, splitFields, type InlineTextFields, type TextPiece } from "./formatted-text";
+import { FORMULA_MARKS, isPresentedAlike, presentationKey, presentationOf, TEXT_ONLY_FIELDS, type Presentation, type WrittenInlineNode } from "./inline-presentation";
+import { eachKeptToken, eachTokenAgain, matchInlineText, readInlineTokens, type InlineTextMatch, type InlineToken } from "./inline-text-match";
 
 export interface InlineFormatPatch {
   /** `null` removes the explicit family and restores inheritance. */
@@ -18,24 +19,6 @@ export interface InlineFormatPatch {
   /** What the text links to. `null` takes the link off and leaves the text. A formula cannot hold one. */
   reference?: DocumentReference | null;
 }
-
-/** The fields of a node that are its content. Every other field says how the content is presented. */
-type ContentField = "type" | "text" | "mentionUserId" | "id" | "tex" | "display" | "semanticRole" | "altText";
-const CONTENT_FIELDS: ReadonlySet<string> = new Set<ContentField>([
-  "type", "text", "mentionUserId", "id", "tex", "display", "semanticRole", "altText",
-]);
-/** The presentation a formula cannot have. */
-const TEXT_ONLY_FIELDS: ReadonlySet<string> = new Set<keyof TextInlineNode>([
-  "reference", "letterSpacingPx", "fontKerning", "baselineShiftPx",
-]);
-
-type Written<Node> = { [Field in keyof Node]: Field extends ContentField ? Node[Field] : Node[Field] | null };
-/**
- * A run as the writer of an edit states it. A presentation field it leaves out says nothing: the text keeps
- * what it has. `null`, or an empty list of marks, takes the field off.
- */
-export type WrittenInlineNode = Written<TextInlineNode> | (Written<MathInlineNode> & { reference?: null });
-type Presentation = Readonly<Record<string, unknown>>;
 
 const nodeLength = (node: WrittenInlineNode) => node.type === "text" ? node.text.length : node.tex.length + 2;
 
@@ -89,12 +72,6 @@ export function formatInlineNodeRange(
   return mergeAdjacentTextNodes(mapInlineNodeRange(children, from, to, (child) => applyInlineFormatPatch(child, patch)));
 }
 
-/** A part of a paragraph's text, and fields of its presentation. */
-export interface InlineTextFields {
-  text: string;
-  fields: string[];
-}
-
 /** What `rewriteInlineNodeRange` made, and what it could not decide for the writer. */
 export interface InlineRewrite {
   children: InlineNode[];
@@ -103,8 +80,8 @@ export interface InlineRewrite {
    * the text it replaces differs in them, or it may be text that had another value there.
    */
   undecided: InlineTextFields[];
-  /** The text of the references that went with the replaced text, when no run written in their place says so. */
-  lostReferences: string[];
+  /** Formatted text that went, or lost what it had, and no run written in its place says so (`listDroppedText`). */
+  dropped: InlineTextFields[];
 }
 
 /**
@@ -157,34 +134,26 @@ export function rewriteInlineNodeRange(
   return {
     children: next.length > 0 ? next : [{ type: "text", text: "" }],
     undecided: joinTokenFields(now, (index) => open.get(index)),
-    lostReferences: listLostReferences(children, from, to, next, match, now, pieces),
+    dropped: listDroppedOfRange(sliceInlineNodeRange(children, 0, from), match, now, sliceInlineNodeRange(children, to, length)),
   };
 }
 
-/** A piece of a rewritten text: what stayed, or what went (`before`–`beforeEnd`) and what is written there. */
-interface TextPiece {
-  kept: boolean;
-  before: number;
-  beforeEnd: number;
-  after: number;
-  afterEnd: number;
+/**
+ * The same for the whole text of several fields, the paragraphs of a shape or of a table's cell: `fields` has the new
+ * runs of each of those in `written`.
+ */
+export function rewriteInlineFields(
+  before: readonly (readonly InlineNode[])[],
+  written: readonly (readonly WrittenInlineNode[])[],
+): Omit<InlineRewrite, "children"> & { fields: InlineNode[][] } {
+  const text = joinFields(before);
+  const { children, ...rest } = rewriteInlineNodeRange(text, 0, inlineNodesReferenceLength(text), joinFields(written));
+  return { fields: splitFields(children), ...rest };
 }
+
 interface RewrittenPiece extends TextPiece {
   replaced: InlineNode[];
   nodes: InlineNode[];
-}
-
-function listPieces(match: InlineTextMatch<unknown, unknown>): TextPiece[] {
-  const pieces: TextPiece[] = [];
-  let before = 0;
-  let after = 0;
-  for (const kept of [...match.kept, { before: match.before.length, after: match.after.length, length: 0 }]) {
-    if (kept.before > before || kept.after > after) pieces.push({ kept: false, before, beforeEnd: kept.before, after, afterEnd: kept.after });
-    before = kept.before + kept.length;
-    after = kept.after + kept.length;
-    if (kept.length > 0) pieces.push({ kept: true, before: kept.before, beforeEnd: before, after: kept.after, afterEnd: after });
-  }
-  return pieces;
 }
 
 const tokenStart = (tokens: readonly InlineToken<unknown>[], nodes: readonly WrittenInlineNode[], index: number) => (
@@ -236,17 +205,31 @@ function eachChangedField(
   );
 }
 
-/** Neighbouring tokens with the same fields as one text. */
-function joinTokenFields(tokens: readonly InlineToken<InlineNode>[], fieldsOf: (index: number) => Iterable<string> | undefined): InlineTextFields[] {
-  const joined: (InlineTextFields & { end: number })[] = [];
-  tokens.forEach(({ key }, index) => {
-    const fields = [...fieldsOf(index) ?? []].sort();
-    if (fields.length === 0) return;
-    const last = joined[joined.length - 1];
-    if (last && last.end === index && last.fields.join() === fields.join()) Object.assign(last, { text: last.text + key, end: index + 1 });
-    else joined.push({ text: key, fields, end: index + 1 });
+/** `listDroppedText` for a rewritten range with the text of the paragraph `before` and `after` it, where a reference may go on. */
+function listDroppedOfRange(
+  before: readonly InlineNode[],
+  match: InlineTextMatch<InlineNode, WrittenInlineNode>,
+  now: readonly InlineToken<InlineNode>[],
+  after: readonly InlineNode[],
+): InlineTextFields[] {
+  const [head, tail] = [readInlineTokens(before), readInlineTokens(after)];
+  const beside = [
+    { before: 0, after: 0, length: head.length },
+    { before: head.length + match.before.length, after: head.length + match.after.length, length: tail.length },
+  ];
+  return listDroppedText({
+    before: [...head, ...match.before, ...tail],
+    after: [...head, ...match.after, ...tail],
+    kept: [beside[0]!, ...match.kept.map((piece) => ({ ...piece, before: head.length + piece.before, after: head.length + piece.after })), beside[1]!],
+    complete: match.complete,
+    eachReading: (visit) => {
+      eachKeptToken(beside, visit);
+      match.eachReading((index, other) => { visit(head.length + index, head.length + other); });
+    },
+  }, [...head, ...now, ...tail], (index, field) => {
+    const written = match.after[index - head.length];
+    return written !== undefined && presentationOf(written.node)[field] !== undefined;
   });
-  return joined.map(({ text, fields }) => ({ text, fields }));
 }
 
 /** The nodes a block-local text range holds: its text, and every math atom it touches, whole. */
@@ -273,24 +256,10 @@ function formulaAround(children: readonly WrittenInlineNode[], at: number): [fro
   return undefined;
 }
 
-/** What a node says of how its content is presented, `null` included. */
-function presentationOf(node: WrittenInlineNode): Presentation {
-  return Object.fromEntries(Object.entries(node).filter(([field, value]) => !CONTENT_FIELDS.has(field) && value !== undefined));
-}
-
-/** The same for two values that present text alike. Of a reference only the target counts, not its mark. */
-function presentationKey(value: unknown): string {
-  if (value === undefined || value === null) return "";
-  if (Array.isArray(value)) return [...value].sort().join(",");
-  if (typeof value !== "object") return String(value);
-  const { kind, id } = value as DocumentReference;
-  return `${kind}:${referenceTargetId(id)}`;
-}
-
 /** The marks of `value` a formula can have; undefined when it names none of them, which says nothing of a formula. */
 function formulaMarks(value: unknown): unknown {
   if (!Array.isArray(value) || value.length === 0) return value;
-  const marks = value.filter((mark: TextMark) => mark === "underline" || mark === "boxed");
+  const marks = value.filter((mark: TextMark) => FORMULA_MARKS.has(mark));
   return marks.length > 0 ? marks : undefined;
 }
 
@@ -381,219 +350,6 @@ function stateOnText(children: InlineNode[], written: readonly WrittenInlineNode
   return next;
 }
 
-/** A paragraph, a heading or a list item: whatever holds inline nodes. */
-export interface InlineBlock {
-  id: string | undefined;
-  children: readonly InlineNode[];
-}
-
-/** What `after`, written whole in place of `before`, has no more of what `before` had. */
-export interface DroppedPresentation {
-  /** The text of the references to targets that are named fewer times. */
-  references: string[];
-  /** Text that stayed and the fields it lost. A field with another value was changed, not dropped. */
-  formatting: InlineTextFields[];
-}
-
-/** Tokens of two texts multiplied, over all pairs of blocks that are compared to find which was written as which. */
-const MAX_PAIRING_CELLS = 50_000_000;
-
-/**
- * Compares blocks that state all they have with the ones they replace. A block is read with the one that has its id,
- * or else its text, or else keeps most of its text (`matchInlineText`). What went from there and stands somewhere else,
- * in the same words, stayed too.
- */
-export function listDroppedPresentation(before: readonly InlineBlock[], after: readonly InlineBlock[]): DroppedPresentation {
-  const references = listMissingReferences(
-    before.flatMap(({ children }) => listInlineReferences(children)), after.flatMap(({ children }) => listInlineReferences(children)),
-  );
-  const sides = [before, after].map((blocks) => blocks.map((block): ReadBlock => {
-    const tokens = readInlineTokens(block.children);
-    return { ...block, tokens, text: tokens.map(({ key }) => key).join(""), matched: new Set(), kept: new Set(), lost: new Map() };
-  }));
-  const [old, next] = sides as [ReadBlock[], ReadBlock[]];
-  const isFormatted = ({ children }: ReadBlock) => children.some((node) => droppedFields(node, PLAIN).length > 0);
-  if (!old.some(isFormatted)) return { references, formatting: [] };
-
-  const freeOld = new Set(old);
-  const freeNext = new Set(next);
-  const pair = (from: ReadBlock, to: ReadBlock) => {
-    freeOld.delete(from);
-    freeNext.delete(to);
-    compareBlocks(from, to);
-  };
-  const pairWhere = (isPair: (from: ReadBlock, to: ReadBlock) => boolean) => {
-    for (const from of [...freeOld].sort((a, b) => Number(isFormatted(b)) - Number(isFormatted(a)))) {
-      const candidates = [...freeNext].filter((to) => isPair(from, to));
-      const lossOf = (to: ReadBlock) => from.tokens.filter(({ node }, index) => to.tokens[index] && droppedFields(node, to.tokens[index].node).length > 0).length;
-      const closest = candidates.length > 1 ? candidates.sort((a, b) => lossOf(a) - lossOf(b))[0] : candidates[0];
-      if (closest) pair(from, closest);
-    }
-  };
-  pairWhere((from, to) => from.id !== undefined && from.id === to.id);
-  pairWhere((from, to) => from.text === to.text);
-  const isMissing = () => old.some((block) => block.tokens.some(({ node }, index) => !block.matched.has(index) && droppedFields(node, PLAIN).length > 0));
-  const cells = (blocks: Set<ReadBlock>) => [...blocks].reduce((sum, { tokens }) => sum + tokens.length, 0);
-  if (isMissing() && cells(freeOld) * cells(freeNext) <= MAX_PAIRING_CELLS) {
-    const pairs = [...freeOld].flatMap((from) => [...freeNext].map((to) => ({
-      from, to, kept: matchInlineText(from.children, to.children).kept.reduce((sum, { length }) => sum + length, 0),
-    }))).filter(({ from, kept }) => kept > 0 && kept * 2 >= from.tokens.length);
-    for (const { from, to } of pairs.sort((a, b) => b.kept - a.kept)) if (freeOld.has(from) && freeNext.has(to)) pair(from, to);
-  }
-  for (const block of old) findMovedText(block, next);
-  return { references, formatting: old.flatMap(({ tokens, kept, lost }) => joinTokenFields(tokens, (index) => kept.has(index) ? undefined : lost.get(index))) };
-}
-
-const PLAIN: InlineNode = { type: "text", text: "" };
-
-interface ReadBlock extends InlineBlock {
-  tokens: InlineToken<InlineNode>[];
-  text: string;
-  /** Tokens that are in both blocks of a pair. */
-  matched: Set<number>;
-  /** Tokens of a replaced block that have all they had wherever they may stand now, and what the others lost. */
-  kept: Set<number>;
-  lost: Map<number, string[]>;
-}
-
-function noteToken(block: ReadBlock, index: number, node: InlineNode): void {
-  const fields = droppedFields(block.tokens[index]!.node, node);
-  if (fields.length === 0) block.kept.add(index);
-  else block.lost.set(index, fields);
-}
-
-function compareBlocks(from: ReadBlock, to: ReadBlock): void {
-  const match = matchInlineText(from.children, to.children);
-  for (const { before, after, length } of match.kept) {
-    for (let index = 0; index < length; index += 1) {
-      from.matched.add(before + index);
-      to.matched.add(after + index);
-    }
-  }
-  match.eachReading((before, after) => { noteToken(from, before, to.tokens[after]!.node); });
-}
-
-/** Looks in the text of `next` that is new where it stands for text that went from `block`. */
-function findMovedText(block: ReadBlock, next: readonly ReadBlock[]): void {
-  for (const run of splitTokens(block.tokens, (index) => droppedFields(block.tokens[index]!.node, PLAIN).length > 0, (a, b) => isPresentedAlike(a.node, b.node))) {
-    for (const gone of splitTokens(block.tokens, (index) => index >= run.from && index < run.to && !block.matched.has(index))) {
-      for (const { tokens, matched } of next) {
-        for (const added of splitTokens(tokens, (index) => !matched.has(index))) {
-          eachMovedToken(block.tokens, run, gone, tokens, added, (before, after) => { noteToken(block, before, tokens[after]!.node); });
-        }
-      }
-    }
-  }
-}
-
-/** The stretches of neighbouring tokens that are `wanted`, and, with `isAlike`, alike. */
-function splitTokens(
-  tokens: readonly InlineToken<InlineNode>[],
-  wanted: (index: number) => boolean,
-  isAlike: (a: InlineToken<InlineNode>, b: InlineToken<InlineNode>) => boolean = () => true,
-): { from: number; to: number }[] {
-  const stretches: { from: number; to: number }[] = [];
-  tokens.forEach((token, index) => {
-    if (!wanted(index)) return;
-    const last = stretches[stretches.length - 1];
-    if (last && last.to === index && isAlike(tokens[index - 1]!, token)) last.to = index + 1;
-    else stretches.push({ from: index, to: index + 1 });
-  });
-  return stretches;
-}
-
-/** The fields `is` has no value for while `was` has one. Of the marks, one that is gone is enough. References are read apart. */
-function droppedFields(was: InlineNode, is: InlineNode): string[] {
-  const remaining = presentationOf(is);
-  return Object.entries(presentationOf(was)).filter(([field, value]) => {
-    if (field === "reference" || presentationKey(value) === "") return false;
-    const left = remaining[field];
-    return Array.isArray(value) ? value.some((mark) => !Array.isArray(left) || !left.includes(mark)) : presentationKey(left) === "";
-  }).map(([field]) => field);
-}
-
-/** The references of a paragraph: the text of each, where neighbouring runs to one target are one reference. */
-export function listInlineReferences(children: readonly InlineNode[]): { target: string; text: string }[] {
-  const references: { target: string; text: string }[] = [];
-  let previous = "";
-  for (const node of children) {
-    // A formula inside a reference's text holds none itself.
-    if (node.type === "mathInline" || node.text.length === 0) continue;
-    const target = presentationKey(node.reference);
-    if (target && target === previous) references[references.length - 1]!.text += node.text;
-    else if (target) references.push({ target, text: node.text });
-    previous = target;
-  }
-  return references;
-}
-
-/** The text of the references of `before` that `after` has no more: each needs one of its own there, or to be a part of one. */
-function listMissingReferences(before: ReturnType<typeof listInlineReferences>, after: ReturnType<typeof listInlineReferences>): string[] {
-  const remaining = after.map((reference) => ({ ...reference, isUsed: false }));
-  const others = before.filter(({ target, text }) => {
-    const same = remaining.find((reference) => reference.target === target && reference.text.includes(text));
-    if (same) Object.assign(same, { text: same.text.replace(text, ""), isUsed: true });
-    return !same;
-  });
-  return others.filter(({ target }) => {
-    const free = remaining.find((reference) => reference.target === target && !reference.isUsed);
-    if (free) free.isUsed = true;
-    return !free;
-  }).map(({ text }) => text);
-}
-
-/**
- * The references of the rewritten text that are gone without a word: no run written in the place of one states a
- * `reference`, be it `null`, and its target is not named somewhere else instead.
- */
-function listLostReferences(
-  before: readonly InlineNode[],
-  from: number,
-  to: number,
-  after: readonly InlineNode[],
-  match: InlineTextMatch<InlineNode, WrittenInlineNode>,
-  now: readonly InlineToken<InlineNode>[],
-  pieces: readonly TextPiece[],
-): string[] {
-  const targetOf = (node: WrittenInlineNode | undefined) => presentationKey(node && presentationOf(node).reference);
-  const isStated = (index: number) => presentationOf(match.after[index]!.node).reference !== undefined;
-  const countOf = (children: readonly InlineNode[], target: string) => listInlineReferences(children).filter((reference) => reference.target === target).length;
-  const pieceOf = (index: number) => pieces.find((piece) => piece.before <= index && index < piece.beforeEnd)!;
-  const gone = splitTokens(match.before, (index) => targetOf(match.before[index]!.node) !== "", (a, b) => targetOf(a.node) === targetOf(b.node))
-    .filter(({ from: start, to: end }) => {
-      const target = targetOf(match.before[start]!.node);
-      // A part of it stands before or after the rewritten text.
-      return !(start === 0 && targetOf(sliceInlineNodeRange(before, from - 1, from)[0]) === target)
-        && !(end === match.before.length && targetOf(sliceInlineNodeRange(before, to, to + 1)[0]) === target);
-    })
-    .map(({ from: start, to: end }) => {
-      const places = [...new Set(match.before.slice(start, end).map((_, index) => pieceOf(start + index)))];
-      // Of a piece that stayed, the tokens that were the reference's; of one that went, all that is written there.
-      const writtenAt = (piece: TextPiece) => {
-        const [first, last] = piece.kept
-          ? [piece.after + Math.max(start, piece.before) - piece.before, piece.after + Math.min(end, piece.beforeEnd) - piece.before]
-          : [piece.after, piece.afterEnd];
-        return Array.from({ length: last - first }, (_, index) => first + index);
-      };
-      const stayed = places.filter(({ kept }) => kept).flatMap(writtenAt);
-      const there = places.flatMap(writtenAt);
-      const spoken = stayed.length > 0 ? stayed : there;
-      return {
-        target: targetOf(match.before[start]!.node),
-        text: match.before.slice(start, end).map(({ key }) => key).join(""),
-        remains: there.some((index) => targetOf(now[index]!.node) === targetOf(match.before[start]!.node)),
-        isSpokenOf: spoken.length > 0 && spoken.every(isStated),
-      };
-    })
-    .filter(({ remains }) => !remains);
-  return [...new Set(gone.map(({ target }) => target))].flatMap((target) => {
-    const ofTarget = gone.filter((reference) => reference.target === target);
-    const silent = ofTarget.filter(({ isSpokenOf }) => !isSpokenOf);
-    const missing = countOf(before, target) - countOf(after, target) - (ofTarget.length - silent.length);
-    return missing > 0 ? silent.map(({ text }) => text) : [];
-  });
-}
-
 function validateFormatPatch(patch: InlineFormatPatch): void {
   if (patch.fontFamily !== undefined && patch.fontFamily !== null && !isSafeCssFontFamily(patch.fontFamily)) {
     throw new SigmaValidationError("unsafeFontFamily", "unsafe font-family value");
@@ -677,13 +433,4 @@ function mergeAdjacentTextNodes(children: readonly InlineNode[]): InlineNode[] {
 
 function haveSameTextStyle(left: TextInlineNode, right: TextInlineNode): boolean {
   return left.mentionUserId === right.mentionUserId && isPresentedAlike(left, right);
-}
-
-/** Whether the two say the same of their text in every field, also in one a later version adds. */
-function isPresentedAlike(left: InlineNode, right: InlineNode): boolean {
-  const ofLeft = presentationOf(left);
-  const ofRight = presentationOf(right);
-  return [...new Set([...Object.keys(ofLeft), ...Object.keys(ofRight)])].every((field) => (
-    presentationKey(ofLeft[field]) === presentationKey(ofRight[field])
-  ));
 }
