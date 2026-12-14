@@ -74,6 +74,16 @@ export function toCodexImageInputUrls(attachments: AiEditAttachment[] | undefine
     .map((image) => `data:${image.mimeType};base64,${image.base64}`);
 }
 
+/** A legacy run with no status is a draft. Do not accept one from an incomplete view. */
+export function withFigureReadOnlyWarning(result: AiEditRunResult, warning: string): AiEditRunResult {
+  if (result.status === "cancelled") return result;
+  if ((result.status !== "answer" && result.status !== "needsClarification")
+    || result.draft.operations.length || result.draft.mutationOperations?.length) {
+    throw new Error(warning);
+  }
+  return { ...result, draft: { ...result.draft, summary: `${warning}\n\n${result.draft.summary}` } };
+}
+
 export function buildMcpEditRunResult(args: {
   summary: string;
   toolCount: number;

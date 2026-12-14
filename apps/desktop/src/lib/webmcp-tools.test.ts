@@ -116,6 +116,17 @@ function parseResult(result: unknown): Record<string, unknown> {
   return result as Record<string, unknown>;
 }
 
+it("warns WebMCP readers and rejects both proposals and immediate comments on a partial view", async () => {
+  const tools = createSigmaWebMcpTools({
+    figureWarning: "未対応の図", getDocument: () => baseDocument(), getRevision: () => 1,
+    getSelectedBlockId: () => null, proposeDocumentChange: () => { throw new Error("unexpected proposal"); },
+  });
+  await expect(tools.find(tool => tool.name === "inspect_document")!.execute({})).resolves.toMatchObject({ warnings: ["未対応の図"] });
+  for (const tool of tools.filter(tool => !tool.annotations.readOnlyHint)) {
+    await expect(tool.execute({})).rejects.toThrow("未対応の図");
+  }
+});
+
 /** What replaces p_existing, which is bold in a part: the writer says whether the new text is. */
 const AGENT_EDIT = { type: "text", text: "Agent edit", marks: [] };
 

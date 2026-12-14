@@ -15,6 +15,7 @@ import type { SaveState } from "./types";
 import { useEditorOwnerLifetime } from "./use-editor-owner-lifetime";
 
 interface PrintPorts {
+  figureWarning?: string | null;
   isDesktopApp: boolean;
   isEmbedded: boolean;
   getDocument: () => SigmaDocument;
@@ -26,7 +27,7 @@ interface PrintPorts {
   setStatusMessage: (message: string) => void;
 }
 export function useDocumentPrintController({
-  isDesktopApp, isEmbedded, getDocument, getActiveFileId, hasDocumentOpenFailed,
+  figureWarning, isDesktopApp, isEmbedded, getDocument, getActiveFileId, hasDocumentOpenFailed,
   flushOverlayChanges, saveCurrentDocumentRecord, setSaveState, setStatusMessage,
 }: PrintPorts) {
   const captureLifetime = useEditorOwnerLifetime();
@@ -37,7 +38,7 @@ export function useDocumentPrintController({
   // The reason the last export from the preview drawer produced no file. The status badge is under
   // the drawer, so the drawer shows this itself (#549).
   const [pdfExportError, setPdfExportError] = useState<string | null>(null);
-  const [printPreviewRenderState, setPrintPreviewRenderState] = useState<PagedRenderStateSnapshot>({
+  const [renderState, setPrintPreviewRenderState] = useState<PagedRenderStateSnapshot>({
     state: "pending",
     surfaceId: "",
     revision: 0,
@@ -47,6 +48,9 @@ export function useDocumentPrintController({
     problems: [],
     hidesContent: false,
   });
+  const printPreviewRenderState = figureWarning
+    ? { ...renderState, problems: [figureWarning, ...renderState.problems] }
+    : renderState;
   const reportUnavailableDocument = (skippedReason?: "document-open-failed") => {
     if (skippedReason !== "document-open-failed" && !hasDocumentOpenFailed()) return false;
     setSaveState("error");

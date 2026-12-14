@@ -4,6 +4,10 @@
 
 `local` は指定したファイルだけを扱います。ログイン、トークン、接続先の設定、アプリの起動は不要です。紙面を出すときは表示部品を同梱した CLI とインストール済みの Chromium を使います。
 
+この版が知らない種類の図がある場合、`local read`、`local check`、`local preview`、`local pdf` の結果からはその図が抜けます。`data.warnings` を確認してください。書き込みは `--allow-loss` を付けても `UNSUPPORTED_FIGURES` で止まります。原本を編集するには、その図に対応した版に更新してください。
+
+アプリでも[読み取り専用で開きます](images/unsupported-figures/read-only.png)。表示できない図を除いた写しでよければ、[確認画面](images/unsupported-figures/confirm-copy.png)で「図を除いてコピー」を選ぶと編集できます。
+
 | 作業 | 利用する機能 | 手元での操作 |
 | --- | --- | --- |
 | 段落、数式、リスト、段組、帯、枠を組む | アプリの新規作成と SigmaDoc、公開編集ツール | `local create`、`local call` |
@@ -184,13 +188,14 @@ CLI は作られたときのアプリのファイルの内容ハッシュを持�
 | `SERVER_CONTRACT_UNAVAILABLE` | 通信の失敗や 5xx などで、まだ確かめられていない。互換が無いという意味ではなく、同じ引数で再試行できる（`retryable` は true） |
 | `SERVER_CONTRACT_UNREADABLE` | `/contract` か `/health` が無い、または応答の形が違う。再試行しても通らない |
 | `CLI_CONTRACT_MISSING` | `sigma:build` を通さずに動かした CLI なので、比べる記録が無い |
+| `UNSUPPORTED_FIGURES` | 手元の教材に、この版が知らない種類の図がある。書き込みや共有を始める前に、その図に対応した版に更新する。`--allow-loss` でも書き込めない |
 | `DOCUMENT_UNSUPPORTED` | 互換はあるが、教材に、この CLI が読めない新しい種類の内容や、書き込むと失われる項目がある。場所は `error.details.problems`。失われる項目は全件、読めない種類の内容は最大10件が並ぶ。新しい `sigma.cjs` に替える。手元の `.sigma` なら、下の `--allow-loss` でも進められる |
 
 サーバーが CLI より新しいとき、CLI が知らない項目は読み取り結果に出ません。その項目を含む段落などを書き換えようとすると、サーバーが `PROPOSAL_CONFLICT` で断り、教材は変わりません。
 
 手元の `.sigma` や SigmaDoc JSON に CLI が知らない項目や値があるときは、`create --from` と `create_shared_document` は共有先に予約する前に、`local` の作成と編集はファイルを書く前に、`DOCUMENT_UNSUPPORTED` で止まります。`--dry-run` でも同じです。読むだけの `local read`、`local check`、`local preview`、`local pdf` は止まりません。既定値の補い、px から pt への変換、丸めなど、内容が変わらない書き直しでは止まりません。以前の版が書き、今は読み込むときに捨てたり名前を変えたりする項目（`keepTogether`、`pageBreak`、図の代わりの `previewSvg` など）でも、その項目があった場所なら止まりません。同じ名前でも別の場所にあれば、知らない項目として止まります。
 
-止まったら、まず新しい版の CLI に替えます。項目を残したまま書き込めることがあります。最新でも止まる教材は、`error.details.problems` に全件が並ぶので、すべて無くなってよいか利用者に確かめてから、`--allow-loss` を付けて進められます。
+`DOCUMENT_UNSUPPORTED` で止まったら、まず新しい版の CLI に替えます。項目を残したまま書き込めることがあります。最新でも同じエラーが出る教材は、`error.details.problems` に全件が並ぶので、すべて無くなってよいか利用者に確かめてから、`--allow-loss` を付けて進められます。
 
 ```sh
 node sigma.cjs local call lesson.sigma edit_text --input-file input.json --dry-run --allow-loss

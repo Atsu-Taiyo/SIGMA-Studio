@@ -650,7 +650,7 @@ export class CollaborationSessions {
       return this.describe(fileId);
     }
     assertShareableFigures(document);
-    const local = await this.local.loadDocument(fileId);
+    const local = await this.local.loadDocumentForSharing(fileId);
     if (!local || local.docId !== document.docId)
       throw new Error("INVALID_DOCUMENT");
     const intentPath = path.join(this.directory, `initialize-${fileId}.json`);

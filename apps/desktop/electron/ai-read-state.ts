@@ -31,7 +31,7 @@ interface ObservedDocument {
   document: SigmaDocument;
 }
 
-const scope = new AsyncLocalStorage<{ runId: string; documents: ObservedDocument[] }>();
+const scope = new AsyncLocalStorage<{ documents?: ObservedDocument[]; onUnsupportedFigures?: () => void }>();
 
 /** The read state files of all runs live here (removed after `READ_STATE_TTL_MS`). */
 export const READ_STATE_DIR_NAME = "ai-read-state";
@@ -46,8 +46,10 @@ function readStateFile(userData: string, fileId: string, runId: string): string 
 }
 
 /** Called by the MCP store whenever a tool loads a document (local or shared). */
-export function observeDocumentRead(userData: string, fileId: string, document: SigmaDocument): void {
-  scope.getStore()?.documents.push({ userData, fileId, document });
+export function observeDocumentRead(userData: string, fileId: string, document: SigmaDocument, unsupportedFigures = false): void {
+  const context = scope.getStore();
+  if (unsupportedFigures) context?.onUnsupportedFigures?.();
+  context?.documents?.push({ userData, fileId, document });
 }
 
 /**
@@ -58,14 +60,15 @@ export async function withDocumentReadScope<T>(
   runId: string | undefined,
   readOnly: boolean,
   callback: () => Promise<T>,
+  onUnsupportedFigures?: () => void,
 ): Promise<T> {
-  if (!runId || !readOnly) {
+  if (!onUnsupportedFigures && (!runId || !readOnly)) {
     return callback();
   }
-  const context = { runId, documents: [] as ObservedDocument[] };
+  const context = { onUnsupportedFigures, documents: runId && readOnly ? [] as ObservedDocument[] : undefined };
   return scope.run(context, async () => {
     const result = await callback();
-    if (context.documents.length === 0) {
+    if (!runId || !context.documents?.length) {
       return result;
     }
     const ids = collectShownIds(result);

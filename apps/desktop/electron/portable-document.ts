@@ -1,3 +1,4 @@
+import { hasUnknownFigures, parseStoredJson } from "@/lib/figure-compatibility";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { randomUUID } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
@@ -156,6 +157,9 @@ export async function exportPortableDocument(file: string, data: string) {
       if (code(error) === "ENOENT") return undefined;
       throw error;
     });
+    if (previous && hasUnknownFigures(parseStoredJson(previous.toString("utf8")))) {
+      throw new Error(te("unsupportedFigures"));
+    }
     await publishPortableDocument(file, data, previous, true);
   } catch (error) {
     if (error instanceof PortableAttributeError) throw new Error(te("electron.file.attributesFailed"));

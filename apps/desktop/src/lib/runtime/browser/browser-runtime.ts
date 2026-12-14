@@ -1,3 +1,4 @@
+import { hasUnknownFigures, parseStoredJson } from "@/lib/figure-compatibility";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { createId } from "@/lib/id";
 import {
@@ -85,6 +86,10 @@ import { createStorageChangeChannel } from "./change-channel";
 import { createIndexedDbStoreBackend, isIndexedDbAvailable } from "./idb-backend";
 import { createMemoryStoreBackend } from "./memory-backend";
 import type { BrowserStoreBackend, BrowserStoreTransaction } from "./store-backend";
+
+function isPartial(record?: StoredDocumentRecord) {
+  return hasUnknownFigures(record?.unsupportedSource ? parseStoredJson(record.unsupportedSource) : record?.document);
+}
 
 const tWorkspace = createCurrentLocaleTranslator("workspace");
 
@@ -278,7 +283,7 @@ export function createBrowserRuntime(options: BrowserRuntimeOptions): AppRuntime
             const existing = visibleFiles(record).find((file) => (file.title === title || file.title === title.replace(/\s+/gu, "-")));
             if (existing) {
               const storedDocument = await tx.get<StoredDocumentRecord>("documents", existing.fileId);
-              if (storedDocument && isLegacyPinnedBrowserDocument(title, storedDocument.document)) {
+              if (storedDocument && !isPartial(storedDocument) && isLegacyPinnedBrowserDocument(title, storedDocument.document)) {
                 const replacement = {
                   ...createPinnedBrowserDocument(title, now),
                   docId: storedDocument.document.docId,
@@ -410,6 +415,7 @@ export function createBrowserRuntime(options: BrowserRuntimeOptions): AppRuntime
           }
 
           const previousStored = await tx.get<StoredDocumentRecord>("documents", fileId);
+          if (isPartial(previousStored)) return { ok: false as const, error: createCurrentLocaleTranslator("error")("unsupportedFigures") };
 
           await tx.put("documents", fileId, {
             fileId,
@@ -491,10 +497,13 @@ export function createBrowserRuntime(options: BrowserRuntimeOptions): AppRuntime
     async captureDocumentVersion(fileId, document, captureOptions) {
       let captured: DocumentVersionMetadata | null = null;
       try {
-        const result = await backend.write(["library", "documentVersionMetadata", "documentVersionSnapshots"], async (tx) => {
+        const result = await backend.write(["library", "documents", "documentVersionMetadata", "documentVersionSnapshots"], async (tx) => {
           const record = await readLibrary(tx);
           const file = findVisibleFile(record, fileId);
           if (!file) return { ok: false as const, error: tWorkspace("error.materialMissing") };
+          if (isPartial(await tx.get<StoredDocumentRecord>("documents", fileId))) {
+            return { ok: false as const, error: createCurrentLocaleTranslator("error")("unsupportedFigures") };
+          }
           if (file.revision !== captureOptions.expectedRevision) {
             return { ok: false as const, error: tWorkspace("error.saveConflict") };
           }
@@ -535,11 +544,13 @@ export function createBrowserRuntime(options: BrowserRuntimeOptions): AppRuntime
           const record = await readLibrary(tx);
           const created = await createFileFromDocument(tx, record, {
             document: input.document,
+            unsupportedSource: input.unsupportedSource,
             workspaceId: input.workspaceId,
             folderId: input.folderId,
             now: new Date().toISOString(),
           });
           return {
+            ...(input.unsupportedSource ? { readOnlyReason: "unsupported-figures" as const } : {}),
             fileId: created.fileId,
             document: created.document,
             metadata: created.metadata,

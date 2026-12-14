@@ -573,7 +573,7 @@ export class DesktopSharedCatalog {
         throw new Error("LINKED_MATERIALS_NOT_SHAREABLE");
       }
       if (source.kind === "document") {
-        const document = await this.local.loadDocument(source.fileId);
+        const document = await this.local.loadDocumentForSharing(source.fileId);
         if (!document) throw new Error("TARGET_UNAVAILABLE");
         await this.sessions.start(source.fileId, document);
         await this.sessions.flush(source.fileId);
@@ -607,6 +607,12 @@ export class DesktopSharedCatalog {
         for (const file of overview.files.filter(f => f.workspaceId === source.workspaceId && (source.kind === "workspace" || (f.folderId && selected.has(f.folderId))))) {
           items.push({ key: file.fileId, parentKey: file.folderId && !(source.kind === "folder" && file.folderId === source.folderId) ? file.folderId : null, kind: "document", name: file.title, local: { kind: "document", fileId: file.fileId } });
         }
+        // Fail before creating a pending operation or staging any siblings on the server.
+        await forEachLimit(items, SHARE_CONCURRENCY, async ({ local }) => {
+          if (local.kind === "document" && !this.sessions.has(local.fileId)) {
+            await this.local.loadDocumentForSharing(local.fileId);
+          }
+        });
         operation = { operationId: randomUUID(), source, name, items, complete: false };
         cache.data.operations[key] = operation;
         await cache.save();
@@ -649,7 +655,7 @@ export class DesktopSharedCatalog {
             // The same file serialization used by local saves captures the last durable edit.
             // No network request runs under the library-wide ledger lock.
             await this.local.runExclusive(fileId, async () => {
-              const document = await this.local.loadDocument(fileId);
+              const document = await this.local.loadDocumentForSharing(fileId);
               if (!document) throw new Error("SOURCE_DOCUMENT_MISSING");
               await this.sessions.initialize(fileId, staged.sharedDocumentId!, operation.operationId, document, true);
             });

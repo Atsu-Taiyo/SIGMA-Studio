@@ -855,6 +855,7 @@ export type DesktopWorkspaceOverviewResult =
   | { state: "ready"; overview: DesktopWorkspaceOverview };
 
 export interface DesktopFileCreateResult {
+  readOnlyReason?: "unsupported-figures";
   file: DesktopDocumentMetadata;
   document: SigmaDocument;
   recoveryIssues?: SigmaDocumentRecoveryIssue[];
@@ -946,6 +947,7 @@ export interface DesktopStorageAPI {
         ok: true;
         document: SigmaDocument;
         revision: number;
+        readOnlyReason?: "unsupported-figures";
         recoveryIssues: SigmaDocumentRecoveryIssue[];
         recoveryBackupPath?: string;
       }
@@ -976,6 +978,7 @@ export interface DesktopStorageAPI {
     folderId?: string | null;
   }): Promise<DesktopFileCreateResult>;
   createFileFromDocument(payload: {
+    unsupportedSource?: string;
     document: SigmaDocument;
     workspaceId?: string | null;
     folderId?: string | null;

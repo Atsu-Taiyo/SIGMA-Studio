@@ -11,6 +11,7 @@ export const ToolOutputEnvelopeSchema = z.object({
   nextAction: z.string().optional().describe("AIが次に行うべき確認・修正。"),
   error: z.object({
     code: z.enum([
+      "UNSUPPORTED_FIGURES",
       "INVALID_INPUT",
       "REVISION_MISMATCH",
       "TARGET_REQUIRED",
@@ -57,6 +58,17 @@ function jsonResult(payload: JsonObject, extraContent: CallToolResult["content"]
     structuredContent: payload,
     ...(isError ? { isError: true } : {}),
   };
+}
+
+export function withFigureWarning(result: CallToolResult, warning: string): CallToolResult {
+  const payload = result.structuredContent;
+  if (!payload?.ok || !isRecord(payload.data)) return result;
+  const warnings = Array.isArray(payload.data.warnings) ? payload.data.warnings : [];
+  // Keep preview image blocks and the mirrored text envelope in sync.
+  return jsonResult({
+    ...payload, message: `${payload.message} ${warning}`,
+    data: { ...payload.data, warnings: [...warnings, warning] },
+  }, result.content.slice(1));
 }
 
 export function jsonResultWithContent(payload: JsonObject, extraContent: CallToolResult["content"]): JsonResultWithContent {

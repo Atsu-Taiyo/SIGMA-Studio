@@ -156,6 +156,19 @@ function setup(initial: SigmaDocument, saved: SigmaDocument, configure?: (ports:
   return { overlay, writes, documentRef, isCurrentDocumentDirty, closeOutcome, ports, commit, rerender };
 }
 
+it("skips writes, autosave and close history for a view missing unknown figures", async () => {
+  const { writes } = setup(documentWithBody("表示用"), documentWithBody("原本"), ports => {
+    ports.isUnsupportedFile = fileId => fileId === FILE_ID;
+  });
+  await advanceTime(3000);
+  expect.soft(writes).toEqual([]);
+  expect.soft(await boundary.saveCurrentDocumentRecord()).toMatchObject({ ok: true, skipped: true });
+  expect.soft(await boundary.attemptBoundarySave("app-close")).toMatchObject({ ok: true, skipped: true });
+  expect.soft(await boundary.attemptBoundarySave("tab-switch")).toMatchObject({ ok: true, skipped: true });
+  expect(storage.captureDocumentVersion).not.toHaveBeenCalled();
+  expect(writes).toEqual([]);
+});
+
 async function advanceTime(milliseconds: number) {
   await act(async () => { await vi.advanceTimersByTimeAsync(milliseconds); });
 }

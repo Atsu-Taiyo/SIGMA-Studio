@@ -30,6 +30,8 @@ export interface MaterialLinkFailureNotice {
 }
 
 export interface DocumentFileCommandOptions {
+  confirmIncompleteCopy?(): Promise<boolean>;
+  recordUnsupportedFile?(fileId: string, unsupported: boolean): void;
   documentRef: RefObject<SigmaDocument>;
   exportDocument?: () => Promise<SigmaDocument>;
   embeddedHostRef: RefObject<EmbeddedEditorHost | undefined>;
@@ -59,7 +61,7 @@ export interface DocumentFileCommandOptions {
 
 /** ファイル選択と取り込み用 UI 状態を持ち、SigmaDoc の保存・切替は既存境界へ渡す。 */
 export function useDocumentFileCommands({
-  documentRef, exportDocument, embeddedHostRef, workspaceReady, isDesktopApp, flushOverlayChanges,
+  confirmIncompleteCopy, recordUnsupportedFile, documentRef, exportDocument, embeddedHostRef, workspaceReady, isDesktopApp, flushOverlayChanges,
   openCreatedDocument, runDocumentReplacement,
   setOpenFileIds, setActiveFileId, setActiveMenu, setSaveState, setStatusMessage,
   announceRecovery, showCreatedMaterialLocation, showMaterialLinkFailure, DOCUMENT_BLOCK_OPERATION_PORTS, tEditor,
@@ -84,6 +86,7 @@ export function useDocumentFileCommands({
   const [documentTextCopyFallback, setDocumentTextCopyFallback] = useState<string | null>(null);
 
   const exportJson = async () => {
+    if (confirmIncompleteCopy && !(await confirmIncompleteCopy())) return;
     flushOverlayChanges();
     let document: SigmaDocument;
     try { document = exportDocument ? await exportDocument() : documentRef.current; }
@@ -117,6 +120,7 @@ export function useDocumentFileCommands({
    */
   const copyDocumentText = async () => {
     setActiveMenu(null);
+    if (confirmIncompleteCopy && !(await confirmIncompleteCopy())) return;
     flushOverlayChanges();
     let document: SigmaDocument;
     try { document = exportDocument ? await exportDocument() : documentRef.current; }
@@ -182,6 +186,7 @@ export function useDocumentFileCommands({
       // 変換が終わらずに入口がやめたら取り込まない (案内は入口が出した)。
       const opened = await runDocumentReplacement("open", async ({ replace }) => { replace(importedDocument, undefined, null); return true; });
       if (!opened) return "cancelled";
+      recordUnsupportedFile?.(importedDocument.docId, Boolean(prepared.unsupportedSource));
       setOpenFileIds([importedDocument.docId]);
       setActiveFileId(importedDocument.docId);
       setSaveState("saved");
@@ -192,7 +197,9 @@ export function useDocumentFileCommands({
     }
     const importedRecord = await openCreatedDocument({
       saveFirst: workspaceReady,
-      create: () => createDocumentFromSigmaDocument(importedDocument),
+      create: () => prepared.unsupportedSource
+        ? createDocumentFromSigmaDocument(importedDocument, { unsupportedSource: prepared.unsupportedSource })
+        : createDocumentFromSigmaDocument(importedDocument),
       status: tEditor(successMessageKey),
     });
     if (!importedRecord) {
@@ -301,6 +308,7 @@ export function useDocumentFileCommands({
           const created = await createLinkedMaterial(pending.id);
           return {
             fileId: created.file.fileId,
+            ...(created.readOnlyReason ? { readOnlyReason: created.readOnlyReason } : {}),
             metadata: created.file,
             document: ensurePageLayout(created.document),
             ...(created.recoveryIssues ? { recoveryIssues: created.recoveryIssues } : {}),
