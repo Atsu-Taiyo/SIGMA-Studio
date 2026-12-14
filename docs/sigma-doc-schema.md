@@ -1005,7 +1005,7 @@ interface OverlayStorageAssetRef {
 | `graph2dShape` | 2Dグラフ |
 | `graph3dShape` | 立体 |
 | `chartShape` | データグラフ |
-| `chemicalStructureShape` | 化学構造式（読み取り対応。挿入と描画は後続の変更で対応） |
+| `chemicalStructureShape` | 化学構造式（読み取りと表示に対応。挿入は後続の変更で対応） |
 | `tableShape` | 表、増減表 |
 
 ### Chemical Structure Shape

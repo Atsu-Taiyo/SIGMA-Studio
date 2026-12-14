@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CHEMISTRY_CASES, visibleFormulaText } from "../../../apps/desktop/tests/helpers/chemistry";
+import { CHEMISTRY_CASES, methanol, visibleFormulaText } from "../../../apps/desktop/tests/helpers/chemistry";
 import {
   SigmaDocViewer,
   parseSigmaDocument,
@@ -91,6 +91,24 @@ describe("SigmaDocViewer", () => {
       expect(visibleFormulaText(math)).toBe(text);
       expect(math.querySelectorAll("svg")).toHaveLength(arrows);
     });
+    expect(document).toEqual(before);
+  });
+
+  it("draws a chemical structure from the saved overlay without mutating it", async () => {
+    const document = createDocument({ bodyText: "CHEMISTRY" });
+    document.pageLayout = {
+      preset: "A4", orientation: "portrait", pageSize: { widthMm: 210, heightMm: 297 },
+      marginsMm: { top: 20, right: 20, bottom: 20, left: 20 },
+      flow: { type: "columns", columnCount: 1, columnGapMm: 8 },
+      overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [
+        { ...methanol, anchor: { type: "block", blockId: "prompt", dy: 60 } },
+      ] } },
+    };
+    const before = structuredClone(document);
+    const { container } = await renderViewer(<SigmaDocViewer document={document} />);
+    const svg = container.querySelector(".chemical-structure-svg");
+    expect(svg?.textContent).toBe("H3COH");
+    expect(svg?.querySelectorAll("line")).toHaveLength(1);
     expect(document).toEqual(before);
   });
 
