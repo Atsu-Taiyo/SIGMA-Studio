@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { runSigma } from "./sigma";
 import { diagram } from "@/features/chemistry/structures";
+import { setValidationLocale } from "@/lib/ai/validation-locale";
 import { searchChemicalTemplates } from "@/features/chemistry/catalog";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 
@@ -27,6 +28,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
+  setValidationLocale(null);
   await rm(directory, { recursive: true, force: true });
 });
 
@@ -66,6 +68,16 @@ it("returns isomers or atom-specific diagnostics without writing", async () => {
   const spec = diagram(130, 60, [["C", 25, 30], ["H", 105, 30]], [[0, 1]]);
   expect(await call("insert_chemical_structure", { ...input, spec, formula: "CH" })).toMatchObject({
     ok: false, error: { message: expect.stringContaining("a0（C）の原子価") },
+  });
+  setValidationLocale("en");
+  expect(await call("insert_chemical_structure", { ...input, spec, formula: "CH" })).toMatchObject({
+    ok: false, error: {
+      message: expect.stringContaining("Incorrect valence at a0 (C)"),
+      details: { issues: [{ code: "valence", values: { key: "a0", expected: 4, order: 1 } }] },
+    },
+  });
+  expect(await call("insert_chemical_structure", { ...input, templateId: "ammonium", charge: -1 })).toMatchObject({
+    ok: false, error: { details: { candidates: [{ templateId: "ammonium", charge: 1 }] } },
   });
   expect(await readFile(file)).toEqual(before);
   expect(await call("insert_chemical_structure", { ...input, templateId: "dimethylEther" })).toMatchObject({ ok: true });

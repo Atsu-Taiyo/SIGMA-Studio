@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { chemicalTemplates, searchChemicalTemplates, templateName, type ChemicalTemplate } from "@/features/chemistry/catalog";
 import { checkMolecule } from "@/features/chemistry/check-molecule";
-import { normalizeOverlaySnapshot, type ChemicalStructureSpec, type SigmaDocument } from "@/features/document";
+import { normalizeOverlaySnapshot, type SigmaDocument } from "@/features/document";
+import { tv } from "@/lib/ai/validation-locale";
 
 const key = z.string().trim().min(1);
 const position = { key, x: z.number(), y: z.number() };
 const size = { width: z.number().positive(), height: z.number().positive() };
-const dots = z.number().int().min(0).max(2).optional();
+const dots = z.union([z.literal(0), z.literal(1), z.literal(2)]).optional();
 const charge = z.number().int();
 const spec = z.strictObject({
   version: z.literal(1), ...size,
@@ -47,14 +48,21 @@ export function resolveMolecule(input: z.infer<z.ZodObject<typeof moleculeInput>
   }
   if (input.spec) {
     if (!formula) throw new Error("spec の照合用に formula を指定してください。");
-    const molecule = input.spec as ChemicalStructureSpec;
+    const molecule = input.spec;
     const issues = checkMolecule(molecule, formula, input.charge, radicals);
-    if (issues.length) return { ok: false as const, error: "構造式の入力値が不正です。\n" + issues.join("\n"), issues };
+    if (issues.length) {
+      const messages = issues.map(({ code, values }) => tv(`molecule.${code}`, values));
+      return { ok: false as const, error: [tv("molecule.invalid"), ...messages].join("\n"), issues };
+    }
     return { ok: true as const, spec: molecule };
   }
   if (formula || radicals) throw new Error("formula と radicals は spec のときだけ指定してください。");
-  const matches = (templateId ? chemicalTemplates.filter(item => item.id === templateId)
-    : searchChemicalTemplates(query!, { exactOnly: true })).filter(item => input.charge === undefined || item.charge === input.charge);
+  const exact = templateId ? chemicalTemplates.filter(item => item.id === templateId)
+    : searchChemicalTemplates(query!, { exactOnly: true });
+  const matches = exact.filter(item => input.charge === undefined || item.charge === input.charge);
+  if (exact.length && !matches.length) {
+    return { ok: false as const, error: tv("molecule.templateCharge", { charge: input.charge }), candidates: exact.map(candidate) };
+  }
   if (matches.length !== 1) {
     const candidates = matches.length || !query ? matches : searchChemicalTemplates(query);
     return { ok: false as const, error: matches.length
