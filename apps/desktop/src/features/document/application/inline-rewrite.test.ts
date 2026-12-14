@@ -5,7 +5,7 @@ import { BLOCKS_WITH_RUNS, COMMENTS_WITH_RUNS, SHAPES_WITH_RUNS } from "../../..
 import type { DocumentReference, InlineNode, TextInlineNode } from "../model";
 import { inlineNodesReferenceLength } from "./inline-format-operation";
 import type { WrittenInlineNode } from "./inline-presentation";
-import { listInlineFields, listLostText, rewriteContent, rewriteInlineNodeRange } from "./inline-rewrite";
+import { listInlineFields, listLostText, listNewText, rewriteContent, rewriteInlineNodeRange } from "./inline-rewrite";
 
 const link = (id: string): DocumentReference => ({ kind: "document", id: `catalog_${id}` });
 const text = (value: string, format: Partial<TextInlineNode> = {}): TextInlineNode => ({ type: "text", text: value, ...format });
@@ -76,6 +76,26 @@ describe("the formatted text of a material", () => {
     // Without a word of the writer's, what is there is all there is to go by.
     expect(listLostText(before, after(text("前の鉄則"), formula("x"), text("波線")))).toEqual(lost);
     expect(listLostText(before, before)).toEqual([]);
+  });
+});
+
+describe("listNewText", () => {
+  const line = (id: string, ...children: InlineNode[]) => ({ type: "paragraph", id, children });
+  const [first, last] = [line("a", text("はじめ")), line("z", text("おわり"))];
+  const before = { content: [first, line("b", text("鉄則を使う")), last], metadata: { title: "題名" } };
+  const writeContent = (...content: unknown[]) => ({ ...before, content });
+
+  it.each<[string, unknown, string[]]>([
+    ["what was typed", writeContent(first, line("b", text("鉄則1を使う")), last), ["1"]],
+    ["formulas, and formatted text as one", writeContent(first, line("b", text("鉄則"), text("の", bold), formula("x"), text("を使う")), last), ["の$x$"]],
+    ["each new line", writeContent(first, line("b", text("鉄則を使う")), line("c", text("三")), line("d", text("四")), last), ["三", "四"]],
+    ["nothing of a line that was divided", writeContent(first, line("b", text("鉄則を")), line("c", text("使う")), last), []],
+    ["nothing of an empty line", writeContent(first, line("b", text("鉄則を使う")), line("c", text("")), last), []],
+    ["nothing of what went", writeContent(first, line("b", text("使う")), last), []],
+    ["nothing when nothing changed", before, []],
+    ["all there is in a new part", { ...before, pageLayout: { header: line("h", text("見出し")) } }, ["見出し"]],
+  ])("lists %s", (_, after, expected) => {
+    expect(listNewText(before, after)).toEqual(expected);
   });
 });
 

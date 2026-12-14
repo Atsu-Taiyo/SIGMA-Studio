@@ -23,7 +23,8 @@ import { useT } from "@/lib/i18n/react";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { resolveDocumentTitle } from "@/lib/document-title";
 import type { EditorShellProps } from "@/components/editor/EditorShell";
-import type { CollaborationInfo, SyncDetail } from "../model/bridge";
+import type { SigmaDocument } from "@/features/document";
+import type { CollaborationBridge, CollaborationInfo, SyncDetail } from "../model/bridge";
 import type { MemberRole, SaveState } from "../model/protocol";
 import type { ObjectValue } from "../model/value";
 import type { RendererDocumentSession } from "./session";
@@ -190,15 +191,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
           const before = context.getDocument();
           await catalog.start(target.local);
           const current = context.getDocument();
-          const snapshot = (await bridge.info()).sessions.find((item) => item.binding.localFileId === context.fileId);
-          if (snapshot && current !== before) {
-            const { RendererDocumentSession } = await import("./session");
-            const pending = new RendererDocumentSession(snapshot, bridge);
-            // Sharing made repeated IDs unique. The edits typed meanwhile still carry the old ones.
-            const { repairIdsForSharing } = await import("../model/shareable-ids");
-            const edited = repairIdsForSharing(JSON.parse(JSON.stringify(current)) as ObjectValue).document as unknown as typeof current;
-            try { pending.change(pending.project(), edited); await pending.flush(); } finally { pending.destroy(); }
-          }
+          if (current !== before) await writeLateEdits(bridge, context.fileId, current);
         }} />}
       <ModalFrame open={open} onDismiss={close} size="sm">
         <ModalHeader
@@ -523,22 +516,8 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                       await context.flush();
                       const before = context.getDocument();
                       await bridge.start(context.fileId, before);
-                      // Edits made while assets were uploading are committed after the one-time seed.
                       const current = context.getDocument();
-                      const snapshot = (await bridge.info()).sessions.find(
-                        (item) => item.binding.localFileId === context.fileId,
-                      );
-                      if (snapshot && current !== before) {
-                        const { RendererDocumentSession } =
-                          await import("./session");
-                        const pending = new RendererDocumentSession(
-                          snapshot,
-                          bridge,
-                        );
-                        pending.change(pending.project(), current);
-                        await pending.flush();
-                        pending.destroy();
-                      }
+                      if (current !== before) await writeLateEdits(bridge, context.fileId, current);
                     })
                   }
                 >
@@ -591,6 +570,23 @@ export function SharingControls({ context, info, session, refresh }: Props) {
       </ModalFrame>
     </>
   );
+}
+
+/** Edits made while the material was being shared (its images take a while) are written after what was shared. */
+async function writeLateEdits(bridge: CollaborationBridge, fileId: string, edited: SigmaDocument): Promise<void> {
+  const snapshot = (await bridge.info()).sessions.find((item) => item.binding.localFileId === fileId);
+  if (!snapshot) return;
+  const { RendererDocumentSession } = await import("./session");
+  const { repairIdsForSharing } = await import("../model/shareable-ids");
+  const session = new RendererDocumentSession(snapshot, bridge);
+  try {
+    // Sharing made repeated IDs unique. The edits typed meanwhile still carry the old ones.
+    const next = repairIdsForSharing(JSON.parse(JSON.stringify(edited)) as ObjectValue).document as unknown as SigmaDocument;
+    session.change(session.project(), next);
+    await session.flush();
+  } finally {
+    session.destroy();
+  }
 }
 
 /** The legacy dialog folds rare actions away; the catalog details dialog is already "details". */

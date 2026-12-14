@@ -43,8 +43,9 @@ export function SaveStatusBadge({ errorsOnly = false }: { errorsOnly?: boolean }
       </div>
     );
   }
+  // The place is narrow: what does not fit is there to read under the pointer.
   return (
-    <div className={`save-state ${saveState}`}>
+    <div className={`save-state ${saveState}`} title={statusMessage}>
       <AlertTriangle size={14} />
       <span>{statusMessage}</span>
     </div>

@@ -15,6 +15,7 @@ import { useEditorHost } from "./editor-shell/editor-host";
 import type { AiEditAttachment,AiEditPreviewState,AiEditReference,AiEditShapeOnlyPreview,AiProposalApplyOutcome } from "./editor-shell/editor-host-contracts";
 import { EditorPrintPreview } from "./editor-shell/editor-print-preview";
 import { tAi,tEditor,tShape,tWorkspace } from "./editor-shell/editor-translations";
+import { writeToSession } from "./editor-shell/write-to-session";
 import { statusAfterTabRecord } from "./editor-shell/tab-record-status";
 import { sessionReadOnlyExtensions } from "./editor-shell/session-read-only-extensions";
 import { useAiInlineGeometry } from "./editor-shell/use-ai-inline-geometry";
@@ -2301,9 +2302,20 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     // same undo step as the deletion or text edit that caused them.
     const followPictures = options?.coalesce ? followGraph3DPictures(current, next) : null;
     if (session) {
-      // The session decides what the document becomes; it may not be what the surface wrote.
-      documentWriteReport.markUnsettled();
-      next = session.change(current, next, { derived: followPictures !== null });
+      const written = writeToSession(session, current, next, {
+        derived: followPictures !== null,
+        report: documentWriteReport,
+        // What follows from an edit by itself (`coalesce`) is nothing that the user entered.
+        announce: options?.coalesce ? undefined : (message) => {
+          setSaveState("warning");
+          setStatusMessage(message);
+        },
+      });
+      if (!written) {
+        pendingTextHistorySelectionRef.current = undefined;
+        return false;
+      }
+      next = written;
     }
     if (!session && !options?.coalesce) {
       const pendingTextSelection = pendingTextHistorySelectionRef.current;
@@ -2346,7 +2358,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       setPendingDeletion({ revision: deletionSeqRef.current, deletedIds });
     }
     return true;
-  }), [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, replacementInputRefusedMessage, setStatusMessage, t]);
+  }), [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, replacementInputRefusedMessage, setSaveState, setStatusMessage, t]);
 
   const materialLibrary = useMaterialLibraryController({
     documentRef,

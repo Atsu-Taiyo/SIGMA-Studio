@@ -36,11 +36,19 @@ export const useDocumentWritable = (): boolean => useContext(DocumentWritableCon
  */
 export class DocumentWriteReport {
   private count = 0;
+  private failures = 0;
   get unsettled(): number {
     return this.count;
   }
+  /** Counts the writes that a shared session could not take: nothing of them is in the document (MISS R39). */
+  get failed(): number {
+    return this.failures;
+  }
   markUnsettled(): void {
     this.count += 1;
+  }
+  markFailed(): void {
+    this.failures += 1;
   }
 }
 export const DocumentWriteReportContext = createContext<DocumentWriteReport>(new DocumentWriteReport());
