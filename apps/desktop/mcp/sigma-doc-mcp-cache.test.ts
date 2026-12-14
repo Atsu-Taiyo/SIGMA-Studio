@@ -469,6 +469,18 @@ describe("MCP document and preview caches", () => {
     }
   });
 
+  it("stops using a cached editable view if the body changes before the revision advances", async () => {
+    const file = (await store.listFiles()).find(item => item.fileId === fileId)!;
+    const read = () => client.callTool({ name: "read_local_document", arguments: { fileId } });
+    await read();
+    await fs.writeFile(store.documentBodyPath(file), JSON.stringify(futureFigureDocument()));
+    expect(extractPayload(await read())).toMatchObject({ ok: true, warnings: [expect.stringContaining("図")] });
+    const write = await client.callTool({
+      name: "update_local_document", arguments: { fileId, title: "rename", expectedRevision: file.revision },
+    });
+    expect(extractPayload(write)).toMatchObject({ ok: false, error: { code: "UNSUPPORTED_FIGURES" } });
+  });
+
   it("does not cache a body newer than the library index", async () => {
     const staleLibrary = new Date(Date.now() - 10_000);
     await fs.utimes(path.join(store.getDataDir(), "library.json"), staleLibrary, staleLibrary);

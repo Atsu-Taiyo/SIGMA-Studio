@@ -9,6 +9,7 @@ import { incrementMcpStatsCounter } from "./sigma-doc-mcp-stats";
 
 interface ParsedDocumentCacheEntry {
   readOnlyReason?: "unsupported-figures";
+  bodyToken: string;
   fileId: string;
   revision: number;
   document: SigmaDocument;
@@ -63,20 +64,26 @@ function resolveDocumentPath(store: LocalSigmaDocStore, file: LocalDocumentMetad
   return path.join(store.getDataDir(), relativePath);
 }
 
-async function isDocumentCacheWriteConsistent(
+// Another installation can replace the document while the old ledger revision is still current.
+async function bodyStat(store: LocalSigmaDocStore, file: LocalDocumentMetadata) {
+  const stat = await fs.stat(resolveDocumentPath(store, file), { bigint: true });
+  return { mtimeNs: stat.mtimeNs, token: `${stat.ino}:${stat.size}:${stat.ctimeNs}` };
+}
+
+async function cacheableBodyToken(
   store: LocalSigmaDocStore,
   file: LocalDocumentMetadata,
-): Promise<boolean> {
+): Promise<string | undefined> {
   try {
     const [documentStat, libraryStat] = await Promise.all([
-      fs.stat(resolveDocumentPath(store, file)),
-      fs.stat(path.join(store.getDataDir(), "library.json")),
+      bodyStat(store, file),
+      fs.stat(path.join(store.getDataDir(), "library.json"), { bigint: true }),
     ]);
-    return documentStat.mtimeMs <= libraryStat.mtimeMs;
+    return documentStat.mtimeNs <= libraryStat.mtimeNs ? documentStat.token : undefined;
   } catch {
     // A failed consistency check must not turn a successfully loaded document into a tool error.
     // Return it to this caller, but leave it uncached so the next call re-checks disk metadata.
-    return false;
+    return undefined;
   }
 }
 
@@ -119,7 +126,7 @@ async function loadCachedDocument(store: LocalSigmaDocStore, fileId: string, kno
   }
   const key = documentCacheKey(store, fileId);
   const cached = readDocumentCache(key);
-  if (cached?.revision === file.revision) {
+  if (cached?.revision === file.revision && cached.bodyToken === (await bodyStat(store, file).catch(() => null))?.token) {
     incrementMcpStatsCounter("documentCacheHits");
     return { file, document: cached.document, readOnlyReason: cached.readOnlyReason };
   }
@@ -153,8 +160,9 @@ async function loadCachedDocument(store: LocalSigmaDocStore, fileId: string, kno
     // revision read above is still old even though loadDocument has already returned the new
     // bytes. Only cache after the filesystem timestamps show that the library index is at least
     // as new as the document; stat failures deliberately leave this successful load uncached.
-    if (await isDocumentCacheWriteConsistent(store, verifiedFile)) {
-      writeDocumentCache(key, { fileId, revision: verifiedFile.revision, document, readOnlyReason });
+    const bodyToken = await cacheableBodyToken(store, verifiedFile);
+    if (bodyToken) {
+      writeDocumentCache(key, { fileId, revision: verifiedFile.revision, document, readOnlyReason, bodyToken });
     }
     return { file: verifiedFile, document, readOnlyReason };
   })();

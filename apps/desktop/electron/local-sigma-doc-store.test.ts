@@ -787,6 +787,7 @@ describe("LocalSigmaDocStore", () => {
     expect.soft(opened).toMatchObject({ ok: true, readOnlyReason: "unsupported-figures", recoveryIssues: [] });
     if (!opened.ok) throw new Error(opened.error);
     const restarted = new LocalSigmaDocStore(userDataDir);
+    await expect(restarted.loadDocumentForSharing(file.fileId)).rejects.toThrow(/図/);
     const options = { expectedRevision: opened.revision, origin: "app-close" } as const;
     expect.soft(await restarted.captureDocumentVersion(file.fileId, opened.document, options)).toMatchObject({ ok: false });
     expect.soft(await restarted.saveDocument(file.fileId, opened.document, options)).toMatchObject({ ok: false, error: expect.stringContaining("図") });

@@ -667,6 +667,14 @@ export class LocalSigmaDocStore {
     return result.ok ? result.document : null;
   }
 
+  // Sharing replaces the local editing surface with a shared snapshot. Never seed it from a partial view.
+  async loadDocumentForSharing(fileId: string): Promise<SigmaDocument | null> {
+    const result = await this.loadDocumentWithRecovery(fileId);
+    if (!result.ok) return null;
+    if (result.readOnlyReason) throw new Error(te("unsupportedFigures"));
+    return result.document;
+  }
+
   async loadDocumentWithRecovery(fileId: string): Promise<LocalDocumentLoadResult> {
     const managed = this.rawLibraryContext.getStore() ? undefined : await this.documentAuthority?.read(fileId);
     if (managed) return { ok: true, document: managed, revision: 1, recoveryIssues: [] };

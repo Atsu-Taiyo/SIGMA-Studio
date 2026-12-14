@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { futureFigureDocument } from "../tests/helpers/future-figure";
 import { isWriteCapableMcpToolName } from "../electron/ai-edit-shared";
 import { runSigma } from "./sigma";
+import * as preview from "./pdf-export";
 import * as chromium from "./chromium";
 import * as graphPreview from "../mcp/sigma-doc-mcp-graph3d-preview";
 import { interruptedExitCode } from "./interruption";
@@ -50,6 +51,13 @@ it("warns on reading unknown figures and refuses edits even with --allow-loss", 
   await writeFile(file, raw);
   const opened = (await local("read", file, "--full"))!.output;
   expect.soft(opened).toMatchObject({ ok: true, data: { warnings: [expect.stringContaining("図")] } });
+  vi.spyOn(preview, "renderDocumentPreview").mockResolvedValue({
+    pageCount: 1, pageWidthMm: 210, pageHeightMm: 297, inspection: { issues: [], blocks: [], shapes: [] },
+  });
+  for (const args of [["check", file], ["pdf", file, path.join(directory, "out.pdf")], ["preview", file, "--png-dir", directory]]) {
+    expect((await local(...args))?.output).toMatchObject({ ok: true, data: { warnings: [expect.stringContaining("図")] } });
+    expect(await readFile(file, "utf8")).toBe(raw);
+  }
   const expectedRevision = (opened as { data?: { file?: { revision: number } } }).data?.file?.revision ?? revision;
   const input = { expectedRevision, targetId: "END_OF_DOCUMENT", content: { format: "markdown", markdown: "書き込み" } };
   for (const args of [["call", file, "insert_content", "--input", JSON.stringify(input)], ["fit", file, "--revision", String(expectedRevision)]]) {
