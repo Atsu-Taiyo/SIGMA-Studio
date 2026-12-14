@@ -541,7 +541,7 @@ pageLayout.overlay.overlaySnapshot
 
 ### PDF Output
 
-`getPrintableDocument` が表示の絞り込みまたは `outputProfiles` に応じて問題の領域を選び、その領域にアンカーされた図形も同じ表示条件で絞ります。**この投影だけがPDF固有の処理で、レイアウトはエディタと共通です。** 投影後のドキュメントをページキャンバスに描き、表示中のプレビューと同じOutputSessionから確定済み用紙窓を1ページずつベクターPDF化し、検証後に結合します。詳細は `pdf-parity-architecture.md`。
+`getPrintableDocument` が表示の絞り込みまたは `outputProfiles` に応じて問題の領域を選び、その領域にアンカーされた図形も同じ表示条件で絞ります。**この投影だけがPDF固有の処理で、レイアウトはエディタと共通です。**紙面に出ない内容が教材に残っているかは、この投影の結果と教材を比べる `hidesContent` だけで決めます。TeXの書き出しは、これが真のとき、教材のマクロを展開して書き、定義も、紙面に描かれない式の文字も残しません。 投影後のドキュメントをページキャンバスに描き、表示中のプレビューと同じOutputSessionから確定済み用紙窓を1ページずつベクターPDF化し、検証後に結合します。詳細は `pdf-parity-architecture.md`。
 
 `exportOverlaySvg` によるSVG文字列化はPDFの経路から外れており、`packages/viewer`・サムネイル・AIプレビュー・素材書き出し専用です。以下の落とし穴はそれらの経路にだけ残っています。
 

@@ -30,11 +30,16 @@ export type MathTypesetStyle = "displaystyle" | "textstyle";
 /** 通常の数式の組版スタイル。小さく組む場合は TeX で明示する。 */
 export const DEFAULT_MATH_TYPESET_STYLE: MathTypesetStyle = "displaystyle";
 
-/** 静的レンダラ (MathLive / KaTeX) に組版スタイルを伝える TeX コマンド。 */
-const MATH_TYPESET_STYLE_COMMAND: Readonly<Record<MathTypesetStyle, string>> = {
-  displaystyle: "\\displaystyle",
-  textstyle: "\\textstyle",
-};
+/**
+ * 組版が式に足す命令。**足す命令はすべてここに書き、`typesetCommand` で作る。**
+ * 教材のマクロが定義し直していると、作者の書いていない所にその中身が入る。隠した TeX の書き出しは
+ * この一覧で見分けて、式を図のままにする (`electron/tex-project-math.ts`)。
+ */
+export const MATH_TYPESET_COMMANDS = ["displaystyle", "textstyle", "vphantom", "int", "left", "right"] as const;
+
+function typesetCommand(name: (typeof MATH_TYPESET_COMMANDS)[number]): string {
+  return `\\${name}`;
+}
 
 /** `MathfieldElement` に組版スタイルを伝える `defaultMode` の値。 */
 const MATH_FIELD_DEFAULT_MODE: Readonly<Record<MathTypesetStyle, "inline-math" | "math">> = {
@@ -61,7 +66,7 @@ export function resolveMathTypesetStyle(_legacyFractionSizing?: MathFractionSizi
  */
 export function applyMathTypesetStyle(tex: string, style: MathTypesetStyle): string {
   const body = style === "displaystyle" ? growEvaluationBrackets(displayStyleTabularCells(tex)) : tex;
-  return `${MATH_TYPESET_STYLE_COMMAND[style]} ${body}`;
+  return `${typesetCommand(style)} ${body}`;
 }
 
 /**
@@ -275,14 +280,14 @@ function styleTabularCell(cell: string): string {
   const nested = displayStyleTabularCells(content);
   return EXPLICIT_STYLE_PREFIX.test(content)
     ? leading + nested
-    : `${leading}${MATH_TYPESET_STYLE_COMMAND.displaystyle} ${nested}`;
+    : `${leading}${typesetCommand("displaystyle")} ${nested}`;
 }
 
 /** 角括弧の左右を作る区切り記号。`\lbrack` は MathLive が `[` の入力から作る綴り。 */
 const LEFT_SQUARE_BRACKET = /^\\left\s*(?:\[|\\lbrack(?![A-Za-z]))/;
 const RIGHT_SQUARE_BRACKET = /^\\right\s*(?:\]|\\rbrack(?![A-Za-z]))/;
 const LEFT_RIGHT_TOKEN = /\\(left|right)(?![A-Za-z])/g;
-const EVALUATION_BRACKET_STRUT = String.raw`\vphantom{\int}`;
+const EVALUATION_BRACKET_STRUT = `${typesetCommand("vphantom")}{${typesetCommand("int")}}`;
 
 /**
  * 定積分の値を表す `\left[ F(x) \right]_a^b` の角括弧を、displaystyle の積分記号と同じ高さまで伸ばした TeX を返す。
@@ -442,7 +447,7 @@ function stretchPlainEvaluationBrackets(tex: string): string {
 
   let result = tex;
   for (const { index, text } of pairs
-    .flatMap(({ open, close }) => [{ index: open, text: "\\left[" }, { index: close, text: "\\right]" }])
+    .flatMap(({ open, close }) => [{ index: open, text: `${typesetCommand("left")}[` }, { index: close, text: `${typesetCommand("right")}]` }])
     .sort((a, b) => b.index - a.index)) {
     result = `${result.slice(0, index)}${text}${result.slice(index + 1)}`;
   }

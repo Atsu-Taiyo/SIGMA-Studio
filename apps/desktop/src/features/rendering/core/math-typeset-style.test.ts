@@ -4,8 +4,10 @@ import {
   applyMathTypesetStyle,
   displayStyleTabularCells,
   growEvaluationBrackets,
+  MATH_TYPESET_COMMANDS,
   resolveMathTypesetStyle,
 } from "./math-typeset-style";
+import { SCHOOL_FORMULAS } from "../../../../tests/helpers/school-formulas";
 
 const D = String.raw`\displaystyle`;
 
@@ -30,6 +32,24 @@ describe("applyMathTypesetStyle", () => {
     expect(resolveMathTypesetStyle(undefined)).toBe("displaystyle");
     expect(resolveMathTypesetStyle("uniform")).toBe("displaystyle");
     expect(resolveMathTypesetStyle("texDefault")).toBe("displaystyle");
+  });
+});
+
+describe("MATH_TYPESET_COMMANDS", () => {
+  it("lists every command the typesetting adds to a formula, and no other", () => {
+    const commands = (tex: string): string[] => tex.match(/\\[A-Za-z]+/g) ?? [];
+    const added = new Set<string>();
+    for (const tex of Object.values(SCHOOL_FORMULAS).flat()) {
+      for (const style of ["displaystyle", "textstyle"] as const) {
+        const authored = commands(tex);
+        for (const command of commands(applyMathTypesetStyle(tex, style))) {
+          const index = authored.indexOf(command);
+          if (index < 0) added.add(command.slice(1));
+          else authored.splice(index, 1);
+        }
+      }
+    }
+    expect([...added].sort()).toEqual([...MATH_TYPESET_COMMANDS].sort());
   });
 });
 

@@ -1,3 +1,4 @@
+import { constants, inflateSync } from "node:zlib";
 import { createCanvas } from "@napi-rs/canvas";
 
 /**
@@ -51,4 +52,23 @@ export async function readPdf(bytes: Uint8Array): Promise<{ pages: PdfPage[]; im
   } finally {
     await loading.destroy();
   }
+}
+
+/**
+ * Every string a PDF's objects hold, drawn or not (titles, labels, attachments), with the streams unpacked and
+ * UTF-16 and hexadecimal strings as plain characters. Drawn text is in glyph numbers here: `readPdf` reads that.
+ */
+export function readPdfStrings(bytes: Buffer): string {
+  const source = bytes.toString("latin1");
+  const parts = [source];
+  for (const { index, 0: start } of source.matchAll(/stream\r?\n/g)) {
+    try {
+      parts.push(inflateSync(bytes.subarray(index + start.length), { finishFlush: constants.Z_SYNC_FLUSH }).toString("latin1"));
+    } catch {
+      // Not a deflated stream: an image, or the end of one.
+    }
+  }
+  const text = parts.join("\n");
+  const hexadecimal = Array.from(text.matchAll(/<([0-9A-Fa-f]{6,})>/g), ([, digits]) => Buffer.from(digits, "hex").toString("latin1"));
+  return [text, ...hexadecimal].join("\n").replaceAll("\0", "");
 }

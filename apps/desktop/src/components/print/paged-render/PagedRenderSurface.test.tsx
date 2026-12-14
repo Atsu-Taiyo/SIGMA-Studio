@@ -39,6 +39,7 @@ vi.mock("@/components/print/paged-render/page-windows", () => ({
 }));
 vi.mock("@/lib/print-renderer", () => ({
   getPrintableDocument: (document: SigmaDocument) => document,
+  hidesContent: () => false,
 }));
 vi.mock("@/lib/use-custom-fonts", () => ({ useCustomFonts: vi.fn() }));
 

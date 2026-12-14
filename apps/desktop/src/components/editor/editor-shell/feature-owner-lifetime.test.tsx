@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEmptyEditorDocument } from "@/lib/blank-document";
 import * as bridge from "@/lib/desktop-bridge";
-import type { DesktopAPI, DesktopMcpEditProposalSummary } from "@/types/desktop";
+import type { DesktopAPI, DesktopMcpEditProposalSummary, DesktopPageExportPayload } from "@/types/desktop";
 import { useAiSurfaceController } from "./use-ai-surface-controller";
 import { useDocumentPrintController } from "./use-document-print-controller";
 import { useMcpProposalController } from "./use-mcp-proposal-controller";
@@ -62,13 +62,14 @@ describe("print/export owner", () => {
   let current: ReturnType<typeof useDocumentPrintController>;
   function fixture(save: Parameters<typeof useDocumentPrintController>[0]["saveCurrentDocumentRecord"]) {
     let fileId = "one";
-    const exportPdf = vi.fn(async () => ({ filePath: "/output.pdf" }));
-    vi.spyOn(bridge, "getDesktopBridge").mockReturnValue({ file: { exportPdf } } as unknown as DesktopAPI);
+    const exportFile = (filePath: string) => vi.fn<(payload: DesktopPageExportPayload) => Promise<{ filePath: string }>>(async () => ({ filePath }));
+    const exportPdf = exportFile("/output.pdf"); const exportTex = exportFile("/output.zip");
+    vi.spyOn(bridge, "getDesktopBridge").mockReturnValue({ file: { exportPdf, exportTex } } as unknown as DesktopAPI);
     const getDocument = () => createEmptyEditorDocument(); const getActiveFileId = () => fileId;
-    function Probe() { current = useDocumentPrintController({ isDesktopApp: true, isEmbedded: false, problemDisplayFiltered: false, getDocument, getActiveFileId, hasDocumentOpenFailed: () => false, flushOverlayChanges: vi.fn(), saveCurrentDocumentRecord: save, setSaveState: vi.fn(), setStatusMessage: vi.fn() }); return null; }
+    function Probe() { current = useDocumentPrintController({ isDesktopApp: true, isEmbedded: false, getDocument, getActiveFileId, hasDocumentOpenFailed: () => false, flushOverlayChanges: vi.fn(), saveCurrentDocumentRecord: save, setSaveState: vi.fn(), setStatusMessage: vi.fn() }); return null; }
     act(() => root.render(<Probe />));
-    act(() => current.setPrintPreviewRenderState({ state: "ready", surfaceId: "surface", revision: 2, pageCount: 1, pageWidthMm: 210, pageHeightMm: 297, problems: ["1ページ: 図"] }));
-    return { exportPdf, switchFile: () => { fileId = "two"; } };
+    act(() => current.setPrintPreviewRenderState({ state: "ready", surfaceId: "surface", revision: 2, pageCount: 1, pageWidthMm: 210, pageHeightMm: 297, problems: ["1ページ: 図"], hidesContent: false }));
+    return { exportPdf, exportTex, switchFile: () => { fileId = "two"; } };
   }
   it("does not export after disposal while the save boundary is awaiting", async () => {
     const pending = deferred<{ ok: boolean }>(); const f = fixture(() => pending.promise);
@@ -88,6 +89,17 @@ describe("print/export owner", () => {
     await act(async () => current.exportPdf());
     expect(order).toEqual(["save", "export"]); expect(f.exportPdf).toHaveBeenCalledWith(expect.objectContaining({ surfaceId: "surface", revision: 2, pageCount: 1 }));
     expect(current.exportedFile).toEqual({ filePath: "/output.pdf", problems: ["1ページ: 図"] });
+  });
+  it("tells the TeX export whether the pages it writes leave something out, and the PDF export nothing of it", async () => {
+    const f = fixture(async () => ({ ok: true }));
+    await act(async () => current.exportPdf());
+    expect(f.exportPdf.mock.lastCall![0]).not.toHaveProperty("texExpandMacros");
+    act(() => current.openPrintPreview("tex"));
+    for (const hidesContent of [true, false]) {
+      act(() => current.setPrintPreviewRenderState((state) => ({ ...state, hidesContent })));
+      await act(async () => current.exportPdf());
+      expect(f.exportTex.mock.lastCall![0].texExpandMacros).toBe(hidesContent);
+    }
   });
   it("does not export when saving the document was skipped", async () => {
     const f = fixture(async () => ({ ok: true, skippedReason: "document-open-failed" }));
