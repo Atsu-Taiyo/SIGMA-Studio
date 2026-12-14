@@ -119,14 +119,14 @@ const index = chemicalTemplates.map(item => ({
 }));
 
 /** Exact names first so phenol and salicylic acid cannot lose to longer derivatives. */
-export function searchChemicalTemplates(input: string) {
+export function searchChemicalTemplates(input: string, { exactOnly = false } = {}) {
   const query = normalize(input);
   if (!query) return chemicalTemplates;
   const exact: ChemicalTemplate[] = [];
   const partial: ChemicalTemplate[] = [];
   for (const { item, keys } of index) {
     if (keys.includes(query)) exact.push(item);
-    else if (keys.some(key => key.includes(query))) partial.push(item);
+    else if (!exactOnly && keys.some(key => key.includes(query))) partial.push(item);
   }
   return [...exact, ...partial];
 }
