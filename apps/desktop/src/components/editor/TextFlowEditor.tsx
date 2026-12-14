@@ -1803,7 +1803,9 @@ function TextFlowEditorImpl({
   useLayoutEffect(() => {
     if (!editor || !documentSession) return;
     sessionProjectionEditors.set(editor, documentSession);
-    const unsubscribe = documentSession.subscribeBeforeUpdate?.(() => readBrowserSelection(editor));
+    const unsubscribe = documentSession.subscribeBeforeUpdate?.(() => {
+      if (!editor.isDestroyed) readBrowserSelection(editor.view);
+    });
     return () => {
       unsubscribe?.();
       sessionProjectionEditors.delete(editor);
@@ -1898,7 +1900,7 @@ function TextFlowEditorImpl({
     if (!editor || !documentSession?.subscribePresence) return;
     return documentSession.subscribePresence(() => {
       if (editor.isDestroyed) return;
-      readBrowserSelection(editor);
+      readBrowserSelection(editor.view);
       editor.view.dispatch(editor.state.tr.setMeta(sessionPresenceKey, true).setMeta("addToHistory", false));
     });
   }, [documentSession, editor]);
@@ -2304,6 +2306,7 @@ function TextFlowEditorImpl({
     problemNumbersRef.current = problemNumbers;
     problemDisplayRef.current = problemDisplay;
     if (editor && !editor.isDestroyed) {
+      readBrowserSelection(editor.view);
       editor.view.dispatch(editor.state.tr.setMeta(nestedProblemLayoutKey, true).setMeta("addToHistory", false));
     }
   }, [editor, problemDisplay, problemNumbers]);
@@ -2346,6 +2349,7 @@ function TextFlowEditorImpl({
       return;
     }
     appliedRunningFieldValuesKeyRef.current = runningFieldValuesKey;
+    readBrowserSelection(editor.view);
     editor.view.dispatch(editor.state.tr.setMeta(runningFieldKey, runningFieldValuesKey).setMeta("addToHistory", false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, runningFieldValuesKey]);
@@ -3510,6 +3514,7 @@ function dispatchTextFlowDecorationRefresh(
   if (!view || kinds.size === 0) {
     return;
   }
+  readBrowserSelection(view);
   const transaction = view.state.tr;
   const stamp = Date.now();
   if (kinds.has("changes")) {

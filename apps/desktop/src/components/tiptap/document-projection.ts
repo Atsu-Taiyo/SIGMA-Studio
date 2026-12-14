@@ -7,12 +7,13 @@ import { countPerformanceEvent } from "@/lib/performance";
 
 /**
  * Takes in the selection the user has just made. The browser moves it at once, but ProseMirror hears of it a frame later
- * (`selectionchange`), and whatever is dispatched in between puts the old selection back on the screen. Call it before a
- * dispatch that the user did not cause. `flush` is what ProseMirror runs on `selectionchange`; it has no public name.
+ * (`selectionchange`), and any dispatch in between puts the old selection back on the screen. Call it before a dispatch
+ * that the user did not cause: a peer's edit, a peer's caret, a page break that moved. `flush` is what ProseMirror runs
+ * on `selectionchange`. It has no public name; Tiptap calls it the same way.
  */
-export function readBrowserSelection(editor: Editor): void {
-  if (editor.isDestroyed || !editor.isFocused || editor.view.composing) return;
-  (editor.view as EditorView & { domObserver: { flush(): void } }).domObserver.flush();
+export function readBrowserSelection(view: EditorView): void {
+  if (view.isDestroyed || view.composing || !view.hasFocus()) return;
+  (view as EditorView & { domObserver: { flush(): void } }).domObserver.flush();
 }
 
 /** Patch a derived editor view without replacing its history or selection. */
