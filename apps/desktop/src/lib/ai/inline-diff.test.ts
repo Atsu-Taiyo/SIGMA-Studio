@@ -41,6 +41,17 @@ describe("diffInlineNodes", () => {
     expect(result.changed).toBe(false);
   });
 
+  it("flags text whose reference was put on, changed or taken off, and not one whose mark changed", () => {
+    const linked = (id: string) => text("鉄則", { reference: { kind: "document", id } } as Partial<InlineNode>);
+    for (const [before, after] of [[text("鉄則"), linked("catalog_a")], [linked("catalog_a"), linked("catalog_b")], [linked("catalog_a"), text("鉄則")]]) {
+      const result = diffInlineNodes([before, text("を使う")], [after, text("を使う")]);
+      expect(result.changed).toBe(true);
+      expect(result.added[0]).toEqual({ changed: true, nodes: [after] });
+      expect(result.added[1]).toMatchObject({ changed: false });
+    }
+    expect(diffInlineNodes([linked("catalog_a")], [linked("catalog_a#m1")]).changed).toBe(false);
+  });
+
   it("flags a formula whose tex actually changed, keeping surrounding text as context", () => {
     const result = diffInlineNodes(
       [text("式は"), math("x^2", "math_1"), text("です")],

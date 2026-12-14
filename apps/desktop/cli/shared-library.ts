@@ -52,6 +52,8 @@ function fileMetadata(library: ToolLibrary, node: CatalogNode, snapshot?: Shared
   const fileId = node.sharedDocumentId!;
   return {
     fileId,
+    // What a reference to this material names (`catalog_<nodeId>`).
+    nodeId: node.id,
     workspaceId: workspaceOf(library.nodes, node),
     folderId: node.parentId && library.nodes.get(node.parentId)?.kind === "folder" ? node.parentId : null,
     title: snapshot?.document.metadata.title ?? node.name,

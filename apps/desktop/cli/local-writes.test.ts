@@ -73,6 +73,14 @@ it("edits text, problems and layouts", async () => {
   await write("update_column_layout", { scope: "document", columnCount: 2, columnGapMm: 6 });
 });
 
+it("says what formatting went with the text", async () => {
+  const { content } = await write("insert_content", { targetId: "END_OF_DOCUMENT", content: { format: "blocks", blocks: [{ type: "paragraph", runs: ["この", { type: "text", text: "鉄則", marks: ["bold"] }, "を使う。"] }] } });
+  const edit = { action: "update", blockId: content.at(-1).id, text: "使う。" };
+  const result = await local("call", file, "edit_text", "--input", JSON.stringify({ expectedRevision: revision, edit }), "--yes");
+  expect(result?.output).toMatchObject({ ok: true, message: "教材を保存しました。 消えた書式: 太字の「鉄則」。" });
+  expect((await read()).content.at(-1).children).toEqual([{ type: "text", text: "使う。" }]);
+});
+
 it("deletes a shape", async () => {
   const targetId = (await read()).content[0].id;
   const inserted = await write("insert_shape", { targetId, kind: "text", text: "注記", x: 100, y: 100 });

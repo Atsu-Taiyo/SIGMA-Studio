@@ -12,6 +12,7 @@ import { isObject, sameValue, type ObjectValue, type Value } from "./value";
  * (`markReferenceId`), and only where the document would otherwise repeat one.
  *
  * - `separateReferences` is for a document about to be written: the edits of this device.
+ * - `separateWrittenReferences` is for content about to be written into a document: the edits of an approved proposal.
  * - `separateMergedReferences` is for what two writers made together, each of them without repeating a reference.
  */
 
@@ -59,6 +60,13 @@ function readFormat({ node }: Run): ObjectValue {
 
 const createMark = () => crypto.randomUUID().slice(0, 8);
 
+function giveMark(run: Run, used: Set<string>, nextMark: () => string): void {
+  let id: string;
+  do id = markReferenceId(run.id, nextMark()); while (used.has(id));
+  used.add(id);
+  run.node.reference = { ...run.reference, id };
+}
+
 /**
  * Gives every reference `next` repeats a mark of its own; only `next` is modified. One of them keeps the id, the one
  * that was there in `before`, so the edit changes no text it did not mean to.
@@ -74,12 +82,26 @@ export function separateReferences(before: ObjectValue, next: ObjectValue, nextM
     const isHeld = (run: Run) => held.some(({ holderId }) => holderId === run.holderId);
     const keeper = group.find((run) => isHeld(run) && held.some((old) => sameValue(readFormat(old), readFormat(run))))
       ?? group.find(isHeld) ?? group[0];
-    for (const run of group) {
-      if (run === keeper) continue;
-      let id: string;
-      do id = markReferenceId(run.id, nextMark()); while (used.has(id));
-      used.add(id);
-      run.node.reference = { ...run.reference, id };
+    for (const run of group) if (run !== keeper) giveMark(run, used, nextMark);
+  }
+}
+
+/**
+ * Gives the references of `parts`, which are written into `current` one after the other, a mark where they would repeat
+ * one; only `parts` is modified. A reference keeps its id in the paragraph that has it, and else where it is written first.
+ */
+export function separateWrittenReferences(current: ObjectValue, parts: readonly ObjectValue[], nextMark: () => string): void {
+  const holders = new Map(listRuns(current, "", []).map(({ id, holderId }) => [id, holderId]));
+  const written = parts.map((part) => listRuns(part, "", []));
+  const used = new Set([...holders.keys(), ...written.flat().map(({ id }) => id)]);
+  for (const runs of written) {
+    const kept = new Set<string>();
+    for (const run of runs) {
+      if (kept.has(run.id) || (holders.get(run.id) ?? run.holderId) !== run.holderId) giveMark(run, used, nextMark);
+      else {
+        kept.add(run.id);
+        holders.set(run.id, run.holderId);
+      }
     }
   }
 }

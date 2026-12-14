@@ -24,7 +24,7 @@ import { interruptible } from "./interruption";
 import { renderSvgPng } from "./render-svg";
 import { exportPdf, renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
 import { describeFailure } from "./server-failure";
-import { isPublicDocumentTool } from "./shared-tools";
+import { isPublicDocumentTool, readFormattingNote } from "./shared-tools";
 
 export const localHelp = {
   usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local tools [name]",
@@ -282,7 +282,7 @@ async function withLocalServer(runClient: RunClient, options: Options, verb: str
               if (issues.length) throw new AgentCliError("DOCUMENT_INVALID", issues.join("\n"), "入力を直し、--dry-run で確かめてください。");
               const saved = await save(file, next, signal, bytes);
               return withToolErrorHandling(async () => ({
-                ok: true, message: "教材を保存しました。", file: saved, revision: saved.revision, changedIds: data.documentSummary?.changedIds,
+                ok: true, message: ["教材を保存しました。", readFormattingNote(result)].filter(Boolean).join(" "), file: saved, revision: saved.revision, changedIds: data.documentSummary?.changedIds,
                 ...(data.verification?.preview3d?.warnings.length ? { warnings: data.verification.preview3d.warnings } : {}),
               }));
             });

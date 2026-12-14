@@ -41,6 +41,16 @@ node sigma.cjs local pdf lesson.sigma student.pdf --output-profile student
 
 式を含む段落の例は `{"type":"paragraph","runs":["方程式 ",{"type":"math","tex":"x+2=5"}," を解け。"]}` です。`local check` は通常の文字で書かれた式の候補を `data.warnings` に返します。警告だけなら終了コードは 0 です。`id` は本文ブロック、`offset` はブロック内の UTF-16 単位の位置（先頭は 0、数式は 1 文字分）、`text` は該当箇所です。`--paper` では判明したページ番号も付きます。記号を含む識別子や単位も候補になることがあります。文脈を見て判断してください。
 
+文字から別の教材へのリンク（アプリの `@` と同じ参照）は、`edit_text` の `format_inline` で、付けたい文字だけに付けます。文字とほかの書式は変わりません。外すときは `"reference":null` です。
+
+```json
+{"edit":{"action":"patch","operations":[{"op":"format_inline",
+  "target":{"type":"text","blockId":"段落ID","text":"鉄則1"},
+  "style":{"reference":{"kind":"document","id":"リンク先の教材の fileId"}}}]}}
+```
+
+共有教材どうしなら、`id` には `list` が返すリンク先の `fileId` を書きます。共有ライブラリの番号（`catalog_…`）に直して保存するので、どの端末の誰が開いても同じ教材を指します。文を書き換えるとき、前の文と先頭から同じ文字、末尾から同じ文字の参照と書式は、書かなくても残ります。その間の文字にあった参照は、新しい文字に `reference` を書かなければ、その文字を示して止まり、教材は変わりません。外してよいときだけ、`discardFormatting:true` を付けて送り直します。間の文字の太字などの書式では止まらず、返事の `message` に「消えた書式: 太字の「…」。」と出ます。同じ教材への参照を別の文字に付け替えたときは、「リンクを付け替えました: 「鉄則」→「ヒント」。」と出ます。段落や図形を丸ごと消したときも、一緒に消えた参照と書式が `message` に出ます。くわしい決まりは [mcp-local-app.md](mcp-local-app.md) にあります。
+
 図表の余白は見出しや段落に `spaceAfterPx` で指定できます（最大 400 px）。図表の `targetId` にその段落 ID を指定し、座標は省略します。余白は `edit_text` で `edit:{"action":"update","blockId":"段落ID","spaceAfterPx":220}` のように調整できます。手元の段組みは `local tools update_column_layout` で入力を確認し、`scope:"blocks"` で解説の連続した段落を指定します。
 
 図の置き場にする段落の ID は `local read lesson.sigma --full` で調べます。`local tools` で `insert_graph`、`insert_graph3d`、`insert_table`、`insert_svg_image` の入力を確認し、本文に固定してから位置を測ります。画像ファイルには PNG、JPEG、WebP を使えます。`local fit` は下余白のある見出しや段落に既定の位置で置いた図表を、文字や軸ラベルと重ならないように移動します。手動で位置を調整した図表は固定先からの距離を保ちます。

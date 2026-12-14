@@ -40,7 +40,7 @@ function sessionInput(sessionId: string, overrides: Partial<VisualEditSessionSta
     agentSession: {
       baseDocument: document, draftDocument: document, selectedId: "anchor",
       references: [], attachments: [], mentionedDocuments: [], materials: [], operations: [],
-      operationResults: [], mutationOperations: [], changedIds: [], toolEvents: [],
+      operationResults: [], mutationOperations: [], changedIds: [], toolEvents: [], formattingNotes: [],
     },
     createdAt,
     runId: "run_visual",
