@@ -3,6 +3,7 @@ import { mkdtemp, open, readFile, readdir, rm, writeFile } from "node:fs/promise
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { futureFigureDocument } from "../tests/helpers/future-figure";
 import * as locks from "./file-lock-native";
 import * as cliSpawn from "./cli-spawn";
 import { exportPortableDocument, ImportSources, publishPortableDocument } from "./portable-document";
@@ -28,6 +29,16 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
   await rm(directory, { recursive: true, force: true });
+});
+
+it("never replaces unknown figures when the original is selected for Save As", async () => {
+  const raw = JSON.stringify(futureFigureDocument());
+  await writeFile(file, raw);
+  await expect(exportPortableDocument(file, "copy")).rejects.toThrow(/図|figure/);
+  expect(await readFile(file, "utf8")).toBe(raw);
+  const copy = path.join(directory, "copy.sigma");
+  await exportPortableDocument(copy, "copy");
+  expect(await readFile(copy, "utf8")).toBe("copy");
 });
 
 it.skipIf(process.platform === "win32")("releases every imported source even with more than 256 documents", async () => {

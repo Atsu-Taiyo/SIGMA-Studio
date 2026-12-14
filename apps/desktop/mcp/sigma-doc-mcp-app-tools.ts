@@ -132,7 +132,7 @@ export function createAppBodyTools(
     },
     editTool(
       "edit_text", "既存テキストを編集",
-      "Edit existing content with edit.action: patch sends 1-20 replace_text/format_inline operations (prefer exact quote/range or activeSelection; preserves surrounding formatting); update changes one paragraph/heading's text, runs, spaceAfterPx or pagination, preserving unspecified fields; replace_structure supplies a complete same-ID/same-type block only when a structural change cannot use the other actions. Read the complete block before replace_structure; it is not a patch. For new content use insert_content, for problem areas use edit_problem, and for overlays use the dedicated shape/table/graph tools. format_inline also supports selected text/callout shapes.",
+      "Edit existing content with edit.action: patch sends 1-20 replace_text/format_inline operations (prefer exact quote/range or activeSelection; preserves surrounding formatting); update changes one paragraph/heading's text, runs, spaceAfterPx or pagination, preserving unspecified fields, and the formatting and references of text you do not change; replace_structure supplies a complete same-ID/same-type block only when a structural change cannot use the other actions. Read the complete block before replace_structure; it is not a patch. For new content use insert_content, for problem areas use edit_problem, and for overlays use the dedicated shape/table/graph tools. format_inline also supports selected text/callout shapes, and style.reference links only the targeted text to another material (null unlinks it).",
       ["apply_edits", "update_rich_content", "replace_block"],
     ),
     editTool(

@@ -4,6 +4,10 @@
 
 `local` は指定したファイルだけを扱います。ログイン、トークン、接続先の設定、アプリの起動は不要です。紙面を出すときは表示部品を同梱した CLI とインストール済みの Chromium を使います。
 
+この版が知らない種類の図がある場合、`local read`、`local check`、`local preview`、`local pdf` の結果からはその図が抜けます。`data.warnings` を確認してください。書き込みは `--allow-loss` を付けても `UNSUPPORTED_FIGURES` で止まります。原本を編集するには、その図に対応した版に更新してください。
+
+アプリでも[読み取り専用で開きます](images/unsupported-figures/read-only.png)。表示できない図を除いた写しでよければ、[確認画面](images/unsupported-figures/confirm-copy.png)で「図を除いてコピー」を選ぶと編集できます。
+
 | 作業 | 利用する機能 | 手元での操作 |
 | --- | --- | --- |
 | 段落、数式、リスト、段組、帯、枠を組む | アプリの新規作成と SigmaDoc、公開編集ツール | `local create`、`local call` |
@@ -41,6 +45,16 @@ node sigma.cjs local pdf lesson.sigma student.pdf --output-profile student
 
 式を含む段落の例は `{"type":"paragraph","runs":["方程式 ",{"type":"math","tex":"x+2=5"}," を解け。"]}` です。`local check` は通常の文字で書かれた式の候補を `data.warnings` に返します。警告だけなら終了コードは 0 です。`id` は本文ブロック、`offset` はブロック内の UTF-16 単位の位置（先頭は 0、数式は 1 文字分）、`text` は該当箇所です。`--paper` では判明したページ番号も付きます。記号を含む識別子や単位も候補になることがあります。文脈を見て判断してください。
 
+文字から別の教材へのリンク（アプリの `@` と同じ参照）は、`edit_text` の `format_inline` で、付けたい文字だけに付けます。文字とほかの書式は変わりません。外すときは `"reference":null` です。
+
+```json
+{"edit":{"action":"patch","operations":[{"op":"format_inline",
+  "target":{"type":"text","blockId":"段落ID","text":"鉄則1"},
+  "style":{"reference":{"kind":"document","id":"リンク先の教材の fileId"}}}]}}
+```
+
+共有教材どうしなら、`id` には `list` が返すリンク先の `fileId` を書きます。共有ライブラリの番号（`catalog_…`）に直して保存するので、どの端末の誰が開いても同じ教材を指します。文を書き換えるとき、前の文と先頭から同じ文字、末尾から同じ文字の参照と書式は、書かなくても残ります。その間の文字にあった参照は、新しい文字に `reference` を書かなければ、その文字を示して止まり、教材は変わりません。外してよいときだけ、`discardFormatting:true` を付けて送り直します。間の文字の太字などの書式では止まらず、返事の `message` に「消えた書式: 太字の「…」。」と出ます。同じ教材への参照を別の文字に付け替えたときは、「リンクを付け替えました: 「鉄則」→「ヒント」。」と出ます。段落や図形を丸ごと消したときも、一緒に消えた参照と書式が `message` に出ます。くわしい決まりは [mcp-local-app.md](mcp-local-app.md) にあります。
+
 図表の余白は見出しや段落に `spaceAfterPx` で指定できます（最大 400 px）。図表の `targetId` にその段落 ID を指定し、座標は省略します。余白は `edit_text` で `edit:{"action":"update","blockId":"段落ID","spaceAfterPx":220}` のように調整できます。手元の段組みは `local tools update_column_layout` で入力を確認し、`scope:"blocks"` で解説の連続した段落を指定します。
 
 図の置き場にする段落の ID は `local read lesson.sigma --full` で調べます。`local tools` で `insert_graph`、`insert_graph3d`、`insert_table`、`insert_svg_image` の入力を確認し、本文に固定してから位置を測ります。画像ファイルには PNG、JPEG、WebP を使えます。`local fit` は下余白のある見出しや段落に既定の位置で置いた図表を、文字や軸ラベルと重ならないように移動します。手動で位置を調整した図表は固定先からの距離を保ちます。
@@ -64,6 +78,42 @@ node sigma.cjs local preview lesson.sigma --flow-width 360 --png-dir narrow
 `--compare-dir` は同じ出力条件で撮った全ページのフォルダを指定します。全ページを描画して PNG の内容を照合し、変わったページだけ元の番号で保存します。`data.elapsedMs` に処理時間が入ります。`--flow-width` は viewer の流し表示を 240〜4096 px 幅で撮ります。サイトのヘッダーや独自の CSS は含みません。出力先には空か新しいフォルダを指定します。
 
 紙面の `local preview` と `local pdf` は `data.timingsMs` に準備（setup）、Chromium 起動と初期設定（launch）、最初の表示部品の読み込み（load）、紙面の確定（layout）、PDF と画像の出力（output）の時間を返します。Chromium の起動と各表示画面の読み込み期限はそれぞれ既定で 180 秒です。低速な環境では `SIGMA_PDF_LOAD_TIMEOUT_MS` に 60000〜900000 の整数をミリ秒で設定できます。全処理の合計時間や、組版が確定しない場合の期限は別です。
+
+### 構造式を探して入れる（確認用ビルド）
+
+読める版を先に配布するため、通常版ではこの4つのツールを公開していません。確認用ビルドでは、手元の教材に構造式や電子式を入れられます。共有教材への挿入・更新はできません。
+
+```sh
+node sigma.cjs local tools insert_chemical_structure
+node sigma.cjs local call lesson.sigma search_chemical_structures --input '{"query":"石炭酸"}'
+node sigma.cjs local read lesson.sigma
+# 123 は直前の data.file.revision に置き換えます。
+node sigma.cjs local call lesson.sigma insert_chemical_structure --input '{"targetId":"END_OF_DOCUMENT","expectedRevision":123,"templateId":"phenol"}'
+node sigma.cjs local call lesson.sigma get_document_outline
+# shapeId は overlayShapes の ID、456 は挿入後の revision に置き換えます。
+node sigma.cjs local call lesson.sigma get_chemical_structure --input '{"shapeId":"ai_shape_…"}'
+node sigma.cjs local call lesson.sigma update_chemical_structure --input '{"shapeId":"ai_shape_…","expectedRevision":456,"query":"サリチル酸"}'
+```
+
+`query` は物質名・別名・分子式で検索します。検索では部分一致も返します。挿入・更新は完全一致が1件の場合だけ実行します。例えば `C2H6O` はエタノールとジメチルエーテルを区別できません。`error.details.candidates` から表記も確かめて `templateId` を指定し直してください。
+
+辞書にない分子は `spec` と照合用の `formula` を渡します。次は臭素の例です。下の内容を `bromine.json` に保存し、版を合わせて `node sigma.cjs local call lesson.sigma insert_chemical_structure --input-file bromine.json --dry-run` で確認します。保存するときは `--dry-run` を外します。
+
+```json
+{
+  "expectedRevision": 123, "targetId": "END_OF_DOCUMENT", "formula": "Br2",
+  "spec": {
+    "version": 1, "width": 150, "height": 60,
+    "nodes": [{"key":"a","label":"Br","x":30,"y":30},{"key":"b","label":"Br","x":120,"y":30}],
+    "bonds": [{"key":"ab","from":"a","to":"b","order":1}]
+  }
+}
+```
+
+- 座標は図の左上から右、下へ数えた px です。各部品の `key` は図の中で重複しないようにします。結合の `order` は 1～3、骨格の炭素は空の `label` です。表示寸法の `w`・`h` は図全体に効きます。
+- 分子式の電荷は別の `charge` に書きます（省略時 0）。例えばアンモニウムイオンは `"formula":"NH4","charge":1` です。図には対応する電荷を原子かイオンのかっこに1回だけ付けます。高分子は繰り返し単位1つの組成で照合します。
+- 電子の点は原子の `electrons` の `top`・`right`・`bottom`・`left` に 0～2 を指定します。同じ行か列の 44 px 以内の相手と共有する電子対は片側にだけ2個置き、結合線を重ねません。不対電子が1個ある中性の原子だけ、`"radicals":["a"]` のようにキーを指定できます。
+- 更新は `shapeId` を指定し、読み取った `spec` 全体を修正して `formula` とともに渡します。1つの分子・イオン・繰り返し単位が対象です。未対応の元素・原子団や反応図は保存しません。検査は組成・電荷・原子価・つながりを対象とし、異性体や立体配置の正しさは判定しません。
 
 ## 共有教材を扱う
 
@@ -138,13 +188,14 @@ CLI は作られたときのアプリのファイルの内容ハッシュを持�
 | `SERVER_CONTRACT_UNAVAILABLE` | 通信の失敗や 5xx などで、まだ確かめられていない。互換が無いという意味ではなく、同じ引数で再試行できる（`retryable` は true） |
 | `SERVER_CONTRACT_UNREADABLE` | `/contract` か `/health` が無い、または応答の形が違う。再試行しても通らない |
 | `CLI_CONTRACT_MISSING` | `sigma:build` を通さずに動かした CLI なので、比べる記録が無い |
+| `UNSUPPORTED_FIGURES` | 手元の教材に、この版が知らない種類の図がある。書き込みや共有を始める前に、その図に対応した版に更新する。`--allow-loss` でも書き込めない |
 | `DOCUMENT_UNSUPPORTED` | 互換はあるが、教材に、この CLI が読めない新しい種類の内容や、書き込むと失われる項目がある。場所は `error.details.problems`。失われる項目は全件、読めない種類の内容は最大10件が並ぶ。新しい `sigma.cjs` に替える。手元の `.sigma` なら、下の `--allow-loss` でも進められる |
 
 サーバーが CLI より新しいとき、CLI が知らない項目は読み取り結果に出ません。その項目を含む段落などを書き換えようとすると、サーバーが `PROPOSAL_CONFLICT` で断り、教材は変わりません。
 
 手元の `.sigma` や SigmaDoc JSON に CLI が知らない項目や値があるときは、`create --from` と `create_shared_document` は共有先に予約する前に、`local` の作成と編集はファイルを書く前に、`DOCUMENT_UNSUPPORTED` で止まります。`--dry-run` でも同じです。読むだけの `local read`、`local check`、`local preview`、`local pdf` は止まりません。既定値の補い、px から pt への変換、丸めなど、内容が変わらない書き直しでは止まりません。以前の版が書き、今は読み込むときに捨てたり名前を変えたりする項目（`keepTogether`、`pageBreak`、図の代わりの `previewSvg` など）でも、その項目があった場所なら止まりません。同じ名前でも別の場所にあれば、知らない項目として止まります。
 
-止まったら、まず新しい版の CLI に替えます。項目を残したまま書き込めることがあります。最新でも止まる教材は、`error.details.problems` に全件が並ぶので、すべて無くなってよいか利用者に確かめてから、`--allow-loss` を付けて進められます。
+`DOCUMENT_UNSUPPORTED` で止まったら、まず新しい版の CLI に替えます。項目を残したまま書き込めることがあります。最新でも同じエラーが出る教材は、`error.details.problems` に全件が並ぶので、すべて無くなってよいか利用者に確かめてから、`--allow-loss` を付けて進められます。
 
 ```sh
 node sigma.cjs local call lesson.sigma edit_text --input-file input.json --dry-run --allow-loss

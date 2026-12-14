@@ -15,10 +15,9 @@ import type { SaveState } from "./types";
 import { useEditorOwnerLifetime } from "./use-editor-owner-lifetime";
 
 interface PrintPorts {
+  figureWarning?: string | null;
   isDesktopApp: boolean;
   isEmbedded: boolean;
-  /** 「設定 > 表示」で問題の一部を隠しているか。隠した領域だけが使うマクロの定義も、TeXに書かない。 */
-  problemDisplayFiltered: boolean;
   getDocument: () => SigmaDocument;
   getActiveFileId: () => string;
   hasDocumentOpenFailed: () => boolean;
@@ -28,7 +27,7 @@ interface PrintPorts {
   setStatusMessage: (message: string) => void;
 }
 export function useDocumentPrintController({
-  isDesktopApp, isEmbedded, problemDisplayFiltered, getDocument, getActiveFileId, hasDocumentOpenFailed,
+  figureWarning, isDesktopApp, isEmbedded, getDocument, getActiveFileId, hasDocumentOpenFailed,
   flushOverlayChanges, saveCurrentDocumentRecord, setSaveState, setStatusMessage,
 }: PrintPorts) {
   const captureLifetime = useEditorOwnerLifetime();
@@ -39,7 +38,7 @@ export function useDocumentPrintController({
   // The reason the last export from the preview drawer produced no file. The status badge is under
   // the drawer, so the drawer shows this itself (#549).
   const [pdfExportError, setPdfExportError] = useState<string | null>(null);
-  const [printPreviewRenderState, setPrintPreviewRenderState] = useState<PagedRenderStateSnapshot>({
+  const [renderState, setPrintPreviewRenderState] = useState<PagedRenderStateSnapshot>({
     state: "pending",
     surfaceId: "",
     revision: 0,
@@ -47,7 +46,11 @@ export function useDocumentPrintController({
     pageWidthMm: 0,
     pageHeightMm: 0,
     problems: [],
+    hidesContent: false,
   });
+  const printPreviewRenderState = figureWarning
+    ? { ...renderState, problems: [figureWarning, ...renderState.problems] }
+    : renderState;
   const reportUnavailableDocument = (skippedReason?: "document-open-failed") => {
     if (skippedReason !== "document-open-failed" && !hasDocumentOpenFailed()) return false;
     setSaveState("error");
@@ -140,7 +143,8 @@ export function useDocumentPrintController({
 
       const result = await exportFile({
         suggestedName: suggestedPdfFileName(resolveDocumentTitle(getDocument()), format === "tex" ? "zip" : "pdf"),
-        ...(format === "tex" ? { texPreamble: getDocument().metadata.texPreamble, texExpandMacros: problemDisplayFiltered } : {}),
+        // プレビューに出していない内容があるなら、そこだけが使うマクロの定義も TeX に書かない。
+        ...(format === "tex" ? { texPreamble: getDocument().metadata.texPreamble, texExpandMacros: printPreviewRenderState.hidesContent } : {}),
         surfaceId: printPreviewRenderState.surfaceId,
         revision: printPreviewRenderState.revision,
         pageCount: printPreviewRenderState.pageCount,

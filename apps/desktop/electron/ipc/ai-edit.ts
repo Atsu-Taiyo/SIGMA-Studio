@@ -10,6 +10,7 @@ import { setValidationLocale } from "@/lib/ai/validation-locale";
 import { createTranslator } from "@/lib/i18n";
 import { resolveDesktopPromptLocale } from "../desktop-settings";
 import { runAiEditForIpc } from "../ai-edit";
+import { withFigureReadOnlyWarning } from "../ai-edit-shared";
 import { LocalAiEditChatRoomStore } from "../ai-edit-chat-room-store";
 import { resolveAiEditProvider, type AiEditProvider } from "../ai-edit-provider";
 import { clearVisualSessionStateFiles, LocalAiEditRunContextStore, prepareAiEditRunContext } from "../ai-edit-run-context";
@@ -233,7 +234,7 @@ export function registerAiEditIpc(deps: RegisterAiEditIpcDeps): void {
     }
     // AIの権限「読み取りのみ」。断るのは MCP サーバー (呼び出しのたびに設定を読む) で、ここで渡すのは
     // 「編集せずに返答で答える」という一文をプロンプトへ足すための値。
-    const readOnly = isAiReadOnlyMode(runSettings);
+    const settingsReadOnly = isAiReadOnlyMode(runSettings);
     // プロンプトを組む言語も run ごとに読み直す (設定はturn間で変わりうる)。**main には
     // renderer の React context が無い**ので、ここで解決して各 provider へ引き回す。
     // 教材の中身の言語はこれとは独立で、`prompt.documentLanguagePolicy` が文書に従わせる。
@@ -247,6 +248,9 @@ export function registerAiEditIpc(deps: RegisterAiEditIpcDeps): void {
     const workspaceIdForAiResources = await resolveWorkspaceIdForFile(getFileIdForAiResources(payload));
 
     try {
+      const source = proposalFileId ? await localSigmaDocStore.loadDocumentWithRecovery(proposalFileId) : null;
+      const figureWarning = source?.ok && source.readOnlyReason ? createTranslator(locale, "error")("unsupportedFigures") : null;
+      const readOnly = settingsReadOnly || Boolean(figureWarning);
       // このrunのcwd: workspaceIdForAiResourcesが解決できていれば、そのワークスペース専用の
       // agent-workspaces/<ws>/<provider> (グローバル∪ワークスペースのリソースが投影される)、
       // 解決できなければ従来どおりの固定フォールバックディレクトリ(グローバルのみ)を使う。
@@ -268,7 +272,7 @@ export function registerAiEditIpc(deps: RegisterAiEditIpcDeps): void {
         locale,
         visibleFileIds: new Set((await localSigmaDocStore.listFiles()).filter(file => file.workspaceId === workspaceIdForAiResources && !file.sharing && !file.sharingPending).map(file => file.fileId)),
       }) : baseResources;
-      const result = provider === "claude"
+      const runResult = provider === "claude"
         ? await (async () => {
             // Claude is 1-turn-per-spawn and takes its MCP config as a
             // `--mcp-config` CLI arg per turn (not a shared static file), so
@@ -400,6 +404,7 @@ export function registerAiEditIpc(deps: RegisterAiEditIpcDeps): void {
             },
             runAiEditForIpc,
           );
+      const result = figureWarning ? withFigureReadOnlyWarning(runResult, figureWarning) : runResult;
       if (proposalSnapshotId) {
         if (result.status === "cancelled") {
           await localMcpProposalStore.rollbackProposalRunSnapshot(proposalSnapshotId);

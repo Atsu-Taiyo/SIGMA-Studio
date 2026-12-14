@@ -226,6 +226,7 @@ describe("rendering feature dependency boundary", () => {
     expect(reactBindingImports).not.toContain("../react");
     expect(reactBindingImports.filter((specifier) => specifier.startsWith("../react/"))).toEqual([
       "../react/Graph2DPreview",
+      "../react/ChemicalStructureView",
       "../react/MathEnvironment",
       "../react/OverlayChartStaticView",
       "../react/OverlayTableStaticView",

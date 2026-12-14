@@ -25,7 +25,8 @@ import { findBlock } from "@/lib/document-tree";
 import { resolveShapePosition } from "@/features/drawing";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createTranslator } from "@/lib/i18n";
-import type { Graph3DCut, OverlayArrowShape, OverlayCalloutShape, OverlayGeoShape, OverlayGraph3DShape, OverlayGraphShape, OverlayLineShape, OverlayShape, OverlayTableShape, OverlayTextShape, SigmaTableSpec } from "@/features/document";
+import { setValidationLocale } from "@/lib/ai/validation-locale";
+import type { Graph3DCut, OverlayArrowShape, OverlayCalloutShape, OverlayGeoShape, OverlayGraph3DShape, OverlayGraphShape, OverlayLineShape, OverlayShape, OverlayTableShape, OverlayTextShape, SigmaTableSpec, TextInlineNode, TextMark } from "@/features/document";
 import type { BoxBlockChildBlock, BoxBlockNode, ProblemNode, SigmaCommentAnchor, SigmaDocument, Graph2DSpec } from "@/types/sigma-doc";
 import type { MaterialItem } from "@/types/material";
 
@@ -37,6 +38,29 @@ const PNG_2X2_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==";
 
 describe("SigmaDoc draft mutation tools", () => {
+  it("has a name in both languages for every format it can say is gone", () => {
+    const fields: Required<Omit<TextInlineNode, "type" | "text" | "mentionUserId" | "reference" | "marks">> = {
+      underlineStyle: "wavy", color: "#112233", backgroundColor: "#ffeedd", fontFamily: "serif", fontSize: 13, letterSpacingPx: 1.5, fontKerning: "none",
+      baselineShiftPx: -2, boxedPaddingY: 3, boxedVariant: "double", boxedTone: "blue", boxedRoundness: 50,
+    };
+    const marks: Record<TextMark, true> = { bold: true, italic: true, underline: true, boxed: true };
+    const children = [{ type: "text", text: "鉄則", ...fields, marks: Object.keys(marks) as TextMark[] }, { type: "text", text: "を使う。" }];
+    for (const [locale, opening] of [["ja", "消えた書式: "], ["en", "Formatting that went: "]] as const) {
+      setValidationLocale(locale);
+      try {
+        const session = createSigmaDocAgentSession({ document: createDocument([{ type: "paragraph", id: "p_1", children }] as SigmaDocument["content"]), selectedId: "p_1" });
+        expect(executeSigmaDocAgentDraftTool(session, "draft_update_rich_content", { targetId: "p_1", text: "使う。" })).toMatchObject({ ok: true });
+        const [note, ...others] = session.formattingNotes;
+        expect(others).toEqual([]);
+        expect(note).toMatch(new RegExp(`^${opening}.*「鉄則」`));
+        expect(note!.match(locale === "ja" ? /・/g : /, /g)).toHaveLength(Object.keys(fields).length + Object.keys(marks).length - 1);
+        expect(note).not.toContain("formatNames");
+      } finally {
+        setValidationLocale(null);
+      }
+    }
+  });
+
   it.each(["runs", "children"])("inherits block typography into AI %s while preserving explicit run overrides", (key) => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
     const result = executeSigmaDocAgentDraftTool(session, "draft_insert_body_content", {

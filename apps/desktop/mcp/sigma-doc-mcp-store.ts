@@ -8,6 +8,8 @@ import type { SigmaDocument } from "@/features/document";
 import { incrementMcpStatsCounter } from "./sigma-doc-mcp-stats";
 
 interface ParsedDocumentCacheEntry {
+  readOnlyReason?: "unsupported-figures";
+  bodyToken: string;
   fileId: string;
   revision: number;
   document: SigmaDocument;
@@ -15,7 +17,7 @@ interface ParsedDocumentCacheEntry {
 
 interface InFlightDocumentLoad {
   revision: number;
-  promise: Promise<{ file: LocalDocumentMetadata; document: SigmaDocument }>;
+  promise: Promise<LoadedDocument>;
 }
 
 // LocalSigmaDocStore instances can point at different user-data directories in tests or embedded
@@ -62,20 +64,26 @@ function resolveDocumentPath(store: LocalSigmaDocStore, file: LocalDocumentMetad
   return path.join(store.getDataDir(), relativePath);
 }
 
-async function isDocumentCacheWriteConsistent(
+// Another installation can replace the document while the old ledger revision is still current.
+async function bodyStat(store: LocalSigmaDocStore, file: LocalDocumentMetadata) {
+  const stat = await fs.stat(resolveDocumentPath(store, file), { bigint: true });
+  return { mtimeNs: stat.mtimeNs, token: `${stat.ino}:${stat.size}:${stat.ctimeNs}` };
+}
+
+async function cacheableBodyToken(
   store: LocalSigmaDocStore,
   file: LocalDocumentMetadata,
-): Promise<boolean> {
+): Promise<string | undefined> {
   try {
     const [documentStat, libraryStat] = await Promise.all([
-      fs.stat(resolveDocumentPath(store, file)),
-      fs.stat(path.join(store.getDataDir(), "library.json")),
+      bodyStat(store, file),
+      fs.stat(path.join(store.getDataDir(), "library.json"), { bigint: true }),
     ]);
-    return documentStat.mtimeMs <= libraryStat.mtimeMs;
+    return documentStat.mtimeNs <= libraryStat.mtimeNs ? documentStat.token : undefined;
   } catch {
     // A failed consistency check must not turn a successfully loaded document into a tool error.
     // Return it to this caller, but leave it uncached so the next call re-checks disk metadata.
-    return false;
+    return undefined;
   }
 }
 
@@ -89,70 +97,74 @@ export async function getFileMetadata(store: LocalSigmaDocStore, fileId: string)
   return await hasSharedBinding(path.dirname(store.getDataDir()), fileId) ? { ...file, revision: 1 } : file;
 }
 
+interface LoadedDocument {
+  file: LocalDocumentMetadata;
+  document: SigmaDocument;
+  readOnlyReason?: "unsupported-figures";
+}
+
 export async function loadDocumentForFile(
   store: LocalSigmaDocStore,
   fileId: string,
   knownFile?: LocalDocumentMetadata,
-): Promise<{
-  file: LocalDocumentMetadata;
-  document: SigmaDocument;
-}> {
+): Promise<LoadedDocument> {
+  const loaded = await loadCachedDocument(store, fileId, knownFile);
+  observeDocumentRead(path.dirname(store.getDataDir()), fileId, loaded.document, Boolean(loaded.readOnlyReason));
+  return loaded;
+}
+
+async function loadCachedDocument(store: LocalSigmaDocStore, fileId: string, knownFile?: LocalDocumentMetadata): Promise<LoadedDocument> {
   const authoritative = await store.readAuthoritativeDocument(fileId);
   if (authoritative) {
-    observeDocumentRead(path.dirname(store.getDataDir()), fileId, authoritative.document);
     return authoritative;
   }
   const file = knownFile ?? await getFileMetadata(store, fileId);
   const userData = path.dirname(store.getDataDir());
   const shared = await readSharedDocument(userData, fileId);
   if (shared) {
-    observeDocumentRead(userData, fileId, shared);
     return { file: { ...file, revision: 1, title: shared.metadata.title }, document: shared };
   }
   const key = documentCacheKey(store, fileId);
   const cached = readDocumentCache(key);
-  if (cached?.revision === file.revision) {
+  if (cached?.revision === file.revision && cached.bodyToken === (await bodyStat(store, file).catch(() => null))?.token) {
     incrementMcpStatsCounter("documentCacheHits");
-    observeDocumentRead(userData, fileId, cached.document);
-    return { file, document: cached.document };
+    return { file, document: cached.document, readOnlyReason: cached.readOnlyReason };
   }
 
   const inFlight = inFlightDocumentLoads.get(key);
   if (inFlight?.revision === file.revision) {
     incrementMcpStatsCounter("documentCacheHits");
-    const loaded = await inFlight.promise;
-    observeDocumentRead(userData, fileId, loaded.document);
-    return loaded;
+    return inFlight.promise;
   }
 
   parsedDocumentCache.delete(key);
   incrementMcpStatsCounter("documentCacheMisses");
   const promise = (async () => {
     incrementMcpStatsCounter("documentDiskLoads");
-    // LocalSigmaDocStore.loadDocument performs the JSON read and full SigmaDoc Zod parse. Do not
+    // LocalSigmaDocStore.loadDocumentWithRecovery performs the JSON read and full SigmaDoc Zod parse. Do not
     // parse its already-validated result a second time in the MCP layer.
     incrementMcpStatsCounter("documentParses");
-    const rawDocument = await store.loadDocument(fileId);
-    if (!rawDocument) {
+    const loaded = await store.loadDocumentWithRecovery(fileId);
+    if (!loaded.ok) {
       throw new Error(`教材を読み込めません: ${fileId}`);
     }
-    const document = rawDocument;
+    const { document, readOnlyReason } = loaded;
     // The document file and library.json are replaced separately. Re-check the revision after the
     // disk read so a save racing this miss cannot cache a newly-written document under its old
     // revision. A changed revision retries against the new metadata instead.
     const verifiedFile = await getFileMetadata(store, fileId);
     if (verifiedFile.revision !== file.revision) {
-      return loadDocumentForFile(store, fileId, verifiedFile);
+      return loadCachedDocument(store, fileId, verifiedFile);
     }
     // saveDocument replaces the document before library.json. During that window the second
     // revision read above is still old even though loadDocument has already returned the new
     // bytes. Only cache after the filesystem timestamps show that the library index is at least
     // as new as the document; stat failures deliberately leave this successful load uncached.
-    if (await isDocumentCacheWriteConsistent(store, verifiedFile)) {
-      writeDocumentCache(key, { fileId, revision: verifiedFile.revision, document });
+    const bodyToken = await cacheableBodyToken(store, verifiedFile);
+    if (bodyToken) {
+      writeDocumentCache(key, { fileId, revision: verifiedFile.revision, document, readOnlyReason, bodyToken });
     }
-    observeDocumentRead(userData, fileId, document);
-    return { file: verifiedFile, document };
+    return { file: verifiedFile, document, readOnlyReason };
   })();
   inFlightDocumentLoads.set(key, { revision: file.revision, promise });
   try {

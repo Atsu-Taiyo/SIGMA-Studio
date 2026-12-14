@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createBlankDocument } from "@/lib/blank-document";
+import { futureFigureDocument } from "../../../../tests/helpers/future-figure";
 import { sampleDocument } from "@/lib/sample-document";
 import type { DesktopStorageChangeEvent } from "@/types/desktop";
 
@@ -105,6 +106,24 @@ describe("browser runtime", () => {
     const copy = await reopened.library.duplicateFile(created.fileId);
     expect(copy.metadata.title).toBe("既存 名前 2 のコピー");
     expect((await createRuntime(backend).library.loadDocument(created.fileId))?.metadata.title).toBe("既存 名前 2");
+  });
+
+  it("keeps unsupported imports protected across reloads and permits saving an editable copy", async () => {
+    await runtime.library.initializeWorkspace();
+    const created = await runtime.library.createFileFromDocument({
+      document: createBlankDocument("読み取り専用"),
+      unsupportedSource: JSON.stringify(futureFigureDocument()),
+    });
+    const { library } = createRuntime(backend);
+    const loaded = await library.loadDocumentWithRecovery(created.fileId);
+    if (!loaded.ok) throw new Error(loaded.error);
+    expect(loaded.readOnlyReason).toBe("unsupported-figures");
+    const options = { expectedRevision: loaded.revision, origin: "app-close" } as const;
+    expect(await library.saveDocument(created.fileId, loaded.document, options)).toMatchObject({ ok: false });
+    expect(await library.captureDocumentVersion(created.fileId, loaded.document, options)).toMatchObject({ ok: false });
+    const copy = await library.duplicateFile(created.fileId);
+    expect(await library.saveDocument(copy.fileId, copy.document, { expectedRevision: copy.metadata.revision })).toMatchObject({ ok: true });
+    expect(await library.loadDocumentWithRecovery(created.fileId)).toMatchObject({ readOnlyReason: "unsupported-figures" });
   });
 
   it("retains a draft changed after the close operation inspected it", async () => {

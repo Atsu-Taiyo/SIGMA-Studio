@@ -4,6 +4,7 @@ import type { CodeBlockNode, DividerNode, QuoteBlockNode, RichBlock } from "./mo
 import type { Graph2DSpec } from "./model/graph";
 import type { Graph3DSpec } from "./model/graph3d";
 import type { SigmaChartData, SigmaChartSpec } from "./model/chart";
+import type { ChemicalStructureSpec } from "./model/chemical-structure";
 
 export type OverlayShapeId = string;
 export type OverlayAssetId = string;
@@ -122,6 +123,7 @@ export type OverlayShape =
   | OverlayCalloutShape
   | OverlayGraphShape
   | OverlayGraph3DShape
+  | OverlayChemicalStructureShape
   | OverlayTableShape
   | OverlayChartShape;
 
@@ -379,6 +381,12 @@ export type OverlayGraph3DShape = OverlayBaseShape<"graph3dShape", {
   previewAssetId?: OverlayAssetId;
   /** Hash of the spec/camera state used to detect a stale derived preview. */
   previewSourceHash?: string;
+}>;
+
+export type OverlayChemicalStructureShape = OverlayBaseShape<"chemicalStructureShape", {
+  w: number;
+  h: number;
+  spec: ChemicalStructureSpec;
 }>;
 
 export type OverlayTableShape = OverlayBaseShape<"tableShape", {

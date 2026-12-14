@@ -550,11 +550,13 @@ test("a change undone before there is a picture of it leaves none behind", async
   try {
     const { page } = session;
     const original = await readSaved(page);
+    const release = await holdGraph3DPictures(page);
     await changeFigure(page, "moves");
     await leaveForText(page);
     await expect(page.getByTestId("overlay-graph3d-unseen")).toHaveCount(1);
     await press(page, "ControlOrMeta+z");
     await expect(page.getByTestId("overlay-graph3d-unseen")).toHaveCount(0);
+    await release();
     await page.waitForTimeout(2 * SETTLED_MS);
     expect(await readSaved(page)).toEqual(original);
 
@@ -616,6 +618,132 @@ test("a material closed right after a change does not keep the picture from befo
     await session.close();
   }
 });
+
+test("a past version shown right after a change does not keep the picture from before it", async () => {
+  const session = await open(pictured({ moves: { spec: moving(ORDINARY, 0), picture: "older" } }));
+  try {
+    const { page } = session;
+    await page.evaluate(async (title) => {
+      const { storage } = window.desktopAPI!;
+      const file = (await storage.listFiles()).find((candidate) => candidate.title === title)!;
+      const document = (await storage.loadDocument(file.fileId))!;
+      await storage.captureDocumentVersion!(file.fileId, document, { expectedRevision: file.revision, origin: "tab-switch" });
+    }, TITLE);
+    await page.getByRole("button", { name: "過去の版", exact: true }).click();
+    const versions = page.getByRole("complementary", { name: "過去の版" });
+    const earlierPicture = page.locator(".editor-canvas .overlay-graph3d-stale");
+    await expect(earlierPicture).toHaveCount(1);
+
+    // With the author back in the text, and with the figure still selected.
+    for (const backInText of [true, false]) {
+      const before = (await readSaved(page)).moves!;
+      const release = await holdGraph3DPictures(page);
+      await changeFigure(page, "moves");
+      if (backInText) await leaveForText(page);
+      await versions.locator(".version-history-row:not(.version-history-current-row)").first().click();
+      await expect(page.locator("[data-version-history-preview]")).toBeVisible();
+      await release();
+      await page.waitForTimeout(SETTLED_MS);
+      await page.getByRole("button", { name: "現在の版に戻る", exact: true }).click();
+      await expect(figureOf(page, "moves")).toBeVisible();
+      await expect(earlierPicture).toHaveCount(0);
+      const returned = (await readSaved(page)).moves!;
+      expect(returned.grid).toBe(!before.grid);
+      expect(returned.src).not.toBe(before.src);
+
+      await selectFigure(page, "moves");
+      await expectNewPicture(page, "moves", before.src);
+      await returnToText(page);
+    }
+  } finally {
+    await session.close();
+  }
+});
+
+const BESIDE = "となりの教材";
+const SHOWN = ["ひとつ前の版", "その前の版"];
+
+for (const [what, visit] of [
+  ["looking at past versions", async (page: Page, unchanged: () => Promise<void>) => {
+    const versions = page.getByRole("complementary", { name: "過去の版" }).filter({ visible: true });
+    for (const [index, text] of SHOWN.entries()) {
+      await versions.locator(".version-history-row:not(.version-history-current-row)").nth(index).click();
+      await expect(page.locator("[data-version-history-preview]")).toContainText(text);
+      await unchanged();
+    }
+    await page.getByRole("button", { name: "現在の版に戻る", exact: true }).filter({ visible: true }).click();
+    await expect(page.locator("[data-version-history-preview]")).toHaveCount(0);
+  }],
+  ["closing a material", async (page: Page) => {
+    await page.getByRole("button", { name: `${BESIDE} のタブを閉じる` }).filter({ visible: true }).click();
+    await expect(page.locator(".workspace-tab-group")).toHaveCount(1);
+  }],
+] as const) {
+  test(`${what} in the other pane of a split takes no picture off a figure that waits for its new one`, async ({}, testInfo) => {
+    const session = await open(pictured({ moves: { spec: moving(ORDINARY, 0), picture: "older" } }));
+    try {
+      const { page } = session;
+      const fileIds = await page.evaluate(async ({ title, beside, shown }) => {
+        const { storage } = window.desktopAPI!;
+        const open = (await storage.listFiles()).find((candidate) => candidate.title === title)!;
+        const material = (await storage.loadDocument(open.fileId))!;
+        const written = (text: string) => ({
+          ...material, docId: "beside", metadata: { ...material.metadata, title: beside }, pageLayout: { ...material.pageLayout!, overlay: undefined },
+          content: [{ type: "paragraph" as const, id: "beside", children: [{ type: "text" as const, text }] }],
+        });
+        const { file } = await storage.createFileFromDocument({ document: written("今の版") });
+        for (const text of shown) {
+          await storage.captureDocumentVersion!(file.fileId, written(text), { expectedRevision: file.revision, origin: "tab-switch" });
+        }
+        return [open.fileId, file.fileId];
+      }, { title: TITLE, beside: BESIDE, shown: SHOWN.toReversed() });
+      await openMaterials(page, fileIds);
+      await untilStarted(page);
+      await page.getByRole("tab", { name: BESIDE, exact: true }).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "右に並べて開く" }).click();
+      await expect(page.locator(".workspace-tab-group")).toHaveCount(2);
+      const beside = page.locator('.page-flow [data-sigma-doc-id="beside"]').first();
+      await beside.click();
+      await page.getByRole("button", { name: "過去の版", exact: true }).filter({ visible: true }).click();
+
+      // A picture is given up 15 s after its figure is first drawn, which the steps below could take.
+      await page.evaluate(() => {
+        const wait = window.setTimeout;
+        window.setTimeout = ((run: () => void, delay?: number, ...rest: unknown[]) => (
+          wait(run, delay === 15_000 ? 120_000 : delay, ...rest)
+        )) as typeof window.setTimeout;
+      });
+      const before = (await readSaved(page)).moves!;
+      const release = await holdGraph3DPictures(page);
+      await selectFigure(page, "moves");
+      await widen(page, "moves");
+      await leaveForText(page);
+      await expect(page.getByTestId("overlay-graph3d-unseen")).toHaveCount(1);
+      const readMaterial = () => page.evaluate(async (fileId) => {
+        const { storage } = window.desktopAPI!;
+        return { document: await storage.loadDocument(fileId), revision: (await storage.listFiles()).find((file) => file.fileId === fileId)!.revision };
+      }, fileIds[0]!);
+      await page.waitForTimeout(SETTLED_MS);
+      const waiting = await readMaterial();
+      expect((await readSaved(page)).moves!.src, "the new picture is yet to come").toBe(before.src);
+      const unchanged = async () => {
+        await page.waitForTimeout(SETTLED_MS);
+        expect(await readMaterial(), "nothing is written to the material beside").toEqual(waiting);
+        await expect(figureOf(page, "moves").locator("img")).toHaveAttribute("src", before.src!);
+      };
+
+      await beside.click();
+      await visit(page, unchanged);
+      await unchanged();
+      await page.screenshot({ path: testInfo.outputPath("waiting.png") });
+      await release();
+      await expectNewPicture(page, "moves", before.src);
+      await expect(figureOf(page, "moves").locator("img")).toHaveAttribute("src", (await readSaved(page)).moves!.src!);
+    } finally {
+      await session.close();
+    }
+  });
+}
 
 test("a moving figure that starts with nothing to see is still there on paper", async ({}, testInfo) => {
   const session = await open(pictured({

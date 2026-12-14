@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { futureFigureDocument } from "../../tests/helpers/future-figure";
 import { createBlankDocument } from "@/lib/blank-document";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { createAiEditSessionDocumentDraft, type AiEditSessionDraft } from "@/lib/ai/sigma-doc-edit-schema";
@@ -115,8 +116,24 @@ async function setup() {
     await vi.waitFor(() => expect(request).toHaveBeenCalled());
     return { approving };
   };
-  return { server, renderer, receive, approveWhileHeld, answer: (value: unknown) => answer(value) };
+  return { sessions, server, renderer, receive, approveWhileHeld, answer: (value: unknown) => answer(value) };
 }
+
+it("rejects a peer update with an unknown figure before recording or broadcasting any of it", async () => {
+  const { sessions, server, renderer, receive } = await setup();
+  const before = server.project();
+  const vector = server.vector();
+  const next = structuredClone(before);
+  next.pageLayout = futureFigureDocument().pageLayout;
+  (next.content as ObjectValue[])[0].children = [{ type: "text", text: "同時に届いた編集" }];
+  server.change(before, next);
+  const update = server.difference(vector);
+  expect(JSON.stringify(server.project())).toContain("futureDiagram");
+  await expect(receive(update)).rejects.toThrow();
+  expect(textOf(renderer.project(), "p_1")).toContain("一段落目");
+  expect(textOf((await sessions.read("file"))!, "p_1")).toContain("一段落目");
+  server.destroy();
+});
 
 it("keeps the editor held through a peer's edit while a reorder-only approval waits, and lets go with the approval's own update", async () => {
   const { server, renderer, receive, approveWhileHeld, answer } = await setup();

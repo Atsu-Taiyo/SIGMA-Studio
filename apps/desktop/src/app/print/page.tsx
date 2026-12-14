@@ -55,6 +55,7 @@ export default function PrintPage() {
     pageWidthMm: 0,
     pageHeightMm: 0,
     problems: [],
+    hidesContent: false,
   });
 
   useEffect(() => {

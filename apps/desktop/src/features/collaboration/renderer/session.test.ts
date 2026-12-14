@@ -12,6 +12,8 @@ import { SharedDocument as SharedDocument0547 } from "../../../../tests/fixtures
 import type { CollaborationBridge } from "../model/bridge";
 import { fitPresenceStateToWireBudget, RendererDocumentSession } from "./session";
 import { MAX_PRESENCE_MESSAGE_BYTES } from "../model/presence";
+import { methanol } from "../../../../tests/helpers/chemistry";
+import { DocumentChangeRefused } from "@/features/document-session/contracts";
 
 const sessions: RendererDocumentSession[] = [];
 afterEach(() => {
@@ -19,6 +21,28 @@ afterEach(() => {
   vi.useRealTimers();
 });
 const imageSource = "data:image/png;base64,iVBORw0KGgo=";
+
+it.each(["body", "header", "footer"])("refuses a pasted chemical structure in the %s before changing local state", async region => {
+  const document = createBlankDocument();
+  const peer = new SharedDocument();
+  peer.initialize(JSON.parse(JSON.stringify(document)), { sharedDocumentId: "shared", epoch: 1 });
+  const update = vi.fn();
+  const session = new RendererDocumentSession(
+    { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(peer.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
+    { update, presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+  );
+  sessions.push(session);
+  peer.destroy();
+  const before = session.project();
+  const after = structuredClone(before);
+  const layout = after.pageLayout!;
+  const target = region === "body" ? layout : region === "header" ? layout.header! : layout.footer!;
+  target.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [methanol] } };
+  expect(() => session.change(before, after)).toThrow(DocumentChangeRefused);
+  await Promise.resolve();
+  expect(session.project()).toEqual(before);
+  expect(update).not.toHaveBeenCalled();
+});
 
 it("follows local forward/reverse selections through peer edits, queued composition and echoes", () => {
   const document = createBlankDocument();
@@ -58,6 +82,68 @@ it("follows local forward/reverse selections through peer edits, queued composit
     receive(() => text.delete(3, 3));
     expect(session.getSelection()).toEqual({ anchor: point(3), head: point(3) });
   } finally { peer.destroy(); }
+});
+
+it("asks for the selection right before a peer's edit and an undo, and applies them even when that fails", () => {
+  const document = createBlankDocument();
+  document.content = [{ type: "paragraph", id: "p1", children: [{ type: "text", text: "abcDEFghi" }] }];
+  const peer = new SharedDocument();
+  peer.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+  const session = new RendererDocumentSession(
+    { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(peer.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
+    { update: vi.fn(async () => {}), presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+  );
+  sessions.push(session);
+  const text = richText(peer.getRichFragment("p1", "children")!);
+  const type = (letter: string) => {
+    const vector = peer.vector();
+    peer.doc.transact(() => text.insert(0, letter));
+    session.receive({ type: "update", fileId: "file", epoch: 1, update: toBase64(peer.difference(vector)), identity: { actorId: "peer", operationId: letter, kind: "manual" } });
+  };
+  const shown = () => (session.project().content[0] as { children: { text: string }[] }).children.map((child) => child.text).join("");
+  const point = (offset: number) => ({ blockId: "p1", offset });
+  const reports: string[] = [];
+  let offset = 3;
+  const stop = session.subscribeBeforeUpdate(() => {
+    reports.push(shown());
+    session.setSelection({ anchor: point(offset), head: point(offset + 3) });
+  });
+  try {
+    session.setSelection({ anchor: point(0), head: point(9) });
+    type("X");
+    expect(reports).toEqual(["abcDEFghi"]);
+    expect(session.getSelection()).toEqual({ anchor: point(4), head: point(7) });
+
+    // Held back while text is being converted, and asked for when it is taken in.
+    session.composition(true);
+    type("Y");
+    expect(reports).toHaveLength(1);
+    offset = 4;
+    session.composition(false);
+    expect(reports).toEqual(["abcDEFghi", "XabcDEFghi"]);
+    expect(session.getSelection()).toEqual({ anchor: point(5), head: point(8) });
+
+    const before = session.project();
+    const after = structuredClone(before);
+    after.content = [{ type: "paragraph", id: "p1", children: [{ type: "text", text: "own YXabcDEFghi" }] }];
+    session.change(before, after);
+    offset = 9;
+    session.restore("undo");
+    expect(reports.at(-1)).toBe("own YXabcDEFghi");
+    expect(shown()).toBe("YXabcDEFghi");
+    expect(session.getSelection()).toEqual({ anchor: point(5), head: point(8) });
+
+    stop();
+    const reported = vi.fn();
+    vi.stubGlobal("queueMicrotask", reported);
+    session.subscribeBeforeUpdate(() => { throw new Error("the surface is gone"); });
+    type("Z");
+    expect(shown()).toBe("ZYXabcDEFghi");
+    expect(reported).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+    peer.destroy();
+  }
 });
 
 it("keeps what a peer types at either edge of a selection across paragraphs outside it, in both directions", () => {

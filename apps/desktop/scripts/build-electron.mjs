@@ -82,6 +82,7 @@ export function electronBuildOptions() {
   return {
     ...common,
     define: {
+      "process.env.NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW": JSON.stringify(process.env.NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW ?? ""),
       __SIGMA_COLLABORATION_DEFAULTS__: JSON.stringify(releaseCollaborationDefaults()),
       __SIGMA_EXTENSIONS_CONFIG__: JSON.stringify(releaseExtensionDefaults()),
     },

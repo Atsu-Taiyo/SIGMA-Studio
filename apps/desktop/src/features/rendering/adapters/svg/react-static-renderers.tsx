@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import {
   type OverlayAsset,
+  type ChemicalStructureSpec,
   type OverlayShape,
   type OverlayTextBlock,
   type SigmaChartData,
@@ -31,6 +32,7 @@ import { renderMathHtml } from "../math-html";
 // Electron main through ai-edit-shape-preview makes the packaged app require a browser-only
 // module at startup (and electron-builder excludes dependency examples by default).
 import { Graph2DPreview } from "../react/Graph2DPreview";
+import { ChemicalStructureView } from "../react/ChemicalStructureView";
 import { MathEnvironmentValueProvider } from "../react/MathEnvironment";
 import { OverlayChartStaticView } from "../react/OverlayChartStaticView";
 import { OverlayTableStaticView } from "../react/OverlayTableStaticView";
@@ -104,6 +106,16 @@ function renderTableHtmlMemoized(
  */
 const chartSvgCache = new WeakMap<SigmaChartData, Map<string, string>>();
 const CHART_SVG_CACHE_GEOMETRIES = 8;
+
+// Text edits keep the immutable spec. Only retain the last size during a resize drag.
+const structureCache = new WeakMap<ChemicalStructureSpec, { width: number; height: number; svg: string }>();
+function renderChemicalStructureSvg(spec: ChemicalStructureSpec, width: number, height: number): string {
+  const cached = structureCache.get(spec);
+  if (cached && cached.width === width && cached.height === height) return cached.svg;
+  const svg = renderToStaticMarkup(<ChemicalStructureView spec={spec} width={width} height={height} />);
+  structureCache.set(spec, { width, height, svg });
+  return svg;
+}
 
 function renderChartSvgMemoized(
   data: SigmaChartData,
@@ -213,6 +225,7 @@ function createStaticReactRenderers(environment: MathRenderEnvironment): Overlay
     ),
     // No math environment: a chart draws labels as plain text, so nothing here depends on it.
     renderChartSvg: (data, spec, width, height) => renderChartSvgMemoized(data, spec, width, height),
+    renderChemicalStructureSvg,
   };
 }
 

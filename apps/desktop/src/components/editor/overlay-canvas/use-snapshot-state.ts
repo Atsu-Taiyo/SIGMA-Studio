@@ -65,6 +65,9 @@ export function useOverlaySnapshotState({
   // What this layer's copy of the shapes was made from: the document's overlay it last took in, or
   // its own last write. A write sends it along, so only what changed from it reaches the document.
   const overlayBaseRef = useRef<OverlaySnapshot>(initialSnapshot);
+  // Whether this layer shows a write that the document could not take (MISS.md R39), and how many there were.
+  const aheadOfDocumentRef = useRef(false);
+  const [failedWrites, setFailedWrites] = useState(0);
   const onChangeRef = useRef(onChange);
   const shapesRef = useRef(shapes);
   const assetsRef = useRef(assets);
@@ -124,6 +127,9 @@ export function useOverlaySnapshotState({
     seenDocumentSnapshotRef,
     reconciledDocumentSnapshotRef,
     overlayBaseRef,
+    aheadOfDocumentRef,
+    failedWrites,
+    setFailedWrites,
     onChangeRef,
     shapesRef,
     assetsRef,

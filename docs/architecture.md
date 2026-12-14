@@ -68,7 +68,7 @@ AI編集toolの拡張計画は `docs/ai-edit-tool-roadmap.md` に置きます。
 
 共同編集の利用方法は [共同編集ガイド](collaboration-user-guide.md) を参照。
 
-本文のローカル選択は `DocumentSession.setSelection/getSelection` を通す。共有sessionは他端末の更新とundo/redoの直前にYjsの相対位置を作り、適用後の位置を投影へ渡す。Tiptap adapterは更新後の文書と選択を同じtransactionで反映し、遠隔更新をローカルの編集履歴へ追加しない。日本語変換中の遠隔更新は既存のcomposition待ちを通す。
+本文のローカル選択は `DocumentSession.setSelection/getSelection` を通す。共有sessionは他端末の更新とundo/redoの直前にYjsの相対位置を作り、適用後の位置を投影へ渡す。Tiptap adapterは更新後の文書と選択を同じtransactionで反映し、遠隔更新をローカルの編集履歴へ追加しない。日本語変換中の遠隔更新は既存のcomposition待ちを通す。ブラウザは選択をすぐ動かすが、ProseMirrorは1フレーム後の`selectionchange`で知り、その間のdispatchは古い選択を画面へ書き戻す。sessionは更新の直前に`subscribeBeforeUpdate`で編集面へ知らせ、編集面は`readBrowserSelection` (`components/tiptap/document-projection.ts`) で選択を読んで渡す。利用者の操作によらないdispatch (他端末のカーソル・改ページなどの装飾の描き直し) も、直前に同じ関数を呼ぶ。
 
 数式は1式全体を共有の更新単位にし、MathLive内部のキャレットはローカル入力欄が持つ。`inline-math-edit-request.ts` は要求元editorと数式IDを保持し、実行時に現在位置を解決する。紙面上の宛先は `editor-input-target.ts` のポートから既存の `caret-router.ts` に問い合わせ、同じIDを持つ全複製へ編集要求を配らない。選択された数式パネルもその入力元のコールバックだけを更新する。投影はブロック・数式のIDを保って差分を適用し、変更されていない数式の入力欄を作り直さない。
 
@@ -541,7 +541,7 @@ pageLayout.overlay.overlaySnapshot
 
 ### PDF Output
 
-`getPrintableDocument` が表示の絞り込みまたは `outputProfiles` に応じて問題の領域を選び、その領域にアンカーされた図形も同じ表示条件で絞ります。**この投影だけがPDF固有の処理で、レイアウトはエディタと共通です。** 投影後のドキュメントをページキャンバスに描き、表示中のプレビューと同じOutputSessionから確定済み用紙窓を1ページずつベクターPDF化し、検証後に結合します。詳細は `pdf-parity-architecture.md`。
+`getPrintableDocument` が表示の絞り込みまたは `outputProfiles` に応じて問題の領域を選び、その領域にアンカーされた図形も同じ表示条件で絞ります。**この投影だけがPDF固有の処理で、レイアウトはエディタと共通です。**紙面に出ない内容が教材に残っているかは、この投影の結果と教材を比べる `hidesContent` だけで決めます。TeXの書き出しは、これが真のとき、教材のマクロを展開して書き、定義も、紙面に描かれない式の文字も残しません。 投影後のドキュメントをページキャンバスに描き、表示中のプレビューと同じOutputSessionから確定済み用紙窓を1ページずつベクターPDF化し、検証後に結合します。詳細は `pdf-parity-architecture.md`。
 
 `exportOverlaySvg` によるSVG文字列化はPDFの経路から外れており、`packages/viewer`・サムネイル・AIプレビュー・素材書き出し専用です。以下の落とし穴はそれらの経路にだけ残っています。
 
@@ -857,6 +857,7 @@ border を引く、running region のリストは region スコープ、静的�
   フォーカスしたownerだけが共通のchrome、windowショートカット、clipboard、終了要求を受ける。
   終了要求は全ownerの保存結果とdirtyを集約し、非表示になったownerも保存成功後にのみ解放する。
   `EditorInputContext` は表示中の複数の紙面からwindow入力の所有者を同期的に判定する。
+  ownerが自分の紙面だけに知らせること (教材を離れる合図と、過去の版を見る前の書き込み) は、windowではなく `OwnSurfacesContext` へ送る。
   復旧読込は `use-document-recovery.ts`、埋め込みhostの反響判定は `use-embedded-document-sync.ts`、
   終了時の保存と再試行は `use-window-close-boundary.ts` が所有する。遅延読込、timer、close要求の
   世代を各ownerが管理し、unmountや後続のキャンセル後に古い完了通知を採用しない。

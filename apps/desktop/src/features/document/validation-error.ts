@@ -18,6 +18,7 @@ export const SIGMA_VALIDATION_CODES = [
   "inlineFormatRange",
   "inlineReplaceRange",
   "inlineMathPartialRange",
+  "inlineReferenceMath",
   "unsafeFontFamily",
   "fontSizeRange",
   "boxedPaddingRange",

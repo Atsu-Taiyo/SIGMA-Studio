@@ -1,3 +1,5 @@
+import { CHEMISTRY } from "../helpers/chemistry";
+import { structureSamples } from "./chemical-structure-fixtures";
 import { createCanvas } from "@napi-rs/canvas";
 import { createGraph3DSpecPreset, createSolidEdgeDash, getGraph3DPreviewSourceHash, GRAPH_BOUNDS_MODE } from "@/features/drawing";
 import type { InlineNode, OverlayAsset, OverlayShape, ParagraphNode, SigmaDocument } from "@/features/document";
@@ -323,6 +325,36 @@ export function mathHeavyParityMaterial(problems = 8): SigmaDocument {
       flow: { type: "columns", columnCount: 2, columnGapMm: 8 },
     },
   };
+}
+
+export function chemistryParityMaterial(): SigmaDocument {
+  const labels = ["化学式", "陰イオン", "陽イオン", "錯イオン", "同位体", "水和物",
+    "反応式", "化学平衡", "反応条件", "沈殿", "物質の状態", "加熱分解", "半反応式"];
+  return {
+    version: "2.0",
+    docId: "pdf_parity_chemistry",
+    metadata: { title: "化学式と反応式", styleUnits: { fontSize: "pt" } },
+    content: CHEMISTRY.map((tex, i) => paragraph("reaction_" + i, [
+      text(labels[i] + "　　"), math("chem_" + i, tex, 16),
+    ], { spaceAfterPx: 12 })),
+    outputProfiles,
+    pageLayout: {
+      preset: "A4",
+      orientation: "portrait",
+      pageSize: { widthMm: 210, heightMm: 297 },
+      marginsMm: { top: 15, right: 14, bottom: 15, left: 14 },
+      flow: { type: "columns", columnCount: 1, columnGapMm: 8 },
+    },
+  };
+}
+
+export function structureParityMaterial(): SigmaDocument {
+  const doc = chemistryParityMaterial();
+  doc.docId = "pdf_parity_structures";
+  doc.metadata.title = "構造式と電子式";
+  doc.content = [paragraph("structures", [text("構造式と電子式", { fontSize: 15, marks: ["bold"] })])];
+  doc.pageLayout!.overlay = { overlaySnapshot: { version: 1, shapes: structureSamples(), assets: {} } };
+  return doc;
 }
 
 export { BENCHMARK_TIKZ, pdfBenchmarkFixture };

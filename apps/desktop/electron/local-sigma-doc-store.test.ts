@@ -12,6 +12,8 @@ import {
 } from "./local-sigma-doc-store";
 import { readBlockHashRevisions } from "./block-hash-sidecar";
 import { createBlankDocument } from "@/lib/blank-document";
+import { futureFigureDocument } from "../tests/helpers/future-figure";
+import { methanol } from "../tests/helpers/chemistry";
 import { sampleDocument } from "@/lib/sample-document";
 import { ensurePageLayout } from "@/features/document";
 import { createTableShapeProps } from "@/components/editor/overlay-canvas/shapes/table";
@@ -758,6 +760,57 @@ describe("LocalSigmaDocStore", () => {
     expect(workspace.layout.groups).toHaveLength(1);
     expect(workspace.layout.groups[0].tabs).toEqual([{ id: `document:${first.fileId}`, kind: "document", fileId: first.fileId }]);
     expect(workspace.layout.root).toEqual({ kind: "group", groupId: "group-1" });
+  });
+
+  it("keeps chemical structures on disk when only the title is edited after opening", async () => {
+    const document = createBlankDocument("化学");
+    await store.initializeWorkspace({ initialDocument: document });
+    const [file] = await store.listFiles();
+    const documentPath = path.join(userDataDir, "data", file.documentPath!);
+    document.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [methanol] } };
+    await fs.writeFile(documentPath, JSON.stringify(document));
+    const opened = await store.loadDocumentWithRecovery(file.fileId);
+    if (!opened.ok) throw new Error(opened.error);
+    expect(opened.recoveryIssues).toEqual([]);
+    opened.document.metadata.title = "メタノール";
+    expect(await store.saveDocument(file.fileId, opened.document, { expectedRevision: opened.revision })).toMatchObject({ ok: true });
+    const saved = JSON.parse(await fs.readFile(documentPath, "utf8"));
+    expect(saved.pageLayout.overlay.overlaySnapshot.shapes).toEqual([methanol]);
+  });
+
+  it("opens unknown figures read-only, even for direct saves and history after a restart", async () => {
+    const { file } = await store.createDocument({ title: "将来の図" });
+    const documentPath = path.join(userDataDir, "data", file.documentPath!);
+    const raw = JSON.stringify(futureFigureDocument());
+    await fs.writeFile(documentPath, raw);
+    const opened = await store.loadDocumentWithRecovery(file.fileId);
+    expect.soft(opened).toMatchObject({ ok: true, readOnlyReason: "unsupported-figures", recoveryIssues: [] });
+    if (!opened.ok) throw new Error(opened.error);
+    const restarted = new LocalSigmaDocStore(userDataDir);
+    await expect(restarted.loadDocumentForSharing(file.fileId)).rejects.toThrow(/図/);
+    const options = { expectedRevision: opened.revision, origin: "app-close" } as const;
+    expect.soft(await restarted.captureDocumentVersion(file.fileId, opened.document, options)).toMatchObject({ ok: false });
+    expect.soft(await restarted.saveDocument(file.fileId, opened.document, options)).toMatchObject({ ok: false, error: expect.stringContaining("図") });
+    expect.soft(await restarted.listDocumentVersions(file.fileId)).toEqual([]);
+    expect(await fs.readFile(documentPath, "utf8")).toBe(raw);
+  });
+
+  it("preserves a future import privately and still backs up genuine corruption alongside it", async () => {
+    const source = futureFigureDocument();
+    source.pageLayout.overlay.overlaySnapshot.shapes.push({ ...source.pageLayout.overlay.overlaySnapshot.shapes[0], type: "callout", id: "broken" });
+    const { file, document } = await store.createFileFromDocument({
+      document: createBlankDocument("原本"),
+      unsupportedSource: JSON.stringify(source),
+    });
+    const reopened = await store.loadDocumentWithRecovery(file.fileId);
+    if (!reopened.ok) throw new Error(reopened.error);
+    expect(reopened.document.docId).toBe(document.docId);
+    expect(reopened.readOnlyReason).toBe("unsupported-figures");
+    expect(reopened.recoveryIssues).toMatchObject([{ kind: "overlayShape", id: "broken" }]);
+    expect(await fs.readFile(reopened.recoveryBackupPath!, "utf8")).toContain("futureDiagram");
+    const copy = await store.duplicateFile(file.fileId);
+    expect(await store.saveDocument(copy.file.fileId, copy.document, { expectedRevision: copy.file.revision })).toMatchObject({ ok: true });
+    expect(await store.loadDocumentWithRecovery(file.fileId)).toMatchObject({ readOnlyReason: "unsupported-figures" });
   });
 
   it("loads the valid portion of a document and deduplicates an exact recovery backup", async () => {

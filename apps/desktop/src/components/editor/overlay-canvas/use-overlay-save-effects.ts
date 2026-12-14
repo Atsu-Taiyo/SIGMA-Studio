@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, type RefObject } from "react";
+import { useContext, useEffect, type RefObject } from "react";
+import { OwnSurfacesContext } from "../editor-input-context";
 import { FLUSH_OVERLAY_CHANGES_EVENT, type OverlayChangeOptions } from "../page-overlay-types";
 import type { OverlayAsset, OverlayShape } from "./types";
 interface Dependencies { assets: Record<string, OverlayAsset>; shapes: OverlayShape[]; assetsRef: RefObject<Record<string, OverlayAsset>>; shapesRef: RefObject<OverlayShape[]>; mountedRef: RefObject<boolean>; pendingOverlaySaveHistoryGroupRef: RefObject<string | null>; explicitlySavedShapeStatesRef: RefObject<WeakSet<OverlayShape[]>>; suppressNextSaveRef: RefObject<boolean>; commitOverlayChangeNow(options?: OverlayChangeOptions): void; queueOverlaySave(options?: OverlayChangeOptions): void; flushOverlayChange(): void; saveTimeoutRef: RefObject<number | undefined>; imageCropDirtyRef: RefObject<boolean>; }
@@ -20,6 +21,7 @@ export function useOverlaySaveEffects({
   saveTimeoutRef,
   imageCropDirtyRef,
 }: Dependencies) {
+  const ownSurfaces = useContext(OwnSurfacesContext);
 
   useEffect(() => {
     if (!mountedRef.current) {
@@ -62,9 +64,10 @@ export function useOverlaySaveEffects({
   }, [assets, commitOverlayChangeNow, explicitlySavedShapeStatesRef, mountedRef, pendingOverlaySaveHistoryGroupRef, queueOverlaySave, shapes, suppressNextSaveRef, assetsRef, shapesRef]);
 
   useEffect(() => {
-    window.addEventListener(FLUSH_OVERLAY_CHANGES_EVENT, flushOverlayChange);
-    return () => window.removeEventListener(FLUSH_OVERLAY_CHANGES_EVENT, flushOverlayChange);
-  }, [flushOverlayChange]);
+    const senders = [window, ownSurfaces];
+    for (const sender of senders) sender?.addEventListener(FLUSH_OVERLAY_CHANGES_EVENT, flushOverlayChange);
+    return () => { for (const sender of senders) sender?.removeEventListener(FLUSH_OVERLAY_CHANGES_EVENT, flushOverlayChange); };
+  }, [flushOverlayChange, ownSurfaces]);
 
   useEffect(() => () => {
     if (saveTimeoutRef.current !== undefined || imageCropDirtyRef.current) {

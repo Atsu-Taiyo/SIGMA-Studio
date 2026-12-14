@@ -6,6 +6,14 @@
  * 生キーが画面に出る (WI-4 で実測)。
  */
 export const shape = {
+  chemistry: {
+    add: "入れる",
+    search: "物質名・別名・分子式で検索",
+    placeholder: "物質名・別名・分子式で検索（例：フェノール）",
+    templates: "ひな形から選ぶ",
+    results: "候補から選ぶ",
+    empty: "該当する構造式がありません。別の名前や分子式で検索してください。",
+  },
   whiteboardBackground: {
     aria: "キャンバスの背景",
     grid: "方眼",
@@ -20,7 +28,8 @@ export const shape = {
   validation: {
     inlineFormatRange: "書式を変更する範囲が不正です。",
     inlineReplaceRange: "本文を置き換える範囲が不正です。",
-    inlineMathPartialRange: "数式の一部だけを置き換えることはできません。",
+    inlineMathPartialRange: "数式の途中は指定できません。数式全体を含む範囲か、数式の前か後ろを指定してください。",
+    inlineReferenceMath: "数式には参照を付けられません。数式を含まない文字の範囲を指定してください。",
     unsafeFontFamily: "このフォント指定は使用できません。",
     fontSizeRange: "文字サイズは0より大きい512pt以下で指定してください。",
     boxedPaddingRange: "囲みの上下余白は0以上100以下で指定してください。",
@@ -204,6 +213,7 @@ export const shape = {
     "functions": "関数",
     "sigma-limit": "シグマ・極限 ほか",
     "combinatorics": "順列・組合せ",
+    "chemistry": "化学反応式",
     "arrows": "矢印",
     "scripts": "上付き・下付き ほか添え字",
     "fractions-roots": "分数・ルート",
@@ -486,6 +496,7 @@ export const shape = {
     graph3dPlain: "3D教材",
     tablePlain: "表",
     chartPlain: "データグラフ",
+    chemicalStructure: "化学構造式",
     generic: "図形",
     rectangle: "四角形",
     ellipse: "楕円",
