@@ -2,12 +2,12 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
 import { chemistryParityMaterial, mathHeavyParityMaterial, richParityMaterial, shortParityMaterial, structureParityMaterial } from "./pdf-parity-fixtures";
 import {
   captureEditorPages,
+  chemistryComparison,
   comparePageImages,
   comparePageTextPositions,
   evaluatePageParity,
@@ -154,21 +154,7 @@ for (const item of PARITY_CASES) {
 
       if (item.name === "chemistry" || item.name === "chemical-structures") {
         // Only the paper, with no desktop chrome, source file names or profile information.
-        const [editor, pdf] = await Promise.all([loadImage(editorImage.png), loadImage(pdfPage.image!.png)]);
-        const boxes = editorImage.regions!.filter(region => region.kind === "math");
-        const width = boxes.length ? Math.min(editor.width, Math.ceil(Math.max(...boxes.map(box => box.x + box.w))) + 48) : editor.width;
-        const height = boxes.length ? Math.min(editor.height, Math.ceil(Math.max(...boxes.map(box => box.y + box.h))) + 48) : editor.height;
-        const canvas = createCanvas(width * 2, height + 36);
-        const ctx = canvas.getContext("2d");
-        ctx.fillStyle = "#edf1f5";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.fillStyle = "#22334a";
-        ctx.font = "bold 18px sans-serif";
-        ctx.fillText("SIGMA Studio", 52, 24);
-        ctx.fillText("PDF", width + 52, 24);
-        ctx.drawImage(editor, 0, 0, width, height, 0, 36, width, height);
-        ctx.drawImage(pdf, 0, 0, width, height, width, 36, width, height);
-        writeFileSync(testInfo.outputPath(`${item.name}-editor-pdf.png`), canvas.toBuffer("image/png"));
+        writeFileSync(testInfo.outputPath(`${item.name}-editor-pdf.png`), await chemistryComparison(editorImage, pdfPage.image!));
       }
       if (item.name === "chemical-structures") {
         expect(editorPageCount).toBe(1);

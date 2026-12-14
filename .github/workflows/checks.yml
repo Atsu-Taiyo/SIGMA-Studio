@@ -294,6 +294,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build the actual desktop renderer, main and preload
         run: pnpm --filter @sigma-studio/desktop run electron:prepare
+      - name: Build the preview CLI for the chemistry editor and PDF comparison
+        if: runner.os == 'macOS'
+        run: |
+          pnpm --filter @sigma-studio/desktop run sigma:build --require-pdf
+          pnpm --filter @sigma-studio/desktop exec playwright install --only-shell chromium
       - name: Create, save, restart, reopen and export a material; edit and paste; save PDFs; keep a shared material; add a library problem
         run: >-
           pnpm --filter @sigma-studio/desktop run test:e2e:electron

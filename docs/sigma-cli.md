@@ -75,6 +75,42 @@ node sigma.cjs local preview lesson.sigma --flow-width 360 --png-dir narrow
 
 紙面の `local preview` と `local pdf` は `data.timingsMs` に準備（setup）、Chromium 起動と初期設定（launch）、最初の表示部品の読み込み（load）、紙面の確定（layout）、PDF と画像の出力（output）の時間を返します。Chromium の起動と各表示画面の読み込み期限はそれぞれ既定で 180 秒です。低速な環境では `SIGMA_PDF_LOAD_TIMEOUT_MS` に 60000〜900000 の整数をミリ秒で設定できます。全処理の合計時間や、組版が確定しない場合の期限は別です。
 
+### 構造式を探して入れる（確認用ビルド）
+
+読める版を先に配布するため、通常版ではこの4つのツールを公開していません。確認用ビルドでは、手元の教材に構造式や電子式を入れられます。共有教材への挿入・更新はできません。
+
+```sh
+node sigma.cjs local tools insert_chemical_structure
+node sigma.cjs local call lesson.sigma search_chemical_structures --input '{"query":"石炭酸"}'
+node sigma.cjs local read lesson.sigma
+# 123 は直前の data.file.revision に置き換えます。
+node sigma.cjs local call lesson.sigma insert_chemical_structure --input '{"targetId":"END_OF_DOCUMENT","expectedRevision":123,"templateId":"phenol"}'
+node sigma.cjs local call lesson.sigma get_document_outline
+# shapeId は overlayShapes の ID、456 は挿入後の revision に置き換えます。
+node sigma.cjs local call lesson.sigma get_chemical_structure --input '{"shapeId":"ai_shape_…"}'
+node sigma.cjs local call lesson.sigma update_chemical_structure --input '{"shapeId":"ai_shape_…","expectedRevision":456,"query":"サリチル酸"}'
+```
+
+`query` は物質名・別名・分子式で検索します。検索では部分一致も返します。挿入・更新は完全一致が1件の場合だけ実行します。例えば `C2H6O` はエタノールとジメチルエーテルを区別できません。`error.details.candidates` から表記も確かめて `templateId` を指定し直してください。
+
+辞書にない分子は `spec` と照合用の `formula` を渡します。次は臭素の例です。下の内容を `bromine.json` に保存し、版を合わせて `node sigma.cjs local call lesson.sigma insert_chemical_structure --input-file bromine.json --dry-run` で確認します。保存するときは `--dry-run` を外します。
+
+```json
+{
+  "expectedRevision": 123, "targetId": "END_OF_DOCUMENT", "formula": "Br2",
+  "spec": {
+    "version": 1, "width": 150, "height": 60,
+    "nodes": [{"key":"a","label":"Br","x":30,"y":30},{"key":"b","label":"Br","x":120,"y":30}],
+    "bonds": [{"key":"ab","from":"a","to":"b","order":1}]
+  }
+}
+```
+
+- 座標は図の左上から右、下へ数えた px です。各部品の `key` は図の中で重複しないようにします。結合の `order` は 1～3、骨格の炭素は空の `label` です。表示寸法の `w`・`h` は図全体に効きます。
+- 分子式の電荷は別の `charge` に書きます（省略時 0）。例えばアンモニウムイオンは `"formula":"NH4","charge":1` です。図には対応する電荷を原子かイオンのかっこに1回だけ付けます。高分子は繰り返し単位1つの組成で照合します。
+- 電子の点は原子の `electrons` の `top`・`right`・`bottom`・`left` に 0～2 を指定します。同じ行か列の 44 px 以内の相手と共有する電子対は片側にだけ2個置き、結合線を重ねません。不対電子が1個ある中性の原子だけ、`"radicals":["a"]` のようにキーを指定できます。
+- 更新は `shapeId` を指定し、読み取った `spec` 全体を修正して `formula` とともに渡します。1つの分子・イオン・繰り返し単位が対象です。未対応の元素・原子団や反応図は保存しません。検査は組成・電荷・原子価・つながりを対象とし、異性体や立体配置の正しさは判定しません。
+
 ## 共有教材を扱う
 
 `sigma.cjs` は Sigma Studio で共有した教材を共同編集サーバー経由で扱います。Mac や Linux VM から、教材の読み書き・適用前プレビュー・PDF 出力を行えます。編集はサーバーに反映され、利用者のアプリに同期されます。変更を戻すときはアプリの「過去の版」を使います。

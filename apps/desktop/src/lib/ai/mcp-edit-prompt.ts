@@ -1,3 +1,4 @@
+import { chemicalInsertionEnabled } from "@/features/chemistry/preview";
 import {
   buildMathliveContextPrompt,
   buildSigmaDocContextPrompt,
@@ -252,6 +253,7 @@ export function buildMcpEditInvariantGuidanceSection(t: PromptTranslate): string
   return [
     section(t, "editInvariantGuidanceHead"),
     section(t, "svgImageGuidance"),
+    ...(chemicalInsertionEnabled() ? [section(t, "chemicalStructureGuidance")] : []),
     section(t, "editAppContextToolGuide"),
     section(t, "editInvariantGuidanceMiddle"),
     "",

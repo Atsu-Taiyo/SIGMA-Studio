@@ -827,6 +827,17 @@ it("keeps read-only tokens in a read-only tool catalog", async () => {
   expect(approvals).toHaveLength(0);
 });
 
+it("refuses chemistry edits before sending a shared proposal", async () => {
+  vi.stubEnv("NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW", "1");
+  const input = JSON.stringify({ fileId, targetId: "END_OF_DOCUMENT", shapeId: "a", query: "石炭酸", expectedRevision: await readRevision() });
+  for (const tool of ["insert_chemical_structure", "update_chemical_structure"]) {
+    expect(await sigma("call", tool, "--input", input)).toMatchObject({
+      output: { ok: false, error: { message: expect.stringMatching(/共有サーバー|sharing server/u) } },
+    });
+  }
+  expect(approvals).toHaveLength(0);
+});
+
 it("stops a write token when the shared document is only viewable", async () => {
   role = "viewer";
   const input = edit(await readRevision());
