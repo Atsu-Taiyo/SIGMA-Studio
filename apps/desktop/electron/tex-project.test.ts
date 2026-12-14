@@ -3,6 +3,8 @@ import JSZip from "jszip";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { TexPageRun } from "./tex-page-runs";
 import { createTexProject } from "./tex-project";
+import { parseTexPreamble } from "@/lib/tex-preamble";
+import { MATH_TYPESET_COMMANDS } from "@/features/rendering/core/math-typeset-style";
 import { officialFormulas, SCHOOL_FORMULAS, SCHOOL_PREAMBLE } from "../tests/helpers/school-formulas";
 import { prepareTexProjectFonts } from "../tests/helpers/tex-project-fonts";
 
@@ -84,6 +86,15 @@ describe("the document macros in an editable TeX project", () => {
       for (const [index, line] of text.split("\n").entries()) if (!/\\SigmaUser|\\SigmaReplaceable/.test(line)) expect.soft(written[index]).toBe(line);
     }
     expect(hidden.get("pages/page-001.tex")).toContain(raw`\left[ \vphantom{\int}F(x)\right]_0^1`);
+  });
+
+  it("keeps a hidden formula's picture when the material defines a command of the editor's own typesetting as something else", async () => {
+    const page = [raw`[F(x)]_0^1`, raw`\left[x\right]_0^1`, raw`\begin{pmatrix}1\\2\end{pmatrix}`, raw`x^2+1`];
+    for (const name of MATH_TYPESET_COMMANDS) {
+      const preamble = `\\newcommand{\\${name}}{8675309}`;
+      expect(Object.keys(parseTexPreamble(preamble).macros)).toEqual([name]);
+      for (const [file, text] of await project([page], { expandMacros: true }, preamble)) expect.soft(text, `\\${name} in ${file}`).not.toContain("8675309");
+    }
   });
 
   it("declares every macro when the whole material is exported, used or not, and keeps the calls", async () => {

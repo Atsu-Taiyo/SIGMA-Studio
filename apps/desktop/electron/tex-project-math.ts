@@ -3,6 +3,7 @@ import katex from "katex";
 import { SIGMA_KATEX_MACROS, SIGMA_MATHLIVE_MACROS, trustSigmaKatexMacro } from "@/lib/math-macros";
 import { normalizePhysicsTex } from "@/lib/physics-tex";
 import { parseTexPreamble, type TexMacroDefinition } from "@/lib/tex-preamble";
+import { MATH_TYPESET_COMMANDS } from "@/features/rendering/core/math-typeset-style";
 
 /**
  * The commands a formula may use to become editable TeX. KaTeX accepts more than LuaLaTeX does with
@@ -599,6 +600,8 @@ export function createNativeTexMath(preamble: string, characters: TexCharacters)
      */
     formula: (authored: string, { expand = false, style = (tex: string) => tex } = {}) => {
       if (expand) {
+        // The commands the style adds would expand to what the material defines them as.
+        if (MATH_TYPESET_COMMANDS.some(name => names.has(name))) return null;
         // Read as the author wrote it: the style puts room of its own in a formula (`\vphantom{\int}` in `[x]_0^1`).
         const stated = expandMacros(authored, definitions, true);
         if (stated === null || !drawnInFull(stated)) return null;
