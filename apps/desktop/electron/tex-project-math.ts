@@ -272,9 +272,11 @@ function expandMacros(source: string, macros: Macros, plain = false): string | n
  * Whether the arguments of the call at `index` are all in braces, not empty and with nothing between them.
  * The editor (MathLive's `scanMacro`) takes a whole expression for an argument without braces
  * (`\blankbox\sqrt{x}`), a space for an argument, and the next expression for an empty one. TeX does not, and
- * would typeset what the editor drops.
+ * would typeset what the editor drops. Nor may an `@` follow the name: KaTeX, which draws what MathLive cannot,
+ * reads `\answer@key` as the call of another macro.
  */
 function plainCall(tokens: readonly Token[], index: number, args: number): boolean {
+  if (tokens[index + 1]?.raw === "@") return false;
   for (let end = index + 1; args > 0; args--) {
     const argument = tokens[end]?.raw === "{" ? readArgument(tokens, end) : null;
     if (!argument?.tokens.length) return false;

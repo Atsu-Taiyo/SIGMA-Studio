@@ -13,7 +13,7 @@ afterAll(() => rm(fonts, { recursive: true, force: true }));
 /** `\answer` and `\answer@key` are used only where the material is hidden. */
 const PREAMBLE = [
   raw`% answer: 8675309`,
-  raw`\newcommand{\answer}{8675309}`, raw`\newcommand{\answer@key}{8675309}`,
+  raw`\newcommand{\answer}{8675309}`, raw`\newcommand{\answer@key}{8675309}`, raw`\newcommand{\answer@unit}{m}`,
   raw`\newcommand{\unit}[1]{\mathrm{#1}}`,
   raw`\newcommand{\speed}[2]{#1\,\unit{#2}}`,
   // These drop their argument, which then shows nowhere.
@@ -51,6 +51,8 @@ describe("the document macros in an editable TeX project", () => {
       raw`\blankbox\sqrt{\answer}`, raw`\first{x}^{\answer}`, raw`\first{x} {y}\answer`, raw`\blankbox{}{\answer}`, raw`x+\overset{\answer}{}`,
       // The value itself, where the pages do not show it.
       "x=1 % 8675309", "\\blankbox{% 8675309\n}+1", raw`\blankbox{\verb|8675309|}`, raw`\phantom{8675309}`, raw`\hphantom{8675309}+\unit{m}`, raw`\hole{8675309}`, raw`x+\overset{8675309}{}`,
+      // Drawn by KaTeX, for which this is \answer@unit and not \answer.
+      raw`\dots\answer@unit`,
     ];
     const files = await project([Object.keys(written), pictures], { expandMacros: true });
     for (const [name, text] of files) expect.soft(text, name).not.toContain("8675309");
@@ -66,7 +68,7 @@ describe("the document macros in an editable TeX project", () => {
 
   it("declares every macro when the whole material is exported, used or not, and keeps the calls", async () => {
     const files = await project([[raw`v=\speed{3}{m}`, "\\blankbox{% memo\n\\answer}"]]);
-    expect(declared(files.get("main.tex")!)).toEqual(["answer", "answer@key", "unit", "speed", "blankbox", "first", "nested", "hole"]);
+    expect(declared(files.get("main.tex")!)).toEqual(["answer", "answer@key", "answer@unit", "unit", "speed", "blankbox", "first", "nested", "hole"]);
     expect(files.get("main.tex")).toContain(raw`\newcommand{\SigmaUseranswer}[0]{8675309}`);
     expect(files.get("pages/page-001.tex")).toContain(raw`{\(\displaystyle v=\SigmaUserspeed{3}{m}\)}`);
     expect(files.get("formulas/page-1-formula-2.tex")).toContain("Original source:\n% \\blankbox{% memo\n% \\answer}\n");
