@@ -90,6 +90,11 @@ export interface DocumentSession {
   setSelection?(selection: SessionSelection | null): void;
   /** Current local text selection, followed through changes by the session's authority. */
   getSelection?(): SessionSelection | null;
+  /**
+   * Calls the listener right before the document changes from outside the editing surfaces (a peer's edit, an undo).
+   * They still show the document that the offsets of `setSelection` count in: the last chance to report a selection.
+   */
+  subscribeBeforeUpdate?(listener: () => void): () => void;
   remoteSelections?(): RemoteSessionSelection[];
   setOverlayPresence?(presence: SessionOverlayPresence | null): void;
   remoteOverlayPresence?(): RemoteSessionOverlayPresence[];

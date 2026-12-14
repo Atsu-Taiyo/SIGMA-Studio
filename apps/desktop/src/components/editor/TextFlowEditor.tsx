@@ -6,7 +6,7 @@ import { resolveTextSelectionBlockId } from "./text-flow/text-selection-block";
 import { retainedSelectionFingerprint } from "./text-flow/retained-selection-fingerprint";
 import { useDefaultFontChange, usePreferredFontSeed } from "./text-flow/preferred-font-context";
 import { ListIndentSlider } from "./text-flow/ListIndentSlider";
-import { applyEditorDocumentProjection } from "@/components/tiptap/document-projection";
+import { applyEditorDocumentProjection, readBrowserSelection } from "@/components/tiptap/document-projection";
 
 import type { DocumentSession } from "@/features/document-session/contracts";
 const sessionProjectionEditors = new WeakMap<TiptapEditor, DocumentSession>();
@@ -1803,7 +1803,11 @@ function TextFlowEditorImpl({
   useLayoutEffect(() => {
     if (!editor || !documentSession) return;
     sessionProjectionEditors.set(editor, documentSession);
-    return () => { sessionProjectionEditors.delete(editor); };
+    const unsubscribe = documentSession.subscribeBeforeUpdate?.(() => readBrowserSelection(editor));
+    return () => {
+      unsubscribe?.();
+      sessionProjectionEditors.delete(editor);
+    };
   }, [editor, documentSession]);
 
   useLayoutEffect(() => {
@@ -1893,7 +1897,9 @@ function TextFlowEditorImpl({
   useEffect(() => {
     if (!editor || !documentSession?.subscribePresence) return;
     return documentSession.subscribePresence(() => {
-      if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(sessionPresenceKey, true).setMeta("addToHistory", false));
+      if (editor.isDestroyed) return;
+      readBrowserSelection(editor);
+      editor.view.dispatch(editor.state.tr.setMeta(sessionPresenceKey, true).setMeta("addToHistory", false));
     });
   }, [documentSession, editor]);
 
