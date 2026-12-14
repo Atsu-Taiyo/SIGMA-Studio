@@ -1,5 +1,6 @@
 export type * from "./blocks";
 export type * from "./chart";
+export type * from "./chemical-structure";
 export type * from "./comments";
 export type * from "./document";
 export type * from "./graph";

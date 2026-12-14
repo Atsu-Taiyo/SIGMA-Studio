@@ -6,6 +6,7 @@ import type {
 } from "react";
 
 import { OverlayTextBlocksView } from "@/components/editor/text-flow/OverlayTextBlocksView";
+import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { getTextBoxDecoration, overlayTextScale } from "@/features/rendering/core";
 import {
   Graph2DPreview,
@@ -874,6 +875,10 @@ export function ShapeBody({
 
   if (shape.type === "chartShape") {
     return <OverlayChartShapeBody shape={shape} sourceTable={chartSourceTable ?? null} />;
+  }
+
+  if (shape.type === "chemicalStructureShape") {
+    return <span>{createCurrentLocaleTranslator("shape")("shapeKind.chemicalStructure")}</span>;
   }
 
   if (shape.type === "group") {

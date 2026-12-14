@@ -990,7 +990,7 @@ interface OverlayStorageAssetRef {
 
 ## Overlay Shape Reference
 
-現行の `OverlayShape` は次の10種です。
+現行の `OverlayShape` の種類を示します。
 
 | type | use |
 | --- | --- |
@@ -1003,7 +1003,19 @@ interface OverlayStorageAssetRef {
 | `image` | 画像asset |
 | `callout` | 吹き出し |
 | `graph2dShape` | 2Dグラフ |
+| `graph3dShape` | 立体 |
+| `chartShape` | データグラフ |
+| `chemicalStructureShape` | 化学構造式（読み取り対応。挿入と描画は後続の変更で対応） |
 | `tableShape` | 表、増減表 |
+
+### Chemical Structure Shape
+
+`props.w` と `props.h` は用紙上での表示寸法です。`props.spec` の
+[`ChemicalStructureSpec`](../apps/desktop/src/features/document/model/chemical-structure.ts)
+は版1で、原寸の左上を原点とし、右・下を正とする CSS px で位置を持ちます。
+拡大縮小は外枠にだけ適用します。部品は図の中で一意な `key` を持ち、
+図の外からは図の `id` と部品の `key` の組で指します。共有時に文書全体の実体と
+扱われる `id` を部品には使いません。版1に欄を追加するときは省略可能にし、未知の欄も保存します。
 
 ### Group Shape
 
