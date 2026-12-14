@@ -33,7 +33,8 @@ import { degradedWatcherMessage } from "@/components/editor/editor-shell/workspa
 import { isLineToolCommand, isShapeMenuCommand } from "@/components/editor/overlay-canvas/shape-gallery";
 import { OverlayLineDashMenuButton, OverlayLineWidthMenuButton } from "@/components/editor/overlay-line-style-menus";
 import { dispatchOverlayStylePreview } from "@/components/editor/page-overlay-types";
-import { IconButton } from "@/components/ui/Button";
+import { Button, IconButton } from "@/components/ui/Button";
+import { FlaskConical } from "lucide-react";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { Inline, Inset } from "@/components/ui/layout";
 // 矢印/Home/End の移動先計算は設定タブと同じ純関数を使う（実装を二重に持たない）。
@@ -285,6 +286,13 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             <span>{t("appMenu.insert.graph3d")}</span>
             {renderMenuShortcut("overlay.graph3d")}
           </button>
+          {chrome.shared.openChemicalStructure && (
+            <Button role="menuitem" tone="ghost" disabled={aiDocumentWriteInProgress}
+              onClick={() => { setActiveMenu(null); chrome.shared.openChemicalStructure?.(); }}>
+              <FlaskConical size={16} />
+              <span>{t("insert.chemistry.label")}</span>
+            </Button>
+          )}
           <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); imageInputRef.current?.click(); }}>
             <ImageIcon size={16} />
             <span>{t("appMenu.insert.image")}</span>
@@ -1949,6 +1957,17 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       </EditorToolbarIconButton>
   );
 
+  const chemistryButton = chrome.shared.openChemicalStructure && (
+    <EditorToolbarIconButton
+      disabled={aiDocumentWriteInProgress}
+      tooltip={{ label: t("insert.chemistry.title") }}
+      aria-label={t("insert.chemistry.label")}
+      onClick={chrome.shared.openChemicalStructure}
+    >
+      <FlaskConical size={EDITOR_TOOLBAR_ICON_SIZE} />
+    </EditorToolbarIconButton>
+  );
+
   const tableButton = (
       <EditorToolbarIconButton
         disabled={aiDocumentWriteInProgress}
@@ -2094,6 +2113,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       {overlayTextButton}
       {graphButton}
       {graph3DButton}
+      {chemistryButton}
       {tableButton}
       {shapeMenuControl}
       {lineToolControl}
@@ -2919,6 +2939,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             </EditorToolbarIconButton>
             {graphButton}
             {graph3DButton}
+            {chemistryButton}
           </Fragment>,
         ],
       },

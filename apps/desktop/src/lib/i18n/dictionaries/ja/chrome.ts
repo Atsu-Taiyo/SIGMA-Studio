@@ -580,6 +580,16 @@ export const chrome = {
       label: "3D教材",
       tooltip: "3D教材を挿入",
     },
+    chemistry: {
+      label: "構造式",
+      title: "化学構造式を挿入",
+      add: "入れる",
+      search: "物質名・別名・分子式で検索",
+      placeholder: "物質名・別名・分子式で検索（例：フェノール）",
+      templates: "ひな形から選ぶ",
+      results: "候補から選ぶ",
+      empty: "該当する構造式がありません。別の名前や分子式で検索してください。",
+    },
     table: {
       label: "表",
       tooltip: "表を挿入",

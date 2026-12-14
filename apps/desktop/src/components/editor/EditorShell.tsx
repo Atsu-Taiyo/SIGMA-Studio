@@ -81,6 +81,8 @@ X,
 } from "lucide-react";
 import type { CSSProperties,MouseEvent,ReactNode,SetStateAction } from "react";
 import {
+lazy,
+Suspense,
 startTransition,
 useCallback,
 useEffect,
@@ -129,6 +131,7 @@ import { type WorkspacePaneHandoff,type WorkspacePaneView } from "@/components/e
 import { WorkspaceTabStrip } from "@/components/editor/WorkspaceTabStrip";
 import { OverlayImagePreviewContext } from "./overlay-canvas/image-preview-context";
 import { useTikzEditor } from "./tikz/use-tikz-editor";
+import { chemicalInsertionEnabled, chemicalPayload } from "./chemistry/insertion";
 
 import { HeldBodySelectionOverlay } from "@/components/editor/editor-shell/HeldBodySelectionOverlay";
 import { useChromeHeldBodySelection } from "@/components/editor/editor-shell/use-chrome-held-body-selection";
@@ -466,6 +469,7 @@ const COMMENT_MUTATION_PORTS: CommentMutationPorts = {
   createId,
 };
 /** 図形の無い文書でも参照が変わらないよう固定 (memo依存の無駄な再計算を避ける)。 */
+const ChemicalStructureDialog = lazy(() => import("./chemistry/ChemicalStructureDialog"));
 const EMPTY_OVERLAY_SHAPES: OverlayShape[] = [];
 const EMPTY_RESULT_ONLY_TARGETS: HiddenDocumentTargets = { blockIds: new Set(), shapeIds: new Set() };
 const EMPTY_PROPOSAL_IDS: ReadonlySet<string> = new Set();
@@ -1165,6 +1169,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const fileMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const insertMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const [problemLibraryOpen, setProblemLibraryOpen] = useState(false);
+  const [chemicalFileId, setChemicalFileId] = useState<string | null>(null);
   const aiMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const newDocButtonRef = useRef<HTMLButtonElement | null>(null);
   const newDocMenuCloseTimerRef = useRef<number | null>(null);
@@ -4940,6 +4945,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       hasDocumentSession: Boolean(documentSession),
       activeMenu, aiDocumentWriteInProgress: documentWriteBlocked, colorStylePanel, document, getActiveTextTarget,
       imageInputRef, insertInlineMath, isDesktopApp, isEmbedded, runEditCommand, runOverlayCommand,
+      openChemicalStructure: chemicalInsertionEnabled() ? () => setChemicalFileId(activeFileId) : undefined,
       // `saveState` / `statusMessage` は渡さない。打鍵のたびに動く値なので、
       // 購読は葉 (`SaveStatusIndicators`) に閉じ込めてある。
       setStatusMessage, shapeGallerySections, lineToolItems, t, toggleMenu,
@@ -5796,6 +5802,24 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         <TexCommandReferenceDialog onClose={() => setTexCommandReferenceOpen(false)} />
       )}
       {tikzEditor.dialog}
+      {chemicalFileId === activeFileId && chemicalInsertionEnabled() && !documentWriteBlocked && (
+        <Suspense fallback={null}>
+          <ChemicalStructureDialog
+            shared={activeFileShared || Boolean(documentSession)}
+            onClose={() => setChemicalFileId(null)}
+            onInsert={spec => {
+              setChemicalFileId(null);
+              const rect = editorCanvasRef.current?.getBoundingClientRect();
+              requestOverlayAction({
+                type: "pasteShapes", payload: chemicalPayload(spec),
+                centerAt: isWhiteboardDocument ? getWhiteboardViewportCenter() ?? undefined : undefined,
+                unbounded: isWhiteboardDocument,
+                pointerClient: rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : undefined,
+              });
+            }}
+          />
+        </Suspense>
+      )}
       {texEnvironmentSettingsOpen && (
         <TexEnvironmentSettingsDialog
           preamble={document.metadata.texPreamble}

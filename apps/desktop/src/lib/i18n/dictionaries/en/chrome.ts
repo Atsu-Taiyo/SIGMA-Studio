@@ -571,6 +571,16 @@ export const chrome = {
       label: "3D figure",
       tooltip: "Insert a 3D figure",
     },
+    chemistry: {
+      label: "Chemical structure",
+      title: "Insert a chemical structure",
+      add: "Insert",
+      search: "Search by name, alias or formula",
+      placeholder: "Search by name, alias or formula (e.g. phenol)",
+      templates: "Choose a template",
+      results: "Matching structures",
+      empty: "No matches. Try another name or formula.",
+    },
     table: {
       label: "Table",
       tooltip: "Insert a table",
