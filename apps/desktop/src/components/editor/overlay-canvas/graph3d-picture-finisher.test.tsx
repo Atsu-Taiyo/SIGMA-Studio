@@ -12,6 +12,7 @@ import { createTranslator } from "@/lib/i18n";
 
 import { denseGraph3DSpec } from "../../../../tests/electron/pdf-dense-graph3d.fixture";
 import { focusUnderlyingEditorAtPoint } from "../page-canvas/caret-focus";
+import { OwnSurfacesContext } from "../editor-input-context";
 import { LEAVE_OVERLAY_EVENT } from "../page-overlay-types";
 import type { Graph3DPictureRequests } from "./graph3d-picture";
 import { Graph3DPictureFinisher } from "./graph3d-picture-finisher";
@@ -54,26 +55,31 @@ const picture = {
 } as OverlayAsset;
 const layer = (...shapes: OverlayGraph3DShape[]) => ({ version: 1 as const, shapes, assets: { picture } });
 
-let unmount = () => {};
+let unmountAll: (() => void)[] = [];
 beforeEach(() => {
   vi.useFakeTimers();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
 afterEach(() => {
-  unmount();
+  for (const unmount of unmountAll) unmount();
+  unmountAll = [];
   vi.useRealTimers();
 });
 
 function mount(shapes: OverlayGraph3DShape[], takesEdits = true) {
   const requests: Graph3DPictureRequests = new Map(shapes.map((shape) => [shape.id, shape]));
   const onStore = vi.fn<(figure: OverlayGraph3DShape, picture: OverlayAsset | null) => boolean>(() => takesEdits);
+  const ownSurfaces = new EventTarget();
   const root = createRoot(document.createElement("div"));
-  const show = (...snapshots: Snapshots) => act(() => (
-    root.render(<Graph3DPictureFinisher requests={requests} snapshots={snapshots} onStore={onStore} />)
+  const show = (...snapshots: Snapshots) => act(() => root.render(
+    <OwnSurfacesContext.Provider value={ownSurfaces}>
+      <Graph3DPictureFinisher requests={requests} snapshots={snapshots} onStore={onStore} />
+    </OwnSurfacesContext.Provider>,
   ));
   const render = (...snapshots: Snapshots) => { show(...snapshots); passFocus(); };
-  unmount = () => act(() => root.unmount());
-  return { requests, onStore, show, render };
+  const leave = () => act(() => { ownSurfaces.dispatchEvent(new Event(LEAVE_OVERLAY_EVENT)); });
+  unmountAll.push(() => act(() => root.unmount()));
+  return { requests, onStore, show, render, leave };
 }
 
 describe("Graph3DPictureFinisher", () => {
@@ -163,13 +169,23 @@ describe("Graph3DPictureFinisher", () => {
 
   it("does not wait when the document is being left, but goes on if it was not after all", () => {
     const dense = figure(denseGraph3DSpec(60), "dense");
-    const { onStore, render } = mount([figure(), dense]);
+    const { onStore, render, leave } = mount([figure(), dense]);
     render(layer(figure(), dense));
-    act(() => { window.dispatchEvent(new Event(LEAVE_OVERLAY_EVENT)); });
+    leave();
     // The other one is too dense for anyone to draw.
     expect(onStore.mock.calls).toEqual([[figure(), null]]);
     act(() => take(drawing()!));
     expect(onStore).toHaveBeenCalledTimes(2);
+  });
+
+  it("goes on waiting when it is the document beside it that is being left", () => {
+    const [stays, left] = [mount([figure()]), mount([figure()])];
+    stays.render(layer(figure()));
+    left.render(layer(figure()));
+    left.leave();
+    expect(left.onStore.mock.calls).toEqual([[figure(), null]]);
+    expect(stays.onStore).not.toHaveBeenCalled();
+    expect(stays.requests.size).toBe(1);
   });
 
   it("leaves the request for later when the document takes no edits", () => {
