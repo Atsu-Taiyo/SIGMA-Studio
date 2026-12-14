@@ -9,6 +9,7 @@ import type { Dispatch, RefObject, SetStateAction } from "react";
 import {
   useCallback
 } from "react";
+import { useDocumentWriteReport } from "../document-session-context";
 import {
   type OverlayChangeOptions
 } from "../page-overlay-types";
@@ -44,6 +45,8 @@ export interface Dependencies {
   extensionsRef: RefObject<OverlayExtensions | undefined>;
   lastEmittedSnapshotRef: RefObject<OverlaySnapshot | null>;
   overlayBaseRef: RefObject<OverlaySnapshot>;
+  aheadOfDocumentRef: RefObject<boolean>;
+  setFailedWrites: Dispatch<SetStateAction<number>>;
   onChangeRef: RefObject<(overlay: PageOverlay, options?: OverlayChangeOptions) => void>;
   imageCropDirtyRef: RefObject<boolean>;
   saveTimeoutRef: RefObject<number | undefined>;
@@ -67,6 +70,8 @@ export function useOverlaySaveController({
   extensionsRef,
   lastEmittedSnapshotRef,
   overlayBaseRef,
+  aheadOfDocumentRef,
+  setFailedWrites,
   onChangeRef,
   imageCropDirtyRef,
   saveTimeoutRef,
@@ -74,6 +79,7 @@ export function useOverlaySaveController({
   pendingOverlaySaveHistoryGroupRef,
   graph3DPictureRequests,
 }: Dependencies) {
+  const documentWriteReport = useDocumentWriteReport();
 
   const emitOverlayChange = useCallback((options: OverlayChangeOptions = {}) => {
     const reanchored = syncBlockAnchors
@@ -111,6 +117,8 @@ export function useOverlaySaveController({
       imageCropDirtyRef.current = false;
       return;
     }
+    const emitted = lastEmittedSnapshotRef.current;
+    const { failed } = documentWriteReport;
     lastEmittedSnapshotRef.current = snapshot;
     // The writer applies only what this layer changed from `base` (MISS.md R33). From now on the
     // layer's copy is this write, so its next write carries only what changes after it.
@@ -129,8 +137,21 @@ export function useOverlaySaveController({
         base,
       },
     );
+    if (documentWriteReport.failed === failed) {
+      aheadOfDocumentRef.current = false;
+    } else {
+      // Nothing of it is in the document (MISS.md R39): the next write carries it again.
+      overlayBaseRef.current = base;
+      lastEmittedSnapshotRef.current = emitted;
+      // An edit is taken back once no shape is being edited (`reconcileWithDocument`). What the layer derived by
+      // itself (an anchor, a height) stays: the document would make it derive the same again, without end.
+      if (options.history !== "coalesce") {
+        aheadOfDocumentRef.current = true;
+        setFailedWrites((count) => count + 1);
+      }
+    }
     imageCropDirtyRef.current = false;
-  }, [assetsRef, canvasHeightRef, canvasRef, canvasWidthRef, extensionsRef, getBlockAnchorScope, getLastDrawnBlockRects, getPreservedShapeIds, graph3DPictureRequests, imageCropDirtyRef, lastEmittedSnapshotRef, onChangeRef, overlayBaseRef, setShapes, shapesRef, suppressNextSaveRef, syncBlockAnchors]);
+  }, [aheadOfDocumentRef, assetsRef, canvasHeightRef, canvasRef, canvasWidthRef, documentWriteReport, extensionsRef, getBlockAnchorScope, getLastDrawnBlockRects, getPreservedShapeIds, graph3DPictureRequests, imageCropDirtyRef, lastEmittedSnapshotRef, onChangeRef, overlayBaseRef, setFailedWrites, setShapes, shapesRef, suppressNextSaveRef, syncBlockAnchors]);
 
   const clearQueuedOverlaySave = useCallback(() => {
     if (saveTimeoutRef.current) {

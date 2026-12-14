@@ -9,7 +9,7 @@ export * from "./document-block-operations";
 export * from "./document-history";
 export * from "./inline-format-operation";
 export type { ContentField, WrittenInlineNode } from "./inline-presentation";
-export { listInlineFields, listLostText, rewriteContent, rewriteInlineNodeRange, settleContent, settleInlineNode, type LostText } from "./inline-rewrite";
+export { listInlineFields, listLostText, listNewText, rewriteContent, rewriteInlineNodeRange, settleContent, settleInlineNode, type LostText } from "./inline-rewrite";
 export * from "./line-height";
 export * from "./new-document-page-setup";
 export * from "./page-layout";

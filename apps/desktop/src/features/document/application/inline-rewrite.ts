@@ -1,4 +1,5 @@
 import type { DocumentReference, InlineNode, TextInlineNode } from "../model";
+import { inlineNodesToPlainText } from "../model/rich-text";
 import { SigmaValidationError } from "../validation-error";
 import {
   FORMULA_MARKS, isPresentedAlike, isSameRun, presentationKey, presentationOf, TEXT_ONLY_FIELDS, type Presentation, type WrittenInlineNode,
@@ -352,6 +353,26 @@ export function rewriteContent<Content>(before: unknown, written: Content): { co
     return listLost(tokens, now, ends, writtenTokens);
   });
   return { content: mapInlineFields(written, (nodes) => fields.get(nodes) ?? nodes.map(settleInlineNode)), lost };
+}
+
+/** What differs in two lists, from the start and from the end. What they share is not read: a material can be large. */
+function leaveShared(before: readonly unknown[], after: readonly unknown[]): [unknown[], unknown[]] {
+  const shorter = Math.min(before.length, after.length);
+  let head = 0;
+  while (head < shorter && before[head] === after[head]) head += 1;
+  let tail = 0;
+  while (tail < shorter - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail += 1;
+  return [before.slice(head, before.length - tail), after.slice(head, after.length - tail)];
+}
+
+/** The text that `after` has in place of `before`, or beside it, field by field. */
+export function listNewText(before: unknown, after: unknown): string[] {
+  if (before === after) return [];
+  if (isRecord(before) && isRecord(after)) return Object.entries(after).flatMap(([key, value]) => listNewText(before[key], value));
+  const [old, next] = Array.isArray(before) && Array.isArray(after) ? leaveShared(before, after) : [before, after];
+  const [tokens, now] = [readTokens(listInlineFields(old)), readTokens(listInlineFields(next))];
+  const { head, tail } = matchEnds(tokens, now);
+  return joinTokens(now.slice(head, now.length - tail)).map(inlineNodesToPlainText).filter((text) => text.trim() !== "");
 }
 
 /** What `before` had and `after`, which is there in its place, has not; all it had when there is nothing. */

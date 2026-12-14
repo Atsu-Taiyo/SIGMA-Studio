@@ -4,6 +4,13 @@ import type { Translate } from "@/lib/i18n";
 /** Parts named in one sentence; the rest are counted. */
 const MAX_NAMED_PARTS = 3;
 
+/** The names in quotes, as one part of a sentence. */
+export function quoteNames(names: readonly string[], t: Translate<"shape">): string {
+  const named = names.slice(0, MAX_NAMED_PARTS).map((name) => t("graph3dStill.part", { name })).join(t("graph3dStill.separator"));
+  const rest = names.length - MAX_NAMED_PARTS;
+  return rest > 0 ? t("graph3dStill.andMore", { parts: named, count: rest }) : named;
+}
+
 /**
  * What is wrong with a printed 3D figure, one sentence for each thing the reader can act on.
  *
@@ -16,12 +23,6 @@ export function describeGraph3DStillProblems(
   { keptPicture, redrawnBy }: { keptPicture: "older" | "undated" | null; redrawnBy: "selecting" | "changing" | null },
   t: Translate<"shape">,
 ): string[] {
-  const parts = (names: string[]) => {
-    const named = names.slice(0, MAX_NAMED_PARTS).map((name) => t("graph3dStill.part", { name })).join(t("graph3dStill.separator"));
-    const rest = names.length - MAX_NAMED_PARTS;
-    return rest > 0 ? t("graph3dStill.andMore", { parts: named, count: rest }) : named;
-  };
-
   const outcome = t(keptPicture ? "graph3dStill.oldPicture" : "graph3dStill.blank");
   const remedy = keptPicture === "undated" ? t("graph3dStill.compare")
     : redrawnBy === "selecting" ? t("graph3dStill.redraw")
@@ -43,10 +44,10 @@ export function describeGraph3DStillProblems(
       sentences.push(t(problem.kind === "tooDense" ? "graph3dStill.tooDense" : "graph3dStill.failed", { outcome, remedy }));
     }
   }
-  if (rough.length > 0) sentences.push(t("graph3dStill.rough", { parts: parts(rough), remedy }));
-  if (unseen.length > 0) sentences.push(t(keptPicture ? "graph3dStill.unseenKept" : "graph3dStill.unseen", { parts: parts(unseen), outcome }));
+  if (rough.length > 0) sentences.push(t("graph3dStill.rough", { parts: quoteNames(rough, t), remedy }));
+  if (unseen.length > 0) sentences.push(t(keptPicture ? "graph3dStill.unseenKept" : "graph3dStill.unseen", { parts: quoteNames(unseen, t), outcome }));
   for (const [reason, names] of missing) {
-    sentences.push(t(keptPicture ? "graph3dStill.missingKept" : "graph3dStill.missing", { parts: parts(names), reason, outcome }));
+    sentences.push(t(keptPicture ? "graph3dStill.missingKept" : "graph3dStill.missing", { parts: quoteNames(names, t), reason, outcome }));
   }
   return sentences.map((sentence) => sentence.trimEnd());
 }
