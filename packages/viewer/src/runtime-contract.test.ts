@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { methanol } from "../../../apps/desktop/tests/helpers/chemistry";
 
 import { parseSigmaDocument } from "./index";
 import type { OverlayShape } from "./overlay-types";
@@ -14,6 +15,12 @@ import type { SigmaDocument } from "./types";
  * unnoticed.
  */
 describe("runtime contract stays aligned with what Sigma Studio persists", () => {
+  it("does not drop a chemical structure during overlay recovery", () => {
+    const document = createDocument();
+    document.pageLayout = pageLayoutWithShapes([methanol]);
+    expect(parseSigmaDocument(document).pageLayout?.overlay?.overlaySnapshot?.shapes).toEqual([methanol]);
+  });
+
   it("drops a text shape whose optional attributes are explicitly null, without failing the document", () => {
     // Tiptap serializes an unset attribute as `null`, and the overlay text model used to persist
     // its editor document verbatim, so real files carry shapes like this. The model no longer

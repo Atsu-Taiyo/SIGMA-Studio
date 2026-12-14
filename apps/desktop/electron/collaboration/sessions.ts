@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import WebSocket from "ws";
 import type { SigmaDocument } from "@/features/document";
+import { assertShareableFigures } from "@/features/collaboration/model/unsupported-figures";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { createId } from "@/lib/id";
 import { normalizeDocumentTitleText, resolveDocumentTitle } from "@/lib/document-title";
@@ -648,6 +649,7 @@ export class CollaborationSessions {
       await this.flush(fileId, true);
       return this.describe(fileId);
     }
+    assertShareableFigures(document);
     const local = await this.local.loadDocument(fileId);
     if (!local || local.docId !== document.docId)
       throw new Error("INVALID_DOCUMENT");
@@ -876,6 +878,7 @@ export class CollaborationSessions {
       if (this.registry.files[fileId].actorId !== actorId || this.registry.files[fileId].sharedDocumentId !== sharedDocumentId) throw new Error("SESSION_IDENTITY_MISMATCH");
       return;
     }
+    assertShareableFigures(document);
     const directory = path.join(this.directory, "documents", sharedDocumentId);
     let journal: SharedDocumentJournal;
     try { journal = await SharedDocumentJournal.open(directory); }

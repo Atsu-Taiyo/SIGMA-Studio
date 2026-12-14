@@ -5,7 +5,7 @@ import { Inline, Inset } from "@/components/ui/layout";
 import { PersistentWorkspaceEditors, PersistentWorkspaceCanvas, usePersistentWorkspacePane, usePersistentPaneLifecycle, workspacePersistenceState } from "./editor-shell/persistent-workspace";
 import { EditorInputContext, OwnSurfacesContext } from "./editor-input-context";
 import { isTextPointerSelectionClick } from "@/components/editor/text-pointer-selection";
-import type { DocumentSessionHost } from "@/features/document-session/contracts";
+import { DocumentChangeRefused, type DocumentSessionHost } from "@/features/document-session/contracts";
 import { isDocumentWritable } from "@/features/document-session/writable";
 import { DocumentSessionContext,DocumentWritableContext,DocumentWriteReport,DocumentWriteReportContext } from "./document-session-context";
 import { DOCUMENT_BLOCK_OPERATION_PORTS } from "./editor-shell/document-operation-ports";
@@ -2303,7 +2303,16 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     if (session) {
       // The session decides what the document becomes; it may not be what the surface wrote.
       documentWriteReport.markUnsettled();
-      next = session.change(current, next, { derived: followPictures !== null });
+      try {
+        next = session.change(current, next, { derived: followPictures !== null });
+      } catch (error) {
+        if (!(error instanceof DocumentChangeRefused)) throw error;
+        // Discard any optimistic canvas state and reload the unchanged document.
+        pendingTextHistorySelectionRef.current = undefined;
+        setHistoryRevision(revision => revision + 1);
+        setStatusMessage(error.message);
+        return false;
+      }
     }
     if (!session && !options?.coalesce) {
       const pendingTextSelection = pendingTextHistorySelectionRef.current;

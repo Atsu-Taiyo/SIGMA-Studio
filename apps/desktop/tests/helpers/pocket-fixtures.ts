@@ -3,6 +3,7 @@ import { createChartShapeProps } from "@/components/editor/overlay-canvas/shapes
 import { createPlainTableSpec } from "@/components/editor/overlay-canvas/shapes/table";
 import type { InsertTool } from "@/components/editor/overlay-canvas/interaction-mode";
 import type { OverlayAsset, OverlayShape } from "@/features/document";
+import { methanol } from "./chemistry";
 
 export function pocketShapeFixtures(): { shapes: Record<OverlayShape["type"], OverlayShape>; assets: Record<string, OverlayAsset> } {
   const insert = (command: InsertTool["command"]): OverlayShape => {
@@ -31,14 +32,7 @@ export function pocketShapeFixtures(): { shapes: Record<OverlayShape["type"], Ov
       callout: insert("callout"),
       graph2dShape: insert("graph"),
       graph3dShape: insert("graph3d"),
-      chemicalStructureShape: {
-        id: "source_chemistry", type: "chemicalStructureShape", x: 20, y: 30,
-        props: { w: 120, h: 60, spec: {
-          version: 1, width: 120, height: 60,
-          nodes: [{ key: "a", x: 25, y: 30, label: "H3C", attachment: "last" }, { key: "b", x: 90, y: 30, label: "OH" }],
-          bonds: [{ key: "ab", from: "a", to: "b", order: 1 }],
-        } },
-      },
+      chemicalStructureShape: structuredClone(methanol),
       tableShape: insert("table"),
       chartShape: { id: "source_chart", type: "chartShape", x: 20, y: 30, props: createChartShapeProps(createPlainTableSpec(), "source_table", 200, 120) },
     },

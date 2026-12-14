@@ -26,6 +26,7 @@ import type { EditorShellProps } from "@/components/editor/EditorShell";
 import type { CollaborationInfo, SyncDetail } from "../model/bridge";
 import type { MemberRole, SaveState } from "../model/protocol";
 import type { ObjectValue } from "../model/value";
+import { isUnsupportedFigureError } from "../model/unsupported-figures";
 import type { RendererDocumentSession } from "./session";
 import styles from "./sharing.module.css";
 import { CollaborationProfileAvatar, collaborationProfileLabel } from "./CollaborationProfileAvatar";
@@ -49,7 +50,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
   const target = useMemo(() => ({ source: "local" as const, local: { kind: "document" as const, fileId: context.fileId } }), [context.fileId]);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<boolean | "chemistry">(false);
   const [signingIn, setSigningIn] = useState(false);
   const [invite, setInvite] = useState("");
   const [inviteHash, setInviteHash] = useState("");
@@ -91,7 +92,8 @@ export function SharingControls({ context, info, session, refresh }: Props) {
       await action();
       await refresh();
     } catch (cause) {
-      if (!(cause instanceof Error && cause.message.includes("AUTH_CANCELLED"))) setError(true);
+      if (isUnsupportedFigureError(cause)) setError("chemistry");
+      else if (!(cause instanceof Error && cause.message.includes("AUTH_CANCELLED"))) setError(true);
     } finally {
       setBusy(false);
     }
@@ -583,7 +585,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
             {busy && <Shimmer>{t("collaboration.working")}</Shimmer>}
             {error && (
               <p role="alert" className={styles.error}>
-                {t("collaboration.error")}
+                {t(error === "chemistry" ? "collaboration.chemicalStructureUnsupported" : "collaboration.error")}
               </p>
             )}
           </Stack>

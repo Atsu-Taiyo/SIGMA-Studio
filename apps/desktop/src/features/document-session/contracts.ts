@@ -62,6 +62,9 @@ export interface DocumentSessionVersionHistory {
   restore(versionId: string): Promise<void>;
 }
 
+/** A host declined the edit before writing anything. The message is safe to show to the author. */
+export class DocumentChangeRefused extends Error {}
+
 /** Host-neutral editing authority. Public editors need neither cloud nor Yjs. */
 export interface DocumentSession {
   readonly writable: boolean;

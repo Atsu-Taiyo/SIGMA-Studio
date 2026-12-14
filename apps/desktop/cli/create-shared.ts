@@ -7,6 +7,7 @@ import { CollaborationHttpError } from "@/features/collaboration/client/transpor
 import { MAX_DOCUMENT_BYTES } from "@/features/collaboration/model/protocol";
 import { createCountedMarks, separateReferences } from "@/features/collaboration/model/repeated-references";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
+import { CHEMISTRY_UNSUPPORTED, hasUnsupportedFigures } from "@/features/collaboration/model/unsupported-figures";
 import { stableValue, type ObjectValue } from "@/features/collaboration/model/value";
 import { createBlankDocument } from "@/lib/blank-document";
 import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
@@ -47,6 +48,8 @@ export async function createShared(client: AgentClient, identity: AgentIdentity,
     catch { throw invalid("教材を読み込めません。local check で形式を確認してください。"); }
   })();
   if (doc) {
+    if (hasUnsupportedFigures(doc)) throw new AgentCliError(CHEMISTRY_UNSUPPORTED,
+      "共有サーバーはまだ化学構造式に対応していません。", "対応するまで手元の教材で作業してください。");
     assertNothingLost(source, doc);
     doc.metadata.title = title;
     const issues = getDocumentIssues(doc);

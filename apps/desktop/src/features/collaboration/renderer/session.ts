@@ -1,4 +1,7 @@
 import { getDesktopBridge } from "@/lib/desktop-bridge";
+import { createCurrentLocaleTranslator } from "@/lib/i18n";
+import { DocumentChangeRefused } from "@/features/document-session/contracts";
+import { hasUnsupportedFigures } from "../model/unsupported-figures";
 import * as Y from "yjs";
 import type { SigmaDocument } from "@/features/document";
 import type {
@@ -264,6 +267,9 @@ export class RendererDocumentSession implements DocumentSession {
   }
   change(before: SigmaDocument, after: SigmaDocument, { derived = false }: { derived?: boolean } = {}): SigmaDocument {
     if (!this.writable) throw new Error("READ_ONLY");
+    if (hasUnsupportedFigures(after)) {
+      throw new DocumentChangeRefused(createCurrentLocaleTranslator("chrome")("collaboration.chemicalStructureUnsupported"));
+    }
     const next = JSON.parse(JSON.stringify(after)) as ObjectValue;
     const assets: (() => Promise<unknown>)[] = [];
     const addedAssetIds: string[] = [];
