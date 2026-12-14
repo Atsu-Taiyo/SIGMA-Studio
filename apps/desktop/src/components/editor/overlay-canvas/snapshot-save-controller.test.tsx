@@ -10,7 +10,8 @@ import { act, useCallback, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverlayChangeOptions, OverlaySelectionStylePatch } from "../page-overlay-types";
-import { FLUSH_OVERLAY_CHANGES_EVENT } from "../page-overlay-types";
+import { OwnSurfacesContext } from "../editor-input-context";
+import { FLUSH_OVERLAY_CHANGES_EVENT, settleOwnSurfaces } from "../page-overlay-types";
 import { createInitialOverlayInteractionMode, overlayInteractionModeReducer, type OverlayInteractionAction } from "./interaction-mode";
 import type { Graph3DPictureRequests } from "./graph3d-picture";
 import type { OverlayShape } from "./types";
@@ -24,7 +25,7 @@ const shape: OverlayShape = { id: "text", type: "text", x: 10, y: 20, props: { w
 function overlay(shapes: OverlayShape[]): PageOverlay { return { overlaySnapshot: { version: 1, shapes, assets: {} } }; }
 function harness(preservedShapeIds?: ReadonlySet<string>, blocks: MeasuredBlock[] = []) {
   let api!: ReturnType<typeof useOverlaySnapshotState> & ReturnType<typeof useOverlaySaveController> & ReturnType<typeof useOverlayMutations> & { transitionMode(action: OverlayInteractionAction): void };
-  const requests: Graph3DPictureRequests = new Map();
+  const requests: Graph3DPictureRequests = new Map(); const ownSurfaces = new EventTarget();
   const host = document.createElement("div"); const root = createRoot(host); const changed = vi.fn<(overlay: PageOverlay, options?: OverlayChangeOptions) => void>();
   function Harness({ source, revision = 0 }: { source: PageOverlay; revision?: number }) {
     const state = useOverlaySnapshotState({ overlay: source, canvasWidth: 800, canvasHeight: 600, documentId: "doc", externalRevision: revision, onChange: changed });
@@ -42,7 +43,7 @@ function harness(preservedShapeIds?: ReadonlySet<string>, blocks: MeasuredBlock[
     api = { ...state, ...save, ...mutations, transitionMode };
     return <div data-shapes={JSON.stringify(state.shapes)} />;
   }
-  return { root, host, changed, requests, current: () => api, render: async (source: PageOverlay, revision = 0, key = "mounted") => { await act(async () => root.render(<Harness key={key} source={source} revision={revision} />)); } };
+  return { root, host, changed, requests, ownSurfaces, current: () => api, render: async (source: PageOverlay, revision = 0, key = "mounted") => { await act(async () => root.render(<OwnSurfacesContext.Provider value={ownSurfaces}><Harness key={key} source={source} revision={revision} /></OwnSurfacesContext.Provider>)); } };
 }
 /** The save options without `base` (what the layer's copy was made from; checked on its own). */
 function historyOptions(options: OverlayChangeOptions | undefined) { const rest = { ...options }; delete rest.base; return rest; }
@@ -270,6 +271,23 @@ describe("overlay derived session and single save boundary", () => {
     await act(async () => h.current().updateShape({ id: shape.id, type: "text", x: 50 }, { commit: true }));
     expect(h.changed).toHaveBeenCalledTimes(2);
     await act(async () => h.root.unmount());
+  });
+  it("writes a queued edit before its own surface is taken away, and leaves the one beside it to finish its change", async () => {
+    const [beside, shown] = [harness(), harness()]; const both = [beside, shown];
+    for (const h of both) await h.render(overlay([shape]));
+    const moveTo = (h: typeof beside, x: number) => act(async () => h.current().updateShape({ id: shape.id, type: "text", x }));
+    const written = (h: typeof beside) => h.changed.mock.calls.map(([next]) => next.overlaySnapshot!.shapes[0]!.x);
+    for (const h of both) await moveTo(h, 50);
+    await act(async () => vi.advanceTimersByTime(100));
+    await act(async () => settleOwnSurfaces(shown.ownSurfaces));
+    expect(written(shown)).toEqual([50]);
+    await moveTo(beside, 90);
+    await act(async () => vi.advanceTimersByTime(500));
+    expect(written(beside)).toEqual([90]);
+    expect(written(shown)).toEqual([50]);
+    for (const h of both) await act(async () => h.root.unmount());
+    shown.ownSurfaces.dispatchEvent(new Event(FLUSH_OVERLAY_CHANGES_EVENT));
+    expect([written(beside), written(shown)]).toEqual([[90], [50]]);
   });
   it("flushes a queued edit once on unmount and removes its flush event listener", async () => {
     const h = harness(); await h.render(overlay([shape]));
