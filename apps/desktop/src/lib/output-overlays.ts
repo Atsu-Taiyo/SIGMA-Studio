@@ -8,7 +8,11 @@ export function omitEmptyOutputOverlays(document: SigmaDocument): SigmaDocument 
   let output = layout;
   for (const region of ["body", "header", "footer"] as const) {
     const parent = region === "body" ? layout : layout[region];
-    const snapshot = parent?.overlay?.overlaySnapshot;
+    const overlay = parent?.overlay;
+    // Undo removes the first drawing's timestamp. An existing empty layer with its
+    // own metadata must still round-trip through file conversion.
+    if (!overlay || overlay.updatedAt !== undefined) continue;
+    const snapshot = overlay.overlaySnapshot;
     if (!snapshot || snapshot.shapes.length || snapshot.extensions || Object.keys(snapshot.assets).length) continue;
     output = region === "body"
       ? { ...output, overlay: undefined }

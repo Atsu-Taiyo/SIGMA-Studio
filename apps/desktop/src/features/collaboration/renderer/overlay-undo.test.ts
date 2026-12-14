@@ -64,7 +64,7 @@ function room() {
           src: png, name: "plot.png", w: 80, h: 64, isAnimated: false, mimeType: "image/png", fileSize: 68,
         } } } : {};
         session.change(before, parseSigmaDocument({
-          ...before, pageLayout: { ...before.pageLayout, overlay: { overlaySnapshot: {
+          ...before, pageLayout: { ...before.pageLayout, overlay: { updatedAt: new Date().toISOString(), overlaySnapshot: {
             ...layer, shapes: [...layer.shapes, figure], assets: { ...layer.assets, ...assets },
           } } },
         }));
@@ -154,6 +154,7 @@ it("keeps an empty image layer across normalization, write and reload without ex
     const undone = a.session.restore("undo")!;
     commit(await a.take());
     expect(snapshot(undone)).toEqual({ version: 1, shapes: [], assets: {} });
+    expect(undone.pageLayout?.overlay?.updatedAt).toBeUndefined();
     for (const key of ["entities", "placements"]) {
       expect(server.doc.getMap(key).has("picture")).toBe(false);
       expect(server.doc.getMap(key).has("pic")).toBe(false);
