@@ -82,15 +82,11 @@ describe("callsTexMacro", () => {
     ]) expect(callsTexMacro(source, macros), source).toBe(true);
   });
 
-  it("does not take a name in a comment or in \\verb for a call, and finds the ones after it", () => {
+  it("counts a name in a comment or in \\verb too: in doubt, the export hides", () => {
     const { macros } = parseTexPreamble(String.raw`\newcommand{\R}{\mathbb{R}}`);
     for (const source of [
-      String.raw`42 % \R`, "42 % \\R\n+1", String.raw`\verb|\R|`, String.raw`\verb*+\R+`, String.raw`5\% % \R`, String.raw`\verb|%|+1`, String.raw`1\\% \R`,
-    ]) expect(callsTexMacro(source, macros), source).toBe(false);
-    for (const source of [
-      "42 % \\R\n\\R", String.raw`5\%\R`, String.raw`\verb|%|\R`, String.raw`\verb|\R|\R`, "% \\verb|\n\\R|", "\\verb|\n\\R|",
-      // A line break and the word "verb", and a \verb without its end.
-      String.raw`1\\verb|\R|`, String.raw`\verb|\R`,
+      String.raw`42 % \R`, String.raw`\verb|\R|`, "42 % \\R\n\\R", "42\\verb\n+\\R\n+1", String.raw`\begin{aligned}x&=1\\% \R\end{aligned}`, String.raw`\verb|% \R`, String.raw`\verb|%|\R`,
     ]) expect(callsTexMacro(source, macros), source).toBe(true);
+    for (const source of ["42 % R", String.raw`\verb|R|`, String.raw`1\\% R`]) expect(callsTexMacro(source, macros), source).toBe(false);
   });
 });

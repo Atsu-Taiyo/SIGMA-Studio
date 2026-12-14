@@ -3,6 +3,8 @@ import JSZip from "jszip";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { TexPageRun } from "./tex-page-runs";
 import { createTexProject } from "./tex-project";
+import { createEmptyEditorDocument } from "@/lib/blank-document";
+import { getPrintableDocument, hidesContent } from "@/lib/print-renderer";
 import { parseTexPreamble } from "@/lib/tex-preamble";
 import { MATH_TYPESET_COMMANDS } from "@/features/rendering/core/math-typeset-style";
 import { officialFormulas, SCHOOL_FORMULAS, SCHOOL_PREAMBLE } from "../tests/helpers/school-formulas";
@@ -94,6 +96,18 @@ describe("the document macros in an editable TeX project", () => {
       const preamble = `\\newcommand{\\${name}}{8675309}`;
       expect(Object.keys(parseTexPreamble(preamble).macros)).toEqual([name]);
       for (const [file, text] of await project([page], { expandMacros: true }, preamble)) expect.soft(text, `\\${name} in ${file}`).not.toContain("8675309");
+    }
+  });
+
+  it("leaves no definition a short answer may call, also where TeX and the editor read its text differently", async () => {
+    for (const expected of [
+      "42\\verb\n+\\answer\n+1", raw`\begin{aligned}x&=1\\% \answer\end{aligned}`, raw`\verb|% \answer`, raw`42 % \answer`, raw`\verb|\answer|`, raw`\begin{pmatrix}1\\\answer\end{pmatrix}`,
+    ]) {
+      const document = createEmptyEditorDocument();
+      document.metadata.texPreamble = raw`\newcommand{\answer}{8675309}`;
+      document.content = [{ type: "problem", id: "q1", tags: [], lead: [], prompt: [], solution: [], hints: [], answer: { type: "math", expected } }];
+      const expandMacros = hidesContent(document, getPrintableDocument(document, "teacher"));
+      for (const [file, text] of await project([["x^2"]], { expandMacros }, document.metadata.texPreamble)) expect.soft(text, `${expected} in ${file}`).not.toContain("8675309");
     }
   });
 

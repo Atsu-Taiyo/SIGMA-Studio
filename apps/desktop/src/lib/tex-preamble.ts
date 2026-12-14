@@ -1,5 +1,4 @@
 import { createCurrentLocaleTranslator, type Translate } from "@/lib/i18n";
-import { isEscaped, stripTexComments } from "@/lib/tex-import/scanner";
 
 const MAX_TEX_PREAMBLE_LENGTH = 20_000;
 const MAX_TEX_MACRO_COUNT = 100;
@@ -150,15 +149,13 @@ export function parseTexPreamble(
   return { issues, macros };
 }
 
-/** `\verb` with its text, as KaTeX's lexer reads it: up to the same delimiter on the same line. */
-const VERB = /\\verb(?:\*([^])|([^*a-zA-Z])).*?\1\2/g;
-
 /**
  * Whether `source` calls one of the preamble's `macros`. A name may have an `@` in it, as the preamble and KaTeX
- * read it, or end before the `@`, as MathLive does: either reading counts. A comment and `\verb` call nothing.
+ * read it, or end before the `@`, as MathLive does: either reading counts. So does a name in a comment or `\verb`,
+ * which TeX, KaTeX and MathLive end in different places: in doubt the answer is yes, and the export leaves out the
+ * definitions. The pages look the same without them.
  */
-export function callsTexMacro(text: string, macros: Readonly<Record<string, TexMacroDefinition>>): boolean {
-  const source = stripTexComments(text.replace(VERB, (verb, _star, _plain, index: number) => isEscaped(text, index) ? verb : " "));
+export function callsTexMacro(source: string, macros: Readonly<Record<string, TexMacroDefinition>>): boolean {
   for (let start = source.indexOf("\\"); start >= 0;) {
     const command = readControlSequence(source, start);
     if (command && (Object.hasOwn(macros, command.name) || Object.hasOwn(macros, command.name.split("@")[0]))) return true;
