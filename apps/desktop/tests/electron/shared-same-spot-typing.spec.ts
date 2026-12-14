@@ -245,7 +245,8 @@ test("two people typing at the same spot at the same time keep their own charact
       let moves = 0;
       const peerMoves = () => {
         moves += 1;
-        if (move === "字") peerEdits(() => peerText("p_body").insert(start + moves - 1, "★"));
+        // カーソルの 1 文字前に打つ。ちょうど同じ位置だと、字とキーのどちらが先かで、キーが選ぶ字が変わる。
+        if (move === "字") peerEdits(() => peerText("p_body").insert(start - 1, "★"));
         else if (move === "改ページ") peerEdits(() => {
           const text = peerText("p_rest_0");
           if (moves % 2) text.insert(text.length, "相手が書き足した長い文です。".repeat(12));
@@ -294,7 +295,7 @@ test("two people typing at the same spot at the same time keep their own charact
       // 相手が、はじめの文に戻す。
       peer.applyUpdate(remote.difference(peer.vector()));
       peerEdits(() => {
-        if (peerText("p_body").length > line.length) peerText("p_body").delete(start, peerText("p_body").length - line.length);
+        if (peerText("p_body").length > line.length) peerText("p_body").delete(start - 1, peerText("p_body").length - line.length);
         for (const [id, text] of [["p_next", "次の行です"], ["p_rest_0", "続きの段落 0"]] as const) if (peerText(id).length > text.length) peerText(id).delete(text.length, peerText(id).length - text.length);
       });
       await showsAll();
