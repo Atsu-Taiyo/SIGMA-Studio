@@ -1,13 +1,15 @@
 import { isDeepStrictEqual } from "node:util";
 import { normalizeOverlaySnapshot, type DocumentReference, type InlineNode, type OverlayShape, type SigmaDocument, type TextInlineNode } from "@/features/document";
 import { referenceTargetId } from "@/lib/document-reference";
+import { tv } from "@/lib/ai/validation-locale";
 import { BLOCKS_WITH_RUNS, SHAPES_WITH_RUNS, textShape } from "./inline-fields";
 
 /**
  * Rewrites of a formatted text, made word by word, so it is known of every word of the new text whether it is one that
  * stayed, and of every stretch of formatted text what stands in its place now. What a tool makes of the text alone is
  * judged by that, and by nothing of how the tools read a text: a word that stayed has the references and the formatting
- * it had, a stretch that was formatted alike is still there, or the tool says what would go and changes nothing.
+ * it had and a stretch that was formatted alike is still there, or the tool says what would go and changes nothing.
+ * Formatting that went with its text the tool lets go, and says so.
  */
 
 type Block = SigmaDocument["content"][number];
@@ -38,10 +40,12 @@ export interface RandomRewrite {
   /** `added`, and the text that had it has it no more. */
   relocated?: InlineNode[];
   /**
-   * The text over the old one, and `whole`, have to go through: the rewrite changes evenly formatted text only, leaves
-   * something in the place of all that was formatted, and can be read in one way. `plain`: there is nothing to lose.
+   * What has to go through. The text over the old one, and `whole`: the rewrite changes evenly formatted text only,
+   * leaves something in the place of all that was formatted, and can be read in one way; or no reference is there, and
+   * no word went elsewhere or was written anew. `plain`, the new text without formatting: no reference is there, and
+   * nothing that was formatted stayed. `reformat`: the same from a writer who may format new text as they like.
    */
-  hasToPass: { text: boolean; whole: boolean; plain: boolean };
+  hasToPass: { text: boolean; whole: boolean; plain: boolean; reformat: boolean };
   /** Between which characters the new text may be cut into two paragraphs, and the old one where no format goes on. */
   cuts: { before?: number; after: number };
   /** The stretches of old words with one format in common, a formula between two references ending the first. */
@@ -111,7 +115,8 @@ function fitting(atom: Atom, { reference, letterSpacingPx, marks, ...format }: F
 const nameOf = ({ text, tex }: Atom) => tex === undefined ? text! : `$${tex}$`;
 const textOf = (atoms: readonly Atom[]) => atoms.map(nameOf).join("");
 
-function edit(random: Random, atoms: Atom[]): { written: WrittenAtom[]; moves: boolean; copies: boolean } {
+/** `removesFormatted`: nothing that was formatted stays. */
+function edit(random: Random, atoms: Atom[], removesFormatted: boolean): { written: WrittenAtom[]; moves: boolean; copies: boolean } {
   let written = atoms.map((atom): WrittenAtom => ({ atom, stayed: true, moved: false }));
   let moves = false;
   let copies = false;
@@ -155,6 +160,9 @@ function edit(random: Random, atoms: Atom[]): { written: WrittenAtom[]; moves: b
       }
     }
   }
+  if (removesFormatted) {
+    written = written.flatMap((item) => Object.keys((item.mends ?? item.atom).format).length === 0 ? [item] : random.chance(0.5) ? makeNew() : []);
+  }
   // `$x$$y$` is not two formulas in text.
   written = written.flatMap((item, index) => item.atom.tex !== undefined && written[index - 1]?.atom.tex !== undefined
     ? [{ atom: { text: random.pick(JOINTS), format: {}, word: false }, stayed: false, moved: false }, item] : [item]);
@@ -166,7 +174,7 @@ export function makeRandomRewrite(seed: number): RandomRewrite {
   const atoms = makeParagraph(random);
   const isAsBefore = (items: WrittenAtom[]) => isDeepStrictEqual(items.map(({ atom }) => nameOf(atom)), atoms.map(nameOf));
   const onlyStates = random.chance(0.1);
-  const { written, moves, copies } = onlyStates ? { written: atoms.map((atom): WrittenAtom => ({ atom, stayed: true, moved: false })), moves: false, copies: false } : edit(random, atoms);
+  const { written, moves, copies } = onlyStates ? { written: atoms.map((atom): WrittenAtom => ({ atom, stayed: true, moved: false })), moves: false, copies: false } : edit(random, atoms, seed % 5 === 4);
   // Something is always written, and changes the text or what is stated of it.
   if (written.length === 0 || (!onlyStates && isAsBefore(written))) written.push({ atom: { text: "空", format: {}, word: true }, stayed: false, moved: false });
   if (onlyStates || random.chance(0.4)) {
@@ -209,6 +217,8 @@ export function makeRandomRewrite(seed: number): RandomRewrite {
   ));
   const lengthOf = (items: readonly Atom[]) => items.reduce((length, atom) => length + (atom.tex === undefined ? [...atom.text!].length : 1), 0);
   const ends = atoms.flatMap((_, index) => index === 0 || spans.some(({ atoms: held }) => held.has(atoms[index - 1]!) && held.has(atoms[index]!)) ? [] : [lengthOf(atoms.slice(0, index))]);
+  const hasReference = atoms.some(({ format }) => format.reference);
+  const isFree = !hasReference && !moves && !copies && !atoms.some(isInNewText);
   return {
     seed,
     before: mergeText(atoms.map((atom) => nodeOf(atom, atom.format))),
@@ -223,10 +233,11 @@ export function makeRandomRewrite(seed: number): RandomRewrite {
     ...(added ? { added: makeWhole((item) => added.get(item)!) } : {}),
     ...(relocated ? { relocated: makeWhole((item) => relocated.get(item)!) } : {}),
     hasToPass: {
-      text: (isEven(atoms) || (isClear && stretches.every(({ old }) => isEven(old)))) && spans.every(isLeft),
+      text: isFree || ((isEven(atoms) || (isClear && stretches.every(({ old }) => isEven(old)))) && spans.every(isLeft)),
       // What is new in the place of formatted text is plain in `whole`, unless it is the old word mended.
-      whole: isClear && spans.every(isKept) && stretches.every(({ old, now }) => !old.some(isFormatted) || now.every((item) => item.stayed)),
-      plain: !atoms.some(isFormatted),
+      whole: isFree || (isClear && spans.every(isKept) && stretches.every(({ old, now }) => !old.some(isFormatted) || now.every((item) => item.stayed))),
+      plain: !atoms.some(isFormatted) || (isFree && !written.some((item) => [item.stayed ? item.atom : undefined, item.mends].some((atom) => atom && isFormatted(atom)))),
+      reformat: !hasReference && !isAsBefore(written),
     },
     cuts: { ...(ends.length > 0 ? { before: random.pick(ends) } : {}), after: lengthOf(written.slice(0, random.below(written.length + 1)).map(({ atom }) => atom)) },
     spans,
@@ -241,6 +252,8 @@ const saysMore = (atom: Atom) => /[^\p{Script=Hiragana}\p{P}\s]/u.test(nameOf(at
 /** The particle or the full stop behind a word that went is not what was formatted. */
 const saysItOf = (atoms: Set<Atom>, atom: Atom) => saysMore(atom) || ![...atoms].some(saysMore);
 const isWord = (atom: Atom) => [...nameOf(atom)].length > 1;
+/** One character may be in another text by chance. */
+const saysLittle = (atom: Atom) => atom.tex === undefined && [...atom.text!.replace(/\p{Script=Hiragana}/gu, "").trim()].length < 2;
 
 /** What `nodes` or a format says, by name and the marks one by one; of a reference only where it leads. */
 function aspectsOf(format: object): Map<string, { field: string; value: string }> {
@@ -322,8 +335,20 @@ export function cutInTwo(nodes: readonly InlineNode[], at: number): [InlineNode[
   return [mergeText(characters.slice(0, at)), mergeText(characters.slice(at))];
 }
 
-/** What is wrong with `after`, the runs that an accepted rewrite left. */
-export function findLosses(rewrite: RandomRewrite, after: readonly InlineNode[], writer: RewriteWriter): string[] {
+/** Whether a tool said of text that its formatting went with it. Of `marks`, `aspect` is the one that went. */
+export type IsTold = (text: string, aspect: string) => boolean;
+
+export const isToldIn = (gone: readonly { text: string; fields: readonly string[] }[]): IsTold => (text, aspect) => (
+  gone.some((part) => part.fields.includes(aspect) && (part.text.includes(text) || text.includes(part.text)))
+);
+
+/**
+ * What is wrong with `after`, the runs that an accepted rewrite left. Formatting may go when that `isTold`: that of a
+ * word that went elsewhere, or is gone, and with `mayReformat` that of any word.
+ */
+export function findLosses(
+  rewrite: RandomRewrite, after: readonly InlineNode[], writer: RewriteWriter, isTold: IsTold = () => false, mayReformat = false,
+): string[] {
   const characters = charactersOf(after);
   const text = characters.map(({ key }) => key).join("");
   if (text !== rewrite.text) return [`text: ${text}`];
@@ -366,10 +391,14 @@ export function findLosses(rewrite: RandomRewrite, after: readonly InlineNode[],
       for (const aspect of new Set([...was.keys(), ...is.keys()])) {
         const [before, held] = [was.get(aspect), is.get(aspect)];
         if (isLikeAnother(atom, aspect)) continue;
+        const { field } = (before ?? held)!;
         const isRight = overText
-          ? before?.value === held?.value || (writer === "runs" && stated?.[(before ?? held)!.field] !== undefined)
+          ? before?.value === held?.value || (writer === "runs" && stated?.[field] !== undefined)
           : !before || held !== undefined;
-        if (!isRight) losses.add(`${nameOf(atom)}: ${aspect} ${before?.value} → ${held?.value}`);
+        // What is written where other text was may be formatted as that was.
+        const mayGo = field !== "reference" && (item.moved || !rewrite.keepsOrder || isOneOfMany(atom) || mayReformat || saysLittle(atom))
+          && (before ? isTold(nameOf(atom), field === "marks" ? `marks ${before.value}` : field) : !rewrite.keepsOrder);
+        if (!isRight && !mayGo) losses.add(`${nameOf(atom)}: ${aspect} ${before?.value} → ${held?.value}`);
       }
     }
   }
@@ -396,9 +425,21 @@ export function findLosses(rewrite: RandomRewrite, after: readonly InlineNode[],
     const hasMoved = !rewrite.keepsOrder && items.some(({ atom, mends, now, stated }) => held.some((other) => other === mends || nameOf(other) === nameOf(atom)) && (
       now.every((is) => is.get(aspect)?.value === value) || (writer === "runs" && stated?.[field] !== undefined)
     ));
-    if (!isSaid && !hasMoved) losses.add(`${textOf(held)}: nothing is left of ${aspect} ${value}`);
+    const mayGo = field !== "reference" && isTold(textOf(held), field === "marks" ? `marks ${value}` : field);
+    if (!isSaid && !hasMoved && !mayGo) losses.add(`${textOf(held)}: nothing is left of ${aspect} ${value}`);
   }
   return [...losses];
+}
+
+/** Reads what a tool's answer says of formatting that went: 「太字・文字色の「鉄則」」, or 「「鉄則」 (bold, color)」. */
+function isToldInAnswer(message: string): IsTold {
+  const names = new Map(["bold", "underlineStyle", "letterSpacingPx", "color", "fontSize"].map((name) => [tv(`tools.formatNames.${name}`), name === "bold" ? "marks bold" : name]));
+  const told = [
+    ...[...message.matchAll(/([\p{L}・]+)の「([^」]*)」/gu)].map(([, formats, text]) => ({ text, formats: formats!.split("・") })),
+    ...[...message.matchAll(/「([^」]*)」 \(([^)]*)\)/gu)].map(([, text, formats]) => ({ text, formats: formats!.split(", ") })),
+  ].map(({ text, formats }) => ({ text: text!.replace(/…$/, ""), fields: formats.map((name) => names.get(name) ?? name) }));
+  // Of many texts, the answer names the first ones.
+  return (text, aspect) => isToldIn(told)(text, aspect) || /[、,] ?…/.test(message);
 }
 
 /** A rewrite as one tool writes it, over a block or a figure of a material that is there for it alone. */
@@ -408,7 +449,7 @@ export interface ToolRewrite<Holder> {
   /** The tool as it is published, and the one behind it that makes the AI's proposals. */
   tool: { name: string; args: Record<string, unknown> };
   draftTool: { name: string; args: Record<string, unknown> };
-  /** What is wrong with what the tool answered and left of the material; empty when nothing is. */
+  /** What is wrong with what the tool answered and left of the material; empty when nothing is. `message`: what it says of the write. */
   check: (result: { ok: boolean; message: string }, before: SigmaDocument, after: SigmaDocument) => string[];
 }
 
@@ -433,10 +474,11 @@ const withoutFormat = (nodes: readonly InlineNode[]) => mergeText(charactersOf(n
 function checkWith(
   rewrite: RandomRewrite,
   read: (document: SigmaDocument) => readonly InlineNode[],
-  { writer, passes, expected }: { writer: RewriteWriter | "elsewhere"; passes: boolean; expected?: InlineNode[] },
+  { writer, passes, expected, mayReformat }: { writer: RewriteWriter | "elsewhere"; passes: boolean; expected?: InlineNode[]; mayReformat?: boolean },
 ): ToolRewrite<unknown>["check"] {
   return ({ ok, message }, before, after) => {
     if (!ok) {
+      if (rewrite.sameText && isDeepStrictEqual(before, after) && /変わるところがありません/.test(message)) return [];
       return [
         ...(passes ? [`stopped: ${message}`] : []),
         ...(/「.+」/u.test(message) && /教材は変えていません|The material was not changed/u.test(message) ? [] : [`does not say what it would lose: ${message}`]),
@@ -446,7 +488,7 @@ function checkWith(
     const now = read(after);
     const present = (nodes: readonly InlineNode[]) => charactersOf(nodes).map(({ key, node }) => ({ key, ...Object.fromEntries(aspectsOf(node)) }));
     return [
-      ...(writer === "elsewhere" ? [] : findLosses(rewrite, now, writer)),
+      ...(writer === "elsewhere" ? [] : findLosses(rewrite, now, writer, isToldInAnswer(message), mayReformat)),
       ...(expected && !isDeepStrictEqual(present(now), present(expected)) ? [`wrote ${JSON.stringify(now)}`] : []),
     ];
   };
@@ -481,7 +523,7 @@ export function writeWithEveryTool(rewrite: RandomRewrite): ToolRewrite<Block>[]
       name: `${seed} ${name} ${property}`, holder: make(rewrite.before),
       tool: { name: "edit_text", args: { edit: { action: "replace_structure", blockId: block.id, block } } },
       draftTool: { name: "draft_replace_block", args: { targetId: block.id, block } },
-      check: checkWith(rewrite, ({ content }) => runsOf(property, content.find((other) => other.id === block.id)), { writer: "restated", passes, expected: nodes }),
+      check: checkWith(rewrite, ({ content }) => runsOf(property, content.find((other) => other.id === block.id)), { writer: "restated", passes: passes || hasToPass.reformat, expected: nodes, mayReformat: !sameText }),
     };
   };
   const solution = (name: string, written: unknown[], expected: InlineNode[], passes: boolean): ToolRewrite<Block> => {

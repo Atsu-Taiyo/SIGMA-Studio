@@ -83,7 +83,8 @@ const BodySchema = z.object({
   }),
 });
 
-type PersistedAgentSession = Omit<SigmaDocAgentSession, "baseDocument" | "materials" | "operationResults">;
+// The notes are said in the answer to the write they are of.
+type PersistedAgentSession = Omit<SigmaDocAgentSession, "baseDocument" | "materials" | "operationResults" | "formattingNotes">;
 
 type PersistedVisualEditSession = Omit<
   VisualEditSession,

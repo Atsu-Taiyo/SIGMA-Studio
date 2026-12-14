@@ -49,7 +49,7 @@ node sigma.cjs local pdf lesson.sigma student.pdf --output-profile student
   "style":{"reference":{"kind":"document","id":"リンク先の教材の fileId"}}}]}}
 ```
 
-共有教材どうしなら、`id` には `list` が返すリンク先の `fileId` を書きます。共有ライブラリの番号（`catalog_…`）に直して保存するので、どの端末の誰が開いても同じ教材を指します。今ある参照や書式が外れる書き換えは、外れるものを示して止まり、教材は変わりません。外してよいときだけ、`discardFormatting:true` を付けて送り直します。
+共有教材どうしなら、`id` には `list` が返すリンク先の `fileId` を書きます。共有ライブラリの番号（`catalog_…`）に直して保存するので、どの端末の誰が開いても同じ教材を指します。今ある参照が外れる書き換えと、残る文字の書式が外れる書き換えは、外れるものを示して止まり、教材は変わりません。外してよいときだけ、`discardFormatting:true` を付けて送り直します。文字を消す・別の語に替える書き換えでは、その文字の太字などの書式も一緒に消えます。止まらずに、返事の `message` に「消えた書式: 太字の「…」。」と出ます。
 
 図表の余白は見出しや段落に `spaceAfterPx` で指定できます（最大 400 px）。図表の `targetId` にその段落 ID を指定し、座標は省略します。余白は `edit_text` で `edit:{"action":"update","blockId":"段落ID","spaceAfterPx":220}` のように調整できます。手元の段組みは `local tools update_column_layout` で入力を確認し、`scope:"blocks"` で解説の連続した段落を指定します。
 

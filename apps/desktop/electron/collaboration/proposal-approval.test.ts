@@ -679,7 +679,7 @@ describe("shared proposal approval", () => {
           const session = createSigmaDocAgentSession({ document: before, selectedId: null });
           const written = executeSigmaDocAgentDraftTool(session, rewrite.draftTool.name as SigmaDocAgentDraftToolName, rewrite.draftTool.args);
           if (written.ok) expect(await fixture.approve(await fixture.createProposal(getSigmaDocAgentSessionDraft(session, {}).draft)), rewrite.name).toMatchObject({ ok: true });
-          problems.push(...rewrite.check(written, before, written.ok ? fixture.server() : session.draftDocument).map((problem) => `${rewrite.name}: ${problem}`));
+          problems.push(...rewrite.check({ ok: written.ok, message: written.ok ? session.formattingNotes.join(" ") : written.message }, before, written.ok ? fixture.server() : session.draftDocument).map((problem) => `${rewrite.name}: ${problem}`));
         }
       }
       expect(problems).toEqual([]);

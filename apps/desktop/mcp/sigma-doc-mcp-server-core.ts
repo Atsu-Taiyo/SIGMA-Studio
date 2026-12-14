@@ -303,7 +303,7 @@ const InlineReplacementInputSchema = z.union([
   z.array(z.union([z.string(), JsonRecordSchema])).min(1),
 ]);
 const DiscardFormattingInputSchema = z.boolean().optional()
-  .describe("今ある参照や書式が外れる書き換えは、外れるものを示して止まります。外してよいときだけtrueにします。");
+  .describe("今ある参照が外れるか、残る文字の書式が外れる書き換えは、外れるものを示して止まります。外してよいときだけtrueにします。消す文字の書式は、付けなくても一緒に消えます。");
 const ApplyEditOperationInputSchema = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("format_inline"),
@@ -2932,6 +2932,7 @@ async function runSessionTool(
   const readMergeNote = readMerge.kind === "merged"
     ? `読んだ後に人が編集していた ${readMerge.mergedIds.join(", ")} は、人の編集を残してこの変更を合成しました。`
     : null;
+  const formattingNote = session.formattingNotes.join(" ");
   const roomAdjustmentNote = roomAdjustment ? describeDroppedRoomChanges(roomAdjustment.dropped) : null;
   const adjustmentReports = [
     ...(roomAdjustment ? [roomAdjustment.report] : []),
@@ -3075,6 +3076,7 @@ async function runSessionTool(
         : createDryRunMessage(toolResult.message),
       revisionNote,
       readMergeNote,
+      formattingNote,
       roomAdjustmentNote ? `${roomAdjustmentNote}${ROOM_ADJUSTMENT_GUIDANCE}` : null,
     ].filter((part): part is string => Boolean(part)).join(" "),
   };
@@ -3092,6 +3094,7 @@ async function runSessionTool(
     verification,
     instructionForAgent: VERIFICATION_INSTRUCTION,
     ...(revisionNote ? { revisionReconciliation: { expectedRevision: request.expectedRevision, acceptedAtRevision: file.revision, note: revisionNote } } : {}),
+    ...(formattingNote ? { formattingNote } : {}),
     ...(readMerge.kind === "merged" ? { readStateMerge: { mergedIds: readMerge.mergedIds, note: readMergeNote } } : {}),
     ...(roomAdjustment
       ? { roomAdjustment: { droppedChanges: roomAdjustment.dropped, note: roomAdjustmentNote } }

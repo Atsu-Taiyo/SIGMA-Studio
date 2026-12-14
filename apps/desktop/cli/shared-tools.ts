@@ -38,7 +38,8 @@ const DESKTOP_EDIT_TOOLS = new Set([
   "insert_material", "insert_generated_image", "update_generated_image", "propose_visual_edit_session",
 ]);
 
-const IntentSchema = z.object({ proposalId: z.string().min(1), epoch: z.number().int().positive() });
+/** `note`: what the answer to the write says of it besides. */
+const IntentSchema = z.object({ proposalId: z.string().min(1), epoch: z.number().int().positive(), note: z.string().optional() });
 type Intent = z.infer<typeof IntentSchema>;
 const UTC_MINUTE_MS = 60_000;
 const MAX_DATE_MS = 8.64e15;
@@ -141,7 +142,8 @@ export function sharedTools(
         (proposal.status !== "pending" && proposal.status !== "approved"))) {
         throw new Error("共有教材の状態が変わりました。最新の状態を読み直してから編集してください。");
       }
-      if (proposal?.status === "approved") return completed(fileId, proposal.appliedOperationId, proposal.changedIds);
+      let note = intent?.note;
+      if (proposal?.status === "approved") return completed(fileId, proposal.appliedOperationId, proposal.changedIds, note);
 
       const cooldownUntil = await readRetryAt(cooldownFile);
       if (cooldownUntil > Date.now() && cooldownUntil <= MAX_DATE_MS) return approvalLimitFailure(cooldownUntil);
@@ -154,8 +156,9 @@ export function sharedTools(
         proposal = await proposals.findCurrentPendingProposal({ fileId, runId });
         if (!proposal) return result;
 
+        note = readFormattingNote(result);
         await captureSharedProposal(library.profile, proposal, base.document, async () => true);
-        await durableWrite(intentFile, JSON.stringify({ proposalId: proposal.proposalId, epoch: base.epoch } satisfies Intent));
+        await durableWrite(intentFile, JSON.stringify({ proposalId: proposal.proposalId, epoch: base.epoch, note } satisfies Intent));
       }
 
       let limited: { retryAt: number; refused: Refused } | undefined;
@@ -191,17 +194,17 @@ export function sharedTools(
           ? "共有教材が編集中に変わったため競合しました。最新の状態を読み直してください。"
           : `${outcome?.error ?? "共有教材に変更を反映できませんでした。"} 状態を確認するには同じ引数で再実行してください。`);
       }
-      return completed(fileId, outcome.proposal.appliedOperationId, outcome.proposal.changedIds);
+      return completed(fileId, outcome.proposal.appliedOperationId, outcome.proposal.changedIds, note);
     } finally {
       await lock.release();
     }
   }
 
-  async function completed(fileId: string, operationId: string | undefined, changedIds: string[]) {
+  async function completed(fileId: string, operationId: string | undefined, changedIds: string[], note: string | undefined) {
     const { revision, epoch } = await library.snapshot(fileId);
     return withToolErrorHandling(async () => ({
       ok: true,
-      message: operationId ? "共有教材に変更を反映しました。" : "共有教材に未反映の差分はありません。",
+      message: operationId ? ["共有教材に変更を反映しました。", note].filter(Boolean).join(" ") : "共有教材に未反映の差分はありません。",
       operationId: operationId ?? null,
       changedIds,
       fileId,
@@ -239,6 +242,12 @@ export function sharedPdfExport(library: SharedLibrary, locale: AppLocale) {
       throw error;
     }
   };
+}
+
+/** What a write says of formatting that went with the text it took away. */
+export function readFormattingNote({ structuredContent }: CallToolResult): string | undefined {
+  const data = isObject(structuredContent) && isObject(structuredContent.data) ? structuredContent.data : undefined;
+  return typeof data?.formattingNote === "string" ? data.formattingNote : undefined;
 }
 
 /** The server's refusal of this call (not given when an earlier refusal still holds). */

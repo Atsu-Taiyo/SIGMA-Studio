@@ -300,7 +300,7 @@ const INLINE_STYLE_SCHEMA = {
   },
   additionalProperties: false,
 } as const;
-const DISCARD_FORMATTING_PROPERTY = { type: "boolean", description: "A rewrite that would take off references or formatting that are there now stops and names them. true lets them go." } as const;
+const DISCARD_FORMATTING_PROPERTY = { type: "boolean", description: "A rewrite that would take off references, or formatting of text that is still there, stops and names them. true lets them go. The formatting of text you remove goes with it." } as const;
 const SHAPE_PROPERTIES = {
   targetId: { type: "string", description: `Anchor block ID, ${END_OF_DOCUMENT_TARGET} is not valid for overlays. Use "CANVAS" on a whiteboard document together with absolute x/y.` },
   area: { type: "string", enum: ["lead", "prompt", "solution", "hints"] },
@@ -1477,7 +1477,7 @@ export function createSigmaWebMcpTools(
     const mutations = summarizeSigmaDocMutationOps(generated.draft.mutationOperations ?? []);
     return operationOrder.map((entry) => entry.kind === "operation" ? operations[entry.index] : mutations[entry.index]).filter((entry) => entry !== undefined);
   };
-  const publish = (result: SigmaDocAgentToolResult): Record<string, unknown> => {
+  const publish = (result: SigmaDocAgentToolResult, formattingNotes: readonly string[] = []): Record<string, unknown> => {
     if (!result.ok) throw new Error(result.message);
     if (!session || baseRevision === null) throw new Error("No pending draft was created.");
     const generated = getSigmaDocAgentSessionDraft(session, {
@@ -1572,14 +1572,14 @@ export function createSigmaWebMcpTools(
       proposalId: WEB_MCP_PROPOSAL_ID,
       operationCount: capturedOperationCount,
       changedIds: targetIds,
-      message: result.message,
+      message: [result.message, ...formattingNotes].join(" "),
     });
   };
   const runDraft = (name: SigmaDocAgentDraftToolName, input: Record<string, unknown>, args: Record<string, unknown>): Record<string, unknown> => {
     const hadSession = session !== null;
     const current = ensureSession(expectedRevision(input));
     const placementBase = structuredClone(current.draftDocument);
-    const beforeOperations = current.operations.length; const beforeMutations = current.mutationOperations.length;
+    const beforeOperations = current.operations.length; const beforeMutations = current.mutationOperations.length; const beforeNotes = current.formattingNotes.length;
     const result = executeSigmaDocAgentDraftTool(current, name, args);
     if (result.ok) {
       materializeImplicitProblemBodyOperations(current, beforeOperations, placementBase);
@@ -1588,13 +1588,13 @@ export function createSigmaWebMcpTools(
       recordReplayCheckpoint(placementBase, current.draftDocument, beforeOperations, current.operations.length);
     }
     if (!result.ok && !hadSession && current.operations.length === 0 && current.mutationOperations.length === 0) clearDraft();
-    return publish(result);
+    return publish(result, current.formattingNotes.slice(beforeNotes));
   };
   const runMutation = (input: Record<string, unknown>, operation: Record<string, unknown>, formattingIsSettled?: boolean): Record<string, unknown> => {
     const hadSession = session !== null;
     const current = ensureSession(expectedRevision(input));
     const beforeDocument = structuredClone(current.draftDocument);
-    const beforeOperations = current.operations.length; const beforeMutations = current.mutationOperations.length;
+    const beforeOperations = current.operations.length; const beforeMutations = current.mutationOperations.length; const beforeNotes = current.formattingNotes.length;
     recordMovePlacement(current, operation, input);
     const result = commitSigmaDocMutation(current, operation, undefined, formattingIsSettled);
     if (result.ok) {
@@ -1604,7 +1604,7 @@ export function createSigmaWebMcpTools(
       movePlacements.pop();
     }
     if (!result.ok && !hadSession && current.operations.length === 0 && current.mutationOperations.length === 0) clearDraft();
-    return publish(result);
+    return publish(result, current.formattingNotes.slice(beforeNotes));
   };
 
   /**
@@ -1759,7 +1759,7 @@ export function createSigmaWebMcpTools(
         if (areSigmaDocumentsEquivalent(trialSession.draftDocument, current.draftDocument)) throw new Error("NO_CHANGE: The document already is as these operations ask. Nothing was changed. Read the target again.");
         session = trialSession;
         operationOrder = trialOperationOrder;
-        return publish(result);
+        return publish(result, trialSession.formattingNotes.slice(current.formattingNotes.length));
       } catch (error) {
         if (hadSession) {
           session = current;

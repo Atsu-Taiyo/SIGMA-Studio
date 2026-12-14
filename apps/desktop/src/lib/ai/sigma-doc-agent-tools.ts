@@ -33,7 +33,7 @@ import {
   formatInlineNodeRange,
   inlineNodesReferenceLength,
   isGraph3DSpec,
-  listDroppedByRewrite,
+  findLossOfRewrite,
   listInlineFields,
   isValidOverlaySnapshot,
   isWhiteboardPageLayout,
@@ -100,6 +100,8 @@ import {
   type GraphPointLabelPlacement,
   type GraphViewBox,
   type InlineNode,
+  type ContentField,
+  type FormattingLoss,
   type InlineRewrite,
   type InlineTextFields,
   type MathInlineNode,
@@ -228,6 +230,8 @@ export interface SigmaDocAgentSession {
   mutationOperations: SigmaDocMutationOp[];
   changedIds: string[];
   toolEvents: SigmaDocAgentToolEvent[];
+  /** What the writes of the session took off formatted text with the text itself, for the answer to their writer. */
+  formattingNotes: string[];
 }
 
 export interface SigmaDocAgentToolEvent {
@@ -540,7 +544,7 @@ export const DraftInsertBodyContentArgsSchema = z.object({
 
 export const SpaceAfterInputSchema = z.number().min(0).max(MAX_BLOCK_SPACE_AFTER_PX);
 
-/** Says that a rewrite may take off the references and the formatting it would otherwise stop for (`describeDropped`). */
+/** Says that a rewrite may take off the references and the formatting it would otherwise stop for (`FormattingLoss`). */
 const DiscardFormattingSchema = z.boolean().optional();
 
 export const DraftUpdateRichContentArgsSchema = z.object({
@@ -1012,6 +1016,7 @@ export function createSigmaDocAgentSession({
     mutationOperations: [],
     changedIds: [],
     toolEvents: [],
+    formattingNotes: [],
   };
 }
 
@@ -1308,7 +1313,7 @@ function draftFormatInline(session: SigmaDocAgentSession, rawArgs: Record<string
     summary: tv("tools.draftFormatInline4"),
     targetId,
     replacementBlock,
-  }, [targetId], true);
+  }, [targetId], "settled");
 }
 
 function draftReplaceInlineText(session: SigmaDocAgentSession, rawArgs: Record<string, unknown>): SigmaDocAgentToolResult {
@@ -1331,7 +1336,7 @@ function draftReplaceInlineText(session: SigmaDocAgentSession, rawArgs: Record<s
     : writtenInlineNodes(args.replacement);
   const replacementBlock = normalizeRichBlockMath({
     ...current,
-    children: rewriteInlineRange(createIdAssignment(session, args), current.children, args.from, args.to, replacementChildren, args.discardFormatting),
+    children: rewriteInlineRange(session, args, current.children, args.from, args.to, replacementChildren),
   });
   assertTypedMathRunsPreserved(
     typeof args.replacement === "string" ? undefined : args.replacement,
@@ -1343,7 +1348,7 @@ function draftReplaceInlineText(session: SigmaDocAgentSession, rawArgs: Record<s
     summary: tv("tools.draftReplaceInlineText4"),
     targetId,
     replacementBlock,
-  }, [targetId], true);
+  }, [targetId], "settled");
 }
 
 function getSelectedBlock(session: SigmaDocAgentSession, args: Record<string, unknown>): SigmaDocAgentToolResult {
@@ -1586,7 +1591,7 @@ function draftUpdateRichContent(session: SigmaDocAgentSession, rawArgs: Record<s
   const replacementBlockInput = {
     ...current,
     children: written
-      ? rewriteInlineRange(createIdAssignment(session, args), current.children, 0, inlineNodesReferenceLength(current.children), written, args.discardFormatting)
+      ? rewriteInlineRange(session, args, current.children, 0, inlineNodesReferenceLength(current.children), written)
       : current.children,
   };
   if (args.pagination !== undefined) {
@@ -1610,7 +1615,7 @@ function draftUpdateRichContent(session: SigmaDocAgentSession, rawArgs: Record<s
     summary: current.type === "heading" ? tv("tools.draftUpdateRichContent4") : tv("tools.draftUpdateRichContent5"),
     targetId,
     replacementBlock,
-  }, [targetId], true);
+  }, [targetId], "settled");
 }
 
 /**
@@ -1678,7 +1683,7 @@ function draftUpdateBlock(session: SigmaDocAgentSession, rawArgs: Record<string,
     targetId,
     // The whole block is written in place of the whole block.
     replacementBlock: createIdAssignment(session, args).rewrite(args.block, current),
-  }, [targetId], args.discardFormatting);
+  }, [targetId], args.discardFormatting ? "settled" : "reformat");
 }
 
 function draftCreateProblemContent(session: SigmaDocAgentSession, rawArgs: Record<string, unknown>): SigmaDocAgentToolResult {
@@ -1737,7 +1742,7 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
     summary: tv("tools.draftUpdateProblemSolution2"),
     targetId: problem.id,
     replacementBlock,
-  }, [problem.id], args.discardFormatting);
+  }, [problem.id], args.discardFormatting ? "settled" : "keep");
 }
 
 function draftInsertTable(session: SigmaDocAgentSession, rawArgs: Record<string, unknown>): SigmaDocAgentToolResult {
@@ -2532,7 +2537,7 @@ function draftUpdateProblemAnswer(session: SigmaDocAgentSession, rawArgs: Record
     summary: tv("tools.draftUpdateProblemAnswer2"),
     targetId: problem.id,
     replacementBlock,
-  }, [problem.id], args.discardFormatting);
+  }, [problem.id], args.discardFormatting ? "settled" : "keep");
 }
 
 function draftInsertOverlayShape(session: SigmaDocAgentSession, rawArgs: Record<string, unknown>): SigmaDocAgentToolResult {
@@ -2894,13 +2899,20 @@ function draftValidate(session: SigmaDocAgentSession): SigmaDocAgentToolResult {
   });
 }
 
+/**
+ * How a write over formatted text is judged. `keep`: text that is still there keeps its formatting, unless its writer
+ * says otherwise. `reformat`: so it does in a paragraph whose text is as it was; new text is formatted as it is written.
+ * `settled`: the tool judged it itself, or the writer lets all of it go. A reference only goes when `settled`.
+ */
+type FormattingRule = "keep" | "reformat" | "settled";
+
 function commitOperation(
   session: SigmaDocAgentSession,
   operation: AiEditDraft,
   changedIds: string[],
-  formattingIsSettled?: boolean,
+  formattingRule?: FormattingRule,
 ): SigmaDocAgentToolResult {
-  return commitOperations(session, [operation], changedIds, operation.summary, undefined, formattingIsSettled);
+  return commitOperations(session, [operation], changedIds, operation.summary, undefined, formattingRule);
 }
 
 /** The content an operation writes over, as it was and as it is. Nothing where it writes no text, or names what goes. */
@@ -2930,13 +2942,16 @@ function readRewritten(operation: AiEditDraft | SigmaDocMutationOp, before: Sigm
   }
 }
 
-/** Stops an operation that would drop formatted text without its writer saying so: the AI may not have read that it was there. */
-function assertFormattingKept(operations: readonly (AiEditDraft | SigmaDocMutationOp)[], before: SigmaDocument, after: SigmaDocument): void {
-  const dropped = operations.flatMap((operation) => {
+/** Judges what operations do to formatted text (`settleFormatting`). */
+function judgeFormatting(
+  operations: readonly (AiEditDraft | SigmaDocMutationOp)[], before: SigmaDocument, after: SigmaDocument, rule: FormattingRule,
+): string[] {
+  if (rule === "settled") return [];
+  const losses = operations.flatMap((operation) => {
     const rewritten = readRewritten(operation, before, after);
-    return rewritten ? listDroppedByRewrite(...rewritten) : [];
+    return rewritten ? [findLossOfRewrite(...rewritten, rule === "reformat")] : [];
   });
-  if (dropped.length > 0) throw new Error(describeDropped(dropped));
+  return settleFormatting({ dropped: losses.flatMap(({ dropped }) => dropped), gone: losses.flatMap(({ gone }) => gone) });
 }
 
 /**
@@ -2982,8 +2997,7 @@ function commitOperations(
   message: string,
   /** ツール固有の結果 (検証 issue やカウント) を `data` へ合流させる。 */
   extraData?: Record<string, unknown>,
-  /** The tool judged itself what its write does to formatted text, or the writer lets that go: nothing here to stop. */
-  formattingIsSettled = false,
+  formattingRule: FormattingRule = "keep",
 ): SigmaDocAgentToolResult {
   const result = createAiEditSessionDocumentDraft(session.draftDocument, operations[0].targetId, {
     summary: message,
@@ -2991,8 +3005,9 @@ function commitOperations(
     operations,
     warnings: [],
   });
-  if (!formattingIsSettled) assertFormattingKept(operations, session.draftDocument, result.nextDocument);
+  const notes = judgeFormatting(operations, session.draftDocument, result.nextDocument, formattingRule);
   validateDocumentMath(result.nextDocument, session.baseDocument);
+  session.formattingNotes.push(...notes);
   session.draftDocument = result.nextDocument;
   session.operations.push(...result.draft.operations);
   session.operationResults.push(...result.operationResults);
@@ -3025,8 +3040,9 @@ export function commitSigmaDocMutation(
     });
     const op = applied.draft.mutationOperations![0]!;
     const nextDocument = applied.nextDocument;
-    if (!formattingIsSettled) assertFormattingKept([op], session.draftDocument, nextDocument);
+    const notes = judgeFormatting([op], session.draftDocument, nextDocument, formattingIsSettled ? "settled" : "keep");
     validateDocumentMath(nextDocument, session.baseDocument);
+    session.formattingNotes.push(...notes);
     const changedIds = collectSigmaDocMutationChangedIds(op);
     session.draftDocument = nextDocument;
     session.mutationOperations.push(op);
@@ -4076,32 +4092,32 @@ function nameWrittenItems<T>(written: T, replaced: unknown, mint: (prefix: strin
 
 /**
  * A block's inline nodes with `written` in place of `from`–`to`. Only what the two do not have in common is written,
- * in place of what it held; the nodes around it stay as they were, with their ids (`IdAssignment` step 1). Writing
- * over formatting or a reference the runs say nothing about stops here: the AI may not know it is there.
+ * in place of what it held; the nodes around it stay as they were, with their ids (`IdAssignment` step 1).
  */
 function rewriteInlineRange(
-  ids: IdAssignment,
+  session: SigmaDocAgentSession,
+  args: z.infer<typeof DraftUpdateRichContentArgsSchema> | z.infer<typeof DraftReplaceInlineTextArgsSchema>,
   children: InlineNode[],
   from: number,
   to: number,
   written: WrittenInlineNode[],
-  discardFormatting: boolean | undefined,
 ): InlineNode[] {
-  const rewrite = rewriteInlineNodeRange(children, from, to, written, ids.rewrite);
-  if (!discardFormatting) assertRewriteDecided(rewrite);
+  const rewrite = rewriteInlineNodeRange(children, from, to, written, createIdAssignment(session, args).rewrite);
+  if (!args.discardFormatting) session.formattingNotes.push(...settleFormatting(rewrite));
   return rewrite.children;
 }
 
 /**
  * `written`, the paragraphs of a shape or of a table's cell, with the presentation of `replaced`, the ones it is
- * written in place of, wherever it says nothing of its own. It stops as `rewriteInlineRange` does. Their writer has no
- * way to take formatting off but `discardFormatting`, so with it they hold what is written and no more.
+ * written in place of, wherever it says nothing of its own. It stops as `rewriteInlineRange` does, and what goes with
+ * its text is told when the shape is committed. Their writer has no way to take formatting off but `discardFormatting`,
+ * so with it they hold what is written and no more.
  */
 export function writeInPlaceOf<Content>(replaced: unknown, written: Content, discardFormatting: boolean | undefined): Content {
   if (discardFormatting) return written;
   const fields = listInlineFields(written);
   const rewrite = rewriteInlineFields(listInlineFields(replaced).map(({ nodes }) => nodes), fields.map(({ nodes }) => nodes));
-  assertRewriteDecided(rewrite);
+  settleFormatting(rewrite);
   const nodesOf = new Map<unknown, InlineNode[]>(fields.map(({ nodes }, index) => [nodes, rewrite.fields[index]!]));
   const write = (value: unknown): unknown => {
     if (Array.isArray(value)) return nodesOf.get(value) ?? value.map(write);
@@ -4111,17 +4127,31 @@ export function writeInPlaceOf<Content>(replaced: unknown, written: Content, dis
 }
 
 const quoteTexts = (texts: readonly string[]) => texts.map((text) => `「${text.length > 40 ? `${text.slice(0, 40)}…` : text}」`).join("");
+const MAX_DESCRIBED_TEXTS = 8;
 const describeTextFields = (parts: readonly InlineTextFields[]) => [
-  ...parts.slice(0, 8).map(({ text, fields }) => `${quoteTexts([text])} (${fields.join(", ")})`), ...(parts.length > 8 ? ["…"] : []),
+  ...parts.slice(0, MAX_DESCRIBED_TEXTS).map(({ text, fields }) => `${quoteTexts([text])} (${fields.join(", ")})`), ...(parts.length > MAX_DESCRIBED_TEXTS ? ["…"] : []),
 ].join(" ");
-const describeDropped = (dropped: readonly InlineTextFields[]) => tv("tools.droppedFormatting1", { p0: describeTextFields(dropped) });
 
-function assertRewriteDecided({ dropped, undecided }: Pick<InlineRewrite, "dropped" | "undecided">): void {
+type FormatName = TextMark | Exclude<keyof TextInlineNode, ContentField | "marks" | "reference">;
+/** Formatting that went with its text, as its writer is told: 「太字の「鉄則」」. */
+const describeGone = (parts: readonly InlineTextFields[]) => [
+  ...parts.slice(0, MAX_DESCRIBED_TEXTS).map(({ text, fields }) => tv("tools.goneFormatting2", {
+    p0: fields.map((field) => tv(`tools.formatNames.${field.replace("marks ", "") as FormatName}`)).join(tv("tools.goneFormatting3")),
+    p1: quoteTexts([text]),
+  })), ...(parts.length > MAX_DESCRIBED_TEXTS ? ["…"] : []),
+].join(tv("tools.goneFormatting4"));
+
+/**
+ * Stops a rewrite that takes off references, or formatting of text that is still there, without its writer saying so:
+ * the AI may not have read that it was there. What went with its text is said in the notes it gives back.
+ */
+function settleFormatting({ dropped, gone, undecided = [] }: FormattingLoss & Partial<Pick<InlineRewrite, "undecided">>): string[] {
   const problems = [
-    ...(dropped.length > 0 ? [describeDropped(dropped)] : []),
-    ...(undecided.length > 0 ? [tv("tools.undecidedFormatting1", { p0: describeTextFields(undecided) })] : []),
+    ...(dropped.length > 0 ? [tv("tools.droppedFormatting1", { p0: describeTextFields(dropped) })] : []),
+    ...(undecided.length > 0 ? [tv("tools.undecidedReference1", { p0: describeTextFields(undecided) })] : []),
   ];
   if (problems.length > 0) throw new Error(problems.join(" "));
+  return gone.length > 0 ? [tv("tools.goneFormatting1", { p0: describeGone(gone) })] : [];
 }
 
 /**

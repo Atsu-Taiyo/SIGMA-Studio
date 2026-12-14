@@ -113,7 +113,7 @@ describe("formatInlineNodeRange", () => {
 describe("rewriteInlineNodeRange", () => {
   const rewrite = (children: InlineNode[], from: number, to: number, ...written: WrittenInlineNode[]) => rewriteInlineNodeRange(children, from, to, written);
   const rewriteAll = (children: InlineNode[], ...written: WrittenInlineNode[]) => rewrite(children, 0, inlineNodesReferenceLength(children), ...written);
-  const settled = (children: InlineNode[]) => ({ children, undecided: [], dropped: [] });
+  const settled = (children: InlineNode[]) => ({ children, undecided: [], dropped: [], gone: [] });
 
   it("replaces only the requested text and gives it the presentation it had", () => {
     const children = [text("前半", { marks: ["bold"] }), text("変更前", { fontFamily: "serif", fontSize: 14, color: "#123456" }), text("後半", { marks: ["underline"] })];
@@ -172,7 +172,7 @@ describe("rewriteInlineNodeRange", () => {
     expect(rewriteAll(children, write("これは"), write("鉄則1", { reference: link("a") }), write("を使う"))).toEqual(settled(children));
   });
 
-  it("names the formatted text an edit takes with it, unless the writer says so", () => {
+  it("names the reference an edit takes with its text, unless the writer says so", () => {
     const children = [text("これは"), text("鉄則1", { reference: link("a") }), text("を使う")];
     const dropped = [{ text: "鉄則1", fields: ["reference"] }];
     expect(rewrite(children, 2, 7, write("、")).dropped).toEqual(dropped);
@@ -184,9 +184,12 @@ describe("rewriteInlineNodeRange", () => {
     expect(rewriteAll(children, write("鉄則1", { reference: link("a") }), write("が要る", { reference: null })).dropped).toEqual([]);
   });
 
-  it("does not decide which of the new text has what the replaced text had in a part", () => {
+  it("gives new text only what all of the text it replaces had, and leaves its reference to the writer", () => {
     const children = [text("重要な", { marks: ["bold"] }), text("点は", { color: "#ff0000" }), text("ここ")];
-    expect(rewriteAll(children, write("大事なのはそこ")).undecided).toEqual([{ text: "大事なのはそ", fields: ["color", "marks"] }]);
+    // Formatting may go with its text, so the text in its place is written without it. A reference is for the writer to say.
+    expect(rewriteAll(children, write("大事なのはそこ"))).toEqual({
+      ...settled([text("大事なのはそこ")]), gone: [{ text: "重要な", fields: ["marks bold"] }, { text: "点は", fields: ["color"] }],
+    });
     expect(rewriteAll(children, write("大事なのは", { marks: ["bold"], color: null }), write("そこ", { color: null }))).toEqual(settled([
       text("大事なのは", { marks: ["bold"] }), text("そこ"),
     ]));
@@ -204,16 +207,18 @@ describe("rewriteInlineNodeRange", () => {
       .toEqual(settled([text("ここで"), ...formulas.slice(1, 4), text("をみる")]));
   });
 
-  it("tells a repeated word apart by the words around it, and leaves it to the writer where they do not", () => {
+  it("tells a repeated word apart by the words around it, and leaves its reference to the writer where they do not", () => {
     const cat = { reference: link("a"), letterSpacingPx: 2 };
     const children = [text("猫", cat), text("は速い。猫は白い。")];
-    const deleted = rewriteAll(children, write("猫は白い。"));
-    expect(deleted.dropped.length + deleted.undecided.length).toBeGreaterThan(0);
-    expect(rewriteAll([text("猫", { letterSpacingPx: 2 }), children[1]!], write("猫は白い。")).undecided).toEqual([{ text: "猫", fields: ["letterSpacingPx"] }]);
+    expect(rewriteAll(children, write("猫は白い。")).undecided).toEqual([{ text: "猫", fields: ["reference"] }]);
+    expect(rewriteAll([text("猫", { letterSpacingPx: 2 }), children[1]!], write("猫は白い。"))).toEqual(settled([text("猫", { letterSpacingPx: 2 }), text("は白い。")]));
     // The same words more than once, but only one place they can be from.
     const apart = [text("猫", { letterSpacingPx: 2 }), text("は速い。あの猫は白い。")];
-    expect(rewriteAll(apart, write("あの猫は白い。"))).toEqual({ ...settled([text("あの猫は白い。")]), dropped: [{ text: "猫", fields: ["letterSpacingPx"] }] });
+    expect(rewriteAll(apart, write("あの猫は白い。"))).toEqual({ ...settled([text("あの猫は白い。")]), gone: [{ text: "猫", fields: ["letterSpacingPx"] }] });
     expect(rewriteAll(apart, write("猫は速い。"))).toEqual(settled([text("猫", { letterSpacingPx: 2 }), text("は速い。")]));
+    // A character that is also in another word is no repeated word, as long as its own word stayed.
+    const word = [text("最初に"), text("最重要", cat), text("の公式を覚える。次に例題を解く。")];
+    expect(rewriteAll(word, write("まず最重要の公式を覚える。"))).toEqual(settled([text("まず"), word[1]!, text("の公式を覚える。")]));
     // A range says which one it is.
     expect(rewrite(children, 1, 7)).toEqual(settled([text("猫", cat), text("白い。")]));
     expect(rewriteAll([text("猫", { letterSpacingPx: 2 }), children[1]!], write("猫", { letterSpacingPx: null }), write("は白い。"))).toEqual(settled([text("猫は白い。")]));
@@ -224,20 +229,29 @@ describe("rewriteInlineNodeRange", () => {
   it("reads a particle or a full stop with the word it follows", () => {
     const bold = { marks: ["bold" as const] };
     const children = [text("犬は白いです。"), text("猫は速いです。", bold), text("鳥は青いです。")];
-    expect(rewriteAll(children, write("犬は白いです。鳥は青いです。"))).toEqual({ ...settled([text("犬は白いです。鳥は青いです。")]), dropped: [{ text: "猫は速いです。", fields: ["marks"] }] });
+    expect(rewriteAll(children, write("犬は白いです。鳥は青いです。"))).toEqual({ ...settled([text("犬は白いです。鳥は青いです。")]), gone: [{ text: "猫は速いです。", fields: ["marks bold"] }] });
     expect(rewriteAll(children, write("猫は速いです。鳥は青いです。"))).toEqual(settled(children.slice(1)));
     expect(rewriteAll(children, write("犬は白いです。猫は速いです。"))).toEqual(settled(children.slice(0, 2)));
     expect(rewriteAll(children, write("犬は白いです。猫は速いです。魚は赤いです。鳥は青いです。")).children).toEqual([...children.slice(0, 2), text("魚は赤いです。鳥は青いです。")]);
-    const start = [text("これ", bold), text("は速い。これは白い。")];
-    expect(rewriteAll(start, write("これは白い。")).undecided).toEqual([{ text: "これ", fields: ["marks"] }]);
-    expect(rewriteAll([text("たぶん", bold), text("猫は白い")], write("猫はたぶん白い")).undecided).toEqual([{ text: "猫は", fields: ["marks"] }]);
-    expect(rewriteAll([text("たぶん", bold), text("猫は白い")], write("猫は白い、たぶん")).undecided).toEqual([{ text: "たぶん", fields: ["marks"] }]);
+    const start = [text("これ", { ...bold, reference: link("a") }), text("は速い。これは白い。")];
+    expect(rewriteAll(start, write("これは白い。")).undecided).toEqual([{ text: "これ", fields: ["reference"] }]);
+    // Kana that moved may be a particle: its formatting passes, and is told.
+    expect(rewriteAll([text("たぶん", bold), text("猫は白い")], write("猫は白い、たぶん"))).toEqual({ ...settled([text("猫は白い、たぶん")]), gone: [{ text: "たぶん", fields: ["marks bold"] }] });
   });
 
-  it("does not give a word that moved the presentation of its new place", () => {
-    const children = [text("大きな犬", { marks: ["bold"] }), text("と猫")];
-    expect(rewriteAll(children, write("猫と大きな犬")).undecided).toEqual([{ text: "猫", fields: ["marks"] }]);
-    expect(rewriteAll(children, write("猫と", { marks: [] }), write("大きな犬"))).toEqual(settled([text("猫と"), children[0]]));
+  it("stops for a word that moved and is plain in its new place, unless it may be there by chance", () => {
+    const children = [text("重要", { marks: ["bold"] }), text("な点を復習する。次に例題を解く。")];
+    expect(rewriteAll(children, write("復習する。次に例題を解く。特に重要。"))).toMatchObject({ dropped: [{ text: "重要", fields: ["marks bold"] }], gone: [] });
+    expect(rewriteAll(children, write("復習する。次に例題を解く。特に"), write("重要", { marks: ["bold"] }), write("。"))).toMatchObject({ dropped: [], gone: [] });
+    // One character, a part of a longer word, a word that was there more than once.
+    const passes = (was: InlineNode[], ...now: WrittenInlineNode[]) => { expect(rewriteAll(was, ...now)).toMatchObject({ dropped: [], undecided: [], gone: [expect.anything()] }); };
+    passes([text("点", { marks: ["bold"] }), text("を復習する。次に例題を解く。")], write("次に例題を解く。良い点。"));
+    passes(children, write("復習する。次に例題を解く。最重要事項。"));
+    passes([text("重要", { marks: ["bold"] }), text("な点を復習する。例題も重要。次に解く。")], write("復習する。次に解く。とても重要。"));
+    // A reference is for the writer to say wherever its text went.
+    for (const word of ["点", "重要"]) {
+      expect(rewriteAll([text(word, { reference: link("a") }), text("を復習する。次に例題を解く。")], write("次に例題を解く。"))).toMatchObject({ dropped: [{ text: word, fields: ["reference"] }] });
+    }
   });
 
   it("takes a run's word only for the text in whose place it stands", () => {
@@ -246,7 +260,7 @@ describe("rewriteInlineNodeRange", () => {
     expect(rewriteAll(children, ...beside).dropped).toEqual([{ text: "鉄則", fields: ["reference"] }]);
     expect(rewriteAll(children, formula("x", { reference: null }), write("による", { reference: null }))).toEqual(settled([formula("x"), text("による")]));
     const lines = [text("波線", { underlineStyle: "wavy" }), text("点線", { underlineStyle: "dotted" })];
-    expect(rewriteAll(lines, write("新しい", { underlineStyle: "wavy" }), write("文")).undecided).toEqual([{ text: "文", fields: ["underlineStyle"] }]);
+    expect(rewriteAll(lines, write("新しい", { underlineStyle: "wavy" }), write("文"))).toMatchObject({ dropped: [], gone: [{ text: "点線", fields: ["underlineStyle"] }] });
     expect(rewriteAll(lines, write("新しい", { underlineStyle: "wavy" }), write("文", { underlineStyle: "dotted" }), write("章")))
       .toEqual(settled([text("新しい", { underlineStyle: "wavy" }), text("文", { underlineStyle: "dotted" }), text("章")]));
   });
@@ -258,13 +272,15 @@ describe("rewriteInlineNodeRange", () => {
     const at = words.indexOf("第300を");
     expect(rewriteAll(children, write(`${words.slice(0, at)}別の話。${words.slice(at)}`)))
       .toEqual(settled([text(`${words.slice(0, at)}別の話。${words.slice(at, 4000)}`, { marks: ["bold"] }), children[1]!]));
-    expect(rewriteAll(children, write(long("章"))).undecided).not.toEqual([]);
+    expect(rewriteAll(children, write(long("章")))).toMatchObject({ undecided: [], dropped: [], gone: [{ text: words.slice(0, 4000), fields: ["marks bold"] }] });
+    const linked = [text(words.slice(0, 4000), { reference: link("a") }), children[1]!];
+    expect(rewriteAll(linked, write(long("章"))).undecided).not.toEqual([]);
     expect(rewriteAll([text(words, { marks: ["bold"] })], write(long("章")))).toEqual(settled([text(long("章"), { marks: ["bold"] })]));
   });
 
   it("does not take a part of a word written with letters for a word that stayed", () => {
     const children = [text("theorem", { marks: ["bold"] }), text(" applies")];
-    expect(rewriteAll(children, write("in general")).undecided).toEqual([{ text: "in general", fields: ["marks"] }]);
+    expect(rewriteAll(children, write("in general"))).toEqual({ ...settled([text("in general")]), gone: [{ text: "theorem", fields: ["marks bold"] }] });
     expect(rewriteAll(children, write("this theorem holds"))).toEqual(settled([text("this theorem", { marks: ["bold"] }), text(" holds")]));
   });
 });

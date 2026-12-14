@@ -3,12 +3,13 @@ import ts from "typescript-compiler-api";
 import { describe, expect, it } from "vitest";
 import { BLOCKS_WITH_RUNS, COMMENTS_WITH_RUNS, SHAPES_WITH_RUNS } from "../../../../tests/helpers/inline-fields";
 import type { DocumentReference, InlineNode, TextInlineNode } from "../model";
-import { listDroppedByRewrite, listInlineFields } from "./formatted-text";
+import { findLossOfRewrite, listInlineFields } from "./formatted-text";
 
 const link = (id: string): DocumentReference => ({ kind: "document", id: `catalog_${id}` });
 const text = (value: string, format: Partial<TextInlineNode> = {}): TextInlineNode => ({ type: "text", text: value, ...format });
 const formula = (tex: string, id = `m_${tex}`): InlineNode => ({ type: "mathInline", id, tex, display: "inline" });
 const wavy = { underlineStyle: "wavy" } as const;
+const NOTHING = { dropped: [], gone: [] };
 
 /** Every `Type.property` that a SigmaDocument can hold runs in, read from the types themselves. */
 function listRunPropertiesOfModel(): string[] {
@@ -64,18 +65,26 @@ describe("the formatted text of a material", () => {
     const before = { within: [make("e", nodes)] };
     const after = (...next: InlineNode[]) => ({ within: [make("e", next)] });
     expect(listInlineFields(before).map((field) => field.nodes)).toContain(nodes);
-    expect(listDroppedByRewrite(before, after(...nodes))).toEqual([]);
-    const dropped = [{ text: "鉄則", fields: ["letterSpacingPx", "marks", "reference"] }, { text: "波線", fields: ["underlineStyle"] }];
-    expect(listDroppedByRewrite(before, after(text("前の鉄則"), formula("x"), text("波線")))).toEqual(dropped);
-    expect(listDroppedByRewrite(before, after(text("前の")))).toEqual(dropped);
-    expect(listDroppedByRewrite(before, { within: [] })).toEqual(dropped);
-    expect(listDroppedByRewrite(before, after(text("新しい前の"), ...nodes.slice(1), text("と、その後")))).toEqual([]);
+    expect(findLossOfRewrite(before, after(...nodes))).toEqual(NOTHING);
+    expect(findLossOfRewrite(before, after(text("新しい前の"), ...nodes.slice(1), text("と、その後")))).toEqual(NOTHING);
+    // Formatting that comes off text that is still there is for the writer to say; off text that went, it is told.
+    expect(findLossOfRewrite(before, after(text("前の鉄則"), formula("x"), text("波線")))).toEqual({
+      dropped: [{ text: "鉄則", fields: ["letterSpacingPx", "marks bold", "reference"] }, { text: "波線", fields: ["underlineStyle"] }], gone: [],
+    });
+    const went = {
+      dropped: [{ text: "鉄則", fields: ["reference"] }],
+      gone: [{ text: "鉄則", fields: ["letterSpacingPx", "marks bold"] }, { text: "波線", fields: ["underlineStyle"] }],
+    };
+    expect(findLossOfRewrite(before, after(text("前の")))).toEqual(went);
+    expect(findLossOfRewrite(before, { within: [] })).toEqual(went);
   });
 });
 
-describe("listDroppedByRewrite", () => {
+describe("findLossOfRewrite", () => {
   const paragraph = (id: string | undefined, ...children: InlineNode[]) => ({ type: "paragraph", ...(id ? { id } : {}), children });
-  const droppedOf = (before: InlineNode[], after: InlineNode[]) => listDroppedByRewrite(paragraph("p", ...before), paragraph("p", ...after)).map((dropped) => dropped.text);
+  const lossOf = (before: InlineNode[], after: InlineNode[], mayReformat?: boolean) => findLossOfRewrite(paragraph("p", ...before), paragraph("p", ...after), mayReformat);
+  const droppedOf = (before: InlineNode[], after: InlineNode[]) => lossOf(before, after).dropped.map(({ text }) => text);
+  const goneOf = (before: InlineNode[], after: InlineNode[]) => lossOf(before, after).gone.map(({ text }) => text);
   const toA = { reference: link("a") };
 
   it("goes by the place of a reference, however many lead to the same material", () => {
@@ -96,21 +105,56 @@ describe("listDroppedByRewrite", () => {
     expect(droppedOf(before, before.slice(0, 2))).toEqual([" ヒント"]);
     expect(droppedOf(before, [text("鉄則 ", toA), before[1]!, text(" 方針", toA)])).toEqual([]);
     // What a formula can have goes on over it.
-    expect(droppedOf([text("式 ", wavy), { ...formula("x"), ...wavy } as InlineNode, text(" の値", wavy)], [text("式 ", wavy), { ...formula("x"), ...wavy } as InlineNode])).toEqual([]);
+    expect(lossOf([text("式 ", wavy), { ...formula("x"), ...wavy } as InlineNode, text(" の値", wavy)], [text("式 ", wavy), { ...formula("x"), ...wavy } as InlineNode])).toEqual(NOTHING);
   });
 
   it("goes by what stands where the formatted text stood", () => {
-    const before = [text("前の", { marks: ["bold", "italic"], fontSize: 14 }), text("文"), text("と後", { color: "#123456" })];
+    const before = [text("最初の", { marks: ["bold", "italic"], fontSize: 14 }), text("文"), text("と最後", { color: "#123456" })];
     // Another value is the writer's word, a mark that is not there is not.
-    expect(droppedOf(before, [text("前の", { marks: ["bold"], fontSize: 18 }), text("章"), text("と後", { color: "#654321" })])).toEqual(["前の"]);
-    expect(listDroppedByRewrite(before[0] && paragraph("p", before[0]), paragraph("p", text("前の", { marks: ["bold"], fontSize: 14 })))).toEqual([{ text: "前の", fields: ["marks"] }]);
+    expect(lossOf(before, [text("最初の", { marks: ["bold"], fontSize: 18 }), text("章"), text("と最後", { color: "#654321" })])).toEqual({ dropped: [{ text: "最初の", fields: ["marks italic"] }], gone: [] });
     // A part of it may go, and new text in its place has what it had.
-    expect(droppedOf([text("大事な鉄則", wavy), text("を使う")], [text("鉄則", wavy), text("を使う")])).toEqual([]);
-    expect(droppedOf([text("この"), text("鉄測", wavy), text("を使う")], [text("この"), text("鉄則", wavy), text("を使う")])).toEqual([]);
-    expect(droppedOf([text("この"), text("鉄測", wavy), text("を使う")], [text("この鉄則を使う")])).toEqual(["鉄測"]);
+    expect(lossOf([text("大事な鉄則", wavy), text("を使う")], [text("鉄則", wavy), text("を使う")])).toEqual(NOTHING);
+    expect(lossOf([text("この"), text("鉄測", wavy), text("を使う")], [text("この"), text("鉄則", wavy), text("を使う")])).toEqual(NOTHING);
+    expect(lossOf([text("この"), text("鉄測", { ...wavy, ...toA }), text("を使う")], [text("この鉄則を使う")])).toEqual({
+      dropped: [{ text: "鉄測", fields: ["reference"] }], gone: [{ text: "鉄測", fields: ["underlineStyle"] }],
+    });
     // Text without formatting may be written as one likes.
-    expect(droppedOf([text("この"), text("鉄則", wavy), text("を使う")], [text("どの章でも、この"), text("鉄則", wavy), text("で解く")])).toEqual([]);
-    expect(droppedOf([text("書式のない文。")], [text("まったく別の文。")])).toEqual([]);
+    expect(lossOf([text("この"), text("鉄則", wavy), text("を使う")], [text("どの章でも、この"), text("鉄則", wavy), text("で解く")])).toEqual(NOTHING);
+    expect(lossOf([text("書式のない文。")], [text("まったく別の文。")])).toEqual(NOTHING);
+  });
+
+  it("lets formatting go with its text, and tells of it, but stops for what is still there", () => {
+    const bold = { marks: ["bold" as const] };
+    const before = [text("最初に"), text("最重要", { ...bold, ...wavy }), text("の公式を覚える。次に例題を解く。")];
+    const all = [{ text: "最重要", fields: ["marks bold", "underlineStyle"] }];
+    // The sentence goes, is made shorter, has another word there, or is written anew.
+    for (const now of ["次に例題を解く。", "最初に公式を覚える。次に例題を解く。", "最初に基本の公式を覚える。次に例題を解く。", "問題文をよく読み、図を描いてみよう。"]) {
+      expect(lossOf(before, [text(now)]), now).toEqual({ dropped: [], gone: all });
+      expect(lossOf(before, [text(now)], true), now).toEqual({ dropped: [], gone: all });
+    }
+    // The word is still there. A paragraph that was written anew need not say again how it was formatted.
+    for (const now of ["最初に最重要の公式を覚える。", "まず最重要の公式を覚える。次に例題を解く。", "公式を覚える。次に例題を解く。どちらも最重要。"]) {
+      expect(lossOf(before, [text(now)]), now).toEqual({ dropped: all, gone: [] });
+      expect(lossOf(before, [text(now)], true), now).toEqual({ dropped: [], gone: all });
+    }
+    // The text is what it was: that takes formatting off, and nothing else.
+    const same = [text("最初に"), text("最重要", wavy), before[2]!];
+    for (const mayReformat of [false, true]) expect(lossOf(before, same, mayReformat)).toEqual({ dropped: [{ text: "最重要", fields: ["marks bold"] }], gone: [] });
+    // Nor does a reference go without a word, wherever its text is.
+    const linked = [before[0]!, text("最重要", { ...bold, ...toA }), before[2]!];
+    for (const now of ["次に例題を解く。", "最初に公式を覚える。次に例題を解く。", "最初に最重要の公式を覚える。"]) {
+      for (const mayReformat of [false, true]) expect(lossOf(linked, [text(now)], mayReformat).dropped.flatMap(({ fields }) => fields), now).toContain("reference");
+    }
+  });
+
+  it("finds a word that moved with what it had", () => {
+    const rest = text("を復習する。次に例題を解く。");
+    for (const format of [wavy, toA]) {
+      for (const word of ["重要な点", "点", "こちら"]) expect(lossOf([text(word, format), rest], [text("次に例題を解く。良いのは"), text(word, format), text("。")]), word).toEqual(NOTHING);
+      // What was there before is not what moved, and of two that read alike one stayed.
+      expect(goneOf([text("点", wavy), rest], [text("次に例題を解く。良いのは"), text("例", wavy), text("。")])).toEqual(["点"]);
+    }
+    expect(droppedOf([text("点", toA), text("を復習する。次に"), text("点", toA), text("を読む。")], [text("次に"), text("点", toA), text("を読む。")])).toEqual(["点"]);
   });
 
   it("does not take what is left beside it, or came from elsewhere, for the text that went", () => {
@@ -129,21 +173,26 @@ describe("listDroppedByRewrite", () => {
 
   it("reads each field with the one that was written in its place", () => {
     const of = (...fields: (InlineNode | string)[]) => fields.map((field) => paragraph(undefined, typeof field === "string" ? text(field) : field));
-    const before = of(text("鉄則", wavy), "鉄則を使う。", "答えは3。");
-    const names = (after: unknown) => listDroppedByRewrite(before, after).map((dropped) => dropped.text);
-    expect(names(before)).toEqual([]);
-    expect(names(of(text("鉄則", wavy), "鉄則と定理を使う。", "答えは5。", "検算もする。"))).toEqual([]);
-    expect(names(of("鉄則を使う。", "答えは3。"))).toEqual(["鉄則"]);
-    expect(names(of("鉄則", "鉄則を使う。", "答えは3。"))).toEqual(["鉄則"]);
+    const both = { ...wavy, ...toA };
+    const before = of(text("鉄則", both), "鉄則を使う。", "答えは3。");
+    expect(findLossOfRewrite(before, before)).toEqual(NOTHING);
+    expect(findLossOfRewrite(before, of(text("鉄則", both), "鉄則と定理を使う。", "答えは5。", "検算もする。"))).toEqual(NOTHING);
+    expect(findLossOfRewrite(before, of("鉄則を使う。", "答えは3。"))).toEqual({ dropped: [{ text: "鉄則", fields: ["reference"] }], gone: [{ text: "鉄則", fields: ["underlineStyle"] }] });
+    expect(findLossOfRewrite(before, of("鉄則", "鉄則を使う。", "答えは3。"))).toEqual({ dropped: [{ text: "鉄則", fields: ["reference", "underlineStyle"] }], gone: [] });
     // With ids they are the same paragraphs wherever they went.
     const named = [paragraph("a", text("鉄則", wavy)), paragraph("b", text("鉄則")), paragraph("c", text("公式", wavy))];
-    expect(listDroppedByRewrite(named, [named[2], named[1], named[0]])).toEqual([]);
-    expect(listDroppedByRewrite(named, [named[1], named[2]])).toEqual([{ text: "鉄則", fields: ["underlineStyle"] }]);
-    expect(listDroppedByRewrite(named, [paragraph("a", text("鉄則")), paragraph("b", text("鉄則", wavy)), named[2]])).toEqual([{ text: "鉄則", fields: ["underlineStyle"] }]);
+    const loss = [{ text: "鉄則", fields: ["underlineStyle"] }];
+    expect(findLossOfRewrite(named, [named[2], named[1], named[0]])).toEqual(NOTHING);
+    expect(findLossOfRewrite(named, [named[1], named[2]])).toEqual({ dropped: [], gone: loss });
+    expect(findLossOfRewrite(named, [paragraph("a", text("鉄則")), paragraph("b", text("鉄則", wavy)), named[2]])).toEqual({ dropped: loss, gone: [] });
   });
 
   it("goes on in the paragraph beside, when one is cut in two or two become one", () => {
-    const named = (after: unknown, before: unknown) => listDroppedByRewrite(before, after).map((dropped) => dropped.text);
+    const named = (after: unknown, before: unknown) => {
+      const { dropped, gone } = findLossOfRewrite(before, after);
+      expect(gone).toEqual([]);
+      return dropped.map(({ text }) => text);
+    };
     const whole = [paragraph("a", text("公式", toA), text("を使う。次に"), text("鉄則", wavy), text("を読む。")), paragraph("b", text("答えは3。"))];
     const [first, second] = [[text("公式", toA), text("を使う。")], [text("次に"), text("鉄則", wavy), text("を読む。")]];
     for (const ids of [["a", "new"], ["new", "a"], ["new", "other"]]) {

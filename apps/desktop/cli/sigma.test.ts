@@ -289,6 +289,19 @@ describe("references to other shared materials", () => {
     expect(runs()).toEqual([{ type: "text", text: "二次関数の" }, second]);
   });
 
+  it("says what formatting went with the text, also when the same request is sent again", async () => {
+    const remove = { op: "replace_text", target: { type: "text", blockId: "p_fixture", text: "関数" }, replacement: "" };
+    expect(await patch({ op: "format_inline", target: remove.target, style: { fontSizePt: 18 } })).toMatchObject({ output: { ok: true, message: "共有教材に変更を反映しました。" } });
+    const input = JSON.stringify({ fileId, expectedRevision: await readRevision(), edit: { action: "patch", operations: [remove] } });
+    loseReceipt = true;
+    expect(await sigma("call", "edit_text", "--input", input)).toMatchObject({ output: { ok: false } });
+    for (let sent = 0; sent < 2; sent += 1) {
+      const message = expect.stringMatching(/^共有教材に変更を反映しました。 (消えた書式: 文字サイズの「関数」。|Formatting that went: 「関数」 \(size\)\.)$/);
+      expect(await sigma("call", "edit_text", "--input", input)).toMatchObject({ output: { ok: true, message } });
+    }
+    expect(runs()).toEqual([{ type: "text", text: "二次のグラフ" }]);
+  });
+
   it("keeps the references and the formatting of every word that stays in random rewrites, or names what would go and sends nothing", async () => {
     const targets = REFERENCES.map(({ id }, index) => ({ ...catalog.nodes[0], id: id.replace("catalog_", ""), name: `参照先${index}`, sharedDocumentId: id.replace("catalog_", "").replace("-4", "-5") }));
     catalog.nodes.push(...targets);

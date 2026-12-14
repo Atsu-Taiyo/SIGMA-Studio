@@ -31,7 +31,7 @@ describe("random rewrites of a formatted paragraph through the MCP tools", () =>
     await fs.rm(userDataDir, { recursive: true, force: true });
   });
 
-  it("keeps the references and the formatting of every word that stays, or names what would go and changes nothing", async () => {
+  it("keeps the references and the formatting of every word that stays, says what went with its text, or names what would go and changes nothing", async () => {
     const store = new LocalSigmaDocStore(userDataDir);
     const proposals = new LocalMcpEditProposalStore(userDataDir);
     const problems: string[] = [];
@@ -51,10 +51,10 @@ describe("random rewrites of a formatted paragraph through the MCP tools", () =>
       let current = document;
       for (const rewrite of [...overBody, ...overFigures]) {
         const result = await client.callTool({ name: rewrite.tool.name, arguments: { fileId, expectedRevision, ...rewrite.tool.args } });
-        const answer = result.structuredContent as { ok: boolean; message?: string; error?: { message: string } } | undefined ?? JSON.parse((result.content as { text: string }[])[0]!.text);
+        const answer = result.structuredContent as { ok: boolean; data?: { formattingNote?: string }; error?: { message: string } } | undefined ?? JSON.parse((result.content as { text: string }[])[0]!.text);
         const pending = (await proposals.listProposals({ status: "pending" })).find((proposal) => proposal.fileId === fileId);
         const next = pending ? (await proposals.loadProposal(pending.proposalId))!.nextDocument : document;
-        problems.push(...rewrite.check({ ok: answer.ok, message: answer.error?.message ?? "" }, current, next).map((problem) => `${rewrite.name}: ${problem}`));
+        problems.push(...rewrite.check({ ok: answer.ok, message: answer.error?.message ?? answer.data?.formattingNote ?? "" }, current, next).map((problem) => `${rewrite.name}: ${problem}`));
         current = next;
       }
     }
