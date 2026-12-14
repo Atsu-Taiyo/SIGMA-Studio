@@ -5,12 +5,17 @@ import type { OverlayFlipAxis, OverlaySolidCommand } from "@/features/drawing";
 import type { ShapeTypeChangeCommand } from "./overlay-canvas/shape-type-change";
 import type { OverlayArrowhead, OverlayAsset, OverlayDash, OverlayPoint, OverlayShape, OverlaySnapshot, OverlayTextSize } from "./overlay-canvas/types";
 
+/**
+ * Sent to the window, and so to the canvases of every document on screen. That is safe, as one writes only
+ * what it was about to: with nothing unsaved, it writes nothing.
+ */
 export const FLUSH_OVERLAY_CHANGES_EVENT = "sigma-studio:flush-overlay-changes";
 
 /**
  * Follows `FLUSH_OVERLAY_CHANGES_EVENT` when the document may be closed or replaced next, or its editing
  * surface taken away: whatever is still being made for its figures (`Graph3DPictureFinisher`) is settled
- * now, as there may be no later.
+ * now, as there may be no later. Sent to the surfaces of that document alone (`OwnSurfacesContext`): the one
+ * beside it in a split stays, and would lose a picture that is still to be replaced.
  */
 export const LEAVE_OVERLAY_EVENT = "sigma-studio:leave-overlay";
 

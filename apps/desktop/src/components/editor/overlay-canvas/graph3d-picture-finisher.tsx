@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import type { OverlayAsset, OverlayGraph3DShape, OverlaySnapshot } from "@/features/document";
@@ -8,6 +8,7 @@ import { buildGraph3DSceneGeometry, getGraph3DPreviewSourceHash, isGraph3DSceneC
 import { Graph3DPreview } from "@/features/rendering/adapters/react";
 import { useT } from "@/lib/i18n/react";
 
+import { OwnSurfacesContext } from "../editor-input-context";
 import { LEAVE_OVERLAY_EVENT } from "../page-overlay-types";
 import {
   createGraph3DPictureAsset,
@@ -38,15 +39,16 @@ export function Graph3DPictureFinisher({ requests, snapshots, onStore }: {
   onStore: (figure: OverlayGraph3DShape, picture: OverlayAsset | null) => boolean;
 }) {
   const tShape = useT("shape");
+  const ownSurfaces = useContext(OwnSurfacesContext);
   const [, answered] = useReducer((count: number) => count + 1, 0);
 
   useEffect(() => {
     const giveUpAll = () => {
       for (const figure of requests.values()) if (canDraw(figure)) onStore(figure, null);
     };
-    window.addEventListener(LEAVE_OVERLAY_EVENT, giveUpAll);
-    return () => window.removeEventListener(LEAVE_OVERLAY_EVENT, giveUpAll);
-  }, [onStore, requests]);
+    ownSurfaces?.addEventListener(LEAVE_OVERLAY_EVENT, giveUpAll);
+    return () => ownSurfaces?.removeEventListener(LEAVE_OVERLAY_EVENT, giveUpAll);
+  }, [onStore, ownSurfaces, requests]);
 
   const next = findRequestedFigure(requests, snapshots);
   if (!next) return null;

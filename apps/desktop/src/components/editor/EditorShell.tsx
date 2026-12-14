@@ -3,7 +3,7 @@
 import { Inline, Inset } from "@/components/ui/layout";
 
 import { PersistentWorkspaceEditors, PersistentWorkspaceCanvas, usePersistentWorkspacePane, usePersistentPaneLifecycle, workspacePersistenceState } from "./editor-shell/persistent-workspace";
-import { EditorInputContext } from "./editor-input-context";
+import { EditorInputContext, OwnSurfacesContext } from "./editor-input-context";
 import { isTextPointerSelectionClick } from "@/components/editor/text-pointer-selection";
 import type { DocumentSessionHost } from "@/features/document-session/contracts";
 import { isDocumentWritable } from "@/features/document-session/writable";
@@ -984,11 +984,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const flushOverlayChanges = useCallback(() => {
     window.dispatchEvent(new CustomEvent(FLUSH_OVERLAY_CHANGES_EVENT));
   }, []);
+  const [ownSurfaces] = useState(() => new EventTarget());
   // The same before this document may be closed or replaced, or its editing surface taken away.
   const settleOverlayChanges = useCallback(() => {
     flushOverlayChanges();
-    window.dispatchEvent(new CustomEvent(LEAVE_OVERLAY_EVENT));
-  }, [flushOverlayChanges]);
+    ownSurfaces.dispatchEvent(new CustomEvent(LEAVE_OVERLAY_EVENT));
+  }, [flushOverlayChanges, ownSurfaces]);
   // 断った入力の案内。AI の承認・取り消しは AI の文、ほかは差し替えの理由ごとの文 (MISS.md R36)。
   const replacementInputRefusedMessage = useCallback((reason: DocumentReplacementReason) => {
     if (reason === "aiEdit") return aiDocumentWriteInputRefusedMessage();
@@ -5085,6 +5086,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
   return (
     <EditorInputContext.Provider value={ownsWorkspaceInput}>
+    <OwnSurfacesContext.Provider value={ownSurfaces}>
     <PreferredFontContext.Provider value={preferredFont}>
     <DocumentSessionContext.Provider value={documentSession}>
     <DocumentWritableContext.Provider value={sessionWritable}>
@@ -5803,6 +5805,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     </DocumentWritableContext.Provider>
     </DocumentSessionContext.Provider>
     </PreferredFontContext.Provider>
+    </OwnSurfacesContext.Provider>
     </EditorInputContext.Provider>
   );
 }
