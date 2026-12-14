@@ -87,28 +87,53 @@ describe("findTouchedGuardedBlockIds", () => {
   });
 
   it("scales linearly with the document, not quadratically", () => {
-    // 並びの照合に `includes`/`indexOf` を使っていた頃は、ブロック数を 4 倍にすると
-    // 時間が 16 倍側へ張り付いた。時間の絶対値は環境で動くので、**同じ機械での比**を見る。
-    const measure = (count: number) => {
+    const measureWork = (count: number) => {
       const blocks = run(count);
       const oldDoc = doc(blocks);
       const newDoc = doc(blocks.map((block, index) => (
         index === count - 1 ? { ...block, text: "末尾を編集" } : block
       )));
       const guarded = new Set(blocks.slice(0, Math.floor(count / 5)).map((block) => block.id));
-      const startedAt = performance.now();
-      for (let index = 0; index < 5; index += 1) {
-        findTouchedGuardedBlockIds(oldDoc, newDoc, guarded);
+      let work = 0;
+      const countVisits = (document: ProseMirrorNode) => new Proxy(document, {
+        get(target, property, receiver) {
+          if (property !== "forEach") return Reflect.get(target, property, receiver);
+          return (callback: (node: ProseMirrorNode, offset: number, index: number) => void) => (
+            target.forEach((node, offset, index) => {
+              work += 1;
+              callback(node, offset, index);
+            })
+          );
+        },
+      });
+
+      // Count the elements scanned by any array-based id lookup in the function. The current
+      // Map/Set implementation does not use either method; replacing membership checks with
+      // includes/indexOf adds the full searched-array length for each lookup.
+      const originalIncludes = Array.prototype.includes;
+      const originalIndexOf = Array.prototype.indexOf;
+      Array.prototype.includes = function (...args) {
+        work += this.length;
+        return originalIncludes.apply(this, args);
+      };
+      Array.prototype.indexOf = function (...args) {
+        work += this.length;
+        return originalIndexOf.apply(this, args);
+      };
+      try {
+        findTouchedGuardedBlockIds(countVisits(oldDoc), countVisits(newDoc), guarded);
+      } finally {
+        Array.prototype.includes = originalIncludes;
+        Array.prototype.indexOf = originalIndexOf;
       }
-      return performance.now() - startedAt;
+      return work;
     };
 
-    // 小さい方を先に測って JIT を温めてから、両方を測る。
-    measure(250);
-    const small = Math.max(measure(250), 0.05);
-    const large = measure(1000);
+    const small = measureWork(250);
+    const large = measureWork(1000);
 
-    // 4 倍のブロック数で、二乗なら 16 倍側・線形なら 4 倍側。境目に余裕を取って 9 倍。
-    expect(large / small).toBeLessThan(9);
+    // Four times as many blocks should require about four times the work; leave room for
+    // fixed overhead while keeping the quadratic case (about 16x) well outside the bound.
+    expect(large).toBeLessThan(small * 6);
   });
 });
