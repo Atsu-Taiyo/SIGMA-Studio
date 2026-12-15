@@ -29,6 +29,20 @@ node sigma.cjs local pdf lesson.sigma student.pdf --output-profile student
 
 既存の SigmaDoc JSON から始める場合は `local create lesson.sigma --input-file source.json` を使います。新規作成は同名ファイルがあれば止まります。教材に使う画像はファイル内に埋め込みます。外部の保管先からは取得しません。
 
+### 手元の .sigma を一覧・検索する
+
+`local list <directory> [--recursive]` は指定したディレクトリの `.sigma` ファイルを列挙し、`local search <directory> <query> [--recursive] [--scope all|problems]` はその中の教材を検索します。どちらもログイン・トークン・通信は使わず、ファイルを書き換えません。リンクはたどらず、`.sigma` 以外のファイルは対象にしません。`--recursive` を付けたときだけサブディレクトリを調べます。
+
+```sh
+node sigma.cjs local list lessons --recursive
+node sigma.cjs local search lessons "二次関数" --recursive
+node sigma.cjs local search lessons "頂点" --scope problems
+```
+
+結果の `data.files`（`list`）または `data.documents`（`search`）には、指定ディレクトリからの相対パス `relativePath`、`local read` にそのまま渡せる絶対パス `readPath`、題名 `title`、`fileId`、`revision`、`updatedAt` などが入ります。`search` は題名と本文を検索し、`--scope problems` では問題ブロックだけを対象にします（既定は `all`）。各文書の `matches` には、一致した場所 `blockId`・`blockType`・`areaPath`・`field` と抜粋 `excerpt` が入ります。`count` は返した件数、`totalMatchingDocuments` は一致した文書数、`truncated` は上限で一部を省略したかどうかです。
+
+読めなかった項目は `data.skipped` に `{ relativePath, reason, message? }` として入り、`data.counts` に `files`・`matched`（`search` のみ）・`skipped` と理由別の `outsideLinks`・`links`・`unreadable`・`unsupported` が入ります。`outside-link` は指定ディレクトリの外を指すリンク、`link` はその他のリンク、`unreadable` は読み取り・JSON・SigmaDoc 形式の失敗、`unsupported` はこの版が扱えない図を含む教材です。リンクはディレクトリでもたどらず、外側のファイルを一覧や検索に含めません。
+
 `local call <file.sigma> <tool> --input-file input.json` は共有教材の公開ツールと同じ入力を受け取ります。fileId を省くとパスから補います。編集は検証した下書きをその場で保存します。`--dry-run` なら下書きを返すだけです。削除には利用者の許可と `--yes` が必要です。revision はパスと内容で決まり、連番ではありません。競合したら `local read` で読み直してください。
 
 既存のファイルは同じディレクトリに書き終えてから入れ替えます。リンクは編集できません。元の所有者、グループ、アクセス権、拡張属性を引き継げない場合や、排他ロックが使えない場所では、CLI は編集を保存しません。アプリはロック非対応の場所でも、元のファイルの内容と実体を照合し、属性を引き継いでから置き換えます。

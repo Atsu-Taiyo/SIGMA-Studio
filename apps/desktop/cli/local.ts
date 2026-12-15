@@ -6,12 +6,14 @@ import path from "node:path";
 import { z } from "zod";
 import { pruneUnusedDocumentOverlayAssets, type SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
+import { scanLocalDirectory, type LocalSkippedEntry } from "./local-files";
 import { fitDocument, formulaWarnings, inspectDocument, insertImage, localMaterial } from "./local-layout";
 import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
 import { AiEditSessionDraftSchema } from "@/lib/ai/sigma-doc-edit-schema";
 import { hasUnknownFigures } from "@/lib/figure-compatibility";
 import { createTranslator } from "@/lib/i18n";
 import { describeSigmaDocumentSchemaFailures, getDocumentIssues, getWriteIssues, parseSigmaDocument, recoverSigmaDocument } from "@/lib/sigma-doc-schema";
+import { searchSigmaDocLibrary, type LibrarySearchScope } from "@/lib/ai/sigma-doc-library-search";
 import { isWriteCapableMcpToolName } from "../electron/ai-edit-shared";
 import { LocalSigmaDocStore, type LocalDocumentMetadata } from "../electron/local-sigma-doc-store";
 import { PortableDocumentConflict, publishPortableDocument } from "../electron/portable-document";
@@ -30,11 +32,13 @@ import { describeFailure } from "./server-failure";
 import { isPublicDocumentTool, readFormattingNote } from "./shared-tools";
 
 export const localHelp = {
-  usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local tools [name]",
-  summary: "手元の .sigma を開きます。ログインは不要です。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補、check --paper の missingGlyphs は□のまま残った文字です。これらだけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
+  usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local tools [name] | local list <directory> [--recursive] | local search <directory> <query> [--recursive] [--scope all|problems]",
+  summary: "手元の .sigma を開きます。ログインは不要です。local list と local search は指定したディレクトリの .sigma だけを読み、リンクをたどりません。search は題名・本文・問題を検索し、--scope problems で問題だけに絞れます。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補、check --paper の missingGlyphs は□のまま残った文字です。これらだけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
   examples: [
     "node sigma.cjs local create a.sigma --title 二次関数",
     "node sigma.cjs local create b.sigma --input-file document.json",
+    "node sigma.cjs local list lessons --recursive",
+    'node sigma.cjs local search lessons "二次関数" --recursive --scope problems',
     "node sigma.cjs local read a.sigma --full",
     "node sigma.cjs local tools insert_content",
     ...(chemicalInsertionEnabled() ? [
@@ -69,6 +73,8 @@ interface Options {
   "draft-out"?: string;
   pdf?: string;
   "png-dir"?: string;
+  recursive?: boolean;
+  scope?: string;
 }
 type Result = { output: unknown; exitCode?: number };
 type RunClient = (server: ReturnType<typeof createSigmaDocMcpServer>, verb: string, args: string[], fileId?: string) => Promise<Result>;
@@ -89,6 +95,93 @@ function metadata(file: string, document: SigmaDocument): LocalDocumentMetadata 
   return {
     fileId: `file_${key.slice(0, 32)}`, workspaceId: "local", folderId: null, title: document.metadata.title,
     docId: document.docId, revision: hash.readUIntBE(0, 6) + 1, createdAt: time, updatedAt: time,
+  };
+}
+
+function skippedCounts(skipped: LocalSkippedEntry[]) {
+  const count = (reason: LocalSkippedEntry["reason"]) => skipped.filter(entry => entry.reason === reason).length;
+  return {
+    skipped: skipped.length,
+    outsideLinks: count("outside-link"),
+    links: count("link"),
+    unreadable: count("unreadable"),
+    unsupported: count("unsupported"),
+  };
+}
+
+async function scanLocalInput(name: string, recursive: boolean) {
+  if (!name?.trim()) throw new AgentCliError("INVALID_INPUT", localHelp.usage, help);
+  const resolved = path.resolve(name);
+  let info;
+  try {
+    info = await lstat(resolved);
+  } catch {
+    throw new AgentCliError("INVALID_INPUT", "指定したディレクトリを読み取れません。", help);
+  }
+  if (!info.isDirectory() || info.isSymbolicLink()) {
+    throw new AgentCliError("INVALID_INPUT", "通常のディレクトリを指定してください。リンクはたどりません。", help);
+  }
+  try {
+    return await scanLocalDirectory(resolved, { recursive });
+  } catch {
+    throw new AgentCliError("INVALID_INPUT", "指定したディレクトリを読み取れません。", help);
+  }
+}
+
+async function listLocalFiles(name: string, recursive: boolean): Promise<Result> {
+  const scan = await scanLocalInput(name, recursive);
+  const files = scan.files.map(({ relativePath, readPath, document }) => ({
+    relativePath,
+    readPath,
+    ...metadata(readPath, document),
+  }));
+  return {
+    output: { ok: true, data: {
+      directory: scan.directory,
+      recursive: scan.recursive,
+      count: files.length,
+      files,
+      counts: { files: files.length, ...skippedCounts(scan.skipped) },
+      skipped: scan.skipped,
+    } },
+  };
+}
+
+async function searchLocalFiles(name: string, query: string, recursive: boolean, scope: LibrarySearchScope): Promise<Result> {
+  const scan = await scanLocalInput(name, recursive);
+  const documents = [];
+  for (const file of scan.files) {
+    const info = metadata(file.readPath, file.document);
+    const result = searchSigmaDocLibrary([{
+      fileId: info.fileId, title: info.title, updatedAt: info.updatedAt, document: file.document,
+    }], query, { scope, limit: 1 });
+    for (const document of result.documents) {
+      documents.push({
+        ...document,
+        relativePath: file.relativePath,
+        readPath: file.readPath,
+        revision: info.revision,
+      });
+    }
+  }
+  documents.sort((a, b) =>
+    b.score - a.score ||
+    Date.parse(b.updatedAt) - Date.parse(a.updatedAt) ||
+    (a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0),
+  );
+  return {
+    output: { ok: true, data: {
+      directory: scan.directory,
+      recursive: scan.recursive,
+      query,
+      scope,
+      count: documents.length,
+      totalMatchingDocuments: documents.length,
+      truncated: false,
+      documents,
+      counts: { files: scan.files.length, matched: documents.length, ...skippedCounts(scan.skipped) },
+      skipped: scan.skipped,
+    } },
   };
 }
 
@@ -115,7 +208,27 @@ async function save(file: string, document: SigmaDocument, signal: AbortSignal, 
 
 export async function runLocal([verb, name, detail, ...rest]: string[], options: Options, profile: PrintOutputProfile, runClient: RunClient): Promise<Result> {
   const invalid = () => { throw new AgentCliError("INVALID_INPUT", localHelp.usage, help); };
-  if (rest.length || options["draft-out"] !== undefined || (verb !== "call" && options["dry-run"]) ||
+  if (verb === "list" || verb === "search") {
+    if (rest.length || options["draft-out"] !== undefined || options["dry-run"] === true ||
+        options.from !== undefined || options.parent !== undefined || options["operation-id"] !== undefined ||
+        options.pdf !== undefined || options["png-dir"] !== undefined || options.revision !== undefined ||
+        options.title !== undefined || options["allow-loss"] === true || options.paper === true ||
+        options["flow-width"] !== undefined || options["compare-dir"] !== undefined ||
+        options.input !== undefined || options["input-file"] !== undefined || options.yes === true ||
+        (verb !== "search" && options.scope !== undefined)) return invalid();
+    if (verb === "list") {
+      if (!name || detail !== undefined) return invalid();
+      return listLocalFiles(name, options.recursive === true);
+    }
+    if (!name || !detail?.trim()) return invalid();
+    const scope = options.scope ?? "all";
+    if (scope !== "all" && scope !== "problems") {
+      throw new AgentCliError("INVALID_INPUT", "--scope には all または problems を指定してください。", help);
+    }
+    return searchLocalFiles(name, detail, options.recursive === true, scope);
+  }
+  if (options.recursive || options.scope !== undefined ||
+      rest.length || options["draft-out"] !== undefined || (verb !== "call" && options["dry-run"]) ||
       options.from !== undefined || options.parent !== undefined || options["operation-id"] !== undefined ||
       (verb !== "preview" && (options.pdf !== undefined || options["png-dir"] !== undefined)) ||
       (!["fit", "image"].includes(verb) && options.revision !== undefined) ||

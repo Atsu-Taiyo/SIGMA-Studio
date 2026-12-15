@@ -50,6 +50,8 @@ PDF と画像を出したときの `data.warnings` は、教材のとおりに�
 
 `node sigma.cjs help local` で使い方を見る。以下は `node sigma.cjs` を省略する。
 
+ディレクトリ内の教材を探すときは `local list <directory> [--recursive]`、内容を探すときは `local search <directory> <query> [--recursive] [--scope all|problems]` を使う。どちらもログイン不要で `.sigma` だけを読み、リンクはたどらない。結果の `relativePath` は指定ディレクトリからの相対パス、`readPath` は `local read` にそのまま渡せるパス。`skipped` には読まなかった項目と理由（`outside-link`・`link`・`unreadable`・`unsupported`）が入る。
+
 1. 新規は `local create a.sigma --title 教材名`。完成した SigmaDoc JSON を使うなら `local create a.sigma --input-file document.json`。既存ファイルは置き換えない。
 2. `local read a.sigma --full`（入力の runs は保存後に children になる）と `local tools insert_content` で本文と入力形式を読む。共有用と同じ公開ツールに、直前の data.file.revision を expectedRevision として渡す。fileId は省略できる。本文を足すときは `insert_content` に `"content":{"format":"blocks","blocks":[…]}` を渡す。
 3. `local call a.sigma insert_content --input-file input.json --dry-run` で変更を確かめ、反映するときだけ --dry-run を外す。削除には利用者の許可と --yes が必要。競合時は再読込して編集内容から見直す。`DOCUMENT_UNSUPPORTED` で止まったら、先に新しい `sigma.cjs` に替える。それでも止まるときだけ、`error.details.problems` に並ぶ項目（全件）がすべて無くなってよいか利用者に確かめ、`--allow-loss` を付ける。
