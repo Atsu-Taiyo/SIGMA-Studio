@@ -118,6 +118,7 @@ const ORDERED_LIST_REQUEST_MARKER_STYLES: Record<string, OrderedListMarkerStyle 
   orderedListParen: "paren",
   orderedListParenAlpha: "parenLowerAlpha",
   orderedListParenRoman: "parenLowerRoman",
+  orderedListCircled: "circled",
 };
 
 const CARET_SCOPED_TEXT_FORMAT_COMMANDS = new Set([

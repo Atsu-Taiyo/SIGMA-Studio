@@ -61,6 +61,38 @@ describe("SigmaDoc schema", () => {
     expect(parsed.metadata.texPreamble).toBe(texPreamble);
   });
 
+  it("keeps a circled list in the body and in shape text", () => {
+    // 図中テキストのリストは形式を厳しく確かめる (知らない形式なら図形ごと読み込めない)。
+    // 共有サーバーも同じ関数で確かめるので、ここで通ることがサーバーで断られないことの前提になる。
+    const list: ListNode = {
+      type: "list", id: "circled_list", listType: "ordered", markerStyle: "circled", start: 49,
+      items: [{ type: "listItem", id: "circled_item", children: [{ type: "text", text: "項目" }] }],
+    };
+    const document = {
+      ...sampleDocument,
+      content: [...sampleDocument.content, list],
+      pageLayout: {
+        ...sampleDocument.pageLayout,
+        overlay: {
+          overlaySnapshot: {
+            version: 1,
+            assets: {},
+            shapes: [{
+              id: "circled_shape", type: "text", x: 0, y: 0,
+              props: { w: 120, h: 32, color: "#111111", size: "m", blocks: [{ ...list, id: "circled_shape_list" }] },
+            }],
+          },
+        },
+      },
+    };
+
+    const parsed = parseSigmaDocument(document);
+    expect(parsed.content.at(-1)).toMatchObject({ markerStyle: "circled", start: 49 });
+    const shape = parsed.pageLayout?.overlay?.overlaySnapshot?.shapes[0] as { props: { blocks: ListNode[] } } | undefined;
+    expect(shape?.props.blocks[0]).toMatchObject({ markerStyle: "circled" });
+    expect(recoverSigmaDocument(document)).toMatchObject({ ok: true, issues: [] });
+  });
+
   it("refuses a document whose overlay text shape is not in canonical block form", () => {
     const legacyDocument = {
       ...sampleDocument,

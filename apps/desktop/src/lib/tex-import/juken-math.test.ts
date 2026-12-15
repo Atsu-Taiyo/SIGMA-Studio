@@ -53,6 +53,26 @@ describe("entrance-exam TeX import", () => {
     ]);
   });
 
+  it("reads circled labels as a circled list, and leaves numbers past ㊿ as text", () => {
+    const document = importTexDocument(String.raw`\begin{enumerate}[label=\textcircled{\arabic*}]
+\item 一つ目
+\item 二つ目
+\end{enumerate}
+\begin{enumerate}
+\item[③] 三
+\item[\textcircled{4}] 四
+\item[\maru{5}] 五
+\item[\textcircled{60}] 六十
+\end{enumerate}`);
+    expect(document.content).toMatchObject([
+      { type: "list", markerStyle: "circled", start: 1, items: [{ children: [{ text: "一つ目" }] }, { children: [{ text: "二つ目" }] }] },
+      { type: "list", markerStyle: "circled", start: 3, items: [
+        { children: [{ text: "三" }] }, { children: [{ text: "四" }] }, { children: [{ text: "五" }] },
+      ] },
+      { type: "list", items: [{ children: [{ text: "(60)" }, { text: " " }, { text: "六十" }] }] },
+    ]);
+  });
+
   it("keeps paragraphs and display equations under the same item number", () => {
     const document = importTexDocument(String.raw`\begin{enumerate}[label=(\arabic*)]
 \item 計算せよ。

@@ -4,7 +4,11 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/p
 
 import { countDecorationBlockWalk } from "./decoration-walk-metrics";
 
-import type { OrderedListMarkerStyle } from "@/features/document";
+import {
+  CIRCLED_NUMBER_CHARACTER_CLASS,
+  circledNumberValue,
+  type OrderedListMarkerStyle,
+} from "@/features/document";
 
 const ORDERED_LIST_NODE_NAME = "orderedList";
 const LIST_ITEM_NODE_NAME = "listItem";
@@ -12,10 +16,10 @@ const LIST_ITEM_NODE_NAME = "listItem";
 /**
  * The marker forms `(1)` style numbering understands, one row each.
  *
- * `token` must match the whole text between the parentheses and `toNumber` reads the counter
- * value from it (`null` = this form does not apply). `markerStyle` has to be a value the SigmaDoc
- * `ListNode` and `document-surface.css` already know, so a new form also needs one enum value and
- * one `@counter-style`.
+ * `token` must match the whole text between the parentheses (for `①`, the circled number itself)
+ * and `toNumber` reads the counter value from it (`null` = this form does not apply). `markerStyle`
+ * has to be a value the SigmaDoc `ListNode` and `document-surface.css` already know, so a new form
+ * also needs one enum value and one `@counter-style`.
  */
 export const ORDERED_LIST_MARKER_INPUT_RULES: ReadonlyArray<{
   markerStyle: OrderedListMarkerStyle;
@@ -27,10 +31,14 @@ export const ORDERED_LIST_MARKER_INPUT_RULES: ReadonlyArray<{
   { markerStyle: "parenUpperAlpha", token: /^[A-Z]$/, toNumber: alphaValue },
   { markerStyle: "parenLowerRoman", token: /^[ivxlcdm]+$/, toNumber: romanValue },
   { markerStyle: "parenUpperRoman", token: /^[IVXLCDM]+$/, toNumber: romanValue },
+  { markerStyle: "circled", token: new RegExp(`^${CIRCLED_NUMBER_CHARACTER_CLASS}$`), toNumber: circledNumberValue },
 ];
 
-/** 行頭の `(…) ` 全部をこの 1 本で拾い、どの形式かは `resolveOrderedListMarkerInput` が決める。 */
-const ORDERED_LIST_MARKER_INPUT = /^\(([0-9]+|[a-z]+|[A-Z]+)\)\s$/;
+/**
+ * 行頭の `(…) ` と `① ` 全部をこの 1 本で拾い、どの形式かは `resolveOrderedListMarkerInput` が決める。
+ * `\s` は全角の空白も含む — 日本語入力のまま空白を打つと全角になる。
+ */
+const ORDERED_LIST_MARKER_INPUT = new RegExp(`^(?:\\(([0-9]+|[a-z]+|[A-Z]+)\\)|(${CIRCLED_NUMBER_CHARACTER_CLASS}))\\s$`);
 
 function alphaValue(token: string): number {
   return token.toLowerCase().charCodeAt(0) - 96;
@@ -101,7 +109,7 @@ export function createParenOrderedListInputRules(type: NodeType | undefined): In
     handler: (props) => {
       const $from = props.state.doc.resolve(props.range.from);
       const previousList = $from.depth > 0 ? props.state.doc.resolve($from.before()).nodeBefore : null;
-      const resolved = resolveOrderedListMarkerInput(props.match[1] ?? "", previousList);
+      const resolved = resolveOrderedListMarkerInput(props.match[1] ?? props.match[2] ?? "", previousList);
       if (!resolved) {
         return null;
       }
@@ -185,7 +193,8 @@ export function normalizeNestedOrderedListMarkerStyles(state: EditorState): Tran
 const parenOrderedListPluginKey = new PluginKey("parenOrderedListMarkerStyle");
 
 /**
- * `(1) ` at the start of a line becomes an ordered list whose marker is drawn as `(1)`.
+ * `(1) ` at the start of a line becomes an ordered list whose marker is drawn as `(1)`, and `① `
+ * one drawn as `①` (`③ ` starts at 3, like `(3) `).
  *
  * The list stays `listType: "ordered"` in SigmaDoc — only `markerStyle` differs — so every existing
  * ordered-list branch keeps working and an untouched surface falls back to plain decimals.

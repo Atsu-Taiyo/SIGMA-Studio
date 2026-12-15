@@ -171,6 +171,38 @@ describe("parsePastedMarkdown", () => {
     ]);
   });
 
+  it("reads a pasted ① block as one circled list, keeping a non-1 start and splitting other markers off", () => {
+    const blocks = parsePastedMarkdown([
+      "③ third",
+      "④ fourth",
+      "   ① inner",
+      "(1) paren",
+    ].join("\n"));
+
+    expect(blocks).toMatchObject([
+      {
+        type: "list",
+        listType: "ordered",
+        markerStyle: "circled",
+        start: 3,
+        items: [
+          { children: [{ type: "text", text: "third" }] },
+          {
+            children: [{ type: "text", text: "fourth" }],
+            nested: [{ type: "list", markerStyle: "circled", items: [{ children: [{ type: "text", text: "inner" }] }] }],
+          },
+        ],
+      },
+      { type: "list", markerStyle: "paren" },
+    ]);
+    expect(blocks?.[0]?.type === "list" && blocks[0].items[1]?.nested?.[0]).not.toHaveProperty("start");
+  });
+
+  it("leaves a circled number that is not a list marker alone", () => {
+    expect(parsePastedMarkdown("①空白がない\n次の行")).toBeNull();
+    expect(parsePastedMarkdown("答えは ① の通り\n次の行")).toBeNull();
+  });
+
   it("leaves parenthesised prose that is not a list marker alone", () => {
     expect(parsePastedMarkdown("(1)括弧のあとに空白がない\n次の行")).toBeNull();
     expect(parsePastedMarkdown("式 (1) を使う\n次の行")).toBeNull();
