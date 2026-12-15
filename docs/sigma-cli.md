@@ -212,6 +212,44 @@ node sigma.cjs create-workspace 数学 --organization <organizationId> --dry-run
 
 既定は変更しない計画のプレビューです。`data.planId` と `data.operationId` を確認し、必要なら利用者の許可を得てから、同じコマンドに `--yes --plan <planId> --operation-id <uuid>` を付けて反映します。`--dry-run` を付けると `--yes` があっても反映しません。`--yes` で実行するときは、プレビューで返った `planId` と `operationId` をそのまま使います。応答が失われた場合は同じ `--plan` と `--operation-id` で再実行し、サーバーの状態を確認してください。計画や結果が指定した操作と一致しない場合は `CATALOG_PLAN_MISMATCH` または `CATALOG_RECEIPT_MISMATCH` で止まります。
 
+### 共有教材を一括で変更する（対応サーバーが必要）
+
+`batch plan <input.json> <dir>` は、複数の共有教材への変更をまとめて計画します。共有教材は変更せず、指定したディレクトリに計画ファイル（`plan-<planId>.json`）と教材ごとの下書き（`draft-<operationId>.json`）を作り、`data.planId`・`data.manifestFile`・`data.targets[].draftFile`・`data.diff`・`data.excluded`・`data.status` を返します。入力 JSON は次の形式です。
+
+```json
+{
+  "documents": [
+    {
+      "fileId": "<fileId>",
+      "expectedRevision": 12,
+      "operations": [
+        {
+          "tool": "edit_text",
+          "input": { "edit": { "action": "update", "targetId": "<blockId>", "text": "新しい本文" } }
+        }
+      ]
+    }
+  ]
+}
+```
+
+`documents[].expectedRevision` は省略できます。指定して現在の revision と違えば、その教材は `STALE_REVISION` として `data.excluded` に入り、計画から外れます。同じ `fileId` を複数回指定できません。反映する前に、`data.targets`・`data.diff`・`data.excluded` の内容を利用者に示し、各 `draftFile` を `node sigma.cjs preview <draftFile> --pdf preview.pdf --png-dir ./pages` で確認して承認を得てから `--yes` を付けます。計画ディレクトリと下書き・計画ファイルには教材の内容が入るため、共有先や公開リポジトリに置かず、権限を絞った場所で扱ってください。
+
+図表の固定先だけを直すときは、`operations` に `{"tool":"place_figure_after","input":{"shapeId":"<shapeId>","targetId":"<段落ID>","spaceAfterPx":320,"overlay":false}}` を入れます（`spaceAfterPx` と `overlay` は省略可）。増減表と2Dグラフだけが対象で、`shapeId` と段落 ID は保たれます。`overlay` が false（既定）なら必要な余白を自動で確保し、`overlay:true` は自動確保をしません。
+
+`batch status <manifest.json>` は読み取り専用で、計画した操作の状態を教材ごとに返します。`batch apply <manifest.json> --yes`・`batch resume <manifest.json> --yes`・`batch undo <manifest.json> --yes` は共有教材を変更します。**変更操作と status は対応サーバーが必要で、未対応のサーバーでは `BATCH_UNSUPPORTED` で止まり、書き込みません。** `--yes` を付けたときだけ書き込み、`--dry-run` は受け付けません（計画の確認は `batch plan`、状態確認は `batch status` を使います）。`--document <fileId>`（または `operationId`）で計画内の1教材だけを対象にできます。使えるオプションは、`batch plan` では `--profile`・`--state-dir` などの共通オプションだけ、`batch apply|resume|undo|status` では `--document` と `--yes` だけです。
+
+結果は `data.results[]` に教材ごとの `operationId`・`fileId`・`ok`・`state`・`error` を返します。一部でも失敗したときは終了コード 1 で `data.results` を返します。`state` が `unknown` のときや `BATCH_OUTCOME_UNKNOWN` のときは応答を失った可能性があるため、同じ操作を再送せず、まず `batch status <manifest.json>` で反映有無を確認してください。未反映と確定したものだけ `batch resume <manifest.json> --yes` で再開します。
+
+```sh
+node sigma.cjs batch plan batch-input.json ./batch-plan
+node sigma.cjs preview ./batch-plan/draft-<operationId>.json --pdf preview.pdf --png-dir ./pages
+node sigma.cjs batch status ./batch-plan/plan-<planId>.json
+node sigma.cjs batch apply ./batch-plan/plan-<planId>.json --yes
+node sigma.cjs batch apply ./batch-plan/plan-<planId>.json --document <fileId> --yes
+node sigma.cjs batch undo ./batch-plan/plan-<planId>.json --yes
+```
+
 ## 環境の準備
 
 macOS（arm64 / x64）または Linux（x64 / arm64）と Node.js 24 が必要です。配布元が用意した `sigma.cjs` を配置するか、`install-sigma.sh` で配置します（`install-sigma.sh` は SHA-256 を検証して `sigma.cjs` を配置し、Chromium が無ければヘッドレスシェルも自動で導入します）。ソースから作る場合は、デスクトップと同じ `SIGMA_COLLABORATION_URL` を設定して、リポジトリルートで `pnpm run sigma:build` を実行します。成果物は `apps/desktop/dist-cli/sigma.cjs` です。サーバーの revision は要りません。作ったときのファイルの内容が自動で入り、それで互換を確かめます（[サーバーとの互換](#サーバーとの互換)）。
@@ -300,6 +338,8 @@ node sigma.cjs local call lesson.sigma edit_text --input-file input.json --dry-r
 | `search <query> [--workspace <id>] [--folder <id>] [--recursive] [--scope all\|problems] [--limit <1-20>] [--cursor <nextCursor>] [--exclude-file-id <fileId>] [--progress]` | 共有教材の題名・本文を横断検索する。フォルダ・問題・ページング・除外・進捗に対応し、`data.documents[]` に `workspaceId`・`folderId`・`fileId`・`matches[].areaPath` を返す |
 | `organize <rename\|move\|copy\|delete> <nodeId> [--name <name>] [--parent <nodeId>] [--dry-run] [--yes --plan <planId> --operation-id <uuid>]` | 共有ライブラリのフォルダや教材を整理する（対応サーバーが必要で、機能が有効になる前は使えない）。既定は計画のプレビューで、`--yes` と `--plan`・`--operation-id` を指定したときだけ反映する |
 | `create-workspace <name> [--organization <id>] [--dry-run] [--yes --plan <planId> --operation-id <uuid>]` | 共有ライブラリにワークスペースを作る（対応サーバーが必要で、機能が有効になる前は使えない）。既定は計画のプレビューで、`--yes` と `--plan`・`--operation-id` を指定したときだけ反映する |
+| `batch plan <input.json> <dir>` | 共有教材の一括変更を計画する（共有教材は変更しない）。計画ファイルと下書きを `dir` に保存し、`data.planId`・`data.manifestFile`・`data.targets[].draftFile`・`data.diff`・`data.excluded`・`data.status` を返す |
+| `batch apply\|resume\|undo\|status <manifest.json> [--document <fileId>] [--yes]` | 計画した一括変更を反映・再開・取り消し・状態確認する。`status` は読み取り専用。変更操作は対応サーバーが必要で、`--yes` を付けたときだけ書き込む（`--dry-run` は不可）。一部失敗時は終了コード 1 で `data.results` を返す |
 | `read <fileId> [--full]` | 最新の文書 revision と教材の概要を読む。`--full` で SigmaDoc JSON を読む |
 | `tools [name]` | 利用できるツールの一覧、または指定ツールの説明と `inputSchema` を返す |
 | `call <tool> [--input <json> \| --input-file <path>] [--dry-run] [--draft-out <file>] [--yes]` | 公開ツールを呼ぶ。`--dry-run --draft-out <file>` で適用前プレビュー用の下書き JSON を保存する |

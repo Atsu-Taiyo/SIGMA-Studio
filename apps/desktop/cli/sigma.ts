@@ -23,6 +23,8 @@ import {
   saveAgentToken,
   type AgentSecretRedactor,
 } from "./agent-client";
+import { runBatchAction } from "./batch-apply";
+import { planBatch } from "./batch-plan";
 import { runCatalogAction } from "./catalog-actions";
 import { installChromium } from "./chromium";
 import { applyCliDraftToDocument, loadCliDraftFile, saveCliDraftFile, SIGMA_CLI_DRAFT_FORMAT } from "./draft";
@@ -43,11 +45,15 @@ import { searchShared } from "./shared-search";
 import { sharedPdfExport, sharedTools } from "./shared-tools";
 import { exportAllSkills, exportNamedSkill, exportSkill, listBundledSkills, readBundledSkill, readSkill } from "./skill";
 
+const BATCH_SYNTAX = "batch plan <input.json> <dir> | batch apply|resume|undo|status <manifest.json> [--document <fileId>] [--yes]";
+
 const commands = [
   "create <title> [--parent <nodeId>] [--from <file.sigma>] [--operation-id <uuid>]",
   "create-folder <title> --parent <nodeId> [--operation-id <uuid>]",
   "organize <rename|move|copy|delete> <nodeId> [--name <name>] [--parent <nodeId>] [--dry-run] [--yes --plan <planId> --operation-id <uuid>]",
   "create-workspace <name> [--organization <id>] [--dry-run] [--yes --plan <planId> --operation-id <uuid>]",
+  "batch plan <input.json> <dir>",
+  "batch apply|resume|undo|status <manifest.json> [--document <fileId>] [--yes]",
   localHelp.usage,
   "doctor [--chromium-only] [--verify-chromium]",
   "setup-chromium [--with-deps | --without-deps] [--force] [--dry-run] [--verify]",
@@ -103,6 +109,17 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
       "node sigma.cjs create-workspace 数学 --dry-run",
       "node sigma.cjs create-workspace 数学 --organization <organizationId> --dry-run",
       "node sigma.cjs create-workspace 数学 --yes --plan <planId> --operation-id <uuid>",
+    ],
+  },
+  batch: {
+    usage: `node sigma.cjs ${BATCH_SYNTAX}`,
+    summary: "共有教材の一括変更を計画し、計画ファイルの単位で反映・再開・取り消し・状態確認を行います。batch plan は共有教材を変更せず、入力 JSON から計画・下書き・計画ファイルを指定ディレクトリに作ります。batch status は読み取り専用です。反映前に data.targets・data.diff と各 draftFile の preview 結果を利用者に示して承認を得てから --yes を付け、--document <fileId> で1教材だけを対象にできます。batch apply・resume・undo と batch status は対応サーバーが必要で、apply・resume・undo は --yes を付けたときだけ書き込みます（--dry-run は使えません）。未対応のサーバーでは BATCH_UNSUPPORTED で止まり、書き込みません。一部失敗時は終了コード 1 で data.results に教材ごとの state と error を返すので、反映有無が不明なものは再送せず batch status で確認してください。計画ファイルと下書きには教材の内容が入るため、適切に保護してください。",
+    examples: [
+      "node sigma.cjs batch plan batch-input.json ./batch-plan",
+      "node sigma.cjs preview ./batch-plan/draft-<operationId>.json --pdf preview.pdf --png-dir ./pages",
+      "node sigma.cjs batch status ./batch-plan/plan-<planId>.json",
+      "node sigma.cjs batch apply ./batch-plan/plan-<planId>.json --yes",
+      "node sigma.cjs batch apply ./batch-plan/plan-<planId>.json --document <fileId> --yes",
     ],
   },
   local: localHelp,
@@ -382,6 +399,9 @@ const ORGANIZE_OPTION_NAMES = new Set([
 const CREATE_WORKSPACE_OPTION_NAMES = new Set([
   "help", "version", "profile", "state-dir", "organization", "operation-id", "yes", "dry-run", "plan",
 ]);
+const BATCH_ACTIONS = new Set(["apply", "resume", "undo", "status"]);
+const BATCH_CORE_OPTION_NAMES = new Set(["help", "version", "profile", "state-dir"]);
+const BATCH_ACTION_OPTION_NAMES = new Set([...BATCH_CORE_OPTION_NAMES, "document", "yes"]);
 
 /**
  * Resolves whether `argv` invokes the `mcp` subcommand using the exact same option definitions
@@ -468,7 +488,19 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     }
   }
 
-  if (command === "organize" || command === "create-workspace") {
+  if (command === "batch") {
+    if (argument !== "plan" && !BATCH_ACTIONS.has(argument ?? "")) return usage(BATCH_SYNTAX, "batch");
+    if (argument === "plan" ? positionals.length !== 4 : positionals.length !== 3) return usage(BATCH_SYNTAX, "batch");
+    const allowed = argument === "plan" ? BATCH_CORE_OPTION_NAMES : BATCH_ACTION_OPTION_NAMES;
+    const unsupported = Object.entries(values)
+      .filter(([name, value]) => value !== undefined && !allowed.has(name))
+      .map(([name]) => `--${name}`);
+    if (unsupported.length) {
+      return failed("INVALID_INPUT", `batch では ${unsupported.join("、")} を使えません。`, {
+        nextAction: "`node sigma.cjs help batch` で利用できるオプションを確認してください。変更操作は batch plan と batch status で確認し、--yes を付けたときだけ実行します（--dry-run は使いません）。",
+      });
+    }
+  } else if (command === "organize" || command === "create-workspace") {
     const allowed = command === "organize" ? ORGANIZE_OPTION_NAMES : CREATE_WORKSPACE_OPTION_NAMES;
     const unsupported = Object.entries(values)
       .filter(([name, value]) => value !== undefined && !allowed.has(name))
@@ -620,7 +652,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
       runClient(server, verb, args, values, () => usage(localHelp.usage, "local"), undefined, "ja", fileId));
   }
 
-  if (!["login", "status", "list", "search", "read", "tools", "call", "preview", "pdf", "mcp", "create", "create-folder", "organize", "create-workspace"].includes(command)) {
+  if (!["login", "status", "list", "search", "read", "tools", "call", "preview", "pdf", "mcp", "create", "create-folder", "organize", "create-workspace", "batch"].includes(command)) {
     return usage("--help");
   }
 
@@ -655,6 +687,52 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
   delete process.env[SIGMA_STUDIO_EXTERNAL_AGENT_ENV];
 
   const library = new SharedLibrary(userDataDir, agent);
+  if (command === "batch") {
+    if (argument === "plan") {
+      const inputFile = positionals[2];
+      const outputDir = positionals[3];
+      if (!inputFile || !outputDir || positionals.length !== 4) return usage(BATCH_SYNTAX, "batch");
+      let raw: string;
+      try {
+        raw = await readFile(inputFile, "utf8");
+      } catch {
+        return failed("INVALID_INPUT", `バッチ計画の入力ファイルを読めません: ${inputFile}`, {
+          nextAction: "入力 JSON ファイルのパスと読み取り権限を確認してください。",
+        });
+      }
+      let input: unknown;
+      try {
+        input = JSON.parse(raw);
+      } catch {
+        return failed("INVALID_INPUT", `バッチ計画の入力ファイルが JSON ではありません: ${inputFile}`, {
+          nextAction: "`node sigma.cjs help batch` の入力例を参考に、正しい JSON を指定してください。",
+        });
+      }
+      return ok({ data: await planBatch(library, input, outputDir) });
+    }
+    const manifestFile = positionals[2];
+    if (!argument || !BATCH_ACTIONS.has(argument) || !manifestFile || positionals.length !== 3) {
+      return usage(BATCH_SYNTAX, "batch");
+    }
+    if (argument !== "status" && values.yes !== true) {
+      return failed("CONFIRMATION_REQUIRED", `バッチ操作 ${argument} を実行するには --yes を指定してください。`, {
+        nextAction: "`node sigma.cjs batch plan` の計画と下書きを確認し、利用者の承認を得てから同じコマンドに --yes を付けて実行してください。",
+      });
+    }
+    const result = await runBatchAction(agent, identity, library, argument, manifestFile, {
+      yes: values.yes === true && values["dry-run"] !== true,
+      ...(values.document !== undefined ? { document: values.document.trim() } : {}),
+    });
+    if (!result.ok) {
+      const failedCount = result.results.filter((item) => !item.ok).length;
+      return failed("BATCH_FAILED", `バッチ操作に失敗した教材があります（${failedCount}/${result.results.length}件）。`, {
+        retryable: false,
+        data: result,
+        nextAction: "data.results の教材ごとの state と error を確認し、反映有無が不明な教材は再送せず `node sigma.cjs batch status <manifest.json>` で確認してください。",
+      });
+    }
+    return ok({ data: result });
+  }
   if (command === "search") {
     if (!argument) return usage(COMMAND_HELP.search.usage, "search");
     const progress = values.progress === true
