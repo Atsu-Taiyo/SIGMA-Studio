@@ -4,6 +4,7 @@ import { AlertTriangle, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { EMPTY_OVERLAY_SELECTION, BASE_EDITOR_FONT_SIZE } from "@/components/editor/editor-shell/constants";
+import { PrintedSurfaceContext } from "@/components/editor/overlay-canvas/printed-surface-context";
 import { PageCanvasEditor } from "@/components/editor/PageCanvasEditor";
 import { OverlayReferenceScopeContext } from "@/components/editor/page-canvas/overlay-reference-scope-context";
 import { PrintPaperShimmer } from "@/components/print/PrintPaperShimmer";
@@ -21,8 +22,11 @@ import {
   type SigmaDocument,
   type OutputProfileName,
 } from "@/features/document";
-import { getPrintableDocument } from "@/lib/print-renderer";
+import { isProblemDisplayFiltered, type ProblemDisplayFilter } from "@/features/rendering/core";
+import { readFigureProblems, type FigureProblem, type ReportedFigureProblem } from "@/lib/figure-problems";
+import { getPrintableDocument, hidesContent } from "@/lib/print-renderer";
 import { PRINT_PREPARATION_TIMEOUT_MS } from "@/lib/print-preparation";
+import { getProblemNumberMap } from "@/lib/problem-numbering";
 import { useCustomFonts } from "@/lib/use-custom-fonts";
 import { measurePerformance } from "@/lib/performance";
 
@@ -43,11 +47,18 @@ export interface PagedRenderStateSnapshot {
   pageWidthMm: number;
   pageHeightMm: number;
   state: PagedRenderState;
+  /** Figures that do not print as authored. The paper does not say so, so whoever exports it must. */
+  problems: readonly string[];
+  /** The material holds something these pages do not show (`hidesContent`). */
+  hidesContent: boolean;
 }
+
+const NO_PROBLEMS: readonly FigureProblem[] = [];
 
 export interface PagedRenderSurfaceProps {
   document: SigmaDocument;
   profile: OutputProfileName;
+  problemDisplay?: ProblemDisplayFilter;
   displayMode?: PagedRenderDisplayMode;
   onRenderStateChange?: (snapshot: PagedRenderStateSnapshot) => void;
   /** Hidden layout probes need the settled canvas, without one full DOM clone per page. */
@@ -65,6 +76,7 @@ export interface PagedRenderSurfaceProps {
 export function PagedRenderSurface({
   document: sourceDocument,
   profile,
+  problemDisplay,
   displayMode = "vertical",
   onRenderStateChange,
   measurementOnly = false,
@@ -75,8 +87,13 @@ export function PagedRenderSurface({
   const surfaceId = `pdf_surface_${reactSurfaceId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
   const printable = useMemo(
-    () => getPrintableDocument(sourceDocument, profile, t),
-    [sourceDocument, profile, t],
+    () => getPrintableDocument(sourceDocument, profile, t, problemDisplay),
+    [sourceDocument, profile, t, problemDisplay],
+  );
+  const contentHidden = useMemo(() => hidesContent(sourceDocument, printable, problemDisplay), [sourceDocument, printable, problemDisplay]);
+  const problemNumbers = useMemo(
+    () => problemDisplay && isProblemDisplayFiltered(problemDisplay) ? getProblemNumberMap(sourceDocument.content) : undefined,
+    [sourceDocument.content, problemDisplay],
   );
   // 図形の参照 (グラフの参照元の表) は、出力の設定で絞る前の文書から引く。生徒用で隠す解答の表も参照できる。
   const referenceScope = useMemo(() => getDocumentOverlayReferenceScope(sourceDocument), [sourceDocument]);
@@ -89,6 +106,7 @@ export function PagedRenderSurface({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const pagesRef = useRef<HTMLDivElement | null>(null);
   const [pageCount, setPageCount] = useState(0);
+  const [figureProblems, setFigureProblems] = useState(NO_PROBLEMS);
   const [preparationStage, setPreparationStage] = useState<"assets" | "layout" | "pages">("assets");
   const [state, setState] = useState<PagedRenderState>("pending");
   const [renderedDocument, setRenderedDocument] = useState<SigmaDocument | null>(null);
@@ -161,6 +179,8 @@ export function PagedRenderSurface({
       window.clearTimeout(deadlineTimer);
       cutSignature = signature;
       setPageCount(written);
+      const problems = measurementOnly ? NO_PROBLEMS : readFigureProblems(canvas, metrics);
+      setFigureProblems(problems.length > 0 ? problems : NO_PROBLEMS);
       setRevision((current) => current + 1);
       setRenderedDocument(printable);
       setState("ready");
@@ -283,6 +303,16 @@ export function PagedRenderSurface({
   }, [printable, retryRevision, measurementOnly]);
 
   const displayState = renderedDocument === printable ? state : "pending";
+  const reported = useMemo(
+    () => (displayState === "ready" ? figureProblems : NO_PROBLEMS).map(({ page, lastPage, place, message }): ReportedFigureProblem => {
+      const figure = place
+        ? t("figureProblems.numbered", { number: place.number, area: t(`figureProblems.area.${place.area}`) })
+        : t("figureProblems.only");
+      return { page, lastPage, text: t("figureProblems.onPage", { page, figure, message }) };
+    }),
+    [displayState, figureProblems, t],
+  );
+  const problems = useMemo(() => reported.map(({ text }) => text), [reported]);
 
   const retryPagination = () => {
     setPageCount(0);
@@ -298,8 +328,10 @@ export function PagedRenderSurface({
       pageCount: displayState === "ready" ? pageCount : 0,
       pageWidthMm: paper.widthMm,
       pageHeightMm: paper.heightMm,
+      problems,
+      hidesContent: contentHidden,
     });
-  }, [displayState, onRenderStateChange, pageCount, paper.heightMm, paper.widthMm, revision, surfaceId]);
+  }, [contentHidden, displayState, onRenderStateChange, pageCount, paper.heightMm, paper.widthMm, problems, revision, surfaceId]);
 
   return (
     <div
@@ -311,6 +343,7 @@ export function PagedRenderSurface({
       data-paged-surface-revision={revision}
       data-paged-surface-page-width-mm={paper.widthMm}
       data-paged-surface-page-height-mm={paper.heightMm}
+      data-paged-surface-problems={reported.length > 0 ? JSON.stringify(reported) : undefined}
     >
       <style>{`@media print { @page { size: ${paper.widthMm}mm ${paper.heightMm}mm; margin: 0; } }`}</style>
       {displayState === "pending" && (
@@ -335,10 +368,13 @@ export function PagedRenderSurface({
       {/* Rendered last so that clones resolve their own `url(#…)` references
         * before the staged copy's identical definitions. */}
       <div className="paged-surface-stage" ref={stageRef} aria-hidden="true">
+        <PrintedSurfaceContext.Provider value>
         <OverlayReferenceScopeContext.Provider value={referenceScope}>
         <PageCanvasEditor
           presentation="paged"
           document={printable}
+          problemDisplay={problemDisplay}
+          problemNumbers={problemNumbers}
           selectedId={null}
           selectedInlineMath={null}
           commentThreads={[]}
@@ -369,6 +405,7 @@ export function PagedRenderSurface({
           onOverlayActionHandled={noop}
         />
         </OverlayReferenceScopeContext.Provider>
+        </PrintedSurfaceContext.Provider>
       </div>
     </div>
   );

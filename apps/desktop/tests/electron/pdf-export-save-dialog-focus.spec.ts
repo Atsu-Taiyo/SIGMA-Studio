@@ -88,9 +88,14 @@ test("an added font does not stop the PDF export when the save dialog hands the 
       }) as typeof dialog.showSaveDialog;
     }, output);
     await preview.getByRole("button", { name: "PDF保存", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "PDFを保存しました" })).toBeVisible({ timeout: 60_000 });
-    await expect(preview.getByRole("alert")).toHaveCount(0);
+    const saved = page.getByRole("dialog", { name: "PDFを保存しました" });
+    await expect(saved).toBeVisible({ timeout: 60_000 });
     expect(readFileSync(output).subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    // The done dialog is a modal on top of the preview and hides it from the accessibility tree;
+    // closing it brings the preview back.
+    await saved.getByRole("button", { name: "閉じる", exact: true }).click();
+    await expect(preview).toBeVisible();
+    await expect(preview.getByRole("alert")).toHaveCount(0);
     // The preview the user approved is the one that was saved: it was never cut again.
     await expect(preview.locator(".paged-surface")).toHaveAttribute("data-paged-surface-revision", revision ?? "");
   });

@@ -183,3 +183,47 @@ test("typing (a) or (i) at the start of a line makes a numbered list", async () 
     rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
+
+test("typing ③ or picking ① ② ③ makes a circled list that saves and reopens", async () => {
+  const profile = mkdtempSync(path.join(tmpdir(), "sigma-list-circled-"));
+  const opened = await launchWithDocument(profile, indentDocument("丸数字の番号"));
+  const { fileId } = opened;
+  let { app, page } = opened;
+  try {
+    // 日本語入力のまま空白を打つと全角の空白になる。どちらでもリストになる。
+    await placeCaretAtEnd(page, "p_3");
+    await page.keyboard.press("Enter");
+    await page.keyboard.insertText("③");
+    await page.keyboard.insertText("　");
+    await page.keyboard.type("さん");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("よん");
+    await expect(page.locator('.page-flow ol[data-list-marker="circled"] > li')).toHaveCount(2);
+    await expect.poll(async () => (await savedLists(page, fileId)).map(({ markerStyle, start }) => ({ markerStyle, start })))
+      .toEqual([{ markerStyle: "paren", start: undefined }, { markerStyle: "circled", start: 3 }]);
+
+    // ツールバーの番号の形式から選ぶ。
+    await placeCaretAtEnd(page, "p_1");
+    await page.getByRole("button", { name: "番号付きリスト" }).click();
+    await page.getByRole("menuitem", { name: "① ② ③" }).click();
+    await expect.poll(async () => (await savedLists(page, fileId)).map((list) => list.markerStyle))
+      .toEqual(["circled", "paren", "circled"]);
+
+    await app.close();
+    ({ app, page } = await launch(profile));
+    await waitForDocument(page);
+    await expect(page.locator('.page-flow ol[data-list-marker="circled"] > li')).toHaveCount(3);
+    // ① の字下げの既定は 1. と同じ 1.25 字 (番号の左端が本文の左端に揃う幅)。
+    const indentEm = await page.evaluate(() => {
+      const list = document.querySelector<HTMLElement>('.page-flow ol[data-list-marker="circled"]')!;
+      const paragraph = document.querySelector('.page-flow [data-sigma-doc-id="p_2"]')!;
+      const scale = list.getBoundingClientRect().width / list.offsetWidth;
+      const fontSize = Number.parseFloat(getComputedStyle(list).fontSize) * scale;
+      return (list.querySelector("li")!.getBoundingClientRect().left - paragraph.getBoundingClientRect().left) / fontSize;
+    });
+    expect(indentEm).toBeCloseTo(1.25, 1);
+  } finally {
+    await app.close().catch(() => undefined);
+    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});

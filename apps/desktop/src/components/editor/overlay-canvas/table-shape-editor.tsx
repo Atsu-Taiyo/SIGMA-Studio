@@ -21,7 +21,7 @@ import  {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
+import { ContextMenu, ContextMenuItem, ContextMenuSeparator } from "@/components/ui/ContextMenu";
 import { FloatingEditorToolbar } from "./floating-editor-toolbar";
 
 import type { TextAlign } from "@/features/document";
@@ -1300,107 +1300,58 @@ export function OverlayTableShapeEditor({
           </div>
         </>
       )}
-      {activeContextMenu && typeof document !== "undefined" && createPortal((
-        <div
+      {activeContextMenu && (
+        <ContextMenu
           className="overlay-table-context-menu"
-          role="menu"
-          style={{ left: activeContextMenu.x, top: activeContextMenu.y }}
-          onPointerDown={(event) => event.stopPropagation()}
-          onContextMenu={(event) => event.preventDefault()}
+          point={activeContextMenu}
+          onClose={closeTableContextMenu}
         >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => insertContextColumn("left")}
-          >
-            {tShape("table.addColumnLeft")}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => insertContextColumn("right")}
-          >
-            {tShape("table.addColumnRight")}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => insertContextRow("above")}
-          >
-            {tShape("table.addRowAbove")}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => insertContextRow("below")}
-          >
-            {tShape("table.addRowBelow")}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="danger"
+          <ContextMenuItem onSelect={() => insertContextColumn("left")}>{tShape("table.addColumnLeft")}</ContextMenuItem>
+          <ContextMenuItem onSelect={() => insertContextColumn("right")}>{tShape("table.addColumnRight")}</ContextMenuItem>
+          <ContextMenuItem onSelect={() => insertContextRow("above")}>{tShape("table.addRowAbove")}</ContextMenuItem>
+          <ContextMenuItem onSelect={() => insertContextRow("below")}>{tShape("table.addRowBelow")}</ContextMenuItem>
+          {/* 消える行・列を表の上で示す。指を載せたときとキーで選んだときの両方。 */}
+          <ContextMenuItem
+            danger
             disabled={!canDeleteContextRows}
-            onPointerEnter={() => setDeletePreview("rows")}
+            onPointerEnter={() => { if (canDeleteContextRows) setDeletePreview("rows"); }}
             onPointerLeave={() => setDeletePreview(null)}
             onFocus={() => setDeletePreview("rows")}
             onBlur={() => setDeletePreview(null)}
-            onClick={deleteContextRows}
+            onSelect={deleteContextRows}
           >
             {tShape("table.deleteRows")}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="danger"
+          </ContextMenuItem>
+          <ContextMenuItem
+            danger
             disabled={!canDeleteContextColumns}
-            onPointerEnter={() => setDeletePreview("columns")}
+            onPointerEnter={() => { if (canDeleteContextColumns) setDeletePreview("columns"); }}
             onPointerLeave={() => setDeletePreview(null)}
             onFocus={() => setDeletePreview("columns")}
             onBlur={() => setDeletePreview(null)}
-            onClick={deleteContextColumns}
+            onSelect={deleteContextColumns}
           >
             {tShape("table.deleteColumns")}
-          </button>
+          </ContextMenuItem>
           {onCreateChart && (
             <>
-              <div className="overlay-table-context-menu-separator" role="separator" />
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
+              <ContextMenuSeparator />
+              <ContextMenuItem
+                onSelect={() => {
                   setContextMenu(null);
                   onCreateChart(shape.id);
                 }}
               >
                 {tShape("table.createChart")}
-              </button>
+              </ContextMenuItem>
             </>
           )}
-          <div className="overlay-table-context-menu-separator" role="separator" />
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => selectTableLinesFromContext("all")}
-          >
-            {tShape("table.selectAllLines")}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => selectTableLinesFromContext("outer")}
-          >
-            {tShape("table.selectOuterLines")}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => selectTableLinesFromContext("inner")}
-          >
-            {tShape("table.selectInnerLines")}
-          </button>
-        </div>
-      ), document.body)}
+          <ContextMenuSeparator />
+          <ContextMenuItem onSelect={() => selectTableLinesFromContext("all")}>{tShape("table.selectAllLines")}</ContextMenuItem>
+          <ContextMenuItem onSelect={() => selectTableLinesFromContext("outer")}>{tShape("table.selectOuterLines")}</ContextMenuItem>
+          <ContextMenuItem onSelect={() => selectTableLinesFromContext("inner")}>{tShape("table.selectInnerLines")}</ContextMenuItem>
+        </ContextMenu>
+      )}
       <table
         ref={tableElementRef}
         className="overlay-table-shape-table"

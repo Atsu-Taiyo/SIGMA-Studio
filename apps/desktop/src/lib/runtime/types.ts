@@ -78,6 +78,7 @@ export type WorkspaceInitializationResult =
   | { ok: false; ledgerError: LedgerSchemaFailure };
 
 export interface DocumentFileRecord {
+  readOnlyReason?: "unsupported-figures";
   fileId: string;
   document: SigmaDocument;
   metadata: DocumentMetadata;
@@ -96,6 +97,7 @@ export type DocumentLoadResult =
       ok: true;
       document: SigmaDocument;
       revision: number;
+      readOnlyReason?: "unsupported-figures";
       recoveryIssues: SigmaDocumentRecoveryIssue[];
       recoveryBackupPath?: string;
     }
@@ -115,6 +117,7 @@ export interface CreateDocumentInput {
 }
 
 export interface CreateFileFromDocumentInput {
+  unsupportedSource?: string;
   document: SigmaDocument;
   workspaceId?: string | null;
   folderId?: string | null;
@@ -124,6 +127,8 @@ export interface CreateFileFromDocumentInput {
 export interface WorkspaceSummary {
   sharingPending?: boolean;
   sharing?: LibrarySharingMetadata;
+  /** Made by the app for materials opened from public links. It and its folders cannot be shared. */
+  linkedMaterials?: true;
   id: string;
   name: string;
   createdAt: string;

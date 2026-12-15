@@ -3,7 +3,7 @@
 import { Inline, Inset } from "@/components/ui/layout";
 
 import { PersistentWorkspaceEditors, PersistentWorkspaceCanvas, usePersistentWorkspacePane, usePersistentPaneLifecycle, workspacePersistenceState } from "./editor-shell/persistent-workspace";
-import { EditorInputContext } from "./editor-input-context";
+import { EditorInputContext, OwnSurfacesContext } from "./editor-input-context";
 import { isTextPointerSelectionClick } from "@/components/editor/text-pointer-selection";
 import type { DocumentSessionHost } from "@/features/document-session/contracts";
 import { isDocumentWritable } from "@/features/document-session/writable";
@@ -15,6 +15,7 @@ import { useEditorHost } from "./editor-shell/editor-host";
 import type { AiEditAttachment,AiEditPreviewState,AiEditReference,AiEditShapeOnlyPreview,AiProposalApplyOutcome } from "./editor-shell/editor-host-contracts";
 import { EditorPrintPreview } from "./editor-shell/editor-print-preview";
 import { tAi,tEditor,tShape,tWorkspace } from "./editor-shell/editor-translations";
+import { writeToSession } from "./editor-shell/write-to-session";
 import { statusAfterTabRecord } from "./editor-shell/tab-record-status";
 import { sessionReadOnlyExtensions } from "./editor-shell/session-read-only-extensions";
 import { useAiInlineGeometry } from "./editor-shell/use-ai-inline-geometry";
@@ -25,6 +26,7 @@ import { useDesktopUpdateController } from "./editor-shell/use-desktop-update-co
 import { useDocumentBodyCommands } from "./editor-shell/use-document-body-commands";
 import { useDocumentPrintController } from "./editor-shell/use-document-print-controller";
 import { useShapeSelectionPdfExport } from "./editor-shell/shape-selection-pdf-export";
+import { useFigureCompatibility } from "./editor-shell/use-figure-compatibility";
 import { useDocumentRecovery } from "./editor-shell/use-document-recovery";
 import { useDocumentSearchCommands,useDocumentSearchState } from "./editor-shell/use-document-search";
 import { useProblemDisplayEditing } from "./editor-shell/use-problem-display-editing";
@@ -64,6 +66,10 @@ import { useRememberNewDocumentPageSetup } from "./editor-shell/new-document-pag
 import { useNewMaterialTargets } from "./editor-shell/use-new-material-targets";
 import type { CreatedMaterialNotice } from "./editor-shell/new-material-destination";
 import { NewMaterialCreatedDialog } from "./NewMaterialCreatedDialog";
+import { MaterialLinkFailureDialog } from "./MaterialLinkFailureDialog";
+import { ReferenceFailureDialog } from "./ReferenceFailureDialog";
+import { useDocumentReferences } from "./editor-shell/use-document-references";
+import type { MaterialLinkFailureNotice } from "./editor-shell/use-document-file-commands";
 export type { EmbeddedEditorHost } from "./editor-shell/document-lifecycle-types";
 
 import {
@@ -77,6 +83,8 @@ X,
 } from "lucide-react";
 import type { CSSProperties,MouseEvent,ReactNode,SetStateAction } from "react";
 import {
+lazy,
+Suspense,
 startTransition,
 useCallback,
 useEffect,
@@ -125,6 +133,7 @@ import { type WorkspacePaneHandoff,type WorkspacePaneView } from "@/components/e
 import { WorkspaceTabStrip } from "@/components/editor/WorkspaceTabStrip";
 import { OverlayImagePreviewContext } from "./overlay-canvas/image-preview-context";
 import { useTikzEditor } from "./tikz/use-tikz-editor";
+import { chemicalPayload } from "./chemistry/insertion";
 
 import { HeldBodySelectionOverlay } from "@/components/editor/editor-shell/HeldBodySelectionOverlay";
 import { useChromeHeldBodySelection } from "@/components/editor/editor-shell/use-chrome-held-body-selection";
@@ -163,6 +172,7 @@ import type { ShapeTypeChangeCommand } from "@/components/editor/overlay-canvas/
 import type { OverlayPoint,OverlayTool } from "@/components/editor/overlay-canvas/types";
 import {
 FLUSH_OVERLAY_CHANGES_EVENT,
+LEAVE_OVERLAY_EVENT,
 type OverlayActionRequest,
 type OverlayActionRequestInput,
 type OverlayArrangeAction,
@@ -174,6 +184,7 @@ type OverlayModeStatus,
 type OverlaySelectionStylePatch,
 type OverlaySelectionSummary,
 type PageLayoutChangeOptions,
+settleOwnSurfaces
 } from "@/components/editor/page-overlay-types";
 import {
 BODY_SELECTION_SHAPES_REQUEST_EVENT,
@@ -225,6 +236,8 @@ repairDuplicateTopLevelIds,
 type BoxedVariant,
 type CommentMutationPorts,
 type InlineNode,
+type OverlayAsset,
+type OverlayGraph3DShape,
 type OverlayShape,
 type PageLayout,
 type PageOverlay,
@@ -314,7 +327,6 @@ import type { LedgerSchemaFailure } from "@/lib/library-schema";
 import { buildOutlineNavigation } from "@/lib/outline-navigation";
 import { getSupportedOverlayImageFiles } from "@/lib/overlay-image-files";
 import { countPerformanceEvent,measurePerformance } from "@/lib/performance";
-import { DOCUMENT_REFERENCE_CANDIDATES_EVENT, referenceAt, type ReferenceCandidatesRequest } from "@/lib/document-reference";
 import { OPEN_LINK_REQUEST_EVENT, readOpenLinkRequest } from "@/lib/link-open-request";
 import { generateQrPngFile } from "@/lib/qr-code";
 import type { SigmaDocumentRecoveryIssue } from "@/lib/sigma-doc-schema";
@@ -380,6 +392,7 @@ scheduleEditorTabViewRestore,
 type EditorTabViewState,
 type ResolvedEditorTabViewState,
 } from "@/components/editor/editor-shell/editor-tab-view-state";
+import { followGraph3DPictures, storeGraph3DPicture } from "@/components/editor/editor-shell/graph3d-picture-document";
 import { handleHeadingCommandAutoNumbering } from "@/components/editor/editor-shell/heading-command";
 import {
 convertOverlayToWhiteboard,
@@ -458,6 +471,7 @@ const COMMENT_MUTATION_PORTS: CommentMutationPorts = {
   createId,
 };
 /** 図形の無い文書でも参照が変わらないよう固定 (memo依存の無駄な再計算を避ける)。 */
+const ChemicalStructureDialog = lazy(() => import("./chemistry/ChemicalStructureDialog"));
 const EMPTY_OVERLAY_SHAPES: OverlayShape[] = [];
 const EMPTY_RESULT_ONLY_TARGETS: HiddenDocumentTargets = { blockIds: new Set(), shapeIds: new Set() };
 const EMPTY_PROPOSAL_IDS: ReadonlySet<string> = new Set();
@@ -600,6 +614,7 @@ function canScrollWithin(
 }
 
 function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, renderSelectionActions, accountAction, commentIdentity, loadCommentMentionCandidates, loadCommentPeople, editorStore }: EditorShellProps & { editorStore: EditorStore }) {
+  const { assistance, chemicalInsertionEnabled = false } = useEditorHost();
   const {
     EMPTY_AI_LOCKED_TARGETS,
     AiEditPanel,
@@ -650,7 +665,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     resolveAiSurface,
     toggleSurface,
     runAiEditViaDesktopRuntime
-  } = useEditorHost().assistance;
+  } = assistance;
   const persistent = usePersistentWorkspacePane();
   const paneFocused = !persistent || persistent.workspace.isFocused(persistent.pane.id);
   const ownsWorkspaceInput = useCallback(() => !persistent || persistent.workspace.isFocused(persistent.pane.id), [persistent]);
@@ -738,6 +753,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const [workspaceReady, setWorkspaceReady] = useState(isEmbedded);
   /** 新規教材を作った直後に、作った場所を示すダイアログの中身。 */
   const [createdMaterialNotice, setCreatedMaterialNotice] = useState<CreatedMaterialNotice | null>(null);
+  /** 公開サイトのリンクで教材を開けなかった理由。 */
+  const [materialLinkFailure, setMaterialLinkFailure] = useState<MaterialLinkFailureNotice | null>(null);
   const [ledgerFailure, setLedgerFailure] = useState<LedgerSchemaFailure | null>(null);
   const [workspaceReloadNonce, setWorkspaceReloadNonce] = useState(0);
   const [loadingFileId, setLoadingFileId] = useState<string | null>(null);
@@ -782,6 +799,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     [activeFileId, documentMetadatas, sessionHost],
   );
   const awaitingSharedSession = activeFileShared && !documentSession;
+  const { warning: figureWarning, recordUnsupportedFile, isUnsupportedFile, confirmIncompleteCopy, notice: figureNotice, confirming: confirmingCopy } = useFigureCompatibility(activeFileId);
   const sessionWritable = useSyncExternalStore(
     listener => {
       const unsubscribeSession = documentSession?.subscribe(listener) ?? (() => {});
@@ -790,7 +808,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     },
     () => isDocumentWritable(sessionHost, activeFileId, activeFileShared),
     () => isDocumentWritable(sessionHost, activeFileId, activeFileShared),
-  );
+  ) && !figureWarning;
   useEffect(() => {
     if (!awaitingSharedSession || !workspaceReady) return;
     void sessionHost?.attachSession?.(activeFileId, true);
@@ -877,7 +895,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     : null;
   const versionHistoryPreviewActive = versionHistoryPreview !== null;
   // 共有教材の版を戻せるのは編集者以上 (見るのは全員)。ローカル教材の版はいつでも戻せる。
-  const versionHistoryCanRestore = !versionHistoryPreview?.shared || Boolean(documentSession?.versionHistory?.canRestore());
+  const versionHistoryCanRestore = !figureWarning && (!versionHistoryPreview?.shared || Boolean(documentSession?.versionHistory?.canRestore()));
   const versionHistoryPreviewDate = versionHistoryPreview
     ? new Intl.DateTimeFormat(getAppLocale(), { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
       .format(new Date(versionHistoryPreview.capturedAt))
@@ -975,6 +993,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const flushOverlayChanges = useCallback(() => {
     window.dispatchEvent(new CustomEvent(FLUSH_OVERLAY_CHANGES_EVENT));
   }, []);
+  const [ownSurfaces] = useState(() => new EventTarget());
+  // The same before this document may be closed or replaced.
+  const settleOverlayChanges = useCallback(() => {
+    flushOverlayChanges();
+    ownSurfaces.dispatchEvent(new CustomEvent(LEAVE_OVERLAY_EVENT));
+  }, [flushOverlayChanges, ownSurfaces]);
   // 断った入力の案内。AI の承認・取り消しは AI の文、ほかは差し替えの理由ごとの文 (MISS.md R36)。
   const replacementInputRefusedMessage = useCallback((reason: DocumentReplacementReason) => {
     if (reason === "aiEdit") return aiDocumentWriteInputRefusedMessage();
@@ -991,7 +1015,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // 変更口 (commitDocumentChange) は state ではなく `documentReplacementGate.lockReason()` を読む。
   const { gate: documentReplacementGate, lockReason: documentReplacementLock } = useDocumentReplacementGate({
     isComposing: isImeCompositionActive,
-    flushPendingEdits: flushOverlayChanges,
+    flushPendingEdits: settleOverlayChanges,
     announceRefusedInput: (reason) => {
       setSaveState("warning");
       setStatusMessage(replacementInputRefusedMessage(reason));
@@ -1020,7 +1044,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   }, []);
   const documentWriteBlocked = documentReplacementLock !== null || !sessionWritable;
   const sessionEditExtensions = useMemo(() => sessionWritable ? undefined
-    : sessionReadOnlyExtensions(t(awaitingSharedSession ? "collaboration.sessionOpening" : "collaboration.readOnlyDocument")), [awaitingSharedSession, sessionWritable, t]);
+    : sessionReadOnlyExtensions(figureWarning ?? t(awaitingSharedSession ? "collaboration.sessionOpening" : "collaboration.readOnlyDocument")), [figureWarning, awaitingSharedSession, sessionWritable, t]);
   const replacementLockExtensions = useDocumentReplacementLockExtensions(
     documentReplacementLock,
     replacementInputRefusedMessage,
@@ -1149,6 +1173,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const fileMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const insertMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const [problemLibraryOpen, setProblemLibraryOpen] = useState(false);
+  const [chemicalFileId, setChemicalFileId] = useState<string | null>(null);
   const aiMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const newDocButtonRef = useRef<HTMLButtonElement | null>(null);
   const newDocMenuCloseTimerRef = useRef<number | null>(null);
@@ -1718,6 +1743,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setDocumentMetadatas((current) => sameDocumentMetadatas(current, metadatas) ? current : metadatas);
   }, []);
 
+  // Inactive tabs show the shared catalog's names, which change after a rename, its retry, or someone else's edit.
+  useEffect(() => getDesktopBridge()?.sharedCatalog?.onChange?.(() => { void refreshDocumentMetadatas(); }), [refreshDocumentMetadatas]);
+
   // 承認/却下IPCが成功した proposalId の楽観的確定集合。IPC成功後も、watcher経由で遅れて届く
   // 再取得が (書き込み完了前に読んだ) 「まだ pending」のリストを返すことがあり、確定済みの
   // 提案カードが一瞬 pending に戻って見えるレースがあった。ここに載っているIDはプレビュー
@@ -1741,7 +1769,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   }, [refreshDocumentMetadatas, resetEditorDocument, saveWorkspaceState, setSaveState, setStatusMessage]);
 
   const rememberPristineDraft = useCallback((fileId: string, initial: SigmaDocument) => { untouchedNewDocumentsRef.current.set(fileId, initial); }, []);
-  const { documentOpenFailure, documentOpenFailureRef, applyDocumentOpenFailure, takeRecordedDocumentOpenFailure, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState, loadWorkspaceDocument: loadRecoveredWorkspaceDocument } = useDocumentRecovery({ announceRecovery, rememberPristineDraft, activateFailedDocument });
+  const { documentOpenFailure, documentOpenFailureRef, applyDocumentOpenFailure, takeRecordedDocumentOpenFailure, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState, loadWorkspaceDocument: loadRecoveredWorkspaceDocument } = useDocumentRecovery({ recordUnsupportedFile, announceRecovery, rememberPristineDraft, activateFailedDocument });
   // Opening a shared file makes main announce its session. Show the file only once that
   // session is attached, so its edits go to the session (journaled locally, sent when the
   // sync gets through) and never to a JSON copy that main rejects; the editor never flashes
@@ -1766,6 +1794,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     saveCurrentDocumentBeforeReplacement,
     attemptBoundarySave,
   } = useDocumentSaveBoundary({
+    isUnsupportedFile,
     documentSessionRef,
     setVersionHistoryWarnings,
     t,
@@ -1785,7 +1814,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     externalChangeFileIdsRef,
     mcpPreviewBusyRef,
     isCurrentDocumentDirty,
-    flushPendingEdits: flushOverlayChanges,
+    flushPendingEdits: settleOverlayChanges,
     isEmbedded,
     setSaveState,
     setStatusMessage,
@@ -1837,7 +1866,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     const candidates = Array.from(untouchedNewDocumentsRef.current.entries());
     for (const [fileId, initialDraft] of candidates) {
       const loaded = await loadDocumentByFileIdWithRecovery(fileId);
-      if (!loaded.ok || !isUntouchedNewDocument(initialDraft, loaded.document)) continue;
+      if (!loaded.ok || loaded.readOnlyReason || !isUntouchedNewDocument(initialDraft, loaded.document)) continue;
       if (fileId === activeFileIdRef.current && !isUntouchedNewDocument(initialDraft, documentRef.current)) continue;
 
       const metadata = (await listSavedDocuments()).find((item) => item.fileId === fileId);
@@ -1909,7 +1938,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const restoreWorkspaceTextSelection = useCallback((selection: TextFlowSelectionBookmark) => { textSelectionBookmarkRef.current = selection; }, []);
   const openDocumentInWorkspace = useWorkspaceDocumentNavigation({ openFileIds, workspaceReady, getActiveFileId: getActiveWorkspaceFileId, setLoadingFileId, runDocumentReplacement, rememberLeavingEditorTabViewState, loadWorkspaceDocument, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState, prepareIncomingEditorTabViewState, restoreTextSelection: restoreWorkspaceTextSelection, setOpenFileIds, setActiveFileId, saveWorkspaceState, refreshDocumentMetadatas, setSaveState, setStatusMessage });
 
-  const openSourceReferenceDocument = useCallback(async (params: { fileId: string; blockId?: string }) => {
+  /** False when the document could not be read. */
+  const openSourceReferenceDocument = useCallback(async (params: { fileId: string; blockId?: string }): Promise<boolean> => {
     const { fileId, blockId } = params;
 
     const revealReferencedLocation = (doc: SigmaDocument) => {
@@ -1926,10 +1956,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     if (fileId === activeFileIdRef.current) {
       revealReferencedLocation(documentRef.current);
       setStatusMessage(blockId?.trim() ? tEditor("status.showingSourceSpot") : tEditor("status.showingSourceDoc"));
-      return;
+      return true;
     }
 
     const nextOpenFileIds = uniqueStringIds([...openFileIds, fileId]);
+    let readable = true;
     setLoadingFileId(fileId);
     try {
       await runDocumentReplacement("open", async ({ save, replace }) => {
@@ -1948,6 +1979,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             await enterDocumentOpenFailureState(failure, nextOpenFileIds);
             return;
           }
+          readable = false;
           setSaveState("error");
           setStatusMessage(tEditor("status.openSourceFailed"));
           await refreshDocumentMetadatas();
@@ -1973,6 +2005,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         setStatusMessage(statusAfterTabRecord(recorded, blockId?.trim() ? tEditor("status.openedSourceSpot") : tEditor("status.openedSourceDoc"), tEditor));
         revealReferencedLocation(migrated);
       });
+      return readable;
     } finally {
       setLoadingFileId(null);
     }
@@ -2276,10 +2309,22 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     // `coalesce` folds derived overlay geometry into the preceding user edit.
     // This keeps automatic re-anchors and text auto-size corrections in the
     // same undo step as the deletion or text edit that caused them.
+    const followPictures = options?.coalesce ? followGraph3DPictures(current, next) : null;
     if (session) {
-      // The session decides what the document becomes; it may not be what the surface wrote.
-      documentWriteReport.markUnsettled();
-      next = session.change(current, next);
+      const written = writeToSession(session, current, next, {
+        derived: followPictures !== null,
+        report: documentWriteReport,
+        // What follows from an edit by itself (`coalesce`) is nothing that the user entered.
+        announce: options?.coalesce ? undefined : (message) => {
+          setSaveState("warning");
+          setStatusMessage(message);
+        },
+      });
+      if (!written) {
+        pendingTextHistorySelectionRef.current = undefined;
+        return false;
+      }
+      next = written;
     }
     if (!session && !options?.coalesce) {
       const pendingTextSelection = pendingTextHistorySelectionRef.current;
@@ -2294,6 +2339,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         metadata: { origin: "user" },
       }, options?.historyGroup ? { coalescingKey: options.historyGroup } : undefined);
     }
+    if (!session && followPictures) documentHistory.amend(followPictures);
     pendingTextHistorySelectionRef.current = undefined;
     const initialDraft = untouchedNewDocumentsRef.current.get(activeFileIdRef.current);
     if (initialDraft && !isUntouchedNewDocument(initialDraft, next)) {
@@ -2321,7 +2367,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       setPendingDeletion({ revision: deletionSeqRef.current, deletedIds });
     }
     return true;
-  }), [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, replacementInputRefusedMessage, setStatusMessage, t]);
+  }), [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, replacementInputRefusedMessage, setSaveState, setStatusMessage, t]);
 
   const materialLibrary = useMaterialLibraryController({
     documentRef,
@@ -2350,44 +2396,18 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     insertMaterialAt,
   } = materialLibrary;
 
-  useEffect(() => {
-    if (!editorCanvasElement) return;
-    const candidates = (event: Event) => {
-      if (!(event instanceof CustomEvent) || !(event.target instanceof Node) || !editorCanvasElement.contains(event.target)) return;
-      const request = event.detail as ReferenceCandidatesRequest;
-      request.candidates = [
-        ...documentMetadatas.filter(item => item.fileId !== activeFileId).map(item => ({ label: item.title, reference: { kind: "document" as const, id: item.fileId } })),
-        ...materials.map(item => ({ label: item.name, reference: { kind: "material" as const, id: item.id } })),
-      ];
-    };
-    const open = (event: Event) => {
-      if (event instanceof KeyboardEvent && event.key !== "Enter" && event.key !== " ") return;
-      if (!(event.target instanceof Element) || !editorCanvasElement.contains(event.target)) return;
-      const element = event.target.closest("[data-document-reference-id]");
-      const reference = element && referenceAt(element);
-      if (!reference) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (reference.kind === "document") void openSourceReferenceDocument({ fileId: reference.id });
-      else {
-        const material = materials.find(item => item.id === reference.id);
-        if (!material) { setStatusMessage(tEditor("reference.unavailable")); return; }
-        setMaterialSearch(material.name);
-        setMaterialLibraryOpen(true);
-      }
-    };
-    editorCanvasElement.addEventListener(DOCUMENT_REFERENCE_CANDIDATES_EVENT, candidates);
-    editorCanvasElement.addEventListener("click", open, true);
-    editorCanvasElement.addEventListener("keydown", open, true);
-    return () => {
-      editorCanvasElement.removeEventListener(DOCUMENT_REFERENCE_CANDIDATES_EVENT, candidates);
-      editorCanvasElement.removeEventListener("click", open, true);
-      editorCanvasElement.removeEventListener("keydown", open, true);
-    };
-  }, [editorCanvasElement, documentMetadatas, activeFileId, materials, openSourceReferenceDocument, setMaterialSearch, setMaterialLibraryOpen, setStatusMessage]);
+  const openReferencedMaterial = useCallback((name: string) => {
+    setMaterialSearch(name);
+    setMaterialLibraryOpen(true);
+  }, [setMaterialSearch, setMaterialLibraryOpen]);
+  const { referenceFailure, dismissReferenceFailure } = useDocumentReferences({
+    canvas: editorCanvasElement, documents: documentMetadatas, activeFileId, materials,
+    openDocument: openSourceReferenceDocument, openMaterial: openReferencedMaterial, refreshDocuments: refreshDocumentMetadatas,
+  });
 
   useLayoutEffect(() => { materialMenuCloseRef.current = () => setMaterialActionMenu(null); }, [setMaterialActionMenu]);
   const restoreDocumentVersion = async (version: VersionHistorySelection): Promise<DocumentVersionRestoreResult> => {
+    if (figureWarning) return { ok: false, error: figureWarning };
     if (version.shared) {
       // 共有教材の版は共有サーバーが戻す。戻した教材は新しい世代のセッションで届き、編集面はそれを読み直す。
       const history = documentSessionRef.current?.versionHistory;
@@ -2491,6 +2511,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   });
 
   const restoreDocumentHistory = useCallback((direction: "undo" | "redo") => {
+    if (!sessionWritableRef.current) return;
     const session = documentSessionRef.current;
     if (session) {
       // 共有セッションの巻き戻しは結果を先に覗けない。人が見えないもの (「適用後だけ」で隠した変更前) を
@@ -3177,10 +3198,18 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   };
 
   const updateOverlay = (overlay: PageOverlay, options?: OverlayChangeOptions) => writeOverlay(overlay, options);
+  const updateGraph3DPicture = useCallback((figure: OverlayGraph3DShape, picture: OverlayAsset | null): boolean => {
+    const next = storeGraph3DPicture(documentRef.current, figure, picture);
+    if (next === documentRef.current) return true;
+    // Nobody entered anything, so there is no refused input to tell of.
+    if (documentReplacementGate.lockReason()) return false;
+    return commitDocumentChange({ ...next, updatedAt: new Date().toISOString() }, { coalesce: true });
+  }, [commitDocumentChange, documentReplacementGate]);
   // Automatic re-anchor after a deletion: coalesce into the deletion's undo entry.
   const reanchorOverlay = (overlay: PageOverlay) => writeOverlay(overlay, { history: "coalesce" });
 
-  const { format: printFormat, previewOpen, setPreviewOpen, pdfExporting, exportedPdfPath, setExportedPdfPath, pdfExportError, dismissPdfExportError, printPreviewRenderState, setPrintPreviewRenderState, openPrintPreview, exportPdf, openPrintWindow } = useDocumentPrintController({
+  const { format: printFormat, previewOpen, setPreviewOpen, pdfExporting, exportedFile, setExportedFile, pdfExportError, dismissPdfExportError, printPreviewRenderState, setPrintPreviewRenderState, openPrintPreview, exportPdf, openPrintWindow } = useDocumentPrintController({
+    figureWarning: figureWarning ? tEditor("figureCopy.exportWarning") : null,
     isDesktopApp,
     isEmbedded,
     getDocument: getCurrentSessionDocument,
@@ -3197,7 +3226,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     isEmbedded,
     selection: overlaySelection,
     getDocument: getCurrentSessionDocument,
-    onExported: setExportedPdfPath,
+    onExported: setExportedFile,
   });
 
   const getActiveTextTarget = (): "document" | "overlay" | "comment" => {
@@ -3604,7 +3633,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     || ribbonBackstageOpen
     || commandPaletteOpen
     || versionHistoryPreviewActive
+    || confirmingCopy
     || createdMaterialNotice !== null
+    || materialLinkFailure !== null
+    || referenceFailure !== null
     || windowCloseSaveDialog !== null;
 
   useEffect(() => {
@@ -3853,6 +3885,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     deleteDocumentFromList,
     deleteActiveDocument
   } = useWorkspaceDocumentCommands({
+    recordUnsupportedFile,
+    confirmDuplicate: async fileId => {
+      if (isUnsupportedFile(fileId)) return confirmIncompleteCopy();
+      if (fileId === activeFileIdRef.current) return true;
+      const loaded = await loadDocumentByFileIdWithRecovery(fileId);
+      return loaded.ok && loaded.readOnlyReason ? confirmIncompleteCopy() : true;
+    },
     deleteAiDataForDocument,
     openFileIds,
     activeFileId,
@@ -3915,6 +3954,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     openImportDialog,
     openOtherImportDialog,
   } = useDocumentFileCommands({
+    recordUnsupportedFile,
+    confirmIncompleteCopy: figureWarning ? confirmIncompleteCopy : undefined,
     documentRef,
     exportDocument: async () => documentSessionRef.current?.exportDocument?.() ?? documentRef.current,
     embeddedHostRef,
@@ -3929,6 +3970,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setSaveState,
     setStatusMessage,
     announceRecovery,
+    showCreatedMaterialLocation: setCreatedMaterialNotice,
+    showMaterialLinkFailure: setMaterialLinkFailure,
     DOCUMENT_BLOCK_OPERATION_PORTS,
     tEditor
   });
@@ -4001,6 +4044,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     switchAwayFromDeletedFile,
   ]);
 
+  const titleBeforeEditRef = useRef<{ fileId: string; title: string } | null>(null);
   const updateMetadata = (metadata: SigmaDocument["metadata"]) => {
     commitDocumentChange((current) => ({
       ...current,
@@ -4009,11 +4053,23 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     }));
   };
 
+  const updateDocumentTitle = (title: string) => {
+    const fileId = activeFileIdRef.current;
+    const { metadata } = documentRef.current;
+    if (titleBeforeEditRef.current?.fileId !== fileId) titleBeforeEditRef.current = { fileId, title: metadata.title };
+    updateMetadata({ ...metadata, title });
+  };
+
   const commitDocumentTitle = async () => {
     const fileId = activeFileIdRef.current;
     const current = documentRef.current;
     const file = documentMetadatas.find((item) => item.fileId === fileId);
-    if (file && current.metadata.title !== file.title && isDocumentTitleExplicit(current.metadata.title)) {
+    const before = titleBeforeEditRef.current;
+    titleBeforeEditRef.current = null;
+    const renamed = before?.fileId === fileId && before.title !== current.metadata.title;
+    // Renamed in the library, a shared material is listed under another name than its title. Leaving the field with
+    // the title as it was must not number it: the catalog takes every change of the title as a rename.
+    if (file && (renamed || !file.sharing) && current.metadata.title !== file.title && isDocumentTitleExplicit(current.metadata.title)) {
       const title = availableDocumentTitle(current.metadata.title, documentMetadatas, { ...file, excludeFileId: fileId });
       if (title !== current.metadata.title) updateMetadata({ ...current.metadata, title });
     }
@@ -4130,12 +4186,15 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   };
 
   const handleVersionHistoryPreviewChange = useCallback((version: VersionHistorySelection | null) => {
+    // 版を見ている間は編集面を外す。教材を離れるときと同じく、待っている図形の編集と 3D 図の絵を先に片付ける。
+    // 隣に並ぶ教材は編集が続いているので、この教材の紙面だけに知らせる。
+    if (version) settleOwnSurfaces(ownSurfaces);
     setVersionHistoryRestoreError(null);
     setVersionHistoryConfirmingSharedRestore(false);
     setVersionHistoryPreviewState(version
       ? { fileId: activeFileIdRef.current, version }
       : null);
-  }, [setVersionHistoryRestoreError, setVersionHistoryPreviewState]);
+  }, [ownSurfaces, setVersionHistoryRestoreError, setVersionHistoryPreviewState]);
 
   // R2: clicking an in-body AI run-anchor widget for a background room should
   // bring that room's log into view — promote to the docked sidebar (works
@@ -4428,6 +4487,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     clock: DOCUMENT_BLOCK_OPERATION_PORTS, tRender: tE, tEditor,
   });
   const [titleInputFocused, setTitleInputFocused] = useState(false);
+  // A field disabled while it has the focus is left without a blur event.
+  const titleSession = titleInputFocused && !documentWriteBlocked ? documentSession : undefined;
+  useEffect(() => titleSession?.editTitle?.(), [titleSession]);
   const titleInputValue = titleInputFocused ? documentTitleInputValue(document.metadata.title) : documentTitleInputValue(document.metadata.title) || resolvedDocumentTitle;
   // 数式を含むタイトルは、非フォーカス時だけリッチ表示を入力欄に重ねる。この state は JSX でしか
   // 読まない — effect の依存に入力まわりの state を置くと「1 文字しか打てない」事故を再発させる。
@@ -4903,6 +4965,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       hasDocumentSession: Boolean(documentSession),
       activeMenu, aiDocumentWriteInProgress: documentWriteBlocked, colorStylePanel, document, getActiveTextTarget,
       imageInputRef, insertInlineMath, isDesktopApp, isEmbedded, runEditCommand, runOverlayCommand,
+      openChemicalStructure: chemicalInsertionEnabled ? () => setChemicalFileId(activeFileId) : undefined,
       // `saveState` / `statusMessage` は渡さない。打鍵のたびに動く値なので、
       // 購読は葉 (`SaveStatusIndicators`) に閉じ込めてある。
       setStatusMessage, shapeGallerySections, lineToolItems, t, toggleMenu,
@@ -4985,7 +5048,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       setTexCommandReferenceOpen, setTexEnvironmentSettingsOpen, setTitleInputFocused,
       settingsMenuButtonRef, showRichTitle,
       showTitleUpdateButton, titleInputValue, titleRichNodes, workspaceTabsRow,
-      titleUpdateButtonDisabled, toggleCommentsPanel, uiLayoutPreference, updateMetadata,
+      titleUpdateButtonDisabled, toggleCommentsPanel, uiLayoutPreference, updateDocumentTitle,
       updateUiLayoutPreference, versionHistoryOpen,
     },
     ribbon: {
@@ -5059,6 +5122,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
   return (
     <EditorInputContext.Provider value={ownsWorkspaceInput}>
+    <OwnSurfacesContext.Provider value={ownSurfaces}>
     <PreferredFontContext.Provider value={preferredFont}>
     <DocumentSessionContext.Provider value={documentSession}>
     <DocumentWritableContext.Provider value={sessionWritable}>
@@ -5086,6 +5150,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       <WebMcpBridge
         ref={webMcpBridgeRef}
         enabled={webMcpEnabled}
+        figureWarning={figureWarning}
         instructionScopeId={document.docId}
         getDocument={getWebMcpDocument}
         getRevision={getWebMcpRevision}
@@ -5396,6 +5461,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             onReplaceTextFlow={replaceTextFlow}
             onPageLayoutChange={updatePageLayout}
             onOverlayChange={updateOverlay}
+            onGraph3DPicture={documentReplacementLock ? undefined : updateGraph3DPicture}
             onOverlayImagesRequest={requestOverlayImages}
             materials={materials}
             onMaterialInsert={handleCanvasMaterialInsert}
@@ -5450,7 +5516,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
                   <span className="version-history-preview-meta">
                     <span>{versionHistoryPreview.label}</span>
                     <span>{t("versionHistory.readOnly")}</span>
-                    {!versionHistoryCanRestore && <span className="version-history-preview-note">{t("versionHistory.sharedRestoreNotAllowed")}</span>}
+                    {!versionHistoryCanRestore && <span className="version-history-preview-note">{figureWarning ?? t("versionHistory.sharedRestoreNotAllowed")}</span>}
                   </span>
                 </div>
                 <div className="version-history-preview-actions">
@@ -5683,6 +5749,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       {extensionImportBusy && !folderProgress && <ExtensionImportLoading />}
       {(folderProgress || folderResult) && <FolderImportDialog progress={folderProgress} result={folderResult} onClose={() => setFolderResult(null)} />}
 
+      {figureNotice}
       {!extensionImportBusy && importNotice !== null && (
         <ImportResultNotice issues={importNotice} onClose={() => setImportNotice(null)} />
       )}
@@ -5694,12 +5761,14 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         />
       )}
 
-      <EditorPrintPreview format={printFormat} previewOpen={previewOpen} document={document} renderState={printPreviewRenderState} pdfExporting={pdfExporting} exportError={pdfExportError} onDismissExportError={dismissPdfExportError} isDesktopApp={isDesktopApp} isEmbedded={isEmbedded} onRenderStateChange={setPrintPreviewRenderState} onExport={() => void exportPdf()} onOpenExternal={() => void openPrintWindow()} onClose={() => setPreviewOpen(false)} tE={tE} />
+      <EditorPrintPreview format={printFormat} previewOpen={previewOpen} document={document} problemDisplay={problemDisplayActive ? problemDisplay : undefined} renderState={printPreviewRenderState} pdfExporting={pdfExporting} exportError={pdfExportError} onDismissExportError={dismissPdfExportError} isDesktopApp={isDesktopApp} isEmbedded={isEmbedded} onRenderStateChange={setPrintPreviewRenderState} onExport={() => void exportPdf()} onOpenExternal={() => void openPrintWindow()} onClose={() => setPreviewOpen(false)} tE={tE} />
 
       {selectionPdfExport}
-      {exportedPdfPath && <PdfExportSuccessDialog format={printFormat} filePath={exportedPdfPath} onClose={() => setExportedPdfPath(null)} />}
+      {exportedFile && <PdfExportSuccessDialog format={printFormat} file={exportedFile} onClose={() => setExportedFile(null)} />}
 
       <NewMaterialCreatedDialog notice={createdMaterialNotice} onClose={() => setCreatedMaterialNotice(null)} />
+      <MaterialLinkFailureDialog failure={materialLinkFailure} onClose={() => setMaterialLinkFailure(null)} />
+      <ReferenceFailureDialog failure={referenceFailure} onClose={dismissReferenceFailure} />
 
       <DocumentLibraryDialog
         open={documentListOpen}
@@ -5755,6 +5824,24 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         <TexCommandReferenceDialog onClose={() => setTexCommandReferenceOpen(false)} />
       )}
       {tikzEditor.dialog}
+      {chemicalFileId === activeFileId && chemicalInsertionEnabled && !documentWriteBlocked && (
+        <Suspense fallback={null}>
+          <ChemicalStructureDialog
+            shared={activeFileShared || Boolean(documentSession)}
+            onClose={() => setChemicalFileId(null)}
+            onInsert={spec => {
+              setChemicalFileId(null);
+              const rect = editorCanvasRef.current?.getBoundingClientRect();
+              requestOverlayAction({
+                type: "pasteShapes", payload: chemicalPayload(spec),
+                centerAt: isWhiteboardDocument ? getWhiteboardViewportCenter() ?? undefined : undefined,
+                unbounded: isWhiteboardDocument,
+                pointerClient: rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : undefined,
+              });
+            }}
+          />
+        </Suspense>
+      )}
       {texEnvironmentSettingsOpen && (
         <TexEnvironmentSettingsDialog
           preamble={document.metadata.texPreamble}
@@ -5774,6 +5861,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     </DocumentWritableContext.Provider>
     </DocumentSessionContext.Provider>
     </PreferredFontContext.Provider>
+    </OwnSurfacesContext.Provider>
     </EditorInputContext.Provider>
   );
 }

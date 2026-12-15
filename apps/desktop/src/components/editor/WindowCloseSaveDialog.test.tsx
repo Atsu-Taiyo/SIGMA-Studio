@@ -52,7 +52,15 @@ async function renderDialog() {
       />,
     );
   });
+  // ModalFrame は次のフレームで初期の焦点 (「もう一度保存」) へ移す。
+  await act(async () => {
+    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+  });
   return { onRetry, onCloseWithoutSaving, onCancel };
+}
+
+function getDialog() {
+  return document.body.querySelector<HTMLElement>('[role="dialog"]');
 }
 
 function pressTab(shiftKey = false) {
@@ -67,7 +75,7 @@ function pressTab(shiftKey = false) {
 describe("WindowCloseSaveDialog", () => {
   it("makes the app shell inert and traps forward and backward tab navigation", async () => {
     await renderDialog();
-    const dialog = document.body.querySelector<HTMLElement>(".window-close-save-dialog");
+    const dialog = getDialog();
     const buttons = Array.from(dialog!.querySelectorAll<HTMLButtonElement>("button"));
     const cancel = buttons[0];
     const retry = buttons.at(-1);
@@ -83,7 +91,7 @@ describe("WindowCloseSaveDialog", () => {
 
   it("keeps all three portaled actions focusable and operable outside the inert shell", async () => {
     const { onRetry, onCloseWithoutSaving, onCancel } = await renderDialog();
-    const buttons = Array.from(document.body.querySelectorAll<HTMLButtonElement>(".window-close-save-dialog button"));
+    const buttons = Array.from(getDialog()!.querySelectorAll<HTMLButtonElement>("button"));
 
     expect(shell.hasAttribute("inert")).toBe(true);
     expect(buttons).toHaveLength(3);

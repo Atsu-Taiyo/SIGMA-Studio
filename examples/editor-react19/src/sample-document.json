@@ -736,9 +736,6 @@
         },
         {
           "id": "p_c60ce018-f7ea-48f1-b63c-40052aae1ef1",
-          "pagination": {
-            "breakBefore": "always"
-          },
           "type": "paragraph",
           "children": [
             {
@@ -787,9 +784,6 @@
     },
     {
       "id": "p_356f45fc-228f-4184-b47e-8aa6cd13afc6",
-      "pagination": {
-        "breakBefore": "always"
-      },
       "type": "paragraph",
       "children": []
     },
@@ -1059,9 +1053,6 @@
         },
         {
           "id": "p_5989f34c-c752-466c-9de7-bacf1c8bb51c",
-          "pagination": {
-            "breakBefore": "always"
-          },
           "type": "paragraph",
           "children": [
             {
@@ -1072,9 +1063,6 @@
         },
         {
           "id": "p_cfb53409-1b27-4edc-8a81-d5c502479118",
-          "pagination": {
-            "breakBefore": "always"
-          },
           "type": "paragraph",
           "children": [
             {

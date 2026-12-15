@@ -76,9 +76,14 @@ test("a PDF export that fails says why over the preview, and its retry saves the
 
     await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, output);
     await notice.getByRole("button", { name: "再試行" }).click();
-    await expect(page.getByRole("dialog", { name: "PDFを保存しました" })).toBeVisible({ timeout: 60_000 });
-    await expect(preview.getByRole("alert")).toHaveCount(0);
+    const saved = page.getByRole("dialog", { name: "PDFを保存しました" });
+    await expect(saved).toBeVisible({ timeout: 60_000 });
     expect(readFileSync(output).subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    // The done dialog is a modal on top of the preview and hides it from the accessibility tree;
+    // closing it brings the preview back, without the notice.
+    await saved.getByRole("button", { name: "閉じる", exact: true }).click();
+    await expect(preview).toBeVisible();
+    await expect(preview.getByRole("alert")).toHaveCount(0);
   } finally {
     await app.close();
     rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

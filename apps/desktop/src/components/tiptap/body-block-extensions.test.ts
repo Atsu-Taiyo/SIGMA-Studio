@@ -468,6 +468,19 @@ describe("ツールバーの blockStyle コマンド", () => {
     expect(editor.isActive("orderedList")).toBe(false);
   });
 
+  it("番号付き (①) を作り、保存される形に markerStyle: circled が残る", () => {
+    const editor = createBodyEditor([
+      { type: "paragraph", id: "p_1", children: [{ type: "text", text: "項目" }] },
+    ]);
+
+    expect(runBlockStyle(editor, "orderedListCircled")).toBe(true);
+    expect(editor.getAttributes("orderedList").markerStyle).toBe("circled");
+    expect(bodyBlocks(editor)).toEqual([expect.objectContaining({ type: "list", listType: "ordered", markerStyle: "circled" })]);
+    expect(editor.view.dom.querySelector("ol")?.getAttribute("data-list-marker")).toBe("circled");
+    expect(runBlockStyle(editor, "orderedListCircled")).toBe(true);
+    expect(editor.isActive("orderedList")).toBe(false);
+  });
+
   // `liftListItem` はリストの外では false を返す。Tiptap の chain は途中の false で
   // 中断しないので「本文」が見出しにも効く、という前提をここで固定する。
   it("「本文」は見出しからもリストからもコードからも素の段落へ戻す", () => {

@@ -18,6 +18,7 @@ import { useDocumentSnapshotSync } from "./overlay-canvas/use-document-snapshot-
 import { useOverlayExternalRequests } from "./overlay-canvas/use-external-requests";
 import { useOverlayGraphLabelController } from "./overlay-canvas/use-graph-label-controller";
 import { useOverlayGraphPicking } from "./overlay-canvas/use-graph-picking";
+import { useGraph3DPictureRequests } from "./overlay-canvas/graph3d-picture-requests";
 import { useOverlayGraph3DController } from "./overlay-canvas/use-graph3d-controller";
 import { useOverlayImageController } from "./overlay-canvas/use-image-controller";
 import { useOverlayImageImport } from "./overlay-canvas/use-image-import";
@@ -385,6 +386,9 @@ export default function OverlayCanvasEditorClient({
     seenDocumentSnapshotRef,
     reconciledDocumentSnapshotRef,
     overlayBaseRef,
+    aheadOfDocumentRef,
+    failedWrites,
+    setFailedWrites,
     onChangeRef,
     shapesRef,
     assetsRef,
@@ -708,7 +712,8 @@ export default function OverlayCanvasEditorClient({
   // 最後の固定先の計測 (本文側の実測か自前の計測)。畳んだブロックが最後に描かれていた場所の出どころ。
   const getLastDrawnBlockRects = useCallback(() => anchorMeasurementsRef.current.rects, []);
   const getPreservedShapeIds = useCallback(() => editPolicyPreservedShapeIdsRef.current, []);
-  const { queueOverlaySave, clearQueuedOverlaySave, commitOverlayChangeNow, flushOverlayChange, queueDirtyImageCropSave } = useOverlaySaveController({
+  const graph3DPictureRequests = useGraph3DPictureRequests();
+  const { queueOverlaySave, clearQueuedOverlaySave, commitOverlayChangeNow, hasUnsavedOverlayChange, flushOverlayChange, queueDirtyImageCropSave } = useOverlaySaveController({
     syncBlockAnchors,
     shapesRef,
     canvasRef,
@@ -723,11 +728,14 @@ export default function OverlayCanvasEditorClient({
     extensionsRef,
     lastEmittedSnapshotRef,
     overlayBaseRef,
+    aheadOfDocumentRef,
+    setFailedWrites,
     onChangeRef,
     imageCropDirtyRef,
     saveTimeoutRef,
     pendingOverlayHistoryRef,
-    pendingOverlaySaveHistoryGroupRef
+    pendingOverlaySaveHistoryGroupRef,
+    graph3DPictureRequests
   });
 
   const syncAnchoredShapesToRects = useCallback((
@@ -798,6 +806,8 @@ export default function OverlayCanvasEditorClient({
     reconciledDocumentSnapshotRef,
     lastEmittedSnapshotRef,
     overlayBaseRef,
+    aheadOfDocumentRef,
+    failedWrites,
     saveTimeoutRef,
     pendingOverlayHistoryRef,
     externalRevisionRef,
@@ -1236,7 +1246,7 @@ export default function OverlayCanvasEditorClient({
     y: clamp(point.y, 8, Math.max(8, window.innerHeight - 360)),
     shapeId,
   }), [setContextMenu]);
-  useOverlayExternalRequests({
+  const { settleSelectPointRequest } = useOverlayExternalRequests({
     handledActionRequestIdRef,
     duplicateSelectedShapes,
     deleteSelectedShapes,
@@ -1299,11 +1309,16 @@ export default function OverlayCanvasEditorClient({
     handleGraph3DObjectRotationChange,
     handleGraph3DObjectTransformChange,
     handleGraph3DPreviewReady,
+    isGraph3DPictureWanted,
   } = useOverlayGraph3DController({
     shapes,
     selectedIds,
+    editingShapeId,
+    pictureRequests: graph3DPictureRequests,
+    overlayBaseRef,
     shapesRef,
     assetsRef,
+    extensionsRef,
     setShapes,
     setAssets,
     explicitlySavedShapeStatesRef,
@@ -1311,6 +1326,8 @@ export default function OverlayCanvasEditorClient({
     canvasHeightRef,
     imageInsertGap: IMAGE_INSERT_GAP,
     queueOverlaySave,
+    commitOverlayChangeNow,
+    hasUnsavedOverlayChange,
     setSelectedShapeIds,
     transitionMode,
     tShape,
@@ -1691,6 +1708,7 @@ export default function OverlayCanvasEditorClient({
     getOpenStrokeShapeAtPoint,
     getEditableTextShapeAtPoint,
     setContextMenu,
+    settleSelectPointRequest,
     focusOverlayCanvas
   });
   const {
@@ -1726,6 +1744,7 @@ export default function OverlayCanvasEditorClient({
     onGraph3DObjectRotationChange: handleGraph3DObjectRotationChange,
     onGraph3DObjectTransformChange: handleGraph3DObjectTransformChange,
     onGraph3DPreviewReady: handleGraph3DPreviewReady,
+    isGraph3DPictureWanted,
     onTableChange: handleTableChange,
     onTableEditorFocus: handleTableEditorFocus,
     onTableFirstCellReady: handleTableFirstCellReady,
@@ -1823,6 +1842,7 @@ export default function OverlayCanvasEditorClient({
             externalRevision={appliedSnapshotRevision}
             selected={selectedIdSet.has(shape.id)}
             editing={editingShapeId === shape.id}
+            resizing={mode.id === "overlay.resize" && selectedIdSet.has(shape.id)}
             disableGraphCrop={Boolean(graphFillPickShapeId)}
             hideGraphAxes={initialOriginPickShapeId === shape.id}
             originPickPreview={visibleOriginPickPreview?.shapeId === shape.id ? visibleOriginPickPreview : null}
@@ -1969,10 +1989,11 @@ export default function OverlayCanvasEditorClient({
           </div>
         ), document.body)}
 
-        {contextMenu && contextMenuSelectionCount > 0 && typeof document !== "undefined" && createPortal((
+        {contextMenu && contextMenuSelectionCount > 0 && (
           <OverlayShapeContextMenu
             x={contextMenu.x}
             y={contextMenu.y}
+            onClose={() => setContextMenu(null)}
             canGroup={contextCanGroup}
             canUngroup={contextCanUngroup}
             canAlign={contextCanAlign}
@@ -2037,7 +2058,7 @@ export default function OverlayCanvasEditorClient({
             onSaveAsMaterial={onMaterialSaveRequest ? () => runContextMenuAction(onMaterialSaveRequest) : undefined}
             onExportPdf={onSelectionPdfExport ? () => runContextMenuAction(onSelectionPdfExport) : undefined}
           />
-        ), document.body)}
+        )}
 
       </div>
     </div>

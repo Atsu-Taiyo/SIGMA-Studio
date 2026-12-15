@@ -3,10 +3,12 @@ import { createBlankDocument } from "@/lib/blank-document";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool, type SigmaDocAgentDraftToolName } from "@/lib/ai/sigma-doc-agent-tools";
 import { cloneOverlayShapesForPaste, createOverlayClipboardPayload } from "@/lib/editor-clipboard";
+import { VALUE_REFERENCE_FIELDS } from "@/features/document/model/id-references";
 import { deriveChartData, normalizeOverlaySnapshot, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { buildInsertShape } from "@/components/editor/overlay-canvas/shapes/create-shape";
 import type { InsertTool } from "@/features/drawing";
 import { createId } from "@/lib/id";
+import { separateInsertedIds } from "./inserted-ids";
 import { repairIdsForSharing } from "./shareable-ids";
 import { collectIds, SharedDocument } from "./shared-document";
 import type { ObjectValue } from "./value";
@@ -151,6 +153,15 @@ const TEMPLATES: [string, (document: SigmaDocument) => SigmaDocument][] = [
   ...(["revolution", "surface", "tricylinder", "sphereTetrahedron"] as const).map((graph3dPreset) => [`a drawn 3D figure (${graph3dPreset})`, drawWith({ command: "graph3d", graph3dPreset })] as [string, (document: SigmaDocument) => SigmaDocument]),
   ...(["sine", "cosine", "quadratic", "line", "parametric", "numberLine"] as const).map((graphPreset) => [`a drawn graph (${graphPreset})`, drawWith({ command: "graph", graphPreset })] as [string, (document: SigmaDocument) => SigmaDocument]),
 ];
+
+/** `readGraph3DFigureSpec` reads a figure's parts under their earlier ids by this table, not by the rule of this file. */
+it("a figure's parts take along the references that the document's table says are the figure's own, and no other", () => {
+  const shape = { id: "figure", props: { part: { id: "part" }, ...Object.fromEntries([...VALUE_REFERENCE_FIELDS.own, "assetId", "previewAssetId", "sourceTableShapeId", "expression", "name"].map((field) => [field, "part"])) } };
+  const [written] = separateInsertedIds({}, { shapes: [shape] }, () => false, new Map()).shapes as unknown as [typeof shape];
+  const { part, ...fields } = written.props;
+  expect(part.id).toBe("figure_part");
+  expect(Object.keys(fields).filter((field) => (fields as Record<string, unknown>)[field] === "figure_part")).toEqual(VALUE_REFERENCE_FIELDS.own);
+});
 
 describe("two devices inserting into one shared document", () => {
   // A figure already on the page: the overlay exists on both devices before they write.

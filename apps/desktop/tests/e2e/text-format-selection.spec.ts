@@ -561,11 +561,13 @@ test("offers block actions from the body menu for selected text", async ({ page 
   await expect(contextMenu.getByRole("menuitem", { name: "ここを段組にする", exact: true })).toBeVisible();
   await expect(contextMenu.getByRole("menuitem", { name: "素材に追加", exact: true })).toBeVisible();
   await contextMenu.getByRole("menuitem", { name: "ここを段組にする", exact: true }).hover();
-  await expect(contextMenu.getByRole("menuitem", { name: "2段組", exact: true })).toBeVisible();
-  await expect(contextMenu.getByRole("menuitem", { name: "3段組", exact: true })).toBeVisible();
-  await expect(contextMenu.getByRole("menuitem", { name: "4段組", exact: true })).toBeVisible();
+  // サブメニューはメニューの外 (body) に開く。
+  const submenu = page.locator(".page-context-menu-submenu-panel");
+  await expect(submenu.getByRole("menuitem", { name: "2段組", exact: true })).toBeVisible();
+  await expect(submenu.getByRole("menuitem", { name: "3段組", exact: true })).toBeVisible();
+  await expect(submenu.getByRole("menuitem", { name: "4段組", exact: true })).toBeVisible();
 
-  await contextMenu.getByRole("menuitem", { name: "4段組", exact: true }).click();
+  await submenu.getByRole("menuitem", { name: "4段組", exact: true }).click();
   await expect.poll(async () => page.evaluate(() => {
     const raw = window.localStorage.getItem("sigma-studio:e2e-document");
     const document = raw ? JSON.parse(raw) as SigmaDocument : null;
@@ -630,7 +632,7 @@ test("wraps both selected paragraphs in a three-column layout section", async ({
 
   const menu = page.getByRole("menu", { name: "本文操作" });
   await menu.getByRole("menuitem", { name: "選択範囲を段組にする", exact: true }).hover();
-  await menu.getByRole("menuitem", { name: "3段組", exact: true }).click();
+  await page.locator(".page-context-menu-submenu-panel").getByRole("menuitem", { name: "3段組", exact: true }).click();
 
   await expect.poll(async () => page.evaluate(() => {
     const raw = window.localStorage.getItem("sigma-studio:e2e-document");

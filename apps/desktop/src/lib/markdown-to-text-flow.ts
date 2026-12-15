@@ -1,11 +1,19 @@
-import type { InlineNode, ListNode, TextMark } from "@/features/document";
+import {
+  CIRCLED_NUMBER_CHARACTER_CLASS,
+  circledNumberValue,
+  type InlineNode,
+  type ListNode,
+  type TextMark,
+} from "@/features/document";
 import { normalizeCodeLanguage } from "@/features/rendering/adapters";
 import type { TextFlowBlock } from "@/features/text-editing";
 import { createId } from "@/lib/id";
 
 const ATX_HEADING_PATTERN = /^ {0,3}(#{1,6})[\t ]+(.+?)\s*$/;
-/** groups: 1 indent, 2 marker, 3 `(n)` number, 4 `n.` / `n)` number, 5 item text. */
-const LIST_ITEM_PATTERN = /^(\s*)([-+*]|\((\d+)\)|(\d+)[.)])[\t ]+(.+?)\s*$/;
+/** groups: 1 indent, 2 marker, 3 `(n)` number, 4 `n.` / `n)` number, 5 `①` number, 6 item text. */
+const LIST_ITEM_PATTERN = new RegExp(
+  `^(\\s*)([-+*]|\\((\\d+)\\)|(\\d+)[.)]|(${CIRCLED_NUMBER_CHARACTER_CLASS}))[\\t ]+(.+?)\\s*$`,
+);
 
 interface MarkdownListItemLine {
   indent: number;
@@ -190,24 +198,26 @@ function matchHeading(line: string): { level: 1 | 2 | 3; text: string } | null {
 
 function matchListItem(line: string): MarkdownListItemLine | null {
   const match = line.replace(/\t/g, "    ").match(LIST_ITEM_PATTERN);
-  if (!match || !match[5].trim()) {
+  if (!match || !match[6].trim()) {
     return null;
   }
 
   const parenStart = match[3] ? Number(match[3]) : undefined;
   const decimalStart = match[4] ? Number(match[4]) : undefined;
-  const orderedStart = parenStart ?? decimalStart;
+  const circledStart = match[5] ? circledNumberValue(match[5]) ?? undefined : undefined;
+  const orderedStart = parenStart ?? decimalStart ?? circledStart;
+  const markerStyle = parenStart !== undefined ? "paren" as const : circledStart !== undefined ? "circled" as const : undefined;
   return {
     indent: match[1].length,
     listType: orderedStart === undefined ? "bullet" : "ordered",
-    ...(parenStart !== undefined ? { markerStyle: "paren" as const } : {}),
+    ...(markerStyle ? { markerStyle } : {}),
     ...(orderedStart !== undefined ? { start: orderedStart } : {}),
-    text: match[5].trim(),
+    text: match[6].trim(),
   };
 }
 
 /**
- * `(1)` と `1.` は同じ番号付きリストでもマーカーが違うので、混在したら別のリストに割る。
+ * `(1)`・`①`・`1.` は同じ番号付きリストでもマーカーが違うので、混在したら別のリストに割る。
  */
 function isSameListRun(itemLine: MarkdownListItemLine, run: MarkdownListRun): boolean {
   return itemLine.listType === run.listType && itemLine.markerStyle === run.markerStyle;

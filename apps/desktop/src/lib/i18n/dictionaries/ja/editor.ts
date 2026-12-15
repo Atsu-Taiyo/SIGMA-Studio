@@ -6,7 +6,17 @@
  * i18next のキー解決が途中で打ち切られて生キーが画面に出る (WI-4 で実測)。
  */
 export const editor = {
-  reference: {"choose": "教材・素材を参照", "document": "教材", "material": "素材", "empty": "見つかりません", "unavailable": "参照先の素材が見つかりません"},
+  reference: {"choose": "教材・素材を参照", "document": "教材", "material": "素材", "empty": "見つかりません",
+    failedTitle: "参照先を開けませんでした",
+    failure: {
+      signInRequired: "参照先は共有教材です。開くにはサインインが必要です。サインインしてから、もう一度開いてください。",
+      noAccess: "このアカウントでは、参照先の共有教材を開けません。共有されていないか、共有が終わっているか、削除されています。",
+      offline: "共有サーバーに接続できないため、参照先の共有教材を開けません。接続を確認して、もう一度開いてください。",
+      documentMissing: "参照先の教材が、この端末に見つかりません。削除されたか、ほかの端末だけにある教材です。共有した教材を選んで参照し直すと、ほかの端末でも開けます。",
+      materialMissing: "参照先の素材が、この端末に見つかりません。削除されたか、ほかの端末だけにある素材です。",
+      failed: "参照先の教材を読み込めませんでした。時間をおいて、もう一度開いてください。",
+    },
+  },
   problemLibrary: {
     provenance: "出典：りずりーの受験数学研究所 / {{url}}",
     categories: { integers: "整数", algebra: "数と式", geometry: "図形", complex: "複素数平面", calculus: "微積分", probability: "確率", sequences: "数列" },
@@ -472,6 +482,7 @@ export const editor = {
     paneLabel: "ペイン{{index}}",
     splitRight: "右に並べて開く",
     splitDown: "下に並べて開く",
+    tabMenu: "{{title}} のタブの操作",
     untitled: "無題の教材",
     aiEdit: "AI編集",
     close: "{{title}}を閉じる",
@@ -815,12 +826,36 @@ export const editor = {
       shell: "シェル",
     },
   },
+  figureCopy: {
+    exportWarning: "この版で表示できない図は書き出されません。すべての図を書き出すには Sigma Studio を更新してください。",
+    title: "一部の図を除いてコピーしますか？",
+    warning: "この版で表示できない図はコピーに含まれません。コピーは編集できます。元の教材にはすべての図が残ります。",
+    confirm: "図を除いてコピー",
+  },
   importNotice: {
     title: "取り込み結果",
     editableElements: "元のページ配置をもとに、文字・数式・表・図形を編集可能な要素として取り込んだ場合は、Ctrl（Macは⌘）+クリックで選び、文字や数式をダブルクリックすると編集できます。",
     compareLayout: "行間や改ページ位置が元と異なる場合があります。配布・印刷の前に原本と見比べてください。",
     incomplete: "再現できていない記号・図・書式があります。元の内容と見比べてからお使いください。",
     substitutedFonts: "次のフォントを代替しました。文字の形が元と異なります。",
+  },
+  // 公開サイトの「SIGMA Studio で開く」リンク (sigma-studio://open?url=…) で開けなかったとき。
+  materialLink: {
+    failedTitle: "教材を開けませんでした",
+    source: "配り元",
+    downloadHint: "サイトから教材ファイル（.sigma）をダウンロードし、ファイルを開いて使うこともできます。",
+    failure: {
+      invalid: "リンクの形が正しくありません。",
+      scheme: "安全な接続（https）で配られている教材だけを開けます。",
+      origin: "この配り元の教材は、リンクからは開けません。",
+      path: "リンクが教材ファイル（.sigma）を指していません。",
+      redirect: "教材の置き場所が、開けない場所へ移されていました。",
+      network: "配り元につながりませんでした。インターネットへの接続を確かめて、もう一度お試しください。",
+      notFound: "配り元に教材が見つかりませんでした。",
+      http: "配り元から教材を受け取れませんでした。しばらくしてから、もう一度お試しください。",
+      tooLarge: "教材ファイルが大きすぎます（上限は16MB）。",
+      format: "SIGMA Studio の教材ファイルとして読めませんでした。",
+    },
   },
   extensions: {
     folder: {

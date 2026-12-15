@@ -1,4 +1,5 @@
 import { followChart, separateInsertedIds } from "./inserted-ids";
+import { createCountedMarks, separateReferences } from "./repeated-references";
 import { isObject, type ObjectValue, type Value } from "./value";
 
 export interface ShareableIdRepair {
@@ -25,6 +26,7 @@ const RICH_CONTENT_KEYS = new Set(["content", "blocks", "children", "label"]);
  *   付けて振り直す。表の列・行は、その表のセル・罫線・連動するグラフの参照も合わせる。
  *
  * グラフの曲線や立体の部品の重なりは、共有中の挿入と同じ処理 (`separateInsertedIds`) で分ける。
+ * 本文の参照 (`reference`) の重なりは、共有中の編集と同じ処理 (`separateReferences`) で分ける。
  * 本文のブロックと図形そのものの ID は変えず、重なりが残れば共有は今までどおり始まらない。
  *
  * 新しい ID は元の値だけから決まる。main が共有を始める時と、その間に画面で起きた編集を送る時とで、
@@ -33,6 +35,7 @@ const RICH_CONTENT_KEYS = new Set(["content", "blocks", "children", "label"]);
 export function repairIdsForSharing(source: ObjectValue): ShareableIdRepair {
   if (!hasDuplicateIds(source)) return { document: source, references: 0, renamedIds: 0 };
   const document = structuredClone(source);
+  separateReferences({}, document, createCountedMarks());
   const references = rekeyExtensionReferences(document);
   const renamedIds = renameIdsInsideShapes(document);
   // What is left inside figures: the curves of two graphs, the parts of two 3D figures.

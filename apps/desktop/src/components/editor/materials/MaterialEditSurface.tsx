@@ -67,6 +67,8 @@ import {
   type EditableBlock,
 } from "@/lib/document-tree";
 import type { MaterialContent } from "@/types/material";
+import { requestGraph3DPictures, type Graph3DPictureRequests } from "@/components/editor/overlay-canvas/graph3d-picture";
+import { Graph3DPictureRequestsContext } from "@/components/editor/overlay-canvas/graph3d-picture-requests";
 import type { OverlayPoint, OverlayShape, OverlayTool } from "@/components/editor/overlay-canvas/types";
 import { useT } from "@/lib/i18n/react";
 import type { Translate } from "@/lib/i18n/translator";
@@ -158,6 +160,8 @@ export function MaterialEditSurface({
   const [overlayImageRequest, setOverlayImageRequest] = useState<OverlayImageRequest | null>(null);
   const [overlayActionRequest, setOverlayActionRequest] = useState<OverlayActionRequest | null>(null);
   const [selectPointRequest, setSelectPointRequest] = useState<OverlaySelectPointRequest | null>(null);
+  // The side panel edits a figure past its canvas, which still has to take the picture.
+  const [graph3DPictureRequests] = useState<Graph3DPictureRequests>(() => new Map());
   const overlayRequestIdRef = useRef(0);
   const contentLayerRef = useRef<HTMLDivElement | null>(null);
   const [contentLayerSize, setContentLayerSize] = useState({ width: DEFAULT_MATERIAL_CANVAS_WIDTH, height: 0 });
@@ -257,9 +261,11 @@ export function MaterialEditSurface({
   }, [content, onContentChange]);
 
   const updateShape = useCallback((shapeId: string, updater: (shape: OverlayShape) => OverlayShape) => {
-    onContentChange(updateMaterialContentShape(content, shapeId, updater));
+    const { overlaySnapshot, ...next } = updateMaterialContentShape(content, shapeId, updater);
+    const shapes = requestGraph3DPictures(content.overlaySnapshot, overlaySnapshot.shapes, overlaySnapshot.assets, graph3DPictureRequests);
+    onContentChange({ ...next, overlaySnapshot: { ...overlaySnapshot, shapes } });
     setOverlayExternalRevision((current) => current + 1);
-  }, [content, onContentChange]);
+  }, [content, graph3DPictureRequests, onContentChange]);
 
   const deleteShape = useCallback((shapeId: string) => {
     onContentChange({
@@ -304,7 +310,10 @@ export function MaterialEditSurface({
 
   return (
     <div className="material-edit-layout" role="group" aria-label={t("asset.editTitle", { replace: { title } })}>
-      <div className="material-edit-stage">
+      {/* 本文と図を編集する面 (道具のツールバーと紙面)。ここで押した Esc は面の中の操作 (図中の文字の編集を終える・
+          メニューを閉じるなど) に使い、包むダイアログは閉じない。図形の道具を選んだ後は焦点がツールバーにあるので、
+          ツールバーも含める。 */}
+      <div className="material-edit-stage" data-owns-escape="">
         <MaterialToolbar
           activeOverlayTool={activeOverlayTool}
           overlayInteractionEnabled={overlayInteractionEnabled}
@@ -383,6 +392,7 @@ export function MaterialEditSurface({
                 }}
                 aria-label={tShape("material.surfaceAria", { replace: { status: tShape(`mode.${overlayModeStatus?.labelId ?? DEFAULT_OVERLAY_MODE_STATUS_LABEL_ID}`) } })}
               >
+                <Graph3DPictureRequestsContext.Provider value={graph3DPictureRequests}>
                 <OverlayCanvasEditor
                   externalRevision={overlayExternalRevision}
                   overlay={overlay}
@@ -422,6 +432,7 @@ export function MaterialEditSurface({
                   syncBlockAnchors={false}
                   onChange={updateOverlay}
                 />
+                </Graph3DPictureRequestsContext.Provider>
               </div>
             </div>
           </div>
@@ -836,6 +847,7 @@ function getMaterialShapeLabel(shape: OverlayShape, tShape: Translate<"shape">):
   if (shape.type === "graph3dShape") return tShape("shapeKind.graph3dPlain");
   if (shape.type === "tableShape") return tShape("shapeKind.tablePlain");
   if (shape.type === "chartShape") return tShape("shapeKind.chartPlain");
+  if (shape.type === "chemicalStructureShape") return tShape("shapeKind.chemicalStructure");
   if (shape.type === "group") return shape.props.name || tShape("shapeKind.group");
   return tShape("shapeKind.generic");
 }

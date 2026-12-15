@@ -22,6 +22,7 @@ import { describeFailure, withServerFailure } from "./server-failure";
 import type { SharedLibrary } from "./shared-library";
 
 const READ_TOOLS = new Set([
+  "search_chemical_structures", "get_chemical_structure",
   "list_local_documents",
   "read_local_document",
   "get_edit_context",
@@ -38,7 +39,8 @@ const DESKTOP_EDIT_TOOLS = new Set([
   "insert_material", "insert_generated_image", "update_generated_image", "propose_visual_edit_session",
 ]);
 
-const IntentSchema = z.object({ proposalId: z.string().min(1), epoch: z.number().int().positive() });
+/** `note`: what the answer to the write says of it besides. */
+const IntentSchema = z.object({ proposalId: z.string().min(1), epoch: z.number().int().positive(), note: z.string().optional() });
 type Intent = z.infer<typeof IntentSchema>;
 const UTC_MINUTE_MS = 60_000;
 const MAX_DATE_MS = 8.64e15;
@@ -61,6 +63,12 @@ async function loadIntent(file: string): Promise<Intent | null> {
   }
 }
 
+export function isPublicDocumentTool(name: string, writable: boolean) {
+  return READ_TOOLS.has(name) || LOCAL_OUTPUT_TOOLS.has(name) || (
+    writable && isWriteCapableMcpToolName(name) && !DESKTOP_EDIT_TOOLS.has(name)
+  );
+}
+
 export function sharedTools(
   library: SharedLibrary,
   identity: AgentIdentity,
@@ -70,10 +78,12 @@ export function sharedTools(
   const proposals = new LocalMcpEditProposalStore(library.profile);
   const translate = createCurrentLocaleTranslator("error");
   return {
-    isToolAvailable: (name) => READ_TOOLS.has(name) || LOCAL_OUTPUT_TOOLS.has(name) || (
-      identity.access === "write" && isWriteCapableMcpToolName(name) && !DESKTOP_EDIT_TOOLS.has(name)
-    ),
+    isToolAvailable: (name) => isPublicDocumentTool(name, identity.access === "write"),
     runTool: async (name, args, execute) => {
+      if (name === "insert_chemical_structure" || name === "update_chemical_structure") {
+        return toolFailure({ code: "INVALID_INPUT", message: createCurrentLocaleTranslator("chrome")("collaboration.chemicalStructureUnsupported"),
+          retryable: false, nextAction: "手元の教材で実行してください。" });
+      }
       const result = await trackServerFailures(async (lastFailure) => withServerFailure(
         await library.run(async () => READ_TOOLS.has(name) || LOCAL_OUTPUT_TOOLS.has(name) ? execute() : writeTool(name, args, execute))
           .catch((error: unknown) => withToolErrorHandling(async () => { throw error; })),
@@ -137,7 +147,8 @@ export function sharedTools(
         (proposal.status !== "pending" && proposal.status !== "approved"))) {
         throw new Error("共有教材の状態が変わりました。最新の状態を読み直してから編集してください。");
       }
-      if (proposal?.status === "approved") return completed(fileId, proposal.appliedOperationId, proposal.changedIds);
+      let note = intent?.note;
+      if (proposal?.status === "approved") return completed(fileId, proposal.appliedOperationId, proposal.changedIds, note);
 
       const cooldownUntil = await readRetryAt(cooldownFile);
       if (cooldownUntil > Date.now() && cooldownUntil <= MAX_DATE_MS) return approvalLimitFailure(cooldownUntil);
@@ -150,8 +161,9 @@ export function sharedTools(
         proposal = await proposals.findCurrentPendingProposal({ fileId, runId });
         if (!proposal) return result;
 
+        note = readFormattingNote(result);
         await captureSharedProposal(library.profile, proposal, base.document, async () => true);
-        await durableWrite(intentFile, JSON.stringify({ proposalId: proposal.proposalId, epoch: base.epoch } satisfies Intent));
+        await durableWrite(intentFile, JSON.stringify({ proposalId: proposal.proposalId, epoch: base.epoch, note } satisfies Intent));
       }
 
       let limited: { retryAt: number; refused: Refused } | undefined;
@@ -187,17 +199,17 @@ export function sharedTools(
           ? "共有教材が編集中に変わったため競合しました。最新の状態を読み直してください。"
           : `${outcome?.error ?? "共有教材に変更を反映できませんでした。"} 状態を確認するには同じ引数で再実行してください。`);
       }
-      return completed(fileId, outcome.proposal.appliedOperationId, outcome.proposal.changedIds);
+      return completed(fileId, outcome.proposal.appliedOperationId, outcome.proposal.changedIds, note);
     } finally {
       await lock.release();
     }
   }
 
-  async function completed(fileId: string, operationId: string | undefined, changedIds: string[]) {
+  async function completed(fileId: string, operationId: string | undefined, changedIds: string[], note: string | undefined) {
     const { revision, epoch } = await library.snapshot(fileId);
     return withToolErrorHandling(async () => ({
       ok: true,
-      message: operationId ? "共有教材に変更を反映しました。" : "共有教材に未反映の差分はありません。",
+      message: operationId ? ["共有教材に変更を反映しました。", note].filter(Boolean).join(" ") : "共有教材に未反映の差分はありません。",
       operationId: operationId ?? null,
       changedIds,
       fileId,
@@ -235,6 +247,12 @@ export function sharedPdfExport(library: SharedLibrary, locale: AppLocale) {
       throw error;
     }
   };
+}
+
+/** What a write says of formatting that went with the text it took away. */
+export function readFormattingNote({ structuredContent }: CallToolResult): string | undefined {
+  const data = isObject(structuredContent) && isObject(structuredContent.data) ? structuredContent.data : undefined;
+  return typeof data?.formattingNote === "string" ? data.formattingNote : undefined;
 }
 
 /** The server's refusal of this call (not given when an earlier refusal still holds). */

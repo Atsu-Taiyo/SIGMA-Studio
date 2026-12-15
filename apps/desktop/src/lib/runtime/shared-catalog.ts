@@ -28,6 +28,16 @@ export interface SharedCatalogStatus {
   revision: number;
   error?: string;
   capabilities?: ServerCollaborationCapabilities;
+  /** The titles of shared materials the server does not have, the latest last. */
+  unsharedTitles?: UnsharedTitle[];
+}
+/** A title a material has on this device and the shared catalog does not. Main keeps it; a window only shows it. */
+export interface UnsharedTitle {
+  nodeId: string;
+  title: string;
+  /** `failed`: the server did not take it, or may not have. `denied`: this account may not rename the material. */
+  state: "failed" | "denied";
+  retrying: boolean;
 }
 export interface CatalogMember {
   userId: string;
@@ -45,6 +55,8 @@ export interface CatalogSharingDetails {
   members: CatalogMember[];
 }
 export interface SharedCatalogBridge {
+  /** Sends the title the material has now, for one of `unsharedTitles`. */
+  retryTitle?(nodeId: string): Promise<void>;
   searchOverview?(): Promise<import("./types").WorkspaceOverview>;
   openLink?(target: SharedTargetRef): ReturnType<SharedCatalogBridge["join"]>;
   billing(action: "checkout" | "portal"): Promise<void>;

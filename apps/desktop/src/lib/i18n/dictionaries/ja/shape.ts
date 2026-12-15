@@ -6,6 +6,14 @@
  * 生キーが画面に出る (WI-4 で実測)。
  */
 export const shape = {
+  chemistry: {
+    add: "入れる",
+    search: "物質名・別名・分子式で検索",
+    placeholder: "物質名・別名・分子式で検索（例：フェノール）",
+    templates: "ひな形から選ぶ",
+    results: "候補から選ぶ",
+    empty: "該当する構造式がありません。別の名前や分子式で検索してください。",
+  },
   whiteboardBackground: {
     aria: "キャンバスの背景",
     grid: "方眼",
@@ -20,7 +28,8 @@ export const shape = {
   validation: {
     inlineFormatRange: "書式を変更する範囲が不正です。",
     inlineReplaceRange: "本文を置き換える範囲が不正です。",
-    inlineMathPartialRange: "数式の一部だけを置き換えることはできません。",
+    inlineMathPartialRange: "数式の途中は指定できません。数式全体を含む範囲か、数式の前か後ろを指定してください。",
+    inlineReferenceMath: "数式には参照を付けられません。数式を含まない文字の範囲を指定してください。",
     unsafeFontFamily: "このフォント指定は使用できません。",
     fontSizeRange: "文字サイズは0より大きい512pt以下で指定してください。",
     boxedPaddingRange: "囲みの上下余白は0以上100以下で指定してください。",
@@ -204,6 +213,7 @@ export const shape = {
     "functions": "関数",
     "sigma-limit": "シグマ・極限 ほか",
     "combinatorics": "順列・組合せ",
+    "chemistry": "化学反応式",
     "arrows": "矢印",
     "scripts": "上付き・下付き ほか添え字",
     "fractions-roots": "分数・ルート",
@@ -486,6 +496,7 @@ export const shape = {
     graph3dPlain: "3D教材",
     tablePlain: "表",
     chartPlain: "データグラフ",
+    chemicalStructure: "化学構造式",
     generic: "図形",
     rectangle: "四角形",
     ellipse: "楕円",
@@ -568,9 +579,21 @@ export const shape = {
     planeRequired: "平面が指定されていません",
     sceneBuildFailed: "3D形状を計算できませんでした",
   },
+  graph3dStill: {
+    part: "「{{name}}」", separator: "・", andMore: "{{parts}}ほか{{count}}個",
+    oldPicture: "前に保存した絵を使っています", blank: "空欄になっています",
+    redraw: "編集画面でその図を選ぶと、描き直した絵に替わります。", redrawChanged: "編集画面でその図を変えると、描き直した絵に替わります。", compare: "今の図と合っているか確かめてください。",
+    tooDense: "細かすぎて描けないため、{{outcome}}。{{remedy}}",
+    failed: "描けなかったため、{{outcome}}。{{remedy}}",
+    rough: "{{parts}}の形が正しく描けていません。{{remedy}}",
+    unseen: "{{parts}}は、何も写っていません。式に合う点が範囲の中に無いか、小さすぎて描けなかった可能性があります。編集画面でその図を選んで確かめてください。",
+    unseenKept: "{{parts}}は、描き直しても何も写らないため、{{outcome}}。式に合う点が範囲の中に無いか、小さすぎて描けなかった可能性があります。式と範囲を確かめてください。",
+    missing: "{{parts}}は、計算できないため描かれていません（{{reason}}）。",
+    missingKept: "{{parts}}を計算できないため、{{outcome}}（{{reason}}）。式を確かめてください。",
+  },
   graph3d: {
     menuSettings: "3D教材の設定…", previewFileName: "3D教材プレビュー.png", animationFileName: "3D教材アニメーション.png",
-    animationExportName: "3Dアニメーション.{{extension}}", previewWaiting: "プレビュー更新待ち", aria: "3D教材",
+    animationExportName: "3Dアニメーション.{{extension}}", earlierPicture: "変更前の絵", aria: "3D教材",
     previewAria: "3D教材のプレビュー",
     interactiveAria: "3D教材。立体をクリックすると操作軸が表示されます。円弧で回転、軸線のどこを掴んでも移動、軸端の◆で拡大縮小できます。Shiftを押しながら回転すると15度刻みになります",
     interactionHelp: "立体をクリック: 操作軸 · 円弧: 回転（Shiftで15°） · 軸線: 移動 · ◆: 拡縮 · 余白: 視点",

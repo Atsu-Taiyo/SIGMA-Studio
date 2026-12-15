@@ -2,7 +2,8 @@
    項目のホバー (とキーボードの現在位置) は `surface-muted`。高さは Radix が測った使える高さまで。
 
    既定の見た目は `:where()` で詳細度を 0 にしてある。画面ごとの className (例: チャットの
-   `.ai-chat-model-menu-item` の3列の並び) が、CSS の読み込み順に関係なく上書きできる。 */
+   `.ai-chat-model-menu-item` の3列の並び) が、CSS の読み込み順に関係なく上書きできる。
+   右クリックメニュー (`ContextMenu`) も同じ DropdownMenu の上にあり、同じ面と項目を使う。 */
 :where(.content) {
   z-index: var(--z-modal-nested);
   box-sizing: border-box;
@@ -39,6 +40,40 @@
 :where(.item[data-disabled]) {
   color: var(--text-disabled);
   cursor: default;
+}
+
+/* 右クリックメニューの項目 (`ContextMenuItem`) のアイコン・文言・ショートカット。アイコンは文字と同じ色で、
+   無効・削除の項目では一緒に色が変わる。 */
+:where(.icon) {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+:where(.text) {
+  min-width: 0;
+}
+
+:where(.shortcut) {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding-left: var(--space-md);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+}
+
+/* 削除などの取り消しにくい操作。文字とアイコンを `danger`、ホバーとキーボードの現在位置を `danger-soft` にする。
+   無効のときはほかの項目と同じ `text-disabled`。 */
+:where(.item.danger) {
+  color: var(--danger);
+}
+
+:where(.item.danger[data-highlighted]) {
+  background: var(--danger-soft);
+}
+
+:where(.item.danger[data-disabled]) {
+  color: var(--text-disabled);
 }
 
 :where(.indicator) {

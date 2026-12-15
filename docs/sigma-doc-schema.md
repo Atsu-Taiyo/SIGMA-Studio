@@ -321,7 +321,8 @@ interface ParagraphNode extends BaseNode {
 type OrderedListMarkerStyle =
   | "decimal" | "paren"
   | "parenLowerAlpha" | "parenUpperAlpha"
-  | "parenLowerRoman" | "parenUpperRoman";
+  | "parenLowerRoman" | "parenUpperRoman"
+  | "circled";
 
 interface ListNode extends BaseNode {
   type: "list";
@@ -346,7 +347,7 @@ interface ListItemNode {
 
 `children` は項目の先頭段落、`align` はその段落の文字揃えです。同じマーカーの下に続く本文は `continuations` に通常の段落または見出しとして保持するため、段落ごとに異なる文字揃えを指定できます。入れ子リストは `nested` に `ListNode[]` として保持します。Tiptapの `bulletList` / `orderedList` / `listItem` は編集用の内部表現であり、保存時はこのSigmaDoc構造へ変換します。
 
-`markerStyle` は `listType: "ordered"` の番号マーカーの見せ方だけを表します。未指定は `"decimal"`（`1.`）、`"paren"` は `(1)`、`"parenLowerAlpha"` / `"parenUpperAlpha"` は `(a)` / `(A)`、`"parenLowerRoman"` / `"parenUpperRoman"` は `(i)` / `(I)` 形式です。未知の値は読み込み時に `"decimal"` へ落ちます。構造は通常の番号付きリストのままなので、`listType === "ordered"` を見ている処理はそのまま動きます。マーカーの描画は `apps/desktop/src/app/document-surface.css` の `@counter-style` 1箇所だけが出典で、編集画面・印刷・PDF・埋め込みビューアすべてがそこを読みます。`"bullet"` では無視されます。
+`markerStyle` は `listType: "ordered"` の番号マーカーの見せ方だけを表します。未指定は `"decimal"`（`1.`）、`"paren"` は `(1)`、`"parenLowerAlpha"` / `"parenUpperAlpha"` は `(a)` / `(A)`、`"parenLowerRoman"` / `"parenUpperRoman"` は `(i)` / `(I)`、`"circled"` は `①` 形式です。Unicode の丸数字は `㊿` (50) までなので、`"circled"` の 51 以降は丸の無い数字 (`51`) で描きます (書式なしテキストへの書き出しも同じ)。未知の値は読み込み時に `"decimal"` へ落ちます。構造は通常の番号付きリストのままなので、`listType === "ordered"` を見ている処理はそのまま動きます。マーカーの描画は `apps/desktop/src/app/document-surface.css` の `@counter-style` 1箇所だけが出典で、編集画面・印刷・PDF・埋め込みビューアすべてがそこを読みます。`"bullet"` では無視されます。
 
 `indentEm` はリストの字下げで、項目の文字が始まる位置をリストの左端からの字数 (em) で表します。マーカーはこの線の左にぶら下がります。0〜8 の 0.25 刻みで、未指定はマーカー形式ごとの既定（マーカーの左端が本文の左端に揃う幅。箇条書き 1、`1.` 1.25、`(1)`・`(a)` 1.75、`(A)`・`(i)` 2、`(I)` 2.25）です。入れ子のリストはそれぞれ親項目の文字の線から測った自分の値を持ちます。範囲外の値は読み込み時に未指定へ落ちます。
 
@@ -990,7 +991,7 @@ interface OverlayStorageAssetRef {
 
 ## Overlay Shape Reference
 
-現行の `OverlayShape` は次の10種です。
+現行の `OverlayShape` の種類を示します。
 
 | type | use |
 | --- | --- |
@@ -1003,7 +1004,19 @@ interface OverlayStorageAssetRef {
 | `image` | 画像asset |
 | `callout` | 吹き出し |
 | `graph2dShape` | 2Dグラフ |
+| `graph3dShape` | 立体 |
+| `chartShape` | データグラフ |
+| `chemicalStructureShape` | 化学構造式（読み取りと表示に対応。挿入は後続の変更で対応） |
 | `tableShape` | 表、増減表 |
+
+### Chemical Structure Shape
+
+`props.w` と `props.h` は用紙上での表示寸法です。`props.spec` の
+[`ChemicalStructureSpec`](../apps/desktop/src/features/document/model/chemical-structure.ts)
+は版1で、原寸の左上を原点とし、右・下を正とする CSS px で位置を持ちます。
+拡大縮小は外枠にだけ適用します。部品は図の中で一意な `key` を持ち、
+図の外からは図の `id` と部品の `key` の組で指します。共有時に文書全体の実体と
+扱われる `id` を部品には使いません。版1に欄を追加するときは省略可能にし、未知の欄も保存します。
 
 ### Group Shape
 

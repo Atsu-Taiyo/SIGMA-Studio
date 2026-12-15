@@ -49,3 +49,33 @@ describe("mounted workspace document lifecycle", () => {
     expect(workspace.panes).not.toContain(b);
   });
 });
+describe("body-level grid placement", () => {
+  function placedGrid() {
+    const workspace = new PersistentWorkspace();
+    workspace.initialize();
+    const shell = document.createElement("div");
+    shell.className = "app-shell";
+    const main = document.createElement("main");
+    const slot = document.createElement("div");
+    slot.getBoundingClientRect = () => new DOMRect(10, 20, 300, 400);
+    main.append(slot);
+    shell.append(main);
+    document.body.append(shell);
+    return { workspace, shell, main, slot, grid: workspace.gridRoot! };
+  }
+  it("makes the grid inert only while the Backstage covers the body, not while a dialog isolates <main>", () => {
+    const { workspace, shell, main, slot, grid } = placedGrid();
+    // Backstage は .app-shell に印を付け、<main> を inert にする。
+    shell.dataset.backstageOpen = "true";
+    main.inert = true;
+    workspace.placeGrid(slot);
+    expect(grid.inert).toBe(true);
+    // 印刷プレビューなどの背面の隔離も <main> に inert を付ける。body の子のこの枠は、その間ダイアログ側で隔離される。
+    delete shell.dataset.backstageOpen;
+    workspace.placeGrid(slot);
+    expect(grid.inert).toBe(false);
+    expect(grid.style.left).toBe("10px");
+    workspace.disposeFrame();
+    shell.remove();
+  });
+});

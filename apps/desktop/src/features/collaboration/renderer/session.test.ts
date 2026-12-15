@@ -1,5 +1,9 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { pruneUnusedOverlayAssets, type OverlayGraph3DShape, type OverlayImageShape, type SigmaDocument } from "@/features/document";
+import { createGraph3DSpecPreset } from "@/features/drawing";
 import { createBlankDocument } from "@/lib/blank-document";
+import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
+import { createTranslator } from "@/lib/i18n";
 import { SharedDocument } from "../model/shared-document";
 import { richText } from "../model/rich-text";
 import type { ObjectValue } from "../model/value";
@@ -8,6 +12,8 @@ import { SharedDocument as SharedDocument0547 } from "../../../../tests/fixtures
 import type { CollaborationBridge } from "../model/bridge";
 import { fitPresenceStateToWireBudget, RendererDocumentSession } from "./session";
 import { MAX_PRESENCE_MESSAGE_BYTES } from "../model/presence";
+import { methanol } from "../../../../tests/helpers/chemistry";
+import { DocumentChangeRefused } from "@/features/document-session/contracts";
 
 const sessions: RendererDocumentSession[] = [];
 afterEach(() => {
@@ -15,6 +21,28 @@ afterEach(() => {
   vi.useRealTimers();
 });
 const imageSource = "data:image/png;base64,iVBORw0KGgo=";
+
+it.each(["body", "header", "footer"])("refuses a pasted chemical structure in the %s before changing local state", async region => {
+  const document = createBlankDocument();
+  const peer = new SharedDocument();
+  peer.initialize(JSON.parse(JSON.stringify(document)), { sharedDocumentId: "shared", epoch: 1 });
+  const update = vi.fn();
+  const session = new RendererDocumentSession(
+    { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(peer.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
+    { update, presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+  );
+  sessions.push(session);
+  peer.destroy();
+  const before = session.project();
+  const after = structuredClone(before);
+  const layout = after.pageLayout!;
+  const target = region === "body" ? layout : region === "header" ? layout.header! : layout.footer!;
+  target.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [methanol] } };
+  expect(() => session.change(before, after)).toThrow(DocumentChangeRefused);
+  await Promise.resolve();
+  expect(session.project()).toEqual(before);
+  expect(update).not.toHaveBeenCalled();
+});
 
 it("follows local forward/reverse selections through peer edits, queued composition and echoes", () => {
   const document = createBlankDocument();
@@ -54,6 +82,68 @@ it("follows local forward/reverse selections through peer edits, queued composit
     receive(() => text.delete(3, 3));
     expect(session.getSelection()).toEqual({ anchor: point(3), head: point(3) });
   } finally { peer.destroy(); }
+});
+
+it("asks for the selection right before a peer's edit and an undo, and applies them even when that fails", () => {
+  const document = createBlankDocument();
+  document.content = [{ type: "paragraph", id: "p1", children: [{ type: "text", text: "abcDEFghi" }] }];
+  const peer = new SharedDocument();
+  peer.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+  const session = new RendererDocumentSession(
+    { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(peer.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
+    { update: vi.fn(async () => {}), presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+  );
+  sessions.push(session);
+  const text = richText(peer.getRichFragment("p1", "children")!);
+  const type = (letter: string) => {
+    const vector = peer.vector();
+    peer.doc.transact(() => text.insert(0, letter));
+    session.receive({ type: "update", fileId: "file", epoch: 1, update: toBase64(peer.difference(vector)), identity: { actorId: "peer", operationId: letter, kind: "manual" } });
+  };
+  const shown = () => (session.project().content[0] as { children: { text: string }[] }).children.map((child) => child.text).join("");
+  const point = (offset: number) => ({ blockId: "p1", offset });
+  const reports: string[] = [];
+  let offset = 3;
+  const stop = session.subscribeBeforeUpdate(() => {
+    reports.push(shown());
+    session.setSelection({ anchor: point(offset), head: point(offset + 3) });
+  });
+  try {
+    session.setSelection({ anchor: point(0), head: point(9) });
+    type("X");
+    expect(reports).toEqual(["abcDEFghi"]);
+    expect(session.getSelection()).toEqual({ anchor: point(4), head: point(7) });
+
+    // Held back while text is being converted, and asked for when it is taken in.
+    session.composition(true);
+    type("Y");
+    expect(reports).toHaveLength(1);
+    offset = 4;
+    session.composition(false);
+    expect(reports).toEqual(["abcDEFghi", "XabcDEFghi"]);
+    expect(session.getSelection()).toEqual({ anchor: point(5), head: point(8) });
+
+    const before = session.project();
+    const after = structuredClone(before);
+    after.content = [{ type: "paragraph", id: "p1", children: [{ type: "text", text: "own YXabcDEFghi" }] }];
+    session.change(before, after);
+    offset = 9;
+    session.restore("undo");
+    expect(reports.at(-1)).toBe("own YXabcDEFghi");
+    expect(shown()).toBe("YXabcDEFghi");
+    expect(session.getSelection()).toEqual({ anchor: point(5), head: point(8) });
+
+    stop();
+    const reported = vi.fn();
+    vi.stubGlobal("queueMicrotask", reported);
+    session.subscribeBeforeUpdate(() => { throw new Error("the surface is gone"); });
+    type("Z");
+    expect(shown()).toBe("ZYXabcDEFghi");
+    expect(reported).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+    peer.destroy();
+  }
 });
 
 it("keeps what a peer types at either edge of a selection across paragraphs outside it, in both directions", () => {
@@ -442,6 +532,275 @@ it("selectively reverts a named AI transaction while retaining newer local and p
   expect(await session.restoreOperations(["proposal"])).toBe(false);
   expect(update).toHaveBeenCalled();
   shared.destroy();
+});
+describe("the picture of a 3D figure, which comes after its change", () => {
+  const spec = createGraph3DSpecPreset("revolution", buildGraph3DPresetNames(createTranslator("ja", "shape")));
+  /** A part has an id of its own in the whole document. */
+  const specOf = (id: string) => JSON.parse(JSON.stringify(spec).replaceAll('"id":"', `"id":"${id}_`)) as typeof spec;
+  type Layer = Record<string, [showGrid: boolean, picture?: string]>;
+  /** The document with these figures as given, and the others as they are. A picture has an id of its own, and goes with the last shape that shows it. */
+  const withFigures = (document: SigmaDocument, layer: Layer, newId?: string): SigmaDocument => {
+    const snapshot = document.pageLayout?.overlay?.overlaySnapshot;
+    const shapes = new Map((snapshot?.shapes ?? []).map((shape) => [shape.id, shape as OverlayGraph3DShape]));
+    const assets = { ...snapshot?.assets };
+    for (const [id, [showGrid, picture]] of Object.entries(layer)) {
+      const src = `sigma-doc-storage://${picture}`;
+      const assetId = Object.values(assets).find(({ props }) => props.src === src)?.id ?? newId ?? `picture-${crypto.randomUUID()}`;
+      if (picture) assets[assetId] ??= { id: assetId, type: "image", props: { w: 160, h: 120, name: "図", src, isAnimated: false, mimeType: "image/png", fileSize: 3 } };
+      shapes.set(id, {
+        id, type: "graph3dShape", x: 0, y: 0,
+        props: { w: 160, h: 120, spec: { ...specOf(id), view: { ...spec.view, showGrid } }, ...(picture ? { previewAssetId: assetId } : {}) },
+      });
+    }
+    const overlaySnapshot = pruneUnusedOverlayAssets({ version: 1, shapes: [...shapes.values()], assets });
+    return { ...document, pageLayout: { ...document.pageLayout!, overlay: { overlaySnapshot } } };
+  };
+
+  function open(layer: Layer) {
+    const document = withFigures({ ...createBlankDocument("最初"), content: [{ id: "p1", type: "paragraph", children: [{ type: "text", text: "本文" }] }] }, layer);
+    const shared = new SharedDocument();
+    shared.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+    return openOn(shared, document);
+  }
+
+  /** A device that has the document open. */
+  function openOn(shared: SharedDocument, document: SigmaDocument) {
+    const session = new RendererDocumentSession(
+      { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(shared.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
+      { update: vi.fn(async () => {}), presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+    );
+    sessions.push(session);
+    const read = (): [title: string, layer: Layer] => {
+      const { metadata, pageLayout } = session.project();
+      const { shapes, assets } = pageLayout!.overlay!.overlaySnapshot!;
+      return [metadata.title, Object.fromEntries((shapes as OverlayGraph3DShape[]).map(({ id, props }) => {
+        const src = assets[props.previewAssetId ?? ""]?.props.src;
+        return [id, src ? [props.spec.view.showGrid, src.replace("sigma-doc-storage://", "")] : [props.spec.view.showGrid]];
+      }))];
+    };
+    const change = (change: { title?: string; layer?: Layer }, options?: { derived: boolean }) => {
+      const before = session.project();
+      const titled = change.title === undefined ? before : { ...before, metadata: { ...before.metadata, title: change.title } };
+      session.change(before, change.layer ? withFigures(titled, change.layer) : titled, options);
+      // As when the next change comes long after this one.
+      if (!options) session["undo"].stopCapturing();
+    };
+    /** A change the user approved, which main writes and sends back. */
+    const approve = (layer: Layer, pictureId?: string) => {
+      shared.applyUpdate(session.shared.snapshot(), "sync");
+      const before = shared.project();
+      const vector = shared.vector();
+      shared.change(before, JSON.parse(JSON.stringify(withFigures(session.project(), layer, pictureId))) as ObjectValue);
+      session.receive({ type: "update", fileId: "file", epoch: 1, update: toBase64(shared.difference(vector)), identity: { actorId: "self", operationId: "approval", kind: "ai" }, approvalIds: ["proposal"] });
+    };
+    return {
+      session, read, edit: change, approve,
+      /** Another device that opens the document as it is. */
+      join: () => openOn(shared, document),
+      /** Takes in what `device` has written. */
+      follow: (device: { session: RendererDocumentSession }) => session.receive({
+        type: "update", fileId: "file", epoch: 1, update: toBase64(device.session.shared.difference(session.shared.vector())),
+        identity: { actorId: "peer", operationId: crypto.randomUUID(), kind: "manual" },
+      }),
+      imageIds: () => Object.keys(session.project().pageLayout!.overlay!.overlaySnapshot!.assets),
+      take: (layer: Layer) => change({ layer }, { derived: true }),
+      undo: () => { expect(session.restore("undo")).not.toBeNull(); return read(); },
+      redo: () => { expect(session.restore("redo")).not.toBeNull(); return read(); },
+    };
+  }
+
+  it("is taken back with that change, and with nothing that was done since", () => {
+    const { edit, take, read, undo, redo, session } = open({ a: [true, "a1"], b: [true, "b1"] });
+    edit({ layer: { a: [false, "a1"] } });
+    edit({ layer: { b: [false, "b1"] } });
+    edit({ title: "Z" });
+    take({ a: [false, "a2"] });
+    take({ b: [false, "b2"] });
+    const last = { a: [false, "a2"], b: [false, "b2"] };
+    expect(read()).toEqual(["Z", last]);
+    for (let round = 0; round < 2; round += 1) {
+      expect(undo()).toEqual(["最初", last]);
+      expect(undo()).toEqual(["最初", { a: [false, "a2"], b: [true, "b1"] }]);
+      expect(undo()).toEqual(["最初", { a: [true, "a1"], b: [true, "b1"] }]);
+      expect(session.restore("undo")).toBeNull();
+      expect(redo()).toEqual(["最初", { a: [false, "a2"], b: [true, "b1"] }]);
+      expect(redo()).toEqual(["最初", last]);
+      expect(redo()).toEqual(["Z", last]);
+      expect(session.restore("redo")).toBeNull();
+    }
+  });
+
+  it("finds the change again once it was undone and redone, and keeps what can be redone", () => {
+    const { edit, take, read, undo, redo } = open({ a: [true, "a1"] });
+    edit({ layer: { a: [false, "a1"] } });
+    edit({ title: "Z" });
+    undo();
+    undo();
+    expect(redo()).toEqual(["最初", { a: [false, "a1"] }]);
+    take({ a: [false, "a2"] });
+    expect(read()).toEqual(["最初", { a: [false, "a2"] }]);
+    expect(redo()).toEqual(["Z", { a: [false, "a2"] }]);
+    expect(undo()).toEqual(["最初", { a: [false, "a2"] }]);
+    expect(undo()).toEqual(["最初", { a: [true, "a1"] }]);
+  });
+
+  it("gives way to the one of a change that is done again", () => {
+    const { edit, take, undo, redo } = open({ a: [true, "a1"] });
+    edit({ layer: { a: [false, "a1"] } });
+    take({ a: [false, "a2"] });
+    expect(undo()).toEqual(["最初", { a: [true, "a1"] }]);
+    // As when the figure is opened and gets a picture that moves.
+    take({ a: [true, "moving"] });
+    for (let round = 0; round < 2; round += 1) {
+      expect(redo()).toEqual(["最初", { a: [false, "a2"] }]);
+      expect(undo()).toEqual(["最初", { a: [true, "moving"] }]);
+    }
+  });
+
+  it("is no step when nothing this session did changed the figure", () => {
+    const { edit, take, read, undo, session } = open({ a: [true], b: [true, "b1"] });
+    take({ a: [true, "a1"] });
+    expect(session.restore("undo")).toBeNull();
+    edit({ title: "Z" });
+    take({ a: [true, "a2"] });
+    expect(read()).toEqual(["Z", { a: [true, "a2"], b: [true, "b1"] }]);
+    expect(undo()).toEqual(["最初", { a: [true, "a2"], b: [true, "b1"] }]);
+    expect(session.restore("undo")).toBeNull();
+  });
+
+  it("leaves the one that two figures had to each of them, whichever picture comes first", () => {
+    for (const first of ["a", "b"]) {
+      const { edit, take, read, undo, redo, session, imageIds } = open({ a: [true, "old"], b: [true, "old"] });
+      edit({ layer: { b: [false, "old"] } });
+      edit({ layer: { a: [false, "old"] } });
+      for (const id of first === "a" ? ["a", "b"] : ["b", "a"]) take({ [id]: [false, `${id}2`] });
+      const last = { a: [false, "a2"], b: [false, "b2"] };
+      expect(read()[1]).toEqual(last);
+      for (let round = 0; round < 3; round += 1) {
+        // Nothing shows the old one any more.
+        expect(imageIds()).toHaveLength(2);
+        expect(undo()[1]).toEqual({ a: [true, "old"], b: [false, "b2"] });
+        expect(undo()[1]).toEqual({ a: [true, "old"], b: [true, "old"] });
+        expect(imageIds()).toHaveLength(1);
+        expect(session.restore("undo")).toBeNull();
+        expect(redo()[1]).toEqual({ a: [true, "old"], b: [false, "b2"] });
+        expect(redo()[1]).toEqual(last);
+        expect(session.restore("redo")).toBeNull();
+      }
+    }
+  });
+
+  it("comes back for a figure that gets it again when a step is redone, or an approval alone is taken back", async () => {
+    const copied = open({ a: [true, "old"] });
+    copied.edit({ layer: { a: [false, "old"] } });
+    copied.edit({ layer: { copy: [true, "old"] } });
+    copied.undo();
+    copied.take({ a: [false, "a2"] });
+    expect(copied.imageIds()).toHaveLength(1);
+    for (let round = 0; round < 2; round += 1) {
+      expect(copied.redo()[1]).toEqual({ a: [false, "a2"], copy: [true, "old"] });
+      expect(copied.undo()[1]).toEqual({ a: [false, "a2"] });
+      expect(copied.imageIds()).toHaveLength(1);
+    }
+
+    const approved = open({ a: [true, "old"], b: [true, "old"] });
+    approved.approve({ a: [false, "old"] });
+    approved.edit({ layer: { b: [false, "old"] } });
+    approved.take({ a: [false, "a2"] });
+    approved.take({ b: [false, "b2"] });
+    expect(await approved.session.restoreOperations(["proposal"])).toBe(true);
+    expect(approved.read()[1]).toEqual({ a: [true, "old"], b: [false, "b2"] });
+    expect(approved.undo()[1]).toEqual({ a: [true, "old"], b: [true, "old"] });
+  });
+
+  it("comes back for an image on the page that was deleted before the picture came", () => {
+    const { session, edit, take } = open({ a: [true, "old"] });
+    const photo = { id: "photo", type: "image", x: 0, y: 0, props: { w: 160, h: 120, assetId: "" } } as OverlayImageShape;
+    /** The photo on the page has the same data as the picture of the figure. */
+    const setPhoto = (shown: boolean) => {
+      const before = session.project();
+      const snapshot = before.pageLayout!.overlay!.overlaySnapshot!;
+      const shapes = [...snapshot.shapes.filter(({ id }) => id !== "photo"), ...(shown ? [{ ...photo, props: { ...photo.props, assetId: Object.keys(snapshot.assets)[0]! } }] : [])];
+      session.change(before, { ...before, pageLayout: { ...before.pageLayout!, overlay: { overlaySnapshot: { ...snapshot, shapes } } } });
+      session["undo"].stopCapturing();
+    };
+    const readPhoto = () => {
+      const { shapes, assets } = session.project().pageLayout!.overlay!.overlaySnapshot!;
+      const shape = shapes.find(({ id }) => id === "photo") as OverlayImageShape | undefined;
+      return shape && assets[shape.props.assetId]?.props.src;
+    };
+    setPhoto(true);
+    edit({ layer: { a: [false, "old"] } });
+    setPhoto(false);
+    take({ a: [false, "a2"] });
+    for (let round = 0; round < 2; round += 1) {
+      session.restore("undo");
+      expect(readPhoto()).toBe("sigma-doc-storage://old");
+      session.restore("redo");
+      expect(readPhoto()).toBeUndefined();
+    }
+  });
+
+  it("comes back on the device that undoes, when the other one took the last picture", () => {
+    const one = open({ a: [true, "old"], b: [true, "old"] });
+    const other = one.join();
+    const sync = () => { one.follow(other); other.follow(one); };
+    one.edit({ layer: { b: [false, "old"] } });
+    other.edit({ layer: { a: [false, "old"] } });
+    sync();
+    other.take({ a: [false, "a2"] });
+    sync();
+    one.take({ b: [false, "b2"] });
+    sync();
+    for (let round = 0; round < 2; round += 1) {
+      expect(other.undo()[1]).toEqual({ a: [true, "old"], b: [false, "b2"] });
+      sync();
+      expect(one.undo()[1]).toEqual({ a: [true, "old"], b: [true, "old"] });
+      sync();
+      expect(other.redo()[1]).toEqual({ a: [false, "a2"], b: [true, "old"] });
+      sync();
+      expect(one.redo()[1]).toEqual({ a: [false, "a2"], b: [false, "b2"] });
+      sync();
+      expect(other.read()).toEqual(one.read());
+    }
+    // What no figure shows goes with the next picture at the latest.
+    one.edit({ layer: { b: [true, "b2"] } });
+    one.take({ b: [true, "b3"] });
+    sync();
+    expect(other.read()[1]).toEqual({ a: [false, "a2"], b: [true, "b3"] });
+    expect(other.imageIds()).toHaveLength(2);
+  });
+
+  it("is not mixed up with one an approval writes under the id of one that is gone", () => {
+    const { imageIds, edit, take, read, undo, redo, approve } = open({ a: [true, "old"] });
+    const [gone] = imageIds();
+    edit({ layer: { a: [false, "old"] } });
+    take({ a: [false, "a2"] });
+    // The AI's pictures of one figure all have the same id.
+    approve({ a: [true, "ai"] }, gone);
+    expect(read()[1]).toEqual({ a: [true, "ai"] });
+    edit({ layer: { a: [false, "ai"] } });
+    take({ a: [false, "a3"] });
+    for (let round = 0; round < 2; round += 1) {
+      expect(undo()[1]).toEqual({ a: [true, "ai"] });
+      expect(undo()[1]).toEqual({ a: [false, "a2"] });
+      expect(undo()[1]).toEqual({ a: [true, "old"] });
+      expect(redo()[1]).toEqual({ a: [false, "a2"] });
+      expect(redo()[1]).toEqual({ a: [true, "ai"] });
+      expect(redo()[1]).toEqual({ a: [false, "a3"] });
+    }
+  });
+
+  it("goes back with the approval that changed the figure, and with no other", async () => {
+    const { edit, approve, take, read, session } = open({ a: [true, "a1"], b: [true, "b1"] });
+    edit({ layer: { b: [false, "b1"] } });
+    approve({ a: [false] });
+    edit({ title: "Z" });
+    take({ a: [false, "a2"] });
+    take({ b: [false, "b2"] });
+    expect(await session.restoreOperations(["proposal"])).toBe(true);
+    expect(read()).toEqual(["Z", { a: [true, "a1"], b: [false, "b2"] }]);
+  });
 });
 it("tells approval listeners which proposals it applied once the approved change is in the document", () => {
   const document = createBlankDocument();

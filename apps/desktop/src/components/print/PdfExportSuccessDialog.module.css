@@ -1,0 +1,32 @@
+/* 見出しの前に、書き出しが終わったことを示す緑のチェックを置く。 */
+.title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.icon {
+  flex: 0 0 auto;
+  color: var(--success);
+}
+
+.message {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* 保存先のパス。長いパスは1行に保って「…」で切り、全文は title で確かめる。 */
+.path {
+  display: block;
+  overflow: hidden;
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-soft);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

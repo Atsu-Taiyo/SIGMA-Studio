@@ -119,7 +119,8 @@ export declare const ORDERED_LIST_MARKER_STYLES: readonly [
     "parenLowerAlpha",
     "parenUpperAlpha",
     "parenLowerRoman",
-    "parenUpperRoman"
+    "parenUpperRoman",
+    "circled"
 ];
 
 export type OrderedListMarkerStyle = typeof ORDERED_LIST_MARKER_STYLES[number];
@@ -204,7 +205,7 @@ export declare const LIST_INDENT_EM_MAX = 8;
 export declare const LIST_INDENT_EM_STEP = 0.25;
 
 /**
- * 字下げの既定。マーカーの左端が本文の左端に揃う幅 (`(1) `・`(a) ` が約1.7字、`(iii) ` が約2字)。
+ * 字下げの既定。マーカーの左端が本文の左端に揃う幅 (`(1) `・`(a) ` が約1.7字、`(iii) ` が約2字、`① ` が約1.3字)。
  * 2桁の番号は LaTeX の enumerate と同じく左へはみ出す (番号の右端と本文の線が揃う)。
  * `document-surface.css` の `--sigma-doc-list-default-indent` と同じ値。
  */
@@ -542,6 +543,72 @@ export declare const CHART_SERIES_PALETTE: readonly string[];
  * colour, which reads as "these are related" — a neutral says "too many to tell apart" instead.
  */
 export declare const CHART_SERIES_FALLBACK_COLOR = "#737373";
+
+/**
+ * One diagram, including disconnected molecules in a reaction. All coordinates
+ * are CSS px in the unscaled width × height box, origin at its top left, +x
+ * right and +y down. Resizing changes only the outer shape's w/h.
+ *
+ * Keys are unique across parts of this shape only. Address a part by (shape.id,
+ * key), never by a nested document id. Copying a diagram preserves its keys.
+ * Add optional fields within v1. Readers preserve fields they do not yet use.
+ */
+export interface ChemicalStructureSpec {
+    version: 1;
+    width: number;
+    height: number;
+    nodes: ChemicalNode[];
+    bonds: ChemicalBond[];
+    brackets?: ChemicalBracket[];
+    arrows?: ChemicalReactionArrow[];
+    pluses?: ChemicalPosition[];
+}
+
+export interface ChemicalPosition {
+    key: string;
+    x: number;
+    y: number;
+}
+
+export interface ChemicalNode extends ChemicalPosition {
+    /** Plain display order (CH3, H3C, COOH). Digits are subscripts. Empty for a skeletal vertex or open bond end. */
+    label: string;
+    /** Element centred on (x, y). Defaults to the first element, e.g. O in OH. */
+    attachment?: "first" | "last";
+    /** Signed ionic charge, e.g. 2 for 2+, -1 for −. Absent when neutral. */
+    charge?: number;
+    /** Dots on this node only. A shared pair is specified once, on one side of one atom. */
+    electrons?: Partial<Record<"top" | "right" | "bottom" | "left", 0 | 1 | 2>>;
+}
+
+export interface ChemicalBond {
+    key: string;
+    from: string;
+    to: string;
+    order: 1 | 2 | 3;
+    /** For a ring, inset the second stroke on this side looking from 'from' to 'to'. Default is centred. */
+    inset?: "left" | "right";
+}
+
+/** Top-left corner and size of the brackets. Bonds can cross them. */
+export type ChemicalBracket = ChemicalPosition & {
+    width: number;
+    height: number;
+} & ({
+    kind: "ion";
+    charge: number;
+} | {
+    kind: "polymer";
+    repeat: "n";
+});
+
+/** Horizontal arrow from (x,y) to (endX,y), with optional plain-text conditions. */
+export interface ChemicalReactionArrow extends ChemicalPosition {
+    endX: number;
+    kind: "forward" | "equilibrium";
+    above?: string;
+    below?: string;
+}
 
 /** A printed separator shared by every gap in its page flow or local section. */
 export interface ColumnRule {
@@ -1762,7 +1829,7 @@ export interface OverlayAsset {
     };
 }
 
-export type OverlayShape = OverlayGroupShape | OverlayGeoShape | OverlayArcShape | OverlayArrowShape | OverlayLineShape | OverlayTextShape | OverlayImageShape | OverlayCalloutShape | OverlayGraphShape | OverlayGraph3DShape | OverlayTableShape | OverlayChartShape;
+export type OverlayShape = OverlayGroupShape | OverlayGeoShape | OverlayArcShape | OverlayArrowShape | OverlayLineShape | OverlayTextShape | OverlayImageShape | OverlayCalloutShape | OverlayGraphShape | OverlayGraph3DShape | OverlayChemicalStructureShape | OverlayTableShape | OverlayChartShape;
 
 export type OverlayAnchor = {
     type: "block";
@@ -2031,6 +2098,12 @@ export type OverlayGraph3DShape = OverlayBaseShape<"graph3dShape", {
     previewAssetId?: OverlayAssetId;
     /** Hash of the spec/camera state used to detect a stale derived preview. */
     previewSourceHash?: string;
+}>;
+
+export type OverlayChemicalStructureShape = OverlayBaseShape<"chemicalStructureShape", {
+    w: number;
+    h: number;
+    spec: ChemicalStructureSpec;
 }>;
 
 export type OverlayTableShape = OverlayBaseShape<"tableShape", {

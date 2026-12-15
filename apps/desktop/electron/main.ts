@@ -27,6 +27,7 @@ import {
   type RenderRect,
   type ConvertSvgImageRequest,
   type ConvertSvgImageResult,
+  renderSvgScript,
   type RenderSvgRequest,
   type RenderSvgResult,
 } from "./ai-render-bridge";
@@ -88,7 +89,9 @@ import { printPreviewReadyScript } from "./print-preview-ready";
 import { DOCUMENT_MEASUREMENT_TIMEOUT_MS, PRINT_PREVIEW_TIMEOUT_MS } from "@/lib/print-preparation";
 import { documentMeasurementScript } from "./plugins/document-measurement";
 import { registerPluginIpc } from "./ipc/plugins";
-import { documentPathsFromArgv, ExternalDocumentOpenQueue } from "./external-document-open";
+import { ExternalDocumentOpenQueue, forwardedLaunchRequests, launchRequestsFromArgv } from "./external-document-open";
+import { createLinkedMaterialFile, downloadMaterial, MaterialLinkReceiver } from "./material-link";
+import { materialLinkOrigins } from "@/lib/material-link";
 import { registerMaterialsIpc } from "./ipc/materials";
 import { registerStorageIpc } from "./ipc/storage";
 import { DesktopSharedCatalog } from "./collaboration/catalog";
@@ -141,12 +144,14 @@ if (DEV_SERVER_URL) {
   });
 }
 const USER_DATA_PATH = resolveUserDataPath();
-const startupDocumentPaths = documentPathsFromArgv(process.argv, process.cwd(), Boolean(process.defaultApp));
-const startupShareLinks = process.argv.filter(value => value.startsWith(`${SHARE_LINK_SCHEME}://`));
+// Shared items (`sigma-studio://share/…`) and public materials (`sigma-studio://open?url=…`) go to the link queues,
+// local files to the file queue. Windows and Linux deliver both in argv (macOS through open-url and open-file); a
+// link is never also read as a file.
+const { documentPaths: startupDocumentPaths, appLinks: startupAppLinks } = launchRequestsFromArgv(process.argv, process.cwd(), Boolean(process.defaultApp));
 // A secondary launch forwards requests without clearing AI contexts or starting stores.
-const hasSingleInstanceLock = app.requestSingleInstanceLock({ documentPaths: startupDocumentPaths, shareLinks: startupShareLinks });
+const hasSingleInstanceLock = app.requestSingleInstanceLock({ documentPaths: startupDocumentPaths, appLinks: startupAppLinks });
 if (!hasSingleInstanceLock) {
-  if (DEV_SERVER_URL && startupDocumentPaths.length === 0 && startupShareLinks.length === 0) {
+  if (DEV_SERVER_URL && startupDocumentPaths.length === 0 && startupAppLinks.length === 0) {
     console.error("[desktop] This development data directory is already open in another instance.");
     app.exit(1);
   } else app.exit(0);
@@ -159,15 +164,34 @@ configureTrustedIpc({ getMainWebContents: () => mainWindow?.webContents ?? null,
 const shareLinkQueue = new ShareLinkQueue(() => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("share-link:available");
 });
-for (const link of startupShareLinks) shareLinkQueue.enqueue(link);
-app.on("open-url", (event, url) => {
-  event.preventDefault();
-  if (shareLinkQueue.enqueue(url)) focusDocumentWindow();
-});
 const externalDocumentOpenQueue = new ExternalDocumentOpenQueue(() => {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send("file:open-document-available");
   }
+});
+// Development builds and Electron tests may add origins (a local test server); the installed app never reads them.
+const materialLinkTrustedOrigins = materialLinkOrigins({ packaged: app.isPackaged, extra: process.env.SIGMA_STUDIO_MATERIAL_LINK_ORIGINS });
+const materialLinks = new MaterialLinkReceiver({
+  trustedOrigins: materialLinkTrustedOrigins,
+  download: url => downloadMaterial(url, { trustedOrigins: materialLinkTrustedOrigins, userAgent: `SigmaStudio/${app.getVersion()}` }),
+  deliver: material => {
+    externalDocumentOpenQueue.enqueueReceived(material);
+    focusDocumentWindow();
+  },
+});
+/** A link this app owns. Anything else is left to the caller (usually the system browser). */
+function openAppLink(url: string): boolean {
+  if (shareLinkQueue.enqueue(url) || materialLinks.receive(url)) {
+    focusDocumentWindow();
+    return true;
+  }
+  return false;
+}
+// A secondary launch only forwards its links (above) and must not download a material itself before it exits.
+if (hasSingleInstanceLock) for (const link of startupAppLinks) openAppLink(link);
+app.on("open-url", (event, url) => {
+  event.preventDefault();
+  openAppLink(url);
 });
 externalDocumentOpenQueue.enqueue(startupDocumentPaths);
 // macOS can deliver open-file before ready (including a cold Finder/Dock launch).
@@ -177,12 +201,9 @@ app.on("open-file", (event, filePath) => {
   focusDocumentWindow();
 });
 app.on("second-instance", (_event, argv, workingDirectory, additionalData) => {
-  const links = (additionalData as { shareLinks?: unknown } | undefined)?.shareLinks;
-  for (const value of Array.isArray(links) ? links : argv) if (typeof value === "string") shareLinkQueue.enqueue(value);
-  const forwarded = (additionalData as { documentPaths?: unknown } | undefined)?.documentPaths;
-  externalDocumentOpenQueue.enqueue(Array.isArray(forwarded)
-    ? forwarded.filter((value): value is string => typeof value === "string")
-    : documentPathsFromArgv(argv, workingDirectory, Boolean(process.defaultApp)));
+  const forwarded = forwardedLaunchRequests(argv, workingDirectory, additionalData, Boolean(process.defaultApp));
+  for (const link of forwarded.appLinks) openAppLink(link);
+  externalDocumentOpenQueue.enqueue(forwarded.documentPaths);
   focusDocumentWindow();
 });
 
@@ -599,7 +620,7 @@ function createWindow() {
   });
 
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (shareLinkQueue.enqueue(url)) focusDocumentWindow(); else openExternalUrl(url);
+    if (!openAppLink(url)) openExternalUrl(url);
     return { action: "deny" };
   });
 
@@ -608,7 +629,7 @@ function createWindow() {
       return;
     }
     event.preventDefault();
-    if (shareLinkQueue.enqueue(url)) focusDocumentWindow(); else openExternalUrl(url);
+    if (!openAppLink(url)) openExternalUrl(url);
   });
   win.webContents.on("render-process-gone", () => {
     activeWindowCloseHandshake?.forceFinish();
@@ -654,6 +675,7 @@ interface RenderPageContextDomMeasurement {
   anchorPageIndex: number | null;
   pageRects: RenderDomRect[];
   pageBlockIds: string[][];
+  pageFigureProblems: string[][];
 }
 
 function renderRectsIntersect(a: RenderRect, b: RenderRect): boolean {
@@ -782,35 +804,11 @@ async function renderAiSvgPng(request: RenderSvgRequest): Promise<RenderSvgResul
     });
     renderWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     await renderWindow.loadURL("data:text/html;charset=utf-8,%3C!doctype%20html%3E%3Chtml%3E%3Cbody%3E%3C/body%3E%3C/html%3E");
-    const svgBase64 = Buffer.from(request.svg, "utf8").toString("base64");
-    const canvasUnavailable = te("electron.preview.canvasUnavailable");
     const svgLoadFailed = te("electron.preview.svgLoadFailed");
     // The promise below only settles from the image's own events; without this race a decode that
     // never reports either way would leave the window (and its canvas) alive for the app's life.
     const result = await Promise.race([
-      renderWindow.webContents.executeJavaScript(`
-      new Promise((resolve, reject) => {
-        const source = new Image();
-        source.onload = () => {
-          try {
-            const canvas = document.createElement("canvas");
-            canvas.width = ${JSON.stringify(request.width)};
-            canvas.height = ${JSON.stringify(request.height)};
-            const context = canvas.getContext("2d");
-            if (!context) {
-              reject(new Error(${JSON.stringify(canvasUnavailable)}));
-              return;
-            }
-            context.drawImage(source, 0, 0, canvas.width, canvas.height);
-            resolve(canvas.toDataURL("image/png"));
-          } catch (error) {
-            reject(error);
-          }
-        };
-        source.onerror = () => reject(new Error(${JSON.stringify(svgLoadFailed)}));
-        source.src = "data:image/svg+xml;base64," + ${JSON.stringify(svgBase64)};
-      })
-    `, true),
+      renderWindow.webContents.executeJavaScript(renderSvgScript(request), true),
       new Promise<null>((resolve) => { setTimeout(() => resolve(null), RENDER_SVG_TIMEOUT_MS); }),
     ]);
     const prefix = "data:image/png;base64,";
@@ -1093,6 +1091,7 @@ async function renderAiPageContextPng(request: RenderPageContextRequest): Promis
       totalPages: measurement.pageRects.length,
       blockIds,
       splitBlockIds,
+      warnings: measurement.pageFigureProblems[capturePageIndex] ?? [],
     };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : te("electron.preview.renderFailed") };
@@ -1153,6 +1152,9 @@ async function measureRenderPageContextDom(
         });
         return Array.from(ids);
       }
+      const figureProblems = JSON.parse(
+        document.querySelector(".paged-surface")?.getAttribute("data-paged-surface-problems") ?? "[]",
+      );
       const scrollToPageIndex = ${JSON.stringify(scrollToPageIndex)};
       if (scrollToPageIndex !== null) {
         const pageEls0 = Array.from(document.querySelectorAll(".paged-surface-page"));
@@ -1175,6 +1177,9 @@ async function measureRenderPageContextDom(
         anchorPageIndex: anchorPageEl ? pageEls.indexOf(anchorPageEl) : null,
         pageRects: pageEls.map(rectOf),
         pageBlockIds: pageEls.map(blockIdsOf),
+        pageFigureProblems: pageEls.map((_, index) => figureProblems
+          .filter(({ page, lastPage }) => page <= index + 1 && index + 1 <= lastPage)
+          .map(({ text }) => text)),
       };
     })();
   `, true);
@@ -1717,11 +1722,11 @@ function registerIpc() {
   ipcMain.handle("link-confirmation:respond", (_event, id: unknown, approved: unknown) => {
     if (typeof id === "string" && typeof approved === "boolean") linkConfirmation.respond(id, approved);
   });
-  registerShellIpc({ confirm: url => linkConfirmation.confirm(url, "external"), openSharedLink: url => shareLinkQueue.enqueue(url) });
+  registerShellIpc({ confirm: url => linkConfirmation.confirm(url, "external"), openSharedLink: openAppLink });
   registerBrowserIpc({
     getMainWindow: () => mainWindow,
     confirmLink: (url, signal) => linkConfirmation.confirm(url, "browser", signal),
-    openSharedLink: url => shareLinkQueue.enqueue(url),
+    openSharedLink: openAppLink,
   });
 
   registerSettingsIpc({
@@ -1779,6 +1784,7 @@ function registerIpc() {
   registerFileIpc({
     getMainWindow: () => mainWindow,
     externalDocumentOpenQueue,
+    createLinkedMaterial: id => externalDocumentOpenQueue.createReceived(id, material => createLinkedMaterialFile(localSigmaDocStore, material)),
     resolveSessionImage: async source => {
       const response = await collaborationSessions.assetResponse(source);
       if (!response.ok) throw new Error("PDF_IMAGE_UNAVAILABLE");

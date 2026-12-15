@@ -114,6 +114,17 @@ type PendingDeleteConfirmation =
   | { kind: "file"; file: WorkspaceFileSummary }
   | { kind: "selection"; keys: string[] };
 
+/**
+ * 一覧や窓が動いたら、右クリックメニューを閉じる (開いた場所から離れるので)。メニューの中の送り (背の低い窓で
+ * 項目がはみ出すとき・矢印キーで先の項目へ移ったとき) では閉じない。
+ */
+function closeOnScrollOutsideMenu(close: () => void): (event: Event) => void {
+  return (event) => {
+    if (event.target instanceof Element && event.target.closest("[data-radix-menu-content]")) return;
+    close();
+  };
+}
+
 function listWorkspaceOverviewWithTimeout(
   workspaceId: string | null | undefined,
   t: Translate<"workspace">,
@@ -135,6 +146,13 @@ function listWorkspaceOverviewWithTimeout(
 
 const subscribeNever = () => () => {};
 const serverEditorTabsRecord = () => null;
+
+/** The workspace for materials opened from public links, or a folder in it (never shared). */
+function isLinkedMaterialsTarget(target: LibrarySharingTarget, overview: WorkspaceOverview | null): boolean {
+  if (target.source !== "local" || target.local.kind === "document") return false;
+  const workspaceId = target.local.workspaceId;
+  return overview?.workspaces.some(workspace => workspace.id === workspaceId && workspace.linkedMaterials) ?? false;
+}
 
 export function WorkspaceManager() {
   const t = useT("workspace");
@@ -554,12 +572,38 @@ export function WorkspaceManager() {
     return () => cancelAnimationFrame(frame);
   }, [pendingCreatedFileId, overview, folderFilter, listQuery, selectCreatedOnly]);
 
+  // 消す確かめを閉じたあとも、一覧のキー操作を続けられるようにする。行が残っていれば、ModalFrame が開く前の
+  // 焦点 (行か「…」) へ戻す。消した行は戻り先にならず焦点が body に落ちるので、消した行のあった位置の行へ移す。
+  const deleteFocusIndexRef = useRef<number | null>(null);
+  const setFocusedRowKey = selection.setFocusedKey;
+  useEffect(() => {
+    if (pendingDeleteConfirmation) {
+      const keys = pendingDeleteConfirmation.kind === "folder" ? [`folder:${pendingDeleteConfirmation.folder.id}`]
+        : pendingDeleteConfirmation.kind === "file" ? [`file:${pendingDeleteConfirmation.file.fileId}`]
+          : pendingDeleteConfirmation.keys;
+      const indexes = keys.map((key) => selectionRows.findIndex((row) => row.key === key)).filter((index) => index >= 0);
+      deleteFocusIndexRef.current = indexes.length > 0 ? Math.min(...indexes) : null;
+      return;
+    }
+    const index = deleteFocusIndexRef.current;
+    deleteFocusIndexRef.current = null;
+    if (index === null || (document.activeElement && document.activeElement !== document.body)) return;
+    const key = selectionRows[Math.min(index, selectionRows.length - 1)]?.key;
+    const row = key ? Array.from(document.querySelectorAll<HTMLElement>("[data-item-key]")).find(item => item.dataset.itemKey === key) : undefined;
+    if (!key || !row) return;
+    setFocusedRowKey(key);
+    row.focus({ preventScroll: true });
+    // 確かめを開いたときと閉じたときだけ見る。閉じたときの行の並びは、消したあとの一覧になっている。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingDeleteConfirmation]);
+
   useEffect(() => {
     if (!contextMenu) {
       return;
     }
 
     const closeMenu = () => setContextMenu(null);
+    const closeMenuOnScroll = closeOnScrollOutsideMenu(closeMenu);
     const closeMenuOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         closeMenu();
@@ -568,12 +612,12 @@ export function WorkspaceManager() {
 
     window.addEventListener("click", closeMenu);
     window.addEventListener("resize", closeMenu);
-    window.addEventListener("scroll", closeMenu, true);
+    window.addEventListener("scroll", closeMenuOnScroll, true);
     window.addEventListener("keydown", closeMenuOnEscape);
     return () => {
       window.removeEventListener("click", closeMenu);
       window.removeEventListener("resize", closeMenu);
-      window.removeEventListener("scroll", closeMenu, true);
+      window.removeEventListener("scroll", closeMenuOnScroll, true);
       window.removeEventListener("keydown", closeMenuOnEscape);
     };
   }, [contextMenu]);
@@ -584,6 +628,7 @@ export function WorkspaceManager() {
     }
 
     const closeMenu = () => setFileActionMenu(null);
+    const closeMenuOnScroll = closeOnScrollOutsideMenu(closeMenu);
     const closeMenuOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         closeMenu();
@@ -592,12 +637,12 @@ export function WorkspaceManager() {
 
     window.addEventListener("click", closeMenu);
     window.addEventListener("resize", closeMenu);
-    window.addEventListener("scroll", closeMenu, true);
+    window.addEventListener("scroll", closeMenuOnScroll, true);
     window.addEventListener("keydown", closeMenuOnEscape);
     return () => {
       window.removeEventListener("click", closeMenu);
       window.removeEventListener("resize", closeMenu);
-      window.removeEventListener("scroll", closeMenu, true);
+      window.removeEventListener("scroll", closeMenuOnScroll, true);
       window.removeEventListener("keydown", closeMenuOnEscape);
     };
   }, [fileActionMenu]);
@@ -608,6 +653,7 @@ export function WorkspaceManager() {
     }
 
     const closeMenu = () => setWorkspaceNavContextMenu(null);
+    const closeMenuOnScroll = closeOnScrollOutsideMenu(closeMenu);
     const closeMenuOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         closeMenu();
@@ -616,12 +662,12 @@ export function WorkspaceManager() {
 
     window.addEventListener("click", closeMenu);
     window.addEventListener("resize", closeMenu);
-    window.addEventListener("scroll", closeMenu, true);
+    window.addEventListener("scroll", closeMenuOnScroll, true);
     window.addEventListener("keydown", closeMenuOnEscape);
     return () => {
       window.removeEventListener("click", closeMenu);
       window.removeEventListener("resize", closeMenu);
-      window.removeEventListener("scroll", closeMenu, true);
+      window.removeEventListener("scroll", closeMenuOnScroll, true);
       window.removeEventListener("keydown", closeMenuOnEscape);
     };
   }, [workspaceNavContextMenu]);
@@ -1616,6 +1662,7 @@ export function WorkspaceManager() {
           <WorkspaceNavContextMenu
             menu={workspaceNavContextMenu}
             workspace={workspace}
+            onClose={() => setWorkspaceNavContextMenu(null)}
             canRename={workspace.id !== SHARED_ITEMS_WORKSPACE_ID && canEditItem(workspace, "rename")}
             canDelete={workspace.id !== SHARED_ITEMS_WORKSPACE_ID && canEditItem(workspace, "deleteRootShare")}
             canCreate={workspace.id !== SHARED_ITEMS_WORKSPACE_ID && canEditItem(workspace, "createChildren")}
@@ -1646,6 +1693,7 @@ export function WorkspaceManager() {
           <WorkspaceFileActionMenu
             menu={fileActionMenu}
             file={file}
+            onClose={() => setFileActionMenu(null)}
             canRename={canEditItem(file, "rename")}
             canDelete={canDeleteItem(file)}
             onShare={() => share(file.sharing ? { source: "shared", shared: file.sharing.target }
@@ -1666,6 +1714,11 @@ export function WorkspaceManager() {
       {contextMenu && (
         <WorkspaceCreateContextMenu
           menu={contextMenu}
+          folderName={(() => {
+            const folder = contextMenu.folderId ? folders.find((item) => item.id === contextMenu.folderId) : undefined;
+            return folder ? resolveFolderDisplayName(folder) : undefined;
+          })()}
+          onClose={() => setContextMenu(null)}
           canRename={canEditItem(folders.find((item) => item.id === contextMenu.folderId), "rename")}
           canDelete={canDeleteItem(folders.find((item) => item.id === contextMenu.folderId))}
           canCreate={canCreateAt(contextMenu.folderId)}
@@ -1701,6 +1754,7 @@ export function WorkspaceManager() {
         if (result.fileId) navigateToAppRoute("/", { fileId: result.fileId, location: location ? encodeDocumentLocation(location) : undefined }); else void loadOverview(result.workspaceId);
       }} />}
       {sharingSelection && <WorkspaceSharingDialog target={sharingSelection.target} name={sharingSelection.name}
+        notShareable={isLinkedMaterialsTarget(sharingSelection.target, overview)}
         onClose={() => setSharingSelection(null)} onChanged={() => void loadOverview(activeWorkspaceId ?? undefined)} />}
       {createDialog && (
         <WorkspaceCreateDialog

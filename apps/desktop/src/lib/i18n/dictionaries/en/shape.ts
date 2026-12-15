@@ -3,6 +3,14 @@ import type { TranslationsOf } from "../types";
 
 /** 対応する日本語 namespace と同時に埋める。詳細は `../ja/shape.ts` を参照。 */
 export const shape = {
+  chemistry: {
+    add: "Insert",
+    search: "Search by name, alias or formula",
+    placeholder: "Search by name, alias or formula (e.g. phenol)",
+    templates: "Choose a template",
+    results: "Matching structures",
+    empty: "No matches. Try another name or formula.",
+  },
   whiteboardBackground: {
     aria: "Canvas background",
     grid: "Grid",
@@ -12,7 +20,8 @@ export const shape = {
   validation: {
     inlineFormatRange: "That formatting range is not valid.",
     inlineReplaceRange: "That replacement range is not valid.",
-    inlineMathPartialRange: "Part of a formula cannot be replaced on its own.",
+    inlineMathPartialRange: "A range cannot start or end inside a formula. Give one that holds the whole formula, or a place before or after it.",
+    inlineReferenceMath: "A formula cannot hold a reference. Choose a range of text without a formula.",
     unsafeFontFamily: "That font cannot be used.",
     fontSizeRange: "Font size must be greater than 0 and at most 512 pt.",
     boxedPaddingRange: "Vertical padding of a frame must be between 0 and 100.",
@@ -168,6 +177,7 @@ export const shape = {
     "functions": "Functions",
     "sigma-limit": "Sums, limits and more",
     "combinatorics": "Permutations and combinations",
+    "chemistry": "Chemical reaction",
     "arrows": "Arrows",
     "scripts": "Superscripts, subscripts and other marks",
     "fractions-roots": "Fractions and roots",
@@ -429,6 +439,7 @@ export const shape = {
     graph3dPlain: "3D figure",
     tablePlain: "Table",
     chartPlain: "Data chart",
+    chemicalStructure: "Chemical structure",
     generic: "Shape",
     rectangle: "Rectangle",
     ellipse: "Ellipse",
@@ -507,9 +518,21 @@ export const shape = {
     planeRequired: "No plane was specified.",
     sceneBuildFailed: "Unable to calculate the 3D shape.",
   },
+  graph3dStill: {
+    part: "“{{name}}”", separator: ", ", andMore: "{{parts}} and {{count}} more",
+    oldPicture: "it still shows an earlier picture", blank: "its place is left blank",
+    redraw: "Select the figure in the editor to redraw its picture.", redrawChanged: "Change the figure in the editor to redraw its picture.", compare: "Check that it matches the figure as it is now.",
+    tooDense: "it is too detailed to draw, so {{outcome}}. {{remedy}}",
+    failed: "it could not be drawn, so {{outcome}}. {{remedy}}",
+    rough: "{{parts}} did not keep its shape. {{remedy}}",
+    unseen: "nothing of {{parts}} can be seen. Its formula may hold nowhere in the range, or it may be too small to draw. Select the figure in the editor to check.",
+    unseenKept: "nothing of {{parts}} can be seen when the figure is redrawn, so {{outcome}}. Its formula may hold nowhere in the range, or it may be too small to draw. Check its formula and range.",
+    missing: "{{parts}} is missing because it cannot be calculated: {{reason}}",
+    missingKept: "{{parts}} cannot be calculated, so {{outcome}}. Check its formula: {{reason}}",
+  },
   graph3d: {
     menuSettings: "3D figure settings…", previewFileName: "3D figure preview.png", animationFileName: "3D figure animation.png",
-    animationExportName: "3D animation.{{extension}}", previewWaiting: "Waiting for preview update", aria: "3D figure",
+    animationExportName: "3D animation.{{extension}}", earlierPicture: "From before the change", aria: "3D figure",
     previewAria: "3D figure preview",
     interactiveAria: "3D figure. Select a solid to show the transform controls. Drag an arc to rotate, an axis line to move, or the diamond at an axis end to scale. Hold Shift to rotate in 15-degree increments.",
     interactionHelp: "Select a solid: controls · Arc: rotate (Shift for 15°) · Axis: move · ◆: scale · Background: view",

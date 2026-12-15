@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { WHITEBOARD_BASE_CELL_PX } from "@/features/document";
 import { createTranslator } from "@/lib/i18n";
 import { ensurePageLayout, getDefaultPageLayout, MM_TO_PX } from "@/lib/page-layout";
-import { getPrintableDocument, getShapeSelectionDocument, SHAPE_SELECTION_PRINT_PADDING_PX, WHITEBOARD_PRINT_PADDING_PX } from "@/lib/print-renderer";
+import { getPrintableDocument, getShapeSelectionDocument, hidesContent, SHAPE_SELECTION_PRINT_PADDING_PX, WHITEBOARD_PRINT_PADDING_PX } from "@/lib/print-renderer";
+import { createEmptyEditorDocument } from "@/lib/blank-document";
 import type { SigmaDocument } from "@/types/sigma-doc";
 
 const profileFilteringDocument: SigmaDocument = {
@@ -53,6 +54,64 @@ const profileFilteringDocument: SigmaDocument = {
 };
 
 describe("print renderer profile filtering", () => {
+  it("uses the selected problem areas for a filtered preview while retaining the stored teacher profile", () => {
+    const document = structuredClone(profileFilteringDocument);
+    document.outputProfiles.teacher = { onlySolutions: true, includeAnswers: true };
+
+    const questions = getPrintableDocument(document, "teacher", undefined, {
+      problem: true, solution: false, hints: false,
+    });
+    expect(questions.content[0]).toMatchObject({ type: "problem", solution: [], hints: [] });
+    expect(JSON.stringify(questions.content)).toContain("次の方程式を解け。");
+    expect(JSON.stringify(questions.content)).not.toContain("x=2,3");
+
+    const solutions = getPrintableDocument(document, "teacher", undefined, {
+      problem: false, solution: true, hints: false,
+    });
+    expect(solutions.content[0]).toMatchObject({ type: "problem", lead: [], prompt: [], hints: [] });
+    expect(JSON.stringify(solutions.content)).toContain("因数分解して求める。");
+
+    expect(getPrintableDocument(document, "teacher").metadata.title).toContain("解答冊子");
+    expect(document.outputProfiles.teacher).toEqual({ onlySolutions: true, includeAnswers: true });
+  });
+
+  it("counts as hidden only what the material holds and its pages leave out, whichever setting hides it", () => {
+    const hides = (change: (document: SigmaDocument) => void = () => {}, display?: Parameters<typeof hidesContent>[2]) => {
+      const source = structuredClone(profileFilteringDocument);
+      source.outputProfiles = createEmptyEditorDocument().outputProfiles;
+      source.metadata.texPreamble = String.raw`\newcommand{\value}{42}\newcommand{\answer@key}{42}`;
+      source.pageLayout = { ...getDefaultPageLayout("A4"), overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [overlayRectangle("rectangle")] } } };
+      change(source);
+      return hidesContent(source, getPrintableDocument(source, "teacher", undefined, display), display);
+    };
+    const problem = (document: SigmaDocument) => document.content[0] as Extract<SigmaDocument["content"][number], { type: "problem" }>;
+    const teacher = (profile: SigmaDocument["outputProfiles"]["teacher"]) => (document: SigmaDocument) => { document.outputProfiles.teacher = profile; };
+    const blank = { type: "paragraph" as const, id: "blank", children: [{ type: "text" as const, text: "" }] };
+
+    // A new material names no `includeAnswers`, and its pages show no short answer.
+    expect(hides()).toBe(false);
+    expect(hides(teacher({ showSolutions: true, showHints: true, includeAnswers: true }))).toBe(false);
+    expect(hides((document) => { problem(document).answer!.expected = String.raw`\values+\frac{1}{2}`; })).toBe(false);
+    expect(hides((document) => { problem(document).answer!.expected = String.raw`\begin{pmatrix}1\\value\end{pmatrix}`; })).toBe(false);
+    expect(hides((document) => { problem(document).answer!.expected = String.raw`42 % \value`; })).toBe(true);
+    expect(hides((document) => { problem(document).answer!.expected = String.raw`\verb|\value|`; })).toBe(true);
+    expect(hides((document) => { problem(document).answer!.expected = String.raw`x=\value`; })).toBe(true);
+    expect(hides((document) => { problem(document).answer!.expected = String.raw`\answer@key`; })).toBe(true);
+
+    expect(hides(undefined, { problem: true, solution: true, hints: true })).toBe(false);
+    expect(hides(undefined, { problem: true, solution: false, hints: true })).toBe(true);
+    expect(hides(teacher({ showHints: true, includeAnswers: true }))).toBe(true);
+    expect(hides(teacher({ showSolutions: true }))).toBe(true);
+    expect(hides(teacher({ onlySolutions: true, includeAnswers: true }))).toBe(true);
+    expect(hides((document) => { teacher({})(document); Object.assign(problem(document), { solution: [blank], hints: [] }); })).toBe(false);
+    expect(hides((document) => { document.pageLayout!.overlay!.overlaySnapshot!.shapes[0]!.hidden = true; })).toBe(true);
+
+    // A material switched to a whiteboard keeps its text, which no longer shows.
+    const whiteboard = (document: SigmaDocument) => { document.pageLayout = { ...getDefaultPageLayout("whiteboard"), overlay: document.pageLayout!.overlay }; };
+    expect(hides(whiteboard)).toBe(true);
+    expect(hides((document) => { whiteboard(document); document.content = [blank]; })).toBe(false);
+  });
+
   it("filters answers inside nested boxes and includes their solutions in the answer book", () => {
     const document: SigmaDocument = { ...profileFilteringDocument, content: [
       { type: "boxBlock", id: "outer", styleId: "itembox", blocks: [

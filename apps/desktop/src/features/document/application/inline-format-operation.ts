@@ -1,6 +1,7 @@
 import { isSafeCssFontFamily } from "../css-safety";
-import type { BoxedTone, BoxedVariant, InlineNode, TextMark } from "../model";
+import type { BoxedTone, BoxedVariant, DocumentReference, InlineNode, TextMark } from "../model";
 import { SigmaValidationError } from "../validation-error";
+import { isSameRun, presentationKey } from "./inline-presentation";
 
 export interface InlineFormatPatch {
   /** `null` removes the explicit family and restores inheritance. */
@@ -13,6 +14,8 @@ export interface InlineFormatPatch {
     tone?: BoxedTone;
     variant?: BoxedVariant;
   };
+  /** What the text links to. `null` takes the link off and leaves the text. A formula cannot hold one. */
+  reference?: DocumentReference | null;
 }
 
 /** Plain-text length used by AI text-range anchors. Math atoms are represented as `$TeX$`. */
@@ -52,6 +55,7 @@ export function formatInlineNodeRange(
       return [child];
     }
     if (child.type === "mathInline") {
+      if (patch.reference) throw new SigmaValidationError("inlineReferenceMath", "a formula cannot hold a reference");
       return [applyInlineFormatPatch(child, patch)];
     }
 
@@ -65,218 +69,6 @@ export function formatInlineNodeRange(
   });
 
   return mergeAdjacentTextNodes(formatted);
-}
-
-/**
- * Replaces a block-local text range while treating the existing inline node as the source object
- * for a copy-with update. Unchanged node fields are preserved; replacement nodes inherit
- * presentation fields from the node at the start of the replaced range unless they explicitly
- * provide their own value. Adjacent equivalent text runs may be merged during normalization.
- */
-export function replaceInlineNodeRange(
-  children: readonly InlineNode[],
-  from: number,
-  to: number,
-  replacement: readonly InlineNode[],
-): InlineNode[] {
-  const length = inlineNodesReferenceLength(children);
-  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from || to > length) {
-    throw new SigmaValidationError("inlineReplaceRange", `invalid replace range: ${from}-${to} / ${length}`, { from, to, length });
-  }
-
-  const inheritedFrom = findInlineNodeAtOffset(children, from);
-  const before: InlineNode[] = [];
-  const after: InlineNode[] = [];
-  let offset = 0;
-
-  for (const child of children) {
-    const nodeLength = child.type === "text" ? child.text.length : child.tex.length + 2;
-    const nodeFrom = offset;
-    const nodeTo = offset + nodeLength;
-    offset = nodeTo;
-
-    if (nodeTo <= from) {
-      before.push(child);
-      continue;
-    }
-    if (nodeFrom >= to) {
-      after.push(child);
-      continue;
-    }
-
-    if (child.type === "mathInline") {
-      if (from > nodeFrom || to < nodeTo) {
-        throw new SigmaValidationError("inlineMathPartialRange", "a replace range cannot cover part of an inline math node");
-      }
-      continue;
-    }
-
-    const localFrom = Math.max(0, from - nodeFrom);
-    const localTo = Math.min(child.text.length, to - nodeFrom);
-    if (localFrom > 0) {
-      before.push({ ...child, text: child.text.slice(0, localFrom) });
-    }
-    if (localTo < child.text.length) {
-      after.push({ ...child, text: child.text.slice(localTo) });
-    }
-  }
-
-  const inheritedReplacement = replacement
-    .filter(isNonEmptyInlineNode)
-    .map((child) => inheritInlinePresentation(inheritedFrom, child));
-  const next = mergeAdjacentTextNodes([...before, ...inheritedReplacement, ...after]);
-  return next.length > 0 ? next : [{ type: "text", text: "" }];
-}
-
-/**
- * Compatibility path for callers that still submit a complete replacement. It reduces that
- * payload to one minimal text patch, then applies the same copy-with semantics as replace_text.
- * Unchanged prefix/suffix content therefore keeps its SigmaDoc fields and style.
- */
-export function reconcileInlineNodeReplacement(
-  current: readonly InlineNode[],
-  replacement: readonly InlineNode[],
-): InlineNode[] {
-  const patch = inlineNodeReplacementPatch(current, replacement);
-  return patch
-    ? replaceInlineNodeRange(current, patch.from, patch.to, patch.replacement)
-    : current.map(cloneInlineNode);
-}
-
-/**
- * The one text patch a complete replacement reduces to: the range of `current` it changes and the
- * nodes that go there. The unchanged prefix and suffix stay `current`'s own nodes. `null` when the
- * text is unchanged.
- */
-export function inlineNodeReplacementPatch(
-  current: readonly InlineNode[],
-  replacement: readonly InlineNode[],
-): { from: number; to: number; replacement: InlineNode[] } | null {
-  const currentText = inlineNodesReferenceText(current);
-  const replacementText = inlineNodesReferenceText(replacement);
-  if (currentText === replacementText) {
-    return null;
-  }
-
-  let commonPrefix = 0;
-  const maxPrefix = Math.min(currentText.length, replacementText.length);
-  while (commonPrefix < maxPrefix && currentText[commonPrefix] === replacementText[commonPrefix]) {
-    commonPrefix += 1;
-  }
-
-  let commonSuffix = 0;
-  const maxSuffix = Math.min(currentText.length - commonPrefix, replacementText.length - commonPrefix);
-  while (
-    commonSuffix < maxSuffix
-    && currentText[currentText.length - 1 - commonSuffix] === replacementText[replacementText.length - 1 - commonSuffix]
-  ) {
-    commonSuffix += 1;
-  }
-
-  const currentFrom = moveStartOutsideMath(current, commonPrefix);
-  const replacementFrom = moveStartOutsideMath(replacement, commonPrefix);
-  const currentTo = moveEndOutsideMath(current, currentText.length - commonSuffix);
-  const replacementTo = moveEndOutsideMath(replacement, replacementText.length - commonSuffix);
-
-  return {
-    from: currentFrom,
-    to: currentTo,
-    replacement: sliceInlineNodeRange(replacement, replacementFrom, replacementTo),
-  };
-}
-
-function inlineNodesReferenceText(children: readonly InlineNode[]): string {
-  return children.map((child) => child.type === "text" ? child.text : `$${child.tex}$`).join("");
-}
-
-/** The nodes a block-local text range holds: its text, and every math atom it touches, whole. */
-export function sliceInlineNodeRange(children: readonly InlineNode[], from: number, to: number): InlineNode[] {
-  if (to <= from) return [];
-  let offset = 0;
-  return children.flatMap((child): InlineNode[] => {
-    const nodeLength = child.type === "text" ? child.text.length : child.tex.length + 2;
-    const nodeFrom = offset;
-    const nodeTo = offset + nodeLength;
-    offset = nodeTo;
-    const overlapFrom = Math.max(from, nodeFrom);
-    const overlapTo = Math.min(to, nodeTo);
-    if (overlapFrom >= overlapTo) return [];
-    if (child.type === "mathInline") return [cloneInlineNode(child)];
-    return [{ ...child, text: child.text.slice(overlapFrom - nodeFrom, overlapTo - nodeFrom) }];
-  });
-}
-
-function moveStartOutsideMath(children: readonly InlineNode[], targetOffset: number): number {
-  let offset = 0;
-  for (const child of children) {
-    const nodeLength = child.type === "text" ? child.text.length : child.tex.length + 2;
-    const nodeTo = offset + nodeLength;
-    if (child.type === "mathInline" && targetOffset > offset && targetOffset < nodeTo) return offset;
-    offset = nodeTo;
-  }
-  return targetOffset;
-}
-
-function moveEndOutsideMath(children: readonly InlineNode[], targetOffset: number): number {
-  let offset = 0;
-  for (const child of children) {
-    const nodeLength = child.type === "text" ? child.text.length : child.tex.length + 2;
-    const nodeTo = offset + nodeLength;
-    if (child.type === "mathInline" && targetOffset > offset && targetOffset < nodeTo) return nodeTo;
-    offset = nodeTo;
-  }
-  return targetOffset;
-}
-
-function cloneInlineNode(child: InlineNode): InlineNode {
-  return {
-    ...child,
-    ...(child.marks === undefined ? {} : { marks: [...child.marks] }),
-  } as InlineNode;
-}
-
-function findInlineNodeAtOffset(children: readonly InlineNode[], targetOffset: number): InlineNode | undefined {
-  let offset = 0;
-  for (const child of children) {
-    const nodeLength = child.type === "text" ? child.text.length : child.tex.length + 2;
-    if (targetOffset < offset + nodeLength) {
-      return child;
-    }
-    offset += nodeLength;
-  }
-  return children[children.length - 1];
-}
-
-function inheritInlinePresentation(source: InlineNode | undefined, replacement: InlineNode): InlineNode {
-  if (!source) return { ...replacement };
-
-  const inherited = {
-    ...(source.marks === undefined ? {} : { marks: [...source.marks] }),
-    ...(source.color === undefined ? {} : { color: source.color }),
-    ...(source.backgroundColor === undefined ? {} : { backgroundColor: source.backgroundColor }),
-    ...(source.fontFamily === undefined ? {} : { fontFamily: source.fontFamily }),
-    ...(source.fontSize === undefined ? {} : { fontSize: source.fontSize }),
-    ...(source.boxedPaddingY === undefined ? {} : { boxedPaddingY: source.boxedPaddingY }),
-    ...(source.boxedVariant === undefined ? {} : { boxedVariant: source.boxedVariant }),
-    ...(source.boxedTone === undefined ? {} : { boxedTone: source.boxedTone }),
-    ...(source.boxedRoundness === undefined ? {} : { boxedRoundness: source.boxedRoundness }),
-  };
-  if (replacement.type === "text") {
-    return { ...inherited, ...replacement } as InlineNode;
-  }
-
-  const inheritedMathMarks = inherited.marks?.filter(
-    (mark): mark is Extract<TextMark, "underline" | "boxed"> => mark === "underline" || mark === "boxed",
-  );
-  return {
-    ...inherited,
-    ...(inheritedMathMarks && inheritedMathMarks.length > 0 ? { marks: inheritedMathMarks } : { marks: undefined }),
-    ...replacement,
-  } as InlineNode;
-}
-
-function isNonEmptyInlineNode(child: InlineNode): boolean {
-  return child.type === "mathInline" || child.text.length > 0;
 }
 
 function validateFormatPatch(patch: InlineFormatPatch): void {
@@ -296,7 +88,7 @@ function validateFormatPatch(patch: InlineFormatPatch): void {
   ) {
     throw new SigmaValidationError("boxedPaddingRange", "boxed vertical padding must be within [0, 100]");
   }
-  if (patch.fontFamily === undefined && patch.fontSize === undefined && patch.boxed === undefined) {
+  if (patch.fontFamily === undefined && patch.fontSize === undefined && patch.boxed === undefined && patch.reference === undefined) {
     throw new SigmaValidationError("emptyFormatPatch", "a format patch must change at least one property");
   }
 }
@@ -315,6 +107,13 @@ function applyInlineFormatPatch<T extends InlineNode>(child: T, patch: InlineFor
       delete next.fontSize;
     } else {
       next.fontSize = patch.fontSize;
+    }
+  }
+  if (patch.reference !== undefined && next.type === "text") {
+    if (patch.reference === null) {
+      delete next.reference;
+    } else if (presentationKey(next.reference) !== presentationKey(patch.reference)) {
+      next.reference = { ...patch.reference };
     }
   }
   if (patch.boxed) {
@@ -344,32 +143,11 @@ function mergeAdjacentTextNodes(children: readonly InlineNode[]): InlineNode[] {
   const merged: InlineNode[] = [];
   for (const child of children) {
     const previous = merged[merged.length - 1];
-    if (previous?.type === "text" && child.type === "text" && haveSameTextStyle(previous, child)) {
+    if (previous?.type === "text" && child.type === "text" && isSameRun(previous, child)) {
       previous.text += child.text;
     } else {
       merged.push({ ...child });
     }
   }
   return merged;
-}
-
-function haveSameTextStyle(
-  left: Extract<InlineNode, { type: "text" }>,
-  right: Extract<InlineNode, { type: "text" }>,
-): boolean {
-  return textStyleSignature(left) === textStyleSignature(right);
-}
-
-function textStyleSignature(node: Extract<InlineNode, { type: "text" }>): string {
-  return JSON.stringify({
-    marks: node.marks,
-    color: node.color,
-    backgroundColor: node.backgroundColor,
-    fontFamily: node.fontFamily,
-    fontSize: node.fontSize,
-    boxedPaddingY: node.boxedPaddingY,
-    boxedVariant: node.boxedVariant,
-    boxedTone: node.boxedTone,
-    boxedRoundness: node.boxedRoundness,
-  });
 }

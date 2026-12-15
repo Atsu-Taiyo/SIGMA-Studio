@@ -11,6 +11,7 @@ import {
 } from "./tex-import/macros";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import {
+  circledNumber,
   ensurePageLayout,
   type AnswerDefinition,
   type SigmaBlock,
@@ -996,11 +997,7 @@ function texToImageFilename(source: string): string {
 
 function circledText(value: string): string {
   const normalized = value.trim();
-  const numericValue = Number(normalized);
-  if (Number.isInteger(numericValue) && numericValue >= 1 && numericValue <= 20) {
-    return String.fromCodePoint(0x2460 + numericValue - 1);
-  }
-  return normalized ? `(${normalized})` : "";
+  return circledNumber(Number(normalized)) ?? (normalized ? `(${normalized})` : "");
 }
 
 function normalizeTextSegment(text: string): string {

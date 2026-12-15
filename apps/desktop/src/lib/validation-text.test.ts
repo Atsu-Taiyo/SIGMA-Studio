@@ -40,7 +40,7 @@ describe("validation code formatting", () => {
   it("resolves every declared code in both locales", () => {
     // **1 つの fixture が偶然出したコードだけ**を見ると、コードを足して辞書を忘れた
     // ときに素通りする。宣言の全件を回す (runtime 配列にしてあるのはこのため)。
-    expect(SIGMA_VALIDATION_CODES.length).toBe(14);
+    expect(SIGMA_VALIDATION_CODES.length).toBe(15);
     for (const locale of ["ja", "en"] as const) {
       const t = createTranslator(locale, "shape");
       for (const code of SIGMA_VALIDATION_CODES) {

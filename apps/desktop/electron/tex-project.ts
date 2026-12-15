@@ -149,30 +149,40 @@ ${pageLayout}
 `;
 }
 
+/**
+ * `expandMacros` writes the text of the document macros in the formulas and declares none, and no source of a
+ * formula that keeps its picture. An export that hides part of the material sets it: a definition, or what a
+ * formula has that the pages do not show (a comment, an argument its macro drops), may state the hidden answers.
+ */
 export async function createTexProject(
   output: Awaited<ReturnType<typeof renderTexOutputSession>>,
   size: Pick<PdfOutputSessionExpectation, "pageWidthMm" | "pageHeightMm">,
   preamble: string,
-  fontDirectory = path.join(__dirname, "tex-fonts"),
+  { expandMacros = false, fontDirectory = path.join(__dirname, "tex-fonts") }: { expandMacros?: boolean; fontDirectory?: string } = {},
 ): Promise<Buffer> {
   const zip = new JSZip();
   const characters = await readTexCharacters(fontDirectory);
   const math = createNativeTexMath(preamble, characters);
-  const main = mainSource(size, math.declarations);
-  const list = [tex`\SigmaCheckFile{\jobname.tex}{${md5(main)}}`];
+  const declarations = expandMacros ? "" : math.declarations;
+  let usesChemistry = declarations.includes("\\ce{");
+  const style = (source: string) => applyMathTypesetStyle(source, resolveMathTypesetStyle());
+  const list: string[] = [];
   const paperHeight = size.pageHeightMm * 96 / 25.4;
   for (const [index, runs] of output.pages.entries()) {
     const pageFile = `pages/page-${String(index + 1).padStart(3, "0")}.tex`;
     list.push("\\begingroup");
     const lines = runs.map((run, runIndex) => {
       if (run.kind === "text") return renderRun(run, textLiteral(run.source, characters.text));
-      const native = math.formula(run.source);
+      const native = math.formula(run.source, { expand: expandMacros, style });
       if (native !== null) {
-        return renderRun(run, tex`\(${applyMathTypesetStyle(native, resolveMathTypesetStyle())}\)`);
+        if (native.includes("\\ce{")) usesChemistry = true;
+        return renderRun(run, tex`\(${native}\)`);
       }
       const replacement = `formulas/page-${index + 1}-formula-${runIndex + 1}.tex`;
-      const comment = run.source.replace(/\^\^/g, "^ ^").split(/[\r\n\u2028\u2029]/).map(line => "% " + line).join("\n");
-      const template = "% Replace the square with a native LaTeX expression. Original source:\n" + comment + "\n" + tex`\(\square\)` + "\n";
+      const original = expandMacros
+        ? " The original source is left out, as it may state what the pages do not show."
+        : " Original source:\n" + run.source.replace(/\^\^/g, "^ ^").split(/[\r\n\u2028\u2029]/).map(line => "% " + line).join("\n");
+      const template = "% Replace the square with a native LaTeX expression." + original + "\n" + tex`\(\square\)` + "\n";
       zip.file(replacement, template);
       list.push(tex`\SigmaCheckFile{${replacement}}{${md5(template)}}`);
       const crop = [run.x, paperHeight - run.bottom, run.x + run.width, paperHeight - run.top].map(bp).join(" ");
@@ -183,6 +193,8 @@ export async function createTexProject(
     zip.file(pageFile, source);
     list.push(tex`\SigmaPage{${index + 1}}{${pageFile}}{${md5(source)}}`, "\\endgroup");
   }
+  const main = mainSource(size, usesChemistry ? `\\usepackage[version=4]{mhchem}\n${declarations}` : declarations);
+  list.unshift(tex`\SigmaCheckFile{\jobname.tex}{${md5(main)}}`);
   zip.file("main.tex", main);
   zip.file("page-list.tex", list.join("\n") + "\n");
   zip.file("reference.pdf", output.reference);

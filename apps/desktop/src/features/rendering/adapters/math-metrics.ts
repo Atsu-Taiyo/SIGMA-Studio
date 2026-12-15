@@ -375,6 +375,11 @@ function findMatchingFonts(codePoint: number, width: number): string[] {
   return matches;
 }
 
+/** Advance of upright formula labels in the document's KaTeX_Main face. */
+export function uprightMathWidthEm(text: string): number {
+  return Array.from(text).reduce((width, char) => width + widthForCharInFont(char, "Main-Regular"), 0);
+}
+
 function widthForCharInFont(char: string, font: string): number {
   const codePoint = char.codePointAt(0);
   if (codePoint === undefined) {

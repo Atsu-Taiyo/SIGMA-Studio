@@ -107,6 +107,7 @@ export interface EditorChromeShared {
   versionHistoryPreviewActive: boolean;
   runEditCommand: (command: "bold" | "italic" | "underline" | "boxed" | "undo" | "redo") => void;
   runOverlayCommand: (command: OverlayCommand, graphPreset?: Graph2DPreset) => void;
+  openChemicalStructure?: () => void;
   setStatusMessage: Dispatch<SetStateAction<string>>;
   toggleMenu: (menu: NonNullable<EditorMenu>) => void;
 }
@@ -372,7 +373,7 @@ export interface EditorChromeAppMenu {
   titleUpdateButtonDisabled: boolean;
   toggleCommentsPanel: () => void;
   uiLayoutPreference: UiLayoutPreference;
-  updateMetadata: (metadata: SigmaDocument["metadata"]) => void;
+  updateDocumentTitle: (title: string) => void;
   updateUiLayoutPreference: (patch: Partial<UiLayoutPreference>) => void;
   /**
    * 分割ペインを扱う教材タブ列。組み上がった element を受け取り、クロームは

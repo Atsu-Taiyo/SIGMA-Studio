@@ -62,11 +62,15 @@ export interface DocumentSessionVersionHistory {
   restore(versionId: string): Promise<void>;
 }
 
+/** A host declined the edit before writing anything. The message is safe to show to the author. */
+export class DocumentChangeRefused extends Error {}
+
 /** Host-neutral editing authority. Public editors need neither cloud nor Yjs. */
 export interface DocumentSession {
   readonly writable: boolean;
   project(): SigmaDocument;
-  change(before: SigmaDocument, after: SigmaDocument): SigmaDocument;
+  /** `derived`: the picture of a 3D figure. It belongs to the step that last changed the figure, whatever was done since, and a redo stays. */
+  change(before: SigmaDocument, after: SigmaDocument, options?: { derived?: boolean }): SigmaDocument;
   restore(direction: "undo" | "redo"): SigmaDocument | null;
   restoreOperations?(operationIds: string[]): Promise<boolean>;
   /**
@@ -76,11 +80,21 @@ export interface DocumentSession {
    */
   subscribeApprovals?(listener: (proposalIds: readonly string[]) => void): () => void;
   subscribe(listener: () => void): () => void;
+  /**
+   * The user entered a title field. A host that lists the document by its title elsewhere takes the title once the
+   * returned function says the field was left, not each letter on the way.
+   */
+  editTitle?(): () => void;
   flush(): Promise<void>;
   exportDocument?(): Promise<SigmaDocument>;
   setSelection?(selection: SessionSelection | null): void;
   /** Current local text selection, followed through changes by the session's authority. */
   getSelection?(): SessionSelection | null;
+  /**
+   * Calls the listener right before the document changes from outside the editing surfaces (a peer's edit, an undo).
+   * They still show the document that the offsets of `setSelection` count in: the last chance to report a selection.
+   */
+  subscribeBeforeUpdate?(listener: () => void): () => void;
   remoteSelections?(): RemoteSessionSelection[];
   setOverlayPresence?(presence: SessionOverlayPresence | null): void;
   remoteOverlayPresence?(): RemoteSessionOverlayPresence[];

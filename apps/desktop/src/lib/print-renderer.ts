@@ -4,24 +4,25 @@ import {
   isWhiteboardPageLayout,
   MM_TO_PX,
   normalizeOverlaySnapshot,
+  PROBLEM_AREA_ORDER,
   type OverlayAsset,
   type OverlayShape,
-  type BoxBlockChildBlock,
   type SigmaBlock,
   type SigmaDocument,
-  type LayoutSectionChildBlock,
   type OutputProfile,
   type OutputProfileName,
   type PageLayout,
-  type RichBlock,
   type ProblemNode,
   WHITEBOARD_BASE_CELL_PX,
 } from "@/features/document";
 import { getShapesVisualBounds, resolveShapeAnchorPositions } from "@/features/drawing";
+import { collectProblemDisplayHiddenShapeIds, isProblemDisplayFiltered, type ProblemDisplayFilter } from "@/features/rendering/core";
 
-import { collectBlocksById, collectProblemAreaBlockLocations, type ProblemAreaBlockLocation } from "@/lib/document-tree";
+import { collectBlocksById, collectProblemAreaBlockLocations, isEmptyTopLevelTextFlowBlock, type ProblemAreaBlockLocation } from "@/lib/document-tree";
 import { resolveDocumentTitle } from "@/lib/document-title";
 import { createCurrentLocaleTranslator, type Translate } from "@/lib/i18n";
+import { callsTexMacro, parseTexPreamble } from "@/lib/tex-preamble";
+import { omitEmptyOutputOverlays } from "./output-overlays";
 
 const DEFAULT_PRINT_TRANSLATE = createCurrentLocaleTranslator("print");
 
@@ -36,12 +37,18 @@ export function getPrintableDocument(
   document: SigmaDocument,
   profileName: OutputProfileName,
   t: Translate<"print"> = DEFAULT_PRINT_TRANSLATE,
+  problemDisplay?: ProblemDisplayFilter,
 ): SigmaDocument {
-  const sourceDocument = ensurePageLayout(document);
-  const profile = resolveOutputProfile(sourceDocument, profileName);
+  const sourceDocument = omitEmptyOutputOverlays(ensurePageLayout(document));
   if (isWhiteboardPageLayout(sourceDocument.pageLayout)) {
     return cropWhiteboardDocumentForPrint(sourceDocument);
   }
+  const display = problemDisplay && isProblemDisplayFiltered(problemDisplay) ? problemDisplay : undefined;
+  // デスクトップの編集画面から書き出すPDFとTeXでは、表示を絞ったときはチェックした問題領域をその順に出す。
+  // ふだんの全表示では、教材が持つ出力プロファイルを使う。
+  const profile: OutputProfile = display
+    ? { showSolutions: display.solution, includeAnswers: display.solution, showHints: display.hints }
+    : resolveOutputProfile(sourceDocument, profileName);
   const problemAreaBlockLocations = collectProblemAreaBlockLocations(sourceDocument);
 
   if (profile.onlySolutions) {
@@ -57,12 +64,44 @@ export function getPrintableDocument(
     };
   }
 
-  const content = sourceDocument.content.flatMap((block) => filterBlock(block, profile));
+  const content = sourceDocument.content.flatMap((block) => filterBlock(block, profile, display));
   return {
     ...sourceDocument,
     content,
-    pageLayout: filterPageLayoutOverlay(sourceDocument.pageLayout, collectVisibleBlockIds(content), problemAreaBlockLocations),
+    pageLayout: filterPageLayoutOverlay(
+      sourceDocument.pageLayout,
+      collectVisibleBlockIds(content),
+      problemAreaBlockLocations,
+      display ? { content: sourceDocument.content, filter: display } : undefined,
+    ),
   };
+}
+
+/**
+ * 紙面 (`printable` = `source` の `getPrintableDocument`) に出ない内容が、教材に残っているか。表示の絞り込み、
+ * 出力プロファイル、図形の非表示、ホワイトボードの本文のどれで消えても同じに数える。紙面に無いものも書く
+ * 書き出し (TeX のマクロの定義) はこれで決め、何が隠れているかを紙面と別に判断しない。
+ *
+ * 短い正答 (`problem.answer`) は編集画面にも教師用の紙面にも出ず、誰かが隠したものではない。教材のマクロを
+ * 使うときだけ、その定義が答えになるので数える。
+ */
+export function hidesContent(
+  source: SigmaDocument,
+  printable: SigmaDocument,
+  problemDisplay?: ProblemDisplayFilter,
+): boolean {
+  if (problemDisplay && isProblemDisplayFiltered(problemDisplay)) return true;
+  const shownBlockIds = collectVisibleBlockIds(printable.content);
+  const { macros } = parseTexPreamble(source.metadata.texPreamble ?? "");
+  for (const block of collectBlocksById(source.content).values()) {
+    // 項目の中身は、その箇条書きで数える。
+    if (!shownBlockIds.has(block.id) && block.type !== "listItem" && !isEmptyTopLevelTextFlowBlock(block)) return true;
+    if (block.type === "problem" && callsTexMacro(block.answer?.expected ?? "", macros)) return true;
+  }
+  const shapes = source.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+  const shapeById = new Map(shapes.map((shape) => [shape.id, shape]));
+  const shownShapeIds = new Set(printable.pageLayout?.overlay?.overlaySnapshot?.shapes.map((shape) => shape.id));
+  return shapes.some((shape) => !shownShapeIds.has(shape.id) || isShapeHiddenForPrint(shape, shapeById));
 }
 
 export const WHITEBOARD_PRINT_PADDING_PX = 40;
@@ -77,8 +116,9 @@ export function cropWhiteboardDocumentForPrint(
 ): SigmaDocument {
   const source = ensurePageLayout(document);
   const snapshot = normalizeOverlaySnapshot(source.pageLayout?.overlay?.overlaySnapshot);
+  const shapeById = new Map(snapshot.shapes.map((shape) => [shape.id, shape]));
   const visibleShapes = resolveShapeAnchorPositions(snapshot.shapes)
-    .filter((shape) => !isShapeHiddenForPrint(shape, snapshot.shapes));
+    .filter((shape) => !isShapeHiddenForPrint(shape, shapeById));
   const bounds = getShapesVisualBounds(visibleShapes, visibleShapes);
 
   if (!bounds) {
@@ -174,8 +214,7 @@ export function getShapeSelectionDocument(
   }, SHAPE_SELECTION_PRINT_PADDING_PX);
 }
 
-function isShapeHiddenForPrint(shape: OverlayShape, allShapes: readonly OverlayShape[]): boolean {
-  const byId = new Map(allShapes.map((candidate) => [candidate.id, candidate]));
+function isShapeHiddenForPrint(shape: OverlayShape, byId: ReadonlyMap<string, OverlayShape>): boolean {
   const visited = new Set<string>();
   let current: OverlayShape | undefined = shape;
   while (current && !visited.has(current.id)) {
@@ -198,18 +237,18 @@ export function shouldRenderHint(profile: OutputProfile): boolean {
   return profile.showHints === true;
 }
 
-function filterBlock<T extends SigmaBlock>(block: T, profile: OutputProfile): T[] {
-  if (block.type === "boxBlock" || block.type === "quote") return [{ ...block, blocks: block.blocks.flatMap((child) => filterBlock(child, profile)) }];
-  if (block.type === "layoutSection") return [{ ...block, children: block.children.flatMap((child) => filterBlock(child, profile)) }];
+function filterBlock<T extends SigmaBlock>(block: T, profile: OutputProfile, display?: ProblemDisplayFilter): T[] {
+  if (block.type === "boxBlock" || block.type === "quote") return [{ ...block, blocks: block.blocks.flatMap((child) => filterBlock(child, profile, display)) }];
+  if (block.type === "layoutSection") return [{ ...block, children: block.children.flatMap((child) => filterBlock(child, profile, display)) }];
   if (block.type === "problem") {
     return [
       {
         ...block,
         answer: shouldRenderAnswer(profile) ? block.answer : undefined,
-        lead: block.lead.flatMap((child) => filterBlock(child, profile)),
-        prompt: block.prompt.flatMap((child) => filterBlock(child, profile)),
-        solution: shouldRenderSolution(profile) ? block.solution.flatMap((child) => filterBlock(child, profile)) : [],
-        hints: shouldRenderHint(profile) ? block.hints.flatMap((child) => filterBlock(child, profile)) : [],
+        lead: display?.problem === false ? [] : block.lead.flatMap((child) => filterBlock(child, profile, display)),
+        prompt: display?.problem === false ? [] : block.prompt.flatMap((child) => filterBlock(child, profile, display)),
+        solution: shouldRenderSolution(profile) ? block.solution.flatMap((child) => filterBlock(child, profile, display)) : [],
+        hints: shouldRenderHint(profile) ? block.hints.flatMap((child) => filterBlock(child, profile, display)) : [],
       },
     ];
   }
@@ -255,6 +294,7 @@ function filterPageLayoutOverlay(
   pageLayout: PageLayout | undefined,
   visibleBlockIds: Set<string>,
   problemAreaBlockLocations: Map<string, ProblemAreaBlockLocation>,
+  problemDisplay?: { content: readonly SigmaBlock[]; filter: ProblemDisplayFilter },
 ): PageLayout | undefined {
   const overlay = pageLayout?.overlay;
   if (!pageLayout || !overlay?.overlaySnapshot) {
@@ -262,13 +302,15 @@ function filterPageLayoutOverlay(
   }
 
   const snapshot = normalizeOverlaySnapshot(overlay.overlaySnapshot);
+  const hiddenShapeIds = problemDisplay && collectProblemDisplayHiddenShapeIds(problemDisplay.content, snapshot.shapes, problemDisplay.filter);
+  const shapes = filterVisibleOverlayShapes(snapshot.shapes, visibleBlockIds, problemAreaBlockLocations);
   return {
     ...pageLayout,
     overlay: {
       ...overlay,
       overlaySnapshot: {
         ...snapshot,
-        shapes: filterVisibleOverlayShapes(snapshot.shapes, visibleBlockIds, problemAreaBlockLocations),
+        shapes: hiddenShapeIds ? shapes.filter(shape => !hiddenShapeIds.has(shape.id)) : shapes,
       },
     },
   };
@@ -314,46 +356,26 @@ function filterVisibleOverlayShapes(
   return shapes.filter((shape) => isVisibleShape(shape));
 }
 
-function collectVisibleBlockIds(content: SigmaBlock[]): Set<string> {
+function collectVisibleBlockIds(content: readonly SigmaBlock[]): Set<string> {
   const ids = new Set<string>();
-  const visitTextFlowBlock = (block: RichBlock | LayoutSectionChildBlock | BoxBlockChildBlock) => {
+  const visit = (block: SigmaBlock) => {
     ids.add(block.id);
-    if (block.type === "layoutSection") {
-      block.children.forEach(visitTextFlowBlock);
-      return;
-    }
-    if (block.type === "boxBlock") {
-      block.blocks.forEach(visitTextFlowBlock);
-      return;
-    }
-    if (block.type === "list") {
+    if (block.type === "problem") {
+      PROBLEM_AREA_ORDER.forEach(area => block[area].forEach(visit));
+    } else if (block.type === "layoutSection") {
+      block.children.forEach(visit);
+    } else if (block.type === "boxBlock" || block.type === "quote") {
+      block.blocks.forEach(visit);
+    } else if (block.type === "list") {
       for (const item of block.items) {
         ids.add(item.id);
-        item.continuations?.forEach(visitTextFlowBlock);
-        item.nested?.forEach(visitTextFlowBlock);
+        item.continuations?.forEach(visit);
+        item.nested?.forEach(visit);
       }
     }
   };
 
-  for (const block of content) {
-    ids.add(block.id);
-    if (block.type === "list") {
-      visitTextFlowBlock(block);
-    }
-    if (block.type === "layoutSection") {
-      block.children.forEach(visitTextFlowBlock);
-    }
-    if (block.type === "boxBlock") {
-      block.blocks.forEach(visitTextFlowBlock);
-    }
-    if (block.type === "problem") {
-      block.lead.forEach(visitTextFlowBlock);
-      block.prompt.forEach(visitTextFlowBlock);
-      block.solution.forEach(visitTextFlowBlock);
-      block.hints.forEach(visitTextFlowBlock);
-    }
-  }
-
+  content.forEach(visit);
   return ids;
 }
 

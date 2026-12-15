@@ -1,8 +1,8 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
@@ -12,6 +12,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { assertReadPreconditions, type SharedApproval } from "@/features/collaboration/model/approval";
 import { toBase64 } from "@/features/collaboration/model/protocol";
 import { REFUSAL_ERROR_CODES, REFUSAL_REASON_CODES } from "@/features/collaboration/model/refusal-reason";
+import { separateReferences } from "@/features/collaboration/model/repeated-references";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool } from "@/lib/ai/sigma-doc-agent-tools";
@@ -23,9 +24,10 @@ import {
 } from "./agent-client";
 import { CHROMIUM_INSTALL_COMMAND } from "./chromium";
 import { describeFailure, KNOWN_REFUSALS, refusalMeaning, statusMeaning } from "./server-failure";
-import { runSigma } from "./sigma";
+import { isMcpCommand, runSigma } from "./sigma";
 import { readSkill } from "./skill";
 import { DRAWABLE_TEX, UNDRAWABLE_TEX } from "../tests/helpers/math-tex-drawability";
+import { makeRandomRewrite, REFERENCES, writeWithEveryTool } from "../tests/helpers/random-rewrites";
 
 const fileId = "3aa351ec-5d36-4c04-ad6c-902154b7011b";
 const token = "sga_" + "a".repeat(43);
@@ -73,6 +75,12 @@ let refusal: { request: ServerRequest; status: number; error: string; reason?: s
 let beforeAgentTokens: boolean;
 let acceptedToken: string;
 let receivedAuthorizations: (string | undefined)[];
+/** The path of every request, in order. */
+let requests: string[];
+/** How the server answers `GET /contract`. */
+let replyContract: (response: ServerResponse) => void;
+/** The server's reply to `GET /health`. */
+let replyHealth: (response: ServerResponse) => void;
 let applySeq: number;
 let receipt: { operationId: string; update: string; seq: number } | undefined;
 let role: "editor" | "viewer";
@@ -84,6 +92,12 @@ async function readBody(request: IncomingMessage): Promise<Buffer> {
 }
 
 async function handle(request: IncomingMessage, response: ServerResponse) {
+  requests.push(request.url ?? "");
+  // Answered to anyone, but not to an agent token (Internal `worker.ts`).
+  if (request.url === "/contract" || request.url === "/health") {
+    if (request.headers.authorization) return json(response, { error: "AGENT_TOKEN_FORBIDDEN" }, 403);
+    return (request.url === "/health" ? replyHealth : replyContract)(response);
+  }
   receivedAuthorizations.push(request.headers.authorization);
   // A server deployed before agent tokens (Internal #40) routes /agent/whoami nowhere.
   if (beforeAgentTokens && request.url === "/agent/whoami") return json(response, { error: "NOT_FOUND" }, 404);
@@ -135,7 +149,11 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     return json(response, { error: "PROPOSAL_CONFLICT" }, 409);
   }
   const before = document.project();
-  await assertReadPreconditions(before, approval.preconditions);
+  try {
+    await assertReadPreconditions(before, approval.preconditions);
+  } catch (error) {
+    return json(response, { error: (error as Error).message }, 409);
+  }
   let next = parseSigmaDocument(before);
   for (const draft of approval.drafts ?? (approval.draft ? [approval.draft] : [])) {
     next = createAiEditSessionDocumentDraft(next, null, AiEditSessionDraftSchema.parse(draft)).nextDocument;
@@ -161,6 +179,9 @@ beforeEach(async () => {
   beforeAgentTokens = false;
   acceptedToken = token;
   receivedAuthorizations = [];
+  requests = [];
+  replyContract = (response) => json(response, { error: "NOT_FOUND" }, 404);
+  replyHealth = (response) => json(response, { protocol: 1, revision: status.serverRevision });
   applySeq = 0;
   receipt = undefined;
   approvals = [];
@@ -243,6 +264,99 @@ it("previews a draft then applies it through the approval path after a competing
   expect(approvals).toHaveLength(2);
 });
 
+describe("references to other shared materials", () => {
+  const nodeId = "99999999-9999-4999-8999-999999999999", targetFileId = "77777777-7777-4777-8777-777777777777";
+  const reference = (mark = "") => ({ kind: "document", id: `catalog_${nodeId}${mark}` });
+  beforeEach(() => { catalog.nodes.push({ ...catalog.nodes[0], id: nodeId, name: "鉄則", sharedDocumentId: targetFileId }); });
+  afterEach(() => { catalog.nodes.pop(); });
+
+  const callTool = async (name: string, args: Record<string, unknown>) =>
+    (await sigma("call", name, "--input", JSON.stringify({ fileId, expectedRevision: await readRevision(), ...args })))!;
+  const patch = (...operations: Record<string, unknown>[]) => callTool("edit_text", { edit: { action: "patch", operations } });
+  const format = (text: string, value: unknown) => ({ op: "format_inline", target: { type: "text", blockId: "p_fixture", text }, style: { reference: value } });
+  const runs = () => ((document.project().content as ObjectValue[]).find(({ id }) => id === "p_fixture")!).children;
+
+  it("puts one on part of a paragraph and takes it off, in the document the server holds", async () => {
+    // The material is named by the number that is the same for everyone, whichever of its ids is given.
+    expect(await patch(format("関数", { kind: "document", id: targetFileId }))).toMatchObject({ output: { ok: true, message: "共有教材に変更を反映しました。", data: { operationId: expect.any(String) } } });
+    expect(runs()).toEqual([{ type: "text", text: "二次" }, { type: "text", text: "関数", reference: reference() }, { type: "text", text: "のグラフ" }]);
+    expect(await patch(format("グラフ", reference()))).toMatchObject({ output: { ok: true } });
+    const [, , , second] = runs() as ObjectValue[];
+    // The same material twice: the server takes an id once, and both open it.
+    expect(second).toEqual({ type: "text", text: "グラフ", reference: reference(`#${String((second.reference as ObjectValue).id).split("#")[1]}`) });
+    expect(String((second.reference as ObjectValue).id)).toMatch(/#[0-9a-f]{8}$/);
+    expect(await patch(format("関数", null))).toMatchObject({ output: { ok: true } });
+    expect(runs()).toEqual([{ type: "text", text: "二次関数の" }, second]);
+  });
+
+  it("says that a reference is on another word", async () => {
+    expect(await patch(format("関数", reference()))).toMatchObject({ output: { ok: true } });
+    const runs = ["一次の", { type: "text", text: "直線", reference: reference() }, "と", "グラフ"];
+    const message = expect.stringMatching(/^共有教材に変更を反映しました。 (リンクを付け替えました: 「関数」→「直線」。|Links that are on other text now: 「関数」→「直線」\.)$/);
+    expect(await callTool("edit_text", { edit: { action: "update", blockId: "p_fixture", runs } })).toMatchObject({ output: { ok: true, message } });
+  });
+
+  it("says what formatting went with the text, also when the same request is sent again", async () => {
+    const remove = { op: "replace_text", target: { type: "text", blockId: "p_fixture", text: "関数" }, replacement: "" };
+    expect(await patch({ op: "format_inline", target: remove.target, style: { fontSizePt: 18 } })).toMatchObject({ output: { ok: true, message: "共有教材に変更を反映しました。" } });
+    const input = JSON.stringify({ fileId, expectedRevision: await readRevision(), edit: { action: "patch", operations: [remove] } });
+    loseReceipt = true;
+    expect(await sigma("call", "edit_text", "--input", input)).toMatchObject({ output: { ok: false } });
+    for (let sent = 0; sent < 2; sent += 1) {
+      const message = expect.stringMatching(/^共有教材に変更を反映しました。 (消えた書式: 文字サイズの「関数」。|Formatting that went: 「関数」 \(size\)\.)$/);
+      expect(await sigma("call", "edit_text", "--input", input)).toMatchObject({ output: { ok: true, message } });
+    }
+    expect(runs()).toEqual([{ type: "text", text: "二次のグラフ" }]);
+  });
+
+  it("says which references and which formatting went with a block it deletes", async () => {
+    expect(await patch({ ...format("関数", reference()), style: { reference: reference(), fontSizePt: 18 } })).toMatchObject({ output: { ok: true } });
+    const message = expect.stringMatching(/^共有教材に変更を反映しました。 (消えた参照: 「関数」。 消えた書式: 文字サイズの「関数」。|References that went: 「関数」\. Formatting that went: 「関数」 \(size\)\.)$/);
+    const input = JSON.stringify({ fileId, expectedRevision: await readRevision(), edit: { action: "delete", blockIds: ["p_fixture"] } });
+    const deleted = await sigma("call", "organize_blocks", "--input", input, "--yes");
+    expect(deleted, JSON.stringify(deleted)).toMatchObject({ output: { ok: true, message } });
+  });
+
+  it("keeps the references and the formatting of every word that stays in random rewrites, or names what would go and sends nothing", async () => {
+    const targets = REFERENCES.map(({ id }, index) => ({ ...catalog.nodes[0], id: id.replace("catalog_", ""), name: `参照先${index}`, sharedDocumentId: id.replace("catalog_", "").replace("-4", "-5") }));
+    catalog.nodes.push(...targets);
+    const problems: string[] = [];
+    for (const seed of [0, 5, 8]) {
+      for (const rewrite of writeWithEveryTool(makeRandomRewrite(seed))) {
+        const current = document.project();
+        const next = structuredClone({ ...current, content: [...current.content as ObjectValue[], JSON.parse(JSON.stringify(rewrite.holder)) as ObjectValue] });
+        separateReferences(current, next);
+        document.change(current, next);
+        const before = document.project();
+        const { output } = await callTool(rewrite.tool.name, rewrite.tool.args) as { output: { ok: boolean; message?: string; error?: { message: string } } };
+        const message = (output.ok ? output.message : output.error?.message) ?? "";
+        problems.push(...rewrite.check({ ok: output.ok, message }, before as never, document.project() as never).map((problem) => `${rewrite.name}: ${problem}`));
+      }
+    }
+    catalog.nodes.splice(-targets.length);
+    expect(problems).toEqual([]);
+  }, 60_000);
+
+  it("says that nothing was changed, or what stopped the edit, and sends nothing", async () => {
+    expect(await patch(format("関数", reference()))).toMatchObject({ output: { ok: true } });
+    const before = document.project(), sent = approvals.length;
+    const refusals: [string, Promise<unknown>][] = [
+      ["この指定では変わるところがありません", patch(format("関数", reference()))],
+      ["この指定では変わるところがありません", patch(format("グラフ", null))],
+      ["参照先の教材が見つかりません", patch(format("グラフ", { kind: "document", id: "66666666-6666-4666-8666-666666666666" }))],
+      ["「関数」", patch({ op: "replace_text", target: { type: "text", blockId: "p_fixture", text: "関数のグラフ" }, replacement: "式" })],
+      ["「関数」", callTool("edit_text", { edit: { action: "replace_structure", blockId: "p_fixture", block: paragraph("p_fixture", "一次式のグラフ") } })],
+    ];
+    for (const [message, result] of refusals) {
+      expect(await result).toMatchObject({ exitCode: 1, output: { ok: false } });
+      expect(JSON.stringify(await result)).toContain(message);
+      expect(JSON.stringify(await result)).not.toContain("反映しました");
+    }
+    expect(approvals).toHaveLength(sent);
+    expect(document.project()).toEqual(before);
+  });
+});
+
 it("retries an ambiguous approval with the exact same operation ID and body", async () => {
   const input = edit(await readRevision());
   loseReceipt = true;
@@ -310,12 +424,204 @@ it("uploads image contents by SHA-256 and sends an asset reference in the approv
   }))).toMatchObject({ output: { ok: true, data: { draft: { mutationOperations: expect.any(Array) } } } });
 });
 
-it("rejects an incompatible revision and remote 401 without exposing credentials", async () => {
+it("rejects a revision other than the pinned one and remote 401 without exposing credentials", async () => {
+  expect(await sigma("status")).toMatchObject({ output: { ok: true } });
   status = { ...auth, serverRevision: "different" };
   await expect(sigma("status")).rejects.toMatchObject({ code: "SERVER_REVISION_MISMATCH" });
+  // A pinned revision decides alone: fixtures and development servers need no contract.
+  expect(requests).not.toContain("/contract");
+  vi.stubEnv("SIGMA_COLLABORATION_REVISION", "not a revision");
+  await expect(sigma("status")).rejects.toMatchObject({ code: "SERVER_REVISION_INVALID" });
+  vi.stubEnv("SIGMA_COLLABORATION_REVISION", revision);
   vi.stubEnv("SIGMA_AGENT_TOKEN", "unknown.muse-surrogate");
   await expect(sigma("status")).rejects.toMatchObject({ status: 401, message: "AGENT_TOKEN_INVALID" });
   expect(receivedAuthorizations.at(-1)).toBe("Bearer unknown.muse-surrogate");
+});
+
+describe("a server judged by its contract, not by its revision", () => {
+  const hash = (digit: string) => digit.repeat(40);
+  const SCHEMA = "src/lib/sigma-doc-schema.ts";
+  const ADDED = "src/lib/added-later.ts";
+  const files = { [SCHEMA]: hash("a"), "src/lib/id.ts": hash("b") };
+  /** The server's next reply to `GET /contract`. */
+  const serve = (contract: unknown) => { replyContract = (response) => json(response, contract); };
+  const insert = async () => sigma("call", "insert_content", "--input", edit(await readRevision()));
+  const stopped = async () => describeFailure(await sigma("status").then(() => undefined, (error: unknown) => error));
+
+  beforeEach(() => {
+    vi.stubEnv("SIGMA_COLLABORATION_REVISION", undefined);
+    vi.stubGlobal("__SIGMA_CLI_CONTRACT_FILES__", { ...files, "src/lib/not-run-by-the-server.ts": hash("c") });
+    status = { ...auth, serverRevision: "deployed-after-this-cli" };
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("edits on another deployment that runs the same files", async () => {
+    serve({ publicCommit: hash("d"), files });
+    expect(await sigma("status")).toMatchObject({ output: { ok: true, serverRevision: "deployed-after-this-cli" } });
+    expect(await insert()).toMatchObject({ output: { ok: true } });
+    expect(applySeq).toBe(1);
+    expect(await sigma("check-server")).toMatchObject({ output: {
+      ok: true, protocol: 1, revision: "deployed-after-this-cli", contract: { compatible: true, files: 2, updatedFiles: 0, publicCommit: hash("d") },
+    } });
+  });
+
+  it("edits on a server that has moved on and still accepts this CLI's files", async () => {
+    serve({
+      protocol: 1, files: { ...files, [SCHEMA]: hash("e"), [ADDED]: hash("f") },
+      accepts: { [SCHEMA]: [hash("9"), hash("a")], [ADDED]: [null] },
+    });
+    expect(await insert()).toMatchObject({ output: { ok: true } });
+    expect(await sigma("check-server")).toMatchObject({ output: { contract: { files: 3, updatedFiles: 2 } } });
+  });
+
+  it.each([
+    { name: "other contents from a server that declares none", contract: { files: { ...files, [SCHEMA]: hash("e") } }, older: "unknown" },
+    { name: "a file this CLI does not have", contract: { files: { ...files, [ADDED]: hash("f") }, accepts: {} }, older: "unknown" },
+    {
+      name: "contents the server no longer accepts", older: "unknown",
+      contract: { files: { ...files, [SCHEMA]: hash("e") }, accepts: { [SCHEMA]: [hash("9")] } },
+    },
+    {
+      name: "contents the server only partly accepts", older: "cli",
+      contract: { files: { [SCHEMA]: hash("e"), "src/lib/id.ts": hash("f") }, accepts: { [SCHEMA]: [hash("a")] } },
+    },
+    { name: "a newer protocol", contract: { protocol: 2, files }, older: "cli" },
+    { name: "a newer protocol that only /health tells", contract: { files }, health: 2, older: "cli" },
+    { name: "a newer protocol in /health than in /contract", contract: { protocol: 1, files }, health: 2, older: "cli" },
+  ])("stops before any request for materials on $name", async ({ contract, health, older }: { contract: object; health?: number; older: string }) => {
+    serve(contract);
+    if (health) replyHealth = (response) => json(response, { protocol: health, revision: "deployed-after-this-cli" });
+    const failure = await stopped();
+    expect(failure).toMatchObject({
+      code: "SERVER_CONTRACT_MISMATCH", retryable: false,
+      message: expect.stringContaining(older === "cli" ? "CLI のほうが古い" : "決められません"),
+      nextAction: expect.stringContaining("sigma.cjs に替えて"),
+      details: { olderSide: older, cliVersion: expect.any(String) },
+    });
+    await expect(sigma("call", "insert_content", "--input", edit(1))).rejects.toMatchObject({ code: "SERVER_CONTRACT_MISMATCH" });
+    await expect(sigma("check-server")).rejects.toMatchObject({ code: "SERVER_CONTRACT_MISMATCH" });
+    expect(new Set(requests)).toEqual(new Set(["/agent/whoami", "/contract", "/health"]));
+    expect(approvals).toHaveLength(0);
+  });
+
+  it.each([
+    { name: "404", reply: (response: ServerResponse) => json(response, { error: "NOT_FOUND" }, 404), code: "SERVER_CONTRACT_UNREADABLE" },
+    { name: "a 500", reply: (response: ServerResponse) => json(response, { error: "HTTP_500" }, 500), code: "SERVER_CONTRACT_UNAVAILABLE" },
+    { name: "a 503", reply: (response: ServerResponse) => json(response, {}, 503), code: "SERVER_CONTRACT_UNAVAILABLE" },
+    { name: "no answer", reply: (response: ServerResponse) => { response.destroy(); }, code: "SERVER_CONTRACT_UNAVAILABLE" },
+    {
+      name: "an answer cut short", code: "SERVER_CONTRACT_UNAVAILABLE",
+      reply: (response: ServerResponse) => {
+        response.writeHead(200, { "Content-Type": "application/json", "Content-Length": "100" });
+        response.write('{"files"', () => response.destroy());
+      },
+    },
+    {
+      name: "broken JSON", code: "SERVER_CONTRACT_UNREADABLE",
+      reply: (response: ServerResponse) => { response.writeHead(200, { "Content-Type": "application/json" }).end('{"files":'); },
+    },
+    {
+      name: "a web page", code: "SERVER_CONTRACT_UNREADABLE",
+      reply: (response: ServerResponse) => { response.writeHead(200, { "Content-Type": "text/html" }).end("<!doctype html>"); },
+    },
+    ...[
+      {}, { files: {} }, { files: { [SCHEMA]: "not a hash" } }, { files: [hash("a")] },
+      { files, accepts: null }, { files, accepts: [hash("a")] }, { files, accepts: { [SCHEMA]: hash("a") } },
+      { files, accepts: { [SCHEMA]: ["not a hash"] } }, { files, protocol: "1" },
+    ].map((contract) => ({
+      name: JSON.stringify(contract).replaceAll(/(.)\1{39}/gu, "$1…"), code: "SERVER_CONTRACT_UNREADABLE",
+      reply: (response: ServerResponse) => json(response, contract),
+    })),
+  ])("stops, and says whether to try again, when /contract is $name", async ({ reply, code }) => {
+    replyContract = reply;
+    const failure = await stopped();
+    const retryable = code === "SERVER_CONTRACT_UNAVAILABLE";
+    expect(failure).toMatchObject({ code, retryable, nextAction: expect.stringContaining(retryable ? "同じ引数で再試行" : "再試行しても通りません") });
+    if (retryable) expect(failure.message).toContain("互換が無いという意味ではありません");
+    await expect(sigma("call", "insert_content", "--input", edit(1))).rejects.toMatchObject({ code });
+    await expect(sigma("check-server")).rejects.toMatchObject({ code });
+    expect(new Set(requests)).toEqual(new Set(["/agent/whoami", "/contract", "/health"]));
+  });
+
+  it.each([
+    { name: "a 503", reply: (response: ServerResponse) => json(response, {}, 503), code: "SERVER_CONTRACT_UNAVAILABLE" },
+    { name: "a 404", reply: (response: ServerResponse) => json(response, {}, 404), code: "SERVER_CONTRACT_UNREADABLE" },
+    { name: "without a protocol", reply: (response: ServerResponse) => json(response, { revision: "r" }), code: "SERVER_CONTRACT_UNREADABLE" },
+  ])("stops every command alike when /health is $name", async ({ reply, code }) => {
+    serve({ files });
+    replyHealth = reply;
+    expect(await stopped()).toMatchObject({ code, message: expect.stringContaining("/health") });
+    await expect(sigma("call", "insert_content", "--input", edit(1))).rejects.toMatchObject({ code });
+    await expect(sigma("check-server")).rejects.toMatchObject({ code });
+  });
+
+  it("stops before sending an image or an approval when the server changes after the CLI connected", async () => {
+    serve({ files });
+    const input = svgInput(await readRevision());
+    const connected = replyContract;
+    let checks = 0;
+    replyContract = (response) => {
+      checks += 1;
+      if (checks === 1) return connected(response);
+      json(response, { files: { ...files, [SCHEMA]: hash("e") } });
+    };
+    expect(await sigma("call", "insert_svg_image", "--input", input)).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+      code: "SERVER_CONTRACT_MISMATCH", retryable: false, details: { olderSide: "unknown", differingFiles: [SCHEMA], differingFileCount: 1 },
+    } } });
+    expect(checks).toBe(2);
+    expect(storedAssets.size).toBe(0);
+    expect(approvals).toHaveLength(0);
+    // The same call goes through once the server and the CLI agree again.
+    serve({ files });
+    expect(await sigma("call", "insert_svg_image", "--input", input)).toMatchObject({ output: { ok: true } });
+    expect(applySeq).toBe(1);
+  });
+
+  it("stops before an approval when the server changes while its image is being sent", async () => {
+    serve({ files });
+    const input = svgInput(await readRevision());
+    const current = replyContract;
+    replyContract = (response) => storedAssets.size ? json(response, { files: { ...files, [SCHEMA]: hash("e") } }) : current(response);
+    expect(await sigma("call", "insert_svg_image", "--input", input)).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+      code: "SERVER_CONTRACT_MISMATCH", retryable: false,
+    } } });
+    expect(storedAssets.size).toBe(1);
+    expect(approvals).toHaveLength(0);
+  });
+
+  it("stops a CLI run from source, which has no record of its files", async () => {
+    vi.unstubAllGlobals();
+    serve({ files });
+    expect(await stopped()).toMatchObject({ code: "CLI_CONTRACT_MISSING", nextAction: expect.stringContaining("sigma:build") });
+  });
+});
+
+// A server newer than the CLI may hold fields the CLI's schema drops while reading.
+it("never overwrites a block that holds a field this CLI does not know", async () => {
+  const before = document.project();
+  const [known] = before.content as ObjectValue[];
+  document.change(before, { ...before, content: [{ ...known, addedLater: "keep" }, paragraph("p_plain", "ふつうの段落")] });
+  const replace = async (blockId: string) => sigma("call", "edit_text", "--input", JSON.stringify({
+    fileId, expectedRevision: await readRevision(),
+    edit: { action: "replace_structure", blockId, block: paragraph(blockId, "書き換え") },
+  }));
+  expect(await replace("p_fixture")).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    code: "PROPOSAL_CONFLICT", nextAction: expect.stringContaining("新しい sigma.cjs"),
+  } } });
+  expect(applySeq).toBe(0);
+  expect((document.project().content as ObjectValue[])[0]).toEqual({ ...known, addedLater: "keep" });
+  approvals = [];
+  expect(await replace("p_plain")).toMatchObject({ output: { ok: true } });
+  expect(JSON.stringify(approvals)).not.toContain("p_fixture");
+});
+
+it("asks for a newer CLI when the material holds a block this CLI cannot read", async () => {
+  const before = document.project();
+  document.change(before, { ...before, content: [...before.content as ObjectValue[], { id: "new_1", type: "blockAddedLater" }] });
+  expect(await sigma("read", fileId)).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    code: "DOCUMENT_UNSUPPORTED", retryable: false, nextAction: expect.stringContaining("新しい sigma.cjs"),
+    details: { problems: [expect.stringContaining("content.1.type")] },
+  } } });
 });
 
 it("says when the server does not support agent tokens yet, before saving anything", async () => {
@@ -521,6 +827,17 @@ it("keeps read-only tokens in a read-only tool catalog", async () => {
   expect(approvals).toHaveLength(0);
 });
 
+it("refuses chemistry edits before sending a shared proposal", async () => {
+  vi.stubEnv("NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW", "1");
+  const input = JSON.stringify({ fileId, targetId: "END_OF_DOCUMENT", shapeId: "a", query: "石炭酸", expectedRevision: await readRevision() });
+  for (const tool of ["insert_chemical_structure", "update_chemical_structure"]) {
+    expect(await sigma("call", tool, "--input", input)).toMatchObject({
+      output: { ok: false, error: { message: expect.stringMatching(/共有サーバー|sharing server/u) } },
+    });
+  }
+  expect(approvals).toHaveLength(0);
+});
+
 it("stops a write token when the shared document is only viewable", async () => {
   role = "viewer";
   const input = edit(await readRevision());
@@ -530,11 +847,26 @@ it("stops a write token when the shared document is only viewable", async () => 
   expect(approvals).toHaveLength(0);
 });
 
-it("executes each command example in the VM skill against the fake service", async () => {
-  const body = await readSkill();
-  // `pdf` needs a Chromium and the renderer's build; tests/cli/sigma-pdf.spec.ts runs it with both.
+it("executes the VM skill's existing-material examples against the fake service", async () => {
+  // The quick start also includes installation, login and new files. Run it in the isolated creation tests.
+  const body = (await readSkill()).split("## 手元の .sigma")[1];
+  // Fake print assets and Chromium executable so `doctor` passes in unit tests; real PDF rendering is tested in tests/cli/sigma-pdf.spec.ts.
+  const fakePrintDir = path.join(directory, "fake-print-out");
+  await mkdir(path.join(fakePrintDir, "_next", "static", "css"), { recursive: true });
+  await mkdir(path.join(fakePrintDir, "_next", "static", "media"), { recursive: true });
+  await writeFile(path.join(fakePrintDir, "print.html"), "<!doctype html><title>print</title>");
+  await writeFile(path.join(fakePrintDir, "_next", "static", "css", "app.css"), '@font-face{font-family:"M PLUS 1p"}@font-face{font-family:"Noto Serif JP"}@font-face{font-family:"STIX Two Math"}@font-face{font-family:"KaTeX_Main"}');
+  await writeFile(path.join(fakePrintDir, "_next", "static", "media", "font.woff2"), Buffer.from("wOF2"));
+  const fakeChromium = path.join(directory, "fake-chromium");
+  await writeFile(fakeChromium, "#!/bin/sh\nexit 0\n");
+  await chmod(fakeChromium, 0o755);
+  vi.stubEnv("SIGMA_CLI_PRINT_DIR", fakePrintDir);
+  vi.stubEnv("SIGMA_CHROMIUM", fakeChromium);
+
   const all = [...body.matchAll(/`node sigma\.cjs ([^`]+)`/g)];
   expect(all.map((example) => example[1])).toContain("pdf <fileId> 教材.pdf");
+  expect(all.map((example) => example[1])).toContain("skill list");
+  expect(all.map((example) => example[1])).toContain("doctor");
   const examples = all.filter((example) => !example[1].startsWith("pdf "));
   expect(examples.map((example) => example[1])).toContain("call read_local_document --input-file input.json");
   const input = path.join(directory, "input.json");
@@ -554,6 +886,302 @@ it("exports the VM skill without overwriting an existing skill", async () => {
   expect(await runSigma(["skill", "export", destination])).toMatchObject({ output: { ok: true, file } });
   expect(await readFile(file, "utf8")).toBe(body);
   await expect(runSigma(["skill", "export", destination])).rejects.toMatchObject({ code: "EEXIST" });
+});
+
+it("discovers and shows bundled official skills offline without a token", async () => {
+  vi.stubEnv("SIGMA_AGENT_TOKEN", undefined);
+  const listed = await runSigma(["skill", "list"]);
+  expect(listed).toMatchObject({
+    output: {
+      ok: true,
+      skills: expect.arrayContaining([
+        expect.objectContaining({ id: "sigma", name: "sigma", source: "bundled" }),
+        expect.objectContaining({ id: "official-hs-math-answers", name: "sigma-hs-math-answers", source: "bundled" }),
+        expect.objectContaining({ id: "official-table", name: "sigma-table-editing", source: "bundled" }),
+        expect.objectContaining({ id: "official-graph", name: "sigma-graph-editing", source: "bundled" }),
+        expect.objectContaining({ id: "official-svg-figure", name: "sigma-svg-figure", source: "bundled" }),
+        expect.objectContaining({ id: "official-page-layout", name: "sigma-page-layout", source: "bundled" }),
+      ]),
+    },
+  });
+
+  const shownRaw = await runSigma(["skill", "show", "sigma-table-editing"]);
+  expect(typeof shownRaw?.output).toBe("string");
+  expect(shownRaw?.output as string).toContain("insert_table");
+
+  const shownById = await runSigma(["skill", "show", "official-table", "--json"]);
+  expect(shownById).toMatchObject({
+    output: {
+      ok: true,
+      skill: { id: "official-table", name: "sigma-table-editing", source: "bundled", content: shownRaw?.output },
+    },
+  });
+
+  expect(await runSigma(["skill", "show", "nonexistent-skill"])).toMatchObject({
+    exitCode: 1,
+    output: {
+      ok: false,
+      error: { code: "NOT_FOUND", retryable: false, nextAction: expect.stringContaining("skill list") },
+    },
+  });
+
+  const exportDir = path.join(directory, "exported-skills");
+  const exportedOne = await runSigma(["skill", "export", exportDir, "--skill", "sigma-graph-editing"]);
+  expect(exportedOne).toMatchObject({
+    output: { ok: true, skill: { name: "sigma-graph-editing" }, file: path.join(exportDir, "sigma-graph-editing", "SKILL.md") },
+  });
+  expect(await readFile(path.join(exportDir, "sigma-graph-editing", "SKILL.md"), "utf8")).toContain("insert_graph");
+
+  const exportAllDir = path.join(directory, "all-skills");
+  const exportedAll = await runSigma(["skill", "export", exportAllDir, "--all"]);
+  expect(exportedAll).toMatchObject({ output: { ok: true, files: expect.any(Array) } });
+  const files = (exportedAll?.output as { files: Array<{ name: string }> }).files;
+  expect(files.map((item) => item.name)).toEqual(expect.arrayContaining(["sigma", "sigma-hs-math-answers", "sigma-table-editing"]));
+});
+
+it("gives structured help and consistent error JSON with nextAction for bad flags and commands", async () => {
+  expect(await runSigma(["--help"])).toMatchObject({
+    output: { ok: true, commands: expect.any(Array), preflightProfiles: expect.objectContaining({ "juku-math": expect.any(String) }), env: expect.any(Object) },
+  });
+  expect(await runSigma(["help", "preflight"])).toMatchObject({
+    output: { ok: true, command: "preflight", usage: expect.stringContaining("preflight"), examples: expect.any(Array) },
+  });
+  expect(await runSigma(["preview", "--help"])).toMatchObject({
+    output: { ok: true, command: "preview", usage: expect.stringContaining("preview") },
+  });
+  expect(await runSigma(["--unknown-flag"])).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "INVALID_INPUT", retryable: false, nextAction: expect.stringContaining("--help") } },
+  });
+  expect(await runSigma(["bogus"])).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "INVALID_INPUT", retryable: false, nextAction: expect.stringContaining("--help") } },
+  });
+  expect(await runSigma(["help", "unknown-cmd"])).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "NOT_FOUND", retryable: false, nextAction: expect.stringContaining("--help") } },
+  });
+  expect(await runSigma(["help", "setup-chromium"])).toMatchObject({
+    output: { ok: true, command: "setup-chromium", usage: expect.stringContaining("--with-deps") },
+  });
+  expect(await runSigma(["setup-chromium", "--with-deps", "--without-deps"])).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "INVALID_INPUT", retryable: false } },
+  });
+  expect(isMcpCommand(["mcp"])).toBe(true);
+  expect(isMcpCommand(["--workspace", "workspace-fixture", "mcp"])).toBe(true);
+  expect(isMcpCommand(["--document", fileId, "--profile", directory, "mcp"])).toBe(true);
+  expect(isMcpCommand(["search", "mcp"])).toBe(false);
+});
+
+it("runs doctor and preflight non-interactively, separating bundled/unverified/reported_read skills and checking permissions, Chromium, and fonts", async () => {
+  const fakePrintDir = path.join(directory, "print-out");
+  await mkdir(path.join(fakePrintDir, "_next", "static", "css"), { recursive: true });
+  await mkdir(path.join(fakePrintDir, "_next", "static", "media"), { recursive: true });
+  await writeFile(path.join(fakePrintDir, "print.html"), "<!doctype html><title>print</title>");
+  await writeFile(path.join(fakePrintDir, "_next", "static", "css", "app.css"), '@font-face{font-family:"M PLUS 1p"}@font-face{font-family:"Noto Serif JP"}@font-face{font-family:"STIX Two Math"}@font-face{font-family:"KaTeX_Main"}');
+  await writeFile(path.join(fakePrintDir, "_next", "static", "media", "font.woff2"), Buffer.from("wOF2"));
+  const fakeChromium = path.join(directory, "fake-chromium");
+  await writeFile(fakeChromium, "#!/bin/sh\nexit 0\n");
+  await chmod(fakeChromium, 0o755);
+
+  // Missing Chromium is detected clearly by doctor and preflight.
+  vi.stubEnv("SIGMA_CLI_PRINT_DIR", fakePrintDir);
+  vi.stubEnv("SIGMA_CHROMIUM", path.join(directory, "missing-chromium"));
+  const badDoctor = await runSigma(["doctor"]);
+  expect(badDoctor).toMatchObject({
+    exitCode: 1,
+    output: {
+      ok: false,
+      chromium: { available: false, errorCode: "CHROMIUM_NOT_FOUND" },
+      error: { code: "CHROMIUM_NOT_FOUND", nextAction: expect.stringContaining("setup-chromium") },
+    },
+  });
+  expect(JSON.stringify(badDoctor)).not.toContain(token);
+
+  // Healthy doctor with fake Chromium and bundled fonts.
+  vi.stubEnv("SIGMA_CHROMIUM", fakeChromium);
+  const goodDoctor = await runSigma(["doctor"]);
+  expect(goodDoctor).toMatchObject({
+    exitCode: 0,
+    output: {
+      ok: true,
+      chromium: { available: true, executable: fakeChromium, source: "env" },
+      pdfAssets: { available: true, fonts: { japaneseBundled: true, mathBundled: true } },
+    },
+  });
+  expect(JSON.stringify(goodDoctor)).not.toContain(token);
+
+  // Issue #616 exact syntax: `preflight --profile juku-math --json --non-interactive`
+  // Without --document, auth reports writeCheckScope: "token_only" and warns to pass --document for per-document write checks.
+  const preflightUnverified = await runSigma(["preflight", "--state-dir", directory, "--profile", "juku-math", "--json", "--non-interactive"]);
+  expect(preflightUnverified).toMatchObject({
+    exitCode: 0,
+    output: {
+      ok: true,
+      profile: "juku-math",
+      nonInteractive: true,
+      checks: {
+        skills: {
+          ok: true,
+          missingRequired: [],
+          unverifiedRequired: expect.arrayContaining(["sigma-hs-math-answers", "sigma-table-editing", "sigma-graph-editing"]),
+          items: expect.arrayContaining([
+            expect.objectContaining({ name: "sigma-hs-math-answers", discovered: true, selected: true, readStatus: "unverified", source: "bundled" }),
+            expect.objectContaining({ name: "juku-layout-rules", required: false, discovered: false, source: "missing" }),
+          ]),
+        },
+        pdfRenderer: { ok: true, japaneseFontsReady: true, mathFontsReady: true },
+        auth: { ok: true, canWrite: true, tokenCanWrite: true, writeCheckScope: "token_only", note: expect.stringContaining("--document"), accessibleDocumentCount: 1 },
+      },
+      warnings: expect.arrayContaining([
+        expect.stringContaining("juku-layout-rules"),
+        expect.stringContaining("--document"),
+      ]),
+    },
+  });
+  expect(JSON.stringify(preflightUnverified)).not.toContain(token);
+
+  // Strict read check fails with SKILL_REQUIRED until caller reports reading required skills.
+  const strictFail = await runSigma(["preflight", "--state-dir", directory, "--profile", "juku-math", "--strict-skills-read", "--json", "--non-interactive"]);
+  expect(strictFail).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "SKILL_REQUIRED", details: { missingSkills: expect.any(Array) } } },
+  });
+
+  // Providing workspace skill via --skill-dir, target --document, and reporting read skills clears all warnings and satisfies strict mode.
+  const workspaceSkillDir = path.join(directory, "ws-skills", "juku-layout-rules");
+  await mkdir(workspaceSkillDir, { recursive: true });
+  await writeFile(path.join(workspaceSkillDir, "SKILL.md"), "---\nname: juku-layout-rules\ndescription: 塾のB5組版ルール\n---\n# ルール\n");
+  const requiredList = "sigma,sigma-hs-math-answers,sigma-problem-authoring,sigma-table-editing,sigma-graph-editing,sigma-page-layout,sigma-svg-figure";
+  const strictPass = await runSigma([
+    "preflight", "--state-dir", directory, "--profile", "juku-math", "--document", fileId,
+    "--skill-dir", path.join(directory, "ws-skills"),
+    "--skills-read", requiredList,
+    "--strict-skills-read", "--json", "--non-interactive",
+  ]);
+  expect(strictPass).toMatchObject({
+    exitCode: 0,
+    output: {
+      ok: true,
+      warnings: [],
+      checks: {
+        skills: {
+          ok: true,
+          unverifiedRequired: [],
+          items: expect.arrayContaining([
+            expect.objectContaining({ name: "sigma-hs-math-answers", readStatus: "reported_read" }),
+            expect.objectContaining({ name: "juku-layout-rules", source: "workspace", discovered: true }),
+          ]),
+        },
+        auth: {
+          ok: true,
+          canWrite: true,
+          tokenCanWrite: true,
+          writeCheckScope: "document",
+          documentAccess: { fileId, found: true, role: "editor", canRead: true, canEdit: true, revision: expect.any(Number) },
+        },
+      },
+    },
+  });
+
+  // Write token on a viewer-only shared document fails preflight --document with PERMISSION_DENIED (matching call --dry-run).
+  role = "viewer";
+  const viewerDocFail = await runSigma([
+    "preflight", "--state-dir", directory, "--profile", "juku-math", "--document", fileId, "--json", "--non-interactive",
+  ]);
+  expect(viewerDocFail).toMatchObject({
+    exitCode: 1,
+    output: {
+      ok: false,
+      error: { code: "PERMISSION_DENIED" },
+      checks: {
+        auth: {
+          ok: false,
+          tokenCanWrite: true,
+          writeCheckScope: "document",
+          canWrite: false,
+          documentAccess: { fileId, role: "viewer", canEdit: false },
+        },
+      },
+    },
+  });
+  // Out-of-scope --document fails with NOT_FOUND.
+  const outOfScopeDoc = await runSigma([
+    "preflight", "--state-dir", directory, "--profile", "juku-math", "--document", "out-of-scope", "--json", "--non-interactive",
+  ]);
+  expect(outOfScopeDoc).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "NOT_FOUND" } },
+  });
+  role = "editor";
+
+  // Missing custom required skill fails with SKILL_REQUIRED before writing.
+  const missingCustom = await runSigma([
+    "preflight", "--state-dir", directory, "--profile", "juku-math",
+    "--require-skill", "missing-juku-skill", "--json", "--non-interactive",
+  ]);
+  expect(missingCustom).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "SKILL_REQUIRED", message: expect.stringContaining("missing-juku-skill") } },
+  });
+
+  // Read-only token fails write profile with PERMISSION_DENIED, succeeds on read-only profile.
+  status = { ...auth, access: "read" };
+  expect(await runSigma(["preflight", "--state-dir", directory, "--profile", "juku-math", "--json", "--non-interactive"])).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "PERMISSION_DENIED" } },
+  });
+  expect(await runSigma(["preflight", "--state-dir", directory, "--profile", "read-only", "--json", "--non-interactive"])).toMatchObject({
+    exitCode: 0,
+    output: { ok: true, profile: "read-only" },
+  });
+});
+
+it("saves a dry-run draft without changing the shared revision and enforces revision checks in preview", async () => {
+  const before = await readRevision();
+  const draftFile = path.join(directory, "draft.json");
+
+  // --draft-out without --dry-run is rejected cleanly.
+  expect(await sigma("call", "insert_content", "--input", edit(before), "--draft-out", draftFile)).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "INVALID_INPUT", nextAction: expect.stringContaining("--dry-run") } },
+  });
+
+  // Dry-run saves draft file without mutating shared document.
+  const dry = await sigma("call", "insert_content", "--input", edit(before, "プレビュー用の段落"), "--dry-run", "--draft-out", draftFile);
+  expect(dry).toMatchObject({
+    output: { ok: true, draftFile, data: { proposalCreated: false, draft: { operations: expect.any(Array) } } },
+  });
+  expect(approvals).toHaveLength(0);
+  expect(await readRevision()).toBe(before);
+  const saved = JSON.parse(await readFile(draftFile, "utf8")) as { format: string; fileId: string; baseRevision: number; tool: string };
+  expect(saved).toMatchObject({ format: "sigma-cli-draft/v1", fileId, baseRevision: before, tool: "insert_content" });
+
+  // Preview without --pdf or --png-dir fails with INVALID_INPUT.
+  expect(await sigma("preview", draftFile)).toMatchObject({
+    exitCode: 1,
+    output: { ok: false, error: { code: "INVALID_INPUT" } },
+  });
+
+  // Preview detects remote revision drift before rendering.
+  const remoteBefore = document.project();
+  const parsedBefore = parseSigmaDocument(remoteBefore);
+  document.change(remoteBefore, JSON.parse(JSON.stringify({
+    ...parsedBefore,
+    content: [...parsedBefore.content, paragraph("p_other", "別ユーザーの編集")],
+  })) as ObjectValue);
+  await expect(sigma("preview", draftFile, "--pdf", path.join(directory, "preview.pdf"))).rejects.toMatchObject({
+    code: "REVISION_MISMATCH",
+  });
+  expect(approvals).toHaveLength(0);
+
+  // Invalid draft JSON fails with INVALID_DRAFT.
+  const badDraft = path.join(directory, "bad-draft.json");
+  await writeFile(badDraft, '{"not":"a draft"}');
+  await expect(sigma("preview", badDraft, "--pdf", path.join(directory, "preview.pdf"))).rejects.toMatchObject({
+    code: "INVALID_DRAFT",
+  });
 });
 
 /**
@@ -616,6 +1244,20 @@ describe("the bundled sigma.cjs", () => {
     expect(approvals).toHaveLength(0);
   }, 120_000);
 
+  it("recognizes a server that runs the files it was built from, and only that one", async () => {
+    vi.stubEnv("SIGMA_COLLABORATION_REVISION", undefined);
+    const names = ["electron/proposals/freshness.ts", "src/features/collaboration/model/shared-document.ts", "src/lib/sigma-doc-schema.ts"];
+    const hashes = execFileSync("git", ["hash-object", "--", ...names], { cwd: desktopRoot, encoding: "utf8" }).trim().split("\n");
+    const files = Object.fromEntries(names.map((name, index) => [name, hashes[index]]));
+    replyContract = (response) => json(response, { files });
+    expect(await runBundle("check-server")).toMatchObject({ ok: true, protocol: 1, contract: { compatible: true, files: 3, updatedFiles: 0 } });
+    expect(await runBundle("status")).toMatchObject({ ok: true });
+    replyContract = (response) => json(response, { files: { ...files, "src/lib/sigma-doc-schema.ts": "0".repeat(40) } });
+    expect(await runBundle("status")).toMatchObject({ ok: false, error: {
+      code: "SERVER_CONTRACT_MISMATCH", details: { differingFiles: ["src/lib/sigma-doc-schema.ts"] },
+    } });
+  }, 120_000);
+
   const EXISTING = String.raw`x=1\tag{1}`;
   const formulaParagraph = (id: string, mathId: string, tex: string) => ({
     id, type: "paragraph", children: [{ type: "text", text: "式 " }, { type: "mathInline", id: mathId, tex, display: "inline" }],
@@ -665,4 +1307,119 @@ describe("the bundled sigma.cjs", () => {
     expect(JSON.stringify(copied)).toMatch(APP_FORMULA_ID);
     expect(approvals).toHaveLength(0);
   }, 120_000);
+
+  it("runs standalone outside node_modules for official skills, writes, error JSON, and clean MCP stderr", async () => {
+    const isolated = await mkdtemp(path.join(os.tmpdir(), "sigma-cli-standalone-"));
+    try {
+      const standalone = path.join(isolated, "sigma.cjs");
+      await copyFile(bundle, standalone);
+
+      const execStandalone = (args: string[], envOverrides: Record<string, string | undefined> = {}) =>
+        new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
+          const env = { ...process.env, ...envOverrides };
+          for (const [k, v] of Object.entries(envOverrides)) {
+            if (v === undefined) delete env[k];
+          }
+          execFile(process.execPath, [standalone, ...args], { env }, (error, stdout, stderr) => {
+            resolve({ code: typeof error?.code === "number" ? error.code : 0, stdout, stderr });
+          });
+        });
+
+      // Offline official skill discovery from bundled sigma.cjs outside the repo.
+      const skillList = await execStandalone(["skill", "list"], { SIGMA_AGENT_TOKEN: undefined });
+      expect(skillList.code).toBe(0);
+      expect(JSON.parse(skillList.stdout)).toMatchObject({
+        ok: true,
+        skills: expect.arrayContaining([expect.objectContaining({ name: "sigma-hs-math-answers" })]),
+      });
+
+      const skillShow = await execStandalone(["skill", "show", "sigma-table-editing"], { SIGMA_AGENT_TOKEN: undefined });
+      expect(skillShow.code).toBe(0);
+      expect(skillShow.stdout).toContain("insert_table");
+
+      // Invalid flag returns exit 1 and structured JSON with nextAction.
+      const badFlag = await execStandalone(["--no-such-flag"]);
+      expect(badFlag.code).toBe(1);
+      expect(JSON.parse(badFlag.stdout)).toMatchObject({
+        ok: false,
+        error: { code: "INVALID_INPUT", retryable: false, nextAction: expect.stringContaining("--help") },
+      });
+
+      // MCP failure writes ONLY to stderr even when global value options like --workspace precede `mcp`.
+      for (const mcpArgs of [["mcp"], ["--workspace", "workspace-fixture", "mcp"], ["--profile", directory, "--workspace", "w", "mcp"]]) {
+        const mcpFail = await execStandalone(mcpArgs, { SIGMA_AGENT_TOKEN: "" });
+        expect(mcpFail.code, mcpArgs.join(" ")).toBe(1);
+        expect(mcpFail.stdout, mcpArgs.join(" ")).toBe("");
+        expect(JSON.parse(mcpFail.stderr), mcpArgs.join(" ")).toMatchObject({
+          ok: false,
+          error: { code: "AGENT_TOKEN_REQUIRED", nextAction: expect.any(String) },
+        });
+      }
+
+      // Real write from standalone sigma.cjs outside node_modules verifies bundled native lock addon on both macOS and Linux.
+      const before = await readRevision();
+      const writeResult = await execStandalone([
+        "--profile", directory, "call", "insert_content", "--input", edit(before, "スタンドアロン書き込み"),
+      ]);
+      expect(writeResult.code, `${writeResult.stdout}\n${writeResult.stderr}`).toBe(0);
+      expect(JSON.parse(writeResult.stdout)).toMatchObject({ ok: true, data: { operationId: expect.any(String) } });
+      expect(JSON.stringify(await sigma("read", fileId, "--full"))).toContain("スタンドアロン書き込み");
+    } finally {
+      await rm(isolated, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it("keeps mirror and proxy credentials out of setup-chromium's log and failure JSON", async () => {
+    const work = await mkdtemp(path.join(os.tmpdir(), "sigma-cli-mirror-"));
+    try {
+      const fakeBin = path.join(work, "bin");
+      const empty = path.join(work, "empty");
+      const envDump = path.join(work, "npx-env.txt");
+      await mkdir(fakeBin, { recursive: true });
+      const mirror = "https://mirror-user:mirror-pass@mirror.example/cft";
+      const proxy = "http://proxy-user:proxy-p@ss@proxy.example:8080";
+      const zip = `${mirror}/builds/cft/148.0.7778.5/linux64/chrome-headless-shell-linux64.zip`;
+      // Playwright prints the URL it failed on, credentials included (playwright-core `oopDownloadBrowserMain`).
+      await writeFile(path.join(fakeBin, "npx"), [
+        "#!/bin/sh",
+        `/usr/bin/env > ${JSON.stringify(envDump)}`,
+        `echo "Downloading Chrome Headless Shell from ${zip}"`,
+        `echo "using proxy ${proxy}" >&2`,
+        `echo "Error: Download failed: server returned code 404 body 'Not Found'. URL: ${zip}" >&2`,
+        "exit 1",
+      ].join("\n") + "\n");
+      await chmod(path.join(fakeBin, "npx"), 0o755);
+      const run = (args: string[]) => new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
+        execFile(process.execPath, [bundle, ...args], {
+          env: {
+            NODE_ENV: "test", PATH: fakeBin, HOME: empty, XDG_CACHE_HOME: empty, PLAYWRIGHT_BROWSERS_PATH: empty, PUPPETEER_CACHE_DIR: empty,
+            SIGMA_CHROMIUM_DISABLE_SYSTEM_SEARCH: "1", PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST: mirror, HTTPS_PROXY: proxy,
+          },
+        }, (error, stdout, stderr) => resolve({ code: typeof error?.code === "number" ? error.code : 0, stdout, stderr }));
+      });
+
+      const setup = await run(["setup-chromium"]);
+      expect(setup.code).toBe(1);
+      expect(JSON.parse(setup.stdout)).toMatchObject({
+        ok: false,
+        error: { code: "CHROMIUM_INSTALL_FAILED", message: expect.stringContaining("URL: https://[REDACTED]@mirror.example/cft/"), nextAction: expect.any(String) },
+      });
+      expect(setup.stderr).toContain("from https://[REDACTED]@mirror.example/cft/");
+      // The failure JSON as a whole (message, details, nextAction) goes through the same mask: here a URL the command line named.
+      const unknown = await run(["help", proxy]);
+      expect(unknown.code).toBe(1);
+      expect(JSON.parse(unknown.stdout)).toMatchObject({ ok: false, error: { message: expect.stringContaining("http://[REDACTED]@proxy.example:8080") } });
+      for (const secret of ["mirror-user", "mirror-pass", "proxy-user", "proxy-p@ss"]) {
+        expect(setup.stdout, secret).not.toContain(secret);
+        expect(setup.stderr, secret).not.toContain(secret);
+        expect(unknown.stdout, secret).not.toContain(secret);
+      }
+      // The installer itself is given the Chromium mirror and the proxy as they are.
+      const childEnv = await readFile(envDump, "utf8");
+      expect(childEnv).toContain(`PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST=${mirror}`);
+      expect(childEnv).toContain(`HTTPS_PROXY=${proxy}`);
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

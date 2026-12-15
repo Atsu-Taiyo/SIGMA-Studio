@@ -26,6 +26,7 @@ import {
   type SigmaTableTrackSize,
   type SigmaTableTrendDirection,
   type OverlayAsset,
+  type OverlayGraph3DShape,
   type OverlayGraphShape,
   type OverlayShape,
   type OverlayShapeId,
@@ -1008,7 +1009,17 @@ export function computeUpdatedOverlayShapes(
     type: shape.type,
   } as OverlayShapePatch;
 
-  return patchShape(shapes, patch);
+  const props = op.patch.props as Record<string, unknown> | undefined;
+  const losesPicture = shape.type === "graph3dShape" && props?.spec !== undefined && props.previewAssetId === undefined;
+  return patchShape(losesPicture ? shapes.map((item) => item === shape ? withoutGraph3DPicture(shape) : item) : shapes, patch);
+}
+
+/** The stored picture is of the spec it was made from, so it goes with that spec unless the update brings its own. */
+function withoutGraph3DPicture(shape: OverlayGraph3DShape): OverlayGraph3DShape {
+  const props = { ...shape.props };
+  delete props.previewAssetId;
+  delete props.previewSourceHash;
+  return { ...shape, props };
 }
 
 function applyUpdateOverlayShape(
@@ -1961,28 +1972,20 @@ function normalizeListItemMathTex(item: ListItemNode): ListItemNode {
 }
 
 function normalizeInlineMathTex(children: InlineNode[]): InlineNode[] {
-  return children.flatMap((child) => {
+  return children.flatMap((child): InlineNode[] => {
     if (child.type === "mathInline") {
       return [{
-        type: "mathInline",
-        id: child.id,
+        ...child,
         tex: normalizeLikelyAiMathNewlines(child.tex),
         display: "inline",
-        ...(child.marks !== undefined ? { marks: child.marks } : {}),
-        ...(child.color !== undefined ? { color: child.color } : {}),
-        ...(child.backgroundColor !== undefined ? { backgroundColor: child.backgroundColor } : {}),
-        ...(child.fontFamily !== undefined ? { fontFamily: child.fontFamily } : {}),
-        ...(child.fontSize !== undefined ? { fontSize: child.fontSize } : {}),
-        ...(child.boxedPaddingY !== undefined ? { boxedPaddingY: child.boxedPaddingY } : {}),
-        ...(child.boxedVariant !== undefined ? { boxedVariant: child.boxedVariant } : {}),
-        ...(child.boxedTone !== undefined ? { boxedTone: child.boxedTone } : {}),
-        ...(child.boxedRoundness !== undefined ? { boxedRoundness: child.boxedRoundness } : {}),
-        ...(child.altText !== undefined ? { altText: child.altText } : {}),
         semanticRole: normalizeMathInlineSemanticRole(child.semanticRole),
       }];
     }
 
-    return createTextInlinesWithDelimitedMath(child.text, child);
+    // Every field of the run goes on with its text: the sync server writes what this returns.
+    return splitDelimitedInlineMathText(child.text).map((segment) => (
+      segment.type === "math" ? createDelimitedMathInline(segment.tex) : { ...child, text: segment.text }
+    ));
   });
 }
 
@@ -2318,7 +2321,7 @@ function decodeStrictBase64(encoded: string): Uint8Array | null {
   return bytes;
 }
 
-function readRasterImageDimensions(
+export function readRasterImageDimensions(
   mimeSubtype: string,
   bytes: Uint8Array,
 ): { width: number; height: number } | null {

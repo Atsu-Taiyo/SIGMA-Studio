@@ -14,6 +14,7 @@ export const chrome = {
     cancel: "Cancel", open: "Confirm and open", openExternal: "Confirm and open in external app",
   },
   collaboration: {
+    chemicalStructureUnsupported: "The sharing server does not yet support chemical structures. The change was cancelled.",
     agentTokens: {
       title: "Agent tokens",
       description: "Manage the tokens that let bots access your shared materials.",
@@ -33,6 +34,9 @@ export const chrome = {
       read: "Read only",
       write: "Read and edit",
       writeHint: "Bot edits go live in shared materials immediately. Materials you can only view stay read-only.",
+      canCreate: "Allow creating materials and folders",
+      creationUnavailable: "This token cannot create shared materials. The server needs to be updated.",
+      writeCreate: "Read, edit and create",
       scope: "Scope",
       all: "All shared items",
       allHint: "Includes shared items you gain access to later.",
@@ -112,6 +116,7 @@ export const chrome = {
     offlineHierarchy: "Sharing and organizing folders are unavailable offline.",
     unavailableTarget: "This item is no longer available. Select it again from the list.",
     startUnavailable: "Sharing cannot be started for this item.",
+    linkedMaterialsNotShareable: "The workspace for materials opened from public site links and its folders cannot be shared. You can share materials individually. Open the material you want to share and select Share.",
     ownerPlanRequired: "Starting a shared collaboration requires the owner's paid plan. Invited participants can join for free.",
     sharedItems: "Shared items",
     sharedBadge: "Shared",
@@ -306,6 +311,10 @@ export const chrome = {
   },
   title: {
     input: "Material title",
+    sharedRenameFailed: "Couldn’t share the name",
+    sharedRenameFailedDetail: "The shared library did not get the new name “{{title}}”. Check your connection and try again.",
+    sharedRenameDenied: "Not allowed to rename",
+    sharedRenameDeniedDetail: "You can’t rename this material, so the shared library did not get the new name “{{title}}”.",
   },
   tabs: {
     region: "Open materials",
@@ -561,6 +570,10 @@ export const chrome = {
     graph3d: {
       label: "3D figure",
       tooltip: "Insert a 3D figure",
+    },
+    chemistry: {
+      label: "Chemical structure",
+      title: "Insert a chemical structure",
     },
     table: {
       label: "Table",

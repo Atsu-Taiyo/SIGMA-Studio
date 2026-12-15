@@ -21,6 +21,8 @@ const WRITE_CAPABLE_MCP_TOOL_NAMES = new Set([
   "update_table",
   "insert_generated_image",
   "update_generated_image",
+  "insert_chemical_structure",
+  "update_chemical_structure",
   "insert_svg_image",
   "update_svg_image",
   "convert_svg_image",
@@ -70,6 +72,16 @@ export function toCodexImageInputUrls(attachments: AiEditAttachment[] | undefine
     .filter((image): image is ParsedAttachedImage => image !== null)
     .slice(0, maxImages)
     .map((image) => `data:${image.mimeType};base64,${image.base64}`);
+}
+
+/** A legacy run with no status is a draft. Do not accept one from an incomplete view. */
+export function withFigureReadOnlyWarning(result: AiEditRunResult, warning: string): AiEditRunResult {
+  if (result.status === "cancelled") return result;
+  if ((result.status !== "answer" && result.status !== "needsClarification")
+    || result.draft.operations.length || result.draft.mutationOperations?.length) {
+    throw new Error(warning);
+  }
+  return { ...result, draft: { ...result.draft, summary: `${warning}\n\n${result.draft.summary}` } };
 }
 
 export function buildMcpEditRunResult(args: {

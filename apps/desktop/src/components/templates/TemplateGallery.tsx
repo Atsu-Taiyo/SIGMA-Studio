@@ -11,8 +11,9 @@ import {
   Plus,
   Search,
   Trash2,
-  X,
 } from "lucide-react";
+import { Button, IconButton } from "@/components/ui/Button";
+import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { SearchField } from "@/components/ui/SearchField";
 
 import { PagedThumbnailRenderer } from "@/components/print/paged-render/PagedThumbnailRenderer";
@@ -262,25 +263,17 @@ export function TemplateGallery({
   const canSave = Boolean(currentDocument);
 
   return (
-    <div className="template-gallery-backdrop" data-modal-backdrop="" role="presentation" onPointerDown={closeGallery}>
-      <section
-        className="template-gallery-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t("action.openTemplateGallery")}
-        onPointerDown={(event) => event.stopPropagation()}
-      >
-        <header className="template-gallery-header">
-          <div>
-            <h2>{t("action.openTemplateGallery")}</h2>
-            <p>{mode === "insert" ? t("template.insertHint") : t("template.createHint")}</p>
-            {officialSelected && !searchActive && <p>{t("template.officialHint")}</p>}
-          </div>
-          <button type="button" className="icon-button" title={t("action.close")} aria-label={t("action.close")} onClick={closeGallery}>
-            <X size={16} />
-          </button>
-        </header>
+    // `template-gallery-dialog` は面を探すための印 (見た目は ModalFrame が持つ)。
+    <ModalFrame open size="xl" onDismiss={closeGallery} surfaceClassName="template-gallery-dialog">
+      <ModalHeader
+        title={t("action.openTemplateGallery")}
+        description={officialSelected && !searchActive
+          ? <>{mode === "insert" ? t("template.insertHint") : t("template.createHint")}<br />{t("template.officialHint")}</>
+          : mode === "insert" ? t("template.insertHint") : t("template.createHint")}
+        onClose={closeGallery}
+      />
 
+      <ModalBody className="template-gallery-main" padding="none" scroll="hidden">
         <div className="template-gallery-toolbar">
           <div className="template-gallery-tabs" role="tablist" aria-label={t("template.workspaces")}>
             <button
@@ -317,29 +310,32 @@ export function TemplateGallery({
               ))
             )}
           </div>
+          {/* 文字があるときの最初の Esc は検索語だけを消す (ダイアログは閉じない)。 */}
           <SearchField
             className="template-gallery-search"
+            size="sm"
+            data-modal-initial-focus
+            data-owns-escape={search ? "" : undefined}
             value={search}
             placeholder={t("template.searchPlaceholder")}
             aria-label={t("template.searchPlaceholder")}
             onChange={setSearch}
             onKeyDown={(event) => {
-              if (event.key === "Escape" && search) {
+              if (event.key === "Escape" && search && !event.nativeEvent.isComposing && event.keyCode !== 229) {
                 event.stopPropagation();
                 setSearch("");
               }
             }}
           />
           {canSave && !officialSelected && (
-            <button
-              type="button"
-              className="button secondary template-gallery-save-button"
+            <Button
+              tone="secondary"
               disabled={busy || !selectedWorkspaceId}
               onClick={() => void saveCurrentAsTemplate()}
             >
-              {busy ? <Loader2 className="save-state-spinner" size={14} /> : <Plus size={15} aria-hidden="true" />}
+              {busy ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />}
               <span>{t("action.saveCurrentDocument")}</span>
-            </button>
+            </Button>
           )}
         </div>
 
@@ -387,13 +383,18 @@ export function TemplateGallery({
 
                   {editingId === template.id && (
                     <div className="template-gallery-card-rename">
+                      {/* Esc は名前の変更だけを取り消す (ダイアログは閉じない)。変換を確定する Enter では保存しない。 */}
                       <input
                         type="text"
                         value={editingName}
                         aria-label={t("template.editName")}
                         autoFocus
+                        data-owns-escape=""
                         onChange={(event) => setEditingName(event.target.value)}
                         onKeyDown={(event) => {
+                          if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                            return;
+                          }
                           if (event.key === "Enter") {
                             event.preventDefault();
                             void renameTemplate(template);
@@ -404,42 +405,40 @@ export function TemplateGallery({
                           }
                         }}
                       />
-                      <button type="button" className="icon-button small" title={t("action.save")} aria-label={t("action.save")} onClick={() => void renameTemplate(template)}>
-                        <Check size={14} />
-                      </button>
+                      <IconButton label={t("action.save")} size="sm" tone="ghost" onClick={() => void renameTemplate(template)}>
+                        <Check size={14} aria-hidden="true" />
+                      </IconButton>
                     </div>
                   )}
 
                   {!isOfficialTemplate(template) && <div className="template-gallery-card-actions">
-                    <button
-                      type="button"
-                      className="icon-button small"
-                      title={t("action.rename")}
-                      aria-label={t("action.rename")}
+                    <IconButton
+                      label={t("action.rename")}
+                      size="sm"
+                      tone="secondary"
                       onClick={() => {
                         setEditingId(template.id);
                         setEditingName(template.name);
                       }}
                     >
-                      <PenLine size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-button small danger"
-                      title={t("action.deleteShort")}
-                      aria-label={t("action.deleteShort")}
+                      <PenLine size={14} aria-hidden="true" />
+                    </IconButton>
+                    <IconButton
+                      label={t("action.deleteShort")}
+                      size="sm"
+                      tone="danger"
                       onClick={() => void deleteTemplate(template)}
                     >
-                      <Trash2 size={14} />
-                    </button>
+                      <Trash2 size={14} aria-hidden="true" />
+                    </IconButton>
                   </div>}
                 </article>
               ))}
             </div>
           )}
         </div>
-      </section>
-    </div>
+      </ModalBody>
+    </ModalFrame>
   );
 }
 

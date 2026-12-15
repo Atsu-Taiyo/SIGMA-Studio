@@ -1113,7 +1113,7 @@ const useModalFrame = componentRule({
 const useMenu = componentRule({
   description: "メニューは Menu で組む",
   message:
-    "メニューを自前で組まない。@/components/ui/Menu を使う。矢印キー・文字での移動・サブメニュー・Esc で閉じて焦点を戻す動きは Menu が持つ (DESIGN.md > Menus And Popovers)",
+    "メニューを自前で組まない。@/components/ui/Menu を使い、右クリックなどで座標に出すメニューは @/components/ui/ContextMenu を使う。矢印キー・文字での移動・サブメニュー・Esc で閉じて焦点を戻す動きはこの2つが持つ (DESIGN.md > Menus And Popovers)",
   create(context) {
     return {
       JSXOpeningElement(node) {

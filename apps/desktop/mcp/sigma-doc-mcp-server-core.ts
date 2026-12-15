@@ -1,10 +1,14 @@
 import { searchProblemsFromApp } from "./sigma-doc-mcp-problem-search";
 import { ProblemSearchRequestSchema } from "../electron/problem-search-client";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { resolveAiOverlayPlacement } from "@/lib/ai/ai-overlay-placement";
+import { chemicalInsertionEnabled } from "@/features/chemistry/preview";
+import { searchChemicalTemplates } from "@/features/chemistry/catalog";
+import { candidate, findChemicalShape, moleculeInput, resolveMolecule } from "./chemical-structure";
 import { CodexGeneratedImageStore, prepareGeneratedImage, MAX_GENERATED_IMAGE_BYTES } from "../electron/codex-generated-images";
 import { parseAttachedFileDataUrl } from "../electron/ai-edit-image";
 import { validateAiSvg } from "@/lib/ai/svg-image";
-import { DraftConvertSvgImageArgsSchema, DraftInsertGeneratedImageArgsSchema, DraftUpdateGeneratedImageArgsSchema, DraftInsertSvgImageArgsSchema, DraftUpdateSvgImageArgsSchema } from "@/lib/ai/sigma-doc-agent-tools";
+import { DocumentReferenceInputSchema, DraftConvertSvgImageArgsSchema, DraftInsertGeneratedImageArgsSchema, DraftUpdateGeneratedImageArgsSchema, DraftInsertSvgImageArgsSchema, DraftUpdateSvgImageArgsSchema } from "@/lib/ai/sigma-doc-agent-tools";
 import { convertSvgImageViaAppBridge, type SvgConversionSource } from "./sigma-doc-mcp-svg-conversion";
 import fs from "node:fs";
 import path from "node:path";
@@ -36,6 +40,7 @@ import {
   type LocalMcpEditProposalRequestSelection,
   type McpEditProposalProvider,
 } from "../electron/local-sigma-doc-proposal-store";
+import { proposalPlan } from "../electron/proposals/contracts";
 import { adjustRoomDraftToDocument, type DroppedRoomChange } from "../electron/proposals/room-adjustment";
 import { collectConflictSensitiveBlockIds } from "../electron/proposals/freshness";
 import { mergeWriteWithReadState } from "./sigma-doc-mcp-read-merge";
@@ -96,6 +101,7 @@ import {
   createTableSpecFromAiToolArgs,
   mergeAiTableStyle,
   normalizeAiShapeGeometryPatch,
+  recomputeBlockAnchorForMovedOrigin,
   resolveGraph3DInsertPreviewTarget,
   resolveGraph3DUpdatePreviewTarget,
   createSigmaDocAgentSession,
@@ -104,6 +110,7 @@ import {
   getSigmaDocAgentSessionDraft,
   getShapeToolTextBox,
   stripAbolishedPaginationInputKeys,
+  SpaceAfterInputSchema,
   summarizeSessionDraftForToolResult,
   summarizeSigmaDocMutationOps,
   summarizeToolBlock,
@@ -111,9 +118,13 @@ import {
   type SigmaDocAgentDraftToolName,
   type SigmaDocAgentSession,
   type SigmaDocAgentToolResult,
+  withoutFormulaReference,
+  tellLostGraphLabels,
+  writeInPlaceOf,
   type Graph3DPreviewRenderTarget,
   type SigmaDocOperationSummary,
 } from "@/lib/ai/sigma-doc-agent-tools";
+import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
 import {
   areStructurallyEqual,
 } from "@/lib/structural-equality";
@@ -162,7 +173,7 @@ import {
   type RenderVisualPreviewDeps,
   type RenderVisualPreviewResult,
 } from "./sigma-doc-mcp-preview";
-import { renderGraph3DPreviewPng } from "./sigma-doc-mcp-graph3d-preview";
+import { renderGraph3DPreviewPng, type SvgRasterizer } from "./sigma-doc-mcp-graph3d-preview";
 import { getFileMetadata, loadDocumentForFile, pruneDocumentLoadCache } from "./sigma-doc-mcp-store";
 import { hasSharedBinding, readSharedDocument, libraryBridgeAuthority } from "../electron/collaboration/local-bridge";
 import { writeRunContextPreviewFile } from "./sigma-doc-mcp-files";
@@ -170,6 +181,7 @@ import { createToolActivityLogger } from "./tool-activity";
 import { hasSelfIntersection, inspectShapeBasics, type VisualInspectionIssue } from "./visual-inspection";
 import { createTranslator, DEFAULT_LOCALE } from "@/lib/i18n";
 
+import { resolveReferenceTargets } from "./sigma-doc-mcp-references";
 import { createMcpToolRegistrar } from "./sigma-doc-mcp-tool-registrar";
 import { registerMcpSchemaDefinitions } from "./sigma-doc-mcp-schema-definitions";
 import {
@@ -222,7 +234,7 @@ const PaginationInputSchema = z.preprocess(stripAbolishedPaginationInputKeys, z.
   break: z.boolean().optional().describe("このブロックから次のページへ送ります。段組み内では次の段へ送ります。"),
 }).strict());
 const RichInputSchema = z.union([z.string(), JsonRecordSchema]).describe(
-  '短い文章は文字列、構造化する場合は {type:"paragraph"|"heading"|"list"|"boxBlock", text?, runs?, pagination?:{break?}, ...}。boxBlockの例: {type:"boxBlock", styleId:"fancybox", title:"タイトル", blocks:[...]}。利用可能なstyleId: fancybox|itembox|tcolorbox|tcolorbox-note|doublebox|shadebox|leftbar|dashedbox|ruledbox|screenbox|ovalbox|cornerbox。文章と数式を混ぜる例: {type:"paragraph",runs:["式 ",{type:"math",tex:"x^2"},"を考える。"]}。新しく作るブロック・数式のIDはアプリが付けます(idを書いても使われません)。既存の文を書き換えるとき、元からあった数式は同じ式ならIDが残ります。',
+  '短い文章は文字列、構造化する場合は {type:"paragraph"|"heading"|"list"|"boxBlock", text?, runs?, spaceAfterPx?, pagination?:{break?}, ...}。図表の置き場は段落のspaceAfterPx（下余白、最大400px）で確保します。boxBlockはinsert_contentで問題の外の本文にだけ追加できます。boxBlockの例: {type:"boxBlock", styleId:"fancybox", title:"タイトル", blocks:[...]}。タイトルなしの囲みはframe:{titleVisible:false}を指定します。2欄の帯の副題はsubtitleに文字列で指定します。利用可能なstyleId: fancybox|itembox|tcolorbox|tcolorbox-note|doublebox|shadebox|leftbar|dashedbox|ruledbox|screenbox|ovalbox|cornerbox。文章と数式を混ぜる例: {type:"paragraph",runs:["式 ",{type:"math",tex:"x^2"},"を考える。"]}。文字のrunは {type:"text",text,marks?,color?,fontSize?,reference?,...}。referenceは別の教材・素材へのリンクで、教材は{kind:"document",id:教材のfileId}です。新しく作るブロック・数式のIDはアプリが付けます(idを書いても使われません)。既存の文を書き換えるとき、元からあった数式は同じ式ならIDが残ります。',
 ).meta({ id: "RichInput" });
 const InlineFormatBoxInputSchema = z.object({
   enabled: z.boolean().describe("trueで囲みを追加、falseで囲みとその設定を削除します。"),
@@ -238,6 +250,8 @@ const InlineFormatStyleInputSchema = z.object({
   fontSizePt: z.number().positive().max(512).nullable().optional()
     .describe("文字サイズ(pt)。nullで明示指定を解除します。"),
   boxed: InlineFormatBoxInputSchema.optional(),
+  reference: DocumentReferenceInputSchema.nullable().optional()
+    .describe('文字に付ける参照(別の教材・素材へのリンク)。教材は{kind:"document",id:list_local_documentsのfileId}、素材は{kind:"material",id:list_materialsのid}。nullで外します。文字とほかの書式は変わりません。数式と図形の中の文字には付けられません。'),
 }).strict().superRefine((style, context) => {
   if (style.fontFamilyToken !== undefined && style.fontFamily !== undefined) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: "fontFamilyTokenとfontFamilyは同時に指定できません。" });
@@ -247,6 +261,7 @@ const InlineFormatStyleInputSchema = z.object({
     && style.fontFamily === undefined
     && style.fontSizePt === undefined
     && style.boxed === undefined
+    && style.reference === undefined
   ) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: "変更する書式を1つ以上指定してください。" });
   }
@@ -292,6 +307,8 @@ const InlineReplacementInputSchema = z.union([
   z.string(),
   z.array(z.union([z.string(), JsonRecordSchema])).min(1),
 ]);
+const DiscardFormattingInputSchema = z.boolean().optional()
+  .describe("書き換えの前と後で、先頭から同じ文字と末尾から同じ文字の参照と書式は、書かなければそのまま残ります。それ以外の文字にあった参照は、新しい文字のrunにreferenceを書かなければ、それを示して止まります。外してよいときだけtrueにします。trueでは、書いたとおりに保存します。");
 const ApplyEditOperationInputSchema = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("format_inline"),
@@ -302,6 +319,7 @@ const ApplyEditOperationInputSchema = z.discriminatedUnion("op", [
     op: z.literal("replace_text"),
     target: InlineReplaceTargetInputSchema,
     replacement: InlineReplacementInputSchema,
+    discardFormatting: DiscardFormattingInputSchema,
   }).strict(),
 ]);
 const RichInputListSchema = z.union([RichInputSchema, z.array(RichInputSchema).min(1)]);
@@ -1260,11 +1278,7 @@ interface ResolvedBodyInlineFormatOperation {
   from: number;
   to: number;
   quote: string;
-  style: {
-    fontFamily?: string | null;
-    fontSize?: number | null;
-    boxed?: z.infer<typeof InlineFormatBoxInputSchema>;
-  };
+  style: InlineFormatPatch;
 }
 
 interface ResolvedOverlayInlineFormatOperation {
@@ -1282,6 +1296,7 @@ interface ResolvedInlineTextReplacementOperation {
   to: number;
   quote: string;
   replacement: z.infer<typeof InlineReplacementInputSchema>;
+  discardFormatting: boolean | undefined;
 }
 
 type ResolvedApplyEditOperation =
@@ -1337,11 +1352,13 @@ function resolveApplyEditOperations(
       if (shapeIds.length === 0) {
         throw new Error("選択範囲を解決できません。本文を選択するか、text/callout図形を選択してください。");
       }
+      assertNoOverlayReference(style);
       return shapeIds.map((shapeId) => ({ op: "format_inline" as const, targetType: "overlay" as const, shapeId, style }));
     }
 
     if (operation.target.type === "shape") {
       assertOverlayRichTextShape(document, operation.target.shapeId);
+      assertNoOverlayReference(style);
       return [{ op: "format_inline", targetType: "overlay", shapeId: operation.target.shapeId, style }];
     }
 
@@ -1419,6 +1436,7 @@ function resolveInlineTextReplacementOperation(
       to: span.to,
       quote: text.slice(span.from, span.to),
       replacement: operation.replacement,
+      discardFormatting: operation.discardFormatting,
     }];
   }
 
@@ -1437,6 +1455,7 @@ function resolveInlineTextReplacementOperation(
       to: text.length,
       quote: text,
       replacement: operation.replacement,
+      discardFormatting: operation.discardFormatting,
     }];
   }
 
@@ -1452,6 +1471,7 @@ function resolveInlineTextReplacementOperation(
       to: operation.target.to,
       quote: operation.target.quote,
       replacement: operation.replacement,
+      discardFormatting: operation.discardFormatting,
     }];
   }
 
@@ -1474,6 +1494,7 @@ function resolveInlineTextReplacementOperation(
     to: from + operation.target.text.length,
     quote: operation.target.text,
     replacement: operation.replacement,
+    discardFormatting: operation.discardFormatting,
   }];
 }
 
@@ -1508,6 +1529,11 @@ function resolveSelectedOverlayRichTextShapeIds(
   return shapes
     .filter((shape) => selectedIds.has(shape.id) && (shape.type === "text" || shape.type === "callout"))
     .map((shape) => shape.id);
+}
+
+/** The text of a shape keeps no reference (`overlay-snapshot.ts`): it would be gone without a word. */
+function assertNoOverlayReference(style: InlineFormatPatch): void {
+  if (style.reference !== undefined) throw new Error("図形の中の文字には参照を付けられません。本文の文字を指定してください。");
 }
 
 function assertOverlayRichTextShape(document: SigmaDocument, shapeId: string): void {
@@ -1569,6 +1595,7 @@ function resolveInlineFormatStyle(
         : {}),
     ...(style.fontSizePt !== undefined ? { fontSize: style.fontSizePt } : {}),
     ...(style.boxed !== undefined ? { boxed: style.boxed } : {}),
+    ...(style.reference !== undefined ? { reference: style.reference } : {}),
   };
 }
 
@@ -1839,6 +1866,7 @@ function degreesToRadians(degrees: number): number {
 function createTextShapeUpdateProps(
   shape: Extract<OverlayShape, { type: "text" }>,
   changes: Record<string, unknown>,
+  discardFormatting: boolean | undefined,
 ): JsonObject {
   const {
     text,
@@ -1885,11 +1913,10 @@ function createTextShapeUpdateProps(
       ...(typeof label === "string" ? { label } : {}),
     })
     : null;
-  const contentBlocks = typeof markdown === "string"
+  const writtenBlocks = typeof markdown === "string"
     ? createShapeToolMarkdownBlocks(markdown)
-    : inlineContent
-      ? inlineNodesToOverlayTextBlocks(inlineContent)
-      : shape.props.blocks;
+    : inlineContent ? inlineNodesToOverlayTextBlocks(inlineContent) : undefined;
+  const contentBlocks = writtenBlocks ? writeInPlaceOf(shape.props.blocks, writtenBlocks, discardFormatting) : shape.props.blocks;
   const blocks = typeof fontSize === "number"
     ? formatOverlayTextBlocks(contentBlocks, { fontSize })
     : contentBlocks;
@@ -1924,6 +1951,7 @@ function createTextShapeUpdateProps(
 function createCalloutShapeUpdateProps(
   shape: Extract<OverlayShape, { type: "callout" }>,
   changes: Record<string, unknown>,
+  discardFormatting: boolean | undefined,
 ): JsonObject {
   const {
     text,
@@ -1950,7 +1978,9 @@ function createCalloutShapeUpdateProps(
       })
     : null;
 
-  const contentBlocks = inlineContent ? inlineNodesToOverlayTextBlocks(inlineContent) : shape.props.blocks;
+  const contentBlocks = inlineContent
+    ? writeInPlaceOf(shape.props.blocks, inlineNodesToOverlayTextBlocks(inlineContent), discardFormatting)
+    : shape.props.blocks;
   const blocks = typeof fontSize === "number"
     ? formatOverlayTextBlocks(contentBlocks, { fontSize })
     : contentBlocks;
@@ -2791,7 +2821,7 @@ async function runSessionTool(
   const toolResult = prepared.run(session);
   const draft = getSigmaDocAgentSessionDraft(session, {
     summary: toolResult.message,
-    plan: session.toolEvents.map((event) => event.message),
+    plan: proposalPlan(session.toolEvents.map((event) => event.message), toolResult.message),
     changedIds: toolResult.changedIds,
     warnings: toolResult.ok ? [] : [toolResult.message],
   });
@@ -2802,6 +2832,16 @@ async function runSessionTool(
       ok: false,
       file,
       toolResult,
+      changeSummary,
+    };
+  }
+
+  // 変えたと答えるのに何も変わっていないなら、できたとは返さない。AIは変わったものとして利用者に伝えてしまう。
+  if (toolResult.changedIds.length > 0 && areSigmaDocumentsEquivalent(parseSigmaDocument(draft.nextDocument), parseSigmaDocument(workingDocument))) {
+    return {
+      ok: false,
+      error: "この指定では変わるところがありません。教材は変えていません。今の内容を読み直し、対象と指定を確かめてください。書かなかった参照と書式はそのまま残ります。外すときは、runsでその項目にnull (marksは[]) を書くか、discardFormatting:trueを付けてください。",
+      file,
       changeSummary,
     };
   }
@@ -2897,6 +2937,7 @@ async function runSessionTool(
   const readMergeNote = readMerge.kind === "merged"
     ? `読んだ後に人が編集していた ${readMerge.mergedIds.join(", ")} は、人の編集を残してこの変更を合成しました。`
     : null;
+  const formattingNote = session.formattingNotes.join(" ");
   const roomAdjustmentNote = roomAdjustment ? describeDroppedRoomChanges(roomAdjustment.dropped) : null;
   const adjustmentReports = [
     ...(roomAdjustment ? [roomAdjustment.report] : []),
@@ -2908,6 +2949,8 @@ async function runSessionTool(
   if (!validation.ok) {
     return {
       ok: false,
+      // The tool's own message says that the change was made.
+      error: `この指定の結果は教材として正しくないため、変更を作っていません。${validation.issues.join(" / ")}`,
       file,
       toolResult,
       changeSummary,
@@ -3038,6 +3081,7 @@ async function runSessionTool(
         : createDryRunMessage(toolResult.message),
       revisionNote,
       readMergeNote,
+      formattingNote,
       roomAdjustmentNote ? `${roomAdjustmentNote}${ROOM_ADJUSTMENT_GUIDANCE}` : null,
     ].filter((part): part is string => Boolean(part)).join(" "),
   };
@@ -3055,6 +3099,7 @@ async function runSessionTool(
     verification,
     instructionForAgent: VERIFICATION_INSTRUCTION,
     ...(revisionNote ? { revisionReconciliation: { expectedRevision: request.expectedRevision, acceptedAtRevision: file.revision, note: revisionNote } } : {}),
+    ...(formattingNote ? { formattingNote } : {}),
     ...(readMerge.kind === "merged" ? { readStateMerge: { mergedIds: readMerge.mergedIds, note: readMergeNote } } : {}),
     ...(roomAdjustment
       ? { roomAdjustment: { droppedChanges: roomAdjustment.dropped, note: roomAdjustmentNote } }
@@ -3104,8 +3149,9 @@ function beginGraph3DPreview(
   deps: RenderVisualPreviewDeps,
   writeMode: "proposal" | "dryRun" | undefined,
   resolveTarget: (document: SigmaDocument) => Graph3DPreviewRenderTarget | null,
+  savedDraftRenderer?: SvgRasterizer,
 ): Graph3DPreviewAttempt {
-  if (writeMode === "dryRun") {
+  if (writeMode === "dryRun" && !savedDraftRenderer) {
     // 何も保存しない実行のために、WebGL無しの描画とラスタライズの時間を払わない。
     return { describe: (result) => result };
   }
@@ -3120,7 +3166,8 @@ function beginGraph3DPreview(
       const preview = await renderGraph3DPreviewPng(deps, target.spec, {
         width: target.width,
         height: target.height,
-      });
+      }, savedDraftRenderer);
+      if (preview.source === "none" && savedDraftRenderer && !preview.inexact) throw new Error(preview.warnings.join("\n"));
       outcome = { source: preview.source, warnings: preview.warnings };
       return preview.source === "none"
         ? {}
@@ -3206,6 +3253,7 @@ interface MutationRunRequest {
   sourceReferences?: AiSourceReference[];
   toolName: string;
   requireExactRevision?: boolean;
+  discardFormatting?: boolean;
   /** Builds the SigmaDocMutationOp input (as a plain object; validated by commitSigmaDocMutation)
    * given the freshly-loaded document — e.g. to resolve an END_OF_DOCUMENT targetId. */
   buildOp?: (document: SigmaDocument) => JsonObject;
@@ -3237,7 +3285,7 @@ async function runMutationTool(
         run: (session) => {
           let result: SigmaDocAgentToolResult | null = null;
           for (const op of ops) {
-            result = commitSigmaDocMutation(session, op);
+            result = commitSigmaDocMutation(session, op, undefined, request.discardFormatting);
             if (!result.ok) {
               return result;
             }
@@ -3266,6 +3314,8 @@ async function runMutationTool(
 export const SIGMA_DOC_MCP_SERVER_INSTRUCTIONS = "Sigma Studio のローカル教材を読み書きするMCPサーバーです。SigmaDoc JSONが正本で、Tiptap JSON・HTML・LaTeX全文・overlay編集スナップショットは正本ではありません。書き込みツールは教材を直接保存せず、アプリで承認する提案を作ります。進め方とツールの使い分けは、アプリが渡すプロンプトと各ツールの説明に従ってください。";
 
 export interface CreateSigmaDocMcpServerOptions {
+  /** A local CLI save consumes the draft directly without storing an MCP proposal. */
+  savedDraftRenderer?: () => SvgRasterizer | undefined;
   renderVisualPreviewDeps?: RenderVisualPreviewDeps;
   confirmDestructiveTools?: () => boolean;
   warmProposalIndex?: boolean;
@@ -3573,6 +3623,8 @@ registerTool(
         throw new Error(`revisionが一致しません。現在: ${file.revision}, expectedRevision: ${expectedRevision}`);
       }
 
+      // Moving a file also writes to its library record. Apply the same read-only gate as edits.
+      await loadDocumentForFile(store, fileId, file);
       if (folderId !== undefined) {
         const overview = requireReadyOverview(await store.getWorkspaceOverview(file.workspaceId));
         if (folderId !== null && !overview.overview.folders.some((item) => item.id === folderId)) {
@@ -3639,6 +3691,7 @@ registerTool(
       if (file.revision !== expectedRevision) {
         throw new Error(`revisionが一致しません。現在: ${file.revision}, expectedRevision: ${expectedRevision}`);
       }
+      await loadDocumentForFile(store, fileId, file);
       const result = await store.deleteFile(fileId);
       if (!result.ok) {
         throw new Error(result.error ?? "教材を削除できませんでした。");
@@ -3773,7 +3826,7 @@ if (options.exportPdf) {
     "export_pdf",
     {
       title: "教材をPDFに書き出す",
-      description: "fileIdの教材を、アプリの「PDFを書き出し」と同じ紙面(教師用、解答を含む)でPDFにし、outputPathに保存します。outputPathは.pdfで終わる、書き込めるフォルダ内のパスです。同じ名前のファイルがあれば置き換えます。教材は変更しません。成功時はfile・pageCount・用紙寸法(mm)・bytesを返します。",
+      description: "fileIdの教材を、アプリの「PDFを書き出し」と同じ紙面(教師用、解答を含む)でPDFにし、outputPathに保存します。outputPathは.pdfで終わる、書き込めるフォルダ内のパスです。同じ名前のファイルがあれば置き換えます。教材は変更しません。成功時はfile・pageCount・用紙寸法(mm)・bytesを返します。教材のとおりに出ていない図があればwarnings(文章の配列)、□のまま残った文字があればmissingGlyphs(文字・ページ・対象ID・個数)、同梱の書体で補った文字があればfontFallbacksも返します。",
       inputSchema: {
         fileId: z.string().min(1),
         outputPath: z.string().min(1).describe("保存先の.pdfファイル。相対パスはサーバーを起動したディレクトリから解決します。"),
@@ -4211,7 +4264,9 @@ registerBodyImplementation(
           toolArgsForProposal: { operations },
           run: (session) => {
             let lastResult: SigmaDocAgentToolResult | null = null;
+            let unchanged = 0;
             for (const operation of resolvedOperations) {
+              const before = session.draftDocument;
               if (operation.op === "replace_text") {
                 lastResult = executeSigmaDocAgentDraftTool(session, "draft_replace_inline_text", {
                   targetId: operation.targetId,
@@ -4219,6 +4274,7 @@ registerBodyImplementation(
                   to: operation.to,
                   quote: operation.quote,
                   replacement: operation.replacement,
+                  discardFormatting: operation.discardFormatting,
                 });
               } else if (operation.targetType === "body") {
                 lastResult = executeSigmaDocAgentDraftTool(session, "draft_format_inline", {
@@ -4243,16 +4299,20 @@ registerBodyImplementation(
                       blocks: formatOverlayTextBlocks(shape.props.blocks, operation.style),
                     },
                   },
-                });
+                }, undefined, true);
               }
               if (!lastResult.ok) return lastResult;
+              if (areSigmaDocumentsEquivalent(before, session.draftDocument)) unchanged += 1;
             }
             if (!lastResult) {
               throw new Error("更新操作が生成されませんでした。");
             }
             return {
               ...lastResult,
-              message: `${resolvedOperations.length}件の選択対象へ書式を適用しました。`,
+              message: [
+                `${resolvedOperations.length - unchanged}件の変更を作りました。`,
+                unchanged > 0 ? `${unchanged}件は、今の教材がすでに指定どおりのため変わりません。` : "",
+              ].join(""),
               changedIds: Array.from(new Set(resolvedOperations.map((operation) => (
                 operation.targetType === "body" ? operation.targetId : operation.shapeId
               )))),
@@ -4268,15 +4328,17 @@ registerBodyImplementation(
   {
     fileId: z.string().min(1),
     blockId: z.string().min(1),
+    spaceAfterPx: SpaceAfterInputSchema.optional().describe("段落・見出しの下余白を px で指定します。図表の場所を空けるときに使います。0 で解除します。"),
     text: z.string().optional(),
     runs: z.array(z.union([z.string(), JsonRecordSchema])).min(1).optional(),
     pagination: PaginationInputSchema.nullable().optional(),
+    discardFormatting: DiscardFormattingInputSchema,
     writeMode: WriteModeSchema,
     expectedRevision: ExpectedRevisionSchema,
     runId: WriteRunIdSchema,
     sourceReferences: SourceReferencesInputSchema.optional(),
   },
-  async ({ fileId, blockId, text, runs, pagination, writeMode, expectedRevision, runId, sourceReferences }) => withToolErrorHandling(async () =>
+  async ({ fileId, blockId, text, runs, pagination, spaceAfterPx, discardFormatting, writeMode, expectedRevision, runId, sourceReferences }) => withToolErrorHandling(async () =>
     runDraftTool({
       fileId,
       targetId: blockId,
@@ -4285,9 +4347,11 @@ registerBodyImplementation(
       runId,
       toolName: "draft_update_rich_content",
       toolArgs: {
+        ...(spaceAfterPx === undefined ? {} : { spaceAfterPx }),
         ...(text === undefined ? {} : { text }),
         ...(runs === undefined ? {} : { runs }),
         ...(pagination === undefined ? {} : { pagination }),
+        ...(discardFormatting ? { discardFormatting } : {}),
       },
       sourceReferences,
     }, renderVisualPreviewDeps, storeContext.store)),
@@ -4300,6 +4364,10 @@ registerBodyImplementation(
     id: z.string().min(1).optional().describe(NEW_ITEM_ID_DESCRIPTION),
     tags: z.array(z.string()).optional(),
     lead: LeadRichInputListSchema.optional(),
+    frame: z.object({
+      enabled: z.boolean(),
+      styleId: z.enum(["fancybox", "doublebox", "cornerbox"]).optional(),
+    }).strict().optional().describe("問題文の枠です。枠で囲むには {enabled:true} を指定します。"),
     prompt: RichInputListSchema,
     answerText: z.string().optional(),
     answerTex: z.string().optional(),
@@ -4321,6 +4389,7 @@ registerBodyImplementation(
         ...(args.id ? { id: args.id } : {}),
         ...(args.tags ? { tags: args.tags } : {}),
         ...(args.lead ? { lead: args.lead } : {}),
+        ...(args.frame ? { frame: args.frame } : {}),
         prompt: args.prompt,
         ...(args.answerText ? { answerText: args.answerText } : {}),
         ...(args.answerTex ? { answerTex: args.answerTex } : {}),
@@ -4344,6 +4413,7 @@ registerBodyImplementation(
     solution: UpdateRichInputListSchema.optional(),
     hints: UpdateRichInputListSchema.optional(),
     pagination: PaginationInputSchema.nullable().optional(),
+    discardFormatting: DiscardFormattingInputSchema,
     sourceReferences: SourceReferencesInputSchema.optional(),
   },
   async (args) => withToolErrorHandling(async () =>
@@ -4364,6 +4434,7 @@ registerBodyImplementation(
         ...(args.solution === undefined ? {} : { solution: args.solution }),
         ...(args.hints === undefined ? {} : { hints: args.hints }),
         ...(args.pagination === undefined ? {} : { pagination: args.pagination }),
+        ...(args.discardFormatting ? { discardFormatting: args.discardFormatting } : {}),
       },
       sourceReferences: args.sourceReferences,
     }, renderVisualPreviewDeps, storeContext.store)),
@@ -4374,13 +4445,14 @@ registerBodyImplementation(
   {
     fileId: z.string().min(1).describe("ローカルアプリの教材 fileId。"),
     blockId: z.string().min(1).describe("更新対象のブロックID。get_document_outline / search_document / get_block / get_blocks で確認してください。"),
-    block: EditableBlockSchema.describe("置き換え後の完全なSigmaDoc/RichBlock。idとtypeは既存ブロックと一致させてください。"),
+    block: withoutFormulaReference(EditableBlockSchema).describe("置き換え後の完全なSigmaDoc/RichBlock。idとtypeは既存ブロックと一致させてください。"),
+    discardFormatting: DiscardFormattingInputSchema,
     writeMode: WriteModeSchema,
     expectedRevision: ExpectedRevisionSchema,
     runId: WriteRunIdSchema,
     sourceReferences: SourceReferencesInputSchema.optional(),
   },
-  async ({ fileId, blockId, block, writeMode, expectedRevision, runId, sourceReferences }) => withToolErrorHandling(async () =>
+  async ({ fileId, blockId, block, discardFormatting, writeMode, expectedRevision, runId, sourceReferences }) => withToolErrorHandling(async () =>
     runDraftTool({
       fileId,
       targetId: blockId,
@@ -4388,7 +4460,7 @@ registerBodyImplementation(
       expectedRevision,
       runId,
       toolName: "draft_replace_block",
-      toolArgs: { block },
+      toolArgs: { block, ...(discardFormatting ? { discardFormatting } : {}) },
       sourceReferences,
     }, renderVisualPreviewDeps, storeContext.store)),
 );
@@ -4478,7 +4550,7 @@ registerTool(
   {
     title: "段組みを変更",
     description:
-      "教材全体または連続した本文ブロックの段組みを変更します。scope:documentはページ全体(expectedRevision完全一致)、scope:blocksは指定ブロックを新しいlayoutSectionで囲み、scope:sectionは既存layoutSectionを部分更新します。scope:blocksは問題のsolutionエリアやboxBlock内の段落も対象にでき、問題内エリアの局所段組みに対応します。boxBlock内の複数段layoutSectionでは子のpagination.breakが改段になります。箱・引用・問題エリアの中のブロックのpagination.breakはその位置で改ページ(段組みのページでは改段)し、箱や引用はそこで分割されて次のページへ続きます。ローカル段組みの解除はscope:section + unwrap:trueだけを指定します(columnCount:1は1段のsectionとして保持)。実行前にget_document_outlineで現在の段組みとIDを確認してください。",
+      "教材全体または連続した本文ブロックの段組みを変更します。scope:documentはページ全体(expectedRevision完全一致)、scope:blocksは指定ブロックを新しいlayoutSectionで囲み、scope:sectionは既存layoutSectionを部分更新します。scope:blocksは問題のsolutionエリアやboxBlock内の段落も対象にでき、問題内エリアの局所段組みに対応します。独立した複数段のlayoutSectionではlayout.columnStartIdsが各段の先頭を決めます。保存後に確認し、必要ならedit_textのreplace_structureで段組み全体を読み直して変更してください。箱・引用・問題エリアの中のブロックのpagination.breakはその位置で改ページ(段組みのページでは改段)し、箱や引用はそこで分割されて次のページへ続きます。ローカル段組みの解除はscope:section + unwrap:trueだけを指定します(columnCount:1は1段のsectionとして保持)。実行前にget_document_outlineで現在の段組みとIDを確認してください。",
     inputSchema: UpdateColumnLayoutInputShape,
   },
   async (rawArgs) => withToolErrorHandling(async () => {
@@ -4745,6 +4817,84 @@ registerTool(
   }),
 );
 
+if (chemicalInsertionEnabled()) {
+  registerTool("search_chemical_structures", {
+    title: "構造式のひな形を検索",
+    description: "高校化学の物質名・別名・分子式から構造式や電子式を検索します。異性体や表記の候補を選び、templateId で挿入・更新します。",
+    inputSchema: { query: z.string().describe("空文字で全件。例は石炭酸、C2H6O。") },
+  }, async ({ query }) => withToolErrorHandling(async () => ({
+    ok: true, candidates: searchChemicalTemplates(query).map(candidate),
+  })));
+
+  registerTool("get_chemical_structure", {
+    title: "構造式を読む",
+    description: "get_document_outline で調べた shapeId の構造式を読みます。図内の原子や結合は key で区別します。同じ runId の提案も反映します。",
+    inputSchema: { fileId: DocumentTargetSchema.fileId, shapeId: z.string().min(1), runId: WriteRunIdSchema },
+  }, async ({ fileId, shapeId, runId }) => withToolErrorHandling(async () => {
+    const { file, document } = await loadDocumentForFile(storeContext.store, fileId);
+    const { attribution } = resolveWriteRunContext(runId);
+    const pending = await createProposalStore().findCurrentPendingProposal({
+      fileId, roomId: attribution.roomId, runId: attribution.runId,
+    });
+    const working = pending && !pending.invalidReason && (usableProposalMergeBasis(pending.mergeBasis) || pending.baseRevision === file.revision)
+      ? resolveRoomWorkingDocument(pending, document).document : document;
+    const shape = findChemicalShape(working, shapeId);
+    return { ok: true, file, shapeId, x: shape.x, y: shape.y, ...shape.props };
+  }));
+
+  const resolveForWrite = async (args: Parameters<typeof resolveMolecule>[0] & { fileId: string }) => {
+    if (await hasSharedBinding(storeContext.userDataPath, args.fileId)) {
+      throw new Error(createTranslator(DEFAULT_LOCALE, "chrome")("collaboration.chemicalStructureUnsupported"));
+    }
+    return resolveMolecule(args);
+  };
+  registerTool("insert_chemical_structure", {
+    title: "構造式を挿入",
+    description: "構造式・電子式はこの専用図で挿入します。query、templateId、または spec と formula を指定します。候補が複数なら利用者に確認します。共有教材には使えません。",
+    inputSchema: { ...DocumentTargetSchema, ...moleculeInput, x: z.number().optional(), y: z.number().optional(), area: ProblemAreaInputSchema.optional() },
+  }, async args => withToolErrorHandling(async () => {
+    const result = await resolveForWrite(args);
+    if (!result.ok) return result;
+    const { spec } = result;
+    const { x, y, area, w = spec.width, h = spec.height } = args;
+    return runDraftTool({
+      ...args, toolName: "draft_insert_overlay_shape", toolArgs: { area },
+      resolveRuntimeToolArgs: async document => {
+        const anchorBlockId = resolveEndOfDocumentSentinel(document, args.targetId ?? args.selectedId);
+        if (!anchorBlockId) throw new Error(NO_EXPLICIT_TARGET_MESSAGE);
+        const placement = resolveAiOverlayPlacement({ document, anchorBlockId, x, y });
+        return { shape: {
+          id: "ai_shape_" + randomUUID(), type: "chemicalStructureShape", ...placement,
+          props: { spec, w, h },
+        } };
+      },
+    }, renderVisualPreviewDeps, storeContext.store);
+  }));
+
+  registerTool("update_chemical_structure", {
+    title: "構造式を更新",
+    description: "get_chemical_structure で確認した図を、ひな形か spec 全体と formula で置き換えます。ID・位置・アンカーと未指定の表示寸法を保ちます。共有教材には使えません。",
+    inputSchema: {
+      fileId: DocumentTargetSchema.fileId, expectedRevision: ExpectedRevisionSchema, writeMode: WriteModeSchema,
+      runId: WriteRunIdSchema, shapeId: z.string().min(1), ...moleculeInput,
+    },
+  }, async args => withToolErrorHandling(async () => {
+    const result = await resolveForWrite(args);
+    if (!result.ok) return result;
+    const { shapeId, w, h } = args;
+    return runMutationTool({
+      ...args, toolName: "update_chemical_structure",
+      buildOp: document => {
+        const shape = findChemicalShape(document, shapeId);
+        return {
+          operation: "updateOverlayShape", summary: "構造式を更新しました。", shapeId,
+          patch: { props: { spec: result.spec, w: w ?? shape.props.w, h: h ?? shape.props.h } },
+        };
+      },
+    }, renderVisualPreviewDeps, storeContext.store);
+  }));
+}
+
 registerTool(
   "insert_shape",
   {
@@ -4776,8 +4926,8 @@ registerTool(
     inputSchema: {
       fileId: z.string().min(1),
       shapeId: z.string().min(1).describe("更新対象の図形ID。"),
-      x: z.number().optional().describe("図形の基準点を置き直すページ左上基準の絶対x座標です。今の位置からの移動量ではなく、図形全体が平行移動します。ただし本文のブロックに固定した図形(outlineにanchorBlockIdがあるもの)は表示位置をブロックからの距離で決めるので、x/yだけではoutlineの座標が変わっても見た目は動かないことがあります。基準点はget_document_outlineのoverlayShapesのx/yと同じ点で、四角形などの図形・画像・text・calloutは左上(circle/arc/sectorは円全体の外接枠の左上)、線・矢印は点の位置の起点です。insert_shapeで作った線は先頭点、矢印は始点が起点ですが、SVGから変換した線や端点を手で動かした線・矢印では一致するとは限らないので、端点の位置を決めるときはpoints/start/endを渡します。"),
-      y: z.number().optional().describe("図形の基準点を置き直すページ左上基準の絶対y座標。基準点と、本文のブロックに固定した図形の注意はxと同じです。"),
+      x: z.number().optional().describe("図形の基準点を置き直すページ左上基準の絶対x座標です。今の位置からの移動量ではなく、図形全体が平行移動します。本文に固定した図形は、指定した位置に合わせて固定先からの距離も更新します。基準点はget_document_outlineのoverlayShapesのx/yと同じ点で、四角形などの図形・画像・text・calloutは左上(circle/arc/sectorは円全体の外接枠の左上)、線・矢印は点の位置の起点です。insert_shapeで作った線は先頭点、矢印は始点が起点ですが、SVGから変換した線や端点を手で動かした線・矢印では一致するとは限らないので、端点の位置を決めるときはpoints/start/endを渡します。"),
+      y: z.number().optional().describe("図形の基準点を置き直すページ左上基準の絶対y座標。基準点はxと同じです。"),
       rotationDeg: z.number().optional().describe("時計回りの回転角(度)。"),
       opacity: z.number().min(0).max(1).optional(),
       stackLayer: ShapeToolInputSchema.stackLayer,
@@ -4808,18 +4958,20 @@ registerTool(
       start: OverlayPointInputSchema.optional().describe("arrow(矢印)の始点。insert_shapeと同じ絶対座標(ページ左上基準)です。startだけ/endだけの指定も可能で、省略した側は現在値を維持します。arrow以外の図形に指定するとエラーになります。"),
       end: OverlayPointInputSchema.optional().describe("arrow(矢印)の終点。insert_shapeと同じ絶対座標(ページ左上基準)です。"),
       closed: z.boolean().optional().describe("line(折れ線)を閉じるかどうか。closedだけを指定した場合は位置・座標を変更しません。line以外の図形に指定するとエラーになります。"),
+      discardFormatting: DiscardFormattingInputSchema,
       writeMode: WriteModeSchema,
       expectedRevision: ExpectedRevisionSchema,
       runId: WriteRunIdSchema,
     },
   },
-  async ({ fileId, shapeId, writeMode, expectedRevision, runId, ...changes }) => withToolErrorHandling(async () =>
+  async ({ fileId, shapeId, writeMode, expectedRevision, runId, discardFormatting, ...changes }) => withToolErrorHandling(async () =>
     runMutationTool({
       fileId,
       writeMode,
       expectedRevision,
       runId,
       toolName: "update_shape",
+      discardFormatting,
       buildOp: (document) => {
         const shape = normalizeOverlaySnapshot(document.pageLayout?.overlay?.overlaySnapshot).shapes.find((item) => item.id === shapeId);
         if (!shape) {
@@ -4855,9 +5007,9 @@ registerTool(
           Object.entries(props).filter(([, value]) => value !== undefined),
         );
         if (shape.type === "text") {
-          definedProps = createTextShapeUpdateProps(shape, props);
+          definedProps = createTextShapeUpdateProps(shape, props, discardFormatting);
         } else if (shape.type === "callout") {
-          definedProps = createCalloutShapeUpdateProps(shape, props);
+          definedProps = createCalloutShapeUpdateProps(shape, props, discardFormatting);
           if (cornerRadius !== undefined) {
             const width = typeof props.w === "number" ? props.w : shape.props.w;
             const height = typeof props.h === "number" ? props.h : shape.props.h;
@@ -4910,9 +5062,11 @@ registerTool(
         const geometry = (hasLineGeometry || hasArrowGeometry)
           ? normalizeAiShapeGeometryPatch(shape, { points, closed, start, end })
           : { props: {} as Record<string, unknown> };
-        let nextAnchor = geometry.anchor;
+        let nextAnchor = geometry.anchor ?? (x !== undefined || y !== undefined
+          ? recomputeBlockAnchorForMovedOrigin(shape, { x: x ?? shape.x, y: y ?? shape.y })
+          : undefined);
         if (reserveSpace !== undefined) {
-          const anchor = geometry.anchor ?? shape.anchor;
+          const anchor = nextAnchor ?? shape.anchor;
           if (anchor?.type !== "block") {
             throw new Error("reserveSpaceは本文blockにanchorされた図形にのみ指定できます。");
           }
@@ -4951,19 +5105,20 @@ registerTool(
   "update_table",
   {
     title: "既存表を更新",
-    description: "既存tableShapeを部分更新します。1セルだけの書き換えはcellPatchesを使ってください(他のセルと書式は変わりません)。cells/rows/columns等で内容を再構成すると全セルを作り直すため、利用者がセルごとに付けた書式は渡した内容に置き換わります。列幅(width)・行高さ(height)・grid・defaultCellStyleのうち明示しなかったものは既存表の値を引き継ぎます。位置・anchor・shapeIdは常に保持します。w/hだけを指定した場合はサイズだけを変更します。",
+    description: "既存tableShapeを部分更新します。1セルだけの書き換えはcellPatchesを使ってください(他のセルと書式は変わりません)。cells/rows/columns等で内容を再構成すると全セルを作り直すため、利用者がセルごとに付けた塗り・揃えなどは渡した内容に置き換わります。列幅(width)・行高さ(height)・grid・defaultCellStyleのうち明示しなかったものは既存表の値を引き継ぎます。位置・anchor・shapeIdは常に保持します。w/hだけを指定した場合はサイズだけを変更します。",
     inputSchema: {
       fileId: z.string().min(1),
       shapeId: z.string().min(1),
       ...TableContentToolInputSchema,
       cellPatches: TableCellPatchesInputSchema.optional(),
+      discardFormatting: DiscardFormattingInputSchema,
       writeMode: WriteModeSchema,
       expectedRevision: ExpectedRevisionSchema,
       runId: WriteRunIdSchema,
       sourceReferences: SourceReferencesInputSchema.optional(),
     },
   },
-  async ({ fileId, shapeId, writeMode, expectedRevision, runId, sourceReferences, cellPatches, ...tableArgs }) => withToolErrorHandling(async () => {
+  async ({ fileId, shapeId, writeMode, expectedRevision, runId, sourceReferences, cellPatches, discardFormatting, ...tableArgs }) => withToolErrorHandling(async () => {
     validateTableToolArgs(tableArgs);
     // 「内容」= cells/rows/columns または増減表のsemantic args。これらが1つでもあれば表全体を
     // 再構成する。grid/defaultCellStyle/kind だけ(=style)の場合に再構成すると、空マトリクスから
@@ -4987,6 +5142,7 @@ registerTool(
       runId,
       sourceReferences,
       toolName: "update_table",
+      discardFormatting,
       buildOp: (document) => {
         const shape = normalizeOverlaySnapshot(document.pageLayout?.overlay?.overlaySnapshot).shapes.find((item) => item.id === shapeId);
         if (!shape) {
@@ -5004,7 +5160,7 @@ registerTool(
         // 最後にcellPatchesがあればセル単位の上書きを適用する。
         let table = shape.props.table;
         if (hasContentDefinition) {
-          table = createTableSpecFromAiToolArgs(tableArgs, shape.props.table);
+          table = createTableSpecFromAiToolArgs(tableArgs, shape.props.table, discardFormatting);
         } else if (hasStyleDefinition) {
           table = mergeAiTableStyle(shape.props.table, {
             grid: tableArgs.grid,
@@ -5013,7 +5169,7 @@ registerTool(
           });
         }
         if (hasCellPatches) {
-          table = applyAiTableCellPatches(table, cellPatches);
+          table = applyAiTableCellPatches(table, cellPatches, discardFormatting);
         }
         const changedContent = hasContentDefinition || hasStyleDefinition;
         return {
@@ -5207,6 +5363,7 @@ registerTool(
           selectedId: null,
           toolArgsForProposal,
           run: (session: SigmaDocAgentSession) => {
+            const before = session.draftDocument;
             let result: SigmaDocAgentToolResult | null = null;
             for (const labelShape of labelShapes) {
               result = executeSigmaDocAgentDraftTool(session, "draft_insert_overlay_shape", {
@@ -5219,11 +5376,12 @@ registerTool(
               }
             }
             for (const operation of mutationOperations) {
-              result = commitSigmaDocMutation(session, operation);
+              result = commitSigmaDocMutation(session, operation, undefined, true);
               if (!result.ok) {
                 return result;
               }
             }
+            tellLostGraphLabels(session, shapeId, before);
             return {
               ...result!,
               changedIds: [...session.changedIds],
@@ -5256,6 +5414,7 @@ registerTool(
       renderVisualPreviewDeps,
       args.writeMode,
       (document) => resolveGraph3DUpdatePreviewTarget(document, toolArgs),
+      options.savedDraftRenderer?.(),
     );
     const result = await runDraftTool({
       fileId: args.fileId,
@@ -6089,6 +6248,7 @@ registerTool(
       args.writeMode,
       // 挿入する図は引数だけで決まる (土台はpreset)。文書は要らないので受け取らない。
       () => resolveGraph3DInsertPreviewTarget(toolArgs),
+      options.savedDraftRenderer?.(),
     );
     const result = await runDraftTool({
       fileId: args.fileId,
@@ -6340,7 +6500,7 @@ for (const tool of APP_CONTEXT_TOOL_TABLE) {
   for (const tool of createAppBodyTools(bodyImplementations)) {
     registerTool(tool.name, tool.config, async (args, extra) => {
       try {
-        return await tool.handler(args, extra);
+        return await tool.handler(await resolveReferenceTargets(storeContext.store, args, () => createMaterialStore().listMaterials()), extra);
       } catch (error) {
         return toolErrorResult(error);
       }

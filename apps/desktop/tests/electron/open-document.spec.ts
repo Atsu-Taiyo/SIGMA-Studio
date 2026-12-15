@@ -5,6 +5,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
 import { openMaterial } from "./open-material";
+import { handleSessionPrompts } from "./session-prompts";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const MAIN_ENTRY = path.join(APP_ROOT, "dist-electron/main.cjs");
@@ -115,6 +116,121 @@ test("opens startup/second-instance/macOS files through real storage and preserv
   }
 });
 
+test("keeps an unknown figure read-only through quit and only edits a confirmed copy", async ({}, testInfo) => {
+  expect(PREPARED).toBe(true);
+  test.setTimeout(180_000);
+  const profile = testInfo.outputPath("profile");
+  const original = testInfo.outputPath("図形の演習.sigma");
+  const exported = testInfo.outputPath("copy.sigma");
+  const raw = JSON.stringify({
+    ...source("次の図を見て、問いに答えなさい。"),
+    pageLayout: { preset: "A4", overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [
+      { id: "shape_future", type: "futureDiagram", x: 10, y: 40, props: { formula: "unrecognized" } },
+    ] } } },
+  });
+  writeFileSync(original, raw);
+  const env: Record<string, string> = {
+    ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+    SIGMA_STUDIO_USER_DATA_DIR: profile, SIGMA_STUDIO_CODEX_BIN: path.join(profile, "no-codex"),
+    SIGMA_COLLABORATION_URL: "", SIGMA_SUPABASE_URL: "", SIGMA_SUPABASE_ANON_KEY: "",
+  };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const launch = () => electron.launch({ args: [APP_ROOT], cwd: APP_ROOT, env, chromiumSandbox: true });
+  let app: ElectronApplication | undefined;
+  try {
+    app = await launch();
+    const page = await app.firstWindow();
+    await handleSessionPrompts(page);
+    await expect(page.locator(BODY).first()).toBeVisible({ timeout: 60_000 });
+    await page.evaluate(async () => {
+      localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true }));
+      await window.desktopAPI!.settings!.setUiLocale!("ja");
+    });
+    await page.reload();
+    await expect(page.locator("[data-startup-splash]")).toHaveCount(0);
+    await app.evaluate(({ dialog }, file) => {
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [file] })) as typeof dialog.showOpenDialog;
+    }, original);
+    const menu = page.getByRole("button", { name: "ファイル", exact: true });
+    await menu.click();
+    await page.getByRole("menuitem", { name: "インポート（.sigma / TeX）" }).click();
+    const message = /この版では表示できない種類の図.*読み取り専用.*更新/;
+    await expect(page.getByRole("status").filter({ hasText: message })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "教材タイトル" })).toBeDisabled();
+    const active = page.locator("[data-workspace-editor-file]:visible");
+    const body = page.locator(`${BODY}:visible`).first();
+    await expect(body).toContainText("次の図");
+    const fileId = await active.getAttribute("data-workspace-editor-file");
+    const managed = path.join(profile, "data", "documents", `${fileId}.sigmadoc.json`);
+    const before = readFileSync(managed, "utf8");
+    expect(before).toContain("futureDiagram");
+    await page.screenshot({ path: testInfo.outputPath("read-only.png") });
+    await body.click();
+    await page.keyboard.type("ORIGINAL_EDIT");
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(body).not.toContainText("ORIGINAL_EDIT");
+    const pdf = testInfo.outputPath("preview.pdf");
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+    }, pdf);
+    await menu.click();
+    await page.getByRole("menuitem", { name: "エクスポート" }).hover();
+    await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+    const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
+    await expect(preview.getByTestId("figure-problems")).toContainText("図は書き出されません");
+    await preview.getByRole("button", { name: "PDF保存", exact: true }).click({ timeout: 60_000 });
+    const saved = page.getByRole("dialog", { name: "PDFを保存しました" });
+    await expect(saved.getByTestId("saved-figure-problems")).toContainText("図は書き出されません", { timeout: 60_000 });
+    expect(readFileSync(pdf).subarray(0, 5).toString()).toBe("%PDF-");
+    await app.close();
+    app = undefined;
+    expect(readFileSync(managed, "utf8")).toBe(before);
+
+    app = await launch();
+    const reopened = await app.firstWindow();
+    await handleSessionPrompts(reopened);
+    await expect(reopened.getByRole("status").filter({ hasText: message })).toBeVisible({ timeout: 45_000 });
+    await app.evaluate(({ dialog }, file) => {
+      dialog.showSaveDialog = (async () => ({ canceled: false, filePath: file })) as typeof dialog.showSaveDialog;
+    }, exported);
+    const fileMenu = reopened.getByRole("button", { name: "ファイル", exact: true });
+    const exportCopy = async () => {
+      await fileMenu.click();
+      await reopened.getByRole("menuitem", { name: "エクスポート" }).hover();
+      await reopened.getByRole("menuitem", { name: "sigmaファイルをエクスポート" }).click();
+    };
+    await exportCopy();
+    const confirmation = reopened.getByRole("dialog", { name: "一部の図を除いてコピーしますか？" });
+    await expect(confirmation).toContainText("コピーに含まれません");
+    await reopened.screenshot({ path: testInfo.outputPath("confirm-copy.png"), animations: "disabled" });
+    await confirmation.getByRole("button", { name: "キャンセル" }).click();
+    await expect(confirmation).toHaveCount(0);
+    expect(existsSync(exported)).toBe(false);
+    await exportCopy();
+    await confirmation.getByRole("button", { name: "図を除いてコピー" }).click();
+    await expect.poll(() => existsSync(exported) ? readFileSync(exported, "utf8") : "").toContain("次の図");
+    expect(readFileSync(exported, "utf8")).not.toContain("futureDiagram");
+    await fileMenu.click();
+    await reopened.getByRole("menuitem", { name: "現在の教材を複製" }).click();
+    await confirmation.getByRole("button", { name: "図を除いてコピー" }).click();
+    const copy = reopened.locator("[data-workspace-editor-file]:visible");
+    await expect(copy.getByRole("textbox", { name: "教材タイトル" })).toBeEnabled();
+    await reopened.locator(`${BODY}:visible`).first().click();
+    await reopened.keyboard.type("COPY_EDIT");
+    const copyId = await copy.getAttribute("data-workspace-editor-file");
+    expect(copyId).not.toBe(fileId);
+    const copyPath = path.join(profile, "data", "documents", `${copyId}.sigmadoc.json`);
+    await expect.poll(() => readFileSync(copyPath, "utf8")).toContain("COPY_EDIT");
+    await app.close();
+    app = undefined;
+    expect(readFileSync(managed, "utf8")).toBe(before);
+    expect(readFileSync(original, "utf8")).toBe(raw);
+  } finally {
+    await app?.close();
+    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
 test("quitting after a managed document fails to open preserves its bytes and reopens after repair", async () => {
   expect(PREPARED, "Build Electron and either the static renderer or a private development server first.").toBe(true);
   test.setTimeout(150_000);
@@ -183,5 +299,48 @@ test("quitting after a managed document fails to open preserves its bytes and re
     } finally {
       rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
+  }
+});
+
+test("opens relative file names with a colon from the launch arguments, at startup and from a second launch", async () => {
+  test.skip(!PREPARED, "Build Electron and either the static renderer or a private development server first.");
+  test.skip(process.platform === "win32", "Windows file names cannot contain a colon.");
+  test.setTimeout(150_000);
+  const root = mkdtempSync(path.join(os.tmpdir(), "sigma-os-open-colon-"));
+  // A name like `Unit: review.sigma` looks like `scheme:` but is a file next to the working directory.
+  writeFileSync(path.join(root, "Unit: review.sigma"), JSON.stringify(source("COLON_STARTUP")));
+  writeFileSync(path.join(root, "Part 2: 微分.sigma"), JSON.stringify(source("COLON_SECOND")));
+  const env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
+  delete env.ELECTRON_RUN_AS_NODE;
+  env.SIGMA_STUDIO_USER_DATA_DIR = path.join(root, "profile");
+  let app: ElectronApplication | undefined;
+  try {
+    app = await electron.launch({ args: [APP_ROOT, "Unit: review.sigma"], cwd: root, env, chromiumSandbox: true });
+    const page = await app.firstWindow();
+    await expect(page.locator(BODY).first()).toContainText("COLON_STARTUP", { timeout: 90_000 });
+    await expect(page.locator("[data-startup-splash]")).toHaveCount(0, { timeout: 30_000 });
+    const executable = await app.evaluate(() => process.execPath);
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(executable, [APP_ROOT, "Part 2: 微分.sigma"], {
+        cwd: root, env: { ...env, NODE_ENV: process.env.NODE_ENV }, stdio: ["ignore", "ignore", "pipe"],
+      });
+      let stderr = "";
+      child.stderr.setEncoding("utf8");
+      child.stderr.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-16_384); });
+      const timer = setTimeout(() => { child.kill(); reject(new Error(`Secondary launch did not exit\n${stderr}`)); }, 30_000);
+      child.once("error", (error) => { clearTimeout(timer); reject(error); });
+      child.once("close", (code, signal) => {
+        clearTimeout(timer);
+        if (code === 0) resolve();
+        else reject(new Error(`Secondary exit ${code}, signal ${signal}\n${stderr}`));
+      });
+    });
+    await expect(page.locator(BODY).first()).toContainText("COLON_SECOND");
+    const titles = (await page.evaluate(() => window.desktopAPI!.storage.listFiles())).map((file) => file.title);
+    expect(titles).toEqual(expect.arrayContaining(["Unit: review", "Part 2: 微分"]));
+    await expect(page.locator('[data-testid="app-crash-screen"]')).toHaveCount(0);
+  } finally {
+    await app?.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

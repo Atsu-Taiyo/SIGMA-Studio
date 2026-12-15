@@ -226,6 +226,7 @@ describe("rendering feature dependency boundary", () => {
     expect(reactBindingImports).not.toContain("../react");
     expect(reactBindingImports.filter((specifier) => specifier.startsWith("../react/"))).toEqual([
       "../react/Graph2DPreview",
+      "../react/ChemicalStructureView",
       "../react/MathEnvironment",
       "../react/OverlayChartStaticView",
       "../react/OverlayTableStaticView",
@@ -258,7 +259,7 @@ describe("rendering feature dependency boundary", () => {
       // react-static-renderers を再輸出するので、index 経由にすると MCP プロセス
       // (stdio の素の node) とブラウザバンドルへ react-dom/server が入る。
       // three の例外と同じ形で、React を引く経路を index の消費者だけに閉じ込める。
-      "@/features/rendering/adapters/svg/graph3d-scene-svg",
+      "@/features/rendering/adapters/svg/graph3d-still-drawing",
       "@/features/rendering/core",
     ]);
     const renderingRoot = fileURLToPath(new URL("./", import.meta.url));

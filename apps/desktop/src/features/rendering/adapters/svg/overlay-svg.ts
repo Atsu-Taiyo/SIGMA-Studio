@@ -25,7 +25,6 @@ import {
   getBlockArrowPolygonPoints,
   getCalloutPath,
   getCalloutTextRect,
-  buildGraph3DSceneGeometry,
   getCroppedImageLayout,
   getGraphRenderLayout,
   getImageCoverCrop,
@@ -47,6 +46,7 @@ import {
   normalizeLineKind,
   normalizePositiveAngle,
   normalizeRegularPolygonSides,
+  resolveGraph3DSceneAnnotations,
   resolveShapeAnchorPositions,
   TEXT_SHAPE_LINE_HEIGHT,
   trimPolylinePoints,
@@ -56,6 +56,7 @@ import {
   getGraph3DAxisColors,
   normalizeOverlaySnapshot,
   resolveChartData,
+  type ChemicalStructureSpec,
   type OverlayArrowhead,
   type OverlayAsset,
   type OverlayDash,
@@ -63,7 +64,6 @@ import {
   type OverlayReferenceScope,
   type OverlayRegularPolygonSides,
   type OverlayShape,
-  type OverlayShapeId,
   type OverlaySnapshot,
   type OverlayTextBlock,
   type OverlayStackLayer,
@@ -139,6 +139,7 @@ export interface OverlaySvgRenderers {
    * satisfy.
    */
   renderChartSvg: (data: SigmaChartData, spec: SigmaChartSpec, width: number, height: number) => string;
+  renderChemicalStructureSvg: (spec: ChemicalStructureSpec, width: number, height: number) => string;
 }
 
 export interface OverlaySvgExportOptions {
@@ -151,6 +152,15 @@ export interface OverlaySvgExportOptions {
    * 文書) は必ず渡す。渡さないと、範囲の外の表を参照するグラフが作ったときの控えに戻って古い集計を描く。
    */
   referenceScope?: OverlayReferenceScope;
+  /**
+   * SVG の中の id (矢じりの `<marker>`・切り抜き・塗りの模様) の前に付ける文字。既定は付けない。
+   *
+   * id は図形の ID から作るので、同じ図形を 1 つのページに 2 回以上描くと重なり、`url(#…)` はページで最初の
+   * ものを指す。最初のものが閉じた `<details>` の中にあると Chromium は矢じりや塗りを描かず、座標を持つ
+   * 切り抜き (`<clipPath>`) は別の位置で切る。同じ図形を繰り返し描く呼び出しは、描くたびに違う文字を渡す。
+   * `url(#…)` に引用符なしで入るので、英数字と `_` `-` だけにする。
+   */
+  idPrefix?: string;
 }
 
 export function serializeOverlaySvg(
@@ -194,6 +204,7 @@ export function serializeOverlaySvg(
       normalizedAssets,
       renderers,
       tablesById,
+      options.idPrefix ?? "",
     ))
     .join("");
   return [
@@ -255,8 +266,10 @@ function shapeToSvg(
   assets: Record<string, OverlayAsset>,
   renderers: OverlaySvgRenderers,
   tablesById: ReadonlyMap<string, SigmaTableSpec>,
+  idPrefix: string,
 ): string {
   let svg = "";
+  const svgId = `${idPrefix}${shape.id}`;
 
   if (shape.type === "group") {
     return "";
@@ -305,9 +318,9 @@ function shapeToSvg(
     const end = { x: shape.x + shape.props.end.x, y: shape.y + shape.props.end.y };
     const plan = getShapeArrowheadPlan(shape);
     const [drawnStart, drawnEnd] = trimPolylinePoints([start, end], plan.start.trimPx, plan.end.trimPx);
-    const markerDefs = getArrowMarkerDefs(shape.id, shape.props.color, shape.props.strokeOpacity, plan);
-    const markerStart = markerAttr("marker-start", shape.id, "start", plan.start.spec?.kind);
-    const markerEnd = markerAttr("marker-end", shape.id, "end", plan.end.spec?.kind);
+    const markerDefs = getArrowMarkerDefs(svgId, shape.props.color, shape.props.strokeOpacity, plan);
+    const markerStart = markerAttr("marker-start", svgId, "start", plan.start.spec?.kind);
+    const markerEnd = markerAttr("marker-end", svgId, "end", plan.end.spec?.kind);
     svg = `<defs>${markerDefs}</defs><line x1="${drawnStart.x}" y1="${drawnStart.y}" x2="${drawnEnd.x}" y2="${drawnEnd.y}" stroke="${escapeAttr(shape.props.color)}" stroke-width="${overlayStrokeWidth(shape.props.size, shape.props.strokeScale)}" ${SHARP_STROKE_ATTRS}${dashAttr(shape.props.dash, shape.props.dashPattern)}${opacityAttr("stroke-opacity", shape.props.strokeOpacity)}${markerStart}${markerEnd} />`;
     return withShapeOpacity(shape, withShapeRotation(shape, withLineLabel(shape, svg)));
   }
@@ -320,13 +333,13 @@ function shapeToSvg(
     // shortened at an end that declares no marker.
     const plan = getShapeArrowheadPlan(shape);
     const drawnPoints = trimPolylinePoints(points, plan.start.trimPx, plan.end.trimPx);
-    const markerDefs = getArrowMarkerDefs(shape.id, shape.props.color, shape.props.strokeOpacity, plan);
-    const markerStart = markerAttr("marker-start", shape.id, "start", plan.start.spec?.kind);
-    const markerEnd = markerAttr("marker-end", shape.id, "end", plan.end.spec?.kind);
-    const fillPatternDefs = getLineFillPatternDefs(shape);
+    const markerDefs = getArrowMarkerDefs(svgId, shape.props.color, shape.props.strokeOpacity, plan);
+    const markerStart = markerAttr("marker-start", svgId, "start", plan.start.spec?.kind);
+    const markerEnd = markerAttr("marker-end", svgId, "end", plan.end.spec?.kind);
+    const fillPatternDefs = getLineFillPatternDefs(shape, svgId);
     const fill = closed && shape.props.fill === "solid"
       ? shape.props.fillPattern === "diagonalHatch" || shape.props.fillPattern === "dots"
-        ? `url(#${escapeAttr(lineFillPatternId(shape.id))})`
+        ? `url(#${escapeAttr(lineFillPatternId(svgId))})`
         : escapeAttr(shape.props.fillColor || shape.props.color || "#111111")
       : "none";
     const fillOpacity = closed ? opacityAttr("fill-opacity", shape.props.fillOpacity) : "";
@@ -343,9 +356,9 @@ function shapeToSvg(
     const fill = getArcFill(shape);
     const fillOpacity = shape.props.kind === "sector" ? opacityAttr("fill-opacity", shape.props.fillOpacity) : "";
     const plan = getShapeArrowheadPlan(shape);
-    const markerDefs = getArrowMarkerDefs(shape.id, shape.props.color, shape.props.strokeOpacity, plan);
-    const markerStart = markerAttr("marker-start", shape.id, "start", plan.start.spec?.kind);
-    const markerEnd = markerAttr("marker-end", shape.id, "end", plan.end.spec?.kind);
+    const markerDefs = getArrowMarkerDefs(svgId, shape.props.color, shape.props.strokeOpacity, plan);
+    const markerStart = markerAttr("marker-start", svgId, "start", plan.start.spec?.kind);
+    const markerEnd = markerAttr("marker-end", svgId, "end", plan.end.spec?.kind);
     svg = `<defs>${markerDefs}</defs><path d="${escapeAttr(getArcPath(shape))}" fill="${fill}" stroke="${escapeAttr(shape.props.color)}" stroke-width="${overlayStrokeWidth(shape.props.size, shape.props.strokeScale)}" ${SHARP_STROKE_ATTRS}${dashAttr(shape.props.dash, shape.props.dashPattern)}${opacityAttr("stroke-opacity", shape.props.strokeOpacity)}${fillOpacity}${markerStart}${markerEnd} />`;
     return withShapeOpacity(shape, withShapeRotation(shape, svg));
   }
@@ -361,7 +374,7 @@ function shapeToSvg(
     const layout = getCroppedImageLayout(shape, asset, crop);
     const imageX = shape.x + layout.x;
     const imageY = shape.y + layout.y;
-    const clipId = `clip-${escapeAttr(shape.id)}`;
+    const clipId = `clip-${escapeAttr(svgId)}`;
     svg = [
       `<clipPath id="${clipId}"><rect x="${shape.x}" y="${shape.y}" width="${shape.props.w}" height="${shape.props.h}" /></clipPath>`,
       `<image x="${imageX}" y="${imageY}" width="${layout.width}" height="${layout.height}" href="${escapeAttr(href)}" preserveAspectRatio="none" clip-path="url(#${clipId})" />`,
@@ -398,7 +411,7 @@ function shapeToSvg(
 
   if (shape.type === "graph2dShape") {
     const layout = getGraphRenderLayout(shape);
-    const html = renderers.renderGraphHtml(layout.spec, shape.id, { originLabeled: graphOwnsOriginLabel(shape) });
+    const html = renderers.renderGraphHtml(layout.spec, svgId, { originLabeled: graphOwnsOriginLabel(shape) });
     svg = foreignObject(layout.renderBounds.x, layout.renderBounds.y, layout.renderBounds.w, layout.renderBounds.h, [
       `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${layout.renderBounds.w}px;height:${layout.renderBounds.h}px;overflow:hidden;background:transparent;">`,
       html,
@@ -464,6 +477,12 @@ function shapeToSvg(
     return withShapeOpacity(shape, svg);
   }
 
+  if (shape.type === "chemicalStructureShape") {
+    const { spec, w, h } = shape.props;
+    svg = `<g transform="translate(${shape.x} ${shape.y})">${renderers.renderChemicalStructureSvg(spec, w, h)}</g>`;
+    return withShapeOpacity(shape, withShapeRotation(shape, svg));
+  }
+
   if (shape.type === "chartShape") {
     const sourceTable = shape.props.sourceTableShapeId
       ? tablesById.get(shape.props.sourceTableShapeId) ?? null
@@ -485,10 +504,9 @@ function graph3DLabelsToSvg(
   shape: Extract<OverlayShape, { type: "graph3dShape" }>,
   renderers: OverlaySvgRenderers,
 ): string {
-  const geometry = buildGraph3DSceneGeometry(shape.props.spec);
   const annotations = createGraph3DDisplayAnnotations(
     shape.props.spec,
-    geometry.annotations,
+    resolveGraph3DSceneAnnotations(shape.props.spec),
     getGraph3DAxisColors(shape.props.spec.view),
   );
   const labelWidth = 112;
@@ -601,14 +619,14 @@ function withLineLabel(
  * editor canvas reads, so the exported SVG matches what the user sees.
  */
 function getArrowMarkerDefs(
-  shapeId: OverlayShapeId,
+  svgId: string,
   color: string,
   opacity: number | undefined,
   plan: ArrowheadEndpointPlan,
 ): string {
   const escapedColor = escapeAttr(color);
   const paintOpacity = opacityAttr("opacity", opacity);
-  return getArrowheadMarkerRequests(shapeId, plan).map(({ spec, endpoint, id, refX }) => {
+  return getArrowheadMarkerRequests(svgId, plan).map(({ spec, endpoint, id, refX }) => {
     const content = spec.geometry.kind === "circle"
       ? `<circle cx="${spec.geometry.cx}" cy="${spec.geometry.cy}" r="${spec.geometry.r}" fill="${spec.geometry.filled ? escapedColor : "none"}"${paintOpacity} />`
       : spec.geometry.filled
@@ -618,15 +636,15 @@ function getArrowMarkerDefs(
   }).join("");
 }
 
-function lineFillPatternId(shapeId: OverlayShapeId): string {
-  return `fill-${shapeId}`;
+function lineFillPatternId(svgId: string): string {
+  return `fill-${svgId}`;
 }
 
-function getLineFillPatternDefs(shape: Extract<OverlayShape, { type: "line" }>): string {
+function getLineFillPatternDefs(shape: Extract<OverlayShape, { type: "line" }>, svgId: string): string {
   if (shape.props.fillPattern !== "diagonalHatch" && shape.props.fillPattern !== "dots") {
     return "";
   }
-  const id = escapeAttr(lineFillPatternId(shape.id));
+  const id = escapeAttr(lineFillPatternId(svgId));
   const background = escapeAttr(shape.props.fillColor ?? "#ffffff");
   const stroke = escapeAttr(shape.props.color);
   if (shape.props.fillPattern === "dots") {
@@ -635,8 +653,8 @@ function getLineFillPatternDefs(shape: Extract<OverlayShape, { type: "line" }>):
   return `<pattern id="${id}" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="${background}" stroke="none" /><path d="M -1 7 L 7 -1" stroke="${stroke}" stroke-width="1" /></pattern>`;
 }
 
-function markerAttr(name: string, shapeId: OverlayShapeId, endpoint: "start" | "end", head: OverlayArrowhead | undefined): string {
-  const id = arrowheadMarkerId(head, shapeId, endpoint);
+function markerAttr(name: string, svgId: string, endpoint: "start" | "end", head: OverlayArrowhead | undefined): string {
+  const id = arrowheadMarkerId(head, svgId, endpoint);
   if (!id) {
     return "";
   }

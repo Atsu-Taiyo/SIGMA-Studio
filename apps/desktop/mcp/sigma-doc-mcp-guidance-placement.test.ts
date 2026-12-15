@@ -362,8 +362,8 @@ describe("MCP guidance placement", () => {
     for (const [tool, phrase] of [
       // どの更新でもグラフのラベルを消して作り直す。手で動かした位置は戻る。
       ["update_graph", "手で動かしたラベルの位置は自動配置に戻ります"],
-      // cells/rows/columns を渡すと全セルを作り直す。セルごとの書式は渡した内容になる。
-      ["update_table", "セルごとに付けた書式は渡した内容に置き換わります"],
+      // cells/rows/columns を渡すと全セルを作り直す。セルごとの塗り・揃えは渡した内容になる。
+      ["update_table", "セルごとに付けた塗り・揃えなどは渡した内容に置き換わります"],
       // text 図形の文字を変えると高さを導出し直す。
       ["update_shape", "高さも同じ操作で導出し直します"],
       // 配列を渡すと丸ごと置き換わる (追加ではない)。
@@ -646,16 +646,20 @@ describe("x/y of update_shape and insert_shape", () => {
     expect(arrowEnd(restarted)).toEqual(arrowEnd(saved.get("xy_dragged_arrow")!));
   });
 
-  // 本文のブロックに固定した図形は、表示位置をアンカーの dx/dy から決める。update_shape の x/y はそこを直さないので、
-  // outline の座標が変わっても見た目は動かないことがある。説明はそのことを言う (アンカーを直したらこの検査と文を消す)。
-  it("says that x/y alone may not move a shape fixed to a body block on screen", () => {
-    const description = argumentDescription("update_shape", "x");
-    expect(description).toContain("本文のブロックに固定した図形(outlineにanchorBlockIdがあるもの)");
-    expect(description).toContain("見た目は動かないことがあります");
-    expect(argumentDescription("update_shape", "y")).toContain("本文のブロックに固定した図形の注意はxと同じ");
-    // insert_shape で段落に置いた図形は、outline に anchorBlockId が付く。
-    const outline = collectOverlayShapeOutline(stored);
-    expect(outline.find((entry) => entry.id === "xy_rect")).toMatchObject({ anchorBlockId: "p_1" });
+  it("moves the printed block anchor along with x/y, including a one-axis change", async () => {
+    const original = saved.get("xy_rect")!;
+    const anchor = original.anchor;
+    if (anchor?.type !== "block") throw new Error("Expected a block anchor");
+    for (const delta of [{ x: 30, y: 40 }, { y: 60 }]) {
+      const changed = await applied("update_shape", {
+        shapeId: original.id, y: original.y + delta.y, ...(delta.x ? { x: original.x + delta.x } : {}),
+      });
+      const moved = shapeIn(changed, original.id);
+      expect(moved.anchor).toMatchObject({
+        type: "block", blockId: "p_1", dy: expect.closeTo(anchor.dy + delta.y),
+        ...(anchor.dx === undefined ? {} : { dx: expect.closeTo(anchor.dx + (delta.x ?? 0)) }),
+      });
+    }
   });
 
   it("insert_shape puts the top-left corner of a box and the start of a line or an arrow at x/y", async () => {

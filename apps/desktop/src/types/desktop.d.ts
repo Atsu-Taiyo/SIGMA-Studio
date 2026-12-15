@@ -295,13 +295,33 @@ export interface DesktopAiSkillDraftAPI {
   cancel(runId: string): Promise<{ ok: boolean; cancelled: boolean }>;
 }
 
-export type DesktopExternalDocument = { id: number; filePath: string } & (
-  | { data: string; error?: never }
-  | { error: string; data?: never }
-);
+/** 公開サイトのリンクの配り元。`url` は教材の URL (形の誤ったリンクでは空)、`host` は見せるホスト名 (分からなければ空)。 */
+export interface DesktopMaterialLinkSource {
+  url: string;
+  host: string;
+}
+
+/**
+ * OS やリンクから届いた、開く教材。
+ * - `source` が無いもの: OS から開いたファイル。`data` は中身、`error` は読めなかった理由。
+ * - `source` があるもの: 公開サイトのリンク (`sigma-studio://open?url=…`)。`filePath` は URL の最後のファイル名。
+ *   `ready` なら main が取って確かめた教材があり、今の教材を保存した後に `file.createLinkedMaterial(id)` で main が
+ *   このPCに作る (教材の中身は renderer に渡さない)。`error` は `MaterialLinkFailure`。
+ */
+export type DesktopExternalDocument =
+  | ({ id: number; filePath: string; source?: never; ready?: never } & (
+    | { data: string; error?: never }
+    | { error: string; data?: never }
+  ))
+  | ({ id: number; filePath: string; source: DesktopMaterialLinkSource; data?: never } & (
+    | { ready: true; error?: never }
+    | { error: string; ready?: never }
+  ));
 
 export interface DesktopPageExportPayload {
   texPreamble?: string;
+  /** TeXの式を、教材のマクロを展開して書き、定義は書かない。紙面に出ていない内容が教材に残るとき (`hidesContent`) に渡す。 */
+  texExpandMacros?: boolean;
   suggestedName?: string;
   surfaceId: string;
   revision: number;
@@ -313,6 +333,11 @@ export interface DesktopPageExportPayload {
 export interface DesktopFileAPI {
   getPendingOpenDocument?(): Promise<DesktopExternalDocument | null>;
   acknowledgeOpenDocument?(id: number): Promise<void>;
+  /**
+   * 公開サイトのリンクの教材 (`ready` の `DesktopExternalDocument`) を、main がこのPCだけの個人用ワークスペースに作る。
+   * 共有しているワークスペースが既定でも、共有には作らない。同じ id で二度頼んでも1つだけ作る。
+   */
+  createLinkedMaterial?(id: number): Promise<DesktopFileCreateResult>;
   onOpenDocumentAvailable?(handler: () => void): () => void;
   openSigmaDoc(): Promise<{ filePath: string; data: string } | null>;
   openImportDocument?(): Promise<{ filePath: string; dataBase64: string } | null>;
@@ -680,6 +705,8 @@ export type DesktopStorageChangeEvent =
 export interface DesktopWorkspaceSummary {
   sharingPending?: boolean;
   sharing?: import("@/lib/runtime/shared-catalog").LibrarySharingMetadata;
+  /** Made by the app for materials opened from public links. It and its folders cannot be shared. */
+  linkedMaterials?: true;
   id: string;
   name: string;
   createdAt: string;
@@ -828,6 +855,7 @@ export type DesktopWorkspaceOverviewResult =
   | { state: "ready"; overview: DesktopWorkspaceOverview };
 
 export interface DesktopFileCreateResult {
+  readOnlyReason?: "unsupported-figures";
   file: DesktopDocumentMetadata;
   document: SigmaDocument;
   recoveryIssues?: SigmaDocumentRecoveryIssue[];
@@ -919,6 +947,7 @@ export interface DesktopStorageAPI {
         ok: true;
         document: SigmaDocument;
         revision: number;
+        readOnlyReason?: "unsupported-figures";
         recoveryIssues: SigmaDocumentRecoveryIssue[];
         recoveryBackupPath?: string;
       }
@@ -949,6 +978,7 @@ export interface DesktopStorageAPI {
     folderId?: string | null;
   }): Promise<DesktopFileCreateResult>;
   createFileFromDocument(payload: {
+    unsupportedSource?: string;
     document: SigmaDocument;
     workspaceId?: string | null;
     folderId?: string | null;

@@ -2,7 +2,15 @@
 import { type LayoutSectionNode } from "@/features/document";
 import { type PageBreakMarkerKind } from "@/features/text-editing";
 import { useT } from "@/lib/i18n/react";
-import { ChevronRight,Columns3,Copy,CornerDownRight,Heading,PackagePlus,Settings2,Trash2 } from "lucide-react";
+import {
+  ContextMenuItem,
+  ContextMenuRadioGroup,
+  ContextMenuRadioItem,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+} from "@/components/ui/ContextMenu";
+import { Columns3,Copy,CornerDownRight,Heading,PackagePlus,Settings2,Trash2 } from "lucide-react";
 import { getLayoutSectionColumnCount } from "./render-units";
 
 /**
@@ -91,24 +99,15 @@ export function BlockContextMenuItems({
   return (
     <>
       {canWrapInColumns && (
-        <div className="page-context-menu-submenu">
-          <button
-            type="button"
-            role="menuitem"
-            aria-haspopup="menu"
-            onClick={(event) => event.preventDefault()}
-          >
-            <Columns3 size={15} />
-            <span>{tEditor(selectionBlockIds.length > 1 ? "pageMenu.wrapSelectionInColumns" : "pageMenu.wrapInColumns")}</span>
-            <ChevronRight size={14} className="page-context-menu-caret" aria-hidden="true" />
-          </button>
-          <div className="page-context-menu-submenu-panel" role="menu" aria-label={tEditor("pageMenu.columns")}>
+        <ContextMenuSub>
+          <ContextMenuSubTrigger icon={<Columns3 size={15} />}>
+            {tEditor(selectionBlockIds.length > 1 ? "pageMenu.wrapSelectionInColumns" : "pageMenu.wrapInColumns")}
+          </ContextMenuSubTrigger>
+          <ContextMenuSubContent className="page-context-menu-submenu-panel" aria-labelledby={undefined} aria-label={tEditor("pageMenu.columns")}>
             {[2, 3, 4].map((columnCount) => (
-              <button
+              <ContextMenuItem
                 key={columnCount}
-                type="button"
-                role="menuitem"
-                onClick={() => {
+                onSelect={() => {
                   onWrapBlockInColumns?.(
                     selectionBlockIds.length > 0 ? selectionBlockIds : [targetBlockId],
                     columnCount,
@@ -116,120 +115,97 @@ export function BlockContextMenuItems({
                   onClose();
                 }}
               >
-                <span>{tEditor("block.columns", { replace: { columns: columnCount } })}</span>
-              </button>
+                {tEditor("block.columns", { replace: { columns: columnCount } })}
+              </ContextMenuItem>
             ))}
-          </div>
-        </div>
+          </ContextMenuSubContent>
+        </ContextMenuSub>
       )}
       {canEditColumns && layoutSection && (
         <>
-          <button type="button" role="menuitem" onClick={() => { onColumnRuleSettings(layoutSection.id, targetBlockId); onClose(); }}>
-            <Settings2 size={15} />
-            <span>{tSettings("columnRule.title")}</span>
-          </button>
-          <div className="page-context-menu-submenu">
-            <button
-              type="button"
-              role="menuitem"
-              aria-haspopup="menu"
-              onClick={(event) => event.preventDefault()}
-            >
-              <Columns3 size={15} />
-              <span>{tEditor("pageMenu.changeColumns")}</span>
-              <ChevronRight size={14} className="page-context-menu-caret" aria-hidden="true" />
-            </button>
-            <div className="page-context-menu-submenu-panel" role="menu" aria-label={tEditor("pageMenu.changeColumns")}>
-              {[2, 3, 4].map((columnCount) => (
-                <button
-                  key={columnCount}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={layoutSectionColumnCount === columnCount}
-                  className={layoutSectionColumnCount === columnCount ? "selected" : ""}
-                  onClick={() => {
-                    onColumnCountChange(layoutSection.id, columnCount);
-                    onClose();
-                  }}
-                >
-                  <span>{tEditor("block.columns", { replace: { columns: columnCount } })}</span>
-                </button>
-              ))}
-            </div>
-          </div>
+          <ContextMenuItem icon={<Settings2 size={15} />} onSelect={() => { onColumnRuleSettings(layoutSection.id, targetBlockId); onClose(); }}>
+            {tSettings("columnRule.title")}
+          </ContextMenuItem>
+          <ContextMenuSub>
+            <ContextMenuSubTrigger icon={<Columns3 size={15} />}>{tEditor("pageMenu.changeColumns")}</ContextMenuSubTrigger>
+            <ContextMenuSubContent className="page-context-menu-submenu-panel" aria-labelledby={undefined} aria-label={tEditor("pageMenu.changeColumns")}>
+              <ContextMenuRadioGroup
+                value={String(layoutSectionColumnCount)}
+                onValueChange={(value) => {
+                  onColumnCountChange(layoutSection.id, Number(value));
+                  onClose();
+                }}
+              >
+                {[2, 3, 4].map((columnCount) => (
+                  <ContextMenuRadioItem key={columnCount} value={String(columnCount)}>
+                    {tEditor("block.columns", { replace: { columns: columnCount } })}
+                  </ContextMenuRadioItem>
+                ))}
+              </ContextMenuRadioGroup>
+            </ContextMenuSubContent>
+          </ContextMenuSub>
           {onUnwrapColumns && (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
+            <ContextMenuItem
+              icon={<Columns3 size={15} />}
+              onSelect={() => {
                 onUnwrapColumns(layoutSection.id);
                 onClose();
               }}
             >
-              <Columns3 size={15} />
-              <span>{tEditor("pageMenu.unwrapColumns")}</span>
-            </button>
+              {tEditor("pageMenu.unwrapColumns")}
+            </ContextMenuItem>
           )}
         </>
       )}
       {boxId && onBoxTitleEditRequest && (
-        <button
-          type="button"
-          role="menuitem"
-          onClick={() => {
+        <ContextMenuItem
+          icon={<Heading size={15} />}
+          onSelect={() => {
             onBoxTitleEditRequest(boxId);
             onClose();
           }}
         >
-          <Heading size={15} />
-          <span>{tEditor("pageMenu.boxEditTitle")}</span>
-        </button>
+          {tEditor("pageMenu.boxEditTitle")}
+        </ContextMenuItem>
       )}
       {boxId && onBoxSettingsRequest && (
-        <button
-          type="button"
-          role="menuitem"
-          onClick={() => {
+        <ContextMenuItem
+          icon={<Settings2 size={15} />}
+          onSelect={() => {
             onBoxSettingsRequest(boxId);
             onClose();
           }}
         >
-          <Settings2 size={15} />
-          <span>{tEditor("pageMenu.boxSettings")}</span>
-        </button>
+          {tEditor("pageMenu.boxSettings")}
+        </ContextMenuItem>
       )}
       {boxId && onBoxCopy && (
-        <button
-          type="button"
-          role="menuitem"
-          onClick={() => {
+        <ContextMenuItem
+          icon={<Copy size={15} />}
+          onSelect={() => {
             onBoxCopy(boxId);
             onClose();
           }}
         >
-          <Copy size={15} />
-          <span>{tEditor("pageMenu.boxCopy")}</span>
-        </button>
+          {tEditor("pageMenu.boxCopy")}
+        </ContextMenuItem>
       )}
       {boxId && onBoxDelete && (
-        <button
-          type="button"
-          role="menuitem"
-          className="danger"
-          onClick={() => {
+        <ContextMenuItem
+          danger
+          icon={<Trash2 size={15} />}
+          onSelect={() => {
             onBoxDelete(boxId);
             onClose();
           }}
         >
-          <Trash2 size={15} />
-          <span>{tEditor("pageMenu.boxDelete")}</span>
-        </button>
+          {tEditor("pageMenu.boxDelete")}
+        </ContextMenuItem>
       )}
       {(selectionBlockIds.length > 1 && onSelectionMaterialSaveRequest) || onMaterialSaveRequest ? (
-        <button
-          type="button"
-          role="menuitem"
-          onClick={() => {
+        <ContextMenuItem
+          icon={<PackagePlus size={15} />}
+          onSelect={() => {
             if (selectionBlockIds.length > 1 && onSelectionMaterialSaveRequest) {
               onSelectionMaterialSaveRequest(selectionBlockIds);
             } else {
@@ -238,21 +214,18 @@ export function BlockContextMenuItems({
             onClose();
           }}
         >
-          <PackagePlus size={15} />
-          <span>{tEditor(selectionBlockIds.length > 1 && onSelectionMaterialSaveRequest ? "pageMenu.saveSelectionAsMaterial" : "pageMenu.saveAsMaterial")}</span>
-        </button>
+          {tEditor(selectionBlockIds.length > 1 && onSelectionMaterialSaveRequest ? "pageMenu.saveSelectionAsMaterial" : "pageMenu.saveAsMaterial")}
+        </ContextMenuItem>
       ) : null}
       {showInsertBreak && (
-        <button type="button" role="menuitem" onClick={onInsertBreak}>
-          <CornerDownRight size={15} />
-          <span>{tEditor("pagination.insertBreak", { kind: breakLabel })}</span>
-        </button>
+        <ContextMenuItem icon={<CornerDownRight size={15} />} onSelect={onInsertBreak}>
+          {tEditor("pagination.insertBreak", { kind: breakLabel })}
+        </ContextMenuItem>
       )}
       {showRemoveBreak && (
-        <button type="button" role="menuitem" onClick={onRemoveBreak}>
-          <CornerDownRight size={15} />
-          <span>{tEditor("pagination.removeBreak", { kind: breakLabel })}</span>
-        </button>
+        <ContextMenuItem icon={<CornerDownRight size={15} />} onSelect={onRemoveBreak}>
+          {tEditor("pagination.removeBreak", { kind: breakLabel })}
+        </ContextMenuItem>
       )}
     </>
   );

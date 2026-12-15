@@ -30,6 +30,12 @@ export interface LibraryWorkspaceRow {
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  /**
+   * 公開サイトのリンクから開いた教材を入れるために、アプリが作ったワークスペース (`createFileFromLink`)。
+   * このワークスペースとその中のフォルダは共有できない。古い版も知らないキーとしてそのまま残す
+   * (`parseWorkspaceRecord`。禁止フィールドでもない)。
+   */
+  linkedMaterials?: true;
 }
 
 export interface LibraryFolderRow {

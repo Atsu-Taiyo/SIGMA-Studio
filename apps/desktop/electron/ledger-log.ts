@@ -48,7 +48,9 @@ export type LedgerEvent =
   // 画像以外の理由で断られた未同期の編集 (MISS R21)。1つにまとめて送り直して通ったもの (merged)、
   // それでも断られて送り直しを止めたもの (held)、この端末の版をコピーに残してサーバーの版に戻したもの
   // (followed-server)、戻した後に古い記録あてに届いた編集をコピーに入れたもの (followed-edit-kept)。
+  // edit-separated は、相手の編集と合わせて同じ参照が 2 つになった編集を、分ける印と一緒に送ったもの (R37)。
   // MISS R3: 通常の同期ではどれも出ない。
+  | "shared-document-edit-separated"
   | "shared-document-edits-merged"
   | "shared-document-edits-held"
   | "shared-document-followed-server"
@@ -65,6 +67,12 @@ export type LedgerEvent =
   // (deferred) ものと、カタログを通らず端末だけにあったのを共有先へ上げ直した (adopted) もの。
   // MISS R3: 通常の作成ではどちらも出ない。
   | "shared-default-create-deferred"
+  // 公開リンクから開いた教材の置き場所 (`createFileFromLink`) のワークスペースを作った (初めてのリンク、前のものが消えた)。
+  | "linked-material-workspace-created"
+  // 安全側に倒した経路 (R3。正常な経路では出ない): 今のカタログを読めずに台帳の印だけで決めた (catalog-unread)、
+  // 印のあるワークスペースをカタログが共有中と示したので、印を外して作り直した (unmarked。共有は断るので起きないはず)。
+  | "linked-material-catalog-unread"
+  | "linked-material-workspace-unmarked"
   | "document-version-capture-failed"
   | "document-version-cleanup-failed"
   | "document-version-index-tail-recovered"

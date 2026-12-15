@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
-import { act, type ComponentProps } from "react";
+import { act, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
 import { WorkspaceItemList } from "./WorkspaceItemList";
-import { WorkspaceMenuSurface } from "./WorkspaceMenuSurface";
+import { WorkspaceFileActionMenu } from "./WorkspaceContextMenus";
 import { WorkspaceSharingDialog } from "./WorkspaceSharingDialog";
 import type { CatalogSharingDetails, SharedCatalogBridge, SharedCatalogStatus } from "@/lib/runtime/shared-catalog";
 import * as bridgeModule from "@/lib/desktop-bridge";
@@ -23,6 +23,33 @@ afterEach(() => { act(() => root.unmount()); container.remove(); vi.restoreAllMo
 const click = async (element: Element) => { await act(async () => { element.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); };
 const settle = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); }); };
 const reviewSource = async () => { await act(async () => { (document.querySelector('input[type="checkbox"]') as HTMLInputElement).click(); }); };
+/** キーを押し、Radix が次の拍で動かす焦点 (矢印での移動) まで待つ。閉じたあとの焦点の戻しは `settle` で待つ。 */
+const press = async (key: string) => {
+  await act(async () => {
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    for (let tick = 0; tick < 2; tick += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+};
+const focusedText = () => (document.activeElement?.textContent ?? "").trim();
+/** 呼び出し側 (WorkspaceManager) と同じ形: 開いている間だけ教材の「…」メニューを描き、閉じたら消す。 */
+function FileMenuHarness({ onRename }: { onRename: () => void }) {
+  const [open, setOpen] = useState(true);
+  return open ? (
+    <WorkspaceFileActionMenu
+      menu={{ x: 40, y: 60, fileId: file.fileId }} file={file} busy={false} saving={false} canRename={false}
+      onClose={() => setOpen(false)} onShare={vi.fn()} onToggleBookmark={vi.fn()} onRename={onRename} onAddToTemplate={vi.fn()} onDelete={vi.fn()}
+    />
+  ) : null;
+}
+function FileMenuHarnessWithRename({ onRename }: { onRename: () => void }) {
+  const [open, setOpen] = useState(true);
+  return open ? (
+    <WorkspaceFileActionMenu
+      menu={{ x: 40, y: 60, fileId: file.fileId }} file={file} busy={false} saving={false}
+      onClose={() => setOpen(false)} onShare={vi.fn()} onToggleBookmark={vi.fn()} onRename={onRename} onAddToTemplate={vi.fn()} onDelete={vi.fn()}
+    />
+  ) : null;
+}
 function button(name: string) { const found = Array.from(document.querySelectorAll("button")).find((item) => item.textContent === name || item.getAttribute("aria-label") === name); expect(found).toBeTruthy(); return found!; }
 
 describe("workspace menu targets", () => {
@@ -75,21 +102,31 @@ describe("workspace menu targets", () => {
     expect(onToggleBookmark.mock.calls).toEqual([["folder", "f"], ["file", "d"]]);
     expect(onItemClick).not.toHaveBeenCalled(); expect(onOpenFolder).not.toHaveBeenCalled(); expect(onOpenFile).not.toHaveBeenCalled();
   });
-  it("menu arrows skip disabled actions and restores trigger focus", () => {
+  it("file menu is a named menu: arrows skip disabled actions and Escape gives focus back to the trigger", async () => {
     const trigger = document.createElement("button"); document.body.append(trigger); trigger.focus();
-    act(() => root.render(<WorkspaceMenuSurface><button>共有する</button><button disabled>改名</button><button>削除</button></WorkspaceMenuSurface>));
-    expect(document.activeElement?.textContent).toBe("共有する");
-    act(() => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
-    expect(document.activeElement?.textContent).toBe("削除");
-    act(() => root.render(null)); expect(document.activeElement).toBe(trigger); trigger.remove();
+    try {
+      act(() => root.render(<FileMenuHarness onRename={vi.fn()} />));
+      const menu = document.querySelector('[role="menu"][aria-label="問題 の操作"]');
+      expect(menu).not.toBeNull();
+      expect(document.activeElement).toBe(menu);
+      await press("ArrowDown"); expect(focusedText()).toBe("共有する");
+      await press("ArrowDown"); expect(focusedText()).toBe("ブックマークに追加");
+      // 「名前を変更」は使えない (canRename=false) ので飛ばす。
+      await press("ArrowDown"); expect(focusedText()).toBe("テンプレートに追加");
+      await press("Escape"); await settle();
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+    } finally { trigger.remove(); }
   });
-  it("menu keeps focus where its action put it, e.g. on an inline rename field", () => {
+  it("file menu keeps focus where its action put it, e.g. on an inline rename field", async () => {
     const trigger = document.createElement("button"); document.body.append(trigger); trigger.focus();
     const field = document.createElement("input"); document.body.append(field);
     try {
-      act(() => root.render(<WorkspaceMenuSurface><button>名前を変更</button></WorkspaceMenuSurface>));
-      expect(document.activeElement?.textContent).toBe("名前を変更");
-      act(() => { field.focus(); root.render(null); });
+      act(() => root.render(<FileMenuHarnessWithRename onRename={() => field.focus()} />));
+      await press("ArrowDown"); await press("ArrowDown"); await press("ArrowDown");
+      expect(focusedText()).toBe("名前を変更");
+      await press("Enter"); await settle();
+      expect(document.querySelector('[role="menu"]')).toBeNull();
       expect(document.activeElement).toBe(field);
     } finally { trigger.remove(); field.remove(); }
   });
@@ -236,6 +273,37 @@ it("a valid target can be shared after automatic login without changing its iden
   await settle(); await settle();
   await click(button("共有を開始"));
   expect(f.signInWithGoogle).toHaveBeenCalledOnce(); expect(f.catalog.start).toHaveBeenCalledWith(local);
+});
+
+describe("workspace for materials opened from links", () => {
+  const copy = "公開サイトのリンクから開いた教材が入るワークスペースと、その中のフォルダは共有できません。教材は1件ずつ共有できます。共有したい教材を開き、「共有」を選んでください。";
+  const free = { canStartDocumentShare: true, documentShareSource: "free" as const, hierarchySharingEnabled: true, canStartHierarchyShare: false, hierarchyShareSource: "none" as const, participantLimit: 1 };
+  it.each([
+    { kind: "workspace" as const, local: { kind: "workspace" as const, workspaceId: "linked" } },
+    { kind: "folder" as const, local: { kind: "folder" as const, workspaceId: "linked", folderId: "f" } },
+  ])("says why its $kind cannot be shared, without signing in, a plan, or a start button", async ({ local }) => {
+    const f = setupCatalog(); f.signedOut();
+    act(() => root.render(<WorkspaceSharingDialog target={{ source: "local", local }} name="リンクから開いた教材" notShareable onClose={vi.fn()} onChanged={vi.fn()} />));
+    await settle(); await settle();
+    expect(document.body.textContent).toContain(copy);
+    expect(f.signInWithGoogle).not.toHaveBeenCalled();
+    expect(Array.from(document.querySelectorAll("button")).some(item => item.textContent === "共有を開始")).toBe(false);
+    expect(f.catalog.start).not.toHaveBeenCalled();
+    // Signed in on a plan that cannot share folders, it still explains this instead of offering the plan.
+    await act(async () => f.change({ state: "ready", actorId: "owner", revision: 2, capabilities: free })); await settle();
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    expect(document.body.textContent).toContain(copy);
+  });
+  it("shows the same reason when the app refuses a share the screen did not know about", async () => {
+    const f = setupCatalog();
+    vi.mocked(f.catalog.start).mockRejectedValue(new Error("Error invoking remote method 'shared-catalog:start': Error: LINKED_MATERIALS_NOT_SHAREABLE"));
+    const local = { kind: "workspace" as const, workspaceId: "linked" };
+    act(() => root.render(<WorkspaceSharingDialog target={{ source: "local", local }} name="リンクから開いた教材" onClose={vi.fn()} onChanged={vi.fn()} />));
+    await settle(); await click(button("共有を開始")); await settle();
+    expect(f.catalog.start).toHaveBeenCalledWith(local);
+    expect(document.body.textContent).toContain(copy);
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
 });
 
 describe("Pro paywall entry", () => {

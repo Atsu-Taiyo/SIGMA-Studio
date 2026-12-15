@@ -30,6 +30,7 @@ import {
 } from "@/components/editor/text-flow/text-run-span";
 import { clearBoxFragmentSelection, clearBoxFragmentSelectionForCanvas } from "./text-flow/box-fragment-selection";
 import { TextRunSelectionOverlay } from "@/components/editor/text-flow/TextRunSelectionOverlay";
+import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
 import {
   REQUEST_BOX_SETTINGS_EVENT,
   REQUEST_TEXT_PAGE_BREAK_EVENT,
@@ -193,7 +194,9 @@ import {
   getTopmostBodyModeOverlayHit,
   materializeEmptyProblemAreaOverlayAnchors,
 } from "./page-canvas/overlay-anchor-materialization";
-import { OverlayCanvasEditor } from "./page-canvas/overlay-editor-surface";
+import { Graph3DPictureFinisher, OverlayCanvasEditor } from "./page-canvas/overlay-editor-surface";
+import type { Graph3DPictureRequests } from "./overlay-canvas/graph3d-picture";
+import { Graph3DPictureRequestsContext } from "./overlay-canvas/graph3d-picture-requests";
 import { BlockCommentBackground,OverlayPreview } from "./page-canvas/overlay-preview";
 import { ColumnGuides,getBodyVerticalSnapGuides,PageBreakMarker } from "./page-canvas/page-chrome";
 import {
@@ -306,7 +309,7 @@ const LARGE_PASTE_PRIORITY_UNIT_RADIUS = 1;
 const BLOCK_SELECTION_KEY_IGNORE_SELECTOR = "input, textarea, select, math-field, [contenteditable='true']";
 
 /** Pressing the handle or its menu is part of the selection, not a click away from it. */
-const BLOCK_SELECTION_KEEP_SELECTOR = ".page-block-handle, .page-block-space-handle, .page-context-menu, .problem-context-menu";
+const BLOCK_SELECTION_KEEP_SELECTOR = ".page-block-handle, .page-block-space-handle, .page-context-menu, .problem-context-menu, .page-context-menu-submenu-panel";
 
 /** Overlay targets which manipulate an existing shape selection in overlay mode. */
 const OVERLAY_SELECTION_KEEP_SELECTOR = "[data-overlay-shape-id], .overlay-selection-box";
@@ -369,6 +372,7 @@ function PageCanvasEditorImpl({
   onReplaceTextFlow,
   onPageLayoutChange,
   onOverlayChange,
+  onGraph3DPicture,
   onOverlayImagesRequest,
   materials = [],
   onMaterialInsert,
@@ -402,6 +406,7 @@ function PageCanvasEditorImpl({
   presentation = "edit",
   pageArrangement = "single",
   problemDisplay,
+  problemNumbers: projectedProblemNumbers,
   publishesSessionPresence: publishesSessionPresenceProp,
 }: PageCanvasEditorProps) {
   const ownsEditorInput = useOwnsEditorInput();
@@ -453,7 +458,10 @@ const {
   // 段組のページか。段組でも本文は段幅の自然フローとして置き、配置は変位で与える
   // (1 段組と同じ描画・同じ計測・同じページ割り)。手動改ページは改段になる。
   const isColumnPage = metrics.flow.columnCount > 1;
-  const problemNumbers = useMemo(() => getProblemNumberMap(pageDocument.content), [pageDocument.content]);
+  const problemNumbers = useMemo(
+    () => projectedProblemNumbers ?? getProblemNumberMap(pageDocument.content),
+    [pageDocument.content, projectedProblemNumbers],
+  );
   // 前回のユニット。打鍵のたびに `buildRenderUnits` は新しい配列を作るので、中身が変わって
   // いないユニットは前回のオブジェクトを使い回す (下流の memo が効くのはこれが前提)。
   const previousUnitsRef = useRef<readonly RenderUnit[]>(EMPTY_RENDER_UNITS);
@@ -487,12 +495,13 @@ const {
           // 先頭ブロックの行頭で Enter を押したエディタは、新しいブロックを先頭の手前に持つ。
           // 同じユニットへ入れないと紙面に同じブロックが二つ描かれ、キャレットが飛ぶ。
           getFocusedTextRunLeadingBlockIds(),
+          problemNumbers,
         ),
       );
       return nextUnits;
     },
     /* eslint-enable react-hooks/refs */
-    [pageDocument.content, pageDocument.docId, pageDocument.metadata.headingNumbering, problemDisplay],
+    [pageDocument.content, pageDocument.docId, pageDocument.metadata.headingNumbering, problemDisplay, problemNumbers],
   );
   const unitManualBreakEdges = useMemo(() => getRenderUnitManualBreakEdges(units), [units]);
   const textRunGroupByUnitId = useMemo(
@@ -721,6 +730,19 @@ const {
   const pageOverlayEditing = isWhiteboard || overlayEditing || (hasOverlayRequest && !runningRegionEditKind);
   const activeRunningRegionOverlayEditing = runningRegionOverlayEditing && !!runningRegionEditKind;
   const isOverlayEditing = pageOverlayEditing || activeRunningRegionOverlayEditing;
+  const [graph3DPictureRequests] = useState<Graph3DPictureRequests>(() => new Map());
+  const [canvasWasOpened, setCanvasWasOpened] = useState(false);
+  if (isOverlayEditing && !canvasWasOpened) setCanvasWasOpened(true);
+  // The figure layers no canvas has open: an open one takes the pictures of its figures itself.
+  const closedOverlaySnapshots = [
+    pageOverlayEditing ? undefined : layout.overlay?.overlaySnapshot,
+    ...(["header", "footer"] as const).map((kind) => (
+      activeRunningRegionOverlayEditing && runningRegionEditKind === kind ? undefined : layout[kind]?.overlay?.overlaySnapshot
+    )),
+  ];
+  const graph3DPictureFinisher = onGraph3DPicture && canvasWasOpened && (
+    <Graph3DPictureFinisher requests={graph3DPictureRequests} snapshots={closedOverlaySnapshots} onStore={onGraph3DPicture} />
+  );
   const handleBodyOverlayModeStatusChange = useCallback((status: OverlayModeStatus) => {
     setBodyOverlayModeStatus(status);
     onOverlayModeStatusChange?.(status);
@@ -2771,7 +2793,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
         }, { once: true });
       }
     }
-    if (target?.closest(".page-running-direct-editor, .page-running-options, .page-context-menu, .problem-context-menu, .selection-action-popover")) {
+    if (target?.closest(".page-running-direct-editor, .page-running-options, .page-context-menu, .problem-context-menu, .page-context-menu-submenu-panel, .selection-action-popover")) {
       return;
     }
     // A running-region band owns its Ctrl/Cmd selection gesture, including entry from body mode.
@@ -2915,7 +2937,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
 
     const closeMenu = (event: PointerEvent) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest(".problem-context-menu, .page-context-menu")) {
+      // サブメニューはメニューの外 (body) に描かれるので、名前を挙げて外す。
+      if (target?.closest(".problem-context-menu, .page-context-menu, .page-context-menu-submenu-panel")) {
         return;
       }
       setProblemContextMenu(null);
@@ -3072,6 +3095,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
 
   if (isWhiteboard) {
     return (
+      <Graph3DPictureRequestsContext.Provider value={graph3DPictureRequests}>
+      {graph3DPictureFinisher}
       <section className="page-mode whiteboard-mode" style={pageStyle}>
         <EmbeddedDocumentFonts snapshot={document.pageLayout?.overlay?.overlaySnapshot} resolveFonts={resolveApplicationFonts} />
         <div className="page-stack whiteboard-page-stack">
@@ -3212,6 +3237,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           />
         )}
       </section>
+      </Graph3DPictureRequestsContext.Provider>
     );
   }
 
@@ -3219,6 +3245,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     <ProblemNumberingProvider numbers={problemNumbers}>
     <ProblemDisplayProvider display={problemDisplay}>
     <EditorExtensionProvider value={editorExtensions}>
+    <Graph3DPictureRequestsContext.Provider value={graph3DPictureRequests}>
+      {graph3DPictureFinisher}
       <EmbeddedDocumentFonts snapshot={document.pageLayout?.overlay?.overlaySnapshot} resolveFonts={resolveApplicationFonts} />
       <TextRunSelectionOverlay />
       <section
@@ -3961,81 +3989,66 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
         />
       )}
       {problemContextMenu && (
-        <div
+        <ContextMenu
           className="problem-context-menu"
-          role="menu"
           aria-label={tEditorText("pageCanvas.problemActions")}
-          style={{
-            left: `${problemContextMenu.left}px`,
-            top: `${problemContextMenu.top}px`,
-          }}
-          onContextMenu={(event) => event.preventDefault()}
-          onMouseDown={(event) => event.stopPropagation()}
+          point={{ x: problemContextMenu.left, y: problemContextMenu.top }}
+          onClose={() => setProblemContextMenu(null)}
         >
           {contextMenuProblemNode && (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
+            <ContextMenuItem
+              icon={<Settings2 size={15} />}
+              onSelect={() => {
                 setProblemSettingsId(contextMenuProblemNode.id);
                 setProblemContextMenu(null);
               }}
             >
-              <Settings2 size={15} />
-              <span>{tEditorText("pageMenu.problemSettings")}</span>
-            </button>
+              {tEditorText("pageMenu.problemSettings")}
+            </ContextMenuItem>
           )}
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
+          <ContextMenuItem
+            icon={<Copy size={15} />}
+            onSelect={() => {
               onCopyBlock(problemContextMenu.problemId);
               setProblemContextMenu(null);
             }}
           >
-            <Copy size={15} />
-            <span>{tEditorText("pageMenu.problemCopy")}</span>
-          </button>
+            {tEditorText("pageMenu.problemCopy")}
+          </ContextMenuItem>
           {canPasteProblem && onPasteBlock && (
             <>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
+              <ContextMenuItem
+                icon={<ClipboardPaste size={15} />}
+                onSelect={() => {
                   onPasteBlock(problemContextMenu.problemId, "before");
                   setProblemContextMenu(null);
                 }}
               >
-                <ClipboardPaste size={15} />
-                <span>{tEditorText("pageMenu.problemPasteBefore")}</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
+                {tEditorText("pageMenu.problemPasteBefore")}
+              </ContextMenuItem>
+              <ContextMenuItem
+                icon={<ClipboardPaste size={15} />}
+                onSelect={() => {
                   onPasteBlock(problemContextMenu.problemId, "after");
                   setProblemContextMenu(null);
                 }}
               >
-                <ClipboardPaste size={15} />
-                <span>{tEditorText("pageMenu.problemPasteAfter")}</span>
-              </button>
+                {tEditorText("pageMenu.problemPasteAfter")}
+              </ContextMenuItem>
             </>
           )}
           {onMaterialSaveRequest && (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
+            <ContextMenuItem
+              icon={<PackagePlus size={15} />}
+              onSelect={() => {
                 onMaterialSaveRequest(problemContextMenu.problemId);
                 setProblemContextMenu(null);
               }}
             >
-              <PackagePlus size={15} />
               {/* Explicitly scoped: the shared block items below carry their own
                   block-scoped "素材に追加", so the two must not read the same. */}
-              <span>{tEditorText("pageMenu.problemSaveAsMaterial")}</span>
-            </button>
+              {tEditorText("pageMenu.problemSaveAsMaterial")}
+            </ContextMenuItem>
           )}
           {problemContextMenu.breakBlockId && (
             <BlockContextMenuItems
@@ -4064,46 +4077,40 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
             />
           )}
           {contextMenuHiddenAreas.map((hiddenArea) => (
-            <button
+            <ContextMenuItem
               key={hiddenArea}
-              type="button"
-              role="menuitem"
-              onClick={() => {
+              icon={<Plus size={15} />}
+              onSelect={() => {
                 showProblemArea(problemContextMenu.problemId, hiddenArea);
                 setProblemContextMenu(null);
               }}
             >
-              <Plus size={15} />
-              <span>{tEditorText("pageMenu.addArea", { replace: { area: problemAreaLabel(hiddenArea, tEditorText) } })}</span>
-            </button>
+              {tEditorText("pageMenu.addArea", { replace: { area: problemAreaLabel(hiddenArea, tEditorText) } })}
+            </ContextMenuItem>
           ))}
           {OPTIONAL_PROBLEM_AREAS.includes(problemContextMenu.area) && (
-            <button
-              type="button"
-              role="menuitem"
-              className="danger"
-              onClick={() => {
+            <ContextMenuItem
+              danger
+              icon={<Trash2 size={15} />}
+              onSelect={() => {
                 clearProblemArea(problemContextMenu.problemId, problemContextMenu.area);
                 setProblemContextMenu(null);
               }}
             >
-              <Trash2 size={15} />
-              <span>{tEditorText("pageMenu.deleteArea", { replace: { area: problemAreaLabel(problemContextMenu.area, tEditorText) } })}</span>
-            </button>
+              {tEditorText("pageMenu.deleteArea", { replace: { area: problemAreaLabel(problemContextMenu.area, tEditorText) } })}
+            </ContextMenuItem>
           )}
-          <button
-            type="button"
-            role="menuitem"
-            className="danger"
-            onClick={() => {
+          <ContextMenuItem
+            danger
+            icon={<Trash2 size={15} />}
+            onSelect={() => {
               onDelete(problemContextMenu.problemId);
               setProblemContextMenu(null);
             }}
           >
-            <Trash2 size={15} />
-            <span>{tEditorText("pageMenu.deleteProblem")}</span>
-          </button>
-        </div>
+            {tEditorText("pageMenu.deleteProblem")}
+          </ContextMenuItem>
+        </ContextMenu>
       )}
       {problemSettingsProblem && (
         <ProblemSettingsDialog
@@ -4136,16 +4143,11 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
             ? { ...block, layout: { ...block.layout, columnRule } } : block)} />
       )}
       {activeBodyContextMenu && (
-        <div
+        <ContextMenu
           className="page-context-menu"
-          role="menu"
           aria-label={tEditorText("pageCanvas.bodyActions")}
-          style={{
-            left: `${activeBodyContextMenu.left}px`,
-            top: `${activeBodyContextMenu.top}px`,
-          }}
-          onContextMenu={(event) => event.preventDefault()}
-          onMouseDown={(event) => event.stopPropagation()}
+          point={{ x: activeBodyContextMenu.left, y: activeBodyContextMenu.top }}
+          onClose={() => setBodyContextMenu(null)}
         >
           <BlockContextMenuItems
             targetBlockId={activeBodyContextMenu.blockId}
@@ -4172,11 +4174,10 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
             onClose={() => setBodyContextMenu(null)}
           />
           {onDeleteBlocks && (
-            <button
-              type="button"
-              role="menuitem"
-              className="danger"
-              onClick={() => {
+            <ContextMenuItem
+              danger
+              icon={<Trash2 size={15} />}
+              onSelect={() => {
                 onDeleteBlocks(
                   activeBodyContextMenu.selectionBlockIds.length > 1
                     ? activeBodyContextMenu.selectionBlockIds
@@ -4185,17 +4186,15 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 setBodyContextMenu(null);
               }}
             >
-              <Trash2 size={15} />
-              <span>
-                {activeBodyContextMenu.selectionBlockIds.length > 1
-                  ? tEditorText("pageMenu.deleteSelection")
-                  : bodyBlockDeleteLabel(contextMenuBlock, tEditorText)}
-              </span>
-            </button>
+              {activeBodyContextMenu.selectionBlockIds.length > 1
+                ? tEditorText("pageMenu.deleteSelection")
+                : bodyBlockDeleteLabel(contextMenuBlock, tEditorText)}
+            </ContextMenuItem>
           )}
-        </div>
+        </ContextMenu>
       )}
       </section>
+    </Graph3DPictureRequestsContext.Provider>
     </EditorExtensionProvider>
     </ProblemDisplayProvider>
     </ProblemNumberingProvider>

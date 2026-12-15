@@ -1,4 +1,7 @@
 import { getDesktopBridge } from "@/lib/desktop-bridge";
+import { createCurrentLocaleTranslator } from "@/lib/i18n";
+import { DocumentChangeRefused } from "@/features/document-session/contracts";
+import { hasUnsupportedFigures } from "../model/unsupported-figures";
 import * as Y from "yjs";
 import type { SigmaDocument } from "@/features/document";
 import type {
@@ -31,6 +34,8 @@ import type {
   SyncDetail,
 } from "../model/bridge";
 import { isObject, type ObjectValue } from "../model/value";
+import { listChangedFigures } from "./changed-figures";
+import { putBackImages } from "./returned-images";
 import { richText } from "../model/rich-text";
 import type { PresenceState } from "../model/bridge";
 import {
@@ -41,11 +46,38 @@ import {
 import { shareProjection } from "./projection";
 import { textBlockComesFirst } from "./text-block-order";
 import { deletedEntityIds, reassignDeletedEntityIds } from "../model/reinserted-ids";
+import { isRepeatedIdError, isWrittenAfter, separateMergedReferences, separateReferences } from "../model/repeated-references";
 import { createId } from "@/lib/id";
 import { collaborationAvatarSource } from "../model/profile-avatar";
 import { countPerformanceEvent, measurePerformance } from "@/lib/performance";
 
 const EMPTY_ROSTER: PresenceParticipant[] = [];
+
+/** Where an undo step keeps the 3D figures it changed, for `writeInStepOf`. */
+const STEP_FIGURES = "figures";
+type Step = Y.UndoManager["undoStack"][number];
+const readStepFigures = (step: Step | null | undefined) => (step?.meta.get(STEP_FIGURES) ?? []) as string[];
+/** Makes what `written` did a part of `step`. */
+function joinStep(step: Step, written: Step): void {
+  step.insertions = Y.mergeDeleteSets([step.insertions, written.insertions]);
+  step.deletions = Y.mergeDeleteSets([step.deletions, written.deletions]);
+}
+/** Whether `step` wrote a reference that `marks` were written over. */
+function wroteMarkedReference({ store }: Y.Doc, step: Step, marks: Step): boolean {
+  const readReference = ({ content }: Y.Item) => content instanceof Y.ContentFormat && content.key === "reference" ? content.value as ObjectValue | null : undefined;
+  // The last one before the text it is on. A mark that only ends there repeats it.
+  const isOver = (item: Y.Item) => readReference(item) !== undefined && !Y.isDeleted(marks.insertions, item.id) && (!item.deleted || Y.isDeleted(marks.deletions, item.id));
+  const findMarked = (mark: Y.Item) => {
+    let item: Y.Item | null = mark;
+    while (item.right && (item.right.deleted || !item.right.countable)) item = item.right;
+    while (item && !isOver(item)) item = item.left;
+    return item && readReference(item)?.id !== readReference(mark)?.id ? item : undefined;
+  };
+  return [...marks.insertions.clients].some(([client, ranges]) => ranges.some(({ clock, len }) => Array.from({ length: len }).some((_, index) => {
+    const item = findMarked(Y.getItem(store, Y.createID(client, clock + index)));
+    return Boolean(item) && Y.isDeleted(step.insertions, item!.id);
+  })));
+}
 
 /**
  * What the shared document's "a deleted entity never comes back" rule did to this replica's own
@@ -90,6 +122,7 @@ export class RendererDocumentSession implements DocumentSession {
   readonly shared: SharedDocument;
   private readonly undo: Y.UndoManager;
   private listeners = new Set<() => void>();
+  private beforeUpdateListeners = new Set<() => void>();
   private approvalListeners = new Set<(proposalIds: readonly string[]) => void>();
   private pending: Promise<unknown> = Promise.resolve();
   private readonly pendingWrites: (() => Promise<unknown>)[] = [];
@@ -100,6 +133,8 @@ export class RendererDocumentSession implements DocumentSession {
   private activeApprovalIds?: string[];
   private kind: "manual" | "undo" | "redo" = "manual";
   private composing = false;
+  /** What `sendTogether` has to send so far. */
+  private together?: Uint8Array[];
   private queued: CollaborationEvent[] = [];
   private statusListeners = new Set<() => void>();
   private presenceListeners = new Set<() => void>();
@@ -177,23 +212,23 @@ export class RendererDocumentSession implements DocumentSession {
     );
     this.undo.on("stack-item-added", ({ stackItem }) => {
       if (this.activeApprovalIds?.length) stackItem.meta.set("approvalIds", this.activeApprovalIds);
+      // What takes back a step, or does it again, changes the same figures.
+      stackItem.meta.set(STEP_FIGURES, readStepFigures(this.undo.currStackItem));
     });
     this.shared.doc.on("update", (update: Uint8Array, origin: unknown) => {
       this.projectionVersion += 1;
       if (origin !== LOCAL_ORIGIN && origin !== this.undo) return;
-      const operationId = crypto.randomUUID();
-      const kind = this.kind;
-      this.status = "local-saving";
-      this.notifyStatus();
-      this.enqueueWrite(() => this.bridge.update(
-        info.binding.localFileId,
-        toBase64(update),
-        operationId,
-        kind,
-        info.binding.epoch,
-        info.journal,
-      ));
+      if (this.together) this.together.push(update);
+      else this.send(update);
     });
+  }
+  private send(update: Uint8Array): void {
+    const { binding, journal } = this.info;
+    const operationId = crypto.randomUUID();
+    const kind = this.kind;
+    this.status = "local-saving";
+    this.notifyStatus();
+    this.enqueueWrite(() => this.bridge.update(binding.localFileId, toBase64(update), operationId, kind, binding.epoch, journal));
   }
   get writable(): boolean {
     return (
@@ -215,6 +250,12 @@ export class RendererDocumentSession implements DocumentSession {
     await this.pending.catch(() => {});
     return !this.writeFailed && this.pendingWrites.length === 0;
   }
+  editTitle(): () => void {
+    const visit = crypto.randomUUID();
+    const report = (editing: boolean) => void this.bridge.titleEditing?.(this.info.binding.localFileId, visit, editing).catch(() => {});
+    report(true);
+    return () => void this.writesSaved().then(() => report(false));
+  }
   project(): SigmaDocument {
     if (this.projectedVersion !== this.projectionVersion || !this.projection) {
       this.projection = measurePerformance("DocumentSession.project", () => shareProjection(
@@ -225,11 +266,29 @@ export class RendererDocumentSession implements DocumentSession {
     }
     return this.projection;
   }
-  change(before: SigmaDocument, after: SigmaDocument): SigmaDocument {
+  /** Writes all of the change, or throws and leaves the document, what is sent and the undo steps as they were (MISS.md R39). */
+  change(before: SigmaDocument, after: SigmaDocument, { derived = false }: { derived?: boolean } = {}): SigmaDocument {
     if (!this.writable) throw new Error("READ_ONLY");
+    if (hasUnsupportedFigures(after)) {
+      throw new DocumentChangeRefused(createCurrentLocaleTranslator("chrome")("collaboration.chemicalStructureUnsupported"));
+    }
+    const { selection } = this;
+    const addedAssetIds: string[] = [];
+    try {
+      return this.writeChange(before, after, derived, addedAssetIds);
+    } catch (error) {
+      // An image that stays known here passes for one the others can get, and is not sent the next time.
+      for (const assetId of addedAssetIds) {
+        delete this.info.assets[assetId];
+        this.pendingAssetPreviews.delete(assetId);
+      }
+      this.selection = selection;
+      throw error;
+    }
+  }
+  private writeChange(before: SigmaDocument, after: SigmaDocument, derived: boolean, addedAssetIds: string[]): SigmaDocument {
     const next = JSON.parse(JSON.stringify(after)) as ObjectValue;
     const assets: (() => Promise<unknown>)[] = [];
-    const addedAssetIds: string[] = [];
     const visit = (value: unknown): void => {
       if (Array.isArray(value)) {
         value.forEach(visit);
@@ -274,7 +333,6 @@ export class RendererDocumentSession implements DocumentSession {
       Object.values(value).forEach(visit);
     };
     visit(next);
-    assets.forEach((write) => this.enqueueWrite(write));
     // The shared document drops whatever is written under a deleted id. An entity this change adds
     // must not vanish for reusing one (a derived id, a pasted block): give it a fresh id first.
     const deletedWrites = reassignDeletedEntityIds(before as unknown as ObjectValue, after as unknown as ObjectValue, next, {
@@ -288,7 +346,21 @@ export class RendererDocumentSession implements DocumentSession {
       // The editing surface reported its caret under the id it still holds.
       this.selection = { anchor: this.currentTextPoint(this.selection.anchor), head: this.currentTextPoint(this.selection.head) };
     }
-    this.shared.change(JSON.parse(JSON.stringify(before)) as ObjectValue, next);
+    separateReferences(before as unknown as ObjectValue, next);
+    const figures = listChangedFigures(before, after);
+    const write = () => this.shared.change(JSON.parse(JSON.stringify(before)) as ObjectValue, next);
+    const vector = this.shared.vector();
+    const isWritten = isWrittenAfter(vector);
+    this.writeWhole(vector, () => {
+      if (derived) this.writeInStepOf(figures, write);
+      else write();
+      // Text put at the start of a formatted part of a reference stays a run of its own, with the same reference.
+      this.separateMergedReferences((character) => !isWritten(character), this.keepInStep);
+      this.project();
+      if (!derived) this.noteStepFigures(figures);
+      // The change names these images: they go first.
+      assets.forEach((send) => this.enqueueWrite(send));
+    });
     this.offerRepair();
     if (addedAssetIds.length) {
       // The update listener above appends bridge.update after the durable asset
@@ -305,16 +377,130 @@ export class RendererDocumentSession implements DocumentSession {
     }
     return this.project();
   }
+  private noteStepFigures(figures: string[]): void {
+    const step = this.undo.undoStack.at(-1);
+    if (step && figures.length > 0) step.meta.set(STEP_FIGURES, [...new Set([...readStepFigures(step), ...figures])]);
+  }
+  /**
+   * Writes what follows from a change of the figures into the last step that changed one of them, whatever
+   * was done since, and leaves what can be redone. When no step did, it is nobody's to undo.
+   */
+  private writeInStepOf(figures: string[], write: () => void): void {
+    this.writeApart(write, (written) => {
+      const findStep = (steps: Step[]) => steps.findLast((step) => readStepFigures(step).some((id) => figures.includes(id)));
+      const [done, undone] = [findStep(this.undo.undoStack), findStep(this.undo.redoStack)];
+      if (done) joinStep(done, written);
+      // Doing that step again takes this away: Yjs does not write over what it does not know of.
+      if (undone) undone.insertions = Y.mergeDeleteSets([undone.insertions, written.insertions]);
+    });
+  }
+  /** Runs `write` without a step of its own, and leaves what can be undone and redone. `keep` gets what it wrote. */
+  private writeApart(write: () => void, keep: (written: Step) => void): void {
+    const { lastChange, redoStack, undoStack } = this.undo;
+    this.undo.undoStack = [];
+    this.undo.redoStack = [];
+    try {
+      write();
+    } finally {
+      const [written] = this.undo.undoStack;
+      this.undo.undoStack = undoStack;
+      this.undo.redoStack = redoStack;
+      this.undo.lastChange = lastChange;
+      if (written) keep(written);
+    }
+  }
+  /**
+   * Gives the references that a merge, an undo or an edit made one their own marks again. `isOthers` tells the text that is not
+   * of this device by its first character; `keep` gets what was written.
+   */
+  private separateMergedReferences(isOthers: ReturnType<typeof isWrittenAfter>, keep: (written: Step) => void): void {
+    if (!this.writable) return;
+    try {
+      this.project();
+    } catch (error) {
+      if (isRepeatedIdError(error)) this.writeApart(() => separateMergedReferences(this.shared, isOthers), keep);
+    }
+  }
+  /**
+   * Makes marks a part of the step that wrote the reference they mark: they go when an undo takes it away, and come
+   * back with it. Left behind, they would mark the text that the undo puts in its place.
+   */
+  private readonly keepInStep = (marks: Step): void => {
+    const step = this.undo.undoStack.findLast((step) => wroteMarkedReference(this.shared.doc, step, marks));
+    if (step) joinStep(step, marks);
+  };
+  /**
+   * Sends all that `write` changes as one edit: main gives marks of its own to an edit that comes without them, and
+   * those may not go with the step.
+   */
+  private sendTogether<Result>(write: (updates: Uint8Array[]) => Result): Result {
+    const updates: Uint8Array[] = this.together = [];
+    try {
+      return write(updates);
+    } finally {
+      this.together = undefined;
+      if (updates.length) this.send(Y.mergeUpdates(updates));
+    }
+  }
+  /**
+   * Sends what `write` changes, when the material can be read with it. When it throws, what it had written by then is
+   * taken back first: Yjs keeps the part of a transaction that was done. `vector` is the state before it.
+   */
+  private writeWhole(vector: Uint8Array, write: () => void): void {
+    const { lastChange, redoStack, undoStack } = this.undo;
+    const { length } = undoStack;
+    const last = undoStack.at(-1);
+    const [insertions, deletions] = [last?.insertions, last?.deletions];
+    this.sendTogether((updates) => {
+      try {
+        write();
+      } catch (error) {
+        if (updates.length) {
+          this.takeBack(vector, updates);
+          undoStack.length = length;
+          if (last) Object.assign(last, { insertions, deletions });
+          Object.assign(this.undo, { lastChange, redoStack, undoStack });
+          // The others need the place of what was written, for what is written after it. Its content is gone.
+          updates.splice(0, updates.length, this.shared.difference(vector));
+        }
+        throw error;
+      }
+    });
+  }
+  /** Undoes `updates`, all that this device wrote since `vector`, and keeps nothing of it for a redo. */
+  private takeBack(vector: Uint8Array, updates: Uint8Array[]): void {
+    const { clientID, store } = this.shared.doc;
+    const clock = Y.decodeStateVector(vector).get(clientID) ?? 0;
+    const insertions = Y.createDeleteSet();
+    insertions.clients.set(clientID, [{ clock, len: Y.getState(store, clientID) - clock }]);
+    const undo = new Y.UndoManager(this.shared.doc, { captureTransaction: () => false });
+    undo.undoStack = [{ insertions, deletions: Y.decodeUpdate(Y.mergeUpdates(updates)).ds, meta: new Map() }];
+    undo.undo();
+    undo.destroy();
+  }
   restore(direction: "undo" | "redo"): SigmaDocument | null {
     if (!this.writable) return null;
+    this.announceUpdate();
     this.kind = direction;
     this.undo.stopCapturing();
     const stack = direction === "undo" ? this.undo.undoStack : this.undo.redoStack;
     this.activeApprovalIds = stack.at(-1)?.meta.get("approvalIds") as string[] | undefined;
     try {
       const followSelection = this.followSelectionThroughUpdate();
-      const item = direction === "undo" ? this.undo.undo() : this.undo.redo();
-      followSelection();
+      const isRestored = isWrittenAfter(this.shared.vector());
+      const findReverse = () => (direction === "undo" ? this.undo.redoStack : this.undo.undoStack).at(-1);
+      const item = this.sendTogether(() => {
+        const item = direction === "undo" ? this.undo.undo() : this.undo.redo();
+        followSelection();
+        const reverse = findReverse();
+        if (item && reverse) this.separateMergedReferences((character) => !isRestored(character), (written) => joinStep(reverse, written));
+        return item;
+      });
+      // What takes this step back takes these images away again.
+      const reverse = findReverse();
+      if (item && reverse) {
+        this.writeApart(() => putBackImages(this.shared, this.project()), (written) => joinStep(reverse, written));
+      }
       if (item) this.offerRepair();
       const ids = this.activeApprovalIds;
       const storage = getDesktopBridge()?.storage;
@@ -365,13 +551,16 @@ export class RendererDocumentSession implements DocumentSession {
       this.queued.push(event);
       return;
     }
+    this.announceUpdate();
     const ownApproval =
       event.identity.actorId === this.info.actorId &&
       event.identity.kind === "ai" && Boolean(event.approvalIds?.length);
     if (ownApproval) this.undo.stopCapturing();
     this.activeApprovalIds = ownApproval ? event.approvalIds : undefined;
     const version = this.projectionVersion;
+    const beforeApproval = ownApproval ? this.project() : null;
     const followSelection = this.followSelectionThroughUpdate();
+    const isReceived = isWrittenAfter(this.shared.vector());
     this.shared.applyUpdate(
       fromBase64(event.update, MAX_DOCUMENT_BYTES),
       ownApproval ? this.aiOrigin : REMOTE_ORIGIN,
@@ -379,6 +568,10 @@ export class RendererDocumentSession implements DocumentSession {
     followSelection();
     this.activeApprovalIds = undefined;
     if (ownApproval) this.undo.stopCapturing();
+    const { marks } = event;
+    if (marks) this.writeApart(() => this.shared.applyUpdate(fromBase64(marks, MAX_DOCUMENT_BYTES), this.aiOrigin), this.keepInStep);
+    if (version !== this.projectionVersion) this.separateMergedReferences(isReceived, this.keepInStep);
+    if (beforeApproval) this.noteStepFigures(listChangedFigures(beforeApproval, this.project()));
     // Main persistence and the server both echo local updates. Yjs already
     // deduplicates them; do not re-project or synchronously render that echo.
     if (version === this.projectionVersion) {
@@ -430,6 +623,22 @@ export class RendererDocumentSession implements DocumentSession {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  }
+  private announceUpdate(): void {
+    this.beforeUpdateListeners.forEach((listener) => {
+      try {
+        listener();
+      } catch (error) {
+        // A surface that cannot tell its selection must not stop the update. The error is still reported.
+        queueMicrotask(() => { throw error; });
+      }
+    });
+  }
+  subscribeBeforeUpdate(listener: () => void): () => void {
+    this.beforeUpdateListeners.add(listener);
+    return () => {
+      this.beforeUpdateListeners.delete(listener);
     };
   }
   subscribeApprovals(listener: (proposalIds: readonly string[]) => void): () => void {
@@ -751,6 +960,7 @@ export class RendererDocumentSession implements DocumentSession {
     this.undo.destroy();
     this.shared.destroy();
     this.listeners.clear();
+    this.beforeUpdateListeners.clear();
     this.approvalListeners.clear();
     this.statusListeners.clear();
     this.presenceListeners.clear();

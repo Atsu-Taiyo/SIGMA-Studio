@@ -5,17 +5,20 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { assertReadPreconditions, PAGE_LAYOUT_TARGET, type SharedApproval } from "@/features/collaboration/model/approval";
+import { separateReferences } from "@/features/collaboration/model/repeated-references";
 import { collectIds, SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import type { SigmaDocument } from "@/features/document";
 import { isProposalMergeQuiet } from "@/lib/ai/proposal-merge-basis";
-import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool, getSigmaDocAgentSessionDraft } from "@/lib/ai/sigma-doc-agent-tools";
+import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool, getSigmaDocAgentSessionDraft, type SigmaDocAgentDraftToolName } from "@/lib/ai/sigma-doc-agent-tools";
 import { createAiEditSessionDocumentDraft, type AiEditSessionDraft, type SigmaDocMutationOp } from "@/lib/ai/sigma-doc-edit-schema";
 import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
 import { deleteBlocksFromDocument, findBlock, updateBlockInDocument } from "@/lib/document-tree";
 import { createCurrentLocaleTranslator, createTranslator } from "@/lib/i18n";
+import { referenceTargetId } from "@/lib/document-reference";
 import { computeDocumentBlockHashes } from "@/lib/sigma-doc-block-hash";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { makeRandomRewrite, writeWithEveryTool } from "../../tests/helpers/random-rewrites";
 import { LocalMcpEditProposalStore } from "../local-sigma-doc-proposal-store";
 import { LocalSigmaDocStore } from "../local-sigma-doc-store";
 import type { LocalMcpEditProposal } from "../proposals/contracts";
@@ -631,6 +634,81 @@ describe("shared proposal approval", () => {
     expect(copy.children).toContainEqual(expect.objectContaining({ type: "mathInline", tex: "x^2" }));
     expect(copy.children.find((child) => child.type === "mathInline")?.id).not.toBe("m_shared");
     expect(JSON.stringify(fixture.server()).match(/"id":"m_shared"/g)).toHaveLength(1);
+  });
+
+  // MISS.md R37: the server takes an id once, and a reference has one.
+  describe("with references", () => {
+    const TARGET = "catalog_99999999-9999-4999-8999-999999999999";
+    const link = (text: string, format: Record<string, unknown> = {}) => ({ type: "text" as const, text, reference: { kind: "document" as const, id: TARGET }, ...format });
+    const write = (id: string, ...children: unknown[]) => ({ operation: "replace", summary: "置換", targetId: id, replacementBlock: { id, type: "paragraph", children } }) as AiEditSessionDraft["operations"][number];
+    const runsOf = (id: string) => (findBlock(fixture.server(), id) as { children: ReturnType<typeof link>[] }).children;
+    const linkOnServer = (id: string) => fixture.editByAnotherParticipant((document) => updateBlockInDocument(document, id, (block) => ({ ...block, children: [link("鉄則1")] } as never)));
+    const expectLinks = (count: number) => {
+      const ids = [...JSON.stringify(fixture.server()).matchAll(/"reference":\{"kind":"document","id":"([^"]+)"\}/g)].map(([, id]) => id);
+      expect(ids).toHaveLength(count);
+      expect(new Set(ids).size).toBe(count);
+      expect(new Set(ids.map(referenceTargetId))).toEqual(new Set([TARGET]));
+    };
+
+    it("approves the same link in several places, and one of which a part is formatted", async () => {
+      linkOnServer("p_3");
+      const proposal = await fixture.createProposal(draftOf([
+        write("p_1", { type: "text", text: "前" }, link("鉄則1")),
+        write("p_3", link("鉄"), link("則1", { marks: ["bold"] })),
+        { operation: "insertAfter", summary: "追加", targetId: "p_3", insertedBlock: { id: "p_new", type: "paragraph", children: [link("これ"), { type: "text", text: "と" }, link("あれ")] } } as never,
+      ]));
+
+      expect(await fixture.approve(proposal)).toMatchObject({ ok: true });
+      expectLinks(5);
+      // The reference that was there keeps its id.
+      expect(runsOf("p_3")).toEqual([link("鉄"), { ...link("則1", { marks: ["bold"] }), reference: { kind: "document", id: expect.stringMatching(/#[0-9a-f]{8}$/) } }]);
+      expect(runsOf("p_new").map(({ text }) => text)).toEqual(["これ", "と", "あれ"]);
+    });
+
+    // MISS.md R38, through the tools that make the AI's proposals and up to the document everyone has.
+    it("approves random AI rewrites with the references and the formatting of every word that stays", async () => {
+      const problems: string[] = [];
+      for (let seed = 100; seed < 106; seed += 1) {
+        for (const rewrite of writeWithEveryTool(makeRandomRewrite(seed))) {
+          fixture.editByAnotherParticipant((document) => {
+            const next = structuredClone({ ...document, content: [...document.content, rewrite.holder] });
+            separateReferences(document as never, next as never);
+            return next;
+          });
+          const before = fixture.server();
+          const session = createSigmaDocAgentSession({ document: before, selectedId: null });
+          const written = executeSigmaDocAgentDraftTool(session, rewrite.draftTool.name as SigmaDocAgentDraftToolName, rewrite.draftTool.args);
+          if (written.ok) expect(await fixture.approve(await fixture.createProposal(getSigmaDocAgentSessionDraft(session, {}).draft)), rewrite.name).toMatchObject({ ok: true });
+          problems.push(...rewrite.check({ ok: written.ok, message: written.ok ? session.formattingNotes.join(" ") : written.message }, before, written.ok ? fixture.server() : session.draftDocument).map((problem) => `${rewrite.name}: ${problem}`));
+        }
+      }
+      expect(problems).toEqual([]);
+    }, 60_000);
+
+    it("sends the same marks when the approval is tried again, and leaves the proposal as it was", async () => {
+      linkOnServer("p_3");
+      const proposal = await fixture.createProposal(draftOf([write("p_1", link("鉄則1")), write("p_2", link("鉄則1"))]));
+      fixture.failNextApprovalBeforeTheServer(await refusal("approve", { error: "INVALID_REQUEST" }));
+      expect(await fixture.approve(proposal)).toMatchObject({ ok: false });
+      expect((await fixture.proposals.loadProposal(proposal.proposalId))?.draft).toEqual(proposal.draft);
+      expect(await fixture.approve(proposal)).toMatchObject({ ok: true });
+      expect(fixture.requests).toHaveLength(2);
+      expect(fixture.requests[1]).toEqual(fixture.requests[0]);
+      expectLinks(3);
+    });
+
+    it("merges again when another participant linked the same material meanwhile", async () => {
+      const proposal = await fixture.createProposal(draftOf([write("p_1", link("鉄則1"))]));
+      const approve = fixture.sessions.approve.getMockImplementation()!;
+      fixture.sessions.approve.mockImplementationOnce(async (id: string, approval: SharedApproval) => {
+        linkOnServer("p_2");
+        return approve(id, approval);
+      });
+      expect(await fixture.approve(proposal)).toMatchObject({ ok: true });
+      expect(fixture.requests).toHaveLength(2);
+      expectLinks(2);
+      expect(runsOf("p_2")).toEqual([link("鉄則1")]);
+    });
   });
 
   it("tells a refused approval and a server-side conflict apart", async () => {

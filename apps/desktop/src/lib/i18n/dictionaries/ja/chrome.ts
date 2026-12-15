@@ -16,6 +16,7 @@ export const chrome = {
     cancel: "キャンセル", open: "確認して開く", openExternal: "確認して外部アプリで開く",
   },
   collaboration: {
+    chemicalStructureUnsupported: "共有サーバーがまだ化学構造式に対応していないため、操作を取り消しました。",
     agentTokens: {
       title: "エージェント用トークン",
       description: "ボットが共有教材へアクセスするためのトークンを管理します。",
@@ -34,6 +35,9 @@ export const chrome = {
       access: "権限",
       read: "読み取りのみ",
       write: "読み取りと編集",
+      canCreate: "新しい教材とフォルダの作成を許可する",
+      creationUnavailable: "このトークンでは共有教材を作れません。サーバーの更新が必要です。",
+      writeCreate: "読み取り・編集・新規作成",
       writeHint: "ボットの編集はそのまま共有教材に反映されます。閲覧権限の教材は読み取りのみです。",
       scope: "範囲",
       all: "共有中のすべて",
@@ -114,6 +118,7 @@ export const chrome = {
     offlineHierarchy: "オフラインでは共有やフォルダの整理はできません。",
     unavailableTarget: "この項目は利用できなくなりました。一覧から選び直してください。",
     startUnavailable: "この項目の共有を開始できません。",
+    linkedMaterialsNotShareable: "公開サイトのリンクから開いた教材が入るワークスペースと、その中のフォルダは共有できません。教材は1件ずつ共有できます。共有したい教材を開き、「共有」を選んでください。",
     ownerPlanRequired: "共同編集の共有開始には、所有者の有料プランが必要です。招待された参加者は無料で利用できます。",
     sharedItems: "共有アイテム",
     sharedBadge: "共有中",
@@ -311,6 +316,10 @@ export const chrome = {
   },
   title: {
     input: "教材タイトル",
+    sharedRenameFailed: "教材名の共有に失敗",
+    sharedRenameFailedDetail: "「{{title}}」への変更が共有の一覧に届いていません。接続を確認して、もう一度お試しください。",
+    sharedRenameDenied: "権限がなく共有できません",
+    sharedRenameDeniedDetail: "この教材の名前を変える権限がないため、「{{title}}」への変更は共有の一覧に届いていません。",
   },
   tabs: {
     region: "開いている教材",
@@ -570,6 +579,10 @@ export const chrome = {
     graph3d: {
       label: "3D教材",
       tooltip: "3D教材を挿入",
+    },
+    chemistry: {
+      label: "構造式",
+      title: "化学構造式を挿入",
     },
     table: {
       label: "表",

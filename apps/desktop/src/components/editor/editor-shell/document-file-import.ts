@@ -11,6 +11,7 @@ import { isPdfFilename } from "@/lib/pdf-import/build-document";
 import { importPdfFile, type DesktopPdfImporter } from "@/lib/pdf-import/import-pdf-file";
 import type { PdfImportProgress } from "@/lib/pdf-import/types";
 import { importPowerPointPptxBuffer, isPowerPointPptxFilename } from "@/lib/powerpoint-import";
+import { classifyFigureIssues } from "@/lib/figure-compatibility";
 import { recoverSigmaDocument, type SigmaDocumentRecoveryIssue } from "@/lib/sigma-doc-schema";
 import { importTexDocument, isTexFilename } from "@/lib/tex-import";
 
@@ -59,6 +60,7 @@ function finishImportedDocument(imported: SigmaDocument, sourceName: string, env
 }
 
 export interface PreparedDocumentImport {
+  unsupportedSource?: string;
   document: SigmaDocument;
   recoveryIssues: SigmaDocumentRecoveryIssue[];
   successMessageKey: typeof IMPORT_SUCCESS_KEYS[DocumentFileFormat] | "status.extensionImported";
@@ -77,6 +79,7 @@ export async function prepareDocumentFileImport(
 ): Promise<PreparedDocumentImport> {
   const { file, format } = request;
   let imported: SigmaDocument;
+  let unsupportedSource: string | undefined;
   let recoveryIssues: SigmaDocumentRecoveryIssue[] = [];
   switch (request.format) {
     case "tex":
@@ -97,16 +100,19 @@ export async function prepareDocumentFileImport(
       break;
     }
     case "sigmadoc": {
-      const recovered = recoverSigmaDocument(JSON.parse(await file.text()));
+      const source = await file.text();
+      const recovered = recoverSigmaDocument(JSON.parse(source));
       if (!recovered.ok) {
         throw new Error(recovered.error);
       }
-      recoveryIssues = recovered.issues;
+      const diagnosis = classifyFigureIssues(recovered.issues);
+      recoveryIssues = diagnosis.recoveryIssues;
+      if (diagnosis.readOnlyReason) unsupportedSource = source;
       imported = repairDuplicateTopLevelIds(ensurePageLayout(recovered.document), environment);
       break;
     }
   }
-  return { document: finishImportedDocument(imported, file.name, environment), recoveryIssues, successMessageKey: IMPORT_SUCCESS_KEYS[format] };
+  return { ...(unsupportedSource ? { unsupportedSource } : {}), document: finishImportedDocument(imported, file.name, environment), recoveryIssues, successMessageKey: IMPORT_SUCCESS_KEYS[format] };
 }
 
 /**
@@ -119,9 +125,11 @@ export function prepareExtensionDocumentImport(
 ): PreparedDocumentImport {
   const recovered = recoverSigmaDocument(result.document);
   if (!recovered.ok) throw new Error(recovered.error);
+  const diagnosis = classifyFigureIssues(recovered.issues);
   return {
+    ...(diagnosis.readOnlyReason ? { unsupportedSource: JSON.stringify(result.document) } : {}),
     document: finishImportedDocument(recovered.document, result.sourceName, environment),
-    recoveryIssues: recovered.issues,
+    recoveryIssues: diagnosis.recoveryIssues,
     successMessageKey: "status.extensionImported",
     ...(result.issues.length ? { importIssues: result.issues } : {}),
   };

@@ -13,7 +13,7 @@
 import { SigmaMark } from "@/components/branding/SigmaMark";
 import { OrganizationMembershipBadge } from "@/components/editor/plugins/OrganizationMembershipBadge";
 import { ColorPalette } from "@/components/editor/ColorPalette";
-import { DocumentTabSaveDot, SaveStatusBadge } from "@/components/editor/editor-shell/SaveStatusIndicators";
+import { DocumentTabSaveDot, SaveStatusBadge, UnsharedTitleStatus } from "@/components/editor/editor-shell/SaveStatusIndicators";
 import { InlineMathDetails } from "@/components/editor/EditorSettings";
 import { EDITOR_TOOLBAR_CARET_SIZE, EDITOR_TOOLBAR_ICON_SIZE, EDITOR_TOOLBAR_TEXT_ICON_SIZE, EditorToolbarColorButton, EditorToolbarGroup, EditorToolbarIconButton, EditorToolbarMenuButton, EditorToolbarSelect, EditorToolbarSeparator } from "@/components/editor/EditorToolbar";
 import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
@@ -33,13 +33,14 @@ import { degradedWatcherMessage } from "@/components/editor/editor-shell/workspa
 import { isLineToolCommand, isShapeMenuCommand } from "@/components/editor/overlay-canvas/shape-gallery";
 import { OverlayLineDashMenuButton, OverlayLineWidthMenuButton } from "@/components/editor/overlay-line-style-menus";
 import { dispatchOverlayStylePreview } from "@/components/editor/page-overlay-types";
-import { IconButton } from "@/components/ui/Button";
+import { Button, IconButton } from "@/components/ui/Button";
+import { FlaskConical } from "lucide-react";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { Inline, Inset } from "@/components/ui/layout";
 // 矢印/Home/End の移動先計算は設定タブと同じ純関数を使う（実装を二重に持たない）。
 // Tabs コンポーネント自体は使わない（Settings.module.css をクロームへ漏らさないため）。
 import { resolveTabsKeyboardIndex } from "@/components/ui/settings/Tabs";
-import { LINE_HEIGHT_STEP, MAX_LINE_HEIGHT, MIN_LINE_HEIGHT } from "@/features/document";
+import { LINE_HEIGHT_STEP, MAX_LINE_HEIGHT, MIN_LINE_HEIGHT, orderedListMarkerText } from "@/features/document";
 import { DocumentTitleText } from "@/features/rendering/adapters/react";
 import { PROBLEM_DISPLAY_PARTS } from "@/features/rendering/core";
 import type { Translate } from "@/lib/i18n";
@@ -82,14 +83,14 @@ interface RibbonGroupDefinition {
 // Closed popovers return no DOM. Guard their JSX here as well so typing does
 // not build invisible font/shape catalogs on every document render.
 export function renderEditorChrome(chrome: EditorChromeValue) {
-  const { activeDocumentOpenFailure, activeFileId, addBlock, aiMenuButtonRef, appUpdateState, closeDocumentTab, commentsPanelOpen, commitDocumentTitle, copyDocumentText, createDocumentTab, createDocumentTabInWorkspace, createWhiteboardDocumentTab, degradedWatcherScopes, deleteActiveDocument, documentTitle, duplicateActiveDocument, exportJson, exportMenuOpen, fileMenuButtonRef, handleTitleUpdateAction, importDocumentFile, importInputRef, insertMenuButtonRef, loadingFileId, newDocButtonRef, newDocMenuOpen, newMaterialTargets, openCommandSettings, openDocumentInWorkspace, openDocumentListDialog, openDocumentTabs, openImportDialog, openNewDocMenu, openOtherImportDialog, extensionMenu = [], extensionsMenuButtonRef, runExtensionItem, openPrintPreview, openTextImportDialog, openVersionHistory, openWorkspaceScreen, otherImportInputRef, promoteAiToSidebar, reportIssue, requestOverlayImages, resolvedDocumentTitle, scheduleCloseNewDocMenu, setAiSettingsOpen, setDesktopSettingsOpen, setExportMenuOpen, setExtensionsOpen, setNewDocMenuOpen, setOverlayEditing, setPageSettingsOpen, setTemplateGalleryMode, setTexCommandReferenceOpen, setTexEnvironmentSettingsOpen, setTitleInputFocused, settingsMenuButtonRef, showRichTitle, showTitleUpdateButton, titleInputValue, titleRichNodes, titleUpdateButtonDisabled, toggleCommentsPanel, toggleProblemDisplayPart, problemDisplay, problemDisplayAvailable, uiLayoutPreference, updateMetadata, versionHistoryOpen, workspaceTabsRow } = chrome.appMenu;
+  const { activeDocumentOpenFailure, activeFileId, addBlock, aiMenuButtonRef, appUpdateState, closeDocumentTab, commentsPanelOpen, commitDocumentTitle, copyDocumentText, createDocumentTab, createDocumentTabInWorkspace, createWhiteboardDocumentTab, degradedWatcherScopes, deleteActiveDocument, documentTitle, duplicateActiveDocument, exportJson, exportMenuOpen, fileMenuButtonRef, handleTitleUpdateAction, importDocumentFile, importInputRef, insertMenuButtonRef, loadingFileId, newDocButtonRef, newDocMenuOpen, newMaterialTargets, openCommandSettings, openDocumentInWorkspace, openDocumentListDialog, openDocumentTabs, openImportDialog, openNewDocMenu, openOtherImportDialog, extensionMenu = [], extensionsMenuButtonRef, runExtensionItem, openPrintPreview, openTextImportDialog, openVersionHistory, openWorkspaceScreen, otherImportInputRef, promoteAiToSidebar, reportIssue, requestOverlayImages, resolvedDocumentTitle, scheduleCloseNewDocMenu, setAiSettingsOpen, setDesktopSettingsOpen, setExportMenuOpen, setExtensionsOpen, setNewDocMenuOpen, setOverlayEditing, setPageSettingsOpen, setTemplateGalleryMode, setTexCommandReferenceOpen, setTexEnvironmentSettingsOpen, setTitleInputFocused, settingsMenuButtonRef, showRichTitle, showTitleUpdateButton, titleInputValue, titleRichNodes, titleUpdateButtonDisabled, toggleCommentsPanel, toggleProblemDisplayPart, problemDisplay, problemDisplayAvailable, uiLayoutPreference, updateDocumentTitle, versionHistoryOpen, workspaceTabsRow } = chrome.appMenu;
   const { commandTooltip, renderMenuShortcut } = chrome.commands;
   const { setMaterialLibraryOpen } = chrome.editing;
   const { ActiveTextAlignIcon, activeFontFamilyLabel, activeTextAlignOption, activeTextFontSize, activeTextFontSizeMixed, applyBlockStructure, applyBoxedTextPaddingY, applyBoxedTextRoundness, applyInlineFormat, applyLineHeight, applyTextAlign, applyTextStyle, blockStyleState, boldActive, boxedTextActive, boxedTextButtonRef, boxedTextMenuOpen, boxedTextPaddingY, boxedTextRoundness, boxedTextVariant, canUseBlockStructure, canUseLineHeight, canUseTextAlign, canUseTextBlockStyle, canUseTextToolbar, textToolbarDisabledReason, fontFamily, fontFamilyButtonRef, fontFamilyIsMixed, fontFamilyMenuOpen, handleLineHeightStepClick, italicActive, lineHeight, lineHeightButtonRef, lineHeightCustomOpen, lineHeightInput, lineHeightInputError, lineHeightMenuOpen, moreBlocksMenuButtonRef, moreBlocksMenuOpen, orderedListMenuButtonRef, orderedListMenuOpen, setMoreBlocksMenuOpen, setOrderedListMenuOpen, selectBoxedTextVariant, selectedTextAlign, selectedTextStyle, setFontFamilyQuery, setLineHeightCustomOpen, setLineHeightInput, setLineHeightInputError, setTextBackgroundColor, setTextColor, setTextFontSize, startLineHeightStepping, stopLineHeightStepping, textAlignButtonRef, textAlignMenuOpen, textBackgroundColor, textBackgroundColorButtonRef, textColor, textColorButtonRef, toggleBoxedText, underlineActive, blockStyleButtonRef, blockStyleMenuOpen, fontSizeInputRef, fontSizeSkipBlurRef, fontSizeInput, setFontSizeInput } = chrome.format;
   const { ActiveLineToolIcon, activeLineToolItem, activeOverlayTool, bodyToolbarLockedByAi, cancelInlineMathMenuClose, inlineMathButtonRef, inlineMathMenuOpen, lineToolMenuButtonRef, lineToolMenuOpen, openInlineMathMenu, scheduleInlineMathMenuClose, selectedInlineMath, selectedInlineMathDetails, setInlineMathMenuOpen, shapeMenuButtonRef, shapeMenuOpen, startInlineMathFromToolbar } = chrome.insert;
   const { findNext, findPrevious, overlayEditing, replaceAll, replaceNext, replaceOpen, replaceText, searchButtonRef, searchMatchCount, searchOpen, searchQuery, setReplaceOpen, setReplaceText, setSearchOpen, setSearchQuery } = chrome.search;
   const { applyOverlayStyle, arrangeOverlayShapes, canChangeOverlayShapeType, changeOverlayShapeType, canArrangeOverlayShapes, canUseFillStyleControls, canUseLineEndpointControls, canUseLineStyleControls, canUseStrokeStyleControls, effectiveLineDashMenuOpen, effectiveLineEndpointMenu, effectiveLineWidthMenuOpen, fillColorButtonRef, fillColorPatch, lineDashButtonRef, lineWidthButtonRef, overlaySelection, selectedOverlayLineDash, selectedOverlayLineSize, selectionFill, selectionFillColor, selectionFillOpacity, setStrokeColor, strokeColor, strokeColorButtonRef } = chrome.shapeStyle;
-  const { activeMenu, aiDocumentWriteInProgress, colorStylePanel, document, getActiveTextTarget, imageInputRef, insertInlineMath, isDesktopApp, isEmbedded, runEditCommand, runOverlayCommand, setStatusMessage, shapeGallerySections, lineToolItems, t, toggleMenu, versionHistoryPreviewActive } = chrome.shared;
+  const { activeMenu, aiDocumentWriteInProgress, colorStylePanel, getActiveTextTarget, imageInputRef, insertInlineMath, isDesktopApp, isEmbedded, runEditCommand, runOverlayCommand, setStatusMessage, shapeGallerySections, lineToolItems, t, toggleMenu, versionHistoryPreviewActive } = chrome.shared;
   const { setActiveMenu, setBoxedTextMenuOpen, setColorStylePanel, setFontFamilyMenuOpen, setBlockStyleMenuOpen, setLineDashMenuOpen, setLineEndpointMenu, setLineHeightMenuOpen, setLineToolMenuOpen, setLineWidthMenuOpen, setShapeMenuOpen, setTextAlignMenuOpen } = chrome.toolbarMenus;
   const { activePageNumber, applyZoom, pageArrangement, pageCount, setPageArrangement, zoom, zoomOptions } = chrome.view;
   const { applyColumnCommand, backstage, closeBackstage, columnCommand, contextualTabVisible, ribbonCollapse, ribbonIdPrefix, ribbonTabState, selectBackstageSection, selectRibbonTab, toggleBackstage, toggleRibbonCollapse } = chrome.ribbon;
@@ -119,12 +120,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           value={titleInputValue}
           placeholder={resolvedDocumentTitle}
           title={resolvedDocumentTitle}
-          onChange={(event) =>
-            updateMetadata({
-              ...document.metadata,
-              title: event.target.value,
-            })
-          }
+          onChange={(event) => updateDocumentTitle(event.target.value)}
           onFocus={(event) => {
             setTitleInputFocused(true);
             event.currentTarget.select();
@@ -290,6 +286,13 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             <span>{t("appMenu.insert.graph3d")}</span>
             {renderMenuShortcut("overlay.graph3d")}
           </button>
+          {chrome.shared.openChemicalStructure && (
+            <Button role="menuitem" tone="ghost" disabled={aiDocumentWriteInProgress}
+              onClick={() => { setActiveMenu(null); chrome.shared.openChemicalStructure?.(); }}>
+              <FlaskConical size={16} />
+              <span>{t("insert.chemistry.label")}</span>
+            </Button>
+          )}
           <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); imageInputRef.current?.click(); }}>
             <ImageIcon size={16} />
             <span>{t("appMenu.insert.image")}</span>
@@ -561,6 +564,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       {/* 保存状態と状況メッセージは **この葉だけが購読する** (`SaveStatusIndicators`)。
           リボンや EditorShell 本体で受け取ると、打鍵のたびに動く値で画面全体が再描画される。 */}
       <SaveStatusBadge errorsOnly={chrome.shared.hasDocumentSession} />
+      <UnsharedTitleStatus />
     </div>
   );
 
@@ -1676,7 +1680,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         disabledReason={textToolbarDisabledReason ?? t("format.disabled.unsupportedBlock")}
         disabled={!canUseBlockStructure}
         active={orderedListActive || orderedListMenuOpen}
-        tooltip={{ label: t("format.blockStructure.orderedListTooltip", { marker: blockStyleState.orderedMarkerStyle === "paren" ? "(1)" : "1." }) }}
+        tooltip={{ label: t("format.blockStructure.orderedListTooltip", { marker: orderedListMarkerText(blockStyleState.orderedMarkerStyle ?? undefined, 1) }) }}
         aria-label={t("format.blockStructure.orderedList")}
         aria-haspopup="menu"
         aria-expanded={orderedListMenuOpen}
@@ -1704,6 +1708,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           { value: "orderedListParen" as const, marker: "paren" as const, label: "(1) (2) (3)" },
           { value: "orderedListParenAlpha" as const, marker: "parenLowerAlpha" as const, label: "(a) (b) (c)" },
           { value: "orderedListParenRoman" as const, marker: "parenLowerRoman" as const, label: "(i) (ii) (iii)" },
+          { value: "orderedListCircled" as const, marker: "circled" as const, label: "① ② ③" },
         ]).map((option) => (
           <button
             key={option.value}
@@ -1953,6 +1958,17 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       </EditorToolbarIconButton>
   );
 
+  const chemistryButton = chrome.shared.openChemicalStructure && (
+    <EditorToolbarIconButton
+      disabled={aiDocumentWriteInProgress}
+      tooltip={{ label: t("insert.chemistry.title") }}
+      aria-label={t("insert.chemistry.label")}
+      onClick={chrome.shared.openChemicalStructure}
+    >
+      <FlaskConical size={EDITOR_TOOLBAR_ICON_SIZE} />
+    </EditorToolbarIconButton>
+  );
+
   const tableButton = (
       <EditorToolbarIconButton
         disabled={aiDocumentWriteInProgress}
@@ -2098,6 +2114,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       {overlayTextButton}
       {graphButton}
       {graph3DButton}
+      {chemistryButton}
       {tableButton}
       {shapeMenuControl}
       {lineToolControl}
@@ -2923,6 +2940,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             </EditorToolbarIconButton>
             {graphButton}
             {graph3DButton}
+            {chemistryButton}
           </Fragment>,
         ],
       },

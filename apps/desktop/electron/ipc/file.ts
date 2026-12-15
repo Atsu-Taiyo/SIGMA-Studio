@@ -1,3 +1,4 @@
+import { exportPortableDocument, ImportSources } from "../portable-document";
 import { createTexProject } from "../tex-project";
 import { PdfExportProfile } from "../pdf-export-profile";
 import { ensurePdfFilePath } from "../pdf-file-path";
@@ -22,6 +23,7 @@ const te = createCurrentLocaleTranslator("error");
 interface ExportPdfPayload {
   suggestedName?: unknown;
   texPreamble?: unknown;
+  texExpandMacros?: unknown;
   surfaceId?: unknown;
   revision?: unknown;
   pageCount?: unknown;
@@ -112,18 +114,36 @@ export interface RegisterFileIpcDeps {
   getMainWindow: () => BrowserWindow | null;
   resolveSessionImage?: (source: string) => Promise<string>;
   externalDocumentOpenQueue?: Pick<ExternalDocumentOpenQueue, "readNext" | "acknowledge">;
+  /** A public material from a link, created by main on this PC only (`createLinkedMaterialFile`). */
+  createLinkedMaterial?: (id: number) => Promise<unknown>;
 }
 
 export function registerFileIpc(deps: RegisterFileIpcDeps): void {
+  const imports = new WeakMap<WebContents, ImportSources>();
+  function readSource(sender: WebContents, file: string) {
+    let sources = imports.get(sender);
+    if (!sources) {
+      sources = new ImportSources();
+      imports.set(sender, sources);
+      const retained = sources;
+      sender.once("destroyed", () => { void retained.close().catch(console.warn); });
+    }
+    return sources.read(file);
+  }
   const { getMainWindow } = deps;
 
   ipcMain.handle("file:get-pending-open-document", (event) => {
     if (event.sender !== getMainWindow()?.webContents) return null;
-    return deps.externalDocumentOpenQueue?.readNext() ?? null;
+    return deps.externalDocumentOpenQueue?.readNext(file => readSource(event.sender, file)) ?? null;
   });
   ipcMain.handle("file:acknowledge-open-document", (event, id: number) => {
     if (event.sender !== getMainWindow()?.webContents) return;
     deps.externalDocumentOpenQueue?.acknowledge(id);
+  });
+  ipcMain.handle("file:create-linked-material", async (event, id: unknown) => {
+    if (event.sender !== getMainWindow()?.webContents) throw new Error("FORBIDDEN");
+    if (typeof id !== "number" || !Number.isInteger(id) || !deps.createLinkedMaterial) throw new Error("MATERIAL_UNAVAILABLE");
+    return deps.createLinkedMaterial(id);
   });
 
   async function exportDocument(
@@ -156,7 +176,8 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
     const target = electronPdfOutputTarget(sender);
     const output = await (format === "tex"
       ? renderTexOutputSession(target, outputSession, deps.resolveSessionImage).then(pages =>
-        createTexProject(pages, outputSession, typeof payload.texPreamble === "string" ? payload.texPreamble : ""))
+        createTexProject(pages, outputSession, typeof payload.texPreamble === "string" ? payload.texPreamble : "",
+          { expandMacros: payload.texExpandMacros === true }))
       : renderPdfOutputSession(target, outputSession, deps.resolveSessionImage)).catch((error: unknown) => {
       if (error instanceof Error && error.message.includes("PDF_IMAGE_UNAVAILABLE")) {
         throw new Error(te("electron.pdf.imageUnavailable"));
@@ -174,7 +195,7 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
     return { filePath: outputFilePath, pageCount: outputSession.pageCount };
   }
 
-  ipcMain.handle("file:open-sigma-doc", async () => {
+  ipcMain.handle("file:open-sigma-doc", async (event) => {
     const result = await dialog.showOpenDialog({
       title: te("electron.file.openSigmaDoc"),
       filters: [
@@ -186,11 +207,11 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
       return null;
     }
     const filePath = result.filePaths[0];
-    const data = await fs.readFile(filePath, "utf8");
+    const data = (await readSource(event.sender, filePath)).toString("utf8");
     return { filePath, data };
   });
 
-  ipcMain.handle("file:open-import-document", async () => {
+  ipcMain.handle("file:open-import-document", async (event) => {
     const result = await dialog.showOpenDialog({
       title: te("electron.file.importDocument"),
       filters: [
@@ -204,7 +225,7 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
       return null;
     }
     const filePath = result.filePaths[0];
-    const dataBase64 = (await fs.readFile(filePath)).toString("base64");
+    const dataBase64 = (await readSource(event.sender, filePath)).toString("base64");
     return { filePath, dataBase64 };
   });
 
@@ -264,7 +285,7 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
     if (result.canceled || !result.filePath) {
       return null;
     }
-    await fs.writeFile(result.filePath, payload.data, "utf8");
+    await exportPortableDocument(result.filePath, payload.data);
     return { filePath: result.filePath };
   });
 

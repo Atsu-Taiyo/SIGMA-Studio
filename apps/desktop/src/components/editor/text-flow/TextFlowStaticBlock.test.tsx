@@ -56,6 +56,12 @@ describe("TextFlowStaticBlock ordered list markers", () => {
       .toContain('data-list-marker="paren"');
   });
 
+  it("marks a circled list so print, PDF, and the viewer draw ①", () => {
+    expect(renderToStaticMarkup(<TextFlowStaticBlock block={orderedList("circled")} />))
+      .toContain('data-list-marker="circled"');
+    expect(documentSurfaceCss()).toMatch(/@counter-style\s+sigma-doc-circled-decimal/);
+  });
+
   it("leaves the plain decimal list without a marker attribute", () => {
     expect(renderToStaticMarkup(<TextFlowStaticBlock block={orderedList()} />))
       .not.toContain("data-list-marker");

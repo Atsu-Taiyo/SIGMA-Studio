@@ -17,7 +17,7 @@ import type {
   OverlayTextBlock,
   SigmaTableSpec,
 } from "@/features/document";
-import { createGraph3DSpecPreset } from "@/features/drawing";
+import { createGraph3DSpecPreset, getGraph3DPreviewSourceHash } from "@/features/drawing";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createTranslator } from "@/lib/i18n";
 import {
@@ -114,6 +114,18 @@ describe("editor clipboard", () => {
     for (const region of intersections) for (const id of region.objectIds) expect(objectIds).toContain(id);
     expect(pastedShape.props.previewAssetId).not.toBe(preview.id);
     expect(pasted.assets[pastedShape.props.previewAssetId ?? ""]?.props.src).toBe(preview.props.src);
+
+    // The picture is of the copy as far as it was of the original, or the copy would take another one.
+    const pasteWithHash = (previewSourceHash: string | undefined) => {
+      const source = { ...shape, props: { ...shape.props, previewSourceHash } } as OverlayShape;
+      const [copy] = cloneOverlayShapesForPaste(createOverlayClipboardPayload([source], { [preview.id]: preview })).shapes;
+      if (copy?.type !== "graph3dShape") throw new Error("expected a 3D figure");
+      return { hash: copy.props.previewSourceHash, current: getGraph3DPreviewSourceHash(copy.props.spec) };
+    };
+    const current = pasteWithHash(getGraph3DPreviewSourceHash(spec));
+    expect(current.hash).toBe(current.current);
+    expect(pasteWithHash("fnv1a32:test").hash).toBe("fnv1a32:test");
+    expect(pasteWithHash(undefined).hash).toBeUndefined();
   });
 
   it("round-trips a mixed text and shapes payload without replacing its rich HTML", () => {
@@ -261,6 +273,21 @@ describe("editor clipboard", () => {
     const payload = createTextFlowClipboardPayload(blocks);
 
     expect(getEditorClipboardPlainText(payload)).toBe("(2) ひとつめ\n(3) ふたつめ");
+    expect(parseEditorClipboardPayload(serializeEditorClipboardPayload(payload))).toEqual(payload);
+  });
+
+  it("writes ① into the plain-text flavour, and plain digits past ㊿", () => {
+    const blocks: ClipboardTextFlowBlock[] = [{
+      type: "list",
+      id: "list_circled",
+      listType: "ordered",
+      markerStyle: "circled",
+      start: 49,
+      items: ["㊾", "㊿", "51"].map((text, index) => ({ type: "listItem" as const, id: `li_${index}`, children: [{ type: "text" as const, text }] })),
+    }];
+    const payload = createTextFlowClipboardPayload(blocks);
+
+    expect(getEditorClipboardPlainText(payload)).toBe("㊾ ㊾\n㊿ ㊿\n51 51");
     expect(parseEditorClipboardPayload(serializeEditorClipboardPayload(payload))).toEqual(payload);
   });
 

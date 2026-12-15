@@ -6,7 +6,7 @@ import { resolveTextSelectionBlockId } from "./text-flow/text-selection-block";
 import { retainedSelectionFingerprint } from "./text-flow/retained-selection-fingerprint";
 import { useDefaultFontChange, usePreferredFontSeed } from "./text-flow/preferred-font-context";
 import { ListIndentSlider } from "./text-flow/ListIndentSlider";
-import { applyEditorDocumentProjection } from "@/components/tiptap/document-projection";
+import { applyEditorDocumentProjection, readBrowserSelection } from "@/components/tiptap/document-projection";
 
 import type { DocumentSession } from "@/features/document-session/contracts";
 const sessionProjectionEditors = new WeakMap<TiptapEditor, DocumentSession>();
@@ -692,7 +692,6 @@ export function createColumnFlowLayoutDecorations(
         `--text-flow-box-fragment-visible-height:${fragmentSource.visibleHeight}px`,
         `--text-flow-box-fragment-hidden-bottom:${hiddenBottom}px`,
         ...styleVarsToInlineCss(cornerBoxReferenceHeightStyleVars(fragmentSource.totalHeight)),
-        `clip-path:inset(0 0 ${hiddenBottom}px 0)`,
       );
       attributes["data-box-fragment-source-id"] = blockId;
     }
@@ -1804,7 +1803,13 @@ function TextFlowEditorImpl({
   useLayoutEffect(() => {
     if (!editor || !documentSession) return;
     sessionProjectionEditors.set(editor, documentSession);
-    return () => { sessionProjectionEditors.delete(editor); };
+    const unsubscribe = documentSession.subscribeBeforeUpdate?.(() => {
+      if (!editor.isDestroyed) readBrowserSelection(editor.view);
+    });
+    return () => {
+      unsubscribe?.();
+      sessionProjectionEditors.delete(editor);
+    };
   }, [editor, documentSession]);
 
   useLayoutEffect(() => {
@@ -1894,7 +1899,9 @@ function TextFlowEditorImpl({
   useEffect(() => {
     if (!editor || !documentSession?.subscribePresence) return;
     return documentSession.subscribePresence(() => {
-      if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(sessionPresenceKey, true).setMeta("addToHistory", false));
+      if (editor.isDestroyed) return;
+      readBrowserSelection(editor.view);
+      editor.view.dispatch(editor.state.tr.setMeta(sessionPresenceKey, true).setMeta("addToHistory", false));
     });
   }, [documentSession, editor]);
 
@@ -2299,6 +2306,7 @@ function TextFlowEditorImpl({
     problemNumbersRef.current = problemNumbers;
     problemDisplayRef.current = problemDisplay;
     if (editor && !editor.isDestroyed) {
+      readBrowserSelection(editor.view);
       editor.view.dispatch(editor.state.tr.setMeta(nestedProblemLayoutKey, true).setMeta("addToHistory", false));
     }
   }, [editor, problemDisplay, problemNumbers]);
@@ -2341,6 +2349,7 @@ function TextFlowEditorImpl({
       return;
     }
     appliedRunningFieldValuesKeyRef.current = runningFieldValuesKey;
+    readBrowserSelection(editor.view);
     editor.view.dispatch(editor.state.tr.setMeta(runningFieldKey, runningFieldValuesKey).setMeta("addToHistory", false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, runningFieldValuesKey]);
@@ -3505,6 +3514,7 @@ function dispatchTextFlowDecorationRefresh(
   if (!view || kinds.size === 0) {
     return;
   }
+  readBrowserSelection(view);
   const transaction = view.state.tr;
   const stamp = Date.now();
   if (kinds.has("changes")) {

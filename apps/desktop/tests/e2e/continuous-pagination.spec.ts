@@ -567,9 +567,11 @@ test("body context menu wraps only the clicked block in columns", async ({ page 
   await expect(menu.getByRole("menuitem", { name: "改ページを挿入", exact: true })).toBeVisible();
 
   await menu.getByRole("menuitem", { name: "ここを段組にする", exact: true }).hover();
-  await expect(menu.getByRole("menuitem", { name: "2段組", exact: true })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "3段組", exact: true })).toBeVisible();
-  await menu.getByRole("menuitem", { name: "2段組", exact: true }).click();
+  // サブメニューはメニューの外 (body) に開く。
+  const submenu = page.locator(".page-context-menu-submenu-panel");
+  await expect(submenu.getByRole("menuitem", { name: "2段組", exact: true })).toBeVisible();
+  await expect(submenu.getByRole("menuitem", { name: "3段組", exact: true })).toBeVisible();
+  await submenu.getByRole("menuitem", { name: "2段組", exact: true }).click();
   await expect.poll(async () => savedFirstLayoutSectionColumnCount(page)).toBe(2);
 
   const wrapProof = await page.evaluate(() => {
@@ -616,7 +618,7 @@ test("body context menu edits or unwraps an existing local column section", asyn
   await expect(menu.getByRole("menuitem", { name: "ここを段組にする", exact: true })).toHaveCount(0);
 
   await menu.getByRole("menuitem", { name: "段組を変更", exact: true }).hover();
-  await menu.getByRole("menuitemradio", { name: "3段組", exact: true }).click();
+  await page.locator(".page-context-menu-submenu-panel").getByRole("menuitemradio", { name: "3段組", exact: true }).click();
   await expect.poll(async () => savedLocalSectionColumnCount(page)).toBe(3);
 
   const changedTarget = page.locator('[data-layout-section-id="local_context_section"] [data-sigma-doc-id="local_context_first"]').first();

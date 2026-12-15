@@ -11,11 +11,12 @@ import type { SigmaDocumentRecoveryIssue } from "@/lib/sigma-doc-schema";
 
 type RecoveryIssues = SigmaDocumentRecoveryIssue[];
 interface DocumentRecoveryPorts {
+  recordUnsupportedFile?(fileId: string, unsupported: boolean): void;
   announceRecovery: (issues: RecoveryIssues, backupPath?: string) => void;
   rememberPristineDraft: (fileId: string, document: SigmaDocument) => void;
   activateFailedDocument: (failure: DocumentOpenFailure, openFileIds: string[]) => Promise<void>;
 }
-export function useDocumentRecovery({ announceRecovery, rememberPristineDraft, activateFailedDocument }: DocumentRecoveryPorts) {
+export function useDocumentRecovery({ recordUnsupportedFile, announceRecovery, rememberPristineDraft, activateFailedDocument }: DocumentRecoveryPorts) {
   const disposedRef = useRef(false);
   const recoveryTimersRef = useRef(new Set<number>());
   useEffect(() => {
@@ -97,7 +98,8 @@ export function useDocumentRecovery({ announceRecovery, rememberPristineDraft, a
     const localResult = await loadDocumentByFileIdWithRecovery(fileId);
     if (disposedRef.current) return null;
     if (localResult.ok) {
-      if (isPristineUntitledDocument(localResult.document, localResult.revision)) {
+      recordUnsupportedFile?.(fileId, Boolean(localResult.readOnlyReason));
+      if (!localResult.readOnlyReason && isPristineUntitledDocument(localResult.document, localResult.revision)) {
         rememberPristineDraft(fileId, localResult.document);
       }
       clearDocumentOpenFailure(fileId);
@@ -119,7 +121,7 @@ export function useDocumentRecovery({ announceRecovery, rememberPristineDraft, a
     // openDocumentOpenFailure で拾う)。
     recordDocumentOpenFailure(fileId, localResult, target?.title);
     return null;
-  }, [announceRecovery, clearDocumentOpenFailure, recordDocumentOpenFailure, rememberPristineDraft]);
+  }, [recordUnsupportedFile, announceRecovery, clearDocumentOpenFailure, recordDocumentOpenFailure, rememberPristineDraft]);
 
   return { documentOpenFailure, documentOpenFailureRef, applyDocumentOpenFailure, clearDocumentOpenFailure, recordDocumentOpenFailure, takeRecordedDocumentOpenFailure, showRecordedDocumentOpenFailure, enterDocumentOpenFailureState, loadWorkspaceDocument };
 }

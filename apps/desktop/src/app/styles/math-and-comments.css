@@ -120,17 +120,6 @@
   }
 }
 
-@keyframes ui-drawer-in {
-  from {
-    opacity: 0;
-    transform: translateY(16px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 @keyframes ui-panel-in-right {
   from {
     opacity: 0;
@@ -174,38 +163,21 @@
 .shape-menu,
 .inline-math-toolbar-popover,
 .color-popover,
-.find-widget,
-.workspace-context-menu {
+.find-widget {
   animation: ui-menu-in 120ms ease both;
   transform-origin: top;
 }
 
 /* --- Modal backdrops and dialogs --- */
 
-.material-library-backdrop,
-.material-add-backdrop,
-.material-edit-backdrop,
-.info-dialog-backdrop,
-.template-gallery-backdrop,
-.workspace-create-backdrop,
 .file-access-backdrop,
 .desktop-settings-overlay {
   animation: ui-fade-in 140ms ease both;
 }
 
-.material-library-dialog,
-.material-add-dialog,
-.material-edit-dialog,
-.info-dialog,
-.template-gallery-dialog,
-.workspace-create-dialog,
 .file-access-dialog,
 .desktop-settings-modal {
   animation: ui-dialog-in 170ms ease both;
-}
-
-.preview-drawer {
-  animation: ui-drawer-in 200ms ease both;
 }
 
 .ai-sidebar-panel {
@@ -233,8 +205,7 @@
 .mcp-proposal-button,
 .report-issue-button,
 .button,
-.workspace-nav-item,
-.workspace-context-menu button {
+.workspace-nav-item {
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
@@ -1834,26 +1805,12 @@
   .shape-menu,
   .color-popover,
   .find-widget,
-  .workspace-context-menu,
-	  .material-library-backdrop,
-	  .material-add-backdrop,
-	  .material-edit-backdrop,
-	  .info-dialog-backdrop,
-	  .template-gallery-backdrop,
-  .workspace-create-backdrop,
   .file-access-backdrop,
   .desktop-settings-overlay,
-	  .material-library-dialog,
-	  .material-add-dialog,
-	  .material-edit-dialog,
-	  .info-dialog,
-	  .template-gallery-dialog,
   .slash-command-popover,
   .slash-command-preview,
-  .workspace-create-dialog,
   .file-access-dialog,
   .desktop-settings-modal,
-  .preview-drawer,
   .outline-resize-handle,
   .ai-sidebar-panel,
   .editor-canvas,

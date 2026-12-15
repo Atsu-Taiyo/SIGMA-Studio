@@ -1,3 +1,4 @@
+import { classifyFigureIssues, importedFigureSource } from "@/lib/figure-compatibility";
 import { splitFileName } from "@/lib/file-name";
 import { createBlankDocument } from "@/lib/blank-document";
 import { DEFAULT_DOCUMENT_TITLE, resolveDocumentTitle } from "@/lib/document-title";
@@ -39,6 +40,7 @@ export const WORKSPACE_STATE_KEY = "state";
 export const BROWSER_LIBRARY_LABEL = "IndexedDB: sigma-studio/library";
 
 export interface StoredDocumentRecord {
+  unsupportedSource?: string;
   fileId: string;
   document: SigmaDocument;
   updatedAt: string;
@@ -170,6 +172,7 @@ export async function createFileFromDocument(
   tx: BrowserStoreTransaction,
   library: LibraryRecord,
   input: {
+    unsupportedSource?: string;
     document: SigmaDocument;
     workspaceId?: string | null;
     folderId?: string | null;
@@ -207,6 +210,7 @@ export async function createFileFromDocument(
 
   await tx.put("documents", row.fileId, {
     fileId: row.fileId,
+    ...(input.unsupportedSource === undefined ? {} : { unsupportedSource: importedFigureSource(input.unsupportedSource, document) }),
     document,
     updatedAt: row.updatedAt,
   } satisfies StoredDocumentRecord);
@@ -242,7 +246,7 @@ export function loadStoredDocument(
   if (!record) {
     return { ok: false, error: tWorkspace("error.materialMissing"), failureKind: "missing", title };
   }
-  const recovered = recoverSigmaDocument(record.document);
+  const recovered = recoverSigmaDocument(record.unsupportedSource ? JSON.parse(record.unsupportedSource) : record.document);
   if (!recovered.ok) {
     return { ...recovered, failureKind: "schema", title };
   }
@@ -250,6 +254,6 @@ export function loadStoredDocument(
     ok: true,
     document: ensurePageLayout(recovered.document),
     revision,
-    recoveryIssues: recovered.issues,
+    ...classifyFigureIssues(recovered.issues),
   };
 }

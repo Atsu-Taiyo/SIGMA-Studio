@@ -453,18 +453,19 @@
   margin-bottom: 0;
 }
 
-/* A pixel-clipped slice of an over-tall block: the outer box fixes the slice
-   height and clips (overflow:hidden, set inline), while the inner wrapper renders
-   the full block and is shifted up by a negative margin (also inline) so each
-   slice shows the next vertical window of the same content. */
+/* A pixel-clipped slice of an over-tall block: the outer box has the slice height
+   (inline) and clips; the inner wrapper holds the full block, shifted up by a
+   negative margin (inline) to show the next vertical window of the content. */
 
 .print-block-slice {
   position: relative;
+  display: flow-root;
   box-sizing: border-box;
   width: 100%;
 }
 
-.print-block-slice-inner > * {
+.print-block-slice > .print-block-slice-inner > *,
+.print-block-slice > .print-block-slice-inner > .print-list > li:first-child > [data-sigma-doc-list-item-text] {
   margin-top: 0;
 }
 
@@ -1358,13 +1359,12 @@ u:has(.math-preview) * {
 .print-page-content-layer {
   position: absolute;
   top: var(--print-margin-top);
-  right: calc(var(--print-margin-right) + 1px);
+  right: calc(var(--print-margin-right) + var(--print-content-side-inset, 1px));
   bottom: var(--print-margin-bottom);
-  left: calc(var(--print-margin-left) + 1px);
+  left: calc(var(--print-margin-left) + var(--print-content-side-inset, 1px));
   z-index: 1;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
   color: var(--text-primary);
   font-size: var(--editor-font-size, var(--doc-font-size));
   line-height: 1.78;
@@ -1372,7 +1372,7 @@ u:has(.math-preview) * {
 
 .print-page-columns {
   display: grid;
-  grid-template-columns: repeat(var(--print-column-count, 1), minmax(0, 1fr));
+  grid-template-columns: repeat(var(--print-column-count, 1), var(--print-column-width));
   column-gap: var(--print-column-gap, 0mm);
   flex: 1;
   min-height: 0;
@@ -1380,13 +1380,34 @@ u:has(.math-preview) * {
 
 .print-page-column {
   min-width: 0;
-  overflow: hidden;
+  min-height: 0;
 }
 
+/* 切るのは縦だけ。横は編集画面と同じくはみ出して見せる (Safari 15 までは横も切る)。 */
+.print-page-content-layer,
+.print-page-column,
+.print-block-slice {
+  overflow: hidden;
+  overflow: visible clip;
+}
+
+/* 長い数式は隣の段に重なるので、段の右端で切る。1px は枠の線のゆとり。 */
+.print-page-column:has(.inline-math-node) {
+  clip-path: inset(-1px -1px -1px -100vw);
+}
+
+/* 段に入りきらない語の折り返し。測る層と描く層で同じにする。 */
+.print-page-content-layer,
+.print-measure-layer {
+  overflow-wrap: anywhere;
+}
+
+/* ページと同じ幅の箱。中はページの本文の層と同じ位置で、段も同じ幅の式で組む。 */
 .print-measure-layer {
   position: absolute;
   top: 0;
   left: -100000px;
+  width: var(--print-page-width);
   z-index: -1;
   visibility: hidden;
   color: var(--text-primary);
@@ -1401,8 +1422,18 @@ u:has(.math-preview) * {
   pointer-events: none;
 }
 
-.print-measure-column {
-  width: var(--print-measure-column-width);
+.print-measure-content {
+  position: absolute;
+  right: calc(var(--print-margin-right) + var(--print-content-side-inset, 1px));
+  left: calc(var(--print-margin-left) + var(--print-content-side-inset, 1px));
+}
+
+.print-measure-unit {
+  width: var(--print-column-width);
+}
+
+.print-measure-unit.is-full-span {
+  width: 100%;
 }
 
 .print-page-overlay-layer {
@@ -1498,7 +1529,7 @@ h2.print-heading {
   font-size: inherit;
 }
 
-/* `(1)`・`(a)`・`(i)` 形式の番号マーカー。SigmaDoc 側は listType: "ordered" + markerStyle のままで、
+/* `(1)`・`(a)`・`(i)`・`①` 形式の番号マーカー。SigmaDoc 側は listType: "ordered" + markerStyle のままで、
    見え方だけがここで決まる。編集中の ProseMirror・静的描画・印刷/PDF・埋め込みビューアは
    すべてこのファイルを読むので、マーカーの出典はこの 1 箇所だけにする。 */
 @counter-style sigma-doc-paren-decimal {
@@ -1531,14 +1562,28 @@ h2.print-heading {
   suffix: ") ";
 }
 
+/* ①〜㊿。Unicode の丸数字は 50 までなので、51 以降は fallback の decimal で丸の無い `51 ` になる
+   (fallback でも前後の記号はこの形式のもの。`orderedListMarkerText` も同じ字を出す)。 */
+@counter-style sigma-doc-circled-decimal {
+  system: fixed;
+  symbols:
+    "①" "②" "③" "④" "⑤" "⑥" "⑦" "⑧" "⑨" "⑩"
+    "⑪" "⑫" "⑬" "⑭" "⑮" "⑯" "⑰" "⑱" "⑲" "⑳"
+    "㉑" "㉒" "㉓" "㉔" "㉕" "㉖" "㉗" "㉘" "㉙" "㉚"
+    "㉛" "㉜" "㉝" "㉞" "㉟" "㊱" "㊲" "㊳" "㊴" "㊵"
+    "㊶" "㊷" "㊸" "㊹" "㊺" "㊻" "㊼" "㊽" "㊾" "㊿";
+  suffix: " ";
+}
+
 ol[data-list-marker="paren"] { list-style-type: sigma-doc-paren-decimal; }
 ol[data-list-marker="parenLowerAlpha"] { list-style-type: sigma-doc-paren-lower-alpha; }
 ol[data-list-marker="parenUpperAlpha"] { list-style-type: sigma-doc-paren-upper-alpha; }
 ol[data-list-marker="parenLowerRoman"] { list-style-type: sigma-doc-paren-lower-roman; }
 ol[data-list-marker="parenUpperRoman"] { list-style-type: sigma-doc-paren-upper-roman; }
+ol[data-list-marker="circled"] { list-style-type: sigma-doc-circled-decimal; }
 
 /* 字下げ = 項目の文字が始まる線。マーカーはその左にぶら下がる (右端が線に揃う)。
-   既定はマーカーの左端が本文の左端に揃う幅で、`defaultListIndentEm` と同じ値。
+   既定はマーカーの左端が本文の左端に揃う幅で、`defaultListIndentEm` と同じ値 (`①` は `ol` の 1.25em のまま)。
    `ListNode.indentEm` があればインラインの `--sigma-doc-list-indent` が勝つ。
    上下の余白は段落と同じ: リスト自身は 0 で、項目の段落の 2px が前後の段落と相殺する。 */
 ul { --sigma-doc-list-default-indent: 1em; }
@@ -1795,20 +1840,6 @@ li[data-list-marker-typography]::marker {
   column-gap: var(--problem-number-gap, var(--doc-problem-number-gap));
 }
 
-.print-problem-area-fragment .print-problem-area-content.with-number {
-  display: block;
-}
-
-.print-problem-area-fragment .print-problem-number {
-  position: absolute;
-  z-index: 2;
-}
-
-.print-problem-area-fragment .print-problem-area-content.with-number .print-problem-area-body > :first-child {
-  box-sizing: border-box;
-  padding-left: calc(var(--problem-number-width, var(--doc-problem-number-width)) + var(--problem-number-gap, var(--doc-problem-number-gap)));
-}
-
 .print-problem-number {
   display: inline-flex;
   align-items: center;
@@ -1841,6 +1872,12 @@ li[data-list-marker-typography]::marker {
   padding-bottom: calc(max(0px, calc(var(--problem-number-text-offset-y, 0px) * -2)));
 }
 
+/* 続きの断片。番号は見せず、列の幅だけを残す。 */
+.print-problem-number.is-continued {
+  height: 0;
+  visibility: hidden;
+}
+
 .print-problem-area-body {
   min-width: 0;
 }
@@ -1863,71 +1900,6 @@ li[data-list-marker-typography]::marker {
 
 .print-layout-section > * {
   break-inside: avoid;
-}
-
-.print-image {
-  margin: var(--doc-figure-margin);
-  text-align: center;
-  break-inside: avoid;
-}
-
-.print-image img {
-  display: block;
-  width: var(--image-width);
-  max-width: 100%;
-  margin-inline: auto;
-}
-
-.print-image.align-left img {
-  margin-left: 0;
-  margin-right: auto;
-}
-
-.print-image.align-right img {
-  margin-left: auto;
-  margin-right: 0;
-}
-
-.print-image figcaption {
-  margin-top: var(--doc-figure-caption-gap);
-  color: var(--doc-figure-caption);
-  font-size: 11px;
-}
-
-.print-image-missing {
-  display: grid;
-  place-items: center;
-  min-height: 90px;
-  border: 1px dashed var(--doc-image-missing-border);
-  color: var(--doc-image-missing-text);
-}
-
-.print-graph2d {
-  margin: var(--doc-figure-margin);
-  text-align: center;
-  break-inside: avoid;
-}
-
-.print-graph2d .graph2d-svg {
-  width: var(--graph-width);
-  max-width: 100%;
-  margin-inline: auto;
-}
-
-.print-graph2d.align-left .graph2d-svg {
-  margin-left: 0;
-  margin-right: auto;
-}
-
-.print-graph2d.align-right .graph2d-svg {
-  margin-left: auto;
-  margin-right: 0;
-}
-
-.print-graph2d figcaption {
-  margin-top: var(--doc-figure-caption-gap);
-  color: var(--doc-figure-caption);
-  font-size: 11px;
 }
 
 /* 静的図形はviewerと共有する。選択・操作用クロームはglobals.cssに置く。 */
@@ -2502,11 +2474,46 @@ u:has(.math-preview) .inline-math-node {
   line-height: 1.78;
 }
 
-/* 1 行に収まらない式は、ページではなくその段落の中で横に送る (スマホ幅でも本文ははみ出さない)。 */
-.sigma-doc-flow :is(.print-paragraph, .print-heading, .print-list) {
+/* 1 行に収まらない式は、ページではなく段落の中で横に送る。 */
+.sigma-doc-flow :is(.print-paragraph, .print-heading) {
   max-width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: auto hidden;
+}
+
+/* リストは式だけを送る (リストごと送ると左の番号が切れる)。 */
+.sigma-doc-flow .print-list {
+  contain: layout;
+  overflow-wrap: anywhere;
+}
+
+.sigma-doc-flow .print-list .inline-math-node {
+  display: inline-flex;
+  min-width: 0;
+}
+
+.sigma-doc-flow .print-list :is(.inline-math-node, .boxed-text, .sigma-underline-run) {
+  max-width: calc(100% - 0.6em);
+}
+
+.sigma-doc-flow .print-list :is(.boxed-text, .sigma-underline-run) :is(.inline-math-node, .boxed-text) {
+  max-width: 100%;
+}
+
+.sigma-doc-flow .print-list .math-preview {
+  --math-ink-room: 0.3em;
+  overflow: auto hidden;
+  margin: calc(-1 * var(--math-ink-room));
+  padding: var(--math-ink-room);
+}
+
+/* 縦を隠すと、数式の箱から少し出る字 (根号の先・分母) が欠けるので、箱の外に余白を取る。下線・囲みの中の
+   数式では、その線の外に取る。 */
+.sigma-doc-flow :is(.inline-math-node, .sigma-underline-run:has(.math-preview), .boxed-text:has(.math-preview)) {
+  margin-block: var(--doc-underline-math-padding-bottom);
+}
+
+.sigma-doc-flow :is(.sigma-underline-run, .boxed-text) :is(.inline-math-node, .boxed-text) {
+  margin-block: 0;
 }
 
 /* 書き込み用の空き (問題の最小の高さ) は紙に書くためのもの。画面で読む流す形では取らない。 */

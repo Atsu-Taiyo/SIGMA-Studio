@@ -24,15 +24,15 @@ description: "見出し・段落・箇条書き・数式・囲み枠・コード
 ## 新しい本文（insert_content）
 
 - `targetId` はそのブロックの後ろに入る。文書の末尾は `END_OF_DOCUMENT`。問題の中の段落の直後なら、その段落IDを `targetId` にして `area` は付けない。問題エリアの末尾へ足すときだけ `area`（lead / prompt / solution / hints）を指定する。ホワイトボードでは使えない（文字は `insert_shape` の kind を text にする）。
-- **Markdown が基本**（`content.format` が markdown）。段落・見出し（`#` `##` `###`）・入れ子リスト・コードの囲み・太字・斜体・`$...$` / `$$...$$` の数式が構造になる。ドル記号そのものは `\$` と書く。表・リンク・画像・引用・インラインのコードは構造にならないので使わない。
+- **Markdown が基本**（`content.format` が markdown）。段落・見出し（`#` `##` `###`）・入れ子リスト・コードの囲み・太字・斜体・`$...$` / `$$...$$` の数式が構造になる。行頭の `(1) ` `① ` は、その形の番号付きリストになる（番号を本文に書かない）。ドル記号そのものは `\$` と書く。表・リンク・画像・引用・インラインのコードは構造にならないので使わない。
 - 囲み枠・フォントや文字サイズ・改ページを付けたいときは blocks（`content.format` が blocks）。
   - 段落 `{"type":"paragraph","runs":["式 ",{"type":"math","tex":"x^2+1"},"を考える。"]}`（`align` `lineHeight` `fontFamily` `fontSize` も指定できる）
   - 新しく作るブロックや数式のIDはアプリが付ける（`id` を書いても使われない）。作ったものを後で指すときは、結果の `toolResult.changedIds` にあるIDを使う。
   - 見出し `{"type":"heading","level":2,"text":"…"}`（level は 1〜3）
-  - リスト `{"type":"list","listType":"ordered","markerStyle":"paren","items":["…","…"]}`（`markerStyle` は decimal・paren `(1)`・parenLowerAlpha `(a)`・parenLowerRoman `(i)` など。入れ子は項目の `nested`、項目内の続きは `continuations`）
+  - リスト `{"type":"list","listType":"ordered","markerStyle":"paren","items":["…","…"]}`（`markerStyle` は decimal・paren `(1)`・parenLowerAlpha `(a)`・parenLowerRoman `(i)`・circled `①`（51 以降は丸の無い数字）など。入れ子は項目の `nested`、項目内の続きは `continuations`）
   - 囲み枠 `{"type":"boxBlock","styleId":"itembox","title":"ポイント","blocks":[…]}`
   - コード `{"type":"codeBlock","language":"python","text":"…"}`
-  - 改ページ `pagination:{"break":true}`（段組みでは改段）
+  - 改ページ `pagination:{"break":true}`（文書全体の段組みでは改段。独立した複数段の layoutSection は sigma-page-layout を参照）
 - 囲み枠の `styleId`: `fancybox` `itembox` `tcolorbox` `tcolorbox-note` `doublebox` `shadebox` `leftbar` `dashedbox` `ruledbox` `screenbox` `ovalbox` `cornerbox`。定義・公式・注意には `itembox` か `tcolorbox-note`、強調の帯には `leftbar` などが素直。単純な枠付き本文を図形で作らない。
 
 ## 数式
@@ -50,8 +50,10 @@ description: "見出し・段落・箇条書き・数式・囲み枠・コード
   - `{"type":"activeSelection"}`（選択範囲）／`{"type":"block","blockId"}`（段落全体）
   元のフォント・ptサイズ・太字・色・囲みと、範囲外の内容は保たれる。
 - 書式だけの変更は同じ patch の中で `format_inline`（`style` に `fontFamilyToken` の body / sans / mincho / m-plus-1p、`fontSizePt`、`boxed`）。文字サイズは **pt** で、pxへ換算しない。`activeSelection` は本文の選択を優先し、無ければ選択中の text / callout 図形へ適用される。
+- 文字から別の教材へリンクするときも `format_inline`。`{"op":"format_inline","target":{"type":"text","blockId","text":"鉄則1"},"style":{"reference":{"kind":"document","id":"教材のfileId"}}}` で、指定した文字だけに付く。外すときは `"reference":null`。文字とほかの書式は変わらない。
+- 前の文と先頭から同じ文字、末尾から同じ文字の参照と書式は、書かなくても残る。その間の文字にあった参照は、新しい文字の `runs` に `reference` を書かなければ、示して止まる。残すなら書き、参照のない所だけを直すなら `replace_text` で範囲を絞り、外してよいなら `discardFormatting:true` を付けて送り直す。間の文字の書式では止まらず、返事の「消えた書式」に出る。同じ教材への参照を別の文字に付け替えたときは、「リンクを付け替えました」と出る。違っていれば付け直す。
 - 段落のrun構造やページ指定を組み替えるなら `edit.action` を update。ID・type・見出しlevel・指定しない項目は保たれる。
-- ブロックの種類そのものを変えるとき（段落→箱など）だけ `replace_structure`。先に `get_blocks` か `get_edit_context` で完全な現在値を読み、同じ id / type と変えない項目を保って渡す。これは patch ではない。
+- 専用の操作で扱えない構造変更（複数段の先頭 ID の変更など）に限り `replace_structure`。先に `get_blocks` か `get_edit_context` で完全な現在値を読み、同じ id / type と変えない項目を保って渡す。これは patch ではない。
 
 ## 並べ替え・削除（organize_blocks）
 

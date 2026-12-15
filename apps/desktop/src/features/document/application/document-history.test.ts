@@ -43,6 +43,19 @@ describe("DocumentHistoryController", () => {
     expect(history.redoDepth).toBe(1);
   });
 
+  it("rewrites the states on both sides of the document without adding or dropping a step", () => {
+    const history = new DocumentHistoryController<TestDocument, string>(3);
+    for (const id of ["dropped", "a", "b", "c"]) history.record({ document: { id }, selection: id });
+    const undone = history.undo({ document: { id: "d" }, selection: "d" })!.document;
+    const kept = history.peek("undo")!.document;
+
+    history.amend((document) => document.id === "b" ? document : { id: `${document.id}+` });
+    expect([history.undoDepth, history.redoDepth]).toEqual([2, 1]);
+    expect(history.peek("redo")).toMatchObject({ document: { id: "d+" }, selection: "d" });
+    expect(history.undo({ document: undone, selection: "c" })?.document).toBe(kept);
+    expect(history.undo({ document: kept, selection: "b" })).toMatchObject({ document: { id: "a+" }, selection: "a" });
+  });
+
   it("carries transaction metadata through repeated undo and redo", () => {
     const history = new DocumentHistoryController<TestDocument, null>(10);
     const metadata = {

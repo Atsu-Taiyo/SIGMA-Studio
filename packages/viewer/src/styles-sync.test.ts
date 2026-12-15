@@ -39,12 +39,6 @@ const INTENTIONAL_OVERRIDES: Record<string, string> = {
   ".page-running-overlay-preview": "同上 (ヘッダー/フッターの図形プレビュー)",
   ".print-page-overlay-layer svg": "同上",
   ".page-running-region": "ビューアにはエディタ側の文字色コンテキストが無いので既定色を与える",
-  ".print-list":
-    "ビューア独自のぶら下げ幅。既知の viewer↔PDF パリティ差 (デスクトップ側は UA 既定の 40px) で、"
-    + "揃えるかどうかは別途判断する。ここで外すと viewer のリストが 13.6px ずれる",
-  ".page-running-region :is(ul, ol)":
-    "同上。ヘッダー/フッターの本文が本文レンダラに統合され `.print-list` が付かなくなったので、"
-    + "同じぶら下げ幅を region スコープでも与える (viewer 内で本文とヘッダーが食い違わないように)",
 };
 
 function parse(css: string): Root {
@@ -215,7 +209,8 @@ describe("viewer stylesheet size", () => {
   // (デザインの検査を共有の文書面にも掛けるため)。定義のファイル (約 5.6KB) も手書き分に数え、
   // var() の名前と、要素ごとの教材の設定から求める行の理由つきの例外 (16 行) で約 12KB 増えたので 108KiB へ上げた。
   // 流す形と紙面の値の両方が入って約 109.5KB になったので 112KiB へ上げた。
-  const MAX_AUTHORED_CSS_BYTES = 112 * 1024;
+  // リストの丸数字 (①〜㊿) の @counter-style (印刷・viewer も同じ番号を描く) で約 0.8KB 増えたので 113KiB へ上げた。
+  const MAX_AUTHORED_CSS_BYTES = 113 * 1024;
   const MAX_DIST_CSS_BYTES = 128 * 1024;
 
   it("keeps the authored CSS (viewer + shared document surface and its values) small", () => {

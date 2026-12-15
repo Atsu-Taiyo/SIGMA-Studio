@@ -86,10 +86,10 @@ export function buildRenderUnits(
   headingNumbering?: HeadingNumberingConfig,
   problemDisplay?: ProblemDisplayFilter,
   pinnedLeadingBlockIds: ReadonlyMap<string, readonly string[]> | null = null,
+  problemNumbers: ReadonlyMap<string, number> = getProblemNumberMap(content),
 ): RenderUnit[] {
   const units: RenderUnit[] = [];
   let textRun: TextFlowBlock[] = [];
-  const problemNumbers = getProblemNumberMap(content);
   const headingNumbers = getHeadingNumberMap(content, headingNumbering);
 
   const flushTextRun = () => {

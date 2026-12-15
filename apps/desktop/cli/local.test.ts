@@ -1,0 +1,344 @@
+import { mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ImportSources, publishPortableDocument } from "../electron/portable-document";
+import { runSigma } from "./sigma";
+import { readSkill } from "./skill";
+import { reservedBlocks } from "./pdf-export";
+import * as preview from "./pdf-export";
+
+let directory: string;
+let file: string;
+let revision: number;
+const local = (...args: string[]) => runSigma(["local", ...args]);
+const insert = (...flags: string[]) => local("call", file, "insert_content", "--input", JSON.stringify({
+  expectedRevision: revision, targetId: "END_OF_DOCUMENT", content: { format: "markdown", markdown: "追記 $x^2$" },
+}), ...flags);
+
+beforeEach(async () => {
+  vi.stubEnv("SIGMA_AGENT_TOKEN", undefined);
+  vi.stubEnv("SIGMA_COLLABORATION_URL", "invalid");
+  vi.stubGlobal("fetch", vi.fn(() => { throw new Error("network"); }));
+  directory = await mkdtemp(path.join(os.tmpdir(), "sigma-local-test-"));
+  file = path.join(directory, "教材.sigma");
+  const result = await local("create", file, "--title", "検査");
+  revision = (result!.output as { data: { file: { revision: number } } }).data.file.revision;
+});
+afterEach(async () => {
+  const requests = vi.mocked(fetch).mock.calls.length;
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  await rm(directory, { recursive: true, force: true });
+  expect(requests).toBe(0);
+});
+
+it("accepts the bundled skill's first problem on a new document", async () => {
+  const start = (await readSkill()).split("## 手元の .sigma")[0];
+  expect(start.split("\n").slice(0, 45).join("\n")).toMatch(/targetId[\s\S]+spaceAfterPx[\s\S]+local fit[\s\S]+local check[\s\S]+画像/);
+  const input = JSON.parse(start.split("call('edit_problem',")[1].split(")\n")[0]);
+  const result = await local("call", file, "edit_problem", "--input", JSON.stringify({ ...input, expectedRevision: revision }));
+  expect(result).toMatchObject({ output: { ok: true } });
+  const saved = await readFile(file, "utf8");
+  const doc = JSON.parse(saved);
+  expect(doc.content[1]).toMatchObject({
+    type: "problem", frame: { enabled: true },
+    prompt: [{ type: "list", listType: "ordered", markerStyle: "paren", items: [
+      { children: expect.arrayContaining([expect.objectContaining({ type: "mathInline", tex: "x+2=5" })]) },
+      { children: expect.arrayContaining([expect.objectContaining({ type: "mathInline", tex: "x^2" })]) },
+    ] }],
+    solution: [{ type: "heading", children: [{ text: "解法" }] }, { type: "list", listType: "ordered" },
+      { type: "paragraph", children: [{ text: "答のまとめ" }] }],
+  });
+  doc.content.push({ id: "p_extra", type: "paragraph", children: [{ type: "text", text: "" }] });
+  expect(reservedBlocks(doc)).toEqual([doc.content[0].id, doc.content[2].id]);
+  expect(await local("check", file)).toMatchObject({ output: { ok: true, data: { warnings: [] } } });
+});
+
+it("warns without blocking on plain text equations, including styled runs and list items", async () => {
+  const doc = JSON.parse(await readFile(file, "utf8"));
+  const t = (text: string) => ({ type: "text", text });
+  doc.content = [
+    { id: "question", type: "paragraph", children: [t("式 x+"), { ...t("2=5"), marks: ["bold"] }, t(" を解く。")] },
+    { id: "list", type: "list", listType: "ordered", items: [{ id: "part", type: "listItem", children: [t("x^2 を求める。")] }] },
+    { id: "prose", type: "paragraph", children: [t("A4 2024-04-01 C++ abc=123 3×4 https://example.com/?x=3")] },
+    { id: "code", type: "codeBlock", children: [t("x=3")] },
+    { id: "ambiguous", type: "paragraph", children: [t("ファイル名には x=3 と書く。")] },
+  ];
+  await writeFile(file, JSON.stringify(doc));
+  const result = await local("check", file);
+  expect(result?.exitCode ?? 0).toBe(0);
+  expect(result).toMatchObject({ output: { ok: true, data: { issues: [], warnings: [
+    { code: "PLAIN_TEXT_MATH", id: "question", offset: 2, text: "x+2=5" },
+    { code: "PLAIN_TEXT_MATH", id: "part", offset: 0, text: "x^2" },
+    { code: "PLAIN_TEXT_MATH", id: "ambiguous", text: "x=3" },
+  ] } } });
+});
+
+it("only checks blank paragraphs in solutions included in the output profile", async () => {
+  await local("call", file, "edit_problem", "--input", JSON.stringify({ expectedRevision: revision,
+    edit: { action: "create", targetId: "END_OF_DOCUMENT", prompt: ["問題"], solution: ["解説"] } }));
+  const doc = JSON.parse(await readFile(file, "utf8"));
+  doc.content[1].solution.push({ id: "trailing", type: "paragraph", children: [{ type: "text", text: "" }] });
+  await writeFile(file, JSON.stringify(doc));
+  const mock = vi.spyOn(preview, "renderDocumentPreview").mockResolvedValue({
+    pageCount: 1, pageWidthMm: 210, pageHeightMm: 297, inspection: { issues: [], blocks: [], shapes: [] },
+  });
+  try {
+    expect(await local("check", file, "--paper", "--output-profile", "teacher")).toMatchObject({
+      exitCode: 1, output: { data: { issues: [{ code: "blank", id: "trailing" }] } },
+    });
+    expect(await local("check", file, "--paper", "--output-profile", "student")).toMatchObject({
+      output: { ok: true, data: { issues: [] } },
+    });
+  } finally { mock.mockRestore(); }
+});
+
+it("reloads a two-column solution with a graph and variation table anchored to its paragraphs", async () => {
+  const edit = async (name: string, args: object) => {
+    const result = await local("call", file, name, "--input", JSON.stringify({ expectedRevision: revision, ...args }));
+    expect(result, JSON.stringify(result?.output)).toMatchObject({ output: { ok: true } });
+    revision = (result!.output as { data: { revision: number } }).data.revision;
+    return JSON.parse(await readFile(file, "utf8"));
+  };
+  const doc = await edit("edit_problem", { edit: { action: "create", targetId: "END_OF_DOCUMENT",
+    prompt: ["関数の増減を調べよ。"], frame: { enabled: true }, solution: [
+      { type: "heading", level: 2, text: "解法" },
+      { type: "paragraph", text: "増減表", spaceAfterPx: 140 },
+      { type: "paragraph", text: "グラフ", spaceAfterPx: 200, pagination: { break: true } },
+    ] } });
+  const [, table, graph] = doc.content[1].solution;
+  const columns = await edit("update_column_layout", { scope: "blocks", blockIds: [table.id, graph.id], columnCount: 2 });
+  expect(columns.content[1].solution[1]).toMatchObject({ type: "layoutSection" });
+  const badGraph = await local("call", file, "insert_graph", "--input", JSON.stringify({
+    expectedRevision: revision, targetId: graph.id, kind: "cartesian", curves: [{ expr: "x^2" }],
+  }));
+  expect(badGraph).toMatchObject({ exitCode: 1, output: { error: { code: "INVALID_INPUT", nextAction: expect.stringContaining("local tools insert_graph") } } });
+  await edit("insert_table", { targetId: table.id, kind: "variation", criticalPoints: ["0"], intervalSigns: ["-", "+"],
+    trends: ["down", "up"], criticalValues: ["0"], w: 260, h: 100 });
+  const result = await edit("insert_graph", { targetId: graph.id, kind: "cartesian", w: 225, h: 155,
+    viewBox: { xMin: "-2", xMax: "2", yMin: "-1", yMax: "4" }, curves: [{ id: "curve1", expr: "x^2", mode: "yOfX" }] });
+  expect(result.pageLayout.overlay.overlaySnapshot.shapes).toEqual(expect.arrayContaining([
+    expect.objectContaining({ type: "tableShape", anchor: expect.objectContaining({ blockId: table.id }) }),
+    expect.objectContaining({ type: "graph2dShape", anchor: expect.objectContaining({ blockId: graph.id }) }),
+  ]));
+  const [tableShape, graphShape, label] = result.pageLayout.overlay.overlaySnapshot.shapes;
+  const mock = vi.spyOn(preview, "renderDocumentPreview").mockResolvedValueOnce({
+    pageCount: 1, pageWidthMm: 210, pageHeightMm: 297, inspection: {
+      issues: [], blocks: [
+        { id: table.id, page: 1, left: 60, width: 300, textBottom: 130 },
+        { id: graph.id, page: 1, left: 380, width: 300, textBottom: 130 },
+      ], shapes: [
+        { id: tableShape.id, page: 1, x: 60, y: 124, left: 60, right: 320, top: 124 },
+        { id: graphShape.id, page: 1, x: 380, y: 124, left: 380, right: 605, top: 124 },
+        { id: label.id, page: 1, x: 370, y: 120, left: 370, right: 385, top: 120 },
+      ],
+    },
+  });
+  try {
+    expect(await local("fit", file, "--revision", String(revision))).toMatchObject({ output: { ok: true } });
+    const updated = JSON.parse(await readFile(file, "utf8")).pageLayout.overlay.overlaySnapshot.shapes;
+    expect(updated[0].anchor).toMatchObject({ dy: 38, dx: 0 });
+    expect(updated[1].anchor).toMatchObject({ dy: 42, dx: 10 });
+    const missing = () => mock.mockResolvedValueOnce({
+      pageCount: 1, pageWidthMm: 210, pageHeightMm: 297, inspection: {
+        issues: [], blocks: [{ id: graph.id, page: 1, left: 380, width: 300 }], shapes: [],
+      },
+    });
+    missing();
+    expect(await local("check", file, "--paper")).toMatchObject({ output: { data: {
+      issues: expect.arrayContaining([expect.objectContaining({ code: "clip", page: 1, id: graphShape.id, otherId: graph.id })]),
+    } } });
+    missing();
+    expect(await local("check", file, "--paper", "--output-profile", "student")).toMatchObject({ output: { data: {
+      issues: expect.not.arrayContaining([expect.objectContaining({ code: "clip" })]),
+    } } });
+  } finally {
+    mock.mockRestore();
+  }
+}, 30000);
+
+it("guides a local problem author away from nested boxes and places SVG in reserved space", async () => {
+  const help = JSON.stringify((await local("tools", "edit_problem"))?.output);
+  expect(help).not.toContain("Pass expectedRevision and your runId");
+  expect(help).toContain("boxBlock");
+  const targetId = "END_OF_DOCUMENT";
+  const rejected = await local("call", file, "edit_problem", "--input", JSON.stringify({
+    expectedRevision: revision, edit: { action: "create", targetId, prompt: ["問題"],
+      solution: [{ type: "boxBlock", styleId: "fancybox", blocks: ["解法"] }] },
+  }));
+  expect(rejected).toMatchObject({ exitCode: 1, output: { error: { nextAction: expect.stringContaining("heading") } } });
+  const created = await local("call", file, "edit_problem", "--input", JSON.stringify({
+    expectedRevision: revision, edit: { action: "create", targetId, prompt: ["問題"],
+      solution: [{ type: "heading", level: 2, text: "解法" }, { type: "paragraph", text: "図1", spaceAfterPx: 150 }] },
+  }));
+  const block = JSON.parse(await readFile(file, "utf8")).content[1].solution[1];
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 80"><rect x="5" y="5" width="30" height="20"/></svg>';
+  const added = await local("call", file, "insert_svg_image", "--input", JSON.stringify({
+    expectedRevision: (created!.output as { data: { revision: number } }).data.revision, targetId: block.id, w: 100, svg,
+  }));
+  expect(added?.output).toMatchObject({ ok: true });
+  const [image] = JSON.parse(await readFile(file, "utf8")).pageLayout.overlay.overlaySnapshot.shapes;
+  expect(image.anchor).toMatchObject({ blockId: block.id, dx: 0, dy: 24 });
+}, 30000);
+
+it("runs the public MCP tools offline, writes once, reloads and refuses stale edits", async () => {
+  expect(await local("tools", "insert_graph3d")).toMatchObject({ output: { tool: { name: "insert_graph3d" } } });
+  const before = await readFile(file, "utf8");
+  expect(await insert("--dry-run")).toMatchObject({ output: { ok: true, data: { draft: expect.any(Object) } } });
+  expect(await readFile(file, "utf8")).toBe(before);
+  expect(await insert()).toMatchObject({ output: { ok: true, data: { revision: expect.any(Number) } } });
+  const saved = await readFile(file, "utf8");
+  expect(saved).toContain("追記");
+  expect(JSON.stringify(await local("read", file, "--full"))).toContain("追記");
+  expect(await local("check", file)).toMatchObject({ output: { ok: true } });
+  expect(await insert()).toMatchObject({ exitCode: 1, output: { error: { code: "REVISION_MISMATCH" } } });
+  expect(await readFile(file, "utf8")).toBe(saved);
+});
+
+// A file this CLI stripped would pass `create --from` without a trace of what it held.
+it("never writes back a material that holds a field this CLI does not know", async () => {
+  const doc = JSON.parse(await readFile(file, "utf8"));
+  doc.content = [{ id: "p_1", type: "paragraph", spaceAfterPx: 200, children: [{ type: "text", text: "本文" }], addedLater: "keep" }];
+  const bytes = JSON.stringify(doc);
+  await writeFile(file, bytes);
+  const read = await local("read", file);
+  expect(read).toMatchObject({ output: { ok: true } });
+  revision = Number(/"revision":(\d+)/.exec(JSON.stringify(read!.output))![1]);
+  const unsupported = { code: "DOCUMENT_UNSUPPORTED", details: { problems: ["content[0].addedLater"], problemCount: 1 } };
+  expect(await insert()).toMatchObject({ exitCode: 1, output: { ok: false, error: unsupported } });
+  expect(await insert("--dry-run")).toMatchObject({ exitCode: 1, output: { ok: false, error: unsupported } });
+  await expect(local("fit", file, "--revision", String(revision))).rejects.toMatchObject(unsupported);
+  await expect(local("image", file, "figure.png", "--revision", String(revision), "--input", '{"targetId":"p_1"}')).rejects.toMatchObject(unsupported);
+  const copy = path.join(directory, "写し.sigma");
+  await expect(local("create", copy, "--input-file", file)).rejects.toMatchObject(unsupported);
+  expect(await readFile(file, "utf8")).toBe(bytes);
+  expect(await readdir(directory)).toEqual([path.basename(file)]);
+  expect(await local("check", file)).toMatchObject({ output: { ok: true } });
+});
+
+it("writes it without the field only when told to, and says where the field was", async () => {
+  const doc = JSON.parse(await readFile(file, "utf8"));
+  doc.content = [{ id: "p_1", type: "paragraph", children: [{ type: "text", text: "本文" }], addedLater: "keep" }];
+  const bytes = JSON.stringify(doc);
+  await writeFile(file, bytes);
+  const read = JSON.stringify((await local("read", file))!.output);
+  revision = Number(/"revision":(\d+)/.exec(read)![1]);
+  expect(await insert()).toMatchObject({ output: { error: { nextAction: expect.stringMatching(/新しい版[\s\S]+--allow-loss/) } } });
+  const lost = { ok: true, data: { lostFields: ["content[0].addedLater"], warnings: [expect.stringContaining("data.lostFields")] } };
+
+  expect(await insert("--dry-run", "--allow-loss")).toMatchObject({ output: { ...lost, data: { ...lost.data, draft: expect.any(Object) } } });
+  const fitted = await local("fit", file, "--revision", String(revision), "--allow-loss");
+  expect(fitted).toMatchObject({ output: { ok: true, data: { changed: false } } });
+  expect(JSON.stringify(fitted)).not.toContain("lostFields");
+  expect(await readFile(file, "utf8")).toBe(bytes);
+
+  const copy = path.join(directory, "写し.sigma");
+  expect(await local("create", copy, "--input-file", file, "--allow-loss")).toMatchObject({ output: lost });
+  const png = path.join(directory, "image.png");
+  await writeFile(png, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+KDvprgAAAABJRU5ErkJggg==", "base64"));
+  expect(await local("image", file, png, "--revision", String(revision), "--input", '{"targetId":"p_1","w":80,"h":80}', "--allow-loss")).toMatchObject({ output: lost });
+  await writeFile(file, bytes);
+  expect(await insert("--allow-loss")).toMatchObject({ output: lost });
+  for (const name of [file, copy]) {
+    const saved = await readFile(name, "utf8");
+    expect(saved).toContain("本文");
+    expect(saved).not.toContain("addedLater");
+  }
+  revision = Number(/"revision":(\d+)/.exec(JSON.stringify((await local("read", file))!.output))![1]);
+  const again = await insert("--allow-loss");
+  expect(again).toMatchObject({ output: { ok: true } });
+  expect(JSON.stringify(again)).not.toContain("lostFields");
+});
+
+it("names every field before any of them is given up", async () => {
+  const doc = JSON.parse(await readFile(file, "utf8"));
+  doc.content = Array.from({ length: 13 }, (_, index) => ({ id: `p_${index}`, type: "paragraph", children: [{ type: "text", text: "本文" }], addedLater: index }));
+  const bytes = JSON.stringify(doc);
+  await writeFile(file, bytes);
+  revision = Number(/"revision":(\d+)/.exec(JSON.stringify((await local("read", file))!.output))![1]);
+  const problems = Array.from({ length: 13 }, (_, index) => `content[${index}].addedLater`);
+  const unsupported = {
+    code: "DOCUMENT_UNSUPPORTED", message: expect.stringContaining("13件"), nextAction: expect.stringMatching(/error\.details\.problems[\s\S]+すべて[\s\S]+--allow-loss/),
+    details: { problems, problemCount: 13 },
+  };
+  for (const flags of [[], ["--dry-run"]]) expect(await insert(...flags)).toMatchObject({ exitCode: 1, output: { error: unsupported } });
+  await expect(local("fit", file, "--revision", String(revision))).rejects.toMatchObject(unsupported);
+  await expect(local("image", file, "figure.png", "--revision", String(revision), "--input", '{"targetId":"p_1"}')).rejects.toMatchObject(unsupported);
+  await expect(local("create", path.join(directory, "写し.sigma"), "--input-file", file)).rejects.toMatchObject(unsupported);
+  expect(await readFile(file, "utf8")).toBe(bytes);
+  expect(await insert("--allow-loss")).toMatchObject({ output: { ok: true, data: { lostFields: problems } } });
+});
+
+it("takes --allow-loss only where a material of this computer is written", async () => {
+  for (const args of [["read", file], ["check", file], ["tools"], ["pdf", file, "a.pdf"], ["preview", file, "--png-dir", "pages"]]) {
+    await expect(local(...args, "--allow-loss"), args[0]).rejects.toMatchObject({ code: "INVALID_INPUT" });
+  }
+  for (const args of [["create", "演習", "--from", file], ["call", "create_shared_document", "--input", "{}"], ["call", "edit_text"], ["mcp"]]) {
+    expect(await runSigma([...args, "--allow-loss"]), args[0]).toMatchObject({ exitCode: 1, output: { error: { code: "INVALID_INPUT", message: expect.stringContaining("共有教材") } } });
+  }
+});
+
+it.each([
+  ["in place of", {}],
+  ["beside", { overlaySnapshot: { version: 1, shapes: [], assets: {} } }],
+])("edits and copies a material of before 2026-08, with a drawing %s the figures", async (_, figures) => {
+  const doc = JSON.parse(await readFile(file, "utf8"));
+  doc.pageLayout.overlay = { ...figures, previewSvg: "<svg/>", updatedAt: "2026-07-01T00:00:00.000Z" };
+  await writeFile(file, JSON.stringify(doc));
+  const copy = path.join(directory, "写し.sigma");
+  expect(await local("create", copy, "--input-file", file)).toMatchObject({ output: { ok: true } });
+  revision = Number(/"revision":(\d+)/.exec(JSON.stringify((await local("read", file))!.output))![1]);
+  expect(await insert()).toMatchObject({ output: { ok: true } });
+  for (const name of [file, copy]) expect(await readFile(name, "utf8")).not.toContain("previewSvg");
+});
+
+it("refuses replacement, changed bytes and symbolic links and cleans its stage", async () => {
+  const before = await readFile(file);
+  await expect(local("create", file)).rejects.toMatchObject({ code: "ALREADY_EXISTS" });
+  await expect(publishPortableDocument(file, "x", Buffer.from("old"))).rejects.toThrow();
+  await symlink(file, path.join(directory, "link.sigma"));
+  await expect(local("read", path.join(directory, "link.sigma"))).rejects.toMatchObject({ code: "INVALID_INPUT" });
+  expect(await readFile(file)).toEqual(before);
+  expect(await readdir(directory)).toHaveLength(2);
+});
+
+it.skipIf(process.platform === "win32")("protects a source imported by an open desktop window", async () => {
+  const sources = new ImportSources();
+  const bytes = await sources.read(file);
+  try {
+    expect(await insert()).toMatchObject({ exitCode: 1, output: { error: { code: "LOCAL_CONFLICT" } } });
+    expect(await readFile(file)).toEqual(bytes);
+  } finally {
+    await sources.close();
+  }
+  expect(await insert()).toMatchObject({ output: { ok: true } });
+});
+
+it("returns issues for invalid JSON, schema and undrawable TeX", async () => {
+  const doc = JSON.parse(await readFile(file, "utf8"));
+  doc.content = [{ type: "paragraph", id: "p1", children: [{ type: "mathInline", id: "m1", tex: "\\nCr{5}{2}", display: "inline" }] }];
+  for (const value of ["{", "{}", JSON.stringify(doc)]) {
+    await writeFile(file, value);
+    expect(await local("check", file)).toMatchObject({ exitCode: 1, output: { data: { issues: expect.any(Array) } } });
+    expect(await readFile(file, "utf8")).toBe(value);
+  }
+});
+
+it("reports local persistence and validates a raster attachment before writing it", async () => {
+  const tools = await local("tools", "edit_text");
+  expect(tools).toMatchObject({ output: { nextAction: expect.stringContaining("local call") } });
+  expect((tools!.output as { tool: { inputSchema: { required: string[] } } }).tool.inputSchema.required).not.toContain("fileId");
+  const png = path.join(directory, "image.png");
+  const changed = await insert();
+  revision = (changed!.output as { data: { revision: number } }).data.revision;
+  const before = await readFile(file, "utf8");
+  const targetId = JSON.parse(before).content[0].id;
+  const attach = () => local("image", file, png, "--revision", String(revision), "--input", JSON.stringify({ targetId, w: 80, h: 80 }));
+  await writeFile(png, "bad");
+  await expect(attach()).rejects.toMatchObject({ code: "INVALID_INPUT" });
+  expect(await readFile(file, "utf8")).toBe(before);
+  await writeFile(png, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+KDvprgAAAABJRU5ErkJggg==", "base64"));
+  expect(await attach()).toMatchObject({ output: { ok: true } });
+  expect(await readFile(file, "utf8")).toContain("data:image/png;base64,");
+});

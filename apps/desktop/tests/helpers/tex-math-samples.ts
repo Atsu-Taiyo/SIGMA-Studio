@@ -1,6 +1,7 @@
 import { namedColors } from "@csstools/color-helpers";
 import { TEX_COMMAND_REFERENCES } from "@/lib/tex-command-reference";
 import { FONT_SWITCHES, MATH_CHARACTERS } from "../../electron/tex-project-math";
+import { CHEMISTRY } from "./chemistry";
 
 const raw = String.raw;
 
@@ -27,6 +28,7 @@ export const TEX_MATH_PREAMBLE = [
  * new entry that LuaLaTeX cannot typeset, or a character it drops, fails there.
  */
 export const TEX_MATH_SAMPLES: readonly string[] = [
+  ...CHEMISTRY,
   ...TEX_COMMAND_REFERENCES.map(reference => reference.previewTex),
   raw`\lg x+\vec{v}+\overrightarrow{AB}\ne a\neq b\le c\ge d\geq e\in\varnothing\rightarrow f`,
   raw`{\scriptstyle a}{\scriptscriptstyle b}\mathop{x}\mathrel{=}\mathord{+}\mathbin{\times}\mathpunct{,}\mathinner{y}\mathopen{(}\mathclose{)}`,

@@ -38,6 +38,7 @@ export const schemaRecovery = {
 };
 
 export const error = {
+  unsupportedFigures: "この版では表示できない種類の図があるため、読み取り専用です。編集するには Sigma Studio を更新してください。",
   download: { fileReadFailed: "ファイルを読み取れませんでした" },
   schemaRecovery,
   runtime: {
@@ -204,7 +205,7 @@ export const error = {
       texWriteFailed: "TeXのZIPファイルを保存先に書き込めませんでした（{{code}}）。ファイルを閉じるか、別の名前や場所を選んで、もう一度お試しください。",
       exportTex: "TeXを書き出し",
       exportPdf: "PDFを書き出し",
-      openSigmaDoc: "SigmaDocファイルを開く",
+      attributesFailed: "元の所有者、アクセス権、拡張属性を引き継げないため、保存を中止しました。別の名前で保存してください。", sourceBusy: "教材を保存中です。もう一度開いてください。", sourceChanged: "教材が更新されました。もう一度開いてください。", openSigmaDoc: "SigmaDocファイルを開く",
       importDocument: "教材ファイルをインポート",
       documentFiles: "教材ファイル",
       importOtherDocument: "他の形式の教材ファイルをインポート",

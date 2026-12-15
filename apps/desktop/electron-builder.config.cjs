@@ -74,7 +74,9 @@ module.exports = {
   },
   artifactName: "Sigma-Studio-${version}-${arch}.${ext}",
   // A single suffix is portable across OS file-type registries. Never claim .json.
-  protocols: [{ name: "Sigma Studio shared items", schemes: ["sigma-studio"] }],
+  // sigma-studio: (shared items and public-site "open" links). macOS (Info.plist) and AppX register it from here;
+  // NSIS does not, so build/installer.nsh registers it at install time.
+  protocols: [{ name: "Sigma Studio links", schemes: ["sigma-studio"] }],
   fileAssociations: [{
     ext: "sigma",
     name: "Sigma Studio Document",
@@ -132,6 +134,7 @@ module.exports = {
   },
   linux: {
     // argv receives local paths, including a separate argument for each selected file.
+    // Linux is not distributed: no x-scheme-handler/sigma-studio or %U, so browser links are not set up or verified here.
     executableArgs: ["%F"],
   },
   appx: {

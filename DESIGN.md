@@ -531,6 +531,7 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 | アイコンだけのボタン | `IconButton` (`label` 必須)。ツールバーのツールボタンは `.icon-button` クラス | `use-icon-button` |
 | 背面を隔離するダイアログ | `ModalFrame`・`ModalHeader`・`ModalBody` | `use-modal-frame` (`aria-modal`・`alertdialog`・`<dialog>`) |
 | 操作や排他の選択のメニュー | `Menu` (`MenuItem`・`MenuRadioGroup`・サブメニュー) | `use-menu` (`role="menu"`) |
+| 右クリックなどで座標に出すメニュー | `ContextMenu` (`ContextMenuItem`・`ContextMenuSub`・`ContextMenuRadioGroup`) | `use-menu` (`role="menu"`) |
 | 選択肢から値を選ぶ欄 | `Select` (設定フォームでは `variant="field"`) | `no-os-picker` (`<select>`) |
 | 少数の排他の選択で、形が意味を持つもの | `ChoiceGroup` | |
 | 検索欄 | `SearchField` (`size`: `sm`・`md`・`lg`) | `use-search-field` (`<input type="search">`) |
@@ -638,12 +639,16 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 
 - 新しいダイアログは `ModalFrame`・`ModalHeader`・`ModalBody` (`components/ui/Modal.tsx`) で組み、独自の背面を作らない。参考にする実装は `LinkConfirmationDialog`、`WorkspaceJoinDialog`、`PageSettingsDialog`
 - 面は `background` に `border-subtle` の枠、角丸は `dialog`、影は `--shadow-floating`。幅は `sm` 480px・`md` 640px (既定)・`lg` 840px・`xl` 1040px から選び、高さは `min(88vh, 820px)` まで
+- 画面全体を覆う面 (印刷プレビュー) は `size="fullscreen"` にする。背面の余白・枠・角丸・影を持たず、面の中で縦に並べる。重なりは他のダイアログと同じ `--z-modal` で、そこから開くダイアログ・メニュー・ツールチップは上に出る。開くときは縮めずに、面だけが下から 16px 上げて 200ms で現れる。背面はフェードさせない (紙面を組む面に縮小が掛かると、測った寸法が縮んで紙面と PDF の組版がずれる。透明な背面のフェードは面のフェードと掛け合わさり、現れ方が遅くなる)
+- 印刷 (`window.print()`) で紙面をアプリの位置に流す面 (埋め込みの印刷プレビュー) は `portal={false}` で、body へ移さず置いた場所に描く。body の末尾へ移すと、紙面がホストのページの要素 (アプリが占める高さを含む) の後ろに出て、先頭に白紙が入る。背面の隔離は、面から body までの各段で面を含まない兄弟を対象にする
 - 見出しは 18px / 650、説明は 12px の `text-muted`。ヘッダーの内側は `xl` (24px) で、下に `border-subtle` の線を引く
-- 閉じる操作は右上の `X`。`Esc` でも閉じ、閉じたら開いた元へ焦点を戻す。開いている間は背面を `inert` で隔離し、フォーカスをダイアログの中で循環させる
-- 重なりの順は `layer` と共通トークンに任せ、画面側で `z-index` を上書きしない
+- 閉じる操作は右上の `X`。`Esc` でも閉じ、閉じたら開いた元へ焦点を戻す。開いた元が先に閉じた面の中にあったときは、その面の戻り先をたどる (設定 → 表示言語 → 後ろに開いた印刷プレビューを全部閉じたら、開く前の本文へ戻る)。どこにも戻れないときは body に置き、文書で最初のボタンへは移さない (続けて押した `Space` が別の操作を実行するため)。開いている間は背面を `inert` で隔離し、フォーカスをダイアログの中で循環させる
+- 開いたときの焦点は `data-modal-initial-focus` の要素 (無ければ最初の操作)。入力のダイアログは入力欄、消す前の確かめは「取消」に置き、続けて押した `Enter` で消さない
+- `Esc` は焦点がダイアログのどこにあっても閉じる。ただし、中の部品が自分で使う `Esc` はその部品が先に受け、ダイアログは閉じない。変換中の `Esc`、中で開いた選択メニュー・メニュー・ポップオーバー、`data-owns-escape` を付けた所 (名前の変更中の入力欄、検索語の入った検索欄、素材の編集の本文と図を編集する面 (道具のツールバーと紙面) など) が当たる。保存していない変更があるダイアログでは、`Esc` を「閉じる」「取消」と同じ道にし、ボタンで破棄の確かめが出るなら `Esc` でも出す
+- 右クリックのメニュー (`ContextMenu`) の項目がダイアログを開いたときは、ダイアログを閉じたらメニューを開く前の場所 (本文・一覧の行など) へ焦点を戻す
+- 重なりの順は `layer` と共通トークンに任せ、画面側で `z-index` を上書きしない。`layer="nested"` の面は、後から開いた `base` の面 (書き出しの完了など) より手前に残り、焦点と `Esc` を持ち続ける。`base` の面は、手前の面を閉じてから操作できる。同じ段の面どうしは DOM で後ろにある面が手前に描かれ、焦点と `Esc` もその面が持つ。body へ移したダイアログ (設定など) は、後からアプリの中に開いた面 (印刷プレビュー) より手前に残り、閉じると焦点はその面へ移る
 - `window.alert`・`window.confirm`・`window.prompt` と、メインプロセスの `dialog.showMessageBox`・`dialog.showErrorBox` は使わない。ESLint (`no-alert`、`no-restricted-properties`) で止めている。メインプロセス起点の確認や通知は `menu:action` などでレンダラーへ転送し、アプリ内のUIで表示する
 - `data:text/html` を読み込む即席の `BrowserWindow` を、ダイアログ代わりに作らない
-- 教材一覧の作成・削除・確認のダイアログなどには、`ModalFrame` より前の独自実装 (角丸 16px、幅 420px) が残っている。これは `design-system/use-modal-frame` の記録済みの違反で、置き換える PR で `ModalFrame` へ移す
 
 ### Menus And Popovers
 
@@ -651,6 +656,7 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 
 - メニューはアプリ内のポップオーバー (`role="menu"`) で開き、`Esc` で閉じて開いた元へ焦点を戻す
 - 新しいメニューは共通の `Menu` (`components/ui/Menu.tsx`、Radix UI の DropdownMenu) で組む。矢印キー・文字での移動、サブメニュー (ホバーと `→` で開き `←` で戻る)、排他の選択 (`MenuRadioGroup`)、画面端での反転は `Menu` が持つ。既定は `modal={false}` で、外側を押すとメニューが閉じてその操作もそのまま効く。ダイアログの中で開いたメニューはそのダイアログの背面へ出し、最初の `Esc` ではメニューだけを閉じる (下にあるダイアログ・ポップオーバー・検索バーは閉じない)。メニューの中のキー操作は、選択中の図形や本文へ届かない
+- 右クリックのメニューは共通の `ContextMenu` (`components/ui/ContextMenu.tsx`) で組む。開いた座標 (`point`) に出し、面・項目・サブメニュー・キー操作・ダイアログの中での置き場所は `Menu` と同じ。開くと焦点がメニューへ移り、`Esc` ではメニューだけを閉じて開く前に焦点のあった所 (本文・表のセルなど) へ戻す。紙面のブロックのつまみや「…」ボタン、外からの指示でも同じメニューを同じ座標に開くので、Radix の ContextMenu (右クリックした位置にしか出せない) ではなく、座標に置いた見えない基準点から DropdownMenu を開く。メニューの中の押下・キー・右クリックは紙面や図形へ届かない。項目にはアイコン (`icon`)、ショートカットの表記 (`shortcut`)、削除などの赤い項目 (`danger`) を付けられる
 - 選ぶと閉じるのが既定。AIの選択のように続けて下の項目を選ぶ項目は、`onSelect` で `preventDefault()` して開いたままにする
 - 面は `background` に `border-subtle` の枠と `--shadow-floating`。項目のホバーは `surface-muted` の面
 - 長い文字列はメニューの幅に収まるよう折り返し、項目が多いときは高さに上限を置いてメニューの中でスクロールさせる
@@ -752,7 +758,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | `z-index-token` | `11` 以上の `z-index` の直書きと、下の「許す形」に無い式 (`calc(9 + 9)` など) | `var(--z-page-floating)`・`var(--z-modal)`・`var(--z-modal-nested)`・`var(--z-tooltip)` |
 | `no-os-picker` | `<select>`、`<input type="color">`、日付・時刻の入力 | `Select`、`ColorPalette` |
 | `use-modal-frame` | `aria-modal`・`role="alertdialog"`・`<dialog>` で自作したダイアログ | `ModalFrame` |
-| `use-menu` | `role="menu"` で自作したメニュー | `Menu` |
+| `use-menu` | `role="menu"` で自作したメニュー | `Menu`・`ContextMenu` |
 | `use-button` | 旧来の `.button` クラスのボタン | `Button` |
 | `use-icon-button` | Lucide のアイコンだけを入れた素の `<button>` (`.icon-button` のツールボタンを除く) | `IconButton` |
 | `use-search-field` | `<input type="search">` | `SearchField` |

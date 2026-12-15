@@ -1,43 +1,247 @@
-# 共有教材を Linux VM から操作する
+# 手元の教材と共有教材を CLI（macOS / Linux）から操作する
 
-`sigma.cjs` は Sigma Studio で共有した教材を共同編集サーバー経由で扱います。Mac の電源が切れていても、Linux VM から読み書きできます。編集はサーバーに反映され、利用者のアプリに同期されます。変更を戻すときはアプリの「過去の版」を使います。
+## 手元の .sigma を作る
 
-## VM の準備
+`local` は指定したファイルだけを扱います。ログイン、トークン、接続先の設定、アプリの起動は不要です。紙面を出すときは表示部品を同梱した CLI とインストール済みの Chromium を使います。
 
-Linux x64 または arm64 と Node.js 24 が必要です。配布元が用意した `sigma.cjs` を VM に配置します。ソースから作る場合は、デスクトップと同じ `SIGMA_COLLABORATION_URL` と、組み合わせを検証したサーバーのデプロイ SHA を `SIGMA_COLLABORATION_REVISION` に設定して、リポジトリルートで `pnpm run sigma:build` を実行します。成果物は `apps/desktop/dist-cli/sigma.cjs` です。
+この版が知らない種類の図がある場合、`local read`、`local check`、`local preview`、`local pdf` の結果からはその図が抜けます。`data.warnings` を確認してください。書き込みは `--allow-loss` を付けても `UNSUPPORTED_FIGURES` で止まります。原本を編集するには、その図に対応した版に更新してください。
+
+アプリでも[読み取り専用で開きます](images/unsupported-figures/read-only.png)。表示できない図を除いた写しでよければ、[確認画面](images/unsupported-figures/confirm-copy.png)で「図を除いてコピー」を選ぶと編集できます。
+
+| 作業 | 利用する機能 | 手元での操作 |
+| --- | --- | --- |
+| 段落、数式、リスト、段組、帯、枠を組む | アプリの新規作成と SigmaDoc、公開編集ツール | `local create`、`local call` |
+| 図や増減表を置く | MCP のグラフ、立体、図形、表、SVG | `local tools insert_table` などで入力を確認 |
+| 本文の一覧と部分の読み書き | 共有教材と同じ MCP と下書き検証 | `local read`、`get_document_outline`、`get_blocks`、`edit_text`、`organize_blocks` |
+| 紙面を撮り、ファイルに残す | 確定した PageCanvas と PDF 出力セッション | `local pdf`、`local preview` |
+| 形式や数式を調べる | アプリのスキーマ、ID、数式の検査 | `local check` で問題があれば終了コード 1 |
+
+```sh
+node sigma.cjs local create lesson.sigma --title 二次関数
+node sigma.cjs local read lesson.sigma --full
+node sigma.cjs local tools insert_content
+# 123 の部分を直前の data.file.revision に置き換えます。
+node sigma.cjs local call lesson.sigma insert_content --input '{"expectedRevision":123,"targetId":"END_OF_DOCUMENT","content":{"format":"markdown","markdown":"関数 $y=x^2$ を考える。"}}'
+node sigma.cjs local check lesson.sigma
+node sigma.cjs local preview lesson.sigma --png-dir pages --pdf lesson.pdf
+node sigma.cjs local pdf lesson.sigma student.pdf --output-profile student
+```
+
+既存の SigmaDoc JSON から始める場合は `local create lesson.sigma --input-file source.json` を使います。新規作成は同名ファイルがあれば止まります。教材に使う画像はファイル内に埋め込みます。外部の保管先からは取得しません。
+
+`local call <file.sigma> <tool> --input-file input.json` は共有教材の公開ツールと同じ入力を受け取ります。fileId を省くとパスから補います。編集は検証した下書きをその場で保存します。`--dry-run` なら下書きを返すだけです。削除には利用者の許可と `--yes` が必要です。revision はパスと内容で決まり、連番ではありません。競合したら `local read` で読み直してください。
+
+既存のファイルは同じディレクトリに書き終えてから入れ替えます。リンクは編集できません。元の所有者、グループ、アクセス権、拡張属性を引き継げない場合や、排他ロックが使えない場所では、CLI は編集を保存しません。アプリはロック非対応の場所でも、元のファイルの内容と実体を照合し、属性を引き継いでから置き換えます。
+
+`local call` で編集している間に SIGHUP・SIGINT・SIGTERM を受けると、置き換え前なら元の教材を残して中断します。ハードリンクを作れない USB メモリなどでも新規作成はできます。中断すると指定した名前で空のファイルや作成途中の教材が残ることがあります。保存先のファイルは自動で削除しません。開いて内容を確かめ、不要な場合だけ削除してください。
+
+この版のアプリは取り込み後すぐに元ファイルを閉じ、取り込んだウィンドウを閉じるまで一時フォルダに使用中の印を残します。CLI は同じ一時フォルダに印があれば保存を止めます。アプリの「SigmaDocファイルを保存」と CLI は同じ排他ロックを使います。印やロックを使えない環境、旧版や他のエディタとは同時に編集しないでください。アプリの「過去の版」は手元のファイルには適用されません。
+
+配布版で `insert_graph3d` と `update_graph3d` を保存するときは、紙面用の静止画を作るために Chromium が必要です。`--dry-run` では静止画を作りません。薄い部分に穴があく、何も写らない部分があるなど、教材のとおりの静止画にならない図は、静止画を付けずに保存し、理由をすべて `warnings` で知らせます。更新のときは前の静止画も外します。
+
+### 図を置き、紙面を確かめる
+
+問題は `edit_problem` の作成時に `edit.frame.enabled` を true にします。小問は `prompt` に `listType:"ordered"`、`markerStyle:"paren"` のリストを置き、解答は `solution` の先頭に見出しを入れます。編集画面の区分名は印刷されません。`node sigma.cjs skill print` の冒頭に入力例があります。
+
+式を含む段落の例は `{"type":"paragraph","runs":["方程式 ",{"type":"math","tex":"x+2=5"}," を解け。"]}` です。`local check` は通常の文字で書かれた式の候補を `data.warnings` に返します。警告だけなら終了コードは 0 です。`id` は本文ブロック、`offset` はブロック内の UTF-16 単位の位置（先頭は 0、数式は 1 文字分）、`text` は該当箇所です。`--paper` では判明したページ番号も付きます。記号を含む識別子や単位も候補になることがあります。文脈を見て判断してください。
+
+文字から別の教材へのリンク（アプリの `@` と同じ参照）は、`edit_text` の `format_inline` で、付けたい文字だけに付けます。文字とほかの書式は変わりません。外すときは `"reference":null` です。
+
+```json
+{"edit":{"action":"patch","operations":[{"op":"format_inline",
+  "target":{"type":"text","blockId":"段落ID","text":"鉄則1"},
+  "style":{"reference":{"kind":"document","id":"リンク先の教材の fileId"}}}]}}
+```
+
+共有教材どうしなら、`id` には `list` が返すリンク先の `fileId` を書きます。共有ライブラリの番号（`catalog_…`）に直して保存するので、どの端末の誰が開いても同じ教材を指します。文を書き換えるとき、前の文と先頭から同じ文字、末尾から同じ文字の参照と書式は、書かなくても残ります。その間の文字にあった参照は、新しい文字に `reference` を書かなければ、その文字を示して止まり、教材は変わりません。外してよいときだけ、`discardFormatting:true` を付けて送り直します。間の文字の太字などの書式では止まらず、返事の `message` に「消えた書式: 太字の「…」。」と出ます。同じ教材への参照を別の文字に付け替えたときは、「リンクを付け替えました: 「鉄則」→「ヒント」。」と出ます。段落や図形を丸ごと消したときも、一緒に消えた参照と書式が `message` に出ます。くわしい決まりは [mcp-local-app.md](mcp-local-app.md) にあります。
+
+図表の余白は見出しや段落に `spaceAfterPx` で指定できます（最大 400 px）。図表の `targetId` にその段落 ID を指定し、座標は省略します。余白は `edit_text` で `edit:{"action":"update","blockId":"段落ID","spaceAfterPx":220}` のように調整できます。手元の段組みは `local tools update_column_layout` で入力を確認し、`scope:"blocks"` で解説の連続した段落を指定します。
+
+図の置き場にする段落の ID は `local read lesson.sigma --full` で調べます。`local tools` で `insert_graph`、`insert_graph3d`、`insert_table`、`insert_svg_image` の入力を確認し、本文に固定してから位置を測ります。画像ファイルには PNG、JPEG、WebP を使えます。`local fit` は下余白のある見出しや段落に既定の位置で置いた図表を、文字や軸ラベルと重ならないように移動します。手動で位置を調整した図表は固定先からの距離を保ちます。
+
+```sh
+node sigma.cjs local image lesson.sigma figure.png --revision 123 --input '{"targetId":"p1","w":160}'
+# 直前の操作が返した版に置き換えます。
+node sigma.cjs local fit lesson.sigma --revision 456
+node sigma.cjs local check lesson.sigma --paper
+node sigma.cjs local preview lesson.sigma --png-dir before
+# 本文を直した後、変化したページだけを別のフォルダに保存します。
+node sigma.cjs local preview lesson.sigma --png-dir changed --compare-dir before
+node sigma.cjs local preview lesson.sigma --flow-width 1280 --png-dir wide
+node sigma.cjs local preview lesson.sigma --flow-width 360 --png-dir narrow
+```
+
+`fit` は教員用の確定紙面から本文に固定した図の座標を読み、連動する図の位置と一緒に保存します。本文に固定していない図の配置や、必要な余白は自動で決まりません。
+
+`check --paper` は確定紙面を測り、問題があれば終了コード 1 と `data.issues` を返します。`code` は形式・数式・空欄・切れ・はみ出し・重なり・画像・参照切れの種類、`page` は 1 から始まるページ番号、`id` は対象の ID、`otherId` は相手の ID です。描画前の形式エラーなど場所が分からない場合があります。図表の下に続く行が重なるとき、`additionalSpacePx` は固定先の段落の `spaceAfterPx` に足す量の目安です。検査は文字列や図の矩形に基づくため、意図した重なりや空行も指摘することがあります。図の内部の線や文字がすべて読めるかは PNG で確認してください。
+
+`--compare-dir` は同じ出力条件で撮った全ページのフォルダを指定します。全ページを描画して PNG の内容を照合し、変わったページだけ元の番号で保存します。`data.elapsedMs` に処理時間が入ります。`--flow-width` は viewer の流し表示を 240〜4096 px 幅で撮ります。サイトのヘッダーや独自の CSS は含みません。出力先には空か新しいフォルダを指定します。
+
+紙面の `local preview` と `local pdf` は `data.timingsMs` に準備（setup）、Chromium 起動と初期設定（launch）、最初の表示部品の読み込み（load）、紙面の確定（layout）、PDF と画像の出力（output）の時間を返します。Chromium の起動と各表示画面の読み込み期限はそれぞれ既定で 180 秒です。低速な環境では `SIGMA_PDF_LOAD_TIMEOUT_MS` に 60000〜900000 の整数をミリ秒で設定できます。全処理の合計時間や、組版が確定しない場合の期限は別です。
+
+### 構造式を探して入れる（確認用ビルド）
+
+読める版を先に配布するため、通常版ではこの4つのツールを公開していません。確認用ビルドでは、手元の教材に構造式や電子式を入れられます。共有教材への挿入・更新はできません。
+
+```sh
+node sigma.cjs local tools insert_chemical_structure
+node sigma.cjs local call lesson.sigma search_chemical_structures --input '{"query":"石炭酸"}'
+node sigma.cjs local read lesson.sigma
+# 123 は直前の data.file.revision に置き換えます。
+node sigma.cjs local call lesson.sigma insert_chemical_structure --input '{"targetId":"END_OF_DOCUMENT","expectedRevision":123,"templateId":"phenol"}'
+node sigma.cjs local call lesson.sigma get_document_outline
+# shapeId は overlayShapes の ID、456 は挿入後の revision に置き換えます。
+node sigma.cjs local call lesson.sigma get_chemical_structure --input '{"shapeId":"ai_shape_…"}'
+node sigma.cjs local call lesson.sigma update_chemical_structure --input '{"shapeId":"ai_shape_…","expectedRevision":456,"query":"サリチル酸"}'
+```
+
+`query` は物質名・別名・分子式で検索します。検索では部分一致も返します。挿入・更新は完全一致が1件の場合だけ実行します。例えば `C2H6O` はエタノールとジメチルエーテルを区別できません。`error.details.candidates` から表記も確かめて `templateId` を指定し直してください。
+
+辞書にない分子は `spec` と照合用の `formula` を渡します。次は臭素の例です。下の内容を `bromine.json` に保存し、版を合わせて `node sigma.cjs local call lesson.sigma insert_chemical_structure --input-file bromine.json --dry-run` で確認します。保存するときは `--dry-run` を外します。
+
+```json
+{
+  "expectedRevision": 123, "targetId": "END_OF_DOCUMENT", "formula": "Br2",
+  "spec": {
+    "version": 1, "width": 150, "height": 60,
+    "nodes": [{"key":"a","label":"Br","x":30,"y":30},{"key":"b","label":"Br","x":120,"y":30}],
+    "bonds": [{"key":"ab","from":"a","to":"b","order":1}]
+  }
+}
+```
+
+- 座標は図の左上から右、下へ数えた px です。各部品の `key` は図の中で重複しないようにします。結合の `order` は 1～3、骨格の炭素は空の `label` です。表示寸法の `w`・`h` は図全体に効きます。
+- 分子式の電荷は別の `charge` に書きます（省略時 0）。例えばアンモニウムイオンは `"formula":"NH4","charge":1` です。図には対応する電荷を原子かイオンのかっこに1回だけ付けます。高分子は繰り返し単位1つの組成で照合します。
+- 電子の点は原子の `electrons` の `top`・`right`・`bottom`・`left` に 0～2 を指定します。同じ行か列の 44 px 以内の相手と共有する電子対は片側にだけ2個置き、結合線を重ねません。不対電子が1個ある中性の原子だけ、`"radicals":["a"]` のようにキーを指定できます。
+- 更新は `shapeId` を指定し、読み取った `spec` 全体を修正して `formula` とともに渡します。1つの分子・イオン・繰り返し単位が対象です。未対応の元素・原子団や反応図は保存しません。検査は組成・電荷・原子価・つながりを対象とし、異性体や立体配置の正しさは判定しません。
+
+## 共有教材を扱う
+
+`sigma.cjs` は Sigma Studio で共有した教材を共同編集サーバー経由で扱います。Mac や Linux VM から、教材の読み書き・適用前プレビュー・PDF 出力を行えます。編集はサーバーに反映され、利用者のアプリに同期されます。変更を戻すときはアプリの「過去の版」を使います。
+
+### 共有先に新しく作る
+
+対応サーバーに接続し、アプリで「読み取りと編集」と「新しい教材とフォルダの作成を許可する」を選んで発行したトークンを使います。既存の編集トークンは作成権限を持ちません。`status` で `canCreate` を確認します。未対応のサーバーでは `AGENT_CREATION_UNSUPPORTED` が返ります。
+
+```sh
+node sigma.cjs create 二次関数 --parent <共有フォルダまたはワークスペースのノードID>
+node sigma.cjs create 解説 --from lesson.sigma --parent <共有先のノードID>
+node sigma.cjs create-folder 数学 --parent <共有先のノードID>
+node sigma.cjs read <返されたfileId>
+```
+
+範囲を限定していないトークンでは、教材の `--parent` を省いて本人の直下に作れます。フォルダには共有先が必要です。題名は前後の空白を除いて 1〜240 字です。画像を埋め込んだ教材は画像を先に送り、題名を合わせてから本文を確定します。画像は 1 件 20 MiB、本文は JSON と Yjs それぞれ 16 MiB までです。`mcp` では `create_shared_document` と `create_shared_folder` を使います。入力は `title`、`parentId`、任意の `operationId` で、教材の内容は `document` に SigmaDoc JSON で渡せます。
+
+途中で切れた場合は同じトークン、状態ディレクトリ、入力で再実行してください。最初の送信前に操作 ID を保存し、確定済みなら同じ教材の ID を返します。予約の有効期間は 1 時間です。期限切れをサーバーが明示した場合だけ、新しい ID で一度やり直します。同じ内容の別教材が必要なときだけ、新しい UUID を `--operation-id` に指定します。別の端末でも同じ操作を再開するには、初回から同じ状態ディレクトリを保持してください。
+
+作成上限は本人の合計で UTC の各分 10 件、各日 100 件です。再送は件数に含みません。作成上限や予約中の無料枠で待つ必要がある場合は `error.details.retryAt` が再開時刻です。確定済みの教材で無料枠が埋まった場合は `retryable` が false になるため、`nextAction` を確認してください。
+
+## 環境の準備
+
+macOS（arm64 / x64）または Linux（x64 / arm64）と Node.js 24 が必要です。配布元が用意した `sigma.cjs` を配置するか、`install-sigma.sh` で配置します（`install-sigma.sh` は SHA-256 を検証して `sigma.cjs` を配置し、Chromium が無ければヘッドレスシェルも自動で導入します）。ソースから作る場合は、デスクトップと同じ `SIGMA_COLLABORATION_URL` を設定して、リポジトリルートで `pnpm run sigma:build` を実行します。成果物は `apps/desktop/dist-cli/sigma.cjs` です。サーバーの revision は要りません。作ったときのファイルの内容が自動で入り、それで互換を確かめます（[サーバーとの互換](#サーバーとの互換)）。
+
+導入直後に `node sigma.cjs doctor` で Node.js 24・Chromium・PDF 表示部品・同梱フォント・同梱スキルを、`node sigma.cjs check-server` で接続先のサーバーとの互換を、どちらもトークンなしで確認できます。Chromium が見つからない場合は `node sigma.cjs setup-chromium` で導入できます。
 
 VM の secret に、アプリで発行したエージェント用トークンを `SIGMA_AGENT_TOKEN` として設定します。端末で設定する場合は `node sigma.cjs login` の標準入力へトークンを渡す方法もあります。接続を確認してから `$XDG_CONFIG_HOME/sigma/agent-token`（未設定なら `~/.config/sigma/agent-token`）に所有者専用の権限で保存します。環境変数がある場合は環境変数が優先されます。
 
 ```sh
+node sigma.cjs doctor
+node sigma.cjs check-server
 node sigma.cjs status
+node sigma.cjs skill list
+node sigma.cjs preflight --profile juku-math --json --non-interactive
 node sigma.cjs list
 node sigma.cjs tools read_local_document
 ```
 
-ビルド時の接続先と revision は、同名の環境変数で上書きできます。revision を上書きする開発環境では、CLI の下書きスキーマと一致することを確認したサーバーを指定します。`status` はサーバーが返す revision と一致しないと失敗します。エージェント用トークンに対応する前のサーバーにつなぐと、サーバーと通信するコマンドは `AGENT_TOKENS_UNSUPPORTED`（接続先がまだ対応していない）で終了し、教材やトークンの保存には進みません。接続先には HTTPS のオリジンを指定します。HTTP はローカルテスト用のループバックで使えます。
+ビルド時の接続先は、同名の環境変数で上書きできます。エージェント用トークンに対応する前のサーバーにつなぐと、サーバーと通信するコマンドは `AGENT_TOKENS_UNSUPPORTED`（接続先がまだ対応していない）で終了し、教材やトークンの保存には進みません。接続先には HTTPS のオリジンを指定します。HTTP はローカルテスト用のループバックで使えます。
+
+## サーバーとの互換
+
+共有サーバーは、アプリの文書モデルの写しで編集を検査し、教材に当てます。この写しが CLI より古いと、CLI が書いた新しい項目を知らず、保存は成功したのにその項目だけが消えることがあります。これを防ぐため、CLI は接続したときと、教材やフォルダを作る直前、書き換える直前に、サーバーの公開の応答 `GET /contract` と `GET /health` を読んで互換を確かめます。ほかの作成が終わるのを待った後、画像を送り終えた後、作成の予約をやり直す前にも確かめ直します。互換が無ければそこで止まり、教材の本文や編集は送りません（接続したときに分かれば、教材の一覧も本文も読みません）。作成の途中で止まったときは、互換が戻ってから同じ引数で実行すると続きから作ります。トークンはこの2つの要求には付けません。
+
+比べるのはファイルの内容で、サーバーの revision（コミット）ではありません。サーバーを別のコミットで配備し直しても、内容の互換があれば配布済みの CLI はそのままつながります。revision は `status` に表示するだけです。
+
+```json
+{
+  "publicCommit": "f7047c03064b62a76232a6138d74bf0c7e1eed87",
+  "protocol": 1,
+  "files": { "src/lib/sigma-doc-schema.ts": "<今の内容のハッシュ>", "src/lib/added.ts": "<今の内容のハッシュ>" },
+  "accepts": { "src/lib/sigma-doc-schema.ts": ["<前の内容のハッシュ>"], "src/lib/added.ts": [null] }
+}
+```
+
+| 項目 | 意味 |
+| --- | --- |
+| `files` | サーバーが実行しているアプリのファイルと、今の内容のハッシュ（git の blob ハッシュ、40桁の小文字の16進数）。パスは `apps/desktop` から。1件以上が必須で、アプリの Release も同じ一覧を配布するコミットと比べる |
+| `accepts` | 任意。サーバーが今も編集を受け付ける過去の内容のハッシュを、ファイルごとに並べる。`null` は「そのファイルがまだ無かった CLI」も受け付けること。見るのは `files` にあるファイルの分だけで、無いファイルは今の内容だけを受け付ける |
+| `protocol` | 任意。共同編集のプロトコルの版。`/health` の `protocol` は必ず、ここにもあれば両方が、CLI の版（1）と一致することを確かめる |
+| `publicCommit` | 任意。写しの元の公開コミット。表示だけに使う |
+
+CLI は作られたときのアプリのファイルの内容ハッシュを持っています。`files` のすべてのファイルについて、CLI の内容が今の内容と同じか、`accepts` に入っていれば互換です。`accepts` を返さないサーバーには、すべてのファイルの一致を求めます。`accepts` や `protocol` があるのに形が違うときは、返していないものとして扱わず、止まります。
+
+サーバー側で `accepts` に入れてよいのは、その内容で作られた CLI の編集を、今のサーバーが欠けなく受け付けるものだけです。ファイルが前の内容に戻ったときは、間にあった新しい内容を外します。互換を切るときは、その内容を外します。
+
+| `error.code` | 意味 |
+| --- | --- |
+| `SERVER_CONTRACT_MISMATCH` | 互換が無い。どちらが古いか分かるときは `error.details.olderSide` が `cli` か `server`、分からないときは `unknown`。違っていたファイルは `error.details.differingFiles`（最大10件）。`error.nextAction` に従い、新しい `sigma.cjs` に替える |
+| `SERVER_CONTRACT_UNAVAILABLE` | 通信の失敗や 5xx などで、まだ確かめられていない。互換が無いという意味ではなく、同じ引数で再試行できる（`retryable` は true） |
+| `SERVER_CONTRACT_UNREADABLE` | `/contract` か `/health` が無い、または応答の形が違う。再試行しても通らない |
+| `CLI_CONTRACT_MISSING` | `sigma:build` を通さずに動かした CLI なので、比べる記録が無い |
+| `UNSUPPORTED_FIGURES` | 手元の教材に、この版が知らない種類の図がある。書き込みや共有を始める前に、その図に対応した版に更新する。`--allow-loss` でも書き込めない |
+| `DOCUMENT_UNSUPPORTED` | 互換はあるが、教材に、この CLI が読めない新しい種類の内容や、書き込むと失われる項目がある。場所は `error.details.problems`。失われる項目は全件、読めない種類の内容は最大10件が並ぶ。新しい `sigma.cjs` に替える。手元の `.sigma` なら、下の `--allow-loss` でも進められる |
+
+サーバーが CLI より新しいとき、CLI が知らない項目は読み取り結果に出ません。その項目を含む段落などを書き換えようとすると、サーバーが `PROPOSAL_CONFLICT` で断り、教材は変わりません。
+
+手元の `.sigma` や SigmaDoc JSON に CLI が知らない項目や値があるときは、`create --from` と `create_shared_document` は共有先に予約する前に、`local` の作成と編集はファイルを書く前に、`DOCUMENT_UNSUPPORTED` で止まります。`--dry-run` でも同じです。読むだけの `local read`、`local check`、`local preview`、`local pdf` は止まりません。既定値の補い、px から pt への変換、丸めなど、内容が変わらない書き直しでは止まりません。以前の版が書き、今は読み込むときに捨てたり名前を変えたりする項目（`keepTogether`、`pageBreak`、図の代わりの `previewSvg` など）でも、その項目があった場所なら止まりません。同じ名前でも別の場所にあれば、知らない項目として止まります。
+
+`DOCUMENT_UNSUPPORTED` で止まったら、まず新しい版の CLI に替えます。項目を残したまま書き込めることがあります。最新でも同じエラーが出る教材は、`error.details.problems` に全件が並ぶので、すべて無くなってよいか利用者に確かめてから、`--allow-loss` を付けて進められます。
+
+```sh
+node sigma.cjs local call lesson.sigma edit_text --input-file input.json --dry-run --allow-loss
+```
+
+使えるのは、手元のファイルに書く `local create`、`local call`、`local image`、`local fit` だけです。書き込むと、その項目はファイルから無くなります。無くなる場所は `data.lostFields` にすべて並び、`data.warnings` にも知らせが入ります。共有教材の作成と編集には使えず、付けると `INVALID_INPUT` で止まります。
+
+教材の項目を廃止する、名前を変える、まとめるときは、その場所を `apps/desktop/cli/document-loss.ts` の `REWRITES` に足し、以前の形の見本を `cli/document-loss.test.ts` の `FORMER` に足します。足し忘れると、スキーマの項目の一覧と、移行の検査の入力をそのまま流す `cli/document-loss.former-formats.test.ts` が失敗します。
+
+開発と検査では、`SIGMA_COLLABORATION_REVISION` に確かめたサーバーの revision を指定できます。指定すると `/contract` と `/health` を読まず、revision の一致だけで判断し、違えば `SERVER_REVISION_MISMATCH` で止まります。サーバーを配備するたびに変わる値なので、配布先では指定しません。
 
 ## コマンド
 
 | `node sigma.cjs` に続ける引数 | 動作 |
 | --- | --- |
+| `help [command]` | コマンド一覧、または指定コマンドの詳細・オプション・実行例を返す |
+| `doctor [--chromium-only] [--verify-chromium]` | Node.js 24・Chromium・PDF 表示部品・同梱フォント・同梱スキル・認証設定の有無をローカル確認する |
+| `setup-chromium [--with-deps \| --without-deps] [--force] [--dry-run] [--verify]` | Playwright の Chromium ヘッドレスシェルを導入・確認する（Linux の非 root 既定では `sudo` を使わず `--only-shell` のみ導入し、OS ライブラリが必要なら `--with-deps` を明示する） |
+| `preflight [--profile <name> \| --task-profile <name>] [--document <fileId>] [--json] [--non-interactive]` | 必須スキル・権限（`--document` 指定時は対象教材の編集可否まで、未指定時はトークン権限のみ）・PDF レンダラー・同梱日本語フォントを非対話で事前確認する。必須条件が欠けると終了コード 1 で理由と対処を返す |
+| `skill list` / `skill show <id> [--json]` | リリースと同版の同梱公式スキル一覧と本文をオフラインで参照する |
+| `skill print` / `skill export <directory> [--skill <id> \| --all]` | CLI 用 `SKILL.md` または公式スキルを表示・書き出す |
 | `login` | 標準入力からトークンを受け取り、接続を確認して保存する |
+| `check-server` | 接続先のサーバーとこの CLI に互換があるかを、公開の `/health` と `/contract` を読むだけで確かめる（トークン不要） |
 | `status` | 接続先、ラベル、権限、共有範囲、期限、サーバー revision を返す |
 | `list [--workspace <id>]` | トークンの範囲にある共有教材とフォルダを一覧する |
 | `search <query>` | 共有教材の本文を横断検索する |
 | `read <fileId> [--full]` | 最新の文書 revision と教材の概要を読む。`--full` で SigmaDoc JSON を読む |
 | `tools [name]` | 利用できるツールの一覧、または指定ツールの説明と `inputSchema` を返す |
-| `call <tool> [--input <json> \| --input-file <path>] [--dry-run] [--yes]` | 公開ツールを呼ぶ。教材編集の成功時は操作 ID・変更対象・文書 revision を返す |
-| `pdf <fileId> <output.pdf>` | 教材を PDF に書き出す。アプリの「PDFを書き出し」（解答つき）と同じ紙面になる（[PDF に書き出す](#pdf-に書き出す)） |
-| `skill print` / `skill export <directory>` | エージェント用の `SKILL.md` を表示または書き出す |
-| `mcp [--yes]` | 同じ共有教材ツールを stdio MCP で提供する |
+| `call <tool> [--input <json> \| --input-file <path>] [--dry-run] [--draft-out <file>] [--yes]` | 公開ツールを呼ぶ。`--dry-run --draft-out <file>` で適用前プレビュー用の下書き JSON を保存する |
+| `preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook]` | `--dry-run --draft-out` の下書きを共有教材へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG として出力する（`--png-dir` は空または新規フォルダのみ許可。ページ画像はそのフォルダの中の一時フォルダに作ってから置くので、同じフォルダへ同時に書き出しても片方だけが成功し、ページは混ざらない。`--pdf` もその実行だけの一時フォルダに書いてからページ画像の後に名前を変え、PDF を保存できなかったときや途中で止めたときはその回に置いたページ画像を片付けるので、同じコマンドで再試行できる（[書き出しの途中で止まったとき](#書き出しの途中で止まったとき)）。空でないフォルダを断ったときは `error.nextAction` に、消すファイルか別のフォルダを示す。欠けた画像は PDF と同じく `PDF_IMAGE_UNAVAILABLE` で失敗） |
+| `pdf <fileId> <output.pdf> [--output-profile teacher\|student\|answerBook]` | 教材を PDF に書き出す。既定はアプリの「PDFを書き出し」（解答つき）と同じ紙面になる（[PDF に書き出す](#pdf-に書き出す)） |
+| `mcp [--yes]` | 同じ共有教材ツールを stdio MCP で提供する（stdout は JSON-RPC のみ） |
 
-編集に指定する `expectedRevision` は `read` の値を使います。`list` に含まれる `revision: 0` は文書のスナップショットをまだ読んでいないことを表します。`--dry-run` は既存の編集ツールで下書きを検証し、下書きと差分を返します。削除ツールを実行する場合は、利用者の指示に基づいて `--yes` を付けます。
+編集に指定する `expectedRevision` は `read` の値を使います。`list` に含まれる `revision: 0` は文書のスナップショットをまだ読んでいないことを表します。`--dry-run` は既存の編集ツールで下書きを検証し、下書きと差分を返します。`--dry-run --draft-out draft.json` で保存した下書きを `preview draft.json --pdf preview.pdf --png-dir ./pages` に渡すと、共有教材の revision を変えずに実レンダラーの紙面を検品できます。削除ツールを実行する場合は、利用者の指示に基づいて `--yes` を付けます。
+
+### 事前確認（`preflight`）と公式スキル（`skill list` / `skill show`）
+
+- `skill list` は CLI 本体のスキル（`sigma`）とデスクトップ版と同版の公式スキル（`sigma-hs-math-answers`、`sigma-table-editing`、`sigma-graph-editing`、`sigma-svg-figure`、`sigma-page-layout` など）を JSON で返します。`skill show <id>` で本文を読み、ツールの使い分けを確認できます。
+- `preflight` は夜間バッチや無人運用向けに、対話なしで必須条件を検証して JSON を返します。プロファイルは `default` / `juku-math` / `math` / `print-layout` / `read-only` を選べます（状態ディレクトリを同時に指定するときは `--state-dir <dir>` または `--task-profile <name>` を使います）。対象教材の編集可否（閲覧者権限など）まで確認するには `--document <fileId>` を指定します（未指定時は `checks.auth.writeCheckScope: "token_only"` となり、トークン自体の権限のみを確認したことを明示します）。
+- スキルの状態は ① CLI が同梱または `--skill-dir` で発見した（`discovered`）、② プロファイルで選んだ（`selected`）、③ 実行側から `--skills-read` で読込報告があった（`readStatus: "reported_read"`。報告がない外部エージェントは `"unverified"`）を区別します。ファイルが存在するだけでは読込済みにしません。必須スキル不足（または `--strict-skills-read` で未報告）の場合は書き込み前に `SKILL_REQUIRED` と終了コード 1 で止まります。任意スキル不足は `warnings` に留まります。
 
 書き込みはトークンと教材の組み合わせごとに UTC の各分30件までです。まとめられる変更は1回の編集ツール呼び出しにまとめてください。上限に達すると `AGENT_APPROVAL_LIMIT` と再試行できる時刻 `error.details.retryAt`（UTC）が返ります。CLI は次の UTC の分の開始時刻と `Retry-After` の指定のうち遅い方まで、同じ状態ディレクトリからの承認送信を見合わせます。時刻を過ぎた後に同じ引数で実行すると、保存済みの操作 ID で処理を再開します。
 
 元に戻す場合は、利用者がアプリの「過去の版」を開きます。初回のエージェント編集や、人間の変更後の最初のエージェント編集の直前の版は、サーバーが保護版として残し、一覧でも保護版と分かるように表示されます（表示はアプリのトークン管理 #554 に含まれます）。エージェントが続けて編集した場合は同じ保護版が残ります。
 
-すでに送った操作の応答を受け取れなかったときは、同じ引数で再実行すると保存済みの操作を再試行します。そのための状態は `$XDG_STATE_HOME/sigma`（未設定なら `~/.local/state/sigma`）にサーバーとトークンごとに分けて保持します。`--profile <directory>` でその親ディレクトリを指定できます。通常の出力は JSON で、失敗時は終了コード 1 です。共同編集サーバーが要求を断ったときは、どの要求（認証の確認、一覧、読み取り、画像、承認）でも、サーバーの理由をそのまま `error.code` に入れ、HTTP の状態を `error.details.status` に添えます。`error.message` と `error.nextAction` は、理由ごとの意味と次にすることです（`apps/desktop/cli/server-failure.ts` の表。同じ理由でも、読み取り・画像・承認のどれを断ったかで意味が変わるものは分けています）。`error.retryable` が true なら、エージェントが待つか読み直すか編集を作り直せば通ります。false なら、利用者かサーバーの側で何かが変わるまで通りません。たとえば承認の時点でトークンが失効していれば `AGENT_TOKEN_INVALID`、書き込みが許されていなければ `AGENT_TOKEN_FORBIDDEN` で、トークンや権限を確かめるよう案内します。共有したアプリが最初の内容をまだ送っていない教材を読めば `NOT_INITIALIZED` で、そのアプリでの同期を待つよう案内します。この CLI の知らない理由のときだけ、HTTP の状態から案内を決めます。`mcp` はプロトコル、`skill print` は Markdown を出力します。
+すでに送った操作の応答を受け取れなかったときは、同じ引数で再実行すると保存済みの操作を再試行します。そのための状態は `$XDG_STATE_HOME/sigma`（未設定なら `~/.local/state/sigma`）にサーバーとトークンごとに分けて保持します。`--profile <directory>` でその親ディレクトリを指定できます。通常の出力は JSON で、失敗時は終了コード 1 です（`pdf`・`preview` を SIGHUP・SIGINT・SIGTERM で書き出しを中断したときはそれぞれ 129・130・143）。共同編集サーバーが要求を断ったときは、どの要求（認証の確認、一覧、読み取り、画像、承認）でも、サーバーの理由をそのまま `error.code` に入れ、HTTP の状態を `error.details.status` に添えます。`error.message` と `error.nextAction` は、理由ごとの意味と次にすることです（`apps/desktop/cli/server-failure.ts` の表。同じ理由でも、読み取り・画像・承認のどれを断ったかで意味が変わるものは分けています）。`error.retryable` が true なら、エージェントが待つか読み直すか編集を作り直せば通ります。false なら、利用者かサーバーの側で何かが変わるまで通りません。たとえば承認の時点でトークンが失効していれば `AGENT_TOKEN_INVALID`、書き込みが許されていなければ `AGENT_TOKEN_FORBIDDEN` で、トークンや権限を確かめるよう案内します。共有したアプリが最初の内容をまだ送っていない教材を読めば `NOT_INITIALIZED` で、そのアプリでの同期を待つよう案内します。この CLI の知らない理由のときだけ、HTTP の状態から案内を決めます。`mcp` はプロトコル、`skill print` は Markdown を出力します。
 
 ## PDF に書き出す
 
@@ -47,17 +251,50 @@ node sigma.cjs pdf <fileId> ./教材.pdf
 
 デスクトップ版の「PDFを書き出し」と同じ紙面（解答つき）の PDF を作ります。CLI はデスクトップ版の表示部品（静的ビルドの `/print` ルートと、その JavaScript・CSS・フォント）を `sigma.cjs` に同梱しており、VM のヘッドレス Chromium でそれを開いて、アプリと同じ出力処理（`apps/desktop/electron/pdf-output-session.ts`）で印刷します。確定済みのページをまとめて印刷し（長い教材は最大4枚の隠しページで並列）、ページ数と用紙サイズを検証してから結合します。CLI 用の別の描き方はありません。同じ処理は MCP のツール `export_pdf`（`call export_pdf` や `mcp`）からも呼べます。
 
-成功すると、書き出したファイルの絶対パス（`data.file`）、ページ数（`data.pageCount`）、用紙の幅と高さ（`data.pageWidthMm`・`data.pageHeightMm`）、バイト数（`data.bytes`）、読んだ教材の revision（`data.revision`）を返します。出力先は `.pdf` で終わるファイル名で、フォルダは先に作っておきます。同名のファイルは置き換えます（一時ファイルに書いてから名前を変えるので、途中で失敗しても元のファイルは壊れません）。教材は変更しません。
+成功すると、書き出したファイルの絶対パス（`data.file`）、ページ数（`data.pageCount`）、用紙の幅と高さ（`data.pageWidthMm`・`data.pageHeightMm`）、バイト数（`data.bytes`）、読んだ教材の revision（`data.revision`）を返します。教材のとおりに出ていない図があるときは、そのページ・図（同じページに複数あれば「3D図2（右上）」のように番号と場所）・理由を `data.warnings` に1件ずつ文章で入れます。表示できる書体が無く、□のまま残った文字は `data.missingGlyphs` に、同梱の書体で補った書体は `data.fontFallbacks` に入れます（どちらも後述）。`preview` ではそれぞれ `warnings`・`missingGlyphs`・`fontFallbacks` です。どれも、無ければ項目ごと省きます。PDF は作られますが、紙面には何も書かれないので、渡す前に確かめてください。出力先は `.pdf` で終わるファイル名で、フォルダは先に作っておきます。同名のファイルは置き換えます。PDF は出力先の隣にその実行だけの一時フォルダ（`.sigma-pending-` で始まる隠しフォルダ）を作って短い名前で書き、できてから名前を変えるので、途中で失敗しても元のファイルは壊れず、同じ名前のほかのファイルにも触れません。出力先がリンクのときは、リンクそのものを PDF に置き換え、リンク先には触れません。教材は変更しません。
 
-**Chromium** は CLI に含まれず、CLI がダウンロードすることもありません。次の順に探します。
+### 書き出しの途中で止まったとき
+
+`pdf` と `preview`（MCP の `export_pdf` も）は、SIGHUP（端末を閉じたとき）、SIGINT（Ctrl-C）、SIGTERM（エージェントのツールが時間切れで止めるときなど）を受けると、進めている書き込みを終えてから、その実行で書いたもの（一時フォルダ、置いたページ画像、作った PNG フォルダ、Chromium の一時プロファイル）を片付けて終わります。Chromium の起動やページの読み込みを待っている途中でも中断できます。
+
+macOS と Linux では、`sigma.cjs` に同梱した起動役が書き出しごとに専用のプロセスグループを作ります。CLI は専用の接続を通じて起動役に停止を頼みます。起動の途中で応答しない Chromium には起動役がグループごと SIGTERM を送り、2 秒で終わらなければ CLI の要求を受けて SIGKILL を送ります。その後 2 秒たってもパイプが開いていれば、CLI はパイプを閉じて片付けを進めます。
+
+中断時の終了コードは SIGHUP が 129、SIGINT が 130、SIGTERM が 143 です。エラーの `code` は `INTERRUPTED`（`retryable: true`）です。SIGHUP を受けたときは端末への出力を省きます。ファイルや開いているパイプにリダイレクトした場合は JSON を受け取れます。同じコマンドで実行し直せます。PDF を置き換えたあとに届いたシグナルでは成功として終わります。2回目のシグナルでは片付けを待たずに終わります。`mcp` サーバーは書き出しの片付けを済ませてから受けたシグナルで終わります（書き出していないときはすぐ終わります）。
+
+CLI のプロセスグループへ SIGKILL が送られた場合や、2回目の中断で CLI がすぐに終了した場合も、接続は閉じます。起動役は接続が閉じた時点で自分のグループに SIGKILL を送り、その書き出しの Chromium と起動スクリプトを止めます。`SIGMA_CHROMIUM` に指定したスクリプトが `exec` を使わずに起動したブラウザも同じグループで止まります。
+
+SIGKILL や電源断のあとには、出力先に `.sigma-pending-` で始まる隠しフォルダが、一時ディレクトリに Chromium の `sigma-pdf-*` プロファイルが残ることがあります。終了した実行の一時フォルダは消してかまいません。ページ画像を置いている途中で止まったときは、置いたページが PNG フォルダに残り、次の実行は `INVALID_OUTPUT` で止まります。`error.nextAction` が示すファイルを消すか、別のフォルダを指定してください。
+
+**Chromium** は `sigma.cjs` 自体には含めず、次の順に既存のブラウザを探します（`pdf` / `preview` 実行時に無断でダウンロードはしません）。
 
 1. 環境変数 `SIGMA_CHROMIUM` に指定した実行ファイル
-2. Playwright が入れたブラウザ（`PLAYWRIGHT_BROWSERS_PATH`、未設定なら Linux は `$XDG_CACHE_HOME/ms-playwright` か `~/.cache/ms-playwright`）。ヘッドレスシェルを先に、新しい版を先に使います
-3. `PATH` 上の `chrome-headless-shell`、`chromium`、`chromium-browser`、`google-chrome`、`google-chrome-stable`、`chrome`
+2. Playwright が入れたブラウザ（`PLAYWRIGHT_BROWSERS_PATH`、未設定なら macOS は `~/Library/Caches/ms-playwright`、Linux は `$XDG_CACHE_HOME/ms-playwright` か `~/.cache/ms-playwright`・`/ms-playwright`）。ヘッドレスシェルを先に、新しい版を先に使います
+3. Puppeteer のキャッシュ（`PUPPETEER_CACHE_DIR`、未設定なら `$XDG_CACHE_HOME/puppeteer` か `~/.cache/puppeteer`）
+4. `PATH` 上の `chrome-headless-shell`、`chromium`、`chromium-browser`、`google-chrome`、`google-chrome-stable`、`microsoft-edge`、`brave-browser`、`chrome`
+5. OS 標準の配置（macOS は `/Applications` と `~/Applications` の Chrome / Chromium / Edge / Brave・Homebrew の `chromium`、Linux は `/usr/bin/*` と `/snap/bin/chromium`）
 
-見つからないときは `CHROMIUM_NOT_FOUND` で終了し、`error.nextAction` に公式の入れ方を1行で示します。CLI が検証した Playwright の版を指定したコマンドです（例: `npx -y playwright@1.65.2 install --with-deps --only-shell chromium`）。Chrome for Testing のヘッドレスシェル（展開後およそ 200MB）を入れ、`--with-deps` は Chromium が使う OS のライブラリを apt で入れます（root 権限が要ります）。Linux x64 と arm64 で動作を CI で確かめています。
+見つからないときは `CHROMIUM_NOT_FOUND` で終了し、`error.nextAction` に導入コマンドを示します。`install-sigma.sh` で導入するときは自動で有無を確認して導入します（省略する場合は `--skip-chromium`）。導入後に手動で入れるときは `node sigma.cjs setup-chromium` を実行します。権限の扱いは次のとおりです。
 
-**フォント**は CLI が同梱したアプリのフォントを使い、OS のフォントには頼りません（M PLUS 1p・Noto Serif JP・Noto Sans Symbols・STIX Two Math は SIL OFL 1.1、KaTeX と MathLive の数式フォントは MIT。WOFF2 でおよそ 9MB）。VM に日本語フォントを入れる必要はありません。Linux の Chromium は画面倍率 1 で字送りを整数ピクセルに丸めるため、文字の位置がアプリの画面から1ピクセル未満ずれます（見本の教材では行とページは同じで、96dpi で文字の位置のずれは最大 0.69px。アプリの PDF と同じ比較・同じ上限で CI の `cli-pdf` が確かめています）。利用者がアプリに追加したフォントは VM に無いので、その文字は同梱フォントか OS のフォントで描かれます（そのフォントが無い共同編集者の PC で開いたときと同じ）。`sigma.cjs` を配布するときは、リポジトリの `THIRD_PARTY_NOTICES.md` を一緒に置いてください。
+- **macOS**: `npx -y playwright@<版> install --only-shell chromium` を実行します。
+- **Linux（root 実行、コンテナ等）**: 既定で `npx -y playwright@<版> install --with-deps --only-shell chromium` を実行し、OS の共有ライブラリも含めて導入します（省く場合は `--without-deps`）。
+- **Linux（非 root 実行）**: 断りなく `sudo` で権限昇格して OS を変更しないよう、既定では `sudo` を使わず `npx -y playwright@<版> install --only-shell chromium` だけを実行し、OS の共有ライブラリが必要な場合向けの 1 行コマンド（`npx -y playwright@<版> install-deps chromium`）を案内します。`sudo` を使って OS ライブラリまで導入する場合は、利用者が明示的に `node sigma.cjs setup-chromium --with-deps` または `install-sigma.sh --with-deps` を指定してください。
+- **起動できない Chromium がすでにあるとき（Linux）**: `--with-deps` を明示すると、配置済みの Chromium を起動して確かめ、起動できなければ OS の共有ライブラリを導入（`npx -y playwright@<版> install-deps chromium`）してから、もう一度起動を確かめます（`install-sigma.sh --with-deps` も同じ）。明示しないときは導入せず、`CHROMIUM_LAUNCH_FAILED` と導入コマンドの案内だけを返します。
+
+`setup-chromium` が導入コマンドに渡す環境変数は、ブラウザの保存先・ダウンロード元・プロキシ・証明書・npm の設定だけです（`PLAYWRIGHT_BROWSERS_PATH`、`PLAYWRIGHT_DOWNLOAD_HOST`、`PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST`、`PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT`、`PLAYWRIGHT_SKIP_BROWSER_GC`、`HTTPS_PROXY`・`HTTP_PROXY`・`ALL_PROXY`・`NO_PROXY`（小文字も）、`NODE_EXTRA_CA_CERTS`・`SSL_CERT_FILE`・`SSL_CERT_DIR`、`npm_config_cache`・`npm_config_registry` と、ロケール・ホームなど）。`SIGMA_AGENT_TOKEN` やほかの鍵は渡しません。ミラーやプロキシの URL に書いた資格情報（`https://user:pass@...`）は、転送する導入ログと失敗の JSON（`message`・`details`・`nextAction`）で `[REDACTED]` に伏せます。
+
+Chrome for Testing のヘッドレスシェル（展開後およそ 200MB）を入れ、Linux x64・arm64 と macOS で動作を確認できます。
+
+最初は教材の書体指定のまま紙面を組み、表示できない文字がないかを、文の並びで組んだ紙面の上で調べます。教材で指定した書体に表示できない文字があり、同梱の書体（Noto Serif JP・M PLUS 1p・Noto Sans Symbols・STIX Two Math）のどれかがその文字を持つときだけ、一度組み直します。組み直しでは、足りない文字だけを同梱の書体で描き、ほかの文字は元の書体のまま残します。指定の書体がどれだけ並んでいても、描画にはすべて使います。明朝系の指定は Noto Serif JP、それ以外は M PLUS 1p から先に探します。同梱の書体にも無い文字しか残っていなければ、最初の紙面をそのまま使うので、行もページも変わりません。教材のファイルは変更しません。
+
+表示できないまま残った文字は、`local check --paper` と PDF 出力が `data.missingGlyphs` に返します。
+
+```json
+[{ "character": "\uF0B7", "codePoint": "U+F0B7", "page": 2, "id": "p_14", "count": 3 }]
+```
+
+1件は、あるページのある対象（`id`）にある1種類の文字で、`count` はそこに出てくる個数です。渡す前に、その文字を別の文字か画像に替えてください。書体を指定していない文字は M PLUS 1p・Noto Sans Symbols・STIX Two Math で描くので、この3つに無い漢字は、日本語フォントの無い環境ではここに入ります。組み直しで表示できた文字は、指定の書体と補った書体の組ごとに `data.fontFallbacks`（`font` と `fallback`、最初に出てくる `page` と `id`）へ返します。どちらも、あるだけなら終了コードは 0 で、PDF を書き出します。数式の中で指定した書体は補わず、`missingGlyphs` だけを返します。四角の記号「□」は、指定の書体が描けるなら補わず、欠けた文字にも数えません。画像内の文字や絵文字の組み合わせは調べないので、目で確認してください。
+
+**フォント**はアプリと同じ書体を同梱しています（M PLUS 1p・Noto Serif JP・Noto Sans Symbols・STIX Two Math は SIL OFL 1.1、KaTeX と MathLive の数式フォントは MIT。WOFF2 でおよそ 9MB）。VM に日本語フォントを入れる必要はありません。Linux の Chromium は画面倍率 1 で字送りを整数ピクセルに丸めるため、文字の位置がアプリの画面から1ピクセル未満ずれます（見本の教材では行とページは同じで、96dpi で文字の位置のずれは最大 0.69px。アプリの PDF と同じ比較・同じ上限で CI の `cli-pdf` が確かめています）。`sigma.cjs` を配布するときは、リポジトリの `THIRD_PARTY_NOTICES.md` を一緒に置いてください。
 
 **通信**: 教材と画像は CLI が共同編集サーバーから読み、Chromium に渡します。共有したときの画像は保存時のハッシュを確かめ、合わなければ `INVALID_ASSET_RESPONSE` で止まります（共有を始めたあとにアプリで足した画像は、アプリと同じくサーバーが返したものを使います）。Chromium は名前解決を止めて起動し、同梱した表示部品以外への要求はすべて断るので、描画中に外部と通信しません。一時的なプロファイルは終了時に消します。
 
@@ -66,12 +303,13 @@ node sigma.cjs pdf <fileId> ./教材.pdf
 | `error.code` | 意味 |
 | --- | --- |
 | `CHROMIUM_NOT_FOUND` | Chromium が見つからない。`error.nextAction` のコマンドで入れるか、`SIGMA_CHROMIUM` を指定する |
-| `CHROMIUM_LAUNCH_FAILED` | Chromium を起動できない。OS のライブラリが足りないことが多い（`--with-deps` を付けて入れ直す） |
-| `PDF_LAYOUT_FAILED` | 紙面の準備が期限内に終わらない、または途中でページ割りが変わった。1回だけ再試行する |
+| `CHROMIUM_LAUNCH_FAILED` | Chromium を起動できない。OS のライブラリが足りないことが多い（`setup-chromium --with-deps` で OS のライブラリを入れて確かめ直す） |
+| `PDF_LAYOUT_FAILED` | 紙面の準備が期限内に終わらない、ページの読み込み中に Chromium が終了した、または途中でページ割りが変わった。1回だけ再試行する |
 | `PDF_IMAGE_UNAVAILABLE` | 教材の画像を読めない。画像を欠いた PDF は作らない |
 | `INVALID_ASSET_RESPONSE` | サーバーが返した画像が、教材が名指しした中身（ハッシュ）と違う。PDF は作らない |
 | `PDF_ASSETS_MISSING` | この `sigma.cjs` に表示部品が含まれていない、または壊れている |
-| `INVALID_OUTPUT` | 出力先が `.pdf` でない、フォルダが無い、書き込めない |
+| `INVALID_OUTPUT` | 出力先が `.pdf` でない、フォルダが無い、書き込めない、PNG フォルダが空でない（`error.nextAction` に消すファイルか別のフォルダを示す） |
+| `INTERRUPTED` | SIGHUP・SIGINT・SIGTERM で中断した。その実行の出力は片付けてあり、同じコマンドで実行し直せる（終了コードはそれぞれ 129・130・143） |
 
 ソースから作る場合は、デスクトップ版の静的ビルドを先に作ってから CLI を作ります。`out/print.html` が無いと、`--require-pdf` を付けたビルドは止まり、付けないビルドは PDF を書き出せない `sigma.cjs`（`PDF_ASSETS_MISSING`）になります。`sigma.cjs` はおよそ 26MB です（表示部品 482 ファイル・23.9MB を Brotli で圧縮して末尾に入れています。`pdf` 以外のコマンドは読みません）。
 
@@ -97,10 +335,22 @@ Muse の実 VM での Node.js の標準搭載、カスタムコネクタへの�
 
 ## 配布方法
 
-配布先を決めたら、成果物の HTTPS URL と SHA-256 を添えて案内します。リポジトリの `apps/desktop/cli/install-sigma.sh` は、利用者が指定したディレクトリに検証済みのファイルを配置する例です。
+配布する `sigma.cjs` は、Release が済んだコミットから作ります。接続先だけを渡し、サーバーの revision は渡しません（渡しても使いません）。作ったら、配る前に今の本番との互換を確かめます。読むのは公開の `/health` と `/contract` だけで、トークンは使いません。
+
+```sh
+cd apps/desktop
+NEXT_PUBLIC_TARGET=desktop pnpm exec next build
+SIGMA_COLLABORATION_URL="<本番の共有サーバーの HTTPS オリジン>" node scripts/build-sigma-cli.mjs --require-pdf
+# 手元の環境変数に頼らず、作ったファイルだけで確かめる
+env -u SIGMA_COLLABORATION_URL -u SIGMA_COLLABORATION_REVISION node dist-cli/sigma.cjs check-server
+```
+
+`ok` が true で、`server` と `revision` が今の本番のものなら配れます。`SERVER_CONTRACT_MISMATCH` なら、作ったコミットがサーバーの写しとずれています。サーバーを配備し直した後も、配布済みの `sigma.cjs` で同じ確認をすると、つながらなくなっていないかが分かります。
+
+配布先を決めたら、成果物の HTTPS URL と SHA-256 を添えて案内します。リポジトリの `apps/desktop/cli/install-sigma.sh` は、macOS / Linux のどちらでも検証済みの `sigma.cjs` を配置し、Chromium が無ければ `setup-chromium` でヘッドレスシェルまで整えます（Chromium 導入を省く場合は `--skip-chromium`、Linux 非 root で `sudo` を使って OS パッケージまで導入したい場合は `--with-deps`、root コンテナ等で OS パッケージ導入を省く場合は `--without-deps`）。
 
 ```sh
 sh install-sigma.sh "$SIGMA_CLI_ASSET_URL" "$SIGMA_CLI_SHA256" ./sigma.cjs
 ```
 
-単体ファイルには台帳の排他に使う `fs-native-extensions` の Linux バイナリが含まれます。実行時は `TMPDIR` 配下で一時展開するため、ネイティブモジュールをロードできる書き込み可能なディレクトリが必要です。Node.js のない VM 向けには SEA が候補です。Node 24 の SEA ではネイティブモジュールを一時ファイルに展開して読み込めます。公式文書には Linux arm64 の Docker コンテナ上で postject した ELF の制約があるため、配布する場合はアーキテクチャ別に実行まで検証します。 [Node.js 24 の SEA](https://nodejs.org/download/release/v24.22.1/docs/api/single-executable-applications.html)
+単体ファイルには台帳の排他に使う `fs-native-extensions` の Linux（x64 / arm64）および macOS（x64 / arm64）バイナリが含まれます。実行時は `TMPDIR` 配下で一時展開するため、ネイティブモジュールをロードできる書き込み可能なディレクトリが必要です。Node.js のない VM 向けには SEA が候補です。Node 24 の SEA ではネイティブモジュールを一時ファイルに展開して読み込めます。公式文書には Linux arm64 の Docker コンテナ上で postject した ELF の制約があるため、配布する場合はアーキテクチャ別に実行まで検証します。 [Node.js 24 の SEA](https://nodejs.org/download/release/v24.22.1/docs/api/single-executable-applications.html)

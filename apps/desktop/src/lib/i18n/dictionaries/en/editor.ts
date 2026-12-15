@@ -8,7 +8,17 @@ import type { TranslationsOf } from "../types";
  * **訳語ではなく英語話者が実際に打つ語**を独自に並べてある。
  */
 export const editor = {
-  reference: {"choose": "Reference a document or material", "document": "Document", "material": "Material", "empty": "No matches", "unavailable": "The referenced material is unavailable"},
+  reference: {"choose": "Reference a document or material", "document": "Document", "material": "Material", "empty": "No matches",
+    failedTitle: "Could not open the reference",
+    failure: {
+      signInRequired: "The reference points to a shared document. Sign in, then open it again.",
+      noAccess: "This account cannot open the shared document. It is not shared with you, is no longer shared, or was deleted.",
+      offline: "The shared document cannot be opened because the sharing server cannot be reached. Check your connection, then open it again.",
+      documentMissing: "The document is not on this device. It was deleted, or it is only on another device. Reference a shared document instead to open it on other devices.",
+      materialMissing: "The material is not on this device. It was deleted, or it is only on another device.",
+      failed: "The document could not be loaded. Wait a moment, then open it again.",
+    },
+  },
   problemLibrary: {
     provenance: "Source: Juken Math / {{url}}",
     categories: { integers: "Integers", algebra: "Algebra", geometry: "Geometry", complex: "Complex plane", calculus: "Calculus", probability: "Probability", sequences: "Sequences" },
@@ -425,6 +435,7 @@ export const editor = {
     paneLabel: "Pane {{index}}",
     splitRight: "Open beside on the right",
     splitDown: "Open below",
+    tabMenu: "Actions for the {{title}} tab",
     untitled: "Untitled material",
     aiEdit: "AI editing",
     close: "Close {{title}}",
@@ -751,12 +762,35 @@ export const editor = {
       shell: "Shell",
     },
   },
+  figureCopy: {
+    exportWarning: "The export omits figures this version cannot display. Update Sigma Studio to include all figures.",
+    title: "Create a copy without some figures?",
+    warning: "The editable copy will omit figures this version cannot display. The original will keep all its figures.",
+    confirm: "Copy without these figures",
+  },
   importNotice: {
     title: "Import result",
     editableElements: "If text, formulas, tables, and shapes were imported as editable elements using the original page positions, select them with Ctrl-click (⌘-click on Mac), then double-click text or formulas to edit.",
     compareLayout: "Line spacing and page breaks may differ from the original. Compare with the original before distributing or printing.",
     incomplete: "Some symbols, figures, or formatting could not be reproduced. Compare the pages with the original before using them.",
     substitutedFonts: "These fonts were substituted. The letterforms differ from the original.",
+  },
+  materialLink: {
+    failedTitle: "Couldn't open the material",
+    source: "From",
+    downloadHint: "You can also download the material file (.sigma) from the site and open it.",
+    failure: {
+      invalid: "The link is not in a valid form.",
+      scheme: "Only materials served over a secure connection (https) can be opened.",
+      origin: "Materials from this site can't be opened from a link.",
+      path: "The link doesn't point to a material file (.sigma).",
+      redirect: "The material had been moved to a location that can't be opened.",
+      network: "Couldn't connect to the site. Check your internet connection and try again.",
+      notFound: "The material wasn't found on the site.",
+      http: "Couldn't receive the material from the site. Try again later.",
+      tooLarge: "The material file is too large (the limit is 16 MB).",
+      format: "The file couldn't be read as a Sigma Studio material.",
+    },
   },
   extensions: {
     folder: {

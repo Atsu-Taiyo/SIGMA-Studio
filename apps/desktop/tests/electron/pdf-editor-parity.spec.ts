@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
-import { mathHeavyParityMaterial, richParityMaterial, shortParityMaterial } from "./pdf-parity-fixtures";
+import { chemistryParityMaterial, mathHeavyParityMaterial, richParityMaterial, shortParityMaterial, structureParityMaterial } from "./pdf-parity-fixtures";
 import {
   captureEditorPages,
+  chemistryComparison,
   comparePageImages,
   comparePageTextPositions,
   evaluatePageParity,
@@ -65,6 +66,19 @@ const PARITY_CASES: ParityCase[] = [
     ...PAGE_PARITY_THRESHOLDS,
   },
   {
+    name: "chemistry",
+    material: chemistryParityMaterial,
+    readyBlockId: "reaction_0",
+    ...PAGE_PARITY_THRESHOLDS,
+  },
+  {
+    name: "chemical-structures",
+    material: structureParityMaterial,
+    readyBlockId: "structures",
+    expectedFonts: [/^KaTeX_Main-Regular$/],
+    ...PAGE_PARITY_THRESHOLDS,
+  },
+  {
     name: "math-heavy",
     material: () => mathHeavyParityMaterial(8),
     readyBlockId: "mh_lead_0",
@@ -93,6 +107,19 @@ for (const item of PARITY_CASES) {
       editorPageCount = await waitForEditorSettled(session.page);
       const pageIndices = Array.from({ length: editorPageCount }, (_, i) => i);
       editorCapture = await captureEditorPages(session.page, pageIndices, { captureImages: true });
+      if (item.name === "chemical-structures") {
+        const samples = doc.pageLayout!.overlay!.overlaySnapshot!.shapes.filter(shape => shape.type === "chemicalStructureShape");
+        const diagrams = session.page.locator(".editor-canvas .page-canvas .chemical-structure-svg");
+        expect.soft(await diagrams.count()).toBe(samples.length);
+        expect.soft(await diagrams.evaluateAll(items => items.every(svg => {
+          const box = svg.getBoundingClientRect();
+          return box.width > 0 && box.height > 0 && Array.from(svg.querySelectorAll("text, line, circle")).every(part => {
+            const ink = part.getBoundingClientRect();
+            return ink.left >= box.left - 1 && ink.right <= box.right + 1
+              && ink.top >= box.top - 1 && ink.bottom <= box.bottom + 1;
+          });
+        })), "all diagram marks fit inside the resized viewports").toBe(true);
+      }
       timing = await openPreviewAndExportTwice(session.app, session.page, coldOutput, warmOutput);
       profiles = parseProfiles(session.getLogs());
       // Ensure no leaked hidden windows remain after exports.
@@ -124,6 +151,24 @@ for (const item of PARITY_CASES) {
       writeFileSync(testInfo.outputPath(`${item.name}-page-${pageIndex + 1}-editor.png`), editorImage.png);
       writeFileSync(testInfo.outputPath(`${item.name}-page-${pageIndex + 1}-pdf.png`), pdfPage.image!.png);
       writeFileSync(testInfo.outputPath(`${item.name}-page-${pageIndex + 1}-diff.png`), imageDiff.diffPng);
+
+      if (item.name === "chemistry" || item.name === "chemical-structures") {
+        // Only the paper, with no desktop chrome, source file names or profile information.
+        writeFileSync(testInfo.outputPath(`${item.name}-editor-pdf.png`), await chemistryComparison(editorImage, pdfPage.image!));
+      }
+      if (item.name === "chemical-structures") {
+        expect(editorPageCount).toBe(1);
+        const catalyst = pdfPage.textItems.find(run => run.str.includes("濃"));
+        const heat = pdfPage.textItems.find(run => run.str.includes("加"));
+        expect(catalyst!.baselineY).toBeLessThan(heat!.baselineY);
+        expect(pdfPage.fullText.replace(/\s/gu, "")).toContain("COOH");
+      }
+      if (item.name === "chemistry") {
+        const catalyst = pdfPage.textItems.find(item => item.str.includes("M"));
+        const heat = pdfPage.textItems.find(item => item.str.includes("加"));
+        expect(catalyst!.baselineY).toBeLessThan(heat!.baselineY);
+        expect(pdfPage.fullText).not.toContain("\\ce");
+      }
 
       pageReports.push({
         page: pageIndex + 1,

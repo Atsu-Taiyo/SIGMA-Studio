@@ -339,6 +339,7 @@ async function runDocumentBackedReadTool(
     mutationOperations: [],
     changedIds: [],
     toolEvents: [],
+    formattingNotes: [],
   };
 
   const toolResult = executeSigmaDocAgentReadTool(session, toolName, args);

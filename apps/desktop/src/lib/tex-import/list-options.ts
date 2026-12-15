@@ -1,4 +1,4 @@
-import type { ListNode } from "@/features/document";
+import { CIRCLED_NUMBER_MAX, circledNumberValue, type ListNode } from "@/features/document";
 import { readBraceGroup } from "./scanner";
 
 type Numbering = Pick<ListNode, "start" | "markerStyle">;
@@ -11,8 +11,15 @@ const PAREN_COUNTER_MARKER_STYLES: Record<string, NonNullable<ListNode["markerSt
   Roman: "parenUpperRoman",
 };
 
+/** 丸数字の番号: `①`、`\textcircled{3}`、`\maru{3}` (本文の丸数字と同じ 2 つの命令)。㊿ より大きい番号は丸数字にしない。 */
+const CIRCLED_COMMAND_LABEL = /^\\(?:textcircled|maru)\s*\{\s*([1-9]\d*)\s*\}$/;
+
 export function readNumericItemLabel(label: string | undefined): Numbering | null {
   const text = label?.trim();
+  const circled = text ? circledNumberValue(text) ?? Number(text.match(CIRCLED_COMMAND_LABEL)?.[1]) : Number.NaN;
+  if (Number.isSafeInteger(circled) && circled > 0 && circled <= CIRCLED_NUMBER_MAX) {
+    return { start: circled, markerStyle: "circled" };
+  }
   const paren = text?.match(/^\(([1-9]\d*)\)$/);
   const decimal = text?.match(/^([1-9]\d*)\.$/);
   const number = Number(paren?.[1] ?? decimal?.[1]);
@@ -46,6 +53,7 @@ export function readListOptions(option: string | undefined): Numbering {
     if (match[1] === "start" && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value))) result.start = Number(value);
     if (match[1] === "label" && /^\(\\arabic\*\)$/.test(value)) result.markerStyle = "paren";
     if (match[1] === "label" && /^\\arabic\*\.$/.test(value)) result.markerStyle = "decimal";
+    if (match[1] === "label" && /^\\(?:textcircled|maru)\s*\{\s*\\arabic\*\s*\}$/.test(value)) result.markerStyle = "circled";
     const parenCounter = match[1] === "label" ? value.match(/^\(\\(alph|Alph|roman|Roman)\*\)$/)?.[1] : undefined;
     if (parenCounter) result.markerStyle = PAREN_COUNTER_MARKER_STYLES[parenCounter];
   }

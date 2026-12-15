@@ -42,7 +42,7 @@ export interface AppBodyToolDefinition {
 }
 
 const COMMON_FIELDS = new Set(["fileId", "expectedRevision", "runId", "writeMode", "sourceReferences"]);
-const PROPOSAL_GUIDANCE = "First call get_edit_context with fileId/runId and read the current target. Pass expectedRevision and your runId.";
+export const PROPOSAL_GUIDANCE = "First call get_edit_context with fileId/runId and read the current target. Pass expectedRevision and your runId.";
 
 /**
  * Public body-tool adapter, inspired by WebMCP's public/implementation split.
@@ -132,12 +132,12 @@ export function createAppBodyTools(
     },
     editTool(
       "edit_text", "既存テキストを編集",
-      "Edit existing content with edit.action: patch sends 1-20 replace_text/format_inline operations (prefer exact quote/range or activeSelection; preserves surrounding formatting); update changes one paragraph/heading's text, runs or pagination, preserving unspecified fields; replace_structure supplies a complete same-ID/same-type block only when a structural change cannot use the other actions. Read the complete block before replace_structure; it is not a patch. For new content use insert_content, for problem areas use edit_problem, and for overlays use the dedicated shape/table/graph tools. format_inline also supports selected text/callout shapes.",
+      "Edit existing content with edit.action: patch sends 1-20 replace_text/format_inline operations (prefer exact quote/range or activeSelection; preserves surrounding formatting); update changes one paragraph/heading's text, runs, spaceAfterPx or pagination, preserving unspecified fields, and the formatting and references of text you do not change; replace_structure supplies a complete same-ID/same-type block only when a structural change cannot use the other actions. Read the complete block before replace_structure; it is not a patch. For new content use insert_content, for problem areas use edit_problem, and for overlays use the dedicated shape/table/graph tools. format_inline also supports selected text/callout shapes, and style.reference links only the targeted text to another material (null unlinks it).",
       ["apply_edits", "update_rich_content", "replace_block"],
     ),
     editTool(
       "edit_problem", "問題を作成・更新",
-      "Create or partially update a semantic teaching problem with edit.action:create/update. create needs prompt and targetId or selectedId; update targets a problem or its inner block and preserves omitted fields and the problem ID. Areas accept existing rich input strings/blocks. Do not add generated numbering or solution headings. Only include answers/solutions/hints when supplied by the source or requested by the user. For update, [] clears lead/solution/hints, null or an empty answerText/answerTex clears the answer; specify only one of answer/answerText/answerTex. pagination:null clears pagination. Body tools are unavailable on whiteboards.",
+      "Create or partially update a semantic teaching problem with edit.action:create/update. create needs prompt and targetId or selectedId; update targets a problem or its inner block and preserves omitted fields and the problem ID. Use frame:{enabled:true} on create to frame the prompt. Use paragraph, heading or list blocks in prompt and solution. Add boxBlock only outside the problem via insert_content. Set columns afterwards with update_column_layout. Use paragraph runs with type:math for formulas, ordered lists with markerStyle:paren for subquestions. Problem numbers are automatic. For print, start solution with a heading such as 解法. Only include answers/solutions/hints when supplied by the source or requested by the user. For update, [] clears lead/solution/hints, null or an empty answerText/answerTex clears the answer; specify only one of answer/answerText/answerTex. pagination:null clears pagination. Body tools are unavailable on whiteboards.",
       ["create_problem_content", "update_problem_content"],
     ),
     editTool(

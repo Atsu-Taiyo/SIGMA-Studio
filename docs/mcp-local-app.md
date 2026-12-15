@@ -70,7 +70,7 @@ AIの権限が「読み取りのみ」(`aiReadOnlyMode`) の間は、読み取�
 - `discard_visual_edit_session` - scratch sessionを破棄します。
 - `insert_material` - 保存済み素材を exact clone として挿入します。問題内へ置く場合は `area`、図形素材の配置調整には `x` / `y` / `scaleX` / `scaleY` を指定できます。追加回転の`rotationDeg`は度で指定します。
 - `insert_content` - 本文、小見出し、リスト、枠を基準ブロックの直後へ挿入します。教材末尾は `targetId:"END_OF_DOCUMENT"` です。ホワイトボードには本文がないため使用できません。本文は `content:{format:"markdown",markdown:"..."}` (段落・見出し・入れ子リスト・fenced code・太字・斜体・`$...$` / `$$...$$` 数式。通常のドル記号は `\$`) か、型付きブロックの `content:{format:"blocks",blocks:[...]}` で渡します。囲み枠・明示的な書式・ページ指定は `blocks` を使い、各blockに `pagination: { break? }` (改ページ。段組み内では改段) を指定できます。problem内の既存段落直後へ入れる場合はその段落IDを`targetId`にして`area`を省略し、problemの特定領域へ末尾追加する場合だけ`area`を指定します。枠(boxBlock)を作成する場合は `{type: "boxBlock", styleId: "...", title?: "...", blocks: [...]}` の形式を使用します。styleIdは以下から選択: `fancybox`/`itembox`/`tcolorbox`/`tcolorbox-note`/`doublebox`/`shadebox`/`leftbar`/`dashedbox`/`ruledbox`/`screenbox`/`ovalbox`/`cornerbox`。`blocks` 内には段落、見出し、リスト、入れ子の枠を指定できます。枠は問題エリア内には挿入できません。
-- `edit_text` - 既存の本文・見出しを `edit.action` で編集します。`"patch"` は1〜20件の型付き編集を1回のpending proposalへまとめます。`replace_text`は既存SigmaDocを土台に本文の指定範囲だけをcopy-with置換し、元のフォント・ptサイズ・太字・色・囲みと範囲外内容を保持します。厳密な差分指定は`target:{type:"range",blockId,from,to,quote}`、完全一致文字列は`target:{type:"text",blockId,text,occurrence?}`、選択範囲は`target:{type:"activeSelection"}`、段落全体は`target:{type:"block",blockId}`を使います。`format_inline`は内容を変えず、paragraph/headingおよびtext/callout図形内テキストの書式だけを変更します。組み込みフォントは`fontFamilyToken:"body"|"sans"|"mincho"|"m-plus-1p"`です。`"update"` は既存paragraph/headingの文章を `text` または型付き `runs` で更新し、`pagination` だけの更新もできます。`pagination: null` でページ指定を解除します。ID・type・heading levelなどはサーバー側で保持します。`"replace_structure"` は他の操作で表せない構造変更のfallbackです。`pagination` を含む既存ブロックを完全な型付きブロック定義で置換し、IDとtypeは変更できません。
+- `edit_text` - 既存の本文・見出しを `edit.action` で編集します。`"patch"` は1〜20件の型付き編集を1回のpending proposalへまとめます。`replace_text`は既存SigmaDocを土台に本文の指定範囲だけをcopy-with置換し、元のフォント・ptサイズ・太字・色・囲みと範囲外内容を保持します。厳密な差分指定は`target:{type:"range",blockId,from,to,quote}`、完全一致文字列は`target:{type:"text",blockId,text,occurrence?}`、選択範囲は`target:{type:"activeSelection"}`、段落全体は`target:{type:"block",blockId}`を使います。`format_inline`は内容を変えず、paragraph/headingおよびtext/callout図形内テキストの書式だけを変更します。`style.reference`は指定した文字だけに別の教材・素材への参照を付け、`null`で外します(本文の文字だけ。数式と図形の中の文字には付きません)。教材の`id`には`list_local_documents`の`fileId`を渡せば、共有教材はどの端末でも同じ番号(`catalog_…`)で保存します。見つからない`id`は断ります。組み込みフォントは`fontFamilyToken:"body"|"sans"|"mincho"|"m-plus-1p"`です。`"update"` は既存paragraph/headingの文章を `text` または型付き `runs` で更新し、`pagination` だけの更新もできます。`pagination: null` でページ指定を解除します。ID・type・heading levelなどはサーバー側で保持します。前の文と先頭・末尾から同じ文字の書式と参照は、書かなくても残ります。`"replace_structure"` は他の操作で表せない構造変更のfallbackです。`pagination` を含む既存ブロックを完全な型付きブロック定義で置換し、IDとtypeは変更できません。
 - `edit_problem` - `edit.action:"create"` で問題を作成し、`"update"` で既存problemの `lead` / `prompt` / `answer` / `solution` / `hints` / `pagination` のうち指定した項目だけを更新します。`lead` / `solution` / `hints` は空配列、`answer` と `pagination` は `null` で消去できます。ホワイトボードには本文がないため使用できません。
 - `organize_blocks` - 本文ブロック(トップレベル、および問題のlead/prompt/hints/solution内のブロック)を、`edit.action:"move"` で指定した対象ブロックの前後へ移動し、`"delete"` でIDを指定して削除します。表・グラフ・図形はoverlay図形なのでここでは削除できません(`delete_shapes` を使ってください)。
 - `update_page_layout` - SigmaDocのページ設定を部分更新します。`preset` (`A4`/`A3`/`B5`/`B4`/`custom`)、`orientation` (`portrait`/`landscape`)、`customSizeMm`、`marginsMm` のうち指定したfieldだけを変更し、未指定field、段組み、ヘッダー、フッター、ページ番号の開始(`pageNumberStart`)は保持します。用紙サイズと余白の単位はmmです。`customSizeMm`は`preset:"custom"`と同時に指定します。変更前に`read_local_document`または`get_document_outline`で現在の`pageLayout`とrevisionを確認し、成功後はverificationのページpreviewを確認してください。
@@ -91,7 +91,7 @@ AIの権限が「読み取りのみ」(`aiReadOnlyMode`) の間は、読み取�
 - `insert_graph` - 2Dグラフを overlay に挿入します。問題内へ置く場合は `area` に `lead` / `prompt` / `hints` / `solution` を指定できます。軸名、点ラベル、注釈、曲線式ラベルはグラフ本体SVG内ではなく、graph-owned text shapeとして作られ、フォントサイズはptで保持されます。目盛りラベルのサイズも `axes.tickFontSize` にptで指定します。グラフ図形の位置・幅・高さはpxのままで、`w` / `h` は目盛り文字などのSVG余白を除いたプロット範囲を指定します。グラフは白黒基調が既定で、色を指定しなかった曲線・点・塗り領域は黒/グレー階調になり、複数曲線は色ではなく線種 (`dash`) で区別されます。色は明示的に指定した場合だけそのまま使われます。`points[].labelPlacement` (`n`/`ne`/`e`/`se`/`s`/`sw`/`w`/`nw`) で点ラベルの方位を指定でき、省略時は曲線・軸・他の点やラベルを避けて自動配置されます。
 - `update_graph` - 既存graph2dShapeのID・位置・anchorを保持したまま、`insert_graph` と同じ型付きGraph2D fieldで指定箇所を更新します。未指定fieldは保持され、旧graph-owned labelは削除して更新後specのラベルへ同期します。
 - `insert_graph3d` - 3Dグラフ(`graph3dShape`)を overlay に挿入します。数学座標はz軸が上向き(`zUp`)の右手系です。`preset` (`revolution` / `surface` / `tricylinder` / `sphereTetrahedron` / `blank`) を出発点に、指定した配列 (`objects` / `regions` / `annotations` / `parameters`) だけが丸ごと置き換わり、`camera` / `view` は既存値へ浅くマージされます。式はTeXではなく評価用の式で、オブジェクトの `rotation` はラジアンの式 (`pi/2` = 90°、overlay図形の `rotationDeg` とは別系統)、`camera.fov` だけが度、`w` / `h` はpxです。`annotations[].labelTex` はTeXで、ラベルは派生PNGへ焼かず印刷・PDFでもベクタのラベル層として重ねられます。挿入時にサーバー側でヘッドレスに派生PNGを作り、`previewAssetId` / `previewSourceHash` を埋めるため、アプリで開かなくても印刷・PDF・ビューアに実物の図が出ます(描けなかった場合も挿入は成功し、アプリが開いた時にWebGLが描き直します)。関数グラフ・座標平面・数直線・領域図は2Dの `insert_graph` を使います。
-- `update_graph3d` - 既存graph3dShapeのID・位置・anchor・未指定fieldを保持したまま、`insert_graph3d` と同じ型付きGraph3D fieldと `w` / `h` を部分更新します。指定した配列は丸ごと置き換わり、`camera` / `view` は浅くマージされます。specを変更した場合は派生PNGも同じ操作で差し替えます。`delete_shapes` + `insert_graph3d` で作り直すと位置・サイズ・カメラが失われるため避けてください。
+- `update_graph3d` - 既存graph3dShapeのID・位置・anchor・未指定fieldを保持したまま、`insert_graph3d` と同じ型付きGraph3D fieldと `w` / `h` を部分更新します。指定した配列は丸ごと置き換わり、`camera` / `view` は浅くマージされます。specを変更した場合は派生PNGも同じ操作で差し替えます。`w` / `h` だけの変更でも、PNGが今の図のもので、ページ上で動かない図なら描き直します。`delete_shapes` + `insert_graph3d` で作り直すと位置・サイズ・カメラが失われるため避けてください。
 - `render_block_context` - 教材の現在の保存内容、または`currentProposal:true`で現在のrun/チャットの作業案を今の教材へ再適用した結果を、`blockId`(省略時は作業案の変更ブロックの先頭)周辺のページコンテキストPNGとして返します。`preview.previewFile`に絶対PNGパスを返し、ChatGPTではinline image contentを省略します。
 - `render_page` - `pageNumber`(ページ番号)または`blockId`(そのブロックが配置されたページ)のどちらか一方を指定し、ページ全体のPNGを返します。`profile`(`student` / `teacher` / `answerBook`)を指定でき、`currentProposal:true`で未承認案を再適用した結果を描画します。応答の`page`に`pageNumber` / `totalPages` / `blockIds` / `splitBlockIds`を含むため、独立したpagination情報取得ツールは設けません。**TODO:** 生徒用・教師用・解答集という出力プロファイル分岐は暫定であり、将来はこの区分と`profile`引数を廃止して単一の描画経路へ統合します。
 - `get_selected_block` - デスクトップアプリのAIチャットから実行した時に、ユーザーが選択中のブロックを返します。アプリの実行コンテキストがない場合は空の結果を返します。
@@ -164,6 +164,17 @@ AIごとに、設定を強制できる範囲が違います (`AI_SUBAGENT_ENFORC
 - **内蔵AI (dsh)**: `subagent` ツールは子のセッション ID をすぐ返し、子は裏で動きます。子が終わると親の受信箱に完了の知らせが入り、親がもう 1 ターン動いて仕上げます。SDK の `session.run` は親が最初に idle になった時点で終わるので、橋渡し (`dsh-runtime/bridge.mjs` の `runUntilTreeSettles`) が SDK の低レベルの購読 (`subscribeSessionTree`) でセッションの木を見届けます。終わりと決めるのは、親が idle・起動した子がすべて終了・どのセッションにも未読の受信箱が無い、がそろい、その後 1.5 秒何も届かなかったときです (子の終了から親が動き出すまでに、全員が idle に見える短い間があるため)。サブエージェントを使わない実行は、これまでどおり親が idle になった時点で終わります。子は親と同じ道具 (教材のMCPツールと `skill`) を持ち、会話は引き継ぎません。子のツール呼び出しは進行表示と編集案の数え上げに使い、子を起動したツールの結果は、その子が終わった時点で流します。実アプリでの確認は `tests/electron/sigma-ai.spec.ts` (偽の中継の台本で、本物の dsh とMCPサーバーを動かす)、判定の単体テストは `electron/dsh-bridge-session-tree.test.ts` です。
 
 進行表示では、どのAIでも「サブエージェント: <役割>」の行 (`itemType:"subagent"`) になります。
+
+## 構造式の確認用ツール
+
+画面・CLI・外部 MCP・アプリ内 AI は `NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW=1` でビルドしたときだけ、構造式の挿入を案内します。通常版の公開ツールには含めません。共有教材への書き込みは提案を作る前に断ります。
+
+- `search_chemical_structures` は名前、別名、分子式を `query` に指定して候補を探します。
+- `insert_chemical_structure` は `targetId` に固定して図を挿入します。複数候補のときは確認後に `templateId` を指定してください。
+- `get_chemical_structure` は `shapeId` で図の位置、寸法、`spec` を読みます。同じ `runId` の未承認案も参照できます。
+- `update_chemical_structure` は `shapeId` と位置を維持し、図をひな形または指定した構造に更新します。
+
+書き込みには `fileId` と直前に読んだ `expectedRevision` を渡します。同じ案を続けて直すときは同じ `runId` を使います。辞書にない分子の `spec` と `formula`、電荷、電子、ラジカルの指定は [CLI の構造式の例](sigma-cli.md#構造式を探して入れる確認用ビルド) と共通です。
 
 ## 公式スキル
 
@@ -284,6 +295,20 @@ SVGは、AIが教材へ入れられる絵の既定の形式です。部品ごと
 本文・見出しの文章変更は`edit_text`の`edit.action:"patch"`で`replace_text`を使って差分だけを送り、既存書式を継承します。内容を変えず選択範囲の書式だけを変更する場合は同じ`patch`の`format_inline`を使います。`edit.action:"update"`は段落内run構造全体を意図的に再構成する場合、問題内の各領域は`edit_problem`の`edit.action:"update"`を使います。`edit.action:"replace_structure"`は部分patchではありません。他の操作で表せない構造変更に限り、先に`get_block`で完全な現在値を読み、`id` / `type`と変更しないfieldを保った置き換え後ブロック全体を`block`へ渡します。
 
 選択ブロックは編集位置の手掛かりであり、編集範囲の上限ではありません。意味やレイアウト上必要なら、同じrun/room内で `edit_text` / `edit_problem` の `update` と `insert_content` / `organize_blocks` を組み合わせ、1件の作業案としてブロックを分割・追加・削除・移動します。独立した説明文を配置目的だけで数式の `\text{...}` や `aligned` の1行に残さず、説明paragraphへ分離します。たとえば数式中の「よって，両辺を…」を左端へ出す場合は、元の数式paragraphを前半だけに更新し、その直後へ `align:"left"` の説明paragraphと後半の数式paragraphを順に挿入します。
+
+すでにある参照 (別の教材へのリンク) は、黙って外しません。書き換えでは、前の文と新しい文の、**先頭から同じ所と末尾から同じ所だけ**を、残った文字と見ます。間に同じ語があっても、残ったとは見ません。先頭から同じ所と末尾から同じ所が重なるとき (「ああ」を「あ」にしたときなど) は、重なる文字のどれが残ったか決められないので、残った文字に数えません。
+
+| 前の文字 | 参照 | 太字・色・波線・字間などの書式 |
+| --- | --- | --- |
+| 残った文字 | 書かなければそのまま。別の値か `null` を書けば、そのとおりにする | 書かなければそのまま。別の値か `null` (`marks` は `[]`) を書けば、そのとおりにする |
+| 間の文字 (決められない所も含む) | 新しい文字の `runs` に `reference` を書いていなければ、その文字を示して止まる | 止まらない。返事の `message` と `formattingNote` に「消えた書式: 太字の「…」。」と出す |
+| ブロックや図形ごと消した文字 (`organize_blocks` の `delete`、`delete_shapes`) | 止まらない。返事に「消えた参照: 「…」。」と出す | 止まらない。同じように返事に出す |
+
+- `reference` を書いたと見るのは、間にあった参照と同じ相手への参照が、新しい文字に同じ数だけあるときと、間の新しい文字のすべてに `reference` (値か `null`) があるときです。同じ相手への参照が別の文字に移ったときは、返事に「リンクを付け替えました: 「鉄則」→「ヒント」。」と出します。足した参照が、消えた参照を隠さないようにするためです。同じ文字に付いたままなら出しません。数式の前と後ろに付いた参照は、相手が同じでも2つと数えます。
+- 間に書いた新しい文字は、間の前の文字のすべてにそろっている書式を引き継ぎます。参照は引き継ぎません。何も消さずに書き足した文字は、両隣にそろっている書式と参照を引き継ぎます。段落の先頭と末尾では、段落のすべてにそろっている書式だけを引き継ぎます。
+- `replace_text` では、指定した範囲の外は必ず残ります。ほかの書き換えは、問題の解答、囲みのタイトル、表のセルなど、項目ごとに前の文と比べます。
+- 止まったときは、示された文字に `reference` を書く、`replace_text` で範囲を絞る、外してよいなら `discardFormatting:true` を付ける、のどれかで送り直します。`discardFormatting:true` では、書いたとおりに保存し、外れたものは示しません。止まったとき、教材は変わりません。
+- 数式には参照を付けられず、付けようとすると断ります。指定どおりにしても変わるところが無い編集は、できたとは返さず `ok:false` で返します。
 
 本文とoverlayの操作対象は分けます。
 

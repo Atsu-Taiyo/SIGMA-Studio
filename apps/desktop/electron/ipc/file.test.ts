@@ -51,8 +51,10 @@ vi.mock("electron", () => ({
   },
 }));
 
-vi.mock("node:fs/promises", () => ({
+vi.mock("node:fs/promises", async importOriginal => ({
+  ...await importOriginal<typeof import("node:fs/promises")>(),
   default: {
+    rename: (await importOriginal<typeof import("node:fs/promises")>()).rename,
     readFile: vi.fn(),
     writeFile: mocks.writeFile,
     mkdir: mocks.mkdir,
@@ -61,6 +63,31 @@ vi.mock("node:fs/promises", () => ({
 }));
 
 import { registerFileIpc } from "./file";
+import { tryLockFileDescriptor } from "../file-lock-native";
+import os from "node:os";
+import path from "node:path";
+
+it("does not export over a portable document being saved by the CLI", async () => {
+  const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "sigma-export-"));
+  const filePath = path.join(dir, "教材.sigma");
+  const handle = await fs.open(filePath, "wx+");
+  try {
+    await handle.writeFile("initial");
+    expect(tryLockFileDescriptor(handle.fd)).toBe(true);
+    registerFileIpc({ getMainWindow: () => null });
+    mocks.showSaveDialog.mockResolvedValue({ canceled: false, filePath });
+    const save = mocks.handlers.get("file:save-sigma-doc")!;
+    await expect(save({ sender }, { data: "app" })).rejects.toThrow();
+    await handle.close();
+    expect(await fs.readFile(filePath, "utf8")).toBe("initial");
+    await save({ sender }, { data: "app" });
+    expect(await fs.readFile(filePath, "utf8")).toBe("app");
+  } finally {
+    await handle.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
 
 it("only lets the main editor receive and acknowledge OS-selected paths", async () => {
   const mainWindow = new BrowserWindow();
@@ -77,6 +104,19 @@ it("only lets the main editor receive and acknowledge OS-selected paths", async 
   expect(await read({ sender: mainWindow.webContents })).toEqual(pending);
   await ack({ sender: mainWindow.webContents }, 1);
   expect(acknowledge).toHaveBeenCalledWith(1);
+});
+
+it("creates a linked material only for the main window, by its pending id", async () => {
+  const mainWindow = new BrowserWindow();
+  const createLinkedMaterial = vi.fn(async (id: number) => ({ fileId: `file_${id}` }));
+  registerFileIpc({ getMainWindow: () => mainWindow, createLinkedMaterial });
+  const create = mocks.handlers.get("file:create-linked-material")!;
+  await expect(create({ sender: {} }, 1)).rejects.toThrow("FORBIDDEN");
+  await expect(create({ sender: mainWindow.webContents }, "1")).rejects.toThrow("MATERIAL_UNAVAILABLE");
+  await expect(create({ sender: mainWindow.webContents }, 1.5)).rejects.toThrow("MATERIAL_UNAVAILABLE");
+  expect(createLinkedMaterial).not.toHaveBeenCalled();
+  expect(await create({ sender: mainWindow.webContents }, 3)).toEqual({ fileId: "file_3" });
+  expect(createLinkedMaterial).toHaveBeenCalledExactlyOnceWith(3);
 });
 
 const B5 = {

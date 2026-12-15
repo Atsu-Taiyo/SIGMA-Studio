@@ -1,8 +1,21 @@
 import type { Editor, JSONContent } from "@tiptap/core";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { Fragment, Node } from "@tiptap/pm/model";
+import type { EditorView } from "@tiptap/pm/view";
 import type { SessionSelection } from "@/features/document-session/contracts";
 import { countPerformanceEvent } from "@/lib/performance";
+
+/**
+ * Takes in the selection the user has just made. The browser moves it at once, but ProseMirror hears of it a frame later
+ * (`selectionchange`), and any dispatch in between puts the old selection back on the screen. Call it before a dispatch
+ * that the user did not cause: a peer's edit, a peer's caret, a page break that moved. `flush` is what ProseMirror runs
+ * on `selectionchange`. It has no public name; Tiptap calls it the same way.
+ */
+export function readBrowserSelection(view: EditorView): void {
+  // A read-only view takes no focus, but ProseMirror writes its selection back all the same.
+  if (view.isDestroyed || view.composing || (view.editable && !view.hasFocus())) return;
+  (view as EditorView & { domObserver: { flush(): void } }).domObserver.flush();
+}
 
 /** Patch a derived editor view without replacing its history or selection. */
 export function applyEditorDocumentProjection(

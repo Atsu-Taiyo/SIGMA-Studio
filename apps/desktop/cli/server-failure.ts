@@ -3,7 +3,12 @@ import { CollaborationHttpError } from "@/features/collaboration/client/transpor
 import { readRefusalReason, type RefusalReasonCode } from "@/features/collaboration/model/refusal-reason";
 import { toolFailure } from "../mcp/sigma-doc-mcp-response";
 import { AgentCliError, failedRequest, type ServerFailure, type ServerRequest } from "./agent-client";
-import { CHROMIUM_ENV, CHROMIUM_INSTALL_COMMAND } from "./chromium";
+import {
+  CHROMIUM_ENV,
+  CHROMIUM_INSTALL_COMMAND,
+  CHROMIUM_INSTALL_DEPS_COMMAND,
+  CHROMIUM_INSTALL_SHELL_COMMAND,
+} from "./chromium";
 
 export interface CliFailure {
   code: string;
@@ -92,6 +97,22 @@ const IMAGE_NOT_SENT = "利用者に、画像を入れた端末のアプリで�
  * status decides only for a code that is not listed (`statusMeaning`).
  */
 const REFUSALS: Record<RefusalReasonCode | DatabaseCode, ReasonEntry> = {
+  AGENT_CREATION_LIMIT: {
+    message: "教材の作成回数が上限に達しました。", retryable: true,
+    nextAction: "error.details.retryAt 以降に、同じ引数で作成を再開してください。",
+  },
+  CREATION_EXPIRED: {
+    message: "教材の作成を再開できる期限を過ぎました。", retryable: true,
+    nextAction: "同じコマンドで再試行してください。期限切れの予約だけを取り直します。",
+  },
+  FREE_DOCUMENT_LIMIT: {
+    message: "無料で作れる共有教材の上限に達しました。", retryable: false,
+    nextAction: "利用者に既存の共有教材と契約を確認してもらってください。",
+  },
+  PARTICIPANT_LIMIT: {
+    message: "共有先の参加人数が上限に達しました。", retryable: false,
+    nextAction: "所有者に共有先の参加者と契約を確認してもらってください。",
+  },
   // The token, and the server's check of it.
   AGENT_TOKEN_INVALID: TOKEN_REJECTED,
   AUTH_REQUIRED: {
@@ -187,7 +208,7 @@ const REFUSALS: Record<RefusalReasonCode | DatabaseCode, ReasonEntry> = {
   PROPOSAL_CONFLICT: {
     message: "読んだ後に、編集が前提にした部分（読んだブロックや、挿入する要素の ID）が変わりました。",
     retryable: true,
-    nextAction: "教材を読み直し、変わった内容を確かめてから編集を作り直してください。",
+    nextAction: "教材を読み直し、変わった内容を確かめてから編集を作り直してください。だれも編集していないのに続く場合は、この CLI が知らない新しい項目がその部分にある可能性があるので、新しい sigma.cjs に替えてください。",
   },
   MISSING_PRECONDITION: {
     message: "編集が変える既存のブロック（またはページ設定）を読んだ記録が、承認に入っていませんでした。",
@@ -330,7 +351,10 @@ const REFUSALS: Record<RefusalReasonCode | DatabaseCode, ReasonEntry> = {
   INVALID_WEBHOOK_SIGNATURE: notSent("課金の通知の受け取り"),
   FORBIDDEN: notSent("個人データとワークスペースの保存"),
   INVALID_KEY: notSent("個人データとワークスペースの保存"),
-  PRO_REQUIRED: notSent("個人データとワークスペースの保存"),
+  PRO_REQUIRED: {
+    message: "この操作には所有者の Pro 契約が必要です。", retryable: false,
+    nextAction: "共有先の所有者に契約を確認してもらってください。",
+  },
   REVISION_MISMATCH: notSent("個人データとワークスペースの保存"),
   VOUCHER_MISMATCH: notSent("個人データとワークスペースの保存"),
   INVALID_DISPLAY_NAME: notSent("プロフィール"),
@@ -398,7 +422,10 @@ function refusal(error: CollaborationHttpError): CliFailure {
   const request = failedRequest(error) ?? error.details.action;
   // A check the server throws as a plain error is answered INVALID_REQUEST, with its code as the reason.
   const named = code === "INVALID_REQUEST" && reason && Object.hasOwn(REFUSALS, reason) ? reason : code;
-  const meaning = refusalMeaning(named, failedRequest(error)) ?? statusMeaning(error.status);
+  const retryAt = error.details.retryAt;
+  const meaning = named === "FREE_DOCUMENT_LIMIT" && retryAt
+    ? { message: "作成途中の教材で無料枠が埋まっています。", retryable: true, nextAction: "error.details.retryAt 以降に同じ引数で再試行してください。" }
+    : refusalMeaning(named, failedRequest(error)) ?? statusMeaning(error.status);
   const { missingAssetIds, invalidAssetReferences } = error.details;
   return {
     code,
@@ -407,6 +434,7 @@ function refusal(error: CollaborationHttpError): CliFailure {
     nextAction: meaning.nextAction,
     details: {
       status: error.status,
+      ...(retryAt !== undefined ? { retryAt } : {}),
       ...(reason && reason !== code ? { reason } : {}),
       ...(request ? { request } : {}),
       ...(error.retryAfterMs > 0 ? { retryAfterSeconds: Math.ceil(error.retryAfterMs / 1000) } : {}),
@@ -417,21 +445,81 @@ function refusal(error: CollaborationHttpError): CliFailure {
 }
 
 const CLIENT_NEXT_ACTIONS: Record<string, { retryable: boolean; nextAction: string }> = {
+  AGENT_TOKEN_REQUIRED: {
+    retryable: false,
+    nextAction: "SIGMA_AGENT_TOKEN を設定するか、`node sigma.cjs login < token-file` でトークンを保存してから再実行してください。",
+  },
+  AGENT_TOKEN_FILE_INVALID: {
+    retryable: false,
+    nextAction: "保存済みトークンファイルを所有者のみ読み取れる通常ファイル（chmod 600）にするか、SIGMA_AGENT_TOKEN を設定してください。",
+  },
+  TOKEN_STDIN_REQUIRED: {
+    retryable: false,
+    nextAction: "`printf '%s' \"$TOKEN\" | node sigma.cjs login` のように標準入力からトークンを渡してください。",
+  },
+  AGENT_TOKEN_INVALID: {
+    retryable: false,
+    nextAction: "改行や不正文字を含まないエージェント用トークン（sga_ で始まるもの）を SIGMA_AGENT_TOKEN に設定してください。",
+  },
+  SERVER_URL_REQUIRED: {
+    retryable: false,
+    nextAction: "SIGMA_COLLABORATION_URL に共同編集サーバーの HTTPS オリジンを指定してください。",
+  },
+  SERVER_URL_INVALID: {
+    retryable: false,
+    nextAction: "SIGMA_COLLABORATION_URL にパスやクエリを含まない HTTPS オリジンを指定してください（ローカルテストのみ http://127.0.0.1 可）。",
+  },
+  SERVER_REVISION_INVALID: {
+    retryable: false,
+    nextAction: "SIGMA_COLLABORATION_REVISION の指定を外してください。指定が無ければ、CLI がサーバーとの互換を内容で確かめます。",
+  },
   SERVER_UNAVAILABLE: { retryable: true, nextAction: "接続を確かめ、同じ引数で再試行してください。" },
   AGENT_TOKENS_UNSUPPORTED: { retryable: false, nextAction: "接続先のサーバーが対応するまで使えないことを利用者に伝えてください。" },
-  SERVER_REVISION_MISMATCH: { retryable: false, nextAction: "接続先のサーバーと互換のある sigma.cjs を利用者に用意してもらってください。" },
+  SERVER_REVISION_MISMATCH: {
+    retryable: false,
+    nextAction: "SIGMA_COLLABORATION_REVISION の指定を外してください。指定が無ければ、CLI がサーバーとの互換を内容で確かめます。",
+  },
+  SERVER_CONTRACT_UNAVAILABLE: { retryable: true, nextAction: "少し待ってから、同じ引数で再試行してください。続く場合は利用者に伝えてください。" },
+  SERVER_CONTRACT_UNREADABLE: {
+    retryable: false,
+    nextAction: "再試行しても通りません。SIGMA_COLLABORATION_URL を指定しているなら接続先が正しいか確かめ、正しければサーバー側の問題として利用者に伝えてください。",
+  },
+  CLI_CONTRACT_MISSING: { retryable: false, nextAction: "`pnpm run sigma:build` で作った sigma.cjs か、配布されている sigma.cjs を使ってください。" },
+  DOCUMENT_UNSUPPORTED: {
+    retryable: false,
+    nextAction: "新しい sigma.cjs に替えて読み直してください。すでに最新なら、error.code と error.details を利用者に伝えてください。",
+  },
   CHROMIUM_NOT_FOUND: {
     retryable: false,
-    nextAction: `${CHROMIUM_INSTALL_COMMAND} で Chromium を入れるか、${CHROMIUM_ENV} に Chromium の実行ファイルを指定してから再試行してください。`,
+    nextAction: `node sigma.cjs setup-chromium（非 root Linux では sudo を使わずヘッドレスシェルのみ導入。OS ライブラリも一緒に入れる場合は --with-deps または ${CHROMIUM_INSTALL_COMMAND}、OS ライブラリ単体は ${CHROMIUM_INSTALL_DEPS_COMMAND}）で Chromium を入れるか、${CHROMIUM_ENV} に Chromium の実行ファイルを指定してから再試行してください。`,
+  },
+  CHROMIUM_LAUNCH_TIMEOUT: {
+    retryable: true,
+    nextAction: "実行環境の負荷を確認してください。必要なら SIGMA_PDF_LOAD_TIMEOUT_MS を最大 900000 まで増やして再試行してください。",
   },
   CHROMIUM_LAUNCH_FAILED: {
     retryable: false,
-    nextAction: `必要な共有ライブラリが足りないときは ${CHROMIUM_INSTALL_COMMAND} で入れ直してから再試行してください。`,
+    nextAction: `必要な OS の共有ライブラリが足りないときは管理者権限で ${CHROMIUM_INSTALL_DEPS_COMMAND} を実行するか、明示的に node sigma.cjs setup-chromium --with-deps（または ${CHROMIUM_INSTALL_COMMAND}）で入れ直してから再試行してください。`,
+  },
+  CHROMIUM_INSTALL_FAILED: {
+    retryable: false,
+    nextAction: `ネットワーク接続と npx を確認して再試行するか、${CHROMIUM_INSTALL_SHELL_COMMAND}（Linux で OS ライブラリも必要な場合は ${CHROMIUM_INSTALL_DEPS_COMMAND}）を手動で実行し、または既存のブラウザを ${CHROMIUM_ENV} に指定してください。`,
   },
   PDF_ASSETS_MISSING: { retryable: false, nextAction: "PDF 用の表示部品を含めてビルドした sigma.cjs を利用者に用意してもらってください。" },
+  PDF_FONTS_MISSING: { retryable: false, nextAction: "PDF 用の表示部品とフォントを含めてビルドした sigma.cjs を利用者に用意してもらってください。" },
   PDF_IMAGE_UNAVAILABLE: { retryable: false, nextAction: "読めない画像がある教材です。アプリで教材の画像が表示されるか確かめるよう利用者に伝えてください。" },
   PDF_LAYOUT_FAILED: { retryable: true, nextAction: "同じ引数で一度だけ再試行し、また失敗したら message を利用者に伝えてください。" },
-  INVALID_OUTPUT: { retryable: false, nextAction: "書き込める場所の .pdf ファイルを指定し直してください。" },
+  INVALID_OUTPUT: { retryable: false, nextAction: "書き込める場所の .pdf ファイルまたは出力先フォルダを指定し直してください。" },
+  INTERRUPTED: {
+    retryable: true,
+    nextAction: "この実行で書き出したものは片付けてあります。同じコマンドで実行し直せます（利用者が止めたときは、実行し直す前に利用者に確かめてください）。",
+  },
+  INVALID_INPUT: { retryable: false, nextAction: "`node sigma.cjs --help` または `node sigma.cjs help <command>` で引数とオプションを確認してください。" },
+  INVALID_DRAFT: { retryable: false, nextAction: "`node sigma.cjs call <tool> --dry-run --draft-out <file>` で作成した下書き JSON を指定してください。" },
+  NOT_FOUND: { retryable: false, nextAction: "指定した対象が存在するか `list` / `tools` / `skill list` で確認してください。" },
+  SKILL_REQUIRED: { retryable: false, nextAction: "`node sigma.cjs skill list` で同梱スキルを確認し、不足スキルを用意または読み込み直してから再実行してください。" },
+  REVISION_MISMATCH: { retryable: true, nextAction: "`node sigma.cjs read <fileId>` で最新の revision を読み直してから再実行してください。" },
+  PERMISSION_DENIED: { retryable: false, nextAction: "`node sigma.cjs status` でトークンの権限を確認し、必要なら利用者に書き込み権限のあるトークンを発行してもらってください。" },
 };
 
 /** What the CLI reports for a failure: the server's own code and reason, and what to do next. */
@@ -442,6 +530,8 @@ export function describeFailure(error: unknown): CliFailure {
       code: error.code,
       message: error.message,
       ...(CLIENT_NEXT_ACTIONS[error.code] ?? { retryable: false, nextAction: "メッセージを利用者に伝え、指示を待ってください。" }),
+      ...(error.nextAction ? { nextAction: error.nextAction } : {}),
+      ...(error.details ? { details: { ...error.details } } : {}),
     };
   }
   return {

@@ -1,3 +1,4 @@
+import { classifyFigureIssues, hasUnknownFigures, importedFigureSource, parseStoredJson } from "@/lib/figure-compatibility";
 import { splitFileName } from "@/lib/file-name";
 import { mkdirSync, watch, type FSWatcher, type WatchEventType } from "node:fs";
 import fs from "node:fs/promises";
@@ -117,6 +118,8 @@ const LEDGER_MUTEX_KEY = "\u0000ledger-transaction-mutex";
 export interface LocalDocumentMetadata {
   sharingPending?: boolean;
   sharing?: import("@/lib/runtime/shared-catalog").LibrarySharingMetadata;
+  /** The material's number in the shared catalog, as the Sigma CLI lists it; the app has it in `sharing`. */
+  nodeId?: string;
   fileId: string;
   workspaceId: string;
   folderId: string | null;
@@ -137,6 +140,8 @@ export interface LocalWorkspaceState {
 export interface LocalWorkspaceSummary {
   sharingPending?: boolean;
   sharing?: import("@/lib/runtime/shared-catalog").LibrarySharingMetadata;
+  /** Made by the app for materials opened from public links. It and its folders cannot be shared. */
+  linkedMaterials?: true;
   id: string;
   name: string;
   createdAt: string;
@@ -198,6 +203,7 @@ export type LocalDocumentLoadResult =
       ok: true;
       document: SigmaDocument;
       revision: number;
+      readOnlyReason?: "unsupported-figures";
       recoveryIssues: SigmaDocumentRecoveryIssue[];
       recoveryBackupPath?: string;
     }
@@ -240,6 +246,7 @@ type LibraryBackupRestoreResult =
   | { status: "schema-violation"; violations: LedgerSchemaViolation[] };
 
 interface LocalWorkspaceFileCreateResult {
+  readOnlyReason?: "unsupported-figures";
   file: LocalDocumentMetadata;
   document: SigmaDocument;
   recoveryIssues?: SigmaDocumentRecoveryIssue[];
@@ -259,6 +266,7 @@ interface CreateDocumentPayload {
 }
 
 interface CreateFileFromDocumentPayload {
+  unsupportedSource?: string;
   document: SigmaDocument;
   workspaceId?: string | null;
   folderId?: string | null;
@@ -326,6 +334,9 @@ interface LedgerTransactionState {
 /** Application-owned authority runs before any local ledger lock. Undefined means local. */
 export type LibraryAuthority = {
   [K in "initializeWorkspace" | "saveWorkspace" | "listFiles" | "getWorkspaceOverview" | "createFileFromDocument" | "privateFilePlace" | "duplicateFile" | "deleteFile" | "renameWorkspace" | "deleteWorkspace" | "createFolder" | "updateFolder" | "deleteFolder" | "moveFileToFolder" | "moveFileToWorkspace"]: (...args: Parameters<LocalSigmaDocStore[K]>) => Promise<Awaited<ReturnType<LocalSigmaDocStore[K]>> | undefined>;
+} & {
+  /** The workspaces and folders the signed-in account's catalog shows as shared; undefined when signed out. */
+  sharedPlaceIds(): Promise<ReadonlySet<string> | undefined>;
 };
 
 export class LocalSigmaDocStore {
@@ -656,6 +667,14 @@ export class LocalSigmaDocStore {
     return result.ok ? result.document : null;
   }
 
+  // Sharing replaces the local editing surface with a shared snapshot. Never seed it from a partial view.
+  async loadDocumentForSharing(fileId: string): Promise<SigmaDocument | null> {
+    const result = await this.loadDocumentWithRecovery(fileId);
+    if (!result.ok) return null;
+    if (result.readOnlyReason) throw new Error(te("unsupportedFigures"));
+    return result.document;
+  }
+
   async loadDocumentWithRecovery(fileId: string): Promise<LocalDocumentLoadResult> {
     const managed = this.rawLibraryContext.getStore() ? undefined : await this.documentAuthority?.read(fileId);
     if (managed) return { ok: true, document: managed, revision: 1, recoveryIssues: [] };
@@ -695,12 +714,13 @@ export class LocalSigmaDocStore {
         if (recovered.issues.length === 0) {
           return { ok: true, document, revision: file.revision, recoveryIssues: [] };
         }
-        const recoveryBackupPath = await this.writeRecoveryBackup(fileId, raw);
+        const diagnosis = classifyFigureIssues(recovered.issues);
+        const recoveryBackupPath = diagnosis.recoveryIssues.length ? await this.writeRecoveryBackup(fileId, raw) : undefined;
         return {
           ok: true,
           document,
           revision: file.revision,
-          recoveryIssues: recovered.issues,
+          ...diagnosis,
           recoveryBackupPath,
         };
       } catch (error) {
@@ -749,6 +769,9 @@ export class LocalSigmaDocStore {
       if (!file) return { ok: false, error: te("electron.storage.saveTargetNotFound") };
       if (file.revision !== options.expectedRevision) {
         return { ok: false, error: te("electron.storage.revisionConflict") };
+      }
+      if (hasUnknownFigures(parseStoredJson(await fs.readFile(this.resolveDocumentPath(file), "utf8")))) {
+        return { ok: false, error: te("unsupportedFigures") };
       }
       let now = new Date().toISOString();
       const normalized = ensurePageLayout(parseSigmaDocument(document));
@@ -824,11 +847,11 @@ export class LocalSigmaDocStore {
           }
 
           const now = new Date().toISOString();
+          const previous = parseStoredJson(await fs.readFile(this.resolveDocumentPath(file), "utf8"));
+          if (hasUnknownFigures(previous)) return { ok: false, error: te("unsupportedFigures") };
           let previousDocument: SigmaDocument | null = null;
           try {
-            previousDocument = ensurePageLayout(parseSigmaDocument(JSON.parse(
-              await fs.readFile(this.resolveDocumentPath(file), "utf8"),
-            )));
+            previousDocument = ensurePageLayout(parseSigmaDocument(previous));
           } catch {
             // 本文の通常保存を妨げない。読み込み不能なら比較不能として初版を作れる。
           }
@@ -1027,6 +1050,48 @@ export class LocalSigmaDocStore {
     });
   }
 
+  /**
+   * 公開リンクから開いた教材を、このPCだけに作る。入れるのは、この機能が作った個人用ワークスペース
+   * (「リンクから開いた教材」) だけ。その印は台帳のワークスペースの行に持つ (`linkedMaterials`)。
+   * 台帳と一緒に保存・復元されるので、台帳の外の記録のように台帳とずれない。
+   * 既存のワークスペースから「共有していないもの」を選ぶことはしない。共有の状態はサインインの有無・
+   * アカウント・カタログのキャッシュで変わり、確かめきれないため。代わりに、このワークスペースと
+   * その中のフォルダは共有できない (`DesktopSharedCatalog.start` が断る)。
+   * 印のあるワークスペースが無い・消えたときは、新しく作る。カタログを読めなくても作る。
+   * 置き場所の決定と作成は、台帳の同じトランザクションで行う。
+   */
+  async createFileFromLink(document: SigmaDocument, unsupportedSource?: string): Promise<LocalWorkspaceFileCreateResult> {
+    const turn = this.takeTabRecordTurn();
+    // Only a safety check: this workspace cannot be shared, so the catalog never shows it shared on the normal path.
+    let shared: ReadonlySet<string> = new Set();
+    try {
+      shared = (await this.libraryAuthority?.sharedPlaceIds?.()) ?? shared;
+    } catch (error) {
+      logLedgerEvent(this.dataDir, "linked-material-catalog-unread", { error: error instanceof Error ? error.message : String(error) });
+    }
+    // No `initialDocument`: an empty active workspace (possibly one I share) must not get this material as its first one.
+    return this.withLedger("createFileFromLink", async (tx) => {
+      const workspaceId = this.linkedMaterialWorkspace(tx, shared);
+      return this.createLocalFileFromDocument({ document, unsupportedSource, workspaceId, folderId: null }, {}, turn);
+    });
+  }
+
+  private linkedMaterialWorkspace(tx: LedgerTransaction, shared: ReadonlySet<string>): string {
+    const marked = this.getVisibleWorkspaces(tx.library).filter(workspace => workspace.linkedMaterials);
+    for (const workspace of marked) {
+      if (!shared.has(workspace.id)) return workspace.id;
+      // Shared all the same (a build that did not refuse it, say): it stops being the place, and a new one is made.
+      delete workspace.linkedMaterials;
+      tx.markChanged();
+      logLedgerEvent(this.dataDir, "linked-material-workspace-unmarked", { workspaceId: workspace.id });
+    }
+    const workspace = this.mintWorkspace(tx.library, true, createCurrentLocaleTranslator("workspace")("linkedMaterialWorkspaceName"));
+    workspace.linkedMaterials = true;
+    tx.markChanged();
+    logLedgerEvent(this.dataDir, "linked-material-workspace-created", { workspaceId: workspace.id });
+    return workspace.id;
+  }
+
   /** タブの記録を書く要求を受け付けた順の番号 (`tabRecordTurns`)。main の中だけで使う。 */
   takeTabRecordTurn(): number {
     this.tabRecordTurns += 1;
@@ -1037,6 +1102,13 @@ export class LocalSigmaDocStore {
   async createFileFromDocument(payload: CreateFileFromDocumentPayload, identity: { fileId?: string } = {}): Promise<LocalWorkspaceFileCreateResult> {
     // 作成は「その教材だけを開いた」記録も書く。その記録の順番は、作成を受け付けたときで決まる。
     const turn = this.takeTabRecordTurn();
+    if (payload.unsupportedSource !== undefined) {
+      // A partial view must never be uploaded to the default shared workspace.
+      const place = await this.privateFilePlace();
+      return this.withLocalLibrary(() => this.createLocalFileFromDocument({
+        document: payload.document, unsupportedSource: payload.unsupportedSource, ...place,
+      }, {}, turn));
+    }
     const createManaged = this.rawLibraryContext.getStore() ? undefined : this.libraryAuthority?.createFileFromDocument;
     if (createManaged) {
       // With no place given (an import, a new material with nothing open before it) the material goes to
@@ -1076,6 +1148,7 @@ export class LocalSigmaDocStore {
       const requestedTitle = resolveDocumentTitle(normalized);
       const title = availableDocumentTitle(requestedTitle, library.files, { workspaceId: workspace.id, folderId });
       if (title !== requestedTitle) normalized.metadata = { ...normalized.metadata, title };
+      const original = payload.unsupportedSource === undefined ? undefined : importedFigureSource(payload.unsupportedSource, normalized);
       const file: LocalFileRecord = {
         fileId: identity.fileId ?? createId("file"),
         workspaceId: workspace.id,
@@ -1098,14 +1171,14 @@ export class LocalSigmaDocStore {
       library.files.push(file);
       this.touchWorkspace(library, workspace.id, now);
       await this.writeLibrary(library);
-      await this.writeDocumentForFile(file, normalized);
+      await this.writeDocumentForFile(file, normalized, original);
       await this.touchLibraryMtimeAfterCreate(file);
       await this.saveWorkspaceWithLibrary({
         openFileIds: [file.fileId],
         activeFileId: file.fileId,
       }, turn);
-      return { file: mapFileMetadata(file), document: normalized };
-    }, { initialDocument: payload.document });
+      return { file: mapFileMetadata(file), document: normalized, ...(original ? { readOnlyReason: "unsupported-figures" as const } : {}) };
+    }, { initialDocument: payload.unsupportedSource ? undefined : payload.document });
   }
 
   async duplicateFile(fileId: string): Promise<LocalWorkspaceFileCreateResult> {
@@ -1881,11 +1954,11 @@ export class LocalSigmaDocStore {
    * createWorkspace (ユーザーの明示操作) 以外でワークスペースを新設するのは
    * 必ずここを経由すること。
    */
-  private mintWorkspace(library: LocalLibraryRecord, libraryExisted: boolean): LocalWorkspaceRecord {
+  private mintWorkspace(library: LocalLibraryRecord, libraryExisted: boolean, name = "マイ教材"): LocalWorkspaceRecord {
     const now = new Date().toISOString();
     const workspace: LocalWorkspaceRecord = {
       id: createId("workspace"),
-      name: "マイ教材",
+      name,
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -2347,10 +2420,10 @@ export class LocalSigmaDocStore {
     });
   }
 
-  private async writeDocumentForFile(file: LocalFileRecord, document: SigmaDocument): Promise<void> {
+  private async writeDocumentForFile(file: LocalFileRecord, document: SigmaDocument, original?: string): Promise<void> {
     // 整形して書かない。人が直接読むファイルではなく、教材サイズに比例して
     // 文字列化・書き込み・(watcher 側の) 読み直しのすべてが重くなるだけだった。
-    const data = JSON.stringify(document);
+    const data = original ?? JSON.stringify(document);
     const documentPath = this.resolveDocumentPath(file);
     // rename前に(=writeFileDurableの中で実際にファイルシステムへ可視化される前に)
     // 内部署名を憶えておく。そうしないと、rename直後に発火し得るwatcherのfsイベントを
@@ -2474,6 +2547,7 @@ export class LocalSigmaDocStore {
         name: workspace.name,
         createdAt: workspace.createdAt,
         updatedAt: workspace.updatedAt,
+        ...(workspace.linkedMaterials ? { linkedMaterials: true as const } : {}),
       })),
       folders: folders.map((folder) => ({
         id: folder.id,

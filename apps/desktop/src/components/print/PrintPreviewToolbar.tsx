@@ -108,7 +108,8 @@ export function PrintPreviewToolbar({
         </Button>
 
         {onClose && (
-          <IconButton label={t("toolbar.close")} tone="ghost" onClick={onClose}>
+          // 編集画面のプレビュー (ModalFrame) は、開くとここへ焦点を移す。保存のボタンは描き終わるまで使えないので選ばない。
+          <IconButton data-modal-initial-focus label={t("toolbar.close")} tone="ghost" onClick={onClose}>
             <X size={16} aria-hidden="true" />
           </IconButton>
         )}

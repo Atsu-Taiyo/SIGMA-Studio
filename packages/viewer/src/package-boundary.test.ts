@@ -15,7 +15,20 @@ const FORBIDDEN_BUNDLE_INPUTS = [
   { label: "AI implementation", pattern: /(?:^|\/)apps\/desktop\/src\/(?:lib\/ai|components\/ai)(?:\/|$)/u },
 ];
 
+// Chemical structures use "electrons" for the dots around an atom.
+const FORBIDDEN_BUNDLE_TEXT = /apps\/desktop|desktopAPI|contenteditable=["']?true|@tiptap|prosemirror|\belectron(?!s\b)|modelcontextprotocol|process\.env/u;
+
 describe("viewer package boundary", () => {
+  it("distinguishes Electron runtime references from the electrons field in Unicode mode", () => {
+    expect(FORBIDDEN_BUNDLE_TEXT.unicode).toBe(true);
+    for (const text of ["electron", "electron/main", "window.electronAPI"]) {
+      expect(text).toMatch(FORBIDDEN_BUNDLE_TEXT);
+    }
+    for (const text of ["e.electrons", "electrons:{top:2}"]) {
+      expect(text).not.toMatch(FORBIDDEN_BUNDLE_TEXT);
+    }
+  });
+
   it("keeps editor, AI, framework, and persistence runtimes out of the browser bundle", async () => {
     const result = await build({
       ...createBuildOptions(),
@@ -32,7 +45,7 @@ describe("viewer package boundary", () => {
     const javascriptOutputs = result.outputFiles.filter((output) => output.path.endsWith(".js"));
     expect(javascriptOutputs.length).toBeGreaterThan(0);
     const bundledJavaScript = javascriptOutputs.map((output) => output.text).join("\n");
-    expect(bundledJavaScript).not.toMatch(/apps\/desktop|desktopAPI|contenteditable=["']?true|@tiptap|prosemirror|electron|modelcontextprotocol|process\.env/u);
+    expect(bundledJavaScript).not.toMatch(FORBIDDEN_BUNDLE_TEXT);
   });
 
   it("ships the browser viewer and the DOM-free HTML renderer as two entries over one shared chunk", async () => {

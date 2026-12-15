@@ -23,6 +23,9 @@ const REF = "$sigma:ref";
 const TRANSFORM = "$sigma:transform";
 const TRANSFORM_FIELDS = ["x", "y", "rotation"] as const;
 const DIMENSION_FIELDS = ["w", "h", "r", "rx", "ry"];
+const OVERLAY_REGIONS = ["body", "header", "footer"] as const;
+const SHAPE_LISTS = OVERLAY_REGIONS.map(region =>
+  `document/pageLayout/${region === "body" ? "" : region + "/"}overlay/overlaySnapshot/shapes`);
 type Entry = { id: string; token: string };
 type Placement = Entry & { list: string };
 type StackItem = Y.UndoManager["undoStack"][number];
@@ -30,9 +33,12 @@ type LostEntry = { id: string; list: string; target: Y.Array<Stored> };
 /** One undo or redo: the stack it pops from, and what its filter has worked out so far. */
 interface UndoPass {
   steps: StackItem[];
+  overlayItems?: ReadonlySet<Y.Item>;
   others: Map<Y.AbstractType<unknown>, boolean>;
   /** The lists that entities lost with their container go back to (`lostEntries`). */
   lostLists: ReadonlySet<object>;
+  /** Ends the undo or redo with this step. Yjs goes on to the next one when a step changes nothing. */
+  stop(): void;
 }
 type Stored = Value | Y.Map<Stored> | Y.Array<Stored> | Y.XmlFragment;
 export const INITIALIZE_ORIGIN = Symbol("collaboration.initialize");
@@ -48,6 +54,25 @@ export const LOCAL_ORIGIN = Symbol("collaboration.local");
  * characters too. A repair that would leave less is not sent, and is tried again later.
  */
 export const REPAIR_RESERVE_BYTES = 64 * 1024;
+
+/**
+ * Whether taking back a step's value of a key would leave the key with none. The value it replaced is put back before
+ * this is asked, except when another writer set the key at the same time and lost: that value lies between the two, and
+ * Yjs puts nothing back over it. Without a title, say, the document could no longer be read or saved.
+ */
+function replacedValueIsLost(item: Y.Item, steps: readonly StackItem[]): boolean {
+  if (item.deleted || item.parentSub === null) return false;
+  // An earlier undo or redo put the value back as a new item, and the step knows only the one it wrote itself.
+  const written = [item.id];
+  for (let earlier = item.left; earlier; earlier = earlier.left) {
+    const { id, redone } = earlier;
+    if (redone && written.some((later) => Y.compareIDs(later, redone))) written.push(id);
+  }
+  const step = steps.findLast(({ insertions }) => written.some((id) => Y.isDeleted(insertions, id)));
+  for (let earlier = item.left; step && earlier; earlier = earlier.left)
+    if (Y.isDeleted(step.deletions, earlier.id) && !Y.isDeleted(step.insertions, earlier.id)) return true;
+  return false;
+}
 
 /** One CRDT history. JSON is only an adapter projection, never a second editable store. */
 export class SharedDocument {
@@ -134,6 +159,13 @@ export class SharedDocument {
   }
   destroy(): void {
     this.doc.destroy();
+  }
+
+  /** `metadata.title`, without projecting the document. */
+  title(): string {
+    const metadata = this.root.get("metadata");
+    const title = metadata instanceof Y.Map ? metadata.get("title") : undefined;
+    return typeof title === "string" ? title : "";
   }
 
   /** `limit`: the JSON's largest size, the server's document limit unless a room is kept under it. */
@@ -279,6 +311,43 @@ export class SharedDocument {
     }
   }
 
+  /**
+   * Check a candidate before committing it. Skip this check for proven body-text-only writes.
+   * For in-place updates the caller can retain the last accepted lostOverlayShapeIds() instead
+   * of a second document, reusing that baseline through text edits.
+   *
+   * A legacy undo can arrive first: the other writer's entity and placement then arrive
+   * without a destination list. Compare losses by id, regardless of the order of arrival.
+   */
+  hasNewlyLostOverlayShapes(before: SharedDocument | ReadonlySet<string>): boolean {
+    const lost = this.lostOverlayShapeIds();
+    if (!lost.size) return false;
+    const previous = before instanceof SharedDocument ? before.lostOverlayShapeIds() : before;
+    for (const id of lost) if (!previous.has(id)) return true;
+    return false;
+  }
+
+  /**
+   * Only a missing list blocks a write. When two writers create the first layer at once,
+   * one list survives and offerRepair needs both writes accepted first (MISS.md R34).
+   * A replacement layer at the same path also counts as present, even when a late
+   * insertion into the previous layer is ineligible for repair.
+   */
+  lostOverlayShapeIds(): ReadonlySet<string> {
+    const missing = new Set(SHAPE_LISTS.filter(path => !this.listAt(path)));
+    const lost = new Set<string>();
+    if (!missing.size) return lost;
+    // Rooted overlay paths cannot participate in a reparenting cycle, and a missing
+    // list cannot supply a fallback entry. No need to resolve or sort all placements.
+    for (const [id, placement] of this.placements) {
+      if (
+        missing.has(placement.list) && typeof placement.token === "string" &&
+        this.entities.has(id) && !this.deleted.get(id)
+      ) lost.add(id);
+    }
+    return lost;
+  }
+
   /** The entities lost with their container that are listed again, with the list each goes to. */
   private lostEntries(skip?: ReadonlySet<string>): LostEntry[] {
     const tokens = new Map<Y.Array<Stored>, Set<string>>();
@@ -368,7 +437,7 @@ export class SharedDocument {
   createUndoManager(
     origins: Set<unknown> = new Set([LOCAL_ORIGIN]),
   ): Y.UndoManager {
-    const idle = (): UndoPass => ({ steps: [], others: new Map(), lostLists: new Set() });
+    const idle = (): UndoPass => ({ steps: [], others: new Map(), lostLists: new Set(), stop: () => {} });
     let pass = idle();
     const manager = new Y.UndoManager(
       [
@@ -392,13 +461,19 @@ export class SharedDocument {
         // A list this step created stays while another writer's entity that lost its place goes back
         // to it. The step's own entities are left out: it takes them away (MISS.md R34).
         const lost = this.lostEntries(this.insertedBy(stack[stack.length - 1]));
-        pass = { steps: [...stack], others: new Map(), lostLists: new Set(lost.map(({ target }) => target)) };
+        const rest: StackItem[] = [];
+        pass = {
+          steps: [...stack], others: new Map(), lostLists: new Set(lost.map(({ target }) => target)),
+          overlayItems: direction === "undo" ? this.overlayItemsToKeep() : undefined,
+          stop: () => { rest.unshift(...stack.splice(0)); },
+        };
         const clock = Y.getState(this.doc.store, this.doc.clientID);
         let result: ReturnType<typeof run>;
         try {
           result = run();
         } finally {
           pass = idle();
+          stack.unshift(...rest);
         }
         // After the step, `offerRepair` shows again those entities, and what the step brought back if
         // it lost its list in the meantime (a first shape whose figure layer did not stay). A step that
@@ -409,6 +484,35 @@ export class SharedDocument {
       };
     }
     return manager;
+  }
+
+  /**
+   * A peer may already be inserting into the first shape's list and assets map, even if we
+   * haven't seen its update yet. Retain the original Yjs items, including their parents.
+   * Collect them before Yjs takes out the list entries. Only protect layers that have held
+   * figures, and only on undo: redoing an explicit deletion must still remove the layer.
+   */
+  private overlayItemsToKeep(): Set<Y.Item> {
+    const keep = new Set<Y.Item>();
+    const layout = this.root.get("pageLayout");
+    if (!(layout instanceof Y.Map)) return keep;
+    for (const region of OVERLAY_REGIONS) {
+      const parent = region === "body" ? layout : layout.get(region);
+      if (!(parent instanceof Y.Map)) continue;
+      const overlay = parent.get("overlay");
+      if (!(overlay instanceof Y.Map)) continue;
+      const snapshot = overlay.get("overlaySnapshot");
+      if (!(snapshot instanceof Y.Map)) continue;
+      const shapes = snapshot.get("shapes");
+      if (!(shapes instanceof Y.Array) || !shapes._start) continue;
+      for (const type of [layout, parent, overlay, snapshot, shapes])
+        if (type._item) keep.add(type._item);
+      for (const key of ["version", "assets"]) {
+        const item = snapshot._map.get(key);
+        if (item) keep.add(item);
+      }
+    }
+    return keep;
   }
 
   /** The entities `step` inserted that are still there: taking the step back takes them away. */
@@ -428,10 +532,7 @@ export class SharedDocument {
    * entity also leaves the list that shows it now (`unplace`).
    */
   private undoMayDelete(item: Y.Item, pass: UndoPass): boolean {
-    let step: StackItem | undefined;
-    for (let index = pass.steps.length - 1; index >= 0 && !step; index--)
-      if (Y.isDeleted(pass.steps[index].insertions, item.id)) step = pass.steps[index];
-    if (!step) return true;
+    if (pass.overlayItems?.has(item)) return false;
     if (
       item.content instanceof Y.ContentAny &&
       item.content
@@ -443,7 +544,13 @@ export class SharedDocument {
         )
     )
       return true;
-    const insertions = step.insertions;
+    if (replacedValueIsLost(item, pass.steps)) {
+      // Kept, this may have been all the step did: the one before it is for the next undo.
+      pass.stop();
+      return false;
+    }
+    const insertions = pass.steps.findLast((step) => Y.isDeleted(step.insertions, item.id))?.insertions;
+    if (!insertions) return true;
     let type: unknown =
       item.content instanceof Y.ContentType ? item.content.type : item.parent;
     while (

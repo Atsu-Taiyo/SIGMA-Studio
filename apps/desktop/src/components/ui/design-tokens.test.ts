@@ -221,9 +221,11 @@ describe("design tokens", () => {
   it("keeps modal stacking on shared tokens instead of feature-level overrides", () => {
     const globalCss = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
     const modalCss = readFileSync(new URL("./Modal.module.css", import.meta.url), "utf8");
+    const root = rootCustomProperties();
 
-    expect(modalCss).toContain("z-index: var(--z-modal);");
-    expect(modalCss).toContain("z-index: var(--z-modal-nested);");
+    expect(rulesOf(modalCss, ".backdrop")[0].body).toContain("z-index: var(--z-modal);");
+    expect(rulesOf(modalCss, '.backdrop[data-layer="nested"]')[0].body).toContain("z-index: var(--z-modal-nested);");
+    expect(resolveZIndex("var(--z-modal-nested)", root)).toBeGreaterThan(resolveZIndex("var(--z-modal)", root));
     expect(globalCss).not.toMatch(/\.ai-chat-room-dialog-backdrop[^{}]*\{[^}]*z-index:/);
   });
 
@@ -277,19 +279,20 @@ describe("design tokens", () => {
     expect(modalSource).toContain("onPointerDown={handlePointerDown}");
     expect(modalSource).toContain("event.target === event.currentTarget");
 
-    // ページ設定は共通の ModalFrame に移った (上の Modal.tsx の検査が受け持つ)。
-    expect(readFileSync(new URL("../editor/PageSettingsDialog.tsx", import.meta.url), "utf8")).toContain("<ModalFrame");
+    // ページ設定・書き出しの完了・素材・テンプレート・教材一覧の作成と削除は共通の ModalFrame に移った
+    // (上の Modal.tsx の検査が受け持つ)。
     for (const path of [
-      "../editor/editor-shell/material-dialogs.tsx",
-      "../templates/TemplateGallery.tsx",
+      "../editor/PageSettingsDialog.tsx",
       "../print/PdfExportSuccessDialog.tsx",
+      "../editor/editor-shell/material-dialogs.tsx",
+      "../editor/editor-shell/material-library-dialogs.tsx",
+      "../templates/TemplateGallery.tsx",
       "../workspace/WorkspaceCreateDialog.tsx",
-      "../workspace/WorkspaceDeleteDialog.tsx",
+      "../workspace/WorkspaceConfirmDialog.tsx",
     ]) {
       const source = readFileSync(new URL(path, import.meta.url), "utf8");
-      expect(source).toContain('aria-modal="true"');
-      expect(source).toContain('data-modal-backdrop=""');
-      expect(source).toContain("onPointerDown");
+      expect(source).toContain("<ModalFrame");
+      expect(source).not.toContain('aria-modal="true"');
     }
   });
 

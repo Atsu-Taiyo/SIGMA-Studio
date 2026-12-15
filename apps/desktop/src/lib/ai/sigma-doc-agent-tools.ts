@@ -19,6 +19,7 @@ import {
   getGraph3DPreviewSourceHash,
   getGraphPlotSize,
   getOverlayTextBlocksLineCount,
+  graph3DHasPageAnimation,
   GRAPH3D_DEFAULT_CAMERA,
   normalizeCalloutCornerRadius,
   TEXT_ASCENT_EM,
@@ -30,8 +31,10 @@ import { DEFAULT_MATH_RENDER_ENVIRONMENT } from "@/lib/math-environment";
 import {
   clearMaterializedGraphLabelTexts,
   formatInlineNodeRange,
-  inlineNodeReplacementPatch,
+  inlineNodesReferenceLength,
   isGraph3DSpec,
+  listInlineFields,
+  listLostText,
   isValidOverlaySnapshot,
   isWhiteboardPageLayout,
   migrateLegacyGraphShapeToPlotBounds,
@@ -40,8 +43,9 @@ import {
   normalizeOverlaySnapshot,
   overlayTextSizeToPx,
   PROBLEM_AREA_ORDER,
-  replaceInlineNodeRange,
-  sliceInlineNodeRange,
+  rewriteContent,
+  rewriteInlineNodeRange,
+  settleContent,
   type SigmaTableBorderStyle,
   type SigmaTableCell,
   type SigmaTableCellContent,
@@ -70,6 +74,8 @@ import {
   type OverlayShapeId,
   type OverlayTableShape,
   type OverlayTextSize,
+  MAX_BLOCK_SPACE_AFTER_PX,
+  normalizeBlockSpaceAfterPx,
   normalizeLineHeight,
   OVERLAY_ARROWHEADS,
   type SigmaBlock,
@@ -94,6 +100,11 @@ import {
   type GraphPointLabelPlacement,
   type GraphViewBox,
   type InlineNode,
+  type ContentField,
+  type LostText,
+  type MathInlineNode,
+  type TextInlineNode,
+  type WrittenInlineNode,
   type LayoutSectionChildBlock,
   type LayoutSectionNode,
   type SectionNode,
@@ -106,6 +117,7 @@ import {
   type TextAlign,
   type TextMark,
 } from "@/features/document";
+import { readDocumentReference, referenceTargetId } from "@/lib/document-reference";
 import { resolveDocumentTitle } from "@/lib/document-title";
 
 import {
@@ -216,6 +228,8 @@ export interface SigmaDocAgentSession {
   mutationOperations: SigmaDocMutationOp[];
   changedIds: string[];
   toolEvents: SigmaDocAgentToolEvent[];
+  /** What the writes of the session took off formatted text with the text itself, for the answer to their writer. */
+  formattingNotes: string[];
 }
 
 export interface SigmaDocAgentToolEvent {
@@ -271,7 +285,7 @@ export const NULLABLE_SIGMA_DOC_AGENT_DRAFT_TOOL_ARGUMENT_KEYS: Partial<Record<S
   draft_insert_body_content: ["targetId", "area"],
   draft_format_inline: ["targetId"],
   draft_replace_inline_text: ["targetId"],
-  draft_update_rich_content: ["targetId", "text", "runs"],
+  draft_update_rich_content: ["targetId", "text", "runs", "spaceAfterPx"],
   draft_replace_block: ["targetId"],
   draft_create_problem_content: [
     "targetId",
@@ -526,14 +540,21 @@ export const DraftInsertBodyContentArgsSchema = z.object({
   blocks: z.array(AiRichBlockInputSchema).min(1),
 });
 
+export const SpaceAfterInputSchema = z.number().min(0).max(MAX_BLOCK_SPACE_AFTER_PX);
+
+/** Says that a rewrite may take off the references it would otherwise stop for, and the formatting it does not state. */
+const DiscardFormattingSchema = z.boolean().optional();
+
 export const DraftUpdateRichContentArgsSchema = z.object({
   targetId: z.string().min(1).optional(),
+  spaceAfterPx: SpaceAfterInputSchema.optional(),
   text: z.string().optional(),
   runs: z.array(z.union([z.string(), LooseRecordSchema])).min(1).optional(),
   pagination: PaginationInputSchema.nullable().optional(),
+  discardFormatting: DiscardFormattingSchema,
 }).refine((value) => !(value.text !== undefined && value.runs !== undefined), {
   error: () => tv("tools.updateRichContent1"),
-}).refine((value) => value.text !== undefined || value.runs !== undefined || value.pagination !== undefined, {
+}).refine((value) => value.text !== undefined || value.runs !== undefined || value.pagination !== undefined || value.spaceAfterPx !== undefined, {
   error: () => tv("tools.updateRichContent2"),
 });
 
@@ -544,6 +565,13 @@ const InlineFormatBoxSchema = z.object({
   tone: z.enum(["gray", "blue", "green", "red", "yellow"]).optional(),
 }).strict();
 
+export const DocumentReferenceInputSchema = z.object({
+  kind: z.enum(["document", "material"]),
+  id: z.string(),
+}).strict().refine((reference) => readDocumentReference(reference) !== undefined, {
+  error: () => tv("tools.documentReference1"),
+});
+
 export const DraftFormatInlineArgsSchema = z.object({
   targetId: z.string().min(1).optional(),
   from: z.number().int().nonnegative(),
@@ -553,8 +581,9 @@ export const DraftFormatInlineArgsSchema = z.object({
     fontFamily: z.string().nullable().optional(),
     fontSize: z.number().positive().max(512).nullable().optional(),
     boxed: InlineFormatBoxSchema.optional(),
+    reference: DocumentReferenceInputSchema.nullable().optional(),
   }).strict().refine((style) => (
-    style.fontFamily !== undefined || style.fontSize !== undefined || style.boxed !== undefined
+    style.fontFamily !== undefined || style.fontSize !== undefined || style.boxed !== undefined || style.reference !== undefined
   ), { error: () => tv("tools.formatInline1") }),
 }).strict();
 
@@ -567,6 +596,7 @@ export const DraftReplaceInlineTextArgsSchema = z.object({
     z.string(),
     z.array(z.union([z.string(), LooseRecordSchema])).min(1),
   ]),
+  discardFormatting: DiscardFormattingSchema,
 }).strict().refine((value) => value.to >= value.from, {
   error: () => tv("tools.replaceInlineText1"),
 });
@@ -574,6 +604,7 @@ export const DraftReplaceInlineTextArgsSchema = z.object({
 export const DraftUpdateBlockArgsSchema = z.object({
   targetId: z.string().min(1).optional(),
   block: EditableBlockSchema,
+  discardFormatting: DiscardFormattingSchema,
 });
 
 export const DraftCreateProblemContentArgsSchema = z.object({
@@ -604,6 +635,7 @@ export const DraftUpdateProblemSolutionArgsSchema = z.object({
   solution: AiUpdateRichBlockListSchema.optional(),
   hints: AiUpdateRichBlockListSchema.optional(),
   pagination: PaginationInputSchema.nullable().optional(),
+  discardFormatting: DiscardFormattingSchema,
 }).refine((value) => (
   value.lead !== undefined ||
   value.prompt !== undefined ||
@@ -840,6 +872,7 @@ const DraftUpdateProblemAnswerArgsSchema = z.object({
   answer: AnswerDefinitionSchema.optional(),
   solution: z.array(RichBlockSchema).optional(),
   hints: z.array(RichBlockSchema).optional(),
+  discardFormatting: DiscardFormattingSchema,
 }).refine((value) => value.answer !== undefined || value.solution !== undefined || value.hints !== undefined, {
   error: () => tv("tools.updateProblemAnswer1"),
 });
@@ -981,6 +1014,7 @@ export function createSigmaDocAgentSession({
     mutationOperations: [],
     changedIds: [],
     toolEvents: [],
+    formattingNotes: [],
   };
 }
 
@@ -1032,6 +1066,7 @@ export function executeSigmaDocAgentDraftTool(
   const args = parseToolArgs(name, rawArgs);
 
   try {
+    assertNoFormulaReference(args);
     const result = runDraftTool(session, name, args);
     session.toolEvents.push({
       toolName: name,
@@ -1276,7 +1311,7 @@ function draftFormatInline(session: SigmaDocAgentSession, rawArgs: Record<string
     summary: tv("tools.draftFormatInline4"),
     targetId,
     replacementBlock,
-  }, [targetId]);
+  }, [targetId], []);
 }
 
 function draftReplaceInlineText(session: SigmaDocAgentSession, rawArgs: Record<string, unknown>): SigmaDocAgentToolResult {
@@ -1295,12 +1330,10 @@ function draftReplaceInlineText(session: SigmaDocAgentSession, rawArgs: Record<s
     throw new Error(tv("tools.draftReplaceInlineText3"));
   }
   const replacementChildren = typeof args.replacement === "string"
-    ? createTextInlinesWithDelimitedMath(args.replacement, {})
-    : normalizeAiInlineNodes(args.replacement);
-  const replacementBlock = normalizeRichBlockMath({
-    ...current,
-    children: rewriteInlineRange(createIdAssignment(session, args), current.children, args.from, args.to, replacementChildren),
-  });
+    ? writtenTextWithDelimitedMath(args.replacement, {})
+    : writtenInlineNodes(args.replacement);
+  const { children, notes } = rewriteInlineRange(session, args, current.children, args.from, args.to, replacementChildren);
+  const replacementBlock = normalizeRichBlockMath({ ...current, children });
   assertTypedMathRunsPreserved(
     typeof args.replacement === "string" ? undefined : args.replacement,
     replacementBlock.children,
@@ -1311,7 +1344,7 @@ function draftReplaceInlineText(session: SigmaDocAgentSession, rawArgs: Record<s
     summary: tv("tools.draftReplaceInlineText4"),
     targetId,
     replacementBlock,
-  }, [targetId]);
+  }, [targetId], notes);
 }
 
 function getSelectedBlock(session: SigmaDocAgentSession, args: Record<string, unknown>): SigmaDocAgentToolResult {
@@ -1437,7 +1470,7 @@ function draftInsertBodyContent(session: SigmaDocAgentSession, rawArgs: Record<s
   }
   const targetId = getTargetId(session, args.targetId);
   const ids = createIdAssignment(session);
-  const blocks = args.blocks.map((block, index) => ids.insert(normalizeAiRichBlockInput(block, "ai_body", index)));
+  const blocks = args.blocks.map((block, index) => ids.insert(settleContent(normalizeAiRichBlockInput(block, "ai_body", index))));
   assertNewBlockIds(session, blocks.map((block) => block.id), targetId);
   assertRichBlocksDoNotContainVariationTableArray(blocks);
 
@@ -1548,26 +1581,13 @@ function draftUpdateRichContent(session: SigmaDocAgentSession, rawArgs: Record<s
     throw new Error(tv("tools.draftUpdateRichContent2"));
   }
 
-  const hasContentUpdate = args.text !== undefined || args.runs !== undefined;
-  const normalized = hasContentUpdate
-    ? normalizeAiRichBlockInput({
-        type: current.type,
-        id: current.id,
-        ...(args.text === undefined ? {} : { text: args.text }),
-        ...(args.runs === undefined ? {} : { runs: args.runs }),
-      }, "ai_update", 0)
-    : current;
-  if (normalized.type !== current.type) {
-    throw new Error(tv("tools.draftUpdateRichContent3"));
-  }
-  // Only the range the new text changes is written; the text around it stays as it was.
-  const patch = hasContentUpdate ? inlineNodeReplacementPatch(current.children, normalized.children) : null;
-  const replacementBlockInput = {
-    ...current,
-    children: patch
-      ? rewriteInlineRange(createIdAssignment(session, args), current.children, patch.from, patch.to, patch.replacement)
-      : current.children,
-  };
+  const written = args.runs !== undefined
+    ? writtenInlineNodes(args.runs)
+    : args.text !== undefined ? writtenTextWithDelimitedMath(args.text, {}) : null;
+  const { children, notes } = written
+    ? rewriteInlineRange(session, args, current.children, 0, inlineNodesReferenceLength(current.children), written)
+    : { children: current.children, notes: [] };
+  const replacementBlockInput = { ...current, children };
   if (args.pagination !== undefined) {
     const pagination = normalizePaginationInput(args.pagination);
     if (pagination) {
@@ -1575,6 +1595,11 @@ function draftUpdateRichContent(session: SigmaDocAgentSession, rawArgs: Record<s
     } else {
       delete replacementBlockInput.pagination;
     }
+  }
+  if (args.spaceAfterPx !== undefined) {
+    const spacing = normalizeBlockSpaceAfterPx(args.spaceAfterPx);
+    if (spacing) replacementBlockInput.spaceAfterPx = spacing;
+    else delete replacementBlockInput.spaceAfterPx;
   }
   const replacementBlock = normalizeRichBlockMath(replacementBlockInput);
   assertTypedMathRunsPreserved(args.runs, replacementBlock.children);
@@ -1584,7 +1609,7 @@ function draftUpdateRichContent(session: SigmaDocAgentSession, rawArgs: Record<s
     summary: current.type === "heading" ? tv("tools.draftUpdateRichContent4") : tv("tools.draftUpdateRichContent5"),
     targetId,
     replacementBlock,
-  }, [targetId]);
+  }, [targetId], notes);
 }
 
 /**
@@ -1646,13 +1671,16 @@ function draftUpdateBlock(session: SigmaDocAgentSession, rawArgs: Record<string,
     throw new Error(tv("tools.draftUpdateBlock1", { p0: targetId }));
   }
 
+  // The whole block is written in place of the whole block.
+  const written = createIdAssignment(session, args).rewrite(args.block, current);
+  const { content: replacementBlock, notes } = carryFormatting(current, written, args.discardFormatting);
+
   return commitOperation(session, {
     operation: "replace",
     summary: tv("tools.draftUpdateBlock2"),
     targetId,
-    // The whole block is written in place of the whole block.
-    replacementBlock: createIdAssignment(session, args).rewrite(args.block, current),
-  }, [targetId]);
+    replacementBlock,
+  }, [targetId], notes);
 }
 
 function draftCreateProblemContent(session: SigmaDocAgentSession, rawArgs: Record<string, unknown>): SigmaDocAgentToolResult {
@@ -1703,7 +1731,7 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
       replacementSource.answer = answer;
     }
   }
-  const replacementBlock: ProblemNode = normalizeProblemMath(replacementSource);
+  const { content: replacementBlock, notes } = carryFormatting(problem, normalizeProblemMath(replacementSource), args.discardFormatting);
   assertProblemDoesNotContainVariationTableArray(replacementBlock);
 
   return commitOperation(session, {
@@ -1711,7 +1739,7 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
     summary: tv("tools.draftUpdateProblemSolution2"),
     targetId: problem.id,
     replacementBlock,
-  }, [problem.id]);
+  }, [problem.id], notes);
 }
 
 function draftInsertTable(session: SigmaDocAgentSession, rawArgs: Record<string, unknown>): SigmaDocAgentToolResult {
@@ -1728,7 +1756,7 @@ function draftInsertTable(session: SigmaDocAgentSession, rawArgs: Record<string,
   const target = resolveOverlayInsertionTarget(session, args.targetId, args.area);
   const isVariationTemplateRequest = args.kind === "variation" && !args.table && !args.cells && !args.rows;
   const isSemanticVariationTable = !args.table && (isVariationTemplateRequest || hasVariationTableSemanticArgs(args));
-  const table = args.table ?? (isSemanticVariationTable ? createVariationTableSpecFromToolArgs(args) : createTableSpecFromToolArgs(args));
+  const table = settleContent(args.table ?? (isSemanticVariationTable ? createVariationTableSpecFromToolArgs(args) : createTableSpecFromToolArgs(args)));
   const canvasDefault = target.targetId === "CANVAS" ? { x: 320, y: 240 } : {};
   const placed = resolveAiOverlayPlacement({
     document: session.draftDocument,
@@ -1768,13 +1796,14 @@ function draftInsertTable(session: SigmaDocAgentSession, rawArgs: Record<string,
  * defaults — mirrors update_graph's merge-into-existing-spec approach. `insert_table` never
  * passes `baseTable`, so its behavior (hard-coded defaults) is unchanged.
  */
-export function createTableSpecFromAiToolArgs(rawArgs: Record<string, unknown>, baseTable?: SigmaTableSpec): SigmaTableSpec {
+export function createTableSpecFromAiToolArgs(rawArgs: Record<string, unknown>, baseTable?: SigmaTableSpec, discardFormatting?: boolean): SigmaTableSpec {
   const args = DraftInsertTableArgsSchema.parse(rawArgs);
   const isVariationTemplateRequest = args.kind === "variation" && !args.table && !args.cells && !args.rows;
   const isSemanticVariationTable = !args.table && (isVariationTemplateRequest || hasVariationTableSemanticArgs(args));
-  return args.table ?? (isSemanticVariationTable
+  const table = args.table ?? (isSemanticVariationTable
     ? createVariationTableSpecFromToolArgs(args, baseTable)
     : createTableSpecFromToolArgs(args, baseTable));
+  return { ...table, cells: writeInPlaceOf(baseTable?.cells, table.cells, discardFormatting) };
 }
 
 /**
@@ -1804,7 +1833,7 @@ export interface AiTableCellPatch {
  * with zero risk (no rebuild happens at all). Cells are matched by rowId/columnId at the given
  * row/col index; an out-of-range row/col throws a Japanese error.
  */
-export function applyAiTableCellPatches(table: SigmaTableSpec, patches: AiTableCellPatch[]): SigmaTableSpec {
+export function applyAiTableCellPatches(table: SigmaTableSpec, patches: AiTableCellPatch[], discardFormatting?: boolean): SigmaTableSpec {
   let cells = table.cells;
   for (const patch of patches) {
     // undefined content would normalize to an empty paragraph = silent wipe. Require the caller
@@ -1827,7 +1856,7 @@ export function applyAiTableCellPatches(table: SigmaTableSpec, patches: AiTableC
       // row/colは範囲内なのにセルが無い = 別セルのrowSpan/colSpanに覆われた位置。個別更新はできない。
       throw new Error(tv("tools.applyAiTableCellPatches3", { p0: patch.row, p1: patch.col }));
     }
-    const content = createTableCellContentFromAiInput(patch.content, table.kind);
+    const content = writeInPlaceOf(cells[cellIndex]!.content, createTableCellContentFromAiInput(patch.content, table.kind), discardFormatting);
     cells = cells.map((cell, index) => (index === cellIndex ? { ...cell, content } : cell));
   }
   return { ...table, cells };
@@ -1875,7 +1904,7 @@ export interface AiShapeGeometryPatch {
   props: Record<string, unknown>;
 }
 
-// When update_shape moves a line/arrow's origin, recompute the BLOCK anchor by DELTA from the
+// When update_shape moves a shape's origin, recompute the BLOCK anchor by DELTA from the
 // shape's OLD position, preserving the render invariant (resolveShapeY = blockTop + anchor.dy,
 // resolveX = blockLeft + anchor.dx; see features/drawing/anchor-position.ts). In a saved doc anchor.dy =
 // shape.y - blockTop (NOT the absolute y), so overwriting dy with the absolute origin.y would
@@ -1888,7 +1917,7 @@ export interface AiShapeGeometryPatch {
 // dx is optional on a block anchor; when absent, resolveX falls back to shape.x, so we leave it
 // absent (setting it would reintroduce the blockLeft offset). Only block anchors carry an origin
 // offset; page/shape anchors (and non-block) are left untouched.
-function recomputeBlockAnchorForMovedOrigin(
+export function recomputeBlockAnchorForMovedOrigin(
   shape: Pick<OverlayShape, "x" | "y" | "anchor">,
   newOrigin: OverlayPoint,
 ): OverlayAnchor | undefined {
@@ -2152,9 +2181,8 @@ function createGraph3DShapeFromSpec(
 
 /**
  * ヘッドレスに描かれた派生 PNG を overlay asset にする。
- * asset id を図形 id から決め打ちにするのは、アプリ側の WebGL キャプチャ
- * (`OverlayCanvasEditorClient` の `handleGraph3DPreviewReady`) と同じ規約に乗せて、
- * 上書きのたびに孤児 asset が増えないようにするため。
+ * asset id を図形 id から決め打ちにするのは、上書きのたびに孤児 asset が増えないようにするため。
+ * アプリが撮る絵は、毎回別の id を持つ (`graph3d-picture.ts` の `putGraph3DPicture`)。
  */
 const GRAPH3D_PREVIEW_PNG_DATA_URL_PREFIX = "data:image/png;base64,";
 
@@ -2281,7 +2309,7 @@ export function resolveGraph3DInsertPreviewTarget(rawArgs: Record<string, unknow
 interface Graph3DUpdatePlan {
   shape: OverlayGraph3DShape;
   spec: Graph3DSpec;
-  /** 図の中身が変わるか。偽なら w/h だけの更新で、既存の絵はそのまま正しい。 */
+  /** 図の中身が変わるか。偽なら w/h だけの更新。 */
   changesSpec: boolean;
 }
 
@@ -2312,7 +2340,7 @@ function planGraph3DUpdate(
     : shape.props.spec;
   // spec に触らない更新 (w/h だけ) で組み直さないのが重要。`getGraph3DPreviewSourceHash` は
   // `JSON.stringify` なのでキー順まで見る — 内容が同じでも組み直せばハッシュが変わり、
-  // 最新のプレビューが「更新待ち」に化ける。
+  // 最新のプレビューが「変更前の絵」に化ける。
   return {
     shape,
     changesSpec,
@@ -2336,14 +2364,16 @@ export function resolveGraph3DUpdatePreviewTarget(
   try {
     const args = DraftUpdateGraph3DArgsSchema.parse(rawArgs);
     const plan = planGraph3DUpdate(document, args);
+    const { w, h, previewSourceHash } = plan.shape.props;
+    const size = { width: args.w ?? w, height: args.h ?? h };
     if (!plan.changesSpec) {
-      return null;
+      // 絵は箱の縦横比で描いてあるので、箱だけ変えても描き直す。図と合っているか分からない絵は、正しい
+      // ほうの絵かもしれないので残す。動く絵も、ここで作れる静止画には替えない。
+      const resizes = size.width !== w || size.height !== h;
+      const isCurrent = previewSourceHash === getGraph3DPreviewSourceHash(plan.spec);
+      if (!resizes || !isCurrent || graph3DHasPageAnimation(plan.spec)) return null;
     }
-    return {
-      spec: plan.spec,
-      width: args.w ?? plan.shape.props.w,
-      height: args.h ?? plan.shape.props.h,
-    };
+    return { spec: plan.spec, ...size };
   } catch {
     return null;
   }
@@ -2364,8 +2394,7 @@ function draftInsertGraph3D(session: SigmaDocAgentSession, rawArgs: Record<strin
       props: {
         ...placedShape.props,
         previewAssetId: previewAsset.id,
-        // ハッシュを省くと、エディタを持たない公開ビューアに「プレビュー更新待ち」バッジが
-        // 恒久的に出る (`shape-renderer.tsx` の previewStale 判定)。
+        // ハッシュを省くと、どの図の絵か分からない絵として扱われる (`graph3d-picture.ts`)。
         previewSourceHash: getGraph3DPreviewSourceHash(spec),
       },
     }
@@ -2401,7 +2430,8 @@ function draftUpdateGraph3D(session: SigmaDocAgentSession, rawArgs: Record<strin
         ...(args.w === undefined ? {} : { w: args.w }),
         ...(args.h === undefined ? {} : { h: args.h }),
         // 描き直した図には描き直した絵を同じ操作で添える。別operationに分けると、片方だけが
-        // 適用された瞬間に「新しいspecに古い絵」が文書へ残る。
+        // 適用された瞬間に「新しいspecに古い絵」が文書へ残る。絵を添えないと、前の絵は外れる
+        // (`computeUpdatedOverlayShapes`)。
         ...(previewAsset
           ? { previewAssetId: previewAsset.id, previewSourceHash: getGraph3DPreviewSourceHash(spec) }
           : {}),
@@ -2413,7 +2443,7 @@ function draftUpdateGraph3D(session: SigmaDocAgentSession, rawArgs: Record<strin
     preview: {
       source: previewAsset
         ? "provided"
-        : shape.props.previewAssetId === undefined ? "none" : "unchanged",
+        : changesSpec || shape.props.previewAssetId === undefined ? "none" : "unchanged",
     },
   });
 }
@@ -2491,13 +2521,13 @@ function draftUpdateProblemAnswer(session: SigmaDocAgentSession, rawArgs: Record
     throw new Error(tv("tools.draftUpdateProblemAnswer1"));
   }
 
-  const replacementBlock: ProblemNode = normalizeProblemMath({
+  const { content: replacementBlock, notes } = carryFormatting(problem, normalizeProblemMath({
     ...rewriteProblemAreas(createIdAssignment(session, args), problem, {
       ...(args.solution === undefined ? {} : { solution: args.solution }),
       ...(args.hints === undefined ? {} : { hints: args.hints }),
     }),
     ...(args.answer === undefined ? {} : { answer: args.answer }),
-  });
+  }), args.discardFormatting);
   assertProblemDoesNotContainVariationTableArray(replacementBlock);
 
   return commitOperation(session, {
@@ -2505,7 +2535,7 @@ function draftUpdateProblemAnswer(session: SigmaDocAgentSession, rawArgs: Record
     summary: tv("tools.draftUpdateProblemAnswer2"),
     targetId: problem.id,
     replacementBlock,
-  }, [problem.id]);
+  }, [problem.id], notes);
 }
 
 function draftInsertOverlayShape(session: SigmaDocAgentSession, rawArgs: Record<string, unknown>): SigmaDocAgentToolResult {
@@ -2819,12 +2849,16 @@ function draftAttachImageAsset(
     },
   };
   const canvasDefault = target.targetId === "CANVAS" ? { x: 320, y: 240 } : {};
+  // The estimated block height includes spaceAfterPx. "below" would put the
+  // image past the reserved space, on top of the following paragraph.
+  const caption = generatedImage && target.targetId !== "CANVAS" ? findBlock(session.draftDocument, target.targetId) : undefined;
+  const reserved = caption && "spaceAfterPx" in caption && caption.spaceAfterPx;
   const placed = resolveAiOverlayPlacement({
     document: session.draftDocument,
     anchorBlockId: target.targetId,
     x: args.x ?? canvasDefault.x,
     y: args.y ?? canvasDefault.y,
-    ...(generatedImage && target.targetId !== "CANVAS" && args.x === undefined && args.y === undefined
+    ...(generatedImage && !reserved && target.targetId !== "CANVAS" && args.x === undefined && args.y === undefined
       ? { placement: { anchorBlockId: target.targetId, position: "below" as const } }
       : {}),
   });
@@ -2867,8 +2901,44 @@ function commitOperation(
   session: SigmaDocAgentSession,
   operation: AiEditDraft,
   changedIds: string[],
+  /** What the tool says of the formatting its write took off; without it, that is looked for (`describeLostText`). */
+  formattingNotes?: string[],
 ): SigmaDocAgentToolResult {
-  return commitOperations(session, [operation], changedIds, operation.summary);
+  return commitOperations(session, [operation], changedIds, operation.summary, undefined, formattingNotes);
+}
+
+/** The content that `operation` writes over or takes away, and what is in its place. */
+function readReplaced(operation: AiEditDraft | SigmaDocMutationOp, before: SigmaDocument, after: SigmaDocument): [before: unknown, after?: unknown] {
+  const shapesOf = ({ pageLayout }: SigmaDocument) => normalizeOverlaySnapshot(pageLayout?.overlay?.overlaySnapshot).shapes;
+  const shapeOf = (document: SigmaDocument, id: string) => shapesOf(document).find((shape) => shape.id === id);
+  switch (operation.operation) {
+    case undefined:
+    case "replace":
+      return [findBlock(before, operation.targetId), findBlock(after, operation.replacementBlock.id)];
+    case "updateOverlayShape":
+    case "replaceOverlayShape":
+      return [shapeOf(before, operation.shapeId), shapeOf(after, operation.shapeId)];
+    case "deleteBlocks":
+      // A block may be named with one it is in.
+      return [[...new Set(operation.blockIds.flatMap((id) => listInlineFields(findBlock(before, id))))]];
+    case "deleteOverlayShapes": {
+      // A group goes with what is in it.
+      const left = new Set(shapesOf(after).map(({ id }) => id));
+      return [shapesOf(before).filter(({ id }) => !left.has(id))];
+    }
+    case "insertAfter":
+    case "insertTableShape":
+    case "insertOverlayShape":
+    case "moveBlocks":
+    case "alignOverlayShapes":
+    case "updatePageLayout":
+    case "setDocumentColumns":
+    case "wrapBlocksInColumns":
+    case "updateLayoutSection":
+      return [undefined];
+    default:
+      return operation satisfies never;
+  }
 }
 
 /**
@@ -2914,6 +2984,7 @@ function commitOperations(
   message: string,
   /** ツール固有の結果 (検証 issue やカウント) を `data` へ合流させる。 */
   extraData?: Record<string, unknown>,
+  formattingNotes?: string[],
 ): SigmaDocAgentToolResult {
   const result = createAiEditSessionDocumentDraft(session.draftDocument, operations[0].targetId, {
     summary: message,
@@ -2922,6 +2993,9 @@ function commitOperations(
     warnings: [],
   });
   validateDocumentMath(result.nextDocument, session.baseDocument);
+  session.formattingNotes.push(...formattingNotes ?? describeLostText(operations.flatMap((operation) => (
+    listLostText(...readReplaced(operation, session.draftDocument, result.nextDocument))
+  ))));
   session.draftDocument = result.nextDocument;
   session.operations.push(...result.draft.operations);
   session.operationResults.push(...result.operationResults);
@@ -2944,6 +3018,8 @@ export function commitSigmaDocMutation(
   input: unknown,
   /** ツール固有の結果 (検証 issue やカウント) を `data` へ合流させる。 */
   extraData?: Record<string, unknown>,
+  /** The tool tells of the formatting itself, or the writer lets it go. */
+  formattingIsSettled = false,
 ): SigmaDocAgentToolResult {
   try {
     // Applied as every other write is, so what points at an id settles the same way (MISS R29).
@@ -2953,6 +3029,7 @@ export function commitSigmaDocMutation(
     const op = applied.draft.mutationOperations![0]!;
     const nextDocument = applied.nextDocument;
     validateDocumentMath(nextDocument, session.baseDocument);
+    if (!formattingIsSettled) session.formattingNotes.push(...describeLostText(listLostText(...readReplaced(op, session.draftDocument, nextDocument))));
     const changedIds = collectSigmaDocMutationChangedIds(op);
     session.draftDocument = nextDocument;
     session.mutationOperations.push(op);
@@ -2964,6 +3041,24 @@ export function commitSigmaDocMutation(
   } catch (error) {
     return createToolResult(session, false, formatToolError(error), [], undefined);
   }
+}
+
+/**
+ * Tells what the labels of a graph lost since `before`. An update makes them anew in figures of their own, so they are
+ * compared by what each is the label of, and not by the figures that went.
+ */
+export function tellLostGraphLabels(session: SigmaDocAgentSession, shapeId: string, before: SigmaDocument): void {
+  const readLabels = ({ pageLayout }: SigmaDocument) => {
+    const { shapes } = normalizeOverlaySnapshot(pageLayout?.overlay?.overlaySnapshot);
+    const graph = shapes.find(({ id }) => id === shapeId);
+    if (graph?.type !== "graph2dShape") return undefined;
+    const { axisLabelTextShapeIds, pointLabelTextShapeIdsByPointId, annotationTextShapeIdsByAnnotationId, labelTextShapeIdsByCurveId } = graph.props;
+    return [axisLabelTextShapeIds, pointLabelTextShapeIdsByPointId, annotationTextShapeIdsByAnnotationId, labelTextShapeIdsByCurveId].reduce<Record<string, unknown>>((labels, ids, kind) => {
+      for (const [owner, id] of Object.entries(ids ?? {})) labels[`${kind} ${owner}`] = shapes.find((shape) => shape.id === id);
+      return labels;
+    }, {});
+  };
+  session.formattingNotes.push(...describeLostText(listLostText(readLabels(before), readLabels(session.draftDocument))));
 }
 
 function collectSigmaDocMutationChangedIds(op: SigmaDocMutationOp): string[] {
@@ -3220,7 +3315,7 @@ function createProblemNodeFromContentArgs(args: z.infer<typeof DraftCreateProble
     lead.push(titleBlock);
   }
 
-  return normalizeProblemMath({
+  return normalizeProblemMath(settleContent({
     type: "problem",
     id: createId("ai_problem"),
     tags: args.tags ?? [],
@@ -3233,7 +3328,7 @@ function createProblemNodeFromContentArgs(args: z.infer<typeof DraftCreateProble
     ...(isRecord(args.areaLayout) ? { areaLayout: args.areaLayout as ProblemNode["areaLayout"] } : {}),
     ...(isRecord(args.numbering) ? { numbering: args.numbering as ProblemNode["numbering"] } : {}),
     ...(isRecord(args.frame) ? { frame: normalizeProblemFrameInput(args.frame) } : {}),
-  });
+  }));
 }
 
 function normalizeAnswerDefinition(
@@ -3303,11 +3398,13 @@ function normalizeAiRichBlockInput(
       normalizeAiRichBlockInput(block, `${idPrefix}_box_${index + 1}`, blockIndex)
     );
     const titleText = typeof source.title === "string" ? source.title : "";
+    const subtitleText = typeof source.subtitle === "string" ? source.subtitle : "";
     return {
       type: "boxBlock",
       id: nonEmptyStringOr(source.id, createId(`${idPrefix}_box_${index + 1}`)),
       styleId: style.id,
       ...(titleText ? { title: inlineTitleFromText(titleText) } : {}),
+      ...(subtitleText ? { subtitle: inlineTitleFromText(subtitleText) } : {}),
       blocks: normalizedBlocks,
       ...(isRecord(source.frame) ? { frame: source.frame as BoxFrameSpec } : {}),
       ...(pagination ? { pagination } : {}),
@@ -3343,6 +3440,7 @@ function normalizeAiRichBlockInput(
   const id = nonEmptyStringOr(source.id, createId(`${idPrefix}_${index + 1}`));
   const align = normalizeTextAlign(source.align);
   const lineHeight = normalizeLineHeight(source.lineHeight);
+  const spaceAfterPx = normalizeBlockSpaceAfterPx(SpaceAfterInputSchema.optional().parse(source.spaceAfterPx));
 
   if (source.type === "heading" || Number.isFinite(source.level)) {
     return {
@@ -3350,6 +3448,7 @@ function normalizeAiRichBlockInput(
       id,
       level: normalizeHeadingLevel(source.level),
       children,
+      ...(spaceAfterPx ? { spaceAfterPx } : {}),
       ...(align ? { align } : {}),
       ...(lineHeight ? { lineHeight } : {}),
       ...(pagination ? { pagination } : {}),
@@ -3360,6 +3459,7 @@ function normalizeAiRichBlockInput(
     type: "paragraph",
     id,
     children,
+    ...(spaceAfterPx ? { spaceAfterPx } : {}),
     ...(align ? { align } : {}),
     ...(lineHeight ? { lineHeight } : {}),
     ...(pagination ? { pagination } : {}),
@@ -3438,6 +3538,7 @@ function normalizePaginationInput(input: unknown): PaginationHints | undefined {
   return parsed.break === true ? { break: true } : undefined;
 }
 
+/** What the runs take off (`null`) is still in them, for what they are written over: `settleContent` or `carryFormatting` ends that. */
 function normalizeAiInlineContent(source: Record<string, unknown>): InlineNode[] {
   if (Array.isArray(source.children)) {
     return normalizeAiInlineNodes(source.children, source);
@@ -3449,7 +3550,7 @@ function normalizeAiInlineContent(source: Record<string, unknown>): InlineNode[]
 
   const children: InlineNode[] = [];
   if (typeof source.text === "string") {
-    children.push(...createTextInlinesWithDelimitedMath(source.text, source));
+    children.push(...writtenTextWithDelimitedMath(source.text, source) as InlineNode[]);
   }
   if (typeof source.tex === "string") {
     children.push(createMathInline(source.tex, source.id, source));
@@ -3459,15 +3560,20 @@ function normalizeAiInlineContent(source: Record<string, unknown>): InlineNode[]
 }
 
 function normalizeAiInlineNodes(input: unknown[], source: Record<string, unknown> = {}): InlineNode[] {
+  return writtenInlineNodes(input, source) as InlineNode[];
+}
+
+/** The runs as the AI states them: a field it wrote as `null` is kept, for what the runs are written over. */
+function writtenInlineNodes(input: unknown[], source: Record<string, unknown> = {}): WrittenInlineNode[] {
   // AI-friendly blocks may carry typography for all their runs. Store it on the canonical
   // inline nodes, where rendering and saving actually read it; explicit run values win.
   const typography = {
     ...(typeof source.fontFamily === "string" ? { fontFamily: source.fontFamily } : {}),
     ...(source.fontSize !== undefined ? { fontSize: source.fontSize } : {}),
   };
-  const children = input.flatMap((node): InlineNode[] => {
+  const children = input.flatMap((node): WrittenInlineNode[] => {
     if (typeof node === "string") {
-      return createTextInlinesWithDelimitedMath(node, typography);
+      return writtenTextWithDelimitedMath(node, typography);
     }
 
     if (!isRecord(node)) {
@@ -3475,11 +3581,11 @@ function normalizeAiInlineNodes(input: unknown[], source: Record<string, unknown
     }
 
     if (node.type === "math" || node.type === "mathInline" || typeof node.tex === "string") {
-      return [createMathInline(typeof node.tex === "string" ? node.tex : "", node.id, { ...typography, ...node })];
+      return [writtenMath(typeof node.tex === "string" ? node.tex : "", node.id, { ...typography, ...node })];
     }
 
     if (node.type === "text" || typeof node.text === "string") {
-      return createTextInlinesWithDelimitedMath(typeof node.text === "string" ? node.text : "", { ...typography, ...node });
+      return writtenTextWithDelimitedMath(typeof node.text === "string" ? node.text : "", { ...typography, ...node });
     }
 
     return [];
@@ -3488,54 +3594,101 @@ function normalizeAiInlineNodes(input: unknown[], source: Record<string, unknown
   return children.length > 0 ? children : [{ type: "text", text: "" }];
 }
 
-function createTextInlinesWithDelimitedMath(text: string, source: Record<string, unknown>): InlineNode[] {
+function writtenTextWithDelimitedMath(text: string, source: Record<string, unknown>): WrittenInlineNode[] {
   return splitDelimitedInlineMathText(text).map((segment) => (
     segment.type === "math"
-      ? createMathInline(segment.tex, undefined, source)
-      : createTextInline(segment.text, source)
+      ? writtenMath(segment.tex, undefined, source)
+      : { type: "text", text: segment.text, ...statedFields(TEXT_FIELD_READERS, source) } as WrittenInlineNode
   ));
 }
 
-function createTextInline(text: string, source: Record<string, unknown>): InlineNode {
-  const marks = normalizeTextMarks(source.marks);
-  const boxedVariant = normalizeInlineBoxedVariant(source.boxedVariant);
-  const boxedTone = normalizeInlineBoxedTone(source.boxedTone);
-  return {
-    type: "text",
-    text,
-    ...(marks.length > 0 ? { marks } : {}),
-    ...(typeof source.color === "string" ? { color: source.color } : {}),
-    ...(typeof source.backgroundColor === "string" ? { backgroundColor: source.backgroundColor } : {}),
-    ...(typeof source.fontFamily === "string" ? { fontFamily: source.fontFamily } : {}),
-    ...(positiveNumberOrUndefined(source.fontSize) ? { fontSize: positiveNumberOrUndefined(source.fontSize) } : {}),
-    ...(positiveNumberOrUndefined(source.boxedPaddingY) ? { boxedPaddingY: positiveNumberOrUndefined(source.boxedPaddingY) } : {}),
-    ...(boxedVariant ? { boxedVariant } : {}),
-    ...(boxedTone ? { boxedTone } : {}),
-    ...(normalizeBoxedRoundness(source.boxedRoundness) !== undefined ? { boxedRoundness: normalizeBoxedRoundness(source.boxedRoundness) } : {}),
-  };
+/** A formula holds no reference: one written on it, or on text with a formula in it, would be gone without a word. */
+function assertNoFormulaReference(value: unknown): void {
+  const formulas = listFormulasWithReference(value);
+  if (formulas.length > 0) throw new Error(tv("tools.formulaReference1", { p0: formulas.map((tex) => quoteText(`$${tex}$`)).join("") }));
+}
+
+function listFormulasWithReference(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(listFormulasWithReference);
+  if (!isRecord(value)) return [];
+  const inside = Object.values(value).flatMap(listFormulasWithReference);
+  if (!isRecord(value.reference)) return inside;
+  if (value.type === "math" || value.type === "mathInline" || typeof value.tex === "string") return [String(value.tex), ...inside];
+  if (typeof value.text !== "string") return inside;
+  return [...splitDelimitedInlineMathText(value.text).flatMap((segment) => segment.type === "math" ? [segment.tex] : []), ...inside];
+}
+
+/** `schema` for content whose formulas it would strip of a reference: says so instead. */
+export function withoutFormulaReference<Schema extends z.ZodType>(schema: Schema) {
+  return z.preprocess((value, context) => {
+    try {
+      assertNoFormulaReference(value);
+    } catch (error) {
+      context.addIssue({ code: "custom", message: formatToolError(error) });
+    }
+    return value;
+  }, schema);
 }
 
 function createMathInline(tex: string, id: unknown, source: Record<string, unknown> = {}): InlineNode {
-  const marks = normalizeTextMarks(source.marks).filter(
-    (mark): mark is "underline" | "boxed" => mark === "underline" || mark === "boxed",
-  );
-  const boxedVariant = normalizeInlineBoxedVariant(source.boxedVariant);
-  const boxedTone = normalizeInlineBoxedTone(source.boxedTone);
+  return writtenMath(tex, id, source) as InlineNode;
+}
+
+function writtenMath(tex: string, id: unknown, source: Record<string, unknown>): WrittenInlineNode {
   return {
     type: "mathInline",
     id: nonEmptyStringOr(id, createId("ai_math")),
     tex: normalizeLikelyAiMathNewlines(tex),
     display: "inline",
-    ...(marks.length > 0 ? { marks } : {}),
-    ...(typeof source.color === "string" ? { color: source.color } : {}),
-    ...(typeof source.backgroundColor === "string" ? { backgroundColor: source.backgroundColor } : {}),
-    ...(typeof source.fontFamily === "string" ? { fontFamily: source.fontFamily } : {}),
-    ...(positiveNumberOrUndefined(source.fontSize) ? { fontSize: positiveNumberOrUndefined(source.fontSize) } : {}),
-    ...(positiveNumberOrUndefined(source.boxedPaddingY) ? { boxedPaddingY: positiveNumberOrUndefined(source.boxedPaddingY) } : {}),
-    ...(boxedVariant ? { boxedVariant } : {}),
-    ...(boxedTone ? { boxedTone } : {}),
-    ...(normalizeBoxedRoundness(source.boxedRoundness) !== undefined ? { boxedRoundness: normalizeBoxedRoundness(source.boxedRoundness) } : {}),
-  };
+    ...statedFields(MATH_FIELD_READERS, source),
+  } as WrittenInlineNode;
+}
+
+/** How each field of a run is read from what the AI wrote. `undefined`: not a value of the field, as if unwritten. */
+type FieldReaders<Node> = { [Field in Exclude<keyof Node, "type" | "text" | "mentionUserId" | "id" | "tex" | "display">]-?: (value: unknown) => Node[Field] | undefined };
+const stringOrUndefined = (value: unknown) => typeof value === "string" ? value : undefined;
+const finiteNumberOrUndefined = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : undefined;
+const oneOf = <const Value extends string>(...values: Value[]) => (value: unknown) => values.find((item) => item === value);
+const COMMON_FIELD_READERS = {
+  underlineStyle: oneOf("solid", "wavy", "dotted", "double"),
+  color: stringOrUndefined,
+  backgroundColor: stringOrUndefined,
+  fontFamily: stringOrUndefined,
+  fontSize: positiveNumberOrUndefined,
+  boxedPaddingY: positiveNumberOrUndefined,
+  boxedVariant: normalizeInlineBoxedVariant,
+  boxedTone: normalizeInlineBoxedTone,
+  boxedRoundness: normalizeBoxedRoundness,
+};
+const TEXT_FIELD_READERS: FieldReaders<TextInlineNode> = {
+  ...COMMON_FIELD_READERS,
+  marks: (value) => Array.isArray(value) ? normalizeTextMarks(value) : undefined,
+  letterSpacingPx: finiteNumberOrUndefined,
+  fontKerning: oneOf("auto", "normal", "none"),
+  baselineShiftPx: finiteNumberOrUndefined,
+  reference: (value) => DocumentReferenceInputSchema.parse(value),
+};
+const MATH_FIELD_READERS: FieldReaders<MathInlineNode> & { reference: () => undefined } = {
+  ...COMMON_FIELD_READERS,
+  // Only `null` gets this far (`assertNoFormulaReference`): the formula goes in the place of a reference's text.
+  reference: () => undefined,
+  marks: (value) => {
+    if (!Array.isArray(value)) return undefined;
+    const marks = normalizeTextMarks(value).filter((mark): mark is "underline" | "boxed" => mark === "underline" || mark === "boxed");
+    // Only bold or italic says nothing of a formula.
+    return marks.length > 0 || value.length === 0 ? marks : undefined;
+  },
+  semanticRole: oneOf("expression", "equation", "variable"),
+  altText: stringOrUndefined,
+};
+
+/** What `source` states of the fields in `readers`; `null` takes a field off. */
+function statedFields(readers: Readonly<Record<string, (value: unknown) => unknown>>, source: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(readers).flatMap(([field, read]) => {
+    if (source[field] === undefined) return [];
+    const value = source[field] === null ? null : read(source[field]);
+    return value === undefined ? [] : [[field, value]];
+  }));
 }
 
 function normalizeInlineBoxedVariant(value: unknown): "frame" | "thick" | "double" | "oval" | "shade" | "compact" | undefined {
@@ -3693,13 +3846,16 @@ function collectDocumentOwnedIds(document: SigmaDocument): Set<string> {
 
 type IdentifiedValue = Record<string, unknown> & { id: string };
 
-/** Every object with a string `id` in `value`, parents before their children. */
+/**
+ * Every object with a string `id` in `value`, parents before their children. A text's `reference` is none: its `id`
+ * names the material it opens, not the reference, and goes wherever the text goes.
+ */
 function visitIdentifiedValues(value: unknown, visit: (value: IdentifiedValue) => void): void {
   if (Array.isArray(value)) {
     value.forEach((child) => visitIdentifiedValues(child, visit));
   } else if (isRecord(value)) {
     if (typeof value.id === "string") visit(value as IdentifiedValue);
-    Object.values(value).forEach((child) => visitIdentifiedValues(child, visit));
+    for (const [key, child] of Object.entries(value)) if (key !== "reference") visitIdentifiedValues(child, visit);
   }
 }
 
@@ -3744,6 +3900,7 @@ function contentOf(item: IdentifiedValue): string {
   const byPlace = followIdReferences(item, (id) => (inside.includes(id) ? `#${inside.indexOf(id)}` : id));
   return JSON.stringify(byPlace, (key, value: unknown) => {
     if (key === "id") return undefined;
+    if (key === "reference" && isRecord(value)) return `${String(value.kind)}:${referenceTargetId(String(value.id))}`;
     return isRecord(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : value;
   });
 }
@@ -3779,7 +3936,7 @@ function placeIdentifiedItems(value: unknown): { items: PlacedItem[]; text: stri
       : node.type === "mathInline" && typeof node.tex === "string" ? `$${node.tex}$` : "";
     length += text.length;
     for (const [key, child] of Object.entries(node)) {
-      text += placed ? read(child, placed, key) : read(child, parent, `${area}/${key}`);
+      if (key !== "reference") text += placed ? read(child, placed, key) : read(child, parent, `${area}/${key}`);
     }
     if (placed) placed.end = length;
     return text;
@@ -3940,17 +4097,65 @@ function nameWrittenItems<T>(written: T, replaced: unknown, mint: (prefix: strin
 }
 
 /**
- * A block's inline nodes with `from`–`to` replaced. Only the range is written, in place of what it
- * held; the nodes around it stay as they were, with their ids (`IdAssignment` step 1).
+ * A block's inline nodes with `written` in place of `from`–`to`. What stayed there and what is around it keeps its
+ * nodes, with their ids (`IdAssignment` step 1).
  */
 function rewriteInlineRange(
-  ids: IdAssignment,
+  session: SigmaDocAgentSession,
+  args: z.infer<typeof DraftUpdateRichContentArgsSchema> | z.infer<typeof DraftReplaceInlineTextArgsSchema>,
   children: InlineNode[],
   from: number,
   to: number,
-  replacement: InlineNode[],
-): InlineNode[] {
-  return replaceInlineNodeRange(children, from, to, ids.rewrite(replacement, sliceInlineNodeRange(children, from, to)));
+  written: WrittenInlineNode[],
+): { children: InlineNode[]; notes: string[] } {
+  const rewrite = rewriteInlineNodeRange(children, from, to, written, createIdAssignment(session, args).rewrite);
+  return { children: rewrite.children, notes: args.discardFormatting ? [] : settleLostText(rewrite.lost) };
+}
+
+/**
+ * `written` in place of all of `replaced`: what its text had, and it does not state, stays (`rewriteContent`). With
+ * `discardFormatting` it holds what is written and no more.
+ */
+function carryFormatting<Content>(replaced: unknown, written: Content, discardFormatting: boolean | undefined): { content: Content; notes: string[] } {
+  if (discardFormatting) return { content: settleContent(written), notes: [] };
+  const { content, lost } = rewriteContent(replaced, written);
+  return { content, notes: settleLostText(lost) };
+}
+
+/** The same for the text of a figure or a table. What went with its text is told when the figure is written. */
+export function writeInPlaceOf<Content>(replaced: unknown, written: Content, discardFormatting: boolean | undefined): Content {
+  return carryFormatting(replaced, written, discardFormatting).content;
+}
+
+const quoteText = (text: string) => `「${text.length > 40 ? `${text.slice(0, 40)}…` : text}」`;
+const MAX_DESCRIBED_TEXTS = 8;
+const listTexts = (texts: readonly string[], separator: string) => [...texts.slice(0, MAX_DESCRIBED_TEXTS), ...(texts.length > MAX_DESCRIBED_TEXTS ? ["…"] : [])].join(separator);
+
+type FormatName = TextMark | Exclude<keyof TextInlineNode, ContentField | "marks" | "reference">;
+/** What went with its text, for its writer: 「消えた参照: 「鉄則」。」「消えた書式: 太字の「鉄則」。」 */
+function describeLostText(lost: readonly LostText[]): string[] {
+  const separator = tv("tools.goneFormatting4");
+  const references = lost.flatMap(({ text, reference }) => reference ? [quoteText(text)] : []);
+  const relinked = lost.flatMap(({ relinked: texts }) => texts ? [`${listTexts(texts.from.map(quoteText), "")}→${listTexts(texts.to.map(quoteText), "")}`] : []);
+  const formats = lost.flatMap(({ text, formats: names }) => names ? [tv("tools.goneFormatting2", {
+    p0: names.map((name) => tv(`tools.formatNames.${name as FormatName}`)).join(tv("tools.goneFormatting3")),
+    p1: quoteText(text),
+  })] : []);
+  return [
+    ...(references.length > 0 ? [tv("tools.goneReference1", { p0: listTexts(references, separator) })] : []),
+    ...(relinked.length > 0 ? [tv("tools.relinked1", { p0: listTexts(relinked, separator) })] : []),
+    ...(formats.length > 0 ? [tv("tools.goneFormatting1", { p0: listTexts(formats, separator) })] : []),
+  ];
+}
+
+/**
+ * Stops a rewrite that takes off a reference without its writer saying so: the AI may not have read that it was there.
+ * Formatting alone never stops one: the writer is told.
+ */
+function settleLostText(lost: readonly LostText[]): string[] {
+  const references = lost.flatMap(({ text, reference }) => reference ? [`${quoteText(text)} (${JSON.stringify(reference)})`] : []);
+  if (references.length > 0) throw new Error(tv("tools.lostReference1", { p0: listTexts(references, " ") }));
+  return describeLostText(lost);
 }
 
 /**
@@ -3964,7 +4169,8 @@ function rewriteProblemAreas(
 ): ProblemNode {
   const named = PROBLEM_AREA_ORDER.filter((area) => areas[area] !== undefined);
   const written = Object.fromEntries(named.map((area) => [area, areas[area]]));
-  return { ...problem, ...ids.rewrite(written, Object.fromEntries(named.map((area) => [area, problem[area]]))) };
+  const replaced = Object.fromEntries(named.map((area) => [area, problem[area]]));
+  return { ...problem, ...ids.rewrite(written, replaced) };
 }
 
 function createTableSpecFromToolArgs(args: z.infer<typeof DraftInsertTableArgsSchema>, baseTable?: SigmaTableSpec): SigmaTableSpec {

@@ -1,4 +1,4 @@
-import { memo, useCallback, useContext, useMemo, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useContext, useMemo, useState } from "react";
 import type {
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
@@ -8,8 +8,8 @@ import type {
 import { OverlayTextBlocksView } from "@/components/editor/text-flow/OverlayTextBlocksView";
 import { getTextBoxDecoration, overlayTextScale } from "@/features/rendering/core";
 import {
+  ChemicalStructureView,
   Graph2DPreview,
-  Graph3DStaticLabelOverlay,
   OverlayChartStaticView,
   OverlayTableStaticView,
 } from "@/features/rendering/adapters/react";
@@ -33,7 +33,6 @@ import {
   getShapeBounds,
   getCalloutGeometry,
   getCalloutTextRect,
-  getGraph3DPreviewSourceHash,
   getShapeDimensionBounds,
   getShapeLabelPlacement,
   getShapeRotation,
@@ -49,13 +48,14 @@ import {
 } from "@/features/drawing";
 import type { GraphSpecChangeMeta } from "@/lib/graph2d";
 import { countPerformanceEvent } from "@/lib/performance";
-import { createCurrentLocaleTranslator } from "@/lib/i18n";
-import { useDocumentSession } from "../document-session-context";
+import { useAssetSource } from "../document-session-context";
 
 import type { OriginPickPreview } from "./shape-editors";
 import { getImageCropCss } from "./image-crop";
 import { OverlayImagePreviewContext } from "./image-preview-context";
 import type { OverlayShapeDecoration } from "./editor-extension";
+import { isGraph3DPictureDue, readGraph3DPictureState } from "./graph3d-picture";
+import { Graph3DStill } from "./graph3d-still";
 import { getAxisAlignedRotatedBounds } from "./math";
 import {
   dashToStrokeDasharray,
@@ -96,7 +96,6 @@ export type OverlayTextMeasuredHeightHandler = (
 ) => void;
 
 const ORIGIN_PICK_MARKER_RADIUS = 14;
-const tShape = createCurrentLocaleTranslator("shape");
 
 /**
  * The `transform-origin` for a div laid out on the reference box.
@@ -269,6 +268,7 @@ export const OverlayShapeView = memo(function OverlayShapeView({
   externalRevision,
   selected,
   editing,
+  resizing = false,
   disableGraphCrop,
   hideGraphAxes,
   originPickPreview,
@@ -296,6 +296,8 @@ export const OverlayShapeView = memo(function OverlayShapeView({
   externalRevision: number;
   selected: boolean;
   editing: boolean;
+  /** A drag of its handles is still under way. */
+  resizing?: boolean;
   /** Omitted by every read-only surface; see `OverlayShapeEditorRenderers`. */
   editorRenderers?: OverlayShapeEditorRenderers;
   /** Height report for persisted write-back or read-only local derived geometry. */
@@ -384,6 +386,7 @@ export const OverlayShapeView = memo(function OverlayShapeView({
         chartSourceTable={chartSourceTable}
         externalRevision={externalRevision}
         editing={editing}
+        resizing={resizing}
         disableGraphCrop={disableGraphCrop}
         hideGraphAxes={hideGraphAxes}
         originPickPreview={originPickPreview}
@@ -493,6 +496,7 @@ export function ShapeBody({
   chartSourceTable,
   externalRevision,
   editing,
+  resizing = false,
   disableGraphCrop,
   hideGraphAxes,
   originPickPreview,
@@ -508,6 +512,8 @@ export function ShapeBody({
   chartSourceTable?: SigmaTableSpec | null;
   externalRevision: number;
   editing: boolean;
+  /** See {@link OverlayShapeView}. */
+  resizing?: boolean;
   /** Omitted by every read-only surface; see `OverlayShapeEditorRenderers`. */
   editorRenderers?: OverlayShapeEditorRenderers;
   /** Height report for persisted write-back or read-only local derived geometry. */
@@ -835,39 +841,20 @@ export function ShapeBody({
     const previewAsset = shape.props.previewAssetId
       ? assets[shape.props.previewAssetId]
       : undefined;
-    const previewStale = Boolean(
-      previewAsset &&
-      shape.props.previewSourceHash !== getGraph3DPreviewSourceHash(shape.props.spec),
-    );
+    const pictureState = readGraph3DPictureState(shape, previewAsset);
+    // Starting to draw the figure can stall a drag for longer than the canvas waits before it saves, and
+    // the drag was then two undo steps.
+    const awaitsBox = resizing && pictureState === "reshaped";
     return (
       <div
         className="graph3d-shape overlay-graph3d-shape"
         data-testid="overlay-graph3d"
         style={{ width: shape.props.w, height: shape.props.h }}
       >
-        {editorRenderers && (editing || previewStale || !previewAsset) ? (
+        {editorRenderers && (editing || (isGraph3DPictureDue(pictureState, shape.props.spec) && !awaitsBox)) ? (
           editorRenderers.renderGraph3DEditor({ interactive: editing, shape })
-        ) : previewAsset ? (
-          <>
-            {/* Derived data URLs are already canonical local assets; Next image optimization cannot improve them. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              alt={previewAsset.props.name}
-              draggable={false}
-              src={previewAsset.props.src}
-              style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }}
-            />
-            <Graph3DStaticLabelOverlay
-              spec={shape.props.spec}
-              width={shape.props.w}
-              height={shape.props.h}
-            />
-            {previewStale && <span className="overlay-graph3d-stale">{tShape("graph3d.previewWaiting")}</span>}
-          </>
         ) : (
-          <div className="overlay-graph3d-placeholder" aria-label={tShape("graph3d.aria")}>
-            <span aria-hidden="true">3D</span>
-          </div>
+          <Graph3DStill shape={shape} picture={previewAsset} />
         )}
       </div>
     );
@@ -888,6 +875,10 @@ export function ShapeBody({
 
   if (shape.type === "chartShape") {
     return <OverlayChartShapeBody shape={shape} sourceTable={chartSourceTable ?? null} />;
+  }
+
+  if (shape.type === "chemicalStructureShape") {
+    return <ChemicalStructureView spec={shape.props.spec} width={shape.props.w} height={shape.props.h} />;
   }
 
   if (shape.type === "group") {
@@ -1150,13 +1141,7 @@ export function OverlayImageBody({
   asset: OverlayAsset;
   editing: boolean;
 }) {
-  const session = useDocumentSession();
-  useSyncExternalStore(
-    (listener) => session?.subscribeAssets?.(listener) ?? (() => {}),
-    () => session?.assetSourceVersion?.() ?? 0,
-    () => 0,
-  );
-  const source = session?.resolveAssetSource?.(asset.props.src) ?? asset.props.src;
+  const source = useAssetSource(asset.props.src);
   const cropStyle = getImageCropCss(shape, asset);
   return (
     <div className={`overlay-image-frame ${editing ? "cropping" : ""}`}>

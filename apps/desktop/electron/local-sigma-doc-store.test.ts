@@ -12,6 +12,8 @@ import {
 } from "./local-sigma-doc-store";
 import { readBlockHashRevisions } from "./block-hash-sidecar";
 import { createBlankDocument } from "@/lib/blank-document";
+import { futureFigureDocument } from "../tests/helpers/future-figure";
+import { methanol } from "../tests/helpers/chemistry";
 import { sampleDocument } from "@/lib/sample-document";
 import { ensurePageLayout } from "@/features/document";
 import { createTableShapeProps } from "@/components/editor/overlay-canvas/shapes/table";
@@ -758,6 +760,57 @@ describe("LocalSigmaDocStore", () => {
     expect(workspace.layout.groups).toHaveLength(1);
     expect(workspace.layout.groups[0].tabs).toEqual([{ id: `document:${first.fileId}`, kind: "document", fileId: first.fileId }]);
     expect(workspace.layout.root).toEqual({ kind: "group", groupId: "group-1" });
+  });
+
+  it("keeps chemical structures on disk when only the title is edited after opening", async () => {
+    const document = createBlankDocument("化学");
+    await store.initializeWorkspace({ initialDocument: document });
+    const [file] = await store.listFiles();
+    const documentPath = path.join(userDataDir, "data", file.documentPath!);
+    document.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [methanol] } };
+    await fs.writeFile(documentPath, JSON.stringify(document));
+    const opened = await store.loadDocumentWithRecovery(file.fileId);
+    if (!opened.ok) throw new Error(opened.error);
+    expect(opened.recoveryIssues).toEqual([]);
+    opened.document.metadata.title = "メタノール";
+    expect(await store.saveDocument(file.fileId, opened.document, { expectedRevision: opened.revision })).toMatchObject({ ok: true });
+    const saved = JSON.parse(await fs.readFile(documentPath, "utf8"));
+    expect(saved.pageLayout.overlay.overlaySnapshot.shapes).toEqual([methanol]);
+  });
+
+  it("opens unknown figures read-only, even for direct saves and history after a restart", async () => {
+    const { file } = await store.createDocument({ title: "将来の図" });
+    const documentPath = path.join(userDataDir, "data", file.documentPath!);
+    const raw = JSON.stringify(futureFigureDocument());
+    await fs.writeFile(documentPath, raw);
+    const opened = await store.loadDocumentWithRecovery(file.fileId);
+    expect.soft(opened).toMatchObject({ ok: true, readOnlyReason: "unsupported-figures", recoveryIssues: [] });
+    if (!opened.ok) throw new Error(opened.error);
+    const restarted = new LocalSigmaDocStore(userDataDir);
+    await expect(restarted.loadDocumentForSharing(file.fileId)).rejects.toThrow(/図/);
+    const options = { expectedRevision: opened.revision, origin: "app-close" } as const;
+    expect.soft(await restarted.captureDocumentVersion(file.fileId, opened.document, options)).toMatchObject({ ok: false });
+    expect.soft(await restarted.saveDocument(file.fileId, opened.document, options)).toMatchObject({ ok: false, error: expect.stringContaining("図") });
+    expect.soft(await restarted.listDocumentVersions(file.fileId)).toEqual([]);
+    expect(await fs.readFile(documentPath, "utf8")).toBe(raw);
+  });
+
+  it("preserves a future import privately and still backs up genuine corruption alongside it", async () => {
+    const source = futureFigureDocument();
+    source.pageLayout.overlay.overlaySnapshot.shapes.push({ ...source.pageLayout.overlay.overlaySnapshot.shapes[0], type: "callout", id: "broken" });
+    const { file, document } = await store.createFileFromDocument({
+      document: createBlankDocument("原本"),
+      unsupportedSource: JSON.stringify(source),
+    });
+    const reopened = await store.loadDocumentWithRecovery(file.fileId);
+    if (!reopened.ok) throw new Error(reopened.error);
+    expect(reopened.document.docId).toBe(document.docId);
+    expect(reopened.readOnlyReason).toBe("unsupported-figures");
+    expect(reopened.recoveryIssues).toMatchObject([{ kind: "overlayShape", id: "broken" }]);
+    expect(await fs.readFile(reopened.recoveryBackupPath!, "utf8")).toContain("futureDiagram");
+    const copy = await store.duplicateFile(file.fileId);
+    expect(await store.saveDocument(copy.file.fileId, copy.document, { expectedRevision: copy.file.revision })).toMatchObject({ ok: true });
+    expect(await store.loadDocumentWithRecovery(file.fileId)).toMatchObject({ readOnlyReason: "unsupported-figures" });
   });
 
   it("loads the valid portion of a document and deduplicates an exact recovery backup", async () => {
@@ -1900,6 +1953,88 @@ describe("LocalSigmaDocStore write durability (#B4)", () => {
     expect(await fs.readFile(documentPath, "utf8")).toBe(beforeFailedWrite);
     expect((await fs.readdir(documentsDir)).some((name) => name.includes(".tmp"))).toBe(false);
   });
+
+  it.each(["validation", "write", "open", "sync", "stat", "close"] as const)(
+    "preserves the saved document and allows a retry after a %s failure",
+    async (stage) => {
+      const created = await store.createFileFromDocument({ document: sampleDocument });
+      const { fileId, revision, documentPath } = created.file;
+      const dataDir = path.join(userDataDir, "data");
+      const bodyPath = path.join(dataDir, documentPath!);
+      const bodyDir = path.dirname(bodyPath);
+      const originalBytes = await fs.readFile(bodyPath);
+      const originalEntries = (await fs.readdir(bodyDir)).sort();
+      const originalRow = (await readLibrary(userDataDir)).files.find((file) => file.fileId === fileId);
+      const originalDocument = await store.loadDocument(fileId);
+      expect(originalDocument).not.toBeNull();
+      expect(originalRow?.revision).toBe(revision);
+
+      const edited = {
+        ...created.document,
+        metadata: { ...created.document.metadata, title: "更新後の教材" },
+      };
+      const attempt = stage === "validation"
+        ? { ...edited, content: null } as unknown as SigmaDocument
+        : edited;
+      const error = new Error(`simulated ${stage} failure`);
+      const realOpen = fs.open;
+      let handle: Awaited<ReturnType<typeof realOpen>> | undefined;
+      const isBodyTemporaryFile = (filePath: unknown) =>
+        typeof filePath === "string" && filePath.startsWith(`${bodyPath}.`) && filePath.endsWith(".tmp");
+
+      const write = vi.spyOn(fs, "writeFile").mockImplementation(async (...args) => {
+        if (stage === "write" && isBodyTemporaryFile(args[0])) {
+          await realFsWriteFile(args[0], "{", "utf8");
+          throw error;
+        }
+        await realFsWriteFile(...args);
+      });
+      const open = vi.spyOn(fs, "open").mockImplementation(async (...args) => {
+        if (!isBodyTemporaryFile(args[0])) return realOpen(...args);
+        if (stage === "open") throw error;
+
+        handle = await realOpen(...args);
+        if (stage === "sync") vi.spyOn(handle, "sync").mockRejectedValueOnce(error);
+        if (stage === "stat") vi.spyOn(handle, "stat").mockRejectedValueOnce(error);
+        if (stage === "close") {
+          const close = handle.close.bind(handle);
+          vi.spyOn(handle, "close").mockImplementationOnce(async () => {
+            await close();
+            throw error;
+          });
+        }
+        return handle;
+      });
+
+      try {
+        const result = await store.saveDocument(fileId, attempt, { expectedRevision: revision });
+        expect(result.ok).toBe(false);
+        if (stage === "validation") {
+          expect(write.mock.calls.some(([filePath]) => isBodyTemporaryFile(filePath))).toBe(false);
+        } else {
+          expect(result.error).toContain(error.message);
+        }
+        if (stage === "sync" || stage === "stat" || stage === "close") {
+          expect(handle?.fd).toBe(-1);
+        }
+      } finally {
+        open.mockRestore();
+        write.mockRestore();
+        if (handle && handle.fd !== -1) await handle.close();
+      }
+
+      await expect(fs.readFile(bodyPath)).resolves.toEqual(originalBytes);
+      expect((await fs.readdir(bodyDir)).sort()).toEqual(originalEntries);
+      expect((await readLibrary(userDataDir)).files.find((file) => file.fileId === fileId)).toEqual(originalRow);
+
+      const reopened = new LocalSigmaDocStore(userDataDir);
+      await expect(reopened.loadDocument(fileId)).resolves.toEqual(originalDocument);
+      const retry = await reopened.saveDocument(fileId, edited, { expectedRevision: revision });
+      expect(retry).toMatchObject({ ok: true, metadata: { revision: revision + 1 } });
+      const restored = await new LocalSigmaDocStore(userDataDir).loadDocument(fileId);
+      expect(restored?.metadata.title).toBe(edited.metadata.title);
+    },
+  );
 
   it("a create whose body write fails leaves a visible ledger row, not an invisible orphan", async () => {
     // 先に1件正常に作っておき、ensureLibraryのサンプル教材自動生成分岐を通り過ぎて

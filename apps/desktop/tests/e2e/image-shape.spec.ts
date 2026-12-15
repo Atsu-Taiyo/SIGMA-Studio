@@ -150,6 +150,42 @@ test("keeps every image action in the context menu without opening details", asy
   ).toBeDisabled();
 });
 
+test("reaches the image opacity slider with the keyboard alone and changes it with the arrow keys", async ({ page }) => {
+  const image = await insertImage(page);
+  const shapeId = await image.getAttribute("data-overlay-shape-id");
+  expect(shapeId).not.toBeNull();
+  const before = await image.boundingBox();
+  expect(before).not.toBeNull();
+
+  const contextMenu = await openImageContextMenu(page, image);
+  await expect(contextMenu).toBeFocused();
+  const opacitySlider = contextMenu.getByRole("slider", { name: "画像の透明度" });
+  const opacityValue = contextMenu.locator(".overlay-shape-context-menu-opacity output");
+  await expect(opacityValue).toHaveText("100%");
+
+  // スライダーは項目ではないので矢印キーでは巡らず、Tab で入る。
+  await page.keyboard.press("Tab");
+  await expect(opacitySlider).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(opacityValue).toHaveText("99%");
+  await expect.poll(async () => (await getSavedImageShape(page, shapeId!))?.opacity ?? null).toBe(0.99);
+  // スライダーの矢印キーは画像を動かさない。
+  expect(await image.boundingBox()).toEqual(before);
+
+  // Tab で出るとメニューへ戻る (入る前はメニュー自体だったので、キー操作中の Radix の決まりで最初の項目に焦点が移る)。もう一度 Tab で入れる。
+  await page.keyboard.press("Tab");
+  await expect(contextMenu.locator('[role="menuitem"]:not([data-disabled])').first()).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(opacitySlider).toBeFocused();
+
+  // スライダーから Esc でメニューを閉じ、開く前の焦点 (キャンバス) へ戻る。続く矢印キーは画像を動かす。
+  await page.keyboard.press("Escape");
+  await expect(contextMenu).toHaveCount(0);
+  await expect(image).toHaveClass(/selected/);
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await image.boundingBox())?.x ?? 0).toBeGreaterThan(before!.x);
+});
+
 async function insertImage(page: Page): Promise<Locator> {
   const imageInput = page.locator('header input[type="file"][multiple][accept*="image/"]');
   await imageInput.setInputFiles({
