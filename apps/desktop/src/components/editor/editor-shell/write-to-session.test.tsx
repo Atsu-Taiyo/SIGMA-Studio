@@ -9,7 +9,7 @@ import { fromBase64, toBase64 } from "@/features/collaboration/model/protocol";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import type { CollaborationBridge } from "@/features/collaboration/model/bridge";
 import { RendererDocumentSession } from "@/features/collaboration/renderer/session";
-import type { OverlayShape, SigmaDocument } from "@/features/document";
+import type { HeadingNode, OverlayShape, ParagraphNode, SigmaDocument } from "@/features/document";
 import type { TextFlowBlock } from "@/features/text-editing";
 import { createBlankDocument } from "@/lib/blank-document";
 import { setAppLocale } from "@/lib/i18n/react";
@@ -17,6 +17,8 @@ import { DocumentChangeRefused } from "@/features/document-session/contracts";
 import { DocumentSessionContext, DocumentWriteReport, DocumentWriteReportContext } from "../document-session-context";
 import { isTextFlowMeasurementReady } from "../text-flow/measurement-revision";
 import { clearTextRunSpan, getTextRunEditors } from "../text-flow/text-run-span";
+import { getCaretSurfaces } from "../text-flow/caret-router";
+import { RichTextEditor } from "../RichTextEditor";
 import { TextFlowEditor } from "../TextFlowEditor";
 import { describeFailedWrite, writeToSession } from "./write-to-session";
 
@@ -186,4 +188,42 @@ it("names the figures when no text is new, in the language of the screen", () =>
   setAppLocale("en");
   expect(describeFailedWrite(current, { ...current, content: ["one", "two", "three", "four"].map((text) => ({ type: "paragraph", id: text, children: [{ type: "text", text }] })) }))
     .toBe("Could not save “one”, “two”, “three” and 1 more");
+});
+
+it.each(["heading", "paragraph"] as const)("removes rejected text from a standalone %s even when its props did not change", async kind => {
+  const report = new DocumentWriteReport();
+  const children = [{ type: "text" as const, text: "前" }];
+  const block: HeadingNode | ParagraphNode = kind === "heading" ? { type: kind, level: 1 as const, id: "h", children } : { type: kind, id: "p", children };
+  session.change(session.project(), { ...session.project(), content: [block] });
+  function Field() {
+    const [current, setCurrent] = useState(block);
+    return <DocumentSessionContext.Provider value={session}><DocumentWriteReportContext.Provider value={report}>
+      <RichTextEditor block={current} historyRevision={0} onChange={next => {
+        const updated = { ...current, children: next };
+        const written = writeToSession(session, session.project(), { ...session.project(), content: [updated] }, {
+          derived: false, report, announce: message => told.push(message),
+        });
+        if (written) setCurrent(updated);
+      }} />
+    </DocumentWriteReportContext.Provider></DocumentSessionContext.Provider>;
+  }
+  await act(async () => root.render(<Field />));
+  const { editor } = getCaretSurfaces().find(surface => surface.ownsBlock(block.id))!;
+  await act(async () => { editor.commands.setTextSelection(editor.state.doc.content.size - 1); });
+  await type(editor, "半");
+  size.limit = sizeOf(session.project()) + 1;
+  await type(editor, "失敗");
+  expect(told).toEqual(["保存に失敗しました「失敗」"]);
+  expect(editor.state.doc.textContent).toBe("前半");
+  await act(async () => { editor.view.dom.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+  await type(editor, "にほん");
+  expect(editor.state.doc.textContent).toBe("前半にほん");
+  await act(async () => {
+    editor.view.dom.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "にほん" }));
+    await new Promise(resolve => setTimeout(resolve, 50));
+  });
+  expect(editor.state.doc.textContent).toBe("前半");
+  size.limit += 100;
+  await type(editor, "後半");
+  expect(textOf((await readServer()).content)).toEqual(["前半後半"]);
 });

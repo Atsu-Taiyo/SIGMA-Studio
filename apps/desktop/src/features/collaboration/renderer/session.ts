@@ -20,6 +20,7 @@ import {
   fromBase64,
   toBase64,
   MAX_DOCUMENT_BYTES,
+  MAX_UPDATE_BYTES,
   type SaveState,
   type MemberRole,
 } from "../model/protocol";
@@ -40,6 +41,7 @@ import {
   MAX_PRESENCE_PREVIEW_SHAPES,
   MAX_PRESENCE_SHAPE_IDS,
 } from "../model/presence";
+import { sessionCheckpoint } from "./session-checkpoint";
 import { shareProjection } from "./projection";
 import { textBlockComesFirst } from "./text-block-order";
 import { deletedEntityIds, reassignDeletedEntityIds } from "../model/reinserted-ids";
@@ -118,9 +120,12 @@ function selectionSides(
 }
 
 export class RendererDocumentSession implements DocumentSession {
-  readonly shared: SharedDocument;
-  private readonly undo: Y.UndoManager;
+  private replica: SharedDocument;
+  get shared(): SharedDocument { return this.replica; }
+  private undo: Y.UndoManager;
   private listeners = new Set<() => void>();
+  private unreportedReceiveFailure = false;
+  private updateFailureListeners = new Set<(operation: "undo" | "redo" | "receive") => void>();
   private beforeUpdateListeners = new Set<() => void>();
   private approvalListeners = new Set<(proposalIds: readonly string[]) => void>();
   private pending: Promise<unknown> = Promise.resolve();
@@ -199,17 +204,20 @@ export class RendererDocumentSession implements DocumentSession {
     private readonly bridge: CollaborationBridge,
     private readonly commitView: (notify: () => void) => void = notify => notify(),
   ) {
-    this.shared = new SharedDocument(
+    this.replica = new SharedDocument(
       fromBase64(info.state, MAX_DOCUMENT_BYTES),
     );
     this.role = info.role;
     this.status = info.status;
     this.syncDetail = info.detail;
     this.inputPaused = Boolean(info.inputPaused);
-    this.undo = this.shared.createUndoManager(
+    this.undo = this.trackReplica();
+  }
+  private trackReplica(): Y.UndoManager {
+    const undo = this.shared.createUndoManager(
       new Set([LOCAL_ORIGIN, this.aiOrigin]),
     );
-    this.undo.on("stack-item-added", ({ stackItem }) => {
+    undo.on("stack-item-added", ({ stackItem }) => {
       if (this.activeApprovalIds?.length) stackItem.meta.set("approvalIds", this.activeApprovalIds);
       // What takes back a step, or does it again, changes the same figures.
       stackItem.meta.set(STEP_FIGURES, readStepFigures(this.undo.currStackItem));
@@ -220,6 +228,7 @@ export class RendererDocumentSession implements DocumentSession {
       if (this.together) this.together.push(update);
       else this.send(update);
     });
+    return undo;
   }
   private send(update: Uint8Array): void {
     const { binding, journal } = this.info;
@@ -430,7 +439,8 @@ export class RendererDocumentSession implements DocumentSession {
     try {
       this.project();
     } catch (error) {
-      if (isRepeatedIdError(error)) this.writeApart(() => separateMergedReferences(this.shared, isOthers), keep);
+      if (!isRepeatedIdError(error)) throw error;
+      this.writeApart(() => separateMergedReferences(this.shared, isOthers), keep);
     }
   }
   /**
@@ -451,7 +461,7 @@ export class RendererDocumentSession implements DocumentSession {
       return write(updates);
     } finally {
       this.together = undefined;
-      if (updates.length) this.send(Y.mergeUpdates(updates));
+      if (updates.length) this.send(updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates));
     }
   }
   /**
@@ -490,41 +500,77 @@ export class RendererDocumentSession implements DocumentSession {
     undo.undo();
     undo.destroy();
   }
-  restore(direction: "undo" | "redo"): SigmaDocument | null {
-    if (!this.writable) return null;
-    this.announceUpdate();
-    this.kind = direction;
-    this.undo.stopCapturing();
-    const stack = direction === "undo" ? this.undo.undoStack : this.undo.redoStack;
-    this.activeApprovalIds = stack.at(-1)?.meta.get("approvalIds") as string[] | undefined;
+  /** Buffer the entire operation, including reference marks and images. Nothing from a failed
+   * attempt may reach main, including a compensating edit that could erase a peer's work. */
+  private tryUpdate<Result>(operation: "undo" | "redo" | "receive", apply: () => Result): Result | undefined {
+    const { selection, projection, projectedVersion, projectionVersion } = this;
+    const checkpoint = sessionCheckpoint(this.shared, this.undo);
+    let failed = false;
+    this.kind = operation === "receive" ? "manual" : operation;
     try {
-      const followSelection = this.followSelectionThroughUpdate();
-      const isRestored = isWrittenAfter(this.shared.vector());
-      const findReverse = () => (direction === "undo" ? this.undo.redoStack : this.undo.undoStack).at(-1);
-      const item = this.sendTogether(() => {
-        const item = direction === "undo" ? this.undo.undo() : this.undo.redo();
-        followSelection();
-        const reverse = findReverse();
-        if (item && reverse) this.separateMergedReferences((character) => !isRestored(character), (written) => joinStep(reverse, written));
-        return item;
+      return this.sendTogether(updates => {
+        let result: Result;
+        try {
+          result = apply();
+          if (projectionVersion !== this.projectionVersion) this.project();
+          // Main decodes a single operation with MAX_UPDATE_BYTES. Even individually valid
+          // steps may exceed it together, which would stop the journal at this operation.
+          if (updates.length > 1) updates.splice(0, updates.length, Y.mergeUpdates(updates));
+          if (updates.length && updates[0]!.byteLength > MAX_UPDATE_BYTES) throw new Error("PAYLOAD_LIMIT");
+        } catch (error) {
+          updates.length = 0;
+          const { shared, history } = checkpoint.recover();
+          this.undo.destroy();
+          this.shared.destroy();
+          this.replica = shared;
+          this.undo = Object.assign(this.trackReplica(), history);
+          Object.assign(this, { selection, projection, projectedVersion, projectionVersion });
+          countPerformanceEvent("DocumentSession.updateFailed");
+          console.error("Failed to apply a shared document update.", operation, error);
+          failed = true;
+          return undefined;
+        }
+        checkpoint.commit();
+        return result;
       });
-      // What takes this step back takes these images away again.
-      const reverse = findReverse();
-      if (item && reverse) {
-        this.writeApart(() => putBackImages(this.shared, this.project()), (written) => joinStep(reverse, written));
-      }
-      if (item) this.offerRepair();
-      const ids = this.activeApprovalIds;
-      const storage = getDesktopBridge()?.storage;
-      if (item && ids?.length && storage) {
-        void this.pending.then(() => direction === "undo" ? storage.markMcpEditProposalsReverted?.(ids) : storage.markMcpEditProposalsReapplied?.(ids)).catch(() => {});
-      }
-      return item ? this.project() : null;
     } finally {
       this.activeApprovalIds = undefined;
       this.kind = "manual";
-      this.undo.stopCapturing();
+      if (failed) {
+        // DesktopEditor may drain queued events before the shell subscribes to this file.
+        if (operation === "receive" && !this.updateFailureListeners.size) this.unreportedReceiveFailure = true;
+        this.updateFailureListeners.forEach(listener => listener(operation));
+      }
     }
+  }
+  private restoreStep(direction: "undo" | "redo"): Step | null {
+    this.undo.stopCapturing();
+    const stack = direction === "undo" ? this.undo.undoStack : this.undo.redoStack;
+    this.activeApprovalIds = stack.at(-1)?.meta.get("approvalIds") as string[] | undefined;
+    const followSelection = this.followSelectionThroughUpdate();
+    const isRestored = isWrittenAfter(this.shared.vector());
+    const item = this.undo[direction]();
+    followSelection();
+    const reverse = (direction === "undo" ? this.undo.redoStack : this.undo.undoStack).at(-1);
+    if (item && reverse) {
+      this.separateMergedReferences(character => !isRestored(character), written => joinStep(reverse, written));
+      this.writeApart(() => putBackImages(this.shared, this.project()), written => joinStep(reverse, written));
+    }
+    this.undo.stopCapturing();
+    return item;
+  }
+  restore(direction: "undo" | "redo"): SigmaDocument | null {
+    if (!this.writable) return null;
+    this.announceUpdate();
+    const item = this.tryUpdate(direction, () => this.restoreStep(direction));
+    if (!item) return null;
+    this.offerRepair();
+    const ids = item.meta.get("approvalIds") as string[] | undefined;
+    const storage = getDesktopBridge()?.storage;
+    if (ids?.length && storage) {
+      void this.pending.then(() => direction === "undo" ? storage.markMcpEditProposalsReverted?.(ids) : storage.markMcpEditProposalsReapplied?.(ids)).catch(() => {});
+    }
+    return this.project();
   }
   receive(event: CollaborationEvent): void {
     if (this.destroyed) return;
@@ -567,23 +613,27 @@ export class RendererDocumentSession implements DocumentSession {
     const ownApproval =
       event.identity.actorId === this.info.actorId &&
       event.identity.kind === "ai" && Boolean(event.approvalIds?.length);
-    if (ownApproval) this.undo.stopCapturing();
-    this.activeApprovalIds = ownApproval ? event.approvalIds : undefined;
     const version = this.projectionVersion;
-    const beforeApproval = ownApproval ? this.project() : null;
-    const followSelection = this.followSelectionThroughUpdate();
-    const isReceived = isWrittenAfter(this.shared.vector());
-    this.shared.applyUpdate(
-      fromBase64(event.update, MAX_DOCUMENT_BYTES),
-      ownApproval ? this.aiOrigin : REMOTE_ORIGIN,
-    );
-    followSelection();
-    this.activeApprovalIds = undefined;
-    if (ownApproval) this.undo.stopCapturing();
-    const { marks } = event;
-    if (marks) this.writeApart(() => this.shared.applyUpdate(fromBase64(marks, MAX_DOCUMENT_BYTES), this.aiOrigin), this.keepInStep);
-    if (version !== this.projectionVersion) this.separateMergedReferences(isReceived, this.keepInStep);
-    if (beforeApproval) this.noteStepFigures(listChangedFigures(beforeApproval, this.project()));
+    const applied = this.tryUpdate("receive", () => {
+      if (ownApproval) this.undo.stopCapturing();
+      this.activeApprovalIds = ownApproval ? event.approvalIds : undefined;
+      const beforeApproval = ownApproval ? this.project() : null;
+      const followSelection = this.followSelectionThroughUpdate();
+      const isReceived = isWrittenAfter(this.shared.vector());
+      this.shared.applyUpdate(
+        fromBase64(event.update, MAX_DOCUMENT_BYTES),
+        ownApproval ? this.aiOrigin : REMOTE_ORIGIN,
+      );
+      followSelection();
+      this.activeApprovalIds = undefined;
+      if (ownApproval) this.undo.stopCapturing();
+      const { marks } = event;
+      if (marks) this.writeApart(() => this.shared.applyUpdate(fromBase64(marks, MAX_DOCUMENT_BYTES), this.aiOrigin), this.keepInStep);
+      if (version !== this.projectionVersion) this.separateMergedReferences(isReceived, this.keepInStep);
+      if (beforeApproval) this.noteStepFigures(listChangedFigures(beforeApproval, this.project()));
+      return true;
+    });
+    if (!applied) return;
     // Main persistence and the server both echo local updates. Yjs already
     // deduplicates them; do not re-project or synchronously render that echo.
     if (version === this.projectionVersion) {
@@ -611,17 +661,17 @@ export class RendererDocumentSession implements DocumentSession {
     const selected = original.filter((item) => (item.meta.get("approvalIds") as string[] | undefined)?.some((id) => requested.has(id)));
     const covered = new Set(selected.flatMap((item) => item.meta.get("approvalIds") as string[]));
     if (operationIds.some((id) => !covered.has(id))) return false;
-    // Only the selected transactions are undone. Later manual edits and peers'
-    // transactions stay in place and in the ordinary undo history.
-    this.undo.stopCapturing();
-    this.undo.undoStack = [...selected];
-    try {
-      while (this.undo.undoStack.length) this.restore("undo");
-    } finally {
-      this.undo.undoStack = original.filter((item) => !selected.includes(item));
-      this.undo.stopCapturing();
-      this.notifyDocument();
-    }
+    // The whole selection must succeed before any proposal is marked reverted.
+    this.announceUpdate();
+    const applied = this.tryUpdate("undo", () => {
+      this.undo.undoStack = [...selected];
+      while (this.undo.undoStack.length) this.restoreStep("undo");
+      this.undo.undoStack = original.filter(item => !selected.includes(item));
+      return true;
+    });
+    if (!applied) return false;
+    this.offerRepair();
+    this.notifyDocument();
     await this.pending;
     await getDesktopBridge()?.storage.markMcpEditProposalsReverted?.([...covered]);
     return true;
@@ -646,6 +696,14 @@ export class RendererDocumentSession implements DocumentSession {
         queueMicrotask(() => { throw error; });
       }
     });
+  }
+  subscribeUpdateFailure(listener: (operation: "undo" | "redo" | "receive") => void): () => void {
+    this.updateFailureListeners.add(listener);
+    if (this.unreportedReceiveFailure) {
+      this.unreportedReceiveFailure = false;
+      listener("receive");
+    }
+    return () => { this.updateFailureListeners.delete(listener); };
   }
   subscribeBeforeUpdate(listener: () => void): () => void {
     this.beforeUpdateListeners.add(listener);
@@ -973,6 +1031,7 @@ export class RendererDocumentSession implements DocumentSession {
     this.shared.destroy();
     this.listeners.clear();
     this.beforeUpdateListeners.clear();
+    this.updateFailureListeners.clear();
     this.approvalListeners.clear();
     this.statusListeners.clear();
     this.presenceListeners.clear();

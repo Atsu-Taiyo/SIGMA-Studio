@@ -2256,6 +2256,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     return documentSession.subscribe(apply);
   }, [documentSession]);
 
+  useLayoutEffect(() => documentSession?.subscribeUpdateFailure?.((operation) => {
+    setSaveState("warning");
+    setStatusMessage(operation === "undo" ? tEditor("status.undoFailed")
+      : operation === "redo" ? tEditor("status.redoFailed") : tEditor("status.receiveFailed"));
+  }), [documentSession, setSaveState, setStatusMessage]);
+
   // 編集面が書いた内容を、教材がそのまま採ったとは限らない書き込みを数える (MISS R26)。断った書き込みと、
   // 共有セッションへ渡した書き込み (何が教材に入るかはセッションが決める) で進める。書いた編集面は自分の
   // `onChange` の中でこれが進んだのを見て、次の描画で自分の表示を教材と突き合わせる。
