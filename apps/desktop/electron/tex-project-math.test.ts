@@ -202,6 +202,28 @@ describe("executable math in an editable TeX project", () => {
     expect(math.formula(raw`\text{\quad合計}`)).toBe(raw`\text{\quad 合計}`);
   });
 
+  it("declares no macro whose name LaTeX reads only up to an @", () => {
+    const math = createNativeTexMath([raw`\newcommand{\answer@key}{5}`, raw`\newcommand{\answer}{7}`].join("\n"));
+    expect(math.declarations).toBe(raw`\newcommand{\SigmaUseranswer}[0]{7}`);
+    expect(math.formula(raw`\answer+1`)).toBe(raw`\SigmaUseranswer+1`);
+    // Without \answer, LaTeX has nothing to read for it.
+    expect(createNativeTexMath(raw`\newcommand{\answer@key}{5}`).declarations).toBe("");
+    expect(createNativeTexMath(raw`\newcommand{\answer@key}{5}`).formula(raw`\answer@key`)).toBeNull();
+  });
+
+  it("leaves a call TeX would read only the start of, as an exponent or a command's argument, to the original appearance", () => {
+    const math = createNativeTexMath([raw`\newcommand{\two}{12}`, raw`\newcommand{\va}{\boldsymbol{a}}`, raw`\newcommand{\vb}{\mathbf{b}}`,
+      raw`\newcommand{\drop}[1]{}`, raw`\newcommand{\k}{k}`].join("\n"));
+    for (const value of [raw`x^\two`, raw`x_\two`, raw`\sqrt\two`, raw`\sqrt[3]\two`, raw`\frac\two3`, raw`x^\va`, raw`\sqrt\va`, raw`x^\vb`, raw`\hat\vb`,
+      raw`\frac\drop{a}{3}`]) {
+      expect(math.formula(value), value).toBeNull();
+    }
+    // In a group, or where a call is one token, TeX reads all of it.
+    expect(math.formula(raw`x^{\two}+\sqrt{\two}`)).toBe(raw`x^{\SigmaUsertwo}+\sqrt{\SigmaUsertwo}`);
+    expect(math.formula(raw`x^\k+\hat\k`)).toBe(raw`x^\SigmaUserk+\hat\SigmaUserk`);
+    expect(math.formula(raw`\two+\vb`)).toBe(raw`\SigmaUsertwo+\SigmaUservb`);
+  });
+
   it("leaves a macro call it cannot expand as TeX does to the original appearance", () => {
     const math = createNativeTexMath([
       raw`\newcommand{\again}{x\again}`, raw`\newcommand{\ping}{\pong}`, raw`\newcommand{\pong}{\ping}`,
