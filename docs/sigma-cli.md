@@ -2,7 +2,7 @@
 
 ## 手元の .sigma を作る
 
-`local` は指定したファイルだけを扱います。ログイン、トークン、接続先の設定、アプリの起動は不要です。紙面を出すときは表示部品を同梱した CLI とインストール済みの Chromium を使います。
+`local` は指定したファイルやディレクトリだけを扱います。ログイン、トークン、接続先の設定、アプリの起動は不要です。紙面を出すときは表示部品を同梱した CLI とインストール済みの Chromium を使います。
 
 この版が知らない種類の図がある場合、`local read`、`local check`、`local preview`、`local pdf` の結果からはその図が抜けます。`data.warnings` を確認してください。書き込みは `--allow-loss` を付けても `UNSUPPORTED_FIGURES` で止まります。原本を編集するには、その図に対応した版に更新してください。
 
@@ -13,6 +13,7 @@
 | 段落、数式、リスト、段組、帯、枠を組む | アプリの新規作成と SigmaDoc、公開編集ツール | `local create`、`local call` |
 | 図や増減表を置く | MCP のグラフ、立体、図形、表、SVG | `local tools insert_table` などで入力を確認 |
 | 本文の一覧と部分の読み書き | 共有教材と同じ MCP と下書き検証 | `local read`、`get_document_outline`、`get_blocks`、`edit_text`、`organize_blocks` |
+| 手元の `.sigma` を探す・整理する | ディレクトリ内の `.sigma` の一覧・検索・整理 | `local list`、`local search`、`local organize` |
 | 紙面を撮り、ファイルに残す | 確定した PageCanvas と PDF 出力セッション | `local pdf`、`local preview` |
 | 形式や数式を調べる | アプリのスキーマ、ID、数式の検査 | `local check` で問題があれば終了コード 1 |
 
@@ -40,6 +41,20 @@ node sigma.cjs local search lessons "頂点" --scope problems
 ```
 
 結果の `data.files`（`list`）または `data.documents`（`search`）には、指定ディレクトリからの相対パス `relativePath`、`local read` にそのまま渡せる絶対パス `readPath`、題名 `title`、`fileId`、`revision`、`updatedAt` などが入ります。`search` は題名と本文を検索し、`--scope problems` では問題ブロックだけを対象にします（既定は `all`）。各文書の `matches` には、一致した場所 `blockId`・`blockType`・`areaPath`・`field` と抜粋 `excerpt` が入ります。`count` は返した件数、`totalMatchingDocuments` は一致した文書数、`truncated` は上限で一部を省略したかどうかです。
+
+#### 手元の .sigma を整理する
+
+`local organize <root> mkdir|rename|move|copy|delete <source> [destination] [--dry-run] [--yes]` は指定したルートの下でディレクトリと `.sigma` を整理します。`source` と `destination` は `<root>` からの相対パスで、`destination` は移動先・複製先の完全なパスです。扱えるのはディレクトリと `.sigma` ファイルだけで、リンクや `.sigma` 以外のファイルが混ざったディレクトリは拒否します。移動・複製でも題名と元のバイト列はそのまま保ちます。
+
+`--dry-run` を付けると変更せず、`data.entries` に変更前後のパスを返し、`data.counts` と `data.collisions` は `data` の別項目として返します。`data.applied` は `false` になります。`--yes` を付けても `--dry-run` は上書きされません。`delete` を実行するときは、`--dry-run` で対象を確認して利用者の許可を得てから `--yes` を付けます。`mkdir` と `delete` は `destination` を取りません。
+
+```sh
+node sigma.cjs local organize lessons mkdir units --dry-run
+node sigma.cjs local organize lessons rename units/01.sigma units/関数.sigma
+node sigma.cjs local organize lessons move units/関数.sigma archive/関数.sigma
+node sigma.cjs local organize lessons copy archive/関数.sigma units/関数-控え.sigma
+node sigma.cjs local organize lessons delete units --dry-run
+```
 
 読めなかった項目は `data.skipped` に `{ relativePath, reason, message? }` として入り、`data.counts` に `files`・`matched`（`search` のみ）・`skipped` と理由別の `outsideLinks`・`links`・`unreadable`・`unsupported` が入ります。`outside-link` は指定ディレクトリの外を指すリンク、`link` はその他のリンク、`unreadable` は読み取り・JSON・SigmaDoc 形式の失敗、`unsupported` はこの版が扱えない図を含む教材です。リンクはディレクトリでもたどらず、外側のファイルを一覧や検索に含めません。
 
