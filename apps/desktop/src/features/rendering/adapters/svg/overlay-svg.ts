@@ -79,6 +79,7 @@ import {
   escapeHtml,
   escapeHtmlAttribute as escapeAttr,
 } from "../rich-text-html";
+import { drawGraph3DStill } from "./graph3d-still-drawing";
 
 const EXPORT_VIEWPORT_PADDING_PX = 64;
 const SHARP_STROKE_ATTRS = 'stroke-linecap="butt" stroke-linejoin="miter"';
@@ -161,6 +162,12 @@ export interface OverlaySvgExportOptions {
    * `url(#…)` に引用符なしで入るので、英数字と `_` `-` だけにする。
    */
   idPrefix?: string;
+  /**
+   * 紙面に描く。紙面は編集画面の案内を載せないので、絵がまだ無い 3D グラフは仮の「3D」の代わりに図そのものを
+   * 描く (アプリの紙面の `graph3d-still.tsx` と同じ `drawGraph3DStill`)。描けない図は何も描かない。
+   * 既定は描かない (サムネイルなど、待てる表示は仮の表示のまま軽く描く)。
+   */
+  printed?: boolean;
 }
 
 export function serializeOverlaySvg(
@@ -205,6 +212,7 @@ export function serializeOverlaySvg(
       renderers,
       tablesById,
       options.idPrefix ?? "",
+      options.printed ?? false,
     ))
     .join("");
   return [
@@ -267,6 +275,7 @@ function shapeToSvg(
   renderers: OverlaySvgRenderers,
   tablesById: ReadonlyMap<string, SigmaTableSpec>,
   idPrefix: string,
+  printed: boolean,
 ): string {
   let svg = "";
   const svgId = `${idPrefix}${shape.id}`;
@@ -427,10 +436,12 @@ function shapeToSvg(
     const href = previewAsset ? getRenderableImageHref(previewAsset) : null;
     const preview = href
       ? `<image x="${shape.x}" y="${shape.y}" width="${shape.props.w}" height="${shape.props.h}" href="${escapeAttr(href)}" preserveAspectRatio="xMidYMid meet" />`
-      : [
-          `<rect x="${shape.x}" y="${shape.y}" width="${shape.props.w}" height="${shape.props.h}" fill="#fafbfc" stroke="#d8dde2" />`,
-          `<text x="${shape.x + shape.props.w / 2}" y="${shape.y + shape.props.h / 2}" fill="#52606d" text-anchor="middle" dominant-baseline="middle" font-size="24">3D</text>`,
-        ].join("");
+      : printed
+        ? printedGraph3DSvg(shape, svgId)
+        : [
+            `<rect x="${shape.x}" y="${shape.y}" width="${shape.props.w}" height="${shape.props.h}" fill="#fafbfc" stroke="#d8dde2" />`,
+            `<text x="${shape.x + shape.props.w / 2}" y="${shape.y + shape.props.h / 2}" fill="#52606d" text-anchor="middle" dominant-baseline="middle" font-size="24">3D</text>`,
+          ].join("");
     const labels = graph3DLabelsToSvg(shape, renderers);
     svg = `${preview}${labels}`;
     return withShapeOpacity(shape, withShapeRotation(shape, svg));
@@ -498,6 +509,33 @@ function shapeToSvg(
   }
 
   return "";
+}
+
+/** 同じ図を描き直さない。紙面は描くたびに (ページを開くたび、React の描き直しのたび) 全図形を書き出す。 */
+const printedGraph3DCache = new Map<string, string>();
+const PRINTED_GRAPH3D_CACHE_SIZE = 16;
+
+/** 絵の無い 3D グラフを、紙面のために描いた図。描けない図は空 (仮の表示は紙面に載せない)。 */
+function printedGraph3DSvg(shape: Extract<OverlayShape, { type: "graph3dShape" }>, svgId: string): string {
+  const { spec, w, h } = shape.props;
+  const key = `${w}x${h}:${JSON.stringify(spec)}`;
+  let drawn = printedGraph3DCache.get(key);
+  if (drawn === undefined) {
+    drawn = drawGraph3DStill(spec, { width: w, height: h }).svg ?? "";
+    if (printedGraph3DCache.size >= PRINTED_GRAPH3D_CACHE_SIZE) {
+      printedGraph3DCache.delete(printedGraph3DCache.keys().next().value!);
+    }
+    printedGraph3DCache.set(key, drawn);
+  } else {
+    printedGraph3DCache.delete(key);
+    printedGraph3DCache.set(key, drawn);
+  }
+  if (!drawn) return "";
+  // 描いた図は整数の画素で組むので、図形の箱に合わせて伸ばす。模様の id は図形ごとに分ける (`idPrefix`)。
+  return drawn
+    .replace(/^<svg ([^>]*?) width="\d+" height="\d+">/, `<svg x="${shape.x}" y="${shape.y}" width="${w}" height="${h}" preserveAspectRatio="none" $1>`)
+    .replaceAll(' id="', ` id="${svgId}-`)
+    .replaceAll("url(#", `url(#${svgId}-`);
 }
 
 function graph3DLabelsToSvg(
