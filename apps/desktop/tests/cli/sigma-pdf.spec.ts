@@ -6,8 +6,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { expect, test } from "@playwright/test";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
 // @ts-expect-error -- opentype.js ships no types.
 import * as opentype from "opentype.js";
 import { toBase64 } from "@/features/collaboration/model/protocol";
