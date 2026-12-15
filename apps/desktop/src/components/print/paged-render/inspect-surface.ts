@@ -15,7 +15,8 @@ export interface SurfaceInspection {
 
 /** Read the actual page windows after settlement. This function also runs in an isolated print
  * page via CDP, so keep helpers local and do not depend on the caller's JS environment. */
-export function inspectSurface(surface: Element, reserved: string[]): SurfaceInspection {
+export function inspectSurface(surface: Element, reserved: string[], graphs: SurfaceGraph[] = []): SurfaceInspection {
+  const graphById = new Map(graphs.map(graph => [graph.id, graph]));
   const result: SurfaceInspection = { issues: [], blocks: [], shapes: [] };
   const slots = new Set(reserved);
   const reported = new Set<string>();
@@ -38,10 +39,63 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
     type Box = { id: string; r: DOMRect; drawing?: boolean };
     const boxes: Box[] = [];
     const idOf = (node: Element) => node.closest<HTMLElement>(shape)?.dataset.overlayShapeId ?? node.closest<HTMLElement>(block)?.dataset.sigmaDocId ?? null;
+    const blockNodes = new Map<string, HTMLElement>();
+    const shapeNodes = new Map<string, HTMLElement>();
+    for (const node of page.querySelectorAll<HTMLElement>(shape)) shapeNodes.set(node.dataset.overlayShapeId!, node);
+    // A graph's CSS rectangle is the plot, not its ink. Axis titles are sibling text
+    // shapes; tick marks are SVG text or foreignObjects (including signs and fractions).
+    // Read both after settlement; never substitute the expanded left/top for style.left/top.
+    function paintedBounds(node: HTMLElement): DOMRect {
+      const plot = node.getBoundingClientRect();
+      if (!node.matches(".overlay-shape-graph2dShape") || !visible(plot)) return plot;
+      const id = node.dataset.overlayShapeId!;
+      const graph = graphById.get(id);
+      let { left, top, right, bottom } = plot;
+      const include = (part: Element) => {
+        const r = part.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        left = Math.min(left, r.left);
+        right = Math.max(right, r.right);
+        top = Math.min(top, r.top);
+        bottom = Math.max(bottom, r.bottom);
+      };
+      for (const tick of node.querySelectorAll(".graph2d-tex-label,.graph2d-ticks text,.graph2d-ticks .ML__latex,.graph2d-ticks .katex")) include(tick);
+      for (const labelId of graph?.labels ?? []) {
+        const label = shapeNodes.get(labelId);
+        if (!label) continue;
+        include(label);
+        for (const math of label.querySelectorAll(".ML__latex,.katex,math-field")) include(math);
+      }
+      const painted = new DOMRect(left, top, right - left, bottom - top);
+      // Only a block anchor associates a graph with a frame/column. A page-anchored
+      // graph can intentionally straddle columns and is checked against the sheet.
+      const caption = graph?.blockId ? blockNodes.get(graph.blockId) : undefined;
+      if (caption) {
+        const column = caption.closest(".print-layout-section-column,.print-box-body,[data-layout-column-index]");
+        const area = caption.closest(".problem-area-flow-unit.with-frame,.print-problem-area.with-frame");
+        // A split frame has one open-ended border per segment, not one around
+        // the whole section. Use the piece containing this anchor on this page.
+        const at = caption.getBoundingClientRect();
+        const frame = area?.classList.contains("frame-split")
+          ? Array.from(area.querySelectorAll(":scope > .with-frame")).find(piece => {
+              const edge = piece.getBoundingClientRect();
+              return at.left >= edge.left - 1 && at.left < edge.right && at.top >= edge.top - 1 && at.top < edge.bottom;
+            })
+          : area;
+        if (column && !inside(painted, column.getBoundingClientRect())) issue("overflow", id, graph?.blockId);
+        if (frame) {
+          const edge = frame.getBoundingClientRect();
+          if (!inside(painted, edge) || (frame.classList.contains("first-frame-area") && top < edge.top - 1) ||
+              (frame.classList.contains("last-frame-area") && bottom > edge.bottom + 1)) issue("overflow", id, graph?.blockId);
+        }
+      }
+      return painted;
+    }
     for (const node of page.querySelectorAll<HTMLElement>(block)) {
       const r = node.getBoundingClientRect();
       if (!visible(r)) continue;
       const id = node.dataset.sigmaDocId!;
+      blockNodes.set(id, node);
       const measured: SurfaceInspection["blocks"][number] = { id, page: number, left: r.left - sheet.left, width: r.width };
       result.blocks.push(measured);
       if (node.matches("p") && !slots.has(id) && !(node.textContent ?? "").replace(/[\s\u200B\uFEFF]/gu, "") &&
@@ -76,7 +130,7 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
       }
     }
     for (const node of page.querySelectorAll<HTMLElement>(flow ? ".sigma-doc-flow-figure" : shape)) {
-      const r = node.getBoundingClientRect();
+      const r = paintedBounds(node);
       if (!visible(r)) continue;
       const id = node.dataset.overlayShapeId ?? node.dataset.sigmaDocFlowFigure ?? idOf(node) ?? node.id;
       if (!flow) result.shapes.push({
@@ -123,4 +177,11 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
     }
   }
   return result;
+}
+
+/** Only stable ids cross into the isolated print page. */
+export interface SurfaceGraph {
+  id: string;
+  blockId?: string;
+  labels: string[];
 }

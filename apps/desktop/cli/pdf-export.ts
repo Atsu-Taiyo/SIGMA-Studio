@@ -3,7 +3,7 @@ import { copyFile, link, lstat, mkdir, mkdtemp, open, readFile, readdir, rename,
 import os from "node:os";
 import path from "node:path";
 import type { SigmaDocument } from "@/features/document";
-import { inspectSurface, type SurfaceInspection } from "@/components/print/paged-render/inspect-surface";
+import { inspectSurface, type SurfaceGraph, type SurfaceInspection } from "@/components/print/paged-render/inspect-surface";
 import { createCurrentLocaleTranslator, type AppLocale } from "@/lib/i18n";
 import { PRINT_PREVIEW_TIMEOUT_MS } from "@/lib/print-preparation";
 import {
@@ -174,7 +174,7 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
         ({ expectation, missing, problems } = await waitForSettledSurface(source));
       }
       const settled = performance.now();
-      const inspection = request.inspect ? await readSurface(source, ".paged-surface", slots) : undefined;
+      const inspection = request.inspect ? await readSurface(source, ".paged-surface", slots, graphTargets(document)) : undefined;
 
       const pdf = output
         ? await renderPdfOutputSession(source.target(browser, assets), expectation).catch((error: unknown) => {
@@ -483,8 +483,20 @@ async function previousPages(directory: string) {
   return files;
 }
 
-async function readSurface(page: ChromiumPage, selector: string, slots: string[]) {
-  return page.evaluate<SurfaceInspection>(`(${inspectSurface.toString()})(document.querySelector(${JSON.stringify(selector)}),${JSON.stringify(slots)})`);
+function graphTargets(document: SigmaDocument): SurfaceGraph[] {
+  const shapes = document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+  const graphs = new Map<string, SurfaceGraph>();
+  for (const { type, id, anchor } of shapes) {
+    if (type === "graph2dShape") graphs.set(id, { id, blockId: anchor?.type === "block" ? anchor.blockId : undefined, labels: [] });
+  }
+  for (const { type, id, anchor } of shapes) {
+    if (type === "text" && anchor?.type === "shape") graphs.get(anchor.shapeId)?.labels.push(id);
+  }
+  return [...graphs.values()];
+}
+
+async function readSurface(page: ChromiumPage, selector: string, slots: string[], graphs: SurfaceGraph[] = []) {
+  return page.evaluate<SurfaceInspection>(`(${inspectSurface.toString()})(document.querySelector(${JSON.stringify(selector)}),${JSON.stringify(slots)},${JSON.stringify(graphs)})`);
 }
 
 async function captureSettledPagePngs(
