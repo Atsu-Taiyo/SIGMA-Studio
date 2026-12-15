@@ -555,6 +555,37 @@ test("one character no face has changes neither the typeface nor the lines and p
   expect(missing.fontFallbacks).toEqual(readable.fontFallbacks);
 });
 
+test("answer book prints text answers as text and math answers as math, and the student copy has neither", async () => {
+  const file = path.join(directory, "answers.sigma");
+  const key = path.join(directory, "answers-key.pdf");
+  const student = path.join(directory, "answers-student.pdf");
+  const doc = worksheet(1);
+  doc.outputProfiles = { ...outputProfiles, answerBook: { ...outputProfiles.answerBook, includeAnswers: true } };
+  doc.content = [
+    { type: "problem", id: "answer_text_1", tags: [], lead: [], hints: [], solution: [], prompt: [paragraph("prompt_1", [text("問1")])], answer: { type: "text", expected: "25%増加" } },
+    { type: "problem", id: "answer_text_2", tags: [], lead: [], hints: [], solution: [], prompt: [paragraph("prompt_2", [text("問2")])], answer: { type: "text", expected: "I used to walk to school, but now I take the bus." } },
+    { type: "problem", id: "answer_math_3", tags: [], lead: [], hints: [], solution: [], prompt: [paragraph("prompt_3", [text("問3")])], answer: { type: "math", expected: String.raw`\frac{1}{2}` } },
+  ];
+  writeFileSync(file, JSON.stringify(doc));
+
+  const printed = await runCli(["local", "pdf", file, key, "--output-profile", "answerBook"], env);
+  expect(printed, JSON.stringify(printed.output)).toMatchObject({ exitCode: 0, output: { ok: true } });
+  const { pages } = await inspectPdf(readFileSync(key), { renderPageIndices: [] });
+  const answers = pdfText(pages);
+  expect(answers).toContain("25%増加");
+  expect(answers).toContain("Iusedtowalktoschool,butnowItakethebus.");
+  // PDF.js may split the sentence into word items, so check school, and bus. in the raw items instead of rejoining.
+  const raw = pages.flatMap(page => page.textItems.map(item => item.rawStr ?? item.str));
+  const joined = raw.join("").replace(/\s+/gu, " ");
+  expect(["school,", "bus."].every(word => joined.includes(` ${word}`) || raw.some(item => item.trim() === word)), "the sentence keeps spaces between words").toBe(true);
+
+  const studentCopy = await runCli(["local", "pdf", file, student, "--output-profile", "student"], env);
+  expect(studentCopy, JSON.stringify(studentCopy.output)).toMatchObject({ exitCode: 0, output: { ok: true } });
+  const studentText = pdfText((await inspectPdf(readFileSync(student), { renderPageIndices: [] })).pages);
+  expect(studentText).not.toContain("25%増加");
+  expect(studentText).not.toContain("Iusedtowalk");
+});
+
 for (const pages of [10, 40]) {
   test(`speed: a ${pages}-page material prints in one command`, async ({}, testInfo) => {
     test.setTimeout(300_000);

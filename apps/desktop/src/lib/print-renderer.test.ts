@@ -53,6 +53,14 @@ const profileFilteringDocument: SigmaDocument = {
   },
 };
 
+function documentWithAnswer(answer: { type: "math" | "text"; expected: string }): SigmaDocument {
+  const document = structuredClone(profileFilteringDocument);
+  const problem = document.content[0];
+  if (problem?.type !== "problem") throw new Error("fixture problem missing");
+  problem.answer = answer;
+  return document;
+}
+
 describe("print renderer profile filtering", () => {
   it("uses the selected problem areas for a filtered preview while retaining the stored teacher profile", () => {
     const document = structuredClone(profileFilteringDocument);
@@ -181,6 +189,62 @@ describe("print renderer profile filtering", () => {
           block.children.some((child) => child.type === "mathInline" && child.tex === "x=2,3"),
       ),
     ).toBe(true);
+  });
+
+  it("renders text answers as plain text in the answer book", () => {
+    for (const expected of ["25%増加", "I used to walk to school, but now I take the bus."]) {
+      const printable = getPrintableDocument(documentWithAnswer({ type: "text", expected }), "answerBook");
+      const answer = printable.content.find((block) => block.type === "paragraph" && block.id === "problem_print_profile_answer_expected_1");
+
+      expect(answer).toMatchObject({ type: "paragraph", align: "center" });
+      if (answer?.type === "paragraph") {
+        expect(answer.children).toEqual([{ type: "text", text: expected }]);
+        expect(answer.children.some((child) => child.type === "mathInline")).toBe(false);
+      }
+    }
+  });
+
+  it("keeps math answers as inline math in the answer book", () => {
+    const tex = String.raw`\frac{1}{2}`;
+    const printable = getPrintableDocument(documentWithAnswer({ type: "math", expected: tex }), "answerBook");
+    const answer = printable.content.find((block) => block.type === "paragraph" && block.id === "problem_print_profile_answer_expected_1");
+
+    expect(answer).toMatchObject({
+      type: "paragraph",
+      align: "center",
+      children: [{ type: "mathInline", tex, display: "inline", semanticRole: "expression" }],
+    });
+  });
+
+  it("omits text answers from the student printable document", () => {
+    const source = structuredClone(profileFilteringDocument);
+    const problem = source.content[0];
+    if (problem?.type !== "problem") throw new Error("fixture problem missing");
+    const answers = ["25%増加", "I used to walk to school, but now I take the bus."];
+    source.content = answers.map((expected, index) => ({
+      ...problem,
+      id: `problem_text_answer_${index + 1}`,
+      answer: { type: "text", expected },
+    }));
+
+    const serialized = JSON.stringify(getPrintableDocument(source, "student"));
+    for (const expected of answers) {
+      expect(serialized).not.toContain(expected);
+    }
+  });
+
+  it("does not treat a text answer as calling a TeX macro", () => {
+    const source = structuredClone(profileFilteringDocument);
+    source.outputProfiles = createEmptyEditorDocument().outputProfiles;
+    source.metadata.texPreamble = String.raw`\newcommand{\mycustom}{42}`;
+    const problem = source.content[0];
+    if (problem?.type !== "problem") throw new Error("fixture problem missing");
+
+    problem.answer = { type: "text", expected: String.raw`\mycustom` };
+    expect(hidesContent(source, getPrintableDocument(source, "teacher"))).toBe(false);
+
+    problem.answer = { type: "math", expected: String.raw`\mycustom` };
+    expect(hidesContent(source, getPrintableDocument(source, "teacher"))).toBe(true);
   });
 
   it("bakes answer-book labels in the requested language without changing the source", () => {

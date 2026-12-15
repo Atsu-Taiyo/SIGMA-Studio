@@ -96,7 +96,7 @@ export function hidesContent(
   for (const block of collectBlocksById(source.content).values()) {
     // 項目の中身は、その箇条書きで数える。
     if (!shownBlockIds.has(block.id) && block.type !== "listItem" && !isEmptyTopLevelTextFlowBlock(block)) return true;
-    if (block.type === "problem" && callsTexMacro(block.answer?.expected ?? "", macros)) return true;
+    if (block.type === "problem" && block.answer?.type === "math" && callsTexMacro(block.answer.expected, macros)) return true;
   }
   const shapes = source.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
   const shapeById = new Map(shapes.map((shape) => [shape.id, shape]));
@@ -399,13 +399,15 @@ function problemToAnswerBlocks(
       type: "paragraph",
       id: `${problem.id}_answer_expected_${problemNumber}`,
       children: [
-        {
-          type: "mathInline",
-          id: `${problem.id}_answer_expected_math_${problemNumber}`,
-          tex: problem.answer.expected,
-          display: "inline",
-          semanticRole: "expression",
-        },
+        problem.answer.type === "math"
+          ? {
+              type: "mathInline",
+              id: `${problem.id}_answer_expected_math_${problemNumber}`,
+              tex: problem.answer.expected,
+              display: "inline",
+              semanticRole: "expression",
+            }
+          : { type: "text", text: problem.answer.expected },
       ],
       align: "center",
     });
