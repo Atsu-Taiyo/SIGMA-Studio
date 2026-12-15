@@ -1310,6 +1310,37 @@ describe("sigma-doc-mcp-server integration", () => {
     });
   });
 
+  it("refuses edit_problem create with both answerText and answerTex and keeps the document unchanged", async () => {
+    const fileId = await getFileId();
+    const documentStore = new LocalSigmaDocStore(userDataDir);
+    const beforeFile = (await documentStore.listFiles()).find((file) => file.fileId === fileId);
+    const beforeDocument = await documentStore.loadDocument(fileId);
+    if (!beforeFile || !beforeDocument) {
+      throw new Error("test fixture document missing");
+    }
+    const beforeProblemCount = beforeDocument.content.filter((block) => block.type === "problem").length;
+
+    const result = extractPayload(await client.callTool(bodyToolCall("create_problem_content", {
+      fileId,
+      targetId: "problem_complex_square_product_range",
+      prompt: [{ id: "prompt_answer_conflict", text: "2 と 3 の和を英語で書け。" }],
+      answerText: "five",
+      answerTex: "5",
+      expectedRevision: beforeFile.revision,
+    })));
+
+    expect(result.ok).toBe(false);
+    expect(String(result.error)).toContain(
+      "answer、answerText、answerTex は同時に指定せず、いずれか1つを使ってください。文字の答え（英単語・日本語・単位つきの文など）は answerText、数式の答えは answerTex に入れます。",
+    );
+    expect(await new LocalMcpEditProposalStore(userDataDir).listProposals({ status: "pending" })).toEqual([]);
+    const afterFile = (await documentStore.listFiles()).find((file) => file.fileId === fileId);
+    expect(afterFile?.revision).toBe(beforeFile.revision);
+    const afterDocument = await documentStore.loadDocument(fileId);
+    expect(afterDocument).toEqual(beforeDocument);
+    expect(afterDocument?.content.filter((block) => block.type === "problem")).toHaveLength(beforeProblemCount);
+  });
+
   it("splits math prose into adjacent body blocks within one room proposal", async () => {
     process.env.SIGMA_STUDIO_MCP_PROVIDER = "chatgpt";
     const fileId = await getFileId();

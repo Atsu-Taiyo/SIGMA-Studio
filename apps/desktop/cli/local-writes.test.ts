@@ -95,6 +95,32 @@ it("edits text, problems and layouts", async () => {
   await write("update_column_layout", { scope: "document", columnCount: 2, columnGapMm: 6 });
 });
 
+it("refuses answerText with answerTex on edit_problem create and update, in dry-run and run alike", async () => {
+  const blockId = (await read()).content[0].id;
+  const prompt = ["2 と 3 の和を英語で書け。"];
+  const created = await write("edit_problem", { edit: { action: "create", targetId: blockId, prompt, answerText: "five" } });
+  const problem = created.content.find((block: { type: string }) => block.type === "problem");
+  expect(problem.answer).toEqual({ type: "text", expected: "five" });
+  const math = await write("edit_problem", { edit: { action: "create", targetId: problem.id, prompt: ["2 と 3 の和を書け。"], answerTex: "5" } });
+  expect(math.content.filter((block: { type: string }) => block.type === "problem").map((block: { answer: unknown }) => block.answer))
+    .toEqual([{ type: "text", expected: "five" }, { type: "math", expected: "5" }]);
+  const before = await readFile(file, "utf8");
+  for (const edit of [
+    { action: "create", targetId: problem.id, prompt, answerText: "five", answerTex: "5" },
+    { action: "update", targetId: problem.id, answerText: "five", answerTex: "5" },
+  ]) {
+    const args = ["call", file, "edit_problem", "--input", JSON.stringify({ expectedRevision: revision, edit })];
+    for (const mode of ["--dry-run", "--yes"]) {
+      const result = await local(...args, mode);
+      expect(result?.output, `${edit.action} ${mode}`).toMatchObject({
+        ok: false,
+        error: { code: "DOCUMENT_INVALID", message: expect.stringContaining("文字の答え（英単語・日本語・単位つきの文など）は answerText、数式の答えは answerTex に入れます。") },
+      });
+      expect(await readFile(file, "utf8")).toBe(before);
+    }
+  }
+});
+
 it("says what formatting went with the text", async () => {
   const { content } = await write("insert_content", { targetId: "END_OF_DOCUMENT", content: { format: "blocks", blocks: [{ type: "paragraph", runs: ["この", { type: "text", text: "鉄則", marks: ["bold"] }, "を使う。"] }] } });
   const edit = { action: "update", blockId: content.at(-1).id, text: "使う。" };

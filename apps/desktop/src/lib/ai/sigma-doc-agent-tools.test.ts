@@ -676,6 +676,69 @@ describe("SigmaDoc draft mutation tools", () => {
     expect(problem).not.toHaveProperty("answer");
   });
 
+  it("refuses a problem answer given as both answerText and answerTex on create and update", () => {
+    const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+    const beforeCreate = structuredClone(session.draftDocument);
+    const createResult = executeSigmaDocAgentDraftTool(session, "draft_create_problem_content", {
+      targetId: "p_1",
+      id: "problem_answer_conflict",
+      prompt: { id: "prompt_answer_conflict", text: "2 と 3 の和を英語で書け。" },
+      answerText: "five",
+      answerTex: "5",
+    });
+    expect(createResult.ok).toBe(false);
+    expect(createResult.message).toContain(
+      "answer、answerText、answerTex は同時に指定せず、いずれか1つを使ってください。文字の答え（英単語・日本語・単位つきの文など）は answerText、数式の答えは answerTex に入れます。",
+    );
+    expect(session.draftDocument).toEqual(beforeCreate);
+    expect(session.draftDocument.content).toHaveLength(1);
+    expect(session.operations).toHaveLength(0);
+
+    const created = executeSigmaDocAgentDraftTool(session, "draft_create_problem_content", {
+      targetId: "p_1",
+      id: "problem_answer_conflict_update",
+      prompt: { id: "prompt_answer_conflict_update", text: "2 と 3 の和を英語で書け。" },
+      answerText: "five",
+    });
+    expect(created.ok).toBe(true);
+    const [problemId] = created.changedIds;
+    const beforeUpdate = structuredClone(session.draftDocument);
+    const updateResult = executeSigmaDocAgentDraftTool(session, "draft_update_problem_content", {
+      targetId: problemId,
+      answerText: "five",
+      answerTex: "5",
+    });
+    expect(updateResult.ok).toBe(false);
+    expect(updateResult.message).toContain(
+      "answer、answerText、answerTex は同時に指定せず、いずれか1つを使ってください。文字の答え（英単語・日本語・単位つきの文など）は answerText、数式の答えは answerTex に入れます。",
+    );
+    expect(session.draftDocument).toEqual(beforeUpdate);
+  });
+
+  it("saves answerText as a text answer and answerTex as a math answer", () => {
+    const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+
+    const textCreated = executeSigmaDocAgentDraftTool(session, "draft_create_problem_content", {
+      targetId: "p_1",
+      id: "problem_answer_text",
+      prompt: { id: "prompt_answer_text", text: "2 と 3 の和を英語で書け。" },
+      answerText: "five",
+    });
+    expect(textCreated.ok).toBe(true);
+    const textProblem = session.draftDocument.content.find((block) => block.id === textCreated.changedIds[0]);
+    expect(textProblem).toMatchObject({ type: "problem", answer: { type: "text", expected: "five" } });
+
+    const mathCreated = executeSigmaDocAgentDraftTool(session, "draft_create_problem_content", {
+      targetId: "p_1",
+      id: "problem_answer_tex",
+      prompt: { id: "prompt_answer_tex", text: "2 と 3 の和を書け。" },
+      answerTex: "5",
+    });
+    expect(mathCreated.ok).toBe(true);
+    const mathProblem = session.draftDocument.content.find((block) => block.id === mathCreated.changedIds[0]);
+    expect(mathProblem).toMatchObject({ type: "problem", answer: { type: "math", expected: "5" } });
+  });
+
   it("accepts body content arrays longer than five blocks", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
     const blocks = Array.from({ length: 7 }, (_, index) => ({

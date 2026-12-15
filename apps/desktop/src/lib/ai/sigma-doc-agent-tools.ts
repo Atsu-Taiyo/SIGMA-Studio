@@ -623,6 +623,8 @@ export const DraftCreateProblemContentArgsSchema = z.object({
   frame: LooseRecordSchema.optional(),
   areaLayout: LooseRecordSchema.optional(),
   pagination: PaginationInputSchema.optional(),
+}).refine((value) => [value.answer, value.answerText, value.answerTex].filter((item) => item !== undefined).length <= 1, {
+  error: () => tv("tools.updateProblemSolution2"),
 });
 
 export const DraftUpdateProblemSolutionArgsSchema = z.object({

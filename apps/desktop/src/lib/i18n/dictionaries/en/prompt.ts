@@ -481,7 +481,7 @@ export const prompt = {
       formulaReference1: "A formula cannot hold a reference: {{p0}}. Write the reference on a run of text without a formula. The material was not changed.",
       replaceInlineText1: "to must be greater than or equal to from.",
       updateProblemSolution1: "Specify one of lead, prompt, answer, answerText, answerTex, solution, hints, or pagination.",
-      updateProblemSolution2: "Do not specify answer, answerText, and answerTex together. Use exactly one of them.",
+      updateProblemSolution2: "Do not specify answer, answerText, and answerTex together. Use exactly one of them: answerText for a written answer (words, sentences, values with units) and answerTex for a math answer.",
       insertTable1: "x/y and placement are mutually exclusive. Both cannot be specified.",
       insertShape1: "x/y and placement are mutually exclusive. Both cannot be specified.",
       insertShape2: "w can be specified only for kind:text or kind:callout.",
