@@ -52,6 +52,7 @@ import { durableWrite, SharedDocumentJournal, type JournalSummary } from "./jour
 import { logLedgerEvent } from "../ledger-log";
 import { isRemoteId, readAgentTokenCreation, readAgentTokenList, readAgentTokenRevocation, readAgentTokenRevocations, validBackup, validateAcknowledgements, validateApproval, validateDocumentIdentity, validateSnapshot, validateSync } from "./response-validation";
 import type { CreateAgentToken } from "@/features/collaboration/model/agent-tokens";
+import type { DeviceProtocolAction, DeviceProtocolMove } from "@/features/collaboration/model/sync-protocol";
 
 import { isNetworkUnavailable, transportFailure } from "../network-unavailable";
 import { SharedVersionCache } from "./version-cache";
@@ -277,6 +278,13 @@ export class CollaborationSessions {
   private readonly approvalWindows = new Map<string, number>();
   /** Where a title this device gave a material goes next: the catalog names the material too. */
   onTitleChange: (fileId: string, change: TitleChange) => Promise<void> = async () => {};
+  /**
+   * Where the time a material's content changed goes: an edit of this device, or one this device received while it
+   * had the material open. The catalog lists it (`DesktopSharedCatalog`); the server's catalog does not move for edits.
+   */
+  onContentChange: (fileId: string, actorId: string, at: number) => void = () => {};
+  /** The moves of the sync, for checking them against the protocol model (`formal/shared-sync`). Tests set it. */
+  protocolTrace?: (move: DeviceProtocolMove) => void;
   private serverRevisionRead?: { value: string | null; at: number };
   /** Windows that may write to the shared sessions (`addWriter`). */
   private readonly writers = new Set<number>();
@@ -297,6 +305,7 @@ export class CollaborationSessions {
     this.personalData = new PersonalDataClient((route, init) => this.requestRaw(route, init), () => this.auth?.user()?.id ?? null);
   }
   async initialize(): Promise<void> {
+    this.traced("restart");
     await fs.mkdir(this.directory, { recursive: true, mode: 0o700 });
     await this.auth?.initialize();
     try {
@@ -1176,6 +1185,7 @@ export class CollaborationSessions {
         };
         const title = session.journal.document.title();
         await session.journal.append(update, identity, true);
+        this.contentChanged(fileId, "edit", operationId);
         if (reportTitle) await this.titleChanged(fileId, title, kind !== "manual");
         this.emit({ type: "update", fileId, epoch: session.journal.binding.epoch, update: toBase64(written), ...(marks ? { marks: toBase64(marks) } : {}), identity });
         // Refused edits keep saying so (and where to look) until they are tried again.
@@ -1188,6 +1198,20 @@ export class CollaborationSessions {
         throw error;
       }
     });
+  }
+  /** Reports a move of the sync to `protocolTrace`. */
+  private traced(action: DeviceProtocolAction, fileId?: string, operationId?: string): void {
+    this.protocolTrace?.({ action, ...(fileId ? { fileId } : {}), ...(operationId ? { operationId } : {}), at: Date.now() });
+  }
+  /**
+   * Records that the material's content changed now (`onContentChange`): this device's edit (`edit`), one the server
+   * sent while the material was open (`push`), or the server's own (none).
+   */
+  private contentChanged(fileId: string, action?: "edit" | "push", operationId?: string): void {
+    const at = Date.now();
+    if (action) this.protocolTrace?.({ action, fileId, ...(operationId ? { operationId } : {}), at });
+    const actorId = this.registry.files[fileId]?.actorId;
+    if (actorId) this.onContentChange(fileId, actorId, at);
   }
   /** Reports the title the journal has now, if it is not the one from before this device's edit. */
   private async titleChanged(fileId: string, from: string, exact: boolean): Promise<void> {
@@ -1337,6 +1361,8 @@ export class CollaborationSessions {
       actorId: "remote",
       kind: "manual",
     });
+    // The server's edits are all here now. When they were made is not said: the catalog's time stands for them.
+    this.traced("sync", fileId);
     // A viewer sends nothing: a repair kept from before is dropped like one the server refuses.
     if (session.role === "viewer") session.repair = undefined;
     if (session.role === "viewer" && session.journal.outbox().length)
@@ -1393,6 +1419,7 @@ export class CollaborationSessions {
       for (let index = 0; index < pending.length; index++) {
         const ack = result.acks[index];
         await session.journal.acknowledge(ack.operationId);
+        this.traced("ack", fileId, ack.operationId);
       }
     }
   }
@@ -1441,7 +1468,10 @@ export class CollaborationSessions {
       this.logRefusal("shared-document-edit-separated", fileId, refusalCause(refusal), { pending: session.journal.pendingCount(), attempt });
       // Kept before the edits are taken as sent: what the marks wrote over is put back by an edit of its own.
       if (made.marks) await this.receive(fileId, toBase64(made.theirs), sent, made.marks);
-      for (const operationId of covers) await session.journal.acknowledge(operationId);
+      for (const operationId of covers) {
+        await session.journal.acknowledge(operationId);
+        this.traced("ack", fileId, operationId);
+      }
       return;
     }
   }
@@ -1539,7 +1569,11 @@ export class CollaborationSessions {
       if (update.length <= 2) return;
       // This device's own edit, sent after the ones it follows from. Kept first: without `update` it changes
       // nothing yet, while `update` without it could not be read back after a stop between the two.
-      if (separated) await session.journal.append(separated, { operationId: randomUUID(), actorId: this.registry.files[fileId].actorId, kind: "manual" }, true);
+      if (separated) {
+        const operationId = randomUUID();
+        await session.journal.append(separated, { operationId, actorId: this.registry.files[fileId].actorId, kind: "manual" }, true);
+        this.contentChanged(fileId, "edit", operationId);
+      }
       await session.journal.append(update, identity, false);
       let approvalIds: string[] | undefined;
       if (identity.kind === "ai" && identity.actorId === this.registry.files[fileId].actorId && /^[0-9a-f-]{36}$/i.test(identity.operationId)) {
@@ -1591,10 +1625,15 @@ export class CollaborationSessions {
           participants?: PresenceParticipant[];
           state?: unknown;
         };
-        if (event.type === "update" && event.update && event.identity)
-          void this.receive(fileId, event.update, event.identity).catch(() =>
-            this.status(fileId, "save-error"),
-          );
+        if (event.type === "update" && event.update && event.identity) {
+          // The server took this edit just now: the material changed now, whether or not it can be read here.
+          this.contentChanged(fileId, "push", event.identity.operationId);
+          void this.receive(fileId, event.update, event.identity).catch(() => {
+            // Taken at the next retry (`needsRetry`) with the rest of the server's edits, not a minute later.
+            session.lastSynchronizedAt = 0;
+            this.status(fileId, "save-error");
+          });
+        }
         if (event.type === "role" && event.role) {
           session.role = event.role;
           if (this.registry.files[fileId].role !== event.role) {
@@ -1625,7 +1664,13 @@ export class CollaborationSessions {
     socket.on("error", () => {
       if (this.sessions.get(fileId) === session && !session.stopped && session.socket === socket) this.status(fileId, "offline");
     });
+    // The material's connection, for the protocol model: a record replaced by another (`reload`) has its own.
+    const current = () => this.sessions.get(fileId) === session && session.socket === socket;
+    socket.on("open", () => {
+      if (current()) this.traced("connect", fileId);
+    });
     socket.on("close", (code) => {
+      if (current()) this.traced("disconnect", fileId);
       if (this.sessions.get(fileId) === session && !session.stopped && session.socket === socket) {
         session.socket = undefined;
         if (session.clientId) this.emit({ type: "roster", fileId, ownClientId: session.clientId, participants: [] });
@@ -1667,6 +1712,8 @@ export class CollaborationSessions {
       actorId: this.registry.files[fileId].actorId,
       kind: "ai",
     });
+    // The server made this edit itself: it never waits to be sent, so it is no move of the protocol model.
+    this.contentChanged(fileId);
     return { seq: result.seq };
   }
   async action<T>(fileId: string, action: string, body?: unknown): Promise<T> {
@@ -2157,6 +2204,7 @@ export class CollaborationSessions {
       session.viewing = active;
       if (!active) {
         session.connectionGeneration = (session.connectionGeneration ?? 0) + 1;
+        if (session.socket) this.traced("disconnect", id);
         session.socket?.close(1000, "VIEW_CHANGED");
         session.socket = undefined;
       }
@@ -2553,6 +2601,7 @@ export class CollaborationSessions {
     const held = session.refusal;
     if (held && !(await this.retriesRefusal(session, held)))
       throw new HeldRefusal(held.code, held.status, 0, { action: "updates", ...(held.reason ? { reason: held.reason } : {}), ...(held.operationId ? { operationId: held.operationId } : {}) });
+    if (held) this.traced("release", fileId);
     let repaired = false;
     // Edits refused before go straight to one merged update: their oldest would be refused alone again.
     let merged: "asset" | "refusal" | undefined = held && session.journal.pendingCount() > 1 && this.mergedOutbox(session) ? "refusal" : undefined;
@@ -2635,6 +2684,7 @@ export class CollaborationSessions {
     };
     session.refusal = refusal;
     session.retryRefused = false;
+    this.traced("refuse", fileId);
     await durableWrite(path.join(session.journal.directory, REFUSAL_FILE), JSON.stringify(refusal)).catch(() => {
       console.error("[collaboration] unable to keep a refusal; the edits are held for this run only");
     });
@@ -2644,6 +2694,8 @@ export class CollaborationSessions {
   }
   private async clearRefusal(session: Session): Promise<void> {
     if (!session.refusal) return;
+    const fileId = [...this.sessions].find(([, item]) => item === session)?.[0];
+    if (fileId) this.traced("release", fileId);
     session.refusal = undefined;
     session.retryRefused = false;
     await fs.rm(path.join(session.journal.directory, REFUSAL_FILE), { force: true });
@@ -2699,7 +2751,10 @@ export class CollaborationSessions {
     validateAcknowledgements(result, [identity.operationId]);
     // The server holds every merged edit now; a crash before the last acknowledgement resends the
     // rest, which the server accepts again as nothing.
-    for (const id of merged.operationIds) await session.journal.acknowledge(id);
+    for (const id of merged.operationIds) {
+      await session.journal.acknowledge(id);
+      this.traced("ack", fileId, id);
+    }
     return merged.operationIds.length;
   }
   /**

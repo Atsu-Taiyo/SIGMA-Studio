@@ -181,6 +181,12 @@ CI定義の検査、GitHub上の実行、同梱Electronでのネイティブ機�
 それぞれ分けて報告します。保存ロックを変更した場合の配布物検査と対応OSの確認も下記の配布手順に従います。
 リリース手順は [配布手順](docs/distribution.md) にあります。
 
+共有教材の同期は [`formal/shared-sync`](formal/shared-sync/README.md) に Lean 4 の模型と証明があり、
+必須jobの `Shared sync model` が証明をビルドし、2台の実際のセッションの動きを同じ模型でなぞります。
+同期の行動 (送る・受け付ける・送信待ちから外す・流す・取り寄せる) を足す・変えるときは、模型と
+`src/features/collaboration/model/sync-protocol.ts` を揃えてください (`sync-protocol.test.ts` が突き合わせます)。
+手元では `cd formal/shared-sync && mise exec -- lake build` で証明を確かめられます。
+
 ### 共同編集を有効にした開発起動
 
 `pnpm run electron:dev` はリポジトリ直下の `.env.collaboration-desktop.local` から

@@ -19,9 +19,11 @@ afterEach(async () => {
  * shared on its own next to a private one of the same name, so the title needs a number.
  */
 const RENAME = [
-  // `CollaborationSessions.update`, then `SharedTitles.change` and `run` keep the title.
+  // `CollaborationSessions.update`, then `SharedTitles.change` and `run` keep the title, and the catalog keeps when
+  // the material changed (`contentChanged`, MISS.md R40).
   "journal written 1", "journal written, done 1",
   "records written 1", "records written, done 1", "records written 2", "records written, done 2",
+  "records written 3", "records written, done 3",
   // `deliverTitle`: the body goes first (`owedTitle`, `flush`).
   "title read 1", "title read, done 1",
   "credentials 1", "credentials, done 1", "sync answered 1", "sync answered, done 1",
@@ -29,7 +31,7 @@ const RENAME = [
   // Then what the server has is read (`mutate`, `online`, `refreshNow`).
   "credentials 3", "credentials 4", "library read 1", "credentials, done 3", "credentials, done 4",
   "capabilities answered 1", "delta answered 1", "capabilities answered, done 1", "delta answered, done 1",
-  "library read, done 1", "records written 3", "records written, done 3", "title read 2", "title read, done 2",
+  "library read, done 1", "records written 4", "records written, done 4", "title read 2", "title read, done 2",
   // A free name is looked for (`availableRename`, `listFiles`), goes into the body (`retitle`) and to the catalog.
   "library read 2", "library read, done 2", "journal written 2", "journal written, done 2",
   "credentials 5", "credentials, done 5", "rename answered 1", "rename answered, done 1",
@@ -39,7 +41,7 @@ const RENAME = [
   "credentials 8", "credentials, done 8", "sync answered 2", "sync answered, done 2", "journal written 3", "journal written, done 3",
   "credentials 9", "credentials, done 9", "updates answered 2", "updates answered, done 2",
   // What it came to is kept (`compareTitle`, `settle`).
-  "records written 4", "records written, done 4", "title read 3", "title read, done 3", "records written 5", "records written, done 5",
+  "records written 5", "records written, done 5", "title read 3", "title read, done 3", "records written 6", "records written, done 6",
 ];
 /** The same for reading the catalog while a title is on record that the server did not take (`reconcile`). */
 const READING = [

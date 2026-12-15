@@ -58,6 +58,8 @@ export interface CatalogSessionsPort {
   retitle(fileId: string, from: string, to: string, check: () => void): Promise<boolean>;
   /** Called when this device gave a material another title, before that edit is answered. `retitle` is not one. */
   onTitleChange(listener: (fileId: string, change: TitleChange) => Promise<void>): void;
+  /** Called when a material's content changed: an edit of this device, or one received while it was open. `at` in ms. */
+  onContentChange?(listener: (fileId: string, actorId: string, at: number) => void): void;
   retainLocal(fileId: string): Promise<void>;
   recoverLocked(): Promise<{ saved: number; failed: number }>;
   restrict(allowed: Map<string, MemberRole>): void;
@@ -99,6 +101,8 @@ export class DesktopSharedCatalog {
   private pollFailures = 0;
   private capabilities?: { value: ServerCollaborationCapabilities; at: number };
   private lastEmitted = "";
+  /** Moves when a material's listed updated time moves by this device's record (`contentChanged`), so windows list it again. */
+  private contentRevision = 0;
   private publish(): void {
     const status = this.currentStatus();
     const value = JSON.stringify(status);
@@ -111,11 +115,12 @@ export class DesktopSharedCatalog {
     const { cache, titles } = this.loaded;
     // A material out of reach keeps its record, and shows it once it is listed again.
     const unsharedTitles = titles.list().filter(({ nodeId }) => isListed(cache.data.nodes[nodeId]));
-    return { ...this.current, ...(unsharedTitles.length ? { unsharedTitles } : {}) };
+    return { ...this.current, ...(unsharedTitles.length ? { unsharedTitles } : {}), ...(this.contentRevision ? { contentRevision: this.contentRevision } : {}) };
   }
   private current: SharedCatalogStatus = { state: "signed-out", actorId: null, revision: 0 };
   constructor(private readonly directory: string, private readonly local: LocalSigmaDocStore, private readonly sessions: CatalogSessionsPort, private readonly emit: (status: SharedCatalogStatus) => void) {
     sessions.onTitleChange((fileId, change) => this.titleChanged(fileId, change));
+    sessions.onContentChange?.((fileId, actorId, at) => void this.contentChanged(fileId, actorId, at).catch(error => console.error("[collaboration] content time not recorded", error)));
   }
   private accountCatalog(actorId: string): Promise<AccountCatalog> {
     const known = this.accounts.get(actorId);
@@ -728,6 +733,27 @@ export class DesktopSharedCatalog {
     if (node) return titles.change(node.id, change);
     const from = unlistedTitles.get(binding.sharedDocumentId)?.from ?? change.from;
     unlistedTitles.set(binding.sharedDocumentId, { ...change, from });
+  }
+  /**
+   * Records that a material's content changed at `at`, for its listed updated time (`CatalogMapping.editedAt`). The
+   * server's catalog moves only for what is done to the list (names, places, sharing), not for edits (MISS.md R40).
+   * Saved when the minute the list shows changes: within the same minute, memory has the exact time.
+   */
+  private async contentChanged(fileId: string, actorId: string, at: number): Promise<void> {
+    const { cache } = await this.accountCatalog(actorId);
+    const binding = this.sessions.bindings().find(item => item.fileId === fileId && item.actorId === actorId);
+    const node = binding && Object.values(cache.data.nodes).find(item => item.sharedDocumentId === binding.sharedDocumentId);
+    const mapping = node && cache.data.mappings[node.id];
+    if (!mapping) return;
+    const before = Date.parse(mapping.editedAt ?? "") || 0;
+    if (at <= before) return;
+    mapping.editedAt = new Date(at).toISOString();
+    if (Math.floor(at / 60_000) === Math.floor(before / 60_000)) return;
+    if (cache === this.cache) {
+      this.contentRevision++;
+      this.publish();
+    }
+    await cache.save();
   }
   /** The user entered or left a title field. Its titles go to the catalog once no field of the material is typed in. */
   titleEditing(window: number, fileId: string, visit: string, editing: boolean): void {
