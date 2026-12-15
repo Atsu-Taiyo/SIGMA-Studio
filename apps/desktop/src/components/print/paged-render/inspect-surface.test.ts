@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { inspectSurface } from "./inspect-surface";
 
 it("checks a formula against its table cell even when the table fits the page", () => {
@@ -56,4 +56,34 @@ it("estimates the extra space below a drawing for the following line", () => {
   expect(inspectSurface(surface, []).issues).toContainEqual({
     page: 1, code: "overlap", id: "figure", otherId: "next", additionalSpacePx: 26,
   });
+});
+
+it("measures hidden lines of Japanese labels, but does not resize merged cells or flag a wide control", () => {
+  const surface = document.createElement("div");
+  surface.innerHTML = `<div class="paged-surface-pages"><div class="paged-surface-page-slot"><div class="paged-surface-page">
+    <div class="overlay-shape overlay-shape-tableShape" data-overlay-shape-id="table">
+      <table><tbody><tr><td></td></tr><tr><td><p>読書しない</p></td></tr></tbody></table>
+    </div></div></div></div>`;
+  let width = 48;
+  for (const node of surface.querySelectorAll("*")) {
+    node.getBoundingClientRect = () => node.matches("td") ? new DOMRect(20, 40, width, 34)
+      : node.matches("p") ? new DOMRect(28, 40, width - 17, 34) : new DOMRect(0, 0, 300, 180);
+  }
+  const rects = vi.spyOn(Range.prototype, "getClientRects").mockImplementation(() => {
+    const lines = width < 118
+      ? [0, 1, 2, 3, 4].map(line => new DOMRect(34, 7 + line * 20, 20, 20))
+      : [new DOMRect(29, 47, 100, 20)];
+    return Object.assign(lines, { item: (i: number) => lines[i] ?? null });
+  });
+  try {
+    const narrow = inspectSurface(surface, []);
+    expect(narrow.issues).toEqual([{ code: "clip", page: 1, id: "table", row: 1, col: 0, directions: ["top", "bottom"] }]);
+    expect(narrow.shapes[0].tableText).toMatchObject({ widths: [118], heights: [2, 22] });
+    surface.querySelector("td")!.rowSpan = 2;
+    const merged = inspectSurface(surface, []);
+    expect(merged.issues[0]).toMatchObject({ row: 1, col: 1 });
+    expect(merged.shapes[0].tableText).toBeUndefined();
+    width = 118;
+    expect(inspectSurface(surface, []).issues).toEqual([]);
+  } finally { rects.mockRestore(); }
 });

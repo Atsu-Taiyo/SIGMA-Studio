@@ -158,6 +158,42 @@ it("reloads a two-column solution with a graph and variation table anchored to i
   }
 }, 30000);
 
+it.each(["flexible", "capped", "fixed", "narrow"])("fits Japanese text in a %s table without rewriting cells", async mode => {
+  const targetId = JSON.parse(await readFile(file, "utf8")).content[0].id;
+  const w = mode === "narrow" ? 300 : 444;
+  const columns = mode === "fixed" ? [{ width: { mode: "fixed", value: 48 } }, {}, {}, {}]
+    : mode === "capped" ? [{ width: { mode: "auto", min: 48, max: 110 } }, {}, {}, {}] : undefined;
+  const inserted = await local("call", file, "insert_table", "--input", JSON.stringify({
+    expectedRevision: revision, targetId, w, h: 142, kind: "plain", columns, cells: [
+      ["人数", "運動する", "運動しない", "計"], ["読書する", 24, 16, 40], ["読書しない", 12, 28, 40], ["計", 36, 44, 80],
+    ],
+  }));
+  expect(inserted, JSON.stringify(inserted?.output)).toMatchObject({ output: { ok: true } });
+  const readTable = async () => JSON.parse(await readFile(file, "utf8")).pageLayout.overlay.overlaySnapshot.shapes[0];
+  const before = await readTable();
+  const mock = vi.spyOn(preview, "renderDocumentPreview").mockResolvedValue({
+    pageCount: 1, pageWidthMm: 182, pageHeightMm: 257, inspection: {
+      issues: [{ code: "clip", page: 1, id: before.id, row: 2, col: 0, directions: ["top", "bottom"] }],
+      blocks: [{ id: targetId, page: 1, left: 40, width: 500 }],
+      shapes: [{ id: before.id, page: 1, x: 40, y: 100, left: 40, right: 40 + w, top: 100,
+        tableText: { widths: [118, 98, 118, 38], heights: [34, 36, 32, 32] } }],
+    },
+  });
+  try {
+    const next = (inserted!.output as { data: { revision: number } }).data.revision;
+    expect(await local("fit", file, "--revision", String(next))).toMatchObject({ output: { ok: true } });
+    const { props } = await readTable();
+    expect(props).toMatchObject({ w, h: 142 });
+    expect(props.table.cells).toEqual(before.props.table.cells);
+    expect(props.table.rows[1].height).toMatchObject({ mode: "auto", min: 36 });
+    if (mode === "flexible") {
+      expect(props.table.columns.map((c: { width: { min: number } }) => c.width.min)).toEqual([118, 98, 118, 64]);
+    } else {
+      expect(props.table.columns).toEqual(before.props.table.columns);
+    }
+  } finally { mock.mockRestore(); }
+});
+
 it("guides a local problem author away from nested boxes and places SVG in reserved space", async () => {
   const help = JSON.stringify((await local("tools", "edit_problem"))?.output);
   expect(help).not.toContain("Pass expectedRevision and your runId");

@@ -1,16 +1,25 @@
 export interface SurfaceIssue {
   code: "math" | "blank" | "clip" | "overflow" | "overlap" | "image" | "reference" | "schema";
   additionalSpacePx?: number;
+  /** Zero-based logical cell coordinates, as in update_table.cellPatches. */
+  row?: number;
+  col?: number;
+  directions?: Array<"left" | "right" | "top" | "bottom">;
   page: number | null;
   id: string | null;
   otherId?: string;
   message?: string;
 }
 
+export interface TableTextMetrics {
+  widths: number[];
+  heights: number[];
+}
+
 export interface SurfaceInspection {
   issues: SurfaceIssue[];
   blocks: Array<{ id: string; page: number; left: number; width: number; textBottom?: number }>;
-  shapes: Array<{ id: string; page: number; x: number; y: number; left: number; right: number; top: number }>;
+  shapes: Array<{ id: string; page: number; x: number; y: number; left: number; right: number; top: number; tableText?: TableTextMetrics }>;
 }
 
 /** Read the actual page windows after settlement. This function also runs in an isolated print
@@ -79,10 +88,11 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
       const r = node.getBoundingClientRect();
       if (!visible(r)) continue;
       const id = node.dataset.overlayShapeId ?? node.dataset.sigmaDocFlowFigure ?? idOf(node) ?? node.id;
-      if (!flow) result.shapes.push({
+      const measured: SurfaceInspection["shapes"][number] = {
         id, page: number, x: parseFloat(node.style.left), y: parseFloat(node.style.top),
         top: r.top - sheet.top, left: r.left - sheet.left, right: r.right - sheet.left,
-      });
+      };
+      if (!flow) result.shapes.push(measured);
       if (!inside(r, sheet) || r.top < sheet.top - 1 || r.bottom > sheet.bottom + 1) issue("clip", id);
       // The table has two overflow:hidden layers. Its own bounds can be fully
       // on the sheet while a wide formula in the row heading is cut off.
@@ -94,6 +104,56 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
             issue("clip", id);
           }
         }
+      }
+      // A Japanese label can wrap into lines entirely hidden above and below a cell.
+      // The paragraph box is constrained by the table, so measure its actual glyph runs.
+      for (const table of node.querySelectorAll("table")) {
+        const metrics: TableTextMetrics = { widths: [], heights: [] };
+        const occupiedUntil: number[] = [];
+        let clipped = false;
+        let simple = true;
+        const range = document.createRange();
+        for (const [row, tr] of Array.from(table.rows).entries()) {
+          let next = 0;
+          for (const cell of tr.cells) {
+            while (occupiedUntil[next] > row) next++;
+            const col = next;
+            for (let i = 0; i < cell.colSpan; i++) occupiedUntil[next++] = row + cell.rowSpan;
+            if (cell.colSpan > 1 || cell.rowSpan > 1 || cell.querySelector(".ML__latex,.katex,math-field,svg")) simple = false;
+            const bounds = cell.getBoundingClientRect();
+            const directions = new Set<"left" | "right" | "top" | "bottom">();
+            let height = 0;
+            for (const paragraph of cell.querySelectorAll("p")) {
+              const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+              let width = 0;
+              let lineHeight = 0;
+              while (walker.nextNode()) {
+                const text = walker.currentNode;
+                if (!text.textContent || text.parentElement?.closest(ignored + ",svg,.ML__latex,.katex,math-field")) continue;
+                range.selectNodeContents(text);
+                for (const rect of range.getClientRects()) {
+                  if (rect.width <= 0 || rect.height <= 0) continue;
+                  width += rect.width;
+                  lineHeight = Math.max(lineHeight, rect.height);
+                  if (rect.left < bounds.left - 1) directions.add("left");
+                  if (rect.right > bounds.right + 1) directions.add("right");
+                  if (rect.top < bounds.top - 1) directions.add("top");
+                  if (rect.bottom > bounds.bottom + 1) directions.add("bottom");
+                }
+              }
+              // Include the real inset (border + padding) and one pixel for fractional rounding.
+              const inset = Math.max(0, bounds.width - paragraph.getBoundingClientRect().width);
+              metrics.widths[col] = Math.max(metrics.widths[col] ?? 0, Math.ceil(width + inset + 1));
+              height += lineHeight;
+            }
+            metrics.heights[row] = Math.max(metrics.heights[row] ?? 0, Math.ceil(height + 2));
+            if (directions.size) {
+              clipped = true;
+              result.issues.push({ code: "clip", id, page: number, row, col, directions: [...directions] });
+            }
+          }
+        }
+        if (clipped && simple) measured.tableText = metrics;
       }
       if (flow && node.parentElement && !inside(r, node.parentElement.getBoundingClientRect())) issue("overflow", id);
       if (flow || node.matches(".overlay-shape-image,.overlay-shape-graph2dShape,.overlay-shape-graph3dShape,.overlay-shape-tableShape,.overlay-shape-text")) {

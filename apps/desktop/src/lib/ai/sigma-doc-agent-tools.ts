@@ -4460,7 +4460,10 @@ function normalizeTableColumn(
   const isPointColumn = kind === "variation" && index > 0 && index % 2 === 0;
   const hardcodedDefault: SigmaTableTrackSize = {
     mode: isLabelColumn || isPointColumn ? "auto" : "fr",
-    ...(isLabelColumn ? { min: 48, max: 110 } : isPointColumn ? { min: 52, max: 110 } : { value: 1, min: 64 }),
+    // Plain row headings can be longer than 110px in Japanese. Let local fit raise
+    // their minimum to measured text width; preserve explicit caps and variation defaults.
+    ...(isLabelColumn ? { min: 48, ...(kind === "variation" ? { max: 110 } : {}) }
+      : isPointColumn ? { min: 52, max: 110 } : { value: 1, min: 64 }),
   } as SigmaTableTrackSize;
   return {
     id: nonEmptyStringOr(input?.id, baseColumn?.id ?? `ai_table_col_${index + 1}`),
