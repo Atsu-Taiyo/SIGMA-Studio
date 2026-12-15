@@ -36,6 +36,10 @@ export class AgentCliError extends Error {
   }
 }
 
+export const SERVER_UNAVAILABLE = "SERVER_UNAVAILABLE";
+export const SERVER_CONTRACT_UNAVAILABLE = "SERVER_CONTRACT_UNAVAILABLE";
+export const SERVER_CONTRACT_UNREADABLE = "SERVER_CONTRACT_UNREADABLE";
+
 /** How a request to the sharing server failed: its refusal, or the CLI's own reason (no connection, an incompatible server). */
 export type ServerFailure = AgentCliError | CollaborationHttpError;
 
@@ -194,9 +198,9 @@ function pinnedServerRevision(): string | undefined {
  * No answer is told apart from an unusable one, because only the first is worth trying again.
  */
 async function readPublicRoute<T>(origin: string, route: "/contract" | "/health", schema: z.ZodType<T>): Promise<T> {
-  const unavailable = (reason: string) => new AgentCliError("SERVER_CONTRACT_UNAVAILABLE",
+  const unavailable = (reason: string) => new AgentCliError(SERVER_CONTRACT_UNAVAILABLE,
     `接続先のサーバーと互換があるかを、まだ確かめられていません（${route} の応答を得られませんでした: ${reason}）。互換が無いという意味ではありません。書き込みの前に止めました。`);
-  const unreadable = (reason: string) => new AgentCliError("SERVER_CONTRACT_UNREADABLE",
+  const unreadable = (reason: string) => new AgentCliError(SERVER_CONTRACT_UNREADABLE,
     `接続先のサーバーと互換があるかを確かめられません（${route} の応答を使えません: ${reason}）。書き込みの前に止めました。`);
   const response = await fetch(new URL(route, origin), { redirect: "error", signal: AbortSignal.timeout(30_000) })
     .catch(() => { throw unavailable("通信できません"); });
@@ -295,7 +299,7 @@ export class AgentClient {
       headers,
       redirect: "error",
       signal: AbortSignal.timeout(30_000),
-    }).catch(() => { throw new AgentCliError("SERVER_UNAVAILABLE", "共同編集サーバーに接続できません。"); });
+    }).catch(() => { throw new AgentCliError(SERVER_UNAVAILABLE, "共同編集サーバーに接続できません。"); });
     // The route lets a refusal of the approval be told apart from one of an earlier sync.
     if (!response.ok) throw await responseError(response, url.pathname);
     return response;

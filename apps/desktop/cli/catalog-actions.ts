@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CollaborationHttpError } from "@/features/collaboration/client/transport";
-import { AgentCliError, type AgentClient, type AgentIdentity } from "./agent-client";
+import { AgentCliError, SERVER_UNAVAILABLE, type AgentClient, type AgentIdentity } from "./agent-client";
 
 const ORGANIZE_ACTIONS = ["rename", "move", "copy", "delete"] as const;
 type OrganizeAction = (typeof ORGANIZE_ACTIONS)[number];
@@ -345,7 +345,7 @@ async function requestCommit(
     raw = await client.json<unknown>("/agent/catalog/commit", 64 * 1024, body);
   } catch (error) {
     if (isLegacyServer(error)) throw unsupported();
-    if (error instanceof AgentCliError && error.code !== "SERVER_UNAVAILABLE") throw error;
+    if (error instanceof AgentCliError && error.code !== SERVER_UNAVAILABLE) throw error;
     if (error instanceof CollaborationHttpError) throw error;
     throw new AgentCliError(
       "CATALOG_COMMIT_UNCONFIRMED",
