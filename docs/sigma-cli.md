@@ -167,6 +167,18 @@ node sigma.cjs local call lesson.sigma update_chemical_structure --input '{"shap
 
 `sigma.cjs` は Sigma Studio で共有した教材を共同編集サーバー経由で扱います。Mac や Linux VM から、教材の読み書き・適用前プレビュー・PDF 出力を行えます。編集はサーバーに反映され、利用者のアプリに同期されます。変更を戻すときはアプリの「過去の版」を使います。
 
+### 共有教材を検索する
+
+`search <query> [--workspace <id>] [--folder <id>] [--recursive] [--scope all|problems] [--limit <1-20>] [--cursor <nextCursor>] [--exclude-file-id <fileId>] [--progress]` は、トークンの範囲にある共有教材の題名・本文を横断検索します。`--scope problems` では問題だけを対象にします。`--folder` はそのフォルダ直下、`--recursive` を足すとサブフォルダも対象にします（`--recursive` は `--folder` と一緒にだけ使えます）。`--workspace` と `--folder` は同時に指定でき、フォルダがそのワークスペースに無ければ `NOT_FOUND` です。`--exclude-file-id` で指定した教材を結果から除きます。`--limit` は 1〜20（既定 8）です。
+
+```sh
+node sigma.cjs search "二次関数"
+node sigma.cjs search "頂点" --scope problems --folder <folderId> --recursive --limit 20
+node sigma.cjs search "二次関数" --limit 20 --cursor <nextCursor> --progress
+```
+
+結果は `data` に `query`・`scope`・`limit`・`documents`・`totalMatchingDocuments`・`truncated`・`hasMore`・`scanned`・`total`・`unread`・`errors` を返します。各文書（`data.documents[]`）には `workspaceId`・`folderId`・`fileId`・`title`・`updatedAt`・`score` と、一致箇所の `matches[]`（`blockId`・`blockType`・`areaPath`・`field`・`excerpt`）が入ります。`fileId` はそのまま `read` に渡せます。続きがあるときは `data.nextCursor` が返るので、同じ検索条件のまま `--cursor <nextCursor>` に渡して次のページを取得します。検索条件や対象の教材が変わるとカーソルは無効になります。読めなかった教材は検索全体を止めず、`data.errors[]` に `fileId`・`title`・`code`・`message` で入り、`data.unread` がその件数になります。`--progress` を付けると進捗を stderr にだけ書き出し、stdout の JSON は変わりません。search で使わないオプションは無視せず `INVALID_INPUT` で失敗します。
+
 ### 共有先に新しく作る
 
 対応サーバーに接続し、アプリで「読み取りと編集」と「新しい教材とフォルダの作成を許可する」を選んで発行したトークンを使います。既存の編集トークンは作成権限を持ちません。`status` で `canCreate` を確認します。未対応のサーバーでは `AGENT_CREATION_UNSUPPORTED` が返ります。
@@ -269,7 +281,7 @@ node sigma.cjs local call lesson.sigma edit_text --input-file input.json --dry-r
 | `check-server` | 接続先のサーバーとこの CLI に互換があるかを、公開の `/health` と `/contract` を読むだけで確かめる（トークン不要） |
 | `status` | 接続先、ラベル、権限、共有範囲、期限、サーバー revision を返す |
 | `list [--workspace <id>]` | トークンの範囲にある共有教材とフォルダを一覧する |
-| `search <query>` | 共有教材の本文を横断検索する |
+| `search <query> [--workspace <id>] [--folder <id>] [--recursive] [--scope all\|problems] [--limit <1-20>] [--cursor <nextCursor>] [--exclude-file-id <fileId>] [--progress]` | 共有教材の題名・本文を横断検索する。フォルダ・問題・ページング・除外・進捗に対応し、`data.documents[]` に `workspaceId`・`folderId`・`fileId`・`matches[].areaPath` を返す |
 | `read <fileId> [--full]` | 最新の文書 revision と教材の概要を読む。`--full` で SigmaDoc JSON を読む |
 | `tools [name]` | 利用できるツールの一覧、または指定ツールの説明と `inputSchema` を返す |
 | `call <tool> [--input <json> \| --input-file <path>] [--dry-run] [--draft-out <file>] [--yes]` | 公開ツールを呼ぶ。`--dry-run --draft-out <file>` で適用前プレビュー用の下書き JSON を保存する |

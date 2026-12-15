@@ -210,7 +210,7 @@ export class SharedLibrary {
     return { nodes, files, snapshots: new Map() };
   }
 
-  private async overview(workspaceId?: string | null): Promise<LocalWorkspaceOverview> {
+  async overview(workspaceId?: string | null): Promise<LocalWorkspaceOverview> {
     const library = await this.catalog();
     const nodes = [...library.nodes.values()];
     const files = [...library.files.values()].map((node) => fileMetadata(library, node));
