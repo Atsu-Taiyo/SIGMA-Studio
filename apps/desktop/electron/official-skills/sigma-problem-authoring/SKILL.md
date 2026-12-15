@@ -17,7 +17,7 @@ description: "問題文・導入文・解答・解説・ヒント（コメント
 | `solution` | 解答・解説 | 「解答」エリア |
 | `hints` | ヒント（画面上の「コメント」） | 「コメント」エリア |
 
-- `edit_problem` に渡すのは段落・見出し・リスト。`prompt` `solution` `hints` は複数ブロックにできる。帯や囲みの `boxBlock` は問題の外の本文に `insert_content` で追加する。本文に書いた解説は解答非表示でも残る。
+- `edit_problem` に渡すのは段落・見出し・リスト。`prompt` `solution` `hints` は複数ブロックにでき、要点や答の囲み `boxBlock` も入れられる（`lead` は不可）。`solution` の中の囲みは解答と同じく講師版・解答集だけに出る。既存の解答に足すときは `insert_content` に `area:"solution"` と解答内の段落 ID を渡す。本文に書いた解説は解答非表示でも残る。
 - 解説だけ2段にするには `solution` に見出しと段落を作り、保存後に段落の ID を調べる。見出しを除いた連続する段落を `update_column_layout` の `scope:"blocks"` と `blockIds` で指定する。段の切り替えは次の段の最初の段落に `pagination:{"break":true}` を付ける。
 - 問題番号は本文順で自動的に付く。編集画面の「解答」などの区分名は印刷されない。解答つきの紙面は `solution` の先頭に「解法」などの見出しを置く。
 - 新規作成では `edit.frame` に `{"enabled":true}` を指定すると `prompt` が枠で囲まれる。番号の指定・導入文の行の表示・書き込み欄の高さはアプリの問題設定で変更する。

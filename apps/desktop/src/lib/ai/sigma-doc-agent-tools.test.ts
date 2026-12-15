@@ -22,6 +22,7 @@ import {
 import { applySigmaDocMutationOp } from "@/lib/ai/sigma-doc-edit-schema";
 import { estimateBlockRects, getDefaultPageLayout, OVERLAY_ARROWHEADS } from "@/features/document";
 import { findBlock } from "@/lib/document-tree";
+import { getPrintableDocument } from "@/lib/print-renderer";
 import { resolveShapePosition } from "@/features/drawing";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createTranslator } from "@/lib/i18n";
@@ -3183,7 +3184,7 @@ describe("normalizeAiShapeGeometryPatch: absolute→local-origin normalization +
     expect(result.message).toContain("itembox");
   });
 
-  it("prevents boxBlock insertion in problem areas", () => {
+  it("inserts a key point box into an existing solution without touching its neighbours", () => {
     const session = createSigmaDocAgentSession({
       document: createDocument([{
         type: "problem",
@@ -3191,24 +3192,90 @@ describe("normalizeAiShapeGeometryPatch: absolute→local-origin normalization +
         tags: [],
         lead: [],
         prompt: [paragraph("p_prompt", "問題文")],
-        solution: [],
+        solution: [paragraph("s_first", "解法"), paragraph("s_last", "よって答は 3")],
         hints: []
       }]),
-      selectedId: "p_prompt",
+      selectedId: "s_first",
     });
 
     const result = executeSigmaDocAgentDraftTool(session, "draft_insert_body_content", {
-      targetId: "p_prompt",
-      area: "prompt",
+      targetId: "s_first",
+      area: "solution",
       blocks: [{
         type: "boxBlock",
-        styleId: "fancybox",
-        blocks: [{ type: "paragraph", text: "本文" }]
+        styleId: "itembox",
+        title: "要点",
+        blocks: [{ type: "paragraph", text: "増減表で極値を調べる" }]
       }]
     });
 
-    expect(result.ok).toBe(false);
-    expect(result.message).toMatch(/boxBlockは問題エリア内に挿入できません/);
+    expect(result.ok).toBe(true);
+    const problem = session.draftDocument.content.find((block) => block.id === "problem1");
+    expect(problem).toMatchObject({
+      type: "problem",
+      prompt: [{ id: "p_prompt" }],
+      solution: [
+        { id: "s_first" },
+        { type: "boxBlock", styleId: "itembox", blocks: [{ type: "paragraph", children: [{ text: "増減表で極値を調べる" }] }] },
+        { id: "s_last" },
+      ],
+    });
+    expect(() => parseSigmaDocument(session.draftDocument)).not.toThrow();
+  });
+
+  it("keeps boxBlock out of a problem's lead", () => {
+    const session = createSigmaDocAgentSession({
+      document: createDocument([{
+        type: "problem",
+        id: "problem1",
+        tags: [],
+        lead: [paragraph("p_lead", "導入")],
+        prompt: [paragraph("p_prompt", "問題文")],
+        solution: [],
+        hints: []
+      }]),
+      selectedId: "p_lead",
+    });
+    const box = { type: "boxBlock", styleId: "fancybox", blocks: [{ type: "paragraph", text: "本文" }] };
+
+    const inserted = executeSigmaDocAgentDraftTool(session, "draft_insert_body_content", { targetId: "p_lead", area: "lead", blocks: [box] });
+    expect(inserted.ok).toBe(false);
+    expect(inserted.message).toMatch(/問題の見出し（lead）には囲み（boxBlock）を入れられません/);
+
+    const updated = executeSigmaDocAgentDraftTool(session, "draft_update_problem_content", { targetId: "problem1", lead: [box] });
+    expect(updated.ok).toBe(false);
+    expect(updated.message).toMatch(/問題の見出し（lead）には段落・見出し・リストを指定してください/);
+  });
+
+  it("puts an answer box in a solution through edit_problem's update", () => {
+    const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+    const created = executeSigmaDocAgentDraftTool(session, "draft_create_problem_content", {
+      targetId: "p_1",
+      prompt: { text: "最大値を求めよ。" },
+      solution: { text: "増減表より" },
+    });
+    expect(created.ok).toBe(true);
+    const [problemId] = created.changedIds;
+
+    const result = executeSigmaDocAgentDraftTool(session, "draft_update_problem_content", {
+      targetId: problemId,
+      solution: [
+        { type: "paragraph", text: "増減表より" },
+        { type: "boxBlock", styleId: "itembox", title: "答", blocks: [{ type: "paragraph", text: "最大値 4" }] },
+      ],
+    });
+
+    expect(result.ok).toBe(true);
+    const problem = session.draftDocument.content.find((block) => block.id === problemId);
+    expect(problem).toMatchObject({
+      id: problemId,
+      solution: [{ type: "paragraph" }, { type: "boxBlock", styleId: "itembox", blocks: [{ children: [{ text: "最大値 4" }] }] }],
+    });
+    expect(() => parseSigmaDocument(session.draftDocument)).not.toThrow();
+    // The answer box is part of the solution: the student copy leaves it out, the teacher copy and answer book keep it.
+    expect(JSON.stringify(getPrintableDocument(session.draftDocument, "student"))).not.toContain("最大値 4");
+    expect(JSON.stringify(getPrintableDocument(session.draftDocument, "teacher"))).toContain("最大値 4");
+    expect(JSON.stringify(getPrintableDocument(session.draftDocument, "answerBook"))).toContain("最大値 4");
   });
 
   it("leaves a non-block anchor untouched (page/shape anchors carry no origin offset)", () => {

@@ -1475,7 +1475,8 @@ function draftInsertBodyContent(session: SigmaDocAgentSession, rawArgs: Record<s
   assertRichBlocksDoNotContainVariationTableArray(blocks);
 
   if (args.area) {
-    if (blocks.some(b => b.type === "boxBlock")) {
+    // A box (要点・答の囲み) belongs to the area it is in: in the solution it prints only where the solution does.
+    if (args.area === "lead" && blocks.some(b => b.type === "boxBlock")) {
       throw new Error(tv("tools.draftInsertBodyContent2"));
     }
     const problem = findContainingProblem(session.draftDocument, targetId);
@@ -1485,6 +1486,7 @@ function draftInsertBodyContent(session: SigmaDocAgentSession, rawArgs: Record<s
     const richBlocks = blocks as ProblemAreaBlock[];
     if (args.area !== "lead") {
       let insertionTargetId: string | null = null;
+      let placedProblem: ProblemNode | null = null;
       if (targetId !== problem.id) {
         // Confirm that the requested target belongs to the requested problem
         // area. The real proposal remains a sequence of additive insertAfter
@@ -1510,8 +1512,19 @@ function draftInsertBodyContent(session: SigmaDocAgentSession, rawArgs: Record<s
             && insertedProblem[args.area].some((block) => insertedIds.has(block.id))
           ) {
             insertionTargetId = targetId;
+            placedProblem = insertedProblem;
           }
         }
+      }
+      // An insertAfter proposal places only paragraphs, headings and lists next to a block inside a problem.
+      // A box goes in by replacing the problem with the same areas around it, so its neighbours keep their IDs.
+      if (richBlocks.some((block) => block.type === "boxBlock")) {
+        return commitOperation(session, {
+          operation: "replace",
+          summary: tv("tools.draftInsertBodyContent6", { p0: problemAreaLabel(args.area) }),
+          targetId: problem.id,
+          replacementBlock: normalizeProblemMath(placedProblem ?? { ...problem, [args.area]: [...problem[args.area], ...richBlocks] }),
+        }, [problem.id, ...blocks.map((block) => block.id)]);
       }
       insertionTargetId ??= problem[args.area].at(-1)?.id ?? null;
       if (insertionTargetId) {
@@ -1711,10 +1724,10 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
   const answerWasSpecified = args.answer !== undefined || args.answerText !== undefined || args.answerTex !== undefined;
   const answer = normalizeAnswerDefinition(args.answer, args.answerText, args.answerTex);
   const replacementSource = rewriteProblemAreas(createIdAssignment(session, args), problem, {
-    ...(args.lead === undefined ? {} : { lead: normalizeAiRichBlockList(args.lead, "ai_lead").slice(0, 1) }),
-    ...(args.prompt === undefined ? {} : { prompt: normalizeAiRichBlockList(args.prompt, "ai_prompt") }),
-    ...(args.solution === undefined ? {} : { solution: normalizeAiRichBlockList(args.solution, "ai_solution") }),
-    ...(args.hints === undefined ? {} : { hints: normalizeAiRichBlockList(args.hints, "ai_hint") }),
+    ...(args.lead === undefined ? {} : { lead: normalizeAiRichBlockList(args.lead, "ai_lead", "lead").slice(0, 1) }),
+    ...(args.prompt === undefined ? {} : { prompt: normalizeAiRichBlockList(args.prompt, "ai_prompt", "prompt") }),
+    ...(args.solution === undefined ? {} : { solution: normalizeAiRichBlockList(args.solution, "ai_solution", "solution") }),
+    ...(args.hints === undefined ? {} : { hints: normalizeAiRichBlockList(args.hints, "ai_hint", "hints") }),
   });
   if (args.pagination !== undefined) {
     const pagination = normalizePaginationInput(args.pagination);
@@ -3302,7 +3315,7 @@ export function summarizeToolBlockLight(block: EditableBlock | null | undefined)
 function createProblemNodeFromContentArgs(args: z.infer<typeof DraftCreateProblemContentArgsSchema>): ProblemNode {
   const answer = normalizeAnswerDefinition(args.answer, args.answerText, args.answerTex);
   const pagination = normalizePaginationInput(args.pagination);
-  const lead = normalizeAiRichBlockList(args.lead, "ai_problem_lead");
+  const lead = normalizeAiRichBlockList(args.lead, "ai_problem_lead", "lead");
   if (lead.length === 0 && args.title?.trim()) {
     const titleBlock = normalizeAiRichBlockInput({
       type: "heading",
@@ -3320,10 +3333,10 @@ function createProblemNodeFromContentArgs(args: z.infer<typeof DraftCreateProble
     id: createId("ai_problem"),
     tags: args.tags ?? [],
     lead,
-    prompt: normalizeAiRichBlockList(args.prompt, "ai_problem_prompt"),
+    prompt: normalizeAiRichBlockList(args.prompt, "ai_problem_prompt", "prompt"),
     ...(answer ? { answer } : {}),
-    solution: normalizeAiRichBlockList(args.solution, "ai_problem_solution"),
-    hints: normalizeAiRichBlockList(args.hints, "ai_problem_hint"),
+    solution: normalizeAiRichBlockList(args.solution, "ai_problem_solution", "solution"),
+    hints: normalizeAiRichBlockList(args.hints, "ai_problem_hint", "hints"),
     ...(pagination ? { pagination } : {}),
     ...(isRecord(args.areaLayout) ? { areaLayout: args.areaLayout as ProblemNode["areaLayout"] } : {}),
     ...(isRecord(args.numbering) ? { numbering: args.numbering as ProblemNode["numbering"] } : {}),
@@ -3360,6 +3373,7 @@ function normalizeAnswerDefinition(
 function normalizeAiRichBlockList(
   input: z.infer<typeof AiRichBlockListSchema> | undefined,
   idPrefix: string,
+  area: "lead" | "prompt" | "solution" | "hints",
 ): ProblemAreaBlock[] {
   if (input === undefined) {
     return [];
@@ -3368,7 +3382,7 @@ function normalizeAiRichBlockList(
   const blocks = Array.isArray(input) ? input : [input];
   return blocks.map((block, index) => {
     const normalized = normalizeAiRichBlockInput(block, idPrefix, index);
-    if (normalized.type === "boxBlock" || normalized.type === "layoutSection") {
+    if ((normalized.type === "boxBlock" && area === "lead") || normalized.type === "layoutSection") {
       throw new Error(tv("tools.normalizeAiRichBlockList1"));
     }
     return normalized;
