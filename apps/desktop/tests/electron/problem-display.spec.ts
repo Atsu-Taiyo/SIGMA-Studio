@@ -457,9 +457,9 @@ test("問題だけで書き出した TeX は、本文・図版・見本の PDF �
     await expect(chip(page)).toContainText("問題だけを表示中");
 
     const filtered = await exportTex(app, page, testInfo, "problem-only.zip");
-    // `\phantom` の中身は、画面のプレビューには見えない文字として残る。ZIP のファイルには残らない。
-    const preview = filtered.previewText.replace("x8675309", "x");
-    for (const text of [preview, filtered.tex, ...filtered.reference.pages, ...filtered.artwork.pages]) {
+    // `\phantom` の中身は、画面のプレビューにも ZIP のファイルにも字として残らない (同じ幅の空きになる)。
+    expect.soft(filtered.previewText).not.toContain("8675309");
+    for (const text of [filtered.previewText, filtered.tex, ...filtered.reference.pages, ...filtered.artwork.pages]) {
       expect.soft(text).not.toMatch(HIDDEN_CONTENT);
     }
     for (const text of [filtered.tex, ...filtered.reference.pages, ...filtered.artwork.pages]) expect.soft(text).not.toContain(PHANTOM_VALUE);
