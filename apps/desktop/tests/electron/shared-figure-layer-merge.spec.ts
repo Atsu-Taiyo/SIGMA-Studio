@@ -1,3 +1,4 @@
+import { closeRunningFigureFixture } from "./close-running-figure-fixture";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -177,7 +178,7 @@ async function seed(device: Device, endpoint: string) {
     return safeStorage.encryptString(JSON.stringify(tokens)).toString("base64");
   }, { access_token: `fixture-${device.actorId}`, refresh_token: "fixture", expires_at: Math.floor(Date.now() / 1000) + 3600,
     expires_in: 3600, user: { id: device.actorId } });
-  await device.app!.close();
+  await closeRunningFigureFixture(device.app!);
   device.app = undefined;
   return { ...seeded, encrypted };
 }
@@ -235,7 +236,7 @@ async function withTwoDevices(run: (a: Page, b: Page, relay: Relay) => Promise<v
     await expect.poll(() => relay.connected(), { timeout: 30_000 }).toBe(2);
     await run(a, b, relay);
   } finally {
-    await Promise.all(devices.map((device) => device.app?.close().catch(() => {})));
+    await Promise.all(devices.map((device) => device.app && closeRunningFigureFixture(device.app).catch(() => {})));
     await relay.close();
     await Promise.all(devices.map((device) => rm(device.profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {})));
   }

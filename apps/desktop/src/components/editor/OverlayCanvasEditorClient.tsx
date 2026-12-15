@@ -1662,9 +1662,8 @@ export default function OverlayCanvasEditorClient({
   const canPlace = writable && !!placementMetrics && selectedShapes.length > 0 && !selectionChromeHidden
     && !selectionIsGraphCropping && !selectionIsGraph3DEditing && !selectionImageCropShape
     && canPlaceSelection(shapes, selectedShapes, editPolicyLockedShapeIds);
-  useEffect(() => {
-    if (!canPlace) setPlacementOpen(false);
-  }, [canPlace]);
+  // A deleted or newly locked selection must not reopen the dialog on the next click.
+  if (placementOpen && !canPlace) setPlacementOpen(false);
   const contextMenuSelectionCount = contextMenu ? selectedShapes.length : 0;
   const { convertSvg, svgConversionMessage } = useSvgConversion({
     documentId, shapesRef, assetsRef, extensionsRef, editPolicyLockedShapeIdsRef, explicitlySavedShapeStatesRef,

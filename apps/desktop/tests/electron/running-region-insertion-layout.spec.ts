@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type Locator, type Page } from "@playwright/test";
+import { closeRunningFigureFixture } from "./close-running-figure-fixture";
 import { MM_TO_PX } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 
@@ -34,7 +35,7 @@ async function openMaterial(title = "とても長い教材名".repeat(20)) {
   await page.locator(".startup-splash").waitFor({ state: "hidden" });
   const saved = () => page.evaluate((id) => window.desktopAPI!.storage.loadDocument(id), created.file.fileId);
   return { app, page, saved, cleanup: async () => {
-    await app.close();
+    await closeRunningFigureFixture(app);
     rmSync(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
   } };
 }
