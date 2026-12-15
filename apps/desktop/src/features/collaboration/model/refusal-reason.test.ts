@@ -1,10 +1,12 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript-compiler-api";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { SigmaDocumentSchema } from "@/lib/sigma-doc-schema";
 import { AiEditSessionDraftSchema } from "@/lib/ai/sigma-doc-edit-schema";
+import { parseTypeScriptSource } from "../../../../tests/helpers/source-dependencies";
 import {
   readRefusalCode,
   readRefusalReason,
@@ -24,6 +26,21 @@ const src = fileURLToPath(new URL("../../..", import.meta.url));
 /** The app's own sources under `dir` (tests left out). */
 const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
   entry.isDirectory() ? sources(path.join(dir, entry.name)) : /\.tsx?$/.test(entry.name) && !/\.test\./.test(entry.name) ? [path.join(dir, entry.name)] : []);
+
+function arrayMembershipStrings(source: string): string[] {
+  const strings: string[] = [];
+  function visit(node: ts.Node) {
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "includes" && ts.isArrayLiteralExpression(node.expression.expression)) {
+      for (const element of node.expression.expression.elements) {
+        if (ts.isStringLiteralLike(element)) strings.push(element.text);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(parseTypeScriptSource(source));
+  return strings;
+}
 
 describe("a refusal's reason as this app shows and logs it", () => {
   it("keeps the reasons the server writes, without their function names", () => {
@@ -121,6 +138,19 @@ describe("the lists this app reads a reason with", () => {
 });
 
 describe("a refusal's code as this app shows and logs it", () => {
+  it("finds literal refusal codes in membership checks without mistaking identifier names for strings", () => {
+    const source = `
+      [DEFAULT_BODY_FONT_FAMILY, DEFAULT_SERIF_BODY_FONT_FAMILY, TEX_BODY_FONT_FAMILY].includes(family);
+      [
+        "MISSING_ASSET",
+        RECOVERY_REQUIRED,
+        'NEW_SERVER_CODE',
+      ].includes(error.message);
+      // ["COMMENT_ONLY"].includes(error.message);
+    `;
+    expect(arrayMembershipStrings(source)).toEqual(["MISSING_ASSET", "NEW_SERVER_CODE"]);
+  });
+
   it("keeps a code this app knows and writes the HTTP status for any other", () => {
     expect(readRefusalCode("INVALID_REQUEST", 400)).toBe("INVALID_REQUEST");
     expect(readRefusalCode("ACCESS_DENIED", 403)).toBe("ACCESS_DENIED");
@@ -149,15 +179,18 @@ describe("a refusal's code as this app shows and logs it", () => {
       /"([^"\n]*)"\s*(?:===|!==)/g,
       /includes\(\s*"([^"\n]*)"\s*\)/g, // message.includes("CODE")
       /case\s+"([^"\n]*)"/g,
-      /\[([^\]\n]*)\]\s*\.includes\(/g, // ["CODE", …].includes(message)
       /\/((?:[^/\n\\]|\\.)+)\/[a-z]*\.test\(/g, // /CODE|OTHER/.test(message)
     ];
     const read = new Set<string>();
+    const addWords = (value: string) => {
+      for (const word of value.matchAll(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g)) read.add(word[0]);
+    };
     for (const file of readers) {
       const text = readFileSync(file, "utf8");
       for (const pattern of compared) for (const match of text.matchAll(pattern))
         // A regex escape glued to a code (`/\bAGENT_TOKEN_LIMIT\b/`) would hide it from the word boundary.
-        for (const word of match[1].replace(/\\[A-Za-z]/g, " ").matchAll(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g)) read.add(word[0]);
+        addWords(match[1].replace(/\\[A-Za-z]/g, " "));
+      if (text.includes("includes")) arrayMembershipStrings(text).forEach(addWords);
     }
     // Codes the app raises itself, anywhere.
     const raised = new Set([...sources(src), ...sources(path.join(src, "../electron"))].flatMap((file) => [
