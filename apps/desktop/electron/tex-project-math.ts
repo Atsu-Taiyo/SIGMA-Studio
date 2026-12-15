@@ -307,9 +307,6 @@ function draws(argument: { tokens: readonly Token[] } | null): boolean {
   return false;
 }
 
-/** With one of these in the label of an `\overset`, or in a `\mathbb`, the editor draws nothing of the formula. */
-const UNDRAWN_IN_LABELS: ReadonlySet<string> = new Set(["not", "longleftarrow", "longrightarrow", "longleftrightarrow"]);
-
 /**
  * Whether the editor draws all that TeX states for `tex`, a formula without document macros. The cases
  * come from comparing the two for every entry of TEX_MATH_COMMANDS.
@@ -318,7 +315,6 @@ function drawnInFull(tex: string): boolean {
   const tokens = tokenize(tex);
   return tokens.every(({ word, begin }, index) => {
     const first = word || begin === "array" ? readArgument(tokens, index + 1) : null;
-    if ((word === "overset" || word === "underset" || word === "mathbb") && first?.tokens.some(token => UNDRAWN_IN_LABELS.has(token.word ?? ""))) return false;
     // Without a base the label is not drawn.
     if (word === "overset" || word === "underset") return !!first && draws(readArgument(tokens, first.end));
     // These leave the room of their argument.

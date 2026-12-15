@@ -251,7 +251,7 @@ describe("executable math in an editable TeX project", () => {
         // The color, the size and the limits would differ from the editor's.
         raw`\red x`, raw`\paint{x}+y`, raw`\small x`, raw`\displaystyle\op_{k}^{n}`,
         // Invisible, so the text would be the only place that states it, also where the formula has no macro.
-        raw`\phantom{42}`, raw`x+\hphantom{42}`, raw`\vphantom{42}\two`, raw`x+\overset{42}{}`, raw`\overset{\not}{42}`, raw`\mathbb{\longrightarrow}42`, raw`\phantom{\two}`, raw`\hphantom{\two}`, raw`\vphantom{x\two}`, raw`\phantom{1}\phantom{\two}`,
+        raw`\phantom{42}`, raw`x+\hphantom{42}`, raw`\vphantom{42}\two`, raw`x+\overset{42}{}`, raw`\phantom{\two}`, raw`\hphantom{\two}`, raw`\vphantom{x\two}`, raw`\phantom{1}\phantom{\two}`,
         // The editor drops \two with the argument it belongs to there, and TeX typesets it.
         raw`\blankbox\id\two`, raw`\blankbox\sqrt{\two}`, raw`\first{x}^{\two}`, raw`\three{a} {\two} {c}`, raw`\first{h}\id{\two}`, raw`\nest`, raw`\twice{x}`,
         raw`\blankbox{}{\two}`, raw`\first{x}{}\two`, raw`\first{\three{a}{}{c}}{y}\two`,
@@ -259,16 +259,19 @@ describe("executable math in an editable TeX project", () => {
         raw`\blankbox\two`, raw`\blankbox {\two}`, raw`\first x{\two}`,
         // The editor draws nothing of \two here.
         raw`x+\overset{\two}{}`, raw`\underset{\two}{ }`, raw`\overset{\two}{\nil}`, raw`\over{\two}{\,}`, raw`\overset{\two}{\boxed{\color{red}}}`, raw`\overset{\vv{}}{\two}`,
-        raw`\overset{\overset{x}{\not}}{\two}`,
         raw`\operatorname{}^{\two}`, raw`\operatorname*{\nil}_{\two}`, raw`\cfrac[\k]{1}{2}`, raw`\smash[\k]{x}`, raw`\begin{array}{|}\two\end{array}`,
         // It takes what follows for the empty argument of its own frames, and may lose the rest.
         raw`\doubleboxed{}=\two`, raw`\frac{\kyoutsuuchoice{}}{\two}`, raw`^{\kyoutsuuchoice{}}\vv{\two\doubleboxed{}}`,
         raw`\substack{x}\underbrace{x}_{\two}^{y}`, raw`\underbrace{x}_{\two}'`,
+        // `\not` alone is not counted as drawing, so the label set over it is kept as drawn.
+        raw`\overset{\overset{x}{\not}}{\two}`,
       ]) expect(expanded(source), source).toBeNull();
       for (const source of [
         raw`\blankbox{\two}`, raw`\first{x}{\two}`, raw`\three{a}{\two}{c}`, raw`\over{\two}{\va}`, raw`\overset{\two}{=}`, raw`\underset{\two}{\sum}`, raw`\overset{\frown}{\mathrm{AB}}+\two`,
         raw`\underset{x\to0}{\lim}\two`, raw`\overset{f}{\rightarrow}\va`, raw`\overset{(1)}{\iff}\two`, raw`\underset{x}{\max}\two`, raw`\overset{(1)}{\leq}\two`, raw`\overset{(1)}{\not=}\two`,
         raw`\underset{\two}{\boxed{\quad}}`, raw`\two\doubleboxed{}`, raw`\vv {\two}`,
+        // The editor draws a long arrow or `\not` in a label too, with the rest of the formula (item 402).
+        raw`\overset{\not}{\two}`, raw`\mathbb{\longrightarrow}\two`, raw`\overset{\longrightarrow}{AB}+\two`,
         raw`\operatorname{ab}^{\two}`, raw`\operatorname*{ab}_{\two}`, raw`\cfrac{1}{\two}`, raw`\smash{\two}`, raw`\underbrace{x}_{\two}`, raw`\begin{array}{|c|}\two\end{array}`, raw`\vv{\two}`,
       ]) expect(expanded(source), source).not.toBeNull();
       for (const sample of TEX_MATH_SAMPLES) expect(expanded(sample), sample).toBe(sample.includes("phantom{") ? null : math.formula(sample));
