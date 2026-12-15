@@ -126,6 +126,8 @@ interface MaterialEditSurfaceProps {
   saving?: boolean;
   formatTarget: string;
   onContentChange: (content: MaterialContent) => void;
+  /** The figures still waiting for a picture. The save waits for them (`waitForGraph3DPictures`). */
+  graph3DPictureRequests: Graph3DPictureRequests;
 }
 
 type MaterialContentSegment =
@@ -143,6 +145,7 @@ export function MaterialEditSurface({
   saving = false,
   formatTarget,
   onContentChange,
+  graph3DPictureRequests,
 }: MaterialEditSurfaceProps) {
   const t = useT("workspace");
 
@@ -160,8 +163,6 @@ export function MaterialEditSurface({
   const [overlayImageRequest, setOverlayImageRequest] = useState<OverlayImageRequest | null>(null);
   const [overlayActionRequest, setOverlayActionRequest] = useState<OverlayActionRequest | null>(null);
   const [selectPointRequest, setSelectPointRequest] = useState<OverlaySelectPointRequest | null>(null);
-  // The side panel edits a figure past its canvas, which still has to take the picture.
-  const [graph3DPictureRequests] = useState<Graph3DPictureRequests>(() => new Map());
   const overlayRequestIdRef = useRef(0);
   const contentLayerRef = useRef<HTMLDivElement | null>(null);
   const [contentLayerSize, setContentLayerSize] = useState({ width: DEFAULT_MATERIAL_CANVAS_WIDTH, height: 0 });

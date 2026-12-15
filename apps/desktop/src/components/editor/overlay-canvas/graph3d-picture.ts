@@ -175,6 +175,32 @@ export function placeGraph3DPicture({ w, h }: Size, picture: Size): Size & { x: 
  */
 export type Graph3DPictureRequests = Map<OverlayShapeId, OverlayGraph3DShape>;
 
+/** Whether a figure of `snapshot` still waits for a picture of it, as it is now. */
+export function isGraph3DPictureOwed(requests: Graph3DPictureRequests, snapshot: OverlaySnapshot | undefined): boolean {
+  return [...requests.values()].some((requested) => {
+    const figure = snapshot && findFigure(snapshot, requested.id);
+    return figure !== undefined && isSameGraph3DFigure(requested, figure);
+  });
+}
+
+/**
+ * Waits until no figure of `read()` waits for a picture of it any more: the canvas that draws it answers the
+ * request (a moving figure takes seconds). False when `limitMs` passed first. For a save that would otherwise
+ * keep the picture from before the change.
+ */
+export async function waitForGraph3DPictures(
+  requests: Graph3DPictureRequests,
+  read: () => OverlaySnapshot | undefined,
+  { limitMs = 15_000, intervalMs = 100 }: { limitMs?: number; intervalMs?: number } = {},
+): Promise<boolean> {
+  const until = Date.now() + limitMs;
+  while (isGraph3DPictureOwed(requests, read())) {
+    if (Date.now() >= until) return false;
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+  return true;
+}
+
 /** Whether both are the same figure in the same box, wherever on the page. */
 export function isSameGraph3DFigure(one: OverlayGraph3DShape, other: OverlayGraph3DShape): boolean {
   return one.id === other.id && one.props.w === other.props.w && one.props.h === other.props.h && hasSameSpec(one, other);
