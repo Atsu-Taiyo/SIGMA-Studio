@@ -119,6 +119,37 @@ it("updates and aligns shapes", async () => {
   await write("align_shapes", { shapeIds: [a.id, b.id], mode: "left" });
 });
 
+it("puts two independent problems between full-width blocks and keeps them editable by ID", async () => {
+  const titleId = (await read()).content[0].id;
+  const start = await write("edit_text", { edit: { action: "update", blockId: titleId, text: "演習" } });
+  const add = (question: string) => write("edit_problem", { edit: {
+    action: "create", targetId: "END_OF_DOCUMENT", prompt: [question], solution: ["元の解説"], hints: ["方針"], answerText: "答",
+  } });
+  await add("問甲");
+  const pair = await add("問乙");
+  const [left, right] = pair.content.filter((block: { type: string }) => block.type === "problem");
+  const end = await write("edit_text", { edit: { action: "update", blockId: pair.content.at(-1).id, text: "振り返り" } });
+  const columns = await write("update_column_layout", {
+    scope: "blocks", blockIds: [left.id, right.id], columnCount: 2, columnGapMm: 8,
+  });
+  const [title, section, after] = columns.content;
+  expect(title).toEqual(start.content[0]);
+  expect(after).toEqual(end.content.at(-1));
+  expect(section).toMatchObject({
+    type: "layoutSection", layout: { columnCount: 2, columnGapMm: 8 },
+    children: [{ blocks: expect.arrayContaining([left]) }, { blocks: expect.arrayContaining([right]) }],
+  });
+  expect(section.layout.columnStartIds).toEqual(section.children.map((child: { id: string }) => child.id));
+  const changed = await write("edit_problem", { edit: {
+    action: "update", targetId: right.id, solution: [{ id: right.solution[0].id, type: "paragraph", text: "別解" }],
+  } });
+  const [a, b] = changed.content[1].children;
+  expect(a.blocks[0]).toEqual(left);
+  expect(b.blocks[0]).toEqual({ ...right, solution: [{ ...right.solution[0], children: [{ type: "text", text: "別解" }] }] });
+  const unwrapped = await write("update_column_layout", { scope: "section", sectionId: section.id, unwrap: true });
+  expect(unwrapped.content).toEqual(end.content.map((block: { id: string }) => block.id === right.id ? b.blocks[0] : block));
+});
+
 it("updates a table and graph", async () => {
   const targetId = (await read()).content[0].id;
   const table = await write("insert_table", { targetId, kind: "plain", cells: [["a", "b"], ["1", "2"]] });

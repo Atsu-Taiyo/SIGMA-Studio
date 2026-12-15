@@ -13,6 +13,9 @@ import {
   type AiEditDraft,
 } from "@/lib/ai/sigma-doc-edit-schema";
 import type { OverlayAsset, OverlayShape, OverlayTableShape } from "@/features/document";
+import { resolveTextFlowBlockRangeIds } from "@/lib/document-tree";
+import { getPrintableDocument } from "@/lib/print-renderer";
+import { getProblemNumberMap } from "@/lib/problem-numbering";
 import { MIN_PAGE_BODY_HEIGHT_MM, ensurePageLayout, getDefaultPageLayout } from "@/lib/page-layout";
 import { getWriteIssues, parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import type { Graph2DSpec, SigmaBlock, SigmaDocument } from "@/types/sigma-doc";
@@ -1505,6 +1508,40 @@ describe("applySigmaDocMutationOp", () => {
       children: [{ id: "p_1" }, { id: "p_2" }],
     });
     expect(nextDocument.content[1]?.id).toBe("p_3");
+  });
+
+  it("keeps semantic problems and the print boundary in document order when wrapping columns", () => {
+    const problem = (id: string) => ({
+      type: "problem" as const, id, tags: [], lead: [], hints: [],
+      prompt: [{ type: "paragraph" as const, id: id + "_q", children: [{ type: "text" as const, text: "設問" + id }] }],
+      solution: [{ type: "paragraph" as const, id: id + "_s", children: [{ type: "text" as const, text: "解説" + id }] }],
+    });
+    const [left, right] = [problem("left"), problem("right")];
+    const op = { operation: "wrapBlocksInColumns" as const, summary: "左右に並べます。", blockIds: ["left", "right"], columnCount: 2 };
+    const source = createDocument([left, right]);
+    expect(resolveTextFlowBlockRangeIds(source, "left", "right")).toEqual(op.blockIds);
+    const { nextDocument } = applySigmaDocMutationOp(source, op);
+    expect(Array.from(getProblemNumberMap(nextDocument.content))).toEqual([["left", 1], ["right", 2]]);
+    const printed = (profile: "student" | "teacher" | "answerBook") => JSON.stringify(getPrintableDocument(nextDocument, profile).content);
+    expect(printed("student")).toMatch(/設問left.*設問right/);
+    expect(printed("student")).not.toContain("解説");
+    expect(printed("teacher")).toMatch(/設問left.*解説left.*設問right.*解説right/);
+    expect(printed("answerBook")).toMatch(/解説left.*解説right/);
+    expect(() => applySigmaDocMutationOp(source, { ...op, blockIds: ["right", "left"] })).toThrow();
+    expect(() => applySigmaDocMutationOp(createDocument([left, problem("middle"), right]), op)).toThrow();
+    expect(() => applySigmaDocMutationOp(createDocument([left, { type: "paragraph", id: "note",
+      children: [{ type: "text", text: "本文" }] }, right]), op)).toThrow();
+    const section = nextDocument.content[0];
+    const restored = applySigmaDocMutationOp(nextDocument, { operation: "updateLayoutSection", summary: "段組解除",
+      sectionId: section.id, unwrap: true });
+    expect(restored.nextDocument.content).toEqual(source.content);
+
+    if (section.type !== "layoutSection" || section.children[0].type !== "boxBlock") throw new Error("Missing column");
+    const customized = section.children[0];
+    customized.title = [{ type: "text", text: "発展" }];
+    const edited = applySigmaDocMutationOp(nextDocument, { operation: "updateLayoutSection", summary: "段組解除",
+      sectionId: section.id, unwrap: true });
+    expect(edited.nextDocument.content).toEqual([customized, right]);
   });
 
   it("rejects non-contiguous blocks when wrapping in columns", () => {
