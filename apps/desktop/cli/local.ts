@@ -6,7 +6,7 @@ import path from "node:path";
 import { z } from "zod";
 import { pruneUnusedDocumentOverlayAssets, type SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
-import { scanLocalDirectory, type LocalSkippedEntry } from "./local-files";
+import { scanLocalDirectory, type LocalDirectoryScan, type LocalSkippedEntry } from "./local-files";
 import { organizeLocal } from "./local-organize";
 import { fitDocument, formulaWarnings, inspectDocument, insertImage, localMaterial } from "./local-layout";
 import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
@@ -24,6 +24,7 @@ import { createSigmaDocMcpServer } from "../mcp/sigma-doc-mcp-server-core";
 import { PROPOSAL_GUIDANCE } from "../mcp/sigma-doc-mcp-app-tools";
 import { toolFailure, withToolErrorHandling } from "../mcp/sigma-doc-mcp-response";
 import { AgentCliError } from "./agent-client";
+import { consistencyRules, inspectConsistency, type ConsistencyIssue } from "./consistency";
 import { assertNothingLost, lostFields } from "./document-loss";
 import { applyCliDraftToDocument } from "./draft";
 import { interruptible } from "./interruption";
@@ -33,13 +34,15 @@ import { describeFailure } from "./server-failure";
 import { isPublicDocumentTool, readFormattingNote } from "./shared-tools";
 
 export const localHelp = {
-  usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local tools [name] | local list <directory> [--recursive] | local search <directory> <query> [--recursive] [--scope all|problems] | local organize <root> mkdir|rename|move|copy|delete <source> [destination] [--dry-run] [--yes]",
-  summary: "手元の .sigma を開きます。ログインは不要です。local list と local search は指定したディレクトリの .sigma だけを読み、リンクをたどりません。search は題名・本文・問題を検索し、--scope problems で問題だけに絞れます。local organize は指定したフォルダの中で .sigma の整理（mkdir・rename・move・copy・delete）を行います。source と destination はフォルダからの相対パスで、リンクはたどりません。move と copy は既存の項目を上書きせず、delete は --yes を付けるまで削除しません。--dry-run は変更内容と衝突だけを確認します。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補、check --paper の missingGlyphs は□のまま残った文字です。これらだけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
+  usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local tools [name] | local list <directory> [--recursive] | local search <directory> <query> [--recursive] [--scope all|problems] | local lint <file.sigma|directory> [--recursive] [--input-file rules.json] | local organize <root> mkdir|rename|move|copy|delete <source> [destination] [--dry-run] [--yes]",
+  summary: "手元の .sigma を開きます。ログインは不要です。local list と local search は指定したディレクトリの .sigma だけを読み、リンクをたどりません。search は題名・本文・問題を検索し、--scope problems で問題だけに絞れます。local organize は指定したフォルダの中で .sigma の整理（mkdir・rename・move・copy・delete）を行います。source と destination はフォルダからの相対パスで、リンクはたどりません。move と copy は既存の項目を上書きせず、delete は --yes を付けるまで削除しません。--dry-run は変更内容と衝突だけを確認します。local lint は .sigma または指定したディレクトリの .sigma を読み取り専用で検査し、ログインも書き込みも行いません。--input-file で consistencyRules 形式のルールを指定でき、既定のルール要約・例外・各ファイルの識別子と相対パス・問題とブロックの ID・期待値と実際値・変わらない revision・検査を飛ばしたファイルを返します。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補、check --paper の missingGlyphs は□のまま残った文字です。これらだけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
   examples: [
     "node sigma.cjs local create a.sigma --title 二次関数",
     "node sigma.cjs local create b.sigma --input-file document.json",
     "node sigma.cjs local list lessons --recursive",
     'node sigma.cjs local search lessons "二次関数" --recursive --scope problems',
+    "node sigma.cjs local lint a.sigma",
+    "node sigma.cjs local lint lessons --recursive --input-file rules.json",
     "node sigma.cjs local read a.sigma --full",
     "node sigma.cjs local tools insert_content",
     ...(chemicalInsertionEnabled() ? [
@@ -132,6 +135,98 @@ async function scanLocalInput(name: string, recursive: boolean) {
   }
 }
 
+type ConsistencyRules = z.output<typeof consistencyRules>;
+
+async function loadConsistencyRules(inputFile: string | undefined): Promise<ConsistencyRules> {
+  if (inputFile === undefined) return consistencyRules.parse({});
+  if (!inputFile.trim()) throw new AgentCliError("INVALID_INPUT", "--input-file にルールファイルを指定してください。", help);
+  let candidate: unknown;
+  try {
+    candidate = JSON.parse(await readFile(path.resolve(inputFile), "utf8"));
+  } catch {
+    throw new AgentCliError("INVALID_INPUT", "ルールファイルを読み込めませんでした。", "JSON ファイルのパスと内容を確認してください。");
+  }
+  try {
+    return consistencyRules.parse(candidate);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      throw new AgentCliError(
+        "INVALID_INPUT",
+        `ルールファイルの形式が正しくありません: ${error.issues.map(issue => `${issue.path.join(".") || "(root)"}: ${issue.message}`).join("; ")}`,
+        "local lint のルールは consistencyRules の形式で記述してください。",
+      );
+    }
+    throw new AgentCliError("INVALID_INPUT", "ルールファイルを読み込めませんでした。", "JSON ファイルのパスと内容を確認してください。");
+  }
+}
+
+function consistencyRuleSummary(rules: ConsistencyRules) {
+  return {
+    terms: rules.terms.length,
+    notation: rules.notation.length,
+    headingFrames: rules.headingFrames.enabled,
+    problemFramePadding: rules.problemFramePadding.enabled,
+    mathTypeface: rules.mathTypeface.enabled,
+    policyPlacement: rules.policyPlacement.enabled,
+    whitespaceReferences: rules.whitespaceReferences,
+    ironRuleLinks: rules.ironRuleLinks.enabled,
+    solutionEndMarker: rules.endMarker.enabled,
+    exceptions: rules.exceptions.length,
+  };
+}
+
+function countIssuesByRule(issues: ConsistencyIssue[]) {
+  const totals: Record<string, number> = {};
+  for (const issue of issues) totals[issue.rule] = (totals[issue.rule] ?? 0) + 1;
+  return totals;
+}
+
+function lintFile(relativePath: string, readPath: string, document: SigmaDocument, rules: ConsistencyRules) {
+  const info = metadata(readPath, document);
+  const issues: ConsistencyIssue[] = inspectConsistency(document, rules);
+  return {
+    relativePath,
+    readPath,
+    ...info,
+    file: info,
+    revisionBefore: info.revision,
+    revisionAfter: info.revision,
+    unchanged: true as const,
+    issueCount: issues.length,
+    issuesByRule: countIssuesByRule(issues),
+    issues,
+  };
+}
+
+function lintLocalScan(scan: LocalDirectoryScan, rules: ConsistencyRules): Result {
+  const files = scan.files.map(({ relativePath, readPath, document }) => lintFile(relativePath, readPath, document, rules));
+  const issueCount = files.reduce((total, file) => total + file.issueCount, 0);
+  const issuesByRule = files.reduce<Record<string, number>>((totals, file) => {
+    for (const [rule, count] of Object.entries(file.issuesByRule)) totals[rule] = (totals[rule] ?? 0) + count;
+    return totals;
+  }, {});
+  return {
+    output: { ok: true, data: {
+      directory: scan.directory,
+      recursive: scan.recursive,
+      rules,
+      ruleSummary: consistencyRuleSummary(rules),
+      exceptions: rules.exceptions,
+      count: files.length,
+      issueCount,
+      issuesByRule,
+      files,
+      counts: {
+        files: files.length,
+        issues: issueCount,
+        filesWithIssues: files.filter(file => file.issueCount > 0).length,
+        ...skippedCounts(scan.skipped),
+      },
+      skipped: scan.skipped,
+    } },
+  };
+}
+
 async function listLocalFiles(name: string, recursive: boolean): Promise<Result> {
   const scan = await scanLocalInput(name, recursive);
   const files = scan.files.map(({ relativePath, readPath, document }) => ({
@@ -212,6 +307,25 @@ async function save(file: string, document: SigmaDocument, signal: AbortSignal, 
 
 export async function runLocal([verb, name, detail, ...rest]: string[], options: Options, profile: PrintOutputProfile, runClient: RunClient): Promise<Result> {
   const invalid = () => { throw new AgentCliError("INVALID_INPUT", localHelp.usage, help); };
+  let lintRules: ConsistencyRules | undefined;
+  if (verb === "lint") {
+    if (!name?.trim() || detail !== undefined || rest.length ||
+        Object.entries(options).some(([key, value]) => value !== undefined && key !== "recursive" && key !== "input-file")) return invalid();
+    const resolved = path.resolve(name);
+    let info;
+    try {
+      info = await lstat(resolved);
+    } catch {
+      throw new AgentCliError("INVALID_INPUT", "指定したファイルまたはディレクトリを読み取れません。", help);
+    }
+    if (info.isDirectory()) {
+      lintRules = await loadConsistencyRules(options["input-file"]);
+      const scan = await scanLocalInput(resolved, options.recursive === true);
+      return lintLocalScan(scan, lintRules);
+    }
+    if (info.isSymbolicLink() || !info.isFile() || !/\.sigma$/i.test(name)) return invalid();
+    lintRules = await loadConsistencyRules(options["input-file"]);
+  }
   if (verb === "list" || verb === "search") {
     if (rest.length || options["draft-out"] !== undefined || options["dry-run"] === true ||
         options.from !== undefined || options.parent !== undefined || options["operation-id"] !== undefined ||
@@ -240,7 +354,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     });
     return { output: { ok: true, data } };
   }
-  if (options.recursive || options.scope !== undefined ||
+  if ((options.recursive && verb !== "lint") || options.scope !== undefined ||
       rest.length || options["draft-out"] !== undefined || (verb !== "call" && options["dry-run"]) ||
       options.from !== undefined || options.parent !== undefined || options["operation-id"] !== undefined ||
       (verb !== "preview" && (options.pdf !== undefined || options["png-dir"] !== undefined)) ||
@@ -249,9 +363,10 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       (verb !== "create" && options.title !== undefined) ||
       (options["allow-loss"] && !["create", "call", "fit", "image"].includes(verb)) ||
       (verb !== "check" && options.paper) || (verb !== "preview" && (options["flow-width"] || options["compare-dir"])) ||
-      (!["call", "create", "image"].includes(verb) && (options.input !== undefined || options["input-file"] !== undefined))) return invalid();
+      (!["call", "create", "image"].includes(verb) && options.input !== undefined) ||
+      (!["call", "create", "image", "lint"].includes(verb) && options["input-file"] !== undefined)) return invalid();
   if (verb === "tools" && !detail) return withLocalServer(runClient, options, verb, name ? [name] : []);
-  if (!name || !/\.sigma$/i.test(name) || !["read", "call", "create", "pdf", "preview", "check", "fit", "image"].includes(verb)
+  if (!name || !/\.sigma$/i.test(name) || !["read", "call", "create", "pdf", "preview", "check", "fit", "image", "lint"].includes(verb)
       || Boolean(detail) !== ["call", "pdf", "image"].includes(verb)) return invalid();
   const file = path.resolve(name);
   const create = verb === "create";
@@ -306,6 +421,38 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
   };
   if (create || verb === "fit" || verb === "image") checkLoss();
   const info = metadata(file, document);
+  if (verb === "lint") {
+    if (!lintRules) return invalid();
+    const relativePath = path.basename(file);
+    const entry = lintFile(relativePath, file, document, lintRules);
+    const issues = entry.issues;
+    const counts = {
+      files: 1,
+      issues: issues.length,
+      filesWithIssues: issues.length ? 1 : 0,
+      ...skippedCounts([]),
+    };
+    const data = withLoss({
+      file: info,
+      ...info,
+      relativePath,
+      readPath: file,
+      rules: lintRules,
+      ruleSummary: consistencyRuleSummary(lintRules),
+      exceptions: lintRules.exceptions,
+      count: 1,
+      issueCount: issues.length,
+      issuesByRule: entry.issuesByRule,
+      revisionBefore: info.revision,
+      revisionAfter: info.revision,
+      unchanged: true,
+      issues,
+      files: [entry],
+      counts,
+      skipped: [],
+    });
+    return { output: { ok: true, data } };
+  }
   if (verb === "fit" || verb === "image") {
     if (String(info.revision) !== options.revision) throw new AgentCliError("REVISION_MISMATCH", "--revision に直前の版を指定してください。", reread);
     return interruptible(async signal => {
