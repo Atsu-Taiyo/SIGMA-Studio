@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { pruneUnusedDocumentOverlayAssets, type SigmaDocument } from "@/features/document";
-import { createBlankDocument } from "@/lib/blank-document";
+import { createLocalDocument } from "./local-create";
 import { fitDocument, formulaWarnings, inspectDocument, insertImage, localMaterial } from "./local-layout";
 import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
 import { AiEditSessionDraftSchema } from "@/lib/ai/sigma-doc-edit-schema";
@@ -32,9 +32,14 @@ import { isPublicDocumentTool, readFormattingNote } from "./shared-tools";
 export const localHelp = {
   usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local tools [name]",
   summary: "手元の .sigma を開きます。ログインは不要です。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補、check --paper の missingGlyphs は□のまま残った文字です。これらだけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
+  create: "local create <file.sigma> [--title 教材名] [--paper-size A3|A4|A5|B4|B5|幅x高さ（mm）] [--template classroom-thirds（縦・上中下）|classroom-columns（横・左右3段）] または --input-file <source.json>",
   examples: [
     "node sigma.cjs local create a.sigma --title 二次関数",
     "node sigma.cjs local create b.sigma --input-file document.json",
+    "node sigma.cjs local create small.sigma --paper-size A5",
+    "node sigma.cjs local create custom.sigma --paper-size 182.5x257",
+    "node sigma.cjs local create lesson.sigma --paper-size B5 --template classroom-thirds",
+    "node sigma.cjs local create answers.sigma --template classroom-columns",
     "node sigma.cjs local read a.sigma --full",
     "node sigma.cjs local tools insert_content",
     ...(chemicalInsertionEnabled() ? [
@@ -63,6 +68,8 @@ interface Options {
   input?: string;
   "input-file"?: string;
   title?: string;
+  "paper-size"?: string[];
+  template?: string[];
   yes?: boolean;
   "allow-loss"?: boolean;
   "dry-run"?: boolean;
@@ -120,7 +127,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       (verb !== "preview" && (options.pdf !== undefined || options["png-dir"] !== undefined)) ||
       (!["fit", "image"].includes(verb) && options.revision !== undefined) ||
       (verb === "image" && options["input-file"] !== undefined) ||
-      (verb !== "create" && options.title !== undefined) ||
+      (verb !== "create" && (options.title !== undefined || options["paper-size"] || options.template)) ||
       (options["allow-loss"] && !["create", "call", "fit", "image"].includes(verb)) ||
       (verb !== "check" && options.paper) || (verb !== "preview" && (options["flow-width"] || options["compare-dir"])) ||
       (!["call", "create", "image"].includes(verb) && (options.input !== undefined || options["input-file"] !== undefined))) return invalid();
@@ -136,7 +143,14 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
   try {
     if (create) {
       if (options.input !== undefined || (options.title !== undefined && options["input-file"] !== undefined)) return invalid();
-      candidate = options["input-file"] === undefined ? createBlankDocument(options.title ?? path.basename(name, path.extname(name)))
+      if ((options["paper-size"] || options.template) && options["input-file"] !== undefined) {
+        throw new AgentCliError("INVALID_INPUT", "--input-file に --paper-size や --template は併用できません。", help);
+      }
+      if ((options["paper-size"]?.length ?? 0) > 1 || (options.template?.length ?? 0) > 1) {
+        throw new AgentCliError("INVALID_INPUT", "--paper-size と --template は各1回だけ指定してください。", help);
+      }
+      candidate = options["input-file"] === undefined
+        ? createLocalDocument(options.title ?? path.basename(name, path.extname(name)), options["paper-size"]?.[0], options.template?.[0])
         : JSON.parse(await readFile(options["input-file"], "utf8"));
     } else {
       if (!(await lstat(file)).isFile()) throw new AgentCliError("INVALID_INPUT", "通常の .sigma ファイルを指定してください。", help);
