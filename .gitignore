@@ -41,6 +41,8 @@ outputs/
 .next-electron/
 .wrangler/
 .dev.vars
+# Secret-manager references kept next to .dev.vars (.env*.op is covered by .env.*)
+.dev.vars.op
 /supabase/
 /apps/collaboration/
 

@@ -56,7 +56,7 @@
     "electron:dist:mac": "pnpm --filter @sigma-studio/desktop run electron:dist:mac",
     "electron:dist:win": "pnpm --filter @sigma-studio/desktop run electron:dist:win",
     "electron:dist:store": "pnpm --filter @sigma-studio/desktop run electron:dist:store",
-    "collaboration:desktop": "node --env-file=.env.collaboration.local scripts/collaboration-desktop.mjs",
+    "collaboration:desktop": "node --env-file-if-exists=.env.collaboration.local scripts/collaboration-desktop.mjs",
     "collaboration:benchmark": "node scripts/collaboration-benchmark.mjs",
     "dependencies:check": "node scripts/check-desktop-dependencies.mjs",
     "security:audit": "node --test scripts/dependency-security.test.mjs scripts/audit-dependencies.test.mjs && node scripts/audit-dependencies.mjs",

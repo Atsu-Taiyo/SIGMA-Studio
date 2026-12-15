@@ -6,6 +6,8 @@ const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('../', import.meta.url));
 const profile = process.argv[2];
 if (!['a', 'b'].includes(profile)) throw new Error('Choose the isolated development profile: a or b');
+// The settings come from .env.collaboration.local or, without that file, from the environment.
+if (!process.env.SIGMA_COLLABORATION_URL) throw new Error('Set SIGMA_COLLABORATION_URL: .env.collaboration.local or the environment');
 const url = process.env.SIGMA_COLLABORATION_TEST_RENDERER ?? 'http://127.0.0.1:3218';
 const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
 if (!response.ok) throw new Error('Start the renderer development server first');
