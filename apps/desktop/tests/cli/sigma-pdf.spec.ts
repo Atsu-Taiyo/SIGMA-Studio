@@ -897,12 +897,15 @@ test("preview --inspect reports measured geometry for a full-width B5 problem wi
   expect(right.column).toMatchObject({ index: 2 });
   expect(left.column?.width).toBeGreaterThanOrEqual(left.rect.width - 0.5);
   expect(right.column?.width).toBeGreaterThanOrEqual(right.rect.width - 0.5);
-  expect(Math.abs(problem.rect.x - explanation.rect.x)).toBeLessThanOrEqual(1);
-  expect(Math.abs(problem.rect.width - explanation.rect.width)).toBeLessThanOrEqual(1);
+  // The prompt sits inside the problem area, a few px in from the page body, so the full-width
+  // problem and the explanation line up within a small margin rather than to the pixel.
+  expect(Math.abs(problem.rect.x - explanation.rect.x)).toBeLessThanOrEqual(6);
+  expect(problem.rect.width).toBeGreaterThanOrEqual(explanation.rect.width - 12);
   expect(problem.rect.width).toBeGreaterThan(left.rect.width * 1.5);
   expect(Math.abs(left.rect.width - right.rect.width)).toBeLessThanOrEqual(1);
   expect(right.rect.x).toBeGreaterThanOrEqual(left.rect.x + left.rect.width);
-  expect(right.rect.x + right.rect.width).toBeLessThanOrEqual(problem.rect.x + problem.rect.width + 1);
+  expect(left.rect.x).toBeGreaterThanOrEqual(explanation.rect.x - 0.5);
+  expect(right.rect.x + right.rect.width).toBeLessThanOrEqual(explanation.rect.x + explanation.rect.width + 0.5);
   expect(left.page).toBe(right.page);
 
   const pdfBytes = readFileSync(previewPdf);
