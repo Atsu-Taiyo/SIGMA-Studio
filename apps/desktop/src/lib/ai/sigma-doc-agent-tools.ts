@@ -121,6 +121,7 @@ import { readDocumentReference, referenceTargetId } from "@/lib/document-referen
 import { resolveDocumentTitle } from "@/lib/document-title";
 
 import {
+  collectBlocksById,
   collectOutline,
   findBlock,
   findContainingProblem,
@@ -1733,6 +1734,19 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
   }
   const { content: replacementBlock, notes } = carryFormatting(problem, normalizeProblemMath(replacementSource), args.discardFormatting);
   assertProblemDoesNotContainVariationTableArray(replacementBlock);
+
+  // A figure refers to the original block, not to its old position. Reordering or moving
+  // the block between problem areas is fine; losing its ID would silently hide the figure.
+  const { shapes } = normalizeOverlaySnapshot(session.draftDocument.pageLayout?.overlay?.overlaySnapshot);
+  if (shapes.length) {
+    const before = collectBlocksById([problem]);
+    const after = collectBlocksById([replacementBlock]);
+    for (const { id, anchor } of shapes) {
+      if (anchor?.type === "block" && before.has(anchor.blockId) && !after.has(anchor.blockId)) {
+        throw new Error(tv("tools.problemAnchorLost", { p0: id, p1: anchor.blockId }));
+      }
+    }
+  }
 
   return commitOperation(session, {
     operation: "replace",
@@ -3900,6 +3914,9 @@ function contentOf(item: IdentifiedValue): string {
   const byPlace = followIdReferences(item, (id) => (inside.includes(id) ? `#${inside.indexOf(id)}` : id));
   return JSON.stringify(byPlace, (key, value: unknown) => {
     if (key === "id") return undefined;
+    // normalizeInlineMathTex materializes this default on save. The unstated role in
+    // an otherwise identical run must match it for both the formula and its parent.
+    if (key === "semanticRole" && value === "expression") return undefined;
     if (key === "reference" && isRecord(value)) return `${String(value.kind)}:${referenceTargetId(String(value.id))}`;
     return isRecord(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : value;
   });
