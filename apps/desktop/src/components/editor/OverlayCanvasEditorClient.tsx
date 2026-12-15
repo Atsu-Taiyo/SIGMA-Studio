@@ -743,7 +743,9 @@ export default function OverlayCanvasEditorClient({
     saveTimeoutRef,
     pendingOverlayHistoryRef,
     pendingOverlaySaveHistoryGroupRef,
-    graph3DPictureRequests
+    graph3DPictureRequests,
+    modeRef,
+    mode,
   });
 
   const syncAnchoredShapesToRects = useCallback((

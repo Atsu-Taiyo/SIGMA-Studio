@@ -315,7 +315,7 @@ jobs:
         run: |
           pnpm --filter @sigma-studio/desktop run sigma:build --require-pdf
           pnpm --filter @sigma-studio/desktop exec playwright install --only-shell chromium
-      - name: Create, save, restart, reopen and export a material; edit and paste; save PDFs; keep a shared material; add a library problem
+      - name: Create, save, restart, reopen and export a material; edit and paste; save PDFs; keep a shared material; add a library problem; undo a drag at once
         run: >-
           pnpm --filter @sigma-studio/desktop run test:e2e:electron
           --output=test-results/user-journeys
@@ -326,6 +326,7 @@ jobs:
           tests/electron/pdf-export-failure-notice.spec.ts
           tests/electron/shared-stop-keeps-material.spec.ts
           tests/electron/problem-library-insert.spec.ts
+          tests/electron/shape-drag-undo.spec.ts
       # Playwright clears its output directory on each run. Keep the first suite's failure traces.
       - name: Specs that ran nowhere and fell behind the app (kept running here so they do not again)
         if: ${{ !cancelled() }}
