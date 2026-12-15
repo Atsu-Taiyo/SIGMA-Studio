@@ -69,6 +69,8 @@ let storedAssets: Map<string, Buffer>;
 let status: typeof auth;
 let refusedOnce: boolean;
 let loseReceipt: boolean;
+let failSnapshotsAfterLostReceipt: boolean;
+let snapshotsUnavailable: boolean;
 let approvalLimit: { retryAfter?: string } | undefined;
 /** A refusal of one of the requests the CLI sends to the server (`SERVER_REQUESTS`). */
 let refusal: { request: ServerRequest; status: number; error: string; reason?: string } | undefined;
@@ -112,6 +114,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   if (request.url === "/agent/whoami") return refused("whoami") || json(response, status);
   if (request.url === "/catalog/delta") return refused("catalog") || json(response, catalog);
   if (request.url === `/documents/${fileId}/snapshot`) {
+    if (snapshotsUnavailable) return json(response, { error: "UNAVAILABLE" }, 503);
     return refused("snapshot") || json(response, { state: toBase64(document.snapshot()), role, epoch: 1, protocol: 1 });
   }
   if (request.url?.startsWith(`/documents/${fileId}/assets/`)) {
@@ -162,6 +165,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   receipt = { operationId: approval.operationId, update: toBase64(document.snapshot()), seq: ++applySeq };
   if (loseReceipt) {
     loseReceipt = false;
+    if (failSnapshotsAfterLostReceipt) snapshotsUnavailable = true;
     response.destroy();
     return;
   }
@@ -174,6 +178,8 @@ beforeEach(async () => {
   role = "editor";
   refusedOnce = false;
   loseReceipt = false;
+  failSnapshotsAfterLostReceipt = false;
+  snapshotsUnavailable = false;
   approvalLimit = undefined;
   refusal = undefined;
   beforeAgentTokens = false;
@@ -301,11 +307,15 @@ describe("references to other shared materials", () => {
     expect(await patch({ op: "format_inline", target: remove.target, style: { fontSizePt: 18 } })).toMatchObject({ output: { ok: true, message: "共有教材に変更を反映しました。" } });
     const input = JSON.stringify({ fileId, expectedRevision: await readRevision(), edit: { action: "patch", operations: [remove] } });
     loseReceipt = true;
-    expect(await sigma("call", "edit_text", "--input", input)).toMatchObject({ output: { ok: false } });
+    const message = expect.stringMatching(/^共有教材に変更を反映しました。 (消えた書式: 文字サイズの「関数」。|Formatting that went: 「関数」 \(size\)\.)$/);
+    expect(await sigma("call", "edit_text", "--input", input)).toMatchObject({ output: { ok: true, message } });
+    expect(applySeq).toBe(2);
+    expect(approvals).toHaveLength(2);
     for (let sent = 0; sent < 2; sent += 1) {
-      const message = expect.stringMatching(/^共有教材に変更を反映しました。 (消えた書式: 文字サイズの「関数」。|Formatting that went: 「関数」 \(size\)\.)$/);
       expect(await sigma("call", "edit_text", "--input", input)).toMatchObject({ output: { ok: true, message } });
     }
+    expect(applySeq).toBe(2);
+    expect(approvals).toHaveLength(2);
     expect(runs()).toEqual([{ type: "text", text: "二次のグラフ" }]);
   });
 
@@ -357,19 +367,113 @@ describe("references to other shared materials", () => {
   });
 });
 
-it("retries an ambiguous approval with the exact same operation ID and body", async () => {
+it("applies a lost reply once and reports the operation after restart through CLI and MCP", async () => {
   const input = edit(await readRevision());
   loseReceipt = true;
-  expect(await sigma("call", "insert_content", "--input", input)).toMatchObject({ output: { ok: false } });
+  const first = await sigma("call", "insert_content", "--input", input);
+  expect(first).toMatchObject({ output: { ok: true, data: { operationId: expect.any(String) } } });
+  const operationId = (first!.output as { data: { operationId: string } }).data.operationId;
   expect(applySeq).toBe(1);
+  expect(approvals).toHaveLength(1);
+
   expect(await sigma("call", "insert_content", "--input", input)).toMatchObject({
-    output: { ok: true, data: { operationId: approvals[0].operationId } },
+    output: { ok: true, data: { operationId } },
   });
+  expect(applySeq).toBe(1);
+  expect(approvals).toHaveLength(1);
+
+  const content = document.project().content as ObjectValue[];
+  expect(content.filter((block) => block.type === "paragraph" && JSON.stringify(block).includes("追加した段落"))).toHaveLength(1);
+
+  const listed = await sigma("operations");
+  expect(listed).toMatchObject({
+    output: { ok: true, data: { count: 1, operations: [{
+      operationId, fileId, toolName: "insert_content", phase: "applied", reconciliation: "applied", resumable: false,
+    }] } },
+  });
+  const got = await sigma("operations", operationId);
+  expect(got).toMatchObject({ output: { ok: true, data: { operation: { operationId, phase: "applied", resumable: false } } } });
+  expect(JSON.stringify(got)).not.toContain("追加した段落");
+  expect(JSON.stringify(got)).not.toContain("\"request\"");
+
+  const mcpList = await sigma("call", "list_edit_operations", "--input", "{}");
+  expect(mcpList).toMatchObject({ output: { ok: true, data: { count: 1, operations: [{ operationId, phase: "applied" }] } } });
+  const mcpGot = await sigma("call", "get_edit_operation", "--input", JSON.stringify({ operationId }));
+  expect(mcpGot).toMatchObject({ output: { ok: true, data: { operation: { operationId, phase: "applied" } } } });
+  expect(JSON.stringify(mcpGot)).not.toContain("追加した段落");
+});
+
+it("records a definitive failure as unapplied and resumes only with --yes", async () => {
+  const input = edit(await readRevision());
+  refusal = { request: "approve", status: 400, error: "INVALID_REQUEST" };
+  expect(await sigma("call", "insert_content", "--input", input)).toMatchObject({ exitCode: 1, output: { ok: false } });
+  expect(applySeq).toBe(0);
+  expect(approvals).toHaveLength(1);
+
+  const listed = await sigma("operations");
+  const operation = (listed!.output as { data: { operations: Array<{ operationId: string }> } }).data.operations[0]!;
+  const operationId = operation.operationId;
+  expect(operation).toMatchObject({ fileId, toolName: "insert_content", phase: "unapplied", reconciliation: "unapplied", resumable: true });
+  expect(JSON.stringify(listed)).not.toContain("\"request\"");
+
+  expect(await sigma("resume", operationId)).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "INVALID_INPUT" } } });
+  expect(approvals).toHaveLength(1);
+  expect(applySeq).toBe(0);
+
+  refusal = undefined;
+  const resumed = await sigma("resume", operationId, "--yes");
+  expect(resumed).toMatchObject({ output: { ok: true, data: {
+    operation: { operationId, phase: "applied", reconciliation: "applied", resumable: false },
+  } } });
+  expect(applySeq).toBe(1);
   expect(approvals).toHaveLength(2);
   expect(approvals[1]).toEqual(approvals[0]);
-  expect(await sigma("call", "insert_content", "--input", input)).toMatchObject({ output: { ok: true } });
+
+  expect(await sigma("call", "insert_content", "--input", input)).toMatchObject({ output: { ok: true, data: { operationId } } });
+  expect(await sigma("resume", operationId, "--yes")).toMatchObject({
+    exitCode: 1, output: { ok: false, error: { code: "OPERATION_ALREADY_APPLIED" } },
+  });
   expect(applySeq).toBe(1);
   expect(approvals).toHaveLength(2);
+  expect(JSON.stringify(document.project())).toContain("追加した段落");
+});
+
+it("never retries an operation whose outcome is unknown", async () => {
+  const input = edit(await readRevision());
+  loseReceipt = true;
+  failSnapshotsAfterLostReceipt = true;
+  const first = await sigma("call", "insert_content", "--input", input);
+  expect(first).toMatchObject({ exitCode: 1, output: { ok: false } });
+  expect(applySeq).toBe(1);
+  expect(approvals).toHaveLength(1);
+  expect(JSON.stringify(document.project())).toContain("追加した段落");
+
+  const listed = await sigma("operations");
+  const operation = (listed!.output as { data: { operations: Array<{ operationId: string }> } }).data.operations[0]!;
+  const operationId = operation.operationId;
+  expect(operation).toMatchObject({ fileId, toolName: "insert_content", phase: "ambiguous", reconciliation: "unknown", resumable: false });
+  const got = await sigma("operations", operationId);
+  expect(got).toMatchObject({ output: { ok: true, data: { operation: {
+    operationId, phase: "ambiguous", reconciliation: "unknown", resumable: false,
+  } } } });
+  const mcpGot = await sigma("call", "get_edit_operation", "--input", JSON.stringify({ operationId }));
+  expect(mcpGot).toMatchObject({ output: { ok: true, data: { operation: {
+    operationId, phase: "ambiguous", reconciliation: "unknown", resumable: false,
+  } } } });
+
+  expect(await sigma("resume", operationId, "--yes")).toMatchObject({
+    exitCode: 1, output: { ok: false, error: { code: "EDIT_OUTCOME_UNKNOWN" } },
+  });
+  expect(await sigma("call", "resume_edit_operation", "--input", JSON.stringify({ operationId, confirmNotApplied: true }))).toMatchObject({
+    exitCode: 1, output: { ok: false, error: { code: "EDIT_OUTCOME_UNKNOWN" } },
+  });
+  expect(applySeq).toBe(1);
+  expect(approvals).toHaveLength(1);
+
+  snapshotsUnavailable = false;
+  expect(await sigma("call", "insert_content", "--input", input)).toMatchObject({ output: { ok: true, data: { operationId } } });
+  expect(applySeq).toBe(1);
+  expect(approvals).toHaveLength(1);
 });
 
 it.each([
