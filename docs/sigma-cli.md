@@ -79,9 +79,9 @@ node sigma.cjs local preview lesson.sigma --flow-width 360 --png-dir narrow
 
 紙面の `local preview` と `local pdf` は `data.timingsMs` に準備（setup）、Chromium 起動と初期設定（launch）、最初の表示部品の読み込み（load）、紙面の確定（layout）、PDF と画像の出力（output）の時間を返します。Chromium の起動と各表示画面の読み込み期限はそれぞれ既定で 180 秒です。低速な環境では `SIGMA_PDF_LOAD_TIMEOUT_MS` に 60000〜900000 の整数をミリ秒で設定できます。全処理の合計時間や、組版が確定しない場合の期限は別です。
 
-### 構造式を探して入れる（確認用ビルド）
+### 構造式を探して入れる
 
-読める版を先に配布するため、通常版ではこの4つのツールを公開していません。確認用ビルドでは、手元の教材に構造式や電子式を入れられます。共有教材への挿入・更新はできません。
+手元の教材と共有教材で同じ4つのツールを使えます。共有教材では、編集権限と書き込み可能なトークンが必要です。0.553.0 以前のアプリでは構造式を読めず、手元の教材を保存し直すと図が失われるおそれがあります。受け取る人も 0.554.0 以降に更新してください。
 
 ```sh
 node sigma.cjs local tools insert_chemical_structure

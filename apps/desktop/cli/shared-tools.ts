@@ -80,10 +80,6 @@ export function sharedTools(
   return {
     isToolAvailable: (name) => isPublicDocumentTool(name, identity.access === "write"),
     runTool: async (name, args, execute) => {
-      if (name === "insert_chemical_structure" || name === "update_chemical_structure") {
-        return toolFailure({ code: "INVALID_INPUT", message: createCurrentLocaleTranslator("chrome")("collaboration.chemicalStructureUnsupported"),
-          retryable: false, nextAction: "手元の教材で実行してください。" });
-      }
       const result = await trackServerFailures(async (lastFailure) => withServerFailure(
         await library.run(async () => READ_TOOLS.has(name) || LOCAL_OUTPUT_TOOLS.has(name) ? execute() : writeTool(name, args, execute))
           .catch((error: unknown) => withToolErrorHandling(async () => { throw error; })),

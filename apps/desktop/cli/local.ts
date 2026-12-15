@@ -1,4 +1,3 @@
-import { chemicalInsertionEnabled } from "@/features/chemistry/preview";
 import { createHash } from "node:crypto";
 import { lstat, mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
@@ -37,10 +36,8 @@ export const localHelp = {
     "node sigma.cjs local create b.sigma --input-file document.json",
     "node sigma.cjs local read a.sigma --full",
     "node sigma.cjs local tools insert_content",
-    ...(chemicalInsertionEnabled() ? [
-      "node sigma.cjs local tools insert_chemical_structure",
-      "node sigma.cjs local call a.sigma search_chemical_structures --input '{\"query\":\"石炭酸\"}'",
-    ] : []),
+    "node sigma.cjs local tools insert_chemical_structure",
+    "node sigma.cjs local call a.sigma search_chemical_structures --input '{\"query\":\"石炭酸\"}'",
     "node sigma.cjs local call a.sigma insert_content --input-file input.json --dry-run",
     "node sigma.cjs local image a.sigma photo.png --revision 123 --input '{\"targetId\":\"p1\",\"w\":160}'",
     "node sigma.cjs local fit a.sigma --revision 123",

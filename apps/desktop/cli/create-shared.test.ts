@@ -46,12 +46,17 @@ afterEach(async () => {
   await rm(directory, { force: true, recursive: true });
 });
 
-it("refuses chemical structures before reserving a shared material", async () => {
+it("sends chemical structures when initializing a shared material", async () => {
   const document = createBlankDocument();
   document.pageLayout!.overlay = { overlaySnapshot: { version: 1, shapes: [methanol], assets: {} } };
+  handle = (route, body) => {
+    if (route === "/documents") return reply({ nodeId, sharedDocumentId, state: "initializing" });
+    expect(route).toBe(`/documents/${sharedDocumentId}/initialize`);
+    expect(body.document).toMatchObject({ pageLayout: { overlay: { overlaySnapshot: { shapes: [methanol] } } } });
+    return reply({ seq: 0 });
+  };
   await expect(createShared(new AgentClient(token), owner, directory, "document", { title: "化学", document }))
-    .rejects.toMatchObject({ code: "CHEMICAL_STRUCTURE_SHARING_UNSUPPORTED" });
-  expect(routes).toEqual([]);
+    .resolves.toMatchObject({ fileId: sharedDocumentId });
 });
 
 it("requires an explicit creation grant and distinguishes a legacy server", async () => {

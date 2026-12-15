@@ -165,16 +165,16 @@ AIごとに、設定を強制できる範囲が違います (`AI_SUBAGENT_ENFORC
 
 進行表示では、どのAIでも「サブエージェント: <役割>」の行 (`itemType:"subagent"`) になります。
 
-## 構造式の確認用ツール
+### 構造式のツール
 
-画面・CLI・外部 MCP・アプリ内 AI は `NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW=1` でビルドしたときだけ、構造式の挿入を案内します。通常版の公開ツールには含めません。共有教材への書き込みは提案を作る前に断ります。
+手元の教材と共有教材で構造式・電子式を扱えます。共有教材の挿入・更新には編集権限が必要です。ほかの図と同じ提案・承認の手順を使います。
 
 - `search_chemical_structures` は名前、別名、分子式を `query` に指定して候補を探します。
 - `insert_chemical_structure` は `targetId` に固定して図を挿入します。複数候補のときは確認後に `templateId` を指定してください。
 - `get_chemical_structure` は `shapeId` で図の位置、寸法、`spec` を読みます。同じ `runId` の未承認案も参照できます。
 - `update_chemical_structure` は `shapeId` と位置を維持し、図をひな形または指定した構造に更新します。
 
-書き込みには `fileId` と直前に読んだ `expectedRevision` を渡します。同じ案を続けて直すときは同じ `runId` を使います。辞書にない分子の `spec` と `formula`、電荷、電子、ラジカルの指定は [CLI の構造式の例](sigma-cli.md#構造式を探して入れる確認用ビルド) と共通です。
+書き込みには `fileId` と直前に読んだ `expectedRevision` を渡します。同じ案を続けて直すときは同じ `runId` を使います。辞書にない分子の `spec` と `formula`、電荷、電子、ラジカルの指定は [CLI の構造式の例](sigma-cli.md#構造式を探して入れる) と共通です。
 
 ## 公式スキル
 
