@@ -94,6 +94,58 @@ it("only checks blank paragraphs in solutions included in the output profile", a
   } finally { mock.mockRestore(); }
 });
 
+it("round-trips relative local column widths in the draft and on disk without moving content", async () => {
+  const original = JSON.parse(await readFile(file, "utf8"));
+  const blockIds = ["question", "note"];
+  original.content = blockIds.map(id => ({ type: "paragraph", id, children: [{ type: "text", text: id }] }));
+  await writeFile(file, JSON.stringify(original));
+  const open = async () => (await local("read", file, "--full"))!.output as { data: { file: { revision: number } } };
+  const call = (input: object, ...flags: string[]) => local("call", file, "update_column_layout", "--input",
+    JSON.stringify({ expectedRevision: revision, ...input }), ...flags);
+  revision = (await open()).data.file.revision;
+  const wrap = { scope: "blocks", blockIds, columnCount: 2, columnGapMm: 8, columnWidths: [3000, 7000] };
+  expect(await local("tools", "update_column_layout")).toMatchObject({ output: { tool: { inputSchema: {
+    additionalProperties: false, properties: { columnWidths: { type: "array", maxItems: 4 } },
+  } } } });
+  expect((await call({ ...wrap, columnWidths: [3] }))?.exitCode).toBe(1);
+  const draft = await call(wrap, "--dry-run");
+  expect(draft?.output).toMatchObject({ ok: true, data: { draft: {
+    mutationOperations: [{ operation: "wrapBlocksInColumns", columnWidths: [3000, 7000] }],
+  } } });
+  expect((await open()).data.file.revision).toBe(revision);
+  expect((await call(wrap))?.output).toMatchObject({ ok: true });
+  const saved = JSON.parse(await readFile(file, "utf8"));
+  expect(saved.content[0]).toMatchObject({
+    type: "layoutSection", children: original.content,
+    layout: { columnCount: 2, columnWidths: [3000, 7000], columnStartIds: blockIds, columnGapMm: 8 },
+  });
+  const section = saved.content[0];
+  section.layout.columnRule = { style: "solid", color: "#777777", widthPx: 1 };
+  await writeFile(file, JSON.stringify(saved));
+  revision = (await open()).data.file.revision;
+  const target = { scope: "section", sectionId: section.id };
+  const change = { ...target, columnWidths: [2, 3] };
+  expect((await call(change, "--dry-run"))?.output).toMatchObject({ ok: true, data: { draft: {
+    mutationOperations: [{ operation: "updateLayoutSection", columnWidths: [2, 3] }],
+  } } });
+  expect((await call(change))?.output).toMatchObject({ ok: true });
+  section.layout.columnWidths = [2, 3];
+  expect(await open()).toMatchObject({ data: { document: { content: saved.content, pageLayout: saved.pageLayout } } });
+  revision = (await open()).data.file.revision;
+  const stable = await readFile(file, "utf8");
+  for (const input of [
+    { ...target, columnWidths: [1] }, { ...target, columnWidths: [1, 1, 1] },
+    { ...target, columnWidths: [0, 1] }, { ...target, columnWidths: [1, -1] },
+    { ...target, columnWidths: [1e308, 1e308] }, { ...change, unwrap: true },
+    { ...target, columnGapMm: 3, columnWidth: [1, 2] },
+    { scope: "document", columnCount: 2, columnWidths: [1, 2] },
+  ]) {
+    expect((await call(input))?.exitCode, JSON.stringify(input)).toBe(1);
+    expect(await readFile(file, "utf8")).toBe(stable);
+  }
+  expect((await open()).data.file.revision).toBe(revision);
+});
+
 it("reloads a two-column solution with a graph and variation table anchored to its paragraphs", async () => {
   const edit = async (name: string, args: object) => {
     const result = await local("call", file, name, "--input", JSON.stringify({ expectedRevision: revision, ...args }));
@@ -108,8 +160,8 @@ it("reloads a two-column solution with a graph and variation table anchored to i
       { type: "paragraph", text: "グラフ", spaceAfterPx: 200, pagination: { break: true } },
     ] } });
   const [, table, graph] = doc.content[1].solution;
-  const columns = await edit("update_column_layout", { scope: "blocks", blockIds: [table.id, graph.id], columnCount: 2 });
-  expect(columns.content[1].solution[1]).toMatchObject({ type: "layoutSection" });
+  const columns = await edit("update_column_layout", { scope: "blocks", blockIds: [table.id, graph.id], columnCount: 2, columnWidths: [3, 7] });
+  expect(columns.content[1].solution[1]).toMatchObject({ type: "layoutSection", layout: { columnWidths: [3, 7] } });
   const badGraph = await local("call", file, "insert_graph", "--input", JSON.stringify({
     expectedRevision: revision, targetId: graph.id, kind: "cartesian", curves: [{ expr: "x^2" }],
   }));

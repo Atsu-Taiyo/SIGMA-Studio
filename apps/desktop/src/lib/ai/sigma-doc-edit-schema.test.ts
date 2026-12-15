@@ -1505,6 +1505,9 @@ describe("applySigmaDocMutationOp", () => {
       children: [{ id: "p_1" }, { id: "p_2" }],
     });
     expect(nextDocument.content[1]?.id).toBe("p_3");
+    expect(() => applySigmaDocMutationOp(document, {
+      operation: "wrapBlocksInColumns", summary: "段幅", blockIds: ["p_1", "p_2"], columnCount: 2, columnWidths: [3],
+    })).toThrow("columnWidths");
   });
 
   it("rejects non-contiguous blocks when wrapping in columns", () => {
@@ -1604,6 +1607,28 @@ describe("applySigmaDocMutationOp", () => {
     expect(unwrapped.content.map((block) => block.id)).toEqual(["p_1", "p_2"]);
   });
 
+  it("updates just the ratios of unevenly populated columns, including through draft replay", () => {
+    const document = createDocument([{
+      type: "layoutSection", id: "sec",
+      layout: { columnCount: 2, columnStartIds: ["a", "b"], columnGapMm: 7, columnWidths: [1, 1],
+        columnRule: { style: "solid", color: "#333333", widthPx: 1 } },
+      children: ["a", "b", "c", "d"].map(id => ({ type: "paragraph" as const, id, children: [{ type: "text" as const, text: id }] })),
+    }]);
+    const widths = [0.3, 0.7];
+    const op = { operation: "updateLayoutSection" as const, sectionId: "sec", summary: "段幅", columnWidths: widths };
+    const draft = createAiEditSessionDocumentDraft(document, null, {
+      operations: [], plan: ["段幅"], summary: "段幅", mutationOperations: [op], warnings: [],
+    });
+    expect(draft.nextDocument.content[0]).toMatchObject({
+      layout: { columnWidths: widths, columnStartIds: ["a", "b"], columnCount: 2, columnGapMm: 7,
+        columnRule: { style: "solid", color: "#333333", widthPx: 1 } },
+    });
+    expect(createAiEditSessionDocumentDraft(document, null, draft.draft).nextDocument.content)
+      .toEqual(draft.nextDocument.content);
+    expect(document.content[0]).toMatchObject({ layout: { columnWidths: [1, 1] } });
+    expect(() => applySigmaDocMutationOp(document, { ...op, columnCount: 3 })).toThrow("columnWidths");
+  });
+
   it("validates updateLayoutSection column values", () => {
     const document = createDocument([{
       type: "layoutSection",
@@ -1618,6 +1643,9 @@ describe("applySigmaDocMutationOp", () => {
       sectionId: "layout_1",
       columnCount: 0,
     })).toThrow();
+    expect(() => applySigmaDocMutationOp(document, {
+      operation: "updateLayoutSection", summary: "子が不足", sectionId: "layout_1", columnWidths: [3, 7],
+    })).toThrow("子ブロック");
   });
 
   it("deletes blocks from anywhere in the tree", () => {

@@ -27,13 +27,15 @@ description: "教材の用紙サイズ・向き・余白・段組み（文書全
 
 ## 段組み（update_column_layout）
 
-段数は 1〜4。`scope` で対象を選ぶ。
+段数は 1〜4（新しく部分段組みを作るときは 2〜4）。`scope` で対象を選ぶ。
 
 - `document`: 教材全体。`columnCount`（と任意の `columnGapMm`）を渡す。**revisionが完全一致していないと拒否される**ので、直前に取り直す。
 - `blocks`: 連続した本文ブロック（`blockIds`）を、新しい段組みのまとまり（`layoutSection`）で囲む。「この部分だけ2段」に使う。問題の解答エリアや囲み枠の中の段落にも使える。
-- `section`: 既存の `layoutSection`（`sectionId`）の段数・段間を変える。解除は `unwrap:true` だけを指定する（`columnCount:1` は「1段のまとまり」として残るだけで、解除ではない）。
+- `section`: 既存の `layoutSection`（`sectionId`）の段数・段間・段幅を変える。解除は `unwrap:true` だけを指定する（`columnCount:1` は「1段のまとまり」として残るだけで、解除ではない）。
 
-段間は未指定なら文書全体の設定に揃う。独立した複数段の `layoutSection` では `layout.columnStartIds` が各段の先頭を決める。保存した段組みを読み直し、段の始まりが意図した位置か確認する。直すには `edit_text` の `replace_structure` で、取得した同じ ID・種類の段組み全体を、各段の先頭にする子ブロック ID を左から順に指定して返す。子ブロックの内容と順序は保つ。ここでは `pagination.break` で段の所属は変わらない。
+左右を 3:7 に分けるなら、`scope:"blocks"` に `columnCount:2,columnWidths:[3000,7000]` を指定する。幅は段間を除いた領域の比率で、左から各段に正の数を1つずつ渡す。既存の段組みでは `scope:"section"` と `sectionId` に `columnWidths` だけを添えれば、各段の先頭ブロック・段間・罫線の設定を保って幅を変えられる。文書全体と解除時には指定できない。
+
+新しい段組みの段間は未指定なら文書全体の設定に揃う。独立した複数段の `layoutSection` では `layout.columnStartIds` が各段の先頭を決める。保存した段組みを読み直し、段の始まりが意図した位置か確認する。直すには `edit_text` の `replace_structure` で、取得した同じ ID・種類の段組み全体を、各段の先頭にする子ブロック ID を左から順に指定して返す。子ブロックの内容と順序は保つ。ここでは `pagination.break` で段の所属は変わらない。
 
 ## 改ページ・改段
 
