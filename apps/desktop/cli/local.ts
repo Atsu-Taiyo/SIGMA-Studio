@@ -333,7 +333,7 @@ async function withLocalServer(runClient: RunClient, options: Options, verb: str
     if (verb === "call" && args[0] === "edit_problem" && response.exitCode) {
       const { error } = response.output as { error?: { message?: string; nextAction?: string } };
       if (error?.message?.includes("boxBlock")) {
-        error.nextAction = "問題内の帯は heading に変更してください。段組みは保存後に update_column_layout、本文の囲みは insert_content で追加します。";
+        error.nextAction = "解答の囲みは edit_problem の solution に styleId と blocks を指定します。ほかの問題エリアの帯は heading、本文の囲みは insert_content を使ってください。";
       }
     }
     if (verb === "tools" && response.output && typeof response.output === "object") {
