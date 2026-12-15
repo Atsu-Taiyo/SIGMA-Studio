@@ -555,6 +555,85 @@ describe("LocalMcpEditProposalStore", () => {
     });
   });
 
+  it("reports another process's proposal while fs.watch delivers nothing, once per change", async () => {
+    type FakeWatcher = EventEmitter & { close: ReturnType<typeof vi.fn> };
+    // A watcher that stays attached and never reports, as when fseventsd is too busy to deliver.
+    const silentStore = new LocalMcpEditProposalStore(userDataDir, {
+      watchFactory: () => {
+        const watcher = new EventEmitter() as FakeWatcher;
+        watcher.close = vi.fn();
+        return watcher as unknown as FSWatcher;
+      },
+      changePollMs: 20,
+    });
+    const events: Array<{ type: string; change: string }> = [];
+    const unwatch = silentStore.watch((event) => events.push(event));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(events, "nothing changed yet").toEqual([]);
+
+    // The MCP server and the CLI write with their own store, in their own process.
+    const externalStore = new LocalMcpEditProposalStore(userDataDir);
+    const created = await externalStore.createProposal({
+      fileId: "file_unwatched",
+      baseRevision: 1,
+      baseDocument: sampleDocument,
+      summary: "通知の届かない提案",
+      plan: ["通知の届かない提案"],
+      provider: null,
+      source: { toolName: "draft_insert_body_content", toolArgs: {} },
+      draft: { summary: "通知の届かない提案", plan: ["通知の届かない提案"], operations: [], warnings: [] },
+      nextDocument: sampleDocument,
+    });
+    await vi.waitFor(() => expect(events).toEqual([expect.objectContaining({ type: "mcpProposal", change: "changed" })]));
+    expect((await silentStore.listProposals({ status: "pending" })).map((proposal) => proposal.proposalId))
+      .toEqual([created.proposalId]);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(events, "one event for one change").toHaveLength(1);
+
+    await externalStore.rejectProposals([created.proposalId]);
+    await vi.waitFor(() => expect(events).toHaveLength(2));
+    expect(await silentStore.listProposals({ status: "pending" })).toEqual([]);
+
+    unwatch();
+    await externalStore.deleteProposalsForFile("file_unwatched");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(events, "no events after the last listener left").toHaveLength(2);
+  });
+
+  it("does not repeat a change the watcher reported in time", async () => {
+    type FakeWatcher = EventEmitter & { close: ReturnType<typeof vi.fn> };
+    let report!: (eventType: "rename", filename: string) => void;
+    const events: Array<{ type: string; change: string }> = [];
+    const watchedStore = new LocalMcpEditProposalStore(userDataDir, {
+      watchFactory: (_dir, _options, listener) => {
+        report = listener;
+        const watcher = new EventEmitter() as FakeWatcher;
+        watcher.close = vi.fn();
+        return watcher as unknown as FSWatcher;
+      },
+      changePollMs: 200,
+    });
+    const unwatch = watchedStore.watch((event) => events.push(event));
+    const externalStore = new LocalMcpEditProposalStore(userDataDir);
+    const created = await externalStore.createProposal({
+      fileId: "file_watched",
+      baseRevision: 1,
+      baseDocument: sampleDocument,
+      summary: "通知の届く提案",
+      plan: ["通知の届く提案"],
+      provider: null,
+      source: { toolName: "draft_insert_body_content", toolArgs: {} },
+      draft: { summary: "通知の届く提案", plan: ["通知の届く提案"], operations: [], warnings: [] },
+      nextDocument: sampleDocument,
+    });
+    report("rename", `${encodeURIComponent(created.proposalId)}.proposal.json`);
+    await vi.waitFor(() => expect(events).toHaveLength(1));
+    expect(events[0]).toMatchObject({ type: "mcpProposal", change: "changed", proposalId: created.proposalId });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(events).toHaveLength(1);
+    unwatch();
+  });
+
   it("rescans and emits a synthetic proposal change after a watcher restart", async () => {
     type FakeWatcher = EventEmitter & { close: ReturnType<typeof vi.fn> };
     const fakeWatchers: FakeWatcher[] = [];
