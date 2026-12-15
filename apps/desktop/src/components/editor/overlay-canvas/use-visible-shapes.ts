@@ -26,6 +26,7 @@ import type {
 } from "./types";
 
 interface Dependencies {
+  separateBackground: boolean;
   selectedIds: string[];
   preview: { style: OverlaySelectionStylePatch; targetIds: Set<string>; } | null;
   shapes: OverlayShape[];
@@ -40,6 +41,7 @@ interface Dependencies {
 }
 
 export function useOverlayVisibleShapes({
+  separateBackground,
   selectedIds,
   preview,
   shapes,
@@ -74,8 +76,9 @@ export function useOverlayVisibleShapes({
     return effectiveOpacity === undefined ? shape : { ...shape, opacity: effectiveOpacity } as OverlayShape;
   }), [previewedShapes]);
   const backgroundShapeIds = useMemo(
-    () => new Set(getRenderableShapes(getShapesForStackLayer(shapes, "background")).map((shape) => shape.id)),
-    [shapes],
+    // Without a separate layer keep the full paint order, just like the static band.
+    () => separateBackground ? new Set(getRenderableShapes(getShapesForStackLayer(shapes, "background")).map((shape) => shape.id)) : new Set<string>(),
+    [separateBackground, shapes],
   );
 
   /**

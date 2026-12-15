@@ -566,6 +566,9 @@ export default function OverlayCanvasEditorClient({
   }, [canvasHeightRef, canvasWidthRef]);
 
   const getBlockAnchorScope = useCallback((): ParentNode | null => {
+    // A repeated band has its own origin on each page. Even a one-off measurement
+    // (arrow, paste, resize) would bind its figures to a paragraph on another page.
+    if (!syncBlockAnchors) return null;
     const canvas = canvasRef.current;
     if (!canvas) {
       return blockAnchorScopeElement ?? null;
@@ -576,7 +579,7 @@ export default function OverlayCanvasEditorClient({
     }
 
     return canvas.closest(".page-canvas") ?? canvas.ownerDocument;
-  }, [blockAnchorScopeElement]);
+  }, [blockAnchorScopeElement, syncBlockAnchors]);
 
   /**
    * スナップ先の幾何はドラッグ 1 回につき 1 度だけ組む。
@@ -1137,7 +1140,7 @@ export default function OverlayCanvasEditorClient({
     refreshAnchorMeasurements,
   ]);
 
-  // 計測結果が渡らない面 (running region の overlay・素材編集) は従来どおり毎レンダー測る。
+  // ブロックに追従し、計測結果が渡らない面は従来どおり毎レンダー測る。
   //
   // 上の effect は `bodyBlockRects` の identity を「本文が動いた」の合図に使っているが、
   // その props を渡さない呼び出し元では合図が永久に null のままになる。そこだけ以前の
@@ -1624,6 +1627,7 @@ export default function OverlayCanvasEditorClient({
     editPolicyLockedShapeIdsRef
   });
   const { backgroundVisibleShapes, chartSourceTables, foregroundVisibleShapes, selectedIdSet } = useOverlayVisibleShapes({
+    separateBackground: !!backgroundLayerElement,
     selectedIds,
     preview,
     shapes,

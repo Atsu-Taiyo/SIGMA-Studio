@@ -6,6 +6,7 @@ import { mmToPx } from "./page-layout";
 import {
   enablePageRunningRegion,
   getRunningRegionBoundsMm,
+  keepRunningFiguresOnPage,
   resizeHorizontalMarginsLayout,
   resizeRunningRegionLayout,
   roundHalfMm,
@@ -169,6 +170,23 @@ describe("page layout resize model", () => {
     }
     expect(snapshot.shapes).toEqual([shape, child]);
     expect(shape.y).toBe(3);
+  });
+
+  it("applies a settings draft to current figures, including a peer's new off-band drawing", () => {
+    const layout = createLayout();
+    const draft = { ...layout, footer: { ...layout.footer!, heightMm: 12 } };
+    const peer: OverlayGeoShape = {
+      id: "peer", type: "geo", x: -20, y: -100,
+      props: { w: 80, h: 30, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" },
+    };
+    const current = { ...layout, footer: { ...layout.footer!, overlay: {
+      overlaySnapshot: { version: 1 as const, shapes: [peer], assets: {} },
+    } } };
+    const adjusted = keepRunningFiguresOnPage(current, draft, "footer");
+    const shapes = adjusted.footer!.overlay!.overlaySnapshot!.shapes;
+    expect(shapes).toEqual([{ ...peer, y: -100 + mmToPx(4) }]);
+    expect(peer.y).toBe(-100);
+    expect(keepRunningFiguresOnPage(layout, adjusted, "footer").footer!.overlay).toBeUndefined();
   });
 
   it("clamps left and right margins to a sixty millimeter content width", () => {

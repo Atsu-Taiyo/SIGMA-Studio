@@ -538,6 +538,10 @@ export function RunningRegionBand({
         editing={editing}
         shownOnPage={shownOnPage}
         ownContent={hasRunningRegionPageContent(region, pageNumber)}
+        onEditFigures={() => {
+          if (!editing) onEdit(kind, pageNumber);
+          onOverlayEditingChange(true);
+        }}
         onShownOnPageChange={(shown) => onShownOnPageChange(kind, pageNumber, shown)}
         onPageRangeChange={(range) => onPageRangeChange(kind, range)}
         onClearOwnContents={() => onClearPageContents(kind)}
@@ -798,6 +802,8 @@ export function RunningRegionDirectEditor({
         <div className="page-running-direct-overlay editing" style={{ height: Math.max(1, overlayHeight) }}>
           <OverlayCanvasEditor
             key={`${kind}-running-overlay`}
+            syncBlockAnchors={false}
+            showAnchorHandles={false}
             externalRevision={historyRevision}
             overlay={region.overlay ?? {}}
             canvasWidth={overlayWidth}
