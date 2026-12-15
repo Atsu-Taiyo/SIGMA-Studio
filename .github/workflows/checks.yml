@@ -304,6 +304,7 @@ jobs:
           pnpm --filter @sigma-studio/desktop run test:e2e:electron
           --output=test-results/user-journeys
           tests/electron/main-user-journey.spec.ts
+          tests/electron/text-after-figure-click.spec.ts
           tests/electron/new-material-destination.spec.ts
           tests/electron/clipboard-routing.spec.ts
           tests/electron/pdf-missing-application-font.spec.ts

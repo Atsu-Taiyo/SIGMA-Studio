@@ -16,7 +16,6 @@ import { grabShapeFromBody } from "../e2e/body-overlay-entry";
 import { holdGraph3DPictures } from "./graph3d-held-pictures";
 import { denseGraph3DSpec, graph3DMaterial } from "./pdf-dense-graph3d.fixture";
 import { handleSessionPrompts } from "./session-prompts";
-import { expectTextTakesKeys } from "./text-focus";
 
 /**
  * 2 台で同じ共有教材を開き、片方 (A) が図形を 1 つ編集している途中に、もう片方 (B) が図形を
@@ -430,7 +429,6 @@ test("the picture of a changed 3D figure goes back with that change, not with wh
         const text = (await a.locator('.text-flow-editor [data-sigma-doc-id="p_body"]').first().boundingBox())!;
         await a.mouse.click(text.x + 10, text.y + text.height / 2);
         await expect(a.locator(".overlay-selection-box .overlay-resize-handle")).toHaveCount(0);
-        await expectTextTakesKeys(a, "p_body");
         await a.keyboard.type("Z");
       }],
     ] as const) {

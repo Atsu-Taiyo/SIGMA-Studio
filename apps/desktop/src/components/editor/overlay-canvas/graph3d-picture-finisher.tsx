@@ -76,9 +76,9 @@ export function Graph3DPictureFinisher({ requests, snapshots, onStore }: {
 }
 
 /**
- * Drawing a figure holds up the page, and the click that left the canvas gives the text its focus only two
- * frames later (`focusUnderlyingEditorAtPoint`). What is typed before that is lost, so the drawing must not
- * make it longer. These frames are asked for after those, and so come after them.
+ * Drawing a figure holds up the page, and the click that left the canvas reaches the text two frames later
+ * (`focusUnderlyingEditorAtPoint`), once the canvas has stepped aside. The drawing must not make that longer.
+ * These frames are asked for after those, and so come after them.
  */
 function AfterTextFocus({ children }: { children: ReactNode }) {
   const [focused, setFocused] = useState(false);

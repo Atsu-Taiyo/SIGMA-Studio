@@ -9,7 +9,6 @@ import { readInk } from "./pdf-dense-graph3d.ink";
 import { inspectPdf } from "./pdf-parity-metrics";
 import { openForParity, openPreviewAndExportTwice } from "./pdf-parity-session";
 import { handleSessionPrompts } from "./session-prompts";
-import { expectTextTakesKeys } from "./text-focus";
 
 /**
  * A 3D figure is kept with a picture of it, which may be the only good one: selecting any figure used to
@@ -431,7 +430,6 @@ test("a figure left for the text right after it was changed still gets its pictu
       const release = await holdGraph3DPictures(page);
       await change();
       await leaveForText(page);
-      await expectTextTakesKeys(page, "last");
       await page.keyboard.type("Z");
       const text = page.locator('.page-flow [data-sigma-doc-id="last"]').first();
       await expect(text).toContainText("Z");
