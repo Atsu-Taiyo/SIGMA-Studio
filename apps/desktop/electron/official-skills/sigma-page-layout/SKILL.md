@@ -1,6 +1,6 @@
 ---
 name: sigma-page-layout
-description: "教材の用紙サイズ・向き・余白・段組み（文書全体または本文の一部）・改ページ／改段を変更するときに使う。A4からB5への変更、横向き、2段組み、本文の途中だけ段組み、次のページから始める指定が対象。"
+description: "教材の用紙サイズ・向き・余白・段組み・改ページ／改段・ヘッダー・フッター・ページ番号を変更するときに使う。A4からB5への変更、横向き、本文の途中だけ2段組み、表紙を除く柱とノンブルの指定が対象。"
 ---
 
 # ページ設定・段組み・改ページを整える
@@ -9,7 +9,7 @@ description: "教材の用紙サイズ・向き・余白・段組み（文書全
 
 | したいこと | tool |
 | --- | --- |
-| 用紙サイズ・向き・余白 | `update_page_layout` |
+| 用紙サイズ・向き・余白・柱・ページ番号 | `update_page_layout` |
 | 文書全体、または本文の一部の段組み | `update_column_layout` |
 | このブロックから次のページ（段）へ送る | `pagination:{break:true}` を本文の書き込みで指定 |
 
@@ -19,10 +19,14 @@ description: "教材の用紙サイズ・向き・余白・段組み（文書全
 
 ## 用紙と余白（update_page_layout）
 
-- 変更するフィールドだけを渡す。渡さないフィールドと、段組み・ヘッダー・フッターは保たれる。
+- 変更するフィールドだけを渡す。段組みと指定のない設定は保たれる。
 - `preset` は A4 / A3 / B5 / B4 / custom、`orientation` は portrait（縦）/ landscape（横）。
 - 任意の用紙は `preset:"custom"` と `customSizeMm:{widthMm,heightMm}` を**同時に**渡す。
-- `marginsMm` は上下左右のmm。ヘッダー・フッターの内容や高さを変えるtoolは無い。頼まれたらアプリの設定画面での操作を案内する。
+- `marginsMm` は上下左右のmm。
+- 旧版では帯の編集に対応していない。まず `update_page_layout` の入力に `header` / `footer` があるか確認する。無ければ対応版を案内し、本文の先頭・末尾に代用の文字を入れない。
+- 柱・ノンブルは `header` / `footer` に `enabled`（表示）、`text`（共通文）、`align`（left/center/right）、`showOnFirstPage`（初頁の表示）、`offsetMm`（紙端からの距離）、`heightMm`（高さ）の必要な項目だけを渡す。`enabled:false` は内容を保持し、`text:""` は対象の文字だけを消す。表示する帯は距離＋高さが上・下余白に収まるようにする。
+- 共通文を直す前に `read_local_document` の `detail:"full"` で対象の `pageLayout` を確認する。`blocks` が複数なら段落・見出しの `blockId`、`children` が複数なら変更する文字の `runIndex`（数式を含む配列の0始まり）を指定。ページ固有の文や図は変更しない。
+- `{title}` は教材名、`{page}` は表示番号、`{total}` は最終ページの表示番号。表紙だけページ番号を省き、2枚目を1とするときは `pageNumberStart:0` と `footer:{enabled:true,showOnFirstPage:false,text:"{page}/{total}"}` を同時に渡す。
 - 余白を広げすぎると本文領域がなくなる（上下は本文高さを30mm以上残す）。極端な値は避ける。
 
 ## 段組み（update_column_layout）

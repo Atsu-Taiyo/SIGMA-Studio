@@ -368,6 +368,38 @@ function worksheet(pages: number): SigmaDocument {
   };
 }
 
+test("update_page_layout prints the common header and numbers after the cover on three B5 pages", async () => {
+  const file = path.join(directory, "numbered.sigma");
+  const doc = worksheet(3);
+  doc.metadata.title = "微分と接線";
+  doc.content = ["表紙", "演習", "解答"].map((label, index) => paragraph("p" + index, [text(label)],
+    index === 0 ? {} : { pagination: { break: true } }));
+  writeFileSync(file, JSON.stringify(doc));
+  const read = await runCli(["local", "read", file], env);
+  expect(read.exitCode, JSON.stringify(read.output)).toBe(0);
+  const input = JSON.stringify({
+    expectedRevision: (read.output.data as { file: { revision: number } }).file.revision,
+    preset: "B5", pageNumberStart: 0,
+    header: { enabled: true, text: "講座　{title}", showOnFirstPage: false, align: "right" },
+    footer: { enabled: true, text: "{page}/{total}", showOnFirstPage: false },
+  });
+  const edit = await runCli(["local", "call", file, "update_page_layout", "--input", input], env);
+  expect(edit.exitCode, JSON.stringify(edit.output)).toBe(0);
+  const output = path.join(directory, "numbered.pdf");
+  const result = await runCli(["local", "pdf", file, output], env);
+  expect(result.output, JSON.stringify(result.output)).toMatchObject({
+    ok: true, data: { pageCount: 3, pageWidthMm: 182, pageHeightMm: 257 },
+  });
+  const { pages } = await inspectPdf(readFileSync(output));
+  expect(pdfText([pages[0]])).toBe("表紙");
+  for (const index of [1, 2]) {
+    const printed = pdfText([pages[index]]);
+    expect(printed).toContain("講座微分と接線");
+    expect(printed).toContain(index + "/2");
+    expect(printed).not.toMatch(/\{(?:title|page|total)\}/);
+  }
+});
+
 test("readable text keeps its typeface and missing glyphs only warn on paper and PDF", async () => {
   const file = path.join(directory, "font.sigma");
   const output = path.join(directory, "font.pdf");
