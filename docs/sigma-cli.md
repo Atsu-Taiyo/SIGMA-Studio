@@ -196,6 +196,22 @@ node sigma.cjs read <返されたfileId>
 
 作成上限は本人の合計で UTC の各分 10 件、各日 100 件です。再送は件数に含みません。作成上限や予約中の無料枠で待つ必要がある場合は `error.details.retryAt` が再開時刻です。確定済みの教材で無料枠が埋まった場合は `retryable` が false になるため、`nextAction` を確認してください。
 
+### 共有ライブラリを整理する・ワークスペースを作る（対応サーバーが必要）
+
+`organize` と `create-workspace` は、共有ライブラリのフォルダや教材を整理し、新しいワークスペースを作ります。**対応するサーバーが必要で、サーバーでこの機能が有効になる前は使えません。** 未対応のサーバーでは `CATALOG_ACTIONS_UNSUPPORTED` が返ります。書き込み権限を持つトークンが必要で、読み取り専用トークンでは `CATALOG_ACTION_FORBIDDEN` で止まります。
+
+```sh
+node sigma.cjs organize rename <nodeId> --name 新しい名前 --dry-run
+node sigma.cjs organize move <nodeId> --parent <parentId> --dry-run
+node sigma.cjs organize copy <nodeId> --parent <parentId> --name 控え --dry-run
+node sigma.cjs organize delete <nodeId> --dry-run
+node sigma.cjs create-workspace 数学 --organization <organizationId> --dry-run
+```
+
+`organize <rename|move|copy|delete> <nodeId>` は、`rename` に `--name <name>`、`move` に `--parent <nodeId>`、`copy` に `--parent <nodeId>` または `--name <name>` を指定します。`delete` には `--parent` と `--name` を指定できません。`create-workspace <name>` はワークスペース名を位置引数で指定し、必要なら `--organization <id>` を付けます。`--name` は `organize`、`--organization` は `create-workspace`、`--plan` はこの2つの確認実行だけに使い、ほかのコマンドには付けられません（`INVALID_INPUT`）。
+
+既定は変更しない計画のプレビューです。`data.planId` と `data.operationId` を確認し、必要なら利用者の許可を得てから、同じコマンドに `--yes --plan <planId> --operation-id <uuid>` を付けて反映します。`--dry-run` を付けると `--yes` があっても反映しません。`--yes` で実行するときは、プレビューで返った `planId` と `operationId` をそのまま使います。応答が失われた場合は同じ `--plan` と `--operation-id` で再実行し、サーバーの状態を確認してください。計画や結果が指定した操作と一致しない場合は `CATALOG_PLAN_MISMATCH` または `CATALOG_RECEIPT_MISMATCH` で止まります。
+
 ## 環境の準備
 
 macOS（arm64 / x64）または Linux（x64 / arm64）と Node.js 24 が必要です。配布元が用意した `sigma.cjs` を配置するか、`install-sigma.sh` で配置します（`install-sigma.sh` は SHA-256 を検証して `sigma.cjs` を配置し、Chromium が無ければヘッドレスシェルも自動で導入します）。ソースから作る場合は、デスクトップと同じ `SIGMA_COLLABORATION_URL` を設定して、リポジトリルートで `pnpm run sigma:build` を実行します。成果物は `apps/desktop/dist-cli/sigma.cjs` です。サーバーの revision は要りません。作ったときのファイルの内容が自動で入り、それで互換を確かめます（[サーバーとの互換](#サーバーとの互換)）。
@@ -282,6 +298,8 @@ node sigma.cjs local call lesson.sigma edit_text --input-file input.json --dry-r
 | `status` | 接続先、ラベル、権限、共有範囲、期限、サーバー revision を返す |
 | `list [--workspace <id>]` | トークンの範囲にある共有教材とフォルダを一覧する |
 | `search <query> [--workspace <id>] [--folder <id>] [--recursive] [--scope all\|problems] [--limit <1-20>] [--cursor <nextCursor>] [--exclude-file-id <fileId>] [--progress]` | 共有教材の題名・本文を横断検索する。フォルダ・問題・ページング・除外・進捗に対応し、`data.documents[]` に `workspaceId`・`folderId`・`fileId`・`matches[].areaPath` を返す |
+| `organize <rename\|move\|copy\|delete> <nodeId> [--name <name>] [--parent <nodeId>] [--dry-run] [--yes --plan <planId> --operation-id <uuid>]` | 共有ライブラリのフォルダや教材を整理する（対応サーバーが必要で、機能が有効になる前は使えない）。既定は計画のプレビューで、`--yes` と `--plan`・`--operation-id` を指定したときだけ反映する |
+| `create-workspace <name> [--organization <id>] [--dry-run] [--yes --plan <planId> --operation-id <uuid>]` | 共有ライブラリにワークスペースを作る（対応サーバーが必要で、機能が有効になる前は使えない）。既定は計画のプレビューで、`--yes` と `--plan`・`--operation-id` を指定したときだけ反映する |
 | `read <fileId> [--full]` | 最新の文書 revision と教材の概要を読む。`--full` で SigmaDoc JSON を読む |
 | `tools [name]` | 利用できるツールの一覧、または指定ツールの説明と `inputSchema` を返す |
 | `call <tool> [--input <json> \| --input-file <path>] [--dry-run] [--draft-out <file>] [--yes]` | 公開ツールを呼ぶ。`--dry-run --draft-out <file>` で適用前プレビュー用の下書き JSON を保存する |
