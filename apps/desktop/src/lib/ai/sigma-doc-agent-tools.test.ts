@@ -1004,6 +1004,37 @@ describe("SigmaDoc draft mutation tools", () => {
     });
   });
 
+  it("widens a plain table's row-label column to its Japanese labels instead of drawing it at 48px", () => {
+    const insert = (args: Record<string, unknown>) => {
+      const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+      const result = executeSigmaDocAgentDraftTool(session, "draft_insert_table", { targetId: "p_1", kind: "plain", ...args });
+      expect(result.ok).toBe(true);
+      const shape = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes[0] as OverlayTableShape;
+      return { shape, table: shape.props.table };
+    };
+    const cells = [
+      ["人数", "運動する", "運動しない", "計"],
+      ["読書する", "24", "16", "40"],
+      ["読書しない", "12", "28", "40"],
+      ["計", "36", "44", "80"],
+    ];
+    // 「読書しない」 is five full-width characters at 15pt (20px) with 8px padding on each side.
+    const { table } = insert({ w: 444, h: 142, cells });
+    expect(table.columns[0].width).toMatchObject({ mode: "auto", min: 118 });
+    expect(table.columns.slice(1).map((column) => column.width)).toEqual(Array(3).fill({ mode: "fr", value: 1, min: 64 }));
+    // Every row heading stays on one line, so the rows keep their default heights.
+    expect(table.rows.map((row) => row.height)).toEqual([34, 32, 32, 32].map((min) => ({ mode: "auto", min })));
+
+    // In a table too narrow for that, the value columns keep their minimum and the heading wraps to a taller row.
+    const narrow = insert({ w: 280, cells }).table;
+    expect(narrow.columns[0].width).toMatchObject({ mode: "auto", min: 88, max: 110 });
+    expect(narrow.rows[2].height).toMatchObject({ mode: "auto", min: 64 });
+
+    // A width the caller chose is kept.
+    const chosen = insert({ w: 444, cells, columns: [{ width: { mode: "fixed", value: 48 } }] }).table;
+    expect(chosen.columns[0].width).toEqual({ mode: "fixed", value: 48 });
+  });
+
   it("rejects variation tables inserted as body array formulas", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
     const before = session.draftDocument;

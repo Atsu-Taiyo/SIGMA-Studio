@@ -5,6 +5,10 @@ export interface SurfaceIssue {
   id: string | null;
   otherId?: string;
   message?: string;
+  /** A table cell whose content is cut off, counted from 0 in the table's rows and cells as drawn. */
+  cell?: { row: number; column: number };
+  /** The edges of the cell or frame the content crosses. */
+  directions?: Array<"top" | "right" | "bottom" | "left">;
 }
 
 export interface SurfaceInspection {
@@ -29,12 +33,22 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
     const number = index + 1;
     const visible = (r: DOMRect) => r.width > 0 && r.height > 0 && r.bottom > sheet.top && r.top < sheet.bottom;
     const inside = (r: DOMRect, box: DOMRect) => r.left >= box.left - 1 && r.right <= box.right + 1;
-    function issue(code: SurfaceIssue["code"], id: string | null, otherId?: string, additionalSpacePx?: number) {
-      const key = JSON.stringify([number, code, id, otherId]);
+    function issue(code: SurfaceIssue["code"], id: string | null, otherId?: string, additionalSpacePx?: number,
+      where?: Pick<SurfaceIssue, "cell" | "directions">) {
+      const key = JSON.stringify([number, code, id, otherId, where?.cell]);
       if (reported.has(key)) return;
       reported.add(key);
-      result.issues.push({ code, id, page: number, ...(otherId ? { otherId } : {}), ...(additionalSpacePx ? { additionalSpacePx } : {}) });
+      result.issues.push({ code, id, page: number, ...(otherId ? { otherId } : {}), ...(additionalSpacePx ? { additionalSpacePx } : {}), ...where });
     }
+    // Which edges of `box` the rectangle `r` crosses, if any.
+    const crossed = (r: DOMRect, box: DOMRect) => {
+      const edges: NonNullable<SurfaceIssue["directions"]> = [];
+      if (r.top < box.top - 1) edges.push("top");
+      if (r.right > box.right + 1) edges.push("right");
+      if (r.bottom > box.bottom + 1) edges.push("bottom");
+      if (r.left < box.left - 1) edges.push("left");
+      return edges;
+    };
     type Box = { id: string; r: DOMRect; drawing?: boolean };
     const boxes: Box[] = [];
     const idOf = (node: Element) => node.closest<HTMLElement>(shape)?.dataset.overlayShapeId ?? node.closest<HTMLElement>(block)?.dataset.sigmaDocId ?? null;
@@ -85,14 +99,25 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
       });
       if (!inside(r, sheet) || r.top < sheet.top - 1 || r.bottom > sheet.bottom + 1) issue("clip", id);
       // The table has two overflow:hidden layers. Its own bounds can be fully
-      // on the sheet while a wide formula in the row heading is cut off.
+      // on the sheet while a wide formula or a wrapped row heading in a cell is cut off.
       for (const cell of node.querySelectorAll("td")) {
         const bounds = cell.getBoundingClientRect();
+        const ink: DOMRect[] = [];
         for (const formula of cell.querySelectorAll(".ML__latex,.katex,math-field")) {
-          const math = formula.getBoundingClientRect();
-          if (visible(math) && (!inside(math, bounds) || math.top < bounds.top - 1 || math.bottom > bounds.bottom + 1)) {
-            issue("clip", id);
-          }
+          if (!formula.parentElement?.closest(".ML__latex,.katex,math-field")) ink.push(formula.getBoundingClientRect());
+        }
+        const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        while (walker.nextNode()) {
+          const text = walker.currentNode;
+          if (!text.textContent?.trim() || text.parentElement?.closest(ignored + ",svg,.ML__latex,.katex,math-field")) continue;
+          range.selectNodeContents(text);
+          ink.push(...range.getClientRects());
+        }
+        const directions = [...new Set(ink.filter(visible).flatMap(r => crossed(r, bounds)))];
+        if (directions.length) {
+          const row = cell.parentElement as HTMLTableRowElement | null;
+          issue("clip", id, undefined, undefined, { cell: { row: row?.rowIndex ?? 0, column: cell.cellIndex }, directions });
         }
       }
       if (flow && node.parentElement && !inside(r, node.parentElement.getBoundingClientRect())) issue("overflow", id);

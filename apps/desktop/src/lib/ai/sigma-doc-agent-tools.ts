@@ -4191,7 +4191,7 @@ function createTableSpecFromToolArgs(args: z.infer<typeof DraftInsertTableArgsSc
     normalizeTableRow(rowInputs[index], index, kind, baseTable?.rows[index])
   );
 
-  return {
+  const table: SigmaTableSpec = {
     version: 1,
     kind,
     columns,
@@ -4204,6 +4204,66 @@ function createTableSpecFromToolArgs(args: z.infer<typeof DraftInsertTableArgsSc
     ),
     grid: normalizeTableGridStyle(args.grid, baseTable?.grid),
     defaultCellStyle: normalizeTableCellStyle(args.defaultCellStyle, false, baseTable?.defaultCellStyle),
+  };
+  // Only the default row-label column, never a width the caller or the user's resize set.
+  return kind === "plain" && columnInputs[0]?.width === undefined && !baseTable?.columns[0]
+    ? fitTableLabelColumn(table, args.w, rowInputs)
+    : table;
+}
+
+const TABLE_DEFAULT_FONT_SIZE_PT = 15;
+const TABLE_LINE_HEIGHT = 1.35;
+const TABLE_VALUE_COLUMN_MIN_PX = 64;
+
+/**
+ * An `auto` column is drawn at its `min` (table tracks are resolved without measuring, see
+ * `resolveTrackSizes`), so the label column's 48px default cut 「読書しない」 down to a few
+ * characters. Size it from its labels instead: wide enough for the longest one on a line while the
+ * other columns keep their minimum in the table's width, and give a row the lines it then wraps to.
+ * The estimate over-counts Latin glyphs, so it errs on the side of keeping every character.
+ */
+function fitTableLabelColumn(
+  table: SigmaTableSpec,
+  tableWidth: number | undefined,
+  rowInputs: ReadonlyArray<Record<string, unknown> | undefined>,
+): SigmaTableSpec {
+  const [labelColumn] = table.columns;
+  if (!labelColumn || labelColumn.width.mode !== "auto") return table;
+  const ptToPx = 4 / 3;
+  const metrics = table.rows.map((row) => {
+    const cell = table.cells.find((candidate) => candidate.rowId === row.id && candidate.columnId === labelColumn.id);
+    const style = { ...table.defaultCellStyle, ...cell?.style };
+    const fontPx = (style.fontSize ?? TABLE_DEFAULT_FONT_SIZE_PT) * ptToPx;
+    const lines = (cell?.content ?? []).flatMap((content) => content.type === "paragraph"
+      ? [content.children.map((node) => node.type === "text" ? node.text : "").join("")]
+      : []);
+    return {
+      fontPx,
+      paddingX: style.paddingX ?? 8,
+      paddingY: style.paddingY ?? 5,
+      textPx: lines.map((line) => estimateTextWidthEm(line) * fontPx),
+    };
+  });
+  const needed = Math.ceil(Math.max(0, ...metrics.flatMap(({ textPx, paddingX }) =>
+    textPx.map((width) => width + paddingX * 2 + 2))));
+  const min = labelColumn.width.min ?? 0;
+  if (needed <= min) return table;
+  const room = tableWidth === undefined ? Infinity : tableWidth - TABLE_VALUE_COLUMN_MIN_PX * (table.columns.length - 1);
+  const width = Math.max(min, Math.min(needed, room));
+  const rows = table.rows.map((row, index) => {
+    const metric = metrics[index];
+    if (!metric || row.height.mode !== "auto" || rowInputs[index]?.height !== undefined) return row;
+    const inner = Math.max(1, width - metric.paddingX * 2 - 2);
+    const lineCount = metric.textPx.reduce((sum, textWidth) => sum + Math.max(1, Math.ceil(textWidth / inner)), 0);
+    // One line is what the default heights are made for.
+    if (lineCount <= 1) return row;
+    const rowMin = Math.ceil(lineCount * metric.fontPx * TABLE_LINE_HEIGHT + metric.paddingY * 2);
+    return rowMin > (row.height.min ?? 0) ? { ...row, height: { ...row.height, min: rowMin } } : row;
+  });
+  return {
+    ...table,
+    columns: [{ ...labelColumn, width: { ...labelColumn.width, min: width, max: Math.max(labelColumn.width.max ?? 0, width) } }, ...table.columns.slice(1)],
+    rows,
   };
 }
 
@@ -4416,11 +4476,15 @@ function getDefaultAiTableShapeWidth(table: SigmaTableSpec): number {
     return Math.max(280, Math.min(720, 58 + Math.max(1, table.columns.length - 1) * 58));
   }
 
-  return Math.max(220, table.columns.length * 86);
+  return Math.max(220, table.columns.length * 86, sumTrackMinimums(table.columns.map((column) => column.width)));
 }
 
 function getDefaultAiTableShapeHeight(table: SigmaTableSpec): number {
-  return Math.max(table.kind === "variation" ? 116 : 92, table.rows.length * 34);
+  return Math.max(table.kind === "variation" ? 116 : 92, table.rows.length * 34, sumTrackMinimums(table.rows.map((row) => row.height)));
+}
+
+function sumTrackMinimums(tracks: SigmaTableTrackSize[]): number {
+  return tracks.reduce((sum, track) => sum + (track.mode === "fixed" ? track.value : track.min ?? 0), 0);
 }
 
 function getTableInputMatrix(args: z.infer<typeof DraftInsertTableArgsSchema>): Array<Array<z.infer<typeof AiTableCellInputSchema>>> {

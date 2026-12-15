@@ -11,7 +11,41 @@ it("checks a formula against its table cell even when the table fits the page", 
   for (const node of surface.querySelectorAll("*")) {
     node.getBoundingClientRect = () => new DOMRect(0, 0, node.matches("td") ? 40 : 100, 60);
   }
-  expect(inspectSurface(surface, []).issues).toEqual([{ page: 1, code: "clip", id: "table" }]);
+  expect(inspectSurface(surface, []).issues).toEqual([{ page: 1, code: "clip", id: "table", cell: { row: 0, column: 0 }, directions: ["right"] }]);
+});
+
+it("reports the cell and edge where a wrapped row heading is cut off, and passes a cell wide enough for it", () => {
+  const surface = document.createElement("div");
+  surface.innerHTML = `<div class="paged-surface-pages"><div class="paged-surface-page-slot"><div class="paged-surface-page">
+    <div class="overlay-shape overlay-shape-tableShape" data-overlay-shape-id="table">
+      <table><tbody>
+        <tr><td>人数</td><td>運動する</td></tr>
+        <tr><td id="narrow">読書しない</td><td>12</td></tr>
+      </tbody></table>
+    </div></div></div></div>`;
+  for (const node of surface.querySelectorAll("*")) {
+    node.getBoundingClientRect = () => node.matches(".paged-surface-page") ? new DOMRect(0, 0, 400, 400)
+      : node.matches("td") ? new DOMRect(0, 100, 48, 32) : new DOMRect(0, 100, 200, 64);
+  }
+  const createRange = document.createRange.bind(document);
+  const rects = new Map([["人数", [new DOMRect(4, 104, 40, 20)]], ["読書しない", [new DOMRect(4, 104, 40, 20), new DOMRect(4, 124, 40, 20)]]]);
+  document.createRange = () => {
+    const range = createRange();
+    range.getClientRects = () => {
+      const text = range.startContainer.textContent ?? "";
+      return (rects.get(text) ?? [new DOMRect(4, 104, 20, 20)]) as unknown as DOMRectList;
+    };
+    return range;
+  };
+  try {
+    expect(inspectSurface(surface, []).issues).toEqual([
+      { page: 1, code: "clip", id: "table", cell: { row: 1, column: 0 }, directions: ["bottom"] },
+    ]);
+    rects.set("読書しない", [new DOMRect(4, 104, 40, 20)]);
+    expect(inspectSurface(surface, []).issues).toEqual([]);
+  } finally {
+    document.createRange = createRange;
+  }
 });
 
 it("locates overflow, clipped and overlapping drawings, math errors and unreserved blanks on their actual page", () => {
