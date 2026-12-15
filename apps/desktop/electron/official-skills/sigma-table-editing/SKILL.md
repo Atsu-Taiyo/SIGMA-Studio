@@ -54,6 +54,10 @@ description: "教材に表や増減表を挿入・更新するときに使う。
 
 ## 更新（update_table）
 
+見出しの文字を保って太字にするには `cellPatches` に `{"row":0,"col":0,"content":{"style":{"fontWeight":"bold"}}}` を入れる。指定した書式の項目だけ変わる。本文も直すなら `content` に `text` や `tex` を併記する。
+
+セル単位の `style` を省略した場合：
+
 - 1セルだけなら `cellPatches`（`row` / `col` は0始まり、`content` は必須。空にするなら null か空文字を明示）。他のセル・列幅・行高さ・罫線・スタイルは一切変わらない。
 - `cells` `rows` `columns` で内容を組み替えても、明示しなかった列幅・行高さ・`grid`・`defaultCellStyle` は既存の表から引き継がれる。
 - `w` / `h` だけを渡すと、内容を保ったままサイズだけが変わる。

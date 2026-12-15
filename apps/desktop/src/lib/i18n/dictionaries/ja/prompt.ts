@@ -518,6 +518,7 @@ export const prompt = {
       insertShapeMarkdownExclusive: "markdownをtext、tex、labelと同時に指定しないでください。",
       createProblem1: "problem は SigmaDoc ProblemNode である必要があります。",
       updateProblemAnswer1: "answer、solution、hints のいずれかを指定してください。",
+      tablePatchEmptyObject: "cellPatches: セル(row:{{p0}}, col:{{p1}})に本文またはstyleを指定してください。空にする場合はnullまたは空文字を明示してください。",
       insertTableShape1: "shape は OverlayTableShape である必要があります。",
       insertGraphShape1: "shape または spec を指定してください。",
       getSigmaDocAgentSessionDraft1: "AI編集案を作成しました。",

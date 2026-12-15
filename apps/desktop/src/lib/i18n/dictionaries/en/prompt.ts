@@ -492,6 +492,7 @@ export const prompt = {
       insertShapeMarkdownExclusive: "Do not specify markdown together with text, tex, or label.",
       createProblem1: "problem must be a SigmaDoc ProblemNode.",
       updateProblemAnswer1: "Specify one of answer, solution, or hints.",
+      tablePatchEmptyObject: "cellPatches: provide text, TeX or style for cell (row:{{p0}}, col:{{p1}}). To clear it, use null or an empty string.",
       insertTableShape1: "shape must be an OverlayTableShape.",
       insertGraphShape1: "Specify shape or spec.",
       getSigmaDocAgentSessionDraft1: "Created the AI edit proposal.",
