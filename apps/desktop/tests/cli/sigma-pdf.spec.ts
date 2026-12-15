@@ -279,6 +279,42 @@ for (const { defect, caughtBy } of DEFECTS) {
   });
 }
 
+test("problem layout updates reserve student writing space while keeping teacher reading order", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  const file = path.join(directory, "writing.sigma");
+  const doc = worksheet(1);
+  doc.content = [
+    { type: "problem", id: "q1", tags: [], lead: [], hints: [],
+      prompt: [paragraph("prompt1", [text("First")])], solution: [paragraph("sol1", [text("Proof")])] },
+    { type: "problem", id: "q2", tags: [], lead: [], hints: [],
+      prompt: [paragraph("prompt2", [text("Next")])], solution: [] },
+  ];
+  writeFileSync(file, JSON.stringify(doc));
+  const render = async (name: string, profile: string) => {
+    const output = testInfo.outputPath(name + ".pdf");
+    const result = await runCli(["local", "pdf", file, output, "--output-profile", profile], env);
+    expect(result.output, JSON.stringify(result.output)).toMatchObject({ ok: true, data: { pageCount: 1 } });
+    const { pages } = await inspectPdf(readFileSync(output), { renderPageIndices: [] });
+    const baseline = (word: string) => pages[0]!.textItems.find(item => item.str === word)!.baselineY;
+    return { text: pdfText(pages), gap: baseline("Next") - baseline("First") };
+  };
+  const before = await render("original", "student");
+  const read = await runCli(["local", "read", file], env);
+  const update = await runCli(["local", "call", file, "edit_problem", "--input", JSON.stringify({
+    expectedRevision: (read.output.data as { file: { revision: number } }).file.revision,
+    edit: { action: "update", targetId: "q1", areaLayout: { prompt: { minHeightMm: 35,
+      paddingPx: { top: 8, right: 12, bottom: 8, left: 12 } } }, frame: { enabled: true }, numbering: { value: 3, format: "decimal" } },
+  })], env);
+  expect(update.output, JSON.stringify(update.output)).toMatchObject({ ok: true });
+  const student = await render("student", "student");
+  const teacher = await render("teacher", "teacher");
+  expect(student.text).toBe("3First4Next");
+  expect(teacher.text).toBe("3FirstProof4Next");
+  // The 35 mm minimum includes the prompt and padding; it is not 35 mm of extra whitespace.
+  expect(student.gap - before.gap).toBeGreaterThan(20 * 96 / 25.4);
+  expect(teacher.gap).toBeGreaterThan(student.gap);
+});
+
 test("empty titles, formulas and figures print without the editor's guides", async ({}, testInfo) => {
   test.setTimeout(240_000);
   const output = testInfo.outputPath("guides.pdf");

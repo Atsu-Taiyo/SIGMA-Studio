@@ -181,6 +181,7 @@ import {
   inlineNodesToPlainText,
 } from "@/lib/tiptap-adapter";
 
+import { ProblemLayoutPatchSchema, patchProblemLayout } from "@/lib/ai/problem-layout-patch";
 import { normalizeProblemFrameInput } from "@/lib/problem-frame";
 import type { MaterialItem } from "@/types/material";
 
@@ -302,7 +303,7 @@ export const NULLABLE_SIGMA_DOC_AGENT_DRAFT_TOOL_ARGUMENT_KEYS: Partial<Record<S
     "frame",
     "areaLayout",
   ],
-  draft_update_problem_content: ["targetId", "lead", "prompt", "answerText", "answerTex", "solution", "hints"],
+  draft_update_problem_content: ["targetId", "lead", "prompt", "answerText", "answerTex", "solution", "hints", "areaLayout", "frame", "numbering"],
   draft_insert_table: [
     "targetId",
     "area",
@@ -626,6 +627,7 @@ export const DraftCreateProblemContentArgsSchema = z.object({
 });
 
 export const DraftUpdateProblemSolutionArgsSchema = z.object({
+  ...ProblemLayoutPatchSchema.shape,
   targetId: z.string().min(1).optional(),
   lead: AiUpdateLeadRichBlockListSchema.optional(),
   prompt: AiRichBlockListSchema.optional(),
@@ -637,6 +639,9 @@ export const DraftUpdateProblemSolutionArgsSchema = z.object({
   pagination: PaginationInputSchema.nullable().optional(),
   discardFormatting: DiscardFormattingSchema,
 }).refine((value) => (
+  value.areaLayout !== undefined ||
+  value.frame !== undefined ||
+  value.numbering !== undefined ||
   value.lead !== undefined ||
   value.prompt !== undefined ||
   value.answer !== undefined ||
@@ -1731,12 +1736,19 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
       replacementSource.answer = answer;
     }
   }
-  const { content: replacementBlock, notes } = carryFormatting(problem, normalizeProblemMath(replacementSource), args.discardFormatting);
+  // Layout edits must not send untouched text, references or TeX through the AI text normalizer.
+  const layoutFields = Object.keys(ProblemLayoutPatchSchema.shape).filter(key => rawArgs[key] !== undefined);
+  const layoutOnly = layoutFields.length > 0 && !answerWasSpecified && args.pagination === undefined
+    && args.lead === undefined && args.prompt === undefined && args.solution === undefined && args.hints === undefined;
+  const { content, notes } = layoutOnly
+    ? { content: problem, notes: [] }
+    : carryFormatting(problem, normalizeProblemMath(replacementSource), args.discardFormatting);
+  const replacementBlock = patchProblemLayout(content, args);
   assertProblemDoesNotContainVariationTableArray(replacementBlock);
 
   return commitOperation(session, {
     operation: "replace",
-    summary: tv("tools.draftUpdateProblemSolution2"),
+    summary: [tv("tools.draftUpdateProblemSolution2"), ...layoutFields].join(" "),
     targetId: problem.id,
     replacementBlock,
   }, [problem.id], notes);
