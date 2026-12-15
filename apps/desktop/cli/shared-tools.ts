@@ -3,23 +3,34 @@ import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { CollaborationHttpError } from "@/features/collaboration/client/transport";
+import { CollaborationHttpError, isServerRejection } from "@/features/collaboration/client/transport";
 import { isObject, stableValue } from "@/features/collaboration/model/value";
 import { createCurrentLocaleTranslator, type AppLocale } from "@/lib/i18n";
 import { isWriteCapableMcpToolName } from "../electron/ai-edit-shared";
 import { durableWrite } from "../electron/collaboration/journal";
 import { createSharedProposalApprover } from "../electron/collaboration/proposal-approval";
-import { captureSharedProposal } from "../electron/collaboration/proposal-context";
+import { captureSharedProposal, readSharedProposal } from "../electron/collaboration/proposal-context";
 import { acquireFileLock } from "../electron/file-lock";
 import { LocalMcpEditProposalStore } from "../electron/local-sigma-doc-proposal-store";
+import type { LocalMcpEditProposal } from "../electron/proposals/contracts";
 import { toolFailure, withToolErrorHandling } from "../mcp/sigma-doc-mcp-response";
 import type { McpToolRegistrarOptions } from "../mcp/sigma-doc-mcp-tool-registrar";
 import {
   AgentCliError, failedRequest, stringifyAgentOutput, trackServerFailures, type AgentIdentity, type AgentSecretRedactor, type ServerRequest,
 } from "./agent-client";
+import {
+  guardSharedEditStorageWrite,
+  readSharedEditOperation,
+  reconcileSharedEditOperation,
+  sharedEditFingerprints,
+  updateSharedEditOperation,
+  writeSharedEditOperation,
+  type SharedEditOperationRecord,
+} from "./edit-recovery";
 import { exportPdf } from "./pdf-export";
 import { describeFailure, withServerFailure } from "./server-failure";
 import type { SharedLibrary } from "./shared-library";
+import { STORAGE_FULL_CODE, STORAGE_WRITE_UNAVAILABLE_CODE, StorageWriteError, type StorageWriteContext } from "./storage";
 
 const READ_TOOLS = new Set([
   "search_chemical_structures", "get_chemical_structure",
@@ -44,6 +55,10 @@ const IntentSchema = z.object({ proposalId: z.string().min(1), epoch: z.number()
 type Intent = z.infer<typeof IntentSchema>;
 const UTC_MINUTE_MS = 60_000;
 const MAX_DATE_MS = 8.64e15;
+const PRE_SUBMIT_STORAGE: StorageWriteContext = { phase: "local-prepare", remoteOutcome: "not-attempted" };
+const AFTER_SEND_UNKNOWN_STORAGE: StorageWriteContext = { phase: "local-record-after-remote", remoteOutcome: "unknown" };
+const AFTER_SEND_APPLIED_STORAGE: StorageWriteContext = { phase: "local-record-after-remote", remoteOutcome: "applied" };
+const AFTER_SEND_NOT_APPLIED_STORAGE: StorageWriteContext = { phase: "local-record-after-remote", remoteOutcome: "not-applied" };
 
 async function readRetryAt(file: string): Promise<number> {
   try {
@@ -69,6 +84,28 @@ export function isPublicDocumentTool(name: string, writable: boolean) {
   );
 }
 
+function hasStorageFailureCode(result: CallToolResult): boolean {
+  const error = (result.structuredContent as { error?: { code?: unknown } } | undefined)?.error;
+  return error?.code === STORAGE_FULL_CODE || error?.code === STORAGE_WRITE_UNAVAILABLE_CODE;
+}
+
+function storageFailureResult(error: StorageWriteError, operation?: {
+  operationId?: string;
+  operationPhase?: SharedEditOperationRecord["phase"];
+  reconciliation?: SharedEditOperationRecord["reconciliation"];
+}): CallToolResult {
+  const failure = describeFailure(error);
+  return toolFailure({
+    ...failure,
+    details: {
+      ...(failure.details ?? {}),
+      ...(operation?.operationId ? { operationId: operation.operationId } : {}),
+      ...(operation?.operationPhase ? { operationPhase: operation.operationPhase } : {}),
+      ...(operation?.reconciliation ? { reconciliation: operation.reconciliation } : {}),
+    },
+  });
+}
+
 export function sharedTools(
   library: SharedLibrary,
   identity: AgentIdentity,
@@ -84,11 +121,13 @@ export function sharedTools(
         return toolFailure({ code: "INVALID_INPUT", message: createCurrentLocaleTranslator("chrome")("collaboration.chemicalStructureUnsupported"),
           retryable: false, nextAction: "手元の教材で実行してください。" });
       }
-      const result = await trackServerFailures(async (lastFailure) => withServerFailure(
-        await library.run(async () => READ_TOOLS.has(name) || LOCAL_OUTPUT_TOOLS.has(name) ? execute() : writeTool(name, args, execute))
-          .catch((error: unknown) => withToolErrorHandling(async () => { throw error; })),
-        lastFailure(),
-      ));
+      const result = await trackServerFailures(async (lastFailure) => {
+        const callResult = await library.run(async () => READ_TOOLS.has(name) || LOCAL_OUTPUT_TOOLS.has(name) ? execute() : writeTool(name, args, execute))
+          .catch((error: unknown) => error instanceof StorageWriteError
+            ? storageFailureResult(error)
+            : withToolErrorHandling(async () => { throw error; }));
+        return hasStorageFailureCode(callResult) ? callResult : withServerFailure(callResult, lastFailure());
+      });
       if (!redact) return result; // In-memory calls are redacted when the CLI prints their output.
       const original = result.structuredContent && JSON.stringify(result.structuredContent);
       const redacted = result.structuredContent && stringifyAgentOutput(result.structuredContent, redact);
@@ -129,17 +168,19 @@ export function sharedTools(
       throw new Error("本文の削除には利用者の許可と --yes が必要です。");
     }
 
-    // A repeat of the same request at the same revision resumes its locally
-    // recorded approval, including after an ambiguous HTTP failure or a crash.
+    // Reuse the recorded proposal, intent and approval attempt for the same request.
+    // An ambiguous outcome is reconciled and never resent automatically.
     const requestKey = createHash("sha256").update(stableValue({ name, args: { ...args, runId: undefined } })).digest("hex");
     const intentsDir = path.join(library.profile, "shared-edit-intents");
     const intentFile = path.join(intentsDir, `${requestKey}.json`);
-    await mkdir(intentsDir, { recursive: true, mode: 0o700 });
+    await guardSharedEditStorageWrite(PRE_SUBMIT_STORAGE, () => mkdir(intentsDir, { recursive: true, mode: 0o700 }));
     // The server budgets approvals per token and document. Use the same scope
     // for the cooldown and for serializing writes across CLI processes.
     const documentKey = createHash("sha256").update(fileId).digest("hex");
     const cooldownFile = path.join(intentsDir, `retry-${documentKey}`);
     const lock = await acquireFileLock(path.join(intentsDir, `write-${documentKey}.lock`), { op: "shared-agent-edit" });
+    let operation: SharedEditOperationRecord | null = null;
+    let operationId: string | undefined;
     try {
       const intent = await loadIntent(intentFile);
       let proposal = intent && await proposals.loadProposal(intent.proposalId);
@@ -148,10 +189,119 @@ export function sharedTools(
         throw new Error("共有教材の状態が変わりました。最新の状態を読み直してから編集してください。");
       }
       let note = intent?.note;
-      if (proposal?.status === "approved") return completed(fileId, proposal.appliedOperationId, proposal.changedIds, note);
+
+      function assertOperationMatches(current: LocalMcpEditProposal, record: SharedEditOperationRecord) {
+        if (record.fileId !== current.fileId || record.proposalId !== current.proposalId || record.requestKey !== requestKey) {
+          throw new Error("共有教材の操作記録が現在の要求と一致しません。");
+        }
+      }
+
+      async function loadOperation(current: LocalMcpEditProposal | null) {
+        if (!current) return { operation: null as SharedEditOperationRecord | null, operationId: undefined as string | undefined };
+        const approval = await readSharedProposal(library.profile, current.proposalId).catch(() => undefined);
+        const operationId = approval?.operationId ?? current.appliedOperationId;
+        if (!operationId) return { operation: null, operationId };
+        let operation = await readSharedEditOperation(library.profile, operationId);
+        if (operation) assertOperationMatches(current, operation);
+        if (operation?.phase === "sending") {
+          // We hold the per-document lock, so the process that wrote `sending` is gone.
+          operation = await updateSharedEditOperation(library.profile, operation.operationId, {
+            phase: "ambiguous",
+            reconciliation: "unknown",
+            errorCode: "PROCESS_INTERRUPTED",
+          }, AFTER_SEND_UNKNOWN_STORAGE);
+        }
+        return { operation, operationId };
+      }
+
+      async function reconcileAmbiguous(operation: SharedEditOperationRecord): Promise<CallToolResult> {
+        let snapshot: Awaited<ReturnType<typeof library.snapshot>>;
+        try {
+          const sessions = library.sessions(operation.fileId, base.epoch);
+          snapshot = await trackServerFailures(async () => {
+            await sessions.flush(operation.fileId, true);
+            return library.snapshot(operation.fileId);
+          });
+        } catch {
+          const unresolved = await updateSharedEditOperation(library.profile, operation.operationId, {
+            phase: "ambiguous",
+            reconciliation: "unknown",
+            errorCode: "SNAPSHOT_UNAVAILABLE",
+          }, AFTER_SEND_UNKNOWN_STORAGE);
+          return editRecoveryFailure(unresolved);
+        }
+        const reconciled = await reconcileSharedEditOperation(library.profile, operation.operationId, {
+          document: snapshot.document,
+          revision: snapshot.revision,
+          epoch: snapshot.epoch,
+        }, AFTER_SEND_UNKNOWN_STORAGE);
+        if (reconciled.reconciliation === "applied") {
+          if (proposal?.status === "pending") {
+            try {
+              await proposals.resolveProposal(proposal.proposalId, "approved", translate("electron.proposal.desktopApproved"), {
+                appliedOperationId: reconciled.operation.sentOperationId ?? reconciled.operation.operationId,
+                appliedDocument: snapshot.document,
+              });
+            } catch {
+              // The shared document is already reconciled; leave any local proposal for the app to refresh.
+            }
+          }
+          return completed(
+            operation.fileId,
+            reconciled.operation.sentOperationId ?? reconciled.operation.operationId,
+            reconciled.operation.changedIds ?? proposal?.changedIds ?? [],
+            note,
+          );
+        }
+        return editRecoveryFailure(reconciled.operation);
+      }
+
+      ({ operation, operationId } = await loadOperation(proposal));
+      if (proposal?.status === "approved") {
+        if (operation && operation.phase !== "applied") {
+          await updateSharedEditOperation(library.profile, operation.operationId, {
+            phase: "applied",
+            reconciliation: "applied",
+            errorCode: undefined,
+            changedIds: proposal.changedIds,
+          }, AFTER_SEND_APPLIED_STORAGE);
+        }
+        return completed(
+          fileId,
+          operation?.sentOperationId ?? proposal.appliedOperationId ?? operation?.operationId,
+          proposal.changedIds,
+          note,
+        );
+      }
+      if (operation?.phase === "applied") {
+        return completed(
+          fileId,
+          operation.sentOperationId ?? operation.operationId,
+          operation.changedIds ?? proposal?.changedIds ?? [],
+          note,
+        );
+      }
+      if (operation?.phase === "ambiguous") return reconcileAmbiguous(operation);
 
       const cooldownUntil = await readRetryAt(cooldownFile);
       if (cooldownUntil > Date.now() && cooldownUntil <= MAX_DATE_MS) return approvalLimitFailure(cooldownUntil);
+      const approvalLimitAllowsRetry = (record: SharedEditOperationRecord | null) =>
+        record?.phase === "unapplied"
+        && record.errorCode === "AGENT_APPROVAL_LIMIT"
+        && record.reconciliation !== "concurrent"
+        && record.reconciliation !== "unknown"
+        && Number.isFinite(cooldownUntil)
+        && cooldownUntil <= Date.now();
+      const prepareFailedAllowsRetry = (record: SharedEditOperationRecord | null) =>
+        record?.phase === "unapplied"
+        && record.errorCode === "PREPARE_FAILED"
+        && record.reconciliation === "unapplied"
+        && record.revision === base.revision
+        && record.epoch === base.epoch
+        && args.expectedRevision === base.revision;
+      const operationAllowsRetry = (record: SharedEditOperationRecord | null) =>
+        approvalLimitAllowsRetry(record) || prepareFailedAllowsRetry(record);
+      if (operation?.phase === "unapplied" && !operationAllowsRetry(operation)) return editRecoveryFailure(operation);
 
       if (!proposal) {
         requireCurrentRevision();
@@ -163,26 +313,159 @@ export function sharedTools(
 
         note = readFormattingNote(result);
         await captureSharedProposal(library.profile, proposal, base.document, async () => true);
-        await durableWrite(intentFile, JSON.stringify({ proposalId: proposal.proposalId, epoch: base.epoch, note } satisfies Intent));
+        await guardSharedEditStorageWrite(PRE_SUBMIT_STORAGE, () => durableWrite(
+          intentFile, JSON.stringify({ proposalId: proposal.proposalId, epoch: base.epoch, note } satisfies Intent),
+        ));
+        ({ operation, operationId } = await loadOperation(proposal));
+        if (operation?.phase === "applied") {
+          return completed(
+            fileId,
+            operation.sentOperationId ?? operation.operationId,
+            operation.changedIds ?? proposal.changedIds ?? [],
+            note,
+          );
+        }
+        if (operation?.phase === "ambiguous") return reconcileAmbiguous(operation);
+        if (operation?.phase === "unapplied" && !operationAllowsRetry(operation)) return editRecoveryFailure(operation);
       }
 
+      let approval = await readSharedProposal(library.profile, proposal.proposalId).catch(() => undefined);
+      if (!approval) {
+        await captureSharedProposal(library.profile, proposal, base.document, async () => true);
+        approval = await readSharedProposal(library.profile, proposal.proposalId).catch(() => undefined);
+      }
+      const approvalOperationId = approval?.operationId;
+      operationId = operation?.operationId ?? approvalOperationId ?? operationId ?? proposal.appliedOperationId;
+      if (!operationId) throw new Error("共有教材の承認操作を特定できませんでした。");
+      const currentOperationId = operationId;
+
+      async function handleStorageSendFailure(error: StorageWriteError): Promise<CallToolResult> {
+        const remoteOutcome = error.details.remoteOutcome;
+        if (remoteOutcome === "not-attempted" || remoteOutcome === "not-applied") {
+          try {
+            operation = await updateSharedEditOperation(library.profile, currentOperationId, {
+              phase: "unapplied",
+              reconciliation: "unapplied",
+              errorCode: error.code,
+            }, PRE_SUBMIT_STORAGE);
+          } catch {
+            // Preserve the definitive pre-submit failure even if the operation journal cannot be updated.
+          }
+          return storageFailureResult(error, {
+            operationId: currentOperationId,
+            operationPhase: "unapplied",
+            reconciliation: "unapplied",
+          });
+        }
+        if (remoteOutcome === "unknown") {
+          try {
+            operation = await updateSharedEditOperation(library.profile, currentOperationId, {
+              phase: "ambiguous",
+              reconciliation: "unknown",
+              errorCode: error.code,
+            }, AFTER_SEND_UNKNOWN_STORAGE);
+          } catch {
+            // Preserve the original typed failure even if recording the ambiguous state also fails.
+          }
+          return storageFailureResult(error, {
+            operationId: currentOperationId,
+            operationPhase: "ambiguous",
+            reconciliation: "unknown",
+          });
+        }
+        // The remote side already has the change. Never downgrade it to unapplied.
+        return storageFailureResult(error, {
+          operationId: currentOperationId,
+          operationPhase: "applied",
+          reconciliation: "applied",
+        });
+      }
+
+      if (!operation) {
+        operation = await readSharedEditOperation(library.profile, currentOperationId);
+        if (operation) assertOperationMatches(proposal, operation);
+      }
+      if (operation?.phase === "sending") {
+        operation = await updateSharedEditOperation(library.profile, operation.operationId, {
+          phase: "ambiguous",
+          reconciliation: "unknown",
+          errorCode: "PROCESS_INTERRUPTED",
+        }, AFTER_SEND_UNKNOWN_STORAGE);
+      }
+      if (operation?.phase === "applied") {
+        return completed(
+          fileId,
+          operation.sentOperationId ?? operation.operationId,
+          operation.changedIds ?? proposal.changedIds ?? [],
+          note,
+        );
+      }
+      if (operation?.phase === "ambiguous") return reconcileAmbiguous(operation);
+      if (operation?.phase === "unapplied" && !operationAllowsRetry(operation)) return editRecoveryFailure(operation);
+
+      const requestArgs = { ...args };
+      delete requestArgs.runId;
+      const fingerprints = sharedEditFingerprints(base.document, proposal);
+      const now = new Date().toISOString();
+      operation = await writeSharedEditOperation(library.profile, {
+        version: 1,
+        operationId: currentOperationId,
+        requestKey,
+        request: { name, args: requestArgs },
+        fileId,
+        documentKey,
+        proposalId: proposal.proposalId,
+        revision: base.revision,
+        epoch: base.epoch,
+        beforeFingerprint: fingerprints.beforeFingerprint,
+        expectedFingerprint: fingerprints.expectedFingerprint,
+        phase: "sending",
+        createdAt: operation?.createdAt ?? now,
+        updatedAt: now,
+      }, PRE_SUBMIT_STORAGE);
+
       let limited: { retryAt: number; refused: Refused } | undefined;
-      const sessions = library.sessions(fileId, base.epoch);
+      let sendStarted = false;
+      let sendAccepted = false;
+      let sendError: unknown;
+      let sentOperationId: string | undefined;
+      const sessions = library.sessions(fileId, base.epoch, () => {
+        sendStarted = true;
+      });
       const apply = createSharedProposalApprover({
         ...sessions,
         approve: async (...params) => {
+          sendStarted = false;
           try {
-            return await sessions.approve(...params);
+            const nextOperationId = (params[1] as unknown as { operationId?: unknown } | undefined)?.operationId;
+            if (typeof nextOperationId === "string" && nextOperationId.length > 0) {
+              sentOperationId = nextOperationId;
+              if (operation?.sentOperationId !== nextOperationId) {
+                operation = await updateSharedEditOperation(library.profile, currentOperationId, {
+                  sentOperationId: nextOperationId,
+                }, PRE_SUBMIT_STORAGE);
+              }
+            }
+            const accepted = await sessions.approve(...params);
+            sendStarted = true;
+            sendAccepted = true;
+            return accepted;
           } catch (error) {
+            sendError = error;
             if (error instanceof CollaborationHttpError && error.message === "AGENT_APPROVAL_LIMIT") {
               const now = Date.now();
               const nextMinute = (Math.floor(now / UTC_MINUTE_MS) + 1) * UTC_MINUTE_MS;
               const request = failedRequest(error);
+              const retryAt = Math.min(MAX_DATE_MS, Math.max(nextMinute, now + error.retryAfterMs));
               limited = {
-                retryAt: Math.min(MAX_DATE_MS, Math.max(nextMinute, now + error.retryAfterMs)),
+                retryAt,
                 refused: { status: error.status, ...(request ? { request } : {}) },
               };
-              await durableWrite(cooldownFile, String(limited.retryAt));
+              try {
+                await guardSharedEditStorageWrite(AFTER_SEND_NOT_APPLIED_STORAGE, () => durableWrite(cooldownFile, String(retryAt)));
+              } catch {
+                // The server's refusal and operation journal are authoritative; keep the approval limit even if the local cooldown cannot be written.
+              }
             }
             throw error;
           }
@@ -192,14 +475,158 @@ export function sharedTools(
         broadcastLocalStoreChange: () => {},
         translate,
       });
-      const outcome = await apply([proposal]);
-      if (!outcome?.ok) {
-        if (limited) return approvalLimitFailure(limited.retryAt, limited.refused);
-        throw new Error(outcome?.code === "conflict"
-          ? "共有教材が編集中に変わったため競合しました。最新の状態を読み直してください。"
-          : `${outcome?.error ?? "共有教材に変更を反映できませんでした。"} 状態を確認するには同じ引数で再実行してください。`);
+      let outcome: Awaited<ReturnType<typeof apply>> | undefined;
+      try {
+        outcome = await apply([proposal]);
+      } catch (error) {
+        sendError = error;
+        if (error instanceof StorageWriteError) return handleStorageSendFailure(error);
+        if (sendStarted && (sendAccepted || !isServerRejection(error))) {
+          try {
+            const ambiguous = await updateSharedEditOperation(library.profile, currentOperationId, {
+              phase: "ambiguous",
+              reconciliation: undefined,
+              errorCode: "AMBIGUOUS_RESULT",
+            }, AFTER_SEND_UNKNOWN_STORAGE);
+            return reconcileAmbiguous(ambiguous);
+          } catch (journalError) {
+            if (journalError instanceof StorageWriteError) {
+              return storageFailureResult(journalError, {
+                operationId: currentOperationId,
+                operationPhase: "ambiguous",
+                reconciliation: "unknown",
+              });
+            }
+            throw journalError;
+          }
+        }
+        try {
+          await updateSharedEditOperation(library.profile, currentOperationId, {
+            phase: "unapplied",
+            reconciliation: "unapplied",
+            errorCode: sendStarted ? "SERVER_REJECTED" : "PREPARE_FAILED",
+          }, sendStarted ? AFTER_SEND_NOT_APPLIED_STORAGE : PRE_SUBMIT_STORAGE);
+        } catch (journalError) {
+          if (journalError instanceof StorageWriteError) {
+            return storageFailureResult(journalError, {
+              operationId: currentOperationId,
+              operationPhase: "unapplied",
+              reconciliation: "unapplied",
+            });
+          }
+          throw journalError;
+        }
+        throw error;
       }
-      return completed(fileId, outcome.proposal.appliedOperationId, outcome.proposal.changedIds, note);
+      if (outcome?.ok) {
+        const acceptedOperationId = sentOperationId ?? outcome.proposal.appliedOperationId ?? currentOperationId;
+        const after = await library.snapshot(fileId).catch(() => undefined);
+        try {
+          await updateSharedEditOperation(library.profile, currentOperationId, {
+            phase: "applied",
+            reconciliation: "applied",
+            errorCode: undefined,
+            sentOperationId: acceptedOperationId,
+            ...(after ? { appliedRevision: after.revision } : {}),
+            changedIds: outcome.proposal.changedIds,
+          }, AFTER_SEND_APPLIED_STORAGE);
+        } catch (error) {
+          if (error instanceof StorageWriteError) {
+            return storageFailureResult(error, {
+              operationId: currentOperationId,
+              operationPhase: "applied",
+              reconciliation: "applied",
+            });
+          }
+          throw error;
+        }
+        return completed(fileId, acceptedOperationId, outcome.proposal.changedIds, note);
+      }
+      if (sendError instanceof StorageWriteError) return handleStorageSendFailure(sendError);
+      if (limited) {
+        try {
+          await updateSharedEditOperation(library.profile, currentOperationId, {
+            phase: "unapplied",
+            reconciliation: "unapplied",
+            errorCode: "AGENT_APPROVAL_LIMIT",
+          }, AFTER_SEND_NOT_APPLIED_STORAGE);
+        } catch (error) {
+          if (error instanceof StorageWriteError) {
+            return storageFailureResult(error, {
+              operationId: currentOperationId,
+              operationPhase: "unapplied",
+              reconciliation: "unapplied",
+            });
+          }
+          throw error;
+        }
+        return approvalLimitFailure(limited.retryAt, limited.refused);
+      }
+      if (!sendStarted && sendError) {
+        try {
+          await updateSharedEditOperation(library.profile, currentOperationId, {
+            phase: "unapplied",
+            reconciliation: "unapplied",
+            errorCode: "PREPARE_FAILED",
+          }, PRE_SUBMIT_STORAGE);
+        } catch (error) {
+          if (error instanceof StorageWriteError) {
+            return storageFailureResult(error, {
+              operationId: currentOperationId,
+              operationPhase: "unapplied",
+              reconciliation: "unapplied",
+            });
+          }
+          throw error;
+        }
+        throw sendError;
+      }
+      if (sendStarted && (sendAccepted || !sendError || !isServerRejection(sendError))) {
+        try {
+          const ambiguous = await updateSharedEditOperation(library.profile, currentOperationId, {
+            phase: "ambiguous",
+            reconciliation: undefined,
+            errorCode: sendAccepted ? "POST_ACCEPT_UNCERTAIN" : "AMBIGUOUS_RESULT",
+          }, AFTER_SEND_UNKNOWN_STORAGE);
+          return reconcileAmbiguous(ambiguous);
+        } catch (error) {
+          if (error instanceof StorageWriteError) {
+            return storageFailureResult(error, {
+              operationId: currentOperationId,
+              operationPhase: "ambiguous",
+              reconciliation: "unknown",
+            });
+          }
+          throw error;
+        }
+      }
+      try {
+        await updateSharedEditOperation(library.profile, currentOperationId, {
+          phase: "unapplied",
+          reconciliation: "unapplied",
+          errorCode: outcome?.code ?? "REFUSED",
+        }, sendStarted ? AFTER_SEND_NOT_APPLIED_STORAGE : PRE_SUBMIT_STORAGE);
+      } catch (error) {
+        if (error instanceof StorageWriteError) {
+          return storageFailureResult(error, {
+            operationId: currentOperationId,
+            operationPhase: "unapplied",
+            reconciliation: "unapplied",
+          });
+        }
+        throw error;
+      }
+      throw new Error(outcome?.code === "conflict"
+        ? "共有教材が編集中に変わったため競合しました。最新の状態を読み直してください。"
+        : `${outcome?.error ?? "共有教材に変更を反映できませんでした。"} 状態を確認するには同じ引数で再実行してください。`);
+    } catch (error) {
+      if (error instanceof StorageWriteError) {
+        return storageFailureResult(error, operationId ? {
+          operationId,
+          ...(operation ? { operationPhase: operation.phase, reconciliation: operation.reconciliation } : {}),
+        } : undefined);
+      }
+      throw error;
     } finally {
       await lock.release();
     }
@@ -257,6 +684,44 @@ export function readFormattingNote({ structuredContent }: CallToolResult): strin
 
 /** The server's refusal of this call (not given when an earlier refusal still holds). */
 type Refused = { status: number; request?: ServerRequest };
+
+function editRecoveryFailure(operation: SharedEditOperationRecord): CallToolResult {
+  const reconciliation = operation.reconciliation ?? "unknown";
+  const details = {
+    operationId: operation.operationId,
+    ...(operation.sentOperationId ? { sentOperationId: operation.sentOperationId } : {}),
+    phase: operation.phase,
+    reconciliation,
+    revision: operation.revision,
+    epoch: operation.epoch,
+    ...(operation.errorCode ? { errorCode: operation.errorCode } : {}),
+  };
+  if (reconciliation === "unapplied") {
+    return toolFailure({
+      code: "EDIT_NOT_APPLIED",
+      message: "この編集はまだ共有教材に反映されていません。",
+      retryable: false,
+      nextAction: "未反映であることを確認したうえで、操作IDを指定して明示的に再開してください。",
+      details,
+    });
+  }
+  if (reconciliation === "concurrent") {
+    return toolFailure({
+      code: "EDIT_CONFLICT",
+      message: "共有教材が別の変更で変わったため、この編集の反映有無を確定できません。",
+      retryable: false,
+      nextAction: "最新の教材を読み直し、操作IDの状態を確認してください。",
+      details,
+    });
+  }
+  return toolFailure({
+    code: "EDIT_OUTCOME_UNKNOWN",
+    message: "この編集の反映有無を確定できません。自動では再送しません。",
+    retryable: false,
+    nextAction: "最新の教材と操作IDの状態を確認してください。",
+    details,
+  });
+}
 
 function approvalLimitFailure(retryAt: number, refused?: Refused): CallToolResult {
   const timestamp = new Date(retryAt).toISOString();

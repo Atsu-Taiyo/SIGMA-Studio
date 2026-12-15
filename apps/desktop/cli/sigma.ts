@@ -29,6 +29,7 @@ import { applyCliDraftToDocument, loadCliDraftFile, saveCliDraftFile, SIGMA_CLI_
 import { endProcessAfterInterruptedRuns } from "./interruption";
 import { localHelp, runLocal } from "./local";
 import { assertCreationAllowed, createShared, registerCreationTools } from "./create-shared";
+import { registerRecoveryTools } from "./recovery-tools";
 import { drawingReport, renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
 import {
   isKnownPreflightProfile,
@@ -64,6 +65,8 @@ const commands = [
   "read <fileId> [--full]",
   "tools [name]",
   "call <tool> [--input <json> | --input-file <path>] [--dry-run] [--draft-out <file>] [--yes]",
+  "operations [id]",
+  "resume <id> --yes",
   "preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale]",
   "pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook]",
   "mcp [--yes]",
@@ -122,7 +125,7 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
   },
   preflight: {
     usage: "node sigma.cjs preflight [--profile <name> | --task-profile <name>] [--document <fileId>] [--json] [--non-interactive] [--skill-dir <dir>] [--skills-read <ids>] [--require-skill <ids>] [--strict-skills-read] [--require-write] [--offline]",
-    summary: `書き込み前にスキル・権限・PDF レンダラー・同梱日本語フォントを非対話で構造化確認します。--document <fileId> を指定するとその教材の編集可否まで確認し、未指定時はトークンの権限（writeCheckScope: "token_only"）のみ確認します。プロファイル: ${Object.keys(PREFLIGHT_PROFILES).join(", ")}。`,
+    summary: `書き込み前にスキル・権限・PDF レンダラー・同梱日本語フォント・保存先の空き容量を非対話で構造化確認します。--document <fileId> を指定するとその教材の編集可否まで確認し、未指定時はトークンの権限（writeCheckScope: "token_only"）のみ確認します。プロファイル: ${Object.keys(PREFLIGHT_PROFILES).join(", ")}。--offline --json でも checks.storage を確認でき、cleanupCandidates は既知の再生成可能なキャッシュだけの手動整理候補（cleanupCandidate: true）、それ以外は protected: true / protectedBytes の保護対象で、自動削除は行いません。書き込みが ENOSPC・EDQUOT で失敗すると STORAGE_FULL（error.details.errno）を返します。error.details.remoteOutcome が not-attempted / not-applied なら空き容量を確保して再実行し、unknown なら再実行せず operations [id] で共有側の状態を確認して、未反映と確定したときだけ resume <id> --yes で再開してください。`,
     examples: [
       "node sigma.cjs preflight --profile juku-math --document <fileId> --json --non-interactive",
       "node sigma.cjs preflight --profile juku-math --json --non-interactive",
@@ -185,6 +188,16 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
       "node sigma.cjs call get_document_outline --input '{\"fileId\":\"...\"}'",
       "node sigma.cjs call insert_table --input-file table.json --dry-run --draft-out draft.json",
     ],
+  },
+  operations: {
+    usage: "node sigma.cjs operations [id]",
+    summary: "保存された共有教材の編集操作の状態と再開手順を一覧、または操作IDで表示します。リクエスト本文は表示しません。",
+    examples: ["node sigma.cjs operations", "node sigma.cjs operations <operationId>"],
+  },
+  resume: {
+    usage: "node sigma.cjs resume <id> --yes",
+    summary: "未反映と確認済みの編集操作を、元の教材の同じ epoch・revision のときだけ明示的に再開します。反映有無が不明・競合の操作は再送しません。",
+    examples: ["node sigma.cjs operations <operationId>", "node sigma.cjs resume <operationId> --yes"],
   },
   preview: {
     usage: "node sigma.cjs preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale]",
@@ -620,7 +633,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
       runClient(server, verb, args, values, () => usage(localHelp.usage, "local"), undefined, "ja", fileId));
   }
 
-  if (!["login", "status", "list", "search", "read", "tools", "call", "preview", "pdf", "mcp", "create", "create-folder", "organize", "create-workspace"].includes(command)) {
+  if (!["login", "status", "list", "search", "read", "tools", "call", "operations", "resume", "preview", "pdf", "mcp", "create", "create-folder", "organize", "create-workspace"].includes(command)) {
     return usage("--help");
   }
 
@@ -755,6 +768,12 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     exportPdf: sharedPdfExport(library, locale),
   });
   registerCreationTools(server, agent, identity, userDataDir);
+  registerRecoveryTools(server, {
+    profile: library.profile,
+    identity,
+    library,
+    ...(command === "mcp" ? { redact: agent.redactSecrets } : {}),
+  });
   if (command === "mcp" && positionals.length === 1) {
     // A signal ends the server as before; an export in progress first takes back what it wrote.
     endProcessAfterInterruptedRuns();
@@ -783,6 +802,20 @@ async function runClient(
       if (!argument) return ok({ tools: tools.map(({ name, title, annotations }) => ({ name, title, annotations })) });
       const tool = tools.find(({ name }) => name === argument);
       return tool ? ok({ tool }) : failed("NOT_FOUND", `ツールが見つかりません: ${argument}`);
+    }
+    if (command === "operations") {
+      if (positionals.length === 1) return await call(client, "list_edit_operations", {});
+      if (argument && positionals.length === 2) return await call(client, "get_edit_operation", { operationId: argument });
+      return usage(COMMAND_HELP.operations.usage, "operations");
+    }
+    if (command === "resume") {
+      if (!argument || positionals.length !== 2) return usage(COMMAND_HELP.resume.usage, "resume");
+      if (values.yes !== true) {
+        return failed("INVALID_INPUT", "操作を再開するには、未反映であることを確認して --yes を付けてください。", {
+          nextAction: "`node sigma.cjs operations <id>` で状態を確認し、未反映であることが確かな場合だけ `node sigma.cjs resume <id> --yes` を実行してください。",
+        });
+      }
+      return await call(client, "resume_edit_operation", { operationId: argument, confirmNotApplied: true });
     }
     if (command === "list" && positionals.length === 1) return await call(client, "list_local_documents", values.workspace ? { workspaceId: values.workspace } : {});
     if (command === "read" && argument && positionals.length === 2) return await call(client, "read_local_document", { fileId: argument, detail: values.full ? "full" : "summary" });
