@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { chargedStructures } from "../../../apps/desktop/tests/helpers/charged-structures";
 import { CHEMISTRY_CASES, methanol, visibleFormulaText } from "../../../apps/desktop/tests/helpers/chemistry";
 import {
   SigmaDocViewer,
@@ -102,6 +103,7 @@ describe("SigmaDocViewer", () => {
       flow: { type: "columns", columnCount: 1, columnGapMm: 8 },
       overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [
         { ...methanol, anchor: { type: "block", blockId: "prompt", dy: 60 } },
+        ...chargedStructures("prompt"),
       ] } },
     };
     const before = structuredClone(document);
@@ -109,6 +111,9 @@ describe("SigmaDocViewer", () => {
     const svg = container.querySelector(".chemical-structure-svg");
     expect(svg?.textContent).toBe("H3COH");
     expect(svg?.querySelectorAll("line")).toHaveLength(1);
+    const ions = Array.from(container.querySelectorAll(".chemical-structure-svg")).slice(1);
+    expect(ions.map(ion => ion.textContent)).toEqual(["NHHHH+", "OH−"]);
+    for (const ion of ions) expect(ion.querySelectorAll("circle")).toHaveLength(8);
     expect(document).toEqual(before);
   });
 

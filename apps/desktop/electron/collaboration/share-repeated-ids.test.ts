@@ -75,15 +75,13 @@ function expectShared(sessions: CollaborationSessions, fileId: string, source: S
   expect(shared.content).toEqual(source.content);
 }
 
-it("refuses chemical structures before uploading a document or starting its journal", async () => {
+it.each(["document", "catalog"])("keeps chemical structures when sharing through the %s", async route => {
   const app = await launch();
   try {
     app.document.pageLayout!.overlay!.overlaySnapshot!.shapes.push(methanol);
-    await expect(app.sessions.start(app.fileId, app.document)).rejects.toThrow("CHEMICAL_STRUCTURE_SHARING_UNSUPPORTED");
-    await expect(app.sessions.initializeCatalogDocument(app.fileId, app.sharedDocumentId, randomUUID(), app.document, true))
-      .rejects.toThrow("CHEMICAL_STRUCTURE_SHARING_UNSUPPORTED");
-    expect(app.sessions.request).not.toHaveBeenCalled();
-    expect(app.sessions.has(app.fileId)).toBe(false);
+    if (route === "document") await app.sessions.start(app.fileId, app.document);
+    else await app.sessions.initializeCatalogDocument(app.fileId, app.sharedDocumentId, randomUUID(), app.document, true);
+    expect(app.sessions.project(app.fileId)?.pageLayout?.overlay?.overlaySnapshot?.shapes).toContainEqual(methanol);
   } finally { await app.sessions.close(); }
 });
 

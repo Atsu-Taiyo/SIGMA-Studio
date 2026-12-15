@@ -5827,7 +5827,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       {chemicalFileId === activeFileId && chemicalInsertionEnabled && !documentWriteBlocked && (
         <Suspense fallback={null}>
           <ChemicalStructureDialog
-            shared={activeFileShared || Boolean(documentSession)}
             onClose={() => setChemicalFileId(null)}
             onInsert={spec => {
               setChemicalFileId(null);

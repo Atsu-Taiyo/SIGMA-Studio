@@ -13,7 +13,7 @@ import type { OverlayShape, SigmaDocument } from "@/features/document";
 import type { TextFlowBlock } from "@/features/text-editing";
 import { createBlankDocument } from "@/lib/blank-document";
 import { setAppLocale } from "@/lib/i18n/react";
-import { methanol } from "../../../../tests/helpers/chemistry";
+import { DocumentChangeRefused } from "@/features/document-session/contracts";
 import { DocumentSessionContext, DocumentWriteReport, DocumentWriteReportContext } from "../document-session-context";
 import { isTextFlowMeasurementReady } from "../text-flow/measurement-revision";
 import { clearTextRunSpan, getTextRunEditors } from "../text-flow/text-run-span";
@@ -151,18 +151,19 @@ it("text that is still being converted stays until it is entered", async () => {
   expect(told.at(-1)).toBe("保存に失敗しました「にほん」");
 });
 
-it("reports a refused chemical figure to the canvas and tells the author why it was not saved", async () => {
+it("reports a refused change to the canvas and tells the author why it was not saved", async () => {
   const report = new DocumentWriteReport();
   const current = session.project();
   const next = structuredClone(current);
-  next.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [methanol] } };
+  next.metadata.title = "新しい題名";
+  vi.spyOn(session, "change").mockImplementationOnce(() => { throw new DocumentChangeRefused("変更できません"); });
   expect(writeToSession(session, current, next, {
     derived: false, report, announce: message => told.push(message),
   })).toBeUndefined();
   expect(report.unsettled).toBe(1);
   expect(report.failed).toBe(1);
   await Promise.resolve();
-  expect(told).toEqual([expect.stringContaining("共有サーバーがまだ化学構造式に対応していない")]);
+  expect(told).toEqual(["変更できません"]);
   expect(session.project()).toEqual(current);
   expect(sent).toEqual([]);
 });
