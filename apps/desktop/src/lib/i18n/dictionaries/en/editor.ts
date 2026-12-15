@@ -153,6 +153,7 @@ export const editor = {
     fromTopValue: "{{value}} mm from top",
     fromBottomValue: "{{value}} mm from bottom",
     editHint: "Double-click to edit the {{region}}",
+    editFigures: "Edit {{region}} figures",
     edit: "Edit {{region}}",
     options: "{{region}} options",
     insertCaption: "Insert page number and more",

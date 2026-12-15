@@ -174,6 +174,7 @@ export const editor = {
     fromTopValue: "上端から {{value}}mm",
     fromBottomValue: "下端から {{value}}mm",
     editHint: "ダブルクリックで{{region}}を編集",
+    editFigures: "{{region}}の図を編集",
     edit: "{{region}}の編集",
     /** 帯の右に出る丸いボタン。押すと、差し込みと「このページだけ出さない」のカードが開く。 */
     options: "{{region}}の設定",

@@ -268,7 +268,6 @@ code {
   height: 0;
   overflow: visible;
   pointer-events: auto;
-  transform: translate(1px, 1px);
 }
 
 .page-content-guide {
@@ -636,7 +635,7 @@ code {
   border: 0;
   background: transparent;
   cursor: ns-resize;
-  pointer-events: auto;
+  pointer-events: none;
   touch-action: none;
 }
 
@@ -652,7 +651,13 @@ code {
   opacity: 0.8;
 }
 
+/* Only the visible grip resizes a band. Even that point belongs to a drawing tool. */
+.page-running-editor-band:has(.overlay-canvas-editor.inserting) .page-running-edge::after {
+  display: none;
+}
+
 .page-running-edge::after {
+  pointer-events: auto;
   position: absolute;
   left: 50%;
   top: 1px;
