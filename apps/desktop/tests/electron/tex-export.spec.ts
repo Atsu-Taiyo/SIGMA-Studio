@@ -175,10 +175,13 @@ test("exports editable Japanese and math at the settled locations on both B4 pag
 test("exports the whole page as editable text also from an export window shorter than the paper", async ({}, testInfo) => {
   const material = structuredClone(twoPageMaterial);
   material.content = Array.from({ length: 40 }, (_, index) => ({
-    id: `line-${index + 1}`, type: "paragraph" as const, children: [{ type: "text" as const, text: `行${index + 1}の文です。` }],
+    id: `line-${index + 1}`, type: "paragraph" as const, children: [
+      { type: "text" as const, text: `行${index + 1}の文です。` },
+      { type: "mathInline" as const, id: `math-${index + 1}`, display: "inline" as const, tex: `x_{${index + 1}}` },
+    ],
   }));
   material.pageLayout!.overlay!.overlaySnapshot!.shapes = [];
-  const { app, page, close } = await openMaterial(material, "line-1");
+  const { app, page, close } = await openMaterial(material, "math-1");
   try {
     // Windows keeps a window within the screen, also the hidden one the export prints from (item 421).
     await app.evaluate(({ app: electronApp }) => {
@@ -192,7 +195,10 @@ test("exports the whole page as editable text also from an export window shorter
     // The page reaches well below the 300 px of the window.
     expect(lines.length).toBeGreaterThan(15);
     const first = await zip.file("pages/page-001.tex")!.async("string");
-    for (const line of lines) expect(first).toContain(`${line}の文です。`);
+    for (const line of lines) {
+      expect(first).toContain(`${line}の文です。`);
+      expect(first).toContain(`x_{${line.slice(1)}}`);
+    }
     expect(joined((await textPages(await zip.file("artwork.pdf")!.async("uint8array")))[0])).not.toMatch(/行\d/u);
   } finally {
     await close();
