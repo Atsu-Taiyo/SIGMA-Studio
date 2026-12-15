@@ -6,7 +6,7 @@ import path from "node:path";
 import { z } from "zod";
 import { pruneUnusedDocumentOverlayAssets, type SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
-import { fitDocument, formulaWarnings, inspectDocument, insertImage, localMaterial } from "./local-layout";
+import { fitDocument, formulaWarnings, inspectDocument, insertImage, localMaterial, measurement, paperAction, reviewPaper } from "./local-layout";
 import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
 import { AiEditSessionDraftSchema } from "@/lib/ai/sigma-doc-edit-schema";
 import { hasUnknownFigures } from "@/lib/figure-compatibility";
@@ -49,6 +49,7 @@ export const localHelp = {
     "node sigma.cjs local preview a.sigma --png-dir mobile --flow-width 360",
     "node sigma.cjs local pdf a.sigma a.pdf",
     "node sigma.cjs local preview a.sigma --png-dir pages --output-profile student",
+    "node sigma.cjs local preview a.sigma --pdf a.pdf --png-dir pages --output-profile teacher --paper",
   ],
 };
 
@@ -122,7 +123,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       (verb === "image" && options["input-file"] !== undefined) ||
       (verb !== "create" && options.title !== undefined) ||
       (options["allow-loss"] && !["create", "call", "fit", "image"].includes(verb)) ||
-      (verb !== "check" && options.paper) || (verb !== "preview" && (options["flow-width"] || options["compare-dir"])) ||
+      (!["check", "preview"].includes(verb) && options.paper) || (verb !== "preview" && (options["flow-width"] || options["compare-dir"])) ||
       (!["call", "create", "image"].includes(verb) && (options.input !== undefined || options["input-file"] !== undefined))) return invalid();
   if (verb === "tools" && !detail) return withLocalServer(runClient, options, verb, name ? [name] : []);
   if (!name || !/\.sigma$/i.test(name) || !["read", "call", "create", "pdf", "preview", "check", "fit", "image"].includes(verb)
@@ -196,16 +197,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
   if (verb === "check" && options.paper) {
     const result = await inspectDocument(document, profile);
     const data = withLoss({ file: info, ...result });
-    const tableIds = new Set(document.pageLayout?.overlay?.overlaySnapshot?.shapes
-      .filter(shape => shape.type === "tableShape").map(shape => shape.id));
-    const action = result.issues.some(issue => issue.code === "overlap")
-      ? `data.issues の id と otherId を確認してください。図表と本文が重なるときは、固定先の段落に edit_text で下余白 spaceAfterPx を設けてください。additionalSpacePx は足す量の目安です。local fit <file.sigma> --revision ${info.revision} で位置を合わせてください。編集後は新しい revision を使います。`
-      : result.issues.some(issue => issue.code === "clip" && issue.id && tableIds.has(issue.id))
-      ? "local preview で表の位置とセル内の数式を確認してください。行見出しや式が切れる場合は update_table で列幅・行の高さ・文字サイズを調整してください。"
-      : result.issues.some(issue => issue.code === "blank")
-      ? "local read <file.sigma> --full で該当 ID の本文を確認してください。空の囲みタイトルには文字を入れるか、frame.titleVisible を false にしてください。空段落で図の場所を取るときは図の targetId にその段落の ID を指定してください。"
-      : undefined;
-    return result.issues.length ? issueResult(result.issues, data, action) : { output: { ok: true, data } };
+    return result.issues.length ? issueResult(result.issues, data, paperAction(document, result.issues, info.revision)) : { output: { ok: true, data } };
   }
   if (create || verb === "check") {
     const issues = getDocumentIssues(document);
@@ -228,9 +220,25 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     if (flowWidth !== undefined && (!pngDir || pdfPath || compareDir || profile !== "teacher" ||
         !Number.isInteger(flowWidth) || flowWidth < 240 || flowWidth > 4096)) return invalid();
     const start = performance.now();
-    const { inspection, ...result } = await renderDocumentPreview({ timings: true, pdfPath, pngDir, locale: "ja", profile, compareDir, flowWidth, load: async () => localMaterial(document) });
-    const data = withLoss({ file: info, outputProfile: profile, ...result, flowWidth, elapsedMs: Math.round(performance.now() - start) });
-    if (inspection?.issues.length) return issueResult(inspection.issues, data);
+    // The pages are measured as they are written and judged as `check --paper` judges them, so the two
+    // report the same issues for the same material and profile. `--paper` makes them fail the command;
+    // the PDF and page images stay for inspection either way.
+    const preview = await renderDocumentPreview({ timings: true, inspect: !flowWidth, pdfPath, pngDir, locale: "ja", profile, compareDir, flowWidth, load: async () => localMaterial(document) });
+    const { inspection, ...result } = preview;
+    const elapsedMs = Math.round(performance.now() - start);
+    if (flowWidth) {
+      const data = withLoss({ file: info, outputProfile: profile, ...result, flowWidth, elapsedMs });
+      if (inspection?.issues.length) return issueResult(inspection.issues, data);
+      return { output: { ok: true, data } };
+    }
+    const { issues } = reviewPaper(document, profile, measurement(preview));
+    const action = paperAction(document, issues, info.revision);
+    const data = withLoss({ file: info, outputProfile: profile, ...result, elapsedMs, issueCount: issues.length, issues,
+      ...(issues.length ? {
+        warnings: [...result.warnings ?? [], `紙面に ${issues.length} 件の問題があります。data.issues を確認してください。local check --paper と同じ判定です。`],
+        ...(options.paper ? {} : { nextAction: action ?? "data.issues の箇所を確認し、修正後に同じ検査を実行してください。" }),
+      } : {}) });
+    if (issues.length && options.paper) return issueResult(issues, data, action);
     return { output: { ok: true, data } };
   }
   const response = await withLocalServer(runClient, options, verb, [detail ?? info.fileId], { file, info, document, bytes: bytes!, checkLoss });

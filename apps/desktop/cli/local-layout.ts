@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import type { SurfaceIssue } from "@/components/print/paged-render/inspect-surface";
+import type { SurfaceInspection, SurfaceIssue } from "@/components/print/paged-render/inspect-surface";
 import type { SigmaDocument } from "@/features/document";
 import { getShapeBounds } from "@/features/drawing/shape-bounds";
 import { resolveShapeAnchorPositions } from "@/features/drawing/anchor-position";
@@ -14,14 +14,33 @@ import { findUndrawableFormulas } from "@/lib/sigma-doc-formulas";
 import { findPlainTextFormulas } from "@/lib/plain-text-formulas";
 import { getPrintableDocument } from "@/lib/print-renderer";
 import { AgentCliError } from "./agent-client";
-import { drawingReport, renderDocumentPreview, reservedBlocks, type PrintOutputProfile } from "./pdf-export";
+import { drawingReport, renderDocumentPreview, reservedBlocks, type DocumentPreviewResult, type PrintOutputProfile } from "./pdf-export";
+
+/** What to do about the issues `reviewPaper` found, the same after `check --paper` and `preview`. */
+export function paperAction(document: SigmaDocument, issues: SurfaceIssue[], revision: number) {
+  const tableIds = new Set(document.pageLayout?.overlay?.overlaySnapshot?.shapes
+    .filter(shape => shape.type === "tableShape").map(shape => shape.id));
+  return issues.some(issue => issue.code === "overlap")
+    ? `data.issues の id と otherId を確認してください。図表と本文が重なるときは、固定先の段落に edit_text で下余白 spaceAfterPx を設けてください。additionalSpacePx は足す量の目安です。local fit <file.sigma> --revision ${revision} で位置を合わせてください。編集後は新しい revision を使います。`
+    : issues.some(issue => issue.code === "clip" && issue.id && tableIds.has(issue.id))
+    ? "local preview で表の位置とセル内の数式を確認してください。行見出しや式が切れる場合は update_table で列幅・行の高さ・文字サイズを調整してください。"
+    : issues.some(issue => issue.code === "blank")
+    ? "local read <file.sigma> --full で該当 ID の本文を確認してください。空の囲みタイトルには文字を入れるか、frame.titleVisible を false にしてください。空段落で図の場所を取るときは図の targetId にその段落の ID を指定してください。"
+    : undefined;
+}
 
 export const localMaterial = (document: SigmaDocument) => ({ document, readImage: async () => undefined });
 
-async function measure(document: SigmaDocument, profile: PrintOutputProfile) {
-  const preview = await renderDocumentPreview({ inspect: true, profile, locale: "ja", load: async () => localMaterial(document) });
+type Measurement = SurfaceInspection & Pick<DocumentPreviewResult, "pageCount" | "missingGlyphs" | "fontFallbacks">;
+
+/** What a render measured, in the form `reviewPaper` reads. `local preview` measures the pages it writes. */
+export function measurement(preview: DocumentPreviewResult): Measurement {
   if (!preview.inspection) throw new AgentCliError("PDF_LAYOUT_FAILED", "紙面を測定できませんでした。");
   return { ...preview.inspection, pageCount: preview.pageCount, missingGlyphs: preview.missingGlyphs, fontFallbacks: preview.fontFallbacks };
+}
+
+async function measure(document: SigmaDocument, profile: PrintOutputProfile) {
+  return measurement(await renderDocumentPreview({ inspect: true, profile, locale: "ja", load: async () => localMaterial(document) }));
 }
 
 export function formulaWarnings(document: SigmaDocument, pages?: Map<string, number>) {
@@ -33,7 +52,13 @@ export function formulaWarnings(document: SigmaDocument, pages?: Map<string, num
 }
 
 export async function inspectDocument(document: SigmaDocument, profile: PrintOutputProfile) {
-  const { issues, blocks, shapes, pageCount, missingGlyphs, fontFallbacks } = await measure(document, profile);
+  return reviewPaper(document, profile, await measure(document, profile));
+}
+
+/** `check --paper` and `preview` judge the same measured pages the same way. */
+export function reviewPaper(document: SigmaDocument, profile: PrintOutputProfile, measured: Measurement) {
+  const { blocks, shapes, pageCount, missingGlyphs, fontFallbacks } = measured;
+  const issues = [...measured.issues];
   const pages = new Map([...blocks, ...shapes].map(item => [item.id, item.page]));
   const snapshot = document.pageLayout?.overlay?.overlaySnapshot;
   const byId = new Map(snapshot?.shapes.map(shape => [shape.id, shape]));

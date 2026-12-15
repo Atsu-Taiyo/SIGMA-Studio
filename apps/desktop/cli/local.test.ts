@@ -94,6 +94,37 @@ it("only checks blank paragraphs in solutions included in the output profile", a
   } finally { mock.mockRestore(); }
 });
 
+it("judges the pages preview writes as check --paper does, for the same output profile", async () => {
+  await local("call", file, "edit_problem", "--input", JSON.stringify({ expectedRevision: revision,
+    edit: { action: "create", targetId: "END_OF_DOCUMENT", prompt: ["問題"], solution: ["解説"] } }));
+  const doc = JSON.parse(await readFile(file, "utf8"));
+  doc.content[1].solution.push({ id: "trailing", type: "paragraph", children: [{ type: "text", text: "" }] });
+  await writeFile(file, JSON.stringify(doc));
+  const clip = { code: "clip", id: "table", page: 1 } as const;
+  const mock = vi.spyOn(preview, "renderDocumentPreview").mockImplementation(async ({ profile }) => ({
+    pageCount: 1, pageWidthMm: 210, pageHeightMm: 297, pngDir: "pages", pngFiles: ["page-1.png"],
+    inspection: { issues: profile === "student" ? [] : [clip], blocks: [], shapes: [] },
+  }));
+  try {
+    const expected = [clip, { code: "blank", id: "trailing" }];
+    const checked = await local("check", file, "--paper", "--output-profile", "teacher");
+    expect(checked).toMatchObject({ exitCode: 1, output: { data: { issues: expected } } });
+    const previewed = await local("preview", file, "--png-dir", "pages", "--output-profile", "teacher");
+    // Without --paper the pages are still written and the command succeeds, but the JSON does not read as a pass.
+    expect(previewed?.exitCode ?? 0).toBe(0);
+    expect(previewed).toMatchObject({ output: { ok: true, data: { pngFiles: ["page-1.png"], issueCount: 2, issues: expected,
+      warnings: [expect.stringContaining("local check --paper と同じ判定")], nextAction: expect.any(String) } } });
+    expect(await local("preview", file, "--png-dir", "pages", "--output-profile", "teacher", "--paper")).toMatchObject({
+      exitCode: 1, output: { ok: false, data: { pngFiles: ["page-1.png"], issues: expected } },
+    });
+    // The student copy prints neither the solution nor the table in it.
+    expect(await local("preview", file, "--png-dir", "pages", "--output-profile", "student", "--paper")).toMatchObject({
+      output: { ok: true, data: { issueCount: 0, issues: [] } },
+    });
+    expect(mock.mock.calls.every(([request]) => request.inspect)).toBe(true);
+  } finally { mock.mockRestore(); }
+});
+
 it("reloads a two-column solution with a graph and variation table anchored to its paragraphs", async () => {
   const edit = async (name: string, args: object) => {
     const result = await local("call", file, name, "--input", JSON.stringify({ expectedRevision: revision, ...args }));
