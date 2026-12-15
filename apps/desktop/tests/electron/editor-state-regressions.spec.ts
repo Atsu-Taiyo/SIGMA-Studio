@@ -7,6 +7,7 @@ import { ensurePageLayout } from "@/features/document";
 import type { SigmaDocument } from "@/features/document";
 import { createBoxBlock } from "@/lib/box-blocks";
 import { openMaterial } from "./open-material";
+import { handleSessionPrompts } from "./session-prompts";
 
 const ROOT = path.resolve(__dirname, "../..");
 let app: ElectronApplication;
@@ -465,4 +466,35 @@ test("existing box title placeholders follow a live locale change", async () => 
   }
   await page.reload();
   await expect(titles.first()).toHaveAttribute("data-placeholder", "タイトルを入力");
+});
+
+test("the image context menu opacity slider is reachable and adjustable by keyboard", async () => {
+  await handleSessionPrompts(page);
+  const fileChooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "挿入", exact: true }).click();
+  await page.getByRole("menu", { name: "挿入", exact: true })
+    .getByRole("menuitem", { name: "画像", exact: true })
+    .click();
+  await (await fileChooser).setFiles({
+    name: "opacity.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="50"><rect width="80" height="50" fill="#111111"/></svg>'),
+  });
+
+  const image = page.locator(".overlay-shape-image");
+  await image.click();
+  await expect(image).toHaveClass(/selected/);
+  await image.click({ button: "right" });
+
+  const slider = page.getByTestId("overlay-image-opacity-slider");
+  await expect(slider).toBeVisible();
+  await expect(slider).toHaveValue("1");
+  // Tab can wrap through the editor toolbar before reaching the open menu.
+  const focusedSlider = slider.and(page.locator(":focus"));
+  for (let tab = 0; tab < 100 && await focusedSlider.count() === 0; tab++) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(slider, "Tab should reach the image opacity slider").toBeFocused({ timeout: 1_000 });
+  await page.keyboard.press("ArrowLeft");
+  await expect(slider).toHaveValue("0.99");
 });
