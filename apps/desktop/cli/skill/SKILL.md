@@ -56,6 +56,7 @@ PDF と画像を出したときの `data.warnings` は、教材のとおりに�
 4. 画像は `local image a.sigma photo.png --revision 123 --input '{"targetId":"段落ID","w":160}'` を使う。
    増減表は行見出しも確認する。A4 全幅で 8 列なら `"w":502,"defaultCellStyle":{"fontSize":12,"paddingX":3}` を目安にする。狭い段に収まらなければ表を段の外に置く。
 5. 修正後は `local preview a.sigma --compare-dir pages --png-dir changed` が変化したページだけを保存する。流し表示には `local preview a.sigma --flow-width 360 --png-dir mobile` を使う。出力先は空か新規のフォルダを使う。
+6. 余白・図・改ページの変更箇所を見たいときは `local preview after.sigma --compare-with before.sigma --png-dir diff`。共有は `call --dry-run --draft-out` で作った下書きに `preview draft.json --compare-with base --png-dir diff`。手元は `data.comparison`、共有は `comparison` の `warnings`・`pages` を読み、左右の比較画像と変更領域の `targetIds` を確認する。比較画像は校正用。配布する版も通常のプレビューで全ページを確認する。
 
 新規作成時の先頭の空段落も 1 行分の高さがある。左右を揃えるには先頭の段落を使うか、段組みの範囲から外す。全幅の帯の下だけを 2 段にするには、帯の次から連続する本文の ID を `update_column_layout` の `scope:"blocks"`、`columnCount:2`、`blockIds` に渡す。保存後は `local read --full` で `layout.columnStartIds` が左右の先頭 ID になったか確かめる。直すときは `sigma-page-layout` を読む。問題の中には `boxBlock` を置けない。解答を隠す必要があるときは、通常本文に分けず `solution` の中で見出しと段組みを使う。
 

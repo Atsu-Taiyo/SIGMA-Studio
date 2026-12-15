@@ -162,6 +162,7 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
     usage: "node sigma.cjs preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale]",
     summary: "call --dry-run --draft-out で保存した下書きを、共有先へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG に出力します。SIGINT・SIGTERM で止めると、その実行の出力を片付けて INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
     examples: [
+      "node sigma.cjs preview draft.json --compare-with base --png-dir ./diff",
       "node sigma.cjs preview draft.json --pdf preview.pdf --png-dir ./pages",
     ],
   },
@@ -284,6 +285,7 @@ const SIGMA_CLI_OPTIONS = {
   revision: { type: "string" },
   paper: { type: "boolean" },
   "compare-dir": { type: "string" },
+  "compare-with": { type: "string" },
   "flow-width": { type: "string" },
   title: { type: "string" },
   parent: { type: "string" },
@@ -399,6 +401,17 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
   }
   if (values.document !== undefined && !values.document.trim()) {
     return failed("INVALID_INPUT", "--document に共有教材の fileId を指定してください。");
+  }
+
+  const compareWith = values["compare-with"];
+  if (compareWith !== undefined) {
+    const valid = command === "local" && argument === "preview" ? /\.sigma$/i.test(compareWith)
+      : command === "preview" && compareWith === "base";
+    if (!valid || !values["png-dir"] || values["compare-dir"] !== undefined || values["flow-width"] !== undefined) {
+      return failed("INVALID_INPUT", "--compare-with は紙面の preview 専用です。--png-dir を指定し、--compare-dir・--flow-width は外してください。", {
+        nextAction: "local preview after.sigma --compare-with before.sigma --png-dir diff または preview draft.json --compare-with base --png-dir diff を実行してください。",
+      });
+    }
   }
 
   // Offline-capable local commands (no token required).
@@ -601,6 +614,9 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
       return renderDocumentPreview({
         pdfPath: values.pdf,
         pngDir: values["png-dir"],
+        ...(compareWith ? { compareWith: {
+          document: snapshot.document, revision: currentRevision, draftBaseRevision: draftRecord.baseRevision,
+        } } : {}),
         locale,
         profile: outputProfile,
         load: async () => ({

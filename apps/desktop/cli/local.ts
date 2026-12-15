@@ -46,6 +46,7 @@ export const localHelp = {
     "node sigma.cjs local fit a.sigma --revision 123",
     "node sigma.cjs local check a.sigma --paper",
     "node sigma.cjs local preview a.sigma --png-dir next --compare-dir pages",
+    "node sigma.cjs local preview after.sigma --compare-with before.sigma --png-dir diff",
     "node sigma.cjs local preview a.sigma --png-dir mobile --flow-width 360",
     "node sigma.cjs local pdf a.sigma a.pdf",
     "node sigma.cjs local preview a.sigma --png-dir pages --output-profile student",
@@ -60,6 +61,7 @@ interface Options {
   paper?: boolean;
   "flow-width"?: string;
   "compare-dir"?: string;
+  "compare-with"?: string;
   input?: string;
   "input-file"?: string;
   title?: string;
@@ -228,7 +230,10 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     if (flowWidth !== undefined && (!pngDir || pdfPath || compareDir || profile !== "teacher" ||
         !Number.isInteger(flowWidth) || flowWidth < 240 || flowWidth > 4096)) return invalid();
     const start = performance.now();
-    const { inspection, ...result } = await renderDocumentPreview({ timings: true, pdfPath, pngDir, locale: "ja", profile, compareDir, flowWidth, load: async () => localMaterial(document) });
+    const compareWith = options["compare-with"] ? await readBaseline(options["compare-with"], info.revision) : undefined;
+    const { inspection, ...result } = await renderDocumentPreview({
+      timings: true, pdfPath, pngDir, locale: "ja", profile, compareDir, compareWith, flowWidth, load: async () => localMaterial(document),
+    });
     const data = withLoss({ file: info, outputProfile: profile, ...result, flowWidth, elapsedMs: Math.round(performance.now() - start) });
     if (inspection?.issues.length) return issueResult(inspection.issues, data);
     return { output: { ok: true, data } };
@@ -236,6 +241,17 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
   const response = await withLocalServer(runClient, options, verb, [detail ?? info.fileId], { file, info, document, bytes: bytes!, checkLoss });
   const output = response.output as { ok?: boolean; data?: object };
   return (lost.length || figureWarning) && output.ok && output.data ? { ...response, output: { ...output, data: withLoss(output.data) } } : response;
+}
+
+async function readBaseline(name: string, afterRevision: number) {
+  const file = path.resolve(name);
+  try {
+    if (!(await lstat(file)).isFile()) throw new Error("not a file");
+    const document = parseSigmaDocument(JSON.parse(await readFile(file, "utf8")));
+    return { document, revision: metadata(file, document).revision, afterRevision };
+  } catch {
+    throw new AgentCliError("INVALID_INPUT", "比較の基準版を読み込めませんでした。", "--compare-with に指定した .sigma を local check で確認してください。");
+  }
 }
 
 async function withLocalServer(runClient: RunClient, options: Options, verb: string, args: string[],
