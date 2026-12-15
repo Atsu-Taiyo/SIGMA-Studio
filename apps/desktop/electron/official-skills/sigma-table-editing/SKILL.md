@@ -20,6 +20,7 @@ description: "教材に表や増減表を挿入・更新するときに使う。
 - `cells` に二次元配列（行の配列の配列）で渡す。最大24行×12列。セルの中身は次のどれか。
   - 文字列・数値・null（空欄）
   - `{"text":"…","tex":"…","rowSpan":2,"colSpan":1,"style":{…}}`。数式のセルは `tex`（`$` を付けない）。結合は `rowSpan` / `colSpan`。
+- 結合セルの中身を `cellPatches` で変えるときは、結合範囲の左上の `row` / `col` を指定する。結合に覆われた位置は更新できない。
 - 行ごとの高さや列幅を指定するなら `rows`（`height`、`cells`）と `columns`（`width`）。幅・高さは `auto` / `fixed` / `fr` のどれか。指定しなければ自動。
 - 見出し行・見出し列は、`defaultCellStyle`（`fontWeight:"bold"`、`backgroundColor`）や個別セルの `style` で示す。教材の既定は白黒。強い色を付けない。
 - 罫線は `grid`（`borderStyle` は solid / dashed / dotted / double、`borderColor`、`borderWidth`、`showOuterBorder`、`showInnerBorders`）。

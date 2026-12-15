@@ -543,6 +543,7 @@ export const prompt = {
       applyAiTableCellPatches1: "cellPatches: content is not specified for cell (row:{{p0}}, col:{{p1}}). To leave it empty, explicitly specify null or an empty string.",
       applyAiTableCellPatches2: "cellPatches: the specified cell (row:{{p0}}, col:{{p1}}) is outside the table. rows={{p2}}, columns={{p3}}.",
       applyAiTableCellPatches3: "cellPatches: the specified cell (row:{{p0}}, col:{{p1}}) is part of a merged cell and cannot be updated individually.",
+      tablePatchCovered: "cellPatches: the cell at (row:{{row}}, col:{{col}}) is covered by a merged cell. Select its top-left cell (row:{{originRow}}, col:{{originCol}}).",
       draftInsertShape1: "placement.anchorBlockId not found: {{p0}}. Check the available block IDs with get_document_outline.",
       draftInsertShape2: "Inserted the shape.",
       draftInsertShape3: "Inserted the shape.",

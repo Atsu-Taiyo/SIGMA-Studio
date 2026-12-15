@@ -87,6 +87,37 @@ it.each(["move", "delete"])("saves organize_blocks %s", async action => {
   expect(content.map((block: { id: string }) => block.id)).toEqual(action === "move" ? [second.id, first.id] : [first.id]);
 });
 
+it("refuses patches under merged headers even when a placeholder exists, but updates their origins", async () => {
+  const targetId = (await read()).content[0].id;
+  const inserted = await write("insert_table", {
+    targetId, kind: "plain",
+    cells: [[{ text: "組", rowSpan: 2 }, { text: "課題提出", colSpan: 2 }, null], [null, "あり", "なし"], ["A", 12, 8], ["B", 6, 14]],
+  });
+  const shape = inserted.pageLayout.overlay.overlaySnapshot.shapes[0];
+  const table = shape.props.table;
+  // Real CLI tables keep a physical cell for each coordinate, including the two hidden by spans.
+  expect(table.cells).toHaveLength(12);
+  const before = await readFile(file);
+  for (const [row, col, origin] of [[0, 2, "row:0, col:1"], [1, 0, "row:0, col:0"]] as const) {
+    const input = JSON.stringify({ expectedRevision: revision, shapeId: shape.id, cellPatches: [
+      { row: 2, col: 1, content: 13 }, { row, col, content: "後期課題" },
+    ] });
+    for (const flag of ["--dry-run", "--yes"]) {
+      const result = await local("call", file, "update_table", "--input", input, flag);
+      expect(result?.output).toMatchObject({ ok: false, error: { code: "INVALID_INPUT", message: expect.stringContaining(origin) } });
+      expect(await readFile(file)).toEqual(before);
+    }
+  }
+  const saved = await write("update_table", { shapeId: shape.id, cellPatches: [
+    { row: 0, col: 1, content: "前期課題" }, { row: 0, col: 0, content: "学級" },
+  ] });
+  const next = saved.pageLayout.overlay.overlaySnapshot.shapes[0];
+  expect(next.anchor).toEqual(shape.anchor);
+  expect(next.props.table.cells[0]).toMatchObject({ id: table.cells[0].id, rowSpan: 2, content: [{ children: [{ text: "学級" }] }] });
+  expect(next.props.table.cells[1]).toMatchObject({ id: table.cells[1].id, colSpan: 2, content: [{ children: [{ text: "前期課題" }] }] });
+  expect(next.props.table.cells.slice(2)).toEqual(table.cells.slice(2));
+});
+
 it("edits text, problems and layouts", async () => {
   const blockId = (await read()).content[0].id;
   await write("edit_text", { edit: { action: "update", blockId, pagination: { break: true } } });
