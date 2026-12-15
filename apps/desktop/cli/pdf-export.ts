@@ -2,7 +2,9 @@ import { constants } from "node:fs";
 import { copyFile, link, lstat, mkdir, mkdtemp, open, readFile, readdir, rename, rm, rmdir, stat, writeFile, type FileHandle } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { SigmaDocument } from "@/features/document";
+import { isWhiteboardPageLayout, type SigmaDocument } from "@/features/document";
+import { walkDocumentBlocks } from "@/lib/document-tree";
+import { resolveOutputProfile, shouldRenderAnswer } from "@/lib/print-renderer";
 import { inspectSurface, type SurfaceInspection } from "@/components/print/paged-render/inspect-surface";
 import { createCurrentLocaleTranslator, type AppLocale } from "@/lib/i18n";
 import { PRINT_PREVIEW_TIMEOUT_MS } from "@/lib/print-preparation";
@@ -50,7 +52,27 @@ export interface PdfExportRequest {
   }>;
 }
 
-export interface PdfExportResult extends FontReport {
+interface ShortAnswerReport {
+  /** Teacher pages only. Never include the answer text itself, even in diagnostics. */
+  omittedShortAnswers?: { count: number; problemIds: string[] };
+}
+
+export function shortAnswerReport(document: SigmaDocument, profile: PrintOutputProfile): ShortAnswerReport {
+  if (profile !== "teacher") return {};
+  const settings = resolveOutputProfile(document, profile);
+  // The page canvas draws problem areas, not the answer metadata. Only the answer-book
+  // projection turns a short answer into a visible paragraph, even if includeAnswers is set.
+  const printsShortAnswers = settings.onlySolutions && shouldRenderAnswer(settings) && !isWhiteboardPageLayout(document.pageLayout);
+  const problemIds: string[] = [];
+  if (!printsShortAnswers) {
+    for (const block of walkDocumentBlocks(document)) {
+      if (block.type === "problem" && block.answer?.expected) problemIds.push(block.id);
+    }
+  }
+  return { omittedShortAnswers: { count: problemIds.length, problemIds } };
+}
+
+export interface PdfExportResult extends FontReport, ShortAnswerReport {
   file: string;
   pageCount: number;
   pageWidthMm: number;
@@ -72,7 +94,7 @@ export interface DocumentPreviewRequest {
   load: PdfExportRequest["load"];
 }
 
-export interface DocumentPreviewResult extends FontReport {
+export interface DocumentPreviewResult extends FontReport, ShortAnswerReport {
   timingsMs?: { setup: number; launch: number; load: number; layout: number; output: number };
   inspection?: SurfaceInspection;
   removedPages?: number[];
@@ -110,6 +132,7 @@ export async function exportPdf(request: PdfExportRequest): Promise<PdfExportRes
     pageWidthMm: result.pageWidthMm,
     pageHeightMm: result.pageHeightMm,
     bytes: result.bytes!,
+    ...(result.omittedShortAnswers ? { omittedShortAnswers: result.omittedShortAnswers } : {}),
     ...drawingReport(result),
   };
 }
@@ -147,6 +170,7 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
       if (request.flowWidth && pngDirectory) {
         return await captureFlow(browser, assets, Buffer.from(JSON.stringify(document)), request.flowWidth, pngDirectory, slots, signal);
       }
+      const answers = shortAnswerReport(document, profile);
       const url = `${ORIGIN}/print.html?renderId=${RENDER_ID}&profile=${encodeURIComponent(profile)}`;
       const open = async (browser: Chromium, assets: PrintAssets, bytes: Buffer) => {
         const page = await ChromiumPage.open(browser, assets, SOURCE_VIEWPORT, bytes);
@@ -207,6 +231,7 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
         }
         return {
           pageCount: expectation.pageCount,
+          ...answers,
           ...(request.timings ? { timingsMs: {
             setup: Math.round(launch - started), launch: Math.round(load - launch), load: Math.round(layout - load),
             layout: Math.round(settled - layout), output: Math.round(performance.now() - settled),
