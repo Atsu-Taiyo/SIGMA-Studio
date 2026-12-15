@@ -1,0 +1,467 @@
+{
+  "$schema": "./feature-map.schema.json",
+  "schemaVersion": 1,
+  "repository": "Atsu-Taiyo/SIGMA-Studio",
+  "baselineJob": "Required CI",
+  "escalatePrefixes": [
+    ".github/workflows/",
+    "package.json",
+    "pnpm-lock.yaml",
+    "apps/desktop/package.json",
+    "apps/desktop/src/lib/sigma-doc-schema",
+    "apps/desktop/src/features/document/model/",
+    "apps/desktop/src/features/document-session/",
+    "apps/desktop/electron/local-sigma-doc-store",
+    "apps/desktop/electron/portable-document",
+    "apps/desktop/src/features/rendering/core/",
+    "apps/desktop/src/components/editor/EditorShell",
+    "apps/desktop/electron/main.",
+    "apps/desktop/playwright.",
+    "apps/desktop/vitest.",
+    "apps/desktop/src/lib/ai/sigma-doc-edit-schema",
+    "apps/desktop/src/components/print/",
+    "apps/desktop/src/lib/print-",
+    "apps/desktop/electron/pdf-",
+    "apps/desktop/cli/pdf-"
+  ],
+  "features": [
+    {
+      "id": "create-save-reopen",
+      "title": "作成・自動保存・再開",
+      "stage": "guide",
+      "owner": "保存／ワークスペース",
+      "priority": "P0",
+      "entryPoints": ["新規教材", "作成先メニュー", "一覧から再開", ".sigma を開く"],
+      "subFeatures": ["create-direct", "create-menu", "save-auto", "reopen-restart", "reopen-workspace", "open-file"],
+      "invariant": "本文と題名は再起動後も1件。取り込み元は不変。",
+      "oracle": "画面→保存済み表示→ディスク→再起動→別profileで取り込み",
+      "negativeControl": "保存ファイルから末尾1文字を落とした合成記録",
+      "sourcePrefixes": [
+        "apps/desktop/electron/local-",
+        "apps/desktop/electron/portable-",
+        "apps/desktop/electron/file-lock"
+      ],
+      "relatedTests": [
+        "apps/desktop/electron/local-sigma-doc-store.test.ts",
+        "apps/desktop/electron/portable-document.test.ts",
+        "apps/desktop/tests/electron/main-user-journey.spec.ts",
+        "apps/desktop/tests/electron/new-material-destination.spec.ts",
+        "apps/desktop/tests/electron/open-document.spec.ts",
+        "apps/desktop/tests/electron/workspace-return-location.spec.ts"
+      ],
+      "assertion": {"file": "apps/desktop/tests/electron/main-user-journey.spec.ts", "contains": "a new material is written, survives a restart"},
+      "alsoCheck": ["portable-compat"],
+      "knownGap": "OSからの関連付けと新規作成の全入口は未実演。",
+      "targetOS": ["linux", "darwin", "win32"]
+    },
+    {
+      "id": "editing",
+      "title": "本文・数式・図形・Undo",
+      "stage": "guide",
+      "owner": "編集／入力",
+      "priority": "P0",
+      "entryPoints": ["本文・ツールバー", "メニュー", "キー", "右クリック"],
+      "subFeatures": ["body-type", "math-insert", "shape-draw", "shape-copy", "box-insert", "box-copy-inside", "undo"],
+      "invariant": "選択した範囲だけが変化し、囲み内貼付で囲みは増えない。",
+      "oracle": "コピー→貼付→Undo→再起動後の本文・図・個数を照合",
+      "negativeControl": "囲みが二重になる、又は選択外も変更する記録",
+      "sourcePrefixes": [
+        "apps/desktop/src/features/text-editing/",
+        "apps/desktop/src/components/tiptap/",
+        "apps/desktop/src/components/editor/text-flow/",
+        "apps/desktop/src/components/editor/TextFlowEditor"
+      ],
+      "relatedTests": [
+        "apps/desktop/src/features/text-editing/model/block-model.test.ts",
+        "apps/desktop/electron/menu-accelerator-parity.test.ts",
+        "apps/desktop/tests/electron/clipboard-routing.spec.ts",
+        "apps/desktop/tests/electron/undo-menu.spec.ts",
+        "apps/desktop/tests/electron/selection-format-retention.spec.ts",
+        "apps/desktop/tests/electron/math-ime-composition-scroll.spec.ts"
+      ],
+      "assertion": {"file": "apps/desktop/tests/electron/clipboard-routing.spec.ts", "contains": "copying inside an itembox"},
+      "alsoCheck": ["cli-inline-reference", "pagination"],
+      "knownGap": "CDPのキー入力では実OSのアクセラレータを証明しない。",
+      "targetOS": ["linux", "darwin", "win32"]
+    },
+    {
+      "id": "pdf-export",
+      "title": "プレビュー・PDF保存",
+      "stage": "guide",
+      "owner": "印刷／PDF",
+      "priority": "P0",
+      "entryPoints": ["ファイル→エクスポート", "保存ダイアログ復帰", "再試行"],
+      "subFeatures": ["preview", "save", "added-font", "missing-font", "focus-return", "no-guides", "failure-notice"],
+      "invariant": "編集時の案内を出さず、ページ数・文字・配置がプレビューと一致。",
+      "oracle": "同じ教材を画面・PDF文字座標・領域別画像で照合",
+      "negativeControl": "既存の小数点欠落・文末ずれ・分数線消失を別々に拒否",
+      "sourcePrefixes": [
+        "apps/desktop/electron/pdf-",
+        "apps/desktop/src/components/print/",
+        "apps/desktop/src/lib/print-",
+        "apps/desktop/cli/pdf-export"
+      ],
+      "relatedTests": [
+        "apps/desktop/electron/pdf-export-profile.test.ts",
+        "apps/desktop/src/lib/print-renderer.test.ts",
+        "apps/desktop/tests/electron/pdf-output-regression.spec.ts",
+        "apps/desktop/tests/electron/pdf-missing-application-font.spec.ts",
+        "apps/desktop/tests/electron/pdf-export-save-dialog-focus.spec.ts",
+        "apps/desktop/tests/electron/pdf-export-failure-notice.spec.ts",
+        "apps/desktop/tests/electron/pdf-editing-guides.spec.ts",
+        "apps/desktop/tests/electron/cli-pdf-reference.spec.ts",
+        "apps/desktop/tests/cli/sigma-pdf.spec.ts"
+      ],
+      "assertion": {"file": "apps/desktop/tests/electron/pdf-output-regression.spec.ts", "contains": "the saved PDF keeps its pages"},
+      "alsoCheck": ["cli-output-profiles", "pagination"],
+      "knownGap": "文字位置・画像の一致は授業での読みやすさを保証しない。",
+      "targetOS": ["linux", "darwin", "win32"]
+    },
+    {
+      "id": "shared-editing",
+      "title": "共有・切断・再接続",
+      "stage": "guide",
+      "owner": "共同編集／Web",
+      "priority": "P0",
+      "entryPoints": ["共有一覧", "招待リンク", "Web", "オフライン再起動"],
+      "subFeatures": ["share-unconfigured", "open-shared", "edit-sync", "edit-offline", "viewer-readonly", "web-shared"],
+      "invariant": "端末間で最終表示が一致。論理編集は一度だけ採用し、拒否や復元を区別。",
+      "oracle": "Aのローカル記録・受理ID・B画面・再読・閲覧者の変更なしを比較",
+      "negativeControl": "同一IDの二重採用、復元後に古い変更を反映した記録",
+      "sourcePrefixes": [
+        "apps/desktop/electron/collaboration/",
+        "apps/desktop/src/features/collaboration/",
+        "apps/web/"
+      ],
+      "relatedTests": [
+        "apps/desktop/src/features/collaboration/model/shared-document.test.ts",
+        "apps/desktop/src/features/collaboration/model/shared-document-mixed-versions.test.ts",
+        "apps/desktop/tests/electron/shared-split-pane-save.spec.ts",
+        "apps/desktop/tests/electron/shared-refused-edits.spec.ts",
+        "apps/desktop/tests/electron/shared-sync-rejected.spec.ts",
+        "apps/desktop/tests/electron/shared-peer-return.spec.ts",
+        "apps/desktop/tests/electron/shared-restored-by-other.spec.ts",
+        "apps/desktop/tests/electron/shared-version-history.spec.ts",
+        "apps/desktop/tests/e2e/shared-web.spec.ts"
+      ],
+      "assertion": {"file": "apps/desktop/tests/electron/shared-split-pane-save.spec.ts", "contains": "editable offline and sends its edits once"},
+      "alsoCheck": ["ai-proposal", "cli-inline-reference"],
+      "knownGap": "既存sv単体で実アカウント相当の確認は不可。#736で検証用接続を共有し、#609の本番確認と分ける。",
+      "targetOS": ["linux", "darwin", "win32"]
+    },
+    {
+      "id": "problem-library",
+      "title": "問題ライブラリから取り込む",
+      "stage": "guide",
+      "owner": "問題ライブラリ",
+      "priority": "P1",
+      "entryPoints": ["問題→取り込む", "既存教材／新規教材", "解答の有無"],
+      "subFeatures": ["library-open", "library-insert-open", "library-insert-new", "library-without-solution", "library-undo"],
+      "invariant": "指定位置に1回だけ挿入し、解答なしでは付属図も除外。",
+      "oracle": "挿入先と前後の問題、解答・図の有無、Undo後の保存を比較",
+      "negativeControl": "解答の図だけ残した対照",
+      "sourcePrefixes": [
+        "apps/desktop/electron/problem-",
+        "apps/desktop/src/components/editor/ProblemLibrary",
+        "apps/desktop/src/components/editor/ProblemImport"
+      ],
+      "relatedTests": [
+        "apps/desktop/electron/problem-library-client.test.ts",
+        "apps/desktop/tests/electron/problem-library-insert.spec.ts",
+        "apps/desktop/tests/electron/problem-library-progressive.spec.ts"
+      ],
+      "assertion": {"file": "apps/desktop/tests/electron/problem-library-insert.spec.ts", "contains": "a library problem goes into the open material"},
+      "alsoCheck": ["cli-output-profiles"],
+      "knownGap": "検索元の実サービス・未ログイン時・新規教材側は別に結果を取る。",
+      "targetOS": ["linux", "darwin", "win32"]
+    },
+    {
+      "id": "cli-inline-reference",
+      "title": "CLIで参照の隣を書き換える",
+      "stage": "probe",
+      "owner": "CLI／文書モデル",
+      "priority": "P0",
+      "entryPoints": ["local create --input-file", "local call edit_text --dry-run", "local call edit_text", "local read --full"],
+      "subFeatures": ["reference-preview", "reference-save", "reference-refuse", "reference-stale"],
+      "invariant": "隣接変更では対象文字とリンク先が残る。競合・曖昧な置換では原本不変。",
+      "oracle": "下書きと保存JSONの文字範囲＋参照ID、別プロセス再読、拒否前後hash",
+      "negativeControl": "同じ合成入力で配布版0.552.0が文字だけ保持し参照消失",
+      "sourcePrefixes": [
+        "apps/desktop/cli/local",
+        "apps/desktop/cli/sigma",
+        "apps/desktop/mcp/",
+        "apps/desktop/src/lib/document-reference"
+      ],
+      "relatedTests": [
+        "apps/desktop/cli/local.test.ts",
+        "apps/desktop/cli/sigma.test.ts",
+        "apps/desktop/mcp/sigma-doc-mcp-random-rewrites.test.ts",
+        "apps/desktop/tests/electron/shared-document-references.spec.ts",
+        "apps/desktop/tests/electron/editor-state-regressions.spec.ts"
+      ],
+      "assertion": {"file": "apps/desktop/tests/electron/shared-document-references.spec.ts", "contains": "a reference in a shared material survives"},
+      "alsoCheck": ["portable-compat"],
+      "knownGap": "ローカルの参照属性のみ。リンク先の実在・遷移・共有は証明外。",
+      "targetOS": ["linux", "darwin", "win32"],
+      "probe": "reference"
+    },
+    {
+      "id": "cli-output-profiles",
+      "title": "CLIで生徒・講師・解答用を出し分ける",
+      "stage": "probe",
+      "owner": "CLI／印刷",
+      "priority": "P0",
+      "entryPoints": ["local pdf --output-profile student", "teacher", "answerBook"],
+      "subFeatures": ["student", "teacher", "answer-book", "mislabel"],
+      "invariant": "既定した検体では生徒＝問題、講師＝問題＋解説、解答＝解説。",
+      "oracle": "解説だけ違う2検体×3版の抽出文字、全ページのRGB、原本hashを比較",
+      "negativeControl": "講師用の文字・画像を生徒用として渡す。どちらも拒否。",
+      "sourcePrefixes": [
+        "apps/desktop/cli/pdf-",
+        "apps/desktop/cli/print-",
+        "apps/desktop/src/lib/output-overlays",
+        "apps/desktop/src/components/print/",
+        "apps/desktop/electron/pdf-",
+        "apps/desktop/cli/local",
+        "apps/desktop/cli/sigma"
+      ],
+      "relatedTests": [
+        "apps/desktop/src/components/print/output-profile-references.test.tsx",
+        "apps/desktop/cli/pdf-export.test.ts",
+        "apps/desktop/tests/electron/problem-display.spec.ts",
+        "apps/desktop/tests/cli/sigma-pdf.spec.ts"
+      ],
+      "assertion": {"file": "apps/desktop/tests/electron/problem-display.spec.ts", "contains": "問題だけで開いた PDF"},
+      "alsoCheck": ["tex-export"],
+      "knownGap": "B5各1ページ・文字だけの検体。図中の解答、短答の記号、狭幅Webは別検体が必要。",
+      "targetOS": ["linux", "darwin", "win32"],
+      "probe": "profiles"
+    },
+    {
+      "id": "ai-proposal",
+      "title": "AI提案と人の編集を合成",
+      "stage": "proposal",
+      "owner": "AI／承認",
+      "priority": "P0",
+      "entryPoints": ["提案→人の追記→承認", "拒否→再試行", "Undo"],
+      "subFeatures": ["proposal-approve", "proposal-undo"],
+      "invariant": "非競合の手編集を失わず、承認のUndoで承認直前に戻る。",
+      "oracle": "手編集と提案別のID・内容を保存、再開、Undoで照合",
+      "negativeControl": "提案時点の古い全文で手編集を上書きした記録",
+      "sourcePrefixes": [
+        "apps/desktop/src/features/ai-edit/",
+        "apps/desktop/src/lib/ai/proposal-",
+        "apps/desktop/electron/proposals/",
+        "apps/desktop/electron/proposal-"
+      ],
+      "relatedTests": [
+        "apps/desktop/src/lib/ai/proposal-replay.test.ts",
+        "apps/desktop/electron/proposals/selective-revert.test.ts",
+        "apps/desktop/tests/electron/ai-proposal-merge.spec.ts",
+        "apps/desktop/tests/electron/ai-approval-keeps-edits.spec.ts",
+        "apps/desktop/tests/electron/ai-chat-merge-recovery.spec.ts",
+        "apps/desktop/tests/electron/shared-ai-read-merge.spec.ts"
+      ],
+      "assertion": {"file": "apps/desktop/tests/electron/ai-proposal-merge.spec.ts", "contains": "an approval merges the human"},
+      "alsoCheck": ["create-save-reopen"],
+      "knownGap": "モデルの出力品質とは別。外部AIは呼ばず固定提案で検証する。",
+      "targetOS": ["linux", "darwin", "win32"]
+    },
+    {
+      "id": "pagination",
+      "title": "段組み・改ページ・問題番号",
+      "stage": "proposal",
+      "owner": "組版",
+      "priority": "P0",
+      "entryPoints": ["2段組み", "強制改ページ", "プレビュー"],
+      "subFeatures": ["column-flow", "number-frame", "orphan-heading"],
+      "invariant": "本文文字列と問題番号は各1回。図とアンカーを維持する。",
+      "oracle": "段・紙面ごとにID、行順、文字数、番号枠と図の座標を照合。見出し孤立は別観測。",
+      "negativeControl": "行重複・番号の改段ずれ・見出し孤立を分離して検出",
+      "sourcePrefixes": [
+        "apps/desktop/src/features/rendering/",
+        "apps/desktop/src/components/editor/page-canvas/",
+        "apps/desktop/src/components/editor/PageCanvasEditor",
+        "apps/desktop/cli/local-layout"
+      ],
+      "relatedTests": [
+        "apps/desktop/src/features/rendering/core/pagination/place-flow.property.test.ts",
+        "apps/desktop/tests/electron/problem-number-page-break.spec.ts",
+        "apps/desktop/tests/electron/pdf-b4-columns.spec.ts",
+        "apps/desktop/tests/e2e/pagination-corpus.spec.ts",
+        "apps/desktop/tests/e2e/continuous-pagination.spec.ts",
+        "tests/public-browser/paper-pagination.spec.ts"
+      ],
+      "assertion": {"file": "apps/desktop/tests/electron/problem-number-page-break.spec.ts", "contains": "number frames stay on their assigned preview/PDF page"},
+      "alsoCheck": ["cli-output-profiles"],
+      "knownGap": "check --paper の issues:[] は、見出し孤立ゼロの証明ではない。#696を参照。",
+      "targetOS": ["linux", "darwin", "win32"]
+    },
+    {
+      "id": "figure-roundtrip",
+      "title": "図・グラフ・表の保存と描画",
+      "stage": "proposal",
+      "owner": "図形／表",
+      "priority": "P1",
+      "entryPoints": ["図形を選択", "軸・視点を編集", "表を更新", "Undo"],
+      "subFeatures": ["figure-edit", "figure-undo", "table-recompute"],
+      "invariant": "選択だけで既存の図を失わず、変更と新しい静止画を一緒に戻せる。",
+      "oracle": "図ID・アンカー・静止画・再開後の値・PDF領域を照合",
+      "negativeControl": "古い静止画を後着させる、別の図に結びつける",
+      "sourcePrefixes": [
+        "apps/desktop/src/features/drawing/",
+        "apps/desktop/src/components/editor/overlay-canvas/",
+        "apps/desktop/src/features/document/overlay-",
+        "apps/desktop/src/features/document/graph"
+      ],
+      "relatedTests": [
+        "apps/desktop/src/features/document/overlay-snapshot.test.ts",
+        "apps/desktop/tests/electron/graph3d-keep-picture.spec.ts",
+        "apps/desktop/tests/electron/graph-axis-end.spec.ts",
+        "apps/desktop/tests/electron/shared-figure-layer-merge.spec.ts",
+        "apps/desktop/tests/electron/pdf-dense-graph3d.spec.ts",
+        "apps/desktop/tests/e2e/table-formula.spec.ts"
+      ],
+      "assertion": {"file": "apps/desktop/tests/electron/graph3d-keep-picture.spec.ts", "contains": "changing a figure takes its picture again"},
+      "alsoCheck": ["pdf-export"],
+      "knownGap": "実GPU・他環境の表示と印刷は別検証。",
+      "targetOS": ["linux", "darwin", "win32"]
+    },
+    {
+      "id": "portable-compat",
+      "title": "旧形式・未対応図の保護",
+      "stage": "proposal",
+      "owner": "ファイル／移行",
+      "priority": "P0",
+      "entryPoints": ["旧 .sigma を開く", "確認後にコピー", "CLIの再保存"],
+      "subFeatures": ["legacy-open", "unsupported-readonly"],
+      "invariant": "読めない図がある原本を破壊しない。移行可能な項目は保持。",
+      "oracle": "新旧フォーマットの意味差分と原本hash、読取専用表示、コピー先を検証",
+      "negativeControl": "未知の図だけ落とした保存結果を不合格にする",
+      "sourcePrefixes": [
+        "apps/desktop/cli/document-loss",
+        "apps/desktop/src/lib/sigma-doc-",
+        "apps/desktop/electron/portable-",
+        "apps/desktop/electron/file-lock"
+      ],
+      "relatedTests": [
+        "apps/desktop/cli/document-loss.former-formats.test.ts",
+        "apps/desktop/electron/portable-document.test.ts",
+        "apps/desktop/electron/file-lock-race.test.ts",
+        "apps/desktop/tests/electron/open-document.spec.ts"
+      ],
+      "assertion": {"file": "apps/desktop/tests/electron/open-document.spec.ts", "contains": "keeps an unknown figure read-only"},
+      "alsoCheck": [],
+      "knownGap": "既存サンプル以外の旧版すべてを保証しない。",
+      "targetOS": ["linux", "darwin", "win32"]
+    },
+    {
+      "id": "embed",
+      "title": "組み込みEditor／Viewer",
+      "stage": "proposal",
+      "owner": "公開パッケージ",
+      "priority": "P1",
+      "entryPoints": ["Webのホスト保存", "再読", "スマホ幅", "埋め込み印刷"],
+      "subFeatures": ["host-save", "mobile-flow", "embedded-print"],
+      "invariant": "再読で本文が一致し、閲覧表示の変更で原本を変えない。",
+      "oracle": "React18/19それぞれでホスト保存値と再読、360pxの範囲、印刷順を検証",
+      "negativeControl": "再読で数式の後続文字を失う対照",
+      "sourcePrefixes": [
+        "packages/editor/",
+        "packages/viewer/",
+        "examples/",
+        "tests/public-browser/"
+      ],
+      "relatedTests": [
+        "tests/public-browser/editor-integration.spec.ts",
+        "tests/public-browser/flow-html-layout.spec.ts",
+        "tests/public-browser/paper-figure-layout.spec.ts",
+        "tests/public-browser/embedded-print.spec.ts",
+        "tests/public-browser/paper-list-pdf-parity.spec.ts"
+      ],
+      "assertion": {"file": "tests/public-browser/editor-integration.spec.ts", "contains": "edits survive host save and reload"},
+      "alsoCheck": ["pagination"],
+      "knownGap": "Chromiumの合格でSafari実機や #718 の狭幅プロファイルを代替しない。",
+      "targetOS": ["linux", "darwin", "win32"]
+    },
+    {
+      "id": "workspace-search",
+      "title": "ワークスペース横断検索",
+      "stage": "proposal",
+      "owner": "ワークスペース",
+      "priority": "P1",
+      "entryPoints": ["一覧→題名・本文検索", "ファイルとフォルダのリンク"],
+      "subFeatures": ["search-body", "search-destination"],
+      "invariant": "検索した教材と開いた教材のIDが一致する。",
+      "oracle": "題名と本文結果の到着を分け、対象フォルダの表示を待ちID照合",
+      "negativeControl": "同名の異なるフォルダの教材へ遷移した対照",
+      "sourcePrefixes": [
+        "apps/desktop/electron/workspace-",
+        "apps/desktop/src/components/editor/DocumentLibrary",
+        "apps/desktop/src/components/editor/Workspace"
+      ],
+      "relatedTests": [
+        "apps/desktop/electron/workspace-body-search.test.ts",
+        "apps/desktop/tests/electron/workspace-search-links.spec.ts",
+        "apps/desktop/tests/electron/workspace-body-search.spec.ts",
+        "apps/desktop/tests/electron/workspace-return-location.spec.ts"
+      ],
+      "assertion": {"file": "apps/desktop/tests/electron/workspace-search-links.spec.ts", "contains": "search spans workspaces"},
+      "alsoCheck": ["create-save-reopen"],
+      "knownGap": "#590の既知の不安定性を別記。CLIの整理機能を実装した意味ではない。",
+      "targetOS": ["linux", "darwin", "win32"]
+    },
+    {
+      "id": "tex-export",
+      "title": "編集可能なTeXを出力",
+      "stage": "proposal",
+      "owner": "印刷／TeX",
+      "priority": "P1",
+      "entryPoints": ["ファイル→TeX", "出力後に編集して再組版"],
+      "subFeatures": ["tex-hidden", "tex-recompile"],
+      "invariant": "隠した解答がZIPに残らず、意図したページだけを編集できる。",
+      "oracle": "ZIP内容、見本PDF、LuaLaTeXの再組版前後を照合",
+      "negativeControl": "非表示解説が別ファイルに残る対照",
+      "sourcePrefixes": [
+        "apps/desktop/electron/tex-"
+      ],
+      "relatedTests": [
+        "apps/desktop/electron/tex-project.test.ts",
+        "apps/desktop/electron/tex-project-lualatex.test.ts",
+        "apps/desktop/tests/electron/tex-export.spec.ts",
+        "apps/desktop/tests/electron/problem-display.spec.ts"
+      ],
+      "assertion": {"file": "apps/desktop/tests/electron/tex-export.spec.ts", "contains": "an edit re-typesets only its own page"},
+      "alsoCheck": [],
+      "knownGap": "コンパイラがない環境のskipはコンパイル合格でない。",
+      "targetOS": ["linux", "darwin", "win32"]
+    },
+    {
+      "id": "pocket",
+      "title": "ポケットからの再利用",
+      "stage": "proposal",
+      "owner": "編集／転送",
+      "priority": "P1",
+      "entryPoints": ["ポケットに入れる", "クリックで挿入", "ドロップ"],
+      "subFeatures": ["pocket-copy", "pocket-drop"],
+      "invariant": "別教材への貼付で新IDを発行し、ポケット自体は永続化しない。",
+      "oracle": "2回挿入後の別ID、Undoの単位、再起動後の教材と空のトレイを確認",
+      "negativeControl": "同じIDを再利用したコピーを検出",
+      "sourcePrefixes": [
+        "apps/desktop/src/features/pocket/",
+        "apps/desktop/src/components/editor/editor-shell/use-pocket"
+      ],
+      "relatedTests": [
+        "apps/desktop/src/features/pocket/architecture.test.ts",
+        "apps/desktop/src/features/pocket/application/pocket-transfer.test.ts",
+        "apps/desktop/tests/electron/pocket.spec.ts",
+        "apps/desktop/tests/electron/pocket-shared-table.spec.ts",
+        "apps/desktop/tests/e2e/pocket-problem-drop.spec.ts"
+      ],
+      "assertion": {"file": "apps/desktop/tests/electron/pocket.spec.ts", "contains": "the pocket carries text and a shape"},
+      "alsoCheck": ["editing"],
+      "knownGap": "実OSのクリップボードは隔離環境でのみ利用する。",
+      "targetOS": ["linux", "darwin", "win32"]
+    }
+  ]
+}
