@@ -32,7 +32,7 @@ export const prompt = {
         },
         answerSpace: { area: "Leave room to write in each problem (a minimum height for the area).", after: "Leave room to write below each problem." },
         subquestionList: "Lay out sub-questions as a numbered list of the form {{value}}.",
-        markers: { decimal: "1.", paren: "(1)", parenLowerAlpha: "(a)", parenUpperAlpha: "(A)", parenLowerRoman: "(i)", parenUpperRoman: "(I)" },
+        markers: { decimal: "1.", paren: "(1)", parenLowerAlpha: "(a)", parenUpperAlpha: "(A)", parenLowerRoman: "(i)", parenUpperRoman: "(I)", circled: "①" },
         boxStyle: "Boxes mostly use the style {{value}}.",
         boxFor: "Put {{category}} in a box of the style {{value}}.",
         categories: { definition: "definitions", theorem: "theorems and formulas", point: "points and cautions", example: "examples", summary: "summaries", answer: "answers and explanations", problem: "worked examples and exercises" },

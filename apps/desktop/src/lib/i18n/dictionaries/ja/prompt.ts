@@ -46,7 +46,7 @@ export const prompt = {
         },
         answerSpace: { area: "問題には、書き込み用の余白（欄の高さ）を取る。", after: "問題の下に、書き込み用の余白を空ける。" },
         subquestionList: "小問は番号付きリスト（{{value}} の形）で並べる。",
-        markers: { decimal: "1.", paren: "(1)", parenLowerAlpha: "(a)", parenUpperAlpha: "(A)", parenLowerRoman: "(i)", parenUpperRoman: "(I)" },
+        markers: { decimal: "1.", paren: "(1)", parenLowerAlpha: "(a)", parenUpperAlpha: "(A)", parenLowerRoman: "(i)", parenUpperRoman: "(I)", circled: "①" },
         boxStyle: "枠囲みは {{value}} の種類をよく使う。",
         boxFor: "{{category}}は {{value}} の枠で囲む。",
         categories: { definition: "定義", theorem: "定理・公式", point: "ポイント・注意", example: "例", summary: "まとめ", answer: "解答・解説", problem: "例題・練習問題" },

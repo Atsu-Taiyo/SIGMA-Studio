@@ -150,6 +150,8 @@ export const ORDERED_LIST_MARKER_STYLES = [
   "parenUpperAlpha",
   "parenLowerRoman",
   "parenUpperRoman",
+  /** ①②③…。Unicode の丸数字は ㊿ (50) までなので、51 以降は丸の無い数字 (`51`) で描く。 */
+  "circled",
 ] as const;
 
 export type OrderedListMarkerStyle = typeof ORDERED_LIST_MARKER_STYLES[number];
@@ -236,7 +238,7 @@ export const LIST_INDENT_EM_MAX = 8;
 export const LIST_INDENT_EM_STEP = 0.25;
 
 /**
- * 字下げの既定。マーカーの左端が本文の左端に揃う幅 (`(1) `・`(a) ` が約1.7字、`(iii) ` が約2字)。
+ * 字下げの既定。マーカーの左端が本文の左端に揃う幅 (`(1) `・`(a) ` が約1.7字、`(iii) ` が約2字、`① ` が約1.3字)。
  * 2桁の番号は LaTeX の enumerate と同じく左へはみ出す (番号の右端と本文の線が揃う)。
  * `document-surface.css` の `--sigma-doc-list-default-indent` と同じ値。
  */
@@ -246,6 +248,8 @@ export function defaultListIndentEm(listType: ListNode["listType"], markerStyle?
   }
   switch (markerStyle ?? "decimal") {
     case "decimal":
+    // `① ` は丸数字 1 字 (全角) と空白で約 1.3 字。0.25 字刻みで最も近い 1.25 字なら、はみ出しは 0.05 字未満。
+    case "circled":
       return 1.25;
     case "parenLowerRoman":
     case "parenUpperAlpha":

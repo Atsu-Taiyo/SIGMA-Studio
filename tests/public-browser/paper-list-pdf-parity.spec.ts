@@ -62,6 +62,8 @@ const CONTENT: Block[] = [
   list("upperAlpha", { markerStyle: "parenUpperAlpha" }),
   list("roman", { markerStyle: "parenLowerRoman", start: 7 }),
   list("upperRoman", { markerStyle: "parenUpperRoman" }),
+  // ㊾ ㊿ のあとは丸の無い 51。
+  list("circled", { markerStyle: "circled", start: 49, count: 3 }),
   list("narrow", { markerStyle: "paren", indentEm: 0.5 }),
   list("deep", { markerStyle: "paren", indentEm: 4 }),
   list("outer", { nested: list("inner", { markerStyle: "parenLowerRoman", nested: list("innermost", { indentEm: 3 }) }) }),
@@ -112,7 +114,7 @@ for (const columnCount of [1, 2]) {
       .evaluate((body: HTMLElement) => Number.parseFloat(getComputedStyle(body).width));
     const longList = Object.keys(pdf).filter((id) => id.startsWith("long_"));
     // 何も比べていないこと・1 ページに収まっていることが無いように。
-    expect(Object.keys(pdf)).toHaveLength(78);
+    expect(Object.keys(pdf)).toHaveLength(81);
     expect(longList).toHaveLength(45);
     expect(pdf.long_44[0].page).toBeGreaterThan(1);
     expect(pdf.roman_0.length).toBeGreaterThan(1);

@@ -94,7 +94,7 @@ const parenRules = () => createParenOrderedListInputRules(schema.nodes.orderedLi
 describe("ordered list marker input rules", () => {
   it("lists every supported marker form in one table so近い形式を後から足せる", () => {
     expect(ORDERED_LIST_MARKER_INPUT_RULES.map((rule) => rule.markerStyle)).toEqual([
-      "paren", "parenLowerAlpha", "parenUpperAlpha", "parenLowerRoman", "parenUpperRoman",
+      "paren", "parenLowerAlpha", "parenUpperAlpha", "parenLowerRoman", "parenUpperRoman", "circled",
     ]);
   });
 
@@ -170,6 +170,42 @@ describe("ordered list marker input rules", () => {
 
   it("leaves the plain decimal form to StarterKit", () => {
     expect(typeCharacter(paragraphState("1."), parenRules(), " ")).toBeNull();
+  });
+
+  it.each([
+    ["①", " ", 1],
+    ["③", " ", 3],
+    // 日本語入力のまま空白を打つと全角の空白になる。
+    ["⑳", "\u3000", 20],
+    ["㉑", " ", 21],
+    ["㊿", "\u3000", 50],
+  ])("wraps a line that starts with %s into a circled list", (typed, space, start) => {
+    const next = typeCharacter(paragraphState(typed), parenRules(), space);
+    const list = firstChild(next!.doc);
+    expect(list.type.name).toBe("orderedList");
+    expect(list.attrs).toMatchObject({ markerStyle: "circled", start });
+    expect(next!.doc.textContent).toBe("");
+  });
+
+  it("does not wrap a circled number in the middle of a line, nor one written in parentheses", () => {
+    expect(typeCharacter(paragraphState("答え ①"), parenRules(), " ")).toBeNull();
+    expect(typeCharacter(paragraphState("(①)"), parenRules(), " ")).toBeNull();
+    expect(typeCharacter(paragraphState("①②"), parenRules(), " ")).toBeNull();
+  });
+
+  it("joins ② onto the ① list right before it, and starts a new list for a gap", () => {
+    const typeAfter = (typed: string) => {
+      const doc = schema.nodeFromJSON({
+        type: "doc",
+        content: [orderedListOf("circled", 1).toJSON(), { type: "paragraph", content: [{ type: "text", text: typed }] }],
+      });
+      const state = EditorState.create({ schema, doc });
+      return typeCharacter(state.apply(state.tr.setSelection(TextSelection.atEnd(state.doc))), parenRules(), " ")!.doc;
+    };
+    expect(resolveOrderedListMarkerInput("②", orderedListOf("circled", 1))).toEqual({ markerStyle: "circled", start: 2 });
+    expect(typeAfter("②").childCount).toBe(1);
+    expect(firstChild(typeAfter("②")).childCount).toBe(2);
+    expect(typeAfter("④").childCount).toBe(2);
   });
 });
 

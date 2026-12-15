@@ -276,6 +276,21 @@ describe("editor clipboard", () => {
     expect(parseEditorClipboardPayload(serializeEditorClipboardPayload(payload))).toEqual(payload);
   });
 
+  it("writes ① into the plain-text flavour, and plain digits past ㊿", () => {
+    const blocks: ClipboardTextFlowBlock[] = [{
+      type: "list",
+      id: "list_circled",
+      listType: "ordered",
+      markerStyle: "circled",
+      start: 49,
+      items: ["㊾", "㊿", "51"].map((text, index) => ({ type: "listItem" as const, id: `li_${index}`, children: [{ type: "text" as const, text }] })),
+    }];
+    const payload = createTextFlowClipboardPayload(blocks);
+
+    expect(getEditorClipboardPlainText(payload)).toBe("㊾ ㊾\n㊿ ㊿\n51 51");
+    expect(parseEditorClipboardPayload(serializeEditorClipboardPayload(payload))).toEqual(payload);
+  });
+
   it("round-trips a column section with its pagination hints", () => {
     // 段組はクリップボードから外れていた (跨ぎコピーでも貼り付けでも黙って落ちていた)。
     const blocks: ClipboardTextFlowBlock[] = [{
