@@ -119,7 +119,7 @@ class SharingServer {
     this.document.destroy();
   }
   private async answer(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    const json = (value: unknown, status = 200) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
+    const json = (value: unknown, status = 200): void => { response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value)); };
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const account = String(request.headers.authorization).replace("Bearer ", "");
