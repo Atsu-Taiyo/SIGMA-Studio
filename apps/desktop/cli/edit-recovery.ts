@@ -14,6 +14,8 @@ import {
 
 const SHARED_EDIT_DIR = "shared-edit-intents";
 const OPERATIONS_DIR = "operations";
+export const OPERATION_NOT_FOUND = "OPERATION_NOT_FOUND";
+export const OPERATION_ALREADY_APPLIED = "OPERATION_ALREADY_APPLIED";
 const UNKNOWN_STORAGE: StorageWriteContext = { phase: "unknown", remoteOutcome: "unknown" };
 const BEFORE_SEND_STORAGE: StorageWriteContext = { phase: "local-prepare", remoteOutcome: "not-attempted" };
 const AFTER_SEND_UNKNOWN_STORAGE: StorageWriteContext = { phase: "local-record-after-remote", remoteOutcome: "unknown" };
@@ -281,7 +283,7 @@ export async function updateSharedEditOperation(
   context: StorageWriteContext = UNKNOWN_STORAGE,
 ): Promise<SharedEditOperationRecord> {
   const current = await readSharedEditOperation(profile, operationId);
-  if (!current) throw new Error("OPERATION_NOT_FOUND");
+  if (!current) throw new Error(OPERATION_NOT_FOUND);
   return writeSharedEditOperation(profile, {
     ...current,
     ...patch,
@@ -368,7 +370,7 @@ export async function reconcileSharedEditOperation(
   context: StorageWriteContext = UNKNOWN_STORAGE,
 ): Promise<SharedEditReconciliationResult> {
   const operation = await readSharedEditOperation(profile, operationId);
-  if (!operation) throw new Error("OPERATION_NOT_FOUND");
+  if (!operation) throw new Error(OPERATION_NOT_FOUND);
   const currentFingerprint = sigmaDocumentContentFingerprint(snapshot.document);
   let reconciliation: SharedEditReconciliation;
   let phase: SharedEditPhase;
@@ -466,7 +468,7 @@ export async function resumeSharedEditOperation(
   const resume = options.resume ?? options.callback;
   if (!resume) throw new Error("復旧コールバックが必要です。");
   const initial = await readSharedEditOperation(profile, operationId);
-  if (!initial) throw new Error("OPERATION_NOT_FOUND");
+  if (!initial) throw new Error(OPERATION_NOT_FOUND);
   let prepared: SharedEditOperationRecord | undefined;
   const lock = await acquireFileLock(documentLockPath(profile, initial.documentKey), {
     op: "shared-agent-edit-resume",
@@ -474,8 +476,8 @@ export async function resumeSharedEditOperation(
   });
   try {
     const operation = await readSharedEditOperation(profile, operationId);
-    if (!operation) throw new Error("OPERATION_NOT_FOUND");
-    if (operation.phase === "applied") throw new Error("OPERATION_ALREADY_APPLIED");
+    if (!operation) throw new Error(OPERATION_NOT_FOUND);
+    if (operation.phase === "applied") throw new Error(OPERATION_ALREADY_APPLIED);
     if (operation.phase !== "unapplied") {
       throw new Error(`OPERATION_NOT_RESUMABLE:${operation.phase}`);
     }

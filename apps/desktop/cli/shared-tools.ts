@@ -32,6 +32,8 @@ import { describeFailure, withServerFailure } from "./server-failure";
 import type { SharedLibrary } from "./shared-library";
 import { STORAGE_FULL_CODE, STORAGE_WRITE_UNAVAILABLE_CODE, StorageWriteError, type StorageWriteContext } from "./storage";
 
+const PREPARE_FAILED = "PREPARE_FAILED";
+
 const READ_TOOLS = new Set([
   "search_chemical_structures", "get_chemical_structure",
   "list_local_documents",
@@ -294,7 +296,7 @@ export function sharedTools(
         && cooldownUntil <= Date.now();
       const prepareFailedAllowsRetry = (record: SharedEditOperationRecord | null) =>
         record?.phase === "unapplied"
-        && record.errorCode === "PREPARE_FAILED"
+        && record.errorCode === PREPARE_FAILED
         && record.reconciliation === "unapplied"
         && record.revision === base.revision
         && record.epoch === base.epoch
@@ -504,7 +506,7 @@ export function sharedTools(
           await updateSharedEditOperation(library.profile, currentOperationId, {
             phase: "unapplied",
             reconciliation: "unapplied",
-            errorCode: sendStarted ? "SERVER_REJECTED" : "PREPARE_FAILED",
+            errorCode: sendStarted ? "SERVER_REJECTED" : PREPARE_FAILED,
           }, sendStarted ? AFTER_SEND_NOT_APPLIED_STORAGE : PRE_SUBMIT_STORAGE);
         } catch (journalError) {
           if (journalError instanceof StorageWriteError) {
@@ -567,7 +569,7 @@ export function sharedTools(
           await updateSharedEditOperation(library.profile, currentOperationId, {
             phase: "unapplied",
             reconciliation: "unapplied",
-            errorCode: "PREPARE_FAILED",
+            errorCode: PREPARE_FAILED,
           }, PRE_SUBMIT_STORAGE);
         } catch (error) {
           if (error instanceof StorageWriteError) {

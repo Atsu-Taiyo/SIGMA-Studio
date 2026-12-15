@@ -4,12 +4,20 @@ import { z } from "zod";
 import { CollaborationHttpError } from "@/features/collaboration/client/transport";
 import type { CatalogNode } from "@/features/collaboration/model/catalog";
 import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
-import { AgentCliError, type AgentClient, type AgentIdentity } from "./agent-client";
+import {
+  AgentCliError, SERVER_CONTRACT_UNAVAILABLE, SERVER_CONTRACT_UNREADABLE, SERVER_UNAVAILABLE,
+  type AgentClient, type AgentIdentity,
+} from "./agent-client";
 import { applyCliDraftToDocument, CliDraftFileSchema } from "./draft";
 import type { SharedLibrary } from "./shared-library";
 
 const ACTIONS = ["apply", "status", "resume", "undo"] as const;
 type Action = (typeof ACTIONS)[number];
+const BATCH_INVALID_RESPONSE = "BATCH_INVALID_RESPONSE";
+const BATCH_OUTCOME_UNKNOWN = "BATCH_OUTCOME_UNKNOWN";
+const BATCH_NETWORK_FAILURES = new Set<string>([
+  SERVER_UNAVAILABLE, SERVER_CONTRACT_UNAVAILABLE, SERVER_CONTRACT_UNREADABLE, BATCH_INVALID_RESPONSE, BATCH_OUTCOME_UNKNOWN,
+]);
 type State = "pending" | "applied" | "not_applied" | "conflict" | "unknown";
 type ResultState = State | "already_applied" | "undone" | "already_undone" | "error";
 const StateSchema = z.enum(["pending", "applied", "not_applied", "conflict", "unknown"]);
@@ -111,7 +119,7 @@ async function fetchStatus(client: AgentClient, planId: string, entry: Entry, no
   });
   const parsed = StatusSchema.safeParse(raw);
   if (!parsed.success || parsed.data.operationId !== entry.operationId || parsed.data.fileId !== entry.fileId) {
-    throw new AgentCliError("BATCH_INVALID_RESPONSE", "サーバーのバッチ状態応答が計画と一致しません。");
+    throw new AgentCliError(BATCH_INVALID_RESPONSE, "サーバーのバッチ状態応答が計画と一致しません。");
   }
   return parsed.data;
 }
@@ -120,7 +128,7 @@ const appliedReceiptValid = (r: Status, e: Entry) => r.state === "applied" && r.
 const undoReceiptValid = (r: NonNullable<Status["undo"]>, e: Entry) => r.state === "applied" && r.revision !== undefined && r.epoch === e.epoch && r.hash === e.beforeHash;
 const fail = (entry: Entry, state: ResultState, code: string, message: string): BatchDocumentResult => ({ operationId: entry.operationId, fileId: entry.fileId, ok: false, state, error: { code, message, retryable: false } });
 const networkFallback = (error: unknown, sent: boolean): ResultState =>
-  sent || (error instanceof AgentCliError && ["SERVER_UNAVAILABLE", "SERVER_CONTRACT_UNAVAILABLE", "SERVER_CONTRACT_UNREADABLE", "BATCH_INVALID_RESPONSE", "BATCH_OUTCOME_UNKNOWN"].includes(error.code))
+  sent || (error instanceof AgentCliError && BATCH_NETWORK_FAILURES.has(error.code))
   || (error instanceof CollaborationHttpError && (error.status >= 500 || error.status === 408 || error.status === 429)) ? "unknown" : "error";
 
 function errorResult(entry: Entry, error: unknown, fallback: ResultState, fallbackCode: string): BatchDocumentResult {
@@ -172,10 +180,10 @@ async function processApply(client: AgentClient, planId: string, identity: Agent
     const parsed = ApplySchema.safeParse(raw);
     if (!parsed.success || parsed.data.operationId !== entry.operationId || parsed.data.fileId !== entry.fileId
       || parsed.data.epoch !== entry.epoch || parsed.data.hash !== entry.afterHash) {
-      throw new AgentCliError("BATCH_OUTCOME_UNKNOWN", "適用応答を確認できません。同じ操作を再送せず、status で確認してください。", "status を実行して結果を確認してください。");
+      throw new AgentCliError(BATCH_OUTCOME_UNKNOWN, "適用応答を確認できません。同じ操作を再送せず、status で確認してください。", "status を実行して結果を確認してください。");
     }
     return { operationId: entry.operationId, fileId: entry.fileId, ok: true, state: "applied", revision: parsed.data.revision };
-  } catch (error) { return errorResult(entry, error, networkFallback(error, sent), sent ? "BATCH_OUTCOME_UNKNOWN" : "BATCH_APPLY_FAILED"); }
+  } catch (error) { return errorResult(entry, error, networkFallback(error, sent), sent ? BATCH_OUTCOME_UNKNOWN : "BATCH_APPLY_FAILED"); }
 }
 
 async function processUndo(client: AgentClient, planId: string, identity: AgentIdentity, library: SharedLibrary, entry: Entry): Promise<BatchDocumentResult> {
@@ -207,10 +215,10 @@ async function processUndo(client: AgentClient, planId: string, identity: AgentI
     const parsed = UndoResponseSchema.safeParse(raw);
     if (!parsed.success || parsed.data.operationId !== entry.operationId || parsed.data.fileId !== entry.fileId
       || parsed.data.epoch !== entry.epoch || parsed.data.hash !== entry.beforeHash) {
-      throw new AgentCliError("BATCH_OUTCOME_UNKNOWN", "undo 応答を確認できません。再送せず status で確認してください。", "status を実行して undo の記録を確認してください。");
+      throw new AgentCliError(BATCH_OUTCOME_UNKNOWN, "undo 応答を確認できません。再送せず status で確認してください。", "status を実行して undo の記録を確認してください。");
     }
     return { operationId: entry.operationId, fileId: entry.fileId, ok: true, state: "undone", revision: parsed.data.revision };
-  } catch (error) { return errorResult(entry, error, networkFallback(error, sent), sent ? "BATCH_OUTCOME_UNKNOWN" : "BATCH_UNDO_FAILED"); }
+  } catch (error) { return errorResult(entry, error, networkFallback(error, sent), sent ? BATCH_OUTCOME_UNKNOWN : "BATCH_UNDO_FAILED"); }
 }
 
 export async function runBatchAction(
