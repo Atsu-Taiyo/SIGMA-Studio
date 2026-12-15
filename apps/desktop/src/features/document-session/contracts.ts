@@ -95,6 +95,8 @@ export interface DocumentSession {
    * They still show the document that the offsets of `setSelection` count in: the last chance to report a selection.
    */
   subscribeBeforeUpdate?(listener: () => void): () => void;
+  /** The session rejected this operation and kept the previous document. */
+  subscribeUpdateFailure?(listener: (operation: "undo" | "redo" | "receive") => void): () => void;
   remoteSelections?(): RemoteSessionSelection[];
   setOverlayPresence?(presence: SessionOverlayPresence | null): void;
   remoteOverlayPresence?(): RemoteSessionOverlayPresence[];
