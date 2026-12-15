@@ -31,7 +31,7 @@ const test = base.extend({
 const LONG_TEX = Array.from({ length: 16 }, (_, index) => `a_{${index}}x^{${index}}`).join("+");
 
 type Block = Record<string, unknown>;
-type MarkerStyle = "paren" | "parenLowerAlpha" | "parenUpperAlpha" | "parenLowerRoman" | "parenUpperRoman";
+type MarkerStyle = "paren" | "parenLowerAlpha" | "parenUpperAlpha" | "parenLowerRoman" | "parenUpperRoman" | "circled";
 interface ListOptions {
   markerStyle?: MarkerStyle;
   start?: number;
@@ -72,6 +72,8 @@ const wideMarkerLists = (name: string): Block[] => [
   list(`${name}_paren`, { markerStyle: "paren", start: 9 }),
   list(`${name}_alpha`, { markerStyle: "parenUpperAlpha" }),
   list(`${name}_upper`, { markerStyle: "parenUpperRoman", count: 8 }),
+  // ㊾ ㊿ のあとは丸の無い 51・52 (丸数字より幅が広く、字下げの左へはみ出す)。
+  list(`${name}_circled`, { markerStyle: "circled", start: 49, count: 4 }),
   list(`${name}_narrow`, { markerStyle: "paren", indentEm: 1 }),
   list(`${name}_deep`, { markerStyle: "paren", indentEm: 4 }),
   list(`${name}_large`, { start: 9, run: { fontSize: 16 } }),
@@ -126,6 +128,7 @@ function wideFontLists(name: string, run?: Block): Block[] {
     list(`${name}_paren`, { markerStyle: "paren", run }),
     list(`${name}_roman`, { markerStyle: "parenLowerRoman", count: 8, run, longMath: "after" }),
     list(`${name}_upper`, { markerStyle: "parenUpperRoman", count: 8, run, longMath: "first" }),
+    list(`${name}_circled`, { markerStyle: "circled", start: 49, count: 3, run }),
     { ...list(`${name}_bullet`, { run }), listType: "bullet" },
     list(`${name}_outer`, { run, nested: list(`${name}_inner`, { markerStyle: "parenUpperAlpha", run }) }),
   ];

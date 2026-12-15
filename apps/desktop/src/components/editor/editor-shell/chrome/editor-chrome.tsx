@@ -40,7 +40,7 @@ import { Inline, Inset } from "@/components/ui/layout";
 // 矢印/Home/End の移動先計算は設定タブと同じ純関数を使う（実装を二重に持たない）。
 // Tabs コンポーネント自体は使わない（Settings.module.css をクロームへ漏らさないため）。
 import { resolveTabsKeyboardIndex } from "@/components/ui/settings/Tabs";
-import { LINE_HEIGHT_STEP, MAX_LINE_HEIGHT, MIN_LINE_HEIGHT } from "@/features/document";
+import { LINE_HEIGHT_STEP, MAX_LINE_HEIGHT, MIN_LINE_HEIGHT, orderedListMarkerText } from "@/features/document";
 import { DocumentTitleText } from "@/features/rendering/adapters/react";
 import { PROBLEM_DISPLAY_PARTS } from "@/features/rendering/core";
 import type { Translate } from "@/lib/i18n";
@@ -1680,7 +1680,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         disabledReason={textToolbarDisabledReason ?? t("format.disabled.unsupportedBlock")}
         disabled={!canUseBlockStructure}
         active={orderedListActive || orderedListMenuOpen}
-        tooltip={{ label: t("format.blockStructure.orderedListTooltip", { marker: blockStyleState.orderedMarkerStyle === "paren" ? "(1)" : "1." }) }}
+        tooltip={{ label: t("format.blockStructure.orderedListTooltip", { marker: orderedListMarkerText(blockStyleState.orderedMarkerStyle ?? undefined, 1) }) }}
         aria-label={t("format.blockStructure.orderedList")}
         aria-haspopup="menu"
         aria-expanded={orderedListMenuOpen}
@@ -1708,6 +1708,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           { value: "orderedListParen" as const, marker: "paren" as const, label: "(1) (2) (3)" },
           { value: "orderedListParenAlpha" as const, marker: "parenLowerAlpha" as const, label: "(a) (b) (c)" },
           { value: "orderedListParenRoman" as const, marker: "parenLowerRoman" as const, label: "(i) (ii) (iii)" },
+          { value: "orderedListCircled" as const, marker: "circled" as const, label: "① ② ③" },
         ]).map((option) => (
           <button
             key={option.value}

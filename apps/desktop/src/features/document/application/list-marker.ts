@@ -48,9 +48,37 @@ export function orderedListMarkerText(markerStyle: OrderedListMarkerStyle | unde
       return `(${romanMarker(value)})`;
     case "parenUpperRoman":
       return `(${romanMarker(value).toUpperCase()})`;
+    case "circled":
+      return circledNumber(value) ?? String(value);
     default:
       return `${value}.`;
   }
+}
+
+/** Unicode にある丸数字の最大。`@counter-style sigma-doc-circled-decimal` の記号もここまで。 */
+export const CIRCLED_NUMBER_MAX = 50;
+
+/** ①〜⑳・㉑〜㉟・㊱〜㊿ は Unicode の 3 か所に分かれている。[最初の値, 最後の値, 最初の字の符号位置]。 */
+const CIRCLED_NUMBER_RANGES: ReadonlyArray<readonly [number, number, number]> = [
+  [1, 20, 0x2460],
+  [21, 35, 0x3251],
+  [36, CIRCLED_NUMBER_MAX, 0x32b1],
+];
+
+/** 丸数字 1 字に当たる正規表現の文字クラス。行頭の `① ` 入力と Markdown の貼り付けが使う。 */
+export const CIRCLED_NUMBER_CHARACTER_CLASS = "[\\u2460-\\u2473\\u3251-\\u325f\\u32b1-\\u32bf]";
+
+/** 1〜50 の丸数字。範囲外は `null` (描く側は丸の無い数字にする)。 */
+export function circledNumber(value: number): string | null {
+  const range = CIRCLED_NUMBER_RANGES.find(([first, last]) => Number.isInteger(value) && value >= first && value <= last);
+  return range ? String.fromCodePoint(range[2] + value - range[0]) : null;
+}
+
+/** 丸数字 1 字の値。丸数字 1 字でなければ `null`。 */
+export function circledNumberValue(text: string): number | null {
+  const codePoint = text.length === 1 ? text.codePointAt(0)! : -1;
+  const range = CIRCLED_NUMBER_RANGES.find(([first, last, start]) => codePoint >= start && codePoint <= start + last - first);
+  return range ? range[0] + codePoint - range[2] : null;
 }
 
 function alphabeticMarker(value: number): string {

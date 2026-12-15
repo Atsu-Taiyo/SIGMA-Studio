@@ -48,7 +48,7 @@ const LAYOUT_SENTENCES: Record<string, readonly string[]> = {
   subtitle: ["heading", "text"],
 };
 const PROBLEM_LABELS = ["daimon", "mon", "bracket", "square", "reidai", "renshu", "dot"];
-const LIST_MARKERS = ["decimal", "paren", "parenLowerAlpha", "parenUpperAlpha", "parenLowerRoman", "parenUpperRoman"];
+const LIST_MARKERS = ["decimal", "paren", "parenLowerAlpha", "parenUpperAlpha", "parenLowerRoman", "parenUpperRoman", "circled"];
 const PAGE_SIZE = /^(A4|A3|B5|B4)-(portrait|landscape)$/;
 
 /** The order of blocks in words, or null when the value is not one `sequenceOf` makes. */

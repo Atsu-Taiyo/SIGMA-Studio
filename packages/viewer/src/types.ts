@@ -119,7 +119,8 @@ export declare const ORDERED_LIST_MARKER_STYLES: readonly [
     "parenLowerAlpha",
     "parenUpperAlpha",
     "parenLowerRoman",
-    "parenUpperRoman"
+    "parenUpperRoman",
+    "circled"
 ];
 
 export type OrderedListMarkerStyle = typeof ORDERED_LIST_MARKER_STYLES[number];
@@ -204,7 +205,7 @@ export declare const LIST_INDENT_EM_MAX = 8;
 export declare const LIST_INDENT_EM_STEP = 0.25;
 
 /**
- * 字下げの既定。マーカーの左端が本文の左端に揃う幅 (`(1) `・`(a) ` が約1.7字、`(iii) ` が約2字)。
+ * 字下げの既定。マーカーの左端が本文の左端に揃う幅 (`(1) `・`(a) ` が約1.7字、`(iii) ` が約2字、`① ` が約1.3字)。
  * 2桁の番号は LaTeX の enumerate と同じく左へはみ出す (番号の右端と本文の線が揃う)。
  * `document-surface.css` の `--sigma-doc-list-default-indent` と同じ値。
  */
