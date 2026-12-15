@@ -16,7 +16,7 @@ jobs:
   required-ci:
     name: Required CI
     if: ${{ always() }}
-    needs: [desktop, dependency-security, electron-smoke, electron-smoke-required, public-packages, file-lock, pdf-parity, cli-pdf, windows-pocket-tex, user-journeys, sigma-ai-package, tex-export-lualatex]
+    needs: [selection-proof, desktop, dependency-security, electron-smoke, electron-smoke-required, public-packages, file-lock, pdf-parity, cli-pdf, windows-pocket-tex, user-journeys, sigma-ai-package, tex-export-lualatex]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -26,7 +26,7 @@ jobs:
         run: |
           node <<'NODE'
           const results = JSON.parse(process.env.REQUIRED_CI_RESULTS ?? "{}");
-          const required = ["desktop", "dependency-security", "electron-smoke", "electron-smoke-required", "public-packages", "file-lock", "pdf-parity", "cli-pdf", "windows-pocket-tex", "user-journeys", "sigma-ai-package", "tex-export-lualatex"];
+          const required = ["selection-proof", "desktop", "dependency-security", "electron-smoke", "electron-smoke-required", "public-packages", "file-lock", "pdf-parity", "cli-pdf", "windows-pocket-tex", "user-journeys", "sigma-ai-package", "tex-export-lualatex"];
           const incomplete = required.filter((name) => results[name]?.result !== "success");
           if (incomplete.length > 0) {
             for (const name of incomplete) {
@@ -48,6 +48,24 @@ jobs:
       - run: node scripts/check-collaboration-server.mjs --warn
         env:
           SIGMA_COLLABORATION_URL: ${{ secrets.SIGMA_COLLABORATION_URL }}
+
+  selection-proof:
+    name: Figure selection proof
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: formal
+          use-github-cache: "false"
+          auto-config: "false"
+          build: "true"
+      - name: Check Electron's frame table against the proved model
+        working-directory: formal
+        run: |
+          lake env lean --run Export.lean > "$RUNNER_TEMP/frames.json"
+          diff -u frames.json "$RUNNER_TEMP/frames.json"
 
   desktop:
     name: Desktop build and checks
@@ -501,7 +519,7 @@ jobs:
               tests/electron/shared-duplicate.spec.ts \
               tests/electron/graph-axis-end.spec.ts tests/electron/pdf-math-fonts.spec.ts tests/electron/math-preamble-packages.spec.ts \
               tests/electron/ai-image-annotation.spec.ts tests/electron/ai-proposal-merge.spec.ts \
-              tests/electron/overlay-mode-switch-position.spec.ts \
+              tests/electron/overlay-mode-switch-position.spec.ts tests/electron/figure-selection-frames.spec.ts \
               tests/electron/ai-svg-figure.spec.ts tests/electron/extensions-dialog.spec.ts \
               tests/electron/close-right-after-shape-edit.spec.ts \
               tests/electron/shared-sync-rejected.spec.ts tests/electron/shared-refused-edits.spec.ts \
