@@ -1899,6 +1899,51 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
     return files.find((file) => file.fileId === fileId)?.revision ?? -1;
   }
 
+  async function seedGraphWithOwnedLabelsAndVariationTable(fileId: string): Promise<number> {
+    const store = new LocalSigmaDocStore(userDataDir);
+    const document = await store.loadDocument(fileId);
+    if (!document) {
+      throw new Error("document missing");
+    }
+    const documentWithParagraphs = {
+      ...document,
+      content: [
+        ...document.content,
+        { type: "paragraph" as const, id: "extra_p_graph", children: [{ type: "text" as const, text: "グラフ用の段落" }] },
+        { type: "paragraph" as const, id: "extra_p_variation", children: [{ type: "text" as const, text: "増減表用の段落" }] },
+      ],
+    };
+    const session = createSigmaDocAgentSession({ document: documentWithParagraphs, selectedId: "extra_p_graph" });
+    const graph = executeSigmaDocAgentDraftTool(session, "draft_insert_graph", {
+      targetId: "extra_p_graph",
+      axes: { xLabel: "x", yLabel: "y" },
+      curves: [{ id: "curve_for_move", expr: "x", label: "y=x" }],
+      showFormulaLabels: true,
+    });
+    const table = executeSigmaDocAgentDraftTool(session, "draft_insert_table", {
+      targetId: "extra_p_variation",
+      kind: "variation",
+      leftEndpoint: "-\\infty",
+      rightEndpoint: "\\infty",
+      criticalPoints: ["0"],
+      intervalSigns: ["-", "+"],
+      trends: ["down", "up"],
+      criticalValues: ["-1"],
+      endpointValues: ["\\infty", "\\infty"],
+    });
+    if (!graph.ok || !table.ok) {
+      throw new Error(`failed to seed movable graph/table: ${graph.message} / ${table.message}`);
+    }
+    const saved = await saveAtCurrentRevision(store, fileId, renameCreatedShapes(session.draftDocument, [
+      { result: graph, id: "graph_for_move", type: "graph2dShape" },
+      { result: table, id: "variation_table_for_move", type: "tableShape" },
+    ]));
+    if (!saved.ok || saved.revision === undefined) {
+      throw new Error(`failed to save movable graph/table: ${saved.error ?? "unknown error"}`);
+    }
+    return saved.revision;
+  }
+
   // Directly mutates an existing tableShape's `props.table` in storage (bypassing the proposal
   // flow, like editParagraphAndSave does for a paragraph) so tests can simulate a user's manual
   // column-width/row-height resize (or grid/defaultCellStyle customization) that a subsequent
@@ -3721,6 +3766,132 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
       arguments: { fileId, shapeIds: ["extra_shape_b"], expectedRevision: revision },
     }));
     expect(deleteResult.ok).toBe(true);
+  });
+
+  it("update_shape moves a graph2dShape by x/y only and preserves its props, owned labels, and block anchor", async () => {
+    const fileId = await getFileId();
+    const revision = await seedGraphWithOwnedLabelsAndVariationTable(fileId);
+    const store = new LocalSigmaDocStore(userDataDir);
+    const beforeDocument = await store.loadDocument(fileId);
+    if (!beforeDocument) {
+      throw new Error("seeded document missing");
+    }
+    const beforeShapes = normalizeOverlaySnapshot(beforeDocument.pageLayout?.overlay?.overlaySnapshot).shapes;
+    const beforeGraph = beforeShapes.find((shape) => shape.id === "graph_for_move");
+    if (!beforeGraph || beforeGraph.type !== "graph2dShape") {
+      throw new Error("seeded graph missing");
+    }
+    const beforeAnchor = beforeGraph.anchor;
+    if (beforeAnchor?.type !== "block") {
+      throw new Error("seeded graph is not anchored to a block");
+    }
+    expect(beforeAnchor.blockId).toBe("extra_p_graph");
+    const labelIds = [...new Set([
+      ...Object.values(beforeGraph.props.axisLabelTextShapeIds ?? {}),
+      ...Object.values(beforeGraph.props.pointLabelTextShapeIdsByPointId ?? {}),
+      ...Object.values(beforeGraph.props.annotationTextShapeIdsByAnnotationId ?? {}),
+      ...Object.values(beforeGraph.props.labelTextShapeIdsByCurveId ?? {}),
+      ...(beforeGraph.props.labelTextShapeIds ?? []),
+    ].filter((id): id is string => typeof id === "string"))];
+    expect(labelIds.length).toBeGreaterThan(0);
+    const beforeLabels = labelIds.map((labelId) => {
+      const label = beforeShapes.find((shape) => shape.id === labelId);
+      if (!label) {
+        throw new Error(`seeded graph label missing: ${labelId}`);
+      }
+      expect(label.anchor).toMatchObject({ type: "shape", shapeId: beforeGraph.id });
+      return label;
+    });
+
+    const targetX = beforeGraph.x + 36;
+    const targetY = beforeGraph.y + 54;
+    const result = extractPayload(await client.callTool({
+      name: "update_shape",
+      arguments: { fileId, shapeId: beforeGraph.id, x: targetX, y: targetY, expectedRevision: revision },
+    }));
+    expect(result.ok).toBe(true);
+
+    const patch = await getProposalUpdateOverlayShapePatch(fileId);
+    expect(patch).not.toHaveProperty("props");
+    const stored = await new LocalMcpEditProposalStore(userDataDir).findLatestPendingProposalForFile(fileId);
+    const afterShapes = normalizeOverlaySnapshot(stored?.nextDocument.pageLayout?.overlay?.overlaySnapshot).shapes;
+    const afterGraph = afterShapes.find((shape) => shape.id === beforeGraph.id);
+    if (!afterGraph || afterGraph.type !== "graph2dShape") {
+      throw new Error("moved graph missing");
+    }
+    expect(afterGraph.id).toBe(beforeGraph.id);
+    expect(afterGraph.props).toEqual(beforeGraph.props);
+    expect(afterGraph.x).toBe(targetX);
+    expect(afterGraph.y).toBe(targetY);
+    const afterAnchor = afterGraph.anchor;
+    expect(afterAnchor).toMatchObject({
+      type: "block",
+      blockId: beforeAnchor.blockId,
+      dy: beforeAnchor.dy + (targetY - beforeGraph.y),
+    });
+    if (beforeAnchor.dx !== undefined) {
+      expect(afterAnchor).toMatchObject({ dx: beforeAnchor.dx + (targetX - beforeGraph.x) });
+    }
+    for (const beforeLabel of beforeLabels) {
+      expect(afterShapes.find((shape) => shape.id === beforeLabel.id)).toEqual(beforeLabel);
+    }
+  });
+
+  it("update_shape moves a variation table by x/y only and preserves props.table", async () => {
+    const fileId = await getFileId();
+    const revision = await seedGraphWithOwnedLabelsAndVariationTable(fileId);
+    const store = new LocalSigmaDocStore(userDataDir);
+    const beforeDocument = await store.loadDocument(fileId);
+    if (!beforeDocument) {
+      throw new Error("seeded document missing");
+    }
+    const beforeShapes = normalizeOverlaySnapshot(beforeDocument.pageLayout?.overlay?.overlaySnapshot).shapes;
+    const beforeTable = beforeShapes.find((shape) => shape.id === "variation_table_for_move");
+    if (!beforeTable || beforeTable.type !== "tableShape") {
+      throw new Error("seeded variation table missing");
+    }
+    expect(beforeTable.props.table.kind).toBe("variation");
+
+    const targetX = beforeTable.x + 24;
+    const targetY = beforeTable.y + 32;
+    const result = extractPayload(await client.callTool({
+      name: "update_shape",
+      arguments: { fileId, shapeId: beforeTable.id, x: targetX, y: targetY, expectedRevision: revision },
+    }));
+    expect(result.ok).toBe(true);
+
+    const stored = await new LocalMcpEditProposalStore(userDataDir).findLatestPendingProposalForFile(fileId);
+    const afterShapes = normalizeOverlaySnapshot(stored?.nextDocument.pageLayout?.overlay?.overlaySnapshot).shapes;
+    const afterTable = afterShapes.find((shape) => shape.id === beforeTable.id);
+    if (!afterTable || afterTable.type !== "tableShape") {
+      throw new Error("moved variation table missing");
+    }
+    expect(afterTable.props.table).toEqual(beforeTable.props.table);
+    expect(afterTable.x).toBe(targetX);
+    expect(afterTable.y).toBe(targetY);
+  });
+
+  it("update_shape refuses graph and table content changes with update_graph/update_table guidance", async () => {
+    const fileId = await getFileId();
+    const revision = await seedTableAndGraph(fileId);
+
+    const graphResult = extractPayload(await client.callTool({
+      name: "update_shape",
+      arguments: { fileId, shapeId: "graph_for_update", x: 120, opacity: 0.5, expectedRevision: revision },
+    }));
+    expect(graphResult.ok).toBe(false);
+    expect(String(graphResult.error ?? "")).toContain(
+      "グラフの内容の更新はupdate_graphを使ってください。位置だけを動かすときは、update_shapeにx・y（必要ならreserveSpace）だけを指定します。",
+    );
+
+    const tableResult = extractPayload(await client.callTool({
+      name: "update_shape",
+      arguments: { fileId, shapeId: "table_for_update", x: 120, opacity: 0.5, expectedRevision: revision },
+    }));
+    expect(tableResult.ok).toBe(false);
+    expect(String(tableResult.error ?? "")).toContain(
+      "表の内容の更新はupdate_tableを使ってください。位置だけを動かすときは、update_shapeにx・y（必要ならreserveSpace）だけを指定します。",
+    );
   });
 
   it("update_shape converts text input to blocks and remeasures the text shape height", async () => {

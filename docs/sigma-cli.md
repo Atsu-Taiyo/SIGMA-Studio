@@ -208,6 +208,8 @@ node sigma.cjs read <返されたfileId>
 
 `preview` は下書きの `baseRevision` と現在の共有教材 revision を照合し、`baseRevision`・`currentRevision`・`revisionMatches` を返します。一致しない下書きは `REVISION_MISMATCH` で止まります（`--allow-stale` は確認用で、古い下書きを反映するためには使いません）。修正は同じ revision の下書きで直して同じ手順で再レンダーし、`revisionMatches: true` を確かめてから、現在の revision と `expectedRevision` を一致させて反映します。古い revision の下書きのまま書き込まないでください。反映後は `node sigma.cjs read <fileId>` で新しい revision を確認し、`node sigma.cjs pdf <fileId> final.pdf` の最終 PDF を承認済みの preview と全ページ見比べます。
 
+図の位置だけを直すときは、図を消して作り直さず、`update_shape` に `shapeId` と `x`・`y`（ページ左上基準の絶対座標）だけを渡します。グラフと増減表も、ID・軸ラベル・固定先の段落を保ったまま動きます。内容を変えるときは `update_graph`・`update_table` を使います。
+
 ## 環境の準備
 
 macOS（arm64 / x64）または Linux（x64 / arm64）と Node.js 24 が必要です。配布元が用意した `sigma.cjs` を配置するか、`install-sigma.sh` で配置します（`install-sigma.sh` は SHA-256 を検証して `sigma.cjs` を配置し、Chromium が無ければヘッドレスシェルも自動で導入します）。ソースから作る場合は、デスクトップと同じ `SIGMA_COLLABORATION_URL` を設定して、リポジトリルートで `pnpm run sigma:build` を実行します。成果物は `apps/desktop/dist-cli/sigma.cjs` です。サーバーの revision は要りません。作ったときのファイルの内容が自動で入り、それで互換を確かめます（[サーバーとの互換](#サーバーとの互換)）。

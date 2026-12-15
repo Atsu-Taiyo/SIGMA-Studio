@@ -249,8 +249,12 @@ it("ignores only the requested overlap pair and keeps unrelated inspection warni
     "preview", draftFile, "--inspect", "--ignore-overlap", "blk_a,blk_b",
   ));
   const text = outputText(preview);
-  expect(text).not.toContain("blk_a");
-  expect(text).not.toContain("blk_b");
+  const inspection = (JSON.parse(text) as { inspection: { issues: { id: string; otherId?: string }[]; ignoredOverlaps?: unknown } }).inspection;
+  const issueIds = inspection.issues.flatMap((issue) => [issue.id, issue.otherId]);
+  expect(issueIds).not.toContain("blk_a");
+  expect(issueIds).not.toContain("blk_b");
+  // The approved pair is echoed back once so the caller can see what was left out.
+  expect(inspection.ignoredOverlaps).toEqual([{ id: "blk_a", otherId: "blk_b" }]);
   expect(text).toContain("blk_c");
   expect(text).toContain("blk_d");
   expect(text).toContain("shape_fixture");
