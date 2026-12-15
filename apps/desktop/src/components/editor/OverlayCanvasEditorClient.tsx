@@ -596,7 +596,9 @@ export default function OverlayCanvasEditorClient({
       return blockAnchorScopeElement;
     }
 
-    return canvas.closest(".page-canvas") ?? canvas.ownerDocument;
+    // A running region has its own text and coordinate origin. Reattaching its
+    // drawings to body paragraphs on mount moves them when the band is resized.
+    return canvas.closest(".page-running-direct-editor, .page-canvas") ?? canvas.ownerDocument;
   }, [blockAnchorScopeElement, syncBlockAnchors]);
 
   /**
