@@ -1,6 +1,7 @@
 import type { LayoutSectionChildBlock, ParagraphNode } from "@/features/document";
 
 import { GOTHIC, MINCHO, NUMERAL, TemplateBuilder, type OfficialTemplateBuild, runningRegion, templateDocument } from "./build";
+import { worksheetMark, worksheetNumberLine } from "./worksheet-figures";
 
 /**
  * 横長の演習紙。設問、解説、振り返りが同じ段に来るよう各段の開始を固定する。
@@ -27,9 +28,21 @@ export function createIntegerWorkshopTemplate(): OfficialTemplateBuild {
     question(2, 12, "正の整数 $n$ について，$n^2+6n+29$ がある整数の平方となるような $n$ をすべて求めよ。"),
     question(3, 10, "$3$ より大きいすべての素数 $p$ に対し，$p^2-1$ を割り切る最大の正の整数を求め，その理由を述べよ。"),
   ]);
-  const fields = row(["$(x,y)=$", "$n=$", "最大の整数は"].map((field) => [
-    b.p([label("記入　", 9), ...b.rich(field)], { spaceAfterPx: 30 }),
-  ]));
+  const entries = ["$(x,y)=$", "$n=$", "最大の整数は"].map((field) =>
+    b.p([label("　　記入　", 9), ...b.rich(field)], { spaceAfterPx: 30 }));
+  const fields = row(entries.map((entry) => [entry]));
+  const interval = b.p([label("例　", 8.5), ...b.rich("$n=12$", { size: 9 })], { spaceAfterPx: 21 });
+  const shapes = [
+    ...entries.map((entry, i) => worksheetMark(b, "pencil", entry, 66 + 427 * i, 284)),
+    ...worksheetNumberLine(b, {
+      anchor: interval, x: 586, y: 605, dx: 92, dy: -2, width: 265, min: 221, max: 260,
+      points: [
+        { at: 225, label: "15^2=225", width: 65 },
+        { at: 245, label: "245", width: 36 },
+        { at: 256, label: "16^2=256", width: 65 },
+      ],
+    }),
+  ];
   const solutions = row([
     [
       topic("１　積の形に戻す"),
@@ -48,6 +61,7 @@ export function createIntegerWorkshopTemplate(): OfficialTemplateBuild {
       line("もし $n\\geqq7$ ならば，"),
       equation("(n+4)^2-(n+3)^2=2n+7>20"),
       line("よって与式は連続する二つの平方数の間にあり，平方数にはならない。"),
+      interval,
       line("残る $n=1,2,\\ldots,6$ を順に代入すると，"),
       equation("36,\\ 45,\\ 56,\\ 69,\\ 84,\\ 101"),
       line("このうち平方数は，最初の $36=6^2$ だけである。"),
@@ -96,6 +110,7 @@ export function createIntegerWorkshopTemplate(): OfficialTemplateBuild {
       docId: "official_template_integer_workshop",
       title: "入試演習　整数の定石",
       pageLayout: {
+        overlay: { overlaySnapshot: { version: 1, shapes, assets: {} } },
         preset: "B4", orientation: "landscape",
         pageSize: { widthMm: 364, heightMm: 257 },
         marginsMm: { top: 18, right: 17, bottom: 17, left: 17 },

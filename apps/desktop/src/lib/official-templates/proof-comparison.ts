@@ -1,7 +1,8 @@
-import type { OverlayGraphShape, OverlayTextShape } from "@/features/document";
+import type { OverlayGraphShape } from "@/features/document";
 import { BOOK_MATH_FONT_FAMILY } from "@/lib/reference-book-box-styles";
 
 import { GOTHIC, MINCHO, NUMERAL, TemplateBuilder, type OfficialTemplateBuild, runningRegion, templateDocument } from "./build";
+import { graphLabel, worksheetMark } from "./worksheet-figures";
 
 /**
  * 二つの証明を視線の往復だけで比べられるように組む。解説図は静止画ではなく、
@@ -14,22 +15,27 @@ export function createProofComparisonTemplate(): OfficialTemplateBuild {
   const line = (text: string) => b.p(text, { lineHeight: "1.6", spaceAfterPx: 3 });
   const eq = (tex: string) => b.p([b.math(tex, { size: 10.5 })], { align: "center", lineHeight: "1.75", spaceAfterPx: 3 });
   const heading = (index: string, title: string) => b.p([
+    b.text("　　", { size: 8.5 }),
     b.text(` ${index} `, { font: NUMERAL, size: 9, bold: true, color: "#ffffff", background: accent }),
     label("　" + title, 10.5),
   ], { spaceAfterPx: 6 });
+  const entry = b.p([label("　　最大値　　　　　　　　　　そのときの ", 8.5), b.math("(x,y)=", { size: 9 })], { spaceAfterPx: 10 });
+  const practiceEntry = b.p([label("　　等号条件　　　　　　　　　　　　最大値　　　　　　　　　", 9)], { spaceAfterPx: 5 });
+  const partition = heading("A", "和を三つに分ける");
+  const difference = heading("B", "上限との差を調べる");
   const prompt = b.box({
     titleVisible: false, borderWidthPx: 1, borderStyle: "solid", borderColor: accent, cornerStyle: "sharp",
     paddingPx: { top: 9, right: 13, bottom: 9, left: 13 },
   }, [
     b.p([label("例題　"), ...b.rich("実数 $x,y$ は $x\\geqq0,\\ y\\geqq0,\\ x+y=6$ を満たす。")]),
     line("$x^2y$ の最大値と，その値をとるときの $(x,y)$ を求めよ。"),
-    b.p([label("最大値　　　　　　　　　　そのときの ", 8.5), b.math("(x,y)=", { size: 9 })], { spaceAfterPx: 10 }),
+    entry,
   ], { spaceAfterPx: 10 });
 
   // 内寸 154 mm。2本の証明は 73 mm ずつ、段間 8 mm。
   const proofs = b.columns([
     [
-      heading("A", "和を三つに分ける"),
+      partition,
       line("積には $x$ が二つ，$y$ が一つある。そこで，和を次の３項で表す。"),
       eq("\\dfrac{x}{2}+\\dfrac{x}{2}+y=6"),
       line("相加平均と相乗平均の関係より，"),
@@ -37,7 +43,7 @@ export function createProofComparisonTemplate(): OfficialTemplateBuild {
       line("ゆえに $x^2y\\leqq32$。等号が成り立つのは $x/2=y=2$ のとき。"),
     ],
     [
-      heading("B", "上限との差を調べる"),
+      difference,
       line("$y=6-x$ を代入する。左の解法で得た上限と，求める式の差をとる。"),
       eq("32-x^2(6-x)=(x-4)^2(x+2)"),
       line("$0\\leqq x\\leqq6$ より $x+2>0$。よって差は負にならない。"),
@@ -50,13 +56,15 @@ export function createProofComparisonTemplate(): OfficialTemplateBuild {
     [
       b.p([label("結論　"), ...b.rich("$(x,y)=(4,2)$ で最大値 $32$。", { bold: true })], { spaceAfterPx: 8 }),
       line("Ａは上限を見つける方法。Ｂは，なぜそこを超えないかを確認する方法である。"),
-      line("破線は $V=32$。破線と曲線の縦の差が，Ｂで求めた積にあたる。"),
+      line("Ｂの右辺は，破線から曲線までの縦の距離である。$x=2$ なら $32-16=16$ となる。"),
     ],
     [figureAnchor],
   ], { widths: [0.56, 0.44], gapMm: 7, spaceAfterPx: 5 });
 
   const maxId = b.id("max");
   const endId = b.id("end");
+  const sampleId = b.id("sample");
+  const distanceId = b.id("distance");
   const graph: OverlayGraphShape = {
     id: b.id("graph"), type: "graph2dShape",
     x: 406, y: 578, anchor: { type: "block", blockId: figureAnchor.id, dx: 13, dy: 29 },
@@ -69,8 +77,11 @@ export function createProofComparisonTemplate(): OfficialTemplateBuild {
         curves: [
           { id: b.id("curve"), mode: "yOfX", expr: "x^2*(6-x)", color: "#222222", strokeWidth: 2, domain: { min: "0", max: "6" } },
           { id: b.id("bound"), mode: "yOfX", expr: "32", color: accent, strokeWidth: 1.4, dash: "dashed", domain: { min: "0", max: "6" } },
+          { id: b.id("gap"), mode: "xOfY", expr: "2", color: accent, strokeWidth: 2.4, domain: { min: "16", max: "32" } },
         ],
+        annotations: [{ id: distanceId, x: "1.4", y: "24", text: "16" }],
         points: [
+          { id: sampleId, x: "2", y: "16", label: "2", color: accent, radius: 2, showXProjection: true },
           { id: maxId, x: "4", y: "32", label: "(4,32)", labelPlacement: "n", color: accent, radius: 3 },
           { id: endId, x: "6", y: "0", label: "6", labelPlacement: "s", radius: 2 },
         ],
@@ -78,24 +89,23 @@ export function createProofComparisonTemplate(): OfficialTemplateBuild {
     },
   };
 
-  // 軸名と座標は編集できるラベル。図の左上からの版面座標で置き、拡縮にも追従させる。
-  // 公式素材の一覧を作るだけで描画エンジンやブラウザーに依存しないよう、位置は固定する。
-  const note = (tex: string, left: number, top: number, width = 14): OverlayTextShape => ({
-    id: b.id("label"), type: "text", x: graph.x + left, y: graph.y + top,
-    anchor: { type: "shape", shapeId: graph.id, dx: 0, dy: 0, rx: left / graph.props.w, ry: top / graph.props.h },
-    props: {
-      w: width, h: 15, color: "#222222", size: "s", fontSize: 9,
-      blocks: [b.p([b.math(tex, { size: 9 })], { align: "center" })],
-    },
-  });
-  const x = note("x", 178, 96);
-  const y = note("V", 0, -5);
-  const origin = note("O", 0, 95);
-  const peak = note("(4,32)", 93, -2, 46);
-  const end = note("6", 159, 96);
+  const x = graphLabel(b, graph, "x", 178, 96);
+  const y = graphLabel(b, graph, "V", 0, -5);
+  const origin = graphLabel(b, graph, "O", 0, 95);
+  const peak = graphLabel(b, graph, "(4,32)", 93, -2, 46);
+  const end = graphLabel(b, graph, "6", 159, 96);
+  const sample = graphLabel(b, graph, "2", 58, 96);
+  const distance = graphLabel(b, graph, "16", 40, 29, 22);
   graph.props.axisLabelTextShapeIds = { x: x.id, y: y.id, origin: origin.id };
-  graph.props.pointLabelTextShapeIdsByPointId = { [maxId]: peak.id, [endId]: end.id };
-  const shapes = [graph, x, y, origin, peak, end];
+  graph.props.pointLabelTextShapeIdsByPointId = { [maxId]: peak.id, [endId]: end.id, [sampleId]: sample.id };
+  graph.props.annotationTextShapeIdsByAnnotationId = { [distanceId]: distance.id };
+  const shapes = [
+    worksheetMark(b, "pencil", entry, 68, 199),
+    worksheetMark(b, "pencil", practiceEntry, 55, 783),
+    worksheetMark(b, "thirds", partition, 55, 309),
+    worksheetMark(b, "gap", difference, 361, 309),
+    graph, x, y, origin, peak, end, sample, distance,
+  ];
 
   const example = b.problem({
     tags: ["最大値", "不等式"], prompt: [prompt],
@@ -107,7 +117,7 @@ export function createProofComparisonTemplate(): OfficialTemplateBuild {
     prompt: [
       { type: "divider", id: b.id("rule"), spaceAfterPx: 6 },
       b.p([label("発展　"), ...b.rich("実数 $x,y\\geqq0$ が $x+2y=12$ を満たすとき，$x^2y$ の最大値を求めよ。")], { spaceAfterPx: 6 }),
-      b.p([label("等号条件　　　　　　　　　　　　最大値　　　　　　　　　", 9)], { spaceAfterPx: 5 }),
+      practiceEntry,
     ],
     solution: [
       line("$x/2+x/2+2y=12$ より $x^2y/2\\leqq4^3$。等号は $x/2=2y=4$ のとき。"),

@@ -1,6 +1,7 @@
 import { BOOK_MATH_FONT_FAMILY } from "@/lib/reference-book-box-styles";
 
 import { GOTHIC, LATIN_SERIF, MINCHO, TemplateBuilder, type OfficialTemplateBuild, runningRegion, templateDocument } from "./build";
+import { worksheetMark, worksheetNumberLine } from "./worksheet-figures";
 
 /** 誤答の発見を課題にする自習用の小判。再練習も生徒版に残るよう、別の問題として組む。 */
 export function createCorrectionTemplate(): OfficialTemplateBuild {
@@ -11,6 +12,25 @@ export function createCorrectionTemplate(): OfficialTemplateBuild {
   const badge = (text: string) => b.text(` ${text} `, { font: GOTHIC, size: 8.5, bold: true, color: "#ffffff", background: ink });
   const line = (text: string) => b.p(text, { lineHeight: "1.6", spaceAfterPx: 3 });
   const eq = (tex: string) => b.p([b.math(tex, { size: 10 })], { align: "center", lineHeight: "1.7" });
+  const entry = (spaceAfterPx: number) =>
+    b.p([label("　　条件　　　　　　　　　　　　解　　　　　　　　　", 8.5)], { spaceAfterPx });
+  const exampleEntry = entry(12);
+  const practiceEntry = entry(7);
+  const check = b.p([label("　　検算　左辺と右辺", 8.5)]);
+  const interval = b.p([label("条件　", 8.5), b.math("x\\geqq0", { size: 8.5 })], { spaceAfterPx: 43 });
+  const shapes = [
+    worksheetMark(b, "pencil", exampleEntry, 60, 214),
+    worksheetMark(b, "pencil", practiceEntry, 48, 616),
+    worksheetMark(b, "check", check, 388, 365),
+    ...worksheetNumberLine(b, {
+      anchor: interval, x: 390, y: 444, dx: 2, dy: 28, width: 116, min: -2, max: 5, shadeFrom: 0,
+      points: [
+        { at: -1, label: "-1", width: 24, hollow: true },
+        { at: 0, label: "0", width: 16, above: true },
+        { at: 4, label: "4", width: 16 },
+      ],
+    }),
+  ];
   const question = b.box({
     titleVisible: false, borderWidthPx: 1, borderColor: ink, borderStyle: "solid", cornerStyle: "sharp",
     paddingPx: { top: 8, right: 12, bottom: 8, left: 12 },
@@ -18,7 +38,7 @@ export function createCorrectionTemplate(): OfficialTemplateBuild {
     b.p([badge("例題"), b.text("　"), ...b.rich("方程式 $\\sqrt{3x+4}=x$ を実数の範囲で解く。")]),
     b.p([label("ある答案　"), ...b.rich("「両辺を平方して $3x+4=x^2$。この解がすべて答えだ。」")], { lineHeight: "1.6" }),
     line("この答案に足りない条件を書き，正しい解を求めよ。"),
-    b.p([label("条件　　　　　　　　　　　　解　　　　　　　　　", 8.5)], { spaceAfterPx: 12 }),
+    exampleEntry,
   ], { spaceAfterPx: 8 });
   const approach = b.box({
     titleVisible: false, borderWidthPx: 0, borderStyle: "none", backgroundColor: "#edf6f4",
@@ -39,9 +59,10 @@ export function createCorrectionTemplate(): OfficialTemplateBuild {
       b.p([label("答　"), b.math("x=4", { bold: true })]),
     ],
     [b.sideNotes([
-      b.p([label("検算", 8.5)]),
-      b.p(b.rich("$x=-1$ では左辺は $1$，右辺は $-1$。", { size: 8.5 }), { lineHeight: "1.6", spaceAfterPx: 6 }),
-      b.p(b.rich("$x=4$ なら両辺とも $4$。", { size: 8.5 }), { lineHeight: "1.6" }),
+      check,
+      b.p(b.rich("$x=-1$：$1>-1$", { size: 8.5 }), { lineHeight: "1.6" }),
+      b.p(b.rich("$x=4$：$4=4$", { size: 8.5 }), { lineHeight: "1.6", spaceAfterPx: 4 }),
+      interval,
     ], accent)],
   ], { widths: [0.7, 0.3], gapMm: 4, spaceAfterPx: 8 });
   const example = b.problem({
@@ -56,7 +77,7 @@ export function createCorrectionTemplate(): OfficialTemplateBuild {
     prompt: [
       { type: "divider", id: b.id("rule"), spaceAfterPx: 5 },
       b.p([badge("再練習"), ...b.rich("　$\\sqrt{4-x}=x+2$ を解け。除く理由も示せ。")], { lineHeight: "1.6", spaceAfterPx: 7 }),
-      b.p([label("条件　　　　　　　　　　　　解　　　　　　　　　", 8.5)], { spaceAfterPx: 7 }),
+      practiceEntry,
     ],
     solution: [
       line("根号の中と右辺がともに $0$ 以上より，$-2\\leqq x\\leqq4$。"),
@@ -74,6 +95,7 @@ export function createCorrectionTemplate(): OfficialTemplateBuild {
       docId: "official_template_correction",
       title: "自習例題　誤答の点検",
       pageLayout: {
+        overlay: { overlaySnapshot: { version: 1, shapes, assets: {} } },
         pageSize: { widthMm: 148, heightMm: 210 },
         marginsMm: { top: 15, right: 12, bottom: 14, left: 12 },
         header: runningRegion([b.p([label("数学Ⅲ　／　無理方程式　　　　　　学習日　　　月　　　日", 8.5)])], { heightMm: 6, offsetMm: 6 }),
