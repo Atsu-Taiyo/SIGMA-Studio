@@ -1,4 +1,5 @@
 import { inlineNodesToPlainText } from "@/lib/tiptap-adapter";
+import { walkDocumentBlocks } from "@/lib/document-tree";
 import { listItemContinuationInlineNodes } from "@/features/document";
 import type {
   BoxBlockNode,
@@ -231,7 +232,10 @@ function searchProblemsInDocument(
   input: LibrarySearchDocumentInput,
   terms: string[],
 ): Omit<LibrarySearchDocumentResult, "isCurrentFile"> | null {
-  const problems = input.document.content.filter((block): block is ProblemNode => block.type === "problem");
+  const problems: ProblemNode[] = [];
+  for (const block of walkDocumentBlocks(input.document)) {
+    if (block.type === "problem") problems.push(block);
+  }
   if (problems.length === 0) {
     return null;
   }
@@ -307,7 +311,8 @@ function richBlocksToPlainText(blocks: readonly (ProblemAreaBlock | LayoutSectio
 function richBlockToPlainText(block: ProblemAreaBlock | LayoutSectionChildBlock | ProblemNode): string {
   switch (block.type) {
     case "problem":
-      return richBlocksToPlainText([...block.lead, ...block.prompt, ...block.hints, ...block.solution]);
+      // A problem inside a box is a hit of its own, not text belonging to its parent.
+      return "";
     case "list":
       return listNodeToPlainText(block);
     case "layoutSection":

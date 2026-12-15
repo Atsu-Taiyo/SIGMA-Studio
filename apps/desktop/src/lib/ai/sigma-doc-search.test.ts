@@ -167,6 +167,23 @@ describe("searchSigmaDocument", () => {
     });
   });
 
+  it("walks problem areas inside boxes without skipping or double-counting subsequent problems", () => {
+    const document = createDocument([
+      { type: "boxBlock", id: "box", styleId: "fancybox", blocks: [
+        createProblem("first", [richParagraph("s1", "余り")]),
+        { type: "quote", id: "quote", blocks: [
+          { type: "codeBlock", id: "code", children: [{ type: "text", text: "余り" }] },
+        ] },
+      ] },
+      createProblem("last", [richParagraph("s2", "余り")]),
+    ]);
+    const { matches, totalMatches } = searchSigmaDocument(document, "余り");
+    expect(totalMatches).toBe(3);
+    expect(matches.map(({ blockId, areaPath }) => [blockId, areaPath])).toEqual([
+      ["s1", "problem_1.solution"], ["code", "content[0].blocks[1].blocks[0]"], ["s2", "problem_2.solution"],
+    ]);
+  });
+
   it("finds matches inside table-shape cells, addressing the shape id", () => {
     const document = documentWithOverlayShapes([tableShapeWithCellText("table_1", "面積の最大値")]);
 
