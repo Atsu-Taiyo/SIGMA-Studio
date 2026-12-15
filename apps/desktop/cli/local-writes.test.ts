@@ -103,6 +103,62 @@ it("says what formatting went with the text", async () => {
   expect((await read()).content.at(-1).children).toEqual([{ type: "text", text: "使う。" }]);
 });
 
+it("patches a variation table in place without losing unsent intervals or the solution anchor", async () => {
+  const doc = await write("edit_problem", { edit: { action: "create", targetId: "END_OF_DOCUMENT", prompt: "最大・最小を求めよ。", solution: ["増減は次のとおり。"] } });
+  const targetId = doc.content.find((block: { type: string }) => block.type === "problem").solution[0].id;
+  const inserted = await write("insert_table", {
+    targetId, kind: "variation", leftEndpoint: "-2", rightEndpoint: "2", endpointValues: ["-2", "2"],
+    criticalPoints: ["-1", "1"], intervalSigns: ["+", "-", "+"], trends: ["up", "down", "up"], criticalValues: ["2", "-2"],
+  });
+  const shape = inserted.pageLayout.overlay.overlaySnapshot.shapes[0];
+  const table = shape.props.table;
+  expect(table.cells).toHaveLength(24);
+  const label = { shapeId: shape.id, functionLabel: "x^3-3x" };
+  const dry = await local("call", file, "update_table", "--input", JSON.stringify({ expectedRevision: revision, ...label }), "--dry-run");
+  const editedCells = [...table.cells];
+  editedCells[16] = { ...editedCells[16], content: [{ type: "paragraph", children: [{ type: "mathInline", tex: label.functionLabel }] }] };
+  const expected = { ...table, cells: editedCells };
+  expect(dry?.output).toMatchObject({ ok: true, data: { draft: { mutationOperations: [
+    { operation: "updateOverlayShape", shapeId: shape.id, patch: { props: { table: expected } } },
+  ] } } });
+  const saved = await write("update_table", label);
+  const updated = saved.pageLayout.overlay.overlaySnapshot.shapes[0];
+  expect(updated).toMatchObject({ ...shape, props: { ...shape.props, table: expected } });
+  const patch = {
+    shapeId: shape.id, kind: "variation", leftEndpoint: "-3", endpointValues: [-18, 2], defaultCellStyle: { paddingX: 3 },
+    criticalValues: [2, -2], intervalSigns: ["+", "-", "+"], trends: ["up", "down", "up"],
+  };
+  const next = (await write("update_table", patch)).pageLayout.overlay.overlaySnapshot.shapes[0];
+  expect(next.anchor).toEqual(shape.anchor);
+  const final = next.props.table;
+  expect(final).toMatchObject({ kind: "variation", columns: table.columns, rows: table.rows, defaultCellStyle: { paddingX: 3 } });
+  expect(final.cells.map((cell: { id: string }) => cell.id)).toEqual(table.cells.map((cell: { id: string }) => cell.id));
+  expect(final.cells.map((cell: { content: { children: { tex: string }[] }[] }) => cell.content[0]!.children[0]?.tex ?? "")).toEqual([
+    "x", "-3", "", "-1", "", "1", "", "2",
+    "f'(x)", "", "+", "0", "-", "0", "+", "",
+    "x^3-3x", "-18", "\\nearrow", "2", "\\searrow", "-2", "\\nearrow", "2",
+  ]);
+});
+
+it("refuses ambiguous variation table patches without committing a changed revision", async () => {
+  const targetId = (await read()).content[0].id;
+  const inserted = await write("insert_table", { targetId, kind: "variation", criticalPoints: ["0"], intervalSigns: ["-", "+"], criticalValues: ["-1"] });
+  const shapeId = inserted.pageLayout.overlay.overlaySnapshot.shapes[0].id;
+  const initial = await readFile(file);
+  for (const patch of [
+    { intervalSigns: ["+"] }, { trends: ["down"] }, { criticalValues: [0, 1] }, { endpointValues: [2] },
+    { functionLabel: "g(x)", columns: [{}] }, { cells: [["a"]], leftEndpoint: 0 }, { kind: "plain", rightEndpoint: 2 },
+  ]) {
+    const input = JSON.stringify({ expectedRevision: revision, shapeId, ...patch });
+    for (const flag of ["--dry-run", "--yes"]) {
+      expect((await local("call", file, "update_table", "--input", input, flag))?.output, input).toMatchObject({ ok: false });
+      expect(await readFile(file)).toEqual(initial);
+    }
+  }
+  const replaced = await write("update_table", { shapeId, kind: "variation", criticalPoints: [], intervalSigns: ["+"], trends: ["up"] });
+  expect(replaced.pageLayout.overlay.overlaySnapshot.shapes[0].props.table.cells).toHaveLength(12);
+});
+
 it("deletes a shape", async () => {
   const targetId = (await read()).content[0].id;
   const inserted = await write("insert_shape", { targetId, kind: "text", text: "注記", x: 100, y: 100 });

@@ -482,6 +482,8 @@ export const prompt = {
       replaceInlineText1: "to must be greater than or equal to from.",
       updateProblemSolution1: "Specify one of lead, prompt, answer, answerText, answerTex, solution, hints, or pagination.",
       updateProblemSolution2: "Do not specify answer, answerText, and answerTex together. Use exactly one of them.",
+      variationPatchAmbiguous: "Cannot identify the variation table fields safely. Specify labels or values separately from rows, columns or cells. Use cellPatches for a custom layout.",
+      variationPatchCount: "Specify {{count}} entries for {{field}} to match the existing variation table.",
       insertTable1: "x/y and placement are mutually exclusive. Both cannot be specified.",
       insertShape1: "x/y and placement are mutually exclusive. Both cannot be specified.",
       insertShape2: "w can be specified only for kind:text or kind:callout.",
