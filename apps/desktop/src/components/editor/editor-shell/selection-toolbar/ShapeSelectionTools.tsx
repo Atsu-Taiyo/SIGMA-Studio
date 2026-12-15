@@ -1,53 +1,29 @@
 "use client";
 
 import {
-  AlignHorizontalDistributeCenter,
-  AlignHorizontalJustifyCenter,
-  AlignHorizontalJustifyEnd,
-  AlignHorizontalJustifyStart,
-  AlignVerticalDistributeCenter,
-  AlignVerticalJustifyCenter,
-  AlignVerticalJustifyEnd,
-  AlignVerticalJustifyStart,
-  BringToFront,
   ChartColumnBig,
-  Copy,
   Crop,
   Crosshair,
   Droplets,
   FileDown,
-  FlipHorizontal2,
-  FlipVertical2,
   Group,
-  Lock,
   LockOpen,
   Maximize2,
-  MoveDown,
-  MoveUp,
   MoreHorizontal,
-  PackagePlus,
   PaintBucket,
   PenLine,
   RefreshCw,
   RotateCcw,
-  RotateCw,
-  SendToBack,
   Settings2,
-  Trash2,
   Ungroup,
 } from "lucide-react";
-import { useRef, type ReactNode } from "react";
+import { useRef } from "react";
 
 import { EditorToolbarMenuButton } from "@/components/editor/EditorToolbar";
 import { LineEndpointMenuButton } from "@/components/editor/editor-shell/formatting-icons";
 import { ShapeTypeMenuButton } from "@/components/editor/editor-shell/shape-type-menu";
 import { OverlayLineDashMenuButton, OverlayLineWidthMenuButton } from "@/components/editor/overlay-line-style-menus";
-import {
-  dispatchOverlayStylePreview,
-  type OverlayAlignAction,
-  type OverlayArrangeAction,
-  type OverlayDistributeAxis,
-} from "@/components/editor/page-overlay-types";
+import { dispatchOverlayStylePreview } from "@/components/editor/page-overlay-types";
 import { useT } from "@/lib/i18n/react";
 
 import { getSharedOverlayLineDash, getSharedOverlayLineSize } from "../overlay-helpers";
@@ -81,8 +57,10 @@ type ShapeMenuId =
   | "lineDash"
   | "lineStart"
   | "lineEnd"
-  | "opacity"
-  | "more";
+  | "opacity";
+
+/** 図形のメニューの最小幅 (`.overlay-shape-context-menu`)。「…」の右端にメニューの右端をそろえる。 */
+const SHAPE_MENU_WIDTH = 224;
 
 /**
  * 図形・画像・グラフ・表を選んだときの操作バー。何を選んだかで並びが変わる:
@@ -96,7 +74,8 @@ type ShapeMenuId =
  * - 文字図形: 本文と同じ文字書式
  * - 塗り・枠線の不透明度は、それぞれの色パレットの中で決める (専用のボタンは出さない)
  *   色を選べない図形 (画像・グラフなど) だけ、図形まるごとの透明度ボタンが出る
- * - どれにも: 重なり順・回転反転・ロック・複製・削除 (「…」にまとめる)
+ * - 右上の「…」: 右クリックと同じ図形のメニューを開く (`OverlayShapeContextMenu`)。メニューの項目はカードに
+ *   持たず、図形の編集面が `shape-action-menu.ts` の一覧から作る。ここに項目を足さない。
  */
 export function ShapeSelectionTools({
   shape,
@@ -114,7 +93,9 @@ export function ShapeSelectionTools({
   const lineWidthRef = useRef<HTMLButtonElement>(null);
   const lineDashRef = useRef<HTMLButtonElement>(null);
   const opacityRef = useRef<HTMLButtonElement>(null);
-  const moreRef = useRef<HTMLButtonElement>(null);
+  // 「…」を押し始めたときにメニューが開いていたか。開いたメニューは押し始めで閉じる (外側の操作) ので、
+  // 続くクリックで開き直さず、押し直しで閉じたことにする。
+  const shapeMenuWasOpenRef = useRef(false);
 
   const { selection } = shape;
   const plan = planShapeTools(selection);
@@ -132,11 +113,43 @@ export function ShapeSelectionTools({
     return <TextSelectionTools text={text} scope="shape" />;
   }
 
+  // 右クリックと同じメニューを「…」の下に開く。閲覧だけのときも開き、書き換える項目はメニューが灰色にする。
+  const shapeMenuOpen = Boolean(selection.shapeMenuOpen);
+  const moreButton = (
+    <div className="shape-menu-anchor selection-toolbar-more-anchor">
+      <EditorToolbarMenuButton
+        className="selection-toolbar-button"
+        active={shapeMenuOpen}
+        title={tEditor("selectionToolbar.more")}
+        aria-label={tEditor("selectionToolbar.more")}
+        aria-haspopup="menu"
+        aria-expanded={shapeMenuOpen}
+        onPointerDown={() => {
+          shapeMenuWasOpenRef.current = shapeMenuOpen;
+        }}
+        onClick={(event) => {
+          event.stopPropagation();
+          const wasOpen = shapeMenuWasOpenRef.current;
+          shapeMenuWasOpenRef.current = false;
+          if (wasOpen) return;
+          menus.close();
+          const rect = event.currentTarget.getBoundingClientRect();
+          run({ type: "openShapeMenu", point: { x: rect.right - SHAPE_MENU_WIDTH, y: rect.bottom + 4 } });
+        }}
+      >
+        <MoreHorizontal size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
+      </EditorToolbarMenuButton>
+    </div>
+  );
+
   if (selection.locked) {
     return (
-      <ToolLabelButton label={tEditor("selectionToolbar.unlock")} disabled={!shape.enabled} onClick={() => run({ type: "toggleLock" })}>
-        <LockOpen size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
-      </ToolLabelButton>
+      <>
+        {moreButton}
+        <ToolLabelButton label={tEditor("selectionToolbar.unlock")} disabled={!shape.enabled} onClick={() => run({ type: "toggleLock" })}>
+          <LockOpen size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
+        </ToolLabelButton>
+      </>
     );
   }
 
@@ -144,60 +157,9 @@ export function ShapeSelectionTools({
 
   return (
     <>
-      {/* 重なり順・回転反転・整列・ロック・複製・削除。カードの右上に置く (CSS で右に寄せ、残りの操作は
-          その左から自然に折り返す)。右上に置くため、DOM では先頭に置く。 */}
-      <div className="shape-menu-anchor selection-toolbar-more-anchor">
-        <EditorToolbarMenuButton
-          buttonRef={moreRef}
-          className="selection-toolbar-button"
-          active={openId === "more"}
-          title={tEditor("selectionToolbar.more")}
-          aria-label={tEditor("selectionToolbar.more")}
-          aria-haspopup="menu"
-          aria-expanded={openId === "more"}
-          disabled={!shape.enabled}
-          onClick={(event) => {
-            event.stopPropagation();
-            menus.toggle("more");
-          }}
-        >
-          <MoreHorizontal size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
-        </EditorToolbarMenuButton>
-        <ToolMenu id="more" openId={openId} onClose={onClose} buttonRef={moreRef} className="shape-menu selection-toolbar-more-menu" ariaLabel={tEditor("selectionToolbar.more")}>
-          <MoreItem icon={<BringToFront size={16} />} label={t("shapeStyle.arrange.front")} onSelect={() => arrange("front")} />
-          <MoreItem icon={<MoveUp size={16} />} label={t("shapeStyle.arrange.forward")} onSelect={() => arrange("forward")} />
-          <MoreItem icon={<MoveDown size={16} />} label={t("shapeStyle.arrange.backward")} onSelect={() => arrange("backward")} />
-          <MoreItem icon={<SendToBack size={16} />} label={t("shapeStyle.arrange.back")} onSelect={() => arrange("back")} />
-          <div className="selection-toolbar-menu-separator" role="separator" />
-          <MoreItem icon={<RotateCw size={16} />} label={tShape("menu.rotateRight")} onSelect={() => transform("rotateClockwise")} />
-          <MoreItem icon={<RotateCcw size={16} />} label={tShape("menu.rotateLeft")} onSelect={() => transform("rotateCounterclockwise")} />
-          <MoreItem icon={<FlipHorizontal2 size={16} />} label={tShape("menu.flipHorizontal")} onSelect={() => transform("horizontal")} />
-          <MoreItem icon={<FlipVertical2 size={16} />} label={tShape("menu.flipVertical")} onSelect={() => transform("vertical")} />
-          {plan.align && (
-            <>
-              <div className="selection-toolbar-menu-separator" role="separator" />
-              <div className="selection-toolbar-icon-row" role="group" aria-label={tShape("menu.align")}>
-                {ALIGN_ITEMS.map(({ action, icon, key }) => (
-                  <MoreIconItem key={action} icon={icon} label={tShape(key)} onSelect={() => align(action)} />
-                ))}
-              </div>
-            </>
-          )}
-          {plan.distribute && (
-            <>
-              <MoreItem icon={<AlignHorizontalDistributeCenter size={16} />} label={tShape("menu.distributeHorizontal")} onSelect={() => distribute("horizontal")} />
-              <MoreItem icon={<AlignVerticalDistributeCenter size={16} />} label={tShape("menu.distributeVertical")} onSelect={() => distribute("vertical")} />
-            </>
-          )}
-          <div className="selection-toolbar-menu-separator" role="separator" />
-          <MoreItem icon={<Lock size={16} />} label={tEditor("selectionToolbar.lock")} onSelect={() => { run({ type: "toggleLock" }); menus.close("more"); }} />
-          {shape.saveAsMaterial && (
-            <MoreItem icon={<PackagePlus size={16} />} label={tShape("menu.saveAsMaterial")} onSelect={() => { shape.saveAsMaterial?.(); menus.close("more"); }} />
-          )}
-          <MoreItem icon={<Copy size={16} />} label={tShape("menu.duplicate")} onSelect={() => { run({ type: "duplicate" }); menus.close("more"); }} />
-          <MoreItem icon={<Trash2 size={16} />} label={tShape("menu.delete")} danger onSelect={() => { run({ type: "delete" }); menus.close("more"); }} />
-        </ToolMenu>
-      </div>
+      {/* 「…」はカードの右上に置く (CSS で右に寄せ、残りの操作はその左から自然に折り返す)。右上に置くため、
+          DOM では先頭に置く。 */}
+      {moreButton}
 
       {plan.text && (
         <>
@@ -469,71 +431,5 @@ export function ShapeSelectionTools({
       )}
 
     </>
-  );
-
-  function arrange(action: OverlayArrangeAction) {
-    run({ type: "arrange", action });
-    menus.close("more");
-  }
-  function transform(action: "rotateClockwise" | "rotateCounterclockwise" | "horizontal" | "vertical") {
-    run({ type: "transform", action });
-    menus.close("more");
-  }
-  function align(action: OverlayAlignAction) {
-    run({ type: "align", action });
-    menus.close("more");
-  }
-  function distribute(axis: OverlayDistributeAxis) {
-    run({ type: "distribute", axis });
-    menus.close("more");
-  }
-}
-
-const ALIGN_ITEMS = [
-  { action: "left", icon: <AlignHorizontalJustifyStart size={16} />, key: "menu.alignLeft" },
-  { action: "center", icon: <AlignHorizontalJustifyCenter size={16} />, key: "menu.alignCenter" },
-  { action: "right", icon: <AlignHorizontalJustifyEnd size={16} />, key: "menu.alignRight" },
-  { action: "top", icon: <AlignVerticalJustifyStart size={16} />, key: "menu.alignTop" },
-  { action: "middle", icon: <AlignVerticalJustifyCenter size={16} />, key: "menu.alignMiddle" },
-  { action: "bottom", icon: <AlignVerticalJustifyEnd size={16} />, key: "menu.alignBottom" },
-] as const satisfies ReadonlyArray<{ action: OverlayAlignAction; icon: ReactNode; key: string }>;
-
-function MoreItem({
-  icon,
-  label,
-  danger = false,
-  onSelect,
-}: {
-  icon: ReactNode;
-  label: string;
-  danger?: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      className={danger ? "danger" : undefined}
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onSelect}
-    >
-      {icon}
-      <span>{label}</span>
-    </button>
-  );
-}
-
-function MoreIconItem({ icon, label, onSelect }: { icon: ReactNode; label: string; onSelect: () => void }) {
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      title={label}
-      aria-label={label}
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onSelect}
-    >
-      {icon}
-    </button>
   );
 }

@@ -180,6 +180,8 @@ export interface OverlaySelectionSummary {
   fill: SharedFillState;
   /** 立体図形の辺を選んでいるとき。線種の変更はこの辺だけに効く。 */
   solidEdge?: OverlaySolidEdgeSelection;
+  /** 選択カードの「…」から開いた図形のメニューが開いている (ボタンを押された状態で見せ、押し直すと閉じる)。 */
+  shapeMenuOpen?: boolean;
 }
 
 export type OverlayActionRequestInput =
@@ -197,6 +199,11 @@ export type OverlayActionRequestInput =
   | { type: "changeShapeType"; command: ShapeTypeChangeCommand }
   | { type: "shapeCommand"; command: OverlayShapeCommand }
   | { type: "insertTextAtPoint"; point: { x: number; y: number } }
+  /**
+   * 選択カードの「…」ボタン。右クリックと同じ図形のメニュー (`OverlayShapeContextMenu`) を、
+   * 画面座標 `point` (ボタンの下) に開く。カードは自分のメニューを持たない。
+   */
+  | { type: "openShapeMenu"; point: { x: number; y: number } }
   /**
    * 本文の選択範囲にぶら下がっている図形を、本文の選択を保ったまま選ぶ。
    *

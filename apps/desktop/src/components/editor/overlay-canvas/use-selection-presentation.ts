@@ -96,6 +96,8 @@ interface Dependencies {
   canvasHeight: number;
   bleedValues: { x: number; top: number; };
   onSelectionSummaryChange: ((summary: OverlaySelectionSummary) => void) | undefined;
+  /** 選択カードの「…」から開いた図形のメニューが開いている。 */
+  shapeMenuOpenFromButton: boolean;
   solidEdge: OverlaySolidEdgeSelection | null;
   acceptsStylePreview: boolean;
   setPreview: Dispatch<SetStateAction<{ style: OverlaySelectionStylePatch; targetIds: Set<string>; } | null>>;
@@ -124,6 +126,7 @@ export function useOverlaySelectionPresentation({
   canvasHeight,
   bleedValues,
   onSelectionSummaryChange,
+  shapeMenuOpenFromButton,
   solidEdge,
   acceptsStylePreview,
   setPreview,
@@ -360,10 +363,12 @@ export function useOverlaySelectionPresentation({
       ...(solidEdge && selectedShapes.length === 1 && selectedShapes[0].id === solidEdge.shapeId
         ? { solidEdge }
         : {}),
+      ...(shapeMenuOpenFromButton ? { shapeMenuOpen: true } : {}),
     });
   }, [
     mode,
     onSelectionSummaryChange,
+    shapeMenuOpenFromButton,
     solidEdge,
     selectedRegion,
     selectedContextAssets,
