@@ -1,3 +1,5 @@
+import { isSafeCssFontFamily } from "@/features/document/css-safety";
+
 /**
  * 数式の一部に選んだフォント。TeX には `\htmlStyle{font-family:…}{…}` として書く
  * (MathLive も静的な描画も読める標準の命令で、SigmaDoc の TeX にそのまま残る)。
@@ -81,4 +83,25 @@ function findClosingBrace(latex: string, open: number): number {
     }
   }
   return -1;
+}
+
+/** Only the single font declaration produced by wrapMathWithFont, not arbitrary HTML styles. */
+export function isMathFontDeclaration(style: string): boolean {
+  const value = /^\s*font-family\s*:\s*([^;"]+)\s*;?\s*$/u.exec(style)?.[1];
+  return isSafeCssFontFamily(value);
+}
+
+/**
+ * KaTeX encodes an apostrophe as &#x27; even in double-quoted attributes.
+ * Restore only the font wrapper's apostrophes before the usual sanitizer,
+ * which deliberately rejects attribute values containing any "&".
+ */
+export function normalizeKatexFontMarkup(markup: string): string {
+  if (!markup.includes("&#x27;")) return markup;
+  return markup.replace(/<span class="enclosing" style="([^"<>]*)">/gu, (original, style: string) => {
+    const declaration = style.replaceAll("&#x27;", "'");
+    return isMathFontDeclaration(declaration)
+      ? `<span class="enclosing" style="${declaration}">`
+      : original;
+  });
 }

@@ -1,3 +1,4 @@
+import { isMathFontDeclaration } from "@/lib/math-font-style";
 import { normalizePhysicsTex } from "@/lib/physics-tex";
 import { parseTexPreamble, type TexPreambleIssue } from "@/lib/tex-preamble";
 import {
@@ -236,4 +237,10 @@ export const TRUSTED_SIGMA_MATH_CLASSES: ReadonlySet<string> = new Set([
 /** Trust only fixed classes emitted by Sigma Studio's internal math macros. */
 export function trustSigmaKatexMacro(context: { command: string; class?: string }): boolean {
   return context.command === String.raw`\htmlClass` && Boolean(context.class && TRUSTED_SIGMA_MATH_CLASSES.has(context.class));
+}
+
+/** Use the same font-aware operand for KaTeX measurement and static display. */
+export function trustSigmaKatexPreview(context: { command: string; class?: string; style?: string }): boolean {
+  return trustSigmaKatexMacro(context)
+    || (context.command === "\\htmlStyle" && isMathFontDeclaration(context.style ?? ""));
 }
