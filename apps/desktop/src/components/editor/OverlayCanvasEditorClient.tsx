@@ -3,7 +3,6 @@ import { GripVertical } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/settings";
 import type { PageMetrics } from "@/features/document";
-import { useDocumentWritable } from "./document-session-context";
 import { FigurePlacementDialog } from "./overlay-canvas/FigurePlacementDialog";
 import { FloatingEditorToolbar } from "./overlay-canvas/floating-editor-toolbar";
 import { placementArea } from "./overlay-canvas/figure-placement";
@@ -509,7 +508,7 @@ export default function OverlayCanvasEditorClient({
   const snapDisabledRef = useRef(false);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [placementOpen, setPlacementOpen] = useState(false);
-  const writable = useDocumentWritable();
+  const writable = documentWritable;
   const noSnap = useRef(true);
   // 図形の黄色い調整ハンドルをドラッグ中にライブ数値表示を出すためのポインタ位置(ページ座標)。
   const [adjustmentDragReadoutPointerPosition, setAdjustmentDragReadoutPointerPosition] = useState<OverlayPoint | null>(null);
