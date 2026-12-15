@@ -1,7 +1,7 @@
 import {
   listItemContinuationInlineNodes,
   normalizeOverlaySnapshot,
-  overlayTextBlockInlineRuns,
+  overlayTextBlockInlineLines,
   type OverlayRichTextShape,
   type OverlayTableShape,
   type SigmaTableCellContent,
@@ -29,7 +29,7 @@ export interface SigmaDocSearchMatch {
   field: SigmaDocSearchField;
   /** ~40 chars of context on each side, with the match wrapped in 「」. */
   excerpt: string;
-  /** Character offset of the match within its source text/tex string. */
+  /** Character offset within contiguous text (independent of formatting), or the source TeX string. */
   matchIndex: number;
 }
 
@@ -171,13 +171,18 @@ function searchInlineNodes(
   areaPath: string,
   context: SearchContext,
 ): void {
+  // Formatting and references split a word into runs, not into separate search fields.
+  let text = "";
   for (const child of children) {
     if (child.type === "text") {
-      recordMatches(blockId, blockType, areaPath, "text", child.text, context);
+      text += child.text;
     } else {
+      if (text) recordMatches(blockId, blockType, areaPath, "text", text, context);
+      text = "";
       recordMatches(blockId, blockType, areaPath, "tex", child.tex, context);
     }
   }
+  if (text) recordMatches(blockId, blockType, areaPath, "text", text, context);
 }
 
 function searchOverlayShapes(document: SigmaDocument, context: SearchContext): void {
@@ -212,12 +217,8 @@ function searchTableCellContent(shapeId: string, content: SigmaTableCellContent,
 }
 
 function searchTextShape(shape: OverlayRichTextShape, context: SearchContext): void {
-  for (const inline of shape.props.blocks.flatMap(overlayTextBlockInlineRuns)) {
-    if (inline.type === "text") {
-      recordMatches(shape.id, "overlayShape", "overlay", "text", inline.text, context);
-    } else if (inline.type === "mathInline") {
-      recordMatches(shape.id, "overlayShape", "overlay", "tex", inline.tex, context);
-    }
+  for (const line of shape.props.blocks.flatMap(overlayTextBlockInlineLines)) {
+    searchInlineNodes(line, shape.id, "overlayShape", "overlay", context);
   }
 }
 
