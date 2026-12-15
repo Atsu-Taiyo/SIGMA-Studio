@@ -210,7 +210,7 @@ node sigma.cjs create-workspace 数学 --organization <organizationId> --dry-run
 
 `organize <rename|move|copy|delete> <nodeId>` は、`rename` に `--name <name>`、`move` に `--parent <nodeId>`、`copy` に `--parent <nodeId>` または `--name <name>` を指定します。`delete` には `--parent` と `--name` を指定できません。`create-workspace <name>` はワークスペース名を位置引数で指定し、必要なら `--organization <id>` を付けます。`--name` は `organize`、`--organization` は `create-workspace`、`--plan` はこの2つの確認実行だけに使い、ほかのコマンドには付けられません（`INVALID_INPUT`）。
 
-既定は変更しない計画のプレビューです。`data.planId` と `data.operationId` を確認し、必要なら利用者の許可を得てから、同じコマンドに `--yes --plan <planId> --operation-id <uuid>` を付けて反映します。`--dry-run` を付けると `--yes` があっても反映しません。`--yes` で実行するときは、プレビューで返った `planId` と `operationId` をそのまま使います。応答が失われた場合は同じ `--plan` と `--operation-id` で再実行し、サーバーの状態を確認してください。計画や結果が指定した操作と一致しない場合は `CATALOG_PLAN_MISMATCH` または `CATALOG_RECEIPT_MISMATCH` で止まります。
+既定は変更しない計画のプレビューです。`data.planId` と `data.operationId` を確認し、必要なら利用者の許可を得てから、同じコマンドに `--yes --plan <planId> --operation-id <uuid>` を付けて反映します。`--dry-run` を付けると `--yes` があっても反映しません。`--yes` で実行するときは、プレビューで返った `planId` と `operationId` をそのまま使います。応答が失われた場合は同じ `--plan` と `--operation-id` で再実行し、サーバーの状態を確認してください。計画や結果が指定した操作と一致しない場合は `CATALOG_PLAN_MISMATCH` または `CATALOG_RECEIPT_MISMATCH` で止まります。サーバーが計画を `allowed: false` と `reason` で拒否した場合（現在は複製に `COPY_UNSUPPORTED`、組織へのワークスペース作成に `ORGANIZATION_UNSUPPORTED`）、CLI は何も変更せずに `CATALOG_ACTION_NOT_ALLOWED`（`error.details.reason`）で止まります。
 
 ### 共有教材を一括で変更する（対応サーバーが必要）
 

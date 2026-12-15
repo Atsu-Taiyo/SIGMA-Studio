@@ -10,6 +10,7 @@ import { createBlankDocument } from "@/lib/blank-document";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import type { SigmaDocument } from "@/types/sigma-doc";
 import type { AgentIdentity } from "./agent-client";
+import { describeFailure, type CliFailure } from "./server-failure";
 import { runSigma } from "./sigma";
 
 const token = "sga_" + "a".repeat(43);
@@ -422,6 +423,19 @@ async function failureOf(command: Promise<CliResult>): Promise<{ code?: string; 
   } catch (error) {
     if (error instanceof Error && error.message === "Command unexpectedly succeeded") throw error;
     return error as { code?: string; message?: string; details?: unknown };
+  }
+}
+
+/** What the CLI prints for a failure: the thrown error, or a returned failure result, described as sigma-main does. */
+async function reportedFailure(command: Promise<CliResult>): Promise<{ exitCode: number; error: CliFailure }> {
+  try {
+    const result = await command;
+    const output = result?.output as { error?: CliFailure } | undefined;
+    if (!output?.error) throw new Error("Command unexpectedly succeeded");
+    return { exitCode: result?.exitCode ?? 0, error: output.error };
+  } catch (error) {
+    if (error instanceof Error && error.message === "Command unexpectedly succeeded") throw error;
+    return { exitCode: 1, error: describeFailure(error) };
   }
 }
 
@@ -891,6 +905,74 @@ it("reports access denied, legacy servers and invalid scopes without committing"
   expect(server.nodes.find((node) => node.id === nodeId)?.parentId).toBe(sourceFolderId);
   server.commitStatus = undefined;
   server.commitError = undefined;
+});
+
+it("stops without committing or changing anything when the server refuses copy with COPY_UNSUPPORTED", async () => {
+  const workspaceId = addWorkspace("数学");
+  const { nodeId } = addDocumentNode({ name: "教材", parentId: workspaceId });
+  const nodesBefore = structuredClone(server.nodes);
+  server.planOverride = (_request, candidate) => ({ ...candidate, allowed: false, reason: "COPY_UNSUPPORTED" });
+
+  const failure = await reportedFailure(sigma("organize", "copy", nodeId, "--name", "控え", "--dry-run"));
+  expect(failure.exitCode).toBe(1);
+  expect(failure.error).toMatchObject({
+    code: "CATALOG_ACTION_NOT_ALLOWED",
+    retryable: false,
+    details: { reason: "COPY_UNSUPPORTED" },
+  });
+  expect(failure.error.message).toContain("COPY_UNSUPPORTED");
+  expect(failure.error.message).toContain("接続先の共有サーバーは、教材やフォルダーの複製にまだ対応していません");
+  expect(failure.error.message).toContain("共有ライブラリは変更していません。");
+  expect(failure.error.nextAction).toContain("organize rename / move / delete");
+  expect(server.planRequests).toEqual([{ action: "copy", targetId: nodeId, name: "控え" }]);
+  expect(server.commitRequests).toEqual([]);
+  expect(server.nodes).toEqual(nodesBefore);
+  server.planOverride = undefined;
+});
+
+it("stops without committing or changing anything when the server refuses an organization workspace with ORGANIZATION_UNSUPPORTED", async () => {
+  const organizationId = randomUUID();
+  const nodesBefore = structuredClone(server.nodes);
+  server.planOverride = (_request, candidate) => ({ ...candidate, allowed: false, reason: "ORGANIZATION_UNSUPPORTED" });
+
+  const failure = await reportedFailure(sigma("create-workspace", "数学", "--organization", organizationId, "--dry-run"));
+  expect(failure.exitCode).toBe(1);
+  expect(failure.error).toMatchObject({
+    code: "CATALOG_ACTION_NOT_ALLOWED",
+    retryable: false,
+    details: { reason: "ORGANIZATION_UNSUPPORTED" },
+  });
+  expect(failure.error.message).toContain("ORGANIZATION_UNSUPPORTED");
+  expect(failure.error.message).toContain("接続先の共有サーバーは、組織のワークスペースの作成にまだ対応していません");
+  expect(failure.error.message).toContain("ワークスペースは作成していません。");
+  expect(failure.error.nextAction).toContain("`--organization` を付けずに実行すると、個人のワークスペースとして作れます。");
+  expect(server.planRequests).toEqual([{ action: "create-workspace", name: "数学", organizationId }]);
+  expect(server.commitRequests).toEqual([]);
+  expect(server.nodes).toEqual(nodesBefore);
+  server.planOverride = undefined;
+});
+
+it("stops without committing or changing anything when the server refuses copy with only a refusal response", async () => {
+  const workspaceId = addWorkspace("数学");
+  const { nodeId } = addDocumentNode({ name: "教材", parentId: workspaceId });
+  const nodesBefore = structuredClone(server.nodes);
+  server.planOverride = () => ({ action: "copy", allowed: false, reason: "COPY_UNSUPPORTED" });
+
+  const failure = await reportedFailure(sigma("organize", "copy", nodeId, "--name", "控え", "--dry-run"));
+  expect(failure.exitCode).toBe(1);
+  expect(failure.error).toMatchObject({
+    code: "CATALOG_ACTION_NOT_ALLOWED",
+    retryable: false,
+    details: { reason: "COPY_UNSUPPORTED" },
+  });
+  expect(failure.error.message).toContain("COPY_UNSUPPORTED");
+  expect(failure.error.message).toContain("接続先の共有サーバーは、教材やフォルダーの複製にまだ対応していません");
+  expect(failure.error.message).toContain("共有ライブラリは変更していません。");
+  expect(failure.error.nextAction).toContain("organize rename / move / delete");
+  expect(server.planRequests).toEqual([{ action: "copy", targetId: nodeId, name: "控え" }]);
+  expect(server.commitRequests).toEqual([]);
+  expect(server.nodes).toEqual(nodesBefore);
+  server.planOverride = undefined;
 });
 
 it("previews workspace creation with its owner, applies it, and then lists, creates folder and document, and reads them under it", async () => {
