@@ -1,3 +1,4 @@
+import { generate, parse, walk } from "@eslint/css-tree";
 import { build } from "esbuild";
 import { createHash } from "node:crypto";
 import { appendFile, readdir, readFile } from "node:fs/promises";
@@ -126,7 +127,49 @@ if (addon) {
   };
 }
 
-async function flowAssets() {
+// The standalone viewer supplies its own math fonts but relies on its host for body
+// faces. In the CLI the host is the print archive, not the machine running Chromium.
+// Keep the subset ranges and weights, sharing the existing WOFF2 files. Importing
+// the entire desktop stylesheet would also apply its resets and app-only selectors.
+export function flowFontCss(printFiles) {
+  const families = new Set(["M PLUS 1p", "Noto Serif JP", "Noto Sans Symbols", "STIX Two Math"]);
+  const found = new Set();
+  const paths = new Set(printFiles.map(file => file.path));
+  const rules = new Set();
+  for (const file of printFiles) {
+    if (!file.path.endsWith(".css") || !file.bytes.includes("@font-face")) continue;
+    walk(parse(file.bytes.toString("utf8")), {
+      visit: "Atrule",
+      enter(rule) {
+        if (rule.name !== "font-face" || !rule.block) return;
+        const family = rule.block.children.toArray().find(node => node.property === "font-family");
+        const name = family && generate(family.value).replace(/^"|"$/g, "");
+        if (!families.has(name)) return;
+        let available = false;
+        walk(rule, {
+          visit: "Url",
+          enter(url) {
+            // The desktop export can refer to media relative to the HTML entry
+            // (assetPrefix) or, after static-assets.mjs, relative to the chunk.
+            const base = /^(?:\.\/)?_next\/static\/media\//.test(url.value) ? "/" : path.posix.dirname(file.path);
+            url.value = path.posix.resolve("/", base, url.value);
+            const [target] = url.value.slice(1).split(/[?#]/);
+            if (target.endsWith(".woff2") && paths.has(target)) available = true;
+          },
+        });
+        if (!available) throw new Error(`流し表示の書体 ${name} の WOFF2 が見つかりません: ${file.path}`);
+        found.add(name);
+        rules.add(generate(rule));
+      },
+    });
+  }
+  for (const family of families) {
+    if (!found.has(family)) throw new Error(`流し表示の書体が見つかりません: ${family}`);
+  }
+  return [...rules].join("\n");
+}
+
+async function flowAssets(printFiles) {
   // The CLI build options and the missing-print-assets check work without a viewer checkout.
   const { createBuildOptions } = await import("../../../packages/viewer/scripts/build-options.mjs");
   const { buildViewerStyles } = await import("../../../packages/viewer/scripts/build.mjs");
@@ -136,6 +179,8 @@ async function flowAssets() {
     format: "iife", globalName: "SigmaFlow", splitting: false,
   });
   const styles = await buildViewerStyles();
+  const css = styles.find(file => file.path === path.join(options.outdir, "styles.css"));
+  css.contents = Buffer.concat([css.contents, Buffer.from(flowFontCss(printFiles))]);
   return [...outputFiles, ...styles].filter(file => !/\.(woff|ttf|eot)$/.test(file.path))
     .map(file => ({ path: "flow/" + path.relative(options.outdir, file.path).split(path.sep).join("/"), bytes: Buffer.from(file.contents) }));
 }
@@ -151,7 +196,7 @@ if (import.meta.main) {
     console.error("out/print.html がありません。先に NEXT_PUBLIC_TARGET=desktop で next build を実行してください。");
     process.exit(1);
   }
-  if (printFiles) printFiles.push(...await flowAssets());
+  if (printFiles) printFiles.push(...await flowAssets(printFiles));
   const printArchive = printFiles && packPrintAssets(printFiles).toString("base64");
   if (printArchive) {
     const raw = printFiles.reduce((total, file) => total + file.bytes.length, 0);
