@@ -2137,7 +2137,7 @@ function updateListItem(
 
 /**
  * Single shared traversal used by both `findBlock` and `collectBlocksById`: every top-level block,
- * plus (recursively) problem.lead/prompt/solution/hints, layoutSection.children, boxBlock.blocks and
+ * plus (recursively) problem.lead/prompt/hints/solution, layoutSection.children, boxBlock.blocks and
  * list items. A generator so `findBlock` can still short-circuit on first match instead of always
  * walking the whole document.
  */
@@ -2156,10 +2156,7 @@ function* walkBlockDeep(block: SigmaBlock): Generator<EditableBlock> {
   }
 
   if (block.type === "problem") {
-    yield* walkBlocksDeep(block.lead);
-    yield* walkBlocksDeep(block.prompt);
-    yield* walkBlocksDeep(block.solution);
-    yield* walkBlocksDeep(block.hints);
+    for (const area of PROBLEM_AREA_ORDER) yield* walkBlocksDeep(block[area]);
     return;
   }
 
