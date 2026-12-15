@@ -5,11 +5,16 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { OverlayShape } from "@/features/document";
+import { createGraph3DSpecPreset } from "@/features/drawing";
+import { createGraph2DSpecPreset } from "@/lib/graph2d";
+import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
+import { createTranslator } from "@/lib/i18n";
 import { setAppLocale } from "@/lib/i18n/react";
 
 import { DocumentWritableContext } from "../document-session-context";
 import OverlayCanvasEditorClient from "../OverlayCanvasEditorClient";
 import type { OverlayActionRequest } from "../page-overlay-types";
+import { createTableShapeProps } from "./shapes/table";
 
 /**
  * 図形のメニューは 2 つの入口から開く: 図形の右クリックと、選択カードの「…」 (`openShapeMenu` の要求)。
@@ -24,7 +29,20 @@ const picture = { id: "picture", type: "image", props: { w: 200, h: 100, name: "
 const image = (id: string, x: number): OverlayShape => ({
   id, type: "image", x, y: 100, anchor: { type: "page" }, opacity: 0.6, props: { w: 200, h: 100, assetId: "picture" },
 } as OverlayShape);
-
+const at = { y: 100, anchor: { type: "page" } } as const;
+const graph = (id: string, x: number): OverlayShape => ({
+  id, type: "graph2dShape", x, ...at, props: { w: 200, h: 100, spec: createGraph2DSpecPreset("sine") },
+} as OverlayShape);
+const figure3d = (id: string, x: number): OverlayShape => ({
+  id, type: "graph3dShape", x, ...at,
+  props: { w: 200, h: 100, spec: createGraph3DSpecPreset("revolution", buildGraph3DPresetNames(createTranslator("ja", "shape"))) },
+} as OverlayShape);
+const table = (id: string, x: number): OverlayShape => ({ id, type: "tableShape", x, ...at, props: createTableShapeProps("plain", 200, 100) } as OverlayShape);
+const group = (id: string, x: number): OverlayShape[] => [
+  { id, type: "group", x, ...at, props: { w: 400, h: 100 } } as OverlayShape,
+  { ...rect(`${id}-a`, x), parentId: id } as OverlayShape,
+  { ...rect(`${id}-b`, x + 200), parentId: id } as OverlayShape,
+];
 let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
@@ -125,6 +143,11 @@ describe("the shape menu opened by right click and by the card's 「…」", () 
   it.each([
     ["a rectangle", [rect("a", 100)], {}],
     ["an image", [image("a", 100)], {}],
+    ["a graph", [graph("a", 100)], {}],
+    ["a 3D figure", [figure3d("a", 100)], {}],
+    ["a table", [table("a", 100)], {}],
+    ["a group", group("a", 100), {}],
+    ["two shapes", [rect("a", 100), rect("b", 400)], { selectAll: true }],
     ["three shapes", [rect("a", 100), rect("b", 400), rect("c", 700)], { selectAll: true }],
     ["a locked rectangle", [rect("a", 100, true)], {}],
     ["a rectangle a viewer cannot edit", [rect("a", 100)], { writable: false }],
