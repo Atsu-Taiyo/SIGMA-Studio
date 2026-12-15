@@ -196,6 +196,49 @@ node sigma.cjs read <返されたfileId>
 
 作成上限は本人の合計で UTC の各分 10 件、各日 100 件です。再送は件数に含みません。作成上限や予約中の無料枠で待つ必要がある場合は `error.details.retryAt` が再開時刻です。確定済みの教材で無料枠が埋まった場合は `retryable` が false になるため、`nextAction` を確認してください。
 
+### 紙面を組んで検品する（B5・全幅＋局所2段）
+
+公式スキル `sigma-page-layout`・`sigma-problem-authoring`・`sigma-body-authoring`・`sigma-table-editing`・`sigma-graph-editing` に従い、B5 の全幅の問題とタイトルの下に、局所2段の本文ブロックを置けます。`update_page_layout` は `{"preset":"B5","orientation":"portrait"}`、`edit_problem` は `edit` に `action:"create"`、`frame:{"enabled":true}`、`lead`（タイトル）・`prompt` を渡し、`solution` は入れません。問題の中の解答・解説は全幅のままになり局所2段にできないため、解法は `insert_content` で問題の後ろに「解法」の見出しと解説の段落を連続したトップレベルの本文ブロックとして追加し、その連続する解法ブロックだけを `update_column_layout` の `{"scope":"blocks","columnCount":2,"blockIds":["<解法見出しID>","<解説段落ID>"]}` で局所2段にします。問題は `blockIds` に含めません。続けて答と出典をトップレベルの本文ブロックとして置き（KEY は `insert_content` の `boxBlock`（`styleId:"itembox"`、`title:"KEY"`）、出典は段落。`boxBlock` は問題の中に置けず、これらも2段に含めるなら連続するトップレベルブロックの `blockIds` に追加します）、数式の答えは、問題内なら `answerTex`、本文の段落なら `runs` の `{"type":"math","tex":"..."}` で書き、`answerText` に ASCII で書かないでください。いずれの編集ツールにも `fileId` と直前の `expectedRevision` を付けます。
+
+増減表は `insert_table` の `kind:"variation"` を増減の段落の直下に置き、領域図は `insert_graph` を答や解説の段落（図の直前になる段落）の直下に置きます。図表の `targetId` はその直前の段落の ID にし、その段落の `spaceAfterPx`（例: `edit_text` の `edit:{"action":"update","blockId":"<段落ID>","spaceAfterPx":220}`、最大400px）で、その段落の下に図表のための余白を確保します。図表の後ろの段落ではありません。領域図は B5 の2段の段幅に収まる `w`（例: 220）にします。教材本文には生徒が読む問題・答案・解説・出典だけを入れ、作業者名・操作テストの追記・確認報告は残しません。操作テストの手順や確認結果は下書き・`--inspect` の出力・作業メモに分け、本文ブロックにしません。
+
+紙面は `call <編集ツール> --input-file input.json --dry-run --draft-out draft.json` の下書きに対して `node sigma.cjs preview draft.json --pdf preview.pdf --png-dir ./pages` で確認します。位置・重なりは `node sigma.cjs preview draft.json --inspect` で実測でき、現在の共有教材は `node sigma.cjs call get_document_outline --input '{"fileId":"<fileId>"}' --inspect` または `node sigma.cjs call get_edit_context --input '{"fileId":"<fileId>","runId":"<runId>"}' --inspect` で実測できます。`--inspect` は `preview` と共有教材の `get_document_outline` / `get_edit_context` でだけ使え、`call` では `--dry-run`・`--draft-out` と併用できません。`--ignore-overlap <id1>,<id2>` は `--inspect` と一緒に指定し、異なる2つの ID の1組だけを対象に、その2つの `overlap` 指摘だけを除いて `ignoredOverlaps` に記録します。意図した重なり以外を隠すためには使いません。
+
+`--inspect` の `inspection` は `coordinateSystem:"page-relative-css-px"`、`revision`、`pageCount`、`blocks`（`id`・`page`・`rect`・`column`）、`shapes`（`id`・`page`・`rect`・`column`・`anchor`）、`issues` を返します。`blocks`・`shapes` は実測値ですが、紙面の見た目・数式・表セル・軸とラベル・塗り・読み順は未確認です。全ページの縮小画像で読み順・密度・孤立見出しを、原寸で数式・表セル・図の軸とラベル・塗りを確認します。`warning` にあるとおり、重なり・見切れ・余白の最終確認は PDF またはページ PNG の目視で行います。
+
+`preview` は下書きの `baseRevision` と現在の共有教材 revision を照合し、`baseRevision`・`currentRevision`・`revisionMatches` を返します。一致しない下書きは `REVISION_MISMATCH` で止まります（`--allow-stale` は確認用で、古い下書きを反映するためには使いません）。修正は同じ revision の下書きで直して同じ手順で再レンダーし、`revisionMatches: true` を確かめてから、現在の revision と `expectedRevision` を一致させて反映します。古い revision の下書きのまま書き込まないでください。反映後は `node sigma.cjs read <fileId>` で新しい revision を確認し、`node sigma.cjs pdf <fileId> final.pdf` の最終 PDF を承認済みの preview と全ページ見比べます。
+
+図の固定先がずれた、または `shapes[].anchor` を確認できないときは、図を消して作り直さず、`batch plan` の `place_figure_after` で `shapeId` と段落 ID を保ったまま固定し直します。`place_figure_after` は増減表と2Dグラフだけが対象で、`targetId` には段落を指定します。`{"shapeId":"<shapeId>","targetId":"<段落ID>","spaceAfterPx":320,"overlay":false}` の形で渡し、`spaceAfterPx` と `overlay` は省略できます。`overlay` が false（既定）なら必要な余白を自動で確保し、`overlay:true` は自動確保をしません。`overlay` が false のとき、`spaceAfterPx` を指定して必要高さに満たないと `INSUFFICIENT_SPACE` になります。`batch plan` は共有教材を変更せず、`batch apply` は対応サーバーが必要です（未対応は `BATCH_UNSUPPORTED` で書き込みません）。
+
+```json
+{
+  "documents": [
+    {
+      "fileId": "<fileId>",
+      "expectedRevision": 12,
+      "operations": [
+        {
+          "tool": "place_figure_after",
+          "input": {
+            "shapeId": "<shapeId>",
+            "targetId": "<段落ID>",
+            "spaceAfterPx": 320,
+            "overlay": false
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+```sh
+node sigma.cjs batch plan place-figure.json ./batch-plan
+node sigma.cjs preview ./batch-plan/draft-<operationId>.json --inspect
+node sigma.cjs preview ./batch-plan/draft-<operationId>.json --pdf preview.pdf --png-dir ./pages
+node sigma.cjs batch apply ./batch-plan/plan-<planId>.json --yes
+```
+
 ### 共有ライブラリを整理する・ワークスペースを作る（対応サーバーが必要）
 
 `organize` と `create-workspace` は、共有ライブラリのフォルダや教材を整理し、新しいワークスペースを作ります。**対応するサーバーが必要で、サーバーでこの機能が有効になる前は使えません。** 未対応のサーバーでは `CATALOG_ACTIONS_UNSUPPORTED` が返ります。書き込み権限を持つトークンが必要で、読み取り専用トークンでは `CATALOG_ACTION_FORBIDDEN` で止まります。
@@ -233,7 +276,9 @@ node sigma.cjs create-workspace 数学 --organization <organizationId> --dry-run
 }
 ```
 
-`documents[].expectedRevision` は省略できます。同じ `fileId` を複数回指定できません。反映する前に、`data.targets`・`data.diff`・`data.excluded` の内容を利用者に示し、各 `draftFile` を `node sigma.cjs preview <draftFile> --pdf preview.pdf --png-dir ./pages` で確認して承認を得てから `--yes` を付けます。計画ディレクトリと下書き・計画ファイルには教材の内容が入るため、共有先や公開リポジトリに置かず、権限を絞った場所で扱ってください。
+`documents[].expectedRevision` は省略できます。指定して現在の revision と違えば、その教材は `STALE_REVISION` として `data.excluded` に入り、計画から外れます。同じ `fileId` を複数回指定できません。反映する前に、`data.targets`・`data.diff`・`data.excluded` の内容を利用者に示し、各 `draftFile` を `node sigma.cjs preview <draftFile> --pdf preview.pdf --png-dir ./pages` で確認して承認を得てから `--yes` を付けます。計画ディレクトリと下書き・計画ファイルには教材の内容が入るため、共有先や公開リポジトリに置かず、権限を絞った場所で扱ってください。
+
+図表の固定先だけを直すときは、`operations` に `{"tool":"place_figure_after","input":{"shapeId":"<shapeId>","targetId":"<段落ID>","spaceAfterPx":320,"overlay":false}}` を入れます（`spaceAfterPx` と `overlay` は省略可）。増減表と2Dグラフだけが対象で、`shapeId` と段落 ID は保たれます。`overlay` が false（既定）なら必要な余白を自動で確保し、`overlay:true` は自動確保をしません。
 
 `batch status <manifest.json>` は読み取り専用で、計画した操作の状態を教材ごとに返します。`batch apply <manifest.json> --yes`・`batch resume <manifest.json> --yes`・`batch undo <manifest.json> --yes` は共有教材を変更します。**変更操作と status は対応サーバーが必要で、未対応のサーバーでは `BATCH_UNSUPPORTED` で止まり、書き込みません。** `--yes` を付けたときだけ書き込み、`--dry-run` は受け付けません（計画の確認は `batch plan`、状態確認は `batch status` を使います）。`--document <fileId>`（または `operationId`）で計画内の1教材だけを対象にできます。使えるオプションは、`batch plan` では `--profile`・`--state-dir` などの共通オプションだけ、`batch apply|resume|undo|status` では `--document` と `--yes` だけです。
 
@@ -340,14 +385,14 @@ node sigma.cjs local call lesson.sigma edit_text --input-file input.json --dry-r
 | `batch apply\|resume\|undo\|status <manifest.json> [--document <fileId>] [--yes]` | 計画した一括変更を反映・再開・取り消し・状態確認する。`status` は読み取り専用。変更操作は対応サーバーが必要で、`--yes` を付けたときだけ書き込む（`--dry-run` は不可）。一部失敗時は終了コード 1 で `data.results` を返す |
 | `read <fileId> [--full]` | 最新の文書 revision と教材の概要を読む。`--full` で SigmaDoc JSON を読む |
 | `tools [name]` | 利用できるツールの一覧、または指定ツールの説明と `inputSchema` を返す |
-| `call <tool> [--input <json> \| --input-file <path>] [--dry-run] [--draft-out <file>] [--yes]` | 公開ツールを呼ぶ。`--dry-run --draft-out <file>` で適用前プレビュー用の下書き JSON を保存する |
+| `call <tool> [--input <json> \| --input-file <path>] [--dry-run] [--draft-out <file>] [--yes] [--inspect] [--ignore-overlap <id1,id2>]` | 公開ツールを呼ぶ。`--dry-run --draft-out <file>` で適用前プレビュー用の下書き JSON を保存する。`--inspect` は `get_document_outline` / `get_edit_context` だけで使え、共有教材の現在版を実測する（`--dry-run`・`--draft-out` とは併用不可）。`--ignore-overlap` は `--inspect` と一緒に意図した1組だけを指定する |
 | `operations [id]` | 保存された編集操作の状態と再開手順を一覧、または操作IDで表示する（リクエスト本文は含まない） |
 | `resume <id> --yes` | 未反映と確定した操作を、書き込み権限・元の教材の範囲・同じ epoch と revision のときだけ明示的に再開する。反映有無が不明・競合の操作は再送しない |
-| `preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook]` | `--dry-run --draft-out` の下書きを共有教材へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG として出力する（`--png-dir` は空または新規フォルダのみ許可。ページ画像はそのフォルダの中の一時フォルダに作ってから置くので、同じフォルダへ同時に書き出しても片方だけが成功し、ページは混ざらない。`--pdf` もその実行だけの一時フォルダに書いてからページ画像の後に名前を変え、PDF を保存できなかったときや途中で止めたときはその回に置いたページ画像を片付けるので、同じコマンドで再試行できる（[書き出しの途中で止まったとき](#書き出しの途中で止まったとき)）。空でないフォルダを断ったときは `error.nextAction` に、消すファイルか別のフォルダを示す。欠けた画像は PDF と同じく `PDF_IMAGE_UNAVAILABLE` で失敗） |
+| `preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>]` | `--dry-run --draft-out` の下書きを共有教材へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG として出力する。`--inspect` は出力先なしで単独実行でき、ページ基準 CSS px の実測矩形・段組・図形のアンカー・検査結果を返す（目視確認は別途必要）。`--ignore-overlap` は `--inspect` と一緒に意図した1組だけを指定する。下書きの `baseRevision` が現在と違えば `REVISION_MISMATCH` で止まり、`--allow-stale` は確認用で反映には使わない。（`--png-dir` は空または新規フォルダのみ許可。ページ画像はそのフォルダの中の一時フォルダに作ってから置くので、同じフォルダへ同時に書き出しても片方だけが成功し、ページは混ざらない。`--pdf` もその実行だけの一時フォルダに書いてからページ画像の後に名前を変え、PDF を保存できなかったときや途中で止めたときはその回に置いたページ画像を片付けるので、同じコマンドで再試行できる（[書き出しの途中で止まったとき](#書き出しの途中で止まったとき)）。空でないフォルダを断ったときは `error.nextAction` に、消すファイルか別のフォルダを示す。欠けた画像は PDF と同じく `PDF_IMAGE_UNAVAILABLE` で失敗） |
 | `pdf <fileId> <output.pdf> [--output-profile teacher\|student\|answerBook]` | 教材を PDF に書き出す。既定はアプリの「PDFを書き出し」（解答つき）と同じ紙面になる（[PDF に書き出す](#pdf-に書き出す)） |
 | `mcp [--yes]` | 同じ共有教材ツールを stdio MCP で提供する（stdout は JSON-RPC のみ） |
 
-編集に指定する `expectedRevision` は `read` の値を使います。`list` に含まれる `revision: 0` は文書のスナップショットをまだ読んでいないことを表します。`--dry-run` は既存の編集ツールで下書きを検証し、下書きと差分を返します。`--dry-run --draft-out draft.json` で保存した下書きを `preview draft.json --pdf preview.pdf --png-dir ./pages` に渡すと、共有教材の revision を変えずに実レンダラーの紙面を検品できます。削除ツールを実行する場合は、利用者の指示に基づいて `--yes` を付けます。
+編集に指定する `expectedRevision` は `read` の値を使います。`list` に含まれる `revision: 0` は文書のスナップショットをまだ読んでいないことを表します。`--dry-run` は既存の編集ツールで下書きを検証し、下書きと差分を返します。`--dry-run --draft-out draft.json` で保存した下書きを `preview draft.json --pdf preview.pdf --png-dir ./pages` に渡すと、共有教材の revision を変えずに実レンダラーの紙面を検品できます。削除ツールを実行する場合は、利用者の指示に基づいて `--yes` を付けます。`preview` は下書きの `baseRevision` と現在の revision を照合して `revisionMatches` を返し、一致しなければ `REVISION_MISMATCH` で止まります。修正後は同じ revision の下書きで再レンダーし、反映後は `pdf` の最終 PDF を承認済みの preview と見比べます。
 
 ### 事前確認（`preflight`）と公式スキル（`skill list` / `skill show`）
 

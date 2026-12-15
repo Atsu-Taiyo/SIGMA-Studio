@@ -33,6 +33,7 @@ import { localHelp, runLocal } from "./local";
 import { assertCreationAllowed, createShared, registerCreationTools } from "./create-shared";
 import { registerRecoveryTools } from "./recovery-tools";
 import { drawingReport, renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
+import { buildPrintInspection, parseOverlapPair, readToolDocumentTarget, type PrintInspection } from "./print-inspection";
 import {
   isKnownPreflightProfile,
   looksLikeStateDirectory,
@@ -70,10 +71,10 @@ const commands = [
   "search <query> [--workspace <id>] [--folder <id>] [--recursive] [--scope all|problems] [--limit <n>] [--cursor <nextCursor>] [--exclude-file-id <fileId>] [--progress]",
   "read <fileId> [--full]",
   "tools [name]",
-  "call <tool> [--input <json> | --input-file <path>] [--dry-run] [--draft-out <file>] [--yes]",
+  "call <tool> [--input <json> | --input-file <path>] [--dry-run] [--draft-out <file>] [--yes] [--inspect] [--ignore-overlap <id1,id2>]",
   "operations [id]",
   "resume <id> --yes",
-  "preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale]",
+  "preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>]",
   "pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook]",
   "mcp [--yes]",
 ];
@@ -199,10 +200,12 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
     examples: ["node sigma.cjs tools", "node sigma.cjs tools insert_table"],
   },
   call: {
-    usage: "node sigma.cjs call <tool> [--input <json> | --input-file <path>] [--dry-run] [--draft-out <file>] [--yes]",
-    summary: "MCP ツールを実行します。--dry-run --draft-out <file> で共有先に書き込まずプレビュー用下書きを保存できます。",
+    usage: "node sigma.cjs call <tool> [--input <json> | --input-file <path>] [--dry-run] [--draft-out <file>] [--yes] [--inspect] [--ignore-overlap <id1,id2>]",
+    summary: "MCP ツールを実行します。--dry-run --draft-out <file> で共有先に書き込まずプレビュー用下書きを保存できます。共有教材の get_document_outline / get_edit_context では --inspect で実測の印刷検査を追加できます（この2つの読み取り専用ツールだけで、他では拒否します）。",
     examples: [
       "node sigma.cjs call get_document_outline --input '{\"fileId\":\"...\"}'",
+      "node sigma.cjs call get_document_outline --input '{\"fileId\":\"...\"}' --inspect",
+      "node sigma.cjs call get_edit_context --input '{\"fileId\":\"...\",\"runId\":\"...\"}' --inspect --ignore-overlap shape_a,shape_b",
       "node sigma.cjs call insert_table --input-file table.json --dry-run --draft-out draft.json",
     ],
   },
@@ -217,10 +220,12 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
     examples: ["node sigma.cjs operations <operationId>", "node sigma.cjs resume <operationId> --yes"],
   },
   preview: {
-    usage: "node sigma.cjs preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale]",
-    summary: "call --dry-run --draft-out で保存した下書きを、共有先へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG に出力します。SIGINT・SIGTERM で止めると、その実行の出力を片付けて INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
+    usage: "node sigma.cjs preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>]",
+    summary: "call --dry-run --draft-out で保存した下書きを、共有先へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG に出力します。--inspect は出力先なしで単独実行でき、ページ基準 CSS px の実測矩形・段組・図形のアンカー・検査結果を返します。--ignore-overlap は承認済みの1組だけ重なり指摘から除外します。見た目は必ず目視で確認してください。SIGINT・SIGTERM で止めると、その実行の出力を片付けて INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
     examples: [
       "node sigma.cjs preview draft.json --pdf preview.pdf --png-dir ./pages",
+      "node sigma.cjs preview draft.json --inspect",
+      "node sigma.cjs preview draft.json --inspect --ignore-overlap shape_a,shape_b",
     ],
   },
   pdf: {
@@ -375,6 +380,8 @@ const SIGMA_CLI_OPTIONS = {
   progress: { type: "boolean" },
   "output-profile": { type: "string" },
   "allow-stale": { type: "boolean" },
+  inspect: { type: "boolean" },
+  "ignore-overlap": { type: "string" },
   json: { type: "boolean" },
   "non-interactive": { type: "boolean" },
   "chromium-only": { type: "boolean" },
@@ -469,6 +476,24 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
   if (values.version) return ok({ version });
   if (command === "help") return helpResponse(version, argument);
   if (values.help || !command) return helpResponse(version, command);
+
+  if (values.inspect !== undefined && command !== "preview" && command !== "call") {
+    return failed("INVALID_INPUT", "--inspect は preview または call でのみ使えます。");
+  }
+  if (values.inspect === true && command === "call" && !["get_document_outline", "get_edit_context"].includes(argument ?? "")) {
+    return failed("INVALID_INPUT", "--inspect は共有教材の get_document_outline または get_edit_context でのみ使えます。", {
+      nextAction: "`node sigma.cjs call get_document_outline --input '{\"fileId\":\"...\"}' --inspect` の形式で実行してください。",
+    });
+  }
+  if (values.inspect === true && command === "call" && (values["dry-run"] || values["draft-out"] !== undefined)) {
+    return failed("INVALID_INPUT", "--inspect は読み取り専用の確認なので --dry-run / --draft-out と併用できません。");
+  }
+  if (values["ignore-overlap"] !== undefined && values.inspect !== true) {
+    return failed("INVALID_INPUT", "--ignore-overlap は --inspect と一緒に指定してください。");
+  }
+  if (values["ignore-overlap"] !== undefined && !parseOverlapPair(values["ignore-overlap"])) {
+    return failed("INVALID_INPUT", "--ignore-overlap には重なりを承認した2つの異なるIDを `<id1>,<id2>` の形式で指定してください。");
+  }
 
   const usage = (syntax: string, topic?: string) => failed("INVALID_INPUT", `使い方: node sigma.cjs ${syntax}`, {
     nextAction: topic
@@ -786,20 +811,23 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
 
   if (command === "preview") {
     if (!argument || positionals.length !== 2) {
-      return usage("preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale]", "preview");
+      return usage("preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>]", "preview");
     }
     const outputProfile = parseOutputProfile(values["output-profile"]);
     if (!outputProfile) {
       return failed("INVALID_INPUT", `--output-profile には teacher / student / answerBook を指定してください（指定値: ${values["output-profile"]}）。`);
     }
-    if (!values.pdf && !values["png-dir"]) {
-      return failed("INVALID_INPUT", "preview には --pdf <output.pdf> または --png-dir <dir> の少なくとも一方を指定してください。", {
-        nextAction: "`node sigma.cjs preview draft.json --pdf preview.pdf --png-dir ./pages` のように出力先を指定してください。",
+    const inspect = values.inspect === true;
+    if (!values.pdf && !values["png-dir"] && !inspect) {
+      return failed("INVALID_INPUT", "preview には --pdf <output.pdf>・--png-dir <dir>・--inspect の少なくとも一方を指定してください。", {
+        nextAction: "`node sigma.cjs preview draft.json --pdf preview.pdf --png-dir ./pages` または `node sigma.cjs preview draft.json --inspect` の形式で実行してください。",
       });
     }
+    const ignoreOverlapPair = values["ignore-overlap"] === undefined ? undefined : parseOverlapPair(values["ignore-overlap"]) ?? undefined;
     const draftRecord = await loadCliDraftFile(argument);
     let currentRevision = 0;
     let revisionMatches = false;
+    let printInspection: PrintInspection | undefined;
     const rendered = await library.run(async () => {
       const snapshot = await library.snapshot(draftRecord.fileId);
       currentRevision = snapshot.revision;
@@ -811,7 +839,8 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
         );
       }
       const nextDocument = applyCliDraftToDocument(snapshot.document, draftRecord.draft);
-      return renderDocumentPreview({
+      const result = await renderDocumentPreview({
+        inspect,
         pdfPath: values.pdf,
         pngDir: values["png-dir"],
         locale,
@@ -821,7 +850,20 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
           readImage: (source) => library.readImageSource(draftRecord.fileId, source),
         }),
       });
+      if (inspect) {
+        if (!result.inspection) throw new AgentCliError("INSPECTION_FAILED", "印刷検査の結果を取得できませんでした。");
+        printInspection = buildPrintInspection({
+          document: nextDocument,
+          inspection: result.inspection,
+          revision: currentRevision,
+          pageCount: result.pageCount,
+          ignoreOverlap: ignoreOverlapPair,
+        });
+      }
+      return result;
     });
+    const renderedOutput: Record<string, unknown> = { ...rendered };
+    if (printInspection) renderedOutput.inspection = printInspection;
     return ok({
       previewGenerated: true,
       unchangedSharedRevision: true,
@@ -831,7 +873,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
       currentRevision,
       revisionMatches,
       outputProfile,
-      ...rendered,
+      ...renderedOutput,
     });
   }
 
@@ -941,6 +983,17 @@ async function runClient(
           nextAction: "`node sigma.cjs call <tool> --input-file input.json --dry-run --draft-out draft.json` の形式で実行してください。",
         });
       }
+      if (values.inspect === true) {
+        if (!library) {
+          return failed("INVALID_INPUT", "--inspect は共有教材の get_document_outline / get_edit_context でのみ使えます。");
+        }
+        if (argument !== "get_document_outline" && argument !== "get_edit_context") {
+          return failed("INVALID_INPUT", "--inspect は get_document_outline または get_edit_context でのみ使えます。");
+        }
+        if (values["dry-run"] || values["draft-out"] !== undefined) {
+          return failed("INVALID_INPUT", "--inspect は読み取り専用の確認なので --dry-run / --draft-out と併用できません。");
+        }
+      }
       const input = values["input-file"] === undefined ? values.input ?? "{}" : await readFile(values["input-file"], "utf8");
       let parsed: unknown;
       try {
@@ -955,6 +1008,49 @@ async function runClient(
         return failed("INVALID_INPUT", "--dry-run は教材編集ツールに指定してください。");
       }
       const inputRecord: Record<string, unknown> = { ...(localFileId ? { fileId: localFileId } : {}), ...parsed };
+      if (values.inspect === true) {
+        const requestedFileId = typeof inputRecord.fileId === "string" ? inputRecord.fileId.trim() : "";
+        if (!requestedFileId) {
+          return failed("INVALID_INPUT", "--inspect を使う get_document_outline / get_edit_context には fileId を指定してください。");
+        }
+        const ignoreOverlapPair = values["ignore-overlap"] === undefined ? undefined : parseOverlapPair(values["ignore-overlap"]) ?? undefined;
+        const inspected = await library!.run(async () => {
+          const toolResult = await call(client, argument, inputRecord);
+          if ((toolResult.exitCode ?? 0) !== 0) return { result: toolResult };
+          const target = readToolDocumentTarget(toolResult.output);
+          if (!target) {
+            throw new AgentCliError("INVALID_RESPONSE", "結果から fileId と revision を確認できませんでした。");
+          }
+          if (target.fileId !== requestedFileId) {
+            throw new AgentCliError("FILE_MISMATCH", `要求した fileId（${requestedFileId}）と結果の fileId（${target.fileId}）が一致しません。`);
+          }
+          const snapshot = await library!.snapshot(target.fileId);
+          if (snapshot.revision !== target.revision) {
+            throw new AgentCliError("REVISION_MISMATCH", `結果の revision（${target.revision}）と現在の共有教材 revision（${snapshot.revision}）が一致しません。`);
+          }
+          const rendered = await renderDocumentPreview({
+            inspect: true,
+            locale,
+            load: async () => ({
+              document: snapshot.document,
+              readImage: (source) => library!.readImageSource(target.fileId, source),
+            }),
+          });
+          if (!rendered.inspection) throw new AgentCliError("INSPECTION_FAILED", "印刷検査の結果を取得できませんでした。");
+          const inspection = buildPrintInspection({
+            document: snapshot.document,
+            inspection: rendered.inspection,
+            revision: snapshot.revision,
+            pageCount: rendered.pageCount,
+            ignoreOverlap: ignoreOverlapPair,
+          });
+          const output = toolResult.output && typeof toolResult.output === "object" && !Array.isArray(toolResult.output)
+            ? { ...(toolResult.output as Record<string, unknown>), inspection }
+            : { inspection };
+          return { result: { ...toolResult, output } };
+        });
+        return inspected.result;
+      }
       const result = await call(client, argument, { ...inputRecord, ...(values["dry-run"] ? { writeMode: "dryRun" } : {}) });
       if (values["draft-out"] && (result.exitCode ?? 0) === 0 && result.output && typeof result.output === "object") {
         const payload = result.output as { ok?: boolean; data?: { file?: { fileId?: string; revision?: number }; draft?: unknown } };

@@ -4,14 +4,18 @@ import path from "node:path";
 import { z } from "zod";
 import {
   DEFAULT_BODY_FONT_FAMILY,
+  MAX_BLOCK_SPACE_AFTER_PX,
   formatInlineNodeRange,
   inlineNodesReferenceLength,
   normalizeOverlaySnapshot,
   type InlineFormatPatch,
   type InlineNode,
+  type OverlayShape,
   type OverlayTextBlock,
   type SigmaDocument,
 } from "@/features/document";
+import { resolveShapeAnchorPositions } from "@/features/drawing/anchor-position";
+import { getShapeBounds } from "@/features/drawing/shape-bounds";
 import { blockToReferenceText } from "@/lib/ai/ai-edit-reference";
 import {
   createSigmaDocAgentSession,
@@ -31,6 +35,11 @@ import {
   createAiEditSessionDocumentDraft,
   type AiEditSessionDraft,
 } from "@/lib/ai/sigma-doc-edit-schema";
+import {
+  AI_OVERLAY_DEFAULT_ANCHOR_DX,
+  AI_OVERLAY_DEFAULT_ANCHOR_DY,
+  AI_OVERLAY_DEFAULT_EDGE_GAP_PX,
+} from "@/lib/ai/ai-overlay-placement";
 import { findBlock } from "@/lib/document-tree";
 import { areSigmaDocumentsEquivalent, sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
 import { parseMarkdownToTextFlowBlocks } from "@/lib/markdown-to-text-flow";
@@ -344,6 +353,88 @@ type ResolvedApplyEditOperation =
   | ResolvedBodyInlineFormatOperation
   | ResolvedOverlayInlineFormatOperation
   | ResolvedInlineTextReplacementOperation;
+
+const PlaceFigureAfterInputSchema = z.object({
+  shapeId: z.string().min(1),
+  targetId: z.string().min(1),
+  spaceAfterPx: z.number().min(0).max(MAX_BLOCK_SPACE_AFTER_PX).optional(),
+  overlay: z.boolean().optional(),
+}).strict();
+
+const PLACE_FIGURE_AFTER_CONTROL_KEYS = [
+  "fileId",
+  "expectedRevision",
+  "writeMode",
+  "runId",
+  "sourceReferences",
+] as const;
+
+function collectFigureGroupIds(shapes: readonly OverlayShape[], rootId: string): Set<string> {
+  const ids = new Set([rootId]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const shape of shapes) {
+      if (ids.has(shape.id)) continue;
+      const parentId = shape.parentId;
+      const anchorParentId = shape.anchor?.type === "shape" ? shape.anchor.shapeId : undefined;
+      if ((parentId !== undefined && ids.has(parentId)) || (anchorParentId !== undefined && ids.has(anchorParentId))) {
+        ids.add(shape.id);
+        changed = true;
+      }
+    }
+  }
+  return ids;
+}
+
+function placeFigureAfterTarget(document: SigmaDocument, targetId: string) {
+  const target = findBlock(document, targetId);
+  if (!target) {
+    throw new PlanExclusion("INVALID_OPERATION", `配置先の段落が見つかりません: ${targetId}`);
+  }
+  if (target.type !== "paragraph") {
+    throw new PlanExclusion("INVALID_OPERATION", `place_figure_after の targetId は段落を指定してください: ${targetId}`);
+  }
+  return target;
+}
+
+function figureReservationHeight(document: SigmaDocument, shapeId: string): { shape: OverlayShape; requiredSpaceAfterPx: number } {
+  const snapshot = normalizeOverlaySnapshot(document.pageLayout?.overlay?.overlaySnapshot);
+  const shape = snapshot.shapes.find((item) => item.id === shapeId);
+  if (!shape) {
+    throw new PlanExclusion("INVALID_OPERATION", `配置する図表が見つかりません: ${shapeId}`);
+  }
+  const isVariationTable = shape.type === "tableShape" && shape.props.table.kind === "variation";
+  const isGraph = shape.type === "graph2dShape";
+  if (!isVariationTable && !isGraph) {
+    throw new PlanExclusion("UNSUPPORTED_OPERATION", `place_figure_after は増減表（variation）と2Dグラフだけを配置できます: ${shapeId}`);
+  }
+  const groupIds = collectFigureGroupIds(snapshot.shapes, shapeId);
+  // Labels anchored to the figure move with it, so measure the figure and its
+  // owned labels together from a shape origin at (0, 0) instead of the old anchor.
+  const relativeShapes = snapshot.shapes.map((item) => (
+    item.id === shapeId ? { ...item, x: 0, y: 0, anchor: undefined } : item
+  ));
+  const resolved = resolveShapeAnchorPositions(relativeShapes);
+  let top = Number.POSITIVE_INFINITY;
+  let bottom = Number.NEGATIVE_INFINITY;
+  for (const item of resolved) {
+    if (!groupIds.has(item.id)) continue;
+    const bounds = getShapeBounds(item);
+    if (![bounds.x, bounds.y, bounds.w, bounds.h].every(Number.isFinite)) {
+      throw new PlanExclusion("INVALID_OPERATION", `図表 ${shapeId} の寸法を決められません。`);
+    }
+    top = Math.min(top, bounds.y);
+    bottom = Math.max(bottom, bounds.y + bounds.h);
+  }
+  if (!Number.isFinite(top) || !Number.isFinite(bottom) || bottom <= top) {
+    throw new PlanExclusion("INVALID_OPERATION", `図表 ${shapeId} の占有高さを計算できません。`);
+  }
+  return {
+    shape,
+    requiredSpaceAfterPx: Math.ceil(bottom - top + AI_OVERLAY_DEFAULT_EDGE_GAP_PX),
+  };
+}
 
 const UpdateColumnLayoutInputSchema = z.discriminatedUnion("scope", [
   z.object({
@@ -903,6 +994,61 @@ function applyInsertGraph(session: SigmaDocAgentSession, input: Record<string, u
   runDraft(session, "draft_insert_graph", args, { targetId, selectedId, requireTarget: true });
 }
 
+function applyPlaceFigureAfter(session: SigmaDocAgentSession, input: Record<string, unknown>): void {
+  const parsed = PlaceFigureAfterInputSchema.safeParse(withoutKeys(input, PLACE_FIGURE_AFTER_CONTROL_KEYS));
+  if (!parsed.success) {
+    throw new PlanExclusion("INVALID_INPUT", "place_figure_after の入力が不正です。", {
+      issues: parsed.error.issues.slice(0, MAX_ISSUES).map((issue) => `${issue.path.join(".")}: ${issue.message}`),
+    });
+  }
+  const args = parsed.data;
+  const target = placeFigureAfterTarget(session.draftDocument, args.targetId);
+  const { shape, requiredSpaceAfterPx } = figureReservationHeight(session.draftDocument, args.shapeId);
+  const existingSpaceAfterPx = typeof target.spaceAfterPx === "number" && Number.isFinite(target.spaceAfterPx)
+    ? Math.max(0, Math.ceil(target.spaceAfterPx))
+    : 0;
+  const automaticReservation = args.overlay !== true;
+  let reservation: number | undefined;
+  if (args.spaceAfterPx !== undefined) {
+    reservation = Math.ceil(args.spaceAfterPx);
+    if (automaticReservation && reservation < requiredSpaceAfterPx) {
+      throw new PlanExclusion(
+        "INSUFFICIENT_SPACE",
+        `図表 ${shape.id} には spaceAfterPx ${requiredSpaceAfterPx}px 以上が必要です（指定: ${reservation}px）。`,
+        { shapeId: shape.id, targetId: target.id, requiredSpaceAfterPx, requestedSpaceAfterPx: reservation, maxSpaceAfterPx: MAX_BLOCK_SPACE_AFTER_PX },
+      );
+    }
+  } else if (automaticReservation) {
+    if (requiredSpaceAfterPx > MAX_BLOCK_SPACE_AFTER_PX) {
+      throw new PlanExclusion(
+        "INSUFFICIENT_SPACE",
+        `図表 ${shape.id} とラベルの高さ ${requiredSpaceAfterPx}px は spaceAfterPx の上限 ${MAX_BLOCK_SPACE_AFTER_PX}px を超えるため、余白を確保できません。`,
+        { shapeId: shape.id, targetId: target.id, requiredSpaceAfterPx, maxSpaceAfterPx: MAX_BLOCK_SPACE_AFTER_PX },
+      );
+    }
+    reservation = Math.max(existingSpaceAfterPx, requiredSpaceAfterPx);
+  }
+  if (reservation !== undefined && reservation !== existingSpaceAfterPx) {
+    runDraft(session, "draft_update_rich_content", { spaceAfterPx: reservation }, { targetId: target.id });
+  }
+  const result = commitSigmaDocMutation(session, {
+    operation: "updateOverlayShape",
+    summary: "図表の固定先を段落に変更しました。",
+    shapeId: shape.id,
+    patch: {
+      anchor: {
+        type: "block",
+        blockId: target.id,
+        dx: AI_OVERLAY_DEFAULT_ANCHOR_DX,
+        dy: AI_OVERLAY_DEFAULT_ANCHOR_DY,
+      },
+    },
+  });
+  if (!result.ok) {
+    throw new PlanExclusion("INVALID_OPERATION", result.message || `図表 ${shape.id} を移動できませんでした。`);
+  }
+}
+
 function applyDirectDraftTool(
   session: SigmaDocAgentSession,
   tool: SigmaDocAgentDraftToolName,
@@ -954,6 +1100,10 @@ function applyBatchOperation(session: SigmaDocAgentSession, rawTool: string, inp
   }
   if (tool === "insert_graph" || tool === "draft_insert_graph") {
     applyInsertGraph(session, input);
+    return;
+  }
+  if (tool === "place_figure_after") {
+    applyPlaceFigureAfter(session, input);
     return;
   }
   if (DRAFT_TOOL_NAMES.has(tool as SigmaDocAgentDraftToolName)) {

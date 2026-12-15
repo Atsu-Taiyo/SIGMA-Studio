@@ -13,6 +13,7 @@ import { toBase64 } from "@/features/collaboration/model/protocol";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import type { InlineNode, ParagraphNode, SigmaDocument } from "@/features/document";
+import type { PrintInspection } from "../../cli/print-inspection";
 import { editingGuidesMaterial, EMPTY_TITLES_SPAN_PX, emptyTitlesSpan, FIGURE_LABELS, GUIDE_WORDS } from "../electron/pdf-editing-guides.fixture";
 import { b4TwoColumnMaterial } from "../electron/pdf-output-regression.fixture";
 import { denseGraph3DSpec, graph3DMaterial } from "../electron/pdf-dense-graph3d.fixture";
@@ -364,6 +365,33 @@ function worksheet(pages: number): SigmaDocument {
     pageLayout: {
       preset: "A4", orientation: "portrait", pageSize: { widthMm: 210, heightMm: 297 },
       marginsMm: { top: 18, right: 18, bottom: 18, left: 18 }, flow: { type: "columns", columnCount: 1, columnGapMm: 8 },
+    },
+  };
+}
+
+/** B5 portrait in one page column: a full-width problem followed by a local two-column section. */
+function b5FullWidthProblemMaterial(): SigmaDocument {
+  const line = (id: string, value: string): ParagraphNode => paragraph(id, [text(value)]);
+  const left = [line("b5_left_0", "左の段：頂点を求める。"), line("b5_left_1", "左の段：軸の方程式を求める。")];
+  const right = [line("b5_right_0", "右の段：解の公式を使う。"), line("b5_right_1", "右の段：答えを確認する。")];
+  return {
+    version: "2.0", docId: "cli_pdf_b5_full_width_problem", metadata: { title: "B5 全幅の問題と2段の解説" },
+    content: [
+      {
+        type: "problem", id: "b5_problem", tags: [], lead: [], hints: [], numbering: { enabled: false },
+        prompt: [paragraph("b5_prompt", [text("次の二次方程式を解け。 "), math("b5_formula", String.raw`x^2-5x+6=0`)])],
+        solution: [],
+      },
+      {
+        type: "layoutSection", id: "b5_explanation",
+        layout: { columnCount: 2, columnGapMm: 6, columnStartIds: [left[0]!.id, right[0]!.id] },
+        children: [...left, ...right],
+      },
+    ],
+    outputProfiles,
+    pageLayout: {
+      preset: "B5", orientation: "portrait", pageSize: { widthMm: 182, heightMm: 257 },
+      marginsMm: { top: 15, right: 15, bottom: 15, left: 15 }, flow: { type: "columns", columnCount: 1, columnGapMm: 8 },
     },
   };
 }
@@ -807,6 +835,90 @@ async function saveDraft(fileId: string, name: string, markdown: string): Promis
   expect(dryRun.exitCode, JSON.stringify(dryRun.output)).toBe(0);
   return draftPath;
 }
+
+test("preview --inspect reports measured geometry for a full-width B5 problem with a local two-column explanation without changing the shared material", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  server.access = "write";
+  const fileId = server.share(b5FullWidthProblemMaterial());
+  const shared = server.materials.get(fileId)!;
+  const sharedBytesBefore = Buffer.from(shared.document.snapshot());
+  const profileDir = path.join(directory, "profile");
+  const readBefore = await runCli(["--profile", profileDir, "read", fileId], env);
+  expect(readBefore.exitCode, JSON.stringify(readBefore.output)).toBe(0);
+  const revisionBefore = (readBefore.output.data as { file: { revision: number } }).file.revision;
+
+  const draftPath = await saveDraft(fileId, "b5-inspect-draft", "平方完成の手順を整理する。");
+  const previewPdf = testInfo.outputPath("b5-inspect.pdf");
+  const pngDir = path.join(directory, "b5-inspect-pngs");
+  const preview = await runCli(["--profile", profileDir, "preview", draftPath, "--inspect", "--pdf", previewPdf, "--png-dir", pngDir], env);
+  expect(preview.exitCode, JSON.stringify(preview.output)).toBe(0);
+  const output = preview.output as unknown as {
+    ok: boolean; previewGenerated: boolean; unchangedSharedRevision: boolean; fileId: string;
+    currentRevision: number; revisionMatches: boolean; pageCount: number; pageWidthMm: number; pageHeightMm: number;
+    pdf: string; pngDir: string; pngFiles: string[]; inspection: PrintInspection;
+  };
+  expect(output).toMatchObject({
+    ok: true, previewGenerated: true, unchangedSharedRevision: true, fileId,
+    currentRevision: revisionBefore, revisionMatches: true, pdf: previewPdf, pngDir,
+  });
+  expect(output.inspection).toMatchObject({
+    coordinateSystem: "page-relative-css-px", revision: revisionBefore, pageCount: output.pageCount,
+  });
+  expect(output.pageCount).toBeGreaterThanOrEqual(1);
+
+  const blockOf = (id: string) => {
+    const block = output.inspection.blocks.find((candidate) => candidate.id === id);
+    expect(block, `inspection block ${id}`).toBeDefined();
+    return block!;
+  };
+  const problem = blockOf("b5_problem");
+  const explanation = blockOf("b5_explanation");
+  const left = blockOf("b5_left_0");
+  const right = blockOf("b5_right_0");
+  const pageWidthPx = output.pageWidthMm * 96 / 25.4;
+  const pageHeightPx = output.pageHeightMm * 96 / 25.4;
+  for (const block of [problem, explanation, left, right]) {
+    expect(block.page).toBeGreaterThanOrEqual(1);
+    expect(block.page).toBeLessThanOrEqual(output.pageCount);
+    expect(block.rect.width).toBeGreaterThan(0);
+    expect(block.rect.height).toBeGreaterThan(0);
+    expect(block.rect.x).toBeGreaterThanOrEqual(0);
+    expect(block.rect.y).toBeGreaterThanOrEqual(0);
+    expect(block.rect.x + block.rect.width).toBeLessThanOrEqual(pageWidthPx + 0.5);
+    expect(block.rect.y + block.rect.height).toBeLessThanOrEqual(pageHeightPx + 0.5);
+  }
+  expect(problem.column).toMatchObject({ index: 1 });
+  expect(explanation.column).toMatchObject({ index: 1 });
+  expect(left.column).toMatchObject({ index: 1 });
+  expect(right.column).toMatchObject({ index: 2 });
+  expect(left.column?.width).toBeCloseTo(left.rect.width, 0);
+  expect(right.column?.width).toBeCloseTo(right.rect.width, 0);
+  expect(Math.abs(problem.rect.x - explanation.rect.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(problem.rect.width - explanation.rect.width)).toBeLessThanOrEqual(1);
+  expect(problem.rect.width).toBeGreaterThan(left.rect.width * 1.5);
+  expect(Math.abs(left.rect.width - right.rect.width)).toBeLessThanOrEqual(1);
+  expect(right.rect.x).toBeGreaterThanOrEqual(left.rect.x + left.rect.width);
+  expect(right.rect.x + right.rect.width).toBeLessThanOrEqual(problem.rect.x + problem.rect.width + 1);
+  expect(left.page).toBe(right.page);
+
+  const pdfBytes = readFileSync(previewPdf);
+  expect(pdfBytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+  const pdf = await inspectPdf(pdfBytes, { renderPageIndices: [] });
+  expect(pdf.pageCount).toBe(output.pageCount);
+  expect(output.pngFiles).toHaveLength(output.pageCount);
+  expect(readdirSync(pngDir).sort()).toEqual(output.pngFiles.map((file) => path.basename(file)).sort());
+  for (const file of output.pngFiles) {
+    expect(readFileSync(file).subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  }
+  expect(pdf.pages[left.page - 1]?.fullText).toContain("左の段：頂点を求める。");
+  expect(pdf.pages[right.page - 1]?.fullText).toContain("右の段：解の公式を使う。");
+
+  expect(server.approveRequests).toBe(0);
+  expect(Buffer.from(shared.document.snapshot()).equals(sharedBytesBefore), "shared document bytes").toBe(true);
+  const readAfter = await runCli(["--profile", profileDir, "read", fileId], env);
+  expect(readAfter.exitCode, JSON.stringify(readAfter.output)).toBe(0);
+  expect((readAfter.output.data as { file: { revision: number } }).file.revision).toBe(revisionBefore);
+});
 
 /**
  * Loaded into the CLI with `--require`: holds it right after the first `fs.promises` call named by
