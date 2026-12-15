@@ -21,6 +21,7 @@ import { collectProblemDisplayHiddenShapeIds, isProblemDisplayFiltered, type Pro
 import { collectBlocksById, collectProblemAreaBlockLocations, isEmptyTopLevelTextFlowBlock, type ProblemAreaBlockLocation } from "@/lib/document-tree";
 import { resolveDocumentTitle } from "@/lib/document-title";
 import { createCurrentLocaleTranslator, type Translate } from "@/lib/i18n";
+import { getProblemNumberMap } from "@/lib/problem-numbering";
 import { callsTexMacro, parseTexPreamble } from "@/lib/tex-preamble";
 import { omitEmptyOutputOverlays } from "./output-overlays";
 
@@ -270,24 +271,18 @@ function buildAnswerBookContent(
     },
   ];
 
-  let nextProblemNumber = 1;
+  // Use the paper's numbering before replacing problems with answer headings.
+  // An unnumbered example still needs its solution but cannot advance the counter.
+  const numbers = getProblemNumberMap(content);
   for (const block of collectBlocksById(content).values()) {
     if (block.type !== "problem") {
       continue;
     }
 
-    const specifiedNumber = getSpecifiedProblemNumber(block);
-    const problemNumber = specifiedNumber ?? nextProblemNumber;
-    blocks.push(...problemToAnswerBlocks(block, problemNumber, profile, t));
-    nextProblemNumber = problemNumber + 1;
+    blocks.push(...problemToAnswerBlocks(block, numbers.get(block.id), profile, t));
   }
 
   return blocks;
-}
-
-function getSpecifiedProblemNumber(problem: ProblemNode): number | undefined {
-  const value = problem.numbering?.value;
-  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
 }
 
 function filterPageLayoutOverlay(
@@ -381,27 +376,30 @@ function collectVisibleBlockIds(content: readonly SigmaBlock[]): Set<string> {
 
 function problemToAnswerBlocks(
   problem: ProblemNode,
-  problemNumber: number,
+  problemNumber: number | undefined,
   profile: OutputProfile,
   t: Translate<"print">,
 ): SigmaBlock[] {
+  const suffix = problemNumber ?? "unnumbered";
   const blocks: SigmaBlock[] = [
     {
       type: "heading",
-      id: `${problem.id}_answer_problem_${problemNumber}`,
+      id: `${problem.id}_answer_problem_${suffix}`,
       level: 2,
-      children: [{ type: "text", text: t("baked.problemHeading", { number: problemNumber }) }],
+      children: [{ type: "text", text: problemNumber === undefined
+        ? t("baked.unnumberedProblemHeading")
+        : t("baked.problemHeading", { number: problemNumber }) }],
     },
   ];
 
   if (shouldRenderAnswer(profile) && problem.answer?.expected) {
     blocks.push({
       type: "paragraph",
-      id: `${problem.id}_answer_expected_${problemNumber}`,
+      id: `${problem.id}_answer_expected_${suffix}`,
       children: [
         {
           type: "mathInline",
-          id: `${problem.id}_answer_expected_math_${problemNumber}`,
+          id: `${problem.id}_answer_expected_math_${suffix}`,
           tex: problem.answer.expected,
           display: "inline",
           semanticRole: "expression",

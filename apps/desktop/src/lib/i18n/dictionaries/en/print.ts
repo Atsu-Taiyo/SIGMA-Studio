@@ -87,5 +87,6 @@ If formulas/ is present, it holds expressions requiring a native replacement (we
     answerBookTitle: "{{title}} Answer Book",
     answerHeading: "Answers",
     problemHeading: "Problem {{number}}",
+    unnumberedProblemHeading: "Unnumbered problem",
   },
 } satisfies TranslationsOf<typeof ja>;

@@ -5,6 +5,7 @@ import { createTranslator } from "@/lib/i18n";
 import { ensurePageLayout, getDefaultPageLayout, MM_TO_PX } from "@/lib/page-layout";
 import { getPrintableDocument, getShapeSelectionDocument, hidesContent, SHAPE_SELECTION_PRINT_PADDING_PX, WHITEBOARD_PRINT_PADDING_PX } from "@/lib/print-renderer";
 import { createEmptyEditorDocument } from "@/lib/blank-document";
+import { getProblemNumberMap } from "@/lib/problem-numbering";
 import type { SigmaDocument } from "@/types/sigma-doc";
 
 const profileFilteringDocument: SigmaDocument = {
@@ -197,6 +198,38 @@ describe("print renderer profile filtering", () => {
       children: [{ type: "text", text: "Problem 1" }],
     });
     expect(source).toEqual(profileFilteringDocument);
+  });
+
+  it("keeps unnumbered warm-ups and their answers without shifting the numbered questions", () => {
+    const problem = (id: string, enabled = true, value?: number) => ({
+      type: "problem" as const, id, tags: [], numbering: { enabled, value },
+      lead: [], prompt: [], hints: [],
+      solution: [{ type: "paragraph" as const, id: id + "_solution", children: [{ type: "text" as const, text: id }] }],
+    });
+    const source: SigmaDocument = { ...profileFilteringDocument, content: [
+      problem("warm_up", false), problem("first"),
+      { type: "boxBlock", id: "review", styleId: "fancybox", blocks: [
+        problem("specified", true, 7), problem("example", false, 20),
+      ] },
+      problem("last"),
+    ] };
+    for (const profile of ["student", "teacher"] as const) {
+      expect([...getProblemNumberMap(getPrintableDocument(source, profile).content)])
+        .toEqual([["first", 1], ["specified", 7], ["last", 8]]);
+    }
+    const answerBook = getPrintableDocument(source, "answerBook", createTranslator("en", "print"));
+    expect(answerBook.content.slice(1).map((block) => block.type === "heading" ? block.children[0] : block.id))
+      .toEqual([
+        { type: "text", text: "Unnumbered problem" }, "warm_up_solution",
+        { type: "text", text: "Problem 1" }, "first_solution",
+        { type: "text", text: "Problem 7" }, "specified_solution",
+        { type: "text", text: "Unnumbered problem" }, "example_solution",
+        { type: "text", text: "Problem 8" }, "last_solution",
+      ]);
+    const ids = answerBook.content.map((block) => block.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(getPrintableDocument(source, "answerBook", createTranslator("ja", "print")).content[1])
+      .toMatchObject({ children: [{ type: "text", text: "番号なしの問題" }] });
   });
 
   it("never appends comments when a stored output profile includes comments", () => {
