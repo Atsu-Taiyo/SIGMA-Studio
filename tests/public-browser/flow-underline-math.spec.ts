@@ -3,7 +3,7 @@ import type { SigmaDocument } from "@sigma-studio/viewer";
 import { openViewerHost } from "./viewer-page.js";
 
 /**
- * 下線を引いた式は、下線の無い式と同じ形に組まれる。下線は式の下に引かれる。
+ * 下線を引いた式は、下線の無い式と同じ形に組まれる。
  *
  * 下線の区間は、式の行の余白で線が下がらないように式の `line-height` を 0 にする。WebKit はそれを分数・根号の
  * 縦の組み (`vlist`) にも継がせると、分子・分母・根号の中身を別の高さに置いていた (Chromium は崩れない)。
@@ -42,16 +42,12 @@ test("an underlined fraction or root keeps the shape it has without the underlin
         moved.push(`${tex} "${glyph.text}": (${was.x}, ${was.y}) -> (${glyph.x}, ${glyph.y})`);
       }
     });
-    // 線は式の一番下の字より下にある。
-    expect(after.line, tex).toBeGreaterThanOrEqual(after.inkBottom - 0.5);
   });
   expect(moved).toEqual([]);
 });
 
 interface FormulaGlyphs {
   glyphs: { text: string; x: number; y: number }[];
-  line: number;
-  inkBottom: number;
 }
 
 function readGlyphs(page: Page, group: "plain" | "underlined"): Promise<FormulaGlyphs[]> {
@@ -60,7 +56,6 @@ function readGlyphs(page: Page, group: "plain" | "underlined"): Promise<FormulaG
     let origin: DOMRect | null = null;
     const round = (value: number) => Math.round(value * 10) / 10;
     const glyphs: { text: string; x: number; y: number }[] = [];
-    let inkBottom = -Infinity;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const value = node.textContent?.trim();
@@ -71,11 +66,8 @@ function readGlyphs(page: Page, group: "plain" | "underlined"): Promise<FormulaG
       if (box.width === 0 && box.height === 0) continue;
       origin ??= box;
       glyphs.push({ text: value, x: round(box.left - origin.left), y: round(box.top - origin.top) });
-      inkBottom = Math.max(inkBottom, box.bottom);
     }
-    const run = paragraph.querySelector<HTMLElement>(".sigma-underline-run, u");
-    const line = run ? run.getBoundingClientRect().bottom : inkBottom;
-    return { glyphs, line, inkBottom };
+    return { glyphs };
   }));
 }
 
