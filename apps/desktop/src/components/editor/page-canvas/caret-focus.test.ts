@@ -46,9 +46,9 @@ describe("a click from the shape canvas into the text", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-    delete (document as CaretDocument).caretRangeFromPoint;
+    Reflect.deleteProperty(document, "caretRangeFromPoint");
     for (const name of ["elementsFromPoint", "elementFromPoint"] as const) {
-      delete (document as Partial<Document>)[name];
+      Reflect.deleteProperty(document, name);
     }
     canvas.remove();
     text.remove();
