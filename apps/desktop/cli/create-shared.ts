@@ -5,9 +5,10 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { CollaborationHttpError } from "@/features/collaboration/client/transport";
 import { MAX_DOCUMENT_BYTES } from "@/features/collaboration/model/protocol";
-import { createCountedMarks, separateReferences } from "@/features/collaboration/model/repeated-references";
+import { isRepeatedIdError } from "@/features/collaboration/model/repeated-references";
+import { repairIdsForSharing } from "@/features/collaboration/model/shareable-ids";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
-import { stableValue, type ObjectValue } from "@/features/collaboration/model/value";
+import { isObject, stableValue, type ObjectValue, type Value } from "@/features/collaboration/model/value";
 import { createBlankDocument } from "@/lib/blank-document";
 import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
 import { getDocumentIssues, parseSigmaDocument } from "@/lib/sigma-doc-schema";
@@ -29,6 +30,34 @@ const receipt = z.object({ nodeId: z.uuid(), sharedDocumentId: z.uuid(), state: 
 const journal = z.object({ request: z.string(), operationId: z.uuid(), blank: z.unknown().optional() });
 const again = "同じトークン、引数、状態ディレクトリで再実行してください。";
 const invalid = (message: string) => new AgentCliError("INVALID_INPUT", message, "help create で題名、共有先、入力ファイルを確認してください。");
+
+// Only walk for locations when the shared model still refuses the repaired document.
+function duplicateIdError(document: ObjectValue, source: ObjectValue): AgentCliError {
+  const seen = new Map<string, string>();
+  const visit = (value: Value, original: Value, path: string): AgentCliError | undefined => {
+    if (isObject(value) && typeof value.id === "string") {
+      const first = seen.get(value.id);
+      // Both curves in a later graph may already carry that graph's prefix.
+      const id = isObject(original) && typeof original.id === "string" ? original.id : value.id;
+      if (first) return new AgentCliError("INVALID_INPUT",
+        `ID「${id}」が ${first}.id と ${path}.id で重複しています。`,
+        "参照先を確認し、重複した ID とその参照を修正してください。");
+      seen.set(value.id, path);
+    }
+    if (Array.isArray(value) && Array.isArray(original)) {
+      for (const [index, child] of value.entries()) {
+        const error = visit(child, original[index], `${path}[${index}]`);
+        if (error) return error;
+      }
+    } else if (isObject(value) && isObject(original)) {
+      for (const [key, child] of Object.entries(value)) {
+        const error = visit(child, original[key], `${path}.${key}`);
+        if (error) return error;
+      }
+    }
+  };
+  return visit(document, source, "document") ?? invalid("教材の ID が重複しています。");
+}
 
 export function assertCreationAllowed(identity: AgentIdentity) {
   if (identity.canCreate === undefined) throw new AgentCliError("AGENT_CREATION_UNSUPPORTED",
@@ -83,16 +112,20 @@ export async function createShared(client: AgentClient, identity: AgentIdentity,
     }
 
     const images = new Map<string, ReturnType<typeof parseSharedImage>>();
-    const document = await prepareSharedAssets(doc ?? parseSigmaDocument(intent.blank), async (id, image) => { images.set(id, image); })
+    const prepared = await prepareSharedAssets(doc ?? parseSigmaDocument(intent.blank), async (id, image) => { images.set(id, image); })
       .catch(() => { throw invalid("教材に埋め込んだ画像の形式と容量を確認してください。"); });
-    // Every attempt sends the same marks: the server takes one content per operation.
-    separateReferences({}, document as unknown as ObjectValue, createCountedMarks());
+    // As on desktop, repair figure IDs and references deterministically for every retry.
+    const original = prepared as unknown as ObjectValue;
+    const { document } = repairIdsForSharing(original);
     const json = JSON.stringify(document);
     if (Buffer.byteLength(json) > MAX_DOCUMENT_BYTES) throw invalid("教材が 16 MiB を超えています。");
     const replica = new SharedDocument();
     try {
       replica.initialize(JSON.parse(json) as ObjectValue, { sharedDocumentId: intent.operationId, epoch: 1 });
       if (replica.snapshot().byteLength > MAX_DOCUMENT_BYTES) throw invalid("同期データが 16 MiB を超えています。");
+    } catch (error) {
+      if (isRepeatedIdError(error)) throw duplicateIdError(document, original);
+      throw error;
     } finally { replica.destroy(); }
 
     for (let attempt = 0; ; attempt++) {
