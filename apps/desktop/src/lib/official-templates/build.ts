@@ -301,7 +301,7 @@ export function templateDocument(input: TemplateDocumentInput): SigmaDocument {
 }
 
 /** 公式テンプレートの版。中身を変えたら進める (サムネイルのキャッシュのキーになる)。 */
-export const OFFICIAL_TEMPLATE_UPDATED_AT = "2026-10-27T00:00:00.000Z";
+export const OFFICIAL_TEMPLATE_UPDATED_AT = "2026-12-15T00:00:00.000Z";
 
 export function runningRegion(blocks: RichBlock[], options: { heightMm?: number; offsetMm?: number; showOnFirstPage?: boolean } = {}) {
   return {
