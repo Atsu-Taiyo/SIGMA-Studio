@@ -871,7 +871,9 @@ test("preview --inspect reports measured geometry for a full-width B5 problem wi
     expect(block, `inspection block ${id}`).toBeDefined();
     return block!;
   };
-  const problem = blockOf("b5_problem");
+  // The paged surface marks a problem's areas with data-problem-id, not data-sigma-doc-id, so the
+  // inspection measures the problem through the paragraphs inside it: here its prompt.
+  const problem = blockOf("b5_prompt");
   const explanation = blockOf("b5_explanation");
   const left = blockOf("b5_left_0");
   const right = blockOf("b5_right_0");
