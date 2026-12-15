@@ -305,6 +305,8 @@ const SIGMA_CLI_OPTIONS = {
   "draft-out": { type: "string" },
   pdf: { type: "string" },
   "png-dir": { type: "string" },
+  recursive: { type: "boolean" },
+  scope: { type: "string" },
   "output-profile": { type: "string" },
   "allow-stale": { type: "boolean" },
   json: { type: "boolean" },
