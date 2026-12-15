@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -110,6 +113,45 @@ describe("SigmaDocViewer", () => {
     expect(svg?.textContent).toBe("H3COH");
     expect(svg?.querySelectorAll("line")).toHaveLength(1);
     expect(document).toEqual(before);
+  });
+
+  it("leaves the editor's guides off the page: unfilled formula slots and the 3D placeholder", async () => {
+    const document = createDocument({ bodyText: "GUIDES" });
+    document.content.push({
+      type: "paragraph",
+      id: "formulas",
+      children: [
+        { type: "mathInline", id: "m_template", tex: String.raw`\frac{\placeholder{}}{\placeholder{}}`, display: "inline" },
+        { type: "mathInline", id: "m_authored", tex: String.raw`x=\square`, display: "inline" },
+      ],
+    });
+    document.pageLayout = {
+      preset: "A4", orientation: "portrait", pageSize: { widthMm: 210, heightMm: 297 },
+      marginsMm: { top: 20, right: 20, bottom: 20, left: 20 },
+      flow: { type: "columns", columnCount: 1, columnGapMm: 8 },
+      overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [{
+        id: "shape_graph3d",
+        type: "graph3dShape",
+        x: 20,
+        y: 300,
+        // 絵がまだ作られていない図 (previewAssetId が無い)。
+        props: { w: 320, h: 220, spec: createGraph3DSpec() },
+      }] } },
+    };
+
+    const { container } = await renderViewer(<SigmaDocViewer document={document} />);
+    const page = container.querySelector(".print-a4-page")!;
+    // 3D グラフは仮の「3D」ではなく、図そのものを描く。
+    expect(page.querySelector(".print-page-overlay-layer text")).toBeNull();
+    const figure = page.querySelector('.print-page-overlay-layer svg svg[x="20"][y="300"]');
+    expect(figure?.querySelectorAll("path, polygon").length).toBeGreaterThan(50);
+    // 未記入の欄だけに印が付き、styles.css がその印を隠す。著者の書いた \square には付かない。
+    const template = page.querySelector('[data-tex*="placeholder"]')!;
+    const authored = page.querySelector('[data-tex*="square"]')!;
+    expect(template.querySelectorAll(".sigma-math-empty-slot")).toHaveLength(2);
+    expect(authored.querySelector(".sigma-math-empty-slot")).toBeNull();
+    expect(readFileSync(path.join(import.meta.dirname, "styles.css"), "utf8"))
+      .toMatch(/\.sigma-viewer \.sigma-math-empty-slot \{\s*visibility: hidden;\s*\}/);
   });
 
   it("renders an accessible fallback and reports an invalid SigmaDoc", async () => {

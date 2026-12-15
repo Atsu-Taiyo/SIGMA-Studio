@@ -506,6 +506,7 @@ export function SigmaDocPrintSurface({
           viewportPaddingPx: 0,
           referenceScope,
           idPrefix: `${surfaceId}-page-${page.number}-`,
+          printed: true,
         };
         const backgroundSvg = pageOverlay
           ? exportOverlaySvg(pageOverlay.shapes, pageOverlay.assets, pageSize, { ...pageSvgOptions, stackLayer: "background" })
