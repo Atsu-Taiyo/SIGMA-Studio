@@ -100,6 +100,17 @@ describe("createListMarkerTypographyDecorations", () => {
     expect(markerDecorations(doc)[0].attrs.style).toBe("--sigma-doc-list-marker-font-size: 18pt");
   });
 
+  it("takes the family of the first text after a leading formula", () => {
+    const doc = docWithList([listItem([
+      { tex: "P", fontFamily: '"Yu Gothic", sans-serif', fontSize: 18 },
+      { text: " が", fontFamily: '"Yu Mincho", serif' },
+    ])]);
+
+    expect(markerDecorations(doc)[0].attrs.style).toBe(
+      '--sigma-doc-list-marker-font-family: "Yu Mincho", serif; --sigma-doc-list-marker-font-size: 18pt',
+    );
+  });
+
   it("leaves an item without styling alone", () => {
     expect(markerDecorations(docWithList([listItem([{ text: "いち" }])]))).toEqual([]);
     expect(markerDecorations(docWithList([listItem([])]))).toEqual([]);
@@ -235,6 +246,11 @@ describe("editing and static projections agree on the first run", () => {
     ["数式で始まる項目", [
       { type: "mathInline", id: "m_1", tex: "x^2", display: "inline", fontFamily: "serif", fontSize: 18 },
       { type: "text", text: " いち" },
+    ]],
+    ["数式で始まり、書体付きの文字が続く項目", [
+      { type: "mathInline", id: "m_1", tex: "x^2", display: "inline", fontSize: 18 },
+      { type: "mathInline", id: "m_2", tex: "y", display: "inline", fontFamily: "monospace" },
+      { type: "text", text: " いち", fontFamily: '"Yu Mincho", serif' },
     ]],
     ["空の項目", []],
   ];
