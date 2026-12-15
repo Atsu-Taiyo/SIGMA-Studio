@@ -7,12 +7,13 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
 // @ts-expect-error -- opentype.js ships no types.
 import * as opentype from "opentype.js";
 import { toBase64 } from "@/features/collaboration/model/protocol";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
-import type { InlineNode, ParagraphNode, SigmaDocument } from "@/features/document";
+import type { InlineNode, OverlayShape, ParagraphNode, SigmaDocument } from "@/features/document";
 import { editingGuidesMaterial, EMPTY_TITLES_SPAN_PX, emptyTitlesSpan, FIGURE_LABELS, GUIDE_WORDS } from "../electron/pdf-editing-guides.fixture";
 import { b4TwoColumnMaterial } from "../electron/pdf-output-regression.fixture";
 import { denseGraph3DSpec, graph3DMaterial } from "../electron/pdf-dense-graph3d.fixture";
@@ -367,6 +368,53 @@ function worksheet(pages: number): SigmaDocument {
     },
   };
 }
+
+test("a 360px flow preview applies the paper profile to both problem text and anchored figures", async () => {
+  const doc = worksheet(1);
+  const file = path.join(directory, "flow.sigma");
+  // Unique inks let the test read the PNG itself, not the requested profile or pre-render text.
+  const prompt = "#008000", solution = "#ff0000", promptFigure = "#0000ff", solutionFigure = "#ff00ff";
+  const marker = (id: string, color: string) =>
+    paragraph(id, [{ type: "text", text: id, color, fontSize: 16, marks: ["bold"] }]);
+  doc.content = [{
+    id: "exercise", type: "problem", tags: [], lead: [], hints: [],
+    prompt: [marker("PROMPT_ONLY", prompt)], solution: [marker("SOLUTION_ONLY", solution)],
+  }];
+  const figure = (id: string, blockId: string, color: string): OverlayShape => ({
+    type: "geo", id, x: 12, y: 72, anchor: { type: "block", blockId, dx: 12, dy: 42 },
+    props: { geo: "rectangle", w: 90, h: 28, color, fillColor: color, fill: "solid", labelColor: color, size: "m", dash: "solid" },
+  });
+  doc.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [
+    figure("prompt-image", "PROMPT_ONLY", promptFigure), figure("solution-image", "SOLUTION_ONLY", solutionFigure),
+  ] } };
+  const original = JSON.stringify(doc);
+  writeFileSync(file, original);
+  let revision: number | undefined;
+  for (const profile of ["teacher", "student", "answerBook"]) {
+    const pngDir = path.join(directory, profile);
+    const result = await runCli(["local", "preview", file, "--flow-width", "360", "--png-dir", pngDir, "--output-profile", profile], env);
+    const png = path.join(pngDir, "page-1.png");
+    expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true, data: {
+      flowWidth: 360, outputProfile: profile, file: { revision: revision ?? expect.any(Number) }, pngFiles: [png],
+    } } });
+    revision = (result.output.data!.file as { revision: number }).revision;
+    const image = await loadImage(png);
+    expect(image.width).toBe(360);
+    const context = createCanvas(image.width, image.height).getContext("2d");
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, image.width, image.height);
+    const hasInk = (color: string) => {
+      const rgb = parseInt(color.slice(1), 16);
+      for (let i = 0; i < data.length; i += 4) {
+        if (((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]) === rgb && data[i + 3] === 255) return true;
+      }
+      return false;
+    };
+    for (const ink of [prompt, promptFigure]) expect(hasInk(ink), profile + ink).toBe(profile !== "answerBook");
+    for (const ink of [solution, solutionFigure]) expect(hasInk(ink), profile + ink).toBe(profile !== "student");
+  }
+  expect(readFileSync(file, "utf8")).toBe(original);
+});
 
 test("readable text keeps its typeface and missing glyphs only warn on paper and PDF", async () => {
   const file = path.join(directory, "font.sigma");

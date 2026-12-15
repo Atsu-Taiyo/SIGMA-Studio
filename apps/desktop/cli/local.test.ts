@@ -33,6 +33,23 @@ afterEach(async () => {
   expect(requests).toBe(0);
 });
 
+it("explains flow-only constraints before starting a paper export", async () => {
+  const render = vi.spyOn(preview, "renderDocumentPreview");
+  for (const options of [
+    [], ["--png-dir", "mobile", "--pdf", "paper.pdf"], ["--png-dir", "mobile", "--compare-dir", "old"],
+  ]) {
+    await expect(local("preview", file, "--flow-width", "360", "--output-profile", "student", ...options))
+      .rejects.toMatchObject({ code: "INVALID_INPUT", message: expect.stringContaining("--png-dir"),
+        nextAction: expect.stringContaining("--output-profile student") });
+  }
+  for (const width of ["239", "4097", "360.5", "abc"]) {
+    await expect(local("preview", file, "--flow-width", width, "--png-dir", "mobile"))
+      .rejects.toMatchObject({ code: "INVALID_INPUT", message: expect.stringContaining("240〜4096") });
+  }
+  expect(render).not.toHaveBeenCalled();
+  render.mockRestore();
+});
+
 it("accepts the bundled skill's first problem on a new document", async () => {
   const start = (await readSkill()).split("## 手元の .sigma")[0];
   expect(start.split("\n").slice(0, 45).join("\n")).toMatch(/targetId[\s\S]+spaceAfterPx[\s\S]+local fit[\s\S]+local check[\s\S]+画像/);
