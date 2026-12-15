@@ -315,8 +315,9 @@ export function sharedTools(
 
         note = readFormattingNote(result);
         await captureSharedProposal(library.profile, proposal, base.document, async () => true);
+        const { proposalId } = proposal;
         await guardSharedEditStorageWrite(PRE_SUBMIT_STORAGE, () => durableWrite(
-          intentFile, JSON.stringify({ proposalId: proposal.proposalId, epoch: base.epoch, note } satisfies Intent),
+          intentFile, JSON.stringify({ proposalId, epoch: base.epoch, note } satisfies Intent),
         ));
         ({ operation, operationId } = await loadOperation(proposal));
         if (operation?.phase === "applied") {
