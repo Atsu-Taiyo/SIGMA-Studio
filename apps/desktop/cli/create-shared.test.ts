@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -121,6 +121,49 @@ it("creates a material that refers to one shared material twice, and sends the s
   expect((sent[0] as { document: SigmaDocument }).document.content).toEqual([{ type: "paragraph", id: "p", children: [
     { type: "text", text: "鉄則1", reference }, { type: "text", text: "と" }, { type: "text", text: "鉄則1", reference: { ...reference, id: `${reference.id}#2` } },
   ] }]);
+});
+
+describe("create --from with repeated curve IDs", () => {
+  const graph = (id: string, ...expressions: string[]) => ({
+    id, type: "graph2dShape", x: 10, y: 20, props: { w: 360, h: 240, boundsMode: "plot", spec: {
+      kind: "cartesian", title: "", width: 300, height: 200, viewBox: { xMin: "-5", xMax: "5", yMin: "-5", yMax: "5" },
+      axes: { grid: false }, curves: expressions.map(expr => ({ id: "curve1", color: "#111111", expr })),
+    } },
+  });
+  const source = async (...shapes: ReturnType<typeof graph>[]) => {
+    const document = createBlankDocument("グラフ");
+    const file = path.join(directory, "graphs.sigma");
+    const original = JSON.stringify({ ...document, pageLayout: { ...document.pageLayout, overlay: { overlaySnapshot: { version: 1, shapes, assets: {} } } } });
+    await writeFile(file, original);
+    return { file, original, create: () => runSigma(["--state-dir", directory, "create", "グラフ", "--from", file]) };
+  };
+
+  it("renumbers across graphs consistently on retry and leaves the source file alone", async () => {
+    const { create, file, original } = await source(graph("first", "x"), graph("second", "x^2"));
+    const sent: unknown[] = [];
+    handle = (route, body) => {
+      if (route === "/documents") return reply({ nodeId, sharedDocumentId, state: "initializing" });
+      sent.push(body);
+      return reply({ seq: 0 });
+    };
+    await create();
+    await create();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+    expect(sent[0]).toMatchObject({ document: { pageLayout: { overlay: { overlaySnapshot: { shapes: [
+      { id: "first", props: { spec: { curves: [{ id: "curve1", expr: "x" }] } } },
+      { id: "second", props: { spec: { curves: [{ id: "second_curve1", expr: "x^2" }] } } },
+    ] } } } } });
+    expect(await readFile(file, "utf8")).toBe(original);
+  });
+
+  it("locates ambiguous IDs in one graph before reserving a document", async () => {
+    const { create } = await source(graph("first", "x"), graph("second", "x", "x^2"));
+    await expect(create()).rejects.toMatchObject({
+      code: "INVALID_INPUT", message: expect.stringMatching(/「curve1」.*shapes\[1\].*curves\[0\].*curves\[1\].*重複/u),
+    });
+    expect(routes).not.toContain("/documents");
+  });
 });
 
 it("uploads embedded images before initialization and preserves their references", async () => {
