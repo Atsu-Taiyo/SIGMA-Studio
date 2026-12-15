@@ -57,3 +57,35 @@ it("estimates the extra space below a drawing for the following line", () => {
     page: 1, code: "overlap", id: "figure", otherId: "next", additionalSpacePx: 26,
   });
 });
+
+it("measures a graph with its tick numbers, and reports the problem frame edge they cross", () => {
+  const surface = document.createElement("div");
+  surface.innerHTML = `<div class="paged-surface-pages"><div class="paged-surface-page-slot"><div class="paged-surface-page">
+    <section class="print-problem-area with-frame" data-sigma-doc-id="problem" data-problem-source-id="problem"></section>
+    <section class="print-problem-area with-frame" data-problem-source-id="problem"></section>
+    <div class="overlay-shape overlay-shape-graph2dShape" data-overlay-shape-id="graph" style="left:52px;top:120px">
+      <svg class="graph2d-svg"><foreignObject class="graph2d-tex-label" id="tick"></foreignObject></svg>
+    </div></div></div></div>`;
+  let tick = new DOMRect(36, 150, 20, 16);
+  const frames = [new DOMRect(50, 20, 300, 100), new DOMRect(50, 120, 300, 200)];
+  for (const node of surface.querySelectorAll("*")) {
+    node.getBoundingClientRect = () => node.matches(".paged-surface-page") ? new DOMRect(0, 0, 400, 600)
+      : node.matches("section") ? frames[[...surface.querySelectorAll("section")].indexOf(node as HTMLElement)]
+      : node.matches(".overlay-shape") ? new DOMRect(60, 130, 200, 120)
+      : node.matches("#tick") ? tick : new DOMRect(0, 0, 0, 0);
+  }
+  const { issues, shapes } = inspectSurface(surface, []);
+  // The two areas of one frame are one rectangle, so the shared edge between them is not crossed.
+  expect(issues).toEqual([{ page: 1, code: "overflow", id: "graph", otherId: "problem", directions: ["left"] }]);
+  expect(shapes).toEqual([{ page: 1, id: "graph", x: 52, y: 120, left: 36, right: 260, top: 130 }]);
+
+  // Labels with room inside the frame pass.
+  tick = new DOMRect(62, 150, 20, 16);
+  expect(inspectSurface(surface, []).issues).toEqual([]);
+
+  // A graph whose plot is centred outside the frame was put there on purpose.
+  tick = new DOMRect(36, 150, 20, 16);
+  frames[0] = new DOMRect(200, 20, 150, 100);
+  frames[1] = new DOMRect(200, 120, 150, 200);
+  expect(inspectSurface(surface, []).issues).toEqual([]);
+});

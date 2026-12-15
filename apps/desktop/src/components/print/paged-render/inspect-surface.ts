@@ -5,6 +5,10 @@ export interface SurfaceIssue {
   id: string | null;
   otherId?: string;
   message?: string;
+  /** A table cell whose content is cut off, counted from 0 in the table's rows and cells as drawn. */
+  cell?: { row: number; column: number };
+  /** The edges of the cell or frame the content crosses. */
+  directions?: Array<"top" | "right" | "bottom" | "left">;
 }
 
 export interface SurfaceInspection {
@@ -29,12 +33,22 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
     const number = index + 1;
     const visible = (r: DOMRect) => r.width > 0 && r.height > 0 && r.bottom > sheet.top && r.top < sheet.bottom;
     const inside = (r: DOMRect, box: DOMRect) => r.left >= box.left - 1 && r.right <= box.right + 1;
-    function issue(code: SurfaceIssue["code"], id: string | null, otherId?: string, additionalSpacePx?: number) {
-      const key = JSON.stringify([number, code, id, otherId]);
+    function issue(code: SurfaceIssue["code"], id: string | null, otherId?: string, additionalSpacePx?: number,
+      where?: Pick<SurfaceIssue, "cell" | "directions">) {
+      const key = JSON.stringify([number, code, id, otherId, where?.cell]);
       if (reported.has(key)) return;
       reported.add(key);
-      result.issues.push({ code, id, page: number, ...(otherId ? { otherId } : {}), ...(additionalSpacePx ? { additionalSpacePx } : {}) });
+      result.issues.push({ code, id, page: number, ...(otherId ? { otherId } : {}), ...(additionalSpacePx ? { additionalSpacePx } : {}), ...where });
     }
+    // Which edges of `box` the rectangle `r` crosses, if any.
+    const crossed = (r: DOMRect, box: DOMRect) => {
+      const edges: NonNullable<SurfaceIssue["directions"]> = [];
+      if (r.top < box.top - 1) edges.push("top");
+      if (r.right > box.right + 1) edges.push("right");
+      if (r.bottom > box.bottom + 1) edges.push("bottom");
+      if (r.left < box.left - 1) edges.push("left");
+      return edges;
+    };
     type Box = { id: string; r: DOMRect; drawing?: boolean };
     const boxes: Box[] = [];
     const idOf = (node: Element) => node.closest<HTMLElement>(shape)?.dataset.overlayShapeId ?? node.closest<HTMLElement>(block)?.dataset.sigmaDocId ?? null;
@@ -75,10 +89,41 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
         boxes.push({ id, r: line });
       }
     }
+    // A problem frame drawn over several areas on this page is one rectangle.
+    const frames = new Map<string, DOMRect>();
+    if (!flow) {
+      for (const area of page.querySelectorAll<HTMLElement>(".print-problem-area.with-frame")) {
+        const r = area.getBoundingClientRect();
+        const id = area.dataset.problemSourceId ?? area.dataset.sigmaDocId;
+        if (!id || !visible(r)) continue;
+        const known = frames.get(id);
+        frames.set(id, known ? new DOMRect(Math.min(known.left, r.left), Math.min(known.top, r.top),
+          Math.max(known.right, r.right) - Math.min(known.left, r.left), Math.max(known.bottom, r.bottom) - Math.min(known.top, r.top)) : r);
+      }
+    }
     for (const node of page.querySelectorAll<HTMLElement>(flow ? ".sigma-doc-flow-figure" : shape)) {
-      const r = node.getBoundingClientRect();
-      if (!visible(r)) continue;
+      const plot = node.getBoundingClientRect();
+      if (!visible(plot)) continue;
+      // A graph's tick numbers and axis labels are drawn outside its plot (the SVG does not clip
+      // them), so the space the graph takes on paper is the plot and its labels together.
+      let r = plot;
+      for (const label of node.querySelectorAll(".graph2d-tex-label,.graph2d-svg text")) {
+        const l = label.getBoundingClientRect();
+        if (!(l.width > 0 && l.height > 0)) continue;
+        const left = Math.min(r.left, l.left), top = Math.min(r.top, l.top);
+        r = new DOMRect(left, top, Math.max(r.right, l.right) - left, Math.max(r.bottom, l.bottom) - top);
+      }
       const id = node.dataset.overlayShapeId ?? node.dataset.sigmaDocFlowFigure ?? idOf(node) ?? node.id;
+      // A drawing placed in a problem frame keeps its labels inside it. One whose plot is centred
+      // outside the frame was put there on purpose, and only its overlaps are reported.
+      if (r !== plot) {
+        const cx = (plot.left + plot.right) / 2, cy = (plot.top + plot.bottom) / 2;
+        for (const [frameId, frame] of frames) {
+          if (cx < frame.left || cx > frame.right || cy < frame.top || cy > frame.bottom) continue;
+          const directions = crossed(r, frame);
+          if (directions.length) issue("overflow", id, frameId, undefined, { directions });
+        }
+      }
       if (!flow) result.shapes.push({
         id, page: number, x: parseFloat(node.style.left), y: parseFloat(node.style.top),
         top: r.top - sheet.top, left: r.left - sheet.left, right: r.right - sheet.left,
