@@ -566,6 +566,7 @@ export const prompt = {
       draftInsertTable3: "表を挿入しました。",
       draftInsertTable4: "増減表を挿入しました。",
       draftInsertTable5: "表を挿入しました。",
+      tableTrackMismatch: "幅・高さだけの更新では既存の行数・列数とID順を保ってください。表を組み替えるにはcellsで内容を指定してください。",
       applyAiTableCellPatches1: "cellPatches: セル(row:{{p0}}, col:{{p1}})にcontentが指定されていません。空にする場合はnullまたは空文字を明示してください。",
       applyAiTableCellPatches2: "cellPatches: 指定したセル(row:{{p0}}, col:{{p1}})は表の範囲外です。行数={{p2}}, 列数={{p3}}。",
       applyAiTableCellPatches3: "cellPatches: 指定したセル(row:{{p0}}, col:{{p1}})は結合セルに含まれているため個別に更新できません。",

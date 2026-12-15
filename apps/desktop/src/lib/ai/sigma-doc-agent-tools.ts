@@ -1798,6 +1798,37 @@ function draftInsertTable(session: SigmaDocAgentSession, rawArgs: Record<string,
  */
 export function createTableSpecFromAiToolArgs(rawArgs: Record<string, unknown>, baseTable?: SigmaTableSpec, discardFormatting?: boolean): SigmaTableSpec {
   const args = DraftInsertTableArgsSchema.parse(rawArgs);
+  // Both local/desktop MCP and WebMCP route track edits here. Track metadata does not
+  // supply a cell matrix, even when the caller repeats kind:"variation" or the IDs.
+  if (baseTable && (args.columns || args.rows) && !args.table && !args.cells &&
+      !args.rows?.some(row => row.cells !== undefined || row.label !== undefined) &&
+      !hasVariationTableSemanticArgs(args) && args.variableLabel === undefined &&
+      args.derivativeLabel === undefined && args.functionLabel === undefined &&
+      args.leftEndpoint === undefined && args.rightEndpoint === undefined && args.endpointValues === undefined) {
+    const { columns, rows } = args;
+    // Cells (including merged cells) and grid line overrides refer to the existing IDs.
+    // Never guess whether a change in length/order was meant to replace or move them.
+    for (const [edits, tracks] of [[columns, baseTable.columns], [rows, baseTable.rows]] as const) {
+      if (edits && (edits.length !== tracks.length ||
+          edits.some((edit, i) => edit.id !== undefined && edit.id !== tracks[i]?.id))) {
+        throw new Error(tv("tools.tableTrackMismatch"));
+      }
+    }
+    const table = mergeAiTableStyle(baseTable, args);
+    return {
+      ...table,
+      columns: table.columns.map((column, i) => ({
+        ...column,
+        ...(columns?.[i]?.width === undefined ? {} : { width: normalizeTableTrackSize(columns[i].width, column.width) }),
+        ...(columns?.[i]?.role === undefined ? {} : { role: normalizeTableColumnRole(columns[i].role, table.kind, i) }),
+      })),
+      rows: table.rows.map((row, i) => ({
+        ...row,
+        ...(rows?.[i]?.height === undefined ? {} : { height: normalizeTableTrackSize(rows[i].height, row.height) }),
+        ...(rows?.[i]?.role === undefined ? {} : { role: normalizeTableRowRole(rows[i].role, table.kind, i) }),
+      })),
+    };
+  }
   const isVariationTemplateRequest = args.kind === "variation" && !args.table && !args.cells && !args.rows;
   const isSemanticVariationTable = !args.table && (isVariationTemplateRequest || hasVariationTableSemanticArgs(args));
   const table = args.table ?? (isSemanticVariationTable

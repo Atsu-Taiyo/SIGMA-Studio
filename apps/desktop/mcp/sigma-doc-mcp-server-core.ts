@@ -460,7 +460,7 @@ const TableCellPatchInputSchema = z.object({
   content: TableCellContentInputSchema.describe("差し替えるセル内容。文字列/数値、または{text,tex,style,...}。空にする場合はnullまたは空文字を明示します。"),
 }).strict();
 const TableCellPatchesInputSchema = z.array(TableCellPatchInputSchema).min(1).max(48)
-  .describe("既存表の特定セルだけを書き換えます。列幅・行高さ・grid・defaultCellStyle・他のセルは変更しません。cells/rows/columnsと同時に指定した場合は、その内容で表全体を再構成した後にこのcellPatchesを適用します。");
+  .describe("既存表の特定セルだけを書き換えます。列幅・行高さ・grid・defaultCellStyle・他のセルは変更しません。列幅・行高さや表の内容も指定した場合は、その更新後にcellPatchesを適用します。");
 const VariationValueSchema = z.union([z.string(), z.number(), z.null()]);
 const TableContentToolInputSchema = {
   w: z.number().positive().optional(),
@@ -5105,7 +5105,7 @@ registerTool(
   "update_table",
   {
     title: "既存表を更新",
-    description: "既存tableShapeを部分更新します。1セルだけの書き換えはcellPatchesを使ってください(他のセルと書式は変わりません)。cells/rows/columns等で内容を再構成すると全セルを作り直すため、利用者がセルごとに付けた塗り・揃えなどは渡した内容に置き換わります。列幅(width)・行高さ(height)・grid・defaultCellStyleのうち明示しなかったものは既存表の値を引き継ぎます。位置・anchor・shapeIdは常に保持します。w/hだけを指定した場合はサイズだけを変更します。",
+    description: "既存tableShapeを部分更新します。1セルだけの書き換えはcellPatchesを使ってください(他のセルと書式は変わりません)。columnsの幅やrowsの高さだけを変更する場合は、既存表と同じ数・順に並べ、変更しない列・行は{}にします。セルと書式は保持します。cells、内容付きrows、増減表の値で内容を再構成すると全セルを作り直すため、利用者がセルごとに付けた塗り・揃えなどは渡した内容に置き換わります。列幅(width)・行高さ(height)・grid・defaultCellStyleのうち明示しなかったものは既存表の値を引き継ぎます。位置・anchor・shapeIdは常に保持します。w/hだけを指定した場合はサイズだけを変更します。",
     inputSchema: {
       fileId: z.string().min(1),
       shapeId: z.string().min(1),
@@ -5120,9 +5120,7 @@ registerTool(
   },
   async ({ fileId, shapeId, writeMode, expectedRevision, runId, sourceReferences, cellPatches, discardFormatting, ...tableArgs }) => withToolErrorHandling(async () => {
     validateTableToolArgs(tableArgs);
-    // 「内容」= cells/rows/columns または増減表のsemantic args。これらが1つでもあれば表全体を
-    // 再構成する。grid/defaultCellStyle/kind だけ(=style)の場合に再構成すると、空マトリクスから
-    // 1×1の空表が組まれて既存セルが消えるため、再構成せず既存tableへ差分マージする。
+    // 行・列の寸法だけの指定と内容の再構成は、WebMCPと共通のcreateTableSpecFromAiToolArgsで区別する。
     const CONTENT_ARG_KEYS = [
       "cells", "rows", "columns",
       "variableLabel", "derivativeLabel", "functionLabel",
@@ -5152,8 +5150,7 @@ registerTool(
           throw new Error(`update_tableの対象はtableShapeです。実際の種別: ${shape.type}`);
         }
         // 優先順位:
-        // 1. 内容(cells/rows/columns/semantic args)がある → 既存tableをbaseに全体再構成
-        //    (未指定の列幅/行高さ/grid/defaultCellStyleは既存値を継承)。
+        // 1. rows/columnsの書式だけなら既存表を部分更新。内容があれば既存tableをbaseに再構成。
         // 2. styleだけ(grid/defaultCellStyle/kind) → 再構成せず既存tableへ差分マージ
         //    (columns/rows/cellsは完全保持。空表への崩壊を防ぐ)。
         // 3. どちらも無い(cellPatches-only / w/h-only) → 既存tableをそのまま使う。
