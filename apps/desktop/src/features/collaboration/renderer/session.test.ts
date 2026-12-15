@@ -1131,3 +1131,54 @@ it.each(NEAR_LIMIT_EDITS)("sends $name, and no repair of a lost shape that does 
     server.destroy();
   }
 }, 180_000);
+
+describe("a drag saved on its way (item 404)", () => {
+  const square = {
+    id: "square", type: "geo", x: 10, y: 10, rotation: 0,
+    props: { w: 40, h: 20, geo: "rectangle", fill: "none", color: "#111111", labelColor: "#111111", dash: "solid", size: "s" },
+  } as const;
+  function open() {
+    const document = createBlankDocument();
+    document.pageLayout = { ...document.pageLayout!, overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [square] } } };
+    const peer = new SharedDocument();
+    peer.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+    const session = new RendererDocumentSession(
+      { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(peer.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
+      { update: vi.fn(async () => {}), presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+    );
+    sessions.push(session);
+    peer.destroy();
+    return session;
+  }
+  const width = (document: SigmaDocument | null) => (document?.pageLayout?.overlay?.overlaySnapshot?.shapes[0] as { props: { w: number } } | undefined)?.props.w;
+  function resize(session: RendererDocumentSession, w: number, historyGroup?: string) {
+    const before = session.project();
+    const after = structuredClone(before);
+    (after.pageLayout!.overlay!.overlaySnapshot!.shapes[0] as { props: { w: number } }).props.w = w;
+    session.change(before, after, historyGroup ? { historyGroup } : {});
+  }
+
+  // Longer than the shared undo's capture window (500ms). Yjs reads the clock it had when loaded: fake timers do not move it.
+  const rest = () => new Promise((resolve) => setTimeout(resolve, 600));
+
+  it("is one step of undo, however long it rested between its saves", async () => {
+    const session = open();
+    resize(session, 60, "overlay_drag_history_one");
+    await rest();
+    resize(session, 80, "overlay_drag_history_one");
+    expect(width(session.restore("undo"))).toBe(40);
+    expect(width(session.restore("redo"))).toBe(80);
+  });
+
+  it("leaves another group, and a change without one, steps of their own", async () => {
+    const session = open();
+    resize(session, 60, "overlay_drag_history_one");
+    await rest();
+    resize(session, 80, "overlay_drag_history_two");
+    await rest();
+    resize(session, 100);
+    expect(width(session.restore("undo"))).toBe(80);
+    expect(width(session.restore("undo"))).toBe(60);
+    expect(width(session.restore("undo"))).toBe(40);
+  });
+});

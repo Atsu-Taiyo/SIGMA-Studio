@@ -131,6 +131,7 @@ import { VersionHistoryPanel, type VersionHistorySelection } from "@/components/
 import { WindowCloseSaveDialog } from "@/components/editor/WindowCloseSaveDialog";
 import { type WorkspacePaneHandoff,type WorkspacePaneView } from "@/components/editor/WorkspaceTabGroupGrid";
 import { WorkspaceTabStrip } from "@/components/editor/WorkspaceTabStrip";
+import { isOverlayDragHistoryGroup } from "./overlay-canvas/drag-history-group";
 import { OverlayImagePreviewContext } from "./overlay-canvas/image-preview-context";
 import { useTikzEditor } from "./tikz/use-tikz-editor";
 import { chemicalPayload } from "./chemistry/insertion";
@@ -2313,6 +2314,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     if (session) {
       const written = writeToSession(session, current, next, {
         derived: followPictures !== null,
+        ...(isOverlayDragHistoryGroup(options?.historyGroup) ? { historyGroup: options.historyGroup } : {}),
         report: documentWriteReport,
         // What follows from an edit by itself (`coalesce`) is nothing that the user entered.
         announce: options?.coalesce ? undefined : (message) => {

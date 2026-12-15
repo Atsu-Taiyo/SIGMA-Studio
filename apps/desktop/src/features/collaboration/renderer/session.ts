@@ -55,6 +55,8 @@ const EMPTY_ROSTER: PresenceParticipant[] = [];
 
 /** Where an undo step keeps the 3D figures it changed, for `writeInStepOf`. */
 const STEP_FIGURES = "figures";
+/** The history group a step was written with (`DocumentSession.change`). */
+const STEP_GROUP = "historyGroup";
 type Step = Y.UndoManager["undoStack"][number];
 const readStepFigures = (step: Step | null | undefined) => (step?.meta.get(STEP_FIGURES) ?? []) as string[];
 /** Makes what `written` did a part of `step`. */
@@ -267,7 +269,7 @@ export class RendererDocumentSession implements DocumentSession {
     return this.projection;
   }
   /** Writes all of the change, or throws and leaves the document, what is sent and the undo steps as they were (MISS.md R39). */
-  change(before: SigmaDocument, after: SigmaDocument, { derived = false }: { derived?: boolean } = {}): SigmaDocument {
+  change(before: SigmaDocument, after: SigmaDocument, { derived = false, historyGroup }: { derived?: boolean; historyGroup?: string } = {}): SigmaDocument {
     if (!this.writable) throw new Error("READ_ONLY");
     if (hasUnsupportedFigures(after)) {
       throw new DocumentChangeRefused(createCurrentLocaleTranslator("chrome")("collaboration.chemicalStructureUnsupported"));
@@ -275,7 +277,7 @@ export class RendererDocumentSession implements DocumentSession {
     const { selection } = this;
     const addedAssetIds: string[] = [];
     try {
-      return this.writeChange(before, after, derived, addedAssetIds);
+      return this.writeChange(before, after, derived, addedAssetIds, historyGroup);
     } catch (error) {
       // An image that stays known here passes for one the others can get, and is not sent the next time.
       for (const assetId of addedAssetIds) {
@@ -286,7 +288,7 @@ export class RendererDocumentSession implements DocumentSession {
       throw error;
     }
   }
-  private writeChange(before: SigmaDocument, after: SigmaDocument, derived: boolean, addedAssetIds: string[]): SigmaDocument {
+  private writeChange(before: SigmaDocument, after: SigmaDocument, derived: boolean, addedAssetIds: string[], historyGroup?: string): SigmaDocument {
     const next = JSON.parse(JSON.stringify(after)) as ObjectValue;
     const assets: (() => Promise<unknown>)[] = [];
     const visit = (value: unknown): void => {
@@ -353,6 +355,7 @@ export class RendererDocumentSession implements DocumentSession {
     const isWritten = isWrittenAfter(vector);
     this.writeWhole(vector, () => {
       if (derived) this.writeInStepOf(figures, write);
+      else if (historyGroup) this.writeInGroup(historyGroup, write);
       else write();
       // Text put at the start of a formatted part of a reference stays a run of its own, with the same reference.
       this.separateMergedReferences((character) => !isWritten(character), this.keepInStep);
@@ -376,6 +379,21 @@ export class RendererDocumentSession implements DocumentSession {
       });
     }
     return this.project();
+  }
+  /**
+   * Writes a change of a history group: into the last step when that step was written with the same group (a drag
+   * saved on its way, however long it rested), else as a step that carries the group.
+   */
+  private writeInGroup(group: string, write: () => void): void {
+    const last = this.undo.undoStack.at(-1);
+    if (last?.meta.get(STEP_GROUP) === group) {
+      this.writeApart(write, (written) => joinStep(last, written));
+      return;
+    }
+    const { lastChange } = this.undo;
+    write();
+    // Nothing written leaves no step of the group: a step from before must not take in the group's next change.
+    if (this.undo.lastChange !== lastChange) this.undo.undoStack.at(-1)?.meta.set(STEP_GROUP, group);
   }
   private noteStepFigures(figures: string[]): void {
     const step = this.undo.undoStack.at(-1);
