@@ -24,6 +24,7 @@ import { AgentCliError } from "./agent-client";
 import { assertNothingLost, lostFields } from "./document-loss";
 import { applyCliDraftToDocument } from "./draft";
 import { interruptible } from "./interruption";
+import { checkHistograms, editHistogram, hasHistograms, reconcileHistograms } from "./local-histogram";
 import { renderSvgPng } from "./render-svg";
 import { exportPdf, renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
 import { describeFailure } from "./server-failure";
@@ -43,6 +44,7 @@ export const localHelp = {
     ] : []),
     "node sigma.cjs local call a.sigma insert_content --input-file input.json --dry-run",
     "node sigma.cjs local image a.sigma photo.png --revision 123 --input '{\"targetId\":\"p1\",\"w\":160}'",
+    "node sigma.cjs local histogram a.sigma --revision 123 --input-file bins.json --dry-run",
     "node sigma.cjs local fit a.sigma --revision 123",
     "node sigma.cjs local check a.sigma --paper",
     "node sigma.cjs local preview a.sigma --png-dir next --compare-dir pages",
@@ -115,17 +117,17 @@ async function save(file: string, document: SigmaDocument, signal: AbortSignal, 
 
 export async function runLocal([verb, name, detail, ...rest]: string[], options: Options, profile: PrintOutputProfile, runClient: RunClient): Promise<Result> {
   const invalid = () => { throw new AgentCliError("INVALID_INPUT", localHelp.usage, help); };
-  if (rest.length || options["draft-out"] !== undefined || (verb !== "call" && options["dry-run"]) ||
+  if (rest.length || options["draft-out"] !== undefined || (!["call", "histogram"].includes(verb) && options["dry-run"]) ||
       options.from !== undefined || options.parent !== undefined || options["operation-id"] !== undefined ||
       (verb !== "preview" && (options.pdf !== undefined || options["png-dir"] !== undefined)) ||
-      (!["fit", "image"].includes(verb) && options.revision !== undefined) ||
+      (!["fit", "image", "histogram"].includes(verb) && options.revision !== undefined) ||
       (verb === "image" && options["input-file"] !== undefined) ||
       (verb !== "create" && options.title !== undefined) ||
       (options["allow-loss"] && !["create", "call", "fit", "image"].includes(verb)) ||
       (verb !== "check" && options.paper) || (verb !== "preview" && (options["flow-width"] || options["compare-dir"])) ||
-      (!["call", "create", "image"].includes(verb) && (options.input !== undefined || options["input-file"] !== undefined))) return invalid();
+      (!["call", "create", "image", "histogram"].includes(verb) && (options.input !== undefined || options["input-file"] !== undefined))) return invalid();
   if (verb === "tools" && !detail) return withLocalServer(runClient, options, verb, name ? [name] : []);
-  if (!name || !/\.sigma$/i.test(name) || !["read", "call", "create", "pdf", "preview", "check", "fit", "image"].includes(verb)
+  if (!name || !/\.sigma$/i.test(name) || !["read", "call", "create", "pdf", "preview", "check", "fit", "image", "histogram"].includes(verb)
       || Boolean(detail) !== ["call", "pdf", "image"].includes(verb)) return invalid();
   const file = path.resolve(name);
   const create = verb === "create";
@@ -145,7 +147,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     }
     if (hasUnknownFigures(candidate)) {
       figureWarning = createTranslator("ja", "error")("unsupportedFigures");
-      if (create || verb === "image" || verb === "fit" || (verb === "call" && isWriteCapableMcpToolName(detail))) {
+      if (create || verb === "image" || verb === "fit" || verb === "histogram" || (verb === "call" && isWriteCapableMcpToolName(detail))) {
         return { exitCode: 1, output: { ok: false, error: describeFailure(new AgentCliError(
           "UNSUPPORTED_FIGURES", figureWarning, "この種類の図に対応した版に更新してください。",
         )) } };
@@ -178,19 +180,30 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       ...(lost.length ? ["この CLI が扱えない項目は、書き込むと教材から無くなります。場所は data.lostFields にあります。"] : []),
     ],
   };
-  if (create || verb === "fit" || verb === "image") checkLoss();
+  if (create || verb === "fit" || verb === "image" || verb === "histogram") checkLoss();
+  if (verb !== "read") checkHistograms(document);
   const info = metadata(file, document);
-  if (verb === "fit" || verb === "image") {
+  if (verb === "fit" || verb === "image" || verb === "histogram") {
     if (String(info.revision) !== options.revision) throw new AgentCliError("REVISION_MISMATCH", "--revision に直前の版を指定してください。", reread);
     return interruptible(async signal => {
-      const next = verb === "image" ? await insertImage(document, detail, options.input) : await fitDocument(document);
+      if (verb === "histogram" && (options.input === undefined) === (options["input-file"] === undefined)) return invalid();
+      const chart = verb === "histogram" ? editHistogram(document, options.input ?? await readFile(options["input-file"]!, "utf8")
+        .catch(() => { throw new AgentCliError("INVALID_INPUT", "ヒストグラムの入力ファイルを読み込めませんでした。"); })) : undefined;
+      const extra = chart ? { histogram: chart.histogram } : {};
+      const next = chart?.document ?? (verb === "image" ? await insertImage(document, detail, options.input) : await fitDocument(document));
       signal.throwIfAborted();
       const checked = parseSigmaDocument(next);
+      checkHistograms(checked);
       const { issues } = getWriteIssues(checked, [document]);
       if (issues.length) return issueResult(issues);
-      if (metadata(file, checked).revision === info.revision) return { output: { ok: true, data: { file: info, changed: false } } };
+      if (options["dry-run"] && chart) {
+        // A new graph receives a real ID only on commit.
+        const { mode, bars } = chart.histogram;
+        return { output: { ok: true, data: { file: info, changed: false, dryRun: true, histogram: { mode, bars } } } };
+      }
+      if (metadata(file, checked).revision === info.revision) return { output: { ok: true, data: { file: info, changed: false, ...extra } } };
       const saved = await save(file, { ...checked, updatedAt: new Date().toISOString() }, signal, bytes);
-      return { output: { ok: true, data: withLoss({ file: saved, changed: true }) } };
+      return { output: { ok: true, data: withLoss({ file: saved, changed: true, ...extra }) } };
     });
   }
   if (verb === "check" && options.paper) {
@@ -296,13 +309,15 @@ async function withLocalServer(runClient: RunClient, options: Options, verb: str
               saving = input.writeMode !== "dryRun";
               const result = await execute({ ...input, runId: undefined, writeMode: "dryRun" });
               signal.throwIfAborted();
-              if (result.isError || !saving) return result;
-              if (name === "organize_blocks" && (input.edit as { action?: string })?.action === "delete" && !options.yes) {
+              if (result.isError || (!saving && !hasHistograms(document))) return result;
+              if (saving && name === "organize_blocks" && (input.edit as { action?: string })?.action === "delete" && !options.yes) {
                 throw new AgentCliError("INVALID_INPUT", "本文の削除には利用者の許可と --yes が必要です。", "許可を確認して --yes を付けてください。");
               }
               const data = result.structuredContent?.data as { draft?: unknown; documentSummary?: { changedIds?: string[] }; verification?: { preview3d?: { warnings: string[] } } };
               const draft = AiEditSessionDraftSchema.parse(data.draft);
               const next = parseSigmaDocument({ ...pruneUnusedDocumentOverlayAssets(applyCliDraftToDocument(document, draft)), updatedAt: new Date().toISOString() });
+              reconcileHistograms(document, next);
+              if (!saving) return result;
               const { issues } = getWriteIssues(next, [document]);
               if (issues.length) throw new AgentCliError("DOCUMENT_INVALID", issues.join("\n"), "入力を直し、--dry-run で確かめてください。");
               const saved = await save(file, next, signal, bytes);

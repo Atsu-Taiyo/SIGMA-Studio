@@ -61,6 +61,19 @@ PDF と画像を出したときの `data.warnings` は、教材のとおりに�
 
 本文の囲みは `insert_content` の `boxBlock` で作る。タイトルなしの囲みは `"frame":{"titleVisible":false}` を指定し、紙面に「タイトルを入力」が残っていないか見る。
 
+### ヒストグラム（ローカル専用）
+
+1. 問題文の段落に図の分の下余白（標準の図なら `spaceAfterPx:260` が目安）を取り、`local read a.sigma --full` でその段落 ID と revision を確認する。
+2. 次の例の `targetId` を実際の段落 ID に替えて `bins.json` に保存。`local histogram a.sigma --revision 123 --input-file bins.json --dry-run` の `data.histogram.bars` で幅・高さ・面積を確かめ、同じ版で `--dry-run` を外して保存する。
+
+```json
+{"targetId":"段落ID","mode":"density","bins":[{"lower":0,"upper":10,"frequency":4},{"lower":10,"upper":30,"frequency":8}]}
+```
+
+階級は昇順で重なりなく連続した 1〜7 個。度数は 0 以上の整数で、空の階級も 0 で残す。`density`（度数密度）は高さが度数÷階級幅。例の高さはどちらも 0.4、面積は 4 と 8。等幅なら `frequency`（度数）も選べる。大きさは `w`・`h`（px）で調整できる。
+
+再編集は `local read a.sigma --full` の `data.document.pageLayout.overlay.overlaySnapshot.extensions["sigma.histograms"]` を読む。`targetId` は外し、保存済みの `shapeId`、`mode`、全階級の `bins` を同じコマンドに渡す。通常の `update_graph` やラベルの直接編集はしない。保存後に `local fit` → `local check --paper` → `local preview` で、階級の境界・高さ・縦軸名が白黒でも読めるか確認する。
+
 ## 共有教材
 
 1. macOS または Linux（x64 / arm64）にユーザーが指定した `sigma.cjs` を配置し、Node.js 24 を使う。`install-sigma.sh` は SHA-256 検証のあとに Chromium の有無も確かめ、不足していればヘッドレスシェルを導入する（Linux では root 実行時のみ `--with-deps` で OS ライブラリも入れ、非 root では `sudo` を使わずヘッドレスシェルのみ入れて不足時用の `install-deps` コマンドを案内する。非 root で `sudo` を使って OS ライブラリまで入れたい場合は `--with-deps` を明示する）。エージェント用トークンは secret から `SIGMA_AGENT_TOKEN` に設定する。会話やコマンドの引数には書かない。まず `node sigma.cjs status` で権限、対象範囲、有効期限を確認する。`AGENT_TOKENS_UNSUPPORTED` が返ったら、接続先のサーバーがまだエージェント用トークンに対応していないと利用者に伝えて止める。
