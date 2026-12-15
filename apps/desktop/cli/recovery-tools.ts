@@ -17,6 +17,8 @@ import {
 import {
   getSharedEditOperation,
   listSharedEditOperations,
+  OPERATION_ALREADY_APPLIED,
+  OPERATION_NOT_FOUND,
   readSharedEditOperation,
   resumeSharedEditOperation,
   type SharedEditOperationStatus,
@@ -47,7 +49,7 @@ function operationView(status: SharedEditOperationStatus) {
 function nonResumableFailure(status: SharedEditOperationStatus): AgentCliError {
   if (status.phase === "applied") {
     return new AgentCliError(
-      "OPERATION_ALREADY_APPLIED",
+      OPERATION_ALREADY_APPLIED,
       "この編集操作は反映済みです。再送しません。",
       "共有教材を読み直して結果を確認してください。",
       { operationId: status.operationId, phase: status.phase, reconciliation: status.reconciliation },
@@ -107,11 +109,11 @@ function failureResult(error: unknown): CallToolResult {
 function mapResumeError(error: unknown): unknown {
   if (error instanceof AgentCliError) return error;
   if (!(error instanceof Error)) return error;
-  if (error.message === "OPERATION_NOT_FOUND") {
+  if (error.message === OPERATION_NOT_FOUND) {
     return new AgentCliError("NOT_FOUND", "編集操作が見つかりません。", "`node sigma.cjs operations` で操作IDを確認してください。");
   }
-  if (error.message === "OPERATION_ALREADY_APPLIED") {
-    return new AgentCliError("OPERATION_ALREADY_APPLIED", "この編集操作は反映済みです。再送しません。", "共有教材を読み直して結果を確認してください。");
+  if (error.message === OPERATION_ALREADY_APPLIED) {
+    return new AgentCliError(OPERATION_ALREADY_APPLIED, "この編集操作は反映済みです。再送しません。", "共有教材を読み直して結果を確認してください。");
   }
   if (error.message.startsWith("OPERATION_NOT_RESUMABLE:")) {
     const reason = error.message.slice("OPERATION_NOT_RESUMABLE:".length);

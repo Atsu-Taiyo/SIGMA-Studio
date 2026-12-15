@@ -6,7 +6,7 @@ import {
   type LibrarySearchScope,
 } from "@/lib/ai/sigma-doc-library-search";
 import { AgentCliError, failedRequest } from "./agent-client";
-import type { SharedLibrary } from "./shared-library";
+import { DOCUMENT_UNSUPPORTED, type SharedLibrary } from "./shared-library";
 
 const DEFAULT_LIMIT = 8;
 const MAX_LIMIT = 20;
@@ -202,7 +202,7 @@ function compareHits(a: SharedSearchDocument, b: SharedSearchDocument): number {
 function isServerFailure(error: unknown): boolean {
   if (error instanceof CollaborationHttpError) return true;
   if (error instanceof AgentCliError) {
-    if (error.code === "DOCUMENT_UNSUPPORTED") return false;
+    if (error.code === DOCUMENT_UNSUPPORTED) return false;
     return failedRequest(error) !== undefined || SERVER_FAILURE_CODE.test(error.code);
   }
   if (error instanceof SyntaxError) return true;
