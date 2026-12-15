@@ -381,6 +381,13 @@ describe("getSharedOverlayLineDash with solids", () => {
       { ...withoutEdge, solidEdge: { shapeId: "solid", index: 2 } },
     )).toBe(true);
   });
+
+  it("makes opening and closing the card's 「…」 menu a change the shell notices", () => {
+    const closed = { ...EMPTY_OVERLAY_SELECTION, selectedCount: 1, selectedShapeIds: ["solid"], selectedShapes: [prism] };
+    expect(sameOverlaySelectionSummary(closed, { ...closed, shapeMenuOpen: true })).toBe(false);
+    expect(sameOverlaySelectionSummary({ ...closed, shapeMenuOpen: true }, closed)).toBe(false);
+    expect(sameOverlaySelectionSummary({ ...closed, shapeMenuOpen: true }, { ...closed, shapeMenuOpen: true })).toBe(true);
+  });
 });
 
 describe("getSharedOverlayLineSize with solids", () => {
