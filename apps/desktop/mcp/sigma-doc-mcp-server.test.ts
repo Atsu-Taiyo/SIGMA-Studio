@@ -1899,6 +1899,33 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
     return files.find((file) => file.fileId === fileId)?.revision ?? -1;
   }
 
+  async function seedPlainTable(fileId: string, cells: unknown[][]): Promise<number> {
+    const store = new LocalSigmaDocStore(userDataDir);
+    const document = await store.loadDocument(fileId);
+    if (!document) {
+      throw new Error("document missing");
+    }
+    const session = createSigmaDocAgentSession({
+      document,
+      selectedId: "problem_complex_square_product_range",
+    });
+    const table = executeSigmaDocAgentDraftTool(session, "draft_insert_table", {
+      targetId: "problem_complex_square_product_range",
+      kind: "plain",
+      cells,
+    });
+    if (!table.ok) {
+      throw new Error(`failed to seed table: ${table.message}`);
+    }
+    const result = await saveAtCurrentRevision(store, fileId, renameCreatedShapes(session.draftDocument, [
+      { result: table, id: "table_for_update", type: "tableShape" },
+    ]));
+    if (!result.ok || result.revision === undefined) {
+      throw new Error(result.error ?? "failed to seed table");
+    }
+    return result.revision;
+  }
+
   // Directly mutates an existing tableShape's `props.table` in storage (bypassing the proposal
   // flow, like editParagraphAndSave does for a paragraph) so tests can simulate a user's manual
   // column-width/row-height resize (or grid/defaultCellStyle customization) that a subsequent
@@ -3477,6 +3504,155 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
     expect(result.isError).toBe(true);
     const text = (result.content as Array<{ text?: string }>).map((item) => item.text ?? "").join("\n");
     expect(text).toContain("content");
+  });
+
+  it("update_table with columns-only widths and defaultCellStyle keeps every cell and row/column ID", async () => {
+    const fileId = await getFileId();
+    const revision = await seedPlainTable(fileId, [
+      ["項目", "値1", "値2", "値3"],
+      ["行1", 1, 2, 3],
+      ["行2", 4, 5, 6],
+      ["行3", 7, 8, 9],
+    ]);
+    const before = await loadStoredTable(fileId, "table_for_update");
+
+    const widths = [
+      { mode: "fixed", value: 129 },
+      { mode: "fixed", value: 119 },
+      { mode: "fixed", value: 129 },
+      { mode: "fixed", value: 67 },
+    ];
+    const result = extractPayload(await client.callTool({
+      name: "update_table",
+      arguments: {
+        fileId,
+        shapeId: "table_for_update",
+        columns: widths.map((width) => ({ width })),
+        defaultCellStyle: { fontSize: 14, paddingX: 4 },
+        expectedRevision: revision,
+      },
+    }));
+    expect(result.ok).toBe(true);
+
+    const patch = await getProposalUpdateOverlayShapePatch(fileId);
+    const table = ((patch.props as Record<string, unknown>).table) as Record<string, unknown>;
+    const beforeColumns = before.columns as Array<Record<string, unknown>>;
+    const afterColumns = table.columns as Array<Record<string, unknown>>;
+    expect(afterColumns.map((column) => column.id)).toEqual(beforeColumns.map((column) => column.id));
+    expect(afterColumns.map((column) => column.width)).toEqual(widths);
+    expect(table.rows).toEqual(before.rows);
+    expect(table.cells).toEqual(before.cells);
+    expect(table.defaultCellStyle).toEqual({
+      ...(before.defaultCellStyle as Record<string, unknown>),
+      fontSize: 14,
+      paddingX: 4,
+    });
+  });
+
+  it("update_table with columns-only widths on a 2x6 table keeps all 12 cells", async () => {
+    const fileId = await getFileId();
+    const revision = await seedPlainTable(fileId, [
+      ["項目", "1", "2", "3", "4", "5"],
+      [10, 20, 30, 40, 50, 60],
+    ]);
+    const before = await loadStoredTable(fileId, "table_for_update");
+    const widths = [90, 80, 70, 60, 50, 40].map((value) => ({ width: { mode: "fixed", value } }));
+
+    const result = extractPayload(await client.callTool({
+      name: "update_table",
+      arguments: {
+        fileId,
+        shapeId: "table_for_update",
+        columns: widths,
+        expectedRevision: revision,
+      },
+    }));
+    expect(result.ok).toBe(true);
+
+    const patch = await getProposalUpdateOverlayShapePatch(fileId);
+    const table = ((patch.props as Record<string, unknown>).table) as Record<string, unknown>;
+    expect(table.columns as unknown[]).toHaveLength(6);
+    expect(table.rows as unknown[]).toHaveLength(2);
+    expect(table.cells as unknown[]).toHaveLength(12);
+    expect(table.cells).toEqual(before.cells);
+    expect(table.rows).toEqual(before.rows);
+    expect((table.columns as Array<Record<string, unknown>>).map((column) => column.width))
+      .toEqual(widths.map((entry) => entry.width));
+  });
+
+  it("update_table refuses columns-only length changes without touching the document", async () => {
+    const fileId = await getFileId();
+    const revision = await seedPlainTable(fileId, [
+      ["a", "b", "c", "d"],
+      [1, 2, 3, 4],
+      [5, 6, 7, 8],
+      [9, 10, 11, 12],
+    ]);
+    const before = await loadStoredTable(fileId, "table_for_update");
+    const store = new LocalSigmaDocStore(userDataDir);
+    const beforeRevision = (await store.listFiles()).find((item) => item.fileId === fileId)?.revision;
+
+    const result = extractPayload(await client.callTool({
+      name: "update_table",
+      arguments: {
+        fileId,
+        shapeId: "table_for_update",
+        columns: [
+          { width: { mode: "fixed", value: 129 } },
+          { width: { mode: "fixed", value: 119 } },
+          { width: { mode: "fixed", value: 67 } },
+        ],
+        expectedRevision: revision,
+      },
+    }));
+    expect(result.ok).toBe(false);
+    expect(String(result.error)).toContain(
+      "列や行の数を変えるときは、表の内容（cells）も指定してください。列幅や行の高さだけを変えるときは、今の列数（4列）・行数（4行）と同じ数の columns / rows を渡します。",
+    );
+
+    const afterRevision = (await store.listFiles()).find((item) => item.fileId === fileId)?.revision;
+    expect(afterRevision).toBe(beforeRevision);
+    expect(await loadStoredTable(fileId, "table_for_update")).toEqual(before);
+    expect(await new LocalMcpEditProposalStore(userDataDir).listProposals({ status: "pending" })).toEqual([]);
+  });
+
+  it("update_table with columns and cells still rebuilds the content", async () => {
+    const fileId = await getFileId();
+    const revision = await seedPlainTable(fileId, [
+      ["旧1", "旧2"],
+      ["旧3", "旧4"],
+    ]);
+
+    const result = extractPayload(await client.callTool({
+      name: "update_table",
+      arguments: {
+        fileId,
+        shapeId: "table_for_update",
+        columns: [90, 80, 70].map((value) => ({ width: { mode: "fixed", value } })),
+        cells: [
+          ["新1", "新2", "新3"],
+          ["新4", "新5", "新6"],
+          ["新7", "新8", "新9"],
+        ],
+        expectedRevision: revision,
+      },
+    }));
+    expect(result.ok).toBe(true);
+
+    const patch = await getProposalUpdateOverlayShapePatch(fileId);
+    const table = ((patch.props as Record<string, unknown>).table) as Record<string, unknown>;
+    expect(table.columns as unknown[]).toHaveLength(3);
+    expect(table.rows as unknown[]).toHaveLength(3);
+    expect(table.cells as unknown[]).toHaveLength(9);
+    expect((table.columns as Array<Record<string, unknown>>).map((column) => column.width))
+      .toEqual([90, 80, 70].map((value) => ({ mode: "fixed", value })));
+    const cellTexts = (table.cells as Array<Record<string, unknown>>).map((cell) => {
+      const paragraphs = cell.content as Array<{ children?: Array<{ text?: string }> }>;
+      return paragraphs.flatMap((paragraph) => paragraph.children ?? []).map((child) => child.text ?? "").join("");
+    });
+    expect(cellTexts).toContain("新1");
+    expect(cellTexts).toContain("新9");
+    expect(cellTexts).not.toContain("旧1");
   });
 
   it("delete_blocks removes a top-level block and move_blocks reorders top-level blocks", async () => {

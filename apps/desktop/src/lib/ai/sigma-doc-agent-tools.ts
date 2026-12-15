@@ -1887,6 +1887,44 @@ export function mergeAiTableStyle(table: SigmaTableSpec, changes: AiTableStyleMe
   };
 }
 
+/** Track-only fields update_table can merge onto an EXISTING table without touching cells. */
+export interface AiTableTrackMerge {
+  columns?: unknown;
+  rows?: unknown;
+}
+
+/**
+ * Merges update_table's columns/rows-only arguments into an existing table. Each given entry
+ * updates the existing column/row at the same index through the same normalizers as a full
+ * rebuild (so width/height/role get the same shape), while the existing track IDs and every cell
+ * stay untouched. Callers must reject a length change before calling this.
+ */
+export function mergeAiTableTracks(table: SigmaTableSpec, changes: AiTableTrackMerge): SigmaTableSpec {
+  const columnInputs = Array.isArray(changes.columns) ? changes.columns : null;
+  const rowInputs = Array.isArray(changes.rows) ? changes.rows : null;
+  const mergeColumn = (input: unknown, index: number): SigmaTableColumn => {
+    const base = table.columns[index]!;
+    if (!isRecord(input)) {
+      return base;
+    }
+    const normalized = normalizeTableColumn({ ...input, id: base.id }, index, table.kind, base);
+    return input.role === undefined && base.role !== undefined ? { ...normalized, role: base.role } : normalized;
+  };
+  const mergeRow = (input: unknown, index: number): SigmaTableRow => {
+    const base = table.rows[index]!;
+    if (!isRecord(input)) {
+      return base;
+    }
+    const normalized = normalizeTableRow({ ...input, id: base.id }, index, table.kind, base);
+    return input.role === undefined && base.role !== undefined ? { ...normalized, role: base.role } : normalized;
+  };
+  return {
+    ...table,
+    ...(columnInputs === null ? {} : { columns: table.columns.map((_, index) => mergeColumn(columnInputs[index], index)) }),
+    ...(rowInputs === null ? {} : { rows: table.rows.map((_, index) => mergeRow(rowInputs[index], index)) }),
+  };
+}
+
 /** AI tool geometry inputs for update_shape, expressed in ABSOLUTE anchor/page coordinates
  * (the SAME convention as insert_shape's `points`/`start`/`end`). */
 export interface AiShapeGeometryInput {

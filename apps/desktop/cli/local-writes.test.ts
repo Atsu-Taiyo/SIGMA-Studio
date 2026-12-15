@@ -128,6 +128,85 @@ it("updates a table and graph", async () => {
   await write("update_graph", { shapeId, curves: [{ id: "c_1", expr: "x^2" }] });
 });
 
+it("updates only a table's column widths without dropping its cells", async () => {
+  const targetId = (await read()).content[0].id;
+  const inserted = await write("insert_table", {
+    targetId,
+    kind: "plain",
+    cells: [
+      ["項目", "値1", "式", "メモ"],
+      ["行1", 1, { tex: "x^2" }, "a"],
+      ["行2", 2, 3, "b"],
+      ["行3", 3, 4, "c"],
+    ],
+  });
+  type Table = {
+    columns: Array<{ id: string; width: unknown }>;
+    rows: Array<{ id: string; height: unknown }>;
+    cells: Array<{ id: string; rowId: string; columnId: string; content: unknown }>;
+    defaultCellStyle: Record<string, unknown>;
+  };
+  type TableShape = { id: string; props: { table: Table } };
+  const shape = inserted.pageLayout.overlay.overlaySnapshot.shapes.find(
+    (item: { type: string }) => item.type === "tableShape",
+  ) as TableShape;
+  const before = shape.props.table;
+  const widths = [
+    { width: { mode: "fixed", value: 129 } },
+    { width: { mode: "fixed", value: 119 } },
+    { width: { mode: "fixed", value: 129 } },
+    { width: { mode: "fixed", value: 67 } },
+  ];
+  const args = ["call", file, "update_table", "--input", JSON.stringify({
+    expectedRevision: revision,
+    shapeId: shape.id,
+    columns: widths,
+    defaultCellStyle: { fontSize: 14, paddingX: 4 },
+  })];
+
+  const initial = await readFile(file);
+  const dry = await local(...args, "--dry-run");
+  expect(dry?.output).toMatchObject({ ok: true, data: { draft: { plan: expect.arrayContaining([expect.any(String)]) } } });
+  expect(await readFile(file)).toEqual(initial);
+
+  const oldRevision = revision;
+  const saved = await local(...args, "--yes");
+  expect(saved?.output).toMatchObject({ ok: true, data: { revision: expect.any(Number) } });
+  revision = (saved!.output as { data: { revision: number } }).data.revision;
+  expect(revision).not.toBe(oldRevision);
+
+  const full = await local("read", file, "--full");
+  expect(full?.output).toMatchObject({ ok: true, data: { file: { revision } } });
+  const document = (full!.output as {
+    data: {
+      document: {
+        pageLayout: { overlay: { overlaySnapshot: { shapes: Array<{ id: string; props: { table: Table } }> } } };
+      };
+    };
+  }).data.document;
+  const updated = document.pageLayout.overlay.overlaySnapshot.shapes.find((item) => item.id === shape.id)!.props.table;
+  expect(updated.columns.map((column) => column.id)).toEqual(before.columns.map((column) => column.id));
+  expect(updated.columns.map((column) => column.width)).toEqual(widths.map((entry) => entry.width));
+  expect(updated.rows.map((row) => row.id)).toEqual(before.rows.map((row) => row.id));
+  expect(updated.rows).toEqual(before.rows);
+  expect(updated.cells.map((cell) => cell.id)).toEqual(before.cells.map((cell) => cell.id));
+  expect(updated.cells.map((cell) => cell.content)).toEqual(before.cells.map((cell) => cell.content));
+  expect(updated.defaultCellStyle).toMatchObject({ fontSize: 14, paddingX: 4 });
+
+  const beforeRefusal = await readFile(file);
+  const tooFew = JSON.stringify({ expectedRevision: revision, shapeId: shape.id, columns: widths.slice(0, 3) });
+  for (const flag of ["--dry-run", "--yes"]) {
+    const refused = await local("call", file, "update_table", "--input", tooFew, flag);
+    expect(refused?.output, flag).toMatchObject({
+      ok: false,
+      error: {
+        message: expect.stringContaining("列や行の数を変えるときは、表の内容（cells）も指定してください。列幅や行の高さだけを変えるときは、今の列数（4列）・行数（4行）と同じ数の columns / rows を渡します。"),
+      },
+    });
+    expect(await readFile(file), flag).toEqual(beforeRefusal);
+  }
+});
+
 it("updates and converts an SVG", async () => {
   const targetId = (await read()).content[0].id;
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 80"><rect x="5" y="5" width="30" height="20" fill="#ff0000"/></svg>';

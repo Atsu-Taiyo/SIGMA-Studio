@@ -100,6 +100,7 @@ import {
   createShapeToolInlineContent,
   createTableSpecFromAiToolArgs,
   mergeAiTableStyle,
+  mergeAiTableTracks,
   normalizeAiShapeGeometryPatch,
   recomputeBlockAnchorForMovedOrigin,
   resolveGraph3DInsertPreviewTarget,
@@ -5105,7 +5106,7 @@ registerTool(
   "update_table",
   {
     title: "既存表を更新",
-    description: "既存tableShapeを部分更新します。1セルだけの書き換えはcellPatchesを使ってください(他のセルと書式は変わりません)。cells/rows/columns等で内容を再構成すると全セルを作り直すため、利用者がセルごとに付けた塗り・揃えなどは渡した内容に置き換わります。列幅(width)・行高さ(height)・grid・defaultCellStyleのうち明示しなかったものは既存表の値を引き継ぎます。位置・anchor・shapeIdは常に保持します。w/hだけを指定した場合はサイズだけを変更します。",
+    description: "既存tableShapeを部分更新します。1セルだけの書き換えはcellPatchesを使ってください(他のセルと書式は変わりません)。cellsを渡さずcolumns/rowsだけを渡した場合は、既存の列幅(width)・行の高さ(height)だけを部分更新し、全セルと列・行のIDはそのまま保持します。列数・行数を変えるときはcellsも指定してください。cellsで内容を再構成すると全セルを作り直すため、利用者がセルごとに付けた塗り・揃えなどは渡した内容に置き換わります。列幅(width)・行高さ(height)・grid・defaultCellStyleのうち明示しなかったものは既存表の値を引き継ぎます。位置・anchor・shapeIdは常に保持します。w/hだけを指定した場合はサイズだけを変更します。",
     inputSchema: {
       fileId: z.string().min(1),
       shapeId: z.string().min(1),
@@ -5120,19 +5121,26 @@ registerTool(
   },
   async ({ fileId, shapeId, writeMode, expectedRevision, runId, sourceReferences, cellPatches, discardFormatting, ...tableArgs }) => withToolErrorHandling(async () => {
     validateTableToolArgs(tableArgs);
-    // 「内容」= cells/rows/columns または増減表のsemantic args。これらが1つでもあれば表全体を
-    // 再構成する。grid/defaultCellStyle/kind だけ(=style)の場合に再構成すると、空マトリクスから
+    // 「内容」= cells、rows内のlabel/cells、または増減表のsemantic args。これらが1つでもあれば
+    // 表全体を再構成する。columns/rowsだけ(内容なし)は既存の列幅・行高さの部分更新として扱う。
+    // grid/defaultCellStyle/kind だけ(=style)の場合に再構成すると、空マトリクスから
     // 1×1の空表が組まれて既存セルが消えるため、再構成せず既存tableへ差分マージする。
-    const CONTENT_ARG_KEYS = [
-      "cells", "rows", "columns",
+    const VARIATION_CONTENT_ARG_KEYS = [
       "variableLabel", "derivativeLabel", "functionLabel",
       "leftEndpoint", "rightEndpoint", "endpointValues",
       "criticalPoints", "intervalSigns", "trends", "criticalValues",
     ] as const;
-    const hasContentDefinition = CONTENT_ARG_KEYS.some((key) => tableArgs[key] !== undefined);
+    const hasCellsArg = tableArgs.cells !== undefined;
+    // rows配下のlabel/cellsは内容。これをtrack-onlyの部分更新と誤認すると指定内容を失う。
+    const hasRowContent = Array.isArray(tableArgs.rows)
+      && tableArgs.rows.some((row) => row.cells !== undefined || row.label !== undefined);
+    const hasVariationContent = VARIATION_CONTENT_ARG_KEYS.some((key) => tableArgs[key] !== undefined);
+    const hasTrackArgs = tableArgs.columns !== undefined || tableArgs.rows !== undefined;
+    const hasContentDefinition = hasCellsArg || hasRowContent || hasVariationContent;
+    const hasTrackOnlyUpdate = hasTrackArgs && !hasContentDefinition;
     const hasStyleDefinition = tableArgs.grid !== undefined || tableArgs.defaultCellStyle !== undefined || tableArgs.kind !== undefined;
     const hasCellPatches = Array.isArray(cellPatches) && cellPatches.length > 0;
-    if (!hasContentDefinition && !hasStyleDefinition && !hasCellPatches && tableArgs.w === undefined && tableArgs.h === undefined) {
+    if (!hasContentDefinition && !hasTrackOnlyUpdate && !hasStyleDefinition && !hasCellPatches && tableArgs.w === undefined && tableArgs.h === undefined) {
       throw new Error("更新する表内容、cellPatches、style(grid/defaultCellStyle/kind)、またはw/hを1つ以上指定してください。");
     }
     return runMutationTool({
@@ -5152,15 +5160,34 @@ registerTool(
           throw new Error(`update_tableの対象はtableShapeです。実際の種別: ${shape.type}`);
         }
         // 優先順位:
-        // 1. 内容(cells/rows/columns/semantic args)がある → 既存tableをbaseに全体再構成
+        // 1. 内容(cells / 増減表semantic args / rows内のlabel・cells)がある → 既存tableをbaseに全体再構成
         //    (未指定の列幅/行高さ/grid/defaultCellStyleは既存値を継承)。
-        // 2. styleだけ(grid/defaultCellStyle/kind) → 再構成せず既存tableへ差分マージ
+        // 2. columns/rowsだけ(内容なし) → 既存の列幅・行高さを部分更新する。列数・行数が既存表と
+        //    違う場合は内容を失わずに変更できないので拒否する。
+        // 3. styleだけ(grid/defaultCellStyle/kind) → 再構成せず既存tableへ差分マージ
         //    (columns/rows/cellsは完全保持。空表への崩壊を防ぐ)。
-        // 3. どちらも無い(cellPatches-only / w/h-only) → 既存tableをそのまま使う。
+        // 4. どれも無い(cellPatches-only / w/h-only) → 既存tableをそのまま使う。
         // 最後にcellPatchesがあればセル単位の上書きを適用する。
         let table = shape.props.table;
         if (hasContentDefinition) {
           table = createTableSpecFromAiToolArgs(tableArgs, shape.props.table, discardFormatting);
+        } else if (hasTrackOnlyUpdate) {
+          const columnCount = table.columns.length;
+          const rowCount = table.rows.length;
+          if (
+            (tableArgs.columns !== undefined && tableArgs.columns.length !== columnCount)
+            || (tableArgs.rows !== undefined && tableArgs.rows.length !== rowCount)
+          ) {
+            throw new Error(`列や行の数を変えるときは、表の内容（cells）も指定してください。列幅や行の高さだけを変えるときは、今の列数（${columnCount}列）・行数（${rowCount}行）と同じ数の columns / rows を渡します。`);
+          }
+          table = mergeAiTableTracks(table, { columns: tableArgs.columns, rows: tableArgs.rows });
+          if (hasStyleDefinition) {
+            table = mergeAiTableStyle(table, {
+              grid: tableArgs.grid,
+              defaultCellStyle: tableArgs.defaultCellStyle,
+              kind: tableArgs.kind,
+            });
+          }
         } else if (hasStyleDefinition) {
           table = mergeAiTableStyle(shape.props.table, {
             grid: tableArgs.grid,
@@ -5171,7 +5198,7 @@ registerTool(
         if (hasCellPatches) {
           table = applyAiTableCellPatches(table, cellPatches, discardFormatting);
         }
-        const changedContent = hasContentDefinition || hasStyleDefinition;
+        const changedContent = hasContentDefinition || hasTrackOnlyUpdate || hasStyleDefinition;
         return {
           operation: "updateOverlayShape",
           summary: hasCellPatches && !changedContent ? "表のセルを更新しました。" : "表を更新しました。",
