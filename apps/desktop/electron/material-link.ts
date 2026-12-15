@@ -140,7 +140,9 @@ export async function createLinkedMaterialFile(
   store: Pick<LocalSigmaDocStore, "createFileFromLink">,
   material: LinkedMaterial,
 ): ReturnType<LocalSigmaDocStore["createFileFromDocument"]> {
-  const created = await store.createFileFromLink(material.document);
+  const created = material.unsupportedSource
+    ? await store.createFileFromLink(material.document, material.unsupportedSource)
+    : await store.createFileFromLink(material.document);
   const recoveryIssues = [...material.recoveryIssues, ...(created.recoveryIssues ?? [])];
   return recoveryIssues.length ? { ...created, recoveryIssues } : created;
 }

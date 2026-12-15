@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createTranslator } from "@/lib/i18n";
-import { parseTexPreamble } from "@/lib/tex-preamble";
+import { callsTexMacro, parseTexPreamble } from "@/lib/tex-preamble";
 
 describe("parseTexPreamble", () => {
   it("parses multiline file-scoped macro declarations", () => {
@@ -60,5 +60,33 @@ describe("parseTexPreamble", () => {
       line: 2,
       message: "The amsmath package isn't supported yet. Only \\usepackage[d]{esvect} can be loaded.",
     }]);
+  });
+});
+
+describe("callsTexMacro", () => {
+  it("finds a call by the names the preamble accepts, an @ in them included", () => {
+    const { macros } = parseTexPreamble(String.raw`\newcommand{\answer@key}{42}\newcommand{\value}{7}`);
+    for (const source of [String.raw`x=\answer@key`, String.raw`\value`, String.raw`1+\value 2`]) expect(callsTexMacro(source, macros), source).toBe(true);
+    for (const source of ["", "answer@key", String.raw`\answer`, String.raw`\values`, String.raw`\frac{1}{2}`, String.raw`\toString`]) expect(callsTexMacro(source, macros), source).toBe(false);
+    // The editor reads this one as \value and "@key".
+    expect(callsTexMacro(String.raw`\value@key`, macros)).toBe(true);
+  });
+
+  it("does not take the second backslash of a line break for the start of a call", () => {
+    const { macros } = parseTexPreamble(String.raw`\newcommand{\R}{\mathbb{R}}`);
+    for (const source of [
+      String.raw`\begin{pmatrix}1\\R\end{pmatrix}`, String.raw`\begin{cases}x\\[2pt]R\end{cases}`, String.raw`1\\R`, String.raw`\\\\R`, String.raw`\{R\}`, String.raw`5\%R`, String.raw`\,R`,
+    ]) expect(callsTexMacro(source, macros), source).toBe(false);
+    for (const source of [
+      String.raw`\begin{pmatrix}1\\\R\end{pmatrix}`, String.raw`1\\ \R`, String.raw`\\\\\R`, String.raw`\{\R\}`, String.raw`\,\R`,
+    ]) expect(callsTexMacro(source, macros), source).toBe(true);
+  });
+
+  it("counts a name in a comment or in \\verb too: in doubt, the export hides", () => {
+    const { macros } = parseTexPreamble(String.raw`\newcommand{\R}{\mathbb{R}}`);
+    for (const source of [
+      String.raw`42 % \R`, String.raw`\verb|\R|`, "42 % \\R\n\\R", "42\\verb\n+\\R\n+1", String.raw`\begin{aligned}x&=1\\% \R\end{aligned}`, String.raw`\verb|% \R`, String.raw`\verb|%|\R`,
+    ]) expect(callsTexMacro(source, macros), source).toBe(true);
+    for (const source of ["42 % R", String.raw`\verb|R|`, String.raw`1\\% R`]) expect(callsTexMacro(source, macros), source).toBe(false);
   });
 });

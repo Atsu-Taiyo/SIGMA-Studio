@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  formatInlineNodeRange,
-  inlineNodesReferenceLength,
-  reconcileInlineNodeReplacement,
-  replaceInlineNodeRange,
-} from "./inline-format-operation";
-import type { InlineNode } from "../model";
+import { formatInlineNodeRange, inlineNodesReferenceLength } from "./inline-format-operation";
+import type { DocumentReference, InlineNode, TextInlineNode } from "../model";
+
+const link = (id: string): DocumentReference => ({ kind: "document", id: `catalog_${id}` });
+const text = (value: string, format: Partial<TextInlineNode> = {}): TextInlineNode => ({ type: "text", text: value, ...format });
+const formula = (tex: string, format: Record<string, unknown> = {}) => ({ type: "mathInline", id: `m_${tex}`, tex, display: "inline", ...format }) as InlineNode;
 
 // `features/document` はコードで投げる (文言は `shape` 辞書)。
 // 文字列で検査すると i18n のたびに壊れるので、コードで固定する。
@@ -66,6 +65,33 @@ describe("formatInlineNodeRange", () => {
     ]);
   });
 
+  it("puts a reference on a part of the text, changes it, and takes it off, and changes nothing else", () => {
+    const children: InlineNode[] = [text("ここで"), text("鉄則1を", { marks: ["bold"], color: "#123456" }), text("使う")];
+    const linked = formatInlineNodeRange(children, 3, 6, { reference: link("a") });
+    expect(linked).toEqual([
+      text("ここで"),
+      text("鉄則1", { marks: ["bold"], color: "#123456", reference: link("a") }),
+      text("を", { marks: ["bold"], color: "#123456" }),
+      text("使う"),
+    ]);
+    expect(formatInlineNodeRange(linked, 4, 6, { reference: link("b") }).slice(1, 3)).toEqual([
+      text("鉄", { marks: ["bold"], color: "#123456", reference: link("a") }),
+      text("則1", { marks: ["bold"], color: "#123456", reference: link("b") }),
+    ]);
+    expect(formatInlineNodeRange(linked, 3, 6, { reference: null })).toEqual(children);
+    // The reference a shared document marked stays the same one.
+    const marked = [text("鉄則1", { reference: link("a#m1") })];
+    expect(formatInlineNodeRange(marked, 0, 3, { reference: link("a") })).toEqual(marked);
+    expect(formatInlineNodeRange(marked, 0, 3, { fontSize: 14 })).toEqual([text("鉄則1", { reference: link("a#m1"), fontSize: 14 })]);
+  });
+
+  it("does not put a reference on a formula, and says so", () => {
+    const children = [text("式"), formula("x^2"), text("を")];
+    expect(() => formatInlineNodeRange(children, 0, 4, { reference: link("a") })).toThrow(expect.objectContaining({ code: "inlineReferenceMath" }));
+    expect(formatInlineNodeRange(children, 0, 1, { reference: link("a") })[0]).toEqual(text("式", { reference: link("a") }));
+    expect(formatInlineNodeRange(children, 0, 4, { reference: null })).toEqual(children);
+  });
+
   it("rejects unsafe font values before they reach a renderer", () => {
     expect(() => formatInlineNodeRange([{ type: "text", text: "本文" }], 0, 2, {
       fontFamily: "serif;}html{display:none",
@@ -75,101 +101,5 @@ describe("formatInlineNodeRange", () => {
       expect(() => formatInlineNodeRange([{ type: "text", text: "本文" }], 0, 2, { fontFamily }))
         .toThrow(expect.objectContaining({ code: "unsafeFontFamily" }));
     }
-  });
-});
-
-describe("replaceInlineNodeRange", () => {
-  it("copy-with replaces only the requested text and inherits its inline presentation", () => {
-    const children: InlineNode[] = [
-      { type: "text", text: "前半", marks: ["bold"] },
-      {
-        type: "text",
-        text: "変更前",
-        fontFamily: 'ui-serif, "Yu Mincho", serif',
-        fontSize: 14,
-        color: "#123456",
-      },
-      { type: "text", text: "後半", marks: ["underline"] },
-    ];
-
-    expect(replaceInlineNodeRange(children, 2, 5, [{ type: "text", text: "変更後の文" }])).toEqual([
-      { type: "text", text: "前半", marks: ["bold"] },
-      {
-        type: "text",
-        text: "変更後の文",
-        fontFamily: 'ui-serif, "Yu Mincho", serif',
-        fontSize: 14,
-        color: "#123456",
-      },
-      { type: "text", text: "後半", marks: ["underline"] },
-    ]);
-  });
-
-  it("keeps explicit replacement formatting while inheriting unspecified fields", () => {
-    const children: InlineNode[] = [{
-      type: "text",
-      text: "旧",
-      marks: ["bold"],
-      fontFamily: "serif",
-      fontSize: 14,
-    }];
-
-    expect(replaceInlineNodeRange(children, 0, 1, [{
-      type: "text",
-      text: "新",
-      fontSize: 18,
-    }])).toEqual([{
-      type: "text",
-      text: "新",
-      marks: ["bold"],
-      fontFamily: "serif",
-      fontSize: 18,
-    }]);
-  });
-
-  it("supports insertion and deletion without rebuilding surrounding nodes", () => {
-    const children: InlineNode[] = [{ type: "text", text: "本文", fontSize: 16 }];
-
-    expect(replaceInlineNodeRange(children, 1, 1, [{ type: "text", text: "追記" }])).toEqual([
-      { type: "text", text: "本追記文", fontSize: 16 },
-    ]);
-    expect(replaceInlineNodeRange(children, 0, 2, [])).toEqual([{ type: "text", text: "" }]);
-  });
-
-  it("rejects replacing only part of a math atom", () => {
-    const children: InlineNode[] = [
-      { type: "text", text: "式" },
-      { type: "mathInline", id: "m_1", tex: "x^2", display: "inline", fontSize: 14 },
-    ];
-
-    expect(() => replaceInlineNodeRange(children, 2, 3, [{ type: "text", text: "x" }]))
-      .toThrow(expect.objectContaining({ code: "inlineMathPartialRange" }));
-  });
-});
-
-describe("reconcileInlineNodeReplacement", () => {
-  it("reduces a full unstyled payload to a minimal copy-with patch", () => {
-    const current: InlineNode[] = [
-      { type: "text", text: "固定" },
-      { type: "text", text: "変更前", fontFamily: "serif", fontSize: 14 },
-      { type: "text", text: "末尾", marks: ["underline"] },
-    ];
-    const replacement: InlineNode[] = [{ type: "text", text: "固定変更後末尾" }];
-
-    expect(reconcileInlineNodeReplacement(current, replacement)).toEqual([
-      { type: "text", text: "固定" },
-      { type: "text", text: "変更後", fontFamily: "serif", fontSize: 14 },
-      { type: "text", text: "末尾", marks: ["underline"] },
-    ]);
-  });
-
-  it("keeps an unchanged rich inline structure instead of accepting an unstyled rebuild", () => {
-    const current: InlineNode[] = [
-      { type: "text", text: "重要", marks: ["bold"], fontSize: 16 },
-      { type: "mathInline", id: "m_keep", tex: "x^2", display: "inline", fontSize: 16 },
-    ];
-
-    expect(reconcileInlineNodeReplacement(current, [{ type: "text", text: "重要$x^2$" }]))
-      .toEqual(current);
   });
 });

@@ -12,6 +12,7 @@ import { isObject, sameValue, type ObjectValue, type Value } from "./value";
  * (`markReferenceId`), and only where the document would otherwise repeat one.
  *
  * - `separateReferences` is for a document about to be written: the edits of this device.
+ * - `separateWrittenReferences` is for content about to be written into a document: the edits of an approved proposal.
  * - `separateMergedReferences` is for what two writers made together, each of them without repeating a reference.
  */
 
@@ -42,7 +43,11 @@ function listRuns(value: Value, holderId: string, runs: Run[]): Run[] {
 
 function listRepeated<T extends { id: string }>(runs: readonly T[]): T[][] {
   const byId = new Map<string, T[]>();
-  for (const run of runs) byId.set(run.id, [...byId.get(run.id) ?? [], run]);
+  for (const run of runs) {
+    const group = byId.get(run.id);
+    if (group) group.push(run);
+    else byId.set(run.id, [run]);
+  }
   return [...byId.values()].filter(({ length }) => length > 1);
 }
 
@@ -54,6 +59,13 @@ function readFormat({ node }: Run): ObjectValue {
 }
 
 const createMark = () => crypto.randomUUID().slice(0, 8);
+
+function giveMark(run: Run, used: Set<string>, nextMark: () => string): void {
+  let id: string;
+  do id = markReferenceId(run.id, nextMark()); while (used.has(id));
+  used.add(id);
+  run.node.reference = { ...run.reference, id };
+}
 
 /**
  * Gives every reference `next` repeats a mark of its own; only `next` is modified. One of them keeps the id, the one
@@ -70,12 +82,26 @@ export function separateReferences(before: ObjectValue, next: ObjectValue, nextM
     const isHeld = (run: Run) => held.some(({ holderId }) => holderId === run.holderId);
     const keeper = group.find((run) => isHeld(run) && held.some((old) => sameValue(readFormat(old), readFormat(run))))
       ?? group.find(isHeld) ?? group[0];
-    for (const run of group) {
-      if (run === keeper) continue;
-      let id: string;
-      do id = markReferenceId(run.id, nextMark()); while (used.has(id));
-      used.add(id);
-      run.node.reference = { ...run.reference, id };
+    for (const run of group) if (run !== keeper) giveMark(run, used, nextMark);
+  }
+}
+
+/**
+ * Gives the references of `parts`, which are written into `current` one after the other, a mark where they would repeat
+ * one; only `parts` is modified. A reference keeps its id in the paragraph that has it, and else where it is written first.
+ */
+export function separateWrittenReferences(current: ObjectValue, parts: readonly ObjectValue[], nextMark: () => string): void {
+  const holders = new Map(listRuns(current, "", []).map(({ id, holderId }) => [id, holderId]));
+  const written = parts.map((part) => listRuns(part, "", []));
+  const used = new Set([...holders.keys(), ...written.flat().map(({ id }) => id)]);
+  for (const runs of written) {
+    const kept = new Set<string>();
+    for (const run of runs) {
+      if (kept.has(run.id) || (holders.get(run.id) ?? run.holderId) !== run.holderId) giveMark(run, used, nextMark);
+      else {
+        kept.add(run.id);
+        holders.set(run.id, run.holderId);
+      }
     }
   }
 }
@@ -135,37 +161,31 @@ export function applyMarks(shared: SharedDocument, marks: Uint8Array): Uint8Arra
   const before = listTexts(shared).map((text) => ({ text, pieces: listPieces(text) }));
   shared.applyUpdate(marks);
   const vector = shared.vector();
-  const overwritten: { text: Y.XmlText; offset: number; length: number; reference: Value }[] = [];
-  for (const { text, pieces } of before) {
-    const after = listPieces(text);
-    let beforeIndex = 0;
-    let afterIndex = 0;
-    let beforeEnd = pieces[0]?.length ?? 0;
-    let afterEnd = after[0]?.length ?? 0;
-    let offset = 0;
-    // The update only formats text, so both lists cover the same characters with different boundaries.
-    while (beforeIndex < pieces.length && afterIndex < after.length) {
-      const end = Math.min(beforeEnd, afterEnd);
-      const reference = pieces[beforeIndex].reference;
-      if (readTarget(reference) !== readTarget(after[afterIndex].reference)) {
-        overwritten.push({ text, offset, length: end - offset, reference });
-      }
-      offset = end;
-      if (end === beforeEnd) {
-        beforeIndex++;
-        beforeEnd += pieces[beforeIndex]?.length ?? 0;
-      }
-      if (end === afterEnd) {
-        afterIndex++;
-        afterEnd += after[afterIndex]?.length ?? 0;
-      }
-    }
-  }
+  const overwritten = before.flatMap(({ text, pieces }) => listOverwritten(pieces, listPieces(text)).map((piece) => ({ text, ...piece })));
   if (overwritten.length === 0) return undefined;
   shared.doc.transact(() => {
     for (const { text, offset, length, reference } of overwritten) text.format(offset, length, { reference });
   }, LOCAL_ORIGIN);
   return shared.difference(vector);
+}
+
+/**
+ * Where the same text leads somewhere else in `after`, with what `before` had there. Goes through both lists once:
+ * a sync waits for it, and a text can be in a thousand pieces.
+ */
+function listOverwritten(before: readonly Piece[], after: readonly Piece[]): (Piece & { offset: number })[] {
+  const overwritten: (Piece & { offset: number })[] = [];
+  let offset = 0;
+  let [beforeEnd, afterEnd] = [before[0]?.length ?? 0, after[0]?.length ?? 0];
+  for (let [b, a] = [0, 0]; b < before.length && a < after.length;) {
+    const end = Math.min(beforeEnd, afterEnd);
+    const { reference } = before[b];
+    if (readTarget(reference) !== readTarget(after[a].reference)) overwritten.push({ offset, length: end - offset, reference });
+    offset = end;
+    if (beforeEnd === end) beforeEnd += before[b += 1]?.length ?? 0;
+    if (afterEnd === end) afterEnd += after[a += 1]?.length ?? 0;
+  }
+  return overwritten;
 }
 
 /** Whether a character was written after the state `vector` stands for. */

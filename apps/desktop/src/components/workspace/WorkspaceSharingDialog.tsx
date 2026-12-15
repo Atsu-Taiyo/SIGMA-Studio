@@ -19,6 +19,7 @@ import {
 import type { MemberRole } from "@/features/collaboration/model/protocol";
 import { CollaborationPlanDialog } from "@/features/collaboration/renderer/CollaborationPlanDialog";
 import { createShareLink } from "@/features/collaboration/model/share-link";
+import { isUnsupportedFigureError } from "@/features/collaboration/model/unsupported-figures";
 import styles from "@/features/collaboration/renderer/sharing.module.css";
 
 type GrantRole = Exclude<MemberRole, "owner">;
@@ -46,7 +47,7 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<boolean | "chemistry">(false);
   const [unavailable, setUnavailable] = useState(false);
   const [refused, setRefused] = useState(false);
   const [invite, setInvite] = useState<{ token: string; tokenHash: string } | null>(null);
@@ -111,6 +112,7 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
     catch (cause) {
       if (!alive.current || (cause instanceof Error && cause.message.includes("AUTH_CANCELLED"))) return;
       if (cause instanceof Error && cause.message.includes("LINKED_MATERIALS_NOT_SHAREABLE")) { setRefused(true); return; }
+      if (isUnsupportedFigureError(cause)) { setError("chemistry"); return; }
       const reason = attempted ? planPaywallReasonFromError(cause, attempted) : null;
       if (reason) setPaywall(reason); else setError(true);
     }
@@ -280,7 +282,7 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
     <ModalHeader title={title} onClose={dismiss} />
     <ModalBody><Stack gap="lg">
       {body}
-      {error && <p role="alert" className={styles.error}>{t("collaboration.error")}</p>}
+      {error && <p role="alert" className={styles.error}>{t(error === "chemistry" ? "collaboration.chemicalStructureUnsupported" : "collaboration.error")}</p>}
     </Stack></ModalBody>
   </ModalFrame>
   {paywall && paywallPlan && <CollaborationPlanDialog billingAvailable={status?.capabilities?.billingAvailable} plan={paywallPlan} reason={paywall} layer="nested" onClose={() => setPaywall(null)} />}

@@ -62,6 +62,9 @@ export interface DocumentSessionVersionHistory {
   restore(versionId: string): Promise<void>;
 }
 
+/** A host declined the edit before writing anything. The message is safe to show to the author. */
+export class DocumentChangeRefused extends Error {}
+
 /** Host-neutral editing authority. Public editors need neither cloud nor Yjs. */
 export interface DocumentSession {
   readonly writable: boolean;
@@ -87,6 +90,11 @@ export interface DocumentSession {
   setSelection?(selection: SessionSelection | null): void;
   /** Current local text selection, followed through changes by the session's authority. */
   getSelection?(): SessionSelection | null;
+  /**
+   * Calls the listener right before the document changes from outside the editing surfaces (a peer's edit, an undo).
+   * They still show the document that the offsets of `setSelection` count in: the last chance to report a selection.
+   */
+  subscribeBeforeUpdate?(listener: () => void): () => void;
   remoteSelections?(): RemoteSessionSelection[];
   setOverlayPresence?(presence: SessionOverlayPresence | null): void;
   remoteOverlayPresence?(): RemoteSessionOverlayPresence[];

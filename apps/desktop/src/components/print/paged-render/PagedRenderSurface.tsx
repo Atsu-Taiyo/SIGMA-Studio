@@ -24,7 +24,7 @@ import {
 } from "@/features/document";
 import { isProblemDisplayFiltered, type ProblemDisplayFilter } from "@/features/rendering/core";
 import { readFigureProblems, type FigureProblem, type ReportedFigureProblem } from "@/lib/figure-problems";
-import { getPrintableDocument } from "@/lib/print-renderer";
+import { getPrintableDocument, hidesContent } from "@/lib/print-renderer";
 import { PRINT_PREPARATION_TIMEOUT_MS } from "@/lib/print-preparation";
 import { getProblemNumberMap } from "@/lib/problem-numbering";
 import { useCustomFonts } from "@/lib/use-custom-fonts";
@@ -49,6 +49,8 @@ export interface PagedRenderStateSnapshot {
   state: PagedRenderState;
   /** Figures that do not print as authored. The paper does not say so, so whoever exports it must. */
   problems: readonly string[];
+  /** The material holds something these pages do not show (`hidesContent`). */
+  hidesContent: boolean;
 }
 
 const NO_PROBLEMS: readonly FigureProblem[] = [];
@@ -88,6 +90,7 @@ export function PagedRenderSurface({
     () => getPrintableDocument(sourceDocument, profile, t, problemDisplay),
     [sourceDocument, profile, t, problemDisplay],
   );
+  const contentHidden = useMemo(() => hidesContent(sourceDocument, printable, problemDisplay), [sourceDocument, printable, problemDisplay]);
   const problemNumbers = useMemo(
     () => problemDisplay && isProblemDisplayFiltered(problemDisplay) ? getProblemNumberMap(sourceDocument.content) : undefined,
     [sourceDocument.content, problemDisplay],
@@ -326,8 +329,9 @@ export function PagedRenderSurface({
       pageWidthMm: paper.widthMm,
       pageHeightMm: paper.heightMm,
       problems,
+      hidesContent: contentHidden,
     });
-  }, [displayState, onRenderStateChange, pageCount, paper.heightMm, paper.widthMm, problems, revision, surfaceId]);
+  }, [contentHidden, displayState, onRenderStateChange, pageCount, paper.heightMm, paper.widthMm, problems, revision, surfaceId]);
 
   return (
     <div

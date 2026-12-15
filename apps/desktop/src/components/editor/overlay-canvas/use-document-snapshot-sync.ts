@@ -41,6 +41,8 @@ interface Dependencies {
   overlay: PageOverlay;
   reconciledDocumentSnapshotRef: RefObject<OverlaySnapshot | undefined>;
   overlayBaseRef: RefObject<OverlaySnapshot>;
+  aheadOfDocumentRef: RefObject<boolean>;
+  failedWrites: number;
   lastEmittedSnapshotRef: RefObject<OverlaySnapshot | null>;
   saveTimeoutRef: RefObject<number | undefined>;
   pendingOverlayHistoryRef: RefObject<PendingOverlaySave | null>;
@@ -70,6 +72,8 @@ export function useDocumentSnapshotSync({
   overlay,
   reconciledDocumentSnapshotRef,
   overlayBaseRef,
+  aheadOfDocumentRef,
+  failedWrites,
   lastEmittedSnapshotRef,
   saveTimeoutRef,
   pendingOverlayHistoryRef,
@@ -85,6 +89,7 @@ export function useDocumentSnapshotSync({
     // value that no longer has anything to do with the document.
     setPreview(null);
     clearQueuedOverlaySave();
+    aheadOfDocumentRef.current = false;
     imageCropDirtyRef.current = false;
 
     suppressNextSaveRef.current = true;
@@ -133,7 +138,7 @@ export function useDocumentSnapshotSync({
         transitionMode({ type: "editGraph3D", shapeId: graph3DEditingShape });
       }
     }
-  }, [activeTextEditorRef, anchorMeasurementsRef, assetsRef, clearQueuedOverlaySave, extensionsRef, imageCropDirtyRef, modeRef, overlayBaseRef, selectedIdsRef, setAppliedSnapshotRevision, setAssets, setPreview, setSelectedIds, setShapes, shapesRef, suppressNextSaveRef, transitionMode]);
+  }, [activeTextEditorRef, aheadOfDocumentRef, anchorMeasurementsRef, assetsRef, clearQueuedOverlaySave, extensionsRef, imageCropDirtyRef, modeRef, overlayBaseRef, selectedIdsRef, setAppliedSnapshotRevision, setAssets, setPreview, setSelectedIds, setShapes, shapesRef, suppressNextSaveRef, transitionMode]);
 
 
   /**
@@ -205,15 +210,19 @@ export function useDocumentSnapshotSync({
    * その操作が途中で巻き戻る (グラフの移動直後にシェルがラベル位置を書き戻す、など)。
    * その場合は操作が終わって select に戻ったときに `mode` の effect からもう一度ここへ来る。
    * 図形1つの編集が続くあいだは、その図形以外だけを `takeInBesideEdit` で取り込む。
+   *
+   * 自分の書き込みが教材に入らなかったとき (`aheadOfDocumentRef`。MISS.md R39) は、教材が変わっていなくても
+   * 教材に合わせ直す。(1) と (2) の近道は「教材と自分が同じ」前提なので通らない。
    */
   const reconcileWithDocument = useCallback(() => {
     const documentSnapshot = overlay.overlaySnapshot;
-    if (reconciledDocumentSnapshotRef.current === documentSnapshot || !documentSnapshot) {
+    const isAhead = aheadOfDocumentRef.current;
+    if (!isAhead && (reconciledDocumentSnapshotRef.current === documentSnapshot || !documentSnapshot)) {
       reconciledDocumentSnapshotRef.current = documentSnapshot;
       return;
     }
     const emitted = lastEmittedSnapshotRef.current;
-    if (emitted && documentSnapshot.shapes === emitted.shapes && documentSnapshot.assets === emitted.assets) {
+    if (!isAhead && emitted && documentSnapshot?.shapes === emitted.shapes && documentSnapshot.assets === emitted.assets) {
       reconciledDocumentSnapshotRef.current = documentSnapshot;
       return;
     }
@@ -222,7 +231,7 @@ export function useDocumentSnapshotSync({
       return;
     }
     if (currentMode.id !== "overlay.select") {
-      if (EDITING_MODE_IDS.has(currentMode.id) && "shapeId" in currentMode) {
+      if (documentSnapshot && EDITING_MODE_IDS.has(currentMode.id) && "shapeId" in currentMode) {
         takeInBesideEdit(documentSnapshot, currentMode.shapeId);
       }
       return;
@@ -234,10 +243,11 @@ export function useDocumentSnapshotSync({
       && areStructurallyEqual(normalized.assets, assetsRef.current)
       && areStructurallyEqual(normalized.extensions, extensionsRef.current)
     ) {
+      aheadOfDocumentRef.current = false;
       return;
     }
     applyExternalSnapshot(normalized);
-  }, [applyExternalSnapshot, assetsRef, extensionsRef, lastEmittedSnapshotRef, modeRef, overlay.overlaySnapshot, pendingOverlayHistoryRef, reconciledDocumentSnapshotRef, saveTimeoutRef, shapesRef, takeInBesideEdit]);
+  }, [aheadOfDocumentRef, applyExternalSnapshot, assetsRef, extensionsRef, lastEmittedSnapshotRef, modeRef, overlay.overlaySnapshot, pendingOverlayHistoryRef, reconciledDocumentSnapshotRef, saveTimeoutRef, shapesRef, takeInBesideEdit]);
 
 
   useLayoutEffect(() => {
@@ -262,6 +272,6 @@ export function useDocumentSnapshotSync({
     if (mode.id === "overlay.select") {
       reconcileWithDocument();
     }
-  }, [mode.id, reconcileWithDocument]);
+  }, [failedWrites, mode.id, reconcileWithDocument]);
 
 }

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { waitForPagedSurfaceSettled } from "../e2e/paged-surface";
+import { methanol } from "../helpers/chemistry";
 import JSZip from "jszip";
 import { PDFDocument } from "pdf-lib";
 import type { SigmaDocument } from "@/features/document";
@@ -132,7 +133,11 @@ async function compile(project: string) {
 }
 
 test("exports editable Japanese and math at the settled locations on both B4 pages", async ({}, testInfo) => {
-  const { app, page, fileId, close } = await openMaterial(twoPageMaterial, "formula");
+  const material = structuredClone(twoPageMaterial);
+  material.pageLayout!.overlay!.overlaySnapshot!.shapes.push({
+    ...methanol, anchor: { type: "block", blockId: "first", dx: 180, dy: 90 },
+  });
+  const { app, page, fileId, close } = await openMaterial(material, "formula");
   try {
     const output = testInfo.outputPath("lesson.zip");
     await exportFile(app, page, "TeX", output);
@@ -156,8 +161,10 @@ test("exports editable Japanese and math at the settled locations on both B4 pag
     const pdfOutput = testInfo.outputPath("lesson.pdf");
     await exportFile(app, page, "PDF", pdfOutput);
     expect(await textPages(await zip.file("reference.pdf")!.async("uint8array"))).toEqual(await textPages(Uint8Array.from(readFileSync(pdfOutput))));
-    expect((await textPages(await zip.file("artwork.pdf")!.async("uint8array"))).flat().map(item => item.str).join(""))
-      .not.toMatch(/面積|次の問題/);
+    const artwork = await textPages(await zip.file("artwork.pdf")!.async("uint8array"));
+    expect(joined(artwork.flat())).not.toMatch(/面積|次の問題/);
+    expect(joined(artwork[0]).replace(/\s/gu, "")).toContain("H3COH");
+    expect(first).not.toContain("H3COH");
     expect((await page.evaluate(id => window.desktopAPI!.storage.loadDocument(id), fileId))!.content).toEqual(twoPageMaterial.content);
     expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
   } finally {

@@ -149,6 +149,22 @@ export function parseTexPreamble(
   return { issues, macros };
 }
 
+/**
+ * Whether `source` calls one of the preamble's `macros`. A name may have an `@` in it, as the preamble and KaTeX
+ * read it, or end before the `@`, as MathLive does: either reading counts. So does a name in a comment or `\verb`,
+ * which TeX, KaTeX and MathLive end in different places: in doubt the answer is yes, and the export leaves out the
+ * definitions. The pages look the same without them.
+ */
+export function callsTexMacro(source: string, macros: Readonly<Record<string, TexMacroDefinition>>): boolean {
+  for (let start = source.indexOf("\\"); start >= 0;) {
+    const command = readControlSequence(source, start);
+    if (command && (Object.hasOwn(macros, command.name) || Object.hasOwn(macros, command.name.split("@")[0]))) return true;
+    // Without a name it is a control symbol (`\\`, `\{`): that character starts no other command.
+    start = source.indexOf("\\", command?.end ?? start + 2);
+  }
+  return false;
+}
+
 function skipTrivia(source: string, start: number): number {
   let cursor = start;
   while (cursor < source.length) {

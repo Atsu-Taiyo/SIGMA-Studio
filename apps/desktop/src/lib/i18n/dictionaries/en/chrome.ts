@@ -14,6 +14,7 @@ export const chrome = {
     cancel: "Cancel", open: "Confirm and open", openExternal: "Confirm and open in external app",
   },
   collaboration: {
+    chemicalStructureUnsupported: "The sharing server does not yet support chemical structures. The change was cancelled.",
     agentTokens: {
       title: "Agent tokens",
       description: "Manage the tokens that let bots access your shared materials.",
@@ -569,6 +570,10 @@ export const chrome = {
     graph3d: {
       label: "3D figure",
       tooltip: "Insert a 3D figure",
+    },
+    chemistry: {
+      label: "Chemical structure",
+      title: "Insert a chemical structure",
     },
     table: {
       label: "Table",

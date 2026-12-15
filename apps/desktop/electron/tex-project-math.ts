@@ -1,8 +1,10 @@
 import { namedColors } from "@csstools/color-helpers";
 import katex from "katex";
+import "katex/contrib/mhchem";
 import { SIGMA_KATEX_MACROS, SIGMA_MATHLIVE_MACROS, trustSigmaKatexMacro } from "@/lib/math-macros";
 import { normalizePhysicsTex } from "@/lib/physics-tex";
 import { parseTexPreamble, type TexMacroDefinition } from "@/lib/tex-preamble";
+import { MATH_TYPESET_COMMANDS } from "@/features/rendering/core/math-typeset-style";
 
 /**
  * The commands a formula may use to become editable TeX. KaTeX accepts more than LuaLaTeX does with
@@ -43,7 +45,7 @@ export const TEX_MATH_COMMANDS: ReadonlySet<string> = new Set(`
   displaystyle textstyle scriptstyle scriptscriptstyle
   mathop mathrel mathord mathbin mathpunct mathinner mathopen mathclose
   phantom hphantom vphantom smash boxed doubleboxed thickboxed outerthickdoubleboxed
-  hline color textcolor kyoutsuuchoice
+  hline color textcolor kyoutsuuchoice ce
   text textbf textit textrm textsf texttt textnormal
 `.trim().split(/\s+/));
 
@@ -272,9 +274,11 @@ function expandMacros(source: string, macros: Macros, plain = false): string | n
  * Whether the arguments of the call at `index` are all in braces, not empty and with nothing between them.
  * The editor (MathLive's `scanMacro`) takes a whole expression for an argument without braces
  * (`\blankbox\sqrt{x}`), a space for an argument, and the next expression for an empty one. TeX does not, and
- * would typeset what the editor drops.
+ * would typeset what the editor drops. Nor may an `@` follow the name: KaTeX, which draws what MathLive cannot,
+ * reads `\answer@key` as the call of another macro.
  */
 function plainCall(tokens: readonly Token[], index: number, args: number): boolean {
+  if (tokens[index + 1]?.raw === "@") return false;
   for (let end = index + 1; args > 0; args--) {
     const argument = tokens[end]?.raw === "{" ? readArgument(tokens, end) : null;
     if (!argument?.tokens.length) return false;
@@ -283,7 +287,7 @@ function plainCall(tokens: readonly Token[], index: number, args: number): boole
   return true;
 }
 
-/** Commands that draw something by themselves. Not `\not`: with it in a label, the editor draws nothing of the formula. */
+/** Commands that draw something by themselves. Not `\not`, which is drawn over what follows it. */
 export const DRAWN_COMMANDS: ReadonlySet<string> = new Set([...Object.values(MATH_CHARACTERS).map(command => command.slice(1)).filter(Boolean), ...`
   imath jmath emptyset varnothing backprime triangle nexists bigtriangleup bigtriangledown
   sin cos tan sec csc cot arcsin arccos arctan sinh cosh tanh exp ln log lg lim liminf limsup
@@ -292,27 +296,35 @@ export const DRAWN_COMMANDS: ReadonlySet<string> = new Set([...Object.values(MAT
   lbrace rbrace lbrack rbrack vert Vert lvert rvert lVert rVert dots colon
 `.trim().split(/\s+/)]);
 
-/** Whether an argument certainly draws something: a character that is not in the name of a color. */
+/** Whether an argument certainly draws something, if only a space: a character that is not in the name of a color. */
 function draws(argument: { tokens: readonly Token[] } | null): boolean {
   const tokens = argument?.tokens ?? [];
   for (let index = 0; index < tokens.length; index++) {
     const { raw, word, symbol, space, begin, end } = tokens[index];
     if (word === "color" || word === "textcolor") index = (readArgument(tokens, index + 1)?.end ?? tokens.length) - 1;
-    else if (word ? DRAWN_COMMANDS.has(word) : symbol === undefined && !space && !begin && !end && !/[{}&^_~]/.test(raw)) return true;
+    else if (word ? DRAWN_COMMANDS.has(word) || word === "quad" || word === "qquad" : symbol === " " || symbol === undefined && !space && !begin && !end && !/[{}&^_~]/.test(raw)) return true;
   }
   return false;
 }
 
+/** With one of these in the label of an `\overset`, or in a `\mathbb`, the editor draws nothing of the formula. */
+const UNDRAWN_IN_LABELS: ReadonlySet<string> = new Set(["not", "longleftarrow", "longrightarrow", "longleftrightarrow"]);
+
 /**
- * Whether the editor draws all that TeX typesets for `tex`, a formula without document macros. The cases
+ * Whether the editor draws all that TeX states for `tex`, a formula without document macros. The cases
  * come from comparing the two for every entry of TEX_MATH_COMMANDS.
  */
 function drawnInFull(tex: string): boolean {
   const tokens = tokenize(tex);
   return tokens.every(({ word, begin }, index) => {
     const first = word || begin === "array" ? readArgument(tokens, index + 1) : null;
+    if ((word === "overset" || word === "underset" || word === "mathbb") && first?.tokens.some(token => UNDRAWN_IN_LABELS.has(token.word ?? ""))) return false;
     // Without a base the label is not drawn.
     if (word === "overset" || word === "underset") return !!first && draws(readArgument(tokens, first.end));
+    // These leave the room of their argument.
+    if (word === "phantom" || word === "hphantom" || word === "vphantom") return false;
+    // The editor cannot draw one without a base that has a script.
+    if (word === "mathop") return draws(first);
     // Without a name the formula is shown as its source.
     if (word === "operatorname") return draws(first?.tokens[0]?.raw === "*" ? readArgument(tokens, first.end) : first);
     // The option is read, not drawn.
@@ -328,11 +340,32 @@ function drawnInFull(tex: string): boolean {
       }
       return scripts.size < 2;
     }
-    // Macros of the editor too, which reads their argument as it does for a document macro.
-    if (word && Object.hasOwn(SIGMA_MATHLIVE_MACROS, word)) return plainCall(tokens, index, 1);
+    // For an empty argument of its own macros too the editor takes what comes next: `=` in `\doubleboxed{}=x`, and
+    // the end of the group in `\frac{\doubleboxed{}}{2}`, after which it loses parts of the formula.
+    if (word && Object.hasOwn(SIGMA_MATHLIVE_MACROS, word)) return !!first && (first.tokens.length > 0 || tokens.slice(first.end).every(({ raw, space }) => space || raw === "}"));
     // An array without columns has no cells.
     return begin !== "array" || !!first?.tokens.some(({ raw }) => /^[lcr]$/.test(raw));
   });
+}
+
+/**
+ * mhchem reads its argument as a separate language. Pass only literal chemistry,
+ * numeric scripts and plain labels to LuaLaTeX. In particular, no user macros,
+ * TeX comments, phantom arguments or embedded math can slip through this group.
+ */
+function chemistryBody(body: string, characters: TexCharacters): string | null {
+  if (BLANK_LINE.test(body)) return null;
+  const normalized = body.replace(/\s+/g, " ").trim()
+    .replace(/\[([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+)\]/gu, "[\\text{$1}]");
+  for (const char of normalized) if (char.codePointAt(0)! > 127 && !characters.text.has(char)) return null;
+
+  // Remove only complete, supported labels and scripts before checking the literal alphabet.
+  const literal = normalized
+    .replace(/\[(?:\\Delta|\\text\{[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+\})\]/gu, "")
+    .replace(/[_^]\{\d+[+-]?\}|\^(?:\d+[+-]?|[+-]|(?= |$))/g, "");
+  if (!literal || /[^a-zA-Z0-9.+*()=<>[\] -]/.test(literal)) return null;
+  if (/\[|\]/.test(literal.replace(/\[[^[\]]+\]/g, ""))) return null;
+  return normalized;
 }
 
 /**
@@ -460,6 +493,16 @@ function nativeMath(source: string, custom: ReadonlySet<string>, characters: Tex
         continue;
       }
       if (!TEX_MATH_COMMANDS.has(token.word) || !drawn(token.word)) return null;
+      if (token.word === "ce") {
+        skipSpaces();
+        const arg = readArgument(tokens, index);
+        if (!arg || tokens[index]?.raw !== "{") return null;
+        const body = chemistryBody(untokenize(arg.tokens), characters);
+        if (body === null) return null;
+        result += "\\ce{" + body + "}";
+        index = arg.end;
+        continue;
+      }
       if (token.word === "color" || token.word === "textcolor") {
         const color = literal();
         const hex = color === null ? null : texColor(color);
@@ -577,30 +620,41 @@ export function createNativeTexMath(preamble: string, characters: TexCharacters)
     const [first, second] = tokenize(def.trim());
     return second || first?.parameter ? `{}${def}` : def;
   });
-  const blank = drawnWith(() => "");
-  const phantoms = (drawn: string | null) => /<mphantom>[\s\S]*<\/mphantom>/.exec(drawn ?? "")?.[0];
   return {
     declarations: Object.entries(declarations).map(([name, macro]) => `\\newcommand{\\${name}}[${macro.args}]{${macro.def}}`).join("\n"),
     /**
-     * The TeX of a formula, or null to keep its original appearance. `expand` writes the text of its macros
-     * instead of the calls, for an export that declares none. That is null where the text alone typesets
-     * otherwise than the call the editor draws as one unit (`\hat\va`, `x^\two`, a color that reaches past the
-     * macro), and where it would state what the editor does not show (a phantom, `plainCall`, `drawnInFull`).
+     * The TeX of a formula, or null to keep its original appearance. `style` is the editor's typesetting of it.
+     * `expand` writes the text of its macros instead of the calls, for an export that hides part of the material
+     * and declares none. That is null where the text alone typesets otherwise than the call the editor draws as
+     * one unit (`\hat\va`, `x^\two`, a color that reaches past the macro), and for every formula, with macros or
+     * not, whose TeX would state what the editor does not show (`plainCall`, `drawnInFull`).
      */
-    formula: (source: string, { expand = false } = {}) => {
+    formula: (authored: string, { expand = false, style = (tex: string) => tex } = {}) => {
+      if (expand) {
+        // The commands the style adds would expand to what the material defines them as.
+        if (MATH_TYPESET_COMMANDS.some(name => names.has(name))) return null;
+        // Read as the author wrote it: the style puts room of its own in a formula (`\vphantom{\int}` in `[x]_0^1`).
+        const stated = expandMacros(authored, definitions, true);
+        if (stated === null || !drawnInFull(stated)) return null;
+        // A chemistry atom reads literal tokens before document macros expand.
+        if (stated !== authored && (/\\ce\b/.test(authored) || /\\ce\b/.test(stated))) return null;
+      }
+      // The editor styles a formula before its macros expand, so a matrix inside a macro keeps its own style.
+      const source = expand ? style(authored) : authored;
       const expanded = expandMacros(source, definitions, expand);
       const checked = expanded === null ? null : nativeMath(expanded, new Set(), characters);
       if (checked === null || !complete(normalizePhysicsTex(source, names), macros)) return null;
-      if (expanded === source) return checked;
       if (expand) {
+        if (expanded === source) return checked;
         const drawn = apart(source);
-        return drawnInFull(expanded!) && drawn !== null && drawn === grouped(source) && phantoms(drawn) === phantoms(blank(source)) ? checked : null;
+        return drawn !== null && drawn === grouped(source) ? checked : null;
       }
+      if (expanded === source) return style(checked);
       // The calls stay where LaTeX expands them to exactly the TeX checked above. Elsewhere (an argument
       // the definition puts in text, say) the TeX is the expansion itself.
       const written = nativeMath(source, declared, characters);
       const typeset = written === null ? null : expandMacros(written, declarations);
-      return typeset !== null && untokenize(tokenize(typeset)) === untokenize(tokenize(checked)) ? written : checked;
+      return style(typeset !== null && untokenize(tokenize(typeset)) === untokenize(tokenize(checked)) ? written! : checked);
     },
   };
 }

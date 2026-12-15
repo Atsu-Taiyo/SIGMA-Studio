@@ -1060,7 +1060,10 @@ export function InlineMathField({
 }) {
   const [inputMode] = useInlineMathInputMode();
 
-  if (inputMode === "mathlive") {
+  // MathLive treats a whole reaction as one immutable atom. Open it as editable
+  // source, keeping the same field mounted even while the command is incomplete.
+  const [editReaction] = useState(() => /\\ce\s*\{/.test(tex));
+  if (inputMode === "mathlive" && !editReaction) {
     return (
       <InlineMathLiveField
         ariaDescribedBy={ariaDescribedBy}

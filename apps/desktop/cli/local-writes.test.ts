@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { futureFigureDocument } from "../tests/helpers/future-figure";
 import { isWriteCapableMcpToolName } from "../electron/ai-edit-shared";
 import { runSigma } from "./sigma";
+import * as preview from "./pdf-export";
 import * as chromium from "./chromium";
 import * as graphPreview from "../mcp/sigma-doc-mcp-graph3d-preview";
 import { interruptedExitCode } from "./interruption";
@@ -44,6 +46,26 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
+it("warns on reading unknown figures and refuses edits even with --allow-loss", async () => {
+  const raw = JSON.stringify(futureFigureDocument());
+  await writeFile(file, raw);
+  const opened = (await local("read", file, "--full"))!.output;
+  expect.soft(opened).toMatchObject({ ok: true, data: { warnings: [expect.stringContaining("図")] } });
+  vi.spyOn(preview, "renderDocumentPreview").mockResolvedValue({
+    pageCount: 1, pageWidthMm: 210, pageHeightMm: 297, inspection: { issues: [], blocks: [], shapes: [] },
+  });
+  for (const args of [["check", file], ["pdf", file, path.join(directory, "out.pdf")], ["preview", file, "--png-dir", directory]]) {
+    expect((await local(...args))?.output).toMatchObject({ ok: true, data: { warnings: [expect.stringContaining("図")] } });
+    expect(await readFile(file, "utf8")).toBe(raw);
+  }
+  const expectedRevision = (opened as { data?: { file?: { revision: number } } }).data?.file?.revision ?? revision;
+  const input = { expectedRevision, targetId: "END_OF_DOCUMENT", content: { format: "markdown", markdown: "書き込み" } };
+  for (const args of [["call", file, "insert_content", "--input", JSON.stringify(input)], ["fit", file, "--revision", String(expectedRevision)]]) {
+    expect.soft((await local(...args, "--allow-loss"))?.output).toMatchObject({ ok: false, error: { code: "UNSUPPORTED_FIGURES" } });
+    expect(await readFile(file, "utf8")).toBe(raw);
+  }
+});
+
 const insert = () => write("insert_content", { targetId: "END_OF_DOCUMENT", content: { format: "markdown", markdown: "追記" } });
 
 it.skipIf(process.platform !== "darwin")("keeps Finder attributes, ACL and owner on replacement", async () => {
@@ -71,6 +93,14 @@ it("edits text, problems and layouts", async () => {
   await write("edit_problem", { edit: { action: "create", targetId: blockId, prompt: ["問"], solution: ["解"] } });
   await write("update_page_layout", { orientation: "landscape" });
   await write("update_column_layout", { scope: "document", columnCount: 2, columnGapMm: 6 });
+});
+
+it("says what formatting went with the text", async () => {
+  const { content } = await write("insert_content", { targetId: "END_OF_DOCUMENT", content: { format: "blocks", blocks: [{ type: "paragraph", runs: ["この", { type: "text", text: "鉄則", marks: ["bold"] }, "を使う。"] }] } });
+  const edit = { action: "update", blockId: content.at(-1).id, text: "使う。" };
+  const result = await local("call", file, "edit_text", "--input", JSON.stringify({ expectedRevision: revision, edit }), "--yes");
+  expect(result?.output).toMatchObject({ ok: true, message: "教材を保存しました。 消えた書式: 太字の「鉄則」。" });
+  expect((await read()).content.at(-1).children).toEqual([{ type: "text", text: "使う。" }]);
 });
 
 it("deletes a shape", async () => {

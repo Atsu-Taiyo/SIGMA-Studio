@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
-import { _electron as electron, expect, test, type Page } from "@playwright/test";
+import { _electron as electron, expect, test, type ElectronApplication, type Page, type TestInfo } from "@playwright/test";
 import JSZip from "jszip";
 import { sampleDocument } from "@/lib/sample-document";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
@@ -12,7 +12,7 @@ import { getGraph3DPreviewSourceHash } from "@/features/drawing/graph3d-preview"
 import { createGraph3DSpecPreset } from "@/features/drawing/graph3d-presets";
 import { grabShapeFromBody } from "../e2e/body-overlay-entry";
 import { waitForPagedSurfaceSettled } from "../e2e/paged-surface";
-import { readPdf } from "../helpers/pdf-file";
+import { readPdf, readPdfStrings } from "../helpers/pdf-file";
 import { openMaterial } from "./open-material";
 import { openForParity } from "./pdf-parity-session";
 
@@ -371,8 +371,11 @@ test("問題だけで開いた PDF プレビューと保存先の各ページは
   }
 });
 
-test("問題だけで書き出した TeX は、本文・図版・見本の PDF のどれにも解答を含まず、番号と問題の図形を保つ (実機)", async ({}, testInfo) => {
-  skipWithoutApp();
+/** 解答とコメントだけにある文字と、解答だけが使うマクロの値。 */
+const HIDDEN_CONTENT = /DELTA|FOXTROT|INDIA|CHARLIE|NESTEDPROBLEM|HIDDENFIG|8675309/;
+
+/** TeX の書き出しの検証用の教材。解答だけに赤い画像と `\reviewsolution` があり、その定義が答えになる。 */
+function texExportDocument(): SigmaDocument {
   const source = exportDocument();
   // 解答に付いた画像。文字を持たないので、図版に残っていないことは色で確かめる。
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 30"><rect width="60" height="30" fill="#ff0000"/></svg>';
@@ -403,36 +406,45 @@ test("問題だけで書き出した TeX は、本文・図版・見本の PDF �
     item.prompt.push(formula("q1_prompt_verb", raw`\verb\TAG\% teacher note: \reviewsolution`));
     item.solution.push(formula("q1_solution_formula", raw`\reviewsolution`));
   });
-  const { app, page, close } = await openForParity(source, "q1_prompt");
+  return source;
+}
+
+/** プレビューを開いて ZIP に保存し、中身を読む。`files` はすべてのファイルの文字で、PDF は見える文字と、見えない所 (題や説明など) の文字。 */
+async function exportTex(app: ElectronApplication, page: Page, testInfo: TestInfo, fileName: string) {
+  await page.getByRole("button", { name: "ファイル", exact: true }).click();
+  await page.getByRole("menuitem", { name: "エクスポート", exact: true }).hover();
+  await page.getByRole("menuitem", { name: "TeXを書き出し", exact: true }).click();
+  const preview = page.getByRole("dialog", { name: "TeXプレビュー", exact: true });
+  await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
+  await waitForPagedSurfaceSettled(page);
+  const previewText = await preview.locator(".paged-surface-pages").innerText();
+  const output = testInfo.outputPath(fileName);
+  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, output);
+  await preview.getByRole("button", { name: "TeXを保存（ZIP）", exact: true }).click();
+  const saved = page.getByRole("dialog", { name: "TeXを保存しました", exact: true });
+  await expect(saved).toBeVisible({ timeout: 60_000 });
+  await saved.getByRole("button", { name: "閉じる", exact: true }).click();
+  await preview.getByRole("button", { name: "閉じる", exact: true }).click();
+
+  const zip = await JSZip.loadAsync(readFileSync(output));
+  const files = new Map(await Promise.all(Object.values(zip.files).filter((entry) => !entry.dir)
+    .map(async (entry) => [entry.name, entry.name.endsWith(".pdf") ? readPdfStrings(await entry.async("nodebuffer")) : await entry.async("string")] as const)));
+  const tex = [...files].flatMap(([name, text]) => /^fonts\/|\.pdf$/.test(name) ? [] : [text]).join("\n");
+  const pdfs = await Promise.all(["reference.pdf", "artwork.pdf"].map(async (name) => {
+    const { pages, images } = await readPdf(await zip.file(name)!.async("uint8array"));
+    images.forEach((bytes, index) => writeFileSync(testInfo.outputPath(`${fileName}-${name}-p${index + 1}.png`), bytes));
+    files.set(name, [...pages.map(({ text }) => text), files.get(name)].join("\n"));
+    return { pages: pages.map(({ text }) => text), red: (await Promise.all(images.map(countRed))).some((count) => count > 0) };
+  }));
+  const macros = Array.from(tex.matchAll(/\\newcommand\{\\SigmaUser(\w+)\}/g), (match) => match[1]);
+  return { previewText, files, tex, macros, reference: pdfs[0]!, artwork: pdfs[1]! };
+}
+
+test("問題だけで書き出した TeX は、本文・図版・見本の PDF のどれにも解答を含まず、番号と問題の図形を保つ (実機)", async ({}, testInfo) => {
+  skipWithoutApp();
+  const { app, page, close } = await openForParity(texExportDocument(), "q1_prompt");
   try {
-    const exportTex = async (fileName: string) => {
-      await page.getByRole("button", { name: "ファイル", exact: true }).click();
-      await page.getByRole("menuitem", { name: "エクスポート", exact: true }).hover();
-      await page.getByRole("menuitem", { name: "TeXを書き出し", exact: true }).click();
-      const preview = page.getByRole("dialog", { name: "TeXプレビュー", exact: true });
-      await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
-      await waitForPagedSurfaceSettled(page);
-      const previewText = await preview.locator(".paged-surface-pages").innerText();
-      const output = testInfo.outputPath(fileName);
-      await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, output);
-      await preview.getByRole("button", { name: "TeXを保存（ZIP）", exact: true }).click();
-      const saved = page.getByRole("dialog", { name: "TeXを保存しました", exact: true });
-      await expect(saved).toBeVisible({ timeout: 60_000 });
-      await saved.getByRole("button", { name: "閉じる", exact: true }).click();
-      await preview.getByRole("button", { name: "閉じる", exact: true }).click();
-
-      const zip = await JSZip.loadAsync(readFileSync(output));
-      const tex = (await Promise.all(Object.values(zip.files).filter((entry) => entry.name.endsWith(".tex")).map((entry) => entry.async("string")))).join("\n");
-      const pdfs = await Promise.all(["reference.pdf", "artwork.pdf"].map(async (name) => {
-        const { pages, images } = await readPdf(await zip.file(name)!.async("uint8array"));
-        images.forEach((bytes, index) => writeFileSync(testInfo.outputPath(`${fileName}-${name}-p${index + 1}.png`), bytes));
-        return { pages: pages.map(({ text }) => text), red: (await Promise.all(images.map(countRed))).some((count) => count > 0) };
-      }));
-      const macros = Array.from(tex.matchAll(/\\newcommand\{\\SigmaUser(\w+)\}/g), (match) => match[1]);
-      return { previewText, tex, macros, reference: pdfs[0]!, artwork: pdfs[1]! };
-    };
-
-    const all = await exportTex("all.zip");
+    const all = await exportTex(app, page, testInfo, "all.zip");
     for (const text of [all.previewText, all.reference.pages.join("\n")]) expect(text).toMatch(/解答DELTA[^]*解答FOXTROT/);
     expect(all.tex).toContain("解答DELTA");
     expect([all.reference.red, all.artwork.red]).toEqual([true, true]);
@@ -444,19 +456,18 @@ test("問題だけで書き出した TeX は、本文・図版・見本の PDF �
     await closeMenu(page);
     await expect(chip(page)).toContainText("問題だけを表示中");
 
-    const filtered = await exportTex("problem-only.zip");
-    const hiddenContent = /DELTA|FOXTROT|INDIA|CHARLIE|NESTEDPROBLEM|HIDDENFIG|8675309/;
+    const filtered = await exportTex(app, page, testInfo, "problem-only.zip");
     // `\phantom` の中身は、画面のプレビューには見えない文字として残る。ZIP のファイルには残らない。
     const preview = filtered.previewText.replace("x8675309", "x");
     for (const text of [preview, filtered.tex, ...filtered.reference.pages, ...filtered.artwork.pages]) {
-      expect.soft(text).not.toMatch(hiddenContent);
+      expect.soft(text).not.toMatch(HIDDEN_CONTENT);
     }
     for (const text of [filtered.tex, ...filtered.reference.pages, ...filtered.artwork.pages]) expect.soft(text).not.toContain(PHANTOM_VALUE);
     expect.soft([filtered.reference.red, filtered.artwork.red]).toEqual([false, false]);
     // 問題の式が使うマクロは、別のマクロを通して使うものも含めて展開し、定義は書かない。
-    expect(filtered.tex).toContain(raw`\sqrt{n}`);
-    expect(filtered.tex).toContain(raw`\boxed{\quad}`);
-    expect(filtered.tex).not.toContain("SigmaUser");
+    expect(filtered.tex).toContain(String.raw`\sqrt{n}`);
+    expect(filtered.tex).toContain(String.raw`\boxed{\quad}`);
+    expect(filtered.tex).not.toContain(String.raw`\SigmaUser`);
     for (const text of [filtered.previewText, filtered.tex, filtered.reference.pages.join("\n")]) {
       for (const kept of ["問題文BRAVO", "NESTEDLIST", "問題文ECHO", "箱の問題文HOTEL"]) expect(text).toContain(kept);
     }
@@ -470,13 +481,95 @@ test("問題だけで書き出した TeX は、本文・図版・見本の PDF �
     await answerMenu.solution.click();
     await answerMenu.problem.click();
     await closeMenu(page);
-    const answers = await exportTex("solution-only.zip");
+    const answers = await exportTex(app, page, testInfo, "solution-only.zip");
     expect(answers.tex).toContain("8675309");
-    expect(answers.tex).not.toMatch(/問題文BRAVO|SigmaUser|reviewinner|reviewprompt/);
+    expect(answers.tex).not.toMatch(/問題文BRAVO|\\SigmaUser|reviewinner|reviewprompt/);
   } finally {
     await close();
   }
 });
+
+/** 隠した値と、その置き場所。どこに残ったかが値で分かるよう、場所ごとに違う数にする。 */
+const SECRETS = {
+  "解答の文": "4510001", "解答の式": "4510002", "コメント欄": "4510003", "隠した図形の文": "4510004", "短い答え": "4510005",
+  "マクロの定義": "4510006", "@ を含む名前の定義": "4510007", "式のコメント": "4510008", "捨てる引数のコメント": "4510009", "捨てる引数の verb": "4510010",
+  "捨てる引数": "4510011", "phantom": "4510012", "土台のない overset": "4510013",
+} as const;
+const placesOf = (text: string) => Object.entries(SECRETS).flatMap(([place, value]) => text.includes(value) ? [place] : []);
+
+/**
+ * 見える問題文の式と、隠す内容 (解答とコメント欄、または非表示の図形) のあちこちに値を置いた教材。
+ * 短い答えがマクロを使うと、それだけで「隠れている」になる。ほかの隠し方を確かめる教材では、値をそのまま書く。
+ */
+function secretDocument(hidden: "areas" | "shape" | "none"): SigmaDocument {
+  const raw = String.raw;
+  const math = (id: string, tex: string) => ({ type: "mathInline" as const, id: `${id}_math`, display: "inline" as const, tex });
+  const formula = (id: string, tex: string) => ({ type: "paragraph" as const, id, children: [math(id, tex)] });
+  const answer = (id: string, text: string) => ({ type: "paragraph" as const, id, children: [
+    { type: "text" as const, text }, math(`${id}_value`, SECRETS.解答の式), math(`${id}_macro`, raw`\answer`), math(`${id}_key`, raw`\answer@key`),
+  ] });
+  const areas = hidden === "areas";
+  const source = ensurePageLayout({
+    ...sampleDocument,
+    version: "2.0",
+    docId: "electron_tex_secrets",
+    metadata: { title: "隠した値の検証", texPreamble: [
+      raw`\newcommand{\answer}{${SECRETS.マクロの定義}}`, raw`\newcommand{\answer@key}{${SECRETS["@ を含む名前の定義"]}}`, raw`\newcommand{\blankbox}[1]{\boxed{\quad}}`,
+    ].join("\n") },
+    content: [{
+      type: "problem", id: "q1", tags: [], lead: [], answer: { type: "math", expected: hidden === "none" ? raw`\answer@key=${SECRETS.短い答え}` : SECRETS.短い答え },
+      prompt: [
+        paragraph("q1_prompt", "問題文BRAVO"),
+        formula("comment", `x=1 % ${SECRETS.式のコメント}`), formula("dropped_comment", `\\blankbox{% ${SECRETS.捨てる引数のコメント}\n}+1`),
+        formula("dropped_verb", raw`\blankbox{\verb|${SECRETS["捨てる引数の verb"]}|}+2`), formula("dropped", raw`\blankbox{${SECRETS.捨てる引数}}+3`), formula("dropped_macro", raw`\blankbox{\answer}+4`),
+        formula("phantom", raw`x=\phantom{${SECRETS.phantom}}`), formula("phantom_macro", raw`y=\phantom{\answer}`), formula("overset", raw`z+\overset{${SECRETS["土台のない overset"]}}{}`),
+      ],
+      solution: areas ? [answer("q1_solution", `解答${SECRETS.解答の文}`)] : [],
+      hints: areas ? [paragraph("q1_hints", `コメント${SECRETS.コメント欄}`)] : [],
+    }],
+  });
+  if (hidden === "shape") {
+    source.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [
+      { id: "answer_note", type: "text", x: 400, y: 80, hidden: true, props: { w: 260, h: 40, color: "black", size: "m", blocks: [answer("note", SECRETS.隠した図形の文)] } },
+    ] } };
+  }
+  return source;
+}
+
+for (const [how, hidden, teacher] of [
+  ["表示メニュー", "areas", { showSolutions: true, showHints: true }],
+  ["出力プロファイル", "areas", {}],
+  ["図形の非表示", "shape", { showSolutions: true, showHints: true }],
+  ["何も隠さず短い答えだけが使うとき", "none", { showSolutions: true, showHints: true }],
+] as const) {
+  test(`隠した値は、教材のどこに書いてあっても、TeX の ZIP のどのファイルにも残らない: ${how} (実機)`, async ({}, testInfo) => {
+    skipWithoutApp();
+    const { app, page, close } = await openForParity({ ...secretDocument(hidden), outputProfiles: { ...sampleDocument.outputProfiles, teacher } }, "q1_prompt");
+    try {
+      if (how === "表示メニュー") {
+        // 隠す前は、同じ読み方で値が見つかる。書き出しに元から出ないのは短い答えだけ。
+        const all = await exportTex(app, page, testInfo, "all.zip");
+        const elsewhere: readonly string[] = ["隠した図形の文", "短い答え"];
+        expect(placesOf([...all.files.values()].join("\n"))).toEqual(Object.keys(SECRETS).filter((place) => !elsewhere.includes(place)));
+        expect(placesOf(all.files.get("reference.pdf")!)).toEqual(expect.arrayContaining(["解答の文", "解答の式", "コメント欄", "マクロの定義"]));
+        const menu = await openDisplayMenu(page);
+        await menu.solution.click();
+        await menu.hints.click();
+        await closeMenu(page);
+      }
+      await expect(chip(page)).toHaveCount(how === "表示メニュー" ? 1 : 0);
+      const { files, tex } = await exportTex(app, page, testInfo, "hidden.zip");
+      expect([...files.keys()]).toEqual(expect.arrayContaining(["main.tex", "page-list.tex", "pages/page-001.tex", "reference.pdf", "artwork.pdf", "README.txt"]));
+      expect(Object.fromEntries([...files].map(([name, text]) => [name, placesOf(name + text)]).filter(([, places]) => places.length))).toEqual({});
+      // 見えている問題は、式も含めて書き出す。
+      expect(tex).toContain("問題文BRAVO");
+      expect(tex).toContain(String.raw`\boxed{\quad}+3`);
+      expect(tex).not.toContain(String.raw`\SigmaUser`);
+    } finally {
+      await close();
+    }
+  });
+}
 
 test("設定 > 表示 で絞ったまま、見えている領域を編集でき、隠した領域と図形は保存で変わらない (実機)", async ({}, testInfo) => {
   skipWithoutApp();

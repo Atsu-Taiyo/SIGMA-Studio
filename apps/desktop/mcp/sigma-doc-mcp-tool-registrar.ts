@@ -6,12 +6,14 @@ import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/
 import { z } from "zod";
 
 import type { BodyImplementationName, BodyToolImplementation } from "./sigma-doc-mcp-app-tools";
-import { ToolOutputEnvelopeSchema, toolErrorResult } from "./sigma-doc-mcp-response";
+import { createCurrentLocaleTranslator } from "@/lib/i18n";
+import { ToolOutputEnvelopeSchema, toolErrorResult, toolFailure, withFigureWarning } from "./sigma-doc-mcp-response";
 import { recordDocumentRead } from "./sigma-doc-mcp-source-ledger";
 import { runWithMcpToolStats } from "./sigma-doc-mcp-stats";
 import type { ToolActivityLogger } from "./tool-activity";
 
 const READ_ONLY_TOOL_NAMES = new Set([
+  "search_chemical_structures", "get_chemical_structure",
   "get_problem_solution",
   "search_problems",
   "get_local_app_status", "list_edit_proposals", "get_edit_proposal", "list_local_documents",
@@ -135,13 +137,21 @@ export function createMcpToolRegistrar(server: McpServer, options: McpToolRegist
       activityLogger({ callId, tool: name, runId, status: "started" });
       const result = await runWithMcpToolStats(name, runId, async () => {
         try {
-          const result = await withDocumentReadScope(runId, READ_ONLY_TOOL_NAMES.has(name), async () => {
+          const reading = READ_ONLY_TOOL_NAMES.has(name) || name === "export_pdf";
+          let incomplete = false;
+          const warning = () => createCurrentLocaleTranslator("error")("unsupportedFigures");
+          const refuse = () => toolFailure({ code: "UNSUPPORTED_FIGURES", message: warning(), nextAction: warning(), retryable: false });
+          const result = await withDocumentReadScope(runId, reading, async () => {
             const execute = async (args?: Record<string, unknown>) => args
               ? invoke(args, ...handlerArgs.slice(1))
               : invoke(...handlerArgs);
             return options.runTool ? options.runTool(name, toolArgs ?? {}, execute) : execute();
+          }, () => {
+            incomplete = true;
+            if (!reading) throw new Error(warning());
           });
           activityLogger({ callId, tool: name, runId, status: "completed" });
+          if (incomplete) return reading ? withFigureWarning(result, warning()) : refuse();
           return result;
         } catch (error) {
           activityLogger({ callId, tool: name, runId, status: "failed" });

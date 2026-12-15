@@ -516,7 +516,15 @@ export async function captureEditorPages(
         if (rects.length === 1) {
           const first = matchingRects[0];
           const top = first.top - pageTop;
-          const baselineY = top + first.height * ascentRatio;
+          // Structure labels are single-baseline SVG text, scaled by the diagram's
+          // viewBox. Read that baseline directly instead of estimating it from an
+          // HTML line box that mixes KaTeX and Japanese fallback font metrics.
+          const svgText = parent instanceof SVGTextElement && parent.closest(".chemical-structure-svg") ? parent : null;
+          const transform = svgText?.getScreenCTM();
+          const svgBaseline = svgText && transform && svgText.getNumberOfChars()
+            ? svgText.getStartPositionOfChar(0).matrixTransform(transform).y - pageTop
+            : undefined;
+          const baselineY = svgBaseline ?? top + first.height * ascentRatio;
           const chars: Array<{ ch: string; x: number; width: number; baselineY: number }> = [];
           const visibleCodepoints = Array.from(trimmed.replace(/[\s\u200b\u3000]+/g, ""));
           if (visibleCodepoints.length === 1) {
@@ -544,7 +552,7 @@ export async function captureEditorPages(
                 ch,
                 x: chRect.left - pageLeft,
                 width: chRect.width,
-                baselineY: (chRect.top - pageTop) + chRect.height * ascentRatio,
+                baselineY: svgBaseline ?? (chRect.top - pageTop) + chRect.height * ascentRatio,
               });
             }
           }
@@ -1585,4 +1593,22 @@ export function comparePageTextPositions(
     meanDyPx: Number(mean(dys).toFixed(2)),
     worstSamples,
   };
+}
+
+export async function chemistryComparison(editorImage: PageImage, pdfImage: PageImage, caption = "PDF") {
+  const [editor, pdf] = await Promise.all([loadImage(editorImage.png), loadImage(pdfImage.png)]);
+  const boxes = (editorImage.regions ?? []).filter(region => region.kind === "math");
+  const width = boxes.length ? Math.min(editor.width, Math.ceil(Math.max(...boxes.map(box => box.x + box.w))) + 48) : editor.width;
+  const height = boxes.length ? Math.min(editor.height, Math.ceil(Math.max(...boxes.map(box => box.y + box.h))) + 48) : editor.height;
+  const canvas = createCanvas(width * 2, height + 36);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#edf1f5";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#22334a";
+  ctx.font = "bold 18px sans-serif";
+  ctx.fillText("SIGMA Studio", 52, 24);
+  ctx.fillText(caption, width + 52, 24);
+  ctx.drawImage(editor, 0, 0, width, height, 0, 36, width, height);
+  ctx.drawImage(pdf, 0, 0, width, height, width, 36, width, height);
+  return canvas.toBuffer("image/png");
 }

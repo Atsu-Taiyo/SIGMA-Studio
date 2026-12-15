@@ -18,9 +18,11 @@ import {
 import { getShapesVisualBounds, resolveShapeAnchorPositions } from "@/features/drawing";
 import { collectProblemDisplayHiddenShapeIds, isProblemDisplayFiltered, type ProblemDisplayFilter } from "@/features/rendering/core";
 
-import { collectBlocksById, collectProblemAreaBlockLocations, type ProblemAreaBlockLocation } from "@/lib/document-tree";
+import { collectBlocksById, collectProblemAreaBlockLocations, isEmptyTopLevelTextFlowBlock, type ProblemAreaBlockLocation } from "@/lib/document-tree";
 import { resolveDocumentTitle } from "@/lib/document-title";
 import { createCurrentLocaleTranslator, type Translate } from "@/lib/i18n";
+import { callsTexMacro, parseTexPreamble } from "@/lib/tex-preamble";
+import { omitEmptyOutputOverlays } from "./output-overlays";
 
 const DEFAULT_PRINT_TRANSLATE = createCurrentLocaleTranslator("print");
 
@@ -37,7 +39,7 @@ export function getPrintableDocument(
   t: Translate<"print"> = DEFAULT_PRINT_TRANSLATE,
   problemDisplay?: ProblemDisplayFilter,
 ): SigmaDocument {
-  const sourceDocument = ensurePageLayout(document);
+  const sourceDocument = omitEmptyOutputOverlays(ensurePageLayout(document));
   if (isWhiteboardPageLayout(sourceDocument.pageLayout)) {
     return cropWhiteboardDocumentForPrint(sourceDocument);
   }
@@ -75,6 +77,33 @@ export function getPrintableDocument(
   };
 }
 
+/**
+ * 紙面 (`printable` = `source` の `getPrintableDocument`) に出ない内容が、教材に残っているか。表示の絞り込み、
+ * 出力プロファイル、図形の非表示、ホワイトボードの本文のどれで消えても同じに数える。紙面に無いものも書く
+ * 書き出し (TeX のマクロの定義) はこれで決め、何が隠れているかを紙面と別に判断しない。
+ *
+ * 短い正答 (`problem.answer`) は編集画面にも教師用の紙面にも出ず、誰かが隠したものではない。教材のマクロを
+ * 使うときだけ、その定義が答えになるので数える。
+ */
+export function hidesContent(
+  source: SigmaDocument,
+  printable: SigmaDocument,
+  problemDisplay?: ProblemDisplayFilter,
+): boolean {
+  if (problemDisplay && isProblemDisplayFiltered(problemDisplay)) return true;
+  const shownBlockIds = collectVisibleBlockIds(printable.content);
+  const { macros } = parseTexPreamble(source.metadata.texPreamble ?? "");
+  for (const block of collectBlocksById(source.content).values()) {
+    // 項目の中身は、その箇条書きで数える。
+    if (!shownBlockIds.has(block.id) && block.type !== "listItem" && !isEmptyTopLevelTextFlowBlock(block)) return true;
+    if (block.type === "problem" && callsTexMacro(block.answer?.expected ?? "", macros)) return true;
+  }
+  const shapes = source.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+  const shapeById = new Map(shapes.map((shape) => [shape.id, shape]));
+  const shownShapeIds = new Set(printable.pageLayout?.overlay?.overlaySnapshot?.shapes.map((shape) => shape.id));
+  return shapes.some((shape) => !shownShapeIds.has(shape.id) || isShapeHiddenForPrint(shape, shapeById));
+}
+
 export const WHITEBOARD_PRINT_PADDING_PX = 40;
 
 /**
@@ -87,8 +116,9 @@ export function cropWhiteboardDocumentForPrint(
 ): SigmaDocument {
   const source = ensurePageLayout(document);
   const snapshot = normalizeOverlaySnapshot(source.pageLayout?.overlay?.overlaySnapshot);
+  const shapeById = new Map(snapshot.shapes.map((shape) => [shape.id, shape]));
   const visibleShapes = resolveShapeAnchorPositions(snapshot.shapes)
-    .filter((shape) => !isShapeHiddenForPrint(shape, snapshot.shapes));
+    .filter((shape) => !isShapeHiddenForPrint(shape, shapeById));
   const bounds = getShapesVisualBounds(visibleShapes, visibleShapes);
 
   if (!bounds) {
@@ -184,8 +214,7 @@ export function getShapeSelectionDocument(
   }, SHAPE_SELECTION_PRINT_PADDING_PX);
 }
 
-function isShapeHiddenForPrint(shape: OverlayShape, allShapes: readonly OverlayShape[]): boolean {
-  const byId = new Map(allShapes.map((candidate) => [candidate.id, candidate]));
+function isShapeHiddenForPrint(shape: OverlayShape, byId: ReadonlyMap<string, OverlayShape>): boolean {
   const visited = new Set<string>();
   let current: OverlayShape | undefined = shape;
   while (current && !visited.has(current.id)) {

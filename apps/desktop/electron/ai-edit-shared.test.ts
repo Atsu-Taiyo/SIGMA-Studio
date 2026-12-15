@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { buildCancelledMcpEditRunResult, buildMcpEditRunResult, isWriteCapableMcpToolName, toCodexImageInputUrls } from "./ai-edit-shared";
+import { createBlankDocument } from "@/lib/blank-document";
+import { withFigureReadOnlyWarning, buildCancelledMcpEditRunResult, buildMcpEditRunResult, isWriteCapableMcpToolName, toCodexImageInputUrls } from "./ai-edit-shared";
 
 describe("isWriteCapableMcpToolName", () => {
   it("treats proposal-creating tools as write-capable, for both plain and claude-prefixed names", () => {
@@ -121,6 +122,22 @@ describe("toCodexImageInputUrls", () => {
   it("returns an empty array for non-array input", () => {
     expect(toCodexImageInputUrls(undefined, 4)).toEqual([]);
   });
+});
+
+it("only allows an answer or clarification with a warning for incomplete materials", () => {
+  const warning = "一部の図を表示できません";
+  const result = buildMcpEditRunResult({
+    summary: "本文の説明", toolCount: 0, fallbackAnswerSummary: "", fallbackDraftSummary: "",
+    nextDocument: createBlankDocument(), agentThreadId: undefined, runtime: "codex-mcp",
+  });
+  for (const status of ["answer", "needsClarification"] as const) {
+    expect(withFigureReadOnlyWarning({ ...result, status }, warning).draft.summary).toBe(warning + "\n\n本文の説明");
+  }
+  for (const status of ["draft", undefined] as const) {
+    expect(() => withFigureReadOnlyWarning({ ...result, status }, warning)).toThrow(warning);
+  }
+  const cancelled = { ...result, status: "cancelled" as const };
+  expect(withFigureReadOnlyWarning(cancelled, warning)).toBe(cancelled);
 });
 
 describe("buildMcpEditRunResult", () => {

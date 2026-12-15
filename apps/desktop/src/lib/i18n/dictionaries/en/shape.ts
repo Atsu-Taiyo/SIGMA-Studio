@@ -3,6 +3,14 @@ import type { TranslationsOf } from "../types";
 
 /** 対応する日本語 namespace と同時に埋める。詳細は `../ja/shape.ts` を参照。 */
 export const shape = {
+  chemistry: {
+    add: "Insert",
+    search: "Search by name, alias or formula",
+    placeholder: "Search by name, alias or formula (e.g. phenol)",
+    templates: "Choose a template",
+    results: "Matching structures",
+    empty: "No matches. Try another name or formula.",
+  },
   whiteboardBackground: {
     aria: "Canvas background",
     grid: "Grid",
@@ -12,7 +20,8 @@ export const shape = {
   validation: {
     inlineFormatRange: "That formatting range is not valid.",
     inlineReplaceRange: "That replacement range is not valid.",
-    inlineMathPartialRange: "Part of a formula cannot be replaced on its own.",
+    inlineMathPartialRange: "A range cannot start or end inside a formula. Give one that holds the whole formula, or a place before or after it.",
+    inlineReferenceMath: "A formula cannot hold a reference. Choose a range of text without a formula.",
     unsafeFontFamily: "That font cannot be used.",
     fontSizeRange: "Font size must be greater than 0 and at most 512 pt.",
     boxedPaddingRange: "Vertical padding of a frame must be between 0 and 100.",
@@ -168,6 +177,7 @@ export const shape = {
     "functions": "Functions",
     "sigma-limit": "Sums, limits and more",
     "combinatorics": "Permutations and combinations",
+    "chemistry": "Chemical reaction",
     "arrows": "Arrows",
     "scripts": "Superscripts, subscripts and other marks",
     "fractions-roots": "Fractions and roots",
@@ -429,6 +439,7 @@ export const shape = {
     graph3dPlain: "3D figure",
     tablePlain: "Table",
     chartPlain: "Data chart",
+    chemicalStructure: "Chemical structure",
     generic: "Shape",
     rectangle: "Rectangle",
     ellipse: "Ellipse",

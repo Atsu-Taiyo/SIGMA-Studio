@@ -768,20 +768,50 @@ describe("lists whose container two replicas created at once", () => {
     expect(shapeIds(loser)).toEqual(["from_a", "from_b"]);
   });
 
-  it("still removes the figure layer an undone first shape made when nothing else is in it", () => {
+  it("retains the first shape's empty layer for unseen concurrent inserts", () => {
     const doc = new SharedDocument();
     doc.initialize(blankPage(), { sharedDocumentId: "shared-1", epoch: 1 });
     const before = doc.project();
     const history = doc.createUndoManager();
     addShape(doc, "only", 10);
     step(doc, history, "undo");
-    expect(doc.project()).toEqual(before);
+    // An empty list here may already have entries on another replica. Keep the very same Y.Array.
+    expect(doc.project()).toEqual({ ...before, pageLayout: { overlay: { overlaySnapshot: { shapes: [], assets: {} } } } });
+    expect(doc.doc.getMap("placements").has("only")).toBe(false);
+    expect(doc.doc.getMap("entities").has("only")).toBe(false);
     // An ordinary undo marks nothing deleted: the same shape can come back as it was. The record
     // that this client repairs (MISS.md R34) is not part of the undone step.
     expect(doc.doc.getMap("deleted").toJSON()).toEqual({});
     expect(doc.doc.getMap("repairingClients").toJSON()).toEqual({ [String(doc.doc.clientID)]: 1 });
     step(doc, history, "redo");
     expect(shapeIds(doc)).toEqual(["only"]);
+  });
+
+  it.each(["body", "header", "footer"])("keeps only the %s layer's ancestors and allows explicit deletion", region => {
+    const doc = new SharedDocument();
+    const blank = blankPage();
+    delete blank.pageLayout;
+    doc.initialize(blank, { sharedDocumentId: "shared-1", epoch: 1 });
+    const history = doc.createUndoManager();
+    const empty = { overlaySnapshot: { version: 1, shapes: [], assets: {} } };
+    const layout = (overlay: ObjectValue): ObjectValue => region === "body" ? { overlay } : { [region]: { overlay } };
+    edit(doc, value => {
+      value.pageLayout = { preset: "A3", ...layout({
+        updatedAt: "now", overlaySnapshot: { version: 1, shapes: shapes(initial()), assets: {} },
+      }) };
+    });
+    history.undo();
+    expect(doc.project().pageLayout).toEqual(layout(empty));
+    history.redo();
+    expect(doc.project().pageLayout).toMatchObject({ preset: "A3" });
+    history.stopCapturing();
+    edit(doc, value => { value.pageLayout = { preset: "A4" }; });
+    expect(doc.project().pageLayout).toEqual({ preset: "A4" });
+    history.undo();
+    expect(doc.project().pageLayout).toMatchObject({ preset: "A3", ...layout({ overlaySnapshot: { shapes: shapes(initial()) } }) });
+    history.redo();
+    expect(doc.project().pageLayout).toEqual({ preset: "A4" });
+    doc.destroy();
   });
 
   const UNDO_CASES = (["winner", "loser"] as const).flatMap((side) =>

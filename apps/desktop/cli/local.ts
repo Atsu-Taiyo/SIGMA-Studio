@@ -1,3 +1,4 @@
+import { chemicalInsertionEnabled } from "@/features/chemistry/preview";
 import { createHash } from "node:crypto";
 import { lstat, mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
@@ -8,7 +9,9 @@ import { createBlankDocument } from "@/lib/blank-document";
 import { fitDocument, formulaWarnings, inspectDocument, insertImage, localMaterial } from "./local-layout";
 import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
 import { AiEditSessionDraftSchema } from "@/lib/ai/sigma-doc-edit-schema";
-import { describeSigmaDocumentSchemaFailures, getDocumentIssues, getWriteIssues, parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { hasUnknownFigures } from "@/lib/figure-compatibility";
+import { createTranslator } from "@/lib/i18n";
+import { describeSigmaDocumentSchemaFailures, getDocumentIssues, getWriteIssues, parseSigmaDocument, recoverSigmaDocument } from "@/lib/sigma-doc-schema";
 import { isWriteCapableMcpToolName } from "../electron/ai-edit-shared";
 import { LocalSigmaDocStore, type LocalDocumentMetadata } from "../electron/local-sigma-doc-store";
 import { PortableDocumentConflict, publishPortableDocument } from "../electron/portable-document";
@@ -24,7 +27,7 @@ import { interruptible } from "./interruption";
 import { renderSvgPng } from "./render-svg";
 import { exportPdf, renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
 import { describeFailure } from "./server-failure";
-import { isPublicDocumentTool } from "./shared-tools";
+import { isPublicDocumentTool, readFormattingNote } from "./shared-tools";
 
 export const localHelp = {
   usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local tools [name]",
@@ -34,6 +37,10 @@ export const localHelp = {
     "node sigma.cjs local create b.sigma --input-file document.json",
     "node sigma.cjs local read a.sigma --full",
     "node sigma.cjs local tools insert_content",
+    ...(chemicalInsertionEnabled() ? [
+      "node sigma.cjs local tools insert_chemical_structure",
+      "node sigma.cjs local call a.sigma search_chemical_structures --input '{\"query\":\"石炭酸\"}'",
+    ] : []),
     "node sigma.cjs local call a.sigma insert_content --input-file input.json --dry-run",
     "node sigma.cjs local image a.sigma photo.png --revision 123 --input '{\"targetId\":\"p1\",\"w\":160}'",
     "node sigma.cjs local fit a.sigma --revision 123",
@@ -124,6 +131,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
   const create = verb === "create";
   let bytes: Buffer | undefined;
   let candidate: unknown;
+  let figureWarning: string | undefined;
   let document: SigmaDocument;
   try {
     if (create) {
@@ -135,7 +143,19 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       bytes = await readFile(file);
       candidate = JSON.parse(bytes.toString("utf8"));
     }
-    document = parseSigmaDocument(candidate);
+    if (hasUnknownFigures(candidate)) {
+      figureWarning = createTranslator("ja", "error")("unsupportedFigures");
+      if (create || verb === "image" || verb === "fit" || (verb === "call" && isWriteCapableMcpToolName(detail))) {
+        return { exitCode: 1, output: { ok: false, error: describeFailure(new AgentCliError(
+          "UNSUPPORTED_FIGURES", figureWarning, "この種類の図に対応した版に更新してください。",
+        )) } };
+      }
+      const recovered = recoverSigmaDocument(candidate);
+      if (!recovered.ok) return issueResult(recovered.failures ?? [], { warnings: [figureWarning] });
+      document = recovered.document;
+    } else {
+      document = parseSigmaDocument(candidate);
+    }
   } catch (error) {
     if (error instanceof z.ZodError) return issueResult(describeSigmaDocumentSchemaFailures(error.issues, candidate));
     if (error instanceof SyntaxError) return issueResult([{ code: "INVALID_JSON", message: error.message }]);
@@ -149,9 +169,14 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     if (options["allow-loss"]) lost = lostFields(candidate, document);
     else assertNothingLost(candidate, document, allowLoss);
   };
-  const withLoss = (data: object) => !lost.length ? data : {
-    ...data, lostFields: lost,
-    warnings: [..."warnings" in data ? data.warnings as unknown[] : [], "この CLI が扱えない項目は、書き込むと教材から無くなります。場所は data.lostFields にあります。"],
+  const withLoss = (data: object) => !lost.length && !figureWarning ? data : {
+    ...data,
+    ...(lost.length ? { lostFields: lost } : {}),
+    warnings: [
+      ..."warnings" in data ? data.warnings as unknown[] : [],
+      ...(figureWarning ? [figureWarning] : []),
+      ...(lost.length ? ["この CLI が扱えない項目は、書き込むと教材から無くなります。場所は data.lostFields にあります。"] : []),
+    ],
   };
   if (create || verb === "fit" || verb === "image") checkLoss();
   const info = metadata(file, document);
@@ -170,7 +195,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
   }
   if (verb === "check" && options.paper) {
     const result = await inspectDocument(document, profile);
-    const data = { file: info, ...result };
+    const data = withLoss({ file: info, ...result });
     const tableIds = new Set(document.pageLayout?.overlay?.overlaySnapshot?.shapes
       .filter(shape => shape.type === "tableShape").map(shape => shape.id));
     const action = result.issues.some(issue => issue.code === "overlap")
@@ -185,7 +210,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
   if (create || verb === "check") {
     const issues = getDocumentIssues(document);
     const warnings = create ? {} : { warnings: formulaWarnings(document) };
-    if (issues.length) return issueResult(issues, warnings);
+    if (issues.length) return issueResult(issues, withLoss(warnings));
     const saved = create ? await interruptible(signal => save(file, document, signal)).catch((error: unknown) => {
       if (!(error instanceof AgentCliError && error.code === "INTERRUPTED")) throw error;
       throw new AgentCliError("INTERRUPTED", `作成を中断しました。${file} に作成途中のファイルが残っていることがあります。開いて内容を確かめてから、不要な場合だけ削除してください。`,
@@ -204,13 +229,13 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
         !Number.isInteger(flowWidth) || flowWidth < 240 || flowWidth > 4096)) return invalid();
     const start = performance.now();
     const { inspection, ...result } = await renderDocumentPreview({ timings: true, pdfPath, pngDir, locale: "ja", profile, compareDir, flowWidth, load: async () => localMaterial(document) });
-    const data = { file: info, outputProfile: profile, ...result, flowWidth, elapsedMs: Math.round(performance.now() - start) };
+    const data = withLoss({ file: info, outputProfile: profile, ...result, flowWidth, elapsedMs: Math.round(performance.now() - start) });
     if (inspection?.issues.length) return issueResult(inspection.issues, data);
     return { output: { ok: true, data } };
   }
   const response = await withLocalServer(runClient, options, verb, [detail ?? info.fileId], { file, info, document, bytes: bytes!, checkLoss });
   const output = response.output as { ok?: boolean; data?: object };
-  return lost.length && output.ok && output.data ? { ...response, output: { ...output, data: withLoss(output.data) } } : response;
+  return (lost.length || figureWarning) && output.ok && output.data ? { ...response, output: { ...output, data: withLoss(output.data) } } : response;
 }
 
 async function withLocalServer(runClient: RunClient, options: Options, verb: string, args: string[],
@@ -282,7 +307,7 @@ async function withLocalServer(runClient: RunClient, options: Options, verb: str
               if (issues.length) throw new AgentCliError("DOCUMENT_INVALID", issues.join("\n"), "入力を直し、--dry-run で確かめてください。");
               const saved = await save(file, next, signal, bytes);
               return withToolErrorHandling(async () => ({
-                ok: true, message: "教材を保存しました。", file: saved, revision: saved.revision, changedIds: data.documentSummary?.changedIds,
+                ok: true, message: ["教材を保存しました。", readFormattingNote(result)].filter(Boolean).join(" "), file: saved, revision: saved.revision, changedIds: data.documentSummary?.changedIds,
                 ...(data.verification?.preview3d?.warnings.length ? { warnings: data.verification.preview3d.warnings } : {}),
               }));
             });
@@ -320,7 +345,7 @@ async function withLocalServer(runClient: RunClient, options: Options, verb: str
       if (fields?.fileId) fields.fileId.description = "省略すると指定した .sigma の ID を使います。";
       if (fields?.writeMode) fields.writeMode.description = "既定は検証後に .sigma へ保存します。dryRun は保存しません。";
       if (fields?.runId) fields.runId.description = "手元のファイルでは指定不要です。";
-      if (fields?.targetId && ["insert_table", "insert_graph", "insert_graph3d", "insert_svg_image"].includes(args[0])) {
+      if (fields?.targetId && ["insert_table", "insert_graph", "insert_graph3d", "insert_svg_image", "insert_chemical_structure"].includes(args[0])) {
         fields.targetId.description = "本文に置くときは、図表用の下余白 spaceAfterPx を設けた段落の ID を指定します。area、x、y を省いて挿入し、local fit で位置を合わせます。" + (fields.targetId.description ?? "");
       }
       if (!response.exitCode) Object.assign(output, { nextAction: "local call <file.sigma> <tool> --input-file input.json で実行します。fileId は省略できます。編集は local read の revision を expectedRevision に指定し、--dry-run で確かめてください。" });

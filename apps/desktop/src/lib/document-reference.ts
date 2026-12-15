@@ -1,4 +1,6 @@
-import type { DocumentReference } from "@/features/document";
+import { markReferenceId, referenceTargetId, type DocumentReference } from "@/features/document";
+
+export { markReferenceId, referenceTargetId };
 
 export const DOCUMENT_REFERENCE_CANDIDATES_EVENT = "sigma-studio:reference-candidates";
 export interface DocumentReferenceCandidate { reference: DocumentReference; label: string }
@@ -16,22 +18,6 @@ export function referenceAttributes(reference: DocumentReference): Record<string
 
 export function referenceAt(element: Element): DocumentReference | undefined {
   return readDocumentReference({ kind: element.getAttribute("data-document-reference-kind"), id: element.getAttribute("data-document-reference-id") });
-}
-
-/**
- * A reference's id may end in a mark, `#…`, that says nothing about where it points. A shared document takes
- * each `id` once (`SharedDocument`), so two references to one target differ in their marks.
- */
-const MARK = /#[A-Za-z0-9_-]{1,64}$/;
-
-/** `id` without its mark: what the reference points to. */
-export function referenceTargetId(id: string): string {
-  return id.replace(MARK, "");
-}
-
-/** `id` with `mark` in place of the one it has. */
-export function markReferenceId(id: string, mark: string): string {
-  return `${referenceTargetId(id)}#${mark}`;
 }
 
 const SHARED_DOCUMENT = /^catalog_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;

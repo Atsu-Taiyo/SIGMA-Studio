@@ -77,6 +77,25 @@ describe("renderSigmaDocHtml (Node, no DOM)", () => {
     expect(html).not.toContain("FLOW_PAGE_NOTE");
   });
 
+  it("marks a circled list for the shared ①〜㊿ counter style, numbering on past ㊿", () => {
+    const document = createFlowDocument();
+    const { html, errors } = renderSigmaDocHtml({
+      ...document,
+      content: [...document.content, {
+        type: "list", id: "circled_list", listType: "ordered", markerStyle: "circled", start: 50,
+        items: [
+          { type: "listItem", id: "circled_50", children: [{ type: "text", text: "CIRCLED_FIFTY" }] },
+          { type: "listItem", id: "circled_51", children: [{ type: "text", text: "CIRCLED_FIFTY_ONE" }] },
+        ],
+      }],
+    });
+
+    expect(errors).toEqual([]);
+    // 番号は styles.css が読む document-surface.css の @counter-style が描く (51 以降は丸の無い数字)。
+    expect(html).toMatch(/<ol\b[^>]*start="50"[^>]*data-list-marker="circled"|<ol\b[^>]*data-list-marker="circled"[^>]*start="50"/);
+    expect(html).toMatch(/CIRCLED_FIFTY[\s\S]*CIRCLED_FIFTY_ONE/);
+  });
+
   it("follows visibleParts and the area label options", () => {
     const problemOnly = renderSigmaDocHtml(createFlowDocument(), { visibleParts: ["problem"] });
     expect(problemOnly.html).toContain("FLOW_PROMPT");

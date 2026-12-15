@@ -2,6 +2,7 @@ import { resolveGraph2DParameters } from "@/features/rendering/core";
 import { useGraphParameterPreview } from "./use-graph-parameter-preview";
 import { axisX, axisY, intersectGraphRanges } from "@/features/drawing/graph-coordinate-label";
 import katex from "katex";
+import "katex/contrib/mhchem";
 
 import { useT } from "@/lib/i18n/react";
 import { mathRenderEnvironmentCacheKey, type MathRenderEnvironment } from "@/lib/math-environment";

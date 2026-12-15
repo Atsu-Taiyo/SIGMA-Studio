@@ -270,13 +270,16 @@ function BackgroundTabContent({
     const refresh = () => {
       const request = ++generation;
       const session = sessionHost?.get(fileId);
-      setWritable(isDocumentWritable(sessionHost, fileId, shared));
+      const canEdit = isDocumentWritable(sessionHost, fileId, shared);
       if (session) {
+        setWritable(canEdit);
         // Clone the projection for asset-only notifications without mutating the session.
         setDocument({ ...session.project() });
       } else {
         void loadDocumentByFileIdWithRecovery(fileId).then((result) => {
-          if (!cancelled && request === generation) setDocument(result.ok ? result.document : null);
+          if (cancelled || request !== generation) return;
+          setWritable(canEdit && result.ok && !result.readOnlyReason);
+          setDocument(result.ok ? result.document : null);
         }).catch(() => {
           if (!cancelled && request === generation) setDocument(null);
         });

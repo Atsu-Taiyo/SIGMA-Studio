@@ -7,6 +7,7 @@ import { CollaborationHttpError } from "@/features/collaboration/client/transpor
 import { MAX_DOCUMENT_BYTES } from "@/features/collaboration/model/protocol";
 import { createCountedMarks, separateReferences } from "@/features/collaboration/model/repeated-references";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
+import { CHEMISTRY_UNSUPPORTED, hasUnsupportedFigures } from "@/features/collaboration/model/unsupported-figures";
 import { stableValue, type ObjectValue } from "@/features/collaboration/model/value";
 import { createBlankDocument } from "@/lib/blank-document";
 import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
@@ -16,6 +17,8 @@ import { type parseSharedImage, prepareSharedAssets, storageAssetIds } from "../
 import { acquireFileLock } from "../electron/file-lock";
 import { toolFailure, withToolErrorHandling } from "../mcp/sigma-doc-mcp-response";
 import { AgentCliError, type AgentClient, type AgentIdentity } from "./agent-client";
+import { hasUnknownFigures } from "@/lib/figure-compatibility";
+import { createTranslator } from "@/lib/i18n";
 import { assertNothingLost } from "./document-loss";
 import { describeFailure } from "./server-failure";
 
@@ -43,10 +46,13 @@ export async function createShared(client: AgentClient, identity: AgentIdentity,
   if (!parentId && identity.nodeIds !== null) throw invalid("アクセス範囲内の共有フォルダかワークスペースの ID を指定してください。");
   const source = "document" in parsed.data ? parsed.data.document : undefined;
   const doc = source === undefined ? undefined : (() => {
+    if (hasUnknownFigures(source)) throw new AgentCliError("UNSUPPORTED_FIGURES", createTranslator("ja", "error")("unsupportedFigures"));
     try { return parseSigmaDocument(source); }
     catch { throw invalid("教材を読み込めません。local check で形式を確認してください。"); }
   })();
   if (doc) {
+    if (hasUnsupportedFigures(doc)) throw new AgentCliError(CHEMISTRY_UNSUPPORTED,
+      "共有サーバーはまだ化学構造式に対応していません。", "対応するまで手元の教材で作業してください。");
     assertNothingLost(source, doc);
     doc.metadata.title = title;
     const issues = getDocumentIssues(doc);

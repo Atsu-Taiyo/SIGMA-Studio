@@ -5,7 +5,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type Page } from "@playwright/test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import type { ListNode, OrderedListMarkerStyle, ParagraphNode, SigmaDocument } from "@/features/document";
+import { orderedListMarkerText, type ListNode, type OrderedListMarkerStyle, type ParagraphNode, type SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { createBoxBlock } from "@/lib/box-blocks";
 import { launchEnv, seedProfile } from "./ai-proposal-fixtures";
@@ -52,6 +52,8 @@ function material(title: string, content: SigmaDocument["content"], columnCount:
 
 const decimals = (start: number, count: number) => Array.from({ length: count }, (_, index) => `${start + index}.`);
 const ROMAN = ["(i)", "(ii)", "(iii)", "(iv)", "(v)", "(vi)", "(vii)", "(viii)", "(ix)", "(x)"];
+/** ㊺〜㊿ のあとは丸の無い `51`。 */
+const circled = (start: number, count: number) => Array.from({ length: count }, (_, index) => orderedListMarkerText("circled", start + index));
 
 /** リストの id と、上から順の番号。 */
 type Markers = Record<string, string[]>;
@@ -153,6 +155,7 @@ test("a list split across pages keeps its numbers whole in the editor and the sa
     digits: decimals(1, 16),
     roman: ROMAN,
     upperRoman: ROMAN.map((label) => label.toUpperCase()),
+    circled: circled(45, 10),
     hundreds: decimals(96, 8),
     nested: decimals(996, 9),
     boxed: decimals(1996, 8),
@@ -163,6 +166,7 @@ test("a list split across pages keeps its numbers whole in the editor and the sa
     numberedList("digits", 16),
     numberedList("roman", 10, 1, "parenLowerRoman"),
     numberedList("upperRoman", 10, 1, "parenUpperRoman"),
+    numberedList("circled", 10, 45, "circled"),
     numberedList("hundreds", 8, 96),
     nested,
     box,

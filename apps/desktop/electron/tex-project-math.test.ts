@@ -8,6 +8,7 @@ import { DRAWN_COMMANDS, FONT_SWITCHES, MATH_CHARACTERS, createNativeTexMath as 
   type TexCharacters } from "./tex-project-math";
 import { CHARACTER_KINDS, TEX_MATH_PREAMBLE, TEX_MATH_SAMPLES } from "../tests/helpers/tex-math-samples";
 import { prepareTexProjectFonts } from "../tests/helpers/tex-project-fonts";
+import { applyMathTypesetStyle, resolveMathTypesetStyle } from "@/features/rendering/core/math-typeset-style";
 import { createMathRenderEnvironment } from "@/lib/math-environment";
 import { convertLatexToMarkupCached } from "@/lib/math-tex";
 
@@ -242,15 +243,15 @@ describe("executable math in an editable TeX project", () => {
       const expanded = (source: string) => math.formula(source, { expand: true });
       for (const [source, tex] of Object.entries({
         [raw`\hat{\va}+\frac1{\two}`]: raw`\hat{\boldsymbol{a}}+\frac1{12}`, [raw`a\plus\R^2`]: raw`a+\mathbb{R}^2`, [raw`x^\k\sumk\va`]: raw`x^k\sum_{k=1}^{n}\boldsymbol{a}`,
-        [raw`\sqrt{2}\half\dx`]: raw`\sqrt{2}\frac12\,dx`, [raw`\phantom{42}`]: raw`\phantom{42}`, [raw`\phantom{42}\two`]: raw`\phantom{42}12`,
+        [raw`\sqrt{2}\half\dx`]: raw`\sqrt{2}\frac12\,dx`,
       })) expect(expanded(source), source).toBe(tex);
       for (const source of [
         // The command would take the start of the text, not all of it. LaTeX stops at the first two.
         raw`\hat\va`, raw`\frac1\va`, raw`\frac\two3`, raw`\sqrt[3]\two`, raw`x^\two`, raw`x_\half`, raw`\phantom\two`, raw`\unbraced`,
         // The color, the size and the limits would differ from the editor's.
         raw`\red x`, raw`\paint{x}+y`, raw`\small x`, raw`\displaystyle\op_{k}^{n}`,
-        // Invisible, so the text would be the only place that states it.
-        raw`\phantom{\two}`, raw`\hphantom{\two}`, raw`\vphantom{x\two}`, raw`\phantom{1}\phantom{\two}`,
+        // Invisible, so the text would be the only place that states it, also where the formula has no macro.
+        raw`\phantom{42}`, raw`x+\hphantom{42}`, raw`\vphantom{42}\two`, raw`x+\overset{42}{}`, raw`\overset{\not}{42}`, raw`\mathbb{\longrightarrow}42`, raw`\phantom{\two}`, raw`\hphantom{\two}`, raw`\vphantom{x\two}`, raw`\phantom{1}\phantom{\two}`,
         // The editor drops \two with the argument it belongs to there, and TeX typesets it.
         raw`\blankbox\id\two`, raw`\blankbox\sqrt{\two}`, raw`\first{x}^{\two}`, raw`\three{a} {\two} {c}`, raw`\first{h}\id{\two}`, raw`\nest`, raw`\twice{x}`,
         raw`\blankbox{}{\two}`, raw`\first{x}{}\two`, raw`\first{\three{a}{}{c}}{y}\two`,
@@ -260,14 +261,17 @@ describe("executable math in an editable TeX project", () => {
         raw`x+\overset{\two}{}`, raw`\underset{\two}{ }`, raw`\overset{\two}{\nil}`, raw`\over{\two}{\,}`, raw`\overset{\two}{\boxed{\color{red}}}`, raw`\overset{\vv{}}{\two}`,
         raw`\overset{\overset{x}{\not}}{\two}`,
         raw`\operatorname{}^{\two}`, raw`\operatorname*{\nil}_{\two}`, raw`\cfrac[\k]{1}{2}`, raw`\smash[\k]{x}`, raw`\begin{array}{|}\two\end{array}`,
+        // It takes what follows for the empty argument of its own frames, and may lose the rest.
+        raw`\doubleboxed{}=\two`, raw`\frac{\kyoutsuuchoice{}}{\two}`, raw`^{\kyoutsuuchoice{}}\vv{\two\doubleboxed{}}`,
         raw`\substack{x}\underbrace{x}_{\two}^{y}`, raw`\underbrace{x}_{\two}'`,
       ]) expect(expanded(source), source).toBeNull();
       for (const source of [
         raw`\blankbox{\two}`, raw`\first{x}{\two}`, raw`\three{a}{\two}{c}`, raw`\over{\two}{\va}`, raw`\overset{\two}{=}`, raw`\underset{\two}{\sum}`, raw`\overset{\frown}{\mathrm{AB}}+\two`,
         raw`\underset{x\to0}{\lim}\two`, raw`\overset{f}{\rightarrow}\va`, raw`\overset{(1)}{\iff}\two`, raw`\underset{x}{\max}\two`, raw`\overset{(1)}{\leq}\two`, raw`\overset{(1)}{\not=}\two`,
+        raw`\underset{\two}{\boxed{\quad}}`, raw`\two\doubleboxed{}`, raw`\vv {\two}`,
         raw`\operatorname{ab}^{\two}`, raw`\operatorname*{ab}_{\two}`, raw`\cfrac{1}{\two}`, raw`\smash{\two}`, raw`\underbrace{x}_{\two}`, raw`\begin{array}{|c|}\two\end{array}`, raw`\vv{\two}`,
       ]) expect(expanded(source), source).not.toBeNull();
-      for (const sample of TEX_MATH_SAMPLES) expect(expanded(sample), sample).toBe(math.formula(sample));
+      for (const sample of TEX_MATH_SAMPLES) expect(expanded(sample), sample).toBe(sample.includes("phantom{") ? null : math.formula(sample));
     });
 
     /** Formulas of calls, commands and characters, the same ones for a seed. */
@@ -303,6 +307,33 @@ describe("executable math in an editable TeX project", () => {
       expect(typeset("text")).toBe(typeset("call"));
       expect(pictures).toBeGreaterThan(20);
     }, 90_000);
+
+    it("writes no character the editor does not draw, whichever command it is next to", () => {
+      const math = createNativeTexMath("");
+      const environment = createMathRenderEnvironment("");
+      const count = (text: string) => text.split("7").length - 1;
+      const drawn = (source: string) => {
+        try {
+          return count(convertLatexToMarkupCached(source, environment).replace(/<[^>]*>/g, ""));
+        } catch {
+          return 0;
+        }
+      };
+      const style = (tex: string) => applyMathTypesetStyle(tex, resolveMathTypesetStyle());
+      let stated = 0;
+      for (const name of TEX_MATH_COMMANDS) for (const form of [
+        "□{7}", "□{x}{7}", "□{7}{x}", "□{7}{}", "□{}{7}", "□[7]{x}", "□{x}_{7}^{y}", "□{x}_{y}^{7}", "□{ }_{7}", "□{red}{7}", "□ x7", "x^{□}7", raw`\overset{□}{7}`, raw`\overset{7}{□}`,
+        raw`\underset{x□ x}{7}`, raw`\overset{\boxed{□}}{7}`, raw`\mathbb{□}7`, raw`\hat{□}7`, raw`\sqrt{□}7`, raw`\underbrace{□}_{7}`, raw`\begin{matrix}□&7\end{matrix}`, raw`\left(□\right)7`,
+        "[□7]_0^1", "[x]_{□}^{7}", raw`\overset{[x]_0^1}{□}7`, raw`\frac{□{}}{7}`, raw`^{\kyoutsuuchoice{}}□{7}`, raw`\overset{7}{□{\quad}}`,
+      ]) {
+        const source = form.replace("□", `\\${name}`);
+        const written = count(math.formula(source, { expand: true, style }) ?? "");
+        if (!written) continue;
+        stated++;
+        expect(drawn(style(source)), source).toBeGreaterThanOrEqual(written);
+      }
+      expect(stated).toBeGreaterThan(3000);
+    });
 
     it("writes no value the editor does not draw, however the arguments of a random formula are written", () => {
       const value = "8675309";

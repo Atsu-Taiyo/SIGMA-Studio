@@ -33,13 +33,14 @@ import { degradedWatcherMessage } from "@/components/editor/editor-shell/workspa
 import { isLineToolCommand, isShapeMenuCommand } from "@/components/editor/overlay-canvas/shape-gallery";
 import { OverlayLineDashMenuButton, OverlayLineWidthMenuButton } from "@/components/editor/overlay-line-style-menus";
 import { dispatchOverlayStylePreview } from "@/components/editor/page-overlay-types";
-import { IconButton } from "@/components/ui/Button";
+import { Button, IconButton } from "@/components/ui/Button";
+import { FlaskConical } from "lucide-react";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { Inline, Inset } from "@/components/ui/layout";
 // 矢印/Home/End の移動先計算は設定タブと同じ純関数を使う（実装を二重に持たない）。
 // Tabs コンポーネント自体は使わない（Settings.module.css をクロームへ漏らさないため）。
 import { resolveTabsKeyboardIndex } from "@/components/ui/settings/Tabs";
-import { LINE_HEIGHT_STEP, MAX_LINE_HEIGHT, MIN_LINE_HEIGHT } from "@/features/document";
+import { LINE_HEIGHT_STEP, MAX_LINE_HEIGHT, MIN_LINE_HEIGHT, orderedListMarkerText } from "@/features/document";
 import { DocumentTitleText } from "@/features/rendering/adapters/react";
 import { PROBLEM_DISPLAY_PARTS } from "@/features/rendering/core";
 import type { Translate } from "@/lib/i18n";
@@ -285,6 +286,13 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             <span>{t("appMenu.insert.graph3d")}</span>
             {renderMenuShortcut("overlay.graph3d")}
           </button>
+          {chrome.shared.openChemicalStructure && (
+            <Button role="menuitem" tone="ghost" disabled={aiDocumentWriteInProgress}
+              onClick={() => { setActiveMenu(null); chrome.shared.openChemicalStructure?.(); }}>
+              <FlaskConical size={16} />
+              <span>{t("insert.chemistry.label")}</span>
+            </Button>
+          )}
           <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); imageInputRef.current?.click(); }}>
             <ImageIcon size={16} />
             <span>{t("appMenu.insert.image")}</span>
@@ -1672,7 +1680,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         disabledReason={textToolbarDisabledReason ?? t("format.disabled.unsupportedBlock")}
         disabled={!canUseBlockStructure}
         active={orderedListActive || orderedListMenuOpen}
-        tooltip={{ label: t("format.blockStructure.orderedListTooltip", { marker: blockStyleState.orderedMarkerStyle === "paren" ? "(1)" : "1." }) }}
+        tooltip={{ label: t("format.blockStructure.orderedListTooltip", { marker: orderedListMarkerText(blockStyleState.orderedMarkerStyle ?? undefined, 1) }) }}
         aria-label={t("format.blockStructure.orderedList")}
         aria-haspopup="menu"
         aria-expanded={orderedListMenuOpen}
@@ -1700,6 +1708,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           { value: "orderedListParen" as const, marker: "paren" as const, label: "(1) (2) (3)" },
           { value: "orderedListParenAlpha" as const, marker: "parenLowerAlpha" as const, label: "(a) (b) (c)" },
           { value: "orderedListParenRoman" as const, marker: "parenLowerRoman" as const, label: "(i) (ii) (iii)" },
+          { value: "orderedListCircled" as const, marker: "circled" as const, label: "① ② ③" },
         ]).map((option) => (
           <button
             key={option.value}
@@ -1949,6 +1958,17 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       </EditorToolbarIconButton>
   );
 
+  const chemistryButton = chrome.shared.openChemicalStructure && (
+    <EditorToolbarIconButton
+      disabled={aiDocumentWriteInProgress}
+      tooltip={{ label: t("insert.chemistry.title") }}
+      aria-label={t("insert.chemistry.label")}
+      onClick={chrome.shared.openChemicalStructure}
+    >
+      <FlaskConical size={EDITOR_TOOLBAR_ICON_SIZE} />
+    </EditorToolbarIconButton>
+  );
+
   const tableButton = (
       <EditorToolbarIconButton
         disabled={aiDocumentWriteInProgress}
@@ -2094,6 +2114,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       {overlayTextButton}
       {graphButton}
       {graph3DButton}
+      {chemistryButton}
       {tableButton}
       {shapeMenuControl}
       {lineToolControl}
@@ -2919,6 +2940,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             </EditorToolbarIconButton>
             {graphButton}
             {graph3DButton}
+            {chemistryButton}
           </Fragment>,
         ],
       },
