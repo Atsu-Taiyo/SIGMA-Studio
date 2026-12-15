@@ -406,12 +406,23 @@ const spoken = (blocks: SigmaDocument["content"]) => blocks
   .flatMap(block => block.type === "paragraph" || block.type === "heading" ? block.children : [])
   .map(node => node.type === "text" ? node.text : "").join("").replace(/\s/gu, "");
 
+test("the bare Linux font fixture does not search extra directories from system fontconfig", () => {
+  test.skip(process.platform !== "linux", "uses fontconfig");
+  const bare = bareLinux();
+  const files = execFileSync("fc-list", ["--format", "%{file}\\n"], { env: bare, encoding: "utf8" }).trim().split("\n");
+  const liberation = execFileSync("fc-list", [":family=Liberation Sans", "file"], { encoding: "utf8" }).split(":")[0];
+  expect(files).toContain(liberation);
+  expect([...new Set(files.map(file => path.dirname(file)))]).toEqual([path.dirname(liberation)]);
+});
+
 /** The environment of a Linux that has only Liberation and the fonts in the test's own folder. */
 function bareLinux() {
   const fonts = execFileSync("fc-list", [":family=Liberation Sans", "file"], { encoding: "utf8" }).split(":")[0];
   expect(fonts, "fonts-liberation, which Chromium's dependencies install").toContain("Liberation");
   const config = path.join(directory, "fonts.conf");
-  const folders = [path.dirname(fonts), directory].map(folder => `<dir>${folder}</dir>`).join("");
+  // Keep system aliases (e.g. Arial → Liberation Sans), but discard any font
+  // directories they registered: Latin Modern Math can otherwise supply ≦.
+  const folders = "<reset-dirs/>" + [path.dirname(fonts), directory].map(folder => `<dir>${folder}</dir>`).join("");
   writeFileSync(config, `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><include ignore_missing="yes">/etc/fonts/conf.d</include>${folders}<cachedir>${path.join(directory, "fontcache")}</cachedir></fontconfig>`);
   return { ...env, FONTCONFIG_FILE: config };
 }
