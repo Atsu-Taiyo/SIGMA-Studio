@@ -676,6 +676,134 @@ describe("SigmaDoc draft mutation tools", () => {
     expect(problem).not.toHaveProperty("answer");
   });
 
+  describe("draft_update_problem_content keeps blocks anchored by figures (GitHub #739)", () => {
+    const inlineMath = (tex: string) => ({ type: "math" as const, tex });
+    const createProblemWithMath = (
+      session: ReturnType<typeof createSigmaDocAgentSession>,
+      area: "prompt" | "solution",
+    ) => {
+      const runs = area === "solution"
+        ? ["直線 ", inlineMath("y=2x+1"), " は右上がりである。"]
+        : ["方程式 ", inlineMath("x^2-1=0"), " を解け。"];
+      const block = { type: "paragraph", runs, spaceAfterPx: 8 };
+      const created = executeSigmaDocAgentDraftTool(session, "draft_create_problem_content", {
+        targetId: "p_1",
+        prompt: area === "prompt" ? [block] : { text: "問題文" },
+        ...(area === "solution" ? { solution: [block] } : {}),
+      });
+      expect(created.ok).toBe(true);
+      const problemId = created.changedIds[0]!;
+      const problem = session.draftDocument.content.find((item) => item.id === problemId) as ProblemNode;
+      const paragraph = problem[area][0]!;
+      const math = paragraph.type === "paragraph"
+        ? paragraph.children.find((child) => child.type === "mathInline")
+        : undefined;
+      expect(math?.id).toBeTruthy();
+      return { problemId, paragraph, math, runs, block };
+    };
+    const problemOf = (session: ReturnType<typeof createSigmaDocAgentSession>, problemId: string) =>
+      session.draftDocument.content.find((item) => item.id === problemId) as ProblemNode;
+    const mathIn = (block: ProblemNode["prompt"][number] | undefined) => (
+      block?.type === "paragraph" ? block.children.find((child) => child.type === "mathInline") : undefined
+    );
+
+    it("keeps an unchanged solution paragraph with inline math and its anchored graph", () => {
+      const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+      const { problemId, paragraph, math, block } = createProblemWithMath(session, "solution");
+
+      const graph = executeSigmaDocAgentDraftTool(session, "draft_insert_graph", {
+        targetId: paragraph.id,
+        curves: [{ expr: "2x+1" }],
+      });
+      expect(graph.ok).toBe(true);
+      const graphShape = createdShape<OverlayGraphShape>(session, graph, "graph2dShape")!;
+      expect(graphShape.anchor).toMatchObject({ type: "block", blockId: paragraph.id });
+
+      const update = executeSigmaDocAgentDraftTool(session, "draft_update_problem_content", {
+        targetId: problemId,
+        solution: [block, { type: "paragraph", text: "追加の段落。" }],
+      });
+      expect(update.ok).toBe(true);
+      const next = problemOf(session, problemId);
+      expect(next.solution[0]?.id).toBe(paragraph.id);
+      expect(mathIn(next.solution[0])?.id).toBe(math?.id);
+      expect(next.solution[1]?.id).toBeTruthy();
+      expect(next.solution[1]?.id).not.toBe(paragraph.id);
+      expect(findOverlayShape(session.draftDocument, graphShape.id)?.anchor).toMatchObject({ type: "block", blockId: paragraph.id });
+    });
+
+    it("keeps an unchanged prompt paragraph with inline math and its anchored table", () => {
+      const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+      const { problemId, paragraph, math, block } = createProblemWithMath(session, "prompt");
+
+      const table = executeSigmaDocAgentDraftTool(session, "draft_insert_table", {
+        targetId: paragraph.id,
+        cells: [["x", "y"], ["1", "2"]],
+      });
+      expect(table.ok).toBe(true);
+      const tableShape = createdShape<OverlayTableShape>(session, table, "tableShape")!;
+      expect(tableShape.anchor).toMatchObject({ type: "block", blockId: paragraph.id });
+
+      const update = executeSigmaDocAgentDraftTool(session, "draft_update_problem_content", {
+        targetId: problemId,
+        prompt: [block, { type: "paragraph", text: "条件を追加する。" }],
+      });
+      expect(update.ok).toBe(true);
+      const next = problemOf(session, problemId);
+      expect(next.prompt[0]?.id).toBe(paragraph.id);
+      expect(mathIn(next.prompt[0])?.id).toBe(math?.id);
+      expect(next.prompt[1]?.id).toBeTruthy();
+      expect(next.prompt[1]?.id).not.toBe(paragraph.id);
+      expect(findOverlayShape(session.draftDocument, tableShape.id)?.anchor).toMatchObject({ type: "block", blockId: paragraph.id });
+    });
+
+    it("refuses an update that drops an anchored paragraph and leaves the document unchanged", () => {
+      const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+      const { problemId, paragraph } = createProblemWithMath(session, "solution");
+      const graph = executeSigmaDocAgentDraftTool(session, "draft_insert_graph", {
+        targetId: paragraph.id,
+        curves: [{ expr: "2x+1" }],
+      });
+      expect(graph.ok).toBe(true);
+      const graphShape = createdShape<OverlayGraphShape>(session, graph, "graph2dShape")!;
+      const before = structuredClone(session.draftDocument);
+      const operationsBefore = session.operations.length;
+
+      const update = executeSigmaDocAgentDraftTool(session, "draft_update_problem_content", {
+        targetId: problemId,
+        solution: [{ type: "paragraph", text: "差し替えの段落。" }],
+      });
+      expect(update.ok).toBe(false);
+      expect(update.message).toContain(graphShape.id);
+      expect(update.message).toContain(paragraph.id);
+      expect(update.message).toContain("delete_shapes");
+      expect(session.draftDocument).toEqual(before);
+      expect(session.operations).toHaveLength(operationsBefore);
+    });
+
+    it("keeps an unchanged plain paragraph's id as before", () => {
+      const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+      const created = executeSigmaDocAgentDraftTool(session, "draft_create_problem_content", {
+        targetId: "p_1",
+        prompt: { text: "問題文" },
+        solution: ["最初の解答"],
+      });
+      expect(created.ok).toBe(true);
+      const problemId = created.changedIds[0]!;
+      const firstId = problemOf(session, problemId).solution[0]!.id;
+
+      const update = executeSigmaDocAgentDraftTool(session, "draft_update_problem_content", {
+        targetId: problemId,
+        solution: ["最初の解答", "追加の段落"],
+      });
+      expect(update.ok).toBe(true);
+      const next = problemOf(session, problemId);
+      expect(next.solution[0]?.id).toBe(firstId);
+      expect(next.solution[1]?.id).toBeTruthy();
+      expect(next.solution[1]?.id).not.toBe(firstId);
+    });
+  });
+
   it("accepts body content arrays longer than five blocks", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
     const blocks = Array.from({ length: 7 }, (_, index) => ({

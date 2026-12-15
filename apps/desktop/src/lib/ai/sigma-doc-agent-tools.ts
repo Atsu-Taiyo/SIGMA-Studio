@@ -1733,6 +1733,7 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
   }
   const { content: replacementBlock, notes } = carryFormatting(problem, normalizeProblemMath(replacementSource), args.discardFormatting);
   assertProblemDoesNotContainVariationTableArray(replacementBlock);
+  assertAnchoredBlocksPreserved(session, problem, replacementBlock);
 
   return commitOperation(session, {
     operation: "replace",
@@ -1740,6 +1741,36 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
     targetId: problem.id,
     replacementBlock,
   }, [problem.id], notes);
+}
+
+/**
+ * Refuses a problem rewrite that takes off a block a figure is anchored to (GitHub #739): the figure
+ * would point at nothing and disappear from previews. The caller keeps the block with its id, or
+ * moves the figure first.
+ */
+function assertAnchoredBlocksPreserved(session: SigmaDocAgentSession, problem: ProblemNode, replacement: ProblemNode): void {
+  const idsOf = (value: unknown): Set<string> => {
+    const ids = new Set<string>();
+    visitIdentifiedValues(value, ({ id }) => { ids.add(id); });
+    return ids;
+  };
+  const replacementIds = idsOf(replacement);
+  const missing = new Set([...idsOf(problem)].filter((id) => !replacementIds.has(id)));
+  if (missing.size === 0) return;
+
+  const shapeIds: string[] = [];
+  const blockIds = new Set<string>();
+  const shapes = normalizeOverlaySnapshot(session.draftDocument.pageLayout?.overlay?.overlaySnapshot).shapes;
+  for (const shape of shapes) {
+    if (shape.anchor?.type !== "block" || !missing.has(shape.anchor.blockId)) continue;
+    shapeIds.push(shape.id);
+    blockIds.add(shape.anchor.blockId);
+  }
+  if (shapeIds.length === 0) return;
+  throw new Error(tv("tools.draftUpdateProblemSolution3", {
+    p0: uniqueStrings(shapeIds).join(", "),
+    p1: [...blockIds].join(", "),
+  }));
 }
 
 function draftInsertTable(session: SigmaDocAgentSession, rawArgs: Record<string, unknown>): SigmaDocAgentToolResult {
@@ -3901,7 +3932,13 @@ function contentOf(item: IdentifiedValue): string {
   return JSON.stringify(byPlace, (key, value: unknown) => {
     if (key === "id") return undefined;
     if (key === "reference" && isRecord(value)) return `${String(value.kind)}:${referenceTargetId(String(value.id))}`;
-    return isRecord(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : value;
+    if (!isRecord(value)) return value;
+    // The document gives every formula a `semanticRole` (`normalizeInlineMathTex`); one written without it holds
+    // the same formula as one that says `expression`, so the comparison reads the default as written.
+    const normalized = !Array.isArray(value) && value.type === "mathInline" && (value.semanticRole === undefined || value.semanticRole === null)
+      ? { ...value, semanticRole: "expression" }
+      : value;
+    return Object.fromEntries(Object.entries(normalized).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   });
 }
 

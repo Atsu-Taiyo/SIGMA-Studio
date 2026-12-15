@@ -222,6 +222,74 @@ it("honors SIGTERM during Chromium cleanup after a graph3d PNG was returned", as
   expect((await readFile(file)).equals(initial)).toBe(true);
 });
 
+it("keeps an inline-math paragraph anchored by a graph when edit_problem re-sends it without ids", async () => {
+  const created = await write("edit_problem", {
+    edit: {
+      action: "create",
+      targetId: "END_OF_DOCUMENT",
+      prompt: ["直線の傾きを答えよ。"],
+      solution: [{
+        type: "paragraph",
+        runs: ["直線 ", { type: "math", tex: "y=2x+1" }, " は右上がりである。"],
+        spaceAfterPx: 8,
+      }],
+    },
+  });
+  const problem = created.content.find((block: { type: string }) => block.type === "problem") as {
+    id: string;
+    solution: Array<{ id: string; children: Array<{ type: string; id: string }> }>;
+  };
+  const paragraph = problem.solution[0]!;
+  const math = paragraph.children.find((child) => child.type === "mathInline")!;
+
+  const anchored = await write("insert_graph", {
+    targetId: paragraph.id,
+    curves: [{ id: "c_1", expr: "2x+1" }],
+  });
+  const graph = (anchored.pageLayout.overlay.overlaySnapshot.shapes as Array<{ id: string; type: string; anchor?: unknown }>)
+    .find((shape) => shape.type === "graph2dShape")!;
+  expect(graph.anchor).toMatchObject({ type: "block", blockId: paragraph.id });
+
+  const updated = await write("edit_problem", {
+    edit: {
+      action: "update",
+      targetId: problem.id,
+      solution: [
+        { type: "paragraph", runs: ["直線 ", { type: "math", tex: "y=2x+1" }, " は右上がりである。"], spaceAfterPx: 8 },
+        { type: "paragraph", text: "追加の段落。" },
+      ],
+    },
+  });
+  const nextProblem = updated.content.find((block: { id: string }) => block.id === problem.id) as typeof problem;
+  expect(nextProblem.solution[0]?.id).toBe(paragraph.id);
+  expect(nextProblem.solution[0]?.children.find((child) => child.type === "mathInline")?.id).toBe(math.id);
+  expect(nextProblem.solution[1]?.id).not.toBe(paragraph.id);
+
+  const full = (await local("read", file, "--full"))?.output as {
+    data: { document: { content: Array<{ id: string; solution?: typeof problem.solution }>; pageLayout: { overlay: { overlaySnapshot: { shapes: Array<{ id: string; anchor?: unknown }> } } } } };
+  };
+  expect(full.data.document.content.find((block) => block.id === problem.id)?.solution?.[0]?.id).toBe(paragraph.id);
+  expect(full.data.document.pageLayout.overlay.overlaySnapshot.shapes.find((shape) => shape.id === graph.id)?.anchor)
+    .toMatchObject({ type: "block", blockId: paragraph.id });
+
+  expect(await local("check", file)).toMatchObject({ output: { ok: true, data: { issues: [] } } });
+
+  const before = await readFile(file);
+  const dropInput = {
+    expectedRevision: revision,
+    edit: { action: "update", targetId: problem.id, solution: [{ type: "paragraph", text: "差し替えの段落。" }] },
+  };
+  for (const flag of ["--dry-run", "--yes"]) {
+    const refused = await local("call", file, "edit_problem", "--input", JSON.stringify(dropInput), flag);
+    expect(refused, flag).toMatchObject({
+      exitCode: 1,
+      output: { ok: false, error: { message: expect.stringContaining(graph.id) } },
+    });
+    expect((refused!.output as { error: { message: string } }).error.message).toContain(paragraph.id);
+    expect(await readFile(file)).toEqual(before);
+  }
+});
+
 it("exercises every public write tool", async () => {
   const tools = (await local("tools"))!.output as { tools: { name: string }[] };
   expect(used).toEqual(new Set(tools.tools.map(tool => tool.name).filter(isWriteCapableMcpToolName)));

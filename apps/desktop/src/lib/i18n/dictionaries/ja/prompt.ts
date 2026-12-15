@@ -561,6 +561,7 @@ export const prompt = {
       draftCreateProblemContent1: "問題を作成しました。",
       draftUpdateProblemSolution1: "解答を更新する問題が見つかりません。",
       draftUpdateProblemSolution2: "問題内容を更新しました。",
+      draftUpdateProblemSolution3: "この更新では、図形 {{p0}} の固定先のブロック {{p1}} がなくなるため、教材を変えていません。そのブロックを残すときは、get_block で読んだ id を付けて送り直してください。ブロックを消すときは、先に図形を delete_shapes で消すか、別のブロックに入れ直してください。",
       draftInsertTable1: "placement.anchorBlockIdが見つかりません: {{p0}}。get_document_outlineで利用可能なブロックIDを確認してください。",
       draftInsertTable2: "増減表を挿入しました。",
       draftInsertTable3: "表を挿入しました。",

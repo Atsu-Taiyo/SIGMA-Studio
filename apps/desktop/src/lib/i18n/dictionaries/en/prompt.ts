@@ -535,6 +535,7 @@ export const prompt = {
       draftCreateProblemContent1: "Created the problem.",
       draftUpdateProblemSolution1: "No problem found whose answer can be updated.",
       draftUpdateProblemSolution2: "Updated the problem content.",
+      draftUpdateProblemSolution3: "This update would remove block {{p1}}, which figure {{p0}} is anchored to, so the material was not changed. To keep that block, send it again with the id get_block returns. To remove the block, first delete the figure with delete_shapes or insert it on another block.",
       draftInsertTable1: "placement.anchorBlockId not found: {{p0}}. Check the available block IDs with get_document_outline.",
       draftInsertTable2: "Inserted the variation table.",
       draftInsertTable3: "Inserted the table.",
