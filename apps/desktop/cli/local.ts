@@ -24,13 +24,14 @@ import { AgentCliError } from "./agent-client";
 import { assertNothingLost, lostFields } from "./document-loss";
 import { applyCliDraftToDocument } from "./draft";
 import { interruptible } from "./interruption";
+import { planMathLabels } from "./local-math-labels";
 import { renderSvgPng } from "./render-svg";
 import { exportPdf, renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
 import { describeFailure } from "./server-failure";
 import { isPublicDocumentTool, readFormattingNote } from "./shared-tools";
 
 export const localHelp = {
-  usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local tools [name]",
+  usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local math-labels <file.sigma> [--input <json> | --input-file <path>] (--dry-run [--paper] | --revision <n>) | local tools [name]",
   summary: "手元の .sigma を開きます。ログインは不要です。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補、check --paper の missingGlyphs は□のまま残った文字です。これらだけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
   examples: [
     "node sigma.cjs local create a.sigma --title 二次関数",
@@ -46,6 +47,9 @@ export const localHelp = {
     "node sigma.cjs local fit a.sigma --revision 123",
     "node sigma.cjs local check a.sigma --paper",
     "node sigma.cjs local preview a.sigma --png-dir next --compare-dir pages",
+    "node sigma.cjs local math-labels a.sigma --dry-run --paper",
+    "node sigma.cjs local math-labels a.sigma --input '{\"styles\":{\"vertex\":\"roman\",\"axis\":\"italic\",\"variable\":\"italic\"}}' --dry-run",
+    "node sigma.cjs local math-labels a.sigma --input-file labels.json --revision 123",
     "node sigma.cjs local preview a.sigma --png-dir mobile --flow-width 360",
     "node sigma.cjs local pdf a.sigma a.pdf",
     "node sigma.cjs local preview a.sigma --png-dir pages --output-profile student",
@@ -115,17 +119,20 @@ async function save(file: string, document: SigmaDocument, signal: AbortSignal, 
 
 export async function runLocal([verb, name, detail, ...rest]: string[], options: Options, profile: PrintOutputProfile, runClient: RunClient): Promise<Result> {
   const invalid = () => { throw new AgentCliError("INVALID_INPUT", localHelp.usage, help); };
-  if (rest.length || options["draft-out"] !== undefined || (verb !== "call" && options["dry-run"]) ||
+  const mathLabels = verb === "math-labels";
+  const planOnly = mathLabels && options["dry-run"];
+  if (rest.length || options["draft-out"] !== undefined || (verb !== "call" && !mathLabels && options["dry-run"]) ||
       options.from !== undefined || options.parent !== undefined || options["operation-id"] !== undefined ||
       (verb !== "preview" && (options.pdf !== undefined || options["png-dir"] !== undefined)) ||
-      (!["fit", "image"].includes(verb) && options.revision !== undefined) ||
+      (!["fit", "image", "math-labels"].includes(verb) && options.revision !== undefined) ||
+      (mathLabels && options.input !== undefined && options["input-file"] !== undefined) ||
       (verb === "image" && options["input-file"] !== undefined) ||
       (verb !== "create" && options.title !== undefined) ||
       (options["allow-loss"] && !["create", "call", "fit", "image"].includes(verb)) ||
-      (verb !== "check" && options.paper) || (verb !== "preview" && (options["flow-width"] || options["compare-dir"])) ||
-      (!["call", "create", "image"].includes(verb) && (options.input !== undefined || options["input-file"] !== undefined))) return invalid();
+      (verb !== "check" && !planOnly && options.paper) || (verb !== "preview" && (options["flow-width"] || options["compare-dir"])) ||
+      (!["call", "create", "image", "math-labels"].includes(verb) && (options.input !== undefined || options["input-file"] !== undefined))) return invalid();
   if (verb === "tools" && !detail) return withLocalServer(runClient, options, verb, name ? [name] : []);
-  if (!name || !/\.sigma$/i.test(name) || !["read", "call", "create", "pdf", "preview", "check", "fit", "image"].includes(verb)
+  if (!name || !/\.sigma$/i.test(name) || !["read", "call", "create", "pdf", "preview", "check", "fit", "image", "math-labels"].includes(verb)
       || Boolean(detail) !== ["call", "pdf", "image"].includes(verb)) return invalid();
   const file = path.resolve(name);
   const create = verb === "create";
@@ -145,7 +152,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     }
     if (hasUnknownFigures(candidate)) {
       figureWarning = createTranslator("ja", "error")("unsupportedFigures");
-      if (create || verb === "image" || verb === "fit" || (verb === "call" && isWriteCapableMcpToolName(detail))) {
+      if (create || mathLabels || verb === "image" || verb === "fit" || (verb === "call" && isWriteCapableMcpToolName(detail))) {
         return { exitCode: 1, output: { ok: false, error: describeFailure(new AgentCliError(
           "UNSUPPORTED_FIGURES", figureWarning, "この種類の図に対応した版に更新してください。",
         )) } };
@@ -178,19 +185,33 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       ...(lost.length ? ["この CLI が扱えない項目は、書き込むと教材から無くなります。場所は data.lostFields にあります。"] : []),
     ],
   };
-  if (create || verb === "fit" || verb === "image") checkLoss();
+  if (create || mathLabels || verb === "fit" || verb === "image") checkLoss();
   const info = metadata(file, document);
-  if (verb === "fit" || verb === "image") {
-    if (String(info.revision) !== options.revision) throw new AgentCliError("REVISION_MISMATCH", "--revision に直前の版を指定してください。", reread);
+  if (mathLabels || verb === "fit" || verb === "image") {
+    if ((!planOnly || options.revision !== undefined) && String(info.revision) !== options.revision) {
+      throw new AgentCliError("REVISION_MISMATCH", "--revision に直前の版を指定してください。", reread);
+    }
     return interruptible(async signal => {
-      const next = verb === "image" ? await insertImage(document, detail, options.input) : await fitDocument(document);
+      const input = mathLabels && options["input-file"] !== undefined
+        ? await readFile(options["input-file"], "utf8").catch(() => {
+            throw new AgentCliError("INVALID_INPUT", "ラベルの設定を読み込めませんでした。", "--input-file のファイル名と読み取り権限を確認してください。");
+          }) : options.input;
+      const plan = mathLabels ? planMathLabels(document, input) : undefined;
+      const next = plan?.document ?? (verb === "image" ? await insertImage(document, detail, options.input) : await fitDocument(document));
       signal.throwIfAborted();
       const checked = parseSigmaDocument(next);
       const { issues } = getWriteIssues(checked, [document]);
       if (issues.length) return issueResult(issues);
-      if (metadata(file, checked).revision === info.revision) return { output: { ok: true, data: { file: info, changed: false } } };
+      const changed = metadata(file, checked).revision !== info.revision;
+      const report = plan ? { mathLabels: plan.mathLabels } : {};
+      if (planOnly) {
+        const inspection = options.paper ? await inspectDocument(checked, profile) : undefined;
+        const data = { file: info, dryRun: true, changed: false, wouldChange: changed, ...report, ...inspection };
+        return inspection?.issues.length ? issueResult(inspection.issues, data) : { output: { ok: true, data } };
+      }
+      if (!changed) return { output: { ok: true, data: { file: info, changed, ...report } } };
       const saved = await save(file, { ...checked, updatedAt: new Date().toISOString() }, signal, bytes);
-      return { output: { ok: true, data: withLoss({ file: saved, changed: true }) } };
+      return { output: { ok: true, data: withLoss({ file: saved, changed, ...report }) } };
     });
   }
   if (verb === "check" && options.paper) {

@@ -59,6 +59,8 @@ PDF と画像を出したときの `data.warnings` は、教材のとおりに�
 
 新規作成時の先頭の空段落も 1 行分の高さがある。左右を揃えるには先頭の段落を使うか、段組みの範囲から外す。全幅の帯の下だけを 2 段にするには、帯の次から連続する本文の ID を `update_column_layout` の `scope:"blocks"`、`columnCount:2`、`blockIds` に渡す。保存後は `local read --full` で `layout.columnStartIds` が左右の先頭 ID になったか確かめる。直すときは `sigma-page-layout` を読む。問題の中には `boxBlock` を置けない。解答を隠す必要があるときは、通常本文に分けず `solution` の中で見出しと段組みを使う。
 
+図中の頂点名をそろえるときは `local math-labels a.sigma --dry-run` で `data.mathLabels.entries` を見る。既定は頂点だけ立体にする。軸・変数も斜体にする例は `--input '{"styles":{"vertex":"roman","axis":"italic","variable":"italic"}}'`。対象を限定するには `targets` に `shapeId`（立体は `annotationId` も）と、確認した `role` を指定する。`review` は未変更。同じ設定で `--dry-run --paper` → `--revision 直前の版` → 再読込し、PDF で添字・ギリシャ文字・位置を確かめる。
+
 本文の囲みは `insert_content` の `boxBlock` で作る。タイトルなしの囲みは `"frame":{"titleVisible":false}` を指定し、紙面に「タイトルを入力」が残っていないか見る。
 
 ## 共有教材
