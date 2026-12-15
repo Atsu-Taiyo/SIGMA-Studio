@@ -22,7 +22,7 @@ import {
   useEffect
 } from "react";
 import {
-  type OverlayActionRequest,
+  type OverlayActionRequestInput,
   type OverlayChangeOptions
 } from "../page-overlay-types";
 import type { OverlayContextMenuState } from "./context-menu";
@@ -68,7 +68,7 @@ interface Dependencies {
   setShapes: Dispatch<SetStateAction<OverlayShape[]>>;
   transitionMode: (action: OverlayInteractionAction) => void;
   queueOverlaySave: (options?: OverlayChangeOptions) => void;
-  extendedActionRunnerRef: RefObject<((request: OverlayActionRequest) => void) | null>;
+  extendedActionRunnerRef: RefObject<((request: OverlayActionRequestInput) => void) | null>;
   applyQuickTransformToSelectedShapes: (action: "rotateClockwise" | "rotateCounterclockwise" | OverlayFlipAxis) => void;
   startImageCrop: (shapeId: OverlayShapeId) => void;
   requestImageReplacement: (shapeId: OverlayShapeId) => void;

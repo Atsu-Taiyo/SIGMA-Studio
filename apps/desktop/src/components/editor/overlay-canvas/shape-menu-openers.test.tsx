@@ -1,0 +1,164 @@
+// @vitest-environment happy-dom
+
+import { act, type ComponentProps } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { OverlayShape } from "@/features/document";
+import { setAppLocale } from "@/lib/i18n/react";
+
+import { DocumentWritableContext } from "../document-session-context";
+import OverlayCanvasEditorClient from "../OverlayCanvasEditorClient";
+import type { OverlayActionRequest } from "../page-overlay-types";
+
+/**
+ * 図形のメニューは 2 つの入口から開く: 図形の右クリックと、選択カードの「…」 (`openShapeMenu` の要求)。
+ * どちらも同じ項目・並び・区切り・ショートカット・灰色表示になることを、実際の編集面で開いて比べる。
+ * 片方の入口だけに項目を足すと、ここで落ちる。
+ */
+const rect = (id: string, x: number, locked = false): OverlayShape => ({
+  id, type: "geo", x, y: 100, anchor: { type: "page" }, ...(locked ? { locked: true } : {}),
+  props: { w: 200, h: 100, geo: "rectangle", fill: "solid", color: "#1133cc", labelColor: "#111111", dash: "solid", size: "m" },
+} as OverlayShape);
+const picture = { id: "picture", type: "image", props: { w: 200, h: 100, name: "図", src: "data:image/png;base64,AAAA", isAnimated: false, mimeType: "image/png", fileSize: 3 } };
+const image = (id: string, x: number): OverlayShape => ({
+  id, type: "image", x, y: 100, anchor: { type: "page" }, opacity: 0.6, props: { w: 200, h: 100, assetId: "picture" },
+} as OverlayShape);
+
+let host: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1200, 1000));
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  act(() => setAppLocale("ja"));
+  vi.restoreAllMocks();
+  document.body.replaceChildren();
+});
+
+const ignore = () => {};
+function render(shapes: OverlayShape[], actionRequest: OverlayActionRequest | null, writable: boolean) {
+  const props: ComponentProps<typeof OverlayCanvasEditorClient> = {
+    externalRevision: 0,
+    documentId: "doc",
+    overlay: { overlaySnapshot: { version: 1, shapes, assets: { picture } } } as ComponentProps<typeof OverlayCanvasEditorClient>["overlay"],
+    canvasWidth: 1200,
+    canvasHeight: 1000,
+    bleedValues: { x: 0, top: 0 },
+    imageInsertAreaWidth: 600,
+    imageInsertAreaHeight: 800,
+    commandRequest: null,
+    imageRequest: null,
+    actionRequest,
+    arrangeShortcutLabels: { front: "⇧⌘↑", forward: "⌘↑", backward: "⌘↓", back: "⇧⌘↓" },
+    onCommandHandled: ignore,
+    onImageHandled: ignore,
+    onActionHandled: ignore,
+    onRequestTextMode: ignore,
+    onChange: ignore,
+    onMaterialSaveRequest: ignore,
+    onSelectionPdfExport: ignore,
+  };
+  act(() => root.render(
+    <DocumentWritableContext.Provider value={writable}>
+      <OverlayCanvasEditorClient {...props} />
+    </DocumentWritableContext.Provider>,
+  ));
+}
+
+const settle = () => act(() => new Promise((resolve) => { setTimeout(resolve, 20); }));
+const openMenu = () => document.querySelector<HTMLElement>('[role="menu"]');
+
+/** メニューの中身。開くたびに変わる id と、焦点の当たり (どの項目が光っているか) だけを除く。 */
+function menuMarkup(): string {
+  const menu = openMenu();
+  expect(menu).not.toBeNull();
+  return menu!.innerHTML
+    .replace(/ (id|aria-controls|aria-labelledby|tabindex)="[^"]*"/g, "")
+    .replace(/ data-highlighted=""/g, "");
+}
+
+/** 読み上げで聞こえる項目の名前と、灰色かどうか。 */
+function menuItems(): string[] {
+  return Array.from(openMenu()!.querySelectorAll<HTMLElement>('[role^="menuitem"], [role="separator"], input[type="range"]')).map((item) => {
+    if (item.getAttribute("role") === "separator") return "—";
+    const name = item.getAttribute("aria-label") ?? item.querySelector("span:not([aria-hidden])")?.textContent ?? "";
+    const disabled = item.hasAttribute("data-disabled") || (item as HTMLInputElement).disabled;
+    return `${name}${disabled ? " (灰)" : ""}`;
+  });
+}
+
+function closeMenu() {
+  act(() => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(openMenu()).toBeNull();
+}
+
+async function openBothWays(shapes: OverlayShape[], options: { selectAll?: boolean; writable?: boolean } = {}) {
+  const writable = options.writable ?? true;
+  // 毎回新しい編集面で開く (同じ面に別の図形を渡しても、編集中の図形は差し替わらない)。
+  act(() => root.unmount());
+  root = createRoot(host);
+  render(shapes, options.selectAll ? { id: 1, type: "selectShapesForBlocks", blockIds: [], allShapes: true } : null, writable);
+  await settle();
+  act(() => {
+    host.querySelector(".overlay-canvas-bleed-surface")!.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: shapes[0].x + 100, clientY: 150 }),
+    );
+  });
+  const byRightClick = { markup: menuMarkup(), items: menuItems() };
+  closeMenu();
+
+  render(shapes, { id: 2, type: "openShapeMenu", point: { x: 600, y: 40 } }, writable);
+  await settle();
+  const byButton = { markup: menuMarkup(), items: menuItems() };
+  closeMenu();
+  return { byRightClick, byButton };
+}
+
+describe("the shape menu opened by right click and by the card's 「…」", () => {
+  it.each([
+    ["a rectangle", [rect("a", 100)], {}],
+    ["an image", [image("a", 100)], {}],
+    ["three shapes", [rect("a", 100), rect("b", 400), rect("c", 700)], { selectAll: true }],
+    ["a locked rectangle", [rect("a", 100, true)], {}],
+    ["a rectangle a viewer cannot edit", [rect("a", 100)], { writable: false }],
+  ])("is the same menu for %s", async (_, shapes, options) => {
+    const { byRightClick, byButton } = await openBothWays(shapes, options);
+    expect(byButton.markup).toBe(byRightClick.markup);
+    expect(byButton.items).toEqual(byRightClick.items);
+  });
+
+  it("shows the items a user expects, in Japanese and English", async () => {
+    const japanese = (await openBothWays([rect("a", 100), rect("b", 400)], { selectAll: true })).byButton.items;
+    expect(japanese).toEqual([
+      "グループ化", "—", "順序", "回転", "—",
+      "左", "中央", "右", "上", "中央", "下", "—",
+      "ロック", "素材に追加", "PDFを書き出し", "複製", "削除",
+    ]);
+
+    act(() => setAppLocale("en"));
+    const { byRightClick, byButton } = await openBothWays([rect("a", 100), rect("b", 400)], { selectAll: true });
+    expect(byButton.items).toEqual(byRightClick.items);
+    expect(byButton.items).toEqual([
+      "Group", "—", "Order", "Rotate", "—",
+      "Left", "Center", "Right", "Top", "Middle", "Bottom", "—",
+      "Lock", "Add to materials", "Export PDF", "Duplicate", "Delete",
+    ]);
+  });
+
+  it("greys out what a locked shape or a viewer cannot do, the same both ways", async () => {
+    expect((await openBothWays([rect("a", 100, true)])).byButton.items).toEqual([
+      "図形の種類を変更 (灰)", "—", "順序", "回転", "—", "ロック解除", "素材に追加", "PDFを書き出し", "複製", "削除 (灰)",
+    ]);
+    expect((await openBothWays([image("a", 100)], { writable: false })).byButton.items).toEqual([
+      "画像をトリミング (灰)", "画像を置き換え… (灰)", "トリミングをリセット (灰)", "元のサイズに戻す (灰)", "画像の透明度 (灰)", "—",
+      "順序", "回転", "—", "ロック (灰)", "素材に追加", "PDFを書き出し", "複製 (灰)", "削除 (灰)",
+    ]);
+  });
+});
