@@ -1,6 +1,7 @@
 import katex from "katex";
 import "katex/contrib/mhchem";
 import { convertLatexToMarkup, validateLatex } from "mathlive";
+import { composeMathNegations } from "@/lib/math-negation";
 import { normalizeVvMarkup } from "@/lib/vv-vector";
 import { normalizeMathLiveBoxMarkup } from "@/lib/mathlive-box-layout";
 import { withMathLiveDefaultMacros } from "@/lib/mathlive-default-macros";
@@ -63,7 +64,7 @@ export function convertLatexToMarkupCached(
     return cached;
   }
 
-  const html = renderMathMarkup(tex, environment);
+  const html = composeMathNegations(renderMathMarkup(tex, environment));
   if (markupCache.size >= MARKUP_CACHE_LIMIT) {
     const oldest = markupCache.keys().next().value;
     if (oldest !== undefined) {

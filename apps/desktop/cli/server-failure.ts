@@ -507,6 +507,7 @@ const CLIENT_NEXT_ACTIONS: Record<string, { retryable: boolean; nextAction: stri
   },
   PDF_ASSETS_MISSING: { retryable: false, nextAction: "PDF 用の表示部品を含めてビルドした sigma.cjs を利用者に用意してもらってください。" },
   PDF_FONTS_MISSING: { retryable: false, nextAction: "PDF 用の表示部品とフォントを含めてビルドした sigma.cjs を利用者に用意してもらってください。" },
+  PDF_MATH_NEGATION_MISSING: { retryable: false, nextAction: "指定の数式の書体を標準に戻し、local check --paper で否定記号の欠落がないことを確かめてから出力してください。" },
   PDF_IMAGE_UNAVAILABLE: { retryable: false, nextAction: "読めない画像がある教材です。アプリで教材の画像が表示されるか確かめるよう利用者に伝えてください。" },
   PDF_LAYOUT_FAILED: { retryable: true, nextAction: "同じ引数で一度だけ再試行し、また失敗したら message を利用者に伝えてください。" },
   INVALID_OUTPUT: { retryable: false, nextAction: "書き込める場所の .pdf ファイルまたは出力先フォルダを指定し直してください。" },

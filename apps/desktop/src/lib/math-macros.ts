@@ -17,7 +17,9 @@ export const KYOUTSUU_CHOICE_CLASS = "sigma-kyoutsuu-choice";
  */
 export const SIGMA_MATHLIVE_MACRO_STYLES = String.raw`
 /* A font chosen for part of a formula (lib/math-font-style.ts). Same rule as document-surface.css. */
-.ML__latex [style*="font-family"] :is(.ML__text, .ML__cmr, .ML__mathit, .ML__mathbf, .ML__mathbfit) {
+/* The immediate overlap atom uses KaTeX_Main's private negation slash (U+E020).
+   Keep its original font in the live field and for uncomposable overlays. */
+.ML__latex [style*="font-family"] :is(.ML__text, .ML__cmr, .ML__mathit, .ML__mathbf, .ML__mathbfit):not(.ML__rlap > .ML__inner > .ML__cmr) {
   font-family: inherit !important;
 }
 

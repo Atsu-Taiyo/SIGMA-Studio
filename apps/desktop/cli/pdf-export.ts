@@ -176,6 +176,14 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
       const settled = performance.now();
       const inspection = request.inspect ? await readSurface(source, ".paged-surface", slots) : undefined;
 
+      // Inspection still reports the page and block. Never publish a page
+      // where a missing negation glyph could turn an inequality into equality.
+      const negation = missing.find(glyph => glyph.mathNegation);
+      if (negation && (output || pngDirectory)) {
+        const code = "U+" + negation.character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0");
+        throw new AgentCliError("PDF_MATH_NEGATION_MISSING",
+          `${negation.page}ページの数式（${negation.id ?? "IDなし"}）で否定記号 ${code} を描画できないため、出力を中止しました。`);
+      }
       const pdf = output
         ? await renderPdfOutputSession(source.target(browser, assets), expectation).catch((error: unknown) => {
           if (error instanceof AgentCliError) throw error;
