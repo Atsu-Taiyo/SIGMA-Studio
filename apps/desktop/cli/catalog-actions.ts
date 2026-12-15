@@ -74,6 +74,12 @@ const planSchema = z.object({
   reason: z.string().nullable().optional(),
 });
 
+const planRefusalSchema = z.object({
+  action: planSchema.shape.action,
+  allowed: z.literal(false),
+  reason: z.string().nullable().optional(),
+});
+
 const receiptSchema = z.object({
   operationId: uuidSchema,
   planId: planIdSchema,
@@ -217,17 +223,31 @@ function planTarget(plan: ParsedPlan): PlanTarget {
   };
 }
 
+const KNOWN_PLAN_REFUSALS: Record<string, { message: string; nextAction: string } | undefined> = {
+  COPY_UNSUPPORTED: {
+    message: "接続先の共有サーバーは、教材やフォルダーの複製にまだ対応していません（COPY_UNSUPPORTED）。共有ライブラリは変更していません。",
+    nextAction: "複製はサーバーが対応するまで使えません。名前の変更・移動・削除（organize rename / move / delete）は使えます。利用者にそう伝えてください。",
+  },
+  ORGANIZATION_UNSUPPORTED: {
+    message: "接続先の共有サーバーは、組織のワークスペースの作成にまだ対応していません（ORGANIZATION_UNSUPPORTED）。ワークスペースは作成していません。",
+    nextAction: "`--organization` を付けずに実行すると、個人のワークスペースとして作れます。組織に作るかどうかを利用者に確認してください。",
+  },
+};
+
+function planNotAllowedError(reason: string | null | undefined) {
+  const trimmed = reason?.trim();
+  const known = trimmed ? KNOWN_PLAN_REFUSALS[trimmed] : undefined;
+  return new AgentCliError(
+    "CATALOG_ACTION_NOT_ALLOWED",
+    known ? known.message : trimmed ? `共有カタログの操作は許可されませんでした: ${trimmed}` : "共有カタログの操作は許可されませんでした。",
+    known ? known.nextAction : "対象と権限を確認し、利用者に伝えてください。",
+    trimmed ? { reason: trimmed } : undefined,
+  );
+}
+
 function assertPlanMatches(plan: ParsedPlan, request: CatalogRequest) {
   if (plan.action !== request.action) throw planMismatch("操作の種類");
-  if (!plan.allowed) {
-    const reason = plan.reason?.trim();
-    throw new AgentCliError(
-      "CATALOG_ACTION_NOT_ALLOWED",
-      reason ? `共有カタログの操作は許可されませんでした: ${reason}` : "共有カタログの操作は許可されませんでした。",
-      "対象と権限を確認し、利用者に伝えてください。",
-      reason ? { reason } : undefined,
-    );
-  }
+  if (!plan.allowed) throw planNotAllowedError(plan.reason);
   if (plan.collisions.length > 0) {
     const collisions = plan.collisions.map((collision) => typeof collision === "string"
       ? collision : collision.name ?? collision.id ?? "既存の項目");
@@ -332,6 +352,11 @@ async function requestPlan(client: AgentClient, request: CatalogRequest): Promis
       "共有カタログの計画応答を読み取れませんでした。",
       "接続先とサーバーの版を確認してください。",
     );
+  }
+  const refusal = planRefusalSchema.safeParse(raw);
+  if (refusal.success) {
+    if (refusal.data.action !== request.action) throw planMismatch("操作の種類");
+    throw planNotAllowedError(refusal.data.reason);
   }
   return parseResponse(planSchema, raw, "共有カタログの計画");
 }

@@ -92,6 +92,8 @@ JSON 本文は次のいずれかです。
 - `allowed`: サーバーが操作を許可するか。明示的に `true` の場合だけ進みます。
 - `reason`: 許可しない理由。許可時は `null` または省略可能。
 
+サーバーが計画を `allowed: false` と `reason` で拒否した場合（現在は `copy` に `COPY_UNSUPPORTED`、`organizationId` 付きの `create-workspace` に `ORGANIZATION_UNSUPPORTED` を返します）、CLI は何も変更せずに `CATALOG_ACTION_NOT_ALLOWED`（`error.details.reason`）で停止します。
+
 CLI は応答を Zod で検証し、未知の形式や旧サーバーの応答を成功として扱いません。`action`、`targetId`、`name`、`parent`、`organizationId` がリクエストと違う場合は `CATALOG_PLAN_MISMATCH` で停止します。
 
 `planId` は計画した対象、名前、移動先、`counts`、所有者・スコープ、トークンのアクセス権、有効期限を束縛します。確定時にサーバーはトランザクション内でこれらを再検証し、対象や件数が変わっていれば適用しません。アクセス権が失われた場合は `CATALOG_FORBIDDEN`、計画の期限切れは `CATALOG_PLAN_EXPIRED`（410）で拒否します。
