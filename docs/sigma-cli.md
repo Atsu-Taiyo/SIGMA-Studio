@@ -243,6 +243,20 @@ node sigma.cjs local call lesson.sigma edit_text --input-file input.json --dry-r
 
 すでに送った操作の応答を受け取れなかったときは、同じ引数で再実行すると保存済みの操作を再試行します。そのための状態は `$XDG_STATE_HOME/sigma`（未設定なら `~/.local/state/sigma`）にサーバーとトークンごとに分けて保持します。`--profile <directory>` でその親ディレクトリを指定できます。通常の出力は JSON で、失敗時は終了コード 1 です（`pdf`・`preview` を SIGHUP・SIGINT・SIGTERM で書き出しを中断したときはそれぞれ 129・130・143）。共同編集サーバーが要求を断ったときは、どの要求（認証の確認、一覧、読み取り、画像、承認）でも、サーバーの理由をそのまま `error.code` に入れ、HTTP の状態を `error.details.status` に添えます。`error.message` と `error.nextAction` は、理由ごとの意味と次にすることです（`apps/desktop/cli/server-failure.ts` の表。同じ理由でも、読み取り・画像・承認のどれを断ったかで意味が変わるものは分けています）。`error.retryable` が true なら、エージェントが待つか読み直すか編集を作り直せば通ります。false なら、利用者かサーバーの側で何かが変わるまで通りません。たとえば承認の時点でトークンが失効していれば `AGENT_TOKEN_INVALID`、書き込みが許されていなければ `AGENT_TOKEN_FORBIDDEN` で、トークンや権限を確かめるよう案内します。共有したアプリが最初の内容をまだ送っていない教材を読めば `NOT_INITIALIZED` で、そのアプリでの同期を待つよう案内します。この CLI の知らない理由のときだけ、HTTP の状態から案内を決めます。`mcp` はプロトコル、`skill print` は Markdown を出力します。
 
+## 一括出力で既存の PDF を保護する
+
+生徒版と講師版を別のファイルに出し、結果を1行ずつ出力表に残す例です。終了コードが 0 でないときは配布を止めてください。
+
+```sh
+for profile in student teacher; do
+  node sigma.cjs local pdf lesson.sigma "$profile.pdf" --output-profile "$profile" --no-clobber >> exports.jsonl || exit 1
+done
+```
+
+`--no-clobber` は既存のパス（リンクを含む）を `ALREADY_EXISTS` で拒否します。検査後に別の処理が同じ名前で保存した場合も上書きしません。完成した PDF のハードリンクで確定するため、対応しない保存先では別の場所を指定してください。省略時または `--overwrite` では従来どおり置き換えます。両方の指定はできません。`pdf`、`preview --pdf`、`call export_pdf`（それぞれ `local` を含む）で使えます。PNG フォルダの保護は変わりません。
+
+各行の `data.pdf`、`data.file.revision`、`data.outputProfile`、`data.sha256`（完成した PDF の SHA-256、16進小文字）を照合してください。共有教材の `pdf` では保存先と版が `data.file`・`data.revision`、下書きの `preview` では `pdf`・`baseRevision`・`currentRevision`・`outputProfile`・`sha256` です。生徒版と講師版の版が違う場合は、同じ版から別名で出し直します。
+
 ## PDF に書き出す
 
 ```sh

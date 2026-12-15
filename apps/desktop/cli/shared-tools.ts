@@ -223,12 +223,13 @@ export function sharedTools(
  * `export_pdf` for shared materials: the latest snapshot, its images from the sharing server, and
  * the app's own print route in this machine's Chromium (`pdf-export.ts`).
  */
-export function sharedPdfExport(library: SharedLibrary, locale: AppLocale) {
+export function sharedPdfExport(library: SharedLibrary, locale: AppLocale, noClobber = false) {
   return async ({ fileId, outputPath }: { fileId: string; outputPath: string }): Promise<CallToolResult> => {
     try {
       let revision = 0;
       const result = await exportPdf({
         output: outputPath,
+        noClobber,
         locale,
         load: async () => {
           const snapshot = await library.snapshot(fileId);
@@ -239,7 +240,7 @@ export function sharedPdfExport(library: SharedLibrary, locale: AppLocale) {
       return withToolErrorHandling(async () => ({
         ok: true,
         message: `PDF を書き出しました（${result.pageCount}ページ）。`,
-        fileId, revision, ...result,
+        fileId, revision, outputProfile: "teacher", ...result,
       }));
     } catch (error) {
       // The sharing server's refusals keep their own code (`withServerFailure` in runTool).

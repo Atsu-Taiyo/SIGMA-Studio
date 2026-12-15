@@ -48,6 +48,7 @@ export const localHelp = {
     "node sigma.cjs local preview a.sigma --png-dir next --compare-dir pages",
     "node sigma.cjs local preview a.sigma --png-dir mobile --flow-width 360",
     "node sigma.cjs local pdf a.sigma a.pdf",
+    "node sigma.cjs local pdf a.sigma student.pdf --output-profile student --no-clobber",
     "node sigma.cjs local preview a.sigma --png-dir pages --output-profile student",
   ],
 };
@@ -68,6 +69,7 @@ interface Options {
   "dry-run"?: boolean;
   "draft-out"?: string;
   pdf?: string;
+  "no-clobber"?: boolean;
   "png-dir"?: string;
 }
 type Result = { output: unknown; exitCode?: number };
@@ -228,7 +230,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     if (flowWidth !== undefined && (!pngDir || pdfPath || compareDir || profile !== "teacher" ||
         !Number.isInteger(flowWidth) || flowWidth < 240 || flowWidth > 4096)) return invalid();
     const start = performance.now();
-    const { inspection, ...result } = await renderDocumentPreview({ timings: true, pdfPath, pngDir, locale: "ja", profile, compareDir, flowWidth, load: async () => localMaterial(document) });
+    const { inspection, ...result } = await renderDocumentPreview({ timings: true, pdfPath, noClobber: options["no-clobber"], pngDir, locale: "ja", profile, compareDir, flowWidth, load: async () => localMaterial(document) });
     const data = withLoss({ file: info, outputProfile: profile, ...result, flowWidth, elapsedMs: Math.round(performance.now() - start) });
     if (inspection?.issues.length) return issueResult(inspection.issues, data);
     return { output: { ok: true, data } };
@@ -280,8 +282,8 @@ async function withLocalServer(runClient: RunClient, options: Options, verb: str
       confirmDestructiveTools: () => options.yes === true || options["dry-run"] === true,
       exportPdf: async ({ fileId, outputPath }) => {
         const { document, info } = current(fileId);
-        const result = await exportPdf({ output: outputPath, locale: "ja", load: async () => localMaterial(document) });
-        return withToolErrorHandling(async () => ({ ok: true, message: "PDF を書き出しました。", fileId, revision: info.revision, ...result }));
+        const result = await exportPdf({ output: outputPath, noClobber: options["no-clobber"], locale: "ja", load: async () => localMaterial(document) });
+        return withToolErrorHandling(async () => ({ ok: true, message: "PDF を書き出しました。", fileId, revision: info.revision, outputProfile: "teacher", ...result }));
       },
       tools: {
         isToolAvailable: name => isPublicDocumentTool(name, true),

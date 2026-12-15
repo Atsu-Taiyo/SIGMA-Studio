@@ -60,8 +60,8 @@ const commands = [
   "read <fileId> [--full]",
   "tools [name]",
   "call <tool> [--input <json> | --input-file <path>] [--dry-run] [--draft-out <file>] [--yes]",
-  "preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale]",
-  "pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook]",
+  "preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite] [--allow-stale]",
+  "pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite]",
   "mcp [--yes]",
 ];
 
@@ -159,15 +159,15 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
     ],
   },
   preview: {
-    usage: "node sigma.cjs preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale]",
+    usage: "node sigma.cjs preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite] [--allow-stale]",
     summary: "call --dry-run --draft-out で保存した下書きを、共有先へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG に出力します。SIGINT・SIGTERM で止めると、その実行の出力を片付けて INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
     examples: [
       "node sigma.cjs preview draft.json --pdf preview.pdf --png-dir ./pages",
     ],
   },
   pdf: {
-    usage: "node sigma.cjs pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook]",
-    summary: "共有教材をアプリの「PDF を書き出し」と同じ紙面で PDF ファイルへ書き出します。SIGINT・SIGTERM で止めると、元のファイルを残して INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
+    usage: "node sigma.cjs pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite]",
+    summary: "共有教材をアプリの「PDF を書き出し」と同じ紙面で PDF ファイルへ書き出します。--no-clobber は同名のファイルを保護します。既定は上書きです。SIGINT・SIGTERM で止めると、元のファイルを残して INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
     examples: ["node sigma.cjs pdf <fileId> ./教材.pdf"],
   },
   mcp: {
@@ -307,6 +307,8 @@ const SIGMA_CLI_OPTIONS = {
   "png-dir": { type: "string" },
   "output-profile": { type: "string" },
   "allow-stale": { type: "boolean" },
+  "no-clobber": { type: "boolean" },
+  overwrite: { type: "boolean" },
   json: { type: "boolean" },
   "non-interactive": { type: "boolean" },
   "chromium-only": { type: "boolean" },
@@ -391,6 +393,14 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
       : "`node sigma.cjs --help` で利用できるコマンド一覧を確認してください。",
   });
 
+  if (values["no-clobber"] || values.overwrite) {
+    if (values["no-clobber"] && values.overwrite) return failed("INVALID_INPUT", "--no-clobber と --overwrite は同時に指定できません。");
+    const verb = command === "local" ? argument : command;
+    const tool = command === "local" ? positionals[3] : argument;
+    if (verb !== "pdf" && !(verb === "preview" && values.pdf) && !(verb === "call" && tool === "export_pdf")) {
+      return failed("INVALID_INPUT", "--no-clobber と --overwrite は PDF の保存先を指定するときだけ使えます。");
+    }
+  }
   if (values.profile !== undefined && !values.profile.trim()) {
     return failed("INVALID_INPUT", "--profile に値を指定してください。");
   }
@@ -573,7 +583,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
 
   if (command === "preview") {
     if (!argument || positionals.length !== 2) {
-      return usage("preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale]", "preview");
+      return usage("preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite] [--allow-stale]", "preview");
     }
     const outputProfile = parseOutputProfile(values["output-profile"]);
     if (!outputProfile) {
@@ -600,6 +610,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
       const nextDocument = applyCliDraftToDocument(snapshot.document, draftRecord.draft);
       return renderDocumentPreview({
         pdfPath: values.pdf,
+        noClobber: values["no-clobber"],
         pngDir: values["png-dir"],
         locale,
         profile: outputProfile,
@@ -630,7 +641,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     instructions: "Sigma Studio の共同編集サーバーにある共有教材を扱います。書き込みツールは変更を共同編集サーバーに反映します。",
     confirmDestructiveTools,
     warmProposalIndex: command === "mcp",
-    exportPdf: sharedPdfExport(library, locale),
+    exportPdf: sharedPdfExport(library, locale, values["no-clobber"]),
   });
   registerCreationTools(server, agent, identity, userDataDir);
   if (command === "mcp" && positionals.length === 1) {
@@ -677,6 +688,7 @@ async function runClient(
       let exportedRevision = 0;
       const result = await library.run(async () => renderDocumentPreview({
         pdfPath: detail,
+        noClobber: values["no-clobber"],
         locale,
         profile: outputProfile,
         load: async () => {
@@ -692,6 +704,7 @@ async function runClient(
           revision: exportedRevision,
           outputProfile,
           file: result.pdf,
+          sha256: result.sha256,
           pageCount: result.pageCount,
           pageWidthMm: result.pageWidthMm,
           pageHeightMm: result.pageHeightMm,
