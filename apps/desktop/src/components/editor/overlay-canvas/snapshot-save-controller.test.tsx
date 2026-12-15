@@ -162,6 +162,21 @@ describe("a drag that rests on its way (item 404)", () => {
     await act(async () => h.root.unmount());
   });
 
+  it("leaves a move still queued as it starts out of its step", async () => {
+    const h = harness(); await h.render(overlay([shape]));
+    const moved = resized(shape.props.w as number, 50);
+    await edit(h, [moved]);
+    // The resize starts before the move's save (250ms) is written.
+    await act(async () => vi.advanceTimersByTime(50));
+    await act(async () => h.current().transitionMode(startResize([moved])));
+    await edit(h, [{ ...moved, props: { ...moved.props, w: 300 } } as OverlayShape]);
+    await act(async () => vi.advanceTimersByTime(1000));
+    await act(async () => h.current().transitionMode({ type: "select" }));
+    await act(async () => vi.advanceTimersByTime(500));
+    expect(undoOnce(h, overlay([shape]))?.overlaySnapshot?.shapes).toEqual([moved]);
+    await act(async () => h.root.unmount());
+  });
+
   it("gives each drag its own group", async () => {
     const h = harness(); await h.render(overlay([shape]));
     for (const w of [260, 300]) {

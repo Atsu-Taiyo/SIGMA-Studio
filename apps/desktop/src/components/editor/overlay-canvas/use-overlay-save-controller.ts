@@ -250,6 +250,16 @@ export function useOverlaySaveController({
     }
   }, [getShapeDrag, queueOverlaySave, renderedShapeDrag]);
 
+  /**
+   * As a drag starts, what is still queued from before it (a move, the end of the last drag) is written as it is,
+   * before the drag changes anything. Queued with the drag, it would take the drag's group and be undone with it.
+   */
+  useLayoutEffect(() => {
+    if (renderedShapeDrag && dragHistoryRef.current?.drag !== renderedShapeDrag) {
+      flushOverlayChange();
+    }
+  }, [flushOverlayChange, renderedShapeDrag]);
+
   const queueDirtyImageCropSave = useCallback(() => {
     if (imageCropDirtyRef.current) {
       queueOverlaySave();
