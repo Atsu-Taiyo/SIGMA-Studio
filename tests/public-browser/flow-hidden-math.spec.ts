@@ -54,7 +54,7 @@ test("values hidden by \\phantom leave the flow HTML, and the formula keeps the 
   // 隠した式の HTML に値は無く、ページの文字としても取り出せない (見せた式には出る)。
   const hidden = page.locator('[data-sigma-doc-id^="hidden_"]');
   await expect(hidden).toHaveCount(CONTENTS.length * 2);
-  for (const markup of await hidden.evaluateAll((paragraphs) => paragraphs.map((paragraph) => paragraph.outerHTML + paragraph.innerText))) {
+  for (const markup of await hidden.evaluateAll((paragraphs) => paragraphs.map((paragraph) => paragraph.outerHTML + (paragraph as HTMLElement).innerText))) {
     expect(markup).not.toContain(ANSWER);
   }
   expect(html).toContain(ANSWER);
