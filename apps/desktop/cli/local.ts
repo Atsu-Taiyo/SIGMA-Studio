@@ -6,7 +6,7 @@ import path from "node:path";
 import { z } from "zod";
 import { pruneUnusedDocumentOverlayAssets, type SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
-import { fitDocument, formulaWarnings, inspectDocument, insertImage, localMaterial } from "./local-layout";
+import { fitDocument, formulaWarnings, inspectDocument, insertImage, localMaterial, previewClips } from "./local-layout";
 import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
 import { AiEditSessionDraftSchema } from "@/lib/ai/sigma-doc-edit-schema";
 import { hasUnknownFigures } from "@/lib/figure-compatibility";
@@ -31,7 +31,7 @@ import { isPublicDocumentTool, readFormattingNote } from "./shared-tools";
 
 export const localHelp = {
   usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local tools [name]",
-  summary: "手元の .sigma を開きます。ログインは不要です。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補、check --paper の missingGlyphs は□のまま残った文字です。これらだけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
+  summary: "手元の .sigma を開きます。ログインは不要です。編集には read の revision を expectedRevision に指定します。紙面の preview は切れ（clip）があれば指定の出力を残して終了コード 1 を返します。その他の検査には check --paper を使います。check の issues はエラーです。warnings（通常の文字で書かれた式の候補）や check --paper の missingGlyphs（□のまま残った文字）だけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
   examples: [
     "node sigma.cjs local create a.sigma --title 二次関数",
     "node sigma.cjs local create b.sigma --input-file document.json",
@@ -228,8 +228,18 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     if (flowWidth !== undefined && (!pngDir || pdfPath || compareDir || profile !== "teacher" ||
         !Number.isInteger(flowWidth) || flowWidth < 240 || flowWidth > 4096)) return invalid();
     const start = performance.now();
-    const { inspection, ...result } = await renderDocumentPreview({ timings: true, pdfPath, pngDir, locale: "ja", profile, compareDir, flowWidth, load: async () => localMaterial(document) });
+    const inspect = verb === "preview" && flowWidth === undefined;
+    const { inspection, ...result } = await renderDocumentPreview({
+      inspect, timings: true, pdfPath, pngDir, locale: "ja", profile, compareDir, flowWidth, load: async () => localMaterial(document),
+    });
     const data = withLoss({ file: info, outputProfile: profile, ...result, flowWidth, elapsedMs: Math.round(performance.now() - start) });
+    if (inspect) {
+      if (!inspection) throw new AgentCliError("PDF_LAYOUT_FAILED", "紙面を測定できませんでした。");
+      const issues = previewClips(document, profile, inspection);
+      if (issues.length) return issueResult(issues, data,
+        "指定の出力は確認用に保存しました。data.issues のページと ID を確認し、修正後に同じ出力プロファイルで local check --paper と local preview を実行してください。");
+      return { output: { ok: true, data: { ...data, issues } } };
+    }
     if (inspection?.issues.length) return issueResult(inspection.issues, data);
     return { output: { ok: true, data } };
   }

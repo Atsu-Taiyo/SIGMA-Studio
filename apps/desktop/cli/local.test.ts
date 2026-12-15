@@ -94,6 +94,37 @@ it("only checks blank paragraphs in solutions included in the output profile", a
   } finally { mock.mockRestore(); }
 });
 
+it("reports the same clipped table on the settled preview and paper check, keeping the artifacts", async () => {
+  expect(await local("call", file, "edit_problem", "--input", JSON.stringify({ expectedRevision: revision,
+    edit: { action: "create", targetId: "END_OF_DOCUMENT", prompt: ["増減を調べよ。"], solution: ["増減表"] },
+  }))).toMatchObject({ output: { ok: true } });
+  const clip = { code: "clip" as const, id: "variation", page: 1 };
+  const pdf = path.join(directory, "test.pdf");
+  const pngDir = path.join(directory, "pages");
+  const pngFiles = [path.join(pngDir, "page-1.png")];
+  const render = vi.spyOn(preview, "renderDocumentPreview").mockImplementation(async request => ({
+    pageCount: 1, pageWidthMm: 182, pageHeightMm: 257,
+    ...(request.pdfPath ? { pdf, bytes: 300 } : {}),
+    ...(request.pngDir ? { pngDir, pngFiles } : {}),
+    ...(request.inspect ? { inspection: { issues: request.profile === "student" ? [] : [clip], blocks: [], shapes: [] } } : {}),
+  }));
+  try {
+    for (const profile of ["teacher", "answerBook", "student"]) {
+      const options = ["--output-profile", profile];
+      const checked = await local("check", file, "--paper", ...options);
+      const result = await local("preview", file, "--pdf", pdf, "--png-dir", pngDir, ...options);
+      const issues = profile === "student" ? [] : [clip];
+      expect(checked?.output).toMatchObject({ ok: !issues.length, data: { issues } });
+      expect(result?.exitCode ?? 0).toBe(issues.length ? 1 : 0);
+      expect(result?.output).toMatchObject({ ok: !issues.length, data: { outputProfile: profile, issues, pdf, bytes: 300, pngFiles } });
+      expect(render).toHaveBeenLastCalledWith(expect.objectContaining({ inspect: true, profile, pdfPath: pdf, pngDir }));
+    }
+    expect(render).toHaveBeenCalledTimes(6);
+    await local("pdf", file, pdf);
+    expect(render.mock.calls.at(-1)?.[0].inspect).toBeFalsy();
+  } finally { render.mockRestore(); }
+});
+
 it("reloads a two-column solution with a graph and variation table anchored to its paragraphs", async () => {
   const edit = async (name: string, args: object) => {
     const result = await local("call", file, name, "--input", JSON.stringify({ expectedRevision: revision, ...args }));
@@ -153,6 +184,15 @@ it("reloads a two-column solution with a graph and variation table anchored to i
     expect(await local("check", file, "--paper", "--output-profile", "student")).toMatchObject({ output: { data: {
       issues: expect.not.arrayContaining([expect.objectContaining({ code: "clip" })]),
     } } });
+    missing();
+    expect(await local("preview", file, "--png-dir", directory)).toMatchObject({
+      exitCode: 1, output: { data: { issues: expect.arrayContaining([
+        expect.objectContaining({ code: "clip", page: 1, id: graphShape.id, otherId: graph.id }),
+      ]) } },
+    });
+    missing();
+    expect(await local("preview", file, "--png-dir", directory, "--output-profile", "student"))
+      .toMatchObject({ output: { ok: true, data: { issues: [] } } });
   } finally {
     mock.mockRestore();
   }
