@@ -1,7 +1,7 @@
 import { namedColors } from "@csstools/color-helpers";
 import katex from "katex";
 import "katex/contrib/mhchem";
-import { SIGMA_KATEX_MACROS, SIGMA_MATHLIVE_MACROS, trustSigmaKatexMacro } from "@/lib/math-macros";
+import { SIGMA_KATEX_MACROS, SIGMA_MATHLIVE_MACROS, toKatexMacro, trustSigmaKatexMacro } from "@/lib/math-macros";
 import { normalizePhysicsTex } from "@/lib/physics-tex";
 import { parseTexPreamble, type TexMacroDefinition } from "@/lib/tex-preamble";
 import { MATH_TYPESET_COMMANDS } from "@/features/rendering/core/math-typeset-style";
@@ -596,7 +596,8 @@ function nativeMath(source: string, custom: ReadonlySet<string>, characters: Tex
 export function createNativeTexMath(preamble: string, characters: TexCharacters) {
   const definitions: Macros = parseTexPreamble(preamble).macros;
   const names = new Set(Object.keys(definitions));
-  const macros = { ...SIGMA_KATEX_MACROS, ...Object.fromEntries([...names].map(name => [`\\${name}`, normalizePhysicsTex(definitions[name].def, names)])) };
+  const macros = { ...SIGMA_KATEX_MACROS, ...Object.fromEntries([...names].map(name =>
+    [`\\${name}`, toKatexMacro({ args: definitions[name].args, def: normalizePhysicsTex(definitions[name].def, names) })])) };
   // The definitions main.tex declares, so that the TeX can keep a formula's macro calls. A definition
   // that calls one with no TeX form has none either.
   const declared = new Set(names);

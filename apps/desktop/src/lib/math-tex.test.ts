@@ -175,6 +175,24 @@ describe("math template TeX helpers", () => {
     expect(validateMathTex(String.raw`\segment{AB}+{`, macros)).not.toEqual([]);
   });
 
+  it("drops the arguments a document macro does not use also where KaTeX draws the formula", () => {
+    const environment = createMathRenderEnvironment([
+      String.raw`\newcommand{\answer}{8675309}`, String.raw`\newcommand{\blankbox}[1]{\boxed{\quad}}`,
+      String.raw`\newcommand{\second}[2]{#2}`, String.raw`\newcommand{\outer}[3]{#1+#3}`,
+    ].join("\n"));
+    // The characters drawn, without KaTeX's zero-width spaces.
+    const drawn = (tex: string) => convertLatexToMarkupCached(tex, environment).replace(/<annotation[\s\S]*?<\/annotation>|<[^>]*>|[\s\u200b]/g, "");
+    for (const [call, text] of [[String.raw`\blankbox{\answer}`, ""], [String.raw`\second{\answer}{y}`, "y"], [String.raw`\outer{a}{\answer}{c}`, "a+c"]]) {
+      // MathLive draws no \fbox, which leaves the formula to KaTeX. KaTeX drew the answer each call drops.
+      const tex = String.raw`\fbox{x}=${call}`;
+      expect(convertLatexToMarkupCached(tex, environment), tex).toContain('class="katex"');
+      expect(drawn(tex), tex).not.toContain("8675309");
+      expect(drawn(tex), tex).toBe(`x=${text}`);
+      // The same as MathLive draws the call.
+      expect(drawn(call), call).toBe(text);
+    }
+  });
+
   it("caps KaTeX dimensions from user-authored TeX", () => {
     const html = convertLatexToMarkupCached(String.raw`\dots+\rule{1em}{1000000000em}`, DEFAULT_MATH_RENDER_ENVIRONMENT);
 
