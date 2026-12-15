@@ -158,16 +158,36 @@ it("reloads a two-column solution with a graph and variation table anchored to i
   }
 }, 30000);
 
-it("guides a local problem author away from nested boxes and places SVG in reserved space", async () => {
+it("puts a key point box in an existing solution, keeping its neighbours, dry-run and reload alike", async () => {
+  const created = await local("call", file, "edit_problem", "--input", JSON.stringify({ expectedRevision: revision,
+    edit: { action: "create", targetId: "END_OF_DOCUMENT", prompt: ["最大値を求めよ。"], solution: ["増減表より", "よって最大値は 4"] } }));
+  revision = (created!.output as { data: { revision: number } }).data.revision;
+  const before = await readFile(file, "utf8");
+  const problem = JSON.parse(before).content[1];
+  const [first, last] = problem.solution;
+  const input = JSON.stringify({ expectedRevision: revision, targetId: first.id, area: "solution", content: { format: "blocks",
+    blocks: [{ type: "boxBlock", styleId: "itembox", title: "要点", blocks: [{ type: "paragraph", text: "端点と極値を比べる" }] }] } });
+  expect(await local("call", file, "insert_content", "--input", input, "--dry-run")).toMatchObject({ output: { ok: true } });
+  expect(await readFile(file, "utf8")).toBe(before);
+  expect(await local("call", file, "insert_content", "--input", input)).toMatchObject({ output: { ok: true } });
+  const read = await local("read", file, "--full");
+  const saved = JSON.parse(await readFile(file, "utf8")).content[1];
+  expect(saved).toMatchObject({ id: problem.id, prompt: problem.prompt, solution: [
+    first, { type: "boxBlock", styleId: "itembox", blocks: [{ children: [{ text: "端点と極値を比べる" }] }] }, last,
+  ] });
+  expect(JSON.stringify(read?.output)).toContain("端点と極値を比べる");
+});
+
+it("guides a local problem author away from boxes in a lead and places SVG in reserved space", async () => {
   const help = JSON.stringify((await local("tools", "edit_problem"))?.output);
   expect(help).not.toContain("Pass expectedRevision and your runId");
   expect(help).toContain("boxBlock");
   const targetId = "END_OF_DOCUMENT";
   const rejected = await local("call", file, "edit_problem", "--input", JSON.stringify({
     expectedRevision: revision, edit: { action: "create", targetId, prompt: ["問題"],
-      solution: [{ type: "boxBlock", styleId: "fancybox", blocks: ["解法"] }] },
+      lead: [{ type: "boxBlock", styleId: "fancybox", blocks: ["導入"] }] },
   }));
-  expect(rejected).toMatchObject({ exitCode: 1, output: { error: { nextAction: expect.stringContaining("heading") } } });
+  expect(rejected).toMatchObject({ exitCode: 1, output: { error: { message: expect.stringContaining("lead") } } });
   const created = await local("call", file, "edit_problem", "--input", JSON.stringify({
     expectedRevision: revision, edit: { action: "create", targetId, prompt: ["問題"],
       solution: [{ type: "heading", level: 2, text: "解法" }, { type: "paragraph", text: "図1", spaceAfterPx: 150 }] },
