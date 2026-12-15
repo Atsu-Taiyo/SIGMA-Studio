@@ -186,9 +186,28 @@ CI定義の検査、GitHub上の実行、同梱Electronでのネイティブ機�
 `pnpm run electron:dev` はリポジトリ直下の `.env.collaboration-desktop.local` から
 `SIGMA_COLLABORATION_URL`・`SIGMA_SUPABASE_URL`・`SIGMA_SUPABASE_ANON_KEY` の3項目だけを読み込みます。
 既に指定された環境変数を優先し、保存先は従来の `tmp/desktop-dev-profile` を維持します。
+ファイルも環境変数も無ければ、共同編集なしで起動します。
 ローカルバックエンド用の `.env.collaboration.local` は自動では読みません。
 それを使う場合はバックエンドを起動した上で
 `SIGMA_STUDIO_COLLABORATION_ENV_FILE=.env.collaboration.local pnpm run electron:dev` と指定してください。
+`pnpm run collaboration:desktop` も `.env.collaboration.local` が無ければ環境変数だけを使います。
+
+接続先は平文のファイルに置かず、1Passwordから環境変数で渡すこともできます。
+値の代わりに `NAME=op://<保管庫>/<項目>/<フィールド>` の参照だけを書いたファイル（例: `.env.collaboration-desktop.local.op`。gitの対象外）を
+[`op run`](https://developer.1password.com/docs/cli/reference/commands/run/) の `--env-file` に渡すと、
+値はディスクに書かれず、起動したコマンドの環境変数にだけ入ります。
+`--env-file` を複数指定すると同じ名前は後のファイルの値になり、クラウド用とローカルバックエンド用の参照ファイルは同じ名前を持ちます。
+1回の起動には目的の参照ファイルを1つだけ渡してください。
+参照ファイルに `SIGMA_STUDIO_USER_DATA_DIR` があれば、それも渡り、`tmp/desktop-dev-profile` ではなくその保存先で起動します。
+参照ファイルはメインのチェックアウトに置き、worktreeからは次のように指定します。
+
+```sh
+main="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
+op run --env-file="$main/.env.collaboration-desktop.local.op" -- pnpm run electron:dev
+op run --env-file="$main/.env.collaboration.local.op" -- pnpm run collaboration:desktop a
+```
+
+テスト・lint・型検査・通常のビルドは接続先を使いません。実際の共有サーバーへつながないよう、接続先を渡さずに実行します。
 
 ### TypeScript 7 と React 18/19 の互換性
 

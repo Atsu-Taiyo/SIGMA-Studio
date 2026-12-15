@@ -29,6 +29,9 @@ test('dev loads cloud settings, keeps explicit overrides and excludes profile/se
   const dir=mkdtempSync(path.join(tmpdir(),'sigma-config-'));
   try {
     assert.deepEqual(developmentCollaborationEnv(dir,{}),{});
+    // Without the file, settings passed in the environment (e.g. from a secret manager) are used as they are.
+    const fromEnvironment={SIGMA_COLLABORATION_URL:'https://sync.example.test',SIGMA_SUPABASE_URL:'https://auth.example.test',SIGMA_SUPABASE_ANON_KEY:'sb_publishable_fixture'};
+    assert.deepEqual(developmentCollaborationEnv(dir,fromEnvironment),fromEnvironment);
     writeFileSync(path.join(dir,'.env.collaboration-desktop.local'),'SIGMA_SUPABASE_URL=https://cloud.example.test\nSIGMA_STUDIO_USER_DATA_DIR=wrong-profile\nPRIVATE_KEY=secret');
     writeFileSync(path.join(dir,'.env.collaboration.local'),'SIGMA_SUPABASE_URL=http://127.0.0.1:54321');
     assert.deepEqual(developmentCollaborationEnv(dir,{}),{SIGMA_SUPABASE_URL:'https://cloud.example.test'});
