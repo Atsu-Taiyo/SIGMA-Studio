@@ -323,13 +323,28 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     untouchableShapeIdsRef.current = untouchableShapeIds;
   }, [preservedShapeIds, untouchableShapeIds]);
 
+  // 開いたときに 1 回だけ、本文と繋がっていない図形 (ページに固定・錨なし) を、
+  // その図形がある高さの本文へ繋ぐ。紙面が落ち着くまで待つ。
+  const isOpenPassPending = useConnectUnanchoredOnOpen({
+    docId: pageDocument.docId,
+    enabled: !isWhiteboard && !isPagedRender && pageDocument.metadata?.source?.layoutMode !== "fixedOverlay",
+    paused: layoutFiltered,
+    flowRef,
+    blocks: layoutViewState.blockAnchorable,
+    band: { pageStridePx: pageHeightPx + PAGE_GAP_PX, contentTopPx: marginTopPx, contentHeightPx },
+    overlayRef,
+    onReanchorOverlayRef,
+    untouchableShapeIdsRef,
+  });
+
   // A shape inserted by AI or an importer may omit its body anchor. As soon as
   // the body is measurable (and therefore visible), attach it to nearby text.
   // The anchor line is an overlay control, so this repair never reserves flow
-  // height or changes pagination.
+  // height or changes pagination. Not while the page settles after opening: the
+  // pass above connects those shapes then, at the heights the text settles at.
   useLayoutEffect(() => {
     const snapshot = overlayRef.current.overlaySnapshot;
-    if (isWhiteboard || !snapshot || layoutViewState.blockRects.size === 0) {
+    if (isWhiteboard || !snapshot || layoutViewState.blockRects.size === 0 || isOpenPassPending()) {
       return;
     }
 
@@ -351,21 +366,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     };
     overlayRef.current = nextOverlay;
     onReanchorOverlayRef.current(nextOverlay);
-  }, [isWhiteboard, layoutViewState.blockRects, overlay.overlaySnapshot, pageHeightPx]);
-
-  // 開いたときに 1 回だけ、本文と繋がっていない図形 (ページに固定・上の補修が届かなかった錨なし) を、
-  // その図形がある高さの本文へ繋ぐ。紙面が落ち着くまで待つ。
-  useConnectUnanchoredOnOpen({
-    docId: pageDocument.docId,
-    enabled: !isWhiteboard && !isPagedRender && pageDocument.metadata?.source?.layoutMode !== "fixedOverlay",
-    paused: layoutFiltered,
-    flowRef,
-    blocks: layoutViewState.blockAnchorable,
-    band: { pageStridePx: pageHeightPx + PAGE_GAP_PX, contentTopPx: marginTopPx, contentHeightPx },
-    overlayRef,
-    onReanchorOverlayRef,
-    untouchableShapeIdsRef,
-  });
+  }, [isOpenPassPending, isWhiteboard, layoutViewState.blockRects, overlay.overlaySnapshot, pageHeightPx]);
 
   // When a content block is deleted, re-anchor figures glued to it and move them
   // UP by the deleted content's height (mirror of how a newline pushes them
