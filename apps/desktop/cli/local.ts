@@ -7,6 +7,7 @@ import { z } from "zod";
 import { pruneUnusedDocumentOverlayAssets, type SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { scanLocalDirectory, type LocalSkippedEntry } from "./local-files";
+import { organizeLocal } from "./local-organize";
 import { fitDocument, formulaWarnings, inspectDocument, insertImage, localMaterial } from "./local-layout";
 import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
 import { AiEditSessionDraftSchema } from "@/lib/ai/sigma-doc-edit-schema";
@@ -32,8 +33,8 @@ import { describeFailure } from "./server-failure";
 import { isPublicDocumentTool, readFormattingNote } from "./shared-tools";
 
 export const localHelp = {
-  usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local tools [name] | local list <directory> [--recursive] | local search <directory> <query> [--recursive] [--scope all|problems]",
-  summary: "手元の .sigma を開きます。ログインは不要です。local list と local search は指定したディレクトリの .sigma だけを読み、リンクをたどりません。search は題名・本文・問題を検索し、--scope problems で問題だけに絞れます。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補、check --paper の missingGlyphs は□のまま残った文字です。これらだけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
+  usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local tools [name] | local list <directory> [--recursive] | local search <directory> <query> [--recursive] [--scope all|problems] | local organize <root> mkdir|rename|move|copy|delete <source> [destination] [--dry-run] [--yes]",
+  summary: "手元の .sigma を開きます。ログインは不要です。local list と local search は指定したディレクトリの .sigma だけを読み、リンクをたどりません。search は題名・本文・問題を検索し、--scope problems で問題だけに絞れます。local organize は指定したフォルダの中で .sigma の整理（mkdir・rename・move・copy・delete）を行います。source と destination はフォルダからの相対パスで、リンクはたどりません。move と copy は既存の項目を上書きせず、delete は --yes を付けるまで削除しません。--dry-run は変更内容と衝突だけを確認します。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補、check --paper の missingGlyphs は□のまま残った文字です。これらだけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
   examples: [
     "node sigma.cjs local create a.sigma --title 二次関数",
     "node sigma.cjs local create b.sigma --input-file document.json",
@@ -51,6 +52,9 @@ export const localHelp = {
     "node sigma.cjs local check a.sigma --paper",
     "node sigma.cjs local preview a.sigma --png-dir next --compare-dir pages",
     "node sigma.cjs local preview a.sigma --png-dir mobile --flow-width 360",
+    "node sigma.cjs local organize lessons mkdir 数学",
+    "node sigma.cjs local organize lessons copy 教材.sigma 数学/教材.sigma --dry-run",
+    "node sigma.cjs local organize lessons delete 数学/教材.sigma --yes",
     "node sigma.cjs local pdf a.sigma a.pdf",
     "node sigma.cjs local preview a.sigma --png-dir pages --output-profile student",
   ],
@@ -226,6 +230,15 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       throw new AgentCliError("INVALID_INPUT", "--scope には all または problems を指定してください。", help);
     }
     return searchLocalFiles(name, detail, options.recursive === true, scope);
+  }
+  if (verb === "organize") {
+    if (Object.entries(options).some(([key, value]) => value !== undefined && key !== "yes" && key !== "dry-run")) return invalid();
+    if (!name || !detail || !rest[0] || rest.length > 2) return invalid();
+    const data = await organizeLocal(name, detail, rest[0], rest[1], {
+      yes: options.yes,
+      "dry-run": options["dry-run"],
+    });
+    return { output: { ok: true, data } };
   }
   if (options.recursive || options.scope !== undefined ||
       rest.length || options["draft-out"] !== undefined || (verb !== "call" && options["dry-run"]) ||
