@@ -43,6 +43,7 @@ import {
 } from "./anchor";
 import { isOverlaySelectionBlockedByEditPolicy } from "./edit-policy";
 import {
+  canPlaceSelection,
   getIdsWithDescendants,
   getSelectedShapesForClipboard,
   getSelectedShapesInStackOrder,
@@ -324,6 +325,22 @@ export function useOverlaySelectionCommands({
     setSelectedShapeIds(selectedIds);
   }, [editPolicyLockedShapeIdsRef, notifyEditPolicyBlocked, selectedIdsRef, setSelectedShapeIds, setShapes, shapesRef]);
 
+  const applyPlacement = useCallback((draft: OverlayShape[]) => {
+    const { ordered } = refreshAnchorMeasurements();
+    const current = shapesRef.current;
+    const selected = getSelectedShapesInStackOrder(current, selectedIdsRef.current);
+    if (selected.length !== draft.length || selected.some((shape, index) => shape.id !== draft[index].id)
+      || !canPlaceSelection(current, selected, editPolicyLockedShapeIdsRef.current)) return;
+    // A group moves its members as one unit. Sizing and endpoint edits are single leaf changes.
+    const ids = new Set(getIdsWithDescendants(current, selectedIdsRef.current, { includeGroups: true }));
+    const moved = selected.length === 1 && selected[0].type !== "group"
+      ? mergeShapesById(current, draft)
+      : applySelectionUnitTransforms(current, selected, draft);
+    const next = normalizeOverlayGroups(reanchorShapesByPosition(moved, ids, ordered));
+    shapesRef.current = next;
+    setShapes(next);
+  }, [editPolicyLockedShapeIdsRef, refreshAnchorMeasurements, selectedIdsRef, setShapes, shapesRef]);
+
   const alignSelectedShapes = useCallback((action: OverlayAlignAction) => {
     if (isOverlaySelectionBlockedByEditPolicy(shapesRef.current, selectedIdsRef.current, editPolicyLockedShapeIdsRef.current)) {
       notifyEditPolicyBlocked();
@@ -582,6 +599,7 @@ export function useOverlaySelectionCommands({
     deleteSelectedShapes,
     arrangeSelectedShapes,
     alignSelectedShapes,
+    applyPlacement,
     distributeSelectedShapes,
     groupSelectedShapes,
     ungroupSelectedShapes,

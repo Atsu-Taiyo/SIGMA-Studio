@@ -751,6 +751,11 @@ code {
 
 /* The edit band draws the same React shapes as the page, so it must not resize their `<svg>`
    either — see the note in document-surface.css. Pointer events stay off the shapes themselves. */
+.page-running-editor-band:has(.page-running-direct-overlay.editing) .page-running-options-toggle {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .page-running-direct-overlay.preview svg {
   pointer-events: none;
 }
@@ -2842,6 +2847,16 @@ body.page-block-dragging * {
   pointer-events: auto;
   white-space: nowrap;
   animation: overlay-table-toolbar-in 130ms ease-out;
+}
+
+.running-placement-toolbar {
+  flex-wrap: wrap;
+  max-width: calc(100vw - var(--space-2xl));
+  gap: var(--space-sm);
+  padding: var(--space-xs);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .overlay-table-toolbar-grip {

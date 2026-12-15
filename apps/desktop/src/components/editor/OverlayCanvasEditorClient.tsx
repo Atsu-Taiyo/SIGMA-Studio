@@ -1,4 +1,12 @@
 "use client";
+import { GripVertical } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { Switch } from "@/components/ui/settings";
+import type { PageMetrics } from "@/features/document";
+import { useDocumentWritable } from "./document-session-context";
+import { FigurePlacementDialog } from "./overlay-canvas/FigurePlacementDialog";
+import { FloatingEditorToolbar } from "./overlay-canvas/floating-editor-toolbar";
+import { placementArea } from "./overlay-canvas/figure-placement";
 import { useMemo } from "react";
 import { OverlayShapeContextMenu } from "./overlay-canvas/context-menu";
 import { useSvgConversion } from "./overlay-canvas/use-svg-conversion";
@@ -78,6 +86,7 @@ import {
   displayCanvasSize,
   displayToModel,
   modelToDisplay,
+  pageIndexForModelY,
   type PageArrangement,
   type VisiblePageRange,
 } from "@/features/rendering/core";
@@ -98,6 +107,7 @@ import { findEditableTextShapeAtPoint } from "./overlay-canvas/double-click-targ
 import { EMPTY_OVERLAY_EDIT_POLICY, type OverlayEditPolicy, type OverlayShapeDecoration } from "./overlay-canvas/editor-extension";
 import { focusOverlaySurface } from "./overlay-canvas/focus-overlay-surface";
 import {
+  canPlaceSelection,
   getGroupShape,
   getRenderableShapes,
   getRenderableShapesInReverseVisualStackOrder,
@@ -303,6 +313,8 @@ interface OverlayCanvasEditorClientProps {
   onMaterialSaveRequest?: () => void;
   /** 選択中の図形だけを PDF に書き出す。書き出せる環境でだけ渡る。 */
   onSelectionPdfExport?: () => void;
+  placementMetrics?: PageMetrics;
+  runningPlacement?: { kind: "header" | "footer"; onReturnToBody: () => void };
   syncBlockAnchors?: boolean;
   onChange: (overlay: PageOverlay, options?: OverlayChangeOptions) => void;
   /** Optional feature-owned policy; absent means every unlocked shape is editable. */
@@ -357,6 +369,8 @@ export default function OverlayCanvasEditorClient({
   onActiveToolChange,
   onMaterialSaveRequest,
   onSelectionPdfExport,
+  placementMetrics,
+  runningPlacement,
   syncBlockAnchors = true,
   onChange,
   editPolicy = EMPTY_OVERLAY_EDIT_POLICY,
@@ -507,6 +521,10 @@ export default function OverlayCanvasEditorClient({
     rememberShapeStyle(next);
   }, []);
   const snapDisabledRef = useRef(false);
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [placementOpen, setPlacementOpen] = useState(false);
+  const writable = useDocumentWritable();
+  const noSnap = useRef(true);
   // 図形の黄色い調整ハンドルをドラッグ中にライブ数値表示を出すためのポインタ位置(ページ座標)。
   const [adjustmentDragReadoutPointerPosition, setAdjustmentDragReadoutPointerPosition] = useState<OverlayPoint | null>(null);
 
@@ -1203,6 +1221,7 @@ export default function OverlayCanvasEditorClient({
     deleteSelectedShapes,
     arrangeSelectedShapes,
     alignSelectedShapes,
+    applyPlacement,
     distributeSelectedShapes,
     groupSelectedShapes,
     ungroupSelectedShapes,
@@ -1423,7 +1442,7 @@ export default function OverlayCanvasEditorClient({
     session: pointerSession,
     editing: editingPort,
     geometry: geometryPort,
-    snapDisabledRef,
+    snapDisabledRef: snapEnabled ? snapDisabledRef : noSnap,
     setSnapGuides,
     clearSnapGuides,
     lastCalloutCornerRadiusRef,
@@ -1640,6 +1659,12 @@ export default function OverlayCanvasEditorClient({
     pageHeightPx,
     pageGapPx
   });
+  const canPlace = writable && !!placementMetrics && selectedShapes.length > 0 && !selectionChromeHidden
+    && !selectionIsGraphCropping && !selectionIsGraph3DEditing && !selectionImageCropShape
+    && canPlaceSelection(shapes, selectedShapes, editPolicyLockedShapeIds);
+  useEffect(() => {
+    if (!canPlace) setPlacementOpen(false);
+  }, [canPlace]);
   const contextMenuSelectionCount = contextMenu ? selectedShapes.length : 0;
   const { convertSvg, svgConversionMessage } = useSvgConversion({
     documentId, shapesRef, assetsRef, extensionsRef, editPolicyLockedShapeIdsRef, explicitlySavedShapeStatesRef,
@@ -1759,7 +1784,9 @@ export default function OverlayCanvasEditorClient({
     onTextEditorFocus: handleTextEditorFocus,
   });
 
+  const bodyPageTop = pageArrangement ? pageIndexForModelY(pageArrangement, selectionDisplayPageY) * pageArrangement.stride : 0;
   return (
+    <>
     <div
       ref={bleedSurfaceRef}
       className="overlay-canvas-bleed-surface"
@@ -2056,6 +2083,7 @@ export default function OverlayCanvasEditorClient({
             arrangeShortcutLabels={arrangeShortcutLabels}
             onArrange={(action) => runContextMenuAction(() => arrangeSelectedShapes(action))}
             onTransform={(action) => runContextMenuAction(() => applyQuickTransformToSelectedShapes(action))}
+            onPlacement={canPlace ? () => runContextMenuAction(() => setPlacementOpen(true)) : undefined}
             onAlign={(action) => runContextMenuAction(() => alignSelectedShapes(action))}
             onDistribute={(axis) => runContextMenuAction(() => distributeSelectedShapes(axis))}
             onChangeShapeType={(command) => runContextMenuAction(() => changeSelectedShapeType(command))}
@@ -2066,6 +2094,26 @@ export default function OverlayCanvasEditorClient({
 
       </div>
     </div>
+    {writable && runningPlacement && !editingShapeId && currentTool.kind !== "insert" && (
+      <FloatingEditorToolbar anchorRef={canvasRef} className="overlay-table-floating-toolbar running-placement-toolbar"
+        position={{ x: 0, y: runningPlacement.kind === "footer" ? Math.min(0, selectionBounds?.y ?? 0) - 92
+          : Math.max(canvasHeight, (selectionBounds?.y ?? 0) + (selectionBounds?.h ?? 0)) + 28 }}>
+        <span className="overlay-table-toolbar-grip" title={tShape("placement.grip")}><GripVertical size={14} /></span>
+        <span>{tShape(runningPlacement.kind === "header" ? "placement.header" : "placement.footer")} · {tShape("placement.shared")}</span>
+        <Button size="sm" disabled={!canPlace} onClick={() => setPlacementOpen(true)}>{tShape("placement.title")}</Button>
+        <span>{tShape("placement.snap")}</span>
+        <Switch checked={snapEnabled} label={tShape("placement.snap")} onCheckedChange={setSnapEnabled} />
+        <Button size="sm" tone="ghost" onClick={runningPlacement.onReturnToBody}>{tShape("placement.exit")}</Button>
+      </FloatingEditorToolbar>
+    )}
+    {placementOpen && canPlace && placementMetrics && (
+      <FigurePlacementDialog selection={selectedShapes}
+        area={placementArea(placementMetrics, insertionBounds ?? { x: 0, y: bodyPageTop })}
+        footer={runningPlacement?.kind === "footer"}
+        onApply={(draft) => { applyPlacement(draft); setPlacementOpen(false); }}
+        onClose={() => setPlacementOpen(false)} />
+    )}
+    </>
   );
 }
 
