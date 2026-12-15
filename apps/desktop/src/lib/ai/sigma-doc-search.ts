@@ -1,8 +1,8 @@
 import {
+  PROBLEM_AREA_ORDER,
   listItemContinuationInlineNodes,
   normalizeOverlaySnapshot,
   overlayTextBlockInlineRuns,
-  PROBLEM_AREA_ORDER,
   type OverlayRichTextShape,
   type OverlayTableShape,
   type SigmaTableCellContent,
