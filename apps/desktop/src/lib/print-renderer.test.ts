@@ -183,6 +183,27 @@ describe("print renderer profile filtering", () => {
     ).toBe(true);
   });
 
+  it.each([
+    "25%増加",
+    "I used to walk to school, but now I take the bus.",
+    String.raw`x_1 + \alpha = $5`,
+  ])("keeps a plain-text short answer literal only in the answer book: %s", (text) => {
+    const source = structuredClone(profileFilteringDocument);
+    const problem = source.content[0];
+    if (problem.type !== "problem") throw new Error("Expected a problem");
+    problem.answer = { type: "text", expected: text };
+    problem.solution = [];
+
+    expect(getPrintableDocument(source, "answerBook").content).toContainEqual(expect.objectContaining({
+      type: "paragraph",
+      children: [{ type: "text", text }],
+    }));
+    const student = getPrintableDocument(source, "student");
+    expect(student.content).toMatchObject([{ type: "problem", prompt: problem.prompt, answer: undefined }]);
+    expect(JSON.stringify(student.content)).not.toContain(text);
+    expect(problem.answer).toEqual({ type: "text", expected: text });
+  });
+
   it("bakes answer-book labels in the requested language without changing the source", () => {
     const source = structuredClone(profileFilteringDocument);
     const printable = getPrintableDocument(source, "answerBook", createTranslator("en", "print"));
