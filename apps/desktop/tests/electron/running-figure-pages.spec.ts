@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from "@playwright/test";
+import { closeRunningFigureFixture } from "./close-running-figure-fixture";
 import { handleSessionPrompts } from "./session-prompts";
 import { inspectPdf } from "./pdf-parity-metrics";
 import { openPreviewAndExportTwice } from "./pdf-parity-session";
@@ -168,7 +169,7 @@ test("repeated figures keep their page coordinates through edits on page two, re
     await page.keyboard.press("Escape");
     await expect.poll(footerPosition).toEqual(originals.get("footer"));
 
-    await app!.close();
+    await closeRunningFigureFixture(app!);
     page = await launch();
     await expect(page.locator(".a4-page-sheet")).toHaveCount(2);
     for (const [kind, initial] of originals) {
@@ -219,7 +220,7 @@ test("repeated figures keep their page coordinates through edits on page two, re
     await app?.windows()[0]?.screenshot({ path: info.outputPath("failure.png") });
     throw error;
   } finally {
-    await app?.close();
+    if (app) await closeRunningFigureFixture(app);
     rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
   }
 });

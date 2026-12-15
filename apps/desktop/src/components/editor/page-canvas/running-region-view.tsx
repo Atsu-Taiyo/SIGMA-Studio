@@ -482,6 +482,8 @@ export function RunningRegionBand({
           overlayImageRequest={overlayImageRequest}
           overlayActionRequest={overlayActionRequest}
           overlayArrangeShortcutLabels={overlayArrangeShortcutLabels}
+          metrics={metrics}
+          onReturnToBody={() => onEdit(null)}
           overlayWidth={width}
           overlayHeight={height}
           insertionBounds={{ x: -metrics.margins.leftPx, y: -top, w: metrics.page.widthPx, h: metrics.page.heightPx }}
@@ -574,6 +576,8 @@ export function RunningRegionDirectEditor({
   overlayImageRequest,
   overlayActionRequest,
   overlayArrangeShortcutLabels,
+  metrics,
+  onReturnToBody,
   overlayWidth,
   overlayHeight,
   insertionBounds,
@@ -606,6 +610,8 @@ export function RunningRegionDirectEditor({
   overlayImageRequest: OverlayImageRequest | null;
   overlayActionRequest: OverlayActionRequest | null;
   overlayArrangeShortcutLabels?: Partial<Record<OverlayArrangeAction, string>>;
+  metrics: PageMetrics;
+  onReturnToBody: () => void;
   overlayWidth: number;
   overlayHeight: number;
   insertionBounds?: OverlayBounds;
@@ -802,6 +808,8 @@ export function RunningRegionDirectEditor({
         <div className="page-running-direct-overlay editing" style={{ height: Math.max(1, overlayHeight) }}>
           <OverlayCanvasEditor
             key={`${kind}-running-overlay`}
+            placementMetrics={metrics}
+            runningPlacement={{ kind, onReturnToBody }}
             syncBlockAnchors={false}
             showAnchorHandles={false}
             externalRevision={historyRevision}

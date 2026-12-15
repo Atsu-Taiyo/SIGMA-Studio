@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type Locator, type Page } from "@playwright/test";
 import { createBlankDocument } from "@/lib/blank-document";
 import { getPageMetrics, mmToPx, type OverlayGeoShape } from "@/features/document";
+import { closeRunningFigureFixture } from "./close-running-figure-fixture";
 import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
@@ -144,7 +145,7 @@ test("running drawings overflow the band, show a live Ctrl marquee, and stay fix
       expectSamePosition(await shapePositionOnPage(page, reloaded), initial, 2);
     }
   } finally {
-    await app.close();
+    await closeRunningFigureFixture(app);
     rmSync(profile, { recursive: true, force: true });
   }
 });

@@ -93,6 +93,7 @@ export function OverlayShapeContextMenu({
   onChangeShapeType,
   onSaveAsMaterial,
   onExportPdf,
+  onPlacement,
   onClose,
 }: {
   x: number;
@@ -133,6 +134,7 @@ export function OverlayShapeContextMenu({
   onChangeShapeType: (command: ShapeTypeChangeCommand) => void;
   onSaveAsMaterial?: () => void;
   onExportPdf?: () => void;
+  onPlacement?: () => void;
   onClose: () => void;
 }) {
   const tShape = useT("shape");
@@ -199,6 +201,7 @@ export function OverlayShapeContextMenu({
           {separator}
         </>
       )}
+      {onPlacement && <ContextMenuItem icon={<Maximize2 size={14} />} onSelect={onPlacement}>{tShape("placement.title")}</ContextMenuItem>}
       {canGroup && <ContextMenuItem icon={<Group size={14} />} onSelect={onGroup}>{tShape("menu.group")}</ContextMenuItem>}
       {canUngroup && <ContextMenuItem icon={<Ungroup size={14} />} onSelect={onUngroup}>{tShape("menu.ungroup")}</ContextMenuItem>}
       {(canGroup || canUngroup) && separator}

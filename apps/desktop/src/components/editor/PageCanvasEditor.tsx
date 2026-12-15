@@ -3888,6 +3888,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   externalRevision={historyRevision}
                   documentId={document.docId}
                   overlay={overlay}
+                  placementMetrics={isWhiteboard ? undefined : metrics}
                   canvasWidth={pageWidthPx}
                   canvasHeight={totalHeight}
                   bleedValues={bleed}
