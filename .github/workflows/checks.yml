@@ -734,6 +734,8 @@ jobs:
       - run: pnpm run test:public-browser:react18
       - name: Inspect the public tarballs without publishing
         run: pnpm --filter @sigma-studio/viewer --filter @sigma-studio/editor -r pack --dry-run --config.ignore-scripts=true
+      - name: Build a fresh Next.js app from the packed Editor
+        run: pnpm run editor:nextjs-check
 
   file-lock:
     name: File locking (${{ matrix.os }})
