@@ -1,6 +1,7 @@
 import type { MathRenderEnvironment } from "@/lib/math-environment";
 
 import {
+  INLINE_MATH_GLUE_CLASS_NAME,
   inlineMathBodyClassName,
   inlineMathNodeClassName,
   inlineMathNodeDataAttributes,
@@ -89,4 +90,12 @@ export function createInlineMathFrameElement(
     frame.append(body);
   }
   return frame;
+}
+
+/** 外枠を折り返し用の span で包む (`INLINE_MATH_GLUE_CLASS_NAME`)。編集面の NodeView の根になる。 */
+export function createInlineMathGlueElement(frame: HTMLElement): HTMLElement {
+  const glue = document.createElement("span");
+  glue.className = INLINE_MATH_GLUE_CLASS_NAME;
+  glue.append(frame);
+  return glue;
 }

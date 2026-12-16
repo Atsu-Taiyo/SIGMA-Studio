@@ -9,10 +9,14 @@
  * 構造:
  *
  * ```html
- * <span class="inline-math-node …" data-sigma-doc-math-inline data-id data-tex title>
- *   <span class="math-preview math-preview-inline" data-empty="false">…MathLive の markup…</span>
+ * <span class="inline-math-glue">
+ *   <span class="inline-math-node …" data-sigma-doc-math-inline data-id data-tex title>
+ *     <span class="math-preview math-preview-inline" data-empty="false">…MathLive の markup…</span>
+ *   </span>
  * </span>
  * ```
+ *
+ * 一番外の `inline-math-glue` は行の折り返しのためだけにある (`INLINE_MATH_GLUE_CLASS_NAME`)。
  *
  * このファイルは**葉**にしておく: 無害化 (`math-markup.ts`) は SVG 書き出しの文字列
  * シリアライザや node 環境でも動く必要があり、そこから辿れる依存に MathLive/KaTeX を
@@ -21,6 +25,16 @@
 import { readMathTextFormat } from "@/lib/math-text-format";
 
 export const INLINE_MATH_FRAME_CLASS_NAME = "inline-math-node";
+/**
+ * 数式の外枠 (inline-block) を包む、`display: inline; white-space: nowrap` の span。
+ *
+ * Chromium は inline-block の直後を、続く字が「、」「。」「）」のような行頭禁則の字でも
+ * 折り返してよい場所として扱う (U+2060 を挟んでも、段落に `line-break: strict` を掛けても
+ * 変わらない)。inline-block の親が nowrap なら、直後で折り返さなくなる。続く字が普通の字なら
+ * これまでどおり数式の直後で折り返せる。編集面・紙面 (PDF)・viewer がどれも同じ形で包むので、
+ * 折り返す位置が揃う。
+ */
+export const INLINE_MATH_GLUE_CLASS_NAME = "inline-math-glue";
 /**
  * 編集面のノードビューだけが持つ印。静的レンダラの数式には付かない。
  *
