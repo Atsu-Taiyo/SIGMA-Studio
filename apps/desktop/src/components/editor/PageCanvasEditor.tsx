@@ -1,5 +1,6 @@
 "use client";
 import { flushSync } from "react-dom";
+import { useDocumentWritable } from "./document-session-context";
 import { useOwnsEditorInput } from "@/components/editor/editor-input-context";
 
 import { isTextPointerSelectionClick } from "@/components/editor/text-pointer-selection";
@@ -410,6 +411,7 @@ function PageCanvasEditorImpl({
   publishesSessionPresence: publishesSessionPresenceProp,
 }: PageCanvasEditorProps) {
   const ownsEditorInput = useOwnsEditorInput();
+  const documentWritable = useDocumentWritable();
   const tEditorText = useT("editor");
   const tSettings = useT("settings");
   const isPagedRender = presentation === "paged";
@@ -2908,7 +2910,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
 
     pageDoubleTapRef.current = current;
 
-    if (!isDoubleTap) {
+    if (!isDoubleTap || !documentWritable) {
       return;
     }
 
@@ -2928,7 +2930,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     editRunningRegion(null);
     setHorizontalMarginEditPageNumber(hit.pageNumber);
     beginPageMarginDrag(hit.edge, event.clientX);
-  }, [isWhiteboard, isOverlayEditing, runningRegionEditKind, getOverflowOverlayPointFromClient, visibleBodyHitShapes, routableOverlayShapeIds, activeBlockSelection.ids.length, metrics, pageCount, pageHeightPx, visibleLayout, editRunningRegion, setHorizontalMarginEditPageNumber, beginPageMarginDrag, horizontalMarginEditPageNumber, startOverlayPreviewPointerHandoff, requestOverlayPreviewSelection, enableRunningRegion]);
+  }, [documentWritable, isWhiteboard, isOverlayEditing, runningRegionEditKind, getOverflowOverlayPointFromClient, visibleBodyHitShapes, routableOverlayShapeIds, activeBlockSelection.ids.length, metrics, pageCount, pageHeightPx, visibleLayout, editRunningRegion, setHorizontalMarginEditPageNumber, beginPageMarginDrag, horizontalMarginEditPageNumber, startOverlayPreviewPointerHandoff, requestOverlayPreviewSelection, enableRunningRegion]);
 
   useEffect(() => {
     if (!problemContextMenu && !bodyContextMenu) {
@@ -3315,7 +3317,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
               >
                 <ColumnGuides metrics={metrics} pageNumber={index + 1} />
                 <PageColumnRules metrics={metrics} pageNumber={index + 1} />
-                {!(runningRegionEditKind === "header" && index + 1 === runningRegionEditPageNumber) && (
+                {!(documentWritable && runningRegionEditKind === "header" && index + 1 === runningRegionEditPageNumber) && (
                   <RunningRegionPageView
                     region={visibleLayout.header}
                     kind="header"
@@ -3327,7 +3329,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                     mathFractionSizing={mathFractionSizing}
                   />
                 )}
-                {!(runningRegionEditKind === "footer" && index + 1 === runningRegionEditPageNumber) && (
+                {!(documentWritable && runningRegionEditKind === "footer" && index + 1 === runningRegionEditPageNumber) && (
                   <RunningRegionPageView
                     region={visibleLayout.footer}
                     kind="footer"
@@ -3361,7 +3363,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
             )}
           </div>
 
-          {!pageOverlayEditing && (
+          {documentWritable && !pageOverlayEditing && (
             <div className="page-layout-controls" aria-label={tEditorText("running.controlsAria")}>
               {!isPagedRender && metrics.flow.columnCount > 1 && visiblePageIndexes.flatMap(index =>
                 Array.from({ length: metrics.flow.columnCount - 1 }, (_, divider) => (
@@ -3867,18 +3869,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
             </div>
           )}
 
-          <div
-            className={`page-overlay-layer ${pageOverlayEditing ? "editing" : ""}`}
-            onDoubleClick={(event) => {
-              // 本文から図形を素のダブルクリックすると、1 回目の押下で図形の編集面へ渡し、編集面の
-              // 読み込みを待つ間の覆い (`.overlay-canvas-loading`) が 2 回目の押下とダブルクリックを
-              // 受ける。ここで拾わないと、下の文章の図形の編集へ入れず選択だけが残る。覆いは
-              // プレビュー面と同じ大きさなので、プレビュー面のダブルクリックと同じ依頼にする。
-              if ((event.target as Element).classList?.contains("overlay-canvas-loading")) {
-                handleOverlayPreviewDoubleClick(event);
-              }
-            }}
-          >
+          <div className={`page-overlay-layer ${pageOverlayEditing ? "editing" : ""}`}>
             {pageOverlayEditing ? (
               <>
                 <OverlayCanvasEditor
@@ -3886,6 +3877,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   externalRevision={historyRevision}
                   documentId={document.docId}
                   overlay={overlay}
+                  placementMetrics={isWhiteboard ? undefined : metrics}
                   canvasWidth={pageWidthPx}
                   canvasHeight={totalHeight}
                   bleedValues={bleed}

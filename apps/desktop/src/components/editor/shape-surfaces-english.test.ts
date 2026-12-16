@@ -65,6 +65,8 @@ Object.assign(surfaceFiles, {
   "src/components/editor/page-canvas/WhiteboardBackgroundControl.tsx": { t: "shape" },
   // 本文の下余白つまみ (`pageCanvas.spaceAfter*`) と同じ文言を、編集中の図中テキストのつまみも引く。
   "src/components/editor/overlay-canvas/text-shape-space-after-handle.tsx": { tEditor: "editor" },
+  // 図形のメニューの「ロック」「ロック解除」は、選択カードのロック解除のボタンと同じ文言 (`selectionToolbar.*`) を引く。
+  "src/components/editor/overlay-canvas/context-menu.tsx": { t: "shape", tShape: "shape", tChrome: "chrome", tEditor: "editor" },
 });
 
 type Reference = { file: string; fn: string; ns: string; key: string };

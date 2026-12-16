@@ -9,6 +9,7 @@ import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import { TEX_BODY_FONT_FAMILY, type ChemicalStructureSpec } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { chargedStructures } from "../../../../tests/helpers/charged-structures";
 import { methanol } from "../../../../tests/helpers/chemistry";
 import * as layout from "./chemical-structure-layout";
 import { exportOverlaySvg } from "./svg";
@@ -39,6 +40,31 @@ it("uses the same SVG after sharing and for live and printed overlays", () => {
     expect(resized.getAttribute("width")).toBe("400");
   } finally {
     shared.destroy();
+  }
+});
+
+it("keeps ion signs and electron positions identical after a shared update", () => {
+  const doc = createBlankDocument();
+  const source = new SharedDocument();
+  source.initialize(JSON.parse(JSON.stringify(doc)), { sharedDocumentId: "ions", epoch: 1 });
+  const peer = new SharedDocument(source.snapshot());
+  try {
+    const shapes = chargedStructures(doc.content[0].id);
+    const before = source.project();
+    doc.pageLayout!.overlay = { overlaySnapshot: { version: 1, shapes, assets: {} } };
+    source.change(before, JSON.parse(JSON.stringify(doc)));
+    peer.applyUpdate(source.difference(peer.vector()));
+    const received = parseSigmaDocument(peer.project()).pageLayout!.overlay!.overlaySnapshot!.shapes;
+    expect(received).toEqual(shapes);
+    for (const [i, shape] of received.entries()) {
+      const original = structure(renderToStaticMarkup(<OverlayShapeReadOnlyView assets={{}} shape={shapes[i]} />));
+      expect(original.querySelectorAll("circle")).toHaveLength(8);
+      expect(original.textContent).toContain(i === 0 ? "+" : "−");
+      expect(structure(exportOverlaySvg([shape], {})!).outerHTML).toBe(original.outerHTML);
+    }
+  } finally {
+    source.destroy();
+    peer.destroy();
   }
 });
 

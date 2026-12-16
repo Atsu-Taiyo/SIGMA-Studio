@@ -827,15 +827,26 @@ it("keeps read-only tokens in a read-only tool catalog", async () => {
   expect(approvals).toHaveLength(0);
 });
 
-it("refuses chemistry edits before sending a shared proposal", async () => {
-  vi.stubEnv("NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW", "1");
-  const input = JSON.stringify({ fileId, targetId: "END_OF_DOCUMENT", shapeId: "a", query: "石炭酸", expectedRevision: await readRevision() });
-  for (const tool of ["insert_chemical_structure", "update_chemical_structure"]) {
-    expect(await sigma("call", tool, "--input", input)).toMatchObject({
-      output: { ok: false, error: { message: expect.stringMatching(/共有サーバー|sharing server/u) } },
-    });
-  }
-  expect(approvals).toHaveLength(0);
+it("inserts and updates charged Lewis diagrams through shared approvals", async () => {
+  const call = (name: string, args: object) => sigma("call", name, "--input", JSON.stringify({ fileId, ...args }));
+  const expectedRevision = await readRevision();
+  expect(await call("insert_chemical_structure", { expectedRevision, targetId: "p_fixture", templateId: "ammoniumDots" }))
+    .toMatchObject({ output: { ok: true } });
+  const saved = () => parseSigmaDocument(document.project()).pageLayout!.overlay!.overlaySnapshot!.shapes;
+  const [{ id: shapeId }] = saved();
+  const electrons = { top: 2, bottom: 2, left: 2, right: 2 };
+  const ion = (charge: number) => ({ brackets: [{ charge }], nodes: expect.arrayContaining([expect.objectContaining({ electrons })]) });
+  expect(saved()).toMatchObject([{ type: "chemicalStructureShape", props: { spec: ion(1) } }]);
+  const update = { shapeId, expectedRevision, templateId: "hydroxideDots" };
+  expect(await call("update_chemical_structure", update)).toMatchObject({ output: { ok: false } });
+  expect(approvals).toHaveLength(1);
+  expect(await call("update_chemical_structure", { ...update, expectedRevision: await readRevision() }))
+    .toMatchObject({ output: { ok: true } });
+  expect(approvals).toHaveLength(2);
+  expect(saved()).toMatchObject([{ id: shapeId, props: { spec: ion(-1) } }]);
+  status = { ...auth, access: "read" };
+  expect(await call("get_chemical_structure", { shapeId })).toMatchObject({ output: { data: { spec: ion(-1) } } });
+  expect(await sigma("tools", "update_chemical_structure")).toMatchObject({ output: { ok: false } });
 });
 
 it("stops a write token when the shared document is only viewable", async () => {

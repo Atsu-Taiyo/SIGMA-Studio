@@ -131,6 +131,7 @@ import { VersionHistoryPanel, type VersionHistorySelection } from "@/components/
 import { WindowCloseSaveDialog } from "@/components/editor/WindowCloseSaveDialog";
 import { type WorkspacePaneHandoff,type WorkspacePaneView } from "@/components/editor/WorkspaceTabGroupGrid";
 import { WorkspaceTabStrip } from "@/components/editor/WorkspaceTabStrip";
+import { isOverlayDragHistoryGroup } from "./overlay-canvas/drag-history-group";
 import { OverlayImagePreviewContext } from "./overlay-canvas/image-preview-context";
 import { useTikzEditor } from "./tikz/use-tikz-editor";
 import { chemicalPayload } from "./chemistry/insertion";
@@ -2255,6 +2256,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     return documentSession.subscribe(apply);
   }, [documentSession]);
 
+  useLayoutEffect(() => documentSession?.subscribeUpdateFailure?.((operation) => {
+    setSaveState("warning");
+    setStatusMessage(operation === "undo" ? tEditor("status.undoFailed")
+      : operation === "redo" ? tEditor("status.redoFailed") : tEditor("status.receiveFailed"));
+  }), [documentSession, setSaveState, setStatusMessage]);
+
   // 編集面が書いた内容を、教材がそのまま採ったとは限らない書き込みを数える (MISS R26)。断った書き込みと、
   // 共有セッションへ渡した書き込み (何が教材に入るかはセッションが決める) で進める。書いた編集面は自分の
   // `onChange` の中でこれが進んだのを見て、次の描画で自分の表示を教材と突き合わせる。
@@ -2313,6 +2320,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     if (session) {
       const written = writeToSession(session, current, next, {
         derived: followPictures !== null,
+        ...(isOverlayDragHistoryGroup(options?.historyGroup) ? { historyGroup: options.historyGroup } : {}),
         report: documentWriteReport,
         // What follows from an edit by itself (`coalesce`) is nothing that the user entered.
         announce: options?.coalesce ? undefined : (message) => {
@@ -5827,7 +5835,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       {chemicalFileId === activeFileId && chemicalInsertionEnabled && !documentWriteBlocked && (
         <Suspense fallback={null}>
           <ChemicalStructureDialog
-            shared={activeFileShared || Boolean(documentSession)}
             onClose={() => setChemicalFileId(null)}
             onInsert={spec => {
               setChemicalFileId(null);

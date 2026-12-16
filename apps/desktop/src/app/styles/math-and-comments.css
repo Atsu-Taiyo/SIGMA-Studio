@@ -583,40 +583,17 @@
   overflow-y: auto;
 }
 
-.selection-toolbar-icon-menu,
-.selection-toolbar-icon-row {
+.selection-toolbar-icon-menu {
   display: flex;
   gap: 2px;
 }
 
-.selection-toolbar-icon-menu button,
-.selection-toolbar-icon-row button {
+.selection-toolbar-icon-menu button {
   display: inline-flex;
   min-width: 30px;
   height: 30px;
   align-items: center;
   justify-content: center;
-}
-
-.selection-toolbar-more-menu {
-  min-width: 200px;
-}
-
-.selection-toolbar-more-menu button {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: 9px;
-}
-
-.selection-toolbar-more-menu button.danger {
-  color: #b91c1c;
-}
-
-.selection-toolbar-menu-separator {
-  height: 1px;
-  margin: 4px 0;
-  background: rgba(148, 163, 184, 0.4);
 }
 
 .selection-toolbar-opacity label {

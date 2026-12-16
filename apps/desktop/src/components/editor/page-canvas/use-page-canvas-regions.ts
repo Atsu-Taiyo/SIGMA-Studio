@@ -293,6 +293,7 @@ export function usePageCanvasRunningRegions({ documentId, onRunningRegionEditing
     setRunningRegionResize({ kind, edge });
 
     const ownedDrag = runningRegionDragRef.current;
+    let lastDeltaMm = 0;
     const handlePointerMove = (moveEvent: PointerEvent) => {
       const drag = runningRegionDragRef.current;
       if (!drag || drag !== ownedDrag) {
@@ -300,6 +301,7 @@ export function usePageCanvasRunningRegions({ documentId, onRunningRegionEditing
       }
 
       const deltaMm = ((moveEvent.clientY - drag.startClientY) / (zoom / 100)) / MM_TO_PX;
+      lastDeltaMm = deltaMm;
       const nextLayout = resizeRunningRegionLayout(drag, deltaMm);
       pageLayoutDraftRef.current = nextLayout;
       setPageLayoutDraft(nextLayout);
@@ -312,7 +314,8 @@ export function usePageCanvasRunningRegions({ documentId, onRunningRegionEditing
       dragCleanupRef.current = null;
       runningRegionDragRef.current = null;
       if (nextLayout) {
-        onPageLayoutChange(nextLayout);
+        // A peer may have moved a figure while the grip was held.
+        onPageLayoutChange(resizeRunningRegionLayout({ ...ownedDrag, baseLayout: layoutRef.current }, lastDeltaMm));
       }
       pageLayoutDraftRef.current = null;
       setPageLayoutDraft(null);

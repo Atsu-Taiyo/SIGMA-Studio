@@ -161,6 +161,8 @@ function FlowFigureView({
     mathEnvironment,
     viewportPaddingPx: 0,
     referenceScope,
+    // 読む人の画面。紙面と同じく、絵の無い 3D グラフも図そのものを描く。
+    printed: true,
   });
   if (!svg) {
     return null;

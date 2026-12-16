@@ -445,13 +445,15 @@ test("a Linux without a Japanese font draws every character a bundled face has, 
     styled("named", sentence, 'Arial, sans-serif, "M PLUS 1p"'),
     styled("courier", sentence, '"Courier New", Courier, monospace'),
     styled("mincho", "①②③の条件と\u3000≦≧を用いる。", '"Yu Mincho", serif'),
-    styled("bullet", "\uF0B7項目", '"Helvetica Neue", Helvetica, Arial, sans-serif'),
+    // STIX Two Math has U+E000, but its meaning belongs to that face alone.
+    styled("bullet", "\uF0B7項目\uE000", '"Helvetica Neue", Helvetica, Arial, sans-serif'),
     styled("default", "最小値\u4E10"),
   ];
   const mixed = await draw();
-  expect(mixed.text).toBe(spoken(doc.content).replace(/[\uF0B7\u4E10]/gu, "\0"));
+  expect(mixed.text).toBe(spoken(doc.content).replace(/[\uF0B7\uE000\u4E10]/gu, "\0"));
   expect(mixed.missingGlyphs).toEqual([
     { id: "bullet", page: 1, character: "\uF0B7", codePoint: "U+F0B7", count: 1 },
+    { id: "bullet", page: 1, character: "\uE000", codePoint: "U+E000", count: 1 },
     { id: "default", page: 1, character: "\u4E10", codePoint: "U+4E10", count: 1 },
   ]);
   expect(mixed.fontFallbacks).toEqual([

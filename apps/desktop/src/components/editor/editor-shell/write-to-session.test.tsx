@@ -9,14 +9,16 @@ import { fromBase64, toBase64 } from "@/features/collaboration/model/protocol";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import type { CollaborationBridge } from "@/features/collaboration/model/bridge";
 import { RendererDocumentSession } from "@/features/collaboration/renderer/session";
-import type { OverlayShape, SigmaDocument } from "@/features/document";
+import type { HeadingNode, OverlayShape, ParagraphNode, SigmaDocument } from "@/features/document";
 import type { TextFlowBlock } from "@/features/text-editing";
 import { createBlankDocument } from "@/lib/blank-document";
 import { setAppLocale } from "@/lib/i18n/react";
-import { methanol } from "../../../../tests/helpers/chemistry";
+import { DocumentChangeRefused } from "@/features/document-session/contracts";
 import { DocumentSessionContext, DocumentWriteReport, DocumentWriteReportContext } from "../document-session-context";
 import { isTextFlowMeasurementReady } from "../text-flow/measurement-revision";
 import { clearTextRunSpan, getTextRunEditors } from "../text-flow/text-run-span";
+import { getCaretSurfaces } from "../text-flow/caret-router";
+import { RichTextEditor } from "../RichTextEditor";
 import { TextFlowEditor } from "../TextFlowEditor";
 import { describeFailedWrite, writeToSession } from "./write-to-session";
 
@@ -151,18 +153,19 @@ it("text that is still being converted stays until it is entered", async () => {
   expect(told.at(-1)).toBe("保存に失敗しました「にほん」");
 });
 
-it("reports a refused chemical figure to the canvas and tells the author why it was not saved", async () => {
+it("reports a refused change to the canvas and tells the author why it was not saved", async () => {
   const report = new DocumentWriteReport();
   const current = session.project();
   const next = structuredClone(current);
-  next.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [methanol] } };
+  next.metadata.title = "新しい題名";
+  vi.spyOn(session, "change").mockImplementationOnce(() => { throw new DocumentChangeRefused("変更できません"); });
   expect(writeToSession(session, current, next, {
     derived: false, report, announce: message => told.push(message),
   })).toBeUndefined();
   expect(report.unsettled).toBe(1);
   expect(report.failed).toBe(1);
   await Promise.resolve();
-  expect(told).toEqual([expect.stringContaining("共有サーバーがまだ化学構造式に対応していない")]);
+  expect(told).toEqual(["変更できません"]);
   expect(session.project()).toEqual(current);
   expect(sent).toEqual([]);
 });
@@ -185,4 +188,42 @@ it("names the figures when no text is new, in the language of the screen", () =>
   setAppLocale("en");
   expect(describeFailedWrite(current, { ...current, content: ["one", "two", "three", "four"].map((text) => ({ type: "paragraph", id: text, children: [{ type: "text", text }] })) }))
     .toBe("Could not save “one”, “two”, “three” and 1 more");
+});
+
+it.each(["heading", "paragraph"] as const)("removes rejected text from a standalone %s even when its props did not change", async kind => {
+  const report = new DocumentWriteReport();
+  const children = [{ type: "text" as const, text: "前" }];
+  const block: HeadingNode | ParagraphNode = kind === "heading" ? { type: kind, level: 1 as const, id: "h", children } : { type: kind, id: "p", children };
+  session.change(session.project(), { ...session.project(), content: [block] });
+  function Field() {
+    const [current, setCurrent] = useState(block);
+    return <DocumentSessionContext.Provider value={session}><DocumentWriteReportContext.Provider value={report}>
+      <RichTextEditor block={current} historyRevision={0} onChange={next => {
+        const updated = { ...current, children: next };
+        const written = writeToSession(session, session.project(), { ...session.project(), content: [updated] }, {
+          derived: false, report, announce: message => told.push(message),
+        });
+        if (written) setCurrent(updated);
+      }} />
+    </DocumentWriteReportContext.Provider></DocumentSessionContext.Provider>;
+  }
+  await act(async () => root.render(<Field />));
+  const { editor } = getCaretSurfaces().find(surface => surface.ownsBlock(block.id))!;
+  await act(async () => { editor.commands.setTextSelection(editor.state.doc.content.size - 1); });
+  await type(editor, "半");
+  size.limit = sizeOf(session.project()) + 1;
+  await type(editor, "失敗");
+  expect(told).toEqual(["保存に失敗しました「失敗」"]);
+  expect(editor.state.doc.textContent).toBe("前半");
+  await act(async () => { editor.view.dom.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+  await type(editor, "にほん");
+  expect(editor.state.doc.textContent).toBe("前半にほん");
+  await act(async () => {
+    editor.view.dom.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "にほん" }));
+    await new Promise(resolve => setTimeout(resolve, 50));
+  });
+  expect(editor.state.doc.textContent).toBe("前半");
+  size.limit += 100;
+  await type(editor, "後半");
+  expect(textOf((await readServer()).content)).toEqual(["前半後半"]);
 });

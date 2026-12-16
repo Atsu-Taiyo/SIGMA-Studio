@@ -1,6 +1,14 @@
 "use client";
+import { GripVertical } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { Switch } from "@/components/ui/settings";
+import type { PageMetrics } from "@/features/document";
+import { FigurePlacementDialog } from "./overlay-canvas/FigurePlacementDialog";
+import { FloatingEditorToolbar } from "./overlay-canvas/floating-editor-toolbar";
+import { placementArea } from "./overlay-canvas/figure-placement";
 import { useMemo } from "react";
-import { OverlayShapeContextMenu } from "./overlay-canvas/context-menu";
+import { OverlayShapeContextMenu, type OverlayContextMenuState } from "./overlay-canvas/context-menu";
+import { buildShapeActionMenu, shapeMenuItemAction, type ShapeMenuItemId } from "./overlay-canvas/shape-action-menu";
 import { useSvgConversion } from "./overlay-canvas/use-svg-conversion";
 import { isSvgImageAsset } from "@/lib/svg-to-sigma";
 import { CurveDrawingMarkers, InsertDragPreview, OverlayDragReadout, TablePlacementPreview } from "./overlay-canvas/insertion-preview";
@@ -48,17 +56,10 @@ import {
   useState
 } from "react";
 import { createPortal } from "react-dom";
-import { useDocumentSession } from "./document-session-context";
+import { useDocumentSession, useDocumentWritable } from "./document-session-context";
 
 import type { Editor as TiptapEditor } from "@tiptap/core";
 
-import {
-  OPEN_OVERLAY_CHART_SETTINGS_EVENT,
-  OPEN_OVERLAY_GRAPH_SETTINGS_EVENT
-} from "@/components/editor/EditorSettings";
-import {
-  OPEN_OVERLAY_GRAPH3D_SETTINGS_EVENT,
-} from "@/components/editor/Graph3DSettingsPanel";
 import {
   type PageOverlay
 } from "@/features/document";
@@ -78,6 +79,7 @@ import {
   displayCanvasSize,
   displayToModel,
   modelToDisplay,
+  pageIndexForModelY,
   type PageArrangement,
   type VisiblePageRange,
 } from "@/features/rendering/core";
@@ -98,10 +100,10 @@ import { findEditableTextShapeAtPoint } from "./overlay-canvas/double-click-targ
 import { EMPTY_OVERLAY_EDIT_POLICY, type OverlayEditPolicy, type OverlayShapeDecoration } from "./overlay-canvas/editor-extension";
 import { focusOverlaySurface } from "./overlay-canvas/focus-overlay-surface";
 import {
+  canPlaceSelection,
   getGroupShape,
   getRenderableShapes,
   getRenderableShapesInReverseVisualStackOrder,
-  isOverlayGroupShape,
   isShapeEditPolicyLockedInTree,
   isShapeLockedInTree,
   normalizeOverlayGroups
@@ -138,9 +140,6 @@ import {
   noopShapeDoubleClick,
   noopShapePointerDown
 } from "./overlay-canvas/shape-renderer";
-import {
-  canChangeOverlayShapeType
-} from "./overlay-canvas/shape-type-change";
 import { DEFAULT_CALLOUT_CORNER_RADIUS } from "./overlay-canvas/shapes/callout";
 import {
   GRAPH_SHAPE_EDIT_EVENT
@@ -162,6 +161,7 @@ import type {
 import { calculateReserveSpaceGaps } from "./page-canvas/layout-measure";
 import {
   type OverlayActionRequest,
+  type OverlayActionRequestInput,
   type OverlayChangeOptions,
   type OverlayCommandRequest,
   type OverlayImageRequest,
@@ -186,12 +186,6 @@ const EMPTY_ANCHOR_MEASUREMENTS: AnchorMeasurements = { rects: new Map(), ordere
 /** Pointer slop that keeps a click on the grip from rewriting the anchor. */
 // 8px は押下位置の微小な揺れと本物のドラッグを分ける値。本文選択の
 // DRAG_SELECTION_THRESHOLD_PX = 2 より大きいのは、誤爆時に 1px 動くのではなく紙面が飛ぶため。
-
-interface OverlayContextMenuState {
-  x: number;
-  y: number;
-  shapeId: OverlayShapeId;
-}
 
 function getTextPaintRevision(
   shape: OverlayShape,
@@ -303,6 +297,8 @@ interface OverlayCanvasEditorClientProps {
   onMaterialSaveRequest?: () => void;
   /** 選択中の図形だけを PDF に書き出す。書き出せる環境でだけ渡る。 */
   onSelectionPdfExport?: () => void;
+  placementMetrics?: PageMetrics;
+  runningPlacement?: { kind: "header" | "footer"; onReturnToBody: () => void };
   syncBlockAnchors?: boolean;
   onChange: (overlay: PageOverlay, options?: OverlayChangeOptions) => void;
   /** Optional feature-owned policy; absent means every unlocked shape is editable. */
@@ -357,6 +353,8 @@ export default function OverlayCanvasEditorClient({
   onActiveToolChange,
   onMaterialSaveRequest,
   onSelectionPdfExport,
+  placementMetrics,
+  runningPlacement,
   syncBlockAnchors = true,
   onChange,
   editPolicy = EMPTY_OVERLAY_EDIT_POLICY,
@@ -366,6 +364,7 @@ export default function OverlayCanvasEditorClient({
 }: OverlayCanvasEditorClientProps) {
   const tShape = useT("shape");
   const documentSession = useDocumentSession();
+  const documentWritable = useDocumentWritable();
   const {
     shapes,
     setShapes,
@@ -507,6 +506,10 @@ export default function OverlayCanvasEditorClient({
     rememberShapeStyle(next);
   }, []);
   const snapDisabledRef = useRef(false);
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [placementOpen, setPlacementOpen] = useState(false);
+  const writable = documentWritable;
+  const noSnap = useRef(true);
   // 図形の黄色い調整ハンドルをドラッグ中にライブ数値表示を出すためのポインタ位置(ページ座標)。
   const [adjustmentDragReadoutPointerPosition, setAdjustmentDragReadoutPointerPosition] = useState<OverlayPoint | null>(null);
 
@@ -566,6 +569,9 @@ export default function OverlayCanvasEditorClient({
   }, [canvasHeightRef, canvasWidthRef]);
 
   const getBlockAnchorScope = useCallback((): ParentNode | null => {
+    // A repeated band has its own origin on each page. Even a one-off measurement
+    // (arrow, paste, resize) would bind its figures to a paragraph on another page.
+    if (!syncBlockAnchors) return null;
     const canvas = canvasRef.current;
     if (!canvas) {
       return blockAnchorScopeElement ?? null;
@@ -575,8 +581,10 @@ export default function OverlayCanvasEditorClient({
       return blockAnchorScopeElement;
     }
 
-    return canvas.closest(".page-canvas") ?? canvas.ownerDocument;
-  }, [blockAnchorScopeElement]);
+    // A running region has its own text and coordinate origin. Reattaching its
+    // drawings to body paragraphs on mount moves them when the band is resized.
+    return canvas.closest(".page-running-direct-editor, .page-canvas") ?? canvas.ownerDocument;
+  }, [blockAnchorScopeElement, syncBlockAnchors]);
 
   /**
    * スナップ先の幾何はドラッグ 1 回につき 1 度だけ組む。
@@ -735,7 +743,9 @@ export default function OverlayCanvasEditorClient({
     saveTimeoutRef,
     pendingOverlayHistoryRef,
     pendingOverlaySaveHistoryGroupRef,
-    graph3DPictureRequests
+    graph3DPictureRequests,
+    modeRef,
+    mode,
   });
 
   const syncAnchoredShapesToRects = useCallback((
@@ -1137,7 +1147,7 @@ export default function OverlayCanvasEditorClient({
     refreshAnchorMeasurements,
   ]);
 
-  // 計測結果が渡らない面 (running region の overlay・素材編集) は従来どおり毎レンダー測る。
+  // ブロックに追従し、計測結果が渡らない面は従来どおり毎レンダー測る。
   //
   // 上の effect は `bodyBlockRects` の identity を「本文が動いた」の合図に使っているが、
   // その props を渡さない呼び出し元では合図が永久に null のままになる。そこだけ以前の
@@ -1200,6 +1210,7 @@ export default function OverlayCanvasEditorClient({
     deleteSelectedShapes,
     arrangeSelectedShapes,
     alignSelectedShapes,
+    applyPlacement,
     distributeSelectedShapes,
     groupSelectedShapes,
     ungroupSelectedShapes,
@@ -1240,11 +1251,12 @@ export default function OverlayCanvasEditorClient({
    * 種類固有の操作 (画像のトリミング・図形の種類変更など)。実装は右クリックメニューと同じ
    * 関数を使うが、それらは後ろで定義されるので、最新の実装を ref 越しに呼ぶ。
    */
-  const extendedActionRunnerRef = useRef<((request: OverlayActionRequest) => void) | null>(null);
-  const openRequestedShapeContextMenu = useCallback((point: { x: number; y: number }, shapeId: string) => setContextMenu({
+  const extendedActionRunnerRef = useRef<((request: OverlayActionRequestInput) => void) | null>(null);
+  const openRequestedShapeContextMenu = useCallback((point: { x: number; y: number }, shapeId: string, options?: { fromButton?: boolean }) => setContextMenu({
     x: clamp(point.x, 8, Math.max(8, window.innerWidth - 232)),
     y: clamp(point.y, 8, Math.max(8, window.innerHeight - 360)),
     shapeId,
+    ...(options?.fromButton ? { fromButton: true } : {}),
   }), [setContextMenu]);
   const { settleSelectPointRequest } = useOverlayExternalRequests({
     handledActionRequestIdRef,
@@ -1420,7 +1432,7 @@ export default function OverlayCanvasEditorClient({
     session: pointerSession,
     editing: editingPort,
     geometry: geometryPort,
-    snapDisabledRef,
+    snapDisabledRef: snapEnabled ? snapDisabledRef : noSnap,
     setSnapGuides,
     clearSnapGuides,
     lastCalloutCornerRadiusRef,
@@ -1616,6 +1628,7 @@ export default function OverlayCanvasEditorClient({
     canvasHeight,
     bleedValues,
     onSelectionSummaryChange,
+    shapeMenuOpenFromButton: Boolean(contextMenu?.fromButton),
     solidEdge,
     acceptsStylePreview,
     setPreview,
@@ -1624,6 +1637,7 @@ export default function OverlayCanvasEditorClient({
     editPolicyLockedShapeIdsRef
   });
   const { backgroundVisibleShapes, chartSourceTables, foregroundVisibleShapes, selectedIdSet } = useOverlayVisibleShapes({
+    separateBackground: !!backgroundLayerElement,
     selectedIds,
     preview,
     shapes,
@@ -1636,50 +1650,33 @@ export default function OverlayCanvasEditorClient({
     pageHeightPx,
     pageGapPx
   });
+  const canPlace = writable && !!placementMetrics && selectedShapes.length > 0 && !selectionChromeHidden
+    && !selectionIsGraphCropping && !selectionIsGraph3DEditing && !selectionImageCropShape
+    && canPlaceSelection(shapes, selectedShapes, editPolicyLockedShapeIds);
+  // A deleted or newly locked selection must not reopen the dialog on the next click.
+  if (placementOpen && !canPlace) setPlacementOpen(false);
   const contextMenuSelectionCount = contextMenu ? selectedShapes.length : 0;
   const { convertSvg, svgConversionMessage } = useSvgConversion({
     documentId, shapesRef, assetsRef, extensionsRef, editPolicyLockedShapeIdsRef, explicitlySavedShapeStatesRef,
     notifyEditPolicyBlocked, setShapes, setAssets, setSelectedShapeIds, commitOverlayChangeNow,
     readAssetSource: async (source) => await documentSession?.readAssetSource?.(source) ?? documentSession?.resolveAssetSource?.(source) ?? source, tShape,
   });
-  const contextCanGroup = contextMenuSelectionCount >= 2;
-  const contextCanUngroup = contextMenuSelectionCount > 0 && selectedShapes.some(isOverlayGroupShape);
-  const contextCanAlign = contextMenuSelectionCount >= 2;
-  const contextCanDistribute = contextMenuSelectionCount >= 3;
-  const contextCanChangeShapeType = contextMenuSelectionCount === 1 && canChangeOverlayShapeType(selectedShapes[0]);
+  // 右クリックと選択カードの「…」が開く、ただ 1 つのメニューの中身 (`shape-action-menu.ts`)。
   const contextImageShape = contextMenuSelectionCount === 1 && selectedShapes[0]?.type === "image"
     ? selectedShapes[0]
     : null;
-  const contextGraphShape = contextMenuSelectionCount === 1 && selectedShapes[0]?.type === "graph2dShape"
-    ? selectedShapes[0]
-    : null;
-  const contextGraph3DShape = contextMenuSelectionCount === 1 && selectedShapes[0]?.type === "graph3dShape"
-    ? selectedShapes[0]
-    : null;
-  // The table's own menu only exists while the table is being edited, so selecting a table and
-  // right-clicking has to offer this too — otherwise the feature is unreachable without first
-  // double-clicking into the table.
-  const contextTableShape = contextMenuSelectionCount === 1 && selectedShapes[0]?.type === "tableShape"
-    ? selectedShapes[0]
-    : null;
-  const contextChartShape = contextMenuSelectionCount === 1 && selectedShapes[0]?.type === "chartShape"
-    ? selectedShapes[0]
-    : null;
-  const contextImageEditable = Boolean(
-    contextImageShape &&
-    !isShapeLockedInTree(shapes, contextImageShape) &&
-    !isShapeEditPolicyLockedInTree(shapes, contextImageShape, editPolicyLockedShapeIds),
-  );
-  const contextGraphEditable = Boolean(
-    contextGraphShape &&
-    !isShapeLockedInTree(shapes, contextGraphShape) &&
-    !isShapeEditPolicyLockedInTree(shapes, contextGraphShape, editPolicyLockedShapeIds),
-  );
-  const contextGraph3DEditable = Boolean(
-    contextGraph3DShape &&
-    !isShapeLockedInTree(shapes, contextGraph3DShape) &&
-    !isShapeEditPolicyLockedInTree(shapes, contextGraph3DShape, editPolicyLockedShapeIds),
-  );
+  const contextMenuEntries = contextMenuSelectionCount > 0
+    ? buildShapeActionMenu({
+      shapes: selectedShapes,
+      locked: selectedShapes.every((shape) => isShapeLockedInTree(shapes, shape)),
+      policyLocked: selectedShapes.some((shape) => isShapeEditPolicyLockedInTree(shapes, shape, editPolicyLockedShapeIds)),
+      writable: documentWritable,
+      svgConvertible: Boolean(contextImageShape && isSvgImageAsset(assets[contextImageShape.props.assetId])),
+      canSaveAsMaterial: Boolean(onMaterialSaveRequest),
+      canExportPdf: Boolean(onSelectionPdfExport),
+      canPlace,
+    })
+    : [];
   const { handleCanvasContextMenu, handleCanvasDoubleClick, handleShapeDoubleClick, runContextMenuAction, changeSelectedShapeType } = useOverlayContextInteraction({
     shapesRef,
     selectedIdsRef,
@@ -1710,6 +1707,52 @@ export default function OverlayCanvasEditorClient({
     setContextMenu,
     settleSelectPointRequest,
     focusOverlayCanvas
+  });
+  const runShapeMenuItem = (id: Exclude<ShapeMenuItemId, "changeShapeType">) => runContextMenuAction(() => {
+    const action = shapeMenuItemAction(id);
+    switch (action.type) {
+      case "duplicate":
+        duplicateSelectedShapes();
+        break;
+      case "delete":
+        deleteSelectedShapes();
+        break;
+      case "group":
+        groupSelectedShapes();
+        break;
+      case "ungroup":
+        ungroupSelectedShapes();
+        break;
+      case "toggleLock":
+        setSelectedShapesLocked(id === "lock");
+        break;
+      case "arrange":
+        arrangeSelectedShapes(action.action);
+        break;
+      case "align":
+        alignSelectedShapes(action.action);
+        break;
+      case "distribute":
+        distributeSelectedShapes(action.axis);
+        break;
+      case "transform":
+      case "shapeCommand":
+        // 選択カードのボタン (外からの要求) と同じ実装を通す。
+        extendedActionRunnerRef.current?.(action);
+        break;
+      case "svgConvert":
+        if (contextImageShape) void convertSvg(contextImageShape.id);
+        break;
+      case "saveAsMaterial":
+        onMaterialSaveRequest?.();
+        break;
+      case "exportPdf":
+        onSelectionPdfExport?.();
+        break;
+      case "placement":
+        setPlacementOpen(true);
+        break;
+    }
   });
   const {
     handleTableChange,
@@ -1755,7 +1798,9 @@ export default function OverlayCanvasEditorClient({
     onTextEditorFocus: handleTextEditorFocus,
   });
 
+  const bodyPageTop = pageArrangement ? pageIndexForModelY(pageArrangement, selectionDisplayPageY) * pageArrangement.stride : 0;
   return (
+    <>
     <div
       ref={bleedSurfaceRef}
       className="overlay-canvas-bleed-surface"
@@ -1993,75 +2038,40 @@ export default function OverlayCanvasEditorClient({
           <OverlayShapeContextMenu
             x={contextMenu.x}
             y={contextMenu.y}
-            onClose={() => setContextMenu(null)}
-            canGroup={contextCanGroup}
-            canUngroup={contextCanUngroup}
-            canAlign={contextCanAlign}
-            canDistribute={contextCanDistribute}
-            canChangeShapeType={contextCanChangeShapeType}
-            imageHasCrop={Boolean(contextImageShape?.props.crop)}
-            imageEditable={contextImageEditable}
-            imageOpacity={clamp(contextImageShape?.opacity ?? 1, 0, 1)}
-            graphEditable={contextGraphEditable}
-            graphCanFill={contextGraphShape?.props.spec.kind === "cartesian"}
-            graph3dEditable={contextGraph3DEditable}
-            onCreateChartFromTable={contextTableShape ? () => runContextMenuAction(() => {
-              createChartFromTable(contextTableShape.id);
-            }) : undefined}
-            onChartSettings={contextChartShape ? () => runContextMenuAction(() => {
-              setSelectedShapeIds([contextChartShape.id]);
-              window.dispatchEvent(new CustomEvent(OPEN_OVERLAY_CHART_SETTINGS_EVENT, {
-                detail: { shapeId: contextChartShape.id },
-              }));
-            }) : undefined}
-            onGraph3DSettings={contextGraph3DShape ? () => runContextMenuAction(() => {
-              setSelectedShapeIds([contextGraph3DShape.id]);
-              transitionMode({ type: "editGraph3D", shapeId: contextGraph3DShape.id });
-              window.dispatchEvent(new CustomEvent(OPEN_OVERLAY_GRAPH3D_SETTINGS_EVENT, {
-                detail: { shapeId: contextGraph3DShape.id },
-              }));
-            }) : undefined}
-            onGraphSettings={contextGraphShape ? () => runContextMenuAction(() => {
-              window.dispatchEvent(new CustomEvent(OPEN_OVERLAY_GRAPH_SETTINGS_EVENT, {
-                detail: { shapeId: contextGraphShape.id },
-              }));
-            }) : undefined}
-            onGraphCrop={contextGraphShape ? () => runContextMenuAction(() => {
-              setSelectedShapeIds([contextGraphShape.id]);
-              transitionMode({ type: "editGraph", shapeId: contextGraphShape.id });
-            }) : undefined}
-            onGraphOriginPick={contextGraphShape ? () => runContextMenuAction(() => {
-              setSelectedShapeIds([contextGraphShape.id]);
-              transitionMode({ type: "pickOrigin", shapeId: contextGraphShape.id });
-            }) : undefined}
-            onGraphFillPick={contextGraphShape ? () => runContextMenuAction(() => {
-              setSelectedShapeIds([contextGraphShape.id]);
-              transitionMode({ type: "pickGraphFill", shapeId: contextGraphShape.id });
-            }) : undefined}
-            onImageCrop={contextImageShape ? () => runContextMenuAction(() => startImageCrop(contextImageShape.id)) : undefined}
-            onImageReplace={contextImageShape ? () => runContextMenuAction(() => requestImageReplacement(contextImageShape.id)) : undefined}
-            onImageResetCrop={contextImageShape ? () => runContextMenuAction(() => resetImageCrop(contextImageShape.id)) : undefined}
-            onImageNaturalSize={contextImageShape ? () => runContextMenuAction(() => restoreImageNaturalSize(contextImageShape.id)) : undefined}
-            onSvgConvert={contextImageShape && isSvgImageAsset(assets[contextImageShape.props.assetId])
-              ? () => runContextMenuAction(() => { void convertSvg(contextImageShape.id); }) : undefined}
-            onImageOpacityChange={contextImageShape ? (opacity) => setImageOpacity(contextImageShape.id, opacity) : undefined}
-            onDuplicate={() => runContextMenuAction(() => duplicateSelectedShapes())}
-            onDelete={() => runContextMenuAction(deleteSelectedShapes)}
-            onGroup={() => runContextMenuAction(groupSelectedShapes)}
-            onUngroup={() => runContextMenuAction(ungroupSelectedShapes)}
+            targetKey={contextMenu.fromButton ? "button" : "pointer"}
+            entries={contextMenuEntries}
             arrangeShortcutLabels={arrangeShortcutLabels}
-            onArrange={(action) => runContextMenuAction(() => arrangeSelectedShapes(action))}
-            onTransform={(action) => runContextMenuAction(() => applyQuickTransformToSelectedShapes(action))}
-            onAlign={(action) => runContextMenuAction(() => alignSelectedShapes(action))}
-            onDistribute={(axis) => runContextMenuAction(() => distributeSelectedShapes(axis))}
+            onClose={() => setContextMenu(null)}
+            onSelect={runShapeMenuItem}
             onChangeShapeType={(command) => runContextMenuAction(() => changeSelectedShapeType(command))}
-            onSaveAsMaterial={onMaterialSaveRequest ? () => runContextMenuAction(onMaterialSaveRequest) : undefined}
-            onExportPdf={onSelectionPdfExport ? () => runContextMenuAction(onSelectionPdfExport) : undefined}
+            onImageOpacityChange={(opacity) => {
+              if (contextImageShape) setImageOpacity(contextImageShape.id, opacity);
+            }}
           />
         )}
 
       </div>
     </div>
+    {writable && runningPlacement && !editingShapeId && currentTool.kind !== "insert" && (
+      <FloatingEditorToolbar anchorRef={canvasRef} className="overlay-table-floating-toolbar running-placement-toolbar"
+        position={{ x: 0, y: runningPlacement.kind === "footer" ? Math.min(0, selectionBounds?.y ?? 0) - 92
+          : Math.max(canvasHeight, (selectionBounds?.y ?? 0) + (selectionBounds?.h ?? 0)) + 28 }}>
+        <span className="overlay-table-toolbar-grip" title={tShape("placement.grip")}><GripVertical size={14} /></span>
+        <span>{tShape(runningPlacement.kind === "header" ? "placement.header" : "placement.footer")} · {tShape("placement.shared")}</span>
+        <Button size="sm" disabled={!canPlace} onClick={() => setPlacementOpen(true)}>{tShape("placement.title")}</Button>
+        <span>{tShape("placement.snap")}</span>
+        <Switch checked={snapEnabled} label={tShape("placement.snap")} onCheckedChange={setSnapEnabled} />
+        <Button size="sm" tone="ghost" onClick={runningPlacement.onReturnToBody}>{tShape("placement.exit")}</Button>
+      </FloatingEditorToolbar>
+    )}
+    {placementOpen && canPlace && placementMetrics && (
+      <FigurePlacementDialog selection={selectedShapes}
+        area={placementArea(placementMetrics, insertionBounds ?? { x: 0, y: bodyPageTop })}
+        footer={runningPlacement?.kind === "footer"}
+        onApply={(draft) => { applyPlacement(draft); setPlacementOpen(false); }}
+        onClose={() => setPlacementOpen(false)} />
+    )}
+    </>
   );
 }
 

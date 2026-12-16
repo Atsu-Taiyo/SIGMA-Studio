@@ -2,7 +2,7 @@
 
 ## 手元の .sigma を作る
 
-`local` は指定したファイルだけを扱います。ログイン、トークン、接続先の設定、アプリの起動は不要です。紙面を出すときは表示部品を同梱した CLI とインストール済みの Chromium を使います。
+`local` は指定したファイルやディレクトリだけを扱います。ログイン、トークン、接続先の設定、アプリの起動は不要です。紙面を出すときは表示部品を同梱した CLI とインストール済みの Chromium を使います。
 
 この版が知らない種類の図がある場合、`local read`、`local check`、`local preview`、`local pdf` の結果からはその図が抜けます。`data.warnings` を確認してください。書き込みは `--allow-loss` を付けても `UNSUPPORTED_FIGURES` で止まります。原本を編集するには、その図に対応した版に更新してください。
 
@@ -13,6 +13,7 @@
 | 段落、数式、リスト、段組、帯、枠を組む | アプリの新規作成と SigmaDoc、公開編集ツール | `local create`、`local call` |
 | 図や増減表を置く | MCP のグラフ、立体、図形、表、SVG | `local tools insert_table` などで入力を確認 |
 | 本文の一覧と部分の読み書き | 共有教材と同じ MCP と下書き検証 | `local read`、`get_document_outline`、`get_blocks`、`edit_text`、`organize_blocks` |
+| 手元の `.sigma` を探す・整理する | ディレクトリ内の `.sigma` の一覧・検索・整理 | `local list`、`local search`、`local organize` |
 | 紙面を撮り、ファイルに残す | 確定した PageCanvas と PDF 出力セッション | `local pdf`、`local preview` |
 | 形式や数式を調べる | アプリのスキーマ、ID、数式の検査 | `local check` で問題があれば終了コード 1 |
 
@@ -28,6 +29,34 @@ node sigma.cjs local pdf lesson.sigma student.pdf --output-profile student
 ```
 
 既存の SigmaDoc JSON から始める場合は `local create lesson.sigma --input-file source.json` を使います。新規作成は同名ファイルがあれば止まります。教材に使う画像はファイル内に埋め込みます。外部の保管先からは取得しません。
+
+### 手元の .sigma を一覧・検索する
+
+`local list <directory> [--recursive]` は指定したディレクトリの `.sigma` ファイルを列挙し、`local search <directory> <query> [--recursive] [--scope all|problems]` はその中の教材を検索します。どちらもログイン・トークン・通信は使わず、ファイルを書き換えません。リンクはたどらず、`.sigma` 以外のファイルは対象にしません。`--recursive` を付けたときだけサブディレクトリを調べます。
+
+```sh
+node sigma.cjs local list lessons --recursive
+node sigma.cjs local search lessons "二次関数" --recursive
+node sigma.cjs local search lessons "頂点" --scope problems
+```
+
+結果の `data.files`（`list`）または `data.documents`（`search`）には、指定ディレクトリからの相対パス `relativePath`、`local read` にそのまま渡せる絶対パス `readPath`、題名 `title`、`fileId`、`revision`、`updatedAt` などが入ります。`search` は題名と本文を検索し、`--scope problems` では問題ブロックだけを対象にします（既定は `all`）。各文書の `matches` には、一致した場所 `blockId`・`blockType`・`areaPath`・`field` と抜粋 `excerpt` が入ります。`count` は返した件数、`totalMatchingDocuments` は一致した文書数、`truncated` は上限で一部を省略したかどうかです。
+
+#### 手元の .sigma を整理する
+
+`local organize <root> mkdir|rename|move|copy|delete <source> [destination] [--dry-run] [--yes]` は指定したルートの下でディレクトリと `.sigma` を整理します。`source` と `destination` は `<root>` からの相対パスで、`destination` は移動先・複製先の完全なパスです。扱えるのはディレクトリと `.sigma` ファイルだけで、リンクや `.sigma` 以外のファイルが混ざったディレクトリは拒否します。移動・複製でも題名と元のバイト列はそのまま保ちます。
+
+`--dry-run` を付けると変更せず、`data.entries` に変更前後のパスを返し、`data.counts` と `data.collisions` は `data` の別項目として返します。`data.applied` は `false` になります。`--yes` を付けても `--dry-run` は上書きされません。`delete` を実行するときは、`--dry-run` で対象を確認して利用者の許可を得てから `--yes` を付けます。`mkdir` と `delete` は `destination` を取りません。
+
+```sh
+node sigma.cjs local organize lessons mkdir units --dry-run
+node sigma.cjs local organize lessons rename units/01.sigma units/関数.sigma
+node sigma.cjs local organize lessons move units/関数.sigma archive/関数.sigma
+node sigma.cjs local organize lessons copy archive/関数.sigma units/関数-控え.sigma
+node sigma.cjs local organize lessons delete units --dry-run
+```
+
+読めなかった項目は `data.skipped` に `{ relativePath, reason, message? }` として入り、`data.counts` に `files`・`matched`（`search` のみ）・`skipped` と理由別の `outsideLinks`・`links`・`unreadable`・`unsupported` が入ります。`outside-link` は指定ディレクトリの外を指すリンク、`link` はその他のリンク、`unreadable` は読み取り・JSON・SigmaDoc 形式の失敗、`unsupported` はこの版が扱えない図を含む教材です。リンクはディレクトリでもたどらず、外側のファイルを一覧や検索に含めません。
 
 `local call <file.sigma> <tool> --input-file input.json` は共有教材の公開ツールと同じ入力を受け取ります。fileId を省くとパスから補います。編集は検証した下書きをその場で保存します。`--dry-run` なら下書きを返すだけです。削除には利用者の許可と `--yes` が必要です。revision はパスと内容で決まり、連番ではありません。競合したら `local read` で読み直してください。
 
@@ -75,13 +104,32 @@ node sigma.cjs local preview lesson.sigma --flow-width 360 --png-dir narrow
 
 `check --paper` は確定紙面を測り、問題があれば終了コード 1 と `data.issues` を返します。`code` は形式・数式・空欄・切れ・はみ出し・重なり・画像・参照切れの種類、`page` は 1 から始まるページ番号、`id` は対象の ID、`otherId` は相手の ID です。描画前の形式エラーなど場所が分からない場合があります。図表の下に続く行が重なるとき、`additionalSpacePx` は固定先の段落の `spaceAfterPx` に足す量の目安です。検査は文字列や図の矩形に基づくため、意図した重なりや空行も指摘することがあります。図の内部の線や文字がすべて読めるかは PNG で確認してください。
 
+
+`local lint` は `.sigma`（またはディレクトリ内の `.sigma`）を読み取り専用で検査します。ログインも書き込みも行わず、各ファイルの `revisionBefore` と `revisionAfter` は同じ値、`unchanged` は true です（単一ファイルでは `data.revisionBefore`・`data.revisionAfter`・`data.unchanged` も同じ値を返します）。既定では用語6組・記号2組、見出し枠、問題枠の余白（2〜16px）、数式書体、方針の位置、空白参照、鉄則リンク、解答末尾の「■」を検査します。`--input-file rules.json` で `consistencyRules` 形式のルールを上書きでき、`exceptions` に `{"rule":"terms","problemId":"問題ID"}` や `{"rule":"solutionEndMarker","blockId":"ブロックID"}`（`rule` は `"*"` も可）を並べた除外を指定できます。結果は `data.rules`・`data.ruleSummary`（ルール設定）・`data.exceptions`・`data.issuesByRule`（ルールごとの違反件数）・各ファイルの `relativePath`/`readPath`/`revisionBefore`/`revisionAfter`/`unchanged`/`issueCount`/`issues`（`rule`・`expected`・`actual`）/`issuesByRule`、`data.counts`（`files`・`issues`・`filesWithIssues` と `skipped` の内訳）、`data.skipped` を返します。
+
+```sh
+node sigma.cjs local lint lesson.sigma
+node sigma.cjs local lint lessons --recursive --input-file rules.json
+```
+
+```json
+{
+  "exceptions": [
+    {"rule": "terms", "problemId": "問題ID"},
+    {"rule": "solutionEndMarker", "blockId": "ブロックID"}
+  ],
+  "endMarker": {"enabled": true, "marker": "■"},
+  "problemFramePadding": {"minPx": 2, "maxPx": 16}
+}
+```
+
 `--compare-dir` は同じ出力条件で撮った全ページのフォルダを指定します。全ページを描画して PNG の内容を照合し、変わったページだけ元の番号で保存します。`data.elapsedMs` に処理時間が入ります。`--flow-width` は viewer の流し表示を 240〜4096 px 幅で撮ります。サイトのヘッダーや独自の CSS は含みません。出力先には空か新しいフォルダを指定します。
 
 紙面の `local preview` と `local pdf` は `data.timingsMs` に準備（setup）、Chromium 起動と初期設定（launch）、最初の表示部品の読み込み（load）、紙面の確定（layout）、PDF と画像の出力（output）の時間を返します。Chromium の起動と各表示画面の読み込み期限はそれぞれ既定で 180 秒です。低速な環境では `SIGMA_PDF_LOAD_TIMEOUT_MS` に 60000〜900000 の整数をミリ秒で設定できます。全処理の合計時間や、組版が確定しない場合の期限は別です。
 
-### 構造式を探して入れる（確認用ビルド）
+### 構造式を探して入れる
 
-読める版を先に配布するため、通常版ではこの4つのツールを公開していません。確認用ビルドでは、手元の教材に構造式や電子式を入れられます。共有教材への挿入・更新はできません。
+手元の教材と共有教材で同じ4つのツールを使えます。共有教材では、編集権限と書き込み可能なトークンが必要です。0.553.0 以前のアプリでは構造式を読めず、手元の教材を保存し直すと図が失われるおそれがあります。受け取る人も 0.554.0 以降に更新してください。
 
 ```sh
 node sigma.cjs local tools insert_chemical_structure
@@ -118,6 +166,18 @@ node sigma.cjs local call lesson.sigma update_chemical_structure --input '{"shap
 ## 共有教材を扱う
 
 `sigma.cjs` は Sigma Studio で共有した教材を共同編集サーバー経由で扱います。Mac や Linux VM から、教材の読み書き・適用前プレビュー・PDF 出力を行えます。編集はサーバーに反映され、利用者のアプリに同期されます。変更を戻すときはアプリの「過去の版」を使います。
+
+### 共有教材を検索する
+
+`search <query> [--workspace <id>] [--folder <id>] [--recursive] [--scope all|problems] [--limit <1-20>] [--cursor <nextCursor>] [--exclude-file-id <fileId>] [--progress]` は、トークンの範囲にある共有教材の題名・本文を横断検索します。`--scope problems` では問題だけを対象にします。`--folder` はそのフォルダ直下、`--recursive` を足すとサブフォルダも対象にします（`--recursive` は `--folder` と一緒にだけ使えます）。`--workspace` と `--folder` は同時に指定でき、フォルダがそのワークスペースに無ければ `NOT_FOUND` です。`--exclude-file-id` で指定した教材を結果から除きます。`--limit` は 1〜20（既定 8）です。
+
+```sh
+node sigma.cjs search "二次関数"
+node sigma.cjs search "頂点" --scope problems --folder <folderId> --recursive --limit 20
+node sigma.cjs search "二次関数" --limit 20 --cursor <nextCursor> --progress
+```
+
+結果は `data` に `query`・`scope`・`limit`・`documents`・`totalMatchingDocuments`・`truncated`・`hasMore`・`scanned`・`total`・`unread`・`errors` を返します。各文書（`data.documents[]`）には `workspaceId`・`folderId`・`fileId`・`title`・`updatedAt`・`score` と、一致箇所の `matches[]`（`blockId`・`blockType`・`areaPath`・`field`・`excerpt`）が入ります。`fileId` はそのまま `read` に渡せます。続きがあるときは `data.nextCursor` が返るので、同じ検索条件のまま `--cursor <nextCursor>` に渡して次のページを取得します。検索条件や対象の教材が変わるとカーソルは無効になります。読めなかった教材は検索全体を止めず、`data.errors[]` に `fileId`・`title`・`code`・`message` で入り、`data.unread` がその件数になります。`--progress` を付けると進捗を stderr にだけ書き出し、stdout の JSON は変わりません。search で使わないオプションは無視せず `INVALID_INPUT` で失敗します。
 
 ### 共有先に新しく作る
 
@@ -221,7 +281,7 @@ node sigma.cjs local call lesson.sigma edit_text --input-file input.json --dry-r
 | `check-server` | 接続先のサーバーとこの CLI に互換があるかを、公開の `/health` と `/contract` を読むだけで確かめる（トークン不要） |
 | `status` | 接続先、ラベル、権限、共有範囲、期限、サーバー revision を返す |
 | `list [--workspace <id>]` | トークンの範囲にある共有教材とフォルダを一覧する |
-| `search <query>` | 共有教材の本文を横断検索する |
+| `search <query> [--workspace <id>] [--folder <id>] [--recursive] [--scope all\|problems] [--limit <1-20>] [--cursor <nextCursor>] [--exclude-file-id <fileId>] [--progress]` | 共有教材の題名・本文を横断検索する。フォルダ・問題・ページング・除外・進捗に対応し、`data.documents[]` に `workspaceId`・`folderId`・`fileId`・`matches[].areaPath` を返す |
 | `read <fileId> [--full]` | 最新の文書 revision と教材の概要を読む。`--full` で SigmaDoc JSON を読む |
 | `tools [name]` | 利用できるツールの一覧、または指定ツールの説明と `inputSchema` を返す |
 | `call <tool> [--input <json> \| --input-file <path>] [--dry-run] [--draft-out <file>] [--yes]` | 公開ツールを呼ぶ。`--dry-run --draft-out <file>` で適用前プレビュー用の下書き JSON を保存する |
