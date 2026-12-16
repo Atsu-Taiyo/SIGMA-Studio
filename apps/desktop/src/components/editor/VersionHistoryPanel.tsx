@@ -2,7 +2,7 @@
 
 import { Clock3, Loader2, Users, X } from "lucide-react";
 import { Shimmer } from "@/components/ui/Shimmer";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SigmaDocument } from "@/features/document";
 import type { DocumentSessionVersionEntry, DocumentSessionVersionHistory } from "@/features/document-session/contracts";
 import {
@@ -61,12 +61,20 @@ export function VersionHistoryPanel({
   const [offline, setOffline] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [pendingVersionId, setPendingVersionId] = useState<string | null>(null);
+  // The row being read, and what was shown when it was asked for. The shown version can change elsewhere while it
+  // is read ("現在の版に戻る" on the banner, a restore): then the read is dropped (item 435).
+  const [pending, setPending] = useState<{ versionId: string; from: string | null } | null>(null);
+  const pendingVersionId = pending && pending.from === selectedVersionId ? pending.versionId : null;
+  const selectedVersionIdRef = useRef(selectedVersionId);
   const [failedSelection, setFailedSelection] = useState<VersionHistoryRow | null>(null);
   const refreshRequestRef = useRef(0);
   const selectionRequestRef = useRef(0);
   const { fileId } = source;
   const shared = source.kind === "shared" ? source.history : null;
+
+  useLayoutEffect(() => {
+    selectedVersionIdRef.current = selectedVersionId;
+  }, [selectedVersionId]);
 
   const refresh = useCallback(async () => {
     const requestId = refreshRequestRef.current + 1;
@@ -136,12 +144,13 @@ export function VersionHistoryPanel({
     selectionRequestRef.current = requestId;
     setError(null);
     setFailedSelection(null);
-    setPendingVersionId(row.versionId);
+    const from = selectedVersionIdRef.current;
+    setPending({ versionId: row.versionId, from });
     try {
       const document = shared
         ? await shared.get(row.versionId)
         : (await getDocumentVersion(fileId, row.versionId))?.document ?? null;
-      if (selectionRequestRef.current !== requestId) return;
+      if (selectionRequestRef.current !== requestId || selectedVersionIdRef.current !== from) return;
       if (!document) {
         setFailedSelection(row);
         setError(t("versionHistory.loadFailed"));
@@ -151,17 +160,17 @@ export function VersionHistoryPanel({
       setFailedSelection(null);
       setError(null);
     } catch {
-      if (selectionRequestRef.current !== requestId) return;
+      if (selectionRequestRef.current !== requestId || selectedVersionIdRef.current !== from) return;
       setFailedSelection(row);
       setError(t("versionHistory.loadFailed"));
     } finally {
-      if (selectionRequestRef.current === requestId) setPendingVersionId(null);
+      if (selectionRequestRef.current === requestId) setPending(null);
     }
   }, [fileId, onPreviewChange, shared, t]);
 
   const selectCurrentVersion = useCallback(() => {
     selectionRequestRef.current += 1;
-    setPendingVersionId(null);
+    setPending(null);
     setFailedSelection(null);
     setError(null);
     onPreviewChange(null);

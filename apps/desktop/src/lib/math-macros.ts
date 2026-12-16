@@ -173,6 +173,20 @@ const macroSetsByPreamble = new Map<string, MathMacroSet>();
 const MACRO_SET_CACHE_LIMIT = 32;
 let macroSetSequence = 0;
 
+/**
+ * A document macro as KaTeX's macro table takes it. KaTeX counts the arguments by the `#1`, `#2`, … in the text, so
+ * it left an argument the definition does not use (`\newcommand{\blankbox}[1]{\boxed{\quad}}`) after the call,
+ * and drew it: the formulas KaTeX draws for MathLive showed the answer `\blankbox{\answer}` drops. Each unused
+ * argument is read here, by `\@firstoftwo{}{#1}`, which expands to nothing.
+ */
+export function toKatexMacro({ args, def }: { args: number; def: string }): string {
+  const used = def.replace(/##/g, "");
+  return Array.from({ length: args }, (_, index) => `#${index + 1}`)
+    .filter((parameter) => !used.includes(parameter))
+    .map((parameter) => `\\@firstoftwo{}{${parameter}}`)
+    .join("") + def;
+}
+
 export function createMathMacroSet(preamble = ""): MathMacroSet {
   const cached = macroSetsByPreamble.get(preamble);
   if (cached) {
@@ -190,7 +204,7 @@ export function createMathMacroSet(preamble = ""): MathMacroSet {
     Object.entries(normalizedMacros).map(([name, definition]) => [name, definition]),
   );
   const customKatexMacros = Object.fromEntries(
-    Object.entries(normalizedMacros).map(([name, definition]) => [`\\${name}`, definition.def]),
+    Object.entries(normalizedMacros).map(([name, definition]) => [`\\${name}`, toKatexMacro(definition)]),
   );
   macroSetSequence += 1;
   const macroSet: MathMacroSet = {

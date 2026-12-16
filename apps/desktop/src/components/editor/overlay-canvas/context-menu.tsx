@@ -1,9 +1,4 @@
 "use client";
-import {
-  type OverlayAlignAction,
-  type OverlayDistributeAxis,
-  type OverlayFlipAxis
-} from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
 import {
   AlignHorizontalDistributeCenter,
@@ -15,7 +10,8 @@ import {
   AlignVerticalJustifyEnd,
   AlignVerticalJustifyStart,
   BringToFront,
-  ChartColumnBig, Copy,
+  ChartColumnBig,
+  Copy,
   Crop,
   Crosshair,
   FileDown,
@@ -23,6 +19,8 @@ import {
   FlipVertical2,
   Group,
   Layers,
+  Lock,
+  LockOpen,
   Maximize2,
   MoveDown,
   MoveUp,
@@ -35,7 +33,8 @@ import {
   Settings2,
   Shapes,
   Trash2,
-  Ungroup
+  Ungroup,
+  type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
 import {
@@ -48,253 +47,262 @@ import {
   ContextMenuSubTrigger,
 } from "@/components/ui/ContextMenu";
 import { type OverlayArrangeAction } from "./reorder-shapes";
+import type { ShapeMenuEntry, ShapeMenuItem, ShapeMenuItemId } from "./shape-action-menu";
 import { buildShapeTypeChangeSections } from "./shape-gallery";
 import {
   isShapeTypeChangeCommand,
   type ShapeTypeChangeCommand
 } from "./shape-type-change";
 
+/** 項目ごとのアイコン。id が増えたら、ここと文言 (`useShapeMenuLabels`) に足さないと型で止まる。 */
+const SHAPE_MENU_ICONS: Record<ShapeMenuItemId, LucideIcon> = {
+  chartFromTable: ChartColumnBig,
+  chartSettings: Settings2,
+  graphSettings: Settings2,
+  graphCrop: Crop,
+  graphOriginPick: Crosshair,
+  graphFillPick: PaintBucket,
+  graph3dSettings: Settings2,
+  svgConvert: Shapes,
+  imageCrop: Crop,
+  imageReplace: RefreshCw,
+  imageResetCrop: RotateCcw,
+  imageNaturalSize: Maximize2,
+  placement: Maximize2,
+  group: Group,
+  ungroup: Ungroup,
+  changeShapeType: Shapes,
+  "arrange.front": BringToFront,
+  "arrange.forward": MoveUp,
+  "arrange.backward": MoveDown,
+  "arrange.back": SendToBack,
+  "transform.rotateClockwise": RotateCw,
+  "transform.rotateCounterclockwise": RotateCcw,
+  "transform.horizontal": FlipHorizontal2,
+  "transform.vertical": FlipVertical2,
+  "align.left": AlignHorizontalJustifyStart,
+  "align.center": AlignHorizontalJustifyCenter,
+  "align.right": AlignHorizontalJustifyEnd,
+  "align.top": AlignVerticalJustifyStart,
+  "align.middle": AlignVerticalJustifyCenter,
+  "align.bottom": AlignVerticalJustifyEnd,
+  "distribute.horizontal": AlignHorizontalDistributeCenter,
+  "distribute.vertical": AlignVerticalDistributeCenter,
+  lock: Lock,
+  unlock: LockOpen,
+  saveAsMaterial: PackagePlus,
+  exportPdf: FileDown,
+  duplicate: Copy,
+  delete: Trash2,
+};
+
+/** 項目の文言。並び替えの 4 語はリボン (`chrome.shapeStyle.arrange.*`)、ロックは選択カードと同じ語を引く。 */
+export function useShapeMenuLabels(): Record<ShapeMenuItemId, string> & { order: string; rotate: string; align: string; opacity: string; opacityAria: string } {
+  const tShape = useT("shape");
+  const tChrome = useT("chrome");
+  const tEditor = useT("editor");
+  return {
+    chartFromTable: tShape("table.createChart"),
+    chartSettings: tShape("chartPanel.title"),
+    graphSettings: tShape("menu.graphSettings"),
+    graphCrop: tShape("graph.trim"),
+    graphOriginPick: tShape("graph.pickOrigin"),
+    graphFillPick: tShape("graph.fillArea"),
+    graph3dSettings: tShape("graph3d.menuSettings"),
+    svgConvert: tShape("menu.svgConvert"),
+    imageCrop: tShape("menu.imageCrop"),
+    imageReplace: tShape("menu.imageReplace"),
+    imageResetCrop: tShape("menu.imageResetCrop"),
+    imageNaturalSize: tShape("menu.imageNaturalSize"),
+    placement: tShape("placement.title"),
+    group: tShape("menu.group"),
+    ungroup: tShape("menu.ungroup"),
+    changeShapeType: tShape("menu.changeShapeType"),
+    "arrange.front": tChrome("shapeStyle.arrange.front"),
+    "arrange.forward": tChrome("shapeStyle.arrange.forward"),
+    "arrange.backward": tChrome("shapeStyle.arrange.backward"),
+    "arrange.back": tChrome("shapeStyle.arrange.back"),
+    "transform.rotateClockwise": tShape("menu.rotateRight"),
+    "transform.rotateCounterclockwise": tShape("menu.rotateLeft"),
+    "transform.horizontal": tShape("menu.flipHorizontal"),
+    "transform.vertical": tShape("menu.flipVertical"),
+    "align.left": tShape("menu.alignLeft"),
+    "align.center": tShape("menu.alignCenter"),
+    "align.right": tShape("menu.alignRight"),
+    "align.top": tShape("menu.alignTop"),
+    "align.middle": tShape("menu.alignMiddle"),
+    "align.bottom": tShape("menu.alignBottom"),
+    "distribute.horizontal": tShape("menu.distributeHorizontal"),
+    "distribute.vertical": tShape("menu.distributeVertical"),
+    lock: tEditor("selectionToolbar.lock"),
+    unlock: tEditor("selectionToolbar.unlock"),
+    saveAsMaterial: tShape("menu.saveAsMaterial"),
+    exportPdf: tShape("menu.exportPdf"),
+    duplicate: tShape("menu.duplicate"),
+    delete: tShape("menu.delete"),
+    order: tShape("menu.order"),
+    rotate: tShape("menu.rotate"),
+    align: tShape("menu.align"),
+    opacity: tShape("menu.opacity"),
+    opacityAria: tShape("menu.imageOpacityAria"),
+  };
+}
+
+/**
+ * 図形のメニュー。右クリックでも、選択カードの「…」ボタンでも、これを開く。何を並べるかは
+ * `buildShapeActionMenu` (`shape-action-menu.ts`) が決め、ここは並びのとおりに描くだけ。
+ */
 export function OverlayShapeContextMenu({
   x,
   y,
-  canGroup,
-  canUngroup,
-  canAlign,
-  canDistribute,
-  canChangeShapeType,
-  imageHasCrop,
-  imageEditable,
-  imageOpacity,
-  graphEditable,
-  graphCanFill,
-  graph3dEditable,
-  onChartSettings,
-  onCreateChartFromTable,
-  onGraphSettings,
-  onGraph3DSettings,
-  onGraphCrop,
-  onGraphOriginPick,
-  onGraphFillPick,
-  onImageCrop,
-  onImageReplace,
-  onImageResetCrop,
-  onImageNaturalSize,
-  onSvgConvert,
-  onImageOpacityChange,
-  onDuplicate,
-  onDelete,
-  onGroup,
-  onUngroup,
+  targetKey,
+  entries,
   arrangeShortcutLabels,
-  onArrange,
-  onTransform,
-  onAlign,
-  onDistribute,
+  onSelect,
   onChangeShapeType,
-  onSaveAsMaterial,
-  onExportPdf,
+  onImageOpacityChange,
   onClose,
 }: {
   x: number;
   y: number;
-  canGroup: boolean;
-  canUngroup: boolean;
-  canAlign: boolean;
-  canDistribute: boolean;
-  canChangeShapeType: boolean;
-  imageHasCrop: boolean;
-  imageEditable: boolean;
-  imageOpacity: number;
-  graphEditable: boolean;
-  graphCanFill: boolean;
-  graph3dEditable: boolean;
-  onChartSettings?: () => void;
-  onCreateChartFromTable?: () => void;
-  onGraphSettings?: () => void;
-  onGraph3DSettings?: () => void;
-  onGraphCrop?: () => void;
-  onGraphOriginPick?: () => void;
-  onGraphFillPick?: () => void;
-  onImageCrop?: () => void;
-  onImageReplace?: () => void;
-  onImageResetCrop?: () => void;
-  onImageNaturalSize?: () => void;
-  onSvgConvert?: () => void;
-  onImageOpacityChange?: (opacity: number) => void;
-  onDuplicate: () => void;
-  onDelete: () => void;
-  onGroup: () => void;
-  onUngroup: () => void;
+  /** 何に対して開いたか。開いたまま別の入口から開き直したとき、同じ座標でも新しいメニューにする。 */
+  targetKey?: string;
+  entries: readonly ShapeMenuEntry[];
   arrangeShortcutLabels?: Partial<Record<OverlayArrangeAction, string>>;
-  onArrange: (action: OverlayArrangeAction) => void;
-  onTransform: (action: "rotateClockwise" | "rotateCounterclockwise" | OverlayFlipAxis) => void;
-  onAlign: (action: OverlayAlignAction) => void;
-  onDistribute: (axis: OverlayDistributeAxis) => void;
+  onSelect: (id: Exclude<ShapeMenuItemId, "changeShapeType">) => void;
   onChangeShapeType: (command: ShapeTypeChangeCommand) => void;
-  onSaveAsMaterial?: () => void;
-  onExportPdf?: () => void;
+  onImageOpacityChange: (opacity: number) => void;
   onClose: () => void;
 }) {
-  const tShape = useT("shape");
-  // 並び替えの4語だけリボンと共有する (`chrome.shapeStyle.arrange.*` が唯一の出典)。
-  const tChrome = useT("chrome");
+  const labels = useShapeMenuLabels();
   const [shapeTypePickerOpen, setShapeTypePickerOpen] = useState(false);
-  const separator = <ContextMenuSeparator />;
+
+  const shortcutFor = (id: ShapeMenuItemId): string | undefined => (
+    id.startsWith("arrange.") ? arrangeShortcutLabels?.[id.slice("arrange.".length) as OverlayArrangeAction] : undefined
+  );
+  const renderItem = (item: ShapeMenuItem, className?: string) => {
+    const Icon = SHAPE_MENU_ICONS[item.id];
+    if (item.id === "changeShapeType") {
+      return (
+        <ContextMenuItem
+          key={item.id}
+          icon={<Icon size={14} />}
+          disabled={item.disabled}
+          onSelect={(event) => {
+            // 種類の一覧をこのメニューの中に開く。選んでも閉じない。
+            event.preventDefault();
+            setShapeTypePickerOpen((open) => !open);
+          }}
+        >
+          {labels.changeShapeType}
+        </ContextMenuItem>
+      );
+    }
+    const id = item.id;
+    return (
+      <ContextMenuItem
+        key={id}
+        className={className}
+        icon={<Icon size={14} />}
+        shortcut={shortcutFor(id)}
+        disabled={item.disabled}
+        danger={id === "delete"}
+        onSelect={() => onSelect(id)}
+      >
+        {labels[id]}
+      </ContextMenuItem>
+    );
+  };
+
   return (
-    <ContextMenu className="overlay-shape-context-menu" point={{ x, y }} onClose={onClose}>
-      {onCreateChartFromTable && (
-        <>
-          <ContextMenuItem icon={<ChartColumnBig size={14} />} onSelect={onCreateChartFromTable}>
-            {tShape("table.createChart")}
-          </ContextMenuItem>
-          {separator}
-        </>
-      )}
-      {onChartSettings && (
-        <>
-          <ContextMenuItem icon={<Settings2 size={14} />} onSelect={onChartSettings}>
-            {tShape("chartPanel.title")}
-          </ContextMenuItem>
-          {separator}
-        </>
-      )}
-      {onGraphSettings && onGraphCrop && onGraphOriginPick && onGraphFillPick && (
-        <>
-          <ContextMenuItem icon={<Settings2 size={14} />} disabled={!graphEditable} onSelect={onGraphSettings}>{tShape("menu.graphSettings")}</ContextMenuItem>
-          <ContextMenuItem icon={<Crop size={14} />} disabled={!graphEditable} onSelect={onGraphCrop}>{tShape("graph.trim")}</ContextMenuItem>
-          <ContextMenuItem icon={<Crosshair size={14} />} disabled={!graphEditable} onSelect={onGraphOriginPick}>{tShape("graph.pickOrigin")}</ContextMenuItem>
-          <ContextMenuItem icon={<PaintBucket size={14} />} disabled={!graphEditable || !graphCanFill} onSelect={onGraphFillPick}>{tShape("graph.fillArea")}</ContextMenuItem>
-          {separator}
-        </>
-      )}
-      {onGraph3DSettings && (
-        <>
-          <ContextMenuItem icon={<Settings2 size={14} />} disabled={!graph3dEditable} onSelect={onGraph3DSettings}>{tShape("graph3d.menuSettings")}</ContextMenuItem>
-          {separator}
-        </>
-      )}
-      {onImageCrop && onImageReplace && onImageResetCrop && onImageNaturalSize && onImageOpacityChange && (
-        <>
-          {onSvgConvert && <ContextMenuItem icon={<Shapes size={14} />} disabled={!imageEditable} onSelect={onSvgConvert}>{tShape("menu.svgConvert")}</ContextMenuItem>}
-          <ContextMenuItem icon={<Crop size={14} />} disabled={!imageEditable} onSelect={onImageCrop}>{tShape("menu.imageCrop")}</ContextMenuItem>
-          <ContextMenuItem icon={<RefreshCw size={14} />} disabled={!imageEditable} onSelect={onImageReplace}>{tShape("menu.imageReplace")}</ContextMenuItem>
-          <ContextMenuItem icon={<RotateCcw size={14} />} disabled={!imageEditable || !imageHasCrop} onSelect={onImageResetCrop}>{tShape("menu.imageResetCrop")}</ContextMenuItem>
-          <ContextMenuItem icon={<Maximize2 size={14} />} disabled={!imageEditable} onSelect={onImageNaturalSize}>{tShape("menu.imageNaturalSize")}</ContextMenuItem>
-          {/* 不透明度はメニューの項目ではなく、その場で動かすスライダー。矢印キーの移動には入らず、Tab で入って Tab・Shift+Tab で項目へ戻る (ContextMenu が扱う)。 */}
-          <label className="overlay-shape-context-menu-opacity">
-            <span>{tShape("menu.opacity")}</span>
-            <input
-              type="range"
-              min="0"
-              max="1"
-              step="0.01"
-              value={imageOpacity}
-              disabled={!imageEditable}
-              aria-label={tShape("menu.imageOpacityAria")}
-              data-testid="overlay-image-opacity-slider"
-              onChange={(event) => onImageOpacityChange(Number(event.target.value))}
-            />
-            <output>{Math.round(imageOpacity * 100)}%</output>
-          </label>
-          {separator}
-        </>
-      )}
-      {canGroup && <ContextMenuItem icon={<Group size={14} />} onSelect={onGroup}>{tShape("menu.group")}</ContextMenuItem>}
-      {canUngroup && <ContextMenuItem icon={<Ungroup size={14} />} onSelect={onUngroup}>{tShape("menu.ungroup")}</ContextMenuItem>}
-      {(canGroup || canUngroup) && separator}
-
-      {canChangeShapeType && (
-        <>
-          <ContextMenuItem
-            icon={<Shapes size={14} />}
-            onSelect={(event) => {
-              // 種類の一覧をこのメニューの中に開く。選んでも閉じない。
-              event.preventDefault();
-              setShapeTypePickerOpen((open) => !open);
-            }}
-          >
-            {tShape("menu.changeShapeType")}
-          </ContextMenuItem>
-          {shapeTypePickerOpen && (
-            <div className="overlay-shape-type-picker">
-              {buildShapeTypeChangeSections(tShape).map((section) => (
-                <div key={section.id} className="overlay-shape-type-section">
-                  <div className="overlay-shape-type-section-label">{section.label}</div>
-                  <div className="overlay-shape-type-grid">
-                    {section.items.map((item) => {
-                      if (!item.command || !isShapeTypeChangeCommand(item.command)) {
-                        return null;
-                      }
-                      const Icon = item.icon;
-                      return (
-                        <ContextMenuItem
-                          key={item.command}
-                          title={item.label}
-                          aria-label={item.label}
-                          textValue={item.label}
-                          onSelect={() => onChangeShapeType(item.command as ShapeTypeChangeCommand)}
-                        >
-                          <Icon size={16} aria-hidden="true" />
-                        </ContextMenuItem>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-          {separator}
-        </>
-      )}
-
-      <ContextMenuSub>
-        <ContextMenuSubTrigger icon={<Layers size={14} />}>{tShape("menu.order")}</ContextMenuSubTrigger>
-        <ContextMenuSubContent className="overlay-shape-context-submenu-panel">
-          <ContextMenuItem icon={<BringToFront size={14} />} shortcut={arrangeShortcutLabels?.front} onSelect={() => onArrange("front")}>{tChrome("shapeStyle.arrange.front")}</ContextMenuItem>
-          <ContextMenuItem icon={<MoveUp size={14} />} shortcut={arrangeShortcutLabels?.forward} onSelect={() => onArrange("forward")}>{tChrome("shapeStyle.arrange.forward")}</ContextMenuItem>
-          <ContextMenuItem icon={<MoveDown size={14} />} shortcut={arrangeShortcutLabels?.backward} onSelect={() => onArrange("backward")}>{tChrome("shapeStyle.arrange.backward")}</ContextMenuItem>
-          <ContextMenuItem icon={<SendToBack size={14} />} shortcut={arrangeShortcutLabels?.back} onSelect={() => onArrange("back")}>{tChrome("shapeStyle.arrange.back")}</ContextMenuItem>
-        </ContextMenuSubContent>
-      </ContextMenuSub>
-      <ContextMenuSub>
-        <ContextMenuSubTrigger icon={<RotateCw size={14} />}>{tShape("menu.rotate")}</ContextMenuSubTrigger>
-        <ContextMenuSubContent className="overlay-shape-context-submenu-panel">
-          <ContextMenuItem icon={<RotateCw size={14} />} onSelect={() => onTransform("rotateClockwise")}>{tShape("menu.rotateRight")}</ContextMenuItem>
-          <ContextMenuItem icon={<RotateCcw size={14} />} onSelect={() => onTransform("rotateCounterclockwise")}>{tShape("menu.rotateLeft")}</ContextMenuItem>
-          <ContextMenuItem icon={<FlipHorizontal2 size={14} />} onSelect={() => onTransform("horizontal")}>{tShape("menu.flipHorizontal")}</ContextMenuItem>
-          <ContextMenuItem icon={<FlipVertical2 size={14} />} onSelect={() => onTransform("vertical")}>{tShape("menu.flipVertical")}</ContextMenuItem>
-        </ContextMenuSubContent>
-      </ContextMenuSub>
-
-      {canAlign && (
-        <>
-          {separator}
-          <ContextMenuGroup className="overlay-shape-context-menu-grid" aria-label={tShape("menu.align")}>
-            <ContextMenuItem className="compact" icon={<AlignHorizontalJustifyStart size={14} />} onSelect={() => onAlign("left")}>{tShape("menu.alignLeft")}</ContextMenuItem>
-            <ContextMenuItem className="compact" icon={<AlignHorizontalJustifyCenter size={14} />} onSelect={() => onAlign("center")}>{tShape("menu.alignCenter")}</ContextMenuItem>
-            <ContextMenuItem className="compact" icon={<AlignHorizontalJustifyEnd size={14} />} onSelect={() => onAlign("right")}>{tShape("menu.alignRight")}</ContextMenuItem>
-            <ContextMenuItem className="compact" icon={<AlignVerticalJustifyStart size={14} />} onSelect={() => onAlign("top")}>{tShape("menu.alignTop")}</ContextMenuItem>
-            <ContextMenuItem className="compact" icon={<AlignVerticalJustifyCenter size={14} />} onSelect={() => onAlign("middle")}>{tShape("menu.alignMiddle")}</ContextMenuItem>
-            <ContextMenuItem className="compact" icon={<AlignVerticalJustifyEnd size={14} />} onSelect={() => onAlign("bottom")}>{tShape("menu.alignBottom")}</ContextMenuItem>
-          </ContextMenuGroup>
-        </>
-      )}
-
-      {canDistribute && (
-        <>
-          {separator}
-          <ContextMenuItem icon={<AlignHorizontalDistributeCenter size={14} />} onSelect={() => onDistribute("horizontal")}>{tShape("menu.distributeHorizontal")}</ContextMenuItem>
-          <ContextMenuItem icon={<AlignVerticalDistributeCenter size={14} />} onSelect={() => onDistribute("vertical")}>{tShape("menu.distributeVertical")}</ContextMenuItem>
-        </>
-      )}
-
-      {separator}
-      {onSaveAsMaterial && <ContextMenuItem icon={<PackagePlus size={14} />} onSelect={onSaveAsMaterial}>{tShape("menu.saveAsMaterial")}</ContextMenuItem>}
-      {onExportPdf && <ContextMenuItem icon={<FileDown size={14} />} onSelect={onExportPdf}>{tShape("menu.exportPdf")}</ContextMenuItem>}
-      <ContextMenuItem icon={<Copy size={14} />} onSelect={onDuplicate}>{tShape("menu.duplicate")}</ContextMenuItem>
-      <ContextMenuItem icon={<Trash2 size={14} />} onSelect={onDelete} danger>{tShape("menu.delete")}</ContextMenuItem>
+    <ContextMenu className="overlay-shape-context-menu" point={{ x, y }} targetKey={targetKey} onClose={onClose}>
+      {entries.map((entry, index) => {
+        switch (entry.kind) {
+          case "separator":
+            return <ContextMenuSeparator key={`separator-${index}`} />;
+          case "item":
+            return entry.id === "changeShapeType" && shapeTypePickerOpen && !entry.disabled
+              ? [renderItem(entry), <ShapeTypePicker key="shape-type-picker" onChangeShapeType={onChangeShapeType} />]
+              : renderItem(entry);
+          case "submenu":
+            return (
+              <ContextMenuSub key={entry.id}>
+                <ContextMenuSubTrigger icon={entry.id === "order" ? <Layers size={14} /> : <RotateCw size={14} />}>
+                  {labels[entry.id]}
+                </ContextMenuSubTrigger>
+                <ContextMenuSubContent className="overlay-shape-context-submenu-panel">
+                  {entry.items.map((item) => renderItem(item))}
+                </ContextMenuSubContent>
+              </ContextMenuSub>
+            );
+          case "grid":
+            return (
+              <ContextMenuGroup key={entry.id} className="overlay-shape-context-menu-grid" aria-label={labels.align}>
+                {entry.items.map((item) => renderItem(item, "compact"))}
+              </ContextMenuGroup>
+            );
+          case "opacity":
+            // 不透明度はメニューの項目ではなく、その場で動かすスライダー。矢印キーの移動には入らず、Tab で入って
+            // Tab・Shift+Tab で項目へ戻る (ContextMenu が扱う)。
+            return (
+              <label key="opacity" className="overlay-shape-context-menu-opacity">
+                <span>{labels.opacity}</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  value={entry.value}
+                  disabled={entry.disabled}
+                  aria-label={labels.opacityAria}
+                  data-testid="overlay-image-opacity-slider"
+                  onChange={(event) => onImageOpacityChange(Number(event.target.value))}
+                />
+                <output>{Math.round(entry.value * 100)}%</output>
+              </label>
+            );
+        }
+      })}
     </ContextMenu>
   );
 }
 
-export interface OverlayContextMenuState { x: number; y: number; shapeId: string; }
+function ShapeTypePicker({ onChangeShapeType }: { onChangeShapeType: (command: ShapeTypeChangeCommand) => void }) {
+  const tShape = useT("shape");
+  return (
+    <div className="overlay-shape-type-picker">
+      {buildShapeTypeChangeSections(tShape).map((section) => (
+        <div key={section.id} className="overlay-shape-type-section">
+          <div className="overlay-shape-type-section-label">{section.label}</div>
+          <div className="overlay-shape-type-grid">
+            {section.items.map((item) => {
+              if (!item.command || !isShapeTypeChangeCommand(item.command)) {
+                return null;
+              }
+              const Icon = item.icon;
+              return (
+                <ContextMenuItem
+                  key={item.command}
+                  title={item.label}
+                  aria-label={item.label}
+                  textValue={item.label}
+                  onSelect={() => onChangeShapeType(item.command as ShapeTypeChangeCommand)}
+                >
+                  <Icon size={16} aria-hidden="true" />
+                </ContextMenuItem>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export interface OverlayContextMenuState {
+  x: number;
+  y: number;
+  shapeId: string;
+  /** 選択カードの「…」ボタンから開いた (ボタンを押された状態で見せ、もう一度押すと閉じる)。 */
+  fromButton?: boolean;
+}

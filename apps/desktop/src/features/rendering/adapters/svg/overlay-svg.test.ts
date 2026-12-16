@@ -90,6 +90,37 @@ describe("headless overlay SVG serializer", () => {
     expect(svg).toContain("transform=\"rotate(30 178 136)\"");
   });
 
+  it("draws a 3D figure with no picture yet on paper, and keeps the placeholder elsewhere", () => {
+    const shape: OverlayShape = {
+      id: "shape_graph3d",
+      type: "graph3dShape",
+      x: 18,
+      y: 26,
+      props: {
+        w: 320.5,
+        h: 220,
+        spec: createGraph3DSpecPreset("revolution", buildGraph3DPresetNames(createTranslator("ja", "shape"))),
+      },
+    };
+    const size = { width: 500, height: 400 };
+
+    const editing = serializeOverlaySvg([shape], {}, size, renderers);
+    expect(editing).toContain(">3D</text>");
+
+    const paper = serializeOverlaySvg([shape], {}, size, renderers, { printed: true, idPrefix: "p1-" })!;
+    // 仮の表示ではなく、図形の箱に合わせた図そのもの。ラベルは今までどおり別の層で描く。
+    expect(paper).not.toContain(">3D</text>");
+    expect(paper).not.toContain('fill="#fafbfc"');
+    expect(paper).toMatch(/<svg x="18" y="26" width="320.5" height="220" preserveAspectRatio="none" xmlns="http:\/\/www.w3.org\/2000\/svg" viewBox="0 0 321 220">/);
+    expect(paper.match(/<(?:path|polygon|line|polyline)\b/g)?.length ?? 0).toBeGreaterThan(50);
+    expect(paper).toContain('data-graph3d-label="dimension_upper"');
+    // 模様などの id は図形ごとに分ける (同じページに同じ図を2回描いても、互いを指さない)。
+    for (const [, id] of paper.matchAll(/ id="([^"]+)"/g)) expect(id).toMatch(/^p1-shape_graph3d-/);
+    for (const [, id] of paper.matchAll(/url\(#([^)]+)\)/g)) expect(id).toMatch(/^p1-shape_graph3d-/);
+    // 2回目は描き直さずに同じものを返す。
+    expect(serializeOverlaySvg([shape], {}, size, renderers, { printed: true, idPrefix: "p1-" })).toBe(paper);
+  });
+
   it("keeps geometry, label, and viewport output independent from React", () => {
     const rectangle: OverlayShape = {
       id: "shape_rect",

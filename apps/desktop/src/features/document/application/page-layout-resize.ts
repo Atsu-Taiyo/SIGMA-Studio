@@ -132,12 +132,23 @@ export function resizeRunningRegionLayout(
         heightMm: roundMm(bottomMm - topMm),
       };
 
+  return alignMarginToRunningRegionBoundary(keepRunningFiguresOnPage(
+    baseLayout, { ...baseLayout, [kind]: nextRegion }, kind,
+  ), kind);
+}
+
+/** Settings can stay open while a peer adds a drawing. Use the current overlay, never a draft copy. */
+export function keepRunningFiguresOnPage(baseLayout: PageLayout, next: PageLayout, kind: PageRunningRegionKind): PageLayout {
+  const current = baseLayout[kind];
+  const region = next[kind];
+  if (!current || !region) return next;
+  const nextRegion = { ...region, overlay: current.overlay };
   // The band controls text flow; its edges must not carry the drawings with them.
   // Keep the stored region-relative coordinates aligned with the same page position,
   // using the rounded bounds that will actually be rendered and saved.
   const nextTopMm = kind === "header"
     ? nextRegion.offsetMm
-    : pageHeightMm - nextRegion.offsetMm - nextRegion.heightMm;
+    : baseLayout.pageSize.heightMm - nextRegion.offsetMm - nextRegion.heightMm;
   const overlayDeltaY = mmToPx(getRunningRegionBoundsMm(baseLayout, kind).topMm - nextTopMm);
   const snapshot = current.overlay?.overlaySnapshot;
   if (snapshot && overlayDeltaY !== 0) {
@@ -160,10 +171,7 @@ export function resizeRunningRegionLayout(
     };
   }
 
-  return alignMarginToRunningRegionBoundary({
-    ...baseLayout,
-    [kind]: nextRegion,
-  }, kind);
+  return nextRegion.overlay === region.overlay ? next : { ...next, [kind]: nextRegion };
 }
 
 export function alignMarginToRunningRegionBoundary(

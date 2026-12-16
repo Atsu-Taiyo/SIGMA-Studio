@@ -374,7 +374,8 @@ test("groups overlay shapes with shortcuts and ungroups from the context menu", 
   await contextMenu.getByRole("menuitem", { name: "順序", exact: true }).hover();
   await expect(page.getByRole("menu", { name: "順序", exact: true }).getByRole("menuitem", { name: "最前面へ", exact: true })).toBeVisible();
   const contextMenuItems = await contextMenu.getByRole("menuitem").allTextContents();
-  expect(contextMenuItems).not.toContain("ロック");
+  // 右クリックと選択カードの「…」は同じメニュー (`shape-action-menu.ts`) なので、ロックもここから選べる。
+  expect(contextMenuItems).toContain("ロック");
   expect(contextMenuItems).not.toContain("非表示");
   expect(contextMenuItems.slice(-2)).toEqual(["複製", "削除"]);
 

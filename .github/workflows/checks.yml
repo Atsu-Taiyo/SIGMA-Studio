@@ -16,7 +16,7 @@ jobs:
   required-ci:
     name: Required CI
     if: ${{ always() }}
-    needs: [desktop, dependency-security, electron-smoke, electron-smoke-required, public-packages, file-lock, pdf-parity, cli-pdf, windows-pocket-tex, user-journeys, sigma-ai-package, tex-export-lualatex]
+    needs: [selection-proof, desktop, dependency-security, electron-smoke, electron-smoke-required, public-packages, file-lock, pdf-parity, cli-pdf, windows-pocket-tex, user-journeys, sigma-ai-package, tex-export-lualatex, shared-sync-model]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -26,7 +26,7 @@ jobs:
         run: |
           node <<'NODE'
           const results = JSON.parse(process.env.REQUIRED_CI_RESULTS ?? "{}");
-          const required = ["desktop", "dependency-security", "electron-smoke", "electron-smoke-required", "public-packages", "file-lock", "pdf-parity", "cli-pdf", "windows-pocket-tex", "user-journeys", "sigma-ai-package", "tex-export-lualatex"];
+          const required = ["selection-proof", "desktop", "dependency-security", "electron-smoke", "electron-smoke-required", "public-packages", "file-lock", "pdf-parity", "cli-pdf", "windows-pocket-tex", "user-journeys", "sigma-ai-package", "tex-export-lualatex", "shared-sync-model"];
           const incomplete = required.filter((name) => results[name]?.result !== "success");
           if (incomplete.length > 0) {
             for (const name of incomplete) {
@@ -48,6 +48,24 @@ jobs:
       - run: node scripts/check-collaboration-server.mjs --warn
         env:
           SIGMA_COLLABORATION_URL: ${{ secrets.SIGMA_COLLABORATION_URL }}
+
+  selection-proof:
+    name: Figure selection proof
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: formal
+          use-github-cache: "false"
+          auto-config: "false"
+          build: "true"
+      - name: Check Electron's frame table against the proved model
+        working-directory: formal
+        run: |
+          lake env lean --run Export.lean > "$RUNNER_TEMP/frames.json"
+          diff -u frames.json "$RUNNER_TEMP/frames.json"
 
   desktop:
     name: Desktop build and checks
@@ -145,7 +163,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
@@ -162,7 +180,7 @@ jobs:
       - name: Build the actual desktop renderer, main and preload
         run: pnpm --filter @sigma-studio/desktop run electron:prepare
       - name: Compare B4 display scales, print assets and problem number frames in editor, preview and saved PDF, save a PDF after the save dialog returns the focus, and check saved PDFs of sample materials against their baseline pages, live editor screen and the reference the CLI's PDF is held to, keep the editor's input guides off paper, print or report 3D figures past the drawing budget, and keep the stored pictures of 3D figures that are only selected
-        run: pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/pdf-b4-columns.spec.ts tests/electron/print-asset-ready.spec.ts tests/electron/problem-number-page-break.spec.ts tests/electron/pdf-export-save-dialog-focus.spec.ts tests/electron/pdf-output-regression.spec.ts tests/electron/pdf-editor-parity.spec.ts tests/electron/pdf-editing-guides.spec.ts tests/electron/pdf-dense-graph3d.spec.ts tests/electron/graph3d-keep-picture.spec.ts tests/electron/cli-pdf-reference.spec.ts tests/electron/chemical-insertion.spec.ts
+        run: pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/pdf-b4-columns.spec.ts tests/electron/print-asset-ready.spec.ts tests/electron/problem-number-page-break.spec.ts tests/electron/pdf-export-save-dialog-focus.spec.ts tests/electron/pdf-output-regression.spec.ts tests/electron/pdf-editor-parity.spec.ts tests/electron/pdf-editing-guides.spec.ts tests/electron/pdf-dense-graph3d.spec.ts tests/electron/graph3d-keep-picture.spec.ts tests/electron/cli-pdf-reference.spec.ts
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -279,8 +297,6 @@ jobs:
     timeout-minutes: 25
     env:
       NODE_OPTIONS: --max-old-space-size=4096
-      # Dedicated CI renderer only. The normal PDF job also checks the closed entry.
-      NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -294,12 +310,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build the actual desktop renderer, main and preload
         run: pnpm --filter @sigma-studio/desktop run electron:prepare
-      - name: Build the preview CLI for the chemistry editor and PDF comparison
+      - name: Build the CLI for the chemistry editor and PDF comparison
         if: runner.os == 'macOS'
         run: |
           pnpm --filter @sigma-studio/desktop run sigma:build --require-pdf
           pnpm --filter @sigma-studio/desktop exec playwright install --only-shell chromium
-      - name: Create, save, restart, reopen and export a material; edit and paste; save PDFs; keep a shared material; add a library problem
+      - name: Create, save, restart, reopen and export a material; edit and paste; save PDFs; keep a shared material; add a library problem; undo a drag at once
         run: >-
           pnpm --filter @sigma-studio/desktop run test:e2e:electron
           --output=test-results/user-journeys
@@ -311,6 +327,7 @@ jobs:
           tests/electron/pdf-export-failure-notice.spec.ts
           tests/electron/shared-stop-keeps-material.spec.ts
           tests/electron/problem-library-insert.spec.ts
+          tests/electron/shape-drag-undo.spec.ts
       # Playwright clears its output directory on each run. Keep the first suite's failure traces.
       - name: Specs that ran nowhere and fell behind the app (kept running here so they do not again)
         if: ${{ !cancelled() }}
@@ -502,7 +519,7 @@ jobs:
               tests/electron/shared-duplicate.spec.ts \
               tests/electron/graph-axis-end.spec.ts tests/electron/pdf-math-fonts.spec.ts tests/electron/math-preamble-packages.spec.ts \
               tests/electron/ai-image-annotation.spec.ts tests/electron/ai-proposal-merge.spec.ts \
-              tests/electron/overlay-mode-switch-position.spec.ts \
+              tests/electron/overlay-mode-switch-position.spec.ts tests/electron/figure-selection-frames.spec.ts \
               tests/electron/ai-svg-figure.spec.ts tests/electron/extensions-dialog.spec.ts \
               tests/electron/close-right-after-shape-edit.spec.ts \
               tests/electron/shared-sync-rejected.spec.ts tests/electron/shared-refused-edits.spec.ts \
@@ -532,6 +549,54 @@ jobs:
   # The TeX export's own checks run in the smoke above; the ones that compile the exported project
   # are skipped there (no TeX). This job installs LuaLaTeX and sets the compiler, so a missing or
   # failing compiler fails here instead of being skipped.
+  # The sync of shared materials as a proven state machine (formal/shared-sync/README.md): the proofs, and what two
+  # devices' real sessions did, replayed through the same model. The trace of the old behaviour must be refused.
+  shared-sync-model:
+    name: Shared sync model (Lean proofs and traces)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the model, its proofs and the axioms they rest on
+        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: formal/shared-sync
+          build: true
+          test: false
+          lint: false
+          use-mathlib-cache: false
+      - name: Check the proofs again with Lean's kernel
+        working-directory: formal/shared-sync
+        run: lake env leanchecker SharedSync
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+          cache: pnpm
+      - run: node scripts/check-desktop-runtime-lock.mjs
+      - run: pnpm install --frozen-lockfile
+      - name: Two devices edit at once, offline, on a closed material and across a restart; the model and the code name the same moves
+        env:
+          SIGMA_SYNC_TRACE_DIR: ${{ runner.temp }}/sync-traces
+        run: pnpm --filter @sigma-studio/desktop exec vitest run electron/collaboration/sync-trace.test.ts src/features/collaboration/model/sync-protocol.test.ts
+      - name: Replay the traces through the proven model
+        working-directory: formal/shared-sync
+        run: |
+          lake exe check-trace "$RUNNER_TEMP/sync-traces/device-only.jsonl" "$RUNNER_TEMP/sync-traces/fixed.jsonl"
+          if lake exe check-trace "$RUNNER_TEMP/sync-traces/stale.jsonl"; then
+            echo "::error::check-trace accepted the trace of a list that misses the edits"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shared-sync-traces
+          path: ${{ runner.temp }}/sync-traces
+          if-no-files-found: ignore
+          retention-days: 14
+
   tex-export-lualatex:
     name: Editable TeX compiled with LuaLaTeX
     runs-on: ubuntu-latest

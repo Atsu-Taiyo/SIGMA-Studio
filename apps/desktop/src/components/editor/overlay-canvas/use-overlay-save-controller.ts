@@ -7,7 +7,9 @@ import {
 import { areStructurallyEqual } from "@/lib/structural-equality";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import {
-  useCallback
+  useCallback,
+  useLayoutEffect,
+  useRef
 } from "react";
 import { useDocumentWriteReport } from "../document-session-context";
 import {
@@ -16,6 +18,8 @@ import {
 import {
   normalizeOverlayGroups
 } from "./grouping";
+import { createOverlayDragHistoryGroup } from "./drag-history-group";
+import { getShapeDragStart, type OverlayInteractionMode } from "./interaction-mode";
 import type { PendingOverlaySave } from "./pending-save";
 import { mergePendingOverlaySave } from "./pending-save";
 import type { MeasuredBlock } from "./anchor";
@@ -53,6 +57,9 @@ export interface Dependencies {
   pendingOverlayHistoryRef: RefObject<PendingOverlaySave | null>;
   pendingOverlaySaveHistoryGroupRef: RefObject<string | null>;
   graph3DPictureRequests: Graph3DPictureRequests;
+  /** The mode now (a drag is saved as one step of undo), and the mode of the last render. */
+  modeRef: RefObject<OverlayInteractionMode>;
+  mode: OverlayInteractionMode;
 }
 
 export function useOverlaySaveController({
@@ -78,10 +85,27 @@ export function useOverlaySaveController({
   pendingOverlayHistoryRef,
   pendingOverlaySaveHistoryGroupRef,
   graph3DPictureRequests,
+  modeRef,
+  mode,
 }: Dependencies) {
   const documentWriteReport = useDocumentWriteReport();
+  const getShapeDrag = useCallback(() => getShapeDragStart(modeRef.current), [modeRef]);
+  // A drag saves on its way whenever the pointer rests (the 250ms below). Every save of one drag carries the same
+  // history group, so undo takes back the whole drag at once. The group stays for what the drag changed last, which
+  // can be queued after it ended, until the next save is written.
+  const dragHistoryRef = useRef<{ drag: object; group: string } | null>(null);
+  const dragHistoryGroup = useCallback((): string | undefined => {
+    const drag = getShapeDrag();
+    if (drag && dragHistoryRef.current?.drag !== drag) {
+      dragHistoryRef.current = { drag, group: createOverlayDragHistoryGroup() };
+    }
+    return dragHistoryRef.current?.group;
+  }, [getShapeDrag]);
 
   const emitOverlayChange = useCallback((options: OverlayChangeOptions = {}) => {
+    if (!getShapeDrag()) {
+      dragHistoryRef.current = null;
+    }
     const reanchored = syncBlockAnchors
       ? normalizeOverlayGroups(reanchorShapesAgainstCanvas(
         shapesRef.current,
@@ -151,7 +175,7 @@ export function useOverlaySaveController({
       }
     }
     imageCropDirtyRef.current = false;
-  }, [aheadOfDocumentRef, assetsRef, canvasHeightRef, canvasRef, canvasWidthRef, documentWriteReport, extensionsRef, getBlockAnchorScope, getLastDrawnBlockRects, getPreservedShapeIds, graph3DPictureRequests, imageCropDirtyRef, lastEmittedSnapshotRef, onChangeRef, overlayBaseRef, setFailedWrites, setShapes, shapesRef, suppressNextSaveRef, syncBlockAnchors]);
+  }, [aheadOfDocumentRef, assetsRef, canvasHeightRef, canvasRef, canvasWidthRef, documentWriteReport, extensionsRef, getBlockAnchorScope, getLastDrawnBlockRects, getPreservedShapeIds, graph3DPictureRequests, getShapeDrag, imageCropDirtyRef, lastEmittedSnapshotRef, onChangeRef, overlayBaseRef, setFailedWrites, setShapes, shapesRef, suppressNextSaveRef, syncBlockAnchors]);
 
   const clearQueuedOverlaySave = useCallback(() => {
     if (saveTimeoutRef.current) {
@@ -160,7 +184,10 @@ export function useOverlaySaveController({
     }
     pendingOverlayHistoryRef.current = null;
     pendingOverlaySaveHistoryGroupRef.current = null;
-  }, [pendingOverlayHistoryRef, pendingOverlaySaveHistoryGroupRef, saveTimeoutRef]);
+    if (!getShapeDrag()) {
+      dragHistoryRef.current = null;
+    }
+  }, [getShapeDrag, pendingOverlayHistoryRef, pendingOverlaySaveHistoryGroupRef, saveTimeoutRef]);
 
   const hasUnsavedOverlayChange = useCallback(
     () => saveTimeoutRef.current !== undefined || imageCropDirtyRef.current,
@@ -192,7 +219,11 @@ export function useOverlaySaveController({
   }, [clearQueuedOverlaySave, emitOverlayChange, pendingOverlayHistoryRef]);
 
   const queueOverlaySave = useCallback((options: OverlayChangeOptions = {}) => {
-    pendingOverlayHistoryRef.current = mergePendingOverlaySave(pendingOverlayHistoryRef.current, options);
+    const historyGroup = options.historyGroup ?? dragHistoryGroup();
+    pendingOverlayHistoryRef.current = mergePendingOverlaySave(
+      pendingOverlayHistoryRef.current,
+      historyGroup ? { ...options, historyGroup } : options,
+    );
     if (saveTimeoutRef.current) {
       window.clearTimeout(saveTimeoutRef.current);
     }
@@ -206,7 +237,28 @@ export function useOverlaySaveController({
         ...(pending?.historyGroup ? { historyGroup: pending.historyGroup } : {}),
       });
     }, 250);
-  }, [emitOverlayChange, pendingOverlayHistoryRef, saveTimeoutRef]);
+  }, [dragHistoryGroup, emitOverlayChange, pendingOverlayHistoryRef, saveTimeoutRef]);
+
+  /**
+   * After a drag, the save that writes its end. Without it, the group of a drag that ended
+   * where it was last saved would go on to the next edit, which then could not be undone by itself.
+   */
+  const renderedShapeDrag = getShapeDragStart(mode);
+  useLayoutEffect(() => {
+    if (!renderedShapeDrag && dragHistoryRef.current && !getShapeDrag()) {
+      queueOverlaySave();
+    }
+  }, [getShapeDrag, queueOverlaySave, renderedShapeDrag]);
+
+  /**
+   * As a drag starts, what is still queued from before it (a move, the end of the last drag) is written as it is,
+   * before the drag changes anything. Queued with the drag, it would take the drag's group and be undone with it.
+   */
+  useLayoutEffect(() => {
+    if (renderedShapeDrag && dragHistoryRef.current?.drag !== renderedShapeDrag) {
+      flushOverlayChange();
+    }
+  }, [flushOverlayChange, renderedShapeDrag]);
 
   const queueDirtyImageCropSave = useCallback(() => {
     if (imageCropDirtyRef.current) {

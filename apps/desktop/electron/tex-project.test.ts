@@ -124,7 +124,8 @@ describe("the document macros in an editable TeX project", () => {
 
   it("declares every macro when the whole material is exported, used or not, and keeps the calls", async () => {
     const files = await project([[raw`v=\speed{3}{m}`, "\\blankbox{% memo\n\\answer}"]]);
-    expect(declared(files.get("main.tex")!)).toEqual(["answer", "answer@key", "answer@unit", "unit", "speed", "blankbox", "first", "nested", "hole"]);
+    // Not \answer@key nor \answer@unit: LaTeX reads a name only up to the @, and would stop at the declaration.
+    expect(declared(files.get("main.tex")!)).toEqual(["answer", "unit", "speed", "blankbox", "first", "nested", "hole"]);
     expect(files.get("main.tex")).toContain(raw`\newcommand{\SigmaUseranswer}[0]{8675309}`);
     expect(files.get("pages/page-001.tex")).toContain(raw`{\(\displaystyle v=\SigmaUserspeed{3}{m}\)}`);
     expect(files.get("formulas/page-1-formula-2.tex")).toContain("Original source:\n% \\blankbox{% memo\n% \\answer}\n");
