@@ -173,6 +173,12 @@ CSS・フォント・画像の扱いも本番設定を通します。`dist` は�
 Pull Requestとmainへのpushでは [Checks](.github/workflows/checks.yml) が基本チェックと公開パッケージの
 ビルド・契約テストを実行します。`Required CI` は必須jobすべての成功を確認し、失敗・キャンセル・skip・結果の欠落では失敗します。
 mainのマージ条件には、この集約checkと個別の必須checkを指定します。最新mainを含む変更でCIを通し、管理者・Botの迂回は許可しません。
+GitHubのmacOSランナーは台数が少なく遅いため、通常のPRではmacOSのjob (B4 three-column PDF・File locking・
+SIGMA AI packaged runtimeのmac・User journeys のmacOS分) を実行しません。LinuxとWindowsのjobは常に実行します。
+macOSのjobは、mainへのpush、統合PR (headブランチが `Atsu-Taiyo/integrate-` で始まるもの)、ラベル `full-ci` を付けたPR、
+リリースや手動実行 (`workflow_call`・`workflow_dispatch`) で実行します。版を上げるPRやmacOSでの確認が要る変更には `full-ci` を付けてください。
+開いているPRに後からラベルを付けたときは、次のpushかChecksの「Re-run all jobs」でmacOSのjobが走ります。`Required CI` は、この規則でskipしたmacOSのjobだけを成功として扱い、
+実行したmacOSのjobの失敗・キャンセルでは失敗します。
 保存ロックはmacOS・Windows・Linuxの別jobで実プロセスの競合・終了を検査し、
 配布に使うElectronでもネイティブ依存を読み込みます。手元では
 `pnpm --filter @sigma-studio/desktop run test file-lock`で対象テストを実行できます。

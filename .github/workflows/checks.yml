@@ -1,9 +1,15 @@
 name: Checks
 
 on:
+  # No `labeled` trigger: a PR opened with a label would start two runs for one commit, and the
+  # cancelled one leaves matrix checks that later runs never replace. ci-scope reads the PR's
+  # current labels instead, so re-running the jobs after adding full-ci picks it up.
   pull_request:
   push:
     branches: [main]
+  # A release, or a manual run, gets the full set (see ci-scope).
+  workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,7 +22,7 @@ jobs:
   required-ci:
     name: Required CI
     if: ${{ always() }}
-    needs: [selection-proof, desktop, dependency-security, electron-smoke, electron-smoke-required, public-packages, file-lock, pdf-parity, cli-pdf, windows-pocket-tex, user-journeys, sigma-ai-package, tex-export-lualatex, shared-sync-model]
+    needs: [ci-scope, selection-proof, desktop, dependency-security, electron-smoke, electron-smoke-required, public-packages, file-lock, file-lock-macos, pdf-parity, cli-pdf, windows-pocket-tex, user-journeys, sigma-ai-package, tex-export-lualatex, shared-sync-model]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -26,8 +32,15 @@ jobs:
         run: |
           node <<'NODE'
           const results = JSON.parse(process.env.REQUIRED_CI_RESULTS ?? "{}");
-          const required = ["selection-proof", "desktop", "dependency-security", "electron-smoke", "electron-smoke-required", "public-packages", "file-lock", "pdf-parity", "cli-pdf", "windows-pocket-tex", "user-journeys", "sigma-ai-package", "tex-export-lualatex", "shared-sync-model"];
-          const incomplete = required.filter((name) => results[name]?.result !== "success");
+          const required = ["ci-scope", "selection-proof", "desktop", "dependency-security", "electron-smoke", "electron-smoke-required", "public-packages", "file-lock", "file-lock-macos", "pdf-parity", "cli-pdf", "windows-pocket-tex", "user-journeys", "sigma-ai-package", "tex-export-lualatex", "shared-sync-model"];
+          // macOS-only jobs may be skipped only when ci-scope chose the ordinary set; one that ran must succeed.
+          const full = results["ci-scope"]?.outputs?.full === "true";
+          const macOnly = ["file-lock-macos"];
+          const incomplete = required.filter((name) => {
+            const result = results[name]?.result;
+            if (result === "success") return false;
+            return !(macOnly.includes(name) && result === "skipped" && results["ci-scope"]?.result === "success" && !full);
+          });
           if (incomplete.length > 0) {
             for (const name of incomplete) {
               console.error(`${name}: ${results[name]?.result ?? "missing"}`);
@@ -36,6 +49,26 @@ jobs:
           }
           console.log("All mandatory CI jobs succeeded.");
           NODE
+
+  # GitHub-hosted macOS runners are few and slow, so ordinary PRs skip the macOS legs. They run on
+  # pushes to main, integration PRs (head Atsu-Taiyo/integrate-*), PRs labelled full-ci, and on
+  # release or manual runs. CONTRIBUTING.md documents the rule.
+  ci-scope:
+    name: CI scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+    steps:
+      - id: scope
+        env:
+          FULL: ${{ github.event_name != 'pull_request' || startsWith(github.head_ref, 'Atsu-Taiyo/integrate-') || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$FULL" != true ] && gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" --jq '.[].name' | grep -qx full-ci; then FULL=true; fi
+          echo "full=$FULL" >> "$GITHUB_OUTPUT"
+          if [ "$FULL" = true ]; then echo "Full set: macOS jobs run."; else echo "Ordinary PR: macOS jobs are skipped (add the full-ci label to run them)."; fi
 
   # Announces drift early; release.yml is what stops it. Forks have no secret, so they are skipped.
   sharing-server:
@@ -158,10 +191,11 @@ jobs:
 
   pdf-parity:
     name: B4 three-column PDF (${{ matrix.os }})
+    needs: ci-scope
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.ci-scope.outputs.full == 'true' && '["windows-latest","macos-latest"]' || '["windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     env:
@@ -289,10 +323,11 @@ jobs:
   # extra OS packages, so this job is not exposed to the slow Ubuntu downloads of #305.
   user-journeys:
     name: User journeys (${{ matrix.os }})
+    needs: ci-scope
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: ${{ fromJSON(needs.ci-scope.outputs.full == 'true' && '["macos-latest","windows-latest"]' || '["windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
@@ -381,13 +416,11 @@ jobs:
 
   sigma-ai-package:
     name: SIGMA AI packaged runtime (${{ matrix.target }} ${{ matrix.arch }})
+    needs: ci-scope
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: macos-latest, target: mac, arch: arm64 }
-          - { os: macos-latest, target: mac, arch: x64 }
-          - { os: windows-latest, target: win, arch: x64 }
+        include: ${{ fromJSON(needs.ci-scope.outputs.full == 'true' && '[{"os":"macos-latest","target":"mac","arch":"arm64"},{"os":"macos-latest","target":"mac","arch":"x64"},{"os":"windows-latest","target":"win","arch":"x64"}]' || '[{"os":"windows-latest","target":"win","arch":"x64"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -707,8 +740,33 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+          cache: pnpm
+      - run: node scripts/check-desktop-runtime-lock.mjs
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lockfile:check
+      - name: Verify ownership and real process recovery
+        run: pnpm --filter @sigma-studio/desktop run test file-lock
+      - name: Load the native lock in the shipped Electron runtime
+        run: pnpm --filter @sigma-studio/desktop exec cross-env ELECTRON_RUN_AS_NODE=1 electron scripts/check-native-lock.cjs
+
+  # Its own job, not a matrix leg: the ruleset requires this check by name, and a job skipped by its
+  # condition still reports that name as passed.
+  file-lock-macos:
+    name: File locking (macos-latest)
+    needs: ci-scope
+    if: ${{ needs.ci-scope.outputs.full == 'true' }}
+    runs-on: macos-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
