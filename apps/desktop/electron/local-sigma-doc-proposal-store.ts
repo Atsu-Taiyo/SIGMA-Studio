@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { mkdirSync, watch, type FSWatcher, type WatchEventType } from "node:fs";
+import { mkdirSync, statSync, watch, type FSWatcher, type WatchEventType } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { hasSharedBinding } from "./collaboration/local-bridge";
@@ -156,6 +156,10 @@ const INDEX_META_READ_CONCURRENCY = 8;
 const WATCH_DEBOUNCE_MS = 20;
 const DEFAULT_WATCH_RETRY_BASE_MS = 250;
 const DEFAULT_WATCH_MAX_RETRIES = 3;
+// fs.watch can report seconds late, or not at all, while fseventsd is busy. Every proposal
+// write and delete is a rename or unlink in proposalsDir, which changes the folder's mtime,
+// so one stat of the folder a second finds what the watcher missed, within two seconds.
+const DEFAULT_CHANGE_POLL_MS = 1000;
 export const MAX_MCP_PROPOSAL_FILE_BYTES = 16 * 1024 * 1024;
 
 // LocalMcpEditProposalStore はMCP tool呼び出しごとに生成されることがあるため、instance内の
@@ -189,6 +193,7 @@ export interface LocalMcpEditProposalStoreOptions {
   ) => FSWatcher;
   watchRetryBaseMs?: number;
   watchMaxRetries?: number;
+  changePollMs?: number;
 }
 
 export class LocalMcpEditProposalStore {
@@ -199,6 +204,13 @@ export class LocalMcpEditProposalStore {
   private readonly watchFactory: NonNullable<LocalMcpEditProposalStoreOptions["watchFactory"]>;
   private readonly watchRetryBaseMs: number;
   private readonly watchMaxRetries: number;
+  private readonly changePollMs: number;
+  private changePollTimer: NodeJS.Timeout | null = null;
+  private changePollRunning = false;
+  /** proposalsDir as of the last change event the listeners were sent. */
+  private reportedDirSignature: string | null = null;
+  /** A change the poll saw that no event has covered yet. The watcher gets one interval to report it. */
+  private unreportedDirSignature: string | null = null;
   private watchTimer: NodeJS.Timeout | null = null;
   private watchRetryTimer: NodeJS.Timeout | null = null;
   private watcher: FSWatcher | null = null;
@@ -233,6 +245,7 @@ export class LocalMcpEditProposalStore {
     this.watchFactory = options.watchFactory ?? watch;
     this.watchRetryBaseMs = options.watchRetryBaseMs ?? DEFAULT_WATCH_RETRY_BASE_MS;
     this.watchMaxRetries = options.watchMaxRetries ?? DEFAULT_WATCH_MAX_RETRIES;
+    this.changePollMs = options.changePollMs ?? DEFAULT_CHANGE_POLL_MS;
   }
 
   getProposalsDir(): string {
@@ -1650,6 +1663,7 @@ export class LocalMcpEditProposalStore {
     this.ensureBaseDirsSync();
     this.watchListeners.add(onChange);
     this.ensureWatcher();
+    this.ensureChangePoll();
 
     return () => {
       this.watchListeners.delete(onChange);
@@ -1660,8 +1674,53 @@ export class LocalMcpEditProposalStore {
           clearTimeout(this.watchRetryTimer);
           this.watchRetryTimer = null;
         }
+        if (this.changePollTimer) {
+          clearInterval(this.changePollTimer);
+          this.changePollTimer = null;
+          this.unreportedDirSignature = null;
+        }
       }
     };
+  }
+
+  private ensureChangePoll(): void {
+    if (this.changePollTimer) {
+      return;
+    }
+    this.reportedDirSignature = readDirSignatureSync(this.proposalsDir);
+    this.changePollTimer = setInterval(() => {
+      void this.reportMissedChange();
+    }, this.changePollMs);
+    this.changePollTimer.unref?.();
+  }
+
+  /** Sends one change event when proposalsDir changed after the last event, whatever the watcher did. */
+  private async reportMissedChange(): Promise<void> {
+    if (this.changePollRunning) {
+      return;
+    }
+    this.changePollRunning = true;
+    try {
+      const signature = await readDirSignature(this.proposalsDir);
+      if (signature === this.reportedDirSignature || this.watchListeners.size === 0) {
+        this.unreportedDirSignature = null;
+        return;
+      }
+      if (this.unreportedDirSignature === null) {
+        this.unreportedDirSignature = signature;
+        return;
+      }
+      this.unreportedDirSignature = null;
+      this.reportedDirSignature = signature;
+      this.indexDirty = true;
+      this.indexInvalidationVersion += 1;
+      const event: LocalMcpEditProposalChangeEvent = { type: "mcpProposal", change: "changed", timestamp: Date.now() };
+      for (const listener of this.watchListeners) {
+        listener(event);
+      }
+    } finally {
+      this.changePollRunning = false;
+    }
   }
 
   private async ensureBaseDirs(): Promise<void> {
@@ -1856,6 +1915,8 @@ export class LocalMcpEditProposalStore {
             for (const id of proposalIds) {
               this.ownWatchSuppressions.delete(id);
             }
+            // Read before the event: listeners reload after it, so they see everything up to this signature.
+            this.reportedDirSignature = await readDirSignature(this.proposalsDir);
 
             const eventProposalId = proposalIds.length === 1 && !hasUnknownChange
               ? proposalIds[0]
@@ -1885,6 +1946,7 @@ export class LocalMcpEditProposalStore {
       this.indexInvalidationVersion += 1;
       void (async () => {
         await this.refreshIndex();
+        this.reportedDirSignature = await readDirSignature(this.proposalsDir);
         const timestamp = Date.now();
         for (const listener of this.watchListeners) {
           listener({ type: "mcpProposal", change: "changed", timestamp });
@@ -2225,6 +2287,22 @@ export class LocalMcpEditProposalStore {
     this.indexCache.delete(proposalId);
     await this.invalidateIndex(proposalId);
   }
+}
+
+function dirSignature(stat: { ino: bigint; mtimeNs: bigint } | null): string {
+  return stat ? `${stat.ino}:${stat.mtimeNs}` : "missing";
+}
+
+function readDirSignatureSync(dir: string): string {
+  try {
+    return dirSignature(statSync(dir, { bigint: true }));
+  } catch {
+    return dirSignature(null);
+  }
+}
+
+async function readDirSignature(dir: string): Promise<string> {
+  return dirSignature(await fs.stat(dir, { bigint: true }).catch(() => null));
 }
 
 function parseAppliedDocumentDiff(value: unknown): AiAppliedDocumentDiff | null {
