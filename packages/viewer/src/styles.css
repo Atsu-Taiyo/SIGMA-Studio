@@ -191,6 +191,11 @@
 
 /* --- ここまで上書き --- */
 
+/* 未記入の数式の欄 (paged-render と同じ) */
+.sigma-viewer .sigma-math-empty-slot {
+  visibility: hidden;
+}
+
 /* running region の殻と本文タイポグラフィは document-surface.css の
    .text-flow-shell / .text-flow-editor が供給する (本文と同じ静的レンダラに統合済み)。 */
 

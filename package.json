@@ -1,9 +1,9 @@
 {
   "name": "sigma-studio-workspace",
-  "version": "0.554.0",
+  "version": "0.555.0",
   "private": true,
   "scripts": {
-    "postinstall": "node scripts/patch-http-cache-semantics.mjs",
+    "postinstall": "node scripts/patch-http-cache-semantics.mjs && node scripts/patch-mathlive.mjs",
     "dev": "pnpm --filter @sigma-studio/desktop run dev",
     "build": "pnpm --filter @sigma-studio/desktop run build",
     "web:build": "node scripts/build-web.mjs",

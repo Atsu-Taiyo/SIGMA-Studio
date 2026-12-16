@@ -148,6 +148,12 @@ export function useOverlayKeyboardController({
       }
 
       if (isSnapDisableKey(event.key)) {
+        // Space before pointerdown would scroll the page under the drag origin.
+        if ((selectedIdsRef.current.length || currentMode.tool.kind === "insert")
+          && !isTextInputTarget(event.target) && !activeTextEditorRef.current?.isFocused
+          && !keyboardTarget?.closest("button, [role='button'], [role='switch'], [role='menuitem']")) {
+          event.preventDefault();
+        }
         snapDisabledRef.current = true;
         if (isInteractionMode(currentMode)) {
           event.preventDefault();

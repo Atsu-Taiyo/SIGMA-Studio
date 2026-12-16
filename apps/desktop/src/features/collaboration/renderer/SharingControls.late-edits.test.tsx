@@ -67,12 +67,8 @@ it.each([
     await act(async () => root.render(<SharingControls context={{ fileId: "file", document: seed, getDocument: () => current, flush: async () => ({ ok: true }) }} info={info} refresh={async () => {}} />));
     await press("共有");
     await press("共有を開始");
-    if (chemistry) {
-      await vi.waitFor(() => expect(document.querySelector("[role=alert]")?.textContent).toContain("共有サーバーがまだ化学構造式に対応していない"));
-      expect(textOf(server.project().content)).toEqual(["一", "二"]);
-      return;
-    }
     await vi.waitFor(() => expect(textOf(server.project().content)).toEqual(["一", "二", "三"]));
+    if (chemistry) expect(server.project().pageLayout).toMatchObject({ overlay: { overlaySnapshot: { shapes: [methanol] } } });
     expect(document.querySelector("[role=alert]")).toBeNull();
   } finally {
     await act(async () => root.unmount());

@@ -29,11 +29,19 @@ export function extractTexPageRuns(): TexPageRun[] {
   const ignore = "svg, math, script, style, button, .overlay-canvas, [data-overlay-shape-id], [data-shape-id]";
   // Hit-testing includes ancestor overflow and the clip-path of a continued column/box.
   const onPage = (rect: DOMRect, owner: Element) => {
-    const left = Math.max(rect.left, paper.left, 0);
-    const right = Math.min(rect.right, paper.right, innerWidth);
-    const top = Math.max(rect.top, paper.top, 0);
-    const bottom = Math.min(rect.bottom, paper.bottom, innerHeight);
-    return right > left && bottom > top && document.elementsFromPoint((left + right) / 2, (top + bottom) / 2).includes(owner);
+    const left = Math.max(rect.left, paper.left);
+    const right = Math.min(rect.right, paper.right);
+    const top = Math.max(rect.top, paper.top);
+    const bottom = Math.min(rect.bottom, paper.bottom);
+    if (right <= left || bottom <= top) return false;
+    const x = (left + right) / 2, y = (top + bottom) / 2;
+    if (x >= 0 && x < innerWidth && y >= 0 && y < innerHeight) return document.elementsFromPoint(x, y).includes(owner);
+    // Windows keeps the window within the screen, which may be shorter than the paper. The rects stay those
+    // measured before scrolling the point into view.
+    scrollTo({ left: Math.max(0, x - innerWidth / 2), top: Math.max(0, y - innerHeight / 2), behavior: "instant" });
+    const hit = document.elementsFromPoint(x - scrollX, y - scrollY).includes(owner);
+    scrollTo({ left: 0, top: 0, behavior: "instant" });
+    return hit;
   };
   function record(kind: TexPageRun["kind"], source: string, rect: DOMRect, baseline: number, owner: Element) {
     const style = getComputedStyle(owner);

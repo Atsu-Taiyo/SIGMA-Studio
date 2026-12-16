@@ -85,7 +85,7 @@
   },
   "src/app/styles/math-and-comments.css": {
     "design-system/color-token": {
-      "count": 157
+      "count": 155
     },
     "design-system/font-size-scale": {
       "count": 16
@@ -97,7 +97,7 @@
       "count": 19
     },
     "design-system/spacing-token": {
-      "count": 79
+      "count": 77
     },
     "design-system/z-index-token": {
       "count": 10

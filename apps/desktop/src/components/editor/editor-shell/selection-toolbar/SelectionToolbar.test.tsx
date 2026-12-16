@@ -217,9 +217,10 @@ describe("ShapeSelectionTools", () => {
     expect(render(<ShapeSelectionTools shape={{ ...shapeBinding([rect, arrow]), exportPdf: undefined }} text={text} />)).not.toContain("PDFを書き出し");
   });
 
-  it("shows only the unlock button for a locked selection", () => {
+  it("shows only the unlock button and the 「…」 menu for a locked selection", () => {
     const html = render(<ShapeSelectionTools shape={shapeBinding([rect], { locked: true, canStyleFill: true })} text={text} />);
     expect(html).toContain("ロック解除");
+    expect(html).toContain('aria-label="その他"');
     expect(html).not.toContain('aria-label="内部塗りつぶし"');
   });
 

@@ -14,7 +14,6 @@ export const chrome = {
     cancel: "Cancel", open: "Confirm and open", openExternal: "Confirm and open in external app",
   },
   collaboration: {
-    chemicalStructureUnsupported: "The sharing server does not yet support chemical structures. The change was cancelled.",
     agentTokens: {
       title: "Agent tokens",
       description: "Manage the tokens that let bots access your shared materials.",

@@ -347,6 +347,25 @@ export function getGraphFillPickShapeId(mode: OverlayInteractionMode): OverlaySh
   return mode.id === "overlay.graphFillPicking" ? mode.shapeId : null;
 }
 
+/**
+ * What a drag that changes shapes while it runs (resize, rotate, a point, an image crop) started from: the same
+ * object for the whole drag, also in the copy of the mode the render keeps. Null for any other mode. The layer saves
+ * on its way when the pointer rests, and those saves are one step of undo with the rest of the drag.
+ */
+export function getShapeDragStart(mode: OverlayInteractionMode): object | null {
+  switch (mode.id) {
+    case "overlay.resize":
+    case "overlay.rotate":
+      return mode.shapes;
+    case "overlay.point":
+    case "overlay.imageCropResize":
+    case "overlay.imageCropPan":
+      return mode.shape;
+    default:
+      return null;
+  }
+}
+
 export function isInteractionMode(mode: OverlayInteractionMode): mode is Extract<
   OverlayInteractionMode,
   | { id: "overlay.move" }
