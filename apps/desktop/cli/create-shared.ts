@@ -21,6 +21,7 @@ import { hasUnknownFigures } from "@/lib/figure-compatibility";
 import { createTranslator } from "@/lib/i18n";
 import { assertNothingLost } from "./document-loss";
 import { describeFailure } from "./server-failure";
+import { guardStorageWrite, probeStorageWrite, StorageWriteError, storageWriteFailure } from "./storage";
 
 const title = z.string().trim().min(1).refine(value => Array.from(value).length <= 240);
 const common = { title, parentId: z.uuid().nullish(), operationId: z.uuid().optional() };
@@ -87,7 +88,8 @@ export async function createShared(client: AgentClient, identity: AgentIdentity,
   }
   const request = createHash("sha256").update(stableValue({ kind, title, parentId, source: doc ? sigmaDocumentContentFingerprint(doc) : null })).digest("hex");
   const directory = path.join(profile, "creation");
-  await mkdir(directory, { recursive: true, mode: 0o700 });
+  await guardStorageWrite({ phase: "local-prepare", remoteOutcome: "not-attempted" }, () =>
+    mkdir(directory, { recursive: true, mode: 0o700 }));
   const file = path.join(directory, (operationId ?? request) + ".json");
   // Waiting for the lock, for a reply and for the images to be sent takes time, in which the server can be
   // deployed again or the grant withdrawn. So this runs right before each reservation, and again before the material.
@@ -103,9 +105,18 @@ export async function createShared(client: AgentClient, identity: AgentIdentity,
       request, operationId: operationId ?? randomUUID(), blank: kind === "document" && !doc ? createBlankDocument(title) : undefined,
     } : journal.parse(JSON.parse(raw));
     if (intent.request !== request) throw invalid("この操作 ID は別の作成に使われています。前回の内容を確認してください。");
-    if (raw === null) await durableWrite(file, JSON.stringify(intent));
+    if (raw === null) {
+      await guardStorageWrite({ phase: "local-write", remoteOutcome: "not-attempted" }, () =>
+        durableWrite(file, JSON.stringify(intent)));
+    }
+    // A real same-volume durable write before every remote creation; retries rewrite the same operation's probe.
+    const probe = () => probeStorageWrite(directory, intent.operationId, {
+      phase: "local-prepare",
+      remoteOutcome: "not-attempted",
+    });
     if (kind === "folder") {
       await confirm();
+      await probe();
       const value = await client.json("/catalog/nodes", 65536, { operationId: intent.operationId, parentId, kind, name: title });
       const result = receipt.extend({ sharedDocumentId: z.null(), state: z.literal("active") }).parse(value);
       return { ...result, operationId: intent.operationId };
@@ -132,12 +143,14 @@ export async function createShared(client: AgentClient, identity: AgentIdentity,
       try {
         const id = intent.operationId;
         await confirm();
+        await probe();
         const reserved = receipt.parse(await client.json("/documents", 65536, { operationId: id, title, parentId }));
         const fileId = reserved.sharedDocumentId;
         if (reserved.state === "initializing") {
           const route = `/documents/${fileId}`;
           for (const [assetId, image] of images) await client.uploadAsset(fileId, assetId, image);
           await confirm();
+          await probe();
           z.object({ seq: z.literal(0) }).parse(await client.json(`${route}/initialize`, 65536, { operationId: id, document }));
         }
         return { nodeId: reserved.nodeId, fileId, sharedDocumentId: fileId, state: "active", operationId: id };
@@ -145,11 +158,14 @@ export async function createShared(client: AgentClient, identity: AgentIdentity,
         // Only the server can establish that no material could have been committed with the previous ID.
         if (attempt || !(error instanceof CollaborationHttpError && error.status === 410 && error.message === "CREATION_EXPIRED")) throw error;
         intent.operationId = randomUUID();
-        await durableWrite(file, JSON.stringify(intent));
+        await guardStorageWrite({ phase: "local-record-after-remote", remoteOutcome: "not-applied" }, () =>
+          durableWrite(file, JSON.stringify(intent)));
       }
     }
   } catch (error) {
-    if (error instanceof AgentCliError || error instanceof CollaborationHttpError) throw error;
+    if (error instanceof AgentCliError || error instanceof CollaborationHttpError || error instanceof StorageWriteError) throw error;
+    const storageFailure = storageWriteFailure(error);
+    if (storageFailure) throw new StorageWriteError(storageFailure);
     throw new AgentCliError("CREATION_UNCONFIRMED", "共有先の作成結果を確認できませんでした。", again);
   } finally { await lock.release(); }
 }
