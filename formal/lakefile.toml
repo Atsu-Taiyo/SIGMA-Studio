@@ -1,0 +1,8 @@
+name = "selection"
+defaultTargets = ["Selection"]
+
+[leanOptions]
+warningAsError = true
+
+[[lean_lib]]
+name = "Selection"

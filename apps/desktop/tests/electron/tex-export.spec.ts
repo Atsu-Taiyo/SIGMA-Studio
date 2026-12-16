@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { waitForPagedSurfaceSettled } from "../e2e/paged-surface";
+import { chargedStructures } from "../helpers/charged-structures";
+import { inspectPdf } from "./pdf-parity-metrics";
 import { methanol } from "../helpers/chemistry";
 import JSZip from "jszip";
 import { PDFDocument } from "pdf-lib";
@@ -136,7 +138,7 @@ test("exports editable Japanese and math at the settled locations on both B4 pag
   const material = structuredClone(twoPageMaterial);
   material.pageLayout!.overlay!.overlaySnapshot!.shapes.push({
     ...methanol, anchor: { type: "block", blockId: "first", dx: 180, dy: 90 },
-  });
+  }, ...chargedStructures("first"));
   const { app, page, fileId, close } = await openMaterial(material, "formula");
   try {
     const output = testInfo.outputPath("lesson.zip");
@@ -163,10 +165,55 @@ test("exports editable Japanese and math at the settled locations on both B4 pag
     expect(await textPages(await zip.file("reference.pdf")!.async("uint8array"))).toEqual(await textPages(Uint8Array.from(readFileSync(pdfOutput))));
     const artwork = await textPages(await zip.file("artwork.pdf")!.async("uint8array"));
     expect(joined(artwork.flat())).not.toMatch(/面積|次の問題/);
-    expect(joined(artwork[0]).replace(/\s/gu, "")).toContain("H3COH");
+    const labels = joined(artwork[0]).replace(/\s/gu, "");
+    expect(labels).toContain("H3COH");
+    expect(labels).toContain("NHHHH+");
+    expect(labels).toContain("OH−");
+    // The ions are below the body text. Compare the pixels too, including non-text electron dots.
+    const ionPixels = async (bytes: Uint8Array) => {
+      const { pages } = await inspectPdf(bytes, { renderPageIndices: [0] });
+      const { width, rgba } = pages[0].image!;
+      return Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength).subarray(width * 4 * 300, width * 4 * 600);
+    };
+    const printed = await ionPixels(readFileSync(pdfOutput));
+    expect(printed.some(channel => channel < 128)).toBe(true);
+    expect(printed.equals(await ionPixels(await zip.file("artwork.pdf")!.async("uint8array")))).toBe(true);
     expect(first).not.toContain("H3COH");
     expect((await page.evaluate(id => window.desktopAPI!.storage.loadDocument(id), fileId))!.content).toEqual(twoPageMaterial.content);
     expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
+  } finally {
+    await close();
+  }
+});
+
+test("exports the whole page as editable text also from an export window shorter than the paper", async ({}, testInfo) => {
+  const material = structuredClone(twoPageMaterial);
+  material.content = Array.from({ length: 40 }, (_, index) => ({
+    id: `line-${index + 1}`, type: "paragraph" as const, children: [
+      { type: "text" as const, text: `行${index + 1}の文です。` },
+      { type: "mathInline" as const, id: `math-${index + 1}`, display: "inline" as const, tex: `x_{${index + 1}}` },
+    ],
+  }));
+  material.pageLayout!.overlay!.overlaySnapshot!.shapes = [];
+  const { app, page, close } = await openMaterial(material, "math-1");
+  try {
+    // Windows keeps a window within the screen, also the hidden one the export prints from (item 421).
+    await app.evaluate(({ app: electronApp }) => {
+      electronApp.on("browser-window-created", (_event, window) => window.setContentSize(window.getContentSize()[0], 300));
+    });
+    const output = testInfo.outputPath("lines.zip");
+    await exportFile(app, page, "TeX", output);
+    const zip = await JSZip.loadAsync(readFileSync(output));
+    const reference = await textPages(await zip.file("reference.pdf")!.async("uint8array"));
+    const lines = joined(reference[0]).match(/行\d+/gu) ?? [];
+    // The page reaches well below the 300 px of the window.
+    expect(lines.length).toBeGreaterThan(15);
+    const first = await zip.file("pages/page-001.tex")!.async("string");
+    for (const line of lines) {
+      expect(first).toContain(`${line}の文です。`);
+      expect(first).toContain(`x_{${line.slice(1)}}`);
+    }
+    expect(joined((await textPages(await zip.file("artwork.pdf")!.async("uint8array")))[0])).not.toMatch(/行\d/u);
   } finally {
     await close();
   }

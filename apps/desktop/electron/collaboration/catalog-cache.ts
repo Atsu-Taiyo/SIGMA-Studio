@@ -19,6 +19,11 @@ export interface CatalogMapping {
   folderId?: string | null;
   bodyCached: boolean;
   docId?: string;
+  /**
+   * When this device last saw the content change (ISO): its own edit, or one received while the material was open.
+   * The server's catalog does not move for edits, so the list takes the later of the two (`catalogDates`).
+   */
+  editedAt?: string;
 }
 export interface ShareSourceItem {
   key: string;
@@ -237,7 +242,7 @@ export class CatalogCache {
       } else {
         const mapping = this.data.mappings[node.id];
         const prior = local.files.find(f => f.fileId === id);
-        files.push({ ...prior, fileId: id, ...location, docId: mapping?.docId ?? "", title: node.name, revision: prior?.revision ?? 1, ...catalogDates(node, prior), sharing } satisfies DocumentMetadata);
+        files.push({ ...prior, fileId: id, ...location, docId: mapping?.docId ?? "", title: node.name, revision: prior?.revision ?? 1, ...catalogDates(node, prior, mapping?.editedAt), sharing } satisfies DocumentMetadata);
       }
     }
     if (hasSharedItems) workspaces.push({ id: SHARED_ITEMS_WORKSPACE_ID, name: createCurrentLocaleTranslator("workspace")("sharedItems"), createdAt: stamp, updatedAt: stamp });
@@ -256,14 +261,17 @@ export function localTargetKey(target: LocalSharingTarget): string {
   return target.kind === "document" ? `document:${target.fileId}` : target.kind === "folder" ? `folder:${target.workspaceId}:${target.folderId}` : `workspace:${target.workspaceId}`;
 }
 
-/** Use only metadata already in the catalog/local ledger; never fetch document bodies for dates. */
-function catalogDates(node: CatalogNode, local?: { createdAt: string; updatedAt: string }): { createdAt: string; updatedAt: string } {
+/**
+ * Use only metadata already in the catalog/local ledger and the time this device saw the content change (`editedAt`);
+ * never fetch document bodies for dates.
+ */
+function catalogDates(node: CatalogNode, local?: { createdAt: string; updatedAt: string }, editedAt?: string): { createdAt: string; updatedAt: string } {
   const valid = (value: unknown): value is string => {
     // Older caches may predate validation of these optional server fields.
     const time = typeof value === "string" ? Date.parse(value) : Number.NaN;
     return Number.isFinite(time) && time !== 0;
   };
-  const updates = [node.updatedAt, local?.updatedAt].filter(valid);
+  const updates = [node.updatedAt, local?.updatedAt, editedAt].filter(valid);
   const createdAt = [local?.createdAt, node.createdAt].find(valid);
   // A local copy can be stale, while a local edit can be newer than the catalog.
   // Compare instants (including time-zone offsets), not ISO text.

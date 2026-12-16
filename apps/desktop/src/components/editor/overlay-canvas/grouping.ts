@@ -202,6 +202,15 @@ export function getSelectedShapesForClipboard(shapes: OverlayShape[], selectedId
   return getShapesInVisualStackOrder(shapes).filter((shape) => selectedIdSet.has(shape.id));
 }
 
+/** A numeric move must never detach a locked member from its group. */
+export function canPlaceSelection(shapes: OverlayShape[], selection: OverlayShape[], lockedIds: ReadonlySet<OverlayShapeId>) {
+  const members = selection.some(isOverlayGroupShape)
+    ? getSelectedShapesForClipboard(shapes, selection.map(({ id }) => id))
+    : selection;
+  return members.length > 0 && members.every((shape) => !isShapeLockedInTree(shapes, shape)
+    && !isShapeEditPolicyLockedInTree(shapes, shape, lockedIds));
+}
+
 export function getUnlockedTransformShapes(
   shapes: OverlayShape[],
   selectedIds: OverlayShapeId[],

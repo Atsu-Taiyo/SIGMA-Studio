@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { MeasuredBlock } from "./anchor";
 import { createResolvedOverlayView } from "./view-cache";
-import { mergeOverlaySnapshot, type PageOverlay } from "@/features/document";
+import { DocumentHistoryController, mergeOverlaySnapshot, type PageOverlay } from "@/features/document";
 import { createGraph3DSpecPreset } from "@/features/drawing";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createTranslator } from "@/lib/i18n";
@@ -31,9 +31,9 @@ function harness(preservedShapeIds?: ReadonlySet<string>, blocks: MeasuredBlock[
   function Harness({ source, revision = 0 }: { source: PageOverlay; revision?: number }) {
     const state = useOverlaySnapshotState({ overlay: source, canvasWidth: 800, canvasHeight: 600, documentId: "doc", externalRevision: revision, onChange: changed });
     const canvasRef = useRef<HTMLDivElement | null>(null);
-    const save = useOverlaySaveController({ ...state, graph3DPictureRequests: requests, canvasRef, syncBlockAnchors: false, getBlockAnchorScope: useCallback(() => null, []), getLastDrawnBlockRects: useCallback(() => null, []), getPreservedShapeIds: useCallback(() => preservedShapeIds, []) });
     const [mode, setMode] = useState(createInitialOverlayInteractionMode); const modeRef = useRef(mode);
     const transitionMode = useCallback((action: OverlayInteractionAction) => { modeRef.current = overlayInteractionModeReducer(modeRef.current, action); setMode(modeRef.current); }, []);
+    const save = useOverlaySaveController({ ...state, graph3DPictureRequests: requests, canvasRef, syncBlockAnchors: false, getBlockAnchorScope: useCallback(() => null, []), getLastDrawnBlockRects: useCallback(() => null, []), getPreservedShapeIds: useCallback(() => preservedShapeIds, []), modeRef, mode });
     const [selectedIds, setSelectedIds] = useState<string[]>([]); const selectedIdsRef = useRef(selectedIds);
     const [, setPreview] = useState<{ style: OverlaySelectionStylePatch; targetIds: Set<string> } | null>(null);
     const [, setAppliedSnapshotRevision] = useState(0); const [, setRegionSelection] = useState<{ documentId: string | undefined; revision: number; bounds: { x: number; y: number; w: number; h: number } } | null>(null);
@@ -101,6 +101,94 @@ describe("the picture of a 3D figure", () => {
     await act(async () => vi.advanceTimersByTime(500));
     expect(h.requests.size).toBe(0);
     expect(h.changed).toHaveBeenCalledTimes(3);
+    await act(async () => h.root.unmount());
+  });
+});
+
+describe("a drag that rests on its way (item 404)", () => {
+  const resized = (w: number, x = shape.x) => ({ ...shape, x, props: { ...shape.props, w } }) as OverlayShape;
+  const startResize = (shapes: OverlayShape[] = [shape]): OverlayInteractionAction => ({ type: "startResize", shapes, handle: "se", start: { x: 230, y: 36 }, bounds: { x: 10, y: 20, w: 220, h: 16 } });
+  async function edit(h: ReturnType<typeof harness>, next: OverlayShape[]) {
+    await act(async () => { h.current().shapesRef.current = next; h.current().setShapes(next); });
+  }
+  /** Writes the saves the way the editor does (`DocumentHistoryController`, one step per group), and undoes once. */
+  function undoOnce(h: ReturnType<typeof harness>, before: PageOverlay) {
+    const history = new DocumentHistoryController<PageOverlay, null>(10);
+    let current = before;
+    for (const [written, options] of h.changed.mock.calls) {
+      history.record({ document: current, selection: null }, options?.historyGroup ? { coalescingKey: options.historyGroup } : undefined);
+      current = written;
+    }
+    return history.undo({ document: current, selection: null })?.document;
+  }
+
+  it("is saved while it rests, and one undo takes the whole drag back", async () => {
+    const h = harness(); await h.render(overlay([shape]));
+    await act(async () => h.current().transitionMode(startResize()));
+    await edit(h, [resized(260)]);
+    // The pointer rests for a second: the layer saves the drag so far, as before.
+    await act(async () => vi.advanceTimersByTime(1000));
+    expect(h.changed).toHaveBeenCalledOnce();
+    await edit(h, [resized(300)]);
+    await act(async () => h.current().transitionMode({ type: "select" }));
+    await act(async () => vi.advanceTimersByTime(500));
+    expect(h.changed).toHaveBeenCalledTimes(2);
+    const [first, last] = h.changed.mock.calls.map(([, options]) => options?.historyGroup);
+    expect(first).toEqual(expect.any(String));
+    expect(last).toBe(first);
+    const undone = undoOnce(h, overlay([shape]));
+    expect(undone?.overlaySnapshot?.shapes).toEqual([shape]);
+
+    // The next edit is a step of its own.
+    await edit(h, [resized(300, 50)]);
+    await act(async () => vi.advanceTimersByTime(500));
+    expect(historyOptions(h.changed.mock.calls[2][1])).toEqual({ history: "record" });
+    expect(undoOnce(h, overlay([shape]))?.overlaySnapshot?.shapes).toEqual([resized(300)]);
+    await act(async () => h.root.unmount());
+  });
+
+  it("does not pass its group on when it ends where it rested", async () => {
+    const h = harness(); await h.render(overlay([shape]));
+    await act(async () => h.current().transitionMode(startResize()));
+    await edit(h, [resized(260)]);
+    await act(async () => vi.advanceTimersByTime(1000));
+    await act(async () => h.current().transitionMode({ type: "select" }));
+    await act(async () => vi.advanceTimersByTime(500));
+    expect(h.changed).toHaveBeenCalledOnce();
+    await edit(h, [resized(260, 50)]);
+    await act(async () => vi.advanceTimersByTime(500));
+    expect(historyOptions(h.changed.mock.calls[1][1])).toEqual({ history: "record" });
+    expect(undoOnce(h, overlay([shape]))?.overlaySnapshot?.shapes).toEqual([resized(260)]);
+    await act(async () => h.root.unmount());
+  });
+
+  it("leaves a move still queued as it starts out of its step", async () => {
+    const h = harness(); await h.render(overlay([shape]));
+    const moved = resized(shape.props.w as number, 50);
+    await edit(h, [moved]);
+    // The resize starts before the move's save (250ms) is written.
+    await act(async () => vi.advanceTimersByTime(50));
+    await act(async () => h.current().transitionMode(startResize([moved])));
+    await edit(h, [{ ...moved, props: { ...moved.props, w: 300 } } as OverlayShape]);
+    await act(async () => vi.advanceTimersByTime(1000));
+    await act(async () => h.current().transitionMode({ type: "select" }));
+    await act(async () => vi.advanceTimersByTime(500));
+    expect(undoOnce(h, overlay([shape]))?.overlaySnapshot?.shapes).toEqual([moved]);
+    await act(async () => h.root.unmount());
+  });
+
+  it("gives each drag its own group", async () => {
+    const h = harness(); await h.render(overlay([shape]));
+    for (const w of [260, 300]) {
+      await act(async () => h.current().transitionMode(startResize([...h.current().shapesRef.current])));
+      await edit(h, [resized(w)]);
+      await act(async () => vi.advanceTimersByTime(1000));
+      await act(async () => h.current().transitionMode({ type: "select" }));
+      await act(async () => vi.advanceTimersByTime(500));
+    }
+    const [first, second] = h.changed.mock.calls.map(([, options]) => options?.historyGroup);
+    expect(second).not.toBe(first);
+    expect(undoOnce(h, overlay([shape]))?.overlaySnapshot?.shapes).toEqual([resized(260)]);
     await act(async () => h.root.unmount());
   });
 });

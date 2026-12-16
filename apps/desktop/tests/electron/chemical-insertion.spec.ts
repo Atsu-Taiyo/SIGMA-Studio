@@ -59,7 +59,7 @@ function diagramMetrics(diagram: Locator) {
   });
 }
 
-test("chemistry picker release gate, insertion and whole-diagram editing", async ({}, info) => {
+test("chemistry picker insertion and whole-diagram editing", async ({}, info) => {
   test.setTimeout(150_000);
   const doc = chemistryParityMaterial();
   doc.metadata.title = "化学構造式";
@@ -70,11 +70,6 @@ test("chemistry picker release gate, insertion and whole-diagram editing", async
     const menu = page.getByRole("menu", { name: "挿入", exact: true });
     await expect(menu).toBeVisible();
     const entry = menu.getByRole("menuitem", { name: "構造式", exact: true });
-    if (process.env.NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW !== "1") {
-      await expect(entry).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "構造式", exact: true })).toHaveCount(0);
-      return;
-    }
     await entry.click();
     const picker = page.getByRole("dialog", { name: "化学構造式を挿入" });
     const grid = picker.locator("[data-chemical-templates]");
@@ -124,14 +119,14 @@ test("chemistry picker release gate, insertion and whole-diagram editing", async
 });
 
 test("a CLI-created material prints the chemical diagrams shown in the editor", async ({}, info) => {
-  test.skip(process.platform !== "darwin" || process.env.NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW !== "1", "Preview CLI on macOS");
+  test.skip(process.platform !== "darwin", "CLI on macOS");
   test.setTimeout(180_000);
   const cli = path.resolve(__dirname, "../../dist-cli/sigma.cjs");
   const file = info.outputPath("chemistry-cli.sigma");
   const output = info.outputPath("chemistry-cli.pdf");
   const run = (...args: string[]) => {
     const stdout = execFileSync(process.execPath, [cli, "local", ...args], {
-      encoding: "utf8", env: { ...process.env, NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW: undefined },
+      encoding: "utf8",
       timeout: 90_000, maxBuffer: 8 * 1024 * 1024,
     });
     const response = JSON.parse(stdout);
@@ -140,7 +135,7 @@ test("a CLI-created material prints the chemical diagrams shown in the editor", 
   };
   const seed = chemistryParityMaterial();
   seed.metadata.title = "構造式と電子式";
-  seed.content = [{ id: "molecules", type: "paragraph", children: [{ type: "text", text: "フェノール・アンモニウムイオン・水の電子式・臭素" }] }];
+  seed.content = [{ id: "molecules", type: "paragraph", children: [{ type: "text", text: "フェノール・アンモニウムイオン・水の電子式・臭素・イオンの電子式" }] }];
   const source = info.outputPath("seed.json");
   writeFileSync(source, JSON.stringify(seed));
   let expectedRevision = run("create", file, "--input-file", source).file.revision;
@@ -152,6 +147,7 @@ test("a CLI-created material prints the chemical diagrams shown in the editor", 
       nodes: [{ key: "a", label: "Br", x: 30, y: 30 }, { key: "b", label: "Br", x: 120, y: 30 }],
       bonds: [{ key: "ab", from: "a", to: "b", order: 1 }],
     } },
+    { templateId: "ammoniumDots", x: 120, y: 650 }, { templateId: "hydroxideDots", x: 420, y: 650 },
   ];
   for (const input of inputs) {
     expectedRevision = run("call", file, "insert_chemical_structure", "--input",

@@ -22,6 +22,7 @@ export function catalogSessionsPort(sessions: CollaborationSessions): CatalogSes
     title: id => sessions.title(id),
     retitle: (id, from, to, check) => sessions.retitle(id, from, to, check),
     onTitleChange: listener => { sessions.onTitleChange = listener; },
+    onContentChange: listener => { sessions.onContentChange = listener; },
     recoverLocked: () => sessions.recoverLocked(),
     retainLocal: id => sessions.retainLocal(id),
     restrict: allowed => sessions.restrictCatalog(allowed),
