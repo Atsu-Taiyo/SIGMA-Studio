@@ -130,14 +130,17 @@ export async function fillMissing(
       ...(fontFallbacks.length ? { fontFallbacks } : {}),
     };
   };
-  if (glyphs.every(({ drawn }) => drawn)) return { report };
+  // The same private-use code point can mean something else in another face.
+  // Keep it in the printed surface's missing-glyph report, out of the copies.
+  const candidates = glyphs.filter(({ character }) => !/\p{Private_Use}/u.test(character));
+  if (candidates.every(({ drawn }) => drawn)) return { report };
   const mapFamilies = (change: (family: string) => string | undefined) => JSON.stringify(document, (field, value: unknown) => {
     if (!/^(?:fontFamily|bodyFontFamily|titleFontFamily)$/.test(field) || !isSafeCssFontFamily(value)) return value;
     const family = resolveDocumentFontFamily(value)!;
     return bundledStacks.has(family) ? value : change(family) ?? value;
   });
   mapFamilies((family) => {
-    const found = families.has(key(family)) ? [] : glyphs.filter((glyph) => key(glyph.family) === key(family));
+    const found = families.has(key(family)) ? [] : candidates.filter((glyph) => key(glyph.family) === key(family));
     if (found.length) families.set(key(family), { stack: family, fits: family, font: "", glyphs: found, own: new Set(), copies: [] });
     return undefined;
   });

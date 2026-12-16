@@ -16,7 +16,7 @@ import {
   type PrintContentUnit,
   type PrintPaginatedColumn,
 } from "@/components/print/print-static-blocks";
-import { getLayoutSectionColumns } from "@/features/text-editing/model";
+import { getLayoutSectionColumns, migrateLegacyLayoutColumns } from "@/features/text-editing/model";
 import {
   HeadingNumberingProvider,
 } from "@/components/editor/text-flow/HeadingNumberingContext";
@@ -506,6 +506,7 @@ export function SigmaDocPrintSurface({
           viewportPaddingPx: 0,
           referenceScope,
           idPrefix: `${surfaceId}-page-${page.number}-`,
+          printed: true,
         };
         const backgroundSvg = pageOverlay
           ? exportOverlaySvg(pageOverlay.shapes, pageOverlay.assets, pageSize, { ...pageSvgOptions, stackLayer: "background" })
@@ -1004,17 +1005,11 @@ export function paginateMeasuredPrintBlocks(
       return null;
     }
 
-    const sectionColumnCount = getLayoutSectionColumns(layoutSection).length;
+    // 段ごとに、その段の子だけを別々にページへ割る。左の段から順に流すと、右の段の子が左の段の幅で描かれ
+    // (測ったのは右の段の幅)、幅の違う段組で字が欠けるか重なる。
+    const sectionColumns = getLayoutSectionColumns(migrateLegacyLayoutColumns(layoutSection));
+    const sectionColumnCount = sectionColumns.length;
     const layoutColumnGapMm = layoutSection.layout.columnGapMm ?? defaultColumnGapMm;
-    const sectionUnits = layoutSection.children.map((child): PrintContentUnit => ({
-      type: "block",
-      id: child.id,
-      block: child,
-      pagination: child.pagination,
-    }));
-    const sectionHeights = layoutSection.children.map((child) => (
-      getMeasuredOrEstimatedBlockHeight(child, measuredDescendantHeights, Math.max(12, Math.floor(54 / sectionColumnCount)))
-    ));
     const sectionSegmentHeightPx = Math.max(1, contentHeightPx - fragmentChromeHeightPx);
     const availableSectionSegmentHeightPx = Math.max(
       0,
@@ -1023,10 +1018,17 @@ export function paginateMeasuredPrintBlocks(
     const firstSectionSegmentHeightPx = availableSectionSegmentHeightPx <= 0.5
       ? sectionSegmentHeightPx
       : availableSectionSegmentHeightPx;
-    const sectionPages = paginateMeasuredPrintBlocks(
-      sectionUnits,
-      sectionHeights,
-      sectionColumnCount,
+    const columnPages = sectionColumns.map((children) => paginateMeasuredPrintBlocks(
+      children.map((child): PrintContentUnit => ({
+        type: "block",
+        id: child.id,
+        block: child,
+        pagination: child.pagination,
+      })),
+      children.map((child) => (
+        getMeasuredOrEstimatedBlockHeight(child, measuredDescendantHeights, Math.max(12, Math.floor(54 / sectionColumnCount)))
+      )),
+      1,
       sectionSegmentHeightPx,
       sectionSegmentHeightPx - firstSectionSegmentHeightPx,
       measuredDescendantHeights,
@@ -1034,7 +1036,15 @@ export function paginateMeasuredPrintBlocks(
       measuredBlockBreakOffsets,
       fragmentBudget,
       measuredSpacing,
-    );
+    ));
+    const fragmentCount = Math.max(1, ...columnPages.map((pages) => pages.length));
+    const sectionPages = Array.from({ length: fragmentCount }, (_, fragmentIndex) => ({
+      columns: columnPages.map((pages, columnIndex): PrintPaginatedColumn => ({
+        ...(pages[fragmentIndex]?.columns[0] ?? createEmptyPrintPage(1, 1).columns[0]),
+        id: `column_${columnIndex + 1}`,
+        number: columnIndex + 1,
+      })),
+    }));
     const fragments = sectionPages.map((sectionPage, fragmentIndex): Extract<PrintContentUnit, { type: "layoutSectionFragment" }> => ({
       type: "layoutSectionFragment",
       id: `${layoutSection.id}:layout-fragment:${fragmentIndex}`,

@@ -44,11 +44,23 @@ node sigma.cjs local preview lesson.sigma --pdf lesson.pdf --png-dir pages
 **必ず全ページの画像を自分の目で見る。** 問題枠・小問番号・解法の見出し・数式・図表の切れや重なりを確かめる。重なりの `additionalSpacePx` は下余白に足す量の目安。修正後に最新の版で `local fit` → `local check --paper` → 再出力して見直す。
 PDF と画像を出したときの `data.warnings` は、教材のとおりに出ていない図を文章で知らせる。`data.missingGlyphs` は□のまま残った文字で、`page` と `id` の場所に `count` 個ある。別の文字か画像に替えて出し直す。`data.fontFallbacks` は同梱の書体で補えた書体なので、直さなくてよい。
 
+形式や用語の統一は `node sigma.cjs local lint lesson.sigma`（ディレクトリは `--recursive`）で読み取り専用に検査する。ログインも書き込みもせず revision は変わらない。既定は用語6組・記号2組、見出し枠、問題枠の余白2〜16px、数式書体、方針の位置、空白参照、鉄則リンク、解答末尾の「■」を検査する。`--input-file rules.json` で `consistencyRules` 形式（例: `{"exceptions":[{"rule":"terms","problemId":"問題ID"}],"endMarker":{"marker":"■"}}`）を渡すと上書きでき、`exceptions` は `problemId`/`blockId` で個別に除外する（`rule:"*"` 可）。件数は `data.counts`（`files`・`issues`・`filesWithIssues`・`skipped` 内訳）と `data.ruleSummary`（`exceptions` を含む）で確認する。
+
 共有する場合は作成を許可したトークンを SIGMA_AGENT_TOKEN に設定するか `node sigma.cjs login < token-file` で保存し、`node sigma.cjs create 方程式 --parent <共有フォルダのID>` で作る。手元の教材を共有する場合は `--from lesson.sigma` を足す。応答を失ったら引数・トークン・状態ディレクトリを変えずに再実行する。返った data.fileId で `node sigma.cjs read <fileId>` → `call edit_problem --input-file input.json`（入力に fileId と expectedRevision を含める）→ `call validate_local_document --input '{"fileId":"取得したID"}'` → `pdf <fileId> lesson.pdf` と進め、PDFも画像にして見る。
 
 ## 手元の .sigma
 
 `node sigma.cjs help local` で使い方を見る。以下は `node sigma.cjs` を省略する。
+
+ディレクトリ内の教材を探すときは `local list <directory> [--recursive]`、内容を探すときは `local search <directory> <query> [--recursive] [--scope all|problems]` を使う。どちらもログイン不要で `.sigma` だけを読み、リンクはたどらない。結果の `relativePath` は指定ディレクトリからの相対パス、`readPath` は `local read` にそのまま渡せるパス。`skipped` には読まなかった項目と理由（`outside-link`・`link`・`unreadable`・`unsupported`）が入る。
+
+整理するときは `local organize <root> mkdir|rename|move|copy|delete <source> [destination] [--dry-run] [--yes]` を使う。`source` と `destination` は `<root>` からの相対パスで、`destination` は完全なパス。対象はディレクトリか `.sigma` だけで、リンクや `.sigma` 以外が混ざったディレクトリは拒否する。`--dry-run` は `data.entries` に変更前後のパスを返し、`data.counts` と `data.collisions` は `data` の別項目として返す。`data.applied` は false。`--yes` を付けても `--dry-run` は上書きされない。`delete` を実行するときは、`--dry-run` で対象を確認して利用者の許可を得てから `--yes` を付ける。題名とバイト列はそのまま保つ。
+
+```sh
+node sigma.cjs local organize lessons mkdir units --dry-run
+node sigma.cjs local organize lessons move units/関数.sigma archive/関数.sigma
+node sigma.cjs local organize lessons delete units --dry-run
+```
 
 1. 新規は `local create a.sigma --title 教材名`。完成した SigmaDoc JSON を使うなら `local create a.sigma --input-file document.json`。既存ファイルは置き換えない。
 2. `local read a.sigma --full`（入力の runs は保存後に children になる）と `local tools insert_content` で本文と入力形式を読む。共有用と同じ公開ツールに、直前の data.file.revision を expectedRevision として渡す。fileId は省略できる。本文を足すときは `insert_content` に `"content":{"format":"blocks","blocks":[…]}` を渡す。
@@ -73,7 +85,7 @@ PDF と画像を出したときの `data.warnings` は、教材のとおりに�
    - 図解・模式図・イラスト・挿絵: `sigma-svg-figure`（`insert_svg_image` / `convert_svg_image`）
    - 用紙・余白・全幅＋局所2段組・改段: `sigma-page-layout`（`update_page_layout` / `update_column_layout`）
    - 問題・解答・解説の構造化: `sigma-problem-authoring`（`edit_problem`）
-4. `node sigma.cjs list` または `node sigma.cjs search "二次関数"` で共有教材を探し、`node sigma.cjs read <fileId>` で概要と最新の revision を読む。扱える教材は、ユーザーが共有しておりトークンの範囲内にあるものに限る。
+4. `node sigma.cjs list` または `node sigma.cjs search "二次関数"` で共有教材を探し、`node sigma.cjs read <fileId>` で概要と最新の revision を読む。`search` は `--scope problems` で問題だけを対象にする。例えば `node sigma.cjs search "頂点" --scope problems --limit 20` のように実行する。`--folder <folderId>` でフォルダ直下、`--recursive`（`--folder` と一緒に使う）でサブフォルダも検索する。`data.documents[]` には `workspaceId`・`folderId`・`fileId` と `matches[]`（`areaPath`・`excerpt` など）が入り、`fileId` を `read` に渡せる。続きは `data.nextCursor` を `--cursor <nextCursor>` に渡す。`--limit` は既定 8・最大 20、`--exclude-file-id` で除外、`--progress` は進捗を stderr にだけ出す。扱える教材は、ユーザーが共有しておりトークンの範囲内にあるものに限る。
 5. `node sigma.cjs tools` でツールを探し、`node sigma.cjs tools read_local_document` のように指定して説明と `inputSchema` を読む。呼び出しは `node sigma.cjs call read_local_document --input-file input.json` の形式を使う。
 6. 教材の編集は共同編集サーバーにそのまま反映され、アプリにも同期される。紙面を先に検品したいときは `--dry-run --draft-out draft.json` で下書きを保存し、`preview draft.json --pdf preview.pdf --png-dir ./pages` で共有教材を変更せずに SIGMA の実レンダラーで PDF とページ画像を書き出して確認する。全ページ縮小で余白・段の密度・読み順を、原寸で表セル切れ・数式はみ出し・図の軸とラベル・改段を確認し、構造検証 OK だけで「確認済み」にしない。教材本文には問題・答案・解説・出典だけを入れ、作業者名・操作テストの追記・確認報告は残さない。反映後は教材を読み直して結果を確かめる。文字から別の教材へのリンク（アプリの `@`）は `edit_text` の `format_inline` の `style.reference` で付け外しする（書き方は `skill show sigma-body-authoring`）。`--yes` が必要な削除を実行するのはユーザーが明示した場合だけ。
 7. 書き込みはトークンと教材の組み合わせごとに UTC の各分30件まで。まとめられる変更は1回の編集ツール呼び出しにまとめる。`AGENT_APPROVAL_LIMIT` が返ったら、`error.details.retryAt` まで待ち、必要な場合に同じ引数で再試行する。ほかの失敗では `error.code` がサーバーまたは CLI の理由になり、`error.message` と `error.nextAction` がその意味と次にすることを示す。`error.retryable` が true なら `error.nextAction` のとおり待つか読み直して再試行し、false なら再試行せず `error.nextAction` に従って利用者に伝える（たとえば `AGENT_TOKEN_INVALID` はトークンの確認、`NOT_INITIALIZED` は共有したアプリでの同期を待つ）。

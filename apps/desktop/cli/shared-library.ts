@@ -17,6 +17,8 @@ import type { SharedProposalSessions } from "../electron/collaboration/proposal-
 import { LocalSigmaDocStore, type LocalDocumentMetadata, type LocalWorkspaceOverview } from "../electron/local-sigma-doc-store";
 import { AgentCliError, tracked, type AgentClient } from "./agent-client";
 
+export const DOCUMENT_UNSUPPORTED = "DOCUMENT_UNSUPPORTED";
+
 interface SharedSnapshot {
   document: SigmaDocument;
   epoch: number;
@@ -73,7 +75,7 @@ function readableDocument(value: unknown): SigmaDocument {
     const problems = error instanceof z.ZodError
       ? error.issues.slice(0, 10).map((issue) => `${issue.path.join(".")}: ${issue.message}`)
       : [formatValidationError(error)];
-    throw new AgentCliError("DOCUMENT_UNSUPPORTED",
+    throw new AgentCliError(DOCUMENT_UNSUPPORTED,
       "この教材には、この CLI が読めない内容があります。CLI が古い可能性があります。", undefined, { problems });
   }
 }
@@ -210,7 +212,7 @@ export class SharedLibrary {
     return { nodes, files, snapshots: new Map() };
   }
 
-  private async overview(workspaceId?: string | null): Promise<LocalWorkspaceOverview> {
+  async overview(workspaceId?: string | null): Promise<LocalWorkspaceOverview> {
     const library = await this.catalog();
     const nodes = [...library.nodes.values()];
     const files = [...library.files.values()].map((node) => fileMetadata(library, node));

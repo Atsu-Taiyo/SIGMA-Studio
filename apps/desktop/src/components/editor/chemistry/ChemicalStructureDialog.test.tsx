@@ -33,15 +33,12 @@ it("isolates inserted diagrams from the template and from one another", () => {
   }]);
 });
 
-it("selects a completed template and refuses insertion if the document becomes shared", async () => {
+it("selects a completed template", async () => {
   setAppLocale("ja");
   const onInsert = vi.fn();
   const root = createRoot(document.createElement("div"));
-  const render = (shared: boolean) => act(async () => {
-    root.render(<ChemicalStructureDialog shared={shared} onInsert={onInsert} onClose={vi.fn()} />);
-  });
   try {
-    await render(false);
+    await act(async () => root.render(<ChemicalStructureDialog onInsert={onInsert} onClose={vi.fn()} />));
     expect(document.querySelectorAll("[data-chemical-templates] button")).toHaveLength(chemicalTemplates.length);
     const input = document.querySelector<HTMLInputElement>('input[type="search"]')!;
     const type = (text: string) => act(async () => {
@@ -61,9 +58,6 @@ it("selects a completed template and refuses insertion if the document becomes s
     expect(onInsert).not.toHaveBeenCalled();
     await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="フェノール"]')!.click());
     expect(onInsert).toHaveBeenCalledWith(searchChemicalTemplates("phenol")[0].spec);
-    await render(true);
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain("共有サーバー");
-    expect(document.querySelector("[data-chemical-templates]")).toBeNull();
     expect(onInsert).toHaveBeenCalledTimes(1);
   } finally {
     await act(async () => root.unmount());

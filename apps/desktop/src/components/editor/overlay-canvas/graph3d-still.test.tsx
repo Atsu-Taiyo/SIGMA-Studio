@@ -234,7 +234,7 @@ describe("Graph3DStill", () => {
 
   it("stays in the place of the live view on the canvas while the figure is being resized", () => {
     const wide: OverlayGraph3DShape = { ...shape, props: { ...shape.props, w: 320, previewAssetId: "picture" } };
-    const renderOnCanvas = (resizing: boolean, figure: OverlayGraph3DShape) => renderToStaticMarkup(
+    const renderOnCanvas = (resizing: boolean, figure: OverlayGraph3DShape, wanted = true) => renderToStaticMarkup(
       <ShapeBody
         shape={figure}
         assets={{ picture: stored }}
@@ -247,11 +247,14 @@ describe("Graph3DStill", () => {
         originPickPreview={null}
         onGraphSpecChange={noopGraphSpecChange}
         onGraphCropEnd={noopGraphCropEnd}
-        editorRenderers={{ renderGraph3DEditor: () => "live", renderTableEditor: () => null, renderTextEditor: () => null }}
+        editorRenderers={{ isGraph3DPictureWanted: () => wanted, renderGraph3DEditor: () => "live", renderTableEditor: () => null, renderTextEditor: () => null }}
       />,
     );
     expect(renderOnCanvas(true, wide)).toContain(STORED_SRC);
     expect(renderOnCanvas(false, wide)).toContain("live");
+    // Mere selection has no capture request, even for a picture of another size or an earlier spec.
+    expect(renderOnCanvas(false, wide, false)).toContain(STORED_SRC);
+    expect(renderOnCanvas(false, { ...wide, props: { ...wide.props, previewSourceHash: "older" } }, false)).toContain(STORED_SRC);
     // One that was live already stays so.
     expect(renderOnCanvas(true, { ...wide, props: { ...wide.props, previewSourceHash: "older" } })).toContain("live");
   });

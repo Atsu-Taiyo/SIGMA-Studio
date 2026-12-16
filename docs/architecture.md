@@ -437,6 +437,7 @@ Tiptapは編集UIとして使い、保存形式にはしません。
 - `PageCanvasEditor` は選択の測定と配置だけを持つ。何を並べるかは汎用の選択拡張 (`PageCanvasSelectionExtension`) が決め、機能側の拡張 (AI) と編集操作の拡張 (`selectionTools`) を `page-canvas/selection-extension-merge.ts` で1つにまとめる。並びは「編集操作 → AI → コメント」。幅は描画後の実寸で決め、選択の中心 (`centerX`) へ寄せて画面端に収める。
 - 編集操作は `editor-shell/selection-toolbar/` が持つ。書式の実装は持たず、上部ツールバーと同じ状態・同じ要求 (`FORMAT_TEXT_EVENT`、`OverlayActionRequestInput`) の窓口 (`SelectionToolbarBinding`) を `EditorShell` が Provider で渡す。押せる/押せないの判定は上部ツールバーと一致する。
 - 図形に何を出すかは `selection-toolbar/model.ts` の `planShapeTools` (純粋関数) が選択の概要から決める。種類固有の操作 (画像のトリミング・差し替え、グラフの設定など) は右クリックメニューと同じ処理を `OverlayActionRequestInput` の `shapeCommand` で呼ぶ。
+- 図形のメニューは 1 つだけで、右クリックとカードの「…」の両方がそれを開く。項目・並び・区切り・灰色の判定は `overlay-canvas/shape-action-menu.ts` の `buildShapeActionMenu` (純粋関数) が、選んだ図形・ロック・ほかの機能の押さえ (`OverlayEditPolicy`)・書き換えられるか (`useDocumentWritable`)・その面が素材や PDF を受けるかから決め、`overlay-canvas/context-menu.tsx` が描く。カードはメニューを持たず、「…」は `openShapeMenu` の要求でボタンの下の座標を渡すだけ。開いているかはオーバーレイが選択の概要 (`shapeMenuOpen`) で返し、ボタンの押された状態と `aria-expanded` に使う。項目を足すときは `shape-action-menu.ts` に足す (`shape-menu-openers.test.tsx` が 2 つの入口のメニューを比べる)。
 - メニューを開いてもDOMの文字選択が外れないよう、入力欄は置かない (フォントサイズは −/＋ と候補一覧)。
 
 ページは保存データではありません。`content` は論理順の1本の配列であり、ページや段ごとの配列は保存しません。
