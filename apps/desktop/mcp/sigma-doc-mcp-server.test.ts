@@ -56,7 +56,6 @@ import type { DesktopMcpEditProposalSummary } from "@/types/desktop";
 import type { SigmaBlock, SigmaDocument } from "@/types/sigma-doc";
 
 const ENV_KEYS = [
-  "NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW",
   "SIGMA_STUDIO_DATA_DIR",
   "SIGMA_STUDIO_USER_DATA_DIR",
   "SIGMA_STUDIO_RUN_CONTEXT_FILE",
@@ -102,6 +101,10 @@ async function saveAtCurrentRevision(
 // Pins the public tool contract documented in docs/mcp-local-app.md.
 // Public contract is intentionally versioned by exact names.
 const DOCUMENTED_TOOL_NAMES = [
+  "search_chemical_structures",
+  "get_chemical_structure",
+  "insert_chemical_structure",
+  "update_chemical_structure",
   "get_problem_solution",
   "search_problems",
   "align_shapes",
@@ -1113,9 +1116,8 @@ describe("sigma-doc-mcp-server integration", () => {
   });
 
   it.each(["external", "chatgpt"] as const)("reads and revises a chemical structure on the same pending proposal (%s)", async provider => {
-    expect((await client.listTools()).tools.some(t => t.name.includes("chemical_structure"))).toBe(false);
+    expect((await client.listTools()).tools.some(t => t.name === "insert_chemical_structure")).toBe(true);
     await client.close();
-    process.env.NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW = "1";
     process.env.SIGMA_STUDIO_MCP_PROVIDER = provider;
     const fileId = await getFileId();
     const runId = "run_chemistry";
@@ -1144,12 +1146,6 @@ describe("sigma-doc-mcp-server integration", () => {
     expect(await read()).toMatchObject({ ok: true, shapeId, spec: { bonds: [expect.objectContaining({ order: 2 })] } });
     const proposals = new LocalMcpEditProposalStore(userDataDir);
     expect(await proposals.listProposals({ status: "pending" })).toHaveLength(1);
-    const dir = path.join(userDataDir, "collaboration-v1");
-    await fs.mkdir(dir, { recursive: true });
-    await fs.writeFile(path.join(dir, "registry.json"), JSON.stringify({ version: 1, files: { [fileId]: {} } }));
-    for (const tool of ["insert_chemical_structure", "update_chemical_structure"]) {
-      expect(await call(tool, { shapeId, targetId, query: "水" })).toMatchObject({ ok: false, error: expect.stringContaining("共有サーバー") });
-    }
   });
 
   it("updates an unapproved inserted shape through the same room aggregate without exposing proposalId", async () => {

@@ -6,6 +6,7 @@ import { Button, IconButton } from "@/components/ui/Button";
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { isOfficialMaterial } from "@/lib/official-materials";
+import type { Graph3DPictureRequests } from "@/components/editor/overlay-canvas/graph3d-picture";
 import type { MaterialContent, MaterialItem } from "@/types/material";
 import { MATERIAL_EDITOR_FORMAT_TARGET } from "./constants";
 import { useT } from "@/lib/i18n/react";
@@ -28,6 +29,7 @@ interface MaterialEditDialogProps {
   content: MaterialContent;
   draft: MaterialMetadataDraft;
   saving: boolean;
+  graph3DPictureRequests: Graph3DPictureRequests;
   onContentChange: (content: MaterialContent) => void;
   onDraftChange: (value: MaterialMetadataDraft) => void;
   onSave: () => void;
@@ -45,6 +47,7 @@ export function MaterialEditDialog({
   content,
   draft,
   saving,
+  graph3DPictureRequests,
   onContentChange,
   onDraftChange,
   onSave,
@@ -72,6 +75,7 @@ export function MaterialEditDialog({
           saving={saving}
           formatTarget={MATERIAL_EDITOR_FORMAT_TARGET}
           onContentChange={onContentChange}
+          graph3DPictureRequests={graph3DPictureRequests}
           metadataPanel={(
             <section className="material-edit-side-section">
               <div className="material-edit-side-title">{t("asset.infoHeading")}</div>

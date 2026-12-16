@@ -16,6 +16,8 @@ describe("isWriteCapableMcpToolName", () => {
       "update_svg_image",
       "update_page_layout",
       "update_column_layout",
+      "insert_chemical_structure",
+      "update_chemical_structure",
       "insert_shape",
       "update_shape",
       "align_shapes",
@@ -35,6 +37,8 @@ describe("isWriteCapableMcpToolName", () => {
 
   it("treats read-only tools and visual-session scratch steps (pre-commit) as not write-capable", () => {
     for (const name of [
+      "search_chemical_structures",
+      "get_chemical_structure",
       "read_local_document",
       "get_document_outline",
       "get_block",

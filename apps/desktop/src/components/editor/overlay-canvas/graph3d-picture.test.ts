@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { Graph3DSpec, OverlayAsset, OverlayGraph3DShape, OverlayShape, OverlaySnapshot } from "@/features/document";
 import { separateInsertedIds } from "@/features/collaboration/model/inserted-ids";
@@ -17,6 +17,7 @@ import {
   requestGraph3DPictures,
   requestMovingGraph3DPicture,
   type Graph3DCapture,
+  waitForGraph3DPictures,
   type Graph3DPictureRequests,
 } from "./graph3d-picture";
 
@@ -264,5 +265,50 @@ describe("where a picture is drawn in the box", () => {
   it("is whole, in the middle, in a box of others", () => {
     expect(placeGraph3DPicture({ w: 258, h: 120 }, { w: 320, h: 240 })).toEqual({ x: 49, y: 0, w: 160, h: 120 });
     expect(placeGraph3DPicture({ w: 160, h: 240 }, { w: 320, h: 240 })).toEqual({ x: 0, y: 60, w: 160, h: 120 });
+  });
+});
+
+// Item 434: a material saved right after its moving figure was resized kept the picture of the old size.
+describe("a save that waits for the pictures still owed", () => {
+  const snapshot = (shape: OverlayGraph3DShape): OverlaySnapshot => ({ version: 1, shapes: [shape], assets: { picture: picture() } });
+
+  it("waits until the figure as it is now has its picture", async () => {
+    vi.useFakeTimers();
+    try {
+      const resized = withBox(figure(CURRENT), 240, 180);
+      const requests: Graph3DPictureRequests = new Map([[resized.id, resized]]);
+      let shown = snapshot(resized);
+      let done: boolean | undefined;
+      void waitForGraph3DPictures(requests, () => shown).then((result) => { done = result; });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(done).toBeUndefined();
+      // The canvas stores the picture and answers the request.
+      requests.delete(resized.id);
+      shown = snapshot(resized);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(done).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not wait for a request of a figure since changed, undone or removed", async () => {
+    const asked = withBox(figure(CURRENT), 240, 180);
+    const requests: Graph3DPictureRequests = new Map([[asked.id, asked]]);
+    await expect(waitForGraph3DPictures(requests, () => snapshot(figure(CURRENT)))).resolves.toBe(true);
+    await expect(waitForGraph3DPictures(requests, () => ({ version: 1, shapes: [], assets: {} }))).resolves.toBe(true);
+  });
+
+  it("gives up after its limit", async () => {
+    vi.useFakeTimers();
+    try {
+      const resized = withBox(figure(CURRENT), 240, 180);
+      let done: boolean | undefined;
+      void waitForGraph3DPictures(new Map([[resized.id, resized]]), () => snapshot(resized), { limitMs: 500 }).then((result) => { done = result; });
+      await vi.advanceTimersByTimeAsync(600);
+      expect(done).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

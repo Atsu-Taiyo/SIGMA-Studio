@@ -307,7 +307,7 @@ function resolveAlignAction(
   return maybeAction;
 }
 
-function getAlignDelta(
+export function getAlignDelta(
   bounds: OverlayBounds,
   selectionBounds: OverlayBounds,
   action: OverlayAlignAction,

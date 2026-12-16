@@ -2,7 +2,6 @@ import { searchProblemsFromApp } from "./sigma-doc-mcp-problem-search";
 import { ProblemSearchRequestSchema } from "../electron/problem-search-client";
 import { createHash, randomUUID } from "node:crypto";
 import { resolveAiOverlayPlacement } from "@/lib/ai/ai-overlay-placement";
-import { chemicalInsertionEnabled } from "@/features/chemistry/preview";
 import { searchChemicalTemplates } from "@/features/chemistry/catalog";
 import { candidate, findChemicalShape, moleculeInput, resolveMolecule } from "./chemical-structure";
 import { CodexGeneratedImageStore, prepareGeneratedImage, MAX_GENERATED_IMAGE_BYTES } from "../electron/codex-generated-images";
@@ -4817,83 +4816,75 @@ registerTool(
   }),
 );
 
-if (chemicalInsertionEnabled()) {
-  registerTool("search_chemical_structures", {
-    title: "構造式のひな形を検索",
-    description: "高校化学の物質名・別名・分子式から構造式や電子式を検索します。異性体や表記の候補を選び、templateId で挿入・更新します。",
-    inputSchema: { query: z.string().describe("空文字で全件。例は石炭酸、C2H6O。") },
-  }, async ({ query }) => withToolErrorHandling(async () => ({
-    ok: true, candidates: searchChemicalTemplates(query).map(candidate),
-  })));
+registerTool("search_chemical_structures", {
+  title: "構造式のひな形を検索",
+  description: "高校化学の物質名・別名・分子式から構造式や電子式を検索します。異性体や表記の候補を選び、templateId で挿入・更新します。",
+  inputSchema: { query: z.string().describe("空文字で全件。例は石炭酸、C2H6O。") },
+}, async ({ query }) => withToolErrorHandling(async () => ({
+  ok: true, candidates: searchChemicalTemplates(query).map(candidate),
+})));
 
-  registerTool("get_chemical_structure", {
-    title: "構造式を読む",
-    description: "get_document_outline で調べた shapeId の構造式を読みます。図内の原子や結合は key で区別します。同じ runId の提案も反映します。",
-    inputSchema: { fileId: DocumentTargetSchema.fileId, shapeId: z.string().min(1), runId: WriteRunIdSchema },
-  }, async ({ fileId, shapeId, runId }) => withToolErrorHandling(async () => {
-    const { file, document } = await loadDocumentForFile(storeContext.store, fileId);
-    const { attribution } = resolveWriteRunContext(runId);
-    const pending = await createProposalStore().findCurrentPendingProposal({
-      fileId, roomId: attribution.roomId, runId: attribution.runId,
-    });
-    const working = pending && !pending.invalidReason && (usableProposalMergeBasis(pending.mergeBasis) || pending.baseRevision === file.revision)
-      ? resolveRoomWorkingDocument(pending, document).document : document;
-    const shape = findChemicalShape(working, shapeId);
-    return { ok: true, file, shapeId, x: shape.x, y: shape.y, ...shape.props };
-  }));
+registerTool("get_chemical_structure", {
+  title: "構造式を読む",
+  description: "get_document_outline で調べた shapeId の構造式を読みます。図内の原子や結合は key で区別します。同じ runId の提案も反映します。",
+  inputSchema: { fileId: DocumentTargetSchema.fileId, shapeId: z.string().min(1), runId: WriteRunIdSchema },
+}, async ({ fileId, shapeId, runId }) => withToolErrorHandling(async () => {
+  const { file, document } = await loadDocumentForFile(storeContext.store, fileId);
+  const { attribution } = resolveWriteRunContext(runId);
+  const pending = await createProposalStore().findCurrentPendingProposal({
+    fileId, roomId: attribution.roomId, runId: attribution.runId,
+  });
+  const working = pending && !pending.invalidReason && (usableProposalMergeBasis(pending.mergeBasis) || pending.baseRevision === file.revision)
+    ? resolveRoomWorkingDocument(pending, document).document : document;
+  const shape = findChemicalShape(working, shapeId);
+  return { ok: true, file, shapeId, x: shape.x, y: shape.y, ...shape.props };
+}));
 
-  const resolveForWrite = async (args: Parameters<typeof resolveMolecule>[0] & { fileId: string }) => {
-    if (await hasSharedBinding(storeContext.userDataPath, args.fileId)) {
-      throw new Error(createTranslator(DEFAULT_LOCALE, "chrome")("collaboration.chemicalStructureUnsupported"));
-    }
-    return resolveMolecule(args);
-  };
-  registerTool("insert_chemical_structure", {
-    title: "構造式を挿入",
-    description: "構造式・電子式はこの専用図で挿入します。query、templateId、または spec と formula を指定します。候補が複数なら利用者に確認します。共有教材には使えません。",
-    inputSchema: { ...DocumentTargetSchema, ...moleculeInput, x: z.number().optional(), y: z.number().optional(), area: ProblemAreaInputSchema.optional() },
-  }, async args => withToolErrorHandling(async () => {
-    const result = await resolveForWrite(args);
-    if (!result.ok) return result;
-    const { spec } = result;
-    const { x, y, area, w = spec.width, h = spec.height } = args;
-    return runDraftTool({
-      ...args, toolName: "draft_insert_overlay_shape", toolArgs: { area },
-      resolveRuntimeToolArgs: async document => {
-        const anchorBlockId = resolveEndOfDocumentSentinel(document, args.targetId ?? args.selectedId);
-        if (!anchorBlockId) throw new Error(NO_EXPLICIT_TARGET_MESSAGE);
-        const placement = resolveAiOverlayPlacement({ document, anchorBlockId, x, y });
-        return { shape: {
-          id: "ai_shape_" + randomUUID(), type: "chemicalStructureShape", ...placement,
-          props: { spec, w, h },
-        } };
-      },
-    }, renderVisualPreviewDeps, storeContext.store);
-  }));
-
-  registerTool("update_chemical_structure", {
-    title: "構造式を更新",
-    description: "get_chemical_structure で確認した図を、ひな形か spec 全体と formula で置き換えます。ID・位置・アンカーと未指定の表示寸法を保ちます。共有教材には使えません。",
-    inputSchema: {
-      fileId: DocumentTargetSchema.fileId, expectedRevision: ExpectedRevisionSchema, writeMode: WriteModeSchema,
-      runId: WriteRunIdSchema, shapeId: z.string().min(1), ...moleculeInput,
+registerTool("insert_chemical_structure", {
+  title: "構造式を挿入",
+  description: "構造式・電子式はこの専用図で挿入します。query、templateId、または spec と formula を指定します。候補が複数なら利用者に確認します。",
+  inputSchema: { ...DocumentTargetSchema, ...moleculeInput, x: z.number().optional(), y: z.number().optional(), area: ProblemAreaInputSchema.optional() },
+}, async args => withToolErrorHandling(async () => {
+  const result = resolveMolecule(args);
+  if (!result.ok) return result;
+  const { spec } = result;
+  const { x, y, area, w = spec.width, h = spec.height } = args;
+  return runDraftTool({
+    ...args, toolName: "draft_insert_overlay_shape", toolArgs: { area },
+    resolveRuntimeToolArgs: async document => {
+      const anchorBlockId = resolveEndOfDocumentSentinel(document, args.targetId ?? args.selectedId);
+      if (!anchorBlockId) throw new Error(NO_EXPLICIT_TARGET_MESSAGE);
+      const placement = resolveAiOverlayPlacement({ document, anchorBlockId, x, y });
+      return { shape: {
+        id: "ai_shape_" + randomUUID(), type: "chemicalStructureShape", ...placement,
+        props: { spec, w, h },
+      } };
     },
-  }, async args => withToolErrorHandling(async () => {
-    const result = await resolveForWrite(args);
-    if (!result.ok) return result;
-    const { shapeId, w, h } = args;
-    return runMutationTool({
-      ...args, toolName: "update_chemical_structure",
-      buildOp: document => {
-        const shape = findChemicalShape(document, shapeId);
-        return {
-          operation: "updateOverlayShape", summary: "構造式を更新しました。", shapeId,
-          patch: { props: { spec: result.spec, w: w ?? shape.props.w, h: h ?? shape.props.h } },
-        };
-      },
-    }, renderVisualPreviewDeps, storeContext.store);
-  }));
-}
+  }, renderVisualPreviewDeps, storeContext.store);
+}));
+
+registerTool("update_chemical_structure", {
+  title: "構造式を更新",
+  description: "get_chemical_structure で確認した図を、ひな形か spec 全体と formula で置き換えます。ID・位置・アンカーと未指定の表示寸法を保ちます。",
+  inputSchema: {
+    fileId: DocumentTargetSchema.fileId, expectedRevision: ExpectedRevisionSchema, writeMode: WriteModeSchema,
+    runId: WriteRunIdSchema, shapeId: z.string().min(1), ...moleculeInput,
+  },
+}, async args => withToolErrorHandling(async () => {
+  const result = resolveMolecule(args);
+  if (!result.ok) return result;
+  const { shapeId, w, h } = args;
+  return runMutationTool({
+    ...args, toolName: "update_chemical_structure",
+    buildOp: document => {
+      const shape = findChemicalShape(document, shapeId);
+      return {
+        operation: "updateOverlayShape", summary: "構造式を更新しました。", shapeId,
+        patch: { props: { spec: result.spec, w: w ?? shape.props.w, h: h ?? shape.props.h } },
+      };
+    },
+  }, renderVisualPreviewDeps, storeContext.store);
+}));
 
 registerTool(
   "insert_shape",

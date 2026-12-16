@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { normalizeOverlaySnapshot, type OverlayShape, type PageOverlay } from "@/features/document";
@@ -15,7 +15,9 @@ const shape = (id: string): OverlayShape => ({
   props: { w: 80, h: 30, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" },
 });
 const overlay = (shapes: OverlayShape[]): PageOverlay => ({ overlaySnapshot: normalizeOverlaySnapshot({ version: 1, assets: {}, shapes }) });
-function Probe() { useConnectUnanchoredOnOpen(inputs); return null; }
+const pending: { current: () => boolean } = { current: () => false };
+const isPending = () => pending.current();
+function Probe() { const read = useConnectUnanchoredOnOpen(inputs); useEffect(() => { pending.current = read; }); return null; }
 const render = () => act(async () => root.render(<Probe />));
 const settle = () => act(async () => { vi.advanceTimersByTime(300); });
 
@@ -124,4 +126,33 @@ it("still connects an unchanged group and its members as one figure", async () =
 it("cancels a pending document pass on unmount", async () => {
   await render(); await act(async () => root.unmount());
   root = createRoot(host); await settle(); expect(commit).not.toHaveBeenCalled();
+});
+
+// Item 378: until the page settles, the repair on every measure waits, or it anchors at heights pagination then moves.
+it("says the pass is pending until the page settles, and while layout is filtered", async () => {
+  inputs.paused = true;
+  await render(); await settle();
+  expect(isPending()).toBe(true);
+  inputs.paused = false;
+  await render();
+  expect(isPending()).toBe(true);
+  await settle();
+  expect(commit).toHaveBeenCalledOnce();
+  expect(isPending()).toBe(false);
+  inputs.docId = "second";
+  await render();
+  expect(isPending()).toBe(true);
+});
+
+it("leaves it to the repair when the pass is off or gave up waiting", async () => {
+  inputs.enabled = false;
+  await render();
+  expect(isPending()).toBe(false);
+  inputs.enabled = true; inputs.docId = "never-settles"; inputs.flowRef = { current: null };
+  await render();
+  for (let wait = 0; wait < 19; wait += 1) await settle();
+  expect(isPending()).toBe(true);
+  await settle();
+  expect(isPending()).toBe(false);
+  expect(commit).not.toHaveBeenCalled();
 });

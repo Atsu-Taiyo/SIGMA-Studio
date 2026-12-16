@@ -69,8 +69,11 @@ export class DocumentChangeRefused extends Error {}
 export interface DocumentSession {
   readonly writable: boolean;
   project(): SigmaDocument;
-  /** `derived`: the picture of a 3D figure. It belongs to the step that last changed the figure, whatever was done since, and a redo stays. */
-  change(before: SigmaDocument, after: SigmaDocument, options?: { derived?: boolean }): SigmaDocument;
+  /**
+   * `derived`: the picture of a 3D figure. It belongs to the step that last changed the figure, whatever was done since, and a redo stays.
+   * `historyGroup`: the change is one step of undo with the last step, when that step was written with the same group.
+   */
+  change(before: SigmaDocument, after: SigmaDocument, options?: { derived?: boolean; historyGroup?: string }): SigmaDocument;
   restore(direction: "undo" | "redo"): SigmaDocument | null;
   restoreOperations?(operationIds: string[]): Promise<boolean>;
   /**
@@ -95,6 +98,8 @@ export interface DocumentSession {
    * They still show the document that the offsets of `setSelection` count in: the last chance to report a selection.
    */
   subscribeBeforeUpdate?(listener: () => void): () => void;
+  /** The session rejected this operation and kept the previous document. */
+  subscribeUpdateFailure?(listener: (operation: "undo" | "redo" | "receive") => void): () => void;
   remoteSelections?(): RemoteSessionSelection[];
   setOverlayPresence?(presence: SessionOverlayPresence | null): void;
   remoteOverlayPresence?(): RemoteSessionOverlayPresence[];

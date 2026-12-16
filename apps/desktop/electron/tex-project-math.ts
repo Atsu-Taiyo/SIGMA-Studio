@@ -1,7 +1,7 @@
 import { namedColors } from "@csstools/color-helpers";
 import katex from "katex";
 import "katex/contrib/mhchem";
-import { SIGMA_KATEX_MACROS, SIGMA_MATHLIVE_MACROS, trustSigmaKatexMacro } from "@/lib/math-macros";
+import { SIGMA_KATEX_MACROS, SIGMA_MATHLIVE_MACROS, toKatexMacro, trustSigmaKatexMacro } from "@/lib/math-macros";
 import { normalizePhysicsTex } from "@/lib/physics-tex";
 import { parseTexPreamble, type TexMacroDefinition } from "@/lib/tex-preamble";
 import { MATH_TYPESET_COMMANDS } from "@/features/rendering/core/math-typeset-style";
@@ -307,9 +307,6 @@ function draws(argument: { tokens: readonly Token[] } | null): boolean {
   return false;
 }
 
-/** With one of these in the label of an `\overset`, or in a `\mathbb`, the editor draws nothing of the formula. */
-const UNDRAWN_IN_LABELS: ReadonlySet<string> = new Set(["not", "longleftarrow", "longrightarrow", "longleftrightarrow"]);
-
 /**
  * Whether the editor draws all that TeX states for `tex`, a formula without document macros. The cases
  * come from comparing the two for every entry of TEX_MATH_COMMANDS.
@@ -318,7 +315,6 @@ function drawnInFull(tex: string): boolean {
   const tokens = tokenize(tex);
   return tokens.every(({ word, begin }, index) => {
     const first = word || begin === "array" ? readArgument(tokens, index + 1) : null;
-    if ((word === "overset" || word === "underset" || word === "mathbb") && first?.tokens.some(token => UNDRAWN_IN_LABELS.has(token.word ?? ""))) return false;
     // Without a base the label is not drawn.
     if (word === "overset" || word === "underset") return !!first && draws(readArgument(tokens, first.end));
     // These leave the room of their argument.
@@ -596,10 +592,12 @@ function nativeMath(source: string, custom: ReadonlySet<string>, characters: Tex
 export function createNativeTexMath(preamble: string, characters: TexCharacters) {
   const definitions: Macros = parseTexPreamble(preamble).macros;
   const names = new Set(Object.keys(definitions));
-  const macros = { ...SIGMA_KATEX_MACROS, ...Object.fromEntries([...names].map(name => [`\\${name}`, normalizePhysicsTex(definitions[name].def, names)])) };
+  const macros = { ...SIGMA_KATEX_MACROS, ...Object.fromEntries([...names].map(name =>
+    [`\\${name}`, toKatexMacro({ args: definitions[name].args, def: normalizePhysicsTex(definitions[name].def, names) })])) };
   // The definitions main.tex declares, so that the TeX can keep a formula's macro calls. A definition
-  // that calls one with no TeX form has none either.
-  const declared = new Set(names);
+  // that calls one with no TeX form has none either. Nor does a name LaTeX reads only up to an `@`
+  // (`\newcommand{\SigmaUseranswer@key}` stops the whole project): its calls are written as its text.
+  const declared = new Set([...names].filter(name => /^[A-Za-z]+$/.test(name)));
   let previousSize: number;
   do {
     previousSize = declared.size;
@@ -625,9 +623,10 @@ export function createNativeTexMath(preamble: string, characters: TexCharacters)
     /**
      * The TeX of a formula, or null to keep its original appearance. `style` is the editor's typesetting of it.
      * `expand` writes the text of its macros instead of the calls, for an export that hides part of the material
-     * and declares none. That is null where the text alone typesets otherwise than the call the editor draws as
-     * one unit (`\hat\va`, `x^\two`, a color that reaches past the macro), and for every formula, with macros or
-     * not, whose TeX would state what the editor does not show (`plainCall`, `drawnInFull`).
+     * and declares none. Either is null where the text typesets otherwise than the call the editor draws as one
+     * unit (`\hat\va`, `x^\two`, a color that reaches past the macro): a call LaTeX expands is its text there.
+     * `expand` is also null for every formula, with macros or not, whose TeX would state what the editor does not
+     * show (`plainCall`, `drawnInFull`).
      */
     formula: (authored: string, { expand = false, style = (tex: string) => tex } = {}) => {
       if (expand) {
@@ -644,12 +643,12 @@ export function createNativeTexMath(preamble: string, characters: TexCharacters)
       const expanded = expandMacros(source, definitions, expand);
       const checked = expanded === null ? null : nativeMath(expanded, new Set(), characters);
       if (checked === null || !complete(normalizePhysicsTex(source, names), macros)) return null;
-      if (expand) {
-        if (expanded === source) return checked;
-        const drawn = apart(source);
-        return drawn !== null && drawn === grouped(source) ? checked : null;
-      }
-      if (expanded === source) return style(checked);
+      if (expanded === source) return expand ? checked : style(checked);
+      // TeX takes the start of a call's text where the editor takes all of it (`x^\two`, `\sqrt\va`), whether the
+      // call or its text is written.
+      const drawn = apart(source);
+      if (drawn === null || drawn !== grouped(source)) return null;
+      if (expand) return checked;
       // The calls stay where LaTeX expands them to exactly the TeX checked above. Elsewhere (an argument
       // the definition puts in text, say) the TeX is the expansion itself.
       const written = nativeMath(source, declared, characters);
