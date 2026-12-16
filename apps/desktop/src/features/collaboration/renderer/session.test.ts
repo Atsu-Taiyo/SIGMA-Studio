@@ -7,13 +7,12 @@ import { createTranslator } from "@/lib/i18n";
 import { SharedDocument } from "../model/shared-document";
 import { richText } from "../model/rich-text";
 import type { ObjectValue } from "../model/value";
-import { MAX_DOCUMENT_BYTES, toBase64 } from "../model/protocol";
+import { MAX_DOCUMENT_BYTES, fromBase64, toBase64 } from "../model/protocol";
 import { SharedDocument as SharedDocument0547 } from "../../../../tests/fixtures/collaboration-v0.547.0/shared-document";
 import type { CollaborationBridge } from "../model/bridge";
 import { fitPresenceStateToWireBudget, RendererDocumentSession } from "./session";
 import { MAX_PRESENCE_MESSAGE_BYTES } from "../model/presence";
 import { methanol } from "../../../../tests/helpers/chemistry";
-import { DocumentChangeRefused } from "@/features/document-session/contracts";
 
 const sessions: RendererDocumentSession[] = [];
 afterEach(() => {
@@ -22,26 +21,28 @@ afterEach(() => {
 });
 const imageSource = "data:image/png;base64,iVBORw0KGgo=";
 
-it.each(["body", "header", "footer"])("refuses a pasted chemical structure in the %s before changing local state", async region => {
+it.each(["body", "header", "footer"])("synchronizes a pasted chemical structure in the %s to another device", async region => {
   const document = createBlankDocument();
   const peer = new SharedDocument();
   peer.initialize(JSON.parse(JSON.stringify(document)), { sharedDocumentId: "shared", epoch: 1 });
-  const update = vi.fn();
+  const update = vi.fn(async (_file: string, delta: string) => { peer.applyUpdate(fromBase64(delta)); });
   const session = new RendererDocumentSession(
     { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(peer.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
     { update, presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
   );
   sessions.push(session);
-  peer.destroy();
   const before = session.project();
   const after = structuredClone(before);
   const layout = after.pageLayout!;
   const target = region === "body" ? layout : region === "header" ? layout.header! : layout.footer!;
   target.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [methanol] } };
-  expect(() => session.change(before, after)).toThrow(DocumentChangeRefused);
-  await Promise.resolve();
-  expect(session.project()).toEqual(before);
-  expect(update).not.toHaveBeenCalled();
+  try {
+    session.change(before, after);
+    expect(await session.writesSaved()).toBe(true);
+    const saved = peer.project().pageLayout;
+    const overlay = { overlay: { overlaySnapshot: { shapes: [methanol] } } };
+    expect(saved).toMatchObject(region === "body" ? overlay : { [region]: overlay });
+  } finally { peer.destroy(); }
 });
 
 it("follows local forward/reverse selections through peer edits, queued composition and echoes", () => {
@@ -1131,3 +1132,54 @@ it.each(NEAR_LIMIT_EDITS)("sends $name, and no repair of a lost shape that does 
     server.destroy();
   }
 }, 180_000);
+
+describe("a drag saved on its way (item 404)", () => {
+  const square = {
+    id: "square", type: "geo", x: 10, y: 10, rotation: 0,
+    props: { w: 40, h: 20, geo: "rectangle", fill: "none", color: "#111111", labelColor: "#111111", dash: "solid", size: "s" },
+  } as const;
+  function open() {
+    const document = createBlankDocument();
+    document.pageLayout = { ...document.pageLayout!, overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [square] } } };
+    const peer = new SharedDocument();
+    peer.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+    const session = new RendererDocumentSession(
+      { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(peer.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
+      { update: vi.fn(async () => {}), presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+    );
+    sessions.push(session);
+    peer.destroy();
+    return session;
+  }
+  const width = (document: SigmaDocument | null) => (document?.pageLayout?.overlay?.overlaySnapshot?.shapes[0] as { props: { w: number } } | undefined)?.props.w;
+  function resize(session: RendererDocumentSession, w: number, historyGroup?: string) {
+    const before = session.project();
+    const after = structuredClone(before);
+    (after.pageLayout!.overlay!.overlaySnapshot!.shapes[0] as { props: { w: number } }).props.w = w;
+    session.change(before, after, historyGroup ? { historyGroup } : {});
+  }
+
+  // Longer than the shared undo's capture window (500ms). Yjs reads the clock it had when loaded: fake timers do not move it.
+  const rest = () => new Promise((resolve) => setTimeout(resolve, 600));
+
+  it("is one step of undo, however long it rested between its saves", async () => {
+    const session = open();
+    resize(session, 60, "overlay_drag_history_one");
+    await rest();
+    resize(session, 80, "overlay_drag_history_one");
+    expect(width(session.restore("undo"))).toBe(40);
+    expect(width(session.restore("redo"))).toBe(80);
+  });
+
+  it("leaves another group, and a change without one, steps of their own", async () => {
+    const session = open();
+    resize(session, 60, "overlay_drag_history_one");
+    await rest();
+    resize(session, 80, "overlay_drag_history_two");
+    await rest();
+    resize(session, 100);
+    expect(width(session.restore("undo"))).toBe(80);
+    expect(width(session.restore("undo"))).toBe(60);
+    expect(width(session.restore("undo"))).toBe(40);
+  });
+});

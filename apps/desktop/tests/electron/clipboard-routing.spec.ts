@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type Locator } from "@playwright/test";
+import type { Editor } from "@tiptap/core";
 import { createBlankDocument } from "@/lib/blank-document";
 import type { EditorClipboardPayload } from "@/lib/editor-clipboard";
 import type { ParagraphNode } from "@/features/document";
@@ -371,7 +372,16 @@ test("native cut/paste preserves its destination, formatting, undo and saved con
       return shape?.type === "text" && shape.props.blocks[0].type === "paragraph" ? shape.props.blocks[0].children : null;
     };
     const originalFigure = await figureChildren();
-    await selectContents(figure.locator(".ProseMirror p").first());
+    // The click starts editing the figure's text. Its editor puts the caret at the end of the text a timer
+    // and a frame after it mounts (`text-shape-editor.tsx`), and nothing else focuses it here. A selection
+    // made before that is replaced by the caret and the cut takes nothing (#622), so select once it has the focus.
+    const figureEditor = figure.locator(".ProseMirror");
+    await expect(figureEditor).toBeFocused();
+    await selectContents(figureEditor.locator("p").first());
+    await expect.poll(() => figureEditor.evaluate(element => {
+      const { state } = (element as HTMLElement & { editor: Editor }).editor;
+      return state.selection.from === 1 && state.selection.to === 1 + state.doc.firstChild!.content.size;
+    }), { message: "the figure's editor holds its whole text as the selection" }).toBe(true);
     await page.keyboard.press("ControlOrMeta+x");
     await expect.poll(figureChildren).toEqual([]);
     await switchTo(1);

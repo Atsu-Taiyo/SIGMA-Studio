@@ -48,6 +48,8 @@ export function sameOverlaySelectionSummary(a: OverlaySelectionSummary, b: Overl
     a.arrowheadEnd === b.arrowheadEnd &&
     a.solidEdge?.shapeId === b.solidEdge?.shapeId &&
     a.solidEdge?.index === b.solidEdge?.index &&
+    // 「…」の押された状態と aria-expanded はこれを読む。比べないと、開いても閉じてもカードに届かない。
+    Boolean(a.shapeMenuOpen) === Boolean(b.shapeMenuOpen) &&
     sameSharedFill(a.fill, b.fill) &&
     sameStringItems(a.selectedShapeIds, b.selectedShapeIds) &&
     sameSelectedShapes(a.selectedShapes, b.selectedShapes) &&

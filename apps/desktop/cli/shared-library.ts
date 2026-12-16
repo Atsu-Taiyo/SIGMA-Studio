@@ -16,6 +16,9 @@ import { isSharedAssetContent, prepareSharedAssets, sharedImageSource, STORAGE_S
 import type { SharedProposalSessions } from "../electron/collaboration/proposal-approval";
 import { LocalSigmaDocStore, type LocalDocumentMetadata, type LocalWorkspaceOverview } from "../electron/local-sigma-doc-store";
 import { AgentCliError, tracked, type AgentClient } from "./agent-client";
+import { probeStorageWrite, StorageWriteError, storageWriteFailure } from "./storage";
+
+export const DOCUMENT_UNSUPPORTED = "DOCUMENT_UNSUPPORTED";
 
 interface SharedSnapshot {
   document: SigmaDocument;
@@ -73,7 +76,7 @@ function readableDocument(value: unknown): SigmaDocument {
     const problems = error instanceof z.ZodError
       ? error.issues.slice(0, 10).map((issue) => `${issue.path.join(".")}: ${issue.message}`)
       : [formatValidationError(error)];
-    throw new AgentCliError("DOCUMENT_UNSUPPORTED",
+    throw new AgentCliError(DOCUMENT_UNSUPPORTED,
       "この教材には、この CLI が読めない内容があります。CLI が古い可能性があります。", undefined, { problems });
   }
 }
@@ -161,7 +164,7 @@ export class SharedLibrary {
     return { bytes, type: response.headers.get("Content-Type") };
   }
 
-  sessions(fileId: string, epoch: number): SharedProposalSessions {
+  sessions(fileId: string, epoch: number, onSendStart?: () => void): SharedProposalSessions {
     let current: SharedSnapshot | undefined;
     const refresh = async () => {
       const snapshot = await this.fetchSnapshot(fileId);
@@ -176,21 +179,39 @@ export class SharedLibrary {
       flush: async () => refresh(),
       project: () => current?.document,
       approve: async (_id, approval) => {
-        await this.client.whoami();
-        const route = `/documents/${encodeURIComponent(fileId)}`;
-        let sentImages = false;
-        const prepared = await prepareSharedAssets(approval, async (assetId, image) => {
-          await this.client.uploadAsset(fileId, assetId, image);
-          sentImages = true;
-        });
-        // Sending images takes time, in which the server can be deployed again.
-        if (sentImages) await this.client.whoami();
-        const receipt = await this.client.json<{ update: string; operationId: string; seq: number }>(
-          `${route}/approve`, MAX_DOCUMENT_BYTES * 2, { ...prepared, protocol: 1, epoch },
-        );
-        validateApproval(receipt, approval.operationId);
-        await refresh();
-        return { seq: receipt.seq };
+        const probeDirectory = path.join(this.profile, "collaboration-v1");
+        try {
+          // A real same-volume durable write before any image upload or approval submit. Retries of
+          // this operation rewrite the same probe file and keep the recorded intent untouched.
+          await probeStorageWrite(probeDirectory, approval.operationId, {
+            phase: "local-prepare",
+            remoteOutcome: "not-attempted",
+          });
+          await this.client.whoami();
+          const route = `/documents/${encodeURIComponent(fileId)}`;
+          let sentImages = false;
+          const prepared = await prepareSharedAssets(approval, async (assetId, image) => {
+            await this.client.uploadAsset(fileId, assetId, image);
+            sentImages = true;
+          });
+          // Sending images takes time, in which the server can be deployed again.
+          if (sentImages) await this.client.whoami();
+          await probeStorageWrite(probeDirectory, approval.operationId, {
+            phase: "local-prepare",
+            remoteOutcome: "not-attempted",
+          });
+          onSendStart?.();
+          const receipt = await this.client.json<{ update: string; operationId: string; seq: number }>(
+            `${route}/approve`, MAX_DOCUMENT_BYTES * 2, { ...prepared, protocol: 1, epoch },
+          );
+          validateApproval(receipt, approval.operationId);
+          await refresh();
+          return { seq: receipt.seq };
+        } catch (error) {
+          const storageFailure = storageWriteFailure(error, { phase: "remote-send", remoteOutcome: "unknown" });
+          if (storageFailure) throw new StorageWriteError(storageFailure);
+          throw error;
+        }
       },
     };
   }
@@ -210,7 +231,7 @@ export class SharedLibrary {
     return { nodes, files, snapshots: new Map() };
   }
 
-  private async overview(workspaceId?: string | null): Promise<LocalWorkspaceOverview> {
+  async overview(workspaceId?: string | null): Promise<LocalWorkspaceOverview> {
     const library = await this.catalog();
     const nodes = [...library.nodes.values()];
     const files = [...library.files.values()].map((node) => fileMetadata(library, node));

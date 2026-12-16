@@ -1,12 +1,11 @@
 "use client";
 import dynamic from "next/dynamic";
 
-export const OverlayCanvasEditor = dynamic(() => import("../OverlayCanvasEditorClient"), {
-  ssr: false,
-  loading: () => <div className="overlay-canvas-loading" aria-hidden="true" />,
-});
+// The page already imports this module for the preview and remote presence. A dynamic
+// wrapper would unmount those shapes for an empty fallback on the first pointerdown.
+export { default as OverlayCanvasEditor } from "../OverlayCanvasEditorClient";
 
-/** Draws with WebGL, so it is loaded like the canvas whose work it finishes. */
+/** The offscreen WebGL finisher does not replace anything visible. */
 export const Graph3DPictureFinisher = dynamic(
   () => import("../overlay-canvas/graph3d-picture-finisher").then((module) => module.Graph3DPictureFinisher),
   { ssr: false },

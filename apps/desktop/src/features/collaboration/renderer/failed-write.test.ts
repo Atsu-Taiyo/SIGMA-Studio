@@ -11,7 +11,12 @@ import { RendererDocumentSession } from "./session";
  * A change that cannot be written may fail when a part of it is already in the shared document. Nothing of it may stay
  * (MISS.md R39): not here, where the material could not be read again, and not in what the others get.
  */
-vi.mock("../model/protocol", async (importOriginal) => ({ ...await importOriginal<typeof import("../model/protocol")>(), MAX_DOCUMENT_BYTES: 50_000 }));
+const limits = vi.hoisted(() => ({ update: 2 * 1024 * 1024 }));
+vi.mock("../model/protocol", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../model/protocol")>(),
+  MAX_DOCUMENT_BYTES: 50_000,
+  get MAX_UPDATE_BYTES() { return limits.update; },
+}));
 
 const cleanups: (() => void)[] = [];
 afterEach(() => cleanups.splice(0).reverse().forEach((cleanup) => cleanup()));
@@ -118,4 +123,197 @@ it("takes back an image with the change it came in, so that the same image can b
   const after = edit((document) => { document.pageLayout = { ...document.pageLayout, overlay: overlayImage("i") }; });
   expect(await deliver()).toEqual(after);
   expect(asset).toHaveBeenCalledTimes(1);
+});
+
+function peerEdit(server: SharedDocument, value: string) {
+  const before = server.project();
+  const next = structuredClone(before);
+  write(next as unknown as Draft, "b", text(value));
+  const vector = server.vector();
+  server.change(before, next);
+  return {
+    type: "update" as const, fileId: "file", epoch: 1, update: toBase64(server.difference(vector)),
+    identity: { actorId: "peer", operationId: crypto.randomUUID(), kind: "manual" as const },
+  };
+}
+
+it.each(["undo", "redo"] as const)("keeps both histories and sends nothing when %s fails after changing the text", async direction => {
+  const { session, edit, sent, deliver } = share();
+  const first = session.project();
+  const second = edit(doc => write(doc, "b", text("変更")));
+  await deliver();
+  if (direction === "redo") {
+    session.restore("undo");
+    await deliver();
+  }
+  const before = session.project();
+  const point = { blockId: "b", offset: 1 };
+  session.setSelection({ anchor: point, head: point });
+  const vector = session.shared.vector();
+  const failed = vi.fn();
+  session.subscribeUpdateFailure(failed);
+  const project = vi.spyOn(session.shared, "project").mockImplementationOnce(() => { throw new Error("DOCUMENT_LIMIT"); });
+  expect(session.restore(direction)).toBeNull();
+  expect(project).toHaveBeenCalled();
+  expect(failed).toHaveBeenCalledExactlyOnceWith(direction);
+  expect(session.getSelection()).toEqual({ anchor: point, head: point });
+  expect(session.project()).toBe(before);
+  expect(session.shared.vector()).toEqual(vector);
+  expect(session.shared.project()).toEqual(before);
+  expect(sent).toHaveLength(0);
+  expect(await deliver()).toEqual(before);
+  const expected = direction === "undo" ? first : second;
+  expect(session.restore(direction)).toEqual(expected);
+  expect(await deliver()).toEqual(expected);
+  expect(session.restore(direction === "undo" ? "redo" : "undo")).toEqual(before);
+  expect(await deliver()).toEqual(before);
+});
+
+it("rejects an unreadable peer update even in a viewer, then accepts the same update again", async () => {
+  const { session, server, sent, deliver } = share();
+  session.role = "viewer";
+  const before = session.project();
+  const failed = vi.fn();
+  const changed = vi.fn();
+  session.subscribeUpdateFailure(failed);
+  session.subscribe(changed);
+  const event = peerEdit(server, "相手の変更");
+  vi.spyOn(session.shared, "project").mockImplementationOnce(() => { throw new Error("DOCUMENT_LIMIT"); });
+  session.receive(event);
+  expect(failed).toHaveBeenCalledExactlyOnceWith("receive");
+  expect(changed).not.toHaveBeenCalled();
+  expect(session.project()).toBe(before);
+  expect(session.shared.project()).toEqual(before);
+  session.receive(event);
+  expect(changed).toHaveBeenCalledOnce();
+  expect(session.project()).toEqual(await deliver());
+  expect(sent).toHaveLength(0);
+});
+
+it("rolls back a partially applied approval including its marks, selection and history while draining IME updates", async () => {
+  const { session, server, edit, sent, deliver } = share();
+  edit(doc => write(doc, "a", text("自分の変更")));
+  await deliver();
+  session.restore("undo");
+  const before = await deliver();
+  const point = { blockId: "b", offset: 1 };
+  session.setSelection({ anchor: point, head: point });
+  const event = { ...peerEdit(server, "相手の変更"), identity: { actorId: "self", operationId: "ai", kind: "ai" as const }, approvalIds: ["a1"] };
+  const failed = vi.fn();
+  const approved = vi.fn();
+  session.subscribeUpdateFailure(failed);
+  session.subscribeApprovals(approved);
+  session.composition(true);
+  session.receive({ ...event, marks: toBase64(new Uint8Array([1])) });
+  session.composition(false);
+  expect(failed).toHaveBeenCalledExactlyOnceWith("receive");
+  expect(approved).not.toHaveBeenCalled();
+  expect(session.project()).toEqual(before);
+  expect(session.getSelection()).toEqual({ anchor: point, head: point });
+  expect(await session.restoreOperations(["a1"])).toBe(false);
+  expect(sent).toHaveLength(0);
+  expect(session.restore("redo")!.content[0]).toEqual(paragraph("a", text("自分の変更")));
+  session.receive(event);
+  expect(approved).toHaveBeenCalledExactlyOnceWith(["a1"]);
+  expect(await deliver()).toEqual(session.project());
+  expect(await session.restoreOperations(["a1"])).toBe(true);
+  expect(session.project().content[1]).toEqual(before.content[1]);
+  expect(await deliver()).toEqual(session.project());
+});
+
+it("can redo an insertion after a peer temporarily fills the space the text needs", async () => {
+  const { session, server, edit, sent, deliver } = share();
+  const long = text("あ".repeat(10_000));
+  edit(doc => write(doc, "a", long));
+  await deliver();
+  session.restore("undo");
+  await deliver();
+  session.receive(peerEdit(server, "い".repeat(10_000)));
+  const before = session.project();
+  const failed = vi.fn();
+  session.subscribeUpdateFailure(failed);
+  expect(session.restore("redo")).toBeNull();
+  expect(failed).toHaveBeenCalledExactlyOnceWith("redo");
+  expect(sent).toHaveLength(0);
+  expect(session.project()).toBe(before);
+  expect(session.shared.project()).toEqual(before);
+  session.receive(peerEdit(server, "短くした"));
+  expect(session.restore("redo")!.content).toEqual([paragraph("a", long), paragraph("b", text("短くした"))]);
+  expect(await deliver()).toEqual(session.project());
+});
+
+it("keeps every selected approval when reversing the second step fails", async () => {
+  const { session, server, sent, deliver } = share();
+  const first = session.project();
+  for (const id of ["one", "two"]) {
+    session.receive({ ...peerEdit(server, id), identity: { actorId: "self", operationId: id, kind: "ai" }, approvalIds: [id] });
+  }
+  const before = session.project();
+  const failed = vi.fn();
+  session.subscribeUpdateFailure(failed);
+  const undo = session["undo"];
+  const run = undo.undo.bind(undo);
+  vi.spyOn(undo, "undo").mockImplementationOnce(run).mockImplementationOnce(() => {
+    run();
+    throw new Error("interrupted");
+  });
+  expect(await session.restoreOperations(["one", "two"])).toBe(false);
+  expect(failed).toHaveBeenCalledExactlyOnceWith("undo");
+  expect(sent).toHaveLength(0);
+  expect(session.project()).toBe(before);
+  expect(session.shared.project()).toEqual(before);
+  expect(await session.restoreOperations(["one", "two"])).toBe(true);
+  expect(await deliver()).toEqual(first);
+});
+
+it("keeps a later peer edit waiting across a failed delivery of its prerequisite", async () => {
+  const { session, server, sent, deliver } = share();
+  const first = peerEdit(server, "つぎ1");
+  const second = peerEdit(server, "つぎ12");
+  session.receive(second);
+  const before = session.project();
+  const failed = vi.fn();
+  session.subscribeUpdateFailure(failed);
+  session.composition(true);
+  session.receive({ ...first, marks: toBase64(new Uint8Array([1])) });
+  session.receive(first);
+  expect(session.project()).toBe(before);
+  session.composition(false);
+  expect(failed).toHaveBeenCalledExactlyOnceWith("receive");
+  expect(session.project().content[1]).toEqual(paragraph("b", text("つぎ12")));
+  expect(sent).toHaveLength(0);
+  expect(session.project()).toEqual(await deliver());
+});
+
+it("does not queue an undo too large for main to record", async () => {
+  const { session, server, edit, sent, deliver } = share();
+  session.receive(peerEdit(server, "長".repeat(1_000)));
+  const original = session.project();
+  const short = edit(doc => write(doc, "b", text("短")));
+  await deliver();
+  const failed = vi.fn();
+  session.subscribeUpdateFailure(failed);
+  const normal = limits.update;
+  try {
+    limits.update = 1024;
+    expect(session.restore("undo")).toBeNull();
+    expect(failed).toHaveBeenCalledExactlyOnceWith("undo");
+    expect(session.project()).toBe(short);
+    expect(sent).toHaveLength(0);
+  } finally {
+    limits.update = normal;
+  }
+  expect(session.restore("undo")).toEqual(original);
+  expect(await deliver()).toEqual(original);
+});
+
+it("reports a failed update delivered before the editor subscribed just once", () => {
+  const { session, server } = share();
+  const before = session.project();
+  session.receive({ ...peerEdit(server, "変更"), marks: toBase64(new Uint8Array([1])) });
+  expect(session.project()).toBe(before);
+  const failed = vi.fn();
+  session.subscribeUpdateFailure(failed)();
+  session.subscribeUpdateFailure(failed);
+  expect(failed).toHaveBeenCalledExactlyOnceWith("receive");
 });

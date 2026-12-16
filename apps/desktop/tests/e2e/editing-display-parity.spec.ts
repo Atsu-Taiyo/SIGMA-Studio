@@ -926,8 +926,9 @@ test("keeps canonical static math geometry while MathLive is editing", async ({ 
       expect(centerGap, "choice center is above adjacent lowercase ink").toBeGreaterThan(0.1);
       expect(centerGap, "choice center is not lifted excessively").toBeLessThan(0.3);
       await page.screenshot({ path: testInfo.outputPath("choice-static.png") });
-      await math.locator("xpath=..").screenshot({ path: testInfo.outputPath("choice-detail.png"), scale: "css" });
-      const paragraph = math.locator("xpath=..");
+      // 数式の親は折り返し用の `.inline-math-glue`。その外が段落。
+      await math.locator("xpath=../..").screenshot({ path: testInfo.outputPath("choice-detail.png"), scale: "css" });
+      const paragraph = math.locator("xpath=../..");
       await paragraph.screenshot({ path: testInfo.outputPath("choice-enlarged.png"), scale: "device" });
       await page.locator('.text-flow-editor [data-sigma-doc-id="choice_reference_line"]').screenshot({
         path: testInfo.outputPath("choice-reference-line.png"), scale: "device",

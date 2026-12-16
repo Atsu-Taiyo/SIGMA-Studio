@@ -547,9 +547,10 @@ for (const [how, hidden, teacher] of [
     const { app, page, close } = await openForParity({ ...secretDocument(hidden), outputProfiles: { ...sampleDocument.outputProfiles, teacher } }, "q1_prompt");
     try {
       if (how === "表示メニュー") {
-        // 隠す前は、同じ読み方で値が見つかる。書き出しに元から出ないのは短い答えだけ。
+        // 隠す前は、同じ読み方で値が見つかる。書き出しに元から出ないのは短い答えと、
+        // LaTeX が名前を @ の手前までしか読めず main.tex に宣言しない \answer@key の定義だけ。
         const all = await exportTex(app, page, testInfo, "all.zip");
-        const elsewhere: readonly string[] = ["隠した図形の文", "短い答え"];
+        const elsewhere: readonly string[] = ["隠した図形の文", "短い答え", "@ を含む名前の定義"];
         expect(placesOf([...all.files.values()].join("\n"))).toEqual(Object.keys(SECRETS).filter((place) => !elsewhere.includes(place)));
         expect(placesOf(all.files.get("reference.pdf")!)).toEqual(expect.arrayContaining(["解答の文", "解答の式", "コメント欄", "マクロの定義"]));
         const menu = await openDisplayMenu(page);

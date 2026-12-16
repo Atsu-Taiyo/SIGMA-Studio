@@ -179,6 +179,17 @@ it("updates a table and graph", async () => {
   await write("update_graph", { shapeId, curves: [{ id: "c_1", expr: "x^2" }] });
 });
 
+it("inserts a charged Lewis diagram and updates the same figure", async () => {
+  const targetId = (await read()).content[0].id;
+  const inserted = await write("insert_chemical_structure", { targetId, templateId: "ammoniumDots" });
+  const [shape] = inserted.pageLayout.overlay.overlaySnapshot.shapes;
+  expect(shape).toMatchObject({ type: "chemicalStructureShape", props: { spec: { brackets: [{ charge: 1 }] } } });
+  const updated = await write("update_chemical_structure", { shapeId: shape.id, templateId: "hydroxideDots" });
+  expect(updated.pageLayout.overlay.overlaySnapshot.shapes).toMatchObject([
+    { id: shape.id, type: "chemicalStructureShape", props: { spec: { brackets: [{ charge: -1 }] } } },
+  ]);
+});
+
 it("updates and converts an SVG", async () => {
   const targetId = (await read()).content[0].id;
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 80"><rect x="5" y="5" width="30" height="20" fill="#ff0000"/></svg>';

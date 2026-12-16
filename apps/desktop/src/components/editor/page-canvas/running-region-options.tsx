@@ -1,4 +1,5 @@
 "use client";
+import { Button } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/settings";
 import {
   describeRunningRegionPageExceptions,
@@ -66,6 +67,7 @@ export function RunningRegionOptions({
   editing,
   shownOnPage,
   ownContent,
+  onEditFigures,
   onShownOnPageChange,
   onPageRangeChange,
   onOwnContentChange,
@@ -84,6 +86,7 @@ export function RunningRegionOptions({
   shownOnPage: boolean;
   /** このページが、ページ専用の中身を持っているか。 */
   ownContent: boolean;
+  onEditFigures: () => void;
   onShownOnPageChange: (shown: boolean) => void;
   onPageRangeChange: (range: RunningRegionPageRange) => void;
   onOwnContentChange: (enabled: boolean) => void;
@@ -209,6 +212,11 @@ export function RunningRegionOptions({
           role="group"
           aria-label={optionsLabel}
         >
+          {shownOnPage && !!region.overlay?.overlaySnapshot?.shapes.length && (
+            <Button tone="ghost" size="sm" onClick={() => { setOpen(false); onEditFigures(); }}>
+              {t("running.editFigures", { replace: { region: label } })}
+            </Button>
+          )}
           {editing && (
             <section className="page-running-options-section">
               <p className="page-running-options-caption">{t("running.insertCaption")}</p>
