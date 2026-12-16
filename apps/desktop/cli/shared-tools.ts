@@ -17,7 +17,8 @@ import type { McpToolRegistrarOptions } from "../mcp/sigma-doc-mcp-tool-registra
 import {
   AgentCliError, failedRequest, stringifyAgentOutput, trackServerFailures, type AgentIdentity, type AgentSecretRedactor, type ServerRequest,
 } from "./agent-client";
-import { exportPdf } from "./pdf-export";
+import { exportPdf, type PrintOutputProfile } from "./pdf-export";
+import { checkSharedPdfRevision } from "./shared-pdf-revision";
 import { describeFailure, withServerFailure } from "./server-failure";
 import type { SharedLibrary } from "./shared-library";
 
@@ -219,23 +220,29 @@ export function sharedTools(
  * `export_pdf` for shared materials: the latest snapshot, its images from the sharing server, and
  * the app's own print route in this machine's Chromium (`pdf-export.ts`).
  */
-export function sharedPdfExport(library: SharedLibrary, locale: AppLocale) {
-  return async ({ fileId, outputPath }: { fileId: string; outputPath: string }): Promise<CallToolResult> => {
+export function sharedPdfExport(library: SharedLibrary, locale: AppLocale, actorId: string) {
+  return async ({ fileId, outputPath, outputProfile = "teacher", confirmRevision }: {
+    fileId: string; outputPath: string; outputProfile?: PrintOutputProfile; confirmRevision?: string;
+  }): Promise<CallToolResult> => {
     try {
-      let revision = 0;
+      let review!: Awaited<ReturnType<typeof checkSharedPdfRevision>>;
       const result = await exportPdf({
         output: outputPath,
         locale,
+        profile: outputProfile,
         load: async () => {
           const snapshot = await library.snapshot(fileId);
-          revision = snapshot.revision;
-          return { document: snapshot.document, readImage: (source) => library.readImageSource(fileId, source) };
+          review = await checkSharedPdfRevision(library, actorId, fileId, snapshot, confirmRevision);
+          return {
+            document: snapshot.document, readImage: (source) => library.readImageSource(fileId, source),
+            beforeCommit: review.beforeCommit,
+          };
         },
       });
       return withToolErrorHandling(async () => ({
         ok: true,
         message: `PDF を書き出しました（${result.pageCount}ページ）。`,
-        fileId, revision, ...result,
+        fileId, revision: review.revision, outputProfile, ...result, ...await review.remember(),
       }));
     } catch (error) {
       // The sharing server's refusals keep their own code (`withServerFailure` in runTool).

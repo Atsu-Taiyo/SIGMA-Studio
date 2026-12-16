@@ -19,7 +19,9 @@ import { AgentCliError, tracked, type AgentClient } from "./agent-client";
 
 export const DOCUMENT_UNSUPPORTED = "DOCUMENT_UNSUPPORTED";
 
-interface SharedSnapshot {
+export interface SharedSnapshot {
+  stateHash: string;
+  pdfRevision?: unknown;
   document: SigmaDocument;
   epoch: number;
   revision: number;
@@ -121,7 +123,7 @@ export class SharedLibrary {
     const library = await this.catalog();
     let pending = library.snapshots.get(fileId);
     if (!pending) {
-      pending = this.fetchSnapshot(fileId);
+      pending = this.freshSnapshot(fileId);
       library.snapshots.set(fileId, pending);
     }
     return pending;
@@ -166,7 +168,7 @@ export class SharedLibrary {
   sessions(fileId: string, epoch: number): SharedProposalSessions {
     let current: SharedSnapshot | undefined;
     const refresh = async () => {
-      const snapshot = await this.fetchSnapshot(fileId);
+      const snapshot = await this.freshSnapshot(fileId);
       if (snapshot.epoch !== epoch) throw new Error("PROPOSAL_CONFLICT: epoch changed");
       if (snapshot.role === "viewer") throw new Error("編集する権限がありません。");
       current = snapshot;
@@ -240,13 +242,14 @@ export class SharedLibrary {
     };
   }
 
-  private async fetchSnapshot(fileId: string): Promise<SharedSnapshot> {
+  /** Revalidate the original material without changing this tool call's cached snapshot. */
+  async freshSnapshot(fileId: string): Promise<SharedSnapshot> {
     await this.node(fileId);
     return tracked(() => this.readSnapshot(fileId));
   }
 
   private async readSnapshot(fileId: string): Promise<SharedSnapshot> {
-    const payload = await this.client.json<{ state: string; epoch: number; role: MemberRole }>(
+    const payload = await this.client.json<{ state: string; epoch: number; role: MemberRole; pdfRevision?: unknown }>(
       `/documents/${encodeURIComponent(fileId)}/snapshot`, MAX_DOCUMENT_BYTES * 2,
     );
     validateSnapshot(payload, fileId);
@@ -256,8 +259,9 @@ export class SharedLibrary {
       const document = readableDocument(shared.project());
       // /snapshot has no sequence number. Expose a positive safe integer
       // derived from the exact Yjs state as the tool's optimistic revision.
-      const revision = Number.parseInt(createHash("sha256").update(state).digest("hex").slice(0, 13), 16) || 1;
-      return { document, revision, epoch: payload.epoch, role: payload.role };
+      const stateHash = createHash("sha256").update(state).digest("hex");
+      const revision = Number.parseInt(stateHash.slice(0, 13), 16) || 1;
+      return { document, revision, epoch: payload.epoch, role: payload.role, stateHash, pdfRevision: payload.pdfRevision };
     } finally {
       shared.destroy();
     }

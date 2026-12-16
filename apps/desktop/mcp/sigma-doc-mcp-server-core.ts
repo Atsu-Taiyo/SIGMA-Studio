@@ -3326,7 +3326,11 @@ export interface CreateSigmaDocMcpServerOptions {
    * Prints a material to a PDF file the way the app's「PDFを書き出し」does. Only the Sigma CLI has
    * a browser to print with; the app's own export stays in its PDF preview.
    */
-  exportPdf?: (request: { fileId: string; outputPath: string }) => Promise<CallToolResult>;
+  exportPdf?: (request: {
+    fileId: string; outputPath: string; confirmRevision?: string; outputProfile?: "teacher" | "student" | "answerBook";
+  }) => Promise<CallToolResult>;
+  /** Only the shared CLI exports a server revision. Keep the local tool schema unchanged. */
+  sharedPdf?: boolean;
 }
 
 export function createSigmaDocMcpServer(options: CreateSigmaDocMcpServerOptions = {}): McpServer {
@@ -3825,14 +3829,20 @@ if (options.exportPdf) {
     "export_pdf",
     {
       title: "教材をPDFに書き出す",
-      description: "fileIdの教材を、アプリの「PDFを書き出し」と同じ紙面(教師用、解答を含む)でPDFにし、outputPathに保存します。outputPathは.pdfで終わる、書き込めるフォルダ内のパスです。同じ名前のファイルがあれば置き換えます。教材は変更しません。成功時はfile・pageCount・用紙寸法(mm)・bytesを返します。教材のとおりに出ていない図があればwarnings(文章の配列)、□のまま残った文字があればmissingGlyphs(文字・ページ・対象ID・個数)、同梱の書体で補った文字があればfontFallbacksも返します。",
+      description: (options.sharedPdf
+        ? "別のアカウントの変更や履歴不明で停止したら、利用者に版を確認し、自動で再試行しないでください。"
+        : "") + "fileIdの教材を、アプリの「PDFを書き出し」と同じ紙面(既定は教師用、解答を含む)でPDFにし、outputPathに保存します。outputPathは.pdfで終わる、書き込めるフォルダ内のパスです。同じ名前のファイルがあれば置き換えます。教材は変更しません。成功時はfile・pageCount・用紙寸法(mm)・bytesを返します。教材のとおりに出ていない図があればwarnings(文章の配列)、□のまま残った文字があればmissingGlyphs(文字・ページ・対象ID・個数)、同梱の書体で補った文字があればfontFallbacksも返します。",
       inputSchema: {
         fileId: z.string().min(1),
         outputPath: z.string().min(1).describe("保存先の.pdfファイル。相対パスはサーバーを起動したディレクトリから解決します。"),
+        ...(options.sharedPdf ? {
+          outputProfile: z.enum(["teacher", "student", "answerBook"]).optional(),
+          confirmRevision: z.string().min(1).optional().describe("利用者が内容と版を確認した場合のみ、該当する error.details.confirmation をそのまま指定します。"),
+        } : {}),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async ({ fileId, outputPath }) => exportPdf({ fileId, outputPath }),
+    async (request) => exportPdf(request),
   );
 }
 

@@ -91,6 +91,7 @@ node sigma.cjs local organize lessons delete units --dry-run
 7. 書き込みはトークンと教材の組み合わせごとに UTC の各分30件まで。まとめられる変更は1回の編集ツール呼び出しにまとめる。`AGENT_APPROVAL_LIMIT` が返ったら、`error.details.retryAt` まで待ち、必要な場合に同じ引数で再試行する。ほかの失敗では `error.code` がサーバーまたは CLI の理由になり、`error.message` と `error.nextAction` がその意味と次にすることを示す。`error.retryable` が true なら `error.nextAction` のとおり待つか読み直して再試行し、false なら再試行せず `error.nextAction` に従って利用者に伝える（たとえば `AGENT_TOKEN_INVALID` はトークンの確認、`NOT_INITIALIZED` は共有したアプリでの同期を待つ）。
 8. 戻したいと頼まれたら、利用者にアプリの「過去の版」を案内する。初回のエージェント編集や、人間の変更後の最初のエージェント編集の直前の版は、保護版として一覧に残る。
 9. PDF にしたいと頼まれたら `node sigma.cjs pdf <fileId> 教材.pdf` で書き出す。アプリの「PDFを書き出し」（解答つき）と同じ紙面になり、教材は変わらない。`CHROMIUM_NOT_FOUND` が返ったら、`error.nextAction` のコマンド（`setup-chromium` または Playwright の Chromium ヘッドレスシェル導入、約 200MB）を入れてよいか利用者に確かめてから入れ、同じコマンドを再実行する。Linux で非 root の場合、`setup-chromium` は `sudo` を使わずヘッドレスシェルだけを入れる。OS の共有ライブラリ不足で起動できない場合だけ、利用者に `install-deps` コマンドまたは `setup-chromium --with-deps` の実行を確認する。
+10. 共有教材の `pdf`・`preview --pdf`・`export_pdf` で `PDF_REVISION_CONFIRMATION_REQUIRED` または `PDF_REVISION_CHANGED` が出たら、自動再試行しない。別のアカウントの変更、復元、履歴不明、出力中の変更を区別して伝える。`read <fileId> --full` で内容と `error.details.currentRevision` が同じ版かを確認し、利用者にその版で出してよいか聞く。了承された版だけ `error.details.confirmation` を `--confirm-revision`（MCP・`call export_pdf` は入力の `confirmRevision`）に渡す。版が変わったら再確認する。`--yes`・`--allow-stale` では代用しない。
 
 ## Meta Muse
 

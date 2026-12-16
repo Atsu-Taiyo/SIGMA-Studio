@@ -61,6 +61,8 @@ class SharingServer {
   readonly materials = new Map<string, SharedMaterial>();
   access: "read" | "write" = "read";
   approveRequests = 0;
+  pdfRevision: { actorId: string; lastOtherSeq: number | null } | undefined = { actorId: "fixture-user", lastOtherSeq: null };
+  beforeSnapshot?: () => void;
   refuseSnapshot: { status: number; error: string } | undefined;
   private readonly server = createServer((request, response) => {
     void this.handle(request, response).catch(() => this.json(response, { error: "TEST_FIXTURE_FAILED" }, 500));
@@ -130,8 +132,12 @@ class SharingServer {
     const [, fileId, rest] = /^\/documents\/([^/]+)\/(.*)$/u.exec(request.url ?? "") ?? [];
     const material = this.materials.get(fileId ?? "");
     if (material && rest === "snapshot") {
+      this.beforeSnapshot?.();
       if (this.refuseSnapshot) return this.json(response, { error: this.refuseSnapshot.error }, this.refuseSnapshot.status);
-      return this.json(response, { state: toBase64(material.document.snapshot()), role: this.access === "write" ? "editor" : "viewer", epoch: 1, protocol: 1 });
+      return this.json(response, {
+        state: toBase64(material.document.snapshot()), role: this.access === "write" ? "editor" : "viewer",
+        epoch: 1, protocol: 1, pdfRevision: this.pdfRevision,
+      });
     }
     if (material && rest === "approve" && request.method === "POST") {
       this.approveRequests += 1;
@@ -309,7 +315,7 @@ test("a 3D figure too dense to draw is named in the command's result, and one th
   };
   const refused = await pdf(tooDense, testInfo.outputPath("too-dense.pdf"), japanese);
   expect(refused.output, JSON.stringify(refused.output)).toMatchObject({ ok: true, data });
-  // Another output profile is printed by another path in the CLI.
+  // All output profiles pass through the same shared export path.
   const student = await runCli(["--profile", path.join(directory, "profile"), "pdf", tooDense, testInfo.outputPath("student.pdf"), "--output-profile", "student"], { ...env, ...japanese });
   expect(student.output, JSON.stringify(student.output)).toMatchObject({ ok: true, data });
 });
@@ -367,6 +373,113 @@ function worksheet(pages: number): SigmaDocument {
     },
   };
 }
+
+/** Simulate committed remote edits between real, separate CLI invocations. */
+function appendSharedLine(fileId: string, id: string, label: string) {
+  const document = server.materials.get(fileId)!.document;
+  const before = document.project();
+  const next = { ...before, content: [...(before.content as ObjectValue[]), paragraph(id, [text(label)])] };
+  document.change(before, JSON.parse(JSON.stringify(next)) as ObjectValue);
+}
+
+test("shared PDF pins peer edits even after a self edit, and remembers only the successful version", async () => {
+  const fileId = server.share(worksheet(1));
+  const output = path.join(directory, "copy.pdf");
+  const profile = ["--profile", path.join(directory, "profile")];
+  const first = await pdf(fileId, output);
+  expect(first.output).toMatchObject({ ok: true, data: { revisionCheckpointSaved: true } });
+  const original = readFileSync(output);
+  appendSharedLine(fileId, "peer", "変更した問題");
+  server.pdfRevision!.lastOtherSeq = 2;
+  appendSharedLine(fileId, "self", "見直した問題");
+  const blocked = await pdf(fileId, output);
+  expect(blocked).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    code: "PDF_REVISION_CONFIRMATION_REQUIRED", retryable: false,
+    details: { fileId, previousRevision: first.output.data!.revision, reason: "other_account" },
+  } } });
+  const details = blocked.output.error!.details as { currentRevision: number; confirmation: string };
+  expect(details.currentRevision).not.toBe(first.output.data!.revision);
+  expect(readFileSync(output).equals(original)).toBe(true);
+
+  // An edit between the user's review and export invalidates that pin, even if ours.
+  appendSharedLine(fileId, "self2", "確認後の変更");
+  const stale = await runCli([...profile, "pdf", fileId, output, "--confirm-revision", details.confirmation], env);
+  expect(stale).toMatchObject({ exitCode: 1, output: { error: {
+    code: "PDF_REVISION_CHANGED", details: { reason: "stale_confirmation" },
+  } } });
+  expect(readFileSync(output).equals(original)).toBe(true);
+  const next = stale.output.error!.details as { currentRevision: number; confirmation: string };
+  const accepted = await runCli([...profile, "call", "export_pdf", "--input", JSON.stringify({
+    fileId, outputPath: output, confirmRevision: next.confirmation, outputProfile: "student",
+  })], env);
+  expect(accepted.output, JSON.stringify(accepted.output)).toMatchObject({ ok: true, data: {
+    revision: next.currentRevision, outputProfile: "student", revisionCheckpointSaved: true,
+  } });
+  const printed = pdfText((await inspectPdf(readFileSync(output), { renderPageIndices: [] })).pages);
+  for (const line of ["変更した問題", "見直した問題", "確認後の変更"]) expect(printed).toContain(line);
+  expect(printed).not.toContain("平方完成すると");
+
+  // The watermark did not advance: only the same account made the next change.
+  appendSharedLine(fileId, "self3", "本人の追記");
+  const own = await pdf(fileId, output);
+  expect(own.output).toMatchObject({ ok: true, data: { revisionCheckpointSaved: true } });
+  expect(own.output.data!.revision).not.toBe(next.currentRevision);
+  expect(pdfText((await inspectPdf(readFileSync(output), { renderPageIndices: [] })).pages)).toContain("本人の追記");
+  server.pdfRevision!.lastOtherSeq = 6;
+  appendSharedLine(fileId, "peer2", "別の追記");
+  expect((await pdf(fileId, output)).output).toMatchObject({ ok: false, error: {
+    code: "PDF_REVISION_CONFIRMATION_REQUIRED", details: { previousRevision: own.output.data!.revision },
+  } });
+  expect(server.approveRequests).toBe(0);
+});
+
+test("shared PDF rechecks the version after rendering and preserves the old PDF on a racing change", async () => {
+  const fileId = server.share(worksheet(1));
+  const out = path.join(directory, "out");
+  mkdirSync(out);
+  const output = path.join(out, "handout.pdf");
+  writeFileSync(output, "existing PDF");
+  let requests = 0;
+  server.beforeSnapshot = () => {
+    if (++requests === 2) {
+      appendSharedLine(fileId, "concurrent-peer", "描画中の変更");
+      server.pdfRevision!.lastOtherSeq = 1;
+    }
+  };
+  const result = await pdf(fileId, output);
+  expect(requests).toBe(2);
+  expect(result).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    code: "PDF_REVISION_CHANGED", retryable: false, details: {
+      reason: "changed_during_export", renderingRevision: expect.any(Number), currentRevision: expect.any(Number),
+    },
+  } } });
+  expect(readFileSync(output, "utf8")).toBe("existing PDF");
+  expect(readdirSync(out)).toEqual(["handout.pdf"]);
+  expect((await pdf(fileId, output)).output).toMatchObject({ ok: false, error: { code: "PDF_REVISION_CONFIRMATION_REQUIRED" } });
+  expect(server.approveRequests).toBe(0);
+});
+
+test("shared PDF on an older server confirms one exact snapshot, not the next unknown change", async () => {
+  server.pdfRevision = undefined;
+  const fileId = server.share(worksheet(1));
+  const output = path.join(directory, "legacy.pdf");
+  const blocked = await pdf(fileId, output);
+  expect(blocked.output).toMatchObject({ ok: false, error: {
+    code: "PDF_REVISION_CONFIRMATION_REQUIRED", details: { reason: "history_unavailable" },
+  } });
+  expect(existsSync(output)).toBe(false);
+  const details = blocked.output.error!.details as { currentRevision: number; confirmation: string };
+  const accepted = await runCli(["--profile", path.join(directory, "profile"), "pdf", fileId, output,
+    "--confirm-revision", details.confirmation, "--output-profile", "answerBook"], env);
+  expect(accepted.output).toMatchObject({ ok: true, data: { revision: details.currentRevision, outputProfile: "answerBook" } });
+  expect(pdfText((await inspectPdf(readFileSync(output), { renderPageIndices: [] })).pages)).toContain("平方完成すると");
+  expect((await pdf(fileId, output)).output).toMatchObject({ ok: true, data: { revision: details.currentRevision } });
+  appendSharedLine(fileId, "new", "不明な変更");
+  expect((await pdf(fileId, output)).output).toMatchObject({ ok: false, error: {
+    code: "PDF_REVISION_CONFIRMATION_REQUIRED", details: { previousRevision: details.currentRevision, reason: "history_unavailable" },
+  } });
+  expect(server.approveRequests).toBe(0);
+});
 
 test("readable text keeps its typeface and missing glyphs only warn on paper and PDF", async () => {
   const file = path.join(directory, "font.sigma");
@@ -689,6 +802,18 @@ test("call --dry-run --draft-out and preview render PDF and PNGs with the real r
   // Reusing a non-empty --png-dir is refused so stale page PNGs from an earlier preview cannot mix in.
   const reusePngDir = await runCli(["--profile", profileDir, "preview", draftPath, "--png-dir", pngDir], env);
   expect(reusePngDir).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "INVALID_OUTPUT" } } });
+
+  // Even if the content hash stays the same, a newly reported peer edit must roll back both outputs.
+  const unpublished = path.join(directory, "cancelled-pages");
+  let reads = 0;
+  server.beforeSnapshot = () => {
+    if (++reads === 2) server.pdfRevision!.lastOtherSeq = 1;
+  };
+  const raced = await runCli(["--profile", profileDir, "preview", draftPath, "--pdf", previewPdf,
+    "--png-dir", unpublished, "--allow-stale"], env);
+  expect(raced).toMatchObject({ exitCode: 1, output: { error: { code: "PDF_REVISION_CHANGED" } } });
+  expect(readFileSync(previewPdf).equals(pdfBytes)).toBe(true);
+  expect(existsSync(unpublished)).toBe(false);
 });
 
 test("two previews into the same new PNG folder at once: one succeeds, and the folder holds only its pages", async () => {

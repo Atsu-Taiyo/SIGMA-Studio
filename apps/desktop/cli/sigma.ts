@@ -28,7 +28,7 @@ import { applyCliDraftToDocument, loadCliDraftFile, saveCliDraftFile, SIGMA_CLI_
 import { endProcessAfterInterruptedRuns } from "./interruption";
 import { localHelp, runLocal } from "./local";
 import { assertCreationAllowed, createShared, registerCreationTools } from "./create-shared";
-import { drawingReport, renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
+import { renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
 import {
   isKnownPreflightProfile,
   looksLikeStateDirectory,
@@ -39,6 +39,7 @@ import {
 import { describeFailure } from "./server-failure";
 import { SharedLibrary } from "./shared-library";
 import { searchShared } from "./shared-search";
+import { checkSharedPdfRevision } from "./shared-pdf-revision";
 import { sharedPdfExport, sharedTools } from "./shared-tools";
 import { exportAllSkills, exportNamedSkill, exportSkill, listBundledSkills, readBundledSkill, readSkill } from "./skill";
 
@@ -61,8 +62,8 @@ const commands = [
   "read <fileId> [--full]",
   "tools [name]",
   "call <tool> [--input <json> | --input-file <path>] [--dry-run] [--draft-out <file>] [--yes]",
-  "preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale]",
-  "pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook]",
+  "preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale] [--confirm-revision <confirmation>]",
+  "pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook] [--confirm-revision <confirmation>]",
   "mcp [--yes]",
 ];
 
@@ -164,15 +165,15 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
     ],
   },
   preview: {
-    usage: "node sigma.cjs preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale]",
-    summary: "call --dry-run --draft-out で保存した下書きを、共有先へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG に出力します。SIGINT・SIGTERM で止めると、その実行の出力を片付けて INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
+    usage: "node sigma.cjs preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale] [--confirm-revision <confirmation>]",
+    summary: "call --dry-run --draft-out で保存した下書きを、共有先へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG に出力します。PDF の版確認は --allow-stale では省けません。SIGINT・SIGTERM で止めると、その実行の出力を片付けて INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
     examples: [
       "node sigma.cjs preview draft.json --pdf preview.pdf --png-dir ./pages",
     ],
   },
   pdf: {
-    usage: "node sigma.cjs pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook]",
-    summary: "共有教材をアプリの「PDF を書き出し」と同じ紙面で PDF ファイルへ書き出します。SIGINT・SIGTERM で止めると、元のファイルを残して INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
+    usage: "node sigma.cjs pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook] [--confirm-revision <confirmation>]",
+    summary: "共有教材をアプリと同じ紙面で PDF にします。別アカウントの変更や履歴不明で停止したら、利用者が確認した版だけ error.details.confirmation を --confirm-revision に渡します。SIGINT・SIGTERM で止めると、元のファイルを残して INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
     examples: ["node sigma.cjs pdf <fileId> ./教材.pdf"],
   },
   mcp: {
@@ -287,6 +288,7 @@ function helpResponse(version: string, topic?: string): CliResult {
 
 const SIGMA_CLI_OPTIONS = {
   revision: { type: "string" },
+  "confirm-revision": { type: "string", multiple: true },
   paper: { type: "boolean" },
   "compare-dir": { type: "string" },
   "flow-width": { type: "string" },
@@ -393,6 +395,13 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
   }
 
   const [command, argument, detail] = positionals;
+  const sharedPdf = command === "pdf" || (command === "preview" && values.pdf !== undefined);
+  if (values["confirm-revision"] && (!sharedPdf || values["confirm-revision"].length !== 1 || !values["confirm-revision"][0])) {
+    return failed("INVALID_INPUT", "--confirm-revision は共有教材の pdf または preview --pdf に、確認した版の値を1つだけ指定してください。");
+  }
+  if (sharedPdf && values.revision !== undefined) {
+    return failed("INVALID_INPUT", "共有教材の PDF では --revision ではなく、利用者が確認した版の --confirm-revision を指定してください。");
+  }
   if (values.title !== undefined && !(command === "local" && argument === "create")) {
     return failed("INVALID_INPUT", "--title は local create で指定してください。");
   }
@@ -564,7 +573,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     const profile = parseOutputProfile(values["output-profile"]);
     if (!profile) return usage(localHelp.usage, "local");
     return runLocal(positionals.slice(1), values, profile, (server, verb, args, fileId) =>
-      runClient(server, verb, args, values, () => usage(localHelp.usage, "local"), undefined, "ja", fileId));
+      runClient(server, verb, args, values, () => usage(localHelp.usage, "local"), fileId));
   }
 
   if (!["login", "status", "list", "search", "read", "tools", "call", "preview", "pdf", "mcp", "create", "create-folder"].includes(command)) {
@@ -631,7 +640,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
 
   if (command === "preview") {
     if (!argument || positionals.length !== 2) {
-      return usage("preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale]", "preview");
+      return usage("preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale] [--confirm-revision <confirmation>]", "preview");
     }
     const outputProfile = parseOutputProfile(values["output-profile"]);
     if (!outputProfile) {
@@ -656,7 +665,10 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
         );
       }
       const nextDocument = applyCliDraftToDocument(snapshot.document, draftRecord.draft);
-      return renderDocumentPreview({
+      const review = values.pdf
+        ? await checkSharedPdfRevision(library, identity.userId, draftRecord.fileId, snapshot, values["confirm-revision"]?.[0])
+        : undefined;
+      const preview = await renderDocumentPreview({
         pdfPath: values.pdf,
         pngDir: values["png-dir"],
         locale,
@@ -664,8 +676,10 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
         load: async () => ({
           document: nextDocument,
           readImage: (source) => library.readImageSource(draftRecord.fileId, source),
+          beforeCommit: review?.beforeCommit,
         }),
       });
+      return { ...preview, ...await review?.remember() };
     });
     return ok({
       previewGenerated: true,
@@ -688,7 +702,8 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     instructions: "Sigma Studio の共同編集サーバーにある共有教材を扱います。書き込みツールは変更を共同編集サーバーに反映します。",
     confirmDestructiveTools,
     warmProposalIndex: command === "mcp",
-    exportPdf: sharedPdfExport(library, locale),
+    sharedPdf: true,
+    exportPdf: sharedPdfExport(library, locale, identity.userId),
   });
   registerCreationTools(server, agent, identity, userDataDir);
   if (command === "mcp" && positionals.length === 1) {
@@ -697,14 +712,14 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     await server.connect(new StdioServerTransport());
     return;
   }
-  return runClient(server, command, positionals.slice(1), values, usage, library, locale);
+  return runClient(server, command, positionals.slice(1), values, usage);
 }
 
 async function runClient(
   server: ReturnType<typeof createSigmaDocMcpServer>, command: string, args: string[],
   values: ReturnType<typeof parseArgs<{ options: typeof SIGMA_CLI_OPTIONS; allowPositionals: true }>>["values"],
   usage: (syntax: string, topic?: string) => CliResult,
-  library?: SharedLibrary, locale: Parameters<typeof setAppLocale>[0] = "ja", localFileId?: string,
+  localFileId?: string,
 ) {
   const [argument, detail] = args;
   const positionals = [command, ...args];
@@ -722,39 +737,14 @@ async function runClient(
     }
     if (command === "list" && positionals.length === 1) return await call(client, "list_local_documents", values.workspace ? { workspaceId: values.workspace } : {});
     if (command === "read" && argument && positionals.length === 2) return await call(client, "read_local_document", { fileId: argument, detail: values.full ? "full" : "summary" });
-    if (command === "pdf" && library) {
+    if (command === "pdf" && !localFileId) {
       if (!argument || !detail || positionals.length !== 3) return usage("pdf <fileId> <output.pdf>", "pdf");
       const outputProfile = parseOutputProfile(values["output-profile"]);
       if (!outputProfile) {
         return failed("INVALID_INPUT", `--output-profile には teacher / student / answerBook を指定してください（指定値: ${values["output-profile"]}）。`);
       }
-      if (outputProfile === "teacher") {
-        return await call(client, "export_pdf", { fileId: argument, outputPath: detail });
-      }
-      let exportedRevision = 0;
-      const result = await library.run(async () => renderDocumentPreview({
-        pdfPath: detail,
-        locale,
-        profile: outputProfile,
-        load: async () => {
-          const snapshot = await library.snapshot(argument);
-          exportedRevision = snapshot.revision;
-          return { document: snapshot.document, readImage: (source) => library.readImageSource(argument, source) };
-        },
-      }));
-      return ok({
-        message: `PDF を書き出しました（${result.pageCount}ページ）。`,
-        data: {
-          fileId: argument,
-          revision: exportedRevision,
-          outputProfile,
-          file: result.pdf,
-          pageCount: result.pageCount,
-          pageWidthMm: result.pageWidthMm,
-          pageHeightMm: result.pageHeightMm,
-          bytes: result.bytes,
-          ...drawingReport(result),
-        },
+      return await call(client, "export_pdf", {
+        fileId: argument, outputPath: detail, outputProfile, confirmRevision: values["confirm-revision"]?.[0],
       });
     }
     if (command === "call" && argument && positionals.length === 2) {
