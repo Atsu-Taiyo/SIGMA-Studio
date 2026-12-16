@@ -849,9 +849,13 @@ code {
  * 中身が伸びてからページ割りが追いつくまでの 1〜2 フレームだけ、伸びた分そのまま帯が下へ
  * 伸びて箱がページ下端をはみ出して見える。可視高さを上端から測れば、ページ割りが遅れても
  * 帯はページ境界に留まる (落ち着いた状態では両者は同じ値)。
+ *
+ * 上は切らない。最初の帯はブロックの上端から始まるので、上へ出ているのはそのブロック自身が描く物だけで、
+ * 分かれていないときと同じに見せる。見出し付きの囲みの見出し (`box-frame--title-plate`) は枠線の上へ
+ * 持ち上がっているので、上端で切ると見出しの上側が消える。
  */
 .text-flow-editor .text-flow-box-fragment-source {
-  clip-path: inset(0 0 max(0px, 100% - var(--text-flow-box-fragment-visible-height, 100%)) var(--fragment-clip-left, 0px));
+  clip-path: inset(calc(var(--page-height, 100vh) * -1) 0 max(0px, 100% - var(--text-flow-box-fragment-visible-height, 100%)) var(--fragment-clip-left, 0px));
 }
 
 /*

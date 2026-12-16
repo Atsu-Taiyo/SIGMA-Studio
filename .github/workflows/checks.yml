@@ -315,16 +315,19 @@ jobs:
         run: |
           pnpm --filter @sigma-studio/desktop run sigma:build --require-pdf
           pnpm --filter @sigma-studio/desktop exec playwright install --only-shell chromium
-      - name: Create, save, restart, reopen and export a material; edit and paste; save PDFs; keep a shared material; add a library problem; undo a drag at once
+      - name: Create, save, restart, reopen and export a material; edit and paste; save PDFs; keep a shared material; list when a shared material was edited; add a library problem; undo a drag at once
         run: >-
           pnpm --filter @sigma-studio/desktop run test:e2e:electron
           --output=test-results/user-journeys
           tests/electron/main-user-journey.spec.ts
+          tests/electron/text-after-figure-click.spec.ts
           tests/electron/new-material-destination.spec.ts
+          tests/electron/unanchored-figure-beside-solution.spec.ts
           tests/electron/clipboard-routing.spec.ts
           tests/electron/pdf-missing-application-font.spec.ts
           tests/electron/pdf-export-failure-notice.spec.ts
           tests/electron/shared-stop-keeps-material.spec.ts
+          tests/electron/shared-updated-time.spec.ts
           tests/electron/problem-library-insert.spec.ts
           tests/electron/shape-drag-undo.spec.ts
       # Playwright clears its output directory on each run. Keep the first suite's failure traces.
@@ -476,6 +479,7 @@ jobs:
               tests/electron/svg-small-circles.spec.ts tests/electron/svg-to-sigma-crop-arrows.spec.ts \
               tests/electron/open-document.spec.ts tests/electron/material-link.spec.ts tests/electron/ipc-sender-security.spec.ts \
               tests/electron/file-names.spec.ts tests/electron/ai-inline-approval.spec.ts tests/electron/ai-proposal-controls-above-shapes.spec.ts \
+              tests/electron/ai-proposal-without-watch.spec.ts \
               tests/electron/ai-approval-keeps-edits.spec.ts \
               tests/electron/replacement-keeps-typing.spec.ts \
               tests/electron/authoring-style.spec.ts \

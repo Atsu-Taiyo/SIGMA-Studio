@@ -158,7 +158,8 @@ describe("the selection card's 「…」 button", () => {
       more().dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
       more().click();
     });
-    expect(request).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0][0]).toMatchObject({ type: "closeShapeMenu" });
 
     // キーボード (Enter・Space) は押し下げを伴わない。閉じているメニューは開く。
     const closed = binding([rect]);
