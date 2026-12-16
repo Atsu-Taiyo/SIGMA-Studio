@@ -177,7 +177,7 @@ GitHubのmacOSランナーは台数が少なく遅いため、通常のPRではm
 SIGMA AI packaged runtimeのmac・User journeys のmacOS分) を実行しません。LinuxとWindowsのjobは常に実行します。
 macOSのjobは、mainへのpush、統合PR (headブランチが `Atsu-Taiyo/integrate-` で始まるもの)、ラベル `full-ci` を付けたPR、
 リリースや手動実行 (`workflow_call`・`workflow_dispatch`) で実行します。版を上げるPRやmacOSでの確認が要る変更には `full-ci` を付けてください。
-開いているPRにラベルを付けると、その時点でChecksが再実行されます。`Required CI` は、この規則でskipしたmacOSのjobだけを成功として扱い、
+開いているPRに後からラベルを付けたときは、次のpushかChecksの「Re-run all jobs」でmacOSのjobが走ります。`Required CI` は、この規則でskipしたmacOSのjobだけを成功として扱い、
 実行したmacOSのjobの失敗・キャンセルでは失敗します。
 保存ロックはmacOS・Windows・Linuxの別jobで実プロセスの競合・終了を検査し、
 配布に使うElectronでもネイティブ依存を読み込みます。手元では

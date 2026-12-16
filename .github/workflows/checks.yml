@@ -1,9 +1,10 @@
 name: Checks
 
 on:
+  # No `labeled` trigger: a PR opened with a label would start two runs for one commit, and the
+  # cancelled one leaves matrix checks that later runs never replace. ci-scope reads the PR's
+  # current labels instead, so re-running the jobs after adding full-ci picks it up.
   pull_request:
-    # labeled: adding `full-ci` to an open PR runs the macOS jobs without a new push.
-    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
   # A release, or a manual run, gets the full set (see ci-scope).
@@ -62,7 +63,10 @@ jobs:
       - id: scope
         env:
           FULL: ${{ github.event_name != 'pull_request' || startsWith(github.head_ref, 'Atsu-Taiyo/integrate-') || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
+          if [ "$FULL" != true ] && gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" --jq '.[].name' | grep -qx full-ci; then FULL=true; fi
           echo "full=$FULL" >> "$GITHUB_OUTPUT"
           if [ "$FULL" = true ]; then echo "Full set: macOS jobs run."; else echo "Ordinary PR: macOS jobs are skipped (add the full-ci label to run them)."; fi
 
