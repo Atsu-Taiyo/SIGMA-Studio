@@ -322,6 +322,7 @@ jobs:
           tests/electron/main-user-journey.spec.ts
           tests/electron/text-after-figure-click.spec.ts
           tests/electron/new-material-destination.spec.ts
+          tests/electron/unanchored-figure-beside-solution.spec.ts
           tests/electron/clipboard-routing.spec.ts
           tests/electron/pdf-missing-application-font.spec.ts
           tests/electron/pdf-export-failure-notice.spec.ts
