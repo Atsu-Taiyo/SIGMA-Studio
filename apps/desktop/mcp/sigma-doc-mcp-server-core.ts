@@ -4913,7 +4913,7 @@ registerTool(
   "update_shape",
   {
     title: "図形を更新",
-    description: "通常のoverlay図形を型付き引数で部分更新します。指定したfieldだけを変え、text図形のtext/tex/markdownまたはfontSizeを更新すると高さも同じ操作で導出し直します。表はupdate_table、グラフはupdate_graphを使います。",
+    description: "通常のoverlay図形を型付き引数で部分更新します。指定したfieldだけを変え、text図形のtext/tex/markdownまたはfontSizeを更新すると高さも同じ操作で導出し直します。表とグラフの内容はupdate_table・update_graphで変えます。表とグラフも、x・y（とreserveSpace）だけなら、このツールでIDと軸ラベルと固定先を保ったまま動かせます。",
     inputSchema: {
       fileId: z.string().min(1),
       shapeId: z.string().min(1).describe("更新対象の図形ID。"),
@@ -4968,11 +4968,15 @@ registerTool(
         if (!shape) {
           throw new Error(`更新対象の図形が見つかりません: ${shapeId}`);
         }
-        if (shape.type === "tableShape") {
-          throw new Error("表の更新はupdate_tableを使ってください。");
-        }
-        if (shape.type === "graph2dShape") {
-          throw new Error("グラフの更新はupdate_graphを使ってください。");
+        if (shape.type === "tableShape" || shape.type === "graph2dShape") {
+          const hasNonPositionChange = Object.entries(changes).some(([key, value]) =>
+            value !== undefined && key !== "x" && key !== "y" && key !== "reserveSpace",
+          );
+          if (hasNonPositionChange) {
+            throw new Error(shape.type === "tableShape"
+              ? "表の内容の更新はupdate_tableを使ってください。位置だけを動かすときは、update_shapeにx・y（必要ならreserveSpace）だけを指定します。"
+              : "グラフの内容の更新はupdate_graphを使ってください。位置だけを動かすときは、update_shapeにx・y（必要ならreserveSpace）だけを指定します。");
+          }
         }
         const {
           x,
@@ -5198,7 +5202,7 @@ registerTool(
   async ({ fileId, shapeId, writeMode, expectedRevision, runId, sourceReferences, ...graphArgs }) => withToolErrorHandling(async () => {
     validateGraphToolArgs(graphArgs);
     if (Object.values(graphArgs).every((value) => value === undefined)) {
-      throw new Error("更新するグラフ内容またはw/hを1つ以上指定してください。");
+      throw new Error("更新するグラフ内容またはw/hを1つ以上指定してください。位置だけを動かすときはupdate_shapeにx・yを指定します。");
     }
     return runSessionTool({
       fileId,
