@@ -67,7 +67,7 @@
     "@fontsource/m-plus-1p": "^5.3.1",
     "@fontsource/noto-sans-symbols": "^5.3.1",
     "@fontsource/noto-serif-jp": "^5.3.2",
-    "@fontsource/stix-two-math": "^5.3.0",
+    "@fontsource/stix-two-math": "^5.3.1",
     "@playwright/test": "^1.65.2",
     "@resvg/resvg-js": "^2.6.2",
     "@tiptap/core": "^3.35.1",
