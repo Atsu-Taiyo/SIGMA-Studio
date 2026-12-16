@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   convertLatexToMarkupCached,
   insertEditableMathTemplateTex,
+  normalizeMathLiveLineBreakTex,
   normalizeMathTextRuns,
   toEditableMathTemplateTex,
   toKatexPreviewTex,
@@ -175,6 +176,24 @@ describe("math template TeX helpers", () => {
     expect(validateMathTex(String.raw`\segment{AB}+{`, macros)).not.toEqual([]);
   });
 
+  it("drops the arguments a document macro does not use also where KaTeX draws the formula", () => {
+    const environment = createMathRenderEnvironment([
+      String.raw`\newcommand{\answer}{8675309}`, String.raw`\newcommand{\blankbox}[1]{\boxed{\quad}}`,
+      String.raw`\newcommand{\second}[2]{#2}`, String.raw`\newcommand{\outer}[3]{#1+#3}`,
+    ].join("\n"));
+    // The characters drawn, without KaTeX's zero-width spaces.
+    const drawn = (tex: string) => convertLatexToMarkupCached(tex, environment).replace(/<annotation[\s\S]*?<\/annotation>|<[^>]*>|[\s\u200b]/g, "");
+    for (const [call, text] of [[String.raw`\blankbox{\answer}`, ""], [String.raw`\second{\answer}{y}`, "y"], [String.raw`\outer{a}{\answer}{c}`, "a+c"]]) {
+      // MathLive draws no \fbox, which leaves the formula to KaTeX. KaTeX drew the answer each call drops.
+      const tex = String.raw`\fbox{x}=${call}`;
+      expect(convertLatexToMarkupCached(tex, environment), tex).toContain('class="katex"');
+      expect(drawn(tex), tex).not.toContain("8675309");
+      expect(drawn(tex), tex).toBe(`x=${text}`);
+      // The same as MathLive draws the call.
+      expect(drawn(call), call).toBe(text);
+    }
+  });
+
   it("caps KaTeX dimensions from user-authored TeX", () => {
     const html = convertLatexToMarkupCached(String.raw`\dots+\rule{1em}{1000000000em}`, DEFAULT_MATH_RENDER_ENVIRONMENT);
 
@@ -189,5 +208,69 @@ describe("math template TeX helpers", () => {
     expect(validateMathTex(String.raw`\placeholder{}`)).toEqual([]);
     expect(validateMathTex(String.raw`\unknown{x}`)).not.toEqual([]);
     expect(toKatexPreviewTex(String.raw`\placeholder{}`)).toBe(String.raw`\htmlClass{sigma-math-empty-slot}{\square}`);
+  });
+});
+
+/** 描かれた英数字と `=` `+` を順に (括弧の字形や区切りの空白は除く)。式の後ろが消えていないかを見る。 */
+function drawnText(tex: string): string {
+  return convertLatexToMarkupCached(tex, DEFAULT_MATH_RENDER_ENVIRONMENT)
+    .replace(/<[^>]+>/g, "")
+    .replace(/[^A-Za-z0-9=+]/g, "");
+}
+
+describe("math whose tail vanished from the static view", () => {
+  // item 405: 外側と同じ名前の環境を枠の中に入れ子にすると、行の改行の整形が内側の `\end` で外側を閉じ、
+  // 外側の残りを aligned で包み直していた。MathLive はその式を後ろまで何も描かなかった。
+  it.each([
+    [String.raw`\begin{aligned}\boxed{\begin{aligned}x&=1\\y&=2\end{aligned}}&=z\\&=3\end{aligned}`, "xy=1=2=z=3"],
+    [String.raw`\begin{aligned}\left\{\begin{aligned}x&=1\\y&=2\end{aligned}\right.&=z\\&=3\end{aligned}`, "xy=1=2=z=3"],
+    [String.raw`\begin{cases}\boxed{\begin{cases}x&1\\y&2\end{cases}}&z\\3&w\end{cases}`, "xy123zw"],
+    [String.raw`\begin{matrix}\boxed{\begin{matrix}1&2\\3&4\end{matrix}}&5\\6&7\end{matrix}`, "1324657"],
+  ])("draws %s to the end", (tex, text) => {
+    expect(normalizeMathLiveLineBreakTex(tex)).toBe(tex);
+    expect(toMathLivePreviewTex(tex)).toBe(tex);
+    const html = convertLatexToMarkupCached(tex, DEFAULT_MATH_RENDER_ENVIRONMENT);
+    expect(html).toContain("ML__latex");
+    expect(html).not.toContain("ML__error");
+    expect(drawnText(tex)).toBe(text);
+  });
+
+  it("still wraps bare line breaks around and after nested environments", () => {
+    const nested = String.raw`\begin{aligned}\boxed{\begin{aligned}x&=1\\y&=2\end{aligned}}&=z\end{aligned}`;
+    expect(normalizeMathLiveLineBreakTex(String.raw`a=1\\b=2`)).toBe(String.raw`\begin{aligned}a&=1\\b&=2\end{aligned}`);
+    expect(normalizeMathLiveLineBreakTex(String.raw`a=1\\b=2\quad${nested}`))
+      .toBe(String.raw`\begin{aligned}a&=1\\b&=2\quad\end{aligned}${nested}`);
+    // 閉じていない外側の環境は従来どおり範囲にしない。中の閉じた環境の改行は触らない。
+    const unclosed = String.raw`\begin{aligned}a\\\begin{cases}x\\y\end{cases}`;
+    expect(normalizeMathLiveLineBreakTex(unclosed)).toBe(unclosed);
+  });
+
+  // item 402: MathLive は `\longrightarrow` や `\not` を引数を取る命令として読み、`}` の前では `}` を呑んで
+  // 群を閉じられなくなる。`\overset{\longrightarrow}{AB}+1` は式全体と後ろが何も描かれなかった。
+  it.each([
+    [String.raw`\overset{\longrightarrow}{AB}+1`, "AB+1"],
+    [String.raw`\overset{\longleftarrow}{AB}+1`, "AB+1"],
+    [String.raw`\overset{\longleftrightarrow}{AB}+1`, "AB+1"],
+    [String.raw`\underset{\longrightarrow}{AB}+1`, "AB+1"],
+    [String.raw`\stackrel{\longrightarrow}{AB}+1`, "AB+1"],
+    [String.raw`\overset{\not}{AB}+1`, "AB+1"],
+  ])("draws %s with its base and what follows", (tex, text) => {
+    const html = convertLatexToMarkupCached(tex, DEFAULT_MATH_RENDER_ENVIRONMENT);
+    expect(html).toContain("ML__latex");
+    expect(drawnText(tex)).toBe(text);
+    // 載せた記号も描かれる。矢印は SVG、`\not` は斜線の字形 (U+E020)。
+    expect(html).toContain(tex.includes("\\not") ? "\ue020" : "<svg");
+  });
+
+  it("gives the swallowing symbols an empty argument only before a closing token", () => {
+    expect(toMathLivePreviewTex(String.raw`\overset{\longrightarrow}{AB}`)).toBe(String.raw`\overset{\longrightarrow{}}{AB}`);
+    expect(toMathLivePreviewTex(String.raw`\begin{aligned}a&\longrightarrow&b\\c&\longrightarrow\\d\end{aligned}`))
+      .toBe(String.raw`\begin{aligned}a&\longrightarrow{}&b\\c&\longrightarrow{}\\d\end{aligned}`);
+    expect(toMathLivePreviewTex(String.raw`\left(\not\right)`)).toBe(String.raw`\left(\not{}\right)`);
+    // 記号が続く `\not=`、引数を書いた `\longrightarrow{x}`、改行の後の文字列 `not` は変えない。
+    for (const unchanged of [String.raw`A\not= B`, String.raw`A\not\subset B`, String.raw`A\longrightarrow{x}B`, String.raw`\longrightarrowtail`]) {
+      expect(toMathLivePreviewTex(unchanged)).toBe(unchanged);
+    }
+    expect(toKatexPreviewTex(String.raw`\overset{\longrightarrow}{AB}`)).toBe(String.raw`\overset{\longrightarrow}{AB}`);
   });
 });

@@ -210,7 +210,9 @@ describe("viewer stylesheet size", () => {
   // var() の名前と、要素ごとの教材の設定から求める行の理由つきの例外 (16 行) で約 12KB 増えたので 108KiB へ上げた。
   // 流す形と紙面の値の両方が入って約 109.5KB になったので 112KiB へ上げた。
   // リストの丸数字 (①〜㊿) の @counter-style (印刷・viewer も同じ番号を描く) で約 0.8KB 増えたので 113KiB へ上げた。
-  const MAX_AUTHORED_CSS_BYTES = 113 * 1024;
+  // 数式の直後の「、」を行頭へ送らない包み (`.inline-math-glue`、編集面・印刷・viewer が共有) で
+  // 約 0.6KB 増え、上限を超えたので 114KiB へ上げた。
+  const MAX_AUTHORED_CSS_BYTES = 114 * 1024;
   const MAX_DIST_CSS_BYTES = 128 * 1024;
 
   it("keeps the authored CSS (viewer + shared document surface and its values) small", () => {

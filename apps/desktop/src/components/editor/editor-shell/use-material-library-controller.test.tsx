@@ -268,6 +268,35 @@ describe("mounted material library controller", () => {
     }
   });
 
+  // Item 434: a moving 3D figure takes seconds to give the picture of its new size. Saved before that, the
+  // material kept the picture of the old size.
+  it("waits for the 3D pictures the editor still owes before saving", async () => {
+    const original = material();
+    const f = fixture([original]);
+    await load(f.options);
+    act(() => controller.startEditingMaterial(original));
+    const resized = {
+      id: "figure", type: "graph3dShape", x: 0, y: 0, props: { w: 240, h: 180, spec: {}, previewAssetId: "old" },
+    } as unknown as Extract<OverlayShape, { type: "graph3dShape" }>;
+    const withOldPicture = { ...content(), overlaySnapshot: { version: 1 as const, shapes: [resized], assets: {} } };
+    act(() => controller.updateMaterialEditingContent(withOldPicture));
+    controller.materialEditingPictureRequests.set(resized.id, resized);
+    f.repository.updateMaterialMetadata.mockImplementation(async (id, input) => material(id, { content: input.content! }));
+    let saving!: Promise<void>;
+    act(() => { saving = controller.renameMaterial(original); });
+    expect(controller.materialsLoading).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(f.repository.updateMaterialMetadata).not.toHaveBeenCalled();
+    // The canvas stores the new picture and answers the request.
+    const withNewPicture = { ...withOldPicture, overlaySnapshot: { ...withOldPicture.overlaySnapshot, shapes: [{ ...resized, props: { ...resized.props, previewAssetId: "new" } }] } };
+    act(() => controller.updateMaterialEditingContent(withNewPicture));
+    controller.materialEditingPictureRequests.delete(resized.id);
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); await saving; });
+    expect(f.repository.updateMaterialMetadata).toHaveBeenCalledOnce();
+    expect(f.repository.updateMaterialMetadata.mock.calls[0][1].content).toBe(withNewPicture);
+    expect(controller.materialEditingOpenRef.current).toBe(false);
+  });
+
   it("retains an editing session on persistence failure and rejects official edits before opening it", async () => {
     const original = material();
     const f = fixture([original]);

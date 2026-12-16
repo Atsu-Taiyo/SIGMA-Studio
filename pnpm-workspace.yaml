@@ -28,6 +28,10 @@ overrides:
   'pdfjs-dist>@napi-rs/canvas': 1.2.1
   # Keep the build-only tar migration scoped to its two consumers.
   'app-builder-lib@26.18.0>tar': 8.1.0
+  # semver < 7.8.6 has GHSA-rfgr-cjwv-66j6 (ReDoS in range parsing). electron-updater 6.8.11 declares ~7.7.3,
+  # and app-builder-lib follows it; 7.8.6 keeps the same API. Lift these when both accept >= 7.8.6.
+  'electron-updater>semver': 7.8.6
+  'app-builder-lib>semver': 7.8.6
   'node-gyp@12.4.0>tar': 8.1.0
   # 1.43 changes DOM selection and clears composition before native history guards run.
   # Lift this pin when IME undo and continued-box selection pass with the newer view.

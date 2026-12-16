@@ -1,5 +1,5 @@
 import { createTranslator } from "@/lib/i18n";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { buildMathliveContextPrompt } from "./ai-edit-runtime";
 
 import {
@@ -93,18 +93,12 @@ describe("mcp-edit-prompt anti-regression sweep", () => {
 });
 
 describe("MCP tool name coverage", () => {
-  it("only explains chemistry tools to the AI in a preview build", () => {
-    try {
-      for (const t of [tJa, tEn]) {
-        vi.stubEnv("NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW", undefined);
-        expect(buildMcpEditInvariantGuidance(t)).not.toContain("chemical_structure");
-        vi.stubEnv("NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW", "1");
-        for (const name of ["search_chemical_structures", "get_chemical_structure", "insert_chemical_structure", "update_chemical_structure"]) {
-          expect(buildMcpEditInvariantGuidance(t)).toContain(name);
-        }
+  it("explains all four chemistry tools in both languages", () => {
+    for (const t of [tJa, tEn]) {
+      const guidance = buildMcpEditInvariantGuidance(t);
+      for (const name of ["search_chemical_structures", "get_chemical_structure", "insert_chemical_structure", "update_chemical_structure"]) {
+        expect(guidance).toContain(name);
       }
-    } finally {
-      vi.unstubAllEnvs();
     }
   });
 

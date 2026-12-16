@@ -1,9 +1,9 @@
 {
   "name": "sigma-studio-workspace",
-  "version": "0.553.0",
+  "version": "0.555.0",
   "private": true,
   "scripts": {
-    "postinstall": "node scripts/patch-http-cache-semantics.mjs",
+    "postinstall": "node scripts/patch-http-cache-semantics.mjs && node scripts/patch-mathlive.mjs",
     "dev": "pnpm --filter @sigma-studio/desktop run dev",
     "build": "pnpm --filter @sigma-studio/desktop run build",
     "web:build": "node scripts/build-web.mjs",
@@ -42,6 +42,7 @@
     "editor:test": "pnpm run viewer:build && pnpm --filter @sigma-studio/editor run test",
     "editor:typecheck": "pnpm --filter @sigma-studio/editor run typecheck",
     "editor:pack": "pnpm run editor:build && pnpm --filter @sigma-studio/editor pack --dry-run",
+    "editor:nextjs-check": "node scripts/check-editor-nextjs-consumer.mjs",
     "editor:example": "pnpm run editor:build && pnpm --filter @sigma-studio/editor-react19-example run dev",
     "editor:example:build": "pnpm run editor:build && pnpm --filter @sigma-studio/editor-react19-example run build",
     "version:set": "node scripts/set-release-version.mjs",

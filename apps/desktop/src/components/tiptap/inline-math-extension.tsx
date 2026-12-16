@@ -5,7 +5,7 @@ import { chainCommands, deleteSelection, joinBackward, selectNodeBackward } from
 import { Fragment, Slice, type Node as ProseMirrorNode, type NodeType } from "@tiptap/pm/model";
 import { Plugin, TextSelection, type EditorState, type Selection, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
-import type { NodeView } from "@tiptap/pm/view";
+import type { NodeView, ViewMutationRecord } from "@tiptap/pm/view";
 import type { NodeViewProps } from "@tiptap/react";
 import * as React from "react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -16,8 +16,11 @@ import type { ChangeEvent, KeyboardEvent, MouseEvent as ReactMouseEvent, Pointer
 import {
   createInlineMathBodyElement,
   createInlineMathFrameElement,
+  createInlineMathGlueElement,
   inlineMathNodeClassName,
   inlineMathNodeDataAttributes,
+  INLINE_MATH_FRAME_CLASS_NAME,
+  INLINE_MATH_GLUE_CLASS_NAME,
   INLINE_MATH_NODE_VIEW_ATTRIBUTE,
   renderMathHtml,
   setInlineMathBodyTex,
@@ -25,6 +28,11 @@ import {
 import { startAtomPointerSelection } from "@/components/tiptap/atom-pointer-selection";
 import { readMathTextFormat, writeMathTextFormat } from "@/lib/math-text-format";
 import { registerInlineMathDraftCommit } from "./inline-math-draft-commit";
+import {
+  mergeInlineMathDecorationAttributes,
+  patchInlineMathDecorationAttributes,
+  resetInlineMathGlueAttributes,
+} from "./inline-math-glue";
 import { focusRoutedEditorInput } from "./editor-input-target";
 import { registerInlineMathInput, requestInlineMathEdit, type InlineMathCursorPosition } from "./inline-math-edit-request";
 export { requestInlineMathEdit, type InlineMathCursorPosition } from "./inline-math-edit-request";
@@ -434,7 +442,11 @@ export function restoreDesktopInputSource(session: DesktopAsciiInputSession | nu
  * 静的レンダラと同じ関数から作る (`inline-math-node-view.test.ts` が outerHTML の一致を固定)。
  */
 export class InlineMathNodeView implements NodeView {
+  /** ProseMirror に渡す根 (`inline-math-glue`)。装飾は `syncDecorationAttributes` が外枠へ写す。 */
   readonly dom: HTMLElement;
+  /** `.inline-math-node` (inline-block の外枠)。選択・編集の状態と装飾の属性はここに出る。 */
+  private readonly frame: HTMLElement;
+  private frameDecorationAttributes: Record<string, string> = {};
 
   private node: ProseMirrorNode;
   private decorations: readonly Decoration[];
@@ -485,22 +497,32 @@ export class InlineMathNodeView implements NodeView {
     this.id = String(props.node.attrs.id ?? "");
     this.tex = String(props.node.attrs.tex ?? "");
 
-    // `text-selected` と編集ガードの属性は ProseMirror が装飾としてこの要素に付けるので、
-    // ここでは付けない (二重管理にすると付け外しの順序で食い違う)。
-    this.dom = createInlineMathFrameElement(writeMathTextFormat(this.tex, this.node.marks), {
+    this.frame = createInlineMathFrameElement(writeMathTextFormat(this.tex, this.node.marks), {
       id: this.id,
       environment: this.mathEnvironment,
     });
-    this.dom.contentEditable = "false";
+    this.frame.contentEditable = "false";
     // 「編集面のノードビューである」印。囲みランの採寸が「1 つの mark span が何個の文書ターゲットを
     // 代表しているか」を数えるのに使う (`boxed-text-run-height.ts`)。静的レンダラの数式には付かない
     // ので、印刷側は従来どおり span 全体を 1 つとして測る。React ノードビューだった頃に Tiptap が
     // 被せていた `.react-renderer` の代わり。
-    this.dom.setAttribute(INLINE_MATH_NODE_VIEW_ATTRIBUTE, "");
-    this.body = this.dom.firstElementChild as HTMLElement | null;
+    this.frame.setAttribute(INLINE_MATH_NODE_VIEW_ATTRIBUTE, "");
+    this.body = this.frame.firstElementChild as HTMLElement | null;
 
-    this.dom.addEventListener("mousedown", this.handleMouseDown);
-    this.disposers.push(() => this.dom.removeEventListener("mousedown", this.handleMouseDown));
+    this.dom = createInlineMathGlueElement(this.frame);
+    this.dom.contentEditable = "false";
+    // `text-selected`・編集ガード・コメント・囲みランの属性は ProseMirror が装飾として根に付ける。
+    // 外枠へ写し、根からは外す (`inline-math-glue.ts`)。
+    this.syncDecorationAttributes();
+    const GlueObserver = this.dom.ownerDocument.defaultView?.MutationObserver;
+    if (GlueObserver) {
+      const glueObserver = new GlueObserver(() => resetInlineMathGlueAttributes(this.dom));
+      glueObserver.observe(this.dom, { attributes: true });
+      this.disposers.push(() => glueObserver.disconnect());
+    }
+
+    this.frame.addEventListener("mousedown", this.handleMouseDown);
+    this.disposers.push(() => this.frame.removeEventListener("mousedown", this.handleMouseDown));
 
     this.disposers.push(registerInlineMathInput(this.editor, {
       id: () => this.id,
@@ -516,6 +538,7 @@ export class InlineMathNodeView implements NodeView {
     const previousRenderTex = writeMathTextFormat(this.tex, this.node.marks);
     this.node = node;
     this.decorations = decorations;
+    this.syncDecorationAttributes();
     // ロックは打鍵と無関係に付いたり外れたりする。編集中の入力欄はロック状態を props で
     // 受け取っているので、tex が変わらなくても掛け直す必要がある (旧 React 版は装飾の
     // 変化でそのまま再描画されていた)。書き込みそのものは `filterTransaction` が別に
@@ -528,9 +551,9 @@ export class InlineMathNodeView implements NodeView {
     if (nextId !== this.id) {
       this.id = nextId;
       if (nextId) {
-        this.dom.setAttribute("data-id", nextId);
+        this.frame.setAttribute("data-id", nextId);
       } else {
-        this.dom.removeAttribute("data-id");
+        this.frame.removeAttribute("data-id");
       }
     }
     const renderTex = writeMathTextFormat(nextTex, node.marks);
@@ -546,8 +569,8 @@ export class InlineMathNodeView implements NodeView {
     countPerformanceEvent("InlineMathNodeView.rerender");
     const texChanged = nextTex !== this.tex;
     this.tex = nextTex;
-    this.dom.setAttribute("data-tex", renderTex);
-    this.dom.setAttribute("title", renderTex);
+    this.frame.setAttribute("data-tex", renderTex);
+    this.frame.setAttribute("title", renderTex);
     if (this.editing) {
       if (texChanged) this.editingTex = nextTex;
       this.renderEditingField();
@@ -564,7 +587,7 @@ export class InlineMathNodeView implements NodeView {
 
   selectNode(): void {
     this.selected = true;
-    this.dom.classList.add("selected");
+    this.frame.classList.add("selected");
     const keyboardEditIntent = consumeInlineMathKeyboardEditIntent(this.editor);
     if (keyboardEditIntent && typeof window !== "undefined") {
       // The request owns both the pending focus and type-ahead. Pointer/focus
@@ -577,7 +600,7 @@ export class InlineMathNodeView implements NodeView {
 
   deselectNode(): void {
     this.selected = false;
-    this.dom.classList.remove("selected");
+    this.frame.classList.remove("selected");
   }
 
   /** 編集中はキーもポインタも `<math-field>` のもの。ProseMirror には渡さない。 */
@@ -585,9 +608,14 @@ export class InlineMathNodeView implements NodeView {
     return this.editing;
   }
 
-  /** atom なので中身は ProseMirror の管理外 (innerHTML の差し替えを変更と見なされると壊れる)。 */
-  ignoreMutation(): boolean {
-    return true;
+  /**
+   * atom なので中身は ProseMirror の管理外 (innerHTML の差し替えを変更と見なされると壊れる)。
+   *
+   * 例外は根 (`inline-math-glue`) を境にした選択 — 数式をちょうど囲む範囲。根で包む前は段落の上の
+   * 選択だったので、ProseMirror に読み直させる (無視すると、数式だけを選んでもコピーが空になる)。
+   */
+  ignoreMutation(mutation: ViewMutationRecord): boolean {
+    return !(mutation.type === "selection" && mutation.target === this.dom);
   }
 
   destroy(): void {
@@ -605,6 +633,12 @@ export class InlineMathNodeView implements NodeView {
     this.inputSourceSession = null;
   }
 
+
+  private syncDecorationAttributes(): void {
+    const next = mergeInlineMathDecorationAttributes(this.decorations);
+    patchInlineMathDecorationAttributes(this.frame, this.frameDecorationAttributes, next);
+    this.frameDecorationAttributes = next;
+  }
 
   private updateTexAttribute(nextTex: string): void {
     if (updateInlineMathNodeTex(this.editor, this.id, nextTex)) {
@@ -632,7 +666,7 @@ export class InlineMathNodeView implements NodeView {
         cursor: clampInlineMathTexCursor(cursor, nextTex),
         blockId: findInlineMathBlockId(this.editor, this.id),
         updateTex: (tex: string, nextCursor?: number) => {
-          if (this.editor.isDestroyed || !this.dom.isConnected) return;
+          if (this.editor.isDestroyed || !this.frame.isConnected) return;
           this.updateTexAttribute(tex);
           this.dispatchSelection(tex, nextCursor);
         },
@@ -695,7 +729,7 @@ export class InlineMathNodeView implements NodeView {
     this.unregisterDraftCommit = null;
     this.editing = false;
     this.editingTex = null;
-    this.dom.classList.remove("editing");
+    this.frame.classList.remove("editing");
     restoreDesktopInputSource(this.inputSourceSession);
     this.inputSourceSession = null;
     this.unmountEditingField();
@@ -710,12 +744,12 @@ export class InlineMathNodeView implements NodeView {
     }
     const body = createInlineMathBodyElement(writeMathTextFormat(this.tex, this.node.marks), { environment: this.mathEnvironment });
     if (typeof body === "string") {
-      this.dom.textContent = body;
+      this.frame.textContent = body;
       this.body = null;
       return;
     }
     this.body = body;
-    this.dom.append(body);
+    this.frame.append(body);
   }
 
   /** 編集中の 1 ノードだけ React を建てる (数式入力欄は MathLive/TeX 両対応の既存 UI)。 */
@@ -723,7 +757,7 @@ export class InlineMathNodeView implements NodeView {
     if (typeof document === "undefined") {
       return;
     }
-    this.dom.classList.add("editing");
+    this.frame.classList.add("editing");
     const editingTex = this.editingTex ?? this.tex;
     // PDF と同じ静的 markup を、編集中も唯一のレイアウト箱として残す。MathLive は
     // absolute overlay なので、Shadow DOM の内部寸法やキャレット層が行高・折返し・改ページを
@@ -732,7 +766,7 @@ export class InlineMathNodeView implements NodeView {
       const body = createInlineMathBodyElement(writeMathTextFormat(editingTex, this.node.marks), { environment: this.mathEnvironment });
       if (typeof body !== "string") {
         this.body = body;
-        this.dom.prepend(body);
+        this.frame.prepend(body);
       }
     }
     if (this.body) {
@@ -743,7 +777,7 @@ export class InlineMathNodeView implements NodeView {
       this.fieldContainer = document.createElement("span");
       // 入力欄を静的レイアウト箱へ重ねるための層。通常フローへ戻すと編集中だけ行高が変わる。
       this.fieldContainer.className = "inline-math-field-host";
-      this.dom.append(this.fieldContainer);
+      this.frame.append(this.fieldContainer);
     }
     this.fieldRoot ??= createRoot(this.fieldContainer);
     // 同期でマウントする。`createRoot().render()` は既定だと次のフレームまで反映されず、
@@ -882,7 +916,7 @@ export class InlineMathNodeView implements NodeView {
     const openAtPressedPoint = () => {
       // 押してから離すまでにノードビューが作り直されたら開かない (破棄済みのビューで編集を
       // 始めると、入力ソースを取ったまま返さなくなる)。
-      if (!this.dom.isConnected || this.editor.isDestroyed) {
+      if (!this.frame.isConnected || this.editor.isDestroyed) {
         return;
       }
       // 押した位置に placeholder があれば、そこへ直接入る。静的プレビューは prompt id を
@@ -2251,13 +2285,17 @@ export const InlineMathExtension = Node.create<MathNodeOptions>({
     // `tex` / `id` はノード属性で、素の属性として出す意味は無いので落とす。
     return [
       "span",
-      mergeAttributes(HTMLAttributes, {
-        class: inlineMathNodeClassName(),
-        ...inlineMathNodeDataAttributes({ id, tex }),
-        id: null,
-        tex: null,
-      }),
-      createMathHtmlElement(tex, false, this.options.mathEnvironment),
+      { class: INLINE_MATH_GLUE_CLASS_NAME },
+      [
+        "span",
+        mergeAttributes(HTMLAttributes, {
+          class: inlineMathNodeClassName(),
+          ...inlineMathNodeDataAttributes({ id, tex }),
+          id: null,
+          tex: null,
+        }),
+        createMathHtmlElement(tex, false, this.options.mathEnvironment),
+      ],
     ];
   },
 
@@ -2631,9 +2669,11 @@ function startInlineMathTrailingBoundarySelection(
 
   const nodePosition = startPosition - nodeBefore.nodeSize;
   const nodeDom = view.nodeDOM(nodePosition);
-  const nodeElement = nodeDom instanceof Element
+  const nodeRoot = nodeDom instanceof Element
     ? nodeDom
     : nodeDom?.parentElement ?? null;
+  // 根は折り返し用の inline の span で、高さは字の高さしかない。数式の箱は内側の外枠。
+  const nodeElement = nodeRoot?.querySelector(`.${INLINE_MATH_FRAME_CLASS_NAME}`) ?? nodeRoot;
   if (!nodeElement) {
     return false;
   }

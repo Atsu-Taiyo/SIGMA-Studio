@@ -1,6 +1,6 @@
 "use client";
 import { normalizeOverlaySnapshot, type OverlayShape, type PageOverlay } from "@/features/document";
-import { useEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useRef, type RefObject } from "react";
 import type { MeasuredBlock } from "../overlay-canvas/anchor";
 import { connectUnanchoredShapesToBody, type BodyPageBand } from "../overlay-canvas/connect-unanchored-shapes";
 import { areOverlayAnchorsEqual, withAncestorGroupIds } from "../overlay-canvas/reanchor-model";
@@ -39,6 +39,10 @@ interface ConnectUnanchoredOnOpenInputs {
  *
  * 開いている間に後から入った図形には使わない: 貼り付けなど、その場で選んだ繋ぎ方を操作の途中で書き換えない。
  * 錨の無い図形は、これまでどおり計測のたびの補修 (`attachUnanchoredShapesToMeasuredBlocks`) が繋ぐ。
+ *
+ * 返す関数は、この 1 回がまだ済んでいないか (紙面が落ち着くのを待っている間)。その間は計測のたびの補修を
+ * 止める: 落ち着く前の高さで繋ぐと、ページ割りが動いた後の別の本文 (次のページの段組など) へ付く (item 378)。
+ * 落ち着くのを待ちきれずにやめたときは済んだとみなし、補修に任せる。
  */
 export function useConnectUnanchoredOnOpen({
   docId,
@@ -50,9 +54,9 @@ export function useConnectUnanchoredOnOpen({
   overlayRef,
   onReanchorOverlayRef,
   untouchableShapeIdsRef,
-}: ConnectUnanchoredOnOpenInputs): void {
+}: ConnectUnanchoredOnOpenInputs): () => boolean {
   type OpeningShape = Pick<OverlayShape, "id" | "type" | "x" | "y" | "rotation" | "parentId" | "anchor">;
-  const passRef = useRef<{ docId: string; done: boolean; openingShapes?: ReadonlyMap<string, OpeningShape> }>({ docId, done: false });
+  const passRef = useRef<{ docId: string; done: boolean; gaveUp?: boolean; openingShapes?: ReadonlyMap<string, OpeningShape> }>({ docId, done: false });
   const { pageStridePx, contentTopPx, contentHeightPx } = band;
 
   useEffect(() => {
@@ -94,6 +98,8 @@ export function useConnectUnanchoredOnOpen({
         attempts += 1;
         if (attempts < MAX_SETTLE_ATTEMPTS) {
           timer = window.setTimeout(attempt, OPEN_SETTLE_MS);
+        } else {
+          pass.gaveUp = true;
         }
         return;
       }
@@ -145,4 +151,9 @@ export function useConnectUnanchoredOnOpen({
       }
     };
   }, [blocks, contentHeightPx, contentTopPx, docId, enabled, flowRef, onReanchorOverlayRef, overlayRef, pageStridePx, paused, untouchableShapeIdsRef]);
+
+  return useCallback(() => {
+    const pass = passRef.current;
+    return enabled && (pass.docId !== docId || (!pass.done && !pass.gaveUp));
+  }, [docId, enabled]);
 }

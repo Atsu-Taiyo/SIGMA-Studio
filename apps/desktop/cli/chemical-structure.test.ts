@@ -18,7 +18,6 @@ const saved = async () => parseSigmaDocument(JSON.parse(await readFile(file, "ut
 const targetId = "END_OF_DOCUMENT";
 
 beforeEach(async () => {
-  vi.stubEnv("NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW", "1");
   vi.stubEnv("SIGMA_AGENT_TOKEN", undefined);
   vi.stubEnv("SIGMA_COLLABORATION_URL", "invalid");
   directory = await mkdtemp(path.join(os.tmpdir(), "chemistry-cli-"));
@@ -32,10 +31,11 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-it("hides all four tools by default and cannot call one by name", async () => {
-  vi.stubEnv("NEXT_PUBLIC_SIGMA_CHEMISTRY_PREVIEW", undefined);
-  expect(JSON.stringify((await local("tools"))!.output)).not.toContain("chemical_structure");
-  expect(await call("insert_chemical_structure", { expectedRevision, targetId, query: "水" })).toMatchObject({ ok: false });
+it("lists the four chemistry tools by default", async () => {
+  const tools = JSON.stringify((await local("tools"))!.output);
+  for (const name of ["search_chemical_structures", "get_chemical_structure", "insert_chemical_structure", "update_chemical_structure"]) {
+    expect(tools).toContain(name);
+  }
 });
 
 it("finds an alias, inserts, reads and updates a saved figure without moving or renaming it", async () => {

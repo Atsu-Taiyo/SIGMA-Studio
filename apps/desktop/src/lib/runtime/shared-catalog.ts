@@ -30,6 +30,8 @@ export interface SharedCatalogStatus {
   capabilities?: ServerCollaborationCapabilities;
   /** The titles of shared materials the server does not have, the latest last. */
   unsharedTitles?: UnsharedTitle[];
+  /** Moves when the updated time this device recorded for a shared material moves to another minute: lists are read again. */
+  contentRevision?: number;
 }
 /** A title a material has on this device and the shared catalog does not. Main keeps it; a window only shows it. */
 export interface UnsharedTitle {

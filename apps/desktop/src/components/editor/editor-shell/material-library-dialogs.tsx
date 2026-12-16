@@ -33,6 +33,7 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
     materialEditingItem,
     materialEditingContent,
     materialEditingDraft,
+    materialEditingPictureRequests,
     updateMaterialEditingContent,
     setMaterialEditingDraft,
     renameMaterial,
@@ -169,6 +170,7 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
           content={materialEditingContent}
           draft={materialEditingDraft}
           saving={materialsLoading}
+          graph3DPictureRequests={materialEditingPictureRequests}
           onContentChange={updateMaterialEditingContent}
           onDraftChange={setMaterialEditingDraft}
           onSave={() => void renameMaterial(materialEditingItem)}

@@ -16,9 +16,21 @@ type CaretDocument = Document & {
   caretRangeFromPoint?: (x: number, y: number) => Range | null;
 };
 
+/**
+ * 図形モードから本文をクリックしたとき、その位置の本文へ焦点とキャレットを移す。
+ *
+ * 本文のクリックとして扱う (下のイベントを流す) のは、図形の層が本文モードへ戻る再描画を挟んだ 2 フレーム後になる。
+ * それまでに打った文字は図形の層に届いて消えていた (item 400)。そこで、クリックのその場で層の下の本文に焦点と
+ * キャレットを渡し、打った文字はそこへ入れる。2 フレーム後のクリックは、その間に何も打たなかったときだけ流す
+ * (打った後に流すと、キャレットがクリックの位置へ戻り、続きの文字が先の文字の前に入る)。
+ */
 export function focusUnderlyingEditorAtPoint(point: ClientPoint) {
+  const typing = focusEditableUnderPointNow(point) ? watchForTyping() : null;
   window.requestAnimationFrame(() => {
     window.requestAnimationFrame(() => {
+      if (typing?.stop()) {
+        return;
+      }
       const target = window.document.elementFromPoint(point.x, point.y);
       if (!(target instanceof Element)) {
         return;
@@ -37,6 +49,67 @@ export function focusUnderlyingEditorAtPoint(point: ClientPoint) {
       dispatchMouseEvent(target, "click", point);
     });
   });
+}
+
+/** 層の下の本文に、今すぐ焦点とその位置のキャレットを渡す。本文が無ければ何もしない。 */
+function focusEditableUnderPointNow(point: ClientPoint): boolean {
+  const editable = findEditableElementUnderPoint(point);
+  if (!editable) {
+    return false;
+  }
+  if (editable instanceof HTMLInputElement || editable instanceof HTMLTextAreaElement) {
+    editable.focus({ preventScroll: true });
+    const position = getTextControlCaretOffsetAtPoint(editable, point);
+    editable.setSelectionRange(position, position);
+    return true;
+  }
+  // 図形の層はまだ本文の上にあり、位置からキャレットを求めると層に当たる。求める間だけ層を当たらなくする。
+  const range = hitTestingThrough(point, editable, () => getCaretRangeAtPoint(point, editable));
+  editable.focus({ preventScroll: true });
+  const selection = window.getSelection();
+  if (range && selection) {
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+  return true;
+}
+
+/** `read` の間だけ、その位置で `editable` より上に重なる要素を当たらなくする。 */
+function hitTestingThrough<T>(point: ClientPoint, editable: HTMLElement, read: () => T): T {
+  const covers: { element: HTMLElement | SVGElement; value: string; priority: string }[] = [];
+  for (const element of window.document.elementsFromPoint(point.x, point.y)) {
+    if (element === editable || editable.contains(element)) {
+      break;
+    }
+    if (element instanceof HTMLElement || element instanceof SVGElement) {
+      covers.push({ element, value: element.style.getPropertyValue("pointer-events"), priority: element.style.getPropertyPriority("pointer-events") });
+      element.style.setProperty("pointer-events", "none", "important");
+    }
+  }
+  try {
+    return read();
+  } finally {
+    for (const { element, value, priority } of covers) {
+      if (value) element.style.setProperty("pointer-events", value, priority);
+      else element.style.removeProperty("pointer-events");
+    }
+  }
+}
+
+/** 打鍵・入力・変換の始まりを見張る。`stop` は見張りをやめ、その間に何か打たれたかを返す。 */
+function watchForTyping(): { stop: () => boolean } {
+  let typed = false;
+  const note = () => {
+    typed = true;
+  };
+  const events = ["keydown", "beforeinput", "compositionstart"] as const;
+  for (const type of events) window.addEventListener(type, note, true);
+  return {
+    stop: () => {
+      for (const type of events) window.removeEventListener(type, note, true);
+      return typed;
+    },
+  };
 }
 
 /**

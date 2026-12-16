@@ -12,7 +12,7 @@ import { applyMathTypesetStyle } from "@/features/rendering/core";
 import { mathRenderEnvironmentCacheKey, type MathRenderEnvironment } from "@/lib/math-environment";
 import { DEFAULT_MATH_MACRO_SET, MATH_EMPTY_SLOT_CLASS, trustSigmaKatexMacro, type MathMacroSet } from "@/lib/math-macros";
 
-const MULTILINE_ENVIRONMENT_PATTERN = /\\begin\{(aligned|alignedat|array|cases|dcases|rcases|displaylines|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|smallmatrix)\}([\s\S]*?)\\end\{\1\}/g;
+const MULTILINE_ENVIRONMENT_BOUNDARY_PATTERN = /\\(begin|end)\{(aligned|alignedat|array|cases|dcases|rcases|displaylines|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|smallmatrix)\}/g;
 const TEX_ROW_SEPARATOR = "\\\\";
 const MATH_TEMPLATE_PLACEHOLDER_PATTERN = /#\?/g;
 const MATH_TEMPLATE_PLACEHOLDER_TEX = "\\placeholder{}";
@@ -207,8 +207,21 @@ export function isMathTexCommandSupported(command: string): boolean {
   return supported;
 }
 
+/**
+ * MathLive は `\longrightarrow` `\not` などを「引数を取る命令」として読み (`\longrightarrow` は mhchem 流の
+ * 矢印、`\not` は次の記号に斜線を重ねる)、引数が無いまま `}` `&` `\\` `\right` に当たると、それを引数として
+ * 呑み込む。`\overset{\longrightarrow}{AB}+1` では `}` が呑まれて群が閉じず、式全体と後ろが何も描かれない。
+ * TeX ではこれらは引数なしで書けるので、閉じる側の記号の直前なら空の引数を置き、呑ませない
+ * (描く TeX だけ。保存する TeX は変えない)。`\not=` のように記号が続くときは従来どおり。
+ */
+const MATHLIVE_ARGUMENT_SWALLOWING_SYMBOL_PATTERN = /(?<=(?:^|[^\\])(?:\\\\)*)\\(not|longrightarrow|longleftarrow|longleftrightarrow|longrightleftharpoons|longleftrightarrows|longRightleftharpoons|longLeftrightharpoons)(?![a-zA-Z])(?=\s*(?:\}|&|\\\\|\\(?:right|middle|end|cr|tabularnewline)(?![a-zA-Z])|$))/g;
+
+function closeMathLiveArgumentSwallowingSymbols(tex: string): string {
+  return tex.replace(MATHLIVE_ARGUMENT_SWALLOWING_SYMBOL_PATTERN, "\\$1{}");
+}
+
 export function toMathLivePreviewTex(tex: string, macroSet: MathMacroSet = DEFAULT_MATH_MACRO_SET): string {
-  tex = normalizePhysicsTex(tex, macroSet.physicsOverrides);
+  tex = closeMathLiveArgumentSwallowingSymbols(normalizePhysicsTex(tex, macroSet.physicsOverrides));
   // Match the editor's whole-formula bold mark without MathLive's boldsymbol
   // switching italic variables to an upright face. Keep this preview-only:
   // overriding the command with a macro would make its contents atomic in the field.
@@ -271,17 +284,46 @@ export function normalizeMathLiveLineBreakTex(tex: string): string {
 
   let result = "";
   let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  MULTILINE_ENVIRONMENT_PATTERN.lastIndex = 0;
-
-  while ((match = MULTILINE_ENVIRONMENT_PATTERN.exec(tex)) !== null) {
-    result += wrapBareLineBreaksInAligned(tex.slice(lastIndex, match.index));
-    result += match[0];
-    lastIndex = match.index + match[0].length;
+  for (const span of findMultilineEnvironmentSpans(tex)) {
+    result += wrapBareLineBreaksInAligned(tex.slice(lastIndex, span.start));
+    result += tex.slice(span.start, span.end);
+    lastIndex = span.end;
   }
 
   result += wrapBareLineBreaksInAligned(tex.slice(lastIndex));
   return result;
+}
+
+/**
+ * 外側の複数行環境の範囲。同じ名前の環境が中に入れ子になっていても (`\boxed{\begin{aligned}…\end{aligned}}`
+ * を aligned の行に置くなど)、外側の `\begin` は外側の `\end` と組にする。最初の `\end{同じ名前}` で閉じると、
+ * 外側の残りの行が「環境の外の改行」と見なされて aligned で包み直され、`\begin` と `\end` の組が崩れて
+ * MathLive がその後ろを何も描かなくなる。閉じていない `\begin` は範囲にせず、その後ろから探し直す
+ * (中にある閉じた環境は従来どおり範囲になる)。
+ */
+function findMultilineEnvironmentSpans(tex: string, from = 0): Array<{ end: number; start: number }> {
+  const spans: Array<{ end: number; start: number }> = [];
+  const open: string[] = [];
+  let start = 0;
+  let outerBeginEnd = 0;
+  MULTILINE_ENVIRONMENT_BOUNDARY_PATTERN.lastIndex = from;
+  let match: RegExpExecArray | null;
+  while ((match = MULTILINE_ENVIRONMENT_BOUNDARY_PATTERN.exec(tex)) !== null) {
+    const [boundary, kind, name = ""] = match;
+    if (kind === "begin") {
+      if (open.length === 0) {
+        start = match.index;
+        outerBeginEnd = match.index + boundary.length;
+      }
+      open.push(name);
+      continue;
+    }
+    const depth = open.lastIndexOf(name);
+    if (depth < 0) continue;
+    open.length = depth;
+    if (open.length === 0) spans.push({ end: match.index + boundary.length, start });
+  }
+  return open.length > 0 ? [...spans, ...findMultilineEnvironmentSpans(tex, outerBeginEnd)] : spans;
 }
 
 export function normalizeMathTextRuns(tex: string): string {

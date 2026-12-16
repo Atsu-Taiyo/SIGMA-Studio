@@ -26,6 +26,8 @@ async function fixture() {
   let actor: string | null = "participant";
   let nodes: CatalogNode[] = [];
   let offline = false;
+  let bindings: ReturnType<CatalogSessionsPort["bindings"]> = [];
+  let contentListener: ((fileId: string, actorId: string, at: number) => void) | undefined;
   const document = createBlankDocument("remote body");
   const request = vi.fn(async (route: string, body?: unknown): Promise<unknown> => {
     if (offline) throw new Error("NETWORK_UNAVAILABLE");
@@ -37,13 +39,14 @@ async function fixture() {
   });
   const open = vi.fn(async () => document);
   const sessions: CatalogSessionsPort = {
-    recoverLocked: vi.fn(async () => ({ saved: 0, failed: 0 })), actorId: () => actor, request: request as CatalogSessionsPort["request"], bindings: () => [], has: () => false, open, export: open, initialize: vi.fn(), activate: vi.fn(), start: vi.fn(), flush: vi.fn(), retainLocal: vi.fn(), title: async () => ({ title: "", name: "" }), retitle: vi.fn(async () => true), onTitleChange: () => {}, restrict: vi.fn(),
+    recoverLocked: vi.fn(async () => ({ saved: 0, failed: 0 })), actorId: () => actor, request: request as CatalogSessionsPort["request"], bindings: () => bindings, has: () => false, open, export: open, initialize: vi.fn(), activate: vi.fn(), start: vi.fn(), flush: vi.fn(), retainLocal: vi.fn(), title: async () => ({ title: "", name: "" }), retitle: vi.fn(async () => true), onTitleChange: () => {}, onContentChange: listener => { contentListener = listener; }, restrict: vi.fn(),
     accountCheck: (actorId = actor!) => () => { if (actor !== actorId) throw new Error("ACCOUNT_CHANGED"); } };
   const emit = vi.fn();
   const catalog = new DesktopSharedCatalog(directory, local, sessions, emit);
   local.setLibraryAuthority(catalog.authority());
   local.setDocumentAuthority({ read: id => catalog.read(id), save: async () => undefined });
-  return { directory, local, catalog, sessions, request, open, emit, setNodes: (value: CatalogNode[]) => { nodes = value; }, setActor: (value: string | null) => { actor = value; }, setOffline: (value: boolean) => { offline = value; } };
+  return { directory, local, catalog, sessions, request, open, emit, setNodes: (value: CatalogNode[]) => { nodes = value; }, setActor: (value: string | null) => { actor = value; }, setOffline: (value: boolean) => { offline = value; },
+    setBindings: (value: typeof bindings) => { bindings = value; }, contentChanged: (fileId: string, actorId: string, at: number) => contentListener!(fileId, actorId, at) };
 }
 it("reads one local snapshot per overview and scopes signed-out files to the selected workspace", async () => {
   const f = await fixture();
@@ -951,6 +954,41 @@ it("uses the newer valid local or catalog date and falls back to creation metada
   delete shared.createdAt;
   delete shared.updatedAt;
   expect(formatDateTime(projected().updatedAt, "ja")).toBe("");
+});
+
+it("lists when this device saw a shared material change, which the server's catalog does not record for edits", async () => {
+  const f = await fixture();
+  const shared: CatalogNode = { ...node("document"), createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-02-01T00:00:00Z" };
+  f.setNodes([shared]);
+  await f.catalog.refresh();
+  const fileId = (await CatalogCache.open(f.directory, "participant")).navigationId(shared);
+  f.setBindings([{ fileId, sharedDocumentId: shared.sharedDocumentId!, actorId: "participant" }]);
+  const listed = async () => (await f.catalog.searchOverview()).files.find(file => file.fileId === fileId)!.updatedAt;
+  const saved = async () => (await CatalogCache.open(f.directory, "participant")).data.mappings[shared.id].editedAt;
+  const revisions = () => f.emit.mock.calls.map(([status]) => (status as { contentRevision?: number }).contentRevision).filter(Boolean);
+  expect(await listed()).toBe(shared.updatedAt);
+
+  f.contentChanged(fileId, "participant", Date.parse("2026-03-01T10:00:05Z"));
+  await vi.waitFor(async () => expect(await listed()).toBe("2026-03-01T10:00:05.000Z"));
+  await vi.waitFor(async () => expect(await saved()).toBe("2026-03-01T10:00:05.000Z"));
+  expect(revisions()).toEqual([1]);
+  // Within the minute the list shows: memory has it, the disk and the windows need not hear of it.
+  f.contentChanged(fileId, "participant", Date.parse("2026-03-01T10:00:40Z"));
+  await vi.waitFor(async () => expect(await listed()).toBe("2026-03-01T10:00:40.000Z"));
+  expect(await saved()).toBe("2026-03-01T10:00:05.000Z");
+  expect(revisions()).toEqual([1]);
+  // An older time, another account's or another material's change moves nothing.
+  f.contentChanged(fileId, "participant", Date.parse("2026-03-01T09:00:00Z"));
+  f.contentChanged(fileId, "someone-else", Date.parse("2026-03-02T00:00:00Z"));
+  f.contentChanged("file_unknown", "participant", Date.parse("2026-03-02T00:00:00Z"));
+  f.contentChanged(fileId, "participant", Date.parse("2026-03-01T10:01:02Z"));
+  await vi.waitFor(async () => expect(await saved()).toBe("2026-03-01T10:01:02.000Z"));
+  expect(await listed()).toBe("2026-03-01T10:01:02.000Z");
+  expect(revisions()).toEqual([1, 2]);
+  // A later change on the server's side (a rename) is listed when the catalog says so.
+  f.setNodes([{ ...shared, revision: 2, updatedAt: "2026-03-05T00:00:00Z" }]);
+  await f.catalog.refresh();
+  expect(await listed()).toBe("2026-03-05T00:00:00Z");
 });
 
 it.each(["createdAt", "updatedAt"] as const)("rejects non-string %s before changing the durable catalog", async field => {
