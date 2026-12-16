@@ -93,8 +93,8 @@ export function ShapeSelectionTools({
   const lineWidthRef = useRef<HTMLButtonElement>(null);
   const lineDashRef = useRef<HTMLButtonElement>(null);
   const opacityRef = useRef<HTMLButtonElement>(null);
-  // 「…」を押し始めたときにメニューが開いていたか。開いたメニューは押し始めで閉じる (外側の操作) ので、
-  // 続くクリックで開き直さず、押し直しで閉じたことにする。
+  // 「…」を押し始めたときにメニューが開いていたか。開いていたら、続くクリックは開き直さずに閉じる。
+  // カードは押し下げを外へ伝えないので、メニューの「外側を押したら閉じる」は届かず、ここで閉じる。
   const shapeMenuWasOpenRef = useRef(false);
 
   const { selection } = shape;
@@ -116,7 +116,7 @@ export function ShapeSelectionTools({
   // 右クリックと同じメニューを「…」の下に開く。閲覧だけのときも開き、書き換える項目はメニューが灰色にする。
   const shapeMenuOpen = Boolean(selection.shapeMenuOpen);
   const moreButton = (
-    <div className="shape-menu-anchor selection-toolbar-more-anchor">
+    <div className="shape-menu-anchor selection-toolbar-more-anchor" data-shape-menu-opener="">
       <EditorToolbarMenuButton
         className="selection-toolbar-button"
         active={shapeMenuOpen}
@@ -131,7 +131,10 @@ export function ShapeSelectionTools({
           event.stopPropagation();
           const wasOpen = shapeMenuWasOpenRef.current;
           shapeMenuWasOpenRef.current = false;
-          if (wasOpen) return;
+          if (wasOpen) {
+            run({ type: "closeShapeMenu" });
+            return;
+          }
           menus.close();
           const rect = event.currentTarget.getBoundingClientRect();
           run({ type: "openShapeMenu", point: { x: rect.right - SHAPE_MENU_WIDTH, y: rect.bottom + 4 } });

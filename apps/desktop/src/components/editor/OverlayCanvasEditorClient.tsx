@@ -1258,6 +1258,10 @@ export default function OverlayCanvasEditorClient({
     shapeId,
     ...(options?.fromButton ? { fromButton: true } : {}),
   }), [setContextMenu]);
+  const closeButtonShapeContextMenu = useCallback(
+    () => setContextMenu((current) => current?.fromButton ? null : current),
+    [setContextMenu],
+  );
   const { settleSelectPointRequest } = useOverlayExternalRequests({
     handledActionRequestIdRef,
     duplicateSelectedShapes,
@@ -1300,6 +1304,7 @@ export default function OverlayCanvasEditorClient({
     documentId,
     selectPointRequest,
     openShapeContextMenu: openRequestedShapeContextMenu,
+    closeButtonShapeContextMenu,
     capturePointer: pointerSession.capturePointer,
   });
   useOverlayGraphLabelController({
@@ -1477,6 +1482,11 @@ export default function OverlayCanvasEditorClient({
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest(".overlay-shape-context-menu, .overlay-shape-context-submenu-panel")) {
+        return;
+      }
+      // 「…」から開いたメニューで「…」を押し直したときは、ボタンが閉じる (`closeShapeMenu`)。ここで先に
+      // 閉じると、ボタンは閉じていたと見て開き直してしまう。
+      if (contextMenu.fromButton && target?.closest("[data-shape-menu-opener]")) {
         return;
       }
       setContextMenu(null);
