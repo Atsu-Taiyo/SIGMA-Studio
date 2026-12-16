@@ -177,6 +177,29 @@ describe("the shape menu opened by right click and by the card's 「…」", () 
     ]);
   });
 
+  it("closes the menu the 「…」 opened when pressed again, but leaves a right-click menu open", async () => {
+    const shapes = [rect("a", 100)];
+    render(shapes, null, true);
+    await settle();
+    act(() => {
+      host.querySelector(".overlay-canvas-bleed-surface")!.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 200, clientY: 150 }),
+      );
+    });
+    expect(openMenu()).not.toBeNull();
+    render(shapes, { id: 1, type: "closeShapeMenu" }, true);
+    await settle();
+    expect(openMenu()).not.toBeNull();
+    closeMenu();
+
+    render(shapes, { id: 2, type: "openShapeMenu", point: { x: 600, y: 40 } }, true);
+    await settle();
+    expect(openMenu()).not.toBeNull();
+    render(shapes, { id: 3, type: "closeShapeMenu" }, true);
+    await settle();
+    expect(openMenu()).toBeNull();
+  });
+
   it("greys out what a locked shape or a viewer cannot do, the same both ways", async () => {
     expect((await openBothWays([rect("a", 100, true)])).byButton.items).toEqual([
       "図形の種類を変更 (灰)", "—", "順序", "回転", "—", "ロック解除", "素材に追加", "PDFを書き出し", "複製", "削除 (灰)",
