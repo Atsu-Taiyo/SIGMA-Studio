@@ -73,6 +73,7 @@ test("selection card, more and context menu on the same material", async ({}, te
     const menu = page.locator(".overlay-shape-context-menu");
     for (const kind of ["shape", "image", "multi"]) {
       const target = kind === "shape" ? rect : image;
+      if (kind === "shape") await rect.evaluate(node => node.scrollIntoView({ block: "start" }));
       const bounds = (await target.boundingBox())!;
       const x = bounds.x + bounds.width / 2;
       const y = bounds.y + bounds.height / 2;
@@ -100,6 +101,18 @@ test("selection card, more and context menu on the same material", async ({}, te
       }
       await capture(kind + "-right");
       expect(await menu.innerText()).toEqual(labels);
+      if (kind === "shape") {
+        const stroke = menu.getByRole("button", { name: "枠線", exact: true });
+        await stroke.click();
+        const palette = page.locator(".color-popover[data-placement=top]");
+        await expect(palette).toBeVisible();
+        const anchor = (await stroke.boundingBox())!;
+        expect((await palette.boundingBox())!.y).toBeGreaterThanOrEqual(anchor.y + anchor.height);
+        await capture("shape-palette-below");
+        const color = palette.getByRole("option").first();
+        await color.click();
+        await expect(palette).toBeHidden();
+      }
       if (kind === "image") {
         await menu.getByRole("menuitem", { name: "コメントを追加" }).scrollIntoViewIfNeeded();
         await capture("image-right-bottom");
@@ -116,6 +129,16 @@ test("selection card, more and context menu on the same material", async ({}, te
     await openMaterial(page, fileId);
     await expect(inside).toHaveText("長方形と円の面積を求めよう。");
     await expect(page.locator(".sigma-doc-box-block")).toHaveCount(0);
+    await inside.click({ position: { x: 5, y: 10 } });
+    await page.keyboard.press("Shift+ArrowRight");
+    await expect(page.locator(".selection-action-popover").getByRole("button", { name: "文字色", exact: true })).toBeVisible();
+    await inside.click({ button: "right", position: { x: 5, y: 10 } });
+    await page.locator(".overlay-menu-format").getByRole("button", { name: "文字色", exact: true }).click();
+    const textPalette = page.locator(".color-popover[data-placement=top]");
+    await expect(textPalette).toBeVisible();
+    await capture("text-right-palette");
+    await textPalette.getByRole("option").first().click();
+    await expect(textPalette).toBeHidden();
   } finally {
     await app.close();
     await rm(profile, { recursive: true, force: true });
