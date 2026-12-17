@@ -178,6 +178,19 @@ node sigma.cjs local lint lessons --recursive --input-file rules.json
 
 紙面の `local preview` と `local pdf` は `data.timingsMs` に準備（setup）、Chromium 起動と初期設定（launch）、最初の表示部品の読み込み（load）、紙面の確定（layout）、PDF と画像の出力（output）の時間を返します。Chromium の起動と各表示画面の読み込み期限はそれぞれ既定で 180 秒です。低速な環境では `SIGMA_PDF_LOAD_TIMEOUT_MS` に 60000〜900000 の整数をミリ秒で設定できます。全処理の合計時間や、組版が確定しない場合の期限は別です。
 
+### 実験器具とひな形
+
+「挿入」→「実験装置」と同じ一覧から器具やひな形を名前で挿入します。中和滴定、水の電気分解、ダニエル電池、蒸留、気体の発生と水上置換の5つのひな形があります。単体の器具も `name` に「ビーカー」などを指定して挿入できます。
+
+```sh
+node sigma.cjs local call lesson.sigma search_apparatus --input '{"query":"滴定"}'
+node sigma.cjs local read lesson.sigma
+# 123 は直前の data.file.revision に置き換えます。
+node sigma.cjs local call lesson.sigma insert_apparatus --input '{"targetId":"END_OF_DOCUMENT","expectedRevision":123,"name":"中和滴定","scale":0.8}'
+```
+
+共有教材では `call` で同じツールを使い、`fileId` も渡します。挿入には編集権限が必要です。挿入したグループは通常の図形編集で移動・拡大縮小・色変更・グループ解除ができます。
+
 ### 構造式を探して入れる
 
 手元の教材と共有教材で同じ4つのツールを使えます。共有教材では、編集権限と書き込み可能なトークンが必要です。0.553.0 以前のアプリでは構造式を読めず、手元の教材を保存し直すと図が失われるおそれがあります。受け取る人も 0.554.0 以降に更新してください。
