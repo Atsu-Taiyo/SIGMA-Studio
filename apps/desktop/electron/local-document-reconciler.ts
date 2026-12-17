@@ -57,7 +57,17 @@ export class LocalDocumentReconciler {
       let raw: string | null = null;
       try {
         raw = await this.ports.readDocument(documentPath);
-      } catch {
+      } catch (error) {
+        const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+        // 一時的なロックや読み取り権限の不足は、本文が消えた証拠ではない。
+        // 壊れた JSON と同様に行は残し、表示側で読み直せるようにする。
+        if (code !== "ENOENT") {
+          this.ports.log("file-body-unreadable-by-reconcile", {
+            fileId, reason: typeof code === "string" ? code : "UNKNOWN",
+          });
+          onChange({ type: "document", fileId, change: "changed", timestamp: Date.now() });
+          return;
+        }
         // 行が本文より先に存在し得る作成直後の窓では、外部削除と誤診断しない。
         const createdAtMs = Date.parse(file.createdAt);
         const withinGracePeriod = Number.isFinite(createdAtMs) &&

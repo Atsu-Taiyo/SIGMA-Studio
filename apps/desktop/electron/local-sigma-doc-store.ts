@@ -281,7 +281,7 @@ export interface LocalSigmaDocStoreOptions {
   /** Optional derived-data observer. It must not delay or change canonical saves. */
   onDocumentSaved?: (event: LocalDocumentSavedEvent) => void;
   /**
-   * reconcileDocumentFile が「本文が読めない」行を外部削除とみなしてソフトデリート
+   * reconcileDocumentFile が本文のない行 (ENOENT) を外部削除とみなしてソフトデリート
    * するまでの猶予時間 (ms)。作成直後でまだ本文が書き込まれていないだけの行を
    * 誤って消してしまわないための窓。省略時は DEFAULT_MISSING_BODY_GRACE_MS。
    */
