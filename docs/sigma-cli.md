@@ -428,7 +428,7 @@ Chrome for Testing のヘッドレスシェル（展開後およそ 200MB）を�
 [{ "character": "\uF0B7", "codePoint": "U+F0B7", "page": 2, "id": "p_14", "count": 3 }]
 ```
 
-1件は、あるページのある対象（`id`）にある1種類の文字で、`count` はそこに出てくる個数です。渡す前に、その文字を別の文字か画像に替えてください。書体を指定していない文字は M PLUS 1p・Noto Sans Symbols・STIX Two Math で描くので、この3つに無い漢字は、日本語フォントの無い環境ではここに入ります。組み直しで表示できた文字は、指定の書体と補った書体の組ごとに `data.fontFallbacks`（`font` と `fallback`、最初に出てくる `page` と `id`）へ返します。どちらも、あるだけなら終了コードは 0 で、PDF を書き出します。数式の中で指定した書体は補わず、`missingGlyphs` だけを返します。四角の記号「□」は、指定の書体が描けるなら補わず、欠けた文字にも数えません。画像内の文字や絵文字の組み合わせは調べないので、目で確認してください。
+1件は、あるページのある対象（`id`）にある1種類の文字で、`count` はそこに出てくる個数です。渡す前に、その文字を別の文字か画像に替えてください。書体を指定していない文字は M PLUS 1p・Noto Sans Symbols・STIX Two Math で描くので、この3つに無い漢字は、日本語フォントの無い環境ではここに入ります。組み直しで表示できた文字は、指定の書体と補った書体の組ごとに `data.fontFallbacks`（`font` と `fallback`、最初に出てくる `page` と `id`）へ返します。どちらも、あるだけなら終了コードは 0 で、PDF を書き出します。数式の中で指定した書体は補いません。ただし、数式の否定記号の欠落は等号などの意味が逆になるため、`local check --paper` では `missingGlyphs` に残し、PDF・ページ PNG の出力時はエラーで止めます。四角の記号「□」は、指定の書体が描けるなら補わず、欠けた文字にも数えません。画像内の文字や絵文字の組み合わせは調べないので、目で確認してください。
 
 **フォント**はアプリと同じ書体を同梱しています（M PLUS 1p・Noto Serif JP・Noto Sans Symbols・STIX Two Math は SIL OFL 1.1、KaTeX と MathLive の数式フォントは MIT。WOFF2 でおよそ 9MB）。VM に日本語フォントを入れる必要はありません。Linux の Chromium は画面倍率 1 で字送りを整数ピクセルに丸めるため、文字の位置がアプリの画面から1ピクセル未満ずれます（見本の教材では行とページは同じで、96dpi で文字の位置のずれは最大 0.69px。アプリの PDF と同じ比較・同じ上限で CI の `cli-pdf` が確かめています）。`sigma.cjs` を配布するときは、リポジトリの `THIRD_PARTY_NOTICES.md` を一緒に置いてください。
 
@@ -443,6 +443,7 @@ Chrome for Testing のヘッドレスシェル（展開後およそ 200MB）を�
 | `CHROMIUM_NOT_FOUND` | Chromium が見つからない。`error.nextAction` のコマンドで入れるか、`SIGMA_CHROMIUM` を指定する |
 | `CHROMIUM_LAUNCH_FAILED` | Chromium を起動できない。OS のライブラリが足りないことが多い（`setup-chromium --with-deps` で OS のライブラリを入れて確かめ直す） |
 | `PDF_LAYOUT_FAILED` | 紙面の準備が期限内に終わらない、ページの読み込み中に Chromium が終了した、または途中でページ割りが変わった。1回だけ再試行する |
+| `PDF_MATH_NEGATION_MISSING` | 数式の否定記号を描けない。対象のページ・ID・文字コードを確認し、数式の書体を標準に戻してから再確認する |
 | `PDF_IMAGE_UNAVAILABLE` | 教材の画像を読めない。画像を欠いた PDF は作らない |
 | `INVALID_ASSET_RESPONSE` | サーバーが返した画像が、教材が名指しした中身（ハッシュ）と違う。PDF は作らない |
 | `PDF_ASSETS_MISSING` | この `sigma.cjs` に表示部品が含まれていない、または壊れている |

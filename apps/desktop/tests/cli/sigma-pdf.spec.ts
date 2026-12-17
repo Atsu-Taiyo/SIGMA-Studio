@@ -445,6 +445,57 @@ function bareLinux() {
   return { ...env, FONTCONFIG_FILE: config };
 }
 
+test("math negation survives a chosen typeface in PDF text and pixels", async ({}, testInfo) => {
+  const file = testInfo.outputPath("negation.sigma");
+  const output = testInfo.outputPath("negation.pdf");
+  const times = (tex: string) => `\\htmlStyle{font-family:'Times New Roman', Times, 'STIX Two Math', serif}{${tex}}`;
+  const doc = worksheet(1);
+  doc.content = ["=", String.raw`\ne`, "1=-1", String.raw`1\ne -1`, String.raw`x\not\in A`].map((tex, i) => (
+    paragraph(`p${i}`, [{ type: "mathInline", id: `m${i}`, display: "inline", tex: times(tex), fontSize: 32 }])
+  ));
+  writeFileSync(file, JSON.stringify(doc));
+  const result = await runCli(["local", "pdf", file, output], env);
+  expect(result.output).toMatchObject({ ok: true, data: { pageCount: 1 } });
+  expect(result.output.data).not.toHaveProperty("missingGlyphs");
+  expect(readFileSync(file, "utf8")).toBe(JSON.stringify(doc));
+  const { pages } = await inspectPdf(readFileSync(output));
+  expect(pdfText(pages)).toContain("=≠1=−11≠−1x∉A");
+
+  // A real slash crosses the gap between the two bars. Equal signs have
+  // two separate bands of ink; the not-equal sign has one connected band.
+  const { image, textItems } = pages[0]!;
+  const bands = (symbol: string) => {
+    const glyph = textItems.find(item => item.str === symbol)!;
+    const left = Math.floor(glyph.x);
+    const rows: boolean[] = [];
+    for (let y = Math.floor(glyph.baselineY - glyph.height * .85); y < glyph.baselineY + glyph.height * .2; y++) {
+      const start = (y * image!.width + left) * 4;
+      rows.push(image!.rgba.subarray(start, start + Math.ceil(glyph.width) * 4).some(value => value < 160));
+    }
+    return rows.filter((ink, i) => ink && !rows[i - 1]).length;
+  };
+  expect(bands("=")).toBe(2);
+  expect(bands("≠")).toBe(1);
+});
+
+test("an undrawable math negation stops export but remains inspectable", async ({}, testInfo) => {
+  test.skip(process.platform !== "linux", "isolates host fonts with fontconfig");
+  const bare = bareLinux();
+  const file = testInfo.outputPath("missing-negation.sigma");
+  const output = testInfo.outputPath("withheld.pdf");
+  const doc = worksheet(1);
+  // An unmatched private negation glyph in a non-math font cannot be composed.
+  doc.content = [paragraph("lost", [math("m", "\\htmlStyle{font-family:serif}{\\text{\uE020}}")])];
+  writeFileSync(file, JSON.stringify(doc));
+  const report = await runCli(["local", "check", file, "--paper"], bare);
+  expect(report.output).toMatchObject({ ok: true, data: { missingGlyphs: [{ id: "lost", codePoint: "U+E020" }] } });
+  const result = await runCli(["local", "pdf", file, output], bare);
+  expect(result).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    code: "PDF_MATH_NEGATION_MISSING", retryable: false, message: expect.stringContaining("U+E020"),
+  } } });
+  expect(existsSync(output)).toBe(false);
+});
+
 test("a Linux without a Japanese font draws every character a bundled face has, and reports the rest", async () => {
   test.skip(process.platform !== "linux", "hides the host's fonts with fontconfig");
   const bare = bareLinux();
