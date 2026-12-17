@@ -9,7 +9,7 @@ import type { TooltipContent } from "./Tooltip";
  * `danger` は通常は無彩色でホバーだけ赤い。`danger-solid` は、削除などの破壊的な操作を確かめる
  * ダイアログの実行ボタンだけに使う、はじめから赤い面のボタン。
  */
-export type ButtonTone = "primary" | "secondary" | "ghost" | "danger" | "danger-solid";
+export type ButtonTone = "primary" | "secondary" | "ghost" | "tab-close" | "danger" | "danger-solid";
 /**
  * `xs` (24px) はアイコンだけのボタン (`IconButton`) 用。カードの見出し・一覧の行・タブのような密な場所で、
  * 行の高さを変えずに置くときだけ使う。文字のボタンは `sm` 以上にする。

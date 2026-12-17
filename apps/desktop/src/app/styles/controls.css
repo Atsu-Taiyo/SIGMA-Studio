@@ -53,7 +53,7 @@
   --radius-round: 999px;
   /* ツールバーに並ぶツールボタン (34px 四方)、Tooltip、メニューの項目。 */
   --radius-tool: 7px;
-  /* 小さいツールボタン (28px) と、文書タブの上の2つの角。 */
+  /* 小さいツールボタン (28px)。 */
   --radius-tool-sm: 6px;
   /* 部品の内側の小さな面 (キーの表示、コード片、読み込み中の骨組み)。 */
   --radius-inner: 4px;
@@ -675,7 +675,6 @@ button:disabled {
 
 .document-tab {
   container-type: inline-size;
-  container-type: inline-size;
   display: inline-grid;
   grid-template-columns: minmax(0, 1fr) 24px;
   align-items: center;
@@ -685,24 +684,23 @@ button:disabled {
   min-width: var(--document-tab-min-width, 64px);
   max-width: 220px;
   height: 28px;
-  border: 1px solid var(--border-subtle);
-  border-bottom-color: var(--border);
-  border-radius: 6px 6px 0 0;
-  background: var(--surface-muted);
-  color: var(--text-secondary);
 }
 
-.document-tab.active {
-  box-shadow: inset 0 3px 0 var(--text-primary);
-  font-weight: 650;
-  border-color: var(--border-strong);
-  border-bottom-color: var(--background);
-  background: var(--background);
+/* 教材とサイドバーで共通。タブ名とアイコンだけを選択色にし、保存の点と閉じる操作は独立させる。 */
+[data-closable-tab] > [role="tab"] {
+  color: var(--tab-inactive);
+}
+
+[data-closable-tab] > [role="tab"][aria-selected="true"] {
   color: var(--text-primary);
 }
 
+[data-closable-tab] > [role="tab"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .document-tab-main,
-.document-tab-close,
 .document-tab-action {
   appearance: none;
   border: 0;
@@ -745,27 +743,6 @@ button:disabled {
   mask-image: linear-gradient(to right, #000 calc(100% - var(--tab-title-fade)), transparent);
 }
 
-.document-tab-close {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  margin-right: 2px;
-  border-radius: 4px;
-  color: var(--text-muted);
-  opacity: 0;
-  cursor: pointer;
-  transition: background 120ms ease, color 120ms ease, opacity 120ms ease;
-}
-
-.document-tab.active .document-tab-close,
-.document-tab:hover .document-tab-close,
-.document-tab:focus-within .document-tab-close {
-  opacity: 1;
-}
-
-.document-tab-close:hover,
-.document-tab-close:focus-visible,
 .document-tab-action:hover,
 .document-tab-action:focus-visible {
   background: var(--surface-muted);
@@ -3313,22 +3290,6 @@ button:disabled {
 /* 編集中のペインの囲みだけ、状態色として薄く色を持たせる。 */
 .workspace-tabs-row[data-grouped="true"] .workspace-tab-cluster[data-focused="true"] {
   background: var(--primary-surface);
-}
-
-/* 囲みの中では、選択中のタブだけが紙色で浮く (Chrome のタブグループと同じ読み方)。 */
-.workspace-tabs-row[data-grouped="true"] .workspace-tab {
-  border-color: transparent;
-  background: transparent;
-}
-
-.workspace-tabs-row[data-grouped="true"] .workspace-tab:hover {
-  background: color-mix(in srgb, var(--background) 55%, transparent);
-}
-
-.workspace-tabs-row[data-grouped="true"] .workspace-tab.active {
-  border-color: var(--border);
-  border-bottom-color: var(--background);
-  background: var(--background);
 }
 
 .workspace-tab-cluster-handle {

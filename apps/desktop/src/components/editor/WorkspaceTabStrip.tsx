@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 
 import { DocumentTabSaveDot } from "@/components/editor/editor-shell/SaveStatusIndicators";
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
+import { TabCloseButton } from "@/components/ui/TabCloseButton";
 import { DocumentTitleText } from "@/features/rendering/adapters/react";
 import type { InlineNode } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
@@ -166,6 +167,7 @@ export function WorkspaceTabStrip(props: WorkspaceTabStripProps) {
               return (
                 <div
                   className={`document-tab workspace-tab ${active ? "active" : ""}`}
+                  data-closable-tab
                   data-new={tab.kind === "document" && tab.fileId === props.newlyCreatedFileId ? "true" : undefined}
                   key={tab.id}
                   data-tab-id={tab.id}
@@ -207,18 +209,12 @@ export function WorkspaceTabStrip(props: WorkspaceTabStripProps) {
                     </span>
                     {live && <DocumentTabSaveDot />}
                   </button>
-                  <button
-                    type="button"
+                  <TabCloseButton
                     className="document-tab-close"
                     title={tChrome("tabs.close")}
-                    aria-label={tChrome("tabs.closeNamed", { title })}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      props.onCloseTab(group.id, tab);
-                    }}
-                  >
-                    <X size={13} />
-                  </button>
+                    label={tChrome("tabs.closeNamed", { title })}
+                    onClose={() => props.onCloseTab(group.id, tab)}
+                  />
                 </div>
               );
             })}

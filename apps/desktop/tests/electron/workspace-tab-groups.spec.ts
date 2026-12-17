@@ -55,6 +55,23 @@ test("real Electron supports persisted three-way tab groups and untouched-draft 
 
     await dragTabToEdge(page, "分割教材B", 0, "right");
     await expect(page.locator(".workspace-tab-group")).toHaveCount(2);
+    // 選択中の印は名前とアイコンの濃淡だけ。分割時も × に重ねてタブの下地を変えない。
+    const activeTab = page.getByRole("tab", { name: "分割教材B", selected: true });
+    const inactiveTab = page.locator(".workspace-tab:not(.active)");
+    await expect(inactiveTab).toHaveCount(1);
+    const activeColor = await activeTab.evaluate((el) => getComputedStyle(el).color);
+    const inactiveTitle = inactiveTab.getByRole("tab");
+    const inactiveColor = await inactiveTitle.evaluate((el) => getComputedStyle(el).color);
+    expect(inactiveColor).not.toBe(activeColor);
+    await expect(activeTab.locator("svg")).toHaveCSS("color", activeColor);
+    await expect(inactiveTitle.locator("svg")).toHaveCSS("color", inactiveColor);
+    const close = inactiveTab.locator(".document-tab-close");
+    await expect(close).toHaveCSS("width", "24px");
+    await expect(close).toHaveCSS("height", "24px");
+    await close.hover();
+    await expect(close).toHaveCSS("color", activeColor);
+    await expect(close).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(inactiveTab).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     const passive = page.locator(".workspace-tab-group:not([data-focused]) .editor-canvas .page-canvas").first();
     const passiveScale = () => passive.evaluate(element => getComputedStyle(element).getPropertyValue("--editor-zoom"));
     const beforeZoom = await passiveScale();

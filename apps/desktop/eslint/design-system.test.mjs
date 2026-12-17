@@ -29,6 +29,35 @@ const exceptionJsxTester = new RuleTester({
 const value = { messageId: "value" };
 const component = { messageId: "component" };
 
+describe("design-system/closable-tab", () => {
+  const decoration = { messageId: "decoration" };
+  const dock = "src/features/right-dock/view/RightDock.module.css";
+  cssTester.run("css", rules["closable-tab"], {
+    valid: [
+      '[data-closable-tab] > [aria-selected="true"] { color: var(--text-primary); }',
+      '.button[data-tone="tab-close"] { background: transparent; }',
+      ".document-tab-main { border: 0; box-shadow: none; }",
+      ".document-tab-close:hover { color: var(--text-primary); }",
+      ".document-tab-main:focus-visible { outline: 2px solid var(--accent); }",
+      '.workspace-tab[data-drop-before="true"]::before { background: var(--text-primary); }',
+      ".document-tab-save-dot.saved { background: var(--success); }",
+      ".document-tab-action:hover, .ribbon-tab.active, .tab:hover { background: var(--surface-muted); }",
+      { filename: dock, code: '.tab[data-selected="true"] { color: var(--text-primary); }' },
+    ],
+    invalid: [
+      { code: ".document-tab.active { box-shadow: inset 0 3px 0 var(--text-primary); }", errors: [decoration] },
+      { code: ".workspace-tab.active::before { border-top: 3px solid currentColor; }", errors: [decoration] },
+      { code: '[data-closable-tab] [aria-selected="true"] { text-decoration: underline; }', errors: [decoration] },
+      { code: ".document-tab-close:hover, .document-tab-action:hover { background: var(--surface-muted); }", errors: [decoration] },
+      { code: '.button[data-tone="tab-close"]:hover:not(:disabled) { background-color: var(--surface-muted); }', errors: [decoration] },
+      { code: '.workspace-tabs-row[data-grouped="true"] .workspace-tab:hover { background: var(--background); }', errors: [decoration] },
+      { code: ".document-tab { &:hover { background: var(--surface); } }", errors: [decoration] },
+      { code: ":is(.document-tab, .workspace-tab).active::after { background-image: var(--line); }", errors: [decoration] },
+      { filename: dock, code: ".tab:hover .tabClose { background: var(--surface); }", errors: [decoration] },
+    ],
+  });
+});
+
 describe("design-system/color-token", () => {
   cssTester.run("css", rules["color-token"], {
     valid: [
