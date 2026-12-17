@@ -23,6 +23,7 @@ import {
   saveAgentToken,
   type AgentSecretRedactor,
 } from "./agent-client";
+import { runCatalogAction } from "./catalog-actions";
 import { installChromium } from "./chromium";
 import { applyCliDraftToDocument, loadCliDraftFile, saveCliDraftFile, SIGMA_CLI_DRAFT_FORMAT } from "./draft";
 import { endProcessAfterInterruptedRuns } from "./interruption";
@@ -47,6 +48,8 @@ import { exportAllSkills, exportNamedSkill, exportSkill, listBundledSkills, read
 const commands = [
   "create <title> [--parent <nodeId>] [--from <file.sigma>] [--operation-id <uuid>]",
   "create-folder <title> --parent <nodeId> [--operation-id <uuid>]",
+  "organize <rename|move|copy|delete> <nodeId> [--name <name>] [--parent <nodeId>] [--dry-run] [--yes --plan <planId> --operation-id <uuid>]",
+  "create-workspace <name> [--organization <id>] [--dry-run] [--yes --plan <planId> --operation-id <uuid>]",
   localHelp.usage,
   "doctor [--chromium-only] [--verify-chromium]",
   "setup-chromium [--with-deps | --without-deps] [--force] [--dry-run] [--verify]",
@@ -85,6 +88,26 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
   "create-folder": {
     usage: commands[1], summary: "共有フォルダかワークスペースの中にフォルダを作ります。",
     examples: ["node sigma.cjs create-folder 数学 --parent <nodeId>"],
+  },
+  organize: {
+    usage: "node sigma.cjs organize <rename|move|copy|delete> <nodeId> [--name <name>] [--parent <nodeId>] [--dry-run] [--yes --plan <planId> --operation-id <uuid>]",
+    summary: "共有ライブラリのフォルダや教材の名前を変え、移動・複製・削除します。rename は --name、move は --parent、copy は --parent または --name が必要です。既定は計画のプレビューで、--yes で --plan と --operation-id を指定したときだけ反映します。対応サーバーが必要で、機能が有効になる前は使えません。",
+    examples: [
+      "node sigma.cjs organize rename <nodeId> --name 新しい名前 --dry-run",
+      "node sigma.cjs organize move <nodeId> --parent <parentId> --dry-run",
+      "node sigma.cjs organize copy <nodeId> --parent <parentId> --name 控え",
+      "node sigma.cjs organize delete <nodeId> --dry-run",
+      "node sigma.cjs organize delete <nodeId> --yes --plan <planId> --operation-id <uuid>",
+    ],
+  },
+  "create-workspace": {
+    usage: "node sigma.cjs create-workspace <name> [--organization <id>] [--dry-run] [--yes --plan <planId> --operation-id <uuid>]",
+    summary: "共有ライブラリに新しいワークスペースを作ります。名前は位置引数で指定します。既定は計画のプレビューで、--yes で --plan と --operation-id を指定したときだけ反映します。対応サーバーが必要で、機能が有効になる前は使えません。",
+    examples: [
+      "node sigma.cjs create-workspace 数学 --dry-run",
+      "node sigma.cjs create-workspace 数学 --organization <organizationId> --dry-run",
+      "node sigma.cjs create-workspace 数学 --yes --plan <planId> --operation-id <uuid>",
+    ],
   },
   local: localHelp,
   doctor: {
@@ -310,6 +333,9 @@ const SIGMA_CLI_OPTIONS = {
   "flow-width": { type: "string" },
   title: { type: "string" },
   parent: { type: "string" },
+  name: { type: "string" },
+  organization: { type: "string" },
+  plan: { type: "string" },
   from: { type: "string" },
   "operation-id": { type: "string" },
   help: { type: "boolean", short: "h" },
@@ -369,6 +395,13 @@ const SEARCH_OPTION_NAMES = new Set([
 ]);
 const SEARCH_PAGING_OPTION_NAMES = ["folder", "limit", "cursor", "exclude-file-id", "progress"] as const;
 const LOCAL_SEARCH_OPTION_NAMES = ["recursive", "scope"] as const;
+const CATALOG_ONLY_OPTION_NAMES = ["name", "organization", "plan"] as const;
+const ORGANIZE_OPTION_NAMES = new Set([
+  "help", "version", "profile", "state-dir", "parent", "name", "operation-id", "yes", "dry-run", "plan",
+]);
+const CREATE_WORKSPACE_OPTION_NAMES = new Set([
+  "help", "version", "profile", "state-dir", "organization", "operation-id", "yes", "dry-run", "plan",
+]);
 
 /**
  * Resolves whether `argv` invokes the `mcp` subcommand using the exact same option definitions
@@ -467,6 +500,26 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     for (const name of [...SEARCH_PAGING_OPTION_NAMES, ...LOCAL_SEARCH_OPTION_NAMES]) {
       if (values[name] !== undefined) {
         return failed("INVALID_INPUT", `--${name} は search でのみ使えます。`, {
+          nextAction: "`node sigma.cjs --help` で利用できるコマンドとオプションを確認してください。",
+        });
+      }
+    }
+  }
+
+  if (command === "organize" || command === "create-workspace") {
+    const allowed = command === "organize" ? ORGANIZE_OPTION_NAMES : CREATE_WORKSPACE_OPTION_NAMES;
+    const unsupported = Object.entries(values)
+      .filter(([name, value]) => value !== undefined && !allowed.has(name))
+      .map(([name]) => `--${name}`);
+    if (unsupported.length) {
+      return failed("INVALID_INPUT", `${command} では ${unsupported.join("、")} を使えません。`, {
+        nextAction: `\`node sigma.cjs help ${command}\` で利用できるオプションを確認してください。`,
+      });
+    }
+  } else {
+    for (const name of CATALOG_ONLY_OPTION_NAMES) {
+      if (values[name] !== undefined) {
+        return failed("INVALID_INPUT", `--${name} は organize または create-workspace でのみ使えます。`, {
           nextAction: "`node sigma.cjs --help` で利用できるコマンドとオプションを確認してください。",
         });
       }
@@ -605,7 +658,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
       runClient(server, verb, args, values, () => usage(localHelp.usage, "local"), undefined, "ja", fileId));
   }
 
-  if (!["login", "status", "list", "search", "read", "tools", "call", "operations", "resume", "preview", "pdf", "mcp", "create", "create-folder"].includes(command)) {
+  if (!["login", "status", "list", "search", "read", "tools", "call", "operations", "resume", "preview", "pdf", "mcp", "create", "create-folder", "organize", "create-workspace"].includes(command)) {
     return usage("--help");
   }
 
@@ -665,6 +718,17 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     return ok({ data: await createShared(agent, identity, userDataDir, folder ? "folder" : "document", {
       title: argument, parentId: values.parent, operationId: values["operation-id"], ...(document !== undefined ? { document } : {}),
     }) });
+  }
+
+  if (command === "organize" || command === "create-workspace") {
+    const expectedPositionals = command === "organize" ? 3 : 2;
+    if (positionals.length !== expectedPositionals) {
+      return usage(command === "organize"
+        ? "organize <rename|move|copy|delete> <nodeId> [--name <name>] [--parent <nodeId>] [--dry-run] [--yes --plan <planId> --operation-id <uuid>]"
+        : "create-workspace <name> [--organization <id>] [--dry-run] [--yes --plan <planId> --operation-id <uuid>]",
+      command);
+    }
+    return ok({ data: await runCatalogAction(agent, identity, command, positionals.slice(1), values) });
   }
 
   if (command === "preview") {
