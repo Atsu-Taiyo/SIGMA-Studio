@@ -450,7 +450,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
 
     const zoomFactor = zoom / 100;
     const pageStride = pageHeightPx + PAGE_GAP_PX;
-    const incrementalEligible = canMeasureIncrementally(units, false);
+    const incrementalEligible = canMeasureIncrementally(units, isColumnPage);
     // 前回の計測を持ち越せるのは、描かれている変位が同じときだけ (変位が変われば表示位置が変わる)。
     const appliedSpacerSignature = readFlowDisplacementSignature(flow);
 
@@ -528,6 +528,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
         breakIds: breakBeforeIdsRef.current,
         breakHostIds: breakHostIdsRef.current,
         cache: flowProbeCacheRef.current,
+        segments: measurement.segments,
         cacheEpoch: fontRevisionRef.current,
       }));
       const built = buildFlowModel(tree, { breakTarget: isColumnPage ? "column" : "page" });

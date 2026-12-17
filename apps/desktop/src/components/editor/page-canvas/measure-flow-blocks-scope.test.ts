@@ -245,3 +245,17 @@ describe("measureFlowBlocks scopes", () => {
     expect(tops(incremental)).toEqual(tops(measureAll(flow)));
   });
 });
+
+it("retains the problem anchor when the dirty unit is itself a page block", () => {
+  const { flow } = createFlow();
+  const unit = flow.querySelector<HTMLElement>('[data-flow-unit-id="b2"]')!;
+  unit.id = "problem";
+  unit.setAttribute("data-page-block", "");
+  unit.getBoundingClientRect = () => unit.querySelector("p")!.getBoundingClientRect();
+  const previous = measureAll(flow);
+  expect(previous.rects.has("problem")).toBe(true);
+  const measured = measureFlowBlocks(flow, 1, 0, undefined, {
+    scope: { kind: "dirtyUnit", unitId: "b2" }, previous,
+  });
+  expect(measured).toEqual(previous);
+});

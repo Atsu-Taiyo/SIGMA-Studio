@@ -207,9 +207,8 @@ describe("canMeasureIncrementally", () => {
     expect(canMeasureIncrementally([textFlow, textFlow], false)).toBe(true);
   });
 
-  it("refuses problem areas and column flow", () => {
-    // どちらも 1 ブロックの変化がまわりの配置まで動かす (エリアの高さ・段の割り付け)。
-    expect(canMeasureIncrementally([textFlow, problemArea], false)).toBe(false);
+  it("allows problem areas on single-column pages", () => {
+    expect(canMeasureIncrementally([textFlow, problemArea], false)).toBe(true);
     expect(canMeasureIncrementally([textFlow], true)).toBe(false);
   });
 });

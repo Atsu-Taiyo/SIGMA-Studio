@@ -149,7 +149,7 @@ export function TextFlowWithInlineContent({
   onManualBreakCommand,
   columnFlowBlockLayouts,
   boxFragmentSourceLayouts,
-  headingNumbers = {},
+  headingNumbers,
   syncFocusedContent = false,
   commentThreads,
   activeCommentThreadId,

@@ -10,7 +10,7 @@ describe("sanitizeMathMarkup", () => {
   it("retains bounded font identifiers containing resource hashes", () => {
     for (const family of ["'HGSoeiKakugothicUB-5b5c7b0b'", "'MS Mincho-33bad001'", "'Custom600vw'", "KaTeX_Main, serif"]) {
       const markup = `<span class="ML__text" style="font-family:${family}">4</span>`;
-      expect(sanitizeMathMarkup(markup)).toEqual({ html: markup, safe: true });
+      expect(sanitizeMathMarkup(markup)).toEqual({ html: markup.replace(" style=", ' data-math-font="" style='), safe: true });
     }
   });
 
@@ -35,7 +35,7 @@ describe("sanitizeMathMarkup", () => {
     // `\htmlStyle{font-family:…}{…}` (lib/math-font-style.ts)。`M PLUS 1p` の `1p` を寸法として
     // 読むと、未知の単位として宣言ごと落ちていた。
     const markup = `<span style="font-family:'M PLUS 1p', 'Noto Sans Symbols', serif"><span class="ML__mathit">x</span></span>`;
-    expect(sanitizeMathMarkup(markup)).toEqual({ html: markup, safe: true });
+    expect(sanitizeMathMarkup(markup)).toEqual({ html: markup.replace(" style=", ' data-math-font="" style='), safe: true });
     expect(sanitizeMathMarkup('<span style="font-family:Noto Serif JP, 游明朝"><span>x</span></span>').html)
       .toContain('style="font-family:Noto Serif JP, 游明朝"');
   });

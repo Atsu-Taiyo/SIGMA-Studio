@@ -248,3 +248,16 @@ it("carries a unit's explicit top margin into the pagination probe", () => {
   place(find(flow, '[data-flow-unit-id="spaced"]'), { top: 7.25, bottom: 40 });
   expect(probeFlow(flow, OPTIONS).units[0].leadingSpace).toBe(7.25);
 });
+
+it("reuses only the carried segment and discards it on font changes", () => {
+  const { flow, card } = cardFlow();
+  card.remove();
+  const cache = createFlowProbeCache();
+  const options = { ...OPTIONS, cache, segments: [{ unitId: "unit" }] };
+  const initial = probeFlow(flow, options).units[0];
+  expect(probeFlow(flow, options).units[0]).toBe(initial);
+  const fresh = probeFlow(flow, { ...options, segments: [{ unitId: "unit" }] }).units[0];
+  expect(fresh).not.toBe(initial);
+  expect(fresh).toEqual(initial);
+  expect(probeFlow(flow, { ...options, cacheEpoch: 1 }).units[0]).not.toBe(initial);
+});

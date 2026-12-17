@@ -326,7 +326,7 @@
    大きさで字形を選ぶ記号 (積分・括弧・根号) と \mathbb などの書体命令はそのまま。
    SIGMA_MATHLIVE_MACRO_STYLES (編集中の入力欄) と同じ規則。 */
 /* 否定の斜線 (U+E020) は KaTeX_Main の字形なので元の書体のまま。 */
-.ML__latex [style*="font-family"] :is(.ML__text, .ML__cmr, .ML__mathit, .ML__mathbf, .ML__mathbfit):not(.ML__rlap > .ML__inner > .ML__cmr) {
+.ML__latex [data-math-font] :is(.ML__text, .ML__cmr, .ML__mathit, .ML__mathbf, .ML__mathbfit):not(.ML__rlap > .ML__inner > .ML__cmr) {
   font-family: inherit !important;
 }
 

@@ -1,4 +1,5 @@
 "use client";
+import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { flushSync } from "react-dom";
 import { useDocumentWritable } from "./document-session-context";
 import { useOwnsEditorInput } from "@/components/editor/editor-input-context";
@@ -924,7 +925,10 @@ const {
       return;
     }
     const publish = () => {
-      mode.style.setProperty("--page-stack-natural-height", `${stack.offsetHeight}px`);
+      const height = `${stack.offsetHeight}px`;
+      if (mode.style.getPropertyValue("--page-stack-natural-height") !== height) {
+        mode.style.setProperty("--page-stack-natural-height", height);
+      }
     };
     publish();
     const observer = new ResizeObserver(publish);
@@ -2165,7 +2169,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     onReplaceTextFlow(previousIds, nextBlocks, context, beforePaint ? { immediateRender: true } : undefined);
   }, [breakBeforeIdsRef, editTouchesPageSplitBlock, layoutViewStateRef, markUnitMeasureDirty, onReplaceTextFlow, paginateBeforePaintRef]);
 
-  const updateProblemAreaBlocks = useCallback((
+  const updateProblemAreaBlocks = useStableCallback((
     problemId: string,
     area: ProblemAreaKind,
     previousIds: string[],
@@ -2173,10 +2177,10 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     activeBlockId?: string | null,
     context?: TextFlowChangeContext,
   ) => {
-    // 問題エリアと段組みセクションは、1 つの編集がまわりのユニットの配置まで動かす
-    // (エリアの高さ・段の割り付け・枠の分割)。どこが動くかを id で言い切れないので、
-    // 増分計測には載せず全体を測り直す — 安全側 (`incremental-layout.ts` の等価性が前提)。
-    markFullMeasureDirty();
+    const owner = previousUnitsRef.current.find(unit => unit.type === "problemArea"
+      && unit.problem.id === problemId && unit.area === area
+      && unit.blocks.some(block => block.id === previousIds[0]));
+    markUnitMeasureDirty(owner?.id);
     if (editTouchesPageSplitBlock(previousIds, nextBlocks, activeBlockId)) {
       paginateBeforePaintRef.current = true;
     }
@@ -2192,17 +2196,16 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       requestCaret(selection);
     }
     onChange(transition.targetId, transition.reduce, context);
-  }, [editTouchesPageSplitBlock, markFullMeasureDirty, onChange, paginateBeforePaintRef]);
+  });
 
-  const updateLayoutSectionBlocks = useCallback((
+  const updateLayoutSectionBlocks = useStableCallback((
     sectionId: string,
     previousIds: string[],
     nextBlocks: TextFlowBlock[],
     activeBlockId?: string | null,
     context?: TextFlowChangeContext,
   ) => {
-    // 問題エリアと同じ理由で全体を測り直す (段組みは 1 ブロックの変化が段全体に波及する)。
-    markFullMeasureDirty();
+    markUnitMeasureDirty(sectionId);
     const selection = context?.selection;
     const transition = resolveBodyTextFlowTransition(pageContentRef.current, {
       scope: "layoutSection",
@@ -2214,7 +2217,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       requestCaret(selection);
     }
     onChange(transition.targetId, transition.reduce, context);
-  }, [markFullMeasureDirty, onChange]);
+  });
 
   // 描き直しが落ち着いてから 1 回だけ配る。2 rAF 待つのは、断片の複製がマウントされて
   // レイアウトが確定するまで宛先が決まらないため。
