@@ -47,7 +47,6 @@ export function getShapeBounds(shape: OverlayShape): OverlayBounds {
     shape.type === "image" ||
     shape.type === "graph3dShape" ||
     shape.type === "tableShape" ||
-    shape.type === "apparatusShape" ||
     shape.type === "chemicalStructureShape" ||
     shape.type === "chartShape"
   ) {

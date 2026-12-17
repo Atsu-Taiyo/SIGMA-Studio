@@ -352,7 +352,6 @@ function getShapeAnchorReferenceBounds(shape: OverlayShape): OverlayBounds {
     shape.type === "graph2dShape" ||
     shape.type === "graph3dShape" ||
     shape.type === "tableShape" ||
-    shape.type === "apparatusShape" ||
     shape.type === "chemicalStructureShape" ||
     shape.type === "chartShape"
   ) {

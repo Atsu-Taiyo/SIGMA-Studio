@@ -1,7 +1,6 @@
 "use client";
 
 export { EmbeddedDocumentFonts, type ApplicationFontResolver } from "./EmbeddedDocumentFonts";
-export { ApparatusView } from "./ApparatusView";
 export { ChemicalStructureView } from "./ChemicalStructureView";
 
 export { DocumentTitleText, type DocumentTitleTextProps } from "./DocumentTitleText";
