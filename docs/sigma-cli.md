@@ -294,7 +294,7 @@ node sigma.cjs local call lesson.sigma edit_text --input-file input.json --dry-r
 | `login` | 標準入力からトークンを受け取り、接続を確認して保存する |
 | `check-server` | 接続先のサーバーとこの CLI に互換があるかを、公開の `/health` と `/contract` を読むだけで確かめる（トークン不要） |
 | `status` | 接続先、ラベル、権限、共有範囲、期限、サーバー revision を返す |
-| `list [--workspace <id>]` | トークンの範囲にある共有教材とフォルダを一覧する |
+| `list [--workspace <id>] [--folder <id> [--recursive]]` | 共有範囲を一覧する。フォルダ ID 指定時は `data.overview.overview` にそのフォルダと直下のフォルダ・教材を返す。`--recursive` で子孫も含む。本文は取得しない。対象が見えない場合やワークスペース不一致は `NOT_FOUND` |
 | `search <query> [--workspace <id>] [--folder <id>] [--recursive] [--scope all\|problems] [--limit <1-20>] [--cursor <nextCursor>] [--exclude-file-id <fileId>] [--progress]` | 共有教材の題名・本文を横断検索する。フォルダ・問題・ページング・除外・進捗に対応し、`data.documents[]` に `workspaceId`・`folderId`・`fileId`・`matches[].areaPath` を返す |
 | `read <fileId> [--full]` | 最新の文書 revision と教材の概要を読む。`--full` で SigmaDoc JSON を読む |
 | `tools [name]` | 利用できるツールの一覧、または指定ツールの説明と `inputSchema` を返す |

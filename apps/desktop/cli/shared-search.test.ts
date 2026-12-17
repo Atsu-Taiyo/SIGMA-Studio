@@ -489,7 +489,7 @@ it("rejects unsupported or contradictory options without silently ignoring them"
   expect(await search("共通語", "--limit", "21")).toMatchObject({ ok: false, error: { code: "INVALID_INPUT" } });
   expect(await search("共通語", "--folder", "missing")).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
 
-  expect(await sigma("list", "--folder", "folder_main")).toMatchObject({
+  expect(await sigma("list", "--recursive")).toMatchObject({
     exitCode: 1,
     output: { ok: false, error: { code: "INVALID_INPUT" } },
   });
@@ -539,4 +539,34 @@ it("writes --progress only to stderr and keeps the structured response unchanged
   const quiet = await search("進捗語");
   expect(quiet.ok).toBe(true);
   expect(stderrChunks).toEqual([]);
+});
+
+it("lists only the selected readable folder by ID without reading bodies", async () => {
+  addWorkspace("workspace_other", "別");
+  addWorkspace("workspace_main", "数学");
+  addFolder("folder_main", "workspace_main", "教材");
+  addFolder("folder_other", "workspace_main", "教材");
+  addFolder("folder_child", "folder_main", "子");
+  addFolder("folder_leaf", "folder_child", "孫");
+  for (const id of ["main", "leaf", "other", "hidden"]) {
+    addDocument({
+      fileId: `file_${id}`, nodeId: `node_${id}`, title: id, document: makeDocument(id, "本文"),
+      folderId: id === "hidden" ? "folder_main" : `folder_${id}`, workspaceId: "workspace_main", read: id !== "hidden",
+    });
+  }
+  const list = (...options: string[]) => sigma("list", "--folder", "folder_main", ...options);
+  expect(await list()).toMatchObject({ output: { ok: true, data: { overview: { overview: {
+    activeWorkspaceId: "workspace_main", workspaces: [{ id: "workspace_main" }],
+    folders: [{ id: "folder_main" }, { id: "folder_child" }], files: [{ fileId: "file_main" }],
+  } } } } });
+  expect(await list("--recursive", "--workspace", "workspace_main")).toMatchObject({ output: { data: { overview: { overview: {
+    folders: [{ id: "folder_main" }, { id: "folder_child" }, { id: "folder_leaf" }],
+    files: [{ fileId: "file_main" }, { fileId: "file_leaf" }],
+  } } } } });
+  expect(catalogRequests).toBe(2);
+  expect(await list("--workspace", "workspace_other")).toMatchObject({ output: { error: { code: "NOT_FOUND" } } });
+  expect(await sigma("list", "--folder", "missing")).toMatchObject({ output: { error: { code: "NOT_FOUND" } } });
+  expect(await sigma("list", "--folder", " ")).toMatchObject({ output: { error: { code: "INVALID_INPUT" } } });
+  expect(await list("--limit", "1")).toMatchObject({ output: { error: { code: "INVALID_INPUT" } } });
+  expect(snapshotRequests).toEqual([]);
 });

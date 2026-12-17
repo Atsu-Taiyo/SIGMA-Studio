@@ -40,7 +40,7 @@ import {
 } from "./preflight";
 import { describeFailure } from "./server-failure";
 import { SharedLibrary } from "./shared-library";
-import { searchShared } from "./shared-search";
+import { listSharedFolder, searchShared } from "./shared-search";
 import { sharedPdfExport, sharedTools } from "./shared-tools";
 import { exportAllSkills, exportNamedSkill, exportSkill, listBundledSkills, readBundledSkill, readSkill } from "./skill";
 
@@ -58,7 +58,7 @@ const commands = [
   "login < token-from-stdin",
   "check-server",
   "status",
-  "list [--workspace <id>]",
+  "list [--workspace <id>] [--folder <id> [--recursive]]",
   "search <query> [--workspace <id>] [--folder <id>] [--recursive] [--scope all|problems] [--limit <n>] [--cursor <nextCursor>] [--exclude-file-id <fileId>] [--progress]",
   "read <fileId> [--full]",
   "tools [name]",
@@ -136,9 +136,9 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
     examples: ["node sigma.cjs status"],
   },
   list: {
-    usage: "node sigma.cjs list [--workspace <id>]",
-    summary: "トークンの共有範囲にあるワークスペース・フォルダ・教材を一覧します。",
-    examples: ["node sigma.cjs list"],
+    usage: "node sigma.cjs list [--workspace <id>] [--folder <id> [--recursive]]",
+    summary: "トークンの共有範囲にあるワークスペース・フォルダ・教材を一覧します。--folder で直下の教材、--recursive を足すと配下の教材も表示します。",
+    examples: ["node sigma.cjs list", "node sigma.cjs list --folder <folderId> --recursive"],
   },
   search: {
     usage: "node sigma.cjs search <query> [--workspace <id>] [--folder <folderId>] [--recursive] [--scope all|problems] [--limit <1-20>] [--cursor <nextCursor>] [--exclude-file-id <fileId>] [--progress]",
@@ -464,7 +464,11 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
       });
     }
   } else if (command !== "local") {
+    if (command === "list" && values.recursive && values.folder === undefined) {
+      return failed("INVALID_INPUT", "--recursive は --folder と一緒に指定してください。");
+    }
     for (const name of [...SEARCH_PAGING_OPTION_NAMES, ...LOCAL_SEARCH_OPTION_NAMES]) {
+      if (command === "list" && (name === "folder" || name === "recursive")) continue;
       if (values[name] !== undefined) {
         return failed("INVALID_INPUT", `--${name} は search でのみ使えます。`, {
           nextAction: "`node sigma.cjs --help` で利用できるコマンドとオプションを確認してください。",
@@ -640,6 +644,15 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
   delete process.env[SIGMA_STUDIO_EXTERNAL_AGENT_ENV];
 
   const library = new SharedLibrary(userDataDir, agent);
+  if (command === "list" && values.folder !== undefined) {
+    if (positionals.length !== 1) return usage(COMMAND_HELP.list.usage, "list");
+    try {
+      const overview = await listSharedFolder(library, values.folder, values.workspace, values.recursive === true);
+      return ok({ data: { overview: { state: "ready", overview } } });
+    } catch (error) {
+      return { exitCode: 1, output: { ok: false, error: describeFailure(error) } };
+    }
+  }
   if (command === "search") {
     if (!argument) return usage(COMMAND_HELP.search.usage, "search");
     const progress = values.progress === true
