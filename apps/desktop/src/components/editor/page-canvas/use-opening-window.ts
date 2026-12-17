@@ -47,6 +47,7 @@ export function useOpeningWindow(
     setProgress({ docId, position: pending || !units.length ? 0 : Infinity });
   }
   const { start, end } = pending ? problemWindow(units, position) : { start: 0, end: units.length };
+  const composing = useRef(false);
   const edge = useRef<"start" | "end" | null>(null);
   const anchor = useRef<{ id: string; top: number } | null>(null);
   const mountedUnits = useMemo(() => pending ? units.slice(start, end) : units, [start, end, pending, units]);
@@ -126,10 +127,10 @@ export function useOpeningWindow(
     }
     if (!pending) return () => cancelAnimationFrame(focusFrame);
     let frame = 0;
-    let composing = false;
+
     const update = () => {
       frame = 0;
-      if (composing || root.querySelector("[data-text-run-span]")) return;
+      if (composing.current || root.querySelector("[data-text-run-span]")) return;
       const viewport = scroller.getBoundingClientRect();
       const bounds = canvas.getBoundingClientRect();
       const center = viewport.top + scroller.clientHeight / 2;
@@ -151,8 +152,8 @@ export function useOpeningWindow(
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
-    const begin = () => { composing = true; };
-    const finish = () => { composing = false; schedule(); };
+    const begin = () => { composing.current = true; };
+    const finish = () => { composing.current = false; schedule(); };
     const command = (e: KeyboardEvent) => {
       if (e.isComposing) return;
       const primary = e.metaKey || e.ctrlKey;
@@ -194,6 +195,6 @@ export function useOpeningWindow(
       root.removeEventListener("compositionend", finish, true);
       root.removeEventListener("keydown", command, true);
     };
-  }, [docId, end, flow, pending, start, units.length]);
+  }, [docId, end, flow, pending, start, units]);
   return { mountedUnits, start, remaining: units.length - end };
 }

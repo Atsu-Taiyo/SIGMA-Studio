@@ -1138,11 +1138,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   const stride = pageHeightPx + PAGE_GAP_PX;
   const estimatedPages = sample.docId === pageDocument.docId && sample.stride === stride
     ? sample.pagesPerUnit : 0;
-  useLayoutEffect(() => {
-    if (loadingBody && (!windowStart || !estimatedPages) && pageCount / mountedUnits.length !== estimatedPages) {
-      setSample({ docId: pageDocument.docId, stride, pagesPerUnit: pageCount / mountedUnits.length });
-    }
-  }, [estimatedPages, loadingBody, mountedUnits.length, pageCount, pageDocument.docId, stride, windowStart]);
+  if (loadingBody && (!windowStart || !estimatedPages) && pageCount / mountedUnits.length !== estimatedPages) {
+    setSample({ docId: pageDocument.docId, stride, pagesPerUnit: pageCount / mountedUnits.length });
+  }
   const spacer = estimatedPages * stride * zoom / 100;
   const pageStyle = {
     ...(loadingBody && spacer ? {
@@ -2202,8 +2200,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     }
     // 同期でページ割りを取り直す打鍵は、描画も遅らせない。transition に載せると
     // ProseMirror が書いた DOM だけが先に 1 フレーム描かれ、同期計測の意味が消える。
-    onReplaceTextFlow(previousIds, nextBlocks, context, beforePaint ? { immediateRender: true } : undefined);
-  }, [breakBeforeIdsRef, editTouchesPageSplitBlock, layoutViewStateRef, markUnitMeasureDirty, onReplaceTextFlow, paginateBeforePaintRef]);
+    // A window jump can unmount the editor before a deferred render publishes the latest text.
+    onReplaceTextFlow(previousIds, nextBlocks, context, beforePaint || loadingBody ? { immediateRender: true } : undefined);
+  }, [breakBeforeIdsRef, editTouchesPageSplitBlock, layoutViewStateRef, loadingBody, markUnitMeasureDirty, onReplaceTextFlow, paginateBeforePaintRef]);
 
   const updateProblemAreaBlocks = useStableCallback((
     problemId: string,
