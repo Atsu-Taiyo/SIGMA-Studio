@@ -111,6 +111,8 @@ test("framed problem: solution paginates across pages and the reserved blank may
   // main as well.
   const relevantErrors = consoleErrors.filter((text) =>
     !text.includes("favicon")
+    // Chromium versions without the WebRTC CSP directive report this exact diagnostic.
+    && text !== "Unrecognized Content-Security-Policy directive 'webrtc'."
     && !text.includes("Download the React DevTools")
     && !text.includes("hydration-mismatch")
     && !text.includes("hydrated"));
