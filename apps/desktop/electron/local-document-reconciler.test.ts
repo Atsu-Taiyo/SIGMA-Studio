@@ -100,10 +100,23 @@ describe("external document reconciliation", () => {
     await h.reconciler.reconcile(file.fileId, h.onChange);
     expect(h.persisted.get(file.fileId)).toEqual({
       ...file, docId: h.document.docId, title: "External title",
+      bodySha256: h.ports.writeIdentity.digest(h.raw),
       revision: Math.max(0, revision) + 1, updatedAt: h.document.updatedAt,
     });
     expect(h.order).toEqual(["lock", "find:file_a", "read", "replace", "write", "event:changed", "unlock"]);
     expect(h.events).toEqual([{ type: "document", fileId: file.fileId, change: "changed", timestamp: NOW }]);
+  });
+
+  it("notifies about an already published body without writing a new revision for each repeated event", async () => {
+    const h = harness();
+    await h.reconciler.reconcile(h.file.fileId, h.onChange);
+    expect(h.persisted.get(h.file.fileId)?.revision).toBe(8);
+    h.events.length = 0;
+    await h.reconciler.reconcile(h.file.fileId, h.onChange);
+    await h.reconciler.reconcile(h.file.fileId, h.onChange);
+    expect(h.write).toHaveBeenCalledOnce();
+    expect(h.persisted.get(h.file.fileId)?.revision).toBe(8);
+    expect(h.events).toContainEqual({ type: "document", fileId: h.file.fileId, change: "changed", timestamp: NOW });
   });
 
   it.each([

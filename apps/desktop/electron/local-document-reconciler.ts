@@ -1,25 +1,25 @@
 import { ensurePageLayout } from "@/features/document";
 import { resolveDocumentTitle } from "@/lib/document-title";
-import type { LibraryFileRow } from "@/lib/library-ledger";
 import { recoverSigmaDocument } from "@/lib/sigma-doc-schema";
 
+import type { LocalFileRecord } from "./local-library-record";
 import type { LocalStoreChangeEvent } from "./local-store-change-events";
 import type { LocalStoreWriteIdentity } from "./local-store-write-identity";
 
 /** The store retains ledger locking, visibility rules and durable write ordering. */
 export interface DocumentReconciliationLedger {
-  findVisibleFile(fileId: string): LibraryFileRow | null;
-  replaceFile(file: LibraryFileRow): void;
+  findVisibleFile(fileId: string): LocalFileRecord | null;
+  replaceFile(file: LocalFileRecord): void;
   write(): Promise<void>;
 }
 
 export interface LocalDocumentReconcilerPorts {
   withLedger(operation: (ledger: DocumentReconciliationLedger) => Promise<void>): Promise<void>;
   listVisibleFileIds(): Promise<string[]>;
-  resolveDocumentPath(file: LibraryFileRow): string;
+  resolveDocumentPath(file: LocalFileRecord): string;
   readDocument(filePath: string): Promise<string>;
   writeRecoveryBackup(fileId: string, raw: string): Promise<string>;
-  writeIdentity: Pick<LocalStoreWriteIdentity, "matchesStat" | "matchesSignature">;
+  writeIdentity: Pick<LocalStoreWriteIdentity, "matchesLedger" | "matchesStat" | "matchesSignature" | "digest">;
   missingBodyGraceMs: number;
   log(
     event: "file-body-missing" | "file-soft-deleted-by-reconcile" | "file-body-unreadable-by-reconcile",
@@ -50,7 +50,8 @@ export class LocalDocumentReconciler {
 
       // 自分の書き込みなら、ここで本文を読まずに帰る (教材が大きいほど効く)。
       // 一致しなかった場合だけ従来どおり読んでハッシュで確かめる。
-      if (await this.ports.writeIdentity.matchesStat(documentPath)) {
+      const own = this.ports.writeIdentity.matchesLedger(documentPath, file.revision, file.bodySha256);
+      if (own && await this.ports.writeIdentity.matchesStat(documentPath)) {
         return;
       }
 
@@ -80,7 +81,15 @@ export class LocalDocumentReconciler {
         return;
       }
 
-      if (this.ports.writeIdentity.matchesSignature(documentPath, raw)) {
+      if (own && this.ports.writeIdentity.matchesSignature(documentPath, raw)) {
+        return;
+      }
+
+      // 他のストアが同じ本文に対して版を発行済み。表示側には知らせるが、
+      // この監視者まで版を進めると、保存者が次の保存で必ず競合する。
+      const bodySha256 = this.ports.writeIdentity.digest(raw);
+      if (file.bodySha256 === bodySha256) {
+        onChange({ type: "document", fileId, change: "changed", timestamp: Date.now() });
         return;
       }
 
@@ -110,6 +119,7 @@ export class LocalDocumentReconciler {
       const now = new Date().toISOString();
       ledger.replaceFile({
         ...file,
+        bodySha256,
         docId: document.docId,
         title: resolveDocumentTitle(document),
         revision: Math.max(0, file.revision) + 1,

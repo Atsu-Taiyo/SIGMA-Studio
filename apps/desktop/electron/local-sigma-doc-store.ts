@@ -31,7 +31,6 @@ import {
 import {
   availableDocumentTitle,
   deleteFolderRow,
-  type LibraryFileRow as LocalFileRecord,
   type LibraryFolderRow as LocalFolderRecord,
   type LibraryWorkspaceRow as LocalWorkspaceRecord,
 } from "@/lib/library-ledger";
@@ -70,6 +69,7 @@ import {
   normalizeWorkspaceName,
   parseLibrary,
   type LibraryParseOutcome,
+  type LocalFileRecord,
   type LocalLibraryRecord,
 } from "./local-library-record";
 
@@ -911,7 +911,8 @@ export class LocalSigmaDocStore {
           const marker = path.join(this.pendingSaveDir, `${fileId}.${file.revision}`);
           await this.writeFileDurable(marker, createHash("sha256").update(previousRaw).digest("hex"));
           try {
-            await this.writeDocumentForFile(nextFile, normalized);
+            const body = this.prepareDocumentBody(nextFile, normalized);
+            await this.writeDocumentForFile(nextFile, body);
           } catch (error) {
             await this.clearPendingSave(marker);
             throw error;
@@ -1017,6 +1018,7 @@ export class LocalSigmaDocStore {
       if (!file || file.revision !== revision) continue;
       const documentPath = getDocumentPath(fileId);
       let document: SigmaDocument | undefined;
+      let bodySha256: string | undefined;
       try {
         const raw = await readSaveBytes(path.join(this.dataDir, documentPath));
         const before = await readSaveBytes(marker).catch(() => null);
@@ -1025,8 +1027,10 @@ export class LocalSigmaDocStore {
         }
         // 本文の置換前に止まっていたら旧版のまま。同じ題名・updatedAt でも
         // 本文が変わっていれば、古い版を持つ別の保存には上書きさせない。
-        if (createHash("sha256").update(raw).digest("hex") === before) continue;
+        const digest = this.writeIdentity.digest(raw);
+        if (digest === before) continue;
         document = parseSigmaDocument(parseStoredJson(raw));
+        bodySha256 = digest;
       } catch {
         // 本文の欠落や破損は通常の開く経路で診断する。元のバイトには一切触れず、
         // 古い版からの上書きだけ防ぎ、別の教材まで保存できなくなるのを避ける。
@@ -1034,7 +1038,7 @@ export class LocalSigmaDocStore {
       }
       const now = new Date().toISOString();
       this.replaceFile(library, {
-        ...file, documentPath, revision: revision + 1,
+        ...file, documentPath, revision: revision + 1, bodySha256,
         docId: document?.docId ?? file.docId, title: document ? resolveDocumentTitle(document) : file.title,
         updatedAt: document?.updatedAt ?? file.updatedAt,
       });
@@ -1280,10 +1284,11 @@ export class LocalSigmaDocStore {
       // が途中でクラッシュ/失敗しても「本文が無いことが分かる可視の行」が残るだけで
       // 済み (loadDocumentWithRecovery が診断可能なエラーを返す)、"台帳に載っていない
       // 孤児本文" (実際に7件の教材が消えた事故の形そのもの) にはならない。
+      const body = this.prepareDocumentBody(file, normalized, original);
       library.files.push(file);
       this.touchWorkspace(library, workspace.id, now);
       await this.writeLibrary(library);
-      await this.writeDocumentForFile(file, normalized, original);
+      await this.writeDocumentForFile(file, body);
       await this.touchLibraryMtimeAfterCreate(file);
       await this.saveWorkspaceWithLibrary({
         openFileIds: [file.fileId],
@@ -2006,10 +2011,11 @@ export class LocalSigmaDocStore {
       // しても「本文が無いことが分かる可視の行」が残るだけで済み (loadDocumentWithRecovery
       // が診断可能なエラーを返す)、"台帳に載っていない孤児本文" (今回の実被害と同じ形)
       // にはならない。
+      const body = this.prepareDocumentBody(file, document);
       library.files.push(file);
       changed = true;
       await this.writeLibrary(library);
-      await this.writeDocumentForFile(file, document);
+      await this.writeDocumentForFile(file, body);
       // このブランチはこの下の `if (changed)` で必ずもう一度 writeLibrary が走る
       // (changedは既にtrue) ので、そこで自然に台帳のmtimeが本文の書き込み後まで
       // 進む。touchLibraryMtimeAfterCreateを重ねて呼ぶ必要はない。
@@ -2532,7 +2538,7 @@ export class LocalSigmaDocStore {
     });
   }
 
-  private async writeDocumentForFile(file: LocalFileRecord, document: SigmaDocument, original?: string): Promise<void> {
+  private prepareDocumentBody(file: LocalFileRecord, document: SigmaDocument, original?: string): string {
     // 整形して書かない。人が直接読むファイルではなく、教材サイズに比例して
     // 文字列化・書き込み・(watcher 側の) 読み直しのすべてが重くなるだけだった。
     const data = original ?? JSON.stringify(document);
@@ -2540,7 +2546,13 @@ export class LocalSigmaDocStore {
     // rename前に(=writeFileDurableの中で実際にファイルシステムへ可視化される前に)
     // 内部署名を憶えておく。そうしないと、rename直後に発火し得るwatcherのfsイベントを
     // 「自分自身の書き込み」ではなく外部変更と誤認する窓が生まれる。
-    this.writeIdentity.rememberSignature(documentPath, data);
+    // 新規作成は台帳が先。更新と同じく、実際に書くバイト列を一度だけハッシュする。
+    file.bodySha256 = this.writeIdentity.rememberSignature(documentPath, data, file.revision);
+    return data;
+  }
+
+  private async writeDocumentForFile(file: LocalFileRecord, data: string): Promise<void> {
+    const documentPath = this.resolveDocumentPath(file);
     const statToken = await this.writeFileDurable(documentPath, data);
     // 本文を読まずに自分の書き込みを弾くための目印。ハッシュによる判定は後段に残す。
     this.writeIdentity.recordStat(documentPath, statToken);
