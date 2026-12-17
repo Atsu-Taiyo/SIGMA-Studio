@@ -1,4 +1,5 @@
 import {
+  PROBLEM_AREA_ORDER,
   listItemContinuationInlineNodes,
   normalizeOverlaySnapshot,
   overlayTextBlockInlineLines,
@@ -6,11 +7,9 @@ import {
   type OverlayTableShape,
   type SigmaTableCellContent,
   type SigmaTableSpec,
-  type BoxBlockChildBlock,
   type InlineNode,
   type ListItemNode,
   type ListNode,
-  type ProblemAreaKind,
   type ProblemNode,
   type RichBlock,
   type SigmaBlock,
@@ -54,6 +53,7 @@ interface SearchContext {
   limit: number;
   matches: SigmaDocSearchMatch[];
   totalMatches: number;
+  problemCount: number;
 }
 
 /**
@@ -77,15 +77,11 @@ export function searchSigmaDocument(
     limit: resolveLimit(options?.limit),
     matches: [],
     totalMatches: 0,
+    problemCount: 0,
   };
 
-  let problemNumber = 0;
   document.content.forEach((block, index) => {
     searchBlock(block, `content[${index}]`, context);
-    if (block.type === "problem") {
-      problemNumber += 1;
-      searchProblemAreas(block, problemNumber, context);
-    }
   });
 
   searchOverlayShapes(document, context);
@@ -101,7 +97,7 @@ function resolveLimit(input: number | undefined): number {
 }
 
 function searchProblemAreas(problem: ProblemNode, problemNumber: number, context: SearchContext): void {
-  for (const area of ["lead", "prompt", "hints", "solution"] as const satisfies readonly ProblemAreaKind[]) {
+  for (const area of PROBLEM_AREA_ORDER) {
     problem[area].forEach((richBlock, index) => {
       const areaPath = index === 0 ? `problem_${problemNumber}.${area}` : `problem_${problemNumber}.${area}[${index}]`;
       searchBlock(richBlock, areaPath, context);
@@ -110,12 +106,19 @@ function searchProblemAreas(problem: ProblemNode, problemNumber: number, context
 }
 
 function searchBlock(block: SigmaBlock | RichBlock, areaPath: string, context: SearchContext): void {
+  if (block.type === "problem") {
+    // Structural position, including unnumbered examples, as in search_library.
+    context.problemCount += 1;
+    searchProblemAreas(block, context.problemCount, context);
+    return;
+  }
+
   if (block.type === "section") {
     recordPlainStringMatches(block.id, "section", areaPath, block.title, context);
     return;
   }
 
-  if (block.type === "heading" || block.type === "paragraph") {
+  if (block.type === "heading" || block.type === "paragraph" || block.type === "codeBlock") {
     searchInlineNodes(block.children, block.id, block.type, areaPath, context);
     return;
   }
@@ -130,19 +133,13 @@ function searchBlock(block: SigmaBlock | RichBlock, areaPath: string, context: S
     return;
   }
 
-  if (block.type === "boxBlock") {
-    searchInlineNodes(block.title ?? [], block.id, "boxBlock", areaPath, context);
-    searchInlineNodes(block.subtitle ?? [], block.id, "boxBlock", areaPath, context);
-    searchBoxBlockChildren(block.blocks, areaPath, context);
-    return;
+  if (block.type === "boxBlock" || block.type === "quote") {
+    if (block.type === "boxBlock") {
+      searchInlineNodes(block.title ?? [], block.id, "boxBlock", areaPath, context);
+      searchInlineNodes(block.subtitle ?? [], block.id, "boxBlock", areaPath, context);
+    }
+    block.blocks.forEach((child, index) => searchBlock(child, `${areaPath}.blocks[${index}]`, context));
   }
-
-  // "problem" blocks are only reachable at the top level and are searched separately via
-  // searchProblemAreas (their lead/prompt/hints/solution arrays), so nothing else to do here.
-}
-
-function searchBoxBlockChildren(blocks: BoxBlockChildBlock[], areaPath: string, context: SearchContext): void {
-  blocks.forEach((child, index) => searchBlock(child, `${areaPath}.blocks[${index}]`, context));
 }
 
 function searchListItems(items: ListItemNode[], areaPath: string, context: SearchContext): void {
