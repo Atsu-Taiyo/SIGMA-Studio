@@ -121,6 +121,22 @@ node sigma.cjs organize delete <nodeId> --yes --plan <planId> --operation-id <uu
 node sigma.cjs create-workspace 数学 --dry-run
 ```
 
+### 共有教材を一括で変更する（対応サーバーが必要）
+
+`batch plan <input.json> <dir>` は共有教材を変更せず、入力 JSON から計画・下書き・計画ファイルを `dir` に作る。入力は `{"documents":[{"fileId":"<fileId>","expectedRevision":12,"operations":[{"tool":"edit_text","input":{"edit":{"action":"update","targetId":"<blockId>","text":"新しい本文"}}}]}]}`（`expectedRevision` は省略可。指定して現在の revision と違えば `STALE_REVISION` で除外される）。結果の `data.planId`・`data.manifestFile`・`data.targets[].draftFile`・`data.diff`・`data.excluded`・`data.status` を利用者に示し、`preview <draftFile> --pdf preview.pdf --png-dir ./pages` で下書きの紙面を確認して承認を得てから反映する。計画ディレクトリと下書きには教材の内容が入るため、共有先や公開リポジトリに置かず、権限を絞った場所で扱う。
+
+図表の固定先だけを直すときは、図を消さずに `{"tool":"place_figure_after","input":{"shapeId":"<shapeId>","targetId":"<段落ID>","spaceAfterPx":220,"overlay":false}}` を使う（`spaceAfterPx` と `overlay` は省略可）。増減表と2Dグラフだけが対象で、`shapeId` と段落 ID は保たれる。`overlay:true` は自動の余白確保をせず、既定の `overlay:false` は必要な `spaceAfterPx` を確保する。
+
+`batch status <manifest.json>` は読み取り専用で、`batch apply|resume|undo <manifest.json> --yes` は共有教材を変更する。**変更操作と status は対応サーバーが必要で、未対応なら `BATCH_UNSUPPORTED` で止まり書き込まない。** `--yes` を付けたときだけ書き込み、`--dry-run` は使わない。`--document <fileId>`（または `operationId`）で1教材だけを対象にできる。結果の `data.results[]` には教材ごとの `state` と `error` が入り、一部失敗時は終了コード 1 になる。`state` が `unknown` や `BATCH_OUTCOME_UNKNOWN` のときは再送せず、まず `batch status` で反映有無を確認し、未反映と確定したものだけ `batch resume <manifest.json> --yes` で再開する。
+
+```sh
+node sigma.cjs batch plan batch-input.json ./batch-plan
+node sigma.cjs preview ./batch-plan/draft-<operationId>.json --pdf preview.pdf --png-dir ./pages
+node sigma.cjs batch status ./batch-plan/plan-<planId>.json
+node sigma.cjs batch apply ./batch-plan/plan-<planId>.json --yes
+node sigma.cjs batch undo ./batch-plan/plan-<planId>.json --document <fileId> --yes
+```
+
 ## Meta Muse
 
 この `SKILL.md` をそのまま Muse に渡し、「sigma CLI をカスタムコネクタとして使う」と頼む。利用者にはチャットにトークンを貼らず、Muse の安全な入力（Secure Credentials Store）を使い、コネクタに `SIGMA_AGENT_TOKEN` として渡すよう案内する。CLI には代替の値を渡す。
