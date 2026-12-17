@@ -2,8 +2,8 @@
  * The moves of shared-document sync, as the protocol model in `formal/shared-sync` names them.
  *
  * `formal/shared-sync/SharedSync/Model.lean` writes the sync of one shared material as a state machine (`Action`,
- * `step`) and proves, for every state it can reach, that no edit is lost and that the updated time a device lists
- * covers the edits it has seen. The app reports the moves it makes (`CollaborationSessions.protocolTrace`), and
+ * `step`) and proves, for every state it can reach, that no edit is lost or held twice, that the updated time a device
+ * lists covers the edits it has seen and never goes back, and that every edit can reach every device. The app reports the moves it makes (`CollaborationSessions.protocolTrace`), and
  * `electron/collaboration/sync-trace.test.ts` replays what two devices did through the same `step`
  * (`lake exe check-trace`). `sync-protocol.test.ts` keeps this list and the model's `actionNames` the same.
  */
@@ -22,6 +22,13 @@ export const SYNC_PROTOCOL_ACTIONS = [
   "restart",
 ] as const;
 export type SyncProtocolAction = (typeof SYNC_PROTOCOL_ACTIONS)[number];
+
+/**
+ * How finely the list shows a material's updated time (ms): to the minute. A device saves the time it recorded only
+ * when that minute changes (`DesktopSharedCatalog.contentChanged`), so after a restart the time is the same to the
+ * minute, and no finer. The model's `listedResolution`, with which it proves the listed time never goes back.
+ */
+export const LISTED_TIME_RESOLUTION_MS = 60_000;
 
 /** The moves a device makes. The server's (`accept`, `poll`) and the passing of time (`tick`) are not the app's. */
 export type DeviceProtocolAction = Exclude<SyncProtocolAction, "tick" | "accept" | "poll">;

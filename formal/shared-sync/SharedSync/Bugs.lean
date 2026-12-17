@@ -9,16 +9,16 @@ import SharedSync.Theorems
 
 namespace SharedSync
 
-/-- 端末 `d` の一覧の更新日時が、`d` 自身の編集をすべて含むか。 -/
+/-- 端末 `d` の一覧の更新日時が、`d` 自身の編集をすべて (一覧が見せる分で) 含むか。 -/
 def ownEditsListed (w : World) (d : Nat) : Bool :=
-  (w.devices d).journal.all (fun op => op.author != d || decide (op.typedAt ≤ (w.devices d).listed))
+  (w.devices d).journal.all (fun op => op.author != d || decide (minuteOf op.typedAt ≤ minuteOf (w.devices d).listed))
 
 /-- 端末 `d` の一覧の更新日時が、サーバーが受け付けたすべての編集に `throttle` 以内で追いつくか。 -/
 def acceptedEditsListed (r : Rules) (w : World) (d : Nat) : Bool :=
   w.log.all (fun a => decide (a.acceptedAt ≤ (w.devices d).listed + r.throttle))
 
-/-- 時刻 5 に端末 0 が打つ。 -/
-def editAlone : List Action := [.tick 5, .edit 0]
+/-- 2 分 (120000 ms) に端末 0 が打つ。 -/
+def editAlone : List Action := [.tick 120000, .edit 0]
 
 /-- 変更前: 自分で編集しても、自分の一覧の更新日時は動かない (オーナーの報告)。 -/
 theorem before_misses_own_edit :
@@ -43,6 +43,17 @@ theorem deviceOnly_misses_peer_edit :
 theorem fixed_lists_peer_edit :
     (run Rules.fixed World.init editElsewhere).map (fun w => acceptedEditsListed Rules.fixed w 1) = some true := by
   decide
+
+/--
+1 分 (60000 ms) と 10 ms 後に端末 0 が打ち、再起動する。保存は分が変わるときだけなので、再起動すると
+メモリの時刻 (60010) は保存してあった時刻 (60000) に戻る。ミリ秒では戻るが、一覧が見せる分は変わらない。
+-/
+def editRestart : List Action := [.tick 60000, .edit 0, .tick 60010, .edit 0, .restart 0]
+
+theorem restart_keeps_minute_only :
+    (run Rules.deviceOnly World.init (editRestart.take 4)).map (fun w => (w.devices 0).listed) = some 60010 ∧
+    (run Rules.deviceOnly World.init editRestart).map (fun w => (w.devices 0).listed) = some 60000 ∧
+    (run Rules.deviceOnly World.init editRestart).map (fun w => ownEditsListed w 0) = some true := by decide
 
 /-- 模型が許さない動き: 受け付けられていない編集を送信待ちから外すことはできない。 -/
 theorem ack_needs_accept :

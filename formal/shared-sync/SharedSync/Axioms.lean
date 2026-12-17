@@ -1,5 +1,6 @@
 import SharedSync.Theorems
 import SharedSync.Bugs
+import SharedSync.Progress
 
 /-!
 # 証明に穴が無いこと
@@ -49,5 +50,26 @@ namespace SharedSync
 
 /-- info: 'SharedSync.ack_needs_accept' depends on axioms: [propext] -/
 #guard_msgs in #print axioms ack_needs_accept
+
+/-- info: 'SharedSync.reachable_unique' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reachable_unique
+
+/-- info: 'SharedSync.no_duplicate_edit' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms no_duplicate_edit
+
+/-- info: 'SharedSync.listed_step_mono' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms listed_step_mono
+
+/-- info: 'SharedSync.listed_never_back' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms listed_never_back
+
+/-- info: 'SharedSync.restart_keeps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms restart_keeps
+
+/-- info: 'SharedSync.eventually_everywhere' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms eventually_everywhere
+
+/-- info: 'SharedSync.restart_keeps_minute_only' depends on axioms: [propext] -/
+#guard_msgs in #print axioms restart_keeps_minute_only
 
 end SharedSync

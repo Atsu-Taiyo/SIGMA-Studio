@@ -11,7 +11,7 @@ import type { CollaborationBridge, CollaborationEvent } from "@/features/collabo
 import type { CatalogNode, CatalogNodeId, SharedDocumentId } from "@/features/collaboration/model/catalog";
 import { fromBase64, toBase64 } from "@/features/collaboration/model/protocol";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
-import type { SyncProtocolRules, SyncProtocolTraceEvent } from "@/features/collaboration/model/sync-protocol";
+import { LISTED_TIME_RESOLUTION_MS, type SyncProtocolRules, type SyncProtocolTraceEvent } from "@/features/collaboration/model/sync-protocol";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import { RendererDocumentSession } from "@/features/collaboration/renderer/session";
 import { LocalSigmaDocStore } from "../local-sigma-doc-store";
@@ -252,10 +252,10 @@ class Device {
   }
   /** Quits the app once what it keeps of the list is on disk. */
   async quit(): Promise<void> {
-    const shown = Math.floor((await this.listed()) / 60_000);
+    const shown = Math.floor((await this.listed()) / LISTED_TIME_RESOLUTION_MS);
     if (this.recordsContentTime) await vi.waitFor(async () => {
       const saved = (await CatalogCache.open(this.sessions.directory, this.account)).data.mappings[this.server.node.id].editedAt;
-      expect(Math.floor(Date.parse(saved ?? "") / 60_000)).toBeGreaterThanOrEqual(shown);
+      expect(Math.floor(Date.parse(saved ?? "") / LISTED_TIME_RESOLUTION_MS)).toBeGreaterThanOrEqual(shown);
     });
     this.window?.destroy();
     this.window = undefined;
@@ -347,7 +347,7 @@ async function play(name: string, rules: SyncProtocolRules, recordContentTime = 
   return { times, trace };
 }
 
-const minute = (ms: number) => Math.floor(ms / 60_000);
+const minute = (ms: number) => Math.floor(ms / LISTED_TIME_RESOLUTION_MS);
 
 it("lists each device's own edits and those it received open, without the server's catalog moving (this repository)", async () => {
   const { times, trace } = await play("device-only", { recordEditTime: true, serverTouch: false, throttle: 0 });

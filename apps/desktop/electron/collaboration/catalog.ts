@@ -10,6 +10,7 @@ import type { SigmaDocument } from "@/features/document";
 import type { CatalogDelta, CatalogNode, CatalogNodeId, HierarchyShareOperation, ServerCollaborationCapabilities, SharedTargetRef } from "@/features/collaboration/model/catalog";
 import type { AgentTokenTarget } from "@/features/collaboration/model/agent-tokens";
 import type { MemberRole } from "@/features/collaboration/model/protocol";
+import { LISTED_TIME_RESOLUTION_MS } from "@/features/collaboration/model/sync-protocol";
 import type { CatalogSharingDetails, LibrarySharingTarget, LocalSharingTarget, SharedCatalogStatus } from "@/lib/runtime/shared-catalog";
 import { SHARED_ITEMS_WORKSPACE_ID } from "@/lib/runtime/shared-catalog";
 import { createBlankDocument } from "@/lib/blank-document";
@@ -737,7 +738,8 @@ export class DesktopSharedCatalog {
   /**
    * Records that a material's content changed at `at`, for its listed updated time (`CatalogMapping.editedAt`). The
    * server's catalog moves only for what is done to the list (names, places, sharing), not for edits (MISS.md R40).
-   * Saved when the minute the list shows changes: within the same minute, memory has the exact time.
+   * Saved when the minute the list shows changes: within the same minute, memory has the exact time. The protocol
+   * model does the same (`touchSaved` in `formal/shared-sync`), and proves the listed minute never goes back.
    */
   private async contentChanged(fileId: string, actorId: string, at: number): Promise<void> {
     const { cache } = await this.accountCatalog(actorId);
@@ -748,7 +750,7 @@ export class DesktopSharedCatalog {
     const before = Date.parse(mapping.editedAt ?? "") || 0;
     if (at <= before) return;
     mapping.editedAt = new Date(at).toISOString();
-    if (Math.floor(at / 60_000) === Math.floor(before / 60_000)) return;
+    if (Math.floor(at / LISTED_TIME_RESOLUTION_MS) === Math.floor(before / LISTED_TIME_RESOLUTION_MS)) return;
     if (cache === this.cache) {
       this.contentRevision++;
       this.publish();
