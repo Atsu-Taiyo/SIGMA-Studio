@@ -71,6 +71,7 @@ let status: typeof auth;
 let refusedOnce: boolean;
 let editBeforeApproval: (() => void) | undefined;
 let onSnapshot: (() => void) | undefined;
+let peerInsteadOfCommit: (() => void) | undefined;
 let loseReceipt: boolean;
 let failSnapshotsAfterLostReceipt: boolean;
 let snapshotsUnavailable: boolean;
@@ -163,6 +164,12 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   } catch (error) {
     return json(response, { error: (error as Error).message }, 409);
   }
+  if (peerInsteadOfCommit) {
+    peerInsteadOfCommit();
+    peerInsteadOfCommit = undefined;
+    response.destroy();
+    return;
+  }
   let next = parseSigmaDocument(before);
   for (const draft of approval.drafts ?? (approval.draft ? [approval.draft] : [])) {
     next = createAiEditSessionDocumentDraft(next, null, AiEditSessionDraftSchema.parse(draft)).nextDocument;
@@ -184,6 +191,7 @@ beforeEach(async () => {
   role = "editor";
   editBeforeApproval = undefined;
   onSnapshot = undefined;
+  peerInsteadOfCommit = undefined;
   refusedOnce = false;
   loseReceipt = false;
   failSnapshotsAfterLostReceipt = false;
@@ -368,6 +376,32 @@ describe("shared field merge", () => {
     }] } } });
   });
 
+  it("does not attribute a matching peer write to an unacknowledged rebased request", async () => {
+    const submit = await write(box(0));
+    editBeforeApproval = () => replace(box(78, 13));
+    // No receipt exists: the sender lost the connection *before* the second
+    // request was committed and another writer independently chose the same value.
+    peerInsteadOfCommit = () => replace(box(0, 13));
+    const result = await submit();
+    expect(approvals).toHaveLength(2);
+    const match = { output: { ok: true, message: expect.stringContaining("受理したかは未確認"), data: {
+      receiptVerified: false, operationId: approvals[1].operationId,
+      attemptedOperationId: approvals[1].operationId, changedIds: [],
+    } } };
+    expect(result).toMatchObject(match);
+    expect(await submit()).toMatchObject(match);
+    const statusId = (result!.output as { data: { statusOperationId: string } }).data.statusOperationId;
+    expect(await sigma("operations", statusId)).toMatchObject({ output: { data: { operation: {
+      receiptVerified: false, resumable: false, procedure: expect.stringContaining("受理したかは未確認"),
+    } } } });
+    expect(await sigma("resume", statusId, "--yes")).toMatchObject({ exitCode: 1, output: { error: {
+      code: "EDIT_CONTENT_MATCH", retryable: false,
+    } } });
+    expect(receipt).toBeUndefined();
+    expect(applySeq).toBe(0);
+    expect(approvals).toHaveLength(2);
+  });
+
   it.each([
     ["other side", box(78, 13), box(0, 13)],
     ["child", box(78, 78, "別の本文"), box(0, 78, "別の本文")],
@@ -379,7 +413,9 @@ describe("shared field merge", () => {
     const result = await submit();
     expect(approvals).toHaveLength(2);
     expect(approvals[0].operationId).not.toBe(approvals[1].operationId);
-    const success = { output: { ok: true, data: { operationId: approvals[1].operationId, changedIds: ["box"] } } };
+    const success = { output: { ok: true, message: expect.stringContaining("受理したかは未確認"), data: {
+      operationId: approvals[1].operationId, receiptVerified: false, changedIds: [],
+    } } };
     expect(result).toMatchObject(success);
     expect(await submit()).toMatchObject(success);
     expect(applySeq).toBe(1);
@@ -425,7 +461,7 @@ describe("references to other shared materials", () => {
     expect(await patch({ op: "format_inline", target: remove.target, style: { fontSizePt: 18 } })).toMatchObject({ output: { ok: true, message: "共有教材に変更を反映しました。" } });
     const input = JSON.stringify({ fileId, expectedRevision: await readRevision(), edit: { action: "patch", operations: [remove] } });
     loseReceipt = true;
-    const message = expect.stringMatching(/^共有教材に変更を反映しました。 (消えた書式: 文字サイズの「関数」。|Formatting that went: 「関数」 \(size\)\.)$/);
+    const message = expect.stringMatching(/^照合時点の教材は変更後の内容と一致しました。この操作をサーバーが受理したかは未確認です。再送しません。 (消えた書式: 文字サイズの「関数」。|Formatting that went: 「関数」 \(size\)\.)$/);
     expect(await sigma("call", "edit_text", "--input", input)).toMatchObject({ output: { ok: true, message } });
     expect(applySeq).toBe(2);
     expect(approvals).toHaveLength(2);

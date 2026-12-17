@@ -15,6 +15,7 @@ import {
 
 const SHARED_EDIT_DIR = "shared-edit-intents";
 const OPERATIONS_DIR = "operations";
+export const MATCHED_WITHOUT_RECEIPT = "照合時点の教材は変更後の内容と一致しました。この操作をサーバーが受理したかは未確認です。再送しません。";
 export const EDIT_FIELD_CONFLICT = "EDIT_FIELD_CONFLICT";
 export const FIELD_CONFLICT_NEXT_ACTION = "node sigma.cjs read <fileId> --full で最新の教材を読み直し、どちらの値を使うか利用者に確認してください。最新の内容と revision をもとに必要な変更だけを作り直してください。";
 export const OPERATION_NOT_FOUND = "OPERATION_NOT_FOUND";
@@ -56,6 +57,8 @@ export interface SharedEditOperationRecord {
   changedIds?: string[];
   conflicts?: FieldConflict[];
   noChange?: boolean;
+  /** False when the content matched but another writer could have produced it. */
+  receiptVerified?: false;
 }
 
 /** The query view deliberately omits the stored request: status never echoes document content. */
@@ -81,6 +84,8 @@ export interface SharedEditOperationStatus {
   changedIds?: string[];
   conflicts?: FieldConflict[];
   noChange?: boolean;
+  /** False when the content matched but another writer could have produced it. */
+  receiptVerified?: false;
 }
 
 export interface SharedEditSnapshot {
@@ -140,6 +145,7 @@ const OperationSchema = z.object({
   changedIds: z.array(z.string()).optional(),
   conflicts: z.array(ConflictSchema).optional(),
   noChange: z.boolean().optional(),
+  receiptVerified: z.literal(false).optional(),
 });
 
 function isErrno(error: unknown, code: string): boolean {
@@ -192,6 +198,7 @@ function toStatus(record: SharedEditOperationRecord): SharedEditOperationStatus 
     ...(record.changedIds ? { changedIds: record.changedIds } : {}),
     ...(record.conflicts ? { conflicts: record.conflicts } : {}),
     ...(record.noChange ? { noChange: true } : {}),
+    ...(record.receiptVerified === false ? { receiptVerified: false } : {}),
   };
 }
 
@@ -369,7 +376,8 @@ export const sharedEditOperationStatus = getSharedEditOperation;
 
 /**
  * Reconciles an ambiguous operation against a shared snapshot. Timestamps are ignored by the
- * document-equivalence fingerprint; a matching projected fingerprint means applied. When the
+ * document-equivalence fingerprint; a match proves the intended content was observed,
+ * not that the server accepted this operation. It is terminal for resend purposes. When the
  * content still matches the base, that is NOT proof of non-application after an ambiguous
  * response: the revision must still match the recorded one and a definitive failure must already
  * have been recorded (`unapplied`). An applied operation is final and is never downgraded.
@@ -433,6 +441,8 @@ export async function reconcileSharedEditOperation(
     updatedAt: new Date().toISOString(),
     ...(operation.changedIds ? { changedIds: operation.changedIds } : {}),
     ...(operation.noChange ? { noChange: true } : {}),
+    ...(operation.receiptVerified === false || (reconciliation === "applied" && operation.phase !== "applied")
+      ? { receiptVerified: false } : {}),
     observedRevision: snapshot.revision,
     ...(reconciliation === "applied"
       ? { appliedRevision: operation.phase === "applied" && operation.appliedRevision !== undefined
