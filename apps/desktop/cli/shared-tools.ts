@@ -665,7 +665,7 @@ export function sharedPdfExport(library: SharedLibrary, locale: AppLocale) {
       return withToolErrorHandling(async () => ({
         ok: true,
         message: `PDF を書き出しました（${result.pageCount}ページ）。`,
-        fileId, revision, ...result,
+        fileId, revision, outputProfile: "teacher", ...result,
       }));
     } catch (error) {
       // The sharing server's refusals keep their own code (`withServerFailure` in runTool).

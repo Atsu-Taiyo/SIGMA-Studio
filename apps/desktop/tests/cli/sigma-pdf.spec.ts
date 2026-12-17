@@ -435,6 +435,41 @@ const spoken = (blocks: SigmaDocument["content"]) => blocks
   .flatMap(block => block.type === "paragraph" || block.type === "heading" ? block.children : [])
   .map(node => node.type === "text" ? node.text : "").join("").replace(/\s/gu, "");
 
+test("a teacher PDF reports omitted short answers without changing the student or teacher sheets", async () => {
+  const doc = worksheet(1);
+  doc.content = ["short", "solution", "both"].map(id => ({
+    type: "problem", id, tags: [], lead: [], hints: [],
+    prompt: [paragraph(id + "_prompt", [text("Question-" + id)])],
+    answer: id === "solution" ? undefined : { type: "text", expected: "Answer-" + id },
+    solution: id === "short" ? [] : [paragraph(id + "_solution", [text("Explanation-" + id)])],
+  }));
+  const expected = { count: 2, problemIds: ["short", "both"] };
+  const file = path.join(directory, "drill.sigma");
+  writeFileSync(file, JSON.stringify(doc));
+  const render = async (profile: "teacher" | "student") => {
+    const out = path.join(directory, profile);
+    const result = await runCli(["local", "preview", file, "--output-profile", profile, "--pdf", `${out}.pdf`, "--png-dir", out], env);
+    expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true,
+      data: { outputProfile: profile, pageCount: 1, file: { revision: expect.any(Number) } } } });
+    const { pages } = await inspectPdf(readFileSync(`${out}.pdf`), { renderPageIndices: [] });
+    const contents = pdfText(pages);
+    for (const id of ["short", "solution", "both"]) expect(contents).toContain("Question-" + id);
+    expect(contents).not.toContain("Answer-");
+    return { data: result.output.data!, contents };
+  };
+  const teacher = await render("teacher");
+  expect(teacher.data.omittedShortAnswers).toEqual(expected);
+  expect(teacher.contents.match(/Explanation-/gu)).toHaveLength(2);
+  const student = await render("student");
+  expect(student.data).not.toHaveProperty("omittedShortAnswers");
+  expect(student.data.file).toEqual(teacher.data.file);
+  expect(student.contents).not.toContain("Explanation-");
+  const shared = await pdf(server.share(doc), path.join(directory, "shared.pdf"));
+  expect(shared.output).toMatchObject({ ok: true, data: {
+    outputProfile: "teacher", revision: expect.any(Number), omittedShortAnswers: expected,
+  } });
+});
+
 /** The environment of a Linux that has only Liberation and the fonts in the test's own folder. */
 function bareLinux() {
   const fonts = execFileSync("fc-list", [":family=Liberation Sans", "file"], { encoding: "utf8" }).split(":")[0];

@@ -401,6 +401,8 @@ node sigma.cjs pdf <fileId> ./教材.pdf
 
 成功すると、書き出したファイルの絶対パス（`data.file`）、ページ数（`data.pageCount`）、用紙の幅と高さ（`data.pageWidthMm`・`data.pageHeightMm`）、バイト数（`data.bytes`）、読んだ教材の revision（`data.revision`）を返します。教材のとおりに出ていない図があるときは、そのページ・図（同じページに複数あれば「3D図2（右上）」のように番号と場所）・理由を `data.warnings` に1件ずつ文章で入れます。表示できる書体が無く、□のまま残った文字は `data.missingGlyphs` に、同梱の書体で補った書体は `data.fontFallbacks` に入れます（どちらも後述）。`preview` ではそれぞれ `warnings`・`missingGlyphs`・`fontFallbacks` です。どれも、無ければ項目ごと省きます。PDF は作られますが、紙面には何も書かれないので、渡す前に確かめてください。出力先は `.pdf` で終わるファイル名で、フォルダは先に作っておきます。同名のファイルは置き換えます。PDF は出力先の隣にその実行だけの一時フォルダ（`.sigma-pending-` で始まる隠しフォルダ）を作って短い名前で書き、できてから名前を変えるので、途中で失敗しても元のファイルは壊れず、同じ名前のほかのファイルにも触れません。出力先がリンクのときは、リンクそのものを PDF に置き換え、リンク先には触れません。教材は変更しません。
 
+既定の講師版（`teacher`）には解説（`solution`）が載りますが、短答（`answerText` / `answerTex`）は自動では載りません。PDF・ページ PNG では `omittedShortAnswers.count` が載らなかった短答の件数、`omittedShortAnswers.problemIds` が対象の問題 ID です。解説もある問題の短答を含め、1問につき1件と数えます。短答の値そのものは返しません。`local pdf`・`local preview`・共有教材の `pdf` は `data` 配下、下書きの `preview` は直下で、`outputProfile` と一緒に確認できます。採点用には同じ版を `--output-profile answerBook` でも書き出してください。`student`・`answerBook`・フロー表示にはこの診断は付きません。
+
 ### 書き出しの途中で止まったとき
 
 `pdf` と `preview`（MCP の `export_pdf` も）は、SIGHUP（端末を閉じたとき）、SIGINT（Ctrl-C）、SIGTERM（エージェントのツールが時間切れで止めるときなど）を受けると、進めている書き込みを終えてから、その実行で書いたもの（一時フォルダ、置いたページ画像、作った PNG フォルダ、Chromium の一時プロファイル）を片付けて終わります。Chromium の起動やページの読み込みを待っている途中でも中断できます。
