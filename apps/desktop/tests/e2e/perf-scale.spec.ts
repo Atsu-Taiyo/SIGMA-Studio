@@ -67,10 +67,23 @@ for (const engine of ["electron", "webkit"]) {
         const openingPages = Number(await canvas.getAttribute("data-page-count"));
         const rss = rendererKiB((app?.process() ?? server!.process()).pid!, existing);
         const samples = [];
-        for (const fraction of [0.03, 0.97]) {
+        const jumps = [];
+        for (const fraction of [0.03, 0.5, 0.97]) {
+          const started = Date.now();
+          const scroll = await canvas.evaluate((el, ratio) => {
+            const scroller = el.closest(".editor-canvas")!;
+            const rect = scroller.getBoundingClientRect();
+            return {
+              x: rect.left + rect.width / 2, y: rect.top + rect.height / 2,
+              delta: ratio * (scroller.scrollHeight - scroller.clientHeight) - scroller.scrollTop,
+            };
+          }, fraction);
+          await page.mouse.move(scroll.x, scroll.y);
+          await page.mouse.wheel(0, scroll.delta);
           const index = Math.floor(count * fraction);
-          await block(index).waitFor({ timeout: 480_000 });
+          await block(index).waitFor({ timeout: 30_000 });
           const target = await focus(index);
+          jumps.push({ fraction, ms: Date.now() - started, editors: await page.locator(".ProseMirror").count() });
           await page.waitForTimeout(500);
           for (let i = 0; i < 5; i++) {
             await page.waitForTimeout(500);
@@ -102,12 +115,10 @@ for (const engine of ["electron", "webkit"]) {
             }));
           }
         }
-        await expect(canvas).not.toHaveAttribute("data-body-loading", "true", { timeout: 480_000 });
-        await block(count - 1).waitFor();
         await page.waitForTimeout(1500);
         const pages = Number(await canvas.getAttribute("data-page-count"));
         const finalKiB = rendererKiB((app?.process() ?? server!.process()).pid!, existing);
-        const report = { openingPages, finalKiB, revision: process.env.SIGMA_PERF_REVISION, engine, size, count, pages, openMs, rendererKiB: rss, samples, errors };
+        const report = { jumps, openingPages, finalKiB, revision: process.env.SIGMA_PERF_REVISION, engine, size, count, pages, openMs, rendererKiB: rss, samples, errors };
         console.log(JSON.stringify(report));
         const dir = process.env.SIGMA_PERF_OUT!;
         mkdirSync(dir, { recursive: true });

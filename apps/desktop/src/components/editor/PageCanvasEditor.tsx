@@ -902,12 +902,12 @@ const {
     setCanvasElement((current) => current === node ? current : node);
   }, []);
   const session = useDocumentSession();
-  const mountedUnits = useOpeningWindow(pageDocument.docId, units,
+  const { mountedUnits, start: windowStart, remaining } = useOpeningWindow(pageDocument.docId, units,
     progressiveOpen && !session && !isPagedRender && !isWhiteboard && !isColumnPage && !isOverlayEditing
       && !pendingDeletion && !largePasteHydration && !runningRegionEditKind
       && !inlineContentByTargetId.size && !problemDisplay && !shortcutsSuppressed
-      && typeof IntersectionObserver !== "undefined",
-    flowRef, selectedId);
+      && arrangement.columns === 1 && !overlay.overlaySnapshot?.shapes.some(shape => shape.anchor?.type !== "block"),
+    flowRef);
   const loadingBody = mountedUnits !== units;
   const stackRef = useRef<HTMLDivElement | null>(null);
   const [stackElement, setStackElement] = useState<HTMLDivElement | null>(null);
@@ -1131,7 +1131,24 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     onOverlayEditingChangeRef.current?.(isOverlayEditing);
   }, [isOverlayEditing]);
 
+  // Reserve scroll space outside the scaled stack. Estimates never enter
+  // placeFlow, output, or the saved document. Freeze the estimate when leaving
+  // the first window so a change of viewport cannot move the scrollbar thumb.
+  const [sample, setSample] = useState({ docId: "", stride: 0, pagesPerUnit: 0 });
+  const stride = pageHeightPx + PAGE_GAP_PX;
+  const estimatedPages = sample.docId === pageDocument.docId && sample.stride === stride
+    ? sample.pagesPerUnit : 0;
+  useLayoutEffect(() => {
+    if (loadingBody && (!windowStart || !estimatedPages) && pageCount / mountedUnits.length !== estimatedPages) {
+      setSample({ docId: pageDocument.docId, stride, pagesPerUnit: pageCount / mountedUnits.length });
+    }
+  }, [estimatedPages, loadingBody, mountedUnits.length, pageCount, pageDocument.docId, stride, windowStart]);
+  const spacer = estimatedPages * stride * zoom / 100;
   const pageStyle = {
+    ...(loadingBody && spacer ? {
+      minHeight: `calc(var(--page-stack-natural-height, 0px) * var(--editor-zoom, 1) + ${(windowStart + remaining) * spacer}px)`,
+      overflowAnchor: "none",
+    } : {}),
     "--page-width": `${pageWidthPx}px`,
     "--page-height": `${pageHeightPx}px`,
     "--page-gap": `${PAGE_GAP_PX}px`,
@@ -3298,6 +3315,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
         ref={setStackRef}
         className={`page-stack ${showComments && commentPanel ? "comments-visible" : ""}`}
         style={{
+          top: windowStart * spacer,
           '--overlay-bleed-x': `${bleed.x}px`,
           '--overlay-bleed-top': `${bleed.top}px`,
         } as React.CSSProperties}
@@ -3309,6 +3327,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           style={canvasDisplayStyle}
           data-page-count={pageCount}
           data-body-loading={loadingBody || undefined}
+          data-window-start={loadingBody ? windowStart : undefined}
+          data-window-end={loadingBody ? windowStart + mountedUnits.length : undefined}
           data-page-height={pageHeightPx}
           data-page-stride={pageHeightPx + PAGE_GAP_PX}
           {...getCanvasArrangementAttributes(arrangement)}
