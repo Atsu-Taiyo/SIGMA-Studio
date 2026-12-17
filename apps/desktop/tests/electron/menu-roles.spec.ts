@@ -38,6 +38,7 @@ test("selection card, more and context menu on the same material", async ({}, te
     const fileId = await page.evaluate(async document => {
       localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true }));
       localStorage.setItem("sigma-studio:github-star-dismissed:v1", "1");
+      await window.desktopAPI!.settings!.setUiLocale!("ja");
       const created = await window.desktopAPI!.storage.createFileFromDocument({ document });
       await window.desktopAPI!.storage.saveWorkspace({ openFileIds: [created.file.fileId], activeFileId: created.file.fileId });
       return created.file.fileId;
