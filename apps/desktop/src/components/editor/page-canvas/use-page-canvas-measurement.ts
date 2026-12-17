@@ -29,6 +29,7 @@ import { isTextFlowMeasurementReady,TEXT_FLOW_MEASUREMENT_READY } from "../text-
 import { type BlockAffordanceHover,type BlockSpaceAfterTarget } from "./block-affordances";
 import { hasBreakBefore } from "./block-ops";
 import { reanchorOverlayShapesAfterDeletion } from "./deletion-reanchor";
+import type { PendingContentDeletion } from "./editor-contracts";
 import {
   createInitialPageLayoutSnapshot,
   getNodeDisplacementsKey,
@@ -65,6 +66,7 @@ import {
 import { type PageLayoutSnapshot } from "./layout-snapshot";
 import { useConnectUnanchoredOnOpen } from "./use-connect-unanchored-on-open";
 import { resolveOverlayBleed } from "./overlay-bleed";
+import { placeBlockAnchors } from "./placed-anchors";
 import { waitForSpaceAfterCommitPaint } from "./space-after-commit-paint";
 import { SpaceAfterDragSession } from "./space-after-drag-session";
 import type {
@@ -75,6 +77,7 @@ import type {
   RenderUnit,
 } from "./types";
 
+const NO_PREVIOUS_EXTENTS: ReadonlyMap<string, BlockExtent> = new Map();
 const NO_PRESERVED_SHAPE_IDS: ReadonlySet<string> = new Set();
 
 interface MeasurementDocument {
@@ -83,7 +86,7 @@ interface MeasurementDocument {
   historyRevision: number;
   overlay: PageOverlay;
   overlaySource: PageOverlay | undefined;
-  pendingDeletion: { revision: number; deletedIds: string[] } | null;
+  pendingDeletion: PendingContentDeletion | null;
   onReanchorOverlay: (overlay: PageOverlay) => void;
   /** 固定の補修が書き換えない図形 (`OverlayEditPolicy.preservedShapeIds`)。 */
   preservedShapeIds?: ReadonlySet<string>;
@@ -168,7 +171,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
   // PRE-deletion geometry when a deletion render's re-anchor effect runs.
   const latestMeasureRef = useRef<Map<string, BlockExtent>>(new Map());
 
-  const prevMeasureRef = useRef<Map<string, BlockExtent>>(new Map());
+  const prevMeasureRef = useRef<{ docId: string; extents: ReadonlyMap<string, BlockExtent> } | null>(null);
 
   // Persists intrinsic line-box measurements across recomputes so that only
   // blocks whose size/zoom changed pay the cost of re-measuring (see
@@ -373,7 +376,8 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
   // down). Declared ABOVE the recompute layout effect so prevMeasureRef still
   // holds the PRE-deletion geometry; the live DOM here is already reflowed (POST).
   useLayoutEffect(() => {
-    if (!pendingDeletion || pendingDeletion.revision === lastHandledDeletionRef.current) {
+    if (!pendingDeletion || pendingDeletion.docId !== pageDocument.docId ||
+        pendingDeletion.revision <= lastHandledDeletionRef.current) {
       return;
     }
     lastHandledDeletionRef.current = pendingDeletion.revision;
@@ -384,7 +388,9 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       return;
     }
 
-    const deleted = new Set(pendingDeletion.deletedIds);
+    const liveBlocks = collectBlocksById(pageDocument.content);
+    const deleted = new Set(pendingDeletion.deletedIds.filter((id) => !liveBlocks.has(id)));
+    if (!deleted.size) return;
     const normalized = normalizeOverlaySnapshot(snapshot);
     const affected = normalized.shapes.some(
       (shape) => shape.anchor?.type === "block" && deleted.has(shape.anchor.blockId),
@@ -401,8 +407,12 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     const nextShapes = reanchorOverlayShapesAfterDeletion(
       normalized.shapes,
       deleted,
-      prevMeasureRef.current,
+      prevMeasureRef.current?.docId === pageDocument.docId ? prevMeasureRef.current.extents : NO_PREVIOUS_EXTENTS,
       anchorable,
+      // Opening/fonts/ResizeObserver can measure the real pre-deletion
+      // geometry before the committed baseline has seen it. Fall back to
+      // that snapshot only for targets it actually measured in this document.
+      previousMeasurementRef.current?.docId === pageDocument.docId ? latestMeasureRef.current : undefined,
     );
     if (!nextShapes) {
       return;
@@ -479,9 +489,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
         previous: reusablePrevious,
       }),
     );
-    const { anchorable, rects: blockCanvasRects, extents } = measurement;
-
-    latestMeasureRef.current = extents;
+    let placedMeasurement = measurement;
     // 採用したパスだけが「次に持ち越せる計測」になる。ここより後で捨てるパス (ページ割りの
     // 振動ガードによる `skipped`) は、この時点の計測自体は実際に採ったものなので持ち越して
     // よい。捨てたのはページ割りの答えであって幾何ではない。
@@ -542,6 +550,9 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
         arrangement,
         { hideManualBreakMarkers: isPagedRender },
       );
+      if (!isPagedRender && !isWhiteboard && normalizedOverlaySnapshot) {
+        placedMeasurement = placeBlockAnchors(measurement, built, modelPlan, normalizedOverlaySnapshot.shapes);
+      }
       if (placement.diagnostics.tallLines.length > 0) {
         countPerformanceEvent("PageCanvasEditor.tallLineOverflow");
       }
@@ -559,6 +570,8 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       textPageCount = flowPlan.pageCount;
     }
 
+    const { anchorable, rects: blockCanvasRects, extents } = placedMeasurement;
+    latestMeasureRef.current = extents;
     const nextBoxLayoutSectionSideNoteLayouts = measureBoxLayoutSectionSideNotes(
       flow,
       zoomFactor,
@@ -674,7 +687,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       return next;
     });
     return "measured";
-  }, [flowRef, zoom, pageHeightPx, units, pageDocument.docId, marginTopPx, isColumnPage, contentHeightPx, metrics.margins.leftPx, metrics.content.widthPx, metrics.flow.columnCount, metrics.flow.columnWidthPx, metrics.flow.columnGapPx, isPagedRender, pageWidthPx, layoutInput, arrangement]);
+  }, [flowRef, zoom, pageHeightPx, units, pageDocument.docId, marginTopPx, isColumnPage, contentHeightPx, metrics.margins.leftPx, metrics.content.widthPx, metrics.flow.columnCount, metrics.flow.columnWidthPx, metrics.flow.columnGapPx, isPagedRender, isWhiteboard, pageWidthPx, layoutInput, arrangement]);
 
   // 再ページ割り 1 回ぶんの実測。打鍵ごとに rAF で走るので、ここが 1 フレームを超えると
   // そのまま入力の詰まりになる (perf-probe の typing フェーズがこの measure を見る)。
@@ -744,7 +757,8 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       // The pending flag is cleared either way, so it cannot leak into a later ResizeObserver or
       // fonts.ready run — those must never touch `prevMeasureRef`.
       if (spaceAfterSessionRef.current.consumeBaselineRefresh(recomputeRef.current() === "measured")) {
-        prevMeasureRef.current = latestMeasureRef.current;
+        const measured = previousMeasurementRef.current;
+        if (measured) prevMeasureRef.current = { docId: measured.docId, extents: latestMeasureRef.current };
       }
     });
   }, [spaceAfterSessionRef]);
@@ -944,7 +958,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       // per-render layout effect updates prevMeasureRef (recompute alone, e.g. via
       // ResizeObserver between renders, must not), so on a deletion render the
       // re-anchor effect (declared above) still sees the prior render's geometry.
-      prevMeasureRef.current = latestMeasureRef.current;
+      prevMeasureRef.current = { docId: pageDocument.docId, extents: latestMeasureRef.current };
       // ResizeObserver の初回通知は「今の幅」を報告するだけで、この同期計測が既にその幅で
       // 測り終えている。印を立てておかないと、開くたびに全体計測がもう 1 回走る。
       //
@@ -967,14 +981,14 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       //
       // 計測が採用されなかったときは従来どおり遅延パスへ落ちる (下の else と同じ)。
       countPerformanceEvent("PageCanvasEditor.fragmentSyncRecompute");
-      prevMeasureRef.current = latestMeasureRef.current;
+      prevMeasureRef.current = { docId: pageDocument.docId, extents: latestMeasureRef.current };
     } else {
       // Pure content edit (typing): let the keystroke paint immediately and bring
       // pagination up to date just after, coalescing rapid keystrokes into one
       // recompute per frame. The deferred run refreshes prevMeasureRef itself.
       scheduleRecompute(true);
     }
-  }, [overlaySource, fontSize, historyRevision, markFullMeasureDirty, metrics, recompute, scheduleRecompute, units, zoom, spaceAfterSessionRef, arrangement]);
+  }, [overlaySource, fontSize, historyRevision, markFullMeasureDirty, metrics, pageDocument.docId, recompute, scheduleRecompute, units, zoom, spaceAfterSessionRef, arrangement]);
 
   // Webfonts land after the first layout and shift blocks by a pixel or two. That does
   // not always change the flow's own size, so the ResizeObserver below can miss it — and

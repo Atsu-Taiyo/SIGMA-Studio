@@ -21,11 +21,26 @@ export interface DocumentBlockIdFactory {
   createId(prefix: DocumentBlockIdPrefix): string;
 }
 
-/** Top-level content ids present in `previous` but gone in `next`. */
+/**
+ * Top-level by default. Figure anchors also name children; let their caller
+ * supply the same block index it uses to look up surviving targets. Compare
+ * changed subtrees together so moving a child is never reported as deletion.
+ */
 export function diffDeletedContentIds(
   previous: SigmaDocument,
   next: SigmaDocument,
+  indexBlocks?: (blocks: readonly SigmaBlock[]) => ReadonlyMap<string, unknown>,
 ): string[] {
+  if (previous.content === next.content) return [];
+  if (indexBlocks) {
+    // The editor shares untouched nodes. Never descend into them on a keystroke.
+    const changedBefore = new Set(previous.content);
+    const changedAfter = next.content.filter((block) => !changedBefore.delete(block));
+    if (!changedBefore.size) return [];
+    const before = indexBlocks([...changedBefore]);
+    const after = indexBlocks(changedAfter);
+    return [...before.keys()].filter((id) => !after.has(id));
+  }
   const nextIds = new Set(next.content.map((block) => block.id));
   return previous.content
     .map((block) => block.id)

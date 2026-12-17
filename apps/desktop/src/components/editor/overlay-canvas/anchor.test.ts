@@ -63,6 +63,29 @@ describe("reanchorAfterDeletion", () => {
     expect(next[0].y).toBe(110); // 150 - (20 + 20)
   });
 
+  it("counts the vertical span of a removed parent and its nested children only once", () => {
+    const shape: TestShape = { id: "fig", y: 300, anchor: blockAnchor("child", 50) };
+    const extents = new Map([
+      ["above", { top: 30, height: 10 }],
+      ["parent", { top: 80, height: 60 }],
+      ["child", { top: 100, height: 20 }],
+      ["sibling", { top: 120, height: 20 }],
+    ]);
+    const result = reanchorAfterDeletion([shape], new Set(["sibling", "above", "child", "parent"]), extents, []);
+    expect(result.shapes[0]).toEqual({ ...shape, y: 80, anchor: { type: "page" } }); // 150 − (10 + 60)
+  });
+
+  it("does not pull the first item's figure above the paper when a tall list is removed", () => {
+    const shape: TestShape = { id: "fig", y: 300, anchor: blockAnchor("first", 40) };
+    const before = new Map([
+      ["list", { top: 93.625, height: 249.75 }],
+      ["first", { top: 93.625, height: 29.46875 }],
+      ["second", { top: 125, height: 29.46875 }],
+    ]);
+    const result = reanchorAfterDeletion([shape], new Set(before.keys()), before, [{ id: "intro", top: 70 }]);
+    expect(result.shapes[0]).toEqual({ ...shape, y: 93.625, anchor: blockAnchor("intro", 23.625) });
+  });
+
   it("ignores deleted blocks that sit below the figure", () => {
     const preWithBelow = pre();
     preWithBelow.set("c", { top: 300, height: 20 }); // below the figure (fOld = 150)
@@ -82,6 +105,34 @@ describe("reanchorAfterDeletion", () => {
     expect(changed).toBe(true);
     expect(next[0].anchor).toEqual({ type: "page" });
     expect(next[0].y).toBe(110); // 150 - (20 for h above + 20 for anchor a); b below is excluded
+  });
+
+  it("uses a single newer measured snapshot if the baseline missed this deleted block", () => {
+    const shape: TestShape = { id: "f", x: 120, y: 300, anchor: blockAnchor("a", 50) };
+    const stale = new Map([["h", { top: 50, height: 999 }]]);
+    const latest = pre();
+    const surviving: MeasuredBlock[] = [
+      { id: "b", top: 70 },
+      { id: "a", top: 125 }, // stale DOM must not be chosen
+      { id: "placeholder", top: 108, derived: true },
+    ];
+    const repair = reanchorAfterDeletion([shape], new Set(["h", "a"]), stale, surviving, latest);
+    expect(repair).toEqual({ shapes: [
+      { ...shape, y: 110, anchor: blockAnchor("b", 40) },
+    ], changed: true });
+    expect(shape.anchor).toEqual(blockAnchor("a", 50));
+  });
+
+  it("preserves cached position as paper-fixed if the deleted block was never measurable", () => {
+    const shape: TestShape = { id: "f", x: 120, y: 300, anchor: blockAnchor("unmeasured", 40) };
+    const repair = reanchorAfterDeletion([shape], new Set(["unmeasured"]), pre(), [{ id: "h", top: 50 }], pre());
+    expect(repair).toEqual({ shapes: [{ ...shape, anchor: { type: "page" } }], changed: true });
+  });
+
+  it("falls back to the page instead of storing the id of an editor-only placeholder", () => {
+    const shape: TestShape = { id: "f", x: 120, y: 300, anchor: blockAnchor("a", 50) };
+    const repair = reanchorAfterDeletion([shape], new Set(["a"]), pre(), [{ id: "placeholder", top: 125, derived: true }]);
+    expect(repair).toEqual({ shapes: [{ ...shape, y: 130, anchor: { type: "page" } }], changed: true });
   });
 
   it("leaves page-anchored shapes untouched", () => {

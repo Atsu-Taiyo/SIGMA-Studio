@@ -4,10 +4,11 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { setAppLocale } from "@/lib/i18n";
+import { i18n, setAppLocale } from "@/lib/i18n";
 import type { WorkspaceOverview } from "@/lib/runtime";
 import type { DocumentMetadata } from "@/lib/storage";
-import { FilesPanel } from "./FilesPanel";
+import { listWorkspaceOverview } from "@/lib/workspace-repository";
+import { FilesPanel, type FilesPanelProps } from "./FilesPanel";
 
 const overview: WorkspaceOverview = {
   activeWorkspaceId: "w1",
@@ -22,8 +23,16 @@ const overview: WorkspaceOverview = {
 vi.mock("@/lib/workspace-repository", () => ({
   listWorkspaceOverview: vi.fn(async () => ({ state: "ready", overview })),
 }));
+let onLibraryChange: ((event: { type: string }) => void) | undefined;
 vi.mock("@/lib/runtime", () => ({
-  getAppRuntime: () => ({ library: { onChange: () => () => {} } }),
+  getAppRuntime: () => ({
+    library: {
+      onChange: (listener: typeof onLibraryChange) => {
+        onLibraryChange = listener;
+        return () => { onLibraryChange = undefined; };
+      },
+    },
+  }),
 }));
 
 let root: Root;
@@ -34,10 +43,10 @@ const documents = [
   { fileId: "f2", title: "三角比", workspaceId: "w1" },
 ] as unknown as DocumentMetadata[];
 
-async function render() {
+async function render(overrides: Partial<FilesPanelProps> = {}) {
   await act(async () => {
     root.render(
-      <FilesPanel documents={documents} activeFileId="f1" openFileIds={["f1"]} onOpenFile={vi.fn()} onOpenWorkspaces={vi.fn()} />,
+      <FilesPanel documents={documents} activeFileId="f1" openFileIds={["f1"]} onOpenFile={vi.fn()} onOpenWorkspaces={vi.fn()} {...overrides} />,
     );
   });
 }
@@ -71,6 +80,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("FilesPanel search", () => {
@@ -130,5 +141,60 @@ describe("FilesPanel search", () => {
 
     act(() => toggle()!.click());
     expect(searchbox()!.value).toBe("");
+  });
+});
+
+describe("FilesPanel while editing", () => {
+  it("skips file rows on parent and revision-only updates but uses the current click handlers", async () => {
+    const translate = vi.spyOn(i18n, "t");
+    const labels = () => translate.mock.calls.filter(([key]) => key === "rightDock.files.open").length;
+    const onOpenFile = vi.fn();
+    const onOpenWorkspaces = vi.fn();
+    await render();
+    expect(labels()).toBe(2);
+    translate.mockClear();
+
+    // EditorShell projects a new open tab array and click handler on every render.
+    await render();
+    const saved = [{ ...documents[0], revision: 2, updatedAt: "later" }, documents[1]];
+    await render({ documents: saved, onOpenFile, onOpenWorkspaces });
+    expect(labels()).toBe(0);
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[aria-label="「三角比」を開く"]')!.click();
+      container.querySelector<HTMLButtonElement>('[aria-label="ワークスペースを開く"]')!.click();
+    });
+    expect(onOpenFile).toHaveBeenCalledExactlyOnceWith("f2");
+    expect(onOpenWorkspaces).toHaveBeenCalledOnce();
+  });
+
+  it("updates titles, tabs, selection, workspace and language when their values change", async () => {
+    await render();
+    const renamed = [{ ...documents[0], title: "改題" }, documents[1]];
+    await render({ documents: renamed });
+    expect(rows()).toContain("「改題」を開く");
+    await render({ documents: renamed, openFileIds: ["f1", "f2"] });
+    expect(container.querySelector('[aria-label="「三角比」を開く"]')!.textContent).toContain("開いています");
+    await render({ documents: renamed, openFileIds: ["f1", "f2"], activeFileId: "f2" });
+    expect(container.querySelector('[aria-current="true"]')?.getAttribute("aria-label")).toBe("「三角比」を開く");
+
+    await render({ documents: [renamed[0], { ...renamed[1], workspaceId: "w2" }], activeFileId: "f2", openFileIds: ["f1", "f2"] });
+    expect(listWorkspaceOverview).toHaveBeenLastCalledWith("w2");
+    act(() => setAppLocale("en"));
+    expect(rows()).toContain("Open “三角比”");
+  });
+
+  it("still refreshes on an external workspace notification with unchanged editor props", async () => {
+    await render();
+    await render();
+    vi.useFakeTimers();
+    vi.mocked(listWorkspaceOverview).mockResolvedValueOnce({
+      state: "ready",
+      overview: { ...overview, files: [overview.files[1]] },
+    });
+    await act(async () => {
+      onLibraryChange?.({ type: "workspace" });
+      await vi.advanceTimersByTimeAsync(401);
+    });
+    expect(rows()).toEqual(["「三角比」を開く"]);
   });
 });

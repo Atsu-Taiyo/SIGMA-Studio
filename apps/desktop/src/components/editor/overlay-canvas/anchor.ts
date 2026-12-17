@@ -464,46 +464,65 @@ function getBlockColumnIndex(block: MeasuredBlock, columns: AnchorColumn[]): num
  * `preMeasure` is block geometry (canvas coords) from BEFORE the deletion
  * (id -> { top, height }); `orderedPost` is the surviving blocks measured AFTER
  * the reflow. Page-anchored shapes, and shapes whose anchor block survived, are
- * returned unchanged. When the anchor block has no pre-deletion geometry the
- * shape is left as-is (safe no-op).
+ * returned unchanged. When the old block is missing from the committed baseline
+ * (for example before the first adopted render), use a more recent measured
+ * snapshot only if it still contains the deleted block. If neither measured it,
+ * preserve the stored page position rather than keeping an invalid block id.
  */
 export function reanchorAfterDeletion<T extends Pick<OverlayShape, "y" | "anchor"> & Partial<Pick<OverlayShape, "x">>>(
   shapes: T[],
   deletedIds: ReadonlySet<string>,
-  preMeasure: Map<string, BlockExtent>,
+  preMeasure: ReadonlyMap<string, BlockExtent>,
   orderedPost: MeasuredBlock[],
+  latestMeasure?: ReadonlyMap<string, BlockExtent>,
 ): { shapes: T[]; changed: boolean } {
   let changed = false;
 
+  const survivingBlocks = orderedPost.filter((block) => !deletedIds.has(block.id) && !block.derived);
+  // Sort each measured snapshot at most once, even if a long list owns many figures.
+  const rangesBySnapshot = new Map<ReadonlyMap<string, BlockExtent>, BlockExtent[]>();
   const next = shapes.map((shape) => {
     const anchor = shape.anchor;
     if (!anchor || anchor.type !== "block" || !deletedIds.has(anchor.blockId)) {
       return shape;
     }
 
-    const pre = preMeasure.get(anchor.blockId);
-    if (!pre) {
-      return shape;
+    const before = preMeasure.has(anchor.blockId) ? preMeasure : latestMeasure;
+    const pre = before?.get(anchor.blockId);
+    if (!before || !pre) {
+      changed = true;
+      return { ...shape, anchor: { type: "page" } };
     }
 
     const fOld = pre.top + anchor.dy;
-    let hDeleted = 0;
-    for (const id of deletedIds) {
-      const measure = preMeasure.get(id);
-      if (!measure) {
-        continue;
+    // A removed container and its children occupy the same vertical space.
+    // Count it once. Blocks below the figure do not contribute, except that
+    // the deleted target itself always does, even for a negative anchor dy.
+    let ranges = rangesBySnapshot.get(before);
+    if (!ranges) {
+      ranges = [];
+      for (const id of deletedIds) {
+        const measure = before.get(id);
+        if (measure) ranges.push(measure);
       }
-      // The anchor block always counts; other deleted blocks count only when
-      // they sat above the figure (deletions below it must not move it up).
-      if (id === anchor.blockId || measure.top < fOld) {
-        hDeleted += measure.height;
-      }
+      ranges.sort((a, b) => a.top - b.top);
+      rangesBySnapshot.set(before, ranges);
     }
-
-    const fNew = fOld - hDeleted;
+    // The bottom of a tall parent may be pages below its first item. Removing
+    // that tail cannot pull a figure on the first item above the paper.
+    const limit = Math.max(fOld, pre.top + pre.height);
+    let coveredTo = -Infinity;
+    let hDeleted = 0;
+    for (const range of ranges) {
+      if (range.top >= fOld && range !== pre) continue;
+      const bottom = Math.min(limit, range.top + range.height);
+      hDeleted += Math.max(0, bottom - Math.max(coveredTo, range.top));
+      coveredTo = Math.max(coveredTo, bottom);
+    }
+    const fNew = fOld - Math.min(hDeleted, Math.max(0, fOld));
     const shapeX = typeof shape.x === "number" ? shape.x : undefined;
     changed = true;
-    const nextAnchor = pickBlockAnchor(fNew, fNew, orderedPost, shapeX, shapeX);
+    const nextAnchor = pickBlockAnchor(fNew, fNew, survivingBlocks, shapeX, shapeX);
     return {
       ...shape,
       y: fNew,
