@@ -18,7 +18,7 @@ import type { PrintInspection } from "../../cli/print-inspection";
 import { editingGuidesMaterial, EMPTY_TITLES_SPAN_PX, emptyTitlesSpan, FIGURE_LABELS, GUIDE_WORDS } from "../electron/pdf-editing-guides.fixture";
 import { b4TwoColumnMaterial } from "../electron/pdf-output-regression.fixture";
 import { denseGraph3DSpec, graph3DMaterial } from "../electron/pdf-dense-graph3d.fixture";
-import { comparePageImages, comparePageTextPositions, evaluatePageParity, inspectPdf } from "../electron/pdf-parity-metrics";
+import { comparePageImages, comparePageTextPositions, evaluatePageParity, inspectPdf, PDF_TO_CSS_SCALE } from "../electron/pdf-parity-metrics";
 import { BUNDLED_FONT, PT_PER_MM } from "../helpers/pdf-file";
 import { CLI_PARITY_MATERIALS, licensedSvg, parityProbeMaterial, readReference, type CliParityMaterial, type ProbeDefect } from "./pdf-parity-reference";
 
@@ -652,6 +652,31 @@ test("a 360px flow preview applies the paper profile to both problem text and an
     for (const ink of [solution, solutionFigure]) expect(hasInk(ink), profile + ink).toBe(profile !== "student");
   }
   expect(readFileSync(file, "utf8")).toBe(original);
+});
+
+test("a 30:70 local section prints the right column after 30% of the usable width and one gap", async () => {
+  const file = path.join(directory, "columns.sigma");
+  const pdfFile = path.join(directory, "columns.pdf");
+  const doc = worksheet(1);
+  doc.pageLayout!.marginsMm = { top: 18, bottom: 18, left: 17, right: 17 };
+  doc.content = [paragraph("q", [text("発問")]), paragraph("note", [text("ノート")])];
+  writeFileSync(file, JSON.stringify(doc));
+  const opened = await runCli(["local", "read", file, "--full"], env);
+  const input = { scope: "blocks", blockIds: ["q", "note"], columnCount: 2, columnGapMm: 8,
+    columnWidths: [3000, 7000], expectedRevision: (opened.output.data!.file as { revision: number }).revision };
+  const changed = await runCli(["local", "call", file, "update_column_layout", "--input", JSON.stringify(input)], env);
+  expect(changed.output).toMatchObject({ ok: true });
+  const result = await runCli(["local", "pdf", file, pdfFile], env);
+  expect(result.output).toMatchObject({ ok: true, data: { pageCount: 1 } });
+  const { pages } = await inspectPdf(readFileSync(pdfFile), { renderPageIndices: [] });
+  const left = pages[0]!.textItems.find(item => item.str.includes("発"))!;
+  const right = pages[0]!.textItems.find(item => item.str.includes("ノ"))!;
+  expect(left).toBeDefined();
+  expect(right).toBeDefined();
+  const expectedMm = (210 - 2 * 17 - 8) * 0.3 + 8;
+  const actualMm = (right.x - left.x) / (PT_PER_MM * PDF_TO_CSS_SCALE);
+  expect(Math.abs(actualMm - expectedMm)).toBeLessThan(0.6);
+  expect(Math.abs(right.baselineY - left.baselineY)).toBeLessThan(2);
 });
 
 test("readable text keeps its typeface and missing glyphs only warn on paper and PDF", async () => {

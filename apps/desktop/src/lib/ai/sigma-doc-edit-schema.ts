@@ -301,12 +301,15 @@ const SigmaDocSetDocumentColumnsOpSchema = z.object({
   columnGapMm: z.number().nonnegative().optional(),
 });
 
+export const LocalColumnWidthsSchema = z.array(z.number().positive()).min(1).max(4);
+
 const SigmaDocWrapBlocksInColumnsOpSchema = z.object({
   operation: z.literal("wrapBlocksInColumns"),
   summary: z.string().min(1),
   blockIds: z.array(z.string().min(1)).min(1),
   columnCount: z.number().int().min(2).max(4),
   columnGapMm: z.number().nonnegative().optional(),
+  columnWidths: LocalColumnWidthsSchema.optional(),
 });
 
 const SigmaDocUpdateLayoutSectionOpSchema = z.object({
@@ -315,9 +318,10 @@ const SigmaDocUpdateLayoutSectionOpSchema = z.object({
   sectionId: z.string().min(1),
   columnCount: z.number().int().min(1).max(4).optional(),
   columnGapMm: z.number().nonnegative().optional(),
+  columnWidths: LocalColumnWidthsSchema.optional(),
   unwrap: z.boolean().optional(),
 }).superRefine((value, context) => {
-  if (value.unwrap !== true && value.columnCount === undefined && value.columnGapMm === undefined) {
+  if (value.unwrap !== true && value.columnCount === undefined && value.columnGapMm === undefined && value.columnWidths === undefined) {
     context.addIssue({
       code: "custom",
       message: tv("schema.updateLayoutSectionOp1"),
@@ -568,6 +572,14 @@ function applySetDocumentColumns(
   });
 }
 
+// Ratios are stored as supplied. Check the effective count here, including when a
+// width-only patch has to read it from the section rather than the tool arguments.
+function assertLocalColumnWidths(widths: number[] | undefined, count: number): void {
+  if (widths && (widths.length !== count || !Number.isFinite(widths.reduce((sum, width) => sum + width, 0)))) {
+    throw new Error(tv("schema.localColumnWidths", { p0: count }));
+  }
+}
+
 function applyWrapBlocksInColumns(
   document: SigmaDocument,
   op: Extract<SigmaDocMutationOp, { operation: "wrapBlocksInColumns" }>,
@@ -604,11 +616,13 @@ function applyWrapBlocksInColumns(
     flow: { ...currentLayout.flow, columnCount: op.columnCount, columnGapMm },
   }));
 
+  assertLocalColumnWidths(op.columnWidths, op.columnCount);
   const nextDocument = wrapTextFlowBlocksInLayoutSection(
     document,
     op.blockIds,
     op.columnCount,
     columnGapMm,
+    op.columnWidths,
   );
   if (nextDocument === document) {
     throw new Error(tv("schema.applyWrapBlocksInColumns5"));
@@ -630,17 +644,22 @@ function applyUpdateLayoutSection(
   }
 
   if (op.unwrap === true) {
-    if (op.columnCount !== undefined || op.columnGapMm !== undefined) {
+    if (op.columnCount !== undefined || op.columnGapMm !== undefined || op.columnWidths !== undefined) {
       throw new Error(tv("schema.applyUpdateLayoutSection3"));
     }
     return unwrapLayoutSection(document, op.sectionId);
   }
-  if (op.columnCount === undefined && op.columnGapMm === undefined) {
+  if (op.columnCount === undefined && op.columnGapMm === undefined && op.columnWidths === undefined) {
     throw new Error(tv("schema.applyUpdateLayoutSection4"));
   }
 
   const currentLayout = normalizePageLayout(document.pageLayout);
   const columnCount = op.columnCount ?? section.layout.columnCount;
+  assertLocalColumnWidths(op.columnWidths, columnCount);
+  if (op.columnWidths && section.children.length < columnCount) {
+    // Rendering caps the number of independent columns at the number of children.
+    throw new Error(tv("schema.localColumnChildren", { p0: columnCount }));
+  }
   const columnGapMm = op.columnGapMm ?? section.layout.columnGapMm ?? currentLayout.flow.columnGapMm;
   assertValidColumnLayout(normalizePageLayout({
     ...currentLayout,
@@ -657,6 +676,7 @@ function applyUpdateLayoutSection(
         ...block.layout,
         ...(op.columnCount === undefined ? {} : { columnCount: op.columnCount }),
         ...(op.columnGapMm === undefined ? {} : { columnGapMm: op.columnGapMm }),
+        ...(op.columnWidths === undefined ? {} : { columnWidths: [...op.columnWidths] }),
       },
     };
   });

@@ -221,7 +221,7 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
   },
   preview: {
     usage: "node sigma.cjs preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>]",
-    summary: "call --dry-run --draft-out で保存した下書きを、共有先へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG に出力します。--inspect は出力先なしで単独実行でき、ページ基準 CSS px の実測矩形・段組・図形のアンカー・検査結果を返します。--ignore-overlap は承認済みの1組だけ重なり指摘から除外します。見た目は必ず目視で確認してください。SIGINT・SIGTERM で止めると、その実行の出力を片付けて INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。SIGINT・SIGTERM で止めると、その実行の出力を片付けて INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
+    summary: "call --dry-run --draft-out で保存した下書きを、共有先へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG に出力します。--inspect は出力先なしで単独実行でき、ページ基準 CSS px の実測矩形・段組・図形のアンカー・検査結果を返します。--ignore-overlap は承認済みの1組だけ重なり指摘から除外します。見た目は必ず目視で確認してください。SIGINT・SIGTERM で止めると、その実行の出力を片付けて INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
     examples: [
       "node sigma.cjs preview draft.json --pdf preview.pdf --png-dir ./pages",
       "node sigma.cjs preview draft.json --inspect",

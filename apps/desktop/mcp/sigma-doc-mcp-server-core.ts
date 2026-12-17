@@ -131,6 +131,7 @@ import {
 import {
   createAiEditSessionDocumentDraft,
   EditableBlockSchema,
+  LocalColumnWidthsSchema,
   MAX_AI_OVERLAY_ASSET_BYTES,
   MAX_AI_OVERLAY_ASSET_PIXELS,
   PageRunningPatchFields,
@@ -925,7 +926,8 @@ const UpdateColumnLayoutInputSchema = z.discriminatedUnion("scope", [
     ...ColumnLayoutCommonInputShape,
     scope: z.literal("blocks"),
     blockIds: z.array(z.string().min(1)).min(1),
-    columnCount: z.number().int().min(1).max(4),
+    columnCount: z.number().int().min(2).max(4),
+    columnWidths: LocalColumnWidthsSchema.optional(),
     columnGapMm: z.number().nonnegative().optional(),
   }).strict(),
   z.object({
@@ -934,13 +936,13 @@ const UpdateColumnLayoutInputSchema = z.discriminatedUnion("scope", [
     sectionId: z.string().min(1),
     columnCount: z.number().int().min(1).max(4).optional(),
     columnGapMm: z.number().nonnegative().optional(),
+    columnWidths: LocalColumnWidthsSchema.optional(),
     unwrap: z.boolean().optional(),
   }).strict(),
 ]);
-// registerTool needs a top-level raw shape so MCP clients see the shared properties directly.
-// The handler parses that payload with the discriminated union above to enforce scope-specific
-// required/forbidden fields.
-const UpdateColumnLayoutInputShape = {
+// Keep the flat schema for MCP clients, but reject unknown keys before the SDK can
+// strip them. The handler checks scope-specific requirements with the union above.
+const UpdateColumnLayoutToolSchema = z.object({
   ...ColumnLayoutCommonInputShape,
   scope: z.enum(["document", "blocks", "section"]).describe(
     "document=文書全体、blocks=連続ブロックを新規layoutSectionで囲む、section=既存layoutSectionを更新または解除。",
@@ -949,8 +951,11 @@ const UpdateColumnLayoutInputShape = {
   sectionId: z.string().min(1).optional(),
   columnCount: z.number().int().min(1).max(4).optional(),
   columnGapMm: z.number().nonnegative().optional(),
+  columnWidths: LocalColumnWidthsSchema.optional().describe(
+    "blocks・section専用。左から各段に1つずつ正の比率（例: [3000,7000]）。段間を除いた幅に適用。sectionでは幅だけ変更できます。",
+  ),
   unwrap: z.boolean().optional(),
-} as const;
+}).strict();
 
 // Phase 1: Agentic RAG。書き込み系ツール呼び出し時に、この編集が参照した過去教材
 // (search_library等で見つけたfileId)・素材・Webページを任意で添える。デスクトップUIに
@@ -4591,8 +4596,8 @@ registerTool(
   {
     title: "段組みを変更",
     description:
-      "教材全体または連続した本文ブロックの段組みを変更します。scope:documentはページ全体(expectedRevision完全一致)、scope:blocksは指定ブロックを新しいlayoutSectionで囲み、scope:sectionは既存layoutSectionを部分更新します。scope:blocksは問題のsolutionエリアやboxBlock内の段落も対象にできます。本文直下の連続する問題を文書順に段数と同じ数だけ指定すると、問題IDを保ったまま1段に1問ずつ左から並びます。独立した複数段のlayoutSectionではlayout.columnStartIdsが各段の先頭を決めます。保存後に確認し、必要ならedit_textのreplace_structureで段組み全体を読み直して変更してください。箱・引用・問題エリアの中のブロックのpagination.breakはその位置で改ページ(段組みのページでは改段)し、箱や引用はそこで分割されて次のページへ続きます。ローカル段組みの解除はscope:section + unwrap:trueだけを指定します(columnCount:1は1段のsectionとして保持)。実行前にget_document_outlineで現在の段組みとIDを確認してください。",
-    inputSchema: UpdateColumnLayoutInputShape,
+      "教材全体または連続した本文ブロックの段組みを変更します。scope:documentはページ全体(expectedRevision完全一致)、scope:blocksは指定ブロックを新しいlayoutSectionで囲み、scope:sectionは既存layoutSectionを部分更新します。局所段組みの幅はcolumnWidthsを使い、幅だけの変更では各段の先頭と罫線を保ちます。scope:blocksは問題のsolutionエリアやboxBlock内の段落も対象にできます。本文直下の連続する問題を文書順に段数と同じ数だけ指定すると、問題IDを保ったまま1段に1問ずつ左から並びます。独立した複数段のlayoutSectionではlayout.columnStartIdsが各段の先頭を決めます。保存後に確認し、必要ならedit_textのreplace_structureで段組み全体を読み直して変更してください。箱・引用・問題エリアの中のブロックのpagination.breakはその位置で改ページ(段組みのページでは改段)し、箱や引用はそこで分割されて次のページへ続きます。ローカル段組みの解除はscope:section + unwrap:trueだけを指定します(columnCount:1は1段のsectionとして保持)。実行前にget_document_outlineで現在の段組みとIDを確認してください。",
+    inputSchema: UpdateColumnLayoutToolSchema,
   },
   async (rawArgs) => withToolErrorHandling(async () => {
     const args = UpdateColumnLayoutInputSchema.parse(rawArgs);
@@ -4625,6 +4630,7 @@ registerTool(
           summary: `${args.blockIds.length}件のブロックを${args.columnCount}段組みにしました。`,
           blockIds: args.blockIds,
           columnCount: args.columnCount,
+          ...(args.columnWidths === undefined ? {} : { columnWidths: args.columnWidths }),
           ...(args.columnGapMm === undefined ? {} : { columnGapMm: args.columnGapMm }),
         }),
       }, renderVisualPreviewDeps, storeContext.store);
@@ -4642,6 +4648,7 @@ registerTool(
         sectionId: args.sectionId,
         ...(args.columnCount === undefined ? {} : { columnCount: args.columnCount }),
         ...(args.columnGapMm === undefined ? {} : { columnGapMm: args.columnGapMm }),
+        ...(args.columnWidths === undefined ? {} : { columnWidths: args.columnWidths }),
         ...(args.unwrap === undefined ? {} : { unwrap: args.unwrap }),
       }),
     }, renderVisualPreviewDeps, storeContext.store);

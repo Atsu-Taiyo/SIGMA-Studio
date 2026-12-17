@@ -135,6 +135,7 @@ export function createLayoutSection(
   children: LayoutSectionChildBlock[],
   columnCount = 2,
   columnGapMm = 8,
+  columnWidths?: readonly number[],
 ): LayoutSectionNode {
   const count = Math.min(4, Math.max(1, Math.floor(columnCount)));
   const content = children.length > 0 ? [...children] : [createParagraph("")];
@@ -149,7 +150,7 @@ export function createLayoutSection(
       columnCount: count,
       columnGapMm: Math.max(0, columnGapMm),
       columnStartIds,
-      columnWidths: Array.from({ length: count }, () => 1),
+      columnWidths: columnWidths ? [...columnWidths] : Array.from({ length: count }, () => 1),
     },
     children: content,
   };
@@ -591,13 +592,17 @@ export function wrapTextFlowBlockInLayoutSection(
   return wrapTextFlowBlocksInLayoutSection(document, [blockId], columnCount);
 }
 
+type LayoutSectionFactory = (children: LayoutSectionChildBlock[]) => LayoutSectionNode;
+
 export function wrapTextFlowBlocksInLayoutSection(
   document: SigmaDocument,
   blockIds: readonly string[],
   columnCount = 2,
   columnGapMm = document.pageLayout?.flow.columnGapMm ?? 8,
+  columnWidths?: readonly number[],
 ): SigmaDocument {
-  const result = wrapBlocksInLayoutSectionInContent(document.content, blockIds, columnCount, columnGapMm);
+  const wrap: LayoutSectionFactory = children => createLayoutSection(children, columnCount, columnGapMm, columnWidths);
+  const result = wrapBlocksInLayoutSectionInContent(document.content, blockIds, wrap);
   if (!result.changed) {
     return document;
   }
@@ -776,8 +781,7 @@ function problemColumn(blocks: SigmaBlock[], id = createId("problem_column")): B
 function wrapBlocksInLayoutSectionInContent(
   blocks: SigmaBlock[],
   blockIds: readonly string[],
-  columnCount: number,
-  columnGapMm: number,
+  wrap: LayoutSectionFactory,
 ): { blocks: SigmaBlock[]; changed: boolean } {
   if (blockIds.length === columnCount && columnCount >= 2 && columnCount <= 4) {
     const range = problemColumnRange(blocks, blockIds[0], blockIds[columnCount - 1]);
@@ -794,7 +798,7 @@ function wrapBlocksInLayoutSectionInContent(
     return {
       blocks: [
         ...blocks.slice(0, contiguous.start),
-        createLayoutSection(contiguous.children, columnCount, columnGapMm),
+        wrap(contiguous.children),
         ...blocks.slice(contiguous.end),
       ],
       changed: true,
@@ -804,7 +808,7 @@ function wrapBlocksInLayoutSectionInContent(
   let changed = false;
   const nextBlocks = blocks.map((block) => {
     if (!changed && block.type === "problem") {
-      const result = wrapBlocksInLayoutSectionInProblemAreaBlocks(block.solution, blockIds, columnCount, columnGapMm);
+      const result = wrapBlocksInLayoutSectionInProblemAreaBlocks(block.solution, blockIds, wrap);
       if (result.changed) {
         changed = true;
         return { ...block, solution: result.blocks };
@@ -812,7 +816,7 @@ function wrapBlocksInLayoutSectionInContent(
     }
 
     if (!changed && block.type === "boxBlock") {
-      const result = wrapBlocksInLayoutSectionInBoxChildren(block.blocks, blockIds, columnCount, columnGapMm);
+      const result = wrapBlocksInLayoutSectionInBoxChildren(block.blocks, blockIds, wrap);
       if (result.changed) {
         changed = true;
         return { ...block, blocks: result.blocks };
@@ -820,7 +824,7 @@ function wrapBlocksInLayoutSectionInContent(
     }
 
     if (!changed && block.type === "layoutSection") {
-      const result = wrapBlocksInLayoutSectionInLayoutChildren(block.children, blockIds, columnCount, columnGapMm);
+      const result = wrapBlocksInLayoutSectionInLayoutChildren(block.children, blockIds, wrap);
       if (result.changed) {
         changed = true;
         return { ...block, children: result.blocks };
@@ -836,8 +840,7 @@ function wrapBlocksInLayoutSectionInContent(
 function wrapBlocksInLayoutSectionInProblemAreaBlocks(
   blocks: ProblemAreaBlock[],
   blockIds: readonly string[],
-  columnCount: number,
-  columnGapMm: number,
+  wrap: LayoutSectionFactory,
 ): { blocks: ProblemAreaBlock[]; changed: boolean } {
   const blockIdSet = new Set(blockIds);
   const contiguous = findContiguousLayoutSectionChildSelection(blocks, blockIdSet);
@@ -845,7 +848,7 @@ function wrapBlocksInLayoutSectionInProblemAreaBlocks(
     return {
       blocks: [
         ...blocks.slice(0, contiguous.start),
-        createLayoutSection(contiguous.children, columnCount, columnGapMm),
+        wrap(contiguous.children),
         ...blocks.slice(contiguous.end),
       ],
       changed: true,
@@ -855,7 +858,7 @@ function wrapBlocksInLayoutSectionInProblemAreaBlocks(
   let changed = false;
   const nextBlocks = blocks.map((block) => {
     if (!changed && block.type === "layoutSection") {
-      const result = wrapBlocksInLayoutSectionInLayoutChildren(block.children, blockIds, columnCount, columnGapMm);
+      const result = wrapBlocksInLayoutSectionInLayoutChildren(block.children, blockIds, wrap);
       if (result.changed) {
         changed = true;
         return { ...block, children: result.blocks };
@@ -870,8 +873,7 @@ function wrapBlocksInLayoutSectionInProblemAreaBlocks(
 function wrapBlocksInLayoutSectionInBoxChildren(
   blocks: BoxBlockChildBlock[],
   blockIds: readonly string[],
-  columnCount: number,
-  columnGapMm: number,
+  wrap: LayoutSectionFactory,
 ): { blocks: BoxBlockChildBlock[]; changed: boolean } {
   const blockIdSet = new Set(blockIds);
   const contiguous = findContiguousLayoutSectionChildSelection(blocks, blockIdSet);
@@ -879,7 +881,7 @@ function wrapBlocksInLayoutSectionInBoxChildren(
     return {
       blocks: [
         ...blocks.slice(0, contiguous.start),
-        createLayoutSection(contiguous.children, columnCount, columnGapMm),
+        wrap(contiguous.children),
         ...blocks.slice(contiguous.end),
       ],
       changed: true,
@@ -889,7 +891,7 @@ function wrapBlocksInLayoutSectionInBoxChildren(
   let changed = false;
   const nextBlocks = blocks.map((block) => {
     if (!changed && block.type === "layoutSection") {
-      const result = wrapBlocksInLayoutSectionInLayoutChildren(block.children, blockIds, columnCount, columnGapMm);
+      const result = wrapBlocksInLayoutSectionInLayoutChildren(block.children, blockIds, wrap);
       if (result.changed) {
         changed = true;
         return { ...block, children: result.blocks };
@@ -897,7 +899,7 @@ function wrapBlocksInLayoutSectionInBoxChildren(
     }
 
     if (!changed && block.type === "boxBlock") {
-      const result = wrapBlocksInLayoutSectionInBoxChildren(block.blocks, blockIds, columnCount, columnGapMm);
+      const result = wrapBlocksInLayoutSectionInBoxChildren(block.blocks, blockIds, wrap);
       if (result.changed) {
         changed = true;
         return { ...block, blocks: result.blocks };
@@ -913,13 +915,12 @@ function wrapBlocksInLayoutSectionInBoxChildren(
 function wrapBlocksInLayoutSectionInLayoutChildren(
   blocks: LayoutSectionChildBlock[],
   blockIds: readonly string[],
-  columnCount: number,
-  columnGapMm: number,
+  wrap: LayoutSectionFactory,
 ): { blocks: LayoutSectionChildBlock[]; changed: boolean } {
   let changed = false;
   const nextBlocks = blocks.map((block) => {
     if (!changed && block.type === "boxBlock") {
-      const result = wrapBlocksInLayoutSectionInBoxChildren(block.blocks, blockIds, columnCount, columnGapMm);
+      const result = wrapBlocksInLayoutSectionInBoxChildren(block.blocks, blockIds, wrap);
       if (result.changed) {
         changed = true;
         return { ...block, blocks: result.blocks };
