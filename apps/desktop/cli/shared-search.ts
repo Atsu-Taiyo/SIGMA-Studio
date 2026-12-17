@@ -121,8 +121,6 @@ function folderScopeIds(folders: readonly FolderMetadata[], rootId: string, recu
 
 /** Use the same readable catalog as search, without requesting document snapshots. */
 export async function listSharedFolder(library: SharedLibrary, folder: string, workspace: string | undefined, recursive: boolean) {
-  optionalId(folder, "--folder");
-  optionalId(workspace, "--workspace");
   return library.run(async () => {
     const overview = await library.overview(workspace);
     const selected = overview.folders.find((item) => item.id === folder);

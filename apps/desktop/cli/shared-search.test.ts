@@ -570,3 +570,22 @@ it("lists only the selected readable folder by ID without reading bodies", async
   expect(await list("--limit", "1")).toMatchObject({ output: { error: { code: "INVALID_INPUT" } } });
   expect(snapshotRequests).toEqual([]);
 });
+
+it("rejects ambiguous folder listing arguments before opening the catalog", async () => {
+  for (const [args, message] of [
+    [["--folder", " "], "--folder にフォルダ ID を指定してください。"],
+    [["--folder", "d", "--workspace", " "], "--workspace にワークスペース ID を指定してください。"],
+    [["--folder", "d", "extra"], "使い方: node sigma.cjs list [--workspace <id>] [--folder <id> [--recursive]]"],
+    [["--folder", "d", "--full"], "list では --full を使えません。"],
+    [["--folder=d", "--folder", "other"], "--folder は一度だけ指定してください。"],
+    [["--folder", "d", "--workspace", "a", "--workspace=b"], "--workspace は一度だけ指定してください。"],
+    [["--recursive"], "--recursive は --folder と一緒に指定してください。"],
+  ] as const) {
+    expect(await sigma("list", ...args)).toMatchObject({
+      exitCode: 1,
+      output: { ok: false, error: { code: "INVALID_INPUT", message, nextAction: expect.stringContaining("node sigma.cjs help list") } },
+    });
+  }
+  expect(catalogRequests).toBe(0);
+  expect(snapshotRequests).toEqual([]);
+});

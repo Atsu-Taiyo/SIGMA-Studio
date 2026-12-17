@@ -367,6 +367,9 @@ const SEARCH_OPTION_NAMES = new Set([
   "help", "version", "profile", "state-dir", "workspace", "folder", "recursive",
   "scope", "limit", "cursor", "exclude-file-id", "progress",
 ]);
+const LIST_FOLDER_OPTION_NAMES = new Set([
+  "help", "version", "profile", "state-dir", "workspace", "folder", "recursive",
+]);
 const SEARCH_PAGING_OPTION_NAMES = ["folder", "limit", "cursor", "exclude-file-id", "progress"] as const;
 const LOCAL_SEARCH_OPTION_NAMES = ["recursive", "scope"] as const;
 
@@ -397,12 +400,15 @@ export function isMcpCommand(argv: readonly string[]): boolean {
 export async function runSigma(argv: string[], setOutputRedactor?: (redact: AgentSecretRedactor) => void): Promise<CliResult | undefined> {
   let values: ReturnType<typeof parseArgs<{ options: typeof SIGMA_CLI_OPTIONS; allowPositionals: true }>>["values"];
   let positionals: string[];
+  let optionNames: string[];
   try {
     const parsed = parseArgs({
       args: argv[0] === "--" ? argv.slice(1) : argv,
       allowPositionals: true,
       options: SIGMA_CLI_OPTIONS,
+      tokens: true,
     });
+    optionNames = parsed.tokens.flatMap((token) => token.kind === "option" ? [token.name] : []);
     values = parsed.values;
     positionals = parsed.positionals;
   } catch (error) {
@@ -423,6 +429,25 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
   if (values.version) return ok({ version });
   if (command === "help") return helpResponse(version, argument);
   if (values.help || !command) return helpResponse(version, command);
+
+  const folderList = command === "list" && (values.folder !== undefined || values.recursive === true);
+  if (folderList) {
+    const invalidList = (message: string) => failed("INVALID_INPUT", message, {
+      nextAction: "`node sigma.cjs help list` で実行例とオプションを確認してください。",
+    });
+    if (positionals.length !== 1) return invalidList(`使い方: ${COMMAND_HELP.list.usage}`);
+    const seen = new Set<string>();
+    for (const name of optionNames) {
+      if (!LIST_FOLDER_OPTION_NAMES.has(name)) return invalidList(`list では --${name} を使えません。`);
+      if (seen.has(name)) return invalidList(`--${name} は一度だけ指定してください。`);
+      seen.add(name);
+    }
+    if (values.folder === undefined) return invalidList("--recursive は --folder と一緒に指定してください。");
+    if (!values.folder.trim()) return invalidList("--folder にフォルダ ID を指定してください。");
+    if (values.workspace !== undefined && !values.workspace.trim()) {
+      return invalidList("--workspace にワークスペース ID を指定してください。");
+    }
+  }
 
   if (values.inspect !== undefined && command !== "preview" && command !== "call") {
     return failed("INVALID_INPUT", "--inspect は preview または call でのみ使えます。");
@@ -463,12 +488,8 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
         nextAction: "`node sigma.cjs help search` で利用できるオプションを確認してください。",
       });
     }
-  } else if (command !== "local") {
-    if (command === "list" && values.recursive && values.folder === undefined) {
-      return failed("INVALID_INPUT", "--recursive は --folder と一緒に指定してください。");
-    }
+  } else if (command !== "local" && !folderList) {
     for (const name of [...SEARCH_PAGING_OPTION_NAMES, ...LOCAL_SEARCH_OPTION_NAMES]) {
-      if (command === "list" && (name === "folder" || name === "recursive")) continue;
       if (values[name] !== undefined) {
         return failed("INVALID_INPUT", `--${name} は search でのみ使えます。`, {
           nextAction: "`node sigma.cjs --help` で利用できるコマンドとオプションを確認してください。",
@@ -644,8 +665,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
   delete process.env[SIGMA_STUDIO_EXTERNAL_AGENT_ENV];
 
   const library = new SharedLibrary(userDataDir, agent);
-  if (command === "list" && values.folder !== undefined) {
-    if (positionals.length !== 1) return usage(COMMAND_HELP.list.usage, "list");
+  if (folderList && values.folder !== undefined) {
     try {
       const overview = await listSharedFolder(library, values.folder, values.workspace, values.recursive === true);
       return ok({ data: { overview: { state: "ready", overview } } });
