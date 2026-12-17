@@ -18,8 +18,11 @@ const FORMULAS = {
   "tall brackets": String.raw`\left\{\dfrac{1}{x}\right\}`,
   "a formula drawn by KaTeX": String.raw`1,2,\dots,\dfrac{1}{g}`,
 };
-/** 箱の左右に字が少し出る式。 */
-const SIDE_FORMULAS = [String.raw`\vec{b}`, String.raw`\overrightarrow{AB}`, "f", "y_g"];
+/**
+ * 箱の左右に字が少し出る式。リストでは項目の先頭にも置くので、行の左端 (番号のすぐ右) で式の左の字が欠けないことも
+ * 測る (`j`・`\jmath`・`\mathit{f}` は字の左端が箱の左へ出る)。
+ */
+const SIDE_FORMULAS = [String.raw`\vec{b}`, String.raw`\overrightarrow{AB}`, "f", "y_g", "j", String.raw`\jmath`, String.raw`\mathit{f}`];
 const LONG_FORMULA = Array.from({ length: 12 }, (_, index) => String.raw`\sqrt{\dfrac{x}{${index + 1}}}`).join("+");
 const PAGE_WIDTH = 480;
 

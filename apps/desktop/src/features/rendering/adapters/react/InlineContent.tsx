@@ -253,7 +253,7 @@ function renderRichTextDomNode(node: RichTextDomNode, options: RenderInlineConte
     );
   }
 
-  const Tag = node.tag as "em" | "span" | "strong" | "u";
+  const Tag = node.tag as "em" | "span" | "strong" | "u" | "wbr";
   const style = options.selfContained
     ? mergeStyles(node.selfContainedStyle, node.style)
     : node.style;
@@ -264,7 +264,8 @@ function renderRichTextDomNode(node: RichTextDomNode, options: RenderInlineConte
       style={toReactStyle(style)}
       {...node.attrs}
     >
-      {node.children.map((child) => renderRichTextDomNode(child, options))}
+      {/* 空要素 (`<wbr>`) に子を渡すと React が拒む。 */}
+      {node.children.length > 0 ? node.children.map((child) => renderRichTextDomNode(child, options)) : undefined}
     </Tag>
   );
 }

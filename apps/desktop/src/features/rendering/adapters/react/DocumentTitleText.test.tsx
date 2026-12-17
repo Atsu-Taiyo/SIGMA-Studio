@@ -52,7 +52,7 @@ describe("DocumentTitleText", () => {
     const html = renderToStaticMarkup(<DocumentTitleText title="範囲は $a < b$" />);
 
     expect(html).toContain("math-preview-inline");
-    expect(html).not.toMatch(/<(?!\/?(?:span|svg|path|line|br)[\s/>])[a-zA-Z]/);
+    expect(html).not.toMatch(/<(?!\/?(?:span|svg|path|line|br|wbr)[\s/>])[a-zA-Z]/);
   });
 
   it("HTML を含むタイトルを描いても実行可能な要素を出さない", () => {

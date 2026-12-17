@@ -295,6 +295,11 @@ function normalizeNode(node: DomLikeNode): NormalizedNode[] {
     return node.textContent ? [{ text: node.textContent }] : [];
   }
   const element = node as Required<DomLikeNode>;
+  // 静的レンダラだけが文の後の数式の前に置く折り返しの印 (`mathBreakOpportunity`)。Chromium (アプリ) では
+  // 折り返す場所が変わらない (Firefox でだけ効く) ので、Tiptap 側に無くても可視範囲化で本文は動かない。
+  if (element.tagName.toLowerCase() === "wbr") {
+    return [];
+  }
   const children = Array.from(element.childNodes).flatMap((child) => normalizeNode(child));
   const attrs: Record<string, string> = {};
   let style: Record<string, string> | undefined;

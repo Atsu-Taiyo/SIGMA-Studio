@@ -2507,11 +2507,17 @@ u:has(.math-preview) .inline-math-node {
 
 /* リストは式だけを送る (リストごと送ると左の番号が切れる)。 */
 .sigma-doc-flow .print-list {
+  --math-ink-room: 0.3em;
   contain: layout;
   overflow-wrap: anywhere;
 }
 
+/* 式の中身 (`.math-preview`) は字の欠けを防ぐために四方へ余白を取り、外枠より左へ出して描く。左へ出すのは
+   外枠の位置をずらして行う。中身の負の margin で出すと、WebKit は項目の先頭の式に番号を寄せて置く
+   (外側の番号を、行の最初の箱の margin の端に合わせるため。約 5px)。ずらしても行の中の並びは変わらない。 */
 .sigma-doc-flow .print-list .inline-math-node {
+  position: relative;
+  inset-inline-start: calc(-1 * var(--math-ink-room));
   display: inline-flex;
   min-width: 0;
 }
@@ -2525,9 +2531,9 @@ u:has(.math-preview) .inline-math-node {
 }
 
 .sigma-doc-flow .print-list .math-preview {
-  --math-ink-room: 0.3em;
   overflow: auto hidden;
-  margin: calc(-1 * var(--math-ink-room));
+  margin-block: calc(-1 * var(--math-ink-room));
+  margin-inline-end: calc(-1 * var(--math-ink-room) - var(--math-ink-room));
   padding: var(--math-ink-room);
 }
 
