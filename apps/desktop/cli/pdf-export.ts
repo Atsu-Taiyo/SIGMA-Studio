@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { copyFile, link, lstat, mkdir, mkdtemp, open, readFile, readdir, rename, rm, rmdir, stat, writeFile, type FileHandle } from "node:fs/promises";
 import os from "node:os";
@@ -43,6 +44,7 @@ export type PrintOutputProfile = "teacher" | "student" | "answerBook";
 
 export interface PdfExportRequest {
   output: string;
+  noClobber?: boolean;
   locale: AppLocale;
   profile?: PrintOutputProfile;
   /** Reads the material, once the output path is known to be usable. */
@@ -75,6 +77,7 @@ export function shortAnswerReport(document: SigmaDocument, profile: PrintOutputP
 
 export interface PdfExportResult extends FontReport, ShortAnswerReport {
   file: string;
+  sha256: string;
   pageCount: number;
   pageWidthMm: number;
   pageHeightMm: number;
@@ -89,6 +92,7 @@ export interface DocumentPreviewRequest {
   compareDir?: string;
   flowWidth?: number;
   pdfPath?: string;
+  noClobber?: boolean;
   pngDir?: string;
   locale: AppLocale;
   profile?: PrintOutputProfile;
@@ -103,6 +107,7 @@ export interface DocumentPreviewResult extends FontReport, ShortAnswerReport {
   pageWidthMm: number;
   pageHeightMm: number;
   pdf?: string;
+  sha256?: string;
   bytes?: number;
   pngDir?: string;
   pngFiles?: string[];
@@ -123,12 +128,14 @@ export function drawingReport({ warnings, missingGlyphs, fontFallbacks }: FontRe
 export async function exportPdf(request: PdfExportRequest): Promise<PdfExportResult> {
   const result = await renderDocumentPreview({
     pdfPath: request.output,
+    noClobber: request.noClobber,
     locale: request.locale,
     profile: request.profile,
     load: request.load,
   });
   return {
     file: result.pdf!,
+    sha256: result.sha256!,
     pageCount: result.pageCount,
     pageWidthMm: result.pageWidthMm,
     pageHeightMm: result.pageHeightMm,
@@ -148,7 +155,7 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
   if (!request.pdfPath && !request.pngDir && !request.inspect) {
     throw new AgentCliError("INVALID_OUTPUT", "--pdf または --png-dir の少なくとも一方を指定してください。");
   }
-  const output = request.pdfPath ? await outputPath(request.pdfPath) : undefined;
+  const output = request.pdfPath ? await outputPath(request.pdfPath, request.noClobber) : undefined;
   const pngDirectory = request.pngDir ? await preparePngDirectory(request.pngDir) : undefined;
   const previous = request.compareDir ? await previousPages(request.compareDir) : undefined;
   const material = await request.load();
@@ -225,10 +232,10 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
         : undefined;
       signal.throwIfAborted();
 
-      // The PDF is written into a folder of this run's own before the page images go out, and renamed into
+      // The PDF is written into a folder of this run's own before the page images go out, and published in
       // place only after they are published: a PDF that cannot be saved, or a signal before then, takes
       // back this export's images, so the same command can run again.
-      const pdfStage = output && pdf ? await stagePdf(output, pdf) : undefined;
+      const pdfStage = output && pdf ? await stagePdf(output, pdf, request.noClobber) : undefined;
       try {
         signal.throwIfAborted();
         const commitPdf = async () => {
@@ -254,7 +261,7 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
           ...(previous ? { removedPages: [...previous.keys()].filter(n => n > expectation.pageCount).sort((a, b) => a - b) } : {}),
           pageWidthMm: expectation.pageWidthMm,
           pageHeightMm: expectation.pageHeightMm,
-          ...(output && pdf ? { pdf: output, bytes: pdf.length } : {}),
+          ...(output && pdf ? { pdf: output, bytes: pdf.length, sha256: createHash("sha256").update(pdf).digest("hex") } : {}),
           ...(pngDirectory ? { pngDir: pngDirectory, pngFiles } : {}),
         };
       } finally {
@@ -289,6 +296,11 @@ function pdfNotWritten(output: string, error: unknown): AgentCliError {
   return new AgentCliError("INVALID_OUTPUT", `PDF を書き込めませんでした: ${output}（${(error as NodeJS.ErrnoException).code ?? "UNKNOWN"}）`);
 }
 
+function pdfAlreadyExists(output: string): AgentCliError {
+  return new AgentCliError("ALREADY_EXISTS", `--no-clobber: 保存先がすでにあります: ${output}`,
+    "出力プロファイルごとに別のファイル名を指定してください。上書きする場合だけ --no-clobber を --overwrite に替えてください。");
+}
+
 interface PdfStage {
   /** Puts the PDF in place of the output. */
   commit(): Promise<void>;
@@ -300,7 +312,7 @@ interface PdfStage {
  * Writes the PDF under a short name in a folder of this run's own next to the output (`mkdtemp`), so it
  * never meets a file already there, nor makes the output's name longer.
  */
-async function stagePdf(output: string, pdf: Uint8Array): Promise<PdfStage> {
+export async function stagePdf(output: string, pdf: Uint8Array, noClobber = false): Promise<PdfStage> {
   let folder: string | undefined;
   try {
     folder = await mkdtemp(path.join(path.dirname(output), PENDING_OUTPUT_PREFIX));
@@ -308,7 +320,17 @@ async function stagePdf(output: string, pdf: Uint8Array): Promise<PdfStage> {
     await writeFile(file, pdf, { mode: 0o644 });
     const staged = folder;
     return {
-      commit: () => rename(file, output).catch((error: unknown) => { throw pdfNotWritten(output, error); }),
+      commit: async () => {
+        try {
+          // Another job may have published after the preflight. Link the complete file
+          // exclusively; never fall back to replacement or exposing a partial copy.
+          if (noClobber) await link(file, output);
+          else await rename(file, output);
+        } catch (error) {
+          if (noClobber && (error as NodeJS.ErrnoException).code === "EEXIST") throw pdfAlreadyExists(output);
+          throw pdfNotWritten(output, error);
+        }
+      },
       discard: () => rm(staged, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }),
     };
   } catch (error) {
@@ -346,7 +368,7 @@ export async function preparePngDirectory(directory: string): Promise<string> {
  * linked in without replacing a file of the same name. Comparisons can have no page names in common,
  * so lock the folder from the final check through commit or rollback.
  * `commit` finishes the rest of the export once the pages are out
- * (the PDF's rename). A failed export, `commit` included, takes back what it published and the folder it
+ * (the PDF's publication). A failed export, `commit` included, takes back what it published and the folder it
  * created, so the same command can run again.
  */
 export async function writePngPages(
@@ -563,13 +585,22 @@ async function captureSettledPagePngs(
   }, commit);
 }
 
-async function outputPath(file: string): Promise<string> {
+async function outputPath(file: string, noClobber = false): Promise<string> {
   const resolved = path.resolve(file);
   if (path.extname(resolved).toLowerCase() !== ".pdf") {
     throw new AgentCliError("INVALID_OUTPUT", "出力先には .pdf で終わるファイル名を指定してください。");
   }
   const directory = await stat(path.dirname(resolved)).catch(() => null);
   if (!directory?.isDirectory()) throw new AgentCliError("INVALID_OUTPUT", `出力先のフォルダがありません: ${path.dirname(resolved)}`);
+  if (noClobber) {
+    // A dangling symlink is an occupied name too. Refuse before loading the document or launching Chromium.
+    const entry = await lstat(resolved).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw pdfNotWritten(resolved, error);
+    });
+    if (entry) throw pdfAlreadyExists(resolved);
+    return resolved;
+  }
   const existing = await stat(resolved).catch(() => null);
   if (existing && !existing.isFile()) throw new AgentCliError("INVALID_OUTPUT", `出力先がファイルではありません: ${resolved}`);
   return resolved;

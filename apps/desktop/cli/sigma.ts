@@ -74,8 +74,8 @@ const commands = [
   "call <tool> [--input <json> | --input-file <path>] [--dry-run] [--draft-out <file>] [--yes] [--inspect] [--ignore-overlap <id1,id2>]",
   "operations [id]",
   "resume <id> --yes",
-  "preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>]",
-  "pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook]",
+  "preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>]",
+  "pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite]",
   "mcp [--yes]",
 ];
 
@@ -220,8 +220,8 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
     examples: ["node sigma.cjs operations <operationId>", "node sigma.cjs resume <operationId> --yes"],
   },
   preview: {
-    usage: "node sigma.cjs preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>]",
-    summary: "call --dry-run --draft-out で保存した下書きを、共有先へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG に出力します。--inspect は出力先なしで単独実行でき、ページ基準 CSS px の実測矩形・段組・図形のアンカー・検査結果を返します。--ignore-overlap は承認済みの1組だけ重なり指摘から除外します。見た目は必ず目視で確認してください。SIGINT・SIGTERM で止めると、その実行の出力を片付けて INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
+    usage: "node sigma.cjs preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>]",
+    summary: "call --dry-run --draft-out で保存した下書きを、共有先へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG に出力します。--inspect は出力先なしで単独実行でき、ページ基準 CSS px の実測矩形・段組・図形のアンカー・検査結果を返します。--ignore-overlap は承認済みの1組だけ重なり指摘から除外します。見た目は必ず目視で確認してください。SIGINT・SIGTERM で止めると、その実行の出力を片付けて INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。SIGINT・SIGTERM で止めると、その実行の出力を片付けて INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
     examples: [
       "node sigma.cjs preview draft.json --pdf preview.pdf --png-dir ./pages",
       "node sigma.cjs preview draft.json --inspect",
@@ -229,8 +229,8 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
     ],
   },
   pdf: {
-    usage: "node sigma.cjs pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook]",
-    summary: "共有教材をアプリの「PDF を書き出し」と同じ紙面で PDF ファイルへ書き出します。SIGINT・SIGTERM で止めると、元のファイルを残して INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
+    usage: "node sigma.cjs pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite]",
+    summary: "共有教材をアプリの「PDF を書き出し」と同じ紙面で PDF ファイルへ書き出します。--no-clobber は同名のファイルを保護します。既定は上書きです。SIGINT・SIGTERM で止めると、元のファイルを残して INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
     examples: ["node sigma.cjs pdf <fileId> ./教材.pdf"],
   },
   mcp: {
@@ -384,6 +384,8 @@ const SIGMA_CLI_OPTIONS = {
   "allow-stale": { type: "boolean" },
   inspect: { type: "boolean" },
   "ignore-overlap": { type: "string" },
+  "no-clobber": { type: "boolean" },
+  overwrite: { type: "boolean" },
   json: { type: "boolean" },
   "non-interactive": { type: "boolean" },
   "chromium-only": { type: "boolean" },
@@ -588,6 +590,14 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     }
   }
 
+  if (values["no-clobber"] || values.overwrite) {
+    if (values["no-clobber"] && values.overwrite) return failed("INVALID_INPUT", "--no-clobber と --overwrite は同時に指定できません。");
+    const verb = command === "local" ? argument : command;
+    const tool = command === "local" ? positionals[3] : argument;
+    if (verb !== "pdf" && !(verb === "preview" && values.pdf) && !(verb === "call" && tool === "export_pdf")) {
+      return failed("INVALID_INPUT", "--no-clobber と --overwrite は PDF の保存先を指定するときだけ使えます。");
+    }
+  }
   if (values.profile !== undefined && !values.profile.trim()) {
     return failed("INVALID_INPUT", "--profile に値を指定してください。");
   }
@@ -849,7 +859,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
 
   if (command === "preview") {
     if (!argument || positionals.length !== 2) {
-      return usage("preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>]", "preview");
+      return usage("preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>]", "preview");
     }
     const outputProfile = parseOutputProfile(values["output-profile"]);
     if (!outputProfile) {
@@ -880,6 +890,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
       const result = await renderDocumentPreview({
         inspect,
         pdfPath: values.pdf,
+        noClobber: values["no-clobber"],
         pngDir: values["png-dir"],
         locale,
         profile: outputProfile,
@@ -923,7 +934,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     instructions: "Sigma Studio の共同編集サーバーにある共有教材を扱います。書き込みツールは変更を共同編集サーバーに反映します。",
     confirmDestructiveTools,
     warmProposalIndex: command === "mcp",
-    exportPdf: sharedPdfExport(library, locale),
+    exportPdf: sharedPdfExport(library, locale, values["no-clobber"]),
   });
   registerCreationTools(server, agent, identity, userDataDir);
   registerRecoveryTools(server, {
@@ -989,6 +1000,7 @@ async function runClient(
       let exportedRevision = 0;
       const result = await library.run(async () => renderDocumentPreview({
         pdfPath: detail,
+        noClobber: values["no-clobber"],
         locale,
         profile: outputProfile,
         load: async () => {
@@ -1004,6 +1016,7 @@ async function runClient(
           revision: exportedRevision,
           outputProfile,
           file: result.pdf,
+          sha256: result.sha256,
           pageCount: result.pageCount,
           pageWidthMm: result.pageWidthMm,
           pageHeightMm: result.pageHeightMm,

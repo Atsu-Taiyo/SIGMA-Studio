@@ -569,6 +569,20 @@ node sigma.cjs preflight --task-profile juku-math --document "$file_id" --strict
 
 対応する版では `preflight --offline --json` の `checks.storage` から確認できます（v0.555.0 の配布版には未収録）。サーバーへ接続せずに状態ディレクトリ（既定は `$XDG_STATE_HOME/sigma`、未設定時は `~/.local/state/sigma`。`--state-dir <dir>` で指定）の空き容量とカテゴリ別使用量を返します。`level` は `freeBytes` が `minFreeBytes`（64MiB）未満で `critical`、`warningFreeBytes`（512MiB）未満で `warning`、取得できなければ `unknown` です。`cleanupCandidates` は `cache` の既知の再生成可能ファイルだけの手動整理候補（`cleanupCandidate: true`）で、`originals`・`recovery`・`proposals`・`histories`・`data`・`unknown` などその他のカテゴリは `protected: true` として `protectedBytes` に含まれます。`preflight` は自動削除を行いません。書き込みが `ENOSPC`・`EDQUOT` で失敗すると `STORAGE_FULL` を返し、`error.details.errno`・`phase`・`remoteOutcome` で状態を示します。`remoteOutcome` が `not-attempted` / `not-applied` なら不要なキャッシュを整理するか空き容量を確保して再実行し、`unknown` なら再実行せず `operations [id]` で共有側の状態を確認して、未反映と確定したときだけ `resume <id> --yes` で再開してください（`applied` は共有側が保存済みなので、空き容量を確保してから共有側を確認します）。
 
+## 一括出力で既存の PDF を保護する
+
+生徒版と講師版を別のファイルに出し、結果を1行ずつ出力表に残す例です。終了コードが 0 でないときは配布を止めてください。
+
+```sh
+for profile in student teacher; do
+  node sigma.cjs local pdf lesson.sigma "$profile.pdf" --output-profile "$profile" --no-clobber >> exports.jsonl || exit 1
+done
+```
+
+`--no-clobber` は既存のパス（リンクを含む）を `ALREADY_EXISTS` で拒否します。検査後に別の処理が同じ名前で保存した場合も上書きしません。完成した PDF のハードリンクで確定するため、対応しない保存先では別の場所を指定してください。省略時または `--overwrite` では従来どおり置き換えます。両方の指定はできません。`pdf`、`preview --pdf`、`call export_pdf`（それぞれ `local` を含む）で使えます。PNG フォルダの保護は変わりません。
+
+各行の `data.pdf`、`data.file.revision`、`data.outputProfile`、`data.sha256`（完成した PDF の SHA-256、16進小文字）を照合してください。共有教材の `pdf` では保存先と版が `data.file`・`data.revision`、下書きの `preview` では `pdf`・`baseRevision`・`currentRevision`・`outputProfile`・`sha256` です。生徒版と講師版の版が違う場合は、同じ版から別名で出し直します。
+
 ## PDF に書き出す
 
 ```sh

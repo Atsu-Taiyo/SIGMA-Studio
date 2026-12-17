@@ -316,6 +316,46 @@ test("a 3D figure too dense to draw is named in the command's result, and one th
   expect(student.output, JSON.stringify(student.output)).toMatchObject({ ok: true, data });
 });
 
+test("no-clobber protects the student PDF and reports a hash for each profile", async () => {
+  const file = path.join(directory, "lesson.sigma");
+  const student = path.join(directory, "approved-student.pdf");
+  const teacher = path.join(directory, "teacher.pdf");
+  const doc = worksheet(1);
+  doc.content = [{
+    type: "problem", id: "drill", tags: [], lead: [], hints: [],
+    prompt: [paragraph("prompt", [text("Question")])], solution: [paragraph("key", [text("PrivateAnswer")])],
+  }];
+  writeFileSync(file, JSON.stringify(doc));
+  const print = (output: string, profile: string, mode = "--no-clobber") =>
+    runCli(["local", "pdf", file, output, "--output-profile", profile, mode], env);
+  const check = async (output: string, profile: string) => {
+    const result = await print(output, profile);
+    expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true, data: {
+      pdf: output, outputProfile: profile, file: { revision: expect.any(Number) },
+    } } });
+    const bytes = readFileSync(output);
+    expect(result.output.data!.sha256).toBe(createHash("sha256").update(bytes).digest("hex"));
+    const { pages } = await inspectPdf(bytes, { renderPageIndices: [] });
+    expect(pdfText(pages)).toContain("Question");
+    expect(pdfText(pages).includes("PrivateAnswer")).toBe(profile === "teacher");
+    return { bytes, file: result.output.data!.file };
+  };
+  const first = await check(student, "student");
+  expect(await print(student, "teacher")).toMatchObject({ exitCode: 1, output: { error: { code: "ALREADY_EXISTS" } } });
+  expect(readFileSync(student).equals(first.bytes)).toBe(true);
+  expect((await check(teacher, "teacher")).file).toEqual(first.file);
+  expect(readFileSync(student).equals(first.bytes)).toBe(true);
+
+  const id = server.share(doc);
+  for (const profile of ["teacher", "student"]) {
+    const result = await runCli(["pdf", id, student, "--output-profile", profile, "--no-clobber"], env);
+    expect(result).toMatchObject({ exitCode: 1, output: { error: { code: "ALREADY_EXISTS" } } });
+  }
+  expect(readFileSync(student).equals(first.bytes)).toBe(true);
+  expect(await print(teacher, "student", "--overwrite")).toMatchObject({ exitCode: 0, output: { ok: true } });
+  expect(pdfText((await inspectPdf(readFileSync(teacher), { renderPageIndices: [] })).pages)).not.toContain("PrivateAnswer");
+});
+
 test("an image added in the app after sharing began (named by a UUID) is in the CLI's PDF", async ({}, testInfo) => {
   test.setTimeout(240_000);
   const fileId = server.share(parityProbeMaterial(), { addedWhileShared: true });

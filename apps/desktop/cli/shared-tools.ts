@@ -696,12 +696,13 @@ export function sharedTools(
  * `export_pdf` for shared materials: the latest snapshot, its images from the sharing server, and
  * the app's own print route in this machine's Chromium (`pdf-export.ts`).
  */
-export function sharedPdfExport(library: SharedLibrary, locale: AppLocale) {
+export function sharedPdfExport(library: SharedLibrary, locale: AppLocale, noClobber = false) {
   return async ({ fileId, outputPath }: { fileId: string; outputPath: string }): Promise<CallToolResult> => {
     try {
       let revision = 0;
       const result = await exportPdf({
         output: outputPath,
+        noClobber,
         locale,
         load: async () => {
           const snapshot = await library.snapshot(fileId);
