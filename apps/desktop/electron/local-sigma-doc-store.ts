@@ -319,6 +319,8 @@ export type LocalWatchFactory = (
 interface LedgerTransaction {
   /** このトランザクションが読み込んだ (必要なら repair 済みの) 台帳。 */
   library: LocalLibraryRecord;
+  /** 先行保存の復旧を永続化できず、次の本文の置換を許せない状態。 */
+  recoveryError?: Error;
   /** fn が library を変更した場合に呼ぶ。呼ばれていれば、トランザクションの
    * 一番外側が完了する際に一度だけ writeLibrary が走る (ネストしている間は
    * 何も起きない — 一番外側でだけ実際に書き込む)。 */
@@ -329,6 +331,7 @@ interface LedgerTransaction {
 interface LedgerTransactionState {
   library: LocalLibraryRecord;
   changed: boolean;
+  recoveryError?: Error;
 }
 
 /** Application-owned authority runs before any local ledger lock. Undefined means local. */
@@ -382,6 +385,7 @@ export class LocalSigmaDocStore {
   private readonly libraryPath: string;
   private readonly libraryBackupPath: string;
   private readonly libraryLockPath: string;
+  private readonly pendingSaveDir: string;
   private readonly workspacePath: string;
   private readonly ledgerLockOptions: { staleMs?: number; timeoutMs?: number; heartbeatMs?: number };
   private readonly watchFactory: LocalWatchFactory;
@@ -425,6 +429,7 @@ export class LocalSigmaDocStore {
     this.libraryPath = path.join(this.dataDir, LIBRARY_FILE_NAME);
     this.libraryBackupPath = path.join(this.dataDir, LIBRARY_BACKUP_FILE_NAME);
     this.libraryLockPath = path.join(getLocksDir(this.dataDir), LIBRARY_LOCK_FILE_NAME);
+    this.pendingSaveDir = path.join(getLocksDir(this.dataDir), "document-save.pending");
     this.workspacePath = path.join(this.dataDir, WORKSPACE_FILE_NAME);
     const missingBodyGraceMs = options.missingBodyGraceMs ?? DEFAULT_MISSING_BODY_GRACE_MS;
     this.ledgerLockOptions = options.ledgerLock ?? {};
@@ -529,6 +534,7 @@ export class LocalSigmaDocStore {
     if (existingState) {
       const tx: LedgerTransaction = {
         library: existingState.library,
+        recoveryError: existingState.recoveryError,
         markChanged: () => {
           existingState.changed = true;
         },
@@ -562,10 +568,13 @@ export class LocalSigmaDocStore {
         const library = options.skipEnsure
           ? (await this.readLibraryFile()) ?? createEmptyLibrary()
           : await this.ensureLibrary(options.initialDocument);
-        const state: LedgerTransactionState = { library, changed: false };
+        // 他プロセスが更新途中で止まっていても、expectedRevision の判定より先に回復する。
+        const recoveryError = await this.recoverPendingSaves(library);
+        const state: LedgerTransactionState = { library, changed: false, recoveryError };
         return await this.ledgerTransactionStorage.run(state, async () => {
           const tx: LedgerTransaction = {
             library: state.library,
+            recoveryError: state.recoveryError,
             markChanged: () => {
               state.changed = true;
             },
@@ -595,12 +604,16 @@ export class LocalSigmaDocStore {
    * 定常状態の getWorkspaceOverview (MCPが高頻度で呼ぶ) など、ホットな読み取り
    * パスをロックフリーに保つためにこの設計にしている。
    */
-  private async withLedgerRead<T>(fn: (library: LocalLibraryRecord) => Promise<T>): Promise<T> {
+  private async withLedgerRead<T>(
+    fn: (library: LocalLibraryRecord) => Promise<T>,
+    options: { readsBody?: boolean } = {},
+  ): Promise<T> {
     const existingState = this.ledgerTransactionStorage.getStore();
     if (existingState) {
       return fn(existingState.library);
     }
     await this.ensureBaseDirs();
+    const before = options.readsBody ? await this.ledgerGeneration() : null;
     const loaded = await this.readLibraryFileWithReport();
     const library = loaded?.library ?? createEmptyLibrary();
     // 可視性の3条件に加えて、行レベルの修復/隔離が発生した読込 (loaded.repaired)
@@ -610,10 +623,26 @@ export class LocalSigmaDocStore {
     // テストの一部がこれに依存しているため、ホットパスの条件を可視性の3条件だけに
     // 絞ると既存挙動が壊れる。修復が起きるのは異常系 (壊れた/古い行) の初回読込
     // だけなので、定常状態のホットパスがロックフリーであるという狙いは変わらない。
-    if (loaded?.repaired || this.libraryNeedsEnsureWrite(library)) {
+    if (loaded?.repaired || this.libraryNeedsEnsureWrite(library) || (await this.pendingSaves()).length) {
       return this.withLedger("ensureLibrary", async (tx) => fn(tx.library));
     }
-    return fn(library);
+    const result = await fn(library);
+    // 台帳と本文は別々に置換される。読んでいる間に本文だけ進んだ、または台帳ごと
+    // 置き換わった場合はロック下で読み直す。通常の一覧では本文も世代も調べない。
+    if (options.readsBody && ((await this.pendingSaves()).length || !before || before !== await this.ledgerGeneration())) {
+      return this.withLedger("loadDocumentWithRecovery", async (tx) => fn(tx.library));
+    }
+    return result;
+  }
+
+  private async ledgerGeneration(): Promise<string | null> {
+    try {
+      const stat = await fs.stat(this.libraryPath, { bigint: true });
+      return `${stat.dev}:${stat.ino}:${stat.ctimeNs}:${stat.mtimeNs}:${stat.size}`;
+    } catch (error) {
+      if (isPlainObject(error) && error.code === "ENOENT") return null;
+      throw error;
+    }
   }
 
   /** withLedgerRead が「ロック無し読み取りのままで良いか、withLedger へ昇格すべきか」
@@ -732,7 +761,7 @@ export class LocalSigmaDocStore {
           title: file.title,
         };
       }
-    });
+    }, { readsBody: true });
   }
 
   async listDocumentVersions(fileId: string): Promise<DocumentVersionMetadata[]> {
@@ -846,8 +875,10 @@ export class LocalSigmaDocStore {
             };
           }
 
+          if (tx.recoveryError) return { ok: false, error: tx.recoveryError.message };
           const now = new Date().toISOString();
-          const previous = parseStoredJson(await fs.readFile(this.resolveDocumentPath(file), "utf8"));
+          const previousRaw = await fs.readFile(this.resolveDocumentPath(file), "utf8");
+          const previous = parseStoredJson(previousRaw);
           if (hasUnknownFigures(previous)) return { ok: false, error: te("unsupportedFigures") };
           let previousDocument: SigmaDocument | null = null;
           try {
@@ -875,12 +906,20 @@ export class LocalSigmaDocStore {
           // 書き込み順序の不変条件: 台帳の行の存在は本文の存在に絶対に遅れてはならない
           // (行の中身が遅れるのは構わない)。ここは更新経路 — 行は既に存在しており本文が
           // 真実の情報源なので、本文を先に書く (createFileFromDocument の作成経路とは逆)。
-          // writeLibrary がここで失敗しても、残るのは古いタイトル/revisionのままの行
-          // だけで、次の reconcile が追いつく。
-          await this.writeDocumentForFile(nextFile, normalized);
+          // watcher は自分の書き込みを無視し、再起動時にはそもそも動かない。
+          // 印の名前で保存対象と元の版を特定できるようにし、本文自体は複製しない。
+          const marker = path.join(this.pendingSaveDir, `${fileId}.${file.revision}`);
+          await this.writeFileDurable(marker, createHash("sha256").update(previousRaw).digest("hex"));
+          try {
+            await this.writeDocumentForFile(nextFile, normalized);
+          } catch (error) {
+            await this.clearPendingSave(marker);
+            throw error;
+          }
           this.replaceFile(library, nextFile);
           this.touchWorkspace(library, nextFile.workspaceId, now);
           await this.writeLibrary(library);
+          await this.clearPendingSave(marker);
           await this.writeBlockHashSidecar(fileId, nextFile.revision, computeDocumentBlockHashes(normalized));
           let versionCaptured = false;
           let versionCaptureError: string | undefined;
@@ -940,6 +979,79 @@ export class LocalSigmaDocStore {
         }
       });
     });
+  }
+
+  private async pendingSaves(): Promise<{ fileId: string; revision: number; marker: string }[]> {
+    let entries: string[];
+    try {
+      entries = await fs.readdir(this.pendingSaveDir);
+    } catch (error) {
+      if (isPlainObject(error) && error.code === "ENOENT") return [];
+      throw error;
+    }
+    return entries.flatMap(name => {
+      const match = /^(.+)\.(\d+)$/.exec(name);
+      if (!match || !isValidDocumentFileId(match[1]) || !Number.isSafeInteger(Number(match[2]))) return [];
+      return [{ fileId: match[1], revision: Number(match[2]), marker: path.join(this.pendingSaveDir, name) }];
+    });
+  }
+
+  private async clearPendingSave(marker: string): Promise<void> {
+    // 台帳が進んだ後の印の消し忘れは次のロック取得時に判別できる。保存を失敗扱いしない。
+    try {
+      await fs.unlink(marker);
+    } catch (error) {
+      if (!isPlainObject(error) || error.code !== "ENOENT") {
+        logLedgerEvent(this.dataDir, "document-save-cleanup-failed", { error: String(error) });
+      }
+    }
+  }
+
+  /** 必ず台帳ロック下で呼ぶ。中断箇所は、台帳の版と実際の本文のバイト列で判断する。 */
+  private async recoverPendingSaves(library: LocalLibraryRecord): Promise<Error | undefined> {
+    const pending = await this.pendingSaves();
+    if (!pending.length) return;
+    const recovered: { fileId: string; revision: number }[] = [];
+    for (const { fileId, revision, marker } of pending) {
+      const file = this.findVisibleFile(library, fileId);
+      if (!file || file.revision !== revision) continue;
+      const documentPath = getDocumentPath(fileId);
+      let document: SigmaDocument | undefined;
+      try {
+        const raw = await readSaveBytes(path.join(this.dataDir, documentPath));
+        const before = await readSaveBytes(marker).catch(() => null);
+        if (!before || !/^[0-9a-f]{64}$/.test(before)) {
+          logLedgerEvent(this.dataDir, "document-save-marker-unavailable", { fileId, revision });
+        }
+        // 本文の置換前に止まっていたら旧版のまま。同じ題名・updatedAt でも
+        // 本文が変わっていれば、古い版を持つ別の保存には上書きさせない。
+        if (createHash("sha256").update(raw).digest("hex") === before) continue;
+        document = parseSigmaDocument(parseStoredJson(raw));
+      } catch {
+        // 本文の欠落や破損は通常の開く経路で診断する。元のバイトには一切触れず、
+        // 古い版からの上書きだけ防ぎ、別の教材まで保存できなくなるのを避ける。
+        logLedgerEvent(this.dataDir, "document-save-body-unavailable", { fileId, revision });
+      }
+      const now = new Date().toISOString();
+      this.replaceFile(library, {
+        ...file, documentPath, revision: revision + 1,
+        docId: document?.docId ?? file.docId, title: document ? resolveDocumentTitle(document) : file.title,
+        updatedAt: document?.updatedAt ?? file.updatedAt,
+      });
+      this.touchWorkspace(library, file.workspaceId, now);
+      recovered.push({ fileId, revision: revision + 1 });
+    }
+    if (recovered.length) {
+      try {
+        await this.writeLibrary(library);
+      } catch (error) {
+        // 台帳がまだ書けない間も、読めた本文と一致する版での閲覧は妨げない。
+        logLedgerEvent(this.dataDir, "document-save-recovery-failed", { error: String(error) });
+        return error instanceof Error ? error : new Error(te("electron.storage.saveFailed"));
+      }
+      for (const row of recovered) logLedgerEvent(this.dataDir, "document-save-recovered", row);
+    }
+    for (const { marker } of pending) await this.clearPendingSave(marker);
   }
 
   /**
@@ -2722,6 +2834,15 @@ function cloneDocument(document: SigmaDocument): SigmaDocument {
     return structuredClone(document);
   }
   return JSON.parse(JSON.stringify(document)) as SigmaDocument;
+}
+
+async function readSaveBytes(filePath: string): Promise<string> {
+  try {
+    return await fs.readFile(filePath, "utf8");
+  } catch (error) {
+    if (!isPlainObject(error) || error.code !== "EBUSY") throw error;
+    return fs.readFile(filePath, "utf8");
+  }
 }
 
 function getDocumentPath(fileId: string): string {

@@ -1939,7 +1939,11 @@ describe("LocalSigmaDocStore write durability (#B4)", () => {
     // ことで) 半端な内容に書き換わらず、直前の内容のまま残ること。
     const documentPath = path.join(documentsDir, `${encodeURIComponent(file.fileId)}.sigmadoc.json`);
     const beforeFailedWrite = await fs.readFile(documentPath, "utf8");
-    const renameSpy = vi.spyOn(fs, "rename").mockRejectedValueOnce(new Error("simulated rename failure"));
+    const rename = fs.rename;
+    const renameSpy = vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      if (to === documentPath) throw new Error("simulated rename failure");
+      await rename(from, to);
+    });
     try {
       const crashResult = await store.saveDocument(
         file.fileId,
