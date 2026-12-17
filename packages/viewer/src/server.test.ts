@@ -118,6 +118,50 @@ describe("renderSigmaDocHtml (Node, no DOM)", () => {
     expect(classed.html).toMatch(/^<section class="sigma-viewer sigma-viewer--flow site-material"/);
   });
 
+  it("leaves no value hidden by \\phantom or a transparent color in the problem-only HTML", () => {
+    const hidden = String.raw`\phantom{\answer}`;
+    const document = createFlowDocument();
+    document.metadata.texPreamble = String.raw`\newcommand{\answer}{7319042}`;
+    const formulas = [
+      String.raw`x=${hidden}`,
+      String.raw`1,2,\dots,${hidden}`,
+      String.raw`\fbox{x}=${hidden}`,
+      String.raw`x=\hphantom{\answer}\vphantom{\answer}`,
+      String.raw`x=\textcolor{transparent}{\answer}`,
+      String.raw`{\rm P}=\phantom{\frac{\answer}{\sqrt{\answer}}}`,
+    ];
+    const problem = document.content.find((block) => block.type === "problem");
+    if (problem?.type !== "problem") throw new Error("fixture problem is missing");
+    problem.prompt.push({
+      type: "paragraph",
+      id: "p_prompt_hidden",
+      children: formulas.map((tex, index) => ({ type: "mathInline" as const, id: `m_hidden_${index}`, tex, display: "inline" as const })),
+    });
+    problem.solution.push({ type: "paragraph", id: "p_solution_answer", children: [{ type: "mathInline", id: "m_answer", tex: String.raw`\answer`, display: "inline" }] });
+    const shapes = document.pageLayout!.overlay!.overlaySnapshot!.shapes;
+    const graph = shapes.find((shape) => shape.id === "shape_graph");
+    const label = shapes.find((shape) => shape.id === "shape_graph_label");
+    const table = shapes.find((shape) => shape.id === "shape_table");
+    if (!graph || label?.type !== "text" || table?.type !== "tableShape") throw new Error("fixture figures are missing");
+    // 「問題だけ」に残るのは問題の中だけなので、図を問題文の段落に固定し直す。
+    graph.anchor = { type: "block", blockId: "p_prompt", dx: 40, dy: 8 };
+    table.anchor = { type: "block", blockId: "p_prompt_hidden", dy: 40 };
+    label.props.blocks = [{ type: "paragraph", id: "shape_graph_label_p", children: [{ type: "mathInline", id: "m_label_hidden", tex: String.raw`y=${hidden}`, display: "inline" }] }];
+    table.props.table.cells[1]!.content = [{ type: "paragraph", id: "cell_0_1_p", children: [{ type: "mathInline", id: "m_cell_hidden", tex: String.raw`z=${hidden}`, display: "inline" }] }];
+
+    const problemOnly = renderSigmaDocHtml(document, { visibleParts: ["problem"] }).html;
+    expect(problemOnly).not.toContain("7319042");
+    // 式は描かれ (MathLive と、MathLive が描けない式の KaTeX)、元の TeX も残る。
+    expect(problemOnly).toContain('class="katex"');
+    for (const tex of formulas) expect(problemOnly).toContain(`data-tex="${tex.replaceAll("&", "&amp;")}"`);
+    expect(problemOnly).toMatch(/data-sigma-doc-flow-figure="p_prompt"[\s\S]*y=\\phantom\{\\answer\}/);
+    expect(problemOnly).toMatch(/data-sigma-doc-flow-figure="p_prompt_hidden"[\s\S]*z=\\phantom\{\\answer\}/);
+
+    // 解答を出せば、値は解答の式にだけ出る。
+    const all = renderSigmaDocHtml(document).html;
+    expect(all.match(/7319042/g)).toHaveLength(1);
+  });
+
   it("draws a chart from its source table even when the table is fixed to another paragraph", () => {
     // 表を更新したあとの教材。グラフの dataSnapshot は更新前の集計のまま残っている。
     const document = createFlowDocument();
