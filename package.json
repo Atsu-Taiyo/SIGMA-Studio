@@ -1,6 +1,6 @@
 {
   "name": "sigma-studio-workspace",
-  "version": "0.555.0",
+  "version": "0.556.0",
   "private": true,
   "scripts": {
     "postinstall": "node scripts/patch-http-cache-semantics.mjs && node scripts/patch-mathlive.mjs",
@@ -70,9 +70,9 @@
   "devDependencies": {
     "@next/eslint-plugin-next": "16.5.1",
     "typescript-compiler-api": "npm:typescript@5.9.3",
-    "js-yaml": "5.5.0",
+    "js-yaml": "5.6.0",
     "eslint": "10.16.0",
-    "tar": "8.1.4",
+    "tar": "8.1.7",
     "typescript": "7.0.2",
     "@sigma-studio/viewer": "workspace:*"
   },
