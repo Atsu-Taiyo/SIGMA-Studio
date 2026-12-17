@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "@/components/ui/Button";
 import { isTextPointerSelectionClick } from "@/components/editor/text-pointer-selection";
 import { type TextRunScopeContainer } from "@/components/editor/text-flow/text-run-span";
 import {
@@ -39,7 +40,7 @@ import { getProblemNumberLayoutStyle, getProblemAreaLayoutStyle, getProblemFontS
 import type { MaterialItem } from "@/types/material";
 import { MoreHorizontal } from "lucide-react";
 import type { CSSProperties,PointerEvent as ReactPointerEvent } from "react";
-import { useCallback,useMemo } from "react";
+import { useCallback,useContext,useMemo } from "react";
 import { resolvePageBreakMarkerKind } from "./block-context-menu";
 import { hasBreakBefore,isProblemFrameArea } from "./block-ops";
 import type { PageCanvasInlineContent } from "./editor-extension";
@@ -49,7 +50,7 @@ import { BlockCommentBackground } from "./overlay-preview";
 import { PageBreakMarker } from "./page-chrome";
 import { isFullSpanUnit,pickTextFlowBoxFragmentSourceLayouts,type RenderUnitManualBreakEdges } from "./render-units";
 import { SideNoteChip } from "./side-note-chip";
-import { InlineContentStack,precedingBlockDisplacement,TextFlowWithInlineContent } from "./text-flow-view";
+import { InlineContentStack,MeasureOnlyContext,precedingBlockDisplacement,TextFlowWithInlineContent } from "./text-flow-view";
 import { type TextRunGroupAssignment } from "./text-run-groups";
 import type { ProblemAreaFrameFragmentLayout,RenderUnit } from "./types";
 
@@ -139,6 +140,8 @@ export function ProblemAreaFlowUnit({
   changeDecorationState?: TextFlowChangeDecorationState;
 }) {
   const tEditor = useT("editor");
+  const mode = useContext(MeasureOnlyContext);
+  const measureOnly = mode && mode !== "opening";
   const { problem, area } = unit;
   const selected = selectedId === problem.id || unit.blocks.some((block) => block.id === selectedId);
   const minHeightPx = getSafeProblemAreaMinHeightPx(
@@ -218,50 +221,51 @@ export function ProblemAreaFlowUnit({
         onSelect(problem.id);
       }}
     >
-      {splitFrameFragments && (
-        <ProblemAreaFrameFragmentPieces
-          fragments={splitFrameFragments}
-          frameClasses={frameClasses}
-          frameStyleId={frameStyleId}
-          frameCustom={frameCustom}
-          areaLayout={problem.areaLayout?.[area]}
-          frame={problem.frame}
-          isFirstProblemFrameArea={unit.isFirstProblemFrameArea}
-          isLastProblemFrameArea={unit.isLastProblemFrameArea}
-        />
-      )}
-      {isFirstArea && (
-        <BlockCommentBackground
-          threads={getCommentThreadsForBlock(commentThreads, problem.id)}
-          activeThreadId={highlightedCommentThreadId}
-        />
-      )}
-      <button
-        type="button"
-        className="problem-action-button"
-        aria-label={tEditor("pageCanvas.problemActions")}
-        title={tEditor("pageCanvas.problemActions")}
-        onPointerDown={(event) => event.stopPropagation()}
-        onMouseDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          onActionMenuOpen(problem.id, area, event.currentTarget);
-        }}
-      >
-        <MoreHorizontal size={16} aria-hidden="true" />
-      </button>
-      {area !== "lead" && (
-        <div className="problem-area-side-note">
-          <SideNoteChip
-            label={problemAreaSideLabel(area, unit.problemNumber, tEditor, sideNoteAttribute !== undefined)}
-            title={sideNoteAttribute ? problemAreaSideLabel(area, unit.problemNumber, tEditor) : undefined}
+      {!measureOnly && (<>
+        {splitFrameFragments && (
+          <ProblemAreaFrameFragmentPieces
+            fragments={splitFrameFragments}
+            frameClasses={frameClasses}
+            frameStyleId={frameStyleId}
+            frameCustom={frameCustom}
+            areaLayout={problem.areaLayout?.[area]}
+            frame={problem.frame}
+            isFirstProblemFrameArea={unit.isFirstProblemFrameArea}
+            isLastProblemFrameArea={unit.isLastProblemFrameArea}
           />
-        </div>
-      )}
-      {isFirstArea && hasBreakBefore(problem) && (
-        <PageBreakMarker blockId={problem.id} kind={resolvePageBreakMarkerKind(isColumnPage)} onRemove={onRemoveBreak} displacement={markerDisplacements?.[unit.id]} />
-      )}
+        )}
+        {isFirstArea && (
+          <BlockCommentBackground
+            threads={getCommentThreadsForBlock(commentThreads, problem.id)}
+            activeThreadId={highlightedCommentThreadId}
+          />
+        )}
+        <IconButton
+          size="sm"
+          className="problem-action-button"
+          label={tEditor("pageCanvas.problemActions")}
+          onPointerDown={(event) => event.stopPropagation()}
+          onMouseDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onActionMenuOpen(problem.id, area, event.currentTarget);
+          }}
+        >
+          <MoreHorizontal size={16} aria-hidden="true" />
+        </IconButton>
+        {area !== "lead" && (
+          <div className="problem-area-side-note">
+            <SideNoteChip
+              label={problemAreaSideLabel(area, unit.problemNumber, tEditor, sideNoteAttribute !== undefined)}
+              title={sideNoteAttribute ? problemAreaSideLabel(area, unit.problemNumber, tEditor) : undefined}
+            />
+          </div>
+        )}
+        {isFirstArea && hasBreakBefore(problem) && (
+          <PageBreakMarker blockId={problem.id} kind={resolvePageBreakMarkerKind(isColumnPage)} onRemove={onRemoveBreak} displacement={markerDisplacements?.[unit.id]} />
+        )}
+      </>)}
       <div className={`problem-area-paper-content ${showNumber ? "with-number" : ""}`}>
         {showNumber && (
           <span className="problem-number-marker" aria-label={tEditor("pageCanvas.problemNumber", { replace: { number: problemNumber } })} style={problemNumberStyle}>
@@ -317,7 +321,7 @@ export function ProblemAreaFlowUnit({
           fallbackDisplacement={precedingBlockDisplacement([{ type: "blocks", blocks: unit.blocks }], 1, nodeDisplacements)}
         />
       )}
-      {area !== "lead" && (
+      {!measureOnly && area !== "lead" && (
         <button
           type="button"
           className="problem-area-resize-handle"

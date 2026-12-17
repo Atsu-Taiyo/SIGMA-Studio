@@ -32,7 +32,9 @@ import {
 import { cornerBoxReferenceHeightStyleVars } from "@/lib/box-blocks";
 import type { MaterialItem } from "@/types/material";
 import type { CSSProperties,ReactElement } from "react";
-import { createContext,useContext,useEffect,useMemo,useRef,useState } from "react";
+import { TextFlowStaticBlock, type TextFlowStaticBlockNode } from "../text-flow/TextFlowStaticBlock";
+import { createContext,memo,useContext,useEffect,useMemo,useRef,useState } from "react";
+import { measuredText, type MeasuredText } from "./measured-text";
 import { hasBreakBefore } from "./block-ops";
 import type { PageCanvasInlineContent } from "./editor-extension";
 import { FlowExtensionReplicaContext } from "./flow-extension-replica";
@@ -129,7 +131,47 @@ export function DeferredLargePasteTextFlowUnit({
   );
 }
 
-export function TextFlowWithInlineContent({
+// The same natural flow feeds the editor and output. Keep offscreen blocks
+// measurable without creating an editor or a selection for each of them.
+export const MeasureOnlyContext = createContext<"measure" | "opening" | Map<string, MeasuredText> | null>(null);
+
+const MeasureTextFlow = memo(function MeasureTextFlow({ blocks, mathFractionSizing }: {
+  blocks: TextFlowStaticBlockNode[];
+  mathFractionSizing: "uniform" | "texDefault";
+}) {
+  return (
+    <div data-measure-text={blocks[0].id} className="text-flow-shell" aria-hidden="true" style={{ visibility: "hidden" }}>
+      <div><div className="tiptap ProseMirror text-flow-editor">
+        {blocks.map(block => <TextFlowStaticBlock editorTrailingBreak key={block.id} block={block} mathFractionSizing={mathFractionSizing} />)}
+      </div></div>
+    </div>
+  );
+});
+
+const MeasuredTextShell = memo(function MeasuredTextShell({ saved }: { saved: MeasuredText }) {
+  return <div className="text-flow-shell" data-measured-text="" aria-hidden="true"
+    ref={el => { if (el) measuredText.set(el, saved); }}
+    style={{ height: saved.height, boxSizing: "border-box", visibility: "hidden" }} />;
+});
+
+// Only an editor needs selection, comments and per-block displacement state.
+// The offscreen pass can reuse the unit's immutable measurement directly.
+export function TextFlowWithInlineContent(props: Parameters<typeof EditableTextFlow>[0]) {
+  const { blocks, mathFractionSizing } = props;
+  const measureOnly = useContext(MeasureOnlyContext);
+  if (measureOnly && blocks.length > 0) {
+    const saved = typeof measureOnly !== "string" && measureOnly.get(blocks[0].id);
+    if (saved) return <MeasuredTextShell saved={saved} />;
+    if (blocks.every((block): block is TextFlowStaticBlockNode =>
+      ((block.type === "paragraph" || block.type === "heading") && !block.children.some(child => child.marks?.includes("boxed")))
+        || (block.type === "list" && block.items.every(item => !item.nested?.length && !item.continuations?.length
+          && !item.children.some(child => child.marks?.includes("boxed"))))
+    )) return <MeasureTextFlow blocks={blocks} mathFractionSizing={mathFractionSizing} />;
+  }
+  return <EditableTextFlow {...props} />;
+}
+
+function EditableTextFlow({
   blocks,
   selectedId,
   mathFractionSizing,

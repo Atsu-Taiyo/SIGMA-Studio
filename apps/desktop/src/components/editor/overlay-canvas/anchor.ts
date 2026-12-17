@@ -660,8 +660,9 @@ export function measureElementLineBoxes(
   referenceRect: Pick<DOMRect, "top" | "left">,
   scaleX: number,
   scaleY: number,
+  range?: Range,
 ): MeasuredLine[] {
-  const rects = getElementContentRects(element);
+  const rects = getElementContentRects(element, range);
   const lineGroups = groupLineRects(rects.length > 0 ? rects : [element.getBoundingClientRect()]);
 
   return lineGroups.map((line, index) => ({
@@ -696,7 +697,7 @@ export function getMeasuredLineBreakOffsets(
   });
 }
 
-function getElementContentRects(element: Element): DOMRect[] {
+function getElementContentRects(element: Element, range?: Range): DOMRect[] {
   // Selecting a whole quote/list also returns the rectangles of its paragraph
   // containers. A paragraph spanning many lines then overlaps every glyph and
   // collapses them into one enormous "line". Measure those children separately,
@@ -705,21 +706,21 @@ function getElementContentRects(element: Element): DOMRect[] {
     child.matches("p, h1, h2, h3, h4, h5, h6, ol, ul, li, blockquote, pre"),
   )) {
     return Array.from(element.childNodes).flatMap((child) => child.nodeType === 1
-      ? getElementContentRects(child as Element)
-      : getNodeContentRects(child));
+      ? getElementContentRects(child as Element, range)
+      : getNodeContentRects(child, range));
   }
-  return getNodeContentRects(element);
+  return getNodeContentRects(element, range);
 }
 
-function getNodeContentRects(node: Node): DOMRect[] {
+function getNodeContentRects(node: Node, sharedRange?: Range): DOMRect[] {
   const document = node.ownerDocument;
   if (!document) return [];
-  const range = document.createRange();
+  const range = sharedRange ?? document.createRange();
   try {
     range.selectNodeContents(node);
     return Array.from(range.getClientRects()).filter((rect) => rect.width > 0 && rect.height > 0);
   } finally {
-    range.detach();
+    if (!sharedRange) range.detach();
   }
 }
 

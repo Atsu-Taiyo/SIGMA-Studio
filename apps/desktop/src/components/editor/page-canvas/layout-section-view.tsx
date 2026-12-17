@@ -34,7 +34,7 @@ import type { Translate } from "@/lib/i18n";
 import { useT } from "@/lib/i18n/react";
 import type { MaterialItem } from "@/types/material";
 import type { CSSProperties } from "react";
-import { Fragment,useCallback,useEffect,useLayoutEffect,useMemo,useRef } from "react";
+import { Fragment,useCallback,useContext,useEffect,useLayoutEffect,useMemo,useRef } from "react";
 import { attachLayoutColumnResizeHandle } from "../layout-column-resize";
 import { resolvePageBreakMarkerKind } from "./block-context-menu";
 import { hasBreakBefore } from "./block-ops";
@@ -52,7 +52,7 @@ import {
   type RenderUnitManualBreakEdges,
 } from "./render-units";
 import { SideNoteChip } from "./side-note-chip";
-import { TextFlowWithInlineContent } from "./text-flow-view";
+import { MeasureOnlyContext,TextFlowWithInlineContent } from "./text-flow-view";
 import { type TextRunGroupAssignment } from "./text-run-groups";
 import type { ProblemAreaColumnLayout,RenderUnit } from "./types";
 
@@ -193,6 +193,8 @@ export function LayoutSectionFlowUnit({
 }) {
   const tEditor = useT("editor");
   const selected = selectedId === unit.section.id || unit.blocks.some((block) => block.id === selectedId);
+  const mode = useContext(MeasureOnlyContext);
+  const measureOnly = mode && mode !== "opening";
   const isProblemAreaSection = unit.type === "problemLayoutSection";
   const problemAreaMinHeightMm = getSingleColumnProblemLayoutSectionMinHeightMm(unit, false);
   // memo 済みの本文エディタへ渡るので identity を固定する。跨ぎコピーが段組セクションを
@@ -287,23 +289,25 @@ export function LayoutSectionFlowUnit({
         onSelect(unit.section.id);
       }}
     >
-      {isProblemAreaSection && unit.showAreaSideNote && (
-        <div className="problem-area-side-note">
+      {!measureOnly && (<>
+        {isProblemAreaSection && unit.showAreaSideNote && (
+          <div className="problem-area-side-note">
+            <SideNoteChip
+              label={problemAreaSideLabel(unit.area, unit.problemNumber, tEditor, sideNoteAttribute !== undefined)}
+              title={sideNoteAttribute ? problemAreaSideLabel(unit.area, unit.problemNumber, tEditor) : undefined}
+            />
+          </div>
+        )}
+        <div className="layout-section-side-note">
           <SideNoteChip
-            label={problemAreaSideLabel(unit.area, unit.problemNumber, tEditor, sideNoteAttribute !== undefined)}
-            title={sideNoteAttribute ? problemAreaSideLabel(unit.area, unit.problemNumber, tEditor) : undefined}
+            label={layoutSectionSideLabel(columnCount, tEditor, sideNoteAttribute !== undefined)}
+            title={sideNoteAttribute ? layoutSectionSideLabel(columnCount, tEditor) : undefined}
           />
         </div>
-      )}
-      <div className="layout-section-side-note">
-        <SideNoteChip
-          label={layoutSectionSideLabel(columnCount, tEditor, sideNoteAttribute !== undefined)}
-          title={sideNoteAttribute ? layoutSectionSideLabel(columnCount, tEditor) : undefined}
-        />
-      </div>
-      {hasBreakBefore(unit.section) && (
-        <PageBreakMarker blockId={unit.section.id} onRemove={onRemoveBreak} displacement={markerDisplacements?.[unit.id]} />
-      )}
+        {hasBreakBefore(unit.section) && (
+          <PageBreakMarker blockId={unit.section.id} onRemove={onRemoveBreak} displacement={markerDisplacements?.[unit.id]} />
+        )}
+      </>)}
       <div
         className="layout-section-paper-body with-independent-layout-columns"
         style={columnStyle}
@@ -357,7 +361,7 @@ export function LayoutSectionFlowUnit({
                   textRunPreserveEmpty
                 />
               </div>
-              {columnIndex < columnBlocks.length - 1 && (columnRulePieces ?? [undefined]).map((piece, pieceIndex) => (
+              {!measureOnly && columnIndex < columnBlocks.length - 1 && (columnRulePieces ?? [undefined]).map((piece, pieceIndex) => (
                 <LayoutColumnResizeHandle
                   key={pieceIndex}
                   piece={piece}
