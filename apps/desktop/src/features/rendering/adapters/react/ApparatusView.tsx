@@ -7,7 +7,17 @@ function SymbolText({ x, y, value }: { x: number; y: number; value: string }) {
   return <text x={x} y={y} textAnchor="middle" fontSize="13" stroke="none" fill="black">{value}</text>;
 }
 
-function Instrument({ p, prefix }: { p: ApparatusPart; prefix: string }) {
+/** Show the band in front of the glass, with a pad gripping each side. */
+function Grip({ part, x, y }: { part: ApparatusPart; x: number; y: number }) {
+  const half = part.width / 2;
+  return <g data-apparatus-grip={part.key} transform={`translate(${x} ${y}) rotate(${part.angle ?? 0})`} fill="white">
+    <rect x={-half} y="-3" width={part.width} height="6" />
+    <rect x={-half - 2} y="-5" width="3.5" height="10" rx="1" />
+    <rect x={half - 2} y="-5" width="3.5" height="10" rx="1" />
+  </g>;
+}
+
+function Instrument({ p, prefix, attached }: { p: ApparatusPart; prefix: string; attached: boolean }) {
   const { width: w, height: h } = p;
   const m = w / 2, mid = h / 2;
   const flip = p.reverse ? `translate(${w} 0) scale(-1 1)` : undefined;
@@ -17,7 +27,13 @@ function Instrument({ p, prefix }: { p: ApparatusPart; prefix: string }) {
       return <g transform={flip}>
         <rect x="9" width="5" height={h - 7} fill="white" />
         <rect y={h - 7} width={w} height="7" fill="white" />
-        <path d={`M12 ${y} H${w - 6} l6 -5 m-6 5 l6 5`} strokeWidth="3" />
+        {/* A connected arm continues to the grip on the other instrument. */}
+        <path d={`M12 ${y} H${attached ? w : w - 23}`} strokeWidth="6" />
+        <path d={`M12 ${y} H${attached ? w : w - 23}`} stroke="white" strokeWidth="3" />
+        {!attached && <g transform={`translate(${w - 23} ${y})`} fill="white">
+          <path d="M0 -4 L8 -10 H21 a2 2 0 0 1 0 4 H9 L2 0 L9 6 H21 a2 2 0 0 1 0 4 H8 L0 4 Z" />
+          <rect x="-5" y="-6" width="8" height="12" rx="1" />
+        </g>}
         <rect x="5" y={y - 6} width="13" height="12" fill="white" />
         <circle cx="11.5" cy={y} r="2.5" />
       </g>;
@@ -89,6 +105,7 @@ interface Props { spec: ApparatusSpec; width: number; height: number }
 export const ApparatusView = memo(function ApparatusView({ spec, width, height }: Props) {
   const instance = useId().replace(/[^a-z0-9_-]/giu, "");
   const parts = new Map(spec.parts.map(p => [p.key, p]));
+  const attached = new Set(spec.connections.flatMap(c => c.kind === "clamp" ? [c.from.part, c.to.part] : []));
   return <svg className="apparatus-svg" width={width} height={height} style={{ width, height, display: "block" }}
     viewBox={`0 0 ${spec.width} ${spec.height}`} preserveAspectRatio="xMidYMid meet"
     fontFamily={TEX_BODY_FONT_FAMILY} fontWeight="normal" stroke="black" fill="none"
@@ -107,7 +124,7 @@ export const ApparatusView = memo(function ApparatusView({ spec, width, height }
           </pattern>
         </defs>
         <g transform={`rotate(${p.angle ?? 0} ${p.width / 2} ${p.height / 2})`}>
-          <Instrument p={p} prefix={prefix} />
+          <Instrument p={p} prefix={prefix} attached={attached.has(p.key)} />
         </g>
       </g>;
     })}
@@ -116,9 +133,12 @@ export const ApparatusView = memo(function ApparatusView({ spec, width, height }
       const points = route.map(p => `${p.x},${p.y}`).join(" ");
       const a = route[0], b = route.at(-1);
       const thick = link.kind !== "wire";
+      const from = parts.get(link.from.part), to = parts.get(link.to.part);
       return <g key={link.key} data-apparatus-link={link.key}>
-        <polyline points={points} strokeWidth={thick ? 6 : 1.8} />
+        <polyline points={points} strokeWidth={thick ? 6 : 1.8} strokeLinecap={link.kind === "clamp" ? "butt" : undefined} />
         {thick && <polyline points={points} stroke="white" strokeWidth="3" />}
+        {link.kind === "clamp" && from?.kind === "stand" && to && to.kind !== "stand" && b && <Grip part={to} {...b} />}
+        {link.kind === "clamp" && to?.kind === "stand" && from && from.kind !== "stand" && a && <Grip part={from} {...a} />}
         {link.label && a && b && <SymbolText x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 5} value={link.label} />}
       </g>;
     })}

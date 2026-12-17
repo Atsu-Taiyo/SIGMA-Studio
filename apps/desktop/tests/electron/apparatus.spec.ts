@@ -49,16 +49,28 @@ test("assemble, connect and reopen a neutralization titration by hand", async ({
     await diagram.dblclick();
     await expect(stage).toBeVisible();
     const burette = stage.locator("rect[data-item]").nth(1);
-    const wire = stage.locator("[data-apparatus-link] polyline").first();
-    const before = await wire.getAttribute("points");
+    const arm = stage.locator("[data-apparatus-link] polyline").first();
+    const grip = stage.locator("[data-apparatus-grip]");
+    const expectGrippingGlass = async () => {
+      const tube = (await burette.boundingBox())!;
+      const band = (await grip.boundingBox())!;
+      expect(band.x).toBeLessThan(tube.x);
+      expect(band.x + band.width).toBeGreaterThan(tube.x + tube.width);
+      expect(band.y).toBeGreaterThan(tube.y);
+      expect(band.y + band.height).toBeLessThan(tube.y + tube.height);
+    };
+    await expectGrippingGlass();
+    const before = await arm.getAttribute("points");
     const rect = (await burette.boundingBox())!;
     await page.mouse.move(rect.x + rect.width / 2, rect.y + 30);
     await page.mouse.down();
     await page.mouse.move(rect.x + rect.width / 2 + 20, rect.y + 30, { steps: 6 });
     await page.mouse.up();
-    await expect(wire).not.toHaveAttribute("points", before!);
+    await expect(arm).not.toHaveAttribute("points", before!);
+    await expectGrippingGlass();
     await page.getByRole("dialog").getByRole("button", { name: "元に戻す", exact: true }).click();
-    await expect(wire).toHaveAttribute("points", before!);
+    await expect(arm).toHaveAttribute("points", before!);
+    await expectGrippingGlass();
     await fill("ラベル", "NaOH (aq)");
     await page.getByTestId("apparatus-apply").click();
     await expect(diagram).toContainText("NaOH (aq)");
@@ -78,6 +90,8 @@ test("assemble, connect and reopen a neutralization titration by hand", async ({
     await diagram.dblclick();
     for (const name of ["titration", "electrolysis", "daniell", "distillation", "waterDisplacement"]) {
       await page.getByTestId("apparatus-preset-" + name).click();
+      if (name === "titration") await expectGrippingGlass();
+      else await expect(grip).toHaveCount(0);
       await stage.screenshot({ path: info.outputPath(name + "-preview.png"), animations: "disabled" });
     }
     await page.getByRole("dialog").getByRole("button", { name: "キャンセル", exact: true }).click();
