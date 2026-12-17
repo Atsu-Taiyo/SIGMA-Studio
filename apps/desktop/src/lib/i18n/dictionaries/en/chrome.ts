@@ -14,6 +14,7 @@ export const chrome = {
     cancel: "Cancel", open: "Confirm and open", openExternal: "Confirm and open in external app",
   },
   collaboration: {
+    apparatusUnsupported: "The sharing server does not yet support experiment apparatus diagrams. The change was cancelled.",
     agentTokens: {
       title: "Agent tokens",
       description: "Manage the tokens that let bots access your shared materials.",

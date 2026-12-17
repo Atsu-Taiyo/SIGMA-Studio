@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
+import { apparatusFixture } from "../helpers/apparatus";
 import { chemistryParityMaterial, mathHeavyParityMaterial, richParityMaterial, shortParityMaterial, structureParityMaterial } from "./pdf-parity-fixtures";
 import {
   captureEditorPages,
@@ -69,6 +70,19 @@ const PARITY_CASES: ParityCase[] = [
     name: "chemistry",
     material: chemistryParityMaterial,
     readyBlockId: "reaction_0",
+    ...PAGE_PARITY_THRESHOLDS,
+  },
+  {
+    name: "apparatus",
+    material: () => {
+      const doc = structureParityMaterial();
+      doc.pageLayout!.overlay!.overlaySnapshot!.shapes = [{
+        ...apparatusFixture, anchor: { type: "block", blockId: "structures", dx: 65, dy: 80 },
+        props: { ...apparatusFixture.props, w: 400, h: 320 },
+      }];
+      return doc;
+    },
+    readyBlockId: "structures",
     ...PAGE_PARITY_THRESHOLDS,
   },
   {
@@ -152,7 +166,11 @@ for (const item of PARITY_CASES) {
       writeFileSync(testInfo.outputPath(`${item.name}-page-${pageIndex + 1}-pdf.png`), pdfPage.image!.png);
       writeFileSync(testInfo.outputPath(`${item.name}-page-${pageIndex + 1}-diff.png`), imageDiff.diffPng);
 
-      if (item.name === "chemistry" || item.name === "chemical-structures") {
+      if (item.name === "apparatus") {
+        expect(pdfPage.fullText.replace(/\s/gu, "")).toContain("6V");
+        expect(pdfPage.fullText.match(/Pt/gu)).toHaveLength(2);
+      }
+      if (item.name === "chemistry" || item.name === "chemical-structures" || item.name === "apparatus") {
         // Only the paper, with no desktop chrome, source file names or profile information.
         writeFileSync(testInfo.outputPath(`${item.name}-editor-pdf.png`), await chemistryComparison(editorImage, pdfPage.image!));
       }

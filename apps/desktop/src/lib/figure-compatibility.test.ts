@@ -12,7 +12,7 @@ it.each(["header", "footer"] as const)("protects unknown %s figures as well as b
   expect(classifyFigureIssues(recovered.issues)).toEqual({ recoveryIssues: [], readOnlyReason: "unsupported-figures" });
 });
 
-it.each(["", " ", undefined, null, 7, "callout", "chemicalStructureShape"])("still treats a broken %j figure as corruption", type => {
+it.each(["", " ", undefined, null, 7, "callout", "apparatusShape", "chemicalStructureShape"])("still treats a broken %j figure as corruption", type => {
   const value = futureFigureDocument();
   Object.assign(value.pageLayout.overlay.overlaySnapshot.shapes[0], { type });
   expect(hasUnknownFigures(value)).toBe(false);

@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { apparatusFixture } from "../../../apps/desktop/tests/helpers/apparatus";
 import { chargedStructures } from "../../../apps/desktop/tests/helpers/charged-structures";
 import { CHEMISTRY_CASES, methanol, visibleFormulaText } from "../../../apps/desktop/tests/helpers/chemistry";
 import {
@@ -96,6 +97,21 @@ describe("SigmaDocViewer", () => {
       expect(math.querySelectorAll("svg")).toHaveLength(arrows);
     });
     expect(document).toEqual(before);
+  });
+
+  it("renders an apparatus from the saved spec with electrode leads and no editor", async () => {
+    const document = createDocument({ bodyText: "APPARATUS" });
+    document.pageLayout = {
+      preset: "A4", orientation: "portrait", pageSize: { widthMm: 210, heightMm: 297 },
+      marginsMm: { top: 20, right: 20, bottom: 20, left: 20 },
+      flow: { type: "columns", columnCount: 1, columnGapMm: 8 },
+      overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [
+      { ...apparatusFixture, anchor: { type: "block", blockId: "prompt", dy: 60 } },
+    ] } } };
+    const { container } = await renderViewer(<SigmaDocViewer document={document} />);
+    const svg = container.querySelector(".apparatus-svg");
+    expect(svg?.textContent).toContain("6 V");
+    expect(svg?.querySelectorAll("polyline")).toHaveLength(2);
   });
 
   it("draws a chemical structure from the saved overlay without mutating it", async () => {

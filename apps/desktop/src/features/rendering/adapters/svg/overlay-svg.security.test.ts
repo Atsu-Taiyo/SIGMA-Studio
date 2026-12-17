@@ -13,6 +13,7 @@ const INJECTED_COLOR =
   "red;position:fixed;top:0;left:0;width:100vw;height:100vh;background:#fff;z-index:2147483647";
 
 const renderers: OverlaySvgRenderers = {
+  renderApparatusSvg: () => "<svg/>",
   renderChemicalStructureSvg: () => "<svg/>",
   renderGraphHtml: (_spec, idSeed) => `<svg data-graph="${idSeed}"></svg>`,
   renderMathHtml: (tex) => `<span data-math="${tex}"></span>`,

@@ -8,6 +8,7 @@ import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import type { SigmaDocument } from "@/features/document";
 import { LocalSigmaDocStore } from "../local-sigma-doc-store";
 import { CollaborationSessions } from "./sessions";
+import { apparatusFixture } from "../../tests/helpers/apparatus";
 import { methanol } from "../../tests/helpers/chemistry";
 
 vi.mock("electron", () => ({ safeStorage: {} }));
@@ -74,6 +75,18 @@ function expectShared(sessions: CollaborationSessions, fileId: string, source: S
   expect(snapshot.extensions["sigma.library-source"].nativeProblemMapping).toEqual([{ refId: source.content[0].id, ordinal: 1, areas: [] }]);
   expect(shared.content).toEqual(source.content);
 }
+
+it("refuses apparatus before uploading or opening a journal", async () => {
+  const app = await launch();
+  try {
+    app.document.pageLayout!.overlay!.overlaySnapshot!.shapes.push(apparatusFixture);
+    await expect(app.sessions.start(app.fileId, app.document)).rejects.toThrow("APPARATUS_SHARING_UNSUPPORTED");
+    await expect(app.sessions.initializeCatalogDocument(app.fileId, app.sharedDocumentId, randomUUID(), app.document, true))
+      .rejects.toThrow("APPARATUS_SHARING_UNSUPPORTED");
+    expect(app.sessions.request).not.toHaveBeenCalled();
+    expect(app.sessions.has(app.fileId)).toBe(false);
+  } finally { await app.sessions.close(); }
+});
 
 it.each(["document", "catalog"])("keeps chemical structures when sharing through the %s", async route => {
   const app = await launch();

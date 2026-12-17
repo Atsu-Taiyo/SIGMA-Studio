@@ -161,6 +161,7 @@ export function resizeBoxShape(
     shape.type === "callout" ||
     shape.type === "graph3dShape" ||
     shape.type === "tableShape" ||
+    shape.type === "apparatusShape" ||
     shape.type === "chemicalStructureShape" ||
     shape.type === "chartShape"
   ) {
@@ -277,6 +278,7 @@ export function canBoxResize(shape: OverlayShape): boolean {
     shape.type === "graph2dShape" ||
     shape.type === "graph3dShape" ||
     shape.type === "tableShape" ||
+    shape.type === "apparatusShape" ||
     shape.type === "chemicalStructureShape" ||
     shape.type === "chartShape" ||
     shape.type === "text";
