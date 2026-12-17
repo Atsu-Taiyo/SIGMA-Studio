@@ -31,11 +31,19 @@ test("insert titration, resize the liquid with a group handle, save and reopen",
     const polygon = page.locator(`.page-stack .overlay-shape[data-overlay-shape-id="${fill.id}"] polygon`);
     await expect(polygon).toBeVisible();
     await page.keyboard.press("Escape");
+    // The selection card sits under the selected setup and, in a short window (the macOS runner's),
+    // overlaps the bottom of the flask. Bring the liquid to the middle of the view so the clicks reach it.
+    await polygon.evaluate(element => element.scrollIntoView({ block: "center", inline: "center" }));
     await page.screenshot({ path: info.outputPath("apparatus-before.png") });
     const before = (await polygon.boundingBox())!;
     const x = before.x + before.width / 2, y = before.y + before.height / 2;
+    const hitShape = () => page.evaluate(([px, py]) =>
+      document.elementFromPoint(px, py)?.closest("[data-overlay-shape-id]")?.getAttribute("data-overlay-shape-id"), [x, y]);
+    const inLiquid = original.filter(s => s.parentId === liquid.id).map(s => s.id);
     // Enter the setup, then the flask. The next selection is the liquid group.
+    expect(inLiquid).toContain(await hitShape());
     await page.mouse.dblclick(x, y);
+    expect(inLiquid).toContain(await hitShape());
     await page.mouse.dblclick(x, y);
     const handle = page.locator(".overlay-selection-box .overlay-resize-handle.n").first();
     await expect(handle).toBeAttached();
