@@ -65,6 +65,7 @@ import {
 import { type PageLayoutSnapshot } from "./layout-snapshot";
 import { useConnectUnanchoredOnOpen } from "./use-connect-unanchored-on-open";
 import { resolveOverlayBleed } from "./overlay-bleed";
+import { placeBlockAnchors } from "./placed-anchors";
 import { waitForSpaceAfterCommitPaint } from "./space-after-commit-paint";
 import { SpaceAfterDragSession } from "./space-after-drag-session";
 import type {
@@ -479,9 +480,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
         previous: reusablePrevious,
       }),
     );
-    const { anchorable, rects: blockCanvasRects, extents } = measurement;
-
-    latestMeasureRef.current = extents;
+    let placedMeasurement = measurement;
     // 採用したパスだけが「次に持ち越せる計測」になる。ここより後で捨てるパス (ページ割りの
     // 振動ガードによる `skipped`) は、この時点の計測自体は実際に採ったものなので持ち越して
     // よい。捨てたのはページ割りの答えであって幾何ではない。
@@ -542,6 +541,9 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
         arrangement,
         { hideManualBreakMarkers: isPagedRender },
       );
+      if (!isPagedRender && !isWhiteboard && normalizedOverlaySnapshot) {
+        placedMeasurement = placeBlockAnchors(measurement, built, modelPlan, normalizedOverlaySnapshot.shapes);
+      }
       if (placement.diagnostics.tallLines.length > 0) {
         countPerformanceEvent("PageCanvasEditor.tallLineOverflow");
       }
@@ -559,6 +561,8 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       textPageCount = flowPlan.pageCount;
     }
 
+    const { anchorable, rects: blockCanvasRects, extents } = placedMeasurement;
+    latestMeasureRef.current = extents;
     const nextBoxLayoutSectionSideNoteLayouts = measureBoxLayoutSectionSideNotes(
       flow,
       zoomFactor,
@@ -674,7 +678,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       return next;
     });
     return "measured";
-  }, [flowRef, zoom, pageHeightPx, units, pageDocument.docId, marginTopPx, isColumnPage, contentHeightPx, metrics.margins.leftPx, metrics.content.widthPx, metrics.flow.columnCount, metrics.flow.columnWidthPx, metrics.flow.columnGapPx, isPagedRender, pageWidthPx, layoutInput, arrangement]);
+  }, [flowRef, zoom, pageHeightPx, units, pageDocument.docId, marginTopPx, isColumnPage, contentHeightPx, metrics.margins.leftPx, metrics.content.widthPx, metrics.flow.columnCount, metrics.flow.columnWidthPx, metrics.flow.columnGapPx, isPagedRender, isWhiteboard, pageWidthPx, layoutInput, arrangement]);
 
   // 再ページ割り 1 回ぶんの実測。打鍵ごとに rAF で走るので、ここが 1 フレームを超えると
   // そのまま入力の詰まりになる (perf-probe の typing フェーズがこの measure を見る)。
