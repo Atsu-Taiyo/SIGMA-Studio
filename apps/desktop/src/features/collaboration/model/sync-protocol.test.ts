@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, it } from "vitest";
-import { SYNC_PROTOCOL_ACTIONS, type DeviceProtocolAction } from "./sync-protocol";
+import { LISTED_TIME_RESOLUTION_MS, SYNC_PROTOCOL_ACTIONS, type DeviceProtocolAction } from "./sync-protocol";
 
 /**
  * The protocol model (`formal/shared-sync`) and the code name the same moves. A move added to one and not the other,
@@ -13,6 +13,7 @@ const model = read("formal/shared-sync/SharedSync/Model.lean");
 const trace = read("formal/shared-sync/SharedSync/Trace.lean");
 const sessions = read("apps/desktop/electron/collaboration/sessions.ts");
 const traceTest = read("apps/desktop/electron/collaboration/sync-trace.test.ts");
+const catalog = read("apps/desktop/electron/collaboration/catalog.ts");
 const DEVICE_ACTIONS: readonly DeviceProtocolAction[] = ["edit", "ack", "refuse", "release", "connect", "disconnect", "push", "sync", "restart"];
 
 it("names the model's moves in the model's order", () => {
@@ -41,4 +42,12 @@ it("reports every move of a device from the sessions, and no other", () => {
   for (const action of reported) expect(SYNC_PROTOCOL_ACTIONS).toContain(action);
   // The server's moves come from the loopback server of the trace test, which stands for the sharing server.
   for (const action of ["accept", "poll"]) expect(traceTest).toContain(`action: "${action}"`);
+});
+
+it("saves the content time at the minute the model proves the list never goes back by", () => {
+  expect(/def listedResolution : Nat := (\d+)/.exec(model)?.[1]).toBe(String(LISTED_TIME_RESOLUTION_MS));
+  // The catalog decides when to save with the shared constant, not a number of its own.
+  const recorded = /private async contentChanged\([\s\S]*?\n  \}/.exec(catalog)?.[0];
+  expect(recorded).toContain("LISTED_TIME_RESOLUTION_MS");
+  expect(recorded).not.toMatch(/\b60_?000\b/);
 });

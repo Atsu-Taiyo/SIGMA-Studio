@@ -22,11 +22,19 @@ structure Inv (r : Rules) (w : World) : Prop where
   outboxOwn : ∀ d, ∀ op ∈ (w.devices d).outbox, op ∈ w.created ∧ op.author = d
   logCreated : ∀ a ∈ w.log, a.op ∈ w.created
   journalCreated : ∀ d, ∀ op ∈ (w.devices d).journal, op ∈ w.created
-  /-- 端末が時刻を記録するなら、自分の編集はすべて一覧の更新日時に入っている。 -/
+  /--
+  端末が時刻を記録するなら、自分の編集はすべて一覧の更新日時に (一覧が見せる分の細かさで) 入っている。
+  再起動すると保存してあった時刻に戻るので、ミリ秒までは言えない。
+  -/
   ownEditListed : r.recordEditTime = true →
-    ∀ d, ∀ op ∈ (w.devices d).journal, op.author = d → op.typedAt ≤ (w.devices d).editedAt
+    ∀ d, ∀ op ∈ (w.devices d).journal, op.author = d → minuteOf op.typedAt ≤ minuteOf (w.devices d).editedAt
   /-- サーバーがカタログを進めるなら、カタログの更新日時は受け付けたどの編集にも `throttle` 以内で追いつく。 -/
   catalogCovers : r.serverTouch = true → ∀ a ∈ w.log, a.acceptedAt ≤ w.catalogAt + r.throttle
+  /-- 保存してある時刻は、メモリの時刻と同じ分で、それより後ではない。 -/
+  savedMinute : ∀ d, minuteOf (w.devices d).editedSaved = minuteOf (w.devices d).editedAt
+  savedLe : ∀ d, (w.devices d).editedSaved ≤ (w.devices d).editedAt
+  /-- 読んだカタログの時刻は、サーバーのカタログの時刻を超えない。 -/
+  readPast : ∀ d, (w.devices d).catalogRead ≤ w.catalogAt
 
 @[simp] theorem set_devices (w : World) (d : Nat) (s : DeviceState) (e : Nat) :
     (w.set d s).devices e = if e = d then s else w.devices e := rfl
@@ -37,6 +45,21 @@ structure Inv (r : Rules) (w : World) : Prop where
 @[simp] theorem set_catalogAt (w : World) (d : Nat) (s : DeviceState) : (w.set d s).catalogAt = w.catalogAt := rfl
 @[simp] theorem set_acceptedOps (w : World) (d : Nat) (s : DeviceState) :
     (w.set d s).acceptedOps = w.acceptedOps := rfl
+
+@[simp] theorem touched_journal (r : Rules) (s : DeviceState) (now : Nat) : (s.touched r now).journal = s.journal := rfl
+@[simp] theorem touched_outbox (r : Rules) (s : DeviceState) (now : Nat) : (s.touched r now).outbox = s.outbox := rfl
+@[simp] theorem touched_editedAt (r : Rules) (s : DeviceState) (now : Nat) :
+    (s.touched r now).editedAt = touch r s now := rfl
+@[simp] theorem touched_editedSaved (r : Rules) (s : DeviceState) (now : Nat) :
+    (s.touched r now).editedSaved = touchSaved r s now := rfl
+@[simp] theorem touched_catalogRead (r : Rules) (s : DeviceState) (now : Nat) :
+    (s.touched r now).catalogRead = s.catalogRead := rfl
+
+theorem minute_le {a b : Nat} (h : a ≤ b) : minuteOf a ≤ minuteOf b := by
+  simp only [minuteOf, listedResolution]; omega
+
+theorem minute_max (a b : Nat) : minuteOf (max a b) = max (minuteOf a) (minuteOf b) := by
+  simp only [minuteOf, listedResolution]; omega
 
 theorem touch_ge (r : Rules) (s : DeviceState) (now : Nat) : s.editedAt ≤ touch r s now := by
   unfold touch; split
@@ -50,6 +73,16 @@ theorem touch_le (r : Rules) (s : DeviceState) (now : Nat) (h : s.editedAt ≤ n
 
 theorem touch_now (r : Rules) (s : DeviceState) (now : Nat) (h : r.recordEditTime = true) : now ≤ touch r s now := by
   unfold touch; simp only [h, ite_true]; exact Nat.le_max_right _ _
+
+/-- 時刻を記録しても、保存した時刻はメモリの時刻と同じ分のまま。 -/
+theorem touchSaved_minute (r : Rules) (s : DeviceState) (now : Nat)
+    (hm : minuteOf s.editedSaved = minuteOf s.editedAt) (hl : s.editedSaved ≤ s.editedAt) :
+    minuteOf (touchSaved r s now) = minuteOf (touch r s now) ∧ touchSaved r s now ≤ touch r s now := by
+  unfold touchSaved touch
+  cases r.recordEditTime <;> simp only [Bool.false_and, Bool.true_and, ite_true, ite_false, Bool.false_eq_true]
+  · exact ⟨hm, hl⟩
+  · simp only [minuteOf, listedResolution] at hm ⊢
+    by_cases hlt : s.editedAt < now <;> by_cases hmn : now / 60000 = s.editedAt / 60000 <;> simp [hlt, hmn] <;> omega
 
 theorem mem_addOnce {journal : List Op} {op x : Op} :
     x ∈ addOnce journal op ↔ x ∈ journal ∨ x = op := by
@@ -67,32 +100,52 @@ theorem mem_addMissing {journal ops : List Op} {x : Op} :
 theorem init_inv (r : Rules) : Inv r World.init := by
   constructor <;> simp [World.init, DeviceState.empty, World.acceptedOps]
 
-/-- 端末 1 台の、送信と時刻にかかわらない値 (`held`・`live`・`catalogRead`) だけを変えても崩れない。 -/
-theorem inv_set_flags {r : Rules} {w : World} {d : Nat} {s : DeviceState} (h : Inv r w)
+/--
+端末 1 台の、送信と記録にかかわらない値だけを変えても崩れない。メモリの時刻は、同じ分の中で戻るだけなら
+変えてよい (再起動で保存してあった時刻に戻る)。
+-/
+theorem inv_set_device {r : Rules} {w : World} {d : Nat} {s : DeviceState} (h : Inv r w)
     (hj : s.journal = (w.devices d).journal) (ho : s.outbox = (w.devices d).outbox)
-    (he : s.editedAt = (w.devices d).editedAt) : Inv r (w.set d s) := by
+    (hel : s.editedAt ≤ (w.devices d).editedAt) (hem : minuteOf s.editedAt = minuteOf (w.devices d).editedAt)
+    (hsl : s.editedSaved ≤ s.editedAt) (hsm : minuteOf s.editedSaved = minuteOf s.editedAt)
+    (hc : s.catalogRead ≤ w.catalogAt) : Inv r (w.set d s) := by
   have j : ∀ e, ((w.set d s).devices e).journal = (w.devices e).journal := by
     intro e; simp only [set_devices]; split <;> simp_all
   have o : ∀ e, ((w.set d s).devices e).outbox = (w.devices e).outbox := by
     intro e; simp only [set_devices]; split <;> simp_all
-  have t : ∀ e, ((w.set d s).devices e).editedAt = (w.devices e).editedAt := by
-    intro e; simp only [set_devices]; split <;> simp_all
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  have tl : ∀ e, ((w.set d s).devices e).editedAt ≤ (w.devices e).editedAt := by
+    intro e; simp only [set_devices]; split
+    · rename_i he; rw [he]; exact hel
+    · exact Nat.le_refl _
+  have tm : ∀ e, minuteOf ((w.set d s).devices e).editedAt = minuteOf (w.devices e).editedAt := by
+    intro e; simp only [set_devices]; split
+    · rename_i he; rw [he]; exact hem
+    · rfl
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · simpa using h.createdPast
   · simpa using h.acceptedPast
   · simpa using h.catalogPast
-  · intro e; rw [t]; simpa using h.recordedPast e
+  · intro e; simp only [set_now]; exact Nat.le_trans (tl e) (h.recordedPast e)
   · intro op hop; rw [j]; exact h.authorKeeps op hop
   · intro op hop; rw [o]; exact h.noLostEdit op hop
   · intro e op hop; rw [o] at hop; exact h.outboxOwn e op hop
   · simpa using h.logCreated
   · intro e op hop; rw [j] at hop; exact h.journalCreated e op hop
-  · intro hr e op hop ha; rw [j] at hop; rw [t]; exact h.ownEditListed hr e op hop ha
+  · intro hr e op hop ha; rw [j] at hop; rw [tm]; exact h.ownEditListed hr e op hop ha
   · simpa using h.catalogCovers
+  · intro e; simp only [set_devices]; split
+    · exact hsm
+    · exact h.savedMinute e
+  · intro e; simp only [set_devices]; split
+    · exact hsl
+    · exact h.savedLe e
+  · intro e; simp only [set_devices, set_catalogAt]; split
+    · exact hc
+    · exact h.readPast e
 
 theorem inv_tick {r : Rules} {w : World} {to : Nat} (h : Inv r w) (hle : w.now ≤ to) :
     Inv r { w with now := to } := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro op hop; have := h.createdPast op hop; simp; omega
   · intro a ha; have := h.acceptedPast a ha; simp; omega
   · have := h.catalogPast; simp; omega
@@ -104,14 +157,34 @@ theorem inv_tick {r : Rules} {w : World} {to : Nat} (h : Inv r w) (hle : w.now �
   · exact h.journalCreated
   · exact h.ownEditListed
   · exact h.catalogCovers
+  · exact h.savedMinute
+  · exact h.savedLe
+  · exact h.readPast
+
+/-- 時刻を記録した端末の、時刻にかかわる 3 つ (保存した時刻の分・大小、読んだカタログ) は崩れない。 -/
+theorem inv_touched_times {r : Rules} {w : World} {d : Nat} {s : DeviceState} (h : Inv r w)
+    (hs : s = { (w.devices d).touched r w.now with journal := s.journal, outbox := s.outbox }) :
+    (∀ e, minuteOf ((w.set d s).devices e).editedSaved = minuteOf ((w.set d s).devices e).editedAt) ∧
+    (∀ e, ((w.set d s).devices e).editedSaved ≤ ((w.set d s).devices e).editedAt) ∧
+    (∀ e, ((w.set d s).devices e).catalogRead ≤ (w.set d s).catalogAt) := by
+  have key := touchSaved_minute r (w.devices d) w.now (h.savedMinute d) (h.savedLe d)
+  refine ⟨?_, ?_, ?_⟩ <;> intro e <;> simp only [set_devices, set_catalogAt] <;> split
+  · rw [hs]; exact key.1
+  · exact h.savedMinute e
+  · rw [hs]; exact key.2
+  · exact h.savedLe e
+  · rw [hs]; exact h.readPast d
+  · exact h.readPast e
 
 theorem inv_edit {r : Rules} {w : World} {d : Nat} (h : Inv r w) :
-    Inv r { (w.set d { w.devices d with
+    Inv r { (w.set d { (w.devices d).touched r w.now with
         journal := (w.devices d).journal ++ [⟨w.nextId, d, w.now⟩],
-        outbox := (w.devices d).outbox ++ [⟨w.nextId, d, w.now⟩],
-        editedAt := touch r (w.devices d) w.now })
+        outbox := (w.devices d).outbox ++ [⟨w.nextId, d, w.now⟩] })
       with nextId := w.nextId + 1, created := w.created ++ [⟨w.nextId, d, w.now⟩] } := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  have times := inv_touched_times (r := r) (s := { (w.devices d).touched r w.now with
+        journal := (w.devices d).journal ++ [⟨w.nextId, d, w.now⟩],
+        outbox := (w.devices d).outbox ++ [⟨w.nextId, d, w.now⟩] }) h rfl
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, times.1, times.2.1, times.2.2⟩
   · intro op hop
     simp only [List.mem_append, List.mem_singleton] at hop
     rcases hop with hop | rfl
@@ -169,8 +242,8 @@ theorem inv_edit {r : Rules} {w : World} {d : Nat} (h : Inv r w) :
       rw [ite_eq_left rfl]
       simp only [List.mem_append, List.mem_singleton] at hop
       rcases hop with hop | rfl
-      · exact Nat.le_trans (h.ownEditListed hr e op hop ha) (touch_ge r _ _)
-      · exact touch_now r _ _ hr
+      · exact Nat.le_trans (h.ownEditListed hr e op hop ha) (minute_le (touch_ge r _ _))
+      · exact minute_le (touch_now r _ _ hr)
     · rename_i he; simp only [ite_eq_right he]; exact h.ownEditListed hr e op hop ha
   · simpa using h.catalogCovers
 
@@ -180,7 +253,7 @@ theorem inv_accept {r : Rules} {w : World} {d : Nat} {op : Op} (h : Inv r w)
       log := w.log ++ [⟨op, w.now⟩],
       catalogAt := if r.serverTouch && decide (w.catalogAt + r.throttle ≤ w.now) then w.now else w.catalogAt } := by
   have own := h.outboxOwn d op hop
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, h.savedMinute, h.savedLe, ?_⟩
   · exact h.createdPast
   · intro a ha
     simp only [List.mem_append, List.mem_singleton] at ha
@@ -214,15 +287,33 @@ theorem inv_accept {r : Rules} {w : World} {d : Nat} {op : Op} (h : Inv r w)
       rcases ha with ha | rfl
       · exact h.catalogCovers hs a ha
       · simp only; omega
+  · intro e; have := h.readPast e; have := h.catalogPast; simp only; split <;> omega
+
+/-- 端末 1 台の記録 (journal・送信待ち) だけを変えたとき、時刻にかかわるものは崩れない。 -/
+theorem set_times {r : Rules} {w : World} {d : Nat} {s : DeviceState} (h : Inv r w)
+    (he : s.editedAt = (w.devices d).editedAt) (hs : s.editedSaved = (w.devices d).editedSaved)
+    (hc : s.catalogRead = (w.devices d).catalogRead) :
+    (∀ e, ((w.set d s).devices e).editedAt = (w.devices e).editedAt) ∧
+    (∀ e, minuteOf ((w.set d s).devices e).editedSaved = minuteOf ((w.set d s).devices e).editedAt) ∧
+    (∀ e, ((w.set d s).devices e).editedSaved ≤ ((w.set d s).devices e).editedAt) ∧
+    (∀ e, ((w.set d s).devices e).catalogRead ≤ (w.set d s).catalogAt) := by
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> intro e <;> simp only [set_devices, set_catalogAt] <;> split
+  · rename_i h'; rw [h']; exact he
+  · rfl
+  · rw [he, hs]; exact h.savedMinute d
+  · exact h.savedMinute e
+  · rw [he, hs]; exact h.savedLe d
+  · exact h.savedLe e
+  · rw [hc]; exact h.readPast d
+  · exact h.readPast e
 
 theorem inv_ack {r : Rules} {w : World} {d : Nat} {op : Op} (h : Inv r w)
     (hacc : op ∈ w.acceptedOps) :
     Inv r (w.set d { w.devices d with outbox := (w.devices d).outbox.erase op }) := by
   have j : ∀ e, ((w.set d { w.devices d with outbox := (w.devices d).outbox.erase op }).devices e).journal = (w.devices e).journal := by
     intro e; simp only [set_devices]; split <;> simp_all
-  have t : ∀ e, ((w.set d { w.devices d with outbox := (w.devices d).outbox.erase op }).devices e).editedAt = (w.devices e).editedAt := by
-    intro e; simp only [set_devices]; split <;> simp_all
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  obtain ⟨t, sm, sl, cr⟩ := set_times (s := { w.devices d with outbox := (w.devices d).outbox.erase op }) h rfl rfl rfl
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, sm, sl, cr⟩
   · simpa using h.createdPast
   · simpa using h.acceptedPast
   · simpa using h.catalogPast
@@ -254,11 +345,11 @@ theorem not_own_of_missing {r : Rules} {w : World} {d : Nat} {x : Op} (h : Inv r
   intro ha; subst ha; exact hn (h.authorKeeps x hc)
 
 theorem inv_push {r : Rules} {w : World} {d : Nat} {a : Accepted} (h : Inv r w) (ha : a ∈ w.log) :
-    Inv r (w.set d { w.devices d with
-      journal := addOnce (w.devices d).journal a.op, editedAt := touch r (w.devices d) w.now }) := by
-  have o : ∀ e, ((w.set d { w.devices d with journal := addOnce (w.devices d).journal a.op, editedAt := touch r (w.devices d) w.now }).devices e).outbox = (w.devices e).outbox := by
+    Inv r (w.set d { (w.devices d).touched r w.now with journal := addOnce (w.devices d).journal a.op }) := by
+  have o : ∀ e, ((w.set d { (w.devices d).touched r w.now with journal := addOnce (w.devices d).journal a.op }).devices e).outbox = (w.devices e).outbox := by
     intro e; simp only [set_devices]; split <;> simp_all
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  have times := inv_touched_times (r := r) (s := { (w.devices d).touched r w.now with journal := addOnce (w.devices d).journal a.op }) h rfl
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, times.1, times.2.1, times.2.2⟩
   · simpa using h.createdPast
   · simpa using h.acceptedPast
   · simpa using h.catalogPast
@@ -289,25 +380,26 @@ theorem inv_push {r : Rules} {w : World} {d : Nat} {a : Accepted} (h : Inv r w) 
     · rename_i he; subst he
       rw [ite_eq_left rfl]
       by_cases hin : x ∈ (w.devices e).journal
-      · exact Nat.le_trans (h.ownEditListed hr e x hin hau) (touch_ge r _ _)
+      · exact Nat.le_trans (h.ownEditListed hr e x hin hau) (minute_le (touch_ge r _ _))
       · rcases mem_addOnce.mp hx with hx | rfl
         · exact absurd hx hin
         · exact absurd hau (not_own_of_missing h (h.logCreated _ ha) hin)
     · rename_i he; simp only [ite_eq_right he]; exact h.ownEditListed hr e x hx hau
   · simpa using h.catalogCovers
 
+theorem acceptedOps_created {r : Rules} {w : World} (h : Inv r w) : ∀ x, x ∈ w.acceptedOps → x ∈ w.created := by
+  intro x hx
+  simp only [World.acceptedOps, List.mem_map] at hx
+  obtain ⟨a, ha, rfl⟩ := hx
+  exact h.logCreated a ha
+
 theorem inv_sync {r : Rules} {w : World} {d : Nat} (h : Inv r w) :
     Inv r (w.set d { w.devices d with journal := addMissing (w.devices d).journal w.acceptedOps }) := by
   have o : ∀ e, ((w.set d { w.devices d with journal := addMissing (w.devices d).journal w.acceptedOps }).devices e).outbox = (w.devices e).outbox := by
     intro e; simp only [set_devices]; split <;> simp_all
-  have t : ∀ e, ((w.set d { w.devices d with journal := addMissing (w.devices d).journal w.acceptedOps }).devices e).editedAt = (w.devices e).editedAt := by
-    intro e; simp only [set_devices]; split <;> simp_all
-  have fromLog : ∀ x, x ∈ w.acceptedOps → x ∈ w.created := by
-    intro x hx
-    simp only [World.acceptedOps, List.mem_map] at hx
-    obtain ⟨a, ha, rfl⟩ := hx
-    exact h.logCreated a ha
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  obtain ⟨t, sm, sl, cr⟩ := set_times (s := { w.devices d with journal := addMissing (w.devices d).journal w.acceptedOps }) h rfl rfl rfl
+  have fromLog := acceptedOps_created h
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, sm, sl, cr⟩
   · simpa using h.createdPast
   · simpa using h.acceptedPast
   · simpa using h.catalogPast
@@ -371,10 +463,16 @@ theorem inv_step {r : Rules} {w w' : World} (a : Action) (h : Inv r w) (hs : ste
   | refuse d =>
     simp only [step] at hs; split at hs
     · cases hs
-    · cases hs; exact inv_set_flags h rfl rfl rfl
-  | release d => simp only [step] at hs; cases hs; exact inv_set_flags h rfl rfl rfl
-  | connect d => simp only [step] at hs; cases hs; exact inv_set_flags h rfl rfl rfl
-  | disconnect d => simp only [step] at hs; cases hs; exact inv_set_flags h rfl rfl rfl
+    · cases hs; exact inv_set_device h rfl rfl (Nat.le_refl _) rfl (h.savedLe d) (h.savedMinute d) (h.readPast d)
+  | release d =>
+    simp only [step] at hs; cases hs
+    exact inv_set_device h rfl rfl (Nat.le_refl _) rfl (h.savedLe d) (h.savedMinute d) (h.readPast d)
+  | connect d =>
+    simp only [step] at hs; cases hs
+    exact inv_set_device h rfl rfl (Nat.le_refl _) rfl (h.savedLe d) (h.savedMinute d) (h.readPast d)
+  | disconnect d =>
+    simp only [step] at hs; cases hs
+    exact inv_set_device h rfl rfl (Nat.le_refl _) rfl (h.savedLe d) (h.savedMinute d) (h.readPast d)
   | push d id =>
     simp only [step] at hs
     split at hs
@@ -383,8 +481,12 @@ theorem inv_step {r : Rules} {w w' : World} (a : Action) (h : Inv r w) (hs : ste
       · cases hs
       · rename_i a' hf; cases hs; exact inv_push h (find_mem hf)
   | sync d => simp only [step] at hs; cases hs; exact inv_sync h
-  | poll d => simp only [step] at hs; cases hs; exact inv_set_flags h rfl rfl rfl
-  | restart d => simp only [step] at hs; cases hs; exact inv_set_flags h rfl rfl rfl
+  | poll d =>
+    simp only [step] at hs; cases hs
+    exact inv_set_device h rfl rfl (Nat.le_refl _) rfl (h.savedLe d) (h.savedMinute d) (Nat.le_refl _)
+  | restart d =>
+    simp only [step] at hs; cases hs
+    exact inv_set_device h rfl rfl (h.savedLe d) (h.savedMinute d) (Nat.le_refl _) rfl (h.readPast d)
 
 theorem reachable_inv {r : Rules} {w : World} (h : Reachable r w) : Inv r w := by
   induction h with
