@@ -62,15 +62,55 @@ describe("print/export owner", () => {
   let current: ReturnType<typeof useDocumentPrintController>;
   function fixture(save: Parameters<typeof useDocumentPrintController>[0]["saveCurrentDocumentRecord"]) {
     let fileId = "one";
+    const inFlightSavePromiseRef: { current: Promise<unknown> | null } = { current: null };
     const exportFile = (filePath: string) => vi.fn<(payload: DesktopPageExportPayload) => Promise<{ filePath: string }>>(async () => ({ filePath }));
     const exportPdf = exportFile("/output.pdf"); const exportTex = exportFile("/output.zip");
     vi.spyOn(bridge, "getDesktopBridge").mockReturnValue({ file: { exportPdf, exportTex } } as unknown as DesktopAPI);
     const getDocument = () => createEmptyEditorDocument(); const getActiveFileId = () => fileId;
-    function Probe() { current = useDocumentPrintController({ isDesktopApp: true, isEmbedded: false, getDocument, getActiveFileId, hasDocumentOpenFailed: () => false, flushOverlayChanges: vi.fn(), saveCurrentDocumentRecord: save, setSaveState: vi.fn(), setStatusMessage: vi.fn() }); return null; }
+    function Probe() { current = useDocumentPrintController({ isDesktopApp: true, isEmbedded: false, getDocument, getActiveFileId, hasDocumentOpenFailed: () => false, flushOverlayChanges: vi.fn(), inFlightSavePromiseRef, saveCurrentDocumentRecord: save, setSaveState: vi.fn(), setStatusMessage: vi.fn() }); return null; }
     act(() => root.render(<Probe />));
     act(() => current.setPrintPreviewRenderState({ state: "ready", surfaceId: "surface", revision: 2, pageCount: 1, pageWidthMm: 210, pageHeightMm: 297, problems: ["1ページ: 図"], hidesContent: false }));
-    return { exportPdf, exportTex, switchFile: () => { fileId = "two"; } };
+    return { exportPdf, exportTex, inFlightSavePromiseRef, switchFile: () => { fileId = "two"; } };
   }
+  it("waits for autosave to publish the new revision before saving for export", async () => {
+    const pending = deferred<number>();
+    let revision = 1;
+    const save = vi.fn(async () => ({ ok: revision === 2 }));
+    const f = fixture(save);
+    f.inFlightSavePromiseRef.current = pending.promise.then((next) => {
+      revision = next;
+      f.inFlightSavePromiseRef.current = null;
+    });
+    await act(async () => {
+      const exporting = current.exportPdf();
+      pending.resolve(2);
+      await exporting;
+    });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(f.exportPdf).toHaveBeenCalledTimes(1);
+  });
+  it("does not save a different file if the tab changes during autosave", async () => {
+    const pending = deferred<void>();
+    const save = vi.fn(async () => ({ ok: true }));
+    const f = fixture(save);
+    f.inFlightSavePromiseRef.current = pending.promise.then(() => { f.inFlightSavePromiseRef.current = null; });
+    await act(async () => {
+      const exporting = current.exportPdf();
+      f.switchFile();
+      pending.resolve();
+      await exporting;
+    });
+    expect(save).not.toHaveBeenCalled();
+    expect(f.exportPdf).not.toHaveBeenCalled();
+  });
+  it("reports a remaining revision conflict without retrying or exporting", async () => {
+    const save = vi.fn(async () => ({ ok: false, error: "revision conflict" }));
+    const f = fixture(save);
+    await act(async () => current.exportPdf());
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(f.exportPdf).not.toHaveBeenCalled();
+    expect(current.pdfExportError).toBe("revision conflict");
+  });
   it("does not export after disposal while the save boundary is awaiting", async () => {
     const pending = deferred<{ ok: boolean }>(); const f = fixture(() => pending.promise);
     let exporting!: Promise<void>; act(() => { exporting = current.exportPdf(); }); act(() => root.render(null));

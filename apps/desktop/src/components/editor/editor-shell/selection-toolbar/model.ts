@@ -1,5 +1,5 @@
 import type { OverlaySelectionStylePatch, OverlaySelectionSummary } from "@/components/editor/page-overlay-types";
-import { canChangeOverlayShapeType } from "@/components/editor/overlay-canvas/shape-type-change";
+import { buildShapeActionMenu, listShapeMenuItems, quickShapeActions, type FormatControl, type ShapeMenuItemId } from "../../overlay-canvas/shape-action-menu";
 import type { OverlayShape } from "@/components/editor/overlay-canvas/types";
 import { normalizeFillOpacity } from "@/lib/fill-opacity";
 
@@ -10,6 +10,7 @@ import { normalizeFillOpacity } from "@/lib/fill-opacity";
  * 画面のことは知らず、選択の概要 (`OverlaySelectionSummary`) だけから決める。
  */
 export interface ShapeToolPlan {
+  quick: Set<FormatControl | ShapeMenuItemId>;
   /** 文字図形そのものを選んでいる。太字・サイズ・色など本文と同じ文字書式を出す。 */
   text: boolean;
   /** 図形の種類 (四角→円、直線→矢印など) を変えられる。 */
@@ -42,28 +43,33 @@ export interface ShapeToolPlan {
 
 export function planShapeTools(selection: OverlaySelectionSummary): ShapeToolPlan {
   const shapes = selection.selectedShapes;
-  const single = shapes.length === 1;
-  const only: OverlayShape | null = single ? shapes[0] : null;
-
+  const entries = buildShapeActionMenu({
+    shapes, locked: selection.locked, writable: true, policyLocked: false,
+    svgConvertible: false, canSaveAsMaterial: false, canExportPdf: true,
+  });
+  const ids = new Set(listShapeMenuItems(entries).map(item => item.id));
+  const controls = entries.flatMap(entry => entry.kind === "format" ? entry.controls : []);
+  const image = entries.some(entry => entry.kind === "opacity");
   return {
-    text: only?.type === "text",
-    shapeType: only !== null && canChangeOverlayShapeType(only),
-    stroke: selection.canStyleStroke,
-    fill: selection.canStyleFill,
-    lineStyle: selection.canStyleLine,
-    lineEndpoints: selection.canStyleLineEndpoints,
-    opacity: !(selection.canStyleFill || selection.canStyleStroke) || readSharedOpacity(shapes) !== 1,
-    image: only?.type === "image" ? { hasCrop: Boolean(only.props.crop) } : null,
-    graph: only?.type === "graph2dShape" ? { canFillArea: only.props.spec.kind === "cartesian" } : null,
-    graph3d: only?.type === "graph3dShape",
-    chart: only?.type === "chartShape",
-    table: only?.type === "tableShape",
-    group: selection.selectedCount >= 2,
-    ungroup: shapes.some((shape) => shape.type === "group"),
-    align: selection.canAlign,
-    distribute: selection.canDistribute,
-    exportPdf: only === null || only.type === "image",
-    single,
+    text: controls.includes("text"),
+    shapeType: ids.has("changeShapeType"),
+    stroke: controls.includes("stroke"),
+    fill: controls.includes("fill"),
+    lineStyle: controls.includes("lineStyle"),
+    lineEndpoints: controls.includes("lineEndpoints"),
+    opacity: image || controls.includes("opacity"),
+    image: image ? { hasCrop: entries.some(entry => entry.kind === "item" && entry.id === "imageResetCrop" && !entry.disabled) } : null,
+    graph: ids.has("graphSettings") ? { canFillArea: entries.some(entry => entry.kind === "item" && entry.id === "graphFillPick" && !entry.disabled) } : null,
+    graph3d: ids.has("graph3dSettings"),
+    chart: ids.has("chartSettings"),
+    table: ids.has("chartFromTable"),
+    group: ids.has("group"),
+    ungroup: ids.has("ungroup"),
+    align: ids.has("align.left"),
+    distribute: ids.has("distribute.horizontal"),
+    exportPdf: ids.has("exportPdf"),
+    single: shapes.length === 1,
+    quick: new Set(quickShapeActions(entries)),
   };
 }
 

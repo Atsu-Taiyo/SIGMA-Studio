@@ -1,5 +1,6 @@
 "use client";
 
+import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Inset } from "@/components/ui/layout";
 
 import { PersistentWorkspaceEditors, PersistentWorkspaceCanvas, usePersistentWorkspacePane, usePersistentPaneLifecycle, workspacePersistenceState } from "./editor-shell/persistent-workspace";
@@ -759,6 +760,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   /** 新規教材を作った直後に、作った場所を示すダイアログの中身。 */
   const [createdMaterialNotice, setCreatedMaterialNotice] = useState<CreatedMaterialNotice | null>(null);
   /** 公開サイトのリンクで教材を開けなかった理由。 */
+  const [sharedBoxNoticeOpen, setSharedBoxNoticeOpen] = useState(false);
   const [materialLinkFailure, setMaterialLinkFailure] = useState<MaterialLinkFailureNotice | null>(null);
   const [ledgerFailure, setLedgerFailure] = useState<LedgerSchemaFailure | null>(null);
   const [workspaceReloadNonce, setWorkspaceReloadNonce] = useState(0);
@@ -3249,6 +3251,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     getActiveFileId: getActiveWorkspaceFileId,
     hasDocumentOpenFailed: () => documentOpenFailureRef.current?.fileId === activeFileIdRef.current,
     flushOverlayChanges,
+    inFlightSavePromiseRef,
     saveCurrentDocumentRecord,
     setSaveState,
     setStatusMessage,
@@ -3666,6 +3669,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     || ribbonBackstageOpen
     || commandPaletteOpen
     || versionHistoryPreviewActive
+    || sharedBoxNoticeOpen
     || confirmingCopy
     || createdMaterialNotice !== null
     || materialLinkFailure !== null
@@ -5500,7 +5504,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             onUnwrapColumns={unwrapColumns}
             onUnwrapBox={(boxId) => {
               if (activeFileShared || documentSessionRef.current) {
-                setStatusMessage(tEditor("status.boxUnwrapSharedUnsupported"));
+                setSharedBoxNoticeOpen(true);
                 return false;
               }
               return unwrapBox(boxId);
@@ -5812,6 +5816,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       {(folderProgress || folderResult) && <FolderImportDialog progress={folderProgress} result={folderResult} onClose={() => setFolderResult(null)} />}
 
       {figureNotice}
+      {sharedBoxNoticeOpen && (
+        <ModalFrame open size="sm" onDismiss={() => setSharedBoxNoticeOpen(false)}>
+          <ModalHeader title={tE("pageMenu.boxUnwrap")} onClose={() => setSharedBoxNoticeOpen(false)} />
+          <ModalBody padding="lg">{tE("status.boxUnwrapSharedUnsupported")}</ModalBody>
+        </ModalFrame>
+      )}
       {!extensionImportBusy && importNotice !== null && (
         <ImportResultNotice issues={importNotice} onClose={() => setImportNotice(null)} />
       )}

@@ -1640,7 +1640,7 @@ export default function OverlayCanvasEditorClient({
     canvasHeight,
     bleedValues,
     onSelectionSummaryChange,
-    shapeMenuOpenFromButton: Boolean(contextMenu?.fromButton),
+    shapeMenuSource: contextMenu ? (contextMenu.fromButton ? "button" : "pointer") : null,
     solidEdge,
     acceptsStylePreview,
     setPreview,

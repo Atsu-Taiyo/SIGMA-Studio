@@ -69,7 +69,7 @@ describe("planShapeTools", () => {
   });
 
   it("gives a text shape the text tools and nothing else shape-specific", () => {
-    expect(planShapeTools(summary([text]))).toMatchObject({ text: true, shapeType: false, stroke: false });
+    expect(planShapeTools(summary([text]))).toMatchObject({ text: true, shapeType: false, stroke: true });
   });
 
   it("leaves the whole-shape opacity to the colour palettes for anything that has a fill or a stroke", () => {
@@ -81,7 +81,7 @@ describe("planShapeTools", () => {
 
   it("keeps the whole-shape opacity for shapes with no colour palette to carry it", () => {
     expect(planShapeTools(summary([image])).opacity).toBe(true);
-    expect(planShapeTools(summary([text])).opacity).toBe(true);
+    expect(planShapeTools(summary([text])).opacity).toBe(false);
   });
 
   it("keeps a way to undo a whole-shape opacity that a figure already stores", () => {

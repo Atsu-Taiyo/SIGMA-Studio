@@ -1,4 +1,5 @@
 "use client";
+import { BoxActions } from "../BoxActions";
 import { type LayoutSectionNode } from "@/features/document";
 import { type PageBreakMarkerKind } from "@/features/text-editing";
 import { useT } from "@/lib/i18n/react";
@@ -10,7 +11,7 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger,
 } from "@/components/ui/ContextMenu";
-import { Columns3,Copy,CornerDownRight,Heading,PackagePlus,ScanLine,Settings2,Trash2 } from "lucide-react";
+import { Columns3,CornerDownRight,PackagePlus,Settings2 } from "lucide-react";
 import { getLayoutSectionColumnCount } from "./render-units";
 
 /**
@@ -159,62 +160,8 @@ export function BlockContextMenuItems({
           )}
         </>
       )}
-      {boxId && onBoxTitleEditRequest && (
-        <ContextMenuItem
-          icon={<Heading size={15} />}
-          onSelect={() => {
-            onBoxTitleEditRequest(boxId);
-            onClose();
-          }}
-        >
-          {tEditor("pageMenu.boxEditTitle")}
-        </ContextMenuItem>
-      )}
-      {boxId && onBoxSettingsRequest && (
-        <ContextMenuItem
-          icon={<Settings2 size={15} />}
-          onSelect={() => {
-            onBoxSettingsRequest(boxId);
-            onClose();
-          }}
-        >
-          {tEditor("pageMenu.boxSettings")}
-        </ContextMenuItem>
-      )}
-      {boxId && onBoxCopy && (
-        <ContextMenuItem
-          icon={<Copy size={15} />}
-          onSelect={() => {
-            onBoxCopy(boxId);
-            onClose();
-          }}
-        >
-          {tEditor("pageMenu.boxCopy")}
-        </ContextMenuItem>
-      )}
-      {boxId && onBoxUnwrap && (
-        <ContextMenuItem
-          icon={<ScanLine size={15} />}
-          onSelect={() => {
-            onBoxUnwrap(boxId);
-            onClose();
-          }}
-        >
-          {tEditor("pageMenu.boxUnwrap")}
-        </ContextMenuItem>
-      )}
-      {boxId && onBoxDelete && (
-        <ContextMenuItem
-          danger
-          icon={<Trash2 size={15} />}
-          onSelect={() => {
-            onBoxDelete(boxId);
-            onClose();
-          }}
-        >
-          {tEditor("pageMenu.boxDelete")}
-        </ContextMenuItem>
-      )}
+      {boxId && <BoxActions boxId={boxId} surface="page" onClose={onClose}
+        handlers={{ editTitle: onBoxTitleEditRequest, settings: onBoxSettingsRequest, copy: onBoxCopy, unwrap: onBoxUnwrap, delete: onBoxDelete }} />}
       {(selectionBlockIds.length > 1 && onSelectionMaterialSaveRequest) || onMaterialSaveRequest ? (
         <ContextMenuItem
           icon={<PackagePlus size={15} />}

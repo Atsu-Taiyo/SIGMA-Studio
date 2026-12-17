@@ -1,5 +1,6 @@
 "use client";
 
+import { ContextMenuGroup, ContextMenuItem, ContextMenuSeparator } from "@/components/ui/ContextMenu";
 import { MessageSquarePlus } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
@@ -27,6 +28,25 @@ export interface SelectionActionPopoverState {
   commentAnchor: SigmaCommentAnchor | null;
   position: SelectionActionPopoverPosition;
   preferBelow?: boolean;
+}
+
+/** 選択カードにホストが加えた操作も、同じ選択に対する詳細に並べる。 */
+export function SelectionMenuExtras({ popover, onCommentAnchorRequest, renderSelectionActions, overlay }: {
+  popover: SelectionActionPopoverState;
+  overlay: boolean;
+  renderSelectionActions?: (anchor: SigmaCommentAnchor) => ReactNode;
+  onCommentAnchorRequest?: (anchor: SigmaCommentAnchor, placement?: { left: number; top: number }) => void;
+}) {
+  const { extensionAction, commentAnchor, position } = popover;
+  return (
+    <ContextMenuGroup onMouseDown={keepEditorSelection}>
+      {overlay && <ContextMenuSeparator />}
+      {extensionAction?.renderTools?.(overlay ? "overlayMenu" : "textMenu")}
+      {extensionAction?.render?.(position, "menu")}
+      <CommentActions menu anchor={commentAnchor} renderSelectionActions={renderSelectionActions}
+        onCommentAnchorRequest={onCommentAnchorRequest} />
+    </ContextMenuGroup>
+  );
 }
 
 export type SelectionCardBounds = Pick<DOMRectReadOnly, "left" | "top" | "width" | "height">;
@@ -290,11 +310,13 @@ function SelectionActionBand({
 }
 
 function CommentActions({
+  menu,
   anchor,
   placement,
   renderSelectionActions,
   onCommentAnchorRequest,
 }: {
+  menu?: boolean;
   anchor: SigmaCommentAnchor | null;
   placement?: { left: number; top: number };
   renderSelectionActions?: (anchor: SigmaCommentAnchor) => ReactNode;
@@ -308,7 +330,11 @@ function CommentActions({
   return (
     <>
       {renderSelectionActions?.(anchor)}
-      {onCommentAnchorRequest && (
+      {onCommentAnchorRequest && (menu ? (
+        <ContextMenuItem icon={<MessageSquarePlus size={14} />} onSelect={() => onCommentAnchorRequest(anchor, placement)}>
+          {commentLabel}
+        </ContextMenuItem>
+      ) : (
         <button
           type="button"
           className="selection-action-icon"
@@ -321,7 +347,7 @@ function CommentActions({
         >
           <MessageSquarePlus size={16} aria-hidden="true" />
         </button>
-      )}
+      ))}
     </>
   );
 }

@@ -3474,6 +3474,10 @@ function TextFlowEditorImpl({
           setTextFormatContextMenu(null);
           openBoxSettingsDialog(boxId);
         }}
+        onBoxUnwrap={onUnwrapBox ? (boxId) => {
+          setTextFormatContextMenu(null);
+          onUnwrapBox(boxId);
+        } : undefined}
         onBoxCopy={(boxId) => {
           setTextFormatContextMenu(null);
           copyBoxBlock(boxId);
