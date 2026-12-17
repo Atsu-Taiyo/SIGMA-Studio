@@ -32,7 +32,7 @@ function rendererKiB(root: number, existing: Set<string>) {
 for (const engine of ["electron", "webkit"]) {
   for (const [size, count] of Object.entries({ S: 18, M: 90, L: 360 })) {
     test(`${engine} ${size}`, async ({}, info) => {
-      test.setTimeout(600_000);
+      test.setTimeout(900_000);
       const existing = new Set(processRows().map(row => row[0]));
       const app = engine === "electron" ? await _electron.launch({
         args: [`--user-data-dir=${info.outputPath("profile")}`, "tests/fixtures/perf-window.mjs"],
@@ -63,11 +63,14 @@ for (const engine of ["electron", "webkit"]) {
         await focus(0);
         const openMs = await page.evaluate(() => performance.now());
         await page.waitForTimeout(1500);
-        const pages = Number(await page.locator("[data-page-count]").first().getAttribute("data-page-count"));
+        const canvas = page.locator("[data-page-count]").first();
+        const openingPages = Number(await canvas.getAttribute("data-page-count"));
         const rss = rendererKiB((app?.process() ?? server!.process()).pid!, existing);
         const samples = [];
         for (const fraction of [0.03, 0.97]) {
-          const target = await focus(Math.floor(count * fraction));
+          const index = Math.floor(count * fraction);
+          await block(index).waitFor({ timeout: 480_000 });
+          const target = await focus(index);
           await page.waitForTimeout(500);
           for (let i = 0; i < 5; i++) {
             await page.waitForTimeout(500);
@@ -99,7 +102,12 @@ for (const engine of ["electron", "webkit"]) {
             }));
           }
         }
-        const report = { revision: process.env.SIGMA_PERF_REVISION, engine, size, count, pages, openMs, rendererKiB: rss, samples, errors };
+        await expect(canvas).not.toHaveAttribute("data-body-loading", "true", { timeout: 480_000 });
+        await block(count - 1).waitFor();
+        await page.waitForTimeout(1500);
+        const pages = Number(await canvas.getAttribute("data-page-count"));
+        const finalKiB = rendererKiB((app?.process() ?? server!.process()).pid!, existing);
+        const report = { openingPages, finalKiB, revision: process.env.SIGMA_PERF_REVISION, engine, size, count, pages, openMs, rendererKiB: rss, samples, errors };
         console.log(JSON.stringify(report));
         const dir = process.env.SIGMA_PERF_OUT!;
         mkdirSync(dir, { recursive: true });

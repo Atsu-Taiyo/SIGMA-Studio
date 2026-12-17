@@ -5451,6 +5451,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             key={`${activeFileId}:${documentInstanceRevision}`}
             publishesSessionPresence={paneFocused}
             aiEnabled={!isEmbedded}
+            progressiveOpen={!isEmbedded && !searchOpen && !replaceOpen && !previewOpen && !visibleAiEditPreviewGroups.length}
             onPageCountChange={setEditorPageCount}
             onMeasuredBlockRectsChange={captureMeasuredBodyBlockRects}
             // Backstage は本文を覆うので、その間は本文側の window ショートカットも降ろす。

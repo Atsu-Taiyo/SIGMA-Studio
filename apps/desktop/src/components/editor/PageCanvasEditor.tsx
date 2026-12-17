@@ -1,7 +1,8 @@
 "use client";
 import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { flushSync } from "react-dom";
-import { useDocumentWritable } from "./document-session-context";
+import { useOpeningWindow } from "./page-canvas/use-opening-window";
+import { useDocumentSession, useDocumentWritable } from "./document-session-context";
 import { useOwnsEditorInput } from "@/components/editor/editor-input-context";
 
 import { isTextPointerSelectionClick } from "@/components/editor/text-pointer-selection";
@@ -341,6 +342,7 @@ function PageCanvasEditorImpl({
   overlaySelection,
   overlayCommentAnchor = null,
   shortcutsSuppressed = false,
+  progressiveOpen = false,
   onPageCountChange,
   onMeasuredBlockRectsChange,
   editorExtensions,
@@ -899,6 +901,14 @@ const {
     canvasRef.current = node;
     setCanvasElement((current) => current === node ? current : node);
   }, []);
+  const session = useDocumentSession();
+  const mountedUnits = useOpeningWindow(pageDocument.docId, units,
+    progressiveOpen && !session && !isPagedRender && !isWhiteboard && !isColumnPage && !isOverlayEditing
+      && !pendingDeletion && !largePasteHydration && !runningRegionEditKind
+      && !inlineContentByTargetId.size && !problemDisplay && !shortcutsSuppressed
+      && typeof IntersectionObserver !== "undefined",
+    flowRef, selectedId);
+  const loadingBody = mountedUnits !== units;
   const stackRef = useRef<HTMLDivElement | null>(null);
   const [stackElement, setStackElement] = useState<HTMLDivElement | null>(null);
   const extensionPortalRef = useRef<HTMLDivElement | null>(null);
@@ -947,7 +957,7 @@ const {
     markFullMeasureDirty,
     bleed
   } = usePageCanvasMeasurement({
-    content: { pageDocument, units, historyRevision, overlay, overlaySource: document.pageLayout?.overlay, pendingDeletion, onReanchorOverlay, extensionMeasureKey, preservedShapeIds: editorExtensions?.overlayEditPolicy?.preservedShapeIds, lockedShapeIds: editorExtensions?.overlayEditPolicy?.lockedShapeIds, layoutFiltered: problemDisplay !== undefined && isProblemDisplayFiltered(problemDisplay) },
+    content: { pageDocument, units: mountedUnits, historyRevision, overlay, overlaySource: document.pageLayout?.overlay, pendingDeletion, onReanchorOverlay, extensionMeasureKey, preservedShapeIds: editorExtensions?.overlayEditPolicy?.preservedShapeIds, lockedShapeIds: editorExtensions?.overlayEditPolicy?.lockedShapeIds, layoutFiltered: loadingBody || (problemDisplay !== undefined && isProblemDisplayFiltered(problemDisplay)) },
     geometry: { metrics, zoom, fontSize, isWhiteboard, isPagedRender, arrangement },
     surface: { flowRef, canvasRef, flowElement },
     spaceAfter: { spaceAfterSessionRef, setSpaceAfterDrag, setBlockAffordance },
@@ -982,8 +992,8 @@ const {
     onPageCountChange?.(pageCount);
   }, [onPageCountChange, pageCount]);
   useLayoutEffect(() => {
-    onMeasuredBlockRectsChange?.(blockRects);
-  }, [blockRects, onMeasuredBlockRectsChange]);
+    onMeasuredBlockRectsChange?.(loadingBody ? new Map() : blockRects);
+  }, [blockRects, loadingBody, onMeasuredBlockRectsChange]);
   // 問題そのものを対象にした差し込みは、問題ごとに 1 つのユニットの後ろにだけ描く。
   const problemAfterContentUnitIds = useMemo(() => getProblemAfterContentUnitIds(units), [units]);
   // 拡張ノードが読むページ割りの答え。編集面は自分のブロックの分だけを props で受けるので、
@@ -1158,9 +1168,18 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   );
   // ホワイトボードにページは無い。図形の層は 1 枚の面 (20000px) として扱う。
   const overlayPageHeightPx = isWhiteboard ? 20000 : pageHeightPx;
+  // A block below the opening window has no paper position yet. Its saved
+  // fallback coordinate must not paint a second copy over the first page.
+  const displayOverlay = useMemo(() => {
+    const snapshot = overlay.overlaySnapshot;
+    if (!loadingBody || !snapshot) return overlay;
+    const shapes = snapshot.shapes.filter(shape => shape.anchor?.type !== "block"
+      || blockRects.has(shape.anchor.blockId));
+    return { ...overlay, overlaySnapshot: { ...snapshot, shapes } };
+  }, [blockRects, loadingBody, overlay]);
   const overlayView = useMemo(
     () => measurePerformance("PageCanvasEditor.createResolvedOverlayView", () => createResolvedOverlayView(
-      overlay,
+      displayOverlay,
       isWhiteboard ? new Map() : blockRects,
       {
         canvasHeight: isWhiteboard ? 20000 : totalHeight,
@@ -1172,7 +1191,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       },
       overlayIdentityCache,
     )),
-    [blockRects, isWhiteboard, layoutViewState.revision, overlay, overlayIdentityCache, overlayPageHeightPx, pageWidthPx, reserveSpaceGaps, totalHeight],
+    [blockRects, isWhiteboard, layoutViewState.revision, displayOverlay, overlayIdentityCache, overlayPageHeightPx, pageWidthPx, reserveSpaceGaps, totalHeight],
   );
   const overlayPresentation = useMemo(
     () => resolveOverlayPresentation?.({
@@ -3289,6 +3308,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           ref={setCanvasRef}
           style={canvasDisplayStyle}
           data-page-count={pageCount}
+          data-body-loading={loadingBody || undefined}
           data-page-height={pageHeightPx}
           data-page-stride={pageHeightPx + PAGE_GAP_PX}
           {...getCanvasArrangementAttributes(arrangement)}
@@ -3472,7 +3492,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
             className={`page-flow ${isColumnPage ? "page-columns" : ""}`}
             ref={setFlowRef}
           >
-            {units.map((unit) =>
+            {mountedUnits.map((unit) =>
               unit.type === "textFlow" ? (
                 <div
                   key={`text-flow-${unit.renderKey ?? unit.id}`}
