@@ -464,32 +464,38 @@ function getBlockColumnIndex(block: MeasuredBlock, columns: AnchorColumn[]): num
  * `preMeasure` is block geometry (canvas coords) from BEFORE the deletion
  * (id -> { top, height }); `orderedPost` is the surviving blocks measured AFTER
  * the reflow. Page-anchored shapes, and shapes whose anchor block survived, are
- * returned unchanged. When the anchor block has no pre-deletion geometry the
- * shape is left as-is (safe no-op).
+ * returned unchanged. When the old block is missing from the committed baseline
+ * (for example before the first adopted render), use a more recent measured
+ * snapshot only if it still contains the deleted block. If neither measured it,
+ * preserve the stored page position rather than keeping an invalid block id.
  */
 export function reanchorAfterDeletion<T extends Pick<OverlayShape, "y" | "anchor"> & Partial<Pick<OverlayShape, "x">>>(
   shapes: T[],
   deletedIds: ReadonlySet<string>,
-  preMeasure: Map<string, BlockExtent>,
+  preMeasure: ReadonlyMap<string, BlockExtent>,
   orderedPost: MeasuredBlock[],
+  latestMeasure?: ReadonlyMap<string, BlockExtent>,
 ): { shapes: T[]; changed: boolean } {
   let changed = false;
 
+  const survivingBlocks = orderedPost.filter((block) => !deletedIds.has(block.id) && !block.derived);
   const next = shapes.map((shape) => {
     const anchor = shape.anchor;
     if (!anchor || anchor.type !== "block" || !deletedIds.has(anchor.blockId)) {
       return shape;
     }
 
-    const pre = preMeasure.get(anchor.blockId);
-    if (!pre) {
-      return shape;
+    const before = preMeasure.has(anchor.blockId) ? preMeasure : latestMeasure;
+    const pre = before?.get(anchor.blockId);
+    if (!before || !pre) {
+      changed = true;
+      return { ...shape, anchor: { type: "page" } };
     }
 
     const fOld = pre.top + anchor.dy;
     let hDeleted = 0;
     for (const id of deletedIds) {
-      const measure = preMeasure.get(id);
+      const measure = before.get(id);
       if (!measure) {
         continue;
       }
@@ -503,7 +509,7 @@ export function reanchorAfterDeletion<T extends Pick<OverlayShape, "y" | "anchor
     const fNew = fOld - hDeleted;
     const shapeX = typeof shape.x === "number" ? shape.x : undefined;
     changed = true;
-    const nextAnchor = pickBlockAnchor(fNew, fNew, orderedPost, shapeX, shapeX);
+    const nextAnchor = pickBlockAnchor(fNew, fNew, survivingBlocks, shapeX, shapeX);
     return {
       ...shape,
       y: fNew,
