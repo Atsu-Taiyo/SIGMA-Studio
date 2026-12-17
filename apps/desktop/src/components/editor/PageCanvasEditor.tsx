@@ -58,8 +58,7 @@ import {
   type ProblemNode,
   findPreviousProblem,
 } from "@/features/document";
-import { useMathLineFonts } from "@/features/rendering/adapters/react/use-math-line-fonts";
-import { EmbeddedDocumentFonts, PageColumnRules, type ApplicationFontResolver } from "@/features/rendering/adapters/react";
+import { EmbeddedDocumentFonts, PageColumnRules, useMathLineFonts, type ApplicationFontResolver } from "@/features/rendering/adapters/react";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import {
   createPageArrangement,

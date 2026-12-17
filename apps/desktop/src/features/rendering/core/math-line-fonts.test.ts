@@ -38,6 +38,17 @@ describe("implicit fonts on math-only lines", () => {
     ];
     expect(Object.fromEntries(mathLineFonts(fixture))).toEqual({"same-item":style,"same-column":style});
   });
+  it("takes effective text family from its own problem or box, including a preset, only after a text-bearing line", () => {
+    const blocks: SigmaBlock[] = [{type:"problem",id:"q",tags:[],fontFamily:"monospace",lead:[],hints:[],solution:[],prompt:[
+      p("before",m("no-source")),p("p",t("(1)")),p("eq",m("in-problem")),
+      {type:"boxBlock",id:"box",styleId:"preset",blocks:[
+        p("b",t("box label")),p("eq-b",m("in-box")),p("explicit",t("new type",{fontFamily:"sans-serif"})),p("last",m("run-face")),
+      ]},p("outside",m("no-box-font")),
+    ]}];
+    expect(Object.fromEntries(mathLineFonts(blocks, () => "serif"))).toEqual({
+      "in-problem":{fontFamily:"monospace"}, "in-box":{fontFamily:"serif"}, "run-face":{fontFamily:"sans-serif"},
+    });
+  });
   it("never borrows from a box title, another box, heading, code section, or across explicit page/column breaks", () => {
     const blocks: SigmaBlock[]=[p("label",t("label",style)),
       {type:"boxBlock",styleId:"fancybox",id:"box",title:[t("title",style)],blocks:[p("1",m("start")),p("2",t("body",style)),p("3",m("inside"))]},

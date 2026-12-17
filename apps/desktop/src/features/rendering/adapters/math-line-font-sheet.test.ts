@@ -14,3 +14,11 @@ it("escapes arbitrary IDs and rejects invalid CSS family syntax and sizes", () =
   expect(css).toContain("font-size:18pt");
   expect(css).toContain('r\\3a 1');
 });
+
+it("accepts a quoted font name with a comma but rejects malformed fallback lists", () => {
+  const family = '"Example, Hand", serif';
+  expect(mathLineFontSheet("s",new Map([["a",{fontFamily:family}]]))).toContain("font-family:" + family);
+  for (const fontFamily of ["serif,", "serif,,serif", '"part"oops', 'sans-serif, "unfinished']) {
+    expect(mathLineFontSheet("s", new Map([["a",{fontFamily}]]))).toBe("");
+  }
+});

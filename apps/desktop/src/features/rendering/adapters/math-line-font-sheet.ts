@@ -1,6 +1,6 @@
 import { resolveDocumentFontFamily } from "@/features/document/body-font";
 import { isSafeCssFontFamily } from "@/features/document/css-safety";
-import type { mathLineFonts } from "../core/math-line-fonts";
+import type { mathLineFonts } from "@/features/rendering/core";
 import { inlineTextStyleDeclarations } from "./boxed-inline-dom";
 
 /** This text is embedded in a stylesheet, not an attribute. Hex-escape punctuation,
@@ -12,7 +12,12 @@ function safeFamily(value?: string): string | undefined {
   const family = resolveDocumentFontFamily(value);
   // A quote left open in an inline declaration only spoils that run; in a stylesheet
   // it could consume a later rule. Accept only complete quoted/unquoted family tokens.
-  if (!isSafeCssFontFamily(family) || !/^(?:\s*(?:"[^"]+"|'[^']+'|[^"' ,][^"',]*)\s*,)*\s*(?:"[^"]+"|'[^']+'|[^"' ,][^"',]*)\s*$/u.test(family)) return undefined;
+  if (!isSafeCssFontFamily(family)) return undefined;
+  const token = /\s*(?:"[^"]+"|'[^']+'|[^"',\s][^"',]*)\s*(,|$)/uy;
+  while (token.lastIndex < family.length) {
+    const matched = token.exec(family);
+    if (!matched || (matched[1] === "," && token.lastIndex === family.length)) return undefined;
+  }
   return family;
 }
 
@@ -24,7 +29,7 @@ export function mathLineFontSheet(scope: string, fonts: ReturnType<typeof mathLi
   for (const [id, font] of fonts) {
     const declarations = inlineTextStyleDeclarations({
       fontFamily: safeFamily(font.fontFamily),
-      fontSizePt: Number.isFinite(font.fontSize) && font.fontSize! > 0 ? font.fontSize : undefined,
+      fontSizePt: font.fontSize !== undefined && Number.isFinite(font.fontSize) && font.fontSize > 0 ? font.fontSize : undefined,
     });
     if (!declarations) continue;
     const css = Object.entries(declarations).map(([key, value]) => key + ":" + value).join(";");

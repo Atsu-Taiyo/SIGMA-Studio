@@ -1668,6 +1668,10 @@ test("math-only rows use the preceding text face and size without changing TeX g
     paragraph("spacer", [text("　 ")]), paragraph("implicit", [eq("a")]),
     paragraph("explicit", [eq("b", true)]), paragraph("next-part", [text("(2)")]),
     paragraph("default", [eq("c")]),
+    {type:"problem",id:"parent-face",tags:[],lead:[],solution:[],hints:[],fontFamily:"monospace",
+      prompt:[paragraph("parent-label",[text("(3)")]),paragraph("parent-math",[math("d","\\text{Scoped}")])]},
+    {type:"boxBlock",id:"box-face",styleId:"fancybox",frame:{bodyFontFamily:"monospace",bodyFontSizePx:32},
+      blocks:[paragraph("box-label",[text("(4)")]),paragraph("box-math",[math("e","\\text{Scoped}")])]},
   ];
   const original = JSON.stringify(doc);
   writeFileSync(file, original);
@@ -1683,6 +1687,9 @@ test("math-only rows use the preceding text face and size without changing TeX g
     expect(rows[0].width).toBeCloseTo(rows[1].width, 1);
     expect(rows[0].width).toBeGreaterThan(rows[2].width * 1.5);
   }
+  expect(runs("Scoped")).toHaveLength(2);
+  for (const row of runs("Scoped")) expect(row.fontName).toBe(runs("Sample")[0].fontName);
+  expect(runs("Scoped")[1].width).toBeCloseTo(runs("Scoped")[0].width * 2, 1);
   expect(runs("x")[0].fontName).toBe(runs("x")[2].fontName);
   expect(runs("Sample")[0].fontName).not.toBe(runs("Sample")[2].fontName);
   expect(readFileSync(file, "utf8")).toBe(original);
