@@ -120,7 +120,15 @@ export function sharedTools(
     isToolAvailable: (name) => isPublicDocumentTool(name, identity.access === "write"),
     runTool: async (name, args, execute) => {
       const result = await trackServerFailures(async (lastFailure) => {
-        const callResult = await library.run(async () => READ_TOOLS.has(name) || LOCAL_OUTPUT_TOOLS.has(name) ? execute() : writeTool(name, args, execute))
+        // Inspect the one whole block this operation replaces, including its
+        // descendants. Ordinary reads, searches and unrelated targets stay cheap.
+        const replacement = name === "edit_text" && typeof args.fileId === "string" && isObject(args.edit)
+          && args.edit.action === "replace_structure" && typeof args.edit.blockId === "string"
+          ? { fileId: args.fileId, blockId: args.edit.blockId } : undefined;
+        const callResult = await library.run(
+          async () => READ_TOOLS.has(name) || LOCAL_OUTPUT_TOOLS.has(name) ? execute() : writeTool(name, args, execute),
+          replacement,
+        )
           .catch((error: unknown) => error instanceof StorageWriteError
             ? storageFailureResult(error)
             : withToolErrorHandling(async () => { throw error; }));
@@ -158,8 +166,21 @@ export function sharedTools(
       }
     }
 
+    // Only for a new draft. A replay must first reconcile a prior write,
+    // even when another client changed this block after it was approved.
+    function normalizedTargetFailure() {
+      return toolFailure({
+        code: "SHARED_TARGET_NORMALIZED",
+        message: "この版の対象ブロックは、CLI で読み込むと共有先の保存内容と異なるため、そのまま置き換えられません。",
+        nextAction: "新しい sigma.cjs で読み直してください。続く場合は、未対応の項目や旧形式の単位を維持できるか確認し、同じ編集を繰り返さないでください。",
+        retryable: false,
+        details: { blockId: base.normalizedReplacementId, revision: base.revision },
+      });
+    }
+
     if (args.writeMode === "dryRun") {
       requireCurrentRevision();
+      if (base.normalizedReplacementId) return normalizedTargetFailure();
       return execute({ ...args, runId: undefined });
     }
     if (name === "organize_blocks" && isObject(args.edit) && args.edit.action === "delete" && !confirmDestructiveTools()) {
@@ -303,6 +324,7 @@ export function sharedTools(
 
       if (!proposal) {
         requireCurrentRevision();
+        if (base.normalizedReplacementId) return normalizedTargetFailure();
         const runId = `external:${randomUUID()}`;
         const result = await execute({ ...args, runId });
         if (result.isError) return result;
